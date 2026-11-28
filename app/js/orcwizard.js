@@ -364,7 +364,7 @@
           ? '<small class="ow-hint" id="ow-lic-obra-hint">O pacote do certame não informou se o objeto é obra ou serviço de engenharia — por isso a caixa está desmarcada e os limites não estão sendo aplicados. Marque se for.</small>' : "") +
         /* ENCARGOS SOCIAIS DA PROPOSTA: a tabela da proposta é da empresa, não do órgão (js/licitacaodocs.js, escEnc) */
         '<div class="field"><label>Encargos sociais na proposta</label><select id="ow-lic-enc">' +
-        '<option value="orgao"' + (s.licitacao.encargosProposta === "orgao" || !s.licitacao.encargosProposta ? " selected" : "") + ">Tabela lida do edital (órgão)</option>" +
+        '<option value="orgao"' + (s.licitacao.encargosProposta === "orgao" || !s.licitacao.encargosProposta ? " selected" : "") + ">Tabela do edital; sem ela, a da empresa ou a SINAPI oficial</option>" +
         '<option value="sinapi"' + (s.licitacao.encargosProposta === "sinapi" ? " selected" : "") + ">SINAPI oficial da UF (regime do orçamento)</option>" +
         '<option value="empresa"' + (s.licitacao.encargosProposta === "empresa" ? " selected" : "") + ">Tabela da empresa (cadastro por CNPJ)</option></select>" +
         '<small class="ow-hint">A tabela de encargos da proposta é da empresa licitante. Só a seção de encargos do documento muda; a planilha e as composições seguem iguais.</small> ' +

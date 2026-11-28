@@ -837,21 +837,45 @@
         return o;
       });
       function soma() { var t = 0; ins.forEach(function (x) { t += nm(x.coeficiente) * nm(x.custoUnitario); }); return t; }
+      /* 28/11/2026 (Morada Nova 8.1 e 10.1, SINAPI): o órgão TRUNCA cada linha nos centavos (0,058 x 24,19 = 1,403 -> 1,40;
+         0,0205 x 31,54 = 0,6466 -> 0,64; soma 2,04, e a soma cheia dá 2,05). Fecha também pela soma das linhas truncadas, com a mesma
+         CPU da base (nada é inventado: coeficientes e preços são os da base). */
+      function somaTrunc() { var t = 0; ins.forEach(function (x) { t += Math.floor(nm(x.coeficiente) * nm(x.custoUnitario) * 100 + 1e-6) / 100; }); return Math.round(t * 100) / 100; }
+      function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTrunc() - alvo) <= 0.005; }
       var cu = nm(Ln.custoUnitario), sm = soma();
       if (!(sm > 0)) return null;
-      if (Math.abs(sm - cu) > 0.01) {
+      if (!fecha(cu)) {
         /* desconto: a base explica o custo do ÓRGÃO e o item tem outro custo → o fator de _escalarInsumos */
-        if (orgCusto !== null && orgCusto > 0 && Math.abs(sm - orgCusto) <= 0.01 && Math.abs(cu - orgCusto) > 0.011) {
+        if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
           var kf = cu / orgCusto;
           ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
           sm = soma(); daBaseEsc++;
         }
-        if (Math.abs(sm - cu) > 0.01) { daBaseNao.push(s(Ln.numero) + " (" + cod + ": base " + R(sm) + " x item " + R(cu) + ")"); return null; }
+        if (!fecha(cu)) { daBaseNao.push(s(Ln.numero) + " (" + cod + ": base " + R(sm) + " x item " + R(cu) + ")"); return null; }
       }
-      return { rotulo: rot, mes: mes, insumos: ins };
+      /* fechou SÓ pela soma truncada: cada linha leva o próprio total truncado (como o órgão imprime), para a CPU impressa somar o
+         valor do item ao centavo e a conferência final aceitar (revisão 28/11: sem isto o pacote inteiro era recusado) */
+      var porTruncB = Math.abs(soma() - cu) > 0.005 && Math.abs(somaTrunc() - cu) <= 0.005;
+      if (porTruncB) ins.forEach(function (x) { x.custoTotalOrgao = Math.floor(nm(x.coeficiente) * nm(x.custoUnitario) * 100 + 1e-6) / 100; });
+      return { rotulo: rot, mes: mes, insumos: ins, porTrunc: porTruncB };
     }
 
     var descTrocadas = 0, descSemBase = [], descInsOficial = [];
+    /* insumo marcado como composição pela leitura: a base diz que é insumo (não composição) e qual a categoria; sem base,
+       o prefixo da SEINFRA decide (I = insumo, C = composição) e a categoria fica como lida */
+    var insReclass = {};
+    function insumoReal(cod) {
+      if (!cod) return null;
+      if (baseOk) {
+        if (baseOk.obter(cod)) return null;
+        var r = baseOk.insumo(cod);
+        if (r && String(r.tipo || "").toUpperCase() !== "COMPOSICAO") {
+          var c = String(r.categoria || "").toUpperCase();
+          return { cat: (c === "MO" || c === "MAT" || c === "EQ") ? c : null };
+        }
+      }
+      return /^I\d{4}$/i.test(cod) ? { cat: null } : null;
+    }
     function soLetras(x) { return semAcento(s(x)).toUpperCase().replace(/[^A-Z0-9]/g, ""); }
     function lidaEstragada(t, oficial) {
       if (/R\$\s*\d/.test(t)) return true;                                   /* preço grudado na descrição */
@@ -907,6 +931,17 @@
       }
       var ins = insRaw.map(function (x) {
         var cod = s(x.codigo), cat = catDe(x), eh = String(x.tipo || "").toUpperCase() !== "COMPOSICAO";
+        /* 28/11/2026 (Morada Nova 2.6, 8.7, 10.14): linha no grupo "Serviços" do órgão vinha marcada como composição, mas I0101, I1263,
+           I0796, I1180... são INSUMOS da SEINFRA (material). Saíam como "composição auxiliar sem detalhamento" e o custo ia para "outros". */
+        if (!eh) {
+          var ir = insumoReal(cod);
+          if (ir) {
+            eh = true;
+            var catLida = String(x.categoria || "").toUpperCase();
+            if (ir.cat) cat = ir.cat; else if (catLida === "MO" || catLida === "MAT" || catLida === "EQ") cat = catLida;
+            insReclass[cod] = ir.cat ? "base" : "prefixo";
+          }
+        }
         /* insumo sem fonte com código no formato SEINFRA (I0498, C0171) também é conferido na base SEINFRA do projeto */
         var pelaBase = /SEINFRA/i.test(s(x.fonte)) || ehSeinfra || (!s(x.fonte) && /^[IC]\d{4}$/i.test(cod) && !!baseOk && !!(baseOk.insumo(cod) || baseOk.obter(cod)));
         var d = pelaBase ? descPelaBase(cod, x.descricao, eh, x.unidade) : s(x.descricao);
@@ -970,7 +1005,7 @@
         unidade: s(Ln.unidade), fonte: propriaOrgao ? "PRÓPRIO" : (propria ? "PRÓPRIA" : fonteRaw.toUpperCase()),
         quantidade: Ln.quantidade, cu: Ln.custoUnitario, pu: Ln.precoUnit, ct: Ln.custoTotal, pt: Ln.precoTotal,
         insumos: ins, adm: adm, formatoAdm: !!(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao"), cats: cats, propria: propria, propriaOrgao: propriaOrgao, doOrgao: !!it.composicaoOrgao, custoIgualOrgao: custoIgualOrgao, auxOutros: auxRaw, id: Ln.itemId, refMax: null,
-        daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : ""
+        daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc)
       };
       try { var rf = Lic.refDoItem ? Lic.refDoItem(orc, it) : null; if (rf && rf.comBdi > 0) linhaI.refMax = rf.comBdi; } catch (eRf) {}
       itens.push(linhaI);
@@ -1058,6 +1093,13 @@
     var somaCats = arr(tot.cat.MO + tot.cat.MAT + tot.cat.EQ + tot.cat.OUTROS, 2);
     var difCats = arr(tot.semBdi - somaCats, 2);
 
+    var nRecl = Object.keys(insReclass);
+    if (nRecl.length) {
+      var porBase = nRecl.filter(function (k) { return insReclass[k] === "base"; }), porPref = nRecl.filter(function (k) { return insReclass[k] !== "base"; });
+      var lst = function (a) { return a.slice(0, 8).join(", ") + (a.length > 8 ? " e mais " + (a.length - 8) : ""); };
+      if (porBase.length) pend.dados.push(porBase.length + " insumo(s) que o órgão listou no grupo \"Serviços\" das composições são insumos da base (não composições) e entram pela categoria da base: " + lst(porBase) + ".");
+      if (porPref.length) pend.dados.push(porPref.length + " linha(s) do grupo \"Serviços\" com código de insumo da SEINFRA (prefixo I) entram como insumo, não como composição; sem a base carregada, a categoria é a lida. Conferir: " + lst(porPref) + ".");
+    }
     if (descInsOficial.length) pend.dados.push(descInsOficial.length + " insumo(s) com o nome lido do órgão trocado pelo nome oficial da base pelo código (preço e coeficiente do órgão mantidos): " + descInsOficial.slice(0, 6).join("; ") + (descInsOficial.length > 6 ? " e mais " + (descInsOficial.length - 6) : "") + ".");
     if (descSemBase.length) pend.dados.push("Descrição lida difere da base e foi mantida como lida: " + descSemBase.slice(0, 6).join("; ") + (descSemBase.length > 6 ? " e mais " + (descSemBase.length - 6) : "") + ".");
 
@@ -1393,6 +1435,43 @@
         encFalta = "O órgão publicou só os totais (horista " + fmt(etot.horista, 2) + "%, mensalista " + fmt(etot.mensalista, 2) + "%, fonte " + (s(etot.fonte) || "não informada") + ") e " + (semUf ? porque : porque) + ". Nenhum valor foi estimado.";
       }
     }
+    /* 28/11/2026 (Rogério, Morada Nova): a proposta sai COMPLETA. Edital SEM NADA de encargos (nem tabela, nem totais) → vale a tabela
+       que o sistema usa: a da empresa (cadastro por CNPJ); sem ela, a SINAPI oficial da UF e do regime do orçamento. Nada é estimado:
+       é tabela cadastrada ou oficial. A empresa troca em ⚙ Parâmetros. Se o órgão publicou os totais e nenhuma tabela fecha com eles,
+       continua PENDÊNCIA: a proposta não contraria o número do órgão sem a empresa decidir. */
+    if (escEnc === "orgao" && !temLinhasEnc && !encOrigem && !(etot && (nm(etot.horista) > 0 || nm(etot.mensalista) > 0))) {
+      var cadP = encargosEmpresaDe(opcoes.encargosEmpresa, chaveEncargos(lic, empresa)), ETp = _dep("EncargosTab");
+      var notaTotP = "";
+      var trocaP = " Para usar outra: ⚙ Parâmetros > Encargos sociais na proposta.";
+      var regP = regimeDoOrcamento(orc, tab);
+      /* revisão 28/11: no caminho AUTOMÁTICO a UF do orçamento tem de bater com a da obra e a das bases exigidas; divergiu, PENDÊNCIA */
+      var ufsDiv = [], ufP = ufDoOrcamento(orc).uf;
+      var mObra = /(?:^|[^A-Z])([A-Z]{2})\s*$/.exec(semAcento(s(orc && orc.obra && orc.obra.local)).toUpperCase());
+      if (mObra && UFS_BR_ENC.indexOf(mObra[1]) >= 0 && ufP && mObra[1] !== ufP) ufsDiv.push("a obra é em " + mObra[1]);
+      (Array.isArray(lic.basesExigidas) ? lic.basesExigidas : []).forEach(function (b) {
+        var u = s(b && b.uf).toUpperCase(); if (u && ufP && u !== ufP && ufsDiv.indexOf("o edital exige base de " + u) < 0) ufsDiv.push("o edital exige base de " + u);
+      });
+      if (ufsDiv.length) {
+        encFalta = "O edital não trouxe a tabela de encargos e a UF do orçamento (" + ufP + ") não confere: " + ufsDiv.join("; ") + ". Corrija a UF ou escolha a tabela em ⚙ Parâmetros > Encargos sociais na proposta. Nenhum valor foi estimado.";
+      } else if (cadP && ETp && ETp.construir && regP !== null) {
+        var tP = ETp.construir(cadP.valores, { regime: regP === true ? "desonerado" : (regP === false ? "nao_desonerado" : ""), fonte: "Tabela de encargos da empresa" });
+        leituraEnc = { encargos: { linhas: tP.linhas }, tabelas: regP === null ? {} : { desonerado: regP === true }, regimeConfirmado: regP !== null };
+        encOrigem = { tipo: "empresa", padrao: true, regime: s(tP.regime), atualizado: s(cadP.atualizado), competencia: "", uf: "", fonte: tP.fonte, rotulo: "" };
+        encFalta = "";
+        pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a tabela da empresa (cadastrada" + (encOrigem.atualizado ? " em " + dataBr(encOrigem.atualizado) : "") + ")." + notaTotP + trocaP);
+      } else {
+        var esP = sinapiDaEscolha(orc, tab);
+        if (esP.tab) {
+          leituraEnc = { encargos: { linhas: esP.tab.linhas }, tabelas: { desonerado: esP.regime === true }, regimeConfirmado: true };
+          encOrigem = { tipo: "sinapi", padrao: true, uf: s(esP.tab.uf), competencia: s(esP.tab.competencia), fonte: s(esP.tab.fonte), rotulo: s(esP.tab.rotulo), regime: s(esP.tab.regime) };
+          encFalta = "";
+          pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a SINAPI oficial " + encOrigem.uf + " (" + (esP.regime === true ? "desonerado" : "não desonerado") + ", vigência " + vigAAAAMM(encOrigem.competencia) + "), a que o sistema usa." + notaTotP +
+            (s(tab.seinfra) ? " A mão de obra do orçamento é da SEINFRA, que publica só os totais dos encargos (sem a tabela por grupo)." : "") + trocaP);
+        } else if (!encFalta) {
+          encFalta = "O edital não trouxe a tabela de encargos e, para usar a SINAPI oficial, falta " + esP.falta.join(" e ") + ". Nenhum valor foi estimado.";
+        }
+      }
+    }
     var enc = parseEncargos(leituraEnc);
     if (enc.ok && etot && etot.horista > 0 && etot.mensalista > 0) {
       enc.totaisOrgao = { horista: etot.horista, mensalista: etot.mensalista, fonte: s(etot.fonte) };
@@ -1463,7 +1542,7 @@
         var so = 0; x.insumos.forEach(function (i) { so += i.ct; });
         /* Composição lida da planilha analítica do órgão: ele trunca cada linha ao centavo, e coeficiente x valor pode passar da tolerância com a
            conta dele certa (Sangão 2.1.1: 1,9705 x 1,95). O excesso aceito é só o que o truncamento explica: até R$ 0,01 por linha, nunca para menos. */
-        var porTrunc = x.doOrgao && so >= x.cu && (so - x.cu) <= 0.01 * x.insumos.length + 1e-9;
+        var porTrunc = (x.doOrgao || x.daBaseTrunc) && so >= x.cu && (so - x.cu) <= 0.01 * x.insumos.length + 1e-9;
         if (!porTrunc && Math.abs(so - x.cu) > Math.max(0.02, x.cu * 0.01)) ruins.push("item " + x.numero + " (" + x.codigo + "): a composição soma " + R(so) + " e o custo na planilha é " + R(x.cu));
       }
     });
@@ -1853,6 +1932,8 @@
   function usaTotalOrgao(d, I) {
     /* administração no formato do edital: o total do órgão é o MENSAL (2.165,75), não coeficiente x unitário da linha; o bloco comum usa coef x cu */
     if (I.formatoAdm) return false;
+    /* CPU da base que fecha pelas linhas truncadas: os totais truncados somam o custo do item (com ou sem desconto) */
+    if (I.daBaseTrunc) return !!(I.insumos && I.insumos.length) && I.insumos.every(function (x) { return x.ctOrg !== null && x.ctOrg !== undefined; });
     return !d.desconto && I.custoIgualOrgao !== false && !!(I.insumos && I.insumos.length) && I.insumos.every(function (x) { return x.ctOrg !== null && x.ctOrg !== undefined; });
   }
   function blocoComposicao(tit, insumos, valor, bdiPct, pu, qtdRot, qtd, nota, usaOrg, contRot) {
@@ -2176,11 +2257,11 @@
     var o = enc.origem, t = enc.tabelaFonte, to = enc.totaisOrgao, txt;
     if (o && o.tipo === "sinapi") {
       return 'SINAPI oficial ' + esc(o.uf) + ', ' + (o.regime === "desonerado" ? 'desonerado' : 'não desonerado') + ', vigência ' + esc(vigAAAAMM(o.competencia)) +
-        ' (escolhida pela empresa no lugar da tabela do edital); totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista)) + '.';
+        (o.padrao ? '' : ' (escolhida pela empresa no lugar da tabela do edital)') + '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista)) + '.';
     }
     if (o && o.tipo === "empresa") {
       return 'Tabela de encargos sociais da empresa' + (o.regime ? ', ' + (o.regime === "desonerado" ? 'desonerado' : 'não desonerado') : ', regime de desoneração não confirmado') +
-        ' (escolhida pela empresa no lugar da tabela do edital); totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista)) + '.';
+        (o.padrao ? '' : ' (escolhida pela empresa no lugar da tabela do edital)') + '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista)) + '.';
     }
     var qual = o ? { uf: o.uf, vig: o.competencia, fonte: o.fonte, regime: o.regime === "desonerado" ? "desonerado" : "não desonerado" }
       : (t ? { uf: t.uf, vig: t.vigencia, fonte: t.fonte, regime: regime } : null);
