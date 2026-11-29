@@ -522,6 +522,8 @@
     _pre: {},
     _fila: null,
     ANTES_MAX: 3,
+    /* FLUIDEZ (29/11/2026): a vista ESCONDIDA (refazer / de antemão) só com a pessoa parada há 6 s — ver Fila.pedir (js/bimfluidez.js) */
+    QUIETO_FUNDO_MS: 6000,
     /* o modelo mudou (alguém vai refazer as vistas): o desenho de antemão deixa de valer e a fila é chamada */
     mudou: function () { this._ger++; this._agendarFundo(); },
     /* a vista escondida que precisa ser refeita (js/bimambienteui.js, js/bimp10ui.js) */
@@ -595,14 +597,14 @@
       var self = this;
       Object.keys(this._cache).forEach(function (k) {
         var c = self._cache[k]; if (!c || !c.sujo || !c.el || !self.ehVista2d(k)) return;
-        f.pedir("refazer:" + k, function () { self._refazerFundo(k); }, 2);
+        f.pedir("refazer:" + k, function () { self._refazerFundo(k); }, 2, self.QUIETO_FUNDO_MS);
       });
       this.agendarAntes();
     },
     agendarAntes: function () {
       var f = this._filaObj(); if (!f) return;
       var self = this;
-      this._idsAntes().forEach(function (k) { if (!self._cache[k]) f.pedir("antes:" + k, function () { self._antesFundo(k); }, 1); });
+      this._idsAntes().forEach(function (k) { if (!self._cache[k]) f.pedir("antes:" + k, function () { self._antesFundo(k); }, 1, self.QUIETO_FUNDO_MS); });
     },
     _refazerFundo: function (id) {
       var c = this._cache[id]; if (!c || !c.sujo || !c.el || this.visivel(id)) return false;
@@ -764,6 +766,10 @@
       c.el.innerHTML = res.svg;
       c.svg = c.el.querySelector("svg");
       c.vbTotal = res.vb;
+      /* FLUIDEZ (29/11/2026): o número deste desenho — as anotações (js/bimanot2dui.js aposRebuild) não refazem a vista que já foi
+         desenhada DEPOIS da edição (o desenho já levou as cotas do estado novo; eram ~0,27 s a mais por Delete na Casa 487) */
+      c.svgN = (this._nSvg = (this._nSvg || 0) + 1);
+      if (c._ocultosJa || c._fixosJa) this._aplicarOcultos(c);
       if (vbAnt && !recalcular) this._aplicarVb(id, vbAnt); else this._aplicarVb(id, res.vb);
       if (this._pick && this._pick.id === id) c.el.setAttribute("data-d2-pick", "1");
       this._marcaDesenhando(id);
@@ -795,6 +801,46 @@
       var vb = c.vb ? clone(c.vb) : null, ok = this.redesenhar(id, true);
       if (ok && vb) this._aplicarVb(id, vb);
       return ok;
+    },
+    /* APAGAR JÁ (29/11/2026, pedido do Rogério: "clicar para deletar, já deletar"): no Delete, a imagem da peça (planta Alto das
+       instalações, data-d2-inst-img) some da vista NA HORA — o desenho novo (~1 s na Casa 487: refazer as instalações + extrair a
+       planta) entra depois e substitui tudo. Enquanto a vista seguir com o desenho de ANTES (c.dados o mesmo: a sombra do Worker
+       ainda vindo), todo redesenho dela continua escondendo. Devolve a função que desfaz (o editor recusou o apagar). */
+    ocultarJa: function (uids) {
+      var self = this, lista = (uids || []).map(String).filter(function (u) { return /^edit:/.test(u); });
+      if (!lista.length) return function () {};
+      var feitos = [];
+      Object.keys(this._cache).forEach(function (k) {
+        var c = self._cache[k]; if (!c || !c.el || !c.dados) return;
+        if (c._ocultosDe !== c.dados) { c._ocultosJa = {}; c._ocultosDe = c.dados; }
+        lista.forEach(function (u) { c._ocultosJa[u] = 1; });
+        self._aplicarOcultos(c); feitos.push(k);
+      });
+      return function () {
+        feitos.forEach(function (k) { var c = self._cache[k]; if (!c) return; c._ocultosJa = null; c._ocultosDe = null; try { self.redesenhar(k, false); } catch (e) {} });
+      };
+    },
+    /* TUBO JÁ (29/11/2026, mesmo pedido: "puxar o tubo, ele já apareceu de uma vez"): o trecho recém-criado fica na vista como a
+       prévia (`no` = cópia do g da prévia do js/bimplantamodelar.js) até o desenho novo chegar — as mesmas regras do ocultarJa */
+    fixarJa: function (id, no) {
+      var c = this._cache[id]; if (!c || !c.svg || !c.dados || !no) return false;
+      if (c._fixosDe !== c.dados) { c._fixosJa = []; c._fixosDe = c.dados; }
+      no.setAttribute("data-d2-provisorio", "1"); no.setAttribute("pointer-events", "none");
+      c._fixosJa.push(no); c.svg.appendChild(no); this._fixosN = (this._fixosN || 0) + 1;   /* gancho de teste: quantos provisórios já entraram */
+      /* rede de segurança: o provisório nunca fica mais que 10 s (o desenho novo chega bem antes) */
+      var self = this; clearTimeout(c._fixosT); c._fixosT = setTimeout(function () { if (!c._fixosJa) return; c._fixosJa.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); }); c._fixosJa = null; c._fixosDe = null; }, 10000);
+      return true;
+    },
+    _aplicarOcultos: function (c) {
+      if (!c || !c.el) return;
+      if (c._fixosJa) {
+        if (c._fixosDe !== c.dados) { c._fixosJa = null; c._fixosDe = null; }
+        else if (c.svg) c._fixosJa.forEach(function (no) { if (no.parentNode !== c.svg) c.svg.appendChild(no); });
+      }
+      if (!c._ocultosJa) return;
+      if (c._ocultosDe !== c.dados) { c._ocultosJa = null; c._ocultosDe = null; return; }   /* desenho novo: ele já sabe o que existe */
+      var ims = c.el.querySelectorAll ? c.el.querySelectorAll("image[data-d2-inst-img]") : [];
+      for (var i = 0; i < ims.length; i++) if (c._ocultosJa[ims[i].getAttribute("data-d2-inst-img")]) ims[i].setAttribute("visibility", "hidden");
     },
     plantasAbertas: function () { return Object.keys(this._cache).filter(function (k) { return /^d2p-/.test(k); }); },
     _ptSvg: function (id, ev) {

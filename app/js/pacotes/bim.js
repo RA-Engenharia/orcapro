@@ -17770,7 +17770,7 @@ e.preventDefault(); e.stopPropagation();
 var stD = estado(), fix = pr.sel.filter(function (id) { return Pr().fixado(stD, id); }), lib = pr.sel.filter(function (id) { return fix.indexOf(id) < 0; });
 try { if (global.BimSelInst && global.BimSelInst.interceptarApagar && global.BimSelInst.interceptarApagar(pr.sel.slice())) return; } catch (eSI) {}
 var opsD = lib.map(function (id) { return { op: "apagar", id: id }; });
-try { var oEl = global.EleAparelhos && global.EleAparelhos.aoApagar && global.BIM ? global.EleAparelhos.aoApagar(global.BIM.editarOps(), opsD, function (f, t, i) { return global.BIM.familiaAvaliar(f, t, i); }) : null; if (oEl && global.confirm(oEl.texto)) oEl.ops.forEach(function (x) { opsD.push(x); }); } catch (eEl) {}
+try { var oEl = global.EleAparelhos && global.EleAparelhos.aoApagar && global.BIM ? global.EleAparelhos.aoApagar(global.BIM.editarOps(), opsD, function (f, t, i) { return global.BIM.familiaAvaliar(f, t, i); }, global.BIM.editarEstado && global.BIM.editarEstado()) : null; if (oEl && global.confirm(oEl.texto)) oEl.ops.forEach(function (x) { opsD.push(x); }); } catch (eEl) {}
 if (opsD.length === 1) api.op(opsD[0]);
 else if (opsD.length) api.op({ op: "lote", id: "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), origem: "modificar", pedido: "Apagar " + opsD.length + " elementos", ops: opsD });
 hint(lib.length + " elemento(s) apagado(s)" + (lib.length > 1 ? " (Ctrl+Z desfaz de uma vez)." : " (Ctrl+Z desfaz).") + (fix.length ? " " + fix.length + " fixado(s) ficou(aram): use Desafixar antes." : "")); return;
@@ -118642,12 +118642,12 @@ this._alca = null; this._seq = 0;
 this.feitas = 0; this.falhas = 0; this.ultMs = 0;
 }
 Fila.prototype.agora = function () { return this.o.agora ? this.o.agora() : Date.now(); };
-Fila.prototype.pedir = function (id, fn, prio) {
-id = String(id); prio = +prio || 0;
+Fila.prototype.pedir = function (id, fn, prio, quieto) {
+id = String(id); prio = +prio || 0; quieto = +quieto > 0 ? +quieto : 0;
 for (var i = 0; i < this.tarefas.length; i++) {
-if (this.tarefas[i].id === id) { this.tarefas[i].fn = fn; if (prio > this.tarefas[i].prio) this.tarefas[i].prio = prio; this._agendar(this._espera()); return false; }
+if (this.tarefas[i].id === id) { this.tarefas[i].fn = fn; this.tarefas[i].q = quieto; if (prio > this.tarefas[i].prio) this.tarefas[i].prio = prio; this._agendar(this._espera()); return false; }
 }
-this.tarefas.push({ id: id, fn: fn, prio: prio, ordem: ++this._seq });
+this.tarefas.push({ id: id, fn: fn, prio: prio, ordem: ++this._seq, q: quieto });
 this._agendar(this._espera());
 return true;
 };
@@ -118668,7 +118668,10 @@ var esp = this.agora() - this.ultEntrada;
 var ocup = false; try { ocup = !!(this.o.ocupado && this.o.ocupado()); } catch (e) { ocup = false; }
 if (esp < this.QUIETO_MS || ocup) { this._agendar(ocup ? this.QUIETO_MS : this.QUIETO_MS - esp); return null; }
 this.tarefas.sort(function (a, b) { return (b.prio - a.prio) || (a.ordem - b.ordem); });
-var t = this.tarefas.shift(), t0 = this.agora();
+var ix = -1, falta = Infinity;
+for (var i = 0; i < this.tarefas.length; i++) { var qi = this.tarefas[i].q || 0; if (esp >= qi) { ix = i; break; } if (qi - esp < falta) falta = qi - esp; }
+if (ix < 0) { this._agendar(falta); return null; }
+var t = this.tarefas.splice(ix, 1)[0], t0 = this.agora();
 try { t.fn(); this.feitas++; } catch (e) { this.falhas++; try { if (this.o.log) this.o.log("tarefa de segundo plano falhou: " + t.id, e); } catch (x) {} }
 this.ultMs = this.agora() - t0;
 this._agendar(this.PAUSA_MS);
@@ -119302,6 +119305,7 @@ _ger: 0,
 _pre: {},
 _fila: null,
 ANTES_MAX: 3,
+QUIETO_FUNDO_MS: 6000,
 mudou: function () { this._ger++; this._agendarFundo(); },
 sujar: function (id) { var c = this._cache[id]; if (c) c.sujo = true; this.mudou(); },
 _filaObj: function () {
@@ -119363,14 +119367,14 @@ var f = this._filaObj(); if (!f) return;
 var self = this;
 Object.keys(this._cache).forEach(function (k) {
 var c = self._cache[k]; if (!c || !c.sujo || !c.el || !self.ehVista2d(k)) return;
-f.pedir("refazer:" + k, function () { self._refazerFundo(k); }, 2);
+f.pedir("refazer:" + k, function () { self._refazerFundo(k); }, 2, self.QUIETO_FUNDO_MS);
 });
 this.agendarAntes();
 },
 agendarAntes: function () {
 var f = this._filaObj(); if (!f) return;
 var self = this;
-this._idsAntes().forEach(function (k) { if (!self._cache[k]) f.pedir("antes:" + k, function () { self._antesFundo(k); }, 1); });
+this._idsAntes().forEach(function (k) { if (!self._cache[k]) f.pedir("antes:" + k, function () { self._antesFundo(k); }, 1, self.QUIETO_FUNDO_MS); });
 },
 _refazerFundo: function (id) {
 var c = this._cache[id]; if (!c || !c.sujo || !c.el || this.visivel(id)) return false;
@@ -119496,6 +119500,8 @@ var vbAnt = c.vb;
 c.el.innerHTML = res.svg;
 c.svg = c.el.querySelector("svg");
 c.vbTotal = res.vb;
+c.svgN = (this._nSvg = (this._nSvg || 0) + 1);
+if (c._ocultosJa || c._fixosJa) this._aplicarOcultos(c);
 if (vbAnt && !recalcular) this._aplicarVb(id, vbAnt); else this._aplicarVb(id, res.vb);
 if (this._pick && this._pick.id === id) c.el.setAttribute("data-d2-pick", "1");
 this._marcaDesenhando(id);
@@ -119523,6 +119529,39 @@ var c = this._cache[id]; if (!c || !c.el) return false;
 var vb = c.vb ? clone(c.vb) : null, ok = this.redesenhar(id, true);
 if (ok && vb) this._aplicarVb(id, vb);
 return ok;
+},
+ocultarJa: function (uids) {
+var self = this, lista = (uids || []).map(String).filter(function (u) { return /^edit:/.test(u); });
+if (!lista.length) return function () {};
+var feitos = [];
+Object.keys(this._cache).forEach(function (k) {
+var c = self._cache[k]; if (!c || !c.el || !c.dados) return;
+if (c._ocultosDe !== c.dados) { c._ocultosJa = {}; c._ocultosDe = c.dados; }
+lista.forEach(function (u) { c._ocultosJa[u] = 1; });
+self._aplicarOcultos(c); feitos.push(k);
+});
+return function () {
+feitos.forEach(function (k) { var c = self._cache[k]; if (!c) return; c._ocultosJa = null; c._ocultosDe = null; try { self.redesenhar(k, false); } catch (e) {} });
+};
+},
+fixarJa: function (id, no) {
+var c = this._cache[id]; if (!c || !c.svg || !c.dados || !no) return false;
+if (c._fixosDe !== c.dados) { c._fixosJa = []; c._fixosDe = c.dados; }
+no.setAttribute("data-d2-provisorio", "1"); no.setAttribute("pointer-events", "none");
+c._fixosJa.push(no); c.svg.appendChild(no); this._fixosN = (this._fixosN || 0) + 1;
+var self = this; clearTimeout(c._fixosT); c._fixosT = setTimeout(function () { if (!c._fixosJa) return; c._fixosJa.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); }); c._fixosJa = null; c._fixosDe = null; }, 10000);
+return true;
+},
+_aplicarOcultos: function (c) {
+if (!c || !c.el) return;
+if (c._fixosJa) {
+if (c._fixosDe !== c.dados) { c._fixosJa = null; c._fixosDe = null; }
+else if (c.svg) c._fixosJa.forEach(function (no) { if (no.parentNode !== c.svg) c.svg.appendChild(no); });
+}
+if (!c._ocultosJa) return;
+if (c._ocultosDe !== c.dados) { c._ocultosJa = null; c._ocultosDe = null; return; }
+var ims = c.el.querySelectorAll ? c.el.querySelectorAll("image[data-d2-inst-img]") : [];
+for (var i = 0; i < ims.length; i++) if (c._ocultosJa[ims[i].getAttribute("data-d2-inst-img")]) ims[i].setAttribute("visibility", "hidden");
 },
 plantasAbertas: function () { return Object.keys(this._cache).filter(function (k) { return /^d2p-/.test(k); }); },
 _ptSvg: function (id, ev) {
@@ -193304,17 +193343,18 @@ if (!this.ativo() || !d) return null;
 var M = A7(), st = this.estado(); if (!st || !st.anot2d) return null;
 return M.anotarVista(st, d.id, { nivelY: d.nivel ? num(d.nivel.y, 0) : null, sel: this._sel });
 },
-_redesenhar: function () {
+_redesenhar: function (desde) {
 var P = P2(); if (!P) return;
-Object.keys(P._cache || {}).forEach(function (k) { try { if (P._cache[k] && P._cache[k].el) P.redesenhar(k, false); } catch (e) {} });
+Object.keys(P._cache || {}).forEach(function (k) { try { var c = P._cache[k]; if (!c || !c.el) return; if (desde != null && c.svgN > desde) return; P.redesenhar(k, false); } catch (e) {} });
 },
 aposRebuild: function (st) {
 if (!this.ativo()) return;
 var self = this;
 if (this._sel && !A7().item(st, this._sel)) this._sel = null;
 clearTimeout(this._tR);
+var P0 = P2(), n0 = P0 ? (P0._nSvg || 0) : null;
 this._tR = setTimeout(function () {
-self._redesenhar();
+self._redesenhar(n0);
 if (self._sel) self._pintarSel();
 self._conferirTravas(st);
 }, 30);
@@ -195981,7 +196021,13 @@ st.id = id;
 var r = this._ponto(id, ev, p, sub);
 if (sub === "inst" && r.raw && global.BimInstUI && global.BimInstUI.alvoEm && global.BimInstUI.alvoEm(r.raw)) r.p = r.raw;
 this._fecharDig();
+var fixo = null, opsAntes = null;
+if (sub === "inst") {
+try { var c0 = D2() && D2()._cache ? D2()._cache[id] : null, tp = c0 && c0.svg ? c0.svg.querySelector("g.pm-tubo-prev") : null;
+if (tp && tp.style.display !== "none") { fixo = tp.cloneNode(true); fixo.setAttribute("class", "pm-tubo-fixo"); fixo.removeAttribute("data-pm-tubo-prev"); var lo = B() && B().editarOps ? B().editarOps() : null; opsAntes = lo ? [lo.length, lo[lo.length - 1]] : null; } } catch (eF) { fixo = null; }
+}
 this._aplicarPonto(id, sub, r.p, r.raw, { shift: !!(ev && ev.shiftKey), ctrl: !!(ev && (ev.ctrlKey || ev.metaKey)) }, r.tol);
+if (fixo && opsAntes) { try { var lo2 = B().editarOps(); if (lo2.length > opsAntes[0]) D2().fixarJa(id, fixo); } catch (eF2) {} }
 st.ciclo = {};
 st.cur = this._ponto(id, ev, p, sub); this._desenhar(id);
 return true;
@@ -216926,8 +216972,16 @@ var novo = op.op === "lote" ? copia(op) : { op: "lote", id: "aparmv-" + Date.now
 novo.ops = novo.ops.concat(extra);
 return BE.sanear([novo])[0] || null;
 }
-function aoApagar(opsAtuais, opsApagar, famAval) {
+function soInstalacao(estado, opsApagar) {
+var ins = estado && estado.instalacoes; if (!ins) return false;
+var ehInst = {}, ehFam = {};
+[ins.trechos, ins.pecas, ins.acessorios].forEach(function (l) { arr(l).forEach(function (x) { if (x && x.id != null) ehInst[String(x.id)] = 1; }); });
+arr(estado.familias).forEach(function (f) { if (f && f.id != null) ehFam[String(f.id)] = 1; });
+return arr(opsApagar).every(function (o) { return o && o.op === "apagar" && o.id != null && ehInst[String(o.id)] && !ehFam[String(o.id)]; });
+}
+function aoApagar(opsAtuais, opsApagar, famAval, estadoAtual) {
 var BE = dep("BimEdit", "./bimedit.js"); if (!BE || !arr(opsApagar).length) return null;
+if (estadoAtual && soInstalacao(estadoAtual, opsApagar)) return null;
 var antes = {}, ativos = copia(arr(opsAtuais)), est1, est2;
 try {
 est1 = BE.aplicar(ativos); orfaos(est1, famAval).forEach(function (o) { antes[o.id] = 1; });

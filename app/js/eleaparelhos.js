@@ -233,8 +233,20 @@
   /* APAGAR O APARELHO OFERECE APAGAR O PONTO (L6): quais pontos (Lig = apar-<id> / elee-<id>) ficariam órfãos com as ops de apagar? Devolve
      { ops (apagar dos pontos), texto ("Apagar também o ponto (TUE 20 A)?"), itens[] } ou null. Só conta os órfãos NOVOS (os que já eram órfãos
      antes seguem como estavam: quem apaga outra coisa não é perguntado sobre eles). O bim.js pergunta (confirm) e junta as ops no MESMO lote. */
-  function aoApagar(opsAtuais, opsApagar, famAval) {
+  /* FLUIDEZ (29/11/2026, pedido do Rogério: "clicar para deletar, já deletar"): `estadoAtual` (opcional) = o estado do editor de agora.
+     Ponto órfão novo só nasce quando some uma FAMÍLIA (o aparelho). Se tudo o que se apaga é peça de instalação (trecho, conexão,
+     acessório) e nenhum id é de família, não há órfão novo — e as duas reconstruções do projeto inteiro (~0,27 s na Casa 487 a cada
+     Delete de tubo) não precisam rodar. Sem o estado, ou com qualquer outro tipo de op, segue o caminho completo de antes. */
+  function soInstalacao(estado, opsApagar) {
+    var ins = estado && estado.instalacoes; if (!ins) return false;
+    var ehInst = {}, ehFam = {};
+    [ins.trechos, ins.pecas, ins.acessorios].forEach(function (l) { arr(l).forEach(function (x) { if (x && x.id != null) ehInst[String(x.id)] = 1; }); });
+    arr(estado.familias).forEach(function (f) { if (f && f.id != null) ehFam[String(f.id)] = 1; });
+    return arr(opsApagar).every(function (o) { return o && o.op === "apagar" && o.id != null && ehInst[String(o.id)] && !ehFam[String(o.id)]; });
+  }
+  function aoApagar(opsAtuais, opsApagar, famAval, estadoAtual) {
     var BE = dep("BimEdit", "./bimedit.js"); if (!BE || !arr(opsApagar).length) return null;
+    if (estadoAtual && soInstalacao(estadoAtual, opsApagar)) return null;
     var antes = {}, ativos = copia(arr(opsAtuais)), est1, est2;
     try {
       est1 = BE.aplicar(ativos); orfaos(est1, famAval).forEach(function (o) { antes[o.id] = 1; });

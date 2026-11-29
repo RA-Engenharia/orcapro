@@ -770,9 +770,11 @@
       var M = A7(), st = this.estado(); if (!st || !st.anot2d) return null;
       return M.anotarVista(st, d.id, { nivelY: d.nivel ? num(d.nivel.y, 0) : null, sel: this._sel });
     },
-    _redesenhar: function () {
+    /* `desde` (opcional) = o número de desenho do js/bim2dui.js na hora da edição: a vista redesenhada DEPOIS dela já saiu com as
+       cotas do estado novo (a anotação entra em todo redesenho) — não refaz de novo */
+    _redesenhar: function (desde) {
       var P = P2(); if (!P) return;
-      Object.keys(P._cache || {}).forEach(function (k) { try { if (P._cache[k] && P._cache[k].el) P.redesenhar(k, false); } catch (e) {} });
+      Object.keys(P._cache || {}).forEach(function (k) { try { var c = P._cache[k]; if (!c || !c.el) return; if (desde != null && c.svgN > desde) return; P.redesenhar(k, false); } catch (e) {} });
     },
     /* depois de cada replay do editor (gancho P7 no js/bim.js) */
     aposRebuild: function (st) {
@@ -780,8 +782,9 @@
       var self = this;
       if (this._sel && !A7().item(st, this._sel)) this._sel = null;
       clearTimeout(this._tR);
+      var P0 = P2(), n0 = P0 ? (P0._nSvg || 0) : null;
       this._tR = setTimeout(function () {
-        self._redesenhar();
+        self._redesenhar(n0);
         if (self._sel) self._pintarSel();
         self._conferirTravas(st);
       }, 30);

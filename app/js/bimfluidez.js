@@ -123,13 +123,16 @@
     this.feitas = 0; this.falhas = 0; this.ultMs = 0;
   }
   Fila.prototype.agora = function () { return this.o.agora ? this.o.agora() : Date.now(); };
-  /* id repetido substitui (a tarefa mais nova é a que vale) e fica com a MAIOR prioridade das duas */
-  Fila.prototype.pedir = function (id, fn, prio) {
-    id = String(id); prio = +prio || 0;
+  /* id repetido substitui (a tarefa mais nova é a que vale) e fica com a MAIOR prioridade das duas.
+     `quieto` (opcional, ms): esta tarefa só roda com a pessoa parada há pelo menos isso (nunca menos que o QUIETO_MS da fila).
+     FLUIDEZ (29/11/2026, traçado à mão na Casa 487): a planta ESCONDIDA leva ~0,9 s e não é interrompível — com 2,5 s ela caía na
+     pausa de quem pensa o próximo tubo e o clique seguinte esperava. A vista escondida pede mais calma (o bim2dui.js passa 6 s). */
+  Fila.prototype.pedir = function (id, fn, prio, quieto) {
+    id = String(id); prio = +prio || 0; quieto = +quieto > 0 ? +quieto : 0;
     for (var i = 0; i < this.tarefas.length; i++) {
-      if (this.tarefas[i].id === id) { this.tarefas[i].fn = fn; if (prio > this.tarefas[i].prio) this.tarefas[i].prio = prio; this._agendar(this._espera()); return false; }
+      if (this.tarefas[i].id === id) { this.tarefas[i].fn = fn; this.tarefas[i].q = quieto; if (prio > this.tarefas[i].prio) this.tarefas[i].prio = prio; this._agendar(this._espera()); return false; }
     }
-    this.tarefas.push({ id: id, fn: fn, prio: prio, ordem: ++this._seq });
+    this.tarefas.push({ id: id, fn: fn, prio: prio, ordem: ++this._seq, q: quieto });
     this._agendar(this._espera());
     return true;
   };
@@ -152,7 +155,11 @@
     var ocup = false; try { ocup = !!(this.o.ocupado && this.o.ocupado()); } catch (e) { ocup = false; }
     if (esp < this.QUIETO_MS || ocup) { this._agendar(ocup ? this.QUIETO_MS : this.QUIETO_MS - esp); return null; }
     this.tarefas.sort(function (a, b) { return (b.prio - a.prio) || (a.ordem - b.ordem); });
-    var t = this.tarefas.shift(), t0 = this.agora();
+    /* a primeira (na ordem de prioridade) cujo `quieto` já passou; nenhuma → espera a que falta menos */
+    var ix = -1, falta = Infinity;
+    for (var i = 0; i < this.tarefas.length; i++) { var qi = this.tarefas[i].q || 0; if (esp >= qi) { ix = i; break; } if (qi - esp < falta) falta = qi - esp; }
+    if (ix < 0) { this._agendar(falta); return null; }
+    var t = this.tarefas.splice(ix, 1)[0], t0 = this.agora();
     try { t.fn(); this.feitas++; } catch (e) { this.falhas++; try { if (this.o.log) this.o.log("tarefa de segundo plano falhou: " + t.id, e); } catch (x) {} }
     this.ultMs = this.agora() - t0;
     this._agendar(this.PAUSA_MS);

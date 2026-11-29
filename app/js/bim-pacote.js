@@ -5895,10 +5895,12 @@ return true;
 var nIfc = 0;
 S._opsApagarIfc(uids).forEach(function (o) { ops.push(o); nIfc++; });
 if (!ops.length) { S._hint(nFix ? nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : 'Nada para apagar na seleção.'); return true; }
-try { var _or = window.EleAparelhos && EleAparelhos.aoApagar ? EleAparelhos.aoApagar(S.edit ? S.edit.ops : [], ops, S._famAval) : null; if (_or && window.confirm(_or.texto)) _or.ops.forEach(function (o) { ops.push(o); }); } catch (_eO) {}
+try { var _or = window.EleAparelhos && EleAparelhos.aoApagar ? EleAparelhos.aoApagar(S.edit ? S.edit.ops : [], ops, S._famAval, S.edit && S.edit.estado) : null; if (_or && window.confirm(_or.texto)) _or.ops.forEach(function (o) { ops.push(o); }); } catch (_eO) {}
 var lote = { op: 'lote', id: 'dl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), origem: 'delete', pedido: 'Apagar ' + ops.length + (ops.length === 1 ? ' elemento' : ' elementos'), ops: ops };
 selAplicar([], 'trocar');
+var _volta = null; try { if (window.Bim2D && Bim2D.ocultarJa) _volta = Bim2D.ocultarJa(eds); } catch (_eJ) { _volta = null; }
 var ok = !!(window.BIM && BIM.editarLote && BIM.editarLote(lote));
+if (!ok && _volta) { try { _volta(); } catch (_eV) {} }
 S._hint(ok ? ops.length + (ops.length === 1 ? ' elemento apagado' : ' elementos apagados') + (nIfc ? ' (' + nIfc + ' do IFC importado: ficam ocultos e marcados como removidos; o arquivo não muda)' : '') + ' — Ctrl+Z desfaz' + (ops.length > 1 ? ' de uma vez' : '') + '.' + (nFix ? ' ' + nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : '') : 'O editor recusou o apagar.');
 return true;
 };
@@ -11545,7 +11547,7 @@ if (midA === 'edit') {
 var _cjA = window.BimTelhadoParam && S.edit && S.edit.estado ? BimTelhadoParam.opsApagar(S.edit.estado, idA) : null;
 if (_cjA) { editOp(_cjA); S._hint('Conjunto do telhado removido inteiro (Desfazer volta).'); marcarFechamento(); return; }
 }
-if (midA === 'edit') { var _o1 = { op: 'apagar', id: idA }, _or1 = null; try { _or1 = window.EleAparelhos && EleAparelhos.aoApagar ? EleAparelhos.aoApagar(edit.ops, [_o1], S._famAval) : null; if (_or1 && !window.confirm(_or1.texto)) _or1 = null; } catch (_e1) { _or1 = null; }
+if (midA === 'edit') { var _o1 = { op: 'apagar', id: idA }, _or1 = null; try { _or1 = window.EleAparelhos && EleAparelhos.aoApagar ? EleAparelhos.aoApagar(edit.ops, [_o1], S._famAval, edit && edit.estado) : null; if (_or1 && !window.confirm(_or1.texto)) _or1 = null; } catch (_e1) { _or1 = null; }
 editOp(_or1 ? { op: 'lote', id: 'dl' + Date.now().toString(36), origem: 'delete', pedido: 'Apagar o aparelho e o ponto', ops: [_o1].concat(_or1.ops) } : _o1); S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('lixeira', 15) : '') + ' Removido (Desfazer volta).'); }
 else {
 var moRem = S.modelos.filter(function (x) { return x.mid === midA; })[0];
