@@ -123,6 +123,13 @@
   /* ------------------------------------------------------------------ estado (um só) */
   /* categorias que levam a cor de destaque na disciplina em foco (a peça que o projetista modela e liga) */
   var DESTACA = { tubos: "hidrossanitario", conexoes: "hidrossanitario", registros: "hidrossanitario", eletrodutos: "eletrica", quadros: "eletrica", caixaseletricas: "eletrica" };
+  /* DISCIPLINA QUE SOME (29/11/2026, pedido do Rogério: "quando eu selecionar o módulo Hidrossanitário ele esconder a parte elétrica, deixar a
+     vista configurada com o modo hidrossanitário"). Na planta hidráulica o eletroduto em meio-tom, a tomada/interruptor ("S a") e o rótulo de
+     circuito ("C14·a") poluíam o desenho — ele riscou tudo isso no print. Com o foco/vista na disciplina da CHAVE, o que é das disciplinas do
+     VALOR fica OCULTO (não meio-tom): some do 3D, da planta, do corte e da folha da vista. As outras combinações seguem como eram (arquitetura e
+     estrutura de fundo em meio-tom; Coordenação = tudo normal). ⚠ Só gráfico de vista: a peça continua no modelo, no orçamento e no quantitativo. */
+  var OCULTA_EM = { hidrossanitario: { eletrica: 1 } };
+  function ocultaNoFoco(foco, disc) { return !!(OCULTA_EM[foco] && OCULTA_EM[foco][disc]); }
   var FUNDO_OP = 0.12;   /* abaixo de 0,15: as arestas de contorno do js/bim.js também somem na peça de fundo */
   /* discOc = DISCIPLINAS inteiras escondidas num clique (16/11/2026); cotasOc = esconde as cotas e rótulos do 3D.
      ⚠ As plantas, cortes e folhas LEEM a visibilidade da cena (cadeiaVisivel, js/bim.js): o que se esconde aqui some do desenho 2D
@@ -176,12 +183,16 @@
     var c = est.cats[cat.id], oculto = !!(c && c.vis === false) || !!(est.discOc && est.discOc[disc]), op = c ? limpaOp(c.op) : 1;
     var fundo = est.disc !== "coordenacao" && est.esmaecer && disc !== est.disc;
     if (fundo) op = Math.min(op, est.fundoOp);
+    /* OCULTA_EM: a disciplina que some neste foco (hidro → elétrica). `ocultoFoco` separa do "escondido pela pessoa" (categoria/disciplina do
+       painel): o js/bim.js acende a peça escondida só pelo foco quando exporta ou desenha outra vista (o foco é jeito de VER, nunca muda o arquivo) */
+    var ocultoFoco = !oculto && fundo && ocultaNoFoco(est.disc, disc);
+    if (ocultoFoco) oculto = true;
     /* DESTAQUE (13/11/2026): na disciplina em foco o que é dela SALTA da vista — tubos, conexões e registros na cor do SISTEMA
        (água fria azul, quente vermelha, esgoto marrom, pluvial verde, ventilação roxa…), eletrodutos e caixas em âmbar. Sem fundo
        esmaecido (esmaecer desligado) nada é destacado: a cor original das peças é a que vale. */
     var destaque = null;
     if (!oculto && !fundo && est.esmaecer && est.disc === disc && DESTACA[cat.id] === disc) destaque = disc === "hidrossanitario" ? "sistema" : disc === "eletrica" ? "eletrica" : null;
-    return { cat: cat.id, disc: disc, oculto: oculto, fundo: fundo, destaque: destaque, op: oculto ? 0 : op, selecionavel: !oculto && !fundo };
+    return { cat: cat.id, disc: disc, oculto: oculto, ocultoFoco: ocultoFoco, fundo: fundo, destaque: destaque, op: oculto ? 0 : op, selecionavel: !oculto && !fundo };
   }
 
   /* a legenda do painel: quantas peças há em cada categoria, na ordem da tela, agrupadas por disciplina.
@@ -213,6 +224,12 @@
     var f = daVista(vistaDisc);
     if (f === "coordenacao") return false;
     return disciplinaDe(tipo, discPeca) !== f;
+  }
+  /* a peça SAI do desenho (não só meio-tom) numa vista de disciplina `vistaDisc`? (OCULTA_EM: vista Hidráulica → a elétrica some) */
+  function ocultaNaVista(vistaDisc, tipo, discPeca) {
+    var f = daVista(vistaDisc);
+    if (f === "coordenacao" || !OCULTA_EM[f]) return false;
+    return ocultaNoFoco(f, disciplinaDe(tipo, discPeca));
   }
 
   /* ------------------------------------------------------------------ ROTULOS SEM SOBREPOSIÇÃO (16/11/2026)
@@ -309,7 +326,7 @@
   var BimFoco = {
     DISCIPLINAS: DISCIPLINAS, DISC_VIS: DISC_VIS, CATEGORIAS: CATEGORIAS, OUTROS: OUTROS, OPACIDADES: OPACIDADES, FUNDO_OP: FUNDO_OP, DA_FITA: DA_FITA,
     categoriaDe: categoriaDe, disciplinaDe: disciplinaDe, avaliar: avaliar, resumo: resumo, daFita: daFita,
-    daVista: daVista, paraVista: paraVista, fundoNaVista: fundoNaVista, DA_VISTA: DA_VISTA, PARA_VISTA: PARA_VISTA,
+    daVista: daVista, paraVista: paraVista, fundoNaVista: fundoNaVista, ocultaNaVista: ocultaNaVista, ocultaNoFoco: ocultaNoFoco, OCULTA_EM: OCULTA_EM, DA_VISTA: DA_VISTA, PARA_VISTA: PARA_VISTA,
     separarRotulos: separarRotulos, salvarVista: salvarVista, carregarVista: carregarVista, esquecerVista: esquecerVista, configurar: configurar,
     get: get, set: set, reiniciar: reiniciar, restaurarCategorias: restaurarCategorias, ativo: ativo,
     cotasOc: function () { return !!ESTADO.cotasOc; },

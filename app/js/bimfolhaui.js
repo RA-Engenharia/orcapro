@@ -270,7 +270,7 @@
       var d = b2.def(vistaId); if (!d) return null;
       var c = b2._cache[vistaId], bruto = (c && c.dados && !refazer && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : b2._extrair(d);   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
       if (!bruto || !bruto.ok) return null;
-      var an = b2._anotar(d, bruto); an.linhasIfc = bruto.linhasIfc || [];
+      var an = b2._anotar(d, bruto, true); an.linhasIfc = bruto.linhasIfc || [];   /* true: folha — a elétrica só sai da folha Hidráulica com a disciplina ESCOLHIDA (OCULTA_EM, js/bimfoco.js) */
       /* a folha só vale a disciplina ESCOLHIDA da vista: o traço de instalação em meio-tom que a tela marcou por seguir a fita sai (Coordenação/fita = folha de sempre) */
       try {
         var M6s = b2._p6 ? b2._p6() : null, fdF = M6s && M6s.fundoDeSistema ? M6s.fundoDeSistema(vistaId, true) : null;
@@ -294,7 +294,7 @@
       var comDiscF = false; try { var M6d = b2._p6 ? b2._p6() : null; comDiscF = !!(M6d && M6d.disciplinaDaFolha && M6d.disciplinaDaFolha(vistaId)); } catch (eDc) {}
       try { var M6 = b2._p6 ? b2._p6() : null; if ((comHidroF || comDiscF) && M6 && M6.extraSvg && bruto.p6Estilos) exF = M6.extraSvg(vistaId, bruto, exF) || exF; } catch (eP6) {}
       /* CORES POR CATEGORIA: a folha sai SEM as cores, a menos que a vista peça "imprimir com as cores" (js/bimcorescatui.js) */
-      try { var cf = global.BimCoresCatUI ? global.BimCoresCatUI.paraImpressao(vistaId, bruto, exF) : null; if (cf) { an = b2._anotar(d, cf); an.linhasIfc = bruto.linhasIfc || []; } } catch (eCF) { exF = { titulo: "" }; }
+      try { var cf = global.BimCoresCatUI ? global.BimCoresCatUI.paraImpressao(vistaId, bruto, exF) : null; if (cf) { an = b2._anotar(d, cf, true); an.linhasIfc = bruto.linhasIfc || []; } } catch (eCF) { exF = { titulo: "" }; }
       /* ARQUITETURA/ESTRUTURAL: o tubo sai dos DADOS (linhas, cortes, instalação desenhada) ANTES de desenhar — vale nos dois caminhos (com e sem a prévia P6) e a cota/enquadramento
          já não veem o tubo. As penas do pedido (arquitetura) também nos dois: o caminho comum agrupa por categoria (exF.porCategoria) para o SVG carregar o data-cat. */
       if (tagSI) an = this.semTuboDados(an);

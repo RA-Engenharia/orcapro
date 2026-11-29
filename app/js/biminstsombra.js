@@ -524,12 +524,23 @@
   }
 
   /* o PNG da imagem (navegador): canvas → data URL; sem DOM devolve null (quem chama pode usar o rgba) */
+  /* ⚠ PNG GUARDADO NO RESULTADO DO CACHE (29/11/2026, medido na Casa 487 sem o Worker: ~800 ms de toDataURL por edição). A imagem
+     de saída é um objeto NOVO a cada vista, então o PNG guardado nela morria junto — e as ~600 peças que NÃO mudaram eram
+     codificadas de novo a cada Delete. Agora o PNG fica guardado PRESO À IMAGEM (WeakMap pelo rgba, que é o mesmo objeto enquanto o
+     resultado está no cache): só a peça nova ou mudada é codificada, e o PNG some junto quando o cache solta a peça.
+     ⚠ NÃO entra na conta de bytes do cache: contado lá, empurrava o cache para o TETO_CENA e o esvaziar/encher refazia as peças
+     pesadas (picos de 9 s medidos). */
+  var PNG_DO_RGBA = typeof WeakMap !== "undefined" ? new WeakMap() : null;
   function pngDe(im) {
     try {
       if (typeof document === "undefined") return null;
+      var guard = PNG_DO_RGBA && im.rgba && typeof im.rgba === "object" ? PNG_DO_RGBA.get(im.rgba) : null;
+      if (guard) return guard;
       var cv = document.createElement("canvas"); cv.width = im.W; cv.height = im.H;
       var cx = cv.getContext("2d"), id = cx.createImageData(im.W, im.H); id.data.set(im.rgba); cx.putImageData(id, 0, 0);
-      return cv.toDataURL("image/png");
+      var href = cv.toDataURL("image/png");
+      if (href && PNG_DO_RGBA && im.rgba && typeof im.rgba === "object") PNG_DO_RGBA.set(im.rgba, href);
+      return href;
     } catch (e) { return null; }
   }
 
@@ -789,7 +800,15 @@
     w.onmessage = function (ev) {
       var tRecP = agoraEp(), m = ev.data || {}, p = AS.voo[m.gen];
       API.respostas = (API.respostas || []).slice(-9); API.respostas.push({ tipo: m.tipo, gen: m.gen, recebidoPagina: tRecP, etapas: m.etapas || null, ms: m.ms, acertos: m.acertos, n: m.n, valia: !!p });
-      if (m.tipo === "testePng") { API.testePngMs = m.ms; if (m.ms > API.LIMITE_TESTE_PNG_MS) desligar("o teste do PNG no processo paralelo levou " + Math.round(m.ms) + " ms (limite " + API.LIMITE_TESTE_PNG_MS + " ms: navegador sem aceleração de vídeo)"); return; }
+      /* ⚠ ATÉ 3 TENTATIVAS (29/11/2026): com o PC ocupado (Revit, outro programa) UM teste lento — 299 ms medidos com GPU real —
+         desligava o Worker a sessão inteira, e toda edição da planta Alto ia para a thread da página (4 a 6 s por Delete na Casa 487).
+         Vale o MELHOR de 3 testes, 2 s entre eles; o navegador sem aceleração (8 a 14 s por PNG) continua reprovando. */
+      if (m.tipo === "testePng" && m.ms > API.LIMITE_TESTE_PNG_MS && (API._testesPng = (API._testesPng || 0) + 1) < 3) {
+        API.testePngMs = API.testePngMs == null ? m.ms : Math.min(API.testePngMs, m.ms);
+        setTimeout(function () { try { if (AS.w === w) w.postMessage({ tipo: "testePng" }); } catch (eT) {} }, 2000);
+        return;
+      }
+      if (m.tipo === "testePng") { API.testePngMs = API.testePngMs == null ? m.ms : Math.min(API.testePngMs, m.ms); if (m.ms > API.LIMITE_TESTE_PNG_MS) desligar("o teste do PNG no processo paralelo levou " + Math.round(m.ms) + " ms (limite " + API.LIMITE_TESTE_PNG_MS + " ms: navegador sem aceleração de vídeo)"); return; }
       if (m.tipo === "pronto" && m.vista != null && !resolverPng(m)) { falhar("o PNG guardado de uma peça não estava na página"); return; }
       if (!p) return;
       delete AS.voo[m.gen];
@@ -806,7 +825,9 @@
          de 1,5 s até com GPU real (e2e com tela 16/11 desligou o Worker logo depois da 1ª planta); a média por imagem vale sempre */
       /* ⚠ a média por imagem é a etapa de RELÓGIO ÷ codificados: os convertToBlob correm juntos, e a soma das latências
          (msCodificar) dava 1.488 ms "por imagem" numa 1ª planta de 1.450 PNGs em 3 s com GPU real (e2e 16/11) */
-      if (pg && pg.codificados > 0 && (pg.msEtapa / pg.codificados > API.LIMITE_PNG_MS_IMAGEM || (pg.codificados <= 50 && pg.msEtapa > API.LIMITE_PNG_MS_ETAPA)))
+      var lentaPng = !!(pg && pg.codificados > 0 && (pg.msEtapa / pg.codificados > API.LIMITE_PNG_MS_IMAGEM || (pg.codificados <= 50 && pg.msEtapa > API.LIMITE_PNG_MS_ETAPA)));
+      API._lentasSeguidas = lentaPng ? (API._lentasSeguidas || 0) + 1 : 0;   /* 29/11/2026: só DUAS respostas lentas seguidas desligam (um pico do PC não) */
+      if (lentaPng && API._lentasSeguidas >= 2)
         desligar("o PNG no processo paralelo ficou lento: " + Math.round(pg.msEtapa / pg.codificados) + " ms por imagem (limite " + API.LIMITE_PNG_MS_IMAGEM + "), etapa de " + pg.msEtapa + " ms (limite " + API.LIMITE_PNG_MS_ETAPA + ")");
     };
     w.onerror = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); falhar("o processo paralelo falhou (" + ((ev && ev.message) || "erro") + ")"); };
@@ -865,7 +886,7 @@
     AS.w = null; AS.falhou = false; AS.motivo = ""; AS.voo = {}; AS.geo.clear(); AS.png.clear(); AS.ultimaGen = {}; AS.prontos.clear(); AS.porVista.clear();
   }
 
-  var API = { LIMITE_TESTE_PNG_MS: 100, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: CACHE, TETO_PX: TETO_PX, TETO_CACHE_BYTES: TETO_CACHE_BYTES, TETO_CENA_BYTES: TETO_CENA_BYTES, renderizar: renderizar, renderElemento: renderElemento, malhaMundo: malhaMundo, agoraEp: agoraEp, corBase: corBase, pngDe: pngDe, recortarTri: recortarTri, NEUTRO: NEUTRO, SS: SS,
+  var API = { LIMITE_TESTE_PNG_MS: 400, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: CACHE, TETO_PX: TETO_PX, TETO_CACHE_BYTES: TETO_CACHE_BYTES, TETO_CENA_BYTES: TETO_CENA_BYTES, renderizar: renderizar, renderElemento: renderElemento, malhaMundo: malhaMundo, agoraEp: agoraEp, corBase: corBase, pngDe: pngDe, recortarTri: recortarTri, NEUTRO: NEUTRO, SS: SS,
     /* C3: o Worker (ver "A PLANTA FORA DA THREAD PRINCIPAL") */
     assincrona: assincrona, pedir: pedir, pronto: pronto, ultimoDaVista: ultimoDaVista, assinatura: assinatura, desenhando: desenhando,
     reiniciarAssinc: reiniciarAssinc, geracaoPronta: 0, aoPronto: null, criarWorker: null, _as: AS,

@@ -1733,16 +1733,18 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      única `foco-fantasma`. Ela NÃO está "oculta": continua no modelo. Quem lê `visible` para saber "o que está oculto / o que existe" usa
      focoFundo(m); quem desenha ou exporta o modelo (planta, corte, fachada, RA/GLB, SketchUp) roda dentro de focoSem(), que acende as peças de
      fundo (e apaga a malha única) só durante a conta e devolve tudo no fim — o foco é um jeito de VER, nunca muda o que sai do arquivo. */
-  function focoFundo(m) { return !!(m && m.userData && m.userData._focoOc === 2); }
+  /* _focoOc === 3 (29/11/2026, js/bimfoco.js OCULTA_EM): a peça escondida SÓ pelo foco (a elétrica na disciplina Hidrossanitário) — como a de fundo, ela
+     não está "oculta pela pessoa": acende no focoSem (planta/corte/folha/exportação decidem pela disciplina da PRÓPRIA vista) e conta como visível */
+  function focoFundo(m) { return !!(m && m.userData && (m.userData._focoOc === 2 || m.userData._focoOc === 3)); }
   function focoSuspender() {
     if (!FOCO || !FOCO.on) return function () {};
     var acesas = [], gh = FOCO.gh, gv = gh ? gh.grupo.visible : null;
-    todasMalhas(function (m) { if (m.userData && m.userData._focoOc === 2 && m.visible === false) { m.visible = true; acesas.push(m); } });
+    todasMalhas(function (m) { if (focoFundo(m) && m.visible === false) { m.visible = true; acesas.push(m); } });
     if (gh) gh.grupo.visible = false;
     S._focoSuspenso = (S._focoSuspenso || 0) + 1;
     return function () {
       S._focoSuspenso = Math.max(0, (S._focoSuspenso || 1) - 1);
-      for (var i = 0; i < acesas.length; i++) if (acesas[i].userData && acesas[i].userData._focoOc === 2) acesas[i].visible = false;
+      for (var i = 0; i < acesas.length; i++) if (focoFundo(acesas[i])) acesas[i].visible = false;
       if (gh && FOCO.gh === gh) gh.grupo.visible = gv;
     };
   }
@@ -11363,6 +11365,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (BMU && typeof BMU.emLote === 'function') return BMU.emLote(semBlocos);
     return semBlocos();
   }
+  /* a impressão digital do CONTEÚDO de uma geometria (posições, normais e índices, bit a bit) — a chave do cache da planta Alto
+     (HidSombra). Guardada na geometria junto com as versões dos atributos: geometria mexida no lugar (needsUpdate) é recalculada. */
+  function geoDigital(geo) {
+    var pa = geo.attributes && geo.attributes.position, na = geo.attributes && geo.attributes.normal, ix = geo.index;
+    if (!pa || !pa.array) return geo.uuid;
+    var ver = pa.version + '.' + (na ? na.version : -1) + '.' + (ix ? ix.version : -1), u = geo.userData || (geo.userData = {});
+    if (u._digital && u._digitalVer === ver) return u._digital;
+    var h1 = -2128831035, h2 = -1640531527;
+    function mix(a) {
+      if (!a) { h1 = Math.imul(h1 ^ 7, 16777619); return; }
+      var v = (a.buffer && a.BYTES_PER_ELEMENT === 4 && !(a instanceof Uint32Array) && !(a instanceof Int32Array)) ? new Int32Array(a.buffer, a.byteOffset, a.length) : a;
+      for (var i = 0, n = v.length; i < n; i++) { var x = v[i] | 0; h1 = Math.imul(h1 ^ x, 16777619); h2 = Math.imul(h2 + x, -2048144789) ^ (h2 >>> 13); }
+      h1 = Math.imul(h1 ^ n, 16777619);
+    }
+    mix(pa.array); mix(na ? na.array : null); mix(ix ? ix.array : null);
+    u._digital = 'd' + pa.array.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36); u._digitalVer = ver;
+    return u._digital;
+  }
   function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
   function vista2dCorpo0(def) {
     S._montarParaDesenho();
@@ -11814,7 +11834,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
                  já pronta não precisa delas (só da chave), e a montagem de ~1.000 peças pesava na thread da página */
               elsS[kE].malhas.push({ _m: m, base: baseS });
               /* a chave do cache da HidSombra: a geometria (uuid — o cache de geometria do 3D a mantém), o lugar e a cor */
-              elsS[kE].chave = (elsS[kE].chave ? elsS[kE].chave + ";" : "") + geo.uuid + "@" + Array.prototype.map.call(e16, function (v) { return Math.round(v * 1e5); }).join(",") + "#" + baseS.map(function (v) { return Math.round(v * 255); }).join(",");
+              /* ⚠ PELO CONTEÚDO (29/11/2026, medido na Casa 487): caixas elétricas, louças e parte das conexões ganham uma geometria NOVA
+                 (outro uuid) a cada reconstrução, com o MESMO conteúdo — 136 de 598 peças eram rasterizadas de novo a cada Delete (~0,9 s
+                 sem o Worker, mais o refazer das arestas das vizinhas). A chave usa a impressão digital do conteúdo (guardada na geometria). */
+              elsS[kE].chave = (elsS[kE].chave ? elsS[kE].chave + ";" : "") + geoDigital(geo) + "@" + Array.prototype.map.call(e16, function (v) { return Math.round(v * 1e5); }).join(",") + "#" + baseS.map(function (v) { return Math.round(v * 255); }).join(",");
             });
             /* a malha no MUNDO (a conta de sempre: posição pela matriz, normal pela matriz normal) */
             /* a malha LOCAL (a geometria do 3D + as matrizes da peça) e, dela, a malha no MUNDO pela HidSombra.malhaMundo — a
@@ -14690,7 +14713,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function opSoInst(o) {
     if (!o) return false;
     if (o.op === 'lote') return Array.isArray(o.ops) && o.ops.length > 0 && o.ops.every(opSoInst);
-    return !!(window.BimInst && BimInst.ehOp && BimInst.ehOp(o.op));
+    if (window.BimInst && BimInst.ehOp && BimInst.ehOp(o.op)) return true;
+    /* FLUIDEZ (29/11/2026, pedido do Rogério: "clicar para deletar, já deletar"): o Delete e o mover de um TUBO, peça ou registro
+       geram as ops genéricas 'apagar'/'mover' (js/bim.js _apagarSelecao) — e a op genérica caía SEMPRE na reconstrução inteira
+       (paredes, famílias, agregação: ~600 ms no projeto da Casa 487 com 1.912 ops, medido). Quando o id é de uma instalação do
+       estado ATUAL (trecho, peça ou acessório do js/biminst.js), a op só mexe em instalação. ⚠ O editRebuildInst confere depois
+       do replay que caixas, famílias, coberturas, volumes, anotações e removidos ficaram iguais — se não, volta ao caminho inteiro. */
+    if ((o.op === 'apagar' || o.op === 'mover') && o.id != null) return idDeInst(o.id);
+    return false;
+  }
+  /* o id é de uma instalação? Os ids vistos ficam guardados (edit._instVistos): o Ctrl+Z do Delete procura o tubo que JÁ NÃO está no
+     estado atual (foi apagado) — sem a memória, o desfazer voltava ao caminho inteiro */
+  function idDeInst(id) {
+    if (!edit) return false;
+    var vis = edit._instVistos || (edit._instVistos = {}), ins = edit.estado && edit.estado.instalacoes;
+    if (ins && edit._instVistosDe !== edit.estado) {
+      edit._instVistosDe = edit.estado;
+      [ins.trechos, ins.pecas, ins.acessorios].forEach(function (l) { (l || []).forEach(function (x) { if (x && x.id != null) vis[String(x.id)] = 1; }); });
+    }
+    return !!vis[String(id)];
   }
   function editRebuildInst() {
     var mo = edit.modelo, st0 = edit.estado;
@@ -18990,7 +19031,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       u._focoNaoSel = !!(r && !r.selecionavel);
       u._focoCat = r ? r.cat : null;
       u._focoSemCont = !!(r && r.destaque === 'eletrica' && r.cat === 'eletrodutos');   /* eletroduto é fino: o contorno escuro tamparia o âmbar */
-      if (r && r.oculto) { u._focoOc = 1; if (m.visible !== false) m.visible = false; lista.push(m); }
+      /* 3 = escondida SÓ pelo foco (OCULTA_EM: a elétrica no Hidrossanitário) e que estava à vista — acende no focoSem; a que já estava escondida por
+         outro motivo (4D, removida, ocultar elemento) fica 1, como sempre; a que o próprio foco já tinha apagado (fundo, painel) passa a 3 */
+      if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc) && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
       else if (r && r.fundo && (m.visible !== false || u._focoOc === 2) && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
         u._focoOc = 2; m.visible = false; lista.push(m); fant.push(m);   /* vai para a malha única de fundo */
       }

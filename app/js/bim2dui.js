@@ -234,9 +234,18 @@
       return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, p6Tag: true, instAssinc: !!this._assinc });
     },
     /* o que o desenho leva além do modelo: marcas de corte (planta) e níveis (corte) */
-    _anotar: function (d, dados) {
+    /* `folha` (js/bimfolhaui.js): a folha só vale a disciplina ESCOLHIDA da vista — a que segue a fita sai como sempre */
+    _anotar: function (d, dados, folha) {
       if (d.tipo === "desenho") return { tipo: "desenho", cortes: dados.cortes || [], linhas: dados.linhas || [], linhasK: dados.linhasK };   /* P6: vista de desenho */
-      var out6 = this._anotarBase(d, dados);
+      var out6 = this._anotarBase(d, dados, folha);
+      /* DISCIPLINA QUE SOME (29/11/2026, js/bimfoco.js OCULTA_EM): a imagem raster (nível Alto) da peça que sai desta vista (a elétrica na Hidráulica) não vai ao desenho */
+      try {
+        var M6o = this._p6();
+        if (M6o && M6o.ocultaDeSistema && out6 && out6.instImagens && M6o.ocultaDeSistema(d.id, !!folha)) {
+          out6.instImagens = out6.instImagens.filter(function (im) { return !(im && im.discOc); });
+          if (!out6.instImagens.length) delete out6.instImagens;
+        }
+      } catch (eOi) { /* fica como está */ }
       /* DISCIPLINA DA VISTA (17/11/2026): o traço de instalação de OUTRA disciplina leva `fundo` (meio-tom em js/desenho2d.js svgInst); Coordenação: nada muda */
       try {
         var M6f = this._p6(), fdS = M6f && M6f.fundoDeSistema ? M6f.fundoDeSistema(d.id, false) : null;
@@ -338,7 +347,7 @@
         return { t: p.t, cor: p.cor, rot: p.rot, x: p.x + Math.sin(a) * cy, y: p.y - Math.cos(a) * cy + 0.6 * k, semLugar: p.semLugar, aviso: !!p.aviso, id: p.id };
       }).concat(resto);
     },
-    _anotarBase: function (d, dados) {
+    _anotarBase: function (d, dados, folha) {
       var self = this, out = { tipo: dados.tipo, cortes: dados.cortes, linhas: dados.linhas };
       if (dados.instImagens) { out.instImagens = dados.instImagens; if (dados.instClip) out.instClip = dados.instClip; }   /* PARIDADE: a vista da cena das instalações (Alto) */
       if (dados.portas && dados.portas.length) out.portas = dados.portas;   /* PORTA: folha aberta + arco do giro (js/simboloporta.js) */
@@ -357,6 +366,17 @@
                  projeto hidrossanitário) e, acima do corte (forro/laje: tracejado), até o nível de cima — instTopo */
               out.inst = I5.planta(e5.estado, { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: I5.rede(e5.estado, b5.familiaAvaliar),
                 legenda: !!(global.BimInstUI && global.BimInstUI.legendaLigada && global.BimInstUI.legendaLigada()) });   /* P12: legenda de tubulação (ligável) */
+            /* DISCIPLINA QUE SOME (29/11/2026, pedido do Rogério): na vista Hidráulica o traço do eletroduto, a caixa elétrica, o "S a" do interruptor e o
+               "C14·a" do circuito (js/biminst.js planta, `sistema` "eletrica") SAEM daqui — antes dos rótulos serem arrumados, para não sobrar rótulo solto */
+            try {
+              var M6x = this._p6(), ocS = out.inst && M6x && M6x.ocultaDeSistema ? M6x.ocultaDeSistema(d.id, !!folha) : null;
+              if (ocS) {
+                var fica5 = function (l) { return !l || l.legenda || !ocS(l.sistema); }, i5 = {};
+                Object.keys(out.inst).forEach(function (k) { i5[k] = out.inst[k]; });
+                i5.linhas = (out.inst.linhas || []).filter(fica5); i5.simbolos = (out.inst.simbolos || []).filter(fica5); i5.textos = (out.inst.textos || []).filter(fica5);
+                out.inst = i5;
+              }
+            } catch (eOc) { /* sem filtro: a camada de sempre */ }
             /* NÍVEL DE DETALHE (js/biminstnivel.js): abaixo do Alto o tubo já vem no DESENHO, em linha única na pena e
                cor do sistema, com os símbolos do nível (BIM.vista2d) — o traço grosso e as bolotas de conexão desta
                camada sairiam por cima, em dobro. Ficam os rótulos (DN, i %) e a legenda. No Alto, a camada de sempre. */

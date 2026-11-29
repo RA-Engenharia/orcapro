@@ -2154,7 +2154,7 @@
       var S = SISTEMAS[t.sistema], acima = lo > yc + 1e-6;
       var M = MATERIAIS[t.material] || {};
       var larg = M.secao === "retangular" ? t.larg : t.diametro;
-      if (t.vertical) { out.simbolos.push({ tipo: "prumada", x: r4(t.p1.x), y: r4(t.p1.z), r: r4(Math.max(larg, 0.05) / 2 + 0.02), cor: S.cor, id: t.id }); }
+      if (t.vertical) { out.simbolos.push({ tipo: "prumada", x: r4(t.p1.x), y: r4(t.p1.z), r: r4(Math.max(larg, 0.05) / 2 + 0.02), cor: S.cor, id: t.id, sistema: t.sistema }); }
       else out.linhas.push({ seg: [r4(t.p1.x), r4(t.p1.z), r4(t.p2.x), r4(t.p2.z)], cor: S.cor, tracejado: acima, largura: r4(larg), sistema: t.sistema, id: t.id });
       if (!t.vertical && t.comprimentoH >= 0.6) {
         var rot = M.secao === "retangular" ? Math.round(t.larg * 100) + "×" + Math.round(t.alt * 100) : (S.abrev + " Ø" + t.dn);
@@ -2166,17 +2166,17 @@
         if (fiacaoT[t.id]) rot += " · " + fiacaoT[t.id];
         var ang = Math.atan2(t.p2.z - t.p1.z, t.p2.x - t.p1.x) * 180 / Math.PI;
         if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
-        out.textos.push({ x: r4((t.p1.x + t.p2.x) / 2), y: r4((t.p1.z + t.p2.z) / 2), t: rot, cor: S.cor, rot: r2(ang) });
+        out.textos.push({ x: r4((t.p1.x + t.p2.x) / 2), y: r4((t.p1.z + t.p2.z) / 2), t: rot, cor: S.cor, rot: r2(ang), sistema: t.sistema });
       }
     });
     arr(inst.pecas).forEach(function (p) {
       if (p.y < y0 - 1e-6 || p.y > y1 + 1e-6) return;
       var P = PECAS[p.peca];
-      out.simbolos.push({ tipo: P.forma === "caixa" ? "caixa" : "ralo", x: r4(p.x), y: r4(p.z), r: r4(P.forma === "caixa" ? P.w / 2 : P.r), cor: P.sistemas[0] === "eletrica" ? COR_CAIXA_ELETRICA : SISTEMAS[p.sistema].cor, id: p.id });
+      out.simbolos.push({ tipo: P.forma === "caixa" ? "caixa" : "ralo", x: r4(p.x), y: r4(p.z), r: r4(P.forma === "caixa" ? P.w / 2 : P.r), cor: P.sistemas[0] === "eletrica" ? COR_CAIXA_ELETRICA : SISTEMAS[p.sistema].cor, id: p.id, sistema: P.sistemas[0] === "eletrica" ? "eletrica" : p.sistema });
     });
     if (o.rede) arr(o.rede.conexoes).forEach(function (c) {
       if (c.y < y0 - 1e-6 || c.y > y1 + 1e-6) return;
-      out.simbolos.push({ tipo: "conexao", x: c.x, y: c.z, r: r4(Math.max(c.dn, 20) / 2000 + 0.015), cor: SISTEMAS[c.sistema].cor, id: c.id });
+      out.simbolos.push({ tipo: "conexao", x: c.x, y: c.z, r: r4(Math.max(c.dn, 20) / 2000 + 0.015), cor: SISTEMAS[c.sistema].cor, id: c.id, sistema: c.sistema });
     });
     /* P12: o registro/válvula no eixo — a "gravata" (dois triângulos opostos pelo vértice), na cor do sistema */
     arr(inst.acessorios).forEach(function (a) {
@@ -2184,7 +2184,8 @@
       simboloAcessorio(a).forEach(function (sg) { out.linhas.push({ seg: sg, cor: SISTEMAS[a.sistema].cor, tracejado: false, largura: 0, sistema: a.sistema, id: a.id }); });
     });
     /* LIGAÇÃO ELÉTRICA: o símbolo do interruptor (S, S3w paralelo, S4w intermediário; um por módulo) ao lado da placa, e o
-       circuito/comando de cada luminária ("C1·a") — a convenção do projeto elétrico em planta */
+       circuito/comando de cada luminária ("C1·a") — a convenção do projeto elétrico em planta. `sistema: "eletrica"` (29/11/2026): é por ele
+       que a vista Hidráulica tira estes rótulos do desenho (js/bimfoco.js OCULTA_EM, js/bim2dui.js _anotarBase) */
     if (ligs.length) {
       var letra = {}; ligs.forEach(function (rg) { arr(rg.comandos).forEach(function (k, i) { letra[k.id] = (rg.circuito || "") + "·" + String.fromCharCode(97 + i); }); });
       var SIMB = { simples: "S", paralelo: "S3w", intermediario: "S4w" };
@@ -2193,8 +2194,8 @@
         if (I.Comandos && I.Esquemas) {
           var th = num(f.rotY, 0), s = txt(I.Esquemas).split(",").map(function (e) { return SIMB[e.trim()] || "S"; }).join("+");
           var cs = txt(I.Comandos).split(",").map(function (k) { return (letra[k.trim()] || "").split("·")[1] || ""; }).join("");
-          out.textos.push({ x: r4(num(f.x, 0) + Math.sin(th) * 0.2), y: r4(num(f.z, 0) + Math.cos(th) * 0.2), t: s + (cs ? " " + cs : ""), cor: COR_CAIXA_ELETRICA, rot: 0, id: f.id, livre: true });
-        } else if (I.Comando && letra[I.Comando]) out.textos.push({ x: r4(num(f.x, 0) + 0.18), y: r4(num(f.z, 0) - 0.18), t: letra[I.Comando], cor: COR_CAIXA_ELETRICA, rot: 0, id: f.id, livre: true });
+          out.textos.push({ x: r4(num(f.x, 0) + Math.sin(th) * 0.2), y: r4(num(f.z, 0) + Math.cos(th) * 0.2), t: s + (cs ? " " + cs : ""), cor: COR_CAIXA_ELETRICA, rot: 0, id: f.id, livre: true, sistema: "eletrica" });
+        } else if (I.Comando && letra[I.Comando]) out.textos.push({ x: r4(num(f.x, 0) + 0.18), y: r4(num(f.z, 0) - 0.18), t: letra[I.Comando], cor: COR_CAIXA_ELETRICA, rot: 0, id: f.id, livre: true, sistema: "eletrica" });
       });
     }
     /* P12: LEGENDA de tubulação por sistema e DN (só quando pedida: a planta de sempre fica igual) */

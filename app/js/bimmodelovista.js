@@ -308,9 +308,10 @@
     },
     /* DISCIPLINA DA VISTA: (tipo IFC, uid) → true se a peça é de OUTRA disciplina que a da vista (meio-tom e sem clique). null = a vista não filtra
        (Coordenação). A disciplina GRAVADA na peça (BIM.elementos) só desempata o que a classe IFC não decide (js/bimfoco.js). */
-    _fundoDeDisciplina: function (ef) {
-      var F = global.BimFoco, vd = ef && ef.disciplina;
-      if (!F || !F.fundoNaVista || !vd || F.daVista(vd) === "coordenacao") return null;
+    _fundoDeDisciplina: function (ef, regra) {
+      var F = global.BimFoco, vd = ef && ef.disciplina, fn = F && F[regra || "fundoNaVista"];
+      if (!F || !fn || !vd || F.daVista(vd) === "coordenacao") return null;
+      if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;   /* a vista não esconde nada: custo zero */
       var idx = null;
       function indice() {
         if (idx) return idx;
@@ -318,8 +319,11 @@
         try { arr(global.BIM && global.BIM.elementos).forEach(function (e) { if (e && e.uid != null && e.disciplina) idx[e.uid] = e.disciplina; }); } catch (e1) { idx = {}; }
         return idx;
       }
-      return function (t, u) { return F.fundoNaVista(vd, t, u != null ? indice()[u] : ""); };
+      return function (t, u) { return fn(vd, t, u != null ? indice()[u] : ""); };
     },
+    /* DISCIPLINA QUE SOME (29/11/2026, js/bimfoco.js OCULTA_EM): (tipo IFC, uid) → true se a peça SAI do desenho desta vista (vista Hidráulica: a elétrica).
+       null = a vista não esconde nada. */
+    _ocultaDeDisciplina: function (ef) { return this._fundoDeDisciplina(ef, "ocultaNaVista"); },
     /* o que SAI do desenho (V/G): função sobre o userData da malha (tipo, mid, expressID) */
     ocultador: function (ef, estilos, filtroDe) {
       var self = this, vg = obj(ef && ef.vg), fl = obj(ef && ef.filtros), cache = {};
@@ -340,12 +344,24 @@
     /* põe a CHAVE de estilo em cada contorno (`k`) e aresta (`linhasK`) e devolve
        o mapa de estilos para o js/desenho2d.js (P6.corpo) */
     classificar: function (dados, ef, estilos, filtroDe) {
-      var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef);
+      var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef);
+      /* FLUIDEZ (29/11/2026, medido na Casa 487: ~560 ms por redesenho da planta): a chave de uma linha só depende do TIPO, da PEÇA (uid)
+         e da chave de instalação — e as ~200 mil arestas de uma planta Alto são de umas mil peças. Cada aresta refazia filtro, disciplina
+         e material da mesma peça; agora a 1ª aresta da peça calcula e as outras leem o resultado (a mesma chave, o mesmo estilo). */
+      var memo = {};
       function chave(ud) {
+        var ins0 = ud && ud.inst && ud.inst.k ? ud.inst : null;
+        var mk = ud ? txt(ud.t) + "\u0001" + (ud.u == null ? "" : ud.u) + "\u0001" + (ins0 ? (ins0.fundo ? "f:" : "i:") + ins0.k : "") : "\u0002";
+        var mv = memo[mk]; if (mv !== undefined) return mv;
+        return (memo[mk] = chave0(ud));
+      }
+      function chave0(ud) {
         ud = ud || {};
         var t = txt(ud.t), cat = cache[t] || (cache[t] = self.categoriaDe(t, estilos)), f = filtroDe && ud.u ? filtroDe(ud.u) : null;
         /* DISCIPLINA DA VISTA (16/11/2026): a peça de OUTRA disciplina sai em meio-tom (hidro sobre arquitetura em cinza, e vice-versa) */
         var fd = discDe ? discDe(t, ud.u) : false;
+        /* DISCIPLINA QUE SOME (29/11/2026): na vista Hidráulica o eletroduto, a tomada e o quadro SAEM do desenho (chave própria, invisível) */
+        var dOc = discOc ? discOc(t, ud.u) : false; if (dOc) fd = false;
         /* a categoria que JÁ sai em meio-tom (V/G, filtro, modelo estrutural) não ganha chave nova: o desenho é o mesmo de antes */
         if (fd && self.estiloCategoria(cat, ef, estilos, f ? obj(ef.filtros)[f] : null).meioTom) fd = false;
         /* MATERIAIS (js/bimmateriais.js estiloCorte): o padrão de corte do material do projeto da peça */
@@ -355,7 +371,7 @@
            O V/G da categoria continua mandando no visível e no meio-tom. */
         var ins = ud.inst && ud.inst.k ? ud.inst : null;
         /* apresentação de prancha: "fundo" (louça em meio-tom) sai ANTES dos cortes; o polígono preenchido leva preench/corPreench */
-        var k = cat + (f ? "|" + f : "") + (fd ? "|dfundo" : "") + (mt ? "|mat:" + mt.id : "") + (ins ? (ins.fundo ? "|fundo:" : "|inst:") + ins.k : "");
+        var k = cat + (f ? "|" + f : "") + (dOc ? "|doculto" : fd ? "|dfundo" : "") + (mt ? "|mat:" + mt.id : "") + (ins ? (ins.fundo ? "|fundo:" : "|inst:") + ins.k : "");
         if (!est[k]) {
           est[k] = self.estiloCategoria(cat, ef, estilos, f ? obj(ef.filtros)[f] : null);
           if (mt && mt.preench) { est[k].preench = mt.preench; if (mt.cor) est[k].corPreench = mt.cor; }
@@ -366,6 +382,7 @@
             if (ins.preench) { est[k].preench = ins.preench; if (ins.corPreench) est[k].corPreench = ins.corPreench; }
           }
           if (fd) est[k].meioTom = true;   /* depois de tudo: nem a cor do sistema nem a do material furam o meio-tom da disciplina de fundo */
+          if (dOc) est[k].visivel = false;   /* idem: a disciplina que some nesta vista não volta por estilo de sistema nem de material */
         }
         return k;
       }
@@ -790,17 +807,22 @@
        (elétrica → eletrica; ar, frigorígeno e dreno → climatizacao; o resto, água/esgoto/pluvial/incêndio → hidrossanitario). Devolve fn(sistema) → true quando
        esse traço é de OUTRA disciplina que a da vista; null = a vista não filtra (Coordenação): nada é marcado e o desenho é o de sempre.
        `soExplicita`: a folha só vale a disciplina ESCOLHIDA (a tela segue a fita, como o resto do desenho). */
-    fundoDeSistema: function (id, soExplicita) {
+    fundoDeSistema: function (id, soExplicita, regra) {
       var F = global.BimFoco; if (!F || !F.fundoNaVista) return null;
       var v = null; try { v = this.estado().vistas[id] || null; } catch (e0) { v = null; }
       var ef = v ? this.efetivo(v, this.estado()) : this.vistaPadrao("planta");
       if (soExplicita && !(ef.discExp === true || (ef.travados && ef.travados.disciplina))) return null;
       var vd = ef.disciplina; if (!vd || F.daVista(vd) === "coordenacao") return null;
+      var fn = F[regra || "fundoNaVista"]; if (!fn) return null;
+      if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;
       return function (sis) {
         var s = txt(sis), disc = s === "eletrica" ? "eletrica" : (s === "ar" || s === "frigorigeno" || s === "dreno" ? "climatizacao" : "hidrossanitario");
-        return F.fundoNaVista(vd, "", disc);
+        return fn(vd, "", disc);
       };
     },
+    /* DISCIPLINA QUE SOME NA CAMADA DE INSTALAÇÃO (29/11/2026): fn(sistema) → true quando o traço/símbolo/rótulo desse sistema SAI do desenho desta vista
+       (vista Hidráulica: eletroduto, caixa elétrica, "S a" do interruptor e "C14·a" do circuito). null = nada sai. `soExplicita` como no fundoDeSistema. */
+    ocultaDeSistema: function (id, soExplicita) { return this.fundoDeSistema(id, soExplicita, "ocultaNaVista"); },
     /* depois de extrair: classifica por categoria e aplica a região de recorte */
     posExtracao: function (id, r, recorteExtra) {
       if (!r || !r.ok) return r;
@@ -809,7 +831,7 @@
       /* NÍVEL DE DETALHE ALTO (17/11/2026): a imagem da cena das instalações (instImagens) é raster, não passa pelo meio-tom das chaves: a de uma peça de OUTRA disciplina
          que a da vista leva `fundo` e sai esmaecida (js/desenho2d.js svgInstImagens). Vista de Coordenação: nada muda. */
       try {
-        var dFund = this._fundoDeDisciplina(ef);
+        var dFund = this._fundoDeDisciplina(ef), dOcI = dFund ? this._ocultaDeDisciplina(ef) : null;
         if (dFund && arr(r.instImagens).length) {
           var tipoDe = {};
           arr(r.linhasUd).forEach(function (ud, i) { if (ud && ud.u != null && !tipoDe[ud.u]) tipoDe[ud.u] = txt(ud.t || (r.linhasIfc && r.linhasIfc[i])); });
@@ -817,7 +839,10 @@
           r.instImagens = r.instImagens.map(function (im) {
             if (!im || im.u == null) return im;
             var fd = dFund(tipoDe[im.u] || "IFCPIPESEGMENT", im.u); if (!fd) return im;
-            var o = {}; Object.keys(im).forEach(function (k) { o[k] = im[k]; }); o.fundo = true; return o;
+            var o = {}; Object.keys(im).forEach(function (k) { o[k] = im[k]; }); o.fundo = true;
+            /* DISCIPLINA QUE SOME: a imagem fica marcada `discOc` (o js/bim2dui.js _anotar tira do desenho; a folha sem disciplina escolhida mantém, em meio-tom) */
+            if (dOcI && dOcI(tipoDe[im.u] || "IFCPIPESEGMENT", im.u)) o.discOc = true;
+            return o;
           });
         }
       } catch (eIm) { /* sem marca: a imagem sai como sempre */ }

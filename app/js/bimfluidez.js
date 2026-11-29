@@ -112,7 +112,10 @@
     /* ⚠ 1 s parado (25/10/2026): com 0,6 s o soak de 30 min teve UMA troca de 2,4 s — o clique caiu no meio de uma
        tarefa já começada (a tarefa não é interrompível). Mais espera = menos colisão; o pior caso só volta ao de antes
        (a vista refeita na hora do clique). */
-    this.QUIETO_MS = o.quietoMs > 0 ? o.quietoMs : 1000;
+    /* ⚠ 2,5 s parado (29/11/2026, pedido do Rogério: "traçar à mão está com delay"): modelando à mão a pessoa clica a cada ~1 s —
+       com 1 s a tarefa de fundo (a planta escondida, ~0,8 s no projeto da Casa 487, não interrompível) caía entre um clique e o
+       seguinte e o tubo seguinte esperava ela acabar. A vista de antemão só fica pronta um pouco depois; o clique não espera mais. */
+    this.QUIETO_MS = o.quietoMs > 0 ? o.quietoMs : 2500;
     this.PAUSA_MS = o.pausaMs > 0 ? o.pausaMs : 150;
     this.tarefas = [];
     this.ultEntrada = -1e15;
