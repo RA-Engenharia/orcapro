@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.463",
+versao: "1.2.464",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -10570,6 +10570,17 @@ var m = bg && bg.querySelector(".modal"); if (m) m.style.maxWidth = "780px";
 this._ligarBases();
 if (op.instalarAuto) this.instalarBase(app, op.instalarAuto, false);
 },
+alvoAtualizarSinapi: function (item, orc, compServidor, instalada) {
+var C = function (c) { var BE = global.BaseExigida; return (BE && BE.comp) ? (BE.comp(c) || "") : String(c || ""); };
+var alvo = null, motivo = "";
+if (item && C(item.competencia)) { alvo = C(item.competencia); motivo = "a do edital"; }
+else if (orc && C(orc.competenciaSinapi)) { alvo = C(orc.competenciaSinapi); motivo = "a declarada no orçamento"; }
+else if (C(compServidor)) { alvo = C(compServidor); motivo = "a mais recente do servidor"; }
+if (!alvo) return { erro: "o servidor não informou a competência mais recente da SINAPI" };
+var ufI = String((instalada && instalada.uf) || "").toUpperCase(), ufP = String((item && item.uf) || ufI).toUpperCase();
+var jaEsta = !!(ufI && ufI === ufP && C(instalada && instalada.competencia) === alvo);
+return { competencia: alvo, motivo: motivo, jaEsta: jaEsta };
+},
 instalarBase: function (app, cat, atualizar) {
 var self = this, st = this._bs; if (!st) return;
 cat = String(cat || "").toUpperCase();
@@ -10587,6 +10598,20 @@ toast(texto, tom === "erro" ? "erro" : "ok");
 if (tom !== "erro" && app.render && app.tela === "editor") { try { app.render(); } catch (eR) {} }
 };
 var nome = (item.catId === "SINAPI_DES" ? "SINAPI desonerada" : (linha.titulo || item.catId)) + (item.uf ? " " + item.uf : "");
+if (atualizar && item.catId === "SINAPI" && global.Atualizacao && Atualizacao.statusServidor) {
+var Sg = global.Sinapi || {};
+return Atualizacao.statusServidor().then(function (stS) {
+var alvo = OrcGuiaUI.alvoAtualizarSinapi(item, st.orc, stS && stS.sinapi && stS.sinapi.competencia, { uf: Sg.uf, competencia: Sg.competencia });
+if (alvo.erro) throw new Error(alvo.erro);
+if (alvo.jaEsta) return alvo;
+var it2 = {}, k2; for (k2 in item) it2[k2] = item[k2];
+it2.competencia = alvo.competencia;
+return B.instaladorPadrao({ exata: true })(it2).then(function () { return alvo; });
+}).then(function (alvo) {
+var mes = BaseExigida.fmtComp(alvo.competencia);
+fim("ok", alvo.jaEsta ? nome + " já está em " + mes + " (" + alvo.motivo + ")." : nome + " atualizada para " + mes + " (" + alvo.motivo + ").");
+}, function (err) { fim("erro", "Não consegui atualizar " + nome + ": " + s(err && err.message ? err.message : err) + ". A base atual foi mantida."); });
+}
 if (atualizar) {
 return B.instaladorPadrao()(item).then(function () { fim("ok", nome + " atualizada."); }, function (err) { fim("erro", "Não consegui atualizar " + nome + ": " + s(err && err.message ? err.message : err) + ". A base atual foi mantida."); });
 }

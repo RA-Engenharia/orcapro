@@ -73502,8 +73502,11 @@ if (cb) cb(false); return;
 }
 var _compEmb = normC((est && est.competencia) || CONFIG.sinapi.competenciaPadrao || "");
 var _compViva = normC(Sinapi.competencia);
-self._analiticoArquivo = (_compViva && _compEmb && _compViva > _compEmb)
-? (String(CONFIG.licencaServer).replace(/\/$/, "") + "/analitico/sinapi-" + uf + "-analitico.json")
+var _srvA = String(CONFIG.licencaServer).replace(/\/$/, "") + "/analitico/sinapi-" + uf;
+self._analiticoArquivo = (compPedida && _compViva && _compViva !== _compEmb)
+? (_srvA + "-" + _compViva + "-analitico.json")
+: (_compViva && _compEmb && _compViva > _compEmb)
+? (_srvA + "-analitico.json")
 : ((est && est.analitico) || ("data/sinapi-" + uf + "-analitico.json"));
 self._baseUf = uf;
 if (typeof Analitico !== "undefined" && Analitico.reset) Analitico.reset();

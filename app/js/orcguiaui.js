@@ -263,6 +263,21 @@
       if (op.instalarAuto) this.instalarBase(app, op.instalarAuto, false);
     },
 
+    /* Qual competência o "Atualizar" da SINAPI não desonerada instala (puro, testado em tools/test-sinapi-atualizar.js):
+       1º a exigida pelo edital (item.competencia); 2º a declarada no orçamento (orc.competenciaSinapi); 3º a mais nova do servidor.
+       Já instalada na mesma UF e no mesmo mês: jaEsta. Sem nenhuma das três: erro (nunca recarrega a base embarcada em silêncio). */
+    alvoAtualizarSinapi: function (item, orc, compServidor, instalada) {
+      var C = function (c) { var BE = global.BaseExigida; return (BE && BE.comp) ? (BE.comp(c) || "") : String(c || ""); };
+      var alvo = null, motivo = "";
+      if (item && C(item.competencia)) { alvo = C(item.competencia); motivo = "a do edital"; }
+      else if (orc && C(orc.competenciaSinapi)) { alvo = C(orc.competenciaSinapi); motivo = "a declarada no orçamento"; }
+      else if (C(compServidor)) { alvo = C(compServidor); motivo = "a mais recente do servidor"; }
+      if (!alvo) return { erro: "o servidor não informou a competência mais recente da SINAPI" };
+      var ufI = String((instalada && instalada.uf) || "").toUpperCase(), ufP = String((item && item.uf) || ufI).toUpperCase();
+      var jaEsta = !!(ufI && ufI === ufP && C(instalada && instalada.competencia) === alvo);
+      return { competencia: alvo, motivo: motivo, jaEsta: jaEsta };
+    },
+
     instalarBase: function (app, cat, atualizar) {
       var self = this, st = this._bs; if (!st) return;
       cat = String(cat || "").toUpperCase();
@@ -280,6 +295,23 @@
         if (tom !== "erro" && app.render && app.tela === "editor") { try { app.render(); } catch (eR) {} }
       };
       var nome = (item.catId === "SINAPI_DES" ? "SINAPI desonerada" : (linha.titulo || item.catId)) + (item.uf ? " " + item.uf : "");
+      /* 29/11/2026 (Rogério, Cataguases): "Atualizar" da SINAPI não desonerada ficava na 06/2026 com o servidor já na 10/2026 — sem mês
+         pedido, o instalador recarregava a base EMBARCADA no app. Agora o mês sai de alvoAtualizarSinapi: o exigido pelo edital, senão o
+         declarado no orçamento, senão o mais novo anunciado pelo servidor. Mês pedido que não existe: erro, a base atual fica. */
+      if (atualizar && item.catId === "SINAPI" && global.Atualizacao && Atualizacao.statusServidor) {
+        var Sg = global.Sinapi || {};
+        return Atualizacao.statusServidor().then(function (stS) {
+          var alvo = OrcGuiaUI.alvoAtualizarSinapi(item, st.orc, stS && stS.sinapi && stS.sinapi.competencia, { uf: Sg.uf, competencia: Sg.competencia });
+          if (alvo.erro) throw new Error(alvo.erro);
+          if (alvo.jaEsta) return alvo;
+          var it2 = {}, k2; for (k2 in item) it2[k2] = item[k2];
+          it2.competencia = alvo.competencia;
+          return B.instaladorPadrao({ exata: true })(it2).then(function () { return alvo; });
+        }).then(function (alvo) {
+          var mes = BaseExigida.fmtComp(alvo.competencia);
+          fim("ok", alvo.jaEsta ? nome + " já está em " + mes + " (" + alvo.motivo + ")." : nome + " atualizada para " + mes + " (" + alvo.motivo + ").");
+        }, function (err) { fim("erro", "Não consegui atualizar " + nome + ": " + s(err && err.message ? err.message : err) + ". A base atual foi mantida."); });
+      }
       if (atualizar) {
         return B.instaladorPadrao()(item).then(function () { fim("ok", nome + " atualizada."); }, function (err) { fim("erro", "Não consegui atualizar " + nome + ": " + s(err && err.message ? err.message : err) + ". A base atual foi mantida."); });
       }

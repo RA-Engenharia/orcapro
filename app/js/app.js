@@ -4494,9 +4494,15 @@
            Mesma guarda que carregarBaseSinapi e a Central de Atualização já fazem. */
         var _compEmb = normC((est && est.competencia) || CONFIG.sinapi.competenciaPadrao || "");
         var _compViva = normC(Sinapi.competencia);
-        self._analiticoArquivo = (_compViva && _compEmb && _compViva > _compEmb)
-          ? (String(CONFIG.licencaServer).replace(/\/$/, "") + "/analitico/sinapi-" + uf + "-analitico.json")
-          : ((est && est.analitico) || ("data/sinapi-" + uf + "-analitico.json"));
+        /* 29/11/2026: competência PEDIDA (edital 07/2026 com o servidor na 10/2026) usa o analítico DAQUELE mês
+           (sinapi-UF-AAAA-MM-analitico.json, publicado por competência). O genérico do servidor é o do mês mais novo e
+           deixava o detalhamento de 10/2026 debaixo do preço de 07/2026. */
+        var _srvA = String(CONFIG.licencaServer).replace(/\/$/, "") + "/analitico/sinapi-" + uf;
+        self._analiticoArquivo = (compPedida && _compViva && _compViva !== _compEmb)
+          ? (_srvA + "-" + _compViva + "-analitico.json")
+          : (_compViva && _compEmb && _compViva > _compEmb)
+            ? (_srvA + "-analitico.json")
+            : ((est && est.analitico) || ("data/sinapi-" + uf + "-analitico.json"));
         self._baseUf = uf;
         if (typeof Analitico !== "undefined" && Analitico.reset) Analitico.reset(); // descarta analítico da UF anterior
         self._avisarAnaliticoDeOutroMes();
