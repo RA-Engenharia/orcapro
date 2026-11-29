@@ -15120,14 +15120,48 @@
         ]);
         UI.modalAnalitico(bg);
       }
-      if (!base) {
-        semDetalhe("Base " + rot + " não instalada", '<p style="margin:0 0 8px">Para abrir o detalhamento, instale a base <b>' + Util.esc(rot) + '</b> em Tabelas.</p>');
-        return;
-      }
       var motivoSem = AnaliticoBases.semPublicacao(fonte);
       if (motivoSem) {
         semDetalhe("Detalhamento " + rot + " não publicado pelo órgão", '<p style="margin:0 0 8px">' + Util.esc(motivoSem) + '</p>' +
           '<p style="margin:0 0 8px">Se você precisa abrir esta composição, crie a sua versão em <b>Minhas composições</b> com os coeficientes do caderno do órgão.</p>');
+        return;
+      }
+      /* 29/11/2026 (Cataguases/MG): orçamento de licitação que exige a base em uma UF (SICRO MG 07/2026) e a base
+         não está instalada — ou está em OUTRA UF. Sem base instalada o arquivo padrão é o do ES: abriria a ficha com
+         preços de outro estado. Oferece instalar a do edital (mês exato) e abre em seguida; nunca abre a de outra UF. */
+      var _exig = (typeof Licitacao !== "undefined" && Licitacao.basesExigidas && self.orcAtual)
+        ? (Licitacao.basesExigidas(self.orcAtual) || []).filter(function (x) { return x && String(x.catId || x.fonte).toUpperCase() === fonte; })[0] : null;
+      var _ufB = String((base && base.uf) || "").toUpperCase();
+      if (_exig && _exig.uf && typeof BaseExigida !== "undefined" && BaseExigida.instaladorPadrao && (!base || (_ufB && _ufB !== "BR" && _ufB !== String(_exig.uf).toUpperCase()))) {
+        var _nomeEx = (typeof Licitacao !== "undefined" && Licitacao.fmtBase) ? Licitacao.fmtBase(_exig) : (fonte + " " + _exig.uf);
+        UI.modal("Instalar " + _nomeEx + "?", '<p style="margin:0 0 8px">O edital usa a <b>' + Util.esc(_nomeEx) + '</b> e ' +
+          (base ? 'a base ' + Util.esc(rot) + ' instalada é de <b>' + Util.esc(_ufB) + '</b>' : 'ela ainda não está instalada neste aparelho') +
+          '. Para abrir a composição <b>' + Util.esc(codigo) + '</b> com os preços certos, instalo a base do edital e abro o detalhamento.</p>' +
+          '<p class="muted" style="font-size:12.5px;margin:0">O preço do item na planilha não muda: ele veio da planilha do órgão.</p>',
+          [{ texto: "Cancelar", onClick: function () { UI.fecharModal(); } },
+           { texto: "Instalar e abrir", classe: "primary", onClick: function () {
+             UI.fecharModal();
+             if (self._podeBases && !self._podeBases()) { if (self._recusaBases) self._recusaBases("Instalar uma tabela de preço"); return; }
+             var it2 = {}, k; for (k in _exig) it2[k] = _exig[k];
+             UI.loading("Instalando " + _nomeEx + "…");
+             BaseExigida.instaladorPadrao({ exata: true })(it2).then(function () {
+               UI.loadingFim();
+               var b2 = AnaliticoBases.baseInstalada(fonte);
+               if (!b2 || String(b2.uf || "").toUpperCase() !== String(_exig.uf).toUpperCase()) {
+                 semDetalhe("Detalhamento " + rot + " indisponível", '<p style="margin:0 0 8px">Não consegui deixar a base <b>' + Util.esc(_nomeEx) + '</b> instalada.</p>');
+                 return;
+               }
+               self._verInsumosBase(fonte, codigo);
+             }, function (err) {
+               UI.loadingFim();
+               semDetalhe("Detalhamento " + rot + " indisponível", '<p style="margin:0 0 8px">Não consegui instalar a <b>' + Util.esc(_nomeEx) + '</b>: ' +
+                 Util.esc(String((err && err.message) || err)) + '.</p>');
+             });
+           } }]);
+        return;
+      }
+      if (!base) {
+        semDetalhe("Base " + rot + " não instalada", '<p style="margin:0 0 8px">Para abrir o detalhamento, instale a base <b>' + Util.esc(rot) + '</b> em Tabelas.</p>');
         return;
       }
       if (AnaliticoBases.obter(fonte, codigo) || AnaliticoBases.meta(fonte)) { abrir(); return; }

@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.464",
+versao: "1.2.465",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -20549,7 +20549,10 @@ function temCodBase(x) { return !!(x && x.codigo && x.codigo !== "—"); }
 function linhaItem(it, posNoGrupo, tamGrupo, subId) {
 var ii = _idxDe[it.id];
 var L = _porItem[ei + "|" + ii] || { custoTotal: 0, precoTotal: 0, numero: "" };
-var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : "PROPRIO");
+var _oB = String(it.origem || "").toUpperCase().trim();
+var _oBase = !it.baseFonte && _oB && _oB !== "PROPRIA" && !Orcamento.ehSinapi(_oB) &&
+typeof Bases !== "undefined" && Bases.META && Bases.META[_oB] ? _oB : "";
+var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : (_oBase || "PROPRIO"));
 var ehSinapi = Orcamento.ehSinapi(it.origem) && (!it.baseFonte || Orcamento.ehSinapi(it.baseFonte));
 var ehPropriaDet = fonte === "PROPRIA" && (typeof Bases !== "undefined") && (function () {
 var bp = Bases.obter("PROPRIA", it.codigo);

@@ -2166,7 +2166,15 @@
         function linhaItem(it, posNoGrupo, tamGrupo, subId) {
           var ii = _idxDe[it.id];
           var L = _porItem[ei + "|" + ii] || { custoTotal: 0, precoTotal: 0, numero: "" };
-          var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : "PROPRIO");
+          /* 29/11/2026 (Rogério, Cataguases/MG): o pacote do CertamePRO manda a base do item na ORIGEM
+             (origem "SICRO", "SETOP"…) sem `baseFonte`. Esta linha só olhava `baseFonte` e o item caía em
+             "PROPRIO": etiqueta laranja e sem botão Analítico — embora o SICRO MG 07/2026 tenha as fichas
+             (4805752, 5501706, 5213419, 5213865) com o MESMO preço da planilha. Origem que é base conhecida
+             (Bases.META, fora PROPRIA) vale como base, igual ao "Analítico do item" (app.js verInsumos). */
+          var _oB = String(it.origem || "").toUpperCase().trim();
+          var _oBase = !it.baseFonte && _oB && _oB !== "PROPRIA" && !Orcamento.ehSinapi(_oB) &&
+            typeof Bases !== "undefined" && Bases.META && Bases.META[_oB] ? _oB : "";
+          var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : (_oBase || "PROPRIO"));
           /* SINAPI ou SINAPI desonerada: as duas têm analítico oficial e botão de insumos */
           var ehSinapi = Orcamento.ehSinapi(it.origem) && (!it.baseFonte || Orcamento.ehSinapi(it.baseFonte));
           // v1.1.123: composição PRÓPRIA criada no app tem estrutura de insumos → detalhável
