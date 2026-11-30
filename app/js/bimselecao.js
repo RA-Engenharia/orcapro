@@ -376,13 +376,36 @@
     },
     /* P8 (junção 18/10/2026): a camada (peça vence o tubo) e o Tab só com a prévia hidro — sem ela, o clique do master */
     _hidro: function () { var U = global.BimInstUI; return !(U && U._previaHidro && !U._previaHidro()); },
+    /* LINHA DE REFERÊNCIA (RP, 29/11/2026): a polilinha tracejada de js/hidlinharef.js — o clique a até 5 px dela, na planta, a pega (Delete apaga). Devolve o uid | null. */
+    _refEm: function (id, p) {
+      if (!p || !this._ehPlanta(id)) return null;
+      var est = this._estado(), rs = est && est.instalacoes && est.instalacoes.referencias, H = global.HidLinhaRef, tol = 5 / this._escala(id), melhor = null;
+      if (!rs || !rs.length || !H) return null;
+      rs.forEach(function (r) { var pr = H.projetar({ x: p[0], z: p[1] }, r.pts); if (pr && pr.d <= tol && (!melhor || pr.d < melhor.d)) melhor = { d: pr.d, u: "edit:" + r.id }; });
+      return melhor ? melhor.u : null;
+    },
     candidatosEm: function (id, p) {
+      var uRef = this._refEm(id, p);
       var c = this._cache(id), l = c && c.dados && p ? candidatosNoDesenho(c.dados, p, 6 / this._escala(id), this._hidro() ? this._nivelUid() : null).map(function (x) { return x.u; }) : [];
+      if (uRef) return [uRef].concat(l.filter(function (u) { return u !== uRef; }));
       /* PORTAS E JANELAS (js/bimvaoarr.js): o clique no VÃO vazio da porta/janela na planta (entre as ombreiras) pega a
          abertura — só quando nada mais foi pego, então o clique de sempre não muda */
       if (!l.length && p && global.BimVaoArr && global.BimVaoArr.naPlanta && this._ehPlanta(id)) {
         var D = D2(), df = D && D.def ? D.def(id) : null, yc = df && df.nivel && isFinite(df.nivel.y) ? df.nivel.y + (+df.altura || 1.2) : null;
         var v = global.BimVaoArr.naPlanta(this._estado(), this._avaliar(), { x: p[0], z: p[1] }, yc); if (v) l = ["edit:" + v];
+      }
+      /* GIRAR O JOELHO (F2, 29/11/2026): "se eu clicar no joelho e puxar, ele puxa fácil". Na planta a conexão (joelho, tê…) não tem
+         área própria no desenho vetorial — o clique em cima dela pegava o TUBO. Num raio de (metade do DN + 6 px) em volta do nó a
+         CONEXÃO ganha do tubo (só quando um dos tubos dela está sob o clique; a mais perto vence). */
+      if (l.length && p && this._hidro() && this._ehPlanta(id)) {
+        var Ri = global.BimInstUI ? global.BimInstUI._ultimaRede : null, esc = this._escala(id), melhorCx = null, dmCx = Infinity;
+        if (Ri && Ri.conexoes) Ri.conexoes.forEach(function (c) {
+          var dx = c.x - p[0], dz = c.z - p[1], dd = Math.sqrt(dx * dx + dz * dz), rc = Math.max(0.02, (+c.dn || 50) / 2000 * 1.3) + 6 / esc;
+          if (dd > rc || dd >= dmCx) return;
+          if (!(c.ramos || []).some(function (rm) { return l.indexOf("edit:" + rm) >= 0; })) return;
+          melhorCx = "edit:" + c.id; dmCx = dd;
+        });
+        if (melhorCx) l = [melhorCx].concat(l.filter(function (u) { return u !== melhorCx; }));
       }
       /* o tubo derivado da piscina (js/piscinaderiv.js) não é peça que se pegue: quem anda é a piscina ou a casa de máquinas */
       if (global.PiscinaDeriv) l = l.filter(function (u) { return !PiscinaDeriv.ehDerivado(String(u).replace(/^edit:/, "")); });
@@ -578,7 +601,9 @@
       var u1 = 1 / this._escala(id), sel = this.uids(), sm = {}, d = st.d && st.d.id === id ? st.d : null;
       sel.forEach(function (u) { sm[u] = 1; });
       function el(tag, at, pai) { var e = global.document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); (pai || g).appendChild(e); return e; }
+      var refsDe = {}; try { var e0 = this._estado(); ((e0 && e0.instalacoes && e0.instalacoes.referencias) || []).forEach(function (r) { refsDe["edit:" + r.id] = r; }); } catch (eR0) {}
       function contorno(u, cls) {
+        if (refsDe[u]) { var sR = ""; refsDe[u].pts.forEach(function (q, i) { sR += (i ? "L" : "M") + q.x + " " + q.z; }); el("path", { d: sR, "class": cls, "vector-effect": "non-scaling-stroke" }); }   /* linha de referência (RP) */
         cortesDe(dados).forEach(function (cc) {
           if (!cc || cc.u !== u || !cc.pts || cc.pts.length < 2) return;
           var s = ""; cc.pts.forEach(function (q, i) { s += (i ? "L" : "M") + q[0] + " " + q[1]; }); if (cc.fechado !== false && cc.pts.length > 2) s += "Z";

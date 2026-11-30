@@ -7538,6 +7538,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._metc && S._metc.mover(e)) return;   /* METÁLICA: pilar, viga, diagonal, terça e chapa clicando — encaixe 3D e a prévia da peça (js/metalcriarui.js) */
     if (S._metp && S._metp.mover(e)) return;   /* METÁLICA › PEÇAS PRONTAS: a peça inteira em arame segue o cursor (js/metalprontasui.js) */
     if (S._mtq && S._mtq.mover(e)) return;   /* METÁLICA › T — TANQUES (14/10/2026, js/metaltanqueui.js): o contorno do tanque segue o cursor */
+    if (S.edit && S.edit.on && S.edit.sub === 'inst' && S._travaMover && S._travaMover(e)) return;   /* TRAVA DE DIREÇÃO DO TUBO (js/hidtrava.js): o ponto sai da reta/plano travado, não do snap */
     if (S._prec && S._prec.mover(e)) {   /* B3: com a prévia do modelador, o editor usa os snaps de precisão (js/bimprecisaoui.js) */
       if (window.BimPlantaModelar && BimPlantaModelar.moverForma3d) BimPlantaModelar.moverForma3d();   /* PLANTA: a prévia da forma da barra (retângulo, círculo…) segue o cursor também no 3D */
       return;
@@ -7596,7 +7597,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!selInstMat) { selInstMat = new THREE.MeshBasicMaterial({ color: 0x3d86f0, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); selInstLin = new THREE.LineBasicMaterial({ color: 0x1f5fc8, depthTest: false, transparent: true, opacity: 0.95 }); }
     var s = {}; selInst.forEach(function (u) { s[u.slice(5)] = 1; });
     mo.grupo.children.forEach(function (m) {
-      var ud = m.userData || {}; if (!s[ud.expressID] || !m.geometry || ud.marcador) return;
+      var ud = m.userData || {}; if (!s[ud.expressID] || !m.geometry || (ud.marcador && !ud.refLinha)) return;   /* a linha de referência (marcador de tela) também se realça quando selecionada */
       var c = m.isLineSegments ? new THREE.LineSegments(m.geometry, selInstLin) : (m.isLine ? new THREE.Line(m.geometry, selInstLin) : (m.isMesh ? new THREE.Mesh(m.geometry, selInstMat) : null));
       if (!c) return;
       c.matrixAutoUpdate = false; c.matrix.copy(m.matrixWorld); c.renderOrder = 999; c.raycast = function () {}; c.userData.marcador = true; c.frustumCulled = m.frustumCulled;
@@ -7721,6 +7722,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* FLUIDEZ (rodada 3): no nível Baixo a caixa e o ralo são um CONTORNO fino e o tubo uma linha — o raio passava pelo
        miolo do símbolo e não pegava nada. Sem peça sob o cursor, vale a instalação mais perto NA TELA (poucos px). */
     if (!u && window.BimInstUI && BimInstUI.pickTela) { try { u = BimInstUI.pickTela(e.clientX, e.clientY) || null; if (u && !(S.meshPorUid && S.meshPorUid[u])) u = null; } catch (_) { u = null; } }
+    /* LINHA DE REFERÊNCIA NO 3D (F4, 29/11/2026): ela é marcador de tela (o raio passa direto) — o clique a até 7 px dela a pega, também por cima do fundo translúcido da vista Instalações (parede/piso/laje) */
+    if (u && window.BimInstUI && BimInstUI.pickRefTela && S._vistaInstOn && S._vistaInstOn() && !ehInstUid(u) && S._vistaInstFundo && hit && S._vistaInstFundo(hit.object)) { try { var uRf = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uRf && S.meshPorUid && S.meshPorUid[uRf]) u = uRf; } catch (_) {} }
     /* T5 (js/bimp3ui.js BimTelhadoPecaUI): telhado com estrutura — clicar de novo no telhado já selecionado pega a PEÇA sob o cursor */
     if (u && !ctrl && window.BimTelhadoPecaUI && BimTelhadoPecaUI.clique) { try { BimTelhadoPecaUI.clique(u, _ultimosHits.slice(), selAtual()); } catch (_) {} }
     if (u) selAplicar(compExp(u), ctrl ? 'alternar' : 'trocar'); else if (!ctrl) selAplicar([], 'trocar');
@@ -14277,6 +14280,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* PLANO (EMBREVE): plano de trabalho HORIZONTAL definido (js/bimplano.js) = a base do editor */
   function planoBase() { try { var yb = window.BimPlano && BimPlano.alturaBase ? BimPlano.alturaBase() : null; if (yb != null && isFinite(yb)) edit.base = yb; } catch (_) {} }
   function editTirarProv() {
+    if (window.BimInstUI && BimInstUI.soltarTrava && BimInstUI._trava) BimInstUI.soltarTrava();   /* o traço acabou (Esc, destino, troca de ferramenta): a trava de direção do tubo solta junto (js/hidtrava.js) */
     if (edit.prov) { limparMarca(edit.prov); edit.prov = null; }
     edit.p1 = null; edit.instY = null;
     editPreviewLimpar();
@@ -14343,7 +14347,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var TP = window.BimTuboPrevia, U = window.BimInstUI, I = window.BimInst, cfg = U && U.cfg;
     if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); return; }
     var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
-    var y1 = p1.y, A = { x: p1.x, y: y1, z: p1.z }, Bp = { x: p.x, y: y1, z: p.z };
+    var y1 = p1.y, A = { x: p1.x, y: y1, z: p1.z }, Bp = { x: p.x, y: edit._prevComY && isFinite(p.y) ? p.y : y1, z: p.z };   /* _prevComY: a trava de direção (vertical, declividade) — js/hidtrava.js */
     var pr = TP.preparar(cfg, trs, A, Bp, window.HidGeo, I.MATERIAIS, I.SISTEMAS);
     if (!(pr.eixo.L > 1e-6)) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); return; }
     var g = edit._tuboG;
@@ -14431,6 +14435,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       dir = len > 1e-6 ? { x: ddx / len, z: ddz / len } : { x: 1, z: 0 };
     } else dir = { x: 1, z: 0 };
     var p2 = new THREE.Vector3(edit.p1.x + dir.x * num2, edit.p1.y, edit.p1.z + dir.z * num2);
+    /* trava VERTICAL (js/hidtrava.js): o comprimento digitado é a altura, para o lado em que o cursor estava (cima ou baixo) */
+    if (edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && BimInstUI.travaAtiva() === 'v') p2.set(edit.p1.x, edit.p1.y + (edit.pPrev && edit.pPrev.y < edit.p1.y - 1e-6 ? -1 : 1) * num2, edit.p1.z);
     inp2.value = '';
     if (edit.sub === 'viga' || edit.sub === 'inst') { editClique({ clientX: 0, clientY: 0, shiftKey: false }, null, p2); return; }
     if (edit.sub !== 'parede') return;
@@ -14481,6 +14487,45 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (edit.sub === 'inst' && edit.p1 && pA && window.BimInstUI && BimInstUI.previaPonto) { var qI = BimInstUI.previaPonto({ x: edit.p1.x, z: edit.p1.z }, { x: pA.x, z: pA.z }, e); if (qI) { pA = pA.clone(); pA.x = qI.x; pA.z = qI.z; } }
     editPreview(pA, e.clientX, e.clientY);
   };
+  /* ---- TRAVA DE DIREÇÃO DO TUBO NO 3D (29/11/2026, js/hidtrava.js — teclas X, Z, Y, N com o traço aberto) ----
+     o raio do mouse no referencial do editor; a prévia (tubo, linha elástica, linha-guia colorida e dica) e o último movimento para refazer ao apertar a tecla */
+  S._travaRaio = function (cx, cy) {
+    var rc = canvasEl.getBoundingClientRect(), mv = new THREE.Vector2(((cx - rc.left) / rc.width) * 2 - 1, -((cy - rc.top) / rc.height) * 2 + 1), rr = new THREE.Raycaster();
+    rr.setFromCamera(mv, camera);
+    return { o: { x: rr.ray.origin.x, y: rr.ray.origin.y, z: rr.ray.origin.z }, d: { x: rr.ray.direction.x, y: rr.ray.direction.y, z: rr.ray.direction.z } };
+  };
+  var _travaT = 0, _travaUlt = null, _travaHint = '';
+  S._travaMover = function (e, forcar) {
+    var U = window.BimInstUI;
+    if (!U || !U.travaAtiva || !edit.p1 || !e) { if (S._travaGuiaOn) { S._travaGuiaOn = false; if (U && U.travaEsconderGuia) U.travaEsconderGuia(); } _travaHint = ''; return false; }
+    var modo = U.travaAtiva();
+    if (!modo || U.travaContexto() !== '3d') { if (S._travaGuiaOn) { S._travaGuiaOn = false; if (U.travaEsconderGuia) U.travaEsconderGuia(); } _travaHint = ''; return false; }
+    _travaUlt = { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey, altKey: !!e.altKey };
+    var t2 = performance.now(); if (!forcar && t2 - _travaT < 33) return true; _travaT = t2;
+    var alvT = S._travaAlvo ? S._travaAlvo(modo, e) : null;   /* o alvo de ligação na trava: a prévia vai até ele e a dica diz */
+    var r = U.travaProjetar(S._travaRaio(e.clientX, e.clientY), e);
+    if (alvT && r) { var dd0 = Math.sqrt(Math.pow(alvT.P.x - r.p1.x, 2) + Math.pow(alvT.P.y - r.p1.y, 2) + Math.pow(alvT.P.z - r.p1.z, 2)); r.p = { x: alvT.P.x, y: alvT.P.y, z: alvT.P.z }; r.pv = { x: alvT.P.x, y: alvT.P.y, z: alvT.P.z }; r.dist = dd0; r.rotulo = 'Na trava: encaixa em ' + alvT.nome + ' · ' + (Math.round(dd0 * 100) / 100).toFixed(2).replace('.', ',') + ' m'; }
+    if (!r) { if (_travaHint !== 'sem') { _travaHint = 'sem'; S._hint('Trava ' + modo + ': a vista olha ao longo do eixo travado — gire a vista para o lado.'); } return true; }
+    edit._travaR = r; edit._prevComY = true;
+    try { editPreview(new THREE.Vector3(r.pv.x, r.pv.y, r.pv.z), e.clientX, e.clientY); } finally { edit._prevComY = false; }
+    var tx = editDist.querySelector('[data-edd="txt"]');
+    if (tx) tx.textContent = r.rotulo + (tx.textContent.indexOf(' · ') >= 0 ? ' · ' + tx.textContent.split(' · ').slice(1).join(' · ') : '');
+    editDist.setAttribute('data-trava', modo);
+    U.travaMostrarGuia(r); S._travaGuiaOn = true;
+    var h = r.rotulo + (r.tipo === 'horizontal' ? '. Clique para fixar o trecho; digite o comprimento na caixinha; ' : '. Clique para fixar a vertical; ') + (U.travaCfgTeclas ? U.travaCfgTeclas() : 'X, Z, Y ou N troca; a mesma tecla solta') + '.';
+    if (h !== _travaHint) { _travaHint = h; S._hint(h); }
+    return true;
+  };
+  /* TRAVA × DESTINO (F4): o encaixe (conector, boca/entrada de caixa, ponta/meio de tubo) sob o cursor, SE ele cai na reta/plano travado (≤ 2 cm) → { P, alvo, nome } | null */
+  S._travaAlvo = function (modo, e) {
+    try {
+      var U = window.BimInstUI, SU = window.HidSelecaoUI, T = window.HidTrava;
+      if (!U || !SU || !T || !T.alvoNaTrava || !SU.encaixeDoClique || !edit.p1 || !U.cfg) return null;
+      var enc = SU.encaixeDoClique(U.cfg.sistema); if (!enc || !enc.P) return null;
+      return T.alvoNaTrava(modo, edit.p1, enc.P, { tol: 0.02, so90: U.cfg.angulo === 'orto' || !!(e && e.shiftKey) }) ? { P: enc.P, alvo: enc.alvo, nome: enc.nome || enc.tipo || 'o alvo' } : null;
+    } catch (_) { return null; }
+  };
+  S._travaMoverUltimo = function () { return _travaUlt ? S._travaMover(_travaUlt, true) : false; };
   function editSt() {
     var el = editPanel.querySelector('[data-ed="st"]');
     if (el) el.textContent = edit.ops.length + ' operação(ões) · ' + ((edit.modelo && edit.modelo.nEl) || 0) + ' elemento(s)';
@@ -14762,7 +14807,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var vis = edit._instVistos || (edit._instVistos = {}), ins = edit.estado && edit.estado.instalacoes;
     if (ins && edit._instVistosDe !== edit.estado) {
       edit._instVistosDe = edit.estado;
-      [ins.trechos, ins.pecas, ins.acessorios].forEach(function (l) { (l || []).forEach(function (x) { if (x && x.id != null) vis[String(x.id)] = 1; }); });
+      [ins.trechos, ins.pecas, ins.acessorios, ins.referencias].forEach(function (l) { (l || []).forEach(function (x) { if (x && x.id != null) vis[String(x.id)] = 1; }); });
     }
     return !!vis[String(id)];
   }
@@ -15053,7 +15098,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     ops.forEach(function (o) { if (o && o.id != null) ids[o.id] = 1; });
     var mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0b5d80, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
     BimInstUI._corVerif = null;
-    try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || el.marcador) return; el.malhas.forEach(function (m) { m.material = mat; g.add(m); n++; }); }); } catch (eP) {}
+    try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = mat; g.add(m); n++; }); }); } catch (eP) {}   /* a linha de referência (RP) em desenho aparece na prévia */
     BimInstUI._corVerif = cv; BimInstUI._ultimaRede = ult;
     g.userData.previaInst = true; scene.add(g); instPrevG = g;
     return { ok: true, malhas: n };
@@ -15147,6 +15192,23 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     S._hint(edit.sub ? (hb || h[edit.sub] || '') : (semPainel ? '' : '' + (typeof Icones !== 'undefined' ? Icones.get('editar', 15) : '') + ' Editor: escolha uma ferramenta no painel.'));
   }
   function editClique(e, hit, pForcado) {
+    /* TRAVA DE DIREÇÃO DO TUBO (js/hidtrava.js): com o traço aberto no 3D e uma tecla de trava ligada, o ponto é o do cursor projetado na reta/plano travado
+       (nada de snap nem de alvo); o modo vai para o BimInstUI.clique em edit._travaModo. A caixinha de comprimento chega aqui com o ponto pronto (pForcado). */
+    edit._travaModo = null;
+    if (edit.sub === 'inst' && window.BimInstUI && BimInstUI.travaAtiva && !(e && e._planta)) {
+      var tvm = BimInstUI.travaAtiva();
+      if (tvm && edit.p1 && BimInstUI.travaContexto() === '3d') {
+        var encTv = null;   /* TRAVA × DESTINO (F4): o alvo de ligação sob o cursor que está NA reta/plano travado termina o traço nele (o clique de sempre, com alvo) */
+        if (!pForcado && e && isFinite(e.clientX)) {
+          encTv = S._travaAlvo ? S._travaAlvo(tvm, e) : null;
+          var rTv = encTv ? null : BimInstUI.travaProjetar(S._travaRaio(e.clientX, e.clientY), e);
+          if (encTv) { pForcado = new THREE.Vector3(encTv.P.x, encTv.P.y, encTv.P.z); S._hint('Na trava: encaixa em ' + encTv.nome + '.'); }
+          else if (!rTv) { S._hint('Trava ' + tvm + ': não achei o ponto — a vista olha ao longo do eixo travado; gire a vista.'); return; }
+          else pForcado = new THREE.Vector3(rTv.p.x, rTv.p.y, rTv.p.z);
+        }
+        if (pForcado && !encTv) edit._travaModo = tvm;
+      }
+    }
     /* P2-C — GANCHOS: "Aplicar por ambiente" (js/bimacabamento.js + Gestao._ambClique) —
        o clique DENTRO do cômodo é um ponto no plano de trabalho (sem snap: o snap levaria o
        ponto para a face da parede). Cria o ambiente ali ou escolhe o que já existe. */
@@ -21045,6 +21107,7 @@ window.BIM = {
   instNivelRefazer: function () { return (S && S._instNivelRefazer) ? S._instNivelRefazer() : { ok: false, erro: 'Visualizador não montado.' }; },
   instMedir: function () { return (S && S._instMedir) ? S._instMedir() : { malhas: 0, tri: 0, porPapel: {} }; },
   _instCtx: function () { return (S && S._instCtx) ? S._instCtx() : null; },
+  _travaMoverUltimo: function () { return (S && S._travaMoverUltimo) ? S._travaMoverUltimo() : false; },   // trava de direção do tubo (js/hidtrava.js): refaz a prévia no último ponto do mouse
   _andaime3d: function () { return (S && S._andaime3d) ? S._andaime3d.resumo() : null; },   // gancho de teste: o que o js/andaime3d.js montou (tipos, malhas, instâncias, triângulos, nível)
   /* gancho de teste (e2e-hid-pranchas, 15/11/2026): troca o PAPEL (userData.instPapel) das malhas de um sistema ('esgoto', 'agua_fria'...) de `de` para `para` e devolve quantas — prova a cor da conexão do foco quando a cena do teste não tem a conexão modelada */
   _trocarPapelTeste: function (sisK, de, para) { if (!S || !S.scene) return 0; try { construirSisIdx(); } catch (_) {} var n = 0; S.scene.traverse(function (m) { if (m.isMesh && m.userData && m.userData._sisK === sisK && m.userData.instPapel === de) { m.userData.instPapel = para; n++; } }); return n; },

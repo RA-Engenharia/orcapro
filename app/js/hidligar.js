@@ -100,9 +100,13 @@
     var sA0 = PkA0 ? HB().bocas(estado, PkA0).filter(function (b) { return b.papel === "saida"; })[0] : null;
     if (sA0) dnA = num(sA0.dn, dnA);
     var PkB0 = B.tipo === "peca" && B.id != null ? arr(estado && estado.instalacoes && estado.instalacoes.pecas).filter(function (k) { return String(k.id) === String(B.id); })[0] : null;
-    var bocasB = null, avisoBoca = null, entradasB = null;
+    var bocasB = null, avisoBoca = null, entradasB = null, avisoDnEntrada = null;
     if (PkB0 && sisRota === "esgoto" && HB()) {
-      var dnChega = dnA || 40;   // hid:ok DN de reserva do ramal de descarga (o mesmo do traçado)
+      /* ⚠ DN DO APARELHO (29/11/2026, hidro à mão F1): sem DN no ponto, o do aparelho sai da norma (HidMao.dnDoPonto: lavatório 40, pia 50…) — antes o
+         "DN de reserva 40" valia para qualquer aparelho e a chegada na caixa saía num DN que não era o do ramal. */
+      var dnAp = dnA;
+      if (!dnAp && A.tipo === "conector" && A.famInst != null) { var HMd = global.HidMao || null;   /* só se já está carregado (na tela está): o require traria o HidMao para os testes que não o têm e mudaria o traço à mão deles */ try { dnAp = HMd && HMd.dnDoPonto ? num(HMd.dnDoPonto(estado, { tipo: "aparelho", famInst: A.famInst, dn: 0 }, "esgoto"), 0) : 0; } catch (eDn) { dnAp = 0; } }
+      var dnChega = dnA || dnAp || 40;   // hid:ok DN de reserva do ramal de descarga (o mesmo do traçado)
       var eB = HB().entradasLivres(estado, PkB0, A, dnChega);
       if (eB.semBoca) avisoBoca = "a " + txt((I.PECAS[PkB0.peca] || {}).nome).toLowerCase() + " " + PkB0.id + " não tem boca de entrada no catálogo: ligado ao centro dela (confira a entrada na obra)";
       else if (!eB.ok && eB.dnDiferente) {
@@ -127,6 +131,13 @@
       }
       else if (!eB.ok) return { ok: false, erro: eB.erro, opcoes: [] };
       else { bocasB = eB.bocas; entradasB = bocasB.map(function (b0) { return b0.id; });
+        /* ⚠ DN DA CHEGADA = DN DA ENTRADA DA CAIXA (29/11/2026, pedido do Rogério: "tem que lançar de acordo com o tubo que está na caixinha sifonada"):
+           a entrada serve se o DN dela é IGUAL OU MAIOR que o do aparelho (HidBocas.entradasLivres já pulou as menores). O ramal INTEIRO sai no DN da entrada:
+           nenhuma redução na caixa; a ampliação (se a entrada é maior que o aparelho; anel/adaptador do sifão) fica UMA vez, no ponto do aparelho — a rede hoje não a deduz (o conector da família não traz DN), por isso o aviso diz. Contra a alternativa (DN do aparelho no ramal e o da entrada só no último trecho): essa soma uma redução real no meio do ramal. */
+        var dnEnt = num(bocasB[0].dn, 0);
+        if (dnEnt > dnChega && A.tipo === "conector") { dnA = dnEnt; avisoDnEntrada = "o ramal sai do aparelho no DN " + dnChega + " e segue no DN " + dnEnt + ", o da entrada da caixa " + txt(PkB0.id) + ": ponha a ampliação (anel/adaptador) no ponto do aparelho — a rede não a deduz nem a conta; nenhuma redução na caixa"; }
+        else if (dnEnt > dnChega) { dnA = dnEnt; avisoDnEntrada = "o ramal chega à caixa " + txt(PkB0.id) + " no DN " + dnEnt + ", o da entrada dela"; }
+        if (arr(eB.puladas).length) avisoDnEntrada = (avisoDnEntrada ? avisoDnEntrada + "; " : "") + "a " + arr(eB.puladas).map(function (b0) { return String(b0.id).replace("entrada", "entrada "); }).join(", ") + " (DN " + eB.puladas[0].dn + ") é menor que o ramal DN " + dnChega + " e foi pulada";
         /* a ENTRADA escolhida pela pessoa (14/11/2026: "quando a peça tem mais de uma entrada, pedir qual") — sem ela, a mais alinhada (antes) */
         if (opts.entradaId != null) { var bE = bocasB.filter(function (b0) { return String(b0.id) === String(opts.entradaId); }); if (bE.length) bocasB = bE; } }
     }
@@ -381,7 +392,7 @@
         if (tomadaVent) nv.forEach(function (x) { if (x.op === "trecho" && x.sistema === "ventilacao" && Math.hypot(x.p1.x - noVent.x, x.p1.y - noVent.y, x.p1.z - noVent.z) < 0.003) { x.continua = "p1"; x.tomada = tomadaVent; } });   // hid:ok 3 mm: o pé da derivação está no nó
         ops = nv;
       }
-      var av = o.avisos.slice(); if (avisoBoca) av.push(avisoBoca); if (avVent) av.push(avVent); if (entra45 && entra45.deslocJ > 0.005) av.push("a junção no tubo " + txt(B.trecho) + " andou " + (entra45.deslocJ * 100).toFixed(0) + " cm a jusante do ponto clicado: a junção a 45° é a favor do fluxo, o ramal tem de chegar de montante dela"); if (bocaB) av.push("entra na " + bocaB.boca.id.replace("entrada", "entrada ") + " (DN " + bocaB.boca.dn + ") da caixa " + txt(PkB0.id));
+      var av = o.avisos.slice(); if (avisoBoca) av.push(avisoBoca); if (avVent) av.push(avVent); if (entra45 && entra45.deslocJ > 0.005) av.push("a junção no tubo " + txt(B.trecho) + " andou " + (entra45.deslocJ * 100).toFixed(0) + " cm a jusante do ponto clicado: a junção a 45° é a favor do fluxo, o ramal tem de chegar de montante dela"); if (bocaB) av.push("entra na " + bocaB.boca.id.replace("entrada", "entrada ") + " (DN " + bocaB.boca.dn + ") da caixa " + txt(PkB0.id)); if (bocaB && avisoDnEntrada) av.push(avisoDnEntrada);
       if (rebB) av.push("o corpo da caixa " + txt(PkB0.id) + " desceu " + (rebB.dd * 100).toFixed(1).replace(".", ",") + " cm com o prolongador para a entrada ficar acima do fecho hídrico; os tubos ligados nela desceram junto");
       return { estrategia: o.estrategia, nome: o.nome, ops: arr(rebB && rebB.ops).concat(arr(o.rebaixoOps)).concat(antes.concat(ops)), rebaixoB: rebB ? rebB.dd : 0, comprimento: o.comprimento, avisos: av, boca: bocaB ? bocaB.boca : null, rebaixo: o.rebaixoOps ? true : false };
     });
@@ -517,7 +528,36 @@
     }
     return ops;
   }
-  var HidLigar = { VERSAO: 1, bate45: bate45, unirColineares: unirColineares, ligar: ligar, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
+  /* ⚠ "LIGAR NA CAIXA SIFONADA" (29/11/2026, hidro à mão F1): a caixa sifonada / ralo sifonado mais perto do aparelho, no MESMO PAVIMENTO.
+     Função pura (o menu da peça, js/hidkitui.js → BimInstUI.ligarNaCaixa, só a chama e abre a prévia do Ligar A → B).
+       · mesmo pavimento: ambiente do aparelho e da caixa com a mesma base; sem ambiente no modelo, a caixa na cota do piso do aparelho (±30 cm);
+       · ordem: caixa do MESMO AMBIENTE (se o modelo tem ambientes) → com entrada livre → distância em planta até o ponto de esgoto do aparelho.
+     `ap` = o ponto do aparelho ({ x, y, z, famInst }). → { pk, dist, mesmoAmbiente, livre, candidatas } | null (sem caixa no pavimento) */
+  var TIPOS_CAIXA = /^(caixa_sifonada|ralo_sifonado)$/;
+  function caixaMaisPerto(estado, avaliarFam, ap) {
+    var I = BI(), K = dep("HidKit", "./hidkit.js"), Ki = K && K._int ? K._int : null; if (!I || !ap || !estado) return null;
+    var fi = arr(estado.familias).filter(function (f) { return String(f.id) === String(ap.famInst); })[0] || null;
+    var base = function (a) { return a && a.calc ? num(a.calc.base, 0) : null; };
+    var ambAp = null, pisoAp = null;
+    try { ambAp = Ki && Ki.ambienteDe ? Ki.ambienteDe(estado, fi ? fi : { x: ap.x, y: ap.y, z: ap.z }) : null; } catch (e1) { ambAp = null; }
+    try { var pz = Ki && Ki.pisoDe && fi ? Ki.pisoDe(estado, avaliarFam, fi, { x: ap.x, y: ap.y, z: ap.z }) : null; if (pz && pz.ok && isFinite(num(pz.y, NaN))) pisoAp = num(pz.y, 0); } catch (e2) { pisoAp = null; }
+    var out = [];
+    arr(estado.instalacoes && estado.instalacoes.pecas).forEach(function (pk) {
+      if (!pk || pk.sistema !== "esgoto" || !TIPOS_CAIXA.test(String(pk.peca))) return;
+      var ambPk = null; try { ambPk = Ki && Ki.ambienteDe ? Ki.ambienteDe(estado, { x: pk.x, y: pk.y, z: pk.z }) : null; } catch (e3) { ambPk = null; }
+      var mesmoPav = true;
+      if (ambAp && ambPk) mesmoPav = Math.abs(base(ambAp) - base(ambPk)) <= 0.05;   // hid:ok 5 cm: a mesma base de ambiente (a tolerância do HidKit)
+      else if (pisoAp != null) mesmoPav = Math.abs(num(pk.y, 0) - pisoAp) <= 0.30;   // hid:ok 30 cm: a grelha da caixa fica no piso acabado do aparelho (o rebaixo mora em pk.rebaixo)
+      if (!mesmoPav) return;
+      var bs = HB() ? HB().bocas(estado, pk) : [], ent = bs.filter(function (b) { return b.papel === "entrada"; }), livre = !ent.length || ent.some(function (b) { return !b.ocupada; });
+      out.push({ pk: pk, dist: Math.hypot(pk.x - ap.x, pk.z - ap.z), mesmoAmbiente: !!(ambAp && ambPk && String(ambAp.id) === String(ambPk.id)), livre: livre });
+    });
+    if (!out.length) return null;
+    var temAmb = arr(estado.ambientes).length > 0;
+    out.sort(function (a, b) { return (temAmb ? (b.mesmoAmbiente ? 1 : 0) - (a.mesmoAmbiente ? 1 : 0) : 0) || (b.livre ? 1 : 0) - (a.livre ? 1 : 0) || a.dist - b.dist; });
+    var m = out[0]; return { pk: m.pk, dist: r4(m.dist), mesmoAmbiente: m.mesmoAmbiente, livre: m.livre, candidatas: out.length };
+  }
+  var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, bate45: bate45, unirColineares: unirColineares, ligar: ligar, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
   global.HidLigar = HidLigar;
   if (typeof module !== "undefined" && module.exports) module.exports = HidLigar;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

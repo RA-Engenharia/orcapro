@@ -6982,7 +6982,7 @@ return out;
 function limiteRebaixo(pk) { var I = BI(); return I && I.limiteRebaixo ? I.limiteRebaixo(pk) : 0; }
 function bocas(estado, pk) {
 var I = BI(); if (!I || !pk) return [];
-var P = I.PECAS[pk.peca] || {}, c = catalogo(pk.peca, pk.dn); if (!c) return [];
+var P = I.PECAS[pk.peca] || {}, c = HidBocas.catalogo(pk.peca, pk.dn); if (!c) return [];
 var rot = num(pk.rotY, 0), r = num(c.diam, 100) / 2 * MM, out = [];
 var rbx = Math.max(0, num(pk.rebaixo, 0)), base = num(pk.y, 0) - num(c.alt, 100) * MM - rbx, topo = num(pk.y, 0) - rbx;
 function boca(id, papel, angGr, y, dn) {
@@ -6992,7 +6992,7 @@ out.push({ id: id, papel: papel, x: r4(pk.x + d.x * r), y: r4(y), z: r4(pk.z + d
 var hS = c.hSaida != null ? c.hSaida : c.dnSaida / 2 + 2;
 boca("saida", "saida", 0, base + hS * MM, c.dnSaida);
 var yE = topo - c.dnEntrada / 2 * MM - 0.005;
-for (var i = 0; i < c.entradas && i < ANG_ENTRADAS.length; i++) boca("entrada" + (i + 1), "entrada", ANG_ENTRADAS[i], yE, c.dnEntrada);
+for (var i = 0; i < c.entradas && i < ANG_ENTRADAS.length; i++) boca("entrada" + (i + 1), "entrada", ANG_ENTRADAS[i], yE, c.dnEntradas && num(c.dnEntradas[i], 0) > 0 ? num(c.dnEntradas[i], 0) : c.dnEntrada);
 var TS = arr(estado && estado.instalacoes && estado.instalacoes.trechos), hub0 = pk.hub || { r: num(P.captura, 0.1), yTop: pk.y + 0.02, yBot: pk.y - num(P.prof, 0.3) };
 var hub = { r: Math.max(num(hub0.r, 0.1), r), yTop: hub0.yTop, yBot: hub0.yBot - rbx };
 out.forEach(function (b) {
@@ -7011,13 +7011,13 @@ return out;
 function entradasLivres(estado, pk, de, dn) {
 var bs = bocas(estado, pk).filter(function (b) { return b.papel === "entrada"; }), nome = txt((BI().PECAS[pk.peca] || {}).nome).toLowerCase() + " " + pk.id;
 if (!bs.length) return { ok: false, semBoca: true, bocas: [] };
-var dnOk = bs.filter(function (b) { return num(b.dn, 0) === num(dn, 0); });
-if (!dnOk.length) return { ok: false, dnDiferente: true, dnBoca: bs[0].dn, erro: "a " + nome + " tem entradas DN " + bs[0].dn + " e o ramal que chega é DN " + dn + " (nenhuma redução é posta na caixa)", bocas: [] };
+var dnOk = bs.filter(function (b) { return num(b.dn, 0) >= num(dn, 0); }), puladas = bs.filter(function (b) { return num(b.dn, 0) < num(dn, 0); });
+if (!dnOk.length) return { ok: false, dnDiferente: true, dnBoca: bs[0].dn, erro: "a " + nome + " tem entradas DN " + bs[0].dn + " e o ramal que chega é DN " + dn + " (nenhuma redução é posta na caixa)", bocas: [], puladas: puladas };
 var liv = dnOk.filter(function (b) { return !b.ocupada; });
-if (!liv.length) return { ok: false, erro: "a " + nome + " não tem entrada livre (" + dnOk.length + " de " + dnOk.length + " entradas DN " + dn + " ocupadas) — use uma caixa com mais entradas ou ligue no tubo de saída dela", bocas: [] };
+if (!liv.length) return { ok: false, erro: "a " + nome + " não tem entrada livre (" + dnOk.length + " de " + dnOk.length + " entradas DN " + dnOk[0].dn + (dnOk[0].dn !== num(dn, 0) ? " ou mais" : "") + " ocupadas) — use uma caixa com mais entradas ou ligue no tubo de saída dela", bocas: [], puladas: puladas };
 var vx = num(de && de.x, pk.x) - pk.x, vz = num(de && de.z, pk.z) - pk.z, Lv = Math.hypot(vx, vz) || 1;
 liv.sort(function (a, b) { return -((a.dir.x * vx + a.dir.z * vz) - (b.dir.x * vx + b.dir.z * vz)) / Lv; });
-return { ok: true, bocas: liv };
+return { ok: true, bocas: liv, puladas: puladas };
 }
 function yMinEntrada(estado, pk, dn) {
 var s = bocas(estado, pk).filter(function (b) { return b.papel === "saida"; })[0];
@@ -7183,9 +7183,11 @@ var PkA0 = A.tipo === "peca" && A.id != null && HB() ? arr(estado && estado.inst
 var sA0 = PkA0 ? HB().bocas(estado, PkA0).filter(function (b) { return b.papel === "saida"; })[0] : null;
 if (sA0) dnA = num(sA0.dn, dnA);
 var PkB0 = B.tipo === "peca" && B.id != null ? arr(estado && estado.instalacoes && estado.instalacoes.pecas).filter(function (k) { return String(k.id) === String(B.id); })[0] : null;
-var bocasB = null, avisoBoca = null, entradasB = null;
+var bocasB = null, avisoBoca = null, entradasB = null, avisoDnEntrada = null;
 if (PkB0 && sisRota === "esgoto" && HB()) {
-var dnChega = dnA || 40;
+var dnAp = dnA;
+if (!dnAp && A.tipo === "conector" && A.famInst != null) { var HMd = global.HidMao || null; try { dnAp = HMd && HMd.dnDoPonto ? num(HMd.dnDoPonto(estado, { tipo: "aparelho", famInst: A.famInst, dn: 0 }, "esgoto"), 0) : 0; } catch (eDn) { dnAp = 0; } }
+var dnChega = dnA || dnAp || 40;
 var eB = HB().entradasLivres(estado, PkB0, A, dnChega);
 if (eB.semBoca) avisoBoca = "a " + txt((I.PECAS[PkB0.peca] || {}).nome).toLowerCase() + " " + PkB0.id + " não tem boca de entrada no catálogo: ligado ao centro dela (confira a entrada na obra)";
 else if (!eB.ok && eB.dnDiferente) {
@@ -7207,6 +7209,10 @@ return { ok: false, erro: eB.erro + ". Pela NBR 8160 o ramal DN " + dnChega + " 
 }
 else if (!eB.ok) return { ok: false, erro: eB.erro, opcoes: [] };
 else { bocasB = eB.bocas; entradasB = bocasB.map(function (b0) { return b0.id; });
+var dnEnt = num(bocasB[0].dn, 0);
+if (dnEnt > dnChega && A.tipo === "conector") { dnA = dnEnt; avisoDnEntrada = "o ramal sai do aparelho no DN " + dnChega + " e segue no DN " + dnEnt + ", o da entrada da caixa " + txt(PkB0.id) + ": ponha a ampliação (anel/adaptador) no ponto do aparelho — a rede não a deduz nem a conta; nenhuma redução na caixa"; }
+else if (dnEnt > dnChega) { dnA = dnEnt; avisoDnEntrada = "o ramal chega à caixa " + txt(PkB0.id) + " no DN " + dnEnt + ", o da entrada dela"; }
+if (arr(eB.puladas).length) avisoDnEntrada = (avisoDnEntrada ? avisoDnEntrada + "; " : "") + "a " + arr(eB.puladas).map(function (b0) { return String(b0.id).replace("entrada", "entrada "); }).join(", ") + " (DN " + eB.puladas[0].dn + ") é menor que o ramal DN " + dnChega + " e foi pulada";
 if (opts.entradaId != null) { var bE = bocasB.filter(function (b0) { return String(b0.id) === String(opts.entradaId); }); if (bE.length) bocasB = bE; } }
 }
 var bocaB = null, rebB = null, LBOCA = 0.15;
@@ -7409,7 +7415,7 @@ nv.push(x); tomadaVent = x.id;
 if (tomadaVent) nv.forEach(function (x) { if (x.op === "trecho" && x.sistema === "ventilacao" && Math.hypot(x.p1.x - noVent.x, x.p1.y - noVent.y, x.p1.z - noVent.z) < 0.003) { x.continua = "p1"; x.tomada = tomadaVent; } });
 ops = nv;
 }
-var av = o.avisos.slice(); if (avisoBoca) av.push(avisoBoca); if (avVent) av.push(avVent); if (entra45 && entra45.deslocJ > 0.005) av.push("a junção no tubo " + txt(B.trecho) + " andou " + (entra45.deslocJ * 100).toFixed(0) + " cm a jusante do ponto clicado: a junção a 45° é a favor do fluxo, o ramal tem de chegar de montante dela"); if (bocaB) av.push("entra na " + bocaB.boca.id.replace("entrada", "entrada ") + " (DN " + bocaB.boca.dn + ") da caixa " + txt(PkB0.id));
+var av = o.avisos.slice(); if (avisoBoca) av.push(avisoBoca); if (avVent) av.push(avVent); if (entra45 && entra45.deslocJ > 0.005) av.push("a junção no tubo " + txt(B.trecho) + " andou " + (entra45.deslocJ * 100).toFixed(0) + " cm a jusante do ponto clicado: a junção a 45° é a favor do fluxo, o ramal tem de chegar de montante dela"); if (bocaB) av.push("entra na " + bocaB.boca.id.replace("entrada", "entrada ") + " (DN " + bocaB.boca.dn + ") da caixa " + txt(PkB0.id)); if (bocaB && avisoDnEntrada) av.push(avisoDnEntrada);
 if (rebB) av.push("o corpo da caixa " + txt(PkB0.id) + " desceu " + (rebB.dd * 100).toFixed(1).replace(".", ",") + " cm com o prolongador para a entrada ficar acima do fecho hídrico; os tubos ligados nela desceram junto");
 return { estrategia: o.estrategia, nome: o.nome, ops: arr(rebB && rebB.ops).concat(arr(o.rebaixoOps)).concat(antes.concat(ops)), rebaixoB: rebB ? rebB.dd : 0, comprimento: o.comprimento, avisos: av, boca: bocaB ? bocaB.boca : null, rebaixo: o.rebaixoOps ? true : false };
 });
@@ -7521,7 +7527,31 @@ a.p2 = b.p2; tr.splice(j, 1); ops.splice(ops.indexOf(b), 1); mudou = true;
 }
 return ops;
 }
-var HidLigar = { VERSAO: 1, bate45: bate45, unirColineares: unirColineares, ligar: ligar, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo };
+var TIPOS_CAIXA = /^(caixa_sifonada|ralo_sifonado)$/;
+function caixaMaisPerto(estado, avaliarFam, ap) {
+var I = BI(), K = dep("HidKit", "./hidkit.js"), Ki = K && K._int ? K._int : null; if (!I || !ap || !estado) return null;
+var fi = arr(estado.familias).filter(function (f) { return String(f.id) === String(ap.famInst); })[0] || null;
+var base = function (a) { return a && a.calc ? num(a.calc.base, 0) : null; };
+var ambAp = null, pisoAp = null;
+try { ambAp = Ki && Ki.ambienteDe ? Ki.ambienteDe(estado, fi ? fi : { x: ap.x, y: ap.y, z: ap.z }) : null; } catch (e1) { ambAp = null; }
+try { var pz = Ki && Ki.pisoDe && fi ? Ki.pisoDe(estado, avaliarFam, fi, { x: ap.x, y: ap.y, z: ap.z }) : null; if (pz && pz.ok && isFinite(num(pz.y, NaN))) pisoAp = num(pz.y, 0); } catch (e2) { pisoAp = null; }
+var out = [];
+arr(estado.instalacoes && estado.instalacoes.pecas).forEach(function (pk) {
+if (!pk || pk.sistema !== "esgoto" || !TIPOS_CAIXA.test(String(pk.peca))) return;
+var ambPk = null; try { ambPk = Ki && Ki.ambienteDe ? Ki.ambienteDe(estado, { x: pk.x, y: pk.y, z: pk.z }) : null; } catch (e3) { ambPk = null; }
+var mesmoPav = true;
+if (ambAp && ambPk) mesmoPav = Math.abs(base(ambAp) - base(ambPk)) <= 0.05;
+else if (pisoAp != null) mesmoPav = Math.abs(num(pk.y, 0) - pisoAp) <= 0.30;
+if (!mesmoPav) return;
+var bs = HB() ? HB().bocas(estado, pk) : [], ent = bs.filter(function (b) { return b.papel === "entrada"; }), livre = !ent.length || ent.some(function (b) { return !b.ocupada; });
+out.push({ pk: pk, dist: Math.hypot(pk.x - ap.x, pk.z - ap.z), mesmoAmbiente: !!(ambAp && ambPk && String(ambAp.id) === String(ambPk.id)), livre: livre });
+});
+if (!out.length) return null;
+var temAmb = arr(estado.ambientes).length > 0;
+out.sort(function (a, b) { return (temAmb ? (b.mesmoAmbiente ? 1 : 0) - (a.mesmoAmbiente ? 1 : 0) : 0) || (b.livre ? 1 : 0) - (a.livre ? 1 : 0) || a.dist - b.dist; });
+var m = out[0]; return { pk: m.pk, dist: r4(m.dist), mesmoAmbiente: m.mesmoAmbiente, livre: m.livre, candidatas: out.length };
+}
+var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, bate45: bate45, unirColineares: unirColineares, ligar: ligar, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo };
 global.HidLigar = HidLigar;
 if (typeof module !== "undefined" && module.exports) module.exports = HidLigar;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -7808,6 +7838,76 @@ return jus || mon || null;
 var HidMao = { VERSAO: 1, LIMIAR_DEGRAU: LIMIAR_DEGRAU, dnDoPonto: dnDoPonto, nivelPonto: nivelPonto, ligarParede: ligarParede, furos: furos, renivelar: renivelar, entradaCaixa: entradaCaixa, cantoParaMeio: cantoParaMeio, DESLOC_CANTO: DESLOC_CANTO, _int: { colide: colide, embutido: embutido } };
 global.HidMao = HidMao;
 if (typeof module !== "undefined" && module.exports) module.exports = HidMao;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidlinharef.js ==== */
+try {
+(function (global) {
+"use strict";
+function arr(a) { return Array.isArray(a) ? a : []; }
+function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+var EPS = 1e-9, EPS_S = 1e-6, EPS_L2 = 1e-12;
+var CAPTURA = 1.5;
+var CAPTURA_ULTIMA = 5;
+var PASSO_MIN = 0.15;
+var FAIXA_ABAIXO = 1.2;
+var FAIXA_ACIMA = 3.4;
+function refsDoPavimento(estado, base) {
+var b = num(base, 0), out = [];
+arr(estado && estado.instalacoes && estado.instalacoes.referencias).forEach(function (r) {
+var ps = arr(r && r.pts); if (ps.length < 2) return;
+var lo = Infinity, hi = -Infinity; ps.forEach(function (q) { lo = Math.min(lo, q.y); hi = Math.max(hi, q.y); });
+if (lo >= b - FAIXA_ABAIXO && hi <= b + FAIXA_ACIMA) out.push(r);
+});
+return out;
+}
+function acumulado(pts) {
+var s = [0];
+for (var i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+return s;
+}
+function projetar(p, pts) {
+var acc = acumulado(pts), melhor = null;
+for (var i = 0; i + 1 < pts.length; i++) {
+var a = pts[i], b = pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 > EPS_L2 ? ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2 : 0;
+t = Math.max(0, Math.min(1, t));
+var qx = a.x + dx * t, qz = a.z + dz * t, d = Math.hypot(p.x - qx, p.z - qz);
+if (!melhor || d < melhor.d - EPS) melhor = { d: d, s: acc[i] + Math.sqrt(L2) * t, x: qx, z: qz, i: i };
+}
+return melhor;
+}
+function escolher(refs, A, B, o) {
+o = o || {};
+var lim = num(o.max, CAPTURA), limU = num(o.maxUltima, CAPTURA_ULTIMA), melhor = null;
+arr(refs).forEach(function (r) {
+var ps = arr(r && r.pts); if (ps.length < 2) return;
+var pA = projetar(A, ps), pB = projetar(B, ps), ehUltima = o.ultima != null && String(o.ultima) === String(r.id), L = ehUltima ? limU : lim;
+if (!pA || !pB || pA.d > L + EPS || pB.d > L + EPS) return;
+var soma = pA.d + pB.d;
+if (!melhor || soma < melhor.soma - EPS) melhor = { r: r, ps: ps, pA: pA, pB: pB, soma: soma, L: L };
+});
+if (!melhor) return null;
+var ps = melhor.ps, pA2 = melhor.pA, pB2 = melhor.pB, invertida = false, n = ps.length, Lm = melhor.L;
+function dd(p, q) { return Math.hypot(p.x - q.x, p.z - q.z); }
+var fw = dd(A, ps[0]) <= Lm + EPS && dd(B, ps[n - 1]) <= Lm + EPS, bw = dd(A, ps[n - 1]) <= Lm + EPS && dd(B, ps[0]) <= Lm + EPS, tot = acumulado(ps)[n - 1];
+if (bw && (!fw || dd(A, ps[n - 1]) + dd(B, ps[0]) < dd(A, ps[0]) + dd(B, ps[n - 1]) - EPS)) { ps = ps.slice().reverse(); invertida = true; fw = true; }
+if (fw) { pA2 = { d: dd(A, ps[0]), s: 0 }; pB2 = { d: dd(B, ps[n - 1]), s: tot }; }
+else if (pA2.s > pB2.s + EPS) { ps = ps.slice().reverse(); invertida = true; pA2 = projetar(A, ps); pB2 = projetar(B, ps); }
+var acc = acumulado(ps), verts = [], ant = { x: A.x, z: A.z };
+for (var i = 0; i < ps.length; i++) {
+if (acc[i] < pA2.s - EPS_S || acc[i] > pB2.s + EPS_S) continue;
+var v = { x: r4(ps[i].x), z: r4(ps[i].z) };
+if (Math.hypot(v.x - ant.x, v.z - ant.z) < PASSO_MIN) continue;
+if (Math.hypot(v.x - B.x, v.z - B.z) < PASSO_MIN) continue;
+verts.push(v); ant = v;
+}
+if (!verts.length) return null;
+return { ref: melhor.r, verts: verts, dA: pA2.d, dB: pB2.d, invertida: invertida };
+}
+var HidLinhaRef = { CAPTURA: CAPTURA, CAPTURA_ULTIMA: CAPTURA_ULTIMA, PASSO_MIN: PASSO_MIN, refsDoPavimento: refsDoPavimento, projetar: projetar, escolher: escolher, acumulado: acumulado };
+global.HidLinhaRef = HidLinhaRef;
+if (typeof module !== "undefined" && module.exports) module.exports = HidLinhaRef;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/hidkitdados.js ==== */
@@ -11636,6 +11736,7 @@ var A = w.ponta === "p1" ? t.p2 : t.p1, W = w.ponta === "p1" ? t.p1 : t.p2, La =
 if (!(La > EPS) || !(Lb > EPS)) return null;
 var ux = (W.x - A.x) / La, uz = (W.z - A.z) / La, vx = (c.x - W.x) / Lb, vz = (c.z - W.z) / Lb;
 if (ux * vx + uz * vz < COS_EMENDA) return null;
+if (!rumoCerto(Math.atan2(c.z - A.z, c.x - A.x))) return null;
 var meio = trs.some(function (u) { return u.id !== t.id && [u.p1, u.p2].some(function (q) { var s = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s > 0.01 && s < La - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.01 && Math.abs(num(q.y, 0) - (A.y + (W.y - A.y) * s / La)) < 0.02; }); });
 if (meio) return null;
 var i = BI().declMinDn("esgoto", dn) / 100, Lt = La + Lb;
@@ -11646,6 +11747,7 @@ n.p1 = { x: A.x, y: A.y, z: A.z }; n.p2 = { x: c.x, y: yFim, z: c.z };
 n.rede = redeId; n.redeParte = "espera"; n.esperaOriginal = copia(orig);
 return n;
 }
+function rumoCerto(rad) { var g = Math.abs(rad * 180 / Math.PI) % 45; return Math.min(g, 45 - g) <= 0.6; }
 var CHANFRO_ESPERA = 0.15, SOBRA_ESPERA = 0.10;
 function chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) {
 var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
@@ -11669,6 +11771,22 @@ if (w.ponta === "p1") n.p1 = P; else n.p2 = P;
 n.rede = redeId; n.redeParte = "espera"; n.esperaOriginal = copia(orig);
 return [n, { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: P, p2: Q, rede: redeId, redeParte: "ramal" },
 { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" }];
+}
+function desvioEspera(w, c, yFim, dn, estado, redeId, idR) {
+var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
+if (!t || t.sistema !== "esgoto" || Number(t.dn) !== Number(dn) || (t.material && t.material !== "pvc_esgoto")) return null;
+var A = w.ponta === "p1" ? t.p2 : t.p1, W = w.ponta === "p1" ? t.p1 : t.p2, La = d2(A, W);
+if (!(La > EPS) || Math.abs(A.y - W.y) >= La) return null;
+var ux = (W.x - A.x) / La, uz = (W.z - A.z) / La;
+if (!rumoCerto(Math.atan2(uz, ux))) return null;
+var dx = c.x - W.x, dz = c.z - W.z, along = dx * ux + dz * uz, lat = dx * (-uz) + dz * ux, s = Math.abs(lat), sg = lat < 0 ? -1 : 1;
+if (s < 0.01 || along < s + 0.15) return null;
+var i = BI().declMinDn("esgoto", dn) / 100, nx = -uz * sg, nz = ux * sg;
+var Q = { x: r4(W.x + ux * s + nx * s), z: r4(W.z + uz * s + nz * s) }, hip = s * Math.SQRT2, rest = d2(Q, c);
+var yQ = chao4(W.y - i * hip), yF = Math.min(yFim, chao4(yQ - i * rest));
+var d = { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: W.x, y: W.y, z: W.z }, p2: { x: Q.x, y: yQ, z: Q.z }, rede: redeId, redeParte: "ramal" };
+var r = { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: yQ, z: Q.z }, p2: { x: c.x, y: yF, z: c.z }, rede: redeId, redeParte: "ramal" };
+var out = [d, r]; out.yFim = yF; return out;
 }
 function gerar(e) {
 e = e || {};
@@ -11760,9 +11878,9 @@ if (descCx > EPS) { desce += descCx; decide("rede.caixas.cota", "Ramal da espera
 var idR = redeId + "-r" + (++nR), yIni = chao4(y0 - desce), yFim = chao4(yIni - i * L);
 if (desce > EPS) novas.push({ op: "trecho", id: idR + "v", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: y0, z: w.z }, p2: { x: w.x, y: yIni, z: w.z }, rede: redeId, redeParte: "ramal" });
 var emenda = desce > EPS ? null : emendaEspera(w, c, yFim, dn, estado, ops, redeId);
-var chf = !emenda && desce <= EPS ? chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) : null;
+var chf = !emenda && desce <= EPS ? (chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) || desvioEspera(w, c, yFim, dn, estado, redeId, idR)) : null;
 if (emenda) { idR = emenda.id; novas.push(emenda); }
-else if (chf) chf.forEach(function (o) { novas.push(o); });
+else if (chf) { chf.forEach(function (o) { novas.push(o); }); if (chf.yFim != null) yFim = chf.yFim; }
 else novas.push({ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: yIni, z: w.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" });
 if (modo === "atravessar") cr.forEach(function (q) { interf(q, idR, dn); });
 cotaCaixa[ci].entradas.push(yFim);
@@ -41236,6 +41354,7 @@ if (txM) txM.candidatos.forEach(function (q) { extra.push({ id: "hid-transp-" + 
 if (sdN) sdN.opcoes.forEach(function (op) { extra.push({ id: "hid-saida-" + op.id, rotulo: op.rotulo + (op.id === sdN.atual ? " (atual)" : ""), fn: function () { U.escolherSaidaNo(sdN.cx.id, op.id); } }); });
 var UIi = global.BimInstUI;
 if (idU && UIi && UIi.pontoInterligar && UIi.pontoInterligar(c.estado, c.avaliarFam, idU)) extra.push({ id: "hid-interligar", rotulo: "Interligar a…", fn: function () { UIi.interligarDe(idU); } });
+if (idU && UIi && UIi.ligarNaCaixa) { var pAp = UIi.pontoInterligar(c.estado, c.avaliarFam, idU); if (pAp && pAp.tipo === "aparelho" && pAp.sistema === "esgoto") extra.push({ id: "hid-ligar-caixa", rotulo: "Ligar na caixa sifonada", fn: function () { UIi.ligarNaCaixa(idU); } }); }
 if (cxM) return extra.concat([{ id: "hid-ligar-peca", rotulo: "Ligar esta peça (barrilete)", fn: function () { U.ligarPeca(cxM); } }, { id: "hid-montar-barrilete", rotulo: "Montar barrilete", fn: function () { U.montarBarrilete({ caixa: cxM }); } }]);
 var nAp = 0; try { nAp = U._aparelhosDe(c).length; } catch (eAp) { nAp = 0; }
 if (!nAp) return extra;

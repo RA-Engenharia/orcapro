@@ -71,7 +71,7 @@
   /* as bocas da peça no mundo: [{ id, papel, x, y, z, dir, dn, ocupada, aConferir }] ([] = sem boca de catálogo) */
   function bocas(estado, pk) {
     var I = BI(); if (!I || !pk) return [];
-    var P = I.PECAS[pk.peca] || {}, c = catalogo(pk.peca, pk.dn); if (!c) return [];
+    var P = I.PECAS[pk.peca] || {}, c = HidBocas.catalogo(pk.peca, pk.dn); if (!c) return [];   /* pelo export: o teste troca o catálogo (caixa com entrada DN 50) */
     var rot = num(pk.rotY, 0), r = num(c.diam, 100) / 2 * MM, out = [];   // hid:ok Ø de reserva do desenho
     var rbx = Math.max(0, num(pk.rebaixo, 0)), base = num(pk.y, 0) - num(c.alt, 100) * MM - rbx, topo = num(pk.y, 0) - rbx;   // hid:ok altura de reserva
     function boca(id, papel, angGr, y, dn) {
@@ -82,7 +82,7 @@
     var hS = c.hSaida != null ? c.hSaida : c.dnSaida / 2 + 2;   // hid:ok 2 mm: a do corpoPeca
     boca("saida", "saida", 0, base + hS * MM, c.dnSaida);
     var yE = topo - c.dnEntrada / 2 * MM - 0.005;   // hid:ok 5 mm abaixo do topo do corpo (a geratriz de cima da entrada)
-    for (var i = 0; i < c.entradas && i < ANG_ENTRADAS.length; i++) boca("entrada" + (i + 1), "entrada", ANG_ENTRADAS[i], yE, c.dnEntrada);
+    for (var i = 0; i < c.entradas && i < ANG_ENTRADAS.length; i++) boca("entrada" + (i + 1), "entrada", ANG_ENTRADAS[i], yE, c.dnEntradas && num(c.dnEntradas[i], 0) > 0 ? num(c.dnEntradas[i], 0) : c.dnEntrada);   /* dnEntradas (opcional): caixa com entradas de DN diferentes (40 e 50) */
     /* ocupada: um tubo termina na boca, ou (projeto antigo, tubo até o centro) sai da caixa na direção dela — a faixa do hub desce com o rebaixo */
     var TS = arr(estado && estado.instalacoes && estado.instalacoes.trechos), hub0 = pk.hub || { r: num(P.captura, 0.1), yTop: pk.y + 0.02, yBot: pk.y - num(P.prof, 0.3) };
     var hub = { r: Math.max(num(hub0.r, 0.1), r), yTop: hub0.yTop, yBot: hub0.yBot - rbx };
@@ -99,17 +99,20 @@
     });
     return out;
   }
-  /* a entrada livre mais adequada para um tubo DN `dn` que vem de `de` (a mais alinhada com a chegada) */
+  /* a entrada livre mais adequada para um tubo DN `dn` que vem de `de` (a mais alinhada com a chegada).
+     ⚠ 29/11/2026 (hidro à mão, F1): o DN da chegada é o da ENTRADA da caixa — serve a entrada de DN IGUAL OU MAIOR que o do ramal (o tubo que
+     encaixa nela; o ramal sai no DN da entrada). Entrada MENOR que o ramal não serve (a caixa nunca ganha redução): fica de fora e vai em `puladas`.
+     `dnDiferente` = nenhuma entrada serve (todas menores que o ramal). */
   function entradasLivres(estado, pk, de, dn) {
     var bs = bocas(estado, pk).filter(function (b) { return b.papel === "entrada"; }), nome = txt((BI().PECAS[pk.peca] || {}).nome).toLowerCase() + " " + pk.id;
     if (!bs.length) return { ok: false, semBoca: true, bocas: [] };
-    var dnOk = bs.filter(function (b) { return num(b.dn, 0) === num(dn, 0); });
-    if (!dnOk.length) return { ok: false, dnDiferente: true, dnBoca: bs[0].dn, erro: "a " + nome + " tem entradas DN " + bs[0].dn + " e o ramal que chega é DN " + dn + " (nenhuma redução é posta na caixa)", bocas: [] };
+    var dnOk = bs.filter(function (b) { return num(b.dn, 0) >= num(dn, 0); }), puladas = bs.filter(function (b) { return num(b.dn, 0) < num(dn, 0); });
+    if (!dnOk.length) return { ok: false, dnDiferente: true, dnBoca: bs[0].dn, erro: "a " + nome + " tem entradas DN " + bs[0].dn + " e o ramal que chega é DN " + dn + " (nenhuma redução é posta na caixa)", bocas: [], puladas: puladas };
     var liv = dnOk.filter(function (b) { return !b.ocupada; });
-    if (!liv.length) return { ok: false, erro: "a " + nome + " não tem entrada livre (" + dnOk.length + " de " + dnOk.length + " entradas DN " + dn + " ocupadas) — use uma caixa com mais entradas ou ligue no tubo de saída dela", bocas: [] };
+    if (!liv.length) return { ok: false, erro: "a " + nome + " não tem entrada livre (" + dnOk.length + " de " + dnOk.length + " entradas DN " + dnOk[0].dn + (dnOk[0].dn !== num(dn, 0) ? " ou mais" : "") + " ocupadas) — use uma caixa com mais entradas ou ligue no tubo de saída dela", bocas: [], puladas: puladas };
     var vx = num(de && de.x, pk.x) - pk.x, vz = num(de && de.z, pk.z) - pk.z, Lv = Math.hypot(vx, vz) || 1;
     liv.sort(function (a, b) { return -((a.dir.x * vx + a.dir.z * vz) - (b.dir.x * vx + b.dir.z * vz)) / Lv; });
-    return { ok: true, bocas: liv };
+    return { ok: true, bocas: liv, puladas: puladas };
   }
   /* a cota mais baixa do EIXO de uma entrada DN `dn`: a geratriz de baixo dela no nível da geratriz de baixo da saída (o fecho hídrico) */
   function yMinEntrada(estado, pk, dn) {

@@ -182,6 +182,8 @@
     /* 07/11/2026 (auditor de encaixe 3D, LUVA_DESNECESSARIA): até 10° de desvio em planta o motor põe uma LUVA entre a espera e o ramal (js/biminst.js:
        desvio < 10° = luva) — é o mesmo tubo seguindo para a caixa, com um leve desvio. A espera vira a reta da origem dela até a caixa, sem a luva */
     if (ux * vx + uz * vz < COS_EMENDA) return null;
+    /* 29/11/2026 (frente F8, achado do test-hid-sem-luva [4]): a emenda reta da ponta da espera (A) até a caixa só vale se a reta A → caixa cai nos rumos 0°/45°/90° (regra de traçado) — antes aceitava até 10° e saía a 3,4° dos eixos (na casa térrea, a espera a 4,35° partia de um nó e o "refazer" deixava 11 cm de vão). Fora dos rumos: sem emenda reta; o desvio de 45° (desvioEspera) leva a espera até a caixa. */
+    if (!rumoCerto(Math.atan2(c.z - A.z, c.x - A.x))) return null;
     /* nada encosta no MEIO do trecho da espera (a geometria dele muda alguns mm na vertical) */
     var meio = trs.some(function (u) { return u.id !== t.id && [u.p1, u.p2].some(function (q) { var s = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s > 0.01 && s < La - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.01 && Math.abs(num(q.y, 0) - (A.y + (W.y - A.y) * s / La)) < 0.02; }); });   // hid:ok 1 cm em planta (tolerância de nó); 2 cm na vertical (TOL do biminst): o que passa por cima, em outra cota (o deitado da ventilação), não encosta — fundia menos e sobrava a luva entre a espera e o ramal
     if (meio) return null;
@@ -195,6 +197,8 @@
     n.rede = redeId; n.redeParte = "espera"; n.esperaOriginal = copia(orig);
     return n;
   }
+  /* o rumo (rad) cai em 0°/45°/90°… (múltiplo de 45°) com folga de 0,6°? */
+  function rumoCerto(rad) { var g = Math.abs(rad * 180 / Math.PI) % 45; return Math.min(g, 45 - g) <= 0.6; }   // hid:ok 0,6° de folga do rumo
   var CHANFRO_ESPERA = 0.15, SOBRA_ESPERA = 0.10;   // hid:ok perna do desvio de 45° (a do HidRota) e reta que sobra na espera (m)
   function chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) {
     var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
@@ -220,6 +224,23 @@
     n.rede = redeId; n.redeParte = "espera"; n.esperaOriginal = copia(orig);
     return [n, { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: P, p2: Q, rede: redeId, redeParte: "ramal" },
             { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" }];
+  }
+  /* DESVIO DE 45° PARA A CAIXA FORA DO EIXO (F8, 29/11/2026): a espera do ambiente tem rumo certo (0°/45°/90°) mas a entrada da caixa fica ao lado do prolongamento dela (a casa térrea: espera em z 7,60, entrada da caixa em z 7,25). A reta emendada saía a 3,4°-4,4° dos eixos; agora a espera segue como o ambiente a deixou, na ponta dela um desvio de 45° (dois joelhos de 45°, o mínimo para deslocar) leva o tubo ao eixo da caixa e dali um trecho reto paralelo à espera entra na caixa. Devolve [desvio, ramal] (novas, apagadas no limpar) com .yFim (a cota na caixa baixa o que o caminho mais longo pede para manter a declividade mínima), ou null. */
+  function desvioEspera(w, c, yFim, dn, estado, redeId, idR) {
+    var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
+    if (!t || t.sistema !== "esgoto" || Number(t.dn) !== Number(dn) || (t.material && t.material !== "pvc_esgoto")) return null;
+    var A = w.ponta === "p1" ? t.p2 : t.p1, W = w.ponta === "p1" ? t.p1 : t.p2, La = d2(A, W);
+    if (!(La > EPS) || Math.abs(A.y - W.y) >= La) return null;
+    var ux = (W.x - A.x) / La, uz = (W.z - A.z) / La;
+    if (!rumoCerto(Math.atan2(uz, ux))) return null;
+    var dx = c.x - W.x, dz = c.z - W.z, along = dx * ux + dz * uz, lat = dx * (-uz) + dz * ux, s = Math.abs(lat), sg = lat < 0 ? -1 : 1;
+    if (s < 0.01 || along < s + 0.15) return null;   // hid:ok desvio menor que 1 cm não existe; 15 cm de reta antes da caixa
+    var i = BI().declMinDn("esgoto", dn) / 100, nx = -uz * sg, nz = ux * sg;
+    var Q = { x: r4(W.x + ux * s + nx * s), z: r4(W.z + uz * s + nz * s) }, hip = s * Math.SQRT2, rest = d2(Q, c);
+    var yQ = chao4(W.y - i * hip), yF = Math.min(yFim, chao4(yQ - i * rest));
+    var d = { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: W.x, y: W.y, z: W.z }, p2: { x: Q.x, y: yQ, z: Q.z }, rede: redeId, redeParte: "ramal" };
+    var r = { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: yQ, z: Q.z }, p2: { x: c.x, y: yF, z: c.z }, rede: redeId, redeParte: "ramal" };
+    var out = [d, r]; out.yFim = yF; return out;
   }
   function gerar(e) {
     e = e || {};
@@ -338,9 +359,9 @@
         /* CANTO DE 90° NO HORIZONTAL (rodada 3, 07/11/2026 — NBR 8160: mudança de direção no horizontal com ângulo central até 45°): a espera que
            chega perpendicular ao ramal (a saída da caixa de gordura, o pé do tubo de queda, a espera do tanque) vira 2 × 45° — a espera encurta
            d (devolvida no limpar, como a emenda) e um desvio de 45° liga a espera ao ramal */
-        var chf = !emenda && desce <= EPS ? chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) : null;
+        var chf = !emenda && desce <= EPS ? (chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) || desvioEspera(w, c, yFim, dn, estado, redeId, idR)) : null;
         if (emenda) { idR = emenda.id; novas.push(emenda); }
-        else if (chf) chf.forEach(function (o) { novas.push(o); });
+        else if (chf) { chf.forEach(function (o) { novas.push(o); }); if (chf.yFim != null) yFim = chf.yFim; }
         else novas.push({ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: yIni, z: w.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" });
         if (modo === "atravessar") cr.forEach(function (q) { interf(q, idR, dn); });
         cotaCaixa[ci].entradas.push(yFim);

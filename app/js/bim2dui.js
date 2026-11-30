@@ -360,7 +360,7 @@
           var b5 = B(), I5 = global.BimInst;
           if (I5 && b5 && b5.editarEstado) {
             var e5 = b5.editarEstado();
-            if (e5 && e5.estado && e5.estado.instalacoes && (e5.estado.instalacoes.trechos.length || e5.estado.instalacoes.pecas.length))
+            if (e5 && e5.estado && e5.estado.instalacoes && (e5.estado.instalacoes.trechos.length || e5.estado.instalacoes.pecas.length || (e5.estado.instalacoes.referencias || []).length))
               /* faixa das instalações: até 0,80 m ABAIXO do nível (o esgoto e o pluvial
                  correm sob o piso e são desenhados na planta do pavimento, como no
                  projeto hidrossanitário) e, acima do corte (forro/laje: tracejado), até o nível de cima — instTopo */
@@ -388,7 +388,7 @@
             if (out.inst && nd5) {
               var segRot = {};
               (out.inst.linhas || []).forEach(function (l) { if (!l.legenda && l.seg) segRot[Math.round((l.seg[0] + l.seg[2]) * 500) + "|" + Math.round((l.seg[1] + l.seg[3]) * 500)] = { seg: l.seg, id: l.id }; });
-              out.inst.linhas = (out.inst.linhas || []).filter(function (l) { return l.legenda; });
+              out.inst.linhas = (out.inst.linhas || []).filter(function (l) { return l.legenda || l.ref; });   /* a linha de referência (RP) não é tubo: fica em qualquer nível de detalhe */
               out.inst.simbolos = [];
               try { this._rotulosInst(d, dados, out.inst, segRot, e5.estado.instalacoes.pecas); } catch (eRot) {}
             }

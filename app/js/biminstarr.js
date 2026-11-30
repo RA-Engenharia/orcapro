@@ -708,7 +708,166 @@
     return opts.registro === "junto" ? moverJunto(estado, avaliarFam, alvos, d, opts, regs) : deixarNoLugar(estado, avaliarFam, alvos, d, opts, regs);
   }
 
-  var BimInstArr = { VERSAO: 1, arrastar: arrastar, encaixe: encaixe, _interior: interior, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro };
+  /* =====================================================================
+   * GIRAR O JOELHO (F2 da noite de 29/11/2026) — "se eu clicar no joelho e puxar para um lado, ele puxa fácil, reposiciona
+   * de acordo com o que é aceito: 45, 90, 180 graus."
+   *   BimInstArr.girarJoelho(estado, avaliarFam, cxId, cursor{x,z}, opts) → o mesmo formato do arrastar
+   *     { ok, erro, ops[], avisos[], confirmar, curtos[], quebras[], angulos[], trocas[], mudaram[], d, modo:"girar",
+   *       angulo (90|135|180: o ângulo do joelho entre as pernas), reto, N2, estado1 }
+   *   Vale para a conexão com EXATAMENTE 2 trechos do mesmo sistema, deitados (nenhum vertical). As pontas de lá (A e B) ficam
+   *   FIXAS; o canto N vai para N' — o candidato mais perto do cursor (planta) entre:
+   *     · as interseções das retas por A e por B nas 8 direções (de 45° em 45°) em que o joelho fica a 90° ou 135°
+   *       (conexão de 90° ou de 45°; o agudo de 45° não existe) e as pernas têm ≥ 5 cm;
+   *     · RETO (180°): N' sobre o segmento AB, se AB está numa direção de 45° em 45° — as duas pernas viram UM trecho só
+   *       (o de montante guarda o id, o outro é apagado) e o joelho some, sem luva.
+   *   Cota: sem gravidade, interpolada de A a B (igual à de N quando A e B estão na mesma cota). Esgoto/pluvial: as duas pernas
+   *   ficam com a MESMA declividade de A a B; abaixo da mínima do DN → recusa (nunca sobe contra o escoamento).
+   *   Cursor a mais de 1,5 m de todos os candidatos → recusa. */
+  var S45 = Math.SQRT1_2, DIR8 = [{ x: 1, z: 0 }, { x: S45, z: S45 }, { x: 0, z: 1 }, { x: -S45, z: S45 }, { x: -1, z: 0 }, { x: -S45, z: -S45 }, { x: 0, z: -1 }, { x: S45, z: -S45 }];
+  var GIRAR_MAX = 1.5, GIRAR_PERNA = 0.05;
+  function falhaG(e) { return { ok: false, erro: e, ops: [], avisos: [], conflitos: [], corrigir: [], confirmar: false, curtos: [], quebras: [], trocas: [], angulos: [], mudaram: [], pontes: [], modo: "girar" }; }
+  function nomeAngulo(ang) { return ang >= 179 ? "reto: o joelho sai" : (ang >= 134 ? "joelho 45°" : "joelho 90°"); }
+  /* a conexão serve para girar? { erro } ou { I, R0, c, N, grav, legs[2] = { t, kN, far, kFar } } */
+  function girarPrep(estado, avaliarFam, cxId) {
+    var I = BI(); if (!I) return { erro: "Motor das instalações não carregado." };
+    var ins = (estado && estado.instalacoes) || { trechos: [] }, TS = arr(ins.trechos), TOL = I.TOL, id = txt(cxId).replace(/^edit:/, "");
+    var R0 = I.rede(estado, avaliarFam), c = R0.conexoes.filter(function (x) { return x.id === id; })[0];
+    if (!c) return { erro: "Conexão não encontrada." };
+    var N = { x: c.x, y: c.y, z: c.z }, legs = [];
+    TS.forEach(function (t) {
+      if (t.sistema !== c.sistema) return;
+      var k = dist(t.p1, N) <= TOL ? "p1" : (dist(t.p2, N) <= TOL ? "p2" : null);
+      if (k) legs.push({ t: t, kN: k, kFar: k === "p1" ? "p2" : "p1", far: cp(t[k === "p1" ? "p2" : "p1"]) });
+      else if (interior(N, t.p1, t.p2, TOL) != null) legs.push({ t: t, kN: null });
+    });
+    if (legs.length !== 2 || legs.some(function (l) { return !l.kN; })) return { erro: "Só o joelho de 2 trechos gira (esta conexão tem " + legs.length + ")." };
+    var ids = legs.map(function (l) { return l.t.id; });
+    if (R0.ligacoes.some(function (l) { return ids.indexOf(l.trecho) >= 0 && dist(l, N) <= TOL + I.TOL_CONECTOR; })) return { erro: "O joelho está ligado a um aparelho ou caixa: não gira." };
+    if (R0.continuacoes.some(function (k) { return ids.indexOf(k.trecho) >= 0 && dist(k, N) <= TOL; })) return { erro: "O joelho é a espera de um trecho que continua fora do modelo: não gira." };
+    var vertical = legs.some(function (l) { var h = hlen(l.t.p1, l.t.p2); return h <= 0.02 || Math.abs(l.t.p1.y - l.t.p2.y) > 0.15 * h; });
+    if (vertical) return { erro: "Uma das pernas é vertical ou muito inclinada: o joelho só gira entre tubos deitados." };
+    if (arr(ins.acessorios).some(function (a) { return a && (ids.indexOf(txt(a.trecho)) >= 0 || (a.a && a.b && legs.some(function (l) { return dist(l.t.p1, a.a) <= 0.05 || dist(l.t.p2, a.a) <= 0.05 || dist(l.t.p1, a.b) <= 0.05 || dist(l.t.p2, a.b) <= 0.05; }))); })) return { erro: "Há registro numa das pernas: use o arraste do tubo." };
+    var sis = I.SISTEMAS[c.sistema], grav = !!(sis && sis.gravidade);
+    if (grav && legs[0].kN === legs[1].kN) return { erro: "As pernas não seguem o mesmo sentido do escoamento: o joelho não gira." };
+    return { I: I, R0: R0, c: c, N: N, grav: grav, legs: legs, ins: ins, TS: TS };
+  }
+  function girarPossivel(estado, avaliarFam, cxId) {
+    var p = girarPrep(estado, avaliarFam, cxId); if (p.erro) return { ok: false, erro: p.erro };
+    return { ok: true, N: p.N, ids: p.legs.map(function (l) { return l.t.id; }) };
+  }
+  function girarJoelho(estado, avaliarFam, cxId, cursor, opts) {
+    opts = opts || {};
+    var pr = girarPrep(estado, avaliarFam, cxId); if (pr.erro) return falhaG(pr.erro);
+    var I = pr.I, R0 = pr.R0, c = pr.c, N = pr.N, grav = pr.grav, TS = pr.TS, TOL = I.TOL;
+    var cur = { x: num(cursor && cursor.x, NaN), z: num(cursor && cursor.z, NaN) };
+    if (!isFinite(cur.x) || !isFinite(cur.z)) return falhaG("Cursor inválido.");
+    /* f = a perna de montante (o N no fim dela); s = a de jusante */
+    var f = pr.legs[0], s = pr.legs[1]; if (s.kN === "p2" && f.kN === "p1") { f = pr.legs[1]; s = pr.legs[0]; }
+    var A = f.far, B = s.far, w = { x: B.x - A.x, z: B.z - A.z }, Lw = Math.sqrt(w.x * w.x + w.z * w.z), cands = [];
+    function tem(P) { return cands.some(function (q) { return Math.abs(q.x - P.x) < 1e-3 && Math.abs(q.z - P.z) < 1e-3; }); }
+    DIR8.forEach(function (da) {
+      DIR8.forEach(function (db) {
+        var cr = da.x * db.z - da.z * db.x; if (Math.abs(cr) < 1e-9) return;
+        var dp = da.x * db.x + da.z * db.z, ang = Math.abs(dp) < 1e-6 ? 90 : (Math.abs(dp + S45) < 1e-6 ? 135 : 0); if (!ang) return;
+        var sa = (w.x * db.z - w.z * db.x) / cr, sb = (w.x * da.z - w.z * da.x) / cr;
+        if (sa < GIRAR_PERNA || sb < GIRAR_PERNA) return;
+        var P = { x: A.x + sa * da.x, z: A.z + sa * da.z }; if (tem(P)) return;
+        P.angulo = ang; P.reto = false; P.d = Math.sqrt(Math.pow(cur.x - P.x, 2) + Math.pow(cur.z - P.z, 2)); cands.push(P);
+      });
+    });
+    var angAB = Math.atan2(w.z, w.x) * 180 / Math.PI;
+    if (Lw >= 2 * GIRAR_PERNA && Math.abs(angAB / 45 - Math.round(angAB / 45)) * 45 <= 0.5) {
+      var u = { x: w.x / Lw, z: w.z / Lw }, sc = Math.max(GIRAR_PERNA, Math.min(Lw - GIRAR_PERNA, (cur.x - A.x) * u.x + (cur.z - A.z) * u.z));
+      var Pr = { x: A.x + u.x * sc, z: A.z + u.z * sc, angulo: 180, reto: true }; Pr.d = Math.sqrt(Math.pow(cur.x - Pr.x, 2) + Math.pow(cur.z - Pr.z, 2)); cands.push(Pr);
+    }
+    if (!cands.length) return falhaG("Com as pontas de lá onde estão, nenhum ângulo aceito (90°, 45° ou reto) fecha o joelho.");
+    cands.sort(function (a, b) { return a.d - b.d; });
+    var P = cands[0];
+    if (P.d > GIRAR_MAX) return falhaG("O cursor está a " + fmt(P.d) + " m da posição aceita mais perto: puxe para perto dela (90°, 45° ou reto).");
+    /* a cota de N' */
+    var sA = Math.sqrt(Math.pow(P.x - A.x, 2) + Math.pow(P.z - A.z, 2)), sB = Math.sqrt(Math.pow(B.x - P.x, 2) + Math.pow(B.z - P.z, 2)), tot = sA + sB, yN;
+    if (grav) {
+      var decl = (A.y - B.y) / tot * 100, dmin = Math.max(I.declMinDn(c.sistema, f.t.dn), I.declMinDn(c.sistema, s.t.dn));
+      if (decl < dmin - 1e-9) return falhaG("A declividade de ponta a ponta ficaria em " + fmt(decl, 2) + "% e a mínima do DN " + Math.max(num(f.t.dn, 0), num(s.t.dn, 0)) + " é " + fmt(dmin, 2) + "%: não gira (o esgoto não sobe contra o escoamento).");
+      yN = A.y - (A.y - B.y) * sA / tot;
+    } else yN = A.y + (B.y - A.y) * sA / tot;
+    var N2 = { x: P.x, y: yN, z: P.z }, ops = [], mudaram = [], tNovos = [], E1 = {}, apagado = null, avisos = [], idMerge = f.t.id;
+    if (P.reto) {
+      var CH = ["material", "dn", "pn", "classe", "serie", "iso", "aplicacao"];
+      if (CH.some(function (k) { return txt(f.t[k]) !== txt(s.t[k]); })) return falhaG("As duas pernas são de material, DN ou classe diferentes: o joelho não vira reto sem luva/redução.");
+      var o = opTrecho(I, f.t, A, B);
+      var um = function (t, key) { return key === "p1" ? { j: t.juntaIni, pc: t.pecaIni, cn: t.continua === "p1" || t.continua === "ambos" } : { j: t.juntaFim, pc: t.pecaFim, cn: t.continua === "p2" || t.continua === "ambos" }; };
+      var e1 = um(f.t, f.kFar), e2 = um(s.t, s.kFar);
+      ["juntaIni", "juntaFim", "juntaMotivo", "emenda", "pecaIni", "pecaFim", "continua"].forEach(function (k) { delete o[k]; });
+      if (e1.j != null && e1.j !== "") o.juntaIni = e1.j;
+      if (e2.j != null && e2.j !== "") o.juntaFim = e2.j;
+      if (e1.pc != null && e1.pc !== "") o.pecaIni = e1.pc;
+      if (e2.pc != null && e2.pc !== "") o.pecaFim = e2.pc;
+      if (e1.cn || e2.cn) o.continua = e1.cn && e2.cn ? "ambos" : (e1.cn ? "p1" : "p2");
+      ops.push(o); ops.push({ op: "apagar", id: s.t.id }); mudaram.push(f.t.id); apagado = s.t.id;
+      var nm = I.normTrecho(o);
+      TS.forEach(function (t) { if (t.id === f.t.id) tNovos.push(nm || t); else if (t.id !== s.t.id) tNovos.push(t); });
+    } else {
+      var novas = {};
+      [f, s].forEach(function (l) {
+        var p1 = cp(l.t.p1), p2 = cp(l.t.p2); if (l.kN === "p1") p1 = N2; else p2 = N2;
+        var o2 = opTrecho(I, l.t, p1, p2); ops.push(o2); mudaram.push(l.t.id); novas[l.t.id] = I.normTrecho(o2) || l.t;
+      });
+      TS.forEach(function (t) { tNovos.push(novas[t.id] || t); });
+    }
+    var dN = dist(N2, N);
+    var res = { ok: true, erro: "", ops: ops, avisos: avisos, conflitos: [], corrigir: [], confirmar: false, curtos: [], quebras: [], trocas: [], angulos: [], mudaram: mudaram, pontes: [], modo: "girar",
+                angulo: P.angulo, reto: !!P.reto, N: cp(N), N2: r4p(N2), d: r4p({ x: N2.x - N.x, y: N2.y - N.y, z: N2.z - N.z }), apagado: apagado, rotulo: nomeAngulo(P.angulo) };
+    if (dN < 1e-3 && !P.reto) { res.ops = []; res.mudaram = []; res.avisos.push("o joelho já está nessa posição"); return res; }
+    Object.keys(estado || {}).forEach(function (k) { E1[k] = estado[k]; });
+    E1.instalacoes = {}; Object.keys(pr.ins).forEach(function (k) { E1.instalacoes[k] = pr.ins[k]; }); E1.instalacoes.trechos = tNovos;
+    res.estado1 = E1;
+    var R1 = I.rede(E1, avaliarFam), tipo0 = c.tipo;
+    var cN = R1.conexoes.filter(function (x) { return !P.reto && x.sistema === c.sistema && dist(x, N2) <= TOL && arr(x.ramos).length === 2; })[0];
+    if (cN && cN.tipo !== tipo0) avisos.push("conexão trocada: " + I.nomeConexao(tipo0, c.material).toLowerCase() + " → " + I.nomeConexao(cN.tipo, cN.material).toLowerCase());
+    /* VARREDURA F4 (29/11/2026): girar para 90° no horizontal do esgoto/pluvial é permitido (o projetista manda), mas a prévia AVISA como o verificador avisará (NBR 8160: no
+       horizontal, mudança de direção por peças de ângulo central até 45°). Só quando a conexão NOVA é de 90° e as duas pernas estão deitadas. */
+    if (cN && cN.tipo !== tipo0 && /^(joelho90|curva90)$/.test(cN.tipo) && I.SISTEMAS[c.sistema] && I.SISTEMAS[c.sistema].gravidade && arr(cN.ramos).every(function (id9) {
+      var t9 = tNovos.filter(function (q) { return q.id === id9; })[0], u9 = t9 ? unit(t9.p1, t9.p2) : null; return !!u9 && Math.abs(u9.y) < 0.15;   // hid:ok 15 %: perna deitada (a declividade do esgoto é de 1-5 %; vertical ≈ 100 %)
+    })) avisos.push("joelho de 90° no horizontal do esgoto: a NBR 8160 pede peças de ângulo central até 45° — prefira o joelho de 45°");
+    if (P.reto) avisos.push("o joelho sai: " + f.t.id + " e " + s.t.id + " viram um trecho só (" + f.t.id + ")");
+    res.tipoNovo = cN ? cN.tipo : null;
+    /* ângulo sem conexão nos nós das pernas (A, B e N') */
+    var PADRAO = [180, 157.5, 135, 90], porT1 = {}, vistos = {};
+    tNovos.forEach(function (t) { porT1[t.id] = t; });
+    R1.conexoes.forEach(function (x) {
+      var rs = arr(x.ramos); if (rs.length !== 2 || !rs.some(function (i2) { return mudaram.indexOf(i2) >= 0; })) return;
+      var k = rs.slice().sort().join("|"); if (vistos[k]) return; vistos[k] = 1;
+      var t1 = porT1[rs[0]], t2 = porT1[rs[1]]; if (!t1 || !t2) return;
+      var Nx = { x: x.x, y: x.y, z: x.z };
+      if (interior(Nx, t1.p1, t1.p2, TOL) != null || interior(Nx, t2.p1, t2.p2, TOL) != null) return;
+      var fora = function (t) { return dist(t.p1, Nx) <= dist(t.p2, Nx) ? unit(t.p1, t.p2) : unit(t.p2, t.p1); };
+      var ang = Math.acos(Math.max(-1, Math.min(1, dot(fora(t1), fora(t2))))) * 180 / Math.PI;
+      if (!PADRAO.some(function (a) { return Math.abs(ang - a) <= 2.5; })) { res.angulos.push({ ramos: rs, angulo: Math.round(ang * 10) / 10, x: x.x, y: x.y, z: x.z }); avisos.push("ângulo de " + fmt(180 - ang, 1) + "° entre " + rs.join(" × ") + ": não existe conexão (só 22,5°, 45° e 90°)"); }
+    });
+    var n0 = {}; R0.pontasLivres.forEach(function (l) { var i3 = apagado && l.trecho === apagado ? idMerge : l.trecho; n0[i3] = (n0[i3] || 0) + 1; });
+    var n1 = {}; R1.pontasLivres.forEach(function (l) { n1[l.trecho] = (n1[l.trecho] || 0) + 1; });
+    res.quebras = Object.keys(n1).filter(function (i4) { return n1[i4] > (n0[i4] || 0); });
+    tNovos.forEach(function (t) {
+      if (mudaram.indexOf(t.id) < 0 || P.reto) return;
+      var t0 = TS.filter(function (q) { return q.id === t.id; })[0], L = dist(t.p1, t.p2), zp = { p1: 0, p2: 0 };
+      R1.conexoes.forEach(function (x) { if (arr(x.ramos).indexOf(t.id) < 0) return; ["p1", "p2"].forEach(function (k) { if (dist(x, t[k]) <= TOL) zp[k] = Math.max(zp[k], zConexao(x, t.dn)); }); });
+      var livre = L - zp.p1 - zp.p2, pb = bolsaTubo(t);
+      if (t0 && L >= dist(t0.p1, t0.p2) - TOL) return;
+      if (livre < pb) res.curtos.push({ id: t.id, comprimento: r4(L), livre: r4(livre), bolsa: r4(pb) });
+    });
+    res.curtos.forEach(function (x) { avisos.push("o tubo " + x.id + " ficou CURTO: " + fmt(x.comprimento * 100, 1) + " cm, sobram " + fmt(Math.max(0, x.livre) * 100, 1) + " cm entre as conexões (a bolsa pede " + fmt(x.bolsa * 100, 1) + " cm)"); });
+    res.quebras.forEach(function (i5) { avisos.push("a ligação do tubo " + i5 + " se desfaz (ponta solta nova)"); });
+    if ((res.curtos.length || res.quebras.length || res.angulos.length) && !opts.confirmar) {
+      res.ok = false; res.confirmar = true;
+      res.erro = res.curtos.length ? "O tubo " + res.curtos[0].id + " fica mais curto que as bolsas das conexões: confirme para aplicar mesmo assim."
+        : (res.quebras.length ? "A ligação do tubo " + res.quebras[0] + " se desfaz: confirme para aplicar mesmo assim."
+        : "Fica um ângulo de " + fmt(180 - res.angulos[0].angulo, 1) + "° entre " + res.angulos[0].ramos.join(" × ") + " sem conexão que o faça: confirme para aplicar mesmo assim.");
+    }
+    return res;
+  }
+
+  var BimInstArr = { VERSAO: 2, girarJoelho: girarJoelho, girarPossivel: girarPossivel, arrastar: arrastar, encaixe: encaixe, _interior: interior, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro };
 
   /* ================================================================ A TELA (navegador) */
   if (typeof document !== "undefined") {
@@ -751,6 +910,10 @@
         this._a = { vista: vista, uid: uid, alvos: sel.slice(), E: E, y0: 0, base: null, d: { x: 0, y: 0, z: 0 }, dig: "", res: null, ponta: null, t: t, ev: null };
         var a = this._a;
         a.y0 = P && isFinite(P.y) ? P.y : (t ? (t.p1.y + t.p2.y) / 2 : 0);
+        /* GIRAR O JOELHO (F2, 29/11/2026): a conexão de 2 trechos deitados se arrasta no modo "girar" (45/90/reto); Tab alterna "deslocar" */
+        var gp = sel.length === 1 && !t ? girarPossivel(E, this._aval(), id) : null;
+        a.giravel = !!(gp && gp.ok); a.modo = a.giravel ? "girar" : "deslocar"; a.cx = a.giravel ? id : null; a.N = a.giravel ? gp.N : null;
+        if (a.giravel) a.y0 = gp.N.y;
         var base = vista === "3d" ? (P ? { x: P.x, y: a.y0, z: P.z } : this._ponto(ev)) : this._ponto(ev);
         if (!base) { this._a = null; return false; }
         a.base = base;
@@ -762,7 +925,8 @@
           var dd = function (q) { return pl ? hlen(base, q) : dist(base, q); };
           if (!(pl && hlen(t.p1, t.p2) <= 0.02) && L > 3 * lim / 1.5) { if (dd(t.p1) <= lim) a.ponta = "p1"; else if (dd(t.p2) <= lim) a.ponta = "p2"; }
         }
-        status((a.ponta ? "Esticando a ponta do tubo " + id : "Arrastando " + (sel.length > 1 ? sel.length + " peças" : (t ? "o tubo " + id : "a peça"))) + " — digite a distância e Enter; Esc cancela.");
+        if (a.giravel) status("Girando o joelho — puxe para o ângulo aceito (90°, 45° ou reto); Tab alterna 'deslocar'; Esc cancela.");
+        else status((a.ponta ? "Esticando a ponta do tubo " + id : "Arrastando " + (sel.length > 1 ? sel.length + " peças" : (t ? "o tubo " + id : "a peça"))) + " — digite a distância e Enter; Esc cancela.");
         this._teclas(true);
         return true;
       },
@@ -820,6 +984,15 @@
       _calcular: function () {
         var a = this._a, b = B(); if (!a || !a.ev) return;
         var r;
+        if (a.modo === "girar") {
+          var Pg = this._ponto(a.ev); if (!Pg) return;
+          if (global.BimEixo) { try { global.BimEixo.esconderGuia(); } catch (eG) {} }
+          var rg = girarJoelho(a.E, this._aval(), a.cx, { x: Pg.x - (a.base.x - a.N.x), z: Pg.z - (a.base.z - a.N.z) }, {});   /* o alvo = o nó + o quanto o mouse andou */
+          a.res = rg; a.guia = null; a.distParede = null;
+          a.d = (rg.ok || rg.confirmar) && rg.d ? { x: rg.d.x, y: rg.d.y, z: rg.d.z } : { x: 0, y: 0, z: 0 };
+          try { b.editarPreviaInst(rg.ops && rg.ops.length ? rg.ops : []); } catch (eP) {}
+          this._rotulo(a.ev, a); return;
+        }
         if (a.p0px && a.vista === "3d" && !a.ponta) r = this._deslocEixo(a);
         else { var P = this._ponto(a.ev); if (!P) return; r = this._desloc(P, a.ev.shiftKey || a.ev.altKey); }
         a.d = r.d; a.guia = r.guia; a.distParede = r.distParede;
@@ -831,6 +1004,15 @@
       /* a cota TEMPORÁRIA ao lado do cursor: a distância movida (ou a digitada), a parede e o encaixe */
       _rotulo: function (ev, a) {
         if (!this._rot) { this._rot = document.createElement("div"); this._rot.className = "bim-inst-arr-cota"; this._rot.style.cssText = "position:fixed;z-index:60;pointer-events:none;background:#0b3b5c;color:#fff;font:600 12px/1.3 sans-serif;padding:3px 7px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.35);white-space:nowrap"; document.body.appendChild(this._rot); }
+        if (a.modo === "girar") {
+          var rg2 = a.res, tg = !rg2 ? "…" : (rg2.ok ? (rg2.ops && rg2.ops.length ? rg2.rotulo + (rg2.avisos.filter(function (x) { return !/^conexão trocada/.test(x); }).length ? " · " + rg2.avisos.filter(function (x) { return !/^conexão trocada/.test(x); })[0] : "") : "sem mudança") : (rg2.confirmar ? rg2.rotulo + " · ⚠ " + rg2.erro : "⚠ " + rg2.erro));
+          tg += " · Tab: deslocar";
+          this._rot.textContent = tg; this._rot.style.left = (ev.clientX + 16) + "px"; this._rot.style.top = (ev.clientY + 14) + "px"; this._rot.style.display = "block";
+          this._rot.setAttribute("data-dist", String(r4(len(a.d)))); this._rot.setAttribute("data-modo", "girar"); this._rot.setAttribute("data-angulo", rg2 && rg2.angulo ? String(rg2.angulo) : "");
+          status("Girando o joelho: " + tg + " (Esc cancela).");
+          return;
+        }
+        this._rot.setAttribute("data-modo", "deslocar");
         var Ld = len(a.d), t = (a.dig ? "⌨ " + a.dig + " m" : "↔ " + fmt(Ld) + " m") + (a.distParede != null ? " · parede " + fmt(a.distParede * 100, 1) + " cm" : "") + (a.guia ? " · " + a.guia.texto : "");
         if (a.res && !a.res.ok && a.res.erro) t += " · ⚠ " + a.res.erro;
         else if (a.res && a.res.trocas && a.res.trocas.length) t += " · ⚠ conexão trocada";
@@ -845,6 +1027,8 @@
         if (!this._tk) this._tk = function (e) {
           var a = self._a; if (!a) return;
           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); self.cancelar(); return; }
+          if (e.key === "Tab" && a.giravel) { e.preventDefault(); e.stopPropagation(); a.modo = a.modo === "girar" ? "deslocar" : "girar"; a.dig = ""; self._calcular(); return; }
+          if (a.modo === "girar" && e.key !== "Enter") return;
           if (/^[0-9]$/.test(e.key) || e.key === "," || e.key === ".") { a.dig += e.key; }
           else if (e.key === "Backspace") a.dig = a.dig.slice(0, -1);
           else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); self._calcular(); self.soltar(null); return; }
@@ -866,6 +1050,13 @@
         if (ev && ev.clientX != null) { a.ev = { clientX: ev.clientX, clientY: ev.clientY, shiftKey: !!ev.shiftKey, altKey: !!ev.altKey }; this._calcular(); }
         this._a = null; this._teclas(false); this._tirarRotulo(); if (global.BimEixo) global.BimEixo.esconderGuia();
         try { b.editarPreviaInst([]); } catch (e) {}
+        if (a.modo === "girar") {
+          var rg = a.res, gi = { alvos: rg ? arr(rg.mudaram).map(function (i) { return "edit:" + i; }) : [], d: a.d, ponta: null, girar: true, rotulo: rg && rg.rotulo, x: a.ev ? a.ev.clientX : 200, y: a.ev ? a.ev.clientY : 200 };
+          if (!rg) { status("Nada foi movido."); return true; }
+          if (rg.ok) { if (!rg.ops.length) { status("O joelho já está nessa posição."); return true; } this.aplicar(rg.ops, rg.avisos, gi); return true; }
+          if (rg.confirmar) { this.painel(rg, gi); return true; }
+          status("Girar o joelho: " + rg.erro); return true;
+        }
         if (len(a.d) < 1e-4) { status("Nada foi movido."); return true; }
         var info = { alvos: a.alvos, d: a.d, ponta: a.ponta, x: a.ev ? a.ev.clientX : 200, y: a.ev ? a.ev.clientY : 200 }, self = this;
         /* TUBO COM REGISTRO (27/10/2026): se o movimento afeta um trecho que tem registro, pergunta antes (junto / no lugar / cancelar) */
@@ -916,9 +1107,9 @@
       aplicar: function (ops, avisos, info) {
         var b = B(); if (!ops || !ops.length) { status("Nada mudou."); return false; }
         var ok = b.editarLote({ op: "lote", id: "hid-arrastar-" + Date.now(), origem: "hidarrastar", ops: JSON.parse(JSON.stringify(ops)) });
-        var t = ok ? "Arrastado " + fmt(len(info.d)) + " m: " + ops.length + " peça(s) ajustada(s)" + (avisos && avisos.length ? " — " + avisos.slice(0, 3).join("; ") : "") + " (um Ctrl+Z desfaz)." : "Não foi possível gravar o arraste.";
+        var t = ok && info.girar ? "Joelho ajustado (" + (info.rotulo || "girado") + "): " + ops.length + " peça(s)" + (avisos && avisos.length ? " — " + avisos.slice(0, 3).join("; ") : "") + " (um Ctrl+Z desfaz)." : ok ? "Arrastado " + fmt(len(info.d)) + " m: " + ops.length + " peça(s) ajustada(s)" + (avisos && avisos.length ? " — " + avisos.slice(0, 3).join("; ") : "") + " (um Ctrl+Z desfaz)." : "Não foi possível gravar o arraste.";
         status(t);
-        if (ok) { try { b.selecionar(info.alvos, "trocar"); } catch (e) {} this._ultimo = info; this._mostrarCota(info); }
+        if (ok) { try { b.selecionar(info.alvos, "trocar"); } catch (e) {} if (info.girar) this._ultimo = null; else { this._ultimo = info; this._mostrarCota(info); } }
         return ok;
       },
       /* depois de soltar: a cota da distância fica EDITÁVEL (digite e Enter refaz o arraste com o valor exato) */

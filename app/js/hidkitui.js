@@ -1755,6 +1755,8 @@
          de ligação do aparelho); o próximo clique no alvo (outro equipamento, peça, ponta ou meio de tubo) liga os dois pelo motor do Ligar A → B */
       var UIi = global.BimInstUI;
       if (idU && UIi && UIi.pontoInterligar && UIi.pontoInterligar(c.estado, c.avaliarFam, idU)) extra.push({ id: "hid-interligar", rotulo: "Interligar a…", fn: function () { UIi.interligarDe(idU); } });
+      /* 29/11/2026 (hidro à mão F1): o aparelho com saída de esgoto liga na caixa sifonada / ralo sifonado mais perto do pavimento, pela mesma prévia do Ligar A → B */
+      if (idU && UIi && UIi.ligarNaCaixa) { var pAp = UIi.pontoInterligar(c.estado, c.avaliarFam, idU); if (pAp && pAp.tipo === "aparelho" && pAp.sistema === "esgoto") extra.push({ id: "hid-ligar-caixa", rotulo: "Ligar na caixa sifonada", fn: function () { UIi.ligarNaCaixa(idU); } }); }
       if (cxM) return extra.concat([{ id: "hid-ligar-peca", rotulo: "Ligar esta peça (barrilete)", fn: function () { U.ligarPeca(cxM); } }, { id: "hid-montar-barrilete", rotulo: "Montar barrilete", fn: function () { U.montarBarrilete({ caixa: cxM }); } }]);
       var nAp = 0; try { nAp = U._aparelhosDe(c).length; } catch (eAp) { nAp = 0; }
       if (!nAp) return extra;

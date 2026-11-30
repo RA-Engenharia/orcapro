@@ -80,6 +80,7 @@
     bandeja:     { nome: "Eletrocalha (bandeja de cabos)", abrev: "EC", cor: "#8A7F1F", grupo: "bandeja", gravidade: false, materiais: ["eletrocalha"], material: "eletrocalha" }
   };
   var COR_CAIXA_ELETRICA = "#F57C00";
+  var COR_REFERENCIA = "#6f8ba3";   /* LINHA DE REFERÊNCIA (RP): azul-acinzentado neutro, não confunde com a cor de nenhum sistema */
   /* PADRÃO DE APRESENTAÇÃO DE INSTALAÇÕES (17/10/2026, js/biminstpadrao.js): a cor, a pena e o tipo de linha de cada
      sistema vêm da convenção usual de mercado levantada em dados-fonte/hidro/apresentacao/padrao-instalacoes.json
      (js GERADO: js/biminstpadraodados.js). As cores escritas acima ficam só de RESERVA, para o motor não quebrar sem
@@ -518,9 +519,34 @@
    * O BimEdit chama aplicarOp(estado, op) para toda op que ele não conhece
    * (e para mover/apagar de id que não é dele). Devolve true se tratou. */
   function novoEstado() { return { trechos: {}, ordemT: [], pecas: {}, ordemP: [], acessorios: {}, ordemAc: [], nomesSis: {} }; }
+  /* LINHA DE REFERÊNCIA (RP, 29/11/2026, hidro à mão F3): a polilinha tracejada que o projetista puxa ANTES; o Ligar A → B a segue (js/hidlinharef.js,
+     js/biminstui.js). Não é tubo nem peça: não entra em orçamento, lista de material, IFC de instalações nem verificador. Op:
+     {op:"instRef", id, pts:[{x,y,z},…] (≥ 2, em metros, y = a cota dela), nome?}. Apagar = op genérica {op:"apagar", id}. */
+  function normRef(o) {
+    if (!o || o.id == null || !Array.isArray(o.pts) || o.pts.length < 2) return null;
+    var ps = [];
+    for (var i = 0; i < o.pts.length; i++) {
+      var q = o.pts[i];
+      if (!q || typeof q.x !== "number" || typeof q.y !== "number" || typeof q.z !== "number" || !isFinite(q.x) || !isFinite(q.y) || !isFinite(q.z)) return null;
+      ps.push({ x: r4(q.x), y: r6(q.y), z: r4(q.z) });
+    }
+    var r = { id: o.id, pts: ps };
+    var nm = txt(o.nome).trim().slice(0, 60); if (nm) r.nome = nm;
+    return r;
+  }
   function aplicarOp(est, o) {
     if (!est || !o || !o.op) return false;
     if (!est.acessorios) { est.acessorios = {}; est.ordemAc = []; est.nomesSis = {}; }
+    /* LINHA DE REFERÊNCIA: criar/substituir (mesmo id) e apagar */
+    if (o.op === "instRef") {
+      var rf = normRef(o); if (!rf) return false;
+      if (!est.referencias) { est.referencias = {}; est.ordemR = []; }
+      if (est.trechos[o.id] || est.pecas[o.id]) return false;
+      est.referencias[o.id] = rf;
+      if (est.ordemR.indexOf(o.id) < 0) est.ordemR.push(o.id);
+      return true;
+    }
+    if (o.op === "apagar" && o.id != null && est.referencias && est.referencias[o.id]) { delete est.referencias[o.id]; est.ordemR.splice(est.ordemR.indexOf(o.id), 1); return true; }
     /* P12: acessório no tubo (divide o trecho) e o nome do sistema */
     if (o.op === "acessorio") return aplicarAcessorio(est, o);
     /* LIGAÇÃO ELÉTRICA DA ILUMINAÇÃO (21/10/2026, js/eletilum.js; contrato docs/eletrica/CONTRATO-ILUMINACAO.md): o REGISTRO do
@@ -616,6 +642,8 @@
     if (acs.length) out.acessorios = acs;
     if (est.nomesSis && Object.keys(est.nomesSis).length) out.nomesSistema = copia(est.nomesSis);
     if (est.opcoes && Object.keys(est.opcoes).length) out.opcoes = copia(est.opcoes);   /* só quando há: o estado das obras sem opção fica byte a byte o de antes */
+    /* linha de referência (RP): só quando há (o estado das obras sem ela fica byte a byte o de antes) */
+    if (est.ordemR && est.ordemR.length) out.referencias = est.ordemR.map(function (id) { return normRef(est.referencias[id]); }).filter(Boolean);
     /* ligação elétrica: só quando há (o estado das obras sem ela fica byte a byte o de antes) */
     if (est.ordemLig && est.ordemLig.length) out.ligacoes = est.ordemLig.map(function (id) { var r = copia(est.ligacoes[id]); delete r.op; return r; });
     return out;
@@ -634,6 +662,7 @@
     if (o.op === "instSistema") return o.id != null && typeof o.nome === "string";
     if (o.op === "instOpcao") return o.id === "partirNasConexoes" && typeof o.valor === "boolean";
     if (o.op === "ligEletrica") return o.id != null && typeof o.amb === "string" && Array.isArray(o.comandos);
+    if (o.op === "instRef") return o.id != null && Array.isArray(o.pts) && o.pts.length >= 2 && o.pts.length <= 500 && o.pts.every(p3);
     return false;
   }
 
@@ -2178,6 +2207,14 @@
       if (c.y < y0 - 1e-6 || c.y > y1 + 1e-6) return;
       out.simbolos.push({ tipo: "conexao", x: c.x, y: c.z, r: r4(Math.max(c.dn, 20) / 2000 + 0.015), cor: SISTEMAS[c.sistema].cor, id: c.id, sistema: c.sistema });
     });
+    /* LINHA DE REFERÊNCIA (RP): polilinha tracejada fina, cor neutra azul-acinzentada; id = o da linha (pegável e apagável). Cada segmento leva o
+       mesmo id; `ref: true` a distingue do tubo (o filtro do nível de detalhe e o clique na planta). Não tem rótulo nem símbolo. */
+    arr(inst.referencias).forEach(function (rf) {
+      var ps = arr(rf.pts); if (ps.length < 2) return;
+      var lo = Infinity, hi = -Infinity; ps.forEach(function (q) { lo = Math.min(lo, q.y); hi = Math.max(hi, q.y); });
+      if (hi < y0 - 1e-6 || lo > y1 + 1e-6) return;
+      for (var ir = 0; ir + 1 < ps.length; ir++) out.linhas.push({ seg: [r4(ps[ir].x), r4(ps[ir].z), r4(ps[ir + 1].x), r4(ps[ir + 1].z)], cor: COR_REFERENCIA, tracejado: true, fina: true, ref: true, largura: 0, id: rf.id });
+    });
     /* P12: o registro/válvula no eixo — a "gravata" (dois triângulos opostos pelo vértice), na cor do sistema */
     arr(inst.acessorios).forEach(function (a) {
       if (a.centro.y < y0 - 1e-6 || a.centro.y > y1 + 1e-6) return;
@@ -2824,7 +2861,7 @@
   }
 
   var BimInst = {
-    VERSAO: 1,
+    VERSAO: 1, COR_REFERENCIA: COR_REFERENCIA, normRef: normRef,
     SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, ALTURAS_CAIXA: ALTURAS_CAIXA,
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
     conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
@@ -2842,7 +2879,7 @@
     pecasRegistro: pecasRegistro, CAT_REGISTRO: CAT_REGISTRO,
     sistemas: sistemas, verificar: verificar, conectividade: conectividade, esperaPermitida: esperaPermitida, paralelos: paralelos, legenda: legenda, tabelaPecas: tabelaPecas, categoriaRevit: categoriaRevit, simboloAcessorio: simboloAcessorio,
     /* ops que este motor recebe do BimEdit */
-    ehOp: function (op) { return op === "trecho" || op === "peca" || op === "instAlterar" || op === "acessorio" || op === "instSistema" || op === "instOpcao" || op === "ligEletrica"; }
+    ehOp: function (op) { return op === "trecho" || op === "peca" || op === "instAlterar" || op === "acessorio" || op === "instSistema" || op === "instOpcao" || op === "ligEletrica" || op === "instRef"; }
   };
   global.BimInst = BimInst;
   if (typeof module !== "undefined" && module.exports) module.exports = BimInst;

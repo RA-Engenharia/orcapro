@@ -206,7 +206,7 @@
       var U = UI(), b = global.BIM, R = global.BimRibbon;
       try { if (b && b.editarArmar) b.editarArmar(null); } catch (e) {}
       if (U) U.cfg = null;
-      try { if (R && R.setAtivo) ["tubo", "aparelho", "eletroduto", "eletrocalha", "acessorio-tubo"].forEach(function (k) { if (R.comando && R.comando(k)) R.setAtivo(k, false); }); if (global.BimShell && BimShell.pintarFita) BimShell.pintarFita(); } catch (e2) {}
+      try { if (R && R.setAtivo) ["tubo", "aparelho", "eletroduto", "eletrocalha", "acessorio-tubo", "linha-ref"].forEach(function (k) { if (R.comando && R.comando(k)) R.setAtivo(k, false); }); if (global.BimShell && BimShell.pintarFita) BimShell.pintarFita(); } catch (e2) {}
     },
     abrirTemplate: function (id) {
       var U = UI(), G = (U && U._G) || this._G;

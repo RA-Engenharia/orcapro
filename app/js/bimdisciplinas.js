@@ -191,7 +191,7 @@
   def(["estrutura", "metalica", "marcenaria"], ["detalhe-peca"]);
 
   /* HIDRÁULICA & SANITÁRIA */
-  def("hidraulica", ["tubo", "conexao", "aparelho", "acessorio-tubo", "legenda-mep",
+  def("hidraulica", ["tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "legenda-mep",
     "cota", "cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar",
     /* o submenu "Cotar a rede" da organização de 23/10/2026 (js/bimfita.js ORG) */
     "gm-cota-rede"]);

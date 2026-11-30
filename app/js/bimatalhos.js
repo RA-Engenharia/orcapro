@@ -88,6 +88,9 @@
     tl.push(["Esc", "Cancela a ferramenta ou limpa a seleção (no modo foco, sai do foco primeiro)"]);
     tl.push(["Delete", "Apaga o que está selecionado, de qualquer tipo (um Ctrl+Z desfaz tudo; a peça do IFC importado fica oculta e marcada como removida, o arquivo não muda)"]);   /* #85, 26/10/2026 */
     tl.push(["← → ↑ ↓", "Move o que está selecionado (qualquer peça): ~5 px da tela por toque, então mais zoom = passo menor; Ctrl = ajuste fino (~1 px, mínimo 1 mm); Shift = 10 vezes. No 3D anda pelo eixo mais próximo da câmera; PageUp / PageDown sobem e descem. Porta e janela andam só na parede. Toques seguidos viram um Ctrl+Z"]);   /* 27/10/2026, js/bimsetas.js */
+    /* TUBO: a trava de direção do traço (js/hidtrava.js) — as linhas vêm do próprio módulo */
+    var HT = hidro(op) ? dep("HidTrava", "./hidtrava.js") : null;
+    if (HT && HT.linhasAtalhos) HT.linhasAtalhos().forEach(function (l) { tl.push(l); });
     tl.push(["Alt+1 … Alt+4", "Reforma (modelo com fases): Antes · Obra · Depois · Comparar (a régua antes × depois)"]);
     tl.push(["?", "Abre esta tela de atalhos"]);
     out.push({ id: "teclado", titulo: "Teclado no BIM", cab: ["Tecla", "O que faz"], linhas: tl,

@@ -70,6 +70,7 @@
       U._G = G || U._G;
       var R = global.BimRibbon; if (!U.ativo() || !R || !reg) return false;
       R.acrescentar("instalacoes", "Instalações", "Acessórios e dispositivos", [
+        { id: "linha-ref", rotulo: "Linha de\nreferência", icone: "eixo", grande: true, tipo: "alterna", dica: "Linha tracejada de referência (RP): puxe a linha primeiro; depois, com o Tubo, clique no aparelho e no destino — o tubo segue a linha (1ª opção da prévia). Vale para esgoto e água; não entra em orçamento." },
         { id: "acessorio-tubo", rotulo: "Acessório\nde tubo", icone: "alvo", grande: true, tipo: "alterna", dica: "Registro de gaveta, de esfera, de pressão ou válvula de retenção: clique NO TUBO — ele é dividido e o registro entra no quantitativo com o código SINAPI do mapa (ou pendente)." },
         { id: "dispositivo-eletrico", rotulo: "Tomada e\ninterruptor", icone: "ima", grande: true, dica: "Tomada 2P+T e interruptor (famílias RA com o ponto de ligação do eletroduto). Altura de montagem em Propriedades; a faixa SINAPI (baixa, média, alta) sai dela." },
         { id: "luminaria-mep", rotulo: "Luminária", icone: "estrela", grande: true, dica: "Luminária de teto (plafon LED, spot PAR20, painel 60×60) nos tipos que a SINAPI orça; o eletroduto chega por cima." },
@@ -82,7 +83,8 @@
         { id: "legenda-mep", rotulo: "Legenda de\ntubulação", icone: "lista", grande: true, tipo: "alterna", dica: "Legenda por sistema e DN na planta baixa (cor do sistema, abreviatura e os diâmetros usados)." },
         { id: "tabela-mep", rotulo: "Tabela de\npeças", icone: "tabela", grande: true, dica: "Tabela de peças das instalações (tubos, conexões, acessórios, dispositivos): sistema, tamanho, comprimento e código SINAPI — e o .xlsx." }
       ]);
-      ["acessorio-tubo", "eletrocalha", "desconexoes", "legenda-mep"].forEach(function (k) { if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(k) < 0 && (k === "acessorio-tubo" || k === "eletrocalha")) R._EXCLUSIVOS.push(k); });
+      ["acessorio-tubo", "eletrocalha", "desconexoes", "legenda-mep", "linha-ref"].forEach(function (k) { if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(k) < 0 && (k === "acessorio-tubo" || k === "eletrocalha" || k === "linha-ref")) R._EXCLUSIVOS.push(k); });
+      reg["linha-ref"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("linha-ref"); };   /* F3 */
       reg["componentes"] = function (e) { if (!global.HidComponentesUI) return false; return HidComponentesUI.alternar(e, U._G); };   /* frente 3: o painel Componentes */
       reg["acessorio-tubo"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("acessorio", { famId: U._p12.acFam, tipoId: U._p12.acTipo }); };
       reg["eletrocalha"] = function (e) { if (e && e.ligado === false) { var b = B(); if (b && b.editarArmar) b.editarArmar(null); U.cfg = null; return true; } return U.armar("eletrocalha"); };
@@ -903,12 +905,12 @@
       if (sub === "inst") return;
       /* ⚠ A1 (revisão 13/11/2026): sair da ferramenta desarma o "Interligar a…" — ficava guardado e, dias depois, o 1º clique
          com o Tubo começava na caixa antiga, ligando um tubo que ninguém pediu */
-      this._interligar = null; this._incHerdada = null;
+      this._interligar = null; this._incHerdada = null; this._ref = null;
       if (sub !== "familia") this._famInst = false;
       var tinha = !!this.cfg; this.cfg = null;
       try {
         var R = global.BimRibbon, mudou = false;
-        if (R && R.setAtivo) ["tubo", "aparelho", "eletroduto", "eletrocalha", "acessorio-tubo"].forEach(function (k) { if (R.ativo && R.ativo(k) && R.comando && R.comando(k)) { R.setAtivo(k, false); mudou = true; } });
+        if (R && R.setAtivo) ["tubo", "aparelho", "eletroduto", "eletrocalha", "acessorio-tubo", "linha-ref"].forEach(function (k) { if (R.ativo && R.ativo(k) && R.comando && R.comando(k)) { R.setAtivo(k, false); mudou = true; } });
         if (mudou && global.BimShell && BimShell.pintarFita) BimShell.pintarFita();
       } catch (eR) {}
       try {
@@ -924,7 +926,9 @@
       this._interligar = null;
       /* A5: a inclinação herdada de um tubo continuado vale só para aquele traço — a ferramenta rearmada volta à escolhida */
       if (ant && this._incHerdada != null) { ant.inclinacao = this._incHerdada; } this._incHerdada = null;
-      this.cfg = this._cfgPadrao(ferr === "acessorio" || ferr === "conexao-manual" ? "tubo" : ferr, par);
+      this.cfg = this._cfgPadrao(ferr === "acessorio" || ferr === "conexao-manual" || ferr === "linha-ref" ? "tubo" : ferr, par);
+      this._ref = null;
+      if (ferr === "linha-ref") { this.cfg.ferramenta = "linha-ref"; var sisR = (par && par.sistema) || (ant && ant.sistema) || "esgoto"; if (this.cfg.sistema !== sisR) this.mudarCfg("i:sistema", sisR); }   /* F3: a linha de referência (RP) */
       if (ferr === "acessorio") { this.cfg.ferramenta = "acessorio"; this.cfg.famId = (par && par.famId) || "ra-registro-gaveta"; this.cfg.tipoId = (par && par.tipoId) || ""; }   /* P12 */
       if (ferr === "conexao-manual") { this.cfg.ferramenta = "conexao-manual"; this.cfg.tipoConexao = (par && par.tipo) || ""; this.cfg.matConexao = (par && par.material) || ""; }   /* frente 3 */
       /* trocar de ferramenta guarda o sistema/DN de antes quando cabe */
@@ -935,7 +939,7 @@
       /* na fita, só o botão da ferramenta armada fica aceso */
       try {
         var R = global.BimRibbon, aceso = ferr === "peca" ? (this.cfg.sistema === "eletrica" ? "eletroduto" : "aparelho") : (ferr === "acessorio" ? "acessorio-tubo" : ferr);
-        if (R) { ["tubo", "aparelho", "eletroduto", "eletrocalha", "acessorio-tubo"].forEach(function (k) { if (R.comando && R.comando(k)) R.setAtivo(k, k === aceso); }); if (global.BimShell && BimShell.pintarFita) BimShell.pintarFita(); }
+        if (R) { ["tubo", "aparelho", "eletroduto", "eletrocalha", "acessorio-tubo", "linha-ref"].forEach(function (k) { if (R.comando && R.comando(k)) R.setAtivo(k, k === aceso); }); if (global.BimShell && BimShell.pintarFita) BimShell.pintarFita(); }
       } catch (eR) {}
       this._planoCota();
       this.pintarProps();
@@ -948,6 +952,7 @@
       var t;
       if (c.ferramenta === "acessorio") t = this.dicaAcessorio();   /* P12 */
       else if (c.ferramenta === "conexao-manual") t = this.dicaConexaoManual();   /* frente 3 */
+      else if (c.ferramenta === "linha-ref") t = this.dicaLinhaRef();   /* F3 */
       else if (c.ferramenta === "peca") t = I.PECAS[c.peca].nome + ": clique onde colocar" + (S.grupo === "eletrica" ? " (altura do piso em Propriedades)" : " (no piso)") + ". Esc encerra.";
       else if (!this._previaHidro()) t = S.nome + " " + (I.MATERIAIS[c.material] && I.MATERIAIS[c.material].secao === "retangular" ? Math.round(c.larg * 100) + "×" + Math.round(c.alt * 100) + " cm" : "DN " + c.dn) +   /* P8: a dica do master */
         ": clique o INÍCIO e os pontos seguintes (cota inicial " + fmt(c.cota, 2) + " m" + (S.gravidade ? ", descendo " + fmt(c.inclinacao, 2) + "%" : "") + "). Clique num ponto de aparelho, na ponta ou no meio de outro tubo para ligar. Esc encerra.";
@@ -1041,13 +1046,43 @@
       return melhor;
     },
 
+    /* ⚠ CLICAR EM QUALQUER LUGAR DA LOUÇA (29/11/2026, hidro à mão F1 — o Rogério: "vou escolher a peça, vamos supor uma pia; a saída da pia ele vai
+       identificar"): o clique DENTRO da caixa de contorno da família (em planta; no 3D o ponto que a malha dela devolve) vale o ponto de ligação dela no
+       sistema da ferramenta — o mesmo que o pontinho do conector seria. Mais de um conector do sistema: o mais perto do clique. Vários volumes sob o
+       clique (a louça sobre a bancada): o de menor planta que tem conector do sistema. Só roda quando NADA mais está sob o cursor (o encaixe em tubo,
+       ponta, meio ou caixa não muda). → alvo { tipo: "aparelho", …, corpo: true } | null */
+    alvoSobreLouca: function (estado, famAval, p, sistema) {
+      var I = BI(); if (!I || !estado || !p || !I.volumesFamilias || !I.conectoresDoEstado) return null;
+      var vols = [], cons = []; try { vols = I.volumesFamilias(estado, famAval); cons = I.conectoresDoEstado(estado, famAval); } catch (e) { return null; }
+      var TOLC = 0.02, melhor = null;   // hid:ok 2 cm: a borda da caixa de contorno (geometria do clique, não norma)
+      var com3d = isFinite(Number(p.y));
+      vols.forEach(function (v) {
+        var dx = p.x - v.cx, dz = p.z - v.cz, u = dx * v.ux + dz * v.uz, w = -dx * v.uz + dz * v.ux;
+        if (Math.abs(u) > v.hl + TOLC || Math.abs(w) > v.hw + TOLC) return;
+        var area = v.hl * v.hw;
+        arrL(cons).forEach(function (k) {
+          if (String(k.famInst) !== String(v.id) || k.sistema !== sistema) return;
+          var d = Math.hypot(k.x - p.x, k.z - p.z, com3d ? (k.y - p.y) * 0.5 : 0);   // hid:ok a cota pesa metade: o clique no plano de trabalho não tem a altura do conector
+          if (!melhor || area < melhor.area - 1e-9 || (Math.abs(area - melhor.area) <= 1e-9 && d < melhor.d)) melhor = { area: area, d: d, k: k };
+        });
+      });
+      if (!melhor) return null;
+      var k0 = melhor.k;
+      return { tipo: "aparelho", x: k0.x, y: k0.y, z: k0.z, dn: k0.dn, nome: k0.nome, famInst: k0.famInst, parede: k0.parede || null, corpo: true };
+    },
+
     /* ------------------------------------------------ CLIQUE no 3D */
     clique: function (ctx, p, ev) {
       if (this.cfg && this.cfg.ferramenta === "conexao-manual") { this.cliqueConexaoManual(ctx, p); return; }   /* frente 3 */
+      if (this.cfg && this.cfg.ferramenta === "linha-ref") { this.cliqueLinhaRef(ctx, p, ev); return; }   /* F3: a linha de referência (RP) */
       if (!this._previaHidro()) return this._cliqueMaster(ctx, p);   /* P8: sem a prévia hidro, o traço do master */
       var c = this.cfg, I = BI(); if (!c || !ctx || !I) return;
       if (!p) { ctx.hint("Não achei o ponto — clique no plano de trabalho ou no modelo."); return; }
       var ed = ctx.edit, est = ed.estado || { instalacoes: { trechos: [], pecas: [] }, familias: [] }, base = ed.base || 0;
+      /* TRAVA DE DIREÇÃO NO 3D (29/11/2026, js/hidtrava.js): o js/bim.js já projetou o cursor na direção travada (X, Z, vertical ou plano horizontal)
+         e deixou o modo em ed._travaModo; o clique segue o MESMO caminho do corte (vertical / horizontal com a declividade do DN), sem procurar alvo */
+      var travaM = ed._travaModo || null; ed._travaModo = null;
+      if (travaM && ed.p1 && !(ev && ev._corte)) ev = { _corte: true, _alvo: null, _trava: travaM, altKey: false, shiftKey: !!(ev && ev.shiftKey) };
       /* C1: "Interligar a…" deixou o ponto de partida guardado — o 1º clique real começa nele e este mesmo clique é o destino */
       if (this._interligar && !ed.p1 && c.ferramenta === "tubo" && !(ev && ev._forcar)) {
         var a0 = this._interligar; this._interligar = null;
@@ -1067,13 +1102,19 @@
         ctx.hint(P.nome + " colocada" + (P.sistemas[0] === "eletrica" && c.peca !== "caixa_octogonal" ? " a " + fmt(y - base, 2) + " m do piso" : "") + ". Clique para outra, ou Esc.");
         ctx.marcar(); return;
       }
-      var S = I.SISTEMAS[c.sistema], livre = this.livre(ev);
+      var S = I.SISTEMAS[c.sistema], livre = this.livre(ev) && !(ev && ev._trava);   /* a trava de direção manda: Alt/Ângulo livre não a solta */
       /* SNAP VISÍVEL (14/11/2026, js/hidselecaoui.js): o encaixe que o pontinho mostra sob o cursor é o ponto do clique — exatamente ele */
       if (!(ev && ev._alvo !== undefined) && !(ev && ev._corte) && global.HidSelecaoUI && global.HidSelecaoUI.encaixeDoClique) {
         var enc0 = global.HidSelecaoUI.encaixeDoClique(c.sistema);
         if (enc0) { p = { x: enc0.P.x, y: enc0.P.y, z: enc0.P.z }; ev = Object.assign({}, ev || {}, { _encaixe: true, _alvo: enc0.alvo }); }
       }
       var alvo = ev && (ev._corte || ev._forcar || ev._encaixe) && ev._alvo !== undefined ? ev._alvo : this.agarrar(est, ctx.famAval, p, c.sistema, null, ed.p1 ? ed.p1.y : base + this.alturaTrabalho(true), ed.p1 || null);
+      /* ⚠ CLICAR NO CORPO DA LOUÇA (29/11/2026): sem alvo sob o cursor, o clique dentro da louça do sistema da ferramenta é o ponto de ligação dela */
+      var sobreLouca = false;
+      if (!alvo && !livre && c.ferramenta === "tubo" && !(ev && (ev._corte || ev._forcar || ev._encaixe || ev._alvo !== undefined))) {
+        var aL = this.alvoSobreLouca(est, ctx.famAval, p, c.sistema);
+        if (aL) { alvo = aL; sobreLouca = true; p = { x: aL.x, y: aL.y, z: aL.z }; }
+      }
       /* ⚠ CANTO DO RAMAL (27/11/2026, js/hidmao.js cantoParaMeio): o esgoto que TERMINA no nó de dois tubos (o canto) entra no corpo do tubo a jusante,
          20 cm depois do canto, com a junção a 45° — antes virava tê sem dois tubos alinhados (à mão) ou cruzeta (Ligar A → B) */
       var cantoMsg = "";
@@ -1086,7 +1127,7 @@
          até 15 cm de lado) ALINHA o ponto com ele e toma a cota dele como altura de referência (js/biminstconectar.js). Não é ligação:
          o ponto fica livre, só alinhado (no corte o clique já traz a cota: fica como está) */
       var refP = null;
-      if (!alvo && !(ev && ev._corte) && !livre && global.BimInstConectar && global.BimInstConectar.snapProlongamento) {
+      if (!alvo && !(ev && ev._corte) && !(ev && ev._ensaio) && !livre && global.BimInstConectar && global.BimInstConectar.snapProlongamento) {
         refP = global.BimInstConectar.snapProlongamento((est.instalacoes || {}).trechos, p, c.sistema, null, ed.p1 || null);
         if (refP) { p = { x: refP.x, y: p.y, z: refP.z }; this._ultimoSnap = refP; }
       }   /* CORTE: a peça sob o cursor (js/biminstcon.js pickCorte) */
@@ -1107,6 +1148,7 @@
           var dnAp = global.HidMao.dnDoPonto(est, alvo, c.sistema), Mdn = I.MATERIAIS[c.material];
           if (dnAp && dnAp !== c.dn && Mdn && (Mdn.dns || []).indexOf(dnAp) >= 0) { c.dn = dnAp; if (S.gravidade) c.inclinacao = this.inclinacaoDn(c.sistema, dnAp); dnMsg = " DN " + dnAp + " (o do aparelho)."; }
         }
+        if (sobreLouca) dnMsg += " (clique no corpo da peça: o traço parte do ponto de ligação dela.)";
         /* desenhando A PARTIR do destino (tubo de queda, coluna, outro tubo): o esgoto SOBE para o aparelho */
         this._sobe = !!(alvo && S.gravidade && (alvo.tipo === "vertical" || alvo.tipo === "meio" || (alvo.tipo === "ponta" && this._pontaDeCima(est, alvo))));
         var yT = r4(base + this.alturaTrabalho(this._sobe));
@@ -1123,6 +1165,13 @@
           var pkS = ((est.instalacoes || {}).pecas || []).filter(function (k) { return String(k.id) === String(alvo.id); })[0];
           var bsS = pkS ? global.HidBocas.bocas(est, pkS).filter(function (b0) { return b0.papel === "saida"; })[0] : null;
           if (bsS && !bsS.ocupada) q0 = { x: r4(bsS.x), y: r4(bsS.y), z: r4(bsS.z) };
+          /* ⚠ DN PELA BOCA DE SAÍDA (F4, 29/11/2026, varredura da bancada): ralo sifonado (saída DN 40) → caixa sifonada saía no DN da ferramenta (esgoto 100) e entrava na caixa
+             no DN dela (40): o DN DIMINUÍA a jusante (redução 100 → 40 na chegada, proibida no esgoto). Como no aparelho: o ramal que sai de uma boca de saída livre nasce no DN dela
+             (se o material tem esse DN); quem quer outro DN muda na Propriedades depois do 1º clique. */
+          if (bsS && !bsS.ocupada && num(bsS.dn, 0) > 0 && num(bsS.dn, 0) !== c.dn) {
+            var MdnS = I.MATERIAIS[c.material];
+            if (MdnS && (MdnS.dns || []).indexOf(num(bsS.dn, 0)) >= 0) { c.dn = num(bsS.dn, 0); c.inclinacao = this.inclinacaoDn(c.sistema, c.dn); dnMsg += " DN " + c.dn + " (o da saída da peça)."; this.pintarProps(); }
+          }
         }
         if (refP) q0.y = refP.y;   /* N23: alinhado no prolongamento de um tubo — a cota de referência é a dele */
         /* começar NUM APARELHO longe da cota de trabalho: toco até dentro da parede (ponto de parede) e
@@ -1204,6 +1253,12 @@
           (this._inicio && this._inicio.alvo && alvo.tipo === this._inicio.alvo.tipo && Math.hypot(alvo.x - this._inicio.alvo.x, alvo.y - this._inicio.alvo.y, alvo.z - this._inicio.alvo.z) <= I.TOL + 1e-6))) {   // hid:ok 10 cm: o mesmo ponto (a perna embutida desce menos que isso no clique repetido)
         ctx.hint("É o mesmo ponto de onde o traço saiu — clique o destino (outro ponto, tubo ou caixa), ou Esc."); return;
       }
+      /* ⚠ DESTINO QUE JÁ TEM TUBO (F4, 29/11/2026, varredura da bancada): chuveiro → lavatório quando o ponto do lavatório JÁ tinha o toco ligado: o traço punha um 2º toco em cima do 1º
+         e o nó ficava com quatro trechos (CRUZETA) e o ponto contado como sem tubo. O ponto de um aparelho tem UM tubo: para derivar, o destino é o TUBO (meio) ou a ponta dele. */
+      if (alvo && alvo.tipo === "aparelho" && !(ev && ev._corte) && !(ev && ev._ensaio) && !(this._inicio && this._inicio.alvo && this._inicio.alvo.tipo === "aparelho" && Math.hypot(alvo.x - this._inicio.alvo.x, alvo.y - this._inicio.alvo.y, alvo.z - this._inicio.alvo.z) <= I.TOL + 1e-6)) {
+        var jaD = ((est.instalacoes || {}).trechos || []).filter(function (t) { return t.sistema === c.sistema && [t.p1, t.p2].some(function (q) { return Math.abs(q.x - alvo.x) + Math.abs(q.z - alvo.z) <= I.TOL + 1e-6 && Math.abs(q.y - alvo.y) <= I.TOL + 1e-6; }); })[0];
+        if (jaD) { ctx.hint("Este ponto de " + (alvo.nome || "aparelho") + " já tem tubo (" + jaD.id + "). Para derivar dele, clique no meio do tubo ou na ponta — dois tubos no mesmo ponto fariam uma cruzeta."); return; }
+      }
       /* ⚠ RENIVELAR NA CHEGADA (26/11/2026, js/hidmao.js renivelar): o destino tem cota própria (o ponto de água do aparelho; o tubo de esgoto onde o
          ramal entra) e o traço chegaria com um degrau no fim — joelhos a 2 cm (água) ou o esgoto SUBINDO para entrar no tubo. Se o traço começou num
          aparelho (a vertical embutida estica) ou num ponto solto, ele INTEIRO sobe/desce o que falta, com a mesma declividade; nunca o esgoto para
@@ -1215,7 +1270,7 @@
         if (dyR != null) { renivel = this._renivelarTraco(est, dyR, base, S); if (renivel.ok) p1 = { x: p1.x, y: r6(p1.y + dyR), z: p1.z }; }
       }
       /* NO CORTE: o clique traz a COTA — subir/descer na vertical, inclinado a 45° no plano do corte, ou seguir na horizontal */
-      var corteP = ev && ev._corte && !alvo ? this.pontoCorte(p1, p, livre) : null;
+      var corteP = ev && ev._corte && !alvo ? this.pontoCorte(p1, p, livre, ev._trava) : null;
       if (corteP && corteP.tipo === "horizontal" && ev._mudaPlano) corteP = null;   /* o Tab trocou o plano: o traço vai ao plano novo a 90° (planta) */
       if (alvo && !livre && this._inicio && this.tentarLigacao(ctx, this._inicio, alvo, base)) return;
       this._inicio = null;   /* clique solto (ou A → B sem rota): segue ponto a ponto */
@@ -1233,6 +1288,9 @@
           /* a ENTRADA que a pessoa clicou (o pontinho azul na boca, js/hidselecaoui.js) vale, se está livre; senão a mais alinhada */
           /* ⚠ só a entrada VIRADA para o lado de onde o traço vem: a do outro lado faria o tubo atravessar o corpo da caixa (bancada 26/11/2026) */
           if (eT.ok && eT.bocas.length) bocaT = (alvo.boca && eT.bocas.filter(function (b9) { var vx9 = p1.x - pkT.x, vz9 = p1.z - pkT.z, L9 = Math.hypot(vx9, vz9) || 1; return String(b9.id) === String(alvo.boca) && (b9.dir.x * vx9 + b9.dir.z * vz9) / L9 > 0.3; })[0]) || eT.bocas[0];   // hid:ok ~73°: a boca de frente para a chegada
+          /* ⚠ DN DA CHEGADA = DN DA ENTRADA (29/11/2026, hidro à mão F1): entrada de DN MAIOR que o do traço (a caixa com entrada 50 e o lavatório 40): o ramal
+             chega no DN da entrada — o tubo que encaixa nela, sem redução na caixa (a ampliação entra no nó pela rede). Entrada menor já ficou de fora. */
+          if (eT.ok && bocaT && num(bocaT.dn, 0) > num(c.dn, 0)) dnChegaT = num(bocaT.dn, 0);
           else if (eT.dnDiferente && num(eT.dnBoca, 0) > 0 && num(eT.dnBoca, 0) < num(c.dn, 0)) {
             /* 15/11/2026: o DN da ferramenta (esgoto 100) é MAIOR que o das entradas da caixa (40/50): o ramal de descarga entra na caixa no DN DELA (NBR 8160) —
                exceto o que vem de um ramal DN maior que a entrada (bacia, ramal de esgoto DN 100): esse não descarrega na caixa sifonada */
@@ -1392,6 +1450,7 @@
       var msg = criados.length + (criados.length > 1 ? " trechos" : " trecho") + " (" + fmt(tot, 2) + " m)";
       if (s45) msg += " — saída a 45° no meio do tubo de água: tê de 90° + toco de " + fmt(s45.L * 100, 1) + " cm + joelho de 45° (não existe tê a 45° na água)" + (s45.semMedida ? " ⚠ sem a medida das peças no catálogo: toco de 10 cm, confira" : "");
       if (S.gravidade) msg += ", cota de saída " + fmt(fim.y - base, 3) + " m (desnível " + fmt(p1.y - fim.y, 3) + " m)";
+      if (ev && ev._trava && global.HidTrava) msg += " — travado: " + (global.HidTrava.NOMES[ev._trava] || ev._trava);
       if (corteP && corteP.tipo !== "horizontal" && S.gravidade && ((!this._sobe && corteP.p.y > p1.y + 1e-6) || (this._sobe && corteP.p.y < p1.y - 1e-6))) msg += " ⚠ o trecho SOBE contra o escoamento (o esgoto desce de p1 para p2): confira o sentido";
       if (ajV && ajV.ajustes.length) msg += " — virada afastada " + ajV.ajustes.map(function (a) { return a.mm + " mm (trecho " + a.trecho + ")"; }).join(", ") + ": o trecho entre as conexões era mais curto que o encaixe conexão-conexão";
       if (ajV && ajV.avisos.length) msg += " ⚠ " + ajV.avisos.join("; ");
@@ -1433,7 +1492,7 @@
        próximo trecho segue na cota nova. No esgoto/pluvial, subir contra o escoamento é avisado. */
     mudarAltura: function (cota) {
       if (!this._previaHidro()) return false;   /* P8: só com a prévia hidro */
-      var ctx = this._ctx(), c = this.cfg, I = BI(); if (!ctx || !c || !I || !ctx.edit || !ctx.edit.p1 || c.ferramenta === "peca") return false;
+      var ctx = this._ctx(), c = this.cfg, I = BI(); if (!ctx || !c || !I || !ctx.edit || !ctx.edit.p1 || c.ferramenta === "peca" || c.ferramenta === "linha-ref") return false;
       var ed = ctx.edit, base = ed.base || 0, p1 = { x: ed.p1.x, y: ed.p1.y, z: ed.p1.z }, y = r6(base + num(cota, 0));
       if (Math.abs(y - p1.y) <= 1e-3) return false;
       var S = I.SISTEMAS[c.sistema], p2 = { x: p1.x, y: y, z: p1.z };
@@ -1448,7 +1507,8 @@
       return true;
     },
     /* o ponto do CORTE travado no plano dele: vertical, horizontal ou 45° (Alt = livre) */
-    pontoCorte: function (p1, p, livre) {
+    pontoCorte: function (p1, p, livre, trava) {
+      if (trava && global.HidTrava) { var rT = global.HidTrava.pontoTravado(p1, p, trava); if (rT) return rT; }   /* TRAVA POR TECLA (js/hidtrava.js): vertical, horizontal ou 45° forçados */
       var dx = p.x - p1.x, dz = p.z - p1.z, h = Math.sqrt(dx * dx + dz * dz), dy = p.y - p1.y;
       if (livre) return { tipo: "livre", p: { x: r4(p.x), y: r6(p.y), z: r4(p.z) } };
       var a = Math.atan2(dy, h), passo = Math.PI / 4, k = Math.round(a / passo), L = Math.sqrt(h * h + dy * dy);
@@ -1471,12 +1531,13 @@
       if (!def || def.tipo === "planta" || !K || !p || !this.cfg) return false;
       var ctx = this._ctx(), c = this.cfg; if (!ctx) return false;
       var ed = ctx.edit, q = { x: p[0], y: p[1] }, flags = { _corte: true, altKey: !!(ev && ev.altKey), shiftKey: !!(ev && ev.shiftKey) };
+      if (ed.p1 && this.travaCorte) flags._trava = this.travaCorte() || undefined;   /* TRAVA POR TECLA no corte (js/hidtrava.js): Y vertical · N horizontal · B 45° */
       /* sem o motor novo (ou peça/acessório): o ponto no plano do corte, como antes */
       if (!K.pickCorte || c.ferramenta === "peca" || c.ferramenta === "acessorio" || c.ferramenta === "conexao-manual") { var w0 = K.doDesenho(def, q); if (!w0) return false; this.clique(ctx, w0, flags); return true; }
       /* MODELAR PARTINDO DA PEÇA (18/10/2026): a peça sob o cursor NA PROJEÇÃO DO CORTE — o desenho começa (ou termina)
          nela e a PROFUNDIDADE do plano de trabalho passa a ser a do eixo dela */
       var est = ed.estado || { instalacoes: { trechos: [], pecas: [] }, familias: [] };
-      var pk = K.pickCorte(est, ctx.famAval, def, q, { sistema: c.sistema, tol: this._tolCorte(id) }), w;
+      var pk = flags._trava ? null : K.pickCorte(est, ctx.famAval, def, q, { sistema: c.sistema, tol: this._tolCorte(id) }), w;   /* com a trava de direção o clique é o ponto do plano, não a peça sob o cursor */
       if (pk) {
         w = pk.P; flags._alvo = pk.alvo;
         if (!ed.p1) this._planoC = { vista: id, t: pk.t, rot: pk.rotulo, modo: "peca" };
@@ -1583,6 +1644,26 @@
         var ex = a.x + u * dx - cx, ey = a.y + u * dy - cy, d = Math.sqrt(ex * ex + ey * ey);
         if (d < dm) { dm = d; melhor = "edit:" + t.id; }
       });
+      if (melhor) return melhor;
+      return this.pickRefTela(cx, cy);
+    },
+    /* A LINHA DE REFERÊNCIA NO 3D (F4, 29/11/2026): o desenho dela é um marcador de tela (o raio do mouse passa direto), então o clique a pega por DISTÂNCIA NA TELA ao
+       segmento (até 7 px) — a mais perto vence. Devolve o uid ("edit:rf…") | null. Quem chama (js/bim.js sel3Clique) a usa quando nada foi pego e também sobre o fundo
+       translúcido da vista Instalações; Delete apaga como qualquer instalação (op apagar). */
+    pickRefTela: function (cx, cy) {
+      if (!this._previaHidro()) return null;
+      var b = B(); if (!b || !b.telaDe || !b.editarEstado) return null;
+      var est = b.editarEstado(), ins = est && est.estado ? est.estado.instalacoes : null, rs = ins && ins.referencias; if (!rs || !rs.length) return null;
+      var melhor = null, dm = 7;   // hid:ok 7 px: a tolerância do clique na linha tracejada fina (a do tubo é 8 px)
+      rs.forEach(function (rf) {
+        var ps = rf.pts || [];
+        for (var i = 0; i + 1 < ps.length; i++) {
+          var a = b.telaDe(ps[i].x, ps[i].y, ps[i].z), c = b.telaDe(ps[i + 1].x, ps[i + 1].y, ps[i + 1].z); if (!a || !c || a.atras || c.atras) continue;
+          var dx = c.x - a.x, dy = c.y - a.y, L2 = dx * dx + dy * dy, u = L2 > 0 ? Math.max(0, Math.min(1, ((cx - a.x) * dx + (cy - a.y) * dy) / L2)) : 0;
+          var ex = a.x + u * dx - cx, ey = a.y + u * dy - cy, d = Math.sqrt(ex * ex + ey * ey);
+          if (d < dm) { dm = d; melhor = "edit:" + rf.id; }
+        }
+      });
       return melhor;
     },
     /* FLUIDEZ (rodada 3, 17/10/2026): a PRÉVIA ELÁSTICA no corte/elevação — o tubo já se desenhava no corte (cliqueCorte,
@@ -1600,7 +1681,9 @@
       var pkH = this.cfg && this.cfg.ferramenta !== "peca" && this.cfg.ferramenta !== "acessorio" && p && I && ed && K.pickCorte ? this._hoverCorte(id, def, c, ctx, { x: p[0], y: p[1] }) : null;
       if (!this.cfg || this.cfg.ferramenta === "peca" || !ed || !ed.p1 || !p || !I) { limpar(); return !!this.cfg; }
       var w = pkH ? pkH.P : (K.noPlano ? K.noPlano(def, { x: p[0], y: p[1] }, this._tPlano(id, def, ed)) : K.doDesenho(def, { x: p[0], y: p[1] })); if (!w) { limpar(); return true; }
-      var r = pkH ? { tipo: "ligar", p: w } : this.pontoCorte(ed.p1, w, !!(ev && ev.altKey)), a = K.noDesenho(def, ed.p1), q = K.noDesenho(def, r.p);
+      this._ultCorte = { id: id, ev: ev, p: p };   /* a tecla de trava refaz a prévia no mesmo ponto do mouse (js/hidtrava.js) */
+      var tvC = this.travaCorte ? this.travaCorte() : null;
+      var r = pkH && !tvC ? { tipo: "ligar", p: w } : this.pontoCorte(ed.p1, w, !!(ev && ev.altKey), tvC), a = K.noDesenho(def, ed.p1), q = K.noDesenho(def, r.p);
       if (!a || !q) { limpar(); return true; }
       var NS = "http://www.w3.org/2000/svg";
       if (!g) { g = document.createElementNS(NS, "g"); g.setAttribute("class", "inst-corte-prev"); g.setAttribute("pointer-events", "none"); g.setAttribute("data-inst-corte-prev", "1"); }
@@ -1611,12 +1694,13 @@
       ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", q.x); ln.setAttribute("y2", q.y);
       ln.setAttribute("stroke", cor); ln.setAttribute("stroke-width", "2"); ln.setAttribute("stroke-dasharray", "6 4"); ln.setAttribute("vector-effect", "non-scaling-stroke");
       g.appendChild(ln);
+      if (tvC && this._travaGuiaCorte) this._travaGuiaCorte(g, NS, a, q, tvC, c.vb);   /* a LINHA-GUIA colorida da trava (js/hidtrava.js) */
       var dx = r.p.x - ed.p1.x, dy = r.p.y - ed.p1.y, dz = r.p.z - ed.p1.z, L = Math.sqrt(dx * dx + dy * dy + dz * dz);
       var vb = c.vb || { w: 10 }, tx = document.createElementNS(NS, "text");
       tx.setAttribute("x", (a.x + q.x) / 2); tx.setAttribute("y", (a.y + q.y) / 2); tx.setAttribute("font-size", String(vb.w / 70)); tx.setAttribute("fill", cor);
       tx.setAttribute("paint-order", "stroke"); tx.setAttribute("stroke", "#fff"); tx.setAttribute("stroke-width", String(vb.w / 400));
       var rotT = this.rotuloTraco(ed.p1, r.p);
-      tx.textContent = ({ vertical: "vertical", horizontal: "horizontal", inclinado: "45°", livre: "livre", ligar: "liga em " + (pkH ? pkH.rotulo : "") }[r.tipo] || r.tipo) + " · " + fmt(L, 2) + " m" + (rotT ? " · " + rotT.texto : "");
+      tx.textContent = (tvC ? "trava " : "") + ({ vertical: "vertical", horizontal: "horizontal", inclinado: "45°", livre: "livre", ligar: "liga em " + (pkH ? pkH.rotulo : "") }[r.tipo] || r.tipo) + " · " + fmt(L, 2) + " m" + (rotT ? " · " + rotT.texto : "");
       g.appendChild(tx);
       /* SETA DA DESCIDA no corte: no meio da linha, apontando o ponto baixo (a jusante) */
       var sD = rotT && rotT.seta, sa = sD ? K.noDesenho(def, sD.de) : null, sb = sD ? K.noDesenho(def, sD.para) : null;
@@ -1692,21 +1776,220 @@
       try { ctx.hint("Interligar a…: clique no destino (outro equipamento, caixa, ponta ou meio de um tubo). O fluxo e a inclinação saem sozinhos; Esc cancela."); } catch (eH) {}
       return true;
     },
+    /* ⚠ "LIGAR NA CAIXA SIFONADA" (29/11/2026, hidro à mão F1): o esgoto do aparelho vai à caixa sifonada / ralo sifonado mais perto do pavimento
+       (HidLigar.caixaMaisPerto) e abre a MESMA prévia do Ligar A → B (Tab troca de opção, Enter confirma, Esc cancela). A entrada e o DN da chegada
+       saem da caixa (js/hidligar.js). Sem caixa no pavimento: avisa. */
+    ligarNaCaixa: function (id) {
+      var ctx0 = this._ctx(), L = global.HidLigar; if (!ctx0 || !L || !L.caixaMaisPerto) return false;
+      var est0 = ctx0.edit && ctx0.edit.estado || ctx0.estado, fa0 = ctx0.famAval || ctx0.avaliarFam;
+      var a = this.pontoInterligar(est0, fa0, id);
+      if (!a || a.tipo !== "aparelho" || a.sistema !== "esgoto") { toast("Ligar na caixa sifonada: escolha um aparelho com saída de esgoto.", "aviso"); return false; }
+      var r = L.caixaMaisPerto(est0, fa0, a);
+      if (!r) { toast("Não há caixa sifonada neste pavimento: coloque uma (Hidrossanitário › Peça) e tente de novo.", "aviso"); return false; }
+      if (!this.armar("tubo", { sistema: "esgoto" })) return false;
+      var ctx = this._ctx(); if (!ctx) return false;
+      var pk = r.pk; this._interligar = a;
+      try { ctx.hint("Ligar na caixa sifonada: " + ((BI().PECAS || {})[pk.peca] || {}).nome + " " + pk.id + " (a " + fmt(r.dist, 2) + " m" + (r.mesmoAmbiente ? ", no mesmo ambiente" : "") + ")."); } catch (eH) {}
+      this.clique(ctx, { x: pk.x, y: pk.y, z: pk.z }, { _encaixe: true, _alvo: { tipo: "peca", x: pk.x, y: pk.y, z: pk.z, id: pk.id, peca: pk.peca, hub: pk.hub || null, sistema: pk.sistema } });
+      return true;
+    },
+    /* ------------------------------------------------ LINHA DE REFERÊNCIA (RP) — 29/11/2026, hidro à mão F3
+     * Pedido do Rogério: "eu puxo a linha de referência primeiro, aí eu aperto na pia e na caixa sifonada, ele vai seguir a linha de referência, o
+     * tracejado. Isso para tudo." Ferramenta "Linha de referência": cliques na planta (a mesma trava 90°/45° do tubo e o pontinho de encaixe), Enter ou
+     * duplo clique termina, Esc cancela; UMA op (instRef) por linha. No Ligar A → B a linha que passa perto dos dois pontos vira a 1ª opção da prévia
+     * (_opcaoLinhaRef). A cota da linha é a altura de trabalho do sistema escolhido (Propriedades). */
+    cliqueLinhaRef: function (ctx, p, ev) {
+      var c = this.cfg, ed = ctx.edit, base = ed.base || 0;
+      if (!p) { ctx.hint("Não achei o ponto — clique no plano de trabalho ou no modelo."); return; }
+      var livre = this.livre(ev), y = r6(base + this.alturaTrabalho(false)), q = { x: r4(p.x), z: r4(p.z) }, enc = null;
+      if (ev && ev._corte && isFinite(Number(p.y))) y = r6(p.y);
+      if (!(ev && ev._corte) && global.HidSelecaoUI && global.HidSelecaoUI.encaixeDoClique) { try { enc = global.HidSelecaoUI.encaixeDoClique(c.sistema); } catch (eE) { enc = null; } }
+      if (enc && enc.P) q = { x: r4(enc.P.x), z: r4(enc.P.z) };   /* o pontinho azul sob o cursor (a saída da pia, a caixa, a ponta de um tubo): a linha parte exatamente dele */
+      if (!ed.p1) this._ref = null;   /* o traço foi solto de fora (Esc do editor): a linha em curso acabou */
+      var ref = this._ref;
+      if (!ref) {
+        this._ref = { pts: [{ x: q.x, y: y, z: q.z }] };
+        ctx.inicio({ x: q.x, y: y, z: q.z });
+        ctx.hint("Linha de referência: 1º ponto a " + fmt(y - base, 2) + " m do nível. Clique os pontos seguintes (90° e 45°; Alt = ângulo livre). Enter ou duplo clique termina; Esc cancela.");
+        return;
+      }
+      var ult = ref.pts[ref.pts.length - 1];
+      if (!enc && !livre) q = this.travar({ x: ult.x, z: ult.z }, q, c.angulo === "orto");
+      if (Math.hypot(q.x - ult.x, q.z - ult.z) < 0.03) { this.fecharLinhaRef(ctx); return; }   // hid:ok 3 cm: o clique repetido no mesmo ponto (duplo clique) termina a linha
+      ref.pts.push({ x: q.x, y: y, z: q.z });
+      ctx.inicio({ x: q.x, y: y, z: q.z });
+      this._previaRef();
+      ctx.hint("Linha de referência: " + ref.pts.length + " pontos (" + fmt(this._compRef(ref.pts), 2) + " m). Clique o próximo; Enter ou duplo clique termina; Esc cancela.");
+    },
+    _compRef: function (pts) { var s = 0; for (var i = 1; i < pts.length; i++) s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); return s; },
+    /* a prévia (fantasma azul no 3D) da linha em curso; sem 2 pontos não há o que mostrar */
+    _previaRef: function () {
+      var b = B(), ref = this._ref; if (!b || !b.editarPreviaInst) return;
+      try { b.editarPreviaInst(ref && ref.pts.length >= 2 ? [{ op: "instRef", id: "rf-previa", pts: JSON.parse(JSON.stringify(ref.pts)) }] : null); } catch (e) {}
+    },
+    /* grava a linha: UMA op instRef (um Ctrl+Z desfaz). Menos de 2 pontos: avisa e segue. */
+    fecharLinhaRef: function (ctx) {
+      ctx = ctx || this._ctx(); var ref = this._ref; if (!ctx || !ref) return false;
+      if (ref.pts.length < 2) { ctx.hint("Linha de referência: clique pelo menos mais um ponto (Esc cancela)."); return false; }
+      var ed = ctx.edit, op = { op: "instRef", id: this._proxId("rf", ed.ops), pts: JSON.parse(JSON.stringify(ref.pts)) };
+      this._ref = null; this._previaRef();
+      ctx.op(op); ctx.fim(); this._refUltima = op.id; ctx.marcar();
+      var t = "Linha de referência gravada (" + op.pts.length + " pontos, " + fmt(this._compRef(op.pts), 2) + " m). Agora, com a ferramenta Tubo, clique no aparelho e no destino: o traçado segue a linha (1ª opção da prévia). Ctrl+Z desfaz; Delete apaga a linha.";
+      status(t); try { ctx.hint(t); } catch (eH) {}
+      return true;
+    },
+    cancelarLinhaRef: function (ctx) {
+      ctx = ctx || this._ctx(); if (!this._ref) return false;
+      this._ref = null; this._previaRef();
+      try { if (ctx) ctx.fim(); } catch (e) {}
+      status("Linha de referência cancelada."); return true;
+    },
+    dicaLinhaRef: function () {
+      var c = this.cfg, I = BI();
+      return "Linha de referência (" + I.SISTEMAS[c.sistema].nome + ", a " + fmt(this.alturaTrabalho(false), 2) + " m do nível): clique os pontos da linha tracejada (90° e 45°). Enter ou duplo clique termina; Esc cancela. Depois, com a ferramenta Tubo, clique no aparelho e no destino: o tubo segue a linha.";
+    },
+    esquemaLinhaRef: function () {
+      var c = this.cfg, I = BI(), self = this;
+      var ro = function (id, rot, v, motivo) { return { id: id, rotulo: rot, leitura: true, valor: v, motivo: motivo }; };
+      return { icone: "eixo", semEditarTipo: true, titulo: "Linha de referência",
+        secoes: [{ nome: "Linha", params: [
+          { id: "i:sistema", rotulo: "Sistema (define a altura)", tipo: "lista", valor: c.sistema, opcoes: ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial"].map(function (s) { return { id: s, rotulo: I.SISTEMAS[s].nome }; }) },
+          { id: "i:cota", rotulo: "Cota da linha (do nível)", unidade: "m", tipo: "numero", passo: "0.05", valor: this.alturaTrabalho(false) },
+          ro("i:rf-como", "Como usar", "puxe e ligue", "Desenhe a linha tracejada; depois, com o Tubo, clique no aparelho e no destino: o tubo segue a linha (a 1ª opção da prévia, Tab troca). Não entra em orçamento nem em lista de material.")] }],
+        onMudar: function (id, valor) { self.mudarCfg(id, valor); return self.esquemaFerramenta(); } };
+    },
+
+    /* O ENSAIO DO TRAÇO À MÃO (29/11/2026, F3): repete os cliques do projetista — A (o ponto de partida, como o 1º clique real), os vértices da linha, B (o destino,
+     * como o último clique real) — num editor de MENTIRA que acumula as ops sobre uma cópia do estado (a bancada tools/hid-bancada-mao.js faz o mesmo com o estado
+     * de teste). Nada vai à tela nem ao projeto: o estado da ferramenta (cfg, traço em curso…) é guardado e devolvido. Devolve { ok, ops (lista plana, a que o
+     * lote grava), comprimento, avisos } | { ok:false, erro }. Os vértices viram pontos soltos do traço: cada um chega por pernas de 90°/45° (se o vértice não está
+     * alinhado com o ponto anterior, uma perna a 90° leva até ele), com a declividade do DN do aparelho desde a saída e o fim (entrada da caixa no DN dela, renivelar,
+     * rebaixo) exatamente como no traço à mão. */
+    _ensaiarTraco: function (ctx, ops0, base, alvoA, verts, alvoB) {
+      var BE = global.BimEdit, I = BI(), self = this, c = this.cfg; if (!BE || !I || !c) return { ok: false, erro: "sem motor" };
+      var guarda = {}, campos = ["_inicio", "_traco", "_sobe", "_dnOrigem", "_contDe", "_meioAgua", "_incHerdada", "_cantoMsg", "_ultimoSnap", "_ultimaSaida", "_interligar", "_ligacao", "_ensaio"];
+      campos.forEach(function (k) { guarda[k] = self[k]; });
+      var cfgJson = JSON.stringify(c), temPP = Object.prototype.hasOwnProperty.call(this, "pintarProps"), ppAnt = this.pintarProps;
+      var hints = [], ed = { p1: null, base: base, ops: ops0.slice(), estado: null }, res = { ok: false, erro: "não rodou" };
+      /* DESEMPENHO (29/11/2026, F4): refazer o projeto INTEIRO (BimEdit.aplicar) a cada op simulada custava ~0,5 s numa obra de 1.900 ops (Casa 487). As ops novas
+         do ensaio são todas de instalação: abre-se UMA vez o estado das instalações (replay só das ops de instalação de ops0) e cada op nova entra por
+         BimInst.aplicarOp + fechar sobre uma cópia rasa do estado pronto — o mesmo caminho do BimEdit.aplicar, sem refazer paredes/famílias. Guarda: o replay só de
+         instalações das ops COMPLETAS do editor tem que reproduzir exatamente o `instalacoes` do estado atual; se não (extensão que mexe nele, op fora do padrão),
+         ou se uma op nova não é de instalação, volta ao caminho inteiro. `this._ensaioLento = true` força o caminho inteiro (o teste compara os dois). */
+      var inc = null;
+      function abrirInst(lista) { var st = I.novoEstado(); BE.achatar(lista).forEach(function (o) { if (o && o.op) I.aplicarOp(st, o); }); return st; }
+      function ehDeInst(f, st) {
+        if (I.ehOp && I.ehOp(f.op)) return true;
+        return (f.op === "apagar" || f.op === "mover") && f.id != null && !!(st.trechos[f.id] || st.pecas[f.id] || (st.acessorios && st.acessorios[f.id]) || (st.referencias && st.referencias[f.id]));
+      }
+      if (!this._ensaioLento && I.novoEstado && ctx.edit && ctx.edit.estado && ctx.edit.estado.instalacoes && BE.achatar) {
+        try {
+          var cheio = I.fechar(abrirInst(ctx.edit.ops || []));
+          if (JSON.stringify(cheio) === JSON.stringify(ctx.edit.estado.instalacoes)) inc = { inst: abrirInst(ops0), casca: ctx.edit.estado, lento: false, n: ops0.length };
+        } catch (eInc) { inc = null; }
+      }
+      /* ⚠ o clique também EMPURRA ops direto em ed.ops (a descida embutida do aparelho: ed.ops.push(o0), depois pop + ctx.op do último) sem passar pelo ctx.op — por isso o
+         refazer aplica TUDO o que entrou em ed.ops desde a última aplicação (inc.n), não só a op que chegou. Lista encolheu (pop de op já aplicada): caminho inteiro. */
+      function refazer() {
+        if (inc && !inc.lento) {
+          if (inc.n > ed.ops.length) inc.lento = true;
+          else {
+            var plano = BE.achatar(ed.ops.slice(inc.n));
+            for (var ip = 0; ip < plano.length; ip++) if (!plano[ip] || !ehDeInst(plano[ip], inc.inst)) { inc.lento = true; break; }
+            if (!inc.lento) {
+              plano.forEach(function (f) { I.aplicarOp(inc.inst, f); });
+              inc.n = ed.ops.length;
+              var es = {}; Object.keys(inc.casca).forEach(function (k) { es[k] = inc.casca[k]; });
+              es.instalacoes = I.fechar(inc.inst); ed.estado = es; return;
+            }
+          }
+        }
+        ed.estado = BE.aplicar(ed.ops);
+      }
+      var ctx2 = { edit: ed, famAval: ctx.famAval, hint: function (t) { hints.push(String(t)); }, marcar: function () {},
+        op: function (o) { ed.ops.push(o); refazer(); }, inicio: function (p) { ed.p1 = { x: p.x, y: p.y, z: p.z }; }, fim: function () { ed.p1 = null; } };
+      function cp(o) { return JSON.parse(JSON.stringify(o)); }
+      function perto(a, q) { return Math.hypot(a.x - q.x, a.z - q.z) <= 0.01; }   // hid:ok 1 cm: o ponto do traço tem que cair no vértice da linha
+      try {
+        this.pintarProps = function () {}; this._ensaio = true;
+        this._interligar = null; this._ligacao = null; this._inicio = null; this._traco = null; this._sobe = false; this._contDe = null; this._meioAgua = null;
+        refazer();
+        var EV = function (al) { return { _forcar: true, _alvo: al, _ensaio: true }; };
+        this.clique(ctx2, { x: alvoA.x, y: alvoA.y, z: alvoA.z }, EV(cp(alvoA)));
+        if (!ed.p1) throw new Error("o ponto de partida não abriu o traço");
+        var angLivre = c.angulo === "livre";
+        for (var iv = 0; iv < verts.length; iv++) {
+          var v = verts[iv], pa = { x: ed.p1.x, z: ed.p1.z }, dx = v.x - pa.x, dz = v.z - pa.z, Ld = Math.hypot(dx, dz), clicks = [v];
+          if (Ld < 0.05) continue;   // hid:ok 5 cm: o vértice já é o ponto onde o traço está (o clique repetido não desenha)
+          var passo = Math.PI / (c.angulo === "orto" ? 2 : 4), ang = Math.atan2(dz, dx), k = Math.round(ang / passo), lat = Ld * Math.abs(Math.sin(ang - k * passo));
+          /* ⚠ varredura F4: o vértice a poucos cm de lado da direção travada (a linha desenhada à mão passa a 5 cm da boca) NÃO ganha perna de 90° — o traço segue reto, travado, e passa
+             a até LAT_TOL do vértice (antes: perna de 5 cm entre dois joelhos, que a bolsa não comporta) */
+          var latTol = 0.08, rente = lat > 0.002 && lat <= latTol && Ld > 3 * latTol;   // hid:ok 8 cm: desvio lateral que o traço travado absorve; só em vértice longe (mais que 24 cm)
+          if (!angLivre && lat > 0.002 && !rente) {   // hid:ok 2 mm de desvio lateral: o vértice não está numa direção travada do ponto anterior
+            var px = verts[iv + 1] || (alvoB ? { x: alvoB.x, z: alvoB.z } : v), alongX = Math.abs(px.x - v.x) >= Math.abs(px.z - v.z);
+            var cA = { x: v.x, z: pa.z }, cB = { x: pa.x, z: v.z }, cs = alongX ? [cB, cA] : [cA, cB], ok = false;
+            cs.forEach(function (cc) { if (!ok && Math.hypot(cc.x - pa.x, cc.z - pa.z) >= 0.05 && Math.hypot(cc.x - v.x, cc.z - v.z) >= 0.05) { clicks = [cc, v]; ok = true; } });   // hid:ok 5 cm: a perna curta demais não vira trecho
+          }
+          for (var ic = 0; ic < clicks.length; ic++) {
+            var n0 = ed.ops.length, qy = ed.p1 ? ed.p1.y : 0;
+            this.clique(ctx2, { x: clicks[ic].x, y: qy, z: clicks[ic].z }, EV(null));
+            if (ed.ops.length === n0 || !ed.p1) throw new Error("o traço recusou o vértice " + (iv + 1) + (hints.length ? " (" + hints[hints.length - 1] + ")" : ""));
+          }
+          if (!perto(ed.p1, v) && !(rente && Math.hypot(ed.p1.x - v.x, ed.p1.z - v.z) <= latTol + 0.01)) throw new Error("o traço não passou pelo vértice " + (iv + 1));
+        }
+        var nB = ed.ops.length;
+        this.clique(ctx2, { x: alvoB.x, y: alvoB.y, z: alvoB.z }, EV(cp(alvoB)));
+        if (ed.p1 || ed.ops.length === nB) throw new Error("o traço não chegou ao destino" + (hints.length ? " (" + hints[hints.length - 1] + ")" : ""));
+        res = { ok: true, novas: ed.ops.slice(ops0.length) };
+      } catch (e) { res = { ok: false, erro: e && e.message ? e.message : String(e) }; }
+      finally {
+        self._ultimoEnsaio = { incremental: !!(inc && !inc.lento) };   /* diagnóstico (teste): o ensaio inteiro usou a aplicação incremental? */
+        if (self._ensaioConferir && inc && !inc.lento) { try { var j1 = JSON.stringify(BE.aplicar(ed.ops).instalacoes), j2 = JSON.stringify(ed.estado.instalacoes); self._ultimoEnsaio.confere = j1 === j2; if (!self._ultimoEnsaio.confere && typeof process !== "undefined" && process.env.DBG) { for (var dq = 0; dq < j1.length; dq++) if (j1[dq] !== j2[dq]) { console.log("DIFFINC@" + dq + " " + j1.slice(Math.max(0, dq - 150), dq + 150) + " ||| " + j2.slice(Math.max(0, dq - 150), dq + 150)); break; } console.log(j1.length, j2.length); } } catch (eCf) { self._ultimoEnsaio.confere = false; } }   /* só no teste: o estado incremental == o replay inteiro */
+        campos.forEach(function (k) { self[k] = guarda[k]; });
+        if (temPP) this.pintarProps = ppAnt; else delete this.pintarProps;
+        Object.keys(c).forEach(function (k) { delete c[k]; }); var cj = JSON.parse(cfgJson); Object.keys(cj).forEach(function (k) { c[k] = cj[k]; });
+      }
+      if (!res.ok) return res;
+      var plano = [], porId = {};
+      (function achata(l) { l.forEach(function (o) { if (o && o.op === "lote") achata(o.ops || []); else plano.push(o); }); })(res.novas);
+      plano.forEach(function (o) { if (o.op === "trecho") porId[o.id] = o; });
+      var comp = 0; Object.keys(porId).forEach(function (id) { comp += I.geometria(porId[id].p1, porId[id].p2).comprimento; });
+      var avisos = [];
+      hints.forEach(function (h) {
+        h.split("⚠").slice(1).forEach(function (s) { var t = s.split(" — ligado em")[0].replace(/\s*\.\s*Clique o início.*$/, "").replace(/\s+$/, "").replace(/^\s+/, ""); if (t && avisos.indexOf(t) < 0) avisos.push(t); });
+        var m = /\(não deu para renivelar o traço: ([^)]*)\)/.exec(h); if (m && avisos.indexOf("não deu para renivelar o traço: " + m[1]) < 0) avisos.push("não deu para renivelar o traço: " + m[1]);
+      });
+      return { ok: true, ops: plano, comprimento: comp, avisos: avisos };
+    },
+    /* A opção "Pela linha de referência" do Ligar A → B (F3). null = sem linha perto dos dois pontos, ou o ensaio não fechou (as outras opções seguem). */
+    _opcaoLinhaRef: function (ctx, ini, alvoA, alvoB, A, Bp, base) {
+      var H = global.HidLinhaRef, c = this.cfg; if (!H || !c || !alvoA || !alvoB) return null;
+      var ed = ctx.edit, est = ed && ed.estado; if (!est || !est.instalacoes || !est.instalacoes.referencias || !est.instalacoes.referencias.length) return null;
+      var refs = H.refsDoPavimento(est, base); if (!refs.length) return null;
+      var esc = H.escolher(refs, { x: A.x, z: A.z }, { x: Bp.x, z: Bp.z }, { ultima: this._refUltima }); if (!esc) return null;
+      var ops0 = (ed.ops || []).slice(0, (ed.ops || []).length - ini.nIni);
+      var r = this._ensaiarTraco(ctx, ops0, base, alvoA, esc.verts, alvoB);
+      if (!r.ok) { try { ctx.hint("Pela linha de referência: não deu (" + r.erro + "). Seguem as outras rotas."); } catch (eH) {} return null; }
+      var n = esc.verts.length;
+      return { nome: "Pela linha de referência (" + n + (n === 1 ? " vértice" : " vértices") + ")", ops: r.ops, comprimento: r.comprimento, avisos: r.avisos, refLinha: esc.ref.id, vertices: n };
+    },
     _trecho: function (id) { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e && e.estado && e.estado.instalacoes ? e.estado.instalacoes.trechos.filter(function (t) { return t.id === id; })[0] : null; },
     tentarLigacao: function (ctx, ini, alvo, base) {
       var L = global.HidLigar, c = this.cfg, I = BI(), b = B(); if (!L || !b || !b.editarPreviaInst || !b.editarLote) return false;
+      if (this._ensaio) return false;   /* F3: o ensaio do traço pela linha de referência não abre a prévia do Ligar A → B */
       var A = this.pontoLigacao(ini.alvo, c), Bp = this.pontoLigacao(alvo, c); if (!A || !Bp) return false;
+      var alvoA0 = ini.alvo, alvoB0 = alvo;   /* os ALVOS de A e de B (a troca de montante/jusante abaixo troca também estes) */
       /* esgoto: A é o lado de MONTANTE — clicou primeiro no destino (tubo de queda, meio de tubo)? troca */
-      if ((A.tipo === "vertical" || A.tipo === "meio") && (Bp.tipo === "conector" || Bp.tipo === "peca" || Bp.tipo === "ponta")) { var tx = A; A = Bp; Bp = tx; }
+      if ((A.tipo === "vertical" || A.tipo === "meio") && (Bp.tipo === "conector" || Bp.tipo === "peca" || Bp.tipo === "ponta")) { var tx = A; A = Bp; Bp = tx; var ta1 = alvoA0; alvoA0 = alvoB0; alvoB0 = ta1; }
       /* C1: o fluxo pelas bocas — clicou na caixa/ralo e depois no aparelho? o aparelho é que DESCE até a caixa (nunca o contrário) */
-      if (S0g(c) && A.tipo === "peca" && Bp.tipo === "conector") { var tx2 = A; A = Bp; Bp = tx2; }
+      if (S0g(c) && A.tipo === "peca" && Bp.tipo === "conector") { var tx2 = A; A = Bp; Bp = tx2; var ta2 = alvoA0; alvoA0 = alvoB0; alvoB0 = ta2; }
       /* ⚠ A2 (revisão 13/11/2026): PONTA de tubo × caixa/aparelho — quem é montante sai da DECLIVIDADE do tubo. A ponta de CIMA (montante) recebe:
          clicada primeiro, ela virava A e a rota descia dela até a caixa — a ponta ficava ponto alto com dois tubos saindo e a saída da caixa
          não chegava ao ramal. A ponta de BAIXO (jusante) é que despeja: ponta de baixo → caixa. O esgoto sempre desce no sentido do fluxo. */
       if (S0g(c)) {
         var estF = ctx.edit && ctx.edit.estado;
-        if (estF && A.tipo === "ponta" && (Bp.tipo === "peca" || Bp.tipo === "conector") && this._pontaDeCima(estF, A)) { var tx3 = A; A = Bp; Bp = tx3; }
-        else if (estF && Bp.tipo === "ponta" && A.tipo === "peca" && this._pontaDeBaixo(estF, Bp)) { var tx4 = A; A = Bp; Bp = tx4; }
+        if (estF && A.tipo === "ponta" && (Bp.tipo === "peca" || Bp.tipo === "conector") && this._pontaDeCima(estF, A)) { var tx3 = A; A = Bp; Bp = tx3; var ta3 = alvoA0; alvoA0 = alvoB0; alvoB0 = ta3; }
+        else if (estF && Bp.tipo === "ponta" && A.tipo === "peca" && this._pontaDeBaixo(estF, Bp)) { var tx4 = A; A = Bp; Bp = tx4; var ta4 = alvoA0; alvoA0 = alvoB0; alvoB0 = ta4; }
       }
       /* ⚠ O 1º CLIQUE NO MEIO DE UM TUBO já o dividiu (o traço à mão precisa do nó): a rota se faz no tubo INTEIRO, e a divisão sai junto na confirmação
          (ini.nIni conta as duas ops) — 26/11/2026 */
@@ -1722,6 +2005,10 @@
       /* ⚠ ÁGUA PELA PAREDE (26/11/2026, js/hidmao.js ligarParede): ponto de parede ↔ tubo (tê), ↔ coluna, ↔ outro ponto — a rota DIRETA, embutida,
          como se executa. O traçado automático procurava a faixa do ramal (1,20 m), que o próprio tubo clicado ocupa ("sem caminho livre"), e a volta
          ponto a ponto deixava toco + 2 cm + 2 cm + toco (cruzeta). O Ligar A → B do traçado fica como 2ª opção (Tab), quando fecha. */
+      /* ⚠ LINHA DE REFERÊNCIA (RP, F3): há uma linha tracejada do pavimento a até 1,5 m dos dois pontos? O traço à mão é refeito (ensaio) passando pelos vértices dela:
+         vira a 1ª opção da prévia. Falhou ou não há linha: as opções de sempre. */
+      var refOpc = null;
+      try { refOpc = this._opcaoLinhaRef(ctx, ini, alvoA0, alvoB0, A, Bp, base); } catch (eRef) { refOpc = null; }
       var direta = null;
       if (/^agua_/.test(String(c.sistema)) && global.HidMao) {
         var dnD = c.dn, Pc0 = A.tipo === "conector" ? A : (Bp.tipo === "conector" ? Bp : null);
@@ -1733,11 +2020,11 @@
             opTrecho: function (a, b) { var cf = selfD.cfg; selfD.cfg = cfgD; var o9 = selfD._opTrecho(a, b, []); selfD.cfg = cf; return o9; } });
         } catch (eD) { direta = { ok: false, erro: eD.message }; }
       }
-      if (A.tipo === "vertical" && !(direta && direta.ok)) return false;
+      if (A.tipo === "vertical" && !(direta && direta.ok) && !refOpc) return false;
       /* ÁGUA tubo a tubo (ponta/meio → ponta/meio/coluna): a ligação direta — corre na altura do 1º e sobe/desce no 2º —
          é o que se quer; o traçado automático levaria ao ramal da parede (1,20 m) */
       var tubo = { ponta: 1, meio: 1, vertical: 1 };
-      if (c.sistema === "agua_fria" && tubo[A.tipo] && tubo[Bp.tipo]) return false;
+      if (c.sistema === "agua_fria" && tubo[A.tipo] && tubo[Bp.tipo] && !refOpc) return false;
       var ops0 = (ctx.edit.ops || []).slice(0, (ctx.edit.ops || []).length - ini.nIni);
       var r = null;
       try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
@@ -1745,6 +2032,7 @@
         var opD = { nome: direta.nome, ops: direta.ops, comprimento: direta.comprimento, avisos: direta.avisos || [] };
         r = r && r.ok ? (function () { r.opcoes = [opD].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; })() : { ok: true, opcoes: [opD] };
       }
+      if (refOpc) r = r && r.ok ? (function () { r.opcoes = [refOpc].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; })() : { ok: true, opcoes: [refOpc] };   /* F3: a linha de referência é a 1ª opção; o Tab passa pelas de sempre */
       if (!r || !r.ok) { ctx.hint("Ligar A → B: " + (r ? r.erro : "sem rota") + (direta && direta.erro ? " (pela parede: " + direta.erro + ")" : "") + ". Seguindo ponto a ponto."); this._inicio = null; return false; }
       /* QUAL BOCA (14/11/2026 — o Rogério: "quando eu clicar numa caixa sifonada, qualquer peça com mais de uma entrada ou saída, pedir de qual eu
          quero sair, de qual lado, qual entrada"). As alternativas entram como OPÇÕES da prévia: Tab passa por elas (saída virada para cada lado
@@ -1773,8 +2061,9 @@
       var o = g.opcoes[g.i];
       try { b.editarPreviaInst(o.ops); } catch (e) {}
       try { this._setasPrevia(o.ops); } catch (eS) {}
-      var t = "Ligar A → B: opção " + (g.i + 1) + " de " + g.opcoes.length + " — " + o.nome + (this._cantoMsg || "") + ", " + fmt(o.comprimento, 2) + " m" + (o.avisos.length ? " (" + o.avisos.length + " aviso(s))" : "") +
+      var t = "Ligar A → B: opção " + (g.i + 1) + " de " + g.opcoes.length + " — " + o.nome + (this._cantoMsg || "") + ", " + fmt(o.comprimento, 2) + " m" + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") +
         ". Clique ou Enter confirma" + (g.opcoes.length > 1 ? "; Tab troca de opção" : "") + "; Esc cancela.";
+      if (o.refLinha != null) t = o.nome + ", " + fmt(o.comprimento, 2) + " m" + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") + " — Tab: outras rotas (" + (g.opcoes.length - 1) + "), Enter: confirma, Esc cancela.";   /* F3 */
       status(t); try { g.ctx.hint(t); } catch (eH) {}
     },
     trocarLigacao: function () { var g = this._ligacao; if (!g) return false; g.i = (g.i + 1) % g.opcoes.length; this._previaLigacao(); return true; },
@@ -1799,6 +2088,11 @@
       /* ⚠ A1: Esc cancela o "Interligar a…" armado (o ponto de partida guardado), mesmo com a ferramenta ainda armada */
       if (ev.key === "Escape" && BimInstUI._interligar && !(ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName || ""))) { BimInstUI._interligar = null; try { status("Interligar cancelado."); } catch (eS) {} }
       if (ev.key === "Escape" && ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName || "") && BimInstUI.armada && BimInstUI.armada()) { try { ev.target.blur(); } catch (eB) {} return; }
+      /* F3: a linha de referência em curso — Enter grava, Esc cancela (o campo de digitação da distância é do editor) */
+      if (!BimInstUI._ligacao && BimInstUI._ref && BimInstUI.cfg && BimInstUI.cfg.ferramenta === "linha-ref" && !(ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName || ""))) {
+        if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.fecharLinhaRef(); return; }
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.cancelarLinhaRef(); return; }
+      }
       if (!BimInstUI._ligacao) { if (ev.key === "Tab" && BimInstUI.trocarPlanoCorte && BimInstUI.trocarPlanoCorte()) { ev.preventDefault(); ev.stopPropagation(); } return; }
       if (ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.trocarLigacao(); }
       else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.confirmarLigacao(); }
@@ -1963,6 +2257,7 @@
       var c = this.cfg, I = BI(); if (!c || !I) return null;
       if (c.ferramenta === "acessorio") return this.esquemaAcessorio();   /* P12 */
       if (c.ferramenta === "conexao-manual") return this.esquemaConexaoManual();   /* frente 3 */
+      if (c.ferramenta === "linha-ref") return this.esquemaLinhaRef();   /* F3 */
       var self = this, S = I.SISTEMAS[c.sistema], M = I.MATERIAIS[c.material];
       var grupos = c.ferramenta === "eletroduto" ? ["eletrica", "ar", "bandeja"] : (c.ferramenta === "eletrocalha" ? ["bandeja"] : (c.ferramenta === "peca" ? null : ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial"]));   /* P12: eletrocalha */
       var ro = function (id, rot, v, motivo) { return { id: id, rotulo: rot, leitura: true, valor: v, motivo: motivo }; };
@@ -2118,6 +2413,36 @@
     },
     /* o desenho das instalações do MASTER (0a2e06d2): cilindro na cor do sistema, conexão em esfera, peça em caixa/cilindro,
        ponto de ligação em bolinha; acessório pelo corpo da família e desconexão em esfera vermelha */
+    /* LINHA DE REFERÊNCIA (RP) no 3D: tracejado fino na cota dos pontos. É MARCADOR de tela (como o ponto de ligação): não entra em elementos, orçamento, IFC
+       nem lista de material, e o raio do mouse passa direto (a linha se pega na planta). */
+    _malhasReferencia: function (st, THREE) {
+      var out = [], self = this;
+      arrL(st && st.instalacoes && st.instalacoes.referencias).forEach(function (rf) {
+        var ps = arrL(rf.pts); if (ps.length < 2) return;
+        var pos = [], idx = [], H = 0.006, DASH = 0.20, GAP = 0.12;   // hid:ok geometria do desenho: tracejado de 20 cm com 12 cm de vão, 1,2 cm de espessura
+        function caixa(a, b) {
+          var ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, L = Math.sqrt(ux * ux + uy * uy + uz * uz); if (!(L > 1e-6)) return;
+          ux /= L; uy /= L; uz /= L;
+          var sx = uz, sy = 0, sz = -ux, Ls = Math.sqrt(sx * sx + sz * sz); if (Ls < 1e-6) { sx = 1; sz = 0; Ls = 1; }
+          sx /= Ls; sz /= Ls;
+          var vx = uy * sz - uz * sy, vy = uz * sx - ux * sz, vz = ux * sy - uy * sx;
+          var i0 = pos.length / 3, sg = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+          [a, b].forEach(function (q) { sg.forEach(function (s) { pos.push(q.x + (sx * s[0] + vx * s[1]) * H, q.y + (sy * s[0] + vy * s[1]) * H, q.z + (sz * s[0] + vz * s[1]) * H); }); });
+          idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 4, i0 + 6, i0 + 5, i0 + 4, i0 + 7, i0 + 6);
+          for (var k = 0; k < 4; k++) { var k2 = (k + 1) % 4; idx.push(i0 + k, i0 + k2, i0 + 4 + k2, i0 + k, i0 + 4 + k2, i0 + 4 + k); }
+        }
+        for (var i = 0; i + 1 < ps.length; i++) {
+          var a = ps[i], b = ps[i + 1], L = Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2) + Math.pow(b.z - a.z, 2)), t = 0;
+          while (t < L - 1e-6) { var t1 = Math.min(L, t + DASH), f0 = t / L, f1 = t1 / L; caixa({ x: a.x + (b.x - a.x) * f0, y: a.y + (b.y - a.y) * f0, z: a.z + (b.z - a.z) * f0 }, { x: a.x + (b.x - a.x) * f1, y: a.y + (b.y - a.y) * f1, z: a.z + (b.z - a.z) * f1 }); t = t1 + GAP; }
+        }
+        if (!pos.length) return;
+        var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+        if (!self._matRef) self._matRef = new THREE.MeshBasicMaterial({ color: new THREE.Color(BI().COR_REFERENCIA), side: THREE.DoubleSide });
+        var m = new THREE.Mesh(g, self._matRef); m.userData.marcador = true; m.userData.refLinha = true; m.raycast = function () {};
+        out.push({ id: rf.id, malhas: [m], marcador: true, refLinha: true });
+      });
+      return out;
+    },
     _malhasMaster: function (st, famAval, THREE) {
       var I = BI(), self = this, out = []; if (!I || !THREE || !st || !st.instalacoes) return out;
       this._nivelFeito = null; this._segsDe = {};   /* sem a prévia não há nível de detalhe: a vista 2D desenha como no master */
@@ -2170,6 +2495,7 @@
       /* o SISTEMA de cada malha (15/11/2026): a conexão não tem o sistema no nome e caía em "outros" na foto das pranchas (saía translúcida como louça, sem o marrom/branco) */
       var sisId = {}; ["trechos", "conexoes", "pecas", "acessorios"].forEach(function (g) { (R && R[g] || []).forEach(function (x) { if (x && x.id != null && x.sistema) sisId[String(x.id)] = x.sistema; }); });
       out.forEach(function (el) { if (el.marcador) return; var pp = PAP[el.ifc] || (/SEGMENT$/.test(el.ifc || "") ? "tubo" : (/FITTING$/.test(el.ifc || "") ? "conexao" : "peca")), ss = sisId[String(el.id)] || null; el.malhas.forEach(function (mm) { mm.userData.instPapel = pp; if (ss) mm.userData.instSis = ss; }); });
+      try { this._malhasReferencia(st, THREE).forEach(function (x) { out.push(x); }); } catch (eRf) {}   /* F3: a linha de referência (marcador) */
       this._ultimaRede = R;
       return out;
     },
@@ -2652,6 +2978,7 @@
       });
       /* P12: acessórios (o corpo da família, no eixo do tubo) e as desconexões marcadas */
       try { this.malhasP12(R, famAval, THREE).forEach(function (x) { out.push(x); }); } catch (eP12) {}
+      try { this._malhasReferencia(st, THREE).forEach(function (x) { out.push(x); }); } catch (eRf) {}   /* F3: a linha de referência (marcador) */
       this._ultimaRede = R;
       if (nivel === "alto") { try { this._avisoPeso(out); } catch (eAv) {} }
       return out;
