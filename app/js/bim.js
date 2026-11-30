@@ -11420,6 +11420,114 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     u._digital = 'd' + pa.array.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36); u._digitalVer = ver;
     return u._digital;
   }
+  /* ⚡ CACHE DA ARQUITETURA DA VISTA 2D (30/11/2026) — ver o comentário em vista2dCorpo0. A malha da instalação que tem desenho
+     próprio (tubo, conexão, caixa, registro, o unifilar e as marcas) fica fora da arquitetura: nem tampa, nem entra na assinatura. */
+  function instForaDaArq(ud) { return !!(ud && (ud.instUnif || ud.instPapel)); }
+  var CACHE_ARQ = { slots: {}, ordem: [], max: 12, acertos: 0, faltas: 0, desligado: false, ultimo: null, msChave: 0 };
+  /* impressão digital de um array de números (as linhas de planta de mobiliário/família importada) — guardada por identidade */
+  var arqArrDig = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  function arqDigArr(a) {
+    if (!a || typeof a !== 'object' || typeof a.length !== 'number') return a == null ? '' : String(a);
+    var v = arqArrDig ? arqArrDig.get(a) : null; if (v) return v;
+    var h1 = -2128831035, h2 = 5381;
+    for (var i = 0; i < a.length; i++) { var s = String(a[i]); for (var j = 0; j < s.length; j++) { var c = s.charCodeAt(j); h1 = Math.imul(h1 ^ c, 16777619); h2 = (Math.imul(h2, 33) + c) | 0; } h1 = Math.imul(h1 ^ 44, 16777619); }
+    v = 'a' + a.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36);
+    if (arqArrDig) arqArrDig.set(a, v);
+    return v;
+  }
+  var arqIds = typeof WeakMap !== 'undefined' ? new WeakMap() : null, arqIdN = 0;
+  function arqIdObj(o) {
+    if (!o || (typeof o !== 'object' && typeof o !== 'function')) return '-';
+    if (!arqIds) return 'x';
+    var v = arqIds.get(o); if (!v) { v = ++arqIdN; arqIds.set(o, v); }
+    return v;
+  }
+  function arqJson(x) { try { return JSON.stringify(x, function (k, v) { return typeof v === 'number' && !isFinite(v) ? String(v) : v; }); } catch (e) { return '?'; } }
+  /* a assinatura: tudo o que o passe da arquitetura lê. ⚠ Acrescentou uma leitura nova ao passe? Ela entra AQUI, senão a planta
+     fica velha sem ninguém perceber (tools/e2e-bim2d-cache-arq.js compara com e sem o cache depois de cada tipo de edição). */
+  function cacheArqChave(def, q) {
+    if (CACHE_ARQ.desligado || !modelRoot) return null;
+    var t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    var v3s = function (v) { return v.x + ',' + v.y + ',' + v.z; };
+    /* os MÓDULOS que o passe chama (união, parede curva, porta, acima do corte, vãos, material): trocou a função (outro arquivo,
+       um teste que desliga o módulo) → outra chave. Cada função ganha um número pela identidade. */
+    var W0 = window, mods = [W0.BimUniao, W0.BimUniao && W0.BimUniao.planta, W0.BimUniao && W0.BimUniao.assinatura, W0.BimCurva, W0.BimCurva && W0.BimCurva.ehCurva,
+      W0.BimCurva && W0.BimCurva.cortePlanta, W0.SimboloPorta, W0.SimboloPorta && W0.SimboloPorta.gerar, W0.SimboloPorta && W0.SimboloPorta.entradaIfc,
+      W0.Desenho2D && W0.Desenho2D.Acima, W0.Desenho2D && W0.Desenho2D.Acima && W0.Desenho2D.Acima.tipoPode, W0.BimEdit && W0.BimEdit.vaosDasParedes,
+      W0.BimModeloVista && W0.BimModeloVista.materialDe, W0.AlvAssentamento3D && W0.AlvAssentamento3D.paraDesenho, W0.BimMateriaisUI && W0.BimMateriaisUI.emLote].map(arqIdObj).join(',');
+    var quadro = [arqJson(def), mods, q.W, q.H, q.ppm, q.l, q.rr, q.tp, q.bt, q.near, q.far, v3s(q.cam), v3s(q.dir), v3s(q.upv), v3s(q.O), q.pc,
+      v3s(q.box.min), v3s(q.box.max), q.instVet ? 'iv' : '-', q.p6Tag ? 'tg' : '-', S.modelID].join('|');
+    /* as malhas: as mesmas regras de visibilidade do passe de profundidade e do laço (cadeia visível, V/G, edificação, água da piscina) */
+    var p6Oc = q.p6Oc, edEx = q.edEx, partes = [];
+    try { modelRoot.updateMatrixWorld(); } catch (eMW) {}
+    modelRoot.traverse(function (o) {
+      if (o === modelRoot || !o.geometry) return;
+      var ud = o.userData || {};
+      if (!cadeiaVisivel(o)) return;
+      if (q.instVet && instForaDaArq(ud)) return;
+      if (ud.sem2d) return;
+      if (p6Oc && p6Oc(ud)) return;
+      if (edEx && ud.expressID != null && edEx[ud.mid + ':' + ud.expressID]) return;
+      var g = o.geometry, mtv = o.material, mv = Array.isArray(mtv) ? mtv.map(function (x) { return x && x.visible === false ? 0 : 1; }).join('') : (mtv && mtv.visible === false ? 0 : 1);
+      var nivel = o.parent === modelRoot ? 1 : (o.parent && o.parent.parent === modelRoot ? 2 : 3);
+      var dr = g.drawRange || {};
+      partes.push([o.isMesh ? 'M' : (o.isLine ? 'L' : (o.isPoints ? 'P' : '?')), nivel, o.layers ? o.layers.mask : 1, mv, geoDigital(g), dr.start, dr.count, (g.groups || []).length,
+        o.isInstancedMesh ? (o.count + '/' + (o.instanceMatrix ? arqDigArr(o.instanceMatrix.array) + '.' + o.instanceMatrix.version : '')) : '',
+        Array.prototype.join.call(o.matrixWorld.elements, ','),
+        ud.tipo || '', ud.mid == null ? '' : ud.mid, ud.expressID == null ? '' : ud.expressID, ud._fase || '', ud.instFam ? 'f' : '', ud.instPapel || '',
+        ud.portaFolha ? 'pf' : '', ud.portaPlanta ? arqJson(ud.portaPlanta) + arqJson(ud.portaFaixaY) : '',
+        ud.mobSem2d ? 'mb' + arqDigArr(ud.mobPlanta) + arqJson(ud.mobFaixaY) : '', ud.fimpSem2d ? 'fi' + arqDigArr(ud.fimpPlanta) + arqJson(ud.fimpFaixaY) : '',
+        ud.acimaSempre ? 'as' : ''].join(';'));
+    });
+    /* o estado do modelador SEM as instalações (a união das paredes, a parede curva e os vãos leem dele) e o material do projeto
+       de cada parede (a união não junta hachuras diferentes) */
+    var est = edit && edit.estado, estS = '', matS = '';
+    if (est) {
+      try { var est2 = {}; Object.keys(est).forEach(function (k) { if (k !== 'instalacoes') est2[k] = est[k]; }); estS = arqJson(est2); } catch (eE) { estS = '?'; }
+      var BMV = window.BimModeloVista;
+      if (BMV && typeof BMV.materialDe === 'function') (est.caixas || []).forEach(function (c) { var mt = null; try { mt = BMV.materialDe('edit:' + c.id); } catch (eM) { mt = null; } if (mt && mt.id) matS += c.id + '=' + mt.id + ';'; });
+    }
+    CACHE_ARQ.msChave = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
+    return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS };
+  }
+  function cacheArqClonar(x) {
+    if (typeof structuredClone === 'function') { try { return structuredClone(x); } catch (eSC) { /* cai na cópia à mão */ } }
+    var memo = typeof Map !== 'undefined' ? new Map() : null;
+    function dc(v) {
+      if (v === null || typeof v !== 'object') return v;
+      if (memo && memo.has(v)) return memo.get(v);
+      var o;
+      if (Array.isArray(v)) { o = new Array(v.length); if (memo) memo.set(v, o); for (var i = 0; i < v.length; i++) o[i] = dc(v[i]); return o; }
+      if (ArrayBuffer.isView(v)) return v.slice();
+      o = {}; if (memo) memo.set(v, o);
+      for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = dc(v[k]);
+      return o;
+    }
+    return dc(x);
+  }
+  function cacheArqLer(ch) {
+    var s = CACHE_ARQ.slots[ch.quadro];
+    /* `mutante` = só o CONTRAPROVA da e2e (tools/e2e-bim2d-cache-arq.js): a chave que esquece a cena tem de ser pega pela paridade */
+    if (s && (s.cena === ch.cena || CACHE_ARQ.mutante === 'semCena')) { CACHE_ARQ.acertos++; CACHE_ARQ.ultimo = 'acerto'; return cacheArqClonar(s.dados); }
+    CACHE_ARQ.faltas++; CACHE_ARQ.ultimo = s ? 'falta:cena' : 'falta:vista';
+    if (!s && CACHE_ARQ.diag && CACHE_ARQ.ordem.length) {   /* diagnóstico: o campo do quadro que mudou em relação à vista guardada por último */
+      var qb = ch.quadro.split('|'), qa0 = CACHE_ARQ.ordem[CACHE_ARQ.ordem.length - 1]; CACHE_ARQ.ordem.forEach(function (q0) { if (q0.split('|')[0] === qb[0]) qa0 = q0; });
+      var qa = qa0.split('|'), dq = [];
+      for (var iq = 0; iq < Math.max(qa.length, qb.length); iq++) if (qa[iq] !== qb[iq]) dq.push(iq + ':' + String(qa[iq]).slice(0, 300) + ' → ' + String(qb[iq]).slice(0, 300));
+      CACHE_ARQ.dif = { quadro: dq.slice(0, 6) };
+    }
+    if (s && CACHE_ARQ.diag) {   /* diagnóstico: a 1ª linha da assinatura que mudou (só com _cacheArq.diag ligado) */
+      var la = s.cena.split('\n'), lb = ch.cena.split('\n'), i = 0; while (i < la.length && i < lb.length && la[i] === lb[i]) i++;
+      CACHE_ARQ.dif = { linha: i, de: (la.length + '>' + lb.length), antes: String(la[i] || '').slice(0, 400), depois: String(lb[i] || '').slice(0, 400) };
+    }
+    return null;
+  }
+  function cacheArqGravar(ch, dados) {
+    if (!CACHE_ARQ.slots[ch.quadro]) { CACHE_ARQ.ordem.push(ch.quadro); while (CACHE_ARQ.ordem.length > CACHE_ARQ.max) delete CACHE_ARQ.slots[CACHE_ARQ.ordem.shift()]; }
+    CACHE_ARQ.slots[ch.quadro] = { cena: ch.cena, dados: cacheArqClonar(dados) };
+  }
+  S._cacheArq = CACHE_ARQ;
+  S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; };
   function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
   function vista2dCorpo0(def) {
     S._montarParaDesenho();
@@ -11508,6 +11616,26 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     function telaY(px, py, pz) { return -((px - O.x) * upv.x + (py - O.y) * upv.y + (pz - O.z) * upv.z); }
     function prof3(px, py, pz) { return (px - camPos.x) * dir.x + (py - camPos.y) * dir.y + (pz - camPos.z) * dir.z; }
 
+    /* ACIMA DO CORTE (14/10/2026, js/desenho2d.js Acima): na planta, a peça linear INTEIRA acima do plano
+       e abaixo de def.acimaTopo (cota de mundo; por padrão o nível de cima) não some mais — vira projeção
+       tracejada. As malhas são juntadas por peça (uid) e projetadas depois do laço. */
+    var acimaTopo = (planta && !p6Forro && window.Desenho2D && Desenho2D.Acima && def.acimaTopo != null && isFinite(+def.acimaTopo) && +def.acimaTopo > +def.yCorte + 0.01) ? +def.acimaTopo : null;
+    /* ⚡ CACHE DA ARQUITETURA (30/11/2026 — o Rogério: "precisamos de velocidade nos projetos"). Medido na Casa 487: cada edição de
+       tubo refazia o passe de profundidade e as arestas da arquitetura inteira (~0,3 s na planta à vista e outro tanto em cada corte
+       escondido), sem nenhuma parede ter mudado. O resultado deste passe (corte, arestas vistas, portas, acima do corte, união das
+       paredes) fica guardado por vista e volta enquanto a ASSINATURA não muda: o quadro da vista (def + câmera + caixa), cada malha
+       que entra no desenho (conteúdo da geometria, lugar, visibilidade, V/G, dados de desenho), o estado do modelador sem as
+       instalações e o material do projeto das paredes. Ver cacheArqChave. ⚠ Para isso o TUBO, a CONEXÃO, a CAIXA e o REGISTRO não
+       tampam mais as arestas da arquitetura (o passe de profundidade abaixo): eles têm o desenho deles por cima (vetor e a vista da
+       cena), e a largura real do tubo abria um buraco na linha do piso/parede atrás de um traço unifilar. A louça continua tampando. */
+    var arqCh = (def._soInst || def.semCache) ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
+    var arqHit = arqCh ? cacheArqLer(arqCh) : null;
+    var cortes, linhas, linhasIfc, linhasFase, portas, acima, uniaoInfo, nMalhas = 0, nTri = 0, nAr = 0, amostras = 0;
+    if (arqHit) {
+      cortes = arqHit.cortes; linhas = arqHit.linhas; linhasIfc = arqHit.linhasIfc; linhasUd = arqHit.linhasUd || []; linhasFase = arqHit.linhasFase || {};
+      portas = arqHit.portas || []; acima = arqHit.acima || []; uniaoInfo = arqHit.uniaoInfo || null;
+      nMalhas = arqHit.n[0]; nTri = arqHit.n[1]; nAr = arqHit.n[2]; amostras = arqHit.n[3];
+    } else {
     /* ---------------- passe de PROFUNDIDADE (GPU) ---------------- */
     var prevClip = renderer.clippingPlanes, prevLocal = renderer.localClippingEnabled, prevTone = renderer.toneMapping;
     var prevClear = renderer.getClearColor(new THREE.Color()).clone(), prevAlpha = renderer.getClearAlpha(), prevAuto = renderer.autoClear;
@@ -11522,6 +11650,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (edEx) modelRoot.traverse(function (o) { if (o.isMesh && o.visible !== false && o.userData && o.userData.expressID != null && edEx[o.userData.mid + ':' + o.userData.expressID]) { escondidos.push(o); o.visible = false; } });
       /* PISCINA (js/familiaspiscina.js): a água é translúcida — não tampa o desenho do que está debaixo dela (degraus, banco) */
       modelRoot.traverse(function (o) { if (o.isMesh && o.visible !== false && o.userData && o.userData.sem2d) { escondidos.push(o); o.visible = false; } });
+      /* ⚡ CACHE DA ARQUITETURA: com o passe das instalações (instVet), o tubo, a conexão, a caixa e o registro não tampam a arquitetura */
+      if (instVet) modelRoot.traverse(function (o) { if (o.visible !== false && instForaDaArq(o.userData)) { escondidos.push(o); o.visible = false; } });
       scene.overrideMaterial = mat;
       renderer.autoClear = true;
       renderer.setRenderTarget(rt); renderer.setClearColor(0xffffff, 1); renderer.clear();
@@ -11560,11 +11690,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var cortes = [], linhas = [], nMalhas = 0, nTri = 0, nAr = 0, amostras = 0, linhasFase = {};   /* P10: linhasFase */
     var linhasIfc = [];   /* P8 — GANCHO: a categoria (tipo IFC) de cada linha, na ordem de `linhas` (camada do DXF, js/bimdxf.js) */
     var portasNat = [], portasIfc = {};   /* PORTA: as malhas que levam o símbolo de abertura (js/simboloporta.js) */
-    /* ACIMA DO CORTE (14/10/2026, js/desenho2d.js Acima): na planta, a peça linear INTEIRA acima do plano
-       e abaixo de def.acimaTopo (cota de mundo; por padrão o nível de cima) não some mais — vira projeção
-       tracejada. As malhas são juntadas por peça (uid) e projetadas depois do laço. */
-    var acimaTopo = (planta && !p6Forro && window.Desenho2D && Desenho2D.Acima && def.acimaTopo != null && isFinite(+def.acimaTopo) && +def.acimaTopo > +def.yCorte + 0.01) ? +def.acimaTopo : null;
-    var acimaGr = {}, acimaOrd = [];
+    var acimaGr = {}, acimaOrd = [];   /* ACIMA DO CORTE: acimaTopo é calculado antes do cache (acima) */
     var tol = Math.max(0.004, 2.0 / ppm), passoPx = 0.9;
     var bb = new THREE.Box3(), v3 = new THREE.Vector3();
     /* CURVA: o corte exato da parede curva, uma vez por parede (as fatias dela são várias malhas) */
@@ -11714,7 +11840,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           }
         }
         /* P10: as arestas da peça existente/demolida vão à parte (meio-tom / tracejado no desenho) */
-        if (m.userData._fase && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); }
+        /* ⚠ AS TRÊS LISTAS ANDAM JUNTAS (30/11/2026, achado na Casa 487 — reforma com 1.279 arestas de existente/demolir): só `linhas`
+           era cortada; a categoria (linhasIfc) e a peça (linhasUd) de cada aresta ficavam e TODAS as arestas depois da 1ª peça com fase
+           levavam a peça e a categoria de outra (22.870 de 26.678 arestas da planta a metros da própria peça: pena/camada de outra
+           categoria, o clique na linha pegando outra peça). */
+        if (m.userData._fase && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); linhasIfc.splice(l0p10); if (udT) linhasUd.splice(l0p10); }
       });
     });
     /* PORTA: o símbolo de abertura de cada porta cortada pela faixa da planta */
@@ -11756,6 +11886,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       } catch (eU) { uniaoInfo = { erro: String(eU && eU.message || eU) }; }
     }
     cortes.forEach(function (c) { delete c._pid; });
+    /* ⚡ CACHE DA ARQUITETURA: guarda uma CÓPIA (o passe das instalações abaixo, o forro e o Bim2D mexem nestes arrays) */
+    if (arqCh) cacheArqGravar(arqCh, { cortes: cortes, linhas: linhas, linhasIfc: linhasIfc, linhasUd: p6Tag ? linhasUd : null, linhasFase: linhasFase, portas: portas, acima: acima, uniaoInfo: uniaoInfo, n: [nMalhas, nTri, nAr, amostras] });
+    }   /* fim do passe da arquitetura (sem acerto no cache) */
     /* NÍVEL DE DETALHE: os segmentos unifilares das instalações (tubo, símbolo, contorno) em vetor — ⚠ DEPOIS da união
        de paredes: ela apaga as arestas que caem dentro do corte da parede, e o tubo EMBUTIDO mora justamente lá. Planta: do fundo
        da vista até o topo (o nível de cima, ou 2 m acima do corte) — o barrilete e o ramal no alto da parede também
@@ -11968,7 +12101,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       portas: portas.length ? portas : undefined,
       acima: acimaTopo != null ? acima : undefined, acimaTopo: acimaTopo != null ? acimaTopo : undefined,
       yCorte: (planta && !p6Forro && isFinite(+def.yCorte)) ? +def.yCorte : undefined,   /* WOOD FRAME: a cota do plano (o vetor do quadro corta nela) */
-      info: { ms: ms, malhas: nMalhas, triCortados: nTri, arestas: nAr, amostras: amostras, px: [W, H], pxPorMetro: Math.round(ppm * 10) / 10, uniao: uniaoInfo || undefined, nivelInst: instVet || undefined } };
+      info: { ms: ms, malhas: nMalhas, triCortados: nTri, arestas: nAr, amostras: amostras, px: [W, H], pxPorMetro: Math.round(ppm * 10) / 10, uniao: uniaoInfo || undefined, nivelInst: instVet || undefined, cacheArq: arqCh ? (arqHit ? 'acerto' : 'falta') : undefined } };
   }
   /* PORTA DO IFC ABERTO (js/simboloporta.js): o OperationType da ocorrência (IFC4) ou do tipo
      (IfcDoorType / IfcDoorStyle do IFC2x3, pelo IfcRelDefinesByType que o lerTipos já leu); sem a

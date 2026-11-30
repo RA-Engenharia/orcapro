@@ -8512,6 +8512,103 @@ mix(pa.array); mix(na ? na.array : null); mix(ix ? ix.array : null);
 u._digital = 'd' + pa.array.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36); u._digitalVer = ver;
 return u._digital;
 }
+function instForaDaArq(ud) { return !!(ud && (ud.instUnif || ud.instPapel)); }
+var CACHE_ARQ = { slots: {}, ordem: [], max: 12, acertos: 0, faltas: 0, desligado: false, ultimo: null, msChave: 0 };
+var arqArrDig = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+function arqDigArr(a) {
+if (!a || typeof a !== 'object' || typeof a.length !== 'number') return a == null ? '' : String(a);
+var v = arqArrDig ? arqArrDig.get(a) : null; if (v) return v;
+var h1 = -2128831035, h2 = 5381;
+for (var i = 0; i < a.length; i++) { var s = String(a[i]); for (var j = 0; j < s.length; j++) { var c = s.charCodeAt(j); h1 = Math.imul(h1 ^ c, 16777619); h2 = (Math.imul(h2, 33) + c) | 0; } h1 = Math.imul(h1 ^ 44, 16777619); }
+v = 'a' + a.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36);
+if (arqArrDig) arqArrDig.set(a, v);
+return v;
+}
+var arqIds = typeof WeakMap !== 'undefined' ? new WeakMap() : null, arqIdN = 0;
+function arqIdObj(o) {
+if (!o || (typeof o !== 'object' && typeof o !== 'function')) return '-';
+if (!arqIds) return 'x';
+var v = arqIds.get(o); if (!v) { v = ++arqIdN; arqIds.set(o, v); }
+return v;
+}
+function arqJson(x) { try { return JSON.stringify(x, function (k, v) { return typeof v === 'number' && !isFinite(v) ? String(v) : v; }); } catch (e) { return '?'; } }
+function cacheArqChave(def, q) {
+if (CACHE_ARQ.desligado || !modelRoot) return null;
+var t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+var v3s = function (v) { return v.x + ',' + v.y + ',' + v.z; };
+var W0 = window, mods = [W0.BimUniao, W0.BimUniao && W0.BimUniao.planta, W0.BimUniao && W0.BimUniao.assinatura, W0.BimCurva, W0.BimCurva && W0.BimCurva.ehCurva,
+W0.BimCurva && W0.BimCurva.cortePlanta, W0.SimboloPorta, W0.SimboloPorta && W0.SimboloPorta.gerar, W0.SimboloPorta && W0.SimboloPorta.entradaIfc,
+W0.Desenho2D && W0.Desenho2D.Acima, W0.Desenho2D && W0.Desenho2D.Acima && W0.Desenho2D.Acima.tipoPode, W0.BimEdit && W0.BimEdit.vaosDasParedes,
+W0.BimModeloVista && W0.BimModeloVista.materialDe, W0.AlvAssentamento3D && W0.AlvAssentamento3D.paraDesenho, W0.BimMateriaisUI && W0.BimMateriaisUI.emLote].map(arqIdObj).join(',');
+var quadro = [arqJson(def), mods, q.W, q.H, q.ppm, q.l, q.rr, q.tp, q.bt, q.near, q.far, v3s(q.cam), v3s(q.dir), v3s(q.upv), v3s(q.O), q.pc,
+v3s(q.box.min), v3s(q.box.max), q.instVet ? 'iv' : '-', q.p6Tag ? 'tg' : '-', S.modelID].join('|');
+var p6Oc = q.p6Oc, edEx = q.edEx, partes = [];
+try { modelRoot.updateMatrixWorld(); } catch (eMW) {}
+modelRoot.traverse(function (o) {
+if (o === modelRoot || !o.geometry) return;
+var ud = o.userData || {};
+if (!cadeiaVisivel(o)) return;
+if (q.instVet && instForaDaArq(ud)) return;
+if (ud.sem2d) return;
+if (p6Oc && p6Oc(ud)) return;
+if (edEx && ud.expressID != null && edEx[ud.mid + ':' + ud.expressID]) return;
+var g = o.geometry, mtv = o.material, mv = Array.isArray(mtv) ? mtv.map(function (x) { return x && x.visible === false ? 0 : 1; }).join('') : (mtv && mtv.visible === false ? 0 : 1);
+var nivel = o.parent === modelRoot ? 1 : (o.parent && o.parent.parent === modelRoot ? 2 : 3);
+var dr = g.drawRange || {};
+partes.push([o.isMesh ? 'M' : (o.isLine ? 'L' : (o.isPoints ? 'P' : '?')), nivel, o.layers ? o.layers.mask : 1, mv, geoDigital(g), dr.start, dr.count, (g.groups || []).length,
+o.isInstancedMesh ? (o.count + '/' + (o.instanceMatrix ? arqDigArr(o.instanceMatrix.array) + '.' + o.instanceMatrix.version : '')) : '',
+Array.prototype.join.call(o.matrixWorld.elements, ','),
+ud.tipo || '', ud.mid == null ? '' : ud.mid, ud.expressID == null ? '' : ud.expressID, ud._fase || '', ud.instFam ? 'f' : '', ud.instPapel || '',
+ud.portaFolha ? 'pf' : '', ud.portaPlanta ? arqJson(ud.portaPlanta) + arqJson(ud.portaFaixaY) : '',
+ud.mobSem2d ? 'mb' + arqDigArr(ud.mobPlanta) + arqJson(ud.mobFaixaY) : '', ud.fimpSem2d ? 'fi' + arqDigArr(ud.fimpPlanta) + arqJson(ud.fimpFaixaY) : '',
+ud.acimaSempre ? 'as' : ''].join(';'));
+});
+var est = edit && edit.estado, estS = '', matS = '';
+if (est) {
+try { var est2 = {}; Object.keys(est).forEach(function (k) { if (k !== 'instalacoes') est2[k] = est[k]; }); estS = arqJson(est2); } catch (eE) { estS = '?'; }
+var BMV = window.BimModeloVista;
+if (BMV && typeof BMV.materialDe === 'function') (est.caixas || []).forEach(function (c) { var mt = null; try { mt = BMV.materialDe('edit:' + c.id); } catch (eM) { mt = null; } if (mt && mt.id) matS += c.id + '=' + mt.id + ';'; });
+}
+CACHE_ARQ.msChave = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
+return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS };
+}
+function cacheArqClonar(x) {
+if (typeof structuredClone === 'function') { try { return structuredClone(x); } catch (eSC) { } }
+var memo = typeof Map !== 'undefined' ? new Map() : null;
+function dc(v) {
+if (v === null || typeof v !== 'object') return v;
+if (memo && memo.has(v)) return memo.get(v);
+var o;
+if (Array.isArray(v)) { o = new Array(v.length); if (memo) memo.set(v, o); for (var i = 0; i < v.length; i++) o[i] = dc(v[i]); return o; }
+if (ArrayBuffer.isView(v)) return v.slice();
+o = {}; if (memo) memo.set(v, o);
+for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = dc(v[k]);
+return o;
+}
+return dc(x);
+}
+function cacheArqLer(ch) {
+var s = CACHE_ARQ.slots[ch.quadro];
+if (s && (s.cena === ch.cena || CACHE_ARQ.mutante === 'semCena')) { CACHE_ARQ.acertos++; CACHE_ARQ.ultimo = 'acerto'; return cacheArqClonar(s.dados); }
+CACHE_ARQ.faltas++; CACHE_ARQ.ultimo = s ? 'falta:cena' : 'falta:vista';
+if (!s && CACHE_ARQ.diag && CACHE_ARQ.ordem.length) {
+var qb = ch.quadro.split('|'), qa0 = CACHE_ARQ.ordem[CACHE_ARQ.ordem.length - 1]; CACHE_ARQ.ordem.forEach(function (q0) { if (q0.split('|')[0] === qb[0]) qa0 = q0; });
+var qa = qa0.split('|'), dq = [];
+for (var iq = 0; iq < Math.max(qa.length, qb.length); iq++) if (qa[iq] !== qb[iq]) dq.push(iq + ':' + String(qa[iq]).slice(0, 300) + ' → ' + String(qb[iq]).slice(0, 300));
+CACHE_ARQ.dif = { quadro: dq.slice(0, 6) };
+}
+if (s && CACHE_ARQ.diag) {
+var la = s.cena.split('\n'), lb = ch.cena.split('\n'), i = 0; while (i < la.length && i < lb.length && la[i] === lb[i]) i++;
+CACHE_ARQ.dif = { linha: i, de: (la.length + '>' + lb.length), antes: String(la[i] || '').slice(0, 400), depois: String(lb[i] || '').slice(0, 400) };
+}
+return null;
+}
+function cacheArqGravar(ch, dados) {
+if (!CACHE_ARQ.slots[ch.quadro]) { CACHE_ARQ.ordem.push(ch.quadro); while (CACHE_ARQ.ordem.length > CACHE_ARQ.max) delete CACHE_ARQ.slots[CACHE_ARQ.ordem.shift()]; }
+CACHE_ARQ.slots[ch.quadro] = { cena: ch.cena, dados: cacheArqClonar(dados) };
+}
+S._cacheArq = CACHE_ARQ;
+S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; };
 function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
 function vista2dCorpo0(def) {
 S._montarParaDesenho();
@@ -8580,6 +8677,15 @@ var co = camPos.clone().sub(O), offX = co.dot(r), offY = co.dot(upv);
 function telaX(px, py, pz) { return (px - O.x) * r.x + (py - O.y) * r.y + (pz - O.z) * r.z; }
 function telaY(px, py, pz) { return -((px - O.x) * upv.x + (py - O.y) * upv.y + (pz - O.z) * upv.z); }
 function prof3(px, py, pz) { return (px - camPos.x) * dir.x + (py - camPos.y) * dir.y + (pz - camPos.z) * dir.z; }
+var acimaTopo = (planta && !p6Forro && window.Desenho2D && Desenho2D.Acima && def.acimaTopo != null && isFinite(+def.acimaTopo) && +def.acimaTopo > +def.yCorte + 0.01) ? +def.acimaTopo : null;
+var arqCh = (def._soInst || def.semCache) ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
+var arqHit = arqCh ? cacheArqLer(arqCh) : null;
+var cortes, linhas, linhasIfc, linhasFase, portas, acima, uniaoInfo, nMalhas = 0, nTri = 0, nAr = 0, amostras = 0;
+if (arqHit) {
+cortes = arqHit.cortes; linhas = arqHit.linhas; linhasIfc = arqHit.linhasIfc; linhasUd = arqHit.linhasUd || []; linhasFase = arqHit.linhasFase || {};
+portas = arqHit.portas || []; acima = arqHit.acima || []; uniaoInfo = arqHit.uniaoInfo || null;
+nMalhas = arqHit.n[0]; nTri = arqHit.n[1]; nAr = arqHit.n[2]; amostras = arqHit.n[3];
+} else {
 var prevClip = renderer.clippingPlanes, prevLocal = renderer.localClippingEnabled, prevTone = renderer.toneMapping;
 var prevClear = renderer.getClearColor(new THREE.Color()).clone(), prevAlpha = renderer.getClearAlpha(), prevAuto = renderer.autoClear;
 var escondidos = [], rt = null, mat = null, buf = null;
@@ -8591,6 +8697,7 @@ scene.children.forEach(function (c) { if (c !== modelRoot && c.visible !== false
 if (p6Oc) modelRoot.traverse(function (o) { if (o.isMesh && o.visible !== false && p6Oc(o.userData || {})) { escondidos.push(o); o.visible = false; } });
 if (edEx) modelRoot.traverse(function (o) { if (o.isMesh && o.visible !== false && o.userData && o.userData.expressID != null && edEx[o.userData.mid + ':' + o.userData.expressID]) { escondidos.push(o); o.visible = false; } });
 modelRoot.traverse(function (o) { if (o.isMesh && o.visible !== false && o.userData && o.userData.sem2d) { escondidos.push(o); o.visible = false; } });
+if (instVet) modelRoot.traverse(function (o) { if (o.visible !== false && instForaDaArq(o.userData)) { escondidos.push(o); o.visible = false; } });
 scene.overrideMaterial = mat;
 renderer.autoClear = true;
 renderer.setRenderTarget(rt); renderer.setClearColor(0xffffff, 1); renderer.clear();
@@ -8624,7 +8731,6 @@ return m;
 var cortes = [], linhas = [], nMalhas = 0, nTri = 0, nAr = 0, amostras = 0, linhasFase = {};
 var linhasIfc = [];
 var portasNat = [], portasIfc = {};
-var acimaTopo = (planta && !p6Forro && window.Desenho2D && Desenho2D.Acima && def.acimaTopo != null && isFinite(+def.acimaTopo) && +def.acimaTopo > +def.yCorte + 0.01) ? +def.acimaTopo : null;
 var acimaGr = {}, acimaOrd = [];
 var tol = Math.max(0.004, 2.0 / ppm), passoPx = 0.9;
 var bb = new THREE.Box3(), v3 = new THREE.Vector3();
@@ -8759,7 +8865,7 @@ ini = -1;
 }
 }
 }
-if (m.userData._fase && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); }
+if (m.userData._fase && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); linhasIfc.splice(l0p10); if (udT) linhasUd.splice(l0p10); }
 });
 });
 var portas = [];
@@ -8794,6 +8900,8 @@ cortes = dU.cortes; linhas = dU.linhas; linhasIfc = dU.linhasIfc; if (p6Tag) lin
 } catch (eU) { uniaoInfo = { erro: String(eU && eU.message || eU) }; }
 }
 cortes.forEach(function (c) { delete c._pid; });
+if (arqCh) cacheArqGravar(arqCh, { cortes: cortes, linhas: linhas, linhasIfc: linhasIfc, linhasUd: p6Tag ? linhasUd : null, linhasFase: linhasFase, portas: portas, acima: acima, uniaoInfo: uniaoInfo, n: [nMalhas, nTri, nAr, amostras] });
+}
 if (instVet) {
 try {
 var Rr = BimInst.rede(edit.estado, famAval), segsI = [], polysI = [];
@@ -8952,7 +9060,7 @@ instImagens: instVet && instVet.imagens && instVet.imagens.length ? instVet.imag
 portas: portas.length ? portas : undefined,
 acima: acimaTopo != null ? acima : undefined, acimaTopo: acimaTopo != null ? acimaTopo : undefined,
 yCorte: (planta && !p6Forro && isFinite(+def.yCorte)) ? +def.yCorte : undefined,
-info: { ms: ms, malhas: nMalhas, triCortados: nTri, arestas: nAr, amostras: amostras, px: [W, H], pxPorMetro: Math.round(ppm * 10) / 10, uniao: uniaoInfo || undefined, nivelInst: instVet || undefined } };
+info: { ms: ms, malhas: nMalhas, triCortados: nTri, arestas: nAr, amostras: amostras, px: [W, H], pxPorMetro: Math.round(ppm * 10) / 10, uniao: uniaoInfo || undefined, nivelInst: instVet || undefined, cacheArq: arqCh ? (arqHit ? 'acerto' : 'falta') : undefined } };
 }
 function opPortaIfc(mid, eid) {
 var mo = null; S.modelos.forEach(function (x) { if (x.mid === mid) mo = x; });
