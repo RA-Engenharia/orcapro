@@ -11785,6 +11785,7 @@
       this.render();
       this._licDescricoesOficiais(orc);
       try { this._licAutoBases(orc); } catch (eAB) { try { console.warn("[lic-auto-bases]", eAB && eAB.message); } catch (e2) {} }
+      try { this._licPropriasDoOrgao(orc); } catch (ePO) { try { console.warn("[lic-proprias-orgao]", ePO && ePO.message); } catch (e3) {} }
       this._preloadAnalitico(); // pré-carrega a base analítica em 2º plano → detalhe de insumos abre na hora
     },
 
@@ -16855,6 +16856,62 @@
     /* v1.1.124 — "quero ESTA composição, mas do meu jeito": clona a estrutura
      * oficial aberta no detalhamento p/ uma própria (coeficientes editáveis). */
     /* a composição do órgão de um item (it.insumos do pacote do CertamePRO) no formato do UI.renderInsumos */
+    /* COMPOSIÇÕES DO ÓRGÃO VIRAM COMPOSIÇÕES PRÓPRIAS, UMA POR EDITAL (29/11/2026, Rogério: "faz assim e publica").
+     * Item do órgão SEM base oficial (próprio do edital: COM-XXXXX "ADMINISTRAÇÃO DO LOCAL DA OBRA") que trouxe a composição
+     * do analítico do edital (`it.insumos`, pacote do CertamePRO) é gravado na biblioteca de composições próprias com o código
+     * DO ÓRGÃO + o identificador do certame ("COM-XXXXX · A20260036"). Por que o sufixo: COM-XXXXX / COM.001 são códigos
+     * genéricos; sem ele, o próximo edital sobrescreveria esta com outros coeficientes.
+     * ⚠ Não mexe no ITEM: o preço continua o da planilha do órgão e o item continua abrindo a composição dele (verInsumos).
+     * ⚠ Idempotente: mesmo edital de novo = mesmo código; só grava o que mudou (sem backup e espelho à toa).
+     * ⚠ Itens com base oficial (SINAPI, SEINFRA, SICRO…) não entram: a composição oficial já existe. */
+    _licPropriasDoOrgao: function (orc) {
+      if (!orc || typeof Licitacao === "undefined" || !Licitacao.ativo || !Licitacao.ativo(orc)) return [];
+      var lic = Licitacao.cfg(orc) || {};
+      if (!lic.certamepro) return [];
+      var tag = String(orc.numero || lic.certame || orc.id || "").split(/[_\s]/)[0].trim().slice(0, 24);
+      if (!tag) return [];
+      var self = this, eid = Auth.empresaId(), atuais = {};
+      try {
+        (Store.lerBasesExtras(eid) || []).forEach(function (b) {
+          if (String(b.fonte).toUpperCase() === "PROPRIA") (b.dados || []).forEach(function (d) { atuais[String(d.codigo).trim().toLowerCase()] = d; });
+        });
+      } catch (eL) { return []; }
+      var ident = (Licitacao.identificacao && Licitacao.identificacao(orc)) || {};
+      var gravar = [];
+      (orc.etapas || []).forEach(function (e) {
+        var vis = function (it) {
+          if (!it || !it.codigo || it.codigo === "—" || !Array.isArray(it.insumos) || !it.insumos.length) return;
+          var oB = String(it.baseFonte || it.origem || "").toUpperCase().trim();
+          if (Orcamento.ehSinapi(oB) || (oB && oB !== "PROPRIA" && oB !== "PROPRIO" && oB !== "OUTRA")) return;   /* tem base oficial */
+          var a = self._composicaoDoOrgao(it);
+          var ins = a.insumos.map(function (i) {
+            return { codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, coeficiente: i.coeficiente, custoUnitario: i.custoUnitario,
+              categoria: i.categoria, tipo: i.tipo, fonte: i.fonte || "ORGAO", memoria: "" };
+          });
+          var cod = String(it.codigo).trim() + " · " + tag;
+          var reg = {
+            codigo: cod, codigoSecundario: String(it.codigo).trim(), descricao: a.descricao, unidade: String(a.unidade || "").toLowerCase(),
+            custoUnitario: Util.num(it.custoUnitario), custoMO: a.custoMO, custoMAT: a.custoMAT, custoEQ: a.custoEQ, tipoItem: "composicao",
+            origem: "PROPRIA", grupo: "Composições do órgão", metodo: "orgao", modeloRef: "ORGAO", maoDeObra: a.custoMO > 0,
+            observacao: "Composição do órgão (analítico do edital" + (it.composicaoOrgao && it.composicaoOrgao.pagina ? ", p. " + it.composicaoOrgao.pagina : "") + ")" +
+              (ident.orgao ? " — " + ident.orgao : "") + (ident.processo ? ", processo " + ident.processo : "") +
+              ". Preço do órgão: " + Util.fmtMoeda(Util.num(it.custoUnitario)) + ". Copiada sozinha ao abrir o orçamento.",
+            referenciaCodigo: String(it.codigo).trim(), insumos: ins
+          };
+          var ant = atuais[cod.toLowerCase()];
+          if (ant && JSON.stringify(ant.insumos || []) === JSON.stringify(ins) && Util.num(ant.custoUnitario) === reg.custoUnitario && ant.descricao === reg.descricao) return;
+          reg.criadoEm = (ant && ant.criadoEm) || Util.agoraISO();
+          reg.criadoPor = (ant && ant.criadoPor) || ((typeof Auth !== "undefined" && Auth.nome) ? Auth.nome() : "");
+          gravar.push(reg);
+        };
+        (e.itens || []).forEach(vis);
+      });
+      if (!gravar.length) return [];
+      this._propriaGravarVarios(gravar);
+      UI.toast(gravar.length + " composição(ões) do órgão copiada(s) para Minhas composições: " + gravar.map(function (r) { return r.codigo; }).slice(0, 4).join(", ") +
+        (gravar.length > 4 ? "…" : "") + ". O preço dos itens não muda.", "ok", 9000);
+      return gravar.map(function (r) { return r.codigo; });
+    },
     _composicaoDoOrgao: function (it) {
       var cat = function (c) { c = String(c || "").toUpperCase(); return (c === "MO" || c === "MAT" || c === "EQ") ? c : "MAT"; };
       var ins = (it.insumos || []).filter(function (i) { return i && typeof i === "object"; }).map(function (i) {
