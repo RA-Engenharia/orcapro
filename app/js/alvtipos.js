@@ -492,7 +492,9 @@
         espessura: r2(eNucleo + somaD + somaF),            /* mm */
         espessuraM: r3((eNucleo + somaD + somaF) / 1000),  /* m — é o que o 3D usa */
         wf: wfp,                                           /* WOOD FRAME: parâmetros do quadro (null nos outros tipos) */
-        nota: (base && base.nota) || ""
+        nota: (base && base.nota) || "",
+        /* parede INTERNA (as duas faces dentro de casa): a conferência não trata a face "fora" como fachada */
+        interna: opts.interna != null ? !!opts.interna : !!(base && base.interna)
       };
     },
 
@@ -520,7 +522,7 @@
         if (!Object.prototype.hasOwnProperty.call(this.TIPOS, id)) continue;
         if (!this.visivel(id)) continue;
         var t = self.tipo(id);
-        out.push({ id: id, rotulo: this.TIPOS[id].rotulo, funcao: this.TIPOS[id].funcao,
+        out.push({ id: id, rotulo: this.TIPOS[id].rotulo, funcao: this.TIPOS[id].funcao, grupo: this.TIPOS[id].grupoLista || "",
                    espessura: t.ok ? t.espessura : null, espessuraM: t.ok ? t.espessuraM : null });
       }
       return out;
@@ -532,7 +534,8 @@
      * ================================================================ */
     conferir: function (tipo, opts) {
       opts = opts || {};
-      var faceExterna = opts.faceExterna || "fora";
+      /* 30/11/2026: tipo INTERNO não tem face ao tempo — sem isso o "interna · gesso liso" acusava "gesso na face externa" */
+      var faceExterna = opts.faceExterna !== undefined ? opts.faceExterna : (tipo.interna ? null : "fora");
       var avisos = [], erros = [], self = this;
 
       function somaArgamassa(pilha) {
@@ -570,11 +573,19 @@
         if (iCer >= 0 && iMassa >= 0 && iMassa < iCer) {
           erros.push("Na face " + face + " há massa corrida embaixo da cerâmica. A argamassa colante não adere na massa — a placa cai.");
         }
-        if (ids.length && ids[0] !== "chapisco" && ids[0] !== "gesso_liso") {
+        /* 30/11/2026: o aviso é da ARGAMASSA sem chapisco. Chapa de drywall, estucamento do concreto, hidrofugante do aparente,
+           pintura direta no gesso, EPS colado: não levam chapisco — o aviso ali era falso */
+        /* ⚠ revisão 30/11 (M3): sobre BLOCO de alvenaria (menos o de gesso) volta a avisar qualquer acabamento direto — cerâmica, textura,
+           massa, pintura sem chapisco/emboço. Isentos só os que de fato vão direto: hidrofugante do aparente, EPS colado, a câmara da
+           fachada ventilada e o gesso liso. Em núcleo que não é bloco (concreto, drywall, painel), só a argamassa sem chapisco avisa. */
+        var nu0 = tipo.nucleo || {}, ehBloco = nu0.tipo === "bloco" && nu0.mat3d !== "gessoBloco";
+        var ISENTO = { chapisco: 1, gesso_liso: 1, hidrofugante: 1, eps_isol: 1, fv_camara: 1 };
+        var ehArg = ids[0] === "emboco" || ids[0] === "reboco" || ids[0] === "massa_unica";
+        if (ids.length && (ehArg || (ehBloco && !ISENTO[ids[0]]))) {
           avisos.push("A face " + face + " começa com \"" + (self.CAMADAS[ids[0]] || {}).rotulo + "\" sem chapisco. Sem a camada de aderência, o revestimento descola.");
         }
         var iGesso = ids.indexOf("gesso_liso");
-        if (iGesso >= 0 && face === (opts.faceExterna || "fora")) {
+        if (iGesso >= 0 && faceExterna && face === faceExterna) {
           erros.push("Gesso na face externa. Gesso não resiste à umidade — em fachada ele empola e cai.");
         }
       }
@@ -611,7 +622,7 @@
       } else {
         /* sem massa específica E sem família: sem este ramo a observação saía
            vazia e o peso do núcleo sumia sem nenhuma explicação na tela */
-        obsNucleo = nu.tipo === "seco" ? "Quadro de perfis de aço: o peso dos perfis e da lã sai do quantitativo do quadro (js/paredeseca.js); aqui só as chapas." : nu.tipo === "woodframe" ? "Quadro de madeira: peças, chapas e fixações pelo quantitativo do quadro (js/woodframequadro.js); sem massa específica de norma para o conjunto." : "Não há família de bloco desta espessura no catálogo — informe o peso do seu fornecedor.";
+        obsNucleo = nu.tipo === "seco" ? "Quadro de perfis de aço: o peso dos perfis e da lã sai do quantitativo do quadro (js/paredeseca.js); aqui só as chapas." : nu.tipo === "woodframe" ? "Quadro de madeira: peças, chapas e fixações pelo quantitativo do quadro (js/woodframequadro.js); sem massa específica de norma para o conjunto." : nu.alv ? "Sem massa específica de fonte para esta peça — informe o peso do seu fornecedor." : "Não há família de bloco desta espessura no catálogo — informe o peso do seu fornecedor.";
       }
       linhas.push({
         camada: nu.rotulo || "Núcleo", face: "núcleo", tipoLinha: "nucleo",
@@ -762,35 +773,173 @@
     T["pw-55"] = { rotulo: "Painel Wall 55 · pintura nas duas faces", funcao: "vedacao", nucleo: "painel_wall_55", fora: ["pintura_acril"], dentro: ["pintura_latex"], nota: "30 min CF/PC (ET-PW)." };
     T["wb-48"] = { rotulo: "Wallboard 48 (XPS + cimentícia) · pintura", funcao: "vedacao", nucleo: "wallboard_48", fora: ["pintura_acril"], dentro: ["pintura_latex"], nota: "Encaixado em perfil U, colado com PU (BL-WB)." };
 
-    /* MATRIZ DE ALVENARIA: cada tijolo/bloco × os acabamentos de obra corrente (o id é "alv-<núcleo>-<acabamento>") */
+    /* ================================================================================================================
+     * TODOS OS TIPOS DE PAREDE (30/11/2026 — pedido do Rogério: "quero que você faça todos os tipos de paredes").
+     * Três regras, para o catálogo crescer sem número inventado:
+     *   1. todo NÚCLEO de alvenaria sai de uma FAMÍLIA DE ASSENTAMENTO do js/alvunidades.js (a peça real, com a composição
+     *      SINAPI conferida lá) — a lista não é copiada à mão aqui: família nova lá vira núcleo e tipos aqui;
+     *   2. todo núcleo de alvenaria recebe os ACABAMENTOS de obra corrente que fazem sentido para ele (gesso só por dentro;
+     *      vidro e cobogó só aparentes; concreto aparente só aparente);
+     *   3. espessura de camada sem fonte vai ADOTADA e escrita assim no campo `fonte` — é editável por parede e por obra.
+     * ================================================================================================================ */
+    /* ---- camadas que faltavam ---- */
+    C.hidrofugante = { rotulo: "Hidrofugante incolor (alvenaria aparente)", e: 0, material: "tinta", traco: "hidrofugante à base de silicone, 2 demãos", servico: "Hidrofugante em alvenaria aparente",
+                       fonte: "prática — película de espessura desprezível; o bloco continua à vista", hach: "fino", mat3d: "ar" };
+    C.estucamento = { rotulo: "Estucamento (argamassa polimérica)", e: 2, material: "argamassa_cimento_areia", traco: "argamassa polimérica de estucamento, densidade alta", servico: "Estucamento de parede de concreto",
+                      fonte: "SINAPI 105816 (faces internas) e 105822 (fachada) — ESTUCAMENTO DE DENSIDADE ALTA do sistema de paredes de concreto; 2 mm ADOTADO — conferir o sistema", hach: "fino", mat3d: "massa" };
+    C.pastilha = { rotulo: "Pastilha de porcelana 5×5", e: 10, material: "ceramica", traco: "placas 30×30 de pastilhas 5×5 + argamassa colante AC-III", servico: "Revestimento em pastilha de porcelana",
+                   fonte: "SINAPI 87244 (pastilhas de porcelana 5×5, placas 30×30, paredes externas); 10 mm (pastilha + colante) ADOTADO", hach: "ceramica", mat3d: "pastilha" };
+    C.imper_polimerica = { rotulo: "Impermeabilização com argamassa polimérica", e: 2, material: "impermeabilizante", traco: "argamassa polimérica / membrana acrílica, 3 demãos", servico: "Impermeabilização com argamassa polimérica",
+                           fonte: "SINAPI 98555 (3 demãos); 2 mm ADOTADO — conferir o fabricante", hach: "imper", mat3d: "imper" };
+    C.fv_camara = { rotulo: "Câmara ventilada e subestrutura (fachada ventilada)", e: 40, material: "ar", traco: "subestrutura de alumínio com insertes metálicos", servico: "Subestrutura da fachada ventilada",
+                    fonte: "SINAPI 105938 (porcelanato não aderido fixado com inserte metálico); afastamento de 40 mm ADOTADO — o sistema do fabricante define", hach: "vazio", mat3d: "ar" };
+    C.porcelanato_fv = { rotulo: "Porcelanato não aderido (fachada ventilada)", e: 10, material: "porcelanato", traco: "placa de porcelanato fixada com inserte", servico: "Revestimento não aderido de porcelanato",
+                         fonte: "SINAPI 105938 (placa > 2.500 e ≤ 6.400 cm²) / 105939 (> 6.400 cm²); 10 mm ADOTADO — conferir a placa", hach: "ceramica", mat3d: "porcelanato" };
+    C.eps_isol = { rotulo: "Isolamento térmico EPS 40 mm (colado)", e: 40, material: "eps", traco: "placa de EPS colada com argamassa", servico: "Isolamento térmico pelo exterior (EPS)",
+                   fonte: "sistema de isolamento pelo exterior com acabamento armado (basecoat + tela); 40 mm ADOTADO — a espessura sai da conferência térmica da obra", hach: "eps", mat3d: "eps" };
+
+    /* ---- núcleos que não são alvenaria de peça ---- */
+    function nuConc(id, cm, sinapi) {
+      N[id] = { rotulo: "Parede de concreto moldada in loco " + cm + " cm", e: cm * 10, familia: null, peso: 2500, unidade: "kg/m3", tipo: "concreto", mat3d: "concreto", hach: "concreto", sinapi: sinapi,
+                fonte: "NBR 16055 (sistema de paredes de concreto moldadas no local — conferir a edição vigente); peso NBR 6120:2019 — concreto armado 25 kN/m³; concretagem SINAPI 99432 (unifamiliar) / 99435 (multifamiliar), por m³" };
+    }
+    nuConc("concreto_10", 10, "99432"); nuConc("concreto_12", 12, "99432");
+    N.div_mso_35 = { rotulo: "Divisória painel MSO/colmeia 35 mm (perfis de aço)", e: 35, familia: null, peso: null, unidade: "kg/m3", tipo: "painel", mat3d: "divisoria", hach: "solido", sinapi: "102448",
+                     fonte: "SINAPI 102448 (divisória cega N1, painel MSO/colmeia e = 35 mm, perfis de aço galvanizado pintado); peso NÃO ACHADO — informe o do fornecedor" };
+    N.div_pvc_35 = { rotulo: "Divisória painel de PVC 35 mm (perfis de aço)", e: 35, familia: null, peso: null, unidade: "kg/m3", tipo: "painel", mat3d: "divisoria", hach: "solido", sinapi: "102248",
+                     fonte: "SINAPI 102248 (divisória cega N1, painel de PVC e = 35 mm, perfis de aço galvanizado pintado); peso NÃO ACHADO — informe o do fornecedor" };
+
+    /* ---- núcleos de alvenaria: os que já existiam ganham a família (o corte assenta a peça) e cada família sem núcleo vira um ---- */
+    var AU = global.AlvUnidades || null;
+    if (!AU && typeof require === "function") { try { AU = require("./alvunidades.js"); } catch (eU) { AU = null; } }
+    var LIGA = { celular_10: "cc-10", celular_125: "cc-125", celular_15: "cc-15", celular_20: "cc-20", solo_cimento_15: "sc-15", bloco_vidro_8: "bv-8" };
+    Object.keys(LIGA).forEach(function (k) { if (N[k] && !N[k].alv && AU && AU.FAMILIAS[LIGA[k]]) N[k].alv = LIGA[k]; });
+    var usadas = {};
+    Object.keys(N).forEach(function (k) {
+      var n = N[k]; if (n.alv) usadas[n.alv] = 1;
+      if (n.alvPorFuncao) Object.keys(n.alvPorFuncao).forEach(function (f) { usadas[n.alvPorFuncao[f]] = 1; });
+    });
+    var MAT_GRUPO = { ceramico_vedacao: ["ceramico", "alvenaria"], ceramico_vedacao_v: ["ceramico", "alvenaria"], ceramico_estrutural: ["ceramico", "alvenaria"], tijolo_macico: ["tijolo", "alvenaria"],
+                      concreto: ["blocoConcreto", "bloco"], concreto_celular: ["celular", "celular"], gesso: ["gessoBloco", "gesso"], solo_cimento: ["soloCimento", "bloco"], vidro: ["vidro", "solido"],
+                      cobogo_ceramico: ["ceramico", "alvenaria"], cobogo_concreto: ["concreto", "concreto"] };
+    /* massa específica SÓ onde há fonte (as mesmas que os núcleos de sempre usam); o resto fica null e a tela pede a do fornecedor */
+    var PESO_GRUPO = {
+      ceramico_vedacao: [1300, "NBR 6120:2019 — alvenaria de bloco cerâmico vazado ≈ 13 kN/m³"],
+      ceramico_vedacao_v: [1300, "NBR 6120:2019 — alvenaria de bloco cerâmico vazado ≈ 13 kN/m³"],
+      ceramico_estrutural: [1300, "NBR 6120:2019 (≈ 13 kN/m³ — conferir o estrutural na ficha)"],
+      tijolo_macico: [1800, "NBR 6120:2019 Tabela 1 — cerâmica 18 kN/m³"],
+      concreto_celular: [550, "Precon ≤ 550 kg/m³ (AECweb) — conferir a classe do bloco"]
+    };
+    function grupoDe(n) {
+      var fid = n.alv || (n.alvPorFuncao && (n.alvPorFuncao.vedacao || n.alvPorFuncao.estrutural));
+      var F = fid && AU && AU.FAMILIAS[fid];
+      if (F) return F.grupo;
+      if (n.mat3d === "tijolo" || /^tijol/.test(n.rotulo || "")) return "tijolo_macico";
+      return null;
+    }
+    if (AU) Object.keys(AU.FAMILIAS).forEach(function (fid) {
+      if (usadas[fid]) return;
+      var F = AU.FAMILIAS[fid], u = AU.unidade(F.pecas.inteiro); if (!u) return;
+      var id = "alv_" + fid.replace(/[^a-zA-Z0-9]+/g, "_"); if (N[id]) return;
+      var mg = MAT_GRUPO[F.grupo] || ["ceramico", "alvenaria"], pg = PESO_GRUPO[F.grupo] || null;
+      N[id] = { rotulo: String(F.rotulo).replace(/\s*\(vedação\)\s*$/, ""), e: Math.round(u.l * 10000) / 10, familia: null, peso: pg ? pg[0] : null, unidade: "kg/m3", tipo: "bloco",
+                mat3d: mg[0], hach: mg[1], alv: fid, sinapi: F.comp || null, gerado: true, aparente: !!F.aparente,
+                fonte: "família " + fid + " do js/alvunidades.js (" + (F.comp ? "composição SINAPI " + F.comp : "sem composição SINAPI: " + ((F.conferir || [])[0] || "pendente")) + "); peso: " +
+                       (pg ? pg[1] : "SEM massa específica de fonte — informe o do fornecedor") };
+      usadas[fid] = 1;
+    });
+
+    /* ---- os acabamentos ---- */
     var INT = ["chapisco", "massa_unica", "massa_corrida", "pintura_latex"];
+    var MOLH = ["chapisco", "emboco", "ceramica"];
     var ACAB = {
-      "int-pva":   { rot: "interna · massa corrida + PVA", dentro: INT, fora: INT },
-      "int-textura": { rot: "interna · textura acrílica", dentro: ["chapisco", "massa_unica", "textura"], fora: ["chapisco", "massa_unica", "textura"] },
-      "int-gesso": { rot: "interna · gesso liso + PVA", dentro: ["gesso_liso", "pintura_latex"], fora: ["gesso_liso", "pintura_latex"] },
+      "int-pva":   { rot: "interna · massa corrida + PVA", dentro: INT, fora: INT, interna: true },
+      "int-textura": { rot: "interna · textura acrílica", dentro: ["chapisco", "massa_unica", "textura"], fora: ["chapisco", "massa_unica", "textura"], interna: true },
+      "int-gesso": { rot: "interna · gesso liso + PVA", dentro: ["gesso_liso", "pintura_latex"], fora: ["gesso_liso", "pintura_latex"], interna: true },
+      "int-ceramica": { rot: "interna · cerâmica nas duas faces (entre áreas molhadas)", dentro: MOLH, fora: MOLH, interna: true },
       "fachada":   { rot: "fachada · massa e pintura acrílica / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "massa_acrilica", "pintura_acril"] },
       "fachada-textura": { rot: "fachada · textura / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "textura"] },
-      "molhada":   { rot: "área molhada · cerâmica / PVA", dentro: ["chapisco", "emboco", "ceramica"], fora: INT },
+      "fachada-ceramica": { rot: "fachada · cerâmica / interna PVA", dentro: INT, fora: MOLH },
+      "fachada-pastilha": { rot: "fachada · pastilha de porcelana / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "pastilha"] },
+      "fachada-porcelanato": { rot: "fachada · porcelanato colado / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "porcelanato"] },
+      "fachada-ventilada": { rot: "fachada ventilada · porcelanato com inserte / interna PVA", dentro: INT, fora: ["fv_camara", "porcelanato_fv"],
+                             nota: "A fixação dos insertes é no substrato: confira se o bloco aceita a ancoragem (ou prenda na estrutura) — o sistema do fabricante decide." },
+      "fachada-isolamento": { rot: "fachada com isolamento térmico (EPS + basecoat + textura) / interna PVA", dentro: INT, fora: ["eps_isol", "basecoat", "textura"] },
+      "molhada":   { rot: "área molhada · cerâmica / PVA", dentro: MOLH, fora: INT },
+      "molhada-imper": { rot: "área molhada · impermeabilização + cerâmica / PVA", dentro: ["chapisco", "emboco", "imper_polimerica", "ceramica"], fora: INT,
+                         nota: "Box e parede do chuveiro: argamassa polimérica sobre o emboço, por baixo da cerâmica." },
+      "molhada-porcelanato": { rot: "área molhada · porcelanato / PVA", dentro: ["chapisco", "emboco", "porcelanato"], fora: INT },
+      "aparente":  { rot: "aparente nas duas faces (hidrofugante)", dentro: ["hidrofugante"], fora: ["hidrofugante"] },
+      "aparente-int": { rot: "aparente por fora / interna PVA", dentro: INT, fora: ["hidrofugante"] },
+      "aparente-nu": { rot: "aparente", dentro: [], fora: [] },
+      "gs-pva":    { rot: "pintura direta nas duas faces", dentro: ["pintura_latex"], fora: ["pintura_latex"], interna: true, nota: "Bloco de gesso: só em área seca interna; a pintura vai direto sobre a peça (com selador)." },
+      "gs-ceramica": { rot: "cerâmica numa face / pintura", dentro: ["ceramica_seca"], fora: ["pintura_latex"], interna: true, nota: "Cerâmica sobre bloco de gesso só com o bloco hidrofugado e fora do box — conferir o fabricante." },
       "crua":      { rot: "crua (sem revestimento)", dentro: [], fora: [] }
     };
-    var MATRIZ = [
-      ["cer_8f_9", "Tijolo baiano 8 furos 9×19×19", "vedacao"], ["cer_8f_9_29", "Cerâmico 8 furos 9×19×29", "vedacao"], ["cer_6f_9", "Cerâmico 6 furos 9×14×19", "vedacao"],
-      ["cer_9f_11", "Cerâmico 9 furos 11,5×14×24", "vedacao"], ["cer_9f_14", "Cerâmico 9 furos 14×19×29", "vedacao"], ["cer_9f_19", "Cerâmico 9 furos 19×19×29", "vedacao"],
-      ["cer_est_14", "Cerâmico estrutural 14×19×29", "estrutural"], ["cer_est_14_39", "Cerâmico estrutural 14×19×39", "estrutural"],
-      ["bloco_concreto_9", "Bloco de concreto 9×19×39", "vedacao"], ["bloco_concreto_14", "Bloco de concreto 14×19×39", "vedacao"], ["bloco_concreto_19", "Bloco de concreto 19×19×39", "vedacao"],
-      ["tijolo_macico_10", "Tijolo maciço ½ vez (10 cm)", "vedacao"], ["tijolo_macico_20", "Tijolo maciço 1 vez (20 cm)", "vedacao"],
-      ["celular_10", "Concreto celular 10×30×60", "vedacao"], ["celular_15", "Concreto celular 15×30×60", "vedacao"], ["celular_20", "Concreto celular 20×30×60", "vedacao"]
-    ];
-    MATRIZ.forEach(function (m) {
-      Object.keys(ACAB).forEach(function (a) {
-        var id = "alv-" + m[0] + "-" + a; if (T[id]) return;
-        var ac = ACAB[a];
-        /* concreto celular: sem chapisco por cima do bloco? a prática do fabricante é argamassa própria — mantida a receita de obra corrente */
-        T[id] = { rotulo: m[1] + " · " + ac.rot, funcao: m[2], nucleo: m[0], dentro: ac.dentro, fora: ac.fora, matriz: true, nota: "" };
-      });
-    });
+    var CORRENTE = ["int-pva", "int-textura", "int-gesso", "int-ceramica", "fachada", "fachada-textura", "fachada-ceramica", "fachada-pastilha", "fachada-porcelanato",
+                    "fachada-ventilada", "fachada-isolamento", "molhada", "molhada-imper", "molhada-porcelanato", "crua"];
+    function acabamentosDe(n, g) {
+      if (g === "vidro" || /^cobogo/.test(g || "")) return ["aparente-nu"];
+      if (g === "gesso") return ["gs-pva", "gs-ceramica", "crua"];
+      if (n.aparente) return ["aparente", "aparente-int"];
+      if (g === "tijolo_macico" || g === "solo_cimento") return CORRENTE.concat(["aparente", "aparente-int"]);
+      return CORRENTE;
+    }
+    /* os rótulos e a função dos que já estavam na matriz ficam como eram (os ids "alv-<núcleo>-<acabamento>" das obras salvas não mudam) */
+    var ROT = { cer_8f_9: ["Tijolo baiano 8 furos 9×19×19", "vedacao"], cer_8f_9_29: ["Cerâmico 8 furos 9×19×29", "vedacao"], cer_6f_9: ["Cerâmico 6 furos 9×14×19", "vedacao"],
+                cer_9f_11: ["Cerâmico 9 furos 11,5×14×24", "vedacao"], cer_9f_14: ["Cerâmico 9 furos 14×19×29", "vedacao"], cer_9f_19: ["Cerâmico 9 furos 19×19×29", "vedacao"],
+                cer_est_14: ["Cerâmico estrutural 14×19×29", "estrutural"], cer_est_14_39: ["Cerâmico estrutural 14×19×39", "estrutural"],
+                bloco_concreto_9: ["Bloco de concreto 9×19×39", "vedacao"], bloco_concreto_14: ["Bloco de concreto 14×19×39", "vedacao"], bloco_concreto_19: ["Bloco de concreto 19×19×39", "vedacao"],
+                tijolo_macico_10: ["Tijolo maciço ½ vez (10 cm)", "vedacao"], tijolo_macico_20: ["Tijolo maciço 1 vez (20 cm)", "vedacao"],
+                celular_10: ["Concreto celular 10×30×60", "vedacao"], celular_15: ["Concreto celular 15×30×60", "vedacao"], celular_20: ["Concreto celular 20×30×60", "vedacao"],
+                solo_cimento_15: ["Tijolo de solo-cimento 7×15×30 (ecológico)", "vedacao"], bloco_vidro_8: ["Bloco de vidro canelado 8×19×19", "vedacao"] };
+    /* núcleos que são duplicata antiga de outro (mesma família) — ficam com os tipos de sempre e fora da matriz */
+    var FORA = { bloco_ceramico_14: 1, bloco_ceramico_9: 1 };
+    /* os dois "aparente" antigos (sem camada nenhuma) mantêm o id e o conteúdo: entram ANTES da matriz, que pula id que já existe */
     T["alv-solo_cimento_15-aparente"] = { rotulo: "Tijolo de solo-cimento 15 · aparente (sem revestimento)", funcao: "vedacao", nucleo: "solo_cimento_15", dentro: [], fora: [], matriz: true, nota: "O ecológico fica aparente: verniz ou resina por fora." };
     T["alv-bloco_vidro_8-aparente"] = { rotulo: "Bloco de vidro 19×19×8 · aparente", funcao: "vedacao", nucleo: "bloco_vidro_8", dentro: [], fora: [], matriz: true, nota: "" };
+    Object.keys(N).forEach(function (k) {
+      var n = N[k]; if (n.tipo !== "bloco" || n.modulo || FORA[k]) return;
+      var g = grupoDe(n), r = ROT[k], nome = r ? r[0] : n.rotulo;
+      var F = n.alv && AU && AU.FAMILIAS[n.alv], funcao = r ? r[1] : (F ? F.funcao : "vedacao");
+      acabamentosDe(n, g).forEach(function (a) {
+        var ac = ACAB[a];
+        /* compatibilidade: solo-cimento e vidro já tinham o tipo "-aparente" (sem revestimento) */
+        var id = "alv-" + k + "-" + (a === "aparente-nu" ? "aparente" : a);
+        if (T[id]) return;
+        T[id] = { rotulo: nome + " · " + ac.rot, funcao: funcao, nucleo: k, dentro: ac.dentro, fora: ac.fora, matriz: true, nota: ac.nota || "", grupoLista: nome, interna: !!ac.interna };
+      });
+    });
+
+    /* ---- parede de concreto moldada in loco (NBR 16055): o acabamento vai direto no concreto (estucamento), sem chapisco nem emboço ---- */
+    ["concreto_10", "concreto_12", "concreto_armado_15"].forEach(function (k) {
+      var nome = N[k].rotulo, cm = N[k].e / 10;
+      T["pc-" + cm + "-int"] = { rotulo: nome + " · interna (estucamento + PVA)", funcao: "estrutural", interna: true, nucleo: k, dentro: ["estucamento", "pintura_latex"], fora: ["estucamento", "pintura_latex"], grupoLista: nome,
+                                 nota: "Sistema de paredes de concreto: o acabamento vai direto sobre o concreto, depois do estucamento." };
+      T["pc-" + cm + "-fachada"] = { rotulo: nome + " · fachada (estucamento + textura) / interna PVA", funcao: "estrutural", nucleo: k, dentro: ["estucamento", "pintura_latex"], fora: ["estucamento", "textura"], grupoLista: nome, nota: "" };
+      T["pc-" + cm + "-molhada"] = { rotulo: nome + " · área molhada (cerâmica colada) / PVA", funcao: "estrutural", nucleo: k, dentro: ["ceramica"], fora: ["estucamento", "pintura_latex"], grupoLista: nome,
+                                     nota: "Cerâmica com argamassa colante direto no concreto (superfície limpa e regularizada)." };
+      T["pc-" + cm + "-aparente"] = { rotulo: nome + " · aparente", funcao: "estrutural", nucleo: k, dentro: [], fora: [], grupoLista: nome, nota: "" };
+    });
+    /* ---- divisórias de escritório ---- */
+    T["div-mso-35"] = { rotulo: "Divisória cega · painel MSO/colmeia 35 mm", funcao: "vedacao", nucleo: "div_mso_35", dentro: [], fora: [], grupoLista: "Divisória de escritório", nota: "SINAPI 102448. Desmontável, perfis de aço pintado." };
+    T["div-pvc-35"] = { rotulo: "Divisória cega · painel de PVC 35 mm", funcao: "vedacao", nucleo: "div_pvc_35", dentro: [], fora: [], grupoLista: "Divisória de escritório", nota: "SINAPI 102248." };
+    /* ---- drywall que faltava: shaft (chapa numa face só), revestimento sobre alvenaria, divisória leve molhada ---- */
+    ts("dw-shaft-70-2rf", "Drywall shaft 70 · 2 RF numa face só (shaft de instalações)", "dw_70", ["chapa_rf_125", "chapa_rf_125", "pintura_latex"], [], { espac: 0.6 },
+       "Fechamento de shaft montado pelo lado de fora: as chapas só numa face. O tempo de resistência ao fogo é o do sistema do fabricante — conferir.");
+    ts("dw-revest-48-st", "Drywall de revestimento 48 · ST numa face (contraparede)", "dw_48", ["chapa_st_125", "pintura_latex"], [], { espac: 0.6 },
+       "Encostada na alvenaria ou no concreto existente, para passar instalação ou corrigir prumo; a outra face fica contra a parede.");
+    ts("dw-revest-48-ru", "Drywall de revestimento 48 · RU + cerâmica numa face (contraparede molhada)", "dw_48", ["chapa_ru_125", "ceramica_seca"], [], { espac: 0.4 },
+       "Contraparede do banheiro (passa a tubulação). Chapa RU com montante a 400 mm.");
+    ts("dw-73-48-ru-molhada", "Drywall 73/48 · RU + cerâmica (área molhada) / ST", "dw_48", ST, ["chapa_ru_125", "ceramica_seca"], { espac: 0.4 }, "Divisória leve de banheiro, pé-direito até 2,50 m.");
+    ts("dw-95-70-rf-la", "Drywall 95/70 · RF + RF + lã (fogo e acústica)", "dw_70", ["chapa_rf_125", "pintura_latex"], ["chapa_rf_125", "pintura_latex"], { espac: 0.6, la: "lv50" }, "Corredor de rota de fuga, sala técnica.");
+    /* grupo da lista (o seletor junta por ele) dos tipos que não vieram da matriz */
+    Object.keys(T).forEach(function (id) {
+      var t = T[id]; if (t.grupoLista) return;
+      var n = N[t.nucleo] || {};
+      t.grupoLista = n.tipo === "seco" ? (/^sf/.test(t.nucleo) ? "Steel frame" : "Drywall") : n.tipo === "woodframe" ? "Wood frame" : n.tipo === "blocok" ? "Blocok" :
+                     n.tipo === "painel" ? "Painel" : n.tipo === "concreto" ? (n.rotulo || "Concreto") : (ROT[t.nucleo] ? ROT[t.nucleo][0] : (n.rotulo || "Outros"));
+    });
   })();
 
   global.AlvTipos = AlvTipos;

@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.473",
+versao: "1.2.474",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -92873,6 +92873,386 @@ global.ParedeSeca = ParedeSeca;
 if (typeof module !== "undefined" && module.exports) module.exports = ParedeSeca;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/alvunidades.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) {
+if (global[nome]) return global[nome];
+if (typeof require === "function") { try { return require(arq); } catch (e) {} }
+return null;
+}
+function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
+function r3(v) { return Math.round(v * 1000) / 1000; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+function BL() { return dep("Blocos", "./blocos.js"); }
+var JUNTA = 0.010;
+var FONTES = {
+SINAPI: { doc: "SINAPI — Caixa: insumos e composições MG 06/2026, não desonerado (base local data/sinapi-MG-2026-06.json e data/sinapi-MG-analitico.json)",
+url: "https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx" },
+NBR15270: { doc: "ABNT NBR 15270-1:2023 — Componentes cerâmicos — Blocos e tijolos para alvenaria — Parte 1: Requisitos (publicada em 14/12/2023, cancelou a 2017; valores conferidos no texto em 21/10/2026 — Tabela 2 paredes e resistência, Tabelas 3 e 4 dimensões nominais, itens 5.1 tolerâncias e 5.2 espessuras)",
+exemplarLicenciado: false,
+url: "https://www.normas.com.br/visualizar/abnt-nbr-nm/24627/abnt-nbr15270-1-componentes-ceramicos-blocos-e-tijolos-para-alvenaria-parte-1-requisitos",
+secundaria: { doc: "SUDECAP/PBH — Caderno de encargos cap. 7 (29/08/2024), Tabelas 2 e 4 (NBR 15270-1:2017, edição anterior — a primária 2023 já foi conferida)",
+url: "https://prefeitura.pbh.gov.br/sites/default/files/estrutura-de-governo/obras-e-infraestrutura/cap07-24-08-29_0.pdf" },
+nota: "a NBR 7170 (tijolo maciço) foi cancelada em 11/2017 e incorporada à 15270 (CBIC). 15270-1:2023, item 5.1: tolerância de largura, altura e comprimento VED/BFS ± 5,0 mm individual e ± 3,0 mm na média, EST ± 3,0 mm individual; itens 5.3 e 5.4: esquadro e planeza ≤ 3,0 mm" },
+NBR6136: { doc: "ABNT NBR 6136-1:2026 — Blocos vazados de concreto para alvenaria — Parte 1: Requisitos (1ª edição, 27/02/2026; cancela e substitui a NBR 6136:2016; a Parte 2 é de métodos de ensaio; valores conferidos no texto em 21/10/2026 — Tabela 1 classes, Tabela 2 dimensões nominais, Tabela 3 tolerâncias, Tabela 4 paredes, Tabela 6 resistência e pavimentos)",
+exemplarLicenciado: false,
+url: "https://normas.com.br/visualizar/abnt-nbr-nm/14326/abnt-nbr6136-1-blocos-vazados-de-concreto-para-alvenaria-parte-1-requisitos",
+secundaria: { doc: "SUDECAP/PBH cap. 7, Tabelas 3 e 6 (NBR 6136:2016, edição anterior — a primária 2026 já foi conferida)",
+url: "https://prefeitura.pbh.gov.br/sites/default/files/estrutura-de-governo/obras-e-infraestrutura/cap07-24-08-29_0.pdf" },
+nota: "classes (6136-1:2026, Tabela 1): A fbk ≥ 8,0 MPa; B 4,0 ≤ fbk ≤ 6,0 MPa (a Tabela 6 ainda subclassifica amostras B de 6 a 7,9 MPa — texto da norma, conferir); C fbk ≥ 3,0 MPa. Tolerâncias (Tabela 3): largura ± 2,0 mm, altura e comprimento ± 3,0 mm, espessura de parede − 1,0 mm" },
+NBR16868: { doc: "ABNT NBR 16868-1:2020 — Alvenaria estrutural — Parte 1: Projeto (substitui NBR 15961 e NBR 15812)", url: "https://www.abntcatalogo.com.br/" },
+NBR8545: { doc: "ABNT NBR 8545:1984 — Execução de alvenaria sem função estrutural de tijolos e blocos cerâmicos — verga/contraverga 20 cm de cada lado (via js/alvenaria.js)", url: "https://www.abntcatalogo.com.br/" },
+BLOCOS_JS: { doc: "js/blocos.js — família e peso de referência do bloco de concreto (compilação de 6 fabricantes: Tatu, Pavibloco, JB, Original, ArtBlocos, Portital; regra R1–R5 no cabeçalho)", url: null }
+};
+var PAREDE = {
+ceramico_vedacao: { ext: 0.007, septo: 0.006, fonte: "NBR 15270-1:2023 Tabela 2 — parede externa ≥ 7 mm (VED15, vazados horizontais; VED40 e EST de vazados verticais: externa ≥ 7 e interna ≥ 6 mm). Septo de 6 mm: a norma vigente NÃO traz mínimo de septo para o VED15 (só a soma das paredes de um corte ≥ 20 mm, item 5.2) — 6 mm é o padrão de geometria, conferir a ficha do fornecedor" },
+ceramico_estrutural: { ext: 0.0121, septo: 0.0127, fonte: "FAD 003 (PBQP-H) Tabela 1 — 14×19×29 medido: paredes 12,1 mm, septos 12,7 mm (NBR 15270-1:2023 Tabela 2, EST de vazados verticais: externa ≥ 7 e interna ≥ 6 mm nas classes EST40 a EST80; ≥ 8 e ≥ 7 mm de EST100 a EST140 — leitura do texto extraído da tabela, conferir)" },
+concreto_AB: { ext: 0.025, septo: 0.025, fonte: "NBR 6136-1:2026 Tabela 4 — classes A e B, 140 × 390 e 140 × 290: parede longitudinal e transversal ≥ 25 mm (o mesmo mínimo que o js/blocos.js usa na regra R3b)" },
+concreto_M20: { ext: 0.032, septo: 0.025, fonte: "NBR 6136-1:2026 Tabela 4 — classes A e B, 190 × 390: parede longitudinal ≥ 32 mm, transversal ≥ 25 mm" },
+concreto_C: { ext: 0.018, septo: 0.018, fonte: "NBR 6136-1:2026 Tabela 4 — classe C (vedação) de 90 a 190 mm de largura: paredes ≥ 18 mm (a de 65 mm pede 15 mm)" }
+};
+function U(o) { return o; }
+var UNIDADES = [
+U({ id: "cv-4f-9x9x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 4 furos 9×9×19", l: 0.09, a: 0.09, c: 0.19, furos: { eixo: "x", nz: 2, ny: 2 }, parede: "ceramico_vedacao", sinapi: "7270" }),
+U({ id: "cv-6f-9x14x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×14×19 (em pé)", l: 0.09, a: 0.14, c: 0.19, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "7267" }),
+U({ id: "cv-6f-14x9x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×14×19 deitado (parede de 14)", l: 0.14, a: 0.09, c: 0.19, furos: { eixo: "x", nz: 3, ny: 2 }, parede: "ceramico_vedacao", sinapi: "7267", deitado: "cv-6f-9x14x19" }),
+U({ id: "cv-6f-9x14x24", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×14×24", l: 0.09, a: 0.14, c: 0.24, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44458" }),
+U({ id: "cv-6f-9x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×19×39", l: 0.09, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44457" }),
+U({ id: "cv-6f-11x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 11,5×19×29", l: 0.115, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44460", massa: { kg: 3.61, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "11,5×19×29 = 3,61 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
+U({ id: "cv-6f-11x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 11,5×19×39", l: 0.115, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44461" }),
+U({ id: "cv-8f-9x19x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 8 furos 9×19×19 (tijolo baiano)", l: 0.09, a: 0.19, c: 0.19, furos: { eixo: "x", nz: 2, ny: 4 }, sinapi: "7271", massa: { kg: 2.05, fonte: "FAD 47 (PBQP-H/IPT) Tabela 1 — massa seca 2.049 g", metodo: "publicado" }, parede: { ext: 0.006, septo: 0.006, fonte: "FAD 47 Tabela 1 — paredes 6 mm, septos 6 mm (amostra medida 88×187×189 mm; a parede externa de 6 mm fica ABAIXO do mínimo de 7 mm da NBR 15270-1:2023 Tabela 2 — conferir a ficha atual do fornecedor)" }, fontes: [{ doc: "FAD 47 — bloco cerâmico de vedação 9×19×19 (PBQP-H, ensaio IPT)", item: "Tabela 1 e Figura 1 (2 × 4 furos horizontais)", url: "https://pbqp-h.mdr.gov.br/wp-content/uploads/2021/09/FAD-47.pdf" }, { doc: "Cerâmica Auxiliadora — blocos de vedação", item: "9×19×19 = 1,85 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
+U({ id: "cv-8f-9x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 8 furos 9×19×29", l: 0.09, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 2, ny: 4 }, parede: "ceramico_vedacao", sinapi: "7268", massa: { kg: 2.82, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "9×19×29 = 2,82 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
+U({ id: "cv-8f-11x19x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 11,5×19×19 (furos na horizontal)", l: 0.115, a: 0.19, c: 0.19, furos: { eixo: "x", nz: 2, ny: 4 }, parede: "ceramico_vedacao", sinapi: "38783",
+conferir: ["o insumo SINAPI 38783 não diz o número de furos: a grade 2×4 (8 furos) é a do 8 furos de 9 cm — conferir a ficha do fornecedor"] }),
+U({ id: "cv-9f-11x14x24", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 11,5×14×24", l: 0.115, a: 0.14, c: 0.24, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44459", massa: { kg: 2.20, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "11,5×14×24 = 2,20 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
+U({ id: "cv-9f-14x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 14×19×29", l: 0.14, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44462", massa: { kg: 4.39, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "14×19×29 = 4,39 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
+U({ id: "cv-9f-14x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 14×19×39", l: 0.14, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44463" }),
+U({ id: "cv-9f-19x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 19×19×29", l: 0.19, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44464" }),
+U({ id: "cv-9f-19x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 19×19×39", l: 0.19, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44465" }),
+U({ id: "cvv-9x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 9×19×39 (furos na vertical)", l: 0.09, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 2, nx: 4 }, parede: "ceramico_vedacao", sinapi: "37592",
+conferir: ["SINAPI não diz o número de furos: grade 2×4 representativa — conferir a ficha"] }),
+U({ id: "cvv-14x19x29", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 14×19×29 (furos na vertical)", l: 0.14, a: 0.19, c: 0.29, furos: { eixo: "y", nz: 2, nx: 3 }, parede: "ceramico_vedacao", sinapi: "44468",
+conferir: ["SINAPI não diz o número de furos: grade 2×3 representativa — conferir a ficha"] }),
+U({ id: "cvv-14x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 14×19×39 (furos na vertical)", l: 0.14, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 2, nx: 4 }, parede: "ceramico_vedacao", sinapi: "37593",
+conferir: ["SINAPI não diz o número de furos: grade 2×4 representativa — conferir a ficha"] }),
+U({ id: "ce-14x19x29", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, furos: { eixo: "y", nz: 1, nx: 2 }, parede: "ceramico_estrutural", sinapi: "34586", papel: "inteiro", familia: "ce-29", massa: { kg: 6.30, fonte: "Pauluzzi — bloco estrutural 14 cm 7 MPa", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "6,30 kg; 16,70 peças/m²", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }, { doc: "FAD 003 — bloco cerâmico estrutural 14×19×29 (PBQP-H)", item: "Tabela 1: paredes 12,1 mm, septos 12,7 mm", url: "https://pbqp-h.mdr.gov.br/wp-content/uploads/2021/09/FAD003-bloco-cer%C3%A2mico-estrutural-14x19x29-com-argamassa_18-12-vlimpa.pdf" }] }),
+U({ id: "ce-14x19x14", grupo: "ceramico_estrutural", nome: "Meio bloco cerâmico estrutural 14×19×14", l: 0.14, a: 0.19, c: 0.14, furos: { eixo: "y", nz: 1, nx: 1 }, parede: "ceramico_estrutural", sinapi: "34788", papel: "meio", familia: "ce-29", massa: { kg: 3.20, fonte: "Pauluzzi — complementares", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "meio 14×19×14 = 3,20 kg", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }] }),
+U({ id: "ce-14x19x44", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural de amarração 14×19×44", l: 0.14, a: 0.19, c: 0.44, furos: { eixo: "y", nz: 1, nx: 3 }, parede: "ceramico_estrutural", sinapi: null, papel: "amarracao-t", familia: "ce-29",
+conferir: ["sem insumo SINAPI: a peça de 44 (bloco e meio) é de catálogo de fabricante — conferir a ficha"], massa: { kg: 9.60, fonte: "Pauluzzi — complementares", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "bloco e meio 14×19×44 = 9,60 kg", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }] }),
+U({ id: "ce-can-14x19x29", grupo: "ceramico_estrutural", nome: "Canaleta cerâmica estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "34649", papel: "canaleta-u", familia: "ce-29", massa: { kg: 5.20, fonte: "Pauluzzi — canaleta (sem função estrutural, segundo a ficha)", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "canaleta U 14×19×29 = 5,20 kg", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }] }),
+U({ id: "ce-14x19x39", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 1, nx: 2 }, parede: "ceramico_estrutural", sinapi: "34588", papel: "inteiro", familia: "ce-39", fontes: [{ doc: "Cerâmica City — família 14", item: "14×19×39 EST 100 e 120; canaleta 14×19×39; canaleta J", url: "https://www.ceramicacity.com.br/familia14" }] }),
+U({ id: "ce-14x19x19", grupo: "ceramico_estrutural", nome: "Meio bloco cerâmico estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, furos: { eixo: "y", nz: 1, nx: 1 }, parede: "ceramico_estrutural", sinapi: "34781", papel: "meio", familia: "ce-39" }),
+U({ id: "ce-14x19x34", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural de amarração 14×19×34", l: 0.14, a: 0.19, c: 0.34, furos: { eixo: "y", nz: 1, nx: 2 }, parede: "ceramico_estrutural", sinapi: "38603", papel: "amarracao-l", familia: "ce-39" }),
+U({ id: "ce-can-14x19x39", grupo: "ceramico_estrutural", nome: "Canaleta cerâmica estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "34655", papel: "canaleta-u", familia: "ce-39" }),
+U({ id: "ce-can-14x19x19", grupo: "ceramico_estrutural", nome: "Meia canaleta cerâmica estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "38548", papel: "meia-canaleta", familia: "ce-39" }),
+U({ id: "tm-5x10x20", grupo: "tijolo_macico", nome: "Tijolo cerâmico maciço comum 5×10×20", l: 0.10, a: 0.05, c: 0.20, furos: null, parede: null, sinapi: "7258",
+nota: "SINAPI escreve 5 X 10 X 20 (L X A X C) e a composição 101159 diz ESPESSURA 10 CM: o tijolo vai deitado, 5 cm é a altura da fiada" }),
+U({ id: "tm-ap-6x12x24", grupo: "tijolo_macico", nome: "Tijolo cerâmico maciço aparente 6×12×24", l: 0.12, a: 0.06, c: 0.24, furos: null, parede: null, sinapi: "7260" }),
+U({ id: "tm-ap2f-6x10x20", grupo: "tijolo_macico", nome: "Tijolo maciço aparente 2 furos 6,5×10×20", l: 0.10, a: 0.065, c: 0.20, furos: { eixo: "y", nz: 1, nx: 2, d: 0.025 }, parede: null, sinapi: "7256" }),
+U({ id: "tl-21f-5x11x23", grupo: "tijolo_macico", nome: "Tijolinho laminado 21 furos 5,5×11×23 (aparente)", l: 0.11, a: 0.055, c: 0.23, furos: { eixo: "y", nz: 3, nx: 7, d: 0.012 }, parede: null, sinapi: "34401",
+nota: "os 21 furos são verticais (atravessam a face de assentamento): somem na junta, a face aparente é cheia", massa: { kg: 1.98, fonte: "Cerâmica Braúnas — bloco laminado (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Braúnas — bloco laminado", item: "5,5×11×23 = 1,98 kg; 75 peças/m²", url: "https://www.aecweb.com.br/produto/bloco-laminado/42314" }] }),
+U({ id: "bc-ved-9x19x39", grupo: "concreto", nome: "Bloco de concreto de vedação 9×19×39 (classe C)", l: 0.09, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "650", papel: "inteiro", familia: "bc-M10-ved", massa: { kg: 7.80, fonte: "Bloco Morumbi — blocos 9 (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "vedação 7,8 kg", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] }),
+U({ id: "bc-ved-9x19x19", grupo: "concreto", nome: "Meio bloco de concreto de vedação 9×19×19", l: 0.09, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_C", sinapi: "34764", papel: "meio", familia: "bc-M10-ved", massa: { kg: 4.60, fonte: "Bloco Morumbi — blocos 9 (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "meio 9×19×19 = 4,6 kg", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] }),
+U({ id: "bc-ved-can-9x19x19", grupo: "concreto", nome: "Canaleta de concreto 9×19×19 (classe C)", l: 0.09, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_C", sinapi: "658", papel: "meia-canaleta", familia: "bc-M10-ved" }),
+U({ id: "bc-ved-14x19x39", grupo: "concreto", nome: "Bloco de concreto de vedação 14×19×39 (classe C)", l: 0.14, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "651", papel: "inteiro", familia: "bc-M15-ved", massa: { kg: 9.70, fonte: "Bloco Morumbi — blocos 14 (vedação vazado)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 14", item: "vedação vazado 9,7 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
+U({ id: "bc-ved-14x19x19", grupo: "concreto", nome: "Meio bloco de concreto de vedação 14×19×19", l: 0.14, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_C", sinapi: "34774", papel: "meio", familia: "bc-M15-ved", massa: { kg: 4.20, fonte: "Bloco Morumbi — blocos 14 (meio vedação)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 14", item: "meio vedação 4,2 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
+U({ id: "bc-ved-can-14x19x19", grupo: "concreto", nome: "Canaleta de concreto 14×19×19 (classe C)", l: 0.14, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_C", sinapi: "659", papel: "meia-canaleta", familia: "bc-M15-ved" }),
+U({ id: "bc-ved-19x19x39", grupo: "concreto", nome: "Bloco de concreto de vedação 19×19×39 (classe C)", l: 0.19, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "654", papel: "inteiro", familia: "bc-M20-ved", massa: { kg: 11.60, fonte: "Bloco Morumbi — blocos 19 (vedação vazado)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 19", item: "vazado 11,6 kg", url: "https://www.aecweb.com.br/produto/blocos-19/49116" }] }),
+U({ id: "bc-ved-19x19x19", grupo: "concreto", nome: "Meio bloco de concreto de vedação 19×19×19", l: 0.19, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_C", sinapi: "34771", papel: "meio", familia: "bc-M20-ved" }),
+U({ id: "bc-ved-can-19x19x19", grupo: "concreto", nome: "Canaleta de concreto 19×19×19 (classe C)", l: 0.19, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_C", sinapi: "660", papel: "meia-canaleta", familia: "bc-M20-ved" }),
+U({ id: "bc-14x19x39", grupo: "concreto", nome: "Bloco de concreto estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_AB", sinapi: "25070", papel: "inteiro", familia: "bc-M15-39", blocos: "39-inteiro", fontes: [{ doc: "Tatu — FT-ENG-05 Linha de blocos", item: "desenho: 2 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }, { doc: "Bloco Morumbi — blocos 14", item: "estrutural 11,6 kg (o padrão é o do js/blocos.js)", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
+U({ id: "bc-14x19x19", grupo: "concreto", nome: "Meio bloco de concreto estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_AB", sinapi: "38589", papel: "meio", familia: "bc-M15-39", blocos: "39-meio", fontes: [{ doc: "Tatu — FT-ENG-05", item: "meio bloco: 1 alvéolo", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }, { doc: "Bloco Morumbi — blocos 14", item: "meio estrutural 5,9 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
+U({ id: "bc-14x19x34", grupo: "concreto", nome: "Bloco de amarração L 14×19×34", l: 0.14, a: 0.19, c: 0.34, alveolos: 2, parede: "concreto_AB", sinapi: "38591", papel: "amarracao-l", familia: "bc-M15-39", blocos: "39-amarr-l", fontes: [{ doc: "Tatu — FT-ENG-05", item: "14×34: 2 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }] }),
+U({ id: "bc-14x19x54", grupo: "concreto", nome: "Bloco de amarração T 14×19×54", l: 0.14, a: 0.19, c: 0.54, alveolos: 3, parede: "concreto_AB", sinapi: null, papel: "amarracao-t", familia: "bc-M15-39", blocos: "39-amarr-t",
+conferir: ["sem insumo SINAPI do 54: a composição 89470 conta o 34 e o meio bloco; o 54 é peça de fabricante (peso em js/blocos.js)"], fontes: [{ doc: "Tatu — FT-ENG-05", item: "54: 3 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }, { doc: "JB Blocos — família 14 classe A", item: "14×19×54 = 17 kg", url: "https://www.aecweb.com.br/produto/bloco-de-concreto-estrutural-familia-14-classe-a/47166" }] }),
+U({ id: "bc-can-14x19x39", grupo: "concreto", nome: "Canaleta U estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, canaleta: "U", parede: "concreto_AB", sinapi: "38597", papel: "canaleta-u", familia: "bc-M15-39", blocos: "39-can-u", fontes: [{ doc: "Bloco Morumbi — blocos 14", item: "canaleta 10,3 kg; meia 5,5 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
+U({ id: "bc-can-14x19x19", grupo: "concreto", nome: "Meia canaleta U estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_AB", sinapi: "38595", papel: "meia-canaleta", familia: "bc-M15-39", blocos: "39-can-u-meia" }),
+U({ id: "bc-canj-14x19x39", grupo: "concreto", nome: "Canaleta J 14×19×39 (borda de laje)", l: 0.14, a: 0.19, c: 0.39, canaleta: "J", parede: "concreto_AB", sinapi: null, papel: "canaleta-j", familia: "bc-M15-39", blocos: "39-can-j",
+conferir: ["sem insumo SINAPI da canaleta J — peça de fabricante (peso em js/blocos.js)"] }),
+U({ id: "bc-14x19x09", grupo: "concreto", nome: "Compensador 14×19×9", l: 0.14, a: 0.19, c: 0.09, alveolos: 1, parede: "concreto_AB", sinapi: null, papel: "compensador", familia: "bc-M15-39", blocos: "39-comp-9" }),
+U({ id: "bc-14x19x04", grupo: "concreto", nome: "Compensador 14×19×4 (maciço)", l: 0.14, a: 0.19, c: 0.04, alveolos: 0, parede: "concreto_AB", sinapi: null, papel: "compensador", familia: "bc-M15-39", blocos: "39-comp-4" }),
+U({ id: "bc-14x19x29", grupo: "concreto", nome: "Bloco de concreto estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, alveolos: 2, parede: "concreto_AB", sinapi: "38590", papel: "inteiro", familia: "bc-M15-29", blocos: "29-inteiro", fontes: [{ doc: "JB Blocos — família 14 classe A", item: "14×19×29 = 10 kg", url: "https://www.aecweb.com.br/produto/bloco-de-concreto-estrutural-familia-14-classe-a/47166" }] }),
+U({ id: "bc-14x19x14", grupo: "concreto", nome: "Meio bloco de concreto estrutural 14×19×14", l: 0.14, a: 0.19, c: 0.14, alveolos: 1, parede: "concreto_AB", sinapi: "38588", papel: "meio", familia: "bc-M15-29", blocos: "29-meio" }),
+U({ id: "bc-14x19x44", grupo: "concreto", nome: "Bloco e meio (amarração T) 14×19×44", l: 0.14, a: 0.19, c: 0.44, alveolos: 3, parede: "concreto_AB", sinapi: null, papel: "amarracao-t", familia: "bc-M15-29", blocos: "29-amarr-t", fontes: [{ doc: "Tatu — FT-ENG-05", item: "44: 3 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }] }),
+U({ id: "bc-can-14x19x29", grupo: "concreto", nome: "Canaleta U estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, canaleta: "U", parede: "concreto_AB", sinapi: "38596", papel: "canaleta-u", familia: "bc-M15-29", blocos: "29-can-u" }),
+U({ id: "bc-can-14x19x14", grupo: "concreto", nome: "Meia canaleta U 14×19×14", l: 0.14, a: 0.19, c: 0.14, canaleta: "U", parede: "concreto_AB", sinapi: null, papel: "meia-canaleta", familia: "bc-M15-29", blocos: "29-can-u-meia" }),
+U({ id: "bc-19x19x39", grupo: "concreto", nome: "Bloco de concreto estrutural 19×19×39", l: 0.19, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_M20", sinapi: "25067", papel: "inteiro", familia: "bc-M20-39", blocos: "39x19-inteiro", fontes: [{ doc: "Bloco Morumbi — blocos 19", item: "estrutural 14,8 kg; canaleta 16; meio 8", url: "https://www.aecweb.com.br/produto/blocos-19/49116" }] }),
+U({ id: "bc-19x19x19", grupo: "concreto", nome: "Meio bloco de concreto estrutural 19×19×19", l: 0.19, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_M20", sinapi: null, papel: "meio", familia: "bc-M20-39", blocos: "39x19-meio",
+conferir: ["SINAPI MG 06/2026 só tem o meio bloco 19×19×19 de VEDAÇÃO (34771); o estrutural é de fabricante"] }),
+U({ id: "bc-can-19x19x39", grupo: "concreto", nome: "Canaleta U estrutural 19×19×39", l: 0.19, a: 0.19, c: 0.39, canaleta: "U", parede: "concreto_M20", sinapi: null, papel: "canaleta-u", familia: "bc-M20-39", blocos: "39x19-can-u" }),
+U({ id: "bc-can-19x19x19", grupo: "concreto", nome: "Meia canaleta U 19×19×19", l: 0.19, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_M20", sinapi: "660", papel: "meia-canaleta", familia: "bc-M20-39", blocos: "39x19-can-u-meia" }),
+U({ id: "bc-19x19x09", grupo: "concreto", nome: "Compensador 19×19×9", l: 0.19, a: 0.19, c: 0.09, alveolos: 1, parede: "concreto_M20", sinapi: null, papel: "compensador", familia: "bc-M20-39", blocos: "39x19-comp-9" }),
+U({ id: "bc-19x19x04", grupo: "concreto", nome: "Compensador 19×19×4 (maciço)", l: 0.19, a: 0.19, c: 0.04, alveolos: 0, parede: "concreto_M20", sinapi: null, papel: "compensador", familia: "bc-M20-39", blocos: "39x19-comp-4" }),
+U({ id: "bc-9x19x39", grupo: "concreto", nome: "Bloco de concreto estrutural 9×19×39", l: 0.09, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "25071", papel: "inteiro", familia: "bc-M10-39",
+conferir: ["NBR 6136-1:2026 Tabelas 4 e 6: bloco de 90 mm só na classe C, até um pavimento — conferir a classe do fornecedor"], fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "9×19×39 7,8 kg; meio 4,6", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] }),
+U({ id: "cvv-11x19x29", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 11,5×19×29 (furos na vertical)", l: 0.115, a: 0.19, c: 0.29, furos: { eixo: "y", nz: 2, nx: 3 }, parede: "ceramico_vedacao", sinapi: "44466",
+conferir: ["SINAPI não diz o número de furos: grade 2×3 representativa — conferir a ficha"] }),
+U({ id: "cvv-11x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 11,5×19×39 (furos na vertical)", l: 0.115, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 2, nx: 4 }, parede: "ceramico_vedacao", sinapi: "44467",
+conferir: ["SINAPI não diz o número de furos: grade 2×4 representativa — conferir a ficha"] }),
+U({ id: "cvv-19x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 19×19×39 (furos na vertical)", l: 0.19, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 3, nx: 4 }, parede: "ceramico_vedacao", sinapi: "37594",
+conferir: ["SINAPI não diz o número de furos: grade 3×4 representativa — conferir a ficha"] }),
+U({ id: "bc-ved-14x19x29", grupo: "concreto", nome: "Bloco de concreto de vedação 14×19×29 (classe C)", l: 0.14, a: 0.19, c: 0.29, alveolos: 2, parede: "concreto_C", sinapi: "34592", papel: "inteiro", familia: "bc-M15-29-ved",
+conferir: ["sem meio bloco de vedação 14×19×14 na base MG 06/2026: a obra corta o inteiro"] }),
+U({ id: "cc-75x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 7,5×30×60", l: 0.075, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "41371", sinapiUn: "m²" }),
+U({ id: "cc-10x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 10×30×60", l: 0.10, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "674", sinapiUn: "m²" }),
+U({ id: "cc-125x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 12,5×30×60", l: 0.125, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "41372", sinapiUn: "m²" }),
+U({ id: "cc-15x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 15×30×60", l: 0.15, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "34600", sinapiUn: "m²" }),
+U({ id: "cc-20x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 20×30×60", l: 0.20, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "652", sinapiUn: "m²" }),
+U({ id: "gs-7x50x67", grupo: "gesso", nome: "Bloco de gesso vazado 7×50×66,6", l: 0.07, a: 0.50, c: 0.666, furos: null, parede: null, sinapi: null,
+fontes: [{ doc: "SINAPI composição 101157 — ALVENARIA DE VEDAÇÃO DE BLOCOS DE GESSO DE 7X50X66CM", item: "espessura 7 cm; insumo 34584 (vazado, por m², \"67 X 50\")", url: null }],
+conferir: ["o SINAPI diz 66 cm na composição e 67 no insumo (34584, vendido por m²): 666 mm = três peças em 2 m — conferir a ficha do fabricante",
+"peça VAZADA: os furos internos não aparecem na face e não são desenhados", "assenta com gesso cola (insumo 44324): a junta é fina — ajuste a junta na parede (o padrão do assentamento é 10 mm)"] }),
+U({ id: "gs-10x50x67", grupo: "gesso", nome: "Bloco de gesso maciço 10×50×66,6", l: 0.10, a: 0.50, c: 0.666, furos: null, parede: null, sinapi: null,
+fontes: [{ doc: "SINAPI composição 101158 — ALVENARIA DE VEDAÇÃO DE BLOCOS DE GESSO DE 10X50X66CM", item: "espessura 10 cm; insumo 34583 (compacto/maciço, por m², \"67 X 50\")", url: null }],
+conferir: ["o SINAPI diz 66 cm na composição e 67 no insumo (34583, vendido por m²): 666 mm = três peças em 2 m — conferir a ficha do fabricante",
+"assenta com gesso cola (insumo 44324): a junta é fina — ajuste a junta na parede (o padrão do assentamento é 10 mm)"] }),
+U({ id: "sc-15x7x30", grupo: "solo_cimento", nome: "Tijolo de solo-cimento 7×15×30 (ecológico)", l: 0.15, a: 0.07, c: 0.30, furos: null, parede: null, sinapi: null,
+fontes: [{ doc: "SINAPI composição 101160 — BLOCO DE SOLO-CIMENTO (TIJOLO ECOLÓGICO) DE 7X15X30CM (ESPESSURA 15CM)", item: "a espessura da parede é 15: a peça vai deitada, 7 cm é a altura da fiada", url: null }],
+conferir: ["o analítico da 101160 usa um tijolo de 25 × 12,5 × 7 (insumo sem preço em MG 06/2026) e cola PVA, não junta de 10 mm: a peça modelada é a da DESCRIÇÃO da composição (30 × 15 × 7) — conferir o fornecedor e ajustar a junta na parede (revisão 30/11)", "os furos do ecológico atravessam a face de assentamento (somem na junta) e não são desenhados"] }),
+U({ id: "bv-8x19x19", grupo: "vidro", nome: "Bloco de vidro canelado 8×19×19", l: 0.08, a: 0.19, c: 0.19, furos: null, parede: null, sinapi: null,
+fontes: [{ doc: "SINAPI composição 101164 — ALVENARIA DE VEDAÇÃO COM BLOCO DE VIDRO, TIPO CANELADO, DE 8X19X19CM", item: "medida da peça", url: null }],
+conferir: ["o insumo do bloco canelado é o 715 (UN, \"19 × 19 × 8\" na ordem A × C × E): fica citado aqui e não no campo sinapi porque a régua de medida do teste lê L × A × C (revisão 30/11)"] }),
+U({ id: "bv-6x20x20", grupo: "vidro", nome: "Bloco de vidro veneziana 6×20×20", l: 0.06, a: 0.20, c: 0.20, furos: null, parede: null, sinapi: null,
+fontes: [{ doc: "SINAPI composição 101163 — BLOCO DE VIDRO VAZADO, TIPO VENEZIANA, DE 6X20X20CM; insumo 718 (20 × 20 × 6, A × L × E)", item: "medida da peça", url: null }],
+conferir: ["o insumo 718 escreve A × L × E (20 × 20 × 6): a régua de medida do teste lê L × A × C, por isso a peça cita o insumo aqui e não no campo sinapi"] }),
+U({ id: "cob-cer-7x20x20", grupo: "cobogo_ceramico", nome: "Cobogó cerâmico 7×20×20", l: 0.07, a: 0.20, c: 0.20, furos: { eixo: "z", nx: 2, ny: 2, e: 0.012 }, vazado: true, parede: null, sinapi: null,
+fontes: [{ doc: "SINAPI composição 101162 — ELEMENTO VAZADO DE CERÂMICA (COBOGÓ) DE 7X20X20CM; insumo 7272 (7 A 9 X 20 X 20)", item: "medida da peça", url: null }],
+conferir: ["o desenho do vazado (2 × 2 aberturas, paredes de 12 mm) é REPRESENTATIVO: cada fabricante tem o seu — conferir o modelo escolhido"] }),
+U({ id: "cob-conc-7x50x50", grupo: "cobogo_concreto", nome: "Cobogó de concreto 7×50×50", l: 0.07, a: 0.50, c: 0.50, furos: { eixo: "z", nx: 4, ny: 4, e: 0.02 }, vazado: true, parede: null, sinapi: null,
+fontes: [{ doc: "SINAPI composição 101161 — ELEMENTO VAZADO DE CONCRETO (COBOGÓ) DE 7X50X50CM", item: "medida da peça", url: null }],
+conferir: ["o desenho do vazado (4 × 4 aberturas, paredes de 20 mm) é REPRESENTATIVO — conferir o modelo escolhido"] })
+];
+var FAMILIAS = {
+"cv-8f-9": { rotulo: "Cerâmico 8 furos 9×19×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-8f-9x19x19" }, comp: "103328", espCm: 10 },
+"cv-8f-9-29": { rotulo: "Cerâmico 8 furos 9×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-8f-9x19x29" }, comp: "103356", espCm: 10 },
+"cv-8f-11": { rotulo: "Cerâmico 11,5×19×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-8f-11x19x19" }, comp: "103330", espCm: 10 },
+"cv-6f-9": { rotulo: "Cerâmico 6 furos 9×14×19 em pé (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-9x14x19" }, comp: "103332", espCm: 10 },
+"cv-6f-9-deitado": { rotulo: "Cerâmico 6 furos 9×14×19 deitado — parede de 14 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-14x9x19" }, comp: "103334", espCm: 15 },
+"cv-6f-9-24": { rotulo: "Cerâmico 6 furos 9×14×24 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-9x14x24" }, comp: "103352", espCm: 10 },
+"cv-6f-11": { rotulo: "Cerâmico 6 furos 11,5×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-11x19x29" }, comp: "103358", espCm: 10 },
+"cv-9f-11": { rotulo: "Cerâmico 9 furos 11,5×14×24 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-11x14x24" }, comp: "103354", espCm: 10 },
+"cv-9f-14": { rotulo: "Cerâmico 9 furos 14×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-14x19x29" }, comp: "103360", espCm: 15 },
+"cv-9f-14-39": { rotulo: "Cerâmico 9 furos 14×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-14x19x39" }, comp: "103368", espCm: 15 },
+"cv-9f-19": { rotulo: "Cerâmico 9 furos 19×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-19x19x29" }, comp: "103362", espCm: 20 },
+"cv-4f-9": { rotulo: "Cerâmico 4 furos 9×9×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-4f-9x9x19" }, comp: "103350", espCm: 10 },
+"cvv-14": { rotulo: "Cerâmico de vedação 14×19×29 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-14x19x29" }, comp: "103346", espCm: 15 },
+"ce-29": { rotulo: "Cerâmico estrutural 14×19×29 (família 29)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x29", meio: "ce-14x19x14", "amarracao-t": "ce-14x19x44", "canaleta-u": "ce-can-14x19x29" }, comp: "89290", espCm: 15 },
+"ce-39": { rotulo: "Cerâmico estrutural 14×19×39 (família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x39", meio: "ce-14x19x19", "amarracao-l": "ce-14x19x34", "canaleta-u": "ce-can-14x19x39", "meia-canaleta": "ce-can-14x19x19" }, comp: "89282", espCm: 15 },
+"tm-10": { rotulo: "Tijolo maciço 5×10×20 (parede de 10)", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tm-5x10x20" }, comp: "101159", espCm: 10,
+conferir: ["a composição SINAPI 101159 conta 73,49 tijolos/m² — menos que a modulação de 1 cm de junta (79,37/m²): a premissa da Caixa é de junta mais grossa. O assentamento conta pela junta de 1 cm; o preço é o da composição"] },
+"tl-11": { rotulo: "Tijolinho laminado aparente 5,5×11×23", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tl-21f-5x11x23" }, comp: null, espCm: 10,
+conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria de tijolinho laminado: o insumo 34401 existe, a composição fica PENDENTE (escolha no Orçamento do modelo)"] },
+"tm-ap-12": { rotulo: "Tijolo maciço aparente 6×12×24", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tm-ap-6x12x24" }, comp: null, espCm: 10,
+conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria deste tijolo: composição PENDENTE"] },
+"bc-M10-ved": { rotulo: "Bloco de concreto 9×19×39 vedação (M10, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-9x19x39", meio: "bc-ved-9x19x19", "meia-canaleta": "bc-ved-can-9x19x19" }, comp: "103316", espCm: 10 },
+"bc-M15-ved": { rotulo: "Bloco de concreto 14×19×39 vedação (M15, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x39", meio: "bc-ved-14x19x19", "meia-canaleta": "bc-ved-can-14x19x19" }, comp: "103318", espCm: 15 },
+"bc-M20-ved": { rotulo: "Bloco de concreto 19×19×39 vedação (M20, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103320", espCm: 20 },
+"bc-M15-39": { rotulo: "Bloco de concreto estrutural 14×19×39 (M15, família 39)", funcao: "estrutural", grupo: "concreto", blocos: "39-14",
+pecas: { inteiro: "bc-14x19x39", meio: "bc-14x19x19", "amarracao-l": "bc-14x19x34", "amarracao-t": "bc-14x19x54", "canaleta-u": "bc-can-14x19x39", "meia-canaleta": "bc-can-14x19x19", "canaleta-j": "bc-canj-14x19x39", comp9: "bc-14x19x09", comp4: "bc-14x19x04" },
+comp: "89453", compPorClasse: { "4.5": "89453", "14": "89455" }, espCm: 15 },
+"bc-M15-29": { rotulo: "Bloco de concreto estrutural 14×19×29 (M15, família 29)", funcao: "estrutural", grupo: "concreto", blocos: "29",
+pecas: { inteiro: "bc-14x19x29", meio: "bc-14x19x14", "amarracao-t": "bc-14x19x44", "canaleta-u": "bc-can-14x19x29", "meia-canaleta": "bc-can-14x19x14" },
+comp: "89462", compPorClasse: { "4.5": "89462", "14": "89464" }, espCm: 15 },
+"bc-M20-39": { rotulo: "Bloco de concreto estrutural 19×19×39 (M20)", funcao: "estrutural", grupo: "concreto", blocos: "39-19",
+pecas: { inteiro: "bc-19x19x39", meio: "bc-19x19x19", "canaleta-u": "bc-can-19x19x39", "meia-canaleta": "bc-can-19x19x19", comp9: "bc-19x19x09", comp4: "bc-19x19x04" },
+comp: null, espCm: 20,
+conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria ESTRUTURAL 19×19×39: composição PENDENTE (a de vedação 103320 não serve para estrutural)"] },
+"cv-6f-9-39": { rotulo: "Cerâmico 6 furos 9×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-9x19x39" }, comp: "103364", espCm: 10 },
+"cv-6f-11-39": { rotulo: "Cerâmico 6 furos 11,5×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-11x19x39" }, comp: "103366", espCm: 10 },
+"cv-9f-19-39": { rotulo: "Cerâmico 9 furos 19×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-19x19x39" }, comp: "103370", espCm: 20 },
+"cvv-9": { rotulo: "Cerâmico de vedação 9×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-9x19x39" }, comp: "103322", espCm: 10 },
+"cvv-11": { rotulo: "Cerâmico de vedação 11,5×19×29 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-11x19x29" }, comp: "103344", espCm: 10 },
+"cvv-11-39": { rotulo: "Cerâmico de vedação 11,5×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-11x19x39" }, comp: "103348", espCm: 10 },
+"cvv-14-39": { rotulo: "Cerâmico de vedação 14×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-14x19x39" }, comp: "103324", espCm: 15 },
+"cvv-19": { rotulo: "Cerâmico de vedação 19×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-19x19x39" }, comp: "103326", espCm: 20 },
+"tm-ap2f-10": { rotulo: "Tijolo maciço aparente 2 furos 6,5×10×20", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tm-ap2f-6x10x20" }, comp: null, espCm: 10,
+conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria deste tijolo (o insumo 7256 existe): composição PENDENTE"] },
+"bc-M15-29-ved": { rotulo: "Bloco de concreto 14×19×29 vedação (M15, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x29" }, comp: "103342", espCm: 15 },
+"bc-M10-ap": { rotulo: "Bloco de concreto 9×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-9x19x39", meio: "bc-ved-9x19x19", "meia-canaleta": "bc-ved-can-9x19x19" }, comp: "103336", espCm: 10, aparente: true },
+"bc-M15-ap": { rotulo: "Bloco de concreto 14×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x39", meio: "bc-ved-14x19x19", "meia-canaleta": "bc-ved-can-14x19x19" }, comp: "103338", espCm: 15, aparente: true },
+"bc-M20-ap": { rotulo: "Bloco de concreto 19×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103340", espCm: 20, aparente: true },
+"bc-M10-39": { rotulo: "Bloco de concreto estrutural 9×19×39 (M10)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-9x19x39" }, comp: null, espCm: 10,
+conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria ESTRUTURAL de 9 cm: composição PENDENTE; NBR 6136-1:2026: bloco de 90 mm só na classe C, até um pavimento"] },
+"cc-75": { rotulo: "Concreto celular 7,5×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-75x30x60" }, comp: null, espCm: 10,
+conferir: ["SINAPI MG 06/2026 tem o insumo 41371 e não tem composição de alvenaria de 7,5 cm: composição PENDENTE"] },
+"cc-10": { rotulo: "Concreto celular 10×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-10x30x60" }, comp: "101154", espCm: 10 },
+"cc-125": { rotulo: "Concreto celular 12,5×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-125x30x60" }, comp: null, espCm: 15,
+conferir: ["SINAPI MG 06/2026 tem o insumo 41372 e não tem composição de alvenaria de 12,5 cm: composição PENDENTE"] },
+"cc-15": { rotulo: "Concreto celular 15×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-15x30x60" }, comp: "101155", espCm: 15 },
+"cc-20": { rotulo: "Concreto celular 20×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-20x30x60" }, comp: "101156", espCm: 20 },
+"gs-7": { rotulo: "Bloco de gesso 7 cm (vazado)", funcao: "vedacao", grupo: "gesso", pecas: { inteiro: "gs-7x50x67" }, comp: "101157", espCm: 10 },
+"gs-10": { rotulo: "Bloco de gesso 10 cm (maciço)", funcao: "vedacao", grupo: "gesso", pecas: { inteiro: "gs-10x50x67" }, comp: "101158", espCm: 10 },
+"sc-15": { rotulo: "Tijolo de solo-cimento 7×15×30 (ecológico)", funcao: "vedacao", grupo: "solo_cimento", pecas: { inteiro: "sc-15x7x30" }, comp: "101160", espCm: 15 },
+"bv-8": { rotulo: "Bloco de vidro canelado 8×19×19", funcao: "vedacao", grupo: "vidro", pecas: { inteiro: "bv-8x19x19" }, comp: "101164", espCm: 10 },
+"bv-6": { rotulo: "Bloco de vidro veneziana 6×20×20", funcao: "vedacao", grupo: "vidro", pecas: { inteiro: "bv-6x20x20" }, comp: "101163", espCm: 10 },
+"cob-cer": { rotulo: "Cobogó cerâmico 7×20×20", funcao: "vedacao", grupo: "cobogo_ceramico", pecas: { inteiro: "cob-cer-7x20x20" }, comp: "101162", espCm: 10 },
+"cob-conc": { rotulo: "Cobogó de concreto 7×50×50", funcao: "vedacao", grupo: "cobogo_concreto", pecas: { inteiro: "cob-conc-7x50x50" }, comp: "101161", espCm: 10 }
+};
+var VERGA_SINAPI = {
+canaleta: { verga: { 10: "105026", 15: "105025", 20: "93191" }, contraverga: { 10: "105032", 15: "105031", 20: "93199" } },
+premoldada: { verga: { 10: "105022", 15: "105021", 20: "93184" }, contraverga: { 10: "105028", 15: "105027", 20: "93194" } },
+moldada: { verga: { 10: "105024", 15: "105023", 20: "93187" }, contraverga: { 10: "105030", 15: "105029", 20: "93197" } }
+};
+var AVISO_EDICAO = "valor da edição anterior — conferir na edição vigente";
+var GRAUTE_SINAPI = { verga: "89995", cinta: "89995", contraverga: "89994" };
+var ENCUNHAMENTO_SINAPI = "93200";
+var POR_ID = {};
+UNIDADES.forEach(function (u) { POR_ID[u.id] = u; });
+function paredeDe(u) {
+if (!u || !u.parede) return null;
+if (typeof u.parede === "object") return u.parede;
+return PAREDE[u.parede] || null;
+}
+function massaDe(u) {
+if (!u) return { kg: null, fonte: "", metodo: "sem-fonte" };
+if (u.massa && u.massa.kg != null) return u.massa;
+var B = BL();
+if (u.blocos && B && B.pesoDe) {
+var kg = B.pesoDe(u.blocos), org = B.origemDoPeso ? B.origemDoPeso(u.blocos) : null;
+if (kg != null) return { kg: kg, fonte: "js/blocos.js (" + u.blocos + (org && org.fabricante ? " — " + org.fabricante : "") + ")", metodo: org && org.metodo ? org.metodo : "referencia" };
+}
+return { kg: null, fonte: "sem fonte — conferir a ficha do fornecedor", metodo: "sem-fonte" };
+}
+function geometria(idOuU, opts) {
+opts = opts || {};
+var u = typeof idOuU === "string" ? POR_ID[idOuU] : idOuU;
+if (!u) return null;
+var c = num(opts.c, u.c), a = num(opts.a, u.a), l = u.l;
+var cx = [], furos = [], pw = paredeDe(u);
+function caixa(x, y, z, w, h, d) { if (w > 1e-5 && h > 1e-5 && d > 1e-5) cx.push({ x: r4(x), y: r4(y), z: r4(z), w: r4(w), h: r4(h), d: r4(d) }); }
+var f = u.furos;
+if (opts.simples || (!f && !u.alveolos && !u.canaleta)) {
+caixa(0, 0, -l / 2, c, a, l);
+return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
+}
+if (u.canaleta) {
+var e = pw ? pw.ext : 0.02, fundo = Math.max(0.03, e);
+caixa(0, 0, -l / 2, c, a, e);
+var hDentro = u.canaleta === "J" ? a - 0.05 : a;
+caixa(0, 0, l / 2 - e, c, hDentro, e);
+caixa(0, 0, -l / 2 + e, c, fundo, l - 2 * e);
+furos.push({ eixo: "x", x: 0, y: fundo, z: -l / 2 + e, w: c, h: a - fundo, d: l - 2 * e, canal: true });
+return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
+}
+if (f && f.eixo === "z") {
+var ez = f.e || 0.015, nxz = f.nx || 1, nyz = f.ny || 1;
+var wz = (c - (nxz + 1) * ez) / nxz, hz = (a - (nyz + 1) * ez) / nyz;
+for (var iy = 0; iy <= nyz; iy++) caixa(0, iy * (hz + ez), -l / 2, c, ez, l);
+for (var ixz = 0; ixz <= nxz; ixz++) for (var jy = 0; jy < nyz; jy++)
+caixa(ixz * (wz + ez), ez + jy * (hz + ez), -l / 2, ez, hz, l);
+for (var ax = 0; ax < nxz; ax++) for (var ay = 0; ay < nyz; ay++)
+furos.push({ eixo: "z", x: r4(ez + ax * (wz + ez)), y: r4(ez + ay * (hz + ez)), z: r4(-l / 2), w: r4(wz), h: r4(hz), d: l, vazado: true });
+return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, vazado: true };
+}
+if (f && f.eixo === "x") {
+var ext = pw.ext, s = pw.septo, nz = f.nz, ny = f.ny;
+var fw = (l - 2 * ext - (nz - 1) * s) / nz, fh = (a - 2 * ext - (ny - 1) * s) / ny;
+caixa(0, 0, -l / 2, c, a, ext);
+caixa(0, 0, l / 2 - ext, c, a, ext);
+caixa(0, 0, -l / 2 + ext, c, ext, l - 2 * ext);
+caixa(0, a - ext, -l / 2 + ext, c, ext, l - 2 * ext);
+for (var i = 1; i < nz; i++) caixa(0, ext, -l / 2 + ext + i * fw + (i - 1) * s, c, a - 2 * ext, s);
+for (var k = 1; k < ny; k++) caixa(0, ext + k * fh + (k - 1) * s, -l / 2 + ext, c, s, l - 2 * ext);
+for (var zi = 0; zi < nz; zi++) for (var yi = 0; yi < ny; yi++)
+furos.push({ eixo: "x", x: 0, y: r4(ext + yi * (fh + s)), z: r4(-l / 2 + ext + zi * (fw + s)), w: c, h: r4(fh), d: r4(fw) });
+return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, furoW: r4(fw), furoH: r4(fh) };
+}
+var nzv = f ? f.nz : 1, nx;
+if (u.alveolos != null) nx = u.alveolos;
+else nx = f ? f.nx : 0;
+if (opts.c != null && u.c > 0 && nx > 0) nx = Math.max(0, Math.round(nx * c / u.c));
+if (f && f.d && !u.alveolos) {
+caixa(0, 0, -l / 2, c, a, l);
+var px = c / nx, pz = l / nzv;
+for (var ix = 0; ix < nx; ix++) for (var iz = 0; iz < nzv; iz++)
+furos.push({ eixo: "y", x: r4((ix + 0.5) * px - f.d / 2), y: 0, z: r4(-l / 2 + (iz + 0.5) * pz - f.d / 2), w: f.d, h: a, d: f.d, oculto: true });
+return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
+}
+var exv = pw ? pw.ext : 0.025, sv = pw ? pw.septo : 0.025;
+if (!(nx > 0)) { caixa(0, 0, -l / 2, c, a, l); return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, macico: true }; }
+caixa(0, 0, -l / 2, c, a, exv);
+caixa(0, 0, l / 2 - exv, c, a, exv);
+var vaoX = (c - (nx + 1) * sv) / nx;
+for (var w = 0; w <= nx; w++) caixa(w * (vaoX + sv), 0, -l / 2 + exv, sv, a, l - 2 * exv);
+var vaoZ = (l - 2 * exv - (nzv - 1) * sv) / nzv;
+for (var z2 = 1; z2 < nzv; z2++) caixa(0, 0, -l / 2 + exv + z2 * vaoZ + (z2 - 1) * sv, c, a, sv);
+for (var a1 = 0; a1 < nx; a1++) for (var a2 = 0; a2 < nzv; a2++)
+furos.push({ eixo: "y", x: r4(sv + a1 * (vaoX + sv)), y: 0, z: r4(-l / 2 + exv + a2 * (vaoZ + sv)), w: r4(vaoX), h: a, d: r4(vaoZ) });
+return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, alveolo: { w: r4(vaoX), d: r4(vaoZ) } };
+}
+function faceCheia(geo, u, lado) {
+if (!geo || !u) return false;
+var zf = lado > 0 ? u.l / 2 : -u.l / 2, area = 0, c = 0, a = 0;
+geo.caixas.forEach(function (b) { c = Math.max(c, b.x + b.w); a = Math.max(a, b.y + b.h); });
+geo.caixas.forEach(function (b) {
+var toca = lado > 0 ? Math.abs(b.z + b.d - zf) < 1e-4 : Math.abs(b.z - zf) < 1e-4;
+if (toca) area += b.w * b.h;
+});
+var furoNaFace = geo.furos.some(function (h) {
+if (h.oculto || h.canal) return false;
+return lado > 0 ? Math.abs(h.z + h.d - zf) < 1e-4 : Math.abs(h.z - zf) < 1e-4;
+});
+return !furoNaFace && area >= c * a - 1e-6;
+}
+function volumeSolido(geo) {
+var v = 0; if (!geo) return 0;
+geo.caixas.forEach(function (b) { v += b.w * b.h * b.d; });
+return v;
+}
+var AlvUnidades = {
+JUNTA: JUNTA, FONTES: FONTES, PAREDE: PAREDE, UNIDADES: UNIDADES, FAMILIAS: FAMILIAS,
+VERGA_SINAPI: VERGA_SINAPI, ENCUNHAMENTO_SINAPI: ENCUNHAMENTO_SINAPI, GRAUTE_SINAPI: GRAUTE_SINAPI, AVISO_EDICAO: AVISO_EDICAO,
+unidade: function (id) { return POR_ID[String(id)] || null; },
+familia: function (id) { var f = FAMILIAS[String(id)]; if (!f) return null; var o = clone(f); o.id = String(id); return o; },
+listarFamilias: function () { return Object.keys(FAMILIAS).map(function (k) { return { id: k, rotulo: FAMILIAS[k].rotulo, funcao: FAMILIAS[k].funcao, grupo: FAMILIAS[k].grupo }; }); },
+peca: function (famId, papel) { var f = FAMILIAS[famId]; if (!f) return null; var id = f.pecas[papel]; return id ? POR_ID[id] : null; },
+geometria: geometria,
+faceCheia: faceCheia,
+volumeSolido: volumeSolido,
+massa: function (id) { return massaDe(POR_ID[id]); },
+massaCalculada: function (id) {
+var u = POR_ID[id]; if (!u) return null;
+var g = geometria(u), v = volumeSolido(g);
+var gama = (u.grupo === "concreto" || u.grupo === "cobogo_concreto") ? 2200 : (/^ceramico|^tijolo|^cobogo_ceramico/.test(u.grupo) ? 1800 : null);
+if (gama == null) return { kg: null, formula: "NÃO CALCULADO — sem massa específica de fonte para o grupo " + u.grupo + "; use a do fabricante", gama: null };
+return { kg: Math.round(v * gama * 100) / 100, formula: "volume das caixas da peça (" + r4(v * 1e3) + " L) × " + gama + " kg/m³ — CALCULADO, não publicado", gama: gama };
+},
+pecasPorM2: function (id, junta) {
+var u = POR_ID[id]; if (!u) return 0;
+var j = junta != null ? num(junta, JUNTA) : JUNTA;
+return r4(1 / ((u.c + j) * (u.a + j)));
+},
+ficha: function (id) {
+var u = POR_ID[id]; if (!u) return null;
+var g = geometria(u), m = massaDe(u);
+var fontes = [{ doc: FONTES.SINAPI.doc, item: u.sinapi ? "insumo " + u.sinapi : "sem insumo SINAPI", url: FONTES.SINAPI.url }];
+if (u.grupo === "concreto") fontes.push({ doc: FONTES.NBR6136.doc, item: "Tabela 2 (dimensões nominais), Tabela 4 (paredes), Tabelas 1 e 6 (classe e pavimentos)", url: FONTES.NBR6136.url });
+else if (/^ceramico/.test(u.grupo)) fontes.push({ doc: FONTES.NBR15270.doc, item: "Tabelas 3 e 4 (dimensões nominais), Tabela 2 e item 5.2 (parede e septo)", url: FONTES.NBR15270.url });
+if (u.blocos) fontes.push({ doc: FONTES.BLOCOS_JS.doc, item: u.blocos, url: null });
+var conferir = (u.conferir || []).slice();
+if (u.parede === "ceramico_vedacao") conferir.push("septo de 6 mm: a NBR 15270-1:2023 não traz mínimo de septo para o VED15 (só a soma das paredes ≥ 20 mm, item 5.2) — padrão de geometria, conferir a ficha do fornecedor");
+if (u.grupo === "tijolo_macico") conferir.push("a medida comercial do tijolo (SINAPI) não é uma das dimensões nominais da Tabela 5 da NBR 15270-1:2023 (largura 90, 115 ou 140 mm; altura 53, 57, 65, 90 ou 115 mm; comprimento 190, 240 ou 290 mm) — conferir a ficha do fornecedor");
+(u.fontes || []).forEach(function (f) { fontes.push(f); });
+return {
+id: u.id, nome: u.nome, grupo: u.grupo,
+real: { l: u.l, a: u.a, c: u.c },
+nominal: { l: r3(u.l + JUNTA), a: r3(u.a + JUNTA), c: r3(u.c + JUNTA) },
+junta: JUNTA,
+furos: u.furos ? { eixo: u.furos.eixo, n: geometria(u).furos.length, orientacao: u.furos.eixo === "x" ? "horizontal, paralelos à parede" : "vertical" } : (u.alveolos != null ? { eixo: "y", n: u.alveolos, orientacao: "vertical (alvéolos)" } : (u.canaleta ? { eixo: "x", n: 1, orientacao: "canal aberto em cima (canaleta " + u.canaleta + ")" } : null)),
+parede: paredeDe(u),
+massa: m, massaCalculada: this.massaCalculada(id),
+pecasPorM2: this.pecasPorM2(id), sinapi: u.sinapi || null,
+triangulos: g.triangulos, fontes: fontes, conferir: conferir, nota: u.nota || ""
+};
+}
+};
+global.AlvUnidades = AlvUnidades;
+if (typeof module !== "undefined" && module.exports) module.exports = AlvUnidades;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/alvtipos.js ==== */
 try {
 (function (global) {
@@ -93242,7 +93622,8 @@ espessuraFora: r2(somaF),
 espessura: r2(eNucleo + somaD + somaF),
 espessuraM: r3((eNucleo + somaD + somaF) / 1000),
 wf: wfp,
-nota: (base && base.nota) || ""
+nota: (base && base.nota) || "",
+interna: opts.interna != null ? !!opts.interna : !!(base && base.interna)
 };
 },
 tipo: function (id, opts) {
@@ -93264,14 +93645,14 @@ for (var id in this.TIPOS) {
 if (!Object.prototype.hasOwnProperty.call(this.TIPOS, id)) continue;
 if (!this.visivel(id)) continue;
 var t = self.tipo(id);
-out.push({ id: id, rotulo: this.TIPOS[id].rotulo, funcao: this.TIPOS[id].funcao,
+out.push({ id: id, rotulo: this.TIPOS[id].rotulo, funcao: this.TIPOS[id].funcao, grupo: this.TIPOS[id].grupoLista || "",
 espessura: t.ok ? t.espessura : null, espessuraM: t.ok ? t.espessuraM : null });
 }
 return out;
 },
 conferir: function (tipo, opts) {
 opts = opts || {};
-var faceExterna = opts.faceExterna || "fora";
+var faceExterna = opts.faceExterna !== undefined ? opts.faceExterna : (tipo.interna ? null : "fora");
 var avisos = [], erros = [], self = this;
 function somaArgamassa(pilha) {
 return pilha.filter(function (c) {
@@ -93303,11 +93684,14 @@ var iMassa = Math.max(ids.indexOf("massa_corrida"), ids.indexOf("massa_acrilica"
 if (iCer >= 0 && iMassa >= 0 && iMassa < iCer) {
 erros.push("Na face " + face + " há massa corrida embaixo da cerâmica. A argamassa colante não adere na massa — a placa cai.");
 }
-if (ids.length && ids[0] !== "chapisco" && ids[0] !== "gesso_liso") {
+var nu0 = tipo.nucleo || {}, ehBloco = nu0.tipo === "bloco" && nu0.mat3d !== "gessoBloco";
+var ISENTO = { chapisco: 1, gesso_liso: 1, hidrofugante: 1, eps_isol: 1, fv_camara: 1 };
+var ehArg = ids[0] === "emboco" || ids[0] === "reboco" || ids[0] === "massa_unica";
+if (ids.length && (ehArg || (ehBloco && !ISENTO[ids[0]]))) {
 avisos.push("A face " + face + " começa com \"" + (self.CAMADAS[ids[0]] || {}).rotulo + "\" sem chapisco. Sem a camada de aderência, o revestimento descola.");
 }
 var iGesso = ids.indexOf("gesso_liso");
-if (iGesso >= 0 && face === (opts.faceExterna || "fora")) {
+if (iGesso >= 0 && faceExterna && face === faceExterna) {
 erros.push("Gesso na face externa. Gesso não resiste à umidade — em fachada ele empola e cai.");
 }
 }
@@ -93333,7 +93717,7 @@ obsNucleo = "peso por m² informado pelo catálogo de blocos";
 } else if (nu.familia) {
 obsNucleo = "peso do bloco vem do catálogo (blocos.js) — informe pesoBlocoM2 ou classe do bloco";
 } else {
-obsNucleo = nu.tipo === "seco" ? "Quadro de perfis de aço: o peso dos perfis e da lã sai do quantitativo do quadro (js/paredeseca.js); aqui só as chapas." : nu.tipo === "woodframe" ? "Quadro de madeira: peças, chapas e fixações pelo quantitativo do quadro (js/woodframequadro.js); sem massa específica de norma para o conjunto." : "Não há família de bloco desta espessura no catálogo — informe o peso do seu fornecedor.";
+obsNucleo = nu.tipo === "seco" ? "Quadro de perfis de aço: o peso dos perfis e da lã sai do quantitativo do quadro (js/paredeseca.js); aqui só as chapas." : nu.tipo === "woodframe" ? "Quadro de madeira: peças, chapas e fixações pelo quantitativo do quadro (js/woodframequadro.js); sem massa específica de norma para o conjunto." : nu.alv ? "Sem massa específica de fonte para esta peça — informe o peso do seu fornecedor." : "Não há família de bloco desta espessura no catálogo — informe o peso do seu fornecedor.";
 }
 linhas.push({
 camada: nu.rotulo || "Núcleo", face: "núcleo", tipoLinha: "nucleo",
@@ -93455,339 +93839,150 @@ ts("sf-90-int", "Steel frame 90 · interna ST + ST", "sf_90", ST, ST, { espac: 0
 T["pw-40"] = { rotulo: "Painel Wall 40 · pintura nas duas faces", funcao: "vedacao", nucleo: "painel_wall_40", fora: ["pintura_acril"], dentro: ["pintura_latex"], nota: "Painel autoportante 1,20 m (ET-PW). Paginação vertical, junta 3 mm." };
 T["pw-55"] = { rotulo: "Painel Wall 55 · pintura nas duas faces", funcao: "vedacao", nucleo: "painel_wall_55", fora: ["pintura_acril"], dentro: ["pintura_latex"], nota: "30 min CF/PC (ET-PW)." };
 T["wb-48"] = { rotulo: "Wallboard 48 (XPS + cimentícia) · pintura", funcao: "vedacao", nucleo: "wallboard_48", fora: ["pintura_acril"], dentro: ["pintura_latex"], nota: "Encaixado em perfil U, colado com PU (BL-WB)." };
+C.hidrofugante = { rotulo: "Hidrofugante incolor (alvenaria aparente)", e: 0, material: "tinta", traco: "hidrofugante à base de silicone, 2 demãos", servico: "Hidrofugante em alvenaria aparente",
+fonte: "prática — película de espessura desprezível; o bloco continua à vista", hach: "fino", mat3d: "ar" };
+C.estucamento = { rotulo: "Estucamento (argamassa polimérica)", e: 2, material: "argamassa_cimento_areia", traco: "argamassa polimérica de estucamento, densidade alta", servico: "Estucamento de parede de concreto",
+fonte: "SINAPI 105816 (faces internas) e 105822 (fachada) — ESTUCAMENTO DE DENSIDADE ALTA do sistema de paredes de concreto; 2 mm ADOTADO — conferir o sistema", hach: "fino", mat3d: "massa" };
+C.pastilha = { rotulo: "Pastilha de porcelana 5×5", e: 10, material: "ceramica", traco: "placas 30×30 de pastilhas 5×5 + argamassa colante AC-III", servico: "Revestimento em pastilha de porcelana",
+fonte: "SINAPI 87244 (pastilhas de porcelana 5×5, placas 30×30, paredes externas); 10 mm (pastilha + colante) ADOTADO", hach: "ceramica", mat3d: "pastilha" };
+C.imper_polimerica = { rotulo: "Impermeabilização com argamassa polimérica", e: 2, material: "impermeabilizante", traco: "argamassa polimérica / membrana acrílica, 3 demãos", servico: "Impermeabilização com argamassa polimérica",
+fonte: "SINAPI 98555 (3 demãos); 2 mm ADOTADO — conferir o fabricante", hach: "imper", mat3d: "imper" };
+C.fv_camara = { rotulo: "Câmara ventilada e subestrutura (fachada ventilada)", e: 40, material: "ar", traco: "subestrutura de alumínio com insertes metálicos", servico: "Subestrutura da fachada ventilada",
+fonte: "SINAPI 105938 (porcelanato não aderido fixado com inserte metálico); afastamento de 40 mm ADOTADO — o sistema do fabricante define", hach: "vazio", mat3d: "ar" };
+C.porcelanato_fv = { rotulo: "Porcelanato não aderido (fachada ventilada)", e: 10, material: "porcelanato", traco: "placa de porcelanato fixada com inserte", servico: "Revestimento não aderido de porcelanato",
+fonte: "SINAPI 105938 (placa > 2.500 e ≤ 6.400 cm²) / 105939 (> 6.400 cm²); 10 mm ADOTADO — conferir a placa", hach: "ceramica", mat3d: "porcelanato" };
+C.eps_isol = { rotulo: "Isolamento térmico EPS 40 mm (colado)", e: 40, material: "eps", traco: "placa de EPS colada com argamassa", servico: "Isolamento térmico pelo exterior (EPS)",
+fonte: "sistema de isolamento pelo exterior com acabamento armado (basecoat + tela); 40 mm ADOTADO — a espessura sai da conferência térmica da obra", hach: "eps", mat3d: "eps" };
+function nuConc(id, cm, sinapi) {
+N[id] = { rotulo: "Parede de concreto moldada in loco " + cm + " cm", e: cm * 10, familia: null, peso: 2500, unidade: "kg/m3", tipo: "concreto", mat3d: "concreto", hach: "concreto", sinapi: sinapi,
+fonte: "NBR 16055 (sistema de paredes de concreto moldadas no local — conferir a edição vigente); peso NBR 6120:2019 — concreto armado 25 kN/m³; concretagem SINAPI 99432 (unifamiliar) / 99435 (multifamiliar), por m³" };
+}
+nuConc("concreto_10", 10, "99432"); nuConc("concreto_12", 12, "99432");
+N.div_mso_35 = { rotulo: "Divisória painel MSO/colmeia 35 mm (perfis de aço)", e: 35, familia: null, peso: null, unidade: "kg/m3", tipo: "painel", mat3d: "divisoria", hach: "solido", sinapi: "102448",
+fonte: "SINAPI 102448 (divisória cega N1, painel MSO/colmeia e = 35 mm, perfis de aço galvanizado pintado); peso NÃO ACHADO — informe o do fornecedor" };
+N.div_pvc_35 = { rotulo: "Divisória painel de PVC 35 mm (perfis de aço)", e: 35, familia: null, peso: null, unidade: "kg/m3", tipo: "painel", mat3d: "divisoria", hach: "solido", sinapi: "102248",
+fonte: "SINAPI 102248 (divisória cega N1, painel de PVC e = 35 mm, perfis de aço galvanizado pintado); peso NÃO ACHADO — informe o do fornecedor" };
+var AU = global.AlvUnidades || null;
+if (!AU && typeof require === "function") { try { AU = require("./alvunidades.js"); } catch (eU) { AU = null; } }
+var LIGA = { celular_10: "cc-10", celular_125: "cc-125", celular_15: "cc-15", celular_20: "cc-20", solo_cimento_15: "sc-15", bloco_vidro_8: "bv-8" };
+Object.keys(LIGA).forEach(function (k) { if (N[k] && !N[k].alv && AU && AU.FAMILIAS[LIGA[k]]) N[k].alv = LIGA[k]; });
+var usadas = {};
+Object.keys(N).forEach(function (k) {
+var n = N[k]; if (n.alv) usadas[n.alv] = 1;
+if (n.alvPorFuncao) Object.keys(n.alvPorFuncao).forEach(function (f) { usadas[n.alvPorFuncao[f]] = 1; });
+});
+var MAT_GRUPO = { ceramico_vedacao: ["ceramico", "alvenaria"], ceramico_vedacao_v: ["ceramico", "alvenaria"], ceramico_estrutural: ["ceramico", "alvenaria"], tijolo_macico: ["tijolo", "alvenaria"],
+concreto: ["blocoConcreto", "bloco"], concreto_celular: ["celular", "celular"], gesso: ["gessoBloco", "gesso"], solo_cimento: ["soloCimento", "bloco"], vidro: ["vidro", "solido"],
+cobogo_ceramico: ["ceramico", "alvenaria"], cobogo_concreto: ["concreto", "concreto"] };
+var PESO_GRUPO = {
+ceramico_vedacao: [1300, "NBR 6120:2019 — alvenaria de bloco cerâmico vazado ≈ 13 kN/m³"],
+ceramico_vedacao_v: [1300, "NBR 6120:2019 — alvenaria de bloco cerâmico vazado ≈ 13 kN/m³"],
+ceramico_estrutural: [1300, "NBR 6120:2019 (≈ 13 kN/m³ — conferir o estrutural na ficha)"],
+tijolo_macico: [1800, "NBR 6120:2019 Tabela 1 — cerâmica 18 kN/m³"],
+concreto_celular: [550, "Precon ≤ 550 kg/m³ (AECweb) — conferir a classe do bloco"]
+};
+function grupoDe(n) {
+var fid = n.alv || (n.alvPorFuncao && (n.alvPorFuncao.vedacao || n.alvPorFuncao.estrutural));
+var F = fid && AU && AU.FAMILIAS[fid];
+if (F) return F.grupo;
+if (n.mat3d === "tijolo" || /^tijol/.test(n.rotulo || "")) return "tijolo_macico";
+return null;
+}
+if (AU) Object.keys(AU.FAMILIAS).forEach(function (fid) {
+if (usadas[fid]) return;
+var F = AU.FAMILIAS[fid], u = AU.unidade(F.pecas.inteiro); if (!u) return;
+var id = "alv_" + fid.replace(/[^a-zA-Z0-9]+/g, "_"); if (N[id]) return;
+var mg = MAT_GRUPO[F.grupo] || ["ceramico", "alvenaria"], pg = PESO_GRUPO[F.grupo] || null;
+N[id] = { rotulo: String(F.rotulo).replace(/\s*\(vedação\)\s*$/, ""), e: Math.round(u.l * 10000) / 10, familia: null, peso: pg ? pg[0] : null, unidade: "kg/m3", tipo: "bloco",
+mat3d: mg[0], hach: mg[1], alv: fid, sinapi: F.comp || null, gerado: true, aparente: !!F.aparente,
+fonte: "família " + fid + " do js/alvunidades.js (" + (F.comp ? "composição SINAPI " + F.comp : "sem composição SINAPI: " + ((F.conferir || [])[0] || "pendente")) + "); peso: " +
+(pg ? pg[1] : "SEM massa específica de fonte — informe o do fornecedor") };
+usadas[fid] = 1;
+});
 var INT = ["chapisco", "massa_unica", "massa_corrida", "pintura_latex"];
+var MOLH = ["chapisco", "emboco", "ceramica"];
 var ACAB = {
-"int-pva": { rot: "interna · massa corrida + PVA", dentro: INT, fora: INT },
-"int-textura": { rot: "interna · textura acrílica", dentro: ["chapisco", "massa_unica", "textura"], fora: ["chapisco", "massa_unica", "textura"] },
-"int-gesso": { rot: "interna · gesso liso + PVA", dentro: ["gesso_liso", "pintura_latex"], fora: ["gesso_liso", "pintura_latex"] },
+"int-pva": { rot: "interna · massa corrida + PVA", dentro: INT, fora: INT, interna: true },
+"int-textura": { rot: "interna · textura acrílica", dentro: ["chapisco", "massa_unica", "textura"], fora: ["chapisco", "massa_unica", "textura"], interna: true },
+"int-gesso": { rot: "interna · gesso liso + PVA", dentro: ["gesso_liso", "pintura_latex"], fora: ["gesso_liso", "pintura_latex"], interna: true },
+"int-ceramica": { rot: "interna · cerâmica nas duas faces (entre áreas molhadas)", dentro: MOLH, fora: MOLH, interna: true },
 "fachada": { rot: "fachada · massa e pintura acrílica / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "massa_acrilica", "pintura_acril"] },
 "fachada-textura": { rot: "fachada · textura / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "textura"] },
-"molhada": { rot: "área molhada · cerâmica / PVA", dentro: ["chapisco", "emboco", "ceramica"], fora: INT },
+"fachada-ceramica": { rot: "fachada · cerâmica / interna PVA", dentro: INT, fora: MOLH },
+"fachada-pastilha": { rot: "fachada · pastilha de porcelana / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "pastilha"] },
+"fachada-porcelanato": { rot: "fachada · porcelanato colado / interna PVA", dentro: INT, fora: ["chapisco", "emboco", "porcelanato"] },
+"fachada-ventilada": { rot: "fachada ventilada · porcelanato com inserte / interna PVA", dentro: INT, fora: ["fv_camara", "porcelanato_fv"],
+nota: "A fixação dos insertes é no substrato: confira se o bloco aceita a ancoragem (ou prenda na estrutura) — o sistema do fabricante decide." },
+"fachada-isolamento": { rot: "fachada com isolamento térmico (EPS + basecoat + textura) / interna PVA", dentro: INT, fora: ["eps_isol", "basecoat", "textura"] },
+"molhada": { rot: "área molhada · cerâmica / PVA", dentro: MOLH, fora: INT },
+"molhada-imper": { rot: "área molhada · impermeabilização + cerâmica / PVA", dentro: ["chapisco", "emboco", "imper_polimerica", "ceramica"], fora: INT,
+nota: "Box e parede do chuveiro: argamassa polimérica sobre o emboço, por baixo da cerâmica." },
+"molhada-porcelanato": { rot: "área molhada · porcelanato / PVA", dentro: ["chapisco", "emboco", "porcelanato"], fora: INT },
+"aparente": { rot: "aparente nas duas faces (hidrofugante)", dentro: ["hidrofugante"], fora: ["hidrofugante"] },
+"aparente-int": { rot: "aparente por fora / interna PVA", dentro: INT, fora: ["hidrofugante"] },
+"aparente-nu": { rot: "aparente", dentro: [], fora: [] },
+"gs-pva": { rot: "pintura direta nas duas faces", dentro: ["pintura_latex"], fora: ["pintura_latex"], interna: true, nota: "Bloco de gesso: só em área seca interna; a pintura vai direto sobre a peça (com selador)." },
+"gs-ceramica": { rot: "cerâmica numa face / pintura", dentro: ["ceramica_seca"], fora: ["pintura_latex"], interna: true, nota: "Cerâmica sobre bloco de gesso só com o bloco hidrofugado e fora do box — conferir o fabricante." },
 "crua": { rot: "crua (sem revestimento)", dentro: [], fora: [] }
 };
-var MATRIZ = [
-["cer_8f_9", "Tijolo baiano 8 furos 9×19×19", "vedacao"], ["cer_8f_9_29", "Cerâmico 8 furos 9×19×29", "vedacao"], ["cer_6f_9", "Cerâmico 6 furos 9×14×19", "vedacao"],
-["cer_9f_11", "Cerâmico 9 furos 11,5×14×24", "vedacao"], ["cer_9f_14", "Cerâmico 9 furos 14×19×29", "vedacao"], ["cer_9f_19", "Cerâmico 9 furos 19×19×29", "vedacao"],
-["cer_est_14", "Cerâmico estrutural 14×19×29", "estrutural"], ["cer_est_14_39", "Cerâmico estrutural 14×19×39", "estrutural"],
-["bloco_concreto_9", "Bloco de concreto 9×19×39", "vedacao"], ["bloco_concreto_14", "Bloco de concreto 14×19×39", "vedacao"], ["bloco_concreto_19", "Bloco de concreto 19×19×39", "vedacao"],
-["tijolo_macico_10", "Tijolo maciço ½ vez (10 cm)", "vedacao"], ["tijolo_macico_20", "Tijolo maciço 1 vez (20 cm)", "vedacao"],
-["celular_10", "Concreto celular 10×30×60", "vedacao"], ["celular_15", "Concreto celular 15×30×60", "vedacao"], ["celular_20", "Concreto celular 20×30×60", "vedacao"]
-];
-MATRIZ.forEach(function (m) {
-Object.keys(ACAB).forEach(function (a) {
-var id = "alv-" + m[0] + "-" + a; if (T[id]) return;
-var ac = ACAB[a];
-T[id] = { rotulo: m[1] + " · " + ac.rot, funcao: m[2], nucleo: m[0], dentro: ac.dentro, fora: ac.fora, matriz: true, nota: "" };
-});
-});
+var CORRENTE = ["int-pva", "int-textura", "int-gesso", "int-ceramica", "fachada", "fachada-textura", "fachada-ceramica", "fachada-pastilha", "fachada-porcelanato",
+"fachada-ventilada", "fachada-isolamento", "molhada", "molhada-imper", "molhada-porcelanato", "crua"];
+function acabamentosDe(n, g) {
+if (g === "vidro" || /^cobogo/.test(g || "")) return ["aparente-nu"];
+if (g === "gesso") return ["gs-pva", "gs-ceramica", "crua"];
+if (n.aparente) return ["aparente", "aparente-int"];
+if (g === "tijolo_macico" || g === "solo_cimento") return CORRENTE.concat(["aparente", "aparente-int"]);
+return CORRENTE;
+}
+var ROT = { cer_8f_9: ["Tijolo baiano 8 furos 9×19×19", "vedacao"], cer_8f_9_29: ["Cerâmico 8 furos 9×19×29", "vedacao"], cer_6f_9: ["Cerâmico 6 furos 9×14×19", "vedacao"],
+cer_9f_11: ["Cerâmico 9 furos 11,5×14×24", "vedacao"], cer_9f_14: ["Cerâmico 9 furos 14×19×29", "vedacao"], cer_9f_19: ["Cerâmico 9 furos 19×19×29", "vedacao"],
+cer_est_14: ["Cerâmico estrutural 14×19×29", "estrutural"], cer_est_14_39: ["Cerâmico estrutural 14×19×39", "estrutural"],
+bloco_concreto_9: ["Bloco de concreto 9×19×39", "vedacao"], bloco_concreto_14: ["Bloco de concreto 14×19×39", "vedacao"], bloco_concreto_19: ["Bloco de concreto 19×19×39", "vedacao"],
+tijolo_macico_10: ["Tijolo maciço ½ vez (10 cm)", "vedacao"], tijolo_macico_20: ["Tijolo maciço 1 vez (20 cm)", "vedacao"],
+celular_10: ["Concreto celular 10×30×60", "vedacao"], celular_15: ["Concreto celular 15×30×60", "vedacao"], celular_20: ["Concreto celular 20×30×60", "vedacao"],
+solo_cimento_15: ["Tijolo de solo-cimento 7×15×30 (ecológico)", "vedacao"], bloco_vidro_8: ["Bloco de vidro canelado 8×19×19", "vedacao"] };
+var FORA = { bloco_ceramico_14: 1, bloco_ceramico_9: 1 };
 T["alv-solo_cimento_15-aparente"] = { rotulo: "Tijolo de solo-cimento 15 · aparente (sem revestimento)", funcao: "vedacao", nucleo: "solo_cimento_15", dentro: [], fora: [], matriz: true, nota: "O ecológico fica aparente: verniz ou resina por fora." };
 T["alv-bloco_vidro_8-aparente"] = { rotulo: "Bloco de vidro 19×19×8 · aparente", funcao: "vedacao", nucleo: "bloco_vidro_8", dentro: [], fora: [], matriz: true, nota: "" };
+Object.keys(N).forEach(function (k) {
+var n = N[k]; if (n.tipo !== "bloco" || n.modulo || FORA[k]) return;
+var g = grupoDe(n), r = ROT[k], nome = r ? r[0] : n.rotulo;
+var F = n.alv && AU && AU.FAMILIAS[n.alv], funcao = r ? r[1] : (F ? F.funcao : "vedacao");
+acabamentosDe(n, g).forEach(function (a) {
+var ac = ACAB[a];
+var id = "alv-" + k + "-" + (a === "aparente-nu" ? "aparente" : a);
+if (T[id]) return;
+T[id] = { rotulo: nome + " · " + ac.rot, funcao: funcao, nucleo: k, dentro: ac.dentro, fora: ac.fora, matriz: true, nota: ac.nota || "", grupoLista: nome, interna: !!ac.interna };
+});
+});
+["concreto_10", "concreto_12", "concreto_armado_15"].forEach(function (k) {
+var nome = N[k].rotulo, cm = N[k].e / 10;
+T["pc-" + cm + "-int"] = { rotulo: nome + " · interna (estucamento + PVA)", funcao: "estrutural", interna: true, nucleo: k, dentro: ["estucamento", "pintura_latex"], fora: ["estucamento", "pintura_latex"], grupoLista: nome,
+nota: "Sistema de paredes de concreto: o acabamento vai direto sobre o concreto, depois do estucamento." };
+T["pc-" + cm + "-fachada"] = { rotulo: nome + " · fachada (estucamento + textura) / interna PVA", funcao: "estrutural", nucleo: k, dentro: ["estucamento", "pintura_latex"], fora: ["estucamento", "textura"], grupoLista: nome, nota: "" };
+T["pc-" + cm + "-molhada"] = { rotulo: nome + " · área molhada (cerâmica colada) / PVA", funcao: "estrutural", nucleo: k, dentro: ["ceramica"], fora: ["estucamento", "pintura_latex"], grupoLista: nome,
+nota: "Cerâmica com argamassa colante direto no concreto (superfície limpa e regularizada)." };
+T["pc-" + cm + "-aparente"] = { rotulo: nome + " · aparente", funcao: "estrutural", nucleo: k, dentro: [], fora: [], grupoLista: nome, nota: "" };
+});
+T["div-mso-35"] = { rotulo: "Divisória cega · painel MSO/colmeia 35 mm", funcao: "vedacao", nucleo: "div_mso_35", dentro: [], fora: [], grupoLista: "Divisória de escritório", nota: "SINAPI 102448. Desmontável, perfis de aço pintado." };
+T["div-pvc-35"] = { rotulo: "Divisória cega · painel de PVC 35 mm", funcao: "vedacao", nucleo: "div_pvc_35", dentro: [], fora: [], grupoLista: "Divisória de escritório", nota: "SINAPI 102248." };
+ts("dw-shaft-70-2rf", "Drywall shaft 70 · 2 RF numa face só (shaft de instalações)", "dw_70", ["chapa_rf_125", "chapa_rf_125", "pintura_latex"], [], { espac: 0.6 },
+"Fechamento de shaft montado pelo lado de fora: as chapas só numa face. O tempo de resistência ao fogo é o do sistema do fabricante — conferir.");
+ts("dw-revest-48-st", "Drywall de revestimento 48 · ST numa face (contraparede)", "dw_48", ["chapa_st_125", "pintura_latex"], [], { espac: 0.6 },
+"Encostada na alvenaria ou no concreto existente, para passar instalação ou corrigir prumo; a outra face fica contra a parede.");
+ts("dw-revest-48-ru", "Drywall de revestimento 48 · RU + cerâmica numa face (contraparede molhada)", "dw_48", ["chapa_ru_125", "ceramica_seca"], [], { espac: 0.4 },
+"Contraparede do banheiro (passa a tubulação). Chapa RU com montante a 400 mm.");
+ts("dw-73-48-ru-molhada", "Drywall 73/48 · RU + cerâmica (área molhada) / ST", "dw_48", ST, ["chapa_ru_125", "ceramica_seca"], { espac: 0.4 }, "Divisória leve de banheiro, pé-direito até 2,50 m.");
+ts("dw-95-70-rf-la", "Drywall 95/70 · RF + RF + lã (fogo e acústica)", "dw_70", ["chapa_rf_125", "pintura_latex"], ["chapa_rf_125", "pintura_latex"], { espac: 0.6, la: "lv50" }, "Corredor de rota de fuga, sala técnica.");
+Object.keys(T).forEach(function (id) {
+var t = T[id]; if (t.grupoLista) return;
+var n = N[t.nucleo] || {};
+t.grupoLista = n.tipo === "seco" ? (/^sf/.test(t.nucleo) ? "Steel frame" : "Drywall") : n.tipo === "woodframe" ? "Wood frame" : n.tipo === "blocok" ? "Blocok" :
+n.tipo === "painel" ? "Painel" : n.tipo === "concreto" ? (n.rotulo || "Concreto") : (ROT[t.nucleo] ? ROT[t.nucleo][0] : (n.rotulo || "Outros"));
+});
 })();
 global.AlvTipos = AlvTipos;
 if (typeof module !== "undefined" && module.exports) module.exports = AlvTipos;
-})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
-} catch (e) { setTimeout(function () { throw e; }); }
-/* ==== js/alvunidades.js ==== */
-try {
-(function (global) {
-"use strict";
-function dep(nome, arq) {
-if (global[nome]) return global[nome];
-if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-return null;
-}
-function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-function r3(v) { return Math.round(v * 1000) / 1000; }
-function r4(v) { return Math.round(v * 10000) / 10000; }
-function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-function BL() { return dep("Blocos", "./blocos.js"); }
-var JUNTA = 0.010;
-var FONTES = {
-SINAPI: { doc: "SINAPI — Caixa: insumos e composições MG 06/2026, não desonerado (base local data/sinapi-MG-2026-06.json e data/sinapi-MG-analitico.json)",
-url: "https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx" },
-NBR15270: { doc: "ABNT NBR 15270-1:2023 — Componentes cerâmicos — Blocos e tijolos para alvenaria — Parte 1: Requisitos (publicada em 14/12/2023, cancelou a 2017; valores conferidos no texto em 21/10/2026 — Tabela 2 paredes e resistência, Tabelas 3 e 4 dimensões nominais, itens 5.1 tolerâncias e 5.2 espessuras)",
-exemplarLicenciado: false,
-url: "https://www.normas.com.br/visualizar/abnt-nbr-nm/24627/abnt-nbr15270-1-componentes-ceramicos-blocos-e-tijolos-para-alvenaria-parte-1-requisitos",
-secundaria: { doc: "SUDECAP/PBH — Caderno de encargos cap. 7 (29/08/2024), Tabelas 2 e 4 (NBR 15270-1:2017, edição anterior — a primária 2023 já foi conferida)",
-url: "https://prefeitura.pbh.gov.br/sites/default/files/estrutura-de-governo/obras-e-infraestrutura/cap07-24-08-29_0.pdf" },
-nota: "a NBR 7170 (tijolo maciço) foi cancelada em 11/2017 e incorporada à 15270 (CBIC). 15270-1:2023, item 5.1: tolerância de largura, altura e comprimento VED/BFS ± 5,0 mm individual e ± 3,0 mm na média, EST ± 3,0 mm individual; itens 5.3 e 5.4: esquadro e planeza ≤ 3,0 mm" },
-NBR6136: { doc: "ABNT NBR 6136-1:2026 — Blocos vazados de concreto para alvenaria — Parte 1: Requisitos (1ª edição, 27/02/2026; cancela e substitui a NBR 6136:2016; a Parte 2 é de métodos de ensaio; valores conferidos no texto em 21/10/2026 — Tabela 1 classes, Tabela 2 dimensões nominais, Tabela 3 tolerâncias, Tabela 4 paredes, Tabela 6 resistência e pavimentos)",
-exemplarLicenciado: false,
-url: "https://normas.com.br/visualizar/abnt-nbr-nm/14326/abnt-nbr6136-1-blocos-vazados-de-concreto-para-alvenaria-parte-1-requisitos",
-secundaria: { doc: "SUDECAP/PBH cap. 7, Tabelas 3 e 6 (NBR 6136:2016, edição anterior — a primária 2026 já foi conferida)",
-url: "https://prefeitura.pbh.gov.br/sites/default/files/estrutura-de-governo/obras-e-infraestrutura/cap07-24-08-29_0.pdf" },
-nota: "classes (6136-1:2026, Tabela 1): A fbk ≥ 8,0 MPa; B 4,0 ≤ fbk ≤ 6,0 MPa (a Tabela 6 ainda subclassifica amostras B de 6 a 7,9 MPa — texto da norma, conferir); C fbk ≥ 3,0 MPa. Tolerâncias (Tabela 3): largura ± 2,0 mm, altura e comprimento ± 3,0 mm, espessura de parede − 1,0 mm" },
-NBR16868: { doc: "ABNT NBR 16868-1:2020 — Alvenaria estrutural — Parte 1: Projeto (substitui NBR 15961 e NBR 15812)", url: "https://www.abntcatalogo.com.br/" },
-NBR8545: { doc: "ABNT NBR 8545:1984 — Execução de alvenaria sem função estrutural de tijolos e blocos cerâmicos — verga/contraverga 20 cm de cada lado (via js/alvenaria.js)", url: "https://www.abntcatalogo.com.br/" },
-BLOCOS_JS: { doc: "js/blocos.js — família e peso de referência do bloco de concreto (compilação de 6 fabricantes: Tatu, Pavibloco, JB, Original, ArtBlocos, Portital; regra R1–R5 no cabeçalho)", url: null }
-};
-var PAREDE = {
-ceramico_vedacao: { ext: 0.007, septo: 0.006, fonte: "NBR 15270-1:2023 Tabela 2 — parede externa ≥ 7 mm (VED15, vazados horizontais; VED40 e EST de vazados verticais: externa ≥ 7 e interna ≥ 6 mm). Septo de 6 mm: a norma vigente NÃO traz mínimo de septo para o VED15 (só a soma das paredes de um corte ≥ 20 mm, item 5.2) — 6 mm é o padrão de geometria, conferir a ficha do fornecedor" },
-ceramico_estrutural: { ext: 0.0121, septo: 0.0127, fonte: "FAD 003 (PBQP-H) Tabela 1 — 14×19×29 medido: paredes 12,1 mm, septos 12,7 mm (NBR 15270-1:2023 Tabela 2, EST de vazados verticais: externa ≥ 7 e interna ≥ 6 mm nas classes EST40 a EST80; ≥ 8 e ≥ 7 mm de EST100 a EST140 — leitura do texto extraído da tabela, conferir)" },
-concreto_AB: { ext: 0.025, septo: 0.025, fonte: "NBR 6136-1:2026 Tabela 4 — classes A e B, 140 × 390 e 140 × 290: parede longitudinal e transversal ≥ 25 mm (o mesmo mínimo que o js/blocos.js usa na regra R3b)" },
-concreto_M20: { ext: 0.032, septo: 0.025, fonte: "NBR 6136-1:2026 Tabela 4 — classes A e B, 190 × 390: parede longitudinal ≥ 32 mm, transversal ≥ 25 mm" },
-concreto_C: { ext: 0.018, septo: 0.018, fonte: "NBR 6136-1:2026 Tabela 4 — classe C (vedação) de 90 a 190 mm de largura: paredes ≥ 18 mm (a de 65 mm pede 15 mm)" }
-};
-function U(o) { return o; }
-var UNIDADES = [
-U({ id: "cv-4f-9x9x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 4 furos 9×9×19", l: 0.09, a: 0.09, c: 0.19, furos: { eixo: "x", nz: 2, ny: 2 }, parede: "ceramico_vedacao", sinapi: "7270" }),
-U({ id: "cv-6f-9x14x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×14×19 (em pé)", l: 0.09, a: 0.14, c: 0.19, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "7267" }),
-U({ id: "cv-6f-14x9x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×14×19 deitado (parede de 14)", l: 0.14, a: 0.09, c: 0.19, furos: { eixo: "x", nz: 3, ny: 2 }, parede: "ceramico_vedacao", sinapi: "7267", deitado: "cv-6f-9x14x19" }),
-U({ id: "cv-6f-9x14x24", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×14×24", l: 0.09, a: 0.14, c: 0.24, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44458" }),
-U({ id: "cv-6f-9x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 9×19×39", l: 0.09, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44457" }),
-U({ id: "cv-6f-11x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 11,5×19×29", l: 0.115, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44460", massa: { kg: 3.61, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "11,5×19×29 = 3,61 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
-U({ id: "cv-6f-11x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 6 furos 11,5×19×39", l: 0.115, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 2, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44461" }),
-U({ id: "cv-8f-9x19x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 8 furos 9×19×19 (tijolo baiano)", l: 0.09, a: 0.19, c: 0.19, furos: { eixo: "x", nz: 2, ny: 4 }, sinapi: "7271", massa: { kg: 2.05, fonte: "FAD 47 (PBQP-H/IPT) Tabela 1 — massa seca 2.049 g", metodo: "publicado" }, parede: { ext: 0.006, septo: 0.006, fonte: "FAD 47 Tabela 1 — paredes 6 mm, septos 6 mm (amostra medida 88×187×189 mm; a parede externa de 6 mm fica ABAIXO do mínimo de 7 mm da NBR 15270-1:2023 Tabela 2 — conferir a ficha atual do fornecedor)" }, fontes: [{ doc: "FAD 47 — bloco cerâmico de vedação 9×19×19 (PBQP-H, ensaio IPT)", item: "Tabela 1 e Figura 1 (2 × 4 furos horizontais)", url: "https://pbqp-h.mdr.gov.br/wp-content/uploads/2021/09/FAD-47.pdf" }, { doc: "Cerâmica Auxiliadora — blocos de vedação", item: "9×19×19 = 1,85 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
-U({ id: "cv-8f-9x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 8 furos 9×19×29", l: 0.09, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 2, ny: 4 }, parede: "ceramico_vedacao", sinapi: "7268", massa: { kg: 2.82, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "9×19×29 = 2,82 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
-U({ id: "cv-8f-11x19x19", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 11,5×19×19 (furos na horizontal)", l: 0.115, a: 0.19, c: 0.19, furos: { eixo: "x", nz: 2, ny: 4 }, parede: "ceramico_vedacao", sinapi: "38783",
-conferir: ["o insumo SINAPI 38783 não diz o número de furos: a grade 2×4 (8 furos) é a do 8 furos de 9 cm — conferir a ficha do fornecedor"] }),
-U({ id: "cv-9f-11x14x24", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 11,5×14×24", l: 0.115, a: 0.14, c: 0.24, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44459", massa: { kg: 2.20, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "11,5×14×24 = 2,20 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
-U({ id: "cv-9f-14x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 14×19×29", l: 0.14, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44462", massa: { kg: 4.39, fonte: "Cerâmica Auxiliadora (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Auxiliadora — blocos de vedação", item: "14×19×29 = 4,39 kg", url: "https://www.aecweb.com.br/produto/blocos-de-vedacao-ceramica-auxiliadora/34391" }] }),
-U({ id: "cv-9f-14x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 14×19×39", l: 0.14, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44463" }),
-U({ id: "cv-9f-19x19x29", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 19×19×29", l: 0.19, a: 0.19, c: 0.29, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44464" }),
-U({ id: "cv-9f-19x19x39", grupo: "ceramico_vedacao", nome: "Bloco cerâmico 9 furos 19×19×39", l: 0.19, a: 0.19, c: 0.39, furos: { eixo: "x", nz: 3, ny: 3 }, parede: "ceramico_vedacao", sinapi: "44465" }),
-U({ id: "cvv-9x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 9×19×39 (furos na vertical)", l: 0.09, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 2, nx: 4 }, parede: "ceramico_vedacao", sinapi: "37592",
-conferir: ["SINAPI não diz o número de furos: grade 2×4 representativa — conferir a ficha"] }),
-U({ id: "cvv-14x19x29", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 14×19×29 (furos na vertical)", l: 0.14, a: 0.19, c: 0.29, furos: { eixo: "y", nz: 2, nx: 3 }, parede: "ceramico_vedacao", sinapi: "44468",
-conferir: ["SINAPI não diz o número de furos: grade 2×3 representativa — conferir a ficha"] }),
-U({ id: "cvv-14x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 14×19×39 (furos na vertical)", l: 0.14, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 2, nx: 4 }, parede: "ceramico_vedacao", sinapi: "37593",
-conferir: ["SINAPI não diz o número de furos: grade 2×4 representativa — conferir a ficha"] }),
-U({ id: "ce-14x19x29", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, furos: { eixo: "y", nz: 1, nx: 2 }, parede: "ceramico_estrutural", sinapi: "34586", papel: "inteiro", familia: "ce-29", massa: { kg: 6.30, fonte: "Pauluzzi — bloco estrutural 14 cm 7 MPa", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "6,30 kg; 16,70 peças/m²", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }, { doc: "FAD 003 — bloco cerâmico estrutural 14×19×29 (PBQP-H)", item: "Tabela 1: paredes 12,1 mm, septos 12,7 mm", url: "https://pbqp-h.mdr.gov.br/wp-content/uploads/2021/09/FAD003-bloco-cer%C3%A2mico-estrutural-14x19x29-com-argamassa_18-12-vlimpa.pdf" }] }),
-U({ id: "ce-14x19x14", grupo: "ceramico_estrutural", nome: "Meio bloco cerâmico estrutural 14×19×14", l: 0.14, a: 0.19, c: 0.14, furos: { eixo: "y", nz: 1, nx: 1 }, parede: "ceramico_estrutural", sinapi: "34788", papel: "meio", familia: "ce-29", massa: { kg: 3.20, fonte: "Pauluzzi — complementares", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "meio 14×19×14 = 3,20 kg", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }] }),
-U({ id: "ce-14x19x44", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural de amarração 14×19×44", l: 0.14, a: 0.19, c: 0.44, furos: { eixo: "y", nz: 1, nx: 3 }, parede: "ceramico_estrutural", sinapi: null, papel: "amarracao-t", familia: "ce-29",
-conferir: ["sem insumo SINAPI: a peça de 44 (bloco e meio) é de catálogo de fabricante — conferir a ficha"], massa: { kg: 9.60, fonte: "Pauluzzi — complementares", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "bloco e meio 14×19×44 = 9,60 kg", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }] }),
-U({ id: "ce-can-14x19x29", grupo: "ceramico_estrutural", nome: "Canaleta cerâmica estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "34649", papel: "canaleta-u", familia: "ce-29", massa: { kg: 5.20, fonte: "Pauluzzi — canaleta (sem função estrutural, segundo a ficha)", metodo: "publicado" }, fontes: [{ doc: "Pauluzzi — bloco cerâmico estrutural 14 cm", item: "canaleta U 14×19×29 = 5,20 kg", url: "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/" }] }),
-U({ id: "ce-14x19x39", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 1, nx: 2 }, parede: "ceramico_estrutural", sinapi: "34588", papel: "inteiro", familia: "ce-39", fontes: [{ doc: "Cerâmica City — família 14", item: "14×19×39 EST 100 e 120; canaleta 14×19×39; canaleta J", url: "https://www.ceramicacity.com.br/familia14" }] }),
-U({ id: "ce-14x19x19", grupo: "ceramico_estrutural", nome: "Meio bloco cerâmico estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, furos: { eixo: "y", nz: 1, nx: 1 }, parede: "ceramico_estrutural", sinapi: "34781", papel: "meio", familia: "ce-39" }),
-U({ id: "ce-14x19x34", grupo: "ceramico_estrutural", nome: "Bloco cerâmico estrutural de amarração 14×19×34", l: 0.14, a: 0.19, c: 0.34, furos: { eixo: "y", nz: 1, nx: 2 }, parede: "ceramico_estrutural", sinapi: "38603", papel: "amarracao-l", familia: "ce-39" }),
-U({ id: "ce-can-14x19x39", grupo: "ceramico_estrutural", nome: "Canaleta cerâmica estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "34655", papel: "canaleta-u", familia: "ce-39" }),
-U({ id: "ce-can-14x19x19", grupo: "ceramico_estrutural", nome: "Meia canaleta cerâmica estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, furos: null, canaleta: "U", parede: "ceramico_estrutural", sinapi: "38548", papel: "meia-canaleta", familia: "ce-39" }),
-U({ id: "tm-5x10x20", grupo: "tijolo_macico", nome: "Tijolo cerâmico maciço comum 5×10×20", l: 0.10, a: 0.05, c: 0.20, furos: null, parede: null, sinapi: "7258",
-nota: "SINAPI escreve 5 X 10 X 20 (L X A X C) e a composição 101159 diz ESPESSURA 10 CM: o tijolo vai deitado, 5 cm é a altura da fiada" }),
-U({ id: "tm-ap-6x12x24", grupo: "tijolo_macico", nome: "Tijolo cerâmico maciço aparente 6×12×24", l: 0.12, a: 0.06, c: 0.24, furos: null, parede: null, sinapi: "7260" }),
-U({ id: "tm-ap2f-6x10x20", grupo: "tijolo_macico", nome: "Tijolo maciço aparente 2 furos 6,5×10×20", l: 0.10, a: 0.065, c: 0.20, furos: { eixo: "y", nz: 1, nx: 2, d: 0.025 }, parede: null, sinapi: "7256" }),
-U({ id: "tl-21f-5x11x23", grupo: "tijolo_macico", nome: "Tijolinho laminado 21 furos 5,5×11×23 (aparente)", l: 0.11, a: 0.055, c: 0.23, furos: { eixo: "y", nz: 3, nx: 7, d: 0.012 }, parede: null, sinapi: "34401",
-nota: "os 21 furos são verticais (atravessam a face de assentamento): somem na junta, a face aparente é cheia", massa: { kg: 1.98, fonte: "Cerâmica Braúnas — bloco laminado (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Cerâmica Braúnas — bloco laminado", item: "5,5×11×23 = 1,98 kg; 75 peças/m²", url: "https://www.aecweb.com.br/produto/bloco-laminado/42314" }] }),
-U({ id: "bc-ved-9x19x39", grupo: "concreto", nome: "Bloco de concreto de vedação 9×19×39 (classe C)", l: 0.09, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "650", papel: "inteiro", familia: "bc-M10-ved", massa: { kg: 7.80, fonte: "Bloco Morumbi — blocos 9 (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "vedação 7,8 kg", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] }),
-U({ id: "bc-ved-9x19x19", grupo: "concreto", nome: "Meio bloco de concreto de vedação 9×19×19", l: 0.09, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_C", sinapi: "34764", papel: "meio", familia: "bc-M10-ved", massa: { kg: 4.60, fonte: "Bloco Morumbi — blocos 9 (AECweb)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "meio 9×19×19 = 4,6 kg", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] }),
-U({ id: "bc-ved-can-9x19x19", grupo: "concreto", nome: "Canaleta de concreto 9×19×19 (classe C)", l: 0.09, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_C", sinapi: "658", papel: "meia-canaleta", familia: "bc-M10-ved" }),
-U({ id: "bc-ved-14x19x39", grupo: "concreto", nome: "Bloco de concreto de vedação 14×19×39 (classe C)", l: 0.14, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "651", papel: "inteiro", familia: "bc-M15-ved", massa: { kg: 9.70, fonte: "Bloco Morumbi — blocos 14 (vedação vazado)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 14", item: "vedação vazado 9,7 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
-U({ id: "bc-ved-14x19x19", grupo: "concreto", nome: "Meio bloco de concreto de vedação 14×19×19", l: 0.14, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_C", sinapi: "34774", papel: "meio", familia: "bc-M15-ved", massa: { kg: 4.20, fonte: "Bloco Morumbi — blocos 14 (meio vedação)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 14", item: "meio vedação 4,2 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
-U({ id: "bc-ved-can-14x19x19", grupo: "concreto", nome: "Canaleta de concreto 14×19×19 (classe C)", l: 0.14, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_C", sinapi: "659", papel: "meia-canaleta", familia: "bc-M15-ved" }),
-U({ id: "bc-ved-19x19x39", grupo: "concreto", nome: "Bloco de concreto de vedação 19×19×39 (classe C)", l: 0.19, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "654", papel: "inteiro", familia: "bc-M20-ved", massa: { kg: 11.60, fonte: "Bloco Morumbi — blocos 19 (vedação vazado)", metodo: "publicado" }, fontes: [{ doc: "Bloco Morumbi — blocos 19", item: "vazado 11,6 kg", url: "https://www.aecweb.com.br/produto/blocos-19/49116" }] }),
-U({ id: "bc-ved-19x19x19", grupo: "concreto", nome: "Meio bloco de concreto de vedação 19×19×19", l: 0.19, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_C", sinapi: "34771", papel: "meio", familia: "bc-M20-ved" }),
-U({ id: "bc-ved-can-19x19x19", grupo: "concreto", nome: "Canaleta de concreto 19×19×19 (classe C)", l: 0.19, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_C", sinapi: "660", papel: "meia-canaleta", familia: "bc-M20-ved" }),
-U({ id: "bc-14x19x39", grupo: "concreto", nome: "Bloco de concreto estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_AB", sinapi: "25070", papel: "inteiro", familia: "bc-M15-39", blocos: "39-inteiro", fontes: [{ doc: "Tatu — FT-ENG-05 Linha de blocos", item: "desenho: 2 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }, { doc: "Bloco Morumbi — blocos 14", item: "estrutural 11,6 kg (o padrão é o do js/blocos.js)", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
-U({ id: "bc-14x19x19", grupo: "concreto", nome: "Meio bloco de concreto estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_AB", sinapi: "38589", papel: "meio", familia: "bc-M15-39", blocos: "39-meio", fontes: [{ doc: "Tatu — FT-ENG-05", item: "meio bloco: 1 alvéolo", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }, { doc: "Bloco Morumbi — blocos 14", item: "meio estrutural 5,9 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
-U({ id: "bc-14x19x34", grupo: "concreto", nome: "Bloco de amarração L 14×19×34", l: 0.14, a: 0.19, c: 0.34, alveolos: 2, parede: "concreto_AB", sinapi: "38591", papel: "amarracao-l", familia: "bc-M15-39", blocos: "39-amarr-l", fontes: [{ doc: "Tatu — FT-ENG-05", item: "14×34: 2 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }] }),
-U({ id: "bc-14x19x54", grupo: "concreto", nome: "Bloco de amarração T 14×19×54", l: 0.14, a: 0.19, c: 0.54, alveolos: 3, parede: "concreto_AB", sinapi: null, papel: "amarracao-t", familia: "bc-M15-39", blocos: "39-amarr-t",
-conferir: ["sem insumo SINAPI do 54: a composição 89470 conta o 34 e o meio bloco; o 54 é peça de fabricante (peso em js/blocos.js)"], fontes: [{ doc: "Tatu — FT-ENG-05", item: "54: 3 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }, { doc: "JB Blocos — família 14 classe A", item: "14×19×54 = 17 kg", url: "https://www.aecweb.com.br/produto/bloco-de-concreto-estrutural-familia-14-classe-a/47166" }] }),
-U({ id: "bc-can-14x19x39", grupo: "concreto", nome: "Canaleta U estrutural 14×19×39", l: 0.14, a: 0.19, c: 0.39, canaleta: "U", parede: "concreto_AB", sinapi: "38597", papel: "canaleta-u", familia: "bc-M15-39", blocos: "39-can-u", fontes: [{ doc: "Bloco Morumbi — blocos 14", item: "canaleta 10,3 kg; meia 5,5 kg", url: "https://www.aecweb.com.br/produto/blocos-14/49115" }] }),
-U({ id: "bc-can-14x19x19", grupo: "concreto", nome: "Meia canaleta U estrutural 14×19×19", l: 0.14, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_AB", sinapi: "38595", papel: "meia-canaleta", familia: "bc-M15-39", blocos: "39-can-u-meia" }),
-U({ id: "bc-canj-14x19x39", grupo: "concreto", nome: "Canaleta J 14×19×39 (borda de laje)", l: 0.14, a: 0.19, c: 0.39, canaleta: "J", parede: "concreto_AB", sinapi: null, papel: "canaleta-j", familia: "bc-M15-39", blocos: "39-can-j",
-conferir: ["sem insumo SINAPI da canaleta J — peça de fabricante (peso em js/blocos.js)"] }),
-U({ id: "bc-14x19x09", grupo: "concreto", nome: "Compensador 14×19×9", l: 0.14, a: 0.19, c: 0.09, alveolos: 1, parede: "concreto_AB", sinapi: null, papel: "compensador", familia: "bc-M15-39", blocos: "39-comp-9" }),
-U({ id: "bc-14x19x04", grupo: "concreto", nome: "Compensador 14×19×4 (maciço)", l: 0.14, a: 0.19, c: 0.04, alveolos: 0, parede: "concreto_AB", sinapi: null, papel: "compensador", familia: "bc-M15-39", blocos: "39-comp-4" }),
-U({ id: "bc-14x19x29", grupo: "concreto", nome: "Bloco de concreto estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, alveolos: 2, parede: "concreto_AB", sinapi: "38590", papel: "inteiro", familia: "bc-M15-29", blocos: "29-inteiro", fontes: [{ doc: "JB Blocos — família 14 classe A", item: "14×19×29 = 10 kg", url: "https://www.aecweb.com.br/produto/bloco-de-concreto-estrutural-familia-14-classe-a/47166" }] }),
-U({ id: "bc-14x19x14", grupo: "concreto", nome: "Meio bloco de concreto estrutural 14×19×14", l: 0.14, a: 0.19, c: 0.14, alveolos: 1, parede: "concreto_AB", sinapi: "38588", papel: "meio", familia: "bc-M15-29", blocos: "29-meio" }),
-U({ id: "bc-14x19x44", grupo: "concreto", nome: "Bloco e meio (amarração T) 14×19×44", l: 0.14, a: 0.19, c: 0.44, alveolos: 3, parede: "concreto_AB", sinapi: null, papel: "amarracao-t", familia: "bc-M15-29", blocos: "29-amarr-t", fontes: [{ doc: "Tatu — FT-ENG-05", item: "44: 3 alvéolos", url: "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf" }] }),
-U({ id: "bc-can-14x19x29", grupo: "concreto", nome: "Canaleta U estrutural 14×19×29", l: 0.14, a: 0.19, c: 0.29, canaleta: "U", parede: "concreto_AB", sinapi: "38596", papel: "canaleta-u", familia: "bc-M15-29", blocos: "29-can-u" }),
-U({ id: "bc-can-14x19x14", grupo: "concreto", nome: "Meia canaleta U 14×19×14", l: 0.14, a: 0.19, c: 0.14, canaleta: "U", parede: "concreto_AB", sinapi: null, papel: "meia-canaleta", familia: "bc-M15-29", blocos: "29-can-u-meia" }),
-U({ id: "bc-19x19x39", grupo: "concreto", nome: "Bloco de concreto estrutural 19×19×39", l: 0.19, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_M20", sinapi: "25067", papel: "inteiro", familia: "bc-M20-39", blocos: "39x19-inteiro", fontes: [{ doc: "Bloco Morumbi — blocos 19", item: "estrutural 14,8 kg; canaleta 16; meio 8", url: "https://www.aecweb.com.br/produto/blocos-19/49116" }] }),
-U({ id: "bc-19x19x19", grupo: "concreto", nome: "Meio bloco de concreto estrutural 19×19×19", l: 0.19, a: 0.19, c: 0.19, alveolos: 1, parede: "concreto_M20", sinapi: null, papel: "meio", familia: "bc-M20-39", blocos: "39x19-meio",
-conferir: ["SINAPI MG 06/2026 só tem o meio bloco 19×19×19 de VEDAÇÃO (34771); o estrutural é de fabricante"] }),
-U({ id: "bc-can-19x19x39", grupo: "concreto", nome: "Canaleta U estrutural 19×19×39", l: 0.19, a: 0.19, c: 0.39, canaleta: "U", parede: "concreto_M20", sinapi: null, papel: "canaleta-u", familia: "bc-M20-39", blocos: "39x19-can-u" }),
-U({ id: "bc-can-19x19x19", grupo: "concreto", nome: "Meia canaleta U 19×19×19", l: 0.19, a: 0.19, c: 0.19, canaleta: "U", parede: "concreto_M20", sinapi: "660", papel: "meia-canaleta", familia: "bc-M20-39", blocos: "39x19-can-u-meia" }),
-U({ id: "bc-19x19x09", grupo: "concreto", nome: "Compensador 19×19×9", l: 0.19, a: 0.19, c: 0.09, alveolos: 1, parede: "concreto_M20", sinapi: null, papel: "compensador", familia: "bc-M20-39", blocos: "39x19-comp-9" }),
-U({ id: "bc-19x19x04", grupo: "concreto", nome: "Compensador 19×19×4 (maciço)", l: 0.19, a: 0.19, c: 0.04, alveolos: 0, parede: "concreto_M20", sinapi: null, papel: "compensador", familia: "bc-M20-39", blocos: "39x19-comp-4" }),
-U({ id: "bc-9x19x39", grupo: "concreto", nome: "Bloco de concreto estrutural 9×19×39", l: 0.09, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "25071", papel: "inteiro", familia: "bc-M10-39",
-conferir: ["NBR 6136-1:2026 Tabelas 4 e 6: bloco de 90 mm só na classe C, até um pavimento — conferir a classe do fornecedor"], fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "9×19×39 7,8 kg; meio 4,6", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] })
-];
-var FAMILIAS = {
-"cv-8f-9": { rotulo: "Cerâmico 8 furos 9×19×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-8f-9x19x19" }, comp: "103328", espCm: 10 },
-"cv-8f-9-29": { rotulo: "Cerâmico 8 furos 9×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-8f-9x19x29" }, comp: "103356", espCm: 10 },
-"cv-8f-11": { rotulo: "Cerâmico 11,5×19×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-8f-11x19x19" }, comp: "103330", espCm: 10 },
-"cv-6f-9": { rotulo: "Cerâmico 6 furos 9×14×19 em pé (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-9x14x19" }, comp: "103332", espCm: 10 },
-"cv-6f-9-deitado": { rotulo: "Cerâmico 6 furos 9×14×19 deitado — parede de 14 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-14x9x19" }, comp: "103334", espCm: 15 },
-"cv-6f-9-24": { rotulo: "Cerâmico 6 furos 9×14×24 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-9x14x24" }, comp: "103352", espCm: 10 },
-"cv-6f-11": { rotulo: "Cerâmico 6 furos 11,5×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-11x19x29" }, comp: "103358", espCm: 10 },
-"cv-9f-11": { rotulo: "Cerâmico 9 furos 11,5×14×24 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-11x14x24" }, comp: "103354", espCm: 10 },
-"cv-9f-14": { rotulo: "Cerâmico 9 furos 14×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-14x19x29" }, comp: "103360", espCm: 15 },
-"cv-9f-14-39": { rotulo: "Cerâmico 9 furos 14×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-14x19x39" }, comp: "103368", espCm: 15 },
-"cv-9f-19": { rotulo: "Cerâmico 9 furos 19×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-19x19x29" }, comp: "103362", espCm: 20 },
-"cv-4f-9": { rotulo: "Cerâmico 4 furos 9×9×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-4f-9x9x19" }, comp: "103350", espCm: 10 },
-"cvv-14": { rotulo: "Cerâmico de vedação 14×19×29 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-14x19x29" }, comp: "103346", espCm: 15 },
-"ce-29": { rotulo: "Cerâmico estrutural 14×19×29 (família 29)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x29", meio: "ce-14x19x14", "amarracao-t": "ce-14x19x44", "canaleta-u": "ce-can-14x19x29" }, comp: "89290", espCm: 15 },
-"ce-39": { rotulo: "Cerâmico estrutural 14×19×39 (família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x39", meio: "ce-14x19x19", "amarracao-l": "ce-14x19x34", "canaleta-u": "ce-can-14x19x39", "meia-canaleta": "ce-can-14x19x19" }, comp: "89282", espCm: 15 },
-"tm-10": { rotulo: "Tijolo maciço 5×10×20 (parede de 10)", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tm-5x10x20" }, comp: "101159", espCm: 10,
-conferir: ["a composição SINAPI 101159 conta 73,49 tijolos/m² — menos que a modulação de 1 cm de junta (79,37/m²): a premissa da Caixa é de junta mais grossa. O assentamento conta pela junta de 1 cm; o preço é o da composição"] },
-"tl-11": { rotulo: "Tijolinho laminado aparente 5,5×11×23", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tl-21f-5x11x23" }, comp: null, espCm: 10,
-conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria de tijolinho laminado: o insumo 34401 existe, a composição fica PENDENTE (escolha no Orçamento do modelo)"] },
-"tm-ap-12": { rotulo: "Tijolo maciço aparente 6×12×24", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tm-ap-6x12x24" }, comp: null, espCm: 10,
-conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria deste tijolo: composição PENDENTE"] },
-"bc-M10-ved": { rotulo: "Bloco de concreto 9×19×39 vedação (M10, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-9x19x39", meio: "bc-ved-9x19x19", "meia-canaleta": "bc-ved-can-9x19x19" }, comp: "103316", espCm: 10 },
-"bc-M15-ved": { rotulo: "Bloco de concreto 14×19×39 vedação (M15, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x39", meio: "bc-ved-14x19x19", "meia-canaleta": "bc-ved-can-14x19x19" }, comp: "103318", espCm: 15 },
-"bc-M20-ved": { rotulo: "Bloco de concreto 19×19×39 vedação (M20, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103320", espCm: 20 },
-"bc-M15-39": { rotulo: "Bloco de concreto estrutural 14×19×39 (M15, família 39)", funcao: "estrutural", grupo: "concreto", blocos: "39-14",
-pecas: { inteiro: "bc-14x19x39", meio: "bc-14x19x19", "amarracao-l": "bc-14x19x34", "amarracao-t": "bc-14x19x54", "canaleta-u": "bc-can-14x19x39", "meia-canaleta": "bc-can-14x19x19", "canaleta-j": "bc-canj-14x19x39", comp9: "bc-14x19x09", comp4: "bc-14x19x04" },
-comp: "89453", compPorClasse: { "4.5": "89453", "14": "89455" }, espCm: 15 },
-"bc-M15-29": { rotulo: "Bloco de concreto estrutural 14×19×29 (M15, família 29)", funcao: "estrutural", grupo: "concreto", blocos: "29",
-pecas: { inteiro: "bc-14x19x29", meio: "bc-14x19x14", "amarracao-t": "bc-14x19x44", "canaleta-u": "bc-can-14x19x29", "meia-canaleta": "bc-can-14x19x14" },
-comp: "89462", compPorClasse: { "4.5": "89462", "14": "89464" }, espCm: 15 },
-"bc-M20-39": { rotulo: "Bloco de concreto estrutural 19×19×39 (M20)", funcao: "estrutural", grupo: "concreto", blocos: "39-19",
-pecas: { inteiro: "bc-19x19x39", meio: "bc-19x19x19", "canaleta-u": "bc-can-19x19x39", "meia-canaleta": "bc-can-19x19x19", comp9: "bc-19x19x09", comp4: "bc-19x19x04" },
-comp: null, espCm: 20,
-conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria ESTRUTURAL 19×19×39: composição PENDENTE (a de vedação 103320 não serve para estrutural)"] }
-};
-var VERGA_SINAPI = {
-canaleta: { verga: { 10: "105026", 15: "105025", 20: "93191" }, contraverga: { 10: "105032", 15: "105031", 20: "93199" } },
-premoldada: { verga: { 10: "105022", 15: "105021", 20: "93184" }, contraverga: { 10: "105028", 15: "105027", 20: "93194" } },
-moldada: { verga: { 10: "105024", 15: "105023", 20: "93187" }, contraverga: { 10: "105030", 15: "105029", 20: "93197" } }
-};
-var AVISO_EDICAO = "valor da edição anterior — conferir na edição vigente";
-var GRAUTE_SINAPI = { verga: "89995", cinta: "89995", contraverga: "89994" };
-var ENCUNHAMENTO_SINAPI = "93200";
-var POR_ID = {};
-UNIDADES.forEach(function (u) { POR_ID[u.id] = u; });
-function paredeDe(u) {
-if (!u || !u.parede) return null;
-if (typeof u.parede === "object") return u.parede;
-return PAREDE[u.parede] || null;
-}
-function massaDe(u) {
-if (!u) return { kg: null, fonte: "", metodo: "sem-fonte" };
-if (u.massa && u.massa.kg != null) return u.massa;
-var B = BL();
-if (u.blocos && B && B.pesoDe) {
-var kg = B.pesoDe(u.blocos), org = B.origemDoPeso ? B.origemDoPeso(u.blocos) : null;
-if (kg != null) return { kg: kg, fonte: "js/blocos.js (" + u.blocos + (org && org.fabricante ? " — " + org.fabricante : "") + ")", metodo: org && org.metodo ? org.metodo : "referencia" };
-}
-return { kg: null, fonte: "sem fonte — conferir a ficha do fornecedor", metodo: "sem-fonte" };
-}
-function geometria(idOuU, opts) {
-opts = opts || {};
-var u = typeof idOuU === "string" ? POR_ID[idOuU] : idOuU;
-if (!u) return null;
-var c = num(opts.c, u.c), a = num(opts.a, u.a), l = u.l;
-var cx = [], furos = [], pw = paredeDe(u);
-function caixa(x, y, z, w, h, d) { if (w > 1e-5 && h > 1e-5 && d > 1e-5) cx.push({ x: r4(x), y: r4(y), z: r4(z), w: r4(w), h: r4(h), d: r4(d) }); }
-var f = u.furos;
-if (opts.simples || (!f && !u.alveolos && !u.canaleta)) {
-caixa(0, 0, -l / 2, c, a, l);
-return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
-}
-if (u.canaleta) {
-var e = pw ? pw.ext : 0.02, fundo = Math.max(0.03, e);
-caixa(0, 0, -l / 2, c, a, e);
-var hDentro = u.canaleta === "J" ? a - 0.05 : a;
-caixa(0, 0, l / 2 - e, c, hDentro, e);
-caixa(0, 0, -l / 2 + e, c, fundo, l - 2 * e);
-furos.push({ eixo: "x", x: 0, y: fundo, z: -l / 2 + e, w: c, h: a - fundo, d: l - 2 * e, canal: true });
-return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
-}
-if (f && f.eixo === "x") {
-var ext = pw.ext, s = pw.septo, nz = f.nz, ny = f.ny;
-var fw = (l - 2 * ext - (nz - 1) * s) / nz, fh = (a - 2 * ext - (ny - 1) * s) / ny;
-caixa(0, 0, -l / 2, c, a, ext);
-caixa(0, 0, l / 2 - ext, c, a, ext);
-caixa(0, 0, -l / 2 + ext, c, ext, l - 2 * ext);
-caixa(0, a - ext, -l / 2 + ext, c, ext, l - 2 * ext);
-for (var i = 1; i < nz; i++) caixa(0, ext, -l / 2 + ext + i * fw + (i - 1) * s, c, a - 2 * ext, s);
-for (var k = 1; k < ny; k++) caixa(0, ext + k * fh + (k - 1) * s, -l / 2 + ext, c, s, l - 2 * ext);
-for (var zi = 0; zi < nz; zi++) for (var yi = 0; yi < ny; yi++)
-furos.push({ eixo: "x", x: 0, y: r4(ext + yi * (fh + s)), z: r4(-l / 2 + ext + zi * (fw + s)), w: c, h: r4(fh), d: r4(fw) });
-return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, furoW: r4(fw), furoH: r4(fh) };
-}
-var nzv = f ? f.nz : 1, nx;
-if (u.alveolos != null) nx = u.alveolos;
-else nx = f ? f.nx : 0;
-if (opts.c != null && u.c > 0 && nx > 0) nx = Math.max(0, Math.round(nx * c / u.c));
-if (f && f.d && !u.alveolos) {
-caixa(0, 0, -l / 2, c, a, l);
-var px = c / nx, pz = l / nzv;
-for (var ix = 0; ix < nx; ix++) for (var iz = 0; iz < nzv; iz++)
-furos.push({ eixo: "y", x: r4((ix + 0.5) * px - f.d / 2), y: 0, z: r4(-l / 2 + (iz + 0.5) * pz - f.d / 2), w: f.d, h: a, d: f.d, oculto: true });
-return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
-}
-var exv = pw ? pw.ext : 0.025, sv = pw ? pw.septo : 0.025;
-if (!(nx > 0)) { caixa(0, 0, -l / 2, c, a, l); return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, macico: true }; }
-caixa(0, 0, -l / 2, c, a, exv);
-caixa(0, 0, l / 2 - exv, c, a, exv);
-var vaoX = (c - (nx + 1) * sv) / nx;
-for (var w = 0; w <= nx; w++) caixa(w * (vaoX + sv), 0, -l / 2 + exv, sv, a, l - 2 * exv);
-var vaoZ = (l - 2 * exv - (nzv - 1) * sv) / nzv;
-for (var z2 = 1; z2 < nzv; z2++) caixa(0, 0, -l / 2 + exv + z2 * vaoZ + (z2 - 1) * sv, c, a, sv);
-for (var a1 = 0; a1 < nx; a1++) for (var a2 = 0; a2 < nzv; a2++)
-furos.push({ eixo: "y", x: r4(sv + a1 * (vaoX + sv)), y: 0, z: r4(-l / 2 + exv + a2 * (vaoZ + sv)), w: r4(vaoX), h: a, d: r4(vaoZ) });
-return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, alveolo: { w: r4(vaoX), d: r4(vaoZ) } };
-}
-function faceCheia(geo, u, lado) {
-if (!geo || !u) return false;
-var zf = lado > 0 ? u.l / 2 : -u.l / 2, area = 0, c = 0, a = 0;
-geo.caixas.forEach(function (b) { c = Math.max(c, b.x + b.w); a = Math.max(a, b.y + b.h); });
-geo.caixas.forEach(function (b) {
-var toca = lado > 0 ? Math.abs(b.z + b.d - zf) < 1e-4 : Math.abs(b.z - zf) < 1e-4;
-if (toca) area += b.w * b.h;
-});
-var furoNaFace = geo.furos.some(function (h) {
-if (h.oculto || h.canal) return false;
-return lado > 0 ? Math.abs(h.z + h.d - zf) < 1e-4 : Math.abs(h.z - zf) < 1e-4;
-});
-return !furoNaFace && area >= c * a - 1e-6;
-}
-function volumeSolido(geo) {
-var v = 0; if (!geo) return 0;
-geo.caixas.forEach(function (b) { v += b.w * b.h * b.d; });
-return v;
-}
-var AlvUnidades = {
-JUNTA: JUNTA, FONTES: FONTES, PAREDE: PAREDE, UNIDADES: UNIDADES, FAMILIAS: FAMILIAS,
-VERGA_SINAPI: VERGA_SINAPI, ENCUNHAMENTO_SINAPI: ENCUNHAMENTO_SINAPI, GRAUTE_SINAPI: GRAUTE_SINAPI, AVISO_EDICAO: AVISO_EDICAO,
-unidade: function (id) { return POR_ID[String(id)] || null; },
-familia: function (id) { var f = FAMILIAS[String(id)]; if (!f) return null; var o = clone(f); o.id = String(id); return o; },
-listarFamilias: function () { return Object.keys(FAMILIAS).map(function (k) { return { id: k, rotulo: FAMILIAS[k].rotulo, funcao: FAMILIAS[k].funcao, grupo: FAMILIAS[k].grupo }; }); },
-peca: function (famId, papel) { var f = FAMILIAS[famId]; if (!f) return null; var id = f.pecas[papel]; return id ? POR_ID[id] : null; },
-geometria: geometria,
-faceCheia: faceCheia,
-volumeSolido: volumeSolido,
-massa: function (id) { return massaDe(POR_ID[id]); },
-massaCalculada: function (id) {
-var u = POR_ID[id]; if (!u) return null;
-var g = geometria(u), v = volumeSolido(g);
-var gama = u.grupo === "concreto" ? 2200 : 1800;
-return { kg: Math.round(v * gama * 100) / 100, formula: "volume das caixas da peça (" + r4(v * 1e3) + " L) × " + gama + " kg/m³ — CALCULADO, não publicado", gama: gama };
-},
-pecasPorM2: function (id, junta) {
-var u = POR_ID[id]; if (!u) return 0;
-var j = junta != null ? num(junta, JUNTA) : JUNTA;
-return r4(1 / ((u.c + j) * (u.a + j)));
-},
-ficha: function (id) {
-var u = POR_ID[id]; if (!u) return null;
-var g = geometria(u), m = massaDe(u);
-var fontes = [{ doc: FONTES.SINAPI.doc, item: u.sinapi ? "insumo " + u.sinapi : "sem insumo SINAPI", url: FONTES.SINAPI.url }];
-if (u.grupo === "concreto") fontes.push({ doc: FONTES.NBR6136.doc, item: "Tabela 2 (dimensões nominais), Tabela 4 (paredes), Tabelas 1 e 6 (classe e pavimentos)", url: FONTES.NBR6136.url });
-else if (u.grupo !== "tijolo_macico") fontes.push({ doc: FONTES.NBR15270.doc, item: "Tabelas 3 e 4 (dimensões nominais), Tabela 2 e item 5.2 (parede e septo)", url: FONTES.NBR15270.url });
-if (u.blocos) fontes.push({ doc: FONTES.BLOCOS_JS.doc, item: u.blocos, url: null });
-var conferir = (u.conferir || []).slice();
-if (u.parede === "ceramico_vedacao") conferir.push("septo de 6 mm: a NBR 15270-1:2023 não traz mínimo de septo para o VED15 (só a soma das paredes ≥ 20 mm, item 5.2) — padrão de geometria, conferir a ficha do fornecedor");
-if (u.grupo === "tijolo_macico") conferir.push("a medida comercial do tijolo (SINAPI) não é uma das dimensões nominais da Tabela 5 da NBR 15270-1:2023 (largura 90, 115 ou 140 mm; altura 53, 57, 65, 90 ou 115 mm; comprimento 190, 240 ou 290 mm) — conferir a ficha do fornecedor");
-(u.fontes || []).forEach(function (f) { fontes.push(f); });
-return {
-id: u.id, nome: u.nome, grupo: u.grupo,
-real: { l: u.l, a: u.a, c: u.c },
-nominal: { l: r3(u.l + JUNTA), a: r3(u.a + JUNTA), c: r3(u.c + JUNTA) },
-junta: JUNTA,
-furos: u.furos ? { eixo: u.furos.eixo, n: geometria(u).furos.length, orientacao: u.furos.eixo === "x" ? "horizontal, paralelos à parede" : "vertical" } : (u.alveolos != null ? { eixo: "y", n: u.alveolos, orientacao: "vertical (alvéolos)" } : (u.canaleta ? { eixo: "x", n: 1, orientacao: "canal aberto em cima (canaleta " + u.canaleta + ")" } : null)),
-parede: paredeDe(u),
-massa: m, massaCalculada: this.massaCalculada(id),
-pecasPorM2: this.pecasPorM2(id), sinapi: u.sinapi || null,
-triangulos: g.triangulos, fontes: fontes, conferir: conferir, nota: u.nota || ""
-};
-}
-};
-global.AlvUnidades = AlvUnidades;
-if (typeof module !== "undefined" && module.exports) module.exports = AlvUnidades;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/alvassentamento.js ==== */
@@ -94142,7 +94337,8 @@ function AT() { return global.AlvTipos || null; }
 function AG() { return global.AlvGeo || null; }
 var CORES = {
 ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
-concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d
+concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d,
+concreto_celular: 0xe7e4dc, gesso: 0xf2f0ea, solo_cimento: 0xb9845a, vidro: 0xcfe3e6, cobogo_ceramico: 0xb4613d, cobogo_concreto: 0x9c9a95
 };
 function nucleoDe(c) {
 var tp = c && c.tipoParede; if (!tp) return null;
@@ -94255,7 +94451,7 @@ function materiais(T) {
 if (estado.mats) return estado.mats;
 var m = {};
 Object.keys(CORES).forEach(function (k) {
-m[k] = new T.MeshStandardMaterial({ color: CORES[k], roughness: k === "graute" ? 0.95 : 0.88, metalness: 0 });
+m[k] = new T.MeshStandardMaterial({ color: CORES[k], roughness: k === "graute" ? 0.95 : (k === "vidro" ? 0.15 : 0.88), metalness: 0, transparent: k === "vidro", opacity: k === "vidro" ? 0.55 : 1 });
 });
 estado.mats = m;
 return m;
@@ -94363,6 +94559,15 @@ else if (!m.visible && estado.escondidas.indexOf(m) >= 0) { m.visible = true; m.
 var timer = null;
 var AlvAssentamento3D = {
 familiaDe: familiaDe, ehCrua: ehCrua, paredesDoEstado: paredesDoEstado,
+paginacaoDe: function (st, id) {
+var A = AS(), api = estado.api; if (!A || !AU() || !global.BimArq || !BimArq.frameDe) return null;
+var vaosMap = {};
+try { vaosMap = api && api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
+var w = paredesDoEstado(st, vaosMap, true, BimArq.frameDe, BimArq.aMundo, false).filter(function (x) { return x.id === String(id); })[0];
+if (!w) return null;
+var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null);
+return r && r.ok ? { res: r, familia: w.fam, entrada: w.entrada } : (r || null);
+},
 montar3d: function (api) {
 estado.api = api || null;
 try {
@@ -96961,224 +97166,6 @@ return md;
 var ProjPdf = { escolher: escolher, lerPagina: lerPagina, escalaDoTexto: escalaDoTexto, PT_M: PT_M };
 global.ProjPdf = ProjPdf;
 if (typeof module !== "undefined" && module.exports) module.exports = ProjPdf;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
-/* ==== js/projeletr.js ==== */
-try {
-(function (global) {
-"use strict";
-function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t; }
-function nbr(t) { return parseFloat(String(t).replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")); }
-var RE_QUADRO = /\b(QGBT|QGF|QDG|QDC\s*-?\s*\d*|QD\s*-?\s*\d+[A-Z]?|QF\s*-?\s*\d+|QL\s*-?\s*\d+)\b/i;
-var RE_POT = /(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(W|VA|kW|kVA)\b/i;
-var RE_SEC = /(\d+(?:[.,]\d+)?)\s*mm\s*[²2]/i;
-var RE_DISJ = /\b(\d{1,3})\s*A\b(?!\s*mA)/;
-var RE_POLOS = /\b([123])\s*P\b|\b(mono|bi|tri)\s*-?\s*polar/i;
-var RE_DR = /\b(I?DR)\b[^\n]*?(\d{2,3})\s*A?[^\n]*?(\d{2,3})\s*mA|\b(\d{2,3})\s*mA\b/i;
-var RE_LEGENDA = /legenda|ponto gen[eé]rico|simbologia|s[ií]mbolo|conven[cç]/i;
-function linhasDe(texto) { return Object.prototype.toString.call(texto) === "[object Array]" ? texto.map(String) : String(texto || "").split(/\r?\n/); }
-function polosDe(t) {
-var m = RE_POLOS.exec(t); if (!m) return 0;
-if (m[1]) return +m[1];
-return { mono: 1, bi: 2, tri: 3 }[m[2].toLowerCase()] || 0;
-}
-function potW(m) { var v = nbr(m[1]), u = m[2].toLowerCase(); return u === "kw" || u === "kva" ? v * 1000 : v; }
-function ler(texto, opts) {
-opts = opts || {};
-var emLeg = false, ls = linhasDe(texto), quadros = [], porNome = {}, atual = null, pontos = { luz: {}, tomada2x: 0, tomada4x: 0, arc: {}, chuveiro: {} }, dps = 0, avisos = [], ignoradas = 0;
-ls.forEach(function (l0, ix) {
-var l = sa(l0).replace(/\s+/g, " ").trim(); if (!l) { emLeg = false; return; }
-if (/^(legenda|simbologia|convencoes)\b/i.test(l)) { emLeg = true; ignoradas++; return; }
-var mq = RE_QUADRO.exec(l);
-var temCirc = /^(?:C\s*-?\s*)?(\d{1,3})\b/i.exec(l);
-var mp = RE_POT.exec(l), ms = RE_SEC.exec(l), md = RE_DISJ.exec(l.replace(RE_SEC, " ").replace(RE_POT, " "));
-if (mq && !(temCirc && mp && ms)) {
-var nome = mq[1].toUpperCase().replace(/\s|-/g, "");
-if (/quadro|carga|qgbt|^\s*q[dgfl]/i.test(l)) {
-if (!porNome[nome]) { porNome[nome] = { nome: nome, circuitos: [], totalW: null, linha: ix + 1, dr: [], dps: 0 }; quadros.push(porNome[nome]); }
-else if (porNome[nome].circuitos.length) avisos.push("quadro " + nome + " aparece de novo na linha " + (ix + 1) + ": circuitos repetidos não somam");
-atual = porNome[nome]; emLeg = false;
-return;
-}
-}
-if (/\bDPS\b/i.test(l)) { var nd = /(\d+)\s*x\s*DPS|DPS[^0-9]*\b(\d)\s*(?:un|p[cç])/i.exec(l); var k = nd ? +(nd[1] || nd[2]) : 1; if (atual) atual.dps += k; else dps += k; return; }
-if (atual && /\b(I?DR)\b/.test(l) && /mA/i.test(l)) {
-var a = /(\d{2,3})\s*A\b/.exec(l), mA = /(\d{2,3})\s*mA/i.exec(l);
-atual.dr.push({ corrente: a ? +a[1] : null, mA: mA ? +mA[1] : null, polos: polosDe(l) || (/(?:4|tetra)\s*P/i.test(l) ? 4 : 2), linha: ix + 1 });
-if (!(temCirc && mp && ms)) return;
-}
-if (atual && /^total/i.test(l) && mp) { atual.totalW = potW(mp); return; }
-if (atual && temCirc && mp && ms && md) {
-var id = temCirc[1];
-if (atual.circuitos.some(function (c) { return c.id === id; })) return;
-var resto = l.slice(temCirc[0].length).replace(RE_POT, "|").split("|")[0].trim();
-atual.circuitos.push({ id: id, desc: resto, potW: potW(mp), secao: nbr(ms[1]), disjA: +md[1], polos: polosDe(l) || 1, dr: /\bDR\b|IDR/.test(l), linha: ix + 1, texto: l });
-return;
-}
-if (emLeg || RE_LEGENDA.test(l)) { ignoradas++; return; }
-var m, re;
-re = /\bARC\s*-?\s*(\d{4,5})\b/gi; while ((m = re.exec(l))) pontos.arc[m[1]] = (pontos.arc[m[1]] || 0) + 1;
-re = /\bCHU\s*-?\s*(\d{4})\s*W?\b/gi; while ((m = re.exec(l))) pontos.chuveiro[m[1]] = (pontos.chuveiro[m[1]] || 0) + 1;
-re = /\((2|4)\s*x\)/gi; while ((m = re.exec(l))) { if (m[1] === "2") pontos.tomada2x++; else pontos.tomada4x++; }
-var lz = l.replace(/\bCHU\s*-?\s*\d{4}\s*W?\b/gi, " ");
-if (!/mm|\bA\b|disj|circ/i.test(lz)) { re = /(?:^|\s)(\d{1,3})\s*W\b/g; while ((m = re.exec(lz))) { var w = +m[1]; if (w >= 5 && w <= 400) pontos.luz[w] = (pontos.luz[w] || 0) + 1; } }
-});
-quadros.forEach(function (q) {
-q.somaW = q.circuitos.reduce(function (s, c) { return s + c.potW; }, 0);
-if (q.totalW != null && Math.abs(q.totalW - q.somaW) > Math.max(1, 0.01 * q.totalW)) avisos.push("quadro " + q.nome + ": TOTAL escrito " + q.totalW + " W ≠ soma dos circuitos " + q.somaW + " W (confira a tabela)");
-if (!q.circuitos.length) avisos.push("quadro " + q.nome + " sem circuitos legíveis no texto");
-});
-var disj = {}, cabos = {}, drs = {};
-quadros.forEach(function (q) {
-q.circuitos.forEach(function (c) {
-var k = c.disjA + "A " + c.polos + "P"; disj[k] = disj[k] || { corrente: c.disjA, polos: c.polos, n: 0, quadros: [] }; disj[k].n++; if (disj[k].quadros.indexOf(q.nome) < 0) disj[k].quadros.push(q.nome);
-var ks = String(c.secao); cabos[ks] = cabos[ks] || { secao: c.secao, circuitos: 0, comprimento: null, pendente: "o PDF não traz o comprimento dos condutores: medir na planta ou informar" }; cabos[ks].circuitos++;
-});
-q.dr.forEach(function (d) { var k = (d.corrente || "?") + "A " + (d.mA || "?") + "mA " + d.polos + "P"; drs[k] = drs[k] || { corrente: d.corrente, mA: d.mA, polos: d.polos, n: 0 }; drs[k].n++; });
-dps += q.dps;
-});
-var nLuz = Object.keys(pontos.luz).reduce(function (s, k) { return s + pontos.luz[k]; }, 0);
-var el = [], seq = 0;
-function E(papel, sub, nome, qto, porque, extra) { var e = { id: "ele" + (++seq), classe: "PDF-ELETRICO", nome: nome, tipoNome: "", papel: papel, disciplina: "eletrica", sub: sub || "", qto: qto || {}, qtoFonte: {}, ambientes: [], ambientesCat: [], externo: null, camadas: [], materiais: [], psets: {}, porque: porque }; if (extra) for (var k in extra) e[k] = extra[k]; el.push(e); }
-quadros.forEach(function (q) { E("quadro-eletrico", "", "Quadro " + q.nome, {}, "quadro de cargas «" + q.nome + "» (linha " + q.linha + " do texto do PDF), " + q.circuitos.length + " circuito(s)"); });
-quadros.forEach(function (q) { q.circuitos.forEach(function (c) { E("disjuntor", c.disjA + "A-" + c.polos + "P", "Disjuntor " + c.polos + "P " + c.disjA + " A — " + q.nome + " circ. " + c.id, {}, "quadro " + q.nome + ", circuito " + c.id + ": disjuntor " + c.disjA + " A, " + c.polos + " polo(s) (linha " + c.linha + ")"); }); });
-Object.keys(cabos).forEach(function (k) { E("cabo", "", "Cabo " + k + " mm²", {}, cabos[k].circuitos + " circuito(s) com seção " + k + " mm²; comprimento PENDENTE (o PDF não diz)", { psets: { Projeto: { secao: cabos[k].secao } } }); });
-Object.keys(pontos.luz).forEach(function (w) { for (var i = 0; i < pontos.luz[w]; i++) E("luminaria", w + "W", "Ponto de luz " + w + " W", {}, "rótulo «" + w + "W» na planta"); });
-for (var t2 = 0; t2 < pontos.tomada2x; t2++) E("tomada", "10A", "Tomada dupla (2x)", {}, "rótulo «(2x)» na planta", { modulos: 2 });
-for (var t4 = 0; t4 < pontos.tomada4x; t4++) E("tomada", "10A", "Tomada quádrupla (4x)", {}, "rótulo «(4x)» na planta", { modulos: 4 });
-return {
-ok: true, fonte: "pdf-eletrico", quadros: quadros, pontos: pontos, avisos: avisos, linhasLegenda: ignoradas,
-quantidades: {
-quadros: quadros.length, disjuntores: Object.keys(disj).map(function (k) { return disj[k]; }).sort(function (a, b) { return a.corrente - b.corrente || a.polos - b.polos; }),
-dr: Object.keys(drs).map(function (k) { return drs[k]; }), dps: dps, cabos: Object.keys(cabos).map(function (k) { return cabos[k]; }).sort(function (a, b) { return a.secao - b.secao; }),
-pontosLuz: nLuz, tomadas2x: pontos.tomada2x, tomadas4x: pontos.tomada4x,
-arCondicionado: pontos.arc, chuveiros: pontos.chuveiro
-},
-elementos: el, espacos: [], modelo: { pavimentos: [] }, cobertura: { fonte: "pdf-eletrico", elementos: el.length }
-};
-}
-var ProjEletr = { ler: ler };
-global.ProjEletr = ProjEletr;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjEletr;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
-/* ==== js/projtriagem.js ==== */
-try {
-(function (global) {
-"use strict";
-function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t.toLowerCase(); }
-var DADOS = {
-disciplinas: ["arquitetura", "eletrica", "hidrossanitaria", "estrutural", "spda", "incendio", "climatizacao", "implantacao", "detalhes"],
-suportadas: { arquitetura: "js/projler.js (DXF)", eletrica: "js/projeletr.js (texto do PDF)", estrutural: "js/estrutpdf.js (já existente)" },
-prefixo: [
-[/^(arq|ar|a)[-_ .]/, "arquitetura"], [/^(ele|el|e)[-_ .]|eletric/, "eletrica"], [/^(hid|hs|san|plu|af|esg)[-_ .]|hidro|sanit/, "hidrossanitaria"],
-[/^(est|es|e[sf])[-_ .]|estrut|forma|armac/, "estrutural"], [/^spda|para.?raio/, "spda"], [/^(pci|ppci|pscip|inc)[-_ .]|incendio|pscip/, "incendio"],
-[/^(clim|ac|hvac)[-_ .]|climatiz/, "climatizacao"], [/implant|situac/, "implantacao"]
-],
-titulo: [
-[/circuito|forca|iluminac|eletric|diagrama unifilar|quadro de cargas|tomadas/, "eletrica", 6],
-[/agua fria|agua quente|esgoto|pluvial|isometric|hidraul|sanitari|drenagem/, "hidrossanitaria", 6],
-[/planta de forma|forma do|armac|armadura|fundac|sapata|estaca|pilar|viga|laje|baldrame/, "estrutural", 6],
-[/spda|para.?raio|captor|aterramento/, "spda", 6], [/incendio|hidrante|extintor|rota de fuga|ppci|pscip|sprinkler/, "incendio", 6],
-[/climatiz|ar.?condicionado|dutos|exaust/, "climatizacao", 5], [/situacao|implantac|locacao/, "implantacao", 4],
-[/^detalhe|detalhes/, "detalhes", 3],
-[/planta baixa|planta - pav|layout|fachada|corte|cobertura|pavimento|terreo|arquitet/, "arquitetura", 4]
-],
-vocab: [
-[/\bdisjuntor|\bcircuito|\bqd\d|\bqgbt|\btomada|\binterruptor|\bkva\b|\bdr\b|\bdps\b|\beletroduto|\bmm2|\bmm²/g, "eletrica"],
-[/\btubo|\bdn ?\d|ø ?\d{2,3}\b|\bregistro|\bjoelho|\bluva|\bcaixa sifonada|\bcaixa de inspec|\bralo|\breservatorio|\bpvc\b/g, "hidrossanitaria"],
-[/\bfck|\bestribo|\bc\/\d|\bkgf|\bcobrimento|\barmadura|\bbitola|\bresumo do aco|\bca-?50|\bca-?60/g, "estrutural"],
-[/\bcaptor|\bdescida|\bmalha de aterr|\bspda/g, "spda"],
-[/\bhidrante|\bextintor|\bsprinkler|\bbrigada|\bsaida de emerg/g, "incendio"],
-[/\bbtu|\bsplit|\bevaporad|\bcondensad|\bduto/g, "climatizacao"],
-[/\bsala\b|\bquarto|\bbanheiro|\bcozinha|\bcirculac|\bporta|\bjanela|\bpiso\b|\bpe.?direito|\bm²/g, "arquitetura"]
-],
-camadas: [
-[/^a-|alvn|alvenaria|parede|esquadr|^es-|ambiente|^tx-ambt/, "arquitetura"], [/^el-|^e-|eletr|ilumin|tomada/, "eletrica"],
-[/^hid|^hs-|esgot|pluvi|agua|^p-/, "hidrossanitaria"], [/^s-|estrut|pilar|viga|forma/, "estrutural"]
-],
-carimbo: /(?:projeto|disciplina|conteudo)\s*:?\s*(.{3,60})/
-};
-function pontuar(fonte) {
-var p = {}, motivos = {};
-function soma(d, v, m) { p[d] = (p[d] || 0) + v; (motivos[d] = motivos[d] || []).push(m); }
-var nomeArq = sa(fonte.nomeArquivo || "").replace(/^.*[\\/]/, "");
-DADOS.prefixo.forEach(function (r) { if (r[0].test(nomeArq)) soma(r[1], 5, "nome do arquivo «" + fonte.nomeArquivo + "»"); });
-var texto = sa([].concat(fonte.texto || []).join("\n"));
-var tit = sa(fonte.titulo || "");
-DADOS.titulo.forEach(function (r) { if (tit && r[0].test(tit)) soma(r[1], r[2] * 2, "título «" + fonte.titulo + "»"); });
-var mc = DADOS.carimbo.exec(texto);
-if (mc) DADOS.titulo.forEach(function (r) { if (r[0].test(mc[1])) soma(r[1], r[2], "carimbo «" + mc[1].trim() + "»"); });
-DADOS.vocab.forEach(function (r) { var n = (texto.match(r[0]) || []).length; if (n) soma(r[1], Math.min(10, Math.log(1 + n) * 2), n + " termo(s) de " + r[1]); });
-(fonte.camadas || []).forEach(function (L) { var l = sa(L); DADOS.camadas.forEach(function (r) { if (r[0].test(l)) soma(r[1], 0.5, "camada «" + L + "»"); }); });
-return { pontos: p, motivos: motivos };
-}
-function triar(fonte) {
-var r = pontuar(fonte || {}), ks = Object.keys(r.pontos).sort(function (a, b) { return r.pontos[b] - r.pontos[a]; });
-if (!ks.length) return { disciplinas: [], principal: "", pontos: {}, porque: "sem sinal de disciplina (sem texto, título, nome nem camada reconhecível — PDF escaneado sem texto?)", suportado: false, semTexto: !(fonte && [].concat(fonte.texto || []).join("").trim()) };
-var top = r.pontos[ks[0]], ds = ks.filter(function (k) { return r.pontos[k] >= top * 0.85; });
-return {
-disciplinas: ds, principal: ds[0], pontos: r.pontos,
-porque: ds.map(function (d) { return d + ": " + r.motivos[d].slice(0, 3).join("; ") + " (" + Math.round(r.pontos[d] * 10) / 10 + " pts)"; }).join(" · "),
-suportado: ds.map(function (d) { return !!DADOS.suportadas[d]; })
-};
-}
-function revisao(texto, nomeArquivo) {
-var t = sa([].concat(texto || []).join(" ") + " " + (nomeArquivo || ""));
-var m = /\brev(?:isao)?\.?\s*:?\s*(\d{1,3})\b|[_\- ]r(\d{2,3})\b/.exec(t), rv = m ? +(m[1] || m[2]) : -1;
-var ds = [], re = /\b(\d{2})\/(\d{2})\/(\d{4})\b/g, d;
-while ((d = re.exec(t))) ds.push(d[3] + d[2] + d[1]);
-ds.sort();
-return { rev: rv, data: ds.length ? ds[ds.length - 1] : "" };
-}
-function maisRecentes(folhas) {
-var por = {};
-(folhas || []).forEach(function (f, i) {
-var r = revisao(f.texto, f.nomeArquivo); f._rev = r; f._i = i;
-var a = por[f.chave];
-if (!a || r.rev > a._rev.rev || (r.rev === a._rev.rev && r.data > a._rev.data)) por[f.chave] = f;
-});
-var fica = {}; Object.keys(por).forEach(function (k) { fica[por[k]._i] = 1; });
-return { ficam: (folhas || []).filter(function (f, i) { return fica[i]; }), descartadas: (folhas || []).filter(function (f, i) { return !fica[i]; }) };
-}
-function juntar(lista) {
-var el = [], esp = [], pav = {}, avisos = [], dup = [];
-var temArq = (lista || []).some(function (x) { return x.origem && x.origem.disciplina === "arquitetura"; });
-(lista || []).forEach(function (x, k) {
-var m = x.modelo || {}, o = x.origem || {};
-(m.elementos || []).forEach(function (e) {
-if (/^parede/.test(e.papel || "") && temArq && o.disciplina !== "arquitetura") { dup.push({ id: e.id, motivo: "parede de " + o.disciplina + " ignorada: a geometria de parede vem só da arquitetura" }); return; }
-var c = JSON.parse(JSON.stringify(e)); c.id = "f" + k + ":" + e.id; c.origem = o;
-c.ambientes = (c.ambientes || []).map(function (a) { return "f" + k + ":" + a; });
-if (c.hospedeiro) c.hospedeiro = "f" + k + ":" + c.hospedeiro;
-el.push(c);
-});
-(m.espacos || []).forEach(function (s) { var c = JSON.parse(JSON.stringify(s)); c.id = "f" + k + ":" + s.id; c.origem = o; esp.push(c); });
-((m.modelo && m.modelo.pavimentos) || []).forEach(function (p) { if (p && p.nome && !pav[p.nome]) pav[p.nome] = p; });
-(m.avisos || []).forEach(function (a) { avisos.push((o.arquivo || "fonte " + (k + 1)) + ": " + a); });
-});
-var fica = [], porSub = {};
-el.forEach(function (e) {
-if (e.papel !== "louca") { fica.push(e); return; }
-var g = e.geo || {}, igual = null;
-if (g.x != null) igual = fica.filter(function (f) { return f.papel === "louca" && f.sub === e.sub && f.origem !== e.origem && f.geo && f.geo.x != null && Math.abs(f.geo.x - g.x) < 0.3 && Math.abs(f.geo.y - g.y) < 0.3; })[0];
-if (igual) { dup.push({ id: e.id, igualA: igual.id, motivo: "louça «" + e.sub + "» na mesma posição em " + (e.origem.disciplina || "") + " e " + (igual.origem.disciplina || "") + ": uma só" }); return; }
-if (g.x == null) { (porSub[e.sub] = porSub[e.sub] || []).push(e); return; }
-fica.push(e);
-});
-Object.keys(porSub).forEach(function (sub) {
-var porFonte = {}; porSub[sub].forEach(function (e) { var f = JSON.stringify(e.origem); (porFonte[f] = porFonte[f] || []).push(e); });
-var jaTem = fica.filter(function (f) { return f.papel === "louca" && f.sub === sub; }).length;
-var maior = 0, melhor = []; Object.keys(porFonte).forEach(function (f) { if (porFonte[f].length > maior) { maior = porFonte[f].length; melhor = porFonte[f]; } });
-var falta = Math.max(0, maior - jaTem);
-melhor.slice(0, falta).forEach(function (e) { fica.push(e); });
-porSub[sub].forEach(function (e) { if (fica.indexOf(e) < 0) dup.push({ id: e.id, motivo: "louça «" + sub + "» sem posição: vale o maior número entre as disciplinas (" + Math.max(maior, jaTem) + "), não a soma" }); });
-});
-return { ok: true, fonte: "juncao", elementos: fica, espacos: esp, modelo: { pavimentos: Object.keys(pav).map(function (k) { return pav[k]; }) }, avisos: avisos, duplicados: dup, cobertura: { fonte: "juncao", fontes: (lista || []).length, elementos: fica.length } };
-}
-var ProjTriagem = { DADOS: DADOS, triar: triar, revisao: revisao, maisRecentes: maisRecentes, juntar: juntar };
-global.ProjTriagem = ProjTriagem;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjTriagem;
 })(typeof window !== "undefined" ? window : globalThis);
 } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-1.js.map

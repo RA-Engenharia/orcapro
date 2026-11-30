@@ -1,19 +1,19 @@
 {
  "gerador": "tools/construir-pacotes-js.js",
- "fonte": "5805fa61a436053c0f6a0703491da14a",
+ "fonte": "49d3f657d757558a17c0311c4b7734ec",
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=7dee3c25c0",
-  "js/bim-pacote.js?v=b81ab93390",
+  "js/pacotes/bim.js?v=a166a39b0b",
+  "js/bim-pacote.js?v=438cb9af19",
   "js/metalcalcvista-pacote.js?v=122abc30d5",
   "js/pacotes/hidro.js?v=9144ae2e07"
  ],
  "tamanhos": {
-  "js/pacotes/nucleo-1.js": 5781875,
-  "js/pacotes/nucleo-2.js": 5774298,
-  "js/pacotes/bim.js?v=7dee3c25c0": 25095641,
-  "js/bim-pacote.js?v=b81ab93390": 1099880,
+  "js/pacotes/nucleo-1.js": 5792369,
+  "js/pacotes/nucleo-2.js": 5790785,
+  "js/pacotes/bim.js?v=a166a39b0b": 25126472,
+  "js/bim-pacote.js?v=438cb9af19": 1100028,
   "js/metalcalcvista-pacote.js?v=122abc30d5": 174083,
   "js/pacotes/hidro.js?v=9144ae2e07": 8892992
  },

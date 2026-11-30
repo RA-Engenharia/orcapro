@@ -443,7 +443,7 @@
       if (sR) secs.push(sR);
       if (sub === "parede") {
         var tp = this.tipoParede();
-        ps.push({ id: "b2f:tipoParede", rotulo: "Tipo", tipo: "lista", valor: G && G._alvTipoId ? G._alvTipoId : "", opcoes: global.AlvTipos ? global.AlvTipos.listar().map(function (t) { return { id: t.id, rotulo: t.rotulo }; }) : [] });
+        ps.push({ id: "b2f:tipoParede", rotulo: "Tipo", tipo: "lista", valor: G && G._alvTipoId ? G._alvTipoId : "", opcoes: global.AlvTipos ? global.AlvTipos.listar().map(function (t) { return { id: t.id, rotulo: t.rotulo, grupo: t.grupo }; }) : [] });
         ps.push(ro("b2f:esp", "Espessura (soma das camadas)", tp ? n2(tp.espessura * 100, 1) + " cm" : "—"));
         ps.push({ id: "b2f:anexarTopo", rotulo: "Anexar topo à laje/cobertura", tipo: "sim-nao", valor: !!cfg.anexarTopo });
         ps.push({ id: "b2f:unir", rotulo: "Unir nos cantos (L, T, X)", tipo: "sim-nao", valor: cfg.unir !== false });
@@ -572,7 +572,7 @@
       var med = global.BimEdit ? global.BimEdit.medidasDe(c, x.areaVaos) : {};
       if (c.tipo === "parede") {
         try { if (global.ParedeCamadasUI) global.ParedeCamadasUI.aplicarObra(); } catch (eO2) {}   /* os tipos da obra no seletor */
-        ps.push({ id: "b2:tipoParede", rotulo: "Tipo", tipo: "lista", valor: c.tipoParede ? c.tipoParede.id : "", opcoes: [{ id: "", rotulo: c.tipoParede ? c.tipoParede.rotulo : "Genérica (sem tipo)" }].concat(global.AlvTipos ? global.AlvTipos.listar().map(function (t) { return { id: t.id, rotulo: t.rotulo }; }) : []) });
+        ps.push({ id: "b2:tipoParede", rotulo: "Tipo", tipo: "lista", valor: c.tipoParede ? c.tipoParede.id : "", opcoes: [{ id: "", rotulo: c.tipoParede ? c.tipoParede.rotulo : "Genérica (sem tipo)" }].concat(global.AlvTipos ? global.AlvTipos.listar().map(function (t) { return { id: t.id, rotulo: t.rotulo, grupo: t.grupo }; }) : []) });
         ps.push(ro("b2:esp", "Espessura", n2(c.espessura * 100, 1) + " cm"));
         ps.push({ id: "b2:anexarTopo", rotulo: "Anexar topo", tipo: "sim-nao", valor: !!c.anexarTopo });
         /* T5: o telhado corta/sobe esta parede? Automático = só a que está sob ele e não passa por cima (caixote, platibanda) */

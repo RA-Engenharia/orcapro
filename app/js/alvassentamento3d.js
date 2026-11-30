@@ -41,7 +41,9 @@
 
   var CORES = {
     ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
-    concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d
+    concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d,
+    /* 30/11/2026: as unidades novas do catálogo (concreto celular, gesso, solo-cimento, vidro, cobogó) — mesmas cores do PC_MATS do bim.js */
+    concreto_celular: 0xe7e4dc, gesso: 0xf2f0ea, solo_cimento: 0xb9845a, vidro: 0xcfe3e6, cobogo_ceramico: 0xb4613d, cobogo_concreto: 0x9c9a95
   };
 
   /* --------------------------------------------- a família de uma parede */
@@ -170,7 +172,7 @@
     if (estado.mats) return estado.mats;
     var m = {};
     Object.keys(CORES).forEach(function (k) {
-      m[k] = new T.MeshStandardMaterial({ color: CORES[k], roughness: k === "graute" ? 0.95 : 0.88, metalness: 0 });
+      m[k] = new T.MeshStandardMaterial({ color: CORES[k], roughness: k === "graute" ? 0.95 : (k === "vidro" ? 0.15 : 0.88), metalness: 0, transparent: k === "vidro", opacity: k === "vidro" ? 0.55 : 1 });
     });
     estado.mats = m;
     return m;
@@ -293,6 +295,17 @@
   var timer = null;
   var AlvAssentamento3D = {
     familiaDe: familiaDe, ehCrua: ehCrua, paredesDoEstado: paredesDoEstado,
+    /* A PAGINAÇÃO DE UMA PAREDE (30/11/2026 — a prancha de paginação, js/paredepaginacao.js): o MESMO assentamento que o corte
+       desenha — com os cantos, os encontros em T/X e os vãos aceitos do modelo —, só que de uma parede e sem 3D. */
+    paginacaoDe: function (st, id) {
+      var A = AS(), api = estado.api; if (!A || !AU() || !global.BimArq || !BimArq.frameDe) return null;
+      var vaosMap = {};
+      try { vaosMap = api && api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
+      var w = paredesDoEstado(st, vaosMap, true, BimArq.frameDe, BimArq.aMundo, false).filter(function (x) { return x.id === String(id); })[0];
+      if (!w) return null;
+      var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null);
+      return r && r.ok ? { res: r, familia: w.fam, entrada: w.entrada } : (r || null);
+    },
     montar3d: function (api) {
       estado.api = api || null;
       try {

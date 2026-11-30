@@ -144,7 +144,7 @@
     t.padroesObra = o.padroes || {};
     Object.keys(t.TIPOS).forEach(function (k) { if (/^obra:/.test(k)) delete t.TIPOS[k]; });
     /* A3 (revisão 29/11): o tipo da obra leva a espessura do núcleo e a função — sem elas o núcleo de 190 voltava 140 pelo seletor */
-    Object.keys(o.tipos || {}).forEach(function (k) { var r = o.tipos[k], nu = t.NUCLEOS[r.nucleo] || {}; t.TIPOS[k] = { rotulo: "Obra · " + r.rotulo, funcao: r.funcao || "vedacao", nucleo: r.nucleo, fora: r.fora, dentro: r.dentro, espessuras: r.espessuras, seco: r.seco, alv: r.alv, obra: true,
+    Object.keys(o.tipos || {}).forEach(function (k) { var r = o.tipos[k], nu = t.NUCLEOS[r.nucleo] || {}; t.TIPOS[k] = { grupoLista: "Tipos desta obra", rotulo: "Obra · " + r.rotulo, funcao: r.funcao || "vedacao", nucleo: r.nucleo, fora: r.fora, dentro: r.dentro, espessuras: r.espessuras, seco: r.seco, alv: r.alv, obra: true,
       espessuraNucleo: nu.tipo === "bloco" || nu.tipo === "concreto" ? r.espNucleo : undefined }; });
     /* M6: o padrão de espessura é lido NA HORA de montar (a obra trocou, o padrão troca junto) */
     t.padroesObraFn = function () { return (lerObra().padroes) || {}; };
@@ -197,7 +197,7 @@
     if (mt.ok) {
       var pq = t.pesoPorM2(mt);
       info.push(ro("b2:pc:peso", "Peso por m² (parede pronta)", pq.peso != null ? n1(pq.peso) + " kg/m²" + (pq.completo ? "" : " (sem o núcleo — " + pq.aviso + ")") : "—"));
-      var cf = t.conferir(mt);
+      var tb = t.TIPOS[r.base], cf = t.conferir(mt, { faceExterna: tb && tb.interna ? null : "fora" });   /* tipo interno: nenhuma face ao tempo */
       cf.erros.concat(cf.avisos).forEach(function (m, i) { info.push(ro("b2:pc:av" + i, i < cf.erros.length ? "Erro" : "Atenção", m)); });
     }
     var qtd = [];
@@ -229,6 +229,21 @@
     var obra = lerObra();
     info.push({ id: "b2:pc:salvar", rotulo: "Tipo da obra", tipo: "botao", rotuloBotao: "Salvar como tipo da obra", fn: function () { ParedeCamadasUI.salvarTipo(c); } });
     info.push({ id: "b2:pc:igualar", rotulo: "Paredes do mesmo tipo", tipo: "botao", rotuloBotao: "Aplicar esta composição a todas", fn: function () { ParedeCamadasUI.aplicarATodas(c); } });
+    /* F8 — a COMPOSIÇÃO DO TIPO no orçamento do modelo: o código que o próprio tipo determina (o quadro seco ou a família assentada) */
+    try {
+      var cmp = ParedeCamadasUI.composicaoDoTipo(c);
+      if (cmp && cmp.ok) {
+        var rotC = global.OrcModeloUI && OrcModeloUI.rotuloCod ? OrcModeloUI.rotuloCod(cmp.codigo) : cmp.codigo;
+        var ja = arr(c.servicos).some(function (s) { return String(s.codigo) === cmp.codigo; });
+        var velha = arr(c.servicos).filter(function (s) { return s.rotulo === ROT_TIPO && String(s.codigo) !== cmp.codigo; })[0];
+        if (velha) info.push(ro("b2:pc:orcVelha", "Atenção — orçamento", "a composição do tipo gravada nesta parede (" + velha.codigo + ") não é mais a dela (" + cmp.codigo + "): a parede mudou (vão, área ou tipo). Clique em \"Usar a composição do tipo\" para trocar."));
+        info.push(ro("b2:pc:orc", "Composição do tipo (orçamento)", rotC + " · por m² de parede (área líquida)" + (cmp.obs ? " — " + cmp.obs : "") + (ja ? " · já está no orçamento desta parede" : "")));
+        if (!ja) info.push({ id: "b2:pc:orcUsar", rotulo: "Orçamento do modelo", tipo: "botao", rotuloBotao: "Usar a composição do tipo nesta parede", fn: function () { ParedeCamadasUI.usarComposicao(c); } });
+      } else if (cmp && cmp.motivo) info.push(ro("b2:pc:orc", "Composição do tipo (orçamento)", cmp.motivo));
+    } catch (eCmp) {}
+    /* a prancha de paginação (js/paredepaginacao.js): a elevação numerada que vai para a obra */
+    if (global.ParedePaginacao && (nu.tipo === "seco" || nu.tipo === "bloco" || nu.alv || nu.alvPorFuncao))
+      info.push({ id: "b2:pc:paginacao", rotulo: "Paginação", tipo: "botao", rotuloBotao: "Abrir a elevação numerada (imprimir / PDF)", fn: function () { ParedeCamadasUI.abrirPaginacao(c); } });
     sec.push({ nome: "Peso, norma e sistema", params: info });
     if (qtd.length) sec.push({ nome: "Quantitativo do quadro (compra)", params: qtd });
     /* padrões de espessura da obra (valem para a parede nova; o botão refaz as que existem) */
@@ -254,6 +269,16 @@
     if (pad.junta != null && T().NUCLEOS[x.nucleo] && T().NUCLEOS[x.nucleo].tipo === "bloco") { x.alv = x.alv || {}; x.alv.junta = num(pad.junta); }
     return x;
   }
+  /* o serviço que o botão "Usar a composição do tipo" grava leva este rótulo — é por ele que a troca acha o que é dela (revisão 30/11, A2) */
+  var ROT_TIPO = "Composição do tipo";
+  /* ⚠ revisão 30/11 (A1): composição com preço ZERO na base carregada (ex.: 101160 solo-cimento em MG 06/2026) não entra calada a R$ 0 */
+  function conferirPreco(r) {
+    try {
+      var sx = global.Sinapi && Sinapi.obter ? Sinapi.obter(r.codigo) : null;
+      if (sx && sx.custoUnitario != null && !(Number(sx.custoUnitario) > 0)) return { ok: false, motivo: "a composição " + r.codigo + " está sem preço (R$ 0,00) na base carregada: orce a peça por outra composição ou pela cotação do fornecedor." };
+    } catch (eP) {}
+    return r;
+  }
   var ParedeCamadasUI = {
     GRUPOS: GRUPOS, baseDe: baseDe, receitaDe: receitaDe, fotoDe: fotoDe, mudarReceita: mudar, comPadroes: comPadroes, secoes: secoes,
     lerObra: lerObra, aplicarObra: aplicarObra,
@@ -270,6 +295,104 @@
       var r2 = mudar(r, p, valor); if (!r2) return null;
       var f = fotoDe(r2, true); if (!f || f.erro) { status(f && f.erro ? f.erro : "Não deu para montar essa composição."); return null; }
       return { tipoParede: f };
+    },
+    /* A PRANCHA DE PAGINAÇÃO da parede: alvenaria pelo MESMO assentamento do corte (cantos, T, vãos do modelo); parede seca pelo
+       quadro do js/paredeseca.js. Devolve o HTML (o teste lê) e abre numa aba para imprimir — sem aba (bloqueada), baixa o arquivo. */
+    paginacao: function (c) {
+      var PP = global.ParedePaginacao, bb = B(), ee = bb && bb.editarEstado ? bb.editarEstado() : null; if (!PP || !c) return null;
+      var st = ee ? ee.estado : null, cc = (st && arr(st.caixas).filter(function (x) { return x.id === c.id; })[0]) || c, tp = cc.tipoParede || {};
+      var nucleo = arr(tp.camadas).filter(function (k) { return k.face === "nucleo"; })[0] || {};
+      var vzs = [];
+      try { if (st && global.BimEdit) { var vm = global.BimEdit.vaosDasParedes(st, bb.familiaAvaliar ? function (f, t2, i) { return bb.familiaAvaliar(f, t2, i); } : null); vzs = vm[cc.id] ? vm[cc.id].aceitos : []; } } catch (eV) { vzs = []; }
+      var d = { paredeId: cc.id, paredeNome: cc.nome || cc.id, tipoRotulo: tp.rotulo || "", data: new Date().toLocaleDateString("pt-BR"), vistaAlv: cc.inverterFaces ? "fora" : "dentro" };
+      try { if (global.Gestao && Gestao.obraAtual) { var ob = Gestao.obraAtual(); if (ob && ob.nome) d.obra = ob.nome; } } catch (eOb) {}
+      if (tp.seco && PS()) {
+        d.seca = PS().paraParede(cc, vzs); d.chapas = PS().CHAPAS;
+        if (!d.seca || !d.seca.ok) d.motivo = "o quadro seco não fechou (" + ((d.seca && d.seca.motivo) || "sem quadro") + ").";
+      } else if (global.AlvAssentamento3D && st) {
+        var pg = global.AlvAssentamento3D.paginacaoDe(st, cc.id);
+        if (pg && pg.res) {
+          d.alvenaria = pg.res;
+          d.vaos = arr(pg.entrada && pg.entrada.vaos);
+        } else d.motivo = (pg && pg.motivo) || ("o núcleo \"" + (nucleo.rotulo || nucleo.id || "?") + "\" não é uma alvenaria de peça assentada.");
+      }
+      return { html: PP.documento(d), dados: d };
+    },
+    /* F8 (30/11/2026) — A COMPOSIÇÃO DO TIPO. Só o código que o TIPO determina sozinho, sem escolha por semelhança (regra 1 do
+       js/bimorc.js): parede seca → a composição do quadro (faces de chapa + vão + área, js/paredeseca.js quantificar, conferida na base
+       em tools/test-paredeseca.js); alvenaria → a composição da família de assentamento (js/alvunidades.js, conferida em
+       tools/test-alvunidades.js). Acabamentos (reboco, pintura, cerâmica) ficam com quem orça: cada um tem várias composições.
+       Devolve { ok, codigo, medida: "area", origem, obs } ou { ok: false, motivo }. */
+    composicaoDoTipo: function (c) {
+      var bb = B(), ee = bb && bb.editarEstado ? bb.editarEstado() : null, st = ee ? ee.estado : null;
+      var cc = (st && arr(st.caixas).filter(function (x) { return x.id === c.id; })[0]) || c, tp = cc && cc.tipoParede;
+      if (!tp) return { ok: false, motivo: "parede sem tipo: escolha um tipo para o código sair dele." };
+      if (tp.seco) {
+        if (!PS()) return null;
+        var vzs = [];
+        try { if (st && global.BimEdit) { var vm = global.BimEdit.vaosDasParedes(st, bb.familiaAvaliar ? function (f, t2, i) { return bb.familiaAvaliar(f, t2, i); } : null); vzs = vm[cc.id] ? vm[cc.id].aceitos : []; } } catch (eV) { vzs = []; }
+        var q = PS().paraParede(cc, vzs); if (!q || !q.ok) return { ok: false, motivo: "o quadro seco não fechou." };
+        if (!q.quant.sinapi) return { ok: false, motivo: q.quant.sinapiObs };
+        /* ⚠ revisão 30/11 (A4): as composições de drywall do SINAPI (96358… 104724) são TODAS de chapa ST 12,5 em montante M70 a ~600 mm
+           (analítico MG: 39413 + 39422 2,0006 m/m²). RU, RF, Hábito, montante 48/90, 400 mm ou montante duplo custam outra coisa: sem código. */
+        var sq = tp.seco || {}, chapas = arr(q.quant.chapas).map(function (k) { return k.camada; });
+        var fora = [];
+        if (String(sq.montante || "") !== "M70") fora.push("montante " + (sq.montante || "?") + " (a composição é M70)");
+        if (Math.abs(num(sq.espac, 0) - 0.6) > 1e-6) fora.push("montante a " + Math.round(num(sq.espac, 0) * 1000) + " mm (a composição é 600)");
+        if (sq.md) fora.push("montante duplo");
+        if (!chapas.every(function (k) { return k === "chapa_st_125"; })) fora.push("chapa que não é ST 12,5 (" + chapas.filter(function (k) { return k !== "chapa_st_125"; }).join(", ") + ")");
+        if (fora.length) return { ok: false, motivo: "a composição SINAPI de drywall (" + q.quant.sinapi + ") é de chapa ST 12,5 em montante M70 a 600 mm; esta parede tem " + fora.join(", ") + " — orce pelo quadro (perfis e chapas) ou ajuste a composição no analítico." };
+        return conferirPreco({ ok: true, codigo: String(q.quant.sinapi), medida: "area", origem: "drywall",
+                 obs: "chapa ST 12,5, montante M70 a 600 mm" + (q.quant.la ? "; a lã (SINAPI " + q.quant.la.sinapi + ") é serviço à parte" : "") });
+      }
+      var A3 = global.AlvAssentamento3D, AU = global.AlvUnidades;
+      var fam = A3 && A3.familiaDe ? A3.familiaDe(cc, false) : null, F = fam && AU ? AU.familia(fam) : null;
+      if (!F) return { ok: false, motivo: "o núcleo não é alvenaria de peça assentada nem quadro seco: sem composição do tipo." };
+      if (!F.comp) return { ok: false, motivo: (arr(F.conferir)[0]) || "a família não tem composição SINAPI." };
+      /* ⚠ revisão 30/11 (A3): a "Unidade assentada" é livre no seletor — a composição só vale se a peça tem a largura do núcleo e a função do tipo */
+      var uI = AU.unidade(F.pecas.inteiro), nuc = arr(tp.camadas).filter(function (k) { return k.face === "nucleo"; })[0], eN = nuc ? num(nuc.e, 0) : 0;
+      if (uI && eN > 0 && Math.abs(uI.l - eN) > 0.005) return { ok: false, motivo: "a unidade escolhida (" + F.rotulo + ", " + Math.round(uI.l * 1000) + " mm) não tem a largura do núcleo (" + Math.round(eN * 1000) + " mm): acerte a unidade ou a espessura do núcleo." };
+      var fT = tp.funcao || "vedacao";
+      if (F.funcao && F.funcao !== fT) return { ok: false, motivo: "a unidade escolhida é de " + (F.funcao === "estrutural" ? "alvenaria estrutural" : "vedação") + " e a parede é de " + (fT === "estrutural" ? "alvenaria estrutural" : "vedação") + ": a composição da unidade não serve para esta função." };
+      var cl = F.compPorClasse ? Object.keys(F.compPorClasse).filter(function (k) { return F.compPorClasse[k] !== F.comp; }).map(function (k) { return k.replace(".", ",") + " MPa: " + F.compPorClasse[k]; }) : [];
+      return conferirPreco({ ok: true, codigo: String(F.comp), medida: "area", origem: "alvenaria", obs: F.rotulo + (cl.length ? " (fbk 4,5 MPa da composição padrão; para outra classe troque o código: " + cl.join(", ") + ")" : "") });
+    },
+    /* os códigos que são "composição do tipo" (qualquer quadro seco ou família) — a troca de um pelo outro não deixa os dois */
+    ROT_TIPO: "Composição do tipo",
+    codigosDoTipo: function () {
+      var out = {};
+      if (PS()) Object.keys(PS().SINAPI).forEach(function (k) { var v = PS().SINAPI[k]; if (v && typeof v === "object") Object.keys(v).forEach(function (q) { out[String(v[q])] = 1; }); });
+      var AU = global.AlvUnidades;
+      if (AU) Object.keys(AU.FAMILIAS).forEach(function (k) { var F = AU.FAMILIAS[k]; if (F.comp) out[String(F.comp)] = 1; if (F.compPorClasse) Object.keys(F.compPorClasse).forEach(function (q) { out[String(F.compPorClasse[q])] = 1; }); });
+      return out;
+    },
+    /* põe a composição do tipo nos serviços da parede (uma op "orcar": Ctrl+Z desfaz). A que já era do tipo (ex.: 96358 antes da porta)
+       é TROCADA no mesmo lugar; os serviços que o usuário escolheu ficam como estão. Idempotente. */
+    usarComposicao: function (c) {
+      var r = this.composicaoDoTipo(c), bb = B();
+      if (!r || !r.ok) { status((r && r.motivo) || "Sem composição do tipo."); return false; }
+      if (!bb || !bb.elementoOrcar) return false;
+      var ee = bb.editarEstado ? bb.editarEstado() : null, cc = (ee && arr(ee.estado.caixas).filter(function (x) { return x.id === c.id; })[0]) || c;
+      var lista = JSON.parse(JSON.stringify(arr(cc.servicos))), trocou = false;
+      if (lista.some(function (s) { return String(s.codigo) === r.codigo; })) { status("A composição " + r.codigo + " já está no orçamento desta parede."); return false; }
+      /* ⚠ revisão 30/11 (A2): troca SÓ o serviço que este botão gravou (rotulo "Composição do tipo") — o que o usuário escolheu, mesmo com
+         código de drywall/alvenaria, fica intocado. O fator dele (perda) é preservado; a medida volta a ser a área líquida. */
+      lista.forEach(function (s) { if (!trocou && s.rotulo === ROT_TIPO) { s.codigo = r.codigo; s.medida = "area"; trocou = true; } });
+      if (!trocou) lista.unshift({ codigo: r.codigo, medida: "area", fator: 1, rotulo: ROT_TIPO });
+      var ok = bb.elementoOrcar(cc.id, lista);
+      if (ok) status((trocou ? "Composição do tipo trocada por " : "Composição do tipo no orçamento: ") + r.codigo + " (m² de parede, área líquida).");
+      return ok;
+    },
+    abrirPaginacao: function (c) {
+      var r = this.paginacao(c); if (!r) return null;
+      var w = null; try { w = global.open("", "_blank"); } catch (eW) { w = null; }
+      if (w && w.document) { w.document.open(); w.document.write(r.html); w.document.close(); status("Paginação aberta numa aba nova: Imprimir / salvar PDF."); return "aba"; }
+      try {
+        var a = global.document.createElement("a"); a.href = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
+        a.download = "paginacao-" + String(c.id).replace(/[^a-z0-9_-]/gi, "") + ".html"; global.document.body.appendChild(a); a.click(); a.remove();
+        status("A aba nova foi bloqueada: a paginação foi baixada como arquivo.");
+      } catch (eB) {}
+      return "arquivo";
     },
     salvarTipo: function (c) {
       var r = receitaDe(c && c.tipoParede); if (!r) return false;

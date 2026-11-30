@@ -108,7 +108,8 @@
     var H = { cavidade: "la", la: "la", eps: "eps", celular: "celular", vidro: "solido", soloCimento: "bloco", concreto: "concreto", blocoConcreto: "bloco",
               tijolo: "alvenaria", ceramico: "alvenaria", chapisco: "argamassa", reboco: "argamassa", gesso: "gesso", chapaST: "gesso", chapaRU: "gesso",
               chapaRF: "gesso", massa: "fino", massaAcrilica: "fino", textura: "fino", pintura: "fino", pinturaExt: "fino", porcelanato: "ceramica",
-              ceramica: "ceramica", cimenticia: "cimenticia", glassmat: "cimenticia", osb: "osb", membrana: "membrana", imper: "imper", madeira: "ripa" };
+              ceramica: "ceramica", cimenticia: "cimenticia", glassmat: "cimenticia", osb: "osb", membrana: "membrana", imper: "imper", madeira: "ripa",
+              gessoBloco: "gesso", pastilha: "ceramica", divisoria: "solido" };
     return H[m] || "solido";
   }
 
@@ -213,6 +214,52 @@
       });
       out[ponta] = porCamada;
     });
+    /* T POR CAMADA (30/11/2026 — pendência da noite): a ponta que ENCOSTA na face de outra parede fatiada. O NÚCLEO entra até o
+       núcleo da outra (bloco encontra bloco, como no Revit); os acabamentos param na face acabada da outra (o corte de sempre).
+       Quem encosta é quem NÃO tem o `abut`: o `abut` com o id desta parede fica na outra (js/bimarq.js juntas, bloco "T"). */
+    arr(un.juntas).forEach(function (j) {
+      if (!j || j.tipo !== "T") return;
+      var J = porId && porId[j.com]; if (!J || J.tipo !== "parede" || !ehCamadas(J) || J.arco || c.arco || !parT(c, J)) return;
+      var ab = arr(J.uniao && J.uniao.abut).filter(function (x) { return x && x.com === c.id; })[0]; if (!ab) return;
+      var ponta = pontaDaJunta(c, f, J); if (!ponta || !(ponta === "ini" ? un.ini : un.fim) || out[ponta]) return;
+      var fj = frameDe(J); if (!(fj.t > 0)) return;
+      var s = ab.lado > 0 ? 1 : -1, pJ = profundidades(layout(J), fj, s);
+      var Q = aMundo(fj, 0, s * (fj.t / 2 - pJ.f)), l = retaLocal(f, Q, [Q[0] + fj.co, Q[1] - fj.si]);
+      if (!l) return;
+      var pc2 = {}, kN = L.camadas[L.nucleo]; pc2[kN.id + "#" + L.nucleo] = l;
+      out[ponta] = pc2;
+      /* M1 (revisão 30/11): o núcleo só entra na faixa de ALTURA da que passa — acima/abaixo dela não há bloco onde entrar */
+      out[ponta === "ini" ? "bandaIni" : "bandaFim"] = { y0: fj.y0, y1: fj.y1 };
+    });
+    return out;
+  }
+  /* T POR CAMADA — a parede que PASSA: na face do encosto, os acabamentos dela são cortados na largura do NÚCLEO da que encosta
+     (é por ali que o bloco dela entra), e só na altura dela. Fora disso o reboco continua até o reboco da outra (o canto de dentro). */
+  /* o par é um T DE VERDADE: `quem` encosta em `em` (junta T dos dois lados, o abut fica só em `em`). Fora: X (o bimarq também grava
+     abut no X — revisão 30/11, A5: abria vazio de 140 × 26 mm), e o T MÚTUO perto da ponta (cada uma com abut da outra, M1). */
+  function parT(quem, em) {
+    if (!quem || !em) return false;
+    var jq = arr(quem.uniao && quem.uniao.juntas).some(function (j) { return j && j.tipo === "T" && j.com === em.id; });
+    var je = arr(em.uniao && em.uniao.juntas).some(function (j) { return j && j.tipo === "T" && j.com === quem.id; });
+    var aEm = arr(em.uniao && em.uniao.abut).some(function (x) { return x && x.com === quem.id; });
+    var aQuem = arr(quem.uniao && quem.uniao.abut).some(function (x) { return x && x.com === em.id; });
+    var xis = arr(quem.uniao && quem.uniao.juntas).concat(arr(em.uniao && em.uniao.juntas)).some(function (j) { return j && j.tipo === "X" && (j.com === em.id || j.com === quem.id); });
+    return jq && je && aEm && !aQuem && !xis;
+  }
+  function vaosT(c, f, porId) {
+    var out = [];
+    if (c.arco) return out;
+    arr(c.uniao && c.uniao.abut).forEach(function (ab) {
+      var J = porId && porId[ab.com]; if (!J || J.tipo !== "parede" || !ehCamadas(J) || J.arco || !parT(J, c)) return;
+      var fj = frameDe(J), Lj = layout(J), kN = Lj.camadas[Lj.nucleo]; if (!kN || !(fj.t > 0)) return;
+      /* só abre se a ponta da que encosta REALMENTE estende o núcleo (a mesma condição do linhasCanto dela) */
+      var pj = pontaDaJunta(J, fj, c), uj = J.uniao || {}; if (!pj || !(pj === "ini" ? uj.ini : uj.fim)) return;
+      var iv = noFrame(Lj, kN, false);
+      function borda(w) { return retaLocal(f, aMundo(fj, 0, w), aMundo(fj, 1, w)); }
+      var G0 = borda(iv[0]), G1 = borda(iv[1]); if (!G0 || !G1) return;
+      if (uEm(G0, 0) > uEm(G1, 0)) { var tr = G0; G0 = G1; G1 = tr; }
+      out.push({ lado: ab.lado > 0 ? 1 : -1, G0: G0, G1: G1, base: num(ab.base, -1e9), topo: num(ab.topo, 1e9), com: ab.com });
+    });
     return out;
   }
 
@@ -223,7 +270,8 @@
     if (!ehCamadas(c)) return [];
     var f = frameDe(c), L = layout(c), t = f.t, un = c.uniao || {};
     if (!(t > 0)) return [];
-    var cantos = linhasCanto(c, f, L, porId), out = [];
+    var cantos = linhasCanto(c, f, L, porId), gapsT = vaosT(c, f, porId), out = [];
+    var kNuc = L.camadas[L.nucleo], chaveNuc = kNuc ? kNuc.id + "#" + L.nucleo : null;
     /* ⚠ compara o u nas DUAS faces, não c0/c1 soltos (revisão 29/11, A2): as peças vêm arredondadas a 1e-6 m e, numa parede fina
        girada, c1 = Δu/t desviava 1,5e-5 — o canto falhava em 1 de 6 e as camadas sobrepunham ~1.500 mm² */
     function mesma(l1, l2) { return !!(l1 && l2) && Math.abs(uEm(l1, -t / 2) - uEm(l2, -t / 2)) < 2e-5 && Math.abs(uEm(l1, t / 2) - uEm(l2, t / 2)) < 2e-5; }
@@ -248,13 +296,54 @@
           if (us[1] - us[0] < 1e-6 || us[2] - us[3] < 1e-6) return null;
           return us;
         }
+        var ws = [a, a, z, z];
+        function emitir(us2, yb, ytMax) {
+          var ya = yb != null ? yb : y0, yt = us2.map(function (u) { var v = yTopo(u); return ytMax != null ? Math.min(ytMax, v) : v; });
+          if (!(Math.max.apply(null, yt) > ya + 1e-4)) return;
+          out.push({ camada: k.id, idx: i, mat3d: k.mat3d, hach: k.hach, face: k.face, rotulo: k.rotulo, e: k.e,
+                     pts: us2.map(function (u, n) { var m = aMundo(f, u, ws[n]); return [r6(m[0]), r6(m[1])]; }),
+                     y0: r6(ya), ytopo: yt.map(function (v) { return r6(Math.max(ya, v)); }) });
+        }
+        /* T: a camada de acabamento na face de um encosto é cortada na largura do núcleo da que encosta (na altura dela) */
+        var wm = (a + z) / 2, lado = wm > 0 ? 1 : -1;
+        var gs = i === L.nucleo ? [] : gapsT.filter(function (g) {
+          if (g.lado !== lado) return false;
+          var uA = uEm(A, wm), uB = uEm(B, wm);
+          return uEm(g.G1, wm) > uA + 1e-6 && uEm(g.G0, wm) < uB - 1e-6;
+        }).sort(function (g1, g2) { return uEm(g1.G0, wm) - uEm(g2.G0, wm); });
+        if (gs.length) {
+          var cur = A;
+          gs.forEach(function (g) {
+            var e0 = uEm(g.G0, wm) > uEm(cur, wm) ? g.G0 : cur, e1 = uEm(g.G1, wm) < uEm(B, wm) ? g.G1 : B;
+            var u1 = quad(cur, e0); if (u1) emitir(u1);
+            var ug = quad(e0, e1);
+            if (ug) {   /* o trecho do encosto: só acima e abaixo da parede que encosta */
+              if (g.base > y0 + 0.01) emitir(ug, y0, g.base);
+              if (g.topo < Math.max.apply(null, ug.map(yTopo)) - 0.01) emitir(ug, g.topo, null);
+            }
+            cur = e1;
+          });
+          var uz = quad(cur, B); if (uz) emitir(uz);
+          return;
+        }
+        /* M1: núcleo com o T numa ponta — dentro da faixa de altura da que passa usa a reta do T; fora dela, o corte de sempre */
+        var bI = ehIni && i === L.nucleo && cantos.bandaIni && A !== lA ? cantos.bandaIni : null, bF = ehFim && i === L.nucleo && cantos.bandaFim && B !== lB ? cantos.bandaFim : null;
+        if (bI || bF) {
+          var cortes = [y0];
+          [bI, bF].forEach(function (b) { if (b) { if (b.y0 > y0 + 1e-4) cortes.push(b.y0); cortes.push(b.y1); } });
+          cortes = cortes.sort(function (p, q) { return p - q; }).filter(function (v, n, a2) { return n === 0 || v - a2[n - 1] > 1e-4; });
+          cortes.forEach(function (ya, n) {
+            var yb = n + 1 < cortes.length ? cortes[n + 1] : null, ym = yb != null ? (ya + yb) / 2 : ya + 1e-3;
+            function dentroDe(b) { return b && ym > b.y0 && ym < b.y1; }
+            var uq = quad(dentroDe(bI) ? A : lA, dentroDe(bF) ? B : lB);
+            if (uq) emitir(uq, ya, yb);
+          });
+          return;
+        }
         var us = quad(A, B);
         if (!us && (A !== lA || B !== lB)) us = quad(lA, lB);   /* a reta do canto não cabe (parede curta): o corte de sempre */
         if (!us) return;
-        var ws = [a, a, z, z];
-        out.push({ camada: k.id, idx: i, mat3d: k.mat3d, hach: k.hach, face: k.face, rotulo: k.rotulo, e: k.e,
-                   pts: us.map(function (u, n) { var m = aMundo(f, u, ws[n]); return [r6(m[0]), r6(m[1])]; }),
-                   y0: r6(y0), ytopo: us.map(function (u) { return r6(yTopo(u)); }) });
+        emitir(us);
       });
     });
     return out;

@@ -211,7 +211,54 @@
 
     /* ---- CONCRETO NBR 6136 — ESTRUTURAL M10 (9×19×39) ---- */
     U({ id: "bc-9x19x39", grupo: "concreto", nome: "Bloco de concreto estrutural 9×19×39", l: 0.09, a: 0.19, c: 0.39, alveolos: 2, parede: "concreto_C", sinapi: "25071", papel: "inteiro", familia: "bc-M10-39",
-        conferir: ["NBR 6136-1:2026 Tabelas 4 e 6: bloco de 90 mm só na classe C, até um pavimento — conferir a classe do fornecedor"], fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "9×19×39 7,8 kg; meio 4,6", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] })
+        conferir: ["NBR 6136-1:2026 Tabelas 4 e 6: bloco de 90 mm só na classe C, até um pavimento — conferir a classe do fornecedor"], fontes: [{ doc: "Bloco Morumbi — blocos 9", item: "9×19×39 7,8 kg; meio 4,6", url: "https://www.aecweb.com.br/produto/blocos-9/49114" }] }),
+
+    /* ==== 30/11/2026 — "todos os tipos de paredes" (pedido do Rogério): as unidades que têm COMPOSIÇÃO de alvenaria na
+       base SINAPI MG 06/2026 e ainda não estavam aqui. Medida = a da descrição do SINAPI; o que o SINAPI não diz (grade de
+       furos, módulo exato) vai em `conferir`, nunca como dado. ==== */
+    /* ---- CERÂMICO DE VEDAÇÃO furos na VERTICAL que faltavam (composições 103344, 103348, 103326) ---- */
+    U({ id: "cvv-11x19x29", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 11,5×19×29 (furos na vertical)", l: 0.115, a: 0.19, c: 0.29, furos: { eixo: "y", nz: 2, nx: 3 }, parede: "ceramico_vedacao", sinapi: "44466",
+        conferir: ["SINAPI não diz o número de furos: grade 2×3 representativa — conferir a ficha"] }),
+    U({ id: "cvv-11x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 11,5×19×39 (furos na vertical)", l: 0.115, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 2, nx: 4 }, parede: "ceramico_vedacao", sinapi: "44467",
+        conferir: ["SINAPI não diz o número de furos: grade 2×4 representativa — conferir a ficha"] }),
+    U({ id: "cvv-19x19x39", grupo: "ceramico_vedacao_v", nome: "Bloco cerâmico de vedação 19×19×39 (furos na vertical)", l: 0.19, a: 0.19, c: 0.39, furos: { eixo: "y", nz: 3, nx: 4 }, parede: "ceramico_vedacao", sinapi: "37594",
+        conferir: ["SINAPI não diz o número de furos: grade 3×4 representativa — conferir a ficha"] }),
+    /* ---- CONCRETO de VEDAÇÃO 14×19×29 (composição 103342) ---- */
+    U({ id: "bc-ved-14x19x29", grupo: "concreto", nome: "Bloco de concreto de vedação 14×19×29 (classe C)", l: 0.14, a: 0.19, c: 0.29, alveolos: 2, parede: "concreto_C", sinapi: "34592", papel: "inteiro", familia: "bc-M15-29-ved",
+        conferir: ["sem meio bloco de vedação 14×19×14 na base MG 06/2026: a obra corta o inteiro"] }),
+    /* ---- CONCRETO CELULAR AUTOCLAVADO (composições 101154/101155/101156; insumos por m², E × A × C) ---- */
+    U({ id: "cc-75x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 7,5×30×60", l: 0.075, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "41371", sinapiUn: "m²" }),
+    U({ id: "cc-10x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 10×30×60", l: 0.10, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "674", sinapiUn: "m²" }),
+    U({ id: "cc-125x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 12,5×30×60", l: 0.125, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "41372", sinapiUn: "m²" }),
+    U({ id: "cc-15x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 15×30×60", l: 0.15, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "34600", sinapiUn: "m²" }),
+    U({ id: "cc-20x30x60", grupo: "concreto_celular", nome: "Bloco de concreto celular 20×30×60", l: 0.20, a: 0.30, c: 0.60, furos: null, parede: null, sinapi: "652", sinapiUn: "m²" }),
+    /* ---- BLOCO DE GESSO (composições 101157 e 101158) ---- */
+    U({ id: "gs-7x50x67", grupo: "gesso", nome: "Bloco de gesso vazado 7×50×66,6", l: 0.07, a: 0.50, c: 0.666, furos: null, parede: null, sinapi: null,
+        fontes: [{ doc: "SINAPI composição 101157 — ALVENARIA DE VEDAÇÃO DE BLOCOS DE GESSO DE 7X50X66CM", item: "espessura 7 cm; insumo 34584 (vazado, por m², \"67 X 50\")", url: null }],
+        conferir: ["o SINAPI diz 66 cm na composição e 67 no insumo (34584, vendido por m²): 666 mm = três peças em 2 m — conferir a ficha do fabricante",
+                   "peça VAZADA: os furos internos não aparecem na face e não são desenhados", "assenta com gesso cola (insumo 44324): a junta é fina — ajuste a junta na parede (o padrão do assentamento é 10 mm)"] }),
+    U({ id: "gs-10x50x67", grupo: "gesso", nome: "Bloco de gesso maciço 10×50×66,6", l: 0.10, a: 0.50, c: 0.666, furos: null, parede: null, sinapi: null,
+        fontes: [{ doc: "SINAPI composição 101158 — ALVENARIA DE VEDAÇÃO DE BLOCOS DE GESSO DE 10X50X66CM", item: "espessura 10 cm; insumo 34583 (compacto/maciço, por m², \"67 X 50\")", url: null }],
+        conferir: ["o SINAPI diz 66 cm na composição e 67 no insumo (34583, vendido por m²): 666 mm = três peças em 2 m — conferir a ficha do fabricante",
+                   "assenta com gesso cola (insumo 44324): a junta é fina — ajuste a junta na parede (o padrão do assentamento é 10 mm)"] }),
+    /* ---- SOLO-CIMENTO (tijolo ecológico, composição 101160) ---- */
+    U({ id: "sc-15x7x30", grupo: "solo_cimento", nome: "Tijolo de solo-cimento 7×15×30 (ecológico)", l: 0.15, a: 0.07, c: 0.30, furos: null, parede: null, sinapi: null,
+        fontes: [{ doc: "SINAPI composição 101160 — BLOCO DE SOLO-CIMENTO (TIJOLO ECOLÓGICO) DE 7X15X30CM (ESPESSURA 15CM)", item: "a espessura da parede é 15: a peça vai deitada, 7 cm é a altura da fiada", url: null }],
+        conferir: ["o analítico da 101160 usa um tijolo de 25 × 12,5 × 7 (insumo sem preço em MG 06/2026) e cola PVA, não junta de 10 mm: a peça modelada é a da DESCRIÇÃO da composição (30 × 15 × 7) — conferir o fornecedor e ajustar a junta na parede (revisão 30/11)", "os furos do ecológico atravessam a face de assentamento (somem na junta) e não são desenhados"] }),
+    /* ---- BLOCO DE VIDRO (composições 101164 e 101163) ---- */
+    U({ id: "bv-8x19x19", grupo: "vidro", nome: "Bloco de vidro canelado 8×19×19", l: 0.08, a: 0.19, c: 0.19, furos: null, parede: null, sinapi: null,
+        fontes: [{ doc: "SINAPI composição 101164 — ALVENARIA DE VEDAÇÃO COM BLOCO DE VIDRO, TIPO CANELADO, DE 8X19X19CM", item: "medida da peça", url: null }],
+        conferir: ["o insumo do bloco canelado é o 715 (UN, \"19 × 19 × 8\" na ordem A × C × E): fica citado aqui e não no campo sinapi porque a régua de medida do teste lê L × A × C (revisão 30/11)"] }),
+    U({ id: "bv-6x20x20", grupo: "vidro", nome: "Bloco de vidro veneziana 6×20×20", l: 0.06, a: 0.20, c: 0.20, furos: null, parede: null, sinapi: null,
+        fontes: [{ doc: "SINAPI composição 101163 — BLOCO DE VIDRO VAZADO, TIPO VENEZIANA, DE 6X20X20CM; insumo 718 (20 × 20 × 6, A × L × E)", item: "medida da peça", url: null }],
+        conferir: ["o insumo 718 escreve A × L × E (20 × 20 × 6): a régua de medida do teste lê L × A × C, por isso a peça cita o insumo aqui e não no campo sinapi"] }),
+    /* ---- ELEMENTO VAZADO (COBOGÓ — composições 101162 e 101161): o furo ATRAVESSA a parede (eixo z) de propósito ---- */
+    U({ id: "cob-cer-7x20x20", grupo: "cobogo_ceramico", nome: "Cobogó cerâmico 7×20×20", l: 0.07, a: 0.20, c: 0.20, furos: { eixo: "z", nx: 2, ny: 2, e: 0.012 }, vazado: true, parede: null, sinapi: null,
+        fontes: [{ doc: "SINAPI composição 101162 — ELEMENTO VAZADO DE CERÂMICA (COBOGÓ) DE 7X20X20CM; insumo 7272 (7 A 9 X 20 X 20)", item: "medida da peça", url: null }],
+        conferir: ["o desenho do vazado (2 × 2 aberturas, paredes de 12 mm) é REPRESENTATIVO: cada fabricante tem o seu — conferir o modelo escolhido"] }),
+    U({ id: "cob-conc-7x50x50", grupo: "cobogo_concreto", nome: "Cobogó de concreto 7×50×50", l: 0.07, a: 0.50, c: 0.50, furos: { eixo: "z", nx: 4, ny: 4, e: 0.02 }, vazado: true, parede: null, sinapi: null,
+        fontes: [{ doc: "SINAPI composição 101161 — ELEMENTO VAZADO DE CONCRETO (COBOGÓ) DE 7X50X50CM", item: "medida da peça", url: null }],
+        conferir: ["o desenho do vazado (4 × 4 aberturas, paredes de 20 mm) é REPRESENTATIVO — conferir o modelo escolhido"] })
   ];
 
   /* ------------------------------------------------------------ FAMÍLIAS
@@ -253,7 +300,40 @@
     "bc-M20-39": { rotulo: "Bloco de concreto estrutural 19×19×39 (M20)", funcao: "estrutural", grupo: "concreto", blocos: "39-19",
                    pecas: { inteiro: "bc-19x19x39", meio: "bc-19x19x19", "canaleta-u": "bc-can-19x19x39", "meia-canaleta": "bc-can-19x19x19", comp9: "bc-19x19x09", comp4: "bc-19x19x04" },
                    comp: null, espCm: 20,
-                   conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria ESTRUTURAL 19×19×39: composição PENDENTE (a de vedação 103320 não serve para estrutural)"] }
+                   conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria ESTRUTURAL 19×19×39: composição PENDENTE (a de vedação 103320 não serve para estrutural)"] },
+
+    /* ==== 30/11/2026 — as composições de alvenaria da base MG 06/2026 que ainda não tinham família ==== */
+    "cv-6f-9-39":  { rotulo: "Cerâmico 6 furos 9×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-9x19x39" }, comp: "103364", espCm: 10 },
+    "cv-6f-11-39": { rotulo: "Cerâmico 6 furos 11,5×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-6f-11x19x39" }, comp: "103366", espCm: 10 },
+    "cv-9f-19-39": { rotulo: "Cerâmico 9 furos 19×19×39 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-19x19x39" }, comp: "103370", espCm: 20 },
+    "cvv-9":     { rotulo: "Cerâmico de vedação 9×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-9x19x39" }, comp: "103322", espCm: 10 },
+    "cvv-11":    { rotulo: "Cerâmico de vedação 11,5×19×29 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-11x19x29" }, comp: "103344", espCm: 10 },
+    "cvv-11-39": { rotulo: "Cerâmico de vedação 11,5×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-11x19x39" }, comp: "103348", espCm: 10 },
+    "cvv-14-39": { rotulo: "Cerâmico de vedação 14×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-14x19x39" }, comp: "103324", espCm: 15 },
+    "cvv-19":    { rotulo: "Cerâmico de vedação 19×19×39 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-19x19x39" }, comp: "103326", espCm: 20 },
+    "tm-ap2f-10": { rotulo: "Tijolo maciço aparente 2 furos 6,5×10×20", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tm-ap2f-6x10x20" }, comp: null, espCm: 10,
+                    conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria deste tijolo (o insumo 7256 existe): composição PENDENTE"] },
+    "bc-M15-29-ved": { rotulo: "Bloco de concreto 14×19×29 vedação (M15, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x29" }, comp: "103342", espCm: 15 },
+    /* APARENTE: as mesmas peças da vedação; a composição é a do bloco que fica à vista (junta frisada, sem revestimento) */
+    "bc-M10-ap": { rotulo: "Bloco de concreto 9×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-9x19x39", meio: "bc-ved-9x19x19", "meia-canaleta": "bc-ved-can-9x19x19" }, comp: "103336", espCm: 10, aparente: true },
+    "bc-M15-ap": { rotulo: "Bloco de concreto 14×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x39", meio: "bc-ved-14x19x19", "meia-canaleta": "bc-ved-can-14x19x19" }, comp: "103338", espCm: 15, aparente: true },
+    "bc-M20-ap": { rotulo: "Bloco de concreto 19×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103340", espCm: 20, aparente: true },
+    "bc-M10-39": { rotulo: "Bloco de concreto estrutural 9×19×39 (M10)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-9x19x39" }, comp: null, espCm: 10,
+                   conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria ESTRUTURAL de 9 cm: composição PENDENTE; NBR 6136-1:2026: bloco de 90 mm só na classe C, até um pavimento"] },
+    "cc-75":  { rotulo: "Concreto celular 7,5×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-75x30x60" }, comp: null, espCm: 10,
+                conferir: ["SINAPI MG 06/2026 tem o insumo 41371 e não tem composição de alvenaria de 7,5 cm: composição PENDENTE"] },
+    "cc-10":  { rotulo: "Concreto celular 10×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-10x30x60" }, comp: "101154", espCm: 10 },
+    "cc-125": { rotulo: "Concreto celular 12,5×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-125x30x60" }, comp: null, espCm: 15,
+                conferir: ["SINAPI MG 06/2026 tem o insumo 41372 e não tem composição de alvenaria de 12,5 cm: composição PENDENTE"] },
+    "cc-15":  { rotulo: "Concreto celular 15×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-15x30x60" }, comp: "101155", espCm: 15 },
+    "cc-20":  { rotulo: "Concreto celular 20×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-20x30x60" }, comp: "101156", espCm: 20 },
+    "gs-7":   { rotulo: "Bloco de gesso 7 cm (vazado)", funcao: "vedacao", grupo: "gesso", pecas: { inteiro: "gs-7x50x67" }, comp: "101157", espCm: 10 },
+    "gs-10":  { rotulo: "Bloco de gesso 10 cm (maciço)", funcao: "vedacao", grupo: "gesso", pecas: { inteiro: "gs-10x50x67" }, comp: "101158", espCm: 10 },
+    "sc-15":  { rotulo: "Tijolo de solo-cimento 7×15×30 (ecológico)", funcao: "vedacao", grupo: "solo_cimento", pecas: { inteiro: "sc-15x7x30" }, comp: "101160", espCm: 15 },
+    "bv-8":   { rotulo: "Bloco de vidro canelado 8×19×19", funcao: "vedacao", grupo: "vidro", pecas: { inteiro: "bv-8x19x19" }, comp: "101164", espCm: 10 },
+    "bv-6":   { rotulo: "Bloco de vidro veneziana 6×20×20", funcao: "vedacao", grupo: "vidro", pecas: { inteiro: "bv-6x20x20" }, comp: "101163", espCm: 10 },
+    "cob-cer":  { rotulo: "Cobogó cerâmico 7×20×20", funcao: "vedacao", grupo: "cobogo_ceramico", pecas: { inteiro: "cob-cer-7x20x20" }, comp: "101162", espCm: 10 },
+    "cob-conc": { rotulo: "Cobogó de concreto 7×50×50", funcao: "vedacao", grupo: "cobogo_concreto", pecas: { inteiro: "cob-conc-7x50x50" }, comp: "101161", espCm: 10 }
   };
 
   /* verga e contraverga SINAPI por espessura (AF_03/2024, conferidas na base MG 06/2026):
@@ -319,6 +399,17 @@
       caixa(0, 0, -l / 2 + e, c, fundo, l - 2 * e);         /* fundo do U */
       furos.push({ eixo: "x", x: 0, y: fundo, z: -l / 2 + e, w: c, h: a - fundo, d: l - 2 * e, canal: true });
       return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
+    }
+    if (f && f.eixo === "z") {
+      /* ELEMENTO VAZADO (cobogó, 30/11/2026): as aberturas ATRAVESSAM a parede — moldura + grade nx × ny de septos */
+      var ez = f.e || 0.015, nxz = f.nx || 1, nyz = f.ny || 1;
+      var wz = (c - (nxz + 1) * ez) / nxz, hz = (a - (nyz + 1) * ez) / nyz;
+      for (var iy = 0; iy <= nyz; iy++) caixa(0, iy * (hz + ez), -l / 2, c, ez, l);                    /* travessas (inclusive base e topo) */
+      for (var ixz = 0; ixz <= nxz; ixz++) for (var jy = 0; jy < nyz; jy++)
+        caixa(ixz * (wz + ez), ez + jy * (hz + ez), -l / 2, ez, hz, l);                                 /* montantes entre as travessas */
+      for (var ax = 0; ax < nxz; ax++) for (var ay = 0; ay < nyz; ay++)
+        furos.push({ eixo: "z", x: r4(ez + ax * (wz + ez)), y: r4(ez + ay * (hz + ez)), z: r4(-l / 2), w: r4(wz), h: r4(hz), d: l, vazado: true });
+      return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id, vazado: true };
     }
     if (f && f.eixo === "x") {
       /* furos HORIZONTAIS, paralelos ao comprimento: a seção L × A tem a grade nz × ny */
@@ -401,7 +492,10 @@
     massaCalculada: function (id) {
       var u = POR_ID[id]; if (!u) return null;
       var g = geometria(u), v = volumeSolido(g);
-      var gama = u.grupo === "concreto" ? 2200 : 1800;   /* concreto: o γ calibrado do js/blocos.js; cerâmica: NBR 6120:2019 Tabela 1 (18 kN/m³, como o js/alvtipos.js) */
+      /* só os materiais com γ de fonte: concreto (o calibrado do js/blocos.js) e cerâmica (NBR 6120:2019 Tabela 1, 18 kN/m³). Celular, gesso,
+         solo-cimento, vidro: sem γ conferido aqui — não calcula (30/11/2026; antes caía tudo nos 1.800 da cerâmica) */
+      var gama = (u.grupo === "concreto" || u.grupo === "cobogo_concreto") ? 2200 : (/^ceramico|^tijolo|^cobogo_ceramico/.test(u.grupo) ? 1800 : null);
+      if (gama == null) return { kg: null, formula: "NÃO CALCULADO — sem massa específica de fonte para o grupo " + u.grupo + "; use a do fabricante", gama: null };
       return { kg: Math.round(v * gama * 100) / 100, formula: "volume das caixas da peça (" + r4(v * 1e3) + " L) × " + gama + " kg/m³ — CALCULADO, não publicado", gama: gama };
     },
     /* peças por m² na modulação (sem perda): 1 / ((c + j)(a + j)) */
@@ -416,7 +510,7 @@
       var g = geometria(u), m = massaDe(u);
       var fontes = [{ doc: FONTES.SINAPI.doc, item: u.sinapi ? "insumo " + u.sinapi : "sem insumo SINAPI", url: FONTES.SINAPI.url }];
       if (u.grupo === "concreto") fontes.push({ doc: FONTES.NBR6136.doc, item: "Tabela 2 (dimensões nominais), Tabela 4 (paredes), Tabelas 1 e 6 (classe e pavimentos)", url: FONTES.NBR6136.url });
-      else if (u.grupo !== "tijolo_macico") fontes.push({ doc: FONTES.NBR15270.doc, item: "Tabelas 3 e 4 (dimensões nominais), Tabela 2 e item 5.2 (parede e septo)", url: FONTES.NBR15270.url });
+      else if (/^ceramico/.test(u.grupo)) fontes.push({ doc: FONTES.NBR15270.doc, item: "Tabelas 3 e 4 (dimensões nominais), Tabela 2 e item 5.2 (parede e septo)", url: FONTES.NBR15270.url });
       if (u.blocos) fontes.push({ doc: FONTES.BLOCOS_JS.doc, item: u.blocos, url: null });
       /* EDIÇÃO DA NORMA: dimensões, paredes e classes foram conferidas em 21/10/2026 no texto da 6136-1:2026 e da
          15270-1:2023 (tools/test-alv-normas-2026.js). Fica marcado só o que a norma vigente não traz. */

@@ -1,4 +1,222 @@
 /* OrcaPRO-pacote:nucleo-2 — gerado por tools/construir-pacotes-js.js a partir do index.html. NÃO EDITE: o fonte é cada arquivo de js/ (veja o mapa de origem). */
+/* ==== js/projeletr.js ==== */
+try {
+(function (global) {
+"use strict";
+function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t; }
+function nbr(t) { return parseFloat(String(t).replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")); }
+var RE_QUADRO = /\b(QGBT|QGF|QDG|QDC\s*-?\s*\d*|QD\s*-?\s*\d+[A-Z]?|QF\s*-?\s*\d+|QL\s*-?\s*\d+)\b/i;
+var RE_POT = /(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(W|VA|kW|kVA)\b/i;
+var RE_SEC = /(\d+(?:[.,]\d+)?)\s*mm\s*[²2]/i;
+var RE_DISJ = /\b(\d{1,3})\s*A\b(?!\s*mA)/;
+var RE_POLOS = /\b([123])\s*P\b|\b(mono|bi|tri)\s*-?\s*polar/i;
+var RE_DR = /\b(I?DR)\b[^\n]*?(\d{2,3})\s*A?[^\n]*?(\d{2,3})\s*mA|\b(\d{2,3})\s*mA\b/i;
+var RE_LEGENDA = /legenda|ponto gen[eé]rico|simbologia|s[ií]mbolo|conven[cç]/i;
+function linhasDe(texto) { return Object.prototype.toString.call(texto) === "[object Array]" ? texto.map(String) : String(texto || "").split(/\r?\n/); }
+function polosDe(t) {
+var m = RE_POLOS.exec(t); if (!m) return 0;
+if (m[1]) return +m[1];
+return { mono: 1, bi: 2, tri: 3 }[m[2].toLowerCase()] || 0;
+}
+function potW(m) { var v = nbr(m[1]), u = m[2].toLowerCase(); return u === "kw" || u === "kva" ? v * 1000 : v; }
+function ler(texto, opts) {
+opts = opts || {};
+var emLeg = false, ls = linhasDe(texto), quadros = [], porNome = {}, atual = null, pontos = { luz: {}, tomada2x: 0, tomada4x: 0, arc: {}, chuveiro: {} }, dps = 0, avisos = [], ignoradas = 0;
+ls.forEach(function (l0, ix) {
+var l = sa(l0).replace(/\s+/g, " ").trim(); if (!l) { emLeg = false; return; }
+if (/^(legenda|simbologia|convencoes)\b/i.test(l)) { emLeg = true; ignoradas++; return; }
+var mq = RE_QUADRO.exec(l);
+var temCirc = /^(?:C\s*-?\s*)?(\d{1,3})\b/i.exec(l);
+var mp = RE_POT.exec(l), ms = RE_SEC.exec(l), md = RE_DISJ.exec(l.replace(RE_SEC, " ").replace(RE_POT, " "));
+if (mq && !(temCirc && mp && ms)) {
+var nome = mq[1].toUpperCase().replace(/\s|-/g, "");
+if (/quadro|carga|qgbt|^\s*q[dgfl]/i.test(l)) {
+if (!porNome[nome]) { porNome[nome] = { nome: nome, circuitos: [], totalW: null, linha: ix + 1, dr: [], dps: 0 }; quadros.push(porNome[nome]); }
+else if (porNome[nome].circuitos.length) avisos.push("quadro " + nome + " aparece de novo na linha " + (ix + 1) + ": circuitos repetidos não somam");
+atual = porNome[nome]; emLeg = false;
+return;
+}
+}
+if (/\bDPS\b/i.test(l)) { var nd = /(\d+)\s*x\s*DPS|DPS[^0-9]*\b(\d)\s*(?:un|p[cç])/i.exec(l); var k = nd ? +(nd[1] || nd[2]) : 1; if (atual) atual.dps += k; else dps += k; return; }
+if (atual && /\b(I?DR)\b/.test(l) && /mA/i.test(l)) {
+var a = /(\d{2,3})\s*A\b/.exec(l), mA = /(\d{2,3})\s*mA/i.exec(l);
+atual.dr.push({ corrente: a ? +a[1] : null, mA: mA ? +mA[1] : null, polos: polosDe(l) || (/(?:4|tetra)\s*P/i.test(l) ? 4 : 2), linha: ix + 1 });
+if (!(temCirc && mp && ms)) return;
+}
+if (atual && /^total/i.test(l) && mp) { atual.totalW = potW(mp); return; }
+if (atual && temCirc && mp && ms && md) {
+var id = temCirc[1];
+if (atual.circuitos.some(function (c) { return c.id === id; })) return;
+var resto = l.slice(temCirc[0].length).replace(RE_POT, "|").split("|")[0].trim();
+atual.circuitos.push({ id: id, desc: resto, potW: potW(mp), secao: nbr(ms[1]), disjA: +md[1], polos: polosDe(l) || 1, dr: /\bDR\b|IDR/.test(l), linha: ix + 1, texto: l });
+return;
+}
+if (emLeg || RE_LEGENDA.test(l)) { ignoradas++; return; }
+var m, re;
+re = /\bARC\s*-?\s*(\d{4,5})\b/gi; while ((m = re.exec(l))) pontos.arc[m[1]] = (pontos.arc[m[1]] || 0) + 1;
+re = /\bCHU\s*-?\s*(\d{4})\s*W?\b/gi; while ((m = re.exec(l))) pontos.chuveiro[m[1]] = (pontos.chuveiro[m[1]] || 0) + 1;
+re = /\((2|4)\s*x\)/gi; while ((m = re.exec(l))) { if (m[1] === "2") pontos.tomada2x++; else pontos.tomada4x++; }
+var lz = l.replace(/\bCHU\s*-?\s*\d{4}\s*W?\b/gi, " ");
+if (!/mm|\bA\b|disj|circ/i.test(lz)) { re = /(?:^|\s)(\d{1,3})\s*W\b/g; while ((m = re.exec(lz))) { var w = +m[1]; if (w >= 5 && w <= 400) pontos.luz[w] = (pontos.luz[w] || 0) + 1; } }
+});
+quadros.forEach(function (q) {
+q.somaW = q.circuitos.reduce(function (s, c) { return s + c.potW; }, 0);
+if (q.totalW != null && Math.abs(q.totalW - q.somaW) > Math.max(1, 0.01 * q.totalW)) avisos.push("quadro " + q.nome + ": TOTAL escrito " + q.totalW + " W ≠ soma dos circuitos " + q.somaW + " W (confira a tabela)");
+if (!q.circuitos.length) avisos.push("quadro " + q.nome + " sem circuitos legíveis no texto");
+});
+var disj = {}, cabos = {}, drs = {};
+quadros.forEach(function (q) {
+q.circuitos.forEach(function (c) {
+var k = c.disjA + "A " + c.polos + "P"; disj[k] = disj[k] || { corrente: c.disjA, polos: c.polos, n: 0, quadros: [] }; disj[k].n++; if (disj[k].quadros.indexOf(q.nome) < 0) disj[k].quadros.push(q.nome);
+var ks = String(c.secao); cabos[ks] = cabos[ks] || { secao: c.secao, circuitos: 0, comprimento: null, pendente: "o PDF não traz o comprimento dos condutores: medir na planta ou informar" }; cabos[ks].circuitos++;
+});
+q.dr.forEach(function (d) { var k = (d.corrente || "?") + "A " + (d.mA || "?") + "mA " + d.polos + "P"; drs[k] = drs[k] || { corrente: d.corrente, mA: d.mA, polos: d.polos, n: 0 }; drs[k].n++; });
+dps += q.dps;
+});
+var nLuz = Object.keys(pontos.luz).reduce(function (s, k) { return s + pontos.luz[k]; }, 0);
+var el = [], seq = 0;
+function E(papel, sub, nome, qto, porque, extra) { var e = { id: "ele" + (++seq), classe: "PDF-ELETRICO", nome: nome, tipoNome: "", papel: papel, disciplina: "eletrica", sub: sub || "", qto: qto || {}, qtoFonte: {}, ambientes: [], ambientesCat: [], externo: null, camadas: [], materiais: [], psets: {}, porque: porque }; if (extra) for (var k in extra) e[k] = extra[k]; el.push(e); }
+quadros.forEach(function (q) { E("quadro-eletrico", "", "Quadro " + q.nome, {}, "quadro de cargas «" + q.nome + "» (linha " + q.linha + " do texto do PDF), " + q.circuitos.length + " circuito(s)"); });
+quadros.forEach(function (q) { q.circuitos.forEach(function (c) { E("disjuntor", c.disjA + "A-" + c.polos + "P", "Disjuntor " + c.polos + "P " + c.disjA + " A — " + q.nome + " circ. " + c.id, {}, "quadro " + q.nome + ", circuito " + c.id + ": disjuntor " + c.disjA + " A, " + c.polos + " polo(s) (linha " + c.linha + ")"); }); });
+Object.keys(cabos).forEach(function (k) { E("cabo", "", "Cabo " + k + " mm²", {}, cabos[k].circuitos + " circuito(s) com seção " + k + " mm²; comprimento PENDENTE (o PDF não diz)", { psets: { Projeto: { secao: cabos[k].secao } } }); });
+Object.keys(pontos.luz).forEach(function (w) { for (var i = 0; i < pontos.luz[w]; i++) E("luminaria", w + "W", "Ponto de luz " + w + " W", {}, "rótulo «" + w + "W» na planta"); });
+for (var t2 = 0; t2 < pontos.tomada2x; t2++) E("tomada", "10A", "Tomada dupla (2x)", {}, "rótulo «(2x)» na planta", { modulos: 2 });
+for (var t4 = 0; t4 < pontos.tomada4x; t4++) E("tomada", "10A", "Tomada quádrupla (4x)", {}, "rótulo «(4x)» na planta", { modulos: 4 });
+return {
+ok: true, fonte: "pdf-eletrico", quadros: quadros, pontos: pontos, avisos: avisos, linhasLegenda: ignoradas,
+quantidades: {
+quadros: quadros.length, disjuntores: Object.keys(disj).map(function (k) { return disj[k]; }).sort(function (a, b) { return a.corrente - b.corrente || a.polos - b.polos; }),
+dr: Object.keys(drs).map(function (k) { return drs[k]; }), dps: dps, cabos: Object.keys(cabos).map(function (k) { return cabos[k]; }).sort(function (a, b) { return a.secao - b.secao; }),
+pontosLuz: nLuz, tomadas2x: pontos.tomada2x, tomadas4x: pontos.tomada4x,
+arCondicionado: pontos.arc, chuveiros: pontos.chuveiro
+},
+elementos: el, espacos: [], modelo: { pavimentos: [] }, cobertura: { fonte: "pdf-eletrico", elementos: el.length }
+};
+}
+var ProjEletr = { ler: ler };
+global.ProjEletr = ProjEletr;
+if (typeof module !== "undefined" && module.exports) module.exports = ProjEletr;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/projtriagem.js ==== */
+try {
+(function (global) {
+"use strict";
+function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t.toLowerCase(); }
+var DADOS = {
+disciplinas: ["arquitetura", "eletrica", "hidrossanitaria", "estrutural", "spda", "incendio", "climatizacao", "implantacao", "detalhes"],
+suportadas: { arquitetura: "js/projler.js (DXF)", eletrica: "js/projeletr.js (texto do PDF)", estrutural: "js/estrutpdf.js (já existente)" },
+prefixo: [
+[/^(arq|ar|a)[-_ .]/, "arquitetura"], [/^(ele|el|e)[-_ .]|eletric/, "eletrica"], [/^(hid|hs|san|plu|af|esg)[-_ .]|hidro|sanit/, "hidrossanitaria"],
+[/^(est|es|e[sf])[-_ .]|estrut|forma|armac/, "estrutural"], [/^spda|para.?raio/, "spda"], [/^(pci|ppci|pscip|inc)[-_ .]|incendio|pscip/, "incendio"],
+[/^(clim|ac|hvac)[-_ .]|climatiz/, "climatizacao"], [/implant|situac/, "implantacao"]
+],
+titulo: [
+[/circuito|forca|iluminac|eletric|diagrama unifilar|quadro de cargas|tomadas/, "eletrica", 6],
+[/agua fria|agua quente|esgoto|pluvial|isometric|hidraul|sanitari|drenagem/, "hidrossanitaria", 6],
+[/planta de forma|forma do|armac|armadura|fundac|sapata|estaca|pilar|viga|laje|baldrame/, "estrutural", 6],
+[/spda|para.?raio|captor|aterramento/, "spda", 6], [/incendio|hidrante|extintor|rota de fuga|ppci|pscip|sprinkler/, "incendio", 6],
+[/climatiz|ar.?condicionado|dutos|exaust/, "climatizacao", 5], [/situacao|implantac|locacao/, "implantacao", 4],
+[/^detalhe|detalhes/, "detalhes", 3],
+[/planta baixa|planta - pav|layout|fachada|corte|cobertura|pavimento|terreo|arquitet/, "arquitetura", 4]
+],
+vocab: [
+[/\bdisjuntor|\bcircuito|\bqd\d|\bqgbt|\btomada|\binterruptor|\bkva\b|\bdr\b|\bdps\b|\beletroduto|\bmm2|\bmm²/g, "eletrica"],
+[/\btubo|\bdn ?\d|ø ?\d{2,3}\b|\bregistro|\bjoelho|\bluva|\bcaixa sifonada|\bcaixa de inspec|\bralo|\breservatorio|\bpvc\b/g, "hidrossanitaria"],
+[/\bfck|\bestribo|\bc\/\d|\bkgf|\bcobrimento|\barmadura|\bbitola|\bresumo do aco|\bca-?50|\bca-?60/g, "estrutural"],
+[/\bcaptor|\bdescida|\bmalha de aterr|\bspda/g, "spda"],
+[/\bhidrante|\bextintor|\bsprinkler|\bbrigada|\bsaida de emerg/g, "incendio"],
+[/\bbtu|\bsplit|\bevaporad|\bcondensad|\bduto/g, "climatizacao"],
+[/\bsala\b|\bquarto|\bbanheiro|\bcozinha|\bcirculac|\bporta|\bjanela|\bpiso\b|\bpe.?direito|\bm²/g, "arquitetura"]
+],
+camadas: [
+[/^a-|alvn|alvenaria|parede|esquadr|^es-|ambiente|^tx-ambt/, "arquitetura"], [/^el-|^e-|eletr|ilumin|tomada/, "eletrica"],
+[/^hid|^hs-|esgot|pluvi|agua|^p-/, "hidrossanitaria"], [/^s-|estrut|pilar|viga|forma/, "estrutural"]
+],
+carimbo: /(?:projeto|disciplina|conteudo)\s*:?\s*(.{3,60})/
+};
+function pontuar(fonte) {
+var p = {}, motivos = {};
+function soma(d, v, m) { p[d] = (p[d] || 0) + v; (motivos[d] = motivos[d] || []).push(m); }
+var nomeArq = sa(fonte.nomeArquivo || "").replace(/^.*[\\/]/, "");
+DADOS.prefixo.forEach(function (r) { if (r[0].test(nomeArq)) soma(r[1], 5, "nome do arquivo «" + fonte.nomeArquivo + "»"); });
+var texto = sa([].concat(fonte.texto || []).join("\n"));
+var tit = sa(fonte.titulo || "");
+DADOS.titulo.forEach(function (r) { if (tit && r[0].test(tit)) soma(r[1], r[2] * 2, "título «" + fonte.titulo + "»"); });
+var mc = DADOS.carimbo.exec(texto);
+if (mc) DADOS.titulo.forEach(function (r) { if (r[0].test(mc[1])) soma(r[1], r[2], "carimbo «" + mc[1].trim() + "»"); });
+DADOS.vocab.forEach(function (r) { var n = (texto.match(r[0]) || []).length; if (n) soma(r[1], Math.min(10, Math.log(1 + n) * 2), n + " termo(s) de " + r[1]); });
+(fonte.camadas || []).forEach(function (L) { var l = sa(L); DADOS.camadas.forEach(function (r) { if (r[0].test(l)) soma(r[1], 0.5, "camada «" + L + "»"); }); });
+return { pontos: p, motivos: motivos };
+}
+function triar(fonte) {
+var r = pontuar(fonte || {}), ks = Object.keys(r.pontos).sort(function (a, b) { return r.pontos[b] - r.pontos[a]; });
+if (!ks.length) return { disciplinas: [], principal: "", pontos: {}, porque: "sem sinal de disciplina (sem texto, título, nome nem camada reconhecível — PDF escaneado sem texto?)", suportado: false, semTexto: !(fonte && [].concat(fonte.texto || []).join("").trim()) };
+var top = r.pontos[ks[0]], ds = ks.filter(function (k) { return r.pontos[k] >= top * 0.85; });
+return {
+disciplinas: ds, principal: ds[0], pontos: r.pontos,
+porque: ds.map(function (d) { return d + ": " + r.motivos[d].slice(0, 3).join("; ") + " (" + Math.round(r.pontos[d] * 10) / 10 + " pts)"; }).join(" · "),
+suportado: ds.map(function (d) { return !!DADOS.suportadas[d]; })
+};
+}
+function revisao(texto, nomeArquivo) {
+var t = sa([].concat(texto || []).join(" ") + " " + (nomeArquivo || ""));
+var m = /\brev(?:isao)?\.?\s*:?\s*(\d{1,3})\b|[_\- ]r(\d{2,3})\b/.exec(t), rv = m ? +(m[1] || m[2]) : -1;
+var ds = [], re = /\b(\d{2})\/(\d{2})\/(\d{4})\b/g, d;
+while ((d = re.exec(t))) ds.push(d[3] + d[2] + d[1]);
+ds.sort();
+return { rev: rv, data: ds.length ? ds[ds.length - 1] : "" };
+}
+function maisRecentes(folhas) {
+var por = {};
+(folhas || []).forEach(function (f, i) {
+var r = revisao(f.texto, f.nomeArquivo); f._rev = r; f._i = i;
+var a = por[f.chave];
+if (!a || r.rev > a._rev.rev || (r.rev === a._rev.rev && r.data > a._rev.data)) por[f.chave] = f;
+});
+var fica = {}; Object.keys(por).forEach(function (k) { fica[por[k]._i] = 1; });
+return { ficam: (folhas || []).filter(function (f, i) { return fica[i]; }), descartadas: (folhas || []).filter(function (f, i) { return !fica[i]; }) };
+}
+function juntar(lista) {
+var el = [], esp = [], pav = {}, avisos = [], dup = [];
+var temArq = (lista || []).some(function (x) { return x.origem && x.origem.disciplina === "arquitetura"; });
+(lista || []).forEach(function (x, k) {
+var m = x.modelo || {}, o = x.origem || {};
+(m.elementos || []).forEach(function (e) {
+if (/^parede/.test(e.papel || "") && temArq && o.disciplina !== "arquitetura") { dup.push({ id: e.id, motivo: "parede de " + o.disciplina + " ignorada: a geometria de parede vem só da arquitetura" }); return; }
+var c = JSON.parse(JSON.stringify(e)); c.id = "f" + k + ":" + e.id; c.origem = o;
+c.ambientes = (c.ambientes || []).map(function (a) { return "f" + k + ":" + a; });
+if (c.hospedeiro) c.hospedeiro = "f" + k + ":" + c.hospedeiro;
+el.push(c);
+});
+(m.espacos || []).forEach(function (s) { var c = JSON.parse(JSON.stringify(s)); c.id = "f" + k + ":" + s.id; c.origem = o; esp.push(c); });
+((m.modelo && m.modelo.pavimentos) || []).forEach(function (p) { if (p && p.nome && !pav[p.nome]) pav[p.nome] = p; });
+(m.avisos || []).forEach(function (a) { avisos.push((o.arquivo || "fonte " + (k + 1)) + ": " + a); });
+});
+var fica = [], porSub = {};
+el.forEach(function (e) {
+if (e.papel !== "louca") { fica.push(e); return; }
+var g = e.geo || {}, igual = null;
+if (g.x != null) igual = fica.filter(function (f) { return f.papel === "louca" && f.sub === e.sub && f.origem !== e.origem && f.geo && f.geo.x != null && Math.abs(f.geo.x - g.x) < 0.3 && Math.abs(f.geo.y - g.y) < 0.3; })[0];
+if (igual) { dup.push({ id: e.id, igualA: igual.id, motivo: "louça «" + e.sub + "» na mesma posição em " + (e.origem.disciplina || "") + " e " + (igual.origem.disciplina || "") + ": uma só" }); return; }
+if (g.x == null) { (porSub[e.sub] = porSub[e.sub] || []).push(e); return; }
+fica.push(e);
+});
+Object.keys(porSub).forEach(function (sub) {
+var porFonte = {}; porSub[sub].forEach(function (e) { var f = JSON.stringify(e.origem); (porFonte[f] = porFonte[f] || []).push(e); });
+var jaTem = fica.filter(function (f) { return f.papel === "louca" && f.sub === sub; }).length;
+var maior = 0, melhor = []; Object.keys(porFonte).forEach(function (f) { if (porFonte[f].length > maior) { maior = porFonte[f].length; melhor = porFonte[f]; } });
+var falta = Math.max(0, maior - jaTem);
+melhor.slice(0, falta).forEach(function (e) { fica.push(e); });
+porSub[sub].forEach(function (e) { if (fica.indexOf(e) < 0) dup.push({ id: e.id, motivo: "louça «" + sub + "» sem posição: vale o maior número entre as disciplinas (" + Math.max(maior, jaTem) + "), não a soma" }); });
+});
+return { ok: true, fonte: "juncao", elementos: fica, espacos: esp, modelo: { pavimentos: Object.keys(pav).map(function (k) { return pav[k]; }) }, avisos: avisos, duplicados: dup, cobertura: { fonte: "juncao", fontes: (lista || []).length, elementos: fica.length } };
+}
+var ProjTriagem = { DADOS: DADOS, triar: triar, revisao: revisao, maisRecentes: maisRecentes, juntar: juntar };
+global.ProjTriagem = ProjTriagem;
+if (typeof module !== "undefined" && module.exports) module.exports = ProjTriagem;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/projorc.js ==== */
 try {
 (function (global) {
@@ -89453,5 +89671,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=7dee3c25c0"},{"src":"js/bim-pacote.js?v=b81ab93390","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=9144ae2e07"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=a166a39b0b"},{"src":"js/bim-pacote.js?v=438cb9af19","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=9144ae2e07"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

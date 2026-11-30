@@ -594,6 +594,8 @@
   <!-- PAREDE EM CAMADAS (29/11/2026): cada camada do tipo (reboco, bloco, chapa de gesso, pintura...) vira a faixa dela no 3D e na planta; canto como o Revit (motor puro) -->
   <script src="js/paredecamadas.js"></script>
   <script src="js/paredecamadasui.js"></script>
+  <!-- PRANCHA DE PAGINAÇÃO DA PAREDE (30/11/2026): a elevação numerada (blocos ou chapas) + a tabela de peças, para imprimir — motor puro -->
+  <script src="js/paredepaginacao.js"></script>
   <script src="js/bimfundacao.js"></script>
   <!-- PEÇA EMBUTIDA (Casa 487, 27/10/2026): o pilar dentro da parede some da arquitetura e aparece na estrutura (motor puro; o gancho no desenho está descrito no cabeçalho) -->
   <script src="js/bimembutido.js"></script>
@@ -908,9 +910,10 @@
   <script src="js/niveis.js"></script>
   <!-- PAREDE SECA (29/11/2026): catálogo de chapas/perfis com fonte e o quadro de drywall/steel frame (motor puro). ANTES do alvtipos: ele lê as chapas daqui -->
   <script src="js/paredeseca.js"></script>
-  <script src="js/alvtipos.js"></script>
-  <!-- ALVENARIA COMO É ASSENTADA (20/10/2026): catálogo das unidades (furos na orientação real, SINAPI, fonte), o assentamento da parede (fiadas, amarração, verga) e a parede crua no 3D (instancing + nível de detalhe) -->
+  <!-- ALVENARIA COMO É ASSENTADA (20/10/2026): catálogo das unidades (furos na orientação real, SINAPI, fonte), o assentamento da parede (fiadas, amarração, verga) e a parede crua no 3D (instancing + nível de detalhe).
+       30/11/2026: as unidades vêm ANTES do alvtipos — cada família de assentamento vira núcleo e tipos de parede lá -->
   <script src="js/alvunidades.js"></script>
+  <script src="js/alvtipos.js"></script>
   <script src="js/alvassentamento.js"></script>
   <script src="js/alvassentamento3d.js"></script>
   <script src="js/paginacao.js"></script>

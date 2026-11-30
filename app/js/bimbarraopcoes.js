@@ -391,7 +391,12 @@
 
   /* --------------------------------------------- campos de cada ferramenta */
   function opcoes(lista, valor) {
-    return lista.map(function (o) { return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(valor) ? " selected" : "") + ">" + esc(o.rotulo) + "</option>"; }).join("");
+    function op(o) { return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(valor) ? " selected" : "") + ">" + esc(o.rotulo) + "</option>"; }
+    /* 30/11/2026: a lista dos tipos de parede passou de 700 — com `grupo`, sai em <optgroup> (na ordem em que o grupo aparece; sem grupo, no topo) */
+    if (!lista.some(function (o) { return o.grupo; })) return lista.map(op).join("");
+    var soltos = [], ordem = [], por = {};
+    lista.forEach(function (o) { if (!o.grupo) { soltos.push(o); return; } if (!por[o.grupo]) { por[o.grupo] = []; ordem.push(o.grupo); } por[o.grupo].push(o); });
+    return soltos.map(op).join("") + ordem.map(function (g) { return '<optgroup label="' + esc(g) + '">' + por[g].map(op).join("") + "</optgroup>"; }).join("");
   }
   function grupo(rot, html, cls) { return '<span class="bbo-grupo' + (cls ? " " + cls : "") + '"' + (rot ? ' data-bbo-grupo="' + esc(rot) + '"' : "") + ">" + (rot ? '<span class="bbo-rot">' + esc(rot) + "</span>" : "") + html + "</span>"; }
   function liga(id, rot, on, dica, icone) {
@@ -424,7 +429,7 @@
     try { L = U.niveis() || []; at = U.nivelAtivo(); } catch (e) { L = []; }
     var temNivel = { parede: 1, laje: 1, furo: 1, forro: 1, pilar: 1, viga: 1, escada: 1, rampa: 1, guarda: 1, familia: 1, eixo: 0, trelica: 1 };
     if (sub === "parede") {
-      var tipos = global.AlvTipos ? global.AlvTipos.listar().map(function (t) { return { id: t.id, rotulo: t.rotulo }; }) : [];
+      var tipos = global.AlvTipos ? global.AlvTipos.listar().map(function (t) { return { id: t.id, rotulo: t.rotulo, grupo: t.grupo }; }) : [];
       var G = global.Gestao, tid = G && G._alvTipoId ? G._alvTipoId : "";
       if (tipos.length) h += campoSel("tipoParede", "Tipo", tipos, tid, "Tipo de parede: espessura e camadas (o mesmo de Propriedades)");
     }

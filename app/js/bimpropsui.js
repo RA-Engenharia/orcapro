@@ -559,7 +559,13 @@
         }
         return out;
       }
-      if (cg[cat] && cg[cat].length) cg[cat].forEach(function (t) { add({ id: String(t.id), nome: t.nome, familia: fam, origem: "catalogo", campos: t.campos }); });
+      if (cg[cat] && cg[cat].length) cg[cat].forEach(function (t) {
+        var it = { id: String(t.id), nome: t.nome, familia: t.familia || fam, origem: "catalogo" };
+        /* o `campos` lazy do tipo de parede atravessa sem ser lido aqui (ler montaria as ~700 fotos) */
+        var dsc = Object.getOwnPropertyDescriptor(t, "campos");
+        if (dsc && dsc.get) Object.defineProperty(it, "campos", { enumerable: true, configurable: true, get: dsc.get }); else it.campos = t.campos;
+        add(it);
+      });
       arr(BP ? BP.tipos(ctx.estado, cat, ctx.deps) : []).forEach(function (t) {
         if (vistos[t.id]) return;
         add({ id: String(t.id), nome: t.nome, familia: fam, origem: t.projeto ? "projeto" : "uso", valores: t.valores, instancias: t.instancias });
@@ -774,7 +780,19 @@
       };
       var cat = {};
       try {
-        if (AT && A) cat.parede = AT.listar().map(function (t) { var tp = A.tipoParede(AT.tipo(t.id)); return tp ? { id: t.id, nome: t.rotulo, campos: { tipoParede: tp } } : null; }).filter(Boolean);
+        /* 30/11/2026: são ~700 tipos — a FOTO de cada um (tipoParede) só é montada quando alguém escolhe aquele item (getter);
+           antes eram 171 fotos montadas a cada abertura da paleta. `familia` = o grupo do tipo (o seletor junta por ele). */
+        if (AT && A) cat.parede = AT.listar().map(function (t) {
+          var it = { id: t.id, nome: t.rotulo, familia: t.grupo || "" }, foto;
+          Object.defineProperty(it, "campos", { enumerable: true, configurable: true, get: function () {
+            if (foto === undefined) { var tp = null; try { tp = A.tipoParede(AT.tipo(t.id)); } catch (eTp) { tp = null; } foto = tp ? { tipoParede: tp } : null; }
+            return foto;
+          } });
+          return it;
+        });
+        /* o seletor abre um cabeçalho a cada troca de `familia`: os tipos do mesmo grupo vão juntos (na ordem em que o grupo aparece) */
+        if (cat.parede) { var ordG = {}, nG = 0; cat.parede.forEach(function (it, i) { if (!(it.familia in ordG)) ordG[it.familia] = nG++; it._i = i; });
+          cat.parede.sort(function (x, y) { return ordG[x.familia] - ordG[y.familia] || x._i - y._i; }); }
       } catch (eP) {}
       if (A) {
         cat.laje = A.TIPOS_LAJE.map(function (t) { return { id: t.id, nome: t.rotulo, campos: { tipoLaje: t } }; });
@@ -1031,7 +1049,14 @@
       if (ed.tipo === "lista") {
         c = el(doc, "select");
         if (l.varios) { var ov = el(doc, "option", null, VARIOS); ov.value = "\u0000"; ov.disabled = true; ov.selected = true; c.appendChild(ov); }
-        arr(ed.opcoes).forEach(function (o) { var op = el(doc, "option", null, o.rotulo); op.value = o.id; if (!l.varios && String(l.bruto == null ? "" : l.bruto) === o.id) op.selected = true; c.appendChild(op); });
+        /* 30/11/2026: opção com `grupo` (os 700 tipos de parede) entra num <optgroup> — o grupo na ordem em que aparece; sem grupo, no topo */
+        var gruposL = {};
+        arr(ed.opcoes).forEach(function (o) {
+          var op = el(doc, "option", null, o.rotulo); op.value = o.id; if (!l.varios && String(l.bruto == null ? "" : l.bruto) === o.id) op.selected = true;
+          if (!o.grupo) { c.appendChild(op); return; }
+          if (!gruposL[o.grupo]) { gruposL[o.grupo] = el(doc, "optgroup"); gruposL[o.grupo].label = o.grupo; c.appendChild(gruposL[o.grupo]); }
+          gruposL[o.grupo].appendChild(op);
+        });
         c.onchange = function () { gravar(c.value, c); };
       } else if (ed.tipo === "simnao") {
         c = el(doc, "input"); c.type = "checkbox"; c.checked = !l.varios && !!l.bruto; c.indeterminate = !!l.varios;

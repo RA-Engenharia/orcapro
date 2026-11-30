@@ -16320,7 +16320,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     membrana: [0xf3f4f5, 'Membrana hidrófuga', .7], imper: [0x3a3a3a, 'Impermeabilização', .8], la: [0xe6cd6c, 'Lã mineral', 1], madeira: [0xb88a5a, 'Madeira', .85],
     ceramico: [0xb4613d, 'Alvenaria de bloco cerâmico', .9], tijolo: [0xb5683f, 'Tijolo maciço', .9], blocoConcreto: [0x8f8c86, 'Bloco de concreto', .92],
     concreto: [0x9c9a95, 'Concreto', .9], celular: [0xe7e4dc, 'Bloco de concreto celular', .95], soloCimento: [0xb9845a, 'Tijolo de solo-cimento', .95],
-    eps: [0xf4f4f2, 'EPS', .9], vidro: [0xcfe3e6, 'Bloco de vidro', .15], cavidade: [0xe6cd6c, 'Lã mineral', 1], aco: [0xb7bcc2, 'Perfil de aço galvanizado', .45]
+    eps: [0xf4f4f2, 'EPS', .9], vidro: [0xcfe3e6, 'Bloco de vidro', .15], cavidade: [0xe6cd6c, 'Lã mineral', 1], aco: [0xb7bcc2, 'Perfil de aço galvanizado', .45],
+    /* 30/11/2026: os núcleos e acabamentos novos do catálogo ("todos os tipos de paredes") */
+    gessoBloco: [0xf2f0ea, 'Bloco de gesso', .9], pastilha: [0xd9dfe3, 'Pastilha de porcelana', .3], divisoria: [0xd8d4cc, 'Painel de divisória', .6]
   };
   var pcMats = {};
   function pcMat(k) {
