@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.475",
+versao: "1.2.476",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -93052,10 +93052,10 @@ conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria deste tijolo: c
 "bc-M20-ved": { rotulo: "Bloco de concreto 19×19×39 vedação (M20, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103320", espCm: 20 },
 "bc-M15-39": { rotulo: "Bloco de concreto estrutural 14×19×39 (M15, família 39)", funcao: "estrutural", grupo: "concreto", blocos: "39-14",
 pecas: { inteiro: "bc-14x19x39", meio: "bc-14x19x19", "amarracao-l": "bc-14x19x34", "amarracao-t": "bc-14x19x54", "canaleta-u": "bc-can-14x19x39", "meia-canaleta": "bc-can-14x19x19", "canaleta-j": "bc-canj-14x19x39", comp9: "bc-14x19x09", comp4: "bc-14x19x04" },
-comp: "89453", compPorClasse: { "4.5": "89453", "14": "89455" }, espCm: 15 },
+comp: "89453", compPorClasse: { "4.5": "89453", "8": "104441", "14": "89455" }, espCm: 15 },
 "bc-M15-29": { rotulo: "Bloco de concreto estrutural 14×19×29 (M15, família 29)", funcao: "estrutural", grupo: "concreto", blocos: "29",
 pecas: { inteiro: "bc-14x19x29", meio: "bc-14x19x14", "amarracao-t": "bc-14x19x44", "canaleta-u": "bc-can-14x19x29", "meia-canaleta": "bc-can-14x19x14" },
-comp: "89462", compPorClasse: { "4.5": "89462", "14": "89464" }, espCm: 15 },
+comp: "89462", compPorClasse: { "4.5": "89462", "8": "104442", "14": "89464" }, espCm: 15 },
 "bc-M20-39": { rotulo: "Bloco de concreto estrutural 19×19×39 (M20)", funcao: "estrutural", grupo: "concreto", blocos: "39-19",
 pecas: { inteiro: "bc-19x19x39", meio: "bc-19x19x19", "canaleta-u": "bc-can-19x19x39", "meia-canaleta": "bc-can-19x19x19", comp9: "bc-19x19x09", comp4: "bc-19x19x04" },
 comp: null, espCm: 20,
@@ -94117,14 +94117,27 @@ var i0 = pecas.length;
 preencher0(x0, x1, fiada, comeco, altura, ultima);
 var n = pecas.length - i0; if (n < 2) return;
 var ult = pecas[pecas.length - 1], d = x1 - (ult.x + ult.c);
-if (Math.abs(d) < 1e-4 || Math.abs(d) > (n - 1) * 0.003 + 1e-6) return;
+if (Math.abs(d) >= 1e-4 && Math.abs(d) <= Math.max(TOL, (n - 1) * AJ_JUNTA) + 1e-6)
 for (var q = 1; q < n; q++) pecas[i0 + q].x = r4(pecas[i0 + q].x + d * q / (n - 1));
+conterNoTrecho(i0, x1);
+}
+function conterNoTrecho(i0, x1) {
+for (var q = pecas.length - 1; q >= i0; q--) {
+var pq = pecas[q], exc = pq.x + pq.c - x1;
+if (exc <= 1e-4) continue;
+var cc2 = r4(x1 - pq.x);
+if (cc2 < JUNTA_GROSSA - 1e-6) { pecas.splice(q, 1); continue; }
+if (!pq.corte) cortes++;
+pq.c = cc2; pq.corte = pq.corte ? (/comprimento/.test(pq.corte) ? pq.corte : "comprimento+" + pq.corte) : "comprimento";
+foraModulacao.push({ fiada: pq.k + 1, x: r4(pq.x), comprimento: cc2 });
+}
 }
 function preencher0(x0, x1, fiada, comeco, altura, ultima) {
 var x = x0, cortadaAltura = altura < a - 1e-4, nJ = 0;
 var Lseg = x1 - x0;
 if (Lseg < JUNTA_GROSSA) return;
 function tol() { return Math.max(TOL, (nJ + 1) * AJ_JUNTA); }
+function cabeDif(df) { return df >= 0 ? df <= tol() + 1e-9 : -df <= Math.max(TOL, nJ * AJ_JUNTA) + 1e-9; }
 function poe(u, papel, cc, corte, consumo) {
 var cn = canalOuNao(papel, ultima);
 if (!cn && ultima && papel === "amarracao-l" && uCan) { cn = uCan; corte = "comprimento"; }
@@ -94133,7 +94146,7 @@ emitir(uu, pp, x, fiada.y, cc, altura, fiada, cortadaAltura ? (corte ? corte + "
 if (cn) { pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].cinta = true; }
 x += cc + j; nJ++;
 }
-function cabe(cc) { var r0 = x1 - x; return Math.abs(r0 - cc) <= tol(); }
+function cabe(cc) { return cabeDif((x1 - x) - cc); }
 if (comeco === "amarracao-l" && uAmL && uAmL.c <= Lseg + TOL) poe(uAmL, "amarracao-l", uAmL.c);
 else if (comeco === "meio") {
 if (uMeio && uMeio.c <= Lseg + TOL) poe(uMeio, "meio", uMeio.c);
@@ -94150,7 +94163,7 @@ if (uMeio && cabe(uMeio.c)) { poe(uMeio, "meio", uMeio.c); return; }
 if (!uMeio && cabe(meioC)) { poe(uI, "meio-cortado", meioC, "comprimento", 0.5); return; }
 if (uMeio && r > uMeio.c + j) { poe(uMeio, "meio", uMeio.c); r = x1 - x; if (r < JUNTA_GROSSA - 1e-6) return; }
 if (uC9 && cabe(uC9.c)) { poe(uC9, "compensador", uC9.c); return; }
-if (uC9 && uC4 && Math.abs(r - (uC9.c + j + uC4.c)) <= tol()) { poe(uC9, "compensador", uC9.c); poe(uC4, "compensador", uC4.c); return; }
+if (uC9 && uC4 && cabeDif(r - (uC9.c + j + uC4.c))) { poe(uC9, "compensador", uC9.c); poe(uC4, "compensador", uC4.c); return; }
 if (uC4 && cabe(uC4.c)) { poe(uC4, "compensador", uC4.c); return; }
 if (uC9 && r > uC9.c + j + JUNTA_GROSSA) { poe(uC9, "compensador", uC9.c); r = x1 - x; if (r < JUNTA_GROSSA) return; }
 r = x1 - x;
@@ -94210,10 +94223,13 @@ if (vg.modo !== "canaleta") return;
 fiadas.forEach(function (fiada) {
 var yb = Math.max(fiada.y, vg.y0), yt = Math.min(fiada.y + fiada.a, vg.y1);
 if (yt - yb < 0.04) return;
-var x = vg.x0, uC = uCan || uI, nV = 0;
+var x = vg.x0, uC = uCan || uI, nV = 0, iV = pecas.length;
 while (x + uC.c <= vg.x1 + TOL) { nV++; emitir(uC, "canaleta-u", x, yb, uC.c, yt - yb, fiada, yt - yb < a - 1e-4 ? "altura" : null, 1); pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].verga = vg.tipo; x += uC.c + j; }
 var r = vg.x1 - x;
-if (r >= JUNTA_GROSSA) { var uM = uMCan && Math.abs(r - uMCan.c) <= Math.max(TOL, (nV + 1) * AJ_JUNTA) ? uMCan : uC; emitir(uM, uM === uMCan ? "meia-canaleta" : "canaleta-u", x, yb, uM === uMCan ? uMCan.c : r, yt - yb, fiada, uM === uMCan ? null : "comprimento", 1); pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].verga = vg.tipo; }
+if (r >= JUNTA_GROSSA) { var uM = uMCan && (r - uMCan.c >= 0 ? r - uMCan.c <= Math.max(TOL, (nV + 1) * AJ_JUNTA) : uMCan.c - r <= Math.max(TOL, nV * AJ_JUNTA)) ? uMCan : uC; emitir(uM, uM === uMCan ? "meia-canaleta" : "canaleta-u", x, yb, uM === uMCan ? uMCan.c : r, yt - yb, fiada, uM === uMCan ? null : "comprimento", 1); pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].verga = vg.tipo; }
+var nVg = pecas.length - iV, uVg = pecas[pecas.length - 1], dV = nVg ? vg.x1 - (uVg.x + uVg.c) : 0;
+if (nVg > 1 && dV < -1e-4 && -dV <= Math.max(TOL, (nVg - 1) * AJ_JUNTA) + 1e-6) for (var qv = 1; qv < nVg; qv++) pecas[iV + qv].x = r4(pecas[iV + qv].x + dV * qv / (nVg - 1));
+if (nVg) conterNoTrecho(iV, vg.x1);
 argamassa.push({ x0: r4(vg.x0), x1: r4(vg.x1), y0: r4(yb - j), y1: r4(yt), k: fiada.k });
 });
 });

@@ -86,6 +86,9 @@
     return f;
   }
 
+  /* classes de bloco que têm composição em alguma família (4,5 / 8 / 14 MPa no SINAPI 06/2026 — 89453 / 104441 / 89455 …) */
+  var CLASSES_FBK = { "4.5": 1, "8": 1, "14": 1 };
+  function rotFbk(k) { return String(k).replace(".", ",") + " MPa"; }
   /* -------------------------------------------- MUDAR a receita (puro) */
   function mudar(r0, pid, valor) {
     var r = clone(r0), t = T(); if (!r || !t) return null;
@@ -104,6 +107,8 @@
       r.alv = r.alv || {};
       if (p[2] === "familia") { if (valor) r.alv.familia = String(valor); else delete r.alv.familia; }
       else if (p[2] === "junta") { var j = num(valor, 10); if (!(j >= 3 && j <= 30)) return null; r.alv.junta = j; }
+      /* classe do bloco (fbk, MPa) — só as classes que têm composição SINAPI (js/alvunidades.js compPorClasse); "" volta à padrão */
+      else if (p[2] === "fbk") { if (!valor) delete r.alv.fbk; else if (CLASSES_FBK[String(valor)]) r.alv.fbk = String(valor); else return null; }
       return r;
     }
     if (o === "seco") {
@@ -167,6 +172,15 @@
       if (AU && AU.FAMILIAS) {
         var opF = [{ id: "", rotulo: "A do núcleo" }].concat(Object.keys(AU.FAMILIAS).map(function (k) { return { id: k, rotulo: AU.FAMILIAS[k].rotulo }; }));
         ps.push({ id: "b2:pc:alv:familia", rotulo: "Unidade assentada (peça)", tipo: "lista", valor: (r.alv && r.alv.familia) || "", opcoes: opF });
+      }
+      /* M4 (30/11): classe do bloco só onde a família tem composição por classe (bloco de concreto estrutural 14×19×39 e 14×19×29) */
+      var fam4 = global.AlvAssentamento3D && global.AlvAssentamento3D.familiaDe ? global.AlvAssentamento3D.familiaDe(c, false) : null,
+          F4 = fam4 && AU && AU.familia ? AU.familia(fam4) : null;
+      if (F4 && F4.compPorClasse) {
+        var padK = Object.keys(F4.compPorClasse).filter(function (k) { return F4.compPorClasse[k] === F4.comp; })[0];
+        var opC = [{ id: "", rotulo: (padK ? rotFbk(padK) : "a da composição") + " (padrão)" }].concat(Object.keys(F4.compPorClasse).filter(function (k) { return k !== padK; })
+          .map(function (k) { return { id: k, rotulo: rotFbk(k) + " (SINAPI " + F4.compPorClasse[k] + ")" }; }));
+        ps.push({ id: "b2:pc:alv:fbk", rotulo: "Classe do bloco (fbk)", tipo: "lista", valor: (r.alv && r.alv.fbk) || "", opcoes: opC });
       }
       ps.push({ id: "b2:pc:alv:junta", rotulo: "Junta de assentamento", unidade: "mm", tipo: "numero", passo: "1", valor: (r.alv && r.alv.junta) || 10 });
       ps.push({ id: "b2:pc:esp-nucleo", rotulo: "Espessura do núcleo", unidade: "mm", tipo: "numero", passo: "5", valor: r.espNucleo });
@@ -354,8 +368,13 @@
       if (uI && eN > 0 && Math.abs(uI.l - eN) > 0.005) return { ok: false, motivo: "a unidade escolhida (" + F.rotulo + ", " + Math.round(uI.l * 1000) + " mm) não tem a largura do núcleo (" + Math.round(eN * 1000) + " mm): acerte a unidade ou a espessura do núcleo." };
       var fT = tp.funcao || "vedacao";
       if (F.funcao && F.funcao !== fT) return { ok: false, motivo: "a unidade escolhida é de " + (F.funcao === "estrutural" ? "alvenaria estrutural" : "vedação") + " e a parede é de " + (fT === "estrutural" ? "alvenaria estrutural" : "vedação") + ": a composição da unidade não serve para esta função." };
-      var cl = F.compPorClasse ? Object.keys(F.compPorClasse).filter(function (k) { return F.compPorClasse[k] !== F.comp; }).map(function (k) { return k.replace(".", ",") + " MPa: " + F.compPorClasse[k]; }) : [];
-      return conferirPreco({ ok: true, codigo: String(F.comp), medida: "area", origem: "alvenaria", obs: F.rotulo + (cl.length ? " (fbk 4,5 MPa da composição padrão; para outra classe troque o código: " + cl.join(", ") + ")" : "") });
+      /* M4 (30/11): a classe do bloco (fbk) escolhida na parede decide o código; classe sem composição nesta família → sem código */
+      var kF = tp.alv && tp.alv.fbk ? String(tp.alv.fbk) : "";
+      if (kF && !(F.compPorClasse && F.compPorClasse[kF])) return { ok: false, motivo: "a família " + F.rotulo + " não tem composição SINAPI para fbk " + rotFbk(kF) + (F.compPorClasse ? " (tem: " + Object.keys(F.compPorClasse).map(rotFbk).join(", ") + ")" : "") + ": escolha outra classe ou orce à parte." };
+      var codA = kF ? F.compPorClasse[kF] : F.comp;
+      var padF = F.compPorClasse ? Object.keys(F.compPorClasse).filter(function (k) { return F.compPorClasse[k] === F.comp; })[0] : null;
+      var obsA = F.rotulo + (F.compPorClasse ? " — fbk " + rotFbk(kF || padF) + (kF ? "" : " (padrão; troque a classe nas Propriedades)") : "");
+      return conferirPreco({ ok: true, codigo: String(codA), medida: "area", origem: "alvenaria", obs: obsA });
     },
     /* os códigos que são "composição do tipo" (qualquer quadro seco ou família) — a troca de um pelo outro não deixa os dois */
     ROT_TIPO: "Composição do tipo",

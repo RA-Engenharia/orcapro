@@ -1501,6 +1501,15 @@
         if (inv) ja.alternada = jb.alternada = true;   /* P4: "Alternar ordem de união" */
         out[A.c.id].juntas.push(ja); out[B.c.id].juntas.push(jb);
       }
+      /* uma 3ª parede, não paralela, cujo miolo contém o ponto P (longe das pontas dela) — ela passa entre A e B */
+      function entreElas(A, B, P) {
+        return W.some(function (K) {
+          if (K === A || K === B || desunidas(K, A) || desunidas(K, B)) return false;
+          if (Math.abs(K.d[0] * A.d[1] - K.d[1] * A.d[0]) < 0.2) return false;
+          var lk = aLocal(K.f, P[0], P[1]);
+          return Math.abs(lk[1]) < K.f.t / 2 - TOL && Math.abs(lk[0]) < K.f.L / 2 - TOL;
+        });
+      }
       /* trecho da face `s` de I coberto por J (as faces laterais de J cortando a face de I) */
       function abut(I, J, s) {
         var F1 = aMundo(I.f, 0, s * I.f.t / 2);
@@ -1529,7 +1538,10 @@
           var geral = perto || !!(A.c.linhaLoc || B.c.linhaLoc);
           geralPar = perto;
           var cr = di[0] * ej[1] - di[1] * ej[0], dt = di[0] * ej[0] + di[1] * ej[1];
-          if (Math.abs(cr) < 0.02) { if (dt > 0) { A.usado[a] = B.usado[b] = true; junta(A, B, "I"); } continue; }
+          /* ⚠ 30/11/2026 — DOIS T NO MESMO PONTO: duas paredes colineares que chegam dos dois lados de uma terceira (que passa entre
+             elas) NÃO são prolongamento: cada uma é um T na que passa. Como "I" a do meio ficava sem o abut dos dois lados e o reboco
+             dela cobria a ponta das outras (sobreposição de 0,11 m² no t_junc da revisão). */
+          if (Math.abs(cr) < 0.02) { if (dt > 0 && !entreElas(A, B, [(PA[0] + PB[0]) / 2, (PA[1] + PB[1]) / 2])) { A.usado[a] = B.usado[b] = true; junta(A, B, "I"); } continue; }
           /* as faces vêm de cada parede (P4: com a linha de localização numa face as
              pontas desenhadas não são o eixo; no eixo é a mesma conta de sempre).
              sA/sB: o lado (+w) de cada uma que fica à esquerda de di/ej (rn) */

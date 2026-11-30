@@ -29313,6 +29313,14 @@ if (modo) { ja.modo = jb.modo = modo; if (modo === "topo" || modo === "quadrado"
 if (inv) ja.alternada = jb.alternada = true;
 out[A.c.id].juntas.push(ja); out[B.c.id].juntas.push(jb);
 }
+function entreElas(A, B, P) {
+return W.some(function (K) {
+if (K === A || K === B || desunidas(K, A) || desunidas(K, B)) return false;
+if (Math.abs(K.d[0] * A.d[1] - K.d[1] * A.d[0]) < 0.2) return false;
+var lk = aLocal(K.f, P[0], P[1]);
+return Math.abs(lk[1]) < K.f.t / 2 - TOL && Math.abs(lk[0]) < K.f.L / 2 - TOL;
+});
+}
 function abut(I, J, s) {
 var F1 = aMundo(I.f, 0, s * I.f.t / 2);
 var g1 = interRetas(aMundo(J.f, 0, -J.f.t / 2), J.d, F1, I.d), g2 = interRetas(aMundo(J.f, 0, J.f.t / 2), J.d, F1, I.d);
@@ -29336,7 +29344,7 @@ if (!perto) continue;
 var geral = perto || !!(A.c.linhaLoc || B.c.linhaLoc);
 geralPar = perto;
 var cr = di[0] * ej[1] - di[1] * ej[0], dt = di[0] * ej[0] + di[1] * ej[1];
-if (Math.abs(cr) < 0.02) { if (dt > 0) { A.usado[a] = B.usado[b] = true; junta(A, B, "I"); } continue; }
+if (Math.abs(cr) < 0.02) { if (dt > 0 && !entreElas(A, B, [(PA[0] + PB[0]) / 2, (PA[1] + PB[1]) / 2])) { A.usado[a] = B.usado[b] = true; junta(A, B, "I"); } continue; }
 var P = [(PA[0] + PB[0]) / 2, (PA[1] + PB[1]) / 2], ni = rn(di), nj = rn(ej), Qr, Ql;
 if (geral) {
 var sA = a === 1 ? 1 : -1, sB = b === 0 ? 1 : -1;
@@ -79526,6 +79534,8 @@ var f = a.tipoParede(mt);
 if (f && editado) f.id = "custom:" + r.base + "#" + assinatura(f);
 return f;
 }
+var CLASSES_FBK = { "4.5": 1, "8": 1, "14": 1 };
+function rotFbk(k) { return String(k).replace(".", ",") + " MPa"; }
 function mudar(r0, pid, valor) {
 var r = clone(r0), t = T(); if (!r || !t) return null;
 var p = String(pid).replace(/^b2:/, "").split(":");
@@ -79543,6 +79553,7 @@ if (o === "alv") {
 r.alv = r.alv || {};
 if (p[2] === "familia") { if (valor) r.alv.familia = String(valor); else delete r.alv.familia; }
 else if (p[2] === "junta") { var j = num(valor, 10); if (!(j >= 3 && j <= 30)) return null; r.alv.junta = j; }
+else if (p[2] === "fbk") { if (!valor) delete r.alv.fbk; else if (CLASSES_FBK[String(valor)]) r.alv.fbk = String(valor); else return null; }
 return r;
 }
 if (o === "seco") {
@@ -79599,6 +79610,14 @@ var AU = global.AlvUnidades;
 if (AU && AU.FAMILIAS) {
 var opF = [{ id: "", rotulo: "A do núcleo" }].concat(Object.keys(AU.FAMILIAS).map(function (k) { return { id: k, rotulo: AU.FAMILIAS[k].rotulo }; }));
 ps.push({ id: "b2:pc:alv:familia", rotulo: "Unidade assentada (peça)", tipo: "lista", valor: (r.alv && r.alv.familia) || "", opcoes: opF });
+}
+var fam4 = global.AlvAssentamento3D && global.AlvAssentamento3D.familiaDe ? global.AlvAssentamento3D.familiaDe(c, false) : null,
+F4 = fam4 && AU && AU.familia ? AU.familia(fam4) : null;
+if (F4 && F4.compPorClasse) {
+var padK = Object.keys(F4.compPorClasse).filter(function (k) { return F4.compPorClasse[k] === F4.comp; })[0];
+var opC = [{ id: "", rotulo: (padK ? rotFbk(padK) : "a da composição") + " (padrão)" }].concat(Object.keys(F4.compPorClasse).filter(function (k) { return k !== padK; })
+.map(function (k) { return { id: k, rotulo: rotFbk(k) + " (SINAPI " + F4.compPorClasse[k] + ")" }; }));
+ps.push({ id: "b2:pc:alv:fbk", rotulo: "Classe do bloco (fbk)", tipo: "lista", valor: (r.alv && r.alv.fbk) || "", opcoes: opC });
 }
 ps.push({ id: "b2:pc:alv:junta", rotulo: "Junta de assentamento", unidade: "mm", tipo: "numero", passo: "1", valor: (r.alv && r.alv.junta) || 10 });
 ps.push({ id: "b2:pc:esp-nucleo", rotulo: "Espessura do núcleo", unidade: "mm", tipo: "numero", passo: "5", valor: r.espNucleo });
@@ -79763,8 +79782,12 @@ var uI = AU.unidade(F.pecas.inteiro), nuc = arr(tp.camadas).filter(function (k) 
 if (uI && eN > 0 && Math.abs(uI.l - eN) > 0.005) return { ok: false, motivo: "a unidade escolhida (" + F.rotulo + ", " + Math.round(uI.l * 1000) + " mm) não tem a largura do núcleo (" + Math.round(eN * 1000) + " mm): acerte a unidade ou a espessura do núcleo." };
 var fT = tp.funcao || "vedacao";
 if (F.funcao && F.funcao !== fT) return { ok: false, motivo: "a unidade escolhida é de " + (F.funcao === "estrutural" ? "alvenaria estrutural" : "vedação") + " e a parede é de " + (fT === "estrutural" ? "alvenaria estrutural" : "vedação") + ": a composição da unidade não serve para esta função." };
-var cl = F.compPorClasse ? Object.keys(F.compPorClasse).filter(function (k) { return F.compPorClasse[k] !== F.comp; }).map(function (k) { return k.replace(".", ",") + " MPa: " + F.compPorClasse[k]; }) : [];
-return conferirPreco({ ok: true, codigo: String(F.comp), medida: "area", origem: "alvenaria", obs: F.rotulo + (cl.length ? " (fbk 4,5 MPa da composição padrão; para outra classe troque o código: " + cl.join(", ") + ")" : "") });
+var kF = tp.alv && tp.alv.fbk ? String(tp.alv.fbk) : "";
+if (kF && !(F.compPorClasse && F.compPorClasse[kF])) return { ok: false, motivo: "a família " + F.rotulo + " não tem composição SINAPI para fbk " + rotFbk(kF) + (F.compPorClasse ? " (tem: " + Object.keys(F.compPorClasse).map(rotFbk).join(", ") + ")" : "") + ": escolha outra classe ou orce à parte." };
+var codA = kF ? F.compPorClasse[kF] : F.comp;
+var padF = F.compPorClasse ? Object.keys(F.compPorClasse).filter(function (k) { return F.compPorClasse[k] === F.comp; })[0] : null;
+var obsA = F.rotulo + (F.compPorClasse ? " — fbk " + rotFbk(kF || padF) + (kF ? "" : " (padrão; troque a classe nas Propriedades)") : "");
+return conferirPreco({ ok: true, codigo: String(codA), medida: "area", origem: "alvenaria", obs: obsA });
 },
 ROT_TIPO: "Composição do tipo",
 codigosDoTipo: function () {

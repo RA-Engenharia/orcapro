@@ -200,14 +200,31 @@
          toda fiada; era a "tira" na borda dos prints). Distribui a diferença pelas juntas do trecho. */
       var n = pecas.length - i0; if (n < 2) return;
       var ult = pecas[pecas.length - 1], d = x1 - (ult.x + ult.c);
-      if (Math.abs(d) < 1e-4 || Math.abs(d) > (n - 1) * 0.003 + 1e-6) return;
-      for (var q = 1; q < n; q++) pecas[i0 + q].x = r4(pecas[i0 + q].x + d * q / (n - 1));
+      if (Math.abs(d) >= 1e-4 && Math.abs(d) <= Math.max(TOL, (n - 1) * AJ_JUNTA) + 1e-6)
+        for (var q = 1; q < n; q++) pecas[i0 + q].x = r4(pecas[i0 + q].x + d * q / (n - 1));
+      conterNoTrecho(i0, x1);
+    }
+    /* guarda (M5): nenhuma peça do trecho passa do fim dele (ponta da parede ou face do vão) — a que passaria é cortada ali */
+    function conterNoTrecho(i0, x1) {
+      for (var q = pecas.length - 1; q >= i0; q--) {
+        var pq = pecas[q], exc = pq.x + pq.c - x1;
+        if (exc <= 1e-4) continue;
+        var cc2 = r4(x1 - pq.x);
+        if (cc2 < JUNTA_GROSSA - 1e-6) { pecas.splice(q, 1); continue; }   /* sobra de fresta: argamassa */
+        if (!pq.corte) cortes++;
+        pq.c = cc2; pq.corte = pq.corte ? (/comprimento/.test(pq.corte) ? pq.corte : "comprimento+" + pq.corte) : "comprimento";
+        foraModulacao.push({ fiada: pq.k + 1, x: r4(pq.x), comprimento: cc2 });
+      }
     }
     function preencher0(x0, x1, fiada, comeco, altura, ultima) {
       var x = x0, cortadaAltura = altura < a - 1e-4, nJ = 0;
       var Lseg = x1 - x0;
       if (Lseg < JUNTA_GROSSA) return;   /* fresta: argamassa */
       function tol() { return Math.max(TOL, (nJ + 1) * AJ_JUNTA); }
+      /* ⚠ 30/11/2026 (M5): a tolerância é de UM lado só. SOBRA (peça menor que o espaço) → todas as juntas abrem, inclusive a do fim
+         contra o vão (nJ + 1). FALTA (peça maior que o espaço) → só as juntas ENTRE peças fecham (nJ). Com nJ + 1 nos dois sentidos o
+         "cabe" aceitava uma peça que nenhuma junta conseguia encaixar: meio bloco até 40 mm além da ponta em todas as 50 famílias. */
+      function cabeDif(df) { return df >= 0 ? df <= tol() + 1e-9 : -df <= Math.max(TOL, nJ * AJ_JUNTA) + 1e-9; }
       function poe(u, papel, cc, corte, consumo) {
         var cn = canalOuNao(papel, ultima);
         /* o canto da fiada de respaldo também é canaleta (a cinta corre contínua): a de 39 cortada no comprimento da amarração */
@@ -218,7 +235,7 @@
         if (cn) { pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].cinta = true; }
         x += cc + j; nJ++;
       }
-      function cabe(cc) { var r0 = x1 - x; return Math.abs(r0 - cc) <= tol(); }
+      function cabe(cc) { return cabeDif((x1 - x) - cc); }
       /* 1ª peça */
       if (comeco === "amarracao-l" && uAmL && uAmL.c <= Lseg + TOL) poe(uAmL, "amarracao-l", uAmL.c);
       else if (comeco === "meio") {
@@ -237,7 +254,7 @@
       if (!uMeio && cabe(meioC)) { poe(uI, "meio-cortado", meioC, "comprimento", 0.5); return; }
       if (uMeio && r > uMeio.c + j) { poe(uMeio, "meio", uMeio.c); r = x1 - x; if (r < JUNTA_GROSSA - 1e-6) return; }
       if (uC9 && cabe(uC9.c)) { poe(uC9, "compensador", uC9.c); return; }
-      if (uC9 && uC4 && Math.abs(r - (uC9.c + j + uC4.c)) <= tol()) { poe(uC9, "compensador", uC9.c); poe(uC4, "compensador", uC4.c); return; }
+      if (uC9 && uC4 && cabeDif(r - (uC9.c + j + uC4.c))) { poe(uC9, "compensador", uC9.c); poe(uC4, "compensador", uC4.c); return; }
       if (uC4 && cabe(uC4.c)) { poe(uC4, "compensador", uC4.c); return; }
       if (uC9 && r > uC9.c + j + JUNTA_GROSSA) { poe(uC9, "compensador", uC9.c); r = x1 - x; if (r < JUNTA_GROSSA) return; }
       /* corte */
@@ -304,10 +321,14 @@
       fiadas.forEach(function (fiada) {
         var yb = Math.max(fiada.y, vg.y0), yt = Math.min(fiada.y + fiada.a, vg.y1);
         if (yt - yb < 0.04) return;
-        var x = vg.x0, uC = uCan || uI, nV = 0;
+        var x = vg.x0, uC = uCan || uI, nV = 0, iV = pecas.length;
         while (x + uC.c <= vg.x1 + TOL) { nV++; emitir(uC, "canaleta-u", x, yb, uC.c, yt - yb, fiada, yt - yb < a - 1e-4 ? "altura" : null, 1); pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].verga = vg.tipo; x += uC.c + j; }
         var r = vg.x1 - x;
-        if (r >= JUNTA_GROSSA) { var uM = uMCan && Math.abs(r - uMCan.c) <= Math.max(TOL, (nV + 1) * AJ_JUNTA) ? uMCan : uC; emitir(uM, uM === uMCan ? "meia-canaleta" : "canaleta-u", x, yb, uM === uMCan ? uMCan.c : r, yt - yb, fiada, uM === uMCan ? null : "comprimento", 1); pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].verga = vg.tipo; }
+        if (r >= JUNTA_GROSSA) { var uM = uMCan && (r - uMCan.c >= 0 ? r - uMCan.c <= Math.max(TOL, (nV + 1) * AJ_JUNTA) : uMCan.c - r <= Math.max(TOL, nV * AJ_JUNTA)) ? uMCan : uC; emitir(uM, uM === uMCan ? "meia-canaleta" : "canaleta-u", x, yb, uM === uMCan ? uMCan.c : r, yt - yb, fiada, uM === uMCan ? null : "comprimento", 1); pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].verga = vg.tipo; }
+        /* M5: a meia canaleta que entrou fechando as juntas — a diferença vai para as juntas da verga, e nada passa do fim dela */
+        var nVg = pecas.length - iV, uVg = pecas[pecas.length - 1], dV = nVg ? vg.x1 - (uVg.x + uVg.c) : 0;
+        if (nVg > 1 && dV < -1e-4 && -dV <= Math.max(TOL, (nVg - 1) * AJ_JUNTA) + 1e-6) for (var qv = 1; qv < nVg; qv++) pecas[iV + qv].x = r4(pecas[iV + qv].x + dV * qv / (nVg - 1));
+        if (nVg) conterNoTrecho(iV, vg.x1);
         argamassa.push({ x0: r4(vg.x0), x1: r4(vg.x1), y0: r4(yb - j), y1: r4(yt), k: fiada.k });
       });
     });
