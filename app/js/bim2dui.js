@@ -425,6 +425,26 @@
             if (lsW.length) out.wf = lsW;
           }
         } catch (eWf) { /* sem quadro: a planta de sempre */ }
+        /* PAREDE EM CAMADAS (js/paredecamadas.js, 29/11/2026): as camadas de toda parede de tipo com revestimento (chapisco, emboço, bloco,
+           chapa de gesso…), cada uma com a hachura dela, no MESMO formato do quadro do wood frame — o js/desenho2d.js pinta as duas igual e o
+           nível de detalhe vale igual (Baixo: só o contorno). As faixas são as do 3D: o canto dobra igual nas duas vistas. */
+        try {
+          var PCm = global.ParedeCamadas, BA = global.BimArq, epc = B() && B().editarEstado ? B().editarEstado() : null;
+          if (PCm && BA && BA.pecasParede && epc && epc.estado && (epc.estado.caixas || []).some(function (c) { return PCm.ehCamadas(c); })) {
+            var WQc = global.WoodFrameQuadro, vzC = WQc && WQc.vaosDasParedes ? WQc.vaosDasParedes(epc.estado, {}) : {};
+            var hC = dados.yCorte != null ? dados.yCorte : d.nivel.y + d.altura, porIdC = {}, lsC = [];
+            epc.estado.caixas.forEach(function (c) { if (c && c.tipo === "parede") porIdC[c.id] = c; });
+            epc.estado.caixas.forEach(function (c) {
+              if (!PCm.ehCamadas(c)) return;
+              var ac = vzC[c.id] ? vzC[c.id].aceitos : [], pr = BA.pecasParede(c, ac);
+              var pl = pr && pr.pecas ? PCm.planta(c, pr.pecas, hC, porIdC) : null;
+              /* PAREDE SECA (js/paredeseca.js): os perfis de aço cortados pelo plano (o "C" do montante, a ombreira) — saem no detalhe Alto */
+              if (pl && global.ParedeSeca && ParedeSeca.ehSeca(c)) { var rq = ParedeSeca.paraParede(c, ac); if (rq && rq.ok) pl.itens = pl.itens.concat(ParedeSeca.plantaPerfis(rq, hC)); }
+              if (pl) lsC.push(pl);
+            });
+            if (lsC.length) out.wf = (out.wf || []).concat(lsC);
+          }
+        } catch (ePc) { /* sem camadas: a planta de sempre */ }
         out.marcas = this.estado().cortes.map(function (c) {
           var dx = c.bx - c.ax, dz = c.bz - c.az, L = Math.sqrt(dx * dx + dz * dz) || 1, nx = dz / L, nz = -dx / L;
           if (c.inv) { nx = -nx; nz = -nz; }

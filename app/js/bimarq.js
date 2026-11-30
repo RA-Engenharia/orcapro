@@ -714,12 +714,19 @@
       if (!t || !t.ok) return null;
       var cam = [];
       /* WOOD FRAME (js/woodframequadro.js): o `wf` do tipo (espaçamento, seção do montante, OSB, canto) viaja na foto — o quadro se refaz a partir dela */
-      arr(t.fora).slice().reverse().forEach(function (c) { cam.push({ id: c.id, rotulo: c.rotulo, face: "fora", e: r6(num(c.espessura, 0) / 1000), material: c.material || "", servico: c.servico || "" }); });
-      cam.push({ id: (t.nucleo && t.nucleo.id) || "nucleo", rotulo: (t.nucleo && t.nucleo.rotulo) || "Núcleo", face: "nucleo", e: r6(num(t.espessuraNucleo, 0) / 1000), material: (t.nucleo && t.nucleo.tipo) || "", servico: (t.nucleo && t.nucleo.tipo === "woodframe") ? "Quadro de madeira" : "Alvenaria" });
-      arr(t.dentro).forEach(function (c) { cam.push({ id: c.id, rotulo: c.rotulo, face: "dentro", e: r6(num(c.espessura, 0) / 1000), material: c.material || "", servico: c.servico || "" }); });
+      /* PAREDE EM CAMADAS (29/11/2026): hachura, material do 3D, peso por m² e módulo da chapa vão na foto (o desenho e o 3D leem
+         daqui; foto antiga sem eles deduz pelo id — js/paredecamadas.js mat3dDe/hachDe) */
+      function extra(o, c) { if (c.hach) o.hach = c.hach; if (c.mat3d) o.mat3d = c.mat3d; if (c.pesoM2 != null && isFinite(Number(c.pesoM2))) o.pesoM2 = Number(c.pesoM2); if (c.pag) o.pag = clone(c.pag); return o; }
+      arr(t.fora).slice().reverse().forEach(function (c) { cam.push(extra({ id: c.id, rotulo: c.rotulo, face: "fora", e: r6(num(c.espessura, 0) / 1000), material: c.material || "", servico: c.servico || "" }, c)); });
+      cam.push(extra({ id: (t.nucleo && t.nucleo.id) || "nucleo", rotulo: (t.nucleo && t.nucleo.rotulo) || "Núcleo", face: "nucleo", e: r6(num(t.espessuraNucleo, 0) / 1000), material: (t.nucleo && t.nucleo.tipo) || "", servico: (t.nucleo && t.nucleo.tipo === "woodframe") ? "Quadro de madeira" : (t.nucleo && t.nucleo.tipo === "seco" ? "Quadro de perfis de aço" : "Alvenaria") }, t.nucleo || {}));
+      arr(t.dentro).forEach(function (c) { cam.push(extra({ id: c.id, rotulo: c.rotulo, face: "dentro", e: r6(num(c.espessura, 0) / 1000), material: c.material || "", servico: c.servico || "" }, c)); });
       var soma = cam.reduce(function (s, c) { return s + c.e; }, 0);
       var foto = { id: String(t.id || "custom"), rotulo: String(t.rotulo || "Parede"), espessura: r6(soma), camadas: cam };
       if (t.wf && typeof t.wf === "object") foto.wf = clone(t.wf);
+      /* SISTEMA SECO (drywall / steel frame, js/paredeseca.js) e ALVENARIA paramétrica (unidade, junta): o quadro e o assentamento se refazem a partir da foto */
+      if (t.funcao) foto.funcao = String(t.funcao);   /* estrutural/vedação viaja na foto: a parede editada ("custom:…") não acha mais o tipo pelo id */
+      if (t.seco && typeof t.seco === "object") foto.seco = clone(t.seco);
+      if (t.alv && typeof t.alv === "object") foto.alv = clone(t.alv);
       return foto;
     },
     /* marca a parede que acabou de nascer dos cliques (BimEdit.parede) como

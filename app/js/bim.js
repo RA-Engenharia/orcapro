@@ -14627,6 +14627,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var NOMES_ED = { parede: 'Parede', laje: 'Laje', pilar: 'Pilar', viga: 'Viga', escada: 'Escada', guarda: 'Guarda-corpo' };
       if (window.BimParafusosVer) BimParafusosVer.limpar();   /* as malhas dos parafusos são refeitas nesta rodada */
       S._wfN = 0;   /* WOOD FRAME: quantas paredes de quadro de madeira esta cena tem (o botão "Quadro WF" só aparece com alguma) */
+      /* PAREDE EM CAMADAS: o canto de cada camada depende da OUTRA parede do canto (js/paredecamadas.js linhasCanto) */
+      S._pcN = 0; S._psN = 0; S._pcPorId = {};
+      st.caixas.forEach(function (cP) { if (cP && cP.tipo === 'parede' && cP.id != null) S._pcPorId[cP.id] = cP; });
       st.caixas.forEach(function (c) {
         /* PEÇA EMBUTIDA (js/bimembutido.js, Casa 487 27/10/2026): o pilar dentro da parede não aparece na arquitetura, só no estrutural */
         if (window.BimEmbutido && typeof BimDisciplinas !== 'undefined' && BimDisciplinas.atual && BimEmbutido.oculta(c, BimDisciplinas.atual())) return;
@@ -16303,6 +16306,52 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingBox();
     return g;
   }
+  /* PAREDE EM CAMADAS (js/paredecamadas.js): o material de cada camada. Cor da peça REAL (a chapa ST de cartão claro, a RU de cartão
+     verde, a RF de cartão rosa, a cimentícia cinza, a lã amarela, o bloco cerâmico terracota…); o NOME vai para o dicionário dos
+     Materiais realistas (js/bimtextura.js), que veste a textura quando a fita liga — reboco rústico, bloco, concreto. Chapa de gesso e
+     pintura ficam lisas de propósito (a textura de reboco nelas mentiria o material). */
+  var PC_MATS = {
+    chapisco: [0x8f8b84, 'Chapisco', .97], reboco: [0xcbc5ba, 'Reboco', .95], gesso: [0xf1efe9, 'Gesso liso', .9], massa: [0xf4f2ee, 'Massa corrida', .9],
+    massaAcrilica: [0xf0ece4, 'Massa acrílica', .9], textura: [0xe9e2d4, 'Textura acrílica', .95], pintura: [0xf1eee8, 'Pintura interna', .85],
+    pinturaExt: [0xe9e3d7, 'Pintura acrílica externa', .88], ceramica: [0xeef0f1, 'Revestimento cerâmico', .35], porcelanato: [0xdcd5c8, 'Porcelanato', .3],
+    chapaST: [0xeceae3, 'Chapa de gesso ST', .9], chapaRU: [0x93c29d, 'Chapa de gesso RU (verde)', .9], chapaRF: [0xe8a7b0, 'Chapa de gesso RF (rosa)', .9],
+    cimenticia: [0xa9aaa5, 'Placa cimentícia', .93], glassmat: [0xd8d3c4, 'Placa de gesso com véu de vidro', .9], osb: [0xc9a063, 'OSB', .9],
+    membrana: [0xf3f4f5, 'Membrana hidrófuga', .7], imper: [0x3a3a3a, 'Impermeabilização', .8], la: [0xe6cd6c, 'Lã mineral', 1], madeira: [0xb88a5a, 'Madeira', .85],
+    ceramico: [0xb4613d, 'Alvenaria de bloco cerâmico', .9], tijolo: [0xb5683f, 'Tijolo maciço', .9], blocoConcreto: [0x8f8c86, 'Bloco de concreto', .92],
+    concreto: [0x9c9a95, 'Concreto', .9], celular: [0xe7e4dc, 'Bloco de concreto celular', .95], soloCimento: [0xb9845a, 'Tijolo de solo-cimento', .95],
+    eps: [0xf4f4f2, 'EPS', .9], vidro: [0xcfe3e6, 'Bloco de vidro', .15], cavidade: [0xe6cd6c, 'Lã mineral', 1], aco: [0xb7bcc2, 'Perfil de aço galvanizado', .45]
+  };
+  var pcMats = {};
+  function pcMat(k) {
+    if (pcMats[k]) return pcMats[k];
+    var d = PC_MATS[k] || PC_MATS.reboco;
+    var m = new THREE.MeshStandardMaterial({ color: d[0], roughness: d[2], metalness: k === 'aco' ? .55 : 0, side: THREE.DoubleSide, transparent: k === 'vidro', opacity: k === 'vidro' ? .55 : 1 });
+    m.name = d[1];
+    try { if (!/^chapa|^pintura|^massa|^membrana|^la$|^cavidade|^aco/.test(k)) estMarcarMat(m, d[1]); else if (m.userData) m.userData.nomeMaterial = d[1]; } catch (eMk) {}
+    pcMats[k] = m;
+    return m;
+  }
+  /* "Camadas das paredes" (Vista › Exibir): ligada por padrão; desligada volta a casca de sempre (a porta de saída numa obra que estranhar) */
+  function pcLigado() { try { return localStorage.getItem('orcapro:bim:camadas') !== '0'; } catch (eLs) { return true; } }
+  /* "Paginação das chapas" (Vista › Exibir): as juntas do drywall/cimentícia/OSB desenhadas na face — ligada por padrão */
+  function pcPag() { try { return localStorage.getItem('orcapro:bim:paginacao') !== '0'; } catch (eLs) { return true; } }
+  var pcJuntaMat = null;
+  function pcMatJunta() { if (!pcJuntaMat) pcJuntaMat = new THREE.LineBasicMaterial({ color: 0x6b6f75, transparent: true, opacity: 0.8 }); return pcJuntaMat; }
+  /* as faixas de um MATERIAL da parede numa geometria só (indexada, como a malha mesclada exige) */
+  function pcJuntar(ls) {
+    if (ls.length === 1) return ls[0];
+    var nV = 0, nI = 0; ls.forEach(function (g) { nV += g.attributes.position.count; nI += g.index.count; });
+    var pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), idx = new Uint32Array(nI), oV = 0, oI = 0, i;
+    ls.forEach(function (g) {
+      pos.set(g.attributes.position.array, oV * 3); nor.set(g.attributes.normal.array, oV * 3);
+      for (i = 0; i < g.index.count; i++) idx[oI + i] = g.index.array[i] + oV;
+      oV += g.attributes.position.count; oI += g.index.count; g.dispose();
+    });
+    var g0 = new THREE.BufferGeometry();
+    g0.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g0.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g0.setIndex(new THREE.BufferAttribute(idx, 1));
+    g0.computeBoundingBox();
+    return g0;
+  }
   /* P2-B — GANCHOS (forro, js/bimforro.js + js/bimforroui.js): o desenho
      mínimo do forro — o contorno (com furos) extrudado da face de baixo
      (a cota do forro, ou a do plano inclinado) para cima a espessura do
@@ -16517,6 +16566,59 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var wfQ = null, wfRX = false;
       try { if (window.WoodFrameQuadro && WoodFrameQuadro.ehWf(c)) { wfQ = WoodFrameQuadro.paraParede(c, vz ? vz.aceitos : []); S._wfN = (S._wfN || 0) + 1; wfRX = !!(wfQ && wfQ.ok && (window.WoodFrameModo === 'quadro' || (S._wfSel && S._wfSel[c.id]))); } } catch (eWf) { wfQ = null; }
       var matCasca = wfRX ? b2Mat('wfOculto') : mat;
+      /* PAREDE EM CAMADAS (js/paredecamadas.js, 29/11/2026): a parede de tipo com revestimento deixa de ser UMA casca de um material só —
+         cada camada (chapisco, emboço, bloco, gesso, chapa ST/RU/RF, pintura…) vira a faixa dela, com o material dela, dobrando o canto como
+         no Revit. As faixas SUBSTITUEM a casca (somam exatamente o corpo: tools/test-paredecamadas.js) e são malhas da própria parede: o clique,
+         a seleção, a planta e o corte as leem como sempre. Wood frame segue no quadro dele; parede crua, na alvenaria assentada. Porta de saída:
+         Vista › Exibir › Camadas das paredes (desligado = a casca de sempre). */
+      var pcF = null;
+      try { if (!wfQ && window.ParedeCamadas && pcLigado() && ParedeCamadas.ehCamadas(c)) pcF = ParedeCamadas.fatias(c, r.pecas, S._pcPorId || null, true); } catch (ePc) { pcF = null; }
+      if (pcF && pcF.length) {
+        var pcG = {};
+        /* + o REQUADRO dos vãos (o acabamento dobrando no batente, verga e peitoril — só o desenho) */
+        pcF.concat(ParedeCamadas.requadros(c, vz ? vz.aceitos : [])).forEach(function (fa) { if (fa.mat3d === 'ar') return; (pcG[fa.mat3d] = pcG[fa.mat3d] || []).push(b2Geo(fa.pts, null, fa.y0, fa.ytopo, b2Plano)); });
+        var pcPrim = null;
+        Object.keys(pcG).forEach(function (kC) {
+          var mC = pcMat(kC), mPc = new THREE.Mesh(pcJuntar(pcG[kC]), mC);
+          mPc.userData.pcCamada = kC;
+          addMesh(mPc, c.id, c.ifc, mC);
+          if (!pcPrim) pcPrim = mPc;
+        });
+        S._pcN = (S._pcN || 0) + 1;
+        /* PAREDE SECA (js/paredeseca.js): o que fica DENTRO — as chapas de aço de cada perfil (guias, montantes, ombreiras, verga) e as
+           mantas de lã — e as JUNTAS da paginação das chapas na face acabada. Entram como malhas da parede (o clique acha a parede); o aço
+           e a lã saem da fatia da planta (mobSem2d: na planta quem desenha o perfil é o vetor). Juntas: linhas FILHAS da 1ª camada (somem
+           com ela, não pegam clique). */
+        try {
+          var psQ = window.ParedeSeca && ParedeSeca.ehSeca(c) ? ParedeSeca.paraParede(c, vz ? vz.aceitos : []) : null;
+          if (psQ && psQ.ok) {
+            var psG = { aco: [], la: [] };
+            psQ.placas.forEach(function (b) { psG.aco.push(b); });
+            (psQ.mantas || []).forEach(function (b) { psG.la.push(b); });
+            Object.keys(psG).forEach(function (kS) {
+              if (!psG[kS].length) return;
+              var gs = psG[kS].map(function (b) {
+                var bx = ParedeSeca.emMundo(psQ.parede, b, psQ.deslocU), g = new THREE.BoxGeometry(Math.max(0.0004, bx.comp), Math.max(0.0004, bx.alt), Math.max(0.0004, bx.esp));
+                g.rotateY(bx.rotY); g.translate(bx.x, bx.y, bx.z); return g;
+              });
+              var gJ = pcJuntar(gs.map(function (g) { var g2 = g.index ? g : g; if (!g2.index) { var ix = []; for (var q = 0; q < g2.attributes.position.count; q++) ix.push(q); g2.setIndex(ix); } return g2; }));
+              var mS = pcMat(kS), mQ = new THREE.Mesh(gJ, mS);
+              mQ.userData.pcCamada = kS === 'aco' ? 'perfil' : 'la'; mQ.userData.mobSem2d = true; mQ.userData.psQuadro = true;
+              addMesh(mQ, c.id, c.ifc, mS);
+            });
+            if (pcPag() && pcPrim) {
+              var segJ = ParedeSeca.juntasMundo(psQ, c.espessura);
+              if (segJ.length) {
+                var gL = new THREE.BufferGeometry(); gL.setAttribute('position', new THREE.Float32BufferAttribute(segJ, 3));
+                var lJ = new THREE.LineSegments(gL, pcMatJunta()); lJ.raycast = function () {}; lJ.userData.psJuntas = true;
+                /* a linha é FILHA da malha da camada (que está no mundo, sem transformação): coordenadas do mundo valem como estão */
+                pcPrim.add(lJ);
+              }
+            }
+            S._psN = (S._psN || 0) + 1;
+          }
+        } catch (ePs) { /* sem quadro: as camadas continuam */ }
+      } else
       r.pecas.forEach(function (pc) { var m = new THREE.Mesh(b2Geo(pc.pts, null, pc.y0, pc.ytopo, b2Plano), matCasca); addMesh(m, c.id, c.ifc, matCasca); });
       if (wfQ && wfQ.ok) {
         /* DESEMPENHO (revisão 20/11/2026): antes era 1 Mesh por peça (uma casa de 30 paredes passava de 2500 malhas e 2500 chamadas de desenho por
@@ -21103,6 +21205,18 @@ window.BIM = {
   instOp: function (o) { if (!S || !S._editOpExterna || !o || !o.op) return false; S._editOpExterna(o); return true; },
   /* P12 — GANCHO: refaz a cena do editor sem op nova (Mostrar desconexões liga/desliga as marcas) */
   editarReconstruir: function () { if (S && S._editReconstruir) { S._editReconstruir(); return true; } return false; },
+  /* PAREDE EM CAMADAS (js/paredecamadas.js): só leitura — por parede, as malhas de camada e o material de cada (a e2e e o auditor medem por aqui) */
+  camadasResumo: function () {
+    if (!S || !S.modelRoot) return null;
+    var porP = {}, n = 0;
+    S.modelRoot.traverse(function (o) {
+      var ud = o.userData || {}; if (!o.isMesh || ud.mid !== 'edit' || !ud.pcCamada) return;
+      var k = String(ud.expressID); (porP[k] = porP[k] || []).push({ camada: ud.pcCamada, cor: o.material && o.material.color ? o.material.color.getHexString() : null, tri: o.geometry && o.geometry.index ? o.geometry.index.count / 3 : 0, nome: o.material && o.material.name });
+      n++;
+    });
+    var nJ = 0; S.modelRoot.traverse(function (o) { if (o.userData && o.userData.psJuntas && o.geometry) nJ += o.geometry.attributes.position.count / 2; });
+    return { paredes: S._pcN || 0, secas: S._psN || 0, juntas: nJ, malhas: n, porParede: porP, ligado: (function () { try { return localStorage.getItem('orcapro:bim:camadas') !== '0'; } catch (e) { return true; } })() };
+  },
   /* NÍVEL DE DETALHE: refaz só as malhas das instalações no nível da vista 3D ativa (js/biminstui.js) e mede */
   instNivelRefazer: function () { return (S && S._instNivelRefazer) ? S._instNivelRefazer() : { ok: false, erro: 'Visualizador não montado.' }; },
   instMedir: function () { return (S && S._instMedir) ? S._instMedir() : { malhas: 0, tri: 0, porPapel: {} }; },

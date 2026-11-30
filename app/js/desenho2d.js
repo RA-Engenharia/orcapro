@@ -762,17 +762,29 @@
       '<pattern id="d2-wf-ripa" patternUnits="userSpaceOnUse" width="' + q(1.6) + '" height="' + q(1.6) + '"><rect width="' + q(1.6) + '" height="' + q(1.6) + '" fill="#fff"/><line x1="' + q(0.4) + '" y1="0" x2="' + q(0.4) + '" y2="' + q(1.6) + '" stroke="' + st + '" stroke-width="' + q(0.14) + '"/></pattern>' +
       /* madeira cortada (montante, guia, verga): as duas diagonais */
       '<pattern id="d2-wf-madeira" patternUnits="userSpaceOnUse" width="' + q(2.2) + '" height="' + q(2.2) + '" patternTransform="rotate(45)"><rect width="' + q(2.2) + '" height="' + q(2.2) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + q(2.2) + '" stroke="' + st + '" stroke-width="' + q(0.16) + '"/><line x1="0" y1="' + q(1.1) + '" x2="' + q(2.2) + '" y2="' + q(1.1) + '" stroke="' + st + '" stroke-width="' + q(0.16) + '"/></pattern>' +
+      /* PAREDE EM CAMADAS (js/paredecamadas.js, 29/11/2026) — as hachuras de alvenaria e revestimento, na convenção de desenho de arquitetura:
+         alvenaria (tijolo/bloco cerâmico) = diagonal a 45°; bloco de concreto = diagonal + ponto; concreto = pontos e triângulos; argamassa
+         (chapisco, emboço, reboco) = pontilhado fino; revestimento cerâmico = cinza cheio; aço (perfil do drywall/steel frame) = preto cheio
+         (o perfil tem 0,5–0,95 mm: na escala só existe como linha cheia); EPS = pontos esparsos; concreto celular = bolhas. */
+      '<pattern id="d2-wf-alvenaria" patternUnits="userSpaceOnUse" width="' + q(1.5) + '" height="' + q(1.5) + '" patternTransform="rotate(45)"><rect width="' + q(1.5) + '" height="' + q(1.5) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + q(1.5) + '" stroke="' + st + '" stroke-width="' + q(0.14) + '"/></pattern>' +
+      '<pattern id="d2-wf-bloco" patternUnits="userSpaceOnUse" width="' + q(2) + '" height="' + q(2) + '" patternTransform="rotate(45)"><rect width="' + q(2) + '" height="' + q(2) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + q(2) + '" stroke="' + st + '" stroke-width="' + q(0.14) + '"/><circle cx="' + q(1) + '" cy="' + q(1) + '" r="' + q(0.12) + '" fill="' + st + '"/></pattern>' +
+      '<pattern id="d2-wf-concreto" patternUnits="userSpaceOnUse" width="' + q(3) + '" height="' + q(3) + '"><rect width="' + q(3) + '" height="' + q(3) + '" fill="#fff"/><circle cx="' + q(0.5) + '" cy="' + q(0.7) + '" r="' + q(0.12) + '" fill="' + st + '"/><circle cx="' + q(2.2) + '" cy="' + q(2.4) + '" r="' + q(0.1) + '" fill="' + st + '"/><path d="M' + q(1.6) + ' ' + q(0.4) + 'L' + q(2.3) + ' ' + q(1.1) + 'L' + q(1.4) + ' ' + q(1.2) + 'Z M' + q(0.4) + ' ' + q(1.9) + 'L' + q(1.0) + ' ' + q(2.6) + 'L' + q(0.2) + ' ' + q(2.7) + 'Z" stroke="' + st + '" stroke-width="' + q(0.1) + '" fill="none"/></pattern>' +
+      '<pattern id="d2-wf-argamassa" patternUnits="userSpaceOnUse" width="' + q(0.8) + '" height="' + q(0.8) + '"><rect width="' + q(0.8) + '" height="' + q(0.8) + '" fill="#fff"/><circle cx="' + q(0.2) + '" cy="' + q(0.2) + '" r="' + q(0.07) + '" fill="' + st + '"/><circle cx="' + q(0.6) + '" cy="' + q(0.6) + '" r="' + q(0.07) + '" fill="' + st + '"/></pattern>' +
+      '<pattern id="d2-wf-eps" patternUnits="userSpaceOnUse" width="' + q(2.4) + '" height="' + q(2.4) + '"><rect width="' + q(2.4) + '" height="' + q(2.4) + '" fill="#fff"/><circle cx="' + q(0.6) + '" cy="' + q(0.6) + '" r="' + q(0.1) + '" fill="' + st + '"/><circle cx="' + q(1.8) + '" cy="' + q(1.8) + '" r="' + q(0.1) + '" fill="' + st + '"/></pattern>' +
+      '<pattern id="d2-wf-celular" patternUnits="userSpaceOnUse" width="' + q(2) + '" height="' + q(2) + '"><rect width="' + q(2) + '" height="' + q(2) + '" fill="#fff"/><circle cx="' + q(0.6) + '" cy="' + q(0.6) + '" r="' + q(0.35) + '" stroke="' + st + '" stroke-width="' + q(0.1) + '" fill="none"/><circle cx="' + q(1.5) + '" cy="' + q(1.4) + '" r="' + q(0.25) + '" stroke="' + st + '" stroke-width="' + q(0.1) + '" fill="none"/></pattern>' +
       '</defs>';
   }
   function svgWoodFrame(lista, e, pena, nivel) {
     if (!lista || !lista.length || nivel === "baixo") return "";
     var k = e.escala / 1000, alto = nivel !== "medio", s = '<g class="d2-wf" data-wf-nivel="' + (alto ? "alto" : "medio") + '">' + defsWoodFrame(k);
-    var PADROES = { osb: 1, la: 1, gesso: 1, cimenticia: 1, ripa: 1 };
+    var PADROES = { osb: 1, la: 1, gesso: 1, cimenticia: 1, ripa: 1, madeira: 1, alvenaria: 1, bloco: 1, concreto: 1, argamassa: 1, eps: 1, celular: 1 };
+    var CHEIOS = { imper: "#222", aco: "#111", ceramica: "#8a8a8a", solido: "#e6e6e6", vazio: "#fff" };   /* vazio = a cavidade de ar do drywall/steel frame sem lã */
     lista.forEach(function (w) {
-      var g = '<g class="d2-wf-parede" data-wf="' + esc(w.id) + '">';
+      var g = '<g class="d2-wf-parede" data-wf="' + esc(w.id) + '"' + (w.camadas ? ' data-camadas="1"' : "") + '>';
       (w.itens || []).forEach(function (it) {
         if (it.k === "camada") {
-          var fill = PADROES[it.hach] ? "url(#d2-wf-" + it.hach + ")" : (it.hach === "imper" ? "#222" : "#e6e6e6");
+          if (it.hach === "fino") return;   /* pintura, massa corrida: não têm espessura de desenho */
+          var fill = PADROES[it.hach] ? "url(#d2-wf-" + it.hach + ")" : (CHEIOS[it.hach] || "#e6e6e6");
           g += '<path d="' + caminho(it.pts, true) + '" fill="' + fill + '" class="d2-wf-camada" data-camada="' + esc(it.camada) + '" data-hach="' + esc(it.hach) + '" stroke="#1a1a1a" stroke-width="' + pena.vista + '" ' + NS + "/>";
         } else if (it.k === "linha") {
           var dash = it.hach === "vapor" ? tracoK([0.35, 0.7], k) : tracoK([1.4, 0.8], k);   /* membrana: traço; barreira de vapor: ponto */
@@ -782,6 +794,8 @@
       if (alto) {
         (w.itens || []).forEach(function (it) {
           if (it.k !== "montante") return;
+          /* PERFIL DE AÇO (drywall/steel frame, js/paredeseca.js): o "C" do montante/guia vem como polígono fechado da chapa (0,5–0,95 mm) — preto cheio */
+          if (it.aco) { g += '<path d="' + caminho(it.pts, true) + '" fill="#111" class="d2-wf-montante d2-aco" data-tipo="' + esc(it.tipo) + '" stroke="#000" stroke-width="' + pena.vista + '" ' + NS + "/>"; return; }
           g += '<path d="' + caminho(it.pts, true) + '" fill="url(#d2-wf-madeira)" class="d2-wf-montante" data-tipo="' + esc(it.tipo) + '" stroke="#000" stroke-width="' + pena.corte + '" ' + NS + "/>";
         });
         /* a cota do espaçamento entre eixos dos montantes, do lado de dentro da parede (o texto em mm: "400") */

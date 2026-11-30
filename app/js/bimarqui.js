@@ -178,6 +178,8 @@
     /* ------------------------------------------------------------ tipos */
     tipoParede: function () {
       var t = null;
+      /* PAREDE PARAMÉTRICA (js/paredecamadasui.js): os padrões de espessura e os tipos DESTA obra entram antes de montar a parede nova */
+      try { if (global.ParedeCamadasUI) global.ParedeCamadasUI.aplicarObra(); } catch (eO) {}
       try { t = G && G._alvTipo ? G._alvTipo() : null; } catch (e) { t = null; }
       if (!t && global.AlvTipos) t = global.AlvTipos.tipo("est-14-int");
       return A() ? A().tipoParede(t) : null;
@@ -569,6 +571,7 @@
       var c = x.c, Ar = A(), self = this, ps = [], secs = [];
       var med = global.BimEdit ? global.BimEdit.medidasDe(c, x.areaVaos) : {};
       if (c.tipo === "parede") {
+        try { if (global.ParedeCamadasUI) global.ParedeCamadasUI.aplicarObra(); } catch (eO2) {}   /* os tipos da obra no seletor */
         ps.push({ id: "b2:tipoParede", rotulo: "Tipo", tipo: "lista", valor: c.tipoParede ? c.tipoParede.id : "", opcoes: [{ id: "", rotulo: c.tipoParede ? c.tipoParede.rotulo : "Genérica (sem tipo)" }].concat(global.AlvTipos ? global.AlvTipos.listar().map(function (t) { return { id: t.id, rotulo: t.rotulo }; }) : []) });
         ps.push(ro("b2:esp", "Espessura", n2(c.espessura * 100, 1) + " cm"));
         ps.push({ id: "b2:anexarTopo", rotulo: "Anexar topo", tipo: "sim-nao", valor: !!c.anexarTopo });
@@ -588,6 +591,8 @@
         ps.push(ro("b2:faces", "Área das faces (fora / dentro)", n2(med.areaFora) + " / " + n2(med.areaDentro) + " m²"));
         ps.push(ro("b2:nivel", "Nível", c.nivelId || "—"));
         secs.push({ nome: "Modelador", params: ps });
+        /* PAREDE PARAMÉTRICA: núcleo, unidade, junta, quadro seco, cada camada e os padrões da obra (js/paredecamadasui.js) */
+        try { if (global.ParedeCamadasUI) secs = secs.concat(global.ParedeCamadasUI.secoes(c)); } catch (ePc) {}
         if (c.tipoParede) secs.push({ nome: "Camadas — quantitativo", params: Ar.camadasDe(c, x.areaVaos).map(function (k, i) { return ro("b2:cam" + i, k.rotulo + " · " + k.face, n2(k.area) + " m² · " + n2(k.volume, 3) + " m³"); }) });
       } else if (c.tipo === "laje") {
         ps.push({ id: "b2:tipoLaje", rotulo: "Tipo de laje", tipo: "lista", valor: c.tipoLaje ? c.tipoLaje.id : "", opcoes: [{ id: "", rotulo: c.tipoLaje ? c.tipoLaje.rotulo : "—" }].concat(Ar.TIPOS_LAJE.map(function (t) { return { id: t.id, rotulo: t.rotulo }; })) });
@@ -647,7 +652,14 @@
         if (s.nome === "Restrições") return;
         (s.params || []).forEach(function (p) { if (IDS[p.id]) ps.push(p); });
       });
-      return ps.length ? [{ nome: "Modelador (OrçaPRO)", params: ps }] : [];
+      var out = ps.length ? [{ nome: "Modelador (OrçaPRO)", params: ps }] : [];
+      /* PAREDE PARAMÉTRICA (js/paredecamadasui.js): na paleta (molde do Revit) as seções da composição entram INTEIRAS, logo depois
+         do Modelador — sem elas a edição só existia fora da paleta (a e2e pegou: a paleta é a tela de quem usa o modelador) */
+      try {
+        var xPc = this._peca(info && info.uid);
+        if (xPc && xPc.c.tipo === "parede" && global.ParedeCamadasUI) { global.ParedeCamadasUI.aplicarObra(); out = out.concat(global.ParedeCamadasUI.secoes(xPc.c)); }
+      } catch (ePc2) {}
+      return out;
     },
     /* uma propriedade da peça mudou → op `ajustar` (true = repintar) */
     mudar: function (info, pid, valor) {
@@ -659,6 +671,14 @@
         var rv = global.BimVinculos.opPonta(x.estado, c.id, k.slice(5), !valor);
         /* o b2Op tem a lista fechada das ops do modelador: esta vai num lote (o sanear confere — BimEdit.opVinculoValida) */
         return rv.op && B().editarLote ? B().editarLote({ op: "lote", id: "vp" + Date.now().toString(36), origem: "vinculos", pedido: "Vínculo da ponta", ops: [rv.op] }) : false;
+      }
+      /* PAREDE PARAMÉTRICA (js/paredecamadasui.js): a composição editada vira uma foto nova do tipo — a mesma op ajustar de sempre */
+      if (k.indexOf("pc:") === 0) {
+        if (!global.ParedeCamadasUI) return false;
+        var cpc = global.ParedeCamadasUI.campos(c, pid, valor);
+        if (!cpc) return false;
+        if (cpc.soObra) return true;
+        return B().b2Op({ op: "ajustar", id: c.id, campos: cpc });
       }
       if (k === "anexarTopo" || k === "unir" || k === "inverterFaces") { campos = {}; campos[k] = !!valor; }
       else if (k === "anexarTelhado") campos = { anexarTelhado: valor === "sim" || valor === "nao" ? valor : null };   /* T5 */
