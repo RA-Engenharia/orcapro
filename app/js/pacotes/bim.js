@@ -105606,6 +105606,8 @@ if (M.unidadeQto === "m") return { unidade: "m", quantidade: r4(t.comprimento) }
 if (M.secao === "retangular") return { unidade: "m2", quantidade: r4(2 * (t.larg + t.alt) * t.comprimento) };
 return { unidade: "m", quantidade: r4(t.comprimento) };
 }
+function tuboNoKit(t) { return !!t && t.material === "pvc_descarga" && !!refMercado({ mercado: "joelho90|pvc_descarga|" + txt(t.dn) }); }
+function inclusoNoKit(it) { return { status: "ok", chave: chaveSinapi(it), rotulo: rotuloItem(it), codigo: "", unidade: "M", descricao: "incluso no kit do tubo de descida com joelho azul (orçado na linha do joelho azul)", alternativas: 0, incluso: true, observacao: "incluso no kit do tubo de descida (tubo + joelho azul + anéis)" }; }
 function itemTrecho(t) {
 var it = { peca: "tubo", sistema: t.sistema, material: t.material, aplicacao: t.aplicacao, dn: t.material === "duto_chapa" ? "-" : t.dn, pn: t.pn, classe: t.classe, iso: t.iso, bitola: t.bitola, larg: t.larg, alt: t.alt };
 var M = MATERIAIS[t.material] || {};
@@ -105629,7 +105631,7 @@ return [c];
 }
 function itemConexao(c) {
 var M = MATERIAIS[c.material] || {};
-if (M.semSinapi) return { peca: c.tipo, sistema: c.sistema, material: c.material, aplicacao: c.aplicacao, dn: c.dn, dn2: c.dn2, semTabela: "a SINAPI 06/2026 não tem composição de conexão de " + M.nome.toLowerCase() + " — pendente" };
+if (M.semSinapi) return { peca: c.tipo, sistema: c.sistema, material: c.material, aplicacao: c.aplicacao, dn: c.dn, dn2: c.dn2, mercado: chaveMat({ peca: c.tipo, material: c.material, dn: c.dn, dn2: c.dn2 }), semTabela: "a SINAPI 06/2026 não tem composição de conexão de " + M.nome.toLowerCase() + " — pendente" };
 if (/^duto_/.test(c.material)) return { peca: c.tipo, sistema: c.sistema, material: c.material, aplicacao: c.aplicacao, dn: c.dn, dn2: c.dn2, semTabela: "conexão de duto é orçada em m² de chapa (SINAPI \"curva, redução ou tê\"): a área depende do raio e do comprimento da peça — informe no orçamento" };
 var it = { peca: c.tipo, sistema: c.sistema, material: c.material, aplicacao: c.aplicacao, dn: c.dn, dn2: c.dn2, nomeMat: M.nome };
 if (M.larguras && c.aplicacao === "vertical") it.semTabela = "curva/tê VERTICAL de eletrocalha: a SINAPI 06/2026 só tem as peças horizontais — pendente (orce à parte)";
@@ -105725,7 +105727,7 @@ if (diretas[String(t.id)]) { semTubo.push({ trecho: t.id, sistema: t.sistema, dn
 var it = itemTrecho(t), q = quantidadeTrecho(t);
 var k = [t.sistema, t.material, t.material === "duto_chapa" ? r2(t.larg) + "x" + r2(t.alt) : t.dn, t.aplicacao, t.pn || "", t.classe || "", t.iso || "", t.bitola || ""].join("|");
 var g = tubos[k];
-if (!g) { g = tubos[k] = { sistema: t.sistema, material: t.material, dn: t.dn, larg: t.larg, alt: t.alt, aplicacao: t.aplicacao, pn: t.pn, classe: t.classe, iso: t.iso, bitola: t.bitola, n: 0, metros: 0, quantidade: 0, unidade: q.unidade, trechos: [], sinapi: sinapiDe(it) }; ordT.push(k); }
+if (!g) { g = tubos[k] = { sistema: t.sistema, material: t.material, dn: t.dn, larg: t.larg, alt: t.alt, aplicacao: t.aplicacao, pn: t.pn, classe: t.classe, iso: t.iso, bitola: t.bitola, n: 0, metros: 0, quantidade: 0, unidade: q.unidade, trechos: [], sinapi: tuboNoKit(t) ? inclusoNoKit(it) : sinapiDe(it) }; ordT.push(k); }
 g.n++; g.metros = r4(g.metros + t.comprimento); g.quantidade = r4(g.quantidade + q.quantidade); g.trechos.push(t.id);
 sis(t.sistema).metros = r4(sis(t.sistema).metros + t.comprimento);
 });
@@ -105835,6 +105837,7 @@ out.push(o);
 }
 var semTuboO = trechosSemTubo(R);
 R.trechos.forEach(function (t) { var it = itemTrecho(t), q = quantidadeTrecho(t);
+if (tuboNoKit(t)) return;
 if (!semTuboO[String(t.id)]) linha(t.id, it, q.quantidade, q.unidade, sinapiDe(it));
 if (t.isolamento && !semTuboO[String(t.id)]) linha(t.id, it, r4(t.comprimento * ISOLAMENTO_AQ.coeficiente), "m", isolamentoDe(t));
 arr(t.passantes).forEach(function () { linha(t.id, { peca: "passante_laje", sistema: t.sistema, material: t.material, dn: t.dn }, 1, "un", passanteDe(dnPassante(t))); });
