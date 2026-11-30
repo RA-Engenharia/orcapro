@@ -7723,7 +7723,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        miolo do símbolo e não pegava nada. Sem peça sob o cursor, vale a instalação mais perto NA TELA (poucos px). */
     if (!u && window.BimInstUI && BimInstUI.pickTela) { try { u = BimInstUI.pickTela(e.clientX, e.clientY) || null; if (u && !(S.meshPorUid && S.meshPorUid[u])) u = null; } catch (_) { u = null; } }
     /* LINHA DE REFERÊNCIA NO 3D (F4, 29/11/2026): ela é marcador de tela (o raio passa direto) — o clique a até 7 px dela a pega, também por cima do fundo translúcido da vista Instalações (parede/piso/laje) */
-    if (u && window.BimInstUI && BimInstUI.pickRefTela && S._vistaInstOn && S._vistaInstOn() && !ehInstUid(u) && S._vistaInstFundo && hit && S._vistaInstFundo(hit.object)) { try { var uRf = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uRf && S.meshPorUid && S.meshPorUid[uRf]) u = uRf; } catch (_) {} }
+    /* 30/11/2026: vale também FORA da vista Instalações — a linha é desenhada por cima de tudo, e o clique nela por cima do piso/parede pegava a parede (e2e-hid-linha-ref [5]) */
+    if (u && window.BimInstUI && BimInstUI.pickRefTela && !ehInstUid(u)) { try { var uRf = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uRf && S.meshPorUid && S.meshPorUid[uRf]) u = uRf; } catch (_) {} }
     /* T5 (js/bimp3ui.js BimTelhadoPecaUI): telhado com estrutura — clicar de novo no telhado já selecionado pega a PEÇA sob o cursor */
     if (u && !ctrl && window.BimTelhadoPecaUI && BimTelhadoPecaUI.clique) { try { BimTelhadoPecaUI.clique(u, _ultimosHits.slice(), selAtual()); } catch (_) {} }
     if (u) selAplicar(compExp(u), ctrl ? 'alternar' : 'trocar'); else if (!ctrl) selAplicar([], 'trocar');

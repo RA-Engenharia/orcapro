@@ -200,7 +200,7 @@
   /* o rumo (rad) cai em 0°/45°/90°… (múltiplo de 45°) com folga de 0,6°? */
   function rumoCerto(rad) { var g = Math.abs(rad * 180 / Math.PI) % 45; return Math.min(g, 45 - g) <= 0.6; }   // hid:ok 0,6° de folga do rumo
   var CHANFRO_ESPERA = 0.15, SOBRA_ESPERA = 0.10;   // hid:ok perna do desvio de 45° (a do HidRota) e reta que sobra na espera (m)
-  function chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) {
+  function chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR, rCx) {
     var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
     if (!t || t.sistema !== "esgoto" || Number(t.dn) !== Number(dn) || (t.material && t.material !== "pvc_esgoto")) return null;
     var A = w.ponta === "p1" ? t.p2 : t.p1, W = w.ponta === "p1" ? t.p1 : t.p2, La = d2(A, W), Lb = d2(W, c);
@@ -209,9 +209,23 @@
     if (Math.abs(ux * vx + uz * vz) > 0.1) return null;   // hid:ok só o canto perpendicular (cos ~ 0)
     var HG = dep("HidGeo", "./biminstgeo.js"), need = 0;
     try { need = HG && HG.faceProduto ? (HG.faceProduto("pvc_esgoto", "joelho45", dn, "luva", 45) || 0) + (HG.faceProduto("pvc_esgoto", "joelho45", dn, "bolsa", 45) || 0) + 0.005 : 0; } catch (eF) { need = 0; }   // hid:ok 5 mm de corte
-    var d = Math.min(CHANFRO_ESPERA, La - SOBRA_ESPERA, Lb / 2); if (!(d * Math.SQRT2 >= need) || d <= 0) return null;
+    /* O RAMAL SAI NO RUMO CERTO (30/11/2026): a caixa quase de lado (até ~6°) da ponta da espera — na casa térrea a espera da caixa de gordura acaba em
+       z 7,10 e o eixo da caixa de inspeção está em z 7,25 — virava na PONTA da espera para o CENTRO da caixa: o ramal saía a 3,4° dos eixos e o 45° a 43,3°.
+       (1) o canto vai para onde a perpendicular da caixa cai na espera (a espera encurta ou estica até lá): o 45° fica exato e o ramal entra reto no centro;
+       (2) sem lugar para o 45° ali, o canto fica na ponta da espera com o ramal PERPENDICULAR a ela, e ele entra reto na parede da caixa de inspeção
+           fora do centro (rCx = o raio útil dela; tubos paralelos entrando lado a lado, como na obra). Sem nenhuma das duas, a regra antiga (null). */
+    var Le = La, cF = c, sF = (c.x - A.x) * ux + (c.z - A.z) * uz, Wp = { x: A.x + ux * sF, y: A.y + (W.y - A.y) * sF / La, z: A.z + uz * sF }, Lbp = d2(Wp, c);
+    var d = sF > EPS && Lbp > EPS ? Math.min(CHANFRO_ESPERA, sF - SOBRA_ESPERA, Lbp / 2) : 0;
+    if (d > 0 && d * Math.SQRT2 >= need) { vx = (c.x - Wp.x) / Lbp; vz = (c.z - Wp.z) / Lbp; W = Wp; Lb = Lbp; La = sF; }
+    else {
+      var lat = (c.x - W.x) * (-uz) + (c.z - W.z) * ux, sg = lat < 0 ? -1 : 1, off = (c.x - W.x) * ux + (c.z - W.z) * uz;
+      var rTubo = num(dn, 100) / 2000 * 1.15 + 0.02;   // hid:ok raio externo com folga (≈ DN/2 + 15 %) + 2 cm de parede da caixa
+      if (!(rCx > 0) || Math.abs(off) < 1e-3 || Math.abs(off) + rTubo > rCx) return null;
+      vx = -uz * sg; vz = ux * sg; Lb = Math.abs(lat); cF = { x: r4(W.x + vx * Lb), z: r4(W.z + vz * Lb) };
+      d = Math.min(CHANFRO_ESPERA, La - SOBRA_ESPERA, Lb / 2); if (!(d * Math.SQRT2 >= need) || d <= 0) return null;
+    }
     /* nada do esgoto/ventilação deriva no pedaço da espera que sai (os últimos d + 5 cm, na mesma altura) */
-    var meio = trs.some(function (u) { return u.id !== t.id && (u.sistema === "esgoto" || u.sistema === "ventilacao") && [u.p1, u.p2].some(function (q) { var s2 = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s2 > La - d - 0.05 && s2 < La - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.05 && Math.abs(q.y - (A.y + (W.y - A.y) * s2 / La)) < 0.1; }); });   // hid:ok 1 cm / 5 cm / 10 cm
+    var meio = trs.some(function (u) { return u.id !== t.id && (u.sistema === "esgoto" || u.sistema === "ventilacao") && [u.p1, u.p2].some(function (q) { var s2 = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s2 > La - d - 0.05 && s2 < Math.max(La, Le) - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.05 && Math.abs(q.y - (A.y + (W.y - A.y) * s2 / La)) < 0.1; }); });   // hid:ok 1 cm / 5 cm / 10 cm
     if (meio) return null;
     var orig = vivas(ops).filter(function (o) { return o.op === "trecho" && o.id === t.id; }).pop(); if (!orig || orig.redeParte === "espera") return null;
     var i = BI().declMinDn("esgoto", dn) / 100;
@@ -223,7 +237,7 @@
     if (w.ponta === "p1") n.p1 = P; else n.p2 = P;
     n.rede = redeId; n.redeParte = "espera"; n.esperaOriginal = copia(orig);
     return [n, { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: P, p2: Q, rede: redeId, redeParte: "ramal" },
-            { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" }];
+            { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: cF.x, y: yFim, z: cF.z }, rede: redeId, redeParte: "ramal" }];
   }
   /* DESVIO DE 45° PARA A CAIXA FORA DO EIXO (F8, 29/11/2026): a espera do ambiente tem rumo certo (0°/45°/90°) mas a entrada da caixa fica ao lado do prolongamento dela (a casa térrea: espera em z 7,60, entrada da caixa em z 7,25). A reta emendada saía a 3,4°-4,4° dos eixos; agora a espera segue como o ambiente a deixou, na ponta dela um desvio de 45° (dois joelhos de 45°, o mínimo para deslocar) leva o tubo ao eixo da caixa e dali um trecho reto paralelo à espera entra na caixa. Devolve [desvio, ramal] (novas, apagadas no limpar) com .yFim (a cota na caixa baixa o que o caminho mais longo pede para manter a declividade mínima), ou null. */
   function desvioEspera(w, c, yFim, dn, estado, redeId, idR) {
@@ -359,7 +373,7 @@
         /* CANTO DE 90° NO HORIZONTAL (rodada 3, 07/11/2026 — NBR 8160: mudança de direção no horizontal com ângulo central até 45°): a espera que
            chega perpendicular ao ramal (a saída da caixa de gordura, o pé do tubo de queda, a espera do tanque) vira 2 × 45° — a espera encurta
            d (devolvida no limpar, como a emenda) e um desvio de 45° liga a espera ao ramal */
-        var chf = !emenda && desce <= EPS ? (chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) || desvioEspera(w, c, yFim, dn, estado, redeId, idR)) : null;
+        var chf = !emenda && desce <= EPS ? (chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR, ehPvc ? 0.15 : 0.30) || desvioEspera(w, c, yFim, dn, estado, redeId, idR)) : null;
         if (emenda) { idR = emenda.id; novas.push(emenda); }
         else if (chf) { chf.forEach(function (o) { novas.push(o); }); if (chf.yFim != null) yFim = chf.yFim; }
         else novas.push({ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: yIni, z: w.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" });

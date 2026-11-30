@@ -11749,7 +11749,7 @@ return n;
 }
 function rumoCerto(rad) { var g = Math.abs(rad * 180 / Math.PI) % 45; return Math.min(g, 45 - g) <= 0.6; }
 var CHANFRO_ESPERA = 0.15, SOBRA_ESPERA = 0.10;
-function chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) {
+function chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR, rCx) {
 var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
 if (!t || t.sistema !== "esgoto" || Number(t.dn) !== Number(dn) || (t.material && t.material !== "pvc_esgoto")) return null;
 var A = w.ponta === "p1" ? t.p2 : t.p1, W = w.ponta === "p1" ? t.p1 : t.p2, La = d2(A, W), Lb = d2(W, c);
@@ -11758,8 +11758,17 @@ var ux = (W.x - A.x) / La, uz = (W.z - A.z) / La, vx = (c.x - W.x) / Lb, vz = (c
 if (Math.abs(ux * vx + uz * vz) > 0.1) return null;
 var HG = dep("HidGeo", "./biminstgeo.js"), need = 0;
 try { need = HG && HG.faceProduto ? (HG.faceProduto("pvc_esgoto", "joelho45", dn, "luva", 45) || 0) + (HG.faceProduto("pvc_esgoto", "joelho45", dn, "bolsa", 45) || 0) + 0.005 : 0; } catch (eF) { need = 0; }
-var d = Math.min(CHANFRO_ESPERA, La - SOBRA_ESPERA, Lb / 2); if (!(d * Math.SQRT2 >= need) || d <= 0) return null;
-var meio = trs.some(function (u) { return u.id !== t.id && (u.sistema === "esgoto" || u.sistema === "ventilacao") && [u.p1, u.p2].some(function (q) { var s2 = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s2 > La - d - 0.05 && s2 < La - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.05 && Math.abs(q.y - (A.y + (W.y - A.y) * s2 / La)) < 0.1; }); });
+var Le = La, cF = c, sF = (c.x - A.x) * ux + (c.z - A.z) * uz, Wp = { x: A.x + ux * sF, y: A.y + (W.y - A.y) * sF / La, z: A.z + uz * sF }, Lbp = d2(Wp, c);
+var d = sF > EPS && Lbp > EPS ? Math.min(CHANFRO_ESPERA, sF - SOBRA_ESPERA, Lbp / 2) : 0;
+if (d > 0 && d * Math.SQRT2 >= need) { vx = (c.x - Wp.x) / Lbp; vz = (c.z - Wp.z) / Lbp; W = Wp; Lb = Lbp; La = sF; }
+else {
+var lat = (c.x - W.x) * (-uz) + (c.z - W.z) * ux, sg = lat < 0 ? -1 : 1, off = (c.x - W.x) * ux + (c.z - W.z) * uz;
+var rTubo = num(dn, 100) / 2000 * 1.15 + 0.02;
+if (!(rCx > 0) || Math.abs(off) < 1e-3 || Math.abs(off) + rTubo > rCx) return null;
+vx = -uz * sg; vz = ux * sg; Lb = Math.abs(lat); cF = { x: r4(W.x + vx * Lb), z: r4(W.z + vz * Lb) };
+d = Math.min(CHANFRO_ESPERA, La - SOBRA_ESPERA, Lb / 2); if (!(d * Math.SQRT2 >= need) || d <= 0) return null;
+}
+var meio = trs.some(function (u) { return u.id !== t.id && (u.sistema === "esgoto" || u.sistema === "ventilacao") && [u.p1, u.p2].some(function (q) { var s2 = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s2 > La - d - 0.05 && s2 < Math.max(La, Le) - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.05 && Math.abs(q.y - (A.y + (W.y - A.y) * s2 / La)) < 0.1; }); });
 if (meio) return null;
 var orig = vivas(ops).filter(function (o) { return o.op === "trecho" && o.id === t.id; }).pop(); if (!orig || orig.redeParte === "espera") return null;
 var i = BI().declMinDn("esgoto", dn) / 100;
@@ -11770,7 +11779,7 @@ var n = copia(orig); delete n.continua;
 if (w.ponta === "p1") n.p1 = P; else n.p2 = P;
 n.rede = redeId; n.redeParte = "espera"; n.esperaOriginal = copia(orig);
 return [n, { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: P, p2: Q, rede: redeId, redeParte: "ramal" },
-{ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" }];
+{ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: cF.x, y: yFim, z: cF.z }, rede: redeId, redeParte: "ramal" }];
 }
 function desvioEspera(w, c, yFim, dn, estado, redeId, idR) {
 var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
@@ -11878,7 +11887,7 @@ if (descCx > EPS) { desce += descCx; decide("rede.caixas.cota", "Ramal da espera
 var idR = redeId + "-r" + (++nR), yIni = chao4(y0 - desce), yFim = chao4(yIni - i * L);
 if (desce > EPS) novas.push({ op: "trecho", id: idR + "v", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: y0, z: w.z }, p2: { x: w.x, y: yIni, z: w.z }, rede: redeId, redeParte: "ramal" });
 var emenda = desce > EPS ? null : emendaEspera(w, c, yFim, dn, estado, ops, redeId);
-var chf = !emenda && desce <= EPS ? (chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR) || desvioEspera(w, c, yFim, dn, estado, redeId, idR)) : null;
+var chf = !emenda && desce <= EPS ? (chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR, ehPvc ? 0.15 : 0.30) || desvioEspera(w, c, yFim, dn, estado, redeId, idR)) : null;
 if (emenda) { idR = emenda.id; novas.push(emenda); }
 else if (chf) { chf.forEach(function (o) { novas.push(o); }); if (chf.yFim != null) yFim = chf.yFim; }
 else novas.push({ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: yIni, z: w.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" });

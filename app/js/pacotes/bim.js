@@ -128952,7 +128952,7 @@ var det = uh.x * wd.z - uh.z * wd.x, bW = (uh.x * D.z - uh.z * D.x) / det;
 var far2 = { x: far.x + wd.x * bW, y: far.y + (wo.y - far.y) / Lw * bW, z: far.z + wd.z * bW }, near2 = add(near, D);
 var Lv2 = (near2.x - far2.x) * uh.x + (near2.z - far2.z) * uh.z, Lw2 = (wo.x - far2.x) * wd.x + (wo.z - far2.z) * wd.z;
 if (Lv2 < 0.01) { erros.push("o trecho a 45° " + v.id + " ficaria sem comprimento (arraste maior que ele)"); return; }
-if (Lw2 < 0.01) { erros.push("o tubo " + w.id + " ficaria sem comprimento: o trecho a 45° " + v.id + " escorregaria além dele"); return; }
+if (Lw2 < 0.01) { erros.push("o tubo " + w.id + " ficaria sem comprimento: o trecho a 45° " + v.id + " escorregaria além dele (o movimento passa da próxima conexão; mova até " + fmt(Math.max(0, Lw - 0.01) * Dh / Math.max(1e-6, Math.abs(bW)), 2) + " m ou refaça o traçado do ambiente com a peça no lugar novo)"); return; }
 g[k] = near2; g[f] = far2; g.mudou = true;
 var gw = G[w.id]; gw[kw] = cp(far2); gw.mudou = true;
 avisos.push("o trecho " + v.id + " manteve o ângulo de 45°: a ponta dele deslizou " + fmt(Math.abs(bW)) + " m ao longo do " + w.id + ", que " + (bW > 0 ? "encurtou" : "esticou"));
