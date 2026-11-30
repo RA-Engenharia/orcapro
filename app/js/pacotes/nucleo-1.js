@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.468",
+versao: "1.2.469",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -20559,6 +20559,7 @@ var bp = Bases.obter("PROPRIA", it.codigo);
 return !!(bp && bp.insumos && bp.insumos.length);
 })();
 var ehBaseAna = !ehSinapi && !ehPropriaDet && temCodBase(it) && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fonte);
+if (!ehSinapi && !ehPropriaDet && !ehBaseAna && temCodBase(it) && Array.isArray(it.insumos) && it.insumos.length) ehPropriaDet = true;
 var attrBase = ehBaseAna ? ' data-vi-base="' + Util.esc(String(fonte).toUpperCase()) + '"' : '';
 var pillCls = Orcamento.ehSinapi(fonte) ? "sinapi" : (fonte === "PROPRIO" ? "proprio" : String(fonte).toLowerCase());
 var rotuloFonte = fonte === "SINAPI_DES" ? "desonerado" : ((typeof Bases !== "undefined" && Bases.rotuloCurto) ? Bases.rotuloCurto(fonte) : fonte);
@@ -22001,6 +22002,7 @@ if (!it || !it.codigo || it.codigo === "—") return;
 var oB = String(it.origem || "").toUpperCase().trim();
 var f = String(it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : ((oB && oB !== "PROPRIA" && typeof Bases !== "undefined" && Bases.META && Bases.META[oB]) ? oB : "PROPRIO"))).toUpperCase();
 if (Orcamento.ehSinapi(f)) return;
+if (Array.isArray(it.insumos) && it.insumos.length) return;
 var motivo = "";
 if (f === "PROPRIO" || f === "PROPRIA") {
 var bp = (typeof Bases !== "undefined" && Bases.obter) ? Bases.obter("PROPRIA", it.codigo) : null;

@@ -15052,6 +15052,24 @@
         UI.modalAnalitico(bgP); // detalhamento é leitura
         return;
       }
+      /* 29/11/2026 (Rogério, Morada Nova 1.1 COM-XXXXX): a COMPOSIÇÃO DO ÓRGÃO que veio no pacote do CertamePRO (o analítico do
+         próprio edital, p. 11: I8590 0,00942756 × 6.171,03 + I8584 0,00143907 × 17.326,01 = 83,11) mora no ITEM (`it.insumos`,
+         `composicaoOrgao`) e não numa base — por isso o item "próprio" dizia "sem composição". Item que não é SINAPI, sem própria
+         cadastrada e com a composição do órgão: abre ELA. Não vira composição própria da empresa sozinha (COM-XXXXX é código
+         genérico, outro edital tem outra com o mesmo código); "Criar minha versão" faz isso quando a pessoa quiser. */
+      var _itO = UI._ajusteCtx && UI._ajusteCtx.item;
+      if (_itO && !Orcamento.ehSinapi(_itO.baseFonte || _itO.origem) && Array.isArray(_itO.insumos) && _itO.insumos.length) {
+        var aO = this._composicaoDoOrgao(_itO);
+        aO.obs = "Composição publicada pelo órgão no analítico do edital" + (_itO.composicaoOrgao && _itO.composicaoOrgao.pagina ? " (p. " + _itO.composicaoOrgao.pagina + ")" : "") +
+          ", trazida pelo CertamePRO junto com o item. É ela que sai nas composições da proposta.";
+        UI._ajusteCtx = null;   // composição do órgão: só leitura (a versão própria é o caminho para mudar)
+        var bgO = UI.modal("Analítico do item — composição do órgão " + String(codigo), UI.renderInsumos(aO, ufAtivo, { fonte: "ORGAO", rotulo: "do órgão (analítico do edital)", avisos: [] }), [
+          { texto: "Criar minha versão", classe: "ghost", onClick: function () { UI.fecharModal(); self.criarVersaoPropria(String(codigo), "ORGAO", aO); } },
+          { texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }
+        ]);
+        UI.modalAnalitico(bgO);
+        return;
+      }
       /* ===== O REGIME DESTE ITEM =====
        * Primeiro o que o próprio item gravou ao ser lançado; sem marca, o do
        * orçamento aberto. `null` = ninguém declarou, e aí não há o que
@@ -16836,16 +16854,31 @@
     },
     /* v1.1.124 — "quero ESTA composição, mas do meu jeito": clona a estrutura
      * oficial aberta no detalhamento p/ uma própria (coeficientes editáveis). */
-    criarVersaoPropria: function (codigo, fonteBase) {
+    /* a composição do órgão de um item (it.insumos do pacote do CertamePRO) no formato do UI.renderInsumos */
+    _composicaoDoOrgao: function (it) {
+      var cat = function (c) { c = String(c || "").toUpperCase(); return (c === "MO" || c === "MAT" || c === "EQ") ? c : "MAT"; };
+      var ins = (it.insumos || []).filter(function (i) { return i && typeof i === "object"; }).map(function (i) {
+        var co = Util.num(i.coeficiente), cu = Util.num(i.custoUnitario);
+        return { tipo: String(i.tipo || "").toUpperCase() === "COMPOSICAO" ? "COMPOSICAO" : "INSUMO", codigo: String(i.codigo == null ? "" : i.codigo),
+          descricao: String(i.descricao || ""), unidade: String(i.unidade || ""), coeficiente: co, custoUnitario: cu,
+          custoTotal: i.custoTotal != null ? Util.num(i.custoTotal) : co * cu, categoria: cat(i.categoria), fonte: String(i.fonte || "") };
+      });
+      var soma = function (c) { return ins.filter(function (x) { return x.categoria === c; }).reduce(function (s, x) { return s + x.custoTotal; }, 0); };
+      var co = it.composicaoOrgao || {};
+      return { codigo: String(it.codigo || ""), descricao: String(co.descricao || it.descricao || ""), unidade: String(co.unidade || it.unidade || ""),
+        grupo: "Composição do órgão", fonte: "ORGAO", custoUnitario: Util.num(it.custoUnitario),
+        custoMO: soma("MO"), custoMAT: soma("MAT"), custoEQ: soma("EQ"), insumos: ins };
+    },
+    criarVersaoPropria: function (codigo, fonteBase, refPronta) {
       var self = this;
-      /* base estadual (16/10/2026): a referência vem do analítico DELA */
+      /* base estadual (16/10/2026): a referência vem do analítico DELA; composição do órgão (29/11/2026): vem pronta do item */
       var fRef = String(fonteBase || "").toUpperCase();
-      var deBase = !!(fRef && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fRef));
-      var ref = deBase ? AnaliticoBases.obter(fRef, String(codigo))
-        : ((typeof Analitico !== "undefined") ? Analitico.obter(String(codigo)) : null);
+      var deBase = !refPronta && !!(fRef && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fRef));
+      var ref = refPronta || (deBase ? AnaliticoBases.obter(fRef, String(codigo))
+        : ((typeof Analitico !== "undefined") ? Analitico.obter(String(codigo)) : null));
       if (!ref) { UI.toast("Detalhamento de " + codigo + " não está carregado — abra o " + (typeof Icones !== "undefined" ? Icones.get("buscar", 15) : "") + " Insumos primeiro.", "erro"); return; }
       this.criarComposicao(true);
-      var prop = ComposicaoPropria.daReferencia(ref, { fonte: deBase ? fRef : "SINAPI", resolve: function (cod, fonte) { return self._cpResolve(cod, fonte); } });
+      var prop = ComposicaoPropria.daReferencia(ref, { fonte: refPronta ? (ref.fonte || "ORGAO") : (deBase ? fRef : "SINAPI"), resolve: function (cod, fonte) { return self._cpResolve(cod, fonte); } });
       var c = this._cp.comp;
       c.descricao = String(ref.descricao || "");
       c.unidade = String(prop.unidade || "").toLowerCase();

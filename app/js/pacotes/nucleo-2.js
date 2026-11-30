@@ -80956,6 +80956,19 @@ var bgP = UI.modal("Analítico do item — composição própria " + String(codi
 UI.modalAnalitico(bgP);
 return;
 }
+var _itO = UI._ajusteCtx && UI._ajusteCtx.item;
+if (_itO && !Orcamento.ehSinapi(_itO.baseFonte || _itO.origem) && Array.isArray(_itO.insumos) && _itO.insumos.length) {
+var aO = this._composicaoDoOrgao(_itO);
+aO.obs = "Composição publicada pelo órgão no analítico do edital" + (_itO.composicaoOrgao && _itO.composicaoOrgao.pagina ? " (p. " + _itO.composicaoOrgao.pagina + ")" : "") +
+", trazida pelo CertamePRO junto com o item. É ela que sai nas composições da proposta.";
+UI._ajusteCtx = null;
+var bgO = UI.modal("Analítico do item — composição do órgão " + String(codigo), UI.renderInsumos(aO, ufAtivo, { fonte: "ORGAO", rotulo: "do órgão (analítico do edital)", avisos: [] }), [
+{ texto: "Criar minha versão", classe: "ghost", onClick: function () { UI.fecharModal(); self.criarVersaoPropria(String(codigo), "ORGAO", aO); } },
+{ texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }
+]);
+UI.modalAnalitico(bgO);
+return;
+}
 var _regItem = null;
 try {
 var _itvR = UI._ajusteCtx && UI._ajusteCtx.item;
@@ -82201,15 +82214,29 @@ UI.fecharModal();
 ]);
 var dsc = UI.el("bsi-desc"); if (dsc) { dsc.value = String(q || "").trim(); dsc.focus(); }
 },
-criarVersaoPropria: function (codigo, fonteBase) {
+_composicaoDoOrgao: function (it) {
+var cat = function (c) { c = String(c || "").toUpperCase(); return (c === "MO" || c === "MAT" || c === "EQ") ? c : "MAT"; };
+var ins = (it.insumos || []).filter(function (i) { return i && typeof i === "object"; }).map(function (i) {
+var co = Util.num(i.coeficiente), cu = Util.num(i.custoUnitario);
+return { tipo: String(i.tipo || "").toUpperCase() === "COMPOSICAO" ? "COMPOSICAO" : "INSUMO", codigo: String(i.codigo == null ? "" : i.codigo),
+descricao: String(i.descricao || ""), unidade: String(i.unidade || ""), coeficiente: co, custoUnitario: cu,
+custoTotal: i.custoTotal != null ? Util.num(i.custoTotal) : co * cu, categoria: cat(i.categoria), fonte: String(i.fonte || "") };
+});
+var soma = function (c) { return ins.filter(function (x) { return x.categoria === c; }).reduce(function (s, x) { return s + x.custoTotal; }, 0); };
+var co = it.composicaoOrgao || {};
+return { codigo: String(it.codigo || ""), descricao: String(co.descricao || it.descricao || ""), unidade: String(co.unidade || it.unidade || ""),
+grupo: "Composição do órgão", fonte: "ORGAO", custoUnitario: Util.num(it.custoUnitario),
+custoMO: soma("MO"), custoMAT: soma("MAT"), custoEQ: soma("EQ"), insumos: ins };
+},
+criarVersaoPropria: function (codigo, fonteBase, refPronta) {
 var self = this;
 var fRef = String(fonteBase || "").toUpperCase();
-var deBase = !!(fRef && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fRef));
-var ref = deBase ? AnaliticoBases.obter(fRef, String(codigo))
-: ((typeof Analitico !== "undefined") ? Analitico.obter(String(codigo)) : null);
+var deBase = !refPronta && !!(fRef && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fRef));
+var ref = refPronta || (deBase ? AnaliticoBases.obter(fRef, String(codigo))
+: ((typeof Analitico !== "undefined") ? Analitico.obter(String(codigo)) : null));
 if (!ref) { UI.toast("Detalhamento de " + codigo + " não está carregado — abra o " + (typeof Icones !== "undefined" ? Icones.get("buscar", 15) : "") + " Insumos primeiro.", "erro"); return; }
 this.criarComposicao(true);
-var prop = ComposicaoPropria.daReferencia(ref, { fonte: deBase ? fRef : "SINAPI", resolve: function (cod, fonte) { return self._cpResolve(cod, fonte); } });
+var prop = ComposicaoPropria.daReferencia(ref, { fonte: refPronta ? (ref.fonte || "ORGAO") : (deBase ? fRef : "SINAPI"), resolve: function (cod, fonte) { return self._cpResolve(cod, fonte); } });
 var c = this._cp.comp;
 c.descricao = String(ref.descricao || "");
 c.unidade = String(prop.unidade || "").toLowerCase();

@@ -2185,6 +2185,8 @@
           /* base ESTADUAL com analítico (IOPES, SICRO, SEINFRA...): até 16/10/2026
              o botão nem aparecia — o cliente do ES só conseguia abrir a SINAPI */
           var ehBaseAna = !ehSinapi && !ehPropriaDet && temCodBase(it) && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fonte);
+          /* 29/11/2026: composição DO ÓRGÃO trazida no item pelo CertamePRO (Morada Nova 1.1 COM-XXXXX): também abre (app.js verInsumos) */
+          if (!ehSinapi && !ehPropriaDet && !ehBaseAna && temCodBase(it) && Array.isArray(it.insumos) && it.insumos.length) ehPropriaDet = true;
           var attrBase = ehBaseAna ? ' data-vi-base="' + Util.esc(String(fonte).toUpperCase()) + '"' : '';
           var pillCls = Orcamento.ehSinapi(fonte) ? "sinapi" : (fonte === "PROPRIO" ? "proprio" : String(fonte).toLowerCase());
           var rotuloFonte = fonte === "SINAPI_DES" ? "desonerado" : ((typeof Bases !== "undefined" && Bases.rotuloCurto) ? Bases.rotuloCurto(fonte) : fonte);
@@ -4293,6 +4295,7 @@
           var oB = String(it.origem || "").toUpperCase().trim();
           var f = String(it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : ((oB && oB !== "PROPRIA" && typeof Bases !== "undefined" && Bases.META && Bases.META[oB]) ? oB : "PROPRIO"))).toUpperCase();
           if (Orcamento.ehSinapi(f)) return;
+          if (Array.isArray(it.insumos) && it.insumos.length) return;   /* composição do órgão veio no item (pacote do CertamePRO) */
           var motivo = "";
           if (f === "PROPRIO" || f === "PROPRIA") {
             var bp = (typeof Bases !== "undefined" && Bases.obter) ? Bases.obter("PROPRIA", it.codigo) : null;
