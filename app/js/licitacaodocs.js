@@ -1451,14 +1451,19 @@
       (Array.isArray(lic.basesExigidas) ? lic.basesExigidas : []).forEach(function (b) {
         var u = s(b && b.uf).toUpperCase(); if (u && ufP && u !== ufP && ufsDiv.indexOf("o edital exige base de " + u) < 0) ufsDiv.push("o edital exige base de " + u);
       });
-      if (ufsDiv.length) {
-        encFalta = "O edital não trouxe a tabela de encargos e a UF do orçamento (" + ufP + ") não confere: " + ufsDiv.join("; ") + ". Corrija a UF ou escolha a tabela em ⚙ Parâmetros > Encargos sociais na proposta. Nenhum valor foi estimado.";
-      } else if (cadP && ETp && ETp.construir && regP !== null) {
+      /* 29/11/2026: a tabela da EMPRESA (cadastro por CNPJ) é a folha da própria empresa e não muda com a UF — a divergência
+         de UF só barra a SINAPI oficial, que é tabela por estado. Antes a divergência barrava as duas (cauteloso demais). */
+      if (cadP && ETp && ETp.construir && regP !== null) {
         var tP = ETp.construir(cadP.valores, { regime: regP === true ? "desonerado" : (regP === false ? "nao_desonerado" : ""), fonte: "Tabela de encargos da empresa" });
         leituraEnc = { encargos: { linhas: tP.linhas }, tabelas: regP === null ? {} : { desonerado: regP === true }, regimeConfirmado: regP !== null };
         encOrigem = { tipo: "empresa", padrao: true, regime: s(tP.regime), atualizado: s(cadP.atualizado), competencia: "", uf: "", fonte: tP.fonte, rotulo: "" };
         encFalta = "";
-        pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a tabela da empresa (cadastrada" + (encOrigem.atualizado ? " em " + dataBr(encOrigem.atualizado) : "") + ")." + notaTotP + trocaP);
+        pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a tabela da empresa (cadastrada" + (encOrigem.atualizado ? " em " + dataBr(encOrigem.atualizado) : "") + ")." + notaTotP +
+          (ufsDiv.length ? " Atenção: a UF do orçamento (" + ufP + ") não confere (" + ufsDiv.join("; ") + "); a tabela da empresa não depende dela, mas confira a UF." : "") + trocaP);
+      } else if (ufsDiv.length) {
+        encFalta = "O edital não trouxe a tabela de encargos e a UF do orçamento (" + ufP + ") não confere: " + ufsDiv.join("; ") + ". A SINAPI oficial é por estado: corrija a UF" +
+          (cadP ? "; a tabela da empresa está cadastrada, mas falta informar o regime do orçamento (desonerado ou não) para usá-la" : ", ou cadastre a tabela da empresa") +
+          " / escolha a tabela em ⚙ Parâmetros > Encargos sociais na proposta. Nenhum valor foi estimado.";
       } else {
         var esP = sinapiDaEscolha(orc, tab);
         if (esP.tab) {
@@ -1471,6 +1476,12 @@
           encFalta = "O edital não trouxe a tabela de encargos e, para usar a SINAPI oficial, falta " + esP.falta.join(" e ") + ". Nenhum valor foi estimado.";
         }
       }
+    }
+    /* 29/11/2026: só o total MENSALISTA publicado (sem o horista): nenhuma tabela é conferida com um total só. Antes saía a
+       pendência genérica do parser ("tabela não lida"); agora o recado diz o que o órgão publicou e onde escolher. */
+    if (escEnc === "orgao" && !temLinhasEnc && !encOrigem && !encFalta && etot && !(nm(etot.horista) > 0) && nm(etot.mensalista) > 0) {
+      encFalta = "O órgão publicou só o total mensalista (" + fmt(etot.mensalista, 2) + "%" + (s(etot.fonte) ? ", fonte " + s(etot.fonte) : "") +
+        "), sem o horista e sem a tabela por grupo: não dá para conferir qual tabela ele usou. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF). Nenhum valor foi estimado.";
     }
     var enc = parseEncargos(leituraEnc);
     if (enc.ok && etot && etot.horista > 0 && etot.mensalista > 0) {

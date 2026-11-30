@@ -2228,7 +2228,7 @@
                  aos olhos, que é o item que muda o encargo. Onerado é o padrão
                  e não recebe selo, para não virar ruído em toda linha. */
               + (it.desonerado === true ? '<br><span class="pill regime-des" title="SINAPI — encargos COM desoneração">desonerado</span>'
-                 : (fonte !== "SINAPI" && fonte !== "PROPRIO" && fonte !== "SINAPI_DES" ? '<br><span class="pill ' + pillCls + '" style="font-size:9px;padding:1px 6px">' + Util.esc(rotuloFonte) + '</span>' : ''))
+                 : (fonte !== "SINAPI" && fonte !== "SINAPI_DES" ? '<br><span class="pill ' + pillCls + '" style="font-size:9px;padding:1px 6px"' + (fonte === "PROPRIO" ? ' title="Item sem base oficial: preço e composição são da empresa (ou do órgão, sem base informada)"' : '') + '>' + Util.esc(fonte === "PROPRIO" ? "próprio" : rotuloFonte) + '</span>' : ''))
               : '<span class="muted" style="font-size:11px">—</span>') + '</td>' +
             /* ⚠ ITEM PARCIAL NÃO PODE PARECER IGUAL AOS OUTROS. Um serviço
                lançado só com a mão de obra soma ~40% do preço de tabela — sem
@@ -4232,27 +4232,43 @@
       var partes = [id.orgao, id.processo ? "processo " + id.processo : "", id.sessao ? "sessão " + id.sessao : "", id.criterio,
         id.valorEstimado > 0 ? "estimado " + Util.fmtMoeda(id.valorEstimado) : "", id.dataBase ? "data-base " + id.dataBase : ""].filter(function (x) { return !!x; });
       var bt = function (acao, rot, tit) { return '<button class="btn ghost sm n3" data-acao="' + acao + '" title="' + Util.esc(tit) + '">' + rot + '</button>'; };
-      var acoes = "";
+      var acoes = "", outras = [];
       if (lic.certamepro) {
-        acoes += bt("lic-desconto", "Desconto linear…", "Um percentual único sobre os preços de referência do órgão");
-        if (lic.descontoLinear) acoes += bt("lic-desconto-desfazer", "Desfazer desconto (" + Util.fmtNum(lic.descontoLinear.pct, 2) + "%)", "Volta os preços ao que eram antes do desconto linear");
-        acoes += bt("lic-desconto-itens", "Desconto por item…", "Um percentual por item (e um padrão) sobre os preços de referência do órgão");
-        if (lic.descontoItens) acoes += bt("lic-desconto-itens-desfazer", "Desfazer desconto por item", "Volta os preços ao que eram antes do desconto por item");
-        acoes += bt("lic-readequar", "Readequar ao lance…", "Cria uma cópia do orçamento no preço do último lance (mesmo fator em todos os itens, centavos acertados item a item) e gera a proposta completa nela. O orçamento do certame não muda.");
+        outras.push(bt("lic-desconto", "Desconto linear…", "Um percentual único sobre os preços de referência do órgão"));
+        if (lic.descontoLinear) outras.push(bt("lic-desconto-desfazer", "Desfazer desconto (" + Util.fmtNum(lic.descontoLinear.pct, 2) + "%)", "Volta os preços ao que eram antes do desconto linear"));
+        outras.push(bt("lic-desconto-itens", "Desconto por item…", "Um percentual por item (e um padrão) sobre os preços de referência do órgão"));
+        if (lic.descontoItens) outras.push(bt("lic-desconto-itens-desfazer", "Desfazer desconto por item", "Volta os preços ao que eram antes do desconto por item"));
+        outras.push(bt("lic-readequar", "Readequar ao lance…", "Cria uma cópia do orçamento no preço do último lance (mesmo fator em todos os itens, centavos acertados item a item) e gera a proposta completa nela. O orçamento do certame não muda."));
         if (typeof LicitacaoDocs !== "undefined") acoes += bt("lic-pacote", "Gerar pacote da proposta", "Carta, resumo, planilha, analítico, composições, curva ABC, cronograma, BDI e encargos no timbrado da empresa (PDF). Confere antes se falta algum dado.");
-        acoes += bt("lic-cenarios", "Comparar cenários…", "Total, % do estimado, margem e exequibilidade para vários descontos, sem alterar nada");
+        outras.push(bt("lic-cenarios", "Comparar cenários…", "Total, % do estimado, margem e exequibilidade para vários descontos, sem alterar nada"));
         if (typeof LicitacaoAuto !== "undefined") acoes += bt("lic-orcar-auto", "Orçar sozinho", "Aplica o preset, refaz o preço pelas bases que o edital exige, calcula o BDI e devolve ao CertamePRO, sem clique. Pede confirmação.");
         acoes += bt("lic-trava", lic.travaLiberada ? "Travar itens do órgão" : "Liberar edição", lic.travaLiberada
           ? "Trava de novo quantidade, descrição e remoção dos itens do órgão"
           : "Permite alterar quantidade, descrição e remover itens do órgão (só quando o edital permitir)");
       }
       if (lic.devolverPara) acoes += bt("lic-devolver", "Devolver ao CertamePRO", "Gera o Excel _PRO.xlsx e envia ao certame de origem");
+      /* 29/11/2026 (Rogério: "está muito difícil para as pessoas mexer?"): eram 9 botões soltos. Ficam à vista o que todo
+         certame usa (gerar a proposta — em destaque —, orçar sozinho, trava, devolver); desconto, readequação e cenários
+         vão para "Mais ações" (mesmos botões, mesmo data-acao). */
+      acoes = acoes.replace('class="btn ghost sm n3" data-acao="lic-pacote"', 'class="btn primary sm n3" data-acao="lic-pacote"');
+      if (outras.length) acoes += MOD().mais(outras, "Mais ações");
       var h = M.aviso({ tom: "info", titulo: "Licitação" + (lic.certamepro ? " (CertamePRO)" : ""),
         textoHtml: "<span> " + Util.esc(partes.join(" · ") || "dados do edital não informados") + "</span>" +
           (lic.certamepro && !lic.travaLiberada ? " <span class=\"muted\">· itens do órgão travados (só o preço muda)</span>" : "") +
-          (lic.travaLiberada ? " <span class=\"muted\">· trava liberada</span>" : ""),
+          (lic.travaLiberada ? " <span class=\"muted\">· trava liberada</span>" : "") + this._licFaixa(orc),
         acaoHtml: acoes });
-      av.resumo.forEach(function (a) {
+      /* 29/11/2026 (teste de uso, Cascavel): 3 avisos = 3 caixas, e a planilha começava uma tela abaixo. Com 2 ou mais, uma linha
+         só, recolhida, com o tom do mais grave; aviso de ERRO continua sempre aberto. */
+      var avR = av.resumo || [], avErro = avR.filter(function (a) { return a.tom === "erro"; }), avResto = avR.filter(function (a) { return a.tom !== "erro"; });
+      if (avResto.length >= 2) {
+        var tomR = avResto.some(function (a) { return a.tom === "alerta"; }) ? "alerta" : "info";
+        h += M.aviso({ tom: tomR, textoHtml: '<details class="lic-avisos"><summary><b>Avisos do CertamePRO (' + avResto.length + ')</b> <span class="muted">— ver</span></summary><ul style="margin:6px 0 0 18px">' +
+          avResto.map(function (a) {
+            return "<li>" + Util.esc(a.texto) + (a.detalhes && a.detalhes.length ? '<ul style="margin:4px 0 0 16px">' + a.detalhes.map(function (t) { return "<li>" + Util.esc(t) + "</li>"; }).join("") + "</ul>" : "") + "</li>";
+          }).join("") + "</ul></details>" });
+        avR = avErro;
+      }
+      avR.forEach(function (a) {
         if (a.detalhes && a.detalhes.length) {   /* bloco recolhido (ex.: leitura das composições do órgão) */
           h += M.aviso({ tom: a.tom, textoHtml: "<details><summary>" + Util.esc(a.texto) + " <span class=\"muted\">(ver)</span></summary><ul style=\"margin:6px 0 0 18px\">" +
             a.detalhes.map(function (t) { return "<li>" + Util.esc(t) + "</li>"; }).join("") + "</ul></details>" });
@@ -4263,6 +4279,64 @@
       h += this._licAutoAviso(orc);
       h += this._licBasesPainel(orc);
       return h;
+    },
+
+    /* FAIXA "O QUE FALTA PARA ENTREGAR" (29/11/2026, Rogério: "dá para deixar mais intuitivo?"). Uma linha no topo do
+       orçamento de licitação com os pontos que travam a proposta, cada um clicável para o lugar que resolve:
+       bases do edital · itens sem detalhamento publicado · BDI · e o botão de conferir e gerar. Não calcula nada novo:
+       lê Licitacao.situacaoBases, a base de cada item (a mesma regra da planilha) e Orcamento.calcular. */
+    _licItensSemDetalhe: function (orc) {
+      var out = [];
+      (orc && orc.etapas || []).forEach(function (e) {
+        var vis = function (it) {
+          if (!it || !it.codigo || it.codigo === "—") return;
+          var oB = String(it.origem || "").toUpperCase().trim();
+          var f = String(it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : ((oB && oB !== "PROPRIA" && typeof Bases !== "undefined" && Bases.META && Bases.META[oB]) ? oB : "PROPRIO"))).toUpperCase();
+          if (Orcamento.ehSinapi(f)) return;
+          var motivo = "";
+          if (f === "PROPRIO" || f === "PROPRIA") {
+            var bp = (typeof Bases !== "undefined" && Bases.obter) ? Bases.obter("PROPRIA", it.codigo) : null;
+            if (!(bp && bp.insumos && bp.insumos.length)) motivo = "item sem base oficial e sem composição própria";
+          } else if (typeof AnaliticoBases !== "undefined") {
+            if (!AnaliticoBases.suporta(f)) motivo = f + ": o OrçaPRO não tem o detalhamento desta base";
+            else if (AnaliticoBases.semPublicacao(f)) motivo = AnaliticoBases.semPublicacao(f);
+          }
+          if (motivo) out.push({ codigo: String(it.codigo), descricao: String(it.descricao || ""), fonte: f, motivo: motivo });
+        };
+        (e.itens || []).forEach(vis);
+        (e.subetapas || e.subs || []).forEach(function (sb) { (sb && sb.itens || []).forEach(vis); });
+      });
+      return out;
+    },
+    _licFaixa: function (orc) {
+      if (typeof Licitacao === "undefined" || !Licitacao.ativo(orc)) return "";
+      var passos = [];
+      var chip = function (tom, txt, attr, tit) {
+        return '<button type="button" class="lic-faixa-chip lic-faixa-' + tom + '" ' + attr + (tit ? ' title="' + Util.esc(tit) + '"' : '') + '>' +
+          '<span class="lic-faixa-ic" aria-hidden="true">' + (tom === "ok" ? "✓" : (tom === "info" ? "i" : "!")) + '</span>' + txt + '</button>';
+      };
+      if (Licitacao.temBasesExigidas && Licitacao.temBasesExigidas(orc)) {
+        var ctx = (typeof App !== "undefined" && App._licCtxBases) ? App._licCtxBases() : {};
+        var sits = [];
+        try { sits = Licitacao.situacaoBases(orc, ctx); } catch (eS) { sits = []; }
+        var falta = sits.filter(function (x) { return x.estado !== "instalada" && x.estado !== "outra"; });
+        passos.push(falta.length
+          ? chip("alerta", "Faltam " + falta.length + " base(s) do edital", 'data-acao="lic-bases-auto"', "Instalar agora: " + falta.map(function (x) { return Licitacao.fmtBase(x.exigida); }).join(", "))
+          : chip("ok", "Bases do edital em uso", 'data-acao="lic-bases-auto"', sits.map(function (x) { return Licitacao.fmtBase(x.exigida); }).join(", ")));
+      }
+      var sem = this._licItensSemDetalhe(orc);
+      if (sem.length) {
+        var fontes = {}; sem.forEach(function (x) { fontes[x.fonte] = (fontes[x.fonte] || 0) + 1; });
+        passos.push(chip("info", sem.length + " item(ns) sem detalhamento publicado", 'data-acao="lic-faixa-semdet"',
+          Object.keys(fontes).map(function (f) { return f + ": " + fontes[f]; }).join(" · ") + " — clique para ver quais e o que fazer"));
+      } else passos.push(chip("ok", "Todos os itens com detalhamento", 'data-acao="lic-faixa-semdet"', ""));
+      var c = null;
+      try { c = Orcamento.calcular(orc); } catch (eC) { c = null; }
+      if (c) passos.push(c.pct > 0 ? chip("ok", "BDI " + Util.fmtPct(c.pct), 'data-aba="bdi"', "Abrir BDI & Parâmetros")
+        : chip("alerta", "BDI 0%: informe o BDI", 'data-aba="bdi"', "Sem BDI todos os preços ficam abaixo da referência do órgão"));
+      /* sem botão próprio: "Gerar pacote da proposta" está em destaque na mesma caixa (três botões para a mesma coisa confundiam) */
+      return '<div class="lic-faixa" role="group" aria-label="O que falta para entregar a proposta"><span class="lic-faixa-tit">Para entregar:</span>' +
+        passos.join('<span class="lic-faixa-sep" aria-hidden="true">›</span>') + '</div>';
     },
 
     /* AVISO FIXO do orçamento automático: fica à vista enquanto a pessoa não marcar

@@ -110,7 +110,18 @@
     (lista || []).forEach(function (i) {
       if (!i || typeof i !== "object") { nova.push(i); return; }
       var c = JSON.parse(JSON.stringify(i)), co = num(i.coeficiente), u = num(i.custoUnitario);
-      if (_ehComp(i)) {
+      /* 29/11/2026: INSUMO marcado como composição pela leitura (Morada Nova: "I0042" com tipo COMPOSICAO). O documento já o
+         imprime como insumo (js/licitacaodocs.js insumoReal, 1.2.462), mas aqui ele ia para _auxNovoCusto, a base não tinha a
+         "composição" e o desconto "só no material" passava por cima dele. Mesma regra do documento: a base diz que é insumo e
+         a categoria. ⚠ Revisão de 29/11: SÓ A BASE decide aqui. Sem a base (só o prefixo I#### e a categoria lida no PDF)
+         o servente I2543 lido como MAT levava o fator do material e saía impresso como mão de obra abaixo da tabela; e o
+         I0537 sem categoria ficava cheio sem aviso. Sem a base, ou base sem categoria: o caminho de antes (fica no preço e
+         entra na pendência de auxiliar sem composição). */
+      var ir = (_ehComp(i) && ctx && ctx.insumoReal) ? ctx.insumoReal(s(i.codigo)) : null;
+      if (ir && ir.porBase && ir.cat) {
+        if (ir.cat === cat) c.custoUnitario = _r4(u * fator);
+        if (ctx.reclass) ctx.reclass[s(i.codigo)] = ir.cat;
+      } else if (_ehComp(i)) {
         var nv = _auxNovoCusto(i, u, fator, cat, ctx, trilha, aux);
         if (nv != null) c.custoUnitario = nv;
       } else if (_catDe(i) === cat) c.custoUnitario = _r4(u * fator);
@@ -1471,17 +1482,45 @@
         try {
           if (typeof AnaliticoBases !== "undefined" && AnaliticoBases.urlsDe && AnaliticoBases._cache) {
             var u = AnaliticoBases.urlsDe("SEINFRA"), ent = u.nomes.length ? AnaliticoBases._cache[u.nomes[0]] : null;
-            if (ent && ent.pacote && ent.porCodigo) base = { mes: s(ent.pacote.mes), obter: function (c) { return ent.porCodigo[String(c)] || null; } };
+            if (ent && ent.pacote && ent.porCodigo) base = { mes: s(ent.pacote.mes), obter: function (c) { return ent.porCodigo[String(c)] || null; },
+              _dados: function () { return Array.isArray(ent.pacote.dados) ? ent.pacote.dados : []; } };
           }
         } catch (e) { base = null; }
       }
       if (base && s(tab.seinfra) && s(base.mes) && _normTxt(base.mes) !== _normTxt(tab.seinfra)) { recusada = s(base.mes); base = null; }
+      /* insumo da base pelo código: a base do documento já tem `insumo`; a SEINFRA do AnaliticoBases, não — o índice sai das
+         listas de insumos das composições (uma vez, na primeira pergunta) */
+      var idxIns = null;
+      var insumoDaBase = function (cod) {
+        if (!base) return null;
+        if (typeof base.insumo === "function") return base.insumo(cod);
+        if (!idxIns) {
+          idxIns = {};
+          var dd = (base._dados && base._dados()) || [];
+          dd.forEach(function (cp) { ((cp && cp.insumos) || []).forEach(function (x) { if (x && x.codigo != null && !idxIns[String(x.codigo)]) idxIns[String(x.codigo)] = x; }); });
+        }
+        return idxIns[String(cod)] || null;
+      };
       var Ar = A(), modo = O().garantirConfig(orc).arredondamento;
       return {
         /* custo da auxiliar recalculada: a regra do modo de arredondamento para auxiliar (Arred.auxiliar:
            truncar2 trunca, arred2aux arredonda, os demais mantêm a precisão) e nunca acima do anterior */
         arrAux: function (v) { return _r4(Ar && Ar.auxiliar ? Ar.auxiliar(v, modo) : v); },
-        baseRecusada: recusada, temBase: !!base, memo: {}, memoFator: null, semComp: {}, divergente: {}, ciclo: {},
+        baseRecusada: recusada, temBase: !!base, memo: {}, memoFator: null, semComp: {}, divergente: {}, ciclo: {}, reclass: {},
+        /* insumo que a leitura marcou como composição (a mesma regra de js/licitacaodocs.js insumoReal) */
+        insumoReal: function (cod) {
+          if (!cod) return null;
+          if (base) {
+            var ehComp = null; try { ehComp = base.obter(cod); } catch (eO) { ehComp = null; }
+            if (ehComp) return null;
+            var r = null; try { r = insumoDaBase(cod); } catch (eI) { r = null; }
+            if (r && String(r.tipo || "").toUpperCase() !== "COMPOSICAO") {
+              var c = String(r.categoria || "").toUpperCase();
+              return { cat: (c === "MO" || c === "MAT" || c === "EQ") ? c : null, porBase: true };
+            }
+          }
+          return /^I\d{4}$/i.test(cod) ? { cat: null } : null;
+        },
         obter: function (cod) {
           var c = null;
           try { if (base) c = base.obter(cod); } catch (e) { c = null; }
@@ -1573,10 +1612,11 @@
       var depois = this.totalProposta(orc);
       var auxSem = Object.keys(ctx.semComp).sort(), auxDiv = Object.keys(ctx.divergente).sort(), auxCiclo = Object.keys(ctx.ciclo).sort();
       lic.descontoLinear = { pct: d, incidencia: cat, fator: fator, em: (U() && U().agoraISO) ? U().agoraISO() : new Date().toISOString(), antes: antes, totalAntes: antesTotal,
-        auxDescontadas: Object.keys(nAux).sort(), auxSemComposicao: auxSem, auxDivergentes: auxDiv, auxCiclo: auxCiclo, baseRecusada: ctx.baseRecusada || "" };
+        auxDescontadas: Object.keys(nAux).sort(), auxSemComposicao: auxSem, auxDivergentes: auxDiv, auxCiclo: auxCiclo, baseRecusada: ctx.baseRecusada || "",
+        insumosReclassificados: Object.keys(ctx.reclass || {}).sort() };
       return { ok: true, pct: d, incidencia: cat, fator: fator, efetivo: base > 0 ? (1 - depois / base) * 100 : 0, itens: alvos.length, semComposicao: semComp, semReferencia: semRef,
         auxDescontadas: Object.keys(nAux).length, auxSemComposicao: auxSem, auxDivergentes: auxDiv, auxCiclo: auxCiclo, baseRecusada: ctx.baseRecusada || "",
-        totalAntes: antesTotal, totalDepois: depois };
+        insumosReclassificados: Object.keys(ctx.reclass || {}).sort(), totalAntes: antesTotal, totalDepois: depois };
     },
 
     /* ------------------------------------------------------------------

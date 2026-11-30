@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.466",
+versao: "1.2.467",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -20580,7 +20580,7 @@ var out = '<tr class="lin' + (recLinha ? ' oculta' : '') + (_abcFora ? ' abc-for
 '<td>' + (temCod
 ? '<span class="pill ' + pillCls + (ehSinapi || ehPropriaDet || ehBaseAna ? ' cod-click" data-ver-insumos="' + Util.esc(it.codigo) + '" data-vi-item="' + e.id + '|' + it.id + '"' + attrBase + ' title="Clique para abrir o analítico do item (insumos e coeficientes)"' : '"') + '>' + Util.esc(it.codigo) + '</span>'
 + (it.desonerado === true ? '<br><span class="pill regime-des" title="SINAPI — encargos COM desoneração">desonerado</span>'
-: (fonte !== "SINAPI" && fonte !== "PROPRIO" && fonte !== "SINAPI_DES" ? '<br><span class="pill ' + pillCls + '" style="font-size:9px;padding:1px 6px">' + Util.esc(rotuloFonte) + '</span>' : ''))
+: (fonte !== "SINAPI" && fonte !== "SINAPI_DES" ? '<br><span class="pill ' + pillCls + '" style="font-size:9px;padding:1px 6px"' + (fonte === "PROPRIO" ? ' title="Item sem base oficial: preço e composição são da empresa (ou do órgão, sem base informada)"' : '') + '>' + Util.esc(fonte === "PROPRIO" ? "próprio" : rotuloFonte) + '</span>' : ''))
 : '<span class="muted" style="font-size:11px">—</span>') + '</td>' +
 '<td title="' + Util.esc(it.descricao) + '">' + Util.esc(it.descricao) +
 (typeof MorUI !== 'undefined' ? MorUI.marcaItem(e, it) : '') +
@@ -21950,27 +21950,38 @@ var M = MOD(), lic = Licitacao.cfg(orc), id = Licitacao.identificacao(orc) || {}
 var partes = [id.orgao, id.processo ? "processo " + id.processo : "", id.sessao ? "sessão " + id.sessao : "", id.criterio,
 id.valorEstimado > 0 ? "estimado " + Util.fmtMoeda(id.valorEstimado) : "", id.dataBase ? "data-base " + id.dataBase : ""].filter(function (x) { return !!x; });
 var bt = function (acao, rot, tit) { return '<button class="btn ghost sm n3" data-acao="' + acao + '" title="' + Util.esc(tit) + '">' + rot + '</button>'; };
-var acoes = "";
+var acoes = "", outras = [];
 if (lic.certamepro) {
-acoes += bt("lic-desconto", "Desconto linear…", "Um percentual único sobre os preços de referência do órgão");
-if (lic.descontoLinear) acoes += bt("lic-desconto-desfazer", "Desfazer desconto (" + Util.fmtNum(lic.descontoLinear.pct, 2) + "%)", "Volta os preços ao que eram antes do desconto linear");
-acoes += bt("lic-desconto-itens", "Desconto por item…", "Um percentual por item (e um padrão) sobre os preços de referência do órgão");
-if (lic.descontoItens) acoes += bt("lic-desconto-itens-desfazer", "Desfazer desconto por item", "Volta os preços ao que eram antes do desconto por item");
-acoes += bt("lic-readequar", "Readequar ao lance…", "Cria uma cópia do orçamento no preço do último lance (mesmo fator em todos os itens, centavos acertados item a item) e gera a proposta completa nela. O orçamento do certame não muda.");
+outras.push(bt("lic-desconto", "Desconto linear…", "Um percentual único sobre os preços de referência do órgão"));
+if (lic.descontoLinear) outras.push(bt("lic-desconto-desfazer", "Desfazer desconto (" + Util.fmtNum(lic.descontoLinear.pct, 2) + "%)", "Volta os preços ao que eram antes do desconto linear"));
+outras.push(bt("lic-desconto-itens", "Desconto por item…", "Um percentual por item (e um padrão) sobre os preços de referência do órgão"));
+if (lic.descontoItens) outras.push(bt("lic-desconto-itens-desfazer", "Desfazer desconto por item", "Volta os preços ao que eram antes do desconto por item"));
+outras.push(bt("lic-readequar", "Readequar ao lance…", "Cria uma cópia do orçamento no preço do último lance (mesmo fator em todos os itens, centavos acertados item a item) e gera a proposta completa nela. O orçamento do certame não muda."));
 if (typeof LicitacaoDocs !== "undefined") acoes += bt("lic-pacote", "Gerar pacote da proposta", "Carta, resumo, planilha, analítico, composições, curva ABC, cronograma, BDI e encargos no timbrado da empresa (PDF). Confere antes se falta algum dado.");
-acoes += bt("lic-cenarios", "Comparar cenários…", "Total, % do estimado, margem e exequibilidade para vários descontos, sem alterar nada");
+outras.push(bt("lic-cenarios", "Comparar cenários…", "Total, % do estimado, margem e exequibilidade para vários descontos, sem alterar nada"));
 if (typeof LicitacaoAuto !== "undefined") acoes += bt("lic-orcar-auto", "Orçar sozinho", "Aplica o preset, refaz o preço pelas bases que o edital exige, calcula o BDI e devolve ao CertamePRO, sem clique. Pede confirmação.");
 acoes += bt("lic-trava", lic.travaLiberada ? "Travar itens do órgão" : "Liberar edição", lic.travaLiberada
 ? "Trava de novo quantidade, descrição e remoção dos itens do órgão"
 : "Permite alterar quantidade, descrição e remover itens do órgão (só quando o edital permitir)");
 }
 if (lic.devolverPara) acoes += bt("lic-devolver", "Devolver ao CertamePRO", "Gera o Excel _PRO.xlsx e envia ao certame de origem");
+acoes = acoes.replace('class="btn ghost sm n3" data-acao="lic-pacote"', 'class="btn primary sm n3" data-acao="lic-pacote"');
+if (outras.length) acoes += MOD().mais(outras, "Mais ações");
 var h = M.aviso({ tom: "info", titulo: "Licitação" + (lic.certamepro ? " (CertamePRO)" : ""),
 textoHtml: "<span> " + Util.esc(partes.join(" · ") || "dados do edital não informados") + "</span>" +
 (lic.certamepro && !lic.travaLiberada ? " <span class=\"muted\">· itens do órgão travados (só o preço muda)</span>" : "") +
-(lic.travaLiberada ? " <span class=\"muted\">· trava liberada</span>" : ""),
+(lic.travaLiberada ? " <span class=\"muted\">· trava liberada</span>" : "") + this._licFaixa(orc),
 acaoHtml: acoes });
-av.resumo.forEach(function (a) {
+var avR = av.resumo || [], avErro = avR.filter(function (a) { return a.tom === "erro"; }), avResto = avR.filter(function (a) { return a.tom !== "erro"; });
+if (avResto.length >= 2) {
+var tomR = avResto.some(function (a) { return a.tom === "alerta"; }) ? "alerta" : "info";
+h += M.aviso({ tom: tomR, textoHtml: '<details class="lic-avisos"><summary><b>Avisos do CertamePRO (' + avResto.length + ')</b> <span class="muted">— ver</span></summary><ul style="margin:6px 0 0 18px">' +
+avResto.map(function (a) {
+return "<li>" + Util.esc(a.texto) + (a.detalhes && a.detalhes.length ? '<ul style="margin:4px 0 0 16px">' + a.detalhes.map(function (t) { return "<li>" + Util.esc(t) + "</li>"; }).join("") + "</ul>" : "") + "</li>";
+}).join("") + "</ul></details>" });
+avR = avErro;
+}
+avR.forEach(function (a) {
 if (a.detalhes && a.detalhes.length) {
 h += M.aviso({ tom: a.tom, textoHtml: "<details><summary>" + Util.esc(a.texto) + " <span class=\"muted\">(ver)</span></summary><ul style=\"margin:6px 0 0 18px\">" +
 a.detalhes.map(function (t) { return "<li>" + Util.esc(t) + "</li>"; }).join("") + "</ul></details>" });
@@ -21981,6 +21992,58 @@ h += M.aviso({ tom: a.tom, texto: a.texto });
 h += this._licAutoAviso(orc);
 h += this._licBasesPainel(orc);
 return h;
+},
+_licItensSemDetalhe: function (orc) {
+var out = [];
+(orc && orc.etapas || []).forEach(function (e) {
+var vis = function (it) {
+if (!it || !it.codigo || it.codigo === "—") return;
+var oB = String(it.origem || "").toUpperCase().trim();
+var f = String(it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : ((oB && oB !== "PROPRIA" && typeof Bases !== "undefined" && Bases.META && Bases.META[oB]) ? oB : "PROPRIO"))).toUpperCase();
+if (Orcamento.ehSinapi(f)) return;
+var motivo = "";
+if (f === "PROPRIO" || f === "PROPRIA") {
+var bp = (typeof Bases !== "undefined" && Bases.obter) ? Bases.obter("PROPRIA", it.codigo) : null;
+if (!(bp && bp.insumos && bp.insumos.length)) motivo = "item sem base oficial e sem composição própria";
+} else if (typeof AnaliticoBases !== "undefined") {
+if (!AnaliticoBases.suporta(f)) motivo = f + ": o OrçaPRO não tem o detalhamento desta base";
+else if (AnaliticoBases.semPublicacao(f)) motivo = AnaliticoBases.semPublicacao(f);
+}
+if (motivo) out.push({ codigo: String(it.codigo), descricao: String(it.descricao || ""), fonte: f, motivo: motivo });
+};
+(e.itens || []).forEach(vis);
+(e.subetapas || e.subs || []).forEach(function (sb) { (sb && sb.itens || []).forEach(vis); });
+});
+return out;
+},
+_licFaixa: function (orc) {
+if (typeof Licitacao === "undefined" || !Licitacao.ativo(orc)) return "";
+var passos = [];
+var chip = function (tom, txt, attr, tit) {
+return '<button type="button" class="lic-faixa-chip lic-faixa-' + tom + '" ' + attr + (tit ? ' title="' + Util.esc(tit) + '"' : '') + '>' +
+'<span class="lic-faixa-ic" aria-hidden="true">' + (tom === "ok" ? "✓" : (tom === "info" ? "i" : "!")) + '</span>' + txt + '</button>';
+};
+if (Licitacao.temBasesExigidas && Licitacao.temBasesExigidas(orc)) {
+var ctx = (typeof App !== "undefined" && App._licCtxBases) ? App._licCtxBases() : {};
+var sits = [];
+try { sits = Licitacao.situacaoBases(orc, ctx); } catch (eS) { sits = []; }
+var falta = sits.filter(function (x) { return x.estado !== "instalada" && x.estado !== "outra"; });
+passos.push(falta.length
+? chip("alerta", "Faltam " + falta.length + " base(s) do edital", 'data-acao="lic-bases-auto"', "Instalar agora: " + falta.map(function (x) { return Licitacao.fmtBase(x.exigida); }).join(", "))
+: chip("ok", "Bases do edital em uso", 'data-acao="lic-bases-auto"', sits.map(function (x) { return Licitacao.fmtBase(x.exigida); }).join(", ")));
+}
+var sem = this._licItensSemDetalhe(orc);
+if (sem.length) {
+var fontes = {}; sem.forEach(function (x) { fontes[x.fonte] = (fontes[x.fonte] || 0) + 1; });
+passos.push(chip("info", sem.length + " item(ns) sem detalhamento publicado", 'data-acao="lic-faixa-semdet"',
+Object.keys(fontes).map(function (f) { return f + ": " + fontes[f]; }).join(" · ") + " — clique para ver quais e o que fazer"));
+} else passos.push(chip("ok", "Todos os itens com detalhamento", 'data-acao="lic-faixa-semdet"', ""));
+var c = null;
+try { c = Orcamento.calcular(orc); } catch (eC) { c = null; }
+if (c) passos.push(c.pct > 0 ? chip("ok", "BDI " + Util.fmtPct(c.pct), 'data-aba="bdi"', "Abrir BDI & Parâmetros")
+: chip("alerta", "BDI 0%: informe o BDI", 'data-aba="bdi"', "Sem BDI todos os preços ficam abaixo da referência do órgão"));
+return '<div class="lic-faixa" role="group" aria-label="O que falta para entregar a proposta"><span class="lic-faixa-tit">Para entregar:</span>' +
+passos.join('<span class="lic-faixa-sep" aria-hidden="true">›</span>') + '</div>';
 },
 _licAutoAviso: function (orc) {
 if (typeof LicitacaoAuto === "undefined" || !LicitacaoAuto.naoConferido(orc)) return "";
@@ -70997,7 +71060,11 @@ var nova = [], somaO = 0, somaN = 0;
 (lista || []).forEach(function (i) {
 if (!i || typeof i !== "object") { nova.push(i); return; }
 var c = JSON.parse(JSON.stringify(i)), co = num(i.coeficiente), u = num(i.custoUnitario);
-if (_ehComp(i)) {
+var ir = (_ehComp(i) && ctx && ctx.insumoReal) ? ctx.insumoReal(s(i.codigo)) : null;
+if (ir && ir.porBase && ir.cat) {
+if (ir.cat === cat) c.custoUnitario = _r4(u * fator);
+if (ctx.reclass) ctx.reclass[s(i.codigo)] = ir.cat;
+} else if (_ehComp(i)) {
 var nv = _auxNovoCusto(i, u, fator, cat, ctx, trilha, aux);
 if (nv != null) c.custoUnitario = nv;
 } else if (_catDe(i) === cat) c.custoUnitario = _r4(u * fator);
@@ -71980,15 +72047,40 @@ else {
 try {
 if (typeof AnaliticoBases !== "undefined" && AnaliticoBases.urlsDe && AnaliticoBases._cache) {
 var u = AnaliticoBases.urlsDe("SEINFRA"), ent = u.nomes.length ? AnaliticoBases._cache[u.nomes[0]] : null;
-if (ent && ent.pacote && ent.porCodigo) base = { mes: s(ent.pacote.mes), obter: function (c) { return ent.porCodigo[String(c)] || null; } };
+if (ent && ent.pacote && ent.porCodigo) base = { mes: s(ent.pacote.mes), obter: function (c) { return ent.porCodigo[String(c)] || null; },
+_dados: function () { return Array.isArray(ent.pacote.dados) ? ent.pacote.dados : []; } };
 }
 } catch (e) { base = null; }
 }
 if (base && s(tab.seinfra) && s(base.mes) && _normTxt(base.mes) !== _normTxt(tab.seinfra)) { recusada = s(base.mes); base = null; }
+var idxIns = null;
+var insumoDaBase = function (cod) {
+if (!base) return null;
+if (typeof base.insumo === "function") return base.insumo(cod);
+if (!idxIns) {
+idxIns = {};
+var dd = (base._dados && base._dados()) || [];
+dd.forEach(function (cp) { ((cp && cp.insumos) || []).forEach(function (x) { if (x && x.codigo != null && !idxIns[String(x.codigo)]) idxIns[String(x.codigo)] = x; }); });
+}
+return idxIns[String(cod)] || null;
+};
 var Ar = A(), modo = O().garantirConfig(orc).arredondamento;
 return {
 arrAux: function (v) { return _r4(Ar && Ar.auxiliar ? Ar.auxiliar(v, modo) : v); },
-baseRecusada: recusada, temBase: !!base, memo: {}, memoFator: null, semComp: {}, divergente: {}, ciclo: {},
+baseRecusada: recusada, temBase: !!base, memo: {}, memoFator: null, semComp: {}, divergente: {}, ciclo: {}, reclass: {},
+insumoReal: function (cod) {
+if (!cod) return null;
+if (base) {
+var ehComp = null; try { ehComp = base.obter(cod); } catch (eO) { ehComp = null; }
+if (ehComp) return null;
+var r = null; try { r = insumoDaBase(cod); } catch (eI) { r = null; }
+if (r && String(r.tipo || "").toUpperCase() !== "COMPOSICAO") {
+var c = String(r.categoria || "").toUpperCase();
+return { cat: (c === "MO" || c === "MAT" || c === "EQ") ? c : null, porBase: true };
+}
+}
+return /^I\d{4}$/i.test(cod) ? { cat: null } : null;
+},
 obter: function (cod) {
 var c = null;
 try { if (base) c = base.obter(cod); } catch (e) { c = null; }
@@ -72071,10 +72163,11 @@ else delete it.auxiliaresDesconto;
 var depois = this.totalProposta(orc);
 var auxSem = Object.keys(ctx.semComp).sort(), auxDiv = Object.keys(ctx.divergente).sort(), auxCiclo = Object.keys(ctx.ciclo).sort();
 lic.descontoLinear = { pct: d, incidencia: cat, fator: fator, em: (U() && U().agoraISO) ? U().agoraISO() : new Date().toISOString(), antes: antes, totalAntes: antesTotal,
-auxDescontadas: Object.keys(nAux).sort(), auxSemComposicao: auxSem, auxDivergentes: auxDiv, auxCiclo: auxCiclo, baseRecusada: ctx.baseRecusada || "" };
+auxDescontadas: Object.keys(nAux).sort(), auxSemComposicao: auxSem, auxDivergentes: auxDiv, auxCiclo: auxCiclo, baseRecusada: ctx.baseRecusada || "",
+insumosReclassificados: Object.keys(ctx.reclass || {}).sort() };
 return { ok: true, pct: d, incidencia: cat, fator: fator, efetivo: base > 0 ? (1 - depois / base) * 100 : 0, itens: alvos.length, semComposicao: semComp, semReferencia: semRef,
 auxDescontadas: Object.keys(nAux).length, auxSemComposicao: auxSem, auxDivergentes: auxDiv, auxCiclo: auxCiclo, baseRecusada: ctx.baseRecusada || "",
-totalAntes: antesTotal, totalDepois: depois };
+insumosReclassificados: Object.keys(ctx.reclass || {}).sort(), totalAntes: antesTotal, totalDepois: depois };
 },
 readequarAoLance: function (orc, lance, opts) {
 opts = opts || {};
@@ -74843,14 +74936,17 @@ if (mObra && UFS_BR_ENC.indexOf(mObra[1]) >= 0 && ufP && mObra[1] !== ufP) ufsDi
 (Array.isArray(lic.basesExigidas) ? lic.basesExigidas : []).forEach(function (b) {
 var u = s(b && b.uf).toUpperCase(); if (u && ufP && u !== ufP && ufsDiv.indexOf("o edital exige base de " + u) < 0) ufsDiv.push("o edital exige base de " + u);
 });
-if (ufsDiv.length) {
-encFalta = "O edital não trouxe a tabela de encargos e a UF do orçamento (" + ufP + ") não confere: " + ufsDiv.join("; ") + ". Corrija a UF ou escolha a tabela em ⚙ Parâmetros > Encargos sociais na proposta. Nenhum valor foi estimado.";
-} else if (cadP && ETp && ETp.construir && regP !== null) {
+if (cadP && ETp && ETp.construir && regP !== null) {
 var tP = ETp.construir(cadP.valores, { regime: regP === true ? "desonerado" : (regP === false ? "nao_desonerado" : ""), fonte: "Tabela de encargos da empresa" });
 leituraEnc = { encargos: { linhas: tP.linhas }, tabelas: regP === null ? {} : { desonerado: regP === true }, regimeConfirmado: regP !== null };
 encOrigem = { tipo: "empresa", padrao: true, regime: s(tP.regime), atualizado: s(cadP.atualizado), competencia: "", uf: "", fonte: tP.fonte, rotulo: "" };
 encFalta = "";
-pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a tabela da empresa (cadastrada" + (encOrigem.atualizado ? " em " + dataBr(encOrigem.atualizado) : "") + ")." + notaTotP + trocaP);
+pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a tabela da empresa (cadastrada" + (encOrigem.atualizado ? " em " + dataBr(encOrigem.atualizado) : "") + ")." + notaTotP +
+(ufsDiv.length ? " Atenção: a UF do orçamento (" + ufP + ") não confere (" + ufsDiv.join("; ") + "); a tabela da empresa não depende dela, mas confira a UF." : "") + trocaP);
+} else if (ufsDiv.length) {
+encFalta = "O edital não trouxe a tabela de encargos e a UF do orçamento (" + ufP + ") não confere: " + ufsDiv.join("; ") + ". A SINAPI oficial é por estado: corrija a UF" +
+(cadP ? "; a tabela da empresa está cadastrada, mas falta informar o regime do orçamento (desonerado ou não) para usá-la" : ", ou cadastre a tabela da empresa") +
+" / escolha a tabela em ⚙ Parâmetros > Encargos sociais na proposta. Nenhum valor foi estimado.";
 } else {
 var esP = sinapiDaEscolha(orc, tab);
 if (esP.tab) {
@@ -74863,6 +74959,10 @@ pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a SIN
 encFalta = "O edital não trouxe a tabela de encargos e, para usar a SINAPI oficial, falta " + esP.falta.join(" e ") + ". Nenhum valor foi estimado.";
 }
 }
+}
+if (escEnc === "orgao" && !temLinhasEnc && !encOrigem && !encFalta && etot && !(nm(etot.horista) > 0) && nm(etot.mensalista) > 0) {
+encFalta = "O órgão publicou só o total mensalista (" + fmt(etot.mensalista, 2) + "%" + (s(etot.fonte) ? ", fonte " + s(etot.fonte) : "") +
+"), sem o horista e sem a tabela por grupo: não dá para conferir qual tabela ele usou. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF). Nenhum valor foi estimado.";
 }
 var enc = parseEncargos(leituraEnc);
 if (enc.ok && etot && etot.horista > 0 && etot.mensalista > 0) {

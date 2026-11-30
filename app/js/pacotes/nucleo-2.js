@@ -72546,6 +72546,8 @@ case "margem-abrir": if (typeof MargemUI !== "undefined") MargemUI.abrir(this); 
 case "fechar-desfazer": this.fecharDesfazer(); break;
 case "lic-desconto": this.licitacaoDesconto(); break;
 case "lic-pacote": this.licitacaoPacote(); break;
+case "lic-bases-auto": if (this.orcAtual) { if (this._licAutoFeito) delete this._licAutoFeito[this.orcAtual.id]; this._licAutoBases(this.orcAtual); } break;
+case "lic-faixa-semdet": this._licFaixaSemDetalhe(); break;
 case "lic-readequar": this.licitacaoReadequar(); break;
 case "orc-ref": if (typeof OrcRefUI !== "undefined") OrcRefUI.abrir(this.orcAtual); break;
 case "orc-precospub": if (typeof PrecosPubUI !== "undefined") PrecosPubUI.abrirOrcamento(this); break;
@@ -78300,6 +78302,7 @@ if (fontes > 0) UI.toast("Fonte de " + fontes + " item(ns) corrigida (não eram 
 this.orcAtual = orc; this.tela = "editor"; this.aba = "planilha";
 this.render();
 this._licDescricoesOficiais(orc);
+try { this._licAutoBases(orc); } catch (eAB) { try { console.warn("[lic-auto-bases]", eAB && eAB.message); } catch (e2) {} }
 this._preloadAnalitico();
 },
 _preloadAnalitico: function () {
@@ -78981,8 +78984,8 @@ licitacaoDesconto: function () {
 var self = this, orc = this.orcAtual;
 if (!orc || typeof Licitacao === "undefined") return;
 var licD = Licitacao.cfg(orc) || {}, tabD = (licD.leitura && licD.leitura.tabelas) || {}, baseAux = null;
-var basePronta = (String(tabD.seinfra || "").trim() && typeof AnaliticoBases !== "undefined" && typeof LicitacaoDocs !== "undefined")
-? AnaliticoBases.carregar("SEINFRA").then(function (ent) { baseAux = LicitacaoDocs.baseDe(ent && ent.pacote); return baseAux; }, function () { return null; })
+var basePronta = (typeof AnaliticoBases !== "undefined" && typeof LicitacaoDocs !== "undefined")
+? new Promise(function (ok) { self._licPegarBase(licD, function (b) { baseAux = b; ok(b); }, orc); })
 : Promise.resolve(null);
 var optsD = function () { return { incidencia: (UI.el("lic-desc-inc") || {}).value, base: baseAux, moCoeficiente: !!(UI.el("lic-desc-mo") || {}).checked }; };
 var moChk = Licitacao.moCoefEscolhido(orc) ? " checked" : "";
@@ -79623,30 +79626,33 @@ var orc = this.orcAtual;
 if (!orc || typeof Licitacao === "undefined") return null;
 return Licitacao.basesExigidas(orc).filter(function (e) { return Licitacao.chaveBase(e) === chave; })[0] || null;
 },
-licBaseInstalar: function (chave) {
-var self = this, orc = this.orcAtual, e = this._licExigida(chave);
-if (!orc || !e) return;
-if (!this._podeBases()) { this._recusaBases("Instalar a tabela exigida pelo edital"); return; }
-var nome = Licitacao.fmtBase(e);
+licBaseInstalar: function (chave, opc) {
+var self = this, orc = this.orcAtual, e = this._licExigida(chave), quieto = !!(opc && opc.silencioso);
+if (!orc || !e) return Promise.resolve({ ok: false, txt: "" });
+if (!this._podeBases()) { if (!quieto) this._recusaBases("Instalar a tabela exigida pelo edital"); return Promise.resolve({ ok: false, txt: "sem permissão" }); }
+var nome = Licitacao.fmtBase(e), fim = null;
+var pr = new Promise(function (ok) { fim = ok; });
 var feito = function (uso, txt) {
 Licitacao.declararBaseUsada(orc, uso);
 var g = self.persistir(); self.render();
-if (self._gravou(g)) UI.toast(txt, "ok", 9000);
+if (self._gravou(g) && !quieto) UI.toast(txt, "ok", 9000);
+fim({ ok: true, txt: txt });
 };
 var falhou = function (txt) {
 self.render();
-UI.toast(txt + " Nada foi trocado. Se for usar outra competência, clique em \"Usar outra e registrar\" no painel Bases exigidas pelo edital — a escolha sai na justificativa de preços.", "erro", 16000);
+if (!quieto) UI.toast(txt + " Nada foi trocado. Se for usar outra competência, clique em \"Usar outra e registrar\" no painel Bases exigidas pelo edital — a escolha sai na justificativa de preços.", "erro", 16000);
+fim({ ok: false, txt: txt });
 };
 if (e.catId === "SINAPI") {
-UI.toast("Carregando " + nome + "…", "ok");
+if (!quieto) UI.toast("Carregando " + nome + "…", "ok");
 this.trocarBaseSinapi(e.uf, e.competencia, function (ok) {
 if (ok) feito({ catId: "SINAPI", uf: e.uf, competencia: e.competencia }, nome + " carregada — é a base em uso agora.");
 else falhou(nome + " não foi encontrada no disco, no servidor da RA nem no espelho (ou veio sem o detalhamento do mesmo mês).");
 });
-return;
+return pr;
 }
 if (typeof BasesCat !== "undefined" && BasesCat.temHistorico(e.catId)) {
-UI.toast("Procurando " + nome + " no disco, no servidor e no espelho…", "ok");
+if (!quieto) UI.toast("Procurando " + nome + " no disco, no servidor e no espelho…", "ok");
 Bases.instalarCompetencia(e.catId, { uf: e.praca || e.uf, competencia: e.competencia, regime: e.regime }, { pesoMb: 3 }).then(function (r) {
 feito({ catId: e.catId, uf: e.praca || e.uf, competencia: e.competencia, regime: e.regime }, nome + " instalada (" + r.total.toLocaleString("pt-BR") + " itens, " +
 ({ disco: "do disco desta máquina", servidor: "do servidor da RA", espelho: "do espelho do app" }[r.origem] || r.origem) + ")" +
@@ -79655,15 +79661,61 @@ feito({ catId: e.catId, uf: e.praca || e.uf, competencia: e.competencia, regime:
 var ach = (err && err.achadas && err.achadas.length) ? " Existe(m): " + err.achadas.map(Licitacao.fmtComp).join(", ") + "." : "";
 falhou(nome + " não foi encontrada (" + ((err && err.tentativas) || []).join("; ") + ")." + ach);
 });
-return;
+return pr;
 }
 var ent = (typeof BasesCat !== "undefined") ? BasesCat.get(e.catId) : null;
-if (!ent) { falhou(nome + ": esta base não é distribuída pelo OrçaPRO — importe a planilha oficial do órgão desta competência em Tabelas."); return; }
+if (!ent) { falhou(nome + ": esta base não é distribuída pelo OrçaPRO — importe a planilha oficial do órgão desta competência em Tabelas."); return pr; }
 Bases.instalar(e.catId, e.uf ? { uf: e.uf } : null, { pesoMb: ent.pesoMb }).then(function (r) {
 var c = Licitacao._comp(r.competencia);
 if (c === e.competencia) feito({ catId: e.catId, uf: r.uf || e.uf, competencia: c }, nome + " instalada.");
 else falhou(ent.nome + " instalada é de " + (Licitacao.fmtComp(c) || "competência não declarada") + ", não de " + Licitacao.fmtComp(e.competencia) + ".");
 }).catch(function (err) { falhou("Não consegui instalar " + nome + ": " + ((err && err.message) || err) + "."); });
+return pr;
+},
+_licFaixaSemDetalhe: function () {
+var orc = this.orcAtual; if (!orc) return;
+var sem = UI._licItensSemDetalhe ? UI._licItensSemDetalhe(orc) : [];
+if (!sem.length) { UI.toast("Todos os itens têm o detalhamento disponível (SINAPI, bases estaduais ou composição própria).", "ok"); return; }
+var porMotivo = {};
+sem.forEach(function (x) { (porMotivo[x.motivo] = porMotivo[x.motivo] || []).push(x); });
+var h = '<p style="margin:0 0 10px">O preço destes itens está certo (vem da planilha do órgão). O que falta é a <b>composição aberta</b> (insumos e coeficientes) para o analítico da proposta.</p>';
+Object.keys(porMotivo).forEach(function (m) {
+h += '<div style="margin:0 0 10px"><b>' + Util.esc(m) + '</b><ul style="margin:4px 0 0 18px">' + porMotivo[m].map(function (x) {
+return '<li><a href="javascript:void 0" class="cod-link" data-ver-insumos="' + Util.esc(x.codigo) + '" data-vi-base="' + Util.esc(x.fonte) + '">' + Util.esc(x.codigo) + '</a> — ' + Util.esc(x.descricao.slice(0, 90)) + '</li>';
+}).join("") + '</ul></div>';
+});
+var temSetop = sem.some(function (x) { return x.fonte === "SETOP"; });
+h += '<p class="muted" style="font-size:12.5px;margin:6px 0 0">O que fazer: ' + (temSetop ? 'para a SETOP-MG, exporte o analítico no SICOR (login do gov.br) e importe em Tabelas; ou ' : '') +
+'clique no código e use <b>Criar minha versão</b> com os coeficientes do caderno do órgão.</p>';
+UI.modal("Itens sem detalhamento publicado (" + sem.length + ")", h, [{ texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }]);
+},
+_licAutoBases: function (orc) {
+var self = this;
+if (!orc || typeof Licitacao === "undefined" || !Licitacao.temBasesExigidas || !Licitacao.temBasesExigidas(orc)) return Promise.resolve(null);
+if (!this._podeBases || !this._podeBases()) return Promise.resolve(null);
+this._licAutoFeito = this._licAutoFeito || {};
+if (this._licAutoFeito[orc.id]) return Promise.resolve(null);
+this._licAutoFeito[orc.id] = true;
+var ctx = this._licCtxBases ? this._licCtxBases() : {};
+var pend = Licitacao.situacaoBases(orc, ctx).filter(function (x) { return x.estado !== "instalada" && x.estado !== "outra" && !x.semFonte && !(x.semHistorico && x.estado !== "disponivel"); });
+if (!pend.length) return Promise.resolve({ ok: [], falhou: [] });
+var nomes = pend.map(function (x) { return Licitacao.fmtBase(x.exigida); });
+UI.toast("Instalando as bases do edital: " + nomes.join(", ") + "…", "ok", 8000);
+var ok = [], ruim = [];
+var passo = function (i) {
+if (i >= pend.length) return Promise.resolve();
+if (self.orcAtual !== orc) { ruim.push(nomes[i] + " (orçamento fechado antes de terminar)"); return Promise.resolve(); }
+return self.licBaseInstalar(Licitacao.chaveBase(pend[i].exigida), { silencioso: true }).then(function (r) {
+(r && r.ok ? ok : ruim).push(nomes[i]);
+return passo(i + 1);
+}, function () { ruim.push(nomes[i]); return passo(i + 1); });
+};
+return passo(0).then(function () {
+if (ruim.length) UI.toast((ok.length ? "Instalada(s): " + ok.join(", ") + ". " : "") + "Não consegui instalar: " + ruim.join(", ") +
+". Veja o motivo e as opções no painel Bases exigidas pelo edital.", "erro", 14000);
+else UI.toast("Bases do edital em uso: " + ok.join(", ") + ".", "ok", 9000);
+return { ok: ok, falhou: ruim };
+});
 },
 licBaseOutra: function (chave) {
 var self = this, orc = this.orcAtual, e = this._licExigida(chave);
