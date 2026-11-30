@@ -356,7 +356,7 @@
          (a fita vermelha de 35 cm que havia atravessava a garagem e o portão). A planta 2D e os índices não mudam: leem o estado, não esta malha. */
       var grpD = new T3.Group(); grpD.name = "p11-divisa-linha"; api.scene.add(grpD);
       try { if (api.S && api.S._tickExtra) api.S._tickExtra.push(function () {
-        var real = false; try { var es = global.BIM && global.BIM.estiloVisualEstado && global.BIM.estiloVisualEstado(); real = !!(es && (es.modo === "realista" || es.realista)); } catch (e0) {}
+        var real = false; try { var B0 = global.BIM, es = B0 && (B0.estiloVisualModo ? B0.estiloVisualModo() : (B0.estiloVisualEstado && B0.estiloVisualEstado()));   /* a cada quadro: o modo barato (o estado completo varria as peças — ~0,8 ms por quadro na Casa 487) */ real = !!(es && (es.modo === "realista" || es.realista)); } catch (e0) {}
         var apr = !!(global.BimApresentacaoUI && global.BimApresentacaoUI.ativa);
         var ver = !(real || apr); if (grpD.visible !== ver) grpD.visible = ver;
       }); } catch (e1) { /* sem tick: a linha fica sempre visível */ }

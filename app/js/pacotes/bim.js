@@ -119806,13 +119806,21 @@ var pxMm = pxPorMmPapel(scr, esc);
 if (svg._pzUlt && Math.abs(svg._pzUlt - scr) / scr < 0.004 && !opc.forcar) return false;
 svg._pzUlt = scr;
 var els = svg.querySelectorAll('[vector-effect="non-scaling-stroke"]'), i, el, b, mm, base;
+var d, w;
 for (i = 0; i < els.length; i++) {
-el = els[i];
-if (PULAR.test(el.getAttribute("class") || "")) continue;
+el = els[i]; d = el._pz;
+if (d === undefined) {
+d = null;
+if (!PULAR.test(el.getAttribute("class") || "")) {
 b = el.getAttribute("data-pz0");
-if (b === null) { b = el.getAttribute("stroke-width"); if (b === null) continue; el.setAttribute("data-pz0", b); }
-base = parseFloat(b); mm = parseFloat(el.getAttribute("data-mm"));
-el.style.strokeWidth = larguraPx(base, mm > 0 ? mm : 0, pxMm) + "px";
+if (b === null) { b = el.getAttribute("stroke-width"); if (b !== null) el.setAttribute("data-pz0", b); }
+if (b !== null) { base = parseFloat(b); mm = parseFloat(el.getAttribute("data-mm")); d = { b: base, mm: mm > 0 ? mm : 0 }; }
+}
+el._pz = d;
+}
+if (!d) continue;
+w = larguraPx(d.b, d.mm, pxMm) + "px";
+if (el._pzW !== w) { el._pzW = w; el.style.strokeWidth = w; }
 }
 var pats = svg.querySelectorAll("pattern"), p, pw, ef, ls, j, rect;
 for (i = 0; i < pats.length; i++) {
@@ -119840,8 +119848,9 @@ t.setAttribute("data-pz-h", String(h0));
 }
 h0 = parseFloat(h0); if (!(h0 > 0)) continue;
 r = texto(h0 * scr, t.getAttribute("class"));
-t.style.display = r.visivel ? "" : "none";
-t.style.opacity = r.visivel && r.opacidade < 1 ? String(r.opacidade) : "";
+var ds = r.visivel ? "" : "none", op = r.visivel && r.opacidade < 1 ? String(r.opacidade) : "";
+if (t._pzD !== ds) { t._pzD = ds; t.style.display = ds; }
+if (t._pzO !== op) { t._pzO = op; t.style.opacity = op; }
 }
 return true;
 }
@@ -131822,7 +131831,7 @@ var grpC = new T3.Group(); grpC.name = "p11-curvas"; api.scene.add(grpC);
 var grpP = new T3.Group(); grpP.name = "p11-previa"; api.scene.add(grpP);
 var grpD = new T3.Group(); grpD.name = "p11-divisa-linha"; api.scene.add(grpD);
 try { if (api.S && api.S._tickExtra) api.S._tickExtra.push(function () {
-var real = false; try { var es = global.BIM && global.BIM.estiloVisualEstado && global.BIM.estiloVisualEstado(); real = !!(es && (es.modo === "realista" || es.realista)); } catch (e0) {}
+var real = false; try { var B0 = global.BIM, es = B0 && (B0.estiloVisualModo ? B0.estiloVisualModo() : (B0.estiloVisualEstado && B0.estiloVisualEstado())); real = !!(es && (es.modo === "realista" || es.realista)); } catch (e0) {}
 var apr = !!(global.BimApresentacaoUI && global.BimApresentacaoUI.ativa);
 var ver = !(real || apr); if (grpD.visible !== ver) grpD.visible = ver;
 }); } catch (e1) { }
@@ -201940,7 +201949,7 @@ try {
 (function (global) {
 "use strict";
 var ZS = {
-TAU_MS: 85,
+TAU_MS: 45,
 EPS: 1.5e-3,
 MAX_PX: 300,
 px: function (ev, altPagina) {
@@ -201981,7 +201990,8 @@ q(function () { self._ag = false; self.passo(); });
 Animador.prototype.passo = function () {
 if (!this.movs.length) { this._ult = null; return 0; }
 var agora = this.o.agora ? this.o.agora() : Date.now();
-var dt = this._ult == null ? 16 : Math.max(1, Math.min(64, agora - this._ult));
+if (this._ult != null && agora - this._ult < 2) { this._agendar(); return 0; }
+var dt =this._ult == null ? 16 : Math.max(1, Math.min(64, agora - this._ult));
 this._ult = agora;
 var k = 1 - Math.exp(-dt / ZS.TAU_MS), eps = ZS.EPS, vivos = [], n = 0;
 for (var i = 0; i < this.movs.length; i++) {

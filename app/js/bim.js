@@ -1268,6 +1268,26 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   try { window.addEventListener('pointerdown', S._emDiaNoClique, { capture: true, passive: true }); } catch (_) {}
   S._desmarcarAtividade = function () { EVS_ATIV.forEach(function (ev) { try { window.removeEventListener(ev, S._marcarAtividade, { capture: true, passive: true }); } catch (_) {} }); try { window.removeEventListener('pointerdown', S._emDiaNoClique, { capture: true, passive: true }); } catch (_) {} };
   var _camSig = new Float64Array(12), _sigT = 0;
+  /* VIGIAS COM FOLGA (30/11/2026, "dá uma travadinha" no zoom). Alguns `_tickExtra` VARREM TODAS AS PEÇAS a cada quadro para
+     descobrir se algo mudou (a malha mesclada, as arestas do estilo). Na Casa 487 (3.954 peças) eram ~2 ms por quadro — e com
+     a planta na frente do 3D eles rodavam do mesmo jeito, 60×/s, para um 3D que ninguém via. A câmera andando não muda nenhuma
+     peça: enquanto ela anda (zoom, órbita), o vigia roda no máximo a cada `msNav`; com a vista principal escondida, a cada 250 ms.
+     Parada, ele volta a rodar em todo quadro. O imersivo e o voo ficam de fora (lá o modelo se move junto com a câmera).
+     Ao esconder/mostrar a vista principal, o vigia roda no mesmo quadro (o 3D que volta nunca mostra o estado velho). */
+  var _vigiaUlt = {}, _vigiaOc = {};
+  function navegando() {
+    if (fly.on || S._xrWalk || S._xrActive) return false;
+    var zs = S._zoomSuave && S._zoomSuave();
+    return (performance.now() - (S._camMexeuEm || 0) < 150) || !!(zs && zs.ativo());
+  }
+  function vigiaPula(chave, msNav) {
+    var ag = performance.now(), oc = !!S._principalOculta, lim = 0;
+    if (_vigiaOc[chave] !== oc) { _vigiaOc[chave] = oc; _vigiaUlt[chave] = ag; return false; }
+    if (oc) lim = 250; else if (navegando()) lim = msNav;
+    if (lim && ag - (_vigiaUlt[chave] || 0) < lim) return true;
+    _vigiaUlt[chave] = ag; return false;
+  }
+  S._vigiaPula = vigiaPula;   /* gancho de teste */
   function cameraMexeu() {
     var p = camera.position, q = camera.quaternion, t = orbit.target, m = false;
     var v = [p.x, p.y, p.z, q.x, q.y, q.z, q.w, t.x, t.y, t.z, camera.zoom || 1, camera.fov || 0];
@@ -1326,6 +1346,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return ok;
   }
   function renderFrame(dt, forcar) {
+    /* ZOOM SUAVE NO MESMO QUADRO (30/11/2026): o pedaço do zoom anda AQUI, antes do desenho. Pelo quadro próprio do animador
+       (pedido no evento da roda, DEPOIS do quadro do tick) ele entrava só no desenho seguinte — um quadro de atraso em cada
+       passo, somado ao "delay" que o Rogério sentiu. O quadro do animador continua pedido: chega logo depois, vê que o passo deste quadro já foi dado e não anda de novo. */
+    var zsQ = S._zoomSuave && S._zoomSuave(); if (zsQ && zsQ.ativo() && !fly.on && !S._xrWalk) { try { zsQ.passo(); } catch (_) {} }
     if (S._xrWalk) S._xrWalk(dt);          // locomoção do imersivo (andar) — tem prioridade
     else if (fly.on) flyStep(dt); else orbit.update();
     for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](dt); } catch (_) {} }
@@ -6143,10 +6167,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return { sig: sig, misto: misto };
   }
 
-  function sincronizarAgregado() {
+  function sincronizarAgregado(soPosicao) {
     if (!AGREG.on || !S || !S.modelos) return;
     for (var i = 0; i < S.modelos.length; i++) {
       var mo = S.modelos[i];
+      /* quadro de folga do vigia (câmera andando / vista escondida): só acompanha o modelRoot, sem varrer as peças */
+      if (soPosicao) { var ag0 = mo._agreg; if (ag0) { ag0.grupo.position.copy(modelRoot.position); ag0.grupo.quaternion.copy(modelRoot.quaternion); ag0.grupo.scale.copy(modelRoot.scale); ag0.grupo.visible = modelRoot.visible !== false && mo.grupo.visible !== false; } continue; }
       var est = _lerEstadoDoModelo(mo);
 
       if (est.misto) {
@@ -6857,7 +6883,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._texAuto = texAuto; S._texEscolher = texEscolher; S._texEstado = texEstado; S._texLiberar = texLiberar; S._texAplicar = texAplicar; S._texGravarPref = texGravarPref;
 
   /* o espelhamento anda com o quadro — e o mesmo gancho que a lupa e as cotas usam */
-  S._tickExtra.push(function () { sincronizarAgregado(); });
+  S._tickExtra.push(function () { sincronizarAgregado(vigiaPula('agreg', 120)); });
   /* ⚠ o tick da vista explodida roda DEPOIS do sync do mesclado (03/11/2026, revisão): o sync refaz o buffer (raio-X que sai) na base, e com o tick antes um quadro era desenhado montado */
   try { if (S._explodirUI && S._explodirUI.tick) { var ixEx = S._tickExtra.indexOf(S._explodirUI.tick); if (ixEx !== -1) { S._tickExtra.splice(ixEx, 1); S._tickExtra.push(S._explodirUI.tick); } } } catch (_) {}
   S._tickExtra.push(function () { if (S._cristalTickEscala) S._cristalTickEscala(); });
@@ -7215,6 +7241,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* o que ficou de fora: a malha mesclada é REFEITA sozinha (o raio-X suspende
      e devolve) e nasce sem o polygonOffset e sem a sombra */
   S._tickExtra.push(function () {
+    if ((EST.luz || EST.cont || EST.real) && vigiaPula('estilo', 120)) {   /* folga do vigia: as arestas só acompanham o modelRoot */
+      Object.keys(EST.ar).forEach(function (k) { var e = EST.ar[k]; if (e && e.grupo) { e.grupo.position.copy(modelRoot.position); e.grupo.quaternion.copy(modelRoot.quaternion); e.grupo.scale.copy(modelRoot.scale); } });
+      return;
+    }
     if (EST.luz) { estArestasSync(); estPolyBuckets(true); }
     else if (EST.cont) estContornoTick();
     if (EST.real) {
@@ -7363,7 +7393,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       textura: t ? (t.slug || ('#' + t.classe)) : '', nomeTextura: t ? B.nomeDe(t.slug || ('#' + t.classe)) : '', fonte: t ? t.fonte : '', termo: t ? (t.termo || '') : ''
     };
   }
-  S._estiloVisual = estiloVisual; S._estEstado = estEstado; S._estRedecidir = estRedecidir; S._estMaterialDaPeca = estMaterialDaPeca; S._estPrevia = estPrevia;
+  S._estiloVisual = estiloVisual; S._estEstado = estEstado; S._estModo = function () { return { modo: EST.modo, realista: !!EST.real }; }; S._estRedecidir = estRedecidir; S._estMaterialDaPeca = estMaterialDaPeca; S._estPrevia = estPrevia;
   /* ⚠ `cota.on` PRECISA estar aqui. O `pointerup` sai cedo quando nenhuma
      ferramenta consome clique (a porteira logo abaixo), e sem esta linha o
      botao Cotar ficaria MUDO: sem raycast, sem erro, sem log. */
@@ -11409,6 +11439,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!pa || !pa.array) return geo.uuid;
     var ver = pa.version + '.' + (na ? na.version : -1) + '.' + (ix ? ix.version : -1), u = geo.userData || (geo.userData = {});
     if (u._digital && u._digitalVer === ver) return u._digital;
+    /* geometria de família reaproveitada (famGeoDoCache): os mesmos arrays = a mesma impressão digital, já calculada */
+    var fe = famGeoEnt ? famGeoEnt.get(geo) : null;
+    if (fe && fe.dig && fe.digVer === ver && fe.pos === pa.array && fe.nrm === (na ? na.array : null) && fe.idx === (ix ? ix.array : null)) { u._digital = fe.dig; u._digitalVer = ver; return fe.dig; }
     var h1 = -2128831035, h2 = -1640531527;
     function mix(a) {
       if (!a) { h1 = Math.imul(h1 ^ 7, 16777619); return; }
@@ -11418,6 +11451,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     }
     mix(pa.array); mix(na ? na.array : null); mix(ix ? ix.array : null);
     u._digital = 'd' + pa.array.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36); u._digitalVer = ver;
+    if (fe && fe.pos === pa.array && fe.nrm === (na ? na.array : null) && fe.idx === (ix ? ix.array : null)) { fe.dig = u._digital; fe.digVer = ver; }
     return u._digital;
   }
   /* ⚡ CACHE DA ARQUITETURA DA VISTA 2D (30/11/2026) — ver o comentário em vista2dCorpo0. A malha da instalação que tem desenho
@@ -14185,6 +14219,38 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
                   acessorio_tubo: 'IFCVALVE', dispositivo_eletrico: 'IFCOUTLET', luminaria: 'IFCLIGHTFIXTURE', equipamento_eletrico: 'IFCELECTRICDISTRIBUTIONBOARD',  /* P12 — GANCHO: famílias MEP */
                   conexao_tubo: 'IFCPIPEFITTING', conexao_duto: 'IFCDUCTFITTING', conexao_eletroduto: 'IFCCABLECARRIERFITTING' };  /* FAMIMPORT: conexões importadas do Revit */
   /* sólidos avaliados → malhas soltas, já na posição da instância (matriz aplicada) */
+  /* ⚡ GEOMETRIA DA FAMÍLIA REAPROVEITADA (30/11/2026, rodada 6 de velocidade). Todo Delete/Ctrl+Z de um tubo refaz as malhas das
+     instalações — e cada louça, equipamento e caixa elétrica refazia a geometria do zero: cópia dos vértices, desindexar e
+     `computeVertexNormals` (~45 ms na Casa 487), e a geometria nova ganhava outra impressão digital (`geoDigital`, ~60 ms de hash
+     na sombra das instalações e na assinatura da planta). O resultado só depende dos vetores da família (vértices, faces, uv), que
+     o motor de famílias devolve os MESMOS a cada reconstrução: o que foi calculado fica guardado por eles (WeakMap — some junto com
+     a família) e a geometria nova nasce com os mesmos arrays e a impressão digital já sabida.
+     ⚠ A geometria continua sendo UMA POR MALHA (o descarte do editor solta a placa de vídeo dela); só os arrays são comuns — e
+     ninguém escreve no lugar nos vértices de peça de família (conferido 30/11: os setXYZ do bim.js são das linhas da trena/cota). */
+  var famGeoCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null, famGeoEnt = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  S._famGeoStat = { acertos: 0, faltas: 0, desligado: false };   /* gancho de teste */
+  function famGeoDoCache(v, f, uv, naoIdx) {
+    if (!famGeoCache || S._famGeoStat.desligado || !v || typeof v !== 'object') return null;
+    var l = famGeoCache.get(v), e = null;
+    if (l) for (var i = 0; i < l.length; i++) if (l[i].f === f && l[i].uvIn === uv && l[i].naoIdx === naoIdx) { e = l[i]; break; }
+    if (!e) { S._famGeoStat.faltas++; return null; }
+    S._famGeoStat.acertos++;
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(e.pos, 3));
+    if (e.nrm) g.setAttribute('normal', new THREE.BufferAttribute(e.nrm, 3));
+    if (e.uv) g.setAttribute('uv', new THREE.BufferAttribute(e.uv, 2));
+    if (e.idx) g.setIndex(new THREE.BufferAttribute(e.idx, 1));
+    if (famGeoEnt) famGeoEnt.set(g, e);
+    return g;
+  }
+  function famGeoGuardar(v, f, uv, naoIdx, g) {
+    if (!famGeoCache || !v || typeof v !== 'object' || !g || !g.attributes.position) return;
+    var e = { f: f, uvIn: uv, naoIdx: naoIdx, pos: g.attributes.position.array, nrm: g.attributes.normal ? g.attributes.normal.array : null,
+              uv: g.attributes.uv ? g.attributes.uv.array : null, idx: g.index ? g.index.array : null, dig: null, digVer: null };
+    var l = famGeoCache.get(v); if (!l) { l = []; famGeoCache.set(v, l); }
+    if (l.length > 6) l.shift();
+    l.push(e); if (famGeoEnt) famGeoEnt.set(g, e);
+  }
   function famMalhas(av, inst, matSobre) {
     /* ANDAIME E9: a escada de mão fica INCLINADA (50°–75°, NR-18 18.8.2 b). A instância só guarda rotY; a inclinação (rad, em torno do eixo X da peça, depois o giro rotY) vem em inst.inst.Inclinacao_rad — ausente = vertical, como todas as outras famílias */
     var inclRad = inst && inst.inst && isFinite(Number(inst.inst.Inclinacao_rad)) ? Number(inst.inst.Inclinacao_rad) : 0;
@@ -14194,12 +14260,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       try {
         if (s.forma === 'caixa') { g = new THREE.BoxGeometry(s.dx, s.dy, s.dz); m = new THREE.Mesh(g); m.position.set(s.x, s.y + s.dy / 2, s.z); m.rotation.y = (s.rot || 0) * Math.PI / 180; }
         else if (s.forma === 'malha') {   /* FAMIMPORT (js/familiamalha.js): a malha do TIPO, uma por material; faces planas (sem índice) para a luz não "amolecer" a aresta */
+          var comUv = !!(s.marca && s.uv && s.uv.length === s.v.length / 3 * 2), naoIdx = !s.suave && s.f.length < 600000;
+          g = famGeoDoCache(s.v, s.f, comUv ? s.uv : null, naoIdx);
+          if (!g) {
           g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(s.v, 3)); g.setIndex(s.f);
           /* FAMÍLIAS R2: gravação do fabricante. Os níveis de detalhe (famLodRegistrar) trocam só posição e faces, sem a uv: de longe a placa
              lê o canto transparente da textura e o logo SOME — intencional (letra de 1 cm a 10 m é ruído) */
-          if (s.marca && s.uv && s.uv.length === s.v.length / 3 * 2) g.setAttribute('uv', new THREE.Float32BufferAttribute(s.uv, 2));
-          if (!s.suave && s.f.length < 600000) g = g.toNonIndexed();   /* revolução (js/familia.js): malha indexada, giro liso */
-          g.computeVertexNormals(); m = new THREE.Mesh(g); m.position.set(s.x || 0, s.y || 0, s.z || 0);
+          if (comUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(s.uv, 2));
+          if (naoIdx) g = g.toNonIndexed();   /* revolução (js/familia.js): malha indexada, giro liso */
+          g.computeVertexNormals(); famGeoGuardar(s.v, s.f, comUv ? s.uv : null, naoIdx, g);
+          }
+          m = new THREE.Mesh(g); m.position.set(s.x || 0, s.y || 0, s.z || 0);
           if (s.origemForma === 'gerada') famLodRegistrar(m, s);   /* QUALIDADE VISUAL 3: louça/equipamento gerado — desenha por si e troca o detalhe pela distância */
           if (!matSobre && (s.cor || s.transparencia)) matProprio = famMatCor(s.material, s.cor, s.transparencia);
           if (!matSobre && s.marca) matProprio = famMatMarca(s.marca);
@@ -14344,7 +14415,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var geos = [m.geometry];
     (s.lod || []).forEach(function (l) {
       if (!l || !l.f || !l.f.length) { geos.push(m.geometry); return; }
-      var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l.v, 3)); g.setIndex(l.f); g.computeVertexNormals(); geos.push(g);
+      var g = famGeoDoCache(l.v, l.f, null, false);
+      if (!g) { g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l.v, 3)); g.setIndex(l.f); g.computeVertexNormals(); famGeoGuardar(l.v, l.f, null, false, g); }
+      geos.push(g);
     });
     m.userData.famPremium = true; m.userData.famLod = geos; m.userData.famLodNivel = 0;
     famLod.lista.push(m);
@@ -21741,6 +21814,8 @@ window.BIM = {
   estiloVisual: function (modo) { return (S && S._estiloVisual) ? S._estiloVisual(modo) : Promise.resolve(null); },
   estiloLuz: function (o) { return (S && S._estLuz) ? S._estLuz(o) : false; },
   estiloVisualEstado: function () { return (S && S._estEstado) ? S._estEstado() : null; },
+  /* só o modo (30/11/2026): quem pergunta a CADA QUADRO usa este — o estado completo monta o resumo das texturas varrendo as peças */
+  estiloVisualModo: function () { return (S && S._estModo) ? S._estModo() : null; },
   /* refaz a textura de cada peça depois de uma TROCA gravada (BimEstilo.trocar) */
   estiloRedecidir: function () { return (S && S._estRedecidir) ? S._estRedecidir() : 0; },
   materialDaPeca: function (uid) { return (S && S._estMaterialDaPeca) ? S._estMaterialDaPeca(uid) : null; },

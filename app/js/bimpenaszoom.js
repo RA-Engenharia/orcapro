@@ -113,13 +113,23 @@
 
     /* 1) LINHAS */
     var els = svg.querySelectorAll('[vector-effect="non-scaling-stroke"]'), i, el, b, mm, base;
+    /* 30/11/2026 (o zoom suave chama isto a cada quadro): o que o elemento traz (classe, pena) é lido UMA vez e guardado nele;
+       a largura só é escrita quando muda — antes eram 3 leituras de atributo + 1 escrita de estilo por linha, por quadro. */
+    var d, w;
     for (i = 0; i < els.length; i++) {
-      el = els[i];
-      if (PULAR.test(el.getAttribute("class") || "")) continue;
-      b = el.getAttribute("data-pz0");
-      if (b === null) { b = el.getAttribute("stroke-width"); if (b === null) continue; el.setAttribute("data-pz0", b); }
-      base = parseFloat(b); mm = parseFloat(el.getAttribute("data-mm"));
-      el.style.strokeWidth = larguraPx(base, mm > 0 ? mm : 0, pxMm) + "px";
+      el = els[i]; d = el._pz;
+      if (d === undefined) {
+        d = null;
+        if (!PULAR.test(el.getAttribute("class") || "")) {
+          b = el.getAttribute("data-pz0");
+          if (b === null) { b = el.getAttribute("stroke-width"); if (b !== null) el.setAttribute("data-pz0", b); }
+          if (b !== null) { base = parseFloat(b); mm = parseFloat(el.getAttribute("data-mm")); d = { b: base, mm: mm > 0 ? mm : 0 }; }
+        }
+        el._pz = d;
+      }
+      if (!d) continue;
+      w = larguraPx(d.b, d.mm, pxMm) + "px";
+      if (el._pzW !== w) { el._pzW = w; el.style.strokeWidth = w; }
     }
 
     /* 2) HACHURA: passo (largura do padrão) em px */
@@ -151,8 +161,9 @@
       }
       h0 = parseFloat(h0); if (!(h0 > 0)) continue;
       r = texto(h0 * scr, t.getAttribute("class"));
-      t.style.display = r.visivel ? "" : "none";
-      t.style.opacity = r.visivel && r.opacidade < 1 ? String(r.opacidade) : "";
+      var ds = r.visivel ? "" : "none", op = r.visivel && r.opacidade < 1 ? String(r.opacidade) : "";
+      if (t._pzD !== ds) { t._pzD = ds; t.style.display = ds; }   /* só escreve o que mudou (o zoom chama isto a cada quadro) */
+      if (t._pzO !== op) { t._pzO = op; t.style.opacity = op; }
     }
     return true;
   }

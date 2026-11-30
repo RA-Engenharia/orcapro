@@ -21,7 +21,9 @@
 
   var ZS = {
     /* o tempo para andar ~63% do que falta (≈ 3·TAU para assentar): curto o bastante para não parecer atrasado */
-    TAU_MS: 85,
+    /* 30/11/2026: era 85 ms — um dente levava ~330 ms para assentar e o Rogério sentiu "fluido, só que dá um delay" (o zoom
+       seguia andando depois que a roda parava). Com 45 ms o mesmo dente assenta em ~190 ms e ainda se espalha por vários quadros. */
+    TAU_MS: 45,
     /* abaixo disto (em log do fator = 0,15% de zoom / em metro = 1,5 mm) o resto entra todo: o movimento termina e o quadro para (o rabo invisível da curva não fica desenhando) */
     EPS: 1.5e-3,
     /* teto de um evento: o "page down" da roda ou um evento gigante não atravessa o modelo num tranco */
@@ -79,7 +81,10 @@
   Animador.prototype.passo = function () {
     if (!this.movs.length) { this._ult = null; return 0; }
     var agora = this.o.agora ? this.o.agora() : Date.now();
-    var dt = this._ult == null ? 16 : Math.max(1, Math.min(64, agora - this._ult));   /* aba escondida / tranco: no máximo 64 ms por quadro */
+    /* já andou NESTE quadro (o 3D chama o passo de dentro do desenho, antes dele; o quadro do próprio animador chega logo depois):
+       não anda de novo — só fica de prontidão para o próximo */
+    if (this._ult != null && agora - this._ult < 2) { this._agendar(); return 0; }
+    var dt =this._ult == null ? 16 : Math.max(1, Math.min(64, agora - this._ult));   /* aba escondida / tranco: no máximo 64 ms por quadro */
     this._ult = agora;
     var k = 1 - Math.exp(-dt / ZS.TAU_MS), eps = ZS.EPS, vivos = [], n = 0;
     for (var i = 0; i < this.movs.length; i++) {

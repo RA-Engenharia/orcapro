@@ -701,6 +701,20 @@ S._emDiaNoClique = function () { try { scene.updateMatrixWorld(); camera.updateM
 try { window.addEventListener('pointerdown', S._emDiaNoClique, { capture: true, passive: true }); } catch (_) {}
 S._desmarcarAtividade = function () { EVS_ATIV.forEach(function (ev) { try { window.removeEventListener(ev, S._marcarAtividade, { capture: true, passive: true }); } catch (_) {} }); try { window.removeEventListener('pointerdown', S._emDiaNoClique, { capture: true, passive: true }); } catch (_) {} };
 var _camSig = new Float64Array(12), _sigT = 0;
+var _vigiaUlt = {}, _vigiaOc = {};
+function navegando() {
+if (fly.on || S._xrWalk || S._xrActive) return false;
+var zs = S._zoomSuave && S._zoomSuave();
+return (performance.now() - (S._camMexeuEm || 0) < 150) || !!(zs && zs.ativo());
+}
+function vigiaPula(chave, msNav) {
+var ag = performance.now(), oc = !!S._principalOculta, lim = 0;
+if (_vigiaOc[chave] !== oc) { _vigiaOc[chave] = oc; _vigiaUlt[chave] = ag; return false; }
+if (oc) lim = 250; else if (navegando()) lim = msNav;
+if (lim && ag - (_vigiaUlt[chave] || 0) < lim) return true;
+_vigiaUlt[chave] = ag; return false;
+}
+S._vigiaPula = vigiaPula;
 function cameraMexeu() {
 var p = camera.position, q = camera.quaternion, t = orbit.target, m = false;
 var v = [p.x, p.y, p.z, q.x, q.y, q.z, q.w, t.x, t.y, t.z, camera.zoom || 1, camera.fov || 0];
@@ -751,6 +765,7 @@ S._ultDesenho = agora; S._ultAtivo = ativo; S._nDesenhos = (S._nDesenhos || 0) +
 return ok;
 }
 function renderFrame(dt, forcar) {
+var zsQ = S._zoomSuave && S._zoomSuave(); if (zsQ && zsQ.ativo() && !fly.on && !S._xrWalk) { try { zsQ.passo(); } catch (_) {} }
 if (S._xrWalk) S._xrWalk(dt);
 else if (fly.on) flyStep(dt); else orbit.update();
 for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](dt); } catch (_) {} }
@@ -4537,10 +4552,11 @@ else if (Math.abs(porMat[base] - op) > 0.001) misto = true;
 }
 return { sig: sig, misto: misto };
 }
-function sincronizarAgregado() {
+function sincronizarAgregado(soPosicao) {
 if (!AGREG.on || !S || !S.modelos) return;
 for (var i = 0; i < S.modelos.length; i++) {
 var mo = S.modelos[i];
+if (soPosicao) { var ag0 = mo._agreg; if (ag0) { ag0.grupo.position.copy(modelRoot.position); ag0.grupo.quaternion.copy(modelRoot.quaternion); ag0.grupo.scale.copy(modelRoot.scale); ag0.grupo.visible = modelRoot.visible !== false && mo.grupo.visible !== false; } continue; }
 var est = _lerEstadoDoModelo(mo);
 if (est.misto) {
 if (mo._agreg) { desagregarModelo(mo); mo._agregSuspenso = 1; }
@@ -5078,7 +5094,7 @@ return { x: t.x, y: t.y, atras: !!t.atras, centro: [c.x, c.y, c.z], min: [bb.min
 };
 S._texVestir = function (mat) { if (TEXR.on) texVestir(mat); };
 S._texAuto = texAuto; S._texEscolher = texEscolher; S._texEstado = texEstado; S._texLiberar = texLiberar; S._texAplicar = texAplicar; S._texGravarPref = texGravarPref;
-S._tickExtra.push(function () { sincronizarAgregado(); });
+S._tickExtra.push(function () { sincronizarAgregado(vigiaPula('agreg', 120)); });
 try { if (S._explodirUI && S._explodirUI.tick) { var ixEx = S._tickExtra.indexOf(S._explodirUI.tick); if (ixEx !== -1) { S._tickExtra.splice(ixEx, 1); S._tickExtra.push(S._explodirUI.tick); } } } catch (_) {}
 S._tickExtra.push(function () { if (S._cristalTickEscala) S._cristalTickEscala(); });
 var EST = { modo: 'sombreado', fixo: false, ar: {}, luz: null, real: null, mat: null, ultimo: null, cont: false, matCont: null, contIdx: {} };
@@ -5339,6 +5355,10 @@ var sc2 = dir.shadow.camera; sc2.left = s.cam[0]; sc2.right = s.cam[1]; sc2.top 
 }
 }
 S._tickExtra.push(function () {
+if ((EST.luz || EST.cont || EST.real) && vigiaPula('estilo', 120)) {
+Object.keys(EST.ar).forEach(function (k) { var e = EST.ar[k]; if (e && e.grupo) { e.grupo.position.copy(modelRoot.position); e.grupo.quaternion.copy(modelRoot.quaternion); e.grupo.scale.copy(modelRoot.scale); } });
+return;
+}
 if (EST.luz) { estArestasSync(); estPolyBuckets(true); }
 else if (EST.cont) estContornoTick();
 if (EST.real) {
@@ -5469,7 +5489,7 @@ materiais: nomes.map(function (nm) { var c = B.casar(nm), k = B.chaveMaterial(nm
 textura: t ? (t.slug || ('#' + t.classe)) : '', nomeTextura: t ? B.nomeDe(t.slug || ('#' + t.classe)) : '', fonte: t ? t.fonte : '', termo: t ? (t.termo || '') : ''
 };
 }
-S._estiloVisual = estiloVisual; S._estEstado = estEstado; S._estRedecidir = estRedecidir; S._estMaterialDaPeca = estMaterialDaPeca; S._estPrevia = estPrevia;
+S._estiloVisual = estiloVisual; S._estEstado = estEstado; S._estModo = function () { return { modo: EST.modo, realista: !!EST.real }; }; S._estRedecidir = estRedecidir; S._estMaterialDaPeca = estMaterialDaPeca; S._estPrevia = estPrevia;
 function ferramentaClique() { return medir.on || area.on || ang.on || ctec.ativo || cota.on || (S.edit && S.edit.on); }
 var toolFechou = null, _upAtual = null;
 function marcarFechamento() { toolFechou = _upAtual ? { x: _upAtual.x, y: _upAtual.y, t: performance.now() } : { x: -1e9, y: -1e9, t: performance.now() }; }
@@ -8501,6 +8521,8 @@ var pa = geo.attributes && geo.attributes.position, na = geo.attributes && geo.a
 if (!pa || !pa.array) return geo.uuid;
 var ver = pa.version + '.' + (na ? na.version : -1) + '.' + (ix ? ix.version : -1), u = geo.userData || (geo.userData = {});
 if (u._digital && u._digitalVer === ver) return u._digital;
+var fe = famGeoEnt ? famGeoEnt.get(geo) : null;
+if (fe && fe.dig && fe.digVer === ver && fe.pos === pa.array && fe.nrm === (na ? na.array : null) && fe.idx === (ix ? ix.array : null)) { u._digital = fe.dig; u._digitalVer = ver; return fe.dig; }
 var h1 = -2128831035, h2 = -1640531527;
 function mix(a) {
 if (!a) { h1 = Math.imul(h1 ^ 7, 16777619); return; }
@@ -8510,6 +8532,7 @@ h1 = Math.imul(h1 ^ n, 16777619);
 }
 mix(pa.array); mix(na ? na.array : null); mix(ix ? ix.array : null);
 u._digital = 'd' + pa.array.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36); u._digitalVer = ver;
+if (fe && fe.pos === pa.array && fe.nrm === (na ? na.array : null) && fe.idx === (ix ? ix.array : null)) { fe.dig = u._digital; fe.digVer = ver; }
 return u._digital;
 }
 function instForaDaArq(ud) { return !!(ud && (ud.instUnif || ud.instPapel)); }
@@ -10695,6 +10718,30 @@ loucas: 'IFCSANITARYTERMINAL', equipamento: 'IFCFLOWSTORAGEDEVICE', estrutural: 
 parede: 'IFCWALL', laje: 'IFCSLAB', piso: 'IFCCOVERING',
 acessorio_tubo: 'IFCVALVE', dispositivo_eletrico: 'IFCOUTLET', luminaria: 'IFCLIGHTFIXTURE', equipamento_eletrico: 'IFCELECTRICDISTRIBUTIONBOARD',
 conexao_tubo: 'IFCPIPEFITTING', conexao_duto: 'IFCDUCTFITTING', conexao_eletroduto: 'IFCCABLECARRIERFITTING' };
+var famGeoCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null, famGeoEnt = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+S._famGeoStat = { acertos: 0, faltas: 0, desligado: false };
+function famGeoDoCache(v, f, uv, naoIdx) {
+if (!famGeoCache || S._famGeoStat.desligado || !v || typeof v !== 'object') return null;
+var l = famGeoCache.get(v), e = null;
+if (l) for (var i = 0; i < l.length; i++) if (l[i].f === f && l[i].uvIn === uv && l[i].naoIdx === naoIdx) { e = l[i]; break; }
+if (!e) { S._famGeoStat.faltas++; return null; }
+S._famGeoStat.acertos++;
+var g = new THREE.BufferGeometry();
+g.setAttribute('position', new THREE.BufferAttribute(e.pos, 3));
+if (e.nrm) g.setAttribute('normal', new THREE.BufferAttribute(e.nrm, 3));
+if (e.uv) g.setAttribute('uv', new THREE.BufferAttribute(e.uv, 2));
+if (e.idx) g.setIndex(new THREE.BufferAttribute(e.idx, 1));
+if (famGeoEnt) famGeoEnt.set(g, e);
+return g;
+}
+function famGeoGuardar(v, f, uv, naoIdx, g) {
+if (!famGeoCache || !v || typeof v !== 'object' || !g || !g.attributes.position) return;
+var e = { f: f, uvIn: uv, naoIdx: naoIdx, pos: g.attributes.position.array, nrm: g.attributes.normal ? g.attributes.normal.array : null,
+uv: g.attributes.uv ? g.attributes.uv.array : null, idx: g.index ? g.index.array : null, dig: null, digVer: null };
+var l = famGeoCache.get(v); if (!l) { l = []; famGeoCache.set(v, l); }
+if (l.length > 6) l.shift();
+l.push(e); if (famGeoEnt) famGeoEnt.set(g, e);
+}
 function famMalhas(av, inst, matSobre) {
 var inclRad = inst && inst.inst && isFinite(Number(inst.inst.Inclinacao_rad)) ? Number(inst.inst.Inclinacao_rad) : 0;
 var out = [], M = new THREE.Matrix4().compose(new THREE.Vector3(inst.x, inst.y, inst.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(inclRad, inst.rotY || 0, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
@@ -10703,10 +10750,15 @@ var g = null, m, matProprio = null;
 try {
 if (s.forma === 'caixa') { g = new THREE.BoxGeometry(s.dx, s.dy, s.dz); m = new THREE.Mesh(g); m.position.set(s.x, s.y + s.dy / 2, s.z); m.rotation.y = (s.rot || 0) * Math.PI / 180; }
 else if (s.forma === 'malha') {
+var comUv = !!(s.marca && s.uv && s.uv.length === s.v.length / 3 * 2), naoIdx = !s.suave && s.f.length < 600000;
+g = famGeoDoCache(s.v, s.f, comUv ? s.uv : null, naoIdx);
+if (!g) {
 g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(s.v, 3)); g.setIndex(s.f);
-if (s.marca && s.uv && s.uv.length === s.v.length / 3 * 2) g.setAttribute('uv', new THREE.Float32BufferAttribute(s.uv, 2));
-if (!s.suave && s.f.length < 600000) g = g.toNonIndexed();
-g.computeVertexNormals(); m = new THREE.Mesh(g); m.position.set(s.x || 0, s.y || 0, s.z || 0);
+if (comUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(s.uv, 2));
+if (naoIdx) g = g.toNonIndexed();
+g.computeVertexNormals(); famGeoGuardar(s.v, s.f, comUv ? s.uv : null, naoIdx, g);
+}
+m = new THREE.Mesh(g); m.position.set(s.x || 0, s.y || 0, s.z || 0);
 if (s.origemForma === 'gerada') famLodRegistrar(m, s);
 if (!matSobre && (s.cor || s.transparencia)) matProprio = famMatCor(s.material, s.cor, s.transparencia);
 if (!matSobre && s.marca) matProprio = famMatMarca(s.marca);
@@ -10827,7 +10879,9 @@ function famLodRegistrar(m, s) {
 var geos = [m.geometry];
 (s.lod || []).forEach(function (l) {
 if (!l || !l.f || !l.f.length) { geos.push(m.geometry); return; }
-var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l.v, 3)); g.setIndex(l.f); g.computeVertexNormals(); geos.push(g);
+var g = famGeoDoCache(l.v, l.f, null, false);
+if (!g) { g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l.v, 3)); g.setIndex(l.f); g.computeVertexNormals(); famGeoGuardar(l.v, l.f, null, false, g); }
+geos.push(g);
 });
 m.userData.famPremium = true; m.userData.famLod = geos; m.userData.famLodNivel = 0;
 famLod.lista.push(m);
@@ -16611,6 +16665,7 @@ return (S && S._texEscolher) ? S._texEscolher(!!on) : Promise.resolve({ on: fals
 estiloVisual: function (modo) { return (S && S._estiloVisual) ? S._estiloVisual(modo) : Promise.resolve(null); },
 estiloLuz: function (o) { return (S && S._estLuz) ? S._estLuz(o) : false; },
 estiloVisualEstado: function () { return (S && S._estEstado) ? S._estEstado() : null; },
+estiloVisualModo: function () { return (S && S._estModo) ? S._estModo() : null; },
 estiloRedecidir: function () { return (S && S._estRedecidir) ? S._estRedecidir() : 0; },
 materialDaPeca: function (uid) { return (S && S._estMaterialDaPeca) ? S._estMaterialDaPeca(uid) : null; },
 materiaisEstado: function () { return (S && S._texEstado) ? S._texEstado() : { on: false }; },
