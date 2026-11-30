@@ -16021,7 +16021,9 @@ arquivoRA: function (formato, modo) { return S && S._arquivoRA ? S._arquivoRA(fo
 _abrirQuickLook: function (modo) { if (!S || !S._abrirQuickLook) return null; S._abrirQuickLook(modo || 'real'); return new Promise(function (ok) { setTimeout(function () { ok(S._qlUltimo || null); }, 500); }); },
 selecionarEm: function (x, y) { if (S && S._selecionarEm) S._selecionarEm(x, y); },
 _selecionarUid: function (uid) { return !!(S && S._selecionarUid && S._selecionarUid(uid)); },
-_caixaMalha: function (uid) { var m = S && S.meshPorUid && S.meshPorUid[uid]; if (!m) return null; var bx = new THREE.Box3().setFromObject(m); return { min: [bx.min.x, bx.min.y, bx.min.z], max: [bx.max.x, bx.max.y, bx.max.z] }; },
+_caixaMalha: function (uid, todas) { var m = S && S.meshPorUid && S.meshPorUid[uid]; if (!m) return null; var bx = new THREE.Box3().setFromObject(m);
+if (todas && m.userData && m.userData.mid === 'edit' && S.modelRoot) { var eid = m.userData.expressID; S.modelRoot.traverse(function (o) { if (o.isMesh && o !== m && o.userData && o.userData.mid === 'edit' && o.userData.expressID === eid) bx.expandByObject(o); }); }
+return { min: [bx.min.x, bx.min.y, bx.min.z], max: [bx.max.x, bx.max.y, bx.max.z] }; },
 selecionar: function (uids, modo) { return (S && S._selAplicar) ? S._selAplicar(uids || [], modo || 'trocar') : []; },
 selecao: function () { return { uids: (S && S._selAtual) ? S._selAtual() : [] }; },
 contornoEditar: function () { return !!(S && S._ctr && S._ctr.editar()); },

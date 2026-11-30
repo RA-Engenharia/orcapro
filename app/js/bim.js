@@ -20942,7 +20942,11 @@ window.BIM = {
   _abrirQuickLook: function (modo) { if (!S || !S._abrirQuickLook) return null; S._abrirQuickLook(modo || 'real'); return new Promise(function (ok) { setTimeout(function () { ok(S._qlUltimo || null); }, 500); }); },   // hook de teste: o caminho do toque na RA do iPhone (chave do arquivo, arquivoRA); devolve o que a geração gravou
   selecionarEm: function (x, y) { if (S && S._selecionarEm) S._selecionarEm(x, y); },
   _selecionarUid: function (uid) { return !!(S && S._selecionarUid && S._selecionarUid(uid)); }, // hook de teste
-  _caixaMalha: function (uid) { var m = S && S.meshPorUid && S.meshPorUid[uid]; if (!m) return null; var bx = new THREE.Box3().setFromObject(m); return { min: [bx.min.x, bx.min.y, bx.min.z], max: [bx.max.x, bx.max.y, bx.max.z] }; }, // hook de teste: a caixa da malha no 3D (o e2e do telhado que segue as paredes mede a malha, não só o estado)
+  _caixaMalha: function (uid, todas) { var m = S && S.meshPorUid && S.meshPorUid[uid]; if (!m) return null; var bx = new THREE.Box3().setFromObject(m);
+    /* todas = true (30/11/2026): a caixa de TODAS as malhas do elemento criado no OrçaPRO. Parede em camadas tem uma malha por
+       camada e o meshPorUid guarda só a primeira: na fachada ventilada era o porcelanato de 1 cm, e o print da seção saía de quina. */
+    if (todas && m.userData && m.userData.mid === 'edit' && S.modelRoot) { var eid = m.userData.expressID; S.modelRoot.traverse(function (o) { if (o.isMesh && o !== m && o.userData && o.userData.mid === 'edit' && o.userData.expressID === eid) bx.expandByObject(o); }); }
+    return { min: [bx.min.x, bx.min.y, bx.min.z], max: [bx.max.x, bx.max.y, bx.max.z] }; }, // hook de teste: a caixa da malha no 3D (o e2e do telhado que segue as paredes mede a malha, não só o estado)
   /* SELECIONAR (js/bimselecao.js): a seleção ÚNICA da tela (planta e 3D) — uids 'edit:e3' / '0:1234';
      modo 'trocar' | 'somar' | 'alternar'. Peça do editor vai para a seleção do desenho de precisão
      (alças, Delete, arrastar); a do IFC, para o realce de sempre. Propriedades mostram a primeira. */

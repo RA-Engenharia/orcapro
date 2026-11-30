@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.476",
+versao: "1.2.477",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -94612,11 +94612,23 @@ return { ligado: estado.ligado, resumo: r };
 ligado: function () { return estado.ligado; },
 redesenhar: function () { return desenhar(estado.ultimo); },
 resumo: function () { return estado.resumo; },
-_camera: function (pos, alvo) {
+_camera: function (pos, alvo, mundo) {
 var S = estado.api && estado.api.S; if (!S || !S.camera || !S.orbit) return false;
 var T = estado.api.THREE, P = new T.Vector3(pos[0], pos[1], pos[2]), A = new T.Vector3(alvo[0], alvo[1], alvo[2]);
-if (S.modelRoot) { S.modelRoot.updateMatrixWorld(true); P.applyMatrix4(S.modelRoot.matrixWorld); A.applyMatrix4(S.modelRoot.matrixWorld); }
+if (S.modelRoot && !mundo) { S.modelRoot.updateMatrixWorld(true); P.applyMatrix4(S.modelRoot.matrixWorld); A.applyMatrix4(S.modelRoot.matrixWorld); }
 S.camera.position.copy(P); S.orbit.target.copy(A); S.orbit.update(); lod(true); return true;
+},
+_naTela: function (min, max) {
+var S = estado.api && estado.api.S; if (!S || !S.camera) return null;
+var T = estado.api.THREE, r = { x0: 9, x1: -9, y0: 9, y1: -9, atras: 0 }, i, v;
+S.camera.updateMatrixWorld(true);
+for (i = 0; i < 8; i++) {
+v = new T.Vector3(i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]);
+if (v.clone().applyMatrix4(S.camera.matrixWorldInverse).z > 0) { r.atras++; continue; }
+v.project(S.camera);
+r.x0 = Math.min(r.x0, v.x); r.x1 = Math.max(r.x1, v.x); r.y0 = Math.min(r.y0, v.y); r.y1 = Math.max(r.y1, v.y);
+}
+return r;
 },
 paraDesenho: function (fn) {
 var trocas = [];

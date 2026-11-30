@@ -336,12 +336,29 @@
     ligado: function () { return estado.ligado; },
     redesenhar: function () { return desenhar(estado.ultimo); },
     resumo: function () { return estado.resumo; },
-    /* gancho de teste (e2e): põe a câmera num ponto olhando um alvo, e o nível de detalhe recalcula */
-    _camera: function (pos, alvo) {
+    /* gancho de teste (e2e): põe a câmera num ponto olhando um alvo, e o nível de detalhe recalcula.
+       pos/alvo em coordenadas do MODELO; mundo = true → já estão no MUNDO (as de BIM._caixaMalha e da caixa de corte).
+       30/11/2026: os prints do bloco de gesso e da fachada ventilada saíam vazios ou de quina porque o e2e passava a caixa
+       da malha (mundo) aqui e ela levava a transformação do modelo por cima. */
+    _camera: function (pos, alvo, mundo) {
       var S = estado.api && estado.api.S; if (!S || !S.camera || !S.orbit) return false;
       var T = estado.api.THREE, P = new T.Vector3(pos[0], pos[1], pos[2]), A = new T.Vector3(alvo[0], alvo[1], alvo[2]);
-      if (S.modelRoot) { S.modelRoot.updateMatrixWorld(true); P.applyMatrix4(S.modelRoot.matrixWorld); A.applyMatrix4(S.modelRoot.matrixWorld); }
+      if (S.modelRoot && !mundo) { S.modelRoot.updateMatrixWorld(true); P.applyMatrix4(S.modelRoot.matrixWorld); A.applyMatrix4(S.modelRoot.matrixWorld); }
       S.camera.position.copy(P); S.orbit.target.copy(A); S.orbit.update(); lod(true); return true;
+    },
+    /* gancho de teste (e2e): onde a caixa min/max (MUNDO) cai na tela — os 8 cantos projetados pela câmera atual, em
+       coordenadas de tela de -1 a 1 (x da esquerda para a direita, y de baixo para cima); atras = cantos atrás da câmera */
+    _naTela: function (min, max) {
+      var S = estado.api && estado.api.S; if (!S || !S.camera) return null;
+      var T = estado.api.THREE, r = { x0: 9, x1: -9, y0: 9, y1: -9, atras: 0 }, i, v;
+      S.camera.updateMatrixWorld(true);
+      for (i = 0; i < 8; i++) {
+        v = new T.Vector3(i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]);
+        if (v.clone().applyMatrix4(S.camera.matrixWorldInverse).z > 0) { r.atras++; continue; }
+        v.project(S.camera);
+        r.x0 = Math.min(r.x0, v.x); r.x1 = Math.max(r.x1, v.x); r.y0 = Math.min(r.y0, v.y); r.y1 = Math.max(r.y1, v.y);
+      }
+      return r;
     },
     /* ⚠ A VISTA 2D NÃO É O {3D} DE PERTO (26/10/2026, defeito da 1.2.182). O nível de detalhe acima troca a parede pelos
        blocos com a câmera a menos de TETO.distanciaDetalhe (18 m) — e troca ESCONDENDO a malha original (visible = false,
