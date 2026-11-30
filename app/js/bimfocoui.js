@@ -168,6 +168,8 @@
       var f = F(); if (!f) return true;
       var d = this.discDaVista(vistaId, "2d"); if (d == null || f.daVista(d) === "coordenacao") return true;
       var inf = this._info(uid); if (!inf) return true;
+      /* 30/11/2026: na vista hidrossanitária a família com ponto de água/esgoto (pia, cuba, equipamento) é clicável — a mesma regra do 3D (js/bim.js famComPontoHidro) */
+      if (f.daVista(d) === "hidrossanitario" && B() && B().famComPontoHidro && B().famComPontoHidro(uid)) return true;
       return !f.fundoNaVista(d, inf.tipo, inf.disc);
     },
     _info: function (uid) {

@@ -120255,7 +120255,7 @@ _ger: 0,
 _pre: {},
 _fila: null,
 ANTES_MAX: 3,
-QUIETO_FUNDO_MS: 6000,
+QUIETO_FUNDO_MS: 20000,
 mudou: function () { this._ger++; this._agendarFundo(); },
 sujar: function (id) { var c = this._cache[id]; if (c) c.sujo = true; this.mudou(); },
 _filaObj: function () {
@@ -252517,6 +252517,7 @@ selecionavelNaVista: function (vistaId, uid) {
 var f = F(); if (!f) return true;
 var d = this.discDaVista(vistaId, "2d"); if (d == null || f.daVista(d) === "coordenacao") return true;
 var inf = this._info(uid); if (!inf) return true;
+if (f.daVista(d) === "hidrossanitario" && B() && B().famComPontoHidro && B().famComPontoHidro(uid)) return true;
 return !f.fundoNaVista(d, inf.tipo, inf.disc);
 },
 _info: function (uid) {

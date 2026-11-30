@@ -542,8 +542,10 @@
     _pre: {},
     _fila: null,
     ANTES_MAX: 3,
-    /* FLUIDEZ (29/11/2026): a vista ESCONDIDA (refazer / de antemão) só com a pessoa parada há 6 s — ver Fila.pedir (js/bimfluidez.js) */
-    QUIETO_FUNDO_MS: 6000,
+    /* FLUIDEZ (29/11/2026): a vista ESCONDIDA (refazer / de antemão) só com a pessoa parada — ver Fila.pedir (js/bimfluidez.js). 30/11/2026: 6 s → 20 s.
+       Na Casa 487 cada edição deixava DOIS cortes escondidos para refazer (0,16 + 0,39 s) e, na pausa de pensar, o clique seguinte caía no meio deles
+       ("está ficando muito pesado"). A vista escondida se refaz ao aparecer (montar), como sempre; o de antemão só na pausa longa */
+    QUIETO_FUNDO_MS: 20000,
     /* o modelo mudou (alguém vai refazer as vistas): o desenho de antemão deixa de valer e a fila é chamada */
     mudou: function () { this._ger++; this._agendarFundo(); },
     /* a vista escondida que precisa ser refeita (js/bimambienteui.js, js/bimp10ui.js) */

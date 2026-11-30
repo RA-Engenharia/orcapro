@@ -14399,6 +14399,7 @@ var INST_FUNDO = /^IFC(WALL|SLAB|COVERING|ROOF|BEAM|COLUMN|FOOTING|PILE|STAIR|RA
 var DISC_INST = /^(hidraulica|eletrica|mecanica)$/;
 function instVistaFundo(m) {
 var ud = m && m.userData; if (!ud) return false;
+if (ud.mid === 'edit' && ud.expressID != null && famComPontoHidro()[String(ud.expressID)]) return false;
 if (ud.mid != null && ud.mid !== 'edit') { var moF = modeloDe(ud.mid); if (moF && !moF.sintetico && !moF.editor && !DISC_INST.test(String(moF.disciplina || ''))) return true; }
 var t = String(ud.tipo || '').toUpperCase(); return !!t && INST_FUNDO.test(t);
 }
@@ -14609,11 +14610,26 @@ try { window.dispatchEvent(new CustomEvent('bim:modelos', { detail: { cores: cat
 };
 var FOCO = { on: false, ver: 0, est: null, dIdx: {}, esc: [], sig: '', mats: {}, gh: null, refeito: false };
 function focoMotor() { return window.BimFoco || null; }
+var SIS_PONTO_HIDRO = { agua_fria: 1, agua_quente: 1, esgoto: 1, pluvial: 1, ventilacao: 1, gas: 1, reuso: 1 };
+var _famHidro = { k: null, ids: {} };
+function famComPontoHidro() {
+try {
+var est = S && S.edit ? (S.edit.estado || null) : null; if (!est || !window.BimInst || !BimInst.conectoresDoEstado || !S._famAval) return {};
+var fams = est.familias || [], k = fams.length + '|' + (S.edit.ops ? S.edit.ops.length : 0) + '|' + (fams.length ? fams[fams.length - 1].id : '');
+if (_famHidro.k === k) return _famHidro.ids;
+var ids = {};
+BimInst.conectoresDoEstado(est, S._famAval).forEach(function (c) { if (c && c.famInst != null && SIS_PONTO_HIDRO[c.sistema]) ids[String(c.famInst)] = 1; });
+_famHidro = { k: k, ids: ids };
+return ids;
+} catch (_) { return {}; }
+}
+S._famComPontoHidro = function (uid) { var m = /^edit:(.+)$/.exec(String(uid || '')); return !!(m && famComPontoHidro()[m[1]]); };
 function focoSig() { var r = ''; for (var i = 0; i < S.modelos.length; i++) r += S.modelos[i].mid + ':' + S.modelos[i].grupo.id + ':' + S.modelos[i].grupo.children.length + ','; return r; }
 function focoDe(m) {
 var u = m.userData, F = focoMotor(); if (!F || !FOCO.est) return null;
 if (u._fVer === FOCO.ver && u._fR) return u._fR;
 var r = F.avaliar(u.tipo, FOCO.dIdx[u.mid + ':' + u.expressID], FOCO.est);
+if (r && r.fundo && !r.oculto && FOCO.hidroFams && u.mid === 'edit' && FOCO.hidroFams[String(u.expressID)]) { var r2 = {}; for (var kr in r) r2[kr] = r[kr]; r2.fundo = false; r2.selecionavel = true; r2.op = 1; r = r2; }
 u._fVer = FOCO.ver; u._fR = r;
 return r;
 }
@@ -14700,12 +14716,15 @@ return FOCO_ELE.o;
 }
 return sisMat(ks, 1);
 }
-function focoAplicar() {
+S._focoStat = { n: 0, ms: 0, max: 0 };
+function focoAplicar() { var t0F = performance.now(); try { return focoAplicar0(); } finally { var dF = performance.now() - t0F; S._focoStat.n++; S._focoStat.ms += dF; if (dF > S._focoStat.max) S._focoStat.max = dF; } }
+function focoAplicar0() {
 var F = focoMotor(); if (!F) return false;
 var est = F.get();
 FOCO.est = est; FOCO.on = F.ativo(est); FOCO.ver = est.versao; FOCO.sig = focoSig();
 FOCO.dIdx = {};
 S.modelos.forEach(function (mo) { (mo.elementos || []).forEach(function (e) { if (e.disciplina) FOCO.dIdx[(e.uid != null ? e.uid : mo.mid + ':' + e.id)] = e.disciplina; }); });
+FOCO.hidroFams = FOCO.on && est.disc === 'hidrossanitario' ? famComPontoHidro() : null;
 var lista = [], fant = [];
 if (FOCO.on && (est.disc === 'hidrossanitario' || est.disc === 'eletrica') && est.esmaecer) { try { construirSisIdx(); } catch (_) {} }
 todasMalhas(function (m) {
@@ -16238,6 +16257,7 @@ S.camera.position.copy(P); S.orbit.target.copy(A2); S.orbit.update(); return tru
 },
 _corMalha: function (id) { var m = S && S.meshPorUid['edit:' + id]; return m && m.material && m.material.color ? m.material.color.getHexString() : null; },
 _corMaterialFam: function (nome) { return (S && S._famCorDefinida) ? S._famCorDefinida(nome) : false; },
+famComPontoHidro: function (uid) { return !!(S && S._famComPontoHidro && S._famComPontoHidro(uid)); },
 familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
 luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },
 familiaCategoria: function (famId) { return (S && S._famCat) ? S._famCat(famId) : null; },
