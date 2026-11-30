@@ -2022,7 +2022,13 @@
            entrava no tê e a ponta da ventilação não entrava em bolsa nenhuma. O tê sobe isso; na junção 45° o comprimento no eixo da
            derivação (subida × √2). Sem o perfil medido: como antes */
         var HGg = dep("HidGeo", "./biminstgeo.js"), dnV0 = r * 2 * 1000;
-        var hGeoTe = HGg && HGg.facesNo ? (function () { var a = HGg.facesNo({ tipo: "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: [1, 0, 0], passante: true, dn: c.dnEs }, { d: [0, 1, 0], chega: false, dn: dnV0 }])[1], b = HGg.facesNo({ tipo: "joelho90", material: "pvc_esgoto", dn: dnV0 }, [{ d: [0, -1, 0], chega: true, dn: dnV0 }, { d: [1, 0, 0], chega: false, dn: dnV0 }])[0]; return a != null && b != null ? a + b : null; })() : null;
+        /* A DERIVAÇÃO DE REDUÇÃO É JUNÇÃO (30/11/2026; regra do Rogério de 17/11/2026, js/biminst.js: "tê de redução proibido no esgoto" — a derivação de DN menor que a
+           linha é a JUNÇÃO DE REDUÇÃO 45° do catálogo): a ventilação DN 50 que sai do ramal DN 75/100 nasce numa junção, não num tê. O planejador contava o TÊ (face 9,5 cm)
+           e a rede montava a junção (13,1 cm): na CASA-COMPLETA a subida de 17 cm "cabia" aqui e o auditor reprovava (VENT_CONEXOES_SOBREPOSTAS, 20,2 cm). Com a redução, o
+           caminho é o da peça real — junção 45° + joelho 45° de volta ao deitado — e o encaixe mede as faces da junção. A ROTA fica a de sempre (a subida no lugar do tê; trocar pelo caminho da junção 45° movia a coluna e a ventilação
+           DN 40 do mictório corria 1,85 m aparente): só a ALTURA e o encaixe passam a contar a peça real — o que faltar, o aprofundar do ramal resolve */
+        var BIr = BI(), reduzJ = num(c.dnEs, 0) > dnV0 + 0.5 && !!(BIr && BIr.conexaoNoCatalogo && BIr.conexaoNoCatalogo("pvc_esgoto", "juncao_reducao", String(num(c.dnEs, 0)) + "x" + String(Math.round(dnV0))));   // hid:ok meio mm: DN diferente
+        var hGeoTe = HGg && HGg.facesNo ? (function () { var a = HGg.facesNo({ tipo: reduzJ ? "juncao" : "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: [1, 0, 0], passante: true, dn: c.dnEs }, { d: [0, 1, 0], chega: false, dn: dnV0 }])[1], b = HGg.facesNo({ tipo: "joelho90", material: "pvc_esgoto", dn: dnV0 }, [{ d: [0, -1, 0], chega: true, dn: dnV0 }, { d: [1, 0, 0], chega: false, dn: dnV0 }])[0]; return a != null && b != null ? a + b : null; })() : null;
         /* o ENCAIXE de cada trecho da subida entre as duas conexões dele (as peças medidas): face da peça do começo + face da do fim
            ≤ comprimento — o tê/junção do ramal (derivação), os joelhos (o tubo que chega entra na perna de bolsa; o que sai, na de luva;
            a tangência do ângulo real) e o tê da coluna de ventilação no fim. Devolve o quanto falta (m) no pior trecho (0 = encaixa) */
@@ -2044,7 +2050,7 @@
           var ANG_MIN = 1, ANG_45 = 67.5, fIni = [], fFim = [];   // hid:ok abaixo de 1° os trechos seguem retos (sem conexão); até 67,5° o joelho de 45°
           /* a peça do ramal (a MESMA conta do 3D: HidGeo.facesNo) — o ramal na horizontal pelo fluxo, a derivação na direção do 1º trecho */
           var fl = c.fluxo ? [c.fluxo.x, 0, c.fluxo.z] : [1, 0, 0];
-          fIni[0] = facesM({ tipo: j45 ? "juncao" : "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: fl, passante: true, dn: c.dnEs }, { d: D[0], chega: false, dn: dnV0 }])[1];
+          fIni[0] = facesM({ tipo: j45 || reduzJ ? "juncao" : "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: fl, passante: true, dn: c.dnEs }, { d: D[0], chega: false, dn: dnV0 }])[1];
           for (var i = 0; i + 1 < L.length; i++) {
             var g = ang(i); if (g <= ANG_MIN) { fFim[i] = 0; fIni[i + 1] = 0; continue; }
             /* o joelho antes do ÚLTIMO trecho sem coluna de destino (o terminal): o último trecho é a coluna, de DN que pode ser maior
@@ -2117,7 +2123,7 @@
             /* PRIORIDADE 21/10/2026 (encaixe): no ANDAR, o tê + o joelho que não cabem no rebaixo (o esgoto não pode descer: a laje) vão
                para a JUNÇÃO 45° + joelho 45° (4.3.16 b 2), subindo o que essas peças pedem — nunca peças sobrepostas no 3D. No térreo o
                ligar aprofunda o esgoto e o tê encaixa */
-            var forca45 = !terreo && Lh > EPS && hGeoTe != null && hJ45 != null && hGeoTe + MARGEM_ENCAIXE > hTopo + EPS && hTe >= hIdeal - EPS;
+            var forca45 = (!terreo && Lh > EPS && hGeoTe != null && hJ45 != null && hGeoTe + MARGEM_ENCAIXE > hTopo + EPS && hTe >= hIdeal - EPS);
             if (Lh > EPS && (hTe < hIdeal - EPS || forca45) && c.fluxo) {
               var alvoJ = forca45 ? Math.max(hIdeal, hJ45) : hIdeal;
               /* o joelho 45° volta ao horizontal NO PLANO da junção e o deitado corre Lc ao longo do ramal até o joelho que vira para a

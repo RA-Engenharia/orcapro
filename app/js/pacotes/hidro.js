@@ -10149,7 +10149,8 @@ function subida(c, r, yAte, alvo, rColuna) {
 var best = null, passoDes = null, passoP = geo(par, "passoParede"), nP = Math.round(geo(par, "deslizeParede") / passoP), nPmax = nP * 2;
 var hIdeal = raio(c.dnEs) + r + geo(par, "folga"), hMin = raio(c.dnEs);
 var HGg = dep("HidGeo", "./biminstgeo.js"), dnV0 = r * 2 * 1000;
-var hGeoTe = HGg && HGg.facesNo ? (function () { var a = HGg.facesNo({ tipo: "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: [1, 0, 0], passante: true, dn: c.dnEs }, { d: [0, 1, 0], chega: false, dn: dnV0 }])[1], b = HGg.facesNo({ tipo: "joelho90", material: "pvc_esgoto", dn: dnV0 }, [{ d: [0, -1, 0], chega: true, dn: dnV0 }, { d: [1, 0, 0], chega: false, dn: dnV0 }])[0]; return a != null && b != null ? a + b : null; })() : null;
+var BIr = BI(), reduzJ = num(c.dnEs, 0) > dnV0 + 0.5 && !!(BIr && BIr.conexaoNoCatalogo && BIr.conexaoNoCatalogo("pvc_esgoto", "juncao_reducao", String(num(c.dnEs, 0)) + "x" + String(Math.round(dnV0))));
+var hGeoTe = HGg && HGg.facesNo ? (function () { var a = HGg.facesNo({ tipo: reduzJ ? "juncao" : "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: [1, 0, 0], passante: true, dn: c.dnEs }, { d: [0, 1, 0], chega: false, dn: dnV0 }])[1], b = HGg.facesNo({ tipo: "joelho90", material: "pvc_esgoto", dn: dnV0 }, [{ d: [0, -1, 0], chega: true, dn: dnV0 }, { d: [1, 0, 0], chega: false, dn: dnV0 }])[0]; return a != null && b != null ? a + b : null; })() : null;
 var memoFaces = {}, ondeE = { i: 0 }, dnProxV = HRcomercial("ventilacao", dnV0 + 1);
 var LJdes = HGg && HGg.facesNo && dnProxV ? (function () { var a = HGg.facesNo({ tipo: "joelho90", material: "pvc_esgoto", dn: dnV0 }, [{ d: [0, -1, 0], chega: true, dn: dnV0 }, { d: [1, 0, 0], chega: false, dn: dnV0 }])[1], b = HGg.facesNo({ tipo: "joelho90", material: "pvc_esgoto", dn: dnProxV }, [{ d: [-1, 0, 0], chega: true, dn: dnProxV }, { d: [0, 1, 0], chega: false, dn: dnProxV }])[0]; return a != null && b != null ? a + b + MARGEM_ENCAIXE : null; })() : null;
 var LJ45 = HGg && HGg.facesNo ? (function () { var a = HGg.facesNo({ tipo: "joelho45", material: "pvc_esgoto", dn: dnV0 }, [{ d: [Math.SQRT1_2, -Math.SQRT1_2, 0], chega: true, dn: dnV0 }, { d: [-1, 0, 0], chega: false, dn: dnV0 }])[1], b = HGg.facesNo({ tipo: "joelho90", material: "pvc_esgoto", dn: dnV0 }, [{ d: [1, 0, 0], chega: true, dn: dnV0 }, { d: [0, 0, 1], chega: false, dn: dnV0 }])[0]; return a != null && b != null ? a + b + MARGEM_ENCAIXE : null; })() : null;
@@ -10164,7 +10165,7 @@ if (!L.length) return 0;
 function ang(i) { var a = D[i], b = D[i + 1], cs = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])); return Math.acos(cs) * 180 / Math.PI; }
 var ANG_MIN = 1, ANG_45 = 67.5, fIni = [], fFim = [];
 var fl = c.fluxo ? [c.fluxo.x, 0, c.fluxo.z] : [1, 0, 0];
-fIni[0] = facesM({ tipo: j45 ? "juncao" : "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: fl, passante: true, dn: c.dnEs }, { d: D[0], chega: false, dn: dnV0 }])[1];
+fIni[0] = facesM({ tipo: j45 || reduzJ ? "juncao" : "te", material: "pvc_esgoto", dn: c.dnEs }, [{ d: fl, passante: true, dn: c.dnEs }, { d: D[0], chega: false, dn: dnV0 }])[1];
 for (var i = 0; i + 1 < L.length; i++) {
 var g = ang(i); if (g <= ANG_MIN) { fFim[i] = 0; fIni[i + 1] = 0; continue; }
 var dnJ = !dnFim && i + 1 === L.length - 1 && dnProxV ? dnProxV : dnV0, fj0 = dnJ !== dnV0 ? facesM({ tipo: g <= ANG_45 ? "joelho45" : "joelho90", material: "pvc_esgoto", dn: dnJ }, [{ d: [-D[i][0], -D[i][1], -D[i][2]], chega: true, dn: dnJ }, { d: D[i + 1], chega: false, dn: dnJ }]) : null;
@@ -10207,7 +10208,7 @@ if (hTe2 >= hMin - EPS) { acT = acIni; hTe = hTe2; } else semIni = acIni > ac + 
 if (hTe < hMin - EPS) continue;
 var T = { x: c.P.x, y: chao4(c.P.y + hTe), z: c.P.z }, j45 = false, T2 = null;
 var Lc = 0;
-var forca45 = !terreo && Lh > EPS && hGeoTe != null && hJ45 != null && hGeoTe + MARGEM_ENCAIXE > hTopo + EPS && hTe >= hIdeal - EPS;
+var forca45 = (!terreo && Lh > EPS && hGeoTe != null && hJ45 != null && hGeoTe + MARGEM_ENCAIXE > hTopo + EPS && hTe >= hIdeal - EPS);
 if (Lh > EPS && (hTe < hIdeal - EPS || forca45) && c.fluxo) {
 var alvoJ = forca45 ? Math.max(hIdeal, hJ45) : hIdeal;
 Lc = LJ45 != null ? LJ45 : 0;
