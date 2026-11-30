@@ -544,7 +544,15 @@
       c.addEventListener("wheel", function (ev) {
         if (self._editor) return;
         ev.preventDefault();
-        self.zoomTela(id, ev.deltaY < 0 ? 1.2 : 1 / 1.2, ev.clientX, ev.clientY);
+        /* ZOOM SUAVE (29/11/2026, js/bimzoomsuave.js): o passo segue o giro e entra aos poucos (antes ×1,2 de uma vez por evento) */
+        var ZSf = global.BimZoomSuave, t0 = self._telas[id];
+        if (!ZSf || !t0) { self.zoomTela(id, ev.deltaY < 0 ? 1.2 : 1 / 1.2, ev.clientX, ev.clientY); return; }
+        if (!t0._zs) t0._zs = ZSf.animador({
+          agora: function () { return global.performance && performance.now ? performance.now() : Date.now(); },
+          quadro: function (fn) { return (global.requestAnimationFrame || function (g) { return setTimeout(g, 16); })(fn); },
+          aplicar: function (parte, m) { if (!self._telas[id]) { m.resto = 0; return; } self.zoomTela(id, Math.exp(parte), m.x, m.y); }
+        });
+        t0._zs.somar({ resto: -ZSf.logFator(ev, 1.2, c.clientHeight), x: ev.clientX, y: ev.clientY });
       }, { passive: false });
       c.addEventListener("click", function (ev) {
         var bt = ev.target && ev.target.closest ? ev.target.closest("[data-pv-acao]") : null; if (!bt) return;
@@ -556,6 +564,7 @@
         else if (q === "sair") self.desativarNaFolha(id);
       });
       c.addEventListener("pointerdown", function (ev) {
+        var tZ = self._telas[id]; if (tZ && tZ._zs) tZ._zs.concluir();   /* ZOOM SUAVE: o botão apertado assenta o zoom */
         /* editor de texto aberto: o clique fora só GRAVA o texto (não começa arraste com a folha prestes a repintar) */
         if (self._editor && !(ev.target && ev.target.closest && ev.target.closest(".pv-edit"))) { ev.preventDefault(); self._fecharEditor(); return; }
         if (ev.target && ev.target.closest && (ev.target.closest(".pv-barra") || ev.target.closest(".pv-menu") || ev.target.closest(".pv-edit"))) return;

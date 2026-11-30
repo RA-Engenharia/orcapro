@@ -119579,11 +119579,22 @@ v.addEventListener("wheel", function (ev) {
 var c = self._cache[id]; if (!c || !c.vb) return;
 ev.preventDefault();
 var p = self._ptSvg(id, ev); if (!p) return;
-var f = ev.deltaY > 0 ? 1.18 : 1 / 1.18, vb = c.vb;
-self._aplicarVb(id, { x: p[0] - (p[0] - vb.x) * f, y: p[1] - (p[1] - vb.y) * f, w: vb.w * f, h: vb.h * f });
+var ZSv = global.BimZoomSuave;
+if (!ZSv) { var f = ev.deltaY > 0 ? 1.18 : 1 / 1.18, vb = c.vb; self._aplicarVb(id, { x: p[0] - (p[0] - vb.x) * f, y: p[1] - (p[1] - vb.y) * f, w: vb.w * f, h: vb.h * f }); return; }
+if (!c._zs) c._zs = ZSv.animador({
+agora: function () { return global.performance && performance.now ? performance.now() : Date.now(); },
+quadro: function (fn) { return (global.requestAnimationFrame || function (g) { return setTimeout(g, 16); })(fn); },
+aplicar: function (parte, m) {
+var c2 = self._cache[id]; if (!c2 || !c2.vb) { m.resto = 0; return; }
+var g = Math.exp(parte), v = c2.vb, q = m.p;
+self._aplicarVb(id, { x: q[0] - (q[0] - v.x) * g, y: q[1] - (q[1] - v.y) * g, w: v.w * g, h: v.h * g });
+}
+});
+c._zs.somar({ resto: ZSv.logFator(ev, 1.18, v.clientHeight), p: p });
 }, { passive: false });
 v.addEventListener("pointerdown", function (ev) {
 var c = self._cache[id]; if (!c || !c.vb) return;
+if (c._zs) c._zs.concluir();
 if (self._pick && self._pick.id === id && ev.button === 0) { self._clicarPick(id, ev); return; }
 var A7 = global.BimAnot2DUI;
 if (A7 && A7.clique2d && ev.button === 0 && A7.clique2d(id, ev, self._ptSvg(id, ev))) return;
@@ -200252,6 +200263,74 @@ global.BimMouse = BimMouse;
 if (typeof module !== "undefined" && module.exports) module.exports = BimMouse;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimzoomsuave.js ==== */
+try {
+(function (global) {
+"use strict";
+var ZS = {
+TAU_MS: 85,
+EPS: 1.5e-3,
+MAX_PX: 300,
+px: function (ev, altPagina) {
+var d = +(ev && ev.deltaY) || 0, m = ev && ev.deltaMode;
+if (m === 1) d *= 33; else if (m === 2) d *= (+altPagina > 0 ? +altPagina : 400);
+return Math.max(-ZS.MAX_PX, Math.min(ZS.MAX_PX, d));
+},
+logFator: function (ev, passo100, altPagina) {
+var p = +passo100 > 1 ? +passo100 : 1.15;
+return ZS.px(ev, altPagina) * Math.log(p) / 100;
+},
+animador: function (o) { return new Animador(o || {}); }
+};
+function Animador(o) { this.o = o; this.movs = []; this._ag = false; this._ult = null; this.quadros = 0; }
+Animador.prototype.somar = function (mov) {
+if (!mov || !isFinite(mov.resto) || mov.resto === 0) return;
+this.movs.push(mov);
+this._agendar();
+};
+Animador.prototype.ativo = function () { return this.movs.length > 0; };
+Animador.prototype.falta = function (filtro) {
+var s = 0; this.movs.forEach(function (m) { if (!filtro || filtro(m)) s += m.resto; }); return s;
+};
+Animador.prototype.cancelar = function () { this.movs = []; this._ult = null; };
+Animador.prototype.concluir = function () {
+if (!this.movs.length) return 0;
+var ms = this.movs, n = 0; this.movs = []; this._ult = null;
+for (var i = 0; i < ms.length; i++) { var m = ms[i], r = m.resto; m.resto = 0; if (!r) continue; try { if (this.o.aplicar) this.o.aplicar(r, m); } catch (e) {} n++; }
+try { if (n && this.o.fim) this.o.fim(); } catch (eF) {}
+return n;
+};
+Animador.prototype._agendar = function () {
+if (this._ag || !this.movs.length) return;
+var self = this; this._ag = true;
+var q = this.o.quadro || function (fn) { return setTimeout(fn, 16); };
+q(function () { self._ag = false; self.passo(); });
+};
+Animador.prototype.passo = function () {
+if (!this.movs.length) { this._ult = null; return 0; }
+var agora = this.o.agora ? this.o.agora() : Date.now();
+var dt = this._ult == null ? 16 : Math.max(1, Math.min(64, agora - this._ult));
+this._ult = agora;
+var k = 1 - Math.exp(-dt / ZS.TAU_MS), eps = ZS.EPS, vivos = [], n = 0;
+for (var i = 0; i < this.movs.length; i++) {
+var m = this.movs[i], parte = Math.abs(m.resto) <= eps ? m.resto : m.resto * k;
+m.resto -= parte;
+if (Math.abs(m.resto) <= eps) { parte += m.resto; m.resto = 0; }
+try { if (this.o.aplicar) this.o.aplicar(parte, m); } catch (e) { m.resto = 0; }
+n++;
+if (m.resto !== 0) vivos.push(m);
+}
+this.movs = vivos;
+try { if (n && this.o.fim) this.o.fim(); } catch (eF) {}
+this.quadros++;
+if (this.movs.length) this._agendar(); else this._ult = null;
+return n;
+};
+ZS.Animador = Animador;
+global.BimZoomSuave = ZS;
+if (typeof module !== "undefined" && module.exports) module.exports = ZS;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimatalhos.js ==== */
 try {
 (function (global) {
@@ -208635,7 +208714,14 @@ if (v && p) self.posicionar(id, v, p.x, p.y);
 c.addEventListener("wheel", function (ev) {
 if (self._editor) return;
 ev.preventDefault();
-self.zoomTela(id, ev.deltaY < 0 ? 1.2 : 1 / 1.2, ev.clientX, ev.clientY);
+var ZSf = global.BimZoomSuave, t0 = self._telas[id];
+if (!ZSf || !t0) { self.zoomTela(id, ev.deltaY < 0 ? 1.2 : 1 / 1.2, ev.clientX, ev.clientY); return; }
+if (!t0._zs) t0._zs = ZSf.animador({
+agora: function () { return global.performance && performance.now ? performance.now() : Date.now(); },
+quadro: function (fn) { return (global.requestAnimationFrame || function (g) { return setTimeout(g, 16); })(fn); },
+aplicar: function (parte, m) { if (!self._telas[id]) { m.resto = 0; return; } self.zoomTela(id, Math.exp(parte), m.x, m.y); }
+});
+t0._zs.somar({ resto: -ZSf.logFator(ev, 1.2, c.clientHeight), x: ev.clientX, y: ev.clientY });
 }, { passive: false });
 c.addEventListener("click", function (ev) {
 var bt = ev.target && ev.target.closest ? ev.target.closest("[data-pv-acao]") : null; if (!bt) return;
@@ -208647,6 +208733,7 @@ else if (q === "ajustar") self.zoomAjustar(id);
 else if (q === "sair") self.desativarNaFolha(id);
 });
 c.addEventListener("pointerdown", function (ev) {
+var tZ = self._telas[id]; if (tZ && tZ._zs) tZ._zs.concluir();
 if (self._editor && !(ev.target && ev.target.closest && ev.target.closest(".pv-edit"))) { ev.preventDefault(); self._fecharEditor(); return; }
 if (ev.target && ev.target.closest && (ev.target.closest(".pv-barra") || ev.target.closest(".pv-menu") || ev.target.closest(".pv-edit"))) return;
 self._fecharMenu();

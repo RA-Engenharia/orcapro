@@ -1819,7 +1819,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
 
   // ---- navegação cinematográfica: tween suave de câmera (fly-to / enquadrar) ----
   var _cvT = null; // tween ativo
-  function cancelTween() { _cvT = null; } // trocar de modo (voo/planta/corte/caminhar/enquadrar) cancela o voo pendente — senão o tween sobrescreve a câmera do modo novo por ~0,55s (gate v1.1.89)
+  function cancelTween(manterZoom) { _cvT = null; if (!manterZoom && typeof _zsAnim !== 'undefined' && _zsAnim) _zsAnim.cancelar(); }   /* ZOOM SUAVE: outro movimento de câmera também joga fora o zoom pendente (a própria roda não) */ // trocar de modo (voo/planta/corte/caminhar/enquadrar) cancela o voo pendente — senão o tween sobrescreve a câmera do modo novo por ~0,55s (gate v1.1.89)
   S._cancelTween = cancelTween;
   function voarCam(destPos, destTgt, dur) {
     if (!destPos) return;
@@ -8023,13 +8023,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var P = pontoDoZoom(e.clientX, e.clientY);
     if (P && P.clone().sub(camera.position).dot(dirZ) <= 0) { _zMem = null; P = pontoDoZoom(e.clientX, e.clientY); if (P && P.clone().sub(camera.position).dot(dirZ) <= 0) P = null; }   /* já passou do ponto: acha o próximo à frente */
     if (!P) P = camera.position.clone().addScaledVector(dirZ, Math.max(camera.position.distanceTo(orbit.target), 1e-3));   /* nada à frente: segue pelo raio do cursor */
-    var f = e.deltaY > 0 ? 1.12 : 1 / 1.12, BMz = window.BimMouse;
+    /* ZOOM SUAVE (29/11/2026, js/bimzoomsuave.js): o fator segue o tamanho do giro (um dente comum = o ×1,12 de antes) e o passo
+       entra aos poucos nos quadros seguintes — antes era tudo de uma vez por evento ("vai pum, pum, pum"). A decisão (escala em
+       volta do ponto ou avanço que atravessa) é a mesma de antes, com a distância que o zoom ainda pendente vai deixar. */
+    var ZSz = window.BimZoomSuave, zA = ZSz ? zoomSuaveAnim() : null;
+    var f = ZSz ? Math.exp(ZSz.logFator(e, 1.12, rcz.height)) : (e.deltaY > 0 ? 1.12 : 1 / 1.12), BMz = window.BimMouse;
+    if (!(Math.abs(f - 1) > 1e-6)) return;
+    var dAlvoZ = camera.position.distanceTo(orbit.target) * (zA ? Math.exp(zA.falta(function (m) { return m.modo === 'escala'; })) : 1);
     /* 16/10/2026 (#56): sem o módulo novo, o jeito de sempre; com ele, o passo mínimo ATRAVESSA o ponto/alvo em vez de travar */
-    var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: camera.position.distanceTo(orbit.target), f: f, piso: BMz.pisoZoom(tamModelo()), minD: orbit.minDistance, maxD: orbit.maxDistance })
+    var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: dAlvoZ, f: f, piso: BMz.pisoZoom(tamModelo()) * (ZSz ? Math.min(1, Math.abs(Math.log(f)) / Math.log(1.12)) : 1), minD: orbit.minDistance, maxD: orbit.maxDistance })
       : (function () { var nd0 = camera.position.distanceTo(orbit.target) * f; return (nd0 < orbit.minDistance || nd0 > orbit.maxDistance) ? { modo: 'nada' } : { modo: 'escala', g: f }; })();
     if (pz.modo === 'nada') return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (S._cancelTween) S._cancelTween();
+    if (S._cancelTween) S._cancelTween(true);
+    if (zA) {
+      if (pz.modo === 'escala') zA.somar({ modo: 'escala', resto: Math.log(pz.g), P: P.clone() });
+      else zA.somar({ modo: 'avanca', resto: pz.avanco, dir: dirZ.clone() });
+      return;
+    }
     if (pz.modo === 'escala') {
       camera.position.sub(P).multiplyScalar(pz.g).add(P);
       orbit.target.sub(P).multiplyScalar(pz.g).add(P);
@@ -8039,6 +8050,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     }
     orbit.update();
   }, { capture: true, passive: false });
+  /* o animador do zoom suave do 3D: cada quadro anda um pedaço da escala (em volta do ponto do cursor) ou do avanço (pelo raio) */
+  var _zsAnim = null;
+  function zoomSuaveAnim() {
+    if (_zsAnim) return _zsAnim;
+    _zsAnim = window.BimZoomSuave.animador({
+      agora: function () { return performance.now(); },
+      quadro: function (fn) { return requestAnimationFrame(fn); },
+      aplicar: function (parte, m) {
+        if (!S || S !== Sm || !S.alive || fly.on) { m.resto = 0; return; }
+        if (m.modo === 'escala') { var g = Math.exp(parte); camera.position.sub(m.P).multiplyScalar(g).add(m.P); orbit.target.sub(m.P).multiplyScalar(g).add(m.P); }
+        else { camera.position.addScaledVector(m.dir, parte); orbit.target.addScaledVector(m.dir, parte); }
+      },
+      fim: function () { try { orbit.update(); } catch (_) {} }
+    });
+    return _zsAnim;
+  }
+  S._zoomSuave = function () { return _zsAnim; };   /* gancho de teste */
+  /* o botão do mouse apertado no 3D assenta o zoom pendente (o clique e o arraste partem da câmera que a pessoa está vendo) */
+  canvasEl.addEventListener('pointerdown', function () { if (_zsAnim) _zsAnim.concluir(); }, { capture: true, passive: true });
 
   // ============================================================
   // ▱ ÁREA (polígono) e ∠ ÂNGULO — mesmas garantias da trena: todo ponto

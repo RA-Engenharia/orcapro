@@ -1129,7 +1129,7 @@ try { if (window.BimSelecao && BimSelecao.mudou) BimSelecao.mudou(); } catch (_)
 }
 S._selecionarEm = selecionarEm;
 var _cvT = null;
-function cancelTween() { _cvT = null; }
+function cancelTween(manterZoom) { _cvT = null; if (!manterZoom && typeof _zsAnim !== 'undefined' && _zsAnim) _zsAnim.cancelar(); }
 S._cancelTween = cancelTween;
 function voarCam(destPos, destTgt, dur) {
 if (!destPos) return;
@@ -5990,12 +5990,20 @@ var dirZ = _rayZ.ray.direction.clone();
 var P = pontoDoZoom(e.clientX, e.clientY);
 if (P && P.clone().sub(camera.position).dot(dirZ) <= 0) { _zMem = null; P = pontoDoZoom(e.clientX, e.clientY); if (P && P.clone().sub(camera.position).dot(dirZ) <= 0) P = null; }
 if (!P) P = camera.position.clone().addScaledVector(dirZ, Math.max(camera.position.distanceTo(orbit.target), 1e-3));
-var f = e.deltaY > 0 ? 1.12 : 1 / 1.12, BMz = window.BimMouse;
-var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: camera.position.distanceTo(orbit.target), f: f, piso: BMz.pisoZoom(tamModelo()), minD: orbit.minDistance, maxD: orbit.maxDistance })
+var ZSz = window.BimZoomSuave, zA = ZSz ? zoomSuaveAnim() : null;
+var f = ZSz ? Math.exp(ZSz.logFator(e, 1.12, rcz.height)) : (e.deltaY > 0 ? 1.12 : 1 / 1.12), BMz = window.BimMouse;
+if (!(Math.abs(f - 1) > 1e-6)) return;
+var dAlvoZ = camera.position.distanceTo(orbit.target) * (zA ? Math.exp(zA.falta(function (m) { return m.modo === 'escala'; })) : 1);
+var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: dAlvoZ, f: f, piso: BMz.pisoZoom(tamModelo()) * (ZSz ? Math.min(1, Math.abs(Math.log(f)) / Math.log(1.12)) : 1), minD: orbit.minDistance, maxD: orbit.maxDistance })
 : (function () { var nd0 = camera.position.distanceTo(orbit.target) * f; return (nd0 < orbit.minDistance || nd0 > orbit.maxDistance) ? { modo: 'nada' } : { modo: 'escala', g: f }; })();
 if (pz.modo === 'nada') return;
 e.preventDefault(); e.stopImmediatePropagation();
-if (S._cancelTween) S._cancelTween();
+if (S._cancelTween) S._cancelTween(true);
+if (zA) {
+if (pz.modo === 'escala') zA.somar({ modo: 'escala', resto: Math.log(pz.g), P: P.clone() });
+else zA.somar({ modo: 'avanca', resto: pz.avanco, dir: dirZ.clone() });
+return;
+}
 if (pz.modo === 'escala') {
 camera.position.sub(P).multiplyScalar(pz.g).add(P);
 orbit.target.sub(P).multiplyScalar(pz.g).add(P);
@@ -6005,6 +6013,23 @@ camera.position.add(uz); orbit.target.add(uz);
 }
 orbit.update();
 }, { capture: true, passive: false });
+var _zsAnim = null;
+function zoomSuaveAnim() {
+if (_zsAnim) return _zsAnim;
+_zsAnim = window.BimZoomSuave.animador({
+agora: function () { return performance.now(); },
+quadro: function (fn) { return requestAnimationFrame(fn); },
+aplicar: function (parte, m) {
+if (!S || S !== Sm || !S.alive || fly.on) { m.resto = 0; return; }
+if (m.modo === 'escala') { var g = Math.exp(parte); camera.position.sub(m.P).multiplyScalar(g).add(m.P); orbit.target.sub(m.P).multiplyScalar(g).add(m.P); }
+else { camera.position.addScaledVector(m.dir, parte); orbit.target.addScaledVector(m.dir, parte); }
+},
+fim: function () { try { orbit.update(); } catch (_) {} }
+});
+return _zsAnim;
+}
+S._zoomSuave = function () { return _zsAnim; };
+canvasEl.addEventListener('pointerdown', function () { if (_zsAnim) _zsAnim.concluir(); }, { capture: true, passive: true });
 var area = { on: false, pts: [], tmp: [] };
 var ang = { on: false, pts: [], tmp: [] };
 S.area = area; S.ang = ang;

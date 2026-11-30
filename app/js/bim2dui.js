@@ -860,11 +860,24 @@
         var c = self._cache[id]; if (!c || !c.vb) return;
         ev.preventDefault();
         var p = self._ptSvg(id, ev); if (!p) return;
-        var f = ev.deltaY > 0 ? 1.18 : 1 / 1.18, vb = c.vb;
-        self._aplicarVb(id, { x: p[0] - (p[0] - vb.x) * f, y: p[1] - (p[1] - vb.y) * f, w: vb.w * f, h: vb.h * f });
+        /* ZOOM SUAVE (29/11/2026, js/bimzoomsuave.js): o passo segue o tamanho do giro e entra aos poucos nos quadros seguintes —
+           antes era ×1,18 de uma vez por evento ("vai pum, pum, pum"). Um dente comum (100 px) dá o mesmo ×1,18 de antes. */
+        var ZSv = global.BimZoomSuave;
+        if (!ZSv) { var f = ev.deltaY > 0 ? 1.18 : 1 / 1.18, vb = c.vb; self._aplicarVb(id, { x: p[0] - (p[0] - vb.x) * f, y: p[1] - (p[1] - vb.y) * f, w: vb.w * f, h: vb.h * f }); return; }
+        if (!c._zs) c._zs = ZSv.animador({
+          agora: function () { return global.performance && performance.now ? performance.now() : Date.now(); },
+          quadro: function (fn) { return (global.requestAnimationFrame || function (g) { return setTimeout(g, 16); })(fn); },
+          aplicar: function (parte, m) {
+            var c2 = self._cache[id]; if (!c2 || !c2.vb) { m.resto = 0; return; }
+            var g = Math.exp(parte), v = c2.vb, q = m.p;
+            self._aplicarVb(id, { x: q[0] - (q[0] - v.x) * g, y: q[1] - (q[1] - v.y) * g, w: v.w * g, h: v.h * g });
+          }
+        });
+        c._zs.somar({ resto: ZSv.logFator(ev, 1.18, v.clientHeight), p: p });
       }, { passive: false });
       v.addEventListener("pointerdown", function (ev) {
         var c = self._cache[id]; if (!c || !c.vb) return;
+        if (c._zs) c._zs.concluir();   /* ZOOM SUAVE: o botão apertado assenta o zoom (o ponto do clique é o que a pessoa vê) */
         if (self._pick && self._pick.id === id && ev.button === 0) { self._clicarPick(id, ev); return; }
         /* P7 (js/bimanot2dui.js): ferramenta de anotação armada, ou clique numa anotação (seleciona) */
         var A7 = global.BimAnot2DUI;
