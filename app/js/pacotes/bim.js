@@ -106040,6 +106040,21 @@ luvasQto.push({ id: "lb:" + t.id + ":" + m, tipo: "luva", sistema: t.sistema, ma
 return { trechos: trechos, pecas: pecas, conectores: conectores, conexoes: conexoes, ligacoes: ligacoes, pontasLivres: livres, continuacoes: continuacoes,
 conectoresLivres: semLigacao, conectoresMarcar: marcar, ligacoesPeca: ligPeca, avisos: avisosRede, acessorios: acessorios, nosRamos: nosRamos, juntas: juntas, luvasQto: luvasQto, extrasQto: extrasQto, pontosSemRosca: pontosSemRosca };
 }
+var REDE_MEMO = { chave: null, R: null, acertos: 0, faltas: 0, desligado: false };
+function redeChave(estado, versaoFam) {
+var inst = (estado && estado.instalacoes) || {};
+return String(versaoFam == null ? "" : versaoFam) + "" + JSON.stringify([inst.trechos || null, inst.pecas || null, inst.acessorios || null, (estado && estado.familias) || null]);
+}
+function redeDesenho(estado, avaliarFam, versaoFam) {
+var pub = (typeof BimInst !== "undefined" && BimInst && typeof BimInst.rede === "function") ? BimInst.rede : rede;
+if (REDE_MEMO.desligado || versaoFam == null) return pub(estado, avaliarFam);
+var ch = null; try { ch = redeChave(estado, versaoFam); } catch (eC) { ch = null; }
+if (ch != null && REDE_MEMO.R && REDE_MEMO.chave === ch) { REDE_MEMO.acertos++; return REDE_MEMO.R; }
+REDE_MEMO.faltas++;
+var R = pub(estado, avaliarFam);
+try { REDE_MEMO.chave = redeChave(estado, versaoFam); REDE_MEMO.R = R; } catch (eC2) { REDE_MEMO.chave = null; REDE_MEMO.R = null; }
+return R;
+}
 var JUNTAS = { luva: "Luva (padrão)", bolsa: "Bolsa do próprio tubo", invertida: "Luva invertida (contra o fluxo)", direta: "Ponta direto na bolsa da próxima peça (trecho curto)" };
 function juntasDaPonta(cxs, ramos, sistema, avisos) {
 var HG = dep("HidGeo", "./biminstgeo.js"), out = [];
@@ -106966,7 +106981,7 @@ SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, 
 COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
 conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
 normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
-conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
+conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
 ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
 quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
 ACESSORIOS: ACESSORIOS, ACESSORIO_DA_FAM: ACESSORIO_DA_FAM, DISPOSITIVOS: DISPOSITIVOS, BITOLA_REF: BITOLA_REF, TIPOS_VERIF: TIPOS_VERIF,
@@ -120707,7 +120722,7 @@ var b5 = B(), I5 = global.BimInst;
 if (I5 && b5 && b5.editarEstado) {
 var e5 = b5.editarEstado();
 if (e5 && e5.estado && e5.estado.instalacoes && (e5.estado.instalacoes.trechos.length || e5.estado.instalacoes.pecas.length || (e5.estado.instalacoes.referencias || []).length))
-out.inst = I5.planta(e5.estado, { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: I5.rede(e5.estado, b5.familiaAvaliar),
+out.inst = I5.planta(e5.estado, { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: (I5.redeDesenho && b5.familiaVersao) ? I5.redeDesenho(e5.estado, b5.familiaAvaliar, b5.familiaVersao()) : I5.rede(e5.estado, b5.familiaAvaliar),
 legenda: !!(global.BimInstUI && global.BimInstUI.legendaLigada && global.BimInstUI.legendaLigada()) });
 try {
 var M6x = this._p6(), ocS = out.inst && M6x && M6x.ocultaDeSistema ? M6x.ocultaDeSistema(d.id, !!folha) : null;
@@ -127778,7 +127793,7 @@ try { if (global.HidPiscinaUI && global.HidPiscinaUI.aoReconstruir) global.HidPi
 if (!this._previaHidro()) return this._malhasMaster(st, famAval, THREE);
 var I = BI(), self = this, out = []; if (!I || !THREE || !st || !st.instalacoes) return out;
 try { this._geoGeracao(THREE); } catch (eG) { this._geoCache = null; }
-var R = I.rede(st, famAval), Y = new THREE.Vector3(0, 1, 0), G = global.HidGeo;
+var BV = global.BIM, R = (I.redeDesenho && BV && BV.familiaVersao) ? I.redeDesenho(st, famAval, BV.familiaVersao()) : I.rede(st, famAval), Y = new THREE.Vector3(0, 1, 0), G = global.HidGeo;
 var discDe = function (s) { var g = I.SISTEMAS[s].grupo; return g === "eletrica" || g === "bandeja" ? "eletrica" : (g === "ar" ? "climatizacao" : "hidraulica"); };
 var ifcTubo = function (s) { var g = I.SISTEMAS[s].grupo; return g === "eletrica" || g === "bandeja" ? "IFCCABLECARRIERSEGMENT" : (g === "ar" ? "IFCDUCTSEGMENT" : "IFCPIPESEGMENT"); };
 var ifcCx = function (s) { var g = I.SISTEMAS[s].grupo; return g === "eletrica" || g === "bandeja" ? "IFCCABLECARRIERFITTING" : (g === "ar" ? "IFCDUCTFITTING" : "IFCPIPEFITTING"); };

@@ -1686,6 +1686,29 @@
              conectoresLivres: semLigacao, conectoresMarcar: marcar, ligacoesPeca: ligPeca, avisos: avisosRede, acessorios: acessorios, nosRamos: nosRamos, juntas: juntas, luvasQto: luvasQto, extrasQto: extrasQto, pontosSemRosca: pontosSemRosca };
   }
 
+  /* ================================================ A REDE DO DESENHO, UMA VEZ POR ESTADO (VELOCIDADE, 30/11/2026)
+   * O desenho calculava a rede 3× por edição (3D das instalações, vista da planta, camada da planta): 20–38 ms cada na
+   * Casa 487. redeDesenho guarda a última, pela CHAVE DO CONTEÚDO que a rede lê (trechos, peças, acessórios e famílias,
+   * em JSON, ~2 ms) + a versão da biblioteca de famílias (quem avalia o conector). A chave é tirada DEPOIS do cálculo (se a
+   * rede mexe no que lê, a próxima chave difere: só falta). ⚠ SÓ PARA QUEM DESENHA (lê e não altera a rede): o cálculo
+   * hidráulico e os comandos chamam rede() — uma rede guardada alterada por um deles contaminaria o próximo.
+   * tools/e2e-bim-velocidade-r10.js: com e sem a memória a planta sai igual, e a rede guardada = a recalculada. */
+  var REDE_MEMO = { chave: null, R: null, acertos: 0, faltas: 0, desligado: false };
+  function redeChave(estado, versaoFam) {
+    var inst = (estado && estado.instalacoes) || {};
+    return String(versaoFam == null ? "" : versaoFam) + "" + JSON.stringify([inst.trechos || null, inst.pecas || null, inst.acessorios || null, (estado && estado.familias) || null]);
+  }
+  function redeDesenho(estado, avaliarFam, versaoFam) {
+    var pub = (typeof BimInst !== "undefined" && BimInst && typeof BimInst.rede === "function") ? BimInst.rede : rede;   /* a pública (a elétrica a embrulha) */
+    if (REDE_MEMO.desligado || versaoFam == null) return pub(estado, avaliarFam);
+    var ch = null; try { ch = redeChave(estado, versaoFam); } catch (eC) { ch = null; }
+    if (ch != null && REDE_MEMO.R && REDE_MEMO.chave === ch) { REDE_MEMO.acertos++; return REDE_MEMO.R; }
+    REDE_MEMO.faltas++;
+    var R = pub(estado, avaliarFam);
+    try { REDE_MEMO.chave = redeChave(estado, versaoFam); REDE_MEMO.R = R; } catch (eC2) { REDE_MEMO.chave = null; REDE_MEMO.R = null; }
+    return R;
+  }
+
   /* ================================================ JUNTAS NA PONTA (QV1, pedido do Rogério, 17/10/2026)
    * Joelho, tê e junção de esgoto saem de fábrica com PONTA a jusante (desenho cotado da ficha). O tubo que segue
    * NÃO tem de ter bolsa ("às vezes você já usou a bolsa, está com um pedaço de cano"): o PADRÃO é uma LUVA de
@@ -2874,7 +2897,7 @@
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
     conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
     normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
-    conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
+    conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
     ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
     quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
     /* P12 */

@@ -54,6 +54,7 @@ function luzNum(hex) { return new THREE.Color().setRGB(((hex >> 16) & 255) / 255
 function texSRGB(t) { if (t) t.encoding = THREE.sRGBEncoding; return t; }
 
 var S = null; // estado do viewer montado
+var FAM_VER = 0;   // versão da biblioteca de famílias (sobe a cada famDefinir, em qualquer viewer): chave da rede do desenho
 
 /* =====================================================================
  * B0 — IDENTIDADE DURAVEL DO ELEMENTO (motor em js/bimid.js)
@@ -11527,17 +11528,23 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     CACHE_ARQ.msChave = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
     return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS };
   }
+  /* VELOCIDADE (30/11/2026): a cópia À MÃO (com memória: o que é compartilhado continua compartilhado, como no
+     structuredClone) — Casa 487: 3,2 ms contra 23 ms do structuredClone, a mesma estrutura (20.513 referências compartilhadas
+     em 23.774 objetos) e o mesmo JSON. O que não é lista, número/texto ou objeto simples (Date, Map, classe…) vai pelo
+     structuredClone, como antes. `CACHE_ARQ.copiaGenerica = true` volta ao structuredClone (contraprova da e2e). */
   function cacheArqClonar(x) {
-    if (typeof structuredClone === 'function') { try { return structuredClone(x); } catch (eSC) { /* cai na cópia à mão */ } }
-    var memo = typeof Map !== 'undefined' ? new Map() : null;
+    if (CACHE_ARQ.copiaGenerica && typeof structuredClone === 'function') { try { return structuredClone(x); } catch (eSC) { /* cai na cópia à mão */ } }
+    var memo = typeof Map !== 'undefined' ? new Map() : null, PO = Object.prototype;
     function dc(v) {
       if (v === null || typeof v !== 'object') return v;
-      if (memo && memo.has(v)) return memo.get(v);
-      var o;
-      if (Array.isArray(v)) { o = new Array(v.length); if (memo) memo.set(v, o); for (var i = 0; i < v.length; i++) o[i] = dc(v[i]); return o; }
-      if (ArrayBuffer.isView(v)) return v.slice();
+      if (memo) { var j = memo.get(v); if (j !== undefined) return j; }
+      var o, i, e;
+      if (Array.isArray(v)) { var n = v.length; o = new Array(n); if (memo) memo.set(v, o); for (i = 0; i < n; i++) { e = v[i]; o[i] = (e === null || typeof e !== 'object') ? e : dc(e); } return o; }
+      if (ArrayBuffer.isView(v)) { o = v.slice(); if (memo) memo.set(v, o); return o; }
+      var pr = Object.getPrototypeOf(v);
+      if (pr !== PO && pr !== null && typeof structuredClone === 'function') { try { o = structuredClone(v); if (memo) memo.set(v, o); return o; } catch (eX) { /* segue à mão */ } }
       o = {}; if (memo) memo.set(v, o);
-      for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = dc(v[k]);
+      for (var k in v) if (PO.hasOwnProperty.call(v, k)) { e = v[k]; o[k] = (e === null || typeof e !== 'object') ? e : dc(e); }
       return o;
     }
     return dc(x);
@@ -11935,7 +11942,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* BAIXO: o unifilar com os símbolos. MÉDIO e ALTO: a APRESENTAÇÃO DE PRANCHA (js/biminstnivel.js formas) — tubo
            preenchido na cor do sistema com contorno preto, conexão e caixa BRANCAS com contorno, prumada por cima; os
            polígonos entram como corte de instalação (polysI) e as linhas pretas da bolsa, do anel e da grade, como aresta */
-        var Rr = BimInst.rede(edit.estado, famAval), segsI = [], polysI = [];
+        var Rr = BimInst.redeDesenho ? BimInst.redeDesenho(edit.estado, famAval, famVersao()) : BimInst.rede(edit.estado, famAval), segsI = [], polysI = [];
         /* PARIDADE (18/10/2026, bancada contra a referência): no MÉDIO a planta/corte é LINHA ÚNICA com os símbolos das
            conexões (a referência desenha o tubo em linha e a conexão em símbolo no Médio; o preenchimento é do Fino/Alto),
            na cor de CONTORNO do sistema do padrão (esgoto preto, água fria azul) — o Baixo continua na cor do sistema */
@@ -14045,7 +14052,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * seleção, raio, vista 2D e quantitativo varrem modelRoot.children[g].children. */
   var famReg = { lista: {}, cache: {} };
   function famDefinir(lista) {
-    famReg.lista = {}; famReg.cache = {};
+    famReg.lista = {}; famReg.cache = {}; FAM_VER++;   /* a versão da biblioteca: chave da rede do desenho (BimInst.redeDesenho) */
     try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { /* sem o aumento a família entra como veio */ }   // eletrica-v2
     (lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
     /* MIGRAÇÃO DE FAMÍLIAS: a instância que ficou ADIADA porque a família nova ainda não estava na biblioteca (o grupo "hidro" baixa
@@ -14090,6 +14097,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return r;
   }
   S._migrarFamiliasOps = migrarFamiliasOps;
+  /* a versão da biblioteca de famílias + se o avaliador já existe (antes do Familia carregar, a família não tem conector) */
+  function famVersao() { return FAM_VER + (window.Familia ? "f" : "-"); }
+  S._famVersao = famVersao;
   function famAval(famId, tipoId, inst) {
     var f = famReg.lista[famId]; if (!f || !window.Familia) return null;
     var k = famId + '|' + (tipoId || '') + '|' + JSON.stringify(inst || {});
@@ -21487,6 +21497,7 @@ window.BIM = {
   _corMaterialFam: function (nome) { return (S && S._famCorDefinida) ? S._famCorDefinida(nome) : false; },
   famComPontoHidro: function (uid) { return !!(S && S._famComPontoHidro && S._famComPontoHidro(uid)); },   /* 30/11/2026: a família tem ponto de água/esgoto (clicável no foco hidro) */
   familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
+  familiaVersao: function () { return (S && S._famVersao) ? S._famVersao() : null; },
   /* FAMIMPORT: as luzes das luminárias importadas (js/familiamalha.js) — [{id, potencia, fluxo, temperatura, posicao}] */
   luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },
   familiaCategoria: function (famId) { return (S && S._famCat) ? S._famCat(famId) : null; },   /* P10 */

@@ -2777,7 +2777,7 @@
       if (!this._previaHidro()) return this._malhasMaster(st, famAval, THREE);   /* P8: sem a prévia hidro, o desenho do master */
       var I = BI(), self = this, out = []; if (!I || !THREE || !st || !st.instalacoes) return out;
       try { this._geoGeracao(THREE); } catch (eG) { this._geoCache = null; }   /* FLUIDEZ: cache de geometria */
-      var R = I.rede(st, famAval), Y = new THREE.Vector3(0, 1, 0), G = global.HidGeo;
+      var BV = global.BIM, R = (I.redeDesenho && BV && BV.familiaVersao) ? I.redeDesenho(st, famAval, BV.familiaVersao()) : I.rede(st, famAval), Y = new THREE.Vector3(0, 1, 0), G = global.HidGeo;   /* VELOCIDADE: a rede do desenho, uma vez por estado (BimInst.redeDesenho) */
       var discDe = function (s) { var g = I.SISTEMAS[s].grupo; return g === "eletrica" || g === "bandeja" ? "eletrica" : (g === "ar" ? "climatizacao" : "hidraulica"); };
       var ifcTubo = function (s) { var g = I.SISTEMAS[s].grupo; return g === "eletrica" || g === "bandeja" ? "IFCCABLECARRIERSEGMENT" : (g === "ar" ? "IFCDUCTSEGMENT" : "IFCPIPESEGMENT"); };
       var ifcCx = function (s) { var g = I.SISTEMAS[s].grupo; return g === "eletrica" || g === "bandeja" ? "IFCCABLECARRIERFITTING" : (g === "ar" ? "IFCDUCTFITTING" : "IFCPIPEFITTING"); };   /* P12: eletrocalha */

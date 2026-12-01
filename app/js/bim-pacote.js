@@ -8,6 +8,7 @@ THREE.ColorManagement.enabled = true;
 function luzNum(hex) { return new THREE.Color().setRGB(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, THREE.LinearSRGBColorSpace); }
 function texSRGB(t) { if (t) t.encoding = THREE.sRGBEncoding; return t; }
 var S = null;
+var FAM_VER = 0;
 var OBRA_ID = '';
 var FED = null;
 var TETO_COLETA = 200 * 1024 * 1024;
@@ -8597,16 +8598,18 @@ CACHE_ARQ.msChave = Math.round(((typeof performance !== 'undefined' ? performanc
 return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS };
 }
 function cacheArqClonar(x) {
-if (typeof structuredClone === 'function') { try { return structuredClone(x); } catch (eSC) { } }
-var memo = typeof Map !== 'undefined' ? new Map() : null;
+if (CACHE_ARQ.copiaGenerica && typeof structuredClone === 'function') { try { return structuredClone(x); } catch (eSC) { } }
+var memo = typeof Map !== 'undefined' ? new Map() : null, PO = Object.prototype;
 function dc(v) {
 if (v === null || typeof v !== 'object') return v;
-if (memo && memo.has(v)) return memo.get(v);
-var o;
-if (Array.isArray(v)) { o = new Array(v.length); if (memo) memo.set(v, o); for (var i = 0; i < v.length; i++) o[i] = dc(v[i]); return o; }
-if (ArrayBuffer.isView(v)) return v.slice();
+if (memo) { var j = memo.get(v); if (j !== undefined) return j; }
+var o, i, e;
+if (Array.isArray(v)) { var n = v.length; o = new Array(n); if (memo) memo.set(v, o); for (i = 0; i < n; i++) { e = v[i]; o[i] = (e === null || typeof e !== 'object') ? e : dc(e); } return o; }
+if (ArrayBuffer.isView(v)) { o = v.slice(); if (memo) memo.set(v, o); return o; }
+var pr = Object.getPrototypeOf(v);
+if (pr !== PO && pr !== null && typeof structuredClone === 'function') { try { o = structuredClone(v); if (memo) memo.set(v, o); return o; } catch (eX) { } }
 o = {}; if (memo) memo.set(v, o);
-for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = dc(v[k]);
+for (var k in v) if (PO.hasOwnProperty.call(v, k)) { e = v[k]; o[k] = (e === null || typeof e !== 'object') ? e : dc(e); }
 return o;
 }
 return dc(x);
@@ -8928,7 +8931,7 @@ if (arqCh) cacheArqGravar(arqCh, { cortes: cortes, linhas: linhas, linhasIfc: li
 }
 if (instVet) {
 try {
-var Rr = BimInst.rede(edit.estado, famAval), segsI = [], polysI = [];
+var Rr = BimInst.redeDesenho ? BimInst.redeDesenho(edit.estado, famAval, famVersao()) : BimInst.rede(edit.estado, famAval), segsI = [], polysI = [];
 if (instVet.usado === 'baixo' || instVet.usado === 'medio') segsI = NVi.unifilar(Rr, 'baixo', { escala: +def.escalaInst || NVi.ESCALA_PADRAO, corContorno: instVet.usado === 'medio' }).segs.slice();
 if (instVet.usado === 'medio') {
 var HGm = window.HidGeo || null, Fmd = NVi.formas(Rr, 'alto', [dir.x, dir.y, dir.z], {
@@ -10579,7 +10582,7 @@ return editMats[tipo] || editMats.parede;
 }
 var famReg = { lista: {}, cache: {} };
 function famDefinir(lista) {
-famReg.lista = {}; famReg.cache = {};
+famReg.lista = {}; famReg.cache = {}; FAM_VER++;
 try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { }
 (lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
 if (S && S._famMigPend && edit.ops.length) {
@@ -10616,6 +10619,8 @@ try { if (txtR && window.UI && UI.toast) UI.toast(txtR, 'info'); } catch (eT) { 
 return r;
 }
 S._migrarFamiliasOps = migrarFamiliasOps;
+function famVersao() { return FAM_VER + (window.Familia ? "f" : "-"); }
+S._famVersao = famVersao;
 function famAval(famId, tipoId, inst) {
 var f = famReg.lista[famId]; if (!f || !window.Familia) return null;
 var k = famId + '|' + (tipoId || '') + '|' + JSON.stringify(inst || {});
@@ -16425,6 +16430,7 @@ _corMalha: function (id) { var m = S && S.meshPorUid['edit:' + id]; return m && 
 _corMaterialFam: function (nome) { return (S && S._famCorDefinida) ? S._famCorDefinida(nome) : false; },
 famComPontoHidro: function (uid) { return !!(S && S._famComPontoHidro && S._famComPontoHidro(uid)); },
 familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
+familiaVersao: function () { return (S && S._famVersao) ? S._famVersao() : null; },
 luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },
 familiaCategoria: function (famId) { return (S && S._famCat) ? S._famCat(famId) : null; },
 instanciaAlterar: function (id, mud) {

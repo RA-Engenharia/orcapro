@@ -365,7 +365,7 @@
               /* faixa das instalações: até 0,80 m ABAIXO do nível (o esgoto e o pluvial
                  correm sob o piso e são desenhados na planta do pavimento, como no
                  projeto hidrossanitário) e, acima do corte (forro/laje: tracejado), até o nível de cima — instTopo */
-              out.inst = I5.planta(e5.estado, { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: I5.rede(e5.estado, b5.familiaAvaliar),
+              out.inst = I5.planta(e5.estado, { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: (I5.redeDesenho && b5.familiaVersao) ? I5.redeDesenho(e5.estado, b5.familiaAvaliar, b5.familiaVersao()) : I5.rede(e5.estado, b5.familiaAvaliar),
                 legenda: !!(global.BimInstUI && global.BimInstUI.legendaLigada && global.BimInstUI.legendaLigada()) });   /* P12: legenda de tubulação (ligável) */
             /* DISCIPLINA QUE SOME (29/11/2026, pedido do Rogério): na vista Hidráulica o traço do eletroduto, a caixa elétrica, o "S a" do interruptor e o
                "C14·a" do circuito (js/biminst.js planta, `sistema` "eletrica") SAEM daqui — antes dos rótulos serem arrumados, para não sobrar rótulo solto */
