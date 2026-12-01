@@ -443,8 +443,9 @@
       if (!g || !P) return out;
       var regs = []; try { regs = g._prRegs() || []; } catch (e) { regs = []; }
       regs.forEach(function (reg) {
-        var pr = P.normalizar(reg), geo = P.geometriaDe(pr);
+        var pr = P.normalizar(reg);
         pr.folhas.forEach(function (f) {
+          var geo = P.geometriaDe(pr, f);
           var nLig = (f.pv ? 1 : 0) + f.blocos.filter(function (b) { return b.tipo === "viewport" || b.tipo === "vista"; }).length;
           out.push({ id: reg.id + "--" + f.id, regId: reg.id, reg: reg, pr: pr, folha: f, geo: geo, titulo: (P.numeroFolha ? P.numeroFolha(pr, f) + " · " : "") + (f.conteudo || pr.nome || "Folha"),
             grupo: pr.nome || "Pranchas", nLig: nLig, wMm: geo.papel.w, hMm: geo.papel.h });

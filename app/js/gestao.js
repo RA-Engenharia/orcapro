@@ -15609,6 +15609,18 @@
       if (r.globais && r.globais.length) avisos.push("o " + r.globais.join(", ") + " vale para a cena toda e não foi aplicado nesta aba");
       UI.toast("\u201C" + nome + "\u201D aberto numa aba própria — as outras vistas continuam como estavam." + (avisos.length ? " " + avisos.join("; ") + "." : ""), avisos.length ? "aviso" : "ok");
     },
+    _bimFitaFolha: function (id) {
+      var R = window.BimRibbon, raiz = document.querySelector(".bim-revit");
+      if (!R || !R.abaAtiva || !raiz) return;
+      var ehFolha = /^fl-/.test(String(id || "")), st = this._bimFitaSt || (this._bimFitaSt = { antes: null });
+      var clicar = function (aba) { var b = raiz.querySelector('[data-rv-aba="' + aba + '"]'); if (b && R.abaAtiva() !== aba) b.click(); return !!b; };
+      if (ehFolha) {
+        if (st.antes == null && R.abaAtiva() !== "vista") { var ant = R.abaAtiva(); if (clicar("vista")) st.antes = ant; }
+      } else if (st.antes != null) {
+        var volta = st.antes; st.antes = null;
+        if (R.abaAtiva() === "vista") clicar(volta);
+      }
+    },
     _bimVxAtivar: function (id) {
       var st = this._bimVxEst();
       if (id !== "3d" && !this._bimVxAchar(id)) id = "3d";
@@ -15618,6 +15630,11 @@
          para o vigia da memória (js/memvigia.js → diag/) — a regressão aparece no vigia de saúde sem ninguém medir à mão */
       this._bimVxMedir(st.ativa, id);
       st.ativa = id;
+      /* o painel da folha hidro (fixo na tela) só aparece com a SUA aba na frente — antes ficava por cima do 3D e da planta (30/11) */
+      try { if (window.HidPranchasEditUI && HidPranchasEditUI.aoAtivarVista) HidPranchasEditUI.aoAtivarVista(id); } catch (eHP) {}
+      /* FITA NO CONTEXTO DA FOLHA (01/12, como o Revit): abrir uma folha leva a fita para "Vista" (Composição e Desenho na folha);
+         sair da folha devolve a aba de antes — só se o usuário não trocou de aba enquanto estava na folha */
+      try { this._bimFitaFolha(id); } catch (eFF) {}
       this._bimVxLayout();
       /* DISCIPLINA DA VISTA (16/11/2026): o foco do 3D e o seletor da fita acompanham a disciplina da vista que ficou na frente (js/bimfocoui.js) */
       try { if (window.BimFocoUI && BimFocoUI.vistaAtiva) BimFocoUI.vistaAtiva(id, v ? v.tipo : "3d"); } catch (eVD) {}
@@ -15627,6 +15644,8 @@
       try { if (window.BimArqUI && BimArqUI.seguirVista) BimArqUI.seguirVista(id); } catch (eNS) {}
       /* NÍVEL DE DETALHE: a cena 3D passa ao nível da aba 3D ativada; o botão da barra mostra o da vista ativa (2D ou 3D) */
       try { if (window.BimInstUI && BimInstUI.aoAtivarVista) BimInstUI.aoAtivarVista(id); } catch (eND) {}
+      /* BARRA DE BAIXO SENSÍVEL À VISTA (js/bimvistasui.js, frente C): rótulo do tipo e os controles da vista 2D ou da folha */
+      try { if (window.BimVistasUI && BimVistasUI.aoAtivarVista) BimVistasUI.aoAtivarVista(id); } catch (eBV) {}
       /* vista 2D: não tem caixa de corte nem ortogonal — Propriedades mostra os parâmetros do desenho */
       if (v && (v.tipo === "2d" || v.tipo === "folha")) { try { BimShell.repintarVista(); } catch (e2d) {} return; }   /* P8: a folha também */
       /* a fita segue a vista ativa: caixa de corte e ortogonal são de cada vista */

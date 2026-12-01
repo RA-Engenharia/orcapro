@@ -31917,14 +31917,20 @@ if (arr(b.camadas).length) h += '<fieldset style="border:1px solid #ccd;border-r
 h += '<div data-hid-msg="1" style="font-size:12px;color:#374151;min-height:16px">' + esc(ST.msg || "") + "</div>";
 return h;
 }
+function abaNaFrente(tabId) { var g = global.Gestao, st = null; try { st = g && g._bimVxEst ? g._bimVxEst() : null; } catch (e) { st = null; } return !st || !st.ativa || st.ativa === tabId; }
+function aoAtivarVista(id) { if (ST.painel) ST.painel.style.display = ST.tab === id ? "" : "none"; }
+function topoPainel(doc) { var e = doc.querySelector(".bim-revit .bim-grade, .bim-revit #bim-grade"), r = e && e.getBoundingClientRect ? e.getBoundingClientRect() : null; return r && r.top > 0 ? Math.round(r.top + 8) : 92; }
 function montarPainel(BF, tabId, F) {
 limparPainel(); ST.tab = tabId;
 var ch = ST.sel[tabId], b = ch ? blocoDe(F, ch) : null, doc = global.document;
+if (!b) return;
 var p = doc.createElement("div"); p.setAttribute("data-hid-painel", tabId);
-p.style.cssText = "position:fixed;right:14px;top:92px;width:300px;max-height:calc(100vh - 140px);overflow:auto;z-index:45;background:#fff;color:#111;border:1px solid #9aa4b2;border-radius:8px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:10px;font-size:12.5px";
+var topo = topoPainel(doc);
+p.style.cssText = "position:fixed;right:14px;top:" + topo + "px;width:300px;max-height:calc(100vh - " + (topo + 16) + "px);overflow:auto;z-index:45;background:#fff;color:#111;border:1px solid #9aa4b2;border-radius:8px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:10px;font-size:12.5px";
 if (!b) p.innerHTML = '<b>Folha ' + esc(F.numero) + '</b><div class="muted" style="margin-top:4px">Clique numa vista da folha (contorno pontilhado) para editar: câmera, recorte, o que aparece, tamanho e rótulos. O ajuste fica guardado e <b>regerar não o apaga</b>.</div>' + (Object.keys(ajustes(ST.obra || "geral").vistas).length ? '<div style="margin-top:6px;font-size:11.5px;color:#b45309">' + Object.keys(ajustes(ST.obra || "geral").vistas).length + " vista(s) da obra com ajuste manual.</div>" : "");
 else p.innerHTML = html(F, b, ajustes(ST.obra || "geral"), MODELO.vistas[ch] || null);
 (doc.body || doc.documentElement).appendChild(p); ST.painel = p;
+if (!abaNaFrente(tabId)) p.style.display = "none";
 ligarPainel(BF, tabId, p, F, b);
 }
 function atualizarPainel(BF) {
@@ -32019,7 +32025,7 @@ if (!svgs.length || faltou) return null;
 var bytes = S.pdf(svgs, { titulo: txt(nome).replace(/\.pdf$/, ""), imagensPorChave: MODELO.imagens || {} });
 return { bytes: bytes, paginas: svgs.length };
 }
-var HidPranchasEditUI = { aoPintar: aoPintar, registrar: registrar, restaurar: restaurar, publicar: publicar, limparPainel: limparPainel, pdfVetorial: pdfVetorial, svgAtual: svgAtual,
+var HidPranchasEditUI = { aoAtivarVista: aoAtivarVista, aoPintar: aoPintar, registrar: registrar, restaurar: restaurar, publicar: publicar, limparPainel: limparPainel, pdfVetorial: pdfVetorial, svgAtual: svgAtual,
 ajustes: function (obra) { return ajustes(obra || ST.obra || "geral"); },
 mudar: mudar, refazerFoto: refazerFoto,
 _int: { FOLHAS: function () { return FOLHAS; }, MODELO: function () { return MODELO; }, ST: ST, retangulo: retangulo, assinaturaFoto: assinaturaFoto, guardar: guardar } };

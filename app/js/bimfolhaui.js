@@ -37,6 +37,8 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function arr(a) { return Array.isArray(a) ? a : []; }
+  /* formato do papel DA folha (B2); sem o motor completo cai no do conjunto */
+  function fmtFolha(pr, f) { try { return PR().formatoDaFolha(pr, f).formato; } catch (e) { return pr.formato || "A1"; } }
   var MM_PX = 96 / 25.4;
   var TIPO_ARRASTE = "text/x-orcapro-vista";
 
@@ -81,8 +83,11 @@
       arr(antes.folhas).forEach(function (f) { ant[f.id] = f; });
       arr(depois.folhas).forEach(function (f) { var a = ant[f.id]; if (a && self._jsonF(a) !== self._jsonF(f)) { folhas[f.id] = clone(a); n++; } });
       var car = this._jsonF(antes.carimbo || null) !== this._jsonF(depois.carimbo || null);
-      if (!n && !car) return null;
+      /* B4: a ordem das folhas também é desfeita (Mover para cima/baixo) */
+      var ordA = arr(antes.folhas).map(function (f) { return f.id; }), ordD = arr(depois.folhas).map(function (f) { return f.id; }), ord = ordA.join("|") !== ordD.join("|") && ordA.length === ordD.length;
+      if (!n && !car && !ord) return null;
       var p = { obra: this.obraKey(), regId: String(antes.id), folhas: folhas };
+      if (ord) p.ordem = ordA;
       if (car) p.carimbo = clone(antes.carimbo || null);
       return p;
     },
@@ -103,7 +108,7 @@
       var pr = PR().normalizar(reg), ix = -1;
       pr.folhas.forEach(function (f, i) { if (f.id === m[2]) ix = i; });
       if (ix < 0) return null;
-      return { reg: reg, pr: pr, folha: pr.folhas[ix], ix: ix, geo: PR().geometriaDe(pr) };
+      return { reg: reg, pr: pr, folha: pr.folhas[ix], ix: ix, geo: PR().geometriaDe(pr, pr.folhas[ix]) };
     },
     /* grava a folha `f` (normalizada) de volta no registro */
     gravarFolha: function (a, f, semPilha) {
@@ -169,7 +174,8 @@
       for (var i = 1; i < 500; i++) { var cand = m[1] + ("000000" + (n + i)).slice(-Math.max(larg, String(n + i).length)); if (!usados[cand]) return cand; }
       return "";
     },
-    duplicarFolha: function (id) {
+    /* modo: "tudo" (o de sempre: a cópia inteira) · "carimbo" (só a folha com o carimbo, sem vistas nem desenhos) · "vistas" (as vistas, sem texto/tabela/desenhos) · "vistas-desenhos" (as vistas e o que foi desenhado na folha) */
+    duplicarFolha: function (id, modo) {
       var a = this.achar(id); if (!a) { toast("Folha não encontrada.", "aviso"); return null; }
       var reg = clone(a.reg), pr = PR().normalizar(reg), f = clone(a.folha), n = 1;
       pr.folhas.forEach(function (x) { n = Math.max(n, x.n + 1); });
@@ -177,14 +183,49 @@
       var novoId = "f" + Date.now().toString(36) + n; while (ids[novoId]) novoId += "x";
       f.id = novoId; f.n = n; f.auto = ""; f.numero = this._proximoNumero(pr, a.folha);
       f.conteudo = (f.conteudo || "Folha") + " (cópia)";
+      if (modo === "carimbo") f.blocos = [];
+      else if (modo === "vistas") f.blocos = arr(f.blocos).filter(function (b) { return b.tipo === "viewport" || b.tipo === "vista"; });
       pr.folhas.push(f);
       pr.id = reg.id; pr.obraId = reg.obraId; pr.criadoEm = reg.criadoEm;
       var salvo = this.salvarRegistro(pr, true); if (!salvo) return null;
       var nid = this.idFolha(salvo.id, novoId);
       try { var g = this.G(); if (g && g._nivArvore) g._nivArvore(); } catch (e) {}
       this.abrir(nid);
-      status("Folha duplicada: " + this.nomeFolha(PR().normalizar(salvo), f) + ".");
+      status("Folha duplicada" + (modo === "carimbo" ? " (só o carimbo)" : modo === "vistas" ? " (com as vistas)" : modo === "vistas-desenhos" ? " (com as vistas e os desenhos)" : "") + ": " + this.nomeFolha(PR().normalizar(salvo), f) + ".");
       return nid;
+    },
+    /* B4: RENOMEAR (menu do Navegador e F2): número e nome da folha */
+    renomearFolha: function (id) {
+      var self = this, a = this.achar(id); if (!a || !global.UI || !global.UI.modal) return false;
+      var h = '<div style="display:grid;gap:8px;font-size:13px"><label>Número <input data-pv-ren="numero" value="' + esc(PR().numeroFolha(a.pr, a.folha)) + '" size="14"></label><label>Nome <input data-pv-ren="nome" value="' + esc(a.folha.conteudo || "") + '" style="width:100%"></label></div>';
+      global.UI.modal("Renomear a folha", h, [{ texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }, { texto: "Renomear", classe: "primary", onClick: function () {
+        var nu = document.querySelector('[data-pv-ren="numero"]'), no = document.querySelector('[data-pv-ren="nome"]');
+        var num = String(nu && nu.value || "").trim(), nome = String(no && no.value || "").trim();
+        if (!num) { toast("A folha precisa de um número.", "aviso"); return; }
+        global.UI.fecharModal(); self.definirNomeNumero(id, num, nome);
+      } }]);
+      setTimeout(function () { var i = document.querySelector('[data-pv-ren="nome"]'); if (i) { i.focus(); i.select(); } }, 0);
+      return true;
+    },
+    definirNomeNumero: function (id, numero, nome) {
+      var a = this.achar(id); if (!a) return false;
+      var f = clone(a.folha); f.numero = String(numero == null ? "" : numero); f.conteudo = String(nome == null ? "" : nome);
+      this.gravarFolha(a, f); this._renomearAbas(); this._repintarTodas(); this._pintarProps();
+      status("Folha renomeada: " + this.nomeFolha(PR().normalizar(this.achar(id).reg), f) + ".");
+      return true;
+    },
+    /* B4: MOVER para cima/baixo no conjunto. A ordem é a do Navegador, do PDF em lote e do DXF/CAD (todos leem a ordem das folhas); o número (automático ou digitado) acompanha a posição,
+       como o Revit ordena folha por número: quem sobe leva o número de quem desce. Desfazível (Ctrl+Z). */
+    moverFolha: function (id, dir) {
+      var a = this.achar(id); if (!a) return false;
+      var mv = PR().moverFolhaNoConjunto(a.reg, a.ix, dir);
+      if (!mv) { status(dir < 0 ? "Esta já é a primeira folha do conjunto." : "Esta já é a última folha do conjunto."); return false; }
+      var pr = mv.pr;
+      pr.id = a.reg.id; pr.obraId = a.reg.obraId; pr.criadoEm = a.reg.criadoEm;
+      if (!this.salvarRegistro(pr)) return false;
+      this._renomearAbas(); this._repintarTodas();
+      status("Folha movida para " + (dir < 0 ? "cima" : "baixo") + ": " + this.nomeFolha(PR().normalizar(this.achar(id).reg), this.achar(id).folha) + ".");
+      return true;
     },
     /* confirma e exclui; `sim` = true pula a pergunta (testes e chamadas de código) */
     excluirFolha: function (id, sim) {
@@ -445,20 +486,51 @@
         if (b.tipo !== "viewport") return;
         var dz = self.desenhoVp(b); if (!dz) return;
         var e = b.escalaPropria ? b.escala : dz.escala;
-        var t = PR().tamanhoViewport({ w: dz.vb.w, h: dz.vb.h }, e, b.recorte);
+        var t = PR().tamanhoViewportGirado({ w: dz.vb.w, h: dz.vb.h }, e, b.recorte, b.rot);
         if (b.escala !== e || Math.abs(b.w - t.w) > 0.05 || Math.abs(b.h - t.h) > 0.05) { b.escala = e; b.w = t.w; b.h = t.h; mudou = true; }
       });
       if (mudou) { this.gravarFolha(a, f, true); return this.achar(this.idFolha(a.reg.id, a.folha.id)); }
       return a;
     },
+    /* B1: FOLHA GERADA (imagem inteira): a imagem vive só na memória; depois de recarregar a página ela é REFEITA do modelo aberto.
+       Prefixo da chave → { refazer(): {ok,motivo}, gerarDeNovo(): abre a tela do gerador, nome }. O hidro tem a própria restauração (IndexedDB, js/hidpranchaseditui.js). */
+    _refazedores: {
+      arqsvg: { nome: "arquitetura", refazer: function () { var U = global.ArqPranchasUI; return U && U.refazerImagens ? U.refazerImagens() : { ok: false, motivo: "O gerador de arquitetura não carregou." }; },
+                gerarDeNovo: function () { var U = global.ArqPranchasUI; return U && U.abrir ? U.abrir() : false; } },
+      estsvg: { nome: "estrutura", refazer: function () { var U = global.ConcUI; return U && U.refazerImagens ? U.refazerImagens() : { ok: false, motivo: "O gerador de estrutura não carregou." }; },
+                gerarDeNovo: function () { var U = global.ConcUI; return U && U.vistaEstrutura ? U.vistaEstrutura({ forcar: true, abrir: true }) : false; } },
+      elesvg: { nome: "elétrica", refazer: function () { var U = global.EleCircuitosUI; return U && U.refazerImagens ? U.refazerImagens() : { ok: false, motivo: "O gerador da elétrica não carregou." }; },
+                gerarDeNovo: function () { var U = global.EleCircuitosUI; return U && U.pranchasNasAbas ? U.pranchasNasAbas() : false; } },
+      metsvg: { nome: "estrutura metálica", refazer: function () { return { ok: false, motivo: "As pranchas da metálica saem do cálculo: use Calcular › Pranchas." }; }, gerarDeNovo: function () { toast("Abra Calcular › Pranchas na Metálica para gerar as folhas de novo.", "aviso"); return false; } }
+    },
+    _refazedorDe: function (chave) { var m = /^([a-z]+svg):/.exec(String(chave || "")); return m ? (this._refazedores[m[1]] || null) : null; },
+    /* a folha tem imagem inteira que NÃO está na memória e o gerador dela sabe refazer */
+    _semImagem: function (a) { var k = a && a.folha && a.folha.imagemInteira; return !!(k && !(this._imagensExternas || {})[k] && this._refazedorDe(k)); },
+    /* refaz agora (síncrono) — usado pela exportação; devolve true se a imagem ficou na memória */
+    _refazerAgora: function (a) {
+      var rf = this._refazedorDe(a.folha.imagemInteira), r;
+      try { r = rf.refazer(); } catch (e) { r = { ok: false, motivo: e && e.message ? e.message : String(e) }; }
+      if (r && r.ok && (this._imagensExternas || {})[a.folha.imagemInteira]) return true;
+      this._motivoRefazer = (r && r.motivo) || "A folha não existe mais no modelo atual.";
+      return false;
+    },
     recursos: function (a, editor) {
       var self = this, rec = { imagens: {}, vistas: {}, viewports: {}, projeto: this.projeto(), editor: !!editor };
+      if (!editor && this._semImagem(a)) this._refazerAgora(a);
       a.folha.blocos.forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz) rec.viewports[self.chaveVp(b)] = dz; } });
       try { rec.logo = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (e) {}
       rec.empresa = this.empresaDados();   /* o carimbo lê nome, CNPJ, RT e registro do cadastro da conta */
       /* as folhas PRONTAS geradas nesta sessão (ex.: "Gerar pranchas" do hidrossanitário): a imagem inteira da folha */
       var ext = this._imagensExternas || {}; Object.keys(ext).forEach(function (k) { rec.imagens[k] = ext[k]; });
+      arr(a.folha.blocos).forEach(function (b) { if (b.tipo === "desenho" && b.forma === "imagem" && self._imgFolha[b.chave]) rec.imagens[b.chave] = self._imgFolha[b.chave]; });   /* B3: imagem/logo da folha */
       return rec;
+    },
+    /* B3: os botões do desenho na folha (a mesma lista da fita, Vista › Composição da folha › Desenho na folha) */
+    _botoesDesenho: function (ferr) {
+      var FD = this._FD(); if (!FD) return "";
+      var ic = { linha: "&#9585;", retangulo: "&#9645;", circulo: "&#9711;", imagem: "&#9638;", norte: "&#8657;", escala: "&#8596;", nuvem: "&#9729;" };
+      var dica = { linha: "Linha: arraste no papel", retangulo: "Retângulo: arraste no papel", circulo: "Círculo: arraste do centro até a borda", imagem: "Imagem ou logo do computador (PNG, JPG, SVG; até 400 KB)", norte: "Norte: clique onde fica o símbolo", escala: "Escala gráfica da escala de uma vista (ou digitada)", nuvem: "Nuvem de revisão ligada a uma revisão do projeto" };
+      return '<span class="pv-barra-sep"></span>' + FD.FORMAS.map(function (k) { return '<button type="button" data-pv-acao="' + k + '"' + (ferr === k ? ' class="on"' : "") + ' title="' + dica[k] + '">' + ic[k] + "&#8202;<small>" + FD.ROTULO[k].replace(" / logo", "").replace(" de revisão", "") + "</small></button>"; }).join("");
     },
     /* a barra da folha: texto, zoom e o aviso da vista ativada */
     _barra: function (id) {
@@ -466,7 +538,7 @@
       var ferr = this._ferr && this._ferr.id === id ? this._ferr.qual : "";
       return '<div class="pv-barra" data-pv-barra="1">' +
         (at ? '<span class="pv-barra-ativa">Vista ativada — arraste para enquadrar · roda amplia · <b>Esc</b> ou 2 cliques fora para sair</span><button type="button" data-pv-acao="sair">Sair da vista</button>'
-            : '<button type="button" data-pv-acao="texto"' + (ferr === "texto" ? ' class="on"' : "") + ' title="Texto na folha: clique no papel onde ele começa">A&#8202;<small>Texto</small></button>') +
+            : '<button type="button" data-pv-acao="texto"' + (ferr === "texto" ? ' class="on"' : "") + ' title="Texto na folha: clique no papel onde ele começa">A&#8202;<small>Texto</small></button>' + this._botoesDesenho(ferr)) +
         '<span class="pv-barra-sep"></span><button type="button" data-pv-acao="menos" title="Afastar (roda do mouse)">−</button><button type="button" data-pv-acao="ajustar" title="Folha inteira na tela" data-pv-zoom="1">' + pct + '%</button><button type="button" data-pv-acao="mais" title="Aproximar (roda do mouse)">+</button></div>';
     },
     pintar: function (id) {
@@ -475,6 +547,21 @@
       a = this._sincronizar(a);
       var P = a.geo.papel, html = UI2().folha(a.pr, a.folha, this.recursos(a, true), a.geo);
       var dica = a.folha.blocos.length || a.folha.imagemInteira ? "" : '<div class="pv-dica">Arraste uma planta ou um corte do Navegador para a folha (ou Vista › Posicionar vista).</div>';
+      /* B1: imagem da folha gerada que não está na memória → refaz do modelo (com o aviso na barra); sem modelo, aviso + "Gerar de novo" */
+      if (this._semImagem(a)) {
+        var rf = this._refazedorDe(a.folha.imagemInteira), self0 = this;
+        if (!t.refazerFalhou) {
+          if (!t.refazendo) {
+            t.refazendo = true; status("Refazendo a folha…");
+            setTimeout(function () {
+              var ok = false; if (self0._telas[id]) { ok = self0._refazerAgora(self0.achar(id) || a); self0._telas[id].refazendo = false; if (!ok) { self0._telas[id].refazerFalhou = self0._motivoRefazer || "A folha não existe mais no modelo atual."; status("Não consegui refazer a folha: use Gerar de novo."); } else status("Folha refeita."); self0.pintar(id); }
+            }, 40);
+          }
+          dica = '<div class="pv-dica" data-pv-refazendo="1">Refazendo a folha a partir do modelo…</div>';
+        } else {
+          dica = '<div class="pv-dica pv-semimg" data-pv-semimg="1" style="max-width:640px"><b>Esta folha foi gerada do modelo e a imagem não está guardada neste aparelho.</b><br>' + esc(t.refazerFalhou) + '<br><button type="button" data-pv-regerar="1">Gerar de novo (' + esc(rf.nome) + ')</button></div>';
+        }
+      }
       var sl = t.el.scrollLeft, sc = t.el.scrollTop;
       t.el.innerHTML = this._barra(id) + dica + '<div class="pv-papel-wrap"><div class="pv-papel' + (t.ativa ? " pv-ativa" : "") + '" style="width:' + P.w + 'mm;height:' + P.h + 'mm">' + html + "</div></div>";
       t.papel = t.el.querySelector(".pv-papel"); t.P = P;
@@ -483,6 +570,7 @@
       if (sel >= 0) this._marcarSel(id, sel);
       this._ajustar(id);
       t.el.scrollLeft = sl; t.el.scrollTop = sc;
+      this._carregarImagensDaTela(id, a);   /* B3: o logo/imagem da folha volta do IndexedDB depois de recarregar */
       /* folha das pranchas do hidro (imagem inteira): a camada de EDIÇÃO por cima (vista clicável, viewport e rótulos arrastáveis, painel) — js/hidpranchaseditui.js */
       var HE = global.HidPranchasEditUI; if (HE) { try { HE.aoPintar(this, id, a, t); } catch (eHe) { /* a folha segue só como imagem */ } }
       return true;
@@ -555,9 +643,17 @@
         t0._zs.somar({ resto: -ZSf.logFator(ev, 1.2, c.clientHeight), x: ev.clientX, y: ev.clientY });
       }, { passive: false });
       c.addEventListener("click", function (ev) {
+        var rg = ev.target && ev.target.closest ? ev.target.closest("[data-pv-regerar]") : null;
+        if (rg) {
+          var tg = self._telas[id], ag = self.achar(id), rfg = ag && self._refazedorDe(ag.folha.imagemInteira);
+          if (tg) tg.refazerFalhou = null;
+          if (rfg) { var ok0 = false; try { ok0 = rfg.gerarDeNovo(); } catch (eG) { ok0 = false; } if (!ok0 && tg) { tg.refazerFalhou = self._motivoRefazer || "Abra o modelo da obra no BIM e gere as folhas de novo."; } }
+          self.pintar(id); return;
+        }
         var bt = ev.target && ev.target.closest ? ev.target.closest("[data-pv-acao]") : null; if (!bt) return;
         var q = bt.getAttribute("data-pv-acao");
         if (q === "texto") { self._ferr = self._ferr && self._ferr.qual === "texto" ? null : { id: id, qual: "texto" }; self._pintarBarra(id); if (self._ferr) status("Texto: clique no papel onde o texto começa (Esc cancela)."); }
+        else if (self._FD() && self._FD().FORMAS.indexOf(q) >= 0) self.ferramentaDesenho(id, q);
         else if (q === "mais") self.zoomTela(id, 1.25);
         else if (q === "menos") self.zoomTela(id, 1 / 1.25);
         else if (q === "ajustar") self.zoomAjustar(id);
@@ -576,6 +672,13 @@
         if (ev.button === 1) { ev.preventDefault(); comecarPan(); return; }
         if (ev.button !== 0) return;
         if (self._ferr && self._ferr.id === id && self._ferr.qual === "texto" && p) { ev.preventDefault(); self._ferr = null; self.novoTexto(id, p.x, p.y); return; }
+        var fq = self._ferr && self._ferr.id === id ? self._ferr.qual : "";
+        if (fq && fq !== "texto" && p) {   /* B3: ferramenta de desenho armada: norte = um clique; as outras começam o arraste */
+          ev.preventDefault();
+          if (fq === "norte") { self._ferr = null; self.criarDesenho(id, "norte", { x: p.x, y: p.y }); return; }
+          arr0 = { modo: "desenhar", qual: fq, x0: p.x, y0: p.y, dx: 0, dy: 0, rev: self._ferr };
+          try { c.setPointerCapture(ev.pointerId); } catch (eD) {} return;
+        }
         var b = ev.target && ev.target.closest ? ev.target.closest("[data-pv-bloco]") : null;
         var ix = b ? +b.getAttribute("data-pv-bloco") : -1, a = self.achar(id), bl = a && ix >= 0 ? a.folha.blocos[ix] : null;
         /* VISTA ATIVADA: arrastar dentro dela desloca o recorte; fora, arrasta a folha */
@@ -598,6 +701,7 @@
         if (pan) { c.scrollLeft = pan.sl - (ev.clientX - pan.x); c.scrollTop = pan.st - (ev.clientY - pan.y); return; }
         if (!arr0) return; var p = self._mm(id, ev); if (!p) return;
         arr0.dx = p.x - arr0.x0; arr0.dy = p.y - arr0.y0;
+        if (arr0.modo === "desenhar") { self._previaDesenho(id, arr0); return; }
         if (arr0.modo === "mover") { arr0.el.style.left = (arr0.bx + arr0.dx) + "mm"; arr0.el.style.top = (arr0.by + arr0.dy) + "mm"; }
         else if (arr0.modo === "tam") { arr0.el.style.width = Math.max(10, arr0.bl.w + arr0.dx) + "mm"; arr0.el.style.height = Math.max(10, arr0.bl.h + arr0.dy) + "mm"; }
         else if (arr0.modo === "recorte" && arr0.svg) {
@@ -608,6 +712,11 @@
       c.addEventListener("pointerup", function () {
         if (pan) { pan = null; return; }
         if (!arr0) return; var m = arr0; arr0 = null;
+        if (m.modo === "desenhar") {
+          self._tirarPrevia(id);
+          if (Math.abs(m.dx) < 1 && Math.abs(m.dy) < 1) { status("Desenho cancelado: arraste no papel (Esc cancela a ferramenta)."); return; }
+          var rv = m.rev || {}; self.criarDesenho(id, m.qual, { x1: m.x0, y1: m.y0, x2: m.x0 + m.dx, y2: m.y0 + m.dy, revId: rv.revId, revNum: rv.revNum }); return;
+        }
         if (Math.abs(m.dx) < 0.5 && Math.abs(m.dy) < 0.5) return;
         if (m.modo === "mover") self.moverViewport(id, m.ix, m.bx + m.dx, m.by + m.dy);
         else if (m.modo === "tam") self.recortar(id, m.ix, m.bl.w + m.dx, m.bl.h + m.dy);
@@ -626,10 +735,26 @@
         if (b.hasAttribute("data-pv-vp")) self.ativarNaFolha(id, ix);
         else if (b.getAttribute("data-pv-tipo") === "texto") self.editarTexto(id, ix);
       });
+      /* B5: botão direito — na vista: Ativar · Girar · Fixar · Escala · Retirar; no papel vazio: Colar */
+      c.addEventListener("contextmenu", function (ev) {
+        if (ev.target && ev.target.closest && (ev.target.closest(".pv-barra") || ev.target.closest(".pv-menu") || ev.target.closest(".pv-edit"))) return;
+        var t = self._telas[id]; if (t && t.ativa) return;
+        ev.preventDefault(); self._ferr = null;
+        var b = ev.target && ev.target.closest ? ev.target.closest("[data-pv-bloco]") : null, ix = b ? +b.getAttribute("data-pv-bloco") : -1;
+        if (ix >= 0) self.selecionar(id, ix); else self.selecionar(id, -1);
+        self.menuBloco(id, ix, ev.clientX, ev.clientY);
+      });
       c.addEventListener("keydown", function (ev) {
         var tg = ev.target, digit = tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable);
         if (digit) return;
         var t = self._telas[id];
+        /* B5/B6: setas movem a seleção (1 mm; Shift 10 mm); Ctrl+C / Ctrl+V copiam e colam textos, tabelas e desenhos entre folhas */
+        if (!(t && t.ativa) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && /^Arrow(Left|Right|Up|Down)$/.test(ev.key) && self._sel && self._sel.id === id) {
+          var pas = ev.shiftKey ? 10 : 1; ev.preventDefault();
+          self.moverSelecao(ev.key === "ArrowLeft" ? -pas : ev.key === "ArrowRight" ? pas : 0, ev.key === "ArrowUp" ? -pas : ev.key === "ArrowDown" ? pas : 0); return;
+        }
+        if (!(t && t.ativa) && (ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "c" || ev.key === "C")) { if (self._sel && self._sel.id === id) { ev.preventDefault(); self.copiarSelecao(); } return; }
+        if (!(t && t.ativa) && (ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "v" || ev.key === "V")) { ev.preventDefault(); self.colarNaFolha(id); return; }
         if (ev.key === "Escape") {
           if (self._fecharMenu()) { ev.preventDefault(); ev.stopPropagation(); return; }
           if (self._ferr) { self._ferr = null; self._pintarBarra(id); ev.preventDefault(); ev.stopPropagation(); return; }
@@ -640,6 +765,174 @@
       c.tabIndex = 0;
     },
     _pintarBarra: function (id) { var t = this._telas[id], b = t && t.el && t.el.querySelector(".pv-barra"); if (!b) return; var d = document.createElement("div"); d.innerHTML = this._barra(id); b.parentNode.replaceChild(d.firstChild, b); this._ajustar(id); },
+
+    /* --------------------------------------------- B3: DESENHO NA FOLHA (linha, retângulo, círculo, imagem/logo, norte, escala gráfica, nuvem de revisão)
+       O motor é o js/folhadesenho.js; aqui só há a fiação: as ferramentas da barra, o arraste de criação, as Propriedades e a imagem (IndexedDB). */
+    _FD: function () { return global.FolhaDesenho || null; },
+    _imgFolha: {}, _imgCarregando: {},
+    /* ferramenta da barra: linha/retângulo/círculo = arrasta no papel; norte = um clique; imagem/escala/nuvem abrem a escolha antes */
+    ferramentaDesenho: function (id, forma) {
+      var FD = this._FD(); if (!FD || FD.FORMAS.indexOf(forma) < 0) return false;
+      if (forma === "imagem") return this.escolherImagem(id);
+      if (forma === "escala") return this.dialogoEscalaGrafica(id);
+      if (forma === "nuvem") return this.dialogoNuvem(id);
+      this._ferr = this._ferr && this._ferr.id === id && this._ferr.qual === forma ? null : { id: id, qual: forma };
+      this._pintarBarra(id);
+      if (this._ferr) status(forma === "norte" ? "Norte: clique no papel onde fica o centro do símbolo (Esc cancela)." : FD.ROTULO[forma] + ": arraste no papel" + (forma === "circulo" ? " do centro até a borda" : "") + " (Esc cancela).");
+      return true;
+    },
+    /* a prévia do arraste: o MESMO SVG do desenho, por cima do papel (não vai para o registro) */
+    _previaDesenho: function (id, m) {
+      var t = this._telas[id], FD = this._FD(); if (!t || !t.papel || !FD || !t.P) return;
+      var b = FD.criar(m.qual, { x1: m.x0, y1: m.y0, x2: m.x0 + m.dx, y2: m.y0 + m.dy, revId: m.rev && m.rev.revId, revNum: m.rev && m.rev.revNum });
+      var el = t.papel.querySelector(".pv-previa");
+      if (!el) { el = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.setAttribute("class", "pv-previa"); el.setAttribute("viewBox", "0 0 " + t.P.w + " " + t.P.h); el.style.cssText = "position:absolute;left:0;top:0;width:" + t.P.w + "mm;height:" + t.P.h + "mm;pointer-events:none;overflow:visible;opacity:.8"; t.papel.appendChild(el); }
+      el.innerHTML = b ? FD.svg(b, {}) : "";
+    },
+    _tirarPrevia: function (id) { var t = this._telas[id], e = t && t.papel && t.papel.querySelector(".pv-previa"); if (e && e.parentNode) e.parentNode.removeChild(e); },
+    /* grava o desenho novo na folha (selecionado, para arrastar/Propriedades/Delete) */
+    criarDesenho: function (id, forma, o) {
+      var a = this.achar(id), FD = this._FD(); if (!a || !FD) return null;
+      var b = FD.criar(forma, o); if (!b) { status("Desenho pequeno demais: arraste um pouco mais."); return null; }
+      var f = clone(a.folha); f.blocos.push(b);
+      this.gravarFolha(a, f); this._sel = { id: id, ix: f.blocos.length - 1 }; this._ferr = null; this.pintar(id); this._pintarProps();
+      status(FD.ROTULO[forma] + " na folha (arraste move; Propriedades muda espessura, cor e tracejado; Delete apaga; Ctrl+Z desfaz).");
+      return b;
+    },
+    /* IMAGEM / LOGO: escolhe o arquivo do computador (PNG, JPG ou SVG), reduz e guarda no IndexedDB (teto 400 KB; maior que isso, recusa com aviso) */
+    escolherImagem: function (id) {
+      var self = this, inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.svg"; inp.setAttribute("data-pv-arquivo", "1"); inp.style.cssText = "position:fixed;left:-9999px;top:0";
+      inp.onchange = function () { var fl = inp.files && inp.files[0]; if (inp.parentNode) inp.parentNode.removeChild(inp); if (fl) self.inserirImagemArquivo(id, fl); };
+      document.body.appendChild(inp); inp.click(); return true;
+    },
+    /* o arquivo → data URL reduzido (≤ 400 KB). SVG vai como está (texto); PNG/JPG são redimensionados (lado maior 1400 px) e, se preciso, comprimidos. → Promise<{ ok, dataUrl, w, h, motivo }> */
+    _reduzirImagem: function (arquivo) {
+      var FD = this._FD(), TETO = FD.TETO_IMAGEM;
+      return new Promise(function (res) {
+        var fr = new FileReader();
+        fr.onerror = function () { res({ ok: false, motivo: "Não consegui ler o arquivo." }); };
+        fr.onload = function () {
+          var url = String(fr.result || ""), tipo = (/^data:([^;,]+)/.exec(url) || [])[1] || "";
+          if (!/^image\/(png|jpeg|svg\+xml)$/.test(tipo)) { res({ ok: false, motivo: "Formato não aceito (" + (tipo || "desconhecido") + "): use PNG, JPG ou SVG." }); return; }
+          var im = new Image();
+          im.onerror = function () { res({ ok: false, motivo: "Não consegui abrir a imagem." }); };
+          im.onload = function () {
+            var w0 = im.naturalWidth || im.width || 100, h0 = im.naturalHeight || im.height || 100;
+            if (tipo === "image/svg+xml") { var t0 = FD.tetoImagem(url); res(t0.ok ? { ok: true, dataUrl: url, w: w0, h: h0 } : { ok: false, motivo: "O SVG tem " + Math.round(t0.bytes / 1024) + " KB: o teto é 400 KB." }); return; }
+            var lado = Math.min(1, 1400 / Math.max(w0, h0)), q = 0.9, saida = tipo, ult = null;
+            for (var n = 0; n < 8; n++) {
+              var cw = Math.max(1, Math.round(w0 * lado)), ch = Math.max(1, Math.round(h0 * lado)), cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+              var cx = cv.getContext("2d"); if (saida === "image/jpeg") { cx.fillStyle = "#fff"; cx.fillRect(0, 0, cw, ch); } cx.drawImage(im, 0, 0, cw, ch);
+              var d = cv.toDataURL(saida, q); ult = { dataUrl: d, w: cw, h: ch };
+              if (FD.tetoImagem(d).ok) { res({ ok: true, dataUrl: d, w: cw, h: ch }); return; }
+              if (saida === "image/png" && n >= 2) saida = "image/jpeg";   /* PNG grande demais: tenta JPEG (perde a transparência, o fundo vira branco) */
+              if (saida === "image/jpeg" && q > 0.55) q -= 0.15; else lado *= 0.75;
+            }
+            res({ ok: false, motivo: "A imagem continua maior que 400 KB mesmo reduzida (" + Math.round(FD.tetoImagem(ult.dataUrl).bytes / 1024) + " KB): use um arquivo menor." });
+          };
+          im.src = url;
+        };
+        fr.readAsDataURL(arquivo);
+      });
+    },
+    inserirImagemArquivo: function (id, arquivo) {
+      var self = this; status("Lendo a imagem…");
+      return this._reduzirImagem(arquivo).then(function (r) {
+        if (!r.ok) { toast(r.motivo, "aviso"); status(r.motivo); return null; }
+        return self.inserirImagemDados(id, r.dataUrl, r.w, r.h);
+      });
+    },
+    inserirImagemDados: function (id, dataUrl, w, h) {
+      var FD = this._FD(), a = this.achar(id); if (!a || !FD) return null;
+      var tt = FD.tetoImagem(dataUrl); if (!tt.ok) { toast("A imagem tem " + Math.round(tt.bytes / 1024) + " KB: o teto é 400 KB.", "aviso"); return null; }
+      var chave = "folhaimg:" + String(this.obraKey()) + ":" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+      this._imgFolha[chave] = dataUrl;
+      try { if (global.Idb) Promise.resolve(global.Idb.set(chave, dataUrl))["catch"](function () {}); } catch (e) { /* sem IndexedDB: vale nesta sessão */ }
+      var ar = w > 0 && h > 0 ? w / h : 1, ar0 = a.geo.area, lw = Math.min(60, ar0.w * 0.3), lh = lw / ar; if (lh > ar0.h * 0.3) { lh = ar0.h * 0.3; lw = lh * ar; }
+      var cx = ar0.x + ar0.w / 2, cy = ar0.y + ar0.h / 2;
+      var b = this.criarDesenho(id, "imagem", { x: cx - lw / 2, y: cy - lh / 2, w: lw, h: lh, chave: chave, ar: ar });
+      if (b) status("Imagem na folha: arraste para o lugar.");
+      return b;
+    },
+    /* carrega do IndexedDB as imagens que a folha usa e ainda não estão na memória; repinta a folha quando chegarem */
+    _imagensFaltam: function (a) { var self = this; return arr(a.folha.blocos).filter(function (b) { return b.tipo === "desenho" && b.forma === "imagem" && !self._imgFolha[b.chave]; }).map(function (b) { return b.chave; }); },
+    _garantirImagens: function (itens) {
+      var self = this, chaves = [];
+      arr(itens).forEach(function (a) { self._imagensFaltam(a).forEach(function (k) { if (chaves.indexOf(k) < 0) chaves.push(k); }); });
+      if (!chaves.length || !global.Idb) return Promise.resolve(true);
+      return Promise.all(chaves.map(function (k) { return Promise.resolve(global.Idb.get(k)).then(function (v) { if (v && typeof v === "string") self._imgFolha[k] = v; })["catch"](function () {}); })).then(function () { return true; });
+    },
+    _carregarImagensDaTela: function (id, a) {
+      var self = this, t = this._telas[id], falta = this._imagensFaltam(a).filter(function (k) { return !self._imgCarregando[k]; });
+      if (!falta.length || !global.Idb || !t) return;
+      falta.forEach(function (k) { self._imgCarregando[k] = true; });
+      Promise.all(falta.map(function (k) { return Promise.resolve(global.Idb.get(k)).then(function (v) { if (v && typeof v === "string") self._imgFolha[k] = v; })["catch"](function () {}); })).then(function () {
+        falta.forEach(function (k) { delete self._imgCarregando[k]; });
+        if (self._telas[id] && falta.some(function (k) { return self._imgFolha[k]; })) self.pintar(id);
+      });
+    },
+    /* ESCALA GRÁFICA: da escala de uma vista da folha (escolhida) ou digitada */
+    dialogoEscalaGrafica: function (id) {
+      var self = this, a = this.achar(id), FD = this._FD(); if (!a || !FD || !global.UI || !global.UI.modal) return false;
+      var vps = arr(a.folha.blocos).filter(function (b) { return b.tipo === "viewport"; });
+      var h = '<div style="font-size:13px;display:grid;gap:8px"><label>Escala vinda de uma vista desta folha <select data-pv-eg="vista"><option value="">(digitar a escala)</option>' +
+        vps.map(function (b, i) { return '<option value="' + i + '">' + esc((b.tituloVista || b.vistaId) + " — 1:" + b.escala) + "</option>"; }).join("") + '</select></label>' +
+        '<label>Ou digite 1: <input data-pv-eg="valor" value="' + esc(vps[0] ? vps[0].escala : 100) + '" size="6" inputmode="numeric"></label></div>';
+      global.UI.modal("Escala gráfica", h, [{ texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }, { texto: "Inserir", classe: "primary", onClick: function () {
+        var sel = document.querySelector('[data-pv-eg="vista"]'), val = document.querySelector('[data-pv-eg="valor"]'), esc0 = 0, ref = "";
+        if (sel && sel.value !== "" && vps[+sel.value]) { esc0 = +vps[+sel.value].escala; ref = vps[+sel.value].vistaId; } else esc0 = Math.round(+String(val && val.value || "").replace(",", "."));
+        if (!(esc0 >= 1 && esc0 <= 5000)) { toast("Escala inválida: digite um número de 1 a 5000 (1:100 = 100).", "aviso"); return; }
+        global.UI.fecharModal(); var ar0 = a.geo.area;
+        self.criarDesenho(id, "escala", { x: ar0.x + 8, y: ar0.y + ar0.h - 14, escala: esc0, ref: ref });
+      } }]);
+      return true;
+    },
+    /* NUVEM DE REVISÃO: escolhe a revisão do projeto e arrasta o retângulo; a folha passa a listar essa revisão na tabela do carimbo */
+    dialogoNuvem: function (id) {
+      var self = this, p = this.projeto();
+      if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: crie uma em Vista › Revisões e volte à nuvem.", "aviso"); this.editarRevisoes(); return false; }
+      var ult = p.revisoes[p.revisoes.length - 1];
+      var h = '<div style="font-size:13px"><label>Revisão da nuvem <select data-pv-nv="rev">' + p.revisoes.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === ult.id ? " selected" : "") + ">" + esc(r.numero + (r.descricao ? " — " + r.descricao : "")) + "</option>"; }).join("") + "</select></label></div>";
+      global.UI.modal("Nuvem de revisão", h, [{ texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }, { texto: "Desenhar", classe: "primary", onClick: function () {
+        var s = document.querySelector('[data-pv-nv="rev"]'), r = p.revisoes.filter(function (x) { return x.id === (s && s.value); })[0] || ult;
+        global.UI.fecharModal(); self._ferr = { id: id, qual: "nuvem", revId: r.id, revNum: r.numero }; self._pintarBarra(id); status("Nuvem da revisão " + r.numero + ": arraste o retângulo no papel (Esc cancela).");
+      } }]);
+      return true;
+    },
+    /* Propriedades do desenho: espessura em mm, cor, tracejado, preenchimento, e o que é próprio de cada forma */
+    propsDesenho: function (id, ix) {
+      var self = this, a = this.achar(id), b = a && a.folha.blocos[ix], FD = this._FD(); if (!b || !FD) return null;
+      var CORES = [["#000000", "Preto"], ["#ff0000", "Vermelho"], ["#0000ff", "Azul"], ["#008000", "Verde"], ["#ff8c00", "Laranja"], ["#808080", "Cinza"], ["#ffffff", "Branco"]];
+      var opCor = CORES.map(function (c) { return { id: c[0], rotulo: c[1] }; }), opPre = [{ id: "", rotulo: "Nenhum" }].concat(opCor);
+      var ESP = ["0.13", "0.18", "0.25", "0.35", "0.5", "0.7", "1", "1.4", "2"];
+      var espAtual = String(b.esp || 0.35); if (ESP.indexOf(espAtual) < 0) ESP.push(espAtual);
+      var opEsp = ESP.map(function (v) { return { id: v, rotulo: v.replace(".", ",") + " mm" }; });
+      var graf = [], forma = [];
+      if (b.esp != null) { graf.push({ id: "d:esp", rotulo: "Espessura da linha", tipo: "lista", valor: espAtual, opcoes: opEsp }); graf.push({ id: "d:cor", rotulo: "Cor", tipo: "lista", valor: b.cor || "#000000", opcoes: opCor }); graf.push({ id: "d:trac", rotulo: "Tracejado", tipo: "sim-nao", valor: !!b.trac }); }
+      if (b.forma === "retangulo" || b.forma === "circulo") graf.push({ id: "d:preench", rotulo: "Preenchimento", tipo: "lista", valor: b.preench || "", opcoes: opPre });
+      if (b.forma === "norte") { graf.push({ id: "d:cor", rotulo: "Cor", tipo: "lista", valor: b.cor || "#000000", opcoes: opCor }); var rots = []; for (var g = 0; g < 360; g += 15) rots.push({ id: String(g), rotulo: g + "°" }); forma.push({ id: "d:rot", rotulo: "Rotação (horária)", tipo: "lista", valor: String(b.rot || 0), opcoes: rots }); }
+      if (b.forma === "escala") { graf.push({ id: "d:cor", rotulo: "Cor", tipo: "lista", valor: b.cor || "#000000", opcoes: opCor }); forma.push({ id: "d:escala", rotulo: "Escala (1:)", tipo: "texto", valor: String(b.escala) }); var vps = arr(a.folha.blocos).filter(function (q) { return q.tipo === "viewport"; }); if (vps.length) forma.push({ id: "d:ref", rotulo: "Ler da vista", tipo: "lista", valor: b.ref || "", opcoes: [{ id: "", rotulo: "(digitada)" }].concat(vps.map(function (q) { return { id: q.vistaId, rotulo: (q.tituloVista || q.vistaId) + " — 1:" + q.escala }; })) }); }
+      if (b.forma === "nuvem") { var revs = this.projeto().revisoes; forma.push({ id: "d:rev", rotulo: "Revisão", tipo: "lista", valor: b.revId || "", opcoes: revs.map(function (r) { return { id: r.id, rotulo: r.numero + (r.descricao ? " — " + r.descricao : "") }; }) }); }
+      if (b.forma === "imagem") forma.push({ id: "d:tam", rotulo: "Tamanho no papel", leitura: true, valor: Math.round(b.w * 10) / 10 + " × " + Math.round(b.h * 10) / 10 + " mm" });
+      var secs = [];
+      if (graf.length) secs.push({ nome: "Gráficos", params: graf });
+      if (forma.length) secs.push({ nome: FD.ROTULO[b.forma], params: forma });
+      secs.push({ nome: "Folha", params: [{ id: "tirar", rotulo: "Desenho", tipo: "botao", rotuloBotao: "Apagar o desenho", fn: function () { self.removerSelecionado(); } }] });
+      return { daVista: true, semEditarTipo: true, titulo: FD.ROTULO[b.forma] + " na folha", icone: "prancha", secoes: secs,
+        onMudar: function (pid, valor) { self._mudarDesenho(id, ix, pid, valor); return self.propsViewport(id, ix); } };
+    },
+    _mudarDesenho: function (id, ix, pid, valor) {
+      var a = this.achar(id), b = a && a.folha.blocos[ix], FD = this._FD(); if (!b || b.tipo !== "desenho" || !FD) return false;
+      var f = clone(a.folha), n = f.blocos[ix];
+      if (pid === "d:esp") n.esp = +valor; else if (pid === "d:cor") n.cor = String(valor); else if (pid === "d:trac") n.trac = !!valor;
+      else if (pid === "d:preench") n.preench = String(valor || ""); else if (pid === "d:rot") n.rot = +valor;
+      else if (pid === "d:escala") { var e = Math.round(+String(valor).replace(",", ".")); if (!(e >= 1 && e <= 5000)) { toast("Escala inválida: digite um número de 1 a 5000.", "aviso"); return false; } n.escala = e; n.ref = ""; }
+      else if (pid === "d:ref") { var vp = arr(f.blocos).filter(function (q) { return q.tipo === "viewport" && q.vistaId === valor; })[0]; n.ref = String(valor || ""); if (vp) n.escala = +vp.escala; }
+      else if (pid === "d:rev") { var rv = this.projeto().revisoes.filter(function (r) { return r.id === valor; })[0]; if (rv) { n.revId = rv.id; n.revNum = rv.numero; } }
+      else return false;
+      f.blocos[ix] = FD.normalizar(n) || n;
+      this.gravarFolha(a, f); this.pintar(id); return true;
+    },
 
     /* --------------------------------------------- viewport: pôr, mover, tirar */
     posicionar: function (id, vistaId, cx, cy) {
@@ -678,6 +971,7 @@
     /* mover qualquer bloco (viewport, texto, tabela) — o eixo guia prende */
     moverViewport: function (id, ix, x, y) {
       var a = this.achar(id); if (!a || !a.folha.blocos[ix]) return false;
+      if (a.folha.blocos[ix].fixa) { status("Vista fixada (alfinete): não arrasta. Solte em Propriedades ou no botão direito."); this.pintar(id); return false; }
       var f = clone(a.folha), b = f.blocos[ix], eg = f.eixoGuia, ar = a.geo.area;
       if (eg) { x = PR().ajustarEixo(x, eg.espaco, ar.x); y = PR().ajustarEixo(y, eg.espaco, ar.y); }
       b.x = Math.round(x * 10) / 10; b.y = Math.round(y * 10) / 10;
@@ -709,6 +1003,90 @@
       /* o aviso só vale DEPOIS do ajuste final (16/11/2026: ao puxar uma elevação para a folha o aviso saía antes de _caber, mesmo a vista terminando dentro da área) */
       if (!silencioso && this._foraDaArea(a, f, ix)) toast("Nesta escala parte da vista sai da área de desenho: arraste ou recorte (alça do canto).", "aviso");
       return true;
+    },
+    /* ----- B5: GIRAR, FIXAR (alfinete), CENTRALIZAR, SETAS, MENU DO BOTÃO DIREITO; B6: COPIAR e COLAR entre folhas ----- */
+    girarVista: function (id, ix, delta) {
+      var a = this.achar(id), b = a && a.folha.blocos[ix]; if (!b || b.tipo !== "viewport") return false;
+      if (b.fixa) { status("Vista fixada (alfinete): solte antes de girar."); return false; }
+      var f = clone(a.folha); f.blocos[ix] = PR().bloco(PR().girarViewport(b, delta));
+      this.gravarFolha(a, f); this.pintar(id); this._pintarProps();
+      var r = f.blocos[ix].rot || 0; status("Vista girada: " + r + "° (horário)" + (this._foraDaArea(this.achar(id), this.achar(id).folha, ix) ? " — parte dela saiu da área de desenho: arraste ou mude a escala." : "."));
+      return true;
+    },
+    fixarVista: function (id, ix, fixar) {
+      var a = this.achar(id), b = a && a.folha.blocos[ix]; if (!b || b.tipo !== "viewport") return false;
+      var f = clone(a.folha); if (fixar) f.blocos[ix].fixa = true; else delete f.blocos[ix].fixa;
+      this.gravarFolha(a, f); this.pintar(id); this._pintarProps();
+      status(fixar ? "Vista fixada (alfinete): não arrasta nem gira. Solte em Propriedades ou no botão direito." : "Vista solta: volta a arrastar.");
+      return true;
+    },
+    centralizarNaFolha: function (id, ix) {
+      var a = this.achar(id), b = a && a.folha.blocos[ix]; if (!b) return false;
+      if (b.fixa) { status("Vista fixada (alfinete): solte antes de mover."); return false; }
+      var f = clone(a.folha); f.blocos[ix] = PR().bloco(PR().centralizarBloco(b, a.geo));
+      this.gravarFolha(a, f); this.pintar(id); this._pintarProps(); status("Centralizado na área de desenho da folha."); return true;
+    },
+    /* as setas movem o bloco selecionado 1 mm (Shift 10 mm); o fixado não se mexe */
+    moverSelecao: function (dx, dy) {
+      var s0 = this._sel; if (!s0) return false;
+      var a = this.achar(s0.id), b = a && a.folha.blocos[s0.ix]; if (!b) return false;
+      if (b.fixa) { status("Vista fixada (alfinete): não move. Solte em Propriedades."); return false; }
+      var f = clone(a.folha), n = f.blocos[s0.ix]; n.x = Math.round((n.x + dx) * 10) / 10; n.y = Math.round((n.y + dy) * 10) / 10;
+      this.gravarFolha(a, f); this.pintar(s0.id); return true;
+    },
+    /* COPIAR/COLAR de textos, tabelas e desenhos da folha (a vista não: ela entra pelo Navegador, com a regra própria de escala e recorte). Cola NA MESMA POSIÇÃO de outra folha
+       (como o "colar alinhado" do Revit); na mesma folha desloca 5 mm para não ficar por cima do original. */
+    _clip: null,
+    copiarSelecao: function () {
+      var s0 = this._sel; if (!s0) { status("Nada selecionado para copiar."); return false; }
+      var a = this.achar(s0.id), b = a && a.folha.blocos[s0.ix]; if (!b) return false;
+      if (b.tipo === "viewport" || b.tipo === "vista") { status("A vista não se copia daqui: arraste-a do Navegador (cada cópia tem escala e recorte próprios) ou duplique a folha."); return false; }
+      this._clip = { obra: this.obraKey(), de: s0.id, blocos: [clone(b)] };
+      status("Copiado: " + (b.tipo === "desenho" && this._FD() ? this._FD().ROTULO[b.forma] : b.tipo === "texto" ? "texto" : "tabela") + ". Abra outra folha e use Ctrl+V (cola na mesma posição).");
+      return true;
+    },
+    colarNaFolha: function (id) {
+      var c = this._clip; if (!c || c.obra !== this.obraKey() || !c.blocos.length) { status("Nada copiado: selecione um texto, uma tabela ou um desenho e use Ctrl+C."); return false; }
+      var a = this.achar(id); if (!a) return false;
+      var f = clone(a.folha), mesma = c.de === id, ar = a.geo.area, ultimo = -1;
+      c.blocos.forEach(function (b0) {
+        var b = clone(b0); if (mesma) { b.x = Math.round((b.x + 5) * 10) / 10; b.y = Math.round((b.y + 5) * 10) / 10; }
+        PR().bloco(b) && f.blocos.push(PR().bloco(b)); ultimo = f.blocos.length - 1;
+      });
+      if (ultimo < 0) return false;
+      this.gravarFolha(a, f); this._sel = { id: id, ix: ultimo }; this.pintar(id); this._pintarProps();
+      var fora = this._foraDaArea(this.achar(id), this.achar(id).folha, ultimo);
+      status("Colado" + (mesma ? " (5 mm ao lado do original)" : " na mesma posição") + "." + (fora ? " Atenção: parte do bloco fica fora da área de desenho desta folha." : ""));
+      return true;
+    },
+    /* o menu do botão direito: na vista (Ativar · Girar · Fixar · Escala · Retirar) e nos outros blocos (Copiar · Apagar); no papel vazio, Colar */
+    menuBloco: function (id, ix, cx, cy) {
+      var t = this._telas[id], a = this.achar(id), b = a && ix >= 0 ? a.folha.blocos[ix] : null; if (!t) return null;
+      this._fecharMenu();
+      var self = this, m = document.createElement("div"), it = [];
+      m.className = "pv-menu"; m.setAttribute("data-pv-menu", "bloco");
+      if (b && b.tipo === "viewport") {
+        it = [["ativar", "Ativar vista"], ["girar-h", "Girar 90° ↻ (horário)"], ["girar-a", "Girar 90° ↺ (anti-horário)"], ["fixar", b.fixa ? "Soltar (tirar o alfinete)" : "Fixar (alfinete)"], ["centralizar", "Centralizar na folha"], ["escala", "Escala ▸"], ["retirar", "Retirar da folha"]];
+      } else if (b) it = [["copiar", "Copiar (Ctrl+C)"], ["apagar", "Apagar (Delete)"]];
+      else it = [["colar", "Colar (Ctrl+V)" + (this._clip ? "" : " — nada copiado")]];
+      m.innerHTML = it.map(function (q) { return '<button type="button" data-pv-mn="' + q[0] + '">' + esc(q[1]) + "</button>"; }).join("");
+      var rc = t.el.getBoundingClientRect();
+      m.style.left = (cx - rc.left + t.el.scrollLeft) + "px"; m.style.top = (cy - rc.top + t.el.scrollTop + 4) + "px";
+      t.el.appendChild(m); this._menu = m;
+      var rm = m.getBoundingClientRect();
+      if (rm.bottom > rc.bottom - 4) m.style.top = Math.max(t.el.scrollTop + 4, cy - rc.top + t.el.scrollTop - rm.height - 4) + "px";
+      if (rm.right > rc.right - 4) m.style.left = Math.max(t.el.scrollLeft + 4, cx - rc.left + t.el.scrollLeft - rm.width) + "px";
+      m.addEventListener("click", function (ev) {
+        var q = ev.target.closest("[data-pv-mn]"); if (!q) return; var ac = q.getAttribute("data-pv-mn"); self._fecharMenu();
+        if (ac === "ativar") self.ativarNaFolha(id, ix);
+        else if (ac === "girar-h") self.girarVista(id, ix, 90); else if (ac === "girar-a") self.girarVista(id, ix, -90);
+        else if (ac === "fixar") self.fixarVista(id, ix, !b.fixa); else if (ac === "centralizar") self.centralizarNaFolha(id, ix);
+        else if (ac === "escala") self.menuEscala(id, ix, cx, cy);
+        else if (ac === "retirar" || ac === "apagar") { self.selecionar(id, ix); self.removerSelecionado(); }
+        else if (ac === "copiar") { self.selecionar(id, ix); self.copiarSelecao(); }
+        else if (ac === "colar") self.colarNaFolha(id);
+      });
+      return m;
     },
     menuEscala: function (id, ix, cx, cy) {
       var t = this._telas[id], a = this.achar(id), b = a && a.folha.blocos[ix]; if (!t || !b) return null;
@@ -888,11 +1266,13 @@
         return false;
       }
       var inv = { obra: obraK, regId: p.regId, folhas: {} };
+      if (p.ordem) inv.ordem = arr(atual.folhas).map(function (f) { return f.id; });
       ids.forEach(function (k) { inv.folhas[k] = clone(porId[k]); });
       if (p.carimbo !== undefined) inv.carimbo = clone(atual.carimbo || null);
       var novo = clone(atual);
       novo.folhas = arr(novo.folhas).map(function (f) { return p.folhas[f.id] ? clone(p.folhas[f.id]) : f; });
       if (p.carimbo !== undefined) novo.carimbo = clone(p.carimbo);
+      if (p.ordem) { var pos = {}; p.ordem.forEach(function (k, i) { pos[k] = i; }); novo.folhas = arr(novo.folhas).slice().sort(function (x, y) { return (pos[x.id] == null ? 1e6 : pos[x.id]) - (pos[y.id] == null ? 1e6 : pos[y.id]); }); }
       var r = global.Store.salvar(this.empresa(), "bim_pranchas", novo);
       if (!r) return false;
       this._marcar(r); para.push(inv); Object.keys(this._telas).forEach(function (k) { var t = self._telas[k]; if (t && t.ativa) t.ativa = null; });
@@ -902,12 +1282,18 @@
     },
     desfazer: function () { return this._volta("pilha", "refazer", "Folha: desfeito (Ctrl+Y refaz)."); },
     refazer: function () { return this._volta("refazer", "pilha", "Folha: refeito."); },
-    removerSelecionado: function () {
+    removerSelecionado: function (sim) {
       var s = this._sel; if (!s) return false;
       var a = this.achar(s.id); if (!a || !a.folha.blocos[s.ix]) return false;
+      if (a.folha.blocos[s.ix].fixa && sim !== true && global.UI && global.UI.modal) {   /* B5: o alfinete pede confirmação antes de apagar */
+        var self0 = this, nome0 = a.folha.blocos[s.ix].tituloVista || "a vista";
+        global.UI.modal("Retirar a vista fixada?", '<p style="font-size:13px;line-height:1.5">A vista <b>' + esc(nome0) + '</b> está <b>fixada</b> (alfinete). Retirar do quadro desta folha? A vista continua no projeto.</p>',
+          [{ texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }, { texto: "Retirar mesmo assim", classe: "danger", onClick: function () { global.UI.fecharModal(); self0.removerSelecionado(true); } }]);
+        return true;
+      }
       var f = clone(a.folha), b = f.blocos.splice(s.ix, 1)[0];
       this.gravarFolha(a, f); this._sel = null; this.pintar(s.id); this._pintarProps();
-      status((b.tituloVista || "Bloco") + " retirado da folha (a vista continua no projeto).");
+      status(b.tipo === "desenho" ? (this._FD() ? this._FD().ROTULO[b.forma] : "Desenho") + " apagado da folha." : (b.tituloVista || "Bloco") + " retirado da folha (a vista continua no projeto).");
       return true;
     },
     selecionar: function (id, ix) {
@@ -949,6 +1335,12 @@
         else ident.push(q);
       });
       graf.forEach(function (q) { if (q.id === "p:SHEET_WIDTH" || q.id === "p:SHEET_HEIGHT") q.unidade = "mm"; });
+      /* B2: formato e orientação POR FOLHA (folha de imagem gerada não troca: o papel é o da imagem) */
+      if (!a.folha.imagemInteira) {
+        var fo = PR().formatoDaFolha(a.pr, a.folha);
+        graf.unshift({ id: "p:orientacao", rotulo: "Orientação", tipo: "lista", valor: fo.orientacao, opcoes: [{ id: "paisagem", rotulo: "Paisagem" }, { id: "retrato", rotulo: "Retrato" }] });
+        graf.unshift({ id: "p:formato", rotulo: "Formato", tipo: "lista", valor: fo.formato, opcoes: ["A0", "A1", "A2", "A3", "A4"].map(function (x) { return { id: x, rotulo: x }; }) });
+      }
       outros.push({ id: "pdf", rotulo: "PDF desta folha", tipo: "botao", rotuloBotao: "Gerar PDF", fn: function () { self.pdfVetorial([id]); } });
       /* PDF INTERATIVO (camadas): ligado por padrão; gravado no projeto (conjunto de folhas) */
       outros.push({ id: "pdf-camadas", rotulo: "PDF interativo (camadas)", tipo: "sim-nao", valor: this.pdfCamadasCfg(id).ativo !== false });
@@ -999,9 +1391,25 @@
       try { g._bimVxDocs(); } catch (e) {}
       try { g._nivArvore(); } catch (e2) {}
     },
+    /* B2: formato/orientação desta folha. Desfazível (a folha vai inteira ao passo do Ctrl+Z); avisa o que não coube. o = { formato?, orientacao? } */
+    trocarPapel: function (id, o) {
+      var a = this.achar(id); if (!a) return null;
+      if (a.folha.imagemInteira) { toast("Esta folha é uma imagem gerada do modelo: o papel é o dela. Gere as pranchas de novo com outro formato.", "aviso"); return null; }
+      var r = PR().trocarPapelFolha(a.pr, a.folha, o); if (!r.ok || !r.mudou) return r;
+      if (!this.gravarFolha(a, r.folha)) return null;
+      this._repintarTodas(); this._renomearAbas();
+      var fo = r.para, nome = fo.formato + (fo.orientacao === "retrato" ? " retrato" : " paisagem");
+      if (r.fora.length) {
+        var lista = r.fora.map(function (x) { return x.titulo; }).join(", ");
+        toast("Folha em " + nome + ": não cabem na área útil e ficaram presas no canto — " + lista + ". Reduza a escala ou use um formato maior.", "aviso");
+        status("Folha em " + nome + ": " + r.fora.length + " bloco(s) fora da área útil (" + lista + ").");
+      } else status("Folha em " + nome + ".");
+      return r;
+    },
     _mudarFolha: function (id, pid, valor) {
       if (/^c:/.test(String(pid))) { this.mudarCarimbo(id, String(pid).slice(2), valor); return; }
       var a = this.achar(id); if (!a) return;
+      if (pid === "p:formato" || pid === "p:orientacao") { this.trocarPapel(id, pid === "p:formato" ? { formato: String(valor) } : { orientacao: String(valor) }); return; }
       if (pid === "pdf-camadas") { var cc = clone(this.pdfCamadasCfg(id)); cc.ativo = valor === true || valor === "true"; this.mudarPdfCamadas(id, cc); return; }   /* PDF interativo ligado/desligado */
       var f = clone(a.folha), mapa = { "p:SHEET_NAME": "conteudo", "p:SHEET_NUMBER": "numero", "p:SHEET_ISSUE_DATE": "dataEmissao", "p:SHEET_DESIGNED_BY": "projetadoPor",
         "p:SHEET_DRAWN_BY": "desenhadoPor", "p:SHEET_CHECKED_BY": "verificadoPor", "p:SHEET_APPROVED_BY": "aprovadoPor", "p:SHEET_SCHEDULED": "apareceNaLista" };
@@ -1022,6 +1430,7 @@
           { id: "t:negrito", rotulo: "Negrito", tipo: "sim-nao", valor: !!b.negrito },
           { id: "tirar", rotulo: "Folha", tipo: "botao", rotuloBotao: "Apagar o texto", fn: function () { self.removerSelecionado(); } } ] }],
         onMudar: function (pid, valor) { if (pid === "t:alt") self._mudarBlocoTexto(id, ix, "alt", +valor); else if (pid === "t:negrito") self._mudarBlocoTexto(id, ix, "negrito", !!valor); return self.propsViewport(id, ix); } };
+      if (b.tipo === "desenho") return this.propsDesenho(id, ix);
       if (b.tipo !== "viewport") return { daVista: true, semEditarTipo: true, titulo: b.titulo || b.tipo, icone: "prancha", secoes: [{ nome: "Bloco", params: [{ id: "tirar", rotulo: "Bloco", tipo: "botao", rotuloBotao: "Retirar da folha", fn: function () { self.removerSelecionado(); } }] }] };
       var dzV = this.desenho(b.vistaId), escV = dzV ? dzV.escala : b.escala, opEsc = PR().ESCALAS_VISTA.filter(function (e) { return e >= 10 && e <= 500; }).map(function (e) { return { id: String(e), rotulo: "1:" + e }; });
       opEsc.push({ id: "vista", rotulo: "A da vista (1:" + escV + ")" });
@@ -1037,6 +1446,12 @@
             b.recorte ? { id: "recorte", rotulo: "Região de recorte", tipo: "botao", rotuloBotao: "Tirar o recorte (vista inteira)", fn: function () { self.tirarRecorte(id, ix); } }
                       : { id: "recorte", rotulo: "Região de recorte", leitura: true, valor: "a vista inteira (puxe a alça do canto)" },
             { id: "tam", rotulo: "Quadro no papel", leitura: true, valor: Math.round(b.w) + " × " + Math.round(b.h) + " mm" } ] },
+          { nome: "Vista na folha", params: [
+            { id: "rot", rotulo: "Giro (horário)", tipo: "lista", valor: String(b.rot || 0), opcoes: [{ id: "0", rotulo: "0° (normal)" }, { id: "90", rotulo: "90°" }, { id: "180", rotulo: "180°" }, { id: "270", rotulo: "270°" }] },
+            { id: "girar-h", rotulo: "Girar", tipo: "botao", rotuloBotao: "↻ 90° horário", fn: function () { self.girarVista(id, ix, 90); } },
+            { id: "girar-a", rotulo: "Girar", tipo: "botao", rotuloBotao: "↺ 90° anti-horário", fn: function () { self.girarVista(id, ix, -90); } },
+            { id: "fixa", rotulo: "Fixada (alfinete)", tipo: "sim-nao", valor: !!b.fixa },
+            { id: "centralizar", rotulo: "Posição", tipo: "botao", rotuloBotao: "Centralizar na folha", fn: function () { self.centralizarNaFolha(id, ix); } } ] },
           { nome: "Vista", params: [
             { id: "ativarF", rotulo: "Enquadrar", tipo: "botao", rotuloBotao: "Ativar vista na folha", fn: function () { self.ativarNaFolha(id, ix); } },
             { id: "ativar", rotulo: "Editar o modelo", tipo: "botao", rotuloBotao: "Abrir a vista", fn: function () { self.ativarVista(b.vistaId); } },
@@ -1046,6 +1461,8 @@
           var a2 = self.achar(id); if (!a2 || !a2.folha.blocos[ix]) return null;
           var f = clone(a2.folha), bb = f.blocos[ix];
           if (pid === "escala") { self.trocarEscala(id, ix, valor === "vista" ? "vista" : +valor); return self.propsViewport(id, ix); }
+          if (pid === "rot") { var rA = bb.rot || 0, rN = +valor || 0; if (rN !== rA) self.girarVista(id, ix, rN - rA); return self.propsViewport(id, ix); }
+          if (pid === "fixa") { self.fixarVista(id, ix, !!valor); return self.propsViewport(id, ix); }
           if (pid === "numeroDetalhe") {
             var v = String(valor || "").trim(), rep = f.blocos.some(function (o, k) { return k !== ix && o.tipo === "viewport" && o.numeroDetalhe === v; });
             if (rep) { toast("O número de detalhe " + v + " já existe nesta folha.", "aviso"); return self.propsViewport(id, ix); }
@@ -1263,7 +1680,7 @@
         if (hidro.length) {
           var fols = hidro.map(function (f) {
             var m = /^(\S+) - ([\s\S]*)$/.exec(f.conteudo || ""), svg = self._svgDaFolhaHidro(f);
-            return svg ? { numero: m ? m[1] : (f.numero || "F" + f.n), titulo: m ? m[2] : (f.conteudo || ""), escala: f.escala || "", formato: pr.formato || "A1", svg: svg } : null;
+            return svg ? { numero: m ? m[1] : (f.numero || "F" + f.n), titulo: m ? m[2] : (f.conteudo || ""), escala: f.escala || "", formato: fmtFolha(pr, f), svg: svg } : null;
           }).filter(function (x) { return !!x; });
           if (!fols.length) toast("As folhas do hidro desta sessão não estão em memória: use Gerar pranchas de novo e exporte em seguida.", "aviso");
           else { var nh = nomesDe(misto ? " - hidro" : ""); saidas.push({ o: BC.paraCad({ ok: true, folhas: fols }, { disciplina: "hidrossanitario", dxfNome: nh.dxf, dwgNome: nh.dwg }), base: nh.base, rotulo: "hidrossanitário",
@@ -1272,7 +1689,7 @@
         if (met.length) {
           var folsM = met.map(function (f) {
             var m = /^(\S+) - ([\s\S]*)$/.exec(f.conteudo || ""), svg = self._svgDaFolhaHidro(f);
-            return svg ? { numero: m ? m[1] : (f.numero || "F" + f.n), titulo: m ? m[2] : (f.conteudo || ""), escala: f.escala || "", formato: pr.formato || "A1", svg: svg } : null;
+            return svg ? { numero: m ? m[1] : (f.numero || "F" + f.n), titulo: m ? m[2] : (f.conteudo || ""), escala: f.escala || "", formato: fmtFolha(pr, f), svg: svg } : null;
           }).filter(function (x) { return !!x; });
           if (!folsM.length) toast("As pranchas da Metálica desta sessão não estão em memória: use Calcular › Pranchas de novo e exporte em seguida.", "aviso");
           else { var nm = nomesDe(misto ? " - metalica" : ""); saidas.push({ o: BC.paraCad({ ok: true, folhas: folsM }, { disciplina: "estrutural", dxfNome: nm.dxf, dwgNome: nm.dwg }), base: nm.base, rotulo: "estrutura metálica", partes: null }); }
@@ -1281,7 +1698,7 @@
           var logoConta = null; try { logoConta = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (eL) {}
           var folhas = comuns.map(function (f) {
             var vps = {}; arr(f.blocos).forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz && dz.tipo !== "3d") vps[self.chaveVp(b)] = { dados: dz.dados, estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg }; } });
-            return { folha: f, vps: vps, nome: PR().numeroFolha(pr, f) };
+            return { folha: f, vps: vps, nome: PR().numeroFolha(pr, f), geo: PR().geometriaDe(pr, f) };
           });
           var nc = nomesDe(misto ? " - folhas" : ""), mk = function (lista, dxfNome, dwgNome) { return BC.paraCadFolhas({ pr: pr, geo: a.geo, projeto: self.projeto(), empresa: self.empresaDados(), logo: !!logoConta, folhas: lista }, { disciplina: opc.disciplina || "geral", dxfNome: dxfNome, dwgNome: dwgNome }); };
           saidas.push({ o: mk(folhas, nc.dxf, nc.dwg), base: nc.base, rotulo: "folhas do BIM", partes: function (i0, i1, nome) { return mk(folhas.slice(i0, i1), nome + ".dxf", nome + ".dwg"); } });
@@ -1368,7 +1785,7 @@
       }
       var lista = itens.map(function (a) { var rec = self.recursos(a, false); rec.projeto = projeto; return { pr: a.pr, folha: a.folha, rec: rec, geo: a.geo }; });
       status("Gerando o PDF vetorial…");
-      return Promise.resolve(self._garantir3d(itens)).then(function () {
+      return Promise.all([Promise.resolve(self._garantir3d(itens)), self._garantirImagens(itens)]).then(function () {
         lista.forEach(function (it, i) { var rec = self.recursos(itens[i], false); rec.projeto = projeto; it.rec = rec; });
         var cfgCam = PR().pdfCamadasDe(itens[0].pr);   /* PDF interativo: ligado por padrão (Propriedades da folha › Escolher camadas) */
         var ivo = null;
@@ -1798,7 +2215,7 @@
     painel: function () {
       if (!this.ativo()) return false;
       var self = this, itens = [];
-      this.registros().forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { itens.push({ id: self.idFolha(r.id, f.id), rot: self.nomeFolha(pr, f), formato: pr.formato, modelo: pr.carimbo.modelo }); }); });
+      this.registros().forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { itens.push({ id: self.idFolha(r.id, f.id), rot: self.nomeFolha(pr, f), formato: PR().formatoDaFolha(pr, f).formato + (PR().formatoDaFolha(pr, f).orientacao === "retrato" ? " retrato" : ""), modelo: pr.carimbo.modelo }); }); });
       var h = '<p class="muted" style="font-size:12px;margin:0 0 8px">As pranchas do projeto também ficam no <b>Navegador de projeto › Folhas (todas)</b> e na fita <b>Vista › Composição da folha</b>.</p>' +
         (itens.length ? itens.map(function (it) {
           return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px"><span style="flex:1">' + esc(it.rot) + ' <span class="muted">' + esc(it.formato) + (it.modelo === "RA" ? " · carimbo RA" : "") + '</span></span><button class="btn sm" data-pv-abrir="' + esc(it.id) + '">Abrir</button></div>';
@@ -1819,15 +2236,22 @@
     /* --------------------------------------------- Navegador e fita */
     ramoNavegador: function () {
       if (!this.ativo()) return null;
-      var self = this, regs = this.registros(), filhos = [], n = 0;
+      var self = this, regs = this.registros(), filhos = [], n = 0, ativaNav = ""; try { var gN = this.G(); ativaNav = (gN && gN._bimVxEst && gN._bimVxEst().ativa) || ""; } catch (eN) { ativaNav = ""; }
       regs.forEach(function (r) {
         var pr = PR().normalizar(r);
         pr.folhas.forEach(function (f) {
           n++;
           var id = self.idFolha(r.id, f.id);
-          filhos.push({ id: "fl:" + id, rotulo: self.nomeFolha(pr, f) + (regs.length > 1 ? " (" + pr.nome + ")" : ""), icone: "prancha", fn: function () { self.abrir(id); },
-            menu: [{ id: "fl-abrir", rotulo: "Abrir", fn: function () { self.abrir(id); } }, { id: "fl-duplicar", rotulo: "Duplicar folha", fn: function () { self.duplicarFolha(id); } },
-                   { id: "fl-pdf", rotulo: "Gerar PDF desta folha", fn: function () { self.pdfVetorial([id]); } }, { id: "fl-excluir", rotulo: "Excluir folha…", fn: function () { self.excluirFolha(id); } }] });
+          /* B4: as vistas dentro da folha aparecem como filhos (clicar abre a folha e seleciona aquela vista) */
+          var vps = []; arr(f.blocos).forEach(function (b, bi) { if (b.tipo === "viewport") vps.push({ id: "flvp:" + id + ":" + bi, rotulo: (b.tituloVista || b.vistaId) + " — 1:" + b.escala, icone: "planta", fn: function () { self.abrir(id); self.selecionar(id, bi); } }); });
+          filhos.push({ id: "fl:" + id, rotulo: self.nomeFolha(pr, f) + (regs.length > 1 ? " (" + pr.nome + ")" : ""), icone: "prancha", fn: function () { self.abrir(id); }, filhos: vps, aberto: false, selecionado: ativaNav === id,   /* a folha aberta fica marcada: o F2 renomeia ela */
+            menu: [{ id: "fl-abrir", rotulo: "Abrir", fn: function () { self.abrir(id); } }, { id: "fl-renomear", rotulo: "Renomear (F2)", fn: function () { self.renomearFolha(id); } },
+                   { id: "fl-subir", rotulo: "Mover para cima", fn: function () { self.moverFolha(id, -1); } }, { id: "fl-descer", rotulo: "Mover para baixo", fn: function () { self.moverFolha(id, 1); } },
+                   { id: "fl-duplicar", rotulo: "Duplicar ▸", filhos: [
+                       { id: "fl-dup-carimbo", rotulo: "Só a folha com carimbo", fn: function () { self.duplicarFolha(id, "carimbo"); } },
+                       { id: "fl-dup-vistas", rotulo: "Com as vistas", fn: function () { self.duplicarFolha(id, "vistas"); } },
+                       { id: "fl-dup-tudo", rotulo: "Com vistas e desenhos da folha", fn: function () { self.duplicarFolha(id, "vistas-desenhos"); } }] },
+                   { id: "fl-pdf", rotulo: "Exportar PDF", fn: function () { self.pdfVetorial([id]); } }, { id: "fl-excluir", rotulo: "Excluir folha…", fn: function () { self.excluirFolha(id); } }] });
         });
       });
       /* as ações ficam À VISTA no nó (o dono não achava onde ficam as pranchas) */
@@ -1844,6 +2268,15 @@
       this._G = G || this._G;
       if (!this.ativo() || !global.BimRibbon) return false;
       var self = this, R = global.BimRibbon;
+      /* B4: F2 com uma folha selecionada no Navegador renomeia (número e nome) */
+      if (!this._f2 && typeof document !== "undefined") {
+        this._f2 = function (ev) {
+          if (ev.key !== "F2") return; var t = ev.target; if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+          var no = document.querySelector('.rv-nav [data-rv-no][aria-selected="true"]'), m = no && /^fl:(fl-.+--.+)$/.exec(no.getAttribute("data-rv-no") || ""); if (!m) return;
+          ev.preventDefault(); self.renomearFolha(m[1]);
+        };
+        document.addEventListener("keydown", this._f2);
+      }
       R.acrescentar("vista", "Vista", "Composição da folha", [
         { id: "gerar-pranchas", rotulo: "Gerar\npranchas", icone: "prancha", grande: true, dica: "Monta o jogo de folhas do modelo aberto num clique: uma folha por planta, os cortes e as elevações juntos, na escala do Padrão de detalhamento (1:50 ou a que couber), centralizados, com o carimbo do escritório e numeração código-nn. Gerar de novo atualiza as mesmas folhas." },
         { id: "nova-folha", rotulo: "Folha", icone: "prancha", grande: true, dica: "Folha nova (A1, carimbo RA) no conjunto \"Folhas do projeto\" da obra. Arraste uma planta ou um corte do Navegador para dentro dela: a vista entra em ESCALA, em vetor, com o título de vista." },
@@ -1857,6 +2290,19 @@
         { id: "tabela-construcao", rotulo: "Tabela de\nconstrução", icone: "tabela", dica: "m² de parede nova (alvenaria e drywall) por ambiente, lidos da geometria. Pode ir para a folha aberta." },
         { id: "tabela-esquadrias", rotulo: "Portas e\njanelas", icone: "tabela", dica: "Cada porta e janela com a marca, o tipo e a fase (Existente, Nova, A demolir). Pode ir para a folha aberta." }
       ]);
+      /* B3: DESENHO NA FOLHA — as mesmas ferramentas da barra da folha (js/folhadesenho.js) */
+      R.acrescentar("vista", "Vista", "Desenho na folha", [
+        { id: "folha-linha", rotulo: "Linha", icone: "editar", dica: "Linha na folha aberta: arraste no papel. Depois: arraste move, Propriedades muda espessura em mm, cor e tracejado, Delete apaga, Ctrl+Z desfaz." },
+        { id: "folha-retangulo", rotulo: "Retângulo", icone: "laje", dica: "Retângulo na folha aberta (espessura, cor, tracejado e preenchimento nas Propriedades)." },
+        { id: "folha-circulo", rotulo: "Círculo", icone: "alvo", dica: "Círculo na folha aberta: arraste do centro até a borda." },
+        { id: "folha-imagem", rotulo: "Imagem\nou logo", icone: "camera", grande: true, dica: "Põe na folha uma imagem do computador (PNG, JPG ou SVG). Fica reduzida e guardada (teto de 400 KB; maior que isso é recusada com aviso). Entra no PDF; no DXF não." },
+        { id: "folha-norte", rotulo: "Norte", icone: "estrela", dica: "Símbolo de norte: clique no papel; gire nas Propriedades." },
+        { id: "folha-escala", rotulo: "Escala\ngráfica", icone: "regua", grande: true, dica: "Escala gráfica na escala de uma vista da folha (ou digitada)." },
+        { id: "folha-nuvem", rotulo: "Nuvem de\nrevisão", icone: "nuvem", grande: true, dica: "Nuvem de revisão ligada a uma revisão do projeto: a revisão passa a aparecer na tabela de revisões do carimbo desta folha." }
+      ]);
+      ["linha", "retangulo", "circulo", "imagem", "norte", "escala", "nuvem"].forEach(function (k) {
+        reg["folha-" + k] = function () { var g = self.G(), st = g && g._bimVxEst && g._bimVxEst(); if (!st || !self.ehFolha(st.ativa)) { toast("Abra uma folha para desenhar nela.", "aviso"); return false; } return !!self.ferramentaDesenho(st.ativa, k); };
+      });
       R.acrescentar("vista", "Vista", "Exportar", [
         { id: "exportar-dxf", rotulo: "DXF", icone: "exportar", grande: true, dica: "DXF da folha aberta (em mm de papel, carimbo completo) ou da planta/corte aberto (1:1 em metros). Camada por categoria (ARQ-PAREDE-CORTE, EST-PILAR-CORTE…), espessura pela pena, cota que o AutoCAD mede de novo." },
         { id: "exportar-cad", rotulo: "CAD\núnico", icone: "exportar", grande: true, dica: "Arquivo CAD único do conjunto de folhas aberto: DXF com o MODEL em escala real e um layout por folha (viewport travada na escala de cada vista), mais o CTB das penas da disciplina (RA_Hidrossanitario.ctb nas pranchas do hidro, RA_Geral.ctb nas demais)." },

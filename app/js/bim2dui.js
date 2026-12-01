@@ -351,6 +351,7 @@
       var self = this, out = { tipo: dados.tipo, cortes: dados.cortes, linhas: dados.linhas };
       if (dados.instImagens) { out.instImagens = dados.instImagens; if (dados.instClip) out.instClip = dados.instClip; }   /* PARIDADE: a vista da cena das instalações (Alto) */
       if (dados.portas && dados.portas.length) out.portas = dados.portas;   /* PORTA: folha aberta + arco do giro (js/simboloporta.js) */
+      if (dados.subj && d.tipo === "planta" && !folha) out.subj = dados.subj;   /* SUBJACENTE (js/bimmodelovista.js, C7): outro nível por baixo, só na tela */
       /* ACIMA DO CORTE: a projeção tracejada e o rótulo (o modo do rótulo é da vista) */
       if (d.tipo === "planta" && dados.acima && dados.acima.length && this.acimaCfg(d.id).on) { out.acima = dados.acima; out.acimaRotulo = this.acimaCfg(d.id).rotulo; }
       if (d.tipo === "planta") {
@@ -491,6 +492,8 @@
       }
       /* P7 (js/bimanot2dui.js, prévia do modelador): a anotação DESTA vista */
       try { var A7 = global.BimAnot2DUI; if (A7 && A7.anotarVista) { var a7 = A7.anotarVista(d); if (a7) out.anotP7 = a7; } } catch (eA7) {}
+      /* V/G › Anotação (js/bimmodelovista.js, C3): eixos, cotas, textos, níveis e etiquetas que ESTA vista desligou */
+      try { var M6a = global.BimModeloVista; if (M6a && M6a.posAnotacao && M6a.ativo && M6a.ativo()) M6a.posAnotacao(d.id, out); } catch (eAn) {}
       return out;
     },
 

@@ -904,6 +904,9 @@
 .pv-papel .folha { margin: 0 !important; box-shadow: none !important; }
 .pv-papel [data-pv-vp] { cursor: move; }
 .pv-papel [data-pv-bloco][data-pv-sel] { outline: 0.6mm solid #1a6cb5; outline-offset: 0.6mm; }
+/* B3: o desenho na folha (linha de altura zero, nuvem, norte) mostra a seleção por um brilho, não por um contorno da caixa */
+.pv-papel [data-pv-tipo="desenho"][data-pv-sel] { outline: none; filter: drop-shadow(0 0 0.5mm #1a6cb5) drop-shadow(0 0 0.5mm #1a6cb5); }
+.pv-papel [data-pv-tipo="desenho"] { cursor: move; }
 .rv-no[data-rv-arrasta] { cursor: grab; }
 .pv-papel [data-pv-tipo="texto"] { cursor: move; }
 .pv-papel [data-pv-escala] { cursor: pointer; border-radius: 0.6mm; }

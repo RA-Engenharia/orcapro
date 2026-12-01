@@ -741,6 +741,16 @@
       /* ⚠ trocar de aba volta a rolagem da faixa ao início (03/11/2026): a Vista tem ~4.400 px e a rolagem da aba anterior escondia o primeiro painel */
       if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc) {} }
       if (!v) return;
+      /* FOLHA NA FRENTE (01/12): na aba Vista os painéis da folha (Composição, Desenho na folha, Exportar) vêm primeiro —
+         antes eles ficavam no fim da faixa, escondidos em "Mais painéis", atrás de Explodir/Órbita/Modo de voo, que não valem na folha */
+      try {
+        var stVx = global.Gestao && global.Gestao._bimVxEst ? global.Gestao._bimVxEst() : null;
+        if (r.abaAtiva() === "vista" && stVx && /^fl-/.test(String(stVx.ativa || ""))) {
+          var PRIM = { "Folhas": 1, "Composição da folha": 1, "Desenho na folha": 2, "Exportar": 3 };
+          var v2 = {}; for (var kv in v) if (Object.prototype.hasOwnProperty.call(v, kv)) v2[kv] = v[kv];
+          v2.paineis = v.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (x, y) { return ((PRIM[x.p.nome] || 99) - (PRIM[y.p.nome] || 99)) || (x.i - y.i); }).map(function (o) { return o.p; }); v = v2;
+        }
+      } catch (eFo) {}
 
       v.paineis.forEach(function (p) {
         var pn = el("div", "rv-painel");
@@ -1029,11 +1039,13 @@
       } else {
         sel.appendChild(el("div", null, esquema.titulo || ""));
       }
+      /* nome comprido (folha gerada: "ARQ-01 - SITUAÇÃO E IMPLANTAÇÃO / QUADRO…") cabe em 2 linhas; o nome inteiro fica na dica (01/12) */
+      try { sel.title = esquema.titulo || ""; } catch (eT) {}
       topo.appendChild(sel);
       corpo.appendChild(topo);
 
       var lin = el("div", "rv-tipo-linha");
-      lin.appendChild(el("b", null, esquema.titulo || ""));
+      var linB = el("b", null, esquema.titulo || ""); linB.title = esquema.titulo || ""; lin.appendChild(linB);
       if (!esquema.semEditarTipo) {
         var bt = el("button", "rv-btn-tipo", "Editar tipo");
         bt.type = "button";
@@ -1320,6 +1332,17 @@
       (itens || []).forEach(function (it) {
         var d = el("div", null, it.rotulo);
         if (it.id) d.setAttribute("data-rv-menu-item", it.id);
+        /* item com `filhos` = SUBMENU (clique abre/fecha os itens logo abaixo, recuados) */
+        if (it.filhos && it.filhos.length) {
+          var sub = el("div"); sub.style.cssText = "display:none;padding-left:12px";
+          it.filhos.forEach(function (fh) {
+            var s = el("div", null, fh.rotulo); if (fh.id) s.setAttribute("data-rv-menu-item", fh.id);
+            s.onclick = function (ev) { ev.stopPropagation(); if (m.parentNode) m.parentNode.removeChild(m); if (typeof fh.fn === "function") fh.fn(); };
+            sub.appendChild(s);
+          });
+          d.onclick = function (ev) { ev.stopPropagation(); sub.style.display = sub.style.display === "none" ? "" : "none"; };
+          m.appendChild(d); m.appendChild(sub); return;
+        }
         d.onclick = function () { if (m.parentNode) m.parentNode.removeChild(m); if (typeof it.fn === "function") it.fn(); };
         m.appendChild(d);
       });
@@ -1360,7 +1383,7 @@
     _vistabar: function () {
       var self = this;
       var d = el("div", "rv-vistabar");
-      d.appendChild(el("span", "rv-vb-rot", "Perspectiva"));
+      d.appendChild(el("span", "rv-vb-rot", "Vista 3D"));   /* o rótulo acompanha a vista ativa (js/bimvistasui.js atualizar) */
       [
         { id: "estilo", ico: "pincel", dica: "Estilo de exibição" },
         { id: "sombras", ico: "sol", dica: "Sombras", alterna: true },
@@ -1457,6 +1480,8 @@
         bFoco.setAttribute("aria-pressed", on ? "true" : "false");
       };
       d.appendChild(bFoco);
+      /* C2 (frente C, js/bimvistasui.js): a barra muda com a vista — escala, recorte e ocultar/isolar temporário na 2D; só o que serve na folha */
+      try { if (global.BimVistasUI && global.BimVistasUI.montarBarra) global.BimVistasUI.montarBarra(d, el, ico); } catch (eVB) {}
 
       return d;
     },

@@ -134,8 +134,20 @@
     }
 
     /* ----------------------------------------------- ops */
+    /* identificarAjustar (A1, 30/11/2026): a etiqueta arrastada e a linha de chamada: {alvos:{<peça>: {dx, dy, ch}}}
+       (dx/dy em m a partir do lugar automático; ch 1/0). Mapa de mapa plano: a nuvem aceita. */
+    function ajusteOk(v) {
+      if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+      var ks = Object.keys(v);
+      if (!ks.length) return false;
+      return ks.every(function (c) {
+        if (c === "dx" || c === "dy") return fin(v[c]) && Math.abs(v[c]) < 1000;
+        if (c === "ch") return v[c] === 0 || v[c] === 1 || v[c] === true || v[c] === false;
+        return false;
+      });
+    }
     function validaOp(o) {
-      if (!o || (o.op !== "identificar" && o.op !== "desidentificar")) return undefined;
+      if (!o || (o.op !== "identificar" && o.op !== "desidentificar" && o.op !== "identificarAjustar")) return undefined;
       if (typeof o.vista !== "string" || !VISTA_RE.test(o.vista)) return false;
       if (!o.alvos || typeof o.alvos !== "object" || Array.isArray(o.alvos)) return false;
       var ks = Object.keys(o.alvos);
@@ -143,18 +155,30 @@
       return ks.every(function (k) {
         if (!k || k.length > 80) return false;
         var v = o.alvos[k];
+        if (o.op === "identificarAjustar") return ajusteOk(v);
         return o.op === "identificar" ? (typeof v === "string" && PARAM_RE.test(v)) : (v === 1 || v === true);
       });
     }
     function aplicarOp(o, ctx) {
-      if (!o || (o.op !== "identificar" && o.op !== "desidentificar")) return false;
+      if (!o || (o.op !== "identificar" && o.op !== "desidentificar" && o.op !== "identificarAjustar")) return false;
       if (validaOp(o) !== true) return false;
       if (!ctx.ext.idents) { ctx.ext.idents = {}; ctx.ext.ordemIdents = []; }
       var I = ctx.ext.idents, O = ctx.ext.ordemIdents, feitos = 0;
       Object.keys(o.alvos).forEach(function (alvo) {
         var k = o.vista + "|" + alvo;
+        if (o.op === "identificarAjustar") {
+          /* só a etiqueta que existe: o ajuste não cria identificador */
+          if (!I[k]) return;
+          var a = o.alvos[alvo];
+          if (a.dx != null) I[k].dx = n4(a.dx);
+          if (a.dy != null) I[k].dy = n4(a.dy);
+          if (a.ch != null) I[k].ch = (a.ch === 1 || a.ch === true) ? 1 : 0;
+          feitos++; return;
+        }
         if (o.op === "desidentificar") { if (I[k]) { delete I[k]; O.splice(O.indexOf(k), 1); feitos++; } return; }
+        var antes = I[k];
         I[k] = { id: k, vista: o.vista, alvo: String(alvo), param: o.alvos[alvo] };
+        if (antes) { if (antes.dx != null) I[k].dx = antes.dx; if (antes.dy != null) I[k].dy = antes.dy; if (antes.ch != null) I[k].ch = antes.ch; }
         if (O.indexOf(k) < 0) O.push(k);
         feitos++;
       });
@@ -239,15 +263,20 @@
       return t || "?";
     }
     /* os identificadores da vista que se desenham: [{ id, alvo, cat, x, y, texto, forma, ancora }] */
-    function planta(estado, res, plantaDef, estilo, deps) {
+    function planta(estado, res, plantaDef, estilo, deps, sels) {
       var k = num(estilo && estilo.escala, 50) / 1000, vista = plantaDef && plantaDef.id;
       var mapa = {}; pecasNaPlanta(estado, plantaDef, deps).forEach(function (p) { mapa[p.id] = p; });
       var itens = [];
+      var raizP5 = (function () { try { var M = global.BimModeloVista; return M && M.raizAnotacao ? M.raizAnotacao(vista) : vista; } catch (e) { return vista; } })();
       arr(estado && estado.identificadores).forEach(function (ide) {
-        if (ide.vista !== vista) return;
+        if (ide.vista !== vista && ide.vista !== raizP5) return;
         var p = mapa[ide.alvo]; if (!p) return;   /* a peça não aparece nesta planta */
-        var q = posicao(p, k);
-        itens.push({ id: ide.id, alvo: ide.alvo, cat: p.cat, param: ide.param, x: n4(q.x), y: n4(q.y), ancora: q.ancora, texto: textoDe(res, ide.alvo, ide.param), forma: (CATS[p.cat] || {}).forma || "texto" });
+        var q = posicao(p, k), dx = num(ide.dx, 0), dy = num(ide.dy, 0);
+        var it = { id: ide.id, alvo: ide.alvo, cat: p.cat, param: ide.param, x: n4(q.x + dx), y: n4(q.y + dy), ancora: q.ancora, texto: textoDe(res, ide.alvo, ide.param), forma: (CATS[p.cat] || {}).forma || "texto" };
+        /* a linha de chamada vai do texto até o centro da peça */
+        if (ide.ch) { it.ch = 1; it.px = n4(p.x); it.py = n4(p.y); }
+        if (sels && sels[ide.id]) it.sel = 1;
+        itens.push(it);
       });
       return itens.length ? { itens: itens } : null;
     }
@@ -277,6 +306,21 @@
       if (!plantaDef || !VISTA_RE.test(String(plantaDef.id)) || !CATS[cat] || CATS[cat].ambiente) return { ok: false, motivo: "Peça sem identificador nesta vista." };
       var a = {}; a[String(id)] = PARAM_RE.test(txt(param)) ? param : CATS[cat].param;
       return { ok: true, op: { op: "identificar", vista: String(plantaDef.id), alvos: a } };
+    }
+    /* A1: ajusta a etiqueta (desloca / liga a chamada): mapa {<peça>: {dx, dy, ch}} — várias de uma vez */
+    function opAjustarEtiquetas(plantaDef, mapa) {
+      if (!plantaDef || !VISTA_RE.test(String(plantaDef.id))) return { ok: false, motivo: "Abra uma planta." };
+      var alvos = {}, n = 0;
+      Object.keys(mapa || {}).forEach(function (a) { if (ajusteOk(mapa[a])) { alvos[a] = mapa[a]; n++; } });
+      if (!n) return { ok: false, motivo: "Nada a ajustar." };
+      return { ok: true, op: { op: "identificarAjustar", vista: String(plantaDef.id), alvos: alvos }, n: n };
+    }
+    /* A1: tira SÓ estas etiquetas (alvos = ids das peças) */
+    function opRemoverAlvos(vista, alvos) {
+      var m = {}, n = 0;
+      (alvos || []).forEach(function (a) { m[String(a)] = 1; n++; });
+      if (!n || !VISTA_RE.test(String(vista))) return { ok: false, motivo: "Nenhuma etiqueta." };
+      return { ok: true, op: { op: "desidentificar", vista: String(vista), alvos: m }, n: n };
     }
     function opRemover(estado, plantaDef, cats, deps) {
       var vista = plantaDef && plantaDef.id, alvos = {}, n = 0, catDe = {};
@@ -335,7 +379,9 @@
           var a2 = w / 2 + 2.2 * k, b2 = h / 2 + 1.6 * k;
           mold = '<path d="M' + n4(ex - a2) + " " + n4(y) + "L" + n4(ex) + " " + n4(y - b2) + "L" + n4(ex + a2) + " " + n4(y) + "L" + n4(ex) + " " + n4(y + b2) + 'Z"';
         }
-        s += '<g class="d2-ident d2-ident-' + esc(it.cat) + (it.texto === "?" ? " d2-ident-vazio" : "") + '" data-d2-ident="' + esc(it.alvo) + '" data-d2-ident-cat="' + esc(it.cat) + '">' +
+        /* A1: a chamada (linha do texto até a peça) e o realce da etiqueta selecionada */
+        var chamada = it.ch && fin(it.px) ? '<line x1="' + n4(ex) + '" y1="' + n4(y) + '" x2="' + n4(it.px) + '" y2="' + n4(it.py) + '" class="d2-ident-ch" stroke-width="' + lw + '" vector-effect="non-scaling-stroke"/><circle cx="' + n4(it.px) + '" cy="' + n4(it.py) + '" r="' + n4(0.5 * k) + '" class="d2-ident-pt"/>' : "";
+        s += '<g class="d2-ident d2-ident-' + esc(it.cat) + (it.texto === "?" ? " d2-ident-vazio" : "") + (it.sel ? " d2-ident-sel" : "") + '" data-d2-ident="' + esc(it.alvo) + '" data-d2-ident-id="' + esc(it.id) + '" data-d2-ident-cat="' + esc(it.cat) + '">' + chamada +
           '<rect x="' + n4(ex - w / 2 - 2 * k) + '" y="' + n4(y - h / 2 - 1.6 * k) + '" width="' + n4(w + 4 * k) + '" height="' + n4(h + 3.2 * k) + '" class="d2-ident-alvo"/>' +
           (mold ? mold + ' class="d2-ident-moldura" stroke-width="' + lw + '" vector-effect="non-scaling-stroke"/>' : "") +
           svgTexto(it.ancora === "start" ? x : x, y, h, esc(t), "d2-ident-tx", it.ancora) + "</g>";
@@ -358,8 +404,9 @@
       anotarPlanta: function (d, estilo) {
         if (!this.ativoP5() || !d || d.tipo !== "planta") return null;
         var st = this._estado(); if (!st || !arr(st.identificadores).length) return null;
-        var r = this._res();
-        return planta(st, r.res, d, estilo, r.deps);
+        var r = this._res(), U = global.BimAnot2DUI, sm = null;
+        if (U && U._sels && U._sels.length) { sm = {}; U._sels.forEach(function (x) { sm[x] = 1; }); }
+        return planta(st, r.res, d, estilo, r.deps, sm);
       },
       _plantaAtiva: function (abrir) {
         var G = this._G, P = global.Bim2D, id = null;
@@ -416,6 +463,9 @@
         var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-d2-ident]") : null;
         if (!this._ferr) {
           if (!alvo) return false;
+          /* A1: a etiqueta é selecionável como etiqueta (Delete apaga só ela); a peça só pelo botão "Selecionar a peça" */
+          var UI = global.BimAnot2DUI, ki = alvo.getAttribute("data-d2-ident-id");
+          if (UI && UI.ativo && UI.ativo() && ki) { UI.selecionar(ki, id); return true; }
           this.selecionar(alvo.getAttribute("data-d2-ident"));
           return true;
         }
@@ -497,7 +547,7 @@
       validaOp: validaOp, aplicarOp: aplicarOp, registrar: registrar,
       rotuloParam: rotuloParam, opcoesParam: opcoesParam,
       pecasNaPlanta: pecasNaPlanta, posicao: posicao, textoDe: textoDe, planta: planta,
-      naoIdentificados: naoIdentificados, opIdentificarTodos: opIdentificarTodos, opIdentificarUm: opIdentificarUm, opRemover: opRemover,
+      naoIdentificados: naoIdentificados, opIdentificarTodos: opIdentificarTodos, opIdentificarUm: opIdentificarUm, opRemover: opRemover, opAjustarEtiquetas: opAjustarEtiquetas, opRemoverAlvos: opRemoverAlvos,
       maisProxima: maisProxima, svgIdentificadores: svgIdentificadores
     };
     /* a tela da parte 1 (AN.P5UI) e a inscrição na raiz */
@@ -742,6 +792,74 @@
     "Isolamento - Rígido": { linhas: [60, -60], passo: 3.0 },
     "Argamassa-Gesso": { pontos: true, passo: 0.9 }
   };
+  /* ===================================================== PADRÕES DE LINHA (A5, 30/11/2026)
+   * Sequência traço/espaço em mm de PAPEL (positivo = alterna: desenha, pula, desenha…; o ponto é um traço de 0,2 mm).
+   * Os embutidos espelham data/estilos-objeto-ra.json (padroesLinha: o teste confere) + os três de uso comum que o
+   * arquivo não tem (tracejada, pontilhada, traço-dois-pontos). O PROJETO cria os dele (op anot2dPadrao). */
+  var PADROES_LINHA = [
+    { id: "continua", nome: "Contínua", mm: [] },
+    { id: "tracejada", nome: "Tracejada (3 / 1,5 mm)", mm: [3, 1.5] },
+    { id: "traco-ponto", nome: "Traço-ponto (9,6 / 1,6 / ponto / 1,6)", mm: [9.6, 1.6, 0.2, 1.6] },
+    { id: "pontilhada", nome: "Pontilhada (ponto / 1 mm)", mm: [0.2, 1] },
+    { id: "traco-dois-pontos", nome: "Traço-dois-pontos", mm: [9.6, 1.6, 0.2, 1.6, 0.2, 1.6] },
+    { id: "oculta", nome: "Oculta (tracejada)", mm: [3, 1.5] },
+    { id: "projecao", nome: "Projeção (tracejada longa)", mm: [6, 1.5] },
+    { id: "centro", nome: "Centro (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
+    { id: "eixo", nome: "Eixo (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
+    { id: "corte", nome: "Plano de corte (traço-ponto)", mm: [9.6, 1.6, 0.2, 1.6] },
+    { id: "demolido", nome: "Demolido (tracejado curto)", mm: [1.5, 1] },
+    { id: "limite", nome: "Limite (traço-dois-pontos)", mm: [9.6, 1.6, 0.2, 1.6, 0.2, 1.6] }
+  ];
+  var PONTO_MM = 0.2;
+  /* a sequência que a pessoa monta ([{k:"traco"|"espaco"|"ponto", v:mm}…]) → o vetor mm. Tem de alternar desenha/pula e começar e
+     terminar bem: traço ou ponto, espaço, traço ou ponto, espaço… (par de itens). → { ok, mm } | { ok:false, motivo } */
+  function compilarSequencia(rows) {
+    var L = arr(rows), mm = [];
+    if (L.length < 2 || L.length > 12 || L.length % 2) return { ok: false, motivo: "A sequência alterna traço (ou ponto) e espaço, e tem de ter um número par de partes (2 a 12)." };
+    for (var i = 0; i < L.length; i++) {
+      var r = L[i] || {}, desenha = i % 2 === 0;
+      if (desenha && r.k !== "traco" && r.k !== "ponto") return { ok: false, motivo: "A parte " + (i + 1) + " tem de ser traço ou ponto." };
+      if (!desenha && r.k !== "espaco") return { ok: false, motivo: "A parte " + (i + 1) + " tem de ser espaço." };
+      var v = r.k === "ponto" ? PONTO_MM : Number(String(r.v == null ? "" : r.v).replace(",", "."));
+      if (!fin(v) || v < 0.05 || v > 60) return { ok: false, motivo: "A parte " + (i + 1) + " precisa de um valor entre 0,05 e 60 mm." };
+      mm.push(r4(v));
+    }
+    return { ok: true, mm: mm };
+  }
+  /* o inverso, para mostrar/editar: traço curtinho (≤ 0,3 mm) é ponto */
+  function sequenciaDe(mm) {
+    return arr(mm).map(function (v, i) { return i % 2 ? { k: "espaco", v: v } : (v <= 0.3 ? { k: "ponto", v: v } : { k: "traco", v: v }); });
+  }
+  var ID_REGEX = /^[A-Za-z0-9_\-]{1,40}$/;
+  function nomeLimpo(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 60); }
+  function padroesLinha(estado) {
+    var a = estado && estado.anot2d, proj = arr(a && a.padroes).map(function (p) { return { id: p.id, nome: p.nome, mm: p.mm.slice(), ra: false }; });
+    return PADROES_LINHA.map(function (p) { return { id: p.id, nome: p.nome, mm: p.mm.slice(), ra: true }; }).concat(proj);
+  }
+  function acharPadrao(estado, id) { var L = padroesLinha(estado); for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  /* os estilos de linha EFETIVOS: os 9 da RA (só leitura) + os do projeto → { id, nome, pena, traco (mm|null), cor, invisivel, ra } */
+  function estilosLinha(estado) {
+    var out = Object.keys(ESTILOS_LINHA).map(function (k) { var e = ESTILOS_LINHA[k]; return { id: k, nome: k, pena: e.pena, traco: e.traco ? e.traco.slice() : null, cor: "", invisivel: !!e.invisivel, ra: true }; });
+    arr(estado && estado.anot2d && estado.anot2d.estilos).forEach(function (s) {
+      var pd = acharPadrao(estado, s.padrao), mm = pd && pd.mm.length ? pd.mm.slice() : null;
+      out.push({ id: s.id, nome: s.nome, pena: s.pena, traco: mm, cor: s.cor || "", invisivel: false, ra: false, padrao: s.padrao || "continua" });
+    });
+    return out;
+  }
+  function mapaEstilos(estado) { var m = {}; estilosLinha(estado).forEach(function (e) { m[e.id] = e; }); return m; }
+  function nomeEstiloLivre(estado, nome, idIgnorar) {
+    var n = nomeLimpo(nome).toLowerCase(); if (!n) return false;
+    return !estilosLinha(estado).some(function (e) { return e.id !== idIgnorar && e.nome.toLowerCase() === n; });
+  }
+  function nomePadraoLivre(estado, nome, idIgnorar) {
+    var n = nomeLimpo(nome).toLowerCase(); if (!n) return false;
+    return !padroesLinha(estado).some(function (p) { return p.id !== idIgnorar && p.nome.toLowerCase() === n; });
+  }
+  /* o estilo que o desenho usa para a chave guardada no item (o do projeto, o da RA, ou o fino se sumiu) */
+  function estiloDe(estilos, chave, mascara) {
+    return (estilos && estilos[chave]) || ESTILOS_LINHA[chave] || ESTILOS_LINHA[mascara ? "<Linhas invisíveis>" : "<Linhas finas>"];
+  }
+
   /* ===================================================== SÍMBOLOS (RA) */
   var SIMBOLOS = {
     norte: { nome: "Norte" },
@@ -763,7 +881,7 @@
 
   var TIPOS_ITEM = { cota: 1, texto: 1, simbolo: 1, nivelCota: 1, notaChave: 1, nuvem: 1, linha: 1, regiao: 1, componente: 1, legenda: 1 };
   var TIPOS_DE_COTA = { linear: 1, alinhada: 1, angular: 1, radial: 1, diametro: 1, arco: 1, elevacao: 1, inclinacao: 1, coordenada: 1 };
-  var OPS = { anot2d: 1, anot2dAjustar: 1, anot2dTipo: 1, revisao: 1 };
+  var OPS = { anot2d: 1, anot2dAjustar: 1, anot2dTipo: 1, revisao: 1, anot2dEstilo: 1, anot2dPadrao: 1 };
   /* campos que o anot2dAjustar aceita (o resto é do tipo do item ou fixo)
      COTAS (13/10/2026): txt (texto substituto, "<>" = o valor), unidade e casas (precisão da
      instância), tmov (o texto movido: {"<trecho>": {x, y}}), dirMed (direção de medida fixa),
@@ -1037,7 +1155,7 @@
 
   /* ===================================================== REPLAY (extensão do BimEdit) */
   function ctxA(ctx) {
-    if (!ctx.ext.anot7) ctx.ext.anot7 = { itens: {}, ordem: [], revs: {}, ordemR: [], tipos: { cota: {}, texto: {} }, ordemT: [] };
+    if (!ctx.ext.anot7) ctx.ext.anot7 = { itens: {}, ordem: [], revs: {}, ordemR: [], tipos: { cota: {}, texto: {} }, ordemT: [], estilos: {}, ordemEst: [], padroes: {}, ordemPad: [] };
     return ctx.ext.anot7;
   }
   function ptsOk(L, min) { return Array.isArray(L) && L.length >= (min || 1) && L.every(function (p) { return !!p && fin(+p.x) && fin(+p.y); }); }
@@ -1073,8 +1191,21 @@
       Object.keys(o.campos).length > 0 && Object.keys(o.campos).every(function (k) { return AJUSTAVEIS[k]; }) &&
       (o.campos.refs == null || refsOk(o.campos.refs)) && (o.campos.pts == null || ptsOk(o.campos.pts, 2)) &&
       (o.campos.cor == null || o.campos.cor === "" || /^#[0-9a-fA-F]{6}$/.test(String(o.campos.cor)));
-    if (o.op === "anot2dTipo") return o.id != null && (o.cat === "cota" || o.cat === "texto") && String(o.nome || "").trim().length > 0 &&
+    if (o.op === "anot2dTipo") return o.id != null && (o.cat === "cota" || o.cat === "texto") && (o.remover === true || String(o.nome || "").trim().length > 0) &&
       (o.valores == null || (typeof o.valores === "object" && !Array.isArray(o.valores)));
+    /* A5: estilo de linha do PROJETO (nome, pena 1–9, cor, padrão) e padrão de linha (mm) — set/remover por id */
+    if (o.op === "anot2dEstilo") {
+      if (typeof o.id !== "string" || !ID_REGEX.test(o.id)) return false;
+      if (o.remover === true) return true;
+      return nomeLimpo(o.nome).length > 0 && !!PENAS_RA[Math.round(num(o.pena, 0))] && (o.cor == null || o.cor === "" || /^#[0-9a-fA-F]{6}$/.test(String(o.cor))) &&
+        (o.padrao == null || (typeof o.padrao === "string" && ID_REGEX.test(o.padrao)));
+    }
+    if (o.op === "anot2dPadrao") {
+      if (typeof o.id !== "string" || !ID_REGEX.test(o.id)) return false;
+      if (o.remover === true) return true;
+      return nomeLimpo(o.nome).length > 0 && Array.isArray(o.mm) && o.mm.length >= 2 && o.mm.length <= 12 && o.mm.length % 2 === 0 &&
+        o.mm.every(function (v) { return typeof v === "number" && isFinite(v) && v >= 0.05 && v <= 60; });
+    }
     if (o.op === "revisao") return o.id != null && String(o.numero || "").trim().length > 0;
     return undefined;
   }
@@ -1094,6 +1225,27 @@
       Object.keys(o.campos).forEach(function (k) { novo[k] = clone(o.campos[k]); });
       if (!itemValido(novo)) return false;   /* ajuste que estragaria o item (cota sem referência): recusado */
       A.itens[o.id] = novo;
+      return true;
+    }
+    if (o.op === "anot2dEstilo" || o.op === "anot2dPadrao") {
+      if (validaOp(o) !== true) return false;
+      A = ctxA(ctx);
+      var ehE = o.op === "anot2dEstilo", MAPA = ehE ? A.estilos : A.padroes, ORD = ehE ? A.ordemEst : A.ordemPad;
+      if (o.remover === true) { if (!MAPA[o.id]) return false; delete MAPA[o.id]; ORD.splice(ORD.indexOf(o.id), 1); return true; }
+      /* nome único (também contra os da RA): duplicado é recusado, a op não grava */
+      var nm = nomeLimpo(o.nome).toLowerCase(), dup = false;
+      (ehE ? Object.keys(ESTILOS_LINHA).map(function (k) { return { id: k, nome: k }; }) : PADROES_LINHA).forEach(function (x) { if (x.id !== o.id && x.nome.toLowerCase() === nm) dup = true; });
+      ORD.forEach(function (k) { if (k !== o.id && MAPA[k].nome.toLowerCase() === nm) dup = true; });
+      if (dup) return false;
+      if (ehE) MAPA[o.id] = { id: o.id, nome: nomeLimpo(o.nome), pena: Math.round(num(o.pena, 1)), cor: o.cor || "", padrao: o.padrao || "continua" };
+      else MAPA[o.id] = { id: o.id, nome: nomeLimpo(o.nome), mm: o.mm.map(function (v) { return r4(v); }) };
+      if (ORD.indexOf(o.id) < 0) ORD.push(o.id);
+      return true;
+    }
+    if (o.op === "anot2dTipo" && o.remover === true) {
+      /* A6: excluir tipo do PROJETO (o da RA nunca sai). Quem ainda apontava para ele cai no padrão (quem exclui reatribui antes). */
+      if (validaOp(o) !== true || !A || !A.tipos[o.cat] || !A.tipos[o.cat][o.id]) return false;
+      delete A.tipos[o.cat][o.id]; var iT = A.ordemT.indexOf(o.cat + ":" + o.id); if (iT >= 0) A.ordemT.splice(iT, 1);
       return true;
     }
     if (o.op === "anot2dTipo") {
@@ -1146,7 +1298,8 @@
     A.ordemT.forEach(function (k) { var p = k.split(":"), cat = p.shift(), id = p.join(":"); if (A.tipos[cat] && A.tipos[cat][id]) tipos[cat].push(A.tipos[cat][id]); });
     var itens = A.ordem.map(function (id) { return A.itens[id]; });
     var revs = A.ordemR.map(function (id) { return clone(A.revs[id]); }).sort(cmpRev);
-    var res = { itens: itens, revisoes: revs, tipos: tipos, violadas: [], orfas: [] };
+    var res = { itens: itens, revisoes: revs, tipos: tipos, violadas: [], orfas: [],
+                estilos: arr(A.ordemEst).map(function (k) { return clone(A.estilos[k]); }), padroes: arr(A.ordemPad).map(function (k) { return clone(A.padroes[k]); }) };
     out.anot2d = res;
     /* valor de cada cota AGORA (a peça pode ter andado) + travas e igualdade */
     var I = indice(out);
@@ -1174,7 +1327,9 @@
   }
 
   /* ===================================================== LEITURA DO ESTADO */
-  function itensDaVista(estado, vista) { var a = estado && estado.anot2d; return arr(a && a.itens).filter(function (x) { return x && x.vista === vista; }); }
+  /* VISTA DEPENDENTE (js/bimmodelovista.js, C1): a anotação mora na vista-MÃE e a dependente a mostra — lê e grava pela raiz */
+  function raizV(v) { try { var M = global.BimModeloVista; return M && M.raizAnotacao ? M.raizAnotacao(v) : v; } catch (e) { return v; } }
+  function itensDaVista(estado, vista) { var a = estado && estado.anot2d, r = raizV(vista); return arr(a && a.itens).filter(function (x) { return x && x.vista === r; }); }
   function item(estado, id) { var a = estado && estado.anot2d; var L = arr(a && a.itens); for (var i = 0; i < L.length; i++) if (String(L[i].id) === String(id)) return L[i]; return null; }
   /* REVISÕES DO PROJETO — o formato que a P8 (carimbo, tabela de revisões) lê:
      [{ id, numero, data, descricao, emitidoPor, nuvens, vistas }], em ordem de número */
@@ -1330,7 +1485,7 @@
 
   /* ===================================================== CONSTRUTORES DE OP (puros) */
   function opCota(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "cota", cota: o.cota || "alinhada", refs: clone(arr(o.refs)), off: r4(num(o.off, 0.6)) };
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "cota", cota: o.cota || "alinhada", refs: clone(arr(o.refs)), off: r4(num(o.off, 0.6)) };
     if (o.tipoCota) it.tipoCota = o.tipoCota;
     if (o.orient === "h" || o.orient === "v") it.orient = o.orient;
     if (o.prefixo) it.prefixo = String(o.prefixo); if (o.sufixo) it.sufixo = String(o.sufixo);
@@ -1357,53 +1512,53 @@
     return num(it.off, 0.6);
   }
   function opTexto(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "texto", x: r4(+o.x), y: r4(+o.y), texto: String(o.texto || "").trim(), tipoTexto: o.tipoTexto || "t25" };
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "texto", x: r4(+o.x), y: r4(+o.y), texto: String(o.texto || "").trim(), tipoTexto: o.tipoTexto || "t25" };
     if (o.comLider && fin(+o.lx) && fin(+o.ly)) { it.comLider = true; it.lx = r4(+o.lx); it.ly = r4(+o.ly); }
     if (o.alinhH) it.alinhH = o.alinhH; if (fin(+o.rot)) it.rot = r4(+o.rot);
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Escreva o texto." };
   }
   function opSimbolo(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "simbolo", x: r4(+o.x), y: r4(+o.y), simbolo: o.simbolo || "norte", rot: r4(num(o.rot, 0)) };
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "simbolo", x: r4(+o.x), y: r4(+o.y), simbolo: o.simbolo || "norte", rot: r4(num(o.rot, 0)) };
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Símbolo desconhecido." };
   }
   /* nome (padrão "Nível"), cotaZ em metros (lida da altura clicada ou digitada), lado do texto ("dir" | "esq") */
   function opNivelCota(o) {
     var czs = String(o.cotaZ == null ? "" : o.cotaZ).trim(), cz = czs === "" ? NaN : Number(czs.replace(",", "."));
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "nivelCota", x: r4(+o.x), y: r4(+o.y), nomeNivel: String(o.nomeNivel == null ? "Nível" : o.nomeNivel).trim().slice(0, 40), cotaZ: isFinite(cz) ? r4(cz) : NaN, lado: o.lado === "esq" ? "esq" : "dir" };
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "nivelCota", x: r4(+o.x), y: r4(+o.y), nomeNivel: String(o.nomeNivel == null ? "Nível" : o.nomeNivel).trim().slice(0, 40), cotaZ: isFinite(cz) ? r4(cz) : NaN, lado: o.lado === "esq" ? "esq" : "dir" };
     if (o.auto) it.auto = true;
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Informe a cota do nível (em metros, ex.: 3,00)." };
   }
   function opNotaChave(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "notaChave", x: r4(+o.x), y: r4(+o.y), chave: String(o.chave || "").trim(), texto: String(o.texto || "").trim() };
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "notaChave", x: r4(+o.x), y: r4(+o.y), chave: String(o.chave || "").trim(), texto: String(o.texto || "").trim() };
     if (fin(+o.lx) && fin(+o.ly)) { it.comLider = true; it.lx = r4(+o.lx); it.ly = r4(+o.ly); }
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "A nota-chave precisa da chave (ex.: 02.01)." };
   }
   function opNuvem(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "nuvem", pts: arr(o.pts).map(function (p) { return { x: r4(+p.x), y: r4(+p.y) }; }), revisao: o.revisao };
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "nuvem", pts: arr(o.pts).map(function (p) { return { x: r4(+p.x), y: r4(+p.y) }; }), revisao: o.revisao };
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "A nuvem precisa de 3 pontos e de uma revisão." };
   }
-  function opLinha(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "linha", estilo: ESTILOS_LINHA[o.estilo] ? o.estilo : "<Linhas finas>" };
+  function opLinha(o, estado) {
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "linha", estilo: (ESTILOS_LINHA[o.estilo] || (estado && mapaEstilos(estado)[o.estilo])) ? o.estilo : "<Linhas finas>" };
     if (o.arco) it.arco = { cx: r4(+o.arco.cx), cy: r4(+o.arco.cy), r: r4(+o.arco.r), a0: fin(+o.arco.a0) ? r6(+o.arco.a0) : undefined, a1: fin(+o.arco.a1) ? r6(+o.arco.a1) : undefined };
     else it.pts = arr(o.pts).map(function (p) { return { x: r4(+p.x), y: r4(+p.y) }; });
     if (it.arco) { if (it.arco.a0 === undefined) delete it.arco.a0; if (it.arco.a1 === undefined) delete it.arco.a1; }
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "A linha precisa de 2 pontos." };
   }
-  function opRegiao(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "regiao", pts: arr(o.pts).map(function (p) { return { x: r4(+p.x), y: r4(+p.y) }; }),
+  function opRegiao(o, estado) {
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "regiao", pts: arr(o.pts).map(function (p) { return { x: r4(+p.x), y: r4(+p.y) }; }),
                mascara: !!o.mascara, padrao: o.mascara ? null : (PADROES[o.padrao] ? o.padrao : "Diagonal ascendente"),
-               estilo: ESTILOS_LINHA[o.estilo] ? o.estilo : (o.mascara ? "<Linhas invisíveis>" : "<Linhas finas>") };
+               estilo: (ESTILOS_LINHA[o.estilo] || (estado && mapaEstilos(estado)[o.estilo])) ? o.estilo : (o.mascara ? "<Linhas invisíveis>" : "<Linhas finas>") };
     if (it.padrao == null) delete it.padrao;
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "A região precisa de 3 pontos." };
   }
   function opComponente(o) {
     var c = COMPONENTES[o.comp];
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "componente", comp: o.comp, x: r4(+o.x), y: r4(+o.y), rot: r4(num(o.rot, 0)),
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "componente", comp: o.comp, x: r4(+o.x), y: r4(+o.y), rot: r4(num(o.rot, 0)),
                larg: r4(num(o.larg, c ? c.larg : 0.2)), alt: r4(num(o.alt, c ? c.alt : 0.1)) };
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Componente desconhecido." };
   }
   function opLegenda(o) {
-    var it = { op: "anot2d", id: o.id, vista: o.vista, tipo: "legenda", x: r4(+o.x), y: r4(+o.y), titulo: String(o.titulo || "LEGENDA").slice(0, 80) };
+    var it = { op: "anot2d", id: o.id, vista: raizV(o.vista), tipo: "legenda", x: r4(+o.x), y: r4(+o.y), titulo: String(o.titulo || "LEGENDA").slice(0, 80) };
     return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Posição inválida." };
   }
   function opRevisao(o) {
@@ -1706,8 +1861,8 @@
     var f = D2g && D2g.TRACO_PX_POR_MM ? D2g.TRACO_PX_POR_MM : 5 / 3;
     return ' stroke-dasharray="' + est.traco.map(function (v) { return Math.round(Math.max(1, Math.abs(+v || 0) * f) * 1000) / 1000; }).join(" ") + '" data-traco="' + papel + '"';
   }
-  function svgLinha(it, k, jogo, sel) {
-    var est = ESTILOS_LINHA[it.estilo] || ESTILOS_LINHA["<Linhas finas>"], w = penaPx(est.pena, jogo), d = "";
+  function svgLinha(it, k, jogo, sel, estilos) {
+    var est = estiloDe(estilos, it.estilo), w = penaPx(est.pena, jogo), d = "";
     if (it.arco) {
       var A = it.arco, r = num(A.r, 0), c = [num(A.cx, 0), num(A.cy, 0)];
       if (fin(A.a0) && fin(A.a1)) {
@@ -1716,8 +1871,9 @@
         d = "M" + n4(p0[0]) + " " + n4(p0[1]) + "A" + n4(r) + " " + n4(r) + " 0 " + (da > Math.PI ? 1 : 0) + " 1 " + n4(p1[0]) + " " + n4(p1[1]);
       } else d = "M" + n4(c[0] - r) + " " + n4(c[1]) + "A" + n4(r) + " " + n4(r) + " 0 1 0 " + n4(c[0] + r) + " " + n4(c[1]) + "A" + n4(r) + " " + n4(r) + " 0 1 0 " + n4(c[0] - r) + " " + n4(c[1]);
     } else arr(it.pts).forEach(function (p, i) { d += (i ? "L" : "M") + n4(+p.x) + " " + n4(+p.y); });
+    /* A5: a cor do estilo vai inline (o CSS .a7-l põe a tinta; o estilo vence) */
     return '<g class="a7-item a7-linha' + (sel ? " a7-sel" : "") + '" data-a7="' + esc(it.id) + '" data-a7-estilo="' + esc(it.estilo) + '"><path d="' + d + '" fill="none" stroke-width="' + w + '" ' + NS + dashDe(est, k) +
-      ' class="a7-l' + (est.invisivel ? " a7-invisivel" : "") + '"/></g>';
+      (corOk(est.cor) ? ' style="stroke:' + corOk(est.cor) + '"' : "") + ' class="a7-l' + (est.invisivel ? " a7-invisivel" : "") + '"/></g>';
   }
   /* PADRÕES DE PREENCHIMENTO desenhados pela RA (mm de papel × k) — id por escala */
   function idPadrao(nome, escala) { return "a7p-" + String(nome).replace(/[^a-z0-9]+/gi, "_") + "-" + escala; }
@@ -1745,12 +1901,12 @@
     return ['fill="url(#' + idPadrao(nome, escala) + ')"'];
   }
   function caminhoPts(P) { var d = ""; P.forEach(function (p, i) { d += (i ? "L" : "M") + n4(p[0]) + " " + n4(p[1]); }); return d + "Z"; }
-  function svgRegiao(it, k, jogo, sel, escala) {
+  function svgRegiao(it, k, jogo, sel, escala, estilos) {
     var P = arr(it.pts).map(pt).filter(Boolean); if (P.length < 3) return "";
-    var d = caminhoPts(P), s = "", est = ESTILOS_LINHA[it.estilo] || ESTILOS_LINHA[it.mascara ? "<Linhas invisíveis>" : "<Linhas finas>"];
+    var d = caminhoPts(P), s = "", est = estiloDe(estilos, it.estilo, it.mascara);
     if (it.mascara) s += '<path d="' + d + '" class="a7-mascara"/>';
     else preencher(it.padrao, escala).forEach(function (f) { s += '<path d="' + d + '" ' + f + ' fill-rule="evenodd"/>'; });
-    if (!est.invisivel) s += '<path d="' + d + '" fill="none" stroke-width="' + penaPx(est.pena, jogo) + '" ' + NS + dashDe(est, k) + ' class="a7-l"/>';
+    if (!est.invisivel) s += '<path d="' + d + '" fill="none" stroke-width="' + penaPx(est.pena, jogo) + '" ' + NS + dashDe(est, k) + (corOk(est.cor) ? ' style="stroke:' + corOk(est.cor) + '"' : "") + ' class="a7-l"/>';
     else if (sel) s += '<path d="' + d + '" fill="none" stroke-width="1" ' + NS + ' class="a7-l a7-contorno-sel"/>';
     return '<g class="a7-item a7-regiao' + (it.mascara ? " a7-mascarado" : "") + (sel ? " a7-sel" : "") + '" data-a7="' + esc(it.id) + '"' + (it.padrao ? ' data-a7-padrao="' + esc(it.padrao) + '"' : "") + ">" + s + "</g>";
   }
@@ -1789,13 +1945,13 @@
     });
     return ordem;
   }
-  function svgLegenda(it, linhas, k, jogo, sel, escala) {
+  function svgLegenda(it, linhas, k, jogo, sel, escala, estilos) {
     var p = [num(it.x, 0), num(it.y, 0)], h = 2.5 * k, w = penaPx(1, jogo), s = "", lh = 6 * k;
     s += txS([p[0], p[1]], 3.5 * k, esc(String(it.titulo || "LEGENDA").toUpperCase()), "a7-tx", "start", 0, { negrito: true });
     if (!linhas.length) s += txS([p[0], p[1] + lh], h, "(nada a listar nesta vista)", "a7-tx a7-fraco", "start", 0, null);
     linhas.forEach(function (l, i) {
       var y = p[1] + (i + 1) * lh, a = [p[0], y - h * 0.4], b = [p[0] + 10 * k, y - h * 0.4];
-      if (l.k === "linha") { var est = ESTILOS_LINHA[l.nome] || {}; s += '<path d="M' + n4(a[0]) + " " + n4(a[1]) + "L" + n4(b[0]) + " " + n4(b[1]) + '" stroke-width="' + penaPx(est.pena, jogo) + '" ' + NS + dashDe(est, k) + ' class="a7-l"/>'; }
+      if (l.k === "linha") { var est = (estilos && estilos[l.nome]) || ESTILOS_LINHA[l.nome] || {}; s += '<path d="M' + n4(a[0]) + " " + n4(a[1]) + "L" + n4(b[0]) + " " + n4(b[1]) + '" stroke-width="' + penaPx(est.pena, jogo) + '" ' + NS + dashDe(est, k) + (corOk(est.cor) ? ' style="stroke:' + corOk(est.cor) + '"' : "") + ' class="a7-l"/>'; }
       else if (l.k === "regiao") preencher(l.nome, escala).concat(['fill="none" stroke-width="' + w + '" ' + NS + ' class="a7-l"']).forEach(function (f) { s += '<rect x="' + n4(p[0]) + '" y="' + n4(y - h * 1.1) + '" width="' + n4(10 * k) + '" height="' + n4(h * 1.4) + '" ' + f + "/>"; });
       else if (l.k === "componente") s += '<rect x="' + n4(p[0] + 2 * k) + '" y="' + n4(y - h * 1.1) + '" width="' + n4(6 * k) + '" height="' + n4(h * 1.4) + '" fill="none" stroke-width="' + w + '" ' + NS + ' class="a7-l"/>';
       s += txS([p[0] + 13 * k, y], h, esc(l.rotulo), "a7-tx", "start", 0, null);
@@ -1829,7 +1985,9 @@
       if (it.tipo === "texto") o.t = tipoTextoDe(estado, it);
       return o;
     });
-    return { vista: vista, itens: itens, revs: revs, sel: opc.sel || null, legenda: conteudoLegenda(L) };
+    var estilos = mapaEstilos(estado), leg = conteudoLegenda(L);
+    leg.forEach(function (l) { if (l.k === "linha" && estilos[l.nome] && !estilos[l.nome].ra) l.rotulo = estilos[l.nome].nome; });   /* A5: a legenda mostra o NOME do estilo do projeto */
+    return { vista: vista, itens: itens, revs: revs, sel: opc.sel || null, sels: opc.sels || null, estilos: estilos, legenda: leg };
   }
   /* parte: "fundo" = regiões e mascaramento (vão POR BAIXO da anotação do
      desenho: cotas automáticas, eixos, marcas), "frente" = o resto; sem
@@ -1839,8 +1997,8 @@
     var k = (e && e.escala ? e.escala : 50) / 1000, jogo = (e && e.pena) || "media", escala = (e && e.escala) || 50, s = "", defs = {}, regioes = "", resto = "", mascaras = "";
     function usar(nome) { if (nome && !defs[nome]) defs[nome] = defPadrao(nome, k, escala); }
     a.itens.forEach(function (o) {
-      var it = o.it, sel = a.sel != null && String(a.sel) === String(it.id);
-      if (it.tipo === "regiao") { if (!it.mascara) usar(it.padrao); if (it.mascara) mascaras += svgRegiao(it, k, jogo, sel, escala); else regioes += svgRegiao(it, k, jogo, sel, escala); }
+      var it = o.it, sel = a.sels ? !!a.sels[it.id] : (a.sel != null && String(a.sel) === String(it.id));   /* A2: várias selecionadas */
+      if (it.tipo === "regiao") { if (!it.mascara) usar(it.padrao); if (it.mascara) mascaras += svgRegiao(it, k, jogo, sel, escala, a.estilos); else regioes += svgRegiao(it, k, jogo, sel, escala, a.estilos); }
       else if (it.tipo === "componente") { usar((COMPONENTES[it.comp] || {}).padrao); resto += svgComponente(it, k, jogo, sel, escala); }
       else if (it.tipo === "cota") { if (o.m && o.m.ok) resto += svgCota(it, o.m, o.t, k, jogo, sel, e && e.corCotas); }
       else if (it.tipo === "texto") resto += svgTexto(it, o.t, k, jogo, sel);
@@ -1848,8 +2006,8 @@
       else if (it.tipo === "nivelCota") resto += svgNivelCota(it, k, jogo, sel);
       else if (it.tipo === "notaChave") resto += svgNotaChave(it, k, jogo, sel);
       else if (it.tipo === "nuvem") resto += svgNuvem(it, a.revs[it.revisao], k, jogo, sel);
-      else if (it.tipo === "linha") resto += svgLinha(it, k, jogo, sel);
-      else if (it.tipo === "legenda") { (a.legenda || []).forEach(function (l) { if (l.k === "regiao") usar(l.nome); }); resto += svgLegenda(it, a.legenda || [], k, jogo, sel, escala); }
+      else if (it.tipo === "linha") resto += svgLinha(it, k, jogo, sel, a.estilos);
+      else if (it.tipo === "legenda") { (a.legenda || []).forEach(function (l) { if (l.k === "regiao") usar(l.nome); }); resto += svgLegenda(it, a.legenda || [], k, jogo, sel, escala, a.estilos); }
     });
     var d = Object.keys(defs).map(function (kk) { return defs[kk]; }).join("");
     /* ordem de empilhamento: região preenchida embaixo, mascaramento por cima do modelo, o resto da anotação em cima */
@@ -1882,7 +2040,133 @@
     return b.x0 === Infinity ? null : b;
   }
 
+  /* A5: criar/editar um estilo de linha do projeto. o = { id?, nome, pena, cor, padrao } → { ok, op, id } | { ok:false, motivo } */
+  function opEstilo(estado, o) {
+    var id = o.id || ("pe" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36)), nome = nomeLimpo(o.nome);
+    if (!nome) return { ok: false, motivo: "Dê um nome ao estilo." };
+    if (ESTILOS_LINHA[id]) return { ok: false, motivo: "Os estilos da RA não mudam: duplique para editar." };
+    if (!nomeEstiloLivre(estado, nome, id)) return { ok: false, motivo: "Já existe um estilo de linha com o nome \"" + nome + "\"." };
+    if (!PENAS_RA[Math.round(num(o.pena, 0))]) return { ok: false, motivo: "Escolha uma espessura (pena) de 1 a 9." };
+    var op = { op: "anot2dEstilo", id: id, nome: nome, pena: Math.round(num(o.pena, 1)), cor: o.cor || "", padrao: o.padrao || "continua" };
+    return validaOp(op) === true ? { ok: true, op: op, id: id } : { ok: false, motivo: "Estilo inválido." };
+  }
+  /* excluir estilo do projeto: o que está em uso passa para o substituto (pedido antes) — as ops vão num lote */
+  function opsEstiloRemover(estado, id, substituto) {
+    var proj = arr(estado && estado.anot2d && estado.anot2d.estilos).some(function (s) { return s.id === id; });
+    if (!proj) return { ok: false, motivo: "Só se exclui estilo do projeto (os da RA são fixos)." };
+    var usados = arr(estado.anot2d.itens).filter(function (it) { return it && (it.tipo === "linha" || it.tipo === "regiao") && it.estilo === id; }), ops = [];
+    if (usados.length) {
+      if (!substituto || substituto === id || !mapaEstilos(estado)[substituto]) return { ok: false, motivo: "O estilo está em uso em " + usados.length + " linha(s)/região(ões): escolha o estilo substituto.", emUso: usados.length };
+      usados.forEach(function (it) { ops.push({ op: "anot2dAjustar", id: it.id, campos: { estilo: substituto } }); });
+    }
+    ops.push({ op: "anot2dEstilo", id: id, remover: true });
+    return { ok: true, ops: ops, emUso: usados.length };
+  }
+  function opPadrao(estado, o) {
+    var id = o.id || ("pp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36)), nome = nomeLimpo(o.nome);
+    if (!nome) return { ok: false, motivo: "Dê um nome ao padrão." };
+    if (PADROES_LINHA.some(function (p) { return p.id === id; })) return { ok: false, motivo: "Os padrões da RA não mudam: duplique para editar." };
+    if (!nomePadraoLivre(estado, nome, id)) return { ok: false, motivo: "Já existe um padrão de linha com o nome \"" + nome + "\"." };
+    var mm = o.mm || (o.sequencia ? (compilarSequencia(o.sequencia) || {}).mm : null), seq = o.sequencia ? compilarSequencia(o.sequencia) : null;
+    if (seq && !seq.ok) return { ok: false, motivo: seq.motivo };
+    var op = { op: "anot2dPadrao", id: id, nome: nome, mm: seq ? seq.mm : mm };
+    return validaOp(op) === true ? { ok: true, op: op, id: id } : { ok: false, motivo: "Padrão inválido." };
+  }
+  /* o padrão em uso por algum estilo do projeto não sai */
+  function opPadraoRemover(estado, id) {
+    var proj = arr(estado && estado.anot2d && estado.anot2d.padroes).some(function (p) { return p.id === id; });
+    if (!proj) return { ok: false, motivo: "Só se exclui padrão do projeto (os da RA são fixos)." };
+    var usa = arr(estado.anot2d.estilos).filter(function (s) { return s.padrao === id; });
+    if (usa.length) return { ok: false, motivo: "O padrão é usado por " + usa.length + " estilo(s) de linha (" + usa.map(function (s) { return s.nome; }).join(", ") + "): troque o padrão deles antes.", emUso: usa.length };
+    return { ok: true, op: { op: "anot2dPadrao", id: id, remover: true } };
+  }
+  /* A6: gerenciar tipos de cota e de texto do projeto — duplicar, renomear, excluir (em uso pede o substituto) */
+  function opTipoDuplicar(estado, cat, tipoId, nome) {
+    var lista = cat === "cota" ? tiposCota(estado) : tiposTexto(estado), t = acharTipo(lista, tipoId);
+    if (!t) return { ok: false, motivo: "Tipo não encontrado." };
+    var n = nomeLimpo(nome || (t.nome + " (cópia)")), id = "tp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+    if (lista.some(function (x) { return x.nome.toLowerCase() === n.toLowerCase(); })) return { ok: false, motivo: "Já existe um tipo com o nome \"" + n + "\"." };
+    return { ok: true, op: { op: "anot2dTipo", id: id, cat: cat, nome: n, base: tipoId, valores: {} }, id: id };
+  }
+  function opTipoRenomear(estado, cat, tipoId, nome) {
+    var lista = cat === "cota" ? tiposCota(estado) : tiposTexto(estado), t = acharTipo(lista, tipoId), n = nomeLimpo(nome);
+    if (!t) return { ok: false, motivo: "Tipo não encontrado." };
+    if (t.ra) return { ok: false, motivo: "O tipo da RA não se renomeia: duplique para editar." };
+    if (!n) return { ok: false, motivo: "Dê um nome ao tipo." };
+    if (lista.some(function (x) { return x.id !== tipoId && x.nome.toLowerCase() === n.toLowerCase(); })) return { ok: false, motivo: "Já existe um tipo com o nome \"" + n + "\"." };
+    return { ok: true, op: { op: "anot2dTipo", id: tipoId, cat: cat, nome: n, base: tipoId, valores: {} } };
+  }
+  function opsTipoExcluir(estado, cat, tipoId, substituto) {
+    var lista = cat === "cota" ? tiposCota(estado) : tiposTexto(estado), t = acharTipo(lista, tipoId);
+    if (!t) return { ok: false, motivo: "Tipo não encontrado." };
+    if (t.ra) return { ok: false, motivo: "O tipo da RA não se exclui." };
+    var campo = cat === "cota" ? "tipoCota" : "tipoTexto", ops = [];
+    var usados = arr(estado && estado.anot2d && estado.anot2d.itens).filter(function (it) { return it && it.tipo === cat && it[campo] === tipoId; });
+    if (usados.length) {
+      var sub = acharTipo(lista, substituto);
+      if (!sub || sub.id === tipoId) return { ok: false, motivo: "O tipo está em uso em " + usados.length + " anotação(ões): escolha o tipo substituto.", emUso: usados.length };
+      usados.forEach(function (it) {
+        if (cat === "cota" && ESTILO_DA_COTA[it.cota] && sub.estilo !== ESTILO_DA_COTA[it.cota]) return;
+        var c = {}; c[campo] = sub.id; ops.push({ op: "anot2dAjustar", id: it.id, campos: c });
+      });
+    }
+    ops.push({ op: "anot2dTipo", id: tipoId, cat: cat, remover: true });
+    return { ok: true, ops: ops, emUso: usados.length };
+  }
+
+  /* A3 (30/11/2026): COPIAR / COLAR. Só copia a anotação que NÃO depende de peça: a cota fica presa às peças da vista de origem
+     (na outra vista as referências não existem) — para ela vale "Cotar seleção" na vista nova. A etiqueta é da peça. */
+  var COPIAVEIS = { texto: 1, simbolo: 1, nivelCota: 1, notaChave: 1, nuvem: 1, linha: 1, regiao: 1, componente: 1 };
+  function copiavel(it) { return !!(it && COPIAVEIS[it.tipo]); }
+  /* o ponto que guia a anotação (onde ela "está"): o x,y, o 1º ponto, o centro do arco */
+  function ancoraDe(it) {
+    if (!it) return null;
+    if (fin(+it.x) && fin(+it.y)) return [+it.x, +it.y];
+    if (it.arco && fin(+it.arco.cx) && fin(+it.arco.cy)) return [+it.arco.cx, +it.arco.cy];
+    var P0 = arr(it.pts)[0]; return P0 && fin(+P0.x) && fin(+P0.y) ? [+P0.x, +P0.y] : null;
+  }
+  function deslocarItem(it, dx, dy) {
+    ["x", "lx"].forEach(function (k) { if (fin(+it[k])) it[k] = r6(+it[k] + dx); });
+    ["y", "ly"].forEach(function (k) { if (fin(+it[k])) it[k] = r6(+it[k] + dy); });
+    arr(it.pts).forEach(function (p) { p.x = r6(+p.x + dx); p.y = r6(+p.y + dy); });
+    if (it.arco) { it.arco.cx = r6(+it.arco.cx + dx); it.arco.cy = r6(+it.arco.cy + dy); }
+  }
+  /* as ops de COLAR: itens = o que foi copiado (clones), vista = a vista de destino, alvo = {x,y} onde fica o CENTRO do grupo
+     (o arranjo entre elas se mantém), novoId() dá o id de cada cópia. → { ok, ops, ids, ignoradas } */
+  function opsColar(itens, vista, alvo, novoId) {
+    var L = arr(itens).filter(copiavel), ignoradas = arr(itens).length - L.length;
+    if (!L.length || !vista || !alvo || !fin(+alvo.x) || !fin(+alvo.y)) return { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: ignoradas };
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    L.forEach(function (it) { var a = ancoraDe(it); if (!a) return; x0 = Math.min(x0, a[0]); y0 = Math.min(y0, a[1]); x1 = Math.max(x1, a[0]); y1 = Math.max(y1, a[1]); });
+    if (x0 === Infinity) return { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: ignoradas };
+    var dx = +alvo.x - (x0 + x1) / 2, dy = +alvo.y - (y0 + y1) / 2, ops = [], ids = [];
+    L.forEach(function (it) {
+      var c = clone(it); delete c.calc; delete c.violada; delete c.orfa;
+      c.op = "anot2d"; c.id = novoId(); c.vista = raizV(vista);
+      deslocarItem(c, dx, dy);
+      if (!itemValido(c)) { ignoradas++; return; }
+      ops.push(limparOpColar(c)); ids.push(c.id);
+    });
+    return ops.length ? { ok: true, ops: ops, ids: ids, ignoradas: ignoradas } : { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: ignoradas };
+  }
+  function limparOpColar(c) { var o = clone(c); o.op = "anot2d"; return o; }
+  /* o passo da seta: 1 mm de PAPEL na escala da vista (1:50 → 0,05 m); Shift = 10× */
+  function passoSeta(escala, shift) { var e = fin(+escala) && +escala > 0 ? +escala : 50; return r6((e / 1000) * (shift ? 10 : 1)); }
+
+  /* A2: a janela de seleção pega a caixa b ({x,y,width,height}) da anotação? j = {x0,y0,x1,y1,modo}.
+     "dentro" (esquerda→direita): só a que está INTEIRA dentro; "cruzando" (direita→esquerda): a que toca a janela. */
+  function janelaPega(b, j) {
+    if (!b || !j || !fin(+b.x) || !fin(+b.y) || !fin(+b.width) || !fin(+b.height)) return false;
+    var x0 = +b.x, y0 = +b.y, x1 = x0 + +b.width, y1 = y0 + +b.height;
+    if (j.modo === "cruzando") return !(x1 < j.x0 || x0 > j.x1 || y1 < j.y0 || y0 > j.y1);
+    return x0 >= j.x0 && x1 <= j.x1 && y0 >= j.y0 && y1 <= j.y1;
+  }
+
   var P7 = {
+    PADROES_LINHA: PADROES_LINHA, compilarSequencia: compilarSequencia, sequenciaDe: sequenciaDe, padroesLinha: padroesLinha, estilosLinha: estilosLinha, mapaEstilos: mapaEstilos, estiloDe: estiloDe,
+    opEstilo: opEstilo, opsEstiloRemover: opsEstiloRemover, opPadrao: opPadrao, opPadraoRemover: opPadraoRemover, nomeEstiloLivre: nomeEstiloLivre, nomePadraoLivre: nomePadraoLivre,
+    opTipoDuplicar: opTipoDuplicar, opTipoRenomear: opTipoRenomear, opsTipoExcluir: opsTipoExcluir,
+    janelaPega: janelaPega, copiavel: copiavel, opsColar: opsColar, passoSeta: passoSeta, COPIAVEIS: COPIAVEIS,
     PENAS_RA: PENAS_RA, TIPOS_COTA: TIPOS_COTA, TIPOS_TEXTO: TIPOS_TEXTO, PARAMS_TIPO_COTA: PARAMS_TIPO_COTA, PARAMS_INST_COTA: PARAMS_INST_COTA,
     PARAMS_TIPO_TEXTO: PARAMS_TIPO_TEXTO, PARAMS_INST_TEXTO: PARAMS_INST_TEXTO, ESTILOS_LINHA: ESTILOS_LINHA, PADROES: PADROES,
     SIMBOLOS: SIMBOLOS, COMPONENTES: COMPONENTES, MARCAS: MARCAS, SETAS: SETAS, ESTILO_DA_COTA: ESTILO_DA_COTA, TIPOS_DE_COTA: TIPOS_DE_COTA,

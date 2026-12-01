@@ -157,12 +157,25 @@
     var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); var r = P.gerar(A, c); if (!r.ok) return { ok: false, motivo: arr(r.avisos).join(" ") };
     var obra = String((global.Gestao && global.Gestao._bimSel) || ""), exist = arr(BF.registros()).filter(function (x) { return x && x.origem === "ele"; })[0] || null;
     var reg = { nome: "Pranchas da elétrica", origem: "ele", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obra,
-                folhas: r.folhas.map(function (f, i) { return { id: "ele-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, n: i + 1 }; }) };
+                folhas: r.folhas.map(function (f, i) { return { id: "ele-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, n: i + 1, formato: f.formato }; }) };
     if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
     var salvo = BF.salvarRegistro(reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
     BF._imagensExternas = BF._imagensExternas || {};
     r.folhas.forEach(function (f) { BF._imagensExternas["elesvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
     return { ok: true, folhas: r.folhas.length, verificacao: r.verificacao || null, registro: salvo.id };
+  }
+  /* B1: a imagem das pranchas elétricas só vive na memória; recarregada a página, refaz do modelo aberto SEM mexer no registro das folhas */
+  function refazerImagens() {
+    var BF = global.BimFolhaUI, P = global.ElePranchas;
+    if (!liberada()) return { ok: false, motivo: TRANCADA };
+    if (!BF || !P) return { ok: false, motivo: "As abas de folha do BIM não estão abertas." };
+    var A = analiseAtual(); if (!A) return { ok: false, motivo: "Abra o editor 3D da obra para refazer esta folha." };
+    if (!A.ok) return { ok: false, motivo: A.motivo };
+    if (!A.projetoGravado) return { ok: false, motivo: "Rode \"Circuitos e quadro\" antes (o projeto fica gravado no quadro)." };
+    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); var r = P.gerar(A, c); if (!r.ok) return { ok: false, motivo: arr(r.avisos).join(" ") };
+    BF._imagensExternas = BF._imagensExternas || {};
+    r.folhas.forEach(function (f) { BF._imagensExternas["elesvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
+    return { ok: true, folhas: r.folhas.length };
   }
   function memorial() {
     if (trancou("Memorial elétrico")) return;
@@ -210,7 +223,7 @@
       reg["ele-circ-criterios"] = function () { criteriosTela(); return true; };
       return true;
     },
-    lancar: lancar, auditar: auditar, pranchas: pranchas, pranchasNasAbas: pranchasNasAbas, memorial: memorial, criterios: criteriosTela, liberada: liberada
+    lancar: lancar, auditar: auditar, pranchas: pranchas, pranchasNasAbas: pranchasNasAbas, refazerImagens: refazerImagens, memorial: memorial, criterios: criteriosTela, liberada: liberada
   };
   global.EleCircuitosUI = EleCircuitosUI;
   if (typeof module !== "undefined" && module.exports) module.exports = EleCircuitosUI;

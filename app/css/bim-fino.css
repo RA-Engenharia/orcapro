@@ -21,15 +21,15 @@
 /* ---------------------------------------------------------------- tokens */
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) {
   --rv-titulo-bg: #ffffff;
-  --rv-titulo-tx: #1f2328;
+  --rv-titulo-tx: #111418;
   --rv-fita-bg: #f8f9fa;
-  --rv-fita-tx: #24292f;
+  --rv-fita-tx: #13171c;
   --rv-abas-bg: #f1f3f5;
   --rv-aba-ativa-bg: #f8f9fa;
   --rv-aba-ativa-linha: #2d6a9c;
   --rv-arquivo-bg: #2d6a9c;
   --rv-painel-bg: #f8f9fa;
-  --rv-painel-tx: #24292f;
+  --rv-painel-tx: #13171c;
   --rv-painel-cab: #eff1f3;
   --rv-linha: #e3e6ea;
   --rv-linha-forte: #cdd2d8;
@@ -39,8 +39,8 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) {
   --rv-ativo: #e1ecf6;
   --rv-ativo-borda: #9fbfdc;
   --rv-sel: #dbeaf7;
-  --rv-tx-fraco: #56606b;
-  --rv-tx-off: #7b848e;
+  --rv-tx-fraco: #2e3945;   /* 30/11: mais vivo — o #56606b ficava "cinza apagado" (pedido do Rogério) */
+  --rv-tx-off: #5d6874;
   --rv-status-bg: #f1f3f5;
   --rv-foco: #2d6a9c;
   --rv-sombra: rgba(20, 30, 45, .16);
@@ -50,15 +50,15 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) {
 }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] {
   --rv-titulo-bg: #1b1e22;
-  --rv-titulo-tx: #e6e9ed;
+  --rv-titulo-tx: #f3f5f7;
   --rv-fita-bg: #23272c;
-  --rv-fita-tx: #e2e5e9;
+  --rv-fita-tx: #f1f3f6;
   --rv-abas-bg: #1b1e22;
   --rv-aba-ativa-bg: #23272c;
   --rv-aba-ativa-linha: #5aa7de;
   --rv-arquivo-bg: #2d6a9c;
   --rv-painel-bg: #23272c;
-  --rv-painel-tx: #e2e5e9;
+  --rv-painel-tx: #f1f3f6;
   --rv-painel-cab: #2a2f35;
   --rv-linha: #32373e;
   --rv-linha-forte: #434a53;
@@ -68,8 +68,8 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema=
   --rv-ativo: #27425a;
   --rv-ativo-borda: #4f8fc4;
   --rv-sel: #27425a;
-  --rv-tx-fraco: #9ba5b1;
-  --rv-tx-off: #7a8594;
+  --rv-tx-fraco: #ccd5df;   /* 30/11: mais vivo */
+  --rv-tx-off: #9aa6b4;
   --rv-status-bg: #1b1e22;
   --rv-foco: #5aa7de;
   --rv-sombra: rgba(0, 0, 0, .5);
@@ -113,7 +113,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .modela-selo:
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-abas { padding: 0 8px; gap: 0; background: var(--rv-abas-bg); border-bottom: 1px solid var(--rv-linha-forte); align-items: flex-end; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba { border-radius: 0; padding: 6px 7px 5px; font-size: 12px; font-weight: 400; color: var(--rv-tx-fraco); background: transparent; border: 0; border-bottom: 2px solid transparent; box-shadow: none; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba:hover { background: var(--rv-hover); color: var(--rv-fita-tx); }
-html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba[aria-selected="true"] { background: var(--rv-aba-ativa-bg); color: var(--rv-fita-tx); font-weight: 500; border-bottom-color: var(--rv-aba-ativa-linha); }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba[aria-selected="true"] { background: var(--rv-aba-ativa-bg); color: var(--rv-aba-ativa-linha); font-weight: 600; border-bottom-color: var(--rv-aba-ativa-linha); }
 /* a aba Arquivo é a única preenchida (como a do programa de projeto): na disciplina ativa ela leva a cor da disciplina, que é como se reconhece de longe, num print, em que módulo a pessoa estava */
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba.rv-aba-arquivo { background: var(--rv-arquivo-bg); color: #fff; font-weight: 500; margin-right: 4px; border-radius: 0; border-bottom-color: transparent; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba.rv-aba-arquivo:hover { background: var(--rv-arquivo-bg); filter: brightness(1.1); color: #fff; }
@@ -357,3 +357,55 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bf-cotas { d
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bf-cotas label { display: flex; align-items: center; gap: 6px; color: var(--rv-painel-tx); cursor: pointer; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bf-nota { color: var(--rv-tx-fraco); font-size: 11px; line-height: 1.3; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bf-aviso { margin: 0; padding: 4px 10px 2px; }
+
+/* 01/12: nome comprido no topo das Propriedades (folha gerada com título de 4 linhas) fica em 2 linhas com reticências; o nome inteiro está na dica */
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-tipo-sel > div,
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-tipo-linha > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; word-break: break-word; }
+/* ===== FRENTE C (01/12/2026): a barra de baixo sensível à vista e o modo temporário (js/bimvistasui.js) ===== */
+/* token do modo temporário (ocultar/isolar): a borda ciano da vista e do aviso, como no Revit — claro e escuro */
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) { --rv-temp: #0b8a8f; --rv-temp-tx: #ffffff; --rv-revelado: #c2185b; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] { --rv-temp: #2fc4c9; --rv-temp-tx: #06292b; --rv-revelado: #ff6fa5; }
+/* 2D: o que é do 3D (sombras, planos de corte da cena, raio-X, foto, enquadrar, estilo, instalações, quadro WF) some; fica o que serve à planta, corte e elevação */
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="sombras"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="planta"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="corte"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="visibilidade"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="home"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="fx-recuperar-vista"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="foto"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="estilo"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="vista-inst"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="2d"] [data-rv-vb="wf-quadro"] { display: none; }
+/* folha: só o que faz sentido para a folha (mão, painéis laterais, modo foco) */
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="sombras"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="planta"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="corte"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="visibilidade"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="home"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="fx-recuperar-vista"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="foto"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="estilo"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="vista-inst"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="wf-quadro"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="snap"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="nivel-detalhe"],
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="cores-cat"] { display: none; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] .rv-vb-mais { display: none; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="3d"] .rv-vb-ctx2d, html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] .rv-vb-ctx2d { display: none; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d { display: inline-flex; align-items: center; gap: 1px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d [hidden] { display: none !important; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb-sel { background: var(--rv-painel-bg); color: var(--rv-painel-tx); border: 1px solid var(--rv-linha-forte); border-radius: 3px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb span { margin-left: 3px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb-mais-menu button { text-align: left; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb-mais-bt span { margin-left: 0; }
+/* o modo temporário ativo: a barra e a vista ganham a borda ciano e o aviso */
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-temp-aviso { margin-left: 6px; padding: 1px 8px; border-radius: 3px; background: var(--rv-temp); color: var(--rv-temp-tx); font-size: 11px; font-weight: 600; white-space: nowrap; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-temp="1"] { box-shadow: inset 0 0 0 2px var(--rv-temp); }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-tela[data-rv-temp] { outline: 3px solid var(--rv-temp); outline-offset: -3px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-temp="1"] [data-rv-vb="temp-redefinir"] { border-color: var(--rv-temp); }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb { width: auto; min-width: 22px; padding: 0 6px; gap: 3px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb-mais-menu { flex-direction: column; align-items: stretch; min-width: 180px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb-mais-menu button { width: 100%; justify-content: flex-start; padding: 0 8px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d .rv-vb-sel { min-width: 64px; flex: 0 0 auto; }
+/* 01/12: o seletor de escala da barra de baixo tem 20 px — o espaçamento de campo grande do tema cortava o "1:100" ao meio */
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d select.rv-vb-sel { padding: 0 2px 0 6px !important; line-height: 18px !important; min-height: 0 !important; box-sizing: border-box; }

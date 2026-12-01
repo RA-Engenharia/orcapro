@@ -257,7 +257,34 @@
 
     /* ------------------------------------------------ AÇÕES */
     _vistas2d: function () { var P2 = global.Bim2D; if (!P2 || !P2._cache) return; Object.keys(P2._cache).forEach(function (id) { if (/^d2t-/.test(id)) return; try { P2.atualizar(id); } catch (e) {} }); },
-    _aplicarOcultos: function () { var b = B(), self = this; if (!b || !b.ocultarUids) return 0; var u = Object.keys(st.ocultos); var n = u.length ? b.ocultarUids(u) : 0; self._vistas2d(); return n; },
+    /* REVELAR OCULTOS (frente C, 01/12/2026): como no Revit, o que está oculto/isolado temporariamente VOLTA a aparecer, realçado em magenta nas vistas 2D
+       (js/bimmodelovista.js, chave "|rev"), para escolher o que reexibir. Desligar esconde de novo; Reexibir tira a peça da lista de ocultos. */
+    revelando: function () { return !!st.revelando; },
+    ocultosMapa: function () { return st.ocultos; },
+    revelar: function (on) {
+      var b = B(); st.revelando = on === undefined ? !st.revelando : !!on;
+      if (st.revelando) {
+        if (!Object.keys(st.ocultos).length) { st.revelando = false; status("Nada está oculto ou isolado temporariamente."); return false; }
+        /* ⚠ "Restaurar visibilidade" do BIM zera a lista de ocultos daqui (_limparOcultos): guardar e repor, senão revelar apagava o que ia mostrar */
+        var salvo = st.ocultos, iso = st.isolado;
+        try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
+        st.ocultos = salvo; st.isolado = iso; st.revelando = true;
+        this._vistas2d(); status("Revelando ocultos: o que estava oculto aparece em magenta. Selecione e use Reexibir; desligue para esconder de novo.");
+      } else { this._aplicarOcultos(); status("Ocultos escondidos de novo."); }
+      return st.revelando;
+    },
+    reexibir: function (uids) {
+      var b = B(), n = 0; uids = arr(uids);
+      uids.forEach(function (u) { if (st.ocultos[u]) { delete st.ocultos[u]; n++; } });
+      var resta = st.ocultos, iso2 = st.isolado, rev2 = st.revelando;
+      try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}   /* zera a lista: repõe o que sobrou */
+      st.ocultos = resta; st.isolado = iso2; st.revelando = rev2;
+      if (!Object.keys(st.ocultos).length) { st.isolado = false; st.revelando = false; }
+      this._aplicarOcultos();
+      status(n ? n + (n === 1 ? " peça reexibida" : " peças reexibidas") + "." : "Nada para reexibir na seleção.");
+      return n;
+    },
+    _aplicarOcultos: function () { var b = B(), self = this; if (st.revelando) { self._vistas2d(); return 0; } if (!b || !b.ocultarUids) return 0; var u = Object.keys(st.ocultos); var n = u.length ? b.ocultarUids(u) : 0; self._vistas2d(); return n; },
     ocultar: function (uids) {
       uids = arr(uids); if (!uids.length) { status("Nada selecionado para ocultar."); return 0; }
       uids.forEach(function (u) { st.ocultos[u] = 1; });
@@ -288,7 +315,7 @@
     },
     mostrarTodos: function () {
       var n = Object.keys(st.ocultos).length;
-      st.ocultos = {}; st.isolado = false;
+      st.ocultos = {}; st.isolado = false; st.revelando = false;
       var b = B(); try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
       this._vistas2d();
       status("Tudo visível de novo" + (n ? " (" + n + (n === 1 ? " peça voltou)." : " peças voltaram).") : "."));
@@ -296,9 +323,9 @@
     },
     ocultos: function () { return Object.keys(st.ocultos); },
     /* "Restaurar tudo" do painel Visibilidade e o mostrarTudo do 4D (js/bim.js) também acabam com o ocultar daqui */
-    _limparOcultos: function () { st.ocultos = {}; st.isolado = false; },
+    _limparOcultos: function () { st.ocultos = {}; st.isolado = false; st.revelando = false; },
     /* o editor refez a cena (op, desfazer): esconde de novo o que estava oculto */
-    aposRebuild: function () { if (!Object.keys(st.ocultos).length) return; var b = B(); try { if (b && b.ocultarUids) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
+    aposRebuild: function () { if (!Object.keys(st.ocultos).length || st.revelando) return; var b = B(); try { if (b && b.ocultarUids) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
     _tirarDaSelecao: function (uids) {
       var fora = {}; arr(uids).forEach(function (u) { fora[u] = 1; });
       var s = this.selecao(), fica = s.filter(function (u) { return !fora[u]; });

@@ -17773,6 +17773,18 @@ if (r.naoLocalizadas && r.naoLocalizadas.length) avisos.push(r.naoLocalizadas.le
 if (r.globais && r.globais.length) avisos.push("o " + r.globais.join(", ") + " vale para a cena toda e não foi aplicado nesta aba");
 UI.toast("\u201C" + nome + "\u201D aberto numa aba própria — as outras vistas continuam como estavam." + (avisos.length ? " " + avisos.join("; ") + "." : ""), avisos.length ? "aviso" : "ok");
 },
+_bimFitaFolha: function (id) {
+var R = window.BimRibbon, raiz = document.querySelector(".bim-revit");
+if (!R || !R.abaAtiva || !raiz) return;
+var ehFolha = /^fl-/.test(String(id || "")), st = this._bimFitaSt || (this._bimFitaSt = { antes: null });
+var clicar = function (aba) { var b = raiz.querySelector('[data-rv-aba="' + aba + '"]'); if (b && R.abaAtiva() !== aba) b.click(); return !!b; };
+if (ehFolha) {
+if (st.antes == null && R.abaAtiva() !== "vista") { var ant = R.abaAtiva(); if (clicar("vista")) st.antes = ant; }
+} else if (st.antes != null) {
+var volta = st.antes; st.antes = null;
+if (R.abaAtiva() === "vista") clicar(volta);
+}
+},
 _bimVxAtivar: function (id) {
 var st = this._bimVxEst();
 if (id !== "3d" && !this._bimVxAchar(id)) id = "3d";
@@ -17780,11 +17792,14 @@ var v = this._bimVxAchar(id);
 if (v && v.janela && !v.janela.closed) { try { v.janela.focus(); } catch (e) {} return; }
 this._bimVxMedir(st.ativa, id);
 st.ativa = id;
+try { if (window.HidPranchasEditUI && HidPranchasEditUI.aoAtivarVista) HidPranchasEditUI.aoAtivarVista(id); } catch (eHP) {}
+try { this._bimFitaFolha(id); } catch (eFF) {}
 this._bimVxLayout();
 try { if (window.BimFocoUI && BimFocoUI.vistaAtiva) BimFocoUI.vistaAtiva(id, v ? v.tipo : "3d"); } catch (eVD) {}
 try { if (window.BimArqUI && BimArqUI.garantirContexto) BimArqUI.garantirContexto(); } catch (eCtx) {}
 try { if (window.BimArqUI && BimArqUI.seguirVista) BimArqUI.seguirVista(id); } catch (eNS) {}
 try { if (window.BimInstUI && BimInstUI.aoAtivarVista) BimInstUI.aoAtivarVista(id); } catch (eND) {}
+try { if (window.BimVistasUI && BimVistasUI.aoAtivarVista) BimVistasUI.aoAtivarVista(id); } catch (eBV) {}
 if (v && (v.tipo === "2d" || v.tipo === "folha")) { try { BimShell.repintarVista(); } catch (e2d) {} return; }
 try {
 var b = window.BIM;
@@ -89678,5 +89693,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=4da83d1090"},{"src":"js/bim-pacote.js?v=c3f1d75b00","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=0ea93c8d56"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=e449e9fbfc"},{"src":"js/bim-pacote.js?v=21bf6c9196","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=7b5c228810"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

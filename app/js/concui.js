@@ -136,6 +136,20 @@
     return reg;
   }
   function txt(v) { return v == null ? "" : String(v); }
+  /* B1: a imagem da folha da estrutura só vive na memória; recarregada a página, refaz do modelo aberto SEM mexer no registro (edições e carimbo ficam) */
+  function refazerImagens() {
+    var V = global.ConcVista, C = CL(), b = BF(), st = estado();
+    if (!V || !C || !st || !b) return { ok: false, motivo: "Abra o editor 3D da obra para refazer esta folha." };
+    var d = C.dadosDoModelo(st, { avaliarFam: avaliar(), categoriaFam: catFam(), niveis: niveis() });
+    if (!d.ok) return { ok: false, motivo: d.motivo };
+    var cx = ctxCarimbo(), em = cx.empresa || {}, ob = cx.obra || {};
+    var r = V.gerar({ estado: st, res: d }, { empresa: em.nome ? em : "", responsavel: txt(em.responsavel), registro: txt(em.crea), tituloProfissional: txt(em.titulo), obra: txt(ob.nome),
+      proprietario: txt(ob.clienteNome), contratante: txt(ob.clienteNome), local: txt(ob.local || ob.endereco), logo: cx.logo || null });
+    if (!r.ok) return { ok: false, motivo: arr(r.avisos).join(" ") };
+    b._imagensExternas = b._imagensExternas || {};
+    r.folhas.forEach(function (f) { b._imagensExternas["estsvg:" + f.id] = dataUrlSvg(f.svg); });
+    return { ok: true, folhas: r.folhas.length };
+  }
   function vistaEstrutura(o) {
     o = o || {};
     var V = global.ConcVista, C = CL(), b = BF(), st = estado();
@@ -625,7 +639,7 @@
       return true;
     },
     ocultarArquitetura: ocultarArquitetura, arquiteturaOculta: arquiteturaOculta, calcular: calcular, memorial: memorial, limparCores: limparCores, problemasDoCalculo: problemasDoCalculo, aplicarSugestao: aplicarSugestao, ultimoCalculo: function () { return ULTIMO_CALC; }, acoDaPeca: acoDaPeca,
-    sugerir: sugerir, opcoes: opcoes, vistaEstrutura: vistaEstrutura, vigiarVista: vigiarVista, registroDaVista: registroDaVista, permitirPilar12: permitirPilar12, definirPilar12: definirPilar12, problemasDosBloqueios: problemasDosBloqueios, aoCorrigirBloqueio: aoCorrigirBloqueio,
+    sugerir: sugerir, opcoes: opcoes, vistaEstrutura: vistaEstrutura, refazerImagens: refazerImagens, vigiarVista: vigiarVista, registroDaVista: registroDaVista, permitirPilar12: permitirPilar12, definirPilar12: definirPilar12, problemasDosBloqueios: problemasDosBloqueios, aoCorrigirBloqueio: aoCorrigirBloqueio,
     prelancar: prelancar, auditar: auditar, quantitativo: quant, ifc: ifc, criterios: criterios, liberada: liberada,
     detalheArmacaoSvg: detalheArmacaoSvg,
     pranchas: pranchas, painelPeca: painelPeca, vigiarSelecaoC8: vigiarSelecaoC8, fecharPainelPeca: fecharPainelC8

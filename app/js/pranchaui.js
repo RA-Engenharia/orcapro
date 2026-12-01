@@ -118,7 +118,7 @@
     '.pv-vp .a7-tx{fill:#111;font-family:Arial,Helvetica,sans-serif}.pv-vp .a7-cheio,.pv-vp .a7-hach-p,.pv-vp .a7-solido{fill:#111}.pv-vp .a7-solido{stroke:none}' +
     '.pv-vp .a7-cinza{fill:#cfd3d8;stroke:none}.pv-vp .a7-fundo{fill:#fff}.pv-vp .a7-borda,.pv-vp .a7-trava{stroke:#111}.pv-vp .a7-trava{fill:none}' +
     '.pv-vp .a7-nuvem-l{stroke:#111;fill:none;stroke-linejoin:round}.pv-vp .a7-nuvem-tag{stroke:#111}.pv-vp .a7-mascara{fill:#fff;stroke:none}.pv-vp .a7-semtraco,.pv-vp .a7-invisivel{stroke:none}' +
-    '.pv-vp .d2-ident-tx{fill:#111;font-family:Arial,Helvetica,sans-serif;font-weight:bold}.pv-vp .d2-ident-moldura{fill:#fff;stroke:#111}.pv-vp .d2-ident-alvo{fill:none;stroke:none}' +
+    '.pv-vp .d2-ident-tx{fill:#111;font-family:Arial,Helvetica,sans-serif;font-weight:bold}.pv-vp .d2-ident-moldura{fill:#fff;stroke:#111}.pv-vp .d2-ident-alvo{fill:none;stroke:none}.pv-vp .d2-ident-ch{stroke:#111;fill:none}.pv-vp .d2-ident-pt{fill:#111;stroke:none}' +
     '.pv-vp .d2-p6-chamada-l,.pv-vp .d2-p6-recorte{stroke:#111;fill:none}.pv-vp .d2-p6-l{fill:none;stroke-linecap:round}';
   function penaMm(px, vp) {
     var r = vp.penasPx || {}, P = global.Prancha, t = vp.penasMm || (P && P.PENAS_PAPEL && P.PENAS_PAPEL[vp.pena]) || {};
@@ -178,12 +178,24 @@
 
   function blocoHtml(b, rec, i) {
     var t = '';
+    /* B3: desenho na folha — o MESMO SVG (mm) do PDF vetorial (js/folhadesenho.js), na caixa do bloco; a linha de altura zero deixa o traço vazar (overflow visível) */
+    if (b.tipo === 'desenho') {
+      var FDh = global.FolhaDesenho; if (!FDh) return '';
+      var svgD = FDh.svg(b, { x: b.x, y: b.y, editor: !!rec.editor, numeroRev: FDh.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
+        var im = rec.imagens && rec.imagens[bb.chave];
+        return im ? '<image href="' + esc(im) + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="xMidYMid meet"/>'
+                  : '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="none" stroke="#b3261e" stroke-width="0.3" stroke-dasharray="2 1"/><text x="' + (x + w / 2) + '" y="' + (y + h / 2) + '" font-size="2.6" text-anchor="middle" fill="#b3261e">imagem não está neste computador</text>';
+      } });
+      return '<div data-pv-bloco="' + i + '" data-pv-tipo="desenho" data-pv-forma="' + esc(b.forma) + '" style="' + abs(b.x, b.y, b.w, b.h) + '"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (b.w || 0.01) + ' ' + (b.h || 0.01) + '" width="' + mm(b.w || 0.01) + '" height="' + mm(b.h || 0.01) + '" style="position:absolute;left:0;top:0;overflow:visible">' + svgD + '</svg></div>';
+    }
     if (b.tipo === 'viewport') {
       /* a cópia com escala própria tem o desenho DELA (anotação na escala da cópia) */
       var vp = rec.viewports && ((b.escalaPropria && rec.viewports[b.vistaId + '@' + b.escala]) || rec.viewports[b.vistaId]);
       t = vp ? viewportSvg(vp, b)
              : '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0.3mm dashed #b3261e;color:#b3261e;font-size:9pt;text-align:center">vista "' + esc(b.tituloVista) + '" sem desenho (abra o modelo da obra)</div>';
-      return '<div data-pv-bloco="' + i + '" data-pv-vp="' + esc(b.vistaId) + '" style="' + abs(b.x, b.y, b.w, b.h) + '">' + t + tituloVista(b, vp) + '</div>';
+      /* B5: vista GIRADA — o desenho vai numa caixa de lado (w e h trocados) girada em volta do centro do quadro; o título fica embaixo do quadro, sem girar */
+      if (b.rot) { var imp = b.rot === 90 || b.rot === 270; t = '<div style="position:absolute;left:50%;top:50%;width:' + mm(imp ? b.h : b.w) + ';height:' + mm(imp ? b.w : b.h) + ';transform:translate(-50%,-50%) rotate(' + b.rot + 'deg)">' + t + '</div>'; }
+      return '<div data-pv-bloco="' + i + '" data-pv-vp="' + esc(b.vistaId) + '"' + (b.fixa ? ' data-pv-fixa="1"' : '') + ' style="' + abs(b.x, b.y, b.w, b.h) + '">' + t + tituloVista(b, vp) + (b.fixa && rec.editor ? '<div data-pv-pino="1" title="Vista fixada (alfinete): não arrasta. Solte para mover." style="position:absolute;right:-1mm;top:-1mm;width:5mm;height:5mm;border-radius:50%;background:#1a6cb5;color:#fff;font-size:3.4mm;line-height:5mm;text-align:center;pointer-events:none">&#128204;</div>' : '') + '</div>';
     }
     if (b.tipo === 'vista') {
       var src = rec.vistas && rec.vistas[b.vistaId || b.origemVista];
@@ -229,11 +241,17 @@
   }
 
   function documento0(pr, rec, geo) {
-    var P = geo.papel;
-    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(pr.nome) + '</title><style>@page{size:' + P.w + 'mm ' + P.h + 'mm;margin:0}' +
+    var P = geo.papel, PRn = typeof window !== 'undefined' ? window.Prancha : (typeof global !== 'undefined' ? global.Prancha : null), paginas = {};
+    /* B2: cada folha no PAPEL DELA — uma `@page` nomeada por tamanho (Chrome/WebView2); folha sem papel próprio usa a do conjunto */
+    var corpo = (pr.folhas || []).map(function (f) {
+      var gf = (PRn && PRn.geometriaDe && (f.formato || f.orientacao)) ? PRn.geometriaDe(pr, f) : geo, Pf = gf.papel, nome = 'p' + Pf.w + 'x' + Pf.h;
+      if (Pf.w !== P.w || Pf.h !== P.h) paginas[nome] = '@page ' + nome + '{size:' + Pf.w + 'mm ' + Pf.h + 'mm;margin:0}';
+      var h = folha(pr, f, rec, gf);
+      return (Pf.w !== P.w || Pf.h !== P.h) ? h.replace('<div class="folha" style="', '<div class="folha" style="page:' + nome + ';') : h;
+    }).join('');
+    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(pr.nome) + '</title><style>@page{size:' + P.w + 'mm ' + P.h + 'mm;margin:0}' + Object.keys(paginas).map(function (k) { return paginas[k]; }).join('') +
       'html,body{margin:0;padding:0;background:#fff}.folha:last-child{page-break-after:auto;break-after:auto}' +
-      '@media screen{body{background:#666}.folha{margin:10px auto;box-shadow:0 2px 12px rgba(0,0,0,.4)}}</style></head><body>' +
-      (pr.folhas || []).map(function (f) { return folha(pr, f, rec, geo); }).join('') + '</body></html>';
+      '@media screen{body{background:#666}.folha{margin:10px auto;box-shadow:0 2px 12px rgba(0,0,0,.4)}}</style></head><body>' + corpo + '</body></html>';
   }
 
   /* P8: rec.titulo = o nome automático do arquivo (o "Salvar como PDF" usa o título) */

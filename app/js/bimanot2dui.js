@@ -69,7 +69,10 @@
 
   var BimAnot2DUI = {
     _f: null,          /* ferramenta armada: { cmd, def, refs:[], pts:[], fase } */
-    _sel: null,        /* id da anotação selecionada */
+    _sel: null,        /* a ÚLTIMA selecionada (as Propriedades falam dela) */
+    _sels: [],         /* A2: TODAS as selecionadas — id de anotação, ou id de etiqueta ("<vista>|<peça>") */
+    _clip: null,       /* A3: o que o Ctrl+C copiou (só anotação que não depende de peça) */
+    _mouse: null,      /* A3: o último ponto do mouse numa vista 2D */
     _opc: null,        /* opções das ferramentas (a barra de opções da ferramenta) */
     _viol: {},         /* violações já avisadas */
     _ultimaVista: null,
@@ -118,7 +121,14 @@
         C("p7-regiao", "Região\npreenchida", "area", "Região preenchida: clique o contorno (Enter ou clique no 1º ponto fecha) com o padrão de preenchimento (concreto, alvenaria, terra, areia, madeira…)."),
         C("p7-mascara", "Região de\nmascaramento", "quadrado", "Região de mascaramento: esconde o modelo por baixo (papel branco), sem borda."),
         C("p7-componente", "Componente\nde detalhe", "bloco", "Componente de detalhe da biblioteca RA (bloco cerâmico, bloco de concreto, madeira, perfil U, junta): clique onde vai."),
-        C("p7-legenda", "Legenda", "lista", "Legenda da vista: lista os estilos de linha, os padrões, os componentes e as notas-chave usados nela.")
+        C("p7-legenda", "Legenda", "lista", "Legenda da vista: lista os estilos de linha, os padrões, os componentes e as notas-chave usados nela."),
+        C("p7-estilos-linha", "Estilos de\nlinha", "pincel", "Estilos de linha: os 9 da RA (só leitura) e os do projeto — novo, duplicar, renomear, excluir; nome, espessura (pena em mm de papel), cor e padrão de linha. A linha de detalhe passa a oferecer os estilos do projeto.", false, "botao"),
+        C("p7-padroes-linha", "Padrões de\nlinha", "pincel", "Padrões de linha: contínua, tracejada, traço-ponto, pontilhada, traço-dois-pontos e os do Padrão RA; crie o seu por uma sequência de traço, espaço e ponto em mm de papel.", false, "botao")
+      ]);
+      /* A5: os mesmos dois diálogos também na aba Gerenciar (outro id: a fita não aceita o mesmo botão em dois lugares) */
+      R.acrescentar("gerenciar", "Gerenciar", "Estilos de linha", [
+        C("gerenc-estilos-linha", "Estilos de\nlinha", "pincel", "Estilos de linha do projeto (e os 9 da RA, só leitura): novo, duplicar, renomear, excluir; nome, espessura, cor e padrão.", true, "botao"),
+        C("gerenc-padroes-linha", "Padrões de\nlinha", "pincel", "Padrões de linha (traço, espaço, ponto em mm de papel): os da RA e os do projeto.", false, "botao")
       ]);
       R.acrescentar("anotar", "Anotar", "Revisão", [
         C("p7-nuvem", "Nuvem de\nrevisão", "nuvem", "Nuvem de revisão ligada a uma revisão do projeto: clique o contorno, Enter fecha. O número da revisão aparece no identificador e a revisão vai para o carimbo.", true),
@@ -132,6 +142,8 @@
         };
       });
       reg["p7-tipos"] = function () { self.dialogoTipos(); return true; };
+      reg["p7-estilos-linha"] = reg["gerenc-estilos-linha"] = function () { self.dialogoEstilosLinha(); return true; };
+      reg["p7-padroes-linha"] = reg["gerenc-padroes-linha"] = function () { self.dialogoPadroesLinha(); return true; };
       reg["p7-revisoes"] = function () { self.dialogoRevisoes(); return true; };
       this._ligarTeclado();
       return true;
@@ -218,12 +230,12 @@
       }
       if (d.k === "simbolo") params.push(lista("simbolo", "Símbolo", o.simbolo, Object.keys(M.SIMBOLOS).map(function (k) { return { id: k, rotulo: M.SIMBOLOS[k].nome }; })));
       if (d.k === "linha") {
-        params.push(lista("estilo", "Estilo de linha", o.estilo, Object.keys(M.ESTILOS_LINHA).filter(function (k) { return !M.ESTILOS_LINHA[k].invisivel; }).map(function (k) { return { id: k, rotulo: k }; })));
+        params.push(lista("estilo", "Estilo de linha", o.estilo, M.estilosLinha(st).filter(function (e) { return !e.invisivel; }).map(function (e) { return { id: e.id, rotulo: e.nome }; })));
         params.push(lista("forma", "Forma", o.forma, [{ id: "linhas", rotulo: "Linhas (pontos)" }, { id: "circulo", rotulo: "Círculo (centro e raio)" }, { id: "arco", rotulo: "Arco (centro, início e fim)" }]));
       }
       if (d.k === "regiao" && !d.mascara) {
         params.push(lista("padrao", "Padrão de preenchimento", o.padrao, Object.keys(M.PADROES).map(function (k) { return { id: k, rotulo: k }; })));
-        params.push(lista("estilo", "Estilo da borda", o.estilo, Object.keys(M.ESTILOS_LINHA).map(function (k) { return { id: k, rotulo: k }; })));
+        params.push(lista("estilo", "Estilo da borda", o.estilo, M.estilosLinha(st).map(function (e) { return { id: e.id, rotulo: e.nome }; })));
       }
       if (d.k === "componente") params.push(lista("comp", "Componente", o.comp, Object.keys(M.COMPONENTES).map(function (k) { return { id: k, rotulo: M.COMPONENTES[k].nome }; })));
       if (d.k === "nuvem") {
@@ -269,15 +281,29 @@
       var f = this._f;
       if (f && global.BimRibbon && !global.BimRibbon.ativo(f.cmd)) { this.desarmar(); f = null; }
       if (!f) {
-        var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-a7]") : null, txPerto = null;
+        var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-a7]") : null, txPerto = null, ctrl = !!(ev && (ev.ctrlKey || ev.metaKey));
+        /* A1: a ETIQUETA (identificador de porta/janela/parede…) é selecionável como etiqueta — antes o clique pegava a PEÇA e um Delete apagava a peça do modelo.
+           Com "Identificar por categoria" armado o clique é da ferramenta. */
+        /* REVISÃO 01/12: com parede/porta/… armada na planta o clique é PONTO da ferramenta, mesmo em cima da etiqueta */
+        var pmArm = false; try { pmArm = !!(global.BimPlantaModelar && global.BimPlantaModelar.ativo() && global.BimPlantaModelar.ferramenta()); } catch (ePm) {}
+        var etEl = !alvo && !pmArm && ev && ev.target && ev.target.closest && !this._identArmado() ? ev.target.closest("[data-d2-ident-id]") : null;
         /* CLICAR NA COTA (30/11/2026, Rogério: "estou clicando em cima da cota, não está acontecendo nada"): a linha da cota
            tem meio pixel na tela — o clique só pegava acertando o traço. Agora vale o clique PERTO (até 7 px) da linha, da
            marca ou do texto, como a cota do 3D (acharCota em js/bimcotasui.js). */
-        if (!alvo && ev) { var pk = this._pertoUtil(id, ev, p); if (pk) { alvo = pk.item; txPerto = pk.tx; } }
-        /* COTAS: na cota JÁ selecionada, arrastar o texto move o texto e arrastar a linha muda o deslocamento */
-        if (alvo && this._sel != null && alvo.getAttribute("data-a7") === String(this._sel) && p && this._arrastoInicio(id, ev, p, txPerto)) return true;
-        if (alvo) { this.selecionar(alvo.getAttribute("data-a7"), id); return true; }
-        if (this._sel) { this.selecionar(null, id); }
+        if (!alvo && !etEl && ev) { var pk = this._pertoUtil(id, ev, p); if (pk) { alvo = pk.item; txPerto = pk.tx; } }
+        var chave = alvo ? alvo.getAttribute("data-a7") : (etEl ? etEl.getAttribute("data-d2-ident-id") : null);
+        if (chave != null) {
+          chave = String(chave);
+          if (ctrl) { this.alternar(chave, id); return true; }   /* A2: Ctrl+clique soma/tira da seleção */
+          var jaSel = this._sels.indexOf(chave) >= 0;
+          /* COTAS: na cota JÁ selecionada (sozinha), arrastar o texto move o texto e arrastar a linha muda o deslocamento */
+          if (jaSel && this._sels.length === 1 && alvo && p && this._arrastoInicio(id, ev, p, txPerto)) return true;
+          if (!jaSel) this._definirSel([chave], id);
+          /* A1/A3: arrastar a selecionada (texto, etiqueta, linha, região…) move o grupo; sem arrastar é só o clique */
+          if (p) this._gpInicio(id, ev, p, chave, jaSel);
+          return true;
+        }
+        if (this._sels.length && !ctrl) { this.selecionar(null, id); }
         return false;
       }
       if (!p) return true;
@@ -314,10 +340,10 @@
         f.pts.push(q);
         if (o.forma === "circulo" && f.pts.length === 2) {
           var c0 = f.pts[0], rr = Math.sqrt(Math.pow(q.x - c0.x, 2) + Math.pow(q.y - c0.y, 2)); f.pts = [];
-          var rcirc = M.opLinha({ id: novoId(), vista: id, estilo: o.estilo, arco: { cx: c0.x, cy: c0.y, r: rr } }); if (rcirc.ok) this._op(rcirc.op);
+          var rcirc = M.opLinha({ id: novoId(), vista: id, estilo: o.estilo, arco: { cx: c0.x, cy: c0.y, r: rr } }, st); if (rcirc.ok) this._op(rcirc.op);
         } else if (o.forma === "arco" && f.pts.length === 3) {
           var ca = f.pts[0], pa = f.pts[1], pb = f.pts[2], ra = Math.sqrt(Math.pow(pa.x - ca.x, 2) + Math.pow(pa.y - ca.y, 2)); f.pts = [];
-          var rarc = M.opLinha({ id: novoId(), vista: id, estilo: o.estilo, arco: { cx: ca.x, cy: ca.y, r: ra, a0: Math.atan2(pa.y - ca.y, pa.x - ca.x), a1: Math.atan2(pb.y - ca.y, pb.x - ca.x) } }); if (rarc.ok) this._op(rarc.op);
+          var rarc = M.opLinha({ id: novoId(), vista: id, estilo: o.estilo, arco: { cx: ca.x, cy: ca.y, r: ra, a0: Math.atan2(pa.y - ca.y, pa.x - ca.x), a1: Math.atan2(pb.y - ca.y, pb.x - ca.x) } }, st); if (rarc.ok) this._op(rarc.op);
         }
         this._previa(id, p); return true;
       }
@@ -549,8 +575,8 @@
         var Uc = global.BimCotasUI; if (Uc && Uc.ajustarCota2d) Uc.ajustarCota2d(b0, this.estado(), id);
         r = M.opCota(b0);
         f.refs = [];
-      } else if (d.k === "linha" && f.pts.length >= 2) { r = M.opLinha({ id: novoId(), vista: id, pts: f.pts, estilo: o.estilo }); f.pts = []; }
-      else if (d.k === "regiao" && f.pts.length >= 3) { r = M.opRegiao({ id: novoId(), vista: id, pts: f.pts, padrao: o.padrao, estilo: d.mascara ? null : o.estilo, mascara: !!d.mascara }); f.pts = []; }
+      } else if (d.k === "linha" && f.pts.length >= 2) { r = M.opLinha({ id: novoId(), vista: id, pts: f.pts, estilo: o.estilo }, this.estado()); f.pts = []; }
+      else if (d.k === "regiao" && f.pts.length >= 3) { r = M.opRegiao({ id: novoId(), vista: id, pts: f.pts, padrao: o.padrao, estilo: d.mascara ? null : o.estilo, mascara: !!d.mascara }, this.estado()); f.pts = []; }
       else if (d.k === "nuvem" && f.pts.length >= 3) {
         var st = this.estado(), revs = M.revisoes(st), rid = o.revisao && revs.some(function (x) { return x.id === o.revisao; }) ? o.revisao : (revs.length ? revs[revs.length - 1].id : null);
         if (!rid || o.revisao === "__nova") {
@@ -703,14 +729,42 @@
           var np = global.BimCotasUI.alternarPref(); self._candCache = null;
           status("Encaixe: " + np + ". " + self.dica()); ev.stopPropagation(); ev.preventDefault(); return;
         }
+        if (ev.key === "Escape" && self._gp) { self._gpFim(true); ev.stopPropagation(); ev.preventDefault(); return; }
+        /* REVISÃO 01/12: Esc, Delete e colar só com a planta da seleção À VISTA e sem diálogo aberto — antes, selecionar na planta, ir ao 3D/folha
+           e apertar Delete apagava anotação que ninguém estava vendo (e o Delete da peça/bloco não acontecia) */
+        var modalAb = false; try { var mb = document.getElementById("modal-bg"); modalAb = !!(mb && mb.offsetParent !== null && getComputedStyle(mb).display !== "none"); } catch (eMb) {}
+        if (ev.key === "Escape" && !self._f && self._sels.length && !self._arr && !modalAb && self._vistaVisivel()) { self.selecionar(null); ev.stopPropagation(); ev.preventDefault(); return; }
         if (ev.key === "Escape" && self._arr) { self._arrastoFim(true); ev.stopPropagation(); ev.preventDefault(); return; }
-        if ((ev.key === "Delete" || ev.key === "Backspace") && !self._f && self._sel) {
-          var id = self._sel; self.selecionar(null);
-          if (self._op({ op: "apagar", id: id })) status("Anotação apagada (Ctrl+Z volta).");
+        /* A3: copiar, colar e mexer com as setas (só com a vista 2D à vista e nenhuma ferramenta armada) */
+        var ctrlK = !!(ev.ctrlKey || ev.metaKey), kk = String(ev.key || "").toLowerCase();
+        if (!self._f && ctrlK && !ev.altKey && !ev.shiftKey && kk === "c" && self._sels.length && self._vistaVisivel()) { self.copiar(); ev.stopPropagation(); ev.preventDefault(); return; }
+        /* REVISÃO 01/12: copiar PEÇAS (sem anotação selecionada) esquece a cópia de anotação — senão o Ctrl+V seguinte colava o texto antigo no lugar das paredes */
+        if (ctrlK && !ev.altKey && !ev.shiftKey && kk === "c" && !self._sels.length) self._clip = null;
+        var temPeca = false; try { var Bp = B(); temPeca = !!(Bp && Bp.selecao && (Bp.selecao().uids || []).length); } catch (eTp) {}
+        if (!self._f && ctrlK && !ev.altKey && !ev.shiftKey && kk === "v" && self._clip && !temPeca && !modalAb && self._vistaVisivel()) { if (self.colar()) { ev.stopPropagation(); ev.preventDefault(); return; } }
+        if (!self._f && !ctrlK && !ev.altKey && self._sels.length && /^Arrow(Left|Right|Up|Down)$/.test(ev.key || "") && self._vistaVisivel()) {
+          self.empurrar(ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0, ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0, !!ev.shiftKey);
+          ev.stopPropagation(); ev.preventDefault(); return;
+        }
+        if ((ev.key === "Delete" || ev.key === "Backspace") && !self._f && self._sels.length && !modalAb && self._vistaVisivel()) {
+          self._apagarSels();
           ev.stopPropagation(); ev.preventDefault();
         }
       };
       document.addEventListener("keydown", this._tecla, true);
+      /* A4: botão direito numa anotação (sem ferramenta armada) abre o menu dela: Excluir · Copiar · Selecionar todas do mesmo tipo · Propriedades */
+      document.addEventListener("contextmenu", function (e) {
+        if (!self.ativo() || self._f) return;
+        var P = P2(), vista = null, c = null;
+        Object.keys((P && P._cache) || {}).forEach(function (k) { var q = P._cache[k]; if (!vista && q && q.svg && e.target && q.svg.contains && q.svg.contains(e.target)) { vista = k; c = q; } });
+        if (!vista) return;
+        var el = e.target.closest ? e.target.closest(".a7-item[data-a7], .d2-ident[data-d2-ident-id]") : null, chave = null;
+        if (el && !(self._identArmado() && el.getAttribute("data-d2-ident-id"))) chave = el.getAttribute("data-a7") || el.getAttribute("data-d2-ident-id");
+        if (!chave) { var pk = self._pertoUtil(vista, e, P._ptSvg ? P._ptSvg(vista, e) : null); if (pk && pk.item) chave = pk.item.getAttribute("data-a7"); }
+        if (!chave) return;
+        e.preventDefault(); e.stopPropagation();
+        self.menuContexto(e.clientX, e.clientY, vista, String(chave));
+      }, true);
       /* botão direito (sem arrastar) na cota contínua: termina esta cadeia e deixa começar outra */
       var rd = null;
       document.addEventListener("pointerdown", function (e) { if (e.button === 2) rd = { x: e.clientX, y: e.clientY }; }, true);
@@ -758,6 +812,7 @@
     /* sem ferramenta: a anotação perto do cursor acende (azul) e o cursor vira mão — a pessoa VÊ que o clique vai pegar.
        No máximo a cada 80 ms; vista com muita anotação (> 600) fica só com o clique (o realce custaria no mover). */
     realce2d: function (id, ev) {
+      if (this.ativo() && ev && fin(ev.clientX)) this._mouse = { id: id, x: ev.clientX, y: ev.clientY };   /* A3: onde o Ctrl+V cola */
       if (!this.ativo() || this._f || this._arr || !ev || ev.buttons) return;
       var agora = Date.now(); if (agora - (this._realceT || 0) < 80) return; this._realceT = agora;
       var P = P2(), c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg) return;
@@ -826,7 +881,8 @@
     anotarVista: function (d) {
       if (!this.ativo() || !d) return null;
       var M = A7(), st = this.estado(); if (!st || !st.anot2d) return null;
-      return M.anotarVista(st, d.id, { nivelY: d.nivel ? num(d.nivel.y, 0) : null, sel: this._sel });
+      var sm = null; if (this._sels.length) { sm = {}; this._sels.forEach(function (k) { sm[k] = 1; }); }
+      return M.anotarVista(st, d.id, { nivelY: d.nivel ? num(d.nivel.y, 0) : null, sel: this._sel, sels: sm });
     },
     /* `desde` (opcional) = o número de desenho do js/bim2dui.js na hora da edição: a vista redesenhada DEPOIS dela já saiu com as
        cotas do estado novo (a anotação entra em todo redesenho) — não refaz de novo */
@@ -838,12 +894,17 @@
     aposRebuild: function (st) {
       if (!this.ativo()) return;
       var self = this;
-      if (this._sel && !A7().item(st, this._sel)) this._sel = null;
+      /* a seleção só guarda o que ainda existe (a anotação ou a etiqueta apagada/desfeita sai dela) */
+      var antes = this._sels.length;
+      if (antes) {
+        var vivos = this._sels.filter(function (k) { return self._existe(st, k); });
+        if (vivos.length !== antes) { this._sels = vivos; this._sel = vivos.length ? vivos[vivos.length - 1] : null; if (!vivos.length) { try { global.BimShell.pintarProps(null); } catch (eP) {} } }
+      }
       clearTimeout(this._tR);
       var P0 = P2(), n0 = P0 ? (P0._nSvg || 0) : null;
       this._tR = setTimeout(function () {
         self._redesenhar(n0);
-        if (self._sel) self._pintarSel();
+        if (self._sels.length) self._pintarSel();
         self._conferirTravas(st);
       }, 30);
       this._snap = this._fotoPosicoes(st);
@@ -874,15 +935,255 @@
     },
 
     /* ----------------------------------------------- seleção e Propriedades */
-    selecionar: function (id, vista) {
-      this._sel = id == null ? null : String(id);
+    /* a etiqueta de identificador tem chave "<vista>|<peça>" (o id do identificador no estado); a anotação, o id dela */
+    _ehEtiq: function (k) { return /^d2p-[\w\-]{1,80}\|/.test(String(k)); },
+    _etiq: function (k, st) { var L = arr((st || this.estado() || {}).identificadores); for (var i = 0; i < L.length; i++) if (L[i] && L[i].id === String(k)) return L[i]; return null; },
+    _existe: function (st, k) { return this._ehEtiq(k) ? !!this._etiq(k, st) : !!A7().item(st, k); },
+    _vistaDe: function (k, st) { if (this._ehEtiq(k)) return String(k).split("|")[0]; var it = A7().item(st || this.estado(), k); return it ? it.vista : null; },
+    _identArmado: function () { var A = global.BimAnot; return !!(A && A.P5UI && A.P5UI._ferr); },
+    _definirSel: function (L, vista) {
+      var vistos = {};
+      this._sels = arr(L).map(String).filter(function (k) { if (!k || vistos[k]) return false; vistos[k] = 1; return true; });
+      this._sel = this._sels.length ? this._sels[this._sels.length - 1] : null;
       if (vista) this._ultimaVista = vista;
+      /* o que se seleciona aqui NÃO é peça: a seleção de peças sai (senão o Delete apagava a peça do modelo) */
+      if (this._sels.length) { try { var SL = global.BimSelecao; if (SL && SL.uids && SL.selecionar && SL.uids().length) SL.selecionar([], "trocar"); } catch (e0) {} }
       this._redesenhar();
-      if (this._sel) this._pintarSel(); else { try { global.BimShell.pintarProps(null); } catch (e) {} }
+      if (this._sels.length) this._pintarSel(); else { try { global.BimShell.pintarProps(null); } catch (e) {} }
     },
+    selecionar: function (id, vista) { this._definirSel(id == null ? [] : [id], vista); },
+    /* Ctrl+clique: soma ou tira; a seleção é de UMA vista (a chave de outra vista recomeça) */
+    alternar: function (id, vista) {
+      var k = String(id), st = this.estado(), v = this._vistaDe(k, st), L = this._sels.slice();
+      if (L.length && v && this._vistaDe(L[0], st) !== v) L = [];
+      var i = L.indexOf(k); if (i >= 0) L.splice(i, 1); else L.push(k);
+      this._definirSel(L, vista);
+    },
+    selecionarVarios: function (ks, vista, somar) { this._definirSel((somar ? this._sels : []).concat(arr(ks)), vista); },
     selecionado: function () { return this._sel; },
-    _pintarSel: function () { try { var e = this.props(this._sel); if (e && global.BimShell) global.BimShell.pintarProps(e); } catch (e2) {} },
+    selecionados: function () { return this._sels.slice(); },
+    _pintarSel: function () { try { var e = this._sels.length > 1 && this.propsVarias ? this.propsVarias() : this.props(this._sel); if (e && global.BimShell) global.BimShell.pintarProps(e); } catch (e2) {} },
+    /* uma op, ou várias num LOTE (um Ctrl+Z devolve tudo) */
+    _opLote: function (ops, pedido) {
+      if (!ops || !ops.length) return false;
+      if (ops.length === 1) return this._op(ops[0]);
+      return this._op({ op: "lote", id: "l" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36), origem: "anotacao", pedido: String(pedido || "Anotações").slice(0, 100), ops: ops });
+    },
+    /* apaga TODAS as selecionadas numa op só: a anotação (apagar) e a etiqueta (desidentificar — a peça fica) */
+    _apagarSels: function () {
+      var ks = this._sels.slice(), ops = [], porVista = {}, P5 = global.BimAnot && global.BimAnot.P5, n = ks.length;
+      ks.forEach(function (k) {
+        if (BimAnot2DUI._ehEtiq(k)) { var v = String(k).split("|")[0]; (porVista[v] = porVista[v] || []).push(String(k).slice(v.length + 1)); }
+        else ops.push({ op: "apagar", id: k });
+      });
+      Object.keys(porVista).forEach(function (v) { var r = P5 && P5.opRemoverAlvos ? P5.opRemoverAlvos(v, porVista[v]) : { ok: false }; if (r.ok) ops.push(r.op); });
+      this.selecionar(null);
+      if (this._opLote(ops, "Apagar " + n + " anotações")) status(n === 1 ? "Anotação apagada (Ctrl+Z volta)." : n + " anotações apagadas de uma vez (um Ctrl+Z volta todas).");
+      return true;
+    },
+
+    /* ----------------------------------------------- mover o grupo arrastando (A1 etiqueta, A3 anotações)
+     * Arrastar uma das selecionadas move todas as que se movem (cota fica de fora: tem o arrasto dela). Durante
+     * o arrasto o desenho acompanha (transform); ao soltar vira UM lote (Ctrl+Z volta). Esc cancela. */
+    _elDe: function (c, k) {
+      var L = c && c.svg ? c.svg.querySelectorAll(".a7-item, .d2-ident") : [];
+      for (var i = 0; i < L.length; i++) if (L[i].getAttribute("data-a7") === k || L[i].getAttribute("data-d2-ident-id") === k) return L[i];
+      return null;
+    },
+    _gpInicio: function (vista, ev, p, chave, jaSel) {
+      var M = A7(), st = this.estado(), self = this, P = P2(), movs = [];
+      this._sels.forEach(function (k) {
+        if (self._vistaDe(k, st) !== vista) return;
+        if (self._ehEtiq(k)) { var e = self._etiq(k, st); if (e) movs.push({ k: k, et: e }); }
+        else { var it = M.item(st, k); if (it && it.tipo !== "cota") movs.push({ k: k, it: it }); }
+      });
+      this._gp = { vista: vista, p0: p, x0: ev.clientX, y0: ev.clientY, mexeu: false, movs: movs, chave: chave, jaSel: jaSel, dx: 0, dy: 0 };
+      this._gpMove = function (e) {
+        var g = self._gp; if (!g || !g.movs.length) return;
+        if (!g.mexeu && Math.abs(e.clientX - g.x0) + Math.abs(e.clientY - g.y0) < 4) return;
+        var q = P._ptSvg(g.vista, e); if (!q) return;
+        g.mexeu = true; g.dx = q[0] - g.p0[0]; g.dy = q[1] - g.p0[1];
+        var c = P._cache[g.vista];
+        g.movs.forEach(function (mv) { var el = self._elDe(c, mv.k); if (el) el.setAttribute("transform", "translate(" + g.dx + " " + g.dy + ")"); });
+      };
+      this._gpUp = function () { self._gpFim(false); };
+      document.addEventListener("pointermove", this._gpMove, true);
+      document.addEventListener("pointerup", this._gpUp, true);
+      document.addEventListener("pointercancel", this._gpUp, true);
+    },
+    _gpFim: function (cancelar) {
+      var g = this._gp; if (!g) return false;
+      this._gp = null;
+      document.removeEventListener("pointermove", this._gpMove, true);
+      document.removeEventListener("pointerup", this._gpUp, true);
+      document.removeEventListener("pointercancel", this._gpUp, true);
+      var P = P2(), c = P && P._cache ? P._cache[g.vista] : null, self = this;
+      if (cancelar || !g.mexeu) {
+        g.movs.forEach(function (mv) { var el = self._elDe(c, mv.k); if (el) el.removeAttribute("transform"); });
+        if (cancelar) { status("Movimento cancelado."); return false; }
+        /* clique sem arrastar numa que já estava num grupo: fica só ela */
+        if (g.jaSel && this._sels.length > 1 && g.chave != null) this._definirSel([g.chave], g.vista);
+        return false;
+      }
+      var ops = [], et = {}, nEt = 0, dx = Math.round(g.dx * 1e4) / 1e4, dy = Math.round(g.dy * 1e4) / 1e4, P5 = global.BimAnot && global.BimAnot.P5;
+      g.movs.forEach(function (mv) {
+        if (mv.et) { et[mv.et.alvo] = { dx: Math.round((num(mv.et.dx, 0) + dx) * 1e4) / 1e4, dy: Math.round((num(mv.et.dy, 0) + dy) * 1e4) / 1e4 }; nEt++; }
+        else ops.push({ op: "mover", id: mv.k, dx: dx, dy: dy });
+      });
+      if (nEt && P5 && P5.opAjustarEtiquetas) { var r = P5.opAjustarEtiquetas({ id: g.vista }, et); if (r.ok) ops.push(r.op); }
+      var n = g.movs.length;
+      if (this._opLote(ops, "Mover " + n + " anotações")) status(n === 1 ? "Movida (Ctrl+Z volta)." : n + " anotações movidas de uma vez (Ctrl+Z volta).");
+      return true;
+    },
+    /* ----------------------------------------------- A4: menu do botão direito */
+    /* o "tipo" para selecionar todas iguais: a cota e o texto pelo TIPO nomeado, a linha pelo estilo, a etiqueta pela categoria da peça */
+    _tipoChave: function (k, st, vista) {
+      var M = A7();
+      if (this._ehEtiq(k)) {
+        var P = P2(), c = P && P._cache ? P._cache[vista] : null, cat = "", L = c && c.svg ? c.svg.querySelectorAll(".d2-ident[data-d2-ident-id]") : [];
+        for (var i = 0; i < L.length; i++) if (L[i].getAttribute("data-d2-ident-id") === k) { cat = L[i].getAttribute("data-d2-ident-cat") || ""; break; }
+        return "etiqueta:" + cat;
+      }
+      var it = M.item(st, k); if (!it) return null;
+      if (it.tipo === "cota") return "cota:" + M.tipoCotaDe(st, it).id;
+      if (it.tipo === "texto") return "texto:" + M.tipoTextoDe(st, it).id;
+      if (it.tipo === "linha" || it.tipo === "regiao") return it.tipo + ":" + (it.mascara ? "mascara" : it.estilo);
+      return it.tipo;
+    },
+    selecionarMesmoTipo: function (vista, k) {
+      var st = this.estado(), M = A7(), alvo = this._tipoChave(k, st, vista), self = this, achadas = [];
+      if (!alvo) return 0;
+      M.itensDaVista(st, vista).forEach(function (it) { if (self._tipoChave(String(it.id), st, vista) === alvo) achadas.push(String(it.id)); });
+      if (/^etiqueta:/.test(alvo)) {
+        arr(st.identificadores).forEach(function (x) { if (x.vista === vista && self._tipoChave(x.id, st, vista) === alvo) achadas.push(x.id); });
+      }
+      this._definirSel(achadas, vista);
+      status(achadas.length + " anotação(ões) do mesmo tipo nesta vista selecionada(s).");
+      return achadas.length;
+    },
+    menuContexto: function (x, y, vista, chave) {
+      var self = this, SH = global.BimShell;
+      if (this._sels.indexOf(chave) < 0) this._definirSel([chave], vista);
+      if (!SH || !SH._menuNo) return false;
+      var n = this._sels.length;
+      SH._menuNo(x, y, [
+        { id: "a7-ctx-excluir", rotulo: n > 1 ? "Excluir (" + n + ")" : "Excluir", fn: function () { self._apagarSels(); } },
+        { id: "a7-ctx-copiar", rotulo: "Copiar", fn: function () { self.copiar(); } },
+        { id: "a7-ctx-mesmo-tipo", rotulo: "Selecionar todas do mesmo tipo nesta vista", fn: function () { self.selecionarMesmoTipo(vista, chave); } },
+        { id: "a7-ctx-props", rotulo: "Propriedades", fn: function () { self._pintarSel(); try { if (SH.mostrarPropriedades) SH.mostrarPropriedades(); } catch (e) {} } }
+      ]);
+      return true;
+    },
+
+    /* ----------------------------------------------- A3: copiar, colar, setas */
+    _vistaVisivel: function () { var P = P2(), v = this._sels.length ? this._vistaDe(this._sels[0]) : (this._mouse && this._mouse.id) || this.vistaAtiva(); return !!(P && v && P.visivel && P.visivel(v)); },
+    _escalaDe: function (vista) { var P = P2(), e = P && P.estilo ? P.estilo(vista) : null; return e && e.escala ? +e.escala : 50; },
+    copiar: function () {
+      var M = A7(), st = this.estado(), self = this, itens = [], cotas = 0, etiq = 0;
+      this._sels.forEach(function (k) {
+        if (self._ehEtiq(k)) { etiq++; return; }
+        var it = M.item(st, k); if (!it) return;
+        if (M.copiavel(it)) itens.push(JSON.parse(JSON.stringify(it))); else if (it.tipo === "cota") cotas++;
+      });
+      var avisos = [];
+      if (cotas) avisos.push("a cota fica presa às peças — use Cotar seleção na outra vista");
+      if (etiq) avisos.push("a etiqueta é da peça — use Identificar por categoria na outra vista");
+      if (!itens.length) { this._clip = null; status("Nada copiado: " + (avisos.join("; ") || "selecione texto, símbolo, linha, região, nuvem ou nota-chave") + "."); return false; }
+      this._clip = { itens: itens };
+      status(itens.length + " anotação(ões) copiada(s)" + (avisos.length ? " (" + avisos.join("; ") + ")" : "") + ". Ctrl+V cola na posição do mouse.");
+      return true;
+    },
+    colar: function () {
+      var P = P2(), M = A7(), vista = (this._mouse && P && P.visivel && P.visivel(this._mouse.id)) ? this._mouse.id : this.vistaAtiva();
+      if (!this._clip || !vista || !P) return false;
+      var q = null;
+      if (this._mouse && this._mouse.id === vista && P._ptSvg) q = P._ptSvg(vista, { clientX: this._mouse.x, clientY: this._mouse.y });
+      if (!q) { var c = P._cache[vista], vb = c && c.vb; if (vb) q = [vb.x + vb.w / 2, vb.y + vb.h / 2]; }
+      if (!q) return false;
+      var r = M.opsColar(this._clip.itens, vista, { x: q[0], y: q[1] }, novoId);
+      if (!r.ok) { toast(r.motivo, "aviso"); return false; }
+      if (this._opLote(r.ops, "Colar " + r.ops.length + " anotações")) { this.selecionarVarios(r.ids, vista, false); status(r.ops.length + " anotação(ões) colada(s) na posição do mouse (Ctrl+Z volta tudo)."); return true; }
+      return false;
+    },
+    /* seta: 1 mm de papel na escala da vista (Shift: 10 mm). A cota não anda (ela segue as peças). */
+    empurrar: function (sx, sy, shift) {
+      var M = A7(), st = this.estado(), self = this, vista = this._vistaDe(this._sels[0], st); if (!vista) return false;
+      var passo = M.passoSeta(this._escalaDe(vista), shift), dx = sx * passo, dy = sy * passo, ops = [], et = {}, nEt = 0, P5 = global.BimAnot && global.BimAnot.P5, nCota = 0;
+      this._sels.forEach(function (k) {
+        if (self._ehEtiq(k)) { var e = self._etiq(k, st); if (e) { et[e.alvo] = { dx: Math.round((num(e.dx, 0) + dx) * 1e4) / 1e4, dy: Math.round((num(e.dy, 0) + dy) * 1e4) / 1e4 }; nEt++; } return; }
+        var it = M.item(st, k); if (!it) return;
+        if (it.tipo === "cota") { nCota++; return; }
+        ops.push({ op: "mover", id: k, dx: Math.round(dx * 1e4) / 1e4, dy: Math.round(dy * 1e4) / 1e4 });
+      });
+      if (nEt && P5 && P5.opAjustarEtiquetas) { var r = P5.opAjustarEtiquetas({ id: vista }, et); if (r.ok) ops.push(r.op); }
+      if (!ops.length) { if (nCota) status("A cota não anda com as setas: ela segue as peças (arraste a linha ou o texto dela)."); return false; }
+      var ok = this._opLote(ops, "Mover com as setas");
+      if (ok) status("Movida " + (passo * 1000).toFixed(0) + " mm no modelo (" + (shift ? "10" : "1") + " mm de papel · 1:" + this._escalaDe(vista) + "). Ctrl+Z volta.");
+      return ok;
+    },
+
+    /* A2: a janela de seleção (js/bimselecao.js) também pega anotação. j = { x0, y0, x1, y1, modo: "dentro"|"cruzando" } em unidades da vista.
+       Esquerda→direita só o que está INTEIRO dentro; direita→esquerda o que CRUZA (como no Revit). Devolve as chaves. */
+    pegarJanela: function (id, j) {
+      var P = P2(), c = P && P._cache ? P._cache[id] : null, out = [];
+      if (!c || !c.svg || !j || !this.ativo()) return out;
+      var L = c.svg.querySelectorAll(".a7-item[data-a7], .d2-ident[data-d2-ident-id]");
+      for (var i = 0; i < L.length; i++) {
+        var g = L[i], b = null, k = g.getAttribute("data-a7") || g.getAttribute("data-d2-ident-id");
+        try { b = g.getBBox(); } catch (e) { b = null; }
+        if (!k || !b || (!b.width && !b.height)) continue;
+        if (A7().janelaPega(b, j) && out.indexOf(k) < 0) out.push(k);
+      }
+      return out;
+    },
+    /* Propriedades de VÁRIAS: a contagem, o tipo de todas as cotas de uma vez e excluir */
+    propsVarias: function () {
+      var self = this, M = A7(), st = this.estado(), ks = this._sels.slice(), n = ks.length;
+      var its = ks.map(function (k) { return self._ehEtiq(k) ? null : M.item(st, k); });
+      var nEt = its.filter(function (x) { return !x; }).length, cotas = its.filter(function (x) { return x && x.tipo === "cota"; });
+      var params = [{ id: "a7-n", rotulo: "Selecionadas", leitura: true, valor: n + " anotações" + (nEt ? " (" + nEt + " etiqueta" + (nEt > 1 ? "s" : "") + ")" : "") }];
+      var todasCotas = cotas.length === n;
+      if (todasCotas) {
+        var estilos = {}; cotas.forEach(function (c) { estilos[M.ESTILO_DA_COTA[c.cota]] = 1; });
+        var est = Object.keys(estilos);
+        if (est.length === 1) {
+          var tipos = {}; cotas.forEach(function (c) { tipos[M.tipoCotaDe(st, c).id] = 1; });
+          var ids = Object.keys(tipos), comum = ids.length === 1 ? ids[0] : "";
+          params.push({ id: "tipoCota", rotulo: "Tipo (todas as cotas)", tipo: "lista", valor: comum,
+            opcoes: (comum ? [] : [{ id: "", rotulo: "— tipos diferentes —" }]).concat(M.tiposCota(st).filter(function (x) { return x.estilo === est[0]; }).map(function (x) { return { id: x.id, rotulo: x.nome }; })) });
+        } else params.push({ id: "a7-estilos", rotulo: "Tipo", leitura: true, valor: "cotas de estilos diferentes: selecione cotas do mesmo estilo para trocar o tipo" });
+      }
+      params.push({ id: "a7-excluir", rotulo: "Anotações", tipo: "botao", rotuloBotao: "Excluir as " + n, fn: function () { self._apagarSels(); } });
+      return { daVista: false, semEditarTipo: true, titulo: n + " anotações selecionadas", icone: "editar", secoes: [{ nome: "Seleção", params: params }],
+        onMudar: function (pid, valor) {
+          if (pid !== "tipoCota" || !valor) return null;
+          var ops = cotas.map(function (c) { return { op: "anot2dAjustar", id: c.id, campos: { tipoCota: String(valor) } }; });
+          if (self._opLote(ops, "Trocar o tipo de " + ops.length + " cotas")) status("Tipo trocado em " + ops.length + " cotas de uma vez (Ctrl+Z volta).");
+          return null;
+        } };
+    },
+    /* Propriedades da ETIQUETA (A1): a peça vinculada, a linha de chamada e o deslocamento */
+    propsEtiqueta: function (k) {
+      var self = this, ide = this._etiq(k); if (!ide) return null;
+      var AN = global.BimAnot, P5U = AN && AN.P5UI, P5 = AN && AN.P5, r = P5U && P5U._res ? P5U._res() : null, pc = r && r.res && r.res.porId ? r.res.porId[ide.alvo] : null;
+      var cat = pc && pc.nomeCategoria ? pc.nomeCategoria : "Peça", nome = pc ? (pc.nomeCategoria + (pc.marca ? " " + pc.marca : "") + (pc.tipoNome ? " (" + pc.tipoNome + ")" : "")) : String(ide.alvo);
+      var aj = function (c) { var m = {}; m[ide.alvo] = c; var o = P5.opAjustarEtiquetas({ id: ide.vista }, m); return o.ok && self._op(o.op); };
+      var secoes = [{ nome: "Etiqueta", params: [
+        { id: "a7-peca", rotulo: "Peça vinculada", leitura: true, valor: nome },
+        { id: "a7-sel-peca", rotulo: "A peça", tipo: "botao", rotuloBotao: "Selecionar a peça", fn: function () { self.selecionar(null); if (P5U && P5U.selecionar) P5U.selecionar(ide.alvo); } },
+        { id: "ch", rotulo: "Linha de chamada", tipo: "sim-nao", valor: !!ide.ch },
+        { id: "dx", rotulo: "Deslocamento em X", unidade: "m", tipo: "numero", passo: 0.05, valor: num(ide.dx, 0) },
+        { id: "dy", rotulo: "Deslocamento em Y", unidade: "m", tipo: "numero", passo: 0.05, valor: num(ide.dy, 0) },
+        { id: "a7-excluir", rotulo: "Etiqueta", tipo: "botao", rotuloBotao: "Excluir (a peça fica)", fn: function () { self._apagarSels(); } }] }];
+      return { daVista: false, semEditarTipo: true, titulo: "Etiqueta — " + cat, icone: "editar", secoes: secoes,
+        onMudar: function (pid, valor) {
+          if (pid === "ch") aj({ ch: valor ? 1 : 0 });
+          else if (pid === "dx" || pid === "dy") { var c = {}; c[pid] = num(valor, 0); aj(c); }
+          return null;
+        } };
+    },
     props: function (id) {
+      if (this._ehEtiq(id)) return this.propsEtiqueta(id);
       var self = this, M = A7(), st = this.estado(), it = M.item(st, id); if (!it) return null;
       var secoes = [], aj = function (campos) { return self._op({ op: "anot2dAjustar", id: id, campos: campos }); };
       var excluir = { id: "a7-excluir", rotulo: "Anotação", tipo: "botao", rotuloBotao: "Excluir", fn: function () { self.selecionar(null); self._op({ op: "apagar", id: id }); } };
@@ -963,13 +1264,13 @@
           { id: "a7-revisoes", rotulo: "Revisões", tipo: "botao", rotuloBotao: "Revisões do projeto…", fn: function () { self.dialogoRevisoes(); } }, excluir] });
         mapa = { revisao: "texto" };
       } else if (it.tipo === "linha") {
-        secoes.push({ nome: "Linha de detalhe", params: [{ id: "estilo", rotulo: "Estilo de linha", tipo: "lista", valor: it.estilo, opcoes: Object.keys(M.ESTILOS_LINHA).filter(function (k) { return !M.ESTILOS_LINHA[k].invisivel; }).map(function (k) { return { id: k, rotulo: k }; }) }, excluir] });
+        secoes.push({ nome: "Linha de detalhe", params: [{ id: "estilo", rotulo: "Estilo de linha", tipo: "lista", valor: it.estilo, opcoes: M.estilosLinha(st).filter(function (e) { return !e.invisivel; }).map(function (e) { return { id: e.id, rotulo: e.nome }; }) }, excluir] });
         mapa = { estilo: "texto" };
       } else if (it.tipo === "regiao") {
         var pr = [];
         if (!it.mascara) pr.push({ id: "padrao", rotulo: "Padrão de preenchimento", tipo: "lista", valor: it.padrao, opcoes: Object.keys(M.PADROES).map(function (k) { return { id: k, rotulo: k }; }) });
         else pr.push({ id: "masc", rotulo: "Mascaramento", leitura: true, valor: "esconde o modelo por baixo" });
-        pr.push({ id: "estilo", rotulo: "Estilo da borda", tipo: "lista", valor: it.estilo, opcoes: Object.keys(M.ESTILOS_LINHA).map(function (k) { return { id: k, rotulo: k }; }) });
+        pr.push({ id: "estilo", rotulo: "Estilo da borda", tipo: "lista", valor: it.estilo, opcoes: M.estilosLinha(st).map(function (e) { return { id: e.id, rotulo: e.nome }; }) });
         pr.push(excluir);
         secoes.push({ nome: it.mascara ? "Região de mascaramento" : "Região preenchida", params: pr });
         mapa = { padrao: "texto", estilo: "texto" };
@@ -1052,16 +1353,236 @@
       ]);
       return true;
     },
+    /* ----------------------------------------------- A5/A6: pedir nome / pedir substituto (os diálogos de gerenciar) */
+    _pedirNome: function (titulo, inicial, fn, aoCancelar) {
+      if (!global.UI || !global.UI.modal) return false;
+      global.UI.modal(titulo, '<label>Nome<br><input id="a7-nome-novo" type="text" style="width:100%" value="' + esc(inicial || "") + '"></label>', [
+        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); if (aoCancelar) aoCancelar(); } },
+        { texto: "OK", classe: "primary", onClick: function () { var v = (document.getElementById("a7-nome-novo") || {}).value || ""; global.UI.fecharModal(); fn(v); } }
+      ]);
+      setTimeout(function () { var i = document.getElementById("a7-nome-novo"); if (i) { i.focus(); i.select(); } }, 30);
+      return true;
+    },
+    /* excluir o que está em uso: escolhe quem fica no lugar. opcoes = [{id, rotulo}] */
+    _pedirSubstituto: function (titulo, texto, opcoes, fn, aoCancelar) {
+      if (!global.UI || !global.UI.modal) return false;
+      global.UI.modal(titulo, '<p>' + esc(texto) + '</p><label>Substituto<br><select id="a7-subst" style="width:100%">' + opcoes.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.rotulo) + "</option>"; }).join("") + "</select></label>", [
+        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); if (aoCancelar) aoCancelar(); } },
+        { texto: "Excluir e substituir", classe: "primary", onClick: function () { var v = (document.getElementById("a7-subst") || {}).value || ""; global.UI.fecharModal(); fn(v); } }
+      ]);
+      return true;
+    },
+    _amostraLinha: function (mm, pena, cor, invisivel) {
+      if (invisivel) return '<span class="fraco">invisível</span>';
+      var M = A7(), px = 96 / 25.4, w = Math.max(1, Math.round((M.PENAS_RA[pena] || 0.13) * px * 2) / 2);
+      var dash = (mm && mm.length) ? ' stroke-dasharray="' + mm.map(function (v) { return Math.max(0.6, Math.round(v * px * 10) / 10); }).join(" ") + '"' : "";
+      return '<svg width="130" height="12" aria-hidden="true"><line x1="2" y1="6" x2="128" y2="6" stroke="' + esc(cor || "#111") + '" stroke-width="' + w + '"' + dash + "/></svg>";
+    },
+    _nomeUnico: function (base, existe) { var n = base, i = 2; while (existe(n)) { n = base + " " + i; i++; } return n; },
+    /* o padrão (id) que desenha este traço — para duplicar um estilo da RA, que guarda só o vetor */
+    _padraoDeTraco: function (traco, st) {
+      var M = A7(), L = M.padroesLinha(st); if (!traco || !traco.length) return "continua";
+      for (var i = 0; i < L.length; i++) if (L[i].mm.length === traco.length && L[i].mm.every(function (v, j) { return Math.abs(v - traco[j]) < 1e-6; })) return L[i].id;
+      return "continua";
+    },
+
+    /* ----------------------------------------------- A5: ESTILOS DE LINHA (diálogo) */
+    dialogoEstilosLinha: function (selId) {
+      var self = this, M = A7(), st = this.estado(); if (!M || !global.UI) return false;
+      var L = M.estilosLinha(st), pads = M.padroesLinha(st);
+      var sel = L.filter(function (e) { return e.id === selId; })[0] || L[0];
+      var mmPena = function (p) { return String(M.PENAS_RA[p]).replace(".", ",") + " mm"; };
+      var penas = Object.keys(M.PENAS_RA).map(Number).sort(function (a, b) { return M.PENAS_RA[a] - M.PENAS_RA[b] || a - b; });
+      var ro = sel.ra ? " disabled" : "";
+      var h = '<p class="fraco">Os 9 estilos da RA são fixos (só leitura); os do projeto ficam salvos no projeto e valem para as linhas de detalhe e as bordas de região. Excluir um estilo em uso pede o estilo que fica no lugar.</p>' +
+        '<table class="tbl" id="a7-est-tab" style="margin-bottom:10px"><thead><tr><th>Nome</th><th>Espessura</th><th>Padrão</th><th>Origem</th></tr></thead><tbody>' +
+        L.map(function (e) {
+          return '<tr data-a7-est="' + esc(e.id) + '" style="cursor:pointer' + (e.id === sel.id ? ";background:rgba(26,108,181,.14)" : "") + '"><td>' + esc(e.nome) + "</td><td>" + mmPena(e.pena) + " (pena " + e.pena + ")</td><td>" + self._amostraLinha(e.traco, e.pena, e.cor, e.invisivel) + "</td><td>" + (e.ra ? "RA" : "Projeto") + "</td></tr>";
+        }).join("") + "</tbody></table>" +
+        '<table class="tbl"><tbody>' +
+        '<tr><td>Nome</td><td><input data-a7e="nome" type="text" value="' + esc(sel.nome) + '"' + ro + "></td></tr>" +
+        '<tr><td>Espessura (pena)</td><td><select data-a7e="pena"' + ro + ">" + penas.map(function (p) { return '<option value="' + p + '"' + (p === sel.pena ? " selected" : "") + ">" + mmPena(p) + " — pena " + p + "</option>"; }).join("") + "</select></td></tr>" +
+        '<tr><td>Cor</td><td><input data-a7e="cor" type="color" value="' + esc(/^#[0-9a-f]{6}$/i.test(sel.cor) ? sel.cor : "#111111") + '"' + ro + '> <label><input data-a7e="semcor" type="checkbox"' + (sel.cor ? "" : " checked") + ro + "> a tinta do desenho</label></td></tr>" +
+        '<tr><td>Padrão de linha</td><td><select data-a7e="padrao"' + ro + ">" + pads.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((sel.padrao || self._padraoDeTraco(sel.traco, st)) === p.id ? " selected" : "") + ">" + esc(p.nome) + (p.ra ? "" : " (projeto)") + "</option>"; }).join("") + "</select></td></tr>" +
+        "</tbody></table>" + (sel.ra ? '<p class="fraco">Estilo da RA: só leitura. Use Duplicar para criar um igual e editar.</p>' : "");
+      function reabrir(id) { global.UI.fecharModal(); self.dialogoEstilosLinha(id); }
+      function lerCampos() {
+        var o = { id: sel.id };
+        Array.prototype.forEach.call(document.querySelectorAll("[data-a7e]"), function (el) { o[el.getAttribute("data-a7e")] = el.type === "checkbox" ? el.checked : el.value; });
+        o.pena = +o.pena; o.cor = o.semcor ? "" : o.cor; return o;
+      }
+      var botoes = [
+        { texto: "Fechar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
+        { texto: "Novo", classe: "ghost", onClick: function () {
+          var nome = self._nomeUnico("Novo estilo", function (n) { return !M.nomeEstiloLivre(st, n); }), r = M.opEstilo(st, { nome: nome, pena: 2, cor: "", padrao: "continua" });
+          if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._op(r.op); reabrir(r.id);
+        } },
+        { texto: "Duplicar", classe: "ghost", onClick: function () {
+          var base = sel.nome.replace(/[<>]/g, ""), nome = self._nomeUnico(base + " (cópia)", function (n) { return !M.nomeEstiloLivre(st, n); });
+          var r = M.opEstilo(st, { nome: nome, pena: sel.pena, cor: sel.cor || "", padrao: sel.padrao || self._padraoDeTraco(sel.traco, st) });
+          if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._op(r.op); reabrir(r.id);
+        } }
+      ];
+      if (!sel.ra) {
+        botoes.push({ texto: "Renomear", classe: "ghost", onClick: function () {
+          global.UI.fecharModal();
+          self._pedirNome("Renomear o estilo de linha", sel.nome, function (nome) {
+            var r = M.opEstilo(st, { id: sel.id, nome: nome, pena: sel.pena, cor: sel.cor, padrao: sel.padrao });
+            if (!r.ok) { toast(r.motivo, "aviso"); self.dialogoEstilosLinha(sel.id); return; }
+            self._op(r.op); self.dialogoEstilosLinha(sel.id);
+          }, function () { self.dialogoEstilosLinha(sel.id); });
+        } });
+        botoes.push({ texto: "Excluir", classe: "ghost", onClick: function () {
+          var r = M.opsEstiloRemover(st, sel.id, null);
+          if (!r.ok && r.emUso) {
+            global.UI.fecharModal();
+            self._pedirSubstituto("Excluir o estilo em uso", "O estilo \"" + sel.nome + "\" está em uso em " + r.emUso + " linha(s)/região(ões). Qual estilo fica no lugar?",
+              M.estilosLinha(st).filter(function (e) { return e.id !== sel.id && !e.invisivel; }).map(function (e) { return { id: e.id, rotulo: e.nome }; }),
+              function (sub) {
+                var r2 = M.opsEstiloRemover(self.estado(), sel.id, sub);
+                if (!r2.ok) { toast(r2.motivo, "aviso"); self.dialogoEstilosLinha(sel.id); return; }
+                self._opLote(r2.ops, "Excluir o estilo de linha"); status("Estilo excluído; as " + r2.emUso + " linha(s) passaram para o substituto (Ctrl+Z volta tudo)."); self.dialogoEstilosLinha();
+              }, function () { self.dialogoEstilosLinha(sel.id); });
+            return;
+          }
+          if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._opLote(r.ops, "Excluir o estilo de linha"); reabrir();
+        } });
+        botoes.push({ texto: "Gravar alterações", classe: "primary", onClick: function () {
+          var o = lerCampos(), r = M.opEstilo(st, { id: sel.id, nome: o.nome, pena: o.pena, cor: o.cor, padrao: o.padrao });
+          if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._op(r.op); status("Estilo \"" + o.nome + "\" gravado (Ctrl+Z desfaz)."); reabrir(sel.id);
+        } });
+      }
+      global.UI.modal("Estilos de linha", h, botoes);
+      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-est]"), function (tr) {
+        tr.onclick = function () { reabrir(tr.getAttribute("data-a7-est")); };
+      });
+      return true;
+    },
+
+    /* ----------------------------------------------- A5: PADRÕES DE LINHA (diálogo) */
+    dialogoPadroesLinha: function (selId) {
+      var self = this, M = A7(), st = this.estado(); if (!M || !global.UI) return false;
+      var L = M.padroesLinha(st), sel = L.filter(function (p) { return p.id === selId; })[0] || L[0];
+      var fmt = function (v) { return String(v).replace(".", ","); };
+      var seq = M.sequenciaDe(sel.mm.length ? sel.mm : [4, 2]), ro = sel.ra ? " disabled" : "";
+      function linhaSeq(r, i) {
+        var desenha = i % 2 === 0;
+        return '<tr data-a7-seq="' + i + '"><td>' + (i + 1) + "</td><td>" + (desenha ? '<select data-a7s="k"' + ro + '><option value="traco"' + (r.k === "traco" ? " selected" : "") + '>Traço</option><option value="ponto"' + (r.k === "ponto" ? " selected" : "") + ">Ponto</option></select>" : 'Espaço<input data-a7s="k" type="hidden" value="espaco">') +
+          '</td><td><input data-a7s="v" type="text" style="width:5em" value="' + esc(fmt(r.v)) + '"' + (r.k === "ponto" ? " disabled" : ro) + "> mm</td></tr>";
+      }
+      var h = '<p class="fraco">Cada padrão é uma sequência de traço (ou ponto) e espaço, em mm de PAPEL (a folha e o PDF levam o mesmo tracejado, na escala da vista). Os da RA são fixos; crie o seu aqui.</p>' +
+        '<table class="tbl" id="a7-pad-tab" style="margin-bottom:10px"><thead><tr><th>Nome</th><th>Sequência (mm)</th><th>Amostra</th><th>Origem</th></tr></thead><tbody>' +
+        L.map(function (p) {
+          return '<tr data-a7-pad="' + esc(p.id) + '" style="cursor:pointer' + (p.id === sel.id ? ";background:rgba(26,108,181,.14)" : "") + '"><td>' + esc(p.nome) + "</td><td>" + (p.mm.length ? p.mm.map(fmt).join(" · ") : "contínua") + "</td><td>" + self._amostraLinha(p.mm, 3, "#111", false) + "</td><td>" + (p.ra ? "RA" : "Projeto") + "</td></tr>";
+        }).join("") + "</tbody></table>" +
+        '<table class="tbl"><tbody><tr><td>Nome</td><td><input data-a7p="nome" type="text" value="' + esc(sel.nome) + '"' + ro + "></td></tr></tbody></table>" +
+        '<table class="tbl" id="a7-seq-tab"><thead><tr><th>#</th><th>Parte</th><th>Comprimento</th></tr></thead><tbody>' + seq.map(linhaSeq).join("") + "</tbody></table>" +
+        (sel.ra ? '<p class="fraco">Padrão da RA: só leitura. Use Duplicar para criar um igual e editar.</p>' : '<p><button class="btn sm ghost" id="a7-seq-mais">+ Traço e espaço</button> <button class="btn sm ghost" id="a7-seq-menos">− Último par</button></p>');
+      function reabrir(id) { global.UI.fecharModal(); self.dialogoPadroesLinha(id); }
+      function lerSeq() {
+        var rows = [];
+        Array.prototype.forEach.call(document.querySelectorAll("#a7-seq-tab tbody tr"), function (tr) {
+          var k = tr.querySelector('[data-a7s="k"]'), v = tr.querySelector('[data-a7s="v"]');
+          rows.push({ k: k ? k.value : "", v: v ? v.value : "" });
+        });
+        return rows;
+      }
+      var botoes = [
+        { texto: "Fechar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
+        { texto: "Novo", classe: "ghost", onClick: function () {
+          var nome = self._nomeUnico("Novo padrão", function (n) { return !M.nomePadraoLivre(st, n); });
+          var r = M.opPadrao(st, { nome: nome, mm: [4, 2] }); if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._op(r.op); reabrir(r.id);
+        } },
+        { texto: "Duplicar", classe: "ghost", onClick: function () {
+          var nome = self._nomeUnico(sel.nome + " (cópia)", function (n) { return !M.nomePadraoLivre(st, n); });
+          var r = M.opPadrao(st, { nome: nome, mm: sel.mm.length ? sel.mm.slice() : [4, 2] }); if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._op(r.op); reabrir(r.id);
+        } }
+      ];
+      if (!sel.ra) {
+        botoes.push({ texto: "Renomear", classe: "ghost", onClick: function () {
+          global.UI.fecharModal();
+          self._pedirNome("Renomear o padrão de linha", sel.nome, function (nome) {
+            var r = M.opPadrao(st, { id: sel.id, nome: nome, mm: sel.mm });
+            if (!r.ok) { toast(r.motivo, "aviso"); self.dialogoPadroesLinha(sel.id); return; }
+            self._op(r.op); self.dialogoPadroesLinha(sel.id);
+          }, function () { self.dialogoPadroesLinha(sel.id); });
+        } });
+        botoes.push({ texto: "Excluir", classe: "ghost", onClick: function () {
+          var r = M.opPadraoRemover(st, sel.id); if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._op(r.op); reabrir();
+        } });
+        botoes.push({ texto: "Gravar padrão", classe: "primary", onClick: function () {
+          var nomeEl = document.querySelector('[data-a7p="nome"]'), r = M.opPadrao(st, { id: sel.id, nome: nomeEl ? nomeEl.value : sel.nome, sequencia: lerSeq() });
+          if (!r.ok) { toast(r.motivo, "aviso"); return; }
+          self._op(r.op); status("Padrão gravado (Ctrl+Z desfaz). As linhas que usam o padrão já saem com ele."); reabrir(sel.id);
+        } });
+      }
+      global.UI.modal("Padrões de linha", h, botoes);
+      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-pad]"), function (tr) { tr.onclick = function () { reabrir(tr.getAttribute("data-a7-pad")); }; });
+      var mais = document.getElementById("a7-seq-mais"), menos = document.getElementById("a7-seq-menos"), corpo = document.querySelector("#a7-seq-tab tbody");
+      if (mais && corpo) mais.onclick = function () { var n = corpo.querySelectorAll("tr").length; corpo.insertAdjacentHTML("beforeend", linhaSeq({ k: "traco", v: 4 }, n) + linhaSeq({ k: "espaco", v: 1.5 }, n + 1)); };
+      if (menos && corpo) menos.onclick = function () { var T = corpo.querySelectorAll("tr"); if (T.length > 2) { corpo.removeChild(T[T.length - 1]); corpo.removeChild(T[T.length - 2]); } };
+      /* ponto: o comprimento é fixo (0,2 mm) */
+      if (corpo) corpo.onchange = function (e) { var el = e.target; if (el && el.getAttribute && el.getAttribute("data-a7s") === "k") { var v = el.closest("tr").querySelector('[data-a7s="v"]'); if (v) { v.disabled = el.value === "ponto"; if (el.value === "ponto") v.value = "0,2"; } } };
+      return true;
+    },
+
+    /* ----------------------------------------------- A6: TIPOS de cota e de texto — duplicar, renomear, excluir */
     dialogoTipos: function () {
       var self = this, M = A7(), st = this.estado(); if (!M || !global.UI) return false;
       var linhas = M.tiposCota(st).map(function (t) { return { cat: "cota", t: t }; }).concat(M.tiposTexto(st).map(function (t) { return { cat: "texto", t: t }; }));
-      var h = '<table class="tbl"><thead><tr><th>Categoria</th><th>Tipo</th><th>Texto</th><th>Origem</th><th></th></tr></thead><tbody>' + linhas.map(function (l, i) {
-        return "<tr><td>" + (l.cat === "cota" ? "Cota (" + esc(l.t.estilo) + ")" : "Texto") + "</td><td>" + esc(l.t.nome) + "</td><td>" + esc(String(l.t.texto).replace(".", ",")) + " mm</td><td>" + (l.t.ra ? "RA" : "Projeto") +
-          '</td><td><button class="btn sm" data-a7-tipo="' + i + '">Editar…</button></td></tr>';
-      }).join("") + "</tbody></table>";
+      var h = '<p class="fraco">Os tipos da RA são fixos (só leitura): "Duplicar para editar" cria um tipo do projeto igual ao da RA. Nos do projeto: editar, duplicar, renomear e excluir (excluir um tipo em uso pede o tipo que fica no lugar).</p>' +
+        '<table class="tbl"><thead><tr><th>Categoria</th><th>Tipo</th><th>Texto</th><th>Origem</th><th></th></tr></thead><tbody>' + linhas.map(function (l, i) {
+          var b = l.t.ra ? '<button class="btn sm" data-a7-tipo-ac="dup" data-i="' + i + '">Duplicar para editar</button>' :
+            '<button class="btn sm" data-a7-tipo-ac="edit" data-i="' + i + '">Editar…</button> <button class="btn sm ghost" data-a7-tipo-ac="dup" data-i="' + i + '">Duplicar</button> ' +
+            '<button class="btn sm ghost" data-a7-tipo-ac="ren" data-i="' + i + '">Renomear</button> <button class="btn sm ghost" data-a7-tipo-ac="exc" data-i="' + i + '">Excluir</button>';
+          return "<tr><td>" + (l.cat === "cota" ? "Cota (" + esc(l.t.estilo) + ")" : "Texto") + "</td><td>" + esc(l.t.nome) + "</td><td>" + esc(String(l.t.texto).replace(".", ",")) + " mm</td><td>" + (l.t.ra ? "RA" : "Projeto") + "</td><td>" + b + "</td></tr>";
+        }).join("") + "</tbody></table>";
       global.UI.modal("Tipos de cota e de texto", h, [{ texto: "Fechar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }]);
-      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-tipo]"), function (b) {
-        b.onclick = function () { var l = linhas[+b.getAttribute("data-a7-tipo")]; global.UI.fecharModal(); self.editarTipo(l.cat, l.t.id, null); };
+      function reabrir() { global.UI.fecharModal(); self.dialogoTipos(); }
+      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-tipo-ac]"), function (b) {
+        b.onclick = function () {
+          var l = linhas[+b.getAttribute("data-i")], ac = b.getAttribute("data-a7-tipo-ac"), cat = l.cat, t = l.t, stA = self.estado();
+          if (ac === "edit") { global.UI.fecharModal(); self.editarTipo(cat, t.id, null); return; }
+          if (ac === "dup") {
+            var r = M.opTipoDuplicar(stA, cat, t.id, null);
+            if (!r.ok) { toast(r.motivo, "aviso"); return; }
+            self._op(r.op);
+            if (t.ra) { global.UI.fecharModal(); self.editarTipo(cat, r.id, null); } else reabrir();
+            return;
+          }
+          if (ac === "ren") {
+            global.UI.fecharModal();
+            self._pedirNome("Renomear o tipo", t.nome, function (nome) {
+              var r2 = M.opTipoRenomear(self.estado(), cat, t.id, nome);
+              if (!r2.ok) toast(r2.motivo, "aviso"); else self._op(r2.op);
+              self.dialogoTipos();
+            }, function () { self.dialogoTipos(); });
+            return;
+          }
+          if (ac === "exc") {
+            var r3 = M.opsTipoExcluir(stA, cat, t.id, null);
+            if (!r3.ok && r3.emUso) {
+              global.UI.fecharModal();
+              var cand = (cat === "cota" ? M.tiposCota(stA) : M.tiposTexto(stA)).filter(function (x) { return x.id !== t.id && (cat !== "cota" || x.estilo === t.estilo); });
+              self._pedirSubstituto("Excluir o tipo em uso", "O tipo \"" + t.nome + "\" está em uso em " + r3.emUso + " anotação(ões). Qual tipo fica no lugar?", cand.map(function (x) { return { id: x.id, rotulo: x.nome + (x.ra ? " (RA)" : "") }; }),
+                function (sub) {
+                  var r4 = M.opsTipoExcluir(self.estado(), cat, t.id, sub);
+                  if (!r4.ok) toast(r4.motivo, "aviso"); else { self._opLote(r4.ops, "Excluir o tipo"); status("Tipo excluído; as " + r3.emUso + " anotação(ões) passaram para o substituto (Ctrl+Z volta tudo)."); }
+                  self.dialogoTipos();
+                }, function () { self.dialogoTipos(); });
+              return;
+            }
+            if (!r3.ok) { toast(r3.motivo, "aviso"); return; }
+            self._opLote(r3.ops, "Excluir o tipo"); reabrir();
+          }
+        };
       });
       return true;
     },

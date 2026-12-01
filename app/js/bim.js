@@ -15149,6 +15149,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   S._instNivelRefazer = instNivelRefazer; S._instMedir = instMedir;
   function editOp(o) {
+    /* VISTAS (js/bimmodelovista.js): ajuste de vista não é "modelar" — não inicia o teste do Modela, não reconstrói a cena; entra na pilha do Ctrl+Z e é gravado */
+    if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editSoGravar(); return; }
     /* OrçaPRO Modela: a 1ª peça modelada começa o teste de 7 dias (js/modela.js; não faz nada se já começou ou se há direito) */
     try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
     try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}   // eletrica-v2 (revisão A3): aparelho movido leva o ponto, no mesmo lote
@@ -15172,8 +15174,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return o.op === 'trecho' || o.op === 'familia';
   }
   /* desfazer/refazer da edição (Ctrl+Z / Ctrl+Y e a barra de título) */
-  S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editTirarProv(); try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {}   /* mover nível mantendo os elementos: a cota do nível volta junto */ if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
-  S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+  /* VISTAS (js/bimmodelovista.js, op vistaAjuste): a op só devolve/refaz o ESTADO DAS VISTAS — a geometria não muda, então a cena NÃO é reconstruída; só grava a lista de ops */
+  function editSoGravar() { if (opts.onEdicao && !edit._replay) { try { opts.onEdicao(edit.ops.slice()); } catch (_) {} } }
+  S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {}   /* mover nível mantendo os elementos: a cota do nível volta junto */ if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+  S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
   S._editReconstruir = function () { if (edit.ops.length) editRebuild(); };
   S._editOpExterna = function (o) { editOp(o); };
   /* CONVERTER O IFC GENÉRICO EM ELEMENTOS EDITÁVEIS (js/bimifcconvui.js, 23/10/2026). O motor (js/bimifcconv.js) classifica
@@ -21401,13 +21405,15 @@ window.BIM = {
      ajustarTipo (Editar tipo, trocar o tipo) e marcar (Marca, Comentários, fases) */
   b2Op: function (o) {
     /* P5: a tabela (js/bimtabela.js) e o identificador (js/bimanot.js) — ops próprias, conferidas pelo sanear (extensões do BimEdit) */
-    if (S && S._editOpExterna && o && ['tabela', 'tabelaApagar', 'identificar', 'desidentificar'].indexOf(o.op) >= 0) { if (!BimEdit.sanear([o]).length) return false; S._editOpExterna(o); return true; }
+    /* ANOTAÇÃO (A2, 30/11/2026): várias anotações num LOTE (apagar/mover/ajustar vários = um Ctrl+Z) — só ops de anotação dentro */
+    if (S && S._editOpExterna && o && o.op === 'lote' && Array.isArray(o.ops) && o.ops.length && o.ops.every(function (x) { return x && ((window.BimAnotP7 && BimAnotP7.ehOp(x.op)) || ['apagar', 'mover', 'identificar', 'desidentificar', 'identificarAjustar'].indexOf(x.op) >= 0); })) { if (!BimEdit.sanear([o]).length) return false; S._editOpExterna(o); return true; }
+    if (S && S._editOpExterna && o && ['tabela', 'tabelaApagar', 'identificar', 'desidentificar', 'identificarAjustar'].indexOf(o.op) >= 0) { if (!BimEdit.sanear([o]).length) return false; S._editOpExterna(o); return true; }
     /* P2-C/P2-D: e as do AMBIENTE (+ separador, delimitar, regra) (js/bimambiente.js) — criar por ponto e ajustar (acabamentos, nome, número, limites) */
     /* P10: a edição feita na CÓPIA de um grupo vai para a peça do grupo (vale para todas as instâncias) */
     if (o && window.BimGrupos && BimGrupos.redirecionar && S && S.edit && S.edit.estado) o = BimGrupos.redirecionar(o, S.edit.estado);
     if (!S || !S._editOpExterna || !o || ['ajustar', 'renomear', 'apagar', 'mover', 'eixo', 'ajustarTipo', 'marcar', 'forro', 'ambiente', 'ajustarAmbiente', 'separador', 'delimitar', 'ambienteRegra', 'fases', 'grupo', 'opcoes',
       'topossolido', 'subregiao', 'plataforma', 'divisa', 'implantacao', 'compTerreno', 'rotuloCurvas',
-      'telhado', 'borda', 'fundacao', 'graute', 'rodape'].indexOf(o.op) < 0 && !(window.BimAnotP7 && BimAnotP7.ehOp(o.op)) && !(window.BimCotas && BimCotas.ehOp(o.op))) return false;   /* COTAS: cota3d, cota3dAjustar (js/bimcotas.js) */   /* EMBREVE: graute (js/bimgraute.js) */   /* P7: anot2d, anot2dAjustar, anot2dTipo, revisao (js/bimanot.js) */   /* P2-B: forro (Propriedades do forro); P11: terreno */
+      'telhado', 'borda', 'fundacao', 'graute', 'rodape'].indexOf(o.op) < 0 && !(window.BimAnotP7 && BimAnotP7.ehOp(o.op)) && !(window.BimCotas && BimCotas.ehOp(o.op)) && !(window.BimModeloVista && BimModeloVista.ehOp && BimModeloVista.ehOp(o.op))) return false;   /* VISTAS (js/bimmodelovista.js): vistaAjuste = o Ctrl+Z do V/G, do modelo de vista, de criar/duplicar/excluir vista */   /* COTAS: cota3d, cota3dAjustar (js/bimcotas.js) */   /* EMBREVE: graute (js/bimgraute.js) */   /* P7: anot2d, anot2dAjustar, anot2dTipo, revisao (js/bimanot.js) */   /* P2-B: forro (Propriedades do forro); P11: terreno */
     if (!BimEdit.sanear([o]).length) return false;
     S._editOpExterna(o); return true;
   },

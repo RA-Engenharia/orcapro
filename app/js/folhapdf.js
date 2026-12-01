@@ -206,7 +206,8 @@
     if (!vp) return "<rect x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\" fill=\"none\" stroke=\"#b3261e\" stroke-width=\"0.3\" stroke-dasharray=\"2 1\"/>" +
       "<text x=\"" + n3(b.x + b.w / 2) + "\" y=\"" + n3(b.y + b.h / 2) + "\" font-size=\"3\" text-anchor=\"middle\" fill=\"#b3261e\">vista sem desenho</text>";
     var vb = b.recorte ? { x: b.recorte.x0, y: b.recorte.y0, w: b.recorte.x1 - b.recorte.x0, h: b.recorte.y1 - b.recorte.y0 } : vp.vb;
-    var s = P.viewportSvg(vp, b), k = Math.min(b.w / vb.w, b.h / vb.h), ox = b.x + (b.w - vb.w * k) / 2 - vb.x * k, oy = b.y + (b.h - vb.h * k) / 2 - vb.y * k;
+    var rotV = b.rot === 90 || b.rot === 180 || b.rot === 270 ? b.rot : 0, impV = rotV === 90 || rotV === 270, dwV = impV ? vb.h : vb.w, dhV = impV ? vb.w : vb.h;   /* B5: vista girada */
+    var s = P.viewportSvg(vp, b), k = Math.min(b.w / dwV, b.h / dhV), ox = b.x + (b.w - vb.w * k) / 2 - vb.x * k, oy = b.y + (b.h - vb.h * k) / 2 - vb.y * k;
     s = resolverCss(s, P.ESTILO_PAPEL);
     if (ctx.cfg) s = classificar(s, ctx.cfg, ctx, b);
     /* a vista 3D guarda a imagem no próprio SVG (<image href=data:…>): vira a imagem da folha, inteira, sem reamostrar */
@@ -217,9 +218,10 @@
     });
     var sobre = "", PIx = PIm(), sv = {};
     if (ctx.inter && ctx.cfg && PIx && PIx.sobreposicao) { try { sobre = PIx.sobreposicao({ vp: vp, b: b, svg: s, I: ctx.inter, cam: ctx.cam, cfg: ctx.cfg, pr: ctx.pr, folha: ctx.fl, ix: i, saida: sv }) || ""; } catch (eSob) { sobre = ""; } }   /* etapas, revisão anterior e nuvem de revisão: camadas por cima do desenho */
-    if (ctx.vps) ctx.vps.push({ ix: i, b: b, vp: vp, ox: ox, oy: oy, k: k, svg: s, nuvens: sv.nuvens || [] });   /* PDF interativo: onde cada vista caiu no papel (mm) */
+    if (ctx.vps && !rotV) ctx.vps.push({ ix: i, b: b, vp: vp, ox: ox, oy: oy, k: k, svg: s, nuvens: sv.nuvens || [] });   /* vista girada: sem os pontos do PDF interativo (a posição seria a sem giro) */   /* PDF interativo: onde cada vista caiu no papel (mm) */
     return "<clipPath id=\"cvp" + i + "\"><rect x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/></clipPath>" +
-      "<g clip-path=\"url(#cvp" + i + ")\"><g transform=\"translate(" + n3(ox) + " " + n3(oy) + ") scale(" + (Math.round(k * 1e9) / 1e9) + ")\">" + interiorSvg(s) + sobre + "</g></g>" + titulo(b, vp);
+      "<g clip-path=\"url(#cvp" + i + ")\">" + (rotV ? "<g transform=\"translate(" + n3(b.x + b.w / 2) + " " + n3(b.y + b.h / 2) + ")\"><g transform=\"rotate(" + rotV + ")\"><g transform=\"scale(" + (Math.round(k * 1e9) / 1e9) + ")\"><g transform=\"translate(" + n3(-(vb.x + vb.w / 2)) + " " + n3(-(vb.y + vb.h / 2)) + ")\">" + interiorSvg(s) + sobre + "</g></g></g></g></g>"
+        : "<g transform=\"translate(" + n3(ox) + " " + n3(oy) + ") scale(" + (Math.round(k * 1e9) / 1e9) + ")\">" + interiorSvg(s) + sobre + "</g></g>") + titulo(b, vp);
   }
   function titulo(b, vp) {
     if (b.mostrarTitulo === false) return "";
@@ -301,6 +303,13 @@
         if (b.tipo === "viewport") s += viewport(P, b, i, rec, ctx);
         else if (b.tipo === "texto") s += blocoTexto(b);
         else if (b.tipo === "tabela") s += blocoTabela(b);
+        else if (b.tipo === "desenho") {   /* B3: o desenho na folha — o MESMO SVG da tela (js/folhadesenho.js); a imagem entra pelo caminho das imagens do PDF */
+          var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null);
+          if (FDp) s += FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
+            var uriD = rec.imagens && rec.imagens[bb.chave]; if (!uriD) return "";
+            var chD = "d" + i; ctx.imagens[chD] = uriD; return "<image data-im=\"" + chD + "\" data-fit=\"1\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
+          } });
+        }
         else if (b.tipo === "vista" || b.tipo === "imagem") {
           var uri = b.tipo === "vista" ? rec.vistas && rec.vistas[b.vistaId || b.origemVista] : rec.imagens && rec.imagens[b.chave];
           if (uri) { var ch = "b" + i; ctx.imagens[ch] = uri; s += "<image data-im=\"" + ch + "\" data-fit=\"1\" x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/>"; }

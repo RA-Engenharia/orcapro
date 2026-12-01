@@ -51,6 +51,7 @@
   function D2() { return dep("Desenho2D", "./desenho2d.js"); }
   function P2() { return global.Bim2D || null; }
   function NAV() { return dep("BimNavegador", "./bimnavegador.js"); }
+  function MOT() { return dep("BimVistasMotor", "./bimvistasmotor.js"); }
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
   function escH(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -70,8 +71,15 @@
     estiloVisual: { nome: "Estilo visual" },
     faixa: { nome: "Faixa da vista", so: PLANTAS },
     vg: { nome: "Sobreposições V/G modelo" },
-    filtros: { nome: "Filtros de sobreposição V/G" }
+    filtros: { nome: "Filtros de sobreposição V/G" },
+    /* C3/C6 (01/12/2026): a aba Anotação do V/G, a Fase e o Filtro de fase também são do modelo de vista (como no Revit: o parâmetro
+       que o modelo inclui fica cinza na vista) */
+    anot: { nome: "Anotação (V/G)" },
+    fase: { nome: "Fase" },
+    filtroFase: { nome: "Filtro de fase" }
   };
+  /* as categorias de anotação da aba Anotação do V/G (só o que foi DESLIGADO fica gravado: { cotas: false }) */
+  var ANOT_CATS = { cotas: "Cotas", textos: "Textos e notas-chave", etiquetas: "Etiquetas (identificadores)", niveis: "Níveis", eixos: "Eixos" };
   /* a faixa da vista (4 planos, relativos ao nível): Superior, Plano de corte,
      Inferior e Nível de profundidade. Planta: 1,20 é o corte de hoje do OrçaPRO */
   var FAIXA_PADRAO = {
@@ -128,7 +136,7 @@
 
   var BimModeloVista = {
     CHAVE: CHAVE, TIPOS: TIPOS, NIVEIS_DETALHE: NIVEIS_DETALHE, DISCIPLINAS: DISCIPLINAS, ESTILOS_VISUAIS: ESTILOS_VISUAIS,
-    ESCALAS: ESCALAS, CAMPOS: CAMPOS, FAIXA_PADRAO: FAIXA_PADRAO, MODELOS_RA: MODELOS_RA,
+    ESCALAS: ESCALAS, ANOT_CATS: ANOT_CATS, CAMPOS: CAMPOS, FAIXA_PADRAO: FAIXA_PADRAO, MODELOS_RA: MODELOS_RA,
 
     /* ============================================================ DADOS */
     usarDados: function (estilos, penas) {
@@ -162,7 +170,7 @@
         estiloVisual: "linhasOcultas",
         faixa: PLANTAS[tipo] ? clone(FAIXA_PADRAO[tipo]) : null,
         recorte: { ativo: false, visivel: false, x0: 0, y0: 0, x1: 0, y1: 0 },
-        vg: {}, filtros: {}, modeloId: null
+        vg: {}, filtros: {}, modeloId: null, anot: {}, fase: null, filtroFase: null
       };
     },
     normFaixa: function (f, tipo) {
@@ -196,6 +204,10 @@
       o.recorte = { ativo: !!rc.ativo, visivel: !!rc.visivel, x0: num(rc.x0, 0), y0: num(rc.y0, 0), x1: num(rc.x1, 0), y1: num(rc.y1, 0) };
       o.vg = {}; Object.keys(obj(v.vg)).forEach(function (k) { var ov = BimModeloVista.normOv(v.vg[k]); if (ov) o.vg[k] = ov; });
       o.filtros = {}; Object.keys(obj(v.filtros)).forEach(function (k) { var ov = BimModeloVista.normOv(v.filtros[k]); if (ov) o.filtros[k] = ov; });
+      o.anot = {}; Object.keys(ANOT_CATS).forEach(function (k) { if (obj(v.anot)[k] === false) o.anot[k] = false; });
+      o.fase = v.fase ? txt(v.fase).slice(0, 60) : null; o.filtroFase = v.filtroFase ? txt(v.filtroFase).slice(0, 30) : null;
+      if (v.depId) o.depId = txt(v.depId);   /* DEPENDENTE (C1): segue a vista-mãe (V/G, escala, recorte, anotações) */
+      if (v.subj && v.subj.nivelId != null && v.subj.nivelId !== "") o.subj = { nivelId: txt(v.subj.nivelId) };   /* SUBJACENTE (C7) */
       o.modeloId = v.modeloId ? txt(v.modeloId) : null;
       if (v.linha) { var l = obj(v.linha); o.linha = { ax: num(l.ax, 0), az: num(l.az, 0), bx: num(l.bx, 1), bz: num(l.bz, 0), inv: !!l.inv, prof: Math.max(0, num(l.prof, 0)) }; }
       if (v.marca) o.marca = txt(v.marca).slice(0, 8);
@@ -218,7 +230,22 @@
       if (ov.meioTom === true || ov.meioTom === false) { o.meioTom = ov.meioTom; n++; }
       ["penaProj", "penaCorte"].forEach(function (k) { var p = Math.round(num(ov[k], 0)); if (p >= 1 && p <= 16) { o[k] = p; n++; } });
       if (/^#[0-9a-fA-F]{6}$/.test(txt(ov.cor))) { o.cor = ov.cor; n++; }
-      if (/^[a-z]{3,16}$/.test(txt(ov.padrao))) { o.padrao = ov.padrao; n++; }
+      /* o padrão de linha pode ser do projeto (js/bimanot.js: "pad-…", com hífen e número) */
+      if (/^[A-Za-z][A-Za-z0-9_-]{1,39}$/.test(txt(ov.padrao))) { o.padrao = ov.padrao; n++; }
+      /* C3: preenchimento do CORTE e da SUPERFÍCIE (padrão do data/estilos-objeto-ra.json + cor), transparência 0–100 */
+      ["pcPad", "psPad"].forEach(function (k) { if (/^[a-z][a-z0-9_-]{1,29}$/.test(txt(ov[k]))) { o[k] = ov[k]; n++; } });
+      ["pcCor", "psCor"].forEach(function (k) { if (/^#[0-9a-fA-F]{6}$/.test(txt(ov[k]))) { o[k] = ov[k]; n++; } });
+      if (ov.transp != null && ov.transp !== "") { var tp = Math.round(num(ov.transp, 0)); if (tp >= 1 && tp <= 100) { o.transp = tp; n++; } }
+      return n ? o : null;
+    },
+    /* ESTILO DE OBJETO do projeto (C5): só o que foi mexido sobre o estilo RA — pena de projeção e de corte (1–16), cor, padrão de linha, preenchimento do corte */
+    normEstiloObj: function (q) {
+      q = obj(q); var o = {}, n = 0;
+      ["penaProj", "penaCorte"].forEach(function (k) { var p = Math.round(num(q[k], 0)); if (p >= 1 && p <= 16) { o[k] = p; n++; } });
+      if (/^#[0-9a-fA-F]{6}$/.test(txt(q.cor))) { o.cor = q.cor; n++; }
+      if (/^[A-Za-z][A-Za-z0-9_-]{1,39}$/.test(txt(q.padraoLinha))) { o.padraoLinha = q.padraoLinha; n++; }
+      if (/^[a-z][a-z0-9_-]{1,29}$/.test(txt(q.preenchimento))) { o.preenchimento = q.preenchimento; n++; }
+      if (/^#[0-9a-fA-F]{6}$/.test(txt(q.corPreench))) { o.corPreench = q.corPreench; n++; }
       return n ? o : null;
     },
     normModelo: function (m) {
@@ -245,7 +272,7 @@
       return obj(estado && estado.modelos)[id] || null;
     },
     /* o que VALE na vista: os campos do modelo ligado mandam (travados) */
-    efetivo: function (v, estado) {
+    efetivo: function (v, estado, _prof) {
       var o = clone(v), m = this.modelo(estado, v && v.modeloId), trav = {};
       if (m) Object.keys(m.campos).forEach(function (c) {
         if (!m.campos[c] || m.valores[c] === undefined) return;
@@ -257,6 +284,20 @@
       if (!trav.disciplina && o.discExp !== true && global.BimFoco && global.BimDisciplinas && global.BimDisciplinas.atual) {
         try { o.disciplina = global.BimFoco.paraVista(global.BimFoco.daFita(global.BimDisciplinas.atual())); } catch (eDf) { /* fica a gravada */ }
       }
+      /* DEPENDENTE (C1): a vista "Dependente de X" segue a mãe em tudo o que é gráfico — V/G, escala, detalhe, faixa, fase, anotações e o RECORTE.
+         Só o nome, o tipo e a identidade ficam dela. A mãe vale já resolvida (com o modelo de vista dela); dependente de dependente não existe. */
+      if (v && v.depId && !_prof) {
+        var pai = obj(estado && estado.vistas)[v.depId];
+        if (pai && pai.id !== v.id && !pai.depId) {
+          var ep = this.efetivo(pai, estado, 1);
+          ["escala", "nivelDetalhe", "disciplina", "estiloVisual", "faixa", "vg", "filtros", "anot", "fase", "filtroFase", "recorte", "subj"].forEach(function (c) {
+            if (c === "faixa" && !PLANTAS[o.tipo]) return;
+            o[c] = clone(ep[c]); trav[c] = "Dependente de " + txt(pai.nome);
+          });
+          o.depDe = txt(pai.nome);
+        }
+      }
+      o.objProj = obj(estado && estado.estilosObj);   /* os ESTILOS DE OBJETO do projeto (C5), por categoria e subcategoria */
       o.travados = trav;
       return o;
     },
@@ -267,6 +308,7 @@
         if (!m.campos[c]) return;
         if (c === "faixa" && !PLANTAS[v.tipo]) return;
         v[c] = clone(m.valores[c]);
+        if (c === "disciplina") v.discExp = true;   /* a disciplina copiada é escolha da vista: não volta a seguir a fita */
       });
       return v;
     },
@@ -274,7 +316,11 @@
     /* "Criar modelo de vista da vista atual" */
     modeloDaVista: function (v, nome, id) {
       var campos = {}, valores = {};
-      Object.keys(CAMPOS).forEach(function (c) { if (CAMPOS[c].so && !CAMPOS[c].so[v.tipo]) return; campos[c] = true; valores[c] = clone(v[c]); });
+      Object.keys(CAMPOS).forEach(function (c) {
+        if (CAMPOS[c].so && !CAMPOS[c].so[v.tipo]) return;
+        if ((c === "fase" || c === "filtroFase") && !v[c]) return;   /* vista sem fase própria segue o aparelho: o modelo não inventa uma */
+        campos[c] = true; valores[c] = clone(v[c]);
+      });
       if (PLANTAS[v.tipo] && !valores.faixa) valores.faixa = clone(FAIXA_PADRAO[v.tipo]);
       return this.normModelo({ id: id, nome: nome, tipoVista: v.tipo, campos: campos, valores: valores });
     },
@@ -294,8 +340,14 @@
     },
     /* estilo final de uma categoria nesta vista: estilo RA ← V/G da vista ← filtro */
     estiloCategoria: function (catId, ef, estilos, ovFiltro) {
-      var c = obj(obj(estilos && estilos.categorias)[catId]), ov = obj(obj(ef && ef.vg)[catId]), f = obj(ovFiltro);
-      var s = { proj: c.penaProj || 2, corte: c.penaCorte || 3, cor: c.cor || "#000000", padrao: c.padraoLinha || "continua", preench: c.preenchimento || "vazio", meioTom: !!c.meioTom, visivel: true };
+      var c = obj(obj(estilos && estilos.categorias)[catId]), ov = obj(obj(ef && ef.vg)[catId]), f = obj(ovFiltro), ob = obj(obj(ef && ef.objProj)[catId]);
+      /* ESTILO DE OBJETO DO PROJETO (C5) vale quando a vista não sobrepõe: RA ← projeto ← V/G da vista (ou do modelo) ← filtro */
+      var s = { proj: ob.penaProj || c.penaProj || 2, corte: ob.penaCorte || c.penaCorte || 3, cor: ob.cor || c.cor || "#000000", padrao: ob.padraoLinha || c.padraoLinha || "continua",
+                preench: ob.preenchimento || c.preenchimento || "vazio", meioTom: !!c.meioTom, visivel: true };
+      if (ob.corPreench) s.corPreench = ob.corPreench;
+      if (ov.pcPad) s.preench = ov.pcPad; if (ov.pcCor) s.corPreench = ov.pcCor;
+      if (ov.psPad) s.preenchSup = ov.psPad; if (ov.psCor) s.corPreenchSup = ov.psCor;
+      if (ov.transp) s.transp = ov.transp;
       if (ov.visivel === false) s.visivel = false;
       if (ov.meioTom != null) s.meioTom = !!ov.meioTom;
       if (ov.penaProj) s.proj = ov.penaProj; if (ov.penaCorte) s.corte = ov.penaCorte;
@@ -344,7 +396,9 @@
     /* põe a CHAVE de estilo em cada contorno (`k`) e aresta (`linhasK`) e devolve
        o mapa de estilos para o js/desenho2d.js (P6.corpo) */
     classificar: function (dados, ef, estilos, filtroDe) {
-      var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef);
+      var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef), faseDe = this._faseDe(ef);
+      /* REVELAR OCULTOS (C2): o que está oculto/isolado temporariamente aparece em magenta, numa chave própria */
+      var revDe = null; try { revDe = global.BimSelInst && global.BimSelInst.revelando && global.BimSelInst.revelando() ? global.BimSelInst.ocultosMapa() : null; } catch (eRv) { revDe = null; }
       /* FLUIDEZ (29/11/2026, medido na Casa 487: ~560 ms por redesenho da planta): a chave de uma linha só depende do TIPO, da PEÇA (uid)
          e da chave de instalação — e as ~200 mil arestas de uma planta Alto são de umas mil peças. Cada aresta refazia filtro, disciplina
          e material da mesma peça; agora a 1ª aresta da peça calcula e as outras leem o resultado (a mesma chave, o mesmo estilo). */
@@ -371,7 +425,11 @@
            O V/G da categoria continua mandando no visível e no meio-tom. */
         var ins = ud.inst && ud.inst.k ? ud.inst : null;
         /* apresentação de prancha: "fundo" (louça em meio-tom) sai ANTES dos cortes; o polígono preenchido leva preench/corPreench */
-        var k = cat + (f ? "|" + f : "") + (dOc ? "|doculto" : fd ? "|dfundo" : "") + (mt ? "|mat:" + mt.id : "") + (ins ? (ins.fundo ? "|fundo:" : "|inst:") + ins.k : "");
+        /* FASE DA VISTA (C6): o gráfico da fase (novo normal · existente em meio-tom · demolido tracejado e esmaecido · fora do filtro some) */
+        var fg = faseDe && ud.u != null ? faseDe(ud.u) : null, fk = "";
+        if (fg) fk = !fg.visivel ? "|fhide" : fg.meioTom ? "|fmt" : (fg.linha && fg.linha !== "continua") || fg.opacidade < 1 ? "|fdem" : "";
+        if (revDe && ud.u != null && revDe[ud.u]) fk = "|rev";
+        var k = cat + (f ? "|" + f : "") + (dOc ? "|doculto" : fd ? "|dfundo" : "") + (mt ? "|mat:" + mt.id : "") + fk + (ins ? (ins.fundo ? "|fundo:" : "|inst:") + ins.k : "");
         if (!est[k]) {
           est[k] = self.estiloCategoria(cat, ef, estilos, f ? obj(ef.filtros)[f] : null);
           if (mt && mt.preench) { est[k].preench = mt.preench; if (mt.cor) est[k].corPreench = mt.cor; }
@@ -381,6 +439,10 @@
             if (ins.oculto) est[k].oculto = true;   /* PARIDADE: alvo de clique sem tinta (o Alto desenha pela vista da cena) */
             if (ins.preench) { est[k].preench = ins.preench; if (ins.corPreench) est[k].corPreench = ins.corPreench; }
           }
+          if (fk === "|rev") { est[k].cor = "#c2185b"; est[k].meioTom = false; est[k].visivel = true; est[k].padrao = "continua"; est[k].proj = Math.max(est[k].proj, 5); est[k].corte = Math.max(est[k].corte, 6); }
+          else if (fk === "|fhide") est[k].visivel = false;
+          else if (fk === "|fmt") est[k].meioTom = true;
+          else if (fk === "|fdem") { est[k].padrao = "demolido"; est[k].transp = Math.max(1, Math.min(95, Math.round((1 - (fg.opacidade || 1)) * 100))); }
           if (fd) est[k].meioTom = true;   /* depois de tudo: nem a cor do sistema nem a do material furam o meio-tom da disciplina de fundo */
           if (dOc) est[k].visivel = false;   /* idem: a disciplina que some nesta vista não volta por estilo de sistema nem de material */
         }
@@ -395,8 +457,50 @@
     },
     /* o pacote que o js/desenho2d.js desenha (extra.p6) */
     pacoteDesenho: function (ef, estilosChave, dadosRA) {
-      var d = dadosRA || this.dados();
-      return { escala: ef.escala, nivelDetalhe: ef.nivelDetalhe, penas: d.penas, padroes: d.estilos.padroesLinha, preenchimentos: d.estilos.preenchimentos, estilos: estilosChave || {} };
+      var d = dadosRA || this.dados(), pad = d.estilos.padroesLinha;
+      /* PADRÕES DE LINHA DO PROJETO (frente A, op anot2dPadrao, js/bimanot.js): o V/G e o estilo de objeto escolhem entre os da RA e os do projeto — o
+         desenho precisa do traço (mm de papel) dos dois, senão o padrão do projeto saía contínuo */
+      try {
+        var A7 = global.BimAnotP7, Bm = global.BIM, st = Bm && Bm.editarEstado ? Bm.editarEstado() : null;
+        if (A7 && A7.padroesLinha && st && st.estado) {
+          pad = assign({}, pad);
+          A7.padroesLinha(st.estado).forEach(function (p) { if (p && p.id && !pad[p.id]) pad[p.id] = { nome: p.nome, mm: arr(p.mm).slice() }; });
+        }
+      } catch (eP) { /* sem os do projeto: só os da RA */ }
+      return { escala: ef.escala, nivelDetalhe: ef.nivelDetalhe, penas: d.penas, padroes: pad, preenchimentos: d.estilos.preenchimentos, estilos: estilosChave || {} };
+    },
+    /* FASE POR VISTA (C6): a fase e o filtro de fase GUARDADOS NA VISTA (js/bimfases.js). null = a vista segue o aparelho (como era) */
+    _faseDe: function (ef) {
+      var BF = global.BimFases, Bm = global.BIM;
+      if (!ef || !ef.fase || !BF || !BF.graficosModelo) return null;
+      var st = null; try { st = Bm && Bm.editarEstado ? Bm.editarEstado().estado : null; } catch (e) { st = null; }
+      if (!st) return null;
+      var deps = {}; try { if (global.BimP10UI && global.BimP10UI.deps) deps = global.BimP10UI.deps(); } catch (e2) { deps = {}; }
+      var gm = null; try { gm = BF.graficosModelo(st, ef.fase, ef.filtroFase || "tudo", deps); } catch (e3) { gm = null; }
+      if (!gm || !gm.porId) return null;
+      return function (u) { var g = gm.porId[String(u == null ? "" : u).replace(/^edit:/, "")]; return g || null; };
+    },
+    /* DEPOIS DE EXTRAIR a anotação da vista (js/bim2dui.js): a aba Anotação do V/G desliga eixos, cotas, textos, níveis e etiquetas SÓ desta vista */
+    posAnotacao: function (id, out) {
+      if (!out) return out;
+      var v = null; try { v = this.estado().vistas[id]; } catch (e) { v = null; }
+      if (!v) return out;
+      var an = obj(this.efetivo(v, this.estado()).anot);
+      if (an.eixos === false) out.eixos = [];
+      if (an.etiquetas === false) out.anotacao = null;
+      if (an.cotas === false) out.cotasModelo = [];
+      if (an.niveis === false && Array.isArray(out.niveis)) out.niveis = [];
+      var a7 = out.anotP7;
+      if (a7 && Array.isArray(a7.itens)) {
+        a7.itens = a7.itens.filter(function (x) {
+          var t = x && x.it && x.it.tipo;
+          if (an.cotas === false && t === "cota") return false;
+          if (an.textos === false && (t === "texto" || t === "notaChave")) return false;
+          if (an.niveis === false && t === "nivelCota") return false;
+          return true;
+        });
+      }
+      return out;
     },
 
     /* --------------------------------------------- recorte (região de recorte) */
@@ -710,7 +814,8 @@
        template sem mexer em quem salva. Sem o Bim2D (teste puro), chave própria. */
     _norm: function (e) {
       e = obj(e);
-      var o = { v: 1, vistas: {}, modelos: {}, seq: obj(e.seq) }, self = this;
+      var o = { v: 1, vistas: {}, modelos: {}, estilosObj: {}, seq: obj(e.seq) }, self = this;
+      Object.keys(obj(e.estilosObj)).forEach(function (k) { var q = self.normEstiloObj(e.estilosObj[k]); if (q && /^[A-Za-z0-9_]+(\/[^\/]{1,60})?$/.test(k)) o.estilosObj[k] = q; });
       Object.keys(obj(e.vistas)).forEach(function (k) { o.vistas[k] = self.normVista(assign({}, e.vistas[k], { id: k })); });
       Object.keys(obj(e.modelos)).forEach(function (k) { if (!MODELOS_RA[k]) o.modelos[k] = self.normModelo(assign({}, e.modelos[k], { id: k })); });
       return o;
@@ -765,6 +870,8 @@
       var ef = this.efetivo(v, this.estado());
       e.escala = ef.escala;
       if (v.tipo === "desenho") { e.cotas = false; e.niveis = false; e.marcasCorte = false; }
+      if (obj(ef.anot).cotas === false) e.cotas = false;
+      if (obj(ef.anot).niveis === false) e.niveis = false;
       return e;
     },
     /* função de filtro (V/G por filtro): uid → id do conjunto que manda nele */
@@ -846,9 +953,29 @@
           });
         }
       } catch (eIm) { /* sem marca: a imagem sai como sempre */ }
+      /* SUBJACENTE (C7): o desenho de OUTRO nível por baixo da planta, em meio-tom (Propriedades › Subjacente) */
+      if (ef.subj && ef.subj.nivelId != null && PLANTAS[ef.tipo] && String(ef.subj.nivelId) !== String(ef.nivelId)) { var sj = this._subjacente(ef.subj.nivelId); if (sj) r.subj = sj; }
       var cx = recorteExtra || (ef.recorte && ef.recorte.ativo && Math.abs(ef.recorte.x1 - ef.recorte.x0) > 0.01 && Math.abs(ef.recorte.y1 - ef.recorte.y0) > 0.01 ? ef.recorte : null);
       if (cx) { var rr = this.recortar(r, cx); rr.p6Estilos = r.p6Estilos; rr.p6Recorte = { x0: cx.x0, y0: cx.y0, x1: cx.x1, y1: cx.y1 }; return rr; }
       return r;
+    },
+    /* o contorno e as linhas da planta de outro nível (extração própria, guardada até o modelo mudar) */
+    _subjCache: {},
+    _subjacente: function (nivelId) {
+      var P = P2(), Bm = global.BIM; if (!P || !Bm || !Bm.vista2d) return null;
+      var ger = P._ger || 0, c = this._subjCache[nivelId];
+      if (c && c.ger === ger) return c.s;
+      var s = null;
+      try {
+        var dn = P.def(P.idPlanta(nivelId));
+        if (dn && dn.nivel) {
+          var rr = Bm.vista2d({ tipo: "planta", yCorte: dn.nivel.y + dn.altura, yFundo: dn.nivel.y - dn.abaixo });
+          /* ⚠ o nível em detalhe Alto tem >100 mil arestas (medido na Casa exemplo): como camada de fundo basta o contorno cortado (as paredes); as arestas só entram quando são poucas */
+          if (rr && rr.ok) s = { nivelId: String(nivelId), linhas: arr(rr.linhas).length <= 6000 ? arr(rr.linhas) : [], cortes: arr(rr.cortes).map(function (q) { return { pts: q.pts, fechado: !!q.fechado, arcos: q.arcos }; }) };
+        }
+      } catch (e) { s = null; }
+      this._subjCache[nivelId] = { ger: ger, s: s };
+      return s;
     },
     /* Bim2D.redesenhar: o pacote `extra.p6` (só com os dados RA carregados) */
     extraSvg: function (id, dados, ex) {
@@ -910,6 +1037,24 @@
       if (rc.ativo) ["x0", "y0", "x1", "y1"].forEach(function (k) { rec.push({ id: "p6:rec:" + k, rotulo: "Recorte " + k.toUpperCase(), unidade: "m", tipo: "numero", passo: 0.1, valor: r4(rc[k]) }); });
       rec.push({ id: "p6:rec:desenhar", rotulo: "Região", tipo: "botao", rotuloBotao: "Desenhar região de recorte", fn: function () { self.armarPick(id, "recorte"); } });
       if (d.p6 !== "chamada") secs.push({ nome: "Região de recorte", params: rec });
+      /* FASE POR VISTA (C6): a fase e o filtro de fase moram na VISTA (o aparelho é só o padrão da vista nova) */
+      var BFp = global.BimFases, P10p = global.BimP10UI, stp = null;
+      try { stp = global.BIM && global.BIM.editarEstado ? global.BIM.editarEstado().estado : null; } catch (eSt) { stp = null; }
+      if (BFp && stp && d.p6 !== "chamada") {
+        var lf = BFp.lista(stp), ap = null; try { ap = P10p && P10p.vista ? { fase: P10p.fase(stp), filtro: P10p.vista().filtro } : null; } catch (eAp) { ap = null; }
+        secs.push({ nome: "Fases", params: [
+          T.fase ? { id: "p6:fase", rotulo: "Fase", leitura: true, valor: ef.fase || "(do aparelho)", motivo: trav("fase") }
+                 : { id: "p6:fase", rotulo: "Fase", tipo: "lista", valor: ef.fase || "", opcoes: [{ id: "", rotulo: "<Do aparelho" + (ap && ap.fase ? ": " + ap.fase : "") + ">" }].concat(lf.map(function (f) { return { id: f, rotulo: f }; })) },
+          T.filtroFase ? { id: "p6:filtrofase", rotulo: "Filtro de fase", leitura: true, valor: ef.filtroFase ? BFp.filtro(ef.filtroFase).nome : "(do aparelho)", motivo: trav("filtroFase") }
+                       : { id: "p6:filtrofase", rotulo: "Filtro de fase", tipo: "lista", valor: ef.filtroFase || "", opcoes: [{ id: "", rotulo: "<Do aparelho>" }].concat(BFp.FILTROS.map(function (f) { return { id: f.id, rotulo: f.nome }; })) }
+        ] });
+      }
+      /* SUBJACENTE (C7): outro nível visto por baixo da planta, em meio-tom */
+      if (PLANTAS[v.tipo] && d.p6 !== "chamada") {
+        var NVs = []; try { NVs = P2() ? P2().niveis() : []; } catch (eNs) { NVs = []; }
+        secs.push({ nome: "Subjacente", params: [ T.subj ? { id: "p6:subj", rotulo: "Subjacente", leitura: true, valor: "(do modelo ou da mãe)", motivo: trav("subj") }
+          : { id: "p6:subj", rotulo: "Nível subjacente", tipo: "lista", valor: ef.subj ? String(ef.subj.nivelId) : "", opcoes: [{ id: "", rotulo: "<Nenhum>" }].concat(NVs.filter(function (n) { return String(n.id) !== String(v.nivelId); }).map(function (n) { return { id: String(n.id), rotulo: n.nome }; })) } ] });
+      }
       /* Identidade: nome editável, modelo de vista, duplicar, excluir */
       var ide = secs.filter(function (s) { return s.nome === "Identidade"; })[0];
       if (ide) {
@@ -919,8 +1064,11 @@
           { id: "p6:nome", rotulo: "Nome da vista", tipo: "texto", valor: d.nome },
           { id: "p6:modelo", rotulo: "Modelo de vista", tipo: "lista", valor: v.modeloId || "", opcoes: [{ id: "", rotulo: "<Nenhum>" }].concat(mods.map(function (m) { return { id: m.id, rotulo: m.nome }; })) },
           { id: "p6:modelos", rotulo: "Modelos de vista", tipo: "botao", rotuloBotao: "Gerenciar modelos de vista…", fn: function () { self.abrirModelos(id); } },
-          { id: "p6:duplicar", rotulo: "Vista", tipo: "botao", rotuloBotao: "Duplicar vista", fn: function () { self.duplicarVista(id); } }
+          { id: "p6:duplicar", rotulo: "Vista", tipo: "botao", rotuloBotao: "Duplicar vista", fn: function () { self.duplicarVista(id, "so"); } },
+          { id: "p6:duplicar-det", rotulo: "Vista", tipo: "botao", rotuloBotao: "Duplicar com detalhes", fn: function () { self.duplicarVista(id, "detalhes"); } },
+          { id: "p6:duplicar-dep", rotulo: "Vista", tipo: "botao", rotuloBotao: "Duplicar como dependente", fn: function () { self.duplicarVista(id, "dependente"); } }
         );
+        if (v.depId) ide.params.unshift({ id: "p6:dep", rotulo: "Vista dependente", leitura: true, valor: "Dependente de " + (ef.depDe || "—"), motivo: "segue o V/G, a escala, o recorte e as anotações da vista-mãe" });
         /* S8: a planta criada de um nível troca de TIPO (piso ↔ estrutural ↔ forro ↔ fundação) e de nível */
         if (PLANTAS[v.tipo] && d.p6 !== "chamada") {
           var NVp = []; try { NVp = P2() ? P2().niveis() : []; } catch (eN) { NVp = []; }
@@ -967,6 +1115,11 @@
     },
     /* Bim2D._mudar: devolve true quando a mudança é da P6 (e já foi aplicada) */
     mudar: function (id, pid, valor) {
+      var self = this;
+      /* DESFAZER: toda mudança de Propriedades da vista vira UMA op (Ctrl+Z devolve a vista como estava) */
+      return this.mutar("Propriedades da vista", [{ a: "vistas", k: id }], function () { return self._mudar0(id, pid, valor); });
+    },
+    _mudar0: function (id, pid, valor) {
       var P = P2(), d = P ? P.def(id) : null; if (!d) return false;
       var est = this.estado(), v = this.vistaObj(id, d); if (!v) return false;
       var ef = this.efetivo(v, est), T = ef.travados || {};
@@ -991,6 +1144,9 @@
         try { if (global.BimFocoUI && global.BimFocoUI.vistaMudou) global.BimFocoUI.vistaMudou(id); } catch (eFU) {}
         return true;
       }
+      if (pid === "p6:fase") { if (bloqueado("fase")) return true; v.fase = valor ? txt(valor) : null; if (!valor) v.filtroFase = v.filtroFase || null; this.gravar(); this._redesenhar(id, true); this._repintarProps(); return true; }
+      if (pid === "p6:filtrofase") { if (bloqueado("filtroFase")) return true; v.filtroFase = valor ? txt(valor) : null; this.gravar(); this._redesenhar(id, true); return true; }
+      if (pid === "p6:subj") { if (bloqueado("subj")) return true; v.subj = valor ? { nivelId: txt(valor) } : undefined; if (!valor) delete v.subj; this.gravar(); this._redesenhar(id, true); return true; }
       if (pid === "p6:ev") { if (bloqueado("estiloVisual")) return true; if (ESTILOS_VISUAIS[valor]) v.estiloVisual = valor; this.gravar(); this._redesenhar(id, true); return true; }
       if (pid === "p6:modelo") {
         var mo = this.modelo(est, valor);
@@ -1045,23 +1201,61 @@
       /* o modelo RA do tipo vem LIGADO (modelo aplicado às vistas novas) */
       if (!v.modeloId) { var mr = { forro: "ra-planta-forro", estrutural: "ra-planta-estrutural", elevacao: "ra-elevacao", chamada: "ra-detalhe", desenho: "ra-desenho" }[tipo]; if (mr && campos && campos.semModelo !== true) v.modeloId = mr; }
       v.nome = this.nomeUnico(e, v.nome || TIPOS[tipo], id, this._nomesNativos());
-      e.vistas[id] = v;
-      this.gravar();
+      /* FASE POR VISTA (C6): o que era do aparelho (js/bimp10ui.js) vira o PADRÃO da vista nova — depois ela tem a dela */
+      if (!v.fase && !(campos && campos.semFase)) {
+        try {
+          var P10 = global.BimP10UI, BFz = global.BimFases;
+          if (P10 && P10.ativo && P10.ativo() && BFz && P10.vista) { var vp = P10.vista(), ls = BFz.lista(P10.estado()); if (ls && ls.length > 1) { v.fase = P10.fase(P10.estado()) || null; v.filtroFase = vp.filtro || "tudo"; } }
+        } catch (eFz) { /* sem fase própria: segue o aparelho */ }
+      }
+      this.mutar("Criar vista", [{ a: "vistas", k: id }], function () { e.vistas[id] = v; });
       return v;
     },
-    duplicarVista: function (id) {
+    /* DUPLICAR em 3 modos (C1, js/bimvistasmotor.js): "so" = só a vista · "detalhes" = com as anotações 2D · "dependente" = segue a mãe (rótulo "Dependente de X") */
+    duplicarVista: function (id, modo) {
+      modo = modo || "so";
       var P = P2(), d = P ? P.def(id) : null; if (!d) return null;
-      var e = this.estado(), v = this.vistaObj(id, d), o = clone(v);
+      var self = this, MT = MOT(), e = this.estado(), v = this.vistaObj(id, d), o = clone(v);
       if (/^d2p-/.test(id)) { o.tipo = "planta"; o.nivelId = d.nivel.id; if (!o.faixa) o.faixa = this.normFaixa({ corte: d.altura, inf: -d.abaixo, prof: -d.abaixo, sup: 2.3 }, "planta"); }
       if (/^d2c-/.test(id)) { o.tipo = "corte"; o.linha = { ax: d.corte.ax, az: d.corte.az, bx: d.corte.bx, bz: d.corte.bz, inv: !!d.corte.inv, prof: d.corte.prof || 0 }; }
-      o.nome = d.nome;
-      var nv = this.duplicar(e, o, this.novoId(), this._nomesNativos());
+      o.nome = d.nome; o.id = id;
+      var anot = [];
+      if (modo === "detalhes") { try { var st = global.BIM && global.BIM.editarEstado ? global.BIM.editarEstado().estado : null, A7 = global.BimAnotP7; if (st && A7 && A7.itensDaVista) anot = A7.itensDaVista(st, id); } catch (eA) { anot = []; } }
+      var seq = 0, base = Date.now().toString(36);
+      var r;
+      if (MT) r = MT.duplicar(e, o, modo, this.novoId(), { extras: this._nomesNativos(), anotacoes: anot, novoIdAnot: function (i) { return "an-" + base + "-" + (++seq) + "-" + i; } });
+      else { var nv0 = this.duplicar(e, o, this.novoId(), this._nomesNativos()); r = { ok: true, vista: nv0, opsAnot: [] }; }
+      if (!r.ok) { toast(r.erro, "aviso"); return null; }
+      var nv = r.vista;
       if (nv.tipo === "corte" && P && D2()) nv.marca = this.proximaLetraCorte();
-      e.vistas[nv.id] = nv; this.gravar();
+      /* o dependente de uma planta/corte NATIVO: a mãe precisa existir no estado com o que a identifica (nível, faixa, linha) */
+      var chaves = [{ a: "vistas", k: nv.id }]; if (modo === "dependente") chaves.push({ a: "vistas", k: nv.depId });
+      /* as anotações copiadas entram ANTES da vista: o 1º Ctrl+Z tira a vista (o que se vê); o 2º, as cópias */
+      if (r.opsAnot && r.opsAnot.length && global.BIM && global.BIM.b2Op) { try { global.BIM.b2Op({ op: "lote", id: "dup-" + base, ops: r.opsAnot }); } catch (eL) {} }
+      this.mutar(MT && MT.MODOS_DUP[modo] || "Duplicar vista", chaves, function () {
+        if (modo === "dependente" && e.vistas[nv.depId] && !e.vistas[nv.depId].faixa && PLANTAS[nv.tipo]) e.vistas[nv.depId].faixa = o.faixa || null;
+        e.vistas[nv.id] = nv;
+      });
       this._arvore();
       if (P) P.abrir(nv.id);
-      status("Vista duplicada: “" + nv.nome + "”, com os mesmos parâmetros e V/G próprio.");
+      var txtModo = { so: "com os mesmos parâmetros e V/G próprio", detalhes: "com os mesmos parâmetros e " + (r.opsAnot ? r.opsAnot.length : 0) + " anotação(ões) 2D copiada(s)", dependente: "dependente de “" + (o.nome || "") + "”: segue o V/G, a escala, o recorte e as anotações da mãe" }[modo];
+      status("Vista duplicada: “" + nv.nome + "”, " + txtModo + ".");
       return nv;
+    },
+    /* a vista cuja anotação esta usa (a dependente usa a da mãe) — js/bimanot.js */
+    raizAnotacao: function (id) { try { var MT = MOT(); return MT ? MT.raizAnotacao(this.estado(), id) : id; } catch (e) { return id; } },
+    /* RENOMEAR (C1): o Navegador (menu e F2) e as Propriedades; nome repetido é recusado */
+    renomearVista: function (id, nome) {
+      var P = P2(), d = P ? P.def(id) : null; if (!d) return { ok: false, erro: "Vista não encontrada." };
+      var v = this.vistaObj(id, d); if (!v) return { ok: false, erro: "Vista não encontrada." };
+      var r = { ok: false }, self = this, est = this.estado();
+      this.mutar("Renomear vista", [{ a: "vistas", k: id }], function () {
+        r = self.renomear(est, id, nome, self._nomesNativos().filter(function (n) { return n !== d.nome; }));
+        return r.ok ? true : false;
+      });
+      if (!r.ok) return r;
+      this._renomearAba(id, r.nome); this._redesenhar(id, false); this._arvore(); this._repintarProps();
+      return r;
     },
     proximaLetraCorte: function () {
       var P = P2(), usadas = [];
@@ -1071,22 +1265,44 @@
     },
     excluir: function (id) {
       var e = this.estado(); if (!e.vistas[id]) return false;
-      Object.keys(e.vistas).forEach(function (k) { if (e.vistas[k].paiId === id) delete e.vistas[k]; });
-      delete e.vistas[id];
+      var MT = MOT(), ids = MT ? MT.idsDaExclusao(e, id) : [id];
+      this.mutar("Excluir vista", ids.map(function (k) { return { a: "vistas", k: k }; }), function () { ids.forEach(function (k) { delete e.vistas[k]; }); });
       this.gravar();
       return true;
     },
+    /* o contexto das regras de exclusão: a aba na frente e as plantas de piso de cada nível (nativas e criadas) */
+    _ctxExclusao: function (id) {
+      var G = this._G, ativa = null; try { ativa = G && G._bimVxEst ? G._bimVxEst().ativa : null; } catch (e) { ativa = null; }
+      var plantas = this.itensVistas().filter(function (it) { return it.tipo === "planta"; }).map(function (it) { return { id: it.id, nivelId: it.nivelId, tipo: it.tipo }; });
+      return { nativa: /^d2[pc]-/.test(txt(id)), ativa: ativa, plantas: plantas };
+    },
     pedirExclusao: function (id) {
-      var self = this, v = this.estado().vistas[id]; if (!v) return;
+      var self = this, est = this.estado(), v = est.vistas[id], MT = MOT();
+      var chk = MT ? MT.podeExcluir(est, id, this._ctxExclusao(id)) : { ok: !!v };
+      var nome = v ? v.nome : id;
       var fim = function () {
-        try { if (self._G && self._G._bimVxAchar && self._G._bimVxAchar(id)) self._G._bimVxFechar(id); } catch (e) {}
-        self.excluir(id); self._arvore(); self._redesenharPlantas(); toast("“" + v.nome + "” excluída.", "ok");
+        var ids = MT ? MT.idsDaExclusao(est, id) : [id];
+        try { ids.forEach(function (k) { if (self._G && self._G._bimVxAchar && self._G._bimVxAchar(k)) self._G._bimVxFechar(k); }); } catch (e) {}
+        self.excluir(id); self._arvore(); self._redesenharPlantas(); toast("“" + nome + "” excluída.", "ok");
+        try { if (global.BimVistasUI && global.BimVistasUI.aoMudar) global.BimVistasUI.aoMudar(); } catch (eU) {}
       };
-      if (!global.UI || !global.UI.modal) { fim(); return; }
-      global.UI.modal("Excluir a vista “" + escH(v.nome) + "”?", "<p>A vista e a marca dela saem. O modelo não muda.</p>", [
+      if (!chk.ok) {
+        if (chk.codigo === "ativa" && global.UI && global.UI.modal) {
+          global.UI.modal("Excluir a vista “" + escH(nome) + "”?", "<p>" + escH(chk.motivo) + "</p><p>Posso trocar para o {3D} e excluir em seguida.</p>", [
+            { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
+            { texto: "Trocar para o {3D} e excluir", classe: "danger", onClick: function () { global.UI.fecharModal(); try { self._G._bimVxAtivar("3d"); } catch (e) {} fim(); } }
+          ]);
+          return false;
+        }
+        toast(chk.motivo || "Esta vista não pode ser excluída.", "aviso"); return false;
+      }
+      var ids = chk.ids || [id], extra = ids.length - 1;
+      if (!global.UI || !global.UI.modal) { fim(); return true; }
+      global.UI.modal("Excluir a vista “" + escH(nome) + "”?", "<p>A vista e a marca dela saem" + (extra ? " — junto com " + extra + (extra === 1 ? " vista dependente ou de detalhe dela" : " vistas dependentes ou de detalhe dela") : "") + ". O modelo não muda. Ctrl+Z devolve.</p>", [
         { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
         { texto: "Excluir vista", classe: "danger", onClick: function () { global.UI.fecharModal(); fim(); } }
       ]);
+      return true;
     },
 
     /* --- V/G (Visibilidade/Sobreposição de gráficos) --------------------- */
@@ -1094,19 +1310,33 @@
       var P = P2(), d = P ? P.def(id) : null, v = this.vistaObj(id, d); if (!v) return false;
       var ef = this.efetivo(v, this.estado());
       if (ef.travados && ef.travados.vg) return false;
-      var atual = obj(v.vg[catId]), novo = this.normOv(assign({}, atual, obj(ov)));
-      if (novo) v.vg[catId] = novo; else delete v.vg[catId];
-      this.gravar();
+      this.mutar("V/G da vista", [{ a: "vistas", k: id }], function () {
+        var atual = obj(v.vg[catId]), novo = BimModeloVista.normOv(assign({}, atual, obj(ov)));
+        if (novo) v.vg[catId] = novo; else delete v.vg[catId];
+      });
       this._redesenhar(id, true);
       return true;
+    },
+    /* "Redefinir" de uma linha do V/G: a categoria volta ao estilo de objeto (RA/projeto) */
+    redefinirVG: function (id, catId) {
+      var P = P2(), d = P ? P.def(id) : null, v = this.vistaObj(id, d); if (!v) return false;
+      var ef = this.efetivo(v, this.estado()); if (ef.travados && ef.travados.vg) return false;
+      this.mutar("Redefinir V/G", [{ a: "vistas", k: id }], function () { delete v.vg[catId]; });
+      this._redesenhar(id, true); return true;
+    },
+    definirAnot: function (id, cat, visivel) {
+      var P = P2(), d = P ? P.def(id) : null, v = this.vistaObj(id, d); if (!v || !ANOT_CATS[cat]) return false;
+      var ef = this.efetivo(v, this.estado()); if (ef.travados && ef.travados.anot) return false;
+      this.mutar("V/G · Anotação", [{ a: "vistas", k: id }], function () { v.anot = v.anot || {}; if (visivel === false) v.anot[cat] = false; else delete v.anot[cat]; });
+      this._redesenhar(id, true); return true;
     },
     definirFiltro: function (id, conjId, ov) {
       var P = P2(), d = P ? P.def(id) : null, v = this.vistaObj(id, d); if (!v) return false;
       var ef = this.efetivo(v, this.estado());
       if (ef.travados && ef.travados.filtros) return false;
       var novo = ov === null ? null : this.normOv(assign({}, obj(v.filtros[conjId]), obj(ov)));
-      if (novo) v.filtros[conjId] = novo; else delete v.filtros[conjId];
-      this.gravar(); this._redesenhar(id, true);
+      this.mutar("Filtro da vista", [{ a: "vistas", k: id }], function () { if (novo) v.filtros[conjId] = novo; else delete v.filtros[conjId]; });
+      this._redesenhar(id, true);
       return true;
     },
     /* as categorias que o diálogo mostra: as das peças abertas primeiro, depois as do OrçaPRO */
@@ -1118,6 +1348,7 @@
         .sort(function (a, b) { return (b.presente - a.presente) || a.nome.localeCompare(b.nome, "pt-BR"); });
     },
     abrirVG: function (id) {
+      if (global.BimVistasUI && global.BimVistasUI.abrirVG) return global.BimVistasUI.abrirVG(id);
       var self = this, P = P2(), d = P ? P.def(id) : null, v = this.vistaObj(id, d); if (!v || !global.UI || !global.UI.modal) return false;
       var ef = this.efetivo(v, this.estado()), trav = !!(ef.travados && ef.travados.vg), D = this.dados(), todas = !!this._vgTodas;
       var penas = '<option value="">Padrão</option>'; for (var i = 1; i <= 16; i++) penas += '<option value="' + i + '">' + i + "</option>";
@@ -1184,6 +1415,7 @@
 
     /* --- modelos de vista (diálogo) ------------------------------------ */
     abrirModelos: function (id) {
+      if (global.BimVistasUI && global.BimVistasUI.abrirModelos) return global.BimVistasUI.abrirModelos(id);
       var self = this, est = this.estado(), P = P2(), d = id && P ? P.def(id) : null, v = d ? this.vistaObj(id, d) : null;
       if (!global.UI || !global.UI.modal) return false;
       var L = this.modelos(est, null);
@@ -1226,6 +1458,7 @@
     },
     /* Gerenciar › Estilos de objeto (leitura da tabela RA) */
     abrirEstilos: function () {
+      if (global.BimVistasUI && global.BimVistasUI.abrirEstilos) return global.BimVistasUI.abrirEstilos();
       if (!global.UI || !global.UI.modal) return false;
       var D = this.dados(), cats = obj(D.estilos.categorias), mm = function (n) { var P = D2() && D2().P6; return P ? String(P.penaMm(D.penas, n, 50)).replace(".", ",") : ""; };
       var linhas = Object.keys(cats).map(function (k) {
@@ -1513,6 +1746,8 @@
           var vid = n.vistaId, nm = n.rotulo; n.fn = function () { if (G && G._d2Abrir) G._d2Abrir(vid, nm); };
           /* planta (de piso, forro, estrutural): o clique direito copia o nível dela para cima ou cria outra planta dele */
           if (n.nivelId != null && G && G._nivMenu) n.menu = G._nivMenu(n.nivelId).concat([{ id: "vista-duplicar", rotulo: "Duplicar esta vista", fn: function () { self.duplicarVista(vid); } }]);
+          /* C1: o menu da vista no Navegador (Abrir, Renomear/F2, Duplicar nos 3 modos, Aplicar modelo de vista…, Excluir) */
+          if (global.BimVistasUI && global.BimVistasUI.menuVista) n.menu = global.BimVistasUI.menuVista(vid, nm, n.menu);
         }
         if (n.filhos) ligar(n.filhos);
       }); })(nos);
@@ -1560,8 +1795,86 @@
         if (G._bimVxDocs) G._bimVxDocs();
       } catch (e) {}
       this._arvore();
+    },
+
+    /* ============================================================ DESFAZER (01/12/2026, frente C)
+       Toda mudança de vista (V/G, modelo de vista, estilo de objeto, criar, duplicar, excluir, renomear…) vira UMA op do editor — "vistaAjuste" —
+       com o ANTES e o DEPOIS só do que mudou (mapas vistas/modelos/estilosObj, chave → objeto | null). Ctrl+Z e Ctrl+Y voltam e refazem na mesma
+       pilha do modelo (intercalados com as ops de anotação). A op NÃO muda a geometria: o editor não reconstrói a cena por ela (js/bim.js). */
+    OP: "vistaAjuste",
+    ehOp: function (n) { return n === "vistaAjuste"; },
+    /* a forma da op (sem lista dentro de lista: a nuvem recusa) */
+    opValida: function (o) {
+      if (!o || o.op !== "vistaAjuste" || o.id == null || !Array.isArray(o.muda) || !o.muda.length || o.muda.length > 200) return false;
+      var ALVOS = { vistas: 1, modelos: 1, estilosObj: 1 };
+      return o.muda.every(function (m) {
+        return !!m && typeof m === "object" && ALVOS[m.a] === 1 && typeof m.k === "string" && m.k.length > 0 && m.k.length < 120 &&
+          (m.antes == null || (typeof m.antes === "object" && !Array.isArray(m.antes))) && (m.depois == null || (typeof m.depois === "object" && !Array.isArray(m.depois))) &&
+          !listaEmLista(m.antes) && !listaEmLista(m.depois);
+      });
+    },
+    _snap: function (alvo, chave) { var m = obj(this.estado()[alvo]); return m[chave] != null ? clone(m[chave]) : null; },
+    /* mutar(rótulo, chaves, fn): roda fn (que mexe nas chaves dadas), compara ANTES × DEPOIS e, se mudou, grava e empurra a op. O que fn devolve passa
+       adiante; fn devolver false = "não era comigo" (nada vira op). */
+    mutar: function (rotulo, chaves, fn) {
+      var self = this, L = arr(chaves), antes = L.map(function (c) { return self._snap(c.a, c.k); });
+      var ret = fn();
+      if (ret === false) return ret;
+      var muda = [];
+      L.forEach(function (c, i) {
+        var dep = self._snap(c.a, c.k);
+        if (JSON.stringify(antes[i]) !== JSON.stringify(dep)) muda.push({ a: c.a, k: c.k, antes: antes[i], depois: dep });
+      });
+      if (!muda.length) return ret === undefined ? true : ret;
+      this.gravar();
+      this._empurrarOp(rotulo, muda);
+      try { if (global.BimVistasUI && global.BimVistasUI.aoMudar) global.BimVistasUI.aoMudar(); } catch (eU) {}   /* a barra de baixo repinta (escala, recorte) */
+      return ret === undefined ? true : ret;
+    },
+    _empurrarOp: function (rotulo, muda) {
+      var b = global.BIM; if (!b || !b.b2Op) return false;
+      var o = { op: "vistaAjuste", id: "va-" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36), rotulo: txt(rotulo).slice(0, 80), muda: muda };
+      try { return !!b.b2Op(o); } catch (e) { return false; }
+    },
+    /* Ctrl+Z / Ctrl+Y: devolve o "antes" (ou refaz o "depois") de cada chave e redesenha */
+    restaurar: function (muda, sentido) {
+      var e = this.estado(), self = this, abertas = false, nomes = [], sumiram = [];
+      arr(muda).forEach(function (m) {
+        var mapa = e[m.a]; if (!mapa) return;
+        var val = m[sentido === "antes" ? "antes" : "depois"];
+        if (val == null) { delete mapa[m.k]; if (m.a === "vistas") sumiram.push(m.k); }
+        else {
+          mapa[m.k] = m.a === "vistas" ? self.normVista(assign({}, val, { id: m.k })) : m.a === "modelos" ? self.normModelo(assign({}, val, { id: m.k })) : self.normEstiloObj(val);
+          if (m.a === "vistas") nomes.push(m.k);
+        }
+        if (m.a !== "vistas") abertas = true;
+      });
+      this.gravar();
+      var P = P2();
+      /* a vista que o Ctrl+Z fez sumir não pode ficar com a aba aberta mostrando um desenho de vista que não existe mais */
+      sumiram.forEach(function (k) { try { var G = self._G; if (G && G._bimVxAchar && G._bimVxAchar(k)) G._bimVxFechar(k); } catch (eF) {} });
+      if (abertas) this._redesenharAbertas(true);
+      else arr(muda).forEach(function (m) { if (m.a === "vistas") self._redesenhar(m.k, true); });
+      nomes.forEach(function (k) { try { var v = e.vistas[k]; if (v && v.nome) self._renomearAba(k, v.nome); } catch (eR) {} });
+      this._arvore(); this._repintarProps();
+      try { if (global.BimVistasUI && global.BimVistasUI.aoMudar) global.BimVistasUI.aoMudar(); } catch (eU) {}
+      return true;
     }
   };
+
+  /* ⚠ a op "vistaAjuste" no replay do editor: não faz nada no modelo (o estado das vistas mora à parte, por obra) — ela só existe para o Ctrl+Z/Ctrl+Y */
+  function listaEmLista(o) {
+    if (Array.isArray(o)) return true;
+    if (o && typeof o === "object") { for (var k in o) { if (listaEmLista(o[k])) return true; } }
+    return false;
+  }
+  (function registrarOp() {
+    var BE = global.BimEdit; if (!BE && typeof require === "function") { try { BE = require("./bimedit.js"); } catch (e) { BE = null; } }
+    if (!BE || !BE.estender) return;
+    BE.estender({ nome: "vistaAjuste",
+      aplicar: function (o) { return !!(o && o.op === "vistaAjuste"); },
+      valida: function (o) { return o && o.op === "vistaAjuste" ? BimModeloVista.opValida(o) : undefined; } });
+  })();
 
   global.BimModeloVista = BimModeloVista;
   if (typeof module !== "undefined" && module.exports) module.exports = BimModeloVista;

@@ -11519,6 +11519,7 @@ return r;
 }
 S._instNivelRefazer = instNivelRefazer; S._instMedir = instMedir;
 function editOp(o) {
+if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editSoGravar(); return; }
 try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
 try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}
 edit.ops.push(o); edit.redo = [];
@@ -11538,8 +11539,9 @@ if (!o) return false;
 if (o.op === 'lote') return Array.isArray(o.ops) && o.ops.some(opTocaTubo);
 return o.op === 'trecho' || o.op === 'familia';
 }
-S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editTirarProv(); try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
-S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+function editSoGravar() { if (opts.onEdicao && !edit._replay) { try { opts.onEdicao(edit.ops.slice()); } catch (_) {} } }
+S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
 S._editReconstruir = function () { if (edit.ops.length) editRebuild(); };
 S._editOpExterna = function (o) { editOp(o); };
 function ifcConvCamadas(mid) {
@@ -16358,11 +16360,12 @@ regiao: u.regiao != null ? u.regiao : null, requadro: !!u.requadro, neutro: !!u.
 },
 dica: function (msg) { if (S && S._hint) S._hint(msg); },
 b2Op: function (o) {
-if (S && S._editOpExterna && o && ['tabela', 'tabelaApagar', 'identificar', 'desidentificar'].indexOf(o.op) >= 0) { if (!BimEdit.sanear([o]).length) return false; S._editOpExterna(o); return true; }
+if (S && S._editOpExterna && o && o.op === 'lote' && Array.isArray(o.ops) && o.ops.length && o.ops.every(function (x) { return x && ((window.BimAnotP7 && BimAnotP7.ehOp(x.op)) || ['apagar', 'mover', 'identificar', 'desidentificar', 'identificarAjustar'].indexOf(x.op) >= 0); })) { if (!BimEdit.sanear([o]).length) return false; S._editOpExterna(o); return true; }
+if (S && S._editOpExterna && o && ['tabela', 'tabelaApagar', 'identificar', 'desidentificar', 'identificarAjustar'].indexOf(o.op) >= 0) { if (!BimEdit.sanear([o]).length) return false; S._editOpExterna(o); return true; }
 if (o && window.BimGrupos && BimGrupos.redirecionar && S && S.edit && S.edit.estado) o = BimGrupos.redirecionar(o, S.edit.estado);
 if (!S || !S._editOpExterna || !o || ['ajustar', 'renomear', 'apagar', 'mover', 'eixo', 'ajustarTipo', 'marcar', 'forro', 'ambiente', 'ajustarAmbiente', 'separador', 'delimitar', 'ambienteRegra', 'fases', 'grupo', 'opcoes',
 'topossolido', 'subregiao', 'plataforma', 'divisa', 'implantacao', 'compTerreno', 'rotuloCurvas',
-'telhado', 'borda', 'fundacao', 'graute', 'rodape'].indexOf(o.op) < 0 && !(window.BimAnotP7 && BimAnotP7.ehOp(o.op)) && !(window.BimCotas && BimCotas.ehOp(o.op))) return false;
+'telhado', 'borda', 'fundacao', 'graute', 'rodape'].indexOf(o.op) < 0 && !(window.BimAnotP7 && BimAnotP7.ehOp(o.op)) && !(window.BimCotas && BimCotas.ehOp(o.op)) && !(window.BimModeloVista && BimModeloVista.ehOp && BimModeloVista.ehOp(o.op))) return false;
 if (!BimEdit.sanear([o]).length) return false;
 S._editOpExterna(o); return true;
 },

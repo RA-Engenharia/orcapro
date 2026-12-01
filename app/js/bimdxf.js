@@ -964,6 +964,24 @@
   }
   function hachurasEmGeometria(doc) { return paraDwg(doc, { hachuraGeometria: true }); }
 
+  /* B5: gira (horário, em graus, visto no papel) as entidades criadas a partir de n0 (e os blocos das cotas a partir de nb0) em volta de (cx, cy) — em coordenadas do DXF (y para CIMA).
+     Pontos giram; o ângulo do texto e da cota e os ângulos do arco acompanham. A hachura gira o contorno; o padrão (ANSI31 a 45°) segue o do arquivo. */
+  function girarEntidades(doc, n0, nb0, cx, cy, graus) {
+    var th = -graus * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);   /* horário no papel = -θ na matemática do DXF (y para cima) */
+    function R(x, y) { var dx = x - cx, dy = y - cy; return [cx + dx * c - dy * s, cy + dx * s + dy * c]; }
+    function um(e) {
+      if (e.t === "LINE") { var a = R(e.p[0], e.p[1]), b = R(e.p[2], e.p[3]); e.p = [a[0], a[1], b[0], b[1]]; }
+      else if (e.t === "LWPOLYLINE") e.pts = e.pts.map(function (q) { return R(q[0], q[1]); });
+      else if (e.t === "CIRCLE") { var q = R(e.x, e.y); e.x = q[0]; e.y = q[1]; }
+      else if (e.t === "ARC") { var q2 = R(e.x, e.y); e.x = q2[0]; e.y = q2[1]; e.a0 = (e.a0 - graus + 720) % 360; e.a1 = (e.a1 - graus + 720) % 360; }
+      else if (e.t === "TEXT") { var q3 = R(e.x, e.y); e.x = q3[0]; e.y = q3[1]; e.ang = (((+e.ang || 0) - graus) % 360 + 360) % 360; }
+      else if (e.t === "DIMENSION") { e.p1 = R(e.p1[0], e.p1[1]); e.p2 = R(e.p2[0], e.p2[1]); e.pl = R(e.pl[0], e.pl[1]); e.ang = (((+e.ang || 0) - graus) % 360 + 360) % 360; }
+      else if (e.t === "HATCH") e.lacos = (e.lacos || []).map(function (l) { return (l || []).map(function (q) { return R(q[0], q[1]); }); });
+    }
+    for (var i = n0; i < doc.entidades.length; i++) um(doc.entidades[i]);
+    for (var j = nb0; j < doc.blocos.length; j++) (doc.blocos[j].ents || []).forEach(um);
+  }
+
   /* ---------------------------------------------- folha → doc DXF (mm)
    * vps = { <vistaId>: { dados, estilo, vb:{x,y,w,h}, svg?, titulo } }
    *   (o desenho de cada viewport, resolvido pela tela). */
@@ -983,17 +1001,20 @@
       var v = vps && ((b.escalaPropria && vps[b.vistaId + "@" + b.escala]) || vps[b.vistaId]);   /* a cópia com escala própria */
       if (!v || !v.dados) { doc.avisos.push("vista " + (b.tituloVista || b.vistaId) + " sem desenho"); return; }
       var esc = +b.escala || 50, f = 1000 / esc, vb = b.recorte ? { x: b.recorte.x0, y: b.recorte.y0, w: b.recorte.x1 - b.recorte.x0, h: b.recorte.y1 - b.recorte.y0 } : v.vb;
+      /* B5: vista GIRADA — o desenho é feito SEM giro numa caixa do mesmo centro (largura e altura trocadas se de lado) e as entidades giram em volta do centro do quadro depois */
+      var rotV = b.rot === 90 || b.rot === 180 || b.rot === 270 ? b.rot : 0, impV = rotV === 90 || rotV === 270, bw0 = impV ? b.h : b.w, bh0 = impV ? b.w : b.h, bx0 = b.x + b.w / 2 - bw0 / 2, by0 = b.y + b.h / 2 - bh0 / 2, nEnt0 = doc.entidades.length, nBlo0 = doc.blocos.length;
       /* o desenho cabe no quadro centrado (preserveAspectRatio meet, como na tela) */
-      var s = Math.min(b.w / (vb.w * f), b.h / (vb.h * f)), F = f * s, ox = b.x + (b.w - vb.w * F) / 2, oy = b.y + (b.h - vb.h * F) / 2;
+      var s = Math.min(bw0 / (vb.w * f), bh0 / (vb.h * f)), F = f * s, ox = bx0 + (bw0 - vb.w * F) / 2, oy = by0 + (bh0 - vb.h * F) / 2;
       var xf = { pt: function (x, y) { return [ox + (x - vb.x) * F, Y(oy + (y - vb.y) * F)]; }, s: F };
       var est = {}; Object.keys(v.estilo || {}).forEach(function (kk) { est[kk] = v.estilo[kk]; }); est.escala = esc; est.titulo = false;
       var e = global.Desenho2D.normEstilo(est);
       var nomeEst = doc.estiloCota("RA folha 1-" + esc, { escala: 1, fator: 1 / F, texto: e.textoCota, casas: e.unidade === "m" ? e.casas : 0, traco: 1.6 });
       /* o quadro recorta o desenho — e a moldura recorta o quadro (vista maior que a folha sai
          cortada na borda, como no PDF; a tela já avisou que não cabe) */
-      var M = geo.moldura, rx0 = Math.max(b.x, M.x), rx1 = Math.min(b.x + b.w, M.x + M.w), ry0 = Math.max(b.y, M.y), ry1 = Math.min(b.y + b.h, M.y + M.h);
+      var M = geo.moldura, rx0 = rotV ? bx0 : Math.max(b.x, M.x), rx1 = rotV ? bx0 + bw0 : Math.min(b.x + b.w, M.x + M.w), ry0 = rotV ? by0 : Math.max(b.y, M.y), ry1 = rotV ? by0 + bh0 : Math.min(b.y + b.h, M.y + M.h);
       if (rx1 - rx0 < 1 || ry1 - ry0 < 1) { doc.avisos.push("vista " + (b.tituloVista || b.vistaId) + " fora da folha"); return; }
       daVista(v.dados, e, { doc: doc, xf: xf, recorte: { x0: rx0, x1: rx1, y0: Y(ry1), y1: Y(ry0) }, estiloCota: nomeEst, svg: v.svgSemTitulo });
+      if (rotV) girarEntidades(doc, nEnt0, nBlo0, b.x + b.w / 2, Y(b.y + b.h / 2), rotV);
       /* título de vista: número de detalhe no círculo, nome, linha e escala */
       if (b.mostrarTitulo !== false && b.y + b.h + 10 <= geo.moldura.y + geo.moldura.h) {   /* título fora da folha não vai (no PDF ele também some) */
         var ty = b.y + b.h + 6, r = 4;
@@ -1028,6 +1049,7 @@
       if (b.tipo !== "viewport") return;
       var v = vps && ((b.escalaPropria && vps[b.vistaId + "@" + b.escala]) || vps[b.vistaId]);
       if (!v || !v.dados) { doc.avisos.push("vista " + (b.tituloVista || b.vistaId) + " sem desenho"); return; }
+      if (b.rot) doc.avisos.push(nome + ": a vista \"" + (b.tituloVista || b.vistaId) + "\" está girada " + b.rot + "° na folha; no arquivo CAD único a viewport sai SEM o giro (pendência: o DXF da folha e o PDF saem girados).");
       var esc = +b.escala || 50, f = 1000 / esc, vb = b.recorte ? { x: b.recorte.x0, y: b.recorte.y0, w: b.recorte.x1 - b.recorte.x0, h: b.recorte.y1 - b.recorte.y0 } : v.vb;
       var rx0 = Math.max(b.x, M.x), rx1 = Math.min(b.x + b.w, M.x + M.w), ry0 = Math.max(b.y, M.y), ry1 = Math.min(b.y + b.h, M.y + M.h);
       if (rx1 - rx0 < 1 || ry1 - ry0 < 1) { doc.avisos.push("vista " + (b.tituloVista || b.vistaId) + " fora da folha"); return; }
@@ -1082,11 +1104,14 @@
   /* o que a folha leva além das viewports (blocos de texto/tabela/imagem, coluna de notas e carimbo) — comum ao DXF da folha e ao CAD único (daFolhaCad) */
   function fimDaFolha(doc, pr, folha, geo, opts, Y, cCar, cTx, cMold) {
     var PR = global.Prancha;
+    /* ⚠ `ret` só existia dentro do daFolha: um bloco de vista 3D ou de imagem na folha derrubava o DXF com ReferenceError (achado na Frente Pranchas) */
+    function ret(c, x, y, w, h) { doc.poli(c, [[x, Y(y)], [x + w, Y(y)], [x + w, Y(y + h)], [x, Y(y + h)]], true); }
     /* outros blocos: o contorno e o título (imagem/foto não vai para o DXF) */
     (folha.blocos || []).forEach(function (b) {
       if (b.tipo === "viewport") return;
       if (b.tipo === "texto") { (b.linhas || []).forEach(function (l, i) { doc.texto(cTx, b.x, Y(b.y + 3 + i * 3.6), 2.0, l, 0, false); }); return; }
-      if (b.tipo === "tabela") { tabelaDxf(doc, cCar, cTx, b, Y); return; }
+      if (b.tipo === "tabela") { tabelaDxf(doc, cCar, cTx, b, Y); return; }
+      if (b.tipo === "desenho") { desenhoDxf(doc, b, Y, cTx, opts); return; }
       ret(cCar, b.x, b.y, b.w, b.h);
       doc.texto(cTx, b.x + b.w / 2, Y(b.y + b.h / 2), 2.2, (b.tipo === "vista" ? "Vista 3D: " : "Imagem: ") + (b.titulo || "") + " (no PDF)", 0, true);
       if (b.titulo) doc.texto(cTx, b.x, Y(b.y + b.h + 5), 3.0, b.titulo, 0, false);
@@ -1103,6 +1128,27 @@
     if (PR && PR.modeloCarimbo && PR.modeloCarimbo(pr) === "RA" && PR.carimboRA) carimboRADxf(doc, pr, folha, geo, opts, Y);
     else carimboDxf(doc, cMold, cCar, cTx, pr, folha, geo, opts.projeto, Y);
   }
+  /* B3: o desenho na folha (js/folhadesenho.js -> primitivas em mm de papel, y para baixo) como entidades do DXF: LINE, LWPOLYLINE, CIRCLE e TEXT, uma camada por pena e cor.
+     A IMAGEM/logo nao vai para o DXF (o formato nao a carrega aqui): sai o contorno e a nota "(no PDF)", e a pendencia fica no aviso do documento. */
+  var ACI_DESENHO = [["#000000", 7], ["#ff0000", 1], ["#ffff00", 2], ["#00ff00", 3], ["#00ffff", 4], ["#0000ff", 5], ["#ff00ff", 6], ["#808080", 8]];
+  function aciDe(hex) {
+    var h = String(hex || "#000000"), r = parseInt(h.slice(1, 3), 16), g = parseInt(h.slice(3, 5), 16), b = parseInt(h.slice(5, 7), 16), best = 7, bd = 1e9;
+    ACI_DESENHO.forEach(function (c) { var q = c[0], d = Math.pow(r - parseInt(q.slice(1, 3), 16), 2) + Math.pow(g - parseInt(q.slice(3, 5), 16), 2) + Math.pow(b - parseInt(q.slice(5, 7), 16), 2); if (d < bd) { bd = d; best = c[1]; } });
+    return best;
+  }
+  function desenhoDxf(doc, b, Y, cTx, opts) {
+    var FDx = global.FolhaDesenho; if (!FDx) return;
+    var esp = b.esp || 0.25, aci = aciDe(b.cor), nome = "FOLHA-DESENHO-" + String(esp).replace(".", "_") + "-C" + aci, cam = doc.camada(nome, esp, null, aci);
+    FDx.primitivas(b).forEach(function (q) {
+      var e = null;
+      if (q.t === "linha") e = doc.linha(cam, q.p[0], Y(q.p[1]), q.p[2], Y(q.p[3]));
+      else if (q.t === "poli") e = doc.poli(cam, q.pts.map(function (p) { return [p[0], Y(p[1])]; }), q.fechada);
+      else if (q.t === "circulo") e = doc.circulo(cam, q.x, Y(q.y), q.r);
+      else if (q.t === "texto") doc.texto(cTx, q.x, Y(q.y), q.h * 0.7, q.s, 0, q.centro);
+      if (e && b.trac) e.lt = "TRACEJADO";
+    });
+    if (b.forma === "imagem") { doc.texto(cTx, b.x + b.w / 2, Y(b.y + b.h / 2), 2.2, "Imagem/logo (no PDF)", 0, true); if (doc.avisos.indexOf("Imagem/logo da folha nao vai para o DXF (so no PDF).") < 0) doc.avisos.push("Imagem/logo da folha nao vai para o DXF (so no PDF)."); }
+  }
   function tabelaDxf(doc, cL, cT, b, Y) {
     var cab = b.cabecalho || [], lin = b.linhas || [], nc = Math.max(1, cab.length || (lin[0] || []).length), lh = 5, cw = b.w / nc;
     var rows = [cab].concat(lin);

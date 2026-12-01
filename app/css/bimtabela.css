@@ -52,3 +52,10 @@
 .d2-ident:hover .d2-ident-alvo { fill: var(--d2-sel); fill-opacity: .1; }
 .d2-ident:hover .d2-ident-tx { fill: var(--d2-sel); }
 .d2-ident-vazio .d2-ident-tx { fill: var(--d2-amb-av, var(--d2-tinta)); }
+/* A1 (30/11/2026): a etiqueta selecionada acende como a cota; a linha de chamada liga o texto à peça */
+.d2-ident-ch { stroke: var(--d2-tinta); fill: none; }
+.d2-ident-pt { fill: var(--d2-tinta); stroke: none; }
+.d2-ident-sel .d2-ident-tx { fill: var(--d2-sel); }
+.d2-ident-sel .d2-ident-moldura, .d2-ident-sel .d2-ident-ch { stroke: var(--d2-sel); }
+.d2-ident-sel .d2-ident-pt { fill: var(--d2-sel); }
+.d2-ident-sel .d2-ident-alvo { fill: var(--d2-sel); fill-opacity: .12; stroke: var(--d2-sel); stroke-width: 1px; vector-effect: non-scaling-stroke; }

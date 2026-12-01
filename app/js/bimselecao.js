@@ -552,6 +552,16 @@
       }
       if (d.modo === "janela" && d.j) {
         var ids = pegaJanela(d.j, pecasDoDesenho(c && c.dados, function (u) { return /^edit:/.test(u) && (!global.BimFocoUI || !global.BimFocoUI.selecionavelNaVista || global.BimFocoUI.selecionavelNaVista(id, u)); }));
+        /* ANOTAÇÃO (A2, 30/11/2026): a janela também pega o texto, a cota, a etiqueta… (dentro × cruzando, a mesma regra). Quando pega anotação, a seleção
+           é só de anotação — peça e anotação juntas fariam o Delete apagar a peça do modelo sem o usuário ter pedido. */
+        var ak = []; try { var UA = global.BimAnot2DUI; if (UA && UA.pegarJanela) ak = UA.pegarJanela(id, d.j); } catch (eAk) { ak = []; }
+        /* REVISÃO 01/12: numa planta com cotas e etiquetas quase toda janela pega alguma anotação — se a janela pegou PEÇA, vale a peça (como antes);
+           a anotação só é selecionada pela janela quando nenhuma peça entrou */
+        if (ak.length && !ids.length) {
+          global.BimAnot2DUI.selecionarVarios(ak, id, !!d.ctrl);
+          status(global.BimAnot2DUI.selecionados().length + " anotação(ões) selecionada(s) pela janela (" + (d.j.modo === "dentro" ? "só o que está inteiro dentro" : "o que a janela toca") + "). Delete apaga todas de uma vez.");
+          this.desenhar(id); return true;
+        }
         this.selecionar(ids, d.ctrl ? "somar" : "trocar");
         try { if (global.BimInstJanela && global.BimInstJanela.aposJanela) global.BimInstJanela.aposJanela(ids, "2d"); } catch (eJ) {}   /* item 8: a oferta do 3D do ambiente (prévia hidro, js/biminstjanela.js) */
         status(ids.length ? ids.length + " peça(s) selecionada(s) pela janela (" + (d.j.modo === "dentro" ? "só o que está inteiro dentro" : "o que a janela toca") + ")." : "A janela não pegou nenhuma peça.");

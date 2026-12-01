@@ -82,15 +82,25 @@
     return { papel: p, colW: W, modelo: 'RA', moldura: mold, carimbo: car,
       area: { x: me + 3, y: m + 3, w: r2(mold.w - W - 6), h: mold.h - 6 }, coluna: { x: car.x, y: m, w: W, h: mold.h } };
   }
-  /* a geometria da prancha (com o modelo de carimbo dela) */
-  function geometriaDe(pr) { pr = pr || {}; return geometria(pr.formato, pr.orientacao, modeloCarimbo(pr)); }
+    /* B2: FORMATO E ORIENTAÇÃO POR FOLHA. A folha pode trazer `formato` e/ou `orientacao` PRÓPRIOS (só gravados quando diferem do conjunto); sem eles vale o do conjunto,
+     exatamente como antes. → { formato, orientacao } */
+  function formatoDaFolha(pr, folha) {
+    pr = pr || {}; folha = folha || {};
+    return { formato: FORMATOS[folha.formato] ? folha.formato : (FORMATOS[pr.formato] ? pr.formato : 'A1'),
+             orientacao: (folha.orientacao === 'retrato' || folha.orientacao === 'paisagem') ? folha.orientacao : (pr.orientacao === 'retrato' ? 'retrato' : 'paisagem') };
+  }
+  /* a geometria da prancha (com o modelo de carimbo dela); com `folha`, a do papel DELA */
+  function geometriaDe(pr, folha) { pr = pr || {}; var fo = formatoDaFolha(pr, folha); return geometria(fo.formato, fo.orientacao, modeloCarimbo(pr)); }
 
   /* P8: 'viewport' = a vista 2D EM ESCALA (vetor do js/desenho2d.js) */
-  var TIPOS_BLOCO = ['vista', 'imagem', 'texto', 'tabela', 'viewport'];
+  var TIPOS_BLOCO = ['vista', 'imagem', 'texto', 'tabela', 'viewport', 'desenho'];
+  /* B3: o desenho na folha (linha, retângulo, círculo, imagem/logo, norte, escala gráfica, nuvem) é do js/folhadesenho.js */
+  function FD() { return global.FolhaDesenho || (typeof require === 'function' ? (function () { try { return require('./folhadesenho.js'); } catch (e) { return null; } })() : null); }
   function bloco(b) {
     b = b || {};
     var t = TIPOS_BLOCO.indexOf(b.tipo) >= 0 ? b.tipo : null;
     if (!t) return null;
+    if (t === 'desenho') { var fd = FD(); return fd ? fd.normalizar(b) : null; }
     var o = { tipo: t, x: num(b.x, 0), y: num(b.y, 0), w: Math.max(5, num(b.w, 50)), h: Math.max(5, num(b.h, 40)),
               titulo: txt(b.titulo), subtitulo: txt(b.subtitulo) };
     if (t === 'viewport') return viewport(b, o);
@@ -153,6 +163,9 @@
                blocos: arr(f.blocos).map(bloco).filter(function (b) { return !!b; }), imagemInteira: txt(f.imagemInteira),
                auto: txt(f.auto) };   /* auto = a chave do "Gerar pranchas" (gerarJogo): gerar de novo atualiza esta folha */
       paramsFolha(f, o);   /* P8: os parâmetros da folha */
+      /* B2: papel próprio da folha — só vai para o registro quando difere do conjunto (folha antiga abre igual) */
+      if (FORMATOS[f.formato] && f.formato !== formato) o.formato = f.formato;
+      if ((f.orientacao === 'retrato' || f.orientacao === 'paisagem') && f.orientacao !== orient) o.orientacao = f.orientacao;
       /* PRANCHA VIVA (js/pranchaviva.js): a folha pronta que veio com a MATRIZ pixel → IFC do gerador (pranchas.json).
          ⚠ Sem isto o normalizar jogava a matriz fora no primeiro salvar e a folha deixava de abrir no 3D. */
       var pv = pvDaFolha(f.pv); if (pv) o.pv = pv;
@@ -177,13 +190,45 @@
     return res0;
   }
 
+  /* B2: TROCA O PAPEL DE UMA FOLHA (formato e/ou orientação). O carimbo acompanha (a geometria é recalculada pelo papel novo); cada bloco que cabe na área útil
+     nova FICA onde está (em mm, como o Revit) e o que passa da borda é puxado para dentro; o bloco MAIOR que a área útil fica preso no canto superior esquerdo e vai em `fora`.
+     o = { formato?, orientacao? } → { ok, folha (nova), mudou, fora: [{ ix, titulo, tipo }], area, de, para } — a folha recebida não é alterada. */
+  function trocarPapelFolha(pr, folha, o) {
+    pr = normalizar(pr); o = o || {};
+    var ant = formatoDaFolha(pr, folha);
+    var F = FORMATOS[o.formato] ? o.formato : ant.formato, O = (o.orientacao === 'retrato' || o.orientacao === 'paisagem') ? o.orientacao : ant.orientacao;
+    if (F === ant.formato && O === ant.orientacao) return { ok: true, folha: folha, mudou: false, fora: [], de: ant, para: ant };
+    var f = JSON.parse(JSON.stringify(folha));
+    if (F !== pr.formato) f.formato = F; else delete f.formato;
+    if (O !== pr.orientacao) f.orientacao = O; else delete f.orientacao;
+    var a = geometriaDe(pr, f).area, fora = [];
+    arr(f.blocos).forEach(function (b, ix) {
+      var hTit = b.tipo === 'viewport' && b.mostrarTitulo !== false ? TITULO_VISTA_H : 0, hh = b.h + hTit;
+      if (b.w > a.w + 0.5 || hh > a.h + 0.5) {   /* não cabe nem sozinho: preso no canto, avisado */
+        b.x = a.x; b.y = a.y; fora.push({ ix: ix, tipo: b.tipo, titulo: txt(b.tituloVista || b.titulo || (b.linhas && b.linhas[0]) || b.tipo) });
+      } else { b.x = Math.max(a.x, Math.min(b.x, a.x + a.w - b.w)); b.y = Math.max(a.y, Math.min(b.y, a.y + a.h - hh)); }
+    });
+    return { ok: true, folha: f, mudou: true, fora: fora, area: a, de: ant, para: { formato: F, orientacao: O } };
+  }
+
+  /* B4: MOVER uma folha para cima/baixo no conjunto: a ordem do array é a do Navegador, do PDF em lote e do DXF/CAD, e o número (n e o `numero` digitado) acompanha a posição —
+     a Lista de folhas ordena por número, então quem sobe leva o número de quem desce. → { pr (novo), de, para } | null (já está na ponta) */
+  function moverFolhaNoConjunto(pr, i, dir) {
+    var n = JSON.parse(JSON.stringify(normalizar(pr))), j = i + (dir < 0 ? -1 : 1);
+    if (i < 0 || i >= n.folhas.length || j < 0 || j >= n.folhas.length) return null;
+    var x = n.folhas[i], y = n.folhas[j], tn = x.n, tnum = x.numero;
+    x.n = y.n; x.numero = y.numero; y.n = tn; y.numero = tnum;
+    n.folhas[i] = y; n.folhas[j] = x;
+    return { pr: n, de: i, para: j };
+  }
+
   /* o que está fora da área de desenho (bloco que invade o carimbo sai
      cortado na impressão sem ninguém perceber na tela) */
   function conferir(pr) {
-    var p = normalizar(pr), g = geometriaDe(p), fora = [];
+    var p = normalizar(pr), fora = [];
     p.folhas.forEach(function (f) {
+      var a = geometriaDe(p, f).area;
       f.blocos.forEach(function (b, i) {
-        var a = g.area;
         if (b.x < a.x - 0.5 || b.y < a.y - 0.5 || b.x + b.w > a.x + a.w + 0.5 || b.y + b.h > a.y + a.h + 0.5) fora.push({ folha: f.n, bloco: i, titulo: b.titulo });
         /* P8: o título da vista (abaixo do quadro) também tem de caber */
         else if (b.tipo === 'viewport' && b.mostrarTitulo && b.y + b.h + TITULO_VISTA_H > a.y + a.h + 0.5) fora.push({ folha: f.n, bloco: i, titulo: b.tituloVista });
@@ -259,6 +304,9 @@
     o.mostrarTitulo = b.mostrarTitulo !== false;
     /* escala PRÓPRIA desta cópia (clicou no 1:50 do título e trocou): a folha não segue mais a escala da vista */
     if (b.escalaPropria) o.escalaPropria = true;
+    /* B5: GIRO na folha (90/180/270, sentido horário) e ALFINETE (fixa: não arrasta, Delete pede confirmação) */
+    var rt = ((Math.round(num(b.rot, 0)) % 360) + 360) % 360; if (rt === 90 || rt === 180 || rt === 270) o.rot = rt;
+    if (b.fixa === true) o.fixa = true;
     if (b.convencao === 'construirDemolir') o.convencao = b.convencao;   /* a planta desta cópia sai na convenção Construir e Demolir (js/bimconstruirdemolir.js), sem mudar a vista */
     if (b.semInst === 'arquitetura' || b.semInst === 'estrutural') o.semInst = b.semInst;   /* a folha gerada SEM a instalação (js/bimfolhaui.js): fica no viewport, não na vista */
     o.titulo = ''; o.subtitulo = '';   /* o título do viewport é o "título de vista", não o rótulo dos outros blocos */
@@ -292,6 +340,8 @@
   function revisoesProjeto(projeto) { return arr(projeto && projeto.revisoes).map(revisao); }
   function revisoesNaFolha(folha, projeto) {
     var ids = arr(folha && folha.revisoes).map(txt);
+    /* B3: a nuvem de revisão desenhada na folha liga a folha à revisão (entra na tabela de revisões do carimbo) */
+    var fdr = FD(); if (fdr && folha) fdr.revisoesDasNuvens(folha.blocos).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
     return revisoesProjeto(projeto).filter(function (r) { return ids.indexOf(r.id) >= 0; });
   }
   function revisaoAtual(folha, projeto) { var l = revisoesNaFolha(folha, projeto); return l.length ? l[l.length - 1] : null; }
@@ -329,7 +379,7 @@
    * inventário e o teste de paridade). `leitura` = calculado. O CARIMBO lê
    * daqui (rótulos ligados a parâmetros): mudou o parâmetro, mudou o carimbo. */
   function parametrosFolha(pr, folha, projeto) {
-    var c = (pr && pr.carimbo) || {}, g = geometriaDe(pr), ra = revisaoAtual(folha, projeto);
+    var c = (pr && pr.carimbo) || {}, g = geometriaDe(pr, folha), ra = revisaoAtual(folha, projeto);
     var revs = revisoesNaFolha(folha, projeto).map(function (r) { return r.numero; }).join(', ');
     return [
       { bip: 'SHEET_NAME', nome: 'Nome da folha', valor: folha.conteudo || pr.nome || '', campo: 'conteudo' },
@@ -441,7 +491,7 @@
   function cabe(s, h, wmax, negrito) { var w = largTexto(s, h, negrito); return (wmax > 0 && w > wmax) ? Math.max(0.5, Math.floor(h * wmax / w * 100) / 100) : h; }
   function carimboRA(pr, folha, projeto, empresa, geo, opts) {
     opts = opts || {};
-    var g = geo || geometriaDe(pr), car = g.carimbo, k = car.k || car.w / CARIMBO_RA.w, H0 = CARIMBO_RA.h, W0 = CARIMBO_RA.w;
+    var g = geo || geometriaDe(pr, folha), car = g.carimbo, k = car.k || car.w / CARIMBO_RA.w, H0 = CARIMBO_RA.h, W0 = CARIMBO_RA.w;
     var d = dadosCarimbo(pr, folha, projeto, empresa), out = { x: car.x, y: car.y, w: car.w, h: car.h, k: k, retangulos: [], linhas: [], textos: [], logos: [], zonas: [], dados: d };
     function X(x) { return r2(x * k); }
     function Yt(y) { return r2((H0 - y) * k); }
@@ -536,14 +586,15 @@
   /* troca a escala de UMA cópia: o quadro muda de tamanho em volta do mesmo centro; o recorte (em metros) fica */
   function escalaViewport(b, caixa, escala) {
     var e = Math.round(num(escala, 0)); if (!(e >= 1 && e <= 5000)) return null;
-    var n = JSON.parse(JSON.stringify(b)), t = tamanhoViewport(caixa || { w: 1, h: 1 }, e, b.recorte), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    var n = JSON.parse(JSON.stringify(b)), t = tamanhoViewportGirado(caixa || { w: 1, h: 1 }, e, b.recorte, b.rot), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     n.escala = e; n.escalaPropria = true; n.w = t.w; n.h = t.h; n.x = Math.round((cx - t.w / 2) * 10) / 10; n.y = Math.round((cy - t.h / 2) * 10) / 10;
     return n;
   }
   /* "vista ativada": arrastar o desenho DENTRO do quadro (dx, dy em mm de papel) desloca o recorte; o quadro fica parado */
   function deslocarRecorte(b, caixa, dxMm, dyMm) {
     var n = JSON.parse(JSON.stringify(b)), v = vbDe(b, caixa), k = (+b.escala || 50) / 1000;
-    var mx = -num(dxMm, 0) * k, my = -num(dyMm, 0) * k;
+    var dd = desfazerGiro(b.rot || 0, num(dxMm, 0), num(dyMm, 0));
+    var mx = -dd[0] * k, my = -dd[1] * k;
     n.recorte = { x0: v.x + mx, y0: v.y + my, x1: v.x + v.w + mx, y1: v.y + v.h + my };
     return n;
   }
@@ -552,7 +603,8 @@
     var n = JSON.parse(JSON.stringify(b)), v = vbDe(b, caixa), k = (+b.escala || 50) / 1000;
     var w = Math.max(10, num(wMm, b.w)), h = Math.max(10, num(hMm, b.h));
     n.w = Math.round(w * 10) / 10; n.h = Math.round(h * 10) / 10;
-    n.recorte = { x0: v.x, y0: v.y, x1: v.x + n.w * k, y1: v.y + n.h * k };
+    var uw = rotImpar(b) ? n.h : n.w, uh = rotImpar(b) ? n.w : n.h;   /* o recorte é do DESENHO (sem giro): lado de cada eixo */
+    n.recorte = { x0: v.x, y0: v.y, x1: v.x + uw * k, y1: v.y + uh * k };
     return n;
   }
   /* texto livre: o quadro do texto pelo conteúdo (a letra em mm; Arial ≈ 0,62 da altura por caractere) */
@@ -579,12 +631,32 @@
     var w = recorte ? recorte.x1 - recorte.x0 : caixaM.w, h = recorte ? recorte.y1 - recorte.y0 : caixaM.h;
     return { w: Math.max(5, w * 1000 / escala), h: Math.max(5, h * 1000 / escala) };
   }
+  /* B5: vista girada de lado troca largura e altura do quadro */
+  function tamanhoViewportGirado(caixaM, escala, recorte, rot) { var t = tamanhoViewport(caixaM, escala, recorte); return rot === 90 || rot === 270 ? { w: t.h, h: t.w } : t; }
+  /* B5: o giro do quadro. `rot` guarda 0/90/180/270 (horário); w/h do bloco são os do PAPEL (já trocados quando de lado). */
+  function rotImpar(b) { return b && (b.rot === 90 || b.rot === 270); }
+  /* gira a cópia (delta = +90 horário, -90 anti-horário): o quadro troca largura/altura em volta do MESMO centro */
+  function girarViewport(b, delta) {
+    var n = JSON.parse(JSON.stringify(b)), d = Math.round(num(delta, 90) / 90) * 90, r = (((n.rot || 0) + d) % 360 + 360) % 360, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    if (Math.abs(d / 90) % 2 === 1) { n.w = b.h; n.h = b.w; }
+    if (r) n.rot = r; else delete n.rot;
+    n.x = Math.round((cx - n.w / 2) * 10) / 10; n.y = Math.round((cy - n.h / 2) * 10) / 10;
+    return n;
+  }
+  /* centraliza o quadro (com o título embaixo, se tiver) na área de desenho da folha */
+  function centralizarBloco(b, geo) {
+    var a = geo.area, n = JSON.parse(JSON.stringify(b)), hh = n.h + (n.tipo === 'viewport' && n.mostrarTitulo !== false ? TITULO_VISTA_H : 0);
+    n.x = Math.round((a.x + (a.w - n.w) / 2) * 10) / 10; n.y = Math.round((a.y + (a.h - hh) / 2) * 10) / 10;
+    return n;
+  }
+  /* vetor do PAPEL (dx, dy) → vetor do DESENHO (u, v), desfazendo o giro (para arrastar o recorte numa vista girada) */
+  function desfazerGiro(rot, dx, dy) { return rot === 90 ? [dy, -dx] : rot === 180 ? [-dx, -dy] : rot === 270 ? [-dy, dx] : [dx, dy]; }
   /* coloca a vista na folha. o = { vistaId, nome, escala, caixa:{w,h} (m), cx, cy (mm,
      o CENTRO onde soltou; sem eles, o centro da área) }. Devolve { ok, folha (nova),
      bloco, aviso } — a folha recebida não é alterada. */
   function colocarViewport(pr, folha, o, pranchas) {
     pr = normalizar(pr);
-    var g = geometriaDe(pr), a = g.area;
+    var g = geometriaDe(pr, folha), a = g.area;
     if (!o || !o.vistaId) return { ok: false, erro: 'Vista sem identificação.' };
     /* `repetir` (a folha montada à mão, 14/11/2026): a MESMA vista entra mais de uma vez — cada cópia com escala e
        recorte próprios. O Gerar pranchas continua com uma vista por folha (não passa `repetir`) */
@@ -820,7 +892,7 @@
     listaFolhas: listaFolhas, listaVistas: listaVistas, tabelaRevisoes: tabelaRevisoes, blocoDeLista: blocoDeLista,
     /* modelo de carimbo RA e o Gerar pranchas (09/10/2026) */
     CARIMBO_RA: CARIMBO_RA, MODELOS_CARIMBO: MODELOS_CARIMBO, CAMADAS_CARIMBO_RA: CAMADAS_CARIMBO_RA, ALT_MAIUSCULA: ALT_MAIUSCULA, ESCALAS_FOLHA: ESCALAS_FOLHA,
-    modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
+    girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
     escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto };
   global.Prancha = Prancha;
   if (typeof module !== 'undefined' && module.exports) module.exports = Prancha;

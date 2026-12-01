@@ -223,7 +223,9 @@
       "fx-interface"] },
     { nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
     { nome: "Folhas", ids: ["nova-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
-    { nome: "Exportar", ids: ["exportar-dxf", "exportar-dwg", "pdf-lote"] }
+    /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava */
+    { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
+    { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote"] }
   ];
   /* na Vista os botões são pequenos (3 por coluna): são ~60 comandos — fora estes, que são o que mais se usa */
   var GRANDES_VISTA = { "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
@@ -340,7 +342,7 @@
     { nome: "Padrão das cotas", ids: ["cotas-padrao", "p7-tipos"] },
     { nome: "Texto e símbolos", ids: ["p7-texto", "p7-simbolo", "p7-nota-chave"] },
     { nome: "Identificar", ids: ["identificar-categoria", "identificar-todos"] },
-    { nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente"] },
+    { nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
     { nome: "Revisões", ids: ["p7-nuvem", "p7-revisoes"] },
     { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
   ];
@@ -362,6 +364,7 @@
     { nome: "Modelos", ids: ["modelos", "remover-modelos"] },
     { nome: "Fases e opções", ids: ["fases", "filtro-fase", "opcoes-projeto"] },
     { nome: "Consultar e limpar", ids: ["selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial"] },
+    { nome: "Estilos de linha", ids: ["gerenc-estilos-linha", "gerenc-padroes-linha"] },
     { nome: "Colaborar", ids: ["reuniao", "compartilhar"] },
     /* 21/11/2026: o que saiu da fita da Metálica por ser CONSULTA (catálogos e fontes) e o cálculo avulso da estrutura desenhada
        (o "Calcular e corrigir" da Metálica já escolhe entre galpão e estrutura desenhada) */

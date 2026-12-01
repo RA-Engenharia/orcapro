@@ -63,7 +63,7 @@
   }
   /* o registro das folhas no BIM (Store bim_pranchas): cada folha pronta entra como IMAGEM INTEIRA (a folha gerada fora, com carimbo) */
   function registroFolhas(r, existente, obraId) {
-    var folhas = r.folhas.map(function (f, i) { return { id: "arq-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "arqsvg:" + f.id }; });
+    var folhas = r.folhas.map(function (f, i) { return { id: "arq-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "arqsvg:" + f.id, formato: f.formato }; });   /* o papel de CADA folha (o arranjo mistura formatos); normalizar só guarda o que difere do conjunto */
     var reg = { nome: "Pranchas de arquitetura", origem: "arq", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas };
     if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
     reg.obraId = txt(obraId);
@@ -501,7 +501,22 @@
     return true;
   }
 
-  var ArqPranchasUI = { abrir: abrir, gerar: gerar, gerarDwg: gerarDwg, sondarDwg: sondarDwg, prepararDwg: prepararDwg, instalarCtbNoAutoCad: instalarCtbNoAutoCad, DWG_SO_NO_APP: DWG_SO_NO_APP, gerarCaderno: gerarCaderno, abrirArranjo: abrirArranjo, abrirEditor: abrirEditor, abrirArranjoTabela: abrirArranjoTabela, moverBloco: moverBloco, soltarBloco: soltarBloco, reorganizar: reorganizar, ultimo: function () { return ULTIMO; },
+  /* B1: a imagem das folhas de arquitetura só vive na MEMÓRIA (BimFolhaUI._imagensExternas); recarregada a página a folha voltava branca.
+     Refaz as imagens do MODELO aberto com a configuração memorizada da obra — SEM mexer no registro das folhas (edições e carimbo ficam) e sem baixar arquivo. */
+  function refazerImagens(ctx) {
+    var A = AQ(), BF = global.BimFolhaUI;
+    if (!A || !BF) return { ok: false, motivo: "Os módulos das pranchas de arquitetura não carregaram." };
+    ctx = ctx || ctxAtual();
+    if (!ctx || !ctx.modelo || !ctx.modelo.estado) return { ok: false, motivo: "Abra o modelo da obra no BIM para refazer esta folha." };
+    var r = null;
+    try { r = A.gerar(ctx.modelo, opcoesDe(ctx, lerMemoria(ctx.obraKey))); } catch (e) { return { ok: false, motivo: "Não consegui refazer: " + (e && e.message ? e.message : String(e)) }; }
+    if (!r || !r.ok || !arr(r.folhas).length) return { ok: false, motivo: arr(r && r.avisos).join(" ") || "O modelo não gerou folhas." };
+    BF._imagensExternas = BF._imagensExternas || {};
+    r.folhas.forEach(function (f) { BF._imagensExternas["arqsvg:" + f.id] = dataUrlSvg(f.svg); });
+    return { ok: true, folhas: r.folhas.length };
+  }
+
+  var ArqPranchasUI = { abrir: abrir, gerar: gerar, refazerImagens: refazerImagens, gerarDwg: gerarDwg, sondarDwg: sondarDwg, prepararDwg: prepararDwg, instalarCtbNoAutoCad: instalarCtbNoAutoCad, DWG_SO_NO_APP: DWG_SO_NO_APP, gerarCaderno: gerarCaderno, abrirArranjo: abrirArranjo, abrirEditor: abrirEditor, abrirArranjoTabela: abrirArranjoTabela, moverBloco: moverBloco, soltarBloco: soltarBloco, reorganizar: reorganizar, ultimo: function () { return ULTIMO; },
     _int: { html: html, sincronizarExecutiva: sincronizarExecutiva, ligarDwgNaTela: ligarDwgNaTela,  conjuntoDoDiagrama: conjuntoDoDiagrama, areaDeFormato: areaDeFormato, aplicarConfigDoEditor: aplicarConfigDoEditor, salvarDoEditor: salvarDoEditor, resumoInteriores: resumoInteriores, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, configDaTela: configDaTela, html: html, ctxAtual: ctxAtual, abrirNasAbas: abrirNasAbas } };
   global.ArqPranchasUI = ArqPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqPranchasUI;

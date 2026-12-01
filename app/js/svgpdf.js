@@ -94,7 +94,7 @@
   function pagina(svg) {
     var s = txt(svg), raiz = /<svg\b([^>]*)>/.exec(s); if (!raiz) return null;
     var ra = attrs(raiz[1]), vb = txt(ra.viewBox).split(/[\s,]+/).map(Number), W = vb.length === 4 ? vb[2] : num(ra.width, 210), H = vb.length === 4 ? vb[3] : num(ra.height, 297);
-    var ops = ["1 J 1 j"], pilha = [{ tx: 0, ty: 0, k: 1, fill: null, stroke: null, sw: null, fs: null, anchor: null, peso: null, oculto: false }], re = /<(\/?)([a-zA-Z]+)\b([^>]*?)(\/?)>|([^<]+)/g, m, emTexto = null, emTitulo = false;
+    var ops = ["1 J 1 j"], pilha = [{ tx: 0, ty: 0, k: 1, M: [1, 0, 0, 1, 0, 0], rot: false, fill: null, stroke: null, sw: null, fs: null, anchor: null, peso: null, oculto: false }], re = /<(\/?)([a-zA-Z]+)\b([^>]*?)(\/?)>|([^<]+)/g, m, emTexto = null, emTitulo = false;
     var nTexto = 0, nTraco = 0, nPulado = 0, nSemEstilo = 0, ims = {}, clips = {}, emClip = null;
     var padroes = {}, emPad = null, xf = null;
     /* CAMADAS (OCG, 16/11/2026): data-ocg="id" (ou "mestre+variante": o conteúdo só aparece com os DOIS ligados) no <g> ou no elemento envolve o conteúdo em /OC /OCn BDC … EMC; com
@@ -110,9 +110,32 @@
     function emc(n) { for (var q = 0; q < n; q++) ops.push("EMC"); }
     function X(x, g) { return (x * g.k + g.tx) * PT; }
     function Y(y, g) { return (H - (y * g.k + g.ty)) * PT; }
-    function herda(a) {
-      var g = pilha[pilha.length - 1], n = { tx: g.tx, ty: g.ty, k: g.k, fill: g.fill, stroke: g.stroke, sw: g.sw, fs: g.fs, anchor: g.anchor, peso: g.peso, clip: false, oculto: !!g.oculto || /^none$/.test(txt(a.display)) };
-      var t = translate(a.transform); n.tx += t[0] * g.k; n.ty += t[1] * g.k; n.k = g.k * escalaT(a.transform);
+    /* GIRO (B5, vista girada na folha): <g transform="rotate(θ)"> compõe uma matriz afim M = [a b c d e f] (x' = a·x + c·y + e, y' = b·x + d·y + f, em mm, y para baixo). Sem giro nada muda
+       (X/Y de sempre); girado, o ponto passa por XY (em pontos do PDF). */
+    function XY(x, y, g) { var M = g.M; return [(M[0] * x + M[2] * y + M[4]) * PT, (H - (M[1] * x + M[3] * y + M[5])) * PT]; }
+    function PT2(x, y, g) { if (g.rot) { var q = XY(x, y, g); return f(q[0]) + " " + f(q[1]); } return f(X(x, g)) + " " + f(Y(y, g)); }
+    function mulM(A, B) { return [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]]; }
+    function matrizDe(t, soTransEsc) {
+      var M = [1, 0, 0, 1, 0, 0], re2 = /(translate|scale|rotate)\(([^)]*)\)/g, m2;
+      while ((m2 = re2.exec(txt(t)))) {
+        var v = m2[2].trim().split(/[\s,]+/).map(Number), T = null;
+        if (m2[1] === "translate") T = [1, 0, 0, 1, v[0] || 0, v[1] || 0];
+        else if (m2[1] === "scale") { var sx = v[0], sy = v.length > 1 ? v[1] : v[0]; if (sx > 0 && sy > 0) T = [sx, 0, 0, sy, 0, 0]; }
+        else if (!soTransEsc) { var an = (v[0] || 0) * Math.PI / 180, cs = Math.cos(an), sn2 = Math.sin(an); T = [cs, sn2, -sn2, cs, 0, 0]; if (v.length >= 3) T = mulM(mulM([1, 0, 0, 1, v[1], v[2]], T), [1, 0, 0, 1, -v[1], -v[2]]); }
+        if (T) M = mulM(M, T);
+      }
+      return M;
+    }
+    function herda(a, ehG) {
+      var g = pilha[pilha.length - 1], n = { tx: g.tx, ty: g.ty, k: g.k, M: g.M, rot: g.rot, fill: g.fill, stroke: g.stroke, sw: g.sw, fs: g.fs, anchor: g.anchor, peso: g.peso, clip: false, oculto: !!g.oculto || /^none$/.test(txt(a.display)) };
+      if (/rotate\(/.test(txt(a.transform)) && ehG) {   /* GIRO: só em <g> (o rotate do <text> é do próprio texto, tratado adiante) */
+        var Mn = mulM(g.M, matrizDe(a.transform, false)); n.M = Mn; n.rot = Math.abs(Mn[1]) > 1e-9 || Math.abs(Mn[2]) > 1e-9 || Math.abs(Mn[0] - Mn[3]) > 1e-9;
+        n.k = Math.sqrt(Math.abs(Mn[0] * Mn[3] - Mn[1] * Mn[2])); n.tx = Mn[4]; n.ty = Mn[5];
+      } else {
+        var t = translate(a.transform); n.tx += t[0] * g.k; n.ty += t[1] * g.k; n.k = g.k * escalaT(a.transform);
+        n.M = g.rot ? mulM(g.M, matrizDe(a.transform, true)) : [n.k, 0, 0, n.k, n.tx, n.ty]; n.rot = g.rot;
+        if (g.rot) { n.k = Math.sqrt(Math.abs(n.M[0] * n.M[3] - n.M[1] * n.M[2])); n.tx = n.M[4]; n.ty = n.M[5]; }
+      }
       if (a.fill != null) n.fill = a.fill; if (a.stroke != null) n.stroke = a.stroke; if (a["stroke-width"] != null) n.sw = a["stroke-width"];
       if (a["font-size"] != null) n.fs = a["font-size"]; if (a["text-anchor"] != null) n.anchor = a["text-anchor"]; if (a["font-weight"] != null) n.peso = a["font-weight"];
       return n;
@@ -136,7 +159,7 @@
         if (bb && bb.cur) { if (a < bb.cur.x0) bb.cur.x0 = a; if (a > bb.cur.x1) bb.cur.x1 = a; if (b < bb.cur.y0) bb.cur.y0 = b; if (b > bb.cur.y1) bb.cur.y1 = b; }
         if (bb) { if (a < bb.x0) bb.x0 = a; if (a > bb.x1) bb.x1 = a; if (b < bb.y0) bb.y0 = b; if (b > bb.y1) bb.y1 = b; }
         if (xf) { var q = xf(a, b); a = q[0]; b = q[1]; }
-        return f(X(a, g)) + " " + f(Y(b, g));
+        return PT2(a, b, g);
       }
       while (i < tk.length) {
         if (/^[a-zA-Z]$/.test(tk[i])) cmd = tk[i++]; else if (cmd === "M") cmd = "L"; else if (cmd === "m") cmd = "l";
@@ -157,8 +180,8 @@
     function caminho(P, g, fechado) {
       if (!P.length) return false;
       if (xf) P = P.map(function (q) { return xf(q[0], q[1]); });
-      ops.push(f(X(P[0][0], g)) + " " + f(Y(P[0][1], g)) + " m");
-      for (var i = 1; i < P.length; i++) ops.push(f(X(P[i][0], g)) + " " + f(Y(P[i][1], g)) + " l");
+      ops.push(PT2(P[0][0], P[0][1], g) + " m");
+      for (var i = 1; i < P.length; i++) ops.push(PT2(P[i][0], P[i][1], g) + " l");
       if (fechado) ops.push("h");
       return true;
     }
@@ -176,7 +199,8 @@
         var a = fl.a, sc = fl.s;
         if (fl.nome === "rect" && a.fill != null && a.stroke == null && cor(a.fill)) {
           var cf = cor(a.fill, num(a["fill-opacity"], 1)); if (!cf) return;
-          ops.push(f(cf[0]) + " " + f(cf[1]) + " " + f(cf[2]) + " rg " + f(X(bb.x0, g)) + " " + f(Y(bb.y1, g)) + " " + f((bb.x1 - bb.x0) * g.k * PT) + " " + f((bb.y1 - bb.y0) * g.k * PT) + " re f");
+          if (g.rot) ops.push(f(cf[0]) + " " + f(cf[1]) + " " + f(cf[2]) + " rg " + PT2(bb.x0, bb.y0, g) + " m " + PT2(bb.x1, bb.y0, g) + " l " + PT2(bb.x1, bb.y1, g) + " l " + PT2(bb.x0, bb.y1, g) + " l h f");
+          else ops.push(f(cf[0]) + " " + f(cf[1]) + " " + f(cf[2]) + " rg " + f(X(bb.x0, g)) + " " + f(Y(bb.y1, g)) + " " + f((bb.x1 - bb.x0) * g.k * PT) + " " + f((bb.y1 - bb.y0) * g.k * PT) + " re f");
           return;
         }
         var sw = num(a["stroke-width"], 1) * sc;
@@ -233,9 +257,9 @@
       if (nome === "g") {
         if (fecha) { if (pilha.length > 1) { var sai = pilha.pop(); if (sai.clip) ops.push("Q"); if (sai.oc) emc(sai.oc); } }
         else if (!auto) {
-          var ng = herda(a), mc = /url\(\s*#([^)\s]+)\s*\)/.exec(txt(a["clip-path"])), cl = mc ? clips[mc[1]] : null;
+          var ng = herda(a, true), mc = /url\(\s*#([^)\s]+)\s*\)/.exec(txt(a["clip-path"])), cl = mc ? clips[mc[1]] : null;
           if (a["data-ocg"]) { var bq = bdc(a["data-ocg"]); bq.forEach(function (o) { ops.push(o); }); ng.oc = bq.length; }
-          if (cl && cl.w > 0 && cl.h > 0) { ops.push("q " + f(X(cl.x, ng)) + " " + f(Y(cl.y + cl.h, ng)) + " " + f(cl.w * ng.k * PT) + " " + f(cl.h * ng.k * PT) + " re W n"); ng.clip = true; }
+          if (cl && cl.w > 0 && cl.h > 0) { ops.push(ng.rot ? "q " + PT2(cl.x, cl.y, ng) + " m " + PT2(cl.x + cl.w, cl.y, ng) + " l " + PT2(cl.x + cl.w, cl.y + cl.h, ng) + " l " + PT2(cl.x, cl.y + cl.h, ng) + " l h W n" : "q " + f(X(cl.x, ng)) + " " + f(Y(cl.y + cl.h, ng)) + " " + f(cl.w * ng.k * PT) + " " + f(cl.h * ng.k * PT) + " re W n"); ng.clip = true; }
           pilha.push(ng);
         }
         continue;
@@ -250,10 +274,12 @@
         if (!conteudo) continue;
         var corpo = num(tg.fs, 3) * tg.k, neg = /bold|[6-9]00/.test(txt(tg.peso)), w = largura(conteudo, corpo, neg), anc = tg.anchor || "start";
         var dx = anc === "middle" ? -w / 2 : (anc === "end" ? -w : 0), x = num(ta.x, 0) * tg.k, y = num(ta.y, 0) * tg.k, rt = rotate(ta.transform), ang = rt ? rt.a * Math.PI / 180 : 0;
+        var tgRot = !!tg.rot, thG = tgRot ? Math.atan2(tg.M[1], tg.M[0]) : 0;
+        if (tgRot) ang += thG;   /* texto dentro de um grupo girado: o ângulo do texto soma o giro do grupo */
         var c = Math.cos(ang), sn = Math.sin(ang), px = x + dx * c, py = y + dx * sn, gt = { tx: tg.tx, ty: tg.ty, k: 1 }, fc = cor(tg.fill != null ? tg.fill : "#000") || [0, 0, 0];
         ops.push(f(fc[0]) + " " + f(fc[1]) + " " + f(fc[2]) + " rg");
         var it = /italic|oblique/.test(txt(ta["font-style"])) ? 0.2 : 0;   /* itálico = inclinação de 0,2 na matriz do texto (sem fonte extra: a numeração dos objetos do PDF não muda) */
-        ops.push("BT /" + (neg ? "F2" : "F1") + " " + f(corpo * PT) + " Tf " + f(c) + " " + f(-sn) + " " + f(sn + it * c) + " " + f(c - it * sn) + " " + f(X(px, gt)) + " " + f(Y(py, gt)) + " Tm (" + win1252(conteudo) + ") Tj ET");
+        ops.push("BT /" + (neg ? "F2" : "F1") + " " + f(corpo * PT) + " Tf " + f(c) + " " + f(-sn) + " " + f(sn + it * c) + " " + f(c - it * sn) + " " + (tgRot ? (function () { var lc = Math.cos(ang - thG), ls = Math.sin(ang - thG), q2 = XY(num(ta.x, 0) + dx / tg.k * lc, num(ta.y, 0) + dx / tg.k * ls, tg); return f(q2[0]) + " " + f(q2[1]); })() : f(X(px, gt)) + " " + f(Y(py, gt))) + " Tm (" + win1252(conteudo) + ") Tj ET");
         nTexto++;
         continue;
       }
@@ -280,11 +306,11 @@
       else if (nome === "polygon") { if (caminho(pontos(a.points), g, true)) pintar(a, g, true, true); }
       else if (nome === "rect") {
         var rx = num(a.x, 0), ry = num(a.y, 0), rw = num(a.width, 0), rh = num(a.height, 0);
-        if (rw > 0 && rh > 0) { ops.push(f(X(rx, g)) + " " + f(Y(ry + rh, g)) + " " + f(rw * g.k * PT) + " " + f(rh * g.k * PT) + " re"); pintar(a, g, true, true); }
+        if (rw > 0 && rh > 0) { if (g.rot) caminho([[rx, ry], [rx + rw, ry], [rx + rw, ry + rh], [rx, ry + rh]], g, true); else ops.push(f(X(rx, g)) + " " + f(Y(ry + rh, g)) + " " + f(rw * g.k * PT) + " " + f(rh * g.k * PT) + " re"); pintar(a, g, true, true); }
       } else if (nome === "circle") {
         var cx = num(a.cx, 0), cy = num(a.cy, 0), r = num(a.r, 0), k = 0.5523 * r;
         if (r > 0) {
-          var P = function (xx, yy) { return f(X(xx, g)) + " " + f(Y(yy, g)); };
+          var P = function (xx, yy) { return PT2(xx, yy, g); };
           ops.push(P(cx + r, cy) + " m", P(cx + r, cy + k) + " " + P(cx + k, cy + r) + " " + P(cx, cy + r) + " c", P(cx - k, cy + r) + " " + P(cx - r, cy + k) + " " + P(cx - r, cy) + " c",
                    P(cx - r, cy - k) + " " + P(cx - k, cy - r) + " " + P(cx, cy - r) + " c", P(cx + k, cy - r) + " " + P(cx + r, cy - k) + " " + P(cx + r, cy) + " c", "h");
           pintar(a, g, true, true);
@@ -292,7 +318,7 @@
       } else if (nome === "image") {
         /* HIDRO-3D: <image data-im="chave" x y width height> = o raster (JPEG de info.imagensPorChave[chave]) desenhado NESTA ordem (atrás do que vem depois); sem data-im a imagem segue pulada */
         var ik = txt(a["data-im"]).replace(/[^A-Za-z0-9]/g, "");
-        if (ik && num(a.width, 0) > 0 && num(a.height, 0) > 0) { ops.push("q " + f(num(a.width, 0) * g.k * PT) + " 0 0 " + f(num(a.height, 0) * g.k * PT) + " " + f(X(num(a.x, 0), g)) + " " + f(Y(num(a.y, 0) + num(a.height, 0), g)) + " cm /Im_" + ik + " Do Q"); ims[ik] = 1; } else nPulado++;
+        if (ik && num(a.width, 0) > 0 && num(a.height, 0) > 0) { ops.push(g.rot ? (function () { var M = g.M, iw = num(a.width, 0), ih = num(a.height, 0), ix = num(a.x, 0), iy = num(a.y, 0), O = [M[0] * ix + M[2] * (iy + ih) + M[4], M[1] * ix + M[3] * (iy + ih) + M[5]]; return "q " + f(M[0] * iw * PT) + " " + f(-M[1] * iw * PT) + " " + f(-M[2] * ih * PT) + " " + f(M[3] * ih * PT) + " " + f(O[0] * PT) + " " + f((H - O[1]) * PT) + " cm /Im_" + ik + " Do Q"; })() : "q " + f(num(a.width, 0) * g.k * PT) + " 0 0 " + f(num(a.height, 0) * g.k * PT) + " " + f(X(num(a.x, 0), g)) + " " + f(Y(num(a.y, 0) + num(a.height, 0), g)) + " cm /Im_" + ik + " Do Q"); ims[ik] = 1; } else nPulado++;
       }
     }
     if (ocPend) emc(ocPend);

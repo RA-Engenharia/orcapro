@@ -646,6 +646,7 @@
     if (amb && amb.paginacao) p.push(svgPaginacao(amb.paginacao, e, pena));
     /* 0c) ACIMA DO CORTE (14/10/2026): a projeção tracejada das peças acima do plano, por BAIXO do
        que é visto e do que é cortado (a parede cortada sob a viga ganha do tracejado) */
+    if (d.tipo === "planta" && d.subj) p.push(svgSubj(d.subj));   /* SUBJACENTE (js/bimmodelovista.js, C7): outro nível por baixo, em meio-tom */
     if (d.tipo === "planta" && d.acima && d.acima.length) p.push(svgAcima(d.acima, e, pena, d.acimaRotulo, extra && extra.p6 ? extra.p6 : null));
     if (p6) p.push(p6.corpo); else {   /* P6: 1) e 2) pelos estilos de objeto RA */
     /* 1) o que se VÊ além do corte — pena fina, por baixo */
@@ -1108,6 +1109,8 @@
     return pd.mm.map(function (v) { return n4(Math.max(0.0001, Math.abs(+v) * k)); }).join(" ");
   }
   var P6_TINTA = "var(--d2-tinta,#111111)", P6_MEIO = "var(--d2-meiotom,#9aa0a6)";
+  /* TRANSPARÊNCIA do V/G (0–100, js/bimmodelovista.js): vira o opacity do traço e do preenchimento da categoria */
+  function p6Op(s) { var t = Math.round(+s.transp || 0); return t > 0 && t <= 100 ? ' opacity="' + n4(Math.max(0, 1 - t / 100)) + '"' : ""; }
   function p6Cor(s) { return s.meioTom ? P6_MEIO : (s.cor && String(s.cor).toLowerCase() !== "#000000" ? corOk(s.cor) : P6_TINTA); }
   function p6Padrao(id, pr, k, mt, corMat) {
     if (!pr || pr.tipo !== "padrao" || !(pr.w > 0) || !(pr.h > 0)) return "";
@@ -1117,6 +1120,16 @@
       (pr.rot ? ' patternTransform="rotate(' + (+pr.rot || 0) + ')"' : "") + '><g transform="scale(' + (Math.round(k * 1e7) / 1e7) + ')">' +
       (tr ? '<path d="' + tr + '" fill="none" stroke-width="' + (+pr.espessura || 0.09) + '" style="stroke:' + cor + '"/>' : "") +
       (ch ? '<path d="' + ch + '" style="fill:' + cor + '"/>' : "") + "</g></pattern>";
+  }
+  /* SUBJACENTE: o contorno cortado e as linhas do outro nível, num cinza só e sem pegar o clique */
+  function svgSubj(s) {
+    var L = "", C = "";
+    ((s && s.linhas) || []).forEach(function (l) { L += "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); });
+    ((s && s.cortes) || []).forEach(function (c) { C += caminho(c.pts, !!c.fechado, c.arcos); });
+    if (!L && !C) return "";
+    return '<g class="d2-subj" opacity="0.5" style="pointer-events:none">' +
+      (L ? '<path d="' + L + '" fill="none" stroke-width="0.7" ' + NS + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") +
+      (C ? '<path d="' + C + '" fill="none" stroke-width="1" ' + NS + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") + "</g>";
   }
   /* o corpo do desenho (o que se VÊ e o que é CORTADO) agrupado por chave de estilo */
   function p6Corpo(d, e, p6) {
@@ -1135,7 +1148,7 @@
       var s = st(key); if (s.visivel === false || !gL[key]) return;
       var mm = p6PenaEf(penas, s.proj, e), tr = p6Traco(p6.padroes, s.padrao, e.escala), pdT = p6.padroes && p6.padroes[s.padrao];
       corpo += '<path d="' + gL[key] + '" class="d2-vista d2-p6-l" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + p6Px(mm, penas) + '" ' + NS +
-        (tr ? tracoAttr(pdT.mm, tr) : "") + ' style="stroke:' + p6Cor(s) + '"/>';
+        (tr ? tracoAttr(pdT.mm, tr) : "") + p6Op(s) + ' style="stroke:' + p6Cor(s) + '"/>';
     }
     /* NÍVEL DE DETALHE (js/biminstnivel.js): a linha UNIFILAR das instalações (chave "|inst:") sai DEPOIS do corte —
        o tubo embutido na parede aparece por cima da hachura, como na prancha hidrossanitária */
@@ -1169,8 +1182,8 @@
         fill = fillCorte(e.preenchimento);
         if (PREENCH_PADROES[e.preenchimento] && e.preenchimento !== "hachura" && !usados["_corte"]) { usados["_corte"] = 1; defs += defPreenchimento(e.preenchimento, k); }
       }
-      if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + ' style="stroke:' + cor + '"/>';
-      if (gA[key]) corpo += '<path d="' + gA[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + ' style="stroke:' + cor + '"/>';
+      if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
+      if (gA[key]) corpo += '<path d="' + gA[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
     });
     if (!imgFeita) { imgFeita = true; corpo += svgInstImagens(d.instImagens, d.instClip); }
     Object.keys(gL).sort(function (a, b) { var sa = sufI(a), sb = sufI(b); return sa < sb ? -1 : sa > sb ? 1 : 0; }).forEach(function (key) { if (ehInst(key)) linhaP6(key); });
