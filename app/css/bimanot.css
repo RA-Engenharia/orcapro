@@ -25,6 +25,10 @@
 .a7-item { cursor: pointer; }
 .a7-item:hover .a7-l, .a7-item:hover .a7-nuvem-l { stroke: var(--d2-sel, #1a6cb5); }
 .a7-item:hover .a7-tx { fill: var(--d2-sel, #1a6cb5); }
+/* 30/11/2026: o clique PERTO da cota pega (js/bimanot2dui.js _pertoNaTela) — a cota perto do cursor acende igual ao hover e o cursor vira mão */
+.a7-perto .a7-l, .a7-perto .a7-nuvem-l, .a7-perto .a7-marca { stroke: var(--d2-sel, #1a6cb5); }
+.a7-perto .a7-tx { fill: var(--d2-sel, #1a6cb5); }
+[data-a7-perto] svg { cursor: pointer; }
 .a7-sel .a7-l, .a7-sel .a7-marca, .a7-sel .a7-nuvem-l, .a7-sel .a7-borda { stroke: var(--d2-sel, #1a6cb5); }
 .a7-sel .a7-tx, .a7-sel .a7-cheio { fill: var(--d2-sel, #1a6cb5); }
 .a7-contorno-sel { stroke: var(--d2-sel, #1a6cb5); stroke-dasharray: 4 3; }

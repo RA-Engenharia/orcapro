@@ -111037,6 +111037,26 @@ if (!(b[1] < cx0 - R || b[0] > cx0 + R || b[3] < cy0 - R || b[2] > cy0 + R)) { o
 }
 return { l: out, bb: bbs };
 }
+function contarNaGrade(ix, obst, bx, c, u, hw, hh, cx0, cy0, R) {
+var ex0 = Math.min(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) - 1e-6, ex1 = Math.max(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) + 1e-6;
+var ey0 = Math.min(bx[0][1], bx[1][1], bx[2][1], bx[3][1]) - 1e-6, ey1 = Math.max(bx[0][1], bx[1][1], bx[2][1], bx[3][1]) + 1e-6;
+var crT = 0, cr = 0, v = ++ix.vez, p = ix.passo, i, j;
+function teste(i) {
+if (ix.marca[i] === v) return; ix.marca[i] = v;
+var b = ix.bb[i];
+if (b[1] < cx0 - R || b[0] > cx0 + R || b[3] < cy0 - R || b[2] > cy0 + R) return;
+if (b[4] && (b[1] < ex0 || b[0] > ex1 || b[3] < ey0 || b[2] > ey1)) return;
+var ob = obst[i]; if (segCruzaCaixa(ob.seg, c, u, hw, hh)) { if ((ob.peso || 1) >= 10) crT++; else cr++; }
+}
+var gx0 = Math.floor(ex0 / p), gx1 = Math.floor(ex1 / p), gy0 = Math.floor(ey0 / p), gy1 = Math.floor(ey1 / p);
+if (!(isFinite(gx0) && isFinite(gx1) && isFinite(gy0) && isFinite(gy1)) || (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 4096) { for (i = 0; i < obst.length; i++) teste(i); return [crT, cr]; }
+for (j = 0; j < ix.sempre.length; j++) teste(ix.sempre[j]);
+for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
+var l = ix.cel[gx + "," + gy]; if (!l) continue;
+for (j = 0; j < l.length; j++) teste(l[j]);
+}
+return [crT, cr];
+}
 function rotular(rotulos, obst, o) {
 o = o || {};
 var h = o.h > 0 ? o.h : 0.1, lc = o.larg > 0 ? o.larg : 0.58, postos = [], out = [];
@@ -111084,10 +111104,10 @@ var r = it.r, ang = (+r.rot || 0) * Math.PI / 180, u = [Math.cos(ang), Math.sin(
 var hw = String(r.t).length * h * lc / 2 + h * 0.15, hh = h * 0.62;
 var s = r.seg || [r.x, r.y, r.x, r.y], A = [s[0], s[1]], B = [s[2], s[3]];
 var R = Math.max(it.L, 0) / 2 + 6 * h + hw, cx0 = (A[0] + B[0]) / 2, cy0 = (A[1] + B[1]) / 2;
-var perto, pertoBB = null;
+var perto, pertoBB = null, porCand = false;
 if (usarGrade) {
 if (!IX) IX = indiceObst(OB, Math.max(6 * h, 1e-3));
-var pd = pertoDe(IX, OB, cx0, cy0, R); perto = pd.l; pertoBB = pd.bb;
+if (o.semPorCandidato) { var pd = pertoDe(IX, OB, cx0, cy0, R); perto = pd.l; pertoBB = pd.bb; } else porCand = true;
 } else perto = OB.filter(function (ob) {
 var q = ob.seg; return !(Math.max(q[0], q[2]) < cx0 - R || Math.min(q[0], q[2]) > cx0 + R || Math.max(q[1], q[3]) < cy0 - R || Math.min(q[1], q[3]) > cy0 + R);
 });
@@ -111105,7 +111125,9 @@ if (PG) livre = postoLivre(bx);
 else for (var j = 0; j < postos.length && livre; j++) if (!sepEixo(bx, postos[j])) livre = false;
 if (!livre) continue;
 var cr = 0, crT = 0;
-if (pertoBB) {
+if (porCand) {
+var nc = contarNaGrade(IX, OB, bx, c, u, hw, hh, cx0, cy0, R); crT = nc[0]; cr = nc[1];
+} else if (pertoBB) {
 var ex0 = Math.min(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) - 1e-6, ex1 = Math.max(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) + 1e-6;
 var ey0 = Math.min(bx[0][1], bx[1][1], bx[2][1], bx[3][1]) - 1e-6, ey1 = Math.max(bx[0][1], bx[1][1], bx[2][1], bx[3][1]) + 1e-6;
 for (var pj = 0; pj < perto.length; pj++) {
@@ -120567,7 +120589,7 @@ if (mv) { self.abrir(mv.getAttribute("data-d2-vista")); return; }
 }
 var rEl = ev.button === 0 && ev.target && ev.target.closest ? ev.target.closest("[data-d2-rotulo]") : null;
 var AUr = global.BimAmbienteUI;
-if (rEl && !(global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) && !(AUr && AUr.ferramenta && AUr.ferramenta())) {
+if (rEl && !(global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) && !(AUr && AUr.ferramenta && AUr.ferramenta() === "separador")) {
 var ch = rEl.getAttribute("data-d2-rotulo"), p0 = self._ptSvg(id, ev), o0 = self.rotuloOff(id, ch);
 if (p0) {
 rot = { chave: ch, el: rEl, p0: p0, x: ev.clientX, y: ev.clientY, o0: o0 || { dx: 0, dz: 0 }, moveu: false, dx: 0, dz: 0 };
@@ -120607,6 +120629,7 @@ if (self._pick && self._pick.id === id && self._pick.pts.length === 1) self._mos
 var AU = global.BimAmbienteUI;
 if (!arr && AU && AU.mover2d) AU.mover2d(id, ev, self._ptSvg(id, ev));
 if (!arr && global.BimAnot2DUI && global.BimAnot2DUI._f) global.BimAnot2DUI.mover2d(id, ev, self._ptSvg(id, ev));
+else if (!arr && global.BimAnot2DUI && global.BimAnot2DUI.realce2d) global.BimAnot2DUI.realce2d(id, ev);
 if (!arr && global.BimPlantaModelar && global.BimPlantaModelar.mover2d) global.BimPlantaModelar.mover2d(id, ev, self._ptSvg(id, ev));
 if (!arr) return;
 var dx = (ev.clientX - arr.x) * arr.s, dy = (ev.clientY - arr.y) * arr.s;
@@ -120617,6 +120640,7 @@ if (rot) {
 var r0 = rot; rot = null;
 if (r0.moveu && ev && ev.type === "pointerup") { self.rotuloMover(id, r0.chave, r0.o0.dx + r0.dx, r0.o0.dz + r0.dz); self.redesenhar(id, false); }
 else if (r0.moveu) { try { r0.el.removeAttribute("transform"); } catch (eR) {} }
+else if (ev && ev.type === "pointerup" && global.BimAmbienteUI && global.BimAmbienteUI.ferramenta && global.BimAmbienteUI.ferramenta() && global.BimAmbienteUI.clique2d) global.BimAmbienteUI.clique2d(id, ev, self._ptSvg(id, ev));
 else if (ev && ev.type === "pointerup" && /^amb:/.test(r0.chave) && global.BimAmbienteUI && global.BimAmbienteUI.selecionar) global.BimAmbienteUI.selecionar(r0.chave.slice(4));
 return;
 }
@@ -193539,8 +193563,22 @@ try { if (global.BimRibbon) { global.BimRibbon.setAtivo("ambiente", false); glob
 }
 };
 this._m3d = m3d;
+this._ligarDelete();
 this._chamarExtras("montar3d", [api]);
 return m3d;
+},
+_ligarDelete: function () {
+if (this._delLigado || typeof document === "undefined") return; this._delLigado = true;
+var self = this;
+document.addEventListener("keydown", function (e) {
+if (e.key !== "Delete" && e.key !== "Del") return;
+if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !self._sel || !self.ativo() || self.ferramenta()) return;
+var t = e.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable) return;
+var raiz = document.querySelector(".bim-revit"); if (!raiz || !raiz.getClientRects().length) return;
+if (!self.ambiente(self._sel)) { self._sel = null; return; }
+e.preventDefault(); e.stopPropagation();
+self.excluir(self._sel);
+}, true);
 }
 };
 global.BimAmbienteUI = BimAmbienteUI;
@@ -194349,8 +194387,9 @@ this._ultimaVista = id;
 var f = this._f;
 if (f && global.BimRibbon && !global.BimRibbon.ativo(f.cmd)) { this.desarmar(); f = null; }
 if (!f) {
-var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-a7]") : null;
-if (alvo && this._sel != null && alvo.getAttribute("data-a7") === String(this._sel) && p && this._arrastoInicio(id, ev, p)) return true;
+var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-a7]") : null, txPerto = null;
+if (!alvo && ev) { var pk = this._pertoUtil(id, ev, p); if (pk) { alvo = pk.item; txPerto = pk.tx; } }
+if (alvo && this._sel != null && alvo.getAttribute("data-a7") === String(this._sel) && p && this._arrastoInicio(id, ev, p, txPerto)) return true;
 if (alvo) { this.selecionar(alvo.getAttribute("data-a7"), id); return true; }
 if (this._sel) { this.selecionar(null, id); }
 return false;
@@ -194745,9 +194784,56 @@ var f = self._f; if (!f || !self.ativo() || andou || !f.vista || f.def.k !== "co
 e.preventDefault(); e.stopPropagation(); var rs = f.refs.slice(); f.refs = []; self._cotaRapida(f.vista, rs, null);
 }, true);
 },
-_arrastoInicio: function (vista, ev, p) {
+_pertoNaTela: function (id, ev, raio) {
+var P = P2(), c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg || !ev || !fin(ev.clientX)) return null;
+var R = raio || 7, x = ev.clientX, y = ev.clientY, melhor = null;
+function dRet(r) { var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom); return Math.sqrt(dx * dx + dy * dy); }
+function dSeg(a, b) { var vx = b.x - a.x, vy = b.y - a.y, L = vx * vx + vy * vy, t = L > 0 ? ((x - a.x) * vx + (y - a.y) * vy) / L : 0; t = Math.max(0, Math.min(1, t)); var qx = a.x + vx * t - x, qy = a.y + vy * t - y; return Math.sqrt(qx * qx + qy * qy); }
+var gs = c.svg.querySelectorAll(".a7-item[data-a7]");
+for (var i = 0; i < gs.length; i++) {
+var g = gs[i], bg = g.getBoundingClientRect(); if (!bg.width && !bg.height) continue;
+if (x < bg.left - R || x > bg.right + R || y < bg.top - R || y > bg.bottom + R) continue;
+var fs = g.querySelectorAll("line, path, circle, rect, polyline, polygon, text");
+for (var j = 0; j < fs.length; j++) {
+var el = fs[j], d = Infinity, tag = el.tagName.toLowerCase();
+if (tag === "line" && el.getScreenCTM) {
+var m = el.getScreenCTM(); if (!m) continue;
+var a = { x: m.a * el.x1.baseVal.value + m.c * el.y1.baseVal.value + m.e, y: m.b * el.x1.baseVal.value + m.d * el.y1.baseVal.value + m.f };
+var b = { x: m.a * el.x2.baseVal.value + m.c * el.y2.baseVal.value + m.e, y: m.b * el.x2.baseVal.value + m.d * el.y2.baseVal.value + m.f };
+d = dSeg(a, b);
+} else {
+var r = el.getBoundingClientRect(); if (!r.width && !r.height) continue;
+if (tag !== "text" && r.width > 3 * R && r.height > 3 * R) continue;
+d = dRet(r); if (tag === "text") d = Math.max(0, d - 3);
+}
+if (d <= R && (!melhor || d < melhor.d)) melhor = { item: g, tx: tag === "text" ? (el.closest("[data-a7-seg]") || null) : null, d: d };
+}
+}
+return melhor;
+},
+realce2d: function (id, ev) {
+if (!this.ativo() || this._f || this._arr || !ev || ev.buttons) return;
+var agora = Date.now(); if (agora - (this._realceT || 0) < 80) return; this._realceT = agora;
+var P = P2(), c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg) return;
+var pk = null;
+if (c.svg.querySelectorAll(".a7-item[data-a7]").length <= 600) pk = (ev.target && ev.target.closest && ev.target.closest("[data-a7]")) ? null : this._pertoUtil(id, ev, P._ptSvg ? P._ptSvg(id, ev) : null);
+var g = pk ? pk.item : null, ant = this._realceEl;
+if (ant === g) return;
+if (ant) { try { ant.classList.remove("a7-perto"); } catch (e) {} }
+if (g) { try { g.classList.add("a7-perto"); } catch (e2) {} }
+this._realceEl = g;
+try { if (c.el) { if (g) c.el.setAttribute("data-a7-perto", "1"); else c.el.removeAttribute("data-a7-perto"); } } catch (e3) {}
+},
+_pertoUtil: function (id, ev, p) {
+var pk = this._pertoNaTela(id, ev); if (!pk) return null;
+if (pk.d <= 3) return pk;
+var SL = global.BimSelecao, peca = null;
+try { peca = SL && SL.pecaEm && p ? SL.pecaEm(id, p) : null; } catch (e) { peca = null; }
+return peca ? null : pk;
+},
+_arrastoInicio: function (vista, ev, p, txPerto) {
 var M = A7(), st = this.estado(), it = M.item(st, this._sel); if (!it || it.tipo !== "cota") return false;
-var tx = ev.target && ev.target.closest ? ev.target.closest("[data-a7-seg]") : null;
+var tx = txPerto || (ev.target && ev.target.closest ? ev.target.closest("[data-a7-seg]") : null);
 var modo = tx ? "texto" : (it.cota === "elevacao" || it.cota === "inclinacao" ? null : "linha"); if (!modo) return false;
 var self = this, P = P2();
 this._arr = { vista: vista, id: it.id, modo: modo, seg: tx ? String(tx.getAttribute("data-a7-seg")) : "0", p0: p, x0: ev.clientX, y0: ev.clientY, mexeu: false,

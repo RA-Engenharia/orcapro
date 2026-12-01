@@ -632,6 +632,30 @@
     }
     return { l: out, bb: bbs };
   }
+  /* quantos segmentos cruzam a caixa bx do candidato: [tubo (peso >= 10), resto]. O MESMO conjunto do caminho antigo
+     (pertoDe + o pulo pela caixa): segmento cuja caixa encosta no quadrado (cx0 ± R, cy0 ± R) e — se a caixa é finita — na
+     caixa do candidato. Caixa de segmento que encosta na do candidato tem célula em comum com ela; os da lista "sempre"
+     (coordenada não finita ou segmento enorme) são olhados todos. Caixa do candidato não finita: a lista inteira. */
+  function contarNaGrade(ix, obst, bx, c, u, hw, hh, cx0, cy0, R) {
+    var ex0 = Math.min(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) - 1e-6, ex1 = Math.max(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) + 1e-6;
+    var ey0 = Math.min(bx[0][1], bx[1][1], bx[2][1], bx[3][1]) - 1e-6, ey1 = Math.max(bx[0][1], bx[1][1], bx[2][1], bx[3][1]) + 1e-6;
+    var crT = 0, cr = 0, v = ++ix.vez, p = ix.passo, i, j;
+    function teste(i) {
+      if (ix.marca[i] === v) return; ix.marca[i] = v;
+      var b = ix.bb[i];
+      if (b[1] < cx0 - R || b[0] > cx0 + R || b[3] < cy0 - R || b[2] > cy0 + R) return;   /* fora do "perto" do trecho */
+      if (b[4] && (b[1] < ex0 || b[0] > ex1 || b[3] < ey0 || b[2] > ey1)) return;
+      var ob = obst[i]; if (segCruzaCaixa(ob.seg, c, u, hw, hh)) { if ((ob.peso || 1) >= 10) crT++; else cr++; }
+    }
+    var gx0 = Math.floor(ex0 / p), gx1 = Math.floor(ex1 / p), gy0 = Math.floor(ey0 / p), gy1 = Math.floor(ey1 / p);
+    if (!(isFinite(gx0) && isFinite(gx1) && isFinite(gy0) && isFinite(gy1)) || (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 4096) { for (i = 0; i < obst.length; i++) teste(i); return [crT, cr]; }
+    for (j = 0; j < ix.sempre.length; j++) teste(ix.sempre[j]);
+    for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
+      var l = ix.cel[gx + "," + gy]; if (!l) continue;
+      for (j = 0; j < l.length; j++) teste(l[j]);
+    }
+    return [crT, cr];
+  }
   function rotular(rotulos, obst, o) {
     o = o || {};
     var h = o.h > 0 ? o.h : 0.1, lc = o.larg > 0 ? o.larg : 0.58, postos = [], out = [];
@@ -683,10 +707,13 @@
       var s = r.seg || [r.x, r.y, r.x, r.y], A = [s[0], s[1]], B = [s[2], s[3]];
       /* os obstáculos perto (o resto não pode cruzar a caixa) */
       var R = Math.max(it.L, 0) / 2 + 6 * h + hw, cx0 = (A[0] + B[0]) / 2, cy0 = (A[1] + B[1]) / 2;
-      var perto, pertoBB = null;
+      var perto, pertoBB = null, porCand = false;
       if (usarGrade) {
         if (!IX) IX = indiceObst(OB, Math.max(6 * h, 1e-3));
-        var pd = pertoDe(IX, OB, cx0, cy0, R); perto = pd.l; pertoBB = pd.bb;
+        /* VELOCIDADE (30/11/2026): com a grade, cada CANDIDATO pergunta à grade só as células da caixa dele (contarNaGrade) —
+           antes cada candidato varria a lista inteira "perto" do trecho (o raio cobre o trecho todo): 75 % do tempo dos
+           rótulos da Casa 487. O conjunto testado é o MESMO (caixa encosta na do candidato E no quadrado do trecho). */
+        if (o.semPorCandidato) { var pd = pertoDe(IX, OB, cx0, cy0, R); perto = pd.l; pertoBB = pd.bb; } else porCand = true;
       } else perto = OB.filter(function (ob) {
         var q = ob.seg; return !(Math.max(q[0], q[2]) < cx0 - R || Math.min(q[0], q[2]) > cx0 + R || Math.max(q[1], q[3]) < cy0 - R || Math.min(q[1], q[3]) > cy0 + R);
       });
@@ -708,7 +735,9 @@
           /* ⚠ cruzar TUBO (peso ≥ 10) é sempre pior que cruzar o desenho em volta: a louça tem dezenas de arestas e,
              somadas sem teto, empurravam o rótulo para cima do próprio tubo (banheiro de exemplo, 17/10/2026) */
           var cr = 0, crT = 0;
-          if (pertoBB) {
+          if (porCand) {
+            var nc = contarNaGrade(IX, OB, bx, c, u, hw, hh, cx0, cy0, R); crT = nc[0]; cr = nc[1];
+          } else if (pertoBB) {
             /* FLUIDEZ: segmento cuja caixa nem encosta na caixa (alinhada aos eixos) do rótulo não pode cruzá-lo — pula o
                Liang-Barsky. Com coordenada não finita a comparação é falsa e o teste de sempre roda (mesmo resultado). */
             var ex0 = Math.min(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) - 1e-6, ex1 = Math.max(bx[0][0], bx[1][0], bx[2][0], bx[3][0]) + 1e-6;

@@ -919,7 +919,8 @@
         /* ARRASTAR RÓTULO (19/11/2026): botão esquerdo na marca de esquadria ou no identificador de ambiente e arrastar; sem mover, o clique segue como sempre (seleciona o ambiente) */
         var rEl = ev.button === 0 && ev.target && ev.target.closest ? ev.target.closest("[data-d2-rotulo]") : null;
         var AUr = global.BimAmbienteUI;
-        if (rEl && !(global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) && !(AUr && AUr.ferramenta && AUr.ferramenta())) {
+        /* 30/11/2026: com a ferramenta Ambiente armada o nome também se arrasta ("cliquei no nome, quero puxar para um lado"); o clique SEM arrastar segue para a ferramenta */
+        if (rEl && !(global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) && !(AUr && AUr.ferramenta && AUr.ferramenta() === "separador")) {
           var ch = rEl.getAttribute("data-d2-rotulo"), p0 = self._ptSvg(id, ev), o0 = self.rotuloOff(id, ch);
           if (p0) {
             rot = { chave: ch, el: rEl, p0: p0, x: ev.clientX, y: ev.clientY, o0: o0 || { dx: 0, dz: 0 }, moveu: false, dx: 0, dz: 0 };
@@ -963,6 +964,7 @@
         var AU = global.BimAmbienteUI;   /* P2-D: o realce da região antes do clique */
         if (!arr && AU && AU.mover2d) AU.mover2d(id, ev, self._ptSvg(id, ev));
         if (!arr && global.BimAnot2DUI && global.BimAnot2DUI._f) global.BimAnot2DUI.mover2d(id, ev, self._ptSvg(id, ev));   /* P7: o elástico da anotação */
+        else if (!arr && global.BimAnot2DUI && global.BimAnot2DUI.realce2d) global.BimAnot2DUI.realce2d(id, ev);   /* sem ferramenta: a cota perto do cursor acende (o clique vai pegar) */
         if (!arr && global.BimPlantaModelar && global.BimPlantaModelar.mover2d) global.BimPlantaModelar.mover2d(id, ev, self._ptSvg(id, ev));   /* PLANTA: snap, elástico e a forma */
         if (!arr) return;
         var dx = (ev.clientX - arr.x) * arr.s, dy = (ev.clientY - arr.y) * arr.s;
@@ -973,6 +975,7 @@
           var r0 = rot; rot = null;
           if (r0.moveu && ev && ev.type === "pointerup") { self.rotuloMover(id, r0.chave, r0.o0.dx + r0.dx, r0.o0.dz + r0.dz); self.redesenhar(id, false); }
           else if (r0.moveu) { try { r0.el.removeAttribute("transform"); } catch (eR) {} }
+          else if (ev && ev.type === "pointerup" && global.BimAmbienteUI && global.BimAmbienteUI.ferramenta && global.BimAmbienteUI.ferramenta() && global.BimAmbienteUI.clique2d) global.BimAmbienteUI.clique2d(id, ev, self._ptSvg(id, ev));   /* ferramenta armada: o clique é dela */
           else if (ev && ev.type === "pointerup" && /^amb:/.test(r0.chave) && global.BimAmbienteUI && global.BimAmbienteUI.selecionar) global.BimAmbienteUI.selecionar(r0.chave.slice(4));   /* sem arrastar: o clique de sempre (seleciona o ambiente) */
           return;
         }

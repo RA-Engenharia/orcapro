@@ -804,7 +804,7 @@
 .d2-amb-tx, .d2-nivel-tx { paint-order: stroke; stroke: var(--d2-papel, #fff); stroke-opacity: .95; stroke-width: 2.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .d2-amb-nome, .d2-amb-leg-tit { font-weight: var(--p-forte); }
 .d2-amb-av { fill: var(--d2-amb-av); }
-.d2-amb-alvo { fill: transparent; stroke: none; cursor: pointer; }
+.d2-amb-alvo { fill: transparent; stroke: none; cursor: move; }   /* 30/11/2026: o nome do ambiente se ARRASTA (clique seleciona; Delete apaga) — o cursor de mover diz isso */
 .d2-amb-tag:hover .d2-amb-alvo { fill: var(--d2-sel); fill-opacity: .08; }
 .d2-amb-sel .d2-amb-tx { fill: var(--d2-sel); }
 .d2-amb-sel-l { stroke: var(--d2-sel); }

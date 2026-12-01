@@ -269,9 +269,13 @@
       var f = this._f;
       if (f && global.BimRibbon && !global.BimRibbon.ativo(f.cmd)) { this.desarmar(); f = null; }
       if (!f) {
-        var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-a7]") : null;
+        var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-a7]") : null, txPerto = null;
+        /* CLICAR NA COTA (30/11/2026, Rogério: "estou clicando em cima da cota, não está acontecendo nada"): a linha da cota
+           tem meio pixel na tela — o clique só pegava acertando o traço. Agora vale o clique PERTO (até 7 px) da linha, da
+           marca ou do texto, como a cota do 3D (acharCota em js/bimcotasui.js). */
+        if (!alvo && ev) { var pk = this._pertoUtil(id, ev, p); if (pk) { alvo = pk.item; txPerto = pk.tx; } }
         /* COTAS: na cota JÁ selecionada, arrastar o texto move o texto e arrastar a linha muda o deslocamento */
-        if (alvo && this._sel != null && alvo.getAttribute("data-a7") === String(this._sel) && p && this._arrastoInicio(id, ev, p)) return true;
+        if (alvo && this._sel != null && alvo.getAttribute("data-a7") === String(this._sel) && p && this._arrastoInicio(id, ev, p, txPerto)) return true;
         if (alvo) { this.selecionar(alvo.getAttribute("data-a7"), id); return true; }
         if (this._sel) { this.selecionar(null, id); }
         return false;
@@ -721,9 +725,63 @@
      * Na cota selecionada: o texto arrastado anda (tmov do trecho), a linha arrastada muda o
      * deslocamento (off). Durante o arrasto o desenho acompanha; ao soltar vira UMA op
      * anot2dAjustar (Ctrl+Z volta). Esc cancela e devolve o que era. */
-    _arrastoInicio: function (vista, ev, p) {
+    /* a anotação PERTO do clique, em pixels de tela (o traço fino não precisa ser acertado): { item: <g data-a7>, tx: <texto do trecho> | null, d }.
+       Só olha os grupos cuja caixa (com a folga) contém o ponto — o resto nem é medido. */
+    _pertoNaTela: function (id, ev, raio) {
+      var P = P2(), c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg || !ev || !fin(ev.clientX)) return null;
+      var R = raio || 7, x = ev.clientX, y = ev.clientY, melhor = null;
+      function dRet(r) { var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom); return Math.sqrt(dx * dx + dy * dy); }
+      function dSeg(a, b) { var vx = b.x - a.x, vy = b.y - a.y, L = vx * vx + vy * vy, t = L > 0 ? ((x - a.x) * vx + (y - a.y) * vy) / L : 0; t = Math.max(0, Math.min(1, t)); var qx = a.x + vx * t - x, qy = a.y + vy * t - y; return Math.sqrt(qx * qx + qy * qy); }
+      var gs = c.svg.querySelectorAll(".a7-item[data-a7]");
+      for (var i = 0; i < gs.length; i++) {
+        var g = gs[i], bg = g.getBoundingClientRect(); if (!bg.width && !bg.height) continue;
+        if (x < bg.left - R || x > bg.right + R || y < bg.top - R || y > bg.bottom + R) continue;
+        var fs = g.querySelectorAll("line, path, circle, rect, polyline, polygon, text");
+        for (var j = 0; j < fs.length; j++) {
+          var el = fs[j], d = Infinity, tag = el.tagName.toLowerCase();
+          if (tag === "line" && el.getScreenCTM) {
+            var m = el.getScreenCTM(); if (!m) continue;
+            var a = { x: m.a * el.x1.baseVal.value + m.c * el.y1.baseVal.value + m.e, y: m.b * el.x1.baseVal.value + m.d * el.y1.baseVal.value + m.f };
+            var b = { x: m.a * el.x2.baseVal.value + m.c * el.y2.baseVal.value + m.e, y: m.b * el.x2.baseVal.value + m.d * el.y2.baseVal.value + m.f };
+            d = dSeg(a, b);
+          } else {
+            var r = el.getBoundingClientRect(); if (!r.width && !r.height) continue;   /* texto escondido pelo zoom: não conta */
+            /* forma GRANDE (região, legenda, arco longo): a caixa dela cobre o que está em volta — só o clique de verdade nela conta */
+            if (tag !== "text" && r.width > 3 * R && r.height > 3 * R) continue;
+            d = dRet(r); if (tag === "text") d = Math.max(0, d - 3);   /* o texto pega com folga a mais (é o alvo natural) */
+          }
+          if (d <= R && (!melhor || d < melhor.d)) melhor = { item: g, tx: tag === "text" ? (el.closest("[data-a7-seg]") || null) : null, d: d };
+        }
+      }
+      return melhor;
+    },
+    /* sem ferramenta: a anotação perto do cursor acende (azul) e o cursor vira mão — a pessoa VÊ que o clique vai pegar.
+       No máximo a cada 80 ms; vista com muita anotação (> 600) fica só com o clique (o realce custaria no mover). */
+    realce2d: function (id, ev) {
+      if (!this.ativo() || this._f || this._arr || !ev || ev.buttons) return;
+      var agora = Date.now(); if (agora - (this._realceT || 0) < 80) return; this._realceT = agora;
+      var P = P2(), c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg) return;
+      var pk = null;
+      if (c.svg.querySelectorAll(".a7-item[data-a7]").length <= 600) pk = (ev.target && ev.target.closest && ev.target.closest("[data-a7]")) ? null : this._pertoUtil(id, ev, P._ptSvg ? P._ptSvg(id, ev) : null);
+      var g = pk ? pk.item : null, ant = this._realceEl;
+      if (ant === g) return;
+      if (ant) { try { ant.classList.remove("a7-perto"); } catch (e) {} }
+      if (g) { try { g.classList.add("a7-perto"); } catch (e2) {} }
+      this._realceEl = g;
+      try { if (c.el) { if (g) c.el.setAttribute("data-a7-perto", "1"); else c.el.removeAttribute("data-a7-perto"); } } catch (e3) {}
+    },
+    /* a anotação perto que o clique PEGA: colada no traço (até 3 px) sempre; de 3 a 7 px só se não houver peça sob o cursor —
+       o tubo, a parede e a conexão ao lado da cota continuam com o clique deles (js/bimselecao.js pecaEm) */
+    _pertoUtil: function (id, ev, p) {
+      var pk = this._pertoNaTela(id, ev); if (!pk) return null;
+      if (pk.d <= 3) return pk;
+      var SL = global.BimSelecao, peca = null;
+      try { peca = SL && SL.pecaEm && p ? SL.pecaEm(id, p) : null; } catch (e) { peca = null; }
+      return peca ? null : pk;
+    },
+    _arrastoInicio: function (vista, ev, p, txPerto) {
       var M = A7(), st = this.estado(), it = M.item(st, this._sel); if (!it || it.tipo !== "cota") return false;
-      var tx = ev.target && ev.target.closest ? ev.target.closest("[data-a7-seg]") : null;
+      var tx = txPerto || (ev.target && ev.target.closest ? ev.target.closest("[data-a7-seg]") : null);
       var modo = tx ? "texto" : (it.cota === "elevacao" || it.cota === "inclinacao" ? null : "linha"); if (!modo) return false;
       var self = this, P = P2();
       this._arr = { vista: vista, id: it.id, modo: modo, seg: tx ? String(tx.getAttribute("data-a7-seg")) : "0", p0: p, x0: ev.clientX, y0: ev.clientY, mexeu: false,

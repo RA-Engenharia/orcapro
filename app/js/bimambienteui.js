@@ -864,8 +864,26 @@
         }
       };
       this._m3d = m3d;
+      this._ligarDelete();
       this._chamarExtras("montar3d", [api]);
       return m3d;
+    },
+    /* DELETE APAGA O AMBIENTE (30/11/2026, Rogério: "se eu quiser deletar também um ambiente"): clicou no nome (ou no
+       volume, ou no Navegador) → Delete apaga, como a cota e a peça; Ctrl+Z volta. Antes só o botão "Excluir ambiente"
+       das Propriedades apagava. Fora do BIM, digitando num campo ou com a ferramenta Ambiente/Separador armada, a tecla segue
+       o caminho de sempre. */
+    _ligarDelete: function () {
+      if (this._delLigado || typeof document === "undefined") return; this._delLigado = true;
+      var self = this;
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Delete" && e.key !== "Del") return;
+        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !self._sel || !self.ativo() || self.ferramenta()) return;
+        var t = e.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable) return;
+        var raiz = document.querySelector(".bim-revit"); if (!raiz || !raiz.getClientRects().length) return;
+        if (!self.ambiente(self._sel)) { self._sel = null; return; }
+        e.preventDefault(); e.stopPropagation();
+        self.excluir(self._sel);
+      }, true);
     }
   };
 
