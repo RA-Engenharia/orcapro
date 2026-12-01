@@ -286,6 +286,11 @@
            Com "Identificar por categoria" armado o clique é da ferramenta. */
         /* REVISÃO 01/12: com parede/porta/… armada na planta o clique é PONTO da ferramenta, mesmo em cima da etiqueta */
         var pmArm = false; try { pmArm = !!(global.BimPlantaModelar && global.BimPlantaModelar.ativo() && global.BimPlantaModelar.ferramenta()); } catch (ePm) {}
+        /* 01/12/2026 (Rogério: "clico no ambiente e não acontece nada"): o clique em cima do NOME/ÁREA do ambiente é do ambiente
+           (seleciona, arrasta, Delete) — a etiqueta da porta desenhada por cima ("80×210" sobre "CLOSET") e a anotação a 7 px pegavam antes */
+        if (!alvo && !ctrl && ev && typeof document !== "undefined" && document.elementsFromPoint && isFinite(ev.clientX)) {
+          try { var pilha = document.elementsFromPoint(ev.clientX, ev.clientY) || []; for (var ia = 0; ia < pilha.length && ia < 12; ia++) { var ea = pilha[ia]; if (ea && ea.closest && ea.closest(".d2-amb-tag[data-d2-rotulo]") && /d2-amb-(tx|alvo)/.test(ea.getAttribute && ea.getAttribute("class") || "")) { if (this._sels.length) this.selecionar(null, id); return false; } } } catch (eAm) {}
+        }
         var etEl = !alvo && !pmArm && ev && ev.target && ev.target.closest && !this._identArmado() ? ev.target.closest("[data-d2-ident-id]") : null;
         /* CLICAR NA COTA (30/11/2026, Rogério: "estou clicando em cima da cota, não está acontecendo nada"): a linha da cota
            tem meio pixel na tela — o clique só pegava acertando o traço. Agora vale o clique PERTO (até 7 px) da linha, da

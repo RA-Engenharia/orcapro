@@ -137,7 +137,13 @@
     },
     idPlanta: function (nivelId) { return "d2p-" + String(nivelId).replace(/[^\w-]/g, "_"); },
     idCorte: function (cid) { return "d2c-" + cid; },
-    ehVista2d: function (id) { return /^d2[pcve]-/.test(String(id || "")); },   /* d2e- = ELEVAÇÃO gerada do modelo (norte/sul/leste/oeste), sem marca na planta e sem a prévia do modelador */
+    ehVista2d: function (id) { return /^d2[pcve]-/.test(String(id || "")); },
+    /* PLANTA = a do nível (d2p-) OU uma planta nova/duplicada (d2v- de tipo planta, js/bimmodelovista.js) — 01/12/2026: o ambiente
+       não respondia ao clique na planta duplicada e ela não se redesenhava depois das mudanças, porque só a d2p- contava */
+    ehPlanta: function (id) {
+      var s = String(id || ""); if (/^d2p-/.test(s)) return true; if (!/^d2v-/.test(s)) return false;
+      try { var d = this.def(s); return !!(d && d.tipo === "planta"); } catch (e) { return false; }
+    },   /* d2e- = ELEVAÇÃO gerada do modelo (norte/sul/leste/oeste), sem marca na planta e sem a prévia do modelador */
     DIRS_ELEV: ["norte", "sul", "leste", "oeste"],
     idElevacao: function (dir) { return "d2e-" + dir; },   /* P6: d2v- = vistas novas (js/bimmodelovista.js) */
     /* P6 — GANCHO: as vistas novas (d2v-) e o nome dado pelo usuário (renomear) */
@@ -867,7 +873,7 @@
       var ims = c.el.querySelectorAll ? c.el.querySelectorAll("image[data-d2-inst-img]") : [];
       for (var i = 0; i < ims.length; i++) if (c._ocultosJa[ims[i].getAttribute("data-d2-inst-img")]) ims[i].setAttribute("visibility", "hidden");
     },
-    plantasAbertas: function () { return Object.keys(this._cache).filter(function (k) { return /^d2p-/.test(k); }); },
+    plantasAbertas: function () { var self = this; return Object.keys(this._cache).filter(function (k) { return self.ehPlanta(k); }); },
     _ptSvg: function (id, ev) {
       var c = this._cache[id]; if (!c || !c.svg || !c.svg.getScreenCTM) return null;
       var m = c.svg.getScreenCTM(); if (!m) return null;
@@ -921,6 +927,10 @@
            ponto; sem ferramenta, o clique no identificador seleciona o ambiente */
         /* ARRASTAR RÓTULO (19/11/2026): botão esquerdo na marca de esquadria ou no identificador de ambiente e arrastar; sem mover, o clique segue como sempre (seleciona o ambiente) */
         var rEl = ev.button === 0 && ev.target && ev.target.closest ? ev.target.closest("[data-d2-rotulo]") : null;
+        /* 01/12/2026: a etiqueta da porta desenhada POR CIMA do nome do ambiente ("80×210" sobre "CLOSET") escondia o rótulo do clique */
+        if (!rEl && ev.button === 0 && typeof document !== "undefined" && document.elementsFromPoint) {
+          try { var pilhaR = document.elementsFromPoint(ev.clientX, ev.clientY) || []; for (var ir = 0; ir < pilhaR.length && ir < 12 && !rEl; ir++) { var er = pilhaR[ir]; if (er && er.closest && /d2-amb-(tx|alvo)/.test(er.getAttribute && er.getAttribute("class") || "")) rEl = er.closest(".d2-amb-tag[data-d2-rotulo]"); } } catch (eR) {}
+        }
         var AUr = global.BimAmbienteUI;
         /* 30/11/2026: com a ferramenta Ambiente armada o nome também se arrasta ("cliquei no nome, quero puxar para um lado"); o clique SEM arrastar segue para a ferramenta */
         if (rEl && !(global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) && !(AUr && AUr.ferramenta && AUr.ferramenta() === "separador")) {
@@ -1052,7 +1062,7 @@
       if (opts && opts.pvAuto) c.pvAuto = true;   /* posto pelo gerador de pranchas: ele o reposiciona se a caixa da edificação mudar */
       e.cortes.push(c); this._gravar();
       /* as plantas abertas ganham a marca do corte novo */
-      var self = this; Object.keys(this._cache).forEach(function (k) { if (/^d2p-/.test(k)) self.redesenhar(k, false); });
+      var self = this; Object.keys(this._cache).forEach(function (k) { if (self.ehPlanta(k)) self.redesenhar(k, false); });
       this._avisarMudou();
       if (opts && opts.silencioso) return c;   /* o template de início cria os cortes A e B sem abrir aba nem avisar */
       this.abrir(this.idCorte(c.id));
@@ -1067,7 +1077,7 @@
       c.ax = ax; c.az = az; c.bx = bx; c.bz = bz; if (marcarAuto) c.pvAuto = true;
       this._gravar();
       var self = this, idc = this.idCorte(cid);
-      Object.keys(this._cache).forEach(function (k) { if (k === idc || /^d2p-/.test(k)) self.redesenhar(k, false); });
+      Object.keys(this._cache).forEach(function (k) { if (k === idc || self.ehPlanta(k)) self.redesenhar(k, false); });
       this._avisarMudou();
       return true;
     },
@@ -1087,7 +1097,7 @@
       delete e.estilos[this.idCorte(cid)];
       try { if (global.BimCoresCatUI) global.BimCoresCatUI.vistaSaiu(this.idCorte(cid)); } catch (eCC) {}   /* CORES POR CATEGORIA: o corte apagado não deixa estado guardado */
       this._gravar();
-      Object.keys(this._cache).forEach(function (k) { if (/^d2p-/.test(k)) self.redesenhar(k, false); });
+      Object.keys(this._cache).forEach(function (k) { if (self.ehPlanta(k)) self.redesenhar(k, false); });
       this._avisarMudou();
       return true;
     },
@@ -1418,7 +1428,7 @@
       if (pid === "prof" || pid === "inv") {
         d.corte[pid] = pid === "inv" ? !!valor : Math.max(0, num(valor, 0));
         this._gravar(); this.redesenhar(id, true);
-        var self = this; Object.keys(this._cache).forEach(function (k) { if (/^d2p-/.test(k)) self.redesenhar(k, false); });
+        var self = this; Object.keys(this._cache).forEach(function (k) { if (self.ehPlanta(k)) self.redesenhar(k, false); });
         return;
       }
       var mnv = /^nv:(.+)$/.exec(String(pid));

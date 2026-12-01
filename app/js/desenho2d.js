@@ -455,8 +455,11 @@
       }
       s += ln(q[0] - (ux + nx) * tk * 0.5, q[1] - (uy + ny) * tk * 0.5, q[0] + (ux + nx) * tk * 0.5, q[1] + (uy + ny) * tk * 0.5, pena.marca);
     });
-    var ang = Math.atan2(uy, ux) * 180 / Math.PI; if (ang > 90 || ang <= -90) ang += 180;   /* texto nunca de cabeça para baixo */
-    var mx = (l1[0] + l2[0]) / 2 + nx * 0.8 * k * sg, my = (l1[1] + l2[1]) / 2 + ny * 0.8 * k * sg;
+    /* texto nunca de cabeça para baixo e a vertical sempre de baixo para cima (a mesma regra da cota de anotação, angLegivel em js/bimanot.js) */
+    var ang = Math.atan2(uy, ux) * 180 / Math.PI; if (ang >= 89) ang -= 180; else if (ang < -91) ang += 180;
+    /* o texto do lado de CIMA da leitura (o "acima" do texto girado), nunca atravessando a linha de cota */
+    var ra = ang * Math.PI / 180, upx = Math.sin(ra), upy = -Math.cos(ra);
+    var mx = (l1[0] + l2[0]) / 2 + upx * 0.8 * k, my = (l1[1] + l2[1]) / 2 + upy * 0.8 * k;
     s += txt(mx, my, h, esc(fmtMedida(c.valor != null ? c.valor : L, e)), "d2-cota-tx", "middle", n4(ang), sF);
     /* data-cm: o id da cota no editor — a planta seleciona e apaga por ele (js/bimanot2dui.js) */
     return '<g class="d2-cota d2-cota-modelo"' + (c.id != null ? ' data-cm="' + esc(String(c.id)) + '"' : "") + ">" + s + "</g>";
@@ -818,7 +821,7 @@
           if (Lc < 5.5 * k) return;   /* a cota de papel não cabe nesta escala: não vira rabisco */
           var ux = dx / Lc, uy = dy / Lc, p1 = [c.a[0] + nx * off, c.a[1] + ny * off], p2 = [c.b[0] + nx * off, c.b[1] + ny * off];
           function ln(x1, y1, x2, y2) { return '<line x1="' + n4(x1) + '" y1="' + n4(y1) + '" x2="' + n4(x2) + '" y2="' + n4(y2) + '" stroke="' + (e.corCotas || "#1a1a1a") + '" stroke-width="' + pena.cota + '" ' + NS + "/>"; }
-          var ang = Math.atan2(uy, ux) * 180 / Math.PI; if (ang > 90 || ang <= -90) ang += 180;
+          var ang = Math.atan2(uy, ux) * 180 / Math.PI; if (ang >= 89) ang -= 180; else if (ang < -91) ang += 180;
           var mx = (p1[0] + p2[0]) / 2 + nx * 0.9 * k, my = (p1[1] + p2[1]) / 2 + ny * 0.9 * k;
           g += '<g class="d2-wf-cota">' + ln(c.a[0] + nx * (w.metade || 0.06) * 1.0, c.a[1] + ny * (w.metade || 0.06) * 1.0, p1[0] + nx * 1.2 * k, p1[1] + ny * 1.2 * k) +
             ln(c.b[0] + nx * (w.metade || 0.06) * 1.0, c.b[1] + ny * (w.metade || 0.06) * 1.0, p2[0] + nx * 1.2 * k, p2[1] + ny * 1.2 * k) +

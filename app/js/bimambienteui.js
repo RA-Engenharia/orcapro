@@ -566,7 +566,7 @@
       var G = this._G, ativa = null;
       try { ativa = G && G._bimVxEst ? G._bimVxEst().ativa : null; } catch (e) { ativa = null; }
       var Pd = global.Bim2D;
-      if (ativa && /^d2p-/.test(ativa) && Pd && Pd._cache[ativa] && Pd._cache[ativa].svg) {
+      if (ativa && Pd && (Pd.ehPlanta ? Pd.ehPlanta(ativa) : /^d2p-/.test(ativa)) && Pd._cache[ativa] && Pd._cache[ativa].svg) {
         var m = Math.max(1.5, (x1 - x0) * 0.4, (z1 - z0) * 0.4);
         Pd._aplicarVb(ativa, { x: x0 - m, y: z0 - m, w: x1 - x0 + 2 * m, h: z1 - z0 + 2 * m });
         return true;
@@ -695,7 +695,7 @@
     },
     /* planta 2D: com a ferramenta, o clique é o ponto; sem, o identificador seleciona */
     clique2d: function (id, ev, p) {
-      if (!this.ativo() || !/^d2p-/.test(String(id))) return false;
+      var P2a = global.Bim2D; if (!this.ativo() || !(P2a && P2a.ehPlanta ? P2a.ehPlanta(id) : /^d2p-/.test(String(id)))) return false;
       var f = this.ferramenta();
       if (f) {
         if (!p) return true;
@@ -710,7 +710,7 @@
     mover2d: function (id, ev, p) {
       var P = global.Bim2D, c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg) return;
       var f = this.ativo() ? this.ferramenta() : null;
-      if (!f || !/^d2p-/.test(String(id))) { if (c.el && c.el.hasAttribute("data-d2-amb-ferr")) { c.el.removeAttribute("data-d2-amb-ferr"); this._limparPrevia2d(c); } return; }
+      if (!f || !(P.ehPlanta ? P.ehPlanta(id) : /^d2p-/.test(String(id)))) { if (c.el && c.el.hasAttribute("data-d2-amb-ferr")) { c.el.removeAttribute("data-d2-amb-ferr"); this._limparPrevia2d(c); } return; }
       c.el.setAttribute("data-d2-amb-ferr", f);
       if (!p) return;
       var agora = Date.now(); if (agora - this._ultMov < 50) return; this._ultMov = agora;

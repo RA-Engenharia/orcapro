@@ -1625,7 +1625,10 @@
       ' transform="translate(' + n4(p[0]) + " " + n4(p[1]) + ")" + (rot ? " rotate(" + n4(rot) + ")" : "") + " scale(" + n4(sx * 1e3) / 1e3 + " " + n4(s * 1e3) / 1e3 + ')" class="' + cls + '">' + conteudo + "</text>";
   }
   function largTexto(s, h, t) { return String(s).length * h * 0.56 * (t && +t.fatorLargura > 0 ? +t.fatorLargura : 1); }
-  function angLegivel(v) { var a = Math.atan2(v[1], v[0]) * 180 / Math.PI; if (a > 90.001 || a <= -90) a += 180; if (a > 180) a -= 360; return a; }
+  /* TEXTO DA COTA LEGÍVEL (01/12/2026, Rogério: "tem cota para um lado, cota para o outro, cota em cima da linha"): a vertical lia de cima
+     para baixo OU de baixo para cima conforme 0,001° de diferença no traçado (a regra antiga tinha folga só de um lado). Agora a faixa é
+     [-91°, 89°): a vertical é SEMPRE -90° (lida de baixo para cima, da direita — NBR 10126) e o texto vai sempre para o lado de cima da leitura. */
+  function angLegivel(v) { var a = Math.atan2(v[1], v[0]) * 180 / Math.PI; if (a >= 89) a -= 180; else if (a < -91) a += 180; return a; }
   function fundoTexto(p, w, h, rot, ancora) {
     var x0 = ancora === "middle" ? -w / 2 : ancora === "end" ? -w : 0;
     return '<rect x="' + n4(x0 - h * 0.15) + '" y="' + n4(-h * 0.95) + '" width="' + n4(w + h * 0.3) + '" height="' + n4(h * 1.25) + '" class="a7-fundo" transform="translate(' + n4(p[0]) + " " + n4(p[1]) + ")" + (rot ? " rotate(" + n4(rot) + ")" : "") + '"/>';
