@@ -15520,12 +15520,15 @@
             /* FUNDO E GRADE (js/bimfundo.js): material de venda sai sem grade e com fundo branco ou preto; vale ao reabrir */
             { id: "vista-fundo", rotulo: "Fundo", tipo: "lista", valor: fundoAtual, opcoes: (window.BimFundo ? BimFundo.MODOS : []).map(function (m) { return { id: m.id, rotulo: m.rotulo }; }) },
             { id: "vista-grade", rotulo: "Mostrar grade", tipo: "sim-nao", valor: gradeAtual },
+            /* V/G NA VISTA 3D (js/bimvg3d.js; prévia do modelador): visível, meio-tom, cor e transparência por categoria, só nesta vista */
+            (window.BimModeloVista && BimModeloVista.ativo && BimModeloVista.ativo()) ? { id: "p6:vg3d", rotulo: "Visibilidade/Sobreposição de gráficos", tipo: "botao", rotuloBotao: "Editar…", leitura: !temModelo, motivo: "Abra um modelo primeiro", fn: function () { try { BimModeloVista.abrirVG(id); } catch (eVg) {} } } : null,
             /* DISCIPLINA DA VISTA (16/11/2026): a disciplina escolhida fica plena e selecionável; as outras, esmaecidas e sem clique (Coordenação = tudo) — a mesma da fita */
             { id: "vista-disc", rotulo: "Disciplina", tipo: "lista", valor: (window.BimFocoUI && BimFocoUI.discDaVista ? BimFocoUI.discDaVista(id, "3d") : "coordenacao") || "coordenacao",
               opcoes: (window.BimModeloVista ? Object.keys(BimModeloVista.DISCIPLINAS) : ["arquitetura", "coordenacao"]).map(function (k) { return { id: k, rotulo: window.BimModeloVista ? BimModeloVista.DISCIPLINAS[k] : k }; }) } ]
               /* NÍVEL DE DETALHE (js/biminstui.js): Baixo / Médio / Alto desta vista 3D — o mesmo menu da barra de baixo */
               .concat((function () { try { var pW = window.WoodFrameUI && WoodFrameUI.paramVista ? WoodFrameUI.paramVista() : null; return pW ? [pW] : []; } catch (eW) { return []; } })())
-              .concat((function () { try { var pN = window.BimInstUI && BimInstUI.paramNivel3d ? BimInstUI.paramNivel3d(id) : null; return pN ? [pN] : []; } catch (eN) { return []; } })()) },
+              .concat((function () { try { var pN = window.BimInstUI && BimInstUI.paramNivel3d ? BimInstUI.paramNivel3d(id) : null; return pN ? [pN] : []; } catch (eN) { return []; } })())
+              .filter(function (pq) { return !!pq; }) },   /* o V/G 3D só existe com a prévia do modelador (null sai) */
           { nome: "Extensões", params: [
             { id: "vista-caixa", rotulo: "Caixa de corte", tipo: "sim-nao", valor: caixa, leitura: !temModelo, motivo: "Abra um modelo primeiro" } ] }
         ].concat(

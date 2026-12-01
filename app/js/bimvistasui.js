@@ -140,6 +140,8 @@
     /* ============================================================ C3 — V/G completo */
     abrirVG: function (id) {
       var M = MV(), P = P2(), d = P ? P.def(id) : null, v = d ? M.vistaObj(id, d) : null, UIx = global.UI;
+      /* V/G NA VISTA 3D: a {3D} e as abas 3D têm o diálogo enxuto (visível, meio-tom, cor, transparência) */
+      if (!v && M && M.ehVista3d && M.ehVista3d(id) && !(P && P.ehVista2d && P.ehVista2d(id))) return this._vg3dDialogo(id);
       if (!v || !UIx || !UIx.modal) return false;
       var self = this, ef = M.efetivo(v, M.estado()), T = ef.travados || {};
       return this._vgDialogo({
@@ -159,6 +161,90 @@
         }
       });
     },
+    /* ============================================================ V/G NA VISTA 3D (js/bimvg3d.js)
+       Só o que vale no 3D: Visível, Meio-tom, Cor da superfície e Transparência (+ Redefinir por linha e Redefinir tudo). Pena, padrão de linha e
+       preenchimento do corte são do desenho 2D e não aparecem; filtros por conjunto também ficam no 2D. Grava na vista 3D por
+       BimModeloVista.definirVG3d: UMA op "vistaAjuste" (Ctrl+Z devolve) e leva à cena (BIM.vgVista3d). */
+    _vg3dNome: function (id) {
+      if (!id || id === "3d") return "{3D}";
+      try { var g = GG(), v = g && g._bimVxAchar ? g._bimVxAchar(id) : null; return (v && v.nome) || "{3D}"; } catch (e) { return "{3D}"; }
+    },
+    _vg3dDialogo: function (id) {
+      var M = MV(), UIx = global.UI, self = this; if (!M || !UIx || !UIx.modal) return false;
+      var D = M.dados(), todas = !!this._vgTodas3d, ef = M.vg3dEfetivo(id), vg = ef.vg, trav = ef.trav, nome = this._vg3dNome(id);
+      var info = { contagem: {} }; try { info = global.BIM && global.BIM.vgVista3dInfo ? global.BIM.vgVista3dInfo() : info; } catch (e) { /* sem a cena: lista só as com sobreposição */ }
+      var cont = obj(info.contagem), cats = obj(D.estilos.categorias);
+      var ids = Object.keys(cats).filter(function (k) { return todas || cont[k] || vg[k]; }).sort(function (a, b) {
+        return ((cont[b] || 0) > 0) - ((cont[a] || 0) > 0) || txt(cats[a].nome).localeCompare(txt(cats[b].nome), "pt-BR");
+      });
+      var dis = trav ? " disabled" : "";
+      var linhas = ids.map(function (k) {
+        var ov = obj(vg[k]), a = 'data-vg-cat="' + k + '"', nPecas = cont[k] || 0;
+        return '<tr data-vg-linha="' + k + '"><td>' + esc(cats[k].nome) + (nPecas ? ' <span class="muted">(' + nPecas + (nPecas === 1 ? " peça" : " peças") + ")</span>" : ' <span class="muted">(sem peça)</span>') + "</td>" +
+          '<td style="text-align:center"><input type="checkbox" ' + a + ' data-vg="visivel"' + (ov.visivel !== false ? " checked" : "") + dis + "></td>" +
+          '<td style="text-align:center"><input type="checkbox" ' + a + ' data-vg="meioTom"' + (ov.meioTom ? " checked" : "") + dis + "></td>" +
+          '<td><input type="color" ' + a + ' data-vg="cor" value="' + corHex(ov.cor, "#808080") + '"' + (ov.cor ? "" : ' data-vazio="1"') + dis + ' title="Sem escolher, a categoria fica com a cor do modelo"></td>' +
+          '<td><input type="number" ' + a + ' data-vg="transp" min="0" max="100" step="5" style="width:56px" value="' + (ov.transp || 0) + '"' + dis + "> %</td>" +
+          '<td><button type="button" class="btn btn-sm" data-vg-redef="' + k + '"' + dis + ' title="Voltar ao material do modelo nesta categoria">Redefinir</button></td></tr>';
+      }).join("");
+      var h = '<p class="muted" style="margin:0 0 6px">Vale <b>só para esta vista</b> (' + esc(nome) + "). No 3D valem <b>visibilidade, cor, meio-tom e transparência</b>; pena, padrão de linha e preenchimento do corte são do desenho 2D. " +
+        "Aqui o V/G <b>vence</b> as cores por categoria; “Redefinir” volta ao material do modelo. A exportação (arquivo da RA, planta, corte) sai sem a sobreposição." +
+        (trav ? " <b>Controlado pelo modelo de vista “" + esc(trav) + "”</b>: tire o modelo para mudar só aqui." : "") + "</p>" +
+        '<div style="max-height:48vh;overflow:auto"><table class="tbl" data-vg-tabela="categorias" data-vg3d="1" style="width:100%;font-size:12px"><thead><tr><th>Categoria do modelo</th><th>Visível</th><th>Meio-tom</th><th>Cor da superfície</th><th>Transparência</th><th></th></tr></thead><tbody>' +
+        (linhas || '<tr><td colspan="6" class="muted">Nenhuma categoria com peça nesta vista. Marque “Mostrar todas as categorias”.</td></tr>') + "</tbody></table></div>" +
+        '<div style="display:flex;gap:12px;align-items:center;margin:6px 0 4px"><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" data-vg-todas' + (todas ? " checked" : "") + "> Mostrar todas as categorias (" + Object.keys(cats).length + ')</label>' +
+        '<button type="button" class="btn btn-sm" data-vg-redef-tudo' + dis + ">Redefinir tudo</button></div>" +
+        '<p class="muted" style="margin:4px 0 0;font-size:11px">Filtros por conjunto de seleção valem nas vistas 2D (planta, corte, elevação).</p>';
+      UIx.modal("Visibilidade/Sobreposição de gráficos — " + esc(nome), h, [
+        { texto: "Cancelar", classe: "ghost", onClick: function () { UIx.fecharModal(); } },
+        { texto: "Aplicar", classe: "primary", onClick: function () {
+          var res = trav ? null : self._vg3dLer(raizModal(), vg);
+          UIx.fecharModal();
+          if (res) { M.definirVG3d(id, res); status("V/G da vista " + nome + " aplicado."); }
+        } }
+      ]);
+      var box = raizModal();
+      [].forEach.call(box.querySelectorAll('input[type="color"][data-vazio]'), function (c) { c.addEventListener("input", function () { c.removeAttribute("data-vazio"); }); c.addEventListener("change", function () { c.removeAttribute("data-vazio"); }); });
+      function redef(k) {
+        var tr = box.querySelector('[data-vg-linha="' + k + '"]'); if (!tr) return;
+        [].forEach.call(tr.querySelectorAll("[data-vg]"), function (el) {
+          var q = el.getAttribute("data-vg");
+          if (q === "visivel") el.checked = true; else if (q === "meioTom") el.checked = false;
+          else if (q === "transp") el.value = 0; else if (q === "cor") { el.value = "#808080"; el.setAttribute("data-vazio", "1"); }
+        });
+      }
+      [].forEach.call(box.querySelectorAll("[data-vg-redef]"), function (b) { b.onclick = function () { redef(b.getAttribute("data-vg-redef")); }; });
+      var rt = box.querySelector("[data-vg-redef-tudo]"); if (rt) rt.onclick = function () { [].forEach.call(box.querySelectorAll("[data-vg-redef]"), function (b) { redef(b.getAttribute("data-vg-redef")); }); };
+      var tg = box.querySelector("[data-vg-todas]");
+      if (tg) tg.onchange = function () { self._vgTodas3d = this.checked; UIx.fecharModal(); self._vg3dDialogo(id); };
+      return true;
+    },
+    /* lê o diálogo → o V/G da vista 3D. As categorias que não estavam desenhadas ficam como estavam. */
+    _vg3dLer: function (box, atual) {
+      var vg = JSON.parse(JSON.stringify(obj(atual))), rows = {};
+      [].forEach.call(box.querySelectorAll("[data-vg-cat]"), function (el) {
+        var c = el.getAttribute("data-vg-cat"), k = el.getAttribute("data-vg"), o = rows[c] || (rows[c] = {});
+        o[k] = el.type === "checkbox" ? el.checked : (el.type === "color" ? (el.hasAttribute("data-vazio") ? "" : el.value) : el.value);
+      });
+      Object.keys(rows).forEach(function (c) {
+        var o = rows[c], ov = {};
+        if (o.visivel === false) ov.visivel = false;
+        if (o.meioTom === true) ov.meioTom = true;
+        if (o.cor) ov.cor = o.cor;
+        if (+o.transp > 0) ov.transp = Math.min(100, Math.round(+o.transp));
+        var V3x = global.BimVG3D, n = V3x ? V3x.normOv(ov) : null;
+        if (n) vg[c] = n; else delete vg[c];
+      });
+      return vg;
+    },
+    /* o modelo entrou/mudou (bim:modelos): a {3D} volta ao V/G que a obra guardou */
+    _ligar3d: function () {
+      var self = this;
+      if (this._ev3d || typeof window === "undefined" || !window.addEventListener) return;
+      this._ev3d = function () { try { if (ativo()) MV().reaplicar3d(); } catch (e) { /* o V/G é só gráfico: nunca derruba o abrir do modelo */ } };
+      window.addEventListener("bim:modelos", this._ev3d);
+    },
+
     /* o diálogo de V/G sobre um ALVO qualquer (a vista ou os valores de um modelo de vista) */
     _vgDialogo: function (cfg) {
       var M = MV(), UIx = global.UI, self = this, D = M.dados(), todas = !!this._vgTodas;
@@ -708,10 +794,10 @@
     },
 
     /* ============================================================ registro (liga F2 e a barra) */
-    registrar: function () { this._ligarF2(); return true; }
+    registrar: function () { this._ligarF2(); this._ligar3d(); return true; }
   };
 
   global.BimVistasUI = BimVistasUI;
-  if (typeof document !== "undefined") { try { BimVistasUI._ligarF2(); } catch (e) {} }
+  if (typeof document !== "undefined") { try { BimVistasUI._ligarF2(); BimVistasUI._ligar3d(); } catch (e) {} }
   if (typeof module !== "undefined" && module.exports) module.exports = BimVistasUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1347,8 +1347,8 @@
       outros.push({ id: "pdf-camadas-escolher", rotulo: "Camadas do PDF", tipo: "botao", rotuloBotao: "Escolher camadas…", fn: function () { self.dialogoPdfCamadas(id); } });
       outros.push({ id: "duplicar", rotulo: "Duplicar esta folha", tipo: "botao", rotuloBotao: "Duplicar folha", fn: function () { self.duplicarFolha(id); } });
       outros.push({ id: "excluir", rotulo: "Excluir esta folha", tipo: "botao", rotuloBotao: "Excluir folha…", fn: function () { self.excluirFolha(id); } });
-      outros.push({ id: "dxf", rotulo: "DXF desta folha", tipo: "botao", rotuloBotao: "Exportar DXF", fn: function () { self.exportarDxf(id); } });
-      outros.push({ id: "cad", rotulo: "CAD único do conjunto", tipo: "botao", rotuloBotao: "Arquivo CAD único", fn: function () { self.exportarCad(id); } });
+      outros.push({ id: "dxf", rotulo: "DXF desta folha", tipo: "botao", rotuloBotao: "Exportar DXF", fn: function () { self.exportarDxfComImagens(id); } });
+      outros.push({ id: "cad", rotulo: "CAD único do conjunto", tipo: "botao", rotuloBotao: "Arquivo CAD único", fn: function () { self.exportarCadComImagens(id); } });
       if (arr(a.folha.blocos).some(function (b) { return b.tipo === "viewport" && /^d3:/.test(b.vistaId); })) outros.push({ id: "atualizar3d", rotulo: "Vista 3D", tipo: "botao", rotuloBotao: "Atualizar vista 3D", fn: function () { self.atualizar3d(id); } });
       outros.push({ id: "atualizar", rotulo: "Modelo mudou?", tipo: "botao", rotuloBotao: "Atualizar vistas", fn: function () { self._desenhos = {}; self.pintar(id); } });
       return {
@@ -1628,6 +1628,53 @@
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       } catch (e) {}
     },
+    /* IMAGEM/LOGO NO DXF (30/11/2026): o DXF não embute raster, então a imagem da folha e o logo do carimbo são VETORIZADOS em SOLIDs (js/dxfraster.js).
+       Decodificar pixels exige navegador (Image + canvas, assíncrono) e o motor do DXF é síncrono: aqui se prepara ANTES (cache por conteúdo) e a exportação síncrona só lê o cache.
+       Sem o cache (Node, falha de carga), o DXF sai como antes: contorno, "[LOGO]" e o aviso — nunca derruba a exportação. */
+    _rasterImg: {}, _rasterLogos: {}, _rasterPorUrl: {},
+    _rasterDe: function (url) {
+      var DR = global.DxfRaster; if (!DR || !url || typeof url !== "string") return Promise.resolve(null);
+      var k = url.length + ":" + url.slice(0, 40) + ":" + url.slice(-40), c = this._rasterPorUrl;
+      if (!c[k]) c[k] = Promise.resolve(DR.deDataUrl(url))["catch"](function () { return null; });
+      return c[k];
+    },
+    /* as imagens da folha (blocos "imagem") e os logos do carimbo das folhas dadas → _rasterImg[chave] e _rasterLogos[pr.id]. → Promise<true> (nunca rejeita) */
+    _prepararRasters: function (pr, folhas) {
+      var self = this, itens = arr(folhas).map(function (f) { return { folha: f }; }), imgs = [], c = (pr && pr.carimbo) || {}, ext = this._imagensExternas || {};
+      arr(folhas).forEach(function (f) { arr(f.blocos).forEach(function (b) { if (b.tipo === "desenho" && b.forma === "imagem" && b.chave && imgs.indexOf(b.chave) < 0) imgs.push(b.chave); }); });
+      return Promise.resolve(this._garantirImagens(itens)).then(function () {
+        /* os logos do carimbo: os da prancha primeiro (memória ou IndexedDB), senão o logo da conta — a mesma ordem do PDF (js/pranchaui.js) */
+        var chavesLogo = arr(c.logos), buscas = chavesLogo.map(function (ch) {
+          var u = ext[ch] || self._imgFolha[ch]; if (u) return Promise.resolve(u);
+          try { return global.Idb ? Promise.resolve(global.Idb.get(ch)).then(function (v) { return typeof v === "string" ? v : null; }, function () { return null; }) : Promise.resolve(null); } catch (e) { return Promise.resolve(null); }
+        });
+        return Promise.all(buscas).then(function (urls) {
+          urls = urls.filter(function (u) { return !!u; });
+          if (!urls.length) { try { var lg = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; if (lg) urls = [lg]; } catch (e) {} }
+          return Promise.all(urls.map(function (u) { return self._rasterDe(u); }));
+        });
+      }).then(function (lr) {
+        if (pr && pr.id != null) self._rasterLogos[pr.id] = lr;
+        return Promise.all(imgs.map(function (k) { return self._rasterDe(self._imgFolha[k]).then(function (r) { if (r && r.ok) self._rasterImg[k] = r; else delete self._rasterImg[k]; }); }));
+      }).then(function () { return true; }, function () { return true; });
+    },
+    /* o que o escritor do DXF recebe (síncrono, do cache) */
+    _optsRaster: function (pr) {
+      var lr = (pr && pr.id != null && this._rasterLogos[pr.id]) || [];
+      return { rasters: this._rasterImg, logoRasters: lr.map(function (r) { return r && r.ok ? r : null; }) };
+    },
+    /* as exportações da tela: preparam as imagens e depois chamam a versão síncrona (que segue existindo, sem imagem, para quem a chama direto) */
+    _comRasters: function (id, fn) {
+      var self = this, g = this.G(), st = g && g._bimVxEst && g._bimVxEst(), a = null;
+      id = id || (st && st.ativa);   /* ⚠ a aba ativa é resolvida ANTES da espera: se a pessoa trocar de aba enquanto as imagens carregam, exporta a que ela mandou */
+      try { a = this.achar(id); } catch (e) { a = null; }
+      var run = function () { return fn.call(self, id); };
+      if (!a || !a.pr) return Promise.resolve(run());
+      return this._prepararRasters(a.pr, a.pr.folhas).then(run, run);
+    },
+    exportarDxfComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarDxf(idr); }); },
+    exportarCadComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarCad(idr); }); },
+    exportarDwgComImagens: function (id) { var self = this; return this._comRasters(id, function (idr) { return self.exportarDwg(idr); }); },
     /* DXF da aba ativa: folha → a folha em mm; planta/corte → a vista 1:1 em metros */
     exportarDxf: function (id) {
       var X = global.BimDxf; if (!X) { toast("O módulo de DXF não carregou.", "erro"); return null; }
@@ -1640,7 +1687,7 @@
           var vps = {}, self = this;
           a.folha.blocos.forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz && dz.tipo !== "3d") vps[self.chaveVp(b)] = { dados: dz.dados, estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg }; } });
           var logoConta = null; try { logoConta = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (eL) {}
-          var doc = X.daFolha(a.pr, a.folha, a.geo, vps, { projeto: this.projeto(), empresa: this.empresaDados(), logo: !!logoConta });
+          var ro = this._optsRaster ? this._optsRaster(a.pr) : {}, doc = X.daFolha(a.pr, a.folha, a.geo, vps, { projeto: this.projeto(), empresa: this.empresaDados(), logo: !!logoConta, rasters: ro.rasters, logoRasters: ro.logoRasters });
           var nome = PR().nomeArquivo(a.pr, a.folha, this.projeto(), "dxf");
           this._baixar(nome, X.escrever(doc));
           toast("DXF da folha: " + nome + " (" + doc.ordem.length + " camadas, papel " + a.geo.papel.w + " × " + a.geo.papel.h + " mm)." + (doc.avisos.length ? " " + doc.avisos.join("; ") + "." : ""), doc.avisos.length ? "aviso" : "ok");
@@ -1700,7 +1747,7 @@
             var vps = {}; arr(f.blocos).forEach(function (b) { if (b.tipo === "viewport") { var dz = self.desenhoVp(b); if (dz && dz.tipo !== "3d") vps[self.chaveVp(b)] = { dados: dz.dados, estilo: dz.estilo, vb: dz.vb, svgSemTitulo: dz.svg }; } });
             return { folha: f, vps: vps, nome: PR().numeroFolha(pr, f), geo: PR().geometriaDe(pr, f) };
           });
-          var nc = nomesDe(misto ? " - folhas" : ""), mk = function (lista, dxfNome, dwgNome) { return BC.paraCadFolhas({ pr: pr, geo: a.geo, projeto: self.projeto(), empresa: self.empresaDados(), logo: !!logoConta, folhas: lista }, { disciplina: opc.disciplina || "geral", dxfNome: dxfNome, dwgNome: dwgNome }); };
+          var ro = self._optsRaster ? self._optsRaster(pr) : {}, nc = nomesDe(misto ? " - folhas" : ""), mk = function (lista, dxfNome, dwgNome) { return BC.paraCadFolhas({ pr: pr, geo: a.geo, projeto: self.projeto(), empresa: self.empresaDados(), logo: !!logoConta, rasters: ro.rasters, logoRasters: ro.logoRasters, folhas: lista }, { disciplina: opc.disciplina || "geral", dxfNome: dxfNome, dwgNome: dwgNome }); };
           saidas.push({ o: mk(folhas, nc.dxf, nc.dwg), base: nc.base, rotulo: "folhas do BIM", partes: function (i0, i1, nome) { return mk(folhas.slice(i0, i1), nome + ".dxf", nome + ".dwg"); } });
         }
       } catch (e) { toast("Não consegui montar o arquivo CAD: " + (e && e.message || e), "erro"); return null; }
@@ -1729,7 +1776,7 @@
     exportarDwgAntigo: function () {
       var X = global.BimDxf, m = X && X.DWG ? X.DWG.motivo : "Use o DXF.";
       global.UI.modal("DWG", '<p style="font-size:13px;line-height:1.5">' + esc(m) + '</p><p class="muted" style="font-size:12px">No AutoCAD: abra o DXF e use Salvar como → DWG. As camadas, as espessuras e as cotas vão junto.</p>',
-        [{ texto: "Exportar DXF", classe: "primary", onClick: function () { global.UI.fecharModal(); BimFolhaUI.exportarDxf(); } }, { texto: "Fechar", onClick: function () { global.UI.fecharModal(); } }]);
+        [{ texto: "Exportar DXF", classe: "primary", onClick: function () { global.UI.fecharModal(); BimFolhaUI.exportarDxfComImagens(); } }, { texto: "Fechar", onClick: function () { global.UI.fecharModal(); } }]);
       return false;
     },
     /* PDF em lote: as folhas escolhidas num documento só, cada uma no papel dela
@@ -2159,6 +2206,16 @@
       return ok;
     },
     /* depois do Gerar: o CAD único (e/ou o DWG) do conjunto recém-gerado, da mesma geração */
+    /* depois do Gerar, COM as imagens: aquece o cache dos rasters (logo do carimbo e imagens das folhas) antes de montar o CAD/DWG; falhou a etapa, o CAD sai igual (sem o logo vetorizado). → Promise */
+    cadDoGerarComImagens: function (regId, q, disc) {
+      var self = this, run = function () { return self.cadDoGerar(regId, q, disc); }, a = null;
+      try {
+        var reg = this.registros().filter(function (r) { return String(r.id) === String(regId); })[0];
+        if (reg && reg.folhas && reg.folhas.length) { var f0 = PR().normalizar(reg).folhas[0]; a = this.achar(this.idFolha(reg.id, f0.id)); }
+      } catch (e) { a = null; }
+      if (!a || !a.pr || !this._prepararRasters) return Promise.resolve(run());
+      return Promise.resolve(this._prepararRasters(a.pr, a.pr.folhas)).then(run, run);
+    },
     cadDoGerar: function (regId, q, disc) {
       var reg = this.registros().filter(function (r) { return String(r.id) === String(regId); })[0]; if (!reg || !reg.folhas || !reg.folhas.length) return null;
       var f0 = PR().normalizar(reg).folhas[0], c = this.cadDoRegistro(this.idFolha(reg.id, f0.id), { disciplina: disc === "todas" ? "geral" : disc }); if (!c || !c.o || !global.BimCadUI) return null;
@@ -2199,7 +2256,7 @@
           if (!ids.length && !ids3.length) { toast("Marque ao menos uma vista.", "aviso"); return; }
           var rg = self.gerar({ formato: fm, vistas: ids.concat(ids3), disciplina: dsel === "todas" ? "" : dsel });
           if (rg && rg.so3d) return;
-          if (rg && rg.ok && (qCad.cad || qCad.dwg)) self.cadDoGerar(rg.id, qCad, dsel);
+          if (rg && rg.ok && (qCad.cad || qCad.dwg)) self.cadDoGerarComImagens(rg.id, qCad, dsel);
         } },
         { texto: "Cancelar", onClick: function () { global.UI.fecharModal(); } }]));
       try { if (global.BimCadUI) global.BimCadUI.ligar(document, "pvg"); } catch (eC) { /* sem a sonda do DWG */ }
@@ -2330,9 +2387,9 @@
       reg["tabela-cobertura"] = function () { self.mostrarLista("cobertura"); return true; };
       reg["tabela-construcao"] = function () { self.mostrarLista("construcao"); return true; };
       reg["tabela-esquadrias"] = function () { self.mostrarLista("esquadrias"); return true; };
-      reg["exportar-dxf"] = function () { return !!self.exportarDxf(); };
-      reg["exportar-cad"] = function () { return !!self.exportarCad(); };
-      reg["exportar-dwg"] = function () { self.exportarDwg(); return true; };
+      reg["exportar-dxf"] = function () { self.exportarDxfComImagens(); return true; };
+      reg["exportar-cad"] = function () { self.exportarCadComImagens(); return true; };
+      reg["exportar-dwg"] = function () { self.exportarDwgComImagens(); return true; };
       reg["pdf-lote"] = function () { return !!self.pdfLote(); };
       return true;
     },

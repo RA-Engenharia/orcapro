@@ -76,13 +76,15 @@
   }
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2); }
   /* pens: [{ aci (1..255), rgb: [r,g,b], lw (centésimos) }]; o resto: preto, espessura do objeto */
+  /* ACI sem pena na FAIXA DO LOGO (js/dxfraster.js faixaLogo): imprime na cor da própria ACI em vez de preto, para o logo vetorizado sair colorido; fora da faixa, preto como sempre */
+  function faixaLogo(aci) { var D = global.DxfRaster; return !!(D && D.faixaLogo && D.faixaLogo(aci)); }
   function ctbTexto(pens, descricao) {
     var por = {}; (pens || []).forEach(function (p) { por[p.aci] = p; });
     var L = ['description="' + ascii(descricao), "aci_table_available=TRUE", "scale_factor=1.0", "apply_factor=FALSE", "custom_lineweight_display_units=0", "aci_table{"], i;
     for (i = 0; i < 255; i++) L.push(" " + i + '="Color_' + (i + 1));
     L.push("}"); L.push("plot_style{");
     for (i = 0; i < 255; i++) {
-      var p = por[i + 1], c = p ? p.rgb : [0, 0, 0], cor = ((0xC3 << 24) | (c[0] << 16) | (c[1] << 8) | c[2]) | 0;
+      var p = por[i + 1], c = p ? p.rgb : (faixaLogo(i + 1) ? aciRgb(i + 1) : [0, 0, 0]), cor = ((0xC3 << 24) | (c[0] << 16) | (c[1] << 8) | c[2]) | 0;
       L.push(" " + i + "{", '  name="Color_' + (i + 1), '  localized_name="Color_' + (i + 1), '  description="', "  color=" + cor, "  mode_color=" + cor, "  color_policy=5",
         "  physical_pen_number=0", "  virtual_pen_number=0", "  screen=100", "  linepattern_size=0.5", "  linetype=31", "  adaptive_linetype=TRUE",
         "  lineweight=" + (p ? ctbIndice(p.lw) : 0), "  fill_style=73", "  end_style=4", "  join_style=5", " }");

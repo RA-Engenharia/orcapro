@@ -1765,7 +1765,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      não está "oculta pela pessoa": acende no focoSem (planta/corte/folha/exportação decidem pela disciplina da PRÓPRIA vista) e conta como visível */
   function focoFundo(m) { return !!(m && m.userData && (m.userData._focoOc === 2 || m.userData._focoOc === 3)); }
   function focoSuspender() {
-    if (!FOCO || !FOCO.on) return function () {};
+    /* V/G DO 3D: o que a sobreposição escondeu também volta durante a conta — planta, corte, folha, exportação e o arquivo da RA saem do MODELO,
+       a sobreposição é só um jeito de VER a vista 3D (a cor sai por matBaseSemFoco, em pecasVisiveis0) */
+    var voltaVg = vgSuspender();
+    if (!FOCO || !FOCO.on) return voltaVg;
     var acesas = [], gh = FOCO.gh, gv = gh ? gh.grupo.visible : null;
     todasMalhas(function (m) { if (focoFundo(m) && m.visible === false) { m.visible = true; acesas.push(m); } });
     if (gh) gh.grupo.visible = false;
@@ -1774,6 +1777,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       S._focoSuspenso = Math.max(0, (S._focoSuspenso || 1) - 1);
       for (var i = 0; i < acesas.length; i++) if (focoFundo(acesas[i])) acesas[i].visible = false;
       if (gh && FOCO.gh === gh) gh.grupo.visible = gv;
+      voltaVg();
     };
   }
   function focoSem(fn) { var volta = focoSuspender(); try { return fn(); } finally { volta(); } }
@@ -2981,6 +2985,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function existeNaVista(m, est) {
     if (ehFuturo4d(m) || ehRemovidoEd(m)) return false;   /* peça que ainda não existe (4D) ou foi apagada no editor */
     if (est.catOc) { var kOc = catDeMalha(m); if (kOc && est.catOc[kOc]) return false; }   /* CORES POR CATEGORIA: a categoria que ESTA vista escondeu */
+    if (est.vgSpec) { var kVg = vgChaveMesh(m), sVg = kVg ? est.vgSpec[kVg] : null; if (sVg && sVg.visivel === false) return false; }   /* V/G: a categoria que o V/G DESTA vista escondeu */
     var u = uidDe(m);
     if (est.isolados) return !!est.isolados[u];
     if (est.ocultos) return !est.ocultos[u];
@@ -2988,6 +2993,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   function corNaVista(m, est) {
     var u = uidDe(m), c = est.cores[u] || (est.catOn ? catCorLinear(m) : null) || _corDoMaterial(m.userData.matOrig || m.material);   /* a cor de ponto de vista manda; depois a da categoria (SÓ se esta vista pediu); senão a do material de origem */
+    if (est.vgSpec && !est.cores[u]) c = vgCorVista(m, est.vgSpec, c);   /* V/G DESTA vista: cor, meio-tom e transparência por cima (a cor de ponto de vista é realce explícito e manda) */
     var a = c[3] == null ? 1 : c[3];
     if (est.rx && !est.rx[u]) a = 0.1;   /* raio-X: o resto vira fantasma (o 0,1 do ghostMat) */
     return [c[0], c[1], c[2], a];
@@ -3104,7 +3110,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (q !== (m.visible !== false)) { t.vis.push([m, m.visible]); m.visible = q; }
         if (q && !_ehRealce(m.material)) {
           var u = uidDe(m);
-          if (est.cores[u] || est.rx || est.catOn || catCor.on) { t.mats.push([m, m.material]); m.material = matCorVista(corNaVista(m, est)); }
+          if (est.cores[u] || est.rx || est.catOn || catCor.on || est.vgSpec || VG3.on) { t.mats.push([m, m.material]); m.material = matCorVista(corNaVista(m, est)); }
         }
       });
     });
@@ -13087,7 +13093,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (!pa || pa.isInterleavedBufferAttribute || pa.count < 3) return;
       var mat = Array.isArray(o.material) ? o.material[0] : o.material;
       /* o FOCO é um jeito de VER: o arquivo sai com a aparência-base, sem o cinza do fundo, o destaque de cor do sistema nem a transparência por categoria */
-      if (FOCO && FOCO.on && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = mBase; } catch (_) {} }
+      /* V/G do 3D: a mesma regra — o arquivo sai com a aparência-base, sem a cor, o meio-tom nem a transparência da sobreposição da vista */
+      if (((FOCO && FOCO.on) || VG3.on) && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = mBase; } catch (_) {} }
       if (!mat || mat.visible === false || mat.colorWrite === false) return;
       var cor = (o.userData && o.userData.matOrig && o.userData.matOrig.color && o.material === selMat) ? o.userData.matOrig : mat; // peça SELECIONADA vai com a cor dela, não o verde da seleção
       var op = mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1;
@@ -16168,7 +16175,16 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     edit.ops = BimEdit.sanear(ops); if (rmig.mudou) edit.redo = [];
     var mx = 0;
     /* as ops de DENTRO dos lotes também (a escada e os guarda-corpos dela): senão o próximo id repetiria um deles */
-    edit.ops.concat(BimEdit.achatar(edit.ops)).forEach(function (o) { var m2 = /^[eaf](\d+)$/.exec(String(o.id || '')); if (m2) mx = Math.max(mx, parseInt(m2[1], 10)); });
+    /* REVISÃO 1.2.486 (01/12/2026): os ids das CÓPIAS (copiar/matriz/espelhar guardam o id novo em `novos`/`novo`, não em `id`) também
+       contam — antes, copiar paredes (e21…e25), reabrir e fazer uma Cota alinhada dava à cota o id e21 de uma parede, e apagar a cota
+       na planta apagava a parede. Varre `novos`/`novo` (mapas e listas, até 4 níveis; chaves e valores): contar a mais não faz mal, repetir id faz. */
+    var maxIdEm = function (v, prof) {
+      if (typeof v === 'string') { var m3 = /^[eaf](\d+)$/.exec(v); if (m3) mx = Math.max(mx, parseInt(m3[1], 10)); return; }
+      if (!v || typeof v !== 'object' || prof > 4) return;
+      if (Array.isArray(v)) { for (var i3 = 0; i3 < v.length; i3++) maxIdEm(v[i3], prof + 1); return; }
+      for (var k3 in v) if (Object.prototype.hasOwnProperty.call(v, k3)) { maxIdEm(v[k3], prof + 1); if (k3.length < 12) { var mk = /^[eaf](\d+)$/.exec(k3); if (mk) mx = Math.max(mx, parseInt(mk[1], 10)); } }
+    };
+    edit.ops.concat(BimEdit.achatar(edit.ops)).forEach(function (o) { var m2 = /^[eaf](\d+)$/.exec(String(o.id || '')); if (m2) mx = Math.max(mx, parseInt(m2[1], 10)); if (o && (o.novos || o.novo)) { maxIdEm(o.novos, 0); maxIdEm(o.novo, 0); } });
     edit.seq = mx;
     // replay NÃO re-dispara onEdicao (gravaria de volta o que acabou de ser lido)
     edit._replay = true;
@@ -19066,6 +19082,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * ehRemovidoEd — a mesma composição de todo escritor de visibilidade).
    * ===================================================================== */
   var catCor = { on: false, ocultas: {}, porUid: {}, mats: {}, cx: null, esc: [], nOc: 0 };
+  /* V/G NA VISTA 3D (js/bimvg3d.js, 02/12/2026): a sobreposição de gráficos por categoria do V/G (OST_*) — visível, meio-tom, cor, transparência.
+     `spec` = a da {3D} principal (a cena é UMA); cada aba 3D guarda a sua em `v.vgCfg` e desenha por estado próprio (como a cor por categoria).
+     Mais abaixo, em "V/G NA VISTA 3D", está a aplicação; aqui só o estado, porque matBase (declarado antes) o lê. */
+  var VG3 = { on: false, spec: null, sig: '', porUid: {}, mats: {}, esc: [], nOc: 0, estRef: null, ms: 0, n: 0 };
   /* ---------------------------------------------------------------
    * VISTA INSTALAÇÕES (QUALIDADE VISUAL 2, 17/10/2026). Pedido: "a água fria na parede fica invisível (parede
    * opaca)". Como a vista de disciplina hidráulica de um software BIM: parede, piso, laje, viga, pilar, cobertura,
@@ -19237,15 +19257,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var cfg = v.catCfg || null, quer = !!(cfg && cfg.on), oc = (cfg && cfg.ocultas) || {};
     var sigOc = Object.keys(oc).filter(function (k) { return oc[k]; }).sort().join(',');
     var sigCena = catCor.on ? Object.keys(catCor.ocultas).filter(function (k) { return catCor.ocultas[k]; }).sort().join(',') : '';
-    var precisa = quer !== !!catCor.on || sigOc !== sigCena;
+    /* V/G (js/bimvg3d.js): a aba que quer o V/G diferente do da cena (o da {3D} principal) ganha estado próprio — a cena é uma só */
+    var sigVgV = v.vgCfg ? v.vgCfg.sig : '', sigVgC = VG3.sig || '';
+    var precisa = quer !== !!catCor.on || sigOc !== sigCena || sigVgV !== sigVgC;
     var est = v.est;
     if (!est) {
       if (!precisa) return;
       est = v.est = { isolados: null, ocultos: null, cores: {}, rx: null, ver: ++_estSeq, catAuto: true }; v.cache = {};
     } else if (!precisa && est.catAuto) { v.est = null; v.cache = {}; return; }
-    var sig = (quer ? 1 : 0) + '|' + sigOc + '|' + (catCor.on ? 1 : 0) + '|' + catCor.palVer;
+    var sig = (quer ? 1 : 0) + '|' + sigOc + '|' + (catCor.on ? 1 : 0) + '|' + catCor.palVer + '|' + sigVgV + '|' + sigVgC;
     if (est.catSig === sig) return;
-    est.catSig = sig; est.catOn = quer; est.catOc = sigOc ? oc : null; est.ver = ++_estSeq;
+    est.catSig = sig; est.catOn = quer; est.catOc = sigOc ? oc : null; est.vgSpec = v.vgCfg ? v.vgCfg.spec : null; est.ver = ++_estSeq;
   }
   S._catVista = function (id, on, ocultas) {
     var v = S.vistas[id]; if (!v) return false;
@@ -19322,10 +19344,160 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   };
   /* modelo novo/refeito (editor, IFC que entra): a cor e o que está escondido valem para ele também */
   S._reaplicarCoresCat = function () {
-    catCor.porUid = {}; catCor.cx = null;
+    catCor.porUid = {}; catCor.cx = null; VG3.porUid = {};
+    if (VG3.on) { try { vgRefazer(); } catch (_) {} }   /* V/G: o modelo refeito ganha de novo a sobreposição e o que ela esconde */
     if (catCor.on) { catRepintarBase(); catAplicarOcultas(); }
     else if (instVista.on) S.modelos.forEach(function (mo) { refreshModelo(mo); });   /* VISTA INSTALAÇÕES: o modelo refeito também vira fundo */
     try { window.dispatchEvent(new CustomEvent('bim:modelos', { detail: { cores: catCor.on } })); } catch (_) {}
+  };
+
+  /* =====================================================================
+   * V/G NA VISTA 3D (02/12/2026) — Visibilidade/Sobreposição de gráficos por categoria também na {3D} e nas abas 3D.
+   * O motor puro é o js/bimvg3d.js (categoria do V/G de uma peça, tabela de equivalência com o classificador do 3D, cor/meio-tom/opacidade
+   * finais); o estado e o Ctrl+Z moram no js/bimmodelovista.js (estado.vg3d, op "vistaAjuste"); a tela, no js/bimvistasui.js. Aqui só se APLICA:
+   *   · COR / MEIO-TOM / TRANSPARÊNCIA entram pela aparência-base (matBase → vgAplicarMat), como a cor por categoria e a por sistema: sobrevive ao
+   *     refreshModelo, vale no modelo mesclado e no imersivo. O material novo é um CLONE em cache por (material de base × especificação) —
+   *     nunca se muda o material compartilhado — e guarda o de base em `_vgBase` (propriedade NÃO enumerável: o clone do three e o JSON não a levam).
+   *     Redefinir/desfazer/trocar de V/G devolve EXATAMENTE o `matBase` de antes: o material original nunca foi tocado.
+   *   · VISÍVEL=falso é `visible = false` marcado em `userData._vgOc` e reafirmado a cada quadro (isolar/"restaurar tudo"/4D escrevem `visible`
+   *     por cima; a mesma regra da categoria escondida da cor por categoria).
+   *   · A ABA 3D com V/G diferente do da cena ganha ESTADO PRÓPRIO (catAjustarVista): a visibilidade entra em existeNaVista e a cor/alfa em
+   *     corNaVista (buffer de cor do mesclado) — sem tocar a cena.
+   *   · PRECEDÊNCIA: V/G da vista > cor por categoria > cor por sistema > material do IFC. A pintura de conjunto/4D em andamento (S._pintura)
+   *     e a seleção ficam por cima da COR do V/G; o "Visível=falso" do V/G continua escondendo.
+   *   · A EXPORTAÇÃO (arquivo da RA/GLB/USDZ, planta, corte, folha, SketchUp) NÃO leva a sobreposição: focoSuspender acende o que ela escondeu e
+   *     pecasVisiveis0 lê a aparência-base (matBaseSemFoco) — a sobreposição é só um jeito de VER, nunca muda o que sai do modelo.
+   * ⚠ Transparência diferente na MESMA base de material do IFC mistura opaco e translúcido no mesmo material: o mesclado (B2) suspende a
+   *   agregação desse modelo (peça a peça) enquanto durar — o limite de sempre da transparência por peça (ver _lerEstadoDoModelo).
+   * ===================================================================== */
+  function vgMotor() { return (typeof window !== 'undefined' && window.BimVG3D) ? window.BimVG3D : null; }
+  function vgEstilos() { try { var M = window.BimModeloVista; return M && M.dados ? M.dados().estilos : null; } catch (_) { return null; } }
+  /* a categoria do V/G (OST_*) da peça: a classe IFC como o 2D faz; se ela só diz "genérico", o grupo do classificador do 3D pela tabela */
+  function vgChaveMesh(m) {
+    var V = vgMotor(), M = (typeof window !== 'undefined') ? window.BimModeloVista : null;
+    if (!V || !M || !m || !m.userData || m.userData.expressID == null) return null;
+    var est = vgEstilos();
+    if (VG3.estRef !== est) { VG3.estRef = est; VG3.porUid = {}; }   /* os dados RA chegaram depois: a classificação refaz */
+    var uid = uidDe(m), k = VG3.porUid[uid]; if (k) return k;
+    var grupo = null; try { grupo = catDeMalha(m); } catch (_) { grupo = null; }
+    k = V.chave(m.userData.tipo, grupo, function (t) { return M.categoriaDe(t, est); });
+    VG3.porUid[uid] = k;
+    return k;
+  }
+  function vgMatDe(base, s) {
+    var V = vgMotor(), key = base.uuid + '|' + (s.cor || '') + (s.meioTom ? 'm' : '') + '|' + (s.transp || 0);
+    var c = VG3.mats[key]; if (c) return c;
+    c = base.clone();
+    if (s.cor || s.meioTom) {
+      /* a cor muda: sem a textura (ela multiplicaria a cor nova) e sem o `tex` do mesclado — o buffer de cor leva a cor pura */
+      c.color.set(V.corFinal('#' + base.color.getHexString(), s));
+      c.map = null; c.userData = {};
+      if (s.meioTom) { if ('metalness' in c) c.metalness = 0; if ('roughness' in c) c.roughness = Math.max(c.roughness || 0, 0.9); }
+    }
+    if (s.transp) {
+      c.opacity = V.opacidadeFinal(base.transparent ? base.opacity : 1, s);
+      c.transparent = c.opacity < 0.985 || !!base.transparent; if (c.opacity < 0.985) c.depthWrite = false;
+    }
+    c.name = 'vg-3d';
+    try { Object.defineProperty(c, '_vgBase', { value: base, enumerable: false, configurable: true }); } catch (_) {}
+    VG3.mats[key] = c;
+    return c;
+  }
+  /* o material que a peça tem na {3D} principal com o V/G ligado (b = a aparência-base de antes do V/G) */
+  function vgAplicarMat(m, b) {
+    if (!VG3.spec || !b || !b.color || !m.userData || m.userData.expressID == null) return b;
+    var V = vgMotor(); if (!V) return b;
+    var k = vgChaveMesh(m), s = k ? VG3.spec[k] : null;
+    if (!s || !V.mudaAparencia(s)) return b;
+    if (S._pintura && S._pintura[uidDe(m)]) return b;   /* pintura de conjunto e 4D em andamento ficam por cima da cor do V/G */
+    return vgMatDe(b, s);
+  }
+  /* a cor de uma peça numa aba com V/G próprio (buffer de cor do mesclado): c = [r,g,b,a] LINEAR de antes do V/G → o novo */
+  function vgCorVista(m, spec, c) {
+    var V = vgMotor(); if (!V) return c;
+    var k = vgChaveMesh(m), s = k ? spec[k] : null;
+    if (!s || !V.mudaAparencia(s)) return c;
+    var hex = new THREE.Color().setRGB(c[0], c[1], c[2]).getHexString(), fin = V.corFinal('#' + hex, s);
+    var lin = catCor.lin[fin] || (catCor.lin[fin] = new THREE.Color(fin));
+    return [lin.r, lin.g, lin.b, V.opacidadeFinal(c[3] == null ? 1 : c[3], s)];
+  }
+  /* esconde/mostra por categoria — o mesmo contrato de catAplicarOcultas (ver a nota lá sobre a reafirmação) */
+  function vgAplicarOcultas() {
+    var V = vgMotor(), oc = (V && VG3.spec) ? V.ocultas(VG3.spec) : {}, tem = Object.keys(oc).length > 0, lista = [];
+    todasMalhas(function (m) {
+      if (!m.isMesh || m.userData.expressID == null) return;
+      var esc = false;
+      if (tem) { var k = vgChaveMesh(m); esc = !!(k && oc[k]); }
+      if (esc) { m.userData._vgOc = 1; if (m.visible !== false) m.visible = false; lista.push(m); }
+      else if (m.userData._vgOc) { delete m.userData._vgOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) m.visible = true; }
+    });
+    VG3.esc = lista; VG3.nOc = lista.length;
+    return lista.length;
+  }
+  S._tickExtra.push(function () {
+    var L = VG3.esc; if (!L.length) return;
+    for (var i = 0; i < L.length; i++) if (L[i].visible !== false) L[i].visible = false;
+  });
+  /* durante uma exportação/planta/corte o que o V/G escondeu volta (e é escondido de novo no fim) */
+  function vgSuspender() {
+    if (!VG3.esc.length) return function () {};
+    var acesas = [];
+    for (var i = 0; i < VG3.esc.length; i++) { var m = VG3.esc[i]; if (m.userData._vgOc && m.visible === false && !ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) { m.visible = true; acesas.push(m); } }
+    return function () { for (var j = 0; j < acesas.length; j++) if (acesas[j].userData._vgOc) acesas[j].visible = false; };
+  }
+  function vgRefazer() {
+    S.modelos.forEach(function (mo) { refreshModelo(mo); });
+    if (S.selected) S.prevMat = matBase(S.selected);   /* a seleção devolve a base nova, não a anterior */
+    if (S._reaplicarEstilo) S._reaplicarEstilo();
+    vgAplicarOcultas();
+  }
+  /* a sobreposição de UMA vista 3D: id "3d" = a principal (a cena); outro id = a aba. vg = { OST_x: { visivel, meioTom, cor, transp } } já efetivo
+     (modelo de vista + própria). Devolve { ok, ms } — ms é o custo de aplicar/retirar. */
+  S._vgVista3d = function (id, vg) {
+    var V = vgMotor(); if (!V) return { ok: false, ms: 0 };
+    var spec = V.especificacoes(V.normVg(vg)), sig = V.assinatura(spec), t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (id && id !== '3d') {
+      var v = S.vistas[id]; if (!v) return { ok: false, ms: 0 };
+      v.vgCfg = sig ? { spec: spec, sig: sig } : null;
+      try { catAjustarVista(v); } catch (_) {}   /* o estado próprio nasce já (o desenho do quadro só monta os buffers) */
+      return { ok: true, ms: Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10 };
+    }
+    if (sig !== VG3.sig) {
+      VG3.spec = sig ? spec : null; VG3.sig = sig; VG3.on = !!sig;
+      vgRefazer();
+    }
+    var ms = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
+    VG3.ms = ms; VG3.n++;
+    return { ok: true, ms: ms };
+  };
+  /* o V/G da {3D} principal refeito do zero (os dados RA chegaram depois, o modelo trocou) */
+  S._vgReaplicar3d = function () { VG3.porUid = {}; if (VG3.on) vgRefazer(); return VG3.on; };
+  S._vgOn = function () { return !!VG3.on; };
+  /* o que a tela e o teste leem: peças por categoria do V/G (as da cena, uma vez por peça), quantas o V/G esconde e o custo da última aplicação */
+  S._vgInfo = function () {
+    var cont = {}, vistos = {}, n = 0;
+    S.modelos.forEach(function (mo) {
+      if (!mo.visivel) return;
+      mo.grupo.children.forEach(function (m) {
+        if (!m.isMesh || m.userData.expressID == null) return;
+        var uid = mo.mid + ':' + m.userData.expressID; if (vistos[uid]) return; vistos[uid] = 1;
+        if (ehRemovidoEd(m)) return;
+        var k = vgChaveMesh(m); if (k) { cont[k] = (cont[k] || 0) + 1; n++; }
+      });
+    });
+    return { on: VG3.on, sig: VG3.sig, contagem: cont, pecas: n, escondidas: VG3.nOc, ms: VG3.ms, aplicacoes: VG3.n };
+  };
+  /* diagnóstico (teste): as malhas de uma categoria do V/G com o que a tela tem agora e o que o material de base é */
+  S._vgAmostra = function (chave) {
+    var out = [];
+    todasMalhas(function (m) {
+      if (!m.isMesh || m.userData.expressID == null) return;
+      if (vgChaveMesh(m) !== chave) return;
+      var mt = m.material, bs = mt && mt._vgBase ? mt._vgBase : mt;
+      out.push({ uid: uidDe(m), visible: m.visible !== false, oculta: !!m.userData._vgOc, cor: mt && mt.color ? mt.color.getHexString() : null, opacity: mt ? mt.opacity : null, transparent: !!(mt && mt.transparent),
+        sobreposto: !!(mt && mt._vgBase), corBase: bs && bs.color ? bs.color.getHexString() : null, opacityBase: bs ? bs.opacity : null, matId: mt ? mt.uuid : null });
+    });
+    return out;
   };
 
   /* =====================================================================
@@ -19628,6 +19800,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   // material corrente de um mesh respeitando a TRANSPARÊNCIA do modelo dele
   function matBase(m) {
     var b = matBaseSemFoco(m);
+    if (VG3.on) b = vgAplicarMat(m, b);   /* V/G da vista 3D: vence a cor por categoria, a por sistema e o material do IFC; o foco (disciplina) segue por cima */
     if (!FOCO || !FOCO.on) return b;
     var r = focoDe(m);
     if (!r || (r.op >= 1 && !r.fundo && !r.destaque)) return b;
@@ -21297,6 +21470,12 @@ window.BIM = {
   /* a cor por categoria de UMA vista 3D extra (aba nova / lado a lado): as categorias escondidas são só dela */
   coresCategoriaVista: function (id, on, ocultas) { return !!(S && S._catVista && S._catVista(id, on, ocultas)); },
   categoriaDaPeca: function (uid, tipo) { return (S && S._catDeUid) ? S._catDeUid(uid, tipo) : null; },
+  /* V/G NA VISTA 3D (js/bimvg3d.js): a sobreposição por categoria do V/G da {3D} ("3d") ou de uma aba 3D; vg = { OST_x: { visivel, meioTom, cor, transp } } */
+  vgVista3d: function (id, vg) { return (S && S._vgVista3d) ? S._vgVista3d(id, vg) : { ok: false, ms: 0 }; },
+  vgVista3dInfo: function () { return (S && S._vgInfo) ? S._vgInfo() : { on: false, sig: '', contagem: {}, pecas: 0, escondidas: 0, ms: 0, aplicacoes: 0 }; },
+  vgVista3dOn: function () { return !!(S && S._vgOn && S._vgOn()); },
+  vgVista3dReaplicar: function () { return !!(S && S._vgReaplicar3d && S._vgReaplicar3d()); },
+  vgVista3dAmostra: function (chave) { return (S && S._vgAmostra) ? S._vgAmostra(chave) : []; },
   // v1.1.99 — Plantas Executivas Blocok: lê as paredes do IFC → pranchas 90×90 numeradas + material + carga na fundação
   blocok: function (opts) { return (S && S.blocok) ? S.blocok(opts) : null; }, // {semJanela?:bool} → {paredes,material,carga}; abre a prancha em nova aba salvo semJanela
   blocokParedes: function () { return (S && S._extrairParedesBlocok && S._blocokLiberado && S._blocokLiberado()) ? S._extrairParedesBlocok() : { paredes: [], vaosDet: 0 }; }, // só a extração (E2E/diagnóstico) — mesmo gate por licença

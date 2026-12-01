@@ -455,7 +455,7 @@
            do mundo é o (x, y) do desenho. Só leitura: a cota mora nas ops do editor. */
         try {
           var bz = B(), ez = (global.BimPrevia && global.BimPrevia.modelador() && bz && bz.editarEstado) ? bz.editarEstado() : null;
-          out.cotasModelo = ((ez && ez.estado && ez.estado.cotas) || []).map(function (c) { return { a: [c.a.x, c.a.z], b: [c.b.x, c.b.z], off: c.off, valor: c.valor }; });
+          out.cotasModelo = ((ez && ez.estado && ez.estado.cotas) || []).map(function (c) { return { id: c.id, a: [c.a.x, c.a.z], b: [c.b.x, c.b.z], off: c.off, valor: c.valor }; });
         } catch (eCz) { out.cotasModelo = []; }
         /* METÁLICA (js/metalcriarui.js): as cotas entre os eixos paralelos da grade (6,00 · 6,00 · total) */
         try { if (global.MetalCriarUI && global.MetalCriarUI.cotasEixosPlanta) out.cotasModelo = out.cotasModelo.concat(global.MetalCriarUI.cotasEixosPlanta()); } catch (eCe) {}

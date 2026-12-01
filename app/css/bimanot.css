@@ -38,3 +38,7 @@
 .a7-previa { stroke: var(--d2-sel, #1a6cb5); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .d2-vista-tela[data-a7-ferr] { cursor: crosshair; }
 .bim-revit[data-rv-tema="escuro"] .bim-tela-2d { --a7-cinza: #4a4f55; --a7-erro: #ff8a7a; }
+/* 01/12: a cota do modelo (feita no editor) selecionada na planta: o realce vence a cor da vista (style inline) */
+.d2-cota-modelo.a7-sel line { stroke: var(--d2-sel, #1a6cb5) !important; }
+.d2-cota-modelo.a7-sel text, .d2-cota-modelo.a7-sel .d2-cota-pt { fill: var(--d2-sel, #1a6cb5) !important; }
+.d2-cota-modelo { cursor: pointer; }

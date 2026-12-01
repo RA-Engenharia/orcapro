@@ -291,7 +291,11 @@
            tem meio pixel na tela — o clique só pegava acertando o traço. Agora vale o clique PERTO (até 7 px) da linha, da
            marca ou do texto, como a cota do 3D (acharCota em js/bimcotasui.js). */
         if (!alvo && !etEl && ev) { var pk = this._pertoUtil(id, ev, p); if (pk) { alvo = pk.item; txPerto = pk.tx; } }
-        var chave = alvo ? alvo.getAttribute("data-a7") : (etEl ? etEl.getAttribute("data-d2-ident-id") : null);
+        /* a cota do modelo: em cima dela, ou perto (o _pertoNaTela também olha os [data-cm]) — com ferramenta de modelar armada o clique é dela */
+        var cmEl = null;
+        if (alvo && !alvo.getAttribute("data-a7") && alvo.getAttribute("data-cm") != null) { cmEl = pmArm ? null : alvo; alvo = null; txPerto = null; }
+        if (!alvo && !etEl && !cmEl && !pmArm && ev && ev.target && ev.target.closest) cmEl = ev.target.closest("[data-cm]");
+        var chave = alvo ? alvo.getAttribute("data-a7") : (etEl ? etEl.getAttribute("data-d2-ident-id") : (cmEl ? "cm:" + id + "|" + cmEl.getAttribute("data-cm") : null));
         if (chave != null) {
           chave = String(chave);
           if (ctrl) { this.alternar(chave, id); return true; }   /* A2: Ctrl+clique soma/tira da seleção */
@@ -760,7 +764,8 @@
         if (!vista) return;
         var el = e.target.closest ? e.target.closest(".a7-item[data-a7], .d2-ident[data-d2-ident-id]") : null, chave = null;
         if (el && !(self._identArmado() && el.getAttribute("data-d2-ident-id"))) chave = el.getAttribute("data-a7") || el.getAttribute("data-d2-ident-id");
-        if (!chave) { var pk = self._pertoUtil(vista, e, P._ptSvg ? P._ptSvg(vista, e) : null); if (pk && pk.item) chave = pk.item.getAttribute("data-a7"); }
+        if (!chave) { var pk = self._pertoUtil(vista, e, P._ptSvg ? P._ptSvg(vista, e) : null); if (pk && pk.item) chave = pk.item.getAttribute("data-a7") || (pk.item.getAttribute("data-cm") != null ? "cm:" + vista + "|" + pk.item.getAttribute("data-cm") : null); }
+        if (!chave && e.target.closest) { var cmE = e.target.closest("[data-cm]"); if (cmE) chave = "cm:" + vista + "|" + cmE.getAttribute("data-cm"); }
         if (!chave) return;
         e.preventDefault(); e.stopPropagation();
         self.menuContexto(e.clientX, e.clientY, vista, String(chave));
@@ -786,7 +791,7 @@
       var R = raio || 7, x = ev.clientX, y = ev.clientY, melhor = null;
       function dRet(r) { var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom); return Math.sqrt(dx * dx + dy * dy); }
       function dSeg(a, b) { var vx = b.x - a.x, vy = b.y - a.y, L = vx * vx + vy * vy, t = L > 0 ? ((x - a.x) * vx + (y - a.y) * vy) / L : 0; t = Math.max(0, Math.min(1, t)); var qx = a.x + vx * t - x, qy = a.y + vy * t - y; return Math.sqrt(qx * qx + qy * qy); }
-      var gs = c.svg.querySelectorAll(".a7-item[data-a7]");
+      var gs = c.svg.querySelectorAll(".a7-item[data-a7], .d2-cota-modelo[data-cm]");
       for (var i = 0; i < gs.length; i++) {
         var g = gs[i], bg = g.getBoundingClientRect(); if (!bg.width && !bg.height) continue;
         if (x < bg.left - R || x > bg.right + R || y < bg.top - R || y > bg.bottom + R) continue;
@@ -889,6 +894,17 @@
     _redesenhar: function (desde) {
       var P = P2(); if (!P) return;
       Object.keys(P._cache || {}).forEach(function (k) { try { var c = P._cache[k]; if (!c || !c.el) return; if (desde != null && c.svgN > desde) return; P.redesenhar(k, false); } catch (e) {} });
+      this._marcarCm();
+    },
+    /* a cota do modelo é desenhada pela planta (não pelo desenho das anotações): o realce entra na hora, por classe */
+    _marcarCm: function () {
+      var P = P2(), sel = {}, self = this; if (!P) return;
+      this._sels.forEach(function (k) { if (self._ehCm(k)) sel[String(k).slice(3)] = 1; });
+      Object.keys(P._cache || {}).forEach(function (v) {
+        var c = P._cache[v]; if (!c || !c.svg) return;
+        var gs = c.svg.querySelectorAll(".d2-cota-modelo[data-cm]");
+        for (var i = 0; i < gs.length; i++) { var on = !!sel[v + "|" + gs[i].getAttribute("data-cm")]; if (gs[i].classList.contains("a7-sel") !== on) gs[i].classList.toggle("a7-sel", on); }
+      });
     },
     /* depois de cada replay do editor (gancho P7 no js/bim.js) */
     aposRebuild: function (st) {
@@ -938,8 +954,14 @@
     /* a etiqueta de identificador tem chave "<vista>|<peça>" (o id do identificador no estado); a anotação, o id dela */
     _ehEtiq: function (k) { return /^d2p-[\w\-]{1,80}\|/.test(String(k)); },
     _etiq: function (k, st) { var L = arr((st || this.estado() || {}).identificadores); for (var i = 0; i < L.length; i++) if (L[i] && L[i].id === String(k)) return L[i]; return null; },
-    _existe: function (st, k) { return this._ehEtiq(k) ? !!this._etiq(k, st) : !!A7().item(st, k); },
-    _vistaDe: function (k, st) { if (this._ehEtiq(k)) return String(k).split("|")[0]; var it = A7().item(st || this.estado(), k); return it ? it.vista : null; },
+    /* COTA DO MODELO (01/12/2026, Rogério: "não estou conseguindo apagar as cotas na planta baixa"): a cota feita no editor
+       (Cota alinhada, op "cota" em js/bimprecisao.js) aparece na planta desenhada pelo js/desenho2d.js — não é anotação, não
+       tinha como selecionar nem apagar ali. Chave "cm:<vista>|<id da cota>"; o Delete manda {op:"apagar", id}. */
+    _ehCm: function (k) { return /^cm:[^|]{1,120}\|/.test(String(k)); },
+    _cmId: function (k) { var s = String(k); return s.slice(s.indexOf("|") + 1); },
+    _cm: function (k, st) { var id = this._cmId(k), L = arr((st || this.estado() || {}).cotas); for (var i = 0; i < L.length; i++) if (L[i] && String(L[i].id) === id) return L[i]; return null; },
+    _existe: function (st, k) { if (this._ehCm(k)) return !!this._cm(k, st); return this._ehEtiq(k) ? !!this._etiq(k, st) : !!A7().item(st, k); },
+    _vistaDe: function (k, st) { if (this._ehCm(k)) return String(k).slice(3).split("|")[0]; if (this._ehEtiq(k)) return String(k).split("|")[0]; var it = A7().item(st || this.estado(), k); return it ? it.vista : null; },
     _identArmado: function () { var A = global.BimAnot; return !!(A && A.P5UI && A.P5UI._ferr); },
     _definirSel: function (L, vista) {
       var vistos = {};
@@ -973,7 +995,8 @@
     _apagarSels: function () {
       var ks = this._sels.slice(), ops = [], porVista = {}, P5 = global.BimAnot && global.BimAnot.P5, n = ks.length;
       ks.forEach(function (k) {
-        if (BimAnot2DUI._ehEtiq(k)) { var v = String(k).split("|")[0]; (porVista[v] = porVista[v] || []).push(String(k).slice(v.length + 1)); }
+        if (BimAnot2DUI._ehCm(k)) ops.push({ op: "apagar", id: BimAnot2DUI._cmId(k) });   /* a cota do modelo: a op do editor */
+        else if (BimAnot2DUI._ehEtiq(k)) { var v = String(k).split("|")[0]; (porVista[v] = porVista[v] || []).push(String(k).slice(v.length + 1)); }
         else ops.push({ op: "apagar", id: k });
       });
       Object.keys(porVista).forEach(function (v) { var r = P5 && P5.opRemoverAlvos ? P5.opRemoverAlvos(v, porVista[v]) : { ok: false }; if (r.ok) ops.push(r.op); });
@@ -993,7 +1016,7 @@
     _gpInicio: function (vista, ev, p, chave, jaSel) {
       var M = A7(), st = this.estado(), self = this, P = P2(), movs = [];
       this._sels.forEach(function (k) {
-        if (self._vistaDe(k, st) !== vista) return;
+        if (self._vistaDe(k, st) !== vista || self._ehCm(k)) return;
         if (self._ehEtiq(k)) { var e = self._etiq(k, st); if (e) movs.push({ k: k, et: e }); }
         else { var it = M.item(st, k); if (it && it.tipo !== "cota") movs.push({ k: k, it: it }); }
       });
@@ -1082,6 +1105,7 @@
       var M = A7(), st = this.estado(), self = this, itens = [], cotas = 0, etiq = 0;
       this._sels.forEach(function (k) {
         if (self._ehEtiq(k)) { etiq++; return; }
+        if (self._ehCm(k)) { cotas++; return; }
         var it = M.item(st, k); if (!it) return;
         if (M.copiavel(it)) itens.push(JSON.parse(JSON.stringify(it))); else if (it.tipo === "cota") cotas++;
       });
@@ -1110,6 +1134,7 @@
       var M = A7(), st = this.estado(), self = this, vista = this._vistaDe(this._sels[0], st); if (!vista) return false;
       var passo = M.passoSeta(this._escalaDe(vista), shift), dx = sx * passo, dy = sy * passo, ops = [], et = {}, nEt = 0, P5 = global.BimAnot && global.BimAnot.P5, nCota = 0;
       this._sels.forEach(function (k) {
+        if (self._ehCm(k)) { nCota++; return; }
         if (self._ehEtiq(k)) { var e = self._etiq(k, st); if (e) { et[e.alvo] = { dx: Math.round((num(e.dx, 0) + dx) * 1e4) / 1e4, dy: Math.round((num(e.dy, 0) + dy) * 1e4) / 1e4 }; nEt++; } return; }
         var it = M.item(st, k); if (!it) return;
         if (it.tipo === "cota") { nCota++; return; }
@@ -1139,7 +1164,7 @@
     /* Propriedades de VÁRIAS: a contagem, o tipo de todas as cotas de uma vez e excluir */
     propsVarias: function () {
       var self = this, M = A7(), st = this.estado(), ks = this._sels.slice(), n = ks.length;
-      var its = ks.map(function (k) { return self._ehEtiq(k) ? null : M.item(st, k); });
+      var its = ks.map(function (k) { return self._ehEtiq(k) || self._ehCm(k) ? null : M.item(st, k); });
       var nEt = its.filter(function (x) { return !x; }).length, cotas = its.filter(function (x) { return x && x.tipo === "cota"; });
       var params = [{ id: "a7-n", rotulo: "Selecionadas", leitura: true, valor: n + " anotações" + (nEt ? " (" + nEt + " etiqueta" + (nEt > 1 ? "s" : "") + ")" : "") }];
       var todasCotas = cotas.length === n;
@@ -1182,7 +1207,19 @@
           return null;
         } };
     },
+    propsCm: function (k) {
+      var self = this, c = this._cm(k); if (!c || !c.a || !c.b) return null;
+      var dx = (c.b.x - c.a.x), dz = (c.b.z - c.a.z), L = Math.sqrt(dx * dx + dz * dz);
+      return { titulo: "Cota (do modelo)", tipo: "Cota alinhada", semEditarTipo: true, secoes: [
+        { nome: "Cota", params: [
+          { id: "cm-valor", rotulo: "Medida", leitura: true, valor: (Math.round(L * 100) / 100).toFixed(2).replace(".", ",") + " m" },
+          { id: "cm-marca", rotulo: "Marca", leitura: true, valor: "a da vista (Marca da cota)" },
+          { id: "cm-excluir", rotulo: "Cota", tipo: "botao", rotuloBotao: "Excluir", fn: function () { self.selecionar(null); self._op({ op: "apagar", id: self._cmId(k) }); } }
+        ] }
+      ] };
+    },
     props: function (id) {
+      if (this._ehCm(id)) return this.propsCm(id);
       if (this._ehEtiq(id)) return this.propsEtiqueta(id);
       var self = this, M = A7(), st = this.estado(), it = M.item(st, id); if (!it) return null;
       var secoes = [], aj = function (campos) { return self._op({ op: "anot2dAjustar", id: id, campos: campos }); };

@@ -442,12 +442,24 @@
     function ln(x1, y1, x2, y2, w) { return '<line x1="' + n4(x1) + '" y1="' + n4(y1) + '" x2="' + n4(x2) + '" y2="' + n4(y2) + '" stroke-width="' + w + '" ' + NS + sS + "/>"; }
     var s = ln(c.a[0] + nx * gap * sg, c.a[1] + ny * gap * sg, l1[0] + nx * ext * sg, l1[1] + ny * ext * sg, pena.cota) +
             ln(c.b[0] + nx * gap * sg, c.b[1] + ny * gap * sg, l2[0] + nx * ext * sg, l2[1] + ny * ext * sg, pena.cota) +
-            ln(l1[0] - ux * ext, l1[1] - uy * ext, l2[0] + ux * ext, l2[1] + uy * ext, pena.cota);
-    [l1, l2].forEach(function (q) { s += ln(q[0] - (ux + nx) * tk * 0.5, q[1] - (uy + ny) * tk * 0.5, q[0] + (ux + nx) * tk * 0.5, q[1] + (uy + ny) * tk * 0.5, pena.marca); });
+            (e.marcaCota === "obliquo" ? ln(l1[0] - ux * ext, l1[1] - uy * ext, l2[0] + ux * ext, l2[1] + uy * ext, pena.cota) : ln(l1[0], l1[1], l2[0], l2[1], pena.cota));
+    /* MARCA DA COTA (01/12/2026, Rogério: "está marcado Ponto e aqui não está como ponto"): a cota feita no editor segue a
+       "Marca da cota" da vista, como as outras cotas da planta — antes o risco inclinado era fixo */
+    [[l1, -1], [l2, 1]].forEach(function (qq) {
+      var q = qq[0], sgn = qq[1];
+      if (e.marcaCota === "ponto") { s += '<circle cx="' + n4(q[0]) + '" cy="' + n4(q[1]) + '" r="' + n4(0.7 * k) + '" class="d2-cota-pt"' + sF + "/>"; return; }
+      if (e.marcaCota === "seta") {
+        var Ls = 2.6 * k, Ws = 0.9 * k, ax = ux * sgn, ay = uy * sgn;   /* a ponta em q, o corpo para dentro da cota */
+        var p1 = [q[0] - ax * Ls - ay * Ws, q[1] - ay * Ls + ax * Ws], p2 = [q[0] - ax * Ls + ay * Ws, q[1] - ay * Ls - ax * Ws];
+        s += '<path d="M' + n4(q[0]) + " " + n4(q[1]) + "L" + n4(p1[0]) + " " + n4(p1[1]) + "L" + n4(p2[0]) + " " + n4(p2[1]) + 'Z" class="d2-cota-pt"' + sF + "/>"; return;
+      }
+      s += ln(q[0] - (ux + nx) * tk * 0.5, q[1] - (uy + ny) * tk * 0.5, q[0] + (ux + nx) * tk * 0.5, q[1] + (uy + ny) * tk * 0.5, pena.marca);
+    });
     var ang = Math.atan2(uy, ux) * 180 / Math.PI; if (ang > 90 || ang <= -90) ang += 180;   /* texto nunca de cabeça para baixo */
     var mx = (l1[0] + l2[0]) / 2 + nx * 0.8 * k * sg, my = (l1[1] + l2[1]) / 2 + ny * 0.8 * k * sg;
     s += txt(mx, my, h, esc(fmtMedida(c.valor != null ? c.valor : L, e)), "d2-cota-tx", "middle", n4(ang), sF);
-    return '<g class="d2-cota d2-cota-modelo">' + s + "</g>";
+    /* data-cm: o id da cota no editor — a planta seleciona e apaga por ele (js/bimanot2dui.js) */
+    return '<g class="d2-cota d2-cota-modelo"' + (c.id != null ? ' data-cm="' + esc(String(c.id)) + '"' : "") + ">" + s + "</g>";
   }
 
   /* marca de corte na planta: traço-ponto além das pontas + cabeça (círculo

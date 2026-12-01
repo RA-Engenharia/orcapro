@@ -328,7 +328,7 @@
       else bloco(L.brNome, hl.b, hl.e, hl.br, todas, hs, false);
       ps = false;
     });
-    doc.blocos.forEach(function (b, i) { var hb = hBlocoEnts[i]; bloco(b.nome, hb.b, hb.e, hBR[b.nome], b.ents, hb.ents, true); });
+    doc.blocos.forEach(function (b, i) { var hb = hBlocoEnts[i]; bloco(b.nome, hb.b, hb.e, hBR[b.nome], b.ents, hb.ents, !b.nomeado); });
     g(0, "ENDSEC");
 
     /* ENTITIES */
@@ -384,7 +384,7 @@
       g(0, tipo); g(5, hh); g(330, owner); g(100, "AcDbEntity"); if (ps) g(67, 1); g(8, txtDxf(camada));
       if (corEnt) {
         if (corEnt.aci != null) g(62, corEnt.aci);
-        else { g(62, aciMaisProximo(corEnt.r, corEnt.g, corEnt.b)); g(420, (corEnt.r << 16) + (corEnt.g << 8) + corEnt.b); }
+        else { g(62, corEnt.res != null ? corEnt.res : aciMaisProximo(corEnt.r, corEnt.g, corEnt.b)); g(420, (corEnt.r << 16) + (corEnt.g << 8) + corEnt.b); }   /* res: a ACI de reserva já escolhida (a imagem vetorizada usa as 256 cores) */
       }
       if (ltEnt) g(6, ltEnt);
       if (ltsEnt) g(48, num(ltsEnt));   /* escala do tracejado da entidade (CAD único: a do desenho no MODEL) */
@@ -394,10 +394,13 @@
       ltEnt = e.lt || null; ltsEnt = e.lts || null;
       corEnt = null;
       if (e.aci != null) corEnt = { aci: e.aci };
-      else { var mcr = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(String(e.cor || "")); if (mcr) corEnt = { r: parseInt(mcr[1], 16), g: parseInt(mcr[2], 16), b: parseInt(mcr[3], 16) }; }
+      else { var mcr = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(String(e.cor || "")); if (mcr) corEnt = { r: parseInt(mcr[1], 16), g: parseInt(mcr[2], 16), b: parseInt(mcr[3], 16), res: e.reserva }; }
       if (e.t === "LINE") {
         comum("LINE", hh, owner, e.camada, "AcDbLine");
         g(10, num(e.p[0])); g(20, num(e.p[1])); g(30, 0); g(11, num(e.p[2])); g(21, num(e.p[3])); g(31, 0);
+      } else if (e.t === "INSERT") {   /* referência a um bloco nomeado (a imagem/logo vetorizada: definida UMA vez em BLOCKS); s = escala uniforme */
+        comum("INSERT", hh, owner, e.camada, "AcDbBlockReference");
+        g(2, e.bloco); g(10, num(e.x)); g(20, num(e.y)); g(30, 0); g(41, num(e.s)); g(42, num(e.s)); g(43, num(e.s));
       } else if (e.t === "SOLID") {   /* preenchimento (só pelo caminho do DWG: hachurasEmGeometria) — 4 cantos na ordem do SOLID: 1-2-4-3 */
         comum("SOLID", hh, owner, e.camada, "AcDbTrace");
         e.q.forEach(function (c, i) { g(10 + i, num(c[0])); g(20 + i, num(c[1])); g(30 + i, 0); });
@@ -490,6 +493,7 @@
       else if (e.t === "DIMENSION") { p(e.p1[0], e.p1[1]); p(e.p2[0], e.p2[1]); p(e.pl[0], e.pl[1]); }
       else if (e.t === "HATCH") e.lacos.forEach(function (l) { l.forEach(function (q) { p(q[0], q[1]); }); });
       else if (e.t === "SOLID") e.q.forEach(function (q) { p(q[0], q[1]); });
+      else if (e.t === "INSERT") p(e.x, e.y);
     });
     if (b.x0 === Infinity) b = { x0: 0, y0: 0, x1: 1, y1: 1 };
     return b;
@@ -946,6 +950,8 @@
       var out = [];
       (lista || []).forEach(function (e) {
         if (e.t === "TEXT") { out.push(textoAEsquerda(e)); return; }
+        if (e.t === "SOLID" && e.cor && e.reserva === 255) return;   /* branco da imagem vetorizada: o dxf2dwg (LibreDWG) grava a ACI 255 como 7 (preto no papel); o papel já é branco, então o pedaço branco não vira entidade no DWG */
+        if (e.t === "SOLID" && e.cor && e.reserva != null && e.aci == null) { var qs = {}; Object.keys(e).forEach(function (k) { qs[k] = e[k]; }); qs.aci = e.reserva; delete qs.cor; out.push(qs); return; }   /* imagem vetorizada: o DWG R2000 não tem cor verdadeira, fica a ACI mais parecida */
         if (e.t !== "HATCH" || !geo) { out.push(e); return; }
         var g;
         if (!e.solido && e.padrao && PADROES_HATCH[e.padrao]) {   /* cruzada, tijolo e concreto: cada família do padrão vira LINEs (como o 45°) */
@@ -1147,7 +1153,45 @@
       else if (q.t === "texto") doc.texto(cTx, q.x, Y(q.y), q.h * 0.7, q.s, 0, q.centro);
       if (e && b.trac) e.lt = "TRACEJADO";
     });
-    if (b.forma === "imagem") { doc.texto(cTx, b.x + b.w / 2, Y(b.y + b.h / 2), 2.2, "Imagem/logo (no PDF)", 0, true); if (doc.avisos.indexOf("Imagem/logo da folha nao vai para o DXF (so no PDF).") < 0) doc.avisos.push("Imagem/logo da folha nao vai para o DXF (so no PDF)."); }
+    if (b.forma === "imagem") {
+      /* 30/11/2026: a imagem VAI para o DXF, vetorizada em SOLIDs de cor verdadeira (js/dxfraster.js); o raster vem pronto de fora (b._raster ou opts.rasters[chave]) porque decodificar pixels exige navegador */
+      var rs = b._raster || (opts && opts.rasters && opts.rasters[b.chave]);
+      if (!rasterDxf(doc, "RA-FOLHA-IMAGEM", rs, b.x, b.y, b.w, b.h, Y)) {
+        doc.texto(cTx, b.x + b.w / 2, Y(b.y + b.h / 2), 2.2, "Imagem/logo (no PDF)", 0, true);
+        if (doc.avisos.indexOf("Imagem/logo da folha nao vai para o DXF (so no PDF).") < 0) doc.avisos.push("Imagem/logo da folha nao vai para o DXF (so no PDF).");
+      }
+    }
+  }
+  /* o BLOCK do raster (um por conteúdo e camada, no doc): SOLIDs em pixels, Y para cima, cor verdadeira (420) + a ACI mais parecida (62; é a que o DWG R2000 guarda) */
+  function blocoRaster(doc, camada, raster) {
+    var DR = global.DxfRaster, h = 2166136261 >>> 0, k;
+    var rs = raster.retangulos, i;
+    for (i = 0; i < rs.length; i++) { var r = rs[i], v = [r.x, r.y, r.w, r.h, r.rgb]; for (k = 0; k < 5; k++) { h = (h ^ (v[k] & 0xFFFF)) >>> 0; h = Math.imul ? (Math.imul(h, 16777619) >>> 0) : (((h * 16777619) % 4294967296) >>> 0); } }
+    var pre = camada === "RA-CARIMBO-LOGO" ? "RA_LOGO_" : "RA_IMAGEM_", hex = h.toString(16).toUpperCase(); while (hex.length < 8) hex = "0" + hex;
+    var nome = pre + hex + "_" + raster.w + "X" + raster.h + "_" + rs.length;
+    doc._blocosRaster = doc._blocosRaster || {};
+    if (!doc._blocosRaster[nome]) {
+      doc._blocosRaster[nome] = 1;
+      doc.camada(camada);   /* garante a camada (a especificação do gabarito vale) */
+      var ents = DR.solidos(raster, 0, 0, raster.w, raster.h, function (v) { return raster.h - v; }).map(function (s) {
+        var c = s.rgb.toString(16); while (c.length < 6) c = "0" + c;
+        return { t: "SOLID", camada: camada, q: s.q, cor: "#" + c, reserva: DR.aci256(s.rgb) };
+      });
+      doc.blocos.push({ nome: nome, ents: ents, nomeado: true });
+    }
+    return nome;
+  }
+  /* o raster vetorizado (DxfRaster.vetorizar) como SOLIDs na camada dada, encaixado no retângulo de papel (x, y = canto superior esquerdo, y para baixo; Y converte para o DXF).
+     → true se desenhou; sem raster (Node, falha de carga) → false e o chamador cai no comportamento antigo. */
+  function rasterDxf(doc, camada, raster, x, y, w, h, Y) {
+    var DR = global.DxfRaster;
+    if (!DR || !raster || raster.ok === false || !raster.retangulos || !raster.retangulos.length || !(w > 0) || !(h > 0)) return false;
+    if (!doc.specs[nomeCamada(camada)]) doc.especificar(camada, 0.18, null, 7);   /* a camada do carimbo já vem especificada pelo gabarito; as demais, pena fina */
+    /* TAMANHO: o logo se repete em toda folha do CAD único (~240 bytes por SOLID × 20–40 folhas = dezenas de MB, e o servidor recusa DXF > 6 MB).
+       Então ele é definido UMA vez como BLOCK (em pixels da grade, origem no canto inferior esquerdo) e cada folha leva só um INSERT com a escala. */
+    var e = DR.encaixar(raster, x, y, w, h), nome = blocoRaster(doc, camada, raster);
+    doc.add({ t: "INSERT", camada: camada, bloco: nome, x: e.ox, y: Y(e.oy + raster.h * e.s), s: e.s });
+    return true;
   }
   function tabelaDxf(doc, cL, cT, b, Y) {
     var cab = b.cabecalho || [], lin = b.linhas || [], nc = Math.max(1, cab.length || (lin[0] || []).length), lh = 5, cw = b.w / nc;
@@ -1161,18 +1205,23 @@
   }
   /* o carimbo RA, modelo "RA": as MESMAS primitivas da tela (js/prancha.js carimboRA), nas layers
      do gabarito (RA-CARIMBO-MOLDURA/LINHA/TEXTO/ROTULO/LOGO/DESTAQUE, cor e pena de lá — o
-     pos_dwg_ra.py não mexe nelas). O logo é imagem: no DXF fica a marca [LOGO] na caixa dele
-     (o DXF é um arquivo só; a imagem vai no PDF). opts.empresa = o cadastro da conta. */
+     pos_dwg_ra.py não mexe nelas). O logo é imagem: no DXF vai VETORIZADO em SOLIDs (opts.logoRasters,
+     js/dxfraster.js); sem ele fica a marca [LOGO] na caixa. opts.empresa = o cadastro da conta. */
   function carimboRADxf(doc, pr, folha, geo, opts, Y) {
     var PR = global.Prancha, c = pr.carimbo || {};
     var nLogos = (c.logos || []).length || (opts.logo ? 1 : 0);
+    var logoR = opts.logoRasters || (opts.logoRaster ? [opts.logoRaster] : []);   /* os logos vetorizados (DxfRaster), na ordem dos logos do carimbo */
+    if (!nLogos && logoR.length) nLogos = logoR.length;
     var L = PR.carimboRA(pr, folha, opts.projeto, opts.empresa, geo, { logos: nLogos }), cam = PR.CAMADAS_CARIMBO_RA;
     Object.keys(cam).forEach(function (nome) { doc.especificar(nome, cam[nome][1], null, cam[nome][0]); });
     function px(x) { return L.x + x; }
     function py(y) { return Y(L.y + y); }
     L.retangulos.forEach(function (r) { doc.poli(r.camada, [[px(r.x), py(r.y)], [px(r.x + r.w), py(r.y)], [px(r.x + r.w), py(r.y + r.h)], [px(r.x), py(r.y + r.h)]], true); });
     L.linhas.forEach(function (l) { doc.linha(l.camada, px(l.x1), py(l.y1), px(l.x2), py(l.y2)); });
-    L.logos.forEach(function (b) { doc.texto("RA-CARIMBO-LOGO", px(b.x + b.w / 2), py(b.y + b.h / 2) - 1.25 * L.k, 2.5 * L.k, "[LOGO]", 0, true); });
+    L.logos.forEach(function (b, i) {
+      if (rasterDxf(doc, "RA-CARIMBO-LOGO", logoR[i], L.x + b.x, L.y + b.y, b.w, b.h, Y)) return;
+      doc.texto("RA-CARIMBO-LOGO", px(b.x + b.w / 2), py(b.y + b.h / 2) - 1.25 * L.k, 2.5 * L.k, "[LOGO]", 0, true);   /* sem o logo vetorizado: a marca [LOGO] na caixa dele */
+    });
     L.textos.forEach(function (t) { doc.texto(t.camada, px(t.x), py(t.y), t.h, t.s, 0, t.al === "C"); });
     return L;
   }

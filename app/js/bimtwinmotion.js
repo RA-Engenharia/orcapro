@@ -51,7 +51,10 @@
   }
 
   /* ---------------- exportador (puro: recebe o THREE) ---------------- */
-  function vivo(o) { for (var x = o; x; x = x.parent) if (x.visible === false) return false; return true; }
+  /* V/G da vista 3D (js/bim.js, `_vgOc`): a categoria que a sobreposição ESCONDEU continua no modelo — o Twinmotion recebe o modelo, não a vista */
+  function vivo(o) { for (var x = o; x; x = x.parent) if (x.visible === false && !(x.userData && x.userData._vgOc)) return false; return true; }
+  /* ... e a cor/transparência do V/G (material clonado que guarda o de base em `_vgBase`, não enumerável) também não vai: sai o material de base */
+  function semVG(m) { return Array.isArray(m) ? m.map(semVG) : (m && m._vgBase ? m._vgBase : m); }
 
   function idDe(u) {
     if (u.expressID != null) return String(u.expressID);
@@ -156,7 +159,7 @@
     }
     /* RODAPÉ "Igual ao piso" (29/10/2026, js/bimrodape.js): o material de cada piso, por ambiente — o rodapé que encosta nele usa ESSE objeto */
     var pisoMat = {};
-    origem.traverse(function (o) { if (o.isMesh && o.userData && o.userData.acabPiso && vivo(o) && !Array.isArray(o.material)) pisoMat[String(o.userData.acabPiso)] = o.userData._p10orig || o.material; });
+    origem.traverse(function (o) { if (o.isMesh && o.userData && o.userData.acabPiso && vivo(o) && !Array.isArray(o.material)) pisoMat[String(o.userData.acabPiso)] = semVG(o.userData._p10orig || o.material); });
     origem.traverse(function (o) {
       if (!o.isMesh || !o.geometry || !vivo(o)) return;
       var u = o.userData || {}, id = idDe(u); if (!id) return;
@@ -178,7 +181,7 @@
         var mi = new THREE.Matrix4();
         for (var i = 0; i < o.count; i++) { o.getMatrixAt(i, mi); lista.push(new THREE.Matrix4().multiplyMatrices(o.matrixWorld, mi)); }
       } else lista.push(o.matrixWorld.clone());
-      var mat0 = u._p10orig || o.material; if (!mat0) return;
+      var mat0 = semVG(u._p10orig || o.material); if (!mat0) return;
       /* TV do rack não vai (o Rogério usa a TV da biblioteca do Twinmotion, 28/10/2026): no gerador ra-mob-rack-tv a TV é a única peça
          em preto de tela/moldura (0b0c0e); painel ripado e rack continuam */
       if (/(^|-)mob-rack-tv/.test(famDe(u)) && [].concat(mat0).some(function (m) { return m && m.color && m.color.getHexString() === "0b0c0e"; })) return;
@@ -223,7 +226,7 @@
     origem.traverse(function (o) {
       if (!o.isMesh || !o.geometry) return;
       var u = o.userData || {}, id = idDe(u); if (!id || !vivo(o)) return;
-      var m = u._p10orig || o.material, mu = Array.isArray(m) ? m.map(function (x) { return x && x.uuid; }).join(",") : (m && m.uuid), s = id + "|" + mu + "|" + (o.isInstancedMesh ? o.count : 1);
+      var m = semVG(u._p10orig || o.material), mu = Array.isArray(m) ? m.map(function (x) { return x && x.uuid; }).join(",") : (m && m.uuid), s = id + "|" + mu + "|" + (o.isInstancedMesh ? o.count : 1);
       n++; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
     });
     return n + ":" + h;

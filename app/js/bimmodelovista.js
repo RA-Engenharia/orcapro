@@ -52,6 +52,7 @@
   function P2() { return global.Bim2D || null; }
   function NAV() { return dep("BimNavegador", "./bimnavegador.js"); }
   function MOT() { return dep("BimVistasMotor", "./bimvistasmotor.js"); }
+  function V3() { return dep("BimVG3D", "./bimvg3d.js"); }
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
   function escH(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -814,7 +815,9 @@
        template sem mexer em quem salva. Sem o Bim2D (teste puro), chave própria. */
     _norm: function (e) {
       e = obj(e);
-      var o = { v: 1, vistas: {}, modelos: {}, estilosObj: {}, seq: obj(e.seq) }, self = this;
+      var o = { v: 1, vistas: {}, modelos: {}, estilosObj: {}, vg3d: {}, seq: obj(e.seq) }, self = this;
+      /* V/G DA VISTA 3D (js/bimvg3d.js): só a da {3D} principal ("3d") fica gravada — o id de uma aba 3D ("v1") não é estável entre sessões */
+      try { var v3 = V3(), e3 = v3 ? v3.normEntrada(obj(e.vg3d)["3d"]) : null; if (e3) o.vg3d["3d"] = e3; } catch (eV3) { /* sem o motor: nada a guardar */ }
       Object.keys(obj(e.estilosObj)).forEach(function (k) { var q = self.normEstiloObj(e.estilosObj[k]); if (q && /^[A-Za-z0-9_]+(\/[^\/]{1,60})?$/.test(k)) o.estilosObj[k] = q; });
       Object.keys(obj(e.vistas)).forEach(function (k) { o.vistas[k] = self.normVista(assign({}, e.vistas[k], { id: k })); });
       Object.keys(obj(e.modelos)).forEach(function (k) { if (!MODELOS_RA[k]) o.modelos[k] = self.normModelo(assign({}, e.modelos[k], { id: k })); });
@@ -1413,6 +1416,56 @@
       this._redesenhar(id, true);
     },
 
+    /* --- V/G NA VISTA 3D (js/bimvg3d.js) ------------------------------------
+       A {3D} ("3d") e cada aba 3D têm o seu V/G: visível, meio-tom, cor da superfície e transparência por categoria. Mora em estado.vg3d[id]
+       ({ vg, modeloId }); toda mudança é UMA op "vistaAjuste" (Ctrl+Z/Ctrl+Y); aplicar3d leva o V/G efetivo à cena (BIM.vgVista3d). */
+    ehVista3d: function (id) {
+      if (!id || id === "3d") return true;
+      var P = P2(), G = this._G, v = null;
+      if (P && P.ehVista2d && P.ehVista2d(id)) return false;
+      try { v = G && G._bimVxAchar ? G._bimVxAchar(id) : null; } catch (e) { v = null; }
+      return !!v && v.tipo !== "folha" && v.tipo !== "2d";
+    },
+    /* o V/G que VALE (modelo de vista ligado manda e trava; senão o da vista) → { vg, trav } */
+    vg3dEfetivo: function (id) { var V = V3(); return V ? V.efetivo(this.estado(), id, this) : { vg: {}, trav: "" }; },
+    definirVG3d: function (id, vg, rotulo) {
+      var V = V3(); if (!V) return false;
+      var self = this, est = this.estado(); if (!est.vg3d) est.vg3d = {};
+      if (this.vg3dEfetivo(id).trav) return false;   /* travado pelo modelo de vista: tire o modelo para mudar só aqui */
+      this.mutar(rotulo || "V/G da vista 3D", [{ a: "vg3d", k: id }], function () {
+        var atual = obj(est.vg3d[id]), novo = V.normEntrada({ vg: vg, modeloId: atual.modeloId });
+        if (novo) est.vg3d[id] = novo; else delete est.vg3d[id];
+      });
+      return this.aplicar3d(id);
+    },
+    /* liga um modelo de vista (com o campo V/G) à vista 3D; "" tira. A tela ainda não oferece o botão (os modelos de vista não têm tipo 3D): é o gancho da mescla */
+    definirModelo3d: function (id, modeloId) {
+      var V = V3(), est = this.estado(); if (!V) return false;
+      if (modeloId && !this.modelo(est, modeloId)) return false;
+      if (!est.vg3d) est.vg3d = {};
+      this.mutar("Modelo de vista da vista 3D", [{ a: "vg3d", k: id }], function () {
+        var atual = obj(est.vg3d[id]), novo = V.normEntrada({ vg: atual.vg, modeloId: modeloId || "" });
+        if (novo) est.vg3d[id] = novo; else delete est.vg3d[id];
+      });
+      return this.aplicar3d(id);
+    },
+    /* leva o V/G efetivo da vista 3D à cena. Os dados RA (estilos de objeto) classificam por classe IFC: sem eles, reaplica quando chegarem. */
+    aplicar3d: function (id) {
+      var b = global.BIM; if (!b || !b.vgVista3d) return false;
+      var D = this.dados();
+      if (!D.prontos) this.carregarDados(function (ok) { try { if (ok && b.vgVista3dReaplicar) b.vgVista3dReaplicar(); } catch (eR) {} });
+      var r = b.vgVista3d(id || "3d", this.vg3dEfetivo(id || "3d").vg);
+      return !!(r && r.ok);
+    },
+    /* o modelo entrou/mudou: a {3D} volta ao V/G que a obra guardou */
+    reaplicar3d: function () {
+      var e = this.estado(), b = global.BIM;
+      var tem = !!(e.vg3d && e.vg3d["3d"]), ligado = !!(b && b.vgVista3dOn && b.vgVista3dOn());
+      /* nada guardado e nada ligado (o caso de quase todo evento): custo zero. Guardado → aplica; ligado de outra obra → limpa. */
+      if (!tem && !ligado) return false;
+      return this.aplicar3d("3d");
+    },
+
     /* --- modelos de vista (diálogo) ------------------------------------ */
     abrirModelos: function (id) {
       if (global.BimVistasUI && global.BimVistasUI.abrirModelos) return global.BimVistasUI.abrirModelos(id);
@@ -1590,7 +1643,16 @@
       reg["vista-desenho"] = function () { P2().criarDesenhoP6(); return true; };
       reg["duplicar-vista"] = function () { var a = ativa2d(); if (!a) { toast("Ative uma vista 2D (planta, corte, elevação) para duplicar.", "aviso"); return true; } self.duplicarVista(a); return true; };
       reg["modelos-vista"] = function () { self.abrirModelos(ativa2d()); return true; };
-      reg["vg-vista"] = function () { var a = ativa2d(); if (!a) { toast("A Visibilidade/Gráficos por vista vale nas vistas 2D: abra uma planta, corte ou elevação.", "aviso"); return true; } self.abrirVG(a); return true; };
+      reg["vg-vista"] = function () {
+        var a = ativa2d();
+        if (!a) {
+          /* V/G NA VISTA 3D: a {3D} e as abas 3D também têm (visível, meio-tom, cor, transparência) */
+          var g = self._G, st = g && g._bimVxEst ? g._bimVxEst() : null, a3 = st && st.ativa ? st.ativa : "3d";
+          if (self.ehVista3d(a3)) { self.abrirVG(a3); return true; }
+          toast("A Visibilidade/Gráficos vale nas vistas 2D (planta, corte, elevação) e na vista 3D: abra uma delas.", "aviso"); return true;
+        }
+        self.abrirVG(a); return true;
+      };
       reg["estilos-objeto"] = function () { self.abrirEstilos(); return true; };
       reg["navegador-org"] = function () { self.abrirOrganizacao(); return true; };
       /* ⚠ VV é um COMANDO da fita (abre o diálogo), não uma ferramenta do editor: em `ATALHOS` o editor ligado "armava" a ferramenta
@@ -1806,7 +1868,7 @@
     /* a forma da op (sem lista dentro de lista: a nuvem recusa) */
     opValida: function (o) {
       if (!o || o.op !== "vistaAjuste" || o.id == null || !Array.isArray(o.muda) || !o.muda.length || o.muda.length > 200) return false;
-      var ALVOS = { vistas: 1, modelos: 1, estilosObj: 1 };
+      var ALVOS = { vistas: 1, modelos: 1, estilosObj: 1, vg3d: 1 };
       return o.muda.every(function (m) {
         return !!m && typeof m === "object" && ALVOS[m.a] === 1 && typeof m.k === "string" && m.k.length > 0 && m.k.length < 120 &&
           (m.antes == null || (typeof m.antes === "object" && !Array.isArray(m.antes))) && (m.depois == null || (typeof m.depois === "object" && !Array.isArray(m.depois))) &&
@@ -1838,18 +1900,23 @@
     },
     /* Ctrl+Z / Ctrl+Y: devolve o "antes" (ou refaz o "depois") de cada chave e redesenha */
     restaurar: function (muda, sentido) {
-      var e = this.estado(), self = this, abertas = false, nomes = [], sumiram = [];
+      var e = this.estado(), self = this, abertas = false, nomes = [], sumiram = [], v3 = [];
       arr(muda).forEach(function (m) {
+        if (m.a === "vg3d" && !e.vg3d) e.vg3d = {};
         var mapa = e[m.a]; if (!mapa) return;
         var val = m[sentido === "antes" ? "antes" : "depois"];
         if (val == null) { delete mapa[m.k]; if (m.a === "vistas") sumiram.push(m.k); }
         else {
-          mapa[m.k] = m.a === "vistas" ? self.normVista(assign({}, val, { id: m.k })) : m.a === "modelos" ? self.normModelo(assign({}, val, { id: m.k })) : self.normEstiloObj(val);
+          mapa[m.k] = m.a === "vistas" ? self.normVista(assign({}, val, { id: m.k })) : m.a === "modelos" ? self.normModelo(assign({}, val, { id: m.k })) : m.a === "vg3d" ? V3().normEntrada(val) : self.normEstiloObj(val);
+          if (m.a === "vg3d" && !mapa[m.k]) delete mapa[m.k];
           if (m.a === "vistas") nomes.push(m.k);
         }
-        if (m.a !== "vistas") abertas = true;
+        /* V/G da vista 3D: não redesenha plantas — devolve/refaz a sobreposição na cena */
+        if (m.a === "vg3d") v3.push(m.k);
+        else if (m.a !== "vistas") abertas = true;
       });
       this.gravar();
+      v3.forEach(function (k) { try { self.aplicar3d(k); } catch (eA3) {} });
       var P = P2();
       /* a vista que o Ctrl+Z fez sumir não pode ficar com a aba aberta mostrando um desenho de vista que não existe mais */
       sumiram.forEach(function (k) { try { var G = self._G; if (G && G._bimVxAchar && G._bimVxAchar(k)) G._bimVxFechar(k); } catch (eF) {} });

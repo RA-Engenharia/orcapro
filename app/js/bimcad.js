@@ -95,7 +95,7 @@
     doc.escala = 1;
     ent.folhas.forEach(function (q) {
       var geo = q.geo || ent.geo;
-      var info = B.daFolhaCad(doc, ent.pr, q.folha, geo, q.vps || {}, { projeto: ent.projeto, empresa: ent.empresa, logo: !!ent.logo, modelo: modelo, nome: q.nome, papelNome: C.papelNome, ctbNome: P.ctbNome });
+      var info = B.daFolhaCad(doc, ent.pr, q.folha, geo, q.vps || {}, { projeto: ent.projeto, empresa: ent.empresa, logo: !!ent.logo, rasters: ent.rasters, logoRasters: ent.logoRasters, modelo: modelo, nome: q.nome, papelNome: C.papelNome, ctbNome: P.ctbNome });
       resumo.layouts.push(info);
     });
     avisos = doc.avisos.slice();
