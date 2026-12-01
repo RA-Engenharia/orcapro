@@ -144,7 +144,8 @@
     /* resume um rastro do Profiler: as funções no topo da pilha (próprio) e em qualquer ponto dela (total) */
     resumirRastro: function (tr) {
       var fr = (tr && tr.frames) || [], st = (tr && tr.stacks) || [], sa = (tr && tr.samples) || [], rs = (tr && tr.resources) || [];
-      var nome = function (i) { var f = fr[i] || {}; var r = f.resourceId != null ? String(rs[f.resourceId] || "").replace(/^.*\/\/[^/]+\//, "").replace(/\?.*$/, "") : ""; return (f.name || "(anônima)") + (r ? " " + r + ":" + (f.line || 0) : ""); };
+      var memoNome = {};   /* o nome de cada quadro da pilha, uma vez só (as amostras repetem os mesmos quadros milhares de vezes) */
+      var nome = function (i) { if (memoNome[i] !== undefined) return memoNome[i]; var f = fr[i] || {}; var r = f.resourceId != null ? String(rs[f.resourceId] || "").replace(/^.*\/\/[^/]+\//, "").replace(/\?.*$/, "") : ""; return (memoNome[i] = (f.name || "(anônima)") + (r ? " " + r + ":" + (f.line || 0) : "")); };
       var proprio = {}, total = {}, n = 0;
       sa.forEach(function (x) {
         if (x.stackId == null) return; n++;

@@ -11677,6 +11677,12 @@
       itens.push({ id: "niv-editar", rotulo: "Editar os níveis…", fn: function () { self._niveis(); } });
       return itens;
     },
+    _nivArvoreAdiar: function () {
+      if (this._nivArvPend) return;
+      var self = this; this._nivArvPend = true;
+      var fn = function () { self._nivArvPend = false; try { self._nivArvore(); } catch (eArv) {} };
+      if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 600 }); else setTimeout(fn, 120);
+    },
     _nivArvore: function () {
       if (!window.BimShell) return;
       this._nivAquiLigarMenu();   /* o "Criar nível aqui…" do clique direito na peça (liga uma vez só) */
@@ -27705,7 +27711,10 @@
                 if (!vive) self._bimSelecao = null;
               }
               self._bimReplanejar();
-              try { self._nivArvore(); } catch (eArv) {}
+              /* VELOCIDADE (30/11/2026): a árvore de níveis/vistas do Navegador era refeita DENTRO de cada edição (Delete, Ctrl+Z:
+                 ~25 ms na Casa 487 — Bim2D.niveis, elevações, Navegador). Ela não muda com tubo nem parede: vai para o primeiro
+                 momento ocioso (no máximo 600 ms depois), e várias edições seguidas refazem uma vez só. */
+              self._nivArvoreAdiar();
               try { self._bimCascaContexto(); } catch (e) {}
               try { if (window.BimShell) BimShell.contadores(self._bimRotuloVis(), self._bimSelecao ? (self._bimSelecao.nome || self._bimSelecao.tipo) : null); } catch (e2) {}
             },

@@ -4671,7 +4671,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = BimTrenaMa
 try {
 (function (global) {
 "use strict";
+var NORM_MEMO = typeof Map !== "undefined" ? new Map() : null;
 function normalizar(s) {
+if (NORM_MEMO && typeof s === "string") {
+var m = NORM_MEMO.get(s); if (m !== undefined) return m;
+if (NORM_MEMO.size >= 4000) NORM_MEMO.clear();
+var r = normalizar0(s); NORM_MEMO.set(s, r); return r;
+}
+return normalizar0(s);
+}
+function normalizar0(s) {
 var U = global.Util;
 if (U && typeof U.normalizar === "function") return U.normalizar(s);
 return String(s || "")

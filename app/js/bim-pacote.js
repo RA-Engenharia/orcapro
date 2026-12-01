@@ -748,8 +748,9 @@ var cvA = cvDesenho(), tsig = cvA.width + 'x' + cvA.height + '|' + (S._principal
 if (tsig !== S._tamSig || cvA !== S._cvSig || SAUDE.seguidos) { S._tamSig = tsig; S._cvSig = cvA; S._sujoEm = agora; S._atividadeEm = agora; }
 } catch (_) {}
 var ativo = (agora - (S._atividadeEm || 0) < BD.OCIOSO_APOS_MS) || (agora - (S._camMexeuEm || 0) < BD.OCIOSO_APOS_MS);
-if (!ativo && agora - _sigT >= 250) {
+if (!ativo && !S._principalOculta && agora - _sigT >= 250) {
 _sigT = agora;
+S._nAssinatura = (S._nAssinatura || 0) + 1;
 try { var sg = assinaturaCena(); if (sg !== S._sigCena) { if (S._sigCena !== undefined) S._cenaMudouEm = agora; S._sigCena = sg; } } catch (_) {}
 }
 var ok = BD.deveDesenhar({ agora: agora, atividade: S._atividadeEm || 0,

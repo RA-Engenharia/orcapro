@@ -1328,8 +1328,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     } catch (_) {}
     var ativo = (agora - (S._atividadeEm || 0) < BD.OCIOSO_APOS_MS) || (agora - (S._camMexeuEm || 0) < BD.OCIOSO_APOS_MS);
     /* ocioso: a cena mudou sozinha (animação, carga terminando, 4D, explodir)? volta aos 60 quadros */
-    if (!ativo && agora - _sigT >= 250) {   /* 4×/s: o percurso da cena custa em modelo grande (revisão 14/11/2026) */
+    /* VELOCIDADE (30/11/2026): com a planta NA FRENTE o 3D não aparece — percorrer a cena 4×/s (~10 ms na Casa 487) só gastava o PC.
+       Quando o 3D volta, a troca de S._principalOculta (tsig acima) já pede o desenho na hora. */
+    if (!ativo && !S._principalOculta && agora - _sigT >= 250) {   /* 4×/s: o percurso da cena custa em modelo grande (revisão 14/11/2026) */
       _sigT = agora;
+      S._nAssinatura = (S._nAssinatura || 0) + 1;   /* conta para a e2e (tools/e2e-bim-velocidade-r9.js) */
       try { var sg = assinaturaCena(); if (sg !== S._sigCena) { if (S._sigCena !== undefined) S._cenaMudouEm = agora; S._sigCena = sg; } } catch (_) {}
     }
     var ok = BD.deveDesenhar({ agora: agora, atividade: S._atividadeEm || 0,

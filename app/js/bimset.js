@@ -56,7 +56,18 @@
    * divergirem, o gate reprova. Réplica sem prova de paridade é como a outra
    * família de defeito começou.
    * ------------------------------------------------------------- */
+  /* VELOCIDADE (30/11/2026): os filtros de vista comparam os MESMOS textos a cada edição (Casa 487: ~8 ms por Delete só em
+     normalizar). A conta é pura (texto → texto): guardada por texto, até 4.000; passou disso, recomeça. */
+  var NORM_MEMO = typeof Map !== "undefined" ? new Map() : null;
   function normalizar(s) {
+    if (NORM_MEMO && typeof s === "string") {
+      var m = NORM_MEMO.get(s); if (m !== undefined) return m;
+      if (NORM_MEMO.size >= 4000) NORM_MEMO.clear();
+      var r = normalizar0(s); NORM_MEMO.set(s, r); return r;
+    }
+    return normalizar0(s);
+  }
+  function normalizar0(s) {
     var U = global.Util;
     if (U && typeof U.normalizar === "function") return U.normalizar(s);
     return String(s || "")

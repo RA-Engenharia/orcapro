@@ -14571,6 +14571,12 @@ itens.push({ id: "niv-planta", rotulo: "Criar planta deste nível…", fn: funct
 itens.push({ id: "niv-editar", rotulo: "Editar os níveis…", fn: function () { self._niveis(); } });
 return itens;
 },
+_nivArvoreAdiar: function () {
+if (this._nivArvPend) return;
+var self = this; this._nivArvPend = true;
+var fn = function () { self._nivArvPend = false; try { self._nivArvore(); } catch (eArv) {} };
+if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 600 }); else setTimeout(fn, 120);
+},
 _nivArvore: function () {
 if (!window.BimShell) return;
 this._nivAquiLigarMenu();
@@ -27619,7 +27625,7 @@ var vive = self._bimElementos.some(function (e) { return e.uid === alvo || e.id 
 if (!vive) self._bimSelecao = null;
 }
 self._bimReplanejar();
-try { self._nivArvore(); } catch (eArv) {}
+self._nivArvoreAdiar();
 try { self._bimCascaContexto(); } catch (e) {}
 try { if (window.BimShell) BimShell.contadores(self._bimRotuloVis(), self._bimSelecao ? (self._bimSelecao.nome || self._bimSelecao.tipo) : null); } catch (e2) {}
 },
@@ -87850,7 +87856,8 @@ return true;
 },
 resumirRastro: function (tr) {
 var fr = (tr && tr.frames) || [], st = (tr && tr.stacks) || [], sa = (tr && tr.samples) || [], rs = (tr && tr.resources) || [];
-var nome = function (i) { var f = fr[i] || {}; var r = f.resourceId != null ? String(rs[f.resourceId] || "").replace(/^.*\/\/[^/]+\//, "").replace(/\?.*$/, "") : ""; return (f.name || "(anônima)") + (r ? " " + r + ":" + (f.line || 0) : ""); };
+var memoNome = {};
+var nome = function (i) { if (memoNome[i] !== undefined) return memoNome[i]; var f = fr[i] || {}; var r = f.resourceId != null ? String(rs[f.resourceId] || "").replace(/^.*\/\/[^/]+\//, "").replace(/\?.*$/, "") : ""; return (memoNome[i] = (f.name || "(anônima)") + (r ? " " + r + ":" + (f.line || 0) : "")); };
 var proprio = {}, total = {}, n = 0;
 sa.forEach(function (x) {
 if (x.stackId == null) return; n++;
@@ -89671,5 +89678,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=863e141ec7"},{"src":"js/bim-pacote.js?v=6c94f335ce","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=0ea93c8d56"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=4da83d1090"},{"src":"js/bim-pacote.js?v=c3f1d75b00","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=0ea93c8d56"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map
