@@ -1095,7 +1095,7 @@ function focoSem(fn) { var volta = focoSuspender(); try { return fn(); } finally
 S._focoSem = focoSem;
 function cadeiaVisivel(o) { for (var n = o; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; } return true; }
 function visivelParaRaio(o) {
-if (o && o.userData && o.userData._focoNaoSel === true) return false;
+if (o && o.userData && (o.userData._focoNaoSel === true || o.userData._ctxNaoSel === true)) return false;
 if (cadeiaVisivel(o)) return true;
 if (!o || !o.userData || o.userData._alvOculta !== true) return false;
 for (var n = o.parent; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; }
@@ -2000,7 +2000,7 @@ rr.setFromCamera(m, v.camera);
 var hits = rr.intersectObjects(modelRoot.children, true), hit = null, pls = v.renderer.clippingPlanes || [];
 for (var i = 0; i < hits.length && !hit; i++) {
 var ob = hits[i].object;
-if (ob.userData && ob.userData._focoNaoSel === true) continue;
+if (ob.userData && (ob.userData._focoNaoSel === true || ob.userData._ctxNaoSel === true)) continue;
 if (v.est ? !(ob.userData && ob.userData.expressID != null && existeNaVista(ob, v.est) && (!ob.parent || ob.parent.visible !== false)) : !cadeiaVisivel(ob)) continue;
 var fora = false; for (var k = 0; k < pls.length; k++) if (pls[k].distanceToPoint(hits[i].point) < -1e-6) fora = true;
 if (!fora) hit = hits[i];
@@ -2016,7 +2016,7 @@ if (o.onPick) o.onPick(propsDe(hit.object.userData.mid != null ? hit.object.user
 }
 S._selecionarUid = function (uid) {
 var m = S.meshPorUid && S.meshPorUid[uid]; if (!m) return false;
-if (m.userData && m.userData._focoNaoSel === true) return false;
+if (m.userData && (m.userData._focoNaoSel === true || m.userData._ctxNaoSel === true)) return false;
 if (S.selected) { S.selected.material = S.prevMat; S.selected = null; }
 S.selected = m; S.prevMat = m.material; m.material = matSelDe(m); contornoSelecao(m);
 var o = (S && S.opts) || opts;
@@ -5696,7 +5696,7 @@ if (window.WoodFrameModo !== 'quadro') setTimeout(function () { try { if (S && S
 }
 function selAplicar(uids, modo) {
 var SL = SLx(), novo = SL ? SL.combinar(selAtual(), uids || [], modo || 'trocar') : (uids || []).slice();
-novo = novo.filter(function (u) { var m = S.meshPorUid && S.meshPorUid[u]; return !!m && !(m.userData && m.userData._focoNaoSel === true); });
+novo = novo.filter(function (u) { var m = S.meshPorUid && S.meshPorUid[u]; return !!m && !(m.userData && (m.userData._focoNaoSel === true || m.userData._ctxNaoSel === true)); });
 var mod = modeladorOn() && S._prec && S._prec.api;
 var insts = mod ? novo.filter(function (u) { return /^edit:/.test(u) && (ehInstUid(u) || !precConhece(u.slice(5))); }) : [];
 var eds = mod ? novo.filter(function (u) { return /^edit:/.test(u) && insts.indexOf(u) < 0; }).map(function (u) { return u.slice(5); }) : [];
@@ -9274,6 +9274,7 @@ S._pavRender = pavRender;
 function restaurarVisibilidade() {
 pav.isolado = null; pav.manual = false;
 if (window.BimSelInst && BimSelInst._limparOcultos) BimSelInst._limparOcultos();
+if (CTX3.on) S._meioTom3d(null);
 if (S._limparRaioX) S._limparRaioX();
 todasMalhas(function (m) { m.visible = !ehFuturo4d(m) && !ehRemovidoEd(m); });
 pavRender();
@@ -9801,7 +9802,7 @@ if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes) ret
 var pa = o.geometry.attributes.position, na = o.geometry.attributes.normal;
 if (!pa || pa.isInterleavedBufferAttribute || pa.count < 3) return;
 var mat = Array.isArray(o.material) ? o.material[0] : o.material;
-if (((FOCO && FOCO.on) || VG3.on) && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = mBase; } catch (_) {} }
+if (((FOCO && FOCO.on) || VG3.on || CTX3.on) && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = mBase; } catch (_) {} }
 if (!mat || mat.visible === false || mat.colorWrite === false) return;
 var cor = (o.userData && o.userData.matOrig && o.userData.matOrig.color && o.material === selMat) ? o.userData.matOrig : mat;
 var op = mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1;
@@ -14595,6 +14596,7 @@ if (marcasSvg.style.display === 'none') marcasSvg.style.display = 'block';
 });
 var catCor = { on: false, ocultas: {}, porUid: {}, mats: {}, cx: null, esc: [], nOc: 0 };
 var VG3 = { on: false, spec: null, sig: '', porUid: {}, mats: {}, esc: [], nOc: 0, estRef: null, ms: 0, n: 0 };
+var CTX3 = { on: false, uids: null, mats: {} };
 var instVista = { on: false, mats: {} };
 var INST_FUNDO = /^IFC(WALL|SLAB|COVERING|ROOF|BEAM|COLUMN|FOOTING|PILE|STAIR|RAMP|RAILING|DOOR|WINDOW|MEMBER|PLATE|CURTAINWALL|FURNISHINGELEMENT|BUILDINGELEMENTPART|GEOGRAPHICELEMENT)/;
 var DISC_INST = /^(hidraulica|eletrica|mecanica)$/;
@@ -14810,6 +14812,35 @@ if (VG3.on) { try { vgRefazer(); } catch (_) {} }
 if (catCor.on) { catRepintarBase(); catAplicarOcultas(); }
 else if (instVista.on) S.modelos.forEach(function (mo) { refreshModelo(mo); });
 try { window.dispatchEvent(new CustomEvent('bim:modelos', { detail: { cores: catCor.on } })); } catch (_) {}
+};
+function ctxMatDe(base) {
+var c = CTX3.mats[base.uuid]; if (c) return c;
+var V = (typeof window !== 'undefined') ? window.BimVG3D : null;
+c = base.clone(); c.map = null; c.userData = {};
+c.color.set(V && V.corMeioTom ? V.corMeioTom('#' + base.color.getHexString()) : '#d6d9de');
+if ('metalness' in c) c.metalness = 0; if ('roughness' in c) c.roughness = Math.max(c.roughness || 0, 0.9);
+c.transparent = true; c.opacity = Math.min(0.2, base.transparent ? base.opacity : 1); c.depthWrite = false; c.name = 'ctx-meiotom';
+CTX3.mats[base.uuid] = c;
+return c;
+}
+S._meioTom3d = function (uids) {
+var mapa = {}, n = 0; (uids || []).forEach(function (u) { mapa[u] = 1; });
+var tem = Object.keys(mapa).length > 0;
+CTX3.uids = tem ? mapa : null; CTX3.on = tem;
+todasMalhas(function (m) {
+if (!m.isMesh || !m.userData || m.userData.expressID == null) return;
+var u = uidDeMalha(m), no = !!(tem && u && mapa[u]);
+if (no) { m.userData._ctxNaoSel = true; n++; } else if (m.userData._ctxNaoSel) delete m.userData._ctxNaoSel;
+});
+S.modelos.forEach(function (mo) { refreshModelo(mo); });
+if (S.selected) S.prevMat = matBase(S.selected);
+if (S._reaplicarEstilo) S._reaplicarEstilo();
+return n;
+};
+S._meioTomAmostra = function (uid) {
+var r = null;
+todasMalhas(function (m) { if (r || !m.isMesh || !m.userData || m.userData.expressID == null) return; if (uidDeMalha(m) !== uid) return; var mt = m.material; r = { visible: m.visible !== false, opacity: mt ? mt.opacity : null, transparent: !!(mt && mt.transparent), meiotom: !!(mt && mt.name === 'ctx-meiotom'), naoSel: !!m.userData._ctxNaoSel, cor: mt && mt.color ? mt.color.getHexString() : null }; });
+return r;
 };
 function vgMotor() { return (typeof window !== 'undefined' && window.BimVG3D) ? window.BimVG3D : null; }
 function vgEstilos() { try { var M = window.BimModeloVista; return M && M.dados ? M.dados().estilos : null; } catch (_) { return null; } }
@@ -15182,6 +15213,7 @@ domOculto: !!(((S && S.host) || host).classList.contains('bim-cotas-oc')) };
 function matBase(m) {
 var b = matBaseSemFoco(m);
 if (VG3.on) b = vgAplicarMat(m, b);
+if (CTX3.on && CTX3.uids && b && b.color) { var uCx = uidDeMalha(m); if (uCx && CTX3.uids[uCx]) b = ctxMatDe(b); }
 if (!FOCO || !FOCO.on) return b;
 var r = focoDe(m);
 if (!r || (r.op >= 1 && !r.fundo && !r.destaque)) return b;
@@ -15757,6 +15789,7 @@ m.material = and[chave] ? S.matAndamento : (S._matBase ? S._matBase(m) : (m.user
 function mostrarTudo() {
 if (!S) return;
 if (typeof window !== 'undefined' && window.BimSelInst && BimSelInst._limparOcultos) BimSelInst._limparOcultos();
+try { if (typeof CTX3 !== 'undefined' && CTX3.on && S._meioTom3d) S._meioTom3d(null); } catch (eCx) {}
 if (S.pav && (S.pav.isolado || S.pav.manual)) { S.pav.isolado = null; S.pav.manual = false; if (S._pavRender) S._pavRender(); }
 S._fut4d = null; S._and4d = null;
 if (S._pinturaDono === "4d-auto") { S._pintura = null; S._pinturaDono = null; }
@@ -16379,6 +16412,8 @@ uidEm: function (x, y) { return (S && S.alive && S._uidEm) ? S._uidEm(x, y) : nu
 uidsNaVista3d: function () { return (S && S._uidsNaVista3d) ? S._uidsNaVista3d() : []; },
 pisoIfcEm: function (x, z, yTopo) { return (S && S.alive && S._pisoIfcEm) ? S._pisoIfcEm(x, z, yTopo) : null; },
 ocultarUids: function (uids) { return (S && S._ocultarUids) ? S._ocultarUids(uids || []) : 0; },
+meioTom3d: function (uids) { return (S && S._meioTom3d) ? S._meioTom3d(uids || []) : 0; },
+meioTomAmostra: function (uid) { return (S && S._meioTomAmostra) ? S._meioTomAmostra(uid) : null; },
 algoOculto: function () { return !!(S && S._algoOculto && S._algoOculto()); },
 imersivo: function (modo) { if (!S || !S.xr) return false; if (S.xr.on) return true; if (S._toggleXR && (!S.xrPanel || S.xrPanel.style.display !== 'flex')) S._toggleXR(); var b = S.xrPanel && S.xrPanel.querySelector('[data-x="' + (modo || 'caminhar') + '"]'); if (b) { b.click(); return true; } return false; },
 imersivoAtivo: function () { return !!(S && S.xr && S.xr.on); },

@@ -53,7 +53,10 @@
   };
   /* comandos de duas letras sem rótulo na fita do editor (BimPrecisao.FITA) */
   var ROTULO_CMD = { parede: "Parede", "corresp-tipo": "Corresponder tipo", elevar: "Elevar a seleção (subir/descer, levar a um nível, alinhar ao topo do pilar)",
-    "ctx-sel-trecho": "Selecionar o trecho do tubo (até a próxima ramificação, caixa, aparelho ou registro)", "ctx-sel-sistema": "Selecionar o sistema inteiro do tubo (AF-1, ES-2…)" };
+    "ctx-sel-trecho": "Selecionar o trecho do tubo (até a próxima ramificação, caixa, aparelho ou registro)", "ctx-sel-sistema": "Selecionar o sistema inteiro do tubo (AF-1, ES-2…)",
+    "ctx-ed-dividir": "Dividir o tubo selecionado em dois, sem luva", "ctx-ed-unir": "Unir dois tubos em linha num só",
+    "ctx-ed-estender": "Estender a ponta solta do 1º tubo até o eixo do 2º (tê ou junção)", "ctx-ed-desvio": "Desvio de 45° no tubo deitado (lateral, por cima ou por baixo)",
+    "ctx-ed-alinhar": "Alinhar a cota dos tubos de água à do último selecionado", "ctx-ed-inspecao": "Ponto de inspeção (tê de inspeção) no tubo de esgoto" };
   /* o nome do botão do controle (mapping "standard" do navegador — o mesmo índice do BimControle.MAPA) */
   var BOTAO = { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 8: "BACK", 9: "START", 10: "L3 (aperta o direcional esquerdo)", 11: "R3 (aperta o direcional direito)",
     12: "Cruz ↑", 13: "Cruz ↓", 14: "Cruz ←", 15: "Cruz →" };

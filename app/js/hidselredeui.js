@@ -22,10 +22,11 @@
   function toast(t, tipo) { try { if (global.UI && UI.toast) UI.toast(t, tipo || "info"); } catch (e) {} }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
+  var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"]];
   var ROTULO_PARADA = { ramificacao: "tê/junção", peca: "caixa ou ralo", aparelho: "aparelho", acessorio: "registro ou acessório", ponta: "ponta solta" };
 
   var U = {
-    VERSAO: 1, _tab: null,
+    VERSAO: 2, _tab: null, ATALHOS_EDITAR: ATALHOS_EDITAR_TUBO,
     /* só com a prévia hidro — o mesmo critério dos outros menus do hidro */
     _ativo: function () { var P = global.BimPrevia; if (!P || typeof P.hidro !== "function") return true; try { return !!P.hidro(); } catch (e) { return true; } },
     _ctx: function () {
@@ -85,11 +86,21 @@
       status(r.nomeSistema + " DN " + r.dn + ": " + plural(r.n, "tubo", "tubos") + ", " + String(Math.round(r.metros * 100) / 100).replace(".", ",") + " m (" + (r.escopo === "vista" ? "nesta vista" : "no projeto") + ").");
       return true;
     },
-    isolarSistema: function (uid) {
+    isolarSistema: function (uid, o) {
       var c = U._ctx(), si = SI(); if (!c) return false;
       var id = U._tubo(c, uid); if (!id) return U._precisa();
       var r = H().sistemaDe(c.estado, c.aval, id); if (!r || !si || !si.isolar) { status("Isolar precisa do visualizador carregado."); return false; }
       U._selecionar(c, r.uids, "sistema", id);
+      /* COM CONTEXTO (02/12/2026): tubos e louças ligadas normais; a arquitetura e a louça não ligada de fundo em meio-tom; as outras instalações somem.
+         Sem o motor do meio-tom (módulo antigo) ou com o.semContexto, o isolar de sempre. */
+      if (!(o && o.semContexto) && si.isolarComContexto && H().planoContexto) {
+        var pl = H().planoContexto(c.estado, c.aval, id, si.itens(null), { sistema: r });
+        if (pl) {
+          var n2 = si.isolarComContexto(pl.normais, { meiotom: pl.meiotom, ocultar: pl.ocultos });
+          status("Sistema " + r.codigo + " isolado: " + plural(r.n, "tubo", "tubos") + (pl.ligados.length ? " e " + plural(pl.ligados.length, "aparelho ligado", "aparelhos ligados") : "") + "; a arquitetura fica de fundo em meio-tom (temporário). Mostrar todos (Modificar › Visibilidade) traz o resto de volta.");
+          return n2 > 0;
+        }
+      }
       var n = si.isolar(r.uids);
       status("Sistema " + r.codigo + " isolado: " + plural(r.n, "tubo", "tubos") + " (temporário). Mostrar todos (Modificar › Visibilidade) traz o resto de volta.");
       return n > 0;
@@ -208,6 +219,13 @@
         P.ATALHOS_CMD = P.ATALHOS_CMD || {};
         if (!P.ATALHOS_CMD.ST) P.ATALHOS_CMD.ST = "ctx-sel-trecho";
         if (!P.ATALHOS_CMD.SS) P.ATALHOS_CMD.SS = "ctx-sel-sistema";
+        /* PAINEL EDITAR (js/hideditarui.js; 02/12/2026): letras conferidas contra BimPrecisao.ATALHOS/ATALHOS_CMD, BimInstTipos.ATALHOS_PADRAO, BimFita.ATALHOS_FX
+           e as teclas de UMA letra do BimMouse (F H I C M P 1-6, mais G e O): NENHUMA das duas letras pode ser uma delas, porque a tecla de uma letra age ANTES do par
+           fechar (listener da janela, captura) — "RI" dispararia o Isolar (tecla I) junto com a inspeção, "CI" a caixa de corte. Achado na e2e de 02/12/2026.
+           DV dividir · UN unir · ET estender · DS desvio · AT alinhar a cota do tubo ("AL" já é Alinhar do editor) · TS tê de inSpeção */
+        /* os atalhos PERSONALIZADOS do usuário (BimInstTipos.atalhos: os dele ou os padrão) também contam: se ele já usa o par, o novo NÃO se registra (revisão R2, achado 9) */
+        var uso = {}; try { var IT = global.BimInstTipos; uso = IT && IT.atalhos ? IT.atalhos() || {} : {}; } catch (eIT) { uso = {}; }
+        ATALHOS_EDITAR_TUBO.forEach(function (a) { if (!P.ATALHOS_CMD[a[0]] && !(P.ATALHOS && P.ATALHOS[a[0]]) && !uso[a[0]]) P.ATALHOS_CMD[a[0]] = a[1]; });
         return true;
       } catch (e) { return false; }
     },

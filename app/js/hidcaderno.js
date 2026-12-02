@@ -62,7 +62,9 @@
     cotaLocPeca: /^(ralo|caixa_sifonada)/,   /* peças de esgoto que levam cota de eixo */
     cotaLocCx: /^(joelho|curva|juncao|te)/,   /* conexões de esgoto que mudam a direção do tubo */
     /* QR DA FOLHA DE AMBIENTE (15/11/2026): lado do QR (mm), folga, altura do texto do rótulo e as linhas do rodapé (frações da altura) */
-    qr: 22, qrFolga: 3, qrTexto: 2.6, qrRotY: 0.28, qrPagY: 0.72
+    qr: 22, qrFolga: 3, qrTexto: 2.6, qrRotY: 0.28, qrPagY: 0.72,
+    /* ETIQUETAS DA TELA NO CADERNO (rodada 2 do Hidro, frente 3): sobreposição (mm de papel) a partir da qual duas etiquetas se atrapalham */
+    etiqTela: { folga: 0.3 }
   };
   /* hid:fisica-fim */
   var PREFIXO_COD = { agua_fria: "F", agua_quente: "Q", esgoto: "S", ventilacao: "S", pluvial: "P", gas: "G", industrial: "I", incendio: "N" };
@@ -488,6 +490,27 @@
   }
 
   /* ------------------------------------------------------------ PLANTA do ambiente (arquitetura inteira recortada na caixa + tubos + alturas dos pontos) */
+  /* ETIQUETAS DA TELA NO CADERNO (rodada 2 do Hidro, frente 3). A etiqueta de tubo que a pessoa pôs na planta da tela (js/hidetiquetas.js) já vale na planta da
+     folha geral (HidPranchas._int.etiquetasDoPav: texto e lugar, na escala da folha, correção G da rodada anterior). Aqui ela vale também na planta do AMBIENTE do
+     caderno: só as etiquetas dos tubos do cômodo (d.trs), na escala da própria folha (den) — a mesma conta do deslocamento. Duas guardas contra a sobreposição:
+     a etiqueta cuja caixa sai do recorte do ambiente e a que cairia em cima de outra já aceita VOLTAM ao rótulo automático do tubo (o plantaPrim trata a etiqueta
+     aceita como obstáculo dos outros rótulos, a mesma colisão da folha geral). Ligada por padrão (cfg.etiquetasTela !== false). → { idDoTubo: { s, x, y, mx, my, ch } } */
+  function etiquetasDoAmbiente(c, d, pv, den, box, am) {
+    var II = I(), Hs = dep("HidIsometrico", "./hidisometrico.js"), out = {}, todas = null, ign = [], s = 1000 / den;
+    if (!II || !II.etiquetasDoPav || !Hs || !Hs.largTexto || !d || !arr(d.trs).length) return out;
+    try { todas = II.etiquetasDoPav(c, d.trs, pv, den); } catch (eE) { todas = null; }
+    if (!todas) return out;
+    var h = Hs.K.hPeq, hb = h * Hs.K.caixaAlt, aceitas = [];
+    Object.keys(todas).sort().forEach(function (id) {
+      var fe = todas[id], w = Hs.largTexto(fe.s, h), b0 = [fe.x - w / 2, fe.y - hb / 2, fe.x + w / 2, fe.y + hb / 2];
+      var dentro = b0[0] >= box.x0 * s && b0[2] <= box.x1 * s && b0[1] >= box.z0 * s && b0[3] <= box.z1 * s;
+      var bate = aceitas.some(function (q) { return Math.min(b0[2], q[2]) - Math.max(b0[0], q[0]) > K.etiqTela.folga && Math.min(b0[3], q[3]) - Math.max(b0[1], q[1]) > K.etiqTela.folga; });
+      if (!dentro || bate) { ign.push(id); return; }
+      aceitas.push(b0); out[id] = fe;
+    });
+    if (ign.length) c.avisos.push("Ambiente " + am.nome + ": " + ign.length + (ign.length === 1 ? " etiqueta da tela ficou" : " etiquetas da tela ficaram") + " fora do recorte do ambiente ou em cima de outra (" + ign.join(", ") + "): o tubo usa o rótulo automático.");
+    return out;
+  }
   function plantaAmbiente(c, D, R, am, pv, d, pts, chk) {
     var II = I(), a0 = c.avisos;
     var box = { x0: am.x0 - K.folgaPlanta, x1: am.x1 + K.folgaPlanta, z0: am.z0 - K.folgaPlanta, z1: am.z1 + K.folgaPlanta };
@@ -587,7 +610,8 @@
       var partes = []; al.forEach(function (q) { var t = (SIGLA[q.s === "ventilacao" ? "esgoto" : q.s] || "") + " " + (q.alt >= 0 ? "+" : "") + br(q.alt, 2); if (partes.indexOf(t) < 0) partes.push(t); });
       return nm + "  " + partes.join(" · ");
     }
-    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, obstaculos: II.obstaculosFormas(fm, s), segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto });
+    var etq = etiquetasDoAmbiente(c, d, pv, den, box, am);   /* as etiquetas da planta da tela (rodada 2, frente 3) */
+    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, obstaculos: II.obstaculosFormas(fm, s), segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq });
     arr(prim.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + ": " + m); });
     if (fotoP) {
       /* com a FOTO do modelo o tubo do papel é o da foto, só no ambiente (folga de 0,12 m, a do dadosAmbiente): o eixo do tubo que segue além da parede até a borda do recorte não está desenhado e não conta na conferência (cai na faixa das cotas de locação) — 17/11/2026 */
@@ -758,7 +782,8 @@
     }
     var redeAmb = {}; for (var kr in c.rede) if (Object.prototype.hasOwnProperty.call(c.rede, kr)) redeAmb[kr] = c.rede[kr];
     redeAmb.pecas = d.pecas; redeAmb.conexoes = d.cxs;
-    var prim = II.plantaPrim(redeAmb, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, deTubo: II.deTubo, textoPonto: textoPonto, devolverPend: true });
+    var etqV = etiquetasDoAmbiente(c, d, pv, den, box, am);   /* a etiqueta da tela TOMA o lugar do rótulo automático do tubo (sem passá-la ao plantaPrim o DN saía duas vezes: revisão R2, achado 3) */
+    var prim = II.plantaPrim(redeAmb, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, deTubo: II.deTubo, textoPonto: textoPonto, devolverPend: true, etiquetas: etqV });
     arr(prim.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + ": " + m); });
     var pend = arr(prim.pend).map(function (p) { var q = {}; for (var kk in p) if (Object.prototype.hasOwnProperty.call(p, kk)) q[kk] = p[kk]; q.anchors = arr(p.anchors).map(function (a) { return [a[0] + ox, a[1] + oy]; }); return q; });
     /* setas de fluxo (esgoto/pluvial): ligadas ao trecho, sobre o tubo */
@@ -790,9 +815,22 @@
     arr(d.pecas).forEach(function (pc) { var r = Math.max(0.1 * s, 1.6); obst.push([pc.x * s + ox - r, pc.z * s + oy - r, pc.x * s + ox + r, pc.z * s + oy + r]); });
     var obstParede = [];
     ins.paredes.concat(ins.pilares).forEach(function (w) { var xs = w.pts.map(function (p) { return p[0] * s + ox; }), zs = w.pts.map(function (p) { return p[1] * s + oy; }); obstParede.push([Math.min.apply(null, xs), Math.min.apply(null, zs), Math.max.apply(null, xs), Math.max.apply(null, zs)]); });
+    var HsV = dep("HidIsometrico", "./hidisometrico.js");
+    Object.keys(etqV).forEach(function (idE) {   /* a etiqueta da tela é obstáculo dos outros rótulos da vista e é escrita no lugar dela depois */
+      var fe = etqV[idE], wE = HsV.largTexto(fe.s, HsV.K.hPeq), hE = HsV.K.hPeq * HsV.K.caixaAlt;
+      obst.push([fe.x + ox - wE / 2, fe.y + oy - hE / 2, fe.x + ox + wE / 2, fe.y + oy + hE / 2]);
+    });
     var kV = num(vi.hidIso.k, null), larg = function (t0, h0) { var A = APx(); return A && A.largTexto ? A.largTexto(t0, h0) : txt(t0).length * h0 * 0.6; };
     var rv = HVm.compor(D, vi, { pend: pend, obst: obst, obstParede: obstParede, seg: seg, area: { x: R.x, y: R.y + hT, w: R.w, h: R.h - hT }, bbox: { x0: px0, y0: py0, x1: px0 + wP, y1: py0 + hP }, larg: larg, compacto: true, escala: kV ? s / kV : 1 });
     rv.avisos.forEach(function (m) { a0.push("Vista " + (vi.nome || "planta") + ": " + m); });
+    Object.keys(etqV).forEach(function (idE) {
+      var fe = etqV[idE], hL = HsV.K.hPeq, wL = HsV.largTexto(fe.s, hL), hC = hL * HsV.K.caixaAlt, topo = fe.y + oy - hC / 2;
+      D.texto(fe.x + ox, topo + hL * HsV.K.base, fe.s, hL, { al: "C", evitar: true, attr: ' data-rotulo="dn" data-etiqueta="tela"' });
+      if (fe.ch || Math.sqrt((fe.x - fe.mx) * (fe.x - fe.mx) + (fe.y - fe.my) * (fe.y - fe.my)) > Math.max(hC, wL / 2) + HsV.K.chamadaMin) {
+        var cx0 = Math.max(fe.x + ox - wL / 2, Math.min(fe.mx + ox, fe.x + ox + wL / 2)), cy0 = Math.max(topo, Math.min(fe.my + oy, topo + hC));
+        D.linha(fe.mx + ox, fe.my + oy, cx0, cy0, "HID-CHAMADA", "");
+      }
+    });
     if (c.prims) c.prims.push({ linhas: [], simbolos: [], textos: [], trechos: arr(d.trs).map(function (t) { return t.id; }) });
     return { den: den, vistaRes: rv, k: s };
   }

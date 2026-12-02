@@ -309,7 +309,8 @@
       var b2 = B2(), D = D2(); if (!b2 || !D) return null;
       try { var g = this.G(); if (g && g._d2Config) g._d2Config(); } catch (e0) {}
       var d = b2.def(vistaId); if (!d) return null;
-      var c = b2._cache[vistaId], bruto = (c && c.dados && !refazer && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : b2._extrair(d);   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
+      var M6t = b2._p6 ? b2._p6() : null, temp = !!(M6t && M6t.temporarioAtivo && M6t.temporarioAtivo());   /* R2-6: com Isolar/Ocultar/Revelar ligado a vista da tela está classificada com o meio-tom (|ctx): a folha extrai de novo, SEM o estado temporário */
+      var c = b2._cache[vistaId], bruto = (c && c.dados && !refazer && !temp && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
       if (!bruto || !bruto.ok) return null;
       var an = b2._anotar(d, bruto, true); an.linhasIfc = bruto.linhasIfc || [];   /* true: folha — a elétrica só sai da folha Hidráulica com a disciplina ESCOLHIDA (OCULTA_EM, js/bimfoco.js) */
       /* a folha só vale a disciplina ESCOLHIDA da vista: o traço de instalação em meio-tom que a tela marcou por seguir a fita sai (Coordenação/fita = folha de sempre) */

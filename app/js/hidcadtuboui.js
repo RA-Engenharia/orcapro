@@ -213,6 +213,7 @@
       if (!c || !HT) { toast("Tubos pelas linhas do DWG: abra o BIM.", "aviso"); return null; }
       var pr = U._parametros(c); if (pr.erro) { U.ultimo = { ok: false, motivo: pr.erro }; U.abrir({ erro: pr.erro }); return null; }
       try { pr.o.ops = global.BIM && global.BIM.editarOps ? global.BIM.editarOps() : []; } catch (eO) {}   /* o histórico: o id de um tubo apagado não volta */
+      pr.o.avaliarFam = c.avaliarFam;   /* as louças: o tubo novo não liga em cima de um ponto de aparelho */
       var r = HT.criar(c.estado, pr.segs, pr.o); U.ultimo = r;
       r.avisos = arr(r.avisos).slice();
       arr(r.naoVirou).slice(0, 6).forEach(function (n) { r.avisos.push("Não virou tubo" + (n.a ? " (em " + brs(n.a.x, 2) + "; " + brs(n.a.y, 2) + ")" : "") + ": " + n.texto + "."); });   // hid:ok mostra até 6 linhas
@@ -231,7 +232,7 @@
       if (!(R.comando && R.comando(ID))) try {
         R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [
           { id: ID, rotulo: "Tubos pelas\nlinhas do DWG", icone: "grade", grande: true,
-            dica: "O hidráulico desenhado em 2D no DWG vinculado vira tubo ligado no modelo: escolha o sistema, o DN e a altura (esgoto: cota do início, declividade e saída) e as camadas — ou clique as linhas na planta. Junta pontas a 2 cm, endireita 45° e 90°, o tê e o joelho saem sozinhos e o que não virou tubo vem listado. Prévia, Enter cria, um Ctrl+Z desfaz." }
+            dica: "O hidráulico desenhado em 2D no DWG vinculado vira tubo ligado no modelo: escolha o sistema, o DN e a altura (esgoto: cota do início, declividade e saída) e as camadas — ou clique as linhas na planta. Junta pontas a 2 cm, endireita 45° e 90°, o tê e o joelho saem sozinhos, a ponta que cai no tubo que já existe (mesmo sistema, até 5 cm) liga nele — no meio, o existente é dividido sem luva — e o que não virou tubo ou não ligou vem listado com o motivo. Prévia, Enter cria, um Ctrl+Z desfaz." }
         ]);
       } catch (e) {}
       reg[ID] = function () { U.abrir(); return true; };

@@ -76,6 +76,13 @@
   function Pt() { return global.BimPintar || null; }
 
   var BimPrecisaoUI = {
+    /* O BUFFER das duas letras do editor (puro). `buf` = o que já foi digitado, `dt` = ms desde a letra anterior, `k` = a letra, `deOutro` = os pares que são de OUTRO dono
+       (BimInstTipos: os padrão e os PERSONALIZADOS do usuário). Quando o par fecha num atalho de outro dono, o editor ESQUECE as letras: sem isso "DE" (deslocamento) seguido
+       de "TL" (linha fina) deixava "ET" no buffer e disparava o Estender do editor (revisão R2, achado 9). → { buffer, par, doOutro } */
+    parTecla: function (buf, dt, k, deOutro) {
+      var b = (dt < 1200 ? String(buf || "") : "") + String(k).toUpperCase(), par = b.slice(-2), dono = !!(deOutro && deOutro[par]);
+      return { buffer: dono ? "" : b, par: par, doOutro: dono };
+    },
     montar: function (api) {
       var THREE = api.THREE, S = api.S, edit = api.edit;
       var pr = { snapOn: true, tipos: {}, grade: 0.10, sel: [], passo: null, pts: [], copiaEsp: true, copiaGir: false,
@@ -1117,7 +1124,10 @@
       function letrasDoAtalho(e) {
         if (!/^[a-zA-Z]$/.test(e.key) || e.repeat) return;   /* tecla segurada não conta: segurar W e tocar A não é WA */
         var agora = Date.now(), k = e.key.toUpperCase();
+        var ocupados = null; try { var IT = global.BimInstTipos; ocupados = IT && IT.atalhos ? IT.atalhos() : null; } catch (eIT) { ocupados = null; }
+        var pt = BimPrecisaoUI.parTecla(pr.tecla, agora - pr.teclaT, k, ocupados);
         pr.tecla = (agora - pr.teclaT < 1200 ? pr.tecla : "") + k; pr.teclaT = agora;
+        if (pt.doOutro && !Pr().ATALHOS[pt.par] && !(Pr().ATALHOS_CMD && Pr().ATALHOS_CMD[pt.par])) { pr.tecla = pt.buffer; return; }   /* o par é de OUTRO dono: o editor esquece as letras e deixa passar */
         var sub = Pr().ATALHOS[pr.tecla.slice(-2)];
         if (sub) { e.preventDefault(); e.stopPropagation(); pr.tecla = ""; if (edit.sub !== sub) api.armar(sub); return; }
         /* o atalho que abre um COMANDO da fita (ELEVAR: EL → o diálogo do js/bimelevarui.js) */

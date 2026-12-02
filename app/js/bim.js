@@ -1788,7 +1788,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      parede crua no 3D não selecionava, não hospedava porta nem janela, não agarrava a face — e2e-bim-selecionar vermelha por isso.
      A peça escondida SÓ por esse motivo (`userData._alvOculta`) continua valendo para o raio: o clique acerta onde a parede está. */
   function visivelParaRaio(o) {
-    if (o && o.userData && o.userData._focoNaoSel === true) return false;   /* peça de OUTRA disciplina (fundo) não pega clique: bimfoco.js */
+    if (o && o.userData && (o.userData._focoNaoSel === true || o.userData._ctxNaoSel === true)) return false;   /* peça de OUTRA disciplina (fundo) não pega clique: bimfoco.js; meio-tom do isolar com contexto idem */
     if (cadeiaVisivel(o)) return true;
     if (!o || !o.userData || o.userData._alvOculta !== true) return false;
     for (var n = o.parent; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; }
@@ -2899,7 +2899,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var hits = rr.intersectObjects(modelRoot.children, true), hit = null, pls = v.renderer.clippingPlanes || [];
     for (var i = 0; i < hits.length && !hit; i++) {
       var ob = hits[i].object;
-      if (ob.userData && ob.userData._focoNaoSel === true) continue;   /* FOCO: peça de fundo não pega clique nas vistas 2D/corte (A2) */
+      if (ob.userData && (ob.userData._focoNaoSel === true || ob.userData._ctxNaoSel === true)) continue;   /* FOCO: peça de fundo não pega clique nas vistas 2D/corte (A2) */
       if (v.est ? !(ob.userData && ob.userData.expressID != null && existeNaVista(ob, v.est) && (!ob.parent || ob.parent.visible !== false)) : !cadeiaVisivel(ob)) continue;
       var fora = false; for (var k = 0; k < pls.length; k++) if (pls[k].distanceToPoint(hits[i].point) < -1e-6) fora = true;
       if (!fora) hit = hits[i];
@@ -2916,7 +2916,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* hook de teste: seleciona a peça sem clique — o mesmo que o duplo clique faz */
   S._selecionarUid = function (uid) {
     var m = S.meshPorUid && S.meshPorUid[uid]; if (!m) return false;
-    if (m.userData && m.userData._focoNaoSel === true) return false;   /* FOCO (A2): fundo não seleciona */
+    if (m.userData && (m.userData._focoNaoSel === true || m.userData._ctxNaoSel === true)) return false;   /* FOCO (A2): fundo não seleciona */
     if (S.selected) { S.selected.material = S.prevMat; S.selected = null; }
     S.selected = m; S.prevMat = m.material; m.material = matSelDe(m); contornoSelecao(m);
     var o = (S && S.opts) || opts;
@@ -7694,7 +7694,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var SL = SLx(), novo = SL ? SL.combinar(selAtual(), uids || [], modo || 'trocar') : (uids || []).slice();
     /* FOCO (A2, 14/11/2026): peça de OUTRA disciplina (fundo do foco) não entra na seleção por NENHUM caminho — navegador, caixa, "semelhantes",
        planta/corte. Sem isto o Delete apagava uma parede com o foco em Hidrossanitário. */
-    novo = novo.filter(function (u) { var m = S.meshPorUid && S.meshPorUid[u]; return !!m && !(m.userData && m.userData._focoNaoSel === true); });
+    novo = novo.filter(function (u) { var m = S.meshPorUid && S.meshPorUid[u]; return !!m && !(m.userData && (m.userData._focoNaoSel === true || m.userData._ctxNaoSel === true)); });
     var mod = modeladorOn() && S._prec && S._prec.api;
     /* DELETE PARA QUALQUER PEÇA (#85, 26/10/2026): o desenho de precisão só guarda parede, família, cobertura, cota e anotação
        (BimPrecisao.tipoNoEstado). Volume, eixo, terreno, telhado, forro e ambiente apareciam na lista mas a seleção ficava VAZIA
@@ -12366,6 +12366,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function restaurarVisibilidade() {
     pav.isolado = null; pav.manual = false;
     if (window.BimSelInst && BimSelInst._limparOcultos) BimSelInst._limparOcultos();   /* o ocultar/isolar do clique direito também acaba aqui */
+    if (CTX3.on) S._meioTom3d(null);   /* e o meio-tom do isolar com contexto */
     if (S._limparRaioX) S._limparRaioX(); // ↺ também tira o raio-X (materiais fantasma → originais)
     todasMalhas(function (m) { m.visible = !ehFuturo4d(m) && !ehRemovidoEd(m); }); // restaurar NÃO ressuscita futuros do 4D nem removidos da edição
     pavRender();
@@ -13094,7 +13095,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var mat = Array.isArray(o.material) ? o.material[0] : o.material;
       /* o FOCO é um jeito de VER: o arquivo sai com a aparência-base, sem o cinza do fundo, o destaque de cor do sistema nem a transparência por categoria */
       /* V/G do 3D: a mesma regra — o arquivo sai com a aparência-base, sem a cor, o meio-tom nem a transparência da sobreposição da vista */
-      if (((FOCO && FOCO.on) || VG3.on) && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = mBase; } catch (_) {} }
+      if (((FOCO && FOCO.on) || VG3.on || CTX3.on) && o.userData && o.userData.expressID != null && o.material !== selMat) { try { var mBase = matBaseSemFoco(o); if (mBase) mat = mBase; } catch (_) {} }
       if (!mat || mat.visible === false || mat.colorWrite === false) return;
       var cor = (o.userData && o.userData.matOrig && o.userData.matOrig.color && o.material === selMat) ? o.userData.matOrig : mat; // peça SELECIONADA vai com a cor dela, não o verde da seleção
       var op = mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1;
@@ -19109,6 +19110,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      `spec` = a da {3D} principal (a cena é UMA); cada aba 3D guarda a sua em `v.vgCfg` e desenha por estado próprio (como a cor por categoria).
      Mais abaixo, em "V/G NA VISTA 3D", está a aplicação; aqui só o estado, porque matBase (declarado antes) o lê. */
   var VG3 = { on: false, spec: null, sig: '', porUid: {}, mats: {}, esc: [], nOc: 0, estRef: null, ms: 0, n: 0 };
+  /* ISOLAR SISTEMA COM CONTEXTO (02/12/2026, js/bimselinst.js isolarComContexto): as peças da lista ficam à vista em MEIO-TOM — claras, translúcidas e SEM pegar clique
+     (`userData._ctxNaoSel`). Entra pela aparência-base (matBase), como o V/G: sobrevive ao refreshModelo; o arquivo/planta/corte saem com a base (pecasVisiveis0).
+     Temporário: nada vai ao projeto. Material = CLONE em cache por material de base (nunca se muda o compartilhado). */
+  var CTX3 = { on: false, uids: null, mats: {} };
   /* ---------------------------------------------------------------
    * VISTA INSTALAÇÕES (QUALIDADE VISUAL 2, 17/10/2026). Pedido: "a água fria na parede fica invisível (parede
    * opaca)". Como a vista de disciplina hidráulica de um software BIM: parede, piso, laje, viga, pilar, cobertura,
@@ -19393,6 +19398,37 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * ⚠ Transparência diferente na MESMA base de material do IFC mistura opaco e translúcido no mesmo material: o mesclado (B2) suspende a
    *   agregação desse modelo (peça a peça) enquanto durar — o limite de sempre da transparência por peça (ver _lerEstadoDoModelo).
    * ===================================================================== */
+  function ctxMatDe(base) {
+    var c = CTX3.mats[base.uuid]; if (c) return c;
+    var V = (typeof window !== 'undefined') ? window.BimVG3D : null;
+    c = base.clone(); c.map = null; c.userData = {};
+    c.color.set(V && V.corMeioTom ? V.corMeioTom('#' + base.color.getHexString()) : '#d6d9de');
+    if ('metalness' in c) c.metalness = 0; if ('roughness' in c) c.roughness = Math.max(c.roughness || 0, 0.9);
+    c.transparent = true; c.opacity = Math.min(0.2, base.transparent ? base.opacity : 1); c.depthWrite = false; c.name = 'ctx-meiotom';
+    CTX3.mats[base.uuid] = c;
+    return c;
+  }
+  /* uids = as peças que ficam em meio-tom (lista vazia/nula desliga). Devolve quantas malhas ficaram em meio-tom. */
+  S._meioTom3d = function (uids) {
+    var mapa = {}, n = 0; (uids || []).forEach(function (u) { mapa[u] = 1; });
+    var tem = Object.keys(mapa).length > 0;
+    CTX3.uids = tem ? mapa : null; CTX3.on = tem;
+    todasMalhas(function (m) {
+      if (!m.isMesh || !m.userData || m.userData.expressID == null) return;
+      var u = uidDeMalha(m), no = !!(tem && u && mapa[u]);
+      if (no) { m.userData._ctxNaoSel = true; n++; } else if (m.userData._ctxNaoSel) delete m.userData._ctxNaoSel;
+    });
+    S.modelos.forEach(function (mo) { refreshModelo(mo); });
+    if (S.selected) S.prevMat = matBase(S.selected);
+    if (S._reaplicarEstilo) S._reaplicarEstilo();
+    return n;
+  };
+  /* diagnóstico (teste): a aparência de uma peça agora */
+  S._meioTomAmostra = function (uid) {
+    var r = null;
+    todasMalhas(function (m) { if (r || !m.isMesh || !m.userData || m.userData.expressID == null) return; if (uidDeMalha(m) !== uid) return; var mt = m.material; r = { visible: m.visible !== false, opacity: mt ? mt.opacity : null, transparent: !!(mt && mt.transparent), meiotom: !!(mt && mt.name === 'ctx-meiotom'), naoSel: !!m.userData._ctxNaoSel, cor: mt && mt.color ? mt.color.getHexString() : null }; });
+    return r;
+  };
   function vgMotor() { return (typeof window !== 'undefined' && window.BimVG3D) ? window.BimVG3D : null; }
   function vgEstilos() { try { var M = window.BimModeloVista; return M && M.dados ? M.dados().estilos : null; } catch (_) { return null; } }
   /* a categoria do V/G (OST_*) da peça: a classe IFC como o 2D faz; se ela só diz "genérico", o grupo do classificador do 3D pela tabela */
@@ -19824,6 +19860,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function matBase(m) {
     var b = matBaseSemFoco(m);
     if (VG3.on) b = vgAplicarMat(m, b);   /* V/G da vista 3D: vence a cor por categoria, a por sistema e o material do IFC; o foco (disciplina) segue por cima */
+    if (CTX3.on && CTX3.uids && b && b.color) { var uCx = uidDeMalha(m); if (uCx && CTX3.uids[uCx]) b = ctxMatDe(b); }   /* isolar com contexto: meio-tom */
     if (!FOCO || !FOCO.on) return b;
     var r = focoDe(m);
     if (!r || (r.op >= 1 && !r.fundo && !r.destaque)) return b;
@@ -20619,6 +20656,7 @@ function aplicarEstado(est) {
 function mostrarTudo() {
   if (!S) return;
   if (typeof window !== 'undefined' && window.BimSelInst && BimSelInst._limparOcultos) BimSelInst._limparOcultos();
+  try { if (typeof CTX3 !== 'undefined' && CTX3.on && S._meioTom3d) S._meioTom3d(null); } catch (eCx) {}   /* o mesmo caminho do "Mostrar todos": as paredes do isolar com contexto não ficam translúcidas e sem clique (R2-7) */
   if (S.pav && (S.pav.isolado || S.pav.manual)) { S.pav.isolado = null; S.pav.manual = false; if (S._pavRender) S._pavRender(); }
   S._fut4d = null; S._and4d = null; // sair do 4D: nada mais é "futuro" nem "em andamento"
   if (S._pinturaDono === "4d-auto") { S._pintura = null; S._pinturaDono = null; }
@@ -21411,6 +21449,9 @@ window.BIM = {
   uidsNaVista3d: function () { return (S && S._uidsNaVista3d) ? S._uidsNaVista3d() : []; },
   pisoIfcEm: function (x, z, yTopo) { return (S && S.alive && S._pisoIfcEm) ? S._pisoIfcEm(x, z, yTopo) : null; },   /* NÍVEL AUTOMÁTICO (js/hidnivel.js) */
   ocultarUids: function (uids) { return (S && S._ocultarUids) ? S._ocultarUids(uids || []) : 0; },
+  /* ISOLAR COM CONTEXTO (js/bimselinst.js): as peças em meio-tom no 3D (lista vazia desliga) e a aparência de uma peça (teste) */
+  meioTom3d: function (uids) { return (S && S._meioTom3d) ? S._meioTom3d(uids || []) : 0; },
+  meioTomAmostra: function (uid) { return (S && S._meioTomAmostra) ? S._meioTomAmostra(uid) : null; },
   algoOculto: function () { return !!(S && S._algoOculto && S._algoOculto()); },
   imersivo: function (modo) { if (!S || !S.xr) return false; if (S.xr.on) return true; if (S._toggleXR && (!S.xrPanel || S.xrPanel.style.display !== 'flex')) S._toggleXR(); var b = S.xrPanel && S.xrPanel.querySelector('[data-x="' + (modo || 'caminhar') + '"]'); if (b) { b.click(); return true; } return false; },
   imersivoAtivo: function () { return !!(S && S.xr && S.xr.on); },

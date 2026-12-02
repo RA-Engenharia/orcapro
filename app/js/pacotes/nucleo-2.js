@@ -14343,6 +14343,7 @@ try { if (window.HidSubirTuboUI && HidSubirTuboUI.itensMenu) itNiv = itNiv.conca
 try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) itNiv = itNiv.concat(HidSelRedeUI.itensMenu({ uid: sob || uid })); } catch (eSr) {}
 try { if (window.HidEditarUI && HidEditarUI.itensMenu) itNiv = itNiv.concat(HidEditarUI.itensMenu({ uid: sob || uid, ponto: extra.pontoPlanta ? { x: extra.pontoPlanta[0], z: extra.pontoPlanta[1] } : null })); } catch (eEd) {}
 try { if (window.HidEtiquetasUI && HidEtiquetasUI.itensMenu) itNiv = itNiv.concat(HidEtiquetasUI.itensMenu({ uid: sob || uid })); } catch (eNp) {}
+try { if (window.HidPavimentosUI && HidPavimentosUI.itensMenu) itNiv = itNiv.concat(HidPavimentosUI.itensMenu({ uid: sob || uid })); } catch (ePv) {}
 var SI = window.BimSelInst, temSel = false;
 try { temSel = !!(BIM.selecao().uids || []).length; } catch (eT) {}
 if (SI && SI.ativo && SI.ativo() && (sob || temSel)) {
@@ -89654,5 +89655,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=f8b7b7e1db"},{"src":"js/bim-pacote.js?v=dd6a298436","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=7d98d894af"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=ef3de74355"},{"src":"js/bim-pacote.js?v=599abb1cd5","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=aa79096f97"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

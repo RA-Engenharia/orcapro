@@ -13,6 +13,7 @@
  *                                               acessório (registro, válvula) ou ponta solta. Joelho, luva, curva e redução NÃO param.
  *                                               → { ok, ids, uids, conexoes, paradas[{tipo,x,y,z,trecho,alvo}], n, metros, sistema }
  *   sistemaDe(estado, avaliarFam, idTubo, R?)   a rede conectada do mesmo sistema (BimInst.sistemas): tubos, acessórios, peças, conexões.
+ *   planoContexto(estado, avaliarFam, idTubo, itens)  quem fica NORMAL, em MEIO-TOM ou OCULTO no "Isolar sistema" com contexto (ver o bloco abaixo).
  *   porDn(estado, avaliarFam, idTubo, o)        todos os tubos do MESMO sistema-tipo e MESMO DN; o.escopo "vista" (+ o.visiveis = {uid:1}) ou "projeto".
  *   tuboDoElemento(estado, avaliarFam, uid)     o tubo de uma conexão, peça ou registro clicado (para selecionar trecho/sistema a partir dele).
  *   proximoNivelTab(atual)                      "tubo" → "trecho" → "sistema" → "tubo".
@@ -252,6 +253,60 @@
              declividade: { n: decl.length, ids: decl.map(function (x) { return x.id; }), itens: decl }, materiais: Object.keys(matMud).map(function (k) { return matMud[k]; }), dnForaDaLista: dnFora, recusados: recusados };
   }
 
+  /* ================================================================ ISOLAR SISTEMA COM CONTEXTO (02/12/2026, rodada 2 do Hidro)
+   * "Isolar sistema" escondia também parede, piso, porta e louça: a pessoa perdia a referência de onde o tubo passa. Agora a arquitetura fica de
+   * fundo em MEIO-TOM. Quem fica em cada papel (a regra pura; a tela só aplica):
+   *   NORMAIS  os tubos, conexões, caixas e registros do sistema (sistemaDe) + as louças/aparelhos LIGADOS a ele: com ligação a um tubo da rede ou com
+   *            ponto livre do MESMO sistema (a que ainda falta ligar também aparece);
+   *   OCULTOS  as OUTRAS instalações: tubo, conexão, caixa e registro de outro sistema/rede, aparelho só elétrico/ar/frigorígeno, e a instalação
+   *            do IFC importado (tubo, duto, eletrocalha, luminária, tomada…);
+   *   MEIO-TOM todo o resto: paredes, pisos, lajes, portas, janelas, forros, escadas, ambientes e a louça NÃO ligada a este sistema.
+   * itens = [{ uid, cat }] (cat = classe IFC maiúscula, o que BimSelInst.itens devolve). Não mexe no estado.
+   * → { ok, normais[uid], meiotom[uid], ocultos[uid], ligados[uid], sistema, codigo } */
+  var GRUPOS_OUTRA_INST = { eletrica: 1, ar: 1, frigorigeno: 1 };
+  var CATS_INST_IFC = { IFCPIPESEGMENT: 1, IFCPIPEFITTING: 1, IFCDUCTSEGMENT: 1, IFCDUCTFITTING: 1, IFCCABLECARRIERSEGMENT: 1, IFCCABLECARRIERFITTING: 1,
+    IFCFLOWSEGMENT: 1, IFCFLOWFITTING: 1, IFCFLOWCONTROLLER: 1, IFCVALVE: 1, IFCLIGHTFIXTURE: 1, IFCOUTLET: 1, IFCSWITCHINGDEVICE: 1, IFCELECTRICAPPLIANCE: 1,
+    IFCDISTRIBUTIONELEMENT: 1, IFCDISTRIBUTIONFLOWELEMENT: 1, IFCCABLESEGMENT: 1, IFCCABLEFITTING: 1 };
+  function planoContexto(estado, avaliarFam, idTubo, itens, o) {
+    o = o || {};
+    var I = BI(); if (!I) return null;
+    var R = o.R || I.rede(estado, avaliarFam), s = o.sistema || sistemaDe(estado, avaliarFam, idTubo, R);
+    if (!s) return null;
+    var normal = {}, inst = {}, redeIds = {}, fam = {}, livres = {};
+    s.uids.forEach(function (u) { normal[u] = 1; });
+    s.ids.forEach(function (i) { redeIds[i] = 1; });
+    [R.trechos, R.conexoes, R.pecas, R.acessorios].forEach(function (l) { arr(l).forEach(function (x) { if (x && x.id != null) inst[uidDe(x.id)] = 1; }); });
+    arr(R.conectoresLivres).forEach(function (c) { if (c && c.id != null) livres[c.id] = 1; });
+    function F(u) { return fam[u] || (fam[u] = { meu: false, hidro: false, outra: false }); }
+    arr(R.conectores).forEach(function (c) {
+      if (!c || c.famInst == null) return;
+      var u = uidDe(c.famInst); if (inst[u]) return;
+      var g = (I.SISTEMAS && I.SISTEMAS[c.sistema] ? I.SISTEMAS[c.sistema].grupo : "") || "", f = F(u);
+      if (c.sistema === s.sistema && livres[c.id]) f.meu = true;
+      else if (GRUPOS_OUTRA_INST[g]) f.outra = true;
+      else f.hidro = true;
+    });
+    arr(R.ligacoes).forEach(function (l) {
+      if (!l || l.tipo !== "aparelho" || l.famInst == null) return;
+      var u = uidDe(l.famInst); if (inst[u]) return;
+      if (redeIds[l.trecho]) F(u).meu = true;
+    });
+    var out = { ok: true, normais: [], meiotom: [], ocultos: [], ligados: [], sistema: s.sistema, codigo: s.codigo }, vistos = {};
+    function poe(lista, u) { if (vistos[u]) return; vistos[u] = 1; lista.push(u); }
+    s.uids.forEach(function (u) { poe(out.normais, u); });
+    Object.keys(fam).forEach(function (u) { if (fam[u].meu) { poe(out.normais, u); out.ligados.push(u); } });
+    arr(itens).forEach(function (it) {
+      if (!it || it.uid == null) return;
+      var u = String(it.uid); if (vistos[u]) return;
+      if (inst[u]) { poe(out.ocultos, u); return; }
+      var f = fam[u];
+      if (f) { poe(f.outra && !f.hidro ? out.ocultos : out.meiotom, u); return; }
+      if (CATS_INST_IFC[String(it.cat || "").toUpperCase()]) { poe(out.ocultos, u); return; }
+      poe(out.meiotom, u);
+    });
+    return out;
+  }
+
   /* A REDE GUARDADA pela versão da edição: o Tab recalculava BimInst.rede do projeto inteiro a cada aperto. A chave é o objeto do estado do editor (novo a cada
      refazer do modelo), o nº de ops e a função de avaliar famílias; edição qualquer invalida na hora. `montagens` conta as montagens (a prova do teste). */
   var redeG = null, stats = { montagens: 0 };
@@ -265,7 +320,7 @@
 
   var HidSelRede = {
     VERSAO: 2, redeGuardada: redeGuardada, esquecerRede: esquecerRede, stats: stats, NIVEIS: NIVEIS, GRUPOS_TROCA: GRUPOS_TROCA,
-    trechoDe: trechoDe, sistemaDe: sistemaDe, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
+    trechoDe: trechoDe, sistemaDe: sistemaDe, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
     trocarSistema: trocarSistema, destinosPara: destinosPara, textoNivel: textoNivel, mesmoConjunto: mesmoConjunto, _indice: indice
   };
   global.HidSelRede = HidSelRede;

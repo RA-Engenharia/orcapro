@@ -387,10 +387,25 @@
     var fora = naoVirou.length;
     if (fora) avisos.push(fora + " linha" + (fora > 1 ? "s" : "") + " do desenho não " + (fora > 1 ? "viraram" : "virou") + " tubo (veja a lista).");
 
-    var msg = ops.length + (ops.length > 1 ? " tubos" : " tubo") + " (" + m2(comprimento) + " m) de " + S.nome.toLowerCase() + " DN " + dn + ", ligados pelos nós do desenho" + (rd ? " — " + rd.n + " conexão" + (rd.n === 1 ? "" : "ões") + " na rede" : "");
+    /* LIGAR NO QUE JÁ EXISTE (rodada 2 do Hidro): a ponta do desenho que cai na ponta (ou no meio) de um tubo do MESMO sistema liga nele — mesmo lote, nenhuma conexão a mais */
+    var liga = null;
+    if (o.ligar !== false && HE() && HE()._int) {
+      var Wc = null; try { Wc = HE()._int.estadoCom(estado, ops); } catch (eW) { Wc = null; }
+      if (Wc) { try { liga = ligarPontas(Wc, ids, { avaliarFam: o.avaliarFam, ops: o.ops, tol: o.tolLiga, soExistentes: true }); } catch (eL) { liga = null; avisos.push("A ligação aos tubos que já existem não rodou (" + (eL && eL.message ? eL.message : eL) + "): os tubos novos ficam soltos."); } }
+      if (liga && liga.ok) {
+        var extras = [];
+        liga.ops.forEach(function (p) {
+          var k = -1; if (p.op === "trecho" && ids.indexOf(p.id) >= 0) ops.forEach(function (q, i) { if (q.op === "trecho" && q.id === p.id) k = i; });
+          if (k >= 0) { ops[k].p1 = { x: p.p1.x, y: p.p1.y, z: p.p1.z }; ops[k].p2 = { x: p.p2.x, y: p.p2.y, z: p.p2.z }; } else extras.push(p);
+        });
+        ops = ops.concat(extras); avisos = avisos.concat(liga.avisos);
+        ops.forEach(function (q) { if (q.op !== "trecho") return; previa.forEach(function (pv) { if (pv.id === q.id) { pv.a = { x: q.p1.x, y: q.p1.z }; pv.b = { x: q.p2.x, y: q.p2.z }; } }); });
+      }
+    }
+    var msg = ids.length + (ids.length > 1 ? " tubos" : " tubo") + " (" + m2(comprimento) + " m) de " + S.nome.toLowerCase() + " DN " + dn + ", ligados pelos nós do desenho" + (rd ? " — " + rd.n + (rd.n === 1 ? " conexão" : " conexões") + " na rede" : "") + (liga && liga.ligados.length ? ". " + liga.mensagem : "");
     return { ok: true, ops: ops, ids: ids, apagados: [], avisos: avisos, naoVirou: naoVirou, previa: previa, mensagem: msg, motivo: null,
-      resumo: { trechos: ops.length, comprimento: Math.round(comprimento * 100) / 100, conexoes: rd ? rd.n : null, esperado: esperado, tipos: rd ? rd.tipos : null, declividade: grav ? decl : 0, queda: grav ? Math.round(queda * 1000) / 1000 : 0, cruzamentos: cruz, deslocMax: Math.round(deslocMax * 1000) / 1000 },   // hid:ok arredondamentos de exibição
-      cota: cota, material: mat };
+      resumo: { trechos: ids.length, comprimento: Math.round(comprimento * 100) / 100, conexoes: rd ? rd.n + (liga && liga.ok ? liga.ligados.filter(function (l) { return l.conexao !== "emenda sem luva"; }).length : 0) : null, esperado: esperado, tipos: rd ? rd.tipos : null, declividade: grav ? decl : 0, queda: grav ? Math.round(queda * 1000) / 1000 : 0, cruzamentos: cruz, deslocMax: Math.round(deslocMax * 1000) / 1000, ligacoes: liga ? liga.ligados.length : 0 },   // hid:ok arredondamentos de exibição
+      cota: cota, material: mat, liga: liga && liga.ok ? { ligados: liga.ligados, recusados: liga.recusados, alterados: liga.alterados } : null };
   }
 
   /* o que o clique numa linha escolhe: a polilinha inteira (as linhas ligadas da MESMA camada, ponta a ponta) em volta do ponto p ({x,y} da planta).
@@ -426,8 +441,325 @@
     return { camada: segs[melhor].layer, indices: indices, dist: d0 };
   }
 
+  /* ===================================================================== LIGAR AS PONTAS (02/12/2026, rodada 2 do Hidro, frente 2)
+   * A ideia vem dos plugins "Create pipes from CAD lines": o tubo criado a partir da linha NÃO fica solto ao lado do tubo que já existe — a ponta que cai na
+   * ponta de um tubo do MESMO sistema liga nela; a que cai no meio divide o existente (sem luva: HidEditar.dividir) e o encontro vira tê/junção.
+   *
+   *   ligarPontas(estado, idsNovos, opts)   estado = { instalacoes, familias } JÁ com os tubos novos (ids em idsNovos); devolve
+   *     { ok, ops, ligados:[{ tipo:"ponta"|"meio", novo, lado, alvo, ponto, conexao, deslocou, dy }], recusados:[{ novo, lado, alvo, motivo }], avisos, ids, alterados, estado, mensagem }
+   *     ops = o que ACRESCENTAR (trecho do tubo novo com a posição acertada, o tubo existente dividido, marcas de "partido"); vão no MESMO lote do criar (um Ctrl+Z).
+   *     opts = { avaliarFam, ops (histórico: id de tubo apagado não volta), tol (m, planta; padrão TOL_LIGA), soExistentes (não liga novo com novo) }
+   *
+   * COMO. O componente do tubo novo (as linhas ligadas entre si) ANDA INTEIRO — translação rígida até a ponta cair em cima do alvo: os ângulos de 45°/90° e os
+   * comprimentos não mudam (mexer só na ponta entortaria o tubo). Água: só liga na mesma altura (a diferença cabe em TOL_COTA_AGUA); o esgoto acompanha a cota do
+   * existente (a "cota do início" pedida é um chute; o escoamento é o que manda). Cada encontro é CONFERIDO pela rede (BimInst.rede): nenhuma conexão a mais; no meio, a
+   * conexão deduzida tem de ser o tê (água) ou a junção de 45° a favor do fluxo (esgoto). O que não passa NÃO liga e o motivo vai para `recusados`/`avisos`.
+   * REGRAS (esgoto): nunca sobe; o novo só entra no MEIO do existente por jusante (nunca sai dele); o diâmetro não diminui a jusante; só 45° (junção). */
+  var TOL_LIGA = 0.05;         // hid:ok 5 cm em planta: a ponta do desenho que cai a até isso do tubo existente é puxada para ele (o criar só junta novo com novo a 2 cm)
+  var TOL_COTA_AGUA = 0.03;    // hid:ok 3 cm: a água só liga na mesma altura (ou compatível); mais que isso pede uma subida e não é encontro
+  var ANG_JUNCAO = [35, 55];   // hid:ok junção a 45° ± 10° a favor do escoamento (a mesma janela do HidEditar.estender)
+  var ANG_TE_MIN = 80;         // hid:ok tê da água a 90° ± 10°
+  var FOLGA_ESG = 0.05;        // hid:ok 5 cm: o esgoto novo desce até a queda do PRÓPRIO ramal + esta folga para encaixar e nunca sobe mais que ela (revisão R2, achado 1: o ramal do 2º pavimento descia 3 m até o coletor do térreo)
+  var MARGEM_JANELA = 0.5;     // hid:ok 50 cm em volta do encontro: a conta de conexões olha só os tubos desta janela (o encontro é local; montar a rede do projeto inteiro por ponta era o gargalo)
+  function HE() { return dep("HidEditar", "./hideditar.js"); }
+  function cp(o) { return JSON.parse(JSON.stringify(o)); }
+  function d3(a, b) { var x = a.x - b.x, y = a.y - b.y, z = a.z - b.z; return Math.sqrt(x * x + y * y + z * z); }
+  function hzd(a, b) { var x = a.x - b.x, z = a.z - b.z; return Math.sqrt(x * x + z * z); }
+  function distSeg3(p, a, b) {
+    var vx = b.x - a.x, vy = b.y - a.y, vz = b.z - a.z, L2 = vx * vx + vy * vy + vz * vz;
+    if (L2 < 1e-12) return d3(p, a);   // hid:ok segmento degenerado (zero numérico)
+    var t = ((p.x - a.x) * vx + (p.y - a.y) * vy + (p.z - a.z) * vz) / L2; t = Math.max(0, Math.min(1, t));
+    return d3(p, { x: a.x + vx * t, y: a.y + vy * t, z: a.z + vz * t });
+  }
+  /* a projeção do ponto P no corpo (em planta) do tubo a→b: { t (0–1), d (distância em planta), x, y, z (o ponto no eixo), L (comprimento em planta) } | null se vertical */
+  function projPlanta(P, a, b) {
+    var dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz; if (L2 < 1e-6) return null;   // hid:ok tubo vertical (< 1 mm em planta)
+    var t = ((P.x - a.x) * dx + (P.z - a.z) * dz) / L2, tc = Math.max(0, Math.min(1, t)), qx = a.x + dx * tc, qz = a.z + dz * tc;
+    return { t: t, d: Math.sqrt((P.x - qx) * (P.x - qx) + (P.z - qz) * (P.z - qz)), x: qx, y: a.y + (b.y - a.y) * tc, z: qz, L: Math.sqrt(L2) };
+  }
+  function trechosDe(estado) { return arr(estado && estado.instalacoes && estado.instalacoes.trechos); }
+  function porIdDe(estado) { var m = {}; trechosDe(estado).forEach(function (t) { m[String(t.id)] = t; }); return m; }
+  function ladoOutro(l) { return l === "p1" ? "p2" : "p1"; }
+  function nomeSis(B, s) { return (B.SISTEMAS[s] && B.SISTEMAS[s].nome ? B.SISTEMAS[s].nome : String(s)).toLowerCase(); }
+  /* o papel da ponta de um tubo de gravidade: "mont" (a ponta alta: o esgoto sai por ela) | "jus" (a baixa: chega) | null (sem declividade) */
+  function papelPonta(t, lado) { var dy = t[lado].y - t[ladoOutro(lado)].y; return dy > 1e-6 ? "mont" : (dy < -1e-6 ? "jus" : null); }   // hid:ok micrômetro
+
+  /* o que encosta no ponto P (tubos fora de `excluir`, ponto de aparelho, peça com cubo, ponta de registro) */
+  function tocando(B, W, P, excluir, cons) {
+    var out = [], tol = B.TOL, hubs = arr(W.instalacoes && W.instalacoes.pecas);
+    trechosDe(W).forEach(function (x) { if (excluir[String(x.id)]) return; if (d3(x.p1, P) <= tol || d3(x.p2, P) <= tol || distSeg3(P, x.p1, x.p2) <= tol) out.push(String(x.id)); });
+    arr(cons).forEach(function (c) { if (d3(c, P) <= B.TOL_CONECTOR) out.push("conector"); });
+    hubs.forEach(function (k) { var h = k.hub; if (h && hzd(P, h) <= h.r + tol && P.y <= h.yTop + tol && P.y >= h.yBot - tol) out.push("peca:" + k.id); });
+    arr(W.instalacoes && W.instalacoes.acessorios).forEach(function (a) { if ((a.a && d3(a.a, P) <= tol) || (a.b && d3(a.b, P) <= tol)) out.push("acessorio:" + a.id); });
+    return out;
+  }
+  /* os componentes dos tubos novos: id → número do componente (tubos que se tocam pelas pontas ou por ponta no corpo) */
+  function componentesNovos(B, W, ids) {
+    var por = porIdDe(W), lista = ids.filter(function (id) { return por[id]; }), pai = {};
+    lista.forEach(function (id) { pai[id] = id; });
+    function raiz(a) { while (pai[a] !== a) { pai[a] = pai[pai[a]]; a = pai[a]; } return a; }
+    for (var i = 0; i < lista.length; i++) for (var j = i + 1; j < lista.length; j++) {
+      var a = por[lista[i]], b = por[lista[j]], liga = false;
+      [a.p1, a.p2].forEach(function (p) { if (distSeg3(p, b.p1, b.p2) <= B.TOL) liga = true; });
+      [b.p1, b.p2].forEach(function (p) { if (distSeg3(p, a.p1, a.p2) <= B.TOL) liga = true; });
+      if (liga) { var ra = raiz(lista[i]), rb = raiz(lista[j]); if (ra !== rb) pai[ra] = rb; }
+    }
+    var comp = {}; lista.forEach(function (id) { comp[id] = raiz(id); });
+    return comp;
+  }
+  function motivoRecusa(r, extra) { var o = { ok: false, motivo: r }; if (extra) Object.keys(extra).forEach(function (k) { o[k] = extra[k]; }); return o; }
+
+  function ehVertical(x) { return hzd(x.p1, x.p2) < 1e-3; }   // hid:ok menos de 1 mm em planta = tubo vertical
+  /* a diferença de cota que o encontro aceita. Água: até 3 cm. Esgoto: desce até a queda do próprio componente + 5 cm e NUNCA sobe mais que 5 cm.
+     Componente já preso (a outra ponta num aparelho/caixa/tubo, ou o primeiro encontro já feito): só o encaixe de verdade (≤ TOL), sem andar. */
+  function cotaCabe(lim, dy, dist3) {
+    if (lim.fixa) return dist3 <= lim.B.TOL + 1e-9;   // hid:ok tolerância numérica de comparação
+    if (lim.grav) return dy <= FOLGA_ESG + 1e-9 && dy >= -(lim.qC + FOLGA_ESG) - 1e-9;   // hid:ok tolerância numérica de comparação
+    return Math.abs(dy) <= TOL_COTA_AGUA + 1e-9;   // hid:ok tolerância numérica de comparação
+  }
+  /* a queda (cota mais alta − mais baixa) do componente novo */
+  function quedaDe(por, compIds) {
+    var lo = Infinity, hi = -Infinity;
+    compIds.forEach(function (id) { var q = por[id]; if (!q) return; [q.p1.y, q.p2.y].forEach(function (y) { if (y < lo) lo = y; if (y > hi) hi = y; }); });
+    return hi >= lo ? hi - lo : 0;
+  }
+  /* o que as OUTRAS pontas do componente novo encostam (aparelho, caixa, tubo, peça): se encostam, o componente não pode andar */
+  function pontasPresas(B, W, por, compIds, compSet, pp, cons) {
+    var out = [];
+    compIds.forEach(function (id) {
+      var q = por[id]; if (!q) return;
+      ["p1", "p2"].forEach(function (lx) {
+        if (id === pp.id && lx === pp.lado) return;
+        tocando(B, W, q[lx], compSet, cons).forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
+      });
+    });
+    return out;
+  }
+  /* a JANELA da conta de conexões: o encontro é local, então só os tubos (e peças, registros, aparelhos) em volta dele entram na rede. Mesma janela nos 3 lados da conta. */
+  function caixaLigacao(W, ctx, pt, x, dx, dy, dz) {
+    var por = porIdDe(W), b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+    function add(p) { if (p.x < b.x0) b.x0 = p.x; if (p.x > b.x1) b.x1 = p.x; if (p.y < b.y0) b.y0 = p.y; if (p.y > b.y1) b.y1 = p.y; if (p.z < b.z0) b.z0 = p.z; if (p.z > b.z1) b.z1 = p.z; }
+    ctx.compIds.forEach(function (id) { var q = por[id]; if (!q) return; [q.p1, q.p2].forEach(function (p) { add(p); add({ x: p.x + dx, y: p.y + dy, z: p.z + dz }); }); });
+    add(x.p1); add(x.p2); add(pt);
+    var m = MARGEM_JANELA; b.x0 -= m; b.x1 += m; b.y0 -= m; b.y1 += m; b.z0 -= m; b.z1 += m;
+    return b;
+  }
+  function janelaDe(S, b) {
+    var ins = (S && S.instalacoes) || {}, ficam = {};
+    function noXZ(x, z, mm) { return x >= b.x0 - mm && x <= b.x1 + mm && z >= b.z0 - mm && z <= b.z1 + mm; }
+    var trechos = trechosDe(S).filter(function (t) {
+      var ok = Math.max(t.p1.x, t.p2.x) >= b.x0 && Math.min(t.p1.x, t.p2.x) <= b.x1 && Math.max(t.p1.y, t.p2.y) >= b.y0 && Math.min(t.p1.y, t.p2.y) <= b.y1 && Math.max(t.p1.z, t.p2.z) >= b.z0 && Math.min(t.p1.z, t.p2.z) <= b.z1;
+      if (ok) ficam[String(t.id)] = 1; return ok;
+    });
+    var pecas = arr(ins.pecas).filter(function (k) { return !isFinite(num(k.x, NaN)) || !isFinite(num(k.z, NaN)) || noXZ(+k.x, +k.z, 1.5); });   // hid:ok 1,5 m: o cubo da peça
+    var acess = arr(ins.acessorios).filter(function (a) { return ficam[String(a.trecho)] || (a.novoId != null && ficam[String(a.novoId)]) || (a.a && noXZ(a.a.x, a.a.z, 1.5)) || (a.b && noXZ(a.b.x, a.b.z, 1.5)) || (!a.a && !a.b && a.trecho == null); });   // hid:ok 1,5 m: a mesma vizinhança da peça, para o acessório
+    var fams = arr(S && S.familias).filter(function (f) { return !isFinite(num(f.x, NaN)) || !isFinite(num(f.z, NaN)) || noXZ(+f.x, +f.z, 3); });   // hid:ok 3 m: o aparelho com o conector longe do ponto de inserção
+    return { instalacoes: { trechos: trechos, pecas: pecas, acessorios: acess }, familias: fams };
+  }
+  /* os ids do que ficou FORA da janela, como "ops" de histórico: o dividir não pode batizar um pedaço com id que existe lá fora */
+  function idsForaDaJanela(S, J) {
+    var dentro = {}; trechosDe(J).concat(arr(J.instalacoes.pecas), arr(J.instalacoes.acessorios)).forEach(function (k) { dentro[String(k.id)] = 1; });
+    var out = []; trechosDe(S).concat(arr(S.instalacoes.pecas), arr(S.instalacoes.acessorios)).forEach(function (k) { if (!dentro[String(k.id)]) out.push({ id: String(k.id) }); });
+    return out;
+  }
+
+  /* o melhor alvo para a ponta `lado` do tubo novo t: a ponta de um tubo do mesmo sistema (kind 0) ou o corpo dele (kind 1), a até `tol` em planta.
+     → { alvo, difSis: [{ id, sistema, d }] } */
+  function acharAlvo(B, W, t, lado, comp, novosSet, tol, soExistentes, lim) {
+    var P = t[lado], melhor = null, difSis = [];
+    trechosDe(W).forEach(function (x) {
+      if (x.id === t.id) return;
+      if (comp[String(x.id)] != null && comp[String(x.id)] === comp[String(t.id)]) return;
+      if (soExistentes && novosSet[String(x.id)]) return;
+      if (FORA[x.sistema]) return;
+      var cands = [], vert = ehVertical(x);
+      /* a ponta de tubo VERTICAL nunca é alvo de ponta com ponta (era assim que o ramal subia 3 m e ligava no TOPO do tubo de queda): só o corpo dele, na cota da ponta do novo */
+      if (!vert) ["p1", "p2"].forEach(function (lx) { var dh = hzd(x[lx], P); if (dh <= tol + 1e-9) cands.push({ kind: 0, x: x, lx: lx, X: { x: x[lx].x, y: x[lx].y, z: x[lx].z }, dh: dh }); });   // hid:ok tolerância numérica de comparação
+      if (!cands.length) {
+        if (vert) {
+          var yMn = Math.min(x.p1.y, x.p2.y), yMx = Math.max(x.p1.y, x.p2.y), dhv = hzd(P, x.p1);
+          if (dhv <= tol + 1e-9 && P.y > yMn + B.TOL && P.y < yMx - B.TOL) cands.push({ kind: 1, x: x, J: { x: x.p1.x, y: P.y, z: x.p1.z }, dh: dhv, L: 0, t: null, vert: true });   // hid:ok tolerância numérica de comparação
+        } else {
+          var pr = projPlanta(P, x.p1, x.p2);
+          if (pr && pr.d <= tol + 1e-9 && pr.t > 0 && pr.t < 1) cands.push({ kind: 1, x: x, J: { x: pr.x, y: pr.y, z: pr.z }, dh: pr.d, L: pr.L, t: pr.t });   // hid:ok tolerância numérica de comparação
+        }
+      }
+      if (!cands.length) return;
+      if (x.sistema !== t.sistema) { difSis.push({ id: String(x.id), sistema: x.sistema, d: cands[0].dh }); return; }
+      /* o que cabe na cota vem primeiro (depois ponta antes de corpo, depois o mais perto em planta): o alvo no pavimento errado só sobra quando não há outro, e aí vira recusa com aviso */
+      cands.forEach(function (c) {
+        var pc = c.kind === 0 ? c.X : c.J; c.cabe = !lim || cotaCabe(lim, pc.y - P.y, d3(pc, P));
+        if (!melhor || (c.cabe && !melhor.cabe) || (c.cabe === melhor.cabe && (c.kind < melhor.kind || (c.kind === melhor.kind && c.dh < melhor.dh)))) melhor = c;
+      });
+    });
+    return { alvo: melhor, difSis: difSis };
+  }
+
+  /* tenta UM encontro. W = o estado com tudo; t = tubo novo; ctx = { B, E, aval, hist, compIds, ancorada, novosSet, cons }. → { ok, W2, ops, ligado, ids, alterados } | { ok:false, motivo } */
+  function tentarLigar(W, t, lado, alvo, ctx) {
+    var B = ctx.B, E = ctx.E, grav = !!(B.SISTEMAS[t.sistema] && B.SISTEMAS[t.sistema].gravidade), P = t[lado], F = t[ladoOutro(lado)], x = alvo.x;
+    var nome = String(x.id), pt = alvo.kind === 0 ? alvo.X : alvo.J, dx = pt.x - P.x, dz = pt.z - P.z, dy = pt.y - P.y;
+    var desloc = Math.sqrt(dx * dx + dz * dz), vx = alvo.kind === 1 && ehVertical(x);   // vx: o corpo de um tubo de queda / coluna (o encontro é na cota da ponta do novo)
+    /* a ponta do novo tem de estar livre (só o alvo encosta nela) e a do alvo também (só o tubo novo) */
+    var exT = {}; exT[String(t.id)] = 1;
+    var tocaP = tocando(B, W, P, exT, ctx.cons).filter(function (id) { return id !== nome; });
+    if (tocaP.length) return motivoRecusa("a ponta do tubo novo já encosta em outra coisa (" + tocaP.join(", ") + ")");
+    if (t.continua === lado || t.continua === "ambos") return motivoRecusa("essa ponta do tubo novo é uma espera (o tubo continua fora do modelo)");
+    if (alvo.kind === 0) {
+      var exX = {}; exX[nome] = 1; var compSet = ctx.compSet;
+      var tocaX = tocando(B, W, alvo.X, exX, ctx.cons).filter(function (id) { return !compSet[id]; });
+      if (tocaX.length) return motivoRecusa("a ponta do " + nome + " já tem outras ligações (" + tocaX.join(", ") + ")");
+      if (x.continua === alvo.lx || x.continua === "ambos") return motivoRecusa("a ponta do " + nome + " é uma espera (o tubo continua fora do modelo)");
+    }
+    /* a cota */
+    var fixa = !!(ctx.ancorada || ctx.presa);
+    if (fixa) {
+      if (d3(pt, P) > B.TOL) return motivoRecusa(ctx.ancorada
+        ? "este segundo encontro com o " + nome + " cai a " + cm(d3(pt, P)) + " cm da ponta depois de encaixar o primeiro (o desenho não fecha; o tubo não é entortado para fechar)"
+        : "o tubo novo já está preso pela outra ponta (" + ctx.presa.join(", ") + ") e não anda: o encontro com o " + nome + " cai a " + cm(d3(pt, P)) + " cm da ponta (só liga com o encaixe de até " + cm(B.TOL) + " cm; ligue com Ligar A → B)");
+      dx = 0; dz = 0; dy = 0;
+    } else if (!grav && Math.abs(dy) > TOL_COTA_AGUA + 1e-9) {   // hid:ok tolerância numérica de comparação
+      return motivoRecusa("o tubo novo fica a " + cm(dy) + " cm " + (dy > 0 ? "abaixo" : "acima") + " do " + nome + " (só liga na mesma altura; uma diferença assim pede uma subida — ligue com Ligar A → B)");
+    }
+    /* o esgoto: sentido, ângulo e diâmetro */
+    var tipoEsperado = null;
+    if (grav) {
+      var rT = papelPonta(t, lado);
+      if (!rT) return motivoRecusa("o tubo novo não tem declividade nessa ponta");
+      if (alvo.kind === 1) {
+        if (rT !== "jus") return motivoRecusa("o esgoto novo SAIRIA do meio do " + nome + " (essa ponta é a de montante do tubo novo; o esgoto só entra no meio de outro por jusante): escolha a saída do outro lado");
+        var Lh = hzd(P, F); if (!(Lh > 0.05)) return motivoRecusa("o tubo novo é vertical: a junção no meio do " + nome + " pede o ramal deitado");   // hid:ok 5 cm
+        if (vx) {   /* tubo de queda / coluna: o ramal deitado entra de lado; não há ângulo em planta a conferir */
+          if (t.dn > x.dn + 0.5) return motivoRecusa("o ramal novo (DN " + t.dn + ") é mais largo que o " + nome + " (DN " + x.dn + "): no esgoto o diâmetro não diminui a jusante");   // hid:ok meio milímetro: compara DN inteiro sem erro de ponto flutuante
+        } else {
+        var ux = (P.x - F.x) / Lh, uz = (P.z - F.z) / Lh, hi = x.p1.y >= x.p2.y ? x.p1 : x.p2, lo = hi === x.p1 ? x.p2 : x.p1, Lx = hzd(hi, lo);
+        if (!(Lx > 0.05)) return motivoRecusa("o " + nome + " é vertical");   // hid:ok 5 cm
+        var fx = (lo.x - hi.x) / Lx, fz = (lo.z - hi.z) / Lx, ang = Math.acos(Math.max(-1, Math.min(1, ux * fx + uz * fz))) * 180 / Math.PI;   // hid:ok rad → graus
+        if (!(ang >= ANG_JUNCAO[0] && ang <= ANG_JUNCAO[1])) return motivoRecusa("no esgoto o ramal entra no coletor em JUNÇÃO de 45° a favor do escoamento; este chegaria a " + Math.round(ang) + "° do sentido do escoamento do " + nome + (ang >= 80 && ang <= 100 ? " (um tê a 90°, que a NBR 8160 não aceita no esgoto horizontal)" : ang > 100 ? " (contra o fluxo)" : ""));   // hid:ok 80–100° = tê
+        if (t.dn > x.dn + 0.5) return motivoRecusa("o ramal novo (DN " + t.dn + ") é mais largo que o " + nome + " (DN " + x.dn + "): no esgoto o diâmetro não diminui a jusante");   // hid:ok meio milímetro: compara DN inteiro sem erro de ponto flutuante
+        tipoEsperado = ["juncao", "juncao_reducao"];
+        }
+      } else {
+        var rX = papelPonta(x, alvo.lx); if (!rX) return motivoRecusa("o " + nome + " não tem declividade nessa ponta");
+        var saem = (rT === "mont" ? 1 : 0) + (rX === "mont" ? 1 : 0);
+        if (saem === 2) return motivoRecusa("os dois tubos SAIRIAM desse ponto e nenhum chega (o esgoto novo correria em sentido oposto ao do " + nome + ")");
+        if (saem === 0) return motivoRecusa("os dois tubos CHEGARIAM nesse ponto e nenhum sai (o esgoto empoçaria): a saída do esgoto novo tem de ser a outra ponta");
+        var chega = rT === "jus" ? t : x, sai = rT === "jus" ? x : t;
+        if (chega.dn > sai.dn + 0.5) return motivoRecusa("o diâmetro do esgoto não diminui a jusante (DN " + chega.dn + " chegando em DN " + sai.dn + ")");   // hid:ok meio milímetro: compara DN inteiro sem erro de ponto flutuante
+      }
+    } else if (alvo.kind === 1) {
+      var Lt = hzd(P, F); if (!(Lt > 0.05)) return motivoRecusa("o tubo novo é vertical: o tê no meio do " + nome + " pede o ramal deitado");   // hid:ok 5 cm
+      var ax = (P.x - F.x) / Lt, az = (P.z - F.z) / Lt, Lq = vx ? 1 : hzd(x.p1, x.p2), qx = vx ? 0 : (x.p2.x - x.p1.x) / Lq, qz = vx ? 0 : (x.p2.z - x.p1.z) / Lq;
+      var a0 = Math.acos(Math.max(-1, Math.min(1, ax * qx + az * qz))) * 180 / Math.PI, agudo = Math.min(a0, 180 - a0);   // hid:ok rad → graus e ângulo agudo
+      if (agudo < ANG_TE_MIN) return motivoRecusa("na água o ramal liga no meio do tubo em TÊ a 90°; este chegaria a " + Math.round(agudo) + "° (os ângulos aceitos são 45° e 90°, e 45° só em mudança de direção)");
+      tipoEsperado = ["te", "te_reducao"];
+    }
+    if (grav && !fixa) {   /* a cota do esgoto: o componente só acompanha o existente dentro da própria queda + 5 cm, e nunca sobe mais que 5 cm (o resto é outro pavimento ou cota errada) */
+      if (dy > FOLGA_ESG + 1e-9) return motivoRecusa("o esgoto novo teria de SUBIR " + cm(dy) + " cm para encaixar no " + nome + " (o esgoto nunca sobe mais que " + cm(FOLGA_ESG) + " cm): ligue com Ligar A → B");   // hid:ok tolerância numérica de comparação
+      if (dy < -(ctx.qC + FOLGA_ESG) - 1e-9) return motivoRecusa("o esgoto novo teria de DESCER " + cm(dy) + " cm para chegar no " + nome + " (a queda do próprio ramal é " + cm(ctx.qC) + " cm, mais " + cm(FOLGA_ESG) + " cm de folga): é outro pavimento ou a cota do desenho está errada — ligue com Ligar A → B");   // hid:ok tolerância numérica de comparação
+    }
+    /* as ops: o componente anda inteiro; o existente é dividido (meio) ou as pontas em linha são marcadas como partidas (sem luva) */
+    var por = porIdDe(W), ops = [], W1 = W;
+    if (Math.abs(dx) + Math.abs(dz) + Math.abs(dy) > 1e-9) {   // hid:ok zero numérico: deslocamento nulo
+      ctx.compIds.forEach(function (id) {
+        var q = por[id], o = E._int.opCompleta(q, { x: r4(q.p1.x + dx), y: r6(q.p1.y + dy), z: r4(q.p1.z + dz) }, { x: r4(q.p2.x + dx), y: r6(q.p2.y + dy), z: r4(q.p2.z + dz) });
+        ops.push(o);
+      });
+      W1 = E._int.estadoCom(W, ops); if (!W1) return motivoRecusa("o editor recusaria o tubo novo na posição nova (geometria inválida)");
+    }
+    var esperado = 1, alterados = [nome], tubosNaLigacao = null;
+    if (alvo.kind === 0) {
+      var t1 = porIdDe(W1)[String(t.id)], x1 = porIdDe(W1)[nome], N = x1[alvo.lx];
+      var vt = { x: t1[ladoOutro(lado)].x - N.x, y: t1[ladoOutro(lado)].y - N.y, z: t1[ladoOutro(lado)].z - N.z }, vx = { x: x1[ladoOutro(alvo.lx)].x - N.x, y: x1[ladoOutro(alvo.lx)].y - N.y, z: x1[ladoOutro(alvo.lx)].z - N.z };
+      var lt = Math.sqrt(vt.x * vt.x + vt.y * vt.y + vt.z * vt.z), lx2 = Math.sqrt(vx.x * vx.x + vx.y * vx.y + vx.z * vx.z), cosA = lt > 0 && lx2 > 0 ? (vt.x * vx.x + vt.y * vx.y + vt.z * vx.z) / (lt * lx2) : 0;
+      var mesmo = Math.abs(t.dn - x.dn) <= 0.5 && t.material === x.material && t.sistema === x.sistema;   // hid:ok meio milímetro: compara DN inteiro sem erro de ponto flutuante
+      if (cosA <= -0.9998 && mesmo) {   // hid:ok os dois em linha (menos de ~1°) e iguais: é UM tubo, a emenda não leva luva a mais (a mesma marca do dividir)
+        var o1 = { op: "instAlterar", id: String(t.id) }, o2 = { op: "instAlterar", id: nome };
+        o1[lado === "p1" ? "partidoIni" : "partidoFim"] = true; o2[alvo.lx === "p1" ? "partidoIni" : "partidoFim"] = true;
+        ops.push(o1, o2); esperado = 0;
+      }
+    } else {
+      var Wbase = { instalacoes: { trechos: trechosDe(W).filter(function (q) { return !ctx.compSet[String(q.id)]; }), pecas: arr(W.instalacoes.pecas), acessorios: arr(W.instalacoes.acessorios) }, familias: arr(W.familias) };
+      var onde = vx ? { distancia: Math.abs(x.p1.y - pt.y), daPonta: "p1" } : { ponto: { x: pt.x, z: pt.z } };
+      var caixa = ctx.semJanela ? null : caixaLigacao(W, ctx, pt, x, dx, dy, dz), Wb = caixa ? janelaDe(Wbase, caixa) : Wbase;
+      var r = E.dividir(Wb, nome, onde, { avaliarFam: ctx.aval, ops: caixa ? arr(ctx.hist).concat(idsForaDaJanela(Wbase, Wb)) : ctx.hist });
+      if (!r.ok) return motivoRecusa("não deu para dividir o " + nome + " ali: " + String(r.motivo).replace(/\.$/, ""));
+      ops = ops.concat(r.ops); alterados = [r.idP1, r.idP2];
+    }
+    var W2 = E._int.estadoCom(W, ops); if (!W2) return motivoRecusa("o editor recusaria a ligação (geometria inválida)");
+    /* a conta: (conexões do resto) + (conexões do tubo novo sozinho) + o encontro = conexões de agora */
+    var Wresto = { instalacoes: { trechos: trechosDe(W).filter(function (q) { return !ctx.compSet[String(q.id)]; }), pecas: arr(W.instalacoes.pecas), acessorios: arr(W.instalacoes.acessorios) }, familias: arr(W.familias) };
+    var Wnovo = { instalacoes: { trechos: trechosDe(W).filter(function (q) { return ctx.compSet[String(q.id)]; }), pecas: [], acessorios: [] }, familias: [] };
+    var cxa = ctx.semJanela ? null : caixaLigacao(W, ctx, pt, x, dx, dy, dz);
+    function jan(S) { return cxa ? janelaDe(S, cxa) : S; }
+    var cD = E._int.contar(jan(W2), ctx.aval), delta;
+    if (fixa) { var cW = E._int.contar(jan(W), ctx.aval); delta = cD.n - cW.n; /* a ponta já sobre o CORPO do existente (≤ TOL) a rede já contava como encontro: dividir ali só troca o tipo da conexão (delta 0) */
+      var jaContava = alvo.kind === 1 && arr(cW.R.conexoes).some(function (c) { return c.juntaDe == null && d3(c, pt) <= (B.TOL || 0.02) * 2.5; });   // hid:ok reserva da tolerância de nó do biminst e raio de 2,5 tolerâncias para reconhecer a mesma conexão
+      if (delta !== esperado && !(alvo.kind === 0 && delta === esperado - 1) && !(jaContava && delta === 0)) return motivoRecusa("a rede deduziria " + delta + " conexão(ões) novas no encontro com o " + nome + " em vez de " + esperado + " (nenhuma conexão a mais)"); }
+    else { var cR = E._int.contar(jan(Wresto), ctx.aval), cN = E._int.contar(Wnovo, null); delta = cD.n - (cR.n + cN.n); if (delta !== esperado) return motivoRecusa("a rede deduziria " + delta + " conexão(ões) novas no encontro com o " + nome + " em vez de " + esperado + " (nenhuma conexão a mais)"); }
+    var conexao = esperado ? null : "emenda sem luva";
+    if (esperado) {
+      var cxs = arr(cD.R.conexoes).filter(function (c) { return c.juntaDe == null && d3(c, pt) <= (B.TOL || 0.02) * 2.5; });   // hid:ok 2,5 × a tolerância: o ponto de encontro já andou até 5 cm no encaixe
+      if (!cxs.length) return motivoRecusa("a rede não montou conexão nenhuma no encontro com o " + nome);
+      conexao = cxs[0].tipo;
+      if (tipoEsperado && tipoEsperado.indexOf(conexao) < 0) return motivoRecusa("a rede deduziria " + String(conexao).replace(/_/g, " ") + " no encontro com o " + nome + ", e não " + (grav ? "a junção de 45°" : "o tê"));
+    }
+    return { ok: true, W2: W2, ops: ops, ligado: { tipo: alvo.kind === 0 ? "ponta" : "meio", novo: String(t.id), lado: lado, alvo: nome, ponto: { x: pt.x, y: r6(pt.y), z: pt.z }, conexao: conexao, deslocou: desloc, dy: dy }, alterados: alterados };
+  }
+
+  function ligarPontas(estado, idsNovos, opts) {
+    opts = opts || {}; var B = BI(), E = HE();
+    var vazio = { ok: true, ops: [], ligados: [], recusados: [], avisos: [], ids: [], alterados: [], estado: estado, mensagem: "" };
+    if (!B || !E || !E._int) return vazio;
+    var tol = num(opts.tol, TOL_LIGA), novos = arr(idsNovos).map(String), novosSet = {};
+    novos.forEach(function (id) { novosSet[id] = 1; });
+    var W = estado, ops = [], ligados = [], recusados = [], avisos = [], ids = [], alterados = [], ancorada = {}, vistoDif = {};
+    var comp = componentesNovos(B, W, novos);
+    var cons = []; try { cons = arr(B.conectoresDoEstado(W, opts.avaliarFam)); } catch (eC) { cons = []; }
+    var pontas = [];
+    novos.forEach(function (id) { if (porIdDe(W)[id]) { pontas.push({ id: id, lado: "p1" }); pontas.push({ id: id, lado: "p2" }); } });
+    pontas.forEach(function (pp) {
+      var por = porIdDe(W), t = por[pp.id]; if (!t) return;
+      if (FORA[t.sistema]) return;
+      var interna = novos.some(function (id2) { var q = por[id2]; return q && id2 !== pp.id && comp[id2] === comp[pp.id] && (d3(q.p1, t[pp.lado]) <= B.TOL || d3(q.p2, t[pp.lado]) <= B.TOL || distSeg3(t[pp.lado], q.p1, q.p2) <= B.TOL); });
+      if (interna) return;   /* o nó é do próprio desenho novo (joelho/tê entre as linhas): não é ponta */
+      /* a ponta que JÁ encosta na PONTA de um tubo do mesmo sistema, ou num conector/cubo de peça, está ligada: não procura alvo. Ponta sobre o CORPO de um tubo NÃO está ligada: divide ali e vira tê/junção (sem mover) */
+      var Pj = t[pp.lado], jaToca = trechosDe(W).some(function (x) {
+        var xi = String(x.id); if (xi === String(t.id) || x.sistema !== t.sistema || (comp[xi] != null && comp[xi] === comp[pp.id]) || (opts.soExistentes && novosSet[xi])) return false;
+        return d3(Pj, x.p1) <= B.TOL + 1e-9 || d3(Pj, x.p2) <= B.TOL + 1e-9;   // hid:ok tolerância numérica de comparação
+      }) || tocando(B, W, Pj, (function () { var e = {}; trechosDe(W).forEach(function (q) { e[String(q.id)] = 1; }); return e; })(), cons).length > 0;
+      if (jaToca) return;
+      var compIds = novos.filter(function (id) { return por[id] && comp[id] === comp[pp.id]; }), compSet = {}; compIds.forEach(function (id) { compSet[id] = 1; });
+      var presa = pontasPresas(B, W, por, compIds, compSet, pp, cons), jaAnc = !!ancorada[comp[pp.id]];
+      var lim = { B: B, grav: !!(B.SISTEMAS[t.sistema] && B.SISTEMAS[t.sistema].gravidade), qC: quedaDe(por, compIds), fixa: jaAnc || presa.length > 0 };
+      var res = acharAlvo(B, W, t, pp.lado, comp, novosSet, tol, !!opts.soExistentes, lim);
+      res.difSis.forEach(function (d) {
+        var ch = pp.id + "|" + d.id; if (vistoDif[ch]) return; vistoDif[ch] = 1;
+        var vent = (t.sistema === "esgoto" && d.sistema === "ventilacao") || (t.sistema === "ventilacao" && d.sistema === "esgoto");
+        var m = "O tubo novo " + pp.id + " termina a " + cm(d.d) + " cm do " + d.id + ", que é de " + nomeSis(B, d.sistema) + " (o novo é de " + nomeSis(B, t.sistema) + "): " + (vent ? "ligação de ventilação no esgoto: use Ligar A→B." : "sistemas diferentes não se ligam.");
+        avisos.push(m); recusados.push({ novo: pp.id, lado: pp.lado, alvo: d.id, motivo: "sistema diferente (" + nomeSis(B, d.sistema) + " × " + nomeSis(B, t.sistema) + ")" });
+      });
+      if (!res.alvo) return;
+      var ctx = { B: B, E: E, aval: opts.avaliarFam, hist: opts.ops, compIds: compIds, compSet: compSet, ancorada: jaAnc, presa: presa.length ? presa : null, qC: lim.qC, semJanela: !!opts.semJanela, novosSet: novosSet, cons: cons };
+      var r = tentarLigar(W, t, pp.lado, res.alvo, ctx);
+      if (!r.ok) {
+        recusados.push({ novo: pp.id, lado: pp.lado, alvo: String(res.alvo.x.id), motivo: r.motivo });
+        avisos.push("Não liguei o tubo novo " + pp.id + " ao " + res.alvo.x.id + ": " + r.motivo.replace(/\.$/, "") + ".");
+        return;
+      }
+      W = r.W2; ops = ops.concat(r.ops); ligados.push(r.ligado); ancorada[comp[pp.id]] = true;
+      compIds.forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
+      r.alterados.forEach(function (id) { if (alterados.indexOf(id) < 0) alterados.push(id); });
+      var l = r.ligado;
+      if (l.deslocou > 0.01) avisos.push("O tubo novo andou " + cm(l.deslocou) + " cm (inteiro, sem entortar) para encaixar no " + l.alvo + ".");   // hid:ok 1 cm: só avisa deslocamento visível
+      if (Math.abs(l.dy) > 0.01 && B.SISTEMAS[t.sistema] && B.SISTEMAS[t.sistema].gravidade) avisos.push("A cota do " + nomeSis(B, t.sistema) + " novo acompanhou a do " + l.alvo + ": " + cm(l.dy) + " cm " + (l.dy > 0 ? "mais alta" : "mais baixa") + " que a pedida (o escoamento manda).");   // hid:ok 1 cm: só avisa mudança de cota visível
+    });
+    var resumo = ligados.length ? "Ligou " + ligados.length + (ligados.length === 1 ? " ponta" : " pontas") + " no que já existia: " + ligados.map(function (l) { return l.novo + " → " + l.alvo + " (" + (l.tipo === "meio" ? "no meio, " : "") + String(l.conexao).replace(/_/g, " ") + ")"; }).join("; ") : "";
+    return { ok: true, ops: ops, ligados: ligados, recusados: recusados, avisos: avisos, ids: ids, alterados: alterados, estado: W, mensagem: resumo };
+  }
+
   var HidCadTubo = {
-    VERSAO: 1, camadas: camadas, criar: criar, caixasDoEstado: caixasDoEstado, polilinhaEm: polilinhaEm,
+    VERSAO: 2, camadas: camadas, criar: criar, caixasDoEstado: caixasDoEstado, polilinhaEm: polilinhaEm, ligarPontas: ligarPontas, TOL_LIGA: TOL_LIGA, TOL_COTA_AGUA: TOL_COTA_AGUA,
     JUNTA: JUNTA, MIN_SEG: MIN_SEG, TOL_ANG: TOL_ANG,
     _int: { montar: montar, endireitar: endireitar, componentes: componentes, fundirColineares: fundirColineares, redeDe: redeDe, agrupar: agrupar, filtrar: filtrar }
   };

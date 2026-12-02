@@ -11514,6 +11514,8 @@
         try { if (window.HidEditarUI && HidEditarUI.itensMenu) itNiv = itNiv.concat(HidEditarUI.itensMenu({ uid: sob || uid, ponto: extra.pontoPlanta ? { x: extra.pontoPlanta[0], z: extra.pontoPlanta[1] } : null })); } catch (eEd) {}
         /* NOME DA PRUMADA (01/12/2026, js/hidetiquetasui.js): no tubo vertical do hidro */
         try { if (window.HidEtiquetasUI && HidEtiquetasUI.itensMenu) itNiv = itNiv.concat(HidEtiquetasUI.itensMenu({ uid: sob || uid })); } catch (eNp) {}
+        /* COPIAR PARA PAVIMENTOS (02/12/2026, js/hidpavimentosui.js): no tubo, conexão, registro ou louça selecionados do hidro */
+        try { if (window.HidPavimentosUI && HidPavimentosUI.itensMenu) itNiv = itNiv.concat(HidPavimentosUI.itensMenu({ uid: sob || uid })); } catch (ePv) {}
         var SI = window.BimSelInst, temSel = false;
         try { temSel = !!(BIM.selecao().uids || []).length; } catch (eT) {}
         if (SI && SI.ativo && SI.ativo() && (sob || temSel)) {

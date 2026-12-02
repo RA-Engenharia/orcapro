@@ -17174,6 +17174,10 @@ pintar: "Pintar", "dividir-face": "Dividir face", "remover-pintura": "Remover pi
 var MODOS_JUNTA = [["topo", "Topo"], ["esquadria", "Meia-esquadria"], ["quadrado", "Esquadrar"]];
 function Pt() { return global.BimPintar || null; }
 var BimPrecisaoUI = {
+parTecla: function (buf, dt, k, deOutro) {
+var b = (dt < 1200 ? String(buf || "") : "") + String(k).toUpperCase(), par = b.slice(-2), dono = !!(deOutro && deOutro[par]);
+return { buffer: dono ? "" : b, par: par, doOutro: dono };
+},
 montar: function (api) {
 var THREE = api.THREE, S = api.S, edit = api.edit;
 var pr = { snapOn: true, tipos: {}, grade: 0.10, sel: [], passo: null, pts: [], copiaEsp: true, copiaGir: false,
@@ -18078,7 +18082,10 @@ letrasDoAtalho(e);
 function letrasDoAtalho(e) {
 if (!/^[a-zA-Z]$/.test(e.key) || e.repeat) return;
 var agora = Date.now(), k = e.key.toUpperCase();
+var ocupados = null; try { var IT = global.BimInstTipos; ocupados = IT && IT.atalhos ? IT.atalhos() : null; } catch (eIT) { ocupados = null; }
+var pt = BimPrecisaoUI.parTecla(pr.tecla, agora - pr.teclaT, k, ocupados);
 pr.tecla = (agora - pr.teclaT < 1200 ? pr.tecla : "") + k; pr.teclaT = agora;
+if (pt.doOutro && !Pr().ATALHOS[pt.par] && !(Pr().ATALHOS_CMD && Pr().ATALHOS_CMD[pt.par])) { pr.tecla = pt.buffer; return; }
 var sub = Pr().ATALHOS[pr.tecla.slice(-2)];
 if (sub) { e.preventDefault(); e.stopPropagation(); pr.tecla = ""; if (edit.sub !== sub) api.armar(sub); return; }
 var cmdA = Pr().ATALHOS_CMD && Pr().ATALHOS_CMD[pr.tecla.slice(-2)];
@@ -122684,9 +122691,17 @@ return false;
 };
 },
 materialDe: null,
+_semTemp: 0,
+semTemporario: function (fn) { this._semTemp++; try { return fn(); } finally { this._semTemp--; } },
+temporarioAtivo: function () {
+var SI = global.BimSelInst; if (!SI) return false;
+try { return !!((SI.meioTom && SI.meioTom().length) || (SI.revelando && SI.revelando()) || (SI.ocultos && SI.ocultos().length)); } catch (e) { return false; }
+},
 classificar: function (dados, ef, estilos, filtroDe) {
 var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef), faseDe = this._faseDe(ef);
-var revDe = null; try { revDe = global.BimSelInst && global.BimSelInst.revelando && global.BimSelInst.revelando() ? global.BimSelInst.ocultosMapa() : null; } catch (eRv) { revDe = null; }
+var semT = this._semTemp > 0;
+var revDe = null; try { revDe = !semT && global.BimSelInst && global.BimSelInst.revelando && global.BimSelInst.revelando() ? global.BimSelInst.ocultosMapa() : null; } catch (eRv) { revDe = null; }
+var ctxDe = null; try { ctxDe = !semT && global.BimSelInst && global.BimSelInst.meioTomMapa ? global.BimSelInst.meioTomMapa() : null; if (ctxDe && !Object.keys(ctxDe).length) ctxDe = null; } catch (eCx) { ctxDe = null; }
 var memo = {};
 function chave(ud) {
 var ins0 = ud && ud.inst && ud.inst.k ? ud.inst : null;
@@ -122705,6 +122720,7 @@ var ins = ud.inst && ud.inst.k ? ud.inst : null;
 var fg = faseDe && ud.u != null ? faseDe(ud.u) : null, fk = "";
 if (fg) fk = !fg.visivel ? "|fhide" : fg.meioTom ? "|fmt" : (fg.linha && fg.linha !== "continua") || fg.opacidade < 1 ? "|fdem" : "";
 if (revDe && ud.u != null && revDe[ud.u]) fk = "|rev";
+else if (ctxDe && ud.u != null && ctxDe[ud.u] && fk !== "|fhide") fk = "|ctx";
 var k = cat + (f ? "|" + f : "") + (dOc ? "|doculto" : fd ? "|dfundo" : "") + (mt ? "|mat:" + mt.id : "") + fk + (ins ? (ins.fundo ? "|fundo:" : "|inst:") + ins.k : "");
 if (!est[k]) {
 est[k] = self.estiloCategoria(cat, ef, estilos, f ? obj(ef.filtros)[f] : null);
@@ -122716,6 +122732,7 @@ if (ins.oculto) est[k].oculto = true;
 if (ins.preench) { est[k].preench = ins.preench; if (ins.corPreench) est[k].corPreench = ins.corPreench; }
 }
 if (fk === "|rev") { est[k].cor = "#c2185b"; est[k].meioTom = false; est[k].visivel = true; est[k].padrao = "continua"; est[k].proj = Math.max(est[k].proj, 5); est[k].corte = Math.max(est[k].corte, 6); }
+else if (fk === "|ctx") est[k].meioTom = true;
 else if (fk === "|fhide") est[k].visivel = false;
 else if (fk === "|fmt") est[k].meioTom = true;
 else if (fk === "|fdem") { est[k].padrao = "demolido"; est[k].transp = Math.max(1, Math.min(95, Math.round((1 - (fg.opacidade || 1)) * 100))); }
@@ -131566,6 +131583,49 @@ var lote = { op: "lote", id: o.id || ("tsis" + Date.now().toString(36) + Math.ra
 return { ok: true, ops: ops, lote: lote, n: ops.length, destino: destino, nomeDestino: nomeSis(destino), parcial: parcial, redeInteira: !!o.redeInteira, avisos: avisos,
 declividade: { n: decl.length, ids: decl.map(function (x) { return x.id; }), itens: decl }, materiais: Object.keys(matMud).map(function (k) { return matMud[k]; }), dnForaDaLista: dnFora, recusados: recusados };
 }
+var GRUPOS_OUTRA_INST = { eletrica: 1, ar: 1, frigorigeno: 1 };
+var CATS_INST_IFC = { IFCPIPESEGMENT: 1, IFCPIPEFITTING: 1, IFCDUCTSEGMENT: 1, IFCDUCTFITTING: 1, IFCCABLECARRIERSEGMENT: 1, IFCCABLECARRIERFITTING: 1,
+IFCFLOWSEGMENT: 1, IFCFLOWFITTING: 1, IFCFLOWCONTROLLER: 1, IFCVALVE: 1, IFCLIGHTFIXTURE: 1, IFCOUTLET: 1, IFCSWITCHINGDEVICE: 1, IFCELECTRICAPPLIANCE: 1,
+IFCDISTRIBUTIONELEMENT: 1, IFCDISTRIBUTIONFLOWELEMENT: 1, IFCCABLESEGMENT: 1, IFCCABLEFITTING: 1 };
+function planoContexto(estado, avaliarFam, idTubo, itens, o) {
+o = o || {};
+var I = BI(); if (!I) return null;
+var R = o.R || I.rede(estado, avaliarFam), s = o.sistema || sistemaDe(estado, avaliarFam, idTubo, R);
+if (!s) return null;
+var normal = {}, inst = {}, redeIds = {}, fam = {}, livres = {};
+s.uids.forEach(function (u) { normal[u] = 1; });
+s.ids.forEach(function (i) { redeIds[i] = 1; });
+[R.trechos, R.conexoes, R.pecas, R.acessorios].forEach(function (l) { arr(l).forEach(function (x) { if (x && x.id != null) inst[uidDe(x.id)] = 1; }); });
+arr(R.conectoresLivres).forEach(function (c) { if (c && c.id != null) livres[c.id] = 1; });
+function F(u) { return fam[u] || (fam[u] = { meu: false, hidro: false, outra: false }); }
+arr(R.conectores).forEach(function (c) {
+if (!c || c.famInst == null) return;
+var u = uidDe(c.famInst); if (inst[u]) return;
+var g = (I.SISTEMAS && I.SISTEMAS[c.sistema] ? I.SISTEMAS[c.sistema].grupo : "") || "", f = F(u);
+if (c.sistema === s.sistema && livres[c.id]) f.meu = true;
+else if (GRUPOS_OUTRA_INST[g]) f.outra = true;
+else f.hidro = true;
+});
+arr(R.ligacoes).forEach(function (l) {
+if (!l || l.tipo !== "aparelho" || l.famInst == null) return;
+var u = uidDe(l.famInst); if (inst[u]) return;
+if (redeIds[l.trecho]) F(u).meu = true;
+});
+var out = { ok: true, normais: [], meiotom: [], ocultos: [], ligados: [], sistema: s.sistema, codigo: s.codigo }, vistos = {};
+function poe(lista, u) { if (vistos[u]) return; vistos[u] = 1; lista.push(u); }
+s.uids.forEach(function (u) { poe(out.normais, u); });
+Object.keys(fam).forEach(function (u) { if (fam[u].meu) { poe(out.normais, u); out.ligados.push(u); } });
+arr(itens).forEach(function (it) {
+if (!it || it.uid == null) return;
+var u = String(it.uid); if (vistos[u]) return;
+if (inst[u]) { poe(out.ocultos, u); return; }
+var f = fam[u];
+if (f) { poe(f.outra && !f.hidro ? out.ocultos : out.meiotom, u); return; }
+if (CATS_INST_IFC[String(it.cat || "").toUpperCase()]) { poe(out.ocultos, u); return; }
+poe(out.meiotom, u);
+});
+return out;
+}
 var redeG = null, stats = { montagens: 0 };
 function redeGuardada(estado, avaliarFam, nOps) {
 var I = BI(); if (!I || !estado) return null;
@@ -131576,7 +131636,7 @@ redeG = { estado: estado, aval: avaliarFam, n: nOps, R: R }; return R;
 function esquecerRede() { redeG = null; }
 var HidSelRede = {
 VERSAO: 2, redeGuardada: redeGuardada, esquecerRede: esquecerRede, stats: stats, NIVEIS: NIVEIS, GRUPOS_TROCA: GRUPOS_TROCA,
-trechoDe: trechoDe, sistemaDe: sistemaDe, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
+trechoDe: trechoDe, sistemaDe: sistemaDe, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
 trocarSistema: trocarSistema, destinosPara: destinosPara, textoNivel: textoNivel, mesmoConjunto: mesmoConjunto, _indice: indice
 };
 global.HidSelRede = HidSelRede;
@@ -131595,9 +131655,10 @@ function status(t) { try { if (global.BimShell && BimShell.status) BimShell.stat
 function toast(t, tipo) { try { if (global.UI && UI.toast) UI.toast(t, tipo || "info"); } catch (e) {} }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
+var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"]];
 var ROTULO_PARADA = { ramificacao: "tê/junção", peca: "caixa ou ralo", aparelho: "aparelho", acessorio: "registro ou acessório", ponta: "ponta solta" };
 var U = {
-VERSAO: 1, _tab: null,
+VERSAO: 2, _tab: null, ATALHOS_EDITAR: ATALHOS_EDITAR_TUBO,
 _ativo: function () { var P = global.BimPrevia; if (!P || typeof P.hidro !== "function") return true; try { return !!P.hidro(); } catch (e) { return true; } },
 _ctx: function () {
 var b = B(), e = null; try { e = b && b.editarEstado ? b.editarEstado() : null; } catch (x) { e = null; }
@@ -131652,11 +131713,19 @@ U._selecionar(c, r.uids, "dn", id);
 status(r.nomeSistema + " DN " + r.dn + ": " + plural(r.n, "tubo", "tubos") + ", " + String(Math.round(r.metros * 100) / 100).replace(".", ",") + " m (" + (r.escopo === "vista" ? "nesta vista" : "no projeto") + ").");
 return true;
 },
-isolarSistema: function (uid) {
+isolarSistema: function (uid, o) {
 var c = U._ctx(), si = SI(); if (!c) return false;
 var id = U._tubo(c, uid); if (!id) return U._precisa();
 var r = H().sistemaDe(c.estado, c.aval, id); if (!r || !si || !si.isolar) { status("Isolar precisa do visualizador carregado."); return false; }
 U._selecionar(c, r.uids, "sistema", id);
+if (!(o && o.semContexto) && si.isolarComContexto && H().planoContexto) {
+var pl = H().planoContexto(c.estado, c.aval, id, si.itens(null), { sistema: r });
+if (pl) {
+var n2 = si.isolarComContexto(pl.normais, { meiotom: pl.meiotom, ocultar: pl.ocultos });
+status("Sistema " + r.codigo + " isolado: " + plural(r.n, "tubo", "tubos") + (pl.ligados.length ? " e " + plural(pl.ligados.length, "aparelho ligado", "aparelhos ligados") : "") + "; a arquitetura fica de fundo em meio-tom (temporário). Mostrar todos (Modificar › Visibilidade) traz o resto de volta.");
+return n2 > 0;
+}
+}
 var n = si.isolar(r.uids);
 status("Sistema " + r.codigo + " isolado: " + plural(r.n, "tubo", "tubos") + " (temporário). Mostrar todos (Modificar › Visibilidade) traz o resto de volta.");
 return n > 0;
@@ -131764,6 +131833,8 @@ var P = global.BimPrecisao; if (!P) return false;
 P.ATALHOS_CMD = P.ATALHOS_CMD || {};
 if (!P.ATALHOS_CMD.ST) P.ATALHOS_CMD.ST = "ctx-sel-trecho";
 if (!P.ATALHOS_CMD.SS) P.ATALHOS_CMD.SS = "ctx-sel-sistema";
+var uso = {}; try { var IT = global.BimInstTipos; uso = IT && IT.atalhos ? IT.atalhos() || {} : {}; } catch (eIT) { uso = {}; }
+ATALHOS_EDITAR_TUBO.forEach(function (a) { if (!P.ATALHOS_CMD[a[0]] && !(P.ATALHOS && P.ATALHOS[a[0]]) && !uso[a[0]]) P.ATALHOS_CMD[a[0]] = a[1]; });
 return true;
 } catch (e) { return false; }
 },
@@ -205666,7 +205737,10 @@ abaProxima: "Próximo ponto de vista",
 alternarModo: "Alterna modelo ⇄ passeio"
 };
 var ROTULO_CMD = { parede: "Parede", "corresp-tipo": "Corresponder tipo", elevar: "Elevar a seleção (subir/descer, levar a um nível, alinhar ao topo do pilar)",
-"ctx-sel-trecho": "Selecionar o trecho do tubo (até a próxima ramificação, caixa, aparelho ou registro)", "ctx-sel-sistema": "Selecionar o sistema inteiro do tubo (AF-1, ES-2…)" };
+"ctx-sel-trecho": "Selecionar o trecho do tubo (até a próxima ramificação, caixa, aparelho ou registro)", "ctx-sel-sistema": "Selecionar o sistema inteiro do tubo (AF-1, ES-2…)",
+"ctx-ed-dividir": "Dividir o tubo selecionado em dois, sem luva", "ctx-ed-unir": "Unir dois tubos em linha num só",
+"ctx-ed-estender": "Estender a ponta solta do 1º tubo até o eixo do 2º (tê ou junção)", "ctx-ed-desvio": "Desvio de 45° no tubo deitado (lateral, por cima ou por baixo)",
+"ctx-ed-alinhar": "Alinhar a cota dos tubos de água à do último selecionado", "ctx-ed-inspecao": "Ponto de inspeção (tê de inspeção) no tubo de esgoto" };
 var BOTAO = { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 8: "BACK", 9: "START", 10: "L3 (aperta o direcional esquerdo)", 11: "R3 (aperta o direcional direito)",
 12: "Cruz ↑", 13: "Cruz ↓", 14: "Cruz ←", 15: "Cruz →" };
 function rotulo(acao) { return ROTULO[acao] || acao; }
@@ -205886,12 +205960,12 @@ c("ctx-inclinacao", "Inclinação", "angulo", "Muda a inclinação dos trechos s
 c("ctx-isolamento", "Isolamento", "camadas", "Põe ou tira o isolamento dos trechos selecionados, quando o material tem as duas opções (cobre, duto de chapa)."),
 c("ctx-conectar", "Conectar a", "link", "Liga a ponta livre do 1º tubo selecionado ao 2º (Ctrl+clique): na ponta dele ou no meio, que é dividido no nó (um Ctrl+Z)."),
 c("ctx-conectar-altura", "Conectar\npela altura", "link", "Liga a ponta livre do 1º tubo ao 2º (Ctrl+clique) NA COTA DO 2º: desce/sobe na vertical e corre em L até ele (tê no meio; no esgoto, junção 45° a favor do escoamento e a declividade mínima), sem diagonal no ar — e recusa se as conexões não couberem (um Ctrl+Z)."),
-c("ctx-ed-dividir", "Dividir\ntubo", "regua", "Parte o tubo selecionado em dois, a uma distância da ponta, SEM luva (nenhuma conexão a mais). No botão direito sobre o tubo na planta, divide no ponto clicado."),
-c("ctx-ed-unir", "Unir\ntubos", "link", "Une dois tubos em linha (o 2º com Ctrl+clique; ou um tubo que encosta noutro) num só: mesmo sistema, DN e material, e nenhum tê, peça ou registro no nó. A luva do nó sai do orçamento."),
-c("ctx-ed-estender", "Estender\naté", "eixo", "A ponta solta do 1º tubo selecionado cresce na própria direção até o eixo do 2º (Ctrl+clique) e liga: tê na água, junção de 45° no esgoto (com a declividade). Recusa dizendo a cota ou o ângulo que não fecha."),
-c("ctx-ed-desvio", "Desvio\n45°", "angulo", "No tubo deitado: 45° + reta paralela + 45° (4 joelhos de 45°). Lateral em qualquer sistema (o esgoto mantém a declividade pelo caminho mais longo); por cima ou por baixo só na água. Tab troca a opção."),
-c("ctx-ed-alinhar", "Alinhar\ncota", "camadas", "Põe os tubos de água selecionados na cota do ÚLTIMO selecionado (Ctrl+clique), pelo eixo, topo ou fundo (Tab). As verticais ligadas esticam ou encolhem. O esgoto fica de fora: a cota vem da declividade."),
-c("ctx-ed-inspecao", "Ponto de\ninspeção", "buscar", "Põe o tê de inspeção do catálogo no tubo de esgoto deitado (NBR 8160) — só onde a peça existe (DN 75, 100 e 150). Entra no orçamento."),
+c("ctx-ed-dividir", "Dividir\ntubo", "regua", "Parte o tubo selecionado em dois, a uma distância da ponta, SEM luva (nenhuma conexão a mais). No botão direito sobre o tubo na planta, divide no ponto clicado. Atalho: DV."),
+c("ctx-ed-unir", "Unir\ntubos", "link", "Une dois tubos em linha (o 2º com Ctrl+clique; ou um tubo que encosta noutro) num só: mesmo sistema, DN e material, e nenhum tê, peça ou registro no nó. A luva do nó sai do orçamento. Atalho: UN."),
+c("ctx-ed-estender", "Estender\naté", "eixo", "A ponta solta do 1º tubo selecionado cresce na própria direção até o eixo do 2º (Ctrl+clique) e liga: tê na água, junção de 45° no esgoto (com a declividade). Recusa dizendo a cota ou o ângulo que não fecha. Atalho: ET."),
+c("ctx-ed-desvio", "Desvio\n45°", "angulo", "No tubo deitado: 45° + reta paralela + 45° (4 joelhos de 45°). Lateral em qualquer sistema (o esgoto mantém a declividade pelo caminho mais longo); por cima ou por baixo só na água. Tab troca a opção. Atalho: DS."),
+c("ctx-ed-alinhar", "Alinhar\ncota", "camadas", "Põe os tubos de água selecionados na cota do ÚLTIMO selecionado (Ctrl+clique), pelo eixo, topo ou fundo (Tab). As verticais ligadas esticam ou encolhem. O esgoto fica de fora: a cota vem da declividade. Atalho: AT."),
+c("ctx-ed-inspecao", "Ponto de\ninspeção", "buscar", "Põe o tê de inspeção do catálogo no tubo de esgoto deitado (NBR 8160) — só onde a peça existe (DN 75, 100 e 150). Entra no orçamento. Atalho: TS."),
 c("ctx-desconexoes", "Mostrar\ndesconexões", "alerta", "Mostra as pontas livres da rede (o mesmo de Instalações › Sistemas).", { grande: true, alias: "desconexoes" }),
 c("ctx-inspetor", "Inspetor de\nsistema", "buscar", "Confere o sistema da seleção: inclinação mínima, desconexões, diâmetros e o que falta (o mesmo de Instalações › Verificar sistemas).", { grande: true, alias: "verificar-sistemas" }),
 c("ctx-cotar-tubo", "Cotar\ntubo", "regua", "Cota o tubo selecionado (diâmetro, inclinação e comprimento) — o mesmo de Instalações › Rede.", { grande: true, alias: "cota" }),
@@ -205903,6 +205977,7 @@ c("ctx-sel-dn", "Selecionar\nmesmo DN", "lista", "Seleciona no projeto todos os 
 c("ctx-isolar-sistema", "Isolar\nsistema", "olho", "Seleciona o sistema do tubo e isola na vista (temporário): o resto do modelo some. Mostrar todos (Restaurar visibilidade temporária) traz de volta.", { grande: true }),
 c("ctx-trocar-sistema", "Trocar\nsistema", "ciclo", "Troca o sistema dos tubos selecionados (água fria ↔ água quente; esgoto ↔ pluvial ↔ ventilação) num lote só: mostra antes o material que muda e, no esgoto e no pluvial, os tubos abaixo da declividade mínima. Se a seleção é só parte da rede, oferece trocar a rede inteira.", { grande: true }),
 c("ctx-nome-prumada", "Nome da\nprumada", "nota", "Dá nome à prumada (tubo vertical): AF-1, TQ-2, TV-1, AP-1… ou o nome que você quiser (Coluna Cozinha). O nome vale na planta, no isométrico, no esquema vertical e nas pranchas; vazio volta ao automático. Um Ctrl+Z desfaz.", { grande: true }),
+c("ctx-hid-pavimentos", "Copiar para\npavimentos", "copiar", "Copia os tubos, conexões, registros e louças selecionados para outros pavimentos do projeto, num gesto só: a cota de cada cópia acompanha o nível de destino, o ramal liga na prumada que já passa em cada pavimento e o que não ligar vira aviso (\"ponta solta a 12 cm da TQ-1\"). A prumada que já passa não é duplicada. Um Ctrl+Z desfaz todos os pavimentos.", { grande: true }),
 c("ctx-andaime-pranchas", "Pranchas\nexecutivas", "grade", "Gera o jogo completo de pranchas (AND-01..05, A1) do andaime selecionado: PDF para imprimir e DXF com o carimbo RA. Só vale para uma peça de andaime.", { grande: true }),
 c("ctx-sel-cat", "Selecionar\na categoria", "categorias", "Seleciona no projeto todos os elementos da mesma categoria do selecionado.", { grande: true })
 ];
@@ -206103,13 +206178,15 @@ var ROTULOS_ORG = {
 };
 var CTX_PAINEIS = {
 tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
+{ nome: "Copiar", ids: ["ctx-hid-pavimentos"] },
 { nome: "Conexões", ids: ["ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
 { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao"] },
 { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
 pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
+{ nome: "Copiar", ids: ["ctx-hid-pavimentos"] },
 { nome: "Conexões", ids: ["ctx-desconexoes"] },
 { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
-geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
+geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
 };
 var CHAVE_QA = "orcapro:bim:acesso-rapido:v1";
 var QA_PADRAO = ["salvar-modelo", "fx-modificar", "desfazer", "refazer", "medir", "p7-cota-alinhada", "identificar-categoria", "p7-texto",
@@ -206259,6 +206336,7 @@ m.paineis = arr(m.paineis).filter(function (p) { return !self._ehCtx(p); });
 if (cat) {
 (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
 if (p.nome === "Posição" && !(global.BimGirar90 && BimGirar90.pode())) return;
+if (p.nome === "Copiar" && cat.k === "geral" && !(global.HidPavimentosUI && HidPavimentosUI.pode && HidPavimentosUI.pode())) return;
 var cs = p.ids.map(function (id) { return self._ctxCmd(id); }).filter(Boolean);
 if (cs.length) m.paineis.push({ nome: p.nome, comandos: cs });
 });
@@ -206444,6 +206522,7 @@ a["ctx-sel-dn"] = function () { var u = global.HidSelRedeUI; return !!u && (u.se
 a["ctx-isolar-sistema"] = function () { var u = global.HidSelRedeUI; return !!u && (u.isolarSistema() || true); };
 a["ctx-trocar-sistema"] = function () { var u = global.HidSelRedeUI; return !!u && (u.trocarSistema() || true); };
 a["ctx-nome-prumada"] = function () { var u = global.HidEtiquetasUI; return !!u && (u.nomePrumada() || true); };
+a["ctx-hid-pavimentos"] = function () { var u = global.HidPavimentosUI; return !!u && (u.abrir() || true); };
 a["fx-medir-longo"] = function () { return self.medirAoLongo(); };
 a["fx-linhas-ocultas-exibir"] = function () { return self.linhasOcultas(true); };
 a["fx-linhas-ocultas-remover"] = function () { return self.linhasOcultas(false); };
@@ -210685,7 +210764,7 @@ function status(t) { try { if (global.BimShell && global.BimShell.status) global
 function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
 function modelador() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
 function semNum(s) { return txt(s).replace(/\s*\((sintétic[ao]|sintético)[^)]*\)\s*$/i, "").trim(); }
-var st = { ocultos: {}, isolado: false, grupo: null, ultimo: null, menu: null, seq: 0 };
+var st = { ocultos: {}, isolado: false, grupo: null, ultimo: null, menu: null, seq: 0, meiotom: {}, ctx3: false };
 var BimSelInst = {
 CRIT: CRIT, nomeCat: nomeCat, agrupar: agrupar, criterios: criterios, planoApagar: planoApagar, opsApagar: opsApagar,
 textoStatus: textoStatus, textoCriterio: textoCriterio, rotuloValor: rotuloValor,
@@ -210786,9 +210865,9 @@ revelar: function (on) {
 var b = B(); st.revelando = on === undefined ? !st.revelando : !!on;
 if (st.revelando) {
 if (!Object.keys(st.ocultos).length) { st.revelando = false; status("Nada está oculto ou isolado temporariamente."); return false; }
-var salvo = st.ocultos, iso = st.isolado;
+var salvo = st.ocultos, iso = st.isolado, mtS = st.meiotom;
 try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
-st.ocultos = salvo; st.isolado = iso; st.revelando = true;
+st.ocultos = salvo; st.isolado = iso; st.revelando = true; st.meiotom = mtS;
 this._vistas2d(); status("Revelando ocultos: o que estava oculto aparece em magenta. Selecione e use Reexibir; desligue para esconder de novo.");
 } else { this._aplicarOcultos(); status("Ocultos escondidos de novo."); }
 return st.revelando;
@@ -210796,15 +210875,35 @@ return st.revelando;
 reexibir: function (uids) {
 var b = B(), n = 0; uids = arr(uids);
 uids.forEach(function (u) { if (st.ocultos[u]) { delete st.ocultos[u]; n++; } });
-var resta = st.ocultos, iso2 = st.isolado, rev2 = st.revelando;
+var resta = st.ocultos, iso2 = st.isolado, rev2 = st.revelando, mt2 = st.meiotom;
 try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
-st.ocultos = resta; st.isolado = iso2; st.revelando = rev2;
+st.ocultos = resta; st.isolado = iso2; st.revelando = rev2; st.meiotom = mt2;
 if (!Object.keys(st.ocultos).length) { st.isolado = false; st.revelando = false; }
 this._aplicarOcultos();
 status(n ? n + (n === 1 ? " peça reexibida" : " peças reexibidas") + "." : "Nada para reexibir na seleção.");
 return n;
 },
-_aplicarOcultos: function () { var b = B(), self = this; if (st.revelando) { self._vistas2d(); return 0; } if (!b || !b.ocultarUids) return 0; var u = Object.keys(st.ocultos); var n = u.length ? b.ocultarUids(u) : 0; self._vistas2d(); return n; },
+_aplicarOcultos: function () { var b = B(), self = this; if (st.revelando) { self._vistas2d(); return 0; } if (!b || !b.ocultarUids) return 0; self._meioTom3d(); var u = Object.keys(st.ocultos); var n = u.length ? b.ocultarUids(u) : 0; self._vistas2d(); return n; },
+_meioTom3d: function () { var b = B(), k = Object.keys(st.meiotom); if (!k.length && !st.ctx3) return 0; if (!b || !b.meioTom3d) return 0; var n = b.meioTom3d(k); st.ctx3 = k.length > 0; return n; },
+meioTomMapa: function () { return st.meiotom; },
+meioTom: function () { return Object.keys(st.meiotom); },
+isolarComContexto: function (uids, o) {
+uids = arr(uids); o = o || {}; if (!uids.length) { status("Nada selecionado para isolar."); return 0; }
+var fica = {}, ctx = {}, self = this, b = B();
+uids.forEach(function (u) { fica[u] = 1; });
+arr(o.meiotom).forEach(function (u) { if (!fica[u]) ctx[u] = 1; });
+var volta = Object.keys(st.ocultos).some(function (u) { return fica[u] || ctx[u]; });
+if (volta && b && b.restaurarVisibilidade) { var salvo = st.ocultos; try { b.restaurarVisibilidade(); } catch (eR) {} st.ocultos = salvo; }
+var somem = o.ocultar ? arr(o.ocultar) : this.itens(null).map(function (it) { return it.uid; });
+somem.forEach(function (u) { if (!fica[u] && !ctx[u]) st.ocultos[u] = 1; });
+Object.keys(fica).concat(Object.keys(ctx)).forEach(function (u) { delete st.ocultos[u]; });
+st.meiotom = ctx; st.isolado = true; st.revelando = false;
+this._tirarDaSelecao(Object.keys(ctx));
+this._aplicarOcultos();
+var nC = Object.keys(ctx).length;
+status("Isoladas " + uids.length + (uids.length === 1 ? " peça" : " peças") + " com a arquitetura de fundo em meio-tom (" + nC + (nC === 1 ? " peça" : " peças") + "; temporário). Mostrar todos traz o resto de volta.");
+return uids.length;
+},
 ocultar: function (uids) {
 uids = arr(uids); if (!uids.length) { status("Nada selecionado para ocultar."); return 0; }
 uids.forEach(function (u) { st.ocultos[u] = 1; });
@@ -210818,7 +210917,7 @@ uids = arr(uids); if (!uids.length) { status("Nada selecionado para isolar."); r
 var fica = {}; uids.forEach(function (u) { fica[u] = 1; });
 this.itens(null).forEach(function (it) { if (!fica[it.uid]) st.ocultos[it.uid] = 1; });
 uids.forEach(function (u) { delete st.ocultos[u]; });
-st.isolado = true;
+st.isolado = true; st.meiotom = {};
 this._aplicarOcultos();
 status("Isoladas " + uids.length + (uids.length === 1 ? " peça" : " peças") + " (temporário). Mostrar todos traz o resto de volta.");
 return uids.length;
@@ -210835,15 +210934,16 @@ return u.length;
 },
 mostrarTodos: function () {
 var n = Object.keys(st.ocultos).length;
-st.ocultos = {}; st.isolado = false; st.revelando = false;
+st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {};
 var b = B(); try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
+this._meioTom3d();
 this._vistas2d();
 status("Tudo visível de novo" + (n ? " (" + n + (n === 1 ? " peça voltou)." : " peças voltaram).") : "."));
 return n;
 },
 ocultos: function () { return Object.keys(st.ocultos); },
-_limparOcultos: function () { st.ocultos = {}; st.isolado = false; st.revelando = false; },
-aposRebuild: function () { if (!Object.keys(st.ocultos).length || st.revelando) return; var b = B(); try { if (b && b.ocultarUids) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
+_limparOcultos: function () { st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {}; },
+aposRebuild: function () { if ((!Object.keys(st.ocultos).length && !Object.keys(st.meiotom).length) || st.revelando) return; var b = B(); try { if (Object.keys(st.meiotom).length) this._meioTom3d(); if (b && b.ocultarUids && Object.keys(st.ocultos).length) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
 _tirarDaSelecao: function (uids) {
 var fora = {}; arr(uids).forEach(function (u) { fora[u] = 1; });
 var s = this.selecao(), fica = s.filter(function (u) { return !fora[u]; });
@@ -211055,7 +211155,7 @@ if ((a === "inv-fora" || a === "inv-mao") && uidAlvo && global.BimVaoArr && glob
 if (a === "lista") return this.lista(alvos);
 return null;
 },
-estado: function () { return { ocultos: Object.keys(st.ocultos).length, isolado: st.isolado, grupo: st.grupo ? { n: st.grupo.uids.length, crit: st.grupo.crit } : null, ultimo: st.ultimo, menu: st.menu ? { alvo: st.menu.alvo, vista: st.menu.vista } : null }; }
+estado: function () { return { ocultos: Object.keys(st.ocultos).length, meiotom: Object.keys(st.meiotom).length, isolado: st.isolado, grupo: st.grupo ? { n: st.grupo.uids.length, crit: st.grupo.crit } : null, ultimo: st.ultimo, menu: st.menu ? { alvo: st.menu.alvo, vista: st.menu.vista } : null }; }
 };
 global.BimSelInst = BimSelInst;
 if (typeof module !== "undefined" && module.exports) module.exports = BimSelInst;
@@ -214123,7 +214223,8 @@ if (!refazer && this._desenhos[chave]) return this._desenhos[chave];
 var b2 = B2(), D = D2(); if (!b2 || !D) return null;
 try { var g = this.G(); if (g && g._d2Config) g._d2Config(); } catch (e0) {}
 var d = b2.def(vistaId); if (!d) return null;
-var c = b2._cache[vistaId], bruto = (c && c.dados && !refazer && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : b2._extrair(d);
+var M6t = b2._p6 ? b2._p6() : null, temp = !!(M6t && M6t.temporarioAtivo && M6t.temporarioAtivo());
+var c = b2._cache[vistaId], bruto = (c && c.dados && !refazer && !temp && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));
 if (!bruto || !bruto.ok) return null;
 var an = b2._anotar(d, bruto, true); an.linhasIfc = bruto.linhasIfc || [];
 try {

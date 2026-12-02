@@ -394,12 +394,23 @@
     /* MATERIAIS — GANCHO: uid da peça ("edit:<id>") → { id, preench, cor } do padrão de
        corte do material do projeto (js/bimmateriaisui.js grava aqui; null = o da categoria) */
     materialDe: null,
+    /* O ESTADO TEMPORÁRIO (Isolar com contexto em meio-tom |ctx, Revelar ocultos |rev) é só da TELA: folha, PDF e exportação classificam com `semTemporario`, que o ignora
+       (revisão R2, achado 6: a folha gerada com o Isolar ligado saía com a arquitetura em meio-tom e sem as outras instalações). */
+    _semTemp: 0,
+    semTemporario: function (fn) { this._semTemp++; try { return fn(); } finally { this._semTemp--; } },
+    temporarioAtivo: function () {
+      var SI = global.BimSelInst; if (!SI) return false;
+      try { return !!((SI.meioTom && SI.meioTom().length) || (SI.revelando && SI.revelando()) || (SI.ocultos && SI.ocultos().length)); } catch (e) { return false; }
+    },
     /* põe a CHAVE de estilo em cada contorno (`k`) e aresta (`linhasK`) e devolve
        o mapa de estilos para o js/desenho2d.js (P6.corpo) */
     classificar: function (dados, ef, estilos, filtroDe) {
       var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef), faseDe = this._faseDe(ef);
       /* REVELAR OCULTOS (C2): o que está oculto/isolado temporariamente aparece em magenta, numa chave própria */
-      var revDe = null; try { revDe = global.BimSelInst && global.BimSelInst.revelando && global.BimSelInst.revelando() ? global.BimSelInst.ocultosMapa() : null; } catch (eRv) { revDe = null; }
+      var semT = this._semTemp > 0;   /* folha/PDF/exportação: sem o estado temporário da tela */
+      var revDe = null; try { revDe = !semT && global.BimSelInst && global.BimSelInst.revelando && global.BimSelInst.revelando() ? global.BimSelInst.ocultosMapa() : null; } catch (eRv) { revDe = null; }
+      /* ISOLAR SISTEMA COM CONTEXTO (02/12/2026, js/bimselinst.js isolarComContexto): a arquitetura que fica de fundo sai em MEIO-TOM, em chave própria (|ctx) */
+      var ctxDe = null; try { ctxDe = !semT && global.BimSelInst && global.BimSelInst.meioTomMapa ? global.BimSelInst.meioTomMapa() : null; if (ctxDe && !Object.keys(ctxDe).length) ctxDe = null; } catch (eCx) { ctxDe = null; }
       /* FLUIDEZ (29/11/2026, medido na Casa 487: ~560 ms por redesenho da planta): a chave de uma linha só depende do TIPO, da PEÇA (uid)
          e da chave de instalação — e as ~200 mil arestas de uma planta Alto são de umas mil peças. Cada aresta refazia filtro, disciplina
          e material da mesma peça; agora a 1ª aresta da peça calcula e as outras leem o resultado (a mesma chave, o mesmo estilo). */
@@ -430,6 +441,7 @@
         var fg = faseDe && ud.u != null ? faseDe(ud.u) : null, fk = "";
         if (fg) fk = !fg.visivel ? "|fhide" : fg.meioTom ? "|fmt" : (fg.linha && fg.linha !== "continua") || fg.opacidade < 1 ? "|fdem" : "";
         if (revDe && ud.u != null && revDe[ud.u]) fk = "|rev";
+        else if (ctxDe && ud.u != null && ctxDe[ud.u] && fk !== "|fhide") fk = "|ctx";   /* a peça oculta pela FASE continua oculta: o meio-tom do isolar não a traz de volta */
         var k = cat + (f ? "|" + f : "") + (dOc ? "|doculto" : fd ? "|dfundo" : "") + (mt ? "|mat:" + mt.id : "") + fk + (ins ? (ins.fundo ? "|fundo:" : "|inst:") + ins.k : "");
         if (!est[k]) {
           est[k] = self.estiloCategoria(cat, ef, estilos, f ? obj(ef.filtros)[f] : null);
@@ -441,6 +453,7 @@
             if (ins.preench) { est[k].preench = ins.preench; if (ins.corPreench) est[k].corPreench = ins.corPreench; }
           }
           if (fk === "|rev") { est[k].cor = "#c2185b"; est[k].meioTom = false; est[k].visivel = true; est[k].padrao = "continua"; est[k].proj = Math.max(est[k].proj, 5); est[k].corte = Math.max(est[k].corte, 6); }
+          else if (fk === "|ctx") est[k].meioTom = true;
           else if (fk === "|fhide") est[k].visivel = false;
           else if (fk === "|fmt") est[k].meioTom = true;
           else if (fk === "|fdem") { est[k].padrao = "demolido"; est[k].transp = Math.max(1, Math.min(95, Math.round((1 - (fg.opacidade || 1)) * 100))); }

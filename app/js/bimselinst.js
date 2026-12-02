@@ -152,7 +152,7 @@
   function modelador() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
   function semNum(s) { return txt(s).replace(/\s*\((sintétic[ao]|sintético)[^)]*\)\s*$/i, "").trim(); }
 
-  var st = { ocultos: {}, isolado: false, grupo: null, ultimo: null, menu: null, seq: 0 };
+  var st = { ocultos: {}, isolado: false, grupo: null, ultimo: null, menu: null, seq: 0, meiotom: {}, ctx3: false };
 
   var BimSelInst = {
     /* puro (testes) */
@@ -272,9 +272,9 @@
       if (st.revelando) {
         if (!Object.keys(st.ocultos).length) { st.revelando = false; status("Nada está oculto ou isolado temporariamente."); return false; }
         /* ⚠ "Restaurar visibilidade" do BIM zera a lista de ocultos daqui (_limparOcultos): guardar e repor, senão revelar apagava o que ia mostrar */
-        var salvo = st.ocultos, iso = st.isolado;
+        var salvo = st.ocultos, iso = st.isolado, mtS = st.meiotom;
         try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
-        st.ocultos = salvo; st.isolado = iso; st.revelando = true;
+        st.ocultos = salvo; st.isolado = iso; st.revelando = true; st.meiotom = mtS;
         this._vistas2d(); status("Revelando ocultos: o que estava oculto aparece em magenta. Selecione e use Reexibir; desligue para esconder de novo.");
       } else { this._aplicarOcultos(); status("Ocultos escondidos de novo."); }
       return st.revelando;
@@ -282,15 +282,39 @@
     reexibir: function (uids) {
       var b = B(), n = 0; uids = arr(uids);
       uids.forEach(function (u) { if (st.ocultos[u]) { delete st.ocultos[u]; n++; } });
-      var resta = st.ocultos, iso2 = st.isolado, rev2 = st.revelando;
+      var resta = st.ocultos, iso2 = st.isolado, rev2 = st.revelando, mt2 = st.meiotom;
       try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}   /* zera a lista: repõe o que sobrou */
-      st.ocultos = resta; st.isolado = iso2; st.revelando = rev2;
+      st.ocultos = resta; st.isolado = iso2; st.revelando = rev2; st.meiotom = mt2;
       if (!Object.keys(st.ocultos).length) { st.isolado = false; st.revelando = false; }
       this._aplicarOcultos();
       status(n ? n + (n === 1 ? " peça reexibida" : " peças reexibidas") + "." : "Nada para reexibir na seleção.");
       return n;
     },
-    _aplicarOcultos: function () { var b = B(), self = this; if (st.revelando) { self._vistas2d(); return 0; } if (!b || !b.ocultarUids) return 0; var u = Object.keys(st.ocultos); var n = u.length ? b.ocultarUids(u) : 0; self._vistas2d(); return n; },
+    _aplicarOcultos: function () { var b = B(), self = this; if (st.revelando) { self._vistas2d(); return 0; } if (!b || !b.ocultarUids) return 0; self._meioTom3d(); var u = Object.keys(st.ocultos); var n = u.length ? b.ocultarUids(u) : 0; self._vistas2d(); return n; },
+    /* MEIO-TOM no 3D (js/bim.js S._meioTom3d): só chama quando há contexto ou quando havia (desfazer) — ocultar/isolar comum não paga o refresh dos materiais */
+    _meioTom3d: function () { var b = B(), k = Object.keys(st.meiotom); if (!k.length && !st.ctx3) return 0; if (!b || !b.meioTom3d) return 0; var n = b.meioTom3d(k); st.ctx3 = k.length > 0; return n; },
+    meioTomMapa: function () { return st.meiotom; },
+    meioTom: function () { return Object.keys(st.meiotom); },
+    /* ISOLAR COM CONTEXTO (02/12/2026, rodada 2 do Hidro: "Isolar sistema"): `uids` ficam normais; `o.meiotom` ficam à vista em MEIO-TOM (claros, translúcidos, sem pegar clique no 3D);
+       `o.ocultar` somem (sem `o.ocultar`, some tudo que não está em nenhuma das duas listas). Temporário, nada vai ao projeto nem ao Ctrl+Z; Mostrar todos desfaz tudo. */
+    isolarComContexto: function (uids, o) {
+      uids = arr(uids); o = o || {}; if (!uids.length) { status("Nada selecionado para isolar."); return 0; }
+      var fica = {}, ctx = {}, self = this, b = B();
+      uids.forEach(function (u) { fica[u] = 1; });
+      arr(o.meiotom).forEach(function (u) { if (!fica[u]) ctx[u] = 1; });
+      /* peça que já estava oculta e agora volta: o ocultarUids só esconde — repõe a visibilidade antes (guardando a lista) */
+      var volta = Object.keys(st.ocultos).some(function (u) { return fica[u] || ctx[u]; });
+      if (volta && b && b.restaurarVisibilidade) { var salvo = st.ocultos; try { b.restaurarVisibilidade(); } catch (eR) {} st.ocultos = salvo; }
+      var somem = o.ocultar ? arr(o.ocultar) : this.itens(null).map(function (it) { return it.uid; });
+      somem.forEach(function (u) { if (!fica[u] && !ctx[u]) st.ocultos[u] = 1; });
+      Object.keys(fica).concat(Object.keys(ctx)).forEach(function (u) { delete st.ocultos[u]; });
+      st.meiotom = ctx; st.isolado = true; st.revelando = false;
+      this._tirarDaSelecao(Object.keys(ctx));
+      this._aplicarOcultos();
+      var nC = Object.keys(ctx).length;
+      status("Isoladas " + uids.length + (uids.length === 1 ? " peça" : " peças") + " com a arquitetura de fundo em meio-tom (" + nC + (nC === 1 ? " peça" : " peças") + "; temporário). Mostrar todos traz o resto de volta.");
+      return uids.length;
+    },
     ocultar: function (uids) {
       uids = arr(uids); if (!uids.length) { status("Nada selecionado para ocultar."); return 0; }
       uids.forEach(function (u) { st.ocultos[u] = 1; });
@@ -304,7 +328,7 @@
       var fica = {}; uids.forEach(function (u) { fica[u] = 1; });
       this.itens(null).forEach(function (it) { if (!fica[it.uid]) st.ocultos[it.uid] = 1; });
       uids.forEach(function (u) { delete st.ocultos[u]; });
-      st.isolado = true;
+      st.isolado = true; st.meiotom = {};
       this._aplicarOcultos();
       status("Isoladas " + uids.length + (uids.length === 1 ? " peça" : " peças") + " (temporário). Mostrar todos traz o resto de volta.");
       return uids.length;
@@ -321,17 +345,18 @@
     },
     mostrarTodos: function () {
       var n = Object.keys(st.ocultos).length;
-      st.ocultos = {}; st.isolado = false; st.revelando = false;
+      st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {};
       var b = B(); try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
+      this._meioTom3d();
       this._vistas2d();
       status("Tudo visível de novo" + (n ? " (" + n + (n === 1 ? " peça voltou)." : " peças voltaram).") : "."));
       return n;
     },
     ocultos: function () { return Object.keys(st.ocultos); },
     /* "Restaurar tudo" do painel Visibilidade e o mostrarTudo do 4D (js/bim.js) também acabam com o ocultar daqui */
-    _limparOcultos: function () { st.ocultos = {}; st.isolado = false; st.revelando = false; },
+    _limparOcultos: function () { st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {}; },
     /* o editor refez a cena (op, desfazer): esconde de novo o que estava oculto */
-    aposRebuild: function () { if (!Object.keys(st.ocultos).length || st.revelando) return; var b = B(); try { if (b && b.ocultarUids) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
+    aposRebuild: function () { if ((!Object.keys(st.ocultos).length && !Object.keys(st.meiotom).length) || st.revelando) return; var b = B(); try { if (Object.keys(st.meiotom).length) this._meioTom3d(); if (b && b.ocultarUids && Object.keys(st.ocultos).length) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
     _tirarDaSelecao: function (uids) {
       var fora = {}; arr(uids).forEach(function (u) { fora[u] = 1; });
       var s = this.selecao(), fica = s.filter(function (u) { return !fora[u]; });
@@ -561,7 +586,7 @@
       return null;
     },
     /* o clique direito da vista 2D (js/bim2dui.js não precisa saber: o ouvinte é o do documento, js/gestao.js) */
-    estado: function () { return { ocultos: Object.keys(st.ocultos).length, isolado: st.isolado, grupo: st.grupo ? { n: st.grupo.uids.length, crit: st.grupo.crit } : null, ultimo: st.ultimo, menu: st.menu ? { alvo: st.menu.alvo, vista: st.menu.vista } : null }; }
+    estado: function () { return { ocultos: Object.keys(st.ocultos).length, meiotom: Object.keys(st.meiotom).length, isolado: st.isolado, grupo: st.grupo ? { n: st.grupo.uids.length, crit: st.grupo.crit } : null, ultimo: st.ultimo, menu: st.menu ? { alvo: st.menu.alvo, vista: st.menu.vista } : null }; }
   };
 
   global.BimSelInst = BimSelInst;
