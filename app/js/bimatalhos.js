@@ -52,7 +52,8 @@
     alternarModo: "Alterna modelo ⇄ passeio"
   };
   /* comandos de duas letras sem rótulo na fita do editor (BimPrecisao.FITA) */
-  var ROTULO_CMD = { parede: "Parede", "corresp-tipo": "Corresponder tipo", elevar: "Elevar a seleção (subir/descer, levar a um nível, alinhar ao topo do pilar)" };
+  var ROTULO_CMD = { parede: "Parede", "corresp-tipo": "Corresponder tipo", elevar: "Elevar a seleção (subir/descer, levar a um nível, alinhar ao topo do pilar)",
+    "ctx-sel-trecho": "Selecionar o trecho do tubo (até a próxima ramificação, caixa, aparelho ou registro)", "ctx-sel-sistema": "Selecionar o sistema inteiro do tubo (AF-1, ES-2…)" };
   /* o nome do botão do controle (mapping "standard" do navegador — o mesmo índice do BimControle.MAPA) */
   var BOTAO = { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 8: "BACK", 9: "START", 10: "L3 (aperta o direcional esquerdo)", 11: "R3 (aperta o direcional direito)",
     12: "Cruz ↑", 13: "Cruz ↓", 14: "Cruz ←", 15: "Cruz →" };

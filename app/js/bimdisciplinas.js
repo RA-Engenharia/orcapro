@@ -194,7 +194,9 @@
   def("hidraulica", ["tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "legenda-mep",
     "cota", "cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar",
     /* o submenu "Cotar a rede" da organização de 23/10/2026 (js/bimfita.js ORG) */
-    "gm-cota-rede"]);
+    "gm-cota-rede",
+    /* ETIQUETAS DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetasui.js) */
+    "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"]);
   def(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
 
   /* ELÉTRICA & DADOS */

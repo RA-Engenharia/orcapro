@@ -145,6 +145,9 @@
     if (e && (e.caimentoTelha === true || e.caimentoTelha === false)) o.caimentoTelha = e.caimentoTelha;
     /* MARCA DE ESQUADRIAS (19/11/2026): mesma regra — só grava quando a pessoa escolheu; sem escolha: ligada nas plantas baixas, desligada nas de cobertura e de forro (js/bim2dui.js) */
     if (e && (e.marcaEsquadrias === true || e.marcaEsquadrias === false)) o.marcaEsquadrias = e.marcaEsquadrias;
+    /* HIDRO (F4): seta de escoamento (padrão ligada) e cota de fundo (padrão desligada) da planta de instalações — só ficam gravadas quando a pessoa escolheu */
+    if (e && (e.setaEscoamento === true || e.setaEscoamento === false)) o.setaEscoamento = e.setaEscoamento;
+    if (e && (e.cotaFundo === true || e.cotaFundo === false)) o.cotaFundo = e.cotaFundo;
     return o;
   }
 
@@ -1060,6 +1063,11 @@
       var cor = m.fundo ? "#9aa0a6" : corOk(m.cor), r = Math.max(+m.r || 0, 0.6 * k);   /* fundo: meio-tom da disciplina da vista */
       if (m.tipo === "caixa") s += '<rect x="' + n4(m.x - r) + '" y="' + n4(m.y - r) + '" width="' + n4(2 * r) + '" height="' + n4(2 * r) + '" fill="none" stroke="' + cor + '" stroke-width="' + pena.vista + '" ' + NS + ' data-d2-inst="' + esc(m.id) + '"/>';
       else s += '<circle cx="' + n4(m.x) + '" cy="' + n4(m.y) + '" r="' + n4(r) + '" fill="' + (m.tipo === "conexao" ? cor : "none") + '" stroke="' + cor + '" stroke-width="' + pena.vista + '" ' + NS + ' data-d2-inst="' + esc(m.id) + '"/>';
+    });
+    /* SETA DE ESCOAMENTO (F4, js/hidetiquetas.js): triângulo cheio na cor do sistema, no sentido em que a água corre */
+    (ins.setas || []).forEach(function (m) {
+      var cor = m.fundo ? "#9aa0a6" : corOk(m.cor);
+      s += '<polygon points="' + (m.pts || []).map(function (q) { return n4(q[0]) + "," + n4(q[1]); }).join(" ") + '" fill="' + cor + '" stroke="' + cor + '" stroke-width="' + pena.vista + '" ' + NS + ' class="d2-seta-esc" data-d2-inst="' + esc(m.id) + '"/>';
     });
     (ins.textos || []).forEach(function (t) {
       var h = 1.8 * k, sc = h / 100;

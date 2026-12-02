@@ -863,6 +863,25 @@
       var I = BI(), S = I && I.SISTEMAS[c.sistema], incl = S && S.gravidade ? num(c.inclinacao, 0) : 0;
       return { texto: "DN " + c.dn + (incl > 0 ? " · " + fmt(incl, 1) + " %" : ""), seta: this.setaDescida(p1, p2, c.sistema, incl, !!this._sobe) };
     },
+    /* ⚠ AVISO DE CONFLITO AO DESENHAR (F6, 01/12/2026, js/hidconflito.js): enquanto o tubo é traçado, a prévia do trecho em curso fica VERMELHA e diz o conflito —
+       atravessa pilar, fura viga, passa por dentro da louça, ou (esgoto/pluvial) sobe contra o escoamento / fica abaixo da declividade mínima do DN. NÃO bloqueia o clique:
+       quem desenha decide. Custo baixo: o contexto (pilares, vigas e volumes das louças do projeto) é montado uma vez e guardado enquanto o modelo não muda; a cada movimento
+       só roda o trecho em curso. o.comY = o ponto de cima já traz a cota real (trava vertical/declividade, corte); senão a cota de p2 é a que o clique vai dar (a inclinação
+       da ferramenta no esgoto). → { texto, tipos, conflitos } | null (nada a avisar ou não é tubo hidrossanitário) */
+    conflitoTraco: function (p1, p2, o) {
+      o = o || {}; var c = this.cfg, I = BI(), HX = global.HidConflito; if (!c || !HX || !I || !p1 || !p2 || c.ferramenta !== "tubo") return null;
+      var S = I.SISTEMAS[c.sistema]; if (!S || /^(eletrica|ar|frigorigeno)$/.test(S.grupo || "")) return null;
+      var Lh = Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.z - p1.z, 2)), sobe = !!this._sobe, y2 = p2.y;
+      if (!o.comY || !isFinite(y2)) { y2 = p1.y; if (S.gravidade && num(c.inclinacao, 0) > 0) y2 = p1.y + (sobe ? 1 : -1) * num(c.inclinacao, 0) / 100 * Lh; }   // hid:ok % → fração
+      var t = { sistema: c.sistema, dn: num(c.dn, 0), material: c.material, p1: { x: p1.x, y: p1.y, z: p1.z }, p2: { x: p2.x, y: y2, z: p2.z } };
+      var cx = this._ctxConflito(); var r = HX.avaliar(cx, t, { sobe: sobe });
+      return r && r.conflitos.length ? r : null;
+    },
+    /* o contexto do aviso ao vivo (só pilares, vigas e louças): guardado até a EDIÇÃO mudar (versão do editor: estado, ops), sem relógio — js/hidconflito.js */
+    _ctxConflito: function () {
+      var HX = global.HidConflito, ctx = this._ctx(); if (!HX || !HX.contextoGuardado || !ctx || !ctx.edit || !ctx.edit.estado) return null;
+      return HX.contextoGuardado(ctx.edit, ctx.famAval);
+    },
     /* as setas sobre a PRÉVIA do ligar por clique (3D: DOM por cima da tela, reposicionado a cada quadro enquanto a prévia existe) */
     _setasPrevia: function (ops) {
       if (typeof document === "undefined") return;
@@ -1701,6 +1720,9 @@
       tx.setAttribute("paint-order", "stroke"); tx.setAttribute("stroke", "#fff"); tx.setAttribute("stroke-width", String(vb.w / 400));
       var rotT = this.rotuloTraco(ed.p1, r.p);
       tx.textContent = (tvC ? "trava " : "") + ({ vertical: "vertical", horizontal: "horizontal", inclinado: "45°", livre: "livre", ligar: "liga em " + (pkH ? pkH.rotulo : "") }[r.tipo] || r.tipo) + " · " + fmt(L, 2) + " m" + (rotT ? " · " + rotT.texto : "");
+      /* AVISO DE CONFLITO AO VIVO (F6): a linha e o texto ficam vermelhos, o clique segue livre */
+      var cfC = null; try { cfC = this.conflitoTraco(ed.p1, r.p, { comY: true }); } catch (eCf) { cfC = null; }
+      if (cfC) { tx.textContent += " " + cfC.texto; tx.setAttribute("fill", "#c62828"); ln.setAttribute("stroke", "#c62828"); ln.setAttribute("data-conflito", cfC.tipos.join(",")); g.setAttribute("data-conflito", cfC.tipos.join(",")); }
       g.appendChild(tx);
       /* SETA DA DESCIDA no corte: no meio da linha, apontando o ponto baixo (a jusante) */
       var sD = rotT && rotT.seta, sa = sD ? K.noDesenho(def, sD.de) : null, sb = sD ? K.noDesenho(def, sD.para) : null;

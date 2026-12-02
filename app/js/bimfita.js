@@ -155,11 +155,25 @@
     c("ctx-isolamento", "Isolamento", "camadas", "Põe ou tira o isolamento dos trechos selecionados, quando o material tem as duas opções (cobre, duto de chapa)."),
     c("ctx-conectar", "Conectar a", "link", "Liga a ponta livre do 1º tubo selecionado ao 2º (Ctrl+clique): na ponta dele ou no meio, que é dividido no nó (um Ctrl+Z)."),
     c("ctx-conectar-altura", "Conectar\npela altura", "link", "Liga a ponta livre do 1º tubo ao 2º (Ctrl+clique) NA COTA DO 2º: desce/sobe na vertical e corre em L até ele (tê no meio; no esgoto, junção 45° a favor do escoamento e a declividade mínima), sem diagonal no ar — e recusa se as conexões não couberem (um Ctrl+Z)."),
+    /* EDITAR TUBO (01/12/2026, js/hideditar.js + js/hideditarui.js): o painel "Editar" da aba do tubo — todos abrem a prévia do Traçar (Enter aplica, Esc cancela, um Ctrl+Z) */
+    c("ctx-ed-dividir", "Dividir\ntubo", "regua", "Parte o tubo selecionado em dois, a uma distância da ponta, SEM luva (nenhuma conexão a mais). No botão direito sobre o tubo na planta, divide no ponto clicado."),
+    c("ctx-ed-unir", "Unir\ntubos", "link", "Une dois tubos em linha (o 2º com Ctrl+clique; ou um tubo que encosta noutro) num só: mesmo sistema, DN e material, e nenhum tê, peça ou registro no nó. A luva do nó sai do orçamento."),
+    c("ctx-ed-estender", "Estender\naté", "eixo", "A ponta solta do 1º tubo selecionado cresce na própria direção até o eixo do 2º (Ctrl+clique) e liga: tê na água, junção de 45° no esgoto (com a declividade). Recusa dizendo a cota ou o ângulo que não fecha."),
+    c("ctx-ed-desvio", "Desvio\n45°", "angulo", "No tubo deitado: 45° + reta paralela + 45° (4 joelhos de 45°). Lateral em qualquer sistema (o esgoto mantém a declividade pelo caminho mais longo); por cima ou por baixo só na água. Tab troca a opção."),
+    c("ctx-ed-alinhar", "Alinhar\ncota", "camadas", "Põe os tubos de água selecionados na cota do ÚLTIMO selecionado (Ctrl+clique), pelo eixo, topo ou fundo (Tab). As verticais ligadas esticam ou encolhem. O esgoto fica de fora: a cota vem da declividade."),
+    c("ctx-ed-inspecao", "Ponto de\ninspeção", "buscar", "Põe o tê de inspeção do catálogo no tubo de esgoto deitado (NBR 8160) — só onde a peça existe (DN 75, 100 e 150). Entra no orçamento."),
     c("ctx-desconexoes", "Mostrar\ndesconexões", "alerta", "Mostra as pontas livres da rede (o mesmo de Instalações › Sistemas).", { grande: true, alias: "desconexoes" }),
     c("ctx-inspetor", "Inspetor de\nsistema", "buscar", "Confere o sistema da seleção: inclinação mínima, desconexões, diâmetros e o que falta (o mesmo de Instalações › Verificar sistemas).", { grande: true, alias: "verificar-sistemas" }),
     c("ctx-cotar-tubo", "Cotar\ntubo", "regua", "Cota o tubo selecionado (diâmetro, inclinação e comprimento) — o mesmo de Instalações › Rede.", { grande: true, alias: "cota" }),
     c("ctx-girar90", "Girar\n90°", "ciclo", "Gira 90° a peça solta selecionada em volta do centro dela (piscina, casa de máquinas, móvel, equipamento). Atalho: Espaço. Um Ctrl+Z desfaz.", { grande: true }),
     c("ctx-sel-tipo", "Selecionar\ndo tipo", "lista", "Seleciona no projeto todos os elementos do mesmo tipo do selecionado.", { grande: true }),
+    /* SELECIONAR A REDE (F1 do hidro, 01/12/2026): js/hidselrede.js (motor) + js/hidselredeui.js (tela); atalhos de duas letras ST e SS */
+    c("ctx-sel-trecho", "Selecionar\ntrecho", "link", "Seleciona o trecho do tubo: todos os tubos e conexões encadeados até a próxima ramificação (tê, junção), caixa, aparelho, registro ou ponta solta — joelho e luva não param. Atalho: ST. Tab no tubo selecionado amplia: trecho → sistema → tubo.", { grande: true }),
+    c("ctx-sel-sistema", "Selecionar\nsistema", "categorias", "Seleciona o sistema inteiro ligado ao tubo (AF-1, ES-2…): os tubos, as conexões, os registros e as caixas dele. Atalho: SS.", { grande: true }),
+    c("ctx-sel-dn", "Selecionar\nmesmo DN", "lista", "Seleciona no projeto todos os tubos do mesmo sistema e do mesmo diâmetro (DN) do tubo selecionado. Na vista: botão direito › Selecionar todas as instâncias › Do mesmo sistema e DN.", { grande: true }),
+    c("ctx-isolar-sistema", "Isolar\nsistema", "olho", "Seleciona o sistema do tubo e isola na vista (temporário): o resto do modelo some. Mostrar todos (Restaurar visibilidade temporária) traz de volta.", { grande: true }),
+    c("ctx-trocar-sistema", "Trocar\nsistema", "ciclo", "Troca o sistema dos tubos selecionados (água fria ↔ água quente; esgoto ↔ pluvial ↔ ventilação) num lote só: mostra antes o material que muda e, no esgoto e no pluvial, os tubos abaixo da declividade mínima. Se a seleção é só parte da rede, oferece trocar a rede inteira.", { grande: true }),
+    c("ctx-nome-prumada", "Nome da\nprumada", "nota", "Dá nome à prumada (tubo vertical): AF-1, TQ-2, TV-1, AP-1… ou o nome que você quiser (Coluna Cozinha). O nome vale na planta, no isométrico, no esquema vertical e nas pranchas; vazio volta ao automático. Um Ctrl+Z desfaz.", { grande: true }),
     c("ctx-andaime-pranchas", "Pranchas\nexecutivas", "grade", "Gera o jogo completo de pranchas (AND-01..05, A1) do andaime selecionado: PDF para imprimir e DXF com o carimbo RA. Só vale para uma peça de andaime.", { grande: true }),
     c("ctx-sel-cat", "Selecionar\na categoria", "categorias", "Seleciona no projeto todos os elementos da mesma categoria do selecionado.", { grande: true })
   ];
@@ -264,11 +278,13 @@
     { nome: "Pintar", ids: ["pintar-face", "dividir-face", "remover-pintura"] }
   ];
   var ABA_INSTALACOES = [
-    { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref"] },
+    { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo"] },
     { nome: "Projeto inteligente", ids: ["tracar-auto", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] },
     { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
         dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
         itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] }] },
+    /* ETIQUETAS DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetasui.js): etiquetar a vista, arrumar, seta de escoamento e cota de fundo */
+    { nome: "Anotar", ids: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] },
     { nome: "Verificar e documentar", ids: ["verificar-sistemas", "desconexoes", "legenda-mep", "tabela-mep"] }
   ];
   /* 14/11/2026 — a ELÉTRICA ganhou aba própria (pedido do Rogério: a faixa única de Instalações não cabia e o "Mais painéis" a engolia).
@@ -408,10 +424,11 @@
   var CTX_PAINEIS = {
     tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
       { nome: "Conexões", ids: ["ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
-      { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo"] }],
+      { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao"] },
+      { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
     pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
       { nome: "Conexões", ids: ["ctx-desconexoes"] },
-      { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat"] }],
+      { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
     geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
   };
 
@@ -583,6 +600,9 @@
       var mesma = cats.every(function (x) { return x.rot === r0.rot; });
       if (mesma) return { k: r0.k, rot: r0.rot, n: uids.length };
       var mesmoK = cats.every(function (x) { return x.k === r0.k; });
+      /* tubos + conexões/caixas/registros da rede (o resultado de "Selecionar trecho/sistema") seguem na aba dos tubos: sem isso a seleção virava "geral" e os botões da rede sumiam */
+      var soInst = cats.every(function (x) { return x.k === "tubos" || (x.k === "pecas" && x.rot !== "Equipamentos"); }) && cats.some(function (x) { return x.k === "tubos"; });   /* "Equipamentos" é do IFC (bomba, tanque), não da rede */
+      if (!mesmoK && soInst) return { k: "tubos", rot: "Tubos e conexões (" + uids.length + ")", n: uids.length };
       return { k: mesmoK ? r0.k : "geral", rot: "Vários (" + uids.length + ")", n: uids.length };
     },
     /* a aba Modificar acompanha a seleção: rótulo "Modificar | X" e os painéis da categoria no fim */
@@ -783,6 +803,13 @@
       };
       a["ctx-sel-tipo"] = function () { return self._selPor("tipo"); };
       a["ctx-sel-cat"] = function () { return self._selPor("cat"); };
+      /* SELECIONAR A REDE (js/hidselredeui.js): o trecho, o sistema, o mesmo DN, isolar e trocar sistema */
+      a["ctx-sel-trecho"] = function () { var u = global.HidSelRedeUI; return !!u && (u.selecionarTrecho() || true); };
+      a["ctx-sel-sistema"] = function () { var u = global.HidSelRedeUI; return !!u && (u.selecionarSistema() || true); };
+      a["ctx-sel-dn"] = function () { var u = global.HidSelRedeUI; return !!u && (u.selecionarDn() || true); };
+      a["ctx-isolar-sistema"] = function () { var u = global.HidSelRedeUI; return !!u && (u.isolarSistema() || true); };
+      a["ctx-trocar-sistema"] = function () { var u = global.HidSelRedeUI; return !!u && (u.trocarSistema() || true); };
+      a["ctx-nome-prumada"] = function () { var u = global.HidEtiquetasUI; return !!u && (u.nomePrumada() || true); };   /* nome da prumada (js/hidetiquetasui.js) */
       /* P3 (junção 18/10/2026): os que eram "em breve" e agora fazem */
       a["fx-medir-longo"] = function () { return self.medirAoLongo(); };
       a["fx-linhas-ocultas-exibir"] = function () { return self.linhasOcultas(true); };
@@ -792,6 +819,8 @@
       a["ctx-isolamento"] = function () { return self.isolamentoTela(); };
       a["ctx-conectar"] = function () { return self.conectarTela(); };
       a["ctx-conectar-altura"] = function () { return self.conectarAlturaTela(); };
+      /* EDITAR TUBO (js/hideditarui.js) */
+      ["dividir", "unir", "estender", "desvio", "alinhar", "inspecao"].forEach(function (k) { a["ctx-ed-" + k] = function () { var E = global.HidEditarUI; if (E && E.fita) return E.fita(k); self._aviso("Editar tubo: o módulo js/hideditarui.js não carregou."); return true; }; });
       /* os SUBMENUS da organização: o botão abre a lista das variantes (cada uma é um comando de verdade, com a ação e a
          disponibilidade dele) */
       this.grupos().forEach(function (g) { a[g.grupo] = function () { return self.menuGrupo(g.grupo); }; });

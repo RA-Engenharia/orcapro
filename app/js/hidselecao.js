@@ -55,6 +55,8 @@
     arr(S.pecas).forEach(function (k) { e.pecas[k.id] = copia(k); e.ordemP.push(k.id); });
     arr(S.acessorios).forEach(function (a) { e.acessorios[a.id] = copia(a); e.ordemAc.push(a.id); });
     if (S.nomesSistema) e.nomesSis = copia(S.nomesSistema);
+    if (S.nomesPrumada) e.nomesPrum = copia(S.nomesPrumada);
+    if (S.nomesPrumadaIds) e.nomesPrumIds = copia(S.nomesPrumadaIds);
     arr(ops).forEach(function (o) { opsDe(o).forEach(function (q) { I.aplicarOp(e, copia(q)); }); });
     var out = {}; Object.keys(estado).forEach(function (k) { out[k] = estado[k]; });
     out.instalacoes = I.fechar(e);

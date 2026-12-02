@@ -10997,16 +10997,32 @@ function editPreviewLimpar() {
 if (edit.linhaProv) { scene.remove(edit.linhaProv); if (edit.linhaProv.geometry) edit.linhaProv.geometry.dispose(); edit.linhaProv = null; }
 edit.pPrev = null;
 if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG);
+edit._conflito = null; editConflitoRotulo(null);
 editDist.style.display = 'none';
 }
 var _tuboC = { geoCil: null, geoEsf: null, mats: {}, cx: {} };
+function editConflitoRotulo(cf, P) {
+var el = edit._cfEl;
+if (!cf) { if (el) { el.style.display = 'none'; el.removeAttribute('data-conflito'); } return; }
+if (!el) {
+el = edit._cfEl = document.createElement('div'); el.setAttribute('data-conflito-vivo', '1');
+el.style.cssText = 'position:fixed;left:0;top:0;z-index:60;pointer-events:none;display:none;max-width:340px;background:rgba(255,255,255,.97);border:1.5px solid #c62828;border-radius:var(--raio-sm,8px);padding:3px 7px;color:#c62828;font:600 12px/1.3 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.25)';
+document.body.appendChild(el);
+}
+var sp = S._telaDe && P ? S._telaDe(P.x, P.y, P.z) : null;
+el.textContent = cf.texto; el.setAttribute('data-conflito', cf.tipos.join(','));
+if (sp && !sp.atras) { el.style.display = ''; el.style.left = (sp.x + 16) + 'px'; el.style.top = (sp.y + 14) + 'px'; } else el.style.display = 'none';
+}
 function editTuboPrev(p1, p) {
 var TP = window.BimTuboPrevia, U = window.BimInstUI, I = window.BimInst, cfg = U && U.cfg;
-if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); return; }
+if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
 var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
 var y1 = p1.y, A = { x: p1.x, y: y1, z: p1.z }, Bp = { x: p.x, y: edit._prevComY && isFinite(p.y) ? p.y : y1, z: p.z };
 var pr = TP.preparar(cfg, trs, A, Bp, window.HidGeo, I.MATERIAIS, I.SISTEMAS);
-if (!(pr.eixo.L > 1e-6)) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); return; }
+if (!(pr.eixo.L > 1e-6)) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
+edit._conflito = null; try { edit._conflito = U.conflitoTraco ? U.conflitoTraco(p1, Bp, { comY: !!edit._prevComY }) : null; } catch (eCf) { edit._conflito = null; }
+editConflitoRotulo(edit._conflito, Bp);
+var corPrev = edit._conflito ? 0xd32f2f : pr.cor;
 var g = edit._tuboG;
 if (!g) {
 if (!_tuboC.geoCil) { _tuboC.geoCil = new THREE.CylinderGeometry(1, 1, 1, 16, 1, false); _tuboC.geoEsf = new THREE.SphereGeometry(1, 14, 10); }
@@ -11017,7 +11033,7 @@ edit._tuboCriados = (edit._tuboCriados || 0) + 1;
 }
 if (g.parent !== scene) scene.add(g);
 var corpoM = g.children[0], e = pr.eixo, dir = new THREE.Vector3(e.dir.x, e.dir.y, e.dir.z), r = pr.de / 2;
-corpoM.material.color.set(pr.cor);
+corpoM.material.color.set(corPrev); corpoM.userData.conflito = edit._conflito ? edit._conflito.tipos.join(',') : '';
 corpoM.position.set(e.c.x, e.c.y, e.c.z); corpoM.scale.set(r, e.L, r);
 corpoM.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
 corpoM.userData.de = pr.de; corpoM.userData.comp = e.L;
@@ -11025,7 +11041,7 @@ for (var i = 0; i < 2; i++) {
 var cn = pr.conexoes[i], mc = g.children[1 + i];
 if (!cn) { if (mc) mc.visible = false; continue; }
 if (!mc) { mc = new THREE.Mesh(_tuboC.geoEsf, new THREE.MeshStandardMaterial({ color: 0x2d6a9c, transparent: true, opacity: 0.9, depthWrite: false })); mc.renderOrder = 999; g.add(mc); }
-var sy = cn.simbolo; mc.visible = true; mc.material.color.set(pr.cor);
+var sy = cn.simbolo; mc.visible = true; mc.material.color.set(corPrev);
 mc.position.set(cn.x, y1, cn.z); mc.scale.set(sy.r3d, sy.r3d, sy.r3d); mc.userData.conexao = cn.tipo; mc.userData.simbolo = sy.chave;
 }
 }
@@ -11064,6 +11080,10 @@ var sdE = editDist.querySelector('[data-edd="seta"]');
 if (!sdE && tx) { sdE = document.createElement('span'); sdE.setAttribute('data-edd', 'seta'); sdE.setAttribute('data-seta-descida', '1'); sdE.style.cssText = 'display:none;margin-left:4px;font:700 15px/15px sans-serif;color:#b0413e'; sdE.textContent = '\u279c'; tx.parentNode.insertBefore(sdE, tx.nextSibling); }
 var rotI = edit.sub === 'inst' && window.BimInstUI && BimInstUI.rotuloTraco ? BimInstUI.rotuloTraco(edit.p1, p) : null;
 if (rotI && tx) tx.textContent += ' · ' + rotI.texto;
+var cfV = edit.sub === 'inst' ? edit._conflito : null;
+if (cfV && tx) { tx.style.color = '#c62828'; editDist.style.borderColor = '#c62828'; editDist.setAttribute('data-conflito', cfV.tipos.join(',')); }
+else { if (tx) tx.style.color = ''; editDist.style.borderColor = ''; editDist.removeAttribute('data-conflito'); }
+if (edit._linhaMat) edit._linhaMat.color.set(cfV ? 0xd32f2f : 0x2fbf71);
 var sa3 = rotI && rotI.seta && S._telaDe ? S._telaDe(rotI.seta.de.x, rotI.seta.de.y, rotI.seta.de.z) : null, sb3 = rotI && rotI.seta && S._telaDe ? S._telaDe(rotI.seta.para.x, rotI.seta.para.y, rotI.seta.para.z) : null;
 if (sdE && sa3 && sb3 && Math.sqrt(Math.pow(sb3.x - sa3.x, 2) + Math.pow(sb3.y - sa3.y, 2)) > 0.5) { var ang3 = Math.atan2(sb3.y - sa3.y, sb3.x - sa3.x) * 180 / Math.PI; sdE.style.display = 'inline-block'; sdE.style.transform = 'rotate(' + ang3 + 'deg)'; sdE.setAttribute('data-ang', String(Math.round(ang3))); }
 else if (sdE) sdE.style.display = 'none';

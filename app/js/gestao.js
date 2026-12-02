@@ -11508,6 +11508,12 @@
         try { if (window.HidKitUI && HidKitUI.itensMenu && window.BimPrevia && BimPrevia.hidro && BimPrevia.hidro()) itNiv = itNiv.concat(HidKitUI.itensMenu({ ev: ev, ponto: extra.pontoPlanta || null, uid: sob || uid })); } catch (eTa) {}
         /* SUBIR/DESCER TRECHO (06/11/2026, js/hidsubirtuboui.js): no tubo horizontal do hidro — "Subir trecho…" / "Descer trecho…" */
         try { if (window.HidSubirTuboUI && HidSubirTuboUI.itensMenu) itNiv = itNiv.concat(HidSubirTuboUI.itensMenu({ uid: sob || uid })); } catch (eSt) {}
+        /* SELECIONAR A REDE (01/12/2026, js/hidselredeui.js): trecho, sistema, isolar e trocar sistema no tubo; sistema na caixa, conexão e registro */
+        try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) itNiv = itNiv.concat(HidSelRedeUI.itensMenu({ uid: sob || uid })); } catch (eSr) {}
+        /* EDITAR TUBO (01/12/2026, js/hideditarui.js): dividir (no ponto clicado), unir, estender, desvio de 45°, alinhar cota e inspeção */
+        try { if (window.HidEditarUI && HidEditarUI.itensMenu) itNiv = itNiv.concat(HidEditarUI.itensMenu({ uid: sob || uid, ponto: extra.pontoPlanta ? { x: extra.pontoPlanta[0], z: extra.pontoPlanta[1] } : null })); } catch (eEd) {}
+        /* NOME DA PRUMADA (01/12/2026, js/hidetiquetasui.js): no tubo vertical do hidro */
+        try { if (window.HidEtiquetasUI && HidEtiquetasUI.itensMenu) itNiv = itNiv.concat(HidEtiquetasUI.itensMenu({ uid: sob || uid })); } catch (eNp) {}
         var SI = window.BimSelInst, temSel = false;
         try { temSel = !!(BIM.selecao().uids || []).length; } catch (eT) {}
         if (SI && SI.ativo && SI.ativo() && (sob || temSel)) {

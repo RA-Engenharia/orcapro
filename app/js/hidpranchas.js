@@ -101,6 +101,9 @@
     naoLiberado: { erroCalc: "NÃO LIBERADO - ERRO DE CÁLCULO PENDENTE - NÃO USAR EM OBRA", semLigacao: "NÃO LIBERADO - ", altura: 4.2, subida: 2.2 },
     /* perspectiva isométrica por ambiente: folgas (m), faixa da legenda, margens e limites (mm de papel) */
     perspFundo: 0.3, perspTopo: 0.25, perspOd: 1.3, perspFrente: 0.001, perspPeca: 0.06, perspLegenda: 30, perspMargem: 6, perspKMax: 90,
+    cfTolInc: 0.25, cfDedup: 1.0,   /* hid:ok CF na prancha: só muda de declividade acima de 0,25 ponto percentual; a mesma cota a menos de 1 m de outra não se repete (desenho da anotação) */
+    escalaTela: 50,   /* hid:ok escala (1:N) da vista da tela quando ela não diz (o mesmo padrão do js/bimanot.js) */
+    tolVista: 0.05,   /* hid:ok tolerância (m) entre a cota do pavimento e a do nível da tela */
     perspGrade: 5, fov3d: 50, minContorno: 3, iso3d: [0.55, 0.5, 0.55], perspAlfa: 0.35, perspAlfaLouca: 0.7, perspAltura: 2.8, perspAlturaMax: 3.2, perspMin: 0.3, perspVertMin: 0.4, perspD0: 1.2, perspNivel: 1.4,
     /* CONJUNTO "ISOMÉTRICOS (PRANCHA ÚNICA)" (15/11/2026, referência do Rogério: prancha com vários isométricos numerados e título embaixo com linha):
        grade colunas x linhas de células (mm de papel); o ISO - GERAL ocupa geral x geral células (canto superior esquerdo); faixa = altura do título embaixo da vista;
@@ -136,6 +139,9 @@
   function PR() { return dep("Prancha", "./prancha.js"); }
   function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
   function HI() { return dep("HidIsometrico", "./hidisometrico.js"); }
+  /* F4 da noite de 01/12/2026: o nome da prumada é UM só em todo o sistema (js/hidprumadas.js). O nome que o usuário deu passa por cima do automático
+     (colunas de AF, ix.tq) e ix.prum leva o nome das prumadas que o cálculo não nomeia (AQ, TV, AP). Sem o motor, fica o nome de sempre. */
+  function nomesPrumadas(modelo, colunas, ix) { try { var HP = dep("HidPrumadas", "./hidprumadas.js"); if (HP && HP.aplicarNomes) HP.aplicarNomes(modelo && modelo.estado, colunas, ix); } catch (eN) { /* nome automático */ } }
   function BI() { return dep("BimInst", "./biminst.js"); }
   function CAT() { return dep("HidCatalogo", "./hidcatalogo.js"); }
   /* PADRÃO DE APRESENTAÇÃO DE INSTALAÇÕES (js/biminstpadrao.js): cor, pena e traço de cada sistema; legenda e rótulo */
@@ -294,7 +300,7 @@
   /* UM rótulo por CORRIDA: trechos horizontais ligados ponta a ponta, do mesmo sistema e do mesmo DN (o do cálculo), levam o
      rótulo só no mais longo — antes cada pedaço curto entre duas conexões repetia "ø20" e a planta virava sopa de letras.
      Uma inclinação diferente (esgoto) separa a corrida: o "i=" de cada uma continua escrito. */
-  function gruposRotulo(trs, ix, KI) {
+  function gruposRotulo(trs, ix, KI, fix) {
     var hz = trs.filter(function (t) { return !t.vertical; }), pai = {}, out = {};
     function dnDe(t) { var inf = (ix[t.sistema] || {})[t.id]; return String(inf && inf.dn != null ? inf.dn : t.dn); }
     /* o trecho com declividade ABAIXO da mínima tem rótulo próprio sempre (é instrução de correção) */
@@ -309,7 +315,8 @@
     }
     var melhor = {};
     hz.forEach(function (t) { var r = raiz(t.id), L = Math.sqrt(Math.pow(t.p2.x - t.p1.x, 2) + Math.pow(t.p2.z - t.p1.z, 2)); if (!melhor[r] || L > melhor[r].L) melhor[r] = { id: t.id, L: L }; });
-    Object.keys(melhor).forEach(function (r) { out[melhor[r].id] = true; });
+    var comFix = {}; if (fix) hz.forEach(function (t) { if (fix[t.id]) comFix[raiz(t.id)] = true; });   /* F5: a corrida que tem etiqueta posta na tela não leva o rótulo automático */
+    Object.keys(melhor).forEach(function (r) { if (!comFix[r]) out[melhor[r].id] = true; });
     hz.forEach(function (t) { if (corrigir(t)) out[t.id] = true; });
     return out;
   }
@@ -318,7 +325,7 @@
     var H = HI(), KI = H.K, L = [], S = [], T = [], seg = [], pend = [], avisos = [], nomeAp = typeof o.nome === "function" ? o.nome : function (f) { return f; };
     var ids = {}; trs.forEach(function (t) { ids[t.id] = 1; });
     function pp(p) { return [p.x * s, p.z * s]; }
-    var tq = ix.tq, rotular = gruposRotulo(trs, ix, KI), cols = o.colunas || {};
+    var fixos = o.etiquetas || {}, tq = ix.tq, rotular = gruposRotulo(trs, ix, KI, fixos), cols = o.colunas || {};
     arr(o.segExtra).forEach(function (q) { seg.push(q); });
     arr(o.obstaculos).forEach(function (b, i) { S.push({ tipo: "obst", x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, r: 0, camada: "HID-SIMBOLO", box: b, id: "obst" + i, desenhado: true }); });
     trs.forEach(function (t) {
@@ -334,7 +341,7 @@
       }
       if (!inf) avisos.push("Trecho " + t.id + ": sem resultado de cálculo; DN do modelo na planta.");
       if (t.vertical) {
-        var nome = tq[t.id] || (cols[t.id] ? cols[t.id].nome : "");
+        var nome = (ix.prum && ix.prum[t.id]) || tq[t.id] || (cols[t.id] ? cols[t.id].nome : "");
         /* no MÉDIO a prumada é o círculo do DE (formasPlanta); a subida/descida curta até um ponto não leva rótulo na planta
            (a altura e o DN dela estão no isométrico e no corte da parede) — só a coluna AF-n e o tubo de queda TQ-n */
         S.push({ tipo: "prumada", x: a[0], y: a[1], r: K2.rPrumada, camada: "HID-SIMBOLO", box: [a[0] - K2.rPrumada, a[1] - K2.rPrumada, a[0] + K2.rPrumada, a[1] + K2.rPrumada], id: t.id, desenhado: !!o.medio });
@@ -347,7 +354,17 @@
       seg.push([a[0], a[1], b[0], b[1]]);
       var an = KI.ancoras.map(function (f) { return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; });
       var d0b = o.medio && typeof o.deTubo === "function" ? o.deTubo(t) / 1000 * s / 2 + K2.folgaRotulo : null;   /* a folga começa na borda do tubo cheio */
-      if (rotular[t.id]) pend.push({ s: partes.join("  "), h: KI.hPeq, tipo: "dn", camada: "HID-TEXTO", trecho: t.id, anchors: an, prio: 3, chamadaMin: o.medio ? K2.chamadaPlanta : null, d0: d0b, comprimento: Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])) });
+      if (fixos[t.id]) {
+        /* ETIQUETA POSTA NA PLANTA DA TELA (F5): o texto e o lugar dela (âncora do tubo + deslocamento) no lugar do rótulo automático; vira obstáculo dos outros rótulos */
+        var fe = fixos[t.id], fh = KI.hPeq, fw = H.largTexto(fe.s, fh), fb = fh * KI.caixaAlt, fbox = [fe.x - fw / 2, fe.y - fb / 2, fe.x + fw / 2, fe.y + fb / 2];
+        S.push({ tipo: "obst", x: fe.x, y: fe.y, r: 0, camada: "HID-SIMBOLO", box: fbox, id: "etq-" + t.id, desenhado: true });
+        T.push({ s: fe.s, x: fe.x, y: fbox[1] + fh * KI.base, h: fh, al: "C", camada: "HID-TEXTO", tipo: "dn", trecho: t.id, box: fbox, etiqueta: true });
+        if (fe.ch || Math.sqrt((fe.x - fe.mx) * (fe.x - fe.mx) + (fe.y - fe.my) * (fe.y - fe.my)) > Math.max(fb, fw / 2) + KI.chamadaMin) {
+          var ex0 = Math.max(fbox[0], Math.min(fe.mx, fbox[2])), ey0 = Math.max(fbox[1], Math.min(fe.my, fbox[3]));
+          L.push({ x1: fe.mx, y1: fe.my, x2: ex0, y2: ey0, camada: "HID-COTA", tipo: "chamada", rot: "dn", trecho: t.id, pena: KI.penas.chamada });
+        }
+      }
+      else if (rotular[t.id]) pend.push({ s: partes.join("  "), h: KI.hPeq, tipo: "dn", camada: "HID-TEXTO", trecho: t.id, anchors: an, prio: 3, chamadaMin: o.medio ? K2.chamadaPlanta : null, d0: d0b, comprimento: Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])) });
       if (t.sistema === "esgoto" || t.sistema === "pluvial") {
         var dx = b[0] - a[0], dy = b[1] - a[1], Ld = Math.sqrt(dx * dx + dy * dy);
         if (Ld >= 2 * KI.arrComp && H.setaPermitida(t, S, a[0] + dx * KI.arrPos, a[1] + dy * KI.arrPos)) {   /* 15/11/2026: uma seta por trecho de >= 0,5 m e a >= 25 mm de outra */
@@ -375,6 +392,8 @@
       S.push({ tipo: "registro", x: c[0], y: c[1], r: r, camada: "HID-SIMBOLO", box: [c[0] - r, c[1] - r, c[0] + r, c[1] + r], id: a.id, desenhado: true });
       pend.push({ s: txt(({ registro_gaveta: "RG", registro_esfera: "RE", registro_pressao: "RP", valvula_retencao: "VR" })[a.acessorio] || "RG") + " DN " + a.dn, h: KI.hPeq, tipo: "registro", camada: "HID-TEXTO", trecho: a.id, anchors: [c], prio: 1 });
     });
+    /* COTA DE FUNDO (F5): "CF -0,45" nas caixas e nas pontas / mudanças de DN e de declividade do esgoto (relativa ao piso acabado do nível, a MESMA conta da planta da tela) */
+    arr(o.cotasFundo).forEach(function (q, iq) { pend.push({ s: q.t, h: KI.hPeq, tipo: "cf", camada: "HID-TEXTO", trecho: "cf:" + q.id + ":" + iq, anchors: [[q.x * s, q.y * s]], prio: 2 }); });
     /* HIDRO-3D: a planta como VISTA do sistema (js/hidvistaiso.js): o desenho é a malha do modelo; aqui só saem as ANOTAÇÕES (rótulos, setas) sem posição, para a vista compor */
     if (o.devolverPend) return { pend: pend, seg: seg, simbolos: S, linhas: L, textos: [], avisos: avisos, trechos: trs.map(function (t) { return t.id; }) };
     H.afastar(pend, S, L, T, seg, avisos);
@@ -495,10 +514,54 @@
     return { W: Math.max.apply(null, xs) - Math.min.apply(null, xs), H: Math.max.apply(null, zs) - Math.min.apply(null, zs), ctx: ctx, xs: xs, zs: zs };
   }
   function vistaCtx(c, trs, pv, sis) { var o = {}; for (var k in c) if (Object.prototype.hasOwnProperty.call(c, k)) o[k] = c[k]; o.trs = trs; o.pv = pv; if (sis) o.sis = sis; return o; }
+  /* AS VISTAS DA TELA de um pavimento (d2p-<nível>): as pedidas em cfg.vistasPav[nome] e as dos níveis do modelo com a mesma cota (BimEdit.niveisAtuais) */
+  function vistasDoPav(c, pv) {
+    var ids = {}, vp = c.cfg && c.cfg.vistasPav;
+    if (vp && pv && vp[pv.nome]) arr(vp[pv.nome]).forEach(function (v) { ids[txt(v)] = 1; });
+    var BE = dep("BimEdit", "./bimedit.js");
+    try { arr(BE && BE.niveisAtuais ? BE.niveisAtuais() : []).forEach(function (n) { if (n && n.id != null && pv && isFinite(+n.elevacao) && Math.abs(+n.elevacao - pv.cota) < K2.tolVista) ids["d2p-" + String(n.id).replace(/[^\w-]/g, "_")] = 1; }); } catch (eN) { /* sem os níveis: só o que veio pedido */ }
+    return ids;
+  }
+  /* a escala (1:N) da vista da tela onde a etiqueta foi posta: cfg.escalasTela[vista] (teste e pedido explícito), senão a da própria vista (Bim2D.estilo), senão o padrão */
+  function escalaDaTela(c, vista) {
+    var m = c.cfg && c.cfg.escalasTela, e = m ? +m[txt(vista)] : NaN;
+    if (!(e > 0)) { try { var P2 = global.Bim2D, st = P2 && P2.estilo ? P2.estilo(txt(vista)) : null; e = st ? +st.escala : NaN; } catch (eE) { e = NaN; } }
+    return e > 0 ? e : K2.escalaTela;
+  }
+  /* ETIQUETA POSTA NA TELA → PRANCHA (F5): { idDoTubo: { s: texto, x, y: papel (mm) do centro da etiqueta, mx, my: o meio do tubo, ch } } das etiquetas "tubo:*" da(s) vista(s) do pavimento.
+     O texto é o do HidEtiquetas (o mesmo da tela); o lugar = a posição automática da etiqueta NA ESCALA DA FOLHA + o deslocamento que a pessoa deu (dx, dy em m do modelo). */
+  function etiquetasDoPav(c, trs, pv, esc) {
+    var out = {}, est = c.modelo && c.modelo.estado, HE = dep("HidEtiquetas", "./hidetiquetas.js");
+    if (!est || !HE || !HE.alvosDaVista || (c.cfg && c.cfg.etiquetasTela === false)) return out;
+    var ids = vistasDoPav(c, pv); if (!Object.keys(ids).length) return out;
+    var lista = arr(est.identificadores).filter(function (x) { return x && /^tubo:/.test(txt(x.param)) && ids[txt(x.vista)]; });
+    if (!lista.length) return out;
+    var por = {}; HE.alvosDaVista(est, { yFundo: -Infinity, yCorte: Infinity, yTopo: Infinity }, { compMin: 0, prumadas: false }).tubos.forEach(function (p) { por[p.id] = p; });
+    var ok = {}; arr(trs).forEach(function (t) { ok[t.id] = 1; });
+    var k = esc / 1000, s2 = 1000 / esc;
+    lista.forEach(function (x) {
+      var p = por[txt(x.alvo)]; if (!p || !ok[p.id] || p.L < 1e-6) return;
+      var tx = HE.textoItem(est, x.alvo, x.param); if (!tx || tx === "?") return;
+      var a = HE.posicao(p, k, tx);
+      /* o deslocamento (dx, dy) foi medido em metros do modelo NA ESCALA DA TELA (1:escTela): em papel a distância etiqueta↔tubo é dx × 1000 / escTela. Na folha (1:esc) os
+         mesmos mm de papel são dx × esc / escTela metros — sem isso a etiqueta puxada 12 mm na tela (1:50) caía a 24 mm numa folha 1:100 e voltava ao lugar errado. */
+      var fe = esc / escalaDaTela(c, x.vista);
+      out[p.id] = { s: tx, x: (a.x + num(x.dx, 0) * fe) * s2, y: (a.y + num(x.dy, 0) * fe) * s2, mx: p.x * s2, my: p.y * s2, ch: x.ch ? 1 : 0 };
+    });
+    return out;
+  }
+  /* COTA DE FUNDO da planta de esgoto/pluvial (F5): a função da tela (HidEtiquetas.cotasFundo), com a faixa do pavimento e o piso acabado dele */
+  function cotasFundoDoPav(c, sis, pv, esc) {
+    var est = c.modelo && c.modelo.estado, HE = dep("HidEtiquetas", "./hidetiquetas.js");
+    if ((sis !== "esgoto" && sis !== "pluvial") || !est || !HE || !HE.cotasFundo || (c.cfg && c.cfg.cotaFundo === false)) return [];
+    var caixas = arr(c.rede && c.rede.ligacoes).filter(function (l) { return l && l.tipo === "peca"; }).map(function (l) { return { x: l.x, z: l.z }; });
+    var y0 = pv.base != null ? pv.base : pv.cota - K2.cortePiso, y1 = pv.sup != null ? pv.sup : pv.topo;
+    return HE.cotasFundo(est, { yFundo: y0, yCorte: y1, yTopo: y1, k: esc / 1000 }, { piso: pv.cota, mudancas: true, caixas: caixas, tolInc: K2.cfTolInc, deduplicar: K2.cfDedup }).filter(function (q) { return q.sistema === sis; });
+  }
   function prepPlanta(c, sis, trs, pv, esc, titulo) {
     var cc = vistaCtx(c, trs, pv, sis), ex = extensaoPlanta(c, trs, pv), s2 = 1000 / esc, medio = true;   /* 14/11/2026: a planta sai SEMPRE com o desenho do modelo (o "baixo" de linha única salvo em projeto antigo não vale mais — o Rogério: "é para sair do mesmo jeito" do sistema) */
     var fm = medio ? formasDe(cc, trs) : null;
-    var pr = plantaPrim(c.rede, c.ix, sis, trs, c.pavs, s2, { medio: medio, nome: c.nomeAp, colunas: c.colunas, obstaculos: obstaculosFormas(fm, s2).concat(ex.ctx.arq ? fundoArquitetura(ex.ctx.c, ex.ctx.arq, s2, 0, 0, bordasTubo(fm, s2, 0, 0)).caixas : []), segExtra: bordasTubo(fm, s2, 0, 0), deTubo: deTubo });
+    var pr = plantaPrim(c.rede, c.ix, sis, trs, c.pavs, s2, { medio: medio, nome: c.nomeAp, colunas: c.colunas, obstaculos: obstaculosFormas(fm, s2).concat(ex.ctx.arq ? fundoArquitetura(ex.ctx.c, ex.ctx.arq, s2, 0, 0, bordasTubo(fm, s2, 0, 0)).caixas : []), segExtra: bordasTubo(fm, s2, 0, 0), deTubo: deTubo, etiquetas: etiquetasDoPav(c, trs, pv, esc), cotasFundo: cotasFundoDoPav(c, sis, pv, esc) });
     arr(pr.avisos).forEach(function (m) { c.avisos.push(m); });
     var bb = bbox(pr), xs = ex.xs, zs = ex.zs;
     bb = { x0: Math.min(bb.x0, Math.min.apply(null, xs) * s2), y0: Math.min(bb.y0, Math.min.apply(null, zs) * s2), x1: Math.max(bb.x1, Math.max.apply(null, xs) * s2), y1: Math.max(bb.y1, Math.max.apply(null, zs) * s2) };
@@ -1790,7 +1853,7 @@
        tubos e conexões) vem LIGADO: é a folha-modelo do Rogério; desligado, ele gerou e recebeu só o jogo básico sem tags */
     var cj = {}; CONJUNTOS.forEach(function (k) { cj[k] = k !== "isoprancha"; });   /* a prancha única de isométricos é pedida: vem DESLIGADA */
     return { versao: 1, isoFormato: K2.isos.formato, sistemas: [], formato: "AUTO", escala: "auto", prefixo: "HID", revisao: "R00", descricaoRevisao: "EMISSÃO INICIAL - PROJETO EXECUTIVO",
-             nivelPlanta: "medio", arquitetura: true, agrupar: true, mostrarCalculo: true, qr: "", portal: "", conjuntos: cj, mosaico: true, contexto: "linhas", perspectiva: { vista: "SE", auto: true, ambientes: [] } };
+             nivelPlanta: "medio", arquitetura: true, agrupar: true, mostrarCalculo: true, cotaFundo: true, etiquetasTela: true, qr: "", portal: "", conjuntos: cj, mosaico: true, contexto: "linhas", perspectiva: { vista: "SE", auto: true, ambientes: [] } };
   }
   function normalizarConfig(c0) {
     var c = c0 && typeof c0 === "object" ? c0 : {}, p = configPadrao();
@@ -1802,6 +1865,10 @@
     if (c.nivelPlanta === "baixo") p.nivelPlanta = "baixo";
     if (c.arquitetura === false) p.arquitetura = false;
     if (c.agrupar === false) p.agrupar = false;
+    if (c.cotaFundo === false) p.cotaFundo = false;   /* F5: a CF nas caixas e pontas do esgoto da prancha de esgoto: padrão LIGADO */
+    if (c.etiquetasTela === false) p.etiquetasTela = false;   /* F5: a etiqueta posta na planta da tela vale na prancha: padrão LIGADO */
+    if (c.escalasTela && typeof c.escalasTela === "object" && !Array.isArray(c.escalasTela)) p.escalasTela = c.escalasTela;   /* { "<vista>": N }: a escala 1:N da vista da tela de cada etiqueta (padrão: a da vista) */
+    if (c.vistasPav && typeof c.vistasPav === "object" && !Array.isArray(c.vistasPav)) p.vistasPav = c.vistasPav;   /* { "<nome do pavimento>": ["d2p-..."] }: as vistas da tela de cada pavimento (sem isto: BimEdit.niveisAtuais pela cota) */
     if (c.mosaico === false) p.mosaico = false;
     if (c.contexto === "translucido") p.contexto = "translucido";   /* o padrão é "linhas": arquitetura e contexto só em arestas, sem preenchimento cinza */   /* ETAPA 2: isométricos pequenos em mosaico e plantas pouco ocupadas juntas (padrão LIGADO) */
     if (c.mostrarCalculo === false) p.mostrarCalculo = false;   /* o cálculo (pressões, UHC) no isométrico: padrão LIGADO */
@@ -2018,6 +2085,7 @@
       if (tb - ta < 1e-6) return;
       function em(f) { return { x: t.p1.x + dx * f, y: t.p1.y + (t.p2.y - t.p1.y) * f, z: t.p1.z + dz * f }; }
       var c1 = em(ta), c2 = em(tb);
+      if (Math.min(c1.y, c2.y) > yT + KI.tolPiso_m) return;   /* o trecho INTEIRO acima do corte do ambiente (o barrilete no forro) não é do cômodo: só o que cruza o corte sai interrompido */
       var q1 = { x: c1.x, y: Math.min(c1.y, yT), z: c1.z }, q2 = { x: c2.x, y: Math.min(c2.y, yT), z: c2.z }, cortado = c1.y > yT + KI.tolPiso_m || c2.y > yT + KI.tolPiso_m;
       var a = P(q1), bb = P(q2);
       itens.push({ tipo: "tubo", t: t, a: a, b: bb, q1: q1, q2: q2, ta: ta, tb: tb, cortado: cortado, de: (k && k.de > 0 ? k.de : +t.dn || 20) / 1000, d: (a.d + bb.d) / 2 });   // hid:ok mm → m
@@ -2074,13 +2142,16 @@
   /* O QUE EXISTE NO PROJETO (15/11/2026, auditoria do PDF real): legenda, títulos e detalhes típicos só falam do que a rede/o modelo TÊM (sem ventilação, caixa de
      gordura, redução, curva de transposição… quando não há). Preenchido em gerar() e zerado no fim; null = sem filtro (chamadas avulsas). */
   var EXISTE = null;
-  function existeDe(rede, modelo) {
-    var e = { sis: {}, cx: {}, pecas: {}, acess: {}, fam: {} };
+  function existeDe(rede, modelo, ix) {
+    var e = { sis: {}, cx: {}, pecas: {}, acess: {}, fam: {}, prum: {} };
     arr(rede && rede.trechos).forEach(function (t) { e.sis[t.sistema] = 1; });
     arr(rede && rede.conexoes).forEach(function (k) { e.cx[txt(k.tipo)] = 1; });
     arr(rede && rede.pecas).forEach(function (k) { e.pecas[txt(k.peca)] = 1; if (/^(cap|plugue|tampao)/.test(txt(k.peca))) e.cx.cap = 1; });
     arr(rede && rede.acessorios).forEach(function (a) { e.acess[txt(a.acessorio)] = 1; });
     arr(modelo && modelo.estado && modelo.estado.familias).forEach(function (f) { e.fam[txt(f.famId)] = 1; });
+    /* F5 da noite de 01/12/2026: os PREFIXOS de prumada que o projeto tem (AF, SR, AQ, TQ, TV, AP — js/hidprumadas.js, o mesmo nome da planta da tela); o tubo de queda do cálculo (ix.tq) conta como TQ */
+    try { var HPr = dep("HidPrumadas", "./hidprumadas.js"); if (HPr && HPr.nomear) HPr.nomear(modelo && modelo.estado, null, {}).lista.forEach(function (p) { e.prum[p.prefixo] = 1; }); } catch (eP) { /* sem o motor: só o que o cálculo traz */ }
+    if (ix && ix.tq && Object.keys(ix.tq).length) e.prum.TQ = 1;
     return e;
   }
   /* a linha da legenda existe no projeto? (chave = a de legendaItens) */
@@ -2097,6 +2168,7 @@
       case "cx:luva": return cx("luva", "uniao"); case "cx:reducao": return cx("reducao", "juncao_reducao", "te_reducao");
       case "cx:cap": return cx("cap"); case "cx:curva_transposicao": return cx("curva_transposicao");
       case "caixa": return Object.keys(e.pecas).length > 0;
+      case "balao": return Object.keys(e.prum).length > 0;
       default: return true;
     }
   }
@@ -3305,7 +3377,7 @@
       if (S0.gas) linhas.push(["linhaGAS", "Gás GLP (GAS) - cobre embutido, tubulação amarela"]);   /* F3: o padrão de apresentação não conhece o sistema gas */
       if (S0.incendio) linhas.push(["hidrante", "Hidrante / mangotinho"], ["extintor", "Extintor portátil"], ["cobertura", "Raio de cobertura do hidrante (alcance da mangueira)"], ["chuveiro", "Chuveiro automático (NBR 10897)"]);
       return filtraLeg(linhas.concat([["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"],
-            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:curva_transposicao", "Curva de transposição (" + K2.simbCx.sigla + ")"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", "Coluna de AF (AF-n) / sub-ramal (SR-n) / tubo de queda (TQ-n)"], ["cota", "Cota de comprimento (cm)"]]));
+            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:curva_transposicao", "Curva de transposição (" + K2.simbCx.sigla + ")"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (cm)"]]));
     }
     if (S0.agua_quente) extra.push(["linhaAQ", "Água quente (AQ)"]);
     if (S0.pluvial) extra.push(["linhaAP", "Águas pluviais (AP) - seta = sentido do escoamento"]);
@@ -3313,7 +3385,7 @@
     if (S0.gas) extra.push(["linhaGAS", "Gás GLP (GAS) - cobre embutido, tubulação amarela"]);
     if (S0.incendio) extra.push(["linhaIN", "Incêndio (IN) - tubulação vermelha"], ["hidrante", "Hidrante / mangotinho"], ["extintor", "Extintor portátil"], ["cobertura", "Raio de cobertura do hidrante (alcance da mangueira)"], ["chuveiro", "Chuveiro automático (NBR 10897)"]);
     return filtraLeg(extra.concat([["linhaAF", "Água fria (AF)"], ["linhaES", "Esgoto (ES) - seta = sentido do escoamento"], ["linhaVE", "Ventilação (VE)"], ["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"],
-            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", "Coluna de AF (AF-n) / sub-ramal (SR-n) / tubo de queda (TQ-n)"], ["cota", "Cota de comprimento (cm)"]]));
+            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (cm)"]]));
   }
   function filtraLeg(l) { return l.filter(function (q) { return legendaExiste(q[0]); }); }
   function simboloLeg(D, tipo, x, y) {
@@ -3420,8 +3492,25 @@
     if (pend.length) out.push({ titulo: "ITENS A CONFIRMAR", itens: pend, cor: K2.vermelho });
     return out;
   }
-  var CONVENCOES = ["AF água fria · AQ água quente · ES esgoto · VE ventilação · AP águas pluviais",
-    "AF-n coluna de água fria · TQ-n tubo de queda · CS caixa sifonada · CI caixa de inspeção · CG caixa de gordura",
+  /* NOMES DE PRUMADA (F5, 01/12/2026): a legenda e as convenções citam SÓ os prefixos que o projeto tem (o HidPrumadas gera AF-n coluna, SR-n sub-ramal, AQ-n, TQ-n, TV-n, AP-n) */
+  var NOMES_PRUM = [["AF", "AF-n coluna de água fria", "Coluna de AF (AF-n)"], ["SR", "SR-n sub-ramal de água fria", "sub-ramal (SR-n)"], ["AQ", "AQ-n coluna de água quente", "coluna de AQ (AQ-n)"],
+    ["TQ", "TQ-n tubo de queda", "tubo de queda (TQ-n)"], ["TV", "TV-n coluna de ventilação", "coluna de ventilação (TV-n)"], ["AP", "AP-n condutor de águas pluviais", "condutor pluvial (AP-n)"]];
+  function prefixosPrum() { var e = EXISTE; return NOMES_PRUM.filter(function (q) { return !e || e.prum[q[0]]; }); }
+  function textoBalao() {
+    var l = prefixosPrum().map(function (q) { return q[2]; });
+    if (!l.length) return "Coluna de AF (AF-n) / sub-ramal (SR-n) / tubo de queda (TQ-n)";
+    var s = l.join(" / "); return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  function convencoesDe() {
+    var e = EXISTE, sis = [["agua_fria", "AF água fria"], ["agua_quente", "AQ água quente"], ["esgoto", "ES esgoto"], ["ventilacao", "VE ventilação"], ["pluvial", "AP águas pluviais"]];
+    var l1 = sis.filter(function (q) { return !e || e.sis[q[0]]; }).map(function (q) { return q[1]; });
+    var out = [l1.length ? l1.join(" · ") : sis.map(function (q) { return q[1]; }).join(" · ")];
+    var pr = prefixosPrum().map(function (q) { return q[1]; });
+    if (pr.length) out.push(pr.join(" · "));
+    out.push("CS caixa sifonada · CI caixa de inspeção · CG caixa de gordura");
+    return out.concat(CONVENCOES_FIXAS);
+  }
+  var CONVENCOES_FIXAS = [
     "RG registro de gaveta · RP registro de pressão · RE registro de esfera · VR válvula de retenção · VD válvula de descarga",
     "ø diâmetro nominal (mm) · i declividade (%) · +0,60 altura do piso acabado (m)"];
   /* LEGENDA - PONTOS HIDRÁULICOS: as linhas (peça, sigla) SÓ das peças que existem no modelo; a sigla vem dos mesmos lugares dos rótulos da folha
@@ -3857,7 +3946,7 @@
     /* ETAPA 3: a foto do 3D é a parte cara da geração; com o cache da sessão (opcoes.cacheFotos) regerar só refaz a foto da vista cujo ajuste mudou */
     if (FOTO3D && opcoes.cacheFotos && typeof opcoes.cacheFotos === "object") { var foto1 = FOTO3D, cacheF = opcoes.cacheFotos; FOTO3D = function (o) { var kf = JSON.stringify(o); if (cacheF[kf]) return cacheF[kf]; var rf = foto1(o); if (rf && rf.ok) cacheF[kf] = rf; return rf; }; }
     var rede = B.rede(modelo.estado, modelo.avaliarFam), ix = H.indicesResultado(resultado), E = estilo();
-    EXISTE = existeDe(rede, modelo);
+    EXISTE = existeDe(rede, modelo, ix);
     var pavs = arr(opcoes.pavimentos).filter(function (p) { return p && isFinite(+p.cota); }).map(function (p) { return { nome: txt(p.nome), cota: +p.cota }; }).sort(function (a, b) { return a.cota - b.cota; });
     if (!pavs.length) { pavs = [{ nome: "PISO", cota: 0 }]; avisos.push("Pavimentos não informados: um pavimento único na cota 0 do modelo."); }
     pavs.forEach(function (p, i) { p.topo = i + 1 < pavs.length ? pavs[i + 1].cota : Infinity; p.base = i ? p.cota - K2.cortePiso : -Infinity; p.sup = i + 1 < pavs.length ? pavs[i + 1].cota - K2.cortePiso : Infinity; });
@@ -3869,6 +3958,7 @@
     var querInc = !arr(opcoes.sistemas).length || escolhidos.indexOf("incendio") >= 0, querTrat = !arr(opcoes.sistemas).length || escolhidos.indexOf("tratamento") >= 0;
     var CJ = cfg.conjuntos;
     var colunas = (function () { var tr = arr(rede.trechos).filter(function (t) { return t.sistema === "agua_fria"; }); return colunasPublicas(H, tr, opcoes); })();
+    nomesPrumadas(modelo, colunas, ix);
     var prefixo = txt(opcoes.prefixo).trim() ? cfg.prefixo : (txt(opcoes.codigo).trim() ? txt(opcoes.codigo).trim().toUpperCase() : cfg.prefixo);
     var codigo = txt(opcoes.codigo).trim() || prefixo, rev = cfg.revisao, data = txt(opcoes.data).trim() || hoje();
     var ambientes = arr(opcoes.ambientes).length ? opcoes.ambientes : ambientesAuto(modelo.estado, pavs), nomeAp = nomeAparelhoFn(modelo.estado);
@@ -4046,7 +4136,7 @@
     if (!defs.length) return { ok: false, folhas: [], avisos: avisos.concat(["Nenhum conjunto de folhas escolhido (ou nada a desenhar nos sistemas escolhidos)."]) };
     /* a coluna: legenda + convenções + notas + normas + pendências; o que não couber vai para a folha de NOTAS */
     var blocos = notasDe({ r: resultado, cfg: cfg }), qrTxt = portalDe(cfg);
-    blocos.splice(0, 0, { titulo: "CONVENÇÕES", itens: CONVENCOES.slice() });
+    blocos.splice(0, 0, { titulo: "CONVENÇÕES", itens: convencoesDe() });
     var linPts = linhasLegendaPontos(modelo, rede, nomeAp);
     if (linPts.length) blocos.splice(0, 0, { titulo: K2.legTab.titulo, tabela: linPts });
     var plano = planejarColuna(geo, blocos, resultado, !!qrTxt);
@@ -4177,10 +4267,13 @@
     pavs.forEach(function (p, i) { p.topo = i + 1 < pavs.length ? pavs[i + 1].cota : Infinity; p.base = i ? p.cota - K2.cortePiso : -Infinity; p.sup = i + 1 < pavs.length ? pavs[i + 1].cota - K2.cortePiso : Infinity; });
     var geo = P.geometria(formato || "A3", "paisagem", "RA");
     var colunas = colunasPublicas(H, arr(rede.trechos).filter(function (t) { return t.sistema === "agua_fria"; }), opcoes);
+    nomesPrumadas(modelo, colunas, ix);
     var ambientes = arr(opcoes.ambientes).length ? opcoes.ambientes : ambientesAuto(modelo.estado, pavs);
     return { cfg: cfg, rede: rede, ix: ix, pavs: pavs, geo: geo, colunas: colunas, ambientes: ambientes, nomeAp: nomeAparelhoFn(modelo.estado), avisos: avisos, prims: [], modelo: modelo, r: resultado, AP: A, E: estilo() };
   }
-  var _int = { paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
+  /* F5: as convenções e o texto do balão da legenda para um projeto (a rede e o modelo), sem gerar folha — o teste confere os nomes de prumada */
+  function convencoesTeste(rede, modelo, ix) { var a = EXISTE; EXISTE = existeDe(rede, modelo, ix || {}); try { return { convencoes: convencoesDe(), balao: textoBalao(), temBalao: legendaExiste("balao") }; } finally { EXISTE = a; } }
+  var _int = { convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
     bordasTubo: bordasTubo, obstaculosFormas: obstaculosFormas, deTubo: deTubo, listasArq: listasArq, fundoArquitetura: fundoArquitetura, trechosDoPav: trechosDoPav, poliCheio: poliCheio, br: br, larg: larg, n: n, dois: dois, esc: esc,
     CAMADA_SIS: CAMADA_SIS, NOME_SIS: NOME_SIS, NOME_SIS_Q: NOME_SIS_Q, ORD_SIS_P: ORD_SIS_P, notasDe: notasDe, legendaItens: legendaItens, simboloLeg: simboloLeg, nomeFamilia: nomeFamilia, rotuloPecaPlanta: rotuloPecaPlanta,
     paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };

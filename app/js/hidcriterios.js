@@ -340,6 +340,7 @@
       o.horiz = !o.vert && Math.abs(dy) <= G.inclHoriz * Lh + EPS;
       o.dir = Lh > EPS ? { x: (p2.x - p1.x) / Lh, z: (p2.z - p1.z) / Lh } : null;
       o.ap = t.ap != null ? String(t.ap) : null;
+      o.pi = t.partidoIni === true; o.pf = t.partidoFim === true;   /* divisão do tubo (js/hideditar.js): a ponta é a de um corte, não uma emenda */
       o.passantes = arr(t.passantes);   /* N23: os passantes que o traçado lançou (laje + ponto) */
       return o;
     }).filter(Boolean);
@@ -688,6 +689,7 @@
     Object.keys(nos).forEach(function (k) {
       var n = nos[k]; if (n.t.length !== 2) return;
       var a = n.t[0], b = n.t[1]; if (a.sistema !== b.sistema || a.dn !== b.dn || a.material !== b.material || marcado(n.p)) return;
+      if ((a.n1 === n ? a.pi : a.pf) && (b.n1 === n ? b.pi : b.pf)) return;   /* o tubo dividido sem luva (js/hideditar.js) não é emenda desnecessária */
       var ua = { x: (a.p2.x - a.p1.x) / a.L, y: a.dy / a.L, z: (a.p2.z - a.p1.z) / a.L }, ub = { x: (b.p2.x - b.p1.x) / b.L, y: b.dy / b.L, z: (b.p2.z - b.p1.z) / b.L };
       if (Math.abs(ua.x * ub.x + ua.y * ub.y + ua.z * ub.z) < 1 - EPS * 1000) return;   // hid:ok colinear (cos > 0,999)
       if (a.L + b.L > G.barra + EPS) return;   /* a luva da barra é emenda de verdade */
@@ -1061,18 +1063,20 @@
   function doEstado(estado, avaliarFam, extra) {
     extra = extra || {};
     var B = BI(), H = HR(), AF = dep("HidAF", "./hidaf.js"), inst = (estado && estado.instalacoes) || {};
-    var obst = H && H.obstaculosDoBim ? H.obstaculosDoBim(estado, avaliarFam) : {};
+    var obst = H && H.obstaculosDoBim ? H.obstaculosDoBim(estado, avaliarFam, extra.leve ? { leve: true } : null) : {};
     /* um HidRota sem os cômodos (versão anterior): o auditor lê os ambientes do estado ele mesmo */
     if (!arr(obst.ambientes).length) obst.ambientes = arr(estado && estado.ambientes).map(function (a) { var cl = a && a.calc; return cl && arr(cl.contorno).length >= 3 ? { id: a.id, nome: txt(a.nome) || String(a.id), contorno: cl.contorno, base: num(cl.base, 0), topo: num(cl.topo, INF) } : null; }).filter(Boolean);   // hid:ok polígono tem 3+ vértices
     var porFam = {}, ordem = [];
     if (B && typeof avaliarFam === "function") { try { B.conectoresDoEstado(estado, avaliarFam).forEach(function (k) { if (!porFam[k.famInst]) { porFam[k.famInst] = []; ordem.push(k.famInst); } porFam[k.famInst].push({ sistema: k.sistema, x: k.x, y: k.y, z: k.z }); }); } catch (e) {} }
     var famDe = {}; arr(estado && estado.familias).forEach(function (f) { famDe[f.id] = f; });
     var aparelhos = ordem.filter(function (id) { return !FAM_CAIXA[(famDe[id] || {}).famId]; }).map(function (id) { var f = famDe[id] || {}; return { id: String(id), famId: f.famId, aparelho: AF && AF.aparelhoDaFamilia ? AF.aparelhoDaFamilia(f.famId) : null, pontos: porFam[id] }; });
+    /* LEVE (aviso de conflito ao vivo, js/hidconflito.js): só o que as regras de pilar, viga e louça leem — obstáculos e pontos dos aparelhos. Sem rede, gás, corpos nem embutido. */
+    if (extra.leve) return { trechos: [], acessorios: [], pecas: [], caixas: [], aparelhos: aparelhos, obstaculos: obst, ambientes: [], escopo: null, parametros: extra.parametros || {}, piso: extra.piso, gas: null, corpos: [], aparentes: [] };
     var caixas = arr(estado && estado.familias).filter(function (f) { return FAM_CAIXA[f.famId]; }).map(function (f) { return { id: String(f.id), tipo: FAM_CAIXA[f.famId], x: f.x, y: f.y, z: f.z, r: 0 }; });
     /* hub = o cilindro de captura da peça (BimInst.normPeca: do topo até a saída; na caixa de inspeção, a profundidade da instância) */
     var pecas = arr(inst.pecas).map(function (k) { var Pk = B && B.PECAS ? B.PECAS[k.peca] : null; return { id: String(k.id), peca: k.peca, sistema: k.sistema, x: k.x, y: k.y, z: k.z, r: Pk ? num(Pk.r, 0) : 0, hub: k.hub || null }; });
     pecas.filter(function (k) { return k.peca === "caixa_inspecao"; }).forEach(function (k) { caixas.push({ id: k.id, tipo: "caixa_inspecao", x: k.x, y: k.y, z: k.z, r: k.r }); });
-    var trechos = arr(inst.trechos).map(function (t) { return { id: t.id, sistema: t.sistema, dn: t.dn, material: t.material, fluido: t.fluido, p1: t.p1, p2: t.p2, passantes: t.passantes, continua: t.continua }; });
+    var trechos = arr(inst.trechos).map(function (t) { return { id: t.id, sistema: t.sistema, dn: t.dn, material: t.material, fluido: t.fluido, p1: t.p1, p2: t.p2, passantes: t.passantes, continua: t.continua, partidoIni: t.partidoIni, partidoFim: t.partidoFim }; });
     var acessorios = arr(inst.acessorios).map(function (a) { return { id: a.id, acessorio: a.acessorio, sistema: a.sistema, trecho: a.trecho, centro: a.centro }; });
     /* FRENTE H6: o aparelho a gás pela NBR 13103 (js/hidgas.js), quando carregado */
     var HGs = dep("HidGas", "./hidgas.js"), gas = null;

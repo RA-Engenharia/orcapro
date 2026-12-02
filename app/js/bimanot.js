@@ -117,7 +117,12 @@
       parede: { rotulo: "Paredes", param: "ALL_MODEL_TYPE_MARK", forma: "losango" },
       ambiente: { rotulo: "Ambientes", param: "ROOM_NUMBER", ambiente: true },
       pilar: { rotulo: "Pilares estruturais", param: "ALL_MODEL_MARK", forma: "texto" },
-      viga: { rotulo: "Quadro estrutural", param: "ALL_MODEL_MARK", forma: "texto" }
+      viga: { rotulo: "Quadro estrutural", param: "ALL_MODEL_MARK", forma: "texto" },
+      /* ETIQUETA DE TUBO E DE PRUMADA (F4 da noite de 01/12/2026, js/hidetiquetas.js): a etiqueta presa ao id do trecho; o texto sai do padrão de apresentação
+         (sistema + DN; esgoto/pluvial com i=) — param "tubo:dn" (com "tubo:dnmat" leva o material) e "prumada:nome" (nome AF-1 + DN). Fora da ORDEM: o
+         "Identificar todos" segue como era; estas entram pelo clique do Identificar (TG) e pelo "Etiquetar a vista" da aba Hidrossanitário. */
+      tubo: { rotulo: "Tubos", param: "tubo:dn", forma: "texto", inst: true },
+      prumada: { rotulo: "Prumadas", param: "prumada:nome", forma: "texto", inst: true }
     };
     var ORDEM = ["porta", "janela", "parede", "ambiente", "pilar", "viga"];
     /* os parâmetros que o identificador pode mostrar (os ids do registro) */
@@ -152,6 +157,11 @@
       if (!o.alvos || typeof o.alvos !== "object" || Array.isArray(o.alvos)) return false;
       var ks = Object.keys(o.alvos);
       if (!ks.length || ks.length > MAX_ALVOS) return false;
+      /* cadeias (etiqueta de prumada): { <alvo>: [ids dos trechos da cadeia] } — a etiqueta segue a prumada se o trecho-alvo sumir */
+      if (o.cadeias != null) {
+        if (o.op !== "identificar" || typeof o.cadeias !== "object" || Array.isArray(o.cadeias)) return false;
+        if (!Object.keys(o.cadeias).every(function (k) { var l = o.cadeias[k]; return o.alvos[k] !== undefined && Array.isArray(l) && l.length <= 500 && l.every(function (s) { return typeof s === "string" && s.length > 0 && s.length <= 80; }); })) return false;
+      }
       return ks.every(function (k) {
         if (!k || k.length > 80) return false;
         var v = o.alvos[k];
@@ -178,6 +188,7 @@
         if (o.op === "desidentificar") { if (I[k]) { delete I[k]; O.splice(O.indexOf(k), 1); feitos++; } return; }
         var antes = I[k];
         I[k] = { id: k, vista: o.vista, alvo: String(alvo), param: o.alvos[alvo] };
+        if (o.cadeias && o.cadeias[alvo]) I[k].cadeia = o.cadeias[alvo].slice(); else if (antes && antes.cadeia) I[k].cadeia = antes.cadeia;
         if (antes) { if (antes.dx != null) I[k].dx = antes.dx; if (antes.dy != null) I[k].dy = antes.dy; if (antes.ch != null) I[k].ch = antes.ch; }
         if (O.indexOf(k) < 0) O.push(k);
         feitos++;
@@ -190,7 +201,8 @@
       var vivos = {};
       arr(out.caixas).forEach(function (c) { if (c) vivos[String(c.id)] = 1; });
       arr(out.familias).forEach(function (f) { if (f) vivos[String(f.id)] = 1; });
-      out.identificadores = ctx.ext.ordemIdents.map(function (k) { return ctx.ext.idents[k]; }).filter(function (x) { return x && vivos[x.alvo]; });
+      arr(out.instalacoes && out.instalacoes.trechos).forEach(function (t) { if (t) vivos[String(t.id)] = 1; });   /* etiqueta de tubo/prumada: some junto com o trecho */
+      out.identificadores = ctx.ext.ordemIdents.map(function (k) { return ctx.ext.idents[k]; }).filter(function (x) { return x && (vivos[x.alvo] || (x.cadeia && x.cadeia.some(function (c) { return vivos[c]; }))); });   /* etiqueta de prumada: vive enquanto a cadeia viver */
     }
     function registrar(BimEdit) {
       if (!BimEdit || typeof BimEdit.estender !== "function") return false;
@@ -245,8 +257,23 @@
       });
       return out;
     }
+    /* os tubos e as prumadas que a planta mostra (a mesma faixa de altura das instalações da planta, BimInst.planta) */
+    function HE() { return dep("HidEtiquetas", "./hidetiquetas.js"); }
+    function instNaPlanta(estado, plantaDef, todos) {
+      var H = HE(); if (!H || !estado || !estado.instalacoes || !arr(estado.instalacoes.trechos).length) return [];
+      var yn = num(plantaDef && plantaDef.nivel && plantaDef.nivel.y, 0), yc = yn + num(plantaDef && plantaDef.altura, 1.2), yt = yc + 3;
+      try { var P2 = global.Bim2D; if (P2 && P2.instTopo && plantaDef && plantaDef.nivel) yt = P2.instTopo(plantaDef); } catch (e) { yt = yc + 3; }
+      var al = H.alvosDaVista(estado, { yFundo: yn - Math.max(num(plantaDef && plantaDef.abaixo, 0.8), 0.8), yCorte: yc, yTopo: yt }, { compMin: todos ? 0 : undefined });
+      return al.tubos.concat(al.prumadas);
+    }
+    /* o texto de um identificador: o do REGISTRO (peça) ou o do motor de etiquetas (tubo/prumada) */
+    function textoIdent(estado, res, alvo, param) {
+      var H = HE(), t = H && H.ehParamInst(param) ? H.textoItem(estado, alvo, param) : null;
+      return t != null ? t : textoDe(res, alvo, param);
+    }
     /* onde a etiqueta fica (planta, m): k = metros por mm de papel */
-    function posicao(p, k) {
+    function posicao(p, k, texto) {
+      if (p.cat === "tubo" || p.cat === "prumada") { var H = HE(); if (H) return H.posicao(p, k, texto); }
       var nx = -p.uy, ny = p.ux;   /* normal à esquerda do eixo */
       if (p.cat === "pilar") return { x: p.x + p.r + 1.5 * k, y: p.y - p.r - 1.5 * k, ancora: "start" };
       var off = p.cat === "parede" ? p.meia + 6 * k : (p.cat === "viga" ? p.meia + 3.5 * k : p.meia + 4.5 * k);
@@ -266,13 +293,19 @@
     function planta(estado, res, plantaDef, estilo, deps, sels) {
       var k = num(estilo && estilo.escala, 50) / 1000, vista = plantaDef && plantaDef.id;
       var mapa = {}; pecasNaPlanta(estado, plantaDef, deps).forEach(function (p) { mapa[p.id] = p; });
+      if (arr(estado && estado.identificadores).some(function (x) { return x && /^(tubo|prumada):/.test(txt(x.param)); })) instNaPlanta(estado, plantaDef, true).forEach(function (p) { mapa[p.id] = p; });
       var itens = [];
       var raizP5 = (function () { try { var M = global.BimModeloVista; return M && M.raizAnotacao ? M.raizAnotacao(vista) : vista; } catch (e) { return vista; } })();
       arr(estado && estado.identificadores).forEach(function (ide) {
         if (ide.vista !== vista && ide.vista !== raizP5) return;
-        var p = mapa[ide.alvo]; if (!p) return;   /* a peça não aparece nesta planta */
-        var q = posicao(p, k), dx = num(ide.dx, 0), dy = num(ide.dy, 0);
-        var it = { id: ide.id, alvo: ide.alvo, cat: p.cat, param: ide.param, x: n4(q.x + dx), y: n4(q.y + dy), ancora: q.ancora, texto: textoDe(res, ide.alvo, ide.param), forma: (CATS[p.cat] || {}).forma || "texto" };
+        var p = mapa[ide.alvo];
+        /* etiqueta de prumada cujo trecho-alvo sumiu: a cadeia gravada leva à prumada de hoje (qualquer um dos ids vale) */
+        if (!p && ide.cadeia) { var H0 = HE(), r0 = H0 && H0.prumadaDaCadeia ? H0.prumadaDaCadeia(mapa, ide) : null; if (r0) p = r0; }
+        if (!p) return;   /* a peça não aparece nesta planta */
+        var instId = /^(tubo|prumada):/.test(txt(ide.param));
+        if (instId !== (p.cat === "tubo" || p.cat === "prumada")) return;   /* etiqueta de tubo só no tubo; as outras, na peça */
+        var texto = textoIdent(estado, res, p.id, ide.param), q = posicao(p, k, texto), dx = num(ide.dx, 0), dy = num(ide.dy, 0);
+        var it = { id: ide.id, alvo: ide.alvo, cat: p.cat, param: ide.param, x: n4(q.x + dx), y: n4(q.y + dy), ancora: q.ancora, texto: texto, forma: (CATS[p.cat] || {}).forma || "texto" };
         /* a linha de chamada vai do texto até o centro da peça */
         if (ide.ch) { it.ch = 1; it.px = n4(p.x); it.py = n4(p.y); }
         if (sels && sels[ide.id]) it.sel = 1;
@@ -302,10 +335,12 @@
       if (!n) return { ok: false, motivo: "Nada a identificar: as peças dessas categorias já têm identificador nesta planta (ou não aparecem nela).", n: 0, porCat: porCat };
       return { ok: true, op: { op: "identificar", vista: String(plantaDef.id), alvos: alvos }, n: n, porCat: porCat };
     }
-    function opIdentificarUm(plantaDef, id, cat, param) {
+    function opIdentificarUm(plantaDef, id, cat, param, cadeia) {
       if (!plantaDef || !VISTA_RE.test(String(plantaDef.id)) || !CATS[cat] || CATS[cat].ambiente) return { ok: false, motivo: "Peça sem identificador nesta vista." };
       var a = {}; a[String(id)] = PARAM_RE.test(txt(param)) ? param : CATS[cat].param;
-      return { ok: true, op: { op: "identificar", vista: String(plantaDef.id), alvos: a } };
+      var op = { op: "identificar", vista: String(plantaDef.id), alvos: a };
+      if (cat === "prumada" && Array.isArray(cadeia) && cadeia.length) { op.cadeias = {}; op.cadeias[String(id)] = cadeia.map(String); }   /* a etiqueta da prumada guarda a cadeia */
+      return { ok: true, op: op };
     }
     /* A1: ajusta a etiqueta (desloca / liga a chamada): mapa {<peça>: {dx, dy, ch}} — várias de uma vez */
     function opAjustarEtiquetas(plantaDef, mapa) {
@@ -339,11 +374,11 @@
       var melhor = null, dm = Infinity;
       arr(pecas).forEach(function (p) {
         var d;
-        if ((p.cat === "parede" || p.cat === "viga") && p.L > 0) {
+        if ((p.cat === "parede" || p.cat === "viga" || p.cat === "tubo") && p.L > 0) {
           var t = (x - p.x) * p.ux + (y - p.y) * p.uy; t = Math.max(-p.L / 2, Math.min(p.L / 2, t));
           var qx = p.x + p.ux * t, qy = p.y + p.uy * t;
           d = Math.sqrt(Math.pow(x - qx, 2) + Math.pow(y - qy, 2)) - p.meia;
-        } else if (p.cat === "pilar") d = Math.sqrt(Math.pow(x - p.x, 2) + Math.pow(y - p.y, 2)) - p.r;
+        } else if (p.cat === "pilar" || p.cat === "prumada") d = Math.sqrt(Math.pow(x - p.x, 2) + Math.pow(y - p.y, 2)) - p.r;
         else {
           /* porta/janela: fora do VÃO ao longo da parede + fora da espessura */
           var al = (x - p.x) * p.ux + (y - p.y) * p.uy, pe = Math.abs((x - p.x) * (-p.uy) + (y - p.y) * p.ux);
@@ -352,6 +387,7 @@
         /* porta e janela ganham da parede onde estão (estão "em cima" dela): sem a folga, o clique
            dentro do vão caía na parede, que está mais perto do eixo */
         if (p.cat === "porta" || p.cat === "janela") d -= 0.1;
+        if (p.cat === "tubo" || p.cat === "prumada") d -= 0.05;   /* o tubo embutido na parede: o clique no eixo dele é do tubo */
         if (d < dm) { dm = d; melhor = p; }
       });
       return melhor && dm <= raio ? melhor : null;
@@ -445,7 +481,7 @@
              ponto de uma parede nova, e o clique na etiqueta não selecionava (achado pela e2e-bim-p5) */
           try { var pa = global.BIM && global.BIM.planta2d ? global.BIM.planta2d() : null; if (pa && pa.desarmar) pa.desarmar(); } catch (eD) {}
           var d = this._plantaAtiva(true);
-          status(d ? "Identificar por categoria: clique numa porta, janela, parede, pilar ou viga da " + d.nome + ". Esc encerra." : "Identificar por categoria: abra uma planta (Vista › Planta baixa) e clique na peça.");
+          status(d ? "Identificar por categoria: clique numa porta, janela, parede, pilar, viga, tubo ou prumada da " + d.nome + ". Esc encerra." : "Identificar por categoria: abra uma planta (Vista › Planta baixa) e clique na peça.");
           if (!this._tecla && typeof document !== "undefined") {
             this._tecla = function (ev) { if (ev.key === "Escape" && self._ferr) self.armar(false); };
             document.addEventListener("keydown", this._tecla, true);
@@ -472,12 +508,12 @@
         if (!p) return true;
         var P = global.Bim2D, d = P ? P.def(id) : null, st = this._estado(); if (!d || !st) return true;
         var r = this._res(), k = num(P.estilo(id).escala, 50) / 1000;
-        var pc = maisProxima(pecasNaPlanta(st, d, r.deps), p[0], p[1], Math.max(0.25, 4 * k));
-        if (!pc) { status("Nenhuma porta, janela, parede, pilar ou viga perto do clique."); return true; }
+        var pc = maisProxima(pecasNaPlanta(st, d, r.deps).concat(instNaPlanta(st, d, true)), p[0], p[1], Math.max(0.25, 4 * k));
+        if (!pc) { status("Nenhuma porta, janela, parede, pilar, viga, tubo ou prumada perto do clique."); return true; }
         var ja = arr(st.identificadores).some(function (x) { return x.vista === d.id && x.alvo === pc.id; });
         if (ja) { status("Esta peça já tem identificador nesta planta."); return true; }
-        var o = opIdentificarUm(d, pc.id, pc.cat, CATS[pc.cat].param);
-        if (o.ok && this._op(o.op)) status((CATS[pc.cat].rotulo.replace(/s$/, "") + " identificada: " + textoDe(this._res().res, pc.id, o.op.alvos[pc.id]) + ". Clique em outra peça, ou Esc."));
+        var o = opIdentificarUm(d, pc.id, pc.cat, CATS[pc.cat].param, pc.cat === "prumada" && pc.p ? pc.p.ids : null);
+        if (o.ok && this._op(o.op)) status((CATS[pc.cat].rotulo.replace(/s$/, "") + " identificada: " + textoIdent(this._estado(), this._res().res, pc.id, o.op.alvos[pc.id]) + ". Clique em outra peça, ou Esc."));
         return true;
       },
       selecionar: function (alvo) {
@@ -548,7 +584,8 @@
       rotuloParam: rotuloParam, opcoesParam: opcoesParam,
       pecasNaPlanta: pecasNaPlanta, posicao: posicao, textoDe: textoDe, planta: planta,
       naoIdentificados: naoIdentificados, opIdentificarTodos: opIdentificarTodos, opIdentificarUm: opIdentificarUm, opRemover: opRemover, opAjustarEtiquetas: opAjustarEtiquetas, opRemoverAlvos: opRemoverAlvos,
-      maisProxima: maisProxima, svgIdentificadores: svgIdentificadores
+      maisProxima: maisProxima, svgIdentificadores: svgIdentificadores,
+      instNaPlanta: instNaPlanta, textoIdent: textoIdent
     };
     /* a tela da parte 1 (AN.P5UI) e a inscrição na raiz */
     AN.P5UI = tela;

@@ -193,30 +193,11 @@
   }
 
   /* ------------------------------------------------------------ colunas de AF (vertical encadeado) */
+  /* F4 da noite de 01/12/2026: a regra (cadeia vertical, coluna AF-n x sub-ramal SR-n) mora no js/hidprumadas.js — o NOME da prumada é um só em todo o sistema
+     (planta da tela, isométrico, esquema vertical, prancha). O resultado é o mesmo de sempre. */
   function colunasAF(trechosAF, minimo) {
-    /* cadeias de trechos verticais que se tocam; só vale cadeia com comprimento total ≥ mínimo */
-    var vert = trechosAF.filter(function (t) { return t.vertical; });
-    var U = new Uniao(vert.length);
-    for (var i = 0; i < vert.length; i++) for (var j = i + 1; j < vert.length; j++) {
-      var a = vert[i], b = vert[j];
-      if (Math.abs(a.p1.x - b.p1.x) < K.tolNo_m && Math.abs(a.p1.z - b.p1.z) < K.tolNo_m) U.u(i, j);
-    }
-    var cad = {}, ordem = [];
-    vert.forEach(function (t, i) { var r = U.f(i); if (!cad[r]) { cad[r] = { ids: [], x: t.p1.x, z: t.p1.z, ymin: Infinity, ymax: -Infinity, L: 0 }; ordem.push(r); } var c = cad[r]; c.ids.push(t.id); c.L += Math.abs(t.p2.y - t.p1.y); c.ymin = Math.min(c.ymin, t.p1.y, t.p2.y); c.ymax = Math.max(c.ymax, t.p1.y, t.p2.y); });
-    var lista = ordem.map(function (r) { return cad[r]; }).filter(function (c) { return c.L >= minimo - K.eps; });
-    lista.sort(function (a, b) { return a.x - b.x || a.z - b.z; });
-    var out = {}, nC = 0, nS = 0, yTopo = -Infinity;
-    trechosAF.forEach(function (t) { yTopo = Math.max(yTopo, t.p1.y, t.p2.y); });
-    /* 15/11/2026 (auditoria do PDF real): "AF-n" = COLUNA só se a cadeia vertical PARTE do barrilete/caixa (ou do nível mais alto da rede de AF) e desce ≥ 1,5 m;
-       o resto (descida de um ramal horizontal até o ponto) é SUB-RAMAL "SR-n" */
-    function ehColuna(c) {
-      if (c.L < K.colunaRealMin_m - K.eps) return false;
-      if (c.ids.some(function (id) { return /^bar-/.test(String(id)); })) return true;
-      var doBar = trechosAF.some(function (t) { return /^bar-/.test(String(t.id)) && !t.vertical && [t.p1, t.p2].some(function (p) { return Math.abs(p.x - c.x) < K.tolNo_m && Math.abs(p.z - c.z) < K.tolNo_m && Math.abs(p.y - c.ymax) < 0.05; }); });
-      return doBar || c.ymax >= yTopo - 0.05;
-    }
-    lista.forEach(function (c) { c.coluna = ehColuna(c); c.nome = c.coluna ? "AF-" + (++nC) : "SR-" + (++nS); c.ids.forEach(function (id) { out[id] = c; }); });
-    return out;
+    var HP = dep("HidPrumadas", "./hidprumadas.js");
+    return HP.colunasAF(trechosAF, minimo, K);
   }
 
   /* ------------------------------------------------------------ gerar */
@@ -231,6 +212,7 @@
     if (!pavs.length) { pavs = [{ nome: "piso", cota: 0 }]; avisos.push("Pavimentos não informados: a altura dos pontos é medida a partir da cota 0 do modelo."); }
     var trechosTodos = arr(rede.trechos);
     var colunas = colunasAF(trechosTodos.filter(function (t) { return t.sistema === "agua_fria"; }), num(opcoes.colunaMinima_m, K.colunaMin_m));
+    try { var HPn = dep("HidPrumadas", "./hidprumadas.js"); if (HPn && HPn.aplicarNomes) HPn.aplicarNomes(modelo.estado, colunas, ix); } catch (eN) { /* sem o nome do usuário: os automáticos */ }
     var desenhos = [];
     sistemas.forEach(function (sis) {
       var trs = trechosTodos.filter(function (t) { return t.sistema === sis || (sis === "esgoto" && t.sistema === "ventilacao"); });
@@ -297,6 +279,25 @@
   function afastar(pendentes, S, L, T, seg, avisos) {
   var ocupados = [];   /* caixas de texto já postas */
   var obstaculos = S.map(function (s) { return s.box; });
+  var semLugar = [], perdidos = [];   /* os avisos saem UM por folha (agregados), não um por rótulo */
+  /* o candidato com MENOS sobreposição (a contagem inteira de choques): só roda quando nenhum lugar livre existe */
+  function menosSobreposto(it, hw, hh, dIni) {
+    var best = null;
+    for (var ring = 0; ring < K.aneis; ring++) {
+      var d = dIni + ring * K.dPasso;
+      for (var ai = 0; ai < it.anchors.length; ai++) {
+        var an = it.anchors[ai];
+        for (var di = 0; di < dirs.length; di++) {
+          var u = dirs[di], cx = an[0] + u[0] * (hw + d), cy = an[1] + u[1] * (hh + d), box = [cx - hw, cy - hh, cx + hw, cy + hh], nOc = 0, j;
+          for (j = 0; j < ocupados.length; j++) if (cruza(box, ocupados[j], K.folga)) nOc++;
+          for (j = 0; j < obstaculos.length; j++) if (cruza(box, obstaculos[j], K.folga / 2)) nOc++;
+          var fb = nOc * 1000 + ring * K.pAnel + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist;
+          if (!best || fb < best.custo) best = { custo: fb, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: false, d: d };
+        }
+      }
+    }
+    return best;
+  }
   pendentes.sort(function (a, b) { return a.prio - b.prio || (b.comprimento || 0) - (a.comprimento || 0); });
   var dirs = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1]];
   pendentes.forEach(function (it) {
@@ -309,6 +310,7 @@
         var an = it.anchors[ai];
         for (var di = 0; di < dirs.length; di++) {
           var u = dirs[di], cx = an[0] + u[0] * (hw + d), cy = an[1] + u[1] * (hh + d), box = [cx - hw, cy - hh, cx + hw, cy + hh];
+          /* a colisão PARA NO 1º CHOQUE (revisão de 01/12/2026: contar todas as colisões de cada candidato deixou as pranchas lentas; a contagem só importa quando nenhum lugar é livre) */
           var ocupado = false, j;
           for (j = 0; j < ocupados.length && !ocupado; j++) if (cruza(box, ocupados[j], K.folga)) ocupado = true;
           for (j = 0; j < obstaculos.length && !ocupado; j++) if (cruza(box, obstaculos[j], K.folga / 2)) ocupado = true;
@@ -321,7 +323,9 @@
         }
       }
     }
-    if (!melhor) { avisos.push("Rótulo \"" + it.s + "\" (" + it.trecho + ") sem lugar livre."); return; }
+    /* F5 (01/12/2026): sem lugar livre em nenhum anel o rótulo NÃO some: fica no candidato com MENOS sobreposição (depois o mais perto do tubo). Só aqui se conta. */
+    if (!melhor) { melhor = menosSobreposto(it, hw, hh, dIni); if (melhor) semLugar.push("\"" + it.s + "\" (" + it.trecho + ")"); }
+    if (!melhor) { perdidos.push("\"" + it.s + "\" (" + it.trecho + ")"); return; }
     ocupados.push(melhor.box); obstaculos.push(melhor.box);
     var tx = melhor.cx, tyb = melhor.box[1] + (it.balao ? (melhor.box[3] - melhor.box[1]) / 2 - it.h * K.caixaAlt / 2 : 0) + it.h * K.base;
     if (it.rBox > 0 && !it.balao) tyb = melhor.cy + 0.37 * it.h;   /* texto centrado no círculo (o desenho do círculo usa y - 0,37 h) */
@@ -337,6 +341,9 @@
       L.push({ x1: melhor.an[0], y1: melhor.an[1], x2: ex, y2: ey, camada: "HID-COTA", tipo: "chamada", rot: it.tipo, trecho: it.trecho, pena: K.penas.chamada });
     }
   });
+  var lista = function (l) { return l.slice(0, 5).join(", ") + (l.length > 5 ? " e mais " + (l.length - 5) : ""); };   // hid:ok até 5 nomes no aviso
+  if (semLugar.length) avisos.push(semLugar.length + (semLugar.length === 1 ? " rótulo ficou" : " rótulos ficaram") + " sem lugar livre (no melhor lugar possível): " + lista(semLugar) + ".");
+  if (perdidos.length) avisos.push(perdidos.length + (perdidos.length === 1 ? " rótulo ficou" : " rótulos ficaram") + " sem lugar livre e de fora do desenho: " + lista(perdidos) + ".");
   }
 
   /* 13/11/2026: a COLUNA DE VENTILAÇÃO em vários pedaços (tubo + "terminal" até +3,50 m) não era interrompida — a quebra

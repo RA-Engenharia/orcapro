@@ -1330,6 +1330,7 @@
     },
     alternarOpcao: function () {
       var P = U._plano; if (!P || !P.ok) return false;
+      if (typeof P.alternar === "function") return P.alternar();   /* a prévia do EDITAR TUBO (js/hideditarui.js) troca a própria opção */
       /* modo rápido: só a 1ª opção foi calculada — a primeira vez que o Tab é apertado calcula todas as estratégias (sob demanda) */
       if (P.rapido && P.opcoes < 2) {
         status("Traçar automaticamente: calculando as alternativas…");

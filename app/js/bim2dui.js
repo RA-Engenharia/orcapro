@@ -113,6 +113,23 @@
       var BT = global.BimTelhado;
       return !(BT && BT.caimentoAuto && BT.caimentoAuto(d.nome + " " + (d.nivel && d.nivel.nome), null));
     },
+    /* HIDRO (F4 da noite de 01/12/2026, js/hidetiquetas.js): a SETA DE ESCOAMENTO (esgoto e pluvial) e a COTA DE FUNDO (CF) na planta da tela — ficam no estilo da vista,
+       como "Mostrar marca de esquadrias": a seta liga sozinha (a prancha já a tem), a CF só quando a pessoa pede */
+    _setaLigada: function (d) { var est = this.estilo(d.id); return typeof est.setaEscoamento === "boolean" ? est.setaEscoamento : true; },
+    _cotaFundoLigada: function (d) { var est = this.estilo(d.id); return typeof est.cotaFundo === "boolean" ? est.cotaFundo : false; },
+    /* o que a planta de instalações recebe a mais: o rótulo automático some do tubo que tem etiqueta posta NESTA vista (não duplica), a seta e a CF */
+    _opcInst: function (d, estado) {
+      var o = {}, HE = global.HidEtiquetas;
+      try {
+        if (HE && estado && estado.identificadores && estado.identificadores.length) {
+          var MV = global.BimModeloVista, raiz = MV && MV.raizAnotacao ? MV.raizAnotacao(d.id) : d.id, m = HE.etiquetados(estado, d.id, raiz);
+          if (Object.keys(m).length) o.semRotulo = m;
+        }
+        if (this._setaLigada(d)) o.setas = { k: (this.estilo(d.id).escala || 50) / 1000 };
+        if (this._cotaFundoLigada(d)) o.cotaFundo = { piso: d.nivel.y };
+      } catch (e) { /* planta de sempre */ }
+      return o;
+    },
     _acimaVale: function (d) { return !!(d && d.tipo === "planta" && d.p6 !== "forro" && d.p6base !== "forro"); },
     /* o topo da faixa acima do corte em cota de MUNDO (null = desligado) */
     acimaTopo: function (d, yCorte) {
@@ -371,8 +388,8 @@
               /* faixa das instalações: até 0,80 m ABAIXO do nível (o esgoto e o pluvial
                  correm sob o piso e são desenhados na planta do pavimento, como no
                  projeto hidrossanitário) e, acima do corte (forro/laje: tracejado), até o nível de cima — instTopo */
-              out.inst = I5.planta(e5.estado, { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: (I5.redeDesenho && b5.familiaVersao) ? I5.redeDesenho(e5.estado, b5.familiaAvaliar, b5.familiaVersao()) : I5.rede(e5.estado, b5.familiaAvaliar),
-                legenda: !!(global.BimInstUI && global.BimInstUI.legendaLigada && global.BimInstUI.legendaLigada()) });   /* P12: legenda de tubulação (ligável) */
+              out.inst = I5.planta(e5.estado, Object.assign(this._opcInst(d, e5.estado), { yFundo: d.nivel.y - Math.max(d.abaixo, 0.8), yCorte: d.nivel.y + d.altura, yTopo: this.instTopo(d), rede: (I5.redeDesenho && b5.familiaVersao) ? I5.redeDesenho(e5.estado, b5.familiaAvaliar, b5.familiaVersao()) : I5.rede(e5.estado, b5.familiaAvaliar),
+                legenda: !!(global.BimInstUI && global.BimInstUI.legendaLigada && global.BimInstUI.legendaLigada()) }));   /* P12: legenda de tubulação (ligável) */
             /* DISCIPLINA QUE SOME (29/11/2026, pedido do Rogério): na vista Hidráulica o traço do eletroduto, a caixa elétrica, o "S a" do interruptor e o
                "C14·a" do circuito (js/biminst.js planta, `sistema` "eletrica") SAEM daqui — antes dos rótulos serem arrumados, para não sobrar rótulo solto */
             try {
@@ -381,6 +398,7 @@
                 var fica5 = function (l) { return !l || l.legenda || !ocS(l.sistema); }, i5 = {};
                 Object.keys(out.inst).forEach(function (k) { i5[k] = out.inst[k]; });
                 i5.linhas = (out.inst.linhas || []).filter(fica5); i5.simbolos = (out.inst.simbolos || []).filter(fica5); i5.textos = (out.inst.textos || []).filter(fica5);
+                if (out.inst.setas) i5.setas = out.inst.setas.filter(fica5);   /* a seta de escoamento segue a disciplina da vista */
                 out.inst = i5;
               }
             } catch (eOc) { /* sem filtro: a camada de sempre */ }
@@ -1028,8 +1046,8 @@
     cancelarTraco: function (calado) {
       if (!this._pick) return;
       var c = this._cache[this._pick.id]; if (c && c.el) { c.el.removeAttribute("data-d2-pick"); var g = c.el.querySelector(".d2-pick"); if (g) g.parentNode.removeChild(g); }
-      var eraCad = this._pick.modo === "cad";
-      this._pick = null; if (!calado) status(eraCad ? "Alinhamento cancelado." : "Corte cancelado.");
+      var eraCad = this._pick.modo === "cad", eraLinhas = this._pick.modo === "linhas";
+      this._pick = null; if (!calado) status(eraLinhas ? "Escolha de linhas do desenho cancelada." : (eraCad ? "Alinhamento cancelado." : "Corte cancelado."));
     },
     _travar: function (a, p, livre) {
       if (livre) return p;
@@ -1044,6 +1062,7 @@
       g.setAttribute("x1", a[0]); g.setAttribute("y1", a[1]); g.setAttribute("x2", q[0]); g.setAttribute("y2", q[1]);
     },
     _clicarPick: function (id, ev) {
+      if (this._pick.modo === "linhas") { var pL = this._ptSvg(id, ev); if (pL && typeof this._pick.cb === "function") this._pick.cb({ x: pL[0], y: pL[1] }, ev); return; }   /* F6 (js/hidcadtuboui.js): o clique numa linha do desenho CAD escolhe a polilinha */
       if (this._pick.modo === "cad") { this._clicarPickCad(id, ev); return; }
       var p = this._ptSvg(id, ev); if (!p) return;
       var pk = this._pick;
@@ -1195,6 +1214,20 @@
       }
       return true;
     },
+    /* ESCOLHER LINHAS DO DESENHO CAD (F6, js/hidcadtuboui.js — tubos pelas linhas do DWG): cada clique na planta chama cb({ x, y }, ev) com o ponto em
+       coordenadas da planta; Esc cancela. Quem chama decide o que o clique escolhe e quando termina (cancelarTraco). */
+    escolherLinhasCad: function (idPlanta, cb) {
+      var c = this._cache[idPlanta]; if (!c || !c.el) return false;
+      if (this._pick) this.cancelarTraco(true);
+      this._pick = { id: idPlanta, pts: [], modo: "linhas", cb: cb };
+      c.el.setAttribute("data-d2-pick", "1");
+      var self = this;
+      if (!this._escPick) {
+        this._escPick = function (ev) { if (ev.key === "Escape" && self._pick) { self.cancelarTraco(); ev.stopPropagation(); } };
+        document.addEventListener("keydown", this._escPick, true);
+      }
+      return true;
+    },
     /* a ponta de linha do vínculo mais próxima de p (planta), até `raio` m; senão o próprio p */
     _cadPonta: function (nivelId, lid, p, raio) {
       var melhor = null, dm = raio * raio;
@@ -1295,6 +1328,8 @@
           { id: "padraodet", rotulo: "Padrão da empresa", tipo: "botao", rotuloBotao: "Aplicar Padrão de detalhamento", fn: function () { self.aplicarPadraoDet(id); } }
         ].concat(d.tipo === "planta" ? [{ id: "marcasCorte", rotulo: "Marcas de corte", tipo: "sim-nao", valor: e.marcasCorte },
                                        { id: "marcaEsquadrias", rotulo: "Mostrar marca de esquadrias", tipo: "sim-nao", valor: this._marcaEsqLigada(d) },
+                                       { id: "setaEscoamento", rotulo: "Mostrar seta de escoamento (esgoto e pluvial)", tipo: "sim-nao", valor: this._setaLigada(d) },
+                                       { id: "cotaFundo", rotulo: "Mostrar cota de fundo do esgoto (CF)", tipo: "sim-nao", valor: this._cotaFundoLigada(d) },
                                        { id: "caimentoTelha", rotulo: "Mostrar caimento e telha", tipo: "sim-nao", valor: typeof e.caimentoTelha === "boolean" ? e.caimentoTelha : !!(global.BimTelhado && global.BimTelhado.caimentoAuto && global.BimTelhado.caimentoAuto(d.nome + " " + (d.nivel && d.nivel.nome), null)) }]
                                      : [{ id: "niveis", rotulo: "Níveis", tipo: "sim-nao", valor: e.niveis }]) },
         { nome: "Cotas", params: [
@@ -1439,7 +1474,9 @@
       if (pid === "marcaEsquadrias") est.marcaEsquadrias = valor === true || valor === "true" || valor === 1 || valor === "1";   /* a marca vem do modelo: refaz a extração */
       if (pid === "caimentoTelha") est.caimentoTelha = valor === true || valor === "true" || valor === 1 || valor === "1";   /* a seta vem do modelo: refaz a extração */
       e.estilos[id] = D2().normEstilo(est);
-      this._gravar(); this.redesenhar(id, pid === "caimentoTelha" || pid === "marcaEsquadrias");
+      if (pid === "setaEscoamento" || pid === "cotaFundo") est[pid] = valor === true || valor === "true" || valor === 1 || valor === "1";   /* vem do modelo de instalações: refaz a extração */
+      e.estilos[id] = D2().normEstilo(est);
+      this._gravar(); this.redesenhar(id, pid === "caimentoTelha" || pid === "marcaEsquadrias" || pid === "setaEscoamento" || pid === "cotaFundo");
     },
     /* NÍVEIS ocultos por vista (estilo.niveisOcultos, chave "nome|cota"): gravado no projeto com o estilo da vista */
     _nivelVisivel: function (id, chave, visivel) {

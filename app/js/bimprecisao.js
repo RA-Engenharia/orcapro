@@ -648,7 +648,16 @@
       var hx = (el.x1 - el.x0) / 2, hz = (el.z1 - el.z0) / 2, nhx = cg * hx + sg * hz, nhz = sg * hx + cg * hz;
       o.x0 = r4(mid.x - nhx); o.x1 = r4(mid.x + nhx); o.z0 = r4(mid.z - nhz); o.z1 = r4(mid.z + nhz);
       if (sg > 0.7071 && (el.eixo === "x" || el.eixo === "z")) o.eixo = el.eixo === "x" ? "z" : "x";
-    } else if (k === "familia") { q = rp(ponto(P(el.x, el.z), T)); o.x = q.x; o.z = q.z; o.rotY = r4(angulo(num(el.rotY, 0), T)); }
+    } else if (k === "familia") {
+      q = rp(ponto(P(el.x, el.z), T)); o.x = q.x; o.z = q.z; o.rotY = r4(angulo(num(el.rotY, 0), T));
+      /* ESPELHO DA FAMÍLIA (01/12/2026, noite do Hidro): a frente da família é o eixo Z local (eixoV: a louça fica de costas
+         para a parede e de frente para +Z). 2φ − r reflete o eixo X local, mas deixa a FRENTE virada para o lado errado (a louça
+         espelhada ficava de frente para a parede). Uma rotação não reproduz um espelho; para peça simétrica de lado (louça,
+         porta, móvel) o giro certo é 2φ − r + π: a frente reflete certo e o eixo X só troca de sentido. */
+      /* SÓ no espelho gravado a partir de 02/12/2026 (T.v ≥ 2): o espelho é uma op que guarda só o eixo e é refeito ao reabrir —
+         sem a marca, um projeto antigo com louça espelhada giraria 180° ao abrir e soltaria os tubos (revisão adversarial). */
+      if (T.tipo === "espelhar" && num(T.v, 1) >= 2) o.rotY = r4(normAng(angulo(num(el.rotY, 0), T) + Math.PI));
+    }
     else if (k === "cota") {
       var a = rp(ponto(P(el.a.x, el.a.z), T)), b = rp(ponto(P(el.b.x, el.b.z), T));
       o.a.x = a.x; o.a.z = a.z; o.b.x = b.x; o.b.z = b.z;
@@ -780,6 +789,7 @@
     /* P4: peça fixada não anda (a cópia pode) */
     if (!copia && lista.some(function (id) { var e = acharNoEstado(estado, id); return !!(e && e.fixo); })) return { erro: "Elemento fixado: use Desafixar antes (a peça fixada não anda nem sai)." };
     var op = { op: "transformar", ids: lista, T: clone(T), copia: !!copia };
+    if (op.T && op.T.tipo === "espelhar" && op.T.v == null) op.T.v = 2;   /* espelho da família com a frente certa (ver transformarEl) */
     if (copia) { if (typeof novoId !== "function") return { erro: "Sem gerador de id." }; op.novos = mapaNovos(estado, lista, novoId); }
     return { op: op };
   }
@@ -812,6 +822,55 @@
     for (var k = 1; k < o.n; k++) op.novos.push(mapaNovos(estado, lista, novoId));
     return { op: op };
   }
+  /* ------------------------------------------- COM AS INSTALAÇÕES (F2 da noite de 01/12/2026, js/hidtransformar.js)
+     O tubo, a peça e o registro modelados à mão (js/biminst.js) andam, giram, espelham e se copiam junto com a seleção. O motor é o
+     HidTransformar (puro); aqui só a costura. ex = { inst: [ids de instalação selecionados], avaliarFam, dy }. Sem `ex` (ou sem o motor) tudo
+     sai igual ao de antes. O resultado traz `principal` (a op de sempre, ou null se só há instalação), `extra` (as ops das instalações), `op`
+     (as duas num LOTE só: um Ctrl+Z) e `avisos`. */
+  function HT() {
+    if (global.HidTransformar) return global.HidTransformar;
+    if (typeof require === "function") { try { return require("./hidtransformar.js"); } catch (e) {} }
+    return null;
+  }
+  function idLote() { return "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  /* a op principal (ou o lote dela) + as extras = UM lote */
+  function juntarOps(op, extra, pedido) {
+    var ops = [];
+    if (op) { if (op.op === "lote" && Array.isArray(op.ops)) ops = op.ops.slice(); else ops = [op]; }
+    ops = ops.concat(extra || []);
+    if (ops.length === 1) return ops[0];
+    return { op: "lote", id: (op && op.op === "lote" && op.id) || idLote(), origem: "modificar", pedido: pedido || (op && op.pedido) || "Transformar com as instalações", ops: ops };
+  }
+  function opTransformarInst(estado, ids, T, copia, novoId, ex) {
+    if (T && T.tipo === "espelhar" && T.v == null) { T = clone(T); T.v = 2; }   /* o mesmo espelho da op gravada (opTransformar) na conferência das instalações */
+    var H = HT(), rI = null;
+    if (ex && ex.inst && ex.inst.length && H) {
+      rI = H.opsTransformar(estado, ex.inst.concat(ids || []), T, copia ? "copiar" : "mover", { avaliarFam: ex.avaliarFam, dy: ex.dy, ops: ex.ops });
+      if (!rI.ok) return { erro: rI.erro || rI.motivo };
+    }
+    var soInst = !!(rI && rI.ops.length && !(ids && ids.length));
+    var r = soInst ? (validaT(T) ? { op: null } : { erro: "Transformação inválida." }) : opTransformar(estado, ids, T, copia, novoId);
+    if (r.erro) return r;
+    if (!rI || !rI.ops.length) { if (rI && rI.avisos.length) r.avisos = rI.avisos; return r; }
+    return { op: juntarOps(r.op, rI.ops, "Transformar com as instalações"), principal: r.op, extra: rI.ops, avisos: rI.avisos, inst: rI };
+  }
+  function opMatrizInst(estado, ids, cfg, novoId, ex) {
+    var H = HT(), rI = null;
+    if (ex && ex.inst && ex.inst.length && H) {
+      var o = { tipo: cfg && cfg.tipo, n: num(cfg && cfg.n, 0), dx: num(cfg && cfg.dx, 0), dz: num(cfg && cfg.dz, 0), cx: num(cfg && cfg.cx, 0), cz: num(cfg && cfg.cz, 0), graus: num(cfg && cfg.graus, 360) };
+      if (!validaMatriz(o)) return { erro: "Matriz precisa de 2 a 200 itens e de um passo (linear) ou centro e ângulo (polar)." };
+      if (o.tipo === "linear") { o.dx = r4(o.dx); o.dz = r4(o.dz); } else { o.cx = r4(o.cx); o.cz = r4(o.cz); o.graus = r4(o.graus); }
+      rI = H.opsMatriz(estado, ex.inst.concat(ids || []), o, { avaliarFam: ex.avaliarFam, dy: ex.dy, ops: ex.ops });
+      if (!rI.ok) return { erro: rI.erro || rI.motivo };
+    }
+    var soInst = !!(rI && rI.ops.length && !(ids && ids.length));
+    var r = soInst ? { op: null } : opMatriz(estado, ids, cfg, novoId);
+    if (r.erro) return r;
+    if (!rI || !rI.ops.length) { if (rI && rI.avisos.length) r.avisos = rI.avisos; return r; }
+    return { op: juntarOps(r.op, rI.ops, "Matriz com as instalações"), principal: r.op, extra: rI.ops, avisos: rI.avisos, inst: rI };
+  }
+  /* a prévia em planta dos tubos (e uma cruz por peça) já transformados */
+  function segmentosInst(estado, instIds, T) { var H = HT(); return H && instIds && instIds.length ? H.segmentos(estado, instIds, T) : []; }
   function opCota(a, b, off, id) {
     if (!a || !b || !fin(a.x) || !fin(a.z) || !fin(b.x) || !fin(b.z)) return { erro: "Pontos inválidos." };
     if (dist(a, b) < 0.001) return { erro: "Os dois pontos da cota são o mesmo." };
@@ -1341,7 +1400,7 @@
     validaT: validaT, ponto: ponto, angulo: angulo, transformarEl: transformarEl,
     alcas: alcas, esticarCaixa: function (el, ponta, p) { return esticarCaixa(el, ponta, p, BE); },
     centroDe: centroDe, cotasTemporarias: cotasTemporarias, opDaCota: opDaCota,
-    opTransformar: opTransformar, opMatriz: opMatriz, passosMatriz: passosMatriz, opCota: opCota, offsetCota: offsetCota, desenhoCota: desenhoCota,
+    opTransformar: opTransformar, opMatriz: opMatriz, passosMatriz: passosMatriz, opTransformarInst: opTransformarInst, opMatrizInst: opMatrizInst, juntarOps: juntarOps, segmentosInst: segmentosInst, opCota: opCota, offsetCota: offsetCota, desenhoCota: desenhoCota,
     tipoNoEstado: tipoNoEstado, aplicarOp: aplicarOp, validaOp: validaOp, registrar: registrar, glifoSvg: glifoSvg,
     /* P4 — Modificar */
     segmentoPerto: segmentoPerto, cantoPerto: cantoPerto, linhaDe: linhaDe, fixado: fixado, pontosSimilar: pontosSimilar, MSG_FIXO: MSG_FIXO,

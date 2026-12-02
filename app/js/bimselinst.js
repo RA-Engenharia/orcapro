@@ -52,9 +52,10 @@
   function txt(v) { return v == null ? "" : String(v); }
   function esc(s) { return txt(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 
-  var CRIT = ["tipo", "desc", "pronta", "cat"];
-  var ROT = { tipo: "Do mesmo tipo", desc: "Com a mesma descrição", pronta: "Da mesma peça pronta", cat: "Da mesma categoria" };
-  var ROT_CURTO = { tipo: "mesmo tipo", desc: "mesma descrição", pronta: "mesma peça pronta", cat: "mesma categoria" };
+  /* "dn" (F1 do hidro, 01/12/2026): o TUBO de instalação — mesmo sistema e mesmo DN (o item guarda `dn` = "sistema|DN" e `dnNome`) */
+  var CRIT = ["tipo", "desc", "pronta", "cat", "dn"];
+  var ROT = { tipo: "Do mesmo tipo", desc: "Com a mesma descrição", pronta: "Da mesma peça pronta", cat: "Da mesma categoria", dn: "Do mesmo sistema e DN" };
+  var ROT_CURTO = { tipo: "mesmo tipo", desc: "mesma descrição", pronta: "mesma peça pronta", cat: "mesma categoria", dn: "mesmo sistema e DN" };
   /* a categoria pela classe IFC da peça (a mesma régua para a peça do editor, a metálica e a do IFC) */
   var CATS = {
     IFCWALL: "Paredes", IFCWALLSTANDARDCASE: "Paredes", IFCCURTAINWALL: "Fachadas-cortina", IFCSLAB: "Lajes e pisos", IFCCOLUMN: "Pilares",
@@ -84,6 +85,7 @@
     if (k === "desc") return txt(it.desc);
     if (k === "pronta") return txt(it.prontaNome || "peça pronta");
     if (k === "cat") return txt(it.catNome || it.cat);
+    if (k === "dn") return txt(it.dnNome || it.dn);
     return "";
   }
   /* as peças do critério k iguais à do alvo; escopo "vista" = só as visíveis na vista */
@@ -188,7 +190,8 @@
       var res = null; try { var BP = global.BimPropsUI, ctx = BP && BP.ativo && BP.ativo() && BP.contextoTela ? BP.contextoTela() : null; res = ctx ? ctx.res : null; } catch (e2) { res = null; }
       var MP = global.MetalProntas, prN = {};
       try { if (MP && MP.prontas) MP.prontas(est ? est.caixas : []).forEach(function (p) { var T = p.tipo && MP.TIPOS ? MP.TIPOS[p.tipo] : null; prN[p.id] = T ? T.rotulo : "Peça pronta"; }); } catch (e3) {}
-      var Pr = global.BimPrecisao, vis = this.visiveis(vista), out = [], vistos = {};
+      var Pr = global.BimPrecisao, vis = this.visiveis(vista), out = [], vistos = {}, trm = {};
+      arr(est && est.instalacoes && est.instalacoes.trechos).forEach(function (t) { if (t && t.id != null) trm["edit:" + t.id] = t; });
       els.forEach(function (e) {
         if (!e || !e.uid || vistos[e.uid]) return; vistos[e.uid] = 1;
         var u = String(e.uid), it = { uid: u, cat: txt(e.tipo).toUpperCase() || null, catNome: nomeCat(e.tipo), tipo: null, tipoNome: null, desc: null, pronta: null, prontaNome: null,
@@ -220,6 +223,9 @@
           if (e.familia) { it.tipo = "ifc|" + it.cat + "|" + e.familia; it.tipoNome = txt(e.familia); }
           it.desc = txt(e.nomeIfc || e.descricao) || null;
         }
+        /* o tubo de instalação: o critério "mesmo sistema e DN" (js/hidselrede.js tem o mesmo conceito, testado contra este) */
+        var tI = trm[u];
+        if (tI && isFinite(+tI.dn) && +tI.dn > 0) { var sI = global.BimInst && global.BimInst.SISTEMAS ? global.BimInst.SISTEMAS[tI.sistema] : null; it.dn = txt(tI.sistema) + "|" + (+tI.dn); it.dnNome = (sI ? sI.nome : txt(tI.sistema)) + " DN " + (+tI.dn); }
         out.push(it);
       });
       return out;

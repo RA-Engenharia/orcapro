@@ -424,6 +424,11 @@
     /* EMENDA DA BARRA (15/11/2026): "bolsa" (padrão, ausente — a bolsa da própria barra, de acordo com o catálogo; nenhuma luva no orçamento) ou
        "luva" (luva de emenda a cada barra comercial). Vale para o PVC de esgoto/série R (anel) e o soldável (NBR 5648) */
     if (o.emenda === "luva" || o.emenda === "bolsa") t.emenda = o.emenda;
+    /* DIVISÃO DO TUBO (js/hideditar.js, 01/12/2026): "Dividir tubo" parte UM tubo em dois no meio, sem luva. partidoFim (no trecho de montante) e
+       partidoIni (no de jusante) marcam as duas pontas do MESMO corte: o nó só delas, em linha reta, é o tubo inteiro — a rede não deduz luva nele.
+       Só vale com as duas marcas, dois trechos do mesmo DN e material, e sem peça em linha pedida (tê de inspeção). Qualquer outro nó segue a regra de sempre. */
+    if (o.partidoIni === true) t.partidoIni = true;
+    if (o.partidoFim === true) t.partidoFim = true;
     if (o.juntaMotivo) t.juntaMotivo = txt(o.juntaMotivo).slice(0, 200);
     /* PENDÊNCIAS FINAIS: a peça em linha na ponta (união / tê de inspeção), só no grupo de sistema que a usa */
     ["pecaIni", "pecaFim"].forEach(function (kp) { var pl = PECAS_LINHA[o[kp]]; if (pl && pl.indexOf(s.grupo) >= 0) t[kp] = o[kp]; else if (!pl && tipoForcavel(o[kp], s.grupo)) t[kp] = o[kp]; });
@@ -519,6 +524,32 @@
    * O BimEdit chama aplicarOp(estado, op) para toda op que ele não conhece
    * (e para mover/apagar de id que não é dele). Devolve true se tratou. */
   function novoEstado() { return { trechos: {}, ordemT: [], pecas: {}, ordemP: [], acessorios: {}, ordemAc: [], nomesSis: {} }; }
+  /* ID QUE NINGUÉM USOU (achado da revisão de 01/12/2026): o id de um trecho novo (dividir "-e1", copiar "-c1", tubos do DWG "cad1") não pode ser o de um trecho que já existiu e
+     deixou rastro: a etiqueta (identificador) de tubo, o nome da prumada e o nome do sistema ficam guardados POR ID no replay; um trecho novo com o mesmo id os ressuscitaria
+     (Dividir t5, etiquetar t5-e1, Unir, Dividir de novo: a etiqueta velha voltava no tubo errado). Evita: os ids de trecho, peça, acessório, família e caixa que existem; os
+     alvos (e cadeias) das etiquetas; as chaves (e cadeias) dos nomes de prumada; as chaves dos nomes de sistema; o que o chamador já tomou (o.usados) e os ids do HISTÓRICO
+     de ops (o.ops, quando o chamador o tem: pega também o que foi apagado). id = base + sufixo + N, N de 1 em diante. Usa e alimenta o.usados. */
+  function idsCitados(estado, ops) {
+    var u = {}, ins = (estado && estado.instalacoes) || {};
+    [ins.trechos, ins.pecas, ins.acessorios, estado && estado.familias, estado && estado.caixas].forEach(function (l) { arr(l).forEach(function (x) { if (x && x.id != null) u[String(x.id)] = 1; }); });
+    arr(estado && estado.identificadores).forEach(function (x) { if (!x) return; if (x.alvo != null) u[String(x.alvo)] = 1; arr(x.cadeia).forEach(function (c) { u[String(c)] = 1; }); });
+    Object.keys(ins.nomesPrumada || {}).forEach(function (k) { u[k] = 1; });
+    Object.keys(ins.nomesPrumadaIds || {}).forEach(function (k) { arr(ins.nomesPrumadaIds[k]).forEach(function (c) { u[String(c)] = 1; }); });
+    Object.keys(ins.nomesSistema || {}).forEach(function (k) { u[k] = 1; });
+    (function ver(l) { arr(l).forEach(function (o) {
+      if (!o) return;
+      if (o.id != null) u[String(o.id)] = 1;
+      if (o.novoId != null) u[String(o.novoId)] = 1;
+      if (o.alvos && typeof o.alvos === "object") Object.keys(o.alvos).forEach(function (k) { u[k] = 1; });
+      if (Array.isArray(o.ops)) ver(o.ops);
+    }); })(ops);
+    return u;
+  }
+  function idLivre(estado, base, o) {
+    o = o || {}; var suf = o.sufixo == null ? "-e" : String(o.sufixo), usados = o.usados || {}, cit = idsCitados(estado, o.ops), lim = 100000;   // hid:ok laço de segurança do gerador de ids
+    for (var i = 1; i < lim; i++) { var id = String(base) + suf + i; if (!usados[id] && !cit[id]) { usados[id] = 1; return id; } }
+    var f = String(base) + suf + Date.now().toString(36); usados[f] = 1; return f;   // hid:ok base 36 do sufixo de segurança
+  }
   /* LINHA DE REFERÊNCIA (RP, 29/11/2026, hidro à mão F3): a polilinha tracejada que o projetista puxa ANTES; o Ligar A → B a segue (js/hidlinharef.js,
      js/biminstui.js). Não é tubo nem peça: não entra em orçamento, lista de material, IFC de instalações nem verificador. Op:
      {op:"instRef", id, pts:[{x,y,z},…] (≥ 2, em metros, y = a cota dela), nome?}. Apagar = op genérica {op:"apagar", id}. */
@@ -567,6 +598,24 @@
       if (nm) est.nomesSis[o.id] = nm; else delete est.nomesSis[o.id];
       return true;
     }
+    /* NOME DA PRUMADA (F4 da noite de 01/12/2026, js/hidprumadas.js): o nome que o usuário deu à CADEIA vertical; a chave é um trecho dela.
+       Op PRÓPRIA: o instSistema acima nomeia a REDE inteira (BimInst.sistemas), renomear a coluna renomearia tudo. Nome vazio volta ao automático. */
+    if (o.op === "instPrumada" && o.id != null) {
+      var nmP = txt(o.nome).trim().slice(0, 60);
+      if (!est.trechos[o.id]) {
+        /* a chave sumiu (trecho apagado ou unido) mas o nome seguiu a cadeia: só dá para LIMPAR esse nome (nome vazio) */
+        if (!nmP && est.nomesPrum && est.nomesPrum[o.id] != null) { delete est.nomesPrum[o.id]; if (est.nomesPrumIds) delete est.nomesPrumIds[o.id]; return true; }
+        return false;
+      }
+      if (!est.nomesPrum) est.nomesPrum = {};
+      if (nmP) {
+        est.nomesPrum[o.id] = nmP;
+        /* a CADEIA que o nome vale (ids dos trechos da prumada, gravados com a op; op antiga sem eles = só a chave): o nome sobrevive à chave */
+        var cadP = arr(o.ids).map(txt).filter(function (s) { return s && s.length <= 80; }).slice(0, 500);
+        if (cadP.length) { if (!est.nomesPrumIds) est.nomesPrumIds = {}; est.nomesPrumIds[o.id] = cadP; } else if (est.nomesPrumIds) delete est.nomesPrumIds[o.id];
+      } else { delete est.nomesPrum[o.id]; if (est.nomesPrumIds) delete est.nomesPrumIds[o.id]; }
+      return true;
+    }
     if (est.acessorios[o.id] && o.id != null) {
       if (o.op === "instAlterar") {
         var ac0 = copia(est.acessorios[o.id]);
@@ -598,7 +647,7 @@
     if (o.op === "instAlterar" && o.id != null) {
       var alvo = est.trechos[o.id] || est.pecas[o.id]; if (!alvo) return false;
       var novo = copia(alvo);
-      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "tipoCaixa", "tampa", "prof"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
+      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
       if (o.continua === "") delete novo.continua;
       if (o.pecaIni === "") delete novo.pecaIni;
       if (o.pecaFim === "") delete novo.pecaFim;
@@ -641,6 +690,16 @@
     var acs = arr(est.ordemAc).map(function (id) { return normAcessorio(est.acessorios[id]); }).filter(Boolean);
     if (acs.length) out.acessorios = acs;
     if (est.nomesSis && Object.keys(est.nomesSis).length) out.nomesSistema = copia(est.nomesSis);
+    /* o nome da prumada vale para a CADEIA: sobrevive enquanto a chave OU qualquer trecho da cadeia gravada existir (a ordem das chaves = a ordem em que foram dadas: o mais antigo vence) */
+    if (est.nomesPrum) {
+      var vivaP = function (id) { if (est.trechos[id]) return true; var l = est.nomesPrumIds && est.nomesPrumIds[id]; return !!(l && l.some(function (x) { return est.trechos[x]; })); };
+      var kP = Object.keys(est.nomesPrum).filter(vivaP);
+      if (kP.length) {
+        out.nomesPrumada = {}; kP.forEach(function (id) { out.nomesPrumada[id] = est.nomesPrum[id]; });
+        var kPi = kP.filter(function (id) { return est.nomesPrumIds && est.nomesPrumIds[id]; });
+        if (kPi.length) { out.nomesPrumadaIds = {}; kPi.forEach(function (id) { out.nomesPrumadaIds[id] = est.nomesPrumIds[id].slice(); }); }
+      }
+    }
     if (est.opcoes && Object.keys(est.opcoes).length) out.opcoes = copia(est.opcoes);   /* só quando há: o estado das obras sem opção fica byte a byte o de antes */
     /* linha de referência (RP): só quando há (o estado das obras sem ela fica byte a byte o de antes) */
     if (est.ordemR && est.ordemR.length) out.referencias = est.ordemR.map(function (id) { return normRef(est.referencias[id]); }).filter(Boolean);
@@ -660,6 +719,7 @@
     if (o.op === "acessorio") return o.id != null && typeof o.famId === "string" && !!ACESSORIO_DA_FAM[o.famId] && fin(o.x) && fin(o.y) && fin(o.z) &&
       (o.trecho == null ? true : o.novoId != null) && (o.comprimento == null || fin(o.comprimento)) && (o.giro == null || fin(o.giro));
     if (o.op === "instSistema") return o.id != null && typeof o.nome === "string";
+    if (o.op === "instPrumada") return o.id != null && typeof o.nome === "string";
     if (o.op === "instOpcao") return o.id === "partirNasConexoes" && typeof o.valor === "boolean";
     if (o.op === "ligEletrica") return o.id != null && typeof o.amb === "string" && Array.isArray(o.comandos);
     if (o.op === "instRef") return o.id != null && Array.isArray(o.pts) && o.pts.length >= 2 && o.pts.length <= 500 && o.pts.every(p3);
@@ -1087,6 +1147,8 @@
           if (jusA && monA.dn > jusA.dn + 0.5)
             avisos.push("o diâmetro diminui no sentido do escoamento (trecho " + monA.trecho + " DN " + monA.dn + " → trecho " + jusA.trecho + " DN " + jusA.dn + "): na rede de " + SISTEMAS[sistema].nome.toLowerCase() + " o DN não pode reduzir a jusante — corrija");
         }
+        /* DIVISÃO DO TUBO (js/hideditar.js): as duas pontas marcadas do mesmo corte, mesmo DN e material = o tubo inteiro, sem luva */
+        if (a.partido && b.partido && !a.passante && !b.passante && Math.abs(a.dn - b.dn) < 0.5 && a.material === b.material) return out;
         if (Math.abs(a.dn - b.dn) < 0.5) cx("luva", dnM); else cx("reducao", dnM, dnm);
         return out;
       }
@@ -1409,7 +1471,7 @@
         var pa = pontas[i], s = pa.t.sistema;
         (porSis[s] = porSis[s] || []).push({ trecho: pa.t.id, dir: pa.dir, dn: pa.t.dn || 0, material: pa.t.material, aplicacao: pa.t.aplicacao, vertical: pa.t.vertical, comprimento: pa.t.comprimento,
                                              lado: pa.lado, jus: pa.lado === 0, junta: pa.lado === 0 ? pa.t.juntaIni : pa.t.juntaFim, juntaMotivo: pa.t.juntaMotivo,
-                                             pecaLinha: pa.lado === 0 ? pa.t.pecaIni : pa.t.pecaFim, transpLado: pa.t.transpLado });
+                                             pecaLinha: pa.lado === 0 ? pa.t.pecaIni : pa.t.pecaFim, transpLado: pa.t.transpLado, partido: pa.lado === 0 ? pa.t.partidoIni === true : pa.t.partidoFim === true });
       });
       /* ponta caindo no MEIO de outro trecho do mesmo sistema: ele passa pelo nó (dois ramos) */
       trechos.forEach(function (t) {
@@ -2226,9 +2288,32 @@
         if (fiacaoT[t.id]) rot += " · " + fiacaoT[t.id];
         var ang = Math.atan2(t.p2.z - t.p1.z, t.p2.x - t.p1.x) * 180 / Math.PI;
         if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
-        out.textos.push({ x: r4((t.p1.x + t.p2.x) / 2), y: r4((t.p1.z + t.p2.z) / 2), t: rot, cor: S.cor, rot: r2(ang), sistema: t.sistema });
+        /* ETIQUETA DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetas.js): o tubo que tem etiqueta posta NESTA vista não leva o rótulo automático (não duplica) */
+        if (!(o.semRotulo && o.semRotulo[t.id])) out.textos.push({ x: r4((t.p1.x + t.p2.x) / 2), y: r4((t.p1.z + t.p2.z) / 2), t: rot, cor: S.cor, rot: r2(ang), sistema: t.sistema });
       }
     });
+    /* NOME DAS PRUMADAS (F4, js/hidprumadas.js): AF-1, TQ-2, TV-1, AP-1… ao lado do símbolo, na cor do sistema; o nome do usuário vence; um texto por
+       prumada (a cadeia de trechos empilhados é UMA). Com etiqueta de prumada posta na vista (o.semRotulo[chave]) o automático some. */
+    var HPR = o.rede || o.prumadas ? dep("HidPrumadas", "./hidprumadas.js") : null;
+    if (HPR) {
+      HPR.nomear(estado, null, {}).lista.forEach(function (pr) {
+        if (pr.ymax < y0 - 1e-6 || pr.ymin > y1 + 1e-6 || (o.semRotulo && o.semRotulo[pr.chave])) return;
+        var Sp = SISTEMAS[pr.sistema]; if (!Sp) return;
+        out.textos.push({ x: r4(pr.x + 0.15), y: r4(pr.z - 0.12), t: pr.nome, cor: Sp.cor, rot: 0, id: pr.chave, livre: true, prumada: true, sistema: pr.sistema });
+      });
+    }
+    /* SETA DE ESCOAMENTO (F4): a mesma da prancha, agora na planta da tela — esgoto e pluvial, a favor do escoamento. o.setas = { k: m por mm de papel } (ligável na vista) */
+    if (o.setas) {
+      var HEs = dep("HidEtiquetas", "./hidetiquetas.js");
+      if (HEs) out.setas = HEs.setasEscoamento(estado, { yFundo: y0, yCorte: yc, yTopo: y1, k: o.setas.k }, {}).map(function (s) { return { pts: s.pts, x: s.x, y: s.y, id: s.id, sistema: s.sistema, cor: SISTEMAS[s.sistema].cor }; });
+    }
+    /* COTA DE FUNDO (F4): "CF -0,45" nas pontas do esgoto/pluvial deitado, relativo ao piso do nível (o.cotaFundo = { piso }) */
+    if (o.cotaFundo) {
+      var HEc = dep("HidEtiquetas", "./hidetiquetas.js");
+      if (HEc) HEc.cotasFundo(estado, { yFundo: y0, yCorte: yc, yTopo: y1 }, { piso: o.cotaFundo.piso }).forEach(function (c) {
+        out.textos.push({ x: c.x, y: c.y, t: c.t, cor: SISTEMAS[c.sistema].cor, rot: 0, id: "cf:" + c.id, livre: true, cf: true, sistema: c.sistema });
+      });
+    }
     arr(inst.pecas).forEach(function (p) {
       if (p.y < y0 - 1e-6 || p.y > y1 + 1e-6) return;
       var P = PECAS[p.peca];
@@ -2897,7 +2982,7 @@
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
     conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
     normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
-    conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
+    conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
     ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
     quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
     /* P12 */
@@ -2910,7 +2995,7 @@
     pecasRegistro: pecasRegistro, CAT_REGISTRO: CAT_REGISTRO,
     sistemas: sistemas, verificar: verificar, conectividade: conectividade, esperaPermitida: esperaPermitida, paralelos: paralelos, legenda: legenda, tabelaPecas: tabelaPecas, categoriaRevit: categoriaRevit, simboloAcessorio: simboloAcessorio,
     /* ops que este motor recebe do BimEdit */
-    ehOp: function (op) { return op === "trecho" || op === "peca" || op === "instAlterar" || op === "acessorio" || op === "instSistema" || op === "instOpcao" || op === "ligEletrica" || op === "instRef"; }
+    ehOp: function (op) { return op === "trecho" || op === "peca" || op === "instAlterar" || op === "acessorio" || op === "instSistema" || op === "instPrumada" || op === "instOpcao" || op === "ligEletrica" || op === "instRef"; }
   };
   global.BimInst = BimInst;
   if (typeof module !== "undefined" && module.exports) module.exports = BimInst;

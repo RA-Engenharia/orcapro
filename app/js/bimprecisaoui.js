@@ -182,12 +182,23 @@
       var matVinc = new THREE.LineBasicMaterial({ color: 0xf59e0b, depthTest: false, transparent: true, opacity: 0.95 });
       function VUI() { return global.BimVinculosUI || null; }
       /* grava a op com os vínculos e fala o resultado (barra de estado + balão) → o resultado do motor (ou null) */
-      function gravarOp(op, msg, ev) {
-        var V = VUI(), g = V ? V.gravar(estado(), op, { evento: ev, novoId: nid }) : { op: op, res: null };
-        api.op(g.op);
-        if (V) V.falar(g.res, (msg || "") + (g.sozinho ? " (Alt: só esta peça)" : ""), hint); else if (msg) hint(msg + " (Ctrl+Z desfaz).");
+      function gravarOp(op, msg, ev, extra, avisos) {
+        var V = VUI(), g = (V && op) ? V.gravar(estado(), op, { evento: ev, novoId: nid }) : { op: op, res: null };
+        api.op(extra && extra.length ? Pr().juntarOps(g.op, extra) : g.op);   /* F2: as ops dos tubos entram no MESMO lote (um Ctrl+Z) */
+        if (V && op) V.falar(g.res, (msg || "") + (g.sozinho ? " (Alt: só esta peça)" : ""), hint); else if (msg) hint(msg + " (Ctrl+Z desfaz).");
+        if (avisos && avisos.length) hint((msg || "") + " · " + avisos.join(" ") + " (Ctrl+Z desfaz tudo).");
         return g.res;
       }
+      /* F2 (noite de 01/12/2026, js/hidtransformar.js): tubo, peça e registro SELECIONADOS (a seleção do BIM, não só o que o desenho de precisão guarda)
+         andam, giram, espelham e se copiam junto com a seleção. Sem o motor ou sem instalação selecionada, tudo sai como sempre saiu. */
+      function instSel() {
+        var H = global.HidTransformar; if (!H || !H.idsInstalacao) return [];
+        var uids = []; try { uids = (global.BIM && global.BIM.selecao ? global.BIM.selecao().uids : []) || []; } catch (eU) { uids = []; }
+        return uids.length ? H.idsInstalacao(estado(), uids) : [];
+      }
+      function exInst() { var i = instSel(), h = []; try { h = global.BIM && global.BIM.editarOps ? global.BIM.editarOps() : []; } catch (eH) { h = []; } return i.length ? { inst: i, avaliarFam: api.avaliar, ops: h } : null; }
+      /* o resultado de opTransformarInst/opMatrizInst → grava (passando pelos vínculos) e fala os avisos */
+      function gravarR(r, msg, ev) { return gravarOp(r.principal !== undefined ? r.principal : r.op, msg, ev, r.extra, r.avisos); }
       /* UNIÃO DE CANTO (20/10/2026, js/bimfechar.js): a ponta que ficou solta a até max(meia espessura da outra + 1 cm, o raio do snap)
          de outra ponta, da face ou do eixo de outra parede encaixa no encontro dos eixos (L) ou na face (T). Alt = só como soltou;
          parede com "Unir nos cantos = Não", par desunido e ponta desligada não encaixam (o motor respeita). → { x, z, nota } */
@@ -674,7 +685,7 @@
         pr.p4.ref = null; pr.p4.a = null; pr.p4.fonte = null; pr.p4.pts = [];   /* P4: o que a ferramenta tinha pegado */
         if (!f) { pr.passo = null; return; }
         var ps = PASSOS[f];
-        pr.passo = (ps[0] === "sel" && pr.sel.length) ? ps[1] : ps[0];
+        pr.passo = (ps[0] === "sel" && (pr.sel.length || instSel().length)) ? ps[1] : ps[0];
         if (f === "matriz" && pr.mat.tipo === "polar" && pr.passo === "base") pr.passo = "centro";
         /* EMBREVE (Igualar tipo, 09/10/2026): com UMA peça já selecionada, ela é a origem — o próximo clique já é o alvo */
         if (f === "corresp-tipo" && pr.sel.length === 1) { pr.p4.fonte = pr.sel[0]; pr.passo = "alvoT"; }
@@ -695,18 +706,18 @@
       }
       function aplicarResultado(r, msg) {
         if (!r || r.erro) { hint((r && r.erro) || "Não deu para aplicar."); return false; }
-        api.op(r.op); hint(msg + " (Ctrl+Z desfaz.)"); api.fechou(); return true;
+        api.op(r.op); hint(msg + (r.avisos && r.avisos.length ? " · " + r.avisos.join(" ") : "") + " (Ctrl+Z desfaz.)"); api.fechou(); return true;
       }
       function girarCom(graus) {
         var c = pr.pts[0]; if (!c) return;
         var T = { tipo: "girar", cx: c.x, cz: c.z, graus: Math.round(graus * 10000) / 10000 };
         /* UNIÃO DE CANTO (20/10/2026): girar leva as paredes amarradas (as laterais seguem a frente girada) — a cópia nasce solta */
         if (!pr.copiaGir) {
-          var rG = Pr().opTransformar(estado(), pr.sel, T, false, nid);
+          var rG = Pr().opTransformarInst(estado(), pr.sel, T, false, nid, exInst());
           if (!rG || rG.erro) { hint((rG && rG.erro) || "Não deu para girar."); return; }
-          gravarOp(rG.op, "Girado " + fmt(graus) + "°", null); api.fechou(); limparGrupo(grp); reiniciarPasso(); return;
+          gravarR(rG, "Girado " + fmt(graus) + "°", null); api.fechou(); limparGrupo(grp); reiniciarPasso(); return;
         }
-        if (aplicarResultado(Pr().opTransformar(estado(), pr.sel, T, pr.copiaGir, nid), (pr.copiaGir ? "Copiado e girado " : "Girado ") + fmt(graus) + "°")) { limparGrupo(grp); reiniciarPasso(); }
+        if (aplicarResultado(Pr().opTransformarInst(estado(), pr.sel, T, pr.copiaGir, nid, exInst()), (pr.copiaGir ? "Copiado e girado " : "Girado ") + fmt(graus) + "°")) { limparGrupo(grp); reiniciarPasso(); }
       }
       /* um ponto (clicado ou digitado) entra no passo atual da ferramenta */
       function passoComPonto(p) {
@@ -714,7 +725,7 @@
         if (pr.passo === "base" || pr.passo === "eixo1" || pr.passo === "p1" || pr.passo === "centro") {
           pr.pts = [p];
           if (f === "matriz" && pr.mat.tipo === "polar") {
-            aplicarResultado(Pr().opMatriz(st, pr.sel, { tipo: "polar", n: pr.mat.n, cx: p.x, cz: p.z, graus: pr.mat.graus }, nid), "Matriz polar: " + pr.mat.n + " itens em " + fmt(pr.mat.graus) + "°");
+            aplicarResultado(Pr().opMatrizInst(st, pr.sel, { tipo: "polar", n: pr.mat.n, cx: p.x, cz: p.z, graus: pr.mat.graus }, nid, exInst()), "Matriz polar: " + pr.mat.n + " itens em " + fmt(pr.mat.graus) + "°");
             reiniciarPasso(); return;
           }
           proximo(); return;
@@ -722,19 +733,19 @@
         if (pr.passo === "destino") {
           var b = pr.pts[0], T = { tipo: "mover", dx: Math.round((p.x - b.x) * 10000) / 10000, dz: Math.round((p.z - b.z) * 10000) / 10000 };
           if (Math.abs(T.dx) + Math.abs(T.dz) < 1e-6) { hint("O destino é o próprio ponto base."); return; }
-          if (f === "matriz") aplicarResultado(Pr().opMatriz(st, pr.sel, { tipo: "linear", n: pr.mat.n, dx: T.dx, dz: T.dz }, nid), "Matriz linear: " + pr.mat.n + " itens a cada " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m");
+          if (f === "matriz") aplicarResultado(Pr().opMatrizInst(st, pr.sel, { tipo: "linear", n: pr.mat.n, dx: T.dx, dz: T.dz }, nid, exInst()), "Matriz linear: " + pr.mat.n + " itens a cada " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m");
           else if (f === "mover") {   /* VÍNCULOS: o Mover leva junto o que está amarrado (a cópia nasce solta: não leva) */
-            var rM = Pr().opTransformar(st, pr.sel, T, false, nid);
+            var rM = Pr().opTransformarInst(st, pr.sel, T, false, nid, exInst());
             if (!rM || rM.erro) hint((rM && rM.erro) || "Não deu para mover.");
-            else { gravarOp(rM.op, "Movido " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m", null); api.fechou(); }
+            else { gravarR(rM, "Movido " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m", null); api.fechou(); }
           }
-          else aplicarResultado(Pr().opTransformar(st, pr.sel, T, f === "copiar", nid), (f === "copiar" ? "Copiado" : "Movido") + " " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m");
+          else aplicarResultado(Pr().opTransformarInst(st, pr.sel, T, f === "copiar", nid, exInst()), (f === "copiar" ? "Copiado" : "Movido") + " " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m");
           limparGrupo(grp); reiniciarPasso(); return;
         }
         if (pr.passo === "eixo2") {
           var a = pr.pts[0];
           if (Math.abs(p.x - a.x) + Math.abs(p.z - a.z) < 1e-6) { hint("O eixo precisa de dois pontos diferentes."); return; }
-          aplicarResultado(Pr().opTransformar(st, pr.sel, { tipo: "espelhar", ax: a.x, az: a.z, bx: p.x, bz: p.z }, pr.copiaEsp, nid), pr.copiaEsp ? "Espelhado (original mantido)" : "Espelhado");
+          aplicarResultado(Pr().opTransformarInst(st, pr.sel, { tipo: "espelhar", ax: a.x, az: a.z, bx: p.x, bz: p.z, v: 2 }, pr.copiaEsp, nid, exInst()), pr.copiaEsp ? "Espelhado (original mantido)" : "Espelhado");
           limparGrupo(grp); reiniciarPasso(); return;
         }
         if (pr.passo === "ref") { pr.pts[1] = p; proximo(); return; }
@@ -986,20 +997,22 @@
       function fantasma(p) {
         var f = ferramenta(), T = null;
         if ((pr.passo === "destino") && pr.pts[0]) T = { tipo: "mover", dx: p.x - pr.pts[0].x, dz: p.z - pr.pts[0].z };
-        else if (pr.passo === "eixo2" && pr.pts[0] && (Math.abs(p.x - pr.pts[0].x) + Math.abs(p.z - pr.pts[0].z)) > 1e-6) T = { tipo: "espelhar", ax: pr.pts[0].x, az: pr.pts[0].z, bx: p.x, bz: p.z };
+        else if (pr.passo === "eixo2" && pr.pts[0] && (Math.abs(p.x - pr.pts[0].x) + Math.abs(p.z - pr.pts[0].z)) > 1e-6) T = { tipo: "espelhar", ax: pr.pts[0].x, az: pr.pts[0].z, bx: p.x, bz: p.z, v: 2 };
         else if (pr.passo === "final" && pr.pts[1]) T = { tipo: "girar", cx: pr.pts[0].x, cz: pr.pts[0].z, graus: angRel(pr.pts[0], pr.pts[1], p) };
         var linhas = [];
         if (pr.pts[0] && pr.passo !== "pos") linhas.push([pr.pts[0], p]);
         if (pr.passo === "pos" && pr.pts[1]) { var dc = Pr().desenhoCota({ a: pr.pts[0], b: pr.pts[1], off: Pr().offsetCota(pr.pts[0], pr.pts[1], p) }); if (dc) linhas.push([dc.l1, dc.l2], dc.e1, dc.e2); }
         if (pr.passo === "final" && pr.pts[1]) linhas.push([pr.pts[0], pr.pts[1]]);
         var l = segs(linhas, matLinha, edit.base + 0.02); if (l) grp.add(l);
-        if (!T || f === "cota" || !pr.sel.length) return;
+        var instIds = instSel();   /* F2: tubo, peça e registro selecionados aparecem na prévia */
+        if (!T || f === "cota" || (!pr.sel.length && !instIds.length)) return;
         var Ts = f === "matriz" ? Pr().passosMatriz({ tipo: "linear", n: pr.mat.n, dx: T.dx, dz: T.dz }) : [T], ar = [], st = estado();
         var geoS = Pr().geometria(st, {}).els.filter(function (g) { return pr.sel.indexOf(g.id) >= 0; });
         Ts.forEach(function (Tk) { geoS.forEach(function (g) { g.segs.forEach(function (s) { if (s.k !== "eixo") ar.push([Pr().ponto(s.a, Tk), Pr().ponto(s.b, Tk)]); }); }); });
+        Ts.forEach(function (Tk) { Pr().segmentosInst(st, instIds, Tk).forEach(function (sg) { ar.push(sg); }); });
         var lf = segs(ar, matFant, edit.base + 0.03); if (lf) grp.add(lf);
         /* VÍNCULOS: no Mover, as que acompanham em laranja */
-        if (f === "mover" && T.tipo === "mover") previaVinc(st, { op: "transformar", ids: pr.sel.slice(), T: T, copia: false }, null, pr.sel);
+        if (f === "mover" && T.tipo === "mover" && pr.sel.length) previaVinc(st, { op: "transformar", ids: pr.sel.slice(), T: T, copia: false }, null, pr.sel);
       }
       /* rubber band das ferramentas de sempre (parede, viga, laje, cobertura) */
       function elastico(p) {
@@ -1064,7 +1077,7 @@
         }
         if (e.key === "Enter") {
           var f = ferramenta();
-          if (f && pr.passo === "sel" && pr.sel.length) { e.preventDefault(); e.stopPropagation(); proximo(); return; }
+          if (f && pr.passo === "sel" && (pr.sel.length || instSel().length)) { e.preventDefault(); e.stopPropagation(); proximo(); return; }
           if (f === "cota" && pr.passo === "pos") { e.preventDefault(); e.stopPropagation(); criarCota(0.5); return; }
           if (baseAtual() && (inComp.value || inAng.value)) { e.preventDefault(); e.stopPropagation(); confirmarDigitado(); return; }
           return;
@@ -1362,16 +1375,16 @@
              ops do Mover (transformar) e das alças (esticar): Ctrl+Z desfaz */
           /* VÍNCULOS: e = o evento do soltar (Alt segurado = só esta peça); sem evento vale o Alt que a tela viu por último */
           mover: function (dx, dz, e) {
-            var r = Pr().opTransformar(estado(), pr.sel, { tipo: "mover", dx: Math.round(dx * 10000) / 10000, dz: Math.round(dz * 10000) / 10000 }, false, nid);
+            var r = Pr().opTransformarInst(estado(), pr.sel, { tipo: "mover", dx: Math.round(dx * 10000) / 10000, dz: Math.round(dz * 10000) / 10000 }, false, nid, exInst());
             if (!r || r.erro) { if (VUI()) VUI().soltar(); hint((r && r.erro) || "Não deu para mover."); return { ok: false, erro: r && r.erro }; }
-            var res = gravarOp(r.op, "Movido " + fmt(Math.sqrt(dx * dx + dz * dz)) + " m", e);
+            var res = gravarR(r, "Movido " + fmt(Math.sqrt(dx * dx + dz * dz)) + " m", e);
             return { ok: true, acompanharam: res ? res.acompanharam.slice() : [], avisos: res ? res.avisos.slice() : [] };
           },
           /* CTRL + ARRASTAR (#86): a MESMA op do Copiar (transformar com copia); a cópia fica selecionada, para copiar de novo */
           copiarDesloc: function (dx, dz, e) {
-            var r = Pr().opTransformar(estado(), pr.sel, { tipo: "mover", dx: Math.round(dx * 10000) / 10000, dz: Math.round(dz * 10000) / 10000 }, true, nid);
+            var r = Pr().opTransformarInst(estado(), pr.sel, { tipo: "mover", dx: Math.round(dx * 10000) / 10000, dz: Math.round(dz * 10000) / 10000 }, true, nid, exInst());
             if (!r || r.erro) { hint((r && r.erro) || "Não deu para copiar."); return { ok: false, erro: r && r.erro }; }
-            var novos = []; Object.keys(r.op.novos || {}).forEach(function (k) { novos.push(r.op.novos[k]); });
+            var opPrinc = r.principal !== undefined ? r.principal : r.op, novos = []; Object.keys((opPrinc && opPrinc.novos) || {}).forEach(function (k) { novos.push(opPrinc.novos[k]); });
             if (!aplicarResultado(r, "Copiado " + fmt(Math.sqrt(dx * dx + dz * dz)) + " m")) return { ok: false };
             selDefinir(novos);
             return { ok: true, copia: true, novos: novos };

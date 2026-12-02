@@ -2757,7 +2757,7 @@
      14 paredes "D-" da reforma (demolidas na Construção nova) seguiam como obstáculo e como parede que hospeda tubo: a ventilação do banho da suíte
      subia DENTRO da parede D-DEPF-C, que vira a viga VS; o hidpluvial e o hidgasrede já as tiravam */
   function demolida(c) { return !!(c && c.faseDemolida && String(c.faseDemolida) !== "Nenhum"); }
-  function obstaculosDoBim(estado, avaliarFam) {
+  function obstaculosDoBim(estado, avaliarFam, opc) {
     var out = { paredes: [], aberturas: [], vigas: [], pilares: [], lajes: [], familias: [], ambientes: [], divisas: [], telhados: [] }, porId = {}, famPorId = {};
     /* 27/10/2026 (Casa 487): o TELHADO é obstáculo para o tubo horizontal (água, esgoto, ventilação): a horizontal corre ABAIXO da cobertura
        (sobre a laje sob o telhado, ou no entreforro), nunca por cima da telha nem atravessando-a — só o terminal da ventilação a atravessa.
@@ -2797,6 +2797,7 @@
       l.tipoPiso = tp; return tp !== "contrapiso";
     });
     if (typeof avaliarFam === "function" && BI().volumesFamilias) out.familias = BI().volumesFamilias(estado, avaliarFam);
+    if (opc && opc.leve) return out;   /* leve (aviso de conflito ao vivo): pilares, vigas e louças bastam; cômodos, divisas e vãos ficam de fora */
     /* CRITÉRIO DE PROJETISTA: os cômodos (nome → uso: molhado, permanência prolongada) e a divisa do lote */
     arr(estado && estado.ambientes).forEach(function (a) {
       var cl = a && a.calc, ct = arr(cl && cl.contorno); if (ct.length < PONTOS_CANTO) return;
