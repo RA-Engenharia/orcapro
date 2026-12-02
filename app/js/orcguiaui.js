@@ -66,6 +66,7 @@
         case "orcguia-liberar": try { var ap0 = document.querySelector(".app"); if (ap0) ap0.classList.remove("menu-aberto"); } catch (eM) {} this.abrirInteresse(app, { liberar: true }); break;   /* no celular a gaveta do menu fecha antes do quadro abrir */
         case "orcguia-bases": this.abrirBases(app, app.tela === "editor" ? app.orcAtual : null); break;
         case "orcguia-base-instalar": this.instalarBase(app, d.cat, false); break;
+        case "orcguia-base-importar": try { UI.fecharModal(); } catch (eI) {} app.abrirTabelas(); break;
         case "orcguia-base-atualizar": this.instalarBase(app, d.cat, true); break;
         default: break;
       }
@@ -182,6 +183,18 @@
         var st = B.situacao([item], bases)[0] || { estado: "ausente" };
         linhas.push({ cat: cat, item: item, titulo: cat, sub: "", desc: st.estado === "assinatura" ? "Base de assinatura do órgão: a RA não a distribui. Importe o arquivo da sua empresa em Todas as tabelas de preço." : "Base usada por itens deste orçamento e ainda não instalada.",
           estado: st.estado, instalada: null, exigida: true, uf: "" });
+        var nova = linhas[linhas.length - 1];
+        if (st.estado === "ausente" && !OrcGuia.temFonte(cat)) {
+          nova.estado = "semfonte";
+          nova.desc = "A RA não tem esta tabela. Se você tem a planilha do órgão, importe em Todas as tabelas de preço; sem ela, confira o preço dos itens.";
+        }
+      });
+      /* itens que vieram com a composição do edital: não falta nada, só explica */
+      var cob = orc ? OrcGuia.cobertasPeloEdital(orc) : {};
+      Object.keys(cob).forEach(function (cat) {
+        if (vistos[cat]) return; vistos[cat] = 1;
+        linhas.push({ cat: cat, item: { catId: cat, base: cat, uf: "", competencia: "", regime: "" }, titulo: cat, sub: "", estado: "edital", instalada: null, exigida: false, uf: "",
+          desc: (cob[cat] === 1 ? "1 item deste orçamento já traz" : cob[cat] + " itens deste orçamento já trazem") + " a composição publicada no edital. Não é preciso instalar a tabela." });
       });
       return linhas;
     },
@@ -214,6 +227,8 @@
         var inst = l.instalada, compTxt = self._compTxt(inst), pil, acao = "", meta;
         var busy = !!ocupado[l.cat];
         if (l.estado === "instalada") { pil = Modulo.pilula("Instalada", "ok"); meta = (inst && inst.uf ? esc(inst.uf) + ", " : "") + "competência " + esc(compTxt || "—"); }
+        else if (l.estado === "edital") { pil = Modulo.pilula("Do edital", "ok"); meta = ""; }
+        else if (l.estado === "semfonte") { pil = Modulo.pilula("Importar", "alerta"); meta = ""; }
         else if (l.estado === "assinatura") { pil = Modulo.pilula("Assinatura", "info"); meta = "Importe o arquivo do órgão"; }
         else {
           pil = Modulo.pilula(l.exigida ? "Falta" : "Não instalada", l.exigida ? "alerta" : "neutro");
@@ -221,6 +236,7 @@
         }
         if (busy) acao = '<span class="obs-pontos" aria-hidden="true"><i></i><i></i><i></i></span><span class="obs-andamento" role="status">Baixando e conferindo</span>';
         else if (l.estado === "ausente") acao = '<button type="button" class="btn ' + (l.exigida ? "primary" : "") + '" data-acao="orcguia-base-instalar" data-cat="' + esc(l.cat) + '">Instalar</button>';
+        else if (l.estado === "semfonte" || (l.estado === "assinatura" && l.exigida)) acao = '<button type="button" class="btn" data-acao="orcguia-base-importar">Importar arquivo</button>';
         else if (l.estado === "instalada") acao = '<button type="button" class="btn ghost" data-acao="orcguia-base-atualizar" data-cat="' + esc(l.cat) + '" title="Baixa a competência mais recente desta base">Atualizar</button>';
         return '<li class="obs-linha' + (st.foco === l.cat ? " obs-foco" : "") + '" data-base="' + esc(l.cat) + '">' +
           '<div class="obs-nome"><b>' + esc(l.titulo) + "</b>" + (l.sub ? '<span class="obs-sub">' + esc(l.sub) + "</span>" : "") + pil + "</div>" +

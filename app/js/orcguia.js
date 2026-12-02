@@ -75,12 +75,35 @@
 
   /* quantos itens do orçamento vieram de cada base (a ORIGEM do item é a verdade — ver Orcamento._origemDe).
      Preço próprio / composição própria não pedem base nenhuma. */
+  /* 02/12/2026 (Rogério, Sangão/SC): item que JÁ traz a composição (a do órgão, do analítico do edital) não precisa da tabela da base para
+     sair com detalhamento. Vale para as bases fora da SINAPI: "Falta a base SBC" travava o passo com tudo pronto. */
+  function cobertoPeloEdital(it) {
+    var f = up(it && (it.origem || it.baseFonte));
+    return f !== "SINAPI" && f !== "SINAPI_DES" && arr(it && it.insumos).length > 0;
+  }
+  function cobertasPeloEdital(orc) {
+    var r = {};
+    arr(orc && orc.etapas).forEach(function (e) {
+      arr(e && e.itens).forEach(function (it) {
+        var f = up(it && (it.origem || it.baseFonte));
+        if (!f || f === "PROPRIO" || f === "PROPRIA" || f === "OUTRA" || !cobertoPeloEdital(it)) return;
+        r[f] = (r[f] || 0) + 1;
+      });
+    });
+    return r;
+  }
+  /* a RA tem de onde trazer esta base? (catálogo com arquivo). Sem o catálogo carregado, vale o de antes. */
+  function temFonte(catId) {
+    var C = global.BasesCat;
+    if (!C || !C.get) return true;
+    return !!C.get(catId) || catId === "SINAPI" || catId === "SINAPI_DES";
+  }
   function usoDeBases(orc) {
     var uso = {};
     arr(orc && orc.etapas).forEach(function (e) {
       arr(e && e.itens).forEach(function (it) {
         var f = up(it && (it.origem || it.baseFonte));
-        if (!f || f === "PROPRIO" || f === "PROPRIA" || f === "OUTRA") return;
+        if (!f || f === "PROPRIO" || f === "PROPRIA" || f === "OUTRA" || cobertoPeloEdital(it)) return;
         uso[f] = (uso[f] || 0) + 1;
       });
     });
@@ -130,6 +153,8 @@
           avisos.push({ texto: "Você declarou o regime desonerado e a " + nomeBase(it) + " já está instalada. Ao lançar itens, filtre por desonerada na busca.", alvo: "base", item: it });
         }
         ok.push(nomeBase(it) + (compInst ? " " + fmtComp(compInst) : ""));
+      } else if (st.estado !== "assinatura" && !temFonte(it.catId)) {
+        avisos.push({ texto: "A RA não tem a tabela " + nomeBase(it) + ". Importe a planilha do órgão ou confira o preço dos itens dela.", alvo: "base", item: it, importar: true });
       } else if (st.estado === "assinatura") {
         pend.push({ texto: "A base " + it.base + " é de assinatura: importe o arquivo da sua empresa.", alvo: "base", item: it, importar: true });
       } else if (it.origem === "declarada") {
@@ -139,7 +164,7 @@
       }
     });
     var estado = pend.length ? "falta" : (avisos.length ? "aviso" : "ok"), resumo;
-    if (pend.length) resumo = pend[0].texto + (pend.length > 1 ? " (+" + (pend.length - 1) + ")" : "") + " Clique para instalar.";
+    if (pend.length) resumo = pend[0].texto + (pend.length > 1 ? " (+" + (pend.length - 1) + ")" : "") + (pend[0].instalar ? " Clique para instalar." : "");
     else if (avisos.length) resumo = avisos[0].texto;
     else if (!nec.length) resumo = "Os itens têm preço próprio; nenhuma base é exigida.";
     else resumo = ok.join(" e ") + ".";
@@ -209,7 +234,7 @@
   }
 
   var OrcGuia = {
-    CHAVE: CHAVE, PASSOS: PASSOS, previa: previa, aplicarUrl: aplicarUrl, usoDeBases: usoDeBases, basesNecessarias: basesNecessarias,
+    CHAVE: CHAVE, PASSOS: PASSOS, previa: previa, aplicarUrl: aplicarUrl, usoDeBases: usoDeBases, cobertasPeloEdital: cobertasPeloEdital, temFonte: temFonte, basesNecessarias: basesNecessarias,
     passos: passos, pendenciasProposta: pendenciasProposta, nomeBase: nomeBase
   };
   global.OrcGuia = OrcGuia;

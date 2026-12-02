@@ -1253,6 +1253,7 @@ tr.tr-analitico-inline > td { padding: 0 !important; background: var(--bg-card, 
 .pill.fde { background: rgba(5,150,105,.14); color: #046e50; }
 .pill.agetop { background: rgba(234,88,12,.14); color: #ac3a0b; }
 .pill.sedop { background: rgba(21,128,61,.14); color: #126e35; }
+.pill.caern { background: rgba(14,116,144,.14); color: #0e5f75; }
 .pill.cehop { background: rgba(2,132,199,.14); color: #036499; }
 .pill.iopes { background: rgba(180,83,9,.14); color: #994708; }
 .pill.deinfra { background: rgba(79,70,229,.14); color: #4338ca; }
@@ -1307,6 +1308,7 @@ tr.lin-auto-baixa > td { background: rgba(245,158,11,.20); }
 [data-tema="dark"] .pill.fde { color: #6ee7b7; }
 [data-tema="dark"] .pill.agetop { color: #fdba74; }
 [data-tema="dark"] .pill.sedop { color: #86efac; }
+[data-tema="dark"] .pill.caern { color: #67e8f9; }
 [data-tema="dark"] .pill.cehop { color: #7dd3fc; }
 [data-tema="dark"] .pill.iopes { color: #fbbf24; }
 [data-tema="dark"] .pill.deinfra { color: #a5b4fc; }

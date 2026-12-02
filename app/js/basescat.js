@@ -283,6 +283,17 @@
       coleta: "manual", versaoPacote: "028.1", itens: 15389, pesoMb: 2.58, eixos: [],
       nota: "A SEINFRA numera tabela em vez de datar competência — \"028.1\" é o número oficial, não uma data."
     },
+    /* CAERN-RN (02/12/2026): Banco de Preços de Serviços de Engenharia, publicado por semestre em PDF na página pública da companhia. Só as
+       séries PRÓPRIAS (códigos de 7 dígitos); a SINAPI repetida no PDF fica de fora. tools/converter-caern.py confere cada preço na CPU. */
+    {
+      id: "CAERN", nome: "CAERN", orgao: "Companhia de Águas e Esgotos do Rio Grande do Norte",
+      regiao: "nordeste", uf: "RN", localRotulo: "Rio Grande do Norte",
+      entrega: { local: { desonerada: "data/caern-RN-current.json", onerada: "data/caern-RN-onerada-current.json" },
+                 vps: { desonerada: "caern-RN-current.json", onerada: "caern-RN-onerada-current.json" } },
+      coleta: "manual", versaoPacote: "2026-07", itens: 697, pesoMb: 0.17,
+      eixos: [{ id: "regime", rotulo: "Regime", padrao: "onerada", tipo: "arquivo", opcoes: [{ v: "onerada", r: "Sem desoneração" }, { v: "desonerada", r: "Desonerada" }] }],
+      nota: "Banco de Preços de julho/2026 (sem BDI), séries próprias da CAERN. O órgão só publica PDF, por semestre; o OrçaPRO converte e confere cada preço na composição publicada."
+    },
     /* ---------------- Centro-oeste ---------------- */
     {
       id: "AGETOP", nome: "AGETOP Rodoviária", orgao: "Agência Goiana de Infraestrutura e Transportes — GOINFRA",
@@ -363,7 +374,6 @@
     { id: "EMOP", nome: "EMOP", orgao: "Empresa de Obras Públicas do Estado do Rio de Janeiro", regiao: "sudeste", uf: "RJ" },
     { id: "CAEMA", nome: "CAEMA", orgao: "Companhia de Saneamento Ambiental do Maranhão", regiao: "nordeste", uf: "MA" },
     { id: "EMBASA", nome: "EMBASA", orgao: "Empresa Baiana de Águas e Saneamento", regiao: "nordeste", uf: "BA" },
-    { id: "CAERN", nome: "CAERN", orgao: "Companhia de Águas e Esgotos do Rio Grande do Norte", regiao: "nordeste", uf: "RN" },
     { id: "COMPESA", nome: "COMPESA", orgao: "Companhia Pernambucana de Saneamento", regiao: "nordeste", uf: "PE" },
     { id: "AGETOP_CIVIL", nome: "AGETOP Civil", orgao: "GOINFRA — tabela de edificações", regiao: "centro-oeste", uf: "GO" }
   ];
@@ -398,6 +408,18 @@
         precos: [], precoVistoEm: "10/11/2026",
         precoNota: "A página de entrada não informa preço; consulte no site depois do cadastro.",
         preset: { documentado: false, obs: "Leiaute da Listagem de Preços da FDE não confirmado em arquivo real: confirme as colunas na prévia." }
+      }
+    },
+    {
+      id: "SBC", nome: "SBC", orgao: "Informativo SBC — Sistema Brasileiro de Custos", regiao: "nacional", uf: "BR",
+      entrega: { assinatura: true },
+      assinatura: {
+        url: "https://www.informativosbc.com.br/",
+        pede: "Assinatura no site do Informativo SBC (empresa privada). A RA não tem licença para distribuir a tabela.",
+        precos: [{ produto: "Assinatura da base", valores: "R$ 122,60 (trimestral) · R$ 191,50 (semestral) · R$ 306,50 (anual)" }],
+        precoVistoEm: "02/12/2026",
+        precoNota: "Valores cheios da página em 02/12/2026, que anunciava 10% de desconto de fim de ano. Confirme no site.",
+        preset: { documentado: false, obs: "Leiaute do arquivo da SBC não confirmado em arquivo real: confirme as colunas na prévia." }
       }
     },
     {

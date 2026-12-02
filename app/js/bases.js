@@ -38,6 +38,7 @@
       FDE: { label: "FDE-SP", cor: "fde" },
       AGETOP: { label: "AGETOP-GO", cor: "agetop" },
       SEDOP: { label: "SEDOP-PA", cor: "sedop" },
+      CAERN: { label: "CAERN-RN", cor: "caern" },
       CEHOP: { label: "CEHOP-SE", cor: "cehop" },
       /* ⚠ A CHAVE CONTINUA "IOPES"; SÓ O NOME MUDOU (20/10/2026).
          O IOPES foi extinto pela LC estadual 926/2019 e absorvido pelo DER-ES
