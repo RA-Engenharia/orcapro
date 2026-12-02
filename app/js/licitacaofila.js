@@ -341,7 +341,7 @@
       },
       pacote: function (id) {
         var i = idOk(id); if (!i) return semId();
-        return chamar("GET", "/certames/" + i + "/pacote", null, true, "pacote").then(function (r) { if (r.ok) r.pacote = r.corpo; return r; });
+        return chamar("GET", "/certames/" + i + "/pacote?duas_versoes=1", null, true, "pacote")   /* 02/12: gera as duas versões da proposta */.then(function (r) { if (r.ok) r.pacote = r.corpo; return r; });
       },
       naoOrcei: function (id, motivo) {
         var i = idOk(id); if (!i) return semId();

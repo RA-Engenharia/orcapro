@@ -417,6 +417,9 @@
     importarDeUrl: function (url, cb) {
       if (!/^(https?:)?\/\/|^[./]|^[\w-]/.test(String(url || ""))) { cb(new Error("URL inválida.")); return; }
       try {
+        /* 02/12/2026: o pacote do CertamePRO (0.21.3+) só manda os dados da empresa num certame sem identificação a quem gera as
+           duas versões da proposta; este OrçaPRO gera. Servidor antigo ignora o parâmetro. */
+        if (/\/pacote-orcapro\.json(\?|$)/.test(String(url))) url = String(url) + (String(url).indexOf("?") >= 0 ? "&" : "?") + "duas_versoes=1";
         fetch(url, { cache: "no-store" })
           .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
           .then(function (dump) { cb(null, dump); })

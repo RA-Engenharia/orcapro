@@ -1,103 +1,4 @@
 /* OrcaPRO-pacote:nucleo-2 — gerado por tools/construir-pacotes-js.js a partir do index.html. NÃO EDITE: o fonte é cada arquivo de js/ (veja o mapa de origem). */
-/* ==== js/projeletr.js ==== */
-try {
-(function (global) {
-"use strict";
-function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t; }
-function nbr(t) { return parseFloat(String(t).replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")); }
-var RE_QUADRO = /\b(QGBT|QGF|QDG|QDC\s*-?\s*\d*|QD\s*-?\s*\d+[A-Z]?|QF\s*-?\s*\d+|QL\s*-?\s*\d+)\b/i;
-var RE_POT = /(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(W|VA|kW|kVA)\b/i;
-var RE_SEC = /(\d+(?:[.,]\d+)?)\s*mm\s*[²2]/i;
-var RE_DISJ = /\b(\d{1,3})\s*A\b(?!\s*mA)/;
-var RE_POLOS = /\b([123])\s*P\b|\b(mono|bi|tri)\s*-?\s*polar/i;
-var RE_DR = /\b(I?DR)\b[^\n]*?(\d{2,3})\s*A?[^\n]*?(\d{2,3})\s*mA|\b(\d{2,3})\s*mA\b/i;
-var RE_LEGENDA = /legenda|ponto gen[eé]rico|simbologia|s[ií]mbolo|conven[cç]/i;
-function linhasDe(texto) { return Object.prototype.toString.call(texto) === "[object Array]" ? texto.map(String) : String(texto || "").split(/\r?\n/); }
-function polosDe(t) {
-var m = RE_POLOS.exec(t); if (!m) return 0;
-if (m[1]) return +m[1];
-return { mono: 1, bi: 2, tri: 3 }[m[2].toLowerCase()] || 0;
-}
-function potW(m) { var v = nbr(m[1]), u = m[2].toLowerCase(); return u === "kw" || u === "kva" ? v * 1000 : v; }
-function ler(texto, opts) {
-opts = opts || {};
-var emLeg = false, ls = linhasDe(texto), quadros = [], porNome = {}, atual = null, pontos = { luz: {}, tomada2x: 0, tomada4x: 0, arc: {}, chuveiro: {} }, dps = 0, avisos = [], ignoradas = 0;
-ls.forEach(function (l0, ix) {
-var l = sa(l0).replace(/\s+/g, " ").trim(); if (!l) { emLeg = false; return; }
-if (/^(legenda|simbologia|convencoes)\b/i.test(l)) { emLeg = true; ignoradas++; return; }
-var mq = RE_QUADRO.exec(l);
-var temCirc = /^(?:C\s*-?\s*)?(\d{1,3})\b/i.exec(l);
-var mp = RE_POT.exec(l), ms = RE_SEC.exec(l), md = RE_DISJ.exec(l.replace(RE_SEC, " ").replace(RE_POT, " "));
-if (mq && !(temCirc && mp && ms)) {
-var nome = mq[1].toUpperCase().replace(/\s|-/g, "");
-if (/quadro|carga|qgbt|^\s*q[dgfl]/i.test(l)) {
-if (!porNome[nome]) { porNome[nome] = { nome: nome, circuitos: [], totalW: null, linha: ix + 1, dr: [], dps: 0 }; quadros.push(porNome[nome]); }
-else if (porNome[nome].circuitos.length) avisos.push("quadro " + nome + " aparece de novo na linha " + (ix + 1) + ": circuitos repetidos não somam");
-atual = porNome[nome]; emLeg = false;
-return;
-}
-}
-if (/\bDPS\b/i.test(l)) { var nd = /(\d+)\s*x\s*DPS|DPS[^0-9]*\b(\d)\s*(?:un|p[cç])/i.exec(l); var k = nd ? +(nd[1] || nd[2]) : 1; if (atual) atual.dps += k; else dps += k; return; }
-if (atual && /\b(I?DR)\b/.test(l) && /mA/i.test(l)) {
-var a = /(\d{2,3})\s*A\b/.exec(l), mA = /(\d{2,3})\s*mA/i.exec(l);
-atual.dr.push({ corrente: a ? +a[1] : null, mA: mA ? +mA[1] : null, polos: polosDe(l) || (/(?:4|tetra)\s*P/i.test(l) ? 4 : 2), linha: ix + 1 });
-if (!(temCirc && mp && ms)) return;
-}
-if (atual && /^total/i.test(l) && mp) { atual.totalW = potW(mp); return; }
-if (atual && temCirc && mp && ms && md) {
-var id = temCirc[1];
-if (atual.circuitos.some(function (c) { return c.id === id; })) return;
-var resto = l.slice(temCirc[0].length).replace(RE_POT, "|").split("|")[0].trim();
-atual.circuitos.push({ id: id, desc: resto, potW: potW(mp), secao: nbr(ms[1]), disjA: +md[1], polos: polosDe(l) || 1, dr: /\bDR\b|IDR/.test(l), linha: ix + 1, texto: l });
-return;
-}
-if (emLeg || RE_LEGENDA.test(l)) { ignoradas++; return; }
-var m, re;
-re = /\bARC\s*-?\s*(\d{4,5})\b/gi; while ((m = re.exec(l))) pontos.arc[m[1]] = (pontos.arc[m[1]] || 0) + 1;
-re = /\bCHU\s*-?\s*(\d{4})\s*W?\b/gi; while ((m = re.exec(l))) pontos.chuveiro[m[1]] = (pontos.chuveiro[m[1]] || 0) + 1;
-re = /\((2|4)\s*x\)/gi; while ((m = re.exec(l))) { if (m[1] === "2") pontos.tomada2x++; else pontos.tomada4x++; }
-var lz = l.replace(/\bCHU\s*-?\s*\d{4}\s*W?\b/gi, " ");
-if (!/mm|\bA\b|disj|circ/i.test(lz)) { re = /(?:^|\s)(\d{1,3})\s*W\b/g; while ((m = re.exec(lz))) { var w = +m[1]; if (w >= 5 && w <= 400) pontos.luz[w] = (pontos.luz[w] || 0) + 1; } }
-});
-quadros.forEach(function (q) {
-q.somaW = q.circuitos.reduce(function (s, c) { return s + c.potW; }, 0);
-if (q.totalW != null && Math.abs(q.totalW - q.somaW) > Math.max(1, 0.01 * q.totalW)) avisos.push("quadro " + q.nome + ": TOTAL escrito " + q.totalW + " W ≠ soma dos circuitos " + q.somaW + " W (confira a tabela)");
-if (!q.circuitos.length) avisos.push("quadro " + q.nome + " sem circuitos legíveis no texto");
-});
-var disj = {}, cabos = {}, drs = {};
-quadros.forEach(function (q) {
-q.circuitos.forEach(function (c) {
-var k = c.disjA + "A " + c.polos + "P"; disj[k] = disj[k] || { corrente: c.disjA, polos: c.polos, n: 0, quadros: [] }; disj[k].n++; if (disj[k].quadros.indexOf(q.nome) < 0) disj[k].quadros.push(q.nome);
-var ks = String(c.secao); cabos[ks] = cabos[ks] || { secao: c.secao, circuitos: 0, comprimento: null, pendente: "o PDF não traz o comprimento dos condutores: medir na planta ou informar" }; cabos[ks].circuitos++;
-});
-q.dr.forEach(function (d) { var k = (d.corrente || "?") + "A " + (d.mA || "?") + "mA " + d.polos + "P"; drs[k] = drs[k] || { corrente: d.corrente, mA: d.mA, polos: d.polos, n: 0 }; drs[k].n++; });
-dps += q.dps;
-});
-var nLuz = Object.keys(pontos.luz).reduce(function (s, k) { return s + pontos.luz[k]; }, 0);
-var el = [], seq = 0;
-function E(papel, sub, nome, qto, porque, extra) { var e = { id: "ele" + (++seq), classe: "PDF-ELETRICO", nome: nome, tipoNome: "", papel: papel, disciplina: "eletrica", sub: sub || "", qto: qto || {}, qtoFonte: {}, ambientes: [], ambientesCat: [], externo: null, camadas: [], materiais: [], psets: {}, porque: porque }; if (extra) for (var k in extra) e[k] = extra[k]; el.push(e); }
-quadros.forEach(function (q) { E("quadro-eletrico", "", "Quadro " + q.nome, {}, "quadro de cargas «" + q.nome + "» (linha " + q.linha + " do texto do PDF), " + q.circuitos.length + " circuito(s)"); });
-quadros.forEach(function (q) { q.circuitos.forEach(function (c) { E("disjuntor", c.disjA + "A-" + c.polos + "P", "Disjuntor " + c.polos + "P " + c.disjA + " A — " + q.nome + " circ. " + c.id, {}, "quadro " + q.nome + ", circuito " + c.id + ": disjuntor " + c.disjA + " A, " + c.polos + " polo(s) (linha " + c.linha + ")"); }); });
-Object.keys(cabos).forEach(function (k) { E("cabo", "", "Cabo " + k + " mm²", {}, cabos[k].circuitos + " circuito(s) com seção " + k + " mm²; comprimento PENDENTE (o PDF não diz)", { psets: { Projeto: { secao: cabos[k].secao } } }); });
-Object.keys(pontos.luz).forEach(function (w) { for (var i = 0; i < pontos.luz[w]; i++) E("luminaria", w + "W", "Ponto de luz " + w + " W", {}, "rótulo «" + w + "W» na planta"); });
-for (var t2 = 0; t2 < pontos.tomada2x; t2++) E("tomada", "10A", "Tomada dupla (2x)", {}, "rótulo «(2x)» na planta", { modulos: 2 });
-for (var t4 = 0; t4 < pontos.tomada4x; t4++) E("tomada", "10A", "Tomada quádrupla (4x)", {}, "rótulo «(4x)» na planta", { modulos: 4 });
-return {
-ok: true, fonte: "pdf-eletrico", quadros: quadros, pontos: pontos, avisos: avisos, linhasLegenda: ignoradas,
-quantidades: {
-quadros: quadros.length, disjuntores: Object.keys(disj).map(function (k) { return disj[k]; }).sort(function (a, b) { return a.corrente - b.corrente || a.polos - b.polos; }),
-dr: Object.keys(drs).map(function (k) { return drs[k]; }), dps: dps, cabos: Object.keys(cabos).map(function (k) { return cabos[k]; }).sort(function (a, b) { return a.secao - b.secao; }),
-pontosLuz: nLuz, tomadas2x: pontos.tomada2x, tomadas4x: pontos.tomada4x,
-arCondicionado: pontos.arc, chuveiros: pontos.chuveiro
-},
-elementos: el, espacos: [], modelo: { pavimentos: [] }, cobertura: { fonte: "pdf-eletrico", elementos: el.length }
-};
-}
-var ProjEletr = { ler: ler };
-global.ProjEletr = ProjEletr;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjEletr;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/projtriagem.js ==== */
 try {
 (function (global) {
@@ -70917,6 +70818,7 @@ if (aoTerminar) aoTerminar(res);
 importarDeUrl: function (url, cb) {
 if (!/^(https?:)?\/\/|^[./]|^[\w-]/.test(String(url || ""))) { cb(new Error("URL inválida.")); return; }
 try {
+if (/\/pacote-orcapro\.json(\?|$)/.test(String(url))) url = String(url) + (String(url).indexOf("?") >= 0 ? "&" : "?") + "duas_versoes=1";
 fetch(url, { cache: "no-store" })
 .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
 .then(function (dump) { cb(null, dump); })
@@ -73079,6 +72981,7 @@ case "relatorio": this.gerarRelatorio(); break;
 case "proposta-imprimir": window.print(); break;
 case "proposta-word": if (this._propostaWord) this._propostaWord(); break;
 case "proposta-pdf": if (this._propostaPdf) this._propostaPdf(); break;
+case "proposta-alternar": if (this._propostaAlternar) this._propostaAlternar.onClick(); break;
 case "proposta-fechar": this.fecharProposta(); break;
 }
 },
@@ -79619,7 +79522,17 @@ depoisBase();
 };
 var montarPacote = function (base) {
 {
-var emp = cx.emp;
+var escolhida = (self._licVariante && self._licVariante.orc === orc.id) ? self._licVariante.v : null;
+var pularConferencia = !!self._licPularConferencia; self._licPularConferencia = false; self._licVariante = null;
+var doCertame = (cx.emp && cx.emp._semIdentificacao) ? "sem_identificacao" : "identificada";
+var variante = (auto && auto.variante) || escolhida || doCertame;
+var temIdentificada = self._licTemIdentificada(cx.emp);
+if (variante === "identificada" && !temIdentificada) {
+if (auto) { falhaAuto("o orçamento não tem os dados da empresa; importe o pacote de novo pelo CertamePRO"); return; }
+variante = doCertame;
+}
+var sufixoVar = variante === "sem_identificacao" ? "_sem_identificacao" : "_identificada";
+var emp = self._licEmpDaVariante(cx.emp, variante);
 var opc = { base: base };
 opc.composicaoDe = function (it) {
 var cod = String((it && it.codigo) == null ? "" : it.codigo).trim();
@@ -79665,7 +79578,7 @@ var tit = "Proposta — " + (orc.numero || "licitação");
 UI.toast("Gerando o PDF (" + folhas.length + " páginas)…", "ok");
 PdfDireto.gerar(folhas, { titulo: tit, produtor: "OrçaPRO" }).then(function (res) {
 baixandoPdf = false;
-PdfDireto.baixar(res.blob, "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + ".pdf");
+PdfDireto.baixar(res.blob, "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + sufixoVar + ".pdf");
 UI.toast("PDF pronto: " + res.paginas + " páginas. Envie no CertamePRO, passo 5.", "ok");
 }).catch(function (eG) {
 baixandoPdf = false;
@@ -79674,9 +79587,16 @@ UI.toast("Não consegui gerar o PDF (" + (eG && eG.message ? eG.message : eG) + 
 };
 var baixarWord = function () {
 if (typeof Gestao === "undefined" || !Gestao.docxBaixar) { UI.toast("A saída em Word não está disponível nesta versão.", "erro"); return; }
-Gestao.docxBaixar(r.html, { titulo: "Proposta_" + String(orc.numero || "licitacao"), corTitulo: "#1F3864", corTexto: "#000000", corDestaque: "#1F3864", corFundoEscuro: "#1F3864", formato: "a4-paisagem", fonteTexto: "Arial", fonteTitulo: "Arial" });
+Gestao.docxBaixar(r.html, { titulo: "Proposta_" + String(orc.numero || "licitacao") + sufixoVar, criador: variante === "sem_identificacao" ? " " : "", corTitulo: "#1F3864", corTexto: "#000000", corDestaque: "#1F3864", corFundoEscuro: "#1F3864", formato: "a4-paisagem", fonteTexto: "Arial", fonteTitulo: "Arial" });
 };
-self._abrirPrint("Proposta — " + (orc.numero || "licitação"), r.html, "imprimir", { pdf: baixarPdf, word: baixarWord });
+var outra = variante === "sem_identificacao" ? "identificada" : "sem_identificacao";
+var alternar = (auto || (outra === "identificada" && !temIdentificada)) ? null : { rotulo: outra === "sem_identificacao" ? "Ver sem identificação" : "Ver identificada", onClick: function () {
+self._licVariante = { orc: orc.id, v: outra }; self._licPularConferencia = true; montarPacote(base); },
+aviso: variante !== doCertame ? (doCertame === "sem_identificacao"
+? "Atenção: este certame é SEM identificação. Esta é a versão identificada; não envie esta ao órgão."
+: "Atenção: esta é a versão sem identificação; este certame pede a proposta identificada.") : "" };
+self._abrirPrint("Proposta — " + (orc.numero || "licitação") + (variante === "sem_identificacao" ? " (sem identificação)" : " (identificada)"), r.html, "imprimir",
+{ pdf: baixarPdf, word: baixarWord, alternar: alternar, semEmpresaNoTitulo: variante === "sem_identificacao" });
 try { LicitacaoDocs.paginar(document.querySelector("#proposta-print .ld-raiz")); } catch (eP) { if (auto) { self.fecharProposta(); falhaAuto("falha ao paginar: " + eP.message); return; } UI.toast("Falha ao paginar o pacote: " + eP.message, "erro"); }
 if (auto) {
 var fl = document.querySelectorAll("#proposta-print .ld-pg");
@@ -79690,7 +79610,7 @@ try { auto.aoPdf({ ok: true, blob: res.blob, paginas: res.paginas }); } catch (e
 var conf = [];
 try { conf = LicitacaoDocs.conferirEdital(pr.dados_, lic) || []; } catch (eCf) { conf = []; }
 var reprovou = conf.filter(function (c) { return !c.ok; }).length;
-if (auto || (!pr.total && !reprovou)) { gerar(); return; }
+if (auto || pularConferencia || (!pr.total && !reprovou)) { gerar(); return; }
 var lista = function (tit, a) {
 return a.length ? '<h4 style="margin:10px 0 4px;font-size:13px">' + tit + '</h4><ul style="margin:0 0 0 18px;font-size:12.5px">' + a.map(function (x) { return '<li>' + Util.esc(x) + '</li>'; }).join("") + '</ul>' : "";
 };
@@ -79906,7 +79826,9 @@ Util.esc(nome || "(razão social não cadastrada)") + '</b> (CNPJ ' + Util.esc(c
 { texto: "Usar esta empresa", classe: "primary", onClick: function () { UI.fecharModal(); if (aoUsar) aoUsar(); } }]);
 },
 _licTextoFaltaPdf: function (res) {
-if (res && res.pdf && res.pdf.ok) return "Orçamento e proposta em PDF (" + res.pdf.paginas + " páginas) devolvidos ao CertamePRO. Não precisa salvar nem enviar nada.";
+if (res && res.pdf && res.pdf.ok) return "Orçamento e proposta em PDF (" + res.pdf.paginas + " páginas) devolvidos ao CertamePRO" +
+(res.pdf.versoes === 2 ? ", nas duas versões (identificada e sem identificação)" : "") + ". Não precisa salvar nem enviar nada." +
+(res.pdf.aviso ? " Atenção: " + res.pdf.aviso : "");
 return "Orçamento devolvido. A proposta em PDF não foi junto" + (res && res.pdf && res.pdf.erro ? " (" + res.pdf.erro + ")" : "") +
 ": abra, salve em PDF e envie no CertamePRO, em Orçamento → Proposta completa.";
 },
@@ -80438,21 +80360,52 @@ return out;
 },
 _licEnviarPdf: function (orc, d, empresaAprovada) {
 var self = this;
+var uma = function (variante) {
 return new Promise(function (resolve) {
 var feito = false, fim = function (x) { if (!feito) { feito = true; resolve(x); } };
 setTimeout(function () { fim({ ok: false, erro: "o PDF levou mais de 3 minutos para ficar pronto" }); }, 180000);
 try {
-self.licitacaoPacote({ orc: orc, empresaOk: !!empresaAprovada, aoPdf: function (res) {
+self.licitacaoPacote({ orc: orc, empresaOk: !!empresaAprovada, variante: variante, aoPdf: function (res) {
 if (!res.ok) { fim({ ok: false, erro: res.erro || "não consegui gerar o PDF" }); return; }
 var url = String(d.url || "").replace(/\/orcamento-orcapro(\?|$)/, "/proposta-completa-pdf$1");
 if (url === d.url) { fim({ ok: false, erro: "endereço do CertamePRO sem a rota do PDF" }); return; }
-var nome = "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + ".pdf";
+url += (url.indexOf("?") >= 0 ? "&" : "?") + "variante=" + variante;
+var nome = "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + "_" + variante + ".pdf";
 self._licPost({ url: url, host: d.host }, res.blob, nome).then(function (p) {
-fim(p.ok ? { ok: true, paginas: res.paginas } : { ok: false, erro: p.erro || "o CertamePRO não aceitou o PDF" });
+fim(p.ok ? { ok: true, paginas: res.paginas, j: p.j || null } : { ok: false, erro: p.erro || "o CertamePRO não aceitou o PDF" });
 });
 } });
 } catch (e) { fim({ ok: false, erro: e && e.message ? e.message : String(e) }); }
 });
+};
+var lic = (typeof Licitacao !== "undefined" && Licitacao.cfg) ? Licitacao.cfg(orc) : null;
+var temId = true;
+try { temId = self._licTemIdentificada(self._licEmpresaCertame(orc).emp); } catch (eTi) { temId = true; }
+var primeira = (lic && lic.licitante && lic.licitante.semIdentificacao === true) ? "sem_identificacao" : "identificada";
+var segunda = primeira === "identificada" ? "sem_identificacao" : "identificada";
+var nomeV = function (v) { return v === "identificada" ? "identificada" : "sem identificação"; };
+return uma(primeira).then(function (r1) {
+if (!r1.ok) return r1;
+if (!(r1.j && typeof r1.j === "object" && r1.j.variante)) return { ok: true, paginas: r1.paginas, versoes: 1 };
+var noEnvio = r1.j.na_pasta_de_envio !== false;
+var semDados = "o orçamento não tem os dados da empresa; importe o pacote de novo pelo CertamePRO";
+return (segunda === "identificada" && !temId ? Promise.resolve({ ok: false, erro: semDados }) : uma(segunda)).then(function (r2) {
+if (r2.ok && r2.j && r2.j.na_pasta_de_envio === true) noEnvio = true;
+if (!noEnvio) return { ok: false, erro: "o certame pede a versão " + nomeV(segunda) + " e ela não chegou: " + (r2.erro || "o CertamePRO não a pôs na pasta de envio") };
+if (r2.ok) return { ok: true, paginas: r1.paginas, versoes: 2 };
+return { ok: true, paginas: r1.paginas, versoes: 1,
+aviso: "só a versão " + nomeV(primeira) + " chegou; a " + nomeV(segunda) + " não (" + (r2.erro || "erro") + ")." };
+});
+});
+},
+_licTemIdentificada: function (emp) {
+return !!(emp && (emp._identificada || !emp._semIdentificacao));
+},
+_licEmpDaVariante: function (emp, variante) {
+emp = emp || {};
+var ident = emp._identificada || (emp._semIdentificacao ? null : emp);
+if (variante === "sem_identificacao") return LicitacaoDocs.anonimizar ? LicitacaoDocs.anonimizar(ident || emp) : emp;
+return ident || emp;
 },
 _licMostrarDevolucao: function (orc, d, res) {
 var self = this, nome = res.nome || "";
@@ -83858,9 +83811,10 @@ _abrirPrint: function (titulo, htmlConteudo, icone, extras) {
 this.fecharProposta();
 this._propostaWord = (extras && typeof extras.word === "function") ? extras.word : null;
 this._propostaPdf = (extras && typeof extras.pdf === "function") ? extras.pdf : null;
+this._propostaAlternar = (extras && extras.alternar && typeof extras.alternar.onClick === "function") ? extras.alternar : null;
 var limpo = String(titulo == null ? "" : titulo).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 if (this._tituloApp == null) this._tituloApp = document.title;
-var nomeEmp = this._licNomeEmpresaTitulo();
+var nomeEmp = (extras && extras.semEmpresaNoTitulo) ? "" : this._licNomeEmpresaTitulo();
 try { document.title = (limpo || "Documento") + (nomeEmp ? " — " + nomeEmp : ""); } catch (eT) {}
 var ic = (icone && typeof Icones !== "undefined") ? Icones.get(icone, 15) : "";
 var overlay = document.createElement("div");
@@ -83869,8 +83823,10 @@ overlay.innerHTML =
 '<div class="prop-toolbar no-print"><span class="ttl">' + ic + Util.esc(limpo) + '</span>' +
 (this._propostaPdf ? '<button class="btn sm success" data-acao="proposta-pdf" title="Grava o PDF direto: A4 em pé, com texto selecionável">' + (typeof Icones !== 'undefined' ? Icones.get('baixar', 15) : '') + ' Baixar PDF</button>' : '') +
 '<button class="btn sm' + (this._propostaPdf ? '' : ' success') + '" data-acao="proposta-imprimir">' + (typeof Icones !== 'undefined' ? Icones.get('imprimir', 15) : '') + (this._propostaPdf ? ' Imprimir' : ' Imprimir / Salvar PDF') + '</button>' +
+(this._propostaAlternar ? '<button class="btn sm" data-acao="proposta-alternar" title="A proposta sai nas duas versões: identificada e sem identificação">' + Util.esc(this._propostaAlternar.rotulo) + '</button>' : '') +
 (this._propostaWord ? '<button class="btn sm" data-acao="proposta-word" title="Baixar este documento em Word (.docx), com o texto editável">' + (typeof Icones !== 'undefined' ? Icones.get('baixar', 15) : '') + ' Baixar em Word</button>' : '') +
 '<button class="btn sm" data-acao="proposta-fechar">Fechar</button></div>' +
+(this._propostaAlternar && this._propostaAlternar.aviso ? '<div class="no-print" role="alert" style="background:#b91c1c;color:#fff;font-weight:600;font-size:13px;padding:8px 14px">' + Util.esc(this._propostaAlternar.aviso) + '</div>' : '') +
 htmlConteudo;
 document.body.appendChild(overlay);
 try {

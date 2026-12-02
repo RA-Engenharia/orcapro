@@ -695,13 +695,15 @@
       if (bloco.licitante && typeof bloco.licitante === "object" && !Array.isArray(bloco.licitante)) {
         var lt = {}, algum = false;
         CAMPOS_LICITANTE.forEach(function (k) { var v = s(bloco.licitante[k]); lt[k] = v; if (v) algum = true; });
-        /* 23/11/2026: certame "Documentos sem identificação": licitante sem nenhum dado e sem timbrado (o guardado por CNPJ não é usado) */
-        if (bloco.licitante.semIdentificacao === true) {
-          CAMPOS_LICITANTE.forEach(function (k) { lt[k] = ""; });
+        /* 23/11/2026: certame "Documentos sem identificação": o documento padrão sai sem nenhum dado (LicitacaoDocs.empresaDoCertame apaga tudo
+           quando vê a marca). 02/12/2026: os dados que o CertamePRO 0.21.2 manda junto com a marca ficam guardados, para a versão
+           IDENTIFICADA da proposta (as duas versões saem sempre). Pacote antigo, sem dados e com a marca: licitante vazio, como antes. */
+        if (bloco.licitante.semIdentificacao === true && !algum) {
           lt.semIdentificacao = true;
           lic.licitante = lt;
           lic.licitanteTimbrado = null;
         } else if (algum) {
+          if (bloco.licitante.semIdentificacao === true) lt.semIdentificacao = true;
           lic.licitante = lt;
           var temK = function (k) { return Object.prototype.hasOwnProperty.call(bloco.licitante, k); };
           var temChavesTimb = { topo: temK("timbradoTopo"), fundo: temK("timbradoFundo"), pagina: temK("timbradoPagina") };

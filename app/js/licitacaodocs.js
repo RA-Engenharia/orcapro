@@ -575,11 +575,26 @@
     /* papel timbrado de página inteira (A4 com logo e rodapé): fundo de cada folha, com as margens que ele deixa livres */
     o.timbradoPagina = s(tb.pagina); o.timbradoMargens = tb.pagina ? (tb.margens || null) : null;
     if (l.semIdentificacao === true) {
+      /* 02/12/2026 (Rogério): a proposta sai SEMPRE nas duas versões. Guarda a identificada (o CertamePRO 0.21.2 manda os dados com a marca)
+         para o botão "Ver identificada"; o documento padrão deste certame continua SEM nenhum dado. */
+      var ident = {}; Object.keys(o).forEach(function (k) { ident[k] = o[k]; });
+      if (CAMPOS_EMP.some(function (k) { return s(ident[k]); })) o._identificada = ident;
       /* o timbrado guardado por CNPJ NÃO entra: a chave do certame manda */
       o._semIdentificacao = true;
       CAMPOS_EMP.forEach(function (k) { o[k] = ""; });
       o.timbradoTopo = ""; o.timbradoFundo = ""; o.timbradoPagina = ""; o.timbradoMargens = null;
     }
+    return o;
+  }
+
+  /* Cópia da empresa SEM nenhum dado que identifique a licitante (proposta "sem identificação"): mesmos campos que a chave do certame apaga. */
+  function anonimizar(emp) {
+    /* montada do ZERO (revisão 02/12): nada da empresa de origem passa, nem campo que esta lista não conhece (nome fantasia, site...) */
+    var o = { _certame: true, _semIdentificacao: true };
+    /* só para achar a tabela de encargos da empresa: nunca é impresso (revisão 02/12: sem isto a versão anônima saía com outro encargo) */
+    o._chaveEncargos = s(emp && (emp.cnpj || emp._chaveEncargos)).replace(/\D+/g, "");
+    CAMPOS_EMP.forEach(function (k) { o[k] = ""; });
+    o.timbradoTopo = ""; o.timbradoFundo = ""; o.timbradoPagina = ""; o.timbradoMargens = null; o.logo = "";
     return o;
   }
 
@@ -2765,7 +2780,7 @@
     }
     return { tab: t, uf: uf, regime: reg, falta: falta };
   }
-  function chaveEncargos(lic, empresa) { return chaveLicitante(lic) || s(empresa && empresa.cnpj).replace(/\D+/g, ""); }
+  function chaveEncargos(lic, empresa) { return chaveLicitante(lic) || s(empresa && (empresa.cnpj || empresa._chaveEncargos)).replace(/\D+/g, ""); }
   /* tabela cadastrada para o CNPJ: só devolve com valores numéricos válidos; dado estragado = como se não houvesse */
   function encargosEmpresaDe(cad, chave) {
     var g = cad && typeof cad === "object" ? cad : null, e = g && chave && g.porLicitante && g.porLicitante[chave];
@@ -2802,7 +2817,7 @@
 
   var LicitacaoDocs = {
     montar: montar, html: html, gerar: gerar, pendencias: pendencias, paginar: paginar, documento: documento,
-    elaborarCronograma: elaborarCronograma, empresaDoCertame: empresaDoCertame, temLicitante: temLicitante, conferirEdital: conferirEdital,
+    elaborarCronograma: elaborarCronograma, empresaDoCertame: empresaDoCertame, anonimizar: anonimizar, temLicitante: temLicitante, conferirEdital: conferirEdital,
     baseDe: baseDe, parseEncargos: parseEncargos, parseBdi: parseBdi, quadroBdi: quadroBdi, formulaBdiPadrao: formulaBdiPadrao, conferirValores: conferirValores,
     css: CSS,
     secoesPacote: secoesPacote, secoesPadraoPacote: secoesPadraoPacote, chaveLicitante: chaveLicitante, secoesDoPacote: secoesDoPacote, secoesExigidas: secoesExigidas, temEscolhaPacote: temEscolhaPacote,

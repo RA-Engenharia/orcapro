@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.489",
+versao: "1.2.490",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -22696,6 +22696,23 @@ try {
 var SH_RES = "Resumo", SH_SINT = "Sintética", SH_ANAL = "Analítica";
 var BDI_ADDR = "'" + SH_RES + "'!$B$6";
 var BDI_CELL = "p_BDI";
+function certameAnonimo(o) {
+var lic = o && o.config && o.config.licitacao;
+return !!(lic && lic.licitante && lic.licitante.semIdentificacao === true);
+}
+function semAutor(chave, valor) {
+if (chave === "criadoPor" || chave === "atualizadoPor" || chave === "devolverPara") return "";
+if (chave === "por" && typeof valor === "string" && valor.indexOf("@") > 0) return "";
+return valor;
+}
+function metaSemIdentificacao(o) {
+if (!certameAnonimo(o)) return o;
+var lic = o.config.licitacao;
+var copia = function (x) { var y = {}; Object.keys(x).forEach(function (k) { y[k] = x[k]; }); return y; };
+var r = copia(o); r.config = copia(o.config); r.config.licitacao = copia(lic);
+r.config.licitacao.licitante = { semIdentificacao: true };
+return r;
+}
 function ref(sheet, cell) { return "'" + sheet + "'!" + cell; }
 var MOEDA = 'R$ #,##0.00', NUM = '#,##0.00', PCT = '0.00"%"';
 var navy = 'FF0F2740', aco = 'FF2E6F9E', cinza = 'FFEFF3F8', branco = 'FFFFFFFF',
@@ -24010,7 +24027,9 @@ var orcMeta = {};
 for (var mk in orc) {
 if (Object.prototype.hasOwnProperty.call(orc, mk) && foraMeta.indexOf(mk) < 0) orcMeta[mk] = orc[mk];
 }
-var metaJson = JSON.stringify(orcMeta);
+orcMeta = metaSemIdentificacao(orcMeta);
+var anonimoMeta = certameAnonimo(orc);
+var metaJson = JSON.stringify(orcMeta, anonimoMeta ? semAutor : undefined);
 var FATIA = 30000, metaPartes = Math.max(1, Math.ceil(metaJson.length / FATIA));
 var propriasJson = '', propriasPartes = 0, propriasQtd = 0;
 try {
@@ -24028,7 +24047,7 @@ if (vistos[k]) continue;
 vistos[k] = 1;
 var reg = Bases.obter('PROPRIA', cod);
 if (!reg) continue;
-lista.push(reg);
+lista.push(anonimoMeta ? JSON.parse(JSON.stringify(reg, semAutor)) : reg);
 (reg.insumos || []).forEach(function (i) {
 if (String(i.fonte || '').toUpperCase() === 'PROPRIA' && i.codigo) pilha.push(String(i.codigo));
 });
@@ -71516,12 +71535,12 @@ if (s(bloco.arredondamento)) lic.arredondamentoPacote = s(bloco.arredondamento);
 if (bloco.licitante && typeof bloco.licitante === "object" && !Array.isArray(bloco.licitante)) {
 var lt = {}, algum = false;
 CAMPOS_LICITANTE.forEach(function (k) { var v = s(bloco.licitante[k]); lt[k] = v; if (v) algum = true; });
-if (bloco.licitante.semIdentificacao === true) {
-CAMPOS_LICITANTE.forEach(function (k) { lt[k] = ""; });
+if (bloco.licitante.semIdentificacao === true && !algum) {
 lt.semIdentificacao = true;
 lic.licitante = lt;
 lic.licitanteTimbrado = null;
 } else if (algum) {
+if (bloco.licitante.semIdentificacao === true) lt.semIdentificacao = true;
 lic.licitante = lt;
 var temK = function (k) { return Object.prototype.hasOwnProperty.call(bloco.licitante, k); };
 var temChavesTimb = { topo: temK("timbradoTopo"), fundo: temK("timbradoFundo"), pagina: temK("timbradoPagina") };
@@ -74249,10 +74268,19 @@ var tb = Lc.timbradoDe ? Lc.timbradoDe(l.cnpj) : { topo: "", fundo: "" };
 o.timbradoTopo = tb.topo; o.timbradoFundo = tb.fundo;
 o.timbradoPagina = s(tb.pagina); o.timbradoMargens = tb.pagina ? (tb.margens || null) : null;
 if (l.semIdentificacao === true) {
+var ident = {}; Object.keys(o).forEach(function (k) { ident[k] = o[k]; });
+if (CAMPOS_EMP.some(function (k) { return s(ident[k]); })) o._identificada = ident;
 o._semIdentificacao = true;
 CAMPOS_EMP.forEach(function (k) { o[k] = ""; });
 o.timbradoTopo = ""; o.timbradoFundo = ""; o.timbradoPagina = ""; o.timbradoMargens = null;
 }
+return o;
+}
+function anonimizar(emp) {
+var o = { _certame: true, _semIdentificacao: true };
+o._chaveEncargos = s(emp && (emp.cnpj || emp._chaveEncargos)).replace(/\D+/g, "");
+CAMPOS_EMP.forEach(function (k) { o[k] = ""; });
+o.timbradoTopo = ""; o.timbradoFundo = ""; o.timbradoPagina = ""; o.timbradoMargens = null; o.logo = "";
 return o;
 }
 function cidadeDe(orc, lic, opcoes) {
@@ -76064,7 +76092,7 @@ if (!t) falta.push("a tabela SINAPI de " + uf + " (" + (reg === true ? "desonera
 }
 return { tab: t, uf: uf, regime: reg, falta: falta };
 }
-function chaveEncargos(lic, empresa) { return chaveLicitante(lic) || s(empresa && empresa.cnpj).replace(/\D+/g, ""); }
+function chaveEncargos(lic, empresa) { return chaveLicitante(lic) || s(empresa && (empresa.cnpj || empresa._chaveEncargos)).replace(/\D+/g, ""); }
 function encargosEmpresaDe(cad, chave) {
 var g = cad && typeof cad === "object" ? cad : null, e = g && chave && g.porLicitante && g.porLicitante[chave];
 if (!e || typeof e !== "object" || !e.valores || typeof e.valores !== "object") return null;
@@ -76096,7 +76124,7 @@ return out;
 }
 var LicitacaoDocs = {
 montar: montar, html: html, gerar: gerar, pendencias: pendencias, paginar: paginar, documento: documento,
-elaborarCronograma: elaborarCronograma, empresaDoCertame: empresaDoCertame, temLicitante: temLicitante, conferirEdital: conferirEdital,
+elaborarCronograma: elaborarCronograma, empresaDoCertame: empresaDoCertame, anonimizar: anonimizar, temLicitante: temLicitante, conferirEdital: conferirEdital,
 baseDe: baseDe, parseEncargos: parseEncargos, parseBdi: parseBdi, quadroBdi: quadroBdi, formulaBdiPadrao: formulaBdiPadrao, conferirValores: conferirValores,
 css: CSS,
 secoesPacote: secoesPacote, secoesPadraoPacote: secoesPadraoPacote, chaveLicitante: chaveLicitante, secoesDoPacote: secoesDoPacote, secoesExigidas: secoesExigidas, temEscolhaPacote: temEscolhaPacote,
@@ -78380,7 +78408,7 @@ return r;
 },
 pacote: function (id) {
 var i = idOk(id); if (!i) return semId();
-return chamar("GET", "/certames/" + i + "/pacote", null, true, "pacote").then(function (r) { if (r.ok) r.pacote = r.corpo; return r; });
+return chamar("GET", "/certames/" + i + "/pacote?duas_versoes=1", null, true, "pacote") .then(function (r) { if (r.ok) r.pacote = r.corpo; return r; });
 },
 naoOrcei: function (id, motivo) {
 var i = idOk(id); if (!i) return semId();
@@ -97237,6 +97265,105 @@ return md;
 var ProjPdf = { escolher: escolher, lerPagina: lerPagina, escalaDoTexto: escalaDoTexto, PT_M: PT_M };
 global.ProjPdf = ProjPdf;
 if (typeof module !== "undefined" && module.exports) module.exports = ProjPdf;
+})(typeof window !== "undefined" ? window : globalThis);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/projeletr.js ==== */
+try {
+(function (global) {
+"use strict";
+function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t; }
+function nbr(t) { return parseFloat(String(t).replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")); }
+var RE_QUADRO = /\b(QGBT|QGF|QDG|QDC\s*-?\s*\d*|QD\s*-?\s*\d+[A-Z]?|QF\s*-?\s*\d+|QL\s*-?\s*\d+)\b/i;
+var RE_POT = /(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(W|VA|kW|kVA)\b/i;
+var RE_SEC = /(\d+(?:[.,]\d+)?)\s*mm\s*[²2]/i;
+var RE_DISJ = /\b(\d{1,3})\s*A\b(?!\s*mA)/;
+var RE_POLOS = /\b([123])\s*P\b|\b(mono|bi|tri)\s*-?\s*polar/i;
+var RE_DR = /\b(I?DR)\b[^\n]*?(\d{2,3})\s*A?[^\n]*?(\d{2,3})\s*mA|\b(\d{2,3})\s*mA\b/i;
+var RE_LEGENDA = /legenda|ponto gen[eé]rico|simbologia|s[ií]mbolo|conven[cç]/i;
+function linhasDe(texto) { return Object.prototype.toString.call(texto) === "[object Array]" ? texto.map(String) : String(texto || "").split(/\r?\n/); }
+function polosDe(t) {
+var m = RE_POLOS.exec(t); if (!m) return 0;
+if (m[1]) return +m[1];
+return { mono: 1, bi: 2, tri: 3 }[m[2].toLowerCase()] || 0;
+}
+function potW(m) { var v = nbr(m[1]), u = m[2].toLowerCase(); return u === "kw" || u === "kva" ? v * 1000 : v; }
+function ler(texto, opts) {
+opts = opts || {};
+var emLeg = false, ls = linhasDe(texto), quadros = [], porNome = {}, atual = null, pontos = { luz: {}, tomada2x: 0, tomada4x: 0, arc: {}, chuveiro: {} }, dps = 0, avisos = [], ignoradas = 0;
+ls.forEach(function (l0, ix) {
+var l = sa(l0).replace(/\s+/g, " ").trim(); if (!l) { emLeg = false; return; }
+if (/^(legenda|simbologia|convencoes)\b/i.test(l)) { emLeg = true; ignoradas++; return; }
+var mq = RE_QUADRO.exec(l);
+var temCirc = /^(?:C\s*-?\s*)?(\d{1,3})\b/i.exec(l);
+var mp = RE_POT.exec(l), ms = RE_SEC.exec(l), md = RE_DISJ.exec(l.replace(RE_SEC, " ").replace(RE_POT, " "));
+if (mq && !(temCirc && mp && ms)) {
+var nome = mq[1].toUpperCase().replace(/\s|-/g, "");
+if (/quadro|carga|qgbt|^\s*q[dgfl]/i.test(l)) {
+if (!porNome[nome]) { porNome[nome] = { nome: nome, circuitos: [], totalW: null, linha: ix + 1, dr: [], dps: 0 }; quadros.push(porNome[nome]); }
+else if (porNome[nome].circuitos.length) avisos.push("quadro " + nome + " aparece de novo na linha " + (ix + 1) + ": circuitos repetidos não somam");
+atual = porNome[nome]; emLeg = false;
+return;
+}
+}
+if (/\bDPS\b/i.test(l)) { var nd = /(\d+)\s*x\s*DPS|DPS[^0-9]*\b(\d)\s*(?:un|p[cç])/i.exec(l); var k = nd ? +(nd[1] || nd[2]) : 1; if (atual) atual.dps += k; else dps += k; return; }
+if (atual && /\b(I?DR)\b/.test(l) && /mA/i.test(l)) {
+var a = /(\d{2,3})\s*A\b/.exec(l), mA = /(\d{2,3})\s*mA/i.exec(l);
+atual.dr.push({ corrente: a ? +a[1] : null, mA: mA ? +mA[1] : null, polos: polosDe(l) || (/(?:4|tetra)\s*P/i.test(l) ? 4 : 2), linha: ix + 1 });
+if (!(temCirc && mp && ms)) return;
+}
+if (atual && /^total/i.test(l) && mp) { atual.totalW = potW(mp); return; }
+if (atual && temCirc && mp && ms && md) {
+var id = temCirc[1];
+if (atual.circuitos.some(function (c) { return c.id === id; })) return;
+var resto = l.slice(temCirc[0].length).replace(RE_POT, "|").split("|")[0].trim();
+atual.circuitos.push({ id: id, desc: resto, potW: potW(mp), secao: nbr(ms[1]), disjA: +md[1], polos: polosDe(l) || 1, dr: /\bDR\b|IDR/.test(l), linha: ix + 1, texto: l });
+return;
+}
+if (emLeg || RE_LEGENDA.test(l)) { ignoradas++; return; }
+var m, re;
+re = /\bARC\s*-?\s*(\d{4,5})\b/gi; while ((m = re.exec(l))) pontos.arc[m[1]] = (pontos.arc[m[1]] || 0) + 1;
+re = /\bCHU\s*-?\s*(\d{4})\s*W?\b/gi; while ((m = re.exec(l))) pontos.chuveiro[m[1]] = (pontos.chuveiro[m[1]] || 0) + 1;
+re = /\((2|4)\s*x\)/gi; while ((m = re.exec(l))) { if (m[1] === "2") pontos.tomada2x++; else pontos.tomada4x++; }
+var lz = l.replace(/\bCHU\s*-?\s*\d{4}\s*W?\b/gi, " ");
+if (!/mm|\bA\b|disj|circ/i.test(lz)) { re = /(?:^|\s)(\d{1,3})\s*W\b/g; while ((m = re.exec(lz))) { var w = +m[1]; if (w >= 5 && w <= 400) pontos.luz[w] = (pontos.luz[w] || 0) + 1; } }
+});
+quadros.forEach(function (q) {
+q.somaW = q.circuitos.reduce(function (s, c) { return s + c.potW; }, 0);
+if (q.totalW != null && Math.abs(q.totalW - q.somaW) > Math.max(1, 0.01 * q.totalW)) avisos.push("quadro " + q.nome + ": TOTAL escrito " + q.totalW + " W ≠ soma dos circuitos " + q.somaW + " W (confira a tabela)");
+if (!q.circuitos.length) avisos.push("quadro " + q.nome + " sem circuitos legíveis no texto");
+});
+var disj = {}, cabos = {}, drs = {};
+quadros.forEach(function (q) {
+q.circuitos.forEach(function (c) {
+var k = c.disjA + "A " + c.polos + "P"; disj[k] = disj[k] || { corrente: c.disjA, polos: c.polos, n: 0, quadros: [] }; disj[k].n++; if (disj[k].quadros.indexOf(q.nome) < 0) disj[k].quadros.push(q.nome);
+var ks = String(c.secao); cabos[ks] = cabos[ks] || { secao: c.secao, circuitos: 0, comprimento: null, pendente: "o PDF não traz o comprimento dos condutores: medir na planta ou informar" }; cabos[ks].circuitos++;
+});
+q.dr.forEach(function (d) { var k = (d.corrente || "?") + "A " + (d.mA || "?") + "mA " + d.polos + "P"; drs[k] = drs[k] || { corrente: d.corrente, mA: d.mA, polos: d.polos, n: 0 }; drs[k].n++; });
+dps += q.dps;
+});
+var nLuz = Object.keys(pontos.luz).reduce(function (s, k) { return s + pontos.luz[k]; }, 0);
+var el = [], seq = 0;
+function E(papel, sub, nome, qto, porque, extra) { var e = { id: "ele" + (++seq), classe: "PDF-ELETRICO", nome: nome, tipoNome: "", papel: papel, disciplina: "eletrica", sub: sub || "", qto: qto || {}, qtoFonte: {}, ambientes: [], ambientesCat: [], externo: null, camadas: [], materiais: [], psets: {}, porque: porque }; if (extra) for (var k in extra) e[k] = extra[k]; el.push(e); }
+quadros.forEach(function (q) { E("quadro-eletrico", "", "Quadro " + q.nome, {}, "quadro de cargas «" + q.nome + "» (linha " + q.linha + " do texto do PDF), " + q.circuitos.length + " circuito(s)"); });
+quadros.forEach(function (q) { q.circuitos.forEach(function (c) { E("disjuntor", c.disjA + "A-" + c.polos + "P", "Disjuntor " + c.polos + "P " + c.disjA + " A — " + q.nome + " circ. " + c.id, {}, "quadro " + q.nome + ", circuito " + c.id + ": disjuntor " + c.disjA + " A, " + c.polos + " polo(s) (linha " + c.linha + ")"); }); });
+Object.keys(cabos).forEach(function (k) { E("cabo", "", "Cabo " + k + " mm²", {}, cabos[k].circuitos + " circuito(s) com seção " + k + " mm²; comprimento PENDENTE (o PDF não diz)", { psets: { Projeto: { secao: cabos[k].secao } } }); });
+Object.keys(pontos.luz).forEach(function (w) { for (var i = 0; i < pontos.luz[w]; i++) E("luminaria", w + "W", "Ponto de luz " + w + " W", {}, "rótulo «" + w + "W» na planta"); });
+for (var t2 = 0; t2 < pontos.tomada2x; t2++) E("tomada", "10A", "Tomada dupla (2x)", {}, "rótulo «(2x)» na planta", { modulos: 2 });
+for (var t4 = 0; t4 < pontos.tomada4x; t4++) E("tomada", "10A", "Tomada quádrupla (4x)", {}, "rótulo «(4x)» na planta", { modulos: 4 });
+return {
+ok: true, fonte: "pdf-eletrico", quadros: quadros, pontos: pontos, avisos: avisos, linhasLegenda: ignoradas,
+quantidades: {
+quadros: quadros.length, disjuntores: Object.keys(disj).map(function (k) { return disj[k]; }).sort(function (a, b) { return a.corrente - b.corrente || a.polos - b.polos; }),
+dr: Object.keys(drs).map(function (k) { return drs[k]; }), dps: dps, cabos: Object.keys(cabos).map(function (k) { return cabos[k]; }).sort(function (a, b) { return a.secao - b.secao; }),
+pontosLuz: nLuz, tomadas2x: pontos.tomada2x, tomadas4x: pontos.tomada4x,
+arCondicionado: pontos.arc, chuveiros: pontos.chuveiro
+},
+elementos: el, espacos: [], modelo: { pavimentos: [] }, cobertura: { fonte: "pdf-eletrico", elementos: el.length }
+};
+}
+var ProjEletr = { ler: ler };
+global.ProjEletr = ProjEletr;
+if (typeof module !== "undefined" && module.exports) module.exports = ProjEletr;
 })(typeof window !== "undefined" ? window : globalThis);
 } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-1.js.map

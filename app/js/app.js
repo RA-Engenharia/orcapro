@@ -3022,6 +3022,7 @@
         case "proposta-imprimir": window.print(); break;
         case "proposta-word": if (this._propostaWord) this._propostaWord(); break;
         case "proposta-pdf": if (this._propostaPdf) this._propostaPdf(); break;
+        case "proposta-alternar": if (this._propostaAlternar) this._propostaAlternar.onClick(); break;
         case "proposta-fechar": this.fecharProposta(); break;
       }
     },
@@ -12818,7 +12819,20 @@
       };
       var montarPacote = function (base) {
         {
-          var emp = cx.emp;
+          /* 02/12/2026 (Rogério): DUAS versões da proposta, identificada e sem identificação (botão no topo do documento; a devolução manda
+             as duas ao CertamePRO). Padrão: a que o certame pede (chave "Documentos sem identificação"). */
+          var escolhida = (self._licVariante && self._licVariante.orc === orc.id) ? self._licVariante.v : null;   // vale só para ESTE orçamento
+          var pularConferencia = !!self._licPularConferencia; self._licPularConferencia = false; self._licVariante = null;   // revisão 02/12: não vaza
+          var doCertame = (cx.emp && cx.emp._semIdentificacao) ? "sem_identificacao" : "identificada";
+          var variante = (auto && auto.variante) || escolhida || doCertame;
+          /* sem os dados da empresa no orçamento (pacote importado antes da atualização, ou baixado em arquivo) não há versão identificada */
+          var temIdentificada = self._licTemIdentificada(cx.emp);
+          if (variante === "identificada" && !temIdentificada) {
+            if (auto) { falhaAuto("o orçamento não tem os dados da empresa; importe o pacote de novo pelo CertamePRO"); return; }
+            variante = doCertame;
+          }
+          var sufixoVar = variante === "sem_identificacao" ? "_sem_identificacao" : "_identificada";
+          var emp = self._licEmpDaVariante(cx.emp, variante);
           var opc = { base: base };
           /* item sem composição no pacote abre pelo MESMO resolvedor do "Analítico do item" (js/licitacaodocs.js, composicaoDaBase) */
           /* ⚠ revisão de 27/11/2026: devolve SÓ o que dá para conferir — UF, competência (mês) e regime da base que abriu; o motor
@@ -12873,7 +12887,7 @@
               UI.toast("Gerando o PDF (" + folhas.length + " páginas)…", "ok");
               PdfDireto.gerar(folhas, { titulo: tit, produtor: "OrçaPRO" }).then(function (res) {
                 baixandoPdf = false;
-                PdfDireto.baixar(res.blob, "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + ".pdf");
+                PdfDireto.baixar(res.blob, "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + sufixoVar + ".pdf");
                 UI.toast("PDF pronto: " + res.paginas + " páginas. Envie no CertamePRO, passo 5.", "ok");
               }).catch(function (eG) {
                 baixandoPdf = false;
@@ -12883,9 +12897,17 @@
             /* WORD (27/11/2026): o MESMO HTML do PDF vira .docx editável (js/docx.js), A4 deitado para a planilha e as CPUs caberem */
             var baixarWord = function () {
               if (typeof Gestao === "undefined" || !Gestao.docxBaixar) { UI.toast("A saída em Word não está disponível nesta versão.", "erro"); return; }
-              Gestao.docxBaixar(r.html, { titulo: "Proposta_" + String(orc.numero || "licitacao"), corTitulo: "#1F3864", corTexto: "#000000", corDestaque: "#1F3864", corFundoEscuro: "#1F3864", formato: "a4-paisagem", fonteTexto: "Arial", fonteTitulo: "Arial" });
+              Gestao.docxBaixar(r.html, { titulo: "Proposta_" + String(orc.numero || "licitacao") + sufixoVar, criador: variante === "sem_identificacao" ? " " : "", corTitulo: "#1F3864", corTexto: "#000000", corDestaque: "#1F3864", corFundoEscuro: "#1F3864", formato: "a4-paisagem", fonteTexto: "Arial", fonteTitulo: "Arial" });
             };
-            self._abrirPrint("Proposta — " + (orc.numero || "licitação"), r.html, "imprimir", { pdf: baixarPdf, word: baixarWord });
+            var outra = variante === "sem_identificacao" ? "identificada" : "sem_identificacao";
+            var alternar = (auto || (outra === "identificada" && !temIdentificada)) ? null : { rotulo: outra === "sem_identificacao" ? "Ver sem identificação" : "Ver identificada", onClick: function () {
+              self._licVariante = { orc: orc.id, v: outra }; self._licPularConferencia = true; montarPacote(base); },
+              /* faixa vermelha: a versão aberta NÃO é a que este certame pede (chave "Documentos sem identificação" do CertamePRO) */
+              aviso: variante !== doCertame ? (doCertame === "sem_identificacao"
+                ? "Atenção: este certame é SEM identificação. Esta é a versão identificada; não envie esta ao órgão."
+                : "Atenção: esta é a versão sem identificação; este certame pede a proposta identificada.") : "" };
+            self._abrirPrint("Proposta — " + (orc.numero || "licitação") + (variante === "sem_identificacao" ? " (sem identificação)" : " (identificada)"), r.html, "imprimir",
+              { pdf: baixarPdf, word: baixarWord, alternar: alternar, semEmpresaNoTitulo: variante === "sem_identificacao" });
             try { LicitacaoDocs.paginar(document.querySelector("#proposta-print .ld-raiz")); } catch (eP) { if (auto) { self.fecharProposta(); falhaAuto("falha ao paginar: " + eP.message); return; } UI.toast("Falha ao paginar o pacote: " + eP.message, "erro"); }
             if (auto) {
               /* as folhas precisam estar na tela para o PdfDireto medir o texto: grava e fecha logo em seguida */
@@ -12901,7 +12923,7 @@
           var conf = [];
           try { conf = LicitacaoDocs.conferirEdital(pr.dados_, lic) || []; } catch (eCf) { conf = []; }
           var reprovou = conf.filter(function (c) { return !c.ok; }).length;   // "não conferido" também para e avisa: não é verde
-          if (auto || (!pr.total && !reprovou)) { gerar(); return; }   // automático: as pendências saem no PDF em vermelho e na conferência do CertamePRO
+          if (auto || pularConferencia || (!pr.total && !reprovou)) { gerar(); return; }   // automático: as pendências saem no PDF em vermelho e na conferência do CertamePRO
           var lista = function (tit, a) {
             return a.length ? '<h4 style="margin:10px 0 4px;font-size:13px">' + tit + '</h4><ul style="margin:0 0 0 18px;font-size:12.5px">' + a.map(function (x) { return '<li>' + Util.esc(x) + '</li>'; }).join("") + '</ul>' : "";
           };
@@ -13148,7 +13170,9 @@
     /* 21/11/2026: a devolução agora gera e envia o PDF sozinha (_licEnviarPdf → rota proposta-completa-pdf). O texto só diz
        "enviado" quando o CertamePRO respondeu OK para o PDF; se falhar, volta o recado de enviar à mão, com o motivo. */
     _licTextoFaltaPdf: function (res) {
-      if (res && res.pdf && res.pdf.ok) return "Orçamento e proposta em PDF (" + res.pdf.paginas + " páginas) devolvidos ao CertamePRO. Não precisa salvar nem enviar nada.";
+      if (res && res.pdf && res.pdf.ok) return "Orçamento e proposta em PDF (" + res.pdf.paginas + " páginas) devolvidos ao CertamePRO" +
+        (res.pdf.versoes === 2 ? ", nas duas versões (identificada e sem identificação)" : "") + ". Não precisa salvar nem enviar nada." +
+        (res.pdf.aviso ? " Atenção: " + res.pdf.aviso : "");
       return "Orçamento devolvido. A proposta em PDF não foi junto" + (res && res.pdf && res.pdf.erro ? " (" + res.pdf.erro + ")" : "") +
         ": abra, salve em PDF e envie no CertamePRO, em Orçamento → Proposta completa.";
     },
@@ -13790,22 +13814,61 @@
 
     /* Gera o PDF do pacote (licitacaoPacote em modo automático) e envia ao CertamePRO. Resolve { ok, paginas, erro }. Nunca rejeita. */
     _licEnviarPdf: function (orc, d, empresaAprovada) {
+      /* 02/12/2026 (Rogério): manda as DUAS versões, identificada e sem identificação (?variante=...). O CertamePRO (0.21.2) guarda as duas e
+         põe na pasta de envio a que a chave do certame pede. Uma de cada vez: as folhas são medidas na tela. */
       var self = this;
-      return new Promise(function (resolve) {
-        var feito = false, fim = function (x) { if (!feito) { feito = true; resolve(x); } };
-        setTimeout(function () { fim({ ok: false, erro: "o PDF levou mais de 3 minutos para ficar pronto" }); }, 180000);
-        try {
-          self.licitacaoPacote({ orc: orc, empresaOk: !!empresaAprovada, aoPdf: function (res) {
-            if (!res.ok) { fim({ ok: false, erro: res.erro || "não consegui gerar o PDF" }); return; }
-            var url = String(d.url || "").replace(/\/orcamento-orcapro(\?|$)/, "/proposta-completa-pdf$1");
-            if (url === d.url) { fim({ ok: false, erro: "endereço do CertamePRO sem a rota do PDF" }); return; }
-            var nome = "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + ".pdf";
-            self._licPost({ url: url, host: d.host }, res.blob, nome).then(function (p) {
-              fim(p.ok ? { ok: true, paginas: res.paginas } : { ok: false, erro: p.erro || "o CertamePRO não aceitou o PDF" });
-            });
-          } });
-        } catch (e) { fim({ ok: false, erro: e && e.message ? e.message : String(e) }); }
+      var uma = function (variante) {
+        return new Promise(function (resolve) {
+          var feito = false, fim = function (x) { if (!feito) { feito = true; resolve(x); } };
+          setTimeout(function () { fim({ ok: false, erro: "o PDF levou mais de 3 minutos para ficar pronto" }); }, 180000);
+          try {
+            self.licitacaoPacote({ orc: orc, empresaOk: !!empresaAprovada, variante: variante, aoPdf: function (res) {
+              if (!res.ok) { fim({ ok: false, erro: res.erro || "não consegui gerar o PDF" }); return; }
+              var url = String(d.url || "").replace(/\/orcamento-orcapro(\?|$)/, "/proposta-completa-pdf$1");
+              if (url === d.url) { fim({ ok: false, erro: "endereço do CertamePRO sem a rota do PDF" }); return; }
+              url += (url.indexOf("?") >= 0 ? "&" : "?") + "variante=" + variante;
+              var nome = "Proposta_" + String(orc.numero || "licitacao").replace(/[^A-Za-z0-9._-]+/g, "_") + "_" + variante + ".pdf";
+              self._licPost({ url: url, host: d.host }, res.blob, nome).then(function (p) {
+                fim(p.ok ? { ok: true, paginas: res.paginas, j: p.j || null } : { ok: false, erro: p.erro || "o CertamePRO não aceitou o PDF" });
+              });
+            } });
+          } catch (e) { fim({ ok: false, erro: e && e.message ? e.message : String(e) }); }
+        });
+      };
+      /* revisão 02/12: PRIMEIRO a versão que o certame pede (é a que vai para a pasta de envio; sem ela não está entregue). A outra só
+         vai se o CertamePRO respondeu "variante" (0.21.3+ guarda as versões); um CertamePRO antigo poria a segunda por cima da primeira. */
+      var lic = (typeof Licitacao !== "undefined" && Licitacao.cfg) ? Licitacao.cfg(orc) : null;
+      var temId = true;
+      try { temId = self._licTemIdentificada(self._licEmpresaCertame(orc).emp); } catch (eTi) { temId = true; }
+      var primeira = (lic && lic.licitante && lic.licitante.semIdentificacao === true) ? "sem_identificacao" : "identificada";
+      var segunda = primeira === "identificada" ? "sem_identificacao" : "identificada";
+      var nomeV = function (v) { return v === "identificada" ? "identificada" : "sem identificação"; };
+      return uma(primeira).then(function (r1) {
+        if (!r1.ok) return r1;
+        if (!(r1.j && typeof r1.j === "object" && r1.j.variante)) return { ok: true, paginas: r1.paginas, versoes: 1 };
+        /* quem sabe qual versão o certame pede AGORA é o CertamePRO (a chave pode ter mudado depois da importação) */
+        var noEnvio = r1.j.na_pasta_de_envio !== false;
+        var semDados = "o orçamento não tem os dados da empresa; importe o pacote de novo pelo CertamePRO";
+        return (segunda === "identificada" && !temId ? Promise.resolve({ ok: false, erro: semDados }) : uma(segunda)).then(function (r2) {
+          if (r2.ok && r2.j && r2.j.na_pasta_de_envio === true) noEnvio = true;
+          if (!noEnvio) return { ok: false, erro: "o certame pede a versão " + nomeV(segunda) + " e ela não chegou: " + (r2.erro || "o CertamePRO não a pôs na pasta de envio") };
+          if (r2.ok) return { ok: true, paginas: r1.paginas, versoes: 2 };
+          return { ok: true, paginas: r1.paginas, versoes: 1,
+            aviso: "só a versão " + nomeV(primeira) + " chegou; a " + nomeV(segunda) + " não (" + (r2.erro || "erro") + ")." };
+        });
       });
+    },
+
+    /* Empresa do documento conforme a versão: "identificada" usa os dados do licitante (guardados mesmo quando o certame é sem
+       identificação); "sem_identificacao" apaga tudo o que identifica (LicitacaoDocs.anonimizar). */
+    _licTemIdentificada: function (emp) {
+      return !!(emp && (emp._identificada || !emp._semIdentificacao));
+    },
+    _licEmpDaVariante: function (emp, variante) {
+      emp = emp || {};
+      var ident = emp._identificada || (emp._semIdentificacao ? null : emp);
+      if (variante === "sem_identificacao") return LicitacaoDocs.anonimizar ? LicitacaoDocs.anonimizar(ident || emp) : emp;
+      return ident || emp;
     },
 
     /* A TELA do botão manual: o que o CertamePRO respondeu, ou como enviar à mão. */
@@ -18367,12 +18430,14 @@
       this._propostaWord = (extras && typeof extras.word === "function") ? extras.word : null;
       /* PDF direto (só o pacote da proposta de licitação): vira o botão principal; o Imprimir fica ao lado */
       this._propostaPdf = (extras && typeof extras.pdf === "function") ? extras.pdf : null;
+      /* 02/12/2026: proposta de licitação nas duas versões: "Ver sem identificação" / "Ver identificada" */
+      this._propostaAlternar = (extras && extras.alternar && typeof extras.alternar.onClick === "function") ? extras.alternar : null;
       var limpo = String(titulo == null ? "" : titulo).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
       // White-label: o <title> da página sai no cabeçalho/rodapé de impressão do
       // navegador — enquanto o documento está aberto, o título vira o do DOCUMENTO
       // (com o nome da empresa do cliente), não o do produto. Restaura ao fechar.
       if (this._tituloApp == null) this._tituloApp = document.title;
-      var nomeEmp = this._licNomeEmpresaTitulo();
+      var nomeEmp = (extras && extras.semEmpresaNoTitulo) ? "" : this._licNomeEmpresaTitulo();
       try { document.title = (limpo || "Documento") + (nomeEmp ? " — " + nomeEmp : ""); } catch (eT) {}
       var ic = (icone && typeof Icones !== "undefined") ? Icones.get(icone, 15) : "";
       var overlay = document.createElement("div");
@@ -18381,8 +18446,10 @@
         '<div class="prop-toolbar no-print"><span class="ttl">' + ic + Util.esc(limpo) + '</span>' +
         (this._propostaPdf ? '<button class="btn sm success" data-acao="proposta-pdf" title="Grava o PDF direto: A4 em pé, com texto selecionável">' + (typeof Icones !== 'undefined' ? Icones.get('baixar', 15) : '') + ' Baixar PDF</button>' : '') +
         '<button class="btn sm' + (this._propostaPdf ? '' : ' success') + '" data-acao="proposta-imprimir">' + (typeof Icones !== 'undefined' ? Icones.get('imprimir', 15) : '') + (this._propostaPdf ? ' Imprimir' : ' Imprimir / Salvar PDF') + '</button>' +
+        (this._propostaAlternar ? '<button class="btn sm" data-acao="proposta-alternar" title="A proposta sai nas duas versões: identificada e sem identificação">' + Util.esc(this._propostaAlternar.rotulo) + '</button>' : '') +
         (this._propostaWord ? '<button class="btn sm" data-acao="proposta-word" title="Baixar este documento em Word (.docx), com o texto editável">' + (typeof Icones !== 'undefined' ? Icones.get('baixar', 15) : '') + ' Baixar em Word</button>' : '') +
         '<button class="btn sm" data-acao="proposta-fechar">Fechar</button></div>' +
+        (this._propostaAlternar && this._propostaAlternar.aviso ? '<div class="no-print" role="alert" style="background:#b91c1c;color:#fff;font-weight:600;font-size:13px;padding:8px 14px">' + Util.esc(this._propostaAlternar.aviso) + '</div>' : '') +
         htmlConteudo;
       /* ⚠ A PRÉ-VISUALIZAÇÃO TEM QUE SER O PAPEL, NÃO A MESA.
        * A proposta e o relatório trazem folha própria (`.pg`, `.rel-doc`:

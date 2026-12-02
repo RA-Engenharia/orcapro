@@ -11,6 +11,26 @@
   var SH_RES = "Resumo", SH_SINT = "Sintética", SH_ANAL = "Analítica";
   var BDI_ADDR = "'" + SH_RES + "'!$B$6"; // endereço físico do parâmetro BDI (input amarelo)
   var BDI_CELL = "p_BDI"; // FASE 2: fórmulas usam o named range (legível e à prova de mover célula)
+  /* 02/12/2026 (revisão): certame "Documentos sem identificação" — esta planilha vai para a pasta de envio ao órgão. O orçamento guarda os
+     dados da empresa (para a versão identificada da PROPOSTA), mas a aba oculta leva só a marca. Cópia: o orçamento não muda. */
+  function certameAnonimo(o) {
+    var lic = o && o.config && o.config.licitacao;
+    return !!(lic && lic.licitante && lic.licitante.semIdentificacao === true);
+  }
+  /* quem criou/alterou (nome ou e-mail do usuário, que pode ser o sócio) e o link de devolução (traz o código de acesso ao certame) */
+  function semAutor(chave, valor) {
+    if (chave === "criadoPor" || chave === "atualizadoPor" || chave === "devolverPara") return "";
+    if (chave === "por" && typeof valor === "string" && valor.indexOf("@") > 0) return "";
+    return valor;
+  }
+  function metaSemIdentificacao(o) {
+    if (!certameAnonimo(o)) return o;
+    var lic = o.config.licitacao;
+    var copia = function (x) { var y = {}; Object.keys(x).forEach(function (k) { y[k] = x[k]; }); return y; };
+    var r = copia(o); r.config = copia(o.config); r.config.licitacao = copia(lic);
+    r.config.licitacao.licitante = { semIdentificacao: true };
+    return r;
+  }
   function ref(sheet, cell) { return "'" + sheet + "'!" + cell; }
 
   var MOEDA = 'R$ #,##0.00', NUM = '#,##0.00', PCT = '0.00"%"';
@@ -1864,7 +1884,9 @@
     for (var mk in orc) {
       if (Object.prototype.hasOwnProperty.call(orc, mk) && foraMeta.indexOf(mk) < 0) orcMeta[mk] = orc[mk];
     }
-    var metaJson = JSON.stringify(orcMeta);
+    orcMeta = metaSemIdentificacao(orcMeta);
+    var anonimoMeta = certameAnonimo(orc);
+    var metaJson = JSON.stringify(orcMeta, anonimoMeta ? semAutor : undefined);
     var FATIA = 30000, metaPartes = Math.max(1, Math.ceil(metaJson.length / FATIA));
 
     /* ===== AS COMPOSIÇÕES PRÓPRIAS VÃO JUNTO (v1.1.211) =====
@@ -1895,7 +1917,7 @@
           vistos[k] = 1;
           var reg = Bases.obter('PROPRIA', cod);
           if (!reg) continue;
-          lista.push(reg);
+          lista.push(anonimoMeta ? JSON.parse(JSON.stringify(reg, semAutor)) : reg);
           (reg.insumos || []).forEach(function (i) {
             if (String(i.fonte || '').toUpperCase() === 'PROPRIA' && i.codigo) pilha.push(String(i.codigo));
           });
