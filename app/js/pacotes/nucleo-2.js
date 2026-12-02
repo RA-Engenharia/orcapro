@@ -33643,7 +33643,8 @@ return '<label style="cursor:pointer" title="' + dica + '"><input type="radio" n
 var nSinapi = 0;
 (d.orc.etapas || []).forEach(function (e) {
 (e && e.itens || []).forEach(function (it) {
-if (it && it.codigo && !/^PROP-/i.test(String(it.codigo)) && RO.normFonte(it.baseFonte) === "SINAPI") nSinapi++;
+if (it && it.codigo && !/^PROP-/i.test(String(it.codigo)) && (RO.normFonte(it.baseFonte) === "SINAPI" ||
+(typeof AnaliticoBases !== "undefined" && AnaliticoBases.temSubSinapi && AnaliticoBases.temSubSinapi(it.baseFonte || it.origem, it.codigo)))) nSinapi++;
 });
 });
 var ufOrc = String(d.orc.uf || "").toUpperCase();
@@ -33657,7 +33658,7 @@ html += '<div style="font-size:12.5px;background:#eff6ff;border:1px solid #bfdbf
 ? "<b>" + nSinapi + " item(ns) SINAPI</b> abriram em insumos com o detalhamento de <b>" + Util.esc(anaUf) + "</b>, e o orçamento é de <b>" + Util.esc(ufOrc) + "</b>: " +
 "as quantidades estão certas (coeficientes são nacionais), mas o <b>preço de referência</b> desses insumos é de " + Util.esc(anaUf) + " — e vai assim nas requisições. " +
 "Carregue o de " + Util.esc(ufOrc) + " (cerca de 17 MB, uma vez) para o preço do estado. "
-: "<b>" + nSinapi + " item(ns) SINAPI</b> só abrem em insumos com o detalhamento oficial" + (ufOrc ? " de <b>" + Util.esc(ufOrc) + "</b>" : "") +
+: "<b>" + nSinapi + " item(ns) SINAPI ou com serviço da SINAPI</b> só abrem em insumos com o detalhamento oficial" + (ufOrc ? " de <b>" + Util.esc(ufOrc) + "</b>" : "") +
 " — cerca de 17 MB, baixados uma vez. Sem ele, esses itens ficam na lista \"não abriram em insumo\" e NÃO entram. ") +
 '<button type="button" class="btn sm" data-ro="analitico" style="margin-left:4px">Carregar o detalhamento' + (ufDif ? " de " + Util.esc(ufOrc) : "") + "</button>") + "</div>";
 }

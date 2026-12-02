@@ -68,7 +68,7 @@
     for (var i = 0; i < ins.length; i++) {
       var it = ins[i], ct = Number(it.custoTotal) || 0;
       if (ct <= 0) continue;
-      var rz = (String(it.tipo).toUpperCase() === "COMPOSICAO") ? razoesRec(porCodigo, it.codigo, memo, trilha) : null;
+      var rz = (String(it.tipo).toUpperCase() === "COMPOSICAO" && !deOutraBase(it)) ? razoesRec(porCodigo, it.codigo, memo, trilha) : razoesDaLinha(it);
       if (rz) { mo += ct * rz.mo; mat += ct * rz.mat; eq += ct * rz.eq; }
       else if (it.categoria === "MO") mo += ct;
       else if (it.categoria === "EQ") eq += ct;
@@ -79,6 +79,19 @@
     var r = t > 0 ? { mo: mo / t, mat: mat / t, eq: eq / t } : null;
     if (r) memo[cod] = r;
     return r;
+  }
+
+  /* sub-composição de OUTRA base (a CAERN cita serviço da SINAPI): não está neste arquivo e o código não é desta base */
+  function deOutraBase(it) { return up(it && it.fonte) === "SINAPI"; }
+
+  /* Parcela de mão de obra que o PRÓPRIO órgão publica na linha (`pctMO`, 0..1; CAERN): a linha é um serviço misto (assentamento, plantio)
+     e jogá-la inteira em MO ou em material erraria a repartição. O resto é equipamento (CHP/CHI) ou material. Sem o campo: null. */
+  function razoesDaLinha(it) {
+    var eqCat = it && up(it.categoria) === "EQ";
+    var p = it && typeof it.pctMO === "number" && isFinite(it.pctMO) ? it.pctMO : null;
+    if (p === null || p < 0 || p > 1) return null;
+    var eq = eqCat;
+    return { mo: p, mat: eq ? 0 : 1 - p, eq: eq ? 1 - p : 0 };
   }
 
   var AnaliticoBases = {
@@ -196,7 +209,8 @@
       }
       function valido(j) {
         if (!j || !Array.isArray(j.dados)) return "arquivo de analítico inválido";
-        if (j.tabela && up(j.tabela) !== up(fonte) && !(up(fonte) === "AGETOP" && /GOINFRA|AGETOP/.test(up(j.tabela)))) {
+        /* "CAERN/pctMO": o que vem depois da barra é o recurso que o arquivo exige do app (versão antiga recusa o arquivo inteiro) */
+        if (j.tabela && up(j.tabela).split("/")[0] !== up(fonte) && !(up(fonte) === "AGETOP" && /GOINFRA|AGETOP/.test(up(j.tabela)))) {
           return "analítico de outra base: pedi " + up(fonte) + " e veio " + up(j.tabela);
         }
         return "";
@@ -250,10 +264,11 @@
       ins.forEach(function (it) {
         var ct = Number(it.custoTotal) || 0;
         soma += ct;
-        var rz = (String(it.tipo).toUpperCase() === "COMPOSICAO") ? razoesRec(ent.porCodigo, it.codigo, ent.memo, {}) : null;
+        var daBase = String(it.tipo).toUpperCase() === "COMPOSICAO" && !deOutraBase(it);
+        var rz = daBase ? razoesRec(ent.porCodigo, it.codigo, ent.memo, {}) : razoesDaLinha(it);
         if (rz) {
           /* a sub mostra a categoria que ela REALMENTE é (a predominante) */
-          it.categoria = (rz.mo >= rz.mat && rz.mo >= rz.eq) ? "MO" : (rz.eq > rz.mat ? "EQ" : "MAT");
+          if (daBase) it.categoria = (rz.mo >= rz.mat && rz.mo >= rz.eq) ? "MO" : (rz.eq > rz.mat ? "EQ" : "MAT");
           mo += ct * rz.mo; mat += ct * rz.mat; eq += ct * rz.eq;
         }
         else if (it.categoria === "MO") mo += ct; else if (it.categoria === "EQ") eq += ct; else mat += ct;
@@ -326,7 +341,7 @@
          preço das composições é da tabela de construção 01/2026 — é dela o
          detalhamento (revisor, 16/10/2026: a tela dizia "2026-04"). */
       var compC = normComp(j.competenciaComposicoes) || "";
-      return { tabela: j.tabela || up(fonte), mes: normComp(j.mes) || String(j.mes || ""), uf: j.uf || "", desonerado: (j.desonerado === true || j.desonerado === false) ? j.desonerado : null,
+      return { tabela: String(j.tabela || up(fonte)).split("/")[0], mes: normComp(j.mes) || String(j.mes || ""), uf: j.uf || "", desonerado: (j.desonerado === true || j.desonerado === false) ? j.desonerado : null,
         rotuloComp: compC || normComp(j.mes) || String(j.mes || ""),
         compDiverge: !!(compC && compC !== normComp(j.mes)),
         fonte: j.fonte || "", fonteUrl: j.fonteUrl || "", conferencia: j.conferencia || null, arquivo: ent.nome };
@@ -368,7 +383,7 @@
           if (!Array.isArray(ins)) return;
           for (var i = 0; i < ins.length; i++) {
             var it = ins[i];
-            if (!it || it.codigo == null || String(it.tipo).toUpperCase() === "COMPOSICAO") continue;
+            if (!it || it.codigo == null || (String(it.tipo).toUpperCase() === "COMPOSICAO" && !deOutraBase(it))) continue;
             var c = String(it.codigo), at = idx[c];
             if (!at || (!(Number(at.custoUnitario) > 0) && Number(it.custoUnitario) > 0)) idx[c] = it;
           }
@@ -380,6 +395,12 @@
       var preco = (ent.remap && x.precos && x.precos[ent.remap] != null) ? Number(x.precos[ent.remap]) : Number(x.custoUnitario);
       return { codigo: String(x.codigo), descricao: x.descricao || "", unidade: x.unidade || "",
         custoUnitario: preco || 0, categoria: x.categoria || "", tipoItem: "insumo", fonte: up(fonte) };
+    },
+
+    /* a ficha tem serviço da SINAPI dentro? (quem abre em insumos precisa do detalhamento da SINAPI também) */
+    temSubSinapi: function (fonte, codigo) {
+      var a = this.suporta(fonte) ? this.obter(fonte, codigo) : null;
+      return !!(a && a.insumos.some(function (i) { return String(i.tipo).toUpperCase() === "COMPOSICAO" && deOutraBase(i); }));
     },
 
     _limparCache: function () { this._cache = {}; }
