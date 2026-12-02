@@ -117,7 +117,7 @@
          o servente I2543 lido como MAT levava o fator do material e saía impresso como mão de obra abaixo da tabela; e o
          I0537 sem categoria ficava cheio sem aviso. Sem a base, ou base sem categoria: o caminho de antes (fica no preço e
          entra na pendência de auxiliar sem composição). */
-      var ir = (_ehComp(i) && ctx && ctx.insumoReal) ? ctx.insumoReal(s(i.codigo)) : null;
+      var ir = (_ehComp(i) && ctx && ctx.insumoReal) ? ctx.insumoReal(s(i.codigo), i.descricao) : null;
       if (ir && ir.porBase && ir.cat) {
         if (ir.cat === cat) c.custoUnitario = _r4(u * fator);
         if (ctx.reclass) ctx.reclass[s(i.codigo)] = ir.cat;
@@ -1331,6 +1331,9 @@
       return !(lic && lic.descontoMoCoef === false);
     },
     moCoefEscolhido: function (orc) { return this._moCoefOpt(orc, null); },
+    /* o MESMO escalar da MO pelo coeficiente, para o documento (licitacaodocs composicaoDaBase) aplicar na CPU que ele monta
+       pela base — antes só os itens com a composição no pacote seguiam a regra (01/12/2026, Arcturo/Morada Nova C0843) */
+    escalarInsumosMO: function (it, k) { return _escalarInsumosMO(it, k); },
     /* Aplica o k de cada item do plano nos insumos. Com moCoef: MO pelo coeficiente; item que não tem MO na composição
        (ou nem composição) cai no preço, como antes. Devolve o registro: itens ajustados e os sem composição. */
     _escalarPlano: function (orc, plano, moCoef) {
@@ -1508,12 +1511,25 @@
         arrAux: function (v) { return _r4(Ar && Ar.auxiliar ? Ar.auxiliar(v, modo) : v); },
         baseRecusada: recusada, temBase: !!base, memo: {}, memoFator: null, semComp: {}, divergente: {}, ciclo: {}, reclass: {},
         /* insumo que a leitura marcou como composição (a mesma regra de js/licitacaodocs.js insumoReal) */
-        insumoReal: function (cod) {
+        insumoReal: function (cod, desc) {
           if (!cod) return null;
           if (base) {
             var ehComp = null; try { ehComp = base.obter(cod); } catch (eO) { ehComp = null; }
             if (ehComp) return null;
             var r = null; try { r = insumoDaBase(cod); } catch (eI) { r = null; }
+            /* 01/12/2026: código lido pela metade ("691" = I1691 PONTALETE): a MESMA regra do documento (licitacaodocs codigoPelaBase:
+               mesmo final + mesma descrição, candidato único), para o desconto e a CPU impressa classificarem o insumo igual */
+            if (!r && desc && typeof base.codigosInsumo === "function") {
+              var dig = String(cod).replace(/\D/g, ""), LD = global.LicitacaoDocs;
+              var par = LD && LD._util && LD._util.parecido;
+              if (par && dig.length >= 3 && dig === String(cod).replace(/\s/g, "")) {
+                var achou = base.codigosInsumo().filter(function (k) {
+                  if (!/^[IC]\d{4}$/i.test(k) || k.slice(-dig.length) !== dig) return false;
+                  var rk = base.insumo(k); return !!(rk && par(desc, rk.descricao) >= 0.8);
+                });
+                if (achou.length === 1) r = base.insumo(achou[0]);
+              }
+            }
             if (r && String(r.tipo || "").toUpperCase() !== "COMPOSICAO") {
               var c = String(r.categoria || "").toUpperCase();
               return { cat: (c === "MO" || c === "MAT" || c === "EQ") ? c : null, porBase: true };
@@ -1706,6 +1722,7 @@
       lic.devolverPara = "";      /* a cópia NUNCA volta sozinha ao certame: o orçamento de lá é o original */
       lic.ultimoLance = lanceN;
       lic.readequadaAoLance = { lance: lanceN, fator: fator, totalAnterior: atual, totalNovo: totalNovo, origemId: orc.id || "", origemNumero: orc.numero || "",
+        moCoeficiente: moCoef,   /* 01/12/2026: o documento monta pela base a CPU do item sem composição com a MESMA regra (licitacaodocs) */
         em: (U() && U().agoraISO) ? U().agoraISO() : new Date().toISOString() };
 
       /* CONFERÊNCIA: o que o motor calcula na cópia tem de ser exatamente o que a regra decidiu, item a item e no total */

@@ -201,6 +201,7 @@
       fonte: s(pacote.fonte),
       obter: function (cod) { return comp[String(cod)] || null; },
       insumo: function (cod) { return ins[String(cod)] || null; },
+      codigosInsumo: function () { return Object.keys(ins); },
       total: dados.length
     };
   }
@@ -793,7 +794,7 @@
     /* regime: o das tabelas do edital; sem ele, o do orçamento; sem ele, o da tabela de encargos do órgão (que diz o próprio regime) */
     var encRegP = leitura && leitura.encargos && (leitura.encargos.desonerado === true || leitura.encargos.desonerado === false) ? leitura.encargos.desonerado : null;
     var regimeProj = (tab.desonerado === true || tab.desonerado === false) ? tab.desonerado : ((orc.desonerado === true || orc.desonerado === false) ? orc.desonerado : encRegP);
-    var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMotivo = {};
+    var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBaseMotivo = {};
     /* 27/11/2026: o motivo de cada item que NÃO abriu pela base vai escrito na pendência (antes: só "UF, competência ou regime") */
     function naoAbriu(m) { daBaseRegime++; daBaseMotivo[m] = (daBaseMotivo[m] || 0) + 1; return null; }
     function txtReg(r) { return r === true ? "desonerado" : (r === false ? "não desonerado" : "não informado"); }
@@ -848,7 +849,19 @@
         /* desconto: a base explica o custo do ÓRGÃO e o item tem outro custo → o fator de _escalarInsumos */
         if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
           var kf = cu / orgCusto;
-          ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
+          /* 01/12/2026 (Venâncio/Arcturo, Morada Nova 4.3 C0843): com o desconto linear ou por item feito com "mão de obra pelo
+             coeficiente" (o padrão), a CPU montada pela base também segue a regra: o custo/hora do servente fica o da tabela
+             (R$ 18,46) e o coeficiente cai (6,0 → 6,0 × k). Antes, aqui, TODO custo unitário levava o k e a MO saía a R$ 15,84,
+             abaixo da tabela, enquanto o item com a composição no pacote (C1043) já saía certo. Sem MO na composição, ou sem
+             essa escolha, o k vai no custo unitário como antes. */
+          /* revisão 01/12: vale também a READEQUADA ao lance (a próxima peça que a licitante entrega); desconto concentrado
+             (só material/MO/equipamento) não liga a regra; desconto gravado antes da escolha existir (sem o campo) = sem a regra,
+             como os itens dele foram feitos. Fechar valor por cima: fica como antes (o fator dele já quebra a regra da MO). */
+          var dsc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null;
+          var moCoefDoc = !!dsc && !orc.fechamento && !dsc.incidencia && dsc.moCoeficiente === true;
+          var rMO = (moCoefDoc && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, kf) : { mo: 0 };
+          if (rMO.mo) daBaseMoCoef++;
+          else ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
           sm = soma(); daBaseEsc++;
         }
         if (!fecha(cu)) { daBaseNao.push(s(Ln.numero) + " (" + cod + ": base " + R(sm) + " x item " + R(cu) + ")"); return null; }
@@ -863,7 +876,19 @@
     var descTrocadas = 0, descSemBase = [], descInsOficial = [];
     /* insumo marcado como composição pela leitura: a base diz que é insumo (não composição) e qual a categoria; sem base,
        o prefixo da SEINFRA decide (I = insumo, C = composição) e a categoria fica como lida */
-    var insReclass = {};
+    var insReclass = {}, codConsertado = [];
+    function codigoPelaBase(cod, desc) {
+      if (!baseOk || !cod || !s(desc) || typeof baseOk.codigosInsumo !== "function") return null;
+      if (baseOk.obter(cod) || baseOk.insumo(cod)) return null;
+      var dig = String(cod).replace(/\D/g, "");
+      if (dig.length < 3 || dig !== String(cod).replace(/\s/g, "")) return null;   /* só código numérico truncado ("691") */
+      var achados = baseOk.codigosInsumo().filter(function (k) {
+        if (!/^[IC]\d{4}$/i.test(k) || k.slice(-dig.length) !== dig) return false;
+        var r = baseOk.insumo(k);
+        return !!(r && parecido(desc, r.descricao) >= LIM_PARECIDO);
+      });
+      return achados.length === 1 ? achados[0] : null;
+    }
     function insumoReal(cod) {
       if (!cod) return null;
       if (baseOk) {
@@ -931,6 +956,21 @@
       }
       var ins = insRaw.map(function (x) {
         var cod = s(x.codigo), cat = catDe(x), eh = String(x.tipo || "").toUpperCase() !== "COMPOSICAO";
+        /* 01/12/2026 (Venâncio/Arcturo, Morada Nova 2.6 C1630): a leitura do PDF escaneado perdeu o começo do código — "I1691
+           PONTALETE / BARROTE DE 3x3" chegou "691" — e o insumo saiu no grupo "Serviços" (composição sem detalhamento), enquanto
+           na 4.4 o mesmo barrote estava em Material. Código que a base não conhece: vale o código da base que TERMINA com os
+           mesmos dígitos E tem a mesma descrição (≥ 0,8); mais de um candidato, nada muda. */
+        var codCerto = codigoPelaBase(cod, x.descricao);
+        if (codCerto) {
+          codConsertado.push(cod + " → " + codCerto);
+          cod = codCerto;
+          var rgC = baseOk.insumo(codCerto);
+          if (rgC && String(rgC.tipo || "").toUpperCase() !== "COMPOSICAO") {
+            eh = true;
+            var cC = String(rgC.categoria || "").toUpperCase();
+            if (cC === "MO" || cC === "MAT" || cC === "EQ") cat = cC;
+          }
+        }
         /* 28/11/2026 (Morada Nova 2.6, 8.7, 10.14): linha no grupo "Serviços" do órgão vinha marcada como composição, mas I0101, I1263,
            I0796, I1180... são INSUMOS da SEINFRA (material). Saíam como "composição auxiliar sem detalhamento" e o custo ia para "outros". */
         if (!eh) {
@@ -1021,6 +1061,8 @@
     if (colidiu.length) pend.dados.push("Item(ns) acrescentado(s) por você com número igual ao do órgão (" + colidiu.slice(0, 8).join(", ") + (colidiu.length > 8 ? " e mais" : "") + "): saem com o número A.<nº> para não se confundir com a planilha do órgão.");
     if (daBaseN) pend.dados.push(daBaseN + " item(ns) sem composição no pacote saíram com a composição da base de referência pelo código (a mesma do \"Analítico do item\"); o preço é o da proposta.");
     if (daBaseEsc) pend.dados.push(daBaseEsc + " composição(ões) da base reescalada(s) pelo fator do desconto do item (o mesmo dos itens com composição do órgão).");
+    if (daBaseMoCoef) pend.dados.push(daBaseMoCoef + " dessas com a mão de obra pelo coeficiente (custo/hora da tabela mantido), como os itens com composição do órgão.");
+    if (codConsertado.length) pend.dados.push("Código de insumo lido pela metade no PDF do órgão e acertado pela base (mesmo final e mesma descrição): " + codConsertado.slice(0, 12).join("; ") + (codConsertado.length > 12 ? "…" : "") + ".");
     if (daBaseNao.length) pend.dados.push(daBaseNao.length + " item(ns) com composição na base que NÃO fecha com o custo do item (diferença acima de R$ 0,01, mesmo com o fator do desconto): saem sem detalhamento. " + daBaseNao.slice(0, 8).join("; ") + (daBaseNao.length > 8 ? " e mais " + (daBaseNao.length - 8) : "") + ". Conferir.");
     if (daBaseRegime) pend.dados.push(daBaseRegime + " item(ns) sem composição no pacote NÃO foram abertos pela base e saem \"Sem detalhamento\". Motivo: " +
       Object.keys(daBaseMotivo).map(function (m) { return m + " (" + daBaseMotivo[m] + ")"; }).join("; ") + ". Corrija no orçamento (⚙ Parâmetros: UF e regime) ou envie o certame de novo ao OrçaPRO.");

@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.487",
+versao: "1.2.488",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -71062,7 +71062,7 @@ var nova = [], somaO = 0, somaN = 0;
 (lista || []).forEach(function (i) {
 if (!i || typeof i !== "object") { nova.push(i); return; }
 var c = JSON.parse(JSON.stringify(i)), co = num(i.coeficiente), u = num(i.custoUnitario);
-var ir = (_ehComp(i) && ctx && ctx.insumoReal) ? ctx.insumoReal(s(i.codigo)) : null;
+var ir = (_ehComp(i) && ctx && ctx.insumoReal) ? ctx.insumoReal(s(i.codigo), i.descricao) : null;
 if (ir && ir.porBase && ir.cat) {
 if (ir.cat === cat) c.custoUnitario = _r4(u * fator);
 if (ctx.reclass) ctx.reclass[s(i.codigo)] = ir.cat;
@@ -71930,6 +71930,7 @@ var lic = this.cfg(orc);
 return !(lic && lic.descontoMoCoef === false);
 },
 moCoefEscolhido: function (orc) { return this._moCoefOpt(orc, null); },
+escalarInsumosMO: function (it, k) { return _escalarInsumosMO(it, k); },
 _escalarPlano: function (orc, plano, moCoef) {
 var reg = { itensMO: 0, semMO: [], semComposicao: [] };
 plano.forEach(function (x) {
@@ -72070,12 +72071,23 @@ var Ar = A(), modo = O().garantirConfig(orc).arredondamento;
 return {
 arrAux: function (v) { return _r4(Ar && Ar.auxiliar ? Ar.auxiliar(v, modo) : v); },
 baseRecusada: recusada, temBase: !!base, memo: {}, memoFator: null, semComp: {}, divergente: {}, ciclo: {}, reclass: {},
-insumoReal: function (cod) {
+insumoReal: function (cod, desc) {
 if (!cod) return null;
 if (base) {
 var ehComp = null; try { ehComp = base.obter(cod); } catch (eO) { ehComp = null; }
 if (ehComp) return null;
 var r = null; try { r = insumoDaBase(cod); } catch (eI) { r = null; }
+if (!r && desc && typeof base.codigosInsumo === "function") {
+var dig = String(cod).replace(/\D/g, ""), LD = global.LicitacaoDocs;
+var par = LD && LD._util && LD._util.parecido;
+if (par && dig.length >= 3 && dig === String(cod).replace(/\s/g, "")) {
+var achou = base.codigosInsumo().filter(function (k) {
+if (!/^[IC]\d{4}$/i.test(k) || k.slice(-dig.length) !== dig) return false;
+var rk = base.insumo(k); return !!(rk && par(desc, rk.descricao) >= 0.8);
+});
+if (achou.length === 1) r = base.insumo(achou[0]);
+}
+}
 if (r && String(r.tipo || "").toUpperCase() !== "COMPOSICAO") {
 var c = String(r.categoria || "").toUpperCase();
 return { cat: (c === "MO" || c === "MAT" || c === "EQ") ? c : null, porBase: true };
@@ -72233,6 +72245,7 @@ delete lic.descontoLinear; delete lic.descontoItens;
 lic.devolverPara = "";
 lic.ultimoLance = lanceN;
 lic.readequadaAoLance = { lance: lanceN, fator: fator, totalAnterior: atual, totalNovo: totalNovo, origemId: orc.id || "", origemNumero: orc.numero || "",
+moCoeficiente: moCoef,
 em: (U() && U().agoraISO) ? U().agoraISO() : new Date().toISOString() };
 var calcC = Orc.calcular(copia), porId = {};
 (calcC.linhas || []).forEach(function (L) { porId[L.itemId] = L; });
@@ -73930,6 +73943,7 @@ tabela: s(pacote.tabela), mes: s(pacote.mes), uf: s(pacote.uf), desonerado: paco
 fonte: s(pacote.fonte),
 obter: function (cod) { return comp[String(cod)] || null; },
 insumo: function (cod) { return ins[String(cod)] || null; },
+codigosInsumo: function () { return Object.keys(ins); },
 total: dados.length
 };
 }
@@ -74390,7 +74404,7 @@ return null;
 }
 var encRegP = leitura && leitura.encargos && (leitura.encargos.desonerado === true || leitura.encargos.desonerado === false) ? leitura.encargos.desonerado : null;
 var regimeProj = (tab.desonerado === true || tab.desonerado === false) ? tab.desonerado : ((orc.desonerado === true || orc.desonerado === false) ? orc.desonerado : encRegP);
-var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMotivo = {};
+var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBaseMotivo = {};
 function naoAbriu(m) { daBaseRegime++; daBaseMotivo[m] = (daBaseMotivo[m] || 0) + 1; return null; }
 function txtReg(r) { return r === true ? "desonerado" : (r === false ? "não desonerado" : "não informado"); }
 function regimeOk(r) { return regimeProj !== null && (r === true || r === false) && r === regimeProj; }
@@ -74438,7 +74452,11 @@ if (!(sm > 0)) return null;
 if (!fecha(cu)) {
 if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
 var kf = cu / orgCusto;
-ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
+var dsc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null;
+var moCoefDoc = !!dsc && !orc.fechamento && !dsc.incidencia && dsc.moCoeficiente === true;
+var rMO = (moCoefDoc && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, kf) : { mo: 0 };
+if (rMO.mo) daBaseMoCoef++;
+else ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
 sm = soma(); daBaseEsc++;
 }
 if (!fecha(cu)) { daBaseNao.push(s(Ln.numero) + " (" + cod + ": base " + R(sm) + " x item " + R(cu) + ")"); return null; }
@@ -74448,7 +74466,19 @@ if (porTruncB) ins.forEach(function (x) { x.custoTotalOrgao = Math.floor(nm(x.co
 return { rotulo: rot, mes: mes, insumos: ins, porTrunc: porTruncB };
 }
 var descTrocadas = 0, descSemBase = [], descInsOficial = [];
-var insReclass = {};
+var insReclass = {}, codConsertado = [];
+function codigoPelaBase(cod, desc) {
+if (!baseOk || !cod || !s(desc) || typeof baseOk.codigosInsumo !== "function") return null;
+if (baseOk.obter(cod) || baseOk.insumo(cod)) return null;
+var dig = String(cod).replace(/\D/g, "");
+if (dig.length < 3 || dig !== String(cod).replace(/\s/g, "")) return null;
+var achados = baseOk.codigosInsumo().filter(function (k) {
+if (!/^[IC]\d{4}$/i.test(k) || k.slice(-dig.length) !== dig) return false;
+var r = baseOk.insumo(k);
+return !!(r && parecido(desc, r.descricao) >= LIM_PARECIDO);
+});
+return achados.length === 1 ? achados[0] : null;
+}
 function insumoReal(cod) {
 if (!cod) return null;
 if (baseOk) {
@@ -74506,6 +74536,17 @@ if (daBase) { insRaw = daBase.insumos; daBaseN++; }
 }
 var ins = insRaw.map(function (x) {
 var cod = s(x.codigo), cat = catDe(x), eh = String(x.tipo || "").toUpperCase() !== "COMPOSICAO";
+var codCerto = codigoPelaBase(cod, x.descricao);
+if (codCerto) {
+codConsertado.push(cod + " → " + codCerto);
+cod = codCerto;
+var rgC = baseOk.insumo(codCerto);
+if (rgC && String(rgC.tipo || "").toUpperCase() !== "COMPOSICAO") {
+eh = true;
+var cC = String(rgC.categoria || "").toUpperCase();
+if (cC === "MO" || cC === "MAT" || cC === "EQ") cat = cC;
+}
+}
 if (!eh) {
 var ir = insumoReal(cod);
 if (ir) {
@@ -74583,6 +74624,8 @@ tot.semBdi += Ln.custoTotal; tot.comBdi += Ln.precoTotal;
 if (colidiu.length) pend.dados.push("Item(ns) acrescentado(s) por você com número igual ao do órgão (" + colidiu.slice(0, 8).join(", ") + (colidiu.length > 8 ? " e mais" : "") + "): saem com o número A.<nº> para não se confundir com a planilha do órgão.");
 if (daBaseN) pend.dados.push(daBaseN + " item(ns) sem composição no pacote saíram com a composição da base de referência pelo código (a mesma do \"Analítico do item\"); o preço é o da proposta.");
 if (daBaseEsc) pend.dados.push(daBaseEsc + " composição(ões) da base reescalada(s) pelo fator do desconto do item (o mesmo dos itens com composição do órgão).");
+if (daBaseMoCoef) pend.dados.push(daBaseMoCoef + " dessas com a mão de obra pelo coeficiente (custo/hora da tabela mantido), como os itens com composição do órgão.");
+if (codConsertado.length) pend.dados.push("Código de insumo lido pela metade no PDF do órgão e acertado pela base (mesmo final e mesma descrição): " + codConsertado.slice(0, 12).join("; ") + (codConsertado.length > 12 ? "…" : "") + ".");
 if (daBaseNao.length) pend.dados.push(daBaseNao.length + " item(ns) com composição na base que NÃO fecha com o custo do item (diferença acima de R$ 0,01, mesmo com o fator do desconto): saem sem detalhamento. " + daBaseNao.slice(0, 8).join("; ") + (daBaseNao.length > 8 ? " e mais " + (daBaseNao.length - 8) : "") + ". Conferir.");
 if (daBaseRegime) pend.dados.push(daBaseRegime + " item(ns) sem composição no pacote NÃO foram abertos pela base e saem \"Sem detalhamento\". Motivo: " +
 Object.keys(daBaseMotivo).map(function (m) { return m + " (" + daBaseMotivo[m] + ")"; }).join("; ") + ". Corrija no orçamento (⚙ Parâmetros: UF e regime) ou envie o certame de novo ao OrçaPRO.");
