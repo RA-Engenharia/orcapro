@@ -12992,7 +12992,9 @@
       var temItemSeinfra = !!(orc && (orc.etapas || []).some(function (e) { return ((e && e.itens) || []).some(function (it) {
         return it && /SEINFRA/i.test(String(it.baseFonte || it.origem || "")); }); }));
       if ((!String(tabs.seinfra == null ? "" : tabs.seinfra).trim() && !temItemSeinfra) || typeof AnaliticoBases === "undefined") { cb(null); return; }
-      AnaliticoBases.carregar("SEINFRA").then(function (ent) { cb(LicitacaoDocs.baseDe(ent && ent.pacote)); }, function () { cb(null); });
+      var instalada = function () { AnaliticoBases.carregar("SEINFRA").then(function (ent) { cb(LicitacaoDocs.baseDe(ent && ent.pacote)); }, function () { cb(null); }); };
+      /* 03/12/2026 (Pereiro/CE): o edital usa a 028 (onerada) e a instalada é a 028.1; sem a tabela certa nenhuma auxiliar abria */
+      AnaliticoBases.carregarVersao("SEINFRA", tabs.seinfra, LicitacaoDocs.regimeProjeto(lic && lic.leitura, orc)).then(function (pac) { cb(LicitacaoDocs.baseDe(pac)); }, instalada);
     },
 
     /* Nome da empresa no título do documento (vai no cabeçalho/rodapé da impressão do navegador). Orçamento de CERTAME: a razão

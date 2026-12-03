@@ -242,6 +242,26 @@
       return ent.promise;
     },
 
+    /* Tabela FIXA que o edital usa e que não é a instalada (SEINFRA numera a tabela e o regime muda o preço: a 028 é a onerada, a 028.1 a
+       desonerada, que é a base do app). Resolve com o pacote; rejeita quando a versão não existe em data/. */
+    VERSOES: { "SEINFRA|028": "data/analitico-seinfra-CE-028.json.gz" },
+    _versoesCache: {},
+    carregarVersao: function (fonte, versao, desonerado) {
+      var self = this, k = up(fonte) + "|" + String(versao == null ? "" : versao).trim(), url = this.VERSOES[k];
+      if (!url) return Promise.reject(new Error("sem a tabela " + k));
+      if (!this._versoesCache[k]) {
+        this._versoesCache[k] = this._pegarUma(url.replace(/\.gz$/, "")).then(function (j) {
+          if (!j || !Array.isArray(j.dados) || up(j.tabela) !== up(fonte) || String(j.mes) !== k.split("|")[1]) throw new Error("tabela " + k + " inválida");
+          return j;
+        }).catch(function (e) { delete self._versoesCache[k]; throw e; });
+      }
+      /* regime declarado no edital diferente do da tabela: não serve (revisão 03/12/2026) */
+      return this._versoesCache[k].then(function (j) {
+        if (typeof desonerado === "boolean" && j.desonerado !== desonerado) throw new Error("tabela " + k + " é de outro regime");
+        return j;
+      });
+    },
+
     /* Composição pronta para mostrar: o preço de CABEÇALHO é o da base
        instalada (o que o orçamento usa, já com a região/regime escolhidos), e
        os insumos com preço por região são remapeados. Devolve null se a base

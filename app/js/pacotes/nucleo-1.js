@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.500",
+versao: "1.2.501",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -34655,6 +34655,22 @@ throw e;
 });
 this._cache[chave] = ent;
 return ent.promise;
+},
+VERSOES: { "SEINFRA|028": "data/analitico-seinfra-CE-028.json.gz" },
+_versoesCache: {},
+carregarVersao: function (fonte, versao, desonerado) {
+var self = this, k = up(fonte) + "|" + String(versao == null ? "" : versao).trim(), url = this.VERSOES[k];
+if (!url) return Promise.reject(new Error("sem a tabela " + k));
+if (!this._versoesCache[k]) {
+this._versoesCache[k] = this._pegarUma(url.replace(/\.gz$/, "")).then(function (j) {
+if (!j || !Array.isArray(j.dados) || up(j.tabela) !== up(fonte) || String(j.mes) !== k.split("|")[1]) throw new Error("tabela " + k + " inválida");
+return j;
+}).catch(function (e) { delete self._versoesCache[k]; throw e; });
+}
+return this._versoesCache[k].then(function (j) {
+if (typeof desonerado === "boolean" && j.desonerado !== desonerado) throw new Error("tabela " + k + " é de outro regime");
+return j;
+});
 },
 montar: function (ent, codigo, itemDaBase) {
 if (!ent || !ent.porCodigo) return null;
@@ -74019,6 +74035,12 @@ if (!(n > 0)) return "";
 var u = U(), ext = u && u.valorExtenso ? u.valorExtenso(n).replace(/ (reais|real)$/, "") : "";
 return n + (ext ? " (" + ext + ")" : "") + " dias";
 }
+function regimeProjeto(leitura, orc) {
+var bool = function (x) { return x === true || x === false; }, t = leitura && leitura.tabelas, e = leitura && leitura.encargos;
+if (t && bool(t.desonerado)) return t.desonerado;
+if (orc && bool(orc.desonerado)) return orc.desonerado;
+return e && bool(e.desonerado) ? e.desonerado : null;
+}
 function baseDe(pacote) {
 if (!pacote) return null;
 var dados = Array.isArray(pacote.dados) ? pacote.dados : (Array.isArray(pacote) ? pacote : []);
@@ -74447,6 +74469,8 @@ var baseExigida = !!s(tab.seinfra) || (Array.isArray(lic.basesExigidas) ? lic.ba
 if (base) {
 if (s(tab.seinfra) && norm(base.mes) !== norm(tab.seinfra)) {
 pend.dados.push("A base de referência carregada é a tabela " + base.mes + ", e o projeto usa a SEINFRA " + s(tab.seinfra) + ": descrições e composições auxiliares da base NÃO foram usadas.");
+} else if ((base.desonerado === false && regimeProjeto(leitura, orc) === true) || (base.desonerado === true && regimeProjeto(leitura, orc) === false && !s(tab.seinfra))) {
+pend.dados.push("A base de referência carregada (" + base.mes + ") é " + (base.desonerado ? "desonerada" : "onerada") + " e o projeto é " + (base.desonerado ? "não desonerado" : "desonerado") + ": descrições e composições auxiliares da base NÃO foram usadas.");
 } else baseOk = base;
 } else if (baseExigida) {
 pend.dados.push("Base de referência (composições auxiliares) não carregada: as composições auxiliares saem sem detalhamento e as descrições ficam como lidas.");
@@ -74506,8 +74530,7 @@ return { mo: mo / soma2, mat: mat / soma2, eq: eq / soma2, compDif: difC };
 if (recusou) semUfBase.push(cod);
 return null;
 }
-var encRegP = leitura && leitura.encargos && (leitura.encargos.desonerado === true || leitura.encargos.desonerado === false) ? leitura.encargos.desonerado : null;
-var regimeProj = (tab.desonerado === true || tab.desonerado === false) ? tab.desonerado : ((orc.desonerado === true || orc.desonerado === false) ? orc.desonerado : encRegP);
+var regimeProj = regimeProjeto(leitura, orc);
 var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBaseMotivo = {};
 function naoAbriu(m) { daBaseRegime++; daBaseMotivo[m] = (daBaseMotivo[m] || 0) + 1; return null; }
 function txtReg(r) { return r === true ? "desonerado" : (r === false ? "não desonerado" : "não informado"); }
@@ -74580,6 +74603,29 @@ var porTruncB = Math.abs(soma() - cu) > 0.005 && Math.abs(somaTrunc() - cu) <= 0
 if (porTruncB) ins.forEach(function (x) { x.custoTotalOrgao = Math.floor(nm(x.coeficiente) * nm(x.custoUnitario) * 100 + 1e-6) / 100; });
 return { rotulo: rot, mes: mes, insumos: ins, porTrunc: porTruncB };
 }
+function insumoDireto(it, Ln, fonteRaw, ehSeinfra, orgCusto) {
+var comDesconto = orgCusto !== null && Math.abs(nm(Ln.custoUnitario) - orgCusto) > 0.011;
+var cod = s(Ln.codigo || it.codigo), un = s(Ln.unidade || it.unidade), cu = nm(Ln.custoUnitario), cat = "MAT", fonte = "";
+if (!cod || !(cu > 0) || it.modoCusto === "mo" || it.modoCusto === "matEq") return null;
+if (ehSeinfra) {
+if (!/^I\d{4}$/i.test(cod)) return null;
+fonte = "SEINFRA";
+var rI = baseOk ? baseOk.insumo(cod) : null, cI = String((rI && rI.categoria) || "").toUpperCase();
+if (!rI || !/^(MO|MAT|EQ)$/.test(cI) || parecido(Ln.descricao, rI.descricao) < LIM_PARECIDO) return null;
+var UtI = U(), ukI = function (u) { return (UtI && UtI.unidadeChave) ? UtI.unidadeChave(u) : s(u).toLowerCase(); };
+if (ukI(rI.unidade) !== ukI(un) || Math.abs(nm(rI.custoUnitario) - (orgCusto !== null ? orgCusto : cu)) > 0.0201 || cu > nm(rI.custoUnitario) + 0.0201) return null;
+cat = cI;
+} else if (/^SINAPI/i.test(fonteRaw)) {
+var Si = _dep("Sinapi"), Ut6 = U(), r = (Si && Si.carregado && typeof Si.obter === "function") ? Si.obter(cod) : null;
+var uk6 = function (u) { return (Ut6 && Ut6.unidadeChave) ? Ut6.unidadeChave(u) : s(u).toLowerCase(); };
+if (!r || !/insumo/i.test(String(r.tipo || r.tipoItem || "")) || uk6(r.unidade) !== uk6(un) || parecido(Ln.descricao, r.descricao) < LIM_PARECIDO) return null;
+fonte = "SINAPI";
+var cS = semAcento(s(r.categoria)).toUpperCase();
+if (/MAO DE OBRA/.test(cS)) cat = "MO"; else if (/EQUIP/.test(cS)) cat = "EQ"; else if (!/MATERIA/.test(cS)) return null;
+} else return null;
+if (cat === "MO" && (comDesconto || orgCusto === null)) return null;
+return [{ codigo: cod, descricao: s(Ln.descricao), unidade: un, fonte: fonte, coeficiente: 1, custoUnitario: cu, categoria: cat, tipo: "INSUMO" }];
+}
 var descTrocadas = 0, descSemBase = [], descInsOficial = [];
 var insReclass = {}, codConsertado = [];
 function codigoPelaBase(cod, desc) {
@@ -74644,10 +74690,14 @@ var orgCusto = (it.orgao && typeof it.orgao === "object" && it.orgao.custo != nu
 var custoIgualOrgao = orgCusto === null || Math.abs(nm(Ln.custoUnitario) - orgCusto) <= 0.011;
 var propriaOrgao = !!(it.composicaoOrgao && it.composicaoOrgao.propria);
 var propria = propriaOrgao || /PROPRI/i.test(fonteRaw);
-var insRaw = Array.isArray(it.insumos) ? it.insumos : [], daBase = null;
+var insRaw = Array.isArray(it.insumos) ? it.insumos : [], daBase = null, insDireto = null;
 if (!insRaw.length && !(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao")) {
+insDireto = insumoDireto(it, Ln, fonteRaw, ehSeinfra, orgCusto);
+if (insDireto) insRaw = insDireto;
+else {
 daBase = composicaoDaBase(it, Ln, fonteRaw, ehSeinfra, orgCusto);
 if (daBase) { insRaw = daBase.insumos; daBaseN++; }
+}
 }
 var ins = insRaw.map(function (x) {
 var cod = s(x.codigo), cat = catDe(x), eh = String(x.tipo || "").toUpperCase() !== "COMPOSICAO";
@@ -74673,6 +74723,7 @@ insReclass[cod] = ir.cat ? "base" : "prefixo";
 }
 var pelaBase = /SEINFRA/i.test(s(x.fonte)) || ehSeinfra || (!s(x.fonte) && /^[IC]\d{4}$/i.test(cod) && !!baseOk && !!(baseOk.insumo(cod) || baseOk.obter(cod)));
 var d = pelaBase ? descPelaBase(cod, x.descricao, eh, x.unidade) : s(x.descricao);
+if (propriaOrgao && s(x.descricao) && !lidaEstragada(s(x.descricao), d)) d = s(x.descricao);
 var un = s(x.unidade);
 if (!un && baseOk) { var rg = eh ? baseOk.insumo(cod) : (baseOk.obter(cod) || baseOk.insumo(cod)); if (rg && parecido(d, rg.descricao) >= LIM_PARECIDO) un = s(rg.unidade); }
 var co = nm(x.coeficiente), cu = nm(x.custoUnitario);
@@ -74724,7 +74775,7 @@ descricaoLida: s(Ln.descricao),
 unidade: s(Ln.unidade), fonte: propriaOrgao ? "PRÓPRIO" : (propria ? "PRÓPRIA" : fonteRaw.toUpperCase()),
 quantidade: Ln.quantidade, cu: Ln.custoUnitario, pu: Ln.precoUnit, ct: Ln.custoTotal, pt: Ln.precoTotal,
 insumos: ins, adm: adm, formatoAdm: !!(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao"), cats: cats, propria: propria, propriaOrgao: propriaOrgao, doOrgao: !!it.composicaoOrgao, custoIgualOrgao: custoIgualOrgao, auxOutros: auxRaw, id: Ln.itemId, refMax: null,
-daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc)
+daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc), insumoDireto: !!insDireto
 };
 try { var rf = Lic.refDoItem ? Lic.refDoItem(orc, it) : null; if (rf && rf.comBdi > 0) linhaI.refMax = rf.comBdi; } catch (eRf) {}
 itens.push(linhaI);
@@ -74830,7 +74881,7 @@ edital: edital, objeto: objInfo.texto, cidade: cidadeDe(orc, lic, opcoes), orgao
 data: dataExtensoUpper(opcoes.data), dataCurta: dataCurta(opcoes.data), prazo: "",
 validade: vEd ? validadeExt(vEd) : (vTxt || validadeExt(vCom)),
 validadeInicio: contagemValidade(lic.validadeInicio),
-prazoInicio: s(opcoes.prazoInicio)
+prazoInicio: s(opcoes.prazoInicio) || s(lic.prazoInicio)
 };
 var cartaEd = (lic.cartaDoEdital && typeof lic.cartaDoEdital === "object" && s(lic.cartaDoEdital.nome)) ? { nome: s(lic.cartaDoEdital.nome), pagina: lic.cartaDoEdital.pagina || null } : null;
 if (cartaEd) pend.dados.push("A carta de apresentação é a do modelo do edital (" + cartaEd.nome + "), preenchida no CertamePRO.");
@@ -75166,6 +75217,15 @@ var fontesTxt = (Array.isArray(lic.basesExigidas) ? lic.basesExigidas : []).map(
 var f = s(b && b.fonte); if (!f) return "";
 return f + (s(b.uf) ? " " + s(b.uf) : "") + (s(b.competencia) ? " " + s(b.competencia) : "") + (s(b.regime) ? " (" + s(b.regime) + ")" : "");
 }).filter(Boolean).join(", ");
+if (fontesTxt) {
+var jaTem = norm(fontesTxt), extra = {};
+itens.forEach(function (I) {
+var f = s(I.fonte).toUpperCase();
+if (!/^(SINAPI|SEINFRA|SICRO|SETOP|ORSE|SBC|CPOS|CDHU|FDE|EMOP|SUDECAP|SCO|AGETOP|GOINFRA|CAERN|SIURB|EMBASA|COMPESA|SEDOP|DEINFRA|DER|DNIT)/.test(f) || jaTem.indexOf(norm(f.split(/[\s\/]/)[0])) >= 0) return;
+extra[/SEINFRA/.test(f) && s(tab.seinfra) ? "SEINFRA CE " + s(tab.seinfra) + (tab.desonerado === true ? " (desonerado)" : (tab.desonerado === false ? " (onerado)" : "")) : f] = true;
+});
+fontesTxt = Object.keys(extra).concat([fontesTxt]).join(", ");
+}
 if (!fontesTxt) { var fs_ = {}; itens.forEach(function (I) { if (s(I.fonte)) fs_[s(I.fonte)] = true; }); fontesTxt = Object.keys(fs_).join(", "); }
 var dados = {
 valor: valor, valorExtenso: extenso, cab: cab, emp: emp, bdiPct: bdiPct, tabelaRef: tabelaRef,
@@ -75363,6 +75423,7 @@ var CSS = [
 ".ld-t{width:100%;border-collapse:collapse;font-size:7.3pt;table-layout:fixed}",
 ".ld-t th{background:#d9d9d9;border:.5pt solid #777;padding:1mm 1mm;font-weight:700;text-align:center}",
 ".ld-t td{border:.5pt solid #888;padding:.7mm 1.1mm;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere}",
+".ld-cron td{padding:.35mm .6mm}.ld-cron th{padding:.6mm .4mm}",
 ".ld-t td.n{text-align:right;white-space:nowrap}.ld-t td.c{text-align:center}",
 ".ld-t tr.et td{background:#ececec;font-weight:700}",
 ".ld-t tr.tt td{background:#d9d9d9;font-weight:700}",
@@ -75407,7 +75468,7 @@ inicio: esc(cb.prazoInicio)
 h += '<div class="ld-tit">Proposta de Preços</div>';
 var anon = e.semIdentificacao === true;
 h += '<p class="ld-p">' + (anon ? esc(cb.dataCurta) : campo(e.cidade, "cidade da empresa") + ', ' + esc(cb.dataCurta)) + '.</p>';
-h += '<p class="ld-p" style="margin-bottom:1mm"><b>À<br>Comissão Permanente de Licitação<br>' + vars.cidade + '<br>REF.: ' + vars.edital + '<br>Objeto: ' + vars.objeto + '</b></p>';
+h += '<p class="ld-p" style="margin-bottom:1mm"><b>À<br>Comissão Permanente de Licitação<br>' + (cb.orgao ? esc(cb.orgao) + '<br>' : '') + vars.cidade + '<br>REF.: ' + vars.edital + '<br>Objeto: ' + vars.objeto + '</b></p>';
 h += '<p class="ld-p">Prezados Senhores,</p>';
 h += '<p class="ld-p">' + subst('Apresentamos a V. Sas. Nossa proposta para execução dos serviços objeto do Edital do certame em epígrafe, pelo valor global de {valor}, com prazo de execução de {prazo}, contados a partir da emissão da Ordem de Serviço pela CONTRATANTE.', vars) + '</p>';
 h += '<p class="ld-p">Concordamos integralmente e sem qualquer restrição com as condições desta licitação em referência, bem assim com as condições de contratação, estabelecidas na minuta do contrato que nos foi fornecida com o edital, e que nos submetemos às disposições regulamentares e legais sobre esta licitação, especialmente a Lei Federal nº 14.133 de 2021 e suas posteriores alterações.</p>';
@@ -75437,7 +75498,7 @@ h += '<p class="ld-dados"><b>Fone:</b> ' + campo(e.telefone, "telefone") + ' . <
 h += '<p class="ld-dados"><b>Dados Bancários:</b> Banco ' + campo(e.banco, "banco") + ', Agência nº ' + campo(e.agencia, "agência") +
 ', Conta Corrente nº ' + campo(e.conta, "conta corrente") + ', em nome de ' + campo(e.nome, "razão social") + ', CNPJ nº ' + campo(e.cnpj, "CNPJ") + '</p>';
 }
-h += '<p class="ld-p" style="margin-top:2.5mm">' + subst('Finalizando, declaramos que assumimos inteira responsabilidade pela execução dos serviços objeto deste Edital e que serão executados conforme exigência editalícia e contratual' + (cb.prazoInicio ? ', e que serão iniciados dentro do prazo de até {inicio} dias consecutivos, contados a partir da data de recebimento da Ordem de Serviço' : '') + '.', vars) + '</p>';
+h += '<p class="ld-p" style="margin-top:2.5mm">' + subst('Finalizando, declaramos que assumimos inteira responsabilidade pela execução dos serviços objeto deste Edital e que serão executados conforme exigência editalícia e contratual' + (cb.prazoInicio ? ', e que serão iniciados dentro do prazo de até {inicio}' + (/[a-z]{3}/i.test(cb.prazoInicio.replace(/\([^)]*\)/g, "")) ? '' : ' dias consecutivos') + ', contados a partir da data de recebimento da Ordem de Serviço' : ', e que serão iniciados no prazo estabelecido no Edital, contado a partir do recebimento da Ordem de Serviço') + '.', vars) + '</p>';
 if (!anon) h += '<div style="display:flex;gap:14mm;margin-top:9mm;text-align:center;font-size:8.4pt">' +
 '<div style="flex:1;border-top:.7pt solid #222;padding-top:1mm"><b>' + campo(e.nome, "razão social") + '</b><br>' + campo(e.socioNome, "nome do sócio administrador") + '<br>' + campo(e.socioCargo, "cargo do sócio") + '</div>' +
 '<div style="flex:1;border-top:.7pt solid #222;padding-top:1mm"><b>' + campo(e.rtNome, "nome do responsável técnico") + '</b><br>Responsável Técnico<br>' + rtRegistro(e) + '</div></div>';
@@ -75570,7 +75631,7 @@ d.itens.forEach(function (I) {
 n++;
 var usaOrg = usaTotalOrgao(d, I), somaI = 0; I.insumos.forEach(function (x) { somaI += usaOrg ? x.ctOrg : x.ct; });
 var limNota = usaOrg ? 0.005 : 0.01 * I.insumos.length + 0.005;
-var notaI = (!I.daBase && !d.desconto && I.doOrgao && I.custoIgualOrgao !== false && Math.abs(somaI - I.cu) >= limNota) ? "A soma das linhas (" + R(somaI) + ") difere do valor do item (" + R(I.cu) + ") já na planilha do órgão. Vale o valor da planilha." : "";
+var notaI = (!I.daBase && !d.desconto && I.doOrgao && I.custoIgualOrgao !== false && Math.abs(somaI - I.cu) >= limNota && R(somaI) !== R(I.cu)) ? (Math.abs(somaI - I.cu) < 0.0251 ? "Diferença de " + R(Math.abs(arr(somaI, 2) - arr(I.cu, 2))) + " entre a soma das linhas e o valor do item: arredondamento da planilha do órgão, cujo valor foi mantido." : "A soma das linhas (" + R(somaI) + ") difere do valor do item (" + R(I.cu) + ") já na planilha do órgão. Vale o valor da planilha.") : (I.insumoDireto ? "Item de fornecimento: o próprio insumo da tabela de referência, coeficiente 1." : "");
 var titI = I.numero + ". " + I.codigo + " " + I.descricao + " (" + I.unidade + ")";
 if (I.adm) { h += blocoAdministracao(titI, I, d.bdiPct, I.unidade, I.numero + ". " + I.codigo); return; }
 h += blocoComposicao(titI, I.insumos, I.cu, d.bdiPct, I.pu, I.unidade, I.quantidade, notaI, usaOrg, I.numero + ". " + I.codigo);
@@ -75604,7 +75665,7 @@ var rotInc = dl && dl.incidencia === "MO" ? "de mão de obra" : (dl && dl.incide
 h += '<p class="ld-sub">Composições auxiliares citadas nas composições dos serviços, abertas conforme a tabela de referência ' + esc(ref || "do projeto") + '. ' +
 (comDesc
 ? 'O desconto da proposta foi aplicado também aqui: cada insumo ' + esc(rotInc) + ' recebe o mesmo fator dos serviços da planilha (' + esc(fmt(dl.fator, 6)) + '), e o custo da auxiliar é o que entra na composição do serviço. As demais parcelas saem como na tabela.'
-: 'Valores da tabela, sem o desconto da proposta (o desconto está nos serviços da planilha).') +
+: (d.desconto ? 'Valores da tabela, sem o desconto da proposta (o desconto está nos serviços da planilha).' : 'Valores da tabela de referência.')) +
 ' A quantidade é o consumo total no orçamento.</p>';
 if (!d.aux.length) h += '<p class="ld-p">Nenhuma composição auxiliar citada.</p>';
 d.aux.forEach(function (a) {
@@ -75656,6 +75717,7 @@ t += '<tr class="tt"><td colspan="6" style="text-align:right">Subtotal até 100,
 h += t + '<p class="ld-nota">Classe A: até 50% do valor acumulado; B: de 50% a 80%; C: acima de 80%. Valores com BDI e com o desconto da proposta.</p>';
 return '<section class="ld-sec" data-tipo="corpo" data-titulo="Curva ABC">' + h + '</section>';
 }
+var LARG_CORPO = 186;
 function secCronograma(d) {
 var h = '<div class="ld-tit">Cronograma Físico-Financeiro</div>';
 if (!d.crono) {
@@ -75666,8 +75728,9 @@ var c = d.crono, POR_BLOCO = 6, blocos = [], k;
 for (k = 0; k < c.nMeses; k += POR_BLOCO) blocos.push([k, Math.min(c.nMeses, k + POR_BLOCO)]);
 function cel(m) { return '<td class="n" style="font-size:6.4pt">' + fmt(m.pct, 2) + '<br>' + fmt(m.valor, 2) + '</td>'; }
 blocos.forEach(function (bl, bi) {
-var ultimo = bi === blocos.length - 1, nm2 = bl[1] - bl[0], wMes = ultimo ? 15.5 : 24, i;
-var t = '<table class="ld-t ld-split" style="font-size:6.8pt"><colgroup><col style="width:7mm"><col style="width:' + (ultimo ? 27 : 40) + 'mm"><col style="width:10mm"><col style="width:19mm">';
+var ultimo = bi === blocos.length - 1, nm2 = bl[1] - bl[0], i;
+var fixo = 7 + 10 + 19 + (ultimo ? 28 : 0), wMes = Math.min(24, Math.floor((LARG_CORPO - fixo - 32) / nm2 * 100) / 100), wDesc = Math.round((LARG_CORPO - fixo - wMes * nm2) * 100) / 100;
+var t = '<table class="ld-t ld-split ld-cron"' + (bi > 0 && c.linhas.length > 12 ? ' data-nova="1"' : '') + ' style="font-size:6.8pt"><colgroup><col style="width:7mm"><col style="width:' + wDesc + 'mm"><col style="width:10mm"><col style="width:19mm">';
 for (i = 0; i < nm2; i++) t += '<col style="width:' + wMes + 'mm">';
 if (ultimo) t += '<col style="width:9mm"><col style="width:19mm">';
 t += '</colgroup><thead><tr><th rowspan="2">ITEM</th><th rowspan="2">DESCRIÇÃO</th><th rowspan="2">%</th><th rowspan="2">VALOR (R$)</th>';
@@ -75678,7 +75741,7 @@ for (i = 0; i < nm2; i++) t += '<th>% / R$</th>';
 if (ultimo) t += '<th>%</th><th>R$</th>';
 t += '</tr></thead><tbody>';
 c.linhas.forEach(function (l) {
-t += '<tr>' + tdC(esc(l.codigo)) + td(esc(l.nome)) + tdN(P(l.pct)) + tdN(R(l.valor));
+t += '<tr>' + tdC(esc(l.codigo)) + '<td style="font-size:6.2pt">' + esc(l.nome) + '</td>' + tdN(P(l.pct)) + tdN(R(l.valor));
 l.meses.slice(bl[0], bl[1]).forEach(function (m) { t += cel(m); });
 if (ultimo) t += tdN("100,00") + tdN(fmt(l.valor, 2));
 t += '</tr>';
@@ -75690,7 +75753,7 @@ t += '</tr><tr class="gr"><td></td><td>Acumulado</td><td></td><td></td>';
 c.totais.slice(bl[0], bl[1]).forEach(function (m) { t += '<td class="n" style="font-size:6.4pt">' + fmt(m.acumPct, 2) + '<br>' + fmt(m.acumValor, 2) + '</td>'; });
 if (ultimo) t += '<td></td><td></td>';
 t += '</tr></tbody></table>';
-h += t + (ultimo ? "" : '<div style="height:4mm"></div>');
+h += t + (ultimo || c.linhas.length > 12 ? "" : '<div style="height:4mm"></div>');
 });
 h += '<p class="ld-nota">Em cada mês: percentual da etapa e valor em R$. ' + (c.elaborado ? 'Cronograma elaborado pela proponente. ' + esc(c.criterio) + ' ' : 'Percentuais mensais conforme o cronograma do órgão; ') + 'Valores calculados sobre o total de cada etapa' + (d.desconto ? ' já com o desconto da proposta' : '') + '. A diferença de centavos fica no último mês de cada etapa.</p>';
 return '<section class="ld-sec" data-tipo="corpo" data-titulo="Cronograma">' + h + '</section>';
@@ -75806,7 +75869,8 @@ return 'Tabela de encargos sociais da empresa' + (o.regime ? ', ' + (o.regime ==
 var qual = o ? { uf: o.uf, vig: o.competencia, fonte: o.fonte, regime: o.regime === "desonerado" ? "desonerado" : "não desonerado" }
 : (t ? { uf: t.uf, vig: t.vigencia, fonte: t.fonte, regime: regime } : null);
 if (!qual) return (regime ? 'Regime ' + regime + ', conforme a tabela do órgão.' : 'Regime de desoneração não confirmado, conforme a tabela do órgão.');
-txt = 'Tabela SINAPI' + (qual.uf ? ' – ' + esc(qual.uf) : '') + ', ' + (qual.regime || 'regime não confirmado') + (qual.vig ? ', vigência ' + esc(vigAAAAMM(qual.vig)) : '') + (qual.fonte ? ' (' + esc(qual.fonte) + ')' : '');
+var doOrg = /[óo]rg[ãa]o/i.test(s(qual.fonte)) && !/SINAPI/i.test(s(qual.fonte));
+txt = doOrg ? esc(qual.fonte) + ', ' + (qual.regime || 'regime não confirmado') : 'Tabela SINAPI' + (qual.uf ? ' – ' + esc(qual.uf) : '') + ', ' + (qual.regime || 'regime não confirmado') + (qual.vig ? ', vigência ' + esc(vigAAAAMM(qual.vig)) : '') + (qual.fonte ? ' (' + esc(qual.fonte) + ')' : '');
 if (to && to.diverge) txt += '; ATENÇÃO: os totais publicados pelo órgão (horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista)) + ') diferem desta tabela';
 else if (to) txt += '; os totais conferem com os publicados pelo órgão: horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista));
 else txt += '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista));
@@ -76042,6 +76106,7 @@ if (b.parentNode === sec) sec.removeChild(b);
 }
 function colocaBloco(b) {
 if (b.classList.contains("ld-tit") || b.classList.contains("ld-sub")) b.setAttribute("data-kn", "1");
+if (b.getAttribute("data-nova") === "1" && corpo.children.length) novaFolha([]);
 if (b.tagName === "TABLE" && b.classList.contains("ld-split")) { colocaTabela(b); return; }
 corpo.appendChild(b);
 if (cabe(corpo)) return;
@@ -76213,7 +76278,7 @@ return out;
 var LicitacaoDocs = {
 montar: montar, html: html, gerar: gerar, pendencias: pendencias, paginar: paginar, documento: documento,
 elaborarCronograma: elaborarCronograma, empresaDoCertame: empresaDoCertame, anonimizar: anonimizar, temLicitante: temLicitante, conferirEdital: conferirEdital,
-baseDe: baseDe, parseEncargos: parseEncargos, parseBdi: parseBdi, quadroBdi: quadroBdi, formulaBdiPadrao: formulaBdiPadrao, conferirValores: conferirValores,
+baseDe: baseDe, regimeProjeto: regimeProjeto, parseEncargos: parseEncargos, parseBdi: parseBdi, quadroBdi: quadroBdi, formulaBdiPadrao: formulaBdiPadrao, conferirValores: conferirValores,
 css: CSS,
 secoesPacote: secoesPacote, secoesPadraoPacote: secoesPadraoPacote, chaveLicitante: chaveLicitante, secoesDoPacote: secoesDoPacote, secoesExigidas: secoesExigidas, temEscolhaPacote: temEscolhaPacote,
 gravarSecoesPacote: gravarSecoesPacote, secoesParaGerar: secoesParaGerar, avisosDeSecoes: avisosDeSecoes,

@@ -42,6 +42,11 @@
       "motivo": "a ENTREGA PESADA do render (texturas 2K e céus HDRI, 164 MB) que NÃO vai nos pacotes: caminho no servidor, bytes e sha256 de cada peça baixada sob demanda (tools/render-pesado.js gerar; docs/render-vivo/ENTREGA-PESADA.md) — tabela do programa"
     },
     {
+      "arquivo": "analitico-seinfra-CE-028.json.gz",
+      "carregadoPor": "js/analiticobases.js carregarVersao (fetch)",
+      "motivo": "SEINFRA-CE 028 onerada (Relatório de Composições oficial, encargos 114,15%): tabela fixa de edital para abrir as composições auxiliares da proposta; a base instalada do app é a 028.1 desonerada. Gerado por tools/analitico-seinfra-028.js"
+    },
+    {
       "arquivo": "madeira-exemplo.json.gz",
       "carregadoPor": "js/madcalcui.js (fetch, botão Carregar exemplo)",
       "motivo": "pacote de exemplo do cálculo da estrutura de madeira — gerado e ANONIMIZADO por tools/montar-mad-exemplo.js (a varredura recusa gravar com nome de cliente, documento, e-mail, telefone ou caminho de pasta); igual em toda instalação"

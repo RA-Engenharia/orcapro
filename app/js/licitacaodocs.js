@@ -182,6 +182,13 @@
    * BASE DE REFERÊNCIA (SEINFRA etc.) — para descrição pelo código e composições auxiliares
    * `baseDe(pacote)`: pacote = { tabela, mes, uf, desonerado, fonte, dados:[composições] }
    * ===================================================================== */
+  /* regime do projeto (true = desonerado): o das tabelas do edital; sem ele, o do orçamento; sem ele, o da tabela de encargos do órgão. null = não sabido */
+  function regimeProjeto(leitura, orc) {
+    var bool = function (x) { return x === true || x === false; }, t = leitura && leitura.tabelas, e = leitura && leitura.encargos;
+    if (t && bool(t.desonerado)) return t.desonerado;
+    if (orc && bool(orc.desonerado)) return orc.desonerado;
+    return e && bool(e.desonerado) ? e.desonerado : null;
+  }
   function baseDe(pacote) {
     if (!pacote) return null;
     var dados = Array.isArray(pacote.dados) ? pacote.dados : (Array.isArray(pacote) ? pacote : []);
@@ -715,6 +722,10 @@
     if (base) {
       if (s(tab.seinfra) && norm(base.mes) !== norm(tab.seinfra)) {
         pend.dados.push("A base de referência carregada é a tabela " + base.mes + ", e o projeto usa a SEINFRA " + s(tab.seinfra) + ": descrições e composições auxiliares da base NÃO foram usadas.");
+      } else if ((base.desonerado === false && regimeProjeto(leitura, orc) === true) || (base.desonerado === true && regimeProjeto(leitura, orc) === false && !s(tab.seinfra))) {
+        /* a 028.1 declarada e igual à base vale mesmo com o regime lido "não desonerado": ele pode ser o da SINAPI do mesmo edital */
+        /* revisão 03/12/2026: auxiliar da 028 (onerada) num projeto desonerado sairia com o preço de outro regime */
+        pend.dados.push("A base de referência carregada (" + base.mes + ") é " + (base.desonerado ? "desonerada" : "onerada") + " e o projeto é " + (base.desonerado ? "não desonerado" : "desonerado") + ": descrições e composições auxiliares da base NÃO foram usadas.");
       } else baseOk = base;
     } else if (baseExigida) {
       /* O item 7.20 do edital NÃO pede a abertura das auxiliares: este aviso só existe quando o edital/licitação EXIGE a base de
@@ -807,8 +818,7 @@
          do custo do item em mais de R$ 0,01 (outra competência, preço à mão), NÃO imprime: "Sem detalhamento" + pendência.
        - Unidade diferente da do item ou soma zero: não abre. */
     /* regime: o das tabelas do edital; sem ele, o do orçamento; sem ele, o da tabela de encargos do órgão (que diz o próprio regime) */
-    var encRegP = leitura && leitura.encargos && (leitura.encargos.desonerado === true || leitura.encargos.desonerado === false) ? leitura.encargos.desonerado : null;
-    var regimeProj = (tab.desonerado === true || tab.desonerado === false) ? tab.desonerado : ((orc.desonerado === true || orc.desonerado === false) ? orc.desonerado : encRegP);
+    var regimeProj = regimeProjeto(leitura, orc);
     var daBaseN = 0, daBaseNao = [], daBaseRegime = 0, daBaseUn = [], daBaseEsc = 0, daBaseMoCoef = 0, daBaseMotivo = {};
     /* 27/11/2026: o motivo de cada item que NÃO abriu pela base vai escrito na pendência (antes: só "UF, competência ou regime") */
     function naoAbriu(m) { daBaseRegime++; daBaseMotivo[m] = (daBaseMotivo[m] || 0) + 1; return null; }
@@ -906,6 +916,35 @@
       return { rotulo: rot, mes: mes, insumos: ins, porTrunc: porTruncB };
     }
 
+    /* 03/12/2026 (Pereiro/CE, 11.3 39521 TELHA, 17.3 I0915 CUBA): o órgão orça o INSUMO da tabela como item da planilha (só o fornecimento). Não
+       existe composição para abrir e a CPU saía "Sem detalhamento", com o edital pedindo todos os insumos e coeficientes. A CPU é o próprio insumo:
+       coeficiente 1 x o custo do item. Só com o código provado como insumo: na SEINFRA, I0000; na SINAPI, a base diz que é insumo, com a mesma
+       unidade e a mesma descrição. */
+    function insumoDireto(it, Ln, fonteRaw, ehSeinfra, orgCusto) {
+      var comDesconto = orgCusto !== null && Math.abs(nm(Ln.custoUnitario) - orgCusto) > 0.011;
+      var cod = s(Ln.codigo || it.codigo), un = s(Ln.unidade || it.unidade), cu = nm(Ln.custoUnitario), cat = "MAT", fonte = "";
+      if (!cod || !(cu > 0) || it.modoCusto === "mo" || it.modoCusto === "matEq") return null;
+      if (ehSeinfra) {
+        if (!/^I\d{4}$/i.test(cod)) return null;
+        fonte = "SEINFRA";
+        /* sem a base confirmar o código, a descrição e a categoria, fica "Sem detalhamento" (revisão 03/12/2026: I9999 virava material) */
+        var rI = baseOk ? baseOk.insumo(cod) : null, cI = String((rI && rI.categoria) || "").toUpperCase();
+        if (!rI || !/^(MO|MAT|EQ)$/.test(cI) || parecido(Ln.descricao, rI.descricao) < LIM_PARECIDO) return null;
+        var UtI = U(), ukI = function (u) { return (UtI && UtI.unidadeChave) ? UtI.unidadeChave(u) : s(u).toLowerCase(); };
+        if (ukI(rI.unidade) !== ukI(un) || Math.abs(nm(rI.custoUnitario) - (orgCusto !== null ? orgCusto : cu)) > 0.0201 || cu > nm(rI.custoUnitario) + 0.0201) return null;   /* a unidade e o preço da tabela são a prova */
+        cat = cI;
+      } else if (/^SINAPI/i.test(fonteRaw)) {
+        var Si = _dep("Sinapi"), Ut6 = U(), r = (Si && Si.carregado && typeof Si.obter === "function") ? Si.obter(cod) : null;
+        var uk6 = function (u) { return (Ut6 && Ut6.unidadeChave) ? Ut6.unidadeChave(u) : s(u).toLowerCase(); };
+        if (!r || !/insumo/i.test(String(r.tipo || r.tipoItem || "")) || uk6(r.unidade) !== uk6(un) || parecido(Ln.descricao, r.descricao) < LIM_PARECIDO) return null;
+        fonte = "SINAPI";
+        var cS = semAcento(s(r.categoria)).toUpperCase();
+        if (/MAO DE OBRA/.test(cS)) cat = "MO"; else if (/EQUIP/.test(cS)) cat = "EQ"; else if (!/MATERIA/.test(cS)) return null;
+      } else return null;
+      if (cat === "MO" && (comDesconto || orgCusto === null)) return null;   /* mão de obra não baixa no preço da hora (piso da categoria) */
+      return [{ codigo: cod, descricao: s(Ln.descricao), unidade: un, fonte: fonte, coeficiente: 1, custoUnitario: cu, categoria: cat, tipo: "INSUMO" }];
+    }
+
     var descTrocadas = 0, descSemBase = [], descInsOficial = [];
     /* insumo marcado como composição pela leitura: a base diz que é insumo (não composição) e qual a categoria; sem base,
        o prefixo da SEINFRA decide (I = insumo, C = composição) e a categoria fica como lida */
@@ -982,10 +1021,14 @@
       var custoIgualOrgao = orgCusto === null || Math.abs(nm(Ln.custoUnitario) - orgCusto) <= 0.011;
       var propriaOrgao = !!(it.composicaoOrgao && it.composicaoOrgao.propria);
       var propria = propriaOrgao || /PROPRI/i.test(fonteRaw);
-      var insRaw = Array.isArray(it.insumos) ? it.insumos : [], daBase = null;
+      var insRaw = Array.isArray(it.insumos) ? it.insumos : [], daBase = null, insDireto = null;
       if (!insRaw.length && !(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao")) {
-        daBase = composicaoDaBase(it, Ln, fonteRaw, ehSeinfra, orgCusto);
-        if (daBase) { insRaw = daBase.insumos; daBaseN++; }
+        insDireto = insumoDireto(it, Ln, fonteRaw, ehSeinfra, orgCusto);
+        if (insDireto) insRaw = insDireto;
+        else {
+          daBase = composicaoDaBase(it, Ln, fonteRaw, ehSeinfra, orgCusto);
+          if (daBase) { insRaw = daBase.insumos; daBaseN++; }
+        }
       }
       var ins = insRaw.map(function (x) {
         var cod = s(x.codigo), cat = catDe(x), eh = String(x.tipo || "").toUpperCase() !== "COMPOSICAO";
@@ -1017,7 +1060,10 @@
         }
         /* insumo sem fonte com código no formato SEINFRA (I0498, C0171) também é conferido na base SEINFRA do projeto */
         var pelaBase = /SEINFRA/i.test(s(x.fonte)) || ehSeinfra || (!s(x.fonte) && /^[IC]\d{4}$/i.test(cod) && !!baseOk && !!(baseOk.insumo(cod) || baseOk.obter(cod)));
+        /* composição PRÓPRIA do órgão: o insumo é o que ele descreveu, mesmo com o código da tabela (Pereiro/CE CP-002: "LAJE DE FUNDO P/ FOSSA, E=0,10M"
+           saía "DE D=1,20M", da tabela, num conjunto de D=2 m). Só o texto estragado pela leitura é trocado. */
         var d = pelaBase ? descPelaBase(cod, x.descricao, eh, x.unidade) : s(x.descricao);
+        if (propriaOrgao && s(x.descricao) && !lidaEstragada(s(x.descricao), d)) d = s(x.descricao);
         var un = s(x.unidade);
         if (!un && baseOk) { var rg = eh ? baseOk.insumo(cod) : (baseOk.obter(cod) || baseOk.insumo(cod)); if (rg && parecido(d, rg.descricao) >= LIM_PARECIDO) un = s(rg.unidade); }
         var co = nm(x.coeficiente), cu = nm(x.custoUnitario);
@@ -1080,7 +1126,7 @@
         unidade: s(Ln.unidade), fonte: propriaOrgao ? "PRÓPRIO" : (propria ? "PRÓPRIA" : fonteRaw.toUpperCase()),
         quantidade: Ln.quantidade, cu: Ln.custoUnitario, pu: Ln.precoUnit, ct: Ln.custoTotal, pt: Ln.precoTotal,
         insumos: ins, adm: adm, formatoAdm: !!(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao"), cats: cats, propria: propria, propriaOrgao: propriaOrgao, doOrgao: !!it.composicaoOrgao, custoIgualOrgao: custoIgualOrgao, auxOutros: auxRaw, id: Ln.itemId, refMax: null,
-        daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc)
+        daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc), insumoDireto: !!insDireto
       };
       try { var rf = Lic.refDoItem ? Lic.refDoItem(orc, it) : null; if (rf && rf.comBdi > 0) linhaI.refMax = rf.comBdi; } catch (eRf) {}
       itens.push(linhaI);
@@ -1213,7 +1259,7 @@
       data: dataExtensoUpper(opcoes.data), dataCurta: dataCurta(opcoes.data), prazo: "",
       validade: vEd ? validadeExt(vEd) : (vTxt || validadeExt(vCom)),
       validadeInicio: contagemValidade(lic.validadeInicio),
-      prazoInicio: s(opcoes.prazoInicio)   // sem valor padrão escondido: sem opcoes.prazoInicio a frase de início não existe
+      prazoInicio: s(opcoes.prazoInicio) || s(lic.prazoInicio)   // sem valor padrão escondido: sem opcoes.prazoInicio a frase de início não existe
     };
     /* CARTA DO EDITAL: se o pacote traz `carta_do_edital` ({nome, pagina}), a carta de apresentação é a do modelo do edital, preenchida no
        CertamePRO, e o documento NÃO sai com a carta do OrçaPRO (começa no Resumo). Os dados que só a carta usa deixam de ser pendência. */
@@ -1607,6 +1653,17 @@
       var f = s(b && b.fonte); if (!f) return "";
       return f + (s(b.uf) ? " " + s(b.uf) : "") + (s(b.competencia) ? " " + s(b.competencia) : "") + (s(b.regime) ? " (" + s(b.regime) + ")" : "");
     }).filter(Boolean).join(", ");
+    /* 03/12/2026 (Pereiro/CE): base cujos itens já vêm todos com a composição do órgão sai das exigidas (não há o que instalar), mas a proposta
+       tem de citar a FONTE de todos os preços: 202 itens SEINFRA 028 e a nota só dizia SINAPI. */
+    if (fontesTxt) {
+      var jaTem = norm(fontesTxt), extra = {};
+      itens.forEach(function (I) {
+        var f = s(I.fonte).toUpperCase();
+        if (!/^(SINAPI|SEINFRA|SICRO|SETOP|ORSE|SBC|CPOS|CDHU|FDE|EMOP|SUDECAP|SCO|AGETOP|GOINFRA|CAERN|SIURB|EMBASA|COMPESA|SEDOP|DEINFRA|DER|DNIT)/.test(f) || jaTem.indexOf(norm(f.split(/[\s\/]/)[0])) >= 0) return;
+        extra[/SEINFRA/.test(f) && s(tab.seinfra) ? "SEINFRA CE " + s(tab.seinfra) + (tab.desonerado === true ? " (desonerado)" : (tab.desonerado === false ? " (onerado)" : "")) : f] = true;
+      });
+      fontesTxt = Object.keys(extra).concat([fontesTxt]).join(", ");
+    }
     if (!fontesTxt) { var fs_ = {}; itens.forEach(function (I) { if (s(I.fonte)) fs_[s(I.fonte)] = true; }); fontesTxt = Object.keys(fs_).join(", "); }
     var dados = {
       valor: valor, valorExtenso: extenso, cab: cab, emp: emp, bdiPct: bdiPct, tabelaRef: tabelaRef,
@@ -1853,6 +1910,7 @@
     ".ld-t{width:100%;border-collapse:collapse;font-size:7.3pt;table-layout:fixed}",
     ".ld-t th{background:#d9d9d9;border:.5pt solid #777;padding:1mm 1mm;font-weight:700;text-align:center}",
     ".ld-t td{border:.5pt solid #888;padding:.7mm 1.1mm;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere}",
+    ".ld-cron td{padding:.35mm .6mm}.ld-cron th{padding:.6mm .4mm}",
     ".ld-t td.n{text-align:right;white-space:nowrap}.ld-t td.c{text-align:center}",
     ".ld-t tr.et td{background:#ececec;font-weight:700}",
     ".ld-t tr.tt td{background:#d9d9d9;font-weight:700}",
@@ -1906,7 +1964,7 @@
     h += '<div class="ld-tit">Proposta de Preços</div>';
     var anon = e.semIdentificacao === true;
     h += '<p class="ld-p">' + (anon ? esc(cb.dataCurta) : campo(e.cidade, "cidade da empresa") + ', ' + esc(cb.dataCurta)) + '.</p>';
-    h += '<p class="ld-p" style="margin-bottom:1mm"><b>À<br>Comissão Permanente de Licitação<br>' + vars.cidade + '<br>REF.: ' + vars.edital + '<br>Objeto: ' + vars.objeto + '</b></p>';
+    h += '<p class="ld-p" style="margin-bottom:1mm"><b>À<br>Comissão Permanente de Licitação<br>' + (cb.orgao ? esc(cb.orgao) + '<br>' : '') + vars.cidade + '<br>REF.: ' + vars.edital + '<br>Objeto: ' + vars.objeto + '</b></p>';
     h += '<p class="ld-p">Prezados Senhores,</p>';
     h += '<p class="ld-p">' + subst('Apresentamos a V. Sas. Nossa proposta para execução dos serviços objeto do Edital do certame em epígrafe, pelo valor global de {valor}, com prazo de execução de {prazo}, contados a partir da emissão da Ordem de Serviço pela CONTRATANTE.', vars) + '</p>';
     h += '<p class="ld-p">Concordamos integralmente e sem qualquer restrição com as condições desta licitação em referência, bem assim com as condições de contratação, estabelecidas na minuta do contrato que nos foi fornecida com o edital, e que nos submetemos às disposições regulamentares e legais sobre esta licitação, especialmente a Lei Federal nº 14.133 de 2021 e suas posteriores alterações.</p>';
@@ -1936,7 +1994,7 @@
     h += '<p class="ld-dados"><b>Dados Bancários:</b> Banco ' + campo(e.banco, "banco") + ', Agência nº ' + campo(e.agencia, "agência") +
       ', Conta Corrente nº ' + campo(e.conta, "conta corrente") + ', em nome de ' + campo(e.nome, "razão social") + ', CNPJ nº ' + campo(e.cnpj, "CNPJ") + '</p>';
     }
-    h += '<p class="ld-p" style="margin-top:2.5mm">' + subst('Finalizando, declaramos que assumimos inteira responsabilidade pela execução dos serviços objeto deste Edital e que serão executados conforme exigência editalícia e contratual' + (cb.prazoInicio ? ', e que serão iniciados dentro do prazo de até {inicio} dias consecutivos, contados a partir da data de recebimento da Ordem de Serviço' : '') + '.', vars) + '</p>';
+    h += '<p class="ld-p" style="margin-top:2.5mm">' + subst('Finalizando, declaramos que assumimos inteira responsabilidade pela execução dos serviços objeto deste Edital e que serão executados conforme exigência editalícia e contratual' + (cb.prazoInicio ? ', e que serão iniciados dentro do prazo de até {inicio}' + (/[a-z]{3}/i.test(cb.prazoInicio.replace(/\([^)]*\)/g, "")) ? '' : ' dias consecutivos') + ', contados a partir da data de recebimento da Ordem de Serviço' : ', e que serão iniciados no prazo estabelecido no Edital, contado a partir do recebimento da Ordem de Serviço') + '.', vars) + '</p>';
     if (!anon) h += '<div style="display:flex;gap:14mm;margin-top:9mm;text-align:center;font-size:8.4pt">' +
       '<div style="flex:1;border-top:.7pt solid #222;padding-top:1mm"><b>' + campo(e.nome, "razão social") + '</b><br>' + campo(e.socioNome, "nome do sócio administrador") + '<br>' + campo(e.socioCargo, "cargo do sócio") + '</div>' +
       '<div style="flex:1;border-top:.7pt solid #222;padding-top:1mm"><b>' + campo(e.rtNome, "nome do responsável técnico") + '</b><br>Responsável Técnico<br>' + rtRegistro(e) + '</div></div>';
@@ -2087,7 +2145,7 @@
       var usaOrg = usaTotalOrgao(d, I), somaI = 0; I.insumos.forEach(function (x) { somaI += usaOrg ? x.ctOrg : x.ct; });
       /* sem o total do órgão no pacote (pacote antigo), coeficiente x unitário passa do valor por até R$ 0,01 por linha (o órgão trunca): isso não é divergência dele */
       var limNota = usaOrg ? 0.005 : 0.01 * I.insumos.length + 0.005;
-      var notaI = (!I.daBase && !d.desconto && I.doOrgao && I.custoIgualOrgao !== false && Math.abs(somaI - I.cu) >= limNota) ? "A soma das linhas (" + R(somaI) + ") difere do valor do item (" + R(I.cu) + ") já na planilha do órgão. Vale o valor da planilha." : "";
+      var notaI = (!I.daBase && !d.desconto && I.doOrgao && I.custoIgualOrgao !== false && Math.abs(somaI - I.cu) >= limNota && R(somaI) !== R(I.cu)) ? (Math.abs(somaI - I.cu) < 0.0251 ? "Diferença de " + R(Math.abs(arr(somaI, 2) - arr(I.cu, 2))) + " entre a soma das linhas e o valor do item: arredondamento da planilha do órgão, cujo valor foi mantido." : "A soma das linhas (" + R(somaI) + ") difere do valor do item (" + R(I.cu) + ") já na planilha do órgão. Vale o valor da planilha.") : (I.insumoDireto ? "Item de fornecimento: o próprio insumo da tabela de referência, coeficiente 1." : "");
       var titI = I.numero + ". " + I.codigo + " " + I.descricao + " (" + I.unidade + ")";
       if (I.adm) { h += blocoAdministracao(titI, I, d.bdiPct, I.unidade, I.numero + ". " + I.codigo); return; }
       h += blocoComposicao(titI, I.insumos, I.cu, d.bdiPct, I.pu, I.unidade, I.quantidade, notaI, usaOrg, I.numero + ". " + I.codigo);
@@ -2126,7 +2184,7 @@
     h += '<p class="ld-sub">Composições auxiliares citadas nas composições dos serviços, abertas conforme a tabela de referência ' + esc(ref || "do projeto") + '. ' +
       (comDesc
         ? 'O desconto da proposta foi aplicado também aqui: cada insumo ' + esc(rotInc) + ' recebe o mesmo fator dos serviços da planilha (' + esc(fmt(dl.fator, 6)) + '), e o custo da auxiliar é o que entra na composição do serviço. As demais parcelas saem como na tabela.'
-        : 'Valores da tabela, sem o desconto da proposta (o desconto está nos serviços da planilha).') +
+        : (d.desconto ? 'Valores da tabela, sem o desconto da proposta (o desconto está nos serviços da planilha).' : 'Valores da tabela de referência.')) +
       ' A quantidade é o consumo total no orçamento.</p>';
     if (!d.aux.length) h += '<p class="ld-p">Nenhuma composição auxiliar citada.</p>';
     d.aux.forEach(function (a) {
@@ -2184,6 +2242,7 @@
     return '<section class="ld-sec" data-tipo="corpo" data-titulo="Curva ABC">' + h + '</section>';
   }
 
+  var LARG_CORPO = 186;   // mm: folha A4 em pé menos as margens de 12 mm
   function secCronograma(d) {
     var h = '<div class="ld-tit">Cronograma Físico-Financeiro</div>';
     if (!d.crono) {
@@ -2194,8 +2253,11 @@
     for (k = 0; k < c.nMeses; k += POR_BLOCO) blocos.push([k, Math.min(c.nMeses, k + POR_BLOCO)]);
     function cel(m) { return '<td class="n" style="font-size:6.4pt">' + fmt(m.pct, 2) + '<br>' + fmt(m.valor, 2) + '</td>'; }
     blocos.forEach(function (bl, bi) {
-      var ultimo = bi === blocos.length - 1, nm2 = bl[1] - bl[0], wMes = ultimo ? 15.5 : 24, i;
-      var t = '<table class="ld-t ld-split" style="font-size:6.8pt"><colgroup><col style="width:7mm"><col style="width:' + (ultimo ? 27 : 40) + 'mm"><col style="width:10mm"><col style="width:19mm">';
+      var ultimo = bi === blocos.length - 1, nm2 = bl[1] - bl[0], i;
+      /* 03/12/2026 (Pereiro/CE, 12 meses): o bloco que não é o último somava 7+40+10+19+6x24 = 220 mm numa folha de 186 mm; o 5º mês saía
+         cortado e o 6º não aparecia. As larguras agora são repartidas do que a folha tem, para qualquer número de meses. */
+      var fixo = 7 + 10 + 19 + (ultimo ? 28 : 0), wMes = Math.min(24, Math.floor((LARG_CORPO - fixo - 32) / nm2 * 100) / 100), wDesc = Math.round((LARG_CORPO - fixo - wMes * nm2) * 100) / 100;
+      var t = '<table class="ld-t ld-split ld-cron"' + (bi > 0 && c.linhas.length > 12 ? ' data-nova="1"' : '') + ' style="font-size:6.8pt"><colgroup><col style="width:7mm"><col style="width:' + wDesc + 'mm"><col style="width:10mm"><col style="width:19mm">';
       for (i = 0; i < nm2; i++) t += '<col style="width:' + wMes + 'mm">';
       if (ultimo) t += '<col style="width:9mm"><col style="width:19mm">';
       t += '</colgroup><thead><tr><th rowspan="2">ITEM</th><th rowspan="2">DESCRIÇÃO</th><th rowspan="2">%</th><th rowspan="2">VALOR (R$)</th>';
@@ -2206,7 +2268,7 @@
       if (ultimo) t += '<th>%</th><th>R$</th>';
       t += '</tr></thead><tbody>';
       c.linhas.forEach(function (l) {
-        t += '<tr>' + tdC(esc(l.codigo)) + td(esc(l.nome)) + tdN(P(l.pct)) + tdN(R(l.valor));
+        t += '<tr>' + tdC(esc(l.codigo)) + '<td style="font-size:6.2pt">' + esc(l.nome) + '</td>' + tdN(P(l.pct)) + tdN(R(l.valor));
         l.meses.slice(bl[0], bl[1]).forEach(function (m) { t += cel(m); });
         if (ultimo) t += tdN("100,00") + tdN(fmt(l.valor, 2));
         t += '</tr>';
@@ -2218,7 +2280,7 @@
       c.totais.slice(bl[0], bl[1]).forEach(function (m) { t += '<td class="n" style="font-size:6.4pt">' + fmt(m.acumPct, 2) + '<br>' + fmt(m.acumValor, 2) + '</td>'; });
       if (ultimo) t += '<td></td><td></td>';
       t += '</tr></tbody></table>';
-      h += t + (ultimo ? "" : '<div style="height:4mm"></div>');
+      h += t + (ultimo || c.linhas.length > 12 ? "" : '<div style="height:4mm"></div>');   // o próximo bloco comprido abre folha nova: o espaço criava uma folha em branco
     });
     h += '<p class="ld-nota">Em cada mês: percentual da etapa e valor em R$. ' + (c.elaborado ? 'Cronograma elaborado pela proponente. ' + esc(c.criterio) + ' ' : 'Percentuais mensais conforme o cronograma do órgão; ') + 'Valores calculados sobre o total de cada etapa' + (d.desconto ? ' já com o desconto da proposta' : '') + '. A diferença de centavos fica no último mês de cada etapa.</p>';
     return '<section class="ld-sec" data-tipo="corpo" data-titulo="Cronograma">' + h + '</section>';
@@ -2354,7 +2416,9 @@
     var qual = o ? { uf: o.uf, vig: o.competencia, fonte: o.fonte, regime: o.regime === "desonerado" ? "desonerado" : "não desonerado" }
       : (t ? { uf: t.uf, vig: t.vigencia, fonte: t.fonte, regime: regime } : null);
     if (!qual) return (regime ? 'Regime ' + regime + ', conforme a tabela do órgão.' : 'Regime de desoneração não confirmado, conforme a tabela do órgão.');
-    txt = 'Tabela SINAPI' + (qual.uf ? ' – ' + esc(qual.uf) : '') + ', ' + (qual.regime || 'regime não confirmado') + (qual.vig ? ', vigência ' + esc(vigAAAAMM(qual.vig)) : '') + (qual.fonte ? ' (' + esc(qual.fonte) + ')' : '');
+    /* tabela impressa pelo ÓRGÃO (a fonte diz o arquivo): não é a SINAPI (Pereiro/CE usa a da SEINFRA 028) */
+    var doOrg = /[óo]rg[ãa]o/i.test(s(qual.fonte)) && !/SINAPI/i.test(s(qual.fonte));
+    txt = doOrg ? esc(qual.fonte) + ', ' + (qual.regime || 'regime não confirmado') : 'Tabela SINAPI' + (qual.uf ? ' – ' + esc(qual.uf) : '') + ', ' + (qual.regime || 'regime não confirmado') + (qual.vig ? ', vigência ' + esc(vigAAAAMM(qual.vig)) : '') + (qual.fonte ? ' (' + esc(qual.fonte) + ')' : '');
     if (to && to.diverge) txt += '; ATENÇÃO: os totais publicados pelo órgão (horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista)) + ') diferem desta tabela';
     else if (to) txt += '; os totais conferem com os publicados pelo órgão: horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista));
     else txt += '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista));
@@ -2632,6 +2696,8 @@
          os totais (VALOR, BDI, VALOR COM BDI) vão como blocos próprios, nunca perdidos. */
       function colocaBloco(b) {
         if (b.classList.contains("ld-tit") || b.classList.contains("ld-sub")) b.setAttribute("data-kn", "1");
+        /* bloco de cronograma comprido começa em folha própria: 28 etapas cabem numa folha, e o cabeçalho dos meses não fica no pé da anterior */
+        if (b.getAttribute("data-nova") === "1" && corpo.children.length) novaFolha([]);
         if (b.tagName === "TABLE" && b.classList.contains("ld-split")) { colocaTabela(b); return; }
         corpo.appendChild(b);
         if (cabe(corpo)) return;
@@ -2838,7 +2904,7 @@
   var LicitacaoDocs = {
     montar: montar, html: html, gerar: gerar, pendencias: pendencias, paginar: paginar, documento: documento,
     elaborarCronograma: elaborarCronograma, empresaDoCertame: empresaDoCertame, anonimizar: anonimizar, temLicitante: temLicitante, conferirEdital: conferirEdital,
-    baseDe: baseDe, parseEncargos: parseEncargos, parseBdi: parseBdi, quadroBdi: quadroBdi, formulaBdiPadrao: formulaBdiPadrao, conferirValores: conferirValores,
+    baseDe: baseDe, regimeProjeto: regimeProjeto, parseEncargos: parseEncargos, parseBdi: parseBdi, quadroBdi: quadroBdi, formulaBdiPadrao: formulaBdiPadrao, conferirValores: conferirValores,
     css: CSS,
     secoesPacote: secoesPacote, secoesPadraoPacote: secoesPadraoPacote, chaveLicitante: chaveLicitante, secoesDoPacote: secoesDoPacote, secoesExigidas: secoesExigidas, temEscolhaPacote: temEscolhaPacote,
     gravarSecoesPacote: gravarSecoesPacote, secoesParaGerar: secoesParaGerar, avisosDeSecoes: avisosDeSecoes,
