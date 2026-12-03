@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.498",
+versao: "1.2.499",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -554,6 +554,7 @@ var t = ev.target && ev.target.closest ? ev.target.closest("[data-carregar-repet
 if (t) { ev.preventDefault(); self.repetir(t.getAttribute("data-carregar-repetir")); }
 });
 },
+quantos: function () { return Object.keys(carregados).length; },
 _zerar: function () { estado = {}; carregados = {}; falhouModulo = {}; }
 };
 function esc(s) {
@@ -2808,6 +2809,7 @@ var OBJETO_UNICO = { prefs: 1, conta: 1, _syncmarcas: 1 };
 var _ilegivel = {};
 var _avisoIlegivelEm = {};
 var _lidas = {};
+var _gravacoes = 0, _DO_MODELO = { bim_edicoes: 1, bim_vistas: 1, bim_familias: 1, _syncmarcas: 1, _lapides: 1 };
 var _avisoGravar = {};
 function _vazio(raw) { return raw == null || (raw.length <= 64 && /^\s*(undefined)?\s*$/.test(raw)); }
 function _abre(raw, forma) {
@@ -3372,6 +3374,7 @@ try {
 var gd = Object.prototype.hasOwnProperty.call(GUARDAR, entidade) ? GUARDAR[entidade](valor) : valor;
 var txt = JSON.stringify(gd);
 if (rotaG === "nova") { _casaMarcar(empresaId, entidade); rotaG = "idb"; }
+if (!_DO_MODELO[entidade]) _gravacoes++;
 if (rotaG === "idb") { _discoGravar(kG, String(txt), empresaId, entidade); return true; }
 localStorage.setItem(kG, txt);
 return true;
@@ -4174,6 +4177,7 @@ if (ileg && ileg.bloqueia) return false;
 this.lapidar(empresaId, entidade, id);
 return ok !== false;
 },
+gravacoes: function () { return _gravacoes; },
 lerPrefs: function (empresaId) { return this.adapter.ler(empresaId, "prefs", {}); },
 salvarPrefs: function (empresaId, prefs) { this.adapter.gravar(empresaId, "prefs", prefs); },
 lerBaseSinapi: function (empresaId) { return this._bigGet(empresaId, "sinapi_base") || null; },

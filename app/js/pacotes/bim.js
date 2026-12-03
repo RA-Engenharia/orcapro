@@ -2972,7 +2972,14 @@ return out;
 }
 function indicesVisiveis(faixas, idxCompleto, ocultos, destino) {
 var fora = ocultos || {};
-var out = destino && destino.length >= idxCompleto.length ? destino : new Uint32Array(idxCompleto.length);
+var tudo = true, soma = 0;
+for (var j = 0; j < faixas.length && tudo; j++) {
+var g = faixas[j];
+if (fora[g.e] || fora["#" + j] || g.iniTri * 3 !== soma) tudo = false;
+else soma += g.nTri * 3;
+}
+if (tudo && soma === idxCompleto.length) return { idx: idxCompleto, nIdx: soma };
+var out = destino && destino !== idxCompleto && destino.length >= idxCompleto.length ? destino : new Uint32Array(idxCompleto.length);
 var p = 0;
 for (var i = 0; i < faixas.length; i++) {
 var f = faixas[i];
@@ -131226,7 +131233,7 @@ return true;
 },
 abrir: function (cat) {
 var def = CATS[cat], B = BIT(); if (!def || !B) return false;
-try { if (this.host && this.host.preparar) this.host.preparar(); else if (global.Gestao && global.Gestao._famSync) global.Gestao._famSync(); } catch (e) {}
+try { if (this.host && this.host.preparar) this.host.preparar(); else if (global.Gestao && global.Gestao._famSync) global.Gestao._famSync(true); } catch (e) {}
 this.esquecer(); if (B.esquecerFonte) B.esquecerFonte();
 var L = this.catalogo(cat);
 if (!L.length) { toast("Não há família de " + def.rotulo.toLowerCase() + " na biblioteca.", "aviso"); return false; }

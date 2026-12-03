@@ -1285,6 +1285,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var ag = performance.now(), oc = !!S._principalOculta, lim = 0;
     if (_vigiaOc[chave] !== oc) { _vigiaOc[chave] = oc; _vigiaUlt[chave] = ag; return false; }
     if (oc) lim = 250; else if (navegando()) lim = msNav;
+    /* ⚠ PARADO E MODELO GRANDE (03/12/2026): ninguém mexe há 2 s e são milhares de malhas — o vigia do mesclado varria 42 mil
+       malhas a cada quadro (11 ms, 60×/s, meio núcleo do PC) só para ver que nada mudou. O primeiro toque volta ao quadro a quadro. */
+    else if (chave === 'agreg' && !fly.on && !S._xrWalk && !S._xrActive && !S._desenharSempre && ag - (S._atividadeEm || 0) > 2000 && ag - (S._cenaMudouEm || 0) > 2000 && S.modelos.reduce(function (a, m) { return a + m.grupo.children.length; }, 0) > 4000) lim = 120;
     if (lim && ag - (_vigiaUlt[chave] || 0) < lim) return true;
     _vigiaUlt[chave] = ag; return false;
   }
@@ -1307,7 +1310,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var mts = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
       for (var mi = 0; mi < mts.length; mi++) {
         var mt = mts[mi]; if (!mt) continue;
-        h += (mt.opacity || 0) * 1.7 + (mt.visible ? 2 : 0) + (mt.version || 0) * 0.07 + (mt.map ? (mt.map.version || 0) * 0.05 + 0.5 : 0);
+        /* ⚠ A VERSÃO DO VIDRO NÃO CONTA (03/12/2026). Roteiro do defeito: o three desenha o material transparente de duas faces em
+           dois passes e marca `needsUpdate` três vezes a CADA desenho — a versão sobe sozinha, a assinatura "mudava" em toda
+           conferência e o ocioso nunca entrava: qualquer modelo com vidro redesenhava sem parar com ninguém mexendo (medido na
+           obra de 19 mil peças: 12 milhões de triângulos ~20×/s, 18 "mudanças" em 18 conferências). A cor, a opacidade, a
+           visibilidade e a textura dele continuam contando. Prova: tools/e2e-bim-ocioso-vidro.js. */
+        h += (mt.opacity || 0) * 1.7 + (mt.visible ? 2 : 0) + (mt.transparent && mt.side === THREE.DoubleSide && !mt.forceSinglePass ? (mt.side + 1) * 0.013 : (mt.version || 0) * 0.07) + (mt.map ? (mt.map.version || 0) * 0.05 + 0.5 : 0);
         if (mt.color) h += mt.color.r * 0.11 + mt.color.g * 0.13 + mt.color.b * 0.17;
       }
       if (o.isInstancedMesh && o.instanceMatrix) h += (o.instanceMatrix.version || 0) * 0.03 + o.count * 0.01;
@@ -3100,6 +3108,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     Object.keys(v.cache || {}).forEach(function (k) { var c = v.cache[k]; if (c && c.mat) { try { c.mat.dispose(); } catch (_) {} } });
     v.cotas = null; v.cotasObjs = []; v.cotasRegs = []; v.cache = {}; v.est = null; v.pv = null;
   }
+  /* o índice desta vista: o completo é o MESMO atributo da principal; o parcial é dela e se reaproveita */
+  function indiceDaVista(parte, c, r) {
+    var pAt = c && c.parcAttr;
+    if (r.idx === parte.idxCheio) return { at: indiceCheio(parte), parc: c && c.idx, pAt: pAt };
+    if (!pAt || pAt.array !== r.idx) pAt = new THREE.BufferAttribute(r.idx, 1);
+    pAt.needsUpdate = true;
+    return { at: pAt, parc: r.idx, pAt: pAt };
+  }
   /* os buffers da vista, por parte mesclada — refeitos só quando mudou algo */
   function prepararVista(v) {
     var est = v.est;
@@ -3110,7 +3126,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         var c = v.cache[parte._id];
         if (c && c.ver === est.ver && c.sig === ag.assinatura) return;
         var fx = parte.faixas, ocultos = {}, algumT = false, nPecas = 0;
-        var cores = (c && c.cores && c.cores.length === parte.cores.length) ? c.cores : new Float32Array(parte.cores.length);
+        var cores = (c && c.cores && c.cores.length === parte.cores.length) ? c.cores : new Uint16Array(parte.cores.length);
         for (var f = 0; f < fx.length; f++) {
           var faixa = fx[f], ref = faixa.ref;
           if (!ref) { ocultos[faixa.e] = 1; continue; }
@@ -3120,19 +3136,18 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           var cor = corNaVista(ref, est); nPecas++;
           if (cor[3] < 1) algumT = true;
           var ini = faixa.iniVert * 4, fim = ini + faixa.nVert * 4;
-          for (var q = ini; q < fim; q += 4) { cores[q] = cor[0]; cores[q + 1] = cor[1]; cores[q + 2] = cor[2]; cores[q + 3] = cor[3]; }
+          var k0 = cor16(cor[0]), k1 = cor16(cor[1]), k2 = cor16(cor[2]), k3 = cor16(cor[3]);
+          for (var q = ini; q < fim; q += 4) { cores[q] = k0; cores[q + 1] = k1; cores[q + 2] = k2; cores[q + 3] = k3; }
         }
-        var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, c && c.idx);
-        var idxAttr = (c && c.idxAttr && c.idxAttr.array === r.idx) ? c.idxAttr : new THREE.BufferAttribute(r.idx, 1);
-        idxAttr.needsUpdate = true;
-        var corAttr = (c && c.corAttr && c.corAttr.array === cores) ? c.corAttr : new THREE.BufferAttribute(cores, 4);
+        var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, c && c.idx), vIx = indiceDaVista(parte, c, r), idxAttr = vIx.at;
+        var corAttr = (c && c.corAttr && c.corAttr.array === cores) ? c.corAttr : new THREE.BufferAttribute(cores, 4, true);
         corAttr.needsUpdate = true;
         /* material PRÓPRIO: a transparência do raio-X desta vista não pode
            mexer no material que a principal usa */
         var mat = c && c.mat;
         if (!mat) mat = parte.malha.material.clone();
         if (mat.transparent !== algumT) { mat.transparent = algumT; mat.depthWrite = !algumT; mat.needsUpdate = true; }
-        v.cache[parte._id] = { ver: est.ver, sig: ag.assinatura, idx: r.idx, n: r.nIdx, idxAttr: idxAttr, cores: cores, corAttr: corAttr, mat: mat, nPecas: nPecas };
+        v.cache[parte._id] = { ver: est.ver, sig: ag.assinatura, idx: vIx.parc, parcAttr: vIx.pAt, n: r.nIdx, idxAttr: idxAttr, cores: cores, corAttr: corAttr, mat: mat, nPecas: nPecas };
       });
       prepararVistaPorMat(v, ag);
     });
@@ -3152,10 +3167,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         var ref = fx[f].ref;
         if (!ref || ref.material !== pm.mat || !existeNaVista(ref, est) || (est.rx && !est.rx[uidDe(ref)])) ocultos['#' + f] = 1;
       }
-      var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, c && c.idx);
-      var idxAttr = (c && c.idxAttr && c.idxAttr.array === r.idx) ? c.idxAttr : new THREE.BufferAttribute(r.idx, 1);
-      idxAttr.needsUpdate = true;
-      v.cache[pm._id] = { ver: est.ver, sig: ag.assinatura, idx: r.idx, n: r.nIdx, idxAttr: idxAttr };
+      var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, c && c.idx), vIx = indiceDaVista(pm, c, r);
+      v.cache[pm._id] = { ver: est.ver, sig: ag.assinatura, idx: vIx.parc, parcAttr: vIx.pAt, n: r.nIdx, idxAttr: vIx.at };
     });
   }
   function matCorVista(cor) {
@@ -6172,8 +6185,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       bg.setAttribute('normal', new THREE.BufferAttribute(built.nor, 3));
       /* RGBA: o alfa por vertice e o que deixa raio-X e transparencia por peca
          continuarem funcionando sem material por peca */
-      var cores = new Float32Array(built.pos.length / 3 * 4);
-      bg.setAttribute('color', new THREE.BufferAttribute(cores, 4));
+      /* 16 bits por canal (03/12/2026): metade da memória do float, erro de 1/131070 — o dobro da precisão que a tela (8 bits) mostra fica de folga */
+      var cores = new Uint16Array(built.pos.length / 3 * 4);
+      bg.setAttribute('color', new THREE.BufferAttribute(cores, 4, true));
       bg.setIndex(new THREE.BufferAttribute(built.idx, 1));
       var mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, metalness: .05, roughness: .85, side: THREE.DoubleSide, depthWrite: true });
       var malha = new THREE.Mesh(bg, mat);
@@ -6296,6 +6310,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       ag.grupo.visible = modelRoot.visible !== false && mo.grupo.visible !== false;
       if (est.sig === ag.assinatura && !ag._sujoTex) continue;
       ag._sujoTex = false;
+      if (ag.assinatura !== est.sig) S._cenaMudouEm = performance.now();   /* mudou: o vigia volta ao quadro a quadro (vigiaPula) */
       ag.assinatura = est.sig;
       _reaplicarAparencia(ag);
     }
@@ -6325,6 +6340,21 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function _comTextura(ref) {
     var mt = ref.material;
     return !!(mt && (mt === ref.userData.matOrig || (mt.userData && mt.userData.tex)));
+  }
+  function cor16(x) { return x <= 0 ? 0 : x >= 1 ? 65535 : Math.round(x * 65535); }
+  /* o índice do mesclado alterna entre DOIS atributos fixos: o completo (nunca reenviado à placa: não muda) e o parcial. Criar um
+     atributo novo a cada selecionar/desmarcar realocava o índice inteiro do bucket e deixava o buffer velho na placa (03/12/2026) */
+  function indiceCheio(parte) {
+    if (!parte.attrCheio) { var ix = parte.malha.geometry.index; parte.attrCheio = ix && ix.array === parte.idxCheio ? ix : new THREE.BufferAttribute(parte.idxCheio, 1); }
+    return parte.attrCheio;
+  }
+  function indiceDaParte(parte, r) {
+    var at = indiceCheio(parte);
+    if (r.idx !== parte.idxCheio) {
+      if (!parte.attrParc || parte.attrParc.array !== r.idx) parte.attrParc = new THREE.BufferAttribute(r.idx, 1);
+      parte.idxParc = r.idx; at = parte.attrParc; at.needsUpdate = true;
+    }
+    if (parte.malha.geometry.index !== at) parte.malha.geometry.setIndex(at);
   }
   function _reaplicarAparencia(ag) {
     for (var p = 0; p < ag.partes.length; p++) {
@@ -6356,7 +6386,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            (ponto de vista aberto numa aba) mostra peça que a principal esconde,
            e o buffer dela nasce destas cores — sem isto saía com alfa 0 */
         var ini = faixa.iniVert * 4, fim = ini + faixa.nVert * 4;
-        for (var v = ini; v < fim; v += 4) { parte.cores[v] = c[0]; parte.cores[v + 1] = c[1]; parte.cores[v + 2] = c[2]; parte.cores[v + 3] = c[3]; }
+        var c0 = cor16(c[0]), c1 = cor16(c[1]), c2 = cor16(c[2]), c3 = cor16(c[3]);
+        for (var v = ini; v < fim; v += 4) { parte.cores[v] = c0; parte.cores[v + 1] = c1; parte.cores[v + 2] = c2; parte.cores[v + 3] = c3; }
       }
       parte.malha.geometry.attributes.color.needsUpdate = true;
       /* ⚠ so transparente quando ha o que ser transparente: material com
@@ -6390,11 +6421,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           if (TEXR.on) { mtB.map = mg[0]; mtB.normalMap = mg[1]; mtB.roughnessMap = mg[2]; mtB.needsUpdate = true; }
         }
       }
-      var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, parte.idxVis);
-      parte.idxVis = r.idx;
-      var attr = parte.malha.geometry.index;
-      if (attr.array !== r.idx) parte.malha.geometry.setIndex(new THREE.BufferAttribute(r.idx, 1));
-      parte.malha.geometry.index.needsUpdate = true;
+      var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, parte.idxParc);
+      indiceDaParte(parte, r);
       parte.malha.geometry.setDrawRange(0, r.nIdx);
     }
     porMatAparencia(ag);
@@ -6444,7 +6472,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       malha.layers.set(0); malha.renderOrder = G.ro; malha.frustumCulled = false; malha.raycast = function () {};
       malha.userData.agregado = true; malha.userData.agregadoPorMat = true;
       grupo.add(malha);
-      out.push({ malha: malha, faixas: faixas, idxCheio: idx, mat: G.mat, idxVis: null });
+      out.push({ malha: malha, faixas: faixas, idxCheio: idx, mat: G.mat, idxParc: null });
     });
     return out;
   }
@@ -6459,12 +6487,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (ref.visible === false) { ocultos['#' + f] = 1; continue; }
         if (ref.material !== pm.mat || (ref.userData && ref.userData._solta)) { ocultos['#' + f] = 1; ref.layers.enable(0); }
       }
-      var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, pm.idxVis);
-      pm.idxVis = r.idx;
-      var g = pm.malha.geometry;
-      if (g.index.array !== r.idx) g.setIndex(new THREE.BufferAttribute(r.idx, 1));
-      g.index.needsUpdate = true;
-      g.setDrawRange(0, r.nIdx);
+      var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, pm.idxParc);
+      indiceDaParte(pm, r);
+      pm.malha.geometry.setDrawRange(0, r.nIdx);
     });
   }
 
@@ -12904,6 +12929,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * ===================================================================== */
   function desenharQuadro(fundo) {
     if (!S || !S.alive || !renderer) return null;
+    try { sincronizarAgregado(); } catch (_) {}   /* desenha fora do laço: o vigia pode estar de folga */
     var prevBg = scene.background;
     var vLn = _selLn ? _selLn.visible : null;   /* o contorno de seleção é UI, não entrega */
     try {
@@ -12935,6 +12961,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     opts = opts || {};
     larg = Math.round(+larg || 0); alt = Math.round(+alt || 0);
     if (!S || !S.alive || !renderer || larg < 8 || alt < 8) return null;
+    try { sincronizarAgregado(); } catch (_) {}   /* idem desenharQuadro */
     var prevBg = scene.background, vLn = _selLn ? _selLn.visible : null;
     var vSolo = solo.grupo ? solo.grupo.visible : null;
     var grades = [];   /* opts.semGrade (a vista 3D da folha): a GRADE do chão (GridHelper) fica fora da foto e volta depois */
@@ -14164,10 +14191,39 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * malhas DIRETAS do grupo do editor — mesmo nível das paredes —, porque
    * seleção, raio, vista 2D e quantitativo varrem modelRoot.children[g].children. */
   var famReg = { lista: {}, cache: {} };
+  /* ⚠ A MESMA BIBLIOTECA NÃO REMONTA O MODELO GRANDE (03/12/2026). Roteiro do defeito: cada clique em Porta, Janela ou Componente
+     e cada volta à tela do BIM passa por familiasDefinir, que refazia a cena INTEIRA mesmo sem nada ter mudado: 6 a 8 s parado (e
+     um segundo modelo na memória, até o descarte) por clique na obra de 19 mil peças, com a planta guardada jogada fora junto.
+     Só quem pede `seMudou` pode pular, e só quando TUDO que a cena lê de fora é o mesmo: a biblioteca (já com os conectores),
+     os arquivos sob demanda que rodaram, a disciplina da tela e as gravações do Store feitas fora do modelo. Na dúvida, refaz. */
+  function famAssinatura(lista) {
+    try {
+      var h1 = 2166136261, h2 = 5381, n = 0;
+      (lista || []).forEach(function (f) {
+        if (!f || !f.id) return;
+        var t = JSON.stringify(f); n += t.length;
+        for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = (Math.imul(h2, 33) + c) | 0; }
+      });
+      return (lista || []).length + ':' + n + ':' + (h1 >>> 0) + ':' + (h2 >>> 0);
+    } catch (_) { return null; }
+  }
+  function cenaContexto() {
+    var d = ''; try { if (typeof BimDisciplinas !== 'undefined' && BimDisciplinas.atual) d = String(BimDisciplinas.atual()); } catch (_) {}
+    var g = -1; try { if (typeof Store !== 'undefined' && Store.gravacoes) g = Store.gravacoes(); } catch (_) {}
+    return [window.Carregar && Carregar.quantos ? Carregar.quantos() : -1, d, g].join('|');
+  }
+  function famIgual(lista) {
+    if (!famReg.sig || !edit.cenaCtx || S._famMigPend || !edit.modelo || edit.modelo.grupo.children.length < 1500) return false;
+    if (window.MadTelhadoDes && MadTelhadoDes.pendentes && MadTelhadoDes.pendentes() > 0) return false;
+    if (edit.cenaCtx !== cenaContexto()) return false;
+    try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_) {}
+    return famAssinatura(lista) === famReg.sig;
+  }
   function famDefinir(lista) {
     famReg.lista = {}; famReg.cache = {}; FAM_VER++;   /* a versão da biblioteca: chave da rede do desenho (BimInst.redeDesenho) */
     try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { /* sem o aumento a família entra como veio */ }   // eletrica-v2
     (lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
+    famReg.sig = famAssinatura(lista);
     /* MIGRAÇÃO DE FAMÍLIAS: a instância que ficou ADIADA porque a família nova ainda não estava na biblioteca (o grupo "hidro" baixa
        sob demanda) é tentada de novo assim que a biblioteca chega — o chamador (familiasDefinir) refaz a cena logo em seguida */
     if (S && S._famMigPend && edit.ops.length) {
@@ -14529,7 +14585,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     estMarcarMat(famMatsCor[k], String(nome || '').trim() || k);
     return famMatsCor[k];
   }
-  S._famDefinir = famDefinir; S._famAval = famAval;
+  S._famDefinir = famDefinir; S._famAval = famAval; S._famIgual = famIgual;
+  /* a remontagem tirava a seleção da peça do editor: sem ela, o Porta/Janela armado ficava com a peça selecionada */
+  S._famPulou = function () {
+    editSoltarSel();
+    if (S.selected && S.selected.userData && S.selected.userData.mid === 'edit') { if (S.prevMat) S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; if (S._contornoSelecao) S._contornoSelecao(null); }
+  };
   /* MOBILIÁRIO/PAISAGISMO: o nome de material tem cor definida na tabela (e não a cor-hash de reserva)? — para o teste ver se faltou registrar */
   S._famCorDefinida = function (nome) { var k = String(nome || '').toLowerCase().trim(); return !!(FAM_PBR[k] || FAM_CORES[k] != null || acabEnt(nome)); };   /* o nome do catálogo de acabamento visual (pedras da marmoraria) também tem cor */
   /* NÍVEL DE DETALHE das formas geradas (js/hidlouca.js via js/familia.js: s.lod = [nível 1, nível 2]).
@@ -14910,6 +14971,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return info.uid;
   }
   function editRebuild() {
+    edit.cenaCtx = null;   /* só vale depois de a cena ficar pronta (erro no meio = a próxima chamada refaz) */
     var tR = { t0: performance.now() };   /* o tempo de cada parte (S._ultimoRebuild: e2e e suporte) */
     // restaura visibilidade dos IFC ocultados na rodada anterior (diff limpo) — TODAS as
     // malhas do elemento (multi-material tem várias), compondo com o 4D
@@ -15110,6 +15172,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (st.removidosIfc.length) todasMalhas(function (m) { if (S._remEd[m.userData.mid + ':' + m.userData.expressID]) m.visible = false; });
     edit.removidosAntes = Object.keys(S._remEd);
     editGanchos(st, tR);
+    edit.cenaCtx = cenaContexto();
   }
   /* o que vem DEPOIS de refazer o modelo do editor (a lista de elementos, o HUD e os ganchos de cada módulo) — o mesmo
      para a reconstrução inteira e para a só das instalações (FLUIDEZ, 17/10/2026) */
@@ -15182,6 +15245,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (ids(st.caixas) !== ids(st0.caixas) || ids(st.familias) !== ids(st0.familias) || ids(st.coberturas) !== ids(st0.coberturas) ||
         (st.volumes || []).length !== (st0.volumes || []).length || (st.anotacoes || []).length !== (st0.anotacoes || []).length ||
         (st.removidosIfc || []).length !== (st0.removidosIfc || []).length) return false;
+    var ctxI = edit.cenaCtx; edit.cenaCtx = null;   /* erro no meio: a próxima biblioteca refaz a cena inteira (famIgual) */
     editSoltarSel();
     edit.estado = st;
     desagregarModelo(mo);
@@ -15234,6 +15298,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     editGanchos(st, tR);
     try { if (window.BimTwinmotion) window.BimTwinmotion.aoReconstruir(); } catch (_) {}   /* TWINMOTION: a reconstrução parcial (instalações) também reenvia o modelo */
     if (S._ultimoRebuild) S._ultimoRebuild.parcial = true;
+    edit.cenaCtx = ctxI;
     return true;
   }
   S._opSoInst = opSoInst;
@@ -15246,6 +15311,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var mo = edit.modelo, st = edit.estado;
     if (!mo || !st || !window.BimInstUI || !BimInstUI.malhas) return { ok: false, erro: 'sem modelo do editor' };
     var t0 = performance.now(), removidas = 0, novas = 0;
+    var ctxN = edit.cenaCtx; edit.cenaCtx = null;   /* idem editRebuildInst */
     desagregarModelo(mo);
     var sai = mo.grupo.children.filter(function (m) { var u = m.userData || {}; return !!(u.instPapel || u.instUnif || u.instFam || u.marcador || u.desconexao); });
     sai.forEach(function (m) {
@@ -15280,6 +15346,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._acima3d && planta.on) S._acima3d.agendar();
     if (S._selInstRefazer) S._selInstRefazer();   /* FLUIDEZ: o realce da peça selecionada acompanha o nível */
     var med = instMedir();
+    edit.cenaCtx = ctxN;
     S._ultimoNivel = { ok: true, nivel: BimInstUI._nivelFeito, ms: Math.round(performance.now() - t0), removidas: removidas, novas: novas, tri: med.tri, malhas: med.malhas };
     return S._ultimoNivel;
   }
@@ -16304,6 +16371,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return true;
   };
   S._editOps = function () { return edit.ops.slice(); };
+  S._editMesmas = function (ops) {
+    try { return JSON.stringify(BimEdit.sanear(edit.ops)) === JSON.stringify(BimEdit.sanear(migrarFamiliasOps(ops).ops)); } catch (_) { return false; }
+  };
   S._editAplicar = function (ops) {
     if (!S || !S.alive) return; // viewer morto (ctx perdido): rebuild apagaria o aviso de recarregar
     var rmig = migrarFamiliasOps(ops); ops = rmig.ops;   // famílias antigas do Hidro -> equivalentes do catálogo (js/famhidmigra.js)
@@ -21678,6 +21748,8 @@ window.BIM = {
      em METROS, já com as camadas das duas faces somadas */
   espessuraTipo: function (metros, rotulo) { return !!(S && S._setEspEditor && S._setEspEditor(metros, rotulo)); },
   espessuraAtual: function () { return (S && S._espEditor) ? S._espEditor() : null; },
+  /* a lista gravada, saneada e migrada como editarAplicar faz, é a mesma que está na cena? */
+  editarMesmas: function (ops) { return !!(S && S._editMesmas && S._editMesmas(ops)); },
   editarOps: function () { return (S && S._editOps) ? S._editOps() : []; },
   editarAplicar: function (ops) { if (S && S._editAplicar) S._editAplicar(ops); },
   /* FECHAR O PROJETO: tudo o que é da SESSÃO da cena (seleção, ferramenta, refazer, caixa de corte, câmera, overlays) volta
@@ -21705,7 +21777,8 @@ window.BIM = {
     S._editOpExterna(l); return true;
   },
   /* ---- famílias e modelagem (07/10/2026) ---- */
-  familiasDefinir: function (lista) { if (S && S._famDefinir) { S._famDefinir(lista); if (S._editReconstruir) S._editReconstruir(); return true; } return false; },
+  /* o.seMudou: a biblioteca igual à da cena não refaz o modelo grande (famIgual) */
+  familiasDefinir: function (lista, o) { if (S && S._famDefinir) { if (o && o.seMudou && S._famIgual && S._famIgual(lista)) { S._famPulou(); return true; } S._famDefinir(lista); if (S._editReconstruir) S._editReconstruir(); return true; } return false; },
   /* arma uma ferramenta do editor: 'parede'|'laje'|'pilar'|'viga'|'cobertura'|'familia'|'mover'|'apagar'|null,
      com os parâmetros dela ({ famId, tipoId, inst } | { b, h } | { inclinacao, aguas, beiral }) */
   editarArmar: function (sub, par) {

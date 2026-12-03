@@ -10793,10 +10793,10 @@
       };
       /* MODELAGEM e FAMÍLIAS (07/10/2026): porta, janela e cobertura deixam de ser
          "em breve" na fita nova; viga e componente (família) entram */
-      reg["familias-param"] = function () { self._famSync(); self._famAbrir("biblioteca"); return true; };
+      reg["familias-param"] = function () { self._famSync(true); self._famAbrir("biblioteca"); return true; };
       /* Componente: o seletor FINO em Propriedades (js/bimarqtipos.js); a tela grande de Famílias fica no botão próprio (Biblioteca) */
-      reg.componente = function () { if (window.BimArqTipos) return window.BimArqTipos.abrir("componente"); self._famSync(); self._famAbrir("biblioteca"); return true; };
-      reg["editor-familia"] = function () { self._famSync(); self._famAbrir("editor"); return true; };
+      reg.componente = function () { if (window.BimArqTipos) return window.BimArqTipos.abrir("componente"); self._famSync(true); self._famAbrir("biblioteca"); return true; };
+      reg["editor-familia"] = function () { self._famSync(true); self._famAbrir("editor"); return true; };
       /* P2-C — ACABAMENTO POR AMBIENTE (prévia do modelador): o comando arma o clique
          "dentro do cômodo" do editor (js/bim.js, gancho P2-C); o clique cai em _ambClique */
       reg["aplicar-ambiente"] = function (e) {
@@ -10830,8 +10830,8 @@
         return true;
       };
       reg["importar-outros"] = function () { self._importarOutros(); return true; };
-      reg.porta = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(); return self._famColocarCategoria("porta"); };
-      reg.janela = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(); return self._famColocarCategoria("janela"); };
+      reg.porta = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(true); return self._famColocarCategoria("porta"); };
+      reg.janela = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(true); return self._famColocarCategoria("janela"); };
       reg.cobertura = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famCobertura(); return true; };
       reg.viga = function () {
         var b = B(); if (!b || !b.editarArmar) return false;
@@ -10978,7 +10978,7 @@
       if (reg["acabamento-ia"] && !(window.BimRibbon && BimRibbon.comando("acabamento-ia"))) delete reg["acabamento-ia"];
       BimCmd.registrar(reg);
       /* a biblioteca de famílias chega ao visor antes de qualquer edição gravada ser reaplicada */
-      try { this._famSync(); } catch (eFs) {}
+      try { this._famSync(true); } catch (eFs) {}
       BimCmd.aoCancelar(function () {
         var b = B();
         if (b) { try { ["medir", "area", "angulo", "planta", "corte"].forEach(function (k) { if (b[k]) b[k](false); }); } catch (e) {} }
@@ -14463,7 +14463,7 @@
         excluir: function (id) { return Store.excluir(eid(), "bim_familias", id); },
         colocar: function (f, tipoId) {
           var b = window.BIM; if (!b || !b.editarArmar) return;
-          b.familiasDefinir(FamiliaUI.biblioteca({ registro: true }));
+          b.familiasDefinir(FamiliaUI.biblioteca({ registro: true }), { seMudou: true });
           b.editarArmar("familia", { famId: f.id, tipoId: tipoId });
           var t = (f.tipos || []).filter(function (x) { return x.id === tipoId; })[0];
           BimShell.status("Colocar \"" + f.nome + (t ? " : " + t.nome : "") + "\" — " + (f.hospedagem === "parede" ? "clique numa parede criada aqui (o vão abre sozinho)." : "clique no modelo; barra de espaço gira 90°.") + " Esc encerra.");
@@ -15115,9 +15115,10 @@
         else if (b) { var id = b.getAttribute("data-tpl-baixar"), hid = /^disc-/.test(id) && window.HidTemplates, txt = hid ? HidTemplates.paraOptpl(id, self._opMeta()) : TemplatesRA.arquivo(id, self._opMeta()), t2 = self._npTemplateObter(id); if (txt && t2) self._opBaixar(OpFormato.nomeSeguro(t2.nome) + OpFormato.EXT.template, txt, "application/json"); }
       };
     },
-    _famSync: function () {
+    /* seMudou: biblioteca igual à da cena não remonta o modelo grande (js/bim.js famIgual) */
+    _famSync: function (seMudou) {
       if (this._famConfig() && window.BIM && BIM.familiasDefinir) {
-        try { var l = FamiliaUI.biblioteca({ registro: true }); BIM.familiasDefinir(l); if (window.FamiliaImportUI) FamiliaImportUI.carregarFaltantes(l); } catch (e) {}   /* FAMIMPORT: a malha das importadas vem do IndexedDB/nuvem */
+        try { var l = FamiliaUI.biblioteca({ registro: true }); BIM.familiasDefinir(l, { seMudou: seMudou === true }); if (window.FamiliaImportUI) FamiliaImportUI.carregarFaltantes(l); } catch (e) {}   /* FAMIMPORT: a malha das importadas vem do IndexedDB/nuvem */
       }
     },
     /* contexto da família/render por IA: a obra do BIM, quem gera e o editor de família */
@@ -27832,8 +27833,9 @@
               var edSalva = Store.obter(eid(), "bim_edicoes", self._bimSel || "geral");
               var opsSalvas = (edSalva && edSalva.ops) || [];
               var opsVivas = BIM.editarOps ? BIM.editarOps() : [];
+              /* a lista viva passou pelo sanear (ordem das chaves do lote); a gravada pode estar crua: iguais no conteúdo não remontam nem pulam a câmera (03/12/2026) */
               if (BIM.editarAplicar && (opsSalvas.length || opsVivas.length) &&
-                  JSON.stringify(opsVivas) !== JSON.stringify(opsSalvas)) BIM.editarAplicar(opsSalvas);
+                  JSON.stringify(opsVivas) !== JSON.stringify(opsSalvas) && !(BIM.editarMesmas && BIM.editarMesmas(opsSalvas))) BIM.editarAplicar(opsSalvas);
               self._bimCenaObra = self._bimSel || "geral";
             }
           } catch (eEd) {}

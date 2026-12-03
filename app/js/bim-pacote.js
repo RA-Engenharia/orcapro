@@ -712,6 +712,7 @@ function vigiaPula(chave, msNav) {
 var ag = performance.now(), oc = !!S._principalOculta, lim = 0;
 if (_vigiaOc[chave] !== oc) { _vigiaOc[chave] = oc; _vigiaUlt[chave] = ag; return false; }
 if (oc) lim = 250; else if (navegando()) lim = msNav;
+else if (chave === 'agreg' && !fly.on && !S._xrWalk && !S._xrActive && !S._desenharSempre && ag - (S._atividadeEm || 0) > 2000 && ag - (S._cenaMudouEm || 0) > 2000 && S.modelos.reduce(function (a, m) { return a + m.grupo.children.length; }, 0) > 4000) lim = 120;
 if (lim && ag - (_vigiaUlt[chave] || 0) < lim) return true;
 _vigiaUlt[chave] = ag; return false;
 }
@@ -732,7 +733,7 @@ h += ps.x * 1.3 + ps.y * 2.1 + ps.z * 3.7 + sc.x * 0.7 + sc.y * 0.9 + sc.z * 1.1
 var mts = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
 for (var mi = 0; mi < mts.length; mi++) {
 var mt = mts[mi]; if (!mt) continue;
-h += (mt.opacity || 0) * 1.7 + (mt.visible ? 2 : 0) + (mt.version || 0) * 0.07 + (mt.map ? (mt.map.version || 0) * 0.05 + 0.5 : 0);
+h += (mt.opacity || 0) * 1.7 + (mt.visible ? 2 : 0) + (mt.transparent && mt.side === THREE.DoubleSide && !mt.forceSinglePass ? (mt.side + 1) * 0.013 : (mt.version || 0) * 0.07) + (mt.map ? (mt.map.version || 0) * 0.05 + 0.5 : 0);
 if (mt.color) h += mt.color.r * 0.11 + mt.color.g * 0.13 + mt.color.b * 0.17;
 }
 if (o.isInstancedMesh && o.instanceMatrix) h += (o.instanceMatrix.version || 0) * 0.03 + o.count * 0.01;
@@ -2158,6 +2159,13 @@ scene.remove(v.cotas);
 Object.keys(v.cache || {}).forEach(function (k) { var c = v.cache[k]; if (c && c.mat) { try { c.mat.dispose(); } catch (_) {} } });
 v.cotas = null; v.cotasObjs = []; v.cotasRegs = []; v.cache = {}; v.est = null; v.pv = null;
 }
+function indiceDaVista(parte, c, r) {
+var pAt = c && c.parcAttr;
+if (r.idx === parte.idxCheio) return { at: indiceCheio(parte), parc: c && c.idx, pAt: pAt };
+if (!pAt || pAt.array !== r.idx) pAt = new THREE.BufferAttribute(r.idx, 1);
+pAt.needsUpdate = true;
+return { at: pAt, parc: r.idx, pAt: pAt };
+}
 function prepararVista(v) {
 var est = v.est;
 S.modelos.forEach(function (mo) {
@@ -2167,7 +2175,7 @@ if (!parte._id) parte._id = ++_parteSeq;
 var c = v.cache[parte._id];
 if (c && c.ver === est.ver && c.sig === ag.assinatura) return;
 var fx = parte.faixas, ocultos = {}, algumT = false, nPecas = 0;
-var cores = (c && c.cores && c.cores.length === parte.cores.length) ? c.cores : new Float32Array(parte.cores.length);
+var cores = (c && c.cores && c.cores.length === parte.cores.length) ? c.cores : new Uint16Array(parte.cores.length);
 for (var f = 0; f < fx.length; f++) {
 var faixa = fx[f], ref = faixa.ref;
 if (!ref) { ocultos[faixa.e] = 1; continue; }
@@ -2175,17 +2183,16 @@ if (!existeNaVista(ref, est) || _desenhaPorSi(ref)) { ocultos["#" + f] = 1; cont
 var cor = corNaVista(ref, est); nPecas++;
 if (cor[3] < 1) algumT = true;
 var ini = faixa.iniVert * 4, fim = ini + faixa.nVert * 4;
-for (var q = ini; q < fim; q += 4) { cores[q] = cor[0]; cores[q + 1] = cor[1]; cores[q + 2] = cor[2]; cores[q + 3] = cor[3]; }
+var k0 = cor16(cor[0]), k1 = cor16(cor[1]), k2 = cor16(cor[2]), k3 = cor16(cor[3]);
+for (var q = ini; q < fim; q += 4) { cores[q] = k0; cores[q + 1] = k1; cores[q + 2] = k2; cores[q + 3] = k3; }
 }
-var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, c && c.idx);
-var idxAttr = (c && c.idxAttr && c.idxAttr.array === r.idx) ? c.idxAttr : new THREE.BufferAttribute(r.idx, 1);
-idxAttr.needsUpdate = true;
-var corAttr = (c && c.corAttr && c.corAttr.array === cores) ? c.corAttr : new THREE.BufferAttribute(cores, 4);
+var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, c && c.idx), vIx = indiceDaVista(parte, c, r), idxAttr = vIx.at;
+var corAttr = (c && c.corAttr && c.corAttr.array === cores) ? c.corAttr : new THREE.BufferAttribute(cores, 4, true);
 corAttr.needsUpdate = true;
 var mat = c && c.mat;
 if (!mat) mat = parte.malha.material.clone();
 if (mat.transparent !== algumT) { mat.transparent = algumT; mat.depthWrite = !algumT; mat.needsUpdate = true; }
-v.cache[parte._id] = { ver: est.ver, sig: ag.assinatura, idx: r.idx, n: r.nIdx, idxAttr: idxAttr, cores: cores, corAttr: corAttr, mat: mat, nPecas: nPecas };
+v.cache[parte._id] = { ver: est.ver, sig: ag.assinatura, idx: vIx.parc, parcAttr: vIx.pAt, n: r.nIdx, idxAttr: idxAttr, cores: cores, corAttr: corAttr, mat: mat, nPecas: nPecas };
 });
 prepararVistaPorMat(v, ag);
 });
@@ -2201,10 +2208,8 @@ for (var f = 0; f < fx.length; f++) {
 var ref = fx[f].ref;
 if (!ref || ref.material !== pm.mat || !existeNaVista(ref, est) || (est.rx && !est.rx[uidDe(ref)])) ocultos['#' + f] = 1;
 }
-var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, c && c.idx);
-var idxAttr = (c && c.idxAttr && c.idxAttr.array === r.idx) ? c.idxAttr : new THREE.BufferAttribute(r.idx, 1);
-idxAttr.needsUpdate = true;
-v.cache[pm._id] = { ver: est.ver, sig: ag.assinatura, idx: r.idx, n: r.nIdx, idxAttr: idxAttr };
+var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, c && c.idx), vIx = indiceDaVista(pm, c, r);
+v.cache[pm._id] = { ver: est.ver, sig: ag.assinatura, idx: vIx.parc, parcAttr: vIx.pAt, n: r.nIdx, idxAttr: vIx.at };
 });
 }
 function matCorVista(cor) {
@@ -4581,8 +4586,8 @@ var built = BimAgreg.construir(bucket, geos, origem);
 var bg = new THREE.BufferGeometry();
 bg.setAttribute('position', new THREE.BufferAttribute(built.pos, 3));
 bg.setAttribute('normal', new THREE.BufferAttribute(built.nor, 3));
-var cores = new Float32Array(built.pos.length / 3 * 4);
-bg.setAttribute('color', new THREE.BufferAttribute(cores, 4));
+var cores = new Uint16Array(built.pos.length / 3 * 4);
+bg.setAttribute('color', new THREE.BufferAttribute(cores, 4, true));
 bg.setIndex(new THREE.BufferAttribute(built.idx, 1));
 var mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, metalness: .05, roughness: .85, side: THREE.DoubleSide, depthWrite: true });
 var malha = new THREE.Mesh(bg, mat);
@@ -4651,6 +4656,7 @@ ag.grupo.scale.copy(modelRoot.scale);
 ag.grupo.visible = modelRoot.visible !== false && mo.grupo.visible !== false;
 if (est.sig === ag.assinatura && !ag._sujoTex) continue;
 ag._sujoTex = false;
+if (ag.assinatura !== est.sig) S._cenaMudouEm = performance.now();
 ag.assinatura = est.sig;
 _reaplicarAparencia(ag);
 }
@@ -4662,6 +4668,19 @@ function _desenhaPorSi(m) { return !!(m && (_ehRealce(m.material) || (m.userData
 function _comTextura(ref) {
 var mt = ref.material;
 return !!(mt && (mt === ref.userData.matOrig || (mt.userData && mt.userData.tex)));
+}
+function cor16(x) { return x <= 0 ? 0 : x >= 1 ? 65535 : Math.round(x * 65535); }
+function indiceCheio(parte) {
+if (!parte.attrCheio) { var ix = parte.malha.geometry.index; parte.attrCheio = ix && ix.array === parte.idxCheio ? ix : new THREE.BufferAttribute(parte.idxCheio, 1); }
+return parte.attrCheio;
+}
+function indiceDaParte(parte, r) {
+var at = indiceCheio(parte);
+if (r.idx !== parte.idxCheio) {
+if (!parte.attrParc || parte.attrParc.array !== r.idx) parte.attrParc = new THREE.BufferAttribute(r.idx, 1);
+parte.idxParc = r.idx; at = parte.attrParc; at.needsUpdate = true;
+}
+if (parte.malha.geometry.index !== at) parte.malha.geometry.setIndex(at);
 }
 function _reaplicarAparencia(ag) {
 for (var p = 0; p < ag.partes.length; p++) {
@@ -4682,7 +4701,8 @@ var c = _corDoMaterial(ref.material);
 if (!oculta && c[3] < 1) algumTransp = true;
 if (!oculta) { nVis++; if (_comTextura(ref)) nComTex++; }
 var ini = faixa.iniVert * 4, fim = ini + faixa.nVert * 4;
-for (var v = ini; v < fim; v += 4) { parte.cores[v] = c[0]; parte.cores[v + 1] = c[1]; parte.cores[v + 2] = c[2]; parte.cores[v + 3] = c[3]; }
+var c0 = cor16(c[0]), c1 = cor16(c[1]), c2 = cor16(c[2]), c3 = cor16(c[3]);
+for (var v = ini; v < fim; v += 4) { parte.cores[v] = c0; parte.cores[v + 1] = c1; parte.cores[v + 2] = c2; parte.cores[v + 3] = c3; }
 }
 parte.malha.geometry.attributes.color.needsUpdate = true;
 if (parte.malha.material.transparent !== algumTransp) {
@@ -4702,11 +4722,8 @@ var mg = mtB.userData._mapasGuardados; delete mtB.userData._mapasGuardados;
 if (TEXR.on) { mtB.map = mg[0]; mtB.normalMap = mg[1]; mtB.roughnessMap = mg[2]; mtB.needsUpdate = true; }
 }
 }
-var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, parte.idxVis);
-parte.idxVis = r.idx;
-var attr = parte.malha.geometry.index;
-if (attr.array !== r.idx) parte.malha.geometry.setIndex(new THREE.BufferAttribute(r.idx, 1));
-parte.malha.geometry.index.needsUpdate = true;
+var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, parte.idxParc);
+indiceDaParte(parte, r);
 parte.malha.geometry.setDrawRange(0, r.nIdx);
 }
 porMatAparencia(ag);
@@ -4747,7 +4764,7 @@ malha.position.set(origem[0], origem[1], origem[2]);
 malha.layers.set(0); malha.renderOrder = G.ro; malha.frustumCulled = false; malha.raycast = function () {};
 malha.userData.agregado = true; malha.userData.agregadoPorMat = true;
 grupo.add(malha);
-out.push({ malha: malha, faixas: faixas, idxCheio: idx, mat: G.mat, idxVis: null });
+out.push({ malha: malha, faixas: faixas, idxCheio: idx, mat: G.mat, idxParc: null });
 });
 return out;
 }
@@ -4760,12 +4777,9 @@ ref.layers.set(1);
 if (ref.visible === false) { ocultos['#' + f] = 1; continue; }
 if (ref.material !== pm.mat || (ref.userData && ref.userData._solta)) { ocultos['#' + f] = 1; ref.layers.enable(0); }
 }
-var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, pm.idxVis);
-pm.idxVis = r.idx;
-var g = pm.malha.geometry;
-if (g.index.array !== r.idx) g.setIndex(new THREE.BufferAttribute(r.idx, 1));
-g.index.needsUpdate = true;
-g.setDrawRange(0, r.nIdx);
+var r = BimAgreg.indicesVisiveis(fx, pm.idxCheio, ocultos, pm.idxParc);
+indiceDaParte(pm, r);
+pm.malha.geometry.setDrawRange(0, r.nIdx);
 });
 }
 function ligarAgregacao(on) {
@@ -9651,6 +9665,7 @@ return nv < tot ? (nv + ' de ' + tot + ' elementos (vista filtrada)')
 S._rotuloElementos = rotuloElementos;
 function desenharQuadro(fundo) {
 if (!S || !S.alive || !renderer) return null;
+try { sincronizarAgregado(); } catch (_) {}
 var prevBg = scene.background;
 var vLn = _selLn ? _selLn.visible : null;
 try {
@@ -9666,6 +9681,7 @@ function desenharQuadroEm(fundo, larg, alt, opts) {
 opts = opts || {};
 larg = Math.round(+larg || 0); alt = Math.round(+alt || 0);
 if (!S || !S.alive || !renderer || larg < 8 || alt < 8) return null;
+try { sincronizarAgregado(); } catch (_) {}
 var prevBg = scene.background, vLn = _selLn ? _selLn.visible : null;
 var vSolo = solo.grupo ? solo.grupo.visible : null;
 var grades = [];
@@ -10668,10 +10684,34 @@ if (!editMats._marcados) { editMats._marcados = true; Object.keys(EST_NOMES_EDIT
 return editMats[tipo] || editMats.parede;
 }
 var famReg = { lista: {}, cache: {} };
+function famAssinatura(lista) {
+try {
+var h1 = 2166136261, h2 = 5381, n = 0;
+(lista || []).forEach(function (f) {
+if (!f || !f.id) return;
+var t = JSON.stringify(f); n += t.length;
+for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = (Math.imul(h2, 33) + c) | 0; }
+});
+return (lista || []).length + ':' + n + ':' + (h1 >>> 0) + ':' + (h2 >>> 0);
+} catch (_) { return null; }
+}
+function cenaContexto() {
+var d = ''; try { if (typeof BimDisciplinas !== 'undefined' && BimDisciplinas.atual) d = String(BimDisciplinas.atual()); } catch (_) {}
+var g = -1; try { if (typeof Store !== 'undefined' && Store.gravacoes) g = Store.gravacoes(); } catch (_) {}
+return [window.Carregar && Carregar.quantos ? Carregar.quantos() : -1, d, g].join('|');
+}
+function famIgual(lista) {
+if (!famReg.sig || !edit.cenaCtx || S._famMigPend || !edit.modelo || edit.modelo.grupo.children.length < 1500) return false;
+if (window.MadTelhadoDes && MadTelhadoDes.pendentes && MadTelhadoDes.pendentes() > 0) return false;
+if (edit.cenaCtx !== cenaContexto()) return false;
+try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_) {}
+return famAssinatura(lista) === famReg.sig;
+}
 function famDefinir(lista) {
 famReg.lista = {}; famReg.cache = {}; FAM_VER++;
 try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { }
 (lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
+famReg.sig = famAssinatura(lista);
 if (S && S._famMigPend && edit.ops.length) {
 var rm = migrarFamiliasOps(edit.ops);
 if (rm.mudou) { edit.ops = BimEdit.sanear(rm.ops); edit.redo = []; }
@@ -10965,7 +11005,11 @@ famMatsCor[k].userData.famCor = true;
 estMarcarMat(famMatsCor[k], String(nome || '').trim() || k);
 return famMatsCor[k];
 }
-S._famDefinir = famDefinir; S._famAval = famAval;
+S._famDefinir = famDefinir; S._famAval = famAval; S._famIgual = famIgual;
+S._famPulou = function () {
+editSoltarSel();
+if (S.selected && S.selected.userData && S.selected.userData.mid === 'edit') { if (S.prevMat) S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; if (S._contornoSelecao) S._contornoSelecao(null); }
+};
 S._famCorDefinida = function (nome) { var k = String(nome || '').toLowerCase().trim(); return !!(FAM_PBR[k] || FAM_CORES[k] != null || acabEnt(nome)); };
 var famLod = { lista: [], quadro: 0 };
 function famLodRegistrar(m, s) {
@@ -11297,6 +11341,7 @@ if (mo2) return mo2.mid + ':' + info.eid;
 return info.uid;
 }
 function editRebuild() {
+edit.cenaCtx = null;
 var tR = { t0: performance.now() };
 if (edit.removidosAntes.length) {
 var ra = {}; edit.removidosAntes.forEach(function (u) { ra[u] = 1; });
@@ -11466,6 +11511,7 @@ S._remEd = {};
 if (st.removidosIfc.length) todasMalhas(function (m) { if (S._remEd[m.userData.mid + ':' + m.userData.expressID]) m.visible = false; });
 edit.removidosAntes = Object.keys(S._remEd);
 editGanchos(st, tR);
+edit.cenaCtx = cenaContexto();
 }
 function editGanchos(st, tR) {
 S.elementos = []; S.modelos.forEach(function (mo2) { S.elementos = S.elementos.concat(mo2.elementos); });
@@ -11523,6 +11569,7 @@ function ids(l) { return (l || []).map(function (x) { return x.id + '@' + (x.cx 
 if (ids(st.caixas) !== ids(st0.caixas) || ids(st.familias) !== ids(st0.familias) || ids(st.coberturas) !== ids(st0.coberturas) ||
 (st.volumes || []).length !== (st0.volumes || []).length || (st.anotacoes || []).length !== (st0.anotacoes || []).length ||
 (st.removidosIfc || []).length !== (st0.removidosIfc || []).length) return false;
+var ctxI = edit.cenaCtx; edit.cenaCtx = null;
 editSoltarSel();
 edit.estado = st;
 desagregarModelo(mo);
@@ -11575,6 +11622,7 @@ carimbarConsulta();
 editGanchos(st, tR);
 try { if (window.BimTwinmotion) window.BimTwinmotion.aoReconstruir(); } catch (_) {}
 if (S._ultimoRebuild) S._ultimoRebuild.parcial = true;
+edit.cenaCtx = ctxI;
 return true;
 }
 S._opSoInst = opSoInst;
@@ -11583,6 +11631,7 @@ function instNivelRefazer() {
 var mo = edit.modelo, st = edit.estado;
 if (!mo || !st || !window.BimInstUI || !BimInstUI.malhas) return { ok: false, erro: 'sem modelo do editor' };
 var t0 = performance.now(), removidas = 0, novas = 0;
+var ctxN = edit.cenaCtx; edit.cenaCtx = null;
 desagregarModelo(mo);
 var sai = mo.grupo.children.filter(function (m) { var u = m.userData || {}; return !!(u.instPapel || u.instUnif || u.instFam || u.marcador || u.desconexao); });
 sai.forEach(function (m) {
@@ -11617,6 +11666,7 @@ if (window.BimSelInst && BimSelInst.aposRebuild) { try { BimSelInst.aposRebuild(
 if (S._acima3d && planta.on) S._acima3d.agendar();
 if (S._selInstRefazer) S._selInstRefazer();
 var med = instMedir();
+edit.cenaCtx = ctxN;
 S._ultimoNivel = { ok: true, nivel: BimInstUI._nivelFeito, ms: Math.round(performance.now() - t0), removidas: removidas, novas: novas, tri: med.tri, malhas: med.malhas };
 return S._ultimoNivel;
 }
@@ -12502,6 +12552,9 @@ SAUDE.bom = null;
 return true;
 };
 S._editOps = function () { return edit.ops.slice(); };
+S._editMesmas = function (ops) {
+try { return JSON.stringify(BimEdit.sanear(edit.ops)) === JSON.stringify(BimEdit.sanear(migrarFamiliasOps(ops).ops)); } catch (_) { return false; }
+};
 S._editAplicar = function (ops) {
 if (!S || !S.alive) return;
 var rmig = migrarFamiliasOps(ops); ops = rmig.ops;
@@ -16576,6 +16629,7 @@ soloEstado: function () { return (S && S._soloEstado) ? S._soloEstado() : { on: 
 editar: function (on) { if (S && S._setEdit) S._setEdit(on == null ? !(S.edit && S.edit.on) : !!on); },
 espessuraTipo: function (metros, rotulo) { return !!(S && S._setEspEditor && S._setEspEditor(metros, rotulo)); },
 espessuraAtual: function () { return (S && S._espEditor) ? S._espEditor() : null; },
+editarMesmas: function (ops) { return !!(S && S._editMesmas && S._editMesmas(ops)); },
 editarOps: function () { return (S && S._editOps) ? S._editOps() : []; },
 editarAplicar: function (ops) { if (S && S._editAplicar) S._editAplicar(ops); },
 descartarSessao: function () {
@@ -16597,7 +16651,7 @@ if (window.BimGrupos && BimGrupos.redirecionar && S.edit && S.edit.estado) lote 
 var l = BimEdit.sanear([lote])[0]; if (!l) return false;
 S._editOpExterna(l); return true;
 },
-familiasDefinir: function (lista) { if (S && S._famDefinir) { S._famDefinir(lista); if (S._editReconstruir) S._editReconstruir(); return true; } return false; },
+familiasDefinir: function (lista, o) { if (S && S._famDefinir) { if (o && o.seMudou && S._famIgual && S._famIgual(lista)) { S._famPulou(); return true; } S._famDefinir(lista); if (S._editReconstruir) S._editReconstruir(); return true; } return false; },
 editarArmar: function (sub, par) {
 if (!S || !S._setEdit || !S.edit) return false;
 var ed = S.edit; par = par || {};

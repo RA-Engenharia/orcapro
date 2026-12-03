@@ -281,6 +281,9 @@
       });
     },
 
+    /* quantos arquivos sob demanda já rodaram (js/bim.js famIgual: grupo novo pode mudar o desenho) */
+    quantos: function () { return Object.keys(carregados).length; },
+
     /* só para os testes de Node */
     _zerar: function () { estado = {}; carregados = {}; falhouModulo = {}; }
   };

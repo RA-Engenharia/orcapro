@@ -57,6 +57,7 @@
   var _ilegivel = {};        // chave -> marca (com a string original, só em memória)
   var _avisoIlegivelEm = {}; // chave -> ms do último recado na tela
   var _lidas = {};           // chave -> 1: já passou por `ler` nesta sessão
+  var _gravacoes = 0, _DO_MODELO = { bim_edicoes: 1, bim_vistas: 1, bim_familias: 1, _syncmarcas: 1, _lapides: 1 };   // quem muda a cena por estas já avisa o visor, ou são só controle da nuvem: a marca do envio confirmado contava e todo salvamento anulava o ganho (Store.gravacoes)
   var _avisoGravar = {};     // "empresa:entidade:tipo" -> 1: o recado de gravação recusada já saiu nesta sessão
 
   /* vazio de verdade: nada a proteger. "undefined" é o que o localStorage
@@ -842,6 +843,7 @@
         var gd = Object.prototype.hasOwnProperty.call(GUARDAR, entidade) ? GUARDAR[entidade](valor) : valor;
         var txt = JSON.stringify(gd);
         if (rotaG === "nova") { _casaMarcar(empresaId, entidade); rotaG = "idb"; }
+        if (!_DO_MODELO[entidade]) _gravacoes++;
         if (rotaG === "idb") { _discoGravar(kG, String(txt), empresaId, entidade); return true; }
         localStorage.setItem(kG, txt);
         return true;
@@ -2365,6 +2367,8 @@
     },
 
     // ----- Preferências/empresa -----
+    /* quantas gravações houve fora do modelo BIM nesta sessão (js/bim.js cenaContexto: gravou cadastro, a cena se refaz na próxima vez) */
+    gravacoes: function () { return _gravacoes; },
     lerPrefs: function (empresaId) { return this.adapter.ler(empresaId, "prefs", {}); },
     salvarPrefs: function (empresaId, prefs) { this.adapter.gravar(empresaId, "prefs", prefs); },
 

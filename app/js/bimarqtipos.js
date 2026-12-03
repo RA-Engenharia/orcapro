@@ -152,7 +152,7 @@
        Componente sem recente não tem um "primeiro" que faça sentido: abre a lista para escolher. */
     abrir: function (cat) {
       var def = CATS[cat], B = BIT(); if (!def || !B) return false;
-      try { if (this.host && this.host.preparar) this.host.preparar(); else if (global.Gestao && global.Gestao._famSync) global.Gestao._famSync(); } catch (e) {}
+      try { if (this.host && this.host.preparar) this.host.preparar(); else if (global.Gestao && global.Gestao._famSync) global.Gestao._famSync(true); } catch (e) {}
       this.esquecer(); if (B.esquecerFonte) B.esquecerFonte();
       var L = this.catalogo(cat);
       if (!L.length) { toast("Não há família de " + def.rotulo.toLowerCase() + " na biblioteca.", "aviso"); return false; }

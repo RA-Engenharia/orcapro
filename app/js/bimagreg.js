@@ -309,7 +309,17 @@
    * ------------------------------------------------------------- */
   function indicesVisiveis(faixas, idxCompleto, ocultos, destino) {
     var fora = ocultos || {};
-    var out = destino && destino.length >= idxCompleto.length ? destino : new Uint32Array(idxCompleto.length);
+    /* ⚠ NADA OCULTO = O PRÓPRIO ÍNDICE COMPLETO, SEM CÓPIA (03/12/2026). Na obra de 19 mil peças a cópia igual custava 71 MB
+       de memória (e outro tanto na placa de vídeo) o tempo todo, para guardar o mesmo conteúdo. Por isso o `destino` nunca
+       pode ser o completo: ele seria sobrescrito e as peças ocultas não voltariam mais. */
+    var tudo = true, soma = 0;
+    for (var j = 0; j < faixas.length && tudo; j++) {
+      var g = faixas[j];
+      if (fora[g.e] || fora["#" + j] || g.iniTri * 3 !== soma) tudo = false;
+      else soma += g.nTri * 3;
+    }
+    if (tudo && soma === idxCompleto.length) return { idx: idxCompleto, nIdx: soma };
+    var out = destino && destino !== idxCompleto && destino.length >= idxCompleto.length ? destino : new Uint32Array(idxCompleto.length);
     var p = 0;
     for (var i = 0; i < faixas.length; i++) {
       var f = faixas[i];

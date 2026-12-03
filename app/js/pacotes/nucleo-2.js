@@ -13765,9 +13765,9 @@ if (!pid) { UI.toast("Abra um modelo primeiro: a planta é cortada dele.", "avis
 self._d2Abrir(pid, (Bim2D.def(pid) || {}).nome || "Planta baixa");
 return true;
 };
-reg["familias-param"] = function () { self._famSync(); self._famAbrir("biblioteca"); return true; };
-reg.componente = function () { if (window.BimArqTipos) return window.BimArqTipos.abrir("componente"); self._famSync(); self._famAbrir("biblioteca"); return true; };
-reg["editor-familia"] = function () { self._famSync(); self._famAbrir("editor"); return true; };
+reg["familias-param"] = function () { self._famSync(true); self._famAbrir("biblioteca"); return true; };
+reg.componente = function () { if (window.BimArqTipos) return window.BimArqTipos.abrir("componente"); self._famSync(true); self._famAbrir("biblioteca"); return true; };
+reg["editor-familia"] = function () { self._famSync(true); self._famAbrir("editor"); return true; };
 reg["aplicar-ambiente"] = function (e) {
 var b = B(); if (!b || !b.editarArmar) return false;
 if (e && e.ligado === false) { b.editarArmar(null); return true; }
@@ -13795,8 +13795,8 @@ UI.modal("Template OrçaPRO (.optpl)", "<p>O template leva os <b>níveis</b> des
 return true;
 };
 reg["importar-outros"] = function () { self._importarOutros(); return true; };
-reg.porta = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(); return self._famColocarCategoria("porta"); };
-reg.janela = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(); return self._famColocarCategoria("janela"); };
+reg.porta = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(true); return self._famColocarCategoria("porta"); };
+reg.janela = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famSync(true); return self._famColocarCategoria("janela"); };
 reg.cobertura = function (e) { if (e.ligado === false) { if (B()) B().editarArmar(null); return true; } self._famCobertura(); return true; };
 reg.viga = function () {
 var b = B(); if (!b || !b.editarArmar) return false;
@@ -13894,7 +13894,7 @@ try { if (window.BimFita) BimFita.registrar(reg, self); } catch (eFita) {}
 try { if (window.BimProjetosUI) BimProjetosUI.registrar(reg, self); } catch (eProj) {}
 if (reg["acabamento-ia"] && !(window.BimRibbon && BimRibbon.comando("acabamento-ia"))) delete reg["acabamento-ia"];
 BimCmd.registrar(reg);
-try { this._famSync(); } catch (eFs) {}
+try { this._famSync(true); } catch (eFs) {}
 BimCmd.aoCancelar(function () {
 var b = B();
 if (b) { try { ["medir", "area", "angulo", "planta", "corte"].forEach(function (k) { if (b[k]) b[k](false); }); } catch (e) {} }
@@ -16679,7 +16679,7 @@ return !!Store.salvar(eid(), "bim_familias", rec);
 excluir: function (id) { return Store.excluir(eid(), "bim_familias", id); },
 colocar: function (f, tipoId) {
 var b = window.BIM; if (!b || !b.editarArmar) return;
-b.familiasDefinir(FamiliaUI.biblioteca({ registro: true }));
+b.familiasDefinir(FamiliaUI.biblioteca({ registro: true }), { seMudou: true });
 b.editarArmar("familia", { famId: f.id, tipoId: tipoId });
 var t = (f.tipos || []).filter(function (x) { return x.id === tipoId; })[0];
 BimShell.status("Colocar \"" + f.nome + (t ? " : " + t.nome : "") + "\" — " + (f.hospedagem === "parede" ? "clique numa parede criada aqui (o vão abre sozinho)." : "clique no modelo; barra de espaço gira 90°.") + " Esc encerra.");
@@ -17240,9 +17240,9 @@ if (u) { var t = self._npTemplateObter(u.getAttribute("data-tpl-usar")); UI.fech
 else if (b) { var id = b.getAttribute("data-tpl-baixar"), hid = /^disc-/.test(id) && window.HidTemplates, txt = hid ? HidTemplates.paraOptpl(id, self._opMeta()) : TemplatesRA.arquivo(id, self._opMeta()), t2 = self._npTemplateObter(id); if (txt && t2) self._opBaixar(OpFormato.nomeSeguro(t2.nome) + OpFormato.EXT.template, txt, "application/json"); }
 };
 },
-_famSync: function () {
+_famSync: function (seMudou) {
 if (this._famConfig() && window.BIM && BIM.familiasDefinir) {
-try { var l = FamiliaUI.biblioteca({ registro: true }); BIM.familiasDefinir(l); if (window.FamiliaImportUI) FamiliaImportUI.carregarFaltantes(l); } catch (e) {}
+try { var l = FamiliaUI.biblioteca({ registro: true }); BIM.familiasDefinir(l, { seMudou: seMudou === true }); if (window.FamiliaImportUI) FamiliaImportUI.carregarFaltantes(l); } catch (e) {}
 }
 },
 _iaCtx: function () {
@@ -27601,7 +27601,7 @@ var edSalva = Store.obter(eid(), "bim_edicoes", self._bimSel || "geral");
 var opsSalvas = (edSalva && edSalva.ops) || [];
 var opsVivas = BIM.editarOps ? BIM.editarOps() : [];
 if (BIM.editarAplicar && (opsSalvas.length || opsVivas.length) &&
-JSON.stringify(opsVivas) !== JSON.stringify(opsSalvas)) BIM.editarAplicar(opsSalvas);
+JSON.stringify(opsVivas) !== JSON.stringify(opsSalvas) && !(BIM.editarMesmas && BIM.editarMesmas(opsSalvas))) BIM.editarAplicar(opsSalvas);
 self._bimCenaObra = self._bimSel || "geral";
 }
 } catch (eEd) {}
@@ -69096,17 +69096,32 @@ for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) { if (RESERVADA
 return esc ? n + 6 : n;
 }
 function tamanhoV2(v) { return tamV2(v, false) + 32; }
+var CORTE_MIN_V2 = 50000, CORTE_JANELA_V2 = 160, CORTE_DIV_V2 = 192, BLOCO_V2 = 32, imul32 = Math.imul;
+function cortarV2(txt) {
+var out = [], i = 0, L = txt.length, f, p, k, h, q = -1, c;
+while (i < L) {
+f = Math.min(L, i + PEDACO_V2);
+p = i + Math.min(CORTE_MIN_V2, PEDACO_V2 >> 1);
+if (L - i > PEDACO_V2 >> 1) while (true) {
+if (q < p) { q = txt.indexOf("},{", p); if (q < 0) q = L; }
+if (q >= L || q + 2 > f || q + 2 >= L) break;
+h = 0x811c9dc5;
+for (k = q + 2; k < q + 2 + CORTE_JANELA_V2 && k < L; k++) h = imul32(h ^ txt.charCodeAt(k), 16777619);
+if (((h ^ (h >>> 15)) >>> 0) % CORTE_DIV_V2 === 0) { f = q + 2; break; }
+p = q + 1;
+}
+if (f < L) { c = txt.charCodeAt(f - 1); if (c >= 0xd800 && c < 0xdc00) f--; }
+out.push(txt.slice(i, f)); i = f;
+}
+return out;
+}
 function fragmentarV2(lista) {
 var out = [], N = global.Nuvem;
 lista.forEach(function (r) {
 var t = 0; try { t = N ? tamanhoV2(r) : 0; } catch (e) { t = 0; }
 if (!(t > LIMITE_REG_V2) || !r || typeof r !== "object" || !r.id) { out.push(desaninharV2(r)); return; }
-var txt = JSON.stringify(r), pedacos = [], i = 0;
-while (i < txt.length) {
-var f = Math.min(txt.length, i + PEDACO_V2);
-if (f < txt.length) { var c = txt.charCodeAt(f - 1); if (c >= 0xd800 && c < 0xdc00) f--; }
-pedacos.push(txt.slice(i, f)); i = f;
-}
+var pedacos = cortarV2(JSON.stringify(r));
+while (pedacos.length % BLOCO_V2) pedacos.push("");
 pedacos.forEach(function (s, k) { out.push({ __frag: String(r.id), i: k, n: pedacos.length, s: s }); });
 });
 return out;
@@ -69324,6 +69339,7 @@ TETO_UM_DOC: 1048576 - 8 * 1024,
 TETO_PARTE: 700 * 1024,
 TETO_PARTE_SOLO: 1048576 - 16 * 1024,
 TETO_LOTE: 9 * 1024 * 1024,
+PEDACO_POR_PARTE: true,
 REVS_MAX: 8,
 _revNuvem: {},
 _seqSnap: {},
@@ -69481,6 +69497,16 @@ h2 = (h2 ^ (h2 >>> 15)) >>> 0;
 var p = function (x) { return ("00000000" + x.toString(16)).slice(-8); };
 return p(h1) + p(h2) + s.length.toString(36);
 },
+_hashPedaco: function (o) {
+var s = o.s, L = s.length, h1 = imul32(0x811c9dc5 ^ (+o.i || 0), 16777619), h2 = imul32(0x9e3779b1 ^ (+o.n || 0), 2246822519), i, c;
+for (i = 0; i < L; i++) {
+c = s.charCodeAt(i);
+h1 = imul32(h1 ^ c, 16777619);
+h2 = imul32(h2 ^ c, 2246822519); h2 ^= h2 >>> 15;
+}
+var p = function (x) { return ("00000000" + (x >>> 0).toString(16)).slice(-8); };
+return p(h1) + p(h2) + L.toString(36);
+},
 _novoSufixo: function () { return this._agora().toString(36) + Math.random().toString(36).slice(2, 8); },
 _nomeParteReg: function (ent, id, hash, u, k) { return this._nomeDoc(ent) + "~r~" + encodeURIComponent(String(id)) + "~" + hash + "~" + u + "~" + k; },
 _refParteReg: function (nome) { return this.db.collection("empresas").doc(this.uid).collection("dados").doc(nome); },
@@ -69488,8 +69514,8 @@ _planoRefs: function (vN) {
 var self = this, grupos = [], porFrag = {}, usados = {};
 vN.forEach(function (o) {
 if (o && typeof o === "object" && !Array.isArray(o) && typeof o.__frag === "string") {
-var g = porFrag[o.__frag];
-if (!g) { g = porFrag[o.__frag] = { id: o.__frag, itens: [] }; grupos.push(g); }
+var vazio = o.s === "", cf = self.PEDACO_POR_PARTE ? o.__frag + "~" + (vazio ? "fim" : o.i) : o.__frag, g = porFrag[cf];
+if (!g) { g = porFrag[cf] = { id: cf, itens: [] }; grupos.push(g); }
 g.itens.push(o);
 } else {
 var id = (o && typeof o === "object" && !Array.isArray(o)) ? (o.id !== undefined ? o.id : (o.__esc && typeof o.__esc === "object" ? o.__esc.id : undefined)) : undefined;
@@ -69498,12 +69524,13 @@ grupos.push({ id: id === undefined || id === null ? null : String(id), itens: [o
 });
 var plano = { grupos: grupos, refs: [], erro: null };
 grupos.forEach(function (g) {
-g.hash = self._hashTexto(self._canon(g.itens));
+var o1 = g.itens.length === 1 ? g.itens[0] : null, ped = self.PEDACO_POR_PARTE && o1 && typeof o1.__frag === "string" && typeof o1.s === "string" && Object.keys(o1).length === 4 && o1.s.length * 3 + 1024 + o1.__frag.length * 3 < self.TETO_PARTE_SOLO;
+g.hash = ped ? self._hashPedaco(o1) : self._hashTexto(self._canon(g.itens));
 if (g.id === null) g.id = "s" + g.hash;
 var base = g.id, c = 1;
 while (usados[g.id]) g.id = base + "#" + (++c);
 usados[g.id] = 1;
-g.partes = self._fatiar(g.itens);
+g.partes = ped ? [g.itens] : self._fatiar(g.itens);
 if (!g.partes) { plano.erro = "o registro \"" + base + "\" passa do tamanho de uma parte"; return; }
 g.n = g.partes.length;
 });
@@ -89955,5 +89982,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=e92b501072"},{"src":"js/bim-pacote.js?v=0221d29e42","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=ad0f146b89"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=299a949a47"},{"src":"js/bim-pacote.js?v=0d221f056b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=ad0f146b89"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

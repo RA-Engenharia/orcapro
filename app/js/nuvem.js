@@ -490,17 +490,41 @@
     return esc ? n + 6 : n;                                                                                             /* 6 = "__esc" + 1 */
   }
   function tamanhoV2(v) { return tamV2(v, false) + 32; }
+  /* ⚠ O CORTE SEGUE O CONTEÚDO, E NÃO A CONTA DE CARACTERES (03/12/2026). Roteiro do defeito (diag do Rogério, 02–03/12): a
+     obra em uso tem 6,9 MB numa operação só (um lote com 22,8 mil) e o `bim_edicoes` inteiro, 8 a 12 MB. Cada salvamento
+     subia tudo de novo: 221 leituras com gravação pendente acima de 30 s, a pior com 306 s. Cortando de 200 mil em 200 mil
+     caracteres, uma peça a mais no meio desloca todos os cortes seguintes e todo pedaço vira outro. Agora o corte cai
+     entre dois objetos (`},{`) cujo texto seguinte dá uma certa soma: mexeu numa peça, muda o pedaço dela e os outros
+     continuam iguais, caractere a caractere, e as partes por registro (`_planoRefs`) só sobem o que mudou. O texto
+     juntado é o MESMO de sempre, e a leitura (juntarV2) não mudou: aparelho de versão anterior lê igual.
+     ⚠ Todo pedaço leva o total `n`; por isso a lista é completada com pedaços vazios até múltiplo de BLOCO_V2 (senão um
+     pedaço a mais mudaria o `n` de todos). Prova: tools/test-nuvem-pedacos.js. */
+  var CORTE_MIN_V2 = 50000, CORTE_JANELA_V2 = 160, CORTE_DIV_V2 = 192, BLOCO_V2 = 32, imul32 = Math.imul;
+  function cortarV2(txt) {
+    var out = [], i = 0, L = txt.length, f, p, k, h, q = -1, c;
+    while (i < L) {
+      f = Math.min(L, i + PEDACO_V2);
+      p = i + Math.min(CORTE_MIN_V2, PEDACO_V2 >> 1);
+      if (L - i > PEDACO_V2 >> 1) while (true) {
+        if (q < p) { q = txt.indexOf("},{", p); if (q < 0) q = L; }   /* guardado: lista sem objeto não é varrida até o fim a cada pedaço */
+        if (q >= L || q + 2 > f || q + 2 >= L) break;
+        h = 0x811c9dc5;
+        for (k = q + 2; k < q + 2 + CORTE_JANELA_V2 && k < L; k++) h = imul32(h ^ txt.charCodeAt(k), 16777619);
+        if (((h ^ (h >>> 15)) >>> 0) % CORTE_DIV_V2 === 0) { f = q + 2; break; }
+        p = q + 1;
+      }
+      if (f < L) { c = txt.charCodeAt(f - 1); if (c >= 0xd800 && c < 0xdc00) f--; }   // não parte o par substituto
+      out.push(txt.slice(i, f)); i = f;
+    }
+    return out;
+  }
   function fragmentarV2(lista) {
     var out = [], N = global.Nuvem;
     lista.forEach(function (r) {
       var t = 0; try { t = N ? tamanhoV2(r) : 0; } catch (e) { t = 0; }
       if (!(t > LIMITE_REG_V2) || !r || typeof r !== "object" || !r.id) { out.push(desaninharV2(r)); return; }
-      var txt = JSON.stringify(r), pedacos = [], i = 0;
-      while (i < txt.length) {
-        var f = Math.min(txt.length, i + PEDACO_V2);
-        if (f < txt.length) { var c = txt.charCodeAt(f - 1); if (c >= 0xd800 && c < 0xdc00) f--; }   // não parte o par substituto
-        pedacos.push(txt.slice(i, f)); i = f;
-      }
+      var pedacos = cortarV2(JSON.stringify(r));
+      while (pedacos.length % BLOCO_V2) pedacos.push("");   // ver a nota do cortarV2: o `n` de todo pedaço não muda a cada corte novo
       pedacos.forEach(function (s, k) { out.push({ __frag: String(r.id), i: k, n: pedacos.length, s: s }); });
     });
     return out;
@@ -872,6 +896,7 @@
        (2,7x em média); a maior passou de 5,5 MiB (orcamentos, lote único) para 2,2 MiB (uma parte). No pior caso, uma
        parte de TETO_PARTE_SOLO com o fator 5,4x = ~5,4 MiB, abaixo dos 10 MiB por requisição do Firestore. */
     TETO_LOTE: 9 * 1024 * 1024,
+    PEDACO_POR_PARTE: true,   /* false = um grupo por registro, como até a 1.2.498 (o protocolo em tools/test-nuvem-refs.js) */
     REVS_MAX: 8,
     _revNuvem: {},
     _seqSnap: {},
@@ -984,7 +1009,7 @@
      * BIM subia, e o outro aparelho não recebia. Além do teto, cada salvamento reenviava a entidade INTEIRA.
      * Agora, para o DOC_V2 acima de TETO_LOTE (abaixo disso nada muda — o aparelho de versão antiga segue lendo o `~v2`
      * como lia):
-     *  · cada REGISTRO (com os pedaços __frag dele) vira parte(s) NOMEADA(S) pelo conteúdo:
+     *  · cada REGISTRO (o grande: cada pedaço __frag dele) vira parte(s) NOMEADA(S) pelo conteúdo:
      *    `<ent>~v2~r~<id>~<hash>~<u>~<k>` = { v, g: id, h: hash, u, k, n, em } (u = sufixo único da subida). Mudou o registro → muda o hash → nome novo:
      *    uma parte já referenciada pelo principal NUNCA é sobrescrita (quem lê a revisão anterior continua lendo inteira);
      *  · o principal guarda só a lista de referências: { v: [], refs: [{ id, hash, n, u }], em, fmt: 3 };
@@ -1119,6 +1144,17 @@
       var p = function (x) { return ("00000000" + x.toString(16)).slice(-8); };
       return p(h1) + p(h2) + s.length.toString(36);
     },
+    /* o mesmo cálculo, sem montar o texto canônico do pedaço (11 MB de bim_edicoes a cada salvamento) */
+    _hashPedaco: function (o) {
+      var s = o.s, L = s.length, h1 = imul32(0x811c9dc5 ^ (+o.i || 0), 16777619), h2 = imul32(0x9e3779b1 ^ (+o.n || 0), 2246822519), i, c;
+      for (i = 0; i < L; i++) {
+        c = s.charCodeAt(i);
+        h1 = imul32(h1 ^ c, 16777619);
+        h2 = imul32(h2 ^ c, 2246822519); h2 ^= h2 >>> 15;
+      }
+      var p = function (x) { return ("00000000" + (x >>> 0).toString(16)).slice(-8); };
+      return p(h1) + p(h2) + L.toString(36);
+    },
     _novoSufixo: function () { return this._agora().toString(36) + Math.random().toString(36).slice(2, 8); },
     _nomeParteReg: function (ent, id, hash, u, k) { return this._nomeDoc(ent) + "~r~" + encodeURIComponent(String(id)) + "~" + hash + "~" + u + "~" + k; },
     _refParteReg: function (nome) { return this.db.collection("empresas").doc(this.uid).collection("dados").doc(nome); },
@@ -1127,8 +1163,11 @@
       var self = this, grupos = [], porFrag = {}, usados = {};
       vN.forEach(function (o) {
         if (o && typeof o === "object" && !Array.isArray(o) && typeof o.__frag === "string") {
-          var g = porFrag[o.__frag];
-          if (!g) { g = porFrag[o.__frag] = { id: o.__frag, itens: [] }; grupos.push(g); }
+          /* ⚠ um grupo por PEDAÇO (03/12/2026, ver cortarV2): a obra de 7 MB sobe só o pedaço que mudou. Quem lê junta pelas
+             referências, na ordem, e o juntarV2 ordena pelo `i` — não importa em quantos grupos o registro veio. Os pedaços
+             vazios do fim vão juntos num grupo só. */
+          var vazio = o.s === "", cf = self.PEDACO_POR_PARTE ? o.__frag + "~" + (vazio ? "fim" : o.i) : o.__frag, g = porFrag[cf];
+          if (!g) { g = porFrag[cf] = { id: cf, itens: [] }; grupos.push(g); }
           g.itens.push(o);
         } else {
           var id = (o && typeof o === "object" && !Array.isArray(o)) ? (o.id !== undefined ? o.id : (o.__esc && typeof o.__esc === "object" ? o.__esc.id : undefined)) : undefined;
@@ -1137,12 +1176,14 @@
       });
       var plano = { grupos: grupos, refs: [], erro: null };
       grupos.forEach(function (g) {
-        g.hash = self._hashTexto(self._canon(g.itens));
+        /* o pedaço sozinho: soma direto no texto e não mede (no pior caso 3 bytes por caractere, e o PEDACO_V2 cabe com folga) */
+        var o1 = g.itens.length === 1 ? g.itens[0] : null, ped = self.PEDACO_POR_PARTE && o1 && typeof o1.__frag === "string" && typeof o1.s === "string" && Object.keys(o1).length === 4 && o1.s.length * 3 + 1024 + o1.__frag.length * 3 < self.TETO_PARTE_SOLO;
+        g.hash = ped ? self._hashPedaco(o1) : self._hashTexto(self._canon(g.itens));
         if (g.id === null) g.id = "s" + g.hash;
         var base = g.id, c = 1;
         while (usados[g.id]) g.id = base + "#" + (++c);   // id repetido ou ausente: a chave do nome tem de ser única
         usados[g.id] = 1;
-        g.partes = self._fatiar(g.itens);
+        g.partes = ped ? [g.itens] : self._fatiar(g.itens);
         if (!g.partes) { plano.erro = "o registro \"" + base + "\" passa do tamanho de uma parte"; return; }
         g.n = g.partes.length;
       });
@@ -1555,7 +1596,10 @@
         mesmaConta();
         self._atualizarReferenciadas(ent, naNuvem && naNuvem.refs || []);
         if (naNuvem && !naNuvem.refs) self._lembrarRev(ent, naNuvem.rev, naNuvem.n);
-        /* ⚠ DOC_V2 acima de TETO_LOTE (ou ainda por registro, até cair para a metade dele): partes estáveis por registro */
+        /* ⚠ DOC_V2 acima de TETO_LOTE (ou ainda por registro, até cair para a metade dele): partes estáveis por registro.
+           ⚠ NÃO BAIXAR ESTE TETO (revisão adversarial, 03/12/2026). Com 2 MiB, o aparelho anterior à 1.2.237 lê `v: []`, e entre 2
+           e 9 MiB ele CONSEGUE regravar a lista velha por cima: a edição do novo sumia de todos, sem cópia de conflito (acima de
+           9 MiB ele nem sobe). E lista de milhares de registros pequenos viraria um documento por registro. */
         if (DOC_V2[ent] && temBatch && Array.isArray(vN) && (t > self.TETO_LOTE || (naNuvem && naNuvem.refs && t > self.TETO_LOTE / 2))) {
           var pR = self._gravarPorRegistro(ent, vN, conta, em, mesmaConta, naNuvem, 0);
           return { p: pR, esperar: pR };
