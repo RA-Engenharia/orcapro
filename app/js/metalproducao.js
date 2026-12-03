@@ -224,7 +224,7 @@
     reg.sort(function (a, b) { return a.em < b.em ? -1 : a.em > b.em ? 1 : 0; });
     aba("Registros", [["marca", "Marca", 9], ["etapa", "Etapa", 20], ["acao", "Ação", 10], ["qtd", "Qtd", 6, "0"], ["em", "Data e hora", 26], ["por", "Quem", 26], ["fora", "Fora de ordem", 14]], reg);
     var wl = wb.addWorksheet("Leia-me");
-    ["OrçaPRO Modela — Metálica: acompanhamento de produção por marca e por etapa" + (info.obra ? " — " + info.obra : "") + ".",
+    ["NativBIM — Metálica: acompanhamento de produção por marca e por etapa" + (info.obra ? " — " + info.obra : "") + ".",
      "Etapas: corte → furação → solda/montagem → pintura → expedição → montado em campo. % do peso = Σ(peso unitário × peças feitas) ÷ peso total.",
      "Peças e conjuntos soldados têm totais separados (o conjunto é feito das peças: somar os dois contaria o mesmo aço duas vezes).",
      "A aba Registros é o histórico completo (quem marcou, quando, ajustes e o que foi desfeito); nada é apagado."].forEach(function (t) { wl.addRow([t]); });

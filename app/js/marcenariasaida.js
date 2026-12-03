@@ -113,7 +113,7 @@
   }
   function planilha(ExcelJS, proj, plano, opts) {
     var o = opts || {}, cat = o.catalogo, wb = new ExcelJS.Workbook();
-    wb.creator = "OrçaPRO Modela"; wb.created = o.data || new Date(0);
+    wb.creator = "NativBIM"; wb.created = o.data || new Date(0);
     var ws = wb.addWorksheet("Peças", { views: [{ state: "frozen", ySplit: 1 }] });
     ws.columns = ORDEM_PLANILHA.map(function (c) { return { header: CAMPOS[c], key: c, width: { codigo: 18, peca: 24, material: 28, modulo: 30, obs: 30 }[c] || (/^fita/.test(c) ? 22 : 12) }; });
     estiloCab(ws.getRow(1));
@@ -154,7 +154,7 @@
     }
     var wl = wb.addWorksheet("Leia-me");
     wl.getColumn(1).width = 110;
-    ["OrçaPRO Modela — lista de corte",
+    ["NativBIM — lista de corte",
      "Comprimento = sentido do VEIO da chapa. Peça com Veio = S não pode girar no corte.",
      "Bordas: C1 e C2 são as bordas do comprimento; L1 e L2 as da largura. C1 = a borda da frente (na porta, a das dobradiças; na gaveta, o topo).",
      "Medidas em milímetros. Folgas, furação e fitas são valores de partida, editáveis no OrçaPRO (Chapas e fitas).",

@@ -655,7 +655,7 @@
         if (bufCorte) arqs["lista-de-corte.xlsx"] = new Uint8Array(bufCorte);
         self.ifc(true).then(function (ri) {
           if (ri && ri.texto) arqs["fabricacao.ifc"] = ri.texto;
-          arqs["LEIA-ME.txt"] = "OrcaPRO Modela - Metalica & Mecanica\r\nDSTV/: um .nc1 por marca (DSTV NC1, 7a ed. jul/1998). Conferir no pos-processador da maquina o sentido dos angulos de corte e o cabecalho de chapa.\r\nDXF/: chapas 1:1 em mm (CUT_OUTSIDE, CUT_INSIDE, ETCH; BEND nas chapas dobradas planificadas) e o nesting nas chapas comerciais.\r\nlista-de-corte.xlsx: aproveitamento de barras (barras a comprar, plano de corte, sobras). desenhos-fabricacao.pdf: uma folha por marca e por conjunto (Padrao RA).\r\nNao e calculo estrutural: perfis, parafusos, chapas e soldas de partida devem ser conferidos pelo projeto.\r\n";
+          arqs["LEIA-ME.txt"] = "NativBIM - Metalica & Mecanica\r\nDSTV/: um .nc1 por marca (DSTV NC1, 7a ed. jul/1998). Conferir no pos-processador da maquina o sentido dos angulos de corte e o cabecalho de chapa.\r\nDXF/: chapas 1:1 em mm (CUT_OUTSIDE, CUT_INSIDE, ETCH; BEND nas chapas dobradas planificadas) e o nesting nas chapas comerciais.\r\nlista-de-corte.xlsx: aproveitamento de barras (barras a comprar, plano de corte, sobras). desenhos-fabricacao.pdf: uma folha por marca e por conjunto (Padrao RA).\r\nNao e calculo estrutural: perfis, parafusos, chapas e soldas de partida devem ser conferidos pelo projeto.\r\n";
           var z = self.zip(arqs); if (!z) { toast("O gerador de .zip não carregou.", "erro"); return; }
           self.ultimo = { tipo: "pacote", arquivos: Object.keys(arqs) };
           self.baixar(self.arqBase() + "-pacote-fabrica.zip", z, "application/zip");

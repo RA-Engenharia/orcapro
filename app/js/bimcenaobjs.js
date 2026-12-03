@@ -1,5 +1,5 @@
 /* =====================================================================
- * bimcenaobjs.js — a BIBLIOTECA DE OBJETOS do OrçaPRO Cena (Entrega 1, 23/10/2026)
+ * bimcenaobjs.js — a BIBLIOTECA DE OBJETOS do NativBIM Cena (Entrega 1, 23/10/2026)
  *
  * O que a pessoa ARRASTA para dentro da cena de render ao vivo: móveis, luminárias e vegetação.
  * ⚠ SÃO OBJETOS DA CENA, NÃO DO PROJETO: não entram no BIM, não entram no quantitativo nem no

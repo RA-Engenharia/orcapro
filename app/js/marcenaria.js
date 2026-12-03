@@ -1,5 +1,5 @@
 /* =====================================================================
- * marcenaria.js — CARPINTARIA & MARCENARIA do OrçaPRO Modela (motor puro)
+ * marcenaria.js — CARPINTARIA & MARCENARIA do NativBIM (motor puro)
  *
  * Pedido do Rogério (09/10/2026): "o carpinteiro, o marceneiro, quando for
  * utilizar, tem as ferramentas de marcenaria; já tem as FAMÍLIAS

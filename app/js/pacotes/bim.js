@@ -20133,7 +20133,7 @@ var BN = dep("BimMetalNorma", "./metalnorma.js"), pf = BN ? BN.parafuso(m.id) : 
 pset(el, "Pset_MechanicalFastenerBolt", [["ThreadDiameter", "IFCPOSITIVELENGTHMEASURE", num(m.db, 0) / 1000], ["NutsCount", "IFCCOUNTMEASURE", 1], ["WashersCount", "IFCCOUNTMEASURE", num(m.arrCabeca, 0) + num(m.arrPorca, 0)],
 ["HeadShape", "IFCLABEL", m.chumbador ? "" : "Sextavada"], ["NutShape", "IFCLABEL", "Sextavada"]]);
 var cl = (BN && BN.CLASSES[m.classe]) || { norma: m.classe };
-if (!clsNorma) clsNorma = w("IFCCLASSIFICATION", ["$", "$", "$", S("Normas de parafusos e chumbadores"), S("Classe e norma do fixador (OrçaPRO Modela — metálica)"), "$", "$"]);
+if (!clsNorma) clsNorma = w("IFCCLASSIFICATION", ["$", "$", "$", S("Normas de parafusos e chumbadores"), S("Classe e norma do fixador (NativBIM — metálica)"), "$", "$"]);
 if (!refsNorma[m.classe]) refsNorma[m.classe] = { r: w("IFCCLASSIFICATIONREFERENCE", ["$", S(m.classe), S(cl.norma), ref(clsNorma), "$", "$"]), els: [] };
 refsNorma[m.classe].els.push(el.ent);
 void pf;
@@ -35251,7 +35251,7 @@ function dstv(p, info) {
 info = info || {};
 var L = [], marca = info.marca || p.marcaAtual || ("ID" + p.id), qtd = Math.max(1, Math.round(num(info.qtd, 1)));
 L.push("ST");
-L.push("** " + marca + ".nc1 — OrçaPRO Modela (DSTV NC1, 7ª ed. jul/1998)".replace(/[^\x20-\x7e]/g, function (c) { return { "ç": "c", "Ç": "C", "—": "-", "ª": "a" }[c] || "?"; }));
+L.push("** " + marca + ".nc1 — NativBIM (DSTV NC1, 7ª ed. jul/1998)".replace(/[^\x20-\x7e]/g, function (c) { return { "ç": "c", "Ç": "C", "—": "-", "ª": "a" }[c] || "?"; }));
 L.push(lin(info.pedido || "1")); L.push(lin(info.desenho || marca)); L.push(lin(info.fase || "1")); L.push(lin(marca));
 L.push(lin(ascii(p.aco || "")));
 L.push(lin(qtd));
@@ -35538,7 +35538,7 @@ aba("Chapas", [["espessura", "Espessura (mm)", 14, "0.0"], ["aco", "Aço", 16], 
 { aco: "TOTAL", pecas: L.chapas.reduce(function (s, c) { return s + c.pecas; }, 0), area: r3(L.chapas.reduce(function (s, c) { return s + c.area; }, 0)), peso: r2(L.chapas.reduce(function (s, c) { return s + c.peso; }, 0)) });
 aba("Resumo", [["material", "Material", 50], ["pecas", "Peças", 8, "0"], ["peso", "Peso (kg)", 14, "#,##0.00"], ["pintura", "Pintura (m²)", 14, "#,##0.000"]], L.resumo, { material: "TOTAL (" + br(L.totais.kN) + " kN)", pecas: L.totais.pecas, peso: L.totais.peso, pintura: L.totais.pintura });
 var ws = wb.addWorksheet("Leia-me");
-["OrçaPRO Modela — Metálica & Mecânica: listas de fabricação.", "Modelagem, detalhamento e fabricação — NÃO é cálculo estrutural: perfis, parafusos e chapas de partida devem ser conferidos pelo projeto estrutural.",
+["NativBIM — Metálica & Mecânica: listas de fabricação.", "Modelagem, detalhamento e fabricação — NÃO é cálculo estrutural: perfis, parafusos e chapas de partida devem ser conferidos pelo projeto estrutural.",
 "Peso das peças = geometria modelada × 7 850 kg/m³ (furos descontados). Parafusos: massa estimada pela geometria.",
 "Distâncias de furo conferidas pela ABNT NBR 8800:2008 (6.3.9 a 6.3.12); valores marcados \"de partida\" estão na tela \"De onde vem cada número\"."].forEach(function (t) { ws.addRow([t]); });
 ws.getColumn(1).width = 140;
@@ -35596,7 +35596,7 @@ function folhaSvg(corpo, W, H, e, titulo, tab) {
 var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H + '" font-family="Arial, Helvetica, sans-serif">' +
 '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fff"/>' + corpo.join("") +
 '<text x="4" y="' + (H - 6) + '" font-size="3.4" font-weight="bold" fill="#111">' + esc(titulo) + '</text>' +
-'<text x="4" y="' + (H - 2) + '" font-size="2.4" fill="#555">Escala 1:' + e + ' · medidas em mm a partir da origem (canto inferior esquerdo) · OrçaPRO Modela — detalhamento, não é cálculo estrutural</text></svg>';
+'<text x="4" y="' + (H - 2) + '" font-size="2.4" fill="#555">Escala 1:' + e + ' · medidas em mm a partir da origem (canto inferior esquerdo) · NativBIM — detalhamento, não é cálculo estrutural</text></svg>';
 return { svg: svg, w: W, h: H, escala: e, titulo: titulo, tabela: tab };
 }
 function desenhoConjunto(estado, conj, n) {
@@ -36380,7 +36380,7 @@ tabela(wz, [["k", "Item", 44], ["v", "Valor", 18]], [
 { k: "Perda (serra + pontas curtas) (kg)", v: T.perdaKg }, { k: "Perda (%)", v: T.perdaPct / 100 }, { k: "Peças maiores que a barra comercial (emenda)", v: T.fora }], null, 4);
 wz.getCell("B10").numFmt = "0.00%";
 var wl = wb.addWorksheet("Leia-me");
-["OrçaPRO Modela — Metálica & Mecânica: lista de corte com aproveitamento de barras.",
+["NativBIM — Metálica & Mecânica: lista de corte com aproveitamento de barras.",
 "Algoritmo: first-fit decreasing + melhoria local (barras menos cheias reagrupadas por busca exata), determinístico.",
 "Valores de partida, editáveis: barras comerciais, perda de corte da serra, sobra mínima reaproveitável e refilo — conferir com o fornecedor e a serra.",
 "Perda = peso comprado − peso das peças − sobras reaproveitáveis. A perda é do orçamento, não do desenho (lista de materiais sem +10 %).",
@@ -36881,7 +36881,7 @@ wf.getRow(1).font = { bold: true };
 R.parte2.forEach(function (x) { if (/^(parafuso|chumbador|porca|arruela|chumbador-acessorio)$/.test(x.tipo || "")) wf.addRow([x.descricao, x.qtd, x.kg == null ? "" : x.kg, x.status || "ok", x.obs || ""]); });
 wf.addRow([]); wf.addRow(["Massa de porca/arruela/parafuso: valor do fabricante onde existe; senão estimativa pela geometria (sem chanfro, 10-20 % acima). Fonte e regra: js/metalfixacao.js."]);
 var wl = wb.addWorksheet("Leia-me");
-["OrçaPRO Modela — Metálica: relação de materiais no formato da fábrica (Parte 1 componentes, Parte 2 materiais).",
+["NativBIM — Metálica: relação de materiais no formato da fábrica (Parte 1 componentes, Parte 2 materiais).",
 "Barras comerciais: da lista de corte (6 e 12 m) do modelo. Chapas: peça a peça. Parafusos, porcas: do modelo. Cachorro: 1 por ligação (2 pontas por peça, fator editável).",
 "Calha e condutores não existem no modelo: foram digitados (campo 'informar' quando zerados).",
 ROTULO_INDICE + ": eletrodo, thinner, zarcão e discos = índice por tonelada de aço da obra de referência da metalúrgica (galpão 20×30, pé-direito 8 m) × aço desta obra. Não é norma: ajuste com a prática da fábrica.",
@@ -38911,7 +38911,7 @@ O.consumiveis.forEach(function (c) { par.push({ g: "Consumível (R$/unid.)", i: 
 par.push({ g: "Perda", i: "Perda de material (%)", v: P.perdaPct == null ? "" : P.perdaPct }); par.push({ g: "BDI", i: "BDI / margem (%)", v: P.bdiPct == null ? "" : P.bdiPct });
 aba("Parâmetros", [["g", "Grupo", 24], ["i", "Item", 60], ["v", "Valor", 14, "#,##0.00##"]], par);
 var wl = wb.addWorksheet("Leia-me");
-["OrçaPRO Modela — Metálica: orçamento de fábrica por kg e hora.",
+["NativBIM — Metálica: orçamento de fábrica por kg e hora.",
 "Aço por kg (por família de perfil) × peso do modelo, com a perda da fábrica; mão de obra por posto = horas (produtividade × quantidade do modelo) × custo da hora; consumíveis = índice por tonelada (js/metalrelacaofab.js) × aço × preço unitário; BDI/margem sobre o custo.",
 "Todos os preços, horas, produtividades e o BDI vêm da tabela de parâmetros da fábrica. Nenhum valor foi inventado: o que está em branco sai 'pendente' e fica fora da soma (total PARCIAL).",
 "Metros de solda são ESTIMADOS (comprimento da peça soldada × lados). Fora deste orçamento: parafusos e chumbadores, tinta, galvanização, içamento e frete (ver o Orçamento da estrutura).",
@@ -39547,7 +39547,7 @@ objs.push(cat + " >>");
 objs.push("<< /Type /Pages /Kids [" + pgs.map(function (p, i) { return (6 + 2 * i) + " 0 R"; }).join(" ") + "] /Count " + pgs.length + " >>");
 objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
 objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
-objs.push("<< /Title (" + win1252(txt(info.titulo || "Desenho")) + ") /Producer (OrcaPRO) /Creator (OrcaPRO Modela) >>");
+objs.push("<< /Title (" + win1252(txt(info.titulo || "Desenho")) + ") /Producer (OrcaPRO) /Creator (NativBIM) >>");
 var imgs = (Array.isArray(info.imagens) ? info.imagens : []).filter(function (im) { return im && typeof im.jpeg === "string" && im.jpeg.length > 4 && num(im.pxW, 0) > 0 && num(im.pxH, 0) > 0 && pgs[num(im.pagina, 0)]; });
 var baseImg = 6 + 2 * pgs.length, porChave = info.imagensPorChave || {}, chavesUsadas = [];
 pgs.forEach(function (p) { (p.ims || []).forEach(function (k) { if (porChave[k] && (typeof porChave[k].jpeg === "string" || typeof porChave[k].flate === "string") && chavesUsadas.indexOf(k) < 0) chavesUsadas.push(k); }); });
@@ -44725,7 +44725,7 @@ wsd.getRow(1).font = { bold: true };
 R.soldas.forEach(function (s) { wsd.addRow([s.ligacao, s.cordao, s.n, s.comprimento]); });
 }
 var wl = wb.addWorksheet("Leia-me");
-["OrçaPRO Modela — Metálica: lista de montagem por marca (fábrica e obra).", R.rotuloSequencia, R.rotuloReserva,
+["NativBIM — Metálica: lista de montagem por marca (fábrica e obra).", R.rotuloSequencia, R.rotuloReserva,
 "Parafusos: comprimento = pega + arruela + porca + 3 fios, arredondado ao passo comercial (regra prática de montagem). Número de parafusos por ligação: valor de partida, a conferir.",
 "Modelagem e montagem — não é cálculo estrutural."].concat(R.avisos).forEach(function (t) { wl.addRow([t]); });
 wl.getColumn(1).width = 140;
@@ -101613,7 +101613,7 @@ row.eachCell(function (c) { c.fill = { type: "pattern", pattern: "solid", fgColo
 }
 function planilha(ExcelJS, proj, plano, opts) {
 var o = opts || {}, cat = o.catalogo, wb = new ExcelJS.Workbook();
-wb.creator = "OrçaPRO Modela"; wb.created = o.data || new Date(0);
+wb.creator = "NativBIM"; wb.created = o.data || new Date(0);
 var ws = wb.addWorksheet("Peças", { views: [{ state: "frozen", ySplit: 1 }] });
 ws.columns = ORDEM_PLANILHA.map(function (c) { return { header: CAMPOS[c], key: c, width: { codigo: 18, peca: 24, material: 28, modulo: 30, obs: 30 }[c] || (/^fita/.test(c) ? 22 : 12) }; });
 estiloCab(ws.getRow(1));
@@ -101654,7 +101654,7 @@ wb2.addRow({ secao: M().AVISO_NBR });
 }
 var wl = wb.addWorksheet("Leia-me");
 wl.getColumn(1).width = 110;
-["OrçaPRO Modela — lista de corte",
+["NativBIM — lista de corte",
 "Comprimento = sentido do VEIO da chapa. Peça com Veio = S não pode girar no corte.",
 "Bordas: C1 e C2 são as bordas do comprimento; L1 e L2 as da largura. C1 = a borda da frente (na porta, a das dobradiças; na gaveta, o topo).",
 "Medidas em milímetros. Folgas, furação e fitas são valores de partida, editáveis no OrçaPRO (Chapas e fitas).",
@@ -115821,7 +115821,7 @@ return livre ? livre.id : PADRAO;
 },
 escolher: function (id) {
 if (!porId(id)) return { ok: false, motivo: "Disciplina desconhecida: " + id };
-if (this.trancada(id)) return { ok: false, trancada: true, id: id, motivo: id !== MARM && soMarm() ? "A sua licença é a do módulo Marmoraria: as outras disciplinas fazem parte do OrçaPRO Modela." : (id === MARM ? "Disponível no módulo Marmoraria." : "Disponível no OrçaPRO Modela " + porId(id).nome + ".") };
+if (this.trancada(id)) return { ok: false, trancada: true, id: id, motivo: id !== MARM && soMarm() ? "A sua licença é a do módulo Marmoraria: as outras disciplinas fazem parte do NativBIM." : (id === MARM ? "Disponível no módulo Marmoraria." : "Disponível no NativBIM " + porId(id).nome + ".") };
 var antes = this.atual();
 this._gravar(id);
 if (antes !== id) this._ouvintes.forEach(function (fn) { try { fn(id, antes); } catch (e) {} });
@@ -115867,7 +115867,7 @@ return { id: d.id, cor: d.cor, texto: d.texto, acento: tema === "escuro" ? d.ace
 },
 selo: function (disc) {
 var d = porId(disc || this.atual()) || porId(PADRAO);
-return { id: d.id, texto: "OrçaPRO Modela · " + d.nome, cor: d.cor, textoCor: d.texto };
+return { id: d.id, texto: "NativBIM · " + d.nome, cor: d.cor, textoCor: d.texto };
 }
 };
 global.BimDisciplinas = D;
@@ -116856,9 +116856,9 @@ qat.appendChild(bp);
 if (typeof opts.onCena === "function") {
 var bc = el("button", "rv-tacao rv-qat-cena");
 bc.type = "button"; bc.id = "bim-btn-cena"; bc.setAttribute("data-rv-qat", "cena");
-bc.title = "OrçaPRO Cena: apresente o projeto ao vivo — arraste móveis e árvores, troque materiais, escolha hora e estação, ligue as luzes, salve câmeras e exporte a imagem";
-bc.setAttribute("aria-label", "OrçaPRO Cena");
-bc.innerHTML = ico("apresentar", 14) + '<span class="rv-tacao-rot">OrçaPRO Cena</span>';
+bc.title = "NativBIM Cena: apresente o projeto ao vivo — arraste móveis e árvores, troque materiais, escolha hora e estação, ligue as luzes, salve câmeras e exporte a imagem";
+bc.setAttribute("aria-label", "NativBIM Cena");
+bc.innerHTML = ico("apresentar", 14) + '<span class="rv-tacao-rot">NativBIM Cena</span>';
 bc.onclick = function () { opts.onCena(); };
 qat.appendChild(bc);
 }
@@ -116880,9 +116880,9 @@ sel.title = "Obra (o cronograma 4D e o que fica guardado no BIM são dela)";
 var o0 = el("option", null, "— sem obra (sequência padrão) —"); o0.value = ""; sel.appendChild(o0);
 opts.obras.forEach(function (o) { var op = el("option", null, o.nome); op.value = o.id; if (o.id === opts.obraSel) op.selected = true; sel.appendChild(op); });
 nome.appendChild(sel);
-nome.appendChild(el("span", "rv-titulo-app", "— OrçaPRO BIM"));
+nome.appendChild(el("span", "rv-titulo-app", "— NativBIM"));
 } else {
-nome.textContent = (opts.arquivo ? opts.arquivo + " — " : "") + "OrçaPRO BIM";
+nome.textContent = (opts.arquivo ? opts.arquivo + " — " : "") + "NativBIM";
 }
 t.appendChild(nome);
 var dir = el("div", "rv-qat");
@@ -117050,7 +117050,7 @@ o.setAttribute("role", "menuitemradio");
 o.setAttribute("aria-checked", d.id === atual ? "true" : "false");
 o.setAttribute("data-rv-disc-op", d.id);
 if (tr) o.setAttribute("data-rv-disc-trancada", "1");
-o.title = tr ? "Disponível no OrçaPRO Modela " + d.nome : d.descricao;
+o.title = tr ? "Disponível no NativBIM " + d.nome : d.descricao;
 o.innerHTML = '<span class="rv-disc-ponto" aria-hidden="true" style="background:' + esc(d.cor) + '"></span>' +
 '<span class="rv-disc-op-nome">' + esc(d.nome) + "</span>" +
 (tr ? '<span class="rv-disc-cadeado" aria-label="trancada">' + ico("cadeado", 13) + "</span>" : "");
@@ -160179,7 +160179,7 @@ if (buf) arqs["listas-fabricacao.xlsx"] = new Uint8Array(buf);
 if (bufCorte) arqs["lista-de-corte.xlsx"] = new Uint8Array(bufCorte);
 self.ifc(true).then(function (ri) {
 if (ri && ri.texto) arqs["fabricacao.ifc"] = ri.texto;
-arqs["LEIA-ME.txt"] = "OrcaPRO Modela - Metalica & Mecanica\r\nDSTV/: um .nc1 por marca (DSTV NC1, 7a ed. jul/1998). Conferir no pos-processador da maquina o sentido dos angulos de corte e o cabecalho de chapa.\r\nDXF/: chapas 1:1 em mm (CUT_OUTSIDE, CUT_INSIDE, ETCH; BEND nas chapas dobradas planificadas) e o nesting nas chapas comerciais.\r\nlista-de-corte.xlsx: aproveitamento de barras (barras a comprar, plano de corte, sobras). desenhos-fabricacao.pdf: uma folha por marca e por conjunto (Padrao RA).\r\nNao e calculo estrutural: perfis, parafusos, chapas e soldas de partida devem ser conferidos pelo projeto.\r\n";
+arqs["LEIA-ME.txt"] = "NativBIM - Metalica & Mecanica\r\nDSTV/: um .nc1 por marca (DSTV NC1, 7a ed. jul/1998). Conferir no pos-processador da maquina o sentido dos angulos de corte e o cabecalho de chapa.\r\nDXF/: chapas 1:1 em mm (CUT_OUTSIDE, CUT_INSIDE, ETCH; BEND nas chapas dobradas planificadas) e o nesting nas chapas comerciais.\r\nlista-de-corte.xlsx: aproveitamento de barras (barras a comprar, plano de corte, sobras). desenhos-fabricacao.pdf: uma folha por marca e por conjunto (Padrao RA).\r\nNao e calculo estrutural: perfis, parafusos, chapas e soldas de partida devem ser conferidos pelo projeto.\r\n";
 var z = self.zip(arqs); if (!z) { toast("O gerador de .zip não carregou.", "erro"); return; }
 self.ultimo = { tipo: "pacote", arquivos: Object.keys(arqs) };
 self.baixar(self.arqBase() + "-pacote-fabrica.zip", z, "application/zip");
@@ -206525,9 +206525,9 @@ var S = secoes(), larg = S.filter(function (s) { return s.id === "botoes"; }), r
 var corpo = '<div class="bat" data-bat="raiz"><div class="bat-grade">' + resto.map(tabela).join("") + "</div>" + larg.map(tabela).join("") + "</div>";
 if (!op.imprimir) return "<style>" + CSS + "</style>" + corpo;
 var ver = global.CONFIG && global.CONFIG.versao ? String(global.CONFIG.versao) : "", hoje = new Date(), d = ("0" + hoje.getDate()).slice(-2) + "/" + ("0" + (hoje.getMonth() + 1)).slice(-2) + "/" + hoje.getFullYear();
-return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>OrçaPRO BIM — Atalhos e comandos</title><style>' + CSS +
+return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>NativBIM — Atalhos e comandos</title><style>' + CSS +
 "body{margin:18mm 14mm;font-family:Segoe UI,Arial,sans-serif;color:#1d2733}h1{font-size:18px;margin:0 0 2px}.sub{font-size:12px;color:#5b6573;margin:0 0 12px}" +
-"@page{size:A4;margin:0}@media print{body{margin:12mm 10mm}section{break-inside:avoid}}</style></head><body><h1>OrçaPRO BIM — Atalhos e comandos</h1>" +
+"@page{size:A4;margin:0}@media print{body{margin:12mm 10mm}section{break-inside:avoid}}</style></head><body><h1>NativBIM — Atalhos e comandos</h1>" +
 '<p class="sub">RA Engenharia · gerado em ' + esc(d) + (ver ? " · versão " + esc(ver) : "") + "</p>" + corpo + "</body></html>";
 }
 function baixarPdf() {
@@ -213926,7 +213926,7 @@ mensagem: function (e, disc, acao) {
 var nome = NOMES[disc] || String(disc || ""), a = acao ? " para " + acao : "";
 if (e.motivo === "pausado") return "O teste de 1 hora de " + nome + " está pausado: conecte à internet para continuar" + a + ".";
 if (e.motivo === "vencido") return "O teste de 1 hora de " + nome + " terminou. O que você fez continua salvo e visível; compre o módulo" + a + ".";
-return nome + " não está liberado nesta conta: contrate o módulo (OrçaPRO Modela)" + a + ".";
+return nome + " não está liberado nesta conta: contrate o módulo (NativBIM)" + a + ".";
 },
 recusar: function (e, disc, acao) {
 var msg = this.mensagem(e, disc, acao), mostrou = false;
@@ -222252,7 +222252,7 @@ function status(t) { try { if (global.BimShell && global.BimShell.status) global
 var CHAVE = "raerp:bim:eletrica-criterios";
 function estado() { var B = global.BIM, E = global.BimEdit; if (!B || !B.editarOps || !E) return null; try { return E.aplicar(B.editarOps()); } catch (e) { return null; } }
 function avaliar() { var B = global.BIM; return B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null; }
-var TRANCADA = "Os pontos elétricos fazem parte do OrçaPRO Modela Elétrica & Dados: a disciplina não está liberada nesta conta.";
+var TRANCADA = "Os pontos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
 function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
 function trancou(titulo) { if (liberada()) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
 function aplicar(lote) { var B = global.BIM; if (!liberada()) { status(TRANCADA); return false; } if (!B || !B.editarLote) { status("O editor 3D não está aberto."); return false; } return !!B.editarLote(lote); }
@@ -225541,7 +225541,7 @@ function f2(v) { var x = Number(v); return isFinite(x) ? x.toFixed(2).replace(".
 function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
 var PREF = "raerp:bim:incendio-dados:";
 var DISC_INC = ["civil", "hidraulica", "eletrica"], DISC_ACS = ["civil"];
-var TRANCADA = "Incêndio e acessibilidade fazem parte do OrçaPRO Modela (Arquitetura, Hidráulica ou Elétrica): a disciplina não está liberada nesta conta.";
+var TRANCADA = "Incêndio e acessibilidade fazem parte do NativBIM (Arquitetura, Hidráulica ou Elétrica): a disciplina não está liberada nesta conta.";
 function liberada(discs) { try { var D = global.BimDisciplinas; if (!D || typeof D.trancada !== "function") return true; return discs.some(function (d) { return !D.trancada(d); }); } catch (e) { return true; } }
 function trancou(titulo, discs) { if (liberada(discs)) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
 function estado() { var B = global.BIM, E = global.BimEdit; if (!B || !B.editarOps || !E) return null; try { return E.aplicar(B.editarOps()); } catch (e) { return null; } }
@@ -226988,7 +226988,7 @@ function f2(v, c) { var x = Number(v); return isFinite(x) ? x.toFixed(c == null 
 function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
 function CL() { return global.ConcLanc || null; }
 function AU() { return global.ConcAuditor || null; }
-var TRANCADA = "O pré-lançamento de estrutura faz parte do OrçaPRO Modela Estrutura: a disciplina não está liberada nesta conta.";
+var TRANCADA = "O pré-lançamento de estrutura faz parte do NativBIM Estrutura: a disciplina não está liberada nesta conta.";
 function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("estrutura")); } catch (e) { return true; } }
 function trancou(titulo) { if (liberada()) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
 function ops() { var B = global.BIM; try { return B && B.editarOps ? B.editarOps() : []; } catch (e) { return []; } }
@@ -240356,7 +240356,7 @@ function status(t) { try { if (global.BimShell && global.BimShell.status) global
 var CHAVE = "raerp:bim:eletrica-circuitos-criterios";
 function estado() { var B = global.BIM, E = global.BimEdit; if (!B || !B.editarOps || !E) return null; try { return E.aplicar(B.editarOps()); } catch (e) { return null; } }
 function avaliar() { var B = global.BIM; return B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null; }
-var TRANCADA = "Os circuitos elétricos fazem parte do OrçaPRO Modela Elétrica & Dados: a disciplina não está liberada nesta conta.";
+var TRANCADA = "Os circuitos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
 function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
 function trancou(titulo) { if (liberada()) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
 function aplicar(lote) { var B = global.BIM; if (!liberada()) { status(TRANCADA); return false; } if (!B || !B.editarLote) { status("O editor 3D não está aberto."); return false; } return !!B.editarLote(lote); }
@@ -240674,7 +240674,7 @@ function dois(n) { return (n < 10 ? "0" : "") + n; }
 function hoje() { var d = new Date(); return dois(d.getDate()) + "/" + dois(d.getMonth() + 1) + "/" + d.getFullYear(); }
 var CHAVE_CRIT = "raerp:bim:eletrica-circuitos-criterios";
 var MODULO = "modela:eletrica";
-var TRANCADA = "Os documentos elétricos fazem parte do OrçaPRO Modela Elétrica & Dados: a disciplina não está liberada nesta conta.";
+var TRANCADA = "Os documentos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
 var U = { ultimo: null, ocupado: false };
 function estado() { var B = global.BIM, E = global.BimEdit; if (!B || !B.editarOps || !E) return null; try { return E.aplicar(B.editarOps()); } catch (e) { return null; } }
 function avaliar() { var B = global.BIM; return B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null; }
@@ -240943,7 +240943,7 @@ function arr(a) { return Array.isArray(a) ? a : []; }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function f1(v) { var x = Number(v); return isFinite(x) ? x.toFixed(1).replace(".", ",") : "—"; }
 function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-var TRANCADA = "O projeto elétrico faz parte do OrçaPRO Modela Elétrica & Dados: a disciplina não está liberada nesta conta.";
+var TRANCADA = "O projeto elétrico faz parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
 function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
 function lerChave(k) { try { var t = global.localStorage && global.localStorage.getItem(k); return t ? JSON.parse(t) || {} : {}; } catch (e) { return {}; } }
 function criterios() { var a = lerChave("raerp:bim:eletrica-criterios"), b = lerChave("raerp:bim:eletrica-circuitos-criterios"), o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; if (global.EleAparelhos && global.EleAparelhos.cfg && global.EleAparelhos.cfg.mobiliario === false) o.mobiliario = false; return o; }
@@ -255214,7 +255214,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = BimCena;
 try {
 (function (global) {
 "use strict";
-var NOME = "OrçaPRO Cena";
+var NOME = "NativBIM Cena";
 function CE() { return global.BimCena; }
 function V() { return global.BimRenderVivo; }
 function BR() { return global.BimRender; }
@@ -255284,7 +255284,7 @@ registrar: function (reg, G) {
 var R = global.BimRibbon, self = this;
 if (!this.ativo() || !R || !reg) return false;
 R.acrescentar("vista", "Vista", "Apresentação", [
-{ id: "cena", rotulo: "OrçaPRO\nCena", icone: "apresentar", grande: true, dica: "OrçaPRO Cena: o módulo de apresentação do projeto. Arraste móveis, luminárias e árvores, troque materiais, escolha hora, estação e céu, ligue as luzes do projeto, salve câmeras, compare antes e depois e exporte a imagem. A cena fica salva no projeto." }
+{ id: "cena", rotulo: "NativBIM\nCena", icone: "apresentar", grande: true, dica: "NativBIM Cena: o módulo de apresentação do projeto. Arraste móveis, luminárias e árvores, troque materiais, escolha hora, estação e céu, ligue as luzes do projeto, salve câmeras, compare antes e depois e exporte a imagem. A cena fica salva no projeto." }
 ]);
 reg.cena = function () { self.abrir(); return true; };
 return true;
@@ -258920,7 +258920,7 @@ return this._exemploAbrindo;
 _avisoSemPranchaViva: function (g) {
 var msg = "Para mostrar o projeto ao cliente com a Prancha Viva (a folha que abre o 3D no ponto tocado), o módulo Prancha Viva precisa estar liberado nesta licença — e ele não está. " +
 "Sem ele, as folhas do exemplo não ficam ligadas ao modelo, por isso não abri nenhuma folha: o exemplo ficou no visor 3D comum, de frente para a casa. " +
-"Quem tem a licença vitalícia ou o plano BIM em dia recebe a Prancha Viva; o teste do módulo também libera.";
+"Quem tem a licença vitalícia ou o plano NativBIM em dia recebe a Prancha Viva; o teste do módulo também libera.";
 var UI = global.UI, PVU = global.PranchaVivaUI;
 try { var wT = global.document && global.document.getElementById("toasts"); if (wT) while (wT.firstChild) wT.removeChild(wT.firstChild); } catch (eT) {}
 try {
@@ -259594,7 +259594,7 @@ try { cenaCheia = !!(((b && b.modelos) || []).length || ((b && b.editarOps) ? b.
 var srv = this._srvRes;
 var comoProj = cenaCheia && !this._proj && g && g._bimSel;
 var h = '<div class="bp-cartao">' +
-'<div class="bp-cab"><div class="bp-marca">' + ico("obra", 28) + '</div><div style="flex:1;min-width:0"><h2>OrçaPRO BIM</h2>' +
+'<div class="bp-cab"><div class="bp-marca">' + ico("obra", 28) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
 '<p>Comece um projeto ou abra um que já existe. Nada abre sozinho: o modelo só entra na tela quando você escolher.</p></div>' +
 (comoProj ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + esc(obraNome(g._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
 (cenaCheia ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +

@@ -33,8 +33,8 @@
       "Volte para a prancha no mesmo ponto em que estava no 3D.",
       "Mande para o celular do cliente pelo link e QR da obra, com as pranchas e a maquete em realidade aumentada."
     ],
-    /* 24/10/2026: o plano BIM já traz a Prancha Viva (enquanto a licença estiver em dia) */
-    incluidoNoBim: "Já inclusa no plano BIM do OrçaPRO, enquanto a licença estiver em dia.",
+    /* 24/10/2026: o plano NativBIM já traz a Prancha Viva (enquanto a licença estiver em dia) */
+    incluidoNoBim: "Já inclusa no plano NativBIM do OrçaPRO, enquanto a licença estiver em dia.",
     vendaFechada: "A venda do módulo abre em breve. Para usar agora, fale com a RA Engenharia."
   };
 
@@ -59,7 +59,7 @@
       try { var c = m._ler && m._ler().srv; comprado = !!(c && c.disciplinas && Number(c.disciplinas[ID]) > Date.now()); } catch (e3) {}
       if (s && s.demo) mot = "demo";
       else if (!comprado && s && s.tudo) mot = s.vitalicia ? "vitalicia" : "interno";
-      else if (!comprado && s && s.porTier && s.porTier[ID]) mot = "bim";   /* o plano BIM em dia (24/10/2026) */
+      else if (!comprado && s && s.porTier && s.porTier[ID]) mot = "bim";   /* o plano NativBIM em dia (24/10/2026) */
       else if (!comprado && s && s.teste && s.teste.ativo) mot = "teste";
       else if (!comprado && s && s.teste1h && s.teste1h[ID]) mot = "teste-1h";
       return { liberado: true, motivo: mot, teste: s ? s.teste : null };

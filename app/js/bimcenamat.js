@@ -1,5 +1,5 @@
 /* =====================================================================
- * bimcenamat.js — MATERIAIS EDITÁVEIS do OrçaPRO Cena (módulo ES, três r186 WebGPU;
+ * bimcenamat.js — MATERIAIS EDITÁVEIS do NativBIM Cena (módulo ES, três r186 WebGPU;
  * importado por js/bimcenaui.js só quando a Cena abre).
  *
  * A pessoa clica numa superfície (ou escolhe na lista) e mexe em cor, rugosidade, metal, verniz,

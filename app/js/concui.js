@@ -23,7 +23,7 @@
 
   /* TRAVA POR LICENÇA NA FUNÇÃO (como js/eleautoui.js): a fita esconde o grupo quando a disciplina Estrutura não está
      liberada, mas o comando também vem por atalho, busca de comandos e pelo "Corrigir" do auditor */
-  var TRANCADA = "O pré-lançamento de estrutura faz parte do OrçaPRO Modela Estrutura: a disciplina não está liberada nesta conta.";
+  var TRANCADA = "O pré-lançamento de estrutura faz parte do NativBIM Estrutura: a disciplina não está liberada nesta conta.";
   function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("estrutura")); } catch (e) { return true; } }
   function trancou(titulo) { if (liberada()) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
   function ops() { var B = global.BIM; try { return B && B.editarOps ? B.editarOps() : []; } catch (e) { return []; } }

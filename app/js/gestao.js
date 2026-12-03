@@ -534,7 +534,7 @@
     bim_sondagens: 1, bim_pranchas: 1,
     /* CPLPRO (js/cplproui.js): processo de licitação do órgão (carrega obraId; peça de processo administrativo) */
     cplpro_processos: 1,
-    /* a cena do OrçaPRO Cena é DAQUELA obra (materiais, câmeras e objetos postos no projeto dela) */
+    /* a cena do NativBIM Cena é DAQUELA obra (materiais, câmeras e objetos postos no projeto dela) */
     bim_cenas: 1,
     /* o arquivo de documentos (contrato, ART, memorial assinado) é DAQUELA
        obra: o sub-usuário restrito não vê o contrato das obras que não acompanha */
@@ -1680,7 +1680,7 @@
       if (view !== "dashboard" && this._pnTv && this._pnTvLigar) this._pnTvLigar(false);
       // RBAC: guarda em função (não só ocultar) — sub-usuário sem permissão vê aviso
       if (typeof Auth !== "undefined" && Auth.podeModulo && !Auth.podeModulo(view)) return this._semPermissao(view);
-      /* licença só do OrçaPRO Modela: fora do BIM (e da Ajuda), a tela trancada — guarda em FUNÇÃO */
+      /* licença só do NativBIM: fora do BIM (e da Ajuda), a tela trancada — guarda em FUNÇÃO */
       if (this._trancadoModela && this._trancadoModela(view)) return this.renderTrancadoModela(view);
       /* ⚠ TELA CUJO GRUPO AINDA NÃO CHEGOU (js/carregar.js): o BIM e o
          modelador não baixam na abertura do app. Desenhar a tela do BIM antes
@@ -5454,7 +5454,7 @@
          órfãos e a política de espaço do navegador os descarta */
       ["bim_sondagens", "sondagem(ns) SPT"],
       ["bim_pranchas", "prancha(s) do projeto"],
-      /* a cena de apresentação (OrçaPRO Cena) é montada sobre o modelo DAQUELA obra */
+      /* a cena de apresentação (NativBIM Cena) é montada sobre o modelo DAQUELA obra */
       ["bim_cenas", "cena(s) de apresentação"],
       ["bim_clash_testes", "teste(s) de compatibilização"],
       ["bim_clash_resultados", "conflito(s) com histórico"],
@@ -10368,14 +10368,14 @@
         acoes: this._bimAcoesTitulo || [],
         /* PRANCHAS à vista na barra de título (js/bimshell.js, ao lado do Salvar) */
         onPranchas: function () { self.bimPranchas(); },
-        /* ORÇAPRO CENA à vista na barra de título (js/bimshell.js, ao lado de Pranchas); sem o modelador ou sem o módulo, o botão não existe */
+        /* NATIVBIM CENA à vista na barra de título (js/bimshell.js, ao lado de Pranchas); sem o modelador ou sem o módulo, o botão não existe */
         onCena: (window.BimCenaUI && BimCenaUI.ativo()) ? function () { BimCenaUI.abrir(); } : null,
         /* PRANCHA VIVA à vista na barra de título (23/10/2026, "deixa de fácil acesso"): o comando da fita, com a trava do módulo */
         onPranchaViva: function () { try { if (window.BimShell) BimShell.executar("prancha-viva"); } catch (ePv) {} },
         /* a obra na barra de título e a volta ao OrçaPRO: no modo programa
            (tela inteira) o cabeçalho e o menu da página não aparecem */
         obras: this._b4Janela3d ? null : obrasTit, obraSel: this._bimSel || "",
-        /* no programa OrçaPRO BIM (?app=bim) não há "voltar": o sistema é a outra janela */
+        /* no programa NativBIM (?app=bim) não há "voltar": o sistema é a outra janela */
         onSair: (this._b4Janela3d || (typeof App !== "undefined" && App._appBim)) ? null : function () {
           var volta = (typeof App !== "undefined" && App._viewAntesBim && App._viewAntesBim !== "bim") ? App._viewAntesBim : "dashboard";
           if (typeof App !== "undefined" && App._navegar) App._navegar(volta);
@@ -10423,7 +10423,7 @@
         onTema: function (t) { self._bimTemaCena(t); }
       });
       card.setAttribute("data-rv-montado", "1");
-      /* OrçaPRO Modela: o selo (teste/disciplinas) na barra de título; teste terminado avisa (js/modelaui.js) */
+      /* NativBIM: o selo (teste/disciplinas) na barra de título; teste terminado avisa (js/modelaui.js) */
       try { if (window.ModelaUI && !this._b4Janela3d) ModelaUI.montarSelo(card); } catch (eMs) {}
       card.style.padding = "0";
       /* PLANTA (js/bimbarraopcoes.js): a barra de opções nasce JUNTO com a casca (altura fixa, sob a
@@ -10944,7 +10944,7 @@
       try { if (window.BimEmBreveUI) BimEmBreveUI.registrar(reg, self); } catch (eEmb) {}
       /* RENDER (09/10/2026): Vista › Apresentação › Render — render físico (path tracing) a partir do modelo; js/bimrender.js (sem a prévia do modelador, sai na hora) */
       try { if (window.BimRender) BimRender.registrar(reg, self); } catch (eRender) {}
-      /* ORÇAPRO CENA (23/10/2026): Vista › Apresentação › OrçaPRO Cena — o módulo de apresentação ao vivo; js/bimcenaui.js */
+      /* NATIVBIM CENA (23/10/2026): Vista › Apresentação › NativBIM Cena — o módulo de apresentação ao vivo; js/bimcenaui.js */
       try { if (window.BimCenaUI) BimCenaUI.registrar(reg, self); } catch (eCena) {}
       /* MATERIAIS (09/10/2026): Gerenciar › Biblioteca › Materiais do projeto — js/bimmateriaisui.js (sem a prévia do modelador, sai na hora) */
       try { if (window.BimMateriaisUI) BimMateriaisUI.registrar(reg, self); } catch (eMat) {}
@@ -15734,7 +15734,7 @@
       if (!w) { UI.toast("O navegador bloqueou a janela nova. Permita janelas (pop-up) para o OrçaPRO e tente de novo.", "erro", 6000); return; }
       var d = w.document;
       d.open();
-      d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + Util.esc(v.nome) + ' — OrçaPRO BIM</title>' +
+      d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + Util.esc(v.nome) + ' — NativBIM</title>' +
         '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff;font-family:"Segoe UI",system-ui,sans-serif}#bim-vx{position:absolute;inset:0}</style></head><body><div id="bim-vx"></div></body></html>');
       d.close();
       var est = document.getElementById("bim-vcube-estilo");
@@ -28408,7 +28408,7 @@
       var chave = (typeof Licenca !== "undefined" && Licenca.chave) ? Licenca.chave() : "";
       var st = (typeof Licenca !== "undefined" && Licenca.status) ? (Licenca.status() || {}) : {};
       if (!chave || !back) { UI.toast("A leitura de foto/print por IA precisa da licença ativa e de internet. PDF com texto é lido sem IA.", "erro", 9000); cb([], []); return; }
-      /* "modela" (o OrçaPRO Modela sozinho) não é "acima do base" — o servidor recusa igual */
+      /* "modela" (o NativBIM sozinho) não é "acima do base" — o servidor recusa igual */
       if (!st.ativo || st.trial || st.tier === "base" || st.tier === "modela") {
         UI.toast("A leitura de catálogo por IA (foto, print, PDF escaneado) é do plano Plus. PDF com texto continua sendo lido aqui.", "erro", 9000);
         if (self._upsell) self._upsell();
@@ -52003,7 +52003,7 @@ renderFolha: function () {
       if (typeof Licenca === "undefined") return true;
       var s = Licenca.status() || {};
       if (s.trial) return true;               // demonstração: explora a gestão (mas não salva)
-      /* ⚠ "modela" (o OrçaPRO Modela sozinho) passaria no `!== "base"` de baixo
+      /* ⚠ "modela" (o NativBIM sozinho) passaria no `!== "base"` de baixo
          e ganharia a Gestão inteira. Ele não é "acima do base": é só o BIM. */
       /* `this.soModela &&`: bancadas emprestam este método a objetos sem o resto da Gestao */
       if (this.soModela && this.soModela()) return false;
@@ -52011,7 +52011,7 @@ renderFolha: function () {
     },
 
     /* ==================================================================
-     * O ORÇAPRO MODELA SOZINHO (licença tier "modela", js/licenca.js soModela)
+     * O NATIVBIM SOZINHO (licença tier "modela", js/licenca.js soModela)
      *
      * Decisão do dono (09/10/2026): o Modela se vende também a quem não tem
      * o OrçaPRO, e "o sistema vai liberar SÓ a modelagem". Então, com essa
@@ -52057,7 +52057,7 @@ renderFolha: function () {
         + '<div class="card modela-tranca" data-modela-tranca="' + esc(view) + '" style="text-align:center;padding:36px 22px;max-width:620px;margin:0 auto">'
         + '<div style="opacity:.75;margin-bottom:8px">' + ic + "</div>"
         + '<p style="font-size:17px;font-weight:700;margin:0 0 8px">Faz parte do OrçaPRO</p>'
-        + '<p class="muted" style="font-size:14px;margin:0 0 4px"><b>' + esc(nome) + "</b> é um módulo do OrçaPRO. A sua licença é do <b>OrçaPRO Modela</b>: a modelagem BIM, no módulo BIM.</p>"
+        + '<p class="muted" style="font-size:14px;margin:0 0 4px"><b>' + esc(nome) + "</b> é um módulo do OrçaPRO. A sua licença é só da <b>modelagem do NativBIM</b>, no módulo BIM.</p>"
         + '<p class="muted" style="font-size:13px;margin:0">O que você modelar continua seu: orçamento, cronograma e gestão sobre o modelo chegam com um plano do OrçaPRO.</p>'
         + '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px">'
         + '<button class="btn primary" data-view="bim">Abrir o BIM</button>'
@@ -52068,7 +52068,7 @@ renderFolha: function () {
     _avisoModela: function (oque) {
       var url = this._modelaPlay() ? "" : this._modelaUrlPlanos();
       var msg = '<p>' + (oque ? "<b>" + ((typeof Util !== "undefined" && Util.esc) ? Util.esc(oque) : oque) + "</b> faz parte do OrçaPRO. " : "Faz parte do OrçaPRO. ")
-        + "A sua licença é do OrçaPRO Modela (a modelagem BIM).</p>";
+        + "A sua licença é só da modelagem do NativBIM.</p>";
       var bts = [{ texto: "Fechar", classe: "ghost", onClick: function () { try { UI.fecharModal(); } catch (e) {} } }];
       if (url) bts.push({ texto: "Conhecer os planos", classe: "primary", onClick: function () { try { window.open(url, "_blank", "noopener"); } catch (e) {} try { UI.fecharModal(); } catch (e2) {} } });
       try { if (typeof UI !== "undefined" && UI.modal) UI.modal("Faz parte do OrçaPRO", msg, bts); } catch (eM) {}

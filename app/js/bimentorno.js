@@ -478,7 +478,7 @@ export class Entorno {
     if (!this.arvores.length) return;
     this._baldesDeNovo(ctx.camera);
   }
-  /* [Cena: objetos] AS PLANTADAS À MÃO (OrçaPRO Cena). lista = [{sp, x, y, z, yaw, esc, h?}] em coordenadas do motor. Refaz só os baldes de
+  /* [Cena: objetos] AS PLANTADAS À MÃO (NativBIM Cena). lista = [{sp, x, y, z, yaw, esc, h?}] em coordenadas do motor. Refaz só os baldes de
      instâncias (a grama e o resto do entorno ficam como estão); a geometria das espécies já foi gerada em _arvores (ou é gerada agora). */
   _arvoresManuais() {
     const L = this._manual || [], esp = {}; (this._especies || []).forEach((e) => { esp[e.id] = e; });

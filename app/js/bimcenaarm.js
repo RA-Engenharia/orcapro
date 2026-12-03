@@ -1,5 +1,5 @@
 /* =====================================================================
- * bimcenaarm.js — ONDE A CENA DO ORÇAPRO CENA MORA (24/10/2026)
+ * bimcenaarm.js — ONDE A CENA DO NATIVBIM CENA MORA (24/10/2026)
  *
  * "Salvar a cena NO PROJETO": a cena (hora, estação, materiais editados, câmeras, objetos postos, efeitos) é
  * registro da OBRA, na entidade `bim_cenas` do Store — acompanha a obra de um computador para o outro (entra na

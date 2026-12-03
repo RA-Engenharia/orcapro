@@ -2,7 +2,7 @@
  * bimcenaui.js — OrçaPRO CENA: a tela do módulo de apresentação (ES5; os motores entram por import()
  * só quando a Cena abre).
  *
- * Entrada: botão "OrçaPRO Cena" em Vista › Apresentação e na barra de título do BIM (ao lado de Pranchas).
+ * Entrada: botão "NativBIM Cena" em Vista › Apresentação e na barra de título do BIM (ao lado de Pranchas).
  * O que a pessoa faz aqui, sem sair do projeto:
  *   · Biblioteca: arrastar móveis, luminárias e árvores para dentro da cena (objetos DA CENA — não entram
  *     no BIM nem no orçamento); clicar para selecionar, arrastar para mover, girar, escalar, excluir;
@@ -28,7 +28,7 @@
 (function (global) {
   "use strict";
 
-  var NOME = "OrçaPRO Cena";
+  var NOME = "NativBIM Cena";
   function CE() { return global.BimCena; }
   function V() { return global.BimRenderVivo; }
   function BR() { return global.BimRender; }
@@ -105,7 +105,7 @@
       var R = global.BimRibbon, self = this;
       if (!this.ativo() || !R || !reg) return false;
       R.acrescentar("vista", "Vista", "Apresentação", [
-        { id: "cena", rotulo: "OrçaPRO\nCena", icone: "apresentar", grande: true, dica: "OrçaPRO Cena: o módulo de apresentação do projeto. Arraste móveis, luminárias e árvores, troque materiais, escolha hora, estação e céu, ligue as luzes do projeto, salve câmeras, compare antes e depois e exporte a imagem. A cena fica salva no projeto." }
+        { id: "cena", rotulo: "NativBIM\nCena", icone: "apresentar", grande: true, dica: "NativBIM Cena: o módulo de apresentação do projeto. Arraste móveis, luminárias e árvores, troque materiais, escolha hora, estação e céu, ligue as luzes do projeto, salve câmeras, compare antes e depois e exporte a imagem. A cena fica salva no projeto." }
       ]);
       reg.cena = function () { self.abrir(); return true; };
       return true;

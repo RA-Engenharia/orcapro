@@ -424,7 +424,7 @@
       { k: "Perda (serra + pontas curtas) (kg)", v: T.perdaKg }, { k: "Perda (%)", v: T.perdaPct / 100 }, { k: "Peças maiores que a barra comercial (emenda)", v: T.fora }], null, 4);
     wz.getCell("B10").numFmt = "0.00%";
     var wl = wb.addWorksheet("Leia-me");
-    ["OrçaPRO Modela — Metálica & Mecânica: lista de corte com aproveitamento de barras.",
+    ["NativBIM — Metálica & Mecânica: lista de corte com aproveitamento de barras.",
      "Algoritmo: first-fit decreasing + melhoria local (barras menos cheias reagrupadas por busca exata), determinístico.",
      "Valores de partida, editáveis: barras comerciais, perda de corte da serra, sobra mínima reaproveitável e refilo — conferir com o fornecedor e a serra.",
      "Perda = peso comprado − peso das peças − sobras reaproveitáveis. A perda é do orçamento, não do desenho (lista de materiais sem +10 %).",

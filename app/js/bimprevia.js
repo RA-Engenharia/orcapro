@@ -11,7 +11,7 @@
  * Todo comando novo do modelador pergunta AQUI se aparece — um lugar só para
  * ligar e desligar.
  *
- * DESDE A COBRANÇA DO ORÇAPRO MODELA (09/10/2026): "o modelador aparece?" =
+ * DESDE A COBRANÇA DO NATIVBIM (09/10/2026): "o modelador aparece?" =
  * o Modela libera alguma disciplina (compra, vitalícia, teste de 7 dias ou
  * ?demo=1 — a regra mora em js/modela.js) E este aparelho não desligou.
  * `disciplina(id)` responde por disciplina (civil, estrutura, hidraulica,

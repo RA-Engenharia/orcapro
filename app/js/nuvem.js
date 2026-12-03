@@ -110,7 +110,7 @@
      * importou o pacote; no outro aparelho a tela diz isso. */
     "bim_sondagens",
     "bim_pranchas",
-    /* AS CENAS DO ORÇAPRO CENA (js/bimcenaarm.js, 24/10/2026): a cena de apresentação da obra — hora, estação,
+    /* AS CENAS DO NATIVBIM CENA (js/bimcenaarm.js, 24/10/2026): a cena de apresentação da obra — hora, estação,
      * materiais editados, câmeras, objetos postos, efeitos. É trabalho do arquiteto, e "salvar a cena NO PROJETO"
      * significa que ela acompanha a obra de um computador para o outro. A cena vai como TEXTO (campo `json`, nunca
      * lista dentro de lista: o Firestore recusa, memória orcapro-nuvem-lista-em-lista), então fica FORA do DOC_V2
@@ -2013,7 +2013,7 @@
              lote, e só quando cobre o MESMO id, tem direito de reverter o
              empate. */
           if (emLote[o.id]) return String(o.atualizadoEm || "") > String(emLote[o.id]);
-          /* ⚠ "RECRIADO DEPOIS DE EXCLUIR" NÃO VALE PARA O FILHO DE OBRA APAGADA (revisão adversarial do OrçaPRO Cena,
+          /* ⚠ "RECRIADO DEPOIS DE EXCLUIR" NÃO VALE PARA O FILHO DE OBRA APAGADA (revisão adversarial do NativBIM Cena,
              24/10/2026 — tools/test-bimcena-nuvem-rev.js [4]). A exclusão da obra grava as DUAS lápides: a da cascata e
              uma por registro (Store.excluirVarios). O registro editado noutro aparelho DEPOIS da exclusão (a "última
              cena" que a tela aberta lá regrava sozinha; o diário salvo offline) é mais novo que a lápide própria, e este

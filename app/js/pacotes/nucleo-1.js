@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.499",
+versao: "1.2.500",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -1614,7 +1614,7 @@ oque: "Obras, contratos, medições, financeiro, compras, estoque, diário (RDO)
 oque: "Abrir e compatibilizar IFC, conferir interferências e gerar o orçamento do modelo." }
 ];
 DISC.forEach(function (d) {
-MODULOS.push({ id: "modela:" + d, nome: "Modela · " + NOME_DISC[d], area: "bim", tipo: "disciplina", disciplina: d,
+MODULOS.push({ id: "modela:" + d, nome: "NativBIM · " + NOME_DISC[d], area: "bim", tipo: "disciplina", disciplina: d,
 oque: "A modelagem da disciplina " + NOME_DISC[d] + " no BIM: as ferramentas da fita, as pranchas e os documentos dela." });
 });
 MODULOS.push({ id: "blocok", nome: "Blocok — paredes prontas", area: "bim", tipo: "extra", extra: "blocok",
@@ -2682,7 +2682,7 @@ itens: [
 "Volte para a prancha no mesmo ponto em que estava no 3D.",
 "Mande para o celular do cliente pelo link e QR da obra, com as pranchas e a maquete em realidade aumentada."
 ],
-incluidoNoBim: "Já inclusa no plano BIM do OrçaPRO, enquanto a licença estiver em dia.",
+incluidoNoBim: "Já inclusa no plano NativBIM do OrçaPRO, enquanto a licença estiver em dia.",
 vendaFechada: "A venda do módulo abre em breve. Para usar agora, fale com a RA Engenharia."
 };
 function brl(v) { v = Math.round((Number(v) || 0) * 100) / 100; return "R$ " + v.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
@@ -3794,7 +3794,7 @@ requisicoes: "Requisições", rdo: "Diário de Obra", colaboradores: "Equipe", e
 crono_obra: "Cronograma da obra", aditivos: "Termos aditivos", _lapides: "registro de exclusões",
 crono_selo: "Linhas de base seladas", crono_alt: "Histórico de alterações do cronograma",
 bim_vistas: "Pontos de vista do BIM", composicoes_proprias: "Composições próprias", prop_modelos: "Modelos de proposta",
-bim_pranchas: "Pranchas do projeto", bim_cenas: "Cenas do OrçaPRO Cena", cotacoes: "Cotações", centrocusto: "Centros de custo", fiscal: "Notas fiscais",
+bim_pranchas: "Pranchas do projeto", bim_cenas: "Cenas do NativBIM Cena", cotacoes: "Cotações", centrocusto: "Centros de custo", fiscal: "Notas fiscais",
 obra_docs: "Documentos da obra", familias: "Famílias", bim_icamento: "Plano de içamento", fs_lancamentos: "Folha semanal",
 batidas: "Ponto (batidas)", estoque_mov: "Movimento do almoxarifado", templates: "Modelos", _syncmarcas: "marcas da sincronização" },
 nomeEntidade: function (entidade) {
@@ -19502,7 +19502,7 @@ return '' +
 ((typeof Produto !== "undefined" && Produto.ehCplpro()) ? Produto.seloHtml(34) : '<svg width="34" height="34" viewBox="0 0 512 512" style="flex:none"><defs><linearGradient id="tbg" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#2d6a9c"/><stop offset="1" stop-color="#143a5e"/></linearGradient></defs><path d="M504 256 L504 354 L502 385 L500 407 L496 425 L492 440 L486 452 L480 463 L472 472 L463 480 L452 486 L440 492 L425 496 L407 500 L385 502 L354 504 L256 504 L158 504 L127 502 L105 500 L87 496 L72 492 L60 486 L49 480 L40 472 L32 463 L26 452 L20 440 L16 425 L12 407 L10 385 L8 354 L8 256 L8 158 L10 127 L12 105 L16 87 L20 72 L26 60 L32 49 L40 40 L49 32 L60 26 L72 20 L87 16 L105 12 L127 10 L158 8 L256 8 L354 8 L385 10 L407 12 L425 16 L440 20 L452 26 L463 32 L472 40 L480 49 L486 60 L492 72 L496 87 L500 105 L502 127 L504 158 Z" fill="url(#tbg)"/><path d="M502 256 L502 353 L500 384 L498 406 L494 424 L490 438 L484 450 L478 461 L470 470 L461 478 L450 484 L438 490 L424 494 L406 498 L384 500 L353 502 L256 502 L159 502 L128 500 L106 498 L88 494 L74 490 L62 484 L51 478 L42 470 L34 461 L28 450 L22 438 L18 424 L14 406 L12 384 L10 353 L10 256 L10 159 L12 128 L14 106 L18 88 L22 74 L28 62 L34 51 L42 42 L51 34 L62 28 L74 22 L88 18 L106 14 L128 12 L159 10 L256 10 L353 10 L384 12 L406 14 L424 18 L438 22 L450 28 L461 34 L470 42 L478 51 L484 62 L490 74 L494 88 L498 106 L500 128 L502 159 Z" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3"/><g><path d="M120 306 L120 372 Q120 380 128 380 L180 380 Q188 380 188 372 L188 306 Q188 288 170 288 L138 288 Q120 288 120 306 Z" fill="#fff" fill-opacity=".42"/><path d="M222 238 L222 372 Q222 380 230 380 L282 380 Q290 380 290 372 L290 238 Q290 220 272 220 L240 220 Q222 220 222 238 Z" fill="#fff" fill-opacity=".78"/><path d="M324 170 L324 372 Q324 380 332 380 L384 380 Q392 380 392 372 L392 170 Q392 152 374 152 L342 152 Q324 152 324 170 Z" fill="#3ccf73"/><path d="M402 72 C408 100 408 100 436 106 C408 112 408 112 402 140 C396 112 396 112 368 106 C396 100 396 100 402 72 Z" fill="#9be7af"/></g></svg>') +
 '<div style="display:flex;flex-direction:column;line-height:1.05">' + CONFIG.marca.logoTexto + '<small>' + CONFIG.marca.slogan + '<span class="topo-ver"> · <span style="opacity:.85">v' + CONFIG.versao + '</span></span></small></div>' +
 '</div>' +
-'<span class="badge-plano ' + freeCls + '">' + ((typeof Gestao !== "undefined" && Gestao.soModela && Gestao.soModela()) ? "Modela" : (CONFIG.planos[plano] ? CONFIG.planos[plano].nome : plano)) + '</span>' +
+'<span class="badge-plano ' + freeCls + '">' + ((typeof Gestao !== "undefined" && Gestao.soModela && Gestao.soModela()) ? "NativBIM" : (CONFIG.planos[plano] ? CONFIG.planos[plano].nome : plano)) + '</span>' +
 '<span class="spacer"></span>' +
 (function () {
 var jaInstalado = false;
@@ -19942,7 +19942,7 @@ html += '<div class="card"><b style="color:#b45309">Reconecte à internet</b><br
 html += '<div class="card"><b style="color:#b91c1c">Licença de outro computador</b><br>Esta licença foi ativada em outro aparelho. Fale com a RA Engenharia para liberar este.</div>';
 } else {
 html += '<div class="card"><b style="color:var(--verde,#16a34a)">' + (typeof Icones !== 'undefined' ? Icones.get('check', 15) : '') + ' Licenciado</b><br>' + Util.esc(st.email || "") + (st.expira ? ' · válida até ' + new Date(st.expira).toLocaleDateString("pt-BR") : ' · permanente') + '</div>';
-if (String(st.tier || "").toLowerCase() === "modela") html += '<div class="card" style="margin-top:8px" data-licenca-modela="1"><b>OrçaPRO Modela</b>: esta licença abre o <b>BIM com o modelador</b>, nas disciplinas contratadas. Orçamento, cronograma, compras e gestão fazem parte dos planos do OrçaPRO.</div>';
+if (String(st.tier || "").toLowerCase() === "modela") html += '<div class="card" style="margin-top:8px" data-licenca-modela="1"><b>NativBIM</b>: esta licença abre o <b>BIM com o modelador</b>, nas disciplinas contratadas. Orçamento, cronograma, compras e gestão fazem parte dos planos do OrçaPRO.</div>';
 try { if (typeof TesteModuloUI !== "undefined" && TesteModuloUI.cartaoLicenca) html += TesteModuloUI.cartaoLicenca(); } catch (eTm) {}
 var mxU = Number(st.usuariosMax) || 0;
 if (st.tipoLicenca === "equipe") html += '<div class="card" style="margin-top:8px">Licença <b>independente</b>: ' + (mxU > 0
@@ -90473,7 +90473,7 @@ aba(wb, 'Resumo', [
 { h: 'Dias montagem', k: 'dias', w: 14, fmt: INT }
 ], resumoPav, {
 titulo: '🧱 Plantas Executivas Blocok — ' + obra,
-subtitulo: hoje + ((typeof Empresa!=='undefined'&&Empresa.nomeDoc&&Empresa.nomeDoc())?' · '+Empresa.nomeDoc():'') + ((typeof Empresa!=='undefined'&&Empresa.creditoTexto&&Empresa.creditoTexto())?' · OrçaPRO BIM':'') + ' · Placa 90×90 cm · ' + P.length + ' paredes · ' + m.totalPlacas + ' placas · ' + fmtBR(m.pesoTotalT) + ' t (compra)',
+subtitulo: hoje + ((typeof Empresa!=='undefined'&&Empresa.nomeDoc&&Empresa.nomeDoc())?' · '+Empresa.nomeDoc():'') + ((typeof Empresa!=='undefined'&&Empresa.creditoTexto&&Empresa.creditoTexto())?' · NativBIM':'') + ' · Placa 90×90 cm · ' + P.length + ' paredes · ' + m.totalPlacas + ' placas · ' + fmtBR(m.pesoTotalT) + ' t (compra)',
 totais: { pav: 'TOTAL', paredes: P.length, placas: m.totalPlacas, area: fmtBR(m.areaPlacas), peso: fmtBR(m.pesoTotalKg), dias: mo.dias }
 });
 var colsPar = [

@@ -1,5 +1,5 @@
 /* =====================================================================
- * bimcenaobjsmotor.js — os OBJETOS DA CENA dentro do render ao vivo (OrçaPRO Cena, Entrega 1, 23/10/2026)
+ * bimcenaobjsmotor.js — os OBJETOS DA CENA dentro do render ao vivo (NativBIM Cena, Entrega 1, 23/10/2026)
  *
  * Módulo ES, importado por js/bimrendervivo.js (`this.objetos = new ObjetosCena(this)`). O que ESTÁ nos objetos
  * (catálogo, geometria, luz) é js/bimcenaobjs.js — puro e testado em node; aqui só se coloca isso na cena three r186.

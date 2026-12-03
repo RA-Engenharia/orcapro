@@ -1,5 +1,5 @@
 /* =====================================================================
- * bimdisciplinas.js — DISCIPLINAS do modelador (OrçaPRO Modela).
+ * bimdisciplinas.js — DISCIPLINAS do modelador (NativBIM).
  *
  * Pedido do Rogério (09/10/2026): a fita do modelador separa por
  * DISCIPLINA. Quem está na hidráulica vê só as ferramentas de hidráulica
@@ -350,7 +350,7 @@
     /* {ok, id} · {ok:false, trancada:true, id} · {ok:false, motivo} */
     escolher: function (id) {
       if (!porId(id)) return { ok: false, motivo: "Disciplina desconhecida: " + id };
-      if (this.trancada(id)) return { ok: false, trancada: true, id: id, motivo: id !== MARM && soMarm() ? "A sua licença é a do módulo Marmoraria: as outras disciplinas fazem parte do OrçaPRO Modela." : (id === MARM ? "Disponível no módulo Marmoraria." : "Disponível no OrçaPRO Modela " + porId(id).nome + ".") };
+      if (this.trancada(id)) return { ok: false, trancada: true, id: id, motivo: id !== MARM && soMarm() ? "A sua licença é a do módulo Marmoraria: as outras disciplinas fazem parte do NativBIM." : (id === MARM ? "Disponível no módulo Marmoraria." : "Disponível no NativBIM " + porId(id).nome + ".") };
       var antes = this.atual();
       this._gravar(id);
       if (antes !== id) this._ouvintes.forEach(function (fn) { try { fn(id, antes); } catch (e) {} });
@@ -402,10 +402,10 @@
       var d = porId(disc || this.atual()) || porId(PADRAO);
       return { id: d.id, cor: d.cor, texto: d.texto, acento: tema === "escuro" ? d.acentoEscuro : d.acento };
     },
-    /* o selo do canto da vista e da foto: "OrçaPRO Modela · Hidráulica & Sanitária" */
+    /* o selo do canto da vista e da foto: "NativBIM · Hidráulica & Sanitária" */
     selo: function (disc) {
       var d = porId(disc || this.atual()) || porId(PADRAO);
-      return { id: d.id, texto: "OrçaPRO Modela · " + d.nome, cor: d.cor, textoCor: d.texto };
+      return { id: d.id, texto: "NativBIM · " + d.nome, cor: d.cor, textoCor: d.texto };
     }
   };
 

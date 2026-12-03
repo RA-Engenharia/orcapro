@@ -878,7 +878,7 @@
                                                       ["HeadShape", "IFCLABEL", m.chumbador ? "" : "Sextavada"], ["NutShape", "IFCLABEL", "Sextavada"]]);
         /* a norma da classe por classificação (ASTM F3125 A325, ISO 898-1 8.8…) */
         var cl = (BN && BN.CLASSES[m.classe]) || { norma: m.classe };
-        if (!clsNorma) clsNorma = w("IFCCLASSIFICATION", ["$", "$", "$", S("Normas de parafusos e chumbadores"), S("Classe e norma do fixador (OrçaPRO Modela — metálica)"), "$", "$"]);
+        if (!clsNorma) clsNorma = w("IFCCLASSIFICATION", ["$", "$", "$", S("Normas de parafusos e chumbadores"), S("Classe e norma do fixador (NativBIM — metálica)"), "$", "$"]);
         if (!refsNorma[m.classe]) refsNorma[m.classe] = { r: w("IFCCLASSIFICATIONREFERENCE", ["$", S(m.classe), S(cl.norma), ref(clsNorma), "$", "$"]), els: [] };
         refsNorma[m.classe].els.push(el.ent);
         void pf;

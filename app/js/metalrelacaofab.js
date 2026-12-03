@@ -359,7 +359,7 @@
     R.parte2.forEach(function (x) { if (/^(parafuso|chumbador|porca|arruela|chumbador-acessorio)$/.test(x.tipo || "")) wf.addRow([x.descricao, x.qtd, x.kg == null ? "" : x.kg, x.status || "ok", x.obs || ""]); });
     wf.addRow([]); wf.addRow(["Massa de porca/arruela/parafuso: valor do fabricante onde existe; senão estimativa pela geometria (sem chanfro, 10-20 % acima). Fonte e regra: js/metalfixacao.js."]);
     var wl = wb.addWorksheet("Leia-me");
-    ["OrçaPRO Modela — Metálica: relação de materiais no formato da fábrica (Parte 1 componentes, Parte 2 materiais).",
+    ["NativBIM — Metálica: relação de materiais no formato da fábrica (Parte 1 componentes, Parte 2 materiais).",
      "Barras comerciais: da lista de corte (6 e 12 m) do modelo. Chapas: peça a peça. Parafusos, porcas: do modelo. Cachorro: 1 por ligação (2 pontas por peça, fator editável).",
      "Calha e condutores não existem no modelo: foram digitados (campo 'informar' quando zerados).",
      ROTULO_INDICE + ": eletrodo, thinner, zarcão e discos = índice por tonelada de aço da obra de referência da metalúrgica (galpão 20×30, pé-direito 8 m) × aço desta obra. Não é norma: ajuste com a prática da fábrica.",

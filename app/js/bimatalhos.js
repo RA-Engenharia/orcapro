@@ -173,9 +173,9 @@
     var corpo = '<div class="bat" data-bat="raiz"><div class="bat-grade">' + resto.map(tabela).join("") + "</div>" + larg.map(tabela).join("") + "</div>";
     if (!op.imprimir) return "<style>" + CSS + "</style>" + corpo;
     var ver = global.CONFIG && global.CONFIG.versao ? String(global.CONFIG.versao) : "", hoje = new Date(), d = ("0" + hoje.getDate()).slice(-2) + "/" + ("0" + (hoje.getMonth() + 1)).slice(-2) + "/" + hoje.getFullYear();
-    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>OrçaPRO BIM — Atalhos e comandos</title><style>' + CSS +
+    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>NativBIM — Atalhos e comandos</title><style>' + CSS +
       "body{margin:18mm 14mm;font-family:Segoe UI,Arial,sans-serif;color:#1d2733}h1{font-size:18px;margin:0 0 2px}.sub{font-size:12px;color:#5b6573;margin:0 0 12px}" +
-      "@page{size:A4;margin:0}@media print{body{margin:12mm 10mm}section{break-inside:avoid}}</style></head><body><h1>OrçaPRO BIM — Atalhos e comandos</h1>" +
+      "@page{size:A4;margin:0}@media print{body{margin:12mm 10mm}section{break-inside:avoid}}</style></head><body><h1>NativBIM — Atalhos e comandos</h1>" +
       '<p class="sub">RA Engenharia · gerado em ' + esc(d) + (ver ? " · versão " + esc(ver) : "") + "</p>" + corpo + "</body></html>";
   }
 

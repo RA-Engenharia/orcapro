@@ -120,7 +120,7 @@
       area.appendChild(this._docs());
       var palco = el("div", "rv-palco");
       this._palco = palco;
-      /* SELO DA DISCIPLINA (09/10/2026): "OrçaPRO Modela · Hidráulica & Sanitária"
+      /* SELO DA DISCIPLINA (09/10/2026): "NativBIM · Hidráulica & Sanitária"
          no canto da vista, na cor da disciplina — sai no print da tela. É da
          TELA: prancha, PDF e DXF são desenhados do modelo e não o levam. */
       var selo = el("div", "rv-disc-selo");
@@ -324,13 +324,13 @@
         bp.onclick = function () { opts.onPranchas(); };
         qat.appendChild(bp);
       }
-      /* ORÇAPRO CENA à vista (23/10/2026): o módulo de apresentação ao vivo, ao lado de Pranchas */
+      /* NATIVBIM CENA à vista (23/10/2026): o módulo de apresentação ao vivo, ao lado de Pranchas */
       if (typeof opts.onCena === "function") {
         var bc = el("button", "rv-tacao rv-qat-cena");
         bc.type = "button"; bc.id = "bim-btn-cena"; bc.setAttribute("data-rv-qat", "cena");
-        bc.title = "OrçaPRO Cena: apresente o projeto ao vivo — arraste móveis e árvores, troque materiais, escolha hora e estação, ligue as luzes, salve câmeras e exporte a imagem";
-        bc.setAttribute("aria-label", "OrçaPRO Cena");
-        bc.innerHTML = ico("apresentar", 14) + '<span class="rv-tacao-rot">OrçaPRO Cena</span>';
+        bc.title = "NativBIM Cena: apresente o projeto ao vivo — arraste móveis e árvores, troque materiais, escolha hora e estação, ligue as luzes, salve câmeras e exporte a imagem";
+        bc.setAttribute("aria-label", "NativBIM Cena");
+        bc.innerHTML = ico("apresentar", 14) + '<span class="rv-tacao-rot">NativBIM Cena</span>';
         bc.onclick = function () { opts.onCena(); };
         qat.appendChild(bc);
       }
@@ -357,9 +357,9 @@
         var o0 = el("option", null, "— sem obra (sequência padrão) —"); o0.value = ""; sel.appendChild(o0);
         opts.obras.forEach(function (o) { var op = el("option", null, o.nome); op.value = o.id; if (o.id === opts.obraSel) op.selected = true; sel.appendChild(op); });
         nome.appendChild(sel);
-        nome.appendChild(el("span", "rv-titulo-app", "— OrçaPRO BIM"));
+        nome.appendChild(el("span", "rv-titulo-app", "— NativBIM"));
       } else {
-        nome.textContent = (opts.arquivo ? opts.arquivo + " — " : "") + "OrçaPRO BIM";
+        nome.textContent = (opts.arquivo ? opts.arquivo + " — " : "") + "NativBIM";
       }
       t.appendChild(nome);
 
@@ -563,7 +563,7 @@
         o.setAttribute("aria-checked", d.id === atual ? "true" : "false");
         o.setAttribute("data-rv-disc-op", d.id);
         if (tr) o.setAttribute("data-rv-disc-trancada", "1");
-        o.title = tr ? "Disponível no OrçaPRO Modela " + d.nome : d.descricao;
+        o.title = tr ? "Disponível no NativBIM " + d.nome : d.descricao;
         o.innerHTML = '<span class="rv-disc-ponto" aria-hidden="true" style="background:' + esc(d.cor) + '"></span>' +
           '<span class="rv-disc-op-nome">' + esc(d.nome) + "</span>" +
           (tr ? '<span class="rv-disc-cadeado" aria-label="trancada">' + ico("cadeado", 13) + "</span>" : "");

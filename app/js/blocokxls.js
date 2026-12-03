@@ -125,7 +125,7 @@
       { h: 'Dias montagem', k: 'dias', w: 14, fmt: INT }
     ], resumoPav, {
       titulo: '🧱 Plantas Executivas Blocok — ' + obra,
-      subtitulo: hoje + ((typeof Empresa!=='undefined'&&Empresa.nomeDoc&&Empresa.nomeDoc())?' · '+Empresa.nomeDoc():'') + ((typeof Empresa!=='undefined'&&Empresa.creditoTexto&&Empresa.creditoTexto())?' · OrçaPRO BIM':'') + ' · Placa 90×90 cm · ' + P.length + ' paredes · ' + m.totalPlacas + ' placas · ' + fmtBR(m.pesoTotalT) + ' t (compra)',
+      subtitulo: hoje + ((typeof Empresa!=='undefined'&&Empresa.nomeDoc&&Empresa.nomeDoc())?' · '+Empresa.nomeDoc():'') + ((typeof Empresa!=='undefined'&&Empresa.creditoTexto&&Empresa.creditoTexto())?' · NativBIM':'') + ' · Placa 90×90 cm · ' + P.length + ' paredes · ' + m.totalPlacas + ' placas · ' + fmtBR(m.pesoTotalT) + ' t (compra)',
       totais: { pav: 'TOTAL', paredes: P.length, placas: m.totalPlacas, area: fmtBR(m.areaPlacas), peso: fmtBR(m.pesoTotalKg), dias: mo.dias }
     });
 

@@ -20,7 +20,7 @@
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   var PREF = "raerp:bim:incendio-dados:";
   var DISC_INC = ["civil", "hidraulica", "eletrica"], DISC_ACS = ["civil"];
-  var TRANCADA = "Incêndio e acessibilidade fazem parte do OrçaPRO Modela (Arquitetura, Hidráulica ou Elétrica): a disciplina não está liberada nesta conta.";
+  var TRANCADA = "Incêndio e acessibilidade fazem parte do NativBIM (Arquitetura, Hidráulica ou Elétrica): a disciplina não está liberada nesta conta.";
   function liberada(discs) { try { var D = global.BimDisciplinas; if (!D || typeof D.trancada !== "function") return true; return discs.some(function (d) { return !D.trancada(d); }); } catch (e) { return true; } }
   function trancou(titulo, discs) { if (liberada(discs)) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
 

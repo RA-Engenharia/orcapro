@@ -2019,7 +2019,7 @@ arr(P.registros).forEach(function (r) { arr(r.hist).forEach(function (h) { reg.p
 reg.sort(function (a, b) { return a.em < b.em ? -1 : a.em > b.em ? 1 : 0; });
 aba("Registros", [["marca", "Marca", 9], ["etapa", "Etapa", 20], ["acao", "Ação", 10], ["qtd", "Qtd", 6, "0"], ["em", "Data e hora", 26], ["por", "Quem", 26], ["fora", "Fora de ordem", 14]], reg);
 var wl = wb.addWorksheet("Leia-me");
-["OrçaPRO Modela — Metálica: acompanhamento de produção por marca e por etapa" + (info.obra ? " — " + info.obra : "") + ".",
+["NativBIM — Metálica: acompanhamento de produção por marca e por etapa" + (info.obra ? " — " + info.obra : "") + ".",
 "Etapas: corte → furação → solda/montagem → pintura → expedição → montado em campo. % do peso = Σ(peso unitário × peças feitas) ÷ peso total.",
 "Peças e conjuntos soldados têm totais separados (o conjunto é feito das peças: somar os dois contaria o mesmo aço duas vezes).",
 "A aba Registros é o histórico completo (quem marcou, quando, ajustes e o que foi desfeito); nada é apagado."].forEach(function (t) { wl.addRow([t]); });
@@ -6083,34 +6083,35 @@ function dias(n) { return n + (n === 1 ? " dia" : " dias"); }
 var ModelaUI = {
 rotulo: function (s) {
 if (!s) return "";
-if (s.motivo === "demo") return "Modela · demonstração";
-if (s.motivo === "vitalicia") return "Modela · completo";
-if (s.motivo === "teste") return "Modela · teste: " + dias(Math.max(1, s.teste.dias));
-if (s.motivo === "teste-disponivel") return "Modela · teste de 7 dias";
-if (s.motivo === "teste-1h") return "Modela · teste de 1 hora";
+if (s.motivo === "demo") return "NativBIM · demonstração";
+if (s.motivo === "vitalicia") return "NativBIM · Modelagem";
+if (s.motivo === "bim" || s.motivo === "interno") return "NativBIM";
+if (s.motivo === "teste") return "NativBIM · teste: " + dias(Math.max(1, s.teste.dias));
+if (s.motivo === "teste-disponivel") return "NativBIM · teste de 7 dias";
+if (s.motivo === "teste-1h") return "NativBIM · teste de 1 hora";
 if (s.motivo === "compra") {
-if (s.completo) return "Modela · completo";
-if (s.disciplinas.length <= 2) return "Modela · " + s.disciplinas.map(nome).join(" + ");
-return "Modela · " + s.disciplinas.length + " disciplinas";
+if (s.completo) return "NativBIM · Modelagem";
+if (s.disciplinas.length <= 2) return "NativBIM · " + s.disciplinas.map(nome).join(" + ");
+return "NativBIM · " + s.disciplinas.length + " disciplinas";
 }
-if (s.motivo === "revalidar") return "Modela · conecte à internet";
-return "Modela · teste encerrado";
+if (s.motivo === "revalidar") return "NativBIM · conecte à internet";
+return "NativBIM · teste encerrado";
 },
 aviso: function (s, disc, url) {
-var m = M(), linhas = [], t = "OrçaPRO Modela", abre;
+var m = M(), linhas = [], t = "NativBIM", abre;
 disc = disc ? String(disc).toLowerCase() : "";
 if (disc && s.disciplinas.indexOf(disc) < 0) {
-abre = "A disciplina <b>" + esc(nome(disc)) + "</b> não está no seu OrçaPRO Modela.";
+abre = "A disciplina <b>" + esc(nome(disc)) + "</b> não está no seu NativBIM.";
 } else if (s.motivo === "teste") {
-abre = "Você está no teste do OrçaPRO Modela completo: faltam <b>" + dias(Math.max(1, s.teste.dias)) +
+abre = "Você está no teste do NativBIM Modelagem: faltam <b>" + dias(Math.max(1, s.teste.dias)) +
 "</b> (até " + esc(data(s.teste.fim)) + "). Depois do teste ficam liberadas só as disciplinas contratadas.";
 } else if (s.motivo === "revalidar") {
-abre = "O OrçaPRO Modela precisa confirmar a sua contratação com o servidor. Conecte à internet e abra o BIM de novo.";
+abre = "O NativBIM precisa confirmar a sua contratação com o servidor. Conecte à internet e abra o BIM de novo.";
 } else if (!s.liberado) {
-abre = "Seu teste do OrçaPRO Modela terminou. A modelagem (paredes, lajes, famílias, instalações, pranchas e render) " +
-"é contratada por disciplina ou no pacote completo.";
+abre = "Seu teste do NativBIM terminou. A modelagem (paredes, lajes, famílias, instalações, pranchas e render) " +
+"é contratada por disciplina ou no pacote NativBIM Modelagem.";
 } else {
-abre = "A modelagem (paredes, lajes, famílias, instalações, pranchas e render) é contratada por disciplina ou no pacote completo.";
+abre = "A modelagem (paredes, lajes, famílias, instalações, pranchas e render) é contratada por disciplina ou no pacote NativBIM Modelagem.";
 }
 linhas.push("<p>" + abre + "</p>");
 var li = (m ? m.DISCIPLINAS : []).map(function (d) {
@@ -6158,7 +6159,7 @@ var self = this;
 function pintar() {
 var s = m.status();
 b.textContent = self.rotulo(s);
-b.title = "OrçaPRO Modela — ver as disciplinas liberadas";
+b.title = "NativBIM — ver as disciplinas liberadas";
 b.setAttribute("data-modela", s.motivo);
 }
 b.onclick = function () { self.abrirAviso(); };
@@ -17773,7 +17774,7 @@ try { w = window.open("", "orcapro-vista-" + id, "width=1200,height=800,resizabl
 if (!w) { UI.toast("O navegador bloqueou a janela nova. Permita janelas (pop-up) para o OrçaPRO e tente de novo.", "erro", 6000); return; }
 var d = w.document;
 d.open();
-d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + Util.esc(v.nome) + ' — OrçaPRO BIM</title>' +
+d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + Util.esc(v.nome) + ' — NativBIM</title>' +
 '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff;font-family:"Segoe UI",system-ui,sans-serif}#bim-vx{position:absolute;inset:0}</style></head><body><div id="bim-vx"></div></body></html>');
 d.close();
 var est = document.getElementById("bim-vcube-estilo");
@@ -43462,7 +43463,7 @@ return '<div class="flex between mb"><h1 style="margin:0">' + esc(nome) + "</h1>
 + '<div class="card modela-tranca" data-modela-tranca="' + esc(view) + '" style="text-align:center;padding:36px 22px;max-width:620px;margin:0 auto">'
 + '<div style="opacity:.75;margin-bottom:8px">' + ic + "</div>"
 + '<p style="font-size:17px;font-weight:700;margin:0 0 8px">Faz parte do OrçaPRO</p>'
-+ '<p class="muted" style="font-size:14px;margin:0 0 4px"><b>' + esc(nome) + "</b> é um módulo do OrçaPRO. A sua licença é do <b>OrçaPRO Modela</b>: a modelagem BIM, no módulo BIM.</p>"
++ '<p class="muted" style="font-size:14px;margin:0 0 4px"><b>' + esc(nome) + "</b> é um módulo do OrçaPRO. A sua licença é só da <b>modelagem do NativBIM</b>, no módulo BIM.</p>"
 + '<p class="muted" style="font-size:13px;margin:0">O que você modelar continua seu: orçamento, cronograma e gestão sobre o modelo chegam com um plano do OrçaPRO.</p>'
 + '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px">'
 + '<button class="btn primary" data-view="bim">Abrir o BIM</button>'
@@ -43472,7 +43473,7 @@ return '<div class="flex between mb"><h1 style="margin:0">' + esc(nome) + "</h1>
 _avisoModela: function (oque) {
 var url = this._modelaPlay() ? "" : this._modelaUrlPlanos();
 var msg = '<p>' + (oque ? "<b>" + ((typeof Util !== "undefined" && Util.esc) ? Util.esc(oque) : oque) + "</b> faz parte do OrçaPRO. " : "Faz parte do OrçaPRO. ")
-+ "A sua licença é do OrçaPRO Modela (a modelagem BIM).</p>";
++ "A sua licença é só da modelagem do NativBIM.</p>";
 var bts = [{ texto: "Fechar", classe: "ghost", onClick: function () { try { UI.fecharModal(); } catch (e) {} } }];
 if (url) bts.push({ texto: "Conhecer os planos", classe: "primary", onClick: function () { try { window.open(url, "_blank", "noopener"); } catch (e) {} try { UI.fecharModal(); } catch (e2) {} } });
 try { if (typeof UI !== "undefined" && UI.modal) UI.modal("Faz parte do OrçaPRO", msg, bts); } catch (eM) {}
@@ -71308,7 +71309,7 @@ var rotaJan = (typeof Janelas !== "undefined" && !/[?&]demo=1/.test(location.sea
 if (!rotaJan && typeof Janelas !== "undefined" && Janelas.lerRotaBim && !/[?&]demo=1/.test(location.search || "")) rotaJan = Janelas.lerRotaBim(location.hash || "");
 if (rotaJan) { this._janela = rotaJan; try { document.body.classList.add(rotaJan.tipo === "bim3d" ? "modo-bim3d" : "modo-janela"); } catch (eMj) {} }
 this._appBim = !rotaJan && !/[?&]demo=1/.test(location.search || "") && /[?&]app=bim(&|$)/.test(location.search || "");
-if (this._appBim) { try { document.body.classList.add("programa-bim"); document.title = "OrçaPRO BIM"; } catch (eAb) {} }
+if (this._appBim) { try { document.body.classList.add("programa-bim"); document.title = "NativBIM"; } catch (eAb) {} }
 if (/[?&]demo=1/.test(location.search || "")) { return this._iniciarDemo(location.search || ""); }
 var _rvt = ((location.hash || "") + (location.search || "")).match(/[?&]t=([a-f0-9]{12,40})/);
 if (_rvt && /(^|[#&/])rv\b/i.test(location.hash || location.search || "")) { return this._abrirRVCloud(_rvt[1]); }
@@ -84225,7 +84226,7 @@ try { orcEmTeste = typeof TesteModulo !== "undefined" && TesteModulo.liberado &&
 if (!this._demo && !orcEmTeste && typeof Gestao !== "undefined" && Gestao.soModela && Gestao.soModela()) {
 var tmO = ""; try { tmO = typeof TesteModulo !== "undefined" && TesteModulo.bloqueado && TesteModulo.bloqueado("orcamento") ? "orcamento" : ""; } catch (eOb) {}
 if (tmO && typeof TesteModuloUI !== "undefined") { TesteModuloUI.oferta(tmO); return false; }
-UI.toast("Orçamentos faz parte do OrçaPRO. A sua licença é do OrçaPRO Modela (a modelagem BIM) — nada foi gravado.", "erro"); return false; }
+UI.toast("Orçamentos faz parte do OrçaPRO. A sua licença é só da modelagem (NativBIM por disciplina) — nada foi gravado.", "erro"); return false; }
 if (this._trialBloqueado()) {
 var sSus = (typeof Licenca !== "undefined") ? Licenca.status() : {};
 if (!this._avisouSalvar) {
@@ -89982,5 +89983,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=299a949a47"},{"src":"js/bim-pacote.js?v=0d221f056b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=ad0f146b89"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=3701a6b82d"},{"src":"js/bim-pacote.js?v=82aed78d4f","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=ad0f146b89"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

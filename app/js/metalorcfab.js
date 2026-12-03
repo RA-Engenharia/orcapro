@@ -284,7 +284,7 @@
     par.push({ g: "Perda", i: "Perda de material (%)", v: P.perdaPct == null ? "" : P.perdaPct }); par.push({ g: "BDI", i: "BDI / margem (%)", v: P.bdiPct == null ? "" : P.bdiPct });
     aba("Parâmetros", [["g", "Grupo", 24], ["i", "Item", 60], ["v", "Valor", 14, "#,##0.00##"]], par);
     var wl = wb.addWorksheet("Leia-me");
-    ["OrçaPRO Modela — Metálica: orçamento de fábrica por kg e hora.",
+    ["NativBIM — Metálica: orçamento de fábrica por kg e hora.",
      "Aço por kg (por família de perfil) × peso do modelo, com a perda da fábrica; mão de obra por posto = horas (produtividade × quantidade do modelo) × custo da hora; consumíveis = índice por tonelada (js/metalrelacaofab.js) × aço × preço unitário; BDI/margem sobre o custo.",
      "Todos os preços, horas, produtividades e o BDI vêm da tabela de parâmetros da fábrica. Nenhum valor foi inventado: o que está em branco sai 'pendente' e fica fora da soma (total PARCIAL).",
      "Metros de solda são ESTIMADOS (comprimento da peça soldada × lados). Fora deste orçamento: parafusos e chumbadores, tinta, galvanização, içamento e frete (ver o Orçamento da estrutura).",

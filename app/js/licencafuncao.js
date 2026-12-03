@@ -103,7 +103,7 @@
       var nome = NOMES[disc] || String(disc || ""), a = acao ? " para " + acao : "";
       if (e.motivo === "pausado") return "O teste de 1 hora de " + nome + " está pausado: conecte à internet para continuar" + a + ".";
       if (e.motivo === "vencido") return "O teste de 1 hora de " + nome + " terminou. O que você fez continua salvo e visível; compre o módulo" + a + ".";
-      return nome + " não está liberado nesta conta: contrate o módulo (OrçaPRO Modela)" + a + ".";
+      return nome + " não está liberado nesta conta: contrate o módulo (NativBIM)" + a + ".";
     },
     recusar: function (e, disc, acao) {
       var msg = this.mensagem(e, disc, acao), mostrou = false;

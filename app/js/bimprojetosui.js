@@ -555,7 +555,7 @@
           try { if (global.BimShell && global.BimShell.abrirDoc) global.BimShell.abrirDoc("3d"); } catch (e3) {}
           try { if (global.BIM && global.BIM.aplicarVista) global.BIM.aplicarVista({ camera: { pos: [24, 13, 36], alvo: [6, 1, 14], up: [0, 1, 0], fov: 45 } }, {}); } catch (eV) {}
           if (o.cliente && global.BimShell) {
-            /* ⚠ SEM o módulo Prancha Viva liberado (regra de 24/10/2026: a vitalícia e o plano BIM em dia recebem; o teste do módulo também) o
+            /* ⚠ SEM o módulo Prancha Viva liberado (regra de 24/10/2026: a vitalícia e o plano NativBIM em dia recebem; o teste do módulo também) o
                exemplo NÃO gera folha ligada ao 3D — antes o "Mostrar ao cliente" abria, calado, numa folha sem ligação com o modelo. Agora diz o
                que falta, por escrito, e fica no visor 3D comum, de frente para a casa (aberto logo acima). */
             var MPv = global.PranchaVivaModulo, gPv = MPv && MPv.guarda ? MPv.guarda("abrir") : { ok: false, motivo: "O módulo Prancha Viva não carregou." };
@@ -587,7 +587,7 @@
     _avisoSemPranchaViva: function (g) {
       var msg = "Para mostrar o projeto ao cliente com a Prancha Viva (a folha que abre o 3D no ponto tocado), o módulo Prancha Viva precisa estar liberado nesta licença — e ele não está. " +
         "Sem ele, as folhas do exemplo não ficam ligadas ao modelo, por isso não abri nenhuma folha: o exemplo ficou no visor 3D comum, de frente para a casa. " +
-        "Quem tem a licença vitalícia ou o plano BIM em dia recebe a Prancha Viva; o teste do módulo também libera.";
+        "Quem tem a licença vitalícia ou o plano NativBIM em dia recebe a Prancha Viva; o teste do módulo também libera.";
       var UI = global.UI, PVU = global.PranchaVivaUI;
       /* os recados de "abrindo…" e "projeto aberto" ainda estão no canto e tampavam o botão do quadro: saem antes (o aviso é o que importa agora) */
       try { var wT = global.document && global.document.getElementById("toasts"); if (wT) while (wT.firstChild) wT.removeChild(wT.firstChild); } catch (eT) {}
@@ -1346,7 +1346,7 @@
       /* o que está aberto SEM projeto (a obra do alto) pode virar projeto daqui */
       var comoProj = cenaCheia && !this._proj && g && g._bimSel;
       var h = '<div class="bp-cartao">' +
-        '<div class="bp-cab"><div class="bp-marca">' + ico("obra", 28) + '</div><div style="flex:1;min-width:0"><h2>OrçaPRO BIM</h2>' +
+        '<div class="bp-cab"><div class="bp-marca">' + ico("obra", 28) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
           '<p>Comece um projeto ou abra um que já existe. Nada abre sozinho: o modelo só entra na tela quando você escolher.</p></div>' +
           (comoProj ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + esc(obraNome(g._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
           (cenaCheia ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +

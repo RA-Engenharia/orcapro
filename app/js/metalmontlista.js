@@ -246,7 +246,7 @@
       R.soldas.forEach(function (s) { wsd.addRow([s.ligacao, s.cordao, s.n, s.comprimento]); });
     }
     var wl = wb.addWorksheet("Leia-me");
-    ["OrçaPRO Modela — Metálica: lista de montagem por marca (fábrica e obra).", R.rotuloSequencia, R.rotuloReserva,
+    ["NativBIM — Metálica: lista de montagem por marca (fábrica e obra).", R.rotuloSequencia, R.rotuloReserva,
      "Parafusos: comprimento = pega + arruela + porca + 3 fios, arredondado ao passo comercial (regra prática de montagem). Número de parafusos por ligação: valor de partida, a conferir.",
      "Modelagem e montagem — não é cálculo estrutural."].concat(R.avisos).forEach(function (t) { wl.addRow([t]); });
     wl.getColumn(1).width = 140;

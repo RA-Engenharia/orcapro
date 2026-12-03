@@ -663,7 +663,7 @@
       var info = this._lerExpDe(l.chave);
       return String(this._maiorTier((info && info.tier) || "", l.tierServidor || "")).toLowerCase();
     },
-    /* A licença deste aparelho é do OrçaPRO Modela SOZINHO? Então o app abre
+    /* A licença deste aparelho é do NativBIM SOZINHO? Então o app abre
        só o BIM com o modelador; os outros módulos aparecem trancados com
        "Faz parte do OrçaPRO". Vale também com a chave VENCIDA (o que muda aí
        é só salvar/exportar, pelo App._trialBloqueado) — senão o cliente do

@@ -21,7 +21,7 @@
   function avaliar() { var B = global.BIM; return B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null; }
   /* TRAVA POR LICENÇA NA FUNÇÃO (revisão 21/10/2026): a fita esconde o grupo quando a disciplina elétrica não está liberada
      (js/bimdisciplinas.js), mas o comando também é chamado por atalho e pelo "Corrigir" do auditor — a função confere sozinha. */
-  var TRANCADA = "Os pontos elétricos fazem parte do OrçaPRO Modela Elétrica & Dados: a disciplina não está liberada nesta conta.";
+  var TRANCADA = "Os pontos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
   function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
   function trancou(titulo) { if (liberada()) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
   function aplicar(lote) { var B = global.BIM; if (!liberada()) { status(TRANCADA); return false; } if (!B || !B.editarLote) { status("O editor 3D não está aberto."); return false; } return !!B.editarLote(lote); }

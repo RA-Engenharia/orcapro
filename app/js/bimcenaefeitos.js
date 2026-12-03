@@ -1,5 +1,5 @@
 /* =====================================================================
- * bimcenaefeitos.js — os EFEITOS do módulo "OrçaPRO Cena" (23/10/2026)
+ * bimcenaefeitos.js — os EFEITOS do módulo "NativBIM Cena" (23/10/2026)
  *
  * Quatro coisas que separam uma maquete de uma foto, ligáveis uma a uma e
  * com uma só entrada (`vivo.efeitos.definir(cfg)`):

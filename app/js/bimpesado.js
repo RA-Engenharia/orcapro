@@ -3,7 +3,7 @@
  *                (módulo ES, 25/10/2026 — docs/render-vivo/ENTREGA-PESADA.md)
  *
  * ⚠ POR QUE ISTO EXISTE. As texturas 2K (img/texturas2k/, 88 MB) e os céus
- *   HDRI (img/ceus/*.hdr, 76 MB) do OrçaPRO Cena entraram no pacote da 1.2.181
+ *   HDRI (img/ceus/*.hdr, 76 MB) do NativBIM Cena entraram no pacote da 1.2.181
  *   e o zip de atualização foi de 38 MB para 191 MB: o GitHub recusou o zip na
  *   landing e cada cliente baixaria 5× mais a cada versão, por arquivos que não
  *   mudam e que só a Cena em Alta/Ultra usa. Agora os pacotes não os levam

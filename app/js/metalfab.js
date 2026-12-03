@@ -264,7 +264,7 @@
     info = info || {};
     var L = [], marca = info.marca || p.marcaAtual || ("ID" + p.id), qtd = Math.max(1, Math.round(num(info.qtd, 1)));
     L.push("ST");
-    L.push("** " + marca + ".nc1 — OrçaPRO Modela (DSTV NC1, 7ª ed. jul/1998)".replace(/[^\x20-\x7e]/g, function (c) { return { "ç": "c", "Ç": "C", "—": "-", "ª": "a" }[c] || "?"; }));
+    L.push("** " + marca + ".nc1 — NativBIM (DSTV NC1, 7ª ed. jul/1998)".replace(/[^\x20-\x7e]/g, function (c) { return { "ç": "c", "Ç": "C", "—": "-", "ª": "a" }[c] || "?"; }));
     L.push(lin(info.pedido || "1")); L.push(lin(info.desenho || marca)); L.push(lin(info.fase || "1")); L.push(lin(marca));
     L.push(lin(ascii(p.aco || "")));
     L.push(lin(qtd));
@@ -581,7 +581,7 @@
       { aco: "TOTAL", pecas: L.chapas.reduce(function (s, c) { return s + c.pecas; }, 0), area: r3(L.chapas.reduce(function (s, c) { return s + c.area; }, 0)), peso: r2(L.chapas.reduce(function (s, c) { return s + c.peso; }, 0)) });
     aba("Resumo", [["material", "Material", 50], ["pecas", "Peças", 8, "0"], ["peso", "Peso (kg)", 14, "#,##0.00"], ["pintura", "Pintura (m²)", 14, "#,##0.000"]], L.resumo, { material: "TOTAL (" + br(L.totais.kN) + " kN)", pecas: L.totais.pecas, peso: L.totais.peso, pintura: L.totais.pintura });
     var ws = wb.addWorksheet("Leia-me");
-    ["OrçaPRO Modela — Metálica & Mecânica: listas de fabricação.", "Modelagem, detalhamento e fabricação — NÃO é cálculo estrutural: perfis, parafusos e chapas de partida devem ser conferidos pelo projeto estrutural.",
+    ["NativBIM — Metálica & Mecânica: listas de fabricação.", "Modelagem, detalhamento e fabricação — NÃO é cálculo estrutural: perfis, parafusos e chapas de partida devem ser conferidos pelo projeto estrutural.",
      "Peso das peças = geometria modelada × 7 850 kg/m³ (furos descontados). Parafusos: massa estimada pela geometria.",
      "Distâncias de furo conferidas pela ABNT NBR 8800:2008 (6.3.9 a 6.3.12); valores marcados \"de partida\" estão na tela \"De onde vem cada número\"."].forEach(function (t) { ws.addRow([t]); });
     ws.getColumn(1).width = 140;
@@ -645,7 +645,7 @@
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H + '" font-family="Arial, Helvetica, sans-serif">' +
       '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fff"/>' + corpo.join("") +
       '<text x="4" y="' + (H - 6) + '" font-size="3.4" font-weight="bold" fill="#111">' + esc(titulo) + '</text>' +
-      '<text x="4" y="' + (H - 2) + '" font-size="2.4" fill="#555">Escala 1:' + e + ' · medidas em mm a partir da origem (canto inferior esquerdo) · OrçaPRO Modela — detalhamento, não é cálculo estrutural</text></svg>';
+      '<text x="4" y="' + (H - 2) + '" font-size="2.4" fill="#555">Escala 1:' + e + ' · medidas em mm a partir da origem (canto inferior esquerdo) · NativBIM — detalhamento, não é cálculo estrutural</text></svg>';
     return { svg: svg, w: W, h: H, escala: e, titulo: titulo, tabela: tab };
   }
   function desenhoConjunto(estado, conj, n) {

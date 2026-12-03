@@ -126,7 +126,7 @@
   function _plus() {
     if (typeof Licenca === "undefined" || !Licenca.status) return false;
     var s = Licenca.status() || {};
-    /* "modela" (o OrçaPRO Modela sozinho) é outro produto, não "acima do base" — o servidor recusa igual */
+    /* "modela" (o NativBIM sozinho) é outro produto, não "acima do base" — o servidor recusa igual */
     return !!s.ativo && !s.trial && s.tier !== "base" && s.tier !== "modela";
   }
   function _quem() {

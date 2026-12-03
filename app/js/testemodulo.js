@@ -75,7 +75,7 @@
       oque: "Abrir e compatibilizar IFC, conferir interferências e gerar o orçamento do modelo." }
   ];
   DISC.forEach(function (d) {
-    MODULOS.push({ id: "modela:" + d, nome: "Modela · " + NOME_DISC[d], area: "bim", tipo: "disciplina", disciplina: d,
+    MODULOS.push({ id: "modela:" + d, nome: "NativBIM · " + NOME_DISC[d], area: "bim", tipo: "disciplina", disciplina: d,
       oque: "A modelagem da disciplina " + NOME_DISC[d] + " no BIM: as ferramentas da fita, as pranchas e os documentos dela." });
   });
   MODULOS.push({ id: "blocok", nome: "Blocok — paredes prontas", area: "bim", tipo: "extra", extra: "blocok",

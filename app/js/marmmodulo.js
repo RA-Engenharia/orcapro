@@ -62,7 +62,7 @@
       if (s && s.demo) mot = "demo";
       else if (s && s.vitalicia) mot = "vitalicia";
       else if (s && s.tudo) mot = "interno";
-      else if (!comprado && s && s.porTier && s.porTier[ID]) mot = "bim";   /* o plano BIM em dia inclui todos os módulos (24/10/2026) */
+      else if (!comprado && s && s.porTier && s.porTier[ID]) mot = "bim";   /* o plano NativBIM em dia inclui todos os módulos (24/10/2026) */
       else if (!comprado && s && s.teste && s.teste.ativo) mot = "teste";
       else if (!comprado && s && s.teste1h && s.teste1h[ID]) mot = "teste-1h";
       return { liberado: true, motivo: mot, teste: s ? s.teste : null };

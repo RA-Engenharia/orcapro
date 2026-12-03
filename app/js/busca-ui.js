@@ -20,7 +20,7 @@
       if (!logado) return f;
       var eid = Auth.empresaId();
       var podeGestao = (typeof Gestao !== "undefined" && Gestao.podeGestao) ? Gestao.podeGestao() : false;
-      /* licença só do OrçaPRO Modela: a busca oferece o BIM e a Ajuda (o resto é trancado) */
+      /* licença só do NativBIM: a busca oferece o BIM e a Ajuda (o resto é trancado) */
       var soModela = !!(typeof Gestao !== "undefined" && Gestao.soModela && Gestao.soModela());
 
       // ações rápidas (primeiro no ranking por tipo)

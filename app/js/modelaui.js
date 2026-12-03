@@ -1,8 +1,8 @@
 /* =====================================================================
- * modelaui.js — a tela do OrçaPRO Modela (fiação fina sobre js/modela.js).
+ * modelaui.js — a tela do NativBIM (fiação fina sobre js/modela.js).
  *
- *  - o SELO na barra de título do BIM: "Modela · teste: 5 dias",
- *    "Modela · Hidráulica", "Modela · teste encerrado"… Clique abre o aviso.
+ *  - o SELO na barra de título do BIM: "NativBIM · teste: 5 dias",
+ *    "NativBIM · Hidráulica", "NativBIM · teste encerrado"… Clique abre o aviso.
  *  - o AVISO (modal): teste terminado / disciplina não contratada, a lista
  *    das disciplinas com o que está liberado e o botão Comprar, que leva à
  *    página da loja (/modelagem?plano=…).
@@ -24,37 +24,38 @@
     /* o texto do selo para um status (puro) */
     rotulo: function (s) {
       if (!s) return "";
-      if (s.motivo === "demo") return "Modela · demonstração";
-      if (s.motivo === "vitalicia") return "Modela · completo";
-      if (s.motivo === "teste") return "Modela · teste: " + dias(Math.max(1, s.teste.dias));
-      if (s.motivo === "teste-disponivel") return "Modela · teste de 7 dias";
+      if (s.motivo === "demo") return "NativBIM · demonstração";
+      if (s.motivo === "vitalicia") return "NativBIM · Modelagem";
+      if (s.motivo === "bim" || s.motivo === "interno") return "NativBIM";   /* plano NativBIM em dia / licença interna: antes caía em "teste encerrado" */
+      if (s.motivo === "teste") return "NativBIM · teste: " + dias(Math.max(1, s.teste.dias));
+      if (s.motivo === "teste-disponivel") return "NativBIM · teste de 7 dias";
       /* teste de 1 hora por disciplina (js/testemodulo.js): os minutos de cada uma estão no selo do teste */
-      if (s.motivo === "teste-1h") return "Modela · teste de 1 hora";
+      if (s.motivo === "teste-1h") return "NativBIM · teste de 1 hora";
       if (s.motivo === "compra") {
-        if (s.completo) return "Modela · completo";
-        if (s.disciplinas.length <= 2) return "Modela · " + s.disciplinas.map(nome).join(" + ");
-        return "Modela · " + s.disciplinas.length + " disciplinas";
+        if (s.completo) return "NativBIM · Modelagem";
+        if (s.disciplinas.length <= 2) return "NativBIM · " + s.disciplinas.map(nome).join(" + ");
+        return "NativBIM · " + s.disciplinas.length + " disciplinas";
       }
-      if (s.motivo === "revalidar") return "Modela · conecte à internet";
-      return "Modela · teste encerrado";
+      if (s.motivo === "revalidar") return "NativBIM · conecte à internet";
+      return "NativBIM · teste encerrado";
     },
 
     /* o conteúdo do aviso (puro): { titulo, html, comprar: url|"" } */
     aviso: function (s, disc, url) {
-      var m = M(), linhas = [], t = "OrçaPRO Modela", abre;
+      var m = M(), linhas = [], t = "NativBIM", abre;
       disc = disc ? String(disc).toLowerCase() : "";
       if (disc && s.disciplinas.indexOf(disc) < 0) {
-        abre = "A disciplina <b>" + esc(nome(disc)) + "</b> não está no seu OrçaPRO Modela.";
+        abre = "A disciplina <b>" + esc(nome(disc)) + "</b> não está no seu NativBIM.";
       } else if (s.motivo === "teste") {
-        abre = "Você está no teste do OrçaPRO Modela completo: faltam <b>" + dias(Math.max(1, s.teste.dias)) +
+        abre = "Você está no teste do NativBIM Modelagem: faltam <b>" + dias(Math.max(1, s.teste.dias)) +
           "</b> (até " + esc(data(s.teste.fim)) + "). Depois do teste ficam liberadas só as disciplinas contratadas.";
       } else if (s.motivo === "revalidar") {
-        abre = "O OrçaPRO Modela precisa confirmar a sua contratação com o servidor. Conecte à internet e abra o BIM de novo.";
+        abre = "O NativBIM precisa confirmar a sua contratação com o servidor. Conecte à internet e abra o BIM de novo.";
       } else if (!s.liberado) {
-        abre = "Seu teste do OrçaPRO Modela terminou. A modelagem (paredes, lajes, famílias, instalações, pranchas e render) " +
-          "é contratada por disciplina ou no pacote completo.";
+        abre = "Seu teste do NativBIM terminou. A modelagem (paredes, lajes, famílias, instalações, pranchas e render) " +
+          "é contratada por disciplina ou no pacote NativBIM Modelagem.";
       } else {
-        abre = "A modelagem (paredes, lajes, famílias, instalações, pranchas e render) é contratada por disciplina ou no pacote completo.";
+        abre = "A modelagem (paredes, lajes, famílias, instalações, pranchas e render) é contratada por disciplina ou no pacote NativBIM Modelagem.";
       }
       linhas.push("<p>" + abre + "</p>");
       var li = (m ? m.DISCIPLINAS : []).map(function (d) {
@@ -105,7 +106,7 @@
       function pintar() {
         var s = m.status();
         b.textContent = self.rotulo(s);
-        b.title = "OrçaPRO Modela — ver as disciplinas liberadas";
+        b.title = "NativBIM — ver as disciplinas liberadas";
         b.setAttribute("data-modela", s.motivo);
       }
       b.onclick = function () { self.abrirAviso(); };

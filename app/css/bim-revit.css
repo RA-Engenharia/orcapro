@@ -553,7 +553,7 @@
 /* PRANCHAS à vista (09/10/2026): o nome sempre escrito — o dono não achava onde ficam as pranchas */
 .rv-qat .rv-tacao.rv-qat-pranchas { margin-left: 8px; }
 @media (max-width: 1560px) { .rv-qat .rv-tacao.rv-qat-pranchas .rv-tacao-rot { display: inline; } .rv-qat .rv-tacao.rv-qat-pranchas { padding: 0 8px; } }
-/* ORÇAPRO CENA à vista (23/10/2026), ao lado de Pranchas */
+/* NATIVBIM CENA à vista (23/10/2026), ao lado de Pranchas */
 .rv-qat .rv-tacao.rv-qat-cena { margin-left: 4px; }
 @media (max-width: 1560px) { .rv-qat .rv-tacao.rv-qat-cena .rv-tacao-rot { display: inline; } .rv-qat .rv-tacao.rv-qat-cena { padding: 0 8px; } }
 

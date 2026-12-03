@@ -150,7 +150,7 @@
          backup nem telemetria (todas as guardas `!this._janela` abaixo) */
       if (!rotaJan && typeof Janelas !== "undefined" && Janelas.lerRotaBim && !/[?&]demo=1/.test(location.search || "")) rotaJan = Janelas.lerRotaBim(location.hash || "");
       if (rotaJan) { this._janela = rotaJan; try { document.body.classList.add(rotaJan.tipo === "bim3d" ? "modo-bim3d" : "modo-janela"); } catch (eMj) {} }
-      /* O PROGRAMA ORÇAPRO BIM (?app=bim, 14/11/2026). O atalho "OrçaPRO BIM"
+      /* O PROGRAMA NATIVBIM (?app=bim, 14/11/2026). O atalho "NativBIM"
          (OrcaPRO-BIM.vbs) abre o sistema numa janela própria do navegador, em
          outro processo, direto no BIM em tela inteira. Motivo: com o sistema
          inteiro e o 3D na mesma aba, um disputava a memória e o processador do
@@ -159,7 +159,7 @@
          republica portais: duas janelas aplicando o mesmo update ao mesmo
          tempo é risco, e isso é trabalho da janela principal. */
       this._appBim = !rotaJan && !/[?&]demo=1/.test(location.search || "") && /[?&]app=bim(&|$)/.test(location.search || "");
-      if (this._appBim) { try { document.body.classList.add("programa-bim"); document.title = "OrçaPRO BIM"; } catch (eAb) {} }
+      if (this._appBim) { try { document.body.classList.add("programa-bim"); document.title = "NativBIM"; } catch (eAb) {} }
 
       // MODO DEMO (?demo=1) — orçamento genérico para vitrine/teste na página de vendas
       if (/[?&]demo=1/.test(location.search || "")) { return this._iniciarDemo(location.search || ""); }
@@ -989,7 +989,7 @@
         setTimeout(function () {
           try {
             if (selfT.tela === "login" || !Auth.usuario()) return;
-            /* o programa OrçaPRO BIM (?app=bim) não tem o menu que o tour apresenta: o cartão ficava por cima do BIM */
+            /* o programa NativBIM (?app=bim) não tem o menu que o tour apresenta: o cartão ficava por cima do BIM */
             if (selfT._appBim) return;
             /* com a tela "O que você quer conhecer?" por abrir, o tour espera: ele começa DEPOIS da escolha (js/orcguiaui.js, _depois) */
             if (typeof OrcGuiaUI !== "undefined" && OrcGuiaUI.interessePendente(selfT)) return;
@@ -1000,7 +1000,7 @@
       var podeGestao = typeof Gestao !== "undefined" && (this._demo || Gestao.podeGestao()); // demo: vitrine explora a Gestão com dados fake
       // Tela inicial = Painel de Gestão (visão executiva). Vitrine/demo continua no editor
       // de orçamento; sem Gestão (plano base) cai em Orçamentos como sempre.
-      /* LICENÇA SÓ DO ORÇAPRO MODELA (tier "modela", js/licenca.js soModela):
+      /* LICENÇA SÓ DO NATIVBIM (tier "modela", js/licenca.js soModela):
          a casa é o BIM; os outros módulos aparecem trancados ("Faz parte do
          OrçaPRO", Gestao.renderTrancadoModela). ⚠ NÃO pode cair no ramo do
          "sem Plus → só Orçamento" logo abaixo: abriria o orçamento para quem
@@ -2277,7 +2277,7 @@
     /* Destino seguro quando a view pedida não existe: Painel (se a Gestão está
      * liberada e permitida ao usuário), senão a lista de Orçamentos. */
     viewPadrao: function () {
-      /* licença só do OrçaPRO Modela: a casa é o BIM */
+      /* licença só do NativBIM: a casa é o BIM */
       if (!this._demo && typeof Gestao !== "undefined" && Gestao.soModela && Gestao.soModela()) return "bim";
       /* a COMPRADA: o destino padrão não pode cair num módulo em teste (gastaria o relógio — js/testemodulo.js) */
       var podeG = typeof Gestao !== "undefined" && (this._demo || (Gestao.podeGestaoComprada ? Gestao.podeGestaoComprada() : Gestao.podeGestao()));
@@ -18601,7 +18601,7 @@
          dentro da proposta aprovada. Nenhum caminho deve trazê-lo até aqui —
          esta é a última porta, e ela recusa dizendo o que aconteceu. */
       if (this.orcAtual._planoDaObra) { UI.toast("Isto é o plano de execução da obra, não o orçamento — nada foi gravado no orçamento. Recarregue a tela.", "erro"); return false; }
-      /* licença só do OrçaPRO Modela: o orçamento é do OrçaPRO. A tela já vem
+      /* licença só do NativBIM: o orçamento é do OrçaPRO. A tela já vem
          trancada (App.render); esta é a porta de gravação, para nenhum caminho
          lateral (atalho, modal, BIM) gravar orçamento por baixo. */
       /* (21/10/2026) o teste de 1 hora do Orçamento (js/testemodulo.js) abre esta porta enquanto há minutos */
@@ -18610,7 +18610,7 @@
       if (!this._demo && !orcEmTeste && typeof Gestao !== "undefined" && Gestao.soModela && Gestao.soModela()) {
         var tmO = ""; try { tmO = typeof TesteModulo !== "undefined" && TesteModulo.bloqueado && TesteModulo.bloqueado("orcamento") ? "orcamento" : ""; } catch (eOb) {}
         if (tmO && typeof TesteModuloUI !== "undefined") { TesteModuloUI.oferta(tmO); return false; }
-        UI.toast("Orçamentos faz parte do OrçaPRO. A sua licença é do OrçaPRO Modela (a modelagem BIM) — nada foi gravado.", "erro"); return false; }
+        UI.toast("Orçamentos faz parte do OrçaPRO. A sua licença é só da modelagem (NativBIM por disciplina) — nada foi gravado.", "erro"); return false; }
       if (this._trialBloqueado()) {
         /* ⚠ quem está SUSPENSO não está em "modo demonstração": esse texto
            mandaria um cliente pagante ativar uma licença que ele já tem */

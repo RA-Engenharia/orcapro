@@ -62,7 +62,7 @@
 
     /* a aba ao lado do {3D} (a mesma casca das vistas que o render físico usa) */
     _aba: function () {
-      var G = global.Gestao, id = "render-vivo", tela = null, nomeAba = this._nomeAba || "Render ao vivo";   /* [Cena] "OrçaPRO Cena" */
+      var G = global.Gestao, id = "render-vivo", tela = null, nomeAba = this._nomeAba || "Render ao vivo";   /* [Cena] "NativBIM Cena" */
       if (G && G._bimVxCriarTela && G._bimVxEst && G._bimVxAtivar) {
         var est = G._bimVxEst(), ja = est.lista.filter(function (x) { return x.id === id; })[0];
         tela = ja ? document.querySelector('.bim-tela[data-vista="' + id + '"]') || null : null;
@@ -97,7 +97,7 @@
           '<span data-rv="estado" style="margin-left:auto;background:rgba(10,12,16,.72);border-radius:8px;padding:4px 10px;font-variant-numeric:tabular-nums"></span>' +
         "</div>" +
         '<div data-rv="dica" style="position:absolute;left:10px;bottom:10px;z-index:4;font-size:11.5px;color:#cfd4dc;background:rgba(10,12,16,.6);border-radius:8px;padding:4px 10px">Arraste para girar · botão direito para mover · roda para aproximar · Caminhar: W A S D</div>';
-      /* [Cena] no módulo OrçaPRO Cena a barra é da Cena (js/bimcenaui.js): esta fica escondida, sem sair do lugar (o código abaixo a usa) */
+      /* [Cena] no módulo NativBIM Cena a barra é da Cena (js/bimcenaui.js): esta fica escondida, sem sair do lugar (o código abaixo a usa) */
       if (this.modoCena) { var bb = tela.querySelector('[data-rv="barra"]'), dd = tela.querySelector('[data-rv="dica"]'); if (bb) bb.style.display = "none"; if (dd) dd.style.display = "none"; }
       this._tela = tela;
       return tela;

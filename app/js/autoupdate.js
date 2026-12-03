@@ -161,7 +161,7 @@
    * o servidor local se reiniciava com o código novo (o /__update/apply
    * derruba o Node 0,8 s depois de responder). A recarga caía sem servidor e
    * sem cache: a página de "O OrçaPRO está reiniciando" do sw.js se recarrega
-   * a cada 3 s; a outra janela (o OrçaPRO BIM abre em janela própria) fazia o
+   * a cada 3 s; a outra janela (o NativBIM abre em janela própria) fazia o
    * mesmo pelo 409; e o service worker novo, instalado no meio disso, guardava
    * o que conseguia — `c.add(...).catch()` engolia o que falhou. Resultado:
    * várias recargas seguidas e um cache sem o js/pacotes/bim.js ("Faltou

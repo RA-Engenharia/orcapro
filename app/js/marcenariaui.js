@@ -1,5 +1,5 @@
 /* =====================================================================
- * marcenariaui.js — a TELA da CARPINTARIA & MARCENARIA (OrçaPRO Modela)
+ * marcenariaui.js — a TELA da CARPINTARIA & MARCENARIA (NativBIM)
  *
  * Fiação fina: o motor é o js/marcenaria.js (módulos, explosão, plano de
  * corte, carpintaria) e os arquivos saem do js/marcenariasaida.js. Aqui:

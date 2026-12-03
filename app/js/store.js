@@ -1591,7 +1591,7 @@
       crono_selo: "Linhas de base seladas", crono_alt: "Histórico de alterações do cronograma",
       /* as maiores listas, para a Saúde do armazenamento (10/10/2026) */
       bim_vistas: "Pontos de vista do BIM", composicoes_proprias: "Composições próprias", prop_modelos: "Modelos de proposta",
-      bim_pranchas: "Pranchas do projeto", bim_cenas: "Cenas do OrçaPRO Cena", cotacoes: "Cotações", centrocusto: "Centros de custo", fiscal: "Notas fiscais",
+      bim_pranchas: "Pranchas do projeto", bim_cenas: "Cenas do NativBIM Cena", cotacoes: "Cotações", centrocusto: "Centros de custo", fiscal: "Notas fiscais",
       obra_docs: "Documentos da obra", familias: "Famílias", bim_icamento: "Plano de içamento", fs_lancamentos: "Folha semanal",
       batidas: "Ponto (batidas)", estoque_mov: "Movimento do almoxarifado", templates: "Modelos", _syncmarcas: "marcas da sincronização" },
     nomeEntidade: function (entidade) {

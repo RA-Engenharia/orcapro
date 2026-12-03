@@ -1,9 +1,9 @@
 /* =====================================================================
  * modela.js — o direito ao OrçaPRO MODELA (o modelador BIM vendido à parte).
  *
- * O plano BIM continua sendo compatibilização + orçamento sobre IFC. A
+ * O plano NativBIM continua sendo compatibilização + orçamento sobre IFC. A
  * MODELAGEM (paredes, lajes, famílias, instalações, pranchas, render…) é o
- * produto "OrçaPRO Modela", vendido por DISCIPLINA e em pacote.
+ * produto "NativBIM", vendido por DISCIPLINA e em pacote.
  *
  * REGRAS DO DONO (Rogério, 09/10/2026), nesta ordem:
  *   1. ?demo=1 (vitrine)                  → tudo liberado.
@@ -15,7 +15,7 @@
  *      igual pelo servidor (`tudo: true`). Ninguém oferece compra a ela.
  *      ⚠ A LICENÇA DE EQUIPE de titular vitalício (exp 0 também) NÃO tem
  *      `tudo`: só o Modela completo, como antes de 23/10/2026 (`equipe`).
- *   2b. (24/10/2026) plano BIM em dia      → TODAS as disciplinas e TODOS os módulos (`porTier`/`tierTudo`, motivo "bim");
+ *   2b. (24/10/2026) plano NativBIM em dia      → TODAS as disciplinas e TODOS os módulos (`porTier`/`tierTudo`, motivo "bim");
  *      vencido ou suspenso por parcela vencida, não. NÃO é o `tudo` da vitalícia (a EQUIPE de titular BIM recebe pelo tier).
  *   3. disciplina comprada e no prazo     → só ela (todas = completo).
  *   4. TESTE de 7 dias do Modela completo, contado do 1º uso do modelador e
@@ -64,7 +64,7 @@
   /* PRANCHA VIVA (21/10/2026): a prancha ligada ao 3D (js/pranchavivamodulo.js) — a mesma regra do Blocok e da Marmoraria. */
   var EXTRAS = [{ id: "blocok", nome: "Blocok — paredes prontas" }, { id: "marmoraria", nome: "Marmoraria — bancadas, executivo e orçamento" }, { id: "pranchaviva", nome: "Prancha Viva — a prancha que abre o 3D no ponto tocado" }];
   var IDS_EXTRAS = EXTRAS.map(function (d) { return d.id; });
-  /* O QUE O TIER DA LICENÇA JÁ INCLUI (decisão do Rogério, 24/10/2026): o plano BIM EM DIA recebe TODAS as disciplinas do Modela e
+  /* O QUE O TIER DA LICENÇA JÁ INCLUI (decisão do Rogério, 24/10/2026): o plano NativBIM EM DIA recebe TODAS as disciplinas do Modela e
      TODOS os módulos à parte (Prancha Viva, Marmoraria, Blocok… e os que vierem) — "*" = IDS + IDS_EXTRAS, e `tierTudo` libera até o
      módulo que esta lista ainda não conhece. Não é compra: não é o `tudo` da vitalícia (a licença de EQUIPE de titular BIM recebe
      pelo tier, sem o `tudo`). Licença vencida ou SUSPENSA por parcela vencida não ganha; o que foi COMPRADO avulso não é afetado.
@@ -178,7 +178,7 @@
       if (demo) return tudo("demo");
       if (vitalicia) return tudo("vitalicia");
       if (tudoLic) return tudo("interno");
-      if (tierTudo) return tudo("bim");   /* plano BIM em dia (24/10/2026): todas as disciplinas e todos os módulos */
+      if (tierTudo) return tudo("bim");   /* plano NativBIM em dia (24/10/2026): todas as disciplinas e todos os módulos */
       if (lista.length === IDS.length) return tudo("compra");
       if (teste.ativo) return tudo("teste");
       if (teste.disponivel) return tudo("teste-disponivel");
@@ -225,7 +225,7 @@
       var L = this._lic(); if (!L) return false;
       try { var st = L.status(); return !!(st && st.tipoLicenca === "equipe"); } catch (e) { return false; }
     },
-    /* a licença VERIFICADA deste aparelho é do plano BIM, em dia (ativa, fora do trial, não vencida)? Vale offline. */
+    /* a licença VERIFICADA deste aparelho é do plano NativBIM, em dia (ativa, fora do trial, não vencida)? Vale offline. */
     _bimLocal: function () {
       var L = this._lic(); if (!L) return false;
       try {
@@ -290,7 +290,7 @@
        inteira mostraria comando de disciplina não contratada. */
     tem: function (id) {
       var s = this.status(), k = String(id || "").toLowerCase();
-      if (s.tudo || s.tierTudo) return true;   // vitalícia/interna e plano BIM em dia = tudo, inclusive o módulo que ainda não existe nesta lista
+      if (s.tudo || s.tierTudo) return true;   // vitalícia/interna e plano NativBIM em dia = tudo, inclusive o módulo que ainda não existe nesta lista
       if (IDS_EXTRAS.indexOf(k) >= 0) return !!(s.extras && s.extras[k]);   // módulo à parte: não precisa do Modela liberado
       if (!s.liberado) return false;
       if (k === "completo") return IDS.every(function (d) { return s.disciplinas.indexOf(d) >= 0; });

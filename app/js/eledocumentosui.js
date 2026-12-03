@@ -22,7 +22,7 @@
   function hoje() { var d = new Date(); return dois(d.getDate()) + "/" + dois(d.getMonth() + 1) + "/" + d.getFullYear(); }
   var CHAVE_CRIT = "raerp:bim:eletrica-circuitos-criterios";   /* os mesmos critérios da tela "Critérios dos circuitos" (só leitura aqui) */
   var MODULO = "modela:eletrica";
-  var TRANCADA = "Os documentos elétricos fazem parte do OrçaPRO Modela Elétrica & Dados: a disciplina não está liberada nesta conta.";
+  var TRANCADA = "Os documentos elétricos fazem parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
   var U = { ultimo: null, ocupado: false };
 
   function estado() { var B = global.BIM, E = global.BimEdit; if (!B || !B.editarOps || !E) return null; try { return E.aplicar(B.editarOps()); } catch (e) { return null; } }
