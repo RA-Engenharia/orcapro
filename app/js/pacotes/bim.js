@@ -251428,17 +251428,23 @@ var livre = v.modo === "livre";
 var gm = temFase && !cmp && !livre ? BF.graficosModelo(st, self.fase(st), v.filtro, self.deps()) : null;
 var porId = {};
 if (temOpc) ["caixas", "coberturas", "familias", "volumes", "forros"].forEach(function (k) { arr(st[k]).forEach(function (x) { if (x && x.id != null) porId[String(x.id)] = x; }); });
-var n = { ocultas: 0, meioTom: 0, tracejadas: 0, realcadas: 0 };
+var n = { ocultas: 0, meioTom: 0, tracejadas: 0, realcadas: 0, mudou: 0 };
+var ocultaPor = api.oculta || function () { return false; };
 try { if (mo.grupo.parent) mo.grupo.parent.updateMatrixWorld(true); } catch (eU) {}
 mo.grupo.children.forEach(function (m) {
 if (!m.isMesh) return;
 if (m.userData._p10orig) { m.material = m.userData._p10orig; delete m.userData._p10orig; }
-if (m.userData._p10oculta) { if (m.userData._selOc !== 1 || (self._forc && global.BimModeloVista && global.BimModeloVista._semTemp > 0)) m.visible = true; delete m.userData._p10oculta; }
+var u = m.userData, eraOculta = !!u._p10oculta, base = u._p10base;
+if (eraOculta) {
+delete u._p10oculta; delete u._p10base;
+if ((base !== false || m.visible !== false) && !ocultaPor(m) && (u._selOc !== 1 || (self._forc && global.BimModeloVista && global.BimModeloVista._semTemp > 0))) m.visible = true;
+}
 delete m.userData._fase; delete m.userData._p10lado;
 var id = String(m.userData.expressID), g = gm ? (gm.porId[id] || (her[id] ? AP.daMae(gm.porId, her, id) : null)) : null;
 var visOpc = !temOpc || !porId[id] || BO.visivel(porId[id], st, v.escolha);
 var ld = lad ? lad.porId[id] : null;
-if (!visOpc || (g && !g.visivel) || (ld && !ld.a && !ld.d)) { if (m.visible !== false || m.userData._selOc === 1) { m.visible = false; m.userData._p10oculta = true; } n.ocultas++; return; }
+if (!visOpc || (g && !g.visivel) || (ld && !ld.a && !ld.d)) { u._p10oculta = true; u._p10base = m.visible !== false || (eraOculta ? base !== false : (u._selOc === 1 || ocultaPor(m))); m.visible = false; n.ocultas++; if (!eraOculta) n.mudou++; return; }
+if (eraOculta) n.mudou++;
 if (ld) { m.userData._p10lado = ld; return; }
 if (g && realce && g.visivel) {
 if (g.status === "demolido") g = { visivel: true, status: g.status, meioTom: false, linha: "tracejada-obra", opacidade: 0.6, tinta: "demolir" };
@@ -251466,7 +251472,7 @@ try { r = aplicar(st, mo); } catch (e) { r = null; }
 try { if (global.BimApresentacaoUI && global.BimApresentacaoUI.aoRebuild) global.BimApresentacaoUI.aoRebuild(); } catch (e2) {}
 return r;
 },
-refazer: function () { return ult.mo ? ctl.aposRebuild(ult.st, ult.mo) : null; },
+refazer: function () { var r = ult.mo ? ctl.aposRebuild(ult.st, ult.mo) : null; if (r && r.mudou && api.refoco) { try { api.refoco(); } catch (eF) {} } return r; },
 soGraficos: function () { try { return ult.mo ? aplicar(ult.st, ult.mo) : null; } catch (e) { return null; } },
 info: function () { return self._ult3d || null; },
 grupo: grp

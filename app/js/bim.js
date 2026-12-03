@@ -1778,7 +1778,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var voltaVg = vgSuspender();
     if (!FOCO || !FOCO.on) return voltaVg;
     var acesas = [], gh = FOCO.gh, gv = gh ? gh.grupo.visible : null;
-    todasMalhas(function (m) { if (focoFundo(m) && m.visible === false && !(m.userData._p10oculta && m.userData._selOc === 1)) { m.visible = true; acesas.push(m); } });
+    todasMalhas(function (m) { if (focoFundo(m) && m.visible === false && !m.userData._p10oculta) {   /* a escondida pela FASE/opção não acende na folha, em nenhuma ordem de filtro e disciplina (03/12/2026) */ m.visible = true; acesas.push(m); } });
     if (gh) gh.grupo.visible = false;
     S._focoSuspenso = (S._focoSuspenso || 0) + 1;
     return function () {
@@ -1814,14 +1814,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* ⚠ O REALCE DA SELEÇÃO É SÓ DA TELA (02/12/2026, rodada 3 do Hidro, revisão 2, N8): o azul translúcido da peça de instalação selecionada (selInstGrp), o material da peça selecionada e o
      contorno verde saíam na FOTO da prancha — e o Isolar sistema seleciona o sistema inteiro, então a folha de água saía com o esgoto azul por cima. Some durante a foto e volta no fim. */
   S._selFotoMutante = false;   /* CONTROLE NEGATIVO da e2e (tools/e2e-hid-isolar-folha.js) */
+  function precisaoDaTela() { return scene.children.filter(function (g) { return /^precisao-(selecao|aux|adquiridos)$/.test(g.name || '') && g.children.length > 0; }); }
   function selSuspender() {
     if (S._selFotoMutante) return function () {};
     var gv = selInstGrp.visible, m = S.selected || null, mt = m ? m.material : null, ln = _selLn, lv = ln ? ln.visible : true;
-    var gp = null, vp = true; for (var ig = 0; ig < scene.children.length && !gp; ig++) if (scene.children[ig].name === 'precisao-selecao') gp = scene.children[ig];   /* o contorno do desenho de precisão (louça, parede): js/bimprecisaoui.js selGrp */
-    selInstGrp.visible = false; if (ln) ln.visible = false; if (gp) { vp = gp.visible; gp.visible = false; }
+    /* o desenho de precisão (js/bimprecisaoui.js): o contorno da seleção (selGrp), as cotas temporárias e a prévia (grp, "precisao-aux") e os pontos adquiridos são só da tela — com UMA louça
+       selecionada a linha azul da cota temporária saía na foto (03/12/2026) */
+    var gp = precisaoDaTela().map(function (g) { var v0 = g.visible; g.visible = false; return [g, v0]; });
+    selInstGrp.visible = false; if (ln) ln.visible = false;
     if (m && S.prevMat) m.material = S.prevMat;
     return function () {
-      selInstGrp.visible = gv; if (ln && _selLn === ln) ln.visible = lv; if (gp) gp.visible = vp;
+      selInstGrp.visible = gv; if (ln && _selLn === ln) ln.visible = lv; gp.forEach(function (x) { x[0].visible = x[1]; });
       if (m && S.selected === m && S.prevMat) m.material = mt;
     };
   }
@@ -1830,7 +1833,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._semTemporario3d = function (fn) {
     var temTemp = false, voltaSo = null, mt = null;
     try { var SI1 = window.BimSelInst; temTemp = !!((SI1 && SI1.ocultos && SI1.ocultos().length) || CTX3.on); } catch (_) { temTemp = false; }
-    if (!temTemp && !selInst.length && !S.selected) return fn();
+    if (!temTemp && !selInst.length && !S.selected && !precisaoDaTela().length) return fn();   /* a peça do editor selecionada vive no desenho de precisão, não em S.selected */
     var voltaSel = null;
     try {
       voltaSel = selSuspender();
@@ -1866,7 +1869,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return fora;
   };
   /* quem escreve `visible` por conta própria (pavimento isolado, Visibilidade, restaurar) decide a visibilidade INTEIRA da malha: a marca do ocultar temporário cai */
-  function escreverVis(m, v) { m.visible = v; if (m.userData && m.userData._selOc) delete m.userData._selOc; }
+  function escreverVis(m, v) { porVis(m, v); if (m.userData && m.userData._selOc) delete m.userData._selOc; }
+  /* ⚠ A PEÇA ESCONDIDA PELA FASE OU PELA OPÇÃO (js/bimp10ui.js, userData._p10oculta) NÃO ACENDE por outro caminho (03/12/2026): "Mostrar todos", pavimento, Visibilidade
+     e a saída do 4D escreviam `visible = true` por cima do filtro e a parede demolida voltava à tela e à folha. O que pediram fica em _p10base e vale quando o filtro a soltar. */
+  var visDaVista = 0;   /* > 0 enquanto uma VISTA 3D salva (ou a cena guardada antes de uma foto) é aplicada: ela diz peça por peça o que se vê e já foi gravada com a fase dela — vale por cima do filtro
+     e não é "o painel escondeu" (gravar isso em _p10base deixava a alvenaria nova fora do Construir/Demolir depois de uma foto 3D: revisão de 03/12/2026) */
+  function porVis(m, v) { var u = m.userData; if (u && u._p10oculta) { if (visDaVista) { u._p10base = true; m.visible = v; } else { u._p10base = !!v; m.visible = false; } } else m.visible = v; }
+  S._escreverVis = escreverVis;
+  /* escondida por um motivo que NÃO é a fase nem o painel (este escreve _p10base): a soltura da fase não a acende */
+  function ocultaSemFase(m) { var u = m.userData || {}; return !!(u._catOc || u._vgOc || u._focoOc || u._alvOculta || ehFuturo4d(m) || ehRemovidoEd(m)); }
   function cadeiaVisivel(o) { for (var n = o; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; } return true; }
   /* ⚠ A PAREDE CRUA É PEGÁVEL (23/10/2026). Com a alvenaria assentada (js/alvassentamento3d.js) a malha ORIGINAL da parede fica
      `visible = false` e os blocos (instanciados, sem raycast) tomam o lugar na tela. O raio pulava a peça escondida: clicar numa
@@ -7873,7 +7884,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     pav.manual = true;   /* remover/carregar modelo e "Restaurar tudo" restauram */
     return n;
   };
-  S._algoOculto = function () { var r = false; todasMalhas(function (m) { if (!r && m.userData.expressID != null && m.visible === false && !m.userData._focoOc && !ehFuturo4d(m) && !ehRemovidoEd(m)) r = true; }); return r; };
+  S._algoOculto = function () { var r = false; todasMalhas(function (m) { if (!r && m.userData.expressID != null && m.visible === false && !m.userData._focoOc && !m.userData._p10oculta /* o filtro de fase não é "oculto": Mostrar todos não a traz */ && !ehFuturo4d(m) && !ehRemovidoEd(m)) r = true; }); return r; };
   /* M5 (14/10/2026, js/metalcomponenteui.js): a peça de uma PEÇA PRONTA é um COMPONENTE — o clique pega todas as peças dela (o Tab entra na peça) */
   function compExp(u) {
     var r; try { r = window.MetalComponenteUI && MetalComponenteUI.expandir ? MetalComponenteUI.expandir(u) : [u]; } catch (_) { r = [u]; }
@@ -12964,6 +12975,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { sincronizarAgregado(); } catch (_) {}   /* idem desenharQuadro */
     var prevBg = scene.background, vLn = _selLn ? _selLn.visible : null;
     var vSolo = solo.grupo ? solo.grupo.visible : null;
+    var prec = precisaoDaTela().map(function (g) { var v0 = g.visible; g.visible = false; return [g, v0]; });   /* a cota temporária e o contorno da seleção são só da tela */
     var grades = [];   /* opts.semGrade (a vista 3D da folha): a GRADE do chão (GridHelper) fica fora da foto e volta depois */
     if (opts.semGrade) scene.traverse(function (o) { if ((o.isGridHelper || o.type === 'GridHelper') && o.visible) { grades.push(o); o.visible = false; } });
     var pos0 = camera.position.clone(), q0 = camera.quaternion.clone();   /* opts.ajustar: a câmera é restaurada no fim */
@@ -13002,6 +13014,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn;
       if (solo.grupo && vSolo !== null) solo.grupo.visible = vSolo;
       grades.forEach(function (o) { o.visible = true; });
+      prec.forEach(function (x) { x[0].visible = x[1]; });
       camera.position.copy(pos0); camera.quaternion.copy(q0); camera.updateMatrixWorld(true);
       camera.fov = fov; camera.aspect = asp; camera.updateProjectionMatrix();
       renderer.setPixelRatio(pr);
@@ -16515,7 +16528,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* P10 — GANCHOS (fases, grupos, opções de projeto, js/bimp10ui.js): os gráficos
      de fase (existente em meio-tom, demolido tracejado; o que o filtro esconde
      some) e a opção de projeto visível, no 3D. Sem a prévia, S._p10 é null. */
-  S._p10 = (window.BimP10UI && BimP10UI.montar3d) ? BimP10UI.montar3d({ THREE: THREE, scene: scene }) : null;
+  S._p10 = (window.BimP10UI && BimP10UI.montar3d) ? BimP10UI.montar3d({ THREE: THREE, scene: scene, oculta: ocultaSemFase, refoco: function () { return S._focoRemarcar ? S._focoRemarcar() : false; } }) : null;
   /* P11 — GANCHOS (terreno e implantação, js/bimterreno.js + js/bimterrenoui.js;
      09/10/2026): as ferramentas do terreno (pontos, contornos, rotular, componente),
      o desenho do topossólido/plataforma/divisa no refazer e as curvas de nível. Sem
@@ -18509,7 +18522,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     todasMalhas(function (m) {
       if (m.userData.expressID == null) return;
       var vis = !!alvo[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m);
-      escreverVis(m, vis); if (vis) n++;
+      escreverVis(m, vis); if (vis && m.visible) n++;   /* a que o filtro de fase segue escondendo não conta como isolada */
     });
     pav.isolado = null; pav.manual = true; pavRender();
     return n;
@@ -18666,7 +18679,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function limpar4DTarefas() {
     limparContorno4D();
     S._pintura = null; S._fut4d = null; S._and4d = null;
-    cadaMalha(function (m) { m.visible = !ehRemovidoEd(m); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
+    cadaMalha(function (m) { escreverVis(m, !ehRemovidoEd(m)); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
   }
   S._aplicar4DTarefas = aplicar4DTarefas; S._limpar4DTarefas = limpar4DTarefas;
 
@@ -19124,10 +19137,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       }
 
       /* 5) visibilidade — do zero (o restaurar também tira o raio-X) */
-      restaurarVisibilidade();
+      var dizPecas = completa || !!(r && (r.isolados.length || r.ocultos.length));   /* vista só de câmera não diz nada das peças: o filtro de fase continua valendo */
+      if (dizPecas) visDaVista++;
+      try { restaurarVisibilidade(); if (r && r.isolados.length) isolarChaves(r.isolados); } finally { if (dizPecas) visDaVista--; }
       if (r) {
         res.naoLocalizadas = r.naoLocalizadas;
-        if (r.isolados.length) isolarChaves(r.isolados);
+        if (r.isolados.length) { /* já isolados acima */ }
         else if (r.ocultos.length) {
           var fora = {};
           uidsDeChaves(r.ocultos).forEach(function (u) { fora[u] = 1; });
@@ -19494,7 +19509,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var oc = false;
       if (catCor.on && tem) { var k = catDeMalha(m); oc = !!(k && catCor.ocultas[k]); }
       if (oc) { m.userData._catOc = 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-      else if (m.userData._catOc) { delete m.userData._catOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m)) m.visible = true; }
+      else if (m.userData._catOc) { delete m.userData._catOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m)) porVis(m, true); }
     });
     catCor.esc = lista; catCor.nOc = lista.length;
     return lista.length;
@@ -19669,7 +19684,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var esc = false;
       if (tem) { var k = vgChaveMesh(m); esc = !!(k && oc[k]); }
       if (esc) { m.userData._vgOc = 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-      else if (m.userData._vgOc) { delete m.userData._vgOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) m.visible = true; }
+      else if (m.userData._vgOc) { delete m.userData._vgOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) porVis(m, true); }
     });
     VG3.esc = lista; VG3.nOc = lista.length;
     return lista.length;
@@ -19682,7 +19697,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function vgSuspender() {
     if (!VG3.esc.length) return function () {};
     var acesas = [];
-    for (var i = 0; i < VG3.esc.length; i++) { var m = VG3.esc[i]; if (m.userData._vgOc && m.visible === false && !ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) { m.visible = true; acesas.push(m); } }
+    for (var i = 0; i < VG3.esc.length; i++) { var m = VG3.esc[i]; if (m.userData._vgOc && m.visible === false && !m.userData._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) { m.visible = true; acesas.push(m); } }
     return function () { for (var j = 0; j < acesas.length; j++) if (acesas[j].userData._vgOc) acesas[j].visible = false; };
   }
   function vgRefazer() {
@@ -19882,24 +19897,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     FOCO.dIdx = {};
     S.modelos.forEach(function (mo) { (mo.elementos || []).forEach(function (e) { if (e.disciplina) FOCO.dIdx[(e.uid != null ? e.uid : mo.mid + ':' + e.id)] = e.disciplina; }); });
     FOCO.hidroFams = FOCO.on && est.disc === 'hidrossanitario' ? famComPontoHidro() : null;   /* a pia/cuba/equipamento com ponto: fora do fundo, clicável (focoDe) */
-    var lista = [], fant = [];
     if (FOCO.on && (est.disc === 'hidrossanitario' || est.disc === 'eletrica') && est.esmaecer) { try { construirSisIdx(); } catch (_) {} }
-    todasMalhas(function (m) {
-      if (!m.isMesh || m.userData.expressID == null) return;
-      var u = m.userData; u._fVer = -1; u._fR = null;
-      var r = FOCO.on ? focoDe(m) : null;
-      u._focoNaoSel = !!(r && !r.selecionavel);
-      u._focoCat = r ? r.cat : null;
-      u._focoSemCont = !!(r && r.destaque === 'eletrica' && r.cat === 'eletrodutos');   /* eletroduto é fino: o contorno escuro tamparia o âmbar */
-      /* 3 = escondida SÓ pelo foco (OCULTA_EM: a elétrica no Hidrossanitário) e que estava à vista — acende no focoSem; a que já estava escondida por
-         outro motivo (4D, removida, ocultar elemento) fica 1, como sempre; a que o próprio foco já tinha apagado (fundo, painel) passa a 3 */
-      if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc || u._selOc === 1) && !u._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-      else if (r && r.fundo && (m.visible !== false || u._focoOc === 2 || u._selOc === 1) && !u._p10oculta /* escondida também pela FASE/opção: não vira fundo, senão o focoSuspender a acende na folha (rodada 3, B2) */ && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
-        u._focoOc = 2; m.visible = false; lista.push(m); fant.push(m);   /* vai para a malha única de fundo */
-      }
-      else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && u._selOc !== 1) m.visible = true; }   /* sair do foco NÃO acende o que o Isolar ainda esconde (rodada 3, A7) */
-    });
-    FOCO.esc = lista;
+    var fant = focoMarcar();
     try { estContMat().opacity = (FOCO.on && est.esmaecer) ? 0.3 : 0.55; } catch (_) {}   /* em foco o contorno afina: a cor do tubo é o destaque, não a linha escura */
     var _tM = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     focoFantasmaMontar(fant);
@@ -19909,6 +19908,28 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._reaplicarEstilo) S._reaplicarEstilo();
     try { window.dispatchEvent(new CustomEvent('bim:foco', { detail: { on: FOCO.on, disc: est.disc } })); } catch (_) {}
     return FOCO.on;
+  }
+  /* o FILTRO DE FASE mudou depois da disciplina (js/bimp10ui.js refazer, 03/12/2026): refaz só as marcas e a malha única de fundo, sem tocar nos materiais (o meio-tom da fase fica) */
+  S._focoRemarcar = function () { if (!FOCO || !FOCO.on || !focoMotor()) return false; focoFantasmaMontar(focoMarcar()); return true; };
+  function focoMarcar() {
+    var lista = [], fant = [];
+    todasMalhas(function (m) {
+      if (!m.isMesh || m.userData.expressID == null) return;
+      var u = m.userData; u._fVer = -1; u._fR = null;
+      var r = FOCO.on ? focoDe(m) : null;
+      u._focoNaoSel = !!(r && !r.selecionavel);
+      u._focoCat = r ? r.cat : null;
+      u._focoSemCont = !!(r && r.destaque === 'eletrica' && r.cat === 'eletrodutos');   /* eletroduto é fino: o contorno escuro tamparia o âmbar */
+      /* 3 = escondida SÓ pelo foco (OCULTA_EM: a elétrica no Hidrossanitário) e que estava à vista — acende no focoSem; a que já estava escondida por
+         outro motivo (4D, removida, ocultar elemento) fica 1, como sempre; a que o próprio foco já tinha apagado (fundo, painel) passa a 3 */
+      if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc || u._selOc === 1 || (u._p10oculta && u._p10base !== false)) && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
+      else if (r && r.fundo && (m.visible !== false || u._focoOc === 2 || u._selOc === 1) && !u._p10oculta /* escondida também pela FASE/opção: não vira fundo, senão o focoSuspender a acende na folha (rodada 3, B2) */ && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
+        u._focoOc = 2; m.visible = false; lista.push(m); fant.push(m);   /* vai para a malha única de fundo */
+      }
+      else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && u._selOc !== 1) m.visible = !u._p10oculta; }   /* sair do foco NÃO acende o que o Isolar ainda esconde (rodada 3, A7) nem o que a fase esconde */
+    });
+    FOCO.esc = lista;
+    return fant;
   }
   S._focoAplicar = focoAplicar;
   S._focoMs = function () { return FOCO.msMontar || 0; };
@@ -20842,7 +20863,7 @@ function mostrarTudo() {
   S._fut4d = null; S._and4d = null; // sair do 4D: nada mais é "futuro" nem "em andamento"
   if (S._pinturaDono === "4d-auto") { S._pintura = null; S._pinturaDono = null; }
   if (S._pinturaDono === "4d-sim") { S._pintura = null; S._pinturaDono = null; }   /* a simulação por data (bim4dsim) também é "o 4D" */
-  cadaMalha(function (m) { m.visible = !ehRemovidoEd(m); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
+  cadaMalha(function (m) { S._escreverVis(m, !ehRemovidoEd(m)); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
 }
 
 // Compatibilização: destaca (vermelho) os elementos de um clash e enquadra a câmera no par.

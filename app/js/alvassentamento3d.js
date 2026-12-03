@@ -189,7 +189,7 @@
       ims.forEach(function (o) { try { o.dispose(); } catch (e) {} });
     });
     estado.grupos = [];
-    estado.escondidas.forEach(function (m) { m.visible = true; if (m.userData) m.userData._alvOculta = false; }); estado.escondidas = [];
+    estado.escondidas.forEach(function (m) { m.visible = !(m.userData && m.userData._p10oculta); if (m.userData) m.userData._alvOculta = false; }); estado.escondidas = [];
   }
 
   function desenhar(st) {
@@ -287,7 +287,7 @@
       if (ud.mid === "edit" && String(ud.expressID) === String(id) && (!soNucleo || ud.pcCamada === soNucleo)) {
         /* _alvOculta: a peça está escondida SÓ por causa dos blocos — o raio do clique ainda a acerta (js/bim.js visivelParaRaio) */
         if (!mostra) { if (m.visible) { m.visible = false; m.userData._alvOculta = true; estado.escondidas.push(m); } }
-        else if (!m.visible && estado.escondidas.indexOf(m) >= 0) { m.visible = true; m.userData._alvOculta = false; estado.escondidas.splice(estado.escondidas.indexOf(m), 1); }
+        else if (!m.visible && estado.escondidas.indexOf(m) >= 0) { m.visible = !(m.userData && m.userData._p10oculta); m.userData._alvOculta = false; estado.escondidas.splice(estado.escondidas.indexOf(m), 1); }
       }
     });
   }
@@ -373,7 +373,7 @@
     paraDesenho: function (fn) {
       var trocas = [];
       estado.grupos.forEach(function (g) { if (g.grupo && g.grupo.visible !== false) { trocas.push([g.grupo, g.grupo.visible]); g.grupo.visible = false; } });
-      estado.escondidas.forEach(function (m) { if (m && m.visible === false && m.userData && m.userData._alvOculta === true) { trocas.push([m, false]); m.visible = true; } });
+      estado.escondidas.forEach(function (m) { if (m && m.visible === false && m.userData && m.userData._alvOculta === true && !m.userData._p10oculta) { trocas.push([m, false]); m.visible = true; } });
       try { return fn(); } finally { for (var i = trocas.length - 1; i >= 0; i--) trocas[i][0].visible = trocas[i][1]; }
     },
     /* para o e2e: força o detalhe (ou o longe) sem mexer na câmera */

@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.501",
+versao: "1.2.502",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -94706,7 +94706,7 @@ var ims = []; g.grupo.traverse(function (o) { if (o.isInstancedMesh) ims.push(o)
 ims.forEach(function (o) { try { o.dispose(); } catch (e) {} });
 });
 estado.grupos = [];
-estado.escondidas.forEach(function (m) { m.visible = true; if (m.userData) m.userData._alvOculta = false; }); estado.escondidas = [];
+estado.escondidas.forEach(function (m) { m.visible = !(m.userData && m.userData._p10oculta); if (m.userData) m.userData._alvOculta = false; }); estado.escondidas = [];
 }
 function desenhar(st) {
 var api = estado.api; if (!api || !api.THREE) return null;
@@ -94795,7 +94795,7 @@ S.modelRoot.traverse(function (m) {
 if (!m.isMesh) return; var ud = m.userData || {};
 if (ud.mid === "edit" && String(ud.expressID) === String(id) && (!soNucleo || ud.pcCamada === soNucleo)) {
 if (!mostra) { if (m.visible) { m.visible = false; m.userData._alvOculta = true; estado.escondidas.push(m); } }
-else if (!m.visible && estado.escondidas.indexOf(m) >= 0) { m.visible = true; m.userData._alvOculta = false; estado.escondidas.splice(estado.escondidas.indexOf(m), 1); }
+else if (!m.visible && estado.escondidas.indexOf(m) >= 0) { m.visible = !(m.userData && m.userData._p10oculta); m.userData._alvOculta = false; estado.escondidas.splice(estado.escondidas.indexOf(m), 1); }
 }
 });
 }
@@ -94860,7 +94860,7 @@ return r;
 paraDesenho: function (fn) {
 var trocas = [];
 estado.grupos.forEach(function (g) { if (g.grupo && g.grupo.visible !== false) { trocas.push([g.grupo, g.grupo.visible]); g.grupo.visible = false; } });
-estado.escondidas.forEach(function (m) { if (m && m.visible === false && m.userData && m.userData._alvOculta === true) { trocas.push([m, false]); m.visible = true; } });
+estado.escondidas.forEach(function (m) { if (m && m.visible === false && m.userData && m.userData._alvOculta === true && !m.userData._p10oculta) { trocas.push([m, false]); m.visible = true; } });
 try { return fn(); } finally { for (var i = trocas.length - 1; i >= 0; i--) trocas[i][0].visible = trocas[i][1]; }
 },
 forcarDetalhe: function (perto) { estado.grupos.forEach(function (g) { g.grupo.visible = !!perto; mostrarOriginal(g.id, !perto, g.soNucleo); }); }

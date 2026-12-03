@@ -1082,7 +1082,7 @@ function focoSuspender() {
 var voltaVg = vgSuspender();
 if (!FOCO || !FOCO.on) return voltaVg;
 var acesas = [], gh = FOCO.gh, gv = gh ? gh.grupo.visible : null;
-todasMalhas(function (m) { if (focoFundo(m) && m.visible === false && !(m.userData._p10oculta && m.userData._selOc === 1)) { m.visible = true; acesas.push(m); } });
+todasMalhas(function (m) { if (focoFundo(m) && m.visible === false && !m.userData._p10oculta) { m.visible = true; acesas.push(m); } });
 if (gh) gh.grupo.visible = false;
 S._focoSuspenso = (S._focoSuspenso || 0) + 1;
 return function () {
@@ -1110,21 +1110,22 @@ return function () { for (var i = 0; i < acesas.length; i++) acesas[i].visible =
 }
 S._selOcSuspender = selOcSuspender;
 S._selFotoMutante = false;
+function precisaoDaTela() { return scene.children.filter(function (g) { return /^precisao-(selecao|aux|adquiridos)$/.test(g.name || '') && g.children.length > 0; }); }
 function selSuspender() {
 if (S._selFotoMutante) return function () {};
 var gv = selInstGrp.visible, m = S.selected || null, mt = m ? m.material : null, ln = _selLn, lv = ln ? ln.visible : true;
-var gp = null, vp = true; for (var ig = 0; ig < scene.children.length && !gp; ig++) if (scene.children[ig].name === 'precisao-selecao') gp = scene.children[ig];
-selInstGrp.visible = false; if (ln) ln.visible = false; if (gp) { vp = gp.visible; gp.visible = false; }
+var gp = precisaoDaTela().map(function (g) { var v0 = g.visible; g.visible = false; return [g, v0]; });
+selInstGrp.visible = false; if (ln) ln.visible = false;
 if (m && S.prevMat) m.material = S.prevMat;
 return function () {
-selInstGrp.visible = gv; if (ln && _selLn === ln) ln.visible = lv; if (gp) gp.visible = vp;
+selInstGrp.visible = gv; if (ln && _selLn === ln) ln.visible = lv; gp.forEach(function (x) { x[0].visible = x[1]; });
 if (m && S.selected === m && S.prevMat) m.material = mt;
 };
 }
 S._semTemporario3d = function (fn) {
 var temTemp = false, voltaSo = null, mt = null;
 try { var SI1 = window.BimSelInst; temTemp = !!((SI1 && SI1.ocultos && SI1.ocultos().length) || CTX3.on); } catch (_) { temTemp = false; }
-if (!temTemp && !selInst.length && !S.selected) return fn();
+if (!temTemp && !selInst.length && !S.selected && !precisaoDaTela().length) return fn();
 var voltaSel = null;
 try {
 voltaSel = selSuspender();
@@ -1154,7 +1155,11 @@ if (!m || (m.userData && m.userData._ctxNaoSel === true)) fora[u] = 1;
 });
 return fora;
 };
-function escreverVis(m, v) { m.visible = v; if (m.userData && m.userData._selOc) delete m.userData._selOc; }
+function escreverVis(m, v) { porVis(m, v); if (m.userData && m.userData._selOc) delete m.userData._selOc; }
+var visDaVista = 0;
+function porVis(m, v) { var u = m.userData; if (u && u._p10oculta) { if (visDaVista) { u._p10base = true; m.visible = v; } else { u._p10base = !!v; m.visible = false; } } else m.visible = v; }
+S._escreverVis = escreverVis;
+function ocultaSemFase(m) { var u = m.userData || {}; return !!(u._catOc || u._vgOc || u._focoOc || u._alvOculta || ehFuturo4d(m) || ehRemovidoEd(m)); }
 function cadeiaVisivel(o) { for (var n = o; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; } return true; }
 function visivelParaRaio(o) {
 if (o && o.userData && (o.userData._focoNaoSel === true || o.userData._ctxNaoSel === true)) return false;
@@ -5836,7 +5841,7 @@ else if (m.userData && (m.userData._focoOc || m.userData._p10oculta)) m.userData
 pav.manual = true;
 return n;
 };
-S._algoOculto = function () { var r = false; todasMalhas(function (m) { if (!r && m.userData.expressID != null && m.visible === false && !m.userData._focoOc && !ehFuturo4d(m) && !ehRemovidoEd(m)) r = true; }); return r; };
+S._algoOculto = function () { var r = false; todasMalhas(function (m) { if (!r && m.userData.expressID != null && m.visible === false && !m.userData._focoOc && !m.userData._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m)) r = true; }); return r; };
 function compExp(u) {
 var r; try { r = window.MetalComponenteUI && MetalComponenteUI.expandir ? MetalComponenteUI.expandir(u) : [u]; } catch (_) { r = [u]; }
 if (r.length <= 1) { try { if (window.MetalElementoUI && MetalElementoUI.expandir) r = MetalElementoUI.expandir(u); } catch (_) {} }
@@ -9684,6 +9689,7 @@ if (!S || !S.alive || !renderer || larg < 8 || alt < 8) return null;
 try { sincronizarAgregado(); } catch (_) {}
 var prevBg = scene.background, vLn = _selLn ? _selLn.visible : null;
 var vSolo = solo.grupo ? solo.grupo.visible : null;
+var prec = precisaoDaTela().map(function (g) { var v0 = g.visible; g.visible = false; return [g, v0]; });
 var grades = [];
 if (opts.semGrade) scene.traverse(function (o) { if ((o.isGridHelper || o.type === 'GridHelper') && o.visible) { grades.push(o); o.visible = false; } });
 var pos0 = camera.position.clone(), q0 = camera.quaternion.clone();
@@ -9721,6 +9727,7 @@ finally {
 scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn;
 if (solo.grupo && vSolo !== null) solo.grupo.visible = vSolo;
 grades.forEach(function (o) { o.visible = true; });
+prec.forEach(function (x) { x[0].visible = x[1]; });
 camera.position.copy(pos0); camera.quaternion.copy(q0); camera.updateMatrixWorld(true);
 camera.fov = fov; camera.aspect = asp; camera.updateProjectionMatrix();
 renderer.setPixelRatio(pr);
@@ -12652,7 +12659,7 @@ if (S._contornoSelecao) S._contornoSelecao(null);
 var o = (S && S.opts) || opts; if (o.onPick) o.onPick(info);
 }
 }) : null;
-S._p10 = (window.BimP10UI && BimP10UI.montar3d) ? BimP10UI.montar3d({ THREE: THREE, scene: scene }) : null;
+S._p10 = (window.BimP10UI && BimP10UI.montar3d) ? BimP10UI.montar3d({ THREE: THREE, scene: scene, oculta: ocultaSemFase, refoco: function () { return S._focoRemarcar ? S._focoRemarcar() : false; } }) : null;
 S._p11 = (window.BimTerrenoUI && BimTerrenoUI.montar3d) ? BimTerrenoUI.montar3d({
 THREE: THREE, S: S, edit: edit, scene: scene,
 op: editOp, planoPonto: editPontoPlano, hint: function (t) { S._hint(t); }, fechou: marcarFechamento
@@ -14195,7 +14202,7 @@ uidsDeChaves(chaves).forEach(function (u) { alvo[u] = 1; });
 todasMalhas(function (m) {
 if (m.userData.expressID == null) return;
 var vis = !!alvo[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m);
-escreverVis(m, vis); if (vis) n++;
+escreverVis(m, vis); if (vis && m.visible) n++;
 });
 pav.isolado = null; pav.manual = true; pavRender();
 return n;
@@ -14291,7 +14298,7 @@ return res;
 function limpar4DTarefas() {
 limparContorno4D();
 S._pintura = null; S._fut4d = null; S._and4d = null;
-cadaMalha(function (m) { m.visible = !ehRemovidoEd(m); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
+cadaMalha(function (m) { escreverVis(m, !ehRemovidoEd(m)); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
 }
 S._aplicar4DTarefas = aplicar4DTarefas; S._limpar4DTarefas = limpar4DTarefas;
 function aplicar4DSim(cena) {
@@ -14624,10 +14631,12 @@ if ((mo.visivel !== false) !== querVis) setVisivel(mo.mid, querVis);
 if (Math.abs((mo.alpha == null ? 1 : mo.alpha) - querA) > 0.001) setTransparencia(mo.mid, querA);
 });
 }
-restaurarVisibilidade();
+var dizPecas = completa || !!(r && (r.isolados.length || r.ocultos.length));
+if (dizPecas) visDaVista++;
+try { restaurarVisibilidade(); if (r && r.isolados.length) isolarChaves(r.isolados); } finally { if (dizPecas) visDaVista--; }
 if (r) {
 res.naoLocalizadas = r.naoLocalizadas;
-if (r.isolados.length) isolarChaves(r.isolados);
+if (r.isolados.length) { }
 else if (r.ocultos.length) {
 var fora = {};
 uidsDeChaves(r.ocultos).forEach(function (u) { fora[u] = 1; });
@@ -14890,7 +14899,7 @@ if (!m.isMesh || m.userData.expressID == null) return;
 var oc = false;
 if (catCor.on && tem) { var k = catDeMalha(m); oc = !!(k && catCor.ocultas[k]); }
 if (oc) { m.userData._catOc = 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-else if (m.userData._catOc) { delete m.userData._catOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m)) m.visible = true; }
+else if (m.userData._catOc) { delete m.userData._catOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m)) porVis(m, true); }
 });
 catCor.esc = lista; catCor.nOc = lista.length;
 return lista.length;
@@ -15035,7 +15044,7 @@ if (!m.isMesh || m.userData.expressID == null) return;
 var esc = false;
 if (tem) { var k = vgChaveMesh(m); esc = !!(k && oc[k]); }
 if (esc) { m.userData._vgOc = 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-else if (m.userData._vgOc) { delete m.userData._vgOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) m.visible = true; }
+else if (m.userData._vgOc) { delete m.userData._vgOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) porVis(m, true); }
 });
 VG3.esc = lista; VG3.nOc = lista.length;
 return lista.length;
@@ -15047,7 +15056,7 @@ for (var i = 0; i < L.length; i++) if (L[i].visible !== false) L[i].visible = fa
 function vgSuspender() {
 if (!VG3.esc.length) return function () {};
 var acesas = [];
-for (var i = 0; i < VG3.esc.length; i++) { var m = VG3.esc[i]; if (m.userData._vgOc && m.visible === false && !ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) { m.visible = true; acesas.push(m); } }
+for (var i = 0; i < VG3.esc.length; i++) { var m = VG3.esc[i]; if (m.userData._vgOc && m.visible === false && !m.userData._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m) && !m.userData._catOc && !m.userData._focoOc) { m.visible = true; acesas.push(m); } }
 return function () { for (var j = 0; j < acesas.length; j++) if (acesas[j].userData._vgOc) acesas[j].visible = false; };
 }
 function vgRefazer() {
@@ -15216,22 +15225,8 @@ FOCO.est = est; FOCO.on = F.ativo(est); FOCO.ver = est.versao; FOCO.sig = focoSi
 FOCO.dIdx = {};
 S.modelos.forEach(function (mo) { (mo.elementos || []).forEach(function (e) { if (e.disciplina) FOCO.dIdx[(e.uid != null ? e.uid : mo.mid + ':' + e.id)] = e.disciplina; }); });
 FOCO.hidroFams = FOCO.on && est.disc === 'hidrossanitario' ? famComPontoHidro() : null;
-var lista = [], fant = [];
 if (FOCO.on && (est.disc === 'hidrossanitario' || est.disc === 'eletrica') && est.esmaecer) { try { construirSisIdx(); } catch (_) {} }
-todasMalhas(function (m) {
-if (!m.isMesh || m.userData.expressID == null) return;
-var u = m.userData; u._fVer = -1; u._fR = null;
-var r = FOCO.on ? focoDe(m) : null;
-u._focoNaoSel = !!(r && !r.selecionavel);
-u._focoCat = r ? r.cat : null;
-u._focoSemCont = !!(r && r.destaque === 'eletrica' && r.cat === 'eletrodutos');
-if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc || u._selOc === 1) && !u._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-else if (r && r.fundo && (m.visible !== false || u._focoOc === 2 || u._selOc === 1) && !u._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
-u._focoOc = 2; m.visible = false; lista.push(m); fant.push(m);
-}
-else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && u._selOc !== 1) m.visible = true; }
-});
-FOCO.esc = lista;
+var fant = focoMarcar();
 try { estContMat().opacity = (FOCO.on && est.esmaecer) ? 0.3 : 0.55; } catch (_) {}
 var _tM = (typeof performance !== 'undefined' ? performance.now() : Date.now());
 focoFantasmaMontar(fant);
@@ -15241,6 +15236,25 @@ if (S.selected) S.prevMat = matBase(S.selected);
 if (S._reaplicarEstilo) S._reaplicarEstilo();
 try { window.dispatchEvent(new CustomEvent('bim:foco', { detail: { on: FOCO.on, disc: est.disc } })); } catch (_) {}
 return FOCO.on;
+}
+S._focoRemarcar = function () { if (!FOCO || !FOCO.on || !focoMotor()) return false; focoFantasmaMontar(focoMarcar()); return true; };
+function focoMarcar() {
+var lista = [], fant = [];
+todasMalhas(function (m) {
+if (!m.isMesh || m.userData.expressID == null) return;
+var u = m.userData; u._fVer = -1; u._fR = null;
+var r = FOCO.on ? focoDe(m) : null;
+u._focoNaoSel = !!(r && !r.selecionavel);
+u._focoCat = r ? r.cat : null;
+u._focoSemCont = !!(r && r.destaque === 'eletrica' && r.cat === 'eletrodutos');
+if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc || u._selOc === 1 || (u._p10oculta && u._p10base !== false)) && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
+else if (r && r.fundo && (m.visible !== false || u._focoOc === 2 || u._selOc === 1) && !u._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
+u._focoOc = 2; m.visible = false; lista.push(m); fant.push(m);
+}
+else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && u._selOc !== 1) m.visible = !u._p10oculta; }
+});
+FOCO.esc = lista;
+return fant;
 }
 S._focoAplicar = focoAplicar;
 S._focoMs = function () { return FOCO.msMontar || 0; };
@@ -15933,7 +15947,7 @@ if (S.pav && (S.pav.isolado || S.pav.manual)) { S.pav.isolado = null; S.pav.manu
 S._fut4d = null; S._and4d = null;
 if (S._pinturaDono === "4d-auto") { S._pintura = null; S._pinturaDono = null; }
 if (S._pinturaDono === "4d-sim") { S._pintura = null; S._pinturaDono = null; }
-cadaMalha(function (m) { m.visible = !ehRemovidoEd(m); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
+cadaMalha(function (m) { S._escreverVis(m, !ehRemovidoEd(m)); if (m !== S.selected) m.material = S._matBase ? S._matBase(m) : (m.userData.matOrig || m.material); });
 }
 function focarClash(ids) {
 if (!S) return;
