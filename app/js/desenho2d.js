@@ -104,6 +104,7 @@
     legenda: false, pisoHachura: "#333333"
   };
 
+  var RE_CONSTROI = /^(IFC(WALL|COLUMN|BEAM|SLAB|ROOF|STAIR|RAMP|RAILING|FOOTING|PILE|MEMBER|PLATE|CURTAINWALL|DOOR|WINDOW|COVERING|BUILDINGELEMENTPART)|PAREDE|PILAR|VIGA|LAJE)/i;
   function estiloPadrao() {
     return { escala: 50, pena: "media", preenchimento: "hachura", cotas: true, marcaCota: "obliquo",
              textoCota: 2.5, unidade: "m", casas: 2, cotaParcial: true, niveis: true, marcasCorte: true, titulo: true,
@@ -597,7 +598,7 @@
     var cotas = cotasDe(d, e);
     var m = 32 * k;   /* margem de papel para cotas, níveis e marcas */
     var conv = e.convencao === "reforma" ? CONV_REFORMA : (e.convencao === "construirDemolir" ? CONV_CD : null);
-    var semLeg = !!(conv && conv.legenda === false), convFill = conv ? (conv.novo.hachura ? "url(#d2-hach-n)" : conv.novo.fill) : null;
+    var semLeg = !!(conv && (conv.legenda === false || (extra && extra.semLegenda))), convFill = conv ? (conv.novo.hachura ? "url(#d2-hach-n)" : conv.novo.fill) : null;
     var vb = { x: cx.x0 - m, y: cx.y0 - m, w: Math.max((cx.x1 - cx.x0) + 2 * m + (d.tipo === "corte" && e.niveis ? 88 * k : 0), conv && !semLeg ? 118 * k : 0), h: (cx.y1 - cx.y0) + 2 * m + (e.titulo ? 10 * k : 0) + (conv && !semLeg ? 22 * k : 0) };
     /* vínculo CAD (DWG/DXF): fica FORA da caixa das cotas (cota mede o modelo),
        mas o papel cresce para ele caber inteiro */
@@ -702,7 +703,13 @@
     /* CONVENÇÃO DE REFORMA com os estilos de objeto (P6): o que é a construir é repintado em vermelho com hachura por cima do corpo */
     if (conv && p6) {
       var fN = "", aN = "";
-      (d.cortes || []).forEach(function (c) { if (c.fase) return; if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
+      /* a convenção pinta o que se CONSTRÓI (parede, pilar, laje, esquadria, telhado…): móvel, louça e equipamento novos seguem o desenho normal */
+      fase = {};   /* ⚠ com os estilos de objeto o existente e o a demolir nunca chegavam ao svgFases: saíam na pena normal, sem a cor da convenção (02/12/2026) */
+      (d.cortes || []).forEach(function (c) {
+        var ck = extra.p6.estilos && c.k ? extra.p6.estilos[c.k] : null; if (ck && (ck.visivel === false || ck.oculto)) return;
+        var constroi = RE_CONSTROI.test(String(c.t || c.ifc || "IFCWALL"));
+        if (c.fase) { var qf = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado && constroi) qf.f += caminho(c.pts, true, c.arcos); else qf.a += caminho(c.pts, !!c.fechado, c.arcos); return; }
+        if (!constroi) return; if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
       if (fN) p.push('<path d="' + fN + '" fill="' + convFill + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
       if (aN) p.push('<path d="' + aN + '" fill="none" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
     }
@@ -713,7 +720,7 @@
     /* 2a') PORTA (js/simboloporta.js): a folha aberta a 90° (pena média) e o arco do giro (pena fina) */
     if (d.portas && d.portas.length) p.push(svgPortas(d.portas, e, pena, extra && extra.p6 ? extra.p6 : null));
     /* 2a'') WOOD FRAME: camadas e montantes das paredes de quadro de madeira, por cima do corte (o nível de detalhe da vista decide) */
-    if (d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto"));
+    if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto"));
     /* 2b) INSTALAÇÕES (B5, js/biminst.js planta): o eixo de cada trecho na cor do
        sistema (acima do corte, tracejado), prumadas, conexões e peças, e o
        rótulo (sistema, DN, inclinação). Pena da vista; a cor é o que separa. */
@@ -1163,6 +1170,7 @@
       gL[key] = (gL[key] || "") + "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]);
     });
     (d.cortes || []).forEach(function (c) {
+      if (e.convencao && c.fase) return;   /* CONVENÇÃO DE REFORMA: o existente e o a demolir saem só na cor da convenção (svgFases) */
       var key = c.k || "_";
       if (c.fechado) gF[key] = (gF[key] || "") + caminho(c.pts, true, c.arcos); else gA[key] = (gA[key] || "") + caminho(c.pts, false, c.arcos);   /* CURVA: c.arcos */
     });

@@ -251,7 +251,8 @@
       var ids = [];
       (P.niveis() || []).forEach(function (n) { ids.push(P.idPlanta(n.id)); });
       (P.cortes() || []).forEach(function (c) { ids.push(P.idCorte(c.id)); });
-      Object.keys(vs).forEach(function (k) { var t = vs[k] && vs[k].tipo; if (t === "planta" || t === "corte" || t === "elevacao") ids.push(k); });
+      var VDc = global.BimVistasDisc;   /* as PLANTAS POR DISCIPLINA automáticas não entram: a arquitetura e a construir e demolir já mostram as cotas da planta de piso (entrando, a cota saía três vezes) */
+      Object.keys(vs).forEach(function (k) { if (VDc && VDc.ehAuto(k)) return; var t = vs[k] && vs[k].tipo; if (t === "planta" || t === "corte" || t === "elevacao") ids.push(k); });
       ids.forEach(function (id) {
         if (vistos[id]) return; vistos[id] = 1;
         var d = P.def(id), pj = d ? projVista(id) : null; if (!d || !pj) return;

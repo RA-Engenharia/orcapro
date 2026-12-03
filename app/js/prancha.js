@@ -162,6 +162,7 @@
       var o = { id: txt(f.id) || ('f' + (i + 1)), n: num(f.n, i + 1), conteudo: txt(f.conteudo), escala: txt(f.escala) || 'indicada',
                blocos: arr(f.blocos).map(bloco).filter(function (b) { return !!b; }), imagemInteira: txt(f.imagemInteira),
                auto: txt(f.auto) };   /* auto = a chave do "Gerar pranchas" (gerarJogo): gerar de novo atualiza esta folha */
+      if (f.cdDe) o.cdDe = txt(f.cdDe).slice(0, 60);   /* CONSTRUIR E DEMOLIR: a folha de origem desta cópia */
       paramsFolha(f, o);   /* P8: os parâmetros da folha */
       /* B2: papel próprio da folha — só vai para o registro quando difere do conjunto (folha antiga abre igual) */
       if (FORMATOS[f.formato] && f.formato !== formato) o.formato = f.formato;
@@ -307,7 +308,7 @@
     /* B5: GIRO na folha (90/180/270, sentido horário) e ALFINETE (fixa: não arrasta, Delete pede confirmação) */
     var rt = ((Math.round(num(b.rot, 0)) % 360) + 360) % 360; if (rt === 90 || rt === 180 || rt === 270) o.rot = rt;
     if (b.fixa === true) o.fixa = true;
-    if (b.convencao === 'construirDemolir') o.convencao = b.convencao;   /* a planta desta cópia sai na convenção Construir e Demolir (js/bimconstruirdemolir.js), sem mudar a vista */
+    if (b.convencao === 'construirDemolir' || b.convencao === 'reforma') o.convencao = b.convencao;   /* a planta desta cópia sai na convenção Construir e Demolir (js/bimconstruirdemolir.js), sem mudar a vista */
     if (b.semInst === 'arquitetura' || b.semInst === 'estrutural') o.semInst = b.semInst;   /* a folha gerada SEM a instalação (js/bimfolhaui.js): fica no viewport, não na vista */
     o.titulo = ''; o.subtitulo = '';   /* o título do viewport é o "título de vista", não o rótulo dos outros blocos */
     return o;

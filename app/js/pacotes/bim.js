@@ -12210,6 +12210,7 @@ f = f || {};
 var o = { id: txt(f.id) || ('f' + (i + 1)), n: num(f.n, i + 1), conteudo: txt(f.conteudo), escala: txt(f.escala) || 'indicada',
 blocos: arr(f.blocos).map(bloco).filter(function (b) { return !!b; }), imagemInteira: txt(f.imagemInteira),
 auto: txt(f.auto) };
+if (f.cdDe) o.cdDe = txt(f.cdDe).slice(0, 60);
 paramsFolha(f, o);
 if (FORMATOS[f.formato] && f.formato !== formato) o.formato = f.formato;
 if ((f.orientacao === 'retrato' || f.orientacao === 'paisagem') && f.orientacao !== orient) o.orientacao = f.orientacao;
@@ -12317,7 +12318,7 @@ o.mostrarTitulo = b.mostrarTitulo !== false;
 if (b.escalaPropria) o.escalaPropria = true;
 var rt = ((Math.round(num(b.rot, 0)) % 360) + 360) % 360; if (rt === 90 || rt === 180 || rt === 270) o.rot = rt;
 if (b.fixa === true) o.fixa = true;
-if (b.convencao === 'construirDemolir') o.convencao = b.convencao;
+if (b.convencao === 'construirDemolir' || b.convencao === 'reforma') o.convencao = b.convencao;
 if (b.semInst === 'arquitetura' || b.semInst === 'estrutural') o.semInst = b.semInst;
 o.titulo = ''; o.subtitulo = '';
 return o;
@@ -119189,6 +119190,7 @@ demolido: { rotulo: "PAREDE A DEMOLIR", cor: "#1f8a3b", fill: "none", hachura: n
 existente: { rotulo: "EXISTENTE A MANTER", cor: "#6b6b6b", fill: "#bdbdbd", hachura: null, tracejado: null },
 legenda: false, pisoHachura: "#333333"
 };
+var RE_CONSTROI = /^(IFC(WALL|COLUMN|BEAM|SLAB|ROOF|STAIR|RAMP|RAILING|FOOTING|PILE|MEMBER|PLATE|CURTAINWALL|DOOR|WINDOW|COVERING|BUILDINGELEMENTPART)|PAREDE|PILAR|VIGA|LAJE)/i;
 function estiloPadrao() {
 return { escala: 50, pena: "media", preenchimento: "hachura", cotas: true, marcaCota: "obliquo",
 textoCota: 2.5, unidade: "m", casas: 2, cotaParcial: true, niveis: true, marcasCorte: true, titulo: true,
@@ -119571,7 +119573,7 @@ var cx = caixa(d) || (d.area && d.area.x1 > d.area.x0 && d.area.y1 > d.area.y0 ?
 var cotas = cotasDe(d, e);
 var m = 32 * k;
 var conv = e.convencao === "reforma" ? CONV_REFORMA : (e.convencao === "construirDemolir" ? CONV_CD : null);
-var semLeg = !!(conv && conv.legenda === false), convFill = conv ? (conv.novo.hachura ? "url(#d2-hach-n)" : conv.novo.fill) : null;
+var semLeg = !!(conv && (conv.legenda === false || (extra && extra.semLegenda))), convFill = conv ? (conv.novo.hachura ? "url(#d2-hach-n)" : conv.novo.fill) : null;
 var vb = { x: cx.x0 - m, y: cx.y0 - m, w: Math.max((cx.x1 - cx.x0) + 2 * m + (d.tipo === "corte" && e.niveis ? 88 * k : 0), conv && !semLeg ? 118 * k : 0), h: (cx.y1 - cx.y0) + 2 * m + (e.titulo ? 10 * k : 0) + (conv && !semLeg ? 22 * k : 0) };
 var cad = d.cad || [], cadPath = "", cadTx = "";
 if (cad.length) {
@@ -119656,14 +119658,19 @@ if (abertos) p.push('<path d="' + abertos + '" fill="none" class="d2-corte' + (c
 }
 if (conv && p6) {
 var fN = "", aN = "";
-(d.cortes || []).forEach(function (c) { if (c.fase) return; if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
+fase = {};
+(d.cortes || []).forEach(function (c) {
+var ck = extra.p6.estilos && c.k ? extra.p6.estilos[c.k] : null; if (ck && (ck.visivel === false || ck.oculto)) return;
+var constroi = RE_CONSTROI.test(String(c.t || c.ifc || "IFCWALL"));
+if (c.fase) { var qf = fase[c.fase] || (fase[c.fase] = { f: "", a: "" }); if (c.fechado && constroi) qf.f += caminho(c.pts, true, c.arcos); else qf.a += caminho(c.pts, !!c.fechado, c.arcos); return; }
+if (!constroi) return; if (c.fechado) fN += caminho(c.pts, true, c.arcos); else aN += caminho(c.pts, false, c.arcos); });
 if (fN) p.push('<path d="' + fN + '" fill="' + convFill + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
 if (aN) p.push('<path d="' + aN + '" fill="none" class="d2-corte d2-corte-novo" style="stroke:' + conv.novo.cor + '" stroke-width="' + pena.corte + '" ' + NS + "/>");
 }
 p.push(svgFases(fase, d.linhasFase, pena, k, conv));
 if (conv && !semLeg) p.push(svgLegendaReforma(conv, vb, k, pena));
 if (d.portas && d.portas.length) p.push(svgPortas(d.portas, e, pena, extra && extra.p6 ? extra.p6 : null));
-if (d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto"));
+if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto"));
 if (!p6 && d.instImagens) p.push(svgInstImagens(d.instImagens, d.instClip));
 if (d.inst) p.push(svgInst(d.inst, k, pena));
 if (A7) p.push(A7.svg(d.anotP7, e, pena, "fundo"));
@@ -120015,6 +120022,7 @@ var key = (d.linhasK && d.linhasK[i]) || "_";
 gL[key] = (gL[key] || "") + "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]);
 });
 (d.cortes || []).forEach(function (c) {
+if (e.convencao && c.fase) return;
 var key = c.k || "_";
 if (c.fechado) gF[key] = (gF[key] || "") + caminho(c.pts, true, c.arcos); else gA[key] = (gA[key] || "") + caminho(c.pts, false, c.arcos);
 });
@@ -120766,6 +120774,8 @@ estilo: function (id) {
 var e = this.estado().estilos[id];
 if (!e) {
 var pd = (this.estado().padrao || {})[/^d2p-/.test(id) ? "planta" : "corte"];
+var VDe = global.BimVistasDisc, MVe = this._p6(), vA = VDe && MVe && VDe.ehAuto(id) ? MVe.estado().vistas[id] : null;
+if (vA && vA.nivelId != null) { var nat = this.estado().estilos[VDe.idNativa(vA.nivelId)]; pd = nat ? (function () { var o = clone(nat); delete o.convencao; return o; })() : (this.estado().padrao || {}).planta; }
 e = pd ? D2().normEstilo(clone(pd)) : D2().estiloPadrao();
 var c = this._cache[id];
 if (c && c.dados) { var cx = D2().caixa(c.dados); if (cx) e.escala = D2().escalaQueCabe(cx.x1 - cx.x0, cx.y1 - cx.y0); }
@@ -120778,15 +120788,20 @@ var lI = Math.max(Math.max.apply(null, xs) - Math.min.apply(null, xs), Math.max.
 e.escala = Math.min(e.escala || 50, lI <= 4 ? 25 : 50);
 }
 } catch (eEsc) { }
-this.estado().estilos[id] = e;
+if (!vA) this.estado().estilos[id] = e; else this._cru = { id: id, e: e };
 }
 var en = D2().normEstilo(e), M6 = this._p6();
 var fim = M6 ? M6.sobreporEstilo(id, en) : en;
 try {
 var eA = B() && B().editarEstado ? B().editarEstado() : null, BCa = global.BimCotas;
-if (eA && eA.estado && BCa && BCa.vistaTemCotasArq && BCa.vistaTemCotasArq(eA.estado, id)) { var cp = {}; Object.keys(fim).forEach(function (k) { cp[k] = fim[k]; }); cp.cotas = false; fim = cp; }
+if (eA && eA.estado && BCa && BCa.vistaTemCotasArq && BCa.vistaTemCotasArq(eA.estado, M6 && M6.raizAnotacao && global.BimVistasDisc && global.BimVistasDisc.ehAuto(id) ? M6.raizAnotacao(id) : id)) { var cp = {}; Object.keys(fim).forEach(function (k) { cp[k] = fim[k]; }); cp.cotas = false; fim = cp; }
 } catch (eNat) { }
 return fim;
+},
+_estiloGravar: function (id) {
+var E = this.estado().estilos;
+if (!E[id]) { this._cru = null; this.estilo(id); if (!E[id]) E[id] = this._cru && this._cru.id === id ? D2().normEstilo(this._cru.e) : this.estilo(id); }
+return E[id];
 },
 _extrair: function (d) {
 var r = this._extrairModelo(d);
@@ -120809,6 +120824,14 @@ return { ok: true, tipo: ehCorte ? "corte" : "planta", vazio: true, area: area, 
 },
 _extrairModelo: function (d) {
 var b = B(); if (!b || !b.vista2d) return { ok: false, erro: "O visualizador 3D ainda não abriu." };
+var P10c = global.BimP10UI;
+if (P10c && P10c.comTodasAsFases && !P10c._forc && this._temConvencao(d)) { var selfC = this; return P10c.comTodasAsFases(function () { return selfC._extrairModelo0(d, b); }); }
+return this._extrairModelo0(d, b);
+},
+_temConvencao: function (d) {
+try { var e = this.estado().estilos[d.id], M = this._p6(), v = M ? M.estado().vistas[d.id] : null, ef = v ? M.efetivo(v, M.estado()) : null; return !!((e && e.convencao && e.convencao !== "padrao") || (ef && ef.convencao) || (M && M._convForcada)); } catch (x) { return false; }
+},
+_extrairModelo0: function (d, b) {
 if (this._p6() && !/^d2e-/.test(String(d.id))) { var r6 = this._p6Extrair(d, b); if (r6) return r6; }
 if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura) });
 var c = d.corte;
@@ -121082,7 +121105,7 @@ var sig = null; try { sig = b.assinaturaVista(); } catch (e) { sig = null; } if 
 var H = global.BimFluidez && global.BimFluidez.Hash ? new global.BimFluidez.Hash() : null; if (!H) return null;
 try {
 var M6 = this._p6(), U = global.BimInstUI;
-H.txt(JSON.stringify(d)).txt(JSON.stringify(this.acimaCfg(id))).txt(JSON.stringify(this.estado().area || null));
+H.txt(JSON.stringify(d)).txt(JSON.stringify(this.acimaCfg(id))).txt(this._temConvencao(d) ? "cv" : "").txt(JSON.stringify(this.estado().area || null));
 if (M6) {
 var est6 = M6.estado(), vv = est6.vistas[id] || M6.vistaPadrao(/^d2c-/.test(String(id)) ? "corte" : "planta"), ef6 = M6.efetivo(vv, est6);
 if (ef6 && ef6.filtros && Object.keys(ef6.filtros).length) return null;
@@ -121809,7 +121832,7 @@ return;
 }
 var mnv = /^nv:(.+)$/.exec(String(pid));
 if (mnv) { this._nivelVisivel(id, mnv[1], valor === true || valor === "true" || valor === 1 || valor === "1"); return; }
-var est = e.estilos[id] || (e.estilos[id] = this.estilo(id));
+var est = this._estiloGravar(id);
 est[pid] = (pid === "escala" || pid === "casas" || pid === "textoCota") ? num(valor, est[pid]) : valor;
 if (pid === "preenchimento") est.corteForcado = true;
 if (pid === "marcaEsquadrias") est.marcaEsquadrias = valor === true || valor === "true" || valor === 1 || valor === "1";
@@ -121817,16 +121840,17 @@ if (pid === "caimentoTelha") est.caimentoTelha = valor === true || valor === "tr
 e.estilos[id] = D2().normEstilo(est);
 if (pid === "setaEscoamento" || pid === "cotaFundo") est[pid] = valor === true || valor === "true" || valor === 1 || valor === "1";
 e.estilos[id] = D2().normEstilo(est);
-this._gravar(); this.redesenhar(id, pid === "caimentoTelha" || pid === "marcaEsquadrias" || pid === "setaEscoamento" || pid === "cotaFundo");
+this._gravar(); this.redesenhar(id, pid === "caimentoTelha" || pid === "marcaEsquadrias" || pid === "setaEscoamento" || pid === "cotaFundo" || pid === "convencao");
+if (pid === "convencao") { try { if (global.BimFolhaUI && global.BimFolhaUI._esquecerDesenhos) global.BimFolhaUI._esquecerDesenhos(id); } catch (eCv) {} }
 },
 _nivelVisivel: function (id, chave, visivel) {
-var e = this.estado(), est = e.estilos[id] || (e.estilos[id] = this.estilo(id)), L = (est.niveisOcultos || []).filter(function (q) { return q !== chave; });
+var e = this.estado(), est = this._estiloGravar(id), L = (est.niveisOcultos || []).filter(function (q) { return q !== chave; });
 if (!visivel) L.push(chave);
 est.niveisOcultos = L; e.estilos[id] = D2().normEstilo(est);
 this._gravar(); this.redesenhar(id, false);
 },
 _niveisTodos: function (id, visivel) {
-var c = this._cache[id], e = this.estado(), est = e.estilos[id] || (e.estilos[id] = this.estilo(id));
+var c = this._cache[id], e = this.estado(), est = this._estiloGravar(id);
 est.niveisOcultos = visivel || !c || !c.dados ? [] : D2().niveisDaVista(c.dados, { niveisOcultos: [] }).map(function (n) { return n.chave; });
 e.estilos[id] = D2().normEstilo(est); this._gravar(); this.redesenhar(id, false);
 status(visivel ? "Todos os níveis aparecem nesta vista." : "Níveis ocultos nesta vista (Propriedades › Níveis para voltar).");
@@ -121848,7 +121872,7 @@ aplicarPadraoDet: function (id) {
 var P = global.PadraoDet; if (!P || !this.def(id)) return false;
 var empresa = (global.Auth && global.Auth.empresaId) ? global.Auth.empresaId() : null;
 var pd = P.estilo2D(P.ler(empresa)), e = this.estado();
-var est = e.estilos[id] || (e.estilos[id] = this.estilo(id));
+var est = this._estiloGravar(id);
 ["escala", "marcaCota", "textoCota", "unidade", "casas"].forEach(function (k) { est[k] = pd[k]; });
 e.estilos[id] = D2().normEstilo(est);
 this._gravar(); this.redesenhar(id, false);
@@ -122377,6 +122401,176 @@ global.BimVistasMotor = BimVistasMotor;
 if (typeof module !== "undefined" && module.exports) module.exports = BimVistasMotor;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimvistasdisc.js ==== */
+try {
+(function (global) {
+"use strict";
+function arr(v) { return Array.isArray(v) ? v : []; }
+function txt(v) { return v == null ? "" : String(v); }
+function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
+function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+var OCULTO = { visivel: false }, MEIO = { meioTom: true };
+function vg() {
+var o = {};
+for (var i = 0; i + 1 < arguments.length; i += 2) { var ov = arguments[i + 1]; arr(arguments[i]).forEach(function (c) { o[c] = clone(ov); }); }
+return o;
+}
+var HIDRO = ["OST_PipeCurves", "OST_PipeFitting", "OST_PipeAccessory"];
+var ELETR = ["OST_Conduit", "OST_CableTray", "OST_CableTrayFitting", "OST_ConduitFitting", "OST_ElectricalFixtures", "OST_ElectricalEquipment"];
+var CLIMA = ["OST_DuctCurves", "OST_DuctFitting", "OST_DuctTerminal"];
+var MOVEIS = ["OST_Furniture", "OST_FurnitureSystems", "OST_Casework", "OST_Entourage"];
+var EQUIP = ["OST_GenericModel", "OST_PlumbingFixtures", "OST_PlumbingEquipment", "OST_MechanicalEquipment"];
+var VEDA = ["OST_Walls", "OST_Doors", "OST_Windows"];
+var KITS = [
+{ id: "arquitetura", grupo: "Plantas de arquitetura", nome: "Planta de arquitetura", tipo: "planta", modelo: "ra-planta-arquitetura", disc: "civil", discVista: "arquitetura", icone: "planta", raiz: true,
+vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO) },
+{ id: "cd", grupo: "Plantas de construir e demolir", nome: "Planta de construir e demolir", tipo: "planta", modelo: "ra-planta-construir-demolir", disc: "civil", discVista: "arquitetura", icone: "construirDemolir", raiz: true,
+vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO, EQUIP, MEIO) },
+{ id: "forro", grupo: "Plantas de forro", nome: "Planta de forro", tipo: "forro", modelo: "ra-planta-forro", disc: "civil", discVista: "arquitetura", icone: "planta" },
+{ id: "estrutural", grupo: "Plantas estruturais", nome: "Planta estrutural", tipo: "estrutural", modelo: "ra-planta-estrutural", disc: "estrutura", discVista: "estrutural", icone: "estrutura" },
+{ id: "metalica", grupo: "Plantas de estrutura metálica", nome: "Planta de estrutura metálica", tipo: "planta", modelo: "ra-planta-metalica", disc: "metalica", discVista: "estrutural", icone: "guindaste",
+vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, VEDA, MEIO) },
+{ id: "madeira", grupo: "Plantas de estrutura de madeira", nome: "Planta de estrutura de madeira", tipo: "planta", modelo: "ra-planta-madeira", disc: "marcenaria", discVista: "estrutural", icone: "estrutura",
+vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, VEDA, MEIO) },
+{ id: "hidro", grupo: "Plantas hidrossanitárias", nome: "Planta hidrossanitária", tipo: "planta", modelo: "ra-planta-hidro", disc: "hidraulica", discVista: "hidraulica", icone: "link",
+vg: vg(ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO) },
+{ id: "eletrica", grupo: "Plantas elétricas", nome: "Planta elétrica", tipo: "planta", modelo: "ra-planta-eletrica", disc: "eletrica", discVista: "eletrica", icone: "vento",
+vg: vg(HIDRO, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO) },
+{ id: "clima", grupo: "Plantas de climatização", nome: "Planta de climatização", tipo: "planta", modelo: "ra-planta-climatizacao", disc: "hidraulica", discVista: "mecanica", icone: "vento",
+vg: vg(HIDRO, OCULTO, ELETR, OCULTO, MOVEIS, MEIO) }
+];
+var POR_ID = {}, POR_MODELO = {};
+KITS.forEach(function (k) { POR_ID[k.id] = k; if (k.tipo === "planta") POR_MODELO[k.modelo] = k; });
+function modelos() {
+var out = {};
+KITS.forEach(function (k) {
+if (k.tipo !== "planta") return;
+var m = { id: k.modelo, nome: k.nome + " RA", tipoVista: "planta", ra: true, campos: { disciplina: true, estiloVisual: true }, valores: { disciplina: k.discVista, estiloVisual: "linhasOcultas" } };
+if (k.id === "cd") { m.campos.convencao = true; m.campos.filtroFase = true; m.valores.convencao = "reforma"; m.valores.filtroFase = "tudo"; }
+out[k.modelo] = m;
+});
+return out;
+}
+var RE_AUTO = /^d2v-auto-([a-z]+)-(.+)$/;
+function chave(nivelId) { return txt(nivelId).replace(/[^\w-]/g, "_"); }
+var BimVistasDisc = {
+KITS: KITS,
+modelos: modelos,
+kit: function (id) { return POR_ID[id] || null; },
+idAuto: function (kitId, nivelId) { return "d2v-auto-" + kitId + "-" + chave(nivelId); },
+ehAuto: function (id) { return RE_AUTO.test(txt(id)); },
+kitDoId: function (id) { var m = RE_AUTO.exec(txt(id)); return m && POR_ID[m[1]] ? m[1] : null; },
+kitDaVista: function (id, v) {
+var m = v && POR_MODELO[v.modeloId]; if (m) return m.id;
+var k = POR_ID[this.kitDoId(id)]; if (!k || (v && (v.tipo !== k.tipo || (v.modeloId && v.modeloId !== k.modelo)))) return null;
+return k.id;
+},
+idNativa: function (nivelId) { return "d2p-" + chave(nivelId); },
+raizAnotacao: function (id, v) { var k = this.ehAuto(id) ? POR_ID[this.kitDaVista(id, v)] : null; return k && k.raiz && v && v.nivelId != null ? this.idNativa(v.nivelId) : null; },
+normAuto: function (a) {
+a = obj(a); var o = { fora: {}, desl: {}, folhasCD: {} };
+Object.keys(obj(a.fora)).forEach(function (k) { if (RE_AUTO.test(k) && a.fora[k]) o.fora[k] = 1; });
+Object.keys(obj(a.desl)).forEach(function (k) { if (POR_ID[k] && a.desl[k]) o.desl[k] = 1; });
+Object.keys(obj(a.folhasCD)).forEach(function (k) { if (k && a.folhasCD[k]) o.folhasCD[txt(k).slice(0, 40)] = 1; });
+return o;
+},
+vazio: function (a) { return !Object.keys(obj(a && a.fora)).length && !Object.keys(obj(a && a.desl)).length && !Object.keys(obj(a && a.folhasCD)).length; },
+molde: function (kit, nivel, norm, ctx) {
+ctx = ctx || {};
+var v = { id: this.idAuto(kit.id, nivel.id), tipo: kit.tipo, nome: kit.nome + " — " + txt(nivel.nome), nivelId: txt(nivel.id), disciplina: kit.discVista, discExp: true, modeloId: kit.modelo,
+nivelDetalhe: "medio", estiloVisual: "linhasOcultas", vg: clone(kit.vg || {}), escala: ctx.escala > 0 ? ctx.escala : 50 };
+return norm(v);
+},
+CORTE: Date.UTC(2026, 11, 2, 22, 0, 0),
+_jaTem: function (vistas, kit, nivelId) {
+if (kit.tipo === "planta") return false;
+var corte = this.CORTE;
+return Object.keys(vistas).some(function (k) { var v = vistas[k], t = /^d2v-[0-9a-z]{8}/.test(k) ? parseInt(k.slice(4, 12), 36) : Infinity; return v && !RE_AUTO.test(k) && !(t >= corte) && !v.depId && v.tipo === kit.tipo && txt(v.nivelId) === txt(nivelId) && v.modeloId !== "ra-planta-fundacao"; });
+},
+completar: function (p6, niveis, norm, ctx) {
+var self = this, r = { n: 0, tirou: 0 };
+if (!p6 || !p6.vistas || !arr(niveis).length) return r;
+ctx = ctx || {};
+var ger = this._ger(p6), a = p6.auto || (p6.auto = this.normAuto(null)), quero = {}, nomes = {};
+Object.keys(p6.vistas).forEach(function (k) { if (!RE_AUTO.test(k) || !self.limpa(p6, k)) nomes[txt(p6.vistas[k].nome).toLowerCase()] = 1; });
+arr(ctx.nomes).forEach(function (n) { nomes[txt(n).toLowerCase()] = 1; });
+KITS.forEach(function (kit) {
+arr(niveis).forEach(function (nv) {
+if (!nv || nv.id == null) return;
+var id = self.idAuto(kit.id, nv.id); if (a.fora[id]) return;
+var at = p6.vistas[id];
+if (at && !self.limpa(p6, id)) { quero[id] = 1; return; }
+if (self._jaTem(p6.vistas, kit, nv.id)) return;
+quero[id] = 1;
+var m = self.molde(kit, nv, norm, { escala: ctx.escalaDe ? ctx.escalaDe(nv.id) : 0 }), base = m.nome, i = 1;
+while (nomes[m.nome.toLowerCase()]) m.nome = base + " (" + (++i) + ")";
+nomes[m.nome.toLowerCase()] = 1;
+var js = JSON.stringify(m);
+if (!at) r.n++;
+if (!at || ger[id] !== js) { p6.vistas[id] = m; ger[id] = js; }
+});
+});
+Object.keys(ger).forEach(function (id) {
+if (quero[id]) return;
+if (p6.vistas[id] && self.limpa(p6, id)) { delete p6.vistas[id]; r.tirou++; }
+delete ger[id];
+});
+return r;
+},
+_ger: function (p6) {
+if (!p6._autoGer) Object.defineProperty(p6, "_autoGer", { value: {}, enumerable: false, configurable: true, writable: true });
+return p6._autoGer;
+},
+limpa: function (p6, id) { var g = p6 && p6._autoGer ? p6._autoGer[id] : null; return !!g && !!p6.vistas[id] && JSON.stringify(p6.vistas[id]) === g; },
+paraGravar: function (p6) {
+var self = this, o = {};
+Object.keys(p6).forEach(function (k) { o[k] = p6[k]; });
+o.vistas = {};
+Object.keys(obj(p6.vistas)).forEach(function (k) { if (!(RE_AUTO.test(k) && self.limpa(p6, k))) o.vistas[k] = p6.vistas[k]; });
+if (this.vazio(p6.auto)) delete o.auto;
+return o;
+},
+ligarGravar: function (p6) {
+var self = this;
+Object.defineProperty(p6, "toJSON", { value: function () { return self.paraGravar(this); }, enumerable: false, configurable: true, writable: true });
+return p6;
+},
+marcarFora: function (p6, id, fora) {
+if (!RE_AUTO.test(txt(id))) return false;
+var a = p6.auto || (p6.auto = this.normAuto(null));
+if (fora) a.fora[id] = 1; else delete a.fora[id];
+return true;
+},
+numeroCopia: function (numero, usados, prox) {
+var m = /^(\d+)\/(\d+)$/.exec(txt(numero).trim());
+if (!m) return prox ? prox() : "";
+var w = m[1].length, ws = m[2].length, tot = parseInt(m[2], 10), emUso = {};
+arr(usados).forEach(function (u) { var q = /^(\d+)\/\d+$/.exec(txt(u).trim()); if (q) emUso[parseInt(q[1], 10)] = 1; });
+function p(n, l) { return ("000000" + n).slice(-Math.max(l, txt(n).length)); }
+for (var n = parseInt(m[1], 10) + 1; n < 1000; n++) if (!emUso[n]) return p(n, w) + "/" + p(Math.max(tot, n), ws);
+return "";
+},
+folhaConstruirDemolir: function (f, opc) {
+opc = opc || {};
+var n = clone(f), q = 0;
+arr(n.blocos).forEach(function (b) { if (b && b.tipo === "viewport" && !/^d3:/.test(txt(b.vistaId))) { b.convencao = "reforma"; q++; } });
+n.conteudo = opc.nome || ("Construir e Demolir" + (n.conteudo ? " - " + n.conteudo : ""));
+n.auto = ""; n.cdDe = txt(f.id);
+return { folha: n, vistas: q };
+},
+blocoLegenda: function (conv, n, x, y, w) {
+n = n || {};
+var it = [["novo", n.novo], ["demolido", n.demolido], ["existente", n.existente]].filter(function (p) { return p[1] > 0 && conv && conv[p[0]]; });
+if (!it.length) return null;
+return { tipo: "tabela", x: x, y: y, w: w, h: (it.length + 1) * 5, titulo: "LEGENDA", cabecalho: ["Construir e demolir"],
+linhas: it.map(function (p) { return [conv[p[0]].rotulo]; }),
+amostras: it.map(function (p) { var c = conv[p[0]]; return { cor: c.cor, fill: c.fill, hachura: null, tracejado: !!c.tracejado }; }) };
+}
+};
+global.BimVistasDisc = BimVistasDisc;
+if (typeof module !== "undefined" && module.exports) module.exports = BimVistasDisc;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimmodelovista.js ==== */
 try {
 (function (global) {
@@ -122399,6 +122593,7 @@ function P2() { return global.Bim2D || null; }
 function NAV() { return dep("BimNavegador", "./bimnavegador.js"); }
 function MOT() { return dep("BimVistasMotor", "./bimvistasmotor.js"); }
 function V3() { return dep("BimVG3D", "./bimvg3d.js"); }
+function VD() { return dep("BimVistasDisc", "./bimvistasdisc.js"); }
 function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
 function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
 function escH(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -122419,7 +122614,8 @@ vg: { nome: "Sobreposições V/G modelo" },
 filtros: { nome: "Filtros de sobreposição V/G" },
 anot: { nome: "Anotação (V/G)" },
 fase: { nome: "Fase" },
-filtroFase: { nome: "Filtro de fase" }
+filtroFase: { nome: "Filtro de fase" },
+convencao: { nome: "Convenção de reforma", so: PLANTAS }
 };
 var ANOT_CATS = { cotas: "Cotas", textos: "Textos e notas-chave", etiquetas: "Etiquetas (identificadores)", niveis: "Níveis", eixos: "Eixos" };
 var FAIXA_PADRAO = {
@@ -122462,6 +122658,7 @@ valores: { escala: 20, nivelDetalhe: "alto", estiloVisual: "linhasOcultas" } },
 campos: { escala: true, nivelDetalhe: true },
 valores: { escala: 10, nivelDetalhe: "alto" } }
 };
+(function () { var D = VD(); if (!D) return; var m = D.modelos(); Object.keys(m).forEach(function (k) { MODELOS_RA[k] = m[k]; }); })();
 var DADOS = { estilos: null, penas: null, carregando: false, erro: "" };
 var RESERVA_PENAS = { escalas: [50], tabela: { "50": [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 0.85, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.4, 2.8] }, pxPorMm: 3.7795, pxMinimo: 0.5 };
 var RESERVA_ESTILOS = { categorias: {}, padroesLinha: { continua: { nome: "Contínua", mm: [] } }, preenchimentos: { vazio: { nome: "Sem preenchimento", tipo: "vazio" } }, meioTom: { cor: "#9aa0a6" } };
@@ -122530,6 +122727,7 @@ o.vg = {}; Object.keys(obj(v.vg)).forEach(function (k) { var ov = BimModeloVista
 o.filtros = {}; Object.keys(obj(v.filtros)).forEach(function (k) { var ov = BimModeloVista.normOv(v.filtros[k]); if (ov) o.filtros[k] = ov; });
 o.anot = {}; Object.keys(ANOT_CATS).forEach(function (k) { if (obj(v.anot)[k] === false) o.anot[k] = false; });
 o.fase = v.fase ? txt(v.fase).slice(0, 60) : null; o.filtroFase = v.filtroFase ? txt(v.filtroFase).slice(0, 30) : null;
+if (v.convencao === "reforma" || v.convencao === "construirDemolir") o.convencao = v.convencao;
 if (v.depId) o.depId = txt(v.depId);
 if (v.subj && v.subj.nivelId != null && v.subj.nivelId !== "") o.subj = { nivelId: txt(v.subj.nivelId) };
 o.modeloId = v.modeloId ? txt(v.modeloId) : null;
@@ -122573,6 +122771,7 @@ var base = this.normVista(assign({ tipo: tipo }, obj(m.valores), { faixa: obj(m.
 Object.keys(CAMPOS).forEach(function (c) {
 if (!obj(m.campos)[c]) return;
 if (CAMPOS[c].so && !CAMPOS[c].so[tipo]) return;
+if (c === "convencao" && !base[c]) return;
 o.campos[c] = true; o.valores[c] = clone(base[c]);
 });
 return o;
@@ -122602,7 +122801,7 @@ if (v && v.depId && !_prof) {
 var pai = obj(estado && estado.vistas)[v.depId];
 if (pai && pai.id !== v.id && !pai.depId) {
 var ep = this.efetivo(pai, estado, 1);
-["escala", "nivelDetalhe", "disciplina", "estiloVisual", "faixa", "vg", "filtros", "anot", "fase", "filtroFase", "recorte", "subj"].forEach(function (c) {
+["escala", "nivelDetalhe", "disciplina", "estiloVisual", "faixa", "vg", "filtros", "anot", "fase", "filtroFase", "convencao", "recorte", "subj"].forEach(function (c) {
 if (c === "faixa" && !PLANTAS[o.tipo]) return;
 o[c] = clone(ep[c]); trav[c] = "Dependente de " + txt(pai.nome);
 });
@@ -122628,7 +122827,7 @@ modeloDaVista: function (v, nome, id) {
 var campos = {}, valores = {};
 Object.keys(CAMPOS).forEach(function (c) {
 if (CAMPOS[c].so && !CAMPOS[c].so[v.tipo]) return;
-if ((c === "fase" || c === "filtroFase") && !v[c]) return;
+if ((c === "fase" || c === "filtroFase" || c === "convencao") && !v[c]) return;
 campos[c] = true; valores[c] = clone(v[c]);
 });
 if (PLANTAS[v.tipo] && !valores.faixa) valores.faixa = clone(FAIXA_PADRAO[v.tipo]);
@@ -122692,13 +122891,14 @@ return false;
 },
 materialDe: null,
 _semTemp: 0,
+_convForcada: false,
 semTemporario: function (fn) { this._semTemp++; try { return fn(); } finally { this._semTemp--; } },
 temporarioAtivo: function () {
 var SI = global.BimSelInst; if (!SI) return false;
 try { return !!((SI.meioTom && SI.meioTom().length) || (SI.revelando && SI.revelando()) || (SI.ocultos && SI.ocultos().length)); } catch (e) { return false; }
 },
 classificar: function (dados, ef, estilos, filtroDe) {
-var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef), faseDe = this._faseDe(ef);
+var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef), faseDe = this._convForcada || (ef && ef.convencao) ? null : this._faseDe(ef);
 var semT = this._semTemp > 0;
 var revDe = null; try { revDe = !semT && global.BimSelInst && global.BimSelInst.revelando && global.BimSelInst.revelando() ? global.BimSelInst.ocultosMapa() : null; } catch (eRv) { revDe = null; }
 var ctxDe = null; try { ctxDe = !semT && global.BimSelInst && global.BimSelInst.meioTomMapa ? global.BimSelInst.meioTomMapa() : null; if (ctxDe && !Object.keys(ctxDe).length) ctxDe = null; } catch (eCx) { ctxDe = null; }
@@ -122935,13 +123135,14 @@ TIPOS_PLANTA: [
 { id: "forro", rotulo: "Planta de forro", tipo: "forro", modelo: "ra-planta-forro", nome: "Planta de forro" },
 { id: "fundacao", rotulo: "Planta de fundação", tipo: "estrutural", modelo: "ra-planta-fundacao", nome: "Planta de fundação" },
 { id: "cobertura", rotulo: "Planta de cobertura", tipo: "planta", modelo: "ra-planta-cobertura", nome: "Planta de cobertura" }
-],
+].concat((VD() ? VD().KITS : []).filter(function (k) { return k.tipo === "planta"; }).map(function (k) { return { id: k.id, rotulo: k.nome, tipo: "planta", modelo: k.modelo, nome: k.nome }; })),
 MARCA_NIVEL: "{nível}",
 tipoPlanta: function (id) { return this.TIPOS_PLANTA.filter(function (t) { return t.id === id; })[0] || null; },
 tipoPlantaDe: function (v) {
 v = obj(v);
 if (v.tipo === "estrutural" && v.modeloId === "ra-planta-fundacao") return "fundacao";
 if (v.tipo === "planta" && v.modeloId === "ra-planta-cobertura") return "cobertura";
+if (v.tipo === "planta" && v.modeloId && VD()) { var kd = VD().kitDaVista("", v); if (kd) return kd; }
 return PLANTAS[v.tipo] ? v.tipo : null;
 },
 nomePlanta: function (molde, nivelNome) {
@@ -122985,8 +123186,8 @@ var antigo = this.tipoPlanta(this.tipoPlantaDe(v));
 if (antigo && antigo.id === tp.id) return { ok: true, msg: "A vista já é " + tp.rotulo + "." };
 if ((v.tipo === "forro") !== (tp.tipo === "forro")) v.faixa = clone(FAIXA_PADRAO[tp.tipo]);
 if (v.modeloId && antigo && v.modeloId === antigo.modelo) v.modeloId = tp.modelo;
-else if (tp.id === "fundacao") v.modeloId = tp.modelo;
-v.tipo = tp.tipo;
+else if (tp.id === "fundacao" || (VD() && tp.tipo === "planta" && VD().kit(tp.id))) v.modeloId = tp.modelo;
+v.tipo = tp.tipo; delete v.convencao;
 v.disciplina = tp.tipo === "estrutural" ? "estrutural" : "arquitetura";
 var auto = this.TIPOS_PLANTA.concat([{ nome: "Planta baixa" }]).filter(function (t) { return txt(v.nome).indexOf(t.nome + " — ") === 0; })[0];
 if (auto) {
@@ -123011,8 +123212,15 @@ return { ok: true, msg: "A planta agora corta o " + novo.nome + "." };
 },
 GRUPOS: [
 { id: "g-plantas", tipos: { planta: 1 }, rotulo: "Plantas de piso", icone: "planta" },
+{ id: "g-arquitetura", kit: "arquitetura", tipos: {}, rotulo: "Plantas de arquitetura", icone: "planta" },
+{ id: "g-cd", kit: "cd", tipos: {}, rotulo: "Plantas de construir e demolir", icone: "construirDemolir" },
 { id: "g-forros", tipos: { forro: 1 }, rotulo: "Plantas de forro", icone: "planta" },
 { id: "g-estruturais", tipos: { estrutural: 1 }, rotulo: "Plantas estruturais", icone: "estrutura" },
+{ id: "g-metalica", kit: "metalica", tipos: {}, rotulo: "Plantas de estrutura metálica", icone: "guindaste" },
+{ id: "g-madeira", kit: "madeira", tipos: {}, rotulo: "Plantas de estrutura de madeira", icone: "estrutura" },
+{ id: "g-hidro", kit: "hidro", tipos: {}, rotulo: "Plantas hidrossanitárias", icone: "link" },
+{ id: "g-eletrica", kit: "eletrica", tipos: {}, rotulo: "Plantas elétricas", icone: "vento" },
+{ id: "g-clima", kit: "clima", tipos: {}, rotulo: "Plantas de climatização", icone: "vento" },
 { id: "g-elevacoes", tipos: { elevacao: 1 }, so: "exterior", rotulo: "Elevações (Elevação da construção)", icone: "casa" },
 { id: "g-elevacoes-int", tipos: { elevacao: 1 }, so: "interior", rotulo: "Elevações (Elevação interior)", icone: "casa" },
 { id: "g-cortes", tipos: { corte: 1 }, rotulo: "Cortes (Corte da construção)", icone: "corte" },
@@ -123031,15 +123239,17 @@ return no;
 function grupos(lista, prefixo) {
 var out = [];
 self.GRUPOS.forEach(function (g) {
-var fs = lista.filter(function (it) { return g.tipos[it.tipo] && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
+var fs = lista.filter(function (it) { return (it.kit && it.tipo === "planta" ? g.kit === it.kit : !g.kit && g.tipos[it.tipo]) && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
 if (!fs.length) return;
 var filhos;
-if (org === "nivel" && (g.tipos.planta || g.tipos.forro || g.tipos.estrutural)) {
+if (org === "nivel" && (g.kit || g.tipos.planta || g.tipos.forro || g.tipos.estrutural)) {
 var porN = {}, ordemN = [];
 fs.forEach(function (it) { var n = it.nivel || "Sem nível"; if (!porN[n]) { porN[n] = []; ordemN.push(n); } porN[n].push(it); });
 filhos = ordemN.map(function (n) { return { id: prefixo + g.id + ":" + n, rotulo: n, icone: "niveis", n: porN[n].length, filhos: porN[n].map(folha) }; });
 } else filhos = fs.map(folha);
-out.push({ id: prefixo + g.id, rotulo: g.rotulo, icone: g.icone, n: fs.length, filhos: filhos });
+var nog = { id: prefixo + g.id, rotulo: g.rotulo, icone: g.icone, n: fs.length, filhos: filhos };
+if (g.kit || (fs.length && fs.every(function (it) { return it.auto; }))) nog.aberto = false;
+out.push(nog);
 });
 return out;
 }
@@ -123067,7 +123277,22 @@ try { var v3 = V3(), e3 = v3 ? v3.normEntrada(obj(e.vg3d)["3d"]) : null; if (e3)
 Object.keys(obj(e.estilosObj)).forEach(function (k) { var q = self.normEstiloObj(e.estilosObj[k]); if (q && /^[A-Za-z0-9_]+(\/[^\/]{1,60})?$/.test(k)) o.estilosObj[k] = q; });
 Object.keys(obj(e.vistas)).forEach(function (k) { o.vistas[k] = self.normVista(assign({}, e.vistas[k], { id: k })); });
 Object.keys(obj(e.modelos)).forEach(function (k) { if (!MODELOS_RA[k]) o.modelos[k] = self.normModelo(assign({}, e.modelos[k], { id: k })); });
+var Dv = VD(); if (Dv) { o.auto = Dv.normAuto(e.auto); Dv.ligarGravar(o); }
 return o;
+},
+_completando: false,
+completarAuto: function (p6) {
+var D = VD(), P = P2(); if (!D || !P || this._completando || !this.ativo()) return null;
+var L = []; try { L = P._cfg && P._cfg.niveis ? arr(P._cfg.niveis()) : []; } catch (e) { L = []; }
+if (!L.length) return null;
+var self = this, p = p6 || this.estado(), raiz = P.estado();
+this._completando = true;
+try {
+return D.completar(p, L, function (v) { return self.normVista(v); }, {
+escalaDe: function (nid) { var id = D.idNativa(nid), v = p.vistas[id], s = obj(raiz && raiz.estilos)[id]; return (v && v.escala) || (s && s.escala) || 0; },
+nomes: L.map(function (n) { return "Planta baixa — " + n.nome; })
+});
+} catch (eC) { return null; } finally { this._completando = false; }
 },
 estado: function () {
 var P = P2(), raiz;
@@ -123076,7 +123301,7 @@ else {
 if (!this._local) { var e = null; try { e = JSON.parse((global.localStorage && global.localStorage.getItem(this._chave())) || "null"); } catch (x) { e = null; } this._local = { p6: e }; }
 raiz = this._local;
 }
-if (!raiz.p6 || raiz.p6 !== this._normDe) { raiz.p6 = this._norm(raiz.p6); this._normDe = raiz.p6; }
+if (!raiz.p6 || raiz.p6 !== this._normDe) { raiz.p6 = this._norm(raiz.p6); this._normDe = raiz.p6; this.completarAuto(raiz.p6); }
 return raiz.p6;
 },
 gravar: function () {
@@ -123111,6 +123336,7 @@ sobreporEstilo: function (id, e) {
 var v = this.estado().vistas[id]; if (!v) return e;
 var ef = this.efetivo(v, this.estado());
 e.escala = ef.escala;
+if (ef.convencao && PLANTAS[v.tipo]) { e.convencao = ef.convencao; delete e.corCotas; }
 if (v.tipo === "desenho") { e.cotas = false; e.niveis = false; e.marcasCorte = false; }
 if (obj(ef.anot).cotas === false) e.cotas = false;
 if (obj(ef.anot).niveis === false) e.niveis = false;
@@ -123216,6 +123442,7 @@ var graf = secs.filter(function (s) { return s.nome === "Gráficos"; })[0];
 if (graf) {
 graf.params = graf.params.filter(function (p) { return p.id !== "padraodet"; });
 graf.params.forEach(function (p) {
+if (p.id === "convencao" && T.convencao) { p.leitura = true; p.valor = (D2() && D2().CONVENCOES[ef.convencao]) || ef.convencao; p.motivo = trav("convencao"); return; }
 if (p.id !== "escala") return;
 p.valor = String(ef.escala);
 p.opcoes = ESCALAS.map(function (s) { return { id: String(s), rotulo: "1:" + s }; });
@@ -123351,6 +123578,7 @@ try { if (global.BimFolhaUI && global.BimFolhaUI._desenhos) { var DD = global.Bi
 try { if (global.BimFocoUI && global.BimFocoUI.vistaMudou) global.BimFocoUI.vistaMudou(id); } catch (eFU) {}
 return true;
 }
+if (pid === "convencao") { if (bloqueado("convencao")) return true; delete v.convencao; return false; }
 if (pid === "p6:fase") { if (bloqueado("fase")) return true; v.fase = valor ? txt(valor) : null; if (!valor) v.filtroFase = v.filtroFase || null; this.gravar(); this._redesenhar(id, true); this._repintarProps(); return true; }
 if (pid === "p6:filtrofase") { if (bloqueado("filtroFase")) return true; v.filtroFase = valor ? txt(valor) : null; this.gravar(); this._redesenhar(id, true); return true; }
 if (pid === "p6:subj") { if (bloqueado("subj")) return true; v.subj = valor ? { nivelId: txt(valor) } : undefined; if (!valor) delete v.subj; this.gravar(); this._redesenhar(id, true); return true; }
@@ -123441,7 +123669,7 @@ var txtModo = { so: "com os mesmos parâmetros e V/G próprio", detalhes: "com o
 status("Vista duplicada: “" + nv.nome + "”, " + txtModo + ".");
 return nv;
 },
-raizAnotacao: function (id) { try { var MT = MOT(); return MT ? MT.raizAnotacao(this.estado(), id) : id; } catch (e) { return id; } },
+raizAnotacao: function (id) { try { var MT = MOT(), Dr = VD(), r0 = MT ? MT.raizAnotacao(this.estado(), id) : id, ra = Dr && Dr.ehAuto(r0) ? Dr.raizAnotacao(r0, this.estado().vistas[r0]) : null; return ra || r0; } catch (e) { return id; } },
 renomearVista: function (id, nome) {
 var P = P2(), d = P ? P.def(id) : null; if (!d) return { ok: false, erro: "Vista não encontrada." };
 var v = this.vistaObj(id, d); if (!v) return { ok: false, erro: "Vista não encontrada." };
@@ -123463,7 +123691,7 @@ return D2().proximaLetra(usadas);
 excluir: function (id) {
 var e = this.estado(); if (!e.vistas[id]) return false;
 var MT = MOT(), ids = MT ? MT.idsDaExclusao(e, id) : [id];
-this.mutar("Excluir vista", ids.map(function (k) { return { a: "vistas", k: k }; }), function () { ids.forEach(function (k) { delete e.vistas[k]; }); });
+this.mutar("Excluir vista", ids.map(function (k) { return { a: "vistas", k: k }; }), function () { ids.forEach(function (k) { delete e.vistas[k]; if (VD()) VD().marcarFora(e, k, true); }); });
 this.gravar();
 return true;
 },
@@ -123706,12 +123934,17 @@ return true;
 },
 abrirOrganizacao: function () {
 var self = this, N = NAV(); if (!N || !global.UI || !global.UI.modal) return false;
-var at = N.organizacao();
+var at = N.organizacao(), Dk = VD(), est = this.estado(), aut = Dk && this.ativo() ? (est.auto || (est.auto = Dk.normAuto(null))) : null;
+var hAuto = !aut ? "" : '<fieldset style="border:1px solid var(--linha,#ccc);border-radius:6px;padding:8px 10px;margin-top:12px"><legend><b>Plantas automáticas de cada nível</b></legend><p class="muted" style="margin:0 0 6px;font-size:11.5px">Nascem com o nível, já configuradas. Desmarque as que este projeto não usa.</p>' +
+Dk.KITS.map(function (k) { return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" data-vd-kit="' + k.id + '"' + (aut.desl[k.id] ? "" : " checked") + "> " + escH(k.grupo) + "</label>"; }).join("") +
+(Object.keys(aut.fora).length ? '<label style="display:flex;gap:8px;align-items:center;padding:6px 0 0"><input type="checkbox" data-vd-voltar> Trazer de volta as ' + Object.keys(aut.fora).length + " que foram excluídas</label>" : "") + "</fieldset>";
 var h = '<p class="muted" style="margin:0 0 10px">Organização do navegador: agrupa as vistas do Navegador de projeto. Fica guardado neste aparelho.</p>' +
-Object.keys(N.ORGANIZACOES).map(function (k) { return '<label style="display:flex;gap:8px;align-items:center;padding:5px 0"><input type="radio" name="p6-org" value="' + k + '"' + (k === at ? " checked" : "") + "> " + escH(N.ORGANIZACOES[k]) + "</label>"; }).join("");
+Object.keys(N.ORGANIZACOES).map(function (k) { return '<label style="display:flex;gap:8px;align-items:center;padding:5px 0"><input type="radio" name="p6-org" value="' + k + '"' + (k === at ? " checked" : "") + "> " + escH(N.ORGANIZACOES[k]) + "</label>"; }).join("") + hAuto;
 global.UI.modal("Organização do navegador", h, [
 { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-{ texto: "Aplicar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="p6-org"]:checked'); global.UI.fecharModal(); if (r) { N.definirOrganizacao(r.value); self._arvore(); status("Navegador organizado: " + N.ORGANIZACOES[r.value] + "."); } } }
+{ texto: "Aplicar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="p6-org"]:checked');
+if (aut) { [].forEach.call(document.querySelectorAll("[data-vd-kit]"), function (c) { var k = c.getAttribute("data-vd-kit"); if (c.checked) delete aut.desl[k]; else aut.desl[k] = 1; }); var vt = document.querySelector("[data-vd-voltar]"); if (vt && vt.checked) aut.fora = {}; self.gravar(); self.completarAuto(est); }
+global.UI.fecharModal(); if (r) { N.definirOrganizacao(r.value); self._arvore(); status("Navegador organizado: " + N.ORGANIZACOES[r.value] + "."); } } }
 ]);
 return true;
 },
@@ -123948,14 +124181,21 @@ return self.ativo() ? { id: "grupos", rotulo: "Grupos", icone: "camadas", aberto
 },
 itensVistas: function () {
 var P = P2(), est = this.estado(), out = [], self = this; if (!P) return out;
-var NV = []; try { NV = P.niveis(); } catch (e) { NV = []; }
+this.completarAuto(est);
+var Dv = VD(), BPv = global.BimPrevia, lic = {}, NV = []; try { NV = P.niveis(); } catch (e) { NV = []; }
+function mostraKit(kid) {
+if (obj(est.auto && est.auto.desl)[kid]) return false;
+if (lic[kid] == null) { try { lic[kid] = !BPv || !BPv.disciplina || !!BPv.disciplina(Dv.kit(kid).disc); } catch (eL) { lic[kid] = true; } }
+return lic[kid];
+}
 NV.forEach(function (n) { var id = P.idPlanta(n.id), v = est.vistas[id]; out.push({ id: id, tipo: "planta", nome: (v && v.nome) || "Planta baixa — " + n.nome, disciplina: v ? v.disciplina : "arquitetura", nivel: n.nome, nivelId: n.id, icone: "planta" }); });
 var CS = []; try { CS = P.cortes(); } catch (e2) { CS = []; }
 CS.forEach(function (c) { var id = P.idCorte(c.id), v = est.vistas[id]; out.push({ id: id, tipo: "corte", nome: (v && v.nome) || "Corte " + c.letra, disciplina: v ? v.disciplina : "arquitetura", icone: "corte" }); });
 Object.keys(est.vistas).forEach(function (k) {
 if (!/^d2v-/.test(k)) return;
 var v = est.vistas[k], nv = NV.filter(function (n) { return String(n.id) === String(v.nivelId); })[0];
-out.push({ id: k, tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior,
+if (Dv && Dv.ehAuto(k) && (!nv || !mostraKit(Dv.kitDoId(k)))) return;
+out.push({ id: k, kit: Dv ? Dv.kitDaVista(k, v) : null, auto: !!(Dv && Dv.ehAuto(k)), tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior,
 icone: { forro: "planta", estrutural: "estrutura", elevacao: "casa", corte: "corte", chamada: "alvo", desenho: "regua" }[v.tipo] || "planta" });
 });
 return out;
@@ -124051,6 +124291,7 @@ arr(muda).forEach(function (m) {
 if (m.a === "vg3d" && !e.vg3d) e.vg3d = {};
 var mapa = e[m.a]; if (!mapa) return;
 var val = m[sentido === "antes" ? "antes" : "depois"];
+if (m.a === "vistas" && VD()) VD().marcarFora(e, m.k, val == null);
 if (val == null) { delete mapa[m.k]; if (m.a === "vistas") sumiram.push(m.k); }
 else {
 mapa[m.k] = m.a === "vistas" ? self.normVista(assign({}, val, { id: m.k })) : m.a === "modelos" ? self.normModelo(assign({}, val, { id: m.k })) : m.a === "vg3d" ? V3().normEntrada(val) : self.normEstiloObj(val);
@@ -199017,7 +199258,8 @@ try { M = global.BimModeloVista && global.BimModeloVista.ativo && global.BimMode
 var ids = [];
 (P.niveis() || []).forEach(function (n) { ids.push(P.idPlanta(n.id)); });
 (P.cortes() || []).forEach(function (c) { ids.push(P.idCorte(c.id)); });
-Object.keys(vs).forEach(function (k) { var t = vs[k] && vs[k].tipo; if (t === "planta" || t === "corte" || t === "elevacao") ids.push(k); });
+var VDc = global.BimVistasDisc;
+Object.keys(vs).forEach(function (k) { if (VDc && VDc.ehAuto(k)) return; var t = vs[k] && vs[k].tipo; if (t === "planta" || t === "corte" || t === "elevacao") ids.push(k); });
 ids.forEach(function (id) {
 if (vistos[id]) return; vistos[id] = 1;
 var d = P.def(id), pj = d ? projVista(id) : null; if (!d || !pj) return;
@@ -214120,6 +214362,56 @@ this.abrir(nid);
 status("Folha duplicada" + (modo === "carimbo" ? " (só o carimbo)" : modo === "vistas" ? " (com as vistas)" : modo === "vistas-desenhos" ? " (com as vistas e os desenhos)" : "") + ": " + this.nomeFolha(PR().normalizar(salvo), f) + ".");
 return nid;
 },
+duplicarConstruirDemolir: function (id, opts) {
+opts = opts || {};
+var self = this, a = this.achar(id), VDf = global.BimVistasDisc, BF = global.BimFases, st = this._estadoBim(), D = D2();
+if (!a || !VDf) { toast("Folha não encontrada.", "aviso"); return null; }
+if (!st) { toast("Abra o modelo da obra primeiro.", "aviso"); return null; }
+var oc = this._opcCD(), n = { novo: 0, demolido: 0, existente: 0 };
+var cls = BF ? BF.classificar(st, BF.faseNova(BF.lista(st)), oc.deps) : null;
+if (cls) { n.novo = cls.n.novo; n.demolido = cls.n.demolido + cls.n.temporario; n.existente = cls.n.existente; }
+if (!n.demolido && !n.existente) { if (!opts.calado) toast("Nada está marcado como existente nem a demolir: marque as fases (Propriedades da peça, ou Modificar › Demolir) e gere a prancha de novo.", "aviso"); if (opts.calado) return null; }
+var reg = clone(a.reg), pr = PR().normalizar(reg), r = VDf.folhaConstruirDemolir(a.folha, { nome: opts.nome }), f = r.folha, k = 1, ids = {}, usados = [];
+pr.folhas.forEach(function (x) { k = Math.max(k, x.n + 1); ids[x.id] = 1; usados.push(PR().numeroFolha(pr, x)); });
+var novoId = "f" + Date.now().toString(36) + k; while (ids[novoId]) novoId += "x";
+f.id = novoId; f.n = k; f.numero = VDf.numeroCopia(PR().numeroFolha(pr, a.folha), usados, function () { return self._proximoNumero(pr, a.folha); });
+var ar = a.geo.area, co = a.geo.coluna, noCol = !!(co && !a.geo.semColuna && co.w >= 50 && !arr(pr.coluna).length), W = Math.max(40, Math.min(70, noCol ? co.w - 12 : ar.w * 0.16));
+var leg = VDf.blocoLegenda(D.CONV_REFORMA, n, noCol ? co.x + 6 : ar.x + ar.w - W - 2, noCol ? co.y + 12 : ar.y + 4, W);
+if (leg) f.blocos.push(leg);
+pr.folhas.splice(a.ix + 1, 0, f);
+pr.id = reg.id; pr.obraId = reg.obraId; pr.criadoEm = reg.criadoEm;
+var salvo = this.salvarRegistro(pr, true); if (!salvo) return null;
+var nid = this.idFolha(salvo.id, novoId);
+try { var g = this.G(); if (g && g._nivArvore) g._nivArvore(); } catch (e) {}
+if (!opts.calado) this.abrir(nid);
+status("Prancha Construir e Demolir: " + this.nomeFolha(PR().normalizar(salvo), f) + " — " + r.vistas + " vista(s) na convenção; " + n.novo + " peça(s) a construir, " + n.demolido + " a demolir, " + n.existente + " existente(s).");
+return nid;
+},
+folhasPedidas: function () {
+var M = global.BimModeloVista, self = this; if (!this.ativo() || !M || !M.ativo() || this._pedindo) return 0;
+try { var gP = this.G(); if (gP && gP._d2Config) gP._d2Config(); } catch (eG) {}
+if (!B2() || !B2()._cfg || String(B2()._cfg.obraKey) !== this.obraKey()) return 0;
+var e = M.estado(), ped = e.auto && e.auto.folhasCD ? Object.keys(e.auto.folhasCD) : []; if (!ped.length) return 0;
+var KF = "orcapro:bim:cdfeita:" + this.obraKey(), feito = {}; try { feito = JSON.parse(global.localStorage.getItem(KF) || "{}") || {}; } catch (eK) { feito = {}; }
+var st = this._estadoBim(); if (!st || !arr(st.caixas).length) return 0;
+var feitas = 0; this._pedindo = true;
+try {
+ped.forEach(function (num) {
+if (feito[num]) { delete e.auto.folhasCD[num]; M.gravar(); return; }
+var cand = [], jaTem = false, alvo = null;
+self.registros().forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { if (String(PR().numeroFolha(pr, f)).trim() === num) cand.push({ id: self.idFolha(r.id, f.id), fid: f.id, folhas: r.origem === "folhas" }); }); });
+if (cand.length > 1) { var so = cand.filter(function (c) { return c.folhas; }); if (so.length) cand = so; }
+if (cand.length !== 1) return;
+alvo = cand[0].id;
+self.registros().forEach(function (r) { PR().normalizar(r).folhas.forEach(function (f) { if (f.cdDe && f.cdDe === cand[0].fid) jaTem = true; }); });
+if (!jaTem) { var nid = self.duplicarConstruirDemolir(alvo, { calado: true }); if (!nid) return; feitas++; }
+feito[num] = 1; try { global.localStorage.setItem(KF, JSON.stringify(feito)); } catch (eF) {}
+delete e.auto.folhasCD[num]; M.gravar();
+});
+} finally { this._pedindo = false; }
+if (feitas) toast("Prancha Construir e Demolir criada: está em Navegador › Folhas, logo depois da folha de origem.", "ok");
+return feitas;
+},
 renomearFolha: function (id) {
 var self = this, a = this.achar(id); if (!a || !global.UI || !global.UI.modal) return false;
 var h = '<div style="display:grid;gap:8px;font-size:13px"><label>Número <input data-pv-ren="numero" value="' + esc(PR().numeroFolha(a.pr, a.folha)) + '" size="14"></label><label>Nome <input data-pv-ren="nome" value="' + esc(a.folha.conteudo || "") + '" style="width:100%"></label></div>';
@@ -214217,14 +214509,15 @@ if (/^d3:/.test(String(vistaId))) return this._desenho3d(vistaId);
 var obraK = this.obraKey();
 if (this._desenhosObra !== obraK) { this._desenhos = {}; this._desenhosObra = obraK; }
 var tagSI = semInst === "arquitetura" || semInst === "estrutural" ? semInst : "";
-var tagCV = conv === "construirDemolir" ? "~cd" : "";
+var tagCV = conv === "construirDemolir" ? "~cd" : (conv === "reforma" ? "~rf" : "");
 var chave = (escala ? vistaId + "@" + escala : vistaId) + (tagSI ? "#" + tagSI : "") + tagCV;
 if (!refazer && this._desenhos[chave]) return this._desenhos[chave];
 var b2 = B2(), D = D2(); if (!b2 || !D) return null;
 try { var g = this.G(); if (g && g._d2Config) g._d2Config(); } catch (e0) {}
 var d = b2.def(vistaId); if (!d) return null;
 var M6t = b2._p6 ? b2._p6() : null, temp = !!(M6t && M6t.temporarioAtivo && M6t.temporarioAtivo());
-var c = b2._cache[vistaId], bruto = (c && c.dados && !refazer && !temp && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));
+var extConv = function () { if (!M6t) return b2._extrair(d); M6t._convForcada = true; try { return M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d); } finally { M6t._convForcada = false; } };
+var c = b2._cache[vistaId], bruto = tagCV ? extConv() : (c && c.dados && !refazer && !temp && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));
 if (!bruto || !bruto.ok) return null;
 var an = b2._anotar(d, bruto, true); an.linhasIfc = bruto.linhasIfc || [];
 try {
@@ -214233,8 +214526,8 @@ if (!fdF && an.inst) { var limpa = function (l) { if (!l || !l.fundo) return l; 
 } catch (eSF) { }
 var est = clone(b2.estilo(vistaId)); est.titulo = false;
 if (tagCV) {
-est.convencao = "construirDemolir";
-try { var CDh = global.BimConstruirDemolir, stH = this._estadoBim(); if (CDh && stH && an.ambientes && an.ambientes.itens) an.ambientes.itens.forEach(function (it) { if (CDh.pisoRemove(stH, it.id) && it.pts && it.pts.length >= 3) it.hachura = "piso"; }); } catch (eCD) { }
+est.convencao = conv; if (conv === "reforma") delete est.corCotas;
+if (conv === "construirDemolir") try { var CDh = global.BimConstruirDemolir, stH = this._estadoBim(); if (CDh && stH && an.ambientes && an.ambientes.itens) an.ambientes.itens.forEach(function (it) { if (CDh.pisoRemove(stH, it.id) && it.pts && it.pts.length >= 3) it.hachura = "piso"; }); } catch (eCD) { }
 }
 if (escala) est.escala = Math.max(1, Math.round(+escala));
 var exF = { titulo: "" };
@@ -214244,6 +214537,7 @@ try { var M6 = b2._p6 ? b2._p6() : null; if ((comHidroF || comDiscF) && M6 && M6
 try { var cf = global.BimCoresCatUI ? global.BimCoresCatUI.paraImpressao(vistaId, bruto, exF) : null; if (cf) { an = b2._anotar(d, cf, true); an.linhasIfc = bruto.linhasIfc || []; } } catch (eCF) { exF = { titulo: "" }; }
 if (tagSI) an = this.semTuboDados(an);
 if (tagSI === "arquitetura") exF.porCategoria = true;
+if (tagCV === "~rf") exF.semLegenda = true;
 var res = D.svg(an, est, exF);
 var svgV = tagSI ? this.semInstalacao(res.svg) : res.svg; if (tagSI === "arquitetura") svgV = this.penasArq(svgV);
 var o = { vistaId: vistaId, nome: d.nome, tipo: d.tipo, dados: an, estilo: est, svg: svgV, vb: res.vb, pena: est.pena, penasPx: D.PENAS[est.pena], escala: est.escala, def: (function () { try { return clone(d); } catch (eDf) { return null; } })() };
@@ -215158,6 +215452,7 @@ outros.push({ id: "pdf", rotulo: "PDF desta folha", tipo: "botao", rotuloBotao: 
 outros.push({ id: "pdf-camadas", rotulo: "PDF interativo (camadas)", tipo: "sim-nao", valor: this.pdfCamadasCfg(id).ativo !== false });
 outros.push({ id: "pdf-camadas-escolher", rotulo: "Camadas do PDF", tipo: "botao", rotuloBotao: "Escolher camadas…", fn: function () { self.dialogoPdfCamadas(id); } });
 outros.push({ id: "duplicar", rotulo: "Duplicar esta folha", tipo: "botao", rotuloBotao: "Duplicar folha", fn: function () { self.duplicarFolha(id); } });
+outros.push({ id: "duplicar-cd", rotulo: "Construir e demolir", tipo: "botao", rotuloBotao: "Duplicar como Construir e Demolir", fn: function () { self.duplicarConstruirDemolir(id); } });
 outros.push({ id: "excluir", rotulo: "Excluir esta folha", tipo: "botao", rotuloBotao: "Excluir folha…", fn: function () { self.excluirFolha(id); } });
 outros.push({ id: "dxf", rotulo: "DXF desta folha", tipo: "botao", rotuloBotao: "Exportar DXF", fn: function () { self.exportarDxfComImagens(id); } });
 outros.push({ id: "cad", rotulo: "CAD único do conjunto", tipo: "botao", rotuloBotao: "Arquivo CAD único", fn: function () { self.exportarCadComImagens(id); } });
@@ -215775,6 +216070,7 @@ return tag;
 discSemTubo: function (disc) { var d = String(disc || "").toLowerCase(); return d === "arquitetura" || d === "estrutural"; },
 disciplinaDe: function (vistaId) {
 var M = global.BimModeloVista, d = "arquitetura";
+try { var vD = M && M.ativo && M.ativo() && /^d2v-/.test(String(vistaId)) ? M.estado().vistas[vistaId] : null; if (vD) return String(M.efetivo(vD, M.estado()).disciplina || d); } catch (e0) {}
 try { if (M && M.ativo && M.ativo() && M.itensVistas) M.itensVistas().forEach(function (it) { if (String(it.id) === String(vistaId) && it.disciplina) d = String(it.disciplina); }); } catch (e) {}
 return d;
 },
@@ -215789,7 +216085,7 @@ try { if (M && M.ativo && M.ativo() && M.itensVistas) itens = M.itensVistas(); }
 if (!itens.length) itens = this.vistas2d().map(function (v) { return { id: v.id, tipo: v.tipo === "Corte" ? "corte" : "planta", nome: v.nome, disciplina: "arquitetura" }; });
 var niv = {}; try { b2.niveis().forEach(function (n, i) { niv[n.nome] = i; }); } catch (e2) {}
 var TIPO = { planta: "planta", forro: "planta", estrutural: "planta", corte: "corte", elevacao: "elevacao" };
-return itens.filter(function (it) { return TIPO[it.tipo]; }).map(function (it) {
+return itens.filter(function (it) { return TIPO[it.tipo] && !it.auto; }).map(function (it) {
 return { id: it.id, nome: it.nome, tipo: TIPO[it.tipo], tipoVista: it.tipo, disciplina: it.disciplina || "arquitetura", nivel: it.nivel || "", ordem: niv[it.nivel] != null ? niv[it.nivel] : 0 };
 });
 },
@@ -215814,7 +216110,7 @@ try { var est = M.estado(), v = est.vistas[id], m = M.modelo(est, v.modeloId); M
 definirEscala: function (id, esc) {
 var b2 = B2(), M = global.BimModeloVista; if (!b2 || this.escalaTravada(id)) return false;
 try {
-b2.estilo(id);
+if (b2._estiloGravar) b2._estiloGravar(id); else b2.estilo(id);
 b2.estado().estilos[id].escala = esc;
 if (M && M.ativo && M.ativo()) { var v = M.vistaObj(id, b2.def(id)); if (v) v.escala = esc; }
 b2._gravar();
@@ -216017,10 +216313,12 @@ menu: [{ id: "fl-abrir", rotulo: "Abrir", fn: function () { self.abrir(id); } },
 { id: "fl-duplicar", rotulo: "Duplicar ▸", filhos: [
 { id: "fl-dup-carimbo", rotulo: "Só a folha com carimbo", fn: function () { self.duplicarFolha(id, "carimbo"); } },
 { id: "fl-dup-vistas", rotulo: "Com as vistas", fn: function () { self.duplicarFolha(id, "vistas"); } },
-{ id: "fl-dup-tudo", rotulo: "Com vistas e desenhos da folha", fn: function () { self.duplicarFolha(id, "vistas-desenhos"); } }] },
+{ id: "fl-dup-tudo", rotulo: "Com vistas e desenhos da folha", fn: function () { self.duplicarFolha(id, "vistas-desenhos"); } },
+{ id: "fl-dup-cd", rotulo: "Como Construir e Demolir", fn: function () { self.duplicarConstruirDemolir(id); } }] },
 { id: "fl-pdf", rotulo: "Exportar PDF", fn: function () { self.pdfVetorial([id]); } }, { id: "fl-excluir", rotulo: "Excluir folha…", fn: function () { self.excluirFolha(id); } }] });
 });
 });
+try { var Mp = global.BimModeloVista, ep = Mp && Mp.ativo() ? Mp.estado().auto : null; if (ep && Object.keys(ep.folhasCD || {}).length && typeof global.setTimeout === "function") { var obP = this.obraKey(); clearTimeout(this._pedT); this._pedT = setTimeout(function () { try { if (self.obraKey() === obP) self.folhasPedidas(); } catch (eP) {} }, 1500); } } catch (ePd) { }
 filhos.unshift({ id: "fl:gerar", rotulo: "Gerar pranchas…", icone: "prancha", fn: function () { self.abrirGerar(); } });
 if (global.PranchaVivaUI) filhos.unshift({ id: "fl:viva", rotulo: "Prancha Viva (folha → 3D)", icone: "prancha", acao: "prancha-viva" });
 if (global.ArqPranchasUI) filhos.splice(1, 0, { id: "fl:gerar-arq", rotulo: "Gerar pranchas de arquitetura…", icone: "prancha", fn: function () { global.ArqPranchasUI.abrir(); } });
@@ -250151,7 +250449,17 @@ function gravarVista(v) { try { global.localStorage.setItem(CHAVE_VISTA, JSON.st
 var BimP10UI = {
 ativo: previa,
 _G: null, _3d: null, _vista: null, _novoN: 0,
-vista: function () { if (!this._vista) this._vista = lerVista(); return this._vista; },
+vista: function () { if (this._forc) return this._forc; if (!this._vista) this._vista = lerVista(); return this._vista; },
+_forc: null,
+comTodasAsFases: function (fn) {
+var BF = global.BimFases, st = this.estado();
+if (!this._3d || !this._3d.soGraficos || !BF || !st || this._forc || !BF.faseado(st)) return fn();
+var l = BF.lista(st), nova = BF.faseNova(l), v = this.vista();
+if (v.filtro === "tudo" && this.fase(st) === nova && v.modo !== "livre" && v.modo !== "comparar" && !v.realce) return fn();
+this._forc = { fase: nova, filtro: "tudo", modo: null, realce: false, escolha: v.escolha };
+try { this._3d.soGraficos(); return fn(); }
+finally { this._forc = null; this._3d.soGraficos(); }
+},
 estado: function () { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; },
 deps: function () {
 var b = B();
@@ -250372,7 +250680,12 @@ if (tr) { ler(); var cr2 = document.querySelector('[data-p10="fases-corpo"]'); i
 var t = e.target.closest ? e.target.closest("[data-p10-combinar],[data-p10=fase-nova]") : null; if (!t) return;
 ler();
 if (t.getAttribute("data-p10") === "fase-nova") { var k = linhas.length + 1, nm = "Fase " + k; while (linhas.some(function (x) { return x.nome === nm; })) nm = "Fase " + (++k); linhas.push({ nome: nm, orig: null }); }
-else { var i = +t.getAttribute("data-p10-combinar"), x = linhas[i], ant = linhas[i - 1]; if (x.orig) renomear[x.orig] = ant.orig || ant.nome; linhas.splice(i, 1); }
+else {
+var ic = +t.getAttribute("data-p10-combinar"), xc = linhas[ic], antC = linhas[ic - 1];
+if (refl && linhas.length <= 2) { toast("Projeto de reforma precisa de pelo menos duas fases (Existente e Construção nova): combinando, some a diferença entre construir, demolir e existente.", "erro"); return; }
+var nc = 0; try { if (xc && xc.orig) BF.pecas(st, self.deps()).forEach(function (p) { if (BF.criadaDe(p.el, l) === xc.orig || BF.demolidaDe(p.el, l) === xc.orig) nc++; }); } catch (eNc) { nc = 0; }
+if (nc && typeof global.confirm === "function" && !global.confirm("Combinar \"" + xc.nome + "\" com \"" + antC.nome + "\"?\n\n" + nc + " peça(s) passam para \"" + antC.nome + "\" e a diferença entre as duas fases deixa de existir nas plantas e no orçamento.")) return;
+var i = ic, x = xc, ant = antC; if (x.orig) renomear[x.orig] = ant.orig || ant.nome; linhas.splice(i, 1); }
 var c = document.querySelector('[data-p10="fases-corpo"]'); if (c) c.innerHTML = corpo();
 });
 return true;
@@ -250684,6 +250997,7 @@ try { if (global.BimApresentacaoUI && global.BimApresentacaoUI.aoRebuild) global
 return r;
 },
 refazer: function () { return ult.mo ? ctl.aposRebuild(ult.st, ult.mo) : null; },
+soGraficos: function () { try { return ult.mo ? aplicar(ult.st, ult.mo) : null; } catch (e) { return null; } },
 info: function () { return self._ult3d || null; },
 grupo: grp
 };

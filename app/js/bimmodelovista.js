@@ -53,6 +53,7 @@
   function NAV() { return dep("BimNavegador", "./bimnavegador.js"); }
   function MOT() { return dep("BimVistasMotor", "./bimvistasmotor.js"); }
   function V3() { return dep("BimVG3D", "./bimvg3d.js"); }
+  function VD() { return dep("BimVistasDisc", "./bimvistasdisc.js"); }   /* PLANTAS POR DISCIPLINA (02/12/2026) */
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
   function escH(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -77,7 +78,8 @@
        que o modelo inclui fica cinza na vista) */
     anot: { nome: "Anotação (V/G)" },
     fase: { nome: "Fase" },
-    filtroFase: { nome: "Filtro de fase" }
+    filtroFase: { nome: "Filtro de fase" },
+    convencao: { nome: "Convenção de reforma", so: PLANTAS }   /* CONSTRUIR E DEMOLIR: a convenção vem do modelo de vista (js/bimvistasdisc.js) */
   };
   /* as categorias de anotação da aba Anotação do V/G (só o que foi DESLIGADO fica gravado: { cotas: false }) */
   var ANOT_CATS = { cotas: "Cotas", textos: "Textos e notas-chave", etiquetas: "Etiquetas (identificadores)", niveis: "Níveis", eixos: "Eixos" };
@@ -129,6 +131,9 @@
       campos: { escala: true, nivelDetalhe: true },
       valores: { escala: 10, nivelDetalhe: "alto" } }
   };
+
+  /* os modelos das PLANTAS POR DISCIPLINA (js/bimvistasdisc.js) */
+  (function () { var D = VD(); if (!D) return; var m = D.modelos(); Object.keys(m).forEach(function (k) { MODELOS_RA[k] = m[k]; }); })();
 
   /* --------------------------------------------- dados RA (JSON) */
   var DADOS = { estilos: null, penas: null, carregando: false, erro: "" };
@@ -207,6 +212,7 @@
       o.filtros = {}; Object.keys(obj(v.filtros)).forEach(function (k) { var ov = BimModeloVista.normOv(v.filtros[k]); if (ov) o.filtros[k] = ov; });
       o.anot = {}; Object.keys(ANOT_CATS).forEach(function (k) { if (obj(v.anot)[k] === false) o.anot[k] = false; });
       o.fase = v.fase ? txt(v.fase).slice(0, 60) : null; o.filtroFase = v.filtroFase ? txt(v.filtroFase).slice(0, 30) : null;
+      if (v.convencao === "reforma" || v.convencao === "construirDemolir") o.convencao = v.convencao;
       if (v.depId) o.depId = txt(v.depId);   /* DEPENDENTE (C1): segue a vista-mãe (V/G, escala, recorte, anotações) */
       if (v.subj && v.subj.nivelId != null && v.subj.nivelId !== "") o.subj = { nivelId: txt(v.subj.nivelId) };   /* SUBJACENTE (C7) */
       o.modeloId = v.modeloId ? txt(v.modeloId) : null;
@@ -256,6 +262,7 @@
       Object.keys(CAMPOS).forEach(function (c) {
         if (!obj(m.campos)[c]) return;
         if (CAMPOS[c].so && !CAMPOS[c].so[tipo]) return;
+        if (c === "convencao" && !base[c]) return;   /* sem convenção não há o que travar */
         o.campos[c] = true; o.valores[c] = clone(base[c]);
       });
       return o;
@@ -291,7 +298,7 @@
         var pai = obj(estado && estado.vistas)[v.depId];
         if (pai && pai.id !== v.id && !pai.depId) {
           var ep = this.efetivo(pai, estado, 1);
-          ["escala", "nivelDetalhe", "disciplina", "estiloVisual", "faixa", "vg", "filtros", "anot", "fase", "filtroFase", "recorte", "subj"].forEach(function (c) {
+          ["escala", "nivelDetalhe", "disciplina", "estiloVisual", "faixa", "vg", "filtros", "anot", "fase", "filtroFase", "convencao", "recorte", "subj"].forEach(function (c) {
             if (c === "faixa" && !PLANTAS[o.tipo]) return;
             o[c] = clone(ep[c]); trav[c] = "Dependente de " + txt(pai.nome);
           });
@@ -319,7 +326,7 @@
       var campos = {}, valores = {};
       Object.keys(CAMPOS).forEach(function (c) {
         if (CAMPOS[c].so && !CAMPOS[c].so[v.tipo]) return;
-        if ((c === "fase" || c === "filtroFase") && !v[c]) return;   /* vista sem fase própria segue o aparelho: o modelo não inventa uma */
+        if ((c === "fase" || c === "filtroFase" || c === "convencao") && !v[c]) return;   /* vista sem fase própria segue o aparelho: o modelo não inventa uma */
         campos[c] = true; valores[c] = clone(v[c]);
       });
       if (PLANTAS[v.tipo] && !valores.faixa) valores.faixa = clone(FAIXA_PADRAO[v.tipo]);
@@ -397,6 +404,7 @@
     /* O ESTADO TEMPORÁRIO (Isolar com contexto em meio-tom |ctx, Revelar ocultos |rev) é só da TELA: folha, PDF e exportação classificam com `semTemporario`, que o ignora
        (revisão R2, achado 6: a folha gerada com o Isolar ligado saía com a arquitetura em meio-tom e sem as outras instalações). */
     _semTemp: 0,
+    _convForcada: false,   /* a FOLHA na convenção de reforma (js/bimfolhaui.js desenho) */
     semTemporario: function (fn) { this._semTemp++; try { return fn(); } finally { this._semTemp--; } },
     temporarioAtivo: function () {
       var SI = global.BimSelInst; if (!SI) return false;
@@ -405,7 +413,8 @@
     /* põe a CHAVE de estilo em cada contorno (`k`) e aresta (`linhasK`) e devolve
        o mapa de estilos para o js/desenho2d.js (P6.corpo) */
     classificar: function (dados, ef, estilos, filtroDe) {
-      var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef), faseDe = this._faseDe(ef);
+      /* CONSTRUIR E DEMOLIR: na convenção de reforma todas as fases aparecem, e a cor é a da convenção (a cena já vem com a fase de cada peça) — sem o meio-tom e o "some" da fase da vista */
+      var self = this, est = {}, cache = {}, matDe = typeof this.materialDe === "function" ? this.materialDe : null, discDe = this._fundoDeDisciplina(ef), discOc = this._ocultaDeDisciplina(ef), faseDe = this._convForcada || (ef && ef.convencao) ? null : this._faseDe(ef);
       /* REVELAR OCULTOS (C2): o que está oculto/isolado temporariamente aparece em magenta, numa chave própria */
       var semT = this._semTemp > 0;   /* folha/PDF/exportação: sem o estado temporário da tela */
       var revDe = null; try { revDe = !semT && global.BimSelInst && global.BimSelInst.revelando && global.BimSelInst.revelando() ? global.BimSelInst.ocultosMapa() : null; } catch (eRv) { revDe = null; }
@@ -681,7 +690,7 @@
       { id: "fundacao", rotulo: "Planta de fundação", tipo: "estrutural", modelo: "ra-planta-fundacao", nome: "Planta de fundação" },
       /* PLANTA DE COBERTURA (Telhado paramétrico): a planta do nível mais alto olhando o telhado de cima — a faixa vai pelo topo do modelo */
       { id: "cobertura", rotulo: "Planta de cobertura", tipo: "planta", modelo: "ra-planta-cobertura", nome: "Planta de cobertura" }
-    ],
+    ].concat((VD() ? VD().KITS : []).filter(function (k) { return k.tipo === "planta"; }).map(function (k) { return { id: k.id, rotulo: k.nome, tipo: "planta", modelo: k.modelo, nome: k.nome }; })),   /* PLANTAS POR DISCIPLINA */
     MARCA_NIVEL: "{nível}",
     tipoPlanta: function (id) { return this.TIPOS_PLANTA.filter(function (t) { return t.id === id; })[0] || null; },
     /* o tipo da lista que uma vista é (a fundação se reconhece pelo modelo) */
@@ -689,6 +698,7 @@
       v = obj(v);
       if (v.tipo === "estrutural" && v.modeloId === "ra-planta-fundacao") return "fundacao";
       if (v.tipo === "planta" && v.modeloId === "ra-planta-cobertura") return "cobertura";
+      if (v.tipo === "planta" && v.modeloId && VD()) { var kd = VD().kitDaVista("", v); if (kd) return kd; }
       return PLANTAS[v.tipo] ? v.tipo : null;
     },
     nomePlanta: function (molde, nivelNome) {
@@ -741,8 +751,8 @@
       if (antigo && antigo.id === tp.id) return { ok: true, msg: "A vista já é " + tp.rotulo + "." };
       if ((v.tipo === "forro") !== (tp.tipo === "forro")) v.faixa = clone(FAIXA_PADRAO[tp.tipo]);
       if (v.modeloId && antigo && v.modeloId === antigo.modelo) v.modeloId = tp.modelo;
-      else if (tp.id === "fundacao") v.modeloId = tp.modelo;   /* a fundação É o modelo de fundação */
-      v.tipo = tp.tipo;
+      else if (tp.id === "fundacao" || (VD() && tp.tipo === "planta" && VD().kit(tp.id))) v.modeloId = tp.modelo;   /* a fundação É o modelo de fundação; a planta de uma disciplina É o modelo dela */
+      v.tipo = tp.tipo; delete v.convencao;
       v.disciplina = tp.tipo === "estrutural" ? "estrutural" : "arquitetura";
       /* o nome automático de QUALQUER tipo de planta ("Planta de fundação — X") troca o prefixo */
       var auto = this.TIPOS_PLANTA.concat([{ nome: "Planta baixa" }]).filter(function (t) { return txt(v.nome).indexOf(t.nome + " — ") === 0; })[0];
@@ -772,8 +782,15 @@
     /* itens = [{ id, tipo, nome, disciplina, nivel, interior }] → nós por organização */
     GRUPOS: [
       { id: "g-plantas", tipos: { planta: 1 }, rotulo: "Plantas de piso", icone: "planta" },
+      { id: "g-arquitetura", kit: "arquitetura", tipos: {}, rotulo: "Plantas de arquitetura", icone: "planta" },
+      { id: "g-cd", kit: "cd", tipos: {}, rotulo: "Plantas de construir e demolir", icone: "construirDemolir" },
       { id: "g-forros", tipos: { forro: 1 }, rotulo: "Plantas de forro", icone: "planta" },
       { id: "g-estruturais", tipos: { estrutural: 1 }, rotulo: "Plantas estruturais", icone: "estrutura" },
+      { id: "g-metalica", kit: "metalica", tipos: {}, rotulo: "Plantas de estrutura metálica", icone: "guindaste" },
+      { id: "g-madeira", kit: "madeira", tipos: {}, rotulo: "Plantas de estrutura de madeira", icone: "estrutura" },
+      { id: "g-hidro", kit: "hidro", tipos: {}, rotulo: "Plantas hidrossanitárias", icone: "link" },
+      { id: "g-eletrica", kit: "eletrica", tipos: {}, rotulo: "Plantas elétricas", icone: "vento" },
+      { id: "g-clima", kit: "clima", tipos: {}, rotulo: "Plantas de climatização", icone: "vento" },
       { id: "g-elevacoes", tipos: { elevacao: 1 }, so: "exterior", rotulo: "Elevações (Elevação da construção)", icone: "casa" },
       { id: "g-elevacoes-int", tipos: { elevacao: 1 }, so: "interior", rotulo: "Elevações (Elevação interior)", icone: "casa" },
       { id: "g-cortes", tipos: { corte: 1 }, rotulo: "Cortes (Corte da construção)", icone: "corte" },
@@ -792,15 +809,18 @@
       function grupos(lista, prefixo) {
         var out = [];
         self.GRUPOS.forEach(function (g) {
-          var fs = lista.filter(function (it) { return g.tipos[it.tipo] && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
+          /* PLANTAS POR DISCIPLINA: a planta de um kit vai para o grupo dele (forro e estrutural ficam no grupo do tipo) */
+          var fs = lista.filter(function (it) { return (it.kit && it.tipo === "planta" ? g.kit === it.kit : !g.kit && g.tipos[it.tipo]) && (!g.so || (g.so === "interior") === !!it.interior); }).sort(cmp);
           if (!fs.length) return;
           var filhos;
-          if (org === "nivel" && (g.tipos.planta || g.tipos.forro || g.tipos.estrutural)) {
+          if (org === "nivel" && (g.kit || g.tipos.planta || g.tipos.forro || g.tipos.estrutural)) {
             var porN = {}, ordemN = [];
             fs.forEach(function (it) { var n = it.nivel || "Sem nível"; if (!porN[n]) { porN[n] = []; ordemN.push(n); } porN[n].push(it); });
             filhos = ordemN.map(function (n) { return { id: prefixo + g.id + ":" + n, rotulo: n, icone: "niveis", n: porN[n].length, filhos: porN[n].map(folha) }; });
           } else filhos = fs.map(folha);
-          out.push({ id: prefixo + g.id, rotulo: g.rotulo, icone: g.icone, n: fs.length, filhos: filhos });
+          var nog = { id: prefixo + g.id, rotulo: g.rotulo, icone: g.icone, n: fs.length, filhos: filhos };
+          if (g.kit || (fs.length && fs.every(function (it) { return it.auto; }))) nog.aberto = false;   /* as que o sistema pôs entram recolhidas: o Navegador não vira uma lista sem fim */
+          out.push(nog);
         });
         return out;
       }
@@ -834,7 +854,24 @@
       Object.keys(obj(e.estilosObj)).forEach(function (k) { var q = self.normEstiloObj(e.estilosObj[k]); if (q && /^[A-Za-z0-9_]+(\/[^\/]{1,60})?$/.test(k)) o.estilosObj[k] = q; });
       Object.keys(obj(e.vistas)).forEach(function (k) { o.vistas[k] = self.normVista(assign({}, e.vistas[k], { id: k })); });
       Object.keys(obj(e.modelos)).forEach(function (k) { if (!MODELOS_RA[k]) o.modelos[k] = self.normModelo(assign({}, e.modelos[k], { id: k })); });
+      var Dv = VD(); if (Dv) { o.auto = Dv.normAuto(e.auto); Dv.ligarGravar(o); }   /* PLANTAS POR DISCIPLINA: o que se grava sai sem as automáticas que ninguém mexeu */
       return o;
+    },
+    /* PLANTAS POR DISCIPLINA (js/bimvistasdisc.js): põe no estado as vistas automáticas dos níveis DECLARADOS da obra. Chamado ao ler o estado e a cada
+       montagem do Navegador (nível criado, renomeado ou apagado). Não grava nada e não marca o projeto como alterado. */
+    _completando: false,
+    completarAuto: function (p6) {
+      var D = VD(), P = P2(); if (!D || !P || this._completando || !this.ativo()) return null;
+      var L = []; try { L = P._cfg && P._cfg.niveis ? arr(P._cfg.niveis()) : []; } catch (e) { L = []; }
+      if (!L.length) return null;
+      var self = this, p = p6 || this.estado(), raiz = P.estado();
+      this._completando = true;
+      try {
+        return D.completar(p, L, function (v) { return self.normVista(v); }, {
+          escalaDe: function (nid) { var id = D.idNativa(nid), v = p.vistas[id], s = obj(raiz && raiz.estilos)[id]; return (v && v.escala) || (s && s.escala) || 0; },
+          nomes: L.map(function (n) { return "Planta baixa — " + n.nome; })
+        });
+      } catch (eC) { return null; } finally { this._completando = false; }
     },
     estado: function () {
       var P = P2(), raiz;
@@ -843,7 +880,7 @@
         if (!this._local) { var e = null; try { e = JSON.parse((global.localStorage && global.localStorage.getItem(this._chave())) || "null"); } catch (x) { e = null; } this._local = { p6: e }; }
         raiz = this._local;
       }
-      if (!raiz.p6 || raiz.p6 !== this._normDe) { raiz.p6 = this._norm(raiz.p6); this._normDe = raiz.p6; }
+      if (!raiz.p6 || raiz.p6 !== this._normDe) { raiz.p6 = this._norm(raiz.p6); this._normDe = raiz.p6; this.completarAuto(raiz.p6); }
       return raiz.p6;
     },
     gravar: function () {
@@ -885,6 +922,7 @@
       var v = this.estado().vistas[id]; if (!v) return e;
       var ef = this.efetivo(v, this.estado());
       e.escala = ef.escala;
+      if (ef.convencao && PLANTAS[v.tipo]) { e.convencao = ef.convencao; delete e.corCotas; /* cota vermelha em cima de parede a construir (vermelha) não se lê: a cota volta à tinta da vista */ }   /* CONSTRUIR E DEMOLIR: a convenção da vista (ou do modelo ligado) */
       if (v.tipo === "desenho") { e.cotas = false; e.niveis = false; e.marcasCorte = false; }
       if (obj(ef.anot).cotas === false) e.cotas = false;
       if (obj(ef.anot).niveis === false) e.niveis = false;
@@ -1014,6 +1052,7 @@
       if (graf) {
         graf.params = graf.params.filter(function (p) { return p.id !== "padraodet"; });
         graf.params.forEach(function (p) {
+          if (p.id === "convencao" && T.convencao) { p.leitura = true; p.valor = (D2() && D2().CONVENCOES[ef.convencao]) || ef.convencao; p.motivo = trav("convencao"); return; }
           if (p.id !== "escala") return;
           p.valor = String(ef.escala);
           p.opcoes = ESCALAS.map(function (s) { return { id: String(s), rotulo: "1:" + s }; });
@@ -1160,6 +1199,7 @@
         try { if (global.BimFocoUI && global.BimFocoUI.vistaMudou) global.BimFocoUI.vistaMudou(id); } catch (eFU) {}
         return true;
       }
+      if (pid === "convencao") { if (bloqueado("convencao")) return true; delete v.convencao; return false; }   /* a convenção volta a ser a do estilo da vista (js/bim2dui.js prop) */
       if (pid === "p6:fase") { if (bloqueado("fase")) return true; v.fase = valor ? txt(valor) : null; if (!valor) v.filtroFase = v.filtroFase || null; this.gravar(); this._redesenhar(id, true); this._repintarProps(); return true; }
       if (pid === "p6:filtrofase") { if (bloqueado("filtroFase")) return true; v.filtroFase = valor ? txt(valor) : null; this.gravar(); this._redesenhar(id, true); return true; }
       if (pid === "p6:subj") { if (bloqueado("subj")) return true; v.subj = valor ? { nivelId: txt(valor) } : undefined; if (!valor) delete v.subj; this.gravar(); this._redesenhar(id, true); return true; }
@@ -1259,7 +1299,7 @@
       return nv;
     },
     /* a vista cuja anotação esta usa (a dependente usa a da mãe) — js/bimanot.js */
-    raizAnotacao: function (id) { try { var MT = MOT(); return MT ? MT.raizAnotacao(this.estado(), id) : id; } catch (e) { return id; } },
+    raizAnotacao: function (id) { try { var MT = MOT(), Dr = VD(), r0 = MT ? MT.raizAnotacao(this.estado(), id) : id, ra = Dr && Dr.ehAuto(r0) ? Dr.raizAnotacao(r0, this.estado().vistas[r0]) : null; return ra || r0; } catch (e) { return id; } },
     /* RENOMEAR (C1): o Navegador (menu e F2) e as Propriedades; nome repetido é recusado */
     renomearVista: function (id, nome) {
       var P = P2(), d = P ? P.def(id) : null; if (!d) return { ok: false, erro: "Vista não encontrada." };
@@ -1282,7 +1322,7 @@
     excluir: function (id) {
       var e = this.estado(); if (!e.vistas[id]) return false;
       var MT = MOT(), ids = MT ? MT.idsDaExclusao(e, id) : [id];
-      this.mutar("Excluir vista", ids.map(function (k) { return { a: "vistas", k: k }; }), function () { ids.forEach(function (k) { delete e.vistas[k]; }); });
+      this.mutar("Excluir vista", ids.map(function (k) { return { a: "vistas", k: k }; }), function () { ids.forEach(function (k) { delete e.vistas[k]; if (VD()) VD().marcarFora(e, k, true); }); });   /* a planta automática excluída não volta */
       this.gravar();
       return true;
     },
@@ -1542,12 +1582,17 @@
     },
     abrirOrganizacao: function () {
       var self = this, N = NAV(); if (!N || !global.UI || !global.UI.modal) return false;
-      var at = N.organizacao();
+      var at = N.organizacao(), Dk = VD(), est = this.estado(), aut = Dk && this.ativo() ? (est.auto || (est.auto = Dk.normAuto(null))) : null;
+      var hAuto = !aut ? "" : '<fieldset style="border:1px solid var(--linha,#ccc);border-radius:6px;padding:8px 10px;margin-top:12px"><legend><b>Plantas automáticas de cada nível</b></legend><p class="muted" style="margin:0 0 6px;font-size:11.5px">Nascem com o nível, já configuradas. Desmarque as que este projeto não usa.</p>' +
+        Dk.KITS.map(function (k) { return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" data-vd-kit="' + k.id + '"' + (aut.desl[k.id] ? "" : " checked") + "> " + escH(k.grupo) + "</label>"; }).join("") +
+        (Object.keys(aut.fora).length ? '<label style="display:flex;gap:8px;align-items:center;padding:6px 0 0"><input type="checkbox" data-vd-voltar> Trazer de volta as ' + Object.keys(aut.fora).length + " que foram excluídas</label>" : "") + "</fieldset>";
       var h = '<p class="muted" style="margin:0 0 10px">Organização do navegador: agrupa as vistas do Navegador de projeto. Fica guardado neste aparelho.</p>' +
-        Object.keys(N.ORGANIZACOES).map(function (k) { return '<label style="display:flex;gap:8px;align-items:center;padding:5px 0"><input type="radio" name="p6-org" value="' + k + '"' + (k === at ? " checked" : "") + "> " + escH(N.ORGANIZACOES[k]) + "</label>"; }).join("");
+        Object.keys(N.ORGANIZACOES).map(function (k) { return '<label style="display:flex;gap:8px;align-items:center;padding:5px 0"><input type="radio" name="p6-org" value="' + k + '"' + (k === at ? " checked" : "") + "> " + escH(N.ORGANIZACOES[k]) + "</label>"; }).join("") + hAuto;
       global.UI.modal("Organização do navegador", h, [
         { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Aplicar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="p6-org"]:checked'); global.UI.fecharModal(); if (r) { N.definirOrganizacao(r.value); self._arvore(); status("Navegador organizado: " + N.ORGANIZACOES[r.value] + "."); } } }
+        { texto: "Aplicar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="p6-org"]:checked');
+          if (aut) { [].forEach.call(document.querySelectorAll("[data-vd-kit]"), function (c) { var k = c.getAttribute("data-vd-kit"); if (c.checked) delete aut.desl[k]; else aut.desl[k] = 1; }); var vt = document.querySelector("[data-vd-voltar]"); if (vt && vt.checked) aut.fora = {}; self.gravar(); self.completarAuto(est); }
+          global.UI.fecharModal(); if (r) { N.definirOrganizacao(r.value); self._arvore(); status("Navegador organizado: " + N.ORGANIZACOES[r.value] + "."); } } }
       ]);
       return true;
     },
@@ -1801,14 +1846,21 @@
     /* itens de vista 2D desta obra (nativas + P6), com o que a organização usa */
     itensVistas: function () {
       var P = P2(), est = this.estado(), out = [], self = this; if (!P) return out;
-      var NV = []; try { NV = P.niveis(); } catch (e) { NV = []; }
+      this.completarAuto(est);   /* nível criado, renomeado ou apagado desde a última vez */
+      var Dv = VD(), BPv = global.BimPrevia, lic = {}, NV = []; try { NV = P.niveis(); } catch (e) { NV = []; }
+      function mostraKit(kid) {
+        if (obj(est.auto && est.auto.desl)[kid]) return false;
+        if (lic[kid] == null) { try { lic[kid] = !BPv || !BPv.disciplina || !!BPv.disciplina(Dv.kit(kid).disc); } catch (eL) { lic[kid] = true; } }
+        return lic[kid];
+      }
       NV.forEach(function (n) { var id = P.idPlanta(n.id), v = est.vistas[id]; out.push({ id: id, tipo: "planta", nome: (v && v.nome) || "Planta baixa — " + n.nome, disciplina: v ? v.disciplina : "arquitetura", nivel: n.nome, nivelId: n.id, icone: "planta" }); });
       var CS = []; try { CS = P.cortes(); } catch (e2) { CS = []; }
       CS.forEach(function (c) { var id = P.idCorte(c.id), v = est.vistas[id]; out.push({ id: id, tipo: "corte", nome: (v && v.nome) || "Corte " + c.letra, disciplina: v ? v.disciplina : "arquitetura", icone: "corte" }); });
       Object.keys(est.vistas).forEach(function (k) {
         if (!/^d2v-/.test(k)) return;
         var v = est.vistas[k], nv = NV.filter(function (n) { return String(n.id) === String(v.nivelId); })[0];
-        out.push({ id: k, tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior,
+        if (Dv && Dv.ehAuto(k) && (!nv || !mostraKit(Dv.kitDoId(k)))) return;   /* automática que o usuário mexeu, de um nível que saiu: fica guardada, sem aparecer */
+        out.push({ id: k, kit: Dv ? Dv.kitDaVista(k, v) : null, auto: !!(Dv && Dv.ehAuto(k)), tipo: v.tipo, nome: v.nome, disciplina: self.efetivo(v, est).disciplina, nivel: nv ? nv.nome : "", nivelId: nv ? nv.id : null, interior: !!v.interior,
                    icone: { forro: "planta", estrutural: "estrutura", elevacao: "casa", corte: "corte", chamada: "alvo", desenho: "regua" }[v.tipo] || "planta" });
       });
       return out;
@@ -1918,6 +1970,7 @@
         if (m.a === "vg3d" && !e.vg3d) e.vg3d = {};
         var mapa = e[m.a]; if (!mapa) return;
         var val = m[sentido === "antes" ? "antes" : "depois"];
+        if (m.a === "vistas" && VD()) VD().marcarFora(e, m.k, val == null);   /* desfazer/refazer a exclusão de uma planta automática */
         if (val == null) { delete mapa[m.k]; if (m.a === "vistas") sumiram.push(m.k); }
         else {
           mapa[m.k] = m.a === "vistas" ? self.normVista(assign({}, val, { id: m.k })) : m.a === "modelos" ? self.normModelo(assign({}, val, { id: m.k })) : m.a === "vg3d" ? V3().normEntrada(val) : self.normEstiloObj(val);

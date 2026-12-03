@@ -43,7 +43,19 @@
   var BimP10UI = {
     ativo: previa,
     _G: null, _3d: null, _vista: null, _novoN: 0,
-    vista: function () { if (!this._vista) this._vista = lerVista(); return this._vista; },
+    vista: function () { if (this._forc) return this._forc; if (!this._vista) this._vista = lerVista(); return this._vista; },
+    /* CONSTRUIR E DEMOLIR (02/12/2026): roda fn() com a cena mostrando TODAS as fases (existente, a demolir e novo), qualquer que seja o filtro deste
+       aparelho — a planta na convenção de reforma é cortada da cena. Sem redesenhar a tela: só as marcas de fase das peças; volta tudo ao fim. */
+    _forc: null,
+    comTodasAsFases: function (fn) {
+      var BF = global.BimFases, st = this.estado();
+      if (!this._3d || !this._3d.soGraficos || !BF || !st || this._forc || !BF.faseado(st)) return fn();
+      var l = BF.lista(st), nova = BF.faseNova(l), v = this.vista();
+      if (v.filtro === "tudo" && this.fase(st) === nova && v.modo !== "livre" && v.modo !== "comparar" && !v.realce) return fn();
+      this._forc = { fase: nova, filtro: "tudo", modo: null, realce: false, escolha: v.escolha };
+      try { this._3d.soGraficos(); return fn(); }
+      finally { this._forc = null; this._3d.soGraficos(); }
+    },
     estado: function () { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; },
     deps: function () {
       var b = B();
@@ -275,7 +287,14 @@
         var t = e.target.closest ? e.target.closest("[data-p10-combinar],[data-p10=fase-nova]") : null; if (!t) return;
         ler();
         if (t.getAttribute("data-p10") === "fase-nova") { var k = linhas.length + 1, nm = "Fase " + k; while (linhas.some(function (x) { return x.nome === nm; })) nm = "Fase " + (++k); linhas.push({ nome: nm, orig: null }); }
-        else { var i = +t.getAttribute("data-p10-combinar"), x = linhas[i], ant = linhas[i - 1]; if (x.orig) renomear[x.orig] = ant.orig || ant.nome; linhas.splice(i, 1); }
+        else {
+          /* ⚠ COMBINAR É SEM VOLTA FÁCIL (02/12/2026): na reforma da Casa 487 a "Construção nova" foi combinada com a "Existente" — ficou UMA fase e o construir, o demolir e
+             o existente passaram a ser a mesma coisa em todas as plantas. Conta quantas peças mudam e recusa no projeto de reforma que ficaria com uma fase só. */
+          var ic = +t.getAttribute("data-p10-combinar"), xc = linhas[ic], antC = linhas[ic - 1];
+          if (refl && linhas.length <= 2) { toast("Projeto de reforma precisa de pelo menos duas fases (Existente e Construção nova): combinando, some a diferença entre construir, demolir e existente.", "erro"); return; }
+          var nc = 0; try { if (xc && xc.orig) BF.pecas(st, self.deps()).forEach(function (p) { if (BF.criadaDe(p.el, l) === xc.orig || BF.demolidaDe(p.el, l) === xc.orig) nc++; }); } catch (eNc) { nc = 0; }
+          if (nc && typeof global.confirm === "function" && !global.confirm("Combinar \"" + xc.nome + "\" com \"" + antC.nome + "\"?\n\n" + nc + " peça(s) passam para \"" + antC.nome + "\" e a diferença entre as duas fases deixa de existir nas plantas e no orçamento.")) return;
+          var i = ic, x = xc, ant = antC; if (x.orig) renomear[x.orig] = ant.orig || ant.nome; linhas.splice(i, 1); }
         var c = document.querySelector('[data-p10="fases-corpo"]'); if (c) c.innerHTML = corpo();
       });
       return true;
@@ -615,6 +634,7 @@
           return r;
         },
         refazer: function () { return ult.mo ? ctl.aposRebuild(ult.st, ult.mo) : null; },
+        soGraficos: function () { try { return ult.mo ? aplicar(ult.st, ult.mo) : null; } catch (e) { return null; } },
         info: function () { return self._ult3d || null; },
         grupo: grp
       };

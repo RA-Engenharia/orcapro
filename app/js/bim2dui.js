@@ -195,6 +195,9 @@
       if (!e) {
         /* o template (.optpl) traz o estilo padrão de planta e de corte */
         var pd = (this.estado().padrao || {})[/^d2p-/.test(id) ? "planta" : "corte"];
+        /* PLANTAS POR DISCIPLINA: a automática nasce com o estilo da planta de piso do mesmo nível (penas, cotas, unidade) */
+        var VDe = global.BimVistasDisc, MVe = this._p6(), vA = VDe && MVe && VDe.ehAuto(id) ? MVe.estado().vistas[id] : null;
+        if (vA && vA.nivelId != null) { var nat = this.estado().estilos[VDe.idNativa(vA.nivelId)]; pd = nat ? (function () { var o = clone(nat); delete o.convencao; return o; })() : (this.estado().padrao || {}).planta; }
         e = pd ? D2().normEstilo(clone(pd)) : D2().estiloPadrao();
         var c = this._cache[id];
         if (c && c.dados) { var cx = D2().caixa(c.dados); if (cx) e.escala = D2().escalaQueCabe(cx.x1 - cx.x0, cx.y1 - cx.y0); }
@@ -210,7 +213,8 @@
             e.escala = Math.min(e.escala || 50, lI <= 4 ? 25 : 50);
           }
         } catch (eEsc) { /* sem instalação: fica a escala que cabe */ }
-        this.estado().estilos[id] = e;
+        /* a automática que ninguém mexeu não grava estilo: segue a planta de piso até a pessoa mudar algo nela (prop grava) */
+        if (!vA) this.estado().estilos[id] = e; else this._cru = { id: id, e: e };
       }
       var en = D2().normEstilo(e), M6 = this._p6();
       var fim = M6 ? M6.sobreporEstilo(id, en) : en;   /* P6: a escala da vista (ou do modelo de vista ligado) */
@@ -218,11 +222,17 @@
          Calculado do estado: o Ctrl+Z do lote devolve as nativas junto. */
       try {
         var eA = B() && B().editarEstado ? B().editarEstado() : null, BCa = global.BimCotas;
-        if (eA && eA.estado && BCa && BCa.vistaTemCotasArq && BCa.vistaTemCotasArq(eA.estado, id)) { var cp = {}; Object.keys(fim).forEach(function (k) { cp[k] = fim[k]; }); cp.cotas = false; fim = cp; }
+        if (eA && eA.estado && BCa && BCa.vistaTemCotasArq && BCa.vistaTemCotasArq(eA.estado, M6 && M6.raizAnotacao && global.BimVistasDisc && global.BimVistasDisc.ehAuto(id) ? M6.raizAnotacao(id) : id)) { var cp = {}; Object.keys(fim).forEach(function (k) { cp[k] = fim[k]; }); cp.cotas = false; fim = cp; }
       } catch (eNat) { /* sem o motor: o desenho segue com as cotas nativas */ }
       return fim;
     },
 
+    /* o estilo CRU da vista, pronto para mudar e gravar — nunca o já sobreposto (gravar a convenção, a escala ou o "sem cotas" do modelo de vista deixava a vista presa neles) */
+    _estiloGravar: function (id) {
+      var E = this.estado().estilos;
+      if (!E[id]) { this._cru = null; this.estilo(id); if (!E[id]) E[id] = this._cru && this._cru.id === id ? D2().normEstilo(this._cru.e) : this.estilo(id); }
+      return E[id];
+    },
     /* ----------------------------------------------------------- dados */
     /* PROJETO DO ZERO (20/10/2026, pedido do Rogério: "só depois que puxo uma parede é que a planta baixa libera"):
        com o modelo ainda sem peça nenhuma a vista é a FOLHA EM BRANCO da área de trabalho — o SVG existe, os cliques
@@ -250,6 +260,15 @@
     },
     _extrairModelo: function (d) {
       var b = B(); if (!b || !b.vista2d) return { ok: false, erro: "O visualizador 3D ainda não abriu." };
+      /* CONSTRUIR E DEMOLIR: a vista na convenção de reforma é cortada com todas as fases na cena */
+      var P10c = global.BimP10UI;
+      if (P10c && P10c.comTodasAsFases && !P10c._forc && this._temConvencao(d)) { var selfC = this; return P10c.comTodasAsFases(function () { return selfC._extrairModelo0(d, b); }); }
+      return this._extrairModelo0(d, b);
+    },
+    _temConvencao: function (d) {
+      try { var e = this.estado().estilos[d.id], M = this._p6(), v = M ? M.estado().vistas[d.id] : null, ef = v ? M.efetivo(v, M.estado()) : null; return !!((e && e.convencao && e.convencao !== "padrao") || (ef && ef.convencao) || (M && M._convForcada)); } catch (x) { return false; }
+    },
+    _extrairModelo0: function (d, b) {
       if (this._p6() && !/^d2e-/.test(String(d.id))) { var r6 = this._p6Extrair(d, b); if (r6) return r6; }   /* P6: V/G, faixa, forro, recorte */
       /* p6Tag: cada contorno/aresta leva o uid da peça — é por ele que o clique na vista SELECIONA (js/bimselecao.js) */
       if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura) });   /* ACIMA DO CORTE */
@@ -618,7 +637,7 @@
       var H = global.BimFluidez && global.BimFluidez.Hash ? new global.BimFluidez.Hash() : null; if (!H) return null;
       try {
         var M6 = this._p6(), U = global.BimInstUI;
-        H.txt(JSON.stringify(d)).txt(JSON.stringify(this.acimaCfg(id))).txt(JSON.stringify(this.estado().area || null));
+        H.txt(JSON.stringify(d)).txt(JSON.stringify(this.acimaCfg(id))).txt(this._temConvencao(d) ? "cv" : "").txt(JSON.stringify(this.estado().area || null));
         /* P6: o que a extração lê da vista — a configuração EFETIVA (com o modelo de vista: V/G, faixa, recorte, nível de
            detalhe, estilo visual) e se os estilos RA já carregaram. ⚠ Vista com FILTRO por conjunto depende das seleções
            da obra (BimSet): não é feita de antemão (null). */
@@ -1468,7 +1487,7 @@
       }
       var mnv = /^nv:(.+)$/.exec(String(pid));
       if (mnv) { this._nivelVisivel(id, mnv[1], valor === true || valor === "true" || valor === 1 || valor === "1"); return; }
-      var est = e.estilos[id] || (e.estilos[id] = this.estilo(id));
+      var est = this._estiloGravar(id);
       est[pid] = (pid === "escala" || pid === "casas" || pid === "textoCota") ? num(valor, est[pid]) : valor;
       if (pid === "preenchimento") est.corteForcado = true;   /* escolhido na vista: vale também nas vistas com estilos de objeto (P6) */
       if (pid === "marcaEsquadrias") est.marcaEsquadrias = valor === true || valor === "true" || valor === 1 || valor === "1";   /* a marca vem do modelo: refaz a extração */
@@ -1476,17 +1495,18 @@
       e.estilos[id] = D2().normEstilo(est);
       if (pid === "setaEscoamento" || pid === "cotaFundo") est[pid] = valor === true || valor === "true" || valor === 1 || valor === "1";   /* vem do modelo de instalações: refaz a extração */
       e.estilos[id] = D2().normEstilo(est);
-      this._gravar(); this.redesenhar(id, pid === "caimentoTelha" || pid === "marcaEsquadrias" || pid === "setaEscoamento" || pid === "cotaFundo");
+      this._gravar(); this.redesenhar(id, pid === "caimentoTelha" || pid === "marcaEsquadrias" || pid === "setaEscoamento" || pid === "cotaFundo" || pid === "convencao");
+      if (pid === "convencao") { try { if (global.BimFolhaUI && global.BimFolhaUI._esquecerDesenhos) global.BimFolhaUI._esquecerDesenhos(id); } catch (eCv) {} }   /* a convenção muda a EXTRAÇÃO (todas as fases na cena) */
     },
     /* NÍVEIS ocultos por vista (estilo.niveisOcultos, chave "nome|cota"): gravado no projeto com o estilo da vista */
     _nivelVisivel: function (id, chave, visivel) {
-      var e = this.estado(), est = e.estilos[id] || (e.estilos[id] = this.estilo(id)), L = (est.niveisOcultos || []).filter(function (q) { return q !== chave; });
+      var e = this.estado(), est = this._estiloGravar(id), L = (est.niveisOcultos || []).filter(function (q) { return q !== chave; });
       if (!visivel) L.push(chave);
       est.niveisOcultos = L; e.estilos[id] = D2().normEstilo(est);
       this._gravar(); this.redesenhar(id, false);
     },
     _niveisTodos: function (id, visivel) {
-      var c = this._cache[id], e = this.estado(), est = e.estilos[id] || (e.estilos[id] = this.estilo(id));
+      var c = this._cache[id], e = this.estado(), est = this._estiloGravar(id);
       est.niveisOcultos = visivel || !c || !c.dados ? [] : D2().niveisDaVista(c.dados, { niveisOcultos: [] }).map(function (n) { return n.chave; });
       e.estilos[id] = D2().normEstilo(est); this._gravar(); this.redesenhar(id, false);
       status(visivel ? "Todos os níveis aparecem nesta vista." : "Níveis ocultos nesta vista (Propriedades › Níveis para voltar).");
@@ -1510,7 +1530,7 @@
       var P = global.PadraoDet; if (!P || !this.def(id)) return false;
       var empresa = (global.Auth && global.Auth.empresaId) ? global.Auth.empresaId() : null;
       var pd = P.estilo2D(P.ler(empresa)), e = this.estado();
-      var est = e.estilos[id] || (e.estilos[id] = this.estilo(id));
+      var est = this._estiloGravar(id);
       ["escala", "marcaCota", "textoCota", "unidade", "casas"].forEach(function (k) { est[k] = pd[k]; });
       e.estilos[id] = D2().normEstilo(est);
       this._gravar(); this.redesenhar(id, false);

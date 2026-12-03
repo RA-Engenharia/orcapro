@@ -194,6 +194,59 @@
       status("Folha duplicada" + (modo === "carimbo" ? " (só o carimbo)" : modo === "vistas" ? " (com as vistas)" : modo === "vistas-desenhos" ? " (com as vistas e os desenhos)" : "") + ": " + this.nomeFolha(PR().normalizar(salvo), f) + ".");
       return nid;
     },
+    /* CONSTRUIR E DEMOLIR A PARTIR DE UMA FOLHA (02/12/2026): a cópia da folha com as mesmas vistas, escalas, cotas e carimbo, na convenção de reforma (a construir
+       vermelho, a demolir amarelo tracejado, existente cinza) e com a legenda. As vistas e a folha de origem não mudam. opts = { calado, nome } */
+    duplicarConstruirDemolir: function (id, opts) {
+      opts = opts || {};
+      var self = this, a = this.achar(id), VDf = global.BimVistasDisc, BF = global.BimFases, st = this._estadoBim(), D = D2();
+      if (!a || !VDf) { toast("Folha não encontrada.", "aviso"); return null; }
+      if (!st) { toast("Abra o modelo da obra primeiro.", "aviso"); return null; }
+      var oc = this._opcCD(), n = { novo: 0, demolido: 0, existente: 0 };
+      var cls = BF ? BF.classificar(st, BF.faseNova(BF.lista(st)), oc.deps) : null;
+      if (cls) { n.novo = cls.n.novo; n.demolido = cls.n.demolido + cls.n.temporario; n.existente = cls.n.existente; }
+      if (!n.demolido && !n.existente) { if (!opts.calado) toast("Nada está marcado como existente nem a demolir: marque as fases (Propriedades da peça, ou Modificar › Demolir) e gere a prancha de novo.", "aviso"); if (opts.calado) return null; }
+      var reg = clone(a.reg), pr = PR().normalizar(reg), r = VDf.folhaConstruirDemolir(a.folha, { nome: opts.nome }), f = r.folha, k = 1, ids = {}, usados = [];
+      pr.folhas.forEach(function (x) { k = Math.max(k, x.n + 1); ids[x.id] = 1; usados.push(PR().numeroFolha(pr, x)); });
+      var novoId = "f" + Date.now().toString(36) + k; while (ids[novoId]) novoId += "x";
+      f.id = novoId; f.n = k; f.numero = VDf.numeroCopia(PR().numeroFolha(pr, a.folha), usados, function () { return self._proximoNumero(pr, a.folha); });
+      var ar = a.geo.area, co = a.geo.coluna, noCol = !!(co && !a.geo.semColuna && co.w >= 50 && !arr(pr.coluna).length), W = Math.max(40, Math.min(70, noCol ? co.w - 12 : ar.w * 0.16));   /* a legenda vai para a coluna do carimbo quando ela está livre: nunca em cima de uma vista */
+      var leg = VDf.blocoLegenda(D.CONV_REFORMA, n, noCol ? co.x + 6 : ar.x + ar.w - W - 2, noCol ? co.y + 12 : ar.y + 4, W);
+      if (leg) f.blocos.push(leg);
+      pr.folhas.splice(a.ix + 1, 0, f);
+      pr.id = reg.id; pr.obraId = reg.obraId; pr.criadoEm = reg.criadoEm;
+      var salvo = this.salvarRegistro(pr, true); if (!salvo) return null;
+      var nid = this.idFolha(salvo.id, novoId);
+      try { var g = this.G(); if (g && g._nivArvore) g._nivArvore(); } catch (e) {}
+      if (!opts.calado) this.abrir(nid);
+      status("Prancha Construir e Demolir: " + this.nomeFolha(PR().normalizar(salvo), f) + " — " + r.vistas + " vista(s) na convenção; " + n.novo + " peça(s) a construir, " + n.demolido + " a demolir, " + n.existente + " existente(s).");
+      return nid;
+    },
+    /* as folhas que o arquivo do projeto pede (auto.folhasCD: número → 1): cria a cópia Construir e Demolir UMA vez, quando a folha de origem está nesta conta */
+    folhasPedidas: function () {
+      var M = global.BimModeloVista, self = this; if (!this.ativo() || !M || !M.ativo() || this._pedindo) return 0;
+      try { var gP = this.G(); if (gP && gP._d2Config) gP._d2Config(); } catch (eG) {}
+      if (!B2() || !B2()._cfg || String(B2()._cfg.obraKey) !== this.obraKey()) return 0;   /* trocou de obra no meio: o pedido é da outra */
+      var e = M.estado(), ped = e.auto && e.auto.folhasCD ? Object.keys(e.auto.folhasCD) : []; if (!ped.length) return 0;
+      var KF = "orcapro:bim:cdfeita:" + this.obraKey(), feito = {}; try { feito = JSON.parse(global.localStorage.getItem(KF) || "{}") || {}; } catch (eK) { feito = {}; }   /* uma vez por obra: a cópia que a pessoa excluiu não volta */
+      var st = this._estadoBim(); if (!st || !arr(st.caixas).length) return 0;
+      var feitas = 0; this._pedindo = true;
+      try {
+        ped.forEach(function (num) {
+          if (feito[num]) { delete e.auto.folhasCD[num]; M.gravar(); return; }
+          var cand = [], jaTem = false, alvo = null;
+          self.registros().forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { if (String(PR().numeroFolha(pr, f)).trim() === num) cand.push({ id: self.idFolha(r.id, f.id), fid: f.id, folhas: r.origem === "folhas" }); }); });
+          if (cand.length > 1) { var so = cand.filter(function (c) { return c.folhas; }); if (so.length) cand = so; }
+          if (cand.length !== 1) return;   /* nenhuma (a folha ainda não chegou a este aparelho) ou mais de uma com o mesmo número: não adivinha */
+          alvo = cand[0].id;
+          self.registros().forEach(function (r) { PR().normalizar(r).folhas.forEach(function (f) { if (f.cdDe && f.cdDe === cand[0].fid) jaTem = true; }); });
+          if (!jaTem) { var nid = self.duplicarConstruirDemolir(alvo, { calado: true }); if (!nid) return; feitas++; }
+          feito[num] = 1; try { global.localStorage.setItem(KF, JSON.stringify(feito)); } catch (eF) {}
+          delete e.auto.folhasCD[num]; M.gravar();
+        });
+      } finally { this._pedindo = false; }
+      if (feitas) toast("Prancha Construir e Demolir criada: está em Navegador › Folhas, logo depois da folha de origem.", "ok");
+      return feitas;
+    },
     /* B4: RENOMEAR (menu do Navegador e F2): número e nome da folha */
     renomearFolha: function (id) {
       var self = this, a = this.achar(id); if (!a || !global.UI || !global.UI.modal) return false;
@@ -303,14 +356,16 @@
       if (this._desenhosObra !== obraK) { this._desenhos = {}; this._desenhosObra = obraK; }
       /* `semInst` ("arquitetura" | "estrutural") vem do VIEWPORT da folha gerada (b.semInst), não da vista: a mesma vista pode estar numa folha sem tubo e noutra com */
       var tagSI = semInst === "arquitetura" || semInst === "estrutural" ? semInst : "";
-      var tagCV = conv === "construirDemolir" ? "~cd" : "";   /* a cópia na convenção Construir e Demolir é outro desenho da MESMA vista (a vista não muda) */
+      var tagCV = conv === "construirDemolir" ? "~cd" : (conv === "reforma" ? "~rf" : "");   /* a cópia na convenção Construir e Demolir é outro desenho da MESMA vista (a vista não muda) */
       var chave = (escala ? vistaId + "@" + escala : vistaId) + (tagSI ? "#" + tagSI : "") + tagCV;
       if (!refazer && this._desenhos[chave]) return this._desenhos[chave];
       var b2 = B2(), D = D2(); if (!b2 || !D) return null;
       try { var g = this.G(); if (g && g._d2Config) g._d2Config(); } catch (e0) {}
       var d = b2.def(vistaId); if (!d) return null;
       var M6t = b2._p6 ? b2._p6() : null, temp = !!(M6t && M6t.temporarioAtivo && M6t.temporarioAtivo());   /* R2-6: com Isolar/Ocultar/Revelar ligado a vista da tela está classificada com o meio-tom (|ctx): a folha extrai de novo, SEM o estado temporário */
-      var c = b2._cache[vistaId], bruto = (c && c.dados && !refazer && !temp && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
+      /* CONSTRUIR E DEMOLIR: a cópia na convenção é cortada de novo, com todas as fases na cena e sem o filtro de fase da vista (o desenho da tela não serve) */
+      var extConv = function () { if (!M6t) return b2._extrair(d); M6t._convForcada = true; try { return M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d); } finally { M6t._convForcada = false; } };
+      var c = b2._cache[vistaId], bruto = tagCV ? extConv() : (c && c.dados && !refazer && !temp && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
       if (!bruto || !bruto.ok) return null;
       var an = b2._anotar(d, bruto, true); an.linhasIfc = bruto.linhasIfc || [];   /* true: folha — a elétrica só sai da folha Hidráulica com a disciplina ESCOLHIDA (OCULTA_EM, js/bimfoco.js) */
       /* a folha só vale a disciplina ESCOLHIDA da vista: o traço de instalação em meio-tom que a tela marcou por seguir a fita sai (Coordenação/fita = folha de sempre) */
@@ -320,9 +375,9 @@
       } catch (eSF) { /* fica como está */ }
       var est = clone(b2.estilo(vistaId)); est.titulo = false;
       if (tagCV) {
-        est.convencao = "construirDemolir";
+        est.convencao = conv; if (conv === "reforma") delete est.corCotas;   /* cota vermelha se confunde com a parede a construir */
         /* o piso a REMOVER (reforma, por ambiente) vira hachura diagonal no ambiente — a regra é do motor (js/bimconstruirdemolir.js) */
-        try { var CDh = global.BimConstruirDemolir, stH = this._estadoBim(); if (CDh && stH && an.ambientes && an.ambientes.itens) an.ambientes.itens.forEach(function (it) { if (CDh.pisoRemove(stH, it.id) && it.pts && it.pts.length >= 3) it.hachura = "piso"; }); } catch (eCD) { /* sem o piso hachurado: o resto da planta sai */ }
+        if (conv === "construirDemolir") try { var CDh = global.BimConstruirDemolir, stH = this._estadoBim(); if (CDh && stH && an.ambientes && an.ambientes.itens) an.ambientes.itens.forEach(function (it) { if (CDh.pisoRemove(stH, it.id) && it.pts && it.pts.length >= 3) it.hachura = "piso"; }); } catch (eCD) { /* sem o piso hachurado: o resto da planta sai */ }
       }
       if (escala) est.escala = Math.max(1, Math.round(+escala));   /* a cópia com escala própria: anotação do tamanho certo nela */   /* o título é o do viewport */
       var exF = { titulo: "" };
@@ -341,6 +396,7 @@
          já não veem o tubo. As penas do pedido (arquitetura) também nos dois: o caminho comum agrupa por categoria (exF.porCategoria) para o SVG carregar o data-cat. */
       if (tagSI) an = this.semTuboDados(an);
       if (tagSI === "arquitetura") exF.porCategoria = true;
+      if (tagCV === "~rf") exF.semLegenda = true;   /* a legenda é o bloco da folha: o quadro da vista fica do mesmo tamanho da folha de origem */
       var res = D.svg(an, est, exF);
       /* `def`: a vista COMO ESTAVA ao desenhar (a Prancha Viva tira a matriz dela: desenho e matriz sempre da mesma vista) */
       var svgV = tagSI ? this.semInstalacao(res.svg) : res.svg; if (tagSI === "arquitetura") svgV = this.penasArq(svgV);   /* arquitetura: as penas do pedido */   /* só a vista GERADA como arquitetura/estrutural (diálogo) vai sem tubulação; a padrão da vista não decide */
@@ -1347,6 +1403,7 @@
       outros.push({ id: "pdf-camadas", rotulo: "PDF interativo (camadas)", tipo: "sim-nao", valor: this.pdfCamadasCfg(id).ativo !== false });
       outros.push({ id: "pdf-camadas-escolher", rotulo: "Camadas do PDF", tipo: "botao", rotuloBotao: "Escolher camadas…", fn: function () { self.dialogoPdfCamadas(id); } });
       outros.push({ id: "duplicar", rotulo: "Duplicar esta folha", tipo: "botao", rotuloBotao: "Duplicar folha", fn: function () { self.duplicarFolha(id); } });
+      outros.push({ id: "duplicar-cd", rotulo: "Construir e demolir", tipo: "botao", rotuloBotao: "Duplicar como Construir e Demolir", fn: function () { self.duplicarConstruirDemolir(id); } });
       outros.push({ id: "excluir", rotulo: "Excluir esta folha", tipo: "botao", rotuloBotao: "Excluir folha…", fn: function () { self.excluirFolha(id); } });
       outros.push({ id: "dxf", rotulo: "DXF desta folha", tipo: "botao", rotuloBotao: "Exportar DXF", fn: function () { self.exportarDxfComImagens(id); } });
       outros.push({ id: "cad", rotulo: "CAD único do conjunto", tipo: "botao", rotuloBotao: "Arquivo CAD único", fn: function () { self.exportarCadComImagens(id); } });
@@ -2034,6 +2091,7 @@
     discSemTubo: function (disc) { var d = String(disc || "").toLowerCase(); return d === "arquitetura" || d === "estrutural"; },
     disciplinaDe: function (vistaId) {
       var M = global.BimModeloVista, d = "arquitetura";
+      try { var vD = M && M.ativo && M.ativo() && /^d2v-/.test(String(vistaId)) ? M.estado().vistas[vistaId] : null; if (vD) return String(M.efetivo(vD, M.estado()).disciplina || d); } catch (e0) {}
       try { if (M && M.ativo && M.ativo() && M.itensVistas) M.itensVistas().forEach(function (it) { if (String(it.id) === String(vistaId) && it.disciplina) d = String(it.disciplina); }); } catch (e) {}
       return d;
     },
@@ -2048,7 +2106,7 @@
       if (!itens.length) itens = this.vistas2d().map(function (v) { return { id: v.id, tipo: v.tipo === "Corte" ? "corte" : "planta", nome: v.nome, disciplina: "arquitetura" }; });
       var niv = {}; try { b2.niveis().forEach(function (n, i) { niv[n.nome] = i; }); } catch (e2) {}
       var TIPO = { planta: "planta", forro: "planta", estrutural: "planta", corte: "corte", elevacao: "elevacao" };
-      return itens.filter(function (it) { return TIPO[it.tipo]; }).map(function (it) {
+      return itens.filter(function (it) { return TIPO[it.tipo] && !it.auto; }).map(function (it) {   /* as plantas automáticas por disciplina não entram no "Gerar pranchas" (o jogo é o de sempre); vão à folha arrastando */
         return { id: it.id, nome: it.nome, tipo: TIPO[it.tipo], tipoVista: it.tipo, disciplina: it.disciplina || "arquitetura", nivel: it.nivel || "", ordem: niv[it.nivel] != null ? niv[it.nivel] : 0 };
       });
     },
@@ -2077,7 +2135,7 @@
     definirEscala: function (id, esc) {
       var b2 = B2(), M = global.BimModeloVista; if (!b2 || this.escalaTravada(id)) return false;
       try {
-        b2.estilo(id);
+        if (b2._estiloGravar) b2._estiloGravar(id); else b2.estilo(id);   /* a planta automática não guarda estilo até ser mexida */
         b2.estado().estilos[id].escala = esc;
         if (M && M.ativo && M.ativo()) { var v = M.vistaObj(id, b2.def(id)); if (v) v.escala = esc; }
         b2._gravar();
@@ -2308,10 +2366,13 @@
                    { id: "fl-duplicar", rotulo: "Duplicar ▸", filhos: [
                        { id: "fl-dup-carimbo", rotulo: "Só a folha com carimbo", fn: function () { self.duplicarFolha(id, "carimbo"); } },
                        { id: "fl-dup-vistas", rotulo: "Com as vistas", fn: function () { self.duplicarFolha(id, "vistas"); } },
-                       { id: "fl-dup-tudo", rotulo: "Com vistas e desenhos da folha", fn: function () { self.duplicarFolha(id, "vistas-desenhos"); } }] },
+                       { id: "fl-dup-tudo", rotulo: "Com vistas e desenhos da folha", fn: function () { self.duplicarFolha(id, "vistas-desenhos"); } },
+                       { id: "fl-dup-cd", rotulo: "Como Construir e Demolir", fn: function () { self.duplicarConstruirDemolir(id); } }] },
                    { id: "fl-pdf", rotulo: "Exportar PDF", fn: function () { self.pdfVetorial([id]); } }, { id: "fl-excluir", rotulo: "Excluir folha…", fn: function () { self.excluirFolha(id); } }] });
         });
       });
+      /* pedido do arquivo do projeto: a prancha Construir e Demolir já pronta (uma vez só) */
+      try { var Mp = global.BimModeloVista, ep = Mp && Mp.ativo() ? Mp.estado().auto : null; if (ep && Object.keys(ep.folhasCD || {}).length && typeof global.setTimeout === "function") { var obP = this.obraKey(); clearTimeout(this._pedT); this._pedT = setTimeout(function () { try { if (self.obraKey() === obP) self.folhasPedidas(); } catch (eP) {} }, 1500); } } catch (ePd) { /* sem pedido */ }
       /* as ações ficam À VISTA no nó (o dono não achava onde ficam as pranchas) */
       filhos.unshift({ id: "fl:gerar", rotulo: "Gerar pranchas…", icone: "prancha", fn: function () { self.abrirGerar(); } });
       /* PRANCHA VIVA: a folha → o 3D no ponto tocado (o comando da fita, com a trava do módulo) */
