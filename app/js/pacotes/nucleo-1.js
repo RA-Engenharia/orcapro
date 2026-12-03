@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.494",
+versao: "1.2.495",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -34673,6 +34673,7 @@ soma += ct;
 var daBase = String(it.tipo).toUpperCase() === "COMPOSICAO" && !deOutraBase(it);
 var rz = daBase ? razoesRec(ent.porCodigo, it.codigo, ent.memo, {}) : razoesDaLinha(it);
 if (rz) {
+it.razoes = { mo: rz.mo, mat: rz.mat, eq: rz.eq };
 if (daBase) it.categoria = (rz.mo >= rz.mat && rz.mo >= rz.eq) ? "MO" : (rz.eq > rz.mat ? "EQ" : "MAT");
 mo += ct * rz.mo; mat += ct * rz.mat; eq += ct * rz.eq;
 }
@@ -74546,17 +74547,28 @@ return o;
 function soma() { var t = 0; ins.forEach(function (x) { t += nm(x.coeficiente) * nm(x.custoUnitario); }); return t; }
 function somaTrunc() { var t = 0; ins.forEach(function (x) { t += Math.floor(nm(x.coeficiente) * nm(x.custoUnitario) * 100 + 1e-6) / 100; }); return Math.round(t * 100) / 100; }
 function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTrunc() - alvo) <= 0.005; }
-var cu = nm(Ln.custoUnitario), sm = soma();
+var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
 if (!(sm > 0)) return null;
 if (!fecha(cu)) {
 if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
-var kf = cu / orgCusto;
+var kf = cu / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
 var dsc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null;
 var moCoefDoc = !!dsc && !orc.fechamento && !dsc.incidencia && dsc.moCoeficiente === true;
 var rMO = (moCoefDoc && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, kf) : { mo: 0 };
 if (rMO.mo) daBaseMoCoef++;
 else ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
-sm = soma(); daBaseEsc++;
+sm = soma(); daBaseEsc++; escalou = true;
+}
+if (escalou && !fecha(cu)) {
+var brutos = ins.map(function (x) { return nm(x.coeficiente) * nm(x.custoUnitario); });
+var pos = []; brutos.forEach(function (v, n) { if (v >= 0.01) pos.push(n); });
+var fixo = 0, cents = brutos.map(function (v) { var c = v >= 0.01 ? 0 : Math.round(v * 100) / 100; fixo += c; return c; });
+alocarCentavos(pos.map(function (n) { return brutos[n]; }), Math.round((cu - fixo) * 100) / 100).forEach(function (v, k) { cents[pos[k]] = v; });
+var somaC = cents.reduce(function (a, b) { return a + b; }, 0);
+if (Math.abs(somaC - cu) <= 0.005 && cents.every(function (v, n) { return v >= 0 && Math.abs(v - brutos[n]) <= 0.0101; })) {
+ins.forEach(function (x, n) { x.custoTotalOrgao = Math.round(cents[n] * 100) / 100; });
+return { rotulo: rot, mes: mes, insumos: ins, porTrunc: true };
+}
 }
 if (!fecha(cu)) { daBaseNao.push(s(Ln.numero) + " (" + cod + ": base " + R(sm) + " x item " + R(cu) + ")"); return null; }
 }
@@ -74661,7 +74673,7 @@ var un = s(x.unidade);
 if (!un && baseOk) { var rg = eh ? baseOk.insumo(cod) : (baseOk.obter(cod) || baseOk.insumo(cod)); if (rg && parecido(d, rg.descricao) >= LIM_PARECIDO) un = s(rg.unidade); }
 var co = nm(x.coeficiente), cu = nm(x.custoUnitario);
 var cto = (x.custoTotalOrgao !== undefined && x.custoTotalOrgao !== null && x.custoTotalOrgao !== "" && isFinite(Number(x.custoTotalOrgao))) ? Number(x.custoTotalOrgao) : null;
-return { codigo: cod, descricao: d, unidade: un, fonte: s(x.fonte), coef: co, cu: cu, ct: co * cu, ctOrg: cto, cat: cat, composicao: !eh };
+return { codigo: cod, descricao: d, unidade: un, fonte: s(x.fonte), coef: co, cu: cu, ct: co * cu, ctOrg: cto, cat: cat, composicao: !eh, razoes: (x.razoes && isFinite(x.razoes.mo)) ? x.razoes : null };
 });
 var adm = null;
 if (it.composicaoOrgao && it.composicaoOrgao.formato === "administracao") {
@@ -74678,6 +74690,7 @@ if (ins.length) {
 ins.forEach(function (x) {
 var val = Ln.quantidade * x.ct;
 if (x.composicao && x.cat === "OUTROS") {
+if (x.razoes) { cats.MO += val * x.razoes.mo; cats.MAT += val * x.razoes.mat; cats.EQ += val * x.razoes.eq; auxProp++; return; }
 var pa = proporcaoDaBase({ origem: x.fonte || "SINAPI", baseFonte: x.fonte, codigo: x.codigo, unidade: x.unidade }, x.fonte);
 if (pa) { cats.MO += val * pa.mo; cats.MAT += val * pa.mat; cats.EQ += val * pa.eq; auxProp++; if (pa.compDif) auxPropDif++; return; }
 auxRaw += val;
@@ -88623,7 +88636,9 @@ var coef = (coefAjust && cod && coefAjust[cod] != null && coefAjust[cod] !== "")
 var qi = qPai * coef;
 if (!(qi > 0)) return;
 var cat = categoria(i);
-if (cat === "MO") { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }
+var horaDe = function (x) { return !!x && (/ENCARGOS (COMPLEMENTARES|SOCIAIS)|\(HORISTA\)|\(MENSALISTA\)/.test(semAcento(x.descricao).toUpperCase()) || /^(h|hora|mes|chp|chi)$/.test(norm(x.unidade))); };
+var moPura = !ehComposicao(i) || horaDe(i) || (cat === "MO" && !!cod && horaDe(comp(cod, i.fonte, false)));
+if (cat === "MO" && moPura) { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }
 if (ehComposicao(i) && cat !== "EQ") {
 var ja = visitados[normFonte(i.fonte) + ":" + cod];
 var sub = (cod && prof < MAX_PROF && !ja) ? comp(cod, i.fonte, false) : null;
@@ -88633,6 +88648,7 @@ v2[normFonte(i.fonte) + ":" + cod] = 1;
 abrir(sub.insumos, qi, base, prof + 1, v2, null);
 return;
 }
+if (cat === "MO") { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }
 fora(base, cod, i.descricao, i.unidade, qi, qi * num(i.custoUnitario),
 ja ? "subcomposição que se repete dentro dela mesma — não abri para não entrar em ciclo"
 : (prof >= MAX_PROF ? "subcomposição com níveis demais — não abri"

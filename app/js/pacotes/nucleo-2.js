@@ -33651,6 +33651,17 @@ var ufOrc = String(d.orc.uf || "").toUpperCase();
 var anaOk = typeof Analitico !== "undefined" && Analitico.carregado;
 var anaUf = anaOk ? String(Analitico.uf || "").toUpperCase() : "";
 var ufDif = !!(nSinapi && anaOk && ufOrc && anaUf && anaUf !== ufOrc);
+var mesAna = anaOk && typeof AnaliticoBases !== "undefined" ? AnaliticoBases.normComp(Analitico.competencia) : "";
+var mesOrc = typeof AnaliticoBases !== "undefined" ? AnaliticoBases.normComp(d.orc.competenciaSinapi) : "";
+var mesDif = !!(nSinapi && mesAna && mesOrc && mesAna !== mesOrc);
+var regDif = !!(nSinapi && anaOk && typeof Analitico.desonerado === "boolean" && typeof d.orc.desonerado === "boolean" && Analitico.desonerado !== d.orc.desonerado);
+if (mesDif || regDif) {
+var br2 = function (c) { return c.slice(5, 7) + "/" + c.slice(0, 4); };
+html += '<div style="font-size:12.5px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 11px;margin-bottom:10px;color:#7c2d12">O detalhamento SINAPI carregado é ' +
+(mesDif ? "de <b>" + br2(mesAna) + "</b> e o orçamento usa <b>" + br2(mesOrc) + "</b>" : "") + (mesDif && regDif ? "; é também " : "") +
+(regDif ? "<b>" + (Analitico.desonerado ? "desonerado" : "não desonerado") + "</b> e o orçamento é <b>" + (d.orc.desonerado ? "desonerado" : "não desonerado") + "</b>" : "") +
+". As quantidades podem ter mudado de um mês para o outro e o <b>preço de referência</b> é o do detalhamento carregado: confira antes de gerar.</div>";
+}
 if (nSinapi && (!anaOk || ufDif)) {
 html += '<div style="font-size:12.5px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 11px;margin-bottom:10px;color:#1e3a5f">' +
 (st.carregando ? "Carregando o detalhamento SINAPI" + (ufOrc ? " de " + Util.esc(ufOrc) : "") + "… (só na primeira vez)" :

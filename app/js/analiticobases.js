@@ -267,6 +267,7 @@
         var daBase = String(it.tipo).toUpperCase() === "COMPOSICAO" && !deOutraBase(it);
         var rz = daBase ? razoesRec(ent.porCodigo, it.codigo, ent.memo, {}) : razoesDaLinha(it);
         if (rz) {
+          it.razoes = { mo: rz.mo, mat: rz.mat, eq: rz.eq };   // quem reparte a linha em outra tela usa estas (proposta de licitação)
           /* a sub mostra a categoria que ela REALMENTE é (a predominante) */
           if (daBase) it.categoria = (rz.mo >= rz.mat && rz.mo >= rz.eq) ? "MO" : (rz.eq > rz.mat ? "EQ" : "MAT");
           mo += ct * rz.mo; mat += ct * rz.mat; eq += ct * rz.eq;

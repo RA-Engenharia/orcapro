@@ -858,12 +858,15 @@
          CPU da base (nada é inventado: coeficientes e preços são os da base). */
       function somaTrunc() { var t = 0; ins.forEach(function (x) { t += Math.floor(nm(x.coeficiente) * nm(x.custoUnitario) * 100 + 1e-6) / 100; }); return Math.round(t * 100) / 100; }
       function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTrunc() - alvo) <= 0.005; }
-      var cu = nm(Ln.custoUnitario), sm = soma();
+      var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
       if (!(sm > 0)) return null;
       if (!fecha(cu)) {
         /* desconto: a base explica o custo do ÓRGÃO e o item tem outro custo → o fator de _escalarInsumos */
         if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
-          var kf = cu / orgCusto;
+          /* 02/12/2026 (CAERN, revisão): o órgão TRUNCA cada linha, e a soma cheia da CPU passa alguns centavos do custo dele. O fator sobre
+             o custo truncado levava essa sobra junto e ~300 de 697 saíam "Sem detalhamento" com 10% de desconto. A base já provou que é a
+             do órgão (fecha(orgCusto)); o fator que leva a CPU ao custo do ITEM é sobre a soma dela mesma. */
+          var kf = cu / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);   // soma cheia = custo do órgão: o mesmo fator dos itens com composição no pacote
           /* 01/12/2026 (Venâncio/Arcturo, Morada Nova 4.3 C0843): com o desconto linear ou por item feito com "mão de obra pelo
              coeficiente" (o padrão), a CPU montada pela base também segue a regra: o custo/hora do servente fica o da tabela
              (R$ 18,46) e o coeficiente cai (6,0 → 6,0 × k). Antes, aqui, TODO custo unitário levava o k e a MO saía a R$ 15,84,
@@ -877,7 +880,22 @@
           var rMO = (moCoefDoc && global.Licitacao && global.Licitacao.escalarInsumosMO) ? global.Licitacao.escalarInsumosMO({ insumos: ins }, kf) : { mo: 0 };
           if (rMO.mo) daBaseMoCoef++;
           else ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
-          sm = soma(); daBaseEsc++;
+          sm = soma(); daBaseEsc++; escalou = true;
+        }
+        /* sobra de centavo da conta em 4 casas (coeficiente grande x unitário): cada linha imprime o valor ao centavo, para baixo ou para
+           cima, até somar o custo do item (método do maior resto, o mesmo das etapas). Nenhuma linha sai mais de um centavo do coeficiente x unitário. */
+        if (escalou && !fecha(cu)) {
+          var brutos = ins.map(function (x) { return nm(x.coeficiente) * nm(x.custoUnitario); });
+          /* revisão 02/12 (SICRO 3806396): só linha de um centavo para cima entra no acerto. Insumo de preço zero (ou de fração de centavo)
+             nunca ganha valor nem fica negativo; sem linha que absorva, o item segue "Sem detalhamento". */
+          var pos = []; brutos.forEach(function (v, n) { if (v >= 0.01) pos.push(n); });
+          var fixo = 0, cents = brutos.map(function (v) { var c = v >= 0.01 ? 0 : Math.round(v * 100) / 100; fixo += c; return c; });
+          alocarCentavos(pos.map(function (n) { return brutos[n]; }), Math.round((cu - fixo) * 100) / 100).forEach(function (v, k) { cents[pos[k]] = v; });
+          var somaC = cents.reduce(function (a, b) { return a + b; }, 0);
+          if (Math.abs(somaC - cu) <= 0.005 && cents.every(function (v, n) { return v >= 0 && Math.abs(v - brutos[n]) <= 0.0101; })) {
+            ins.forEach(function (x, n) { x.custoTotalOrgao = Math.round(cents[n] * 100) / 100; });
+            return { rotulo: rot, mes: mes, insumos: ins, porTrunc: true };
+          }
         }
         if (!fecha(cu)) { daBaseNao.push(s(Ln.numero) + " (" + cod + ": base " + R(sm) + " x item " + R(cu) + ")"); return null; }
       }
@@ -1005,7 +1023,7 @@
         var co = nm(x.coeficiente), cu = nm(x.custoUnitario);
         /* total impresso pelo órgão nesta linha (ele trunca cada linha): só vale se veio no pacote como número */
         var cto = (x.custoTotalOrgao !== undefined && x.custoTotalOrgao !== null && x.custoTotalOrgao !== "" && isFinite(Number(x.custoTotalOrgao))) ? Number(x.custoTotalOrgao) : null;
-        return { codigo: cod, descricao: d, unidade: un, fonte: s(x.fonte), coef: co, cu: cu, ct: co * cu, ctOrg: cto, cat: cat, composicao: !eh };
+        return { codigo: cod, descricao: d, unidade: un, fonte: s(x.fonte), coef: co, cu: cu, ct: co * cu, ctOrg: cto, cat: cat, composicao: !eh, razoes: (x.razoes && isFinite(x.razoes.mo)) ? x.razoes : null };
       });
       /* administração no formato do edital: fecha o centavo ANTES de repartir as categorias (usa os mesmos insumos) */
       var adm = null;
@@ -1026,6 +1044,8 @@
             /* composição AUXILIAR (SINAPI) dentro da composição do órgão: se o analítico carregado é o da mesma UF, competência e
                regime, reparte MO/MAT/EQ pela proporção da própria auxiliar (mesma regra dos itens sem composição); senão fica em
                "outros", identificada (o detalhe da conferência diz quanto). */
+            /* a própria base já reparte esta auxiliar (js/analiticobases.js: sub da base ou % de mão de obra publicado na linha) */
+            if (x.razoes) { cats.MO += val * x.razoes.mo; cats.MAT += val * x.razoes.mat; cats.EQ += val * x.razoes.eq; auxProp++; return; }
             var pa = proporcaoDaBase({ origem: x.fonte || "SINAPI", baseFonte: x.fonte, codigo: x.codigo, unidade: x.unidade }, x.fonte);
             if (pa) { cats.MO += val * pa.mo; cats.MAT += val * pa.mat; cats.EQ += val * pa.eq; auxProp++; if (pa.compDif) auxPropDif++; return; }
             auxRaw += val;

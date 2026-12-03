@@ -254,7 +254,11 @@
         var qi = qPai * coef;
         if (!(qi > 0)) return;
         var cat = categoria(i);
-        if (cat === "MO") { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }
+        /* 02/12/2026 (revisão): sub-composição em que a mão de obra PREDOMINA (assentamento, pintura) também tem material dentro; contada inteira
+           como MO, o material sumia da lista de compras (IOPES, SEINFRA, CAERN). Só hora de profissional ("COM ENCARGOS...") fica fora. */
+        var horaDe = function (x) { return !!x && (/ENCARGOS (COMPLEMENTARES|SOCIAIS)|\(HORISTA\)|\(MENSALISTA\)/.test(semAcento(x.descricao).toUpperCase()) || /^(h|hora|mes|chp|chi)$/.test(norm(x.unidade))); };
+        var moPura = !ehComposicao(i) || horaDe(i) || (cat === "MO" && !!cod && horaDe(comp(cod, i.fonte, false)));
+        if (cat === "MO" && moPura) { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }
         if (ehComposicao(i) && cat !== "EQ") {
           var ja = visitados[normFonte(i.fonte) + ":" + cod];
           var sub = (cod && prof < MAX_PROF && !ja) ? comp(cod, i.fonte, false) : null;
@@ -264,6 +268,7 @@
             abrir(sub.insumos, qi, base, prof + 1, v2, null);
             return;
           }
+          if (cat === "MO") { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }   // não abriu: como antes, conta como mão de obra
           fora(base, cod, i.descricao, i.unidade, qi, qi * num(i.custoUnitario),
             ja ? "subcomposição que se repete dentro dela mesma — não abri para não entrar em ciclo"
               : (prof >= MAX_PROF ? "subcomposição com níveis demais — não abri"
