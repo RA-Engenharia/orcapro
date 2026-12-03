@@ -135,6 +135,7 @@
       // removendo _upd anteriores (senão a URL acumula um parâmetro por atualização).
       var s = location.search.replace(/[?&]_upd=\d+/g, "").replace(/^&/, "?");
       var sep = s ? "&" : "?";
+      try { if (global.Retomar) global.Retomar.marcarSaida("versao"); } catch (eRt) {}
       location.replace(location.pathname + s + sep + "_upd=" + Date.now() + location.hash);
     }
     try {
@@ -213,6 +214,7 @@
     } catch (e) { return Promise.resolve(null); }
   }
   function recarregarParaVersao() {
+    try { if (global.Retomar) global.Retomar.marcarSaida("versao"); } catch (eRt) {}   /* a tela volta (js/retomar.js) e o diag/ sabe o motivo */
     var s = location.search.replace(/[?&]_upd=\d+/g, "").replace(/^&/, "?");
     var sep = s ? "&" : "?";
     location.replace(location.pathname + s + sep + "_upd=" + Date.now() + location.hash);

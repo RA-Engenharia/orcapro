@@ -33,6 +33,13 @@
  * protegendo na hora: ali a próxima amostra pode já ser o "Out of Memory" de 19/10, pior que recarregar.
  * FRACAO_RECARREGAR (45 %) continua sendo a porta de entrada de tudo: abaixo dela o vigia não faz nada — as e2e que
  * desligam o vigia pondo FRACAO_RECARREGAR = 9 dependem disso.
+ *
+ * ⚠ O PISO TAMBÉM NÃO RECARREGA (03/12/2026, "não pode ficar saindo"). No diag de 21/11 a 03/12 a regra do piso recarregou
+ * em 28/11 (3.544 MB) e em 02/12 (2.607 MB, piso 2.553): as 3 amostras (~60 s) ainda cabem numa rajada só da nuvem, e uma
+ * página que chegou a 3.848 MB na mesma semana sobreviveu e voltou a 2.458 sozinha. Agora só o TETO recarrega sozinho: duas
+ * medidas seguidas ≥ FRACAO_TETO (a 2ª em RAPIDO_MS, não em 20 s) ou uma ≥ FRACAO_ULTIMA. O piso alto vira uma FAIXA com o
+ * botão "Recarregar e voltar aqui" — quem decide é a pessoa, e a tela volta como estava (js/retomar.js). O aviso dos 45 %
+ * saiu: o alívio é calado, porque não há o que a pessoa faça com ele.
  * Sem performance.memory (Firefox, Safari) não faz nada.
  * ===================================================================== */
 (function (global) {
@@ -44,14 +51,17 @@
   var V = {
     INTERVALO_MS: 20000,
     FRACAO_RECARREGAR: 0.45,
-    FRACAO_TETO: 0.8,
-    FRACAO_PISO: 0.6,        /* recarrega só se o MENOR heap das últimas AMOSTRAS_PISO amostras passar disto (ver o roteiro acima) */
+    FRACAO_TETO: 0.8,        /* duas medidas seguidas aqui recarregam */
+    FRACAO_ULTIMA: 0.9,      /* uma medida aqui recarrega: a próxima pode ser o "Out of Memory" */
+    FRACAO_RAPIDA: 0.7,      /* daqui para cima mede de novo em RAPIDO_MS */
+    RAPIDO_MS: 5000,
+    FRACAO_PISO: 0.6,        /* faixa com o botão se o MENOR heap das últimas AMOSTRAS_PISO amostras passar disto (ver o roteiro acima) */
     AMOSTRAS_PISO: 3,
     ALIVIO_INTERVALO_MS: 5 * 60 * 1000,   /* no máximo 1 limpeza de cache a cada 5 min: soltar o cache e refazê-lo em seguida viraria pico em ciclo */
     ESPERA_RECARREGAR_MS: 2500,
     SALTO_PERFIL_MB: 400,
     JANELA_ANTI_LACO_MS: 10 * 60 * 1000,
-    _t: null, _seq: 0, _recarregando: false, _hist: null, _avisouLaco: false, _inicio: 0, _perfil: null, _ultimoUsado: 0, _perfisEnviados: 0,
+    _t: null, _seq: 0, _recarregando: false, _hist: null, _avisouLaco: false, _tetoSeg: 0, _rapT: null, _faixaEm: 0, _inicio: 0, _perfil: null, _ultimoUsado: 0, _perfisEnviados: 0,
 
     medir: function () {
       var pm = global.performance && global.performance.memory;
@@ -171,7 +181,7 @@
     _lerRecarga: function () { try { return +(global.sessionStorage.getItem(CHAVE_RECARGA) || 0); } catch (e) { return 0; } },
     _gravarRecarga: function (t) { try { global.sessionStorage.setItem(CHAVE_RECARGA, String(t)); } catch (e) {} },
     agora: function () { return Date.now(); },
-    tick: function () {
+    tick: function (rapida) {
       var m = this.medir(); if (!m) return null;
       var a = { em: new Date(this.agora()).toISOString(), seq: ++this._seq, segDesdeAbrir: Math.round((this.agora() - this._inicio) / 1000), m: m, c: this.contadores() };
       try { a.versao = global.CONFIG && global.CONFIG.versao; } catch (e) {}
@@ -179,24 +189,56 @@
       this._ultimoUsado = m.usadoMB;
       if (salto >= this.SALTO_PERFIL_MB || fr >= this.FRACAO_RECARREGAR) this._mandarPerfil(salto >= this.SALTO_PERFIL_MB ? "salto de " + salto + " MB" : "memória alta", m);
       /* as últimas AMOSTRAS_PISO medidas — o piso é a menor delas (o que sobra depois que o coletor passou) */
+      /* ⚠ a medida rápida (5 s) não entra no piso: três dela são 10 s, e o piso é sobre ~60 s */
       var h = this._hist || (this._hist = []);
-      h.push(m.usadoMB); while (h.length > this.AMOSTRAS_PISO) h.shift();
+      if (!rapida) { h.push(m.usadoMB); while (h.length > this.AMOSTRAS_PISO) h.shift(); }
       var piso = h.length >= this.AMOSTRAS_PISO ? Math.min.apply(Math, h) : 0;
       a.pisoMB = piso;
+      this._tetoSeg = fr >= this.FRACAO_TETO ? this._tetoSeg + 1 : 0;
+      if (fr >= this.FRACAO_RAPIDA && !this._recarregando) this._medirLogo();
       if (fr >= this.FRACAO_RECARREGAR) {
         var pisoAlto = !!(m.limiteMB && piso / m.limiteMB >= this.FRACAO_PISO);
         if (this._recarregando) a.alerta = "recarregando";
-        else if (fr >= this.FRACAO_TETO || pisoAlto) {
+        else if (this._tetoSeg >= 2 || fr >= this.FRACAO_ULTIMA) {
           /* antes de recarregar, solta os caches e avisa (aliviar ignora o intervalo de 5 min aqui: é a última chance) */
           this.aliviar(m, true);
           a.alerta = this.proteger(m) || "alto";
-        } else a.alerta = this.aliviar(m);   /* pico (o piso ainda é baixo): só alivia e avisa — o coletor recolhe em segundos */
+        } else {
+          a.alerta = this.aliviar(m);        /* o coletor recolhe em segundos: só solta caches, calado */
+          if (pisoAlto) { a.alerta = "piso"; this.sugerir(m); }
+        }
       }
       this.enviar(a);
       return a;
     },
-    /* a memória passou do limite pela 1ª vez: solta o que é refeito sob demanda (o cache do desenho das instalações na
-       planta/corte) e avisa quem mais guarda cache (evento); avisa a pessoa UMA vez. Devolve "aliviando". */
+    _medirLogo: function () {
+      if (this._rapT) return;
+      var self = this;
+      this._rapT = (global.setTimeout || setTimeout)(function () { self._rapT = null; try { self.tick(true); } catch (e) {} }, this.RAPIDO_MS);
+    },
+    /* a memória segue alta mesmo depois de o coletor passar: a pessoa escolhe a hora de recarregar (1 vez a cada 30 min) */
+    SUGERIR_MS: 30 * 60 * 1000,
+    sugerir: function (m) {
+      var t = this.agora(), d = global.document, self = this;
+      if (this._faixaEm && t - this._faixaEm < this.SUGERIR_MS) return false;
+      this._faixaEm = t;
+      if (!d || !d.createElement || !d.body) return false;
+      try {
+        var f = d.getElementById("orc-memoria"); if (f && f.parentNode) f.parentNode.removeChild(f);
+        f = d.createElement("div"); f.id = "orc-memoria"; f.setAttribute("role", "status");
+        f.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99998;display:flex;flex-wrap:wrap;gap:10px;align-items:center;max-width:calc(100vw - 24px);box-sizing:border-box;padding:10px 14px;border-radius:12px;background:#0f2740;color:#fff;font:13px/1.35 'Segoe UI',system-ui,Arial,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.3)";
+        var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 260px"; tx.textContent = "O OrçaPRO está usando muita memória (" + m.usadoMB + " MB). Quando puder, recarregue: ele volta nesta mesma tela.";
+        var b = d.createElement("button"); b.type = "button"; b.textContent = "Recarregar e voltar aqui"; b.style.cssText = "background:#fff;color:#0f2740;border:0;border-radius:6px;padding:7px 12px;font-weight:700;cursor:pointer";
+        var x = d.createElement("button"); x.type = "button"; x.textContent = "Depois"; x.style.cssText = "background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:7px 12px;cursor:pointer";
+        x.onclick = function () { if (f.parentNode) f.parentNode.removeChild(f); };
+        b.onclick = function () { b.disabled = true; self._soltarPendente(); self.recarregar(); };
+        f.appendChild(tx); f.appendChild(b); f.appendChild(x); d.body.appendChild(f);
+      } catch (e) { return false; }
+      return true;
+    },
+    _soltarPendente: function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} },
+    /* a memória passou do limite: solta o que é refeito sob demanda (o cache do desenho das instalações na planta/corte) e
+       avisa quem mais guarda cache (evento). Calado para a pessoa. Devolve "aliviando". */
     aliviar: function (m, forcar) {
       var t = this.agora();
       if (forcar || !this._alivioEm || t - this._alivioEm >= this.ALIVIO_INTERVALO_MS) {
@@ -204,12 +246,6 @@
         try { var HS = global.HidSombra; if (HS && HS.cache && HS.cache.clear) { HS.cache.clear(); HS.cache.bytes = 0; } } catch (e) {}
         /* quem ouve: js/biminstui.js (o cache de geometria das instalações solta as gerações que não estão na cena) */
         try { if (typeof global.dispatchEvent === "function" && typeof global.CustomEvent === "function") global.dispatchEvent(new global.CustomEvent("orcapro:memoria-alta", { detail: { usadoMB: m.usadoMB } })); } catch (e) {}
-      }
-      if (!this._avisouAlto && !forcar) {   /* forcar = vai recarregar: quem avisa é o proteger (um aviso só) */
-        this._avisouAlto = true;
-        /* ⚠ não prometer recarga que não vem: dentro da janela anti-laço (recarregou há menos de 10 min) ele só avisa */
-        var ult = this._lerRecarga(), laco = ult && t - ult < this.JANELA_ANTI_LACO_MS;
-        try { if (global.UI && global.UI.toast) global.UI.toast("A memória desta página está alta (" + m.usadoMB + " MB). O OrçaPRO liberou o que dava; " + (laco ? "se continuar alta, salve o que estiver fazendo e recarregue (F5)." : "se continuar alta, ele salva e recarrega sozinho."), "aviso", 9000); } catch (e) {}
       }
       return "aliviando";
     },
@@ -225,12 +261,12 @@
       this._recarregando = true;
       this._gravarRecarga(t);
       try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {}
-      toast("A memória desta página chegou a " + m.usadoMB + " MB. O OrçaPRO vai salvar e recarregar em " + Math.round(this.ESPERA_RECARREGAR_MS / 1000) + " s para não cair. Seus dados ficam.");
+      toast("A memória desta página chegou a " + m.usadoMB + " MB. O OrçaPRO vai salvar e recarregar em " + Math.round(this.ESPERA_RECARREGAR_MS / 1000) + " s para não cair e voltar nesta mesma tela. Seus dados ficam.");
       var self = this;
       (global.setTimeout || setTimeout)(function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} self.recarregar(); }, this.ESPERA_RECARREGAR_MS);
       return "recarregando";
     },
-    recarregar: function () { try { global.location.reload(); } catch (e) {} },
+    recarregar: function () { try { if (global.Retomar) global.Retomar.marcarSaida("memoria"); } catch (eR) {} try { global.location.reload(); } catch (e) {} },
     iniciar: function () {
       if (this._t || !this.medir()) return false;
       var self = this; this._inicio = this.agora(); this._iniciarPerfil();

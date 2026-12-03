@@ -1,103 +1,4 @@
 /* OrcaPRO-pacote:nucleo-2 — gerado por tools/construir-pacotes-js.js a partir do index.html. NÃO EDITE: o fonte é cada arquivo de js/ (veja o mapa de origem). */
-/* ==== js/projeletr.js ==== */
-try {
-(function (global) {
-"use strict";
-function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t; }
-function nbr(t) { return parseFloat(String(t).replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")); }
-var RE_QUADRO = /\b(QGBT|QGF|QDG|QDC\s*-?\s*\d*|QD\s*-?\s*\d+[A-Z]?|QF\s*-?\s*\d+|QL\s*-?\s*\d+)\b/i;
-var RE_POT = /(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(W|VA|kW|kVA)\b/i;
-var RE_SEC = /(\d+(?:[.,]\d+)?)\s*mm\s*[²2]/i;
-var RE_DISJ = /\b(\d{1,3})\s*A\b(?!\s*mA)/;
-var RE_POLOS = /\b([123])\s*P\b|\b(mono|bi|tri)\s*-?\s*polar/i;
-var RE_DR = /\b(I?DR)\b[^\n]*?(\d{2,3})\s*A?[^\n]*?(\d{2,3})\s*mA|\b(\d{2,3})\s*mA\b/i;
-var RE_LEGENDA = /legenda|ponto gen[eé]rico|simbologia|s[ií]mbolo|conven[cç]/i;
-function linhasDe(texto) { return Object.prototype.toString.call(texto) === "[object Array]" ? texto.map(String) : String(texto || "").split(/\r?\n/); }
-function polosDe(t) {
-var m = RE_POLOS.exec(t); if (!m) return 0;
-if (m[1]) return +m[1];
-return { mono: 1, bi: 2, tri: 3 }[m[2].toLowerCase()] || 0;
-}
-function potW(m) { var v = nbr(m[1]), u = m[2].toLowerCase(); return u === "kw" || u === "kva" ? v * 1000 : v; }
-function ler(texto, opts) {
-opts = opts || {};
-var emLeg = false, ls = linhasDe(texto), quadros = [], porNome = {}, atual = null, pontos = { luz: {}, tomada2x: 0, tomada4x: 0, arc: {}, chuveiro: {} }, dps = 0, avisos = [], ignoradas = 0;
-ls.forEach(function (l0, ix) {
-var l = sa(l0).replace(/\s+/g, " ").trim(); if (!l) { emLeg = false; return; }
-if (/^(legenda|simbologia|convencoes)\b/i.test(l)) { emLeg = true; ignoradas++; return; }
-var mq = RE_QUADRO.exec(l);
-var temCirc = /^(?:C\s*-?\s*)?(\d{1,3})\b/i.exec(l);
-var mp = RE_POT.exec(l), ms = RE_SEC.exec(l), md = RE_DISJ.exec(l.replace(RE_SEC, " ").replace(RE_POT, " "));
-if (mq && !(temCirc && mp && ms)) {
-var nome = mq[1].toUpperCase().replace(/\s|-/g, "");
-if (/quadro|carga|qgbt|^\s*q[dgfl]/i.test(l)) {
-if (!porNome[nome]) { porNome[nome] = { nome: nome, circuitos: [], totalW: null, linha: ix + 1, dr: [], dps: 0 }; quadros.push(porNome[nome]); }
-else if (porNome[nome].circuitos.length) avisos.push("quadro " + nome + " aparece de novo na linha " + (ix + 1) + ": circuitos repetidos não somam");
-atual = porNome[nome]; emLeg = false;
-return;
-}
-}
-if (/\bDPS\b/i.test(l)) { var nd = /(\d+)\s*x\s*DPS|DPS[^0-9]*\b(\d)\s*(?:un|p[cç])/i.exec(l); var k = nd ? +(nd[1] || nd[2]) : 1; if (atual) atual.dps += k; else dps += k; return; }
-if (atual && /\b(I?DR)\b/.test(l) && /mA/i.test(l)) {
-var a = /(\d{2,3})\s*A\b/.exec(l), mA = /(\d{2,3})\s*mA/i.exec(l);
-atual.dr.push({ corrente: a ? +a[1] : null, mA: mA ? +mA[1] : null, polos: polosDe(l) || (/(?:4|tetra)\s*P/i.test(l) ? 4 : 2), linha: ix + 1 });
-if (!(temCirc && mp && ms)) return;
-}
-if (atual && /^total/i.test(l) && mp) { atual.totalW = potW(mp); return; }
-if (atual && temCirc && mp && ms && md) {
-var id = temCirc[1];
-if (atual.circuitos.some(function (c) { return c.id === id; })) return;
-var resto = l.slice(temCirc[0].length).replace(RE_POT, "|").split("|")[0].trim();
-atual.circuitos.push({ id: id, desc: resto, potW: potW(mp), secao: nbr(ms[1]), disjA: +md[1], polos: polosDe(l) || 1, dr: /\bDR\b|IDR/.test(l), linha: ix + 1, texto: l });
-return;
-}
-if (emLeg || RE_LEGENDA.test(l)) { ignoradas++; return; }
-var m, re;
-re = /\bARC\s*-?\s*(\d{4,5})\b/gi; while ((m = re.exec(l))) pontos.arc[m[1]] = (pontos.arc[m[1]] || 0) + 1;
-re = /\bCHU\s*-?\s*(\d{4})\s*W?\b/gi; while ((m = re.exec(l))) pontos.chuveiro[m[1]] = (pontos.chuveiro[m[1]] || 0) + 1;
-re = /\((2|4)\s*x\)/gi; while ((m = re.exec(l))) { if (m[1] === "2") pontos.tomada2x++; else pontos.tomada4x++; }
-var lz = l.replace(/\bCHU\s*-?\s*\d{4}\s*W?\b/gi, " ");
-if (!/mm|\bA\b|disj|circ/i.test(lz)) { re = /(?:^|\s)(\d{1,3})\s*W\b/g; while ((m = re.exec(lz))) { var w = +m[1]; if (w >= 5 && w <= 400) pontos.luz[w] = (pontos.luz[w] || 0) + 1; } }
-});
-quadros.forEach(function (q) {
-q.somaW = q.circuitos.reduce(function (s, c) { return s + c.potW; }, 0);
-if (q.totalW != null && Math.abs(q.totalW - q.somaW) > Math.max(1, 0.01 * q.totalW)) avisos.push("quadro " + q.nome + ": TOTAL escrito " + q.totalW + " W ≠ soma dos circuitos " + q.somaW + " W (confira a tabela)");
-if (!q.circuitos.length) avisos.push("quadro " + q.nome + " sem circuitos legíveis no texto");
-});
-var disj = {}, cabos = {}, drs = {};
-quadros.forEach(function (q) {
-q.circuitos.forEach(function (c) {
-var k = c.disjA + "A " + c.polos + "P"; disj[k] = disj[k] || { corrente: c.disjA, polos: c.polos, n: 0, quadros: [] }; disj[k].n++; if (disj[k].quadros.indexOf(q.nome) < 0) disj[k].quadros.push(q.nome);
-var ks = String(c.secao); cabos[ks] = cabos[ks] || { secao: c.secao, circuitos: 0, comprimento: null, pendente: "o PDF não traz o comprimento dos condutores: medir na planta ou informar" }; cabos[ks].circuitos++;
-});
-q.dr.forEach(function (d) { var k = (d.corrente || "?") + "A " + (d.mA || "?") + "mA " + d.polos + "P"; drs[k] = drs[k] || { corrente: d.corrente, mA: d.mA, polos: d.polos, n: 0 }; drs[k].n++; });
-dps += q.dps;
-});
-var nLuz = Object.keys(pontos.luz).reduce(function (s, k) { return s + pontos.luz[k]; }, 0);
-var el = [], seq = 0;
-function E(papel, sub, nome, qto, porque, extra) { var e = { id: "ele" + (++seq), classe: "PDF-ELETRICO", nome: nome, tipoNome: "", papel: papel, disciplina: "eletrica", sub: sub || "", qto: qto || {}, qtoFonte: {}, ambientes: [], ambientesCat: [], externo: null, camadas: [], materiais: [], psets: {}, porque: porque }; if (extra) for (var k in extra) e[k] = extra[k]; el.push(e); }
-quadros.forEach(function (q) { E("quadro-eletrico", "", "Quadro " + q.nome, {}, "quadro de cargas «" + q.nome + "» (linha " + q.linha + " do texto do PDF), " + q.circuitos.length + " circuito(s)"); });
-quadros.forEach(function (q) { q.circuitos.forEach(function (c) { E("disjuntor", c.disjA + "A-" + c.polos + "P", "Disjuntor " + c.polos + "P " + c.disjA + " A — " + q.nome + " circ. " + c.id, {}, "quadro " + q.nome + ", circuito " + c.id + ": disjuntor " + c.disjA + " A, " + c.polos + " polo(s) (linha " + c.linha + ")"); }); });
-Object.keys(cabos).forEach(function (k) { E("cabo", "", "Cabo " + k + " mm²", {}, cabos[k].circuitos + " circuito(s) com seção " + k + " mm²; comprimento PENDENTE (o PDF não diz)", { psets: { Projeto: { secao: cabos[k].secao } } }); });
-Object.keys(pontos.luz).forEach(function (w) { for (var i = 0; i < pontos.luz[w]; i++) E("luminaria", w + "W", "Ponto de luz " + w + " W", {}, "rótulo «" + w + "W» na planta"); });
-for (var t2 = 0; t2 < pontos.tomada2x; t2++) E("tomada", "10A", "Tomada dupla (2x)", {}, "rótulo «(2x)» na planta", { modulos: 2 });
-for (var t4 = 0; t4 < pontos.tomada4x; t4++) E("tomada", "10A", "Tomada quádrupla (4x)", {}, "rótulo «(4x)» na planta", { modulos: 4 });
-return {
-ok: true, fonte: "pdf-eletrico", quadros: quadros, pontos: pontos, avisos: avisos, linhasLegenda: ignoradas,
-quantidades: {
-quadros: quadros.length, disjuntores: Object.keys(disj).map(function (k) { return disj[k]; }).sort(function (a, b) { return a.corrente - b.corrente || a.polos - b.polos; }),
-dr: Object.keys(drs).map(function (k) { return drs[k]; }), dps: dps, cabos: Object.keys(cabos).map(function (k) { return cabos[k]; }).sort(function (a, b) { return a.secao - b.secao; }),
-pontosLuz: nLuz, tomadas2x: pontos.tomada2x, tomadas4x: pontos.tomada4x,
-arCondicionado: pontos.arc, chuveiros: pontos.chuveiro
-},
-elementos: el, espacos: [], modelo: { pavimentos: [] }, cobertura: { fonte: "pdf-eletrico", elementos: el.length }
-};
-}
-var ProjEletr = { ler: ler };
-global.ProjEletr = ProjEletr;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjEletr;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/projtriagem.js ==== */
 try {
 (function (global) {
@@ -68830,6 +68731,7 @@ function go() {
 if (done) return; done = true;
 var s = location.search.replace(/[?&]_upd=\d+/g, "").replace(/^&/, "?");
 var sep = s ? "&" : "?";
+try { if (global.Retomar) global.Retomar.marcarSaida("versao"); } catch (eRt) {}
 location.replace(location.pathname + s + sep + "_upd=" + Date.now() + location.hash);
 }
 try {
@@ -68874,6 +68776,7 @@ else if (w.state === "redundant") { clearTimeout(fim); falha(new Error("sw recus
 } catch (e) { return Promise.resolve(null); }
 }
 function recarregarParaVersao() {
+try { if (global.Retomar) global.Retomar.marcarSaida("versao"); } catch (eRt) {}
 var s = location.search.replace(/[?&]_upd=\d+/g, "").replace(/^&/, "?");
 var sep = s ? "&" : "?";
 location.replace(location.pathname + s + sep + "_upd=" + Date.now() + location.hash);
@@ -69177,12 +69080,26 @@ return o;
 }
 return v;
 }
+function utf8V2(t) { var n = 0, i, c; for (i = 0; i < t.length; i++) { c = t.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : (c >= 0xd800 && c < 0xdc00) ? (i++, 4) : 3; } return n; }
+function tamV2(v, dentroDeLista) {
+if (v === null) return 1;
+var t = typeof v, n = 0, i;
+if (t === "string") return utf8V2(v) + 1;
+if (t === "number") return 8;
+if (t === "boolean") return 1;
+if (t === "undefined" || t === "function") return 0;
+if (Array.isArray(v)) { for (i = 0; i < v.length; i++) n += tamV2(v[i], true); return dentroDeLista ? n + 8 : n; }
+if (t !== "object") return 8;
+var esc = false;
+for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) { if (RESERVADAS_V2[k] === 1) esc = true; if (v[k] !== undefined) n += utf8V2(k) + 1 + tamV2(v[k], false); }
+return esc ? n + 6 : n;
+}
+function tamanhoV2(v) { return tamV2(v, false) + 32; }
 function fragmentarV2(lista) {
 var out = [], N = global.Nuvem;
 lista.forEach(function (r) {
-var d = desaninharV2(r);
-var t = 0; try { t = N ? N._tamanhoFirestore(d) : 0; } catch (e) { t = 0; }
-if (!(t > LIMITE_REG_V2) || !r || typeof r !== "object" || !r.id) { out.push(d); return; }
+var t = 0; try { t = N ? tamanhoV2(r) : 0; } catch (e) { t = 0; }
+if (!(t > LIMITE_REG_V2) || !r || typeof r !== "object" || !r.id) { out.push(desaninharV2(r)); return; }
 var txt = JSON.stringify(r), pedacos = [], i = 0;
 while (i < txt.length) {
 var f = Math.min(txt.length, i + PEDACO_V2);
@@ -69788,10 +69705,34 @@ var ks = Object.keys(v).filter(function (k) { return v[k] !== undefined && typeo
 return "{" + ks.map(function (k) { return JSON.stringify(k) + ":" + self._canon(v[k]); }).join(",") + "}";
 },
 _mesmoConteudo: function (a, b) {
-try {
-if (JSON.stringify(a) === JSON.stringify(b)) return true;
-return this._canon(a) === this._canon(b);
-} catch (e) { return false; }
+function n(v) {
+while (v !== null && typeof v === "object" && typeof v.toJSON === "function") v = v.toJSON();
+var t = typeof v;
+if (t === "bigint") throw new TypeError("bigint");
+return (v === undefined || t === "function" || t === "symbol" || (t === "number" && !isFinite(v))) ? null : v;
+}
+function conta(o) { var c = 0, ks = Object.keys(o); for (var i = 0; i < ks.length; i++) { var x = o[ks[i]]; if (x !== undefined && typeof x !== "function") c++; } return c; }
+function igual(x, y) {
+x = n(x); y = n(y);
+if (x === y) return true;
+if (x === null || y === null || typeof x !== "object" || typeof y !== "object") return false;
+var lx = Array.isArray(x), i;
+if (lx !== Array.isArray(y)) return false;
+if (lx) {
+if (x.length !== y.length) return false;
+for (i = 0; i < x.length; i++) if (!igual(x[i], y[i])) return false;
+return true;
+}
+var ks = Object.keys(x), c = 0;
+for (i = 0; i < ks.length; i++) {
+var k = ks[i], vx = x[k];
+if (vx === undefined || typeof vx === "function") continue;
+c++;
+if (!Object.prototype.propertyIsEnumerable.call(y, k) || y[k] === undefined || typeof y[k] === "function" || !igual(vx, y[k])) return false;
+}
+return c === conta(y);
+}
+try { return igual(a, b); } catch (e) { return false; }
 },
 TETO_DIRETO: 256 * 1024,
 _vaiNaFaixa: function (ent, t) { return t > this.TETO_DIRETO && ent !== "_lapides"; },
@@ -71040,6 +70981,222 @@ setTimeout(tenta, 500);
 global.Pacote = Pacote;
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/retomar.js ==== */
+try {
+(function (global) {
+"use strict";
+var CHAVE = "orcapro:tela:retomar:v1", CHAVE_FIM = "orcapro:tela:retomar-fim:v1", CHAVE_BIM = "orcapro:tela:retomar-bim:v1";
+function ss() { try { return global.sessionStorage || null; } catch (e) { return null; } }
+function ler(k) { try { var s = ss(); return s ? JSON.parse(s.getItem(k) || "null") : null; } catch (e) { return null; } }
+function gravar(k, v) { try { var s = ss(); if (s) s.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function apagar(k) { try { var s = ss(); if (s) s.removeItem(k); } catch (e) {} }
+function toast(t, tipo, ms) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo, ms); } catch (e) {} }
+var R = {
+VALIDADE_MS: 12 * 3600 * 1000,
+LACO_BIM_MS: 3 * 60 * 1000,
+INTERVALO_MS: 2000,
+ESPERA_BIM_MS: 60000,
+SAIR_MS: 2500,
+_ligado: false, _t: null, _aplicado: false, _motivo: "", _abertura: null,
+agora: function () { return Date.now(); },
+quem: function () {
+try {
+var u = global.Auth && global.Auth.usuario && global.Auth.usuario();
+if (!u) return "";
+return [u.empresaId, u.usuarioId, u.email, u.papel, u.nome].map(function (x) { return String(x || ""); }).join("|");
+} catch (e) { return ""; }
+},
+_fora: function (app) {
+try {
+if (!app || app._demo || app._janela) return true;
+var l = global.location || {}, q = String(l.search || ""), h = String(l.hash || "");
+if (/[?&](demo|importar|view|aba|lic|previa|perfil)=/.test(q)) return true;
+if (/^#(rv|placa|janela|bim3d|parear)/i.test(h) || /[?&]t=[a-f0-9]{12,40}/.test(q + h)) return true;
+} catch (e) { return true; }
+return false;
+},
+_rolagem: function () {
+try { var d = global.document, m = d.getElementById("main"), e = d.scrollingElement || d.documentElement; return { w: Math.round((e && e.scrollTop) || 0), m: Math.round((m && m.scrollTop) || 0) }; }
+catch (e) { return { w: 0, m: 0 }; }
+},
+foto: function () {
+var app = global.App;
+if (this._fora(app) || app.tela === "login") return null;
+var quem = this.quem(); if (!quem) return null;
+var f = { em: this.agora(), quem: quem, view: String(app.view || ""), tela: String(app.tela || ""), rol: this._rolagem() };
+if (app.tela === "editor" && app.orcAtual && app.orcAtual.id) {
+f.orcId = String(app.orcAtual.id); f.aba = String(app.aba || "");
+try { var sub = app._cronoSub && app._cronoSub[f.orcId]; if (sub) f.sub = String(sub); } catch (e) {}
+}
+if (app.view === "bim") { var b = this._fotoBim(); if (b) f.bim = b; }
+return f;
+},
+_fotoBim: function () {
+var g = global.Gestao, U = global.BimProjetosUI;
+if (this._bimPend) return this._bimPend;
+if (!g || !U) return null;
+var p = U._proj || null, b = { cena: g._bimCenaObra == null ? null : String(g._bimCenaObra) };
+if (p) {
+b.proj = { id: String(p.id || ""), nome: String(p.nome || ""), obraId: String(p.obraId || ""), obraNome: String(p.obraNome || ""), criadoEm: String(p.criadoEm || ""), salvoEm: String(p.salvoEm || "") };
+if (p.pasta != null) b.proj.pasta = String(p.pasta);
+if (typeof p.base === "string" && p.base.length <= 4096) b.proj.base = p.base;
+} else if (b.cena == null) return null;
+try {
+var st = g._bimVx, v = null;
+if (st && st.ativa) (st.lista || []).forEach(function (x) { if (x && x.id === st.ativa) v = x; });
+b.vista = v ? { id: String(v.id), nome: String(v.nome || ""), tipo: String(v.tipo || "3d") } : { id: "3d", nome: "", tipo: "3d" };
+} catch (e) {}
+return b;
+},
+guardar: function () {
+if (!this._ligado || this._repondo) return false;
+var f = null; try { f = this.foto(); } catch (e) { f = null; }
+if (f) { gravar(CHAVE, f); return true; }
+try { if (global.App && global.App.tela === "login") apagar(CHAVE); } catch (e2) {}
+return false;
+},
+guardada: function () {
+var f = ler(CHAVE);
+if (!f || typeof f !== "object" || !f.view && !f.orcId && !f.tela) return null;
+var idade = this.agora() - (+f.em || 0);
+if (!(idade >= 0 && idade <= this.VALIDADE_MS) || f.quem !== this.quem()) return null;
+return f;
+},
+antesDoRender: function (app) {
+if (this._aplicado) return null;
+this._aplicado = true;
+this.ligar();
+if (this._fora(app) || !this.quem()) return null;
+var f = this.guardada();
+if (!f) return null;
+this._repondo = true;
+try {
+if (f.orcId) { app.view = "orcamentos"; app.tela = "lista"; }
+else if (f.view && app.viewValida && app.viewValida(f.view)) { app.view = f.view; app.tela = f.view === "orcamentos" ? "lista" : "gestao"; }
+else { this._repondo = false; return null; }
+if (f.view === "bim" && f.bim) this._bimPend = f.bim;
+} catch (e) { this._repondo = false; return null; }
+return f;
+},
+depoisDoRender: function (app, f) {
+this.ligar();
+if (!f) return false;
+var self = this;
+try {
+if (f.orcId && app.view === "orcamentos") {
+var orc = null; try { orc = global.Store.obterOrcamento(global.Auth.empresaId(), f.orcId); } catch (e0) {}
+if (orc) {
+app.abrirOrcamento(f.orcId);
+if (app.tela === "editor" && app.orcAtual && String(app.orcAtual.id) === f.orcId && f.aba && f.aba !== app.aba) {
+app.aba = f.aba;
+if (f.sub) { app._cronoSub = (app._cronoSub && typeof app._cronoSub === "object") ? app._cronoSub : {}; app._cronoSub[f.orcId] = f.sub; }
+app.render();
+}
+}
+}
+} catch (e) {}
+this._repondo = false;
+if (f.rol && (f.rol.w || f.rol.m)) (global.setTimeout || setTimeout)(function () { self._rolar(f); }, 350);
+if (f.view === "bim" && f.bim) {
+if (app.view === "bim") this._bim(f.bim); else this._bimPend = null;
+}
+return true;
+},
+_rolar: function (f) {
+try {
+if (this._tocou) return;
+var d = global.document, m = d.getElementById("main"), e = d.scrollingElement || d.documentElement;
+if (m && f.rol.m) m.scrollTop = f.rol.m;
+if (e && f.rol.w) e.scrollTop = f.rol.w;
+} catch (x) {}
+},
+_bim: function (b) {
+var self = this, t0 = this.agora(), ult = ler(CHAVE_BIM), fim = this._abertura && this._abertura.fim;
+var nome = b.proj && b.proj.nome ? "“" + b.proj.nome + "”" : "a modelagem em que você estava";
+if (ult && t0 - (+ult.em || 0) < this.LACO_BIM_MS && (fim === "queda" || fim === "memoria")) {
+this._bimPend = null;
+toast("O BIM fechou duas vezes seguidas com " + nome + " aberto. Não reabri sozinho para não repetir; nada foi perdido. Abra pelos Projetos recentes.", "aviso", 12000);
+return;
+}
+var tic = function () {
+var app = global.App, U = global.BimProjetosUI, g = global.Gestao;
+if (!app || app.view !== "bim" || self.agora() - t0 > self.ESPERA_BIM_MS) { self._bimPend = null; return; }
+var pronto = !!(U && U._G && g && global.BIM && global.BIM.editarAplicar);
+if (pronto && U._proj) { self._bimPend = null; return; }
+if (!pronto || !U.inicioVisivel()) { (global.setTimeout || setTimeout)(tic, 300); return; }
+gravar(CHAVE_BIM, { em: self.agora() });
+var pr = null;
+try { pr = U.retomar ? U.retomar(b) : null; } catch (e) { pr = null; }
+Promise.resolve(pr).then(function (ok) {
+self._bimPend = null;
+if (ok) toast("Voltei ao BIM com " + nome + ", do ponto em que estava.", "ok", 6000);
+}, function () { self._bimPend = null; });
+};
+tic();
+},
+marcarSaida: function (motivo) { this._motivo = String(motivo || ""); },
+_despedir: function () {
+try { this.guardar(); } catch (e) {}
+gravar(CHAVE_FIM, { em: this.agora(), motivo: this._motivo || "saiu" });
+},
+lerAbertura: function () {
+if (this._abertura) return this._abertura;
+var tela = ler(CHAVE), fim = ler(CHAVE_FIM), a = { nav: "", descartada: false, fim: "", desdeFimS: null };
+apagar(CHAVE_FIM);
+try { var n = global.performance && global.performance.getEntriesByType && global.performance.getEntriesByType("navigation")[0]; if (n) a.nav = String(n.type || ""); } catch (e) {}
+try { a.descartada = !!(global.document && global.document.wasDiscarded); } catch (e2) {}
+if (fim) { a.fim = String(fim.motivo || "saiu"); a.desdeFimS = Math.round((this.agora() - (+fim.em || 0)) / 1000); }
+else if (tela) { a.fim = a.descartada ? "descartada" : "queda"; a.desdeFimS = Math.round((this.agora() - (+tela.em || 0)) / 1000); }
+else a.fim = "nova";
+this._abertura = a;
+return a;
+},
+_mandarAbertura: function () {
+var a = this.lerAbertura(), M = global.MemVigia;
+if (!M || !M.enviar) return;
+var m = null; try { m = M.medir(); } catch (e) {}
+try { M.enviar({ tipo: "abertura", em: new Date(this.agora()).toISOString(), nav: a.nav, descartada: a.descartada, fim: a.fim, desdeFimS: a.desdeFimS, m: m || { usadoMB: 0, totalMB: 0, limiteMB: 0 }, c: { tela: String((global.App && global.App.view) || "") }, versao: global.CONFIG && global.CONFIG.versao }); } catch (e2) {}
+},
+ligar: function () {
+if (this._ligado) return;
+this._ligado = true;
+var self = this;
+this.lerAbertura();
+this._t = (global.setInterval || setInterval)(function () { try { self.guardar(); } catch (e) {} }, this.INTERVALO_MS);
+if (global.addEventListener) global.addEventListener("pagehide", function () { self._despedir(); });
+if (global.addEventListener) global.addEventListener("pageshow", function (e) { if (e && e.persisted) { apagar(CHAVE_FIM); self._motivo = ""; } });
+(global.setTimeout || setTimeout)(function () { try { self._mandarAbertura(); } catch (e) {} }, 4000);
+this._portas();
+},
+_portas: function () {
+var self = this, d = global.document;
+if (!global.addEventListener || !d) return;
+var temArquivo = function (e) { try { var t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, "Files") >= 0; } catch (x) { return false; } };
+var ehCampo = function (e) { var t = e.target; return !!(t && t.tagName === "INPUT" && String(t.type).toLowerCase() === "file"); };
+global.addEventListener("dragover", function (e) { if (e.defaultPrevented || !temArquivo(e) || ehCampo(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = "none"; } catch (x) {} });
+global.addEventListener("drop", function (e) { if (e.defaultPrevented || !temArquivo(e) || ehCampo(e)) return; e.preventDefault(); toast("Solte o arquivo dentro da área indicada na tela (ou use o botão de importar). Nada foi aberto.", "aviso", 5000); });
+["pointerdown", "keydown", "wheel"].forEach(function (n) { try { d.addEventListener(n, function () { self._tocou = true; self._armarVoltar(); }, { capture: true, passive: true }); } catch (e) {} });
+global.addEventListener("popstate", function (e) { self._aoVoltar(e); });
+},
+_armarVoltar: function () {
+if (this._armado) return;
+try { var h = global.history; if (!h || !h.pushState) return; h.pushState({ orcaproGuarda: 1 }, ""); this._armado = true; this._armEnd = String((global.location || {}).href || ""); } catch (e) {}
+},
+_aoVoltar: function (e) {
+if (!this._armado || (e && e.state && e.state.orcaproGuarda)) return;
+this._armado = false;
+if (String((global.location || {}).href || "") !== this._armEnd) return;
+var t = this.agora();
+if (this._voltouEm && t - this._voltouEm < this.SAIR_MS) { this._voltouEm = 0; try { global.history.back(); } catch (x) {} return; }
+this._voltouEm = t;
+this._armarVoltar();
+toast("Você continua no OrçaPRO. Para sair mesmo, volte de novo em seguida.", "aviso", this.SAIR_MS);
+}
+};
+global.Retomar = R;
+if (typeof module !== "undefined" && module.exports) module.exports = R;
+})(typeof window !== "undefined" ? window : this);
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/app.js ==== */
 try {
 (function (global) {
@@ -71220,7 +71377,10 @@ UI.toast("⏳ Seu teste grátis termina em " + (sl.rotulo || "breve") + ". Garan
 }
 }
 } catch (eTr) {}
+var _rtF = null;
+try { if (typeof Retomar !== "undefined") _rtF = Retomar.antesDoRender(this); } catch (eRt) {}
 this.render();
+try { if (typeof Retomar !== "undefined") Retomar.depoisDoRender(this, _rtF); } catch (eRt2) {}
 try { if (typeof Pacote !== "undefined" && Pacote.processarParam) Pacote.processarParam(); } catch (ePk) {}
 try { if (typeof LicitacaoFilaUi !== "undefined" && LicitacaoFilaUi.iniciar) LicitacaoFilaUi.iniciar(); } catch (eFila) {}
 try {
@@ -87868,13 +88028,16 @@ var V = {
 INTERVALO_MS: 20000,
 FRACAO_RECARREGAR: 0.45,
 FRACAO_TETO: 0.8,
+FRACAO_ULTIMA: 0.9,
+FRACAO_RAPIDA: 0.7,
+RAPIDO_MS: 5000,
 FRACAO_PISO: 0.6,
 AMOSTRAS_PISO: 3,
 ALIVIO_INTERVALO_MS: 5 * 60 * 1000,
 ESPERA_RECARREGAR_MS: 2500,
 SALTO_PERFIL_MB: 400,
 JANELA_ANTI_LACO_MS: 10 * 60 * 1000,
-_t: null, _seq: 0, _recarregando: false, _hist: null, _avisouLaco: false, _inicio: 0, _perfil: null, _ultimoUsado: 0, _perfisEnviados: 0,
+_t: null, _seq: 0, _recarregando: false, _hist: null, _avisouLaco: false, _tetoSeg: 0, _rapT: null, _faixaEm: 0, _inicio: 0, _perfil: null, _ultimoUsado: 0, _perfisEnviados: 0,
 medir: function () {
 var pm = global.performance && global.performance.memory;
 if (!pm || !pm.jsHeapSizeLimit) return null;
@@ -87971,7 +88134,7 @@ self._iniciarPerfil();
 _lerRecarga: function () { try { return +(global.sessionStorage.getItem(CHAVE_RECARGA) || 0); } catch (e) { return 0; } },
 _gravarRecarga: function (t) { try { global.sessionStorage.setItem(CHAVE_RECARGA, String(t)); } catch (e) {} },
 agora: function () { return Date.now(); },
-tick: function () {
+tick: function (rapida) {
 var m = this.medir(); if (!m) return null;
 var a = { em: new Date(this.agora()).toISOString(), seq: ++this._seq, segDesdeAbrir: Math.round((this.agora() - this._inicio) / 1000), m: m, c: this.contadores() };
 try { a.versao = global.CONFIG && global.CONFIG.versao; } catch (e) {}
@@ -87979,31 +88142,56 @@ var fr = m.limiteMB ? m.usadoMB / m.limiteMB : 0, salto = this._ultimoUsado ? m.
 this._ultimoUsado = m.usadoMB;
 if (salto >= this.SALTO_PERFIL_MB || fr >= this.FRACAO_RECARREGAR) this._mandarPerfil(salto >= this.SALTO_PERFIL_MB ? "salto de " + salto + " MB" : "memória alta", m);
 var h = this._hist || (this._hist = []);
-h.push(m.usadoMB); while (h.length > this.AMOSTRAS_PISO) h.shift();
+if (!rapida) { h.push(m.usadoMB); while (h.length > this.AMOSTRAS_PISO) h.shift(); }
 var piso = h.length >= this.AMOSTRAS_PISO ? Math.min.apply(Math, h) : 0;
 a.pisoMB = piso;
+this._tetoSeg = fr >= this.FRACAO_TETO ? this._tetoSeg + 1 : 0;
+if (fr >= this.FRACAO_RAPIDA && !this._recarregando) this._medirLogo();
 if (fr >= this.FRACAO_RECARREGAR) {
 var pisoAlto = !!(m.limiteMB && piso / m.limiteMB >= this.FRACAO_PISO);
 if (this._recarregando) a.alerta = "recarregando";
-else if (fr >= this.FRACAO_TETO || pisoAlto) {
+else if (this._tetoSeg >= 2 || fr >= this.FRACAO_ULTIMA) {
 this.aliviar(m, true);
 a.alerta = this.proteger(m) || "alto";
-} else a.alerta = this.aliviar(m);
+} else {
+a.alerta = this.aliviar(m);
+if (pisoAlto) { a.alerta = "piso"; this.sugerir(m); }
+}
 }
 this.enviar(a);
 return a;
 },
+_medirLogo: function () {
+if (this._rapT) return;
+var self = this;
+this._rapT = (global.setTimeout || setTimeout)(function () { self._rapT = null; try { self.tick(true); } catch (e) {} }, this.RAPIDO_MS);
+},
+SUGERIR_MS: 30 * 60 * 1000,
+sugerir: function (m) {
+var t = this.agora(), d = global.document, self = this;
+if (this._faixaEm && t - this._faixaEm < this.SUGERIR_MS) return false;
+this._faixaEm = t;
+if (!d || !d.createElement || !d.body) return false;
+try {
+var f = d.getElementById("orc-memoria"); if (f && f.parentNode) f.parentNode.removeChild(f);
+f = d.createElement("div"); f.id = "orc-memoria"; f.setAttribute("role", "status");
+f.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99998;display:flex;flex-wrap:wrap;gap:10px;align-items:center;max-width:calc(100vw - 24px);box-sizing:border-box;padding:10px 14px;border-radius:12px;background:#0f2740;color:#fff;font:13px/1.35 'Segoe UI',system-ui,Arial,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.3)";
+var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 260px"; tx.textContent = "O OrçaPRO está usando muita memória (" + m.usadoMB + " MB). Quando puder, recarregue: ele volta nesta mesma tela.";
+var b = d.createElement("button"); b.type = "button"; b.textContent = "Recarregar e voltar aqui"; b.style.cssText = "background:#fff;color:#0f2740;border:0;border-radius:6px;padding:7px 12px;font-weight:700;cursor:pointer";
+var x = d.createElement("button"); x.type = "button"; x.textContent = "Depois"; x.style.cssText = "background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:7px 12px;cursor:pointer";
+x.onclick = function () { if (f.parentNode) f.parentNode.removeChild(f); };
+b.onclick = function () { b.disabled = true; self._soltarPendente(); self.recarregar(); };
+f.appendChild(tx); f.appendChild(b); f.appendChild(x); d.body.appendChild(f);
+} catch (e) { return false; }
+return true;
+},
+_soltarPendente: function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} },
 aliviar: function (m, forcar) {
 var t = this.agora();
 if (forcar || !this._alivioEm || t - this._alivioEm >= this.ALIVIO_INTERVALO_MS) {
 this._alivioEm = t;
 try { var HS = global.HidSombra; if (HS && HS.cache && HS.cache.clear) { HS.cache.clear(); HS.cache.bytes = 0; } } catch (e) {}
 try { if (typeof global.dispatchEvent === "function" && typeof global.CustomEvent === "function") global.dispatchEvent(new global.CustomEvent("orcapro:memoria-alta", { detail: { usadoMB: m.usadoMB } })); } catch (e) {}
-}
-if (!this._avisouAlto && !forcar) {
-this._avisouAlto = true;
-var ult = this._lerRecarga(), laco = ult && t - ult < this.JANELA_ANTI_LACO_MS;
-try { if (global.UI && global.UI.toast) global.UI.toast("A memória desta página está alta (" + m.usadoMB + " MB). O OrçaPRO liberou o que dava; " + (laco ? "se continuar alta, salve o que estiver fazendo e recarregue (F5)." : "se continuar alta, ele salva e recarrega sozinho."), "aviso", 9000); } catch (e) {}
 }
 return "aliviando";
 },
@@ -88018,12 +88206,12 @@ return "so-aviso";
 this._recarregando = true;
 this._gravarRecarga(t);
 try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {}
-toast("A memória desta página chegou a " + m.usadoMB + " MB. O OrçaPRO vai salvar e recarregar em " + Math.round(this.ESPERA_RECARREGAR_MS / 1000) + " s para não cair. Seus dados ficam.");
+toast("A memória desta página chegou a " + m.usadoMB + " MB. O OrçaPRO vai salvar e recarregar em " + Math.round(this.ESPERA_RECARREGAR_MS / 1000) + " s para não cair e voltar nesta mesma tela. Seus dados ficam.");
 var self = this;
 (global.setTimeout || setTimeout)(function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} self.recarregar(); }, this.ESPERA_RECARREGAR_MS);
 return "recarregando";
 },
-recarregar: function () { try { global.location.reload(); } catch (e) {} },
+recarregar: function () { try { if (global.Retomar) global.Retomar.marcarSaida("memoria"); } catch (eR) {} try { global.location.reload(); } catch (e) {} },
 iniciar: function () {
 if (this._t || !this.medir()) return false;
 var self = this; this._inicio = this.agora(); this._iniciarPerfil();
@@ -89766,5 +89954,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=ed8e37de34"},{"src":"js/bim-pacote.js?v=3e6a0a205b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=c23bca7a79"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=ab01ca8d5b"},{"src":"js/bim-pacote.js?v=3e6a0a205b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=c23bca7a79"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

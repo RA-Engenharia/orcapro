@@ -68706,10 +68706,15 @@ var d = sub(b, a), L2 = d[0] * d[0] + d[1] * d[1]; if (!(L2 > 1e-12)) return;
 S.push({ a: a, b: b, d: d, L2: L2, L: Math.sqrt(L2), tag: s.tag, ts: [0, 1],
 x0: Math.min(a[0], b[0]) - EPS, x1: Math.max(a[0], b[0]) + EPS, z0: Math.min(a[1], b[1]) - EPS, z1: Math.max(a[1], b[1]) + EPS });
 });
-var i, j;
-for (i = 0; i < S.length; i++) for (j = i + 1; j < S.length; j++) {
-var p = S[i], q = S[j];
-if (p.x1 < q.x0 || q.x1 < p.x0 || p.z1 < q.z0 || q.z1 < p.z0) continue;
+var nS = S.length, i, ia, ib, mnX = Infinity, mxX = -Infinity, mnZ = Infinity, mxZ = -Infinity, ord = [];
+for (i = 0; i < nS; i++) { ord.push(i); if (S[i].x0 < mnX) mnX = S[i].x0; if (S[i].x1 > mxX) mxX = S[i].x1; if (S[i].z0 < mnZ) mnZ = S[i].z0; if (S[i].z1 > mxZ) mxZ = S[i].z1; }
+var porX = mxX - mnX >= mxZ - mnZ, k0 = porX ? "x0" : "z0", k1 = porX ? "x1" : "z1", o0 = porX ? "z0" : "x0", o1 = porX ? "z1" : "x1";
+ord.sort(function (a, b) { return S[a][k0] - S[b][k0] || a - b; });
+var lo = ord.map(function (n) { return S[n][k0]; }), hi = ord.map(function (n) { return S[n][k1]; }), lo2 = ord.map(function (n) { return S[n][o0]; }), hi2 = ord.map(function (n) { return S[n][o1]; });
+for (ia = 0; ia < nS; ia++) for (ib = ia + 1; ib < nS; ib++) {
+if (hi[ia] < lo[ib]) break;
+if (hi2[ia] < lo2[ib] || hi2[ib] < lo2[ia]) continue;
+var p = S[ord[ia] < ord[ib] ? ord[ia] : ord[ib]], q = S[ord[ia] < ord[ib] ? ord[ib] : ord[ia]];
 var den = cross(p.d, q.d), w = sub(q.a, p.a);
 if (Math.abs(den) > 1e-9 * p.L * q.L) {
 var t = cross(w, q.d) / den, u = cross(w, p.d) / den, tp = EPS / p.L, tq = EPS / q.L;
@@ -258252,6 +258257,7 @@ return this._srvP;
 fecharProjeto: function () {
 var g = G(), b = B();
 if (!g) return;
+this._cenaSeq = (this._cenaSeq || 0) + 1;
 try { g._bimEdFlush(); } catch (e0) {}
 g._bimCenaMuda = true;
 try {
@@ -258319,6 +258325,7 @@ this.pintarTitulo();
 if (!this._unloadLigado && global.addEventListener) {
 this._unloadLigado = true;
 global.addEventListener("beforeunload", function (ev) {
+try { if (global.Retomar && global.Retomar._motivo) return; } catch (eRt) {}
 try { if (self._proj && global.App && global.App.view === "bim" && self.sujo()) { ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e) {}
 });
 }
@@ -258368,8 +258375,10 @@ return false;
 },
 _perguntarSalvar: function (p, cb) {
 var corpo = '<p data-bp-pergunta style="margin:0 0 8px;font-size:14.5px">Salvar as alterações em <b>' + esc(p.nome) + "</b>?</p>" +
-'<p class="muted" style="margin:0;font-size:12.5px">' + (p.salvoEm
+'<p class="muted" style="margin:0;font-size:12.5px">' + (p.salvoEm && p.salvo
 ? "Se não salvar, o projeto e a obra “" + esc(p.obraNome) + "” voltam ao que estava na última gravação (" + esc(quando(p.salvoEm)) + ")."
+: !p.salvo
+? (p.salvoEm ? "" : "Este projeto ainda não foi salvo nenhuma vez. ") + "Se não salvar, o arquivo do projeto fica como está; a modelagem fica guardada na obra “" + esc(p.obraNome) + "”."
 : "Este projeto ainda não foi salvo nenhuma vez. Se não salvar, ele não vai para os recentes e a obra “" + esc(p.obraNome) + "” volta ao que era antes dele.") + "</p>";
 global.UI.modal("Projeto BIM", corpo, [
 { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); cb("cancelar"); } },
@@ -258978,6 +258987,98 @@ self._abrindo = false;
 toast("Não consegui abrir o projeto: " + (e && e.message || e), "erro", 9000);
 return false;
 });
+},
+retomar: function (b) {
+var self = this, g = G(), p = (b && b.proj) || null;
+if (!g || !b || this._proj || !this.inicioVisivel()) return Promise.resolve(false);
+var obraId = p ? p.obraId : (b.cena === "geral" ? "" : String(b.cena || ""));
+if (obraId && !semObra(obraId) && !obrasVisiveis().some(function (o) { return String(o.id) === obraId; })) return Promise.resolve(false);
+if (p && (!p.id || !obraId)) return Promise.resolve(false);
+if (!p) {
+this.esconderInicio();
+g.bimTrocaObra(obraId, {});
+var pr0 = null; try { pr0 = obraId ? g._bimRestaurar() : null; } catch (e0) {}
+return Promise.resolve(pr0).then(function () { self._retomarVista(b.vista); self.pintarTitulo(); return true; }, function () { return true; });
+}
+return this._lerIndice().then(function (ix) {
+var e = P().obter(ix, p.id);
+if (!p.salvoEm) return { e: e, r: null };
+if (!e || !global.OpFormato || !global.BimBcf) return null;
+return self._bytesDe(e).then(function (bytes) {
+if (!bytes) return null;
+return global.OpFormato.lerProjeto(bytes, global.BimBcf.zipLer, { validarFamilia: global.Familia ? global.Familia.validar : null, inflar: g._opInflar() })
+.then(function (r) { return r && r.ok ? { e: e, r: r } : null; });
+});
+}).then(function (x) {
+if (!x || self._proj || !self.inicioVisivel()) return false;
+var r = x.r, e = x.e || {}, m = (r && r.modelo) || {}, bim = B();
+var mesmo = !!p.salvoEm && (!e.salvoEm || e.salvoEm === p.salvoEm);
+self._abrindo = true;
+self.esconderInicio();
+self.descarregarCena();
+var vez = self._cenaSeq, valeAinda = function () { return self._cenaSeq === vez && !self._proj; };
+g.bimTrocaObra(obraId, { semCena: true });
+g._bimTrazidos = null;
+var seq = Promise.resolve();
+if (r) {
+try { self._retomarExtras(g, obraId, r.extras || {}); } catch (eX) {}
+var fatia = function (by) { return by.buffer.slice(by.byteOffset, by.byteOffset + by.byteLength); };
+(r.ifcs || []).forEach(function (i) {
+var d = ((m.disciplinas || []).filter(function (q) { return q.nome === i.nome || q.nome + ".ifc" === i.nome; })[0] || {}).disciplina;
+seq = seq.then(function () { return valeAinda() && bim && bim.abrirBytes ? bim.abrirBytes(fatia(i.bytes), i.nome, d) : null; });
+});
+(r.malhas || []).forEach(function (i) {
+var op = ((m.malhas || []).filter(function (q) { return q.nome === i.nome; })[0] || {}).opcoes || {};
+seq = seq.then(function () { return valeAinda() && bim && bim.importarMalha ? bim.importarMalha(i.nome, fatia(i.bytes), op) : null; });
+});
+}
+return seq.then(function () { return true; }, function (er) { return er || new Error("arquivo"); }).then(function (ok) {
+if (!valeAinda()) return false;
+if (ok !== true) {
+self._abrindo = false; self.fechar({});
+return false;
+}
+if (r && bim && bim.parametrosExtras && r.extras) { try { bim.parametrosExtras(r.extras); } catch (eP) {} }
+var ed = null; try { ed = global.Store.obter(emp(), "bim_edicoes", obraId); } catch (eS) {}
+g._bimCenaObra = obraId;
+if (bim && bim.editarAplicar) bim.editarAplicar((ed && ed.ops) || []);
+self._abrindo = false;
+var salvo = null;
+if (r) {
+var de = self._obraDosNiveis(m); if (de && de !== obraId) m = P().rechavear(m, de, obraId);
+if (Array.isArray(m.edicao) && Array.isArray(m.niveis)) {
+salvo = { ops: m.edicao, niveis: m.niveis.map(function (n) { var c = camposNivel(n); c.obraId = obraId; return c; }), d2: m.desenho2d || self.fotoObra(obraId).d2 };
+}
+}
+self._proj = { id: p.id, nome: p.nome, obraId: obraId, obraNome: obraNome(obraId) || p.obraNome, criadoEm: p.criadoEm, pasta: p.pasta, salvoEm: p.salvoEm || "", base: mesmo ? (p.base || "") : "", salvo: salvo };
+try { g._nivArvore(); } catch (eN) {}
+try { g._bimCascaContexto(); } catch (eC) {}
+self._abrirPlantaDoProjeto();
+self._retomarVista(b.vista);
+self.pintarTitulo();
+var fim = null;
+try { fim = r ? g._bimTrazerAusentes({ auto: true }) : g._bimRestaurar(); } catch (eT) {}
+Promise.resolve(fim).then(function () { self.pintarTitulo(); }, function () {});
+return true;
+});
+})["catch"](function () { self._abrindo = false; if (!self._proj) self._semNadaAberto(); return false; });
+},
+_retomarExtras: function (g, obraId, extras) {
+g._opExtras = { obra: obraId, dados: extras };
+if (!g._d2Config || !g._d2Config()) return;
+Object.keys(extras).forEach(function (k) {
+var mc = /^cad-(.+)\.json$/.exec(k); if (!mc || !extras[k] || !Array.isArray(extras[k].s)) return;
+var tem = null; try { tem = global.localStorage.getItem(global.Bim2D._cadChave(mc[1])); } catch (e) {}
+if (!tem) global.Bim2D._cadMem[mc[1]] = extras[k];
+});
+},
+_retomarVista: function (v) {
+var g = G(); if (!g || !v || !v.id) return;
+try {
+if (v.tipo === "2d") { if (g._d2Config() && global.Bim2D.def(v.id)) g._d2Abrir(v.id, v.nome || global.Bim2D.def(v.id).nome || "Planta baixa"); }
+else if (v.tipo === "folha") { if (global.BimFolhaUI) global.BimFolhaUI.abrir(v.id); }
+else if (v.id === "3d" && g._bimVxEst().ativa !== "3d") g._bimVxAtivar("3d");
+} catch (e) {}
 },
 abrirModelosDaObra: function (obraId) {
 var self = this, g = G();

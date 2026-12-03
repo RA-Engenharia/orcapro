@@ -281,6 +281,7 @@
     fecharProjeto: function () {
       var g = G(), b = B();
       if (!g) return;
+      this._cenaSeq = (this._cenaSeq || 0) + 1;      /* quem estava reabrindo sozinho (`retomar`) vê que a cena já é de outro */
       try { g._bimEdFlush(); } catch (e0) {}
       g._bimCenaMuda = true;
       try {
@@ -375,6 +376,9 @@
         /* fechar a aba com projeto alterado: o navegador pergunta (salvar daqui
            não dá — a gravação é assíncrona e a página já está indo embora) */
         global.addEventListener("beforeunload", function (ev) {
+          /* a recarga pedida pelo próprio app (versão nova, memória) não pergunta: a modelagem está gravada na obra e a
+             página volta com o projeto aberto e alterado (js/retomar.js) */
+          try { if (global.Retomar && global.Retomar._motivo) return; } catch (eRt) {}
           try { if (self._proj && global.App && global.App.view === "bim" && self.sujo()) { ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e) {}
         });
       }
@@ -432,8 +436,11 @@
     },
     _perguntarSalvar: function (p, cb) {
       var corpo = '<p data-bp-pergunta style="margin:0 0 8px;font-size:14.5px">Salvar as alterações em <b>' + esc(p.nome) + "</b>?</p>" +
-        '<p class="muted" style="margin:0;font-size:12.5px">' + (p.salvoEm
+        '<p class="muted" style="margin:0;font-size:12.5px">' + (p.salvoEm && p.salvo
           ? "Se não salvar, o projeto e a obra “" + esc(p.obraNome) + "” voltam ao que estava na última gravação (" + esc(quando(p.salvoEm)) + ")."
+          : !p.salvo
+          /* retomado depois de uma recarga sem a foto da obra (ver `retomar`): o "Não salvar" não tem para onde voltar e não mexe na obra */
+          ? (p.salvoEm ? "" : "Este projeto ainda não foi salvo nenhuma vez. ") + "Se não salvar, o arquivo do projeto fica como está; a modelagem fica guardada na obra “" + esc(p.obraNome) + "”."
           : "Este projeto ainda não foi salvo nenhuma vez. Se não salvar, ele não vai para os recentes e a obra “" + esc(p.obraNome) + "” volta ao que era antes dele.") + "</p>";
       global.UI.modal("Projeto BIM", corpo, [
         { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); cb("cancelar"); } },
@@ -1136,6 +1143,110 @@
         toast("Não consegui abrir o projeto: " + (e && e.message || e), "erro", 9000);
         return false;
       });
+    },
+    /* VOLTAR ONDE ESTAVA depois de uma recarga (03/12/2026, js/retomar.js).
+       ⚠ A MODELAGEM VEM DA OBRA (Store), NUNCA DO ARQUIVO: cada edição é gravada na obra na hora e o .opbim só no Salvar —
+       reabrir o arquivo (`abrirRecente`) SUBSTITUIRIA o trabalho não salvo. Do .opbim vêm só o que a obra não guarda (IFC,
+       malhas, extras), senão o próximo Salvar gravaria o arquivo sem eles, e a foto da última gravação, para o "Não
+       salvar" continuar valendo. Arquivo que não abriu → não reabre sozinho: fica a tela inicial, com tudo no lugar. */
+    retomar: function (b) {
+      var self = this, g = G(), p = (b && b.proj) || null;
+      if (!g || !b || this._proj || !this.inicioVisivel()) return Promise.resolve(false);
+      var obraId = p ? p.obraId : (b.cena === "geral" ? "" : String(b.cena || ""));
+      if (obraId && !semObra(obraId) && !obrasVisiveis().some(function (o) { return String(o.id) === obraId; })) return Promise.resolve(false);
+      if (p && (!p.id || !obraId)) return Promise.resolve(false);
+      if (!p) {
+        this.esconderInicio();
+        g.bimTrocaObra(obraId, {});
+        var pr0 = null; try { pr0 = obraId ? g._bimRestaurar() : null; } catch (e0) {}
+        return Promise.resolve(pr0).then(function () { self._retomarVista(b.vista); self.pintarTitulo(); return true; }, function () { return true; });
+      }
+      return this._lerIndice().then(function (ix) {
+        var e = P().obter(ix, p.id);
+        if (!p.salvoEm) return { e: e, r: null };            /* nunca foi salvo: não há arquivo */
+        if (!e || !global.OpFormato || !global.BimBcf) return null;
+        return self._bytesDe(e).then(function (bytes) {
+          if (!bytes) return null;
+          return global.OpFormato.lerProjeto(bytes, global.BimBcf.zipLer, { validarFamilia: global.Familia ? global.Familia.validar : null, inflar: g._opInflar() })
+            .then(function (r) { return r && r.ok ? { e: e, r: r } : null; });
+        });
+      }).then(function (x) {
+        if (!x || self._proj || !self.inicioVisivel()) return false;
+        var r = x.r, e = x.e || {}, m = (r && r.modelo) || {}, bim = B();
+        /* a foto guardada é da última gravação que ESTA janela viu; outra janela/aparelho gravou depois → na dúvida, alterado */
+        var mesmo = !!p.salvoEm && (!e.salvoEm || e.salvoEm === p.salvoEm);
+        self._abrindo = true;
+        self.esconderInicio();
+        self.descarregarCena();
+        /* ⚠ CADA ETAPA CONFERE SE A CENA AINDA É DESTA REABERTURA (revisão cruzada, 03/12/2026): um IFC leva segundos, e a
+           pessoa que abre outra coisa no meio (todo caminho passa pelo fecharProjeto) ganharia as peças daqui por cima. */
+        var vez = self._cenaSeq, valeAinda = function () { return self._cenaSeq === vez && !self._proj; };
+        g.bimTrocaObra(obraId, { semCena: true });
+        g._bimTrazidos = null;
+        var seq = Promise.resolve();
+        if (r) {
+          try { self._retomarExtras(g, obraId, r.extras || {}); } catch (eX) {}
+          var fatia = function (by) { return by.buffer.slice(by.byteOffset, by.byteOffset + by.byteLength); };
+          (r.ifcs || []).forEach(function (i) {
+            var d = ((m.disciplinas || []).filter(function (q) { return q.nome === i.nome || q.nome + ".ifc" === i.nome; })[0] || {}).disciplina;
+            seq = seq.then(function () { return valeAinda() && bim && bim.abrirBytes ? bim.abrirBytes(fatia(i.bytes), i.nome, d) : null; });
+          });
+          (r.malhas || []).forEach(function (i) {
+            var op = ((m.malhas || []).filter(function (q) { return q.nome === i.nome; })[0] || {}).opcoes || {};
+            seq = seq.then(function () { return valeAinda() && bim && bim.importarMalha ? bim.importarMalha(i.nome, fatia(i.bytes), op) : null; });
+          });
+        }
+        return seq.then(function () { return true; }, function (er) { return er || new Error("arquivo"); }).then(function (ok) {
+          if (!valeAinda()) return false;      /* não mexe em nada: a cena, o `_abrindo` e o projeto já são de quem abriu depois */
+          if (ok !== true) {
+            /* um IFC do arquivo não entrou: projeto aberto pela metade seria salvo pela metade — volta à tela inicial */
+            self._abrindo = false; self.fechar({});
+            return false;
+          }
+          if (r && bim && bim.parametrosExtras && r.extras) { try { bim.parametrosExtras(r.extras); } catch (eP) {} }
+          var ed = null; try { ed = global.Store.obter(emp(), "bim_edicoes", obraId); } catch (eS) {}
+          g._bimCenaObra = obraId;      /* o dono ANTES de montar (laço da área de teste, 19/10/2026) */
+          if (bim && bim.editarAplicar) bim.editarAplicar((ed && ed.ops) || []);
+          self._abrindo = false;
+          var salvo = null;
+          if (r) {
+            var de = self._obraDosNiveis(m); if (de && de !== obraId) m = P().rechavear(m, de, obraId);
+            /* ⚠ arquivo sem as operações ou sem os níveis (de outro programa): sem foto, o "Não salvar" não mexe na obra e o
+               texto diz isso — melhor que "voltar" para uma mistura do arquivo com o que está na tela */
+            if (Array.isArray(m.edicao) && Array.isArray(m.niveis)) {
+              salvo = { ops: m.edicao, niveis: m.niveis.map(function (n) { var c = camposNivel(n); c.obraId = obraId; return c; }), d2: m.desenho2d || self.fotoObra(obraId).d2 };
+            }
+          }
+          self._proj = { id: p.id, nome: p.nome, obraId: obraId, obraNome: obraNome(obraId) || p.obraNome, criadoEm: p.criadoEm, pasta: p.pasta, salvoEm: p.salvoEm || "", base: mesmo ? (p.base || "") : "", salvo: salvo };
+          try { g._nivArvore(); } catch (eN) {}
+          try { g._bimCascaContexto(); } catch (eC) {}
+          self._abrirPlantaDoProjeto();
+          self._retomarVista(b.vista);
+          self.pintarTitulo();
+          var fim = null;
+          try { fim = r ? g._bimTrazerAusentes({ auto: true }) : g._bimRestaurar(); } catch (eT) {}
+          Promise.resolve(fim).then(function () { self.pintarTitulo(); }, function () {});
+          return true;
+        });
+      })["catch"](function () { self._abrindo = false; if (!self._proj) self._semNadaAberto(); return false; });
+    },
+    _retomarExtras: function (g, obraId, extras) {
+      g._opExtras = { obra: obraId, dados: extras };
+      if (!g._d2Config || !g._d2Config()) return;
+      Object.keys(extras).forEach(function (k) {
+        var mc = /^cad-(.+)\.json$/.exec(k); if (!mc || !extras[k] || !Array.isArray(extras[k].s)) return;
+        var tem = null; try { tem = global.localStorage.getItem(global.Bim2D._cadChave(mc[1])); } catch (e) {}
+        if (!tem) global.Bim2D._cadMem[mc[1]] = extras[k];      /* o vínculo CAD que este aparelho não tem: só o que falta */
+      });
+    },
+    /* a vista que estava na frente, se ela ainda existe */
+    _retomarVista: function (v) {
+      var g = G(); if (!g || !v || !v.id) return;
+      try {
+        if (v.tipo === "2d") { if (g._d2Config() && global.Bim2D.def(v.id)) g._d2Abrir(v.id, v.nome || global.Bim2D.def(v.id).nome || "Planta baixa"); }
+        else if (v.tipo === "folha") { if (global.BimFolhaUI) global.BimFolhaUI.abrir(v.id); }
+        else if (v.id === "3d" && g._bimVxEst().ativa !== "3d") g._bimVxAtivar("3d");
+      } catch (e) {}
     },
     /* "Modelos IFC salvos na obra": o que antes abria sozinho, agora SOB PEDIDO */
     abrirModelosDaObra: function (obraId) {

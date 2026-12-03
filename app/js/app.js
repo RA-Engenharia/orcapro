@@ -326,7 +326,12 @@
           }
         }
       } catch (eTr) {}
+      /* VOLTAR ONDE ESTAVA (03/12/2026, js/retomar.js): a recarga repõe o módulo antes do 1º desenho, e o orçamento/aba/
+         projeto do BIM logo depois — quem decide permissão continua sendo o render */
+      var _rtF = null;
+      try { if (typeof Retomar !== "undefined") _rtF = Retomar.antesDoRender(this); } catch (eRt) {}
       this.render();
+      try { if (typeof Retomar !== "undefined") Retomar.depoisDoRender(this, _rtF); } catch (eRt2) {}
       /* PACOTE DE ORÇAMENTO por link (app/?importar=<url>): o app baixa, mostra o que
          vem e pede confirmação — depois do render para o toast/modal terem tela.
          Espera a sessão sozinho se a pessoa ainda estiver no login (js/pacote.js). */

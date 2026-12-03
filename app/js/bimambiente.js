@@ -317,10 +317,20 @@
       S.push({ a: a, b: b, d: d, L2: L2, L: Math.sqrt(L2), tag: s.tag, ts: [0, 1],
                x0: Math.min(a[0], b[0]) - EPS, x1: Math.max(a[0], b[0]) + EPS, z0: Math.min(a[1], b[1]) - EPS, z1: Math.max(a[1], b[1]) + EPS });
     });
-    var i, j;
-    for (i = 0; i < S.length; i++) for (j = i + 1; j < S.length; j++) {
-      var p = S[i], q = S[j];
-      if (p.x1 < q.x0 || q.x1 < p.x0 || p.z1 < q.z0 || q.z1 < p.z0) continue;
+    /* ⚠ VARREDURA, NÃO TODOS CONTRA TODOS (03/12/2026, "não pode deixar a máquina pesada"). Nos diag/ de 02 e 03/12 este laço
+       levou de 24 a 65 % da CPU da página: cada peça mexida recalcula os ambientes e comparava cada segmento com TODOS os outros
+       da obra. Agora ordena pelo início num eixo e cada um só olha os que ainda não passaram do fim dele: os pares são
+       EXATAMENTE os mesmos (as mesmas 4 desigualdades), e p/q seguem a ordem de entrada, então cada conta dá o mesmo número —
+       a ordem em que os cortes entram em `ts` não importa (são ordenados logo abaixo). Prova: tools/test-bimambiente-varredura.js. */
+    var nS = S.length, i, ia, ib, mnX = Infinity, mxX = -Infinity, mnZ = Infinity, mxZ = -Infinity, ord = [];
+    for (i = 0; i < nS; i++) { ord.push(i); if (S[i].x0 < mnX) mnX = S[i].x0; if (S[i].x1 > mxX) mxX = S[i].x1; if (S[i].z0 < mnZ) mnZ = S[i].z0; if (S[i].z1 > mxZ) mxZ = S[i].z1; }
+    var porX = mxX - mnX >= mxZ - mnZ, k0 = porX ? "x0" : "z0", k1 = porX ? "x1" : "z1", o0 = porX ? "z0" : "x0", o1 = porX ? "z1" : "x1";
+    ord.sort(function (a, b) { return S[a][k0] - S[b][k0] || a - b; });
+    var lo = ord.map(function (n) { return S[n][k0]; }), hi = ord.map(function (n) { return S[n][k1]; }), lo2 = ord.map(function (n) { return S[n][o0]; }), hi2 = ord.map(function (n) { return S[n][o1]; });
+    for (ia = 0; ia < nS; ia++) for (ib = ia + 1; ib < nS; ib++) {
+      if (hi[ia] < lo[ib]) break;
+      if (hi2[ia] < lo2[ib] || hi2[ib] < lo2[ia]) continue;
+      var p = S[ord[ia] < ord[ib] ? ord[ia] : ord[ib]], q = S[ord[ia] < ord[ib] ? ord[ib] : ord[ia]];
       var den = cross(p.d, q.d), w = sub(q.a, p.a);
       if (Math.abs(den) > 1e-9 * p.L * q.L) {
         var t = cross(w, q.d) / den, u = cross(w, p.d) / den, tp = EPS / p.L, tq = EPS / q.L;

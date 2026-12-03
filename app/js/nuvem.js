@@ -471,12 +471,30 @@
     }
     return v;
   }
+  /* ⚠ O TAMANHO SEM MONTAR A CÓPIA (03/12/2026). Para decidir se o registro sobe em pedaços ele era desaninhado INTEIRO e a
+     cópia ia fora em seguida (o bim_edicoes de 8 MB de texto virava dezenas de milhares de mapas por gravação, e o heap do
+     diag subia centenas de MB a cada edição). Dá o MESMO número que Nuvem._tamanhoFirestore(desaninharV2(v)) — prova com
+     dados sorteados em tools/test-nuvem-memoria.js. */
+  function utf8V2(t) { var n = 0, i, c; for (i = 0; i < t.length; i++) { c = t.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : (c >= 0xd800 && c < 0xdc00) ? (i++, 4) : 3; } return n; }
+  function tamV2(v, dentroDeLista) {
+    if (v === null) return 1;
+    var t = typeof v, n = 0, i;
+    if (t === "string") return utf8V2(v) + 1;
+    if (t === "number") return 8;
+    if (t === "boolean") return 1;
+    if (t === "undefined" || t === "function") return 0;
+    if (Array.isArray(v)) { for (i = 0; i < v.length; i++) n += tamV2(v[i], true); return dentroDeLista ? n + 8 : n; }   /* 8 = "__lista" + 1 */
+    if (t !== "object") return 8;
+    var esc = false;
+    for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) { if (RESERVADAS_V2[k] === 1) esc = true; if (v[k] !== undefined) n += utf8V2(k) + 1 + tamV2(v[k], false); }
+    return esc ? n + 6 : n;                                                                                             /* 6 = "__esc" + 1 */
+  }
+  function tamanhoV2(v) { return tamV2(v, false) + 32; }
   function fragmentarV2(lista) {
     var out = [], N = global.Nuvem;
     lista.forEach(function (r) {
-      var d = desaninharV2(r);
-      var t = 0; try { t = N ? N._tamanhoFirestore(d) : 0; } catch (e) { t = 0; }
-      if (!(t > LIMITE_REG_V2) || !r || typeof r !== "object" || !r.id) { out.push(d); return; }
+      var t = 0; try { t = N ? tamanhoV2(r) : 0; } catch (e) { t = 0; }
+      if (!(t > LIMITE_REG_V2) || !r || typeof r !== "object" || !r.id) { out.push(desaninharV2(r)); return; }
       var txt = JSON.stringify(r), pedacos = [], i = 0;
       while (i < txt.length) {
         var f = Math.min(txt.length, i + PEDACO_V2);
@@ -1372,11 +1390,38 @@
       var ks = Object.keys(v).filter(function (k) { return v[k] !== undefined && typeof v[k] !== "function"; }).sort();
       return "{" + ks.map(function (k) { return JSON.stringify(k) + ":" + self._canon(v[k]); }).join(",") + "}";
     },
+    /* ⚠ SEM MONTAR TEXTO (03/12/2026): eram dois JSON.stringify e dois `_canon` do registro inteiro por comparação (o
+       bim_edicoes de 8 MB fazia quatro textos gigantes a cada sincronização). Compara campo a campo com a MESMA regra do
+       `_canon` — o que ele põe como "null" aqui é null, o que ele pula aqui é pulado (tools/test-nuvem-memoria.js). */
     _mesmoConteudo: function (a, b) {
-      try {
-        if (JSON.stringify(a) === JSON.stringify(b)) return true;
-        return this._canon(a) === this._canon(b);
-      } catch (e) { return false; }   // na dúvida, sobe
+      function n(v) {
+        while (v !== null && typeof v === "object" && typeof v.toJSON === "function") v = v.toJSON();
+        var t = typeof v;
+        if (t === "bigint") throw new TypeError("bigint");
+        return (v === undefined || t === "function" || t === "symbol" || (t === "number" && !isFinite(v))) ? null : v;
+      }
+      function conta(o) { var c = 0, ks = Object.keys(o); for (var i = 0; i < ks.length; i++) { var x = o[ks[i]]; if (x !== undefined && typeof x !== "function") c++; } return c; }
+      function igual(x, y) {
+        x = n(x); y = n(y);
+        if (x === y) return true;
+        if (x === null || y === null || typeof x !== "object" || typeof y !== "object") return false;
+        var lx = Array.isArray(x), i;
+        if (lx !== Array.isArray(y)) return false;
+        if (lx) {
+          if (x.length !== y.length) return false;
+          for (i = 0; i < x.length; i++) if (!igual(x[i], y[i])) return false;
+          return true;
+        }
+        var ks = Object.keys(x), c = 0;
+        for (i = 0; i < ks.length; i++) {
+          var k = ks[i], vx = x[k];
+          if (vx === undefined || typeof vx === "function") continue;
+          c++;
+          if (!Object.prototype.propertyIsEnumerable.call(y, k) || y[k] === undefined || typeof y[k] === "function" || !igual(vx, y[k])) return false;
+        }
+        return c === conta(y);
+      }
+      try { return igual(a, b); } catch (e) { return false; }   // na dúvida, sobe
     },
     /* ⚠ A FAIXA DAS GRAVAÇÕES GRANDES (23/10/2026). O canal de escrita do Firestore é UM só e confirma NA ORDEM em
        que as gravações foram chamadas: a pequena chamada depois de uma grande espera a grande inteira subir. Antes,
