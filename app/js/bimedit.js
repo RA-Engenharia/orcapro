@@ -377,6 +377,8 @@
           fams[o.id] = { id: o.id, famId: String(o.famId), tipoId: o.tipoId != null ? String(o.tipoId) : "",
                          x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0), rotY: num(o.rotY, 0),
                          inst: JSON.parse(JSON.stringify(o.inst || {})), host: o.host && o.host.id != null ? { id: o.host.id, t: num(o.host.t, 0) } : null };
+          /* PAVIMENTO DA PEÇA (rodada 3 do Hidro): o nível do projeto onde a louça foi criada (opcional; sem ele o estado é byte a byte o de antes) */
+          if (o.nivelId != null && o.nivelId !== "") fams[o.id].nivelId = String(o.nivelId).slice(0, 80);
           if (ordemF.indexOf(o.id) < 0) ordemF.push(o.id);
         } else if (o.op === "instancia" && fams[o.id]) {
           /* troca de tipo / parâmetros de instância / giro — o resto fica */
@@ -391,6 +393,7 @@
           if (o.inst) Object.keys(o.inst).forEach(function (k) { fams[o.id].inst[k] = o.inst[k]; });
           if (o.rotY != null) fams[o.id].rotY = num(o.rotY, fams[o.id].rotY);
           if (o.y != null) fams[o.id].y = num(o.y, fams[o.id].y);
+          if (o.nivelId !== undefined) { if (o.nivelId === null || o.nivelId === "") delete fams[o.id].nivelId; else fams[o.id].nivelId = String(o.nivelId).slice(0, 80); }   /* Atribuir pavimento: só grava o campo, nada se move */
         } else if (o.op === "volume" && o.id != null && o.volume && o.volume.receita) {
           /* VOLUME LIVRE (B4): a RECEITA (extrusão, revolução, varredura) — a
              malha é refeita no replay por js/bimvolume.js, nunca guardada */
@@ -1177,7 +1180,7 @@
         if (o.op === "familia") return o.id != null && typeof o.famId === "string" && o.famId.length > 0 &&
           (o.host ? (o.host.id != null && fin(o.host.t)) : (fin(o.x) && fin(o.z))) && (o.inst == null || typeof o.inst === "object");
         if (o.op === "instancia") return o.id != null && (o.famId == null || (typeof o.famId === "string" && o.famId.length > 0)) && (o.x == null || fin(o.x)) && (o.z == null || fin(o.z)) &&
-          (o.tipoId != null || o.famId != null || (o.inst && typeof o.inst === "object") || fin(o.rotY) || fin(o.y));
+          (o.tipoId != null || o.famId != null || (o.inst && typeof o.inst === "object") || fin(o.rotY) || fin(o.y) || o.nivelId !== undefined);
         if (o.op === "orcar") return o.id != null && Array.isArray(o.servicos) && o.servicos.every(function (s) {
           return !!s && (typeof s.codigo === "string" || typeof s.codigo === "number") && BimEdit.medidaValida(s.medida) &&
             (s.fator == null || (fin(s.fator) && s.fator > 0));

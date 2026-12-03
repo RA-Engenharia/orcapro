@@ -384,6 +384,21 @@
       rs.forEach(function (r) { var pr = H.projetar({ x: p[0], z: p[1] }, r.pts); if (pr && pr.d <= tol && (!melhor || pr.d < melhor.d)) melhor = { d: pr.d, u: "edit:" + r.id }; });
       return melhor ? melhor.u : null;
     },
+    /* ISOLAR COM CONTEXTO (02/12/2026, rodada 3 do Hidro): a peça em MEIO-TOM (a parede de fundo do Isolar sistema) não é selecionável e a escondida pelo Ocultar/Isolar nem
+       aparece — mas na planta/corte o desenho vetorial ainda a trazia como candidata, e ela engolia o clique, o Tab e o realce (a parede ganhava do tubo atrás dela).
+       Mostrar todos limpa as duas listas e tudo volta a ser candidato. */
+    _semFundoTemp: function (lista) {
+      /* ⚠ o filtro segue o que está DE FATO escondido/em meio-tom (BIM.foraDoCliqueTemp), não a lista do BimSelInst sozinha: com Revelar ocultos, depois de isolar um pavimento ou
+         de restaurar pelo painel Visibilidade a lista continua cheia e a peça está à vista — e tinha de pegar clique, Tab, realce e janela (revisão da rodada 3, A1/A2) */
+      try {
+        var B0 = global.BIM, SIm = global.BimSelInst, mt = SIm && SIm.meioTomMapa ? SIm.meioTomMapa() : null, oc = SIm && SIm.ocultosMapa ? SIm.ocultosMapa() : null;
+        if (((mt && Object.keys(mt).length) || (oc && Object.keys(oc).length)) && B0 && B0.foraDoCliqueTemp) {
+          var fora = B0.foraDoCliqueTemp();
+          return lista.filter(function (u) { return !fora[u]; });
+        }
+      } catch (eMt) { /* sem o filtro: como antes */ }
+      return lista;
+    },
     candidatosEm: function (id, p) {
       var uRef = this._refEm(id, p);
       var c = this._cache(id), l = c && c.dados && p ? candidatosNoDesenho(c.dados, p, 6 / this._escala(id), this._hidro() ? this._nivelUid() : null).map(function (x) { return x.u; }) : [];
@@ -411,7 +426,7 @@
       if (global.PiscinaDeriv) l = l.filter(function (u) { return !PiscinaDeriv.ehDerivado(String(u).replace(/^edit:/, "")); });
       /* DISCIPLINA DA VISTA (16/11/2026): a peça de OUTRA disciplina que a da vista não pega clique (nem o Tab) — a parede atrás do tubo é a pegada */
       if (global.BimFocoUI && global.BimFocoUI.selecionavelNaVista) l = l.filter(function (u) { return global.BimFocoUI.selecionavelNaVista(id, u); });
-      return l;
+      return this._semFundoTemp(l);
     },
     /* a peça sob o ponto: a 1ª candidata — ou a escolhida com Tab, enquanto o cursor não sai do lugar */
     pecaEm: function (id, p) {
@@ -552,6 +567,7 @@
       }
       if (d.modo === "janela" && d.j) {
         var ids = pegaJanela(d.j, pecasDoDesenho(c && c.dados, function (u) { return /^edit:/.test(u) && (!global.BimFocoUI || !global.BimFocoUI.selecionavelNaVista || global.BimFocoUI.selecionavelNaVista(id, u)); }));
+        ids = this._semFundoTemp(ids);   /* rodada 3 do Hidro: a peça em meio-tom do Isolar com contexto (ou escondida) não entra na janela */
         /* ANOTAÇÃO (A2, 30/11/2026): a janela também pega o texto, a cota, a etiqueta… (dentro × cruzando, a mesma regra). Quando pega anotação, a seleção
            é só de anotação — peça e anotação juntas fariam o Delete apagar a peça do modelo sem o usuário ter pedido. */
         var ak = []; try { var UA = global.BimAnot2DUI; if (UA && UA.pegarJanela) ak = UA.pegarJanela(id, d.j); } catch (eAk) { ak = []; }

@@ -405,7 +405,13 @@
        (revisão R2, achado 6: a folha gerada com o Isolar ligado saía com a arquitetura em meio-tom e sem as outras instalações). */
     _semTemp: 0,
     _convForcada: false,   /* a FOLHA na convenção de reforma (js/bimfolhaui.js desenho) */
-    semTemporario: function (fn) { this._semTemp++; try { return fn(); } finally { this._semTemp--; } },
+    /* ⚠ 02/12/2026 (rodada 3 do Hidro): tirar só a COR do meio-tom não bastava — a vista 2D pula a malha escondida, então a folha com o Isolar/Ocultar ligado saía SEM as
+       peças escondidas. Durante a extração as peças que SÓ o ocultar temporário escondeu acendem (BIM.selOcSuspender, js/bim.js) e voltam no `finally`. */
+    semTemporario: function (fn) {
+      var volta = null; try { var b = global.BIM; volta = b && b.selOcSuspender ? b.selOcSuspender() : null; } catch (eSo) { volta = null; }
+      this._semTemp++;
+      try { return fn(); } finally { this._semTemp--; if (volta) { try { volta(); } catch (eV) { /* a tela se refaz no próximo redesenho */ } } }
+    },
     temporarioAtivo: function () {
       var SI = global.BimSelInst; if (!SI) return false;
       try { return !!((SI.meioTom && SI.meioTom().length) || (SI.revelando && SI.revelando()) || (SI.ocultos && SI.ocultos().length)); } catch (e) { return false; }

@@ -487,6 +487,9 @@
     if (o.comentarios) alvo.comentarios = txt(o.comentarios).slice(0, 300);
     if (o.faseCriada) alvo.faseCriada = txt(o.faseCriada).slice(0, 40);
     if (o.faseDemolida && o.faseDemolida !== "Nenhum") alvo.faseDemolida = txt(o.faseDemolida).slice(0, 40);
+    /* PAVIMENTO DA PEÇA (rodada 3 do Hidro, 02/12/2026): o id do NÍVEL do projeto onde o tubo/peça foi criado ou para onde foi atribuído (js/hidpavimentos.js origemDe lê).
+       Opcional: sem ele a origem sai da cota, como sempre; nenhum cálculo, quantitativo, rede ou folha lê este campo. Antes desta linha o normalizador o jogava fora. */
+    if (o.nivelId != null && o.nivelId !== "") alvo.nivelId = txt(o.nivelId).slice(0, 80);
   }
   function normPeca(o) {
     var P = PECAS[o.peca]; if (!P) return null;
@@ -647,7 +650,8 @@
     if (o.op === "instAlterar" && o.id != null) {
       var alvo = est.trechos[o.id] || est.pecas[o.id]; if (!alvo) return false;
       var novo = copia(alvo);
-      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
+      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof", "nivelId"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
+      if (o.nivelId === "" || o.nivelId === null) delete novo.nivelId;   /* "Atribuir pavimento" com vazio tira a marca */
       if (o.continua === "") delete novo.continua;
       if (o.pecaIni === "") delete novo.pecaIni;
       if (o.pecaFim === "") delete novo.pecaFim;
@@ -849,7 +853,7 @@
   }
   function opDoTrecho(t) {
     var o = { op: "trecho", id: t.id, sistema: t.sistema, material: t.material, dn: t.dn, p1: { x: t.p1.x, y: t.p1.y, z: t.p1.z }, p2: { x: t.p2.x, y: t.p2.y, z: t.p2.z } };
-    ["pn", "classe", "iso", "serie", "linha", "continua", "larg", "alt", "bitola", "pecaIni", "pecaFim"].forEach(function (k) { if (t[k] != null && t[k] !== "") o[k] = t[k]; });
+    ["pn", "classe", "iso", "serie", "linha", "continua", "larg", "alt", "bitola", "pecaIni", "pecaFim", "nivelId"].forEach(function (k) { if (t[k] != null && t[k] !== "") o[k] = t[k]; });   /* nivelId: dividir/estender/mover ponta herdam o pavimento */
     if (t.transpLado) o.transpLado = { x: t.transpLado.x, z: t.transpLado.z };
     if (!t.aplicacaoAuto && t.aplicacao) o.aplicacao = t.aplicacao;
     return o;

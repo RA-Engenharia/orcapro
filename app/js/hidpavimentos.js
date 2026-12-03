@@ -57,6 +57,7 @@
     folgaFaixa: 0.05,      // só tubo que existe na faixa de altura da cópia (± esta folga, m) é alvo da ligação: o ligarPontas olha só a planta (x,z) e ligaria no pavimento errado
     sobrePrumada: 0.05,    // trecho vertical que se sobrepõe a outro em mais que isto (m) é duplicata
     tolPonta: 0.005,       // duas pontas a menos que isto (m) são a mesma ponta
+    tolDerivado: 0.01,     // o tubo novo cujas duas pontas ficam a menos que isto (m) de um tubo que já existe é pedaço dele
     foraDosNiveis: /terreno|funda|sondag|cobertura|telhado/i
   };
   function recusa(motivo) { return { ok: false, motivo: motivo, erro: motivo, ops: [], lote: null, avisos: [], resumo: "", destinos: [] }; }
@@ -84,22 +85,70 @@
     var m = Math.floor(ys.length / 2);
     return ys.length % 2 ? ys[m] : (ys[m - 1] + ys[m]) / 2;
   }
-  /* o nível que os próprios elementos da seleção guardam (nivelId de louça, peça ou tubo), quando guardam: o mais citado */
-  function nivelGuardado(estado, ids, L) {
-    var T = HT(); if (!T || !T._int) return null;
-    var sel = T._int.colher(estado, ids), cont = {}, melhor = null;
-    sel.familias.concat(sel.pecas, sel.trechos).forEach(function (e) { if (e && e.nivelId != null) cont[String(e.nivelId)] = (cont[String(e.nivelId)] || 0) + 1; });
-    Object.keys(cont).forEach(function (k) { if (!melhor || cont[k] > cont[melhor]) melhor = k; });
-    if (melhor == null) return null;
-    for (var i = 0; i < L.length; i++) if (L[i].id === melhor) return L[i];
-    return null;
+  /* ------------------------------------------------------------ O PAVIMENTO DE CADA PEÇA (rodada 3 do Hidro, 02/12/2026)
+     A FAIXA DE UM NÍVEL: da cota dele (menos K.folgaOrigem: o esgoto que passa sob a laje ainda é do pavimento de cima) até a cota do PRÓXIMO nível do projeto (inclusive
+     cobertura, que não é pavimento) menos a mesma folga; o último pavimento não tem teto. É a mesma régua do origemDe antigo (o mais alto até folgaOrigem acima da referência).
+     `niveis` = a lista crua do projeto (BimEdit.niveisAtuais). Sem lista ou sem o nível: null (= não dá para afirmar nada; quem chama NÃO grava a marca). */
+  function faixaDoNivel(nivelId, niveis) {
+    if (nivelId == null || nivelId === "") return null;
+    var L = niveisDe(niveis), n = null; L.forEach(function (q) { if (q.id != null && String(q.id) === String(nivelId)) n = q; });
+    if (!n) return null;
+    var prox = null; arr(niveis).forEach(function (q) { if (!q || !isFinite(+q.elevacao)) return; var c = +q.elevacao; if (c > n.cota + K.tolDy && (prox === null || c < prox)) prox = c; });
+    return { lo: n.cota - K.folgaOrigem, hi: prox === null ? Infinity : prox - K.folgaOrigem, nivel: n };
   }
+  function dentroDaFaixa(ys, fx) {
+    if (!fx || !ys.length) return false;
+    for (var i = 0; i < ys.length; i++) { var y = Number(ys[i]); if (!isFinite(y) || y < fx.lo - K.tolPonta || y >= fx.hi - K.tolPonta) return false; }
+    return true;
+  }
+  /* a marca `nivelId` ainda vale para estas cotas? (elevar, copiar na vertical, mover com dy: se a nova cota sai da faixa do pavimento marcado, a marca cai). Sem a lista de níveis: NÃO vale. */
+  function marcaVale(nivelId, ys, niveis) { return dentroDaFaixa(arr(ys), faixaDoNivel(nivelId, niveis)); }
+  /* o nível PELA COTA (a regra de sempre): o mais alto até K.folgaOrigem acima de y */
+  function nivelPorCota(y, L) { var esc = null; L.forEach(function (n) { if (n.cota <= y + K.folgaOrigem) esc = n; }); return esc || L[0]; }
+  function regraDaCota(estado, ids, L) { var ref = referenciaY(estado, ids); return ref == null ? null : nivelPorCota(ref, L); }
+  /* OS VOTOS da seleção: cada elemento vota num nível. Com marca (de um nível que AINDA existe) vota nele; sem marca vota pela cota dele — a louça e a peça sempre, o tubo só quando a
+     seleção não tem louça nem peça (tubo de esgoto sob a laje não puxa a origem para o pavimento de baixo: ver referenciaY) e só se não atravessa mais de um nível.
+     Devolve { votos:{id:n}, marcados, total, porId } ou null. `marcados` = quantos votam por marca gravada. */
+  function votosDe(estado, ids, L) {
+    var T = HT(); if (!T || !T._int || !L.length) return null;
+    var sel = T._int.colher(estado, ids), porId = {}, votos = {}, marcados = 0, total = 0, soTubo = !sel.familias.length && !sel.pecas.length, bloco = soTubo ? regraDaCota(estado, ids, L) : null;
+    L.forEach(function (n) { if (n.id != null) porId[String(n.id)] = n; });
+    function vota(n, porMarca) { if (!n) return; var k = String(n.id); votos[k] = (votos[k] || 0) + 1; total++; if (porMarca) marcados++; }
+    function um(e, ys, ehTubo) {
+      if (!e) return;
+      if (e.nivelId != null && porId[String(e.nivelId)]) { vota(porId[String(e.nivelId)], true); return; }   // o nível apagado é ignorado e cai na regra da cota
+      if (ehTubo) { if (soTubo) vota(bloco, false); return; }   // só tubos: os sem marca votam em BLOCO pela regra da cota da seleção (o tubo sob a laje não vira do pavimento de baixo)
+      var ns = ys.map(function (y) { return nivelPorCota(num(y, 0), L); });
+      if (ns.some(function (n) { return n !== ns[0]; })) return;   // atravessa mais de um nível: não vota
+      vota(ns[0], false);
+    }
+    sel.familias.forEach(function (f) { um(f, [f.y], false); });
+    sel.pecas.forEach(function (k) { um(k, [k.y], false); });
+    sel.trechos.forEach(function (t) { um(t, [t.p1.y, t.p2.y], true); });
+    return { votos: votos, marcados: marcados, total: total, porId: porId };
+  }
+  /* o vencedor: o mais votado do TOTAL; empate = a regra da cota (o comportamento de antes). Sem nenhuma marca na seleção: a regra da cota, byte a byte a de antes. */
   function origemDe(estado, ids, niveis) {
     var L = niveisDe(niveis); if (!L.length) return null;
-    var guardado = nivelGuardado(estado, ids, L); if (guardado) return guardado;
-    var ref = referenciaY(estado, ids); if (ref == null) return null;
-    var esc = null; L.forEach(function (n) { if (n.cota <= ref + K.folgaOrigem) esc = n; });
-    return esc || L[0];
+    var regra = regraDaCota(estado, ids, L), v = votosDe(estado, ids, L);
+    if (!v || !v.marcados) return regra;
+    var ks = Object.keys(v.votos), mx = 0, topo = [];
+    ks.forEach(function (k) { if (v.votos[k] > mx) mx = v.votos[k]; });
+    ks.forEach(function (k) { if (v.votos[k] === mx) topo.push(k); });
+    if (topo.length === 1) return v.porId[topo[0]];
+    return regra || v.porId[topo[0]];
+  }
+  /* o pavimento de origem E o aviso para a tela: { origem, mistura, aviso } (aviso = texto ou null). Avisa SEMPRE que a seleção tem peças de pavimentos diferentes ou que a origem
+     escolhida pela marca diverge da que a cota daria. */
+  function origemInfo(estado, ids, niveis) {
+    var L = niveisDe(niveis), og = origemDe(estado, ids, niveis), v = L.length ? votosDe(estado, ids, L) : null, aviso = null, mistura = [];
+    if (v && v.marcados) {
+      mistura = Object.keys(v.votos).map(function (k) { return { id: k, nome: v.porId[k].nome, n: v.votos[k] }; }).sort(function (a, b) { return b.n - a.n || v.porId[a.id].cota - v.porId[b.id].cota; });
+      var regra = regraDaCota(estado, ids, L);
+      if (mistura.length > 1) aviso = "A seleção tem peças de pavimentos diferentes (" + mistura.map(function (m) { return m.nome + ": " + plural(m.n, "peça", "peças"); }).join("; ") + "): usei " + (og ? og.nome : "o mais citado") + " (o mais citado) como origem" + (regra && og && regra.id !== og.id ? ", embora pela cota fosse " + regra.nome : "") + ". Troque a origem se não for esse.";
+      else if (regra && og && String(regra.id) !== String(og.id)) aviso = "A seleção está gravada em " + og.nome + ", mas pela cota ela seria de " + regra.nome + ": usei " + og.nome + " (o pavimento gravado) como origem. Troque a origem se não for esse.";
+    }
+    return { origem: og, mistura: mistura, aviso: aviso };
   }
 
   /* ------------------------------------------------------------ a prumada */
@@ -193,16 +242,20 @@
         if (!rI.ok) { avisos.push(pre + (rI.motivo || rI.erro || "o motor da cópia recusou") + " Nada foi copiado para este pavimento."); return; }
         rI.avisos.forEach(function (a) { if (/ponta(s)? (ficou|ficaram) solta/.test(a)) return; avisos.push(pre + a); });
         dOps = rI.ops.slice(); mapa = rI.mapaIds || {};
+        /* RODADA 3: a cópia grava o pavimento de DESTINO (a do tubo/peça herdaria o da origem); destino sem id de nível = a cópia sai sem a marca */
+        dOps.forEach(function (op) { if (op && (op.op === "trecho" || op.op === "peca")) { if (d.id != null) op.nivelId = String(d.id); else delete op.nivelId; } });
       }
       /* 3) as louças: a mesma cópia (transformar, mover 0,0) e o y novo */
       var fOps = [], novos = {};
       selD.familias.forEach(function (f) {
         var raiz = String(f.id).replace(/(-c\d+)+$/, ""), nid = B.idLivre(W, raiz, { sufixo: "-c", usados: usados, ops: hist.concat(ops, dOps) });
-        novos[String(f.id)] = nid; var fc = cp(f); fc.id = nid; fc.y = r6(num(f.y, 0) + dy); delete fc.fixo; novasFam.push(fc);
+        novos[String(f.id)] = nid; var fc = cp(f); fc.id = nid; fc.y = r6(num(f.y, 0) + dy); delete fc.fixo;
+        if (d.id != null) fc.nivelId = String(d.id); else delete fc.nivelId;   /* RODADA 3: a louça copiada é do pavimento de destino */
+        novasFam.push(fc);
       });
       if (selD.familias.length) {
         fOps.push({ op: "transformar", ids: selD.familias.map(function (f) { return String(f.id); }), T: { tipo: "mover", dx: 0, dz: 0 }, copia: true, novos: novos });
-        selD.familias.forEach(function (f) { fOps.push({ op: "instancia", id: novos[String(f.id)], y: r6(num(f.y, 0) + dy) }); });
+        selD.familias.forEach(function (f) { fOps.push({ op: "instancia", id: novos[String(f.id)], y: r6(num(f.y, 0) + dy), nivelId: d.id != null ? String(d.id) : "" }); });
       }
       var opsD = fOps.concat(dOps);
 
@@ -272,10 +325,71 @@
       + (tot.l ? "; " + plural(tot.l, "ponta ligada", "pontas ligadas") + " nos tubos que já passam" : "") + (tot.s ? "; " + plural(tot.s, "ponta solta", "pontas soltas") + " (veja os avisos)" : "") + ".";
     return { ok: true, ops: ops, lote: lote(ops, "Copiar para " + feitos.map(function (r) { return r.nome; }).join(", ")), avisos: avisos, resumo: resumo, destinos: resDest, mapas: mapas, estadoDepois: W };
   }
+  /* ------------------------------------------------------------ ATRIBUIR PAVIMENTO (rodada 3 do Hidro, 02/12/2026)
+     Grava o `nivelId` escolhido nos tubos, peças e louças da seleção SEM MOVER NADA: tubo e peça vão por instAlterar { nivelId } (o único campo que a op toca); a louça por
+     instancia { nivelId }. Nenhuma coordenada muda (provado byte a byte em tools/test-hid-nivelid.js). Um lote = um Ctrl+Z. O que já está no pavimento escolhido fica de fora.
+     niveis (opcional) = a lista do projeto: com ela o motor recusa um pavimento que não existe mais. */
+  function opsAtribuir(estado, ids, nivel, o) {
+    o = o || {}; var T = HT();
+    if (!T || !T._int) return recusa("O motor das instalações não carregou.");
+    if (!nivel || nivel.id == null || nivel.id === "") return recusa("Escolha o pavimento.");
+    if (o.niveis && !niveisDe(o.niveis).some(function (n) { return String(n.id) === String(nivel.id); })) return recusa("Esse pavimento não existe mais no projeto.");
+    var sel = T._int.colher(estado, ids), nid = String(nivel.id), ops = [], jaTem = 0, tr = 0, pc = 0, lf = 0;
+    sel.trechos.forEach(function (t) { if (String(t.nivelId) === nid) { jaTem++; return; } ops.push({ op: "instAlterar", id: String(t.id), nivelId: nid }); tr++; });
+    sel.pecas.forEach(function (k) { if (String(k.nivelId) === nid) { jaTem++; return; } ops.push({ op: "instAlterar", id: String(k.id), nivelId: nid }); pc++; });
+    sel.familias.forEach(function (f) { if (String(f.nivelId) === nid) { jaTem++; return; } ops.push({ op: "instancia", id: String(f.id), nivelId: nid }); lf++; });
+    if (!ops.length) return { ok: true, vazio: true, motivo: jaTem ? "Tudo o que foi selecionado já está em " + nivel.nome + "." : "Selecione tubos, peças ou louças para atribuir ao pavimento.", ops: [], lote: null, n: 0, jaTem: jaTem, resumo: "" };
+    var partes = []; if (tr) partes.push(plural(tr, "tubo", "tubos")); if (pc) partes.push(plural(pc, "peça", "peças")); if (lf) partes.push(plural(lf, "louça", "louças"));
+    return { ok: true, vazio: false, ops: ops, lote: lote(ops, "Atribuir pavimento: " + nivel.nome, "atribuir-pavimento"), n: ops.length, jaTem: jaTem, registros: sel.acessorios.length,
+             resumo: partes.join(", ") + " atribuído" + (ops.length === 1 ? "" : "s") + " a " + nivel.nome + " (nada mudou de lugar)." + (sel.acessorios.length ? " " + plural(sel.acessorios.length, "registro não tem", "registros não têm") + " pavimento próprio: " + (sel.acessorios.length === 1 ? "acompanha" : "acompanham") + " os tubos que dividem." : "") };
+  }
+  /* ------------------------------------------------------------ O PAVIMENTO DA PEÇA CRIADA NUMA PLANTA (rodada 3)
+     O ponto único de entrada das ops novas (js/bim.js editOp) chama isto com o nível da planta ativa. Grava `nivelId` em tubo, peça e louça de instalação (família hid-*, não
+     hospedada) NOVOS — id que ainda não existe no projeto —, e NUNCA sobrescreve um nivelId já gravado (cópia para outro pavimento, dividir e estender herdam o deles).
+     Sem nível claro (3D, corte, nível que não existe) não grava. Entra em lotes (ops de dentro). Devolve quantas ops marcou. */
+  function carimbar(op, nivelId, estado, niveis) {
+    if (!op || nivelId == null || nivelId === "") return 0;
+    var fx = faixaDoNivel(nivelId, niveis); if (!fx) return 0;   /* sem a lista de níveis (ou nível que não existe) não dá para afirmar a cota: não grava */
+    var ja = {}, ins = (estado && estado.instalacoes) || {}, tubos = arr(ins.trechos);
+    [ins.trechos, ins.pecas, estado && estado.familias].forEach(function (l) { arr(l).forEach(function (x) { if (x && x.id != null) ja[String(x.id)] = 1; }); });
+    /* o tubo NOVO que cabe inteiro dentro de um tubo que já existe é pedaço dele (dividir, partir nas conexões, a cópia que parte a prumada): o derivado herda a marca do original, ou fica sem */
+    function pai(o) {
+      if (!o.p1 || !o.p2) return null;
+      for (var i = 0; i < tubos.length; i++) {
+        var t = tubos[i]; if (!t || !t.p1 || !t.p2) continue;
+        if (distSeg3(o.p1, t.p1, t.p2) <= K.tolDerivado && distSeg3(o.p2, t.p1, t.p2) <= K.tolDerivado) return t;
+      }
+      return null;
+    }
+    var n = 0;
+    (function ver(o) {
+      if (!o) return;
+      if (o.op === "lote") { arr(o.ops).forEach(ver); return; }
+      var ehInst = o.op === "trecho" || o.op === "peca" || (o.op === "familia" && !o.host && /^hid-/.test(String(o.famId || "")));
+      if (!ehInst || o.id == null || ja[String(o.id)]) return;
+      if (o.nivelId != null && o.nivelId !== "") return;
+      var ys;
+      if (o.op === "trecho") {
+        var p = pai(o);
+        if (p) { if (p.nivelId != null && p.nivelId !== "") o.nivelId = String(p.nivelId); return; }
+        if (!o.p1 || !o.p2) return;
+        ys = [o.p1.y, o.p2.y];
+      } else ys = [o.y];
+      if (!dentroDaFaixa(ys, fx)) return;   /* fora da faixa do pavimento da planta (ou trecho vertical que atravessa mais de um nível): nada */
+      o.nivelId = String(nivelId); n++;
+    })(op);
+    return n;
+  }
   function idLote() { return "pv" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }   // hid:ok base 36 do sufixo
-  function lote(ops, pedido) { return { op: "lote", id: idLote(), origem: "copiar-pavimentos", pedido: pedido || "Copiar para pavimentos", ops: arr(ops).slice() }; }
+  function lote(ops, pedido, origem) { return { op: "lote", id: idLote(), origem: origem || "copiar-pavimentos", pedido: pedido || "Copiar para pavimentos", ops: arr(ops).slice() }; }
+  /* o que um "Atribuir pavimento" GRAVARIA na seleção: tubos, peças e louças levam a marca; o registro (acessório) não tem pavimento próprio — acompanha os dois tubos que divide */
+  function contarAtribuivel(estado, ids) {
+    var T = HT(); if (!T || !T._int) return { gravaveis: 0, registros: 0 };
+    var sel = T._int.colher(estado, ids);
+    return { gravaveis: sel.trechos.length + sel.pecas.length + sel.familias.length, registros: sel.acessorios.length };
+  }
 
-  var HidPavimentos = { VERSAO: 1, K: K, niveisDe: niveisDe, origemDe: origemDe, opsCopiar: opsCopiar, lote: lote, referenciaY: referenciaY };
+  var HidPavimentos = { VERSAO: 2, K: K, niveisDe: niveisDe, origemDe: origemDe, origemInfo: origemInfo, opsCopiar: opsCopiar, opsAtribuir: opsAtribuir, carimbar: carimbar, lote: lote, referenciaY: referenciaY, faixaDoNivel: faixaDoNivel, marcaVale: marcaVale, contarAtribuivel: contarAtribuivel };
   /* hid:geometria-fim */
   global.HidPavimentos = HidPavimentos;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPavimentos;

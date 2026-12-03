@@ -273,7 +273,7 @@
         if (!Object.keys(st.ocultos).length) { st.revelando = false; status("Nada está oculto ou isolado temporariamente."); return false; }
         /* ⚠ "Restaurar visibilidade" do BIM zera a lista de ocultos daqui (_limparOcultos): guardar e repor, senão revelar apagava o que ia mostrar */
         var salvo = st.ocultos, iso = st.isolado, mtS = st.meiotom;
-        try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
+        this._limpezaMuda = true; try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {} this._limpezaMuda = false;
         st.ocultos = salvo; st.isolado = iso; st.revelando = true; st.meiotom = mtS;
         this._vistas2d(); status("Revelando ocultos: o que estava oculto aparece em magenta. Selecione e use Reexibir; desligue para esconder de novo.");
       } else { this._aplicarOcultos(); status("Ocultos escondidos de novo."); }
@@ -283,7 +283,7 @@
       var b = B(), n = 0; uids = arr(uids);
       uids.forEach(function (u) { if (st.ocultos[u]) { delete st.ocultos[u]; n++; } });
       var resta = st.ocultos, iso2 = st.isolado, rev2 = st.revelando, mt2 = st.meiotom;
-      try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}   /* zera a lista: repõe o que sobrou */
+      this._limpezaMuda = true; try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {} this._limpezaMuda = false;   /* zera a lista: repõe o que sobrou */
       st.ocultos = resta; st.isolado = iso2; st.revelando = rev2; st.meiotom = mt2;
       if (!Object.keys(st.ocultos).length) { st.isolado = false; st.revelando = false; }
       this._aplicarOcultos();
@@ -353,8 +353,25 @@
       return n;
     },
     ocultos: function () { return Object.keys(st.ocultos); },
+    /* GUARDAR E DEVOLVER o estado temporário (rodada 3 do Hidro, M1): capturar uma vista 3D na folha aplica a vista (que zera ocultos e meio-tom) — a pessoa não perde o Isolar dela */
+    estadoTemp: function () {
+      var c = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k) { r[k] = o[k]; }); return r; };
+      return { ocultos: c(st.ocultos), meiotom: c(st.meiotom), isolado: !!st.isolado, revelando: !!st.revelando };
+    },
+    restaurarTemp: function (e) {
+      if (!e || !(Object.keys(e.ocultos || {}).length || Object.keys(e.meiotom || {}).length)) return 0;
+      st.ocultos = e.ocultos; st.meiotom = e.meiotom; st.isolado = !!e.isolado; st.revelando = !!e.revelando;
+      return this._aplicarOcultos();
+    },
     /* "Restaurar tudo" do painel Visibilidade e o mostrarTudo do 4D (js/bim.js) também acabam com o ocultar daqui */
-    _limparOcultos: function () { st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {}; },
+    _limparOcultos: function () {
+      /* ⚠ (rodada 3 do Hidro, A4) quem limpa por QUALQUER caminho (Restaurar do painel Visibilidade, pavimentos › Todos, o 4D, remover modelo) deixava as vistas 2D com o desenho feito
+         enquanto o Isolar estava ligado — e a folha lia esse desenho velho. Havia algo = as vistas 2D se refazem logo depois de quem chamou terminar de escrever a visibilidade */
+      var tinha = !!(Object.keys(st.ocultos).length || Object.keys(st.meiotom).length || st.revelando), self = this;
+      st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {};
+      if (tinha && !this._limpezaMuda) setTimeout(function () { try { self._vistas2d(); } catch (e) {} }, 0);   // hid:ok zero = o próximo ciclo
+    },
+    temTemp: function () { return !!(Object.keys(st.ocultos).length || Object.keys(st.meiotom).length || st.revelando); },
     /* o editor refez a cena (op, desfazer): esconde de novo o que estava oculto */
     aposRebuild: function () { if ((!Object.keys(st.ocultos).length && !Object.keys(st.meiotom).length) || st.revelando) return; var b = B(); try { if (Object.keys(st.meiotom).length) this._meioTom3d(); if (b && b.ocultarUids && Object.keys(st.ocultos).length) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
     _tirarDaSelecao: function (uids) {

@@ -600,12 +600,12 @@
         mo.grupo.children.forEach(function (m) {
           if (!m.isMesh) return;
           if (m.userData._p10orig) { m.material = m.userData._p10orig; delete m.userData._p10orig; }
-          if (m.userData._p10oculta) { m.visible = true; delete m.userData._p10oculta; }   /* só a que ESTE módulo escondeu volta */
+          if (m.userData._p10oculta) { if (m.userData._selOc !== 1 || (self._forc && global.BimModeloVista && global.BimModeloVista._semTemp > 0)) m.visible = true; delete m.userData._p10oculta; }   /* só a que ESTE módulo escondeu volta — e não a que o Isolar da tela ainda esconde. Na folha Construir/Demolir e Reforma (todas as fases, sem o temporário) ela acende durante a conta; o soGraficos do fim a esconde de novo (revisão 3, B1) */
           delete m.userData._fase; delete m.userData._p10lado;
           var id = String(m.userData.expressID), g = gm ? (gm.porId[id] || (her[id] ? AP.daMae(gm.porId, her, id) : null)) : null;
           var visOpc = !temOpc || !porId[id] || BO.visivel(porId[id], st, v.escolha);
           var ld = lad ? lad.porId[id] : null;
-          if (!visOpc || (g && !g.visivel) || (ld && !ld.a && !ld.d)) { if (m.visible !== false) { m.visible = false; m.userData._p10oculta = true; } n.ocultas++; return; }
+          if (!visOpc || (g && !g.visivel) || (ld && !ld.a && !ld.d)) { if (m.visible !== false || m.userData._selOc === 1) { m.visible = false; m.userData._p10oculta = true; } n.ocultas++; return; }   /* _selOc: a já escondida pelo Isolar também é da fase — sem a marca, a folha (que acende o Isolar) trazia a peça demolida (rodada 3 do Hidro, N3) */
           if (ld) { m.userData._p10lado = ld; return; }
           if (g && realce && g.visivel) {
             if (g.status === "demolido") g = { visivel: true, status: g.status, meioTom: false, linha: "tracejada-obra", opacidade: 0.6, tinta: "demolir" };

@@ -176,6 +176,8 @@
     c("ctx-nome-prumada", "Nome da\nprumada", "nota", "Dá nome à prumada (tubo vertical): AF-1, TQ-2, TV-1, AP-1… ou o nome que você quiser (Coluna Cozinha). O nome vale na planta, no isométrico, no esquema vertical e nas pranchas; vazio volta ao automático. Um Ctrl+Z desfaz.", { grande: true }),
     /* COPIAR PARA PAVIMENTOS (rodada 2 do Hidro, frente 3, 02/12/2026): js/hidpavimentos.js (motor) + js/hidpavimentosui.js (tela) */
     c("ctx-hid-pavimentos", "Copiar para\npavimentos", "copiar", "Copia os tubos, conexões, registros e louças selecionados para outros pavimentos do projeto, num gesto só: a cota de cada cópia acompanha o nível de destino, o ramal liga na prumada que já passa em cada pavimento e o que não ligar vira aviso (\"ponta solta a 12 cm da TQ-1\"). A prumada que já passa não é duplicada. Um Ctrl+Z desfaz todos os pavimentos.", { grande: true }),
+    /* ATRIBUIR PAVIMENTO (rodada 3 do Hidro, 02/12/2026): grava o pavimento da peça sem mover nada (js/hidpavimentos.js opsAtribuir + js/hidpavimentosui.js) */
+    c("ctx-hid-atribuir-pav", "Atribuir\npavimento", "niveis", "Marca os tubos, conexões, peças e louças selecionados como parte de um pavimento do projeto, SEM mover nada: só o pavimento a que cada peça pertence é gravado (a cópia para outro pavimento usa essa marca como origem). As peças criadas numa planta já nascem com o pavimento dela. Um Ctrl+Z desfaz.", { grande: true }),
     c("ctx-andaime-pranchas", "Pranchas\nexecutivas", "grade", "Gera o jogo completo de pranchas (AND-01..05, A1) do andaime selecionado: PDF para imprimir e DXF com o carimbo RA. Só vale para uma peça de andaime.", { grande: true }),
     c("ctx-sel-cat", "Selecionar\na categoria", "categorias", "Seleciona no projeto todos os elementos da mesma categoria do selecionado.", { grande: true })
   ];
@@ -425,15 +427,15 @@
   /* a aba contextual: os painéis por categoria da seleção */
   var CTX_PAINEIS = {
     tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
-      { nome: "Copiar", ids: ["ctx-hid-pavimentos"] },
+      { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
       { nome: "Conexões", ids: ["ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
       { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
     pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
-      { nome: "Copiar", ids: ["ctx-hid-pavimentos"] },
+      { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
       { nome: "Conexões", ids: ["ctx-desconexoes"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
-    geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
+    geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
   };
 
   /* barra de acesso rápido: o padrão (o pedido do Rogério, nesta ordem) */
@@ -816,6 +818,7 @@
       a["ctx-trocar-sistema"] = function () { var u = global.HidSelRedeUI; return !!u && (u.trocarSistema() || true); };
       a["ctx-nome-prumada"] = function () { var u = global.HidEtiquetasUI; return !!u && (u.nomePrumada() || true); };   /* nome da prumada (js/hidetiquetasui.js) */
       a["ctx-hid-pavimentos"] = function () { var u = global.HidPavimentosUI; return !!u && (u.abrir() || true); };   /* copiar para pavimentos (js/hidpavimentosui.js) */
+      a["ctx-hid-atribuir-pav"] = function () { var u = global.HidPavimentosUI; return !!u && (u.abrirAtribuir() || true); };   /* atribuir pavimento (js/hidpavimentosui.js) */
       /* P3 (junção 18/10/2026): os que eram "em breve" e agora fazem */
       a["fx-medir-longo"] = function () { return self.medirAoLongo(); };
       a["fx-linhas-ocultas-exibir"] = function () { return self.linhasOcultas(true); };

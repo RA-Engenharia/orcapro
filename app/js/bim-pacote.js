@@ -1081,7 +1081,7 @@ function focoSuspender() {
 var voltaVg = vgSuspender();
 if (!FOCO || !FOCO.on) return voltaVg;
 var acesas = [], gh = FOCO.gh, gv = gh ? gh.grupo.visible : null;
-todasMalhas(function (m) { if (focoFundo(m) && m.visible === false) { m.visible = true; acesas.push(m); } });
+todasMalhas(function (m) { if (focoFundo(m) && m.visible === false && !(m.userData._p10oculta && m.userData._selOc === 1)) { m.visible = true; acesas.push(m); } });
 if (gh) gh.grupo.visible = false;
 S._focoSuspenso = (S._focoSuspenso || 0) + 1;
 return function () {
@@ -1093,6 +1093,67 @@ voltaVg();
 }
 function focoSem(fn) { var volta = focoSuspender(); try { return fn(); } finally { volta(); } }
 S._focoSem = focoSem;
+S._selOcMutante = false;
+function selOcOutroMotivo(m) { var u = m.userData || {}; return !!(u._catOc || u._vgOc || u._focoOc || u._p10oculta || u._alvOculta || ehFuturo4d(m) || ehRemovidoEd(m)); }
+function selOcSuspender() {
+var SI = window.BimSelInst, mapa = null; if (S._selOcMutante || !SI || !SI.ocultosMapa) return function () {};
+try { mapa = SI.ocultosMapa(); } catch (eM) { mapa = null; }
+if (!mapa || !Object.keys(mapa).length) return function () {};
+var acesas = [];
+todasMalhas(function (m) {
+if (m.visible !== false || !m.userData || m.userData._selOc !== 1) return;
+var u = uidDeMalha(m); if (!u || !mapa[u] || selOcOutroMotivo(m)) return;
+m.visible = true; acesas.push(m);
+});
+return function () { for (var i = 0; i < acesas.length; i++) acesas[i].visible = false; };
+}
+S._selOcSuspender = selOcSuspender;
+S._selFotoMutante = false;
+function selSuspender() {
+if (S._selFotoMutante) return function () {};
+var gv = selInstGrp.visible, m = S.selected || null, mt = m ? m.material : null, ln = _selLn, lv = ln ? ln.visible : true;
+var gp = null, vp = true; for (var ig = 0; ig < scene.children.length && !gp; ig++) if (scene.children[ig].name === 'precisao-selecao') gp = scene.children[ig];
+selInstGrp.visible = false; if (ln) ln.visible = false; if (gp) { vp = gp.visible; gp.visible = false; }
+if (m && S.prevMat) m.material = S.prevMat;
+return function () {
+selInstGrp.visible = gv; if (ln && _selLn === ln) ln.visible = lv; if (gp) gp.visible = vp;
+if (m && S.selected === m && S.prevMat) m.material = mt;
+};
+}
+S._semTemporario3d = function (fn) {
+var temTemp = false, voltaSo = null, mt = null;
+try { var SI1 = window.BimSelInst; temTemp = !!((SI1 && SI1.ocultos && SI1.ocultos().length) || CTX3.on); } catch (_) { temTemp = false; }
+if (!temTemp && !selInst.length && !S.selected) return fn();
+var voltaSel = null;
+try {
+voltaSel = selSuspender();
+voltaSo = selOcSuspender();
+if (CTX3.on) { mt = Object.keys(CTX3.uids || {}); S._meioTom3d(null); }
+try { sincronizarAgregado(); } catch (_) {}
+return fn();
+} finally {
+if (voltaSo) { try { voltaSo(); } catch (_) {} }
+if (voltaSel) { try { voltaSel(); } catch (_) {} }
+if (mt) { try { S._meioTom3d(mt); } catch (_) {} }
+try { sincronizarAgregado(); } catch (_) {}
+}
+};
+S._foraDoCliqueTemp = function (soOcultos) {
+var SI = window.BimSelInst, fora = {}; if (!SI) return fora;
+var oc = null, mt = null, rev = false;
+try { oc = SI.ocultosMapa ? SI.ocultosMapa() : null; mt = SI.meioTomMapa ? SI.meioTomMapa() : null; rev = !!(SI.revelando && SI.revelando()); } catch (eL) { return fora; }
+if (oc && !rev) Object.keys(oc).forEach(function (u) {
+var m = S.meshPorUid && S.meshPorUid[u];
+if (!m) { fora[u] = 1; return; }
+if (m.userData && m.userData._selOc === 1 && (m.visible === false || (soOcultos && focoFundo(m)))) fora[u] = 1;
+});
+if (mt && !soOcultos) Object.keys(mt).forEach(function (u) {
+var m = S.meshPorUid && S.meshPorUid[u];
+if (!m || (m.userData && m.userData._ctxNaoSel === true)) fora[u] = 1;
+});
+return fora;
+};
+function escreverVis(m, v) { m.visible = v; if (m.userData && m.userData._selOc) delete m.userData._selOc; }
 function cadeiaVisivel(o) { for (var n = o; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; } return true; }
 function visivelParaRaio(o) {
 if (o && o.userData && (o.userData._focoNaoSel === true || o.userData._ctxNaoSel === true)) return false;
@@ -1748,10 +1809,19 @@ var cv = cvDesenho(), tam = new THREE.Vector2(); renderer.getSize(tam);
 var bk = { pr: renderer.getPixelRatio(), clip: renderer.clippingPlanes, loc: renderer.localClippingEnabled, g: grid.visible, inst: !!instVista.on, bg: scene.background, sc: renderer.getScissorTest() };
 var out = null, uiV = ocultarUIDaCena();
 try {
+if (S._famLodTudo0) S._famLodTudo0();
 if (o.instalacoes !== false && !bk.inst) setVistaInst(true);
 grid.visible = false; scene.background = new THREE.Color(0xffffff);
 if (o.semArquitetura || o.soLinhas) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } }); }
 var mn = o.min, mx = o.max;
+try { var SI0 = window.BimSelInst; bk.temTemp = !!((SI0 && SI0.ocultos && SI0.ocultos().length) || CTX3.on); } catch (_) { bk.temTemp = false; }
+if (bk.temTemp) {
+bk.voltaSo = selOcSuspender();
+if (CTX3.on && !S._selOcMutante) { bk.meioTom = Object.keys(CTX3.uids || {}); S._meioTom3d(null); }
+try { sincronizarAgregado(); } catch (_) {}
+}
+bk.temSel = !!S.selected; bk.voltaSel = selSuspender();
+if (bk.temSel) { try { sincronizarAgregado(); } catch (_) {} }
 if (o.ocultar) {
 var OC = o.ocultar, FM = focoMotor(), ocC = {}, ocD = {}, ocU = {}, nOc = 0;
 (OC.cats || []).forEach(function (k) { ocC[k] = 1; }); (OC.discs || []).forEach(function (k) { ocD[k] = 1; }); (OC.uids || []).forEach(function (k) { ocU[k] = 1; });
@@ -1886,12 +1956,16 @@ finally {
 uiV();
 renderer.clippingPlanes = bk.clip; renderer.localClippingEnabled = bk.loc; grid.visible = bk.g; scene.background = bk.bg;
 if (bk.esc) for (var ie0 = bk.esc.length - 1; ie0 >= 0; ie0--) bk.esc[ie0][0].visible = bk.esc[ie0][1];
+if (bk.voltaSo) { try { bk.voltaSo(); } catch (_) {} }
 if (bk.ocultou) { try { sincronizarAgregado(); } catch (_) {} }
 if (bk.ctr) bk.ctr.forEach(function (t) { try { t[0].remove(t[1]); t[1].geometry.dispose(); } catch (_) {} });
 if (bk.grp) bk.grp.forEach(function (t) { t[0].visible = t[1]; });
 if (bk.ln) bk.ln.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });
 if (bk.trocas) { for (var it0 = bk.trocas.length - 1; it0 >= 0; it0--) bk.trocas[it0][0].material = bk.trocas[it0][1];
 try { sincronizarAgregado(); } catch (_) {} Object.keys(bk.matsFoco).forEach(function (k) { try { bk.matsFoco[k].dispose(); } catch (_) {} }); }
+if (bk.voltaSel) { try { bk.voltaSel(); } catch (_) {} }
+if (bk.meioTom) { try { S._meioTom3d(bk.meioTom); } catch (_) {} }
+if (bk.temTemp || bk.temSel) { try { sincronizarAgregado(); } catch (_) {} }
 if (o.instalacoes !== false && !bk.inst) try { setVistaInst(false); } catch (_) {}
 renderer.setPixelRatio(bk.pr); renderer.setSize(tam.x, tam.y, false); renderer.setScissorTest(bk.sc);
 try { renderer.render(scene, camera); } catch (_) {}
@@ -5740,7 +5814,11 @@ return Object.keys(out);
 S._ocultarUids = function (uids) {
 var fora = {}, n = 0; (uids || []).forEach(function (u) { fora[u] = 1; });
 if (S.selected && fora[uidDeMalha(S.selected)]) { S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; contornoSelecao(null); }
-todasMalhas(function (m) { var u = uidDeMalha(m); if (u && fora[u] && m.visible !== false) { m.visible = false; n++; } });
+todasMalhas(function (m) {
+var u = uidDeMalha(m); if (!u || !fora[u]) return;
+if (m.visible !== false) { m.visible = false; n++; if (m.userData) m.userData._selOc = 1; }
+else if (m.userData && (m.userData._focoOc || m.userData._p10oculta)) m.userData._selOc = 1;
+});
 pav.manual = true;
 return n;
 };
@@ -8977,7 +9055,10 @@ var topoI = (acimaTopo != null && acimaTopo >= +def.yCorte + 1.5) ? acimaTopo : 
 var loI = planta ? (+def.yCorte - topoI) : 0, hiI = far - 0.5 + (planta ? 0.8 : 0);
 instVet.faixa = planta ? [Math.round((+def.yCorte - hiI) * 1000) / 1000, Math.round(topoI * 1000) / 1000] : [0, Math.round(hiI * 1000) / 1000];
 var fI = function (p) { return sFn(p[0], p[1], p[2]); };
+var ocTela = null; try { var SIv = window.BimSelInst, MVv = window.BimModeloVista; if (SIv && SIv.ocultosMapa && !(SIv.revelando && SIv.revelando()) && !(MVv && MVv._semTemp > 0) && Object.keys(SIv.ocultosMapa()).length) ocTela = S._foraDoCliqueTemp(true); } catch (eOt) { ocTela = null; }
+if (ocTela && !Object.keys(ocTela).length) ocTela = null;
 segsI.forEach(function (q) {
+if (ocTela && ocTela['edit:' + q.id]) return;
 if (p6Oc && (p6Oc({ tipo: q.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: q.id }) || ocultoSis(q.sistema))) return;
 var rc = NVi.recortar(q.a, q.b, fI, loI, hiI); if (!rc) return;
 var x1 = telaX(rc[0][0], rc[0][1], rc[0][2]), y1 = telaY(rc[0][0], rc[0][1], rc[0][2]), x2 = telaX(rc[1][0], rc[1][1], rc[1][2]), y2 = telaY(rc[1][0], rc[1][1], rc[1][2]);
@@ -8986,6 +9067,7 @@ linhas.push([x1, y1, x2, y2]); linhasIfc.push(q.ifc || 'IFCPIPESEGMENT'); instVe
 if (p6Tag) { var es = NVi.estiloSeg(q); linhasUd.push({ t: q.ifc || 'IFCPIPESEGMENT', u: 'edit:' + q.id, inst: { k: es.k, pena: es.pena, cor: es.cor, padrao: es.padrao } }); }
 });
 polysI.forEach(function (pg) {
+if (ocTela && ocTela['edit:' + pg.id]) return;
 if (p6Oc && (p6Oc({ tipo: pg.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: pg.id }) || ocultoSis(pg.sistema))) return;
 var cxp = [0, 0, 0]; pg.pts.forEach(function (q) { cxp[0] += q[0] / pg.pts.length; cxp[1] += q[1] / pg.pts.length; cxp[2] += q[2] / pg.pts.length; });
 var fc = fI(cxp); if (fc < loI - 1e-6 || fc > hiI + 1e-6) return;
@@ -9276,7 +9358,7 @@ pav.isolado = null; pav.manual = false;
 if (window.BimSelInst && BimSelInst._limparOcultos) BimSelInst._limparOcultos();
 if (CTX3.on) S._meioTom3d(null);
 if (S._limparRaioX) S._limparRaioX();
-todasMalhas(function (m) { m.visible = !ehFuturo4d(m) && !ehRemovidoEd(m); });
+todasMalhas(function (m) { escreverVis(m, !ehFuturo4d(m) && !ehRemovidoEd(m)); });
 pavRender();
 }
 S._restaurarVis = restaurarVisibilidade;
@@ -9284,7 +9366,7 @@ function isolarPavimento(nome) {
 var lst = pavLista(), alvo = null;
 for (var i = 0; i < lst.length; i++) if (lst[i].nome === nome) { alvo = lst[i]; break; }
 if (!alvo) return false;
-todasMalhas(function (m) { m.visible = !!alvo.uids[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m); });
+todasMalhas(function (m) { escreverVis(m, !!alvo.uids[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m)); });
 pav.isolado = alvo.nome; pav.manual = false; pavRender();
 if (visiveisEfetivos() === 0) S._hint('🏢 "' + alvo.nome + '" isolado, mas nada visível — o pavimento pertence a um modelo desligado (religue no painel Modelos) ou não tem geometria/está no futuro do 4D. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Todos restaura.');
 else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('niveis', 15) : '') + ' Pavimento "' + alvo.nome + '" isolado. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Todos (painel 🏢) restaura.');
@@ -9340,7 +9422,7 @@ S.visPanel = visPanel;
 function selInfo() { return (S.selected && S.selected.userData && S.selected.userData.expressID != null) ? { mid: S.selected.userData.mid, eid: S.selected.userData.expressID, tipo: S.selected.userData.tipo } : null; }
 function isolarSelecao() {
 var si = selInfo(); if (!si) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olho', 15) : '') + ' Dê dois cliques num elemento do modelo primeiro.'); return; }
-todasMalhas(function (m) { m.visible = (m.userData.mid === si.mid && m.userData.expressID === si.eid) && !ehFuturo4d(m) && !ehRemovidoEd(m); });
+todasMalhas(function (m) { escreverVis(m, (m.userData.mid === si.mid && m.userData.expressID === si.eid) && !ehFuturo4d(m) && !ehRemovidoEd(m)); });
 pav.isolado = null; pav.manual = true; pavRender();
 if (visiveisEfetivos() === 0) S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('alvo', 15) : '') + ' Isolado, mas nada visível — o modelo desse elemento está desligado no painel Modelos. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta o modelo.');
 else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('alvo', 15) : '') + ' Elemento isolado. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo (painel 👁) volta o modelo.');
@@ -9349,14 +9431,14 @@ S._isolarSelecao = isolarSelecao;
 function ocultarSelecao() {
 var si = selInfo(); if (!si) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olho', 15) : '') + ' Dê dois cliques num elemento do modelo primeiro.'); return; }
 if (S.selected) { S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; contornoSelecao(null); if (opts.onPick) { try { opts.onPick(null); } catch (_) {} } }
-todasMalhas(function (m) { if (m.userData.mid === si.mid && m.userData.expressID === si.eid) m.visible = false; });
+todasMalhas(function (m) { if (m.userData.mid === si.mid && m.userData.expressID === si.eid) escreverVis(m, false); });
 pav.manual = true;
 S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olhoFechado', 15) : '') + ' Elemento oculto. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo (painel 👁) traz de volta.');
 }
 S._ocultarSelecao = ocultarSelecao;
 function isolarTipo() {
 var si = selInfo(); if (!si) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olho', 15) : '') + ' Dê dois cliques num elemento do modelo primeiro.'); return; }
-todasMalhas(function (m) { m.visible = (m.userData.tipo === si.tipo) && !ehFuturo4d(m) && !ehRemovidoEd(m); });
+todasMalhas(function (m) { escreverVis(m, (m.userData.tipo === si.tipo) && !ehFuturo4d(m) && !ehRemovidoEd(m)); });
 pav.isolado = null; pav.manual = true; pavRender();
 if (visiveisEfetivos() === 0) S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('quebracabeca', 15) : '') + ' Só "' + rotuloDisciplina(si.tipo) + '", mas nada visível — o modelo está desligado no painel Modelos. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta.');
 else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('quebracabeca', 15) : '') + ' Mostrando só "' + rotuloDisciplina(si.tipo) + '". ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta o modelo.');
@@ -11552,6 +11634,7 @@ function editOp(o) {
 if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editSoGravar(); return; }
 try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
 try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}
+try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}
 edit.ops.push(o); edit.redo = [];
 try {
 if (window.BimInstPartir && opTocaTubo(o)) {
@@ -14056,7 +14139,7 @@ uidsDeChaves(chaves).forEach(function (u) { alvo[u] = 1; });
 todasMalhas(function (m) {
 if (m.userData.expressID == null) return;
 var vis = !!alvo[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m);
-m.visible = vis; if (vis) n++;
+escreverVis(m, vis); if (vis) n++;
 });
 pav.isolado = null; pav.manual = true; pavRender();
 return n;
@@ -15086,11 +15169,11 @@ var r = FOCO.on ? focoDe(m) : null;
 u._focoNaoSel = !!(r && !r.selecionavel);
 u._focoCat = r ? r.cat : null;
 u._focoSemCont = !!(r && r.destaque === 'eletrica' && r.cat === 'eletrodutos');
-if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc) && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-else if (r && r.fundo && (m.visible !== false || u._focoOc === 2) && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
+if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc || u._selOc === 1) && !u._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
+else if (r && r.fundo && (m.visible !== false || u._focoOc === 2 || u._selOc === 1) && !u._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
 u._focoOc = 2; m.visible = false; lista.push(m); fant.push(m);
 }
-else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m)) m.visible = true; }
+else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && u._selOc !== 1) m.visible = true; }
 });
 FOCO.esc = lista;
 try { estContMat().opacity = (FOCO.on && est.esmaecer) ? 0.3 : 0.55; } catch (_) {}
@@ -16412,6 +16495,11 @@ uidEm: function (x, y) { return (S && S.alive && S._uidEm) ? S._uidEm(x, y) : nu
 uidsNaVista3d: function () { return (S && S._uidsNaVista3d) ? S._uidsNaVista3d() : []; },
 pisoIfcEm: function (x, z, yTopo) { return (S && S.alive && S._pisoIfcEm) ? S._pisoIfcEm(x, z, yTopo) : null; },
 ocultarUids: function (uids) { return (S && S._ocultarUids) ? S._ocultarUids(uids || []) : 0; },
+semTemporario3d: function (fn) { return (S && S._semTemporario3d) ? S._semTemporario3d(fn) : fn(); },
+foraDoCliqueTemp: function () { return (S && S._foraDoCliqueTemp) ? S._foraDoCliqueTemp() : {}; },
+selOcSuspender: function () { return (S && S._selOcSuspender) ? S._selOcSuspender() : function () {}; },
+_selFotoMutante: function (v) { if (S) S._selFotoMutante = !!v; return !!(S && S._selFotoMutante); },
+_selOcMutante: function (v) { if (S) S._selOcMutante = !!v; return !!(S && S._selOcMutante); },
 meioTom3d: function (uids) { return (S && S._meioTom3d) ? S._meioTom3d(uids || []) : 0; },
 meioTomAmostra: function (uid) { return (S && S._meioTomAmostra) ? S._meioTomAmostra(uid) : null; },
 algoOculto: function () { return !!(S && S._algoOculto && S._algoOculto()); },

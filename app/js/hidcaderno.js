@@ -500,15 +500,25 @@
     if (!II || !II.etiquetasDoPav || !Hs || !Hs.largTexto || !d || !arr(d.trs).length) return out;
     try { todas = II.etiquetasDoPav(c, d.trs, pv, den); } catch (eE) { todas = null; }
     if (!todas) return out;
-    var h = Hs.K.hPeq, hb = h * Hs.K.caixaAlt, aceitas = [];
+    var h = Hs.K.hPeq, hb = h * Hs.K.caixaAlt, aceitas = [], HEt = dep("HidEtiquetas", "./hidetiquetas.js");
+    /* RODADA 3 (02/12/2026, e2e-hid-etiquetas-folha): na escala do ambiente os tubos ficam perto uns dos outros e a etiqueta da tela podia cair em cima de um (a conferência da folha
+       acusava "rótulo sobre tubo", que o rótulo automático não dava). Os eixos dos tubos do cômodo em mm de papel, com a meia-largura do tubo; a etiqueta que cruzar um volta ao automático. */
+    var eixos = [];
+    arr(d.trs).forEach(function (t) {
+      if (!t || !t.p1 || !t.p2) return;
+      var L = Math.sqrt(Math.pow(t.p2.x - t.p1.x, 2) + Math.pow(t.p2.z - t.p1.z, 2)); if (!(L > 0)) return;
+      eixos.push({ id: String(t.id), sg: [t.p1.x * s, t.p1.z * s, t.p2.x * s, t.p2.z * s], m: (+t.diametro || 0) / 2 * s });
+    });
     Object.keys(todas).sort().forEach(function (id) {
       var fe = todas[id], w = Hs.largTexto(fe.s, h), b0 = [fe.x - w / 2, fe.y - hb / 2, fe.x + w / 2, fe.y + hb / 2];
       var dentro = b0[0] >= box.x0 * s && b0[2] <= box.x1 * s && b0[1] >= box.z0 * s && b0[3] <= box.z1 * s;
       var bate = aceitas.some(function (q) { return Math.min(b0[2], q[2]) - Math.max(b0[0], q[0]) > K.etiqTela.folga && Math.min(b0[3], q[3]) - Math.max(b0[1], q[1]) > K.etiqTela.folga; });
-      if (!dentro || bate) { ign.push(id); return; }
+      /* o tubo da própria etiqueta: só o EIXO (a etiqueta nasce encostada na borda dele); os outros: o corpo inteiro (eixo + meia-largura) */
+      var sobreTubo = !!HEt && !!HEt.segNaCaixa && eixos.some(function (e) { var m = e.id === String(id) ? 0 : e.m; return HEt.segNaCaixa(e.sg, [b0[0] - m, b0[1] - m, b0[2] + m, b0[3] + m]); });
+      if (!dentro || bate || sobreTubo) { ign.push(id); return; }
       aceitas.push(b0); out[id] = fe;
     });
-    if (ign.length) c.avisos.push("Ambiente " + am.nome + ": " + ign.length + (ign.length === 1 ? " etiqueta da tela ficou" : " etiquetas da tela ficaram") + " fora do recorte do ambiente ou em cima de outra (" + ign.join(", ") + "): o tubo usa o rótulo automático.");
+    if (ign.length) c.avisos.push("Ambiente " + am.nome + ": " + ign.length + (ign.length === 1 ? " etiqueta da tela ficou" : " etiquetas da tela ficaram") + " fora do recorte do ambiente ou em cima de outra (etiqueta ou tubo) (" + ign.join(", ") + "): o tubo usa o rótulo automático.");
     return out;
   }
   function plantaAmbiente(c, D, R, am, pv, d, pts, chk) {

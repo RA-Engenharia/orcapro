@@ -31,6 +31,7 @@
   function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
   function BI() { return dep("BimInst", "./biminst.js"); }
   function PR() { return dep("BimPrecisao", "./bimprecisao.js"); }
+  function HP() { return dep("HidPavimentos", "./hidpavimentos.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
   function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
   function r4(v) { return Math.round(v * 10000) / 10000; }   // hid:ok o biminst grava x e z com 4 casas (0,1 mm)
@@ -45,7 +46,7 @@
   var MEIA_CRUZ = 0.06;      // hid:ok meia-largura (m) da cruz que representa uma peça na prévia
   var DERIVADOS = ["comprimento", "comprimentoH", "desnivel", "inclinacao", "vertical", "diametro", "avisos", "aplicacaoAuto"];   // o biminst recalcula
   var CAMPOS_PONTA = ["continua", "juntaIni", "juntaFim", "pecaIni", "pecaFim", "partidoIni", "partidoFim"];
-  var CAMPOS_PECA = ["peca", "sistema", "material", "dn", "rotY", "saidaGirada", "rebaixo", "capacidade", "alturaPiso", "aplicacao", "prof", "tipoCaixa", "tampa", "nome", "comentarios", "faseCriada", "faseDemolida"];
+  var CAMPOS_PECA = ["peca", "sistema", "material", "dn", "rotY", "saidaGirada", "rebaixo", "capacidade", "alturaPiso", "aplicacao", "prof", "tipoCaixa", "tampa", "nome", "comentarios", "faseCriada", "faseDemolida", "nivelId"];   /* nivelId: copiar/espelhar/mover mantêm o pavimento da origem */
   /* o valor que LIMPA cada campo de ponta no instAlterar do biminst */
   var LIMPA_PONTA = { continua: "", pecaIni: "", pecaFim: "", juntaIni: null, juntaFim: null, partidoIni: false, partidoFim: false };
 
@@ -588,6 +589,18 @@
     /* 5) os registros: nos pares, o acessorio parte o tubo inteiro nos MESMOS dois ids; os outros voltam soltos */
     pares.forEach(function (p) { ops.push(opAcessorio(p.a, mapa[String(p.a.id)], tr, { trecho: mapa[String(p.t.id)], novoId: mapa[String(p.nv.id)] })); });
     movem.forEach(function (a) { ops.push(opAcessorio(a, mapa[String(a.id)], tr, null)); });
+
+    /* 5b) O PAVIMENTO DA PEÇA (rodada 3, A5/A6): subir/descer (dy) ou copiar na vertical tira a peça do pavimento marcado se a nova cota sai da faixa dele — a marca cai (campo removido);
+       se continua dentro, fica. Sem a lista de níveis não dá para afirmar: a marca cai (o pavimento volta a sair da cota). A cópia para pavimento (js/hidpavimentos.js) regrava o destino depois. */
+    if (dy !== 0) {   // hid:ok zero = sem deslocamento vertical
+      var HPv = HP(), nvs = o.niveis || null;
+      if (!nvs) { try { nvs = global.BimEdit && global.BimEdit.niveisAtuais ? global.BimEdit.niveisAtuais() : null; } catch (eNv) { nvs = null; } }
+      ops.forEach(function (op) {
+        if (!op || op.nivelId == null || op.nivelId === "") return;
+        var ys = op.op === "trecho" && op.p1 && op.p2 ? [op.p1.y, op.p2.y] : (op.op === "peca" ? [op.y] : null);
+        if (ys && !(HPv && HPv.marcaVale && HPv.marcaVale(op.nivelId, ys, nvs))) delete op.nivelId;
+      });
+    }
 
     /* 6) o estado depois: só a seleção (mover) ou só as cópias (copiar) — para conferir a rede e acertar as pontas dos tubos partidos */
     var antesIns = { trechos: sel.trechos.map(cp), pecas: sel.pecas.map(cp), acessorios: sel.acessorios.map(cp) };

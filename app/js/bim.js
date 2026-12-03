@@ -1770,7 +1770,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var voltaVg = vgSuspender();
     if (!FOCO || !FOCO.on) return voltaVg;
     var acesas = [], gh = FOCO.gh, gv = gh ? gh.grupo.visible : null;
-    todasMalhas(function (m) { if (focoFundo(m) && m.visible === false) { m.visible = true; acesas.push(m); } });
+    todasMalhas(function (m) { if (focoFundo(m) && m.visible === false && !(m.userData._p10oculta && m.userData._selOc === 1)) { m.visible = true; acesas.push(m); } });
     if (gh) gh.grupo.visible = false;
     S._focoSuspenso = (S._focoSuspenso || 0) + 1;
     return function () {
@@ -1782,6 +1782,83 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   function focoSem(fn) { var volta = focoSuspender(); try { return fn(); } finally { volta(); } }
   S._focoSem = focoSem;
+  /* ⚠ O ISOLAR / OCULTAR TEMPORÁRIO É SÓ DA TELA (02/12/2026, rodada 3 do Hidro). Folha, PDF, DXF/DWG e exportação 2D saíam SEM as peças escondidas pelo
+     Isolar (a vista 2D pula a malha `visible === false`; o BimModeloVista.semTemporario só tirava a cor do meio-tom). Aqui as peças que SÓ o ocultar de
+     js/bimselinst.js escondeu (`userData._selOc`, posta em S._ocultarUids e ainda listada em BimSelInst.ocultosMapa) acendem durante a conta e voltam no fim —
+     o mesmo padrão do focoSuspender. NÃO acende o que tem outro motivo: futuro do 4D, removida no editor, categoria/V-G/foco, fase (P10) e alvenaria assentada.
+     Pavimento isolado e painel Visibilidade escrevem `visible` por conta própria e limpam a marca (escreverVis): peça escondida pelos DOIS fica escondida.
+     O modelo desligado (grupo) e o `visible` dos pais continuam valendo: a cadeia de visibilidade não é tocada, só a da própria malha. */
+  S._selOcMutante = false;   /* CONTROLE NEGATIVO da e2e (tools/e2e-hid-isolar-folha.js): true desliga o conserto */
+  function selOcOutroMotivo(m) { var u = m.userData || {}; return !!(u._catOc || u._vgOc || u._focoOc || u._p10oculta || u._alvOculta || ehFuturo4d(m) || ehRemovidoEd(m)); }
+  function selOcSuspender() {
+    var SI = window.BimSelInst, mapa = null; if (S._selOcMutante || !SI || !SI.ocultosMapa) return function () {};
+    try { mapa = SI.ocultosMapa(); } catch (eM) { mapa = null; }
+    if (!mapa || !Object.keys(mapa).length) return function () {};
+    var acesas = [];
+    todasMalhas(function (m) {
+      if (m.visible !== false || !m.userData || m.userData._selOc !== 1) return;
+      var u = uidDeMalha(m); if (!u || !mapa[u] || selOcOutroMotivo(m)) return;
+      m.visible = true; acesas.push(m);
+    });
+    return function () { for (var i = 0; i < acesas.length; i++) acesas[i].visible = false; };
+  }
+  S._selOcSuspender = selOcSuspender;
+  /* ⚠ O REALCE DA SELEÇÃO É SÓ DA TELA (02/12/2026, rodada 3 do Hidro, revisão 2, N8): o azul translúcido da peça de instalação selecionada (selInstGrp), o material da peça selecionada e o
+     contorno verde saíam na FOTO da prancha — e o Isolar sistema seleciona o sistema inteiro, então a folha de água saía com o esgoto azul por cima. Some durante a foto e volta no fim. */
+  S._selFotoMutante = false;   /* CONTROLE NEGATIVO da e2e (tools/e2e-hid-isolar-folha.js) */
+  function selSuspender() {
+    if (S._selFotoMutante) return function () {};
+    var gv = selInstGrp.visible, m = S.selected || null, mt = m ? m.material : null, ln = _selLn, lv = ln ? ln.visible : true;
+    var gp = null, vp = true; for (var ig = 0; ig < scene.children.length && !gp; ig++) if (scene.children[ig].name === 'precisao-selecao') gp = scene.children[ig];   /* o contorno do desenho de precisão (louça, parede): js/bimprecisaoui.js selGrp */
+    selInstGrp.visible = false; if (ln) ln.visible = false; if (gp) { vp = gp.visible; gp.visible = false; }
+    if (m && S.prevMat) m.material = S.prevMat;
+    return function () {
+      selInstGrp.visible = gv; if (ln && _selLn === ln) ln.visible = lv; if (gp) gp.visible = vp;
+      if (m && S.selected === m && S.prevMat) m.material = mt;
+    };
+  }
+  /* o 3D SEM o Isolar e o meio-tom da tela durante `fn` (síncrona) — a vista 3D "atual" da folha (js/bimfolhaui.js capturar3d, rodada 3, M1): acende o que só o Isolar escondeu, desliga o
+     meio-tom e espelha o agregado; tudo volta no finally */
+  S._semTemporario3d = function (fn) {
+    var temTemp = false, voltaSo = null, mt = null;
+    try { var SI1 = window.BimSelInst; temTemp = !!((SI1 && SI1.ocultos && SI1.ocultos().length) || CTX3.on); } catch (_) { temTemp = false; }
+    if (!temTemp && !selInst.length && !S.selected) return fn();
+    var voltaSel = null;
+    try {
+      voltaSel = selSuspender();
+      voltaSo = selOcSuspender();
+      if (CTX3.on) { mt = Object.keys(CTX3.uids || {}); S._meioTom3d(null); }
+      try { sincronizarAgregado(); } catch (_) {}
+      return fn();
+    } finally {
+      if (voltaSo) { try { voltaSo(); } catch (_) {} }
+      if (voltaSel) { try { voltaSel(); } catch (_) {} }
+      if (mt) { try { S._meioTom3d(mt); } catch (_) {} }
+      try { sincronizarAgregado(); } catch (_) {}
+    }
+  };
+  /* O QUE ESTÁ DE FATO FORA DO CLIQUE AGORA (rodada 3 do Hidro, achados A1/A2): o filtro do clique/Tab/janela das vistas 2D (BimSelecao._semFundoTemp) não pode seguir só a LISTA do
+     BimSelInst — Revelar ocultos acende tudo (e a lista continua cheia: Reexibir tem de poder escolher a peça), o Isolar de pavimento e o painel Visibilidade reescrevem `visible`
+     por conta própria. Devolve um mapa uid→1 só do que SEGUE escondido pelo Isolar (listada + malha `_selOc===1` e `visible===false`; peça sem malha própria, como o tubo do unifilar,
+     sai se está na lista) ou em meio-tom agora (listada + `_ctxNaoSel`; sem malha própria, idem). Custa o tamanho das listas; lista vazia = mapa vazio, nenhuma conta. */
+  S._foraDoCliqueTemp = function (soOcultos) {
+    var SI = window.BimSelInst, fora = {}; if (!SI) return fora;
+    var oc = null, mt = null, rev = false;
+    try { oc = SI.ocultosMapa ? SI.ocultosMapa() : null; mt = SI.meioTomMapa ? SI.meioTomMapa() : null; rev = !!(SI.revelando && SI.revelando()); } catch (eL) { return fora; }
+    if (oc && !rev) Object.keys(oc).forEach(function (u) {
+      var m = S.meshPorUid && S.meshPorUid[u];
+      if (!m) { fora[u] = 1; return; }
+      /* soOcultos (o desenho da planta) roda dentro do focoSem, que acende o fundo da disciplina durante a conta: a peça isolada que também é fundo segue escondida */
+      if (m.userData && m.userData._selOc === 1 && (m.visible === false || (soOcultos && focoFundo(m)))) fora[u] = 1;
+    });
+    if (mt && !soOcultos) Object.keys(mt).forEach(function (u) {
+      var m = S.meshPorUid && S.meshPorUid[u];
+      if (!m || (m.userData && m.userData._ctxNaoSel === true)) fora[u] = 1;
+    });
+    return fora;
+  };
+  /* quem escreve `visible` por conta própria (pavimento isolado, Visibilidade, restaurar) decide a visibilidade INTEIRA da malha: a marca do ocultar temporário cai */
+  function escreverVis(m, v) { m.visible = v; if (m.userData && m.userData._selOc) delete m.userData._selOc; }
   function cadeiaVisivel(o) { for (var n = o; n; n = n.parent) { if (n.visible === false) return false; if (n === modelRoot) break; } return true; }
   /* ⚠ A PAREDE CRUA É PEGÁVEL (23/10/2026). Com a alvenaria assentada (js/alvassentamento3d.js) a malha ORIGINAL da parede fica
      `visible = false` e os blocos (instanciados, sem raycast) tomam o lugar na tela. O raio pulava a peça escondida: clicar numa
@@ -2581,12 +2658,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var bk = { pr: renderer.getPixelRatio(), clip: renderer.clippingPlanes, loc: renderer.localClippingEnabled, g: grid.visible, inst: !!instVista.on, bg: scene.background, sc: renderer.getScissorTest() };
     var out = null, uiV = ocultarUIDaCena();   /* a foto da prancha não leva a cota viva nem rótulo de tela */
     try {
+      if (S._famLodTudo0) S._famLodTudo0();   /* louça no detalhe máximo, como a planta e o corte: a foto usava o nível que a tela estivesse mostrando (logo depois do Isolar saía diferente) — rodada 3 do Hidro, revisão 3 */
       if (o.instalacoes !== false && !bk.inst) setVistaInst(true);
       grid.visible = false; scene.background = new THREE.Color(0xffffff);
       /* 17/11/2026 (o Rogério: "o piso esconde tubos e conexões"; a parede e o piso saíam CINZA OPACOS na foto): os ACABAMENTOS são grupos FORA do modelo — pintura das paredes (p4-pinturas),
          piso (acab-pisos), fases e ambientes 2D — e o semArquitetura só olhava as malhas do modelo. Na foto da prancha eles ficam ocultos (a arquitetura é o contorno desenhado pela folha). */
       if (o.semArquitetura || o.soLinhas) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } }); }
       var mn = o.min, mx = o.max;
+      /* ⚠ O ISOLAR / OCULTAR E O MEIO-TOM SÃO SÓ DA TELA (rodada 3 do Hidro, 02/12/2026, achado A3): a foto da prancha lê as malhas que a tela mostra — com um tubo isolado ela saía só com o
+         tubo (a tinta caía), com o Isolar sistema a arquitetura saía em meio-tom. Aqui o Isolar acende (selOcSuspender) e o meio-tom desliga SÓ durante a foto; tudo volta no finally.
+         Vem ANTES do `o.ocultar` abaixo: o que a pessoa escondeu NA vista da prancha continua fora. */
+      try { var SI0 = window.BimSelInst; bk.temTemp = !!((SI0 && SI0.ocultos && SI0.ocultos().length) || CTX3.on); } catch (_) { bk.temTemp = false; }
+      if (bk.temTemp) {
+        bk.voltaSo = selOcSuspender();
+        if (CTX3.on && !S._selOcMutante) { bk.meioTom = Object.keys(CTX3.uids || {}); S._meioTom3d(null); }   /* _selOcMutante: controle negativo da e2e */
+        try { sincronizarAgregado(); } catch (_) {}
+      }
+      /* o realce da seleção sai só durante a foto (revisão 2, N8); depois do meio-tom, que refaz os materiais */
+      bk.temSel = !!S.selected; bk.voltaSel = selSuspender();
+      if (bk.temSel) { try { sincronizarAgregado(); } catch (_) {} }
       /* PRANCHAS EDITÁVEIS (17/11/2026, etapa 3): o que o usuário escondeu NESTA vista (categoria e disciplina do BimFoco, ou peça pelo uid "mid:expressID") sai só durante a foto e volta no finally */
       if (o.ocultar) {
         var OC = o.ocultar, FM = focoMotor(), ocC = {}, ocD = {}, ocU = {}, nOc = 0;
@@ -2769,12 +2859,16 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       uiV();
       renderer.clippingPlanes = bk.clip; renderer.localClippingEnabled = bk.loc; grid.visible = bk.g; scene.background = bk.bg;
       if (bk.esc) for (var ie0 = bk.esc.length - 1; ie0 >= 0; ie0--) bk.esc[ie0][0].visible = bk.esc[ie0][1];   /* ordem inversa: a malha tocada duas vezes volta ao 1º valor salvo */
+      if (bk.voltaSo) { try { bk.voltaSo(); } catch (_) {} }   /* o Isolar da tela volta a esconder o que escondia (depois do bk.esc: o que a vista da prancha escondeu e o Isolar também fica como estava) */
       if (bk.ocultou) { try { sincronizarAgregado(); } catch (_) {} }
       if (bk.ctr) bk.ctr.forEach(function (t) { try { t[0].remove(t[1]); t[1].geometry.dispose(); } catch (_) {} });
       if (bk.grp) bk.grp.forEach(function (t) { t[0].visible = t[1]; });   /* volta ao valor que tinha (salvo antes de esconder) */
       if (bk.ln) bk.ln.forEach(function (t) { try { t[0].remove(t[1]); } catch (_) {} });   /* as arestas ficam no cache (não descarta a geometria) */
       if (bk.trocas) { for (var it0 = bk.trocas.length - 1; it0 >= 0; it0--) bk.trocas[it0][0].material = bk.trocas[it0][1];   /* ordem inversa: a malha trocada duas vezes volta ao material original */
          try { sincronizarAgregado(); } catch (_) {} Object.keys(bk.matsFoco).forEach(function (k) { try { bk.matsFoco[k].dispose(); } catch (_) {} }); }
+      if (bk.voltaSel) { try { bk.voltaSel(); } catch (_) {} }   /* o realce da seleção volta (os materiais da foto já voltaram) */
+      if (bk.meioTom) { try { S._meioTom3d(bk.meioTom); } catch (_) {} }   /* o meio-tom da tela volta (depois de devolver os materiais da foto) */
+      if (bk.temTemp || bk.temSel) { try { sincronizarAgregado(); } catch (_) {} }
       if (o.instalacoes !== false && !bk.inst) try { setVistaInst(false); } catch (_) {}
       renderer.setPixelRatio(bk.pr); renderer.setSize(tam.x, tam.y, false); renderer.setScissorTest(bk.sc);
       try { renderer.render(scene, camera); } catch (_) {}
@@ -7744,7 +7838,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._ocultarUids = function (uids) {
     var fora = {}, n = 0; (uids || []).forEach(function (u) { fora[u] = 1; });
     if (S.selected && fora[uidDeMalha(S.selected)]) { S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; contornoSelecao(null); }
-    todasMalhas(function (m) { var u = uidDeMalha(m); if (u && fora[u] && m.visible !== false) { m.visible = false; n++; } });
+    /* ISOLAR/OCULTAR TEMPORÁRIO NÃO ENTRA NA FOLHA (02/12/2026, rodada 3 do Hidro): a malha que ESTE ocultar apagou leva `_selOc`; quem desenha a folha, o PDF e o DXF
+       (selOcSuspender, abaixo) acende só essas — a que já estava escondida por outro motivo (4D, removida, categoria, V/G, foco, pavimento) não ganha a marca */
+    todasMalhas(function (m) {
+      var u = uidDeMalha(m); if (!u || !fora[u]) return;
+      if (m.visible !== false) { m.visible = false; n++; if (m.userData) m.userData._selOc = 1; }
+      else if (m.userData && (m.userData._focoOc || m.userData._p10oculta)) m.userData._selOc = 1;   /* já escondida pelo FOCO (fundo, disciplina, categoria): o Isolar também a esconde — sair do foco não a acende (rodada 3, A7) */
+    });
     pav.manual = true;   /* remover/carregar modelo e "Restaurar tudo" restauram */
     return n;
   };
@@ -12005,7 +12105,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         var loI = planta ? (+def.yCorte - topoI) : 0, hiI = far - 0.5 + (planta ? 0.8 : 0);
         instVet.faixa = planta ? [Math.round((+def.yCorte - hiI) * 1000) / 1000, Math.round(topoI * 1000) / 1000] : [0, Math.round(hiI * 1000) / 1000];
         var fI = function (p) { return sFn(p[0], p[1], p[2]); };
+        /* ISOLAR/OCULTAR na TELA (rodada 3 do Hidro, planta 2D): o desenho vetorial sai da REDE, que ignora o BimSelInst; sem isto o Isolar sistema deixava os tubos dos outros sistemas na planta. Folha/PDF (semTemporario) e o Revelar ocultos continuam com tudo. */
+        var ocTela = null; try { var SIv = window.BimSelInst, MVv = window.BimModeloVista; if (SIv && SIv.ocultosMapa && !(SIv.revelando && SIv.revelando()) && !(MVv && MVv._semTemp > 0) && Object.keys(SIv.ocultosMapa()).length) ocTela = S._foraDoCliqueTemp(true); /* o que SEGUE escondido, não a lista: Isolar tipo/pavimento do painel depois do Isolar mostra de novo (revisão 2, N2) */ } catch (eOt) { ocTela = null; }
+        if (ocTela && !Object.keys(ocTela).length) ocTela = null;
         segsI.forEach(function (q) {
+          if (ocTela && ocTela['edit:' + q.id]) return;
           if (p6Oc && (p6Oc({ tipo: q.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: q.id }) || ocultoSis(q.sistema))) return;   /* V/G da vista vale para o vetor também */
           var rc = NVi.recortar(q.a, q.b, fI, loI, hiI); if (!rc) return;
           var x1 = telaX(rc[0][0], rc[0][1], rc[0][2]), y1 = telaY(rc[0][0], rc[0][1], rc[0][2]), x2 = telaX(rc[1][0], rc[1][1], rc[1][2]), y2 = telaY(rc[1][0], rc[1][1], rc[1][2]);
@@ -12016,6 +12120,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* os polígonos preenchidos (tubo, conexão, caixa, prumada): dentro da faixa pelo CENTRO; o preenchimento sólido
            na cor da apresentação e o contorno preto fino (pena 2) */
         polysI.forEach(function (pg) {
+          if (ocTela && ocTela['edit:' + pg.id]) return;
           if (p6Oc && (p6Oc({ tipo: pg.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: pg.id }) || ocultoSis(pg.sistema))) return;
           var cxp = [0, 0, 0]; pg.pts.forEach(function (q) { cxp[0] += q[0] / pg.pts.length; cxp[1] += q[1] / pg.pts.length; cxp[2] += q[2] / pg.pts.length; });
           var fc = fI(cxp); if (fc < loI - 1e-6 || fc > hiI + 1e-6) return;
@@ -12368,7 +12473,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (window.BimSelInst && BimSelInst._limparOcultos) BimSelInst._limparOcultos();   /* o ocultar/isolar do clique direito também acaba aqui */
     if (CTX3.on) S._meioTom3d(null);   /* e o meio-tom do isolar com contexto */
     if (S._limparRaioX) S._limparRaioX(); // ↺ também tira o raio-X (materiais fantasma → originais)
-    todasMalhas(function (m) { m.visible = !ehFuturo4d(m) && !ehRemovidoEd(m); }); // restaurar NÃO ressuscita futuros do 4D nem removidos da edição
+    todasMalhas(function (m) { escreverVis(m, !ehFuturo4d(m) && !ehRemovidoEd(m)); }); // restaurar NÃO ressuscita futuros do 4D nem removidos da edição
     pavRender();
   }
   S._restaurarVis = restaurarVisibilidade;
@@ -12376,7 +12481,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var lst = pavLista(), alvo = null;
     for (var i = 0; i < lst.length; i++) if (lst[i].nome === nome) { alvo = lst[i]; break; }
     if (!alvo) return false;
-    todasMalhas(function (m) { m.visible = !!alvo.uids[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m); });
+    todasMalhas(function (m) { escreverVis(m, !!alvo.uids[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m)); });
     pav.isolado = alvo.nome; pav.manual = false; pavRender();
     if (visiveisEfetivos() === 0) S._hint('🏢 "' + alvo.nome + '" isolado, mas nada visível — o pavimento pertence a um modelo desligado (religue no painel Modelos) ou não tem geometria/está no futuro do 4D. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Todos restaura.');
     else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('niveis', 15) : '') + ' Pavimento "' + alvo.nome + '" isolado. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Todos (painel 🏢) restaura.');
@@ -12442,7 +12547,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function selInfo() { return (S.selected && S.selected.userData && S.selected.userData.expressID != null) ? { mid: S.selected.userData.mid, eid: S.selected.userData.expressID, tipo: S.selected.userData.tipo } : null; }
   function isolarSelecao() {
     var si = selInfo(); if (!si) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olho', 15) : '') + ' Dê dois cliques num elemento do modelo primeiro.'); return; }
-    todasMalhas(function (m) { m.visible = (m.userData.mid === si.mid && m.userData.expressID === si.eid) && !ehFuturo4d(m) && !ehRemovidoEd(m); });
+    todasMalhas(function (m) { escreverVis(m, (m.userData.mid === si.mid && m.userData.expressID === si.eid) && !ehFuturo4d(m) && !ehRemovidoEd(m)); });
     pav.isolado = null; pav.manual = true; pavRender(); // isolamento manual substitui o de pavimento (e é restaurável)
     if (visiveisEfetivos() === 0) S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('alvo', 15) : '') + ' Isolado, mas nada visível — o modelo desse elemento está desligado no painel Modelos. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta o modelo.');
     else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('alvo', 15) : '') + ' Elemento isolado. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo (painel 👁) volta o modelo.');
@@ -12452,14 +12557,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var si = selInfo(); if (!si) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olho', 15) : '') + ' Dê dois cliques num elemento do modelo primeiro.'); return; }
     // devolve o material e desseleciona ANTES de esconder — senão o selMat fica preso no mesh oculto
     if (S.selected) { S.selected.material = S.prevMat; S.selected = null; S.prevMat = null; contornoSelecao(null); if (opts.onPick) { try { opts.onPick(null); } catch (_) {} } } // contornoSelecao(null): senão o contorno verde fica flutuando sobre o vazio (gate v1.1.89)
-    todasMalhas(function (m) { if (m.userData.mid === si.mid && m.userData.expressID === si.eid) m.visible = false; });
+    todasMalhas(function (m) { if (m.userData.mid === si.mid && m.userData.expressID === si.eid) escreverVis(m, false); });
     pav.manual = true; // remover/carregar modelo restaura (nada fica escondido "pra sempre" sem marcador)
     S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olhoFechado', 15) : '') + ' Elemento oculto. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo (painel 👁) traz de volta.');
   }
   S._ocultarSelecao = ocultarSelecao;
   function isolarTipo() {
     var si = selInfo(); if (!si) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('olho', 15) : '') + ' Dê dois cliques num elemento do modelo primeiro.'); return; }
-    todasMalhas(function (m) { m.visible = (m.userData.tipo === si.tipo) && !ehFuturo4d(m) && !ehRemovidoEd(m); });
+    todasMalhas(function (m) { escreverVis(m, (m.userData.tipo === si.tipo) && !ehFuturo4d(m) && !ehRemovidoEd(m)); });
     pav.isolado = null; pav.manual = true; pavRender();
     if (visiveisEfetivos() === 0) S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('quebracabeca', 15) : '') + ' Só "' + rotuloDisciplina(si.tipo) + '", mas nada visível — o modelo está desligado no painel Modelos. ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta.');
     else S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('quebracabeca', 15) : '') + ' Mostrando só "' + rotuloDisciplina(si.tipo) + '". ' + (typeof Icones !== 'undefined' ? Icones.get('voltar', 15) : '') + ' Restaurar tudo volta o modelo.');
@@ -15195,6 +15300,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* OrçaPRO Modela: a 1ª peça modelada começa o teste de 7 dias (js/modela.js; não faz nada se já começou ou se há direito) */
     try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
     try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}   // eletrica-v2 (revisão A3): aparelho movido leva o ponto, no mesmo lote
+    /* PAVIMENTO DA PEÇA (rodada 3 do Hidro, 02/12/2026): tubo, peça e louça de instalação NOVOS criados com uma PLANTA ativa gravam o nivelId dela — este é o ponto único de entrada das
+       ops novas (as ferramentas, os lotes e BIM.editarLote passam por aqui; o replay do projeto salvo NÃO). Nunca sobrescreve um nivelId já gravado; no 3D/corte não grava. */
+    try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}
     edit.ops.push(o); edit.redo = [];
     /* PARTIR O TUBO NAS CONEXÕES (15/11/2026, js/biminstpartir.js): trecho ou família posta/ligada no MEIO de um tubo parte o tubo ali; a op e a
        divisão ficam em UM lote (Ctrl+Z desfaz junto). Parâmetro do modelo "Partir o tubo nas conexões" (padrão ligado); falha nunca impede a op. */
@@ -18328,7 +18436,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     todasMalhas(function (m) {
       if (m.userData.expressID == null) return;
       var vis = !!alvo[m.userData.mid + ':' + m.userData.expressID] && !ehFuturo4d(m) && !ehRemovidoEd(m);
-      m.visible = vis; if (vis) n++;
+      escreverVis(m, vis); if (vis) n++;
     });
     pav.isolado = null; pav.manual = true; pavRender();
     return n;
@@ -19712,11 +19820,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       u._focoSemCont = !!(r && r.destaque === 'eletrica' && r.cat === 'eletrodutos');   /* eletroduto é fino: o contorno escuro tamparia o âmbar */
       /* 3 = escondida SÓ pelo foco (OCULTA_EM: a elétrica no Hidrossanitário) e que estava à vista — acende no focoSem; a que já estava escondida por
          outro motivo (4D, removida, ocultar elemento) fica 1, como sempre; a que o próprio foco já tinha apagado (fundo, painel) passa a 3 */
-      if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc) && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
-      else if (r && r.fundo && (m.visible !== false || u._focoOc === 2) && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
+      if (r && r.oculto) { u._focoOc = (r.ocultoFoco && (m.visible !== false || u._focoOc || u._selOc === 1) && !u._p10oculta && !ehFuturo4d(m) && !ehRemovidoEd(m)) ? 3 : 1; if (m.visible !== false) m.visible = false; lista.push(m); }
+      else if (r && r.fundo && (m.visible !== false || u._focoOc === 2 || u._selOc === 1) && !u._p10oculta /* escondida também pela FASE/opção: não vira fundo, senão o focoSuspender a acende na folha (rodada 3, B2) */ && !ehFuturo4d(m) && !ehRemovidoEd(m) && m.geometry && m.geometry.attributes && m.geometry.attributes.position) {
         u._focoOc = 2; m.visible = false; lista.push(m); fant.push(m);   /* vai para a malha única de fundo */
       }
-      else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m)) m.visible = true; }
+      else if (u._focoOc) { delete u._focoOc; if (!ehFuturo4d(m) && !ehRemovidoEd(m) && u._selOc !== 1) m.visible = true; }   /* sair do foco NÃO acende o que o Isolar ainda esconde (rodada 3, A7) */
     });
     FOCO.esc = lista;
     try { estContMat().opacity = (FOCO.on && est.esmaecer) ? 0.3 : 0.55; } catch (_) {}   /* em foco o contorno afina: a cor do tubo é o destaque, não a linha escura */
@@ -21449,6 +21557,12 @@ window.BIM = {
   uidsNaVista3d: function () { return (S && S._uidsNaVista3d) ? S._uidsNaVista3d() : []; },
   pisoIfcEm: function (x, z, yTopo) { return (S && S.alive && S._pisoIfcEm) ? S._pisoIfcEm(x, z, yTopo) : null; },   /* NÍVEL AUTOMÁTICO (js/hidnivel.js) */
   ocultarUids: function (uids) { return (S && S._ocultarUids) ? S._ocultarUids(uids || []) : 0; },
+  /* o ocultar/isolar temporário NÃO entra na folha, no PDF nem no DXF (js/bimmodelovista.js semTemporario chama): acende as peças que só ele escondeu e devolve a função que as esconde de novo */
+  semTemporario3d: function (fn) { return (S && S._semTemporario3d) ? S._semTemporario3d(fn) : fn(); },
+  foraDoCliqueTemp: function () { return (S && S._foraDoCliqueTemp) ? S._foraDoCliqueTemp() : {}; },   /* o filtro do clique/Tab/janela do Isolar (js/bimselecao.js _semFundoTemp) */
+  selOcSuspender: function () { return (S && S._selOcSuspender) ? S._selOcSuspender() : function () {}; },
+  _selFotoMutante: function (v) { if (S) S._selFotoMutante = !!v; return !!(S && S._selFotoMutante); },   /* CONTROLE NEGATIVO da e2e (tools/e2e-hid-isolar-folha.js) */
+  _selOcMutante: function (v) { if (S) S._selOcMutante = !!v; return !!(S && S._selOcMutante); },   /* CONTROLE NEGATIVO da e2e (tools/e2e-hid-isolar-folha.js) */
   /* ISOLAR COM CONTEXTO (js/bimselinst.js): as peças em meio-tom no 3D (lista vazia desliga) e a aparência de uma peça (teste) */
   meioTom3d: function (uids) { return (S && S._meioTom3d) ? S._meioTom3d(uids || []) : 0; },
   meioTomAmostra: function (uid) { return (S && S._meioTomAmostra) ? S._meioTomAmostra(uid) : null; },

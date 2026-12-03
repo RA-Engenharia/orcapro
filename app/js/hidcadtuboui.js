@@ -215,6 +215,8 @@
       try { pr.o.ops = global.BIM && global.BIM.editarOps ? global.BIM.editarOps() : []; } catch (eO) {}   /* o histórico: o id de um tubo apagado não volta */
       pr.o.avaliarFam = c.avaliarFam;   /* as louças: o tubo novo não liga em cima de um ponto de aparelho */
       var r = HT.criar(c.estado, pr.segs, pr.o); U.ultimo = r;
+      /* PAVIMENTO DA PEÇA (rodada 3, A5/A6): vale o pavimento ESCOLHIDO no diálogo, não o da planta aberta — e só se a cota do tubo cai na faixa dele (senão, nada) */
+      try { var HPv = dep("HidPavimentos"), Ln = global.BimEdit && global.BimEdit.niveisAtuais ? global.BimEdit.niveisAtuais() : []; if (HPv && HPv.carimbar && r && r.ok && pr.nv) arr(r.ops).forEach(function (op) { HPv.carimbar(op, pr.nv.id, c.estado, Ln); }); } catch (eNv) { /* sem a marca: a peça fica como sempre */ }
       r.avisos = arr(r.avisos).slice();
       arr(r.naoVirou).slice(0, 6).forEach(function (n) { r.avisos.push("Não virou tubo" + (n.a ? " (em " + brs(n.a.x, 2) + "; " + brs(n.a.y, 2) + ")" : "") + ": " + n.texto + "."); });   // hid:ok mostra até 6 linhas
       if (arr(r.naoVirou).length > 6) r.avisos.push("… e mais " + (r.naoVirou.length - 6) + " linha(s) que não viraram tubo.");   // hid:ok

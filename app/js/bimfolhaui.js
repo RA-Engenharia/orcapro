@@ -365,7 +365,7 @@
       var M6t = b2._p6 ? b2._p6() : null, temp = !!(M6t && M6t.temporarioAtivo && M6t.temporarioAtivo());   /* R2-6: com Isolar/Ocultar/Revelar ligado a vista da tela está classificada com o meio-tom (|ctx): a folha extrai de novo, SEM o estado temporário */
       /* CONSTRUIR E DEMOLIR: a cópia na convenção é cortada de novo, com todas as fases na cena e sem o filtro de fase da vista (o desenho da tela não serve) */
       var extConv = function () { if (!M6t) return b2._extrair(d); M6t._convForcada = true; try { return M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d); } finally { M6t._convForcada = false; } };
-      var c = b2._cache[vistaId], bruto = tagCV ? extConv() : (c && c.dados && !refazer && !temp && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
+      var c = b2._cache[vistaId], bruto = tagCV ? extConv() : (c && c.dados && !refazer && !temp && !c.dados._temp && !c.sujo && !c._pend && !(b2._desenhandoDe && b2._desenhandoDe(c.dados))) ? c.dados : (temp && M6t.semTemporario ? M6t.semTemporario(function () { return b2._extrair(d); }) : b2._extrair(d));   /* C3: a vista da tela ainda desenhando no Worker não vai à folha (extrai completa, síncrona) */
       if (!bruto || !bruto.ok) return null;
       var an = b2._anotar(d, bruto, true); an.linhasIfc = bruto.linhasIfc || [];   /* true: folha — a elétrica só sai da folha Hidráulica com a disciplina ESCOLHIDA (OCULTA_EM, js/bimfoco.js) */
       /* a folha só vale a disciplina ESCOLHIDA da vista: o traço de instalação em meio-tom que a tela marcou por seguir a fita sai (Coordenação/fita = folha de sempre) */
@@ -444,19 +444,26 @@
       if (!BIM || !BIM.desenharQuadroEm) return Promise.reject(new Error("O visualizador 3D ainda não abriu: abra o modelo da obra."));
       var px = Math.max(64, Math.round(wMm / 25.4 * this.DPI_3D)), py = Math.round(px * hMm / wMm), lado = this.LADO_MAX_3D;
       if (Math.max(px, py) > lado) { var r = lado / Math.max(px, py); px = Math.round(px * r); py = Math.round(py * r); }
-      var g = this.G(), v = null, antes = null, nome = "Vista 3D";
+      var g = this.G(), v = null, antes = null, nome = "Vista 3D", SI = global.BimSelInst, temp = null;
+      /* ⚠ o estado de antes é lido SEM o Isolar (revisão 2, N1): guardado com ele, a volta o reaplicava como "oculto do painel", sem a marca, e a folha seguinte saía isolada */
+      var voltaSo = null; try { voltaSo = BIM.selOcSuspender ? BIM.selOcSuspender() : null; } catch (eS) { voltaSo = null; }
       try { antes = BIM.estadoVista ? BIM.estadoVista() : null; } catch (e0) {}
+      if (voltaSo) { try { voltaSo(); } catch (eV) {} }
+      /* ISOLAR/OCULTAR/MEIO-TOM SÃO SÓ DA TELA (rodada 3 do Hidro, M1): aplicar a vista e voltar à de antes zera o Isolar da pessoa — guarda e devolve no fim */
+      try { temp = SI && SI.estadoTemp ? SI.estadoTemp() : null; } catch (eT) { temp = null; }
+      var devolve = function () { try { if (temp && SI.restaurarTemp) SI.restaurarTemp(temp); } catch (eD) {} };
       if (raw !== "atual") { v = g && g._bimVistaDe ? g._bimVistaDe(raw) : null; if (!v) return Promise.reject(new Error("A vista 3D salva não existe mais.")); nome = v.nome; }
       var espera = function (ms) { return new Promise(function (res) { setTimeout(res, ms); }); };
       var p = Promise.resolve();
       if (v) p = p.then(function () { try { BIM.aplicarVista(v); } catch (e1) { throw new Error("Não consegui aplicar a vista 3D."); } return espera(450); });
       /* ENQUADRAR: o modelo ocupa o quadro (zoom to fit, na direção da câmera da vista); SEM a grade do chão, fundo branco */
       return p.then(function () {
-        var cv = BIM.desenharQuadroEm("#ffffff", px, py, { semGrade: true, ajustar: true });
+        /* a vista 3D "atual" sai SEM o Isolar e o meio-tom da tela (a vista salva já veio limpa da aplicação) */
+        var cv = BIM.semTemporario3d ? BIM.semTemporario3d(function () { return BIM.desenharQuadroEm("#ffffff", px, py, { semGrade: true, ajustar: true }); }) : BIM.desenharQuadroEm("#ffffff", px, py, { semGrade: true, ajustar: true });
         if (!cv || !cv.width) throw new Error("O 3D não devolveu a imagem (modelo aberto?).");
         var uri = cv.toDataURL("image/png");
         return { uri: uri, pxW: cv.width, pxH: cv.height, wMm: wMm, hMm: hMm, nome: nome, dpi: Math.round(cv.width / (wMm / 25.4)) };
-      }).then(function (r) { self._restaurar3d(antes); return r; }, function (e) { self._restaurar3d(antes); throw e; });
+      }).then(function (r) { self._restaurar3d(antes); devolve(); return r; }, function (e) { self._restaurar3d(antes); devolve(); throw e; });
     },
     _restaurar3d: function (antes) {
       if (!antes || !global.BimVista || !global.BIM) return;

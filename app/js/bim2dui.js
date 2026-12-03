@@ -812,6 +812,8 @@
       c.camadaPend = false;
       if (recalcular || !c.dados) {
         var r = this._extrairTela(d);
+        /* A4 (rodada 3 do Hidro): o desenho da TELA extraído com o Isolar/meio-tom/Revelar ligado leva a marca — a folha nunca o reaproveita (js/bimfolhaui.js desenho) */
+        if (r && r.ok) { try { var M6x = this._p6 ? this._p6() : null; r._temp = !!(M6x && M6x.temporarioAtivo && M6x.temporarioAtivo()); } catch (eTm) { r._temp = false; } }
         if (!r || !r.ok) { c.el.innerHTML = '<div class="d2-vazio">' + ((r && r.erro) || "Não consegui gerar o desenho.") + "</div>"; c.dados = null; c._pend = null; return false; }
         /* ⚠ C3 (16/11/2026) UM REDESENHO POR EDIÇÃO: a vista já tem desenho completo e a nova só espera a sombra do Worker
            (na edição ~0,7 s): a tela fica com o desenho de antes e o novo entra UMA vez quando a sombra chegar (aoPronto).
