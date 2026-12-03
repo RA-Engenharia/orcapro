@@ -20,7 +20,10 @@
  *    laminaMm?:mm, folga?:m — CALHA EMBUTIDA: fica FORA da aresta do telhado, atrás da platibanda
  *    (a calha de BEIRAL é a op `borda` calha do js/bimtelhado.js; as duas entram na lista de calhas)}
  *   {op:"condutor", id, calha:id da calha embutida OU da borda calha, pos?:0..1 ao longo da calha (0,5), dn?:mm,
- *    trecho?:id do trecho "pluvial" do js/biminst.js que É o tubo desta descida (T2: o hidro desenha e quantifica o tubo)}
+ *    trecho?:id do trecho "pluvial" do js/biminst.js que É o tubo desta descida (T2: o hidro desenha e quantifica o tubo),
+ *    manual?:true (posição escolhida pela pessoa: o "Rufos, calhas e descidas" não tira do lugar), desvio?:{x,z} (o ponto em planta onde o tubo
+ *    DESCE, escolhido pela pessoa: fora da linha da calha, um trecho deitado liga o bocal ao tubo — js/bimdescida.js), direto?:true (a pessoa escolheu
+ *    descer direto do bocal)}
  *   {op:"rufo", id, telhado, material?:"galv24"|"galv26"|"aluminio", corteRufo?:m, corteContra?:m, folga?:m — T2: rufo e
  *    contrarrufo em TODO encontro do contorno com parede mais alta que a telha, achado pela geometria a cada replay}
  *   T2 — gerarPluvial(ops, cfg): o LOTE "tel-calha-lote" que gera e dimensiona pela NBR 10844 (calha de beiral, seção da calha,
@@ -509,6 +512,7 @@
     }
     return null;
   }
+  var DESVIO_MIN = 0.15, TOCO_DESVIO = 0.15, DECL_DESVIO_PCT = 1;   /* toco sob o bocal (o joelho) e caimento do desvio: ADOTADOS (mínimo da norma do condutor horizontal: 0,5 %) */
   function calcularCondutor(f, calhas, nivelBase) {
     var c = clone(f), avisos = [];
     c.tipo = "condutor"; c.ifc = "IFCPIPESEGMENT"; c.ifcPre = "RAINWATER"; c.ok = false;
@@ -520,7 +524,18 @@
     var q = pontoNaCalha(cal, c.posEf);
     if (!q) { avisos.push("A calha não tem comprimento."); c.avisos = avisos; return c; }
     c.x = q.x; c.z = q.z; c.yTopo = r6(q.y); c.yBase = r6(nivelBase);
+    /* POSICIONAR DESCIDA (03/12/2026): o tubo desce onde a pessoa escolheu. Do bocal, um toco vertical, o trecho deitado (caimento DECL_DESVIO_PCT) e o vertical no ponto */
+    if (f.desvio && fin(f.desvio.x) && fin(f.desvio.z)) {
+      var dv = Math.sqrt(Math.pow(f.desvio.x - q.x, 2) + Math.pow(f.desvio.z - q.z, 2));
+      if (dv > DESVIO_MIN) {
+        var yJ = r6(q.y - TOCO_DESVIO), yV = r6(yJ - dv * DECL_DESVIO_PCT / 100);
+        c.desvioCalc = { bocal: { x: q.x, y: r6(q.y), z: q.z }, p1: { x: q.x, y: yJ, z: q.z }, p2: { x: r6(f.desvio.x), y: yV, z: r6(f.desvio.z) }, comprimento: r4(dv), declPct: DECL_DESVIO_PCT, toco: TOCO_DESVIO };
+        c.x = c.desvioCalc.p2.x; c.z = c.desvioCalc.p2.z; c.yTopo = yV;
+        if (dv > 1) avisos.push("O desvio da descida tem " + virg(dv) + " m: acima de 1 m é condutor horizontal (NBR 10844) — prever inspeção e conferir o DN no Dimensionar.");
+      }
+    }
     c.alturaM = r4(Math.max(0, c.yTopo - c.yBase));
+    if (c.desvioCalc) c.comprimentoTubo = r4(c.alturaM + c.desvioCalc.comprimento + c.desvioCalc.toco);   /* só com desvio: o condutor de sempre fica igual */
     c.distanciaDoInicio = q.dist; c.comprimentoCalha = q.total;
     c.distanciaDaPonta = r4(Math.min(q.dist, q.total - q.dist));
     c.telhado = cal.telhado;
@@ -808,6 +823,18 @@
         texto: "Pela NBR 10844 a vazão de projeto da calha é " + virg(h.vazaoProjeto_l_min, 0) + " L/min e a seção atual leva só " + virg(h.capacidade_l_min, 0) + " L/min (intensidade " + virg(h.intensidade_mm_h != null ? h.intensidade_mm_h : r.intensidade.valor_mm_h, 0) + " mm/h" + (h.periodoRetorno_anos ? ", T = " + h.periodoRetorno_anos + " anos: calha embutida" : "") + "): a calha transborda.",
         solucoes: sols, pecas: [h.id] });
     });
+    /* POSICIONAR DESCIDA (03/12/2026): o tubo solto no meio de um ambiente — com a saída (encostar na parede) */
+    var BD = dep("BimDescida", "./bimdescida.js");
+    if (BD) BD.noMeioDoAmbiente(estado).forEach(function (x) {
+      var s = BD.paraParede(estado, x.id, cfg && cfg.ops, cfg);
+      P.push({ tipo: "descida-no-ambiente", gravidade: "aviso", titulo: "Descida " + x.id + " no meio do ambiente " + x.ambiente, texto: "O tubo de queda da calha desce solto dentro de " + x.ambiente + ", longe da parede. Use \"Posicionar descida\" e clique onde ele deve descer.",
+        solucoes: s && s.ok ? [{ id: "parede", texto: "Levar a descida para a parede mais perto", muda: s.texto, ops: s.ops }] : [], pecas: [x.id] });
+    });
+    if (BD) BD.bocalLonge(estado).forEach(function (x) {
+      var s = arr(cfg && cfg.ops).length ? BD.reposicionar(cfg.ops, x.id, x.ponto, cfg) : null;
+      P.push({ tipo: "descida-bocal-longe", gravidade: "aviso", titulo: "Descida " + x.id + ": a ligação até o tubo está " + virg(x.sobra) + " m mais comprida que o preciso", texto: "O telhado (ou a calha) mudou depois que a descida foi posicionada: o bocal ficou longe do tubo.",
+        solucoes: s && s.ok && !s.rua ? [{ id: "bocal", texto: "Trazer o bocal para o ponto da calha mais perto do tubo", muda: s.texto, ops: s.ops }] : [], pecas: [x.id] });
+    });
     /* CONJUNTO (telhado paramétrico): o que NÃO foi verificado (vento, vão e espaçamento reais, nenhum Ue) e o que fica FORA do total do orçamento saem do pacote a cada replay */
     var PPc = global.BimTelhadoParam;
     arr(estado && estado.telhados).forEach(function (t) {
@@ -909,8 +936,8 @@
     });
     arr(estado && estado.condutores).forEach(function (c) {
       if (!c || !c.ok) return;
-      if (c.noHidro) { itens.push(item("Calha e descidas", "Condutor vertical (descida) PVC série R DN " + c.dnEf + " — no sistema pluvial do hidro", "m", c.alturaM, null, "o tubo é o trecho " + c.trecho + " do sistema pluvial (quantitativo do hidrossanitário): aqui só conferência, não somar", { condutor: c.id, somar: false, orcarAParte: false })); return; }
-      itens.push(item("Calha e descidas", "Condutor vertical (descida) de PVC série R, DN " + (c.dnEf != null ? c.dnEf : "a dimensionar"), "m", c.alturaM, null,
+      if (c.noHidro) { itens.push(item("Calha e descidas", "Condutor vertical (descida) PVC série R DN " + c.dnEf + " — no sistema pluvial do hidro", "m", num(c.comprimentoTubo, c.alturaM), null, "o tubo é o trecho " + c.trecho + " do sistema pluvial (quantitativo do hidrossanitário): aqui só conferência, não somar", { condutor: c.id, somar: false, orcarAParte: false })); return; }
+      itens.push(item("Calha e descidas", "Condutor vertical (descida) de PVC série R, DN " + (c.dnEf != null ? c.dnEf : "a dimensionar"), "m", num(c.comprimentoTubo, c.alturaM), null,
                       c.dnEf != null ? "ver a composição pluvial do cálculo hidrossanitário (tubo|pvc_serie_r|pluvial:prumada|" + c.dnEf + ")" : "DN pendente do cálculo pluvial", { condutor: c.id }));
     });
     var Es = dep("BimTelhadoEstrut", "./bimtelhadoestrut.js"); if (Es && Es.quantitativo) { var qe = Es.quantitativo(estado, opc); qe.itens.forEach(function (x) { itens.push(x); }); qe.avisos.forEach(function (x) { avisos.push(x); }); }
@@ -1430,6 +1457,23 @@
       var ini = i === 0 ? 0 : (P[i - 1] + s) / 2, fim2 = i === P.length - 1 ? L : (s + P[i + 1]) / 2; return (fim2 - ini) / L;
     });
   }
+  /* POSICIONAR DESCIDA: o MENOR DN do condutor horizontal que leva q (L/min) no caimento do desvio — tabela da NBR 10844 (n do PVC); null = fora da tabela */
+  function dnDoDesvio(q) {
+    var NR = NRm(); if (!NR) return null;
+    var nm = NR.consulta("ap.manning.n", { material: "pvc_serie_r" }, "n"), n0 = nm.ok ? num(nm.valor, null) : null;
+    if (n0 == null) { nm = NR.consulta("ap.manning.n", { material: "pvc" }, "n"); n0 = nm.ok ? num(nm.valor, null) : null; }
+    if (n0 == null) return null;
+    var l = arr(NR.linhas("ap.condutor_horizontal.capacidade", { n: n0 })), ds = l.map(function (x) { return num(x.declividade_pct, null); }).filter(function (d) { return d != null && d <= DECL_DESVIO_PCT + 1e-9; });
+    if (!ds.length) return null;
+    var d0 = Math.max.apply(null, ds), lin = l.filter(function (x) { return num(x.declividade_pct, null) === d0 && num(x.vazao_l_min, -1) >= q - 1e-9; }).sort(function (a, b) { return a.dn - b.dn; })[0];
+    return lin ? num(lin.dn, null) : null;
+  }
+  /* os trechos do hidro de uma descida: o vertical (id = tid) ou, com desvio, o toco sob o bocal (tid, onde a água entra), o deitado (tid-dv) e o vertical (tid-v) */
+  function trechosDaDescida(c, tid) {
+    function t(id, a, b) { return { op: "trecho", id: id, sistema: "pluvial", material: "pvc_serie_r", dn: c.dnEf || PADRAO.dn, p1: { x: a.x, y: r4(a.y), z: a.z }, p2: { x: b.x, y: r4(b.y), z: b.z } }; }
+    var topo = { x: c.x, y: c.yTopo, z: c.z }, pe = { x: c.x, y: c.yBase, z: c.z }, d = c.desvioCalc;
+    return d ? [t(tid, d.bocal, d.p1), t(tid + "-dv", d.p1, d.p2), t(tid + "-v", topo, pe)] : [t(tid, topo, pe)];
+  }
   function distQuinaTrecho(c, s) { var m = null; c.quinas.forEach(function (q) { var d = Math.abs(s - q); if (c.fechada) d = Math.min(d, c.L - d); if (m == null || d < m) m = d; }); return m; }
   /* VERIFICAÇÃO com as descidas que existem, pela regra do gerador: a área de influência de cada descida (geometria da água) e a curva só
      quando há QUINA a ≤ 4 m dela (a ponta fechada da calha não é mudança de direção). → { condutorId: { areaInfluencia_m2, curva?, distanciaCurva_m? } }
@@ -1594,8 +1638,9 @@
       /* REVISÃO 20/10/2026: a descida lançada À MÃO (id sem o prefixo tel-calha-) é trabalho do usuário — antes ia embora por
          "apagar" a cada rodada. Agora fica onde está, entra na conta como posição fixa (só o DN é o do cálculo) e o motor só
          acrescenta descida se a calha não passar com elas. */
-      var manuais = arr(st0.condutores).filter(function (m) { return m && m.ok && String(m.calha) === String(cal.id) && String(m.id).indexOf(PREFIXO) !== 0; }), usadas = {};
-      if (manuais.length) avisos.push("Calha " + cal.id + ": " + manuais.length + " descida(s) lançada(s) à mão (" + manuais.map(function (m) { return m.id; }).join(", ") + ") ficaram onde estão e entraram na conta (o DN é o do cálculo); para o arranjo automático, apague-as e rode de novo.");
+      var manuais = arr(st0.condutores).filter(function (m) { return m && m.ok && String(m.calha) === String(cal.id) && (m.manual || String(m.id).indexOf(PREFIXO) !== 0); }), usadas = {}, idManual = {}, desvMan = {};
+      manuais.forEach(function (m) { idManual[m.id] = 1; desvMan[m.id] = m.desvioCalc || null; });
+      if (manuais.length) avisos.push("Calha " + cal.id + ": " + manuais.length + " descida(s) lançada(s) ou posicionada(s) à mão (" + manuais.map(function (m) { return m.id; }).join(", ") + ") ficaram onde estão e entraram na conta (o DN é o do cálculo); para o arranjo automático, use \"Voltar ao automático\" nas propriedades da descida (ou apague-a) e rode de novo.");
       cad.forEach(function (c) {
         c.areas = []; c.A = 0; c.amostras = []; c.fixos = [];
         manuais.forEach(function (m) {
@@ -1615,6 +1660,8 @@
       var Lc = Lcond[String(cal.id)];
       function dnPara(qLmin, H) { return Lc == null ? null : dnPeloAbaco(qLmin, H, Lc, { saida: saidaCalha, dnsMat: dnsMat, diMin: diMin.ok ? num(diMin.valor, null) : null }); }
       if (Lc == null) avisos.push("Calha " + cal.id + ": sem o comprimento do condutor (L) para o ábaco.");
+      /* POSICIONAR DESCIDA: com desvio deitado o tubo é condutor horizontal — o DN é o maior entre o do ábaco e o da tabela da norma para o caimento do desvio */
+      function comDesvio(dv, q) { if (!dv) return dv; var h = dnDoDesvio(q); if (h == null) return null; if (h <= dv.dn) return dv; var o2 = clone(dv); o2.dn = h; o2.dnDesvio = h; return o2; }
       function maisUma(c) {
         var P = c.pos.slice(), gi = -1, gv = -1;
         for (var j = 0; j < P.length; j++) { var nx = j + 1 < P.length ? P[j + 1] : (c.fechada ? P[0] + c.L : null); if (nx == null) continue; if (nx - P[j] > gv) { gv = nx - P[j]; gi = j; } }
@@ -1633,7 +1680,7 @@
             var bMm = SECOES_CANDIDATAS[c2][0], aMm = SECOES_CANDIDATAS[c2][1], ia = 0;
             /* o condutor pelo ábaco com a lâmina DESTA seção: abaixo da 1ª curva de H o ábaco não informa → seção seguinte */
             if (aMm / 2 < Hmin) continue;
-            var dnsC = cad.map(function (c) { return c.sds.map(function (o) { return dnPara(o.q, aMm / 2); }); });
+            var dnsC = cad.map(function (c) { return c.sds.map(function (o) { var dv0 = dnPara(o.q, aMm / 2), fx0 = c.fixos.filter(function (f) { return Math.abs(f.s - o.s) < 1e-6; })[0]; return fx0 && desvMan[fx0.id] ? comDesvio(dv0, o.q) : dv0; }); });
             if (dnsC.some(function (l) { return l.some(function (x) { return !x; }); })) { dnRuim = dnsC; continue; }
             dnRuim = null;
             var ent = { situacao: "cobertura", intensidade_mm_h: Ic.valor_mm_h, fonteIntensidade: Ic.texto, areas: [], calhas: [] };
@@ -1676,13 +1723,13 @@
           var fx = c.fixos.filter(function (f) { return !f.usado && Math.abs(f.s - o.s) < 1e-6; })[0], id;
           if (fx) { fx.usado = true; id = fx.id; manLig[id] = 1; poe({ op: "condutor", id: id, dn: num(o.dn.dn, 100) }); }   /* a da mão: só o DN */
           else {
-            id = idDesc(cal.id, j, cad.length > 1 || c.sds.length > 1 ? kAuto : null); kAuto++; idsNovos[id] = 1;
+            do { id = idDesc(cal.id, j, cad.length > 1 || c.sds.length > 1 ? kAuto : null); kAuto++; if (idManual[id] && !(cad.length > 1 || c.sds.length > 1)) { id = idDesc(cal.id, j, kAuto); } } while (idManual[id]); idsNovos[id] = 1;
             poe({ op: "condutor", id: id, calha: String(cal.id), pos: r4(Math.max(0, Math.min(1, (c.offset + o.s) / Ltot))), dn: num(o.dn.dn, 100) });
           }
           descidas.push({ id: id, manual: !!fx, trecho: j + 1, pos: r4((c.offset + o.s) / Ltot), dist_m: r4(o.s), vazao_l_min: r4(o.q), area_m2: o.areaInfluencia_m2, coef: num(h.saidas && h.saidas[i] && h.saidas[i].coef, 1), dn: num(o.dn.dn, null), abaco: o.dn });
         });
       });
-      arr(st0.condutores).forEach(function (c) { if (c && String(c.calha) === String(cal.id) && String(c.id).indexOf(PREFIXO) === 0 && !idsNovos[c.id]) poe({ op: "apagar", id: c.id }); });
+      arr(st0.condutores).forEach(function (c) { if (c && String(c.calha) === String(cal.id) && String(c.id).indexOf(PREFIXO) === 0 && !idsNovos[c.id] && !idManual[c.id]) poe({ op: "apagar", id: c.id }); });
       var maiorVao = 0;
       cad.forEach(function (c) { var P = c.pos; for (var q = 0; q + 1 < P.length; q++) maiorVao = Math.max(maiorVao, (P[q + 1] - P[q]) / 2); if (P.length === 1) maiorVao = Math.max(maiorVao, c.L); });
       /* REVISOR N23: o desenvolvimento pela MAIOR seção (no bocal, com o caimento), como no estado */
@@ -1705,17 +1752,20 @@
     /* 4) o hidro: cada descida vira um trecho pluvial vertical (espera no piso) */
     var st2 = est(ops), ligar = cfg.ligarHidro !== false && !!BI;
     if (ligar) {
-      var porCal = {};
+      var porCal = {}, naRua = {}, comRua = 0;
+      arr(st2.instalacoes && st2.instalacoes.trechos).forEach(function (x) { if (x) naRua[String(x.id)] = 1; });
       arr(st2.condutores).forEach(function (c) {
         var ehT = c && String(c.id).indexOf(PREFIXO) === 0;
         if (!c || !c.ok || (!ehT && !manLig[c.id])) return;
+        if (/^ap-/.test(String(c.trecho)) && naRua[String(c.trecho)]) { comRua++; return; }   /* o tubo é da rede da rua: outro vertical aqui contaria o tubo duas vezes */
         var tid = PREFIXO + "ap-" + (ehT ? String(c.id).slice(PREFIXO.length) : "m-" + c.id);
         porCal[tid] = 1;
         if (!(c.alturaM > 0.05)) return;
-        poe({ op: "trecho", id: tid, sistema: "pluvial", material: "pvc_serie_r", dn: c.dnEf || PADRAO.dn, p1: { x: c.x, y: r4(c.yTopo), z: c.z }, p2: { x: c.x, y: r4(c.yBase), z: c.z } });
+        trechosDaDescida(c, tid).forEach(function (o) { porCal[o.id] = 1; poe(o); });
         poe({ op: "condutor", id: c.id, trecho: tid });
       });
       arr(st0.instalacoes && st0.instalacoes.trechos).forEach(function (x) { if (x && String(x.id).indexOf(PREFIXO + "ap-") === 0 && !porCal[x.id]) poe({ op: "apagar", id: x.id }); });
+      if (comRua) avisos.push(comRua + " descida(s) já estão na rede pluvial até a rua: rode de novo o Pluvial até a rua e o Dimensionar para ela acompanhar as calhas.");
     }
     var st3 = est(ops);
     arr(st3.rufosEncontro).forEach(function (r) { if (r && r.ok) { resRuf.push(r); arr(r.avisos).forEach(function (a) { avisos.push("Rufo " + r.id + ": " + a); }); } });
@@ -1782,7 +1832,10 @@
     if (o.calha !== undefined && !idOk(o.calha)) return false;
     if (!faixa(o, "pos", 0, 1) || !faixa(o, "dn", LIM.dn[0], LIM.dn[1])) return false;
     if (o.trecho !== undefined && o.trecho !== null && !idOk(o.trecho)) return false;
-    return ["calha", "pos", "dn", "trecho"].some(function (k) { return o[k] !== undefined; });
+    if (o.manual !== undefined && o.manual !== null && typeof o.manual !== "boolean") return false;
+    if (o.direto !== undefined && o.direto !== null && typeof o.direto !== "boolean") return false;
+    if (o.desvio !== undefined && o.desvio !== null && !(o.desvio && fin(o.desvio.x) && fin(o.desvio.z) && Math.abs(o.desvio.x) < 1e5 && Math.abs(o.desvio.z) < 1e5)) return false;
+    return ["calha", "pos", "dn", "trecho", "manual", "direto", "desvio"].some(function (k) { return o[k] !== undefined; });
   }
   /* T2: {op:"rufo", id, telhado, material?:"galv24"|"galv26"|"aluminio", corteRufo?:m, corteContra?:m, folga?:m} */
   function validaRufo(o) {
@@ -1802,7 +1855,7 @@
   }
   var CAMPOS = { plat: ["telhado", "arestas", "espessura", "altura", "topo", "base", "rufoCapa", "contraRufo", "abaRufo", "folgaCalha", "herdar", "faseCriada", "faseDemolida"],
                  calha: ["telhado", "arestas", "largura", "altura", "declividadePct", "laminaMm", "cotaAuto"],
-                 cond: ["calha", "pos", "dn", "trecho"], rufo: ["telhado", "material", "corteRufo", "corteContra", "folga"] };
+                 cond: ["calha", "pos", "dn", "trecho", "manual", "direto", "desvio"], rufo: ["telhado", "material", "corteRufo", "corteContra", "folga"] };
   function aplicarOp(o, ctx) {
     if (!o || !ctx) return false;
     var C = idsDoCob(ctx), id = o.id, quem = o.op === "platibanda" ? "plat" : o.op === "calha" ? "calha" : o.op === "condutor" ? "cond" : o.op === "rufo" ? "rufo" : null;
@@ -1826,6 +1879,15 @@
     }
     return false;
   }
+  /* mover o telhado leva junto o ponto escolhido das descidas das calhas dele (telDaBorda: calha de beiral → telhado) */
+  function moverDesvios(ctx, tid, dx, dz, telDaBorda) {
+    var C = ctx && ctx.cob; if (!C) return;
+    C.ordCond.forEach(function (id) {
+      var c = C.cond[id]; if (!c || !c.desvio) return;
+      var t = C.calha[c.calha] ? C.calha[c.calha].telhado : telDaBorda(c.calha);
+      if (t != null && String(t) === String(tid)) c.desvio = { x: r6(c.desvio.x + dx), z: r6(c.desvio.z + dz) };
+    });
+  }
   function fim(ctx, saida, NIV) {
     if (!ctx || !saida) return;
     var bordaCota = arr(saida.bordas).some(function (b) { return b && b.ok && b.tipoBorda === "calha" && b.cotaAuto === true; });
@@ -1848,7 +1910,7 @@
       });
       /* T2: a descida com o tubo no sistema pluvial do hidro (js/biminst.js) — o tubo é dele (desenho e quantitativo) */
       var trs = {}; arr(saida.instalacoes && saida.instalacoes.trechos).forEach(function (x) { if (x && x.id != null) trs[String(x.id)] = 1; });
-      saida.condutores.forEach(function (c) { if (c.trecho != null) c.noHidro = !!trs[String(c.trecho)]; });
+      saida.condutores.forEach(function (c) { if (c.trecho != null) c.noHidro = !!(trs[String(c.trecho)] || trs[c.trecho + "-v"]); });
     }
     if (C.ordRufo && C.ordRufo.length) saida.rufosEncontro = C.ordRufo.map(function (id) { return calcularRufo(C.rufo[id], tel, saida); });
     /* CONJUNTO (telhado paramétrico): o comprimento do contrarrufo de encontro vai para o telhado, que é quem leva o `orcar` (I2). Só o conjunto; o telhado comum fica como era */
@@ -1865,6 +1927,7 @@
   var BimCobertura = {
     PADRAO: PADRAO, SINAPI: SINAPI, LIM: LIM, SECOES_CANDIDATAS: SECOES_CANDIDATAS,
     calcularPlatibanda: calcularPlatibanda, calcularCalha: calcularCalha, calcularCondutor: calcularCondutor,
+    pontoNaCalha: pontoNaCalha, saidasComoGerador: saidasComoGerador, dnDoDesvio: dnDoDesvio, trechosDaDescida: trechosDaDescida, moverDesvios: moverDesvios, DECL_DESVIO_PCT: DECL_DESVIO_PCT,
     listarCalhas: listarCalhas, resumoDoTelhado: resumoDoTelhado, opsCondutores: opsCondutores, baseSugerida: baseSugerida,
     desenvolvimentoCalha: desenvolvimentoCalha, entradaPluvial: entradaPluvial, dimensionarCalhas: dimensionarCalhas, secaoMinimaCalha: secaoMinimaCalha,
     quantitativo: quantitativo, sin: sin, paredesDaAresta: paredesDaAresta, paredeDominante: paredeDominante, recuosHerdados: recuosHerdados, perfilCalha: perfilCalha, diagnosticarCobertura: diagnosticarCobertura,
@@ -1884,7 +1947,7 @@
     },
     opCondutor: function (id, d) {
       d = d || {}; var o = { op: "condutor", id: id, calha: d.calha != null ? String(d.calha) : d.calha };
-      ["pos", "dn"].forEach(function (k) { if (d[k] !== undefined && d[k] !== null) o[k] = d[k]; });
+      ["pos", "dn", "manual", "direto", "desvio"].forEach(function (k) { if (d[k] !== undefined && d[k] !== null) o[k] = d[k]; });
       return validaCondutor(o) ? o : null;
     }
   };

@@ -14619,6 +14619,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     editPreviewLimpar();
     volLimpar();   /* B4: contorno/caminho/perfil em andamento sai junto (Esc, troca de ferramenta) */
     if (S._b2Cancelar) S._b2Cancelar();   /* B2: contorno/caminho pela metade sai junto */
+    if (window.BimDescidaUI && edit.sub === 'cob-descida') BimDescidaUI.cancelar();
     if (S._p3) S._p3.cancelar();   /* P3: o contorno do telhado/radier pela metade sai junto */
     if (S._metc) S._metc.cancelar();   /* METÁLICA: a peça pela metade (1º ponto da viga, canto da chapa) sai junto (js/metalcriarui.js) */
     if (S._cot) S._cot.cancelar();   /* COTAS: as referências já clicadas saem junto (js/bimcotasui.js) */
@@ -15546,6 +15547,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!hb) hb = (edit.sub && edit.b2 && S._b2Hint) ? S._b2Hint(edit.sub) : '';   /* B2: a dica da ferramenta do modelador */
     if (!hb && edit.sub && S._p2d) hb = S._p2d.dica(edit.sub);   /* P2-D: Ambiente / Separador */
     if (!hb && edit.sub && S._p11) hb = S._p11.dica(edit.sub);   /* P11: terreno */
+    if (!hb && edit.sub === 'cob-descida' && window.BimDescidaUI) hb = BimDescidaUI.dica();   /* POSICIONAR DESCIDA */
     if (!hb && edit.sub && S._p3) hb = S._p3.dica(edit.sub);   /* P3: telhado, bordas, unir, fundação */
     if (!hb && edit.sub && S._emb) hb = S._emb.dica(edit.sub);   /* EMBREVE: plano de trabalho */
     if (!hb && edit.sub && S._cot) hb = S._cot.dica(edit.sub);   /* COTAS */
@@ -15614,6 +15616,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._p2d && S._p2d.clique(sub, e, hit, p)) return;   /* P2-D: Ambiente e Separador de ambiente (js/bimambienteui.js) */
     if (S._p11 && S._p11.clique(sub, e, hit, p)) return;   /* P11: as ferramentas do terreno (js/bimterrenoui.js) */
     if (S._ctr && S._ctr.clique(sub, e, hit, p)) return;   /* CONTORNO LIVRE: escolher paredes / contorno da edificação (js/bimcontornoui.js) */
+    if (sub === 'cob-descida' && window.BimDescidaUI) { BimDescidaUI.clique(sub, e, hit, p, function (t) { S._hint(t); }); marcarFechamento(); return; }   /* POSICIONAR DESCIDA (js/bimdescidaui.js) */
     if (S._p3 && S._p3.clique(sub, e, hit, p)) return;   /* P3: telhado, bordas, unir telhado e fundação (js/bimp3ui.js) */
     if (S._emb && S._emb.clique(sub, e, hit, p)) return;   /* EMBREVE: plano de trabalho por face, por peça e por linha (js/bimembreveui.js) */
     if (sub === 'rodape' && S._rodapeClique && S._rodapeClique(e, hit)) return;   /* RODAPÉ 3D: clicar parede a parede (js/bimrodapeui.js) */

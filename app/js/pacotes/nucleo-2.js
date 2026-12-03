@@ -17445,7 +17445,7 @@ if (window.MetalCriarUI && MetalCriarUI.ehPecaMetal && MetalCriarUI.ehPecaMetal(
 if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.props) { var ptp = BimTelhadoPecaUI.props(info, this); if (ptp) return ptp; }
 if (window.BimPropsUI && BimPropsUI.ativo()) { var pp = this._bimPropsPaleta(info); if (pp) return pp; }
 if (info.uid && /^edit:f\d+$/.test(info.uid)) { var pf = this._famPropsInstancia(info.uid.slice(5)); if (pf) return pf; }
-if (window.BimInstUI && BimInstUI.ehInst(info.uid)) { var pin = BimInstUI.props(info.uid); if (pin) return pin; }
+if (window.BimInstUI && BimInstUI.ehInst(info.uid)) { var pin = BimInstUI.props(info.uid); if (pin) { try { if (window.BimDescidaUI && pin.secoes) pin.secoes = pin.secoes.concat(BimDescidaUI.secoes(info)); } catch (eDs) {} return pin; } }
 var self = this, el = null;
 try { (BIM.elementos || []).some(function (e) { if (e.uid === info.uid) { el = e; return true; } return false; }); } catch (e0) {}
 var tipo = String(info.tipo || ""), cat = "";
@@ -17460,7 +17460,7 @@ ro("peca-gid", "GlobalId", info.globalId) ].concat(el && el.disciplinaPeca ? [ro
 { nome: "Obra", params: [ ro("peca-etapa", "Etapa", info.etapa), ro("peca-fase", "Fase", info.fase) ]
 .concat(el && el.detalhe ? [{ id: "peca-det", rotulo: "Detalhe", tipo: "botao", rotuloBotao: "Detalhe " + el.detalhe, fn: function () { self._pecaDetalhe(el.detalhe); } }] : []) },
 { nome: "Quantidades", params: [ ro("peca-comp", "Comprimento", num(q.comprimento, "m")), ro("peca-area", "Área", num(q.area, "m²")), ro("peca-vol", "Volume", num(q.volume, "m³")) ] }
-].concat(window.BimArqUI ? BimArqUI.secoesProps(info) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(info) : []).concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []).concat([
+].concat(window.BimArqUI ? BimArqUI.secoesProps(info) : []).concat(window.BimDescidaUI ? BimDescidaUI.secoes(info) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(info) : []).concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []).concat([
 { nome: "Dados", params: [ { id: "peca-ifc", rotulo: "Parâmetros do IFC", tipo: "botao", rotuloBotao: "Ver todos", fn: function () { self._bimVerProps(info); } },
 { id: "peca-familia-salvar", rotulo: "Banco de famílias", tipo: "botao", rotuloBotao: "Salvar família", fn: function () { self._bimSalvarFamilia(info); } } ] }
 ]);
@@ -17483,7 +17483,7 @@ try { (BIM.elementos || []).some(function (e) { if (e.uid === uid) { el = e; ret
 var fam = /^edit:f\d+$/.test(uid), fid = uid.slice(5);
 if (!fam && /^edit:/.test(uid)) { try { fam = !!(window.BIM && BIM.instanciaInfo && BIM.instanciaInfo(fid)); } catch (eFi) {} }
 if (window.BimInstUI && BimInstUI.ehInst(uid) && BimInstUI.extrasPaleta) {
-return BimPropsUI.esquema(info, this, { extras: function () { try { return BimInstUI.extrasPaleta(uid); } catch (eI) { return []; } }, aoMudarExtra: function (pid, valor) {
+return BimPropsUI.esquema(info, this, { extras: function () { var xD = []; try { if (window.BimDescidaUI) xD = BimDescidaUI.secoes(info); } catch (eDs) { xD = []; } try { return xD.concat(BimInstUI.extrasPaleta(uid)); } catch (eI) { return xD; } }, aoMudarExtra: function (pid, valor) {
 BimInstUI.mudarExtra(uid, pid, valor);
 try { BimShell.pintarProps(self._bimPropsPeca(info)); } catch (eR) {}
 } });
@@ -17509,6 +17509,7 @@ extras.push({ nome: "Ações", params: (fd ? [{ id: "fam-editar", rotulo: "Famí
 .concat(window.MobTrocaUI ? MobTrocaUI.acoes(fid) : []) });
 } else {
 if (window.BimArqUI) extras = extras.concat(BimArqUI.secoesExtrasPaleta(info));
+if (window.BimDescidaUI) extras = extras.concat(BimDescidaUI.secoes(info));
 if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado) extras = extras.concat(BimTelhadoPecaUI.secoesTelhado(info));
 extras = extras.concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []);
 }
@@ -89954,5 +89955,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=ab01ca8d5b"},{"src":"js/bim-pacote.js?v=3e6a0a205b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=c23bca7a79"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=e92b501072"},{"src":"js/bim-pacote.js?v=0221d29e42","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=ad0f146b89"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

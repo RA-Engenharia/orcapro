@@ -1709,6 +1709,7 @@
            as paredes no fim(). Mover solta as arestas (se as paredes andaram junto, o lugar é o mesmo). */
         if (dx || dz) arr(alvo.contorno).forEach(function (q) { if (q) { delete q.pr; delete q.pf; delete q.po; } });
         if (alvo.origem) alvo.origem = { x: r6(num(alvo.origem.x, 0) + dx), z: r6(num(alvo.origem.z, 0) + dz) };
+        var BCd = global.BimCobertura; if ((dx || dz) && BCd && BCd.moverDesvios) BCd.moverDesvios(ctx, o.id, dx, dz, function (b) { return B[b] ? B[b].telhado : null; });   /* POSICIONAR DESCIDA: o ponto escolhido vai junto */
         return true;
       }
       return false;

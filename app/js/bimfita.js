@@ -257,7 +257,7 @@
     { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },
     { nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
     { nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
-    { nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial"] },
+    { nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
     { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
     { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
     { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },

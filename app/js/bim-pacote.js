@@ -11040,6 +11040,7 @@ edit.p1 = null; edit.instY = null;
 editPreviewLimpar();
 volLimpar();
 if (S._b2Cancelar) S._b2Cancelar();
+if (window.BimDescidaUI && edit.sub === 'cob-descida') BimDescidaUI.cancelar();
 if (S._p3) S._p3.cancelar();
 if (S._metc) S._metc.cancelar();
 if (S._cot) S._cot.cancelar();
@@ -11846,6 +11847,7 @@ var hb = (edit.sub && S._ctr) ? S._ctr.dica(edit.sub) : '';
 if (!hb) hb = (edit.sub && edit.b2 && S._b2Hint) ? S._b2Hint(edit.sub) : '';
 if (!hb && edit.sub && S._p2d) hb = S._p2d.dica(edit.sub);
 if (!hb && edit.sub && S._p11) hb = S._p11.dica(edit.sub);
+if (!hb && edit.sub === 'cob-descida' && window.BimDescidaUI) hb = BimDescidaUI.dica();
 if (!hb && edit.sub && S._p3) hb = S._p3.dica(edit.sub);
 if (!hb && edit.sub && S._emb) hb = S._emb.dica(edit.sub);
 if (!hb && edit.sub && S._cot) hb = S._cot.dica(edit.sub);
@@ -11896,6 +11898,7 @@ if (p && !(e && e._planta) && window.BimPlantaModelar && BimPlantaModelar.clique
 if (S._p2d && S._p2d.clique(sub, e, hit, p)) return;
 if (S._p11 && S._p11.clique(sub, e, hit, p)) return;
 if (S._ctr && S._ctr.clique(sub, e, hit, p)) return;
+if (sub === 'cob-descida' && window.BimDescidaUI) { BimDescidaUI.clique(sub, e, hit, p, function (t) { S._hint(t); }); marcarFechamento(); return; }
 if (S._p3 && S._p3.clique(sub, e, hit, p)) return;
 if (S._emb && S._emb.clique(sub, e, hit, p)) return;
 if (sub === 'rodape' && S._rodapeClique && S._rodapeClique(e, hit)) return;

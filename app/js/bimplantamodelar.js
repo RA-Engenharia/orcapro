@@ -704,6 +704,10 @@
         var lpT = []; try { lpT = global.BimP3UI._m3d.previaPlanta(r ? r.p : null) || []; } catch (eT) { lpT = []; }
         lpT.forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
       }
+      if (sub === "cob-descida" && global.BimDescidaUI) {   /* POSICIONAR DESCIDA: calhas, descidas e a ligação até o cursor */
+        var lpD = []; try { lpD = global.BimDescidaUI.previaPlanta(r ? r.p : null) || []; } catch (eD) { lpD = []; }
+        lpD.forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
+      }
       /* porta/janela: a parede sob o cursor e o vão que vai abrir */
       if (sub === "familia" && r && this._familiaHospedada()) this._desenharVao(id, caminho, r, t);
       if (sub === "familia") this._desenharSetas(id, g, u);
@@ -943,7 +947,8 @@
         if (naPlanta) {
           var t = self.api().traco();
           var p3p = sub === "telhado" && global.BimP3UI && global.BimP3UI._m3d && global.BimP3UI._m3d.pendentes ? global.BimP3UI._m3d.pendentes() : 0;   /* T4: o telhado pela metade */
-          if (t.p1 || t.pts.length || t.vol.length || p3p) { self.api().cancelar(); st.cur = null; if (st.id) self._desenhar(st.id); status("Traço encerrado — clique o início do próximo, ou Esc para sair da ferramenta."); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+          var dsP = sub === "cob-descida" && global.BimDescidaUI && global.BimDescidaUI.pendente();   /* POSICIONAR DESCIDA: a descida já escolhida */
+          if (t.p1 || t.pts.length || t.vol.length || p3p || dsP) { self.api().cancelar(); st.cur = null; if (st.id) self._desenhar(st.id); status("Traço encerrado — clique o início do próximo, ou Esc para sair da ferramenta."); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
         }
         return;
       }

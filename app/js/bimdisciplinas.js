@@ -167,7 +167,7 @@
     "tel-mod-mad-onduline", "tel-mod-mad-shingle", "tel-mod-aco-trapezoidal", "tel-mod-aco-sanduiche", "tel-mod-nenhum",
     "tel-mod-aco-viga", "tel-mod-mad-tesoura-terca"]);
   def("civil", ["cob-telha", "cob-platibanda", "cob-sanca", "cob-quant"]);
-  def(["civil", "hidraulica"], ["cob-calha", "cob-calha-calc", "cob-pluvial"]);
+  def(["civil", "hidraulica"], ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"]);
   /* MARMORARIA (js/marmorariaui.js): a bancada de pedra é arquitetura, leva os pontos do hidro e o executivo é de oficina (como a marcenaria) */
   def(["civil", "hidraulica", "marcenaria", MARM], ["marm-banho", "marm-cozinha", "marm-executivo"]);
   /* o módulo Marmoraria (js/marmorariaui.js): tabela de preços, orçamento/proposta e o ambiente pelas medidas */

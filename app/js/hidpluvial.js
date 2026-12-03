@@ -275,11 +275,21 @@
     ordem.sort(function (a, b) { return String(a.id) < String(b.id) ? -1 : 1; });
     arr(C.estado.condutores).forEach(function (c) { if (c && !c.ok) C.aviso("O condutor " + c.id + " não tem calha válida (calha órfã ou sem comprimento): ficou de fora do pluvial.", [c.id]); });
     ordem.forEach(function (c, i) {
-      var id = "d" + (i + 1), S = { x: c.x, z: c.z }, yTopo = c.yTopo, yBase = c.yBase, dn = num(c.dnEf, C.dnH), de = deDoDn(dn), dec = C.decAdot != null ? C.decAdot : 0;
-      var P = acharPontoNaParede(C, S, yTopo, yBase, de), item = { id: id, condutor: c.id, trechoAntigo: c.trecho || null, calha: c.calha, bocal: { x: r4(S.x), y: r4(yTopo), z: r4(S.z) }, dn: dn, ops: [], via: null };
+      var id = "d" + (i + 1), S = c.desvioCalc ? { x: c.desvioCalc.bocal.x, z: c.desvioCalc.bocal.z } : { x: c.x, z: c.z }, yTopo = c.desvioCalc ? c.desvioCalc.bocal.y : c.yTopo, yBase = c.yBase, dn = num(c.dnEf, C.dnH), de = deDoDn(dn), dec = C.decAdot != null ? C.decAdot : 0;
+      var escolhida = !!(c.desvio || c.direto), P = escolhida ? null : acharPontoNaParede(C, S, yTopo, yBase, de), item = { id: id, condutor: c.id, trechoAntigo: c.trecho || null, calha: c.calha, bocal: { x: r4(S.x), y: r4(yTopo), z: r4(S.z) }, declDesvio: c.desvioCalc ? num(c.desvioCalc.declPct, 0) : 0, dn: dn, ops: [], via: null };
       if (c.dnEf == null) C.premissa("DN do condutor " + c.id, "DN " + dn + " (o DN final vem do dimensionamento da NBR 10844 — ábaco; autocorreção do dimensionamento)");
       var Pv;
-      if (P) {
+      if (escolhida) {
+        /* POSICIONAR DESCIDA (03/12/2026): a pessoa escolheu onde o tubo desce — fica lá, embutido se a parede dali comporta, senão aparente */
+        Pv = { x: c.x, z: c.z }; var wE = null, dE = Infinity; item.dist = r4(d2(S, Pv));
+        C.Ws.forEach(function (w) { var q = distSeg(Pv, w.p1, w.p2) - w.hw; if (q < dE) { dE = q; wE = w; } });
+        if (wE) item.parede = wE.id;
+        var cobE = cobertoPorParedes(C, Pv, yBase, yTopo, de), emb = cobE.ok && wE && foraDeVao(C, Pv, wE);
+        item.via = emb ? "embutido" : "escolhida"; if (emb) item.paredes = cobE.paredes;
+        item.nota = "posição escolhida pelo projetista" + (emb ? ", embutida na parede " + wE.id : ": tubo aparente");
+        if (!emb) C.aviso("A descida " + c.id + " fica onde foi posicionada, com o tubo aparente (a parede dali não a embute).", [c.id]);
+        if (item.dist > geo(C.par, "desvioMax") + EPS) C.aviso("O desvio da descida " + c.id + " tem " + f2(item.dist) + " m (mais que " + f2(geo(C.par, "desvioMax")) + " m): é condutor horizontal — prever inspeção e conferir o DN.", [c.id]);
+      } else if (P) {
         item.via = "embutido"; item.parede = P.w.id; item.paredes = P.paredes; Pv = P.P; item.dist = r4(P.dist);
         item.nota = "embutido no eixo da parede " + P.w.id + (P.paredes.length > 1 ? " e nas que a empilham (" + P.paredes.join(", ") + ")" : "");
       } else {
@@ -293,10 +303,10 @@
       }
       item.Pv = { x: r4(Pv.x), z: r4(Pv.z) };
       /* o lado de fora, a posição da caixa do pé e a cota */
-      var wP = (C.Ws.filter(function (w) { return w.id === item.parede; })[0]) || null, nOut, sAlong = 0;
+      var wP = (C.Ws.filter(function (w) { return w.id === item.parede; })[0]) || null, nOut, sAlong = 0, soltoE = item.via === "escolhida" && wE ? Math.max(0, dE) : 0;
       if (wP) { sAlong = (Pv.x - wP.p1.x) * wP.u.x + (Pv.z - wP.p1.z) * wP.u.z; nOut = ladoExterno(C, wP, Math.max(0, Math.min(wP.L, sAlong))).n; }
       else nOut = { x: 0, z: 1 };
-      var espFace = item.via === "shaft" ? (item.shaft.esp + wP.hw) : (wP ? wP.hw : 0);
+      var espFace = item.via === "shaft" ? (item.shaft.esp + wP.hw) : (soltoE > 0 ? 0 : (wP ? wP.hw : 0));
       var Q = { x: r4(Pv.x + nOut.x * (espFace + geo(C.par, "afastCaixa"))), z: r4(Pv.z + nOut.z * (espFace + geo(C.par, "afastCaixa"))) };
       var bl = bloqueioDe(C, R);
       if (geo(C.par, "caixaPeDentro") && bl(Q)) {
@@ -692,7 +702,7 @@
       var no = lista.filter(function (n) { return donoDe(n, "pe-" + d.id); })[0]; if (!no) return;
       var yNo = inv[no.key], Pv = d.Pv, S0 = d.bocal, dec2 = dec, LH = d2(Pv, no), yPeIn = r4(yNo + dec2 * LH / 100);   // hid:ok % → fração
       /* o pé desce até yPeIn no eixo da descida; dali sai horizontal até a caixa (LH) já com a declividade */
-      var yTopoV = S0.y, dj = d2(S0, Pv), drop = dj > geo(C.par, "passoBusca") * METADE ? r4(dec2 * dj / 100) : 0;   // hid:ok % → fração
+      var yTopoV = S0.y, dj = d2(S0, Pv), drop = dj > geo(C.par, "passoBusca") * METADE ? r4(Math.max(dec2, d.declDesvio || 0) * dj / 100) : 0;   // hid:ok % → fração
       var ids = { jog: "ap-" + d.id + "-jog", v: "ap-" + d.id + "-v", s: "ap-" + d.id + "-s" }, primeiro = null;
       if (drop > 0) { ops.push({ op: "trecho", id: ids.jog, sistema: "pluvial", material: "pvc_serie_r", dn: d.dn, p1: { x: S0.x, y: S0.y, z: S0.z }, p2: { x: Pv.x, y: r4(S0.y - drop), z: Pv.z }, continua: "p1" }); primeiro = ids.jog; }
       var yTopoReal = drop > 0 ? r4(S0.y - drop) : S0.y;
@@ -717,8 +727,10 @@
     var antigos = [];
     arr(C.estado.instalacoes && C.estado.instalacoes.trechos).concat(arr(C.estado.instalacoes && C.estado.instalacoes.pecas)).forEach(function (t) {
       if (t.sistema !== "pluvial") return;
-      if (/^ap-/.test(txt(t.id)) || velhosDosTratados[txt(t.id)]) antigos.push(t.id);
+      if (/^ap-/.test(txt(t.id)) || velhosDosTratados[txt(t.id)] || velhosDosTratados[txt(t.id).replace(/-(dv|v)$/, "")]) antigos.push(t.id);
     });
+    /* o shaft de uma descida que não existe mais (ou que saiu do shaft) vai embora com ela */
+    arr(C.estado.caixas).forEach(function (cx) { if (cx && /^ap-shaft-/.test(txt(cx.id)) && !novos[cx.id]) antigos.push(cx.id); });
     var apaga = antigos.filter(function (id) { return !novos[id]; }).map(function (id) { return { op: "apagar", id: id }; });
     /* um id que já existe vira "apagar" antes de recriar (idempotência: rodar de novo devolve o mesmo) */
     var recria = antigos.filter(function (id) { return novos[id]; }).map(function (id) { return { op: "apagar", id: id }; });

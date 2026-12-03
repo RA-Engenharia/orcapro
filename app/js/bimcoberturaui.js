@@ -132,14 +132,15 @@
       if (aplicar({ op: "lote", id: "cob-corr-" + p.tipo + "-" + Date.now(), origem: "corrigir-cobertura", ops: s.ops })) { status("Corrigido: " + s.texto + " (Ctrl+Z desfaz)."); if (depois) depois(); }
     } });
   }
-  function cartoes(titulo, probs) {
+  function cartoes(titulo, probs, reler) {
     var ov = janela(titulo, '<div id="cob-cards">' + htmlProblemas(probs) + "</div>");
     if (!ov) return;
     var cur = probs;
-    function redo() { var dg = BC().diagnosticarCobertura(estado(), {}); cur = arr(dg && dg.problemas).filter(function (x) { return probs.some(function (q) { return q.tipo === x.tipo; }); }); ov.querySelector("#cob-cards").innerHTML = cur.length ? htmlProblemas(cur) : "<p><b>Resolvido.</b></p>"; }
+    function redo() { if (reler) { cur = reler(); ov.querySelector("#cob-cards").innerHTML = cur.length ? htmlProblemas(cur) : "<p><b>Resolvido.</b></p>"; return; } var dg = BC().diagnosticarCobertura(estado(), {}); cur = arr(dg && dg.problemas).filter(function (x) { return probs.some(function (q) { return q.tipo === x.tipo; }); }); ov.querySelector("#cob-cards").innerHTML = cur.length ? htmlProblemas(cur) : "<p><b>Resolvido.</b></p>"; }
     ligarProblemas(ov, function () { return cur; }, redo);
   }
-  function calhaCalculo() {
+  function calhaCalculo() { comHidro(calhaCalculo1); }
+  function calhaCalculo1() {
     var st = estado(), C = BC();
     if (!st || !C || !C.listarCalhas(st).length) { status("Lance uma calha (embutida ou de beiral) antes."); return; }
     var ov = janela("Calha pela NBR 10844", '<p>A seção sai do cálculo pluvial do módulo Hidrossanitário (<code>js/hidap.js</code>). A <b>intensidade</b> é da Tabela 5 da norma pela cidade; cidade fora da tabela fica PENDENTE (nada é adotado calado) — ou informe a intensidade <b>com a fonte</b>.</p>' +
@@ -186,12 +187,19 @@
     } catch (e) { /* sem obra aberta */ }
     return { obra: o, cliente: c };
   }
-  function pluvial() {
+  /* as tabelas da norma (grupo hidro do js/carregar.js) baixam na hora: antes, quem abria o projeto e vinha direto aqui ouvia "Os motores não carregaram" */
+  function comHidro(fn) {
+    var K = global.Carregar; if (global.HidNormas || !K || !K.grupo || !K.temGrupo || !K.temGrupo("hidro")) { fn(); return; }
+    status("Carregando as tabelas da NBR 10844…");
+    K.grupo("hidro").then(function () { status(""); fn(); }, function () { status("Não consegui carregar as tabelas da NBR 10844 (sem internet?). Tente de novo."); });
+  }
+  function pluvial() { comHidro(pluvial1); }
+  function pluvial1() {
     var st = estado(), C = BC();
     if (!st || !C || !C.gerarPluvial) { status("O motor da cobertura não carregou."); return; }
     if (!arr(st.telhados).some(function (t) { return t && t.ok; })) { status("Lance um telhado (Arquitetura › Telhado) antes."); return; }
     var oc = obraECliente(), cid = C.cidadeDaObra(oc.obra, oc.cliente), temCalha = C.listarCalhas(st).length > 0;
-    var ov = janela("Rufos, calhas e descidas — NBR 10844", '<p>Gera o <b>rufo e o contrarrufo</b> onde o telhado encosta em parede mais alta que a telha, a <b>calha</b> (embutida existente e, se marcar, a de beiral) e as <b>descidas</b>, dimensionadas pela NBR 10844: área de contribuição com a inclinação e o beiral, intensidade pela cidade da obra (Tabela 5), seção por Manning e condutor pela tabela. Rodar de novo refaz no lugar (um Ctrl+Z desfaz); descida lançada à mão fica onde está e entra na conta.</p>' +
+    var ov = janela("Rufos, calhas e descidas — NBR 10844", '<p>Gera o <b>rufo e o contrarrufo</b> onde o telhado encosta em parede mais alta que a telha, a <b>calha</b> (embutida existente e, se marcar, a de beiral) e as <b>descidas</b>, dimensionadas pela NBR 10844: área de contribuição com a inclinação e o beiral, intensidade pela cidade da obra (Tabela 5), seção por Manning e condutor pela tabela. Rodar de novo refaz no lugar (um Ctrl+Z desfaz); descida lançada ou posicionada à mão fica onde está e entra na conta. Para mudar o lugar de uma descida: <b>Posicionar descida</b>.</p>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:8px 0">' +
       '<label>Cidade da obra' + (cid.origem ? ' <span style="opacity:.7">(lida de: ' + esc(cid.origem) + ')</span>' : ' <span style="opacity:.7">(a obra não tem endereço)</span>') + '<input id="cob-pl-cid" class="inp" style="width:100%" value="' + esc(cid.cidade || "") + '" placeholder="ex.: Belo Horizonte/MG"></label>' +
       '<label>Chapa do rufo<select id="cob-pl-mat" class="inp" style="width:100%"><option value="galv24">Aço galvanizado nº 24</option><option value="galv26">Aço galvanizado nº 26</option><option value="aluminio">Alumínio</option></select></label>' +
@@ -203,6 +211,7 @@
       var B = global.BIM, out = ov.querySelector("#cob-pl-res");
       var cfg = { obra: oc.obra, cliente: oc.cliente, material: ov.querySelector("#cob-pl-mat").value, calhaBeiral: !!ov.querySelector("#cob-pl-beiral").checked, ligarHidro: !!ov.querySelector("#cob-pl-hidro").checked };
       var cv = ov.querySelector("#cob-pl-cid").value.trim(); if (cv) cfg.cidade = cv;
+      BimCoberturaUI._cidadeCalc = { obra: oc.obra ? oc.obra.id : null, cidade: cv };   /* o "Posicionar descida" refaz o DN com a MESMA chuva */
       var r; try { r = C.gerarPluvial(B && B.editarOps ? B.editarOps() : [], cfg); } catch (e) { r = { ok: false, motivo: "O cálculo falhou: " + e.message }; }
       if (!r.ok) { out.innerHTML = "<p><b>" + esc(r.motivo) + "</b></p>" + lista("Avisos", r.avisos); status(r.motivo); return; }
       if (!aplicar(r.lote)) { out.innerHTML = "<p>Não consegui aplicar o lote no modelo.</p>"; return; }
@@ -261,7 +270,7 @@
 
   var BimCoberturaUI = {
     ativo: previa,
-    janela: janela, estado: estado,
+    janela: janela, estado: estado, cartoes: cartoes,
     acoes: { estrutura: estrutura, verificar: verificar, trocarTipo: trocarTipo, platibanda: platibanda, calha: calha, calhaCalculo: calhaCalculo, pluvial: pluvial, sanca: sanca, estruturaForro: estruturaForro, luminarias: luminarias, quantitativo: quantitativo },
 
     /* a fita: dois painéis na aba Arquitetura. Sem duplicar comando: cada id é novo (cob-*) e os tipos de telha são os do catálogo */
@@ -279,7 +288,8 @@
         { id: "cob-platibanda", rotulo: "Platibanda\ne rufos", icone: "parede", grande: true, dica: "Platibanda em volta do telhado com rufo de capa no topo e contra-rufo no encontro com a telha. Clique de novo para tirar." },
         { id: "cob-calha", rotulo: "Calha embutida\ne descidas", icone: "regua", grande: true, dica: "Calha embutida atrás da platibanda (na aresta do beiral) e uma descida por calha. Clique de novo para tirar." },
         { id: "cob-calha-calc", rotulo: "Calha pela\nNBR 10844", icone: "calculadora", grande: true, dica: "Vazão e capacidade da calha pela NBR 10844 (cálculo pluvial do módulo Hidrossanitário). Cidade fora da Tabela 5 fica pendente." },
-        { id: "cob-pluvial", rotulo: "Rufos, calhas\ne descidas", icone: "regua", grande: true, dica: "Gera e dimensiona pela NBR 10844: rufo e contrarrufo onde o telhado encosta em parede mais alta, calha (embutida e de beiral), descidas e condutores pela cidade do endereço da obra. Rodar de novo refaz no lugar." }
+        { id: "cob-pluvial", rotulo: "Rufos, calhas\ne descidas", icone: "regua", grande: true, dica: "Gera e dimensiona pela NBR 10844: rufo e contrarrufo onde o telhado encosta em parede mais alta, calha (embutida e de beiral), descidas e condutores pela cidade do endereço da obra. Rodar de novo refaz no lugar." },
+        { id: "cob-descida", rotulo: "Posicionar\ndescida", icone: "regua", grande: true, tipo: "alterna", dica: "Escolha onde o tubo de queda da calha desce: clique a descida e depois o ponto (na planta ou no 3D). Na calha, o bocal corre até lá; fora dela, o tubo vai por um trecho deitado. Perto de uma parede, encaixa no eixo dela." }
       ]);
       R.acrescentar("arquitetura", "Arquitetura", "Forro completo", [
         { id: "cob-sanca", rotulo: "Sanca com\nluz indireta", icone: "camadas", grande: true, dica: "Rebaixo perimetral no forro (recuo e profundidade configuráveis) com fita de LED escondida. Clique de novo para tirar." },
@@ -295,9 +305,11 @@
       T.TIPOS.forEach(function (x) { reg["cob-tt-" + x.id] = function () { trocarTipo(x.id); return true; }; });
       reg["cob-telha"] = function () { return true; };
       reg["cob-platibanda"] = function () { platibanda(); return true; };
+      if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf("cob-descida") < 0) R._EXCLUSIVOS.push("cob-descida");
       reg["cob-calha"] = function () { calha(); return true; };
       reg["cob-calha-calc"] = function () { calhaCalculo(); return true; };
       reg["cob-pluvial"] = function () { pluvial(); return true; };
+      if (global.BimDescidaUI) reg["cob-descida"] = function (e) { return global.BimDescidaUI.iniciar(e); };
       reg["cob-sanca"] = function () { sanca(); return true; };
       reg["cob-forro-estrutura"] = function () { estruturaForro(); return true; };
       reg["cob-luminarias"] = function () { luminarias(); return true; };
@@ -403,7 +415,12 @@
         var m = self._m(THREE, "pvc"), r = (c.dnDesenho || 100) / 2000;
         var cil = new THREE.Mesh(new THREE.CylinderGeometry(r, r, c.alturaM, 20), m);
         cil.position.set(c.x, c.yBase + c.alturaM / 2, c.z); addMesh(cil, c.id, c.ifc, m);
-        nomeEl(c.id, c.ifc, "Condutor vertical pluvial (sintético " + c.id + ")", { comprimento: c.alturaM, contagem: 1 });
+        if (c.desvioCalc) [[c.desvioCalc.bocal, c.desvioCalc.p1], [c.desvioCalc.p1, c.desvioCalc.p2]].forEach(function (par) {   /* POSICIONAR DESCIDA: o toco e o trecho deitado */
+          var A = new THREE.Vector3(par[0].x, par[0].y, par[0].z), Bv = new THREE.Vector3(par[1].x, par[1].y, par[1].z), L9 = A.distanceTo(Bv); if (!(L9 > 0.001)) return;
+          var c9 = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L9, 20), m); c9.position.copy(A).add(Bv).multiplyScalar(0.5);
+          c9.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Bv.clone().sub(A).normalize()); addMesh(c9, c.id, c.ifc, m);
+        });
+        nomeEl(c.id, c.ifc, "Condutor vertical pluvial (sintético " + c.id + ")", { comprimento: c.comprimentoTubo || c.alturaM, contagem: 1 });
       });
       arr(st.sancas).forEach(function (s) {
         if (!s || !s.ok) return;

@@ -73155,6 +73155,7 @@ if (alvo.contorno) alvo.contorno = moverPts(alvo.contorno, dx, dz);
 if (arr(alvo.furos).length) alvo.furos = moverFuros(alvo.furos, dx, dz);
 if (dx || dz) arr(alvo.contorno).forEach(function (q) { if (q) { delete q.pr; delete q.pf; delete q.po; } });
 if (alvo.origem) alvo.origem = { x: r6(num(alvo.origem.x, 0) + dx), z: r6(num(alvo.origem.z, 0) + dz) };
+var BCd = global.BimCobertura; if ((dx || dz) && BCd && BCd.moverDesvios) BCd.moverDesvios(ctx, o.id, dx, dz, function (b) { return B[b] ? B[b].telhado : null; });
 return true;
 }
 return false;
@@ -73787,6 +73788,7 @@ ac += L;
 }
 return null;
 }
+var DESVIO_MIN = 0.15, TOCO_DESVIO = 0.15, DECL_DESVIO_PCT = 1;
 function calcularCondutor(f, calhas, nivelBase) {
 var c = clone(f), avisos = [];
 c.tipo = "condutor"; c.ifc = "IFCPIPESEGMENT"; c.ifcPre = "RAINWATER"; c.ok = false;
@@ -73798,7 +73800,17 @@ if (!cal) { avisos.push("A calha deste condutor não existe mais."); c.avisos = 
 var q = pontoNaCalha(cal, c.posEf);
 if (!q) { avisos.push("A calha não tem comprimento."); c.avisos = avisos; return c; }
 c.x = q.x; c.z = q.z; c.yTopo = r6(q.y); c.yBase = r6(nivelBase);
+if (f.desvio && fin(f.desvio.x) && fin(f.desvio.z)) {
+var dv = Math.sqrt(Math.pow(f.desvio.x - q.x, 2) + Math.pow(f.desvio.z - q.z, 2));
+if (dv > DESVIO_MIN) {
+var yJ = r6(q.y - TOCO_DESVIO), yV = r6(yJ - dv * DECL_DESVIO_PCT / 100);
+c.desvioCalc = { bocal: { x: q.x, y: r6(q.y), z: q.z }, p1: { x: q.x, y: yJ, z: q.z }, p2: { x: r6(f.desvio.x), y: yV, z: r6(f.desvio.z) }, comprimento: r4(dv), declPct: DECL_DESVIO_PCT, toco: TOCO_DESVIO };
+c.x = c.desvioCalc.p2.x; c.z = c.desvioCalc.p2.z; c.yTopo = yV;
+if (dv > 1) avisos.push("O desvio da descida tem " + virg(dv) + " m: acima de 1 m é condutor horizontal (NBR 10844) — prever inspeção e conferir o DN no Dimensionar.");
+}
+}
 c.alturaM = r4(Math.max(0, c.yTopo - c.yBase));
+if (c.desvioCalc) c.comprimentoTubo = r4(c.alturaM + c.desvioCalc.comprimento + c.desvioCalc.toco);
 c.distanciaDoInicio = q.dist; c.comprimentoCalha = q.total;
 c.distanciaDaPonta = r4(Math.min(q.dist, q.total - q.dist));
 c.telhado = cal.telhado;
@@ -74048,6 +74060,17 @@ P.push({ tipo: "calha-capacidade", gravidade: "erro", titulo: "Calha " + h.id + 
 texto: "Pela NBR 10844 a vazão de projeto da calha é " + virg(h.vazaoProjeto_l_min, 0) + " L/min e a seção atual leva só " + virg(h.capacidade_l_min, 0) + " L/min (intensidade " + virg(h.intensidade_mm_h != null ? h.intensidade_mm_h : r.intensidade.valor_mm_h, 0) + " mm/h" + (h.periodoRetorno_anos ? ", T = " + h.periodoRetorno_anos + " anos: calha embutida" : "") + "): a calha transborda.",
 solucoes: sols, pecas: [h.id] });
 });
+var BD = dep("BimDescida", "./bimdescida.js");
+if (BD) BD.noMeioDoAmbiente(estado).forEach(function (x) {
+var s = BD.paraParede(estado, x.id, cfg && cfg.ops, cfg);
+P.push({ tipo: "descida-no-ambiente", gravidade: "aviso", titulo: "Descida " + x.id + " no meio do ambiente " + x.ambiente, texto: "O tubo de queda da calha desce solto dentro de " + x.ambiente + ", longe da parede. Use \"Posicionar descida\" e clique onde ele deve descer.",
+solucoes: s && s.ok ? [{ id: "parede", texto: "Levar a descida para a parede mais perto", muda: s.texto, ops: s.ops }] : [], pecas: [x.id] });
+});
+if (BD) BD.bocalLonge(estado).forEach(function (x) {
+var s = arr(cfg && cfg.ops).length ? BD.reposicionar(cfg.ops, x.id, x.ponto, cfg) : null;
+P.push({ tipo: "descida-bocal-longe", gravidade: "aviso", titulo: "Descida " + x.id + ": a ligação até o tubo está " + virg(x.sobra) + " m mais comprida que o preciso", texto: "O telhado (ou a calha) mudou depois que a descida foi posicionada: o bocal ficou longe do tubo.",
+solucoes: s && s.ok && !s.rua ? [{ id: "bocal", texto: "Trazer o bocal para o ponto da calha mais perto do tubo", muda: s.texto, ops: s.ops }] : [], pecas: [x.id] });
+});
 var PPc = global.BimTelhadoParam;
 arr(estado && estado.telhados).forEach(function (t) {
 if (!t || !t.ok || !t.conjunto || !t.pacote || !t.pacote.ok) return;
@@ -74142,8 +74165,8 @@ itens.push(item("Cobertura", "Fixação do contrarrufo — " + txt(FX.bucha).toL
 });
 arr(estado && estado.condutores).forEach(function (c) {
 if (!c || !c.ok) return;
-if (c.noHidro) { itens.push(item("Calha e descidas", "Condutor vertical (descida) PVC série R DN " + c.dnEf + " — no sistema pluvial do hidro", "m", c.alturaM, null, "o tubo é o trecho " + c.trecho + " do sistema pluvial (quantitativo do hidrossanitário): aqui só conferência, não somar", { condutor: c.id, somar: false, orcarAParte: false })); return; }
-itens.push(item("Calha e descidas", "Condutor vertical (descida) de PVC série R, DN " + (c.dnEf != null ? c.dnEf : "a dimensionar"), "m", c.alturaM, null,
+if (c.noHidro) { itens.push(item("Calha e descidas", "Condutor vertical (descida) PVC série R DN " + c.dnEf + " — no sistema pluvial do hidro", "m", num(c.comprimentoTubo, c.alturaM), null, "o tubo é o trecho " + c.trecho + " do sistema pluvial (quantitativo do hidrossanitário): aqui só conferência, não somar", { condutor: c.id, somar: false, orcarAParte: false })); return; }
+itens.push(item("Calha e descidas", "Condutor vertical (descida) de PVC série R, DN " + (c.dnEf != null ? c.dnEf : "a dimensionar"), "m", num(c.comprimentoTubo, c.alturaM), null,
 c.dnEf != null ? "ver a composição pluvial do cálculo hidrossanitário (tubo|pvc_serie_r|pluvial:prumada|" + c.dnEf + ")" : "DN pendente do cálculo pluvial", { condutor: c.id }));
 });
 var Es = dep("BimTelhadoEstrut", "./bimtelhadoestrut.js"); if (Es && Es.quantitativo) { var qe = Es.quantitativo(estado, opc); qe.itens.forEach(function (x) { itens.push(x); }); qe.avisos.forEach(function (x) { avisos.push(x); }); }
@@ -74556,6 +74579,21 @@ if (c.fechada) { if (P.length === 1) return 1; var ant = P[(i - 1 + P.length) % 
 var ini = i === 0 ? 0 : (P[i - 1] + s) / 2, fim2 = i === P.length - 1 ? L : (s + P[i + 1]) / 2; return (fim2 - ini) / L;
 });
 }
+function dnDoDesvio(q) {
+var NR = NRm(); if (!NR) return null;
+var nm = NR.consulta("ap.manning.n", { material: "pvc_serie_r" }, "n"), n0 = nm.ok ? num(nm.valor, null) : null;
+if (n0 == null) { nm = NR.consulta("ap.manning.n", { material: "pvc" }, "n"); n0 = nm.ok ? num(nm.valor, null) : null; }
+if (n0 == null) return null;
+var l = arr(NR.linhas("ap.condutor_horizontal.capacidade", { n: n0 })), ds = l.map(function (x) { return num(x.declividade_pct, null); }).filter(function (d) { return d != null && d <= DECL_DESVIO_PCT + 1e-9; });
+if (!ds.length) return null;
+var d0 = Math.max.apply(null, ds), lin = l.filter(function (x) { return num(x.declividade_pct, null) === d0 && num(x.vazao_l_min, -1) >= q - 1e-9; }).sort(function (a, b) { return a.dn - b.dn; })[0];
+return lin ? num(lin.dn, null) : null;
+}
+function trechosDaDescida(c, tid) {
+function t(id, a, b) { return { op: "trecho", id: id, sistema: "pluvial", material: "pvc_serie_r", dn: c.dnEf || PADRAO.dn, p1: { x: a.x, y: r4(a.y), z: a.z }, p2: { x: b.x, y: r4(b.y), z: b.z } }; }
+var topo = { x: c.x, y: c.yTopo, z: c.z }, pe = { x: c.x, y: c.yBase, z: c.z }, d = c.desvioCalc;
+return d ? [t(tid, d.bocal, d.p1), t(tid + "-dv", d.p1, d.p2), t(tid + "-v", topo, pe)] : [t(tid, topo, pe)];
+}
 function distQuinaTrecho(c, s) { var m = null; c.quinas.forEach(function (q) { var d = Math.abs(s - q); if (c.fechada) d = Math.min(d, c.L - d); if (m == null || d < m) m = d; }); return m; }
 function saidasComoGerador(estado, cal) {
 var t = null; arr(estado && estado.telhados).forEach(function (x) { if (String(x.id) === String(cal.telhado)) t = x; });
@@ -74691,8 +74729,9 @@ if (I25.aviso) avisos.push("Calha embutida (T = " + T25 + " anos): " + I25.aviso
 var segs = cal.segs, cad = trechosDaCalha(segs);
 var ags = aguasDaCalha(st1, cal), Ltot0 = 0;
 segs.forEach(function (s) { Ltot0 += Lseg(s); });
-var manuais = arr(st0.condutores).filter(function (m) { return m && m.ok && String(m.calha) === String(cal.id) && String(m.id).indexOf(PREFIXO) !== 0; }), usadas = {};
-if (manuais.length) avisos.push("Calha " + cal.id + ": " + manuais.length + " descida(s) lançada(s) à mão (" + manuais.map(function (m) { return m.id; }).join(", ") + ") ficaram onde estão e entraram na conta (o DN é o do cálculo); para o arranjo automático, apague-as e rode de novo.");
+var manuais = arr(st0.condutores).filter(function (m) { return m && m.ok && String(m.calha) === String(cal.id) && (m.manual || String(m.id).indexOf(PREFIXO) !== 0); }), usadas = {}, idManual = {}, desvMan = {};
+manuais.forEach(function (m) { idManual[m.id] = 1; desvMan[m.id] = m.desvioCalc || null; });
+if (manuais.length) avisos.push("Calha " + cal.id + ": " + manuais.length + " descida(s) lançada(s) ou posicionada(s) à mão (" + manuais.map(function (m) { return m.id; }).join(", ") + ") ficaram onde estão e entraram na conta (o DN é o do cálculo); para o arranjo automático, use \"Voltar ao automático\" nas propriedades da descida (ou apague-a) e rode de novo.");
 cad.forEach(function (c) {
 c.areas = []; c.A = 0; c.amostras = []; c.fixos = [];
 manuais.forEach(function (m) {
@@ -74712,6 +74751,7 @@ var influencia = influenciaTrecho, distQuina = distQuinaTrecho;
 var Lc = Lcond[String(cal.id)];
 function dnPara(qLmin, H) { return Lc == null ? null : dnPeloAbaco(qLmin, H, Lc, { saida: saidaCalha, dnsMat: dnsMat, diMin: diMin.ok ? num(diMin.valor, null) : null }); }
 if (Lc == null) avisos.push("Calha " + cal.id + ": sem o comprimento do condutor (L) para o ábaco.");
+function comDesvio(dv, q) { if (!dv) return dv; var h = dnDoDesvio(q); if (h == null) return null; if (h <= dv.dn) return dv; var o2 = clone(dv); o2.dn = h; o2.dnDesvio = h; return o2; }
 function maisUma(c) {
 var P = c.pos.slice(), gi = -1, gv = -1;
 for (var j = 0; j < P.length; j++) { var nx = j + 1 < P.length ? P[j + 1] : (c.fechada ? P[0] + c.L : null); if (nx == null) continue; if (nx - P[j] > gv) { gv = nx - P[j]; gi = j; } }
@@ -74729,7 +74769,7 @@ var pior = null, dnRuim = null;
 for (var c2 = 0; c2 < SECOES_CANDIDATAS.length && !achou; c2++) {
 var bMm = SECOES_CANDIDATAS[c2][0], aMm = SECOES_CANDIDATAS[c2][1], ia = 0;
 if (aMm / 2 < Hmin) continue;
-var dnsC = cad.map(function (c) { return c.sds.map(function (o) { return dnPara(o.q, aMm / 2); }); });
+var dnsC = cad.map(function (c) { return c.sds.map(function (o) { var dv0 = dnPara(o.q, aMm / 2), fx0 = c.fixos.filter(function (f) { return Math.abs(f.s - o.s) < 1e-6; })[0]; return fx0 && desvMan[fx0.id] ? comDesvio(dv0, o.q) : dv0; }); });
 if (dnsC.some(function (l) { return l.some(function (x) { return !x; }); })) { dnRuim = dnsC; continue; }
 dnRuim = null;
 var ent = { situacao: "cobertura", intensidade_mm_h: Ic.valor_mm_h, fonteIntensidade: Ic.texto, areas: [], calhas: [] };
@@ -74769,13 +74809,13 @@ c.sds.forEach(function (o, i) {
 var fx = c.fixos.filter(function (f) { return !f.usado && Math.abs(f.s - o.s) < 1e-6; })[0], id;
 if (fx) { fx.usado = true; id = fx.id; manLig[id] = 1; poe({ op: "condutor", id: id, dn: num(o.dn.dn, 100) }); }
 else {
-id = idDesc(cal.id, j, cad.length > 1 || c.sds.length > 1 ? kAuto : null); kAuto++; idsNovos[id] = 1;
+do { id = idDesc(cal.id, j, cad.length > 1 || c.sds.length > 1 ? kAuto : null); kAuto++; if (idManual[id] && !(cad.length > 1 || c.sds.length > 1)) { id = idDesc(cal.id, j, kAuto); } } while (idManual[id]); idsNovos[id] = 1;
 poe({ op: "condutor", id: id, calha: String(cal.id), pos: r4(Math.max(0, Math.min(1, (c.offset + o.s) / Ltot))), dn: num(o.dn.dn, 100) });
 }
 descidas.push({ id: id, manual: !!fx, trecho: j + 1, pos: r4((c.offset + o.s) / Ltot), dist_m: r4(o.s), vazao_l_min: r4(o.q), area_m2: o.areaInfluencia_m2, coef: num(h.saidas && h.saidas[i] && h.saidas[i].coef, 1), dn: num(o.dn.dn, null), abaco: o.dn });
 });
 });
-arr(st0.condutores).forEach(function (c) { if (c && String(c.calha) === String(cal.id) && String(c.id).indexOf(PREFIXO) === 0 && !idsNovos[c.id]) poe({ op: "apagar", id: c.id }); });
+arr(st0.condutores).forEach(function (c) { if (c && String(c.calha) === String(cal.id) && String(c.id).indexOf(PREFIXO) === 0 && !idsNovos[c.id] && !idManual[c.id]) poe({ op: "apagar", id: c.id }); });
 var maiorVao = 0;
 cad.forEach(function (c) { var P = c.pos; for (var q = 0; q + 1 < P.length; q++) maiorVao = Math.max(maiorVao, (P[q + 1] - P[q]) / 2); if (P.length === 1) maiorVao = Math.max(maiorVao, c.L); });
 var dev = desenvolvimentoCalha(lg, al + maiorVao * decl / 100), dv = escolher(DESENV_CALHA, dev, "dev");
@@ -74793,17 +74833,20 @@ else if (existe(st0, id)) poe({ op: "apagar", id: id });
 });
 var st2 = est(ops), ligar = cfg.ligarHidro !== false && !!BI;
 if (ligar) {
-var porCal = {};
+var porCal = {}, naRua = {}, comRua = 0;
+arr(st2.instalacoes && st2.instalacoes.trechos).forEach(function (x) { if (x) naRua[String(x.id)] = 1; });
 arr(st2.condutores).forEach(function (c) {
 var ehT = c && String(c.id).indexOf(PREFIXO) === 0;
 if (!c || !c.ok || (!ehT && !manLig[c.id])) return;
+if (/^ap-/.test(String(c.trecho)) && naRua[String(c.trecho)]) { comRua++; return; }
 var tid = PREFIXO + "ap-" + (ehT ? String(c.id).slice(PREFIXO.length) : "m-" + c.id);
 porCal[tid] = 1;
 if (!(c.alturaM > 0.05)) return;
-poe({ op: "trecho", id: tid, sistema: "pluvial", material: "pvc_serie_r", dn: c.dnEf || PADRAO.dn, p1: { x: c.x, y: r4(c.yTopo), z: c.z }, p2: { x: c.x, y: r4(c.yBase), z: c.z } });
+trechosDaDescida(c, tid).forEach(function (o) { porCal[o.id] = 1; poe(o); });
 poe({ op: "condutor", id: c.id, trecho: tid });
 });
 arr(st0.instalacoes && st0.instalacoes.trechos).forEach(function (x) { if (x && String(x.id).indexOf(PREFIXO + "ap-") === 0 && !porCal[x.id]) poe({ op: "apagar", id: x.id }); });
+if (comRua) avisos.push(comRua + " descida(s) já estão na rede pluvial até a rua: rode de novo o Pluvial até a rua e o Dimensionar para ela acompanhar as calhas.");
 }
 var st3 = est(ops);
 arr(st3.rufosEncontro).forEach(function (r) { if (r && r.ok) { resRuf.push(r); arr(r.avisos).forEach(function (a) { avisos.push("Rufo " + r.id + ": " + a); }); } });
@@ -74864,7 +74907,10 @@ if (!idOk(o.id)) return false;
 if (o.calha !== undefined && !idOk(o.calha)) return false;
 if (!faixa(o, "pos", 0, 1) || !faixa(o, "dn", LIM.dn[0], LIM.dn[1])) return false;
 if (o.trecho !== undefined && o.trecho !== null && !idOk(o.trecho)) return false;
-return ["calha", "pos", "dn", "trecho"].some(function (k) { return o[k] !== undefined; });
+if (o.manual !== undefined && o.manual !== null && typeof o.manual !== "boolean") return false;
+if (o.direto !== undefined && o.direto !== null && typeof o.direto !== "boolean") return false;
+if (o.desvio !== undefined && o.desvio !== null && !(o.desvio && fin(o.desvio.x) && fin(o.desvio.z) && Math.abs(o.desvio.x) < 1e5 && Math.abs(o.desvio.z) < 1e5)) return false;
+return ["calha", "pos", "dn", "trecho", "manual", "direto", "desvio"].some(function (k) { return o[k] !== undefined; });
 }
 function validaRufo(o) {
 if (!idOk(o.id)) return false;
@@ -74883,7 +74929,7 @@ return undefined;
 }
 var CAMPOS = { plat: ["telhado", "arestas", "espessura", "altura", "topo", "base", "rufoCapa", "contraRufo", "abaRufo", "folgaCalha", "herdar", "faseCriada", "faseDemolida"],
 calha: ["telhado", "arestas", "largura", "altura", "declividadePct", "laminaMm", "cotaAuto"],
-cond: ["calha", "pos", "dn", "trecho"], rufo: ["telhado", "material", "corteRufo", "corteContra", "folga"] };
+cond: ["calha", "pos", "dn", "trecho", "manual", "direto", "desvio"], rufo: ["telhado", "material", "corteRufo", "corteContra", "folga"] };
 function aplicarOp(o, ctx) {
 if (!o || !ctx) return false;
 var C = idsDoCob(ctx), id = o.id, quem = o.op === "platibanda" ? "plat" : o.op === "calha" ? "calha" : o.op === "condutor" ? "cond" : o.op === "rufo" ? "rufo" : null;
@@ -74907,6 +74953,14 @@ return achou;
 }
 return false;
 }
+function moverDesvios(ctx, tid, dx, dz, telDaBorda) {
+var C = ctx && ctx.cob; if (!C) return;
+C.ordCond.forEach(function (id) {
+var c = C.cond[id]; if (!c || !c.desvio) return;
+var t = C.calha[c.calha] ? C.calha[c.calha].telhado : telDaBorda(c.calha);
+if (t != null && String(t) === String(tid)) c.desvio = { x: r6(c.desvio.x + dx), z: r6(c.desvio.z + dz) };
+});
+}
 function fim(ctx, saida, NIV) {
 if (!ctx || !saida) return;
 var bordaCota = arr(saida.bordas).some(function (b) { return b && b.ok && b.tipoBorda === "calha" && b.cotaAuto === true; });
@@ -74928,7 +74982,7 @@ var t = cal ? tel[String(cal.telhado)] : null, base = isFinite(piso) ? piso : nu
 return calcularCondutor(f, cals, base);
 });
 var trs = {}; arr(saida.instalacoes && saida.instalacoes.trechos).forEach(function (x) { if (x && x.id != null) trs[String(x.id)] = 1; });
-saida.condutores.forEach(function (c) { if (c.trecho != null) c.noHidro = !!trs[String(c.trecho)]; });
+saida.condutores.forEach(function (c) { if (c.trecho != null) c.noHidro = !!(trs[String(c.trecho)] || trs[c.trecho + "-v"]); });
 }
 if (C.ordRufo && C.ordRufo.length) saida.rufosEncontro = C.ordRufo.map(function (id) { return calcularRufo(C.rufo[id], tel, saida); });
 arr(saida.rufosEncontro).forEach(function (r) {
@@ -74943,6 +74997,7 @@ return BE.estender({ nome: "cobertura-completa", aplicar: aplicarOp, valida: val
 var BimCobertura = {
 PADRAO: PADRAO, SINAPI: SINAPI, LIM: LIM, SECOES_CANDIDATAS: SECOES_CANDIDATAS,
 calcularPlatibanda: calcularPlatibanda, calcularCalha: calcularCalha, calcularCondutor: calcularCondutor,
+pontoNaCalha: pontoNaCalha, saidasComoGerador: saidasComoGerador, dnDoDesvio: dnDoDesvio, trechosDaDescida: trechosDaDescida, moverDesvios: moverDesvios, DECL_DESVIO_PCT: DECL_DESVIO_PCT,
 listarCalhas: listarCalhas, resumoDoTelhado: resumoDoTelhado, opsCondutores: opsCondutores, baseSugerida: baseSugerida,
 desenvolvimentoCalha: desenvolvimentoCalha, entradaPluvial: entradaPluvial, dimensionarCalhas: dimensionarCalhas, secaoMinimaCalha: secaoMinimaCalha,
 quantitativo: quantitativo, sin: sin, paredesDaAresta: paredesDaAresta, paredeDominante: paredeDominante, recuosHerdados: recuosHerdados, perfilCalha: perfilCalha, diagnosticarCobertura: diagnosticarCobertura,
@@ -74962,13 +75017,245 @@ return validaCalha(o) ? o : null;
 },
 opCondutor: function (id, d) {
 d = d || {}; var o = { op: "condutor", id: id, calha: d.calha != null ? String(d.calha) : d.calha };
-["pos", "dn"].forEach(function (k) { if (d[k] !== undefined && d[k] !== null) o[k] = d[k]; });
+["pos", "dn", "manual", "direto", "desvio"].forEach(function (k) { if (d[k] !== undefined && d[k] !== null) o[k] = d[k]; });
 return validaCondutor(o) ? o : null;
 }
 };
 registrar(dep("BimEdit", "./bimedit.js"));
 global.BimCobertura = BimCobertura;
 if (typeof module !== "undefined" && module.exports) module.exports = BimCobertura;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimdescida.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(n, a) { if (global[n]) return global[n]; if (typeof require === "function") { try { return require(a); } catch (e) {} } return null; }
+function BC() { return dep("BimCobertura", "./bimcobertura.js"); }
+function BE() { return dep("BimEdit", "./bimedit.js"); }
+function arr(v) { return Array.isArray(v) ? v : []; }
+function fin(v) { return typeof v === "number" && isFinite(v); }
+function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+function virg(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function dd(a, b) { var x = a.x - b.x, z = a.z - b.z; return Math.sqrt(x * x + z * z); }
+var IMA_PAREDE = 0.10;
+var NA_CALHA = 0.15;
+var MARGEM_PONTA = 0.15;
+var SOLTO = 0.30;
+var EXTERNO = /garagem|varanda|quintal|p[aá]tio|deck|jardim|passagem|[aá]rea externa|piscina|calçada|calcada|passeio|terraço|terraco|sacada/i;
+function aplicarOps(ops, mais) { var E = BE(); return E.aplicar(E.sanear(arr(ops).concat(arr(mais)))); }
+function condutor(st, id) { return arr(st && st.condutores).filter(function (c) { return c && String(c.id) === String(id); })[0] || null; }
+function calhaDe(st, id) { return BC().listarCalhas(st).filter(function (c) { return String(c.id) === String(id); })[0] || null; }
+function paredes(st) {
+return arr(st && st.caixas).filter(function (c) { return c && c.tipo === "parede" && num(c.comprimento, 0) > 0 && !(c.faseDemolida && c.faseDemolida !== "Nenhum"); }).map(function (c) {
+var cs = Math.cos(num(c.rotY, 0)), sn = Math.sin(num(c.rotY, 0)), L = num(c.comprimento, 0), h = L / 2, alt = num(c.altura, 0);
+return { id: String(c.id), p1: { x: num(c.cx, 0) - h * cs, z: num(c.cz, 0) + h * sn }, u: { x: cs, z: -sn }, L: L, hw: num(c.espessura, 0) / 2, base: num(c.cy, 0) - alt / 2, topo: num(c.cy, 0) + alt / 2 };
+});
+}
+function naParede(w, p) {
+var dx = p.x - w.p1.x, dz = p.z - w.p1.z, s = Math.max(0, Math.min(w.L, dx * w.u.x + dz * w.u.z)), q = { x: w.p1.x + w.u.x * s, z: w.p1.z + w.u.z * s };
+return { s: s, q: q, face: dd(p, q) - w.hw };
+}
+function naCalha(cal, p) {
+var tot = 0, ac = 0, m = null, ini = 0, pos = 0, limites = [], segs = arr(cal.segs);
+segs.forEach(function (s) { tot += dd(s.a, s.b); });
+if (!(tot > 0)) return null;
+segs.forEach(function (s, i) {
+if (i && dd(segs[i - 1].b, s.a) > 0.05) { limites.push([ini, pos]); ini = pos; }
+var L = dd(s.a, s.b); pos += L; if (!(L > 0)) return;
+var u = Math.max(0, Math.min(1, ((p.x - s.a.x) * (s.b.x - s.a.x) + (p.z - s.a.z) * (s.b.z - s.a.z)) / (L * L)));
+var d = dd(p, { x: s.a.x + (s.b.x - s.a.x) * u, z: s.a.z + (s.b.z - s.a.z) * u });
+if (!m || d < m.d - 1e-9) m = { d: d, s: ac + u * L, k: limites.length };
+ac += L;
+});
+limites.push([ini, pos]);
+var fechada = limites.length === 1 && dd(segs[0].a, segs[segs.length - 1].b) <= 0.05;
+if (!fechada) { var l = limites[m.k], mg = Math.min(MARGEM_PONTA, (l[1] - l[0]) / 4); m.s = Math.max(l[0] + mg, Math.min(l[1] - mg, m.s)); }
+var posR = r4(m.s / tot), q = BC().pontoNaCalha(cal, posR);
+return { pos: posR, s: m.s, tot: tot, q: q, d: dd(p, q) };
+}
+function destino(st, cal, p) {
+var m = null;
+paredes(st).forEach(function (w) { var n = naParede(w, p); if (n.face <= IMA_PAREDE && (!m || n.face < m.n.face)) m = { w: w, n: n }; });
+var na = naCalha(cal, p), naLinha = na && na.d <= Math.max(NA_CALHA, num(cal.largura, 0) / 2);
+if (m && !(naLinha && m.n.face > 0)) { var na2 = naCalha(cal, m.n.q); return { x: r4(m.n.q.x), z: r4(m.n.q.z), na: na2, parede: m.w.id }; }
+if (naLinha) return { x: r4(na.q.x), z: r4(na.q.z), na: na, parede: null };
+return { x: r4(p.x), z: r4(p.z), na: na, parede: null };
+}
+function opsDN(st, cal, cfg, avisos) {
+var C = BC(), out = [], NR = dep("HidNormas", "./hidnormas.js"), BI = dep("BimInst", "./biminst.js");
+var lst = arr(st.condutores).filter(function (c) { return c.ok && String(c.calha) === String(cal.id); });
+if (!lst.length || !lst.some(function (c) { return c.dnEf != null; })) return out;
+if (!NR) { avisos.erro = "As tabelas da NBR 10844 ainda não carregaram: sem elas o DN não se confere. Espere um instante e clique de novo. Nada foi mudado."; return out; }
+var sg = C.saidasComoGerador(st, cal); if (!sg) { avisos.push("Há trecho da calha com água e sem descida: rode \"Rufos, calhas e descidas\" para conferir o DN."); return out; }
+cfg = cfg || {};
+var I = null;
+if (fin(Number(cfg.intensidade_mm_h)) && cfg.intensidade_mm_h != null && cfg.fonteIntensidade) I = Number(cfg.intensidade_mm_h);
+else {
+var T = C.periodoCobertura(cal.tipo === "embutida" ? "sem_extravasamento" : cfg.situacao), r = C.intensidadeNBR(cfg.cidade || C.cidadeDaObra(cfg.obra, cfg.cliente).cidade, T);
+I = r.valor_mm_h; if (r.aviso) avisos.push(r.aviso);
+}
+if (I == null) { avisos.push("Sem intensidade de chuva: DN não conferido."); return out; }
+var dm = NR.consulta("ap.condutor_vertical.di_minimo_mm", null, "valor"), dns = BI && BI.MATERIAIS && BI.MATERIAIS.pvc_serie_r ? BI.MATERIAIS.pvc_serie_r.dns : null;
+var H = num(cal.laminaMm, num(cal.altura, 0) * 1000 / 2);
+lst.forEach(function (c) {
+var g = sg[c.id]; if (!g) return;
+var q = I * g.areaInfluencia_m2 / 60, L = c.alturaM + (c.desvioCalc ? c.desvioCalc.bocal.y - c.yTopo : 0);
+var a = C.dnPeloAbaco(q, H, L, { dnsMat: dns, diMin: dm.ok ? num(dm.valor, null) : null }), dn = a ? a.dn : null;
+if (dn != null && c.desvioCalc) { var h = C.dnDoDesvio(q); dn = h == null ? null : Math.max(dn, h); }
+if (dn == null) { avisos.push("A descida " + c.id + " recebe " + virg(q) + " L/min nesta posição e nenhum DN da tabela leva: ponha mais uma descida nesta calha."); return; }
+if (dn > num(c.dnEf, 0)) out.push({ op: "condutor", id: c.id, dn: dn });
+});
+return out;
+}
+function opsHidro(st, calId, avisos, cfg, novoId) {
+var C = BC(), out = [], ids = {}, rua = false, ligada = false;
+function igual(a, b) { return a && b && dd(a, b) < 1e-3 && Math.abs(num(a.y, 0) - num(b.y, 0)) < 1e-3; }
+function poe(o) {
+var v = ids[o.id], b = o.id.replace(/-(dv|v)$/, "");
+[b, b + "-dv", b + "-v"].forEach(function (x) { if (ids[x] && num(ids[x].dn, 0) > o.dn) o.dn = num(ids[x].dn, 0); });
+if (!(v && num(v.dn, 0) === o.dn && igual(v.p1, o.p1) && igual(v.p2, o.p2))) out.push(o);
+}
+arr(st.instalacoes && st.instalacoes.trechos).forEach(function (t) { ids[String(t.id)] = t; });
+arr(st.condutores).forEach(function (c) {
+if (!c.ok || String(c.calha) !== String(calId) || c.trecho == null) return;
+var tid = String(c.trecho);
+if (!ids[tid] && !ids[tid + "-v"] && !ids[tid + "-dv"]) return;
+if (tid.indexOf(C.PREFIXO + "ap-") === 0) ligada = true;
+if (/^ap-/.test(tid)) { rua = true; return; }
+if (tid.indexOf(C.PREFIXO + "ap-") !== 0) { avisos.push("O tubo " + tid + " desta descida foi lançado à mão no hidro: mova-o junto."); return; }
+var novos = C.trechosDaDescida(c, tid), tem = {};
+novos.forEach(function (o) { tem[o.id] = 1; });
+[tid + "-dv", tid + "-v"].forEach(function (x) { if (ids[x] && !tem[x]) out.push({ op: "apagar", id: x }); });
+novos.forEach(poe);
+});
+var cn = novoId != null ? condutor(st, novoId) : null;
+if (cn && cn.ok && ligada && !rua) {
+var tn = C.PREFIXO + "ap-m-" + cn.id; C.trechosDaDescida(cn, tn).forEach(poe); out.push({ op: "condutor", id: cn.id, trecho: tn });
+}
+if (rua) {
+var HP = dep("HidPluvial", "./hidpluvial.js"), r = null;
+if (!HP) return { erro: "As ferramentas do pluvial ainda não carregaram: espere um instante e clique de novo. Nada foi mudado." };
+try { r = HP ? HP.planejar(st, { avaliarFam: cfg && cfg.avaliarFam, parametros: {} }) : null; } catch (e) { r = null; }
+if (!r || !arr(r.ops).length || !r.ok) return { erro: "A rede pluvial até a rua não se refaz com a descida neste ponto" + (r && r.pendencias && r.pendencias[0] ? ": " + r.pendencias[0].motivo : "") + ". Nada foi mudado." };
+var porD = {}; Object.keys(ids).forEach(function (x) { var k = (x.match(/^ap-d\d+/) || [x])[0]; porD[k] = Math.max(porD[k] || 0, num(ids[x].dn, 0)); });
+r.ops.forEach(function (o) { var v = o.op === "trecho" ? porD[(String(o.id).match(/^ap-d\d+/) || [o.id])[0]] : 0; if (v && v > num(o.dn, 0)) { o = JSON.parse(JSON.stringify(o)); o.dn = v; } out.push(o); });
+avisos.push("A rede pluvial até a rua foi refeita com a nova posição: rode o Dimensionar (ou Corrigir sozinho) para conferir os DN.");
+}
+return { ops: out, rua: rua };
+}
+function montar(ops, primeiras, id, calId, cfg, novoId) {
+var avisos = [], lote = primeiras.slice(), st0 = aplicarOps(ops), cal0 = calhaDe(st0, calId), st = aplicarOps(ops, lote), c = condutor(st, id), cal = calhaDe(st, calId);
+if (!c || !c.ok || !cal) return { ok: false, motivo: "A descida ficou sem calha." };
+if (!(c.alturaM > 0.05)) return { ok: false, motivo: "Neste ponto o desvio chega abaixo do piso: escolha um ponto mais perto da calha." };
+if (cal0 && BC().saidasComoGerador(st0, cal0) && !BC().saidasComoGerador(st, cal)) return { ok: false, motivo: "Assim um trecho da calha fica sem nenhuma descida e a água dele não tem por onde sair. Crie antes outra descida nesse trecho (clique na calha, longe das descidas) ou escolha um ponto no mesmo trecho. Nada foi mudado." };
+lote = lote.concat(opsDN(st, cal, cfg, avisos));
+if (avisos.erro) return { ok: false, motivo: avisos.erro };
+st = aplicarOps(ops, lote);
+var h = opsHidro(st, calId, avisos, cfg, novoId); if (h.erro) return { ok: false, motivo: h.erro };
+lote = lote.concat(h.ops);
+st = aplicarOps(ops, lote); c = condutor(st, id);
+arr(c.avisos).forEach(function (a) { if (!/a dimensionar/.test(a)) avisos.push(a); });
+return { ok: true, ops: lote, estado: st, condutor: c, avisos: avisos, rua: h.rua };
+}
+function irmas(st, c, menos) { return arr(st.condutores).filter(function (o) { return String(o.calha) === String(c.calha) && String(o.id) !== String(menos) && !o.manual; }).map(function (o) { return { op: "condutor", id: o.id, manual: true }; }); }
+function texto(d, c) {
+return (d.parede && (c.desvioCalc || dd(c, d) < 0.03) ? "Descida na parede " + d.parede : "Descida no ponto escolhido") + (c.desvioCalc ? ", com " + virg(c.desvioCalc.comprimento) + " m de desvio sob a calha" : ", direto do bocal") + (c.dnEf != null ? ", DN " + c.dnEf : "");
+}
+function opLugar(d) { return dd(d, d.na.q) <= NA_CALHA ? { manual: true, direto: true, desvio: null } : { manual: true, direto: null, desvio: { x: d.x, z: d.z } }; }
+function comLugar(o, d) { var l = opLugar(d), k; o.pos = d.na.pos; for (k in l) o[k] = l[k]; return o; }
+function ocupada(st, cal, d, menos) {
+return arr(st.condutores).filter(function (o) { return o && o.ok && String(o.calha) === String(cal.id) && String(o.id) !== String(menos) && Math.abs(num(o.posEf, 0.5) * d.na.tot - d.na.pos * d.na.tot) < 0.20; })[0] || null;
+}
+function reposicionar(ops, id, ponto, cfg) {
+if (!ponto || !fin(ponto.x) || !fin(ponto.z)) return { ok: false, motivo: "Clique um ponto válido." };
+var st = aplicarOps(ops), c = condutor(st, id); if (!c || !c.ok) return { ok: false, motivo: "Não achei a descida (ou a calha dela não existe mais)." };
+var cal = calhaDe(st, c.calha); if (!cal) return { ok: false, motivo: "A calha desta descida não existe mais." };
+var d = destino(st, cal, ponto); if (!d.na) return { ok: false, motivo: "A calha não tem comprimento." };
+var oc = ocupada(st, cal, d, c.id); if (oc) return { ok: false, motivo: "A descida " + oc.id + " já sai deste ponto da calha: escolha um ponto a 20 cm ou mais dela." };
+var r = montar(ops, [comLugar({ op: "condutor", id: c.id }, d)].concat(irmas(st, c, c.id)), c.id, c.calha, cfg);
+if (r.ok) r.texto = texto(d, r.condutor);
+return r;
+}
+function nova(ops, calhaId, ponto, cfg) {
+var st = aplicarOps(ops), cal = calhaDe(st, calhaId); if (!cal) return { ok: false, motivo: "Não achei a calha." };
+var d = destino(st, cal, ponto); if (!d.na) return { ok: false, motivo: "A calha não tem comprimento." };
+var usados = {}, k = 1; arr(st.condutores).forEach(function (o) { usados[String(o.id)] = 1; });
+while (usados["cd-" + cal.id + "-m" + k]) k++;
+var id = "cd-" + cal.id + "-m" + k;
+var oc = ocupada(st, cal, d, id); if (oc) return { ok: false, motivo: "A descida " + oc.id + " já sai deste ponto da calha: escolha um ponto a 20 cm ou mais dela." };
+var r = montar(ops, [comLugar({ op: "condutor", id: id, calha: String(cal.id) }, d)].concat(irmas(st, { calha: cal.id }, id)), id, cal.id, cfg, id);
+if (r.ok) { r.id = id; r.texto = "Nova descida. " + texto(d, r.condutor); }
+return r;
+}
+function automatico(ops, id, cfg) {
+var st = aplicarOps(ops), c = condutor(st, id); if (!c) return { ok: false, motivo: "Não achei a descida." };
+var l = arr(st.condutores).filter(function (o) { return String(o.calha) === String(c.calha) && (o.manual || o.desvio || o.direto); }).map(function (o) { return { op: "condutor", id: o.id, manual: null, desvio: null, direto: null }; });
+var r = montar(ops, l, id, c.calha, cfg); if (r.ok) r.texto = "Posição escolhida retirada: rode \"Rufos, calhas e descidas\" para o arranjo automático.";
+return r;
+}
+function donaDe(st, elId) {
+var s = String(elId == null ? "" : elId).replace(/^edit:/, ""), b = s.replace(/-(dv|v)$/, "");
+return arr(st && st.condutores).filter(function (c) { return c && c.ok && (String(c.id) === s || (c.trecho != null && (String(c.trecho) === s || String(c.trecho) === b))); })[0] || null;
+}
+function maisPerto(st, p, raio) {
+var m = null;
+arr(st && st.condutores).forEach(function (c) {
+if (!c || !c.ok) return;
+var d = Math.min(dd(p, c), c.desvioCalc ? dd(p, c.desvioCalc.bocal) : Infinity); if (d <= raio && (!m || d < m.d)) m = { d: d, c: c };
+});
+return m ? m.c : null;
+}
+function calhaPerto(st, p, raio) {
+var m = null;
+BC().listarCalhas(st).forEach(function (cal) { var n = naCalha(cal, p); if (n && n.d <= raio && (!m || n.d < m.d)) m = { d: n.d, cal: cal }; });
+return m ? m.cal : null;
+}
+function dentro(p, P) {
+var r = false, i, j;
+for (i = 0, j = P.length - 1; i < P.length; j = i++) if (((P[i].z > p.z) !== (P[j].z > p.z)) && p.x < (P[j].x - P[i].x) * (p.z - P[i].z) / (P[j].z - P[i].z) + P[i].x) r = !r;
+return r;
+}
+function noMeioDoAmbiente(st) {
+var Ws = paredes(st), out = [];
+arr(st && st.condutores).forEach(function (c) {
+if (!c || !c.ok || !(c.alturaM > 0.05)) return;
+if (Ws.some(function (w) { return naParede(w, c).face <= SOLTO; })) return;
+var a = arr(st.ambientes).filter(function (x) { return x && x.calc && arr(x.calc.contorno).length >= 3 && !EXTERNO.test(String(x.nome || "")) && dentro(c, x.calc.contorno); })[0];
+if (a) out.push({ id: c.id, ambiente: String(a.nome || "ambiente") });
+});
+return out;
+}
+function bocalLonge(st) {
+var out = [];
+arr(st && st.condutores).forEach(function (c) {
+if (!c || !c.ok || !c.desvioCalc) return;
+var cal = calhaDe(st, c.calha), na = cal && naCalha(cal, c); if (!na) return;
+var sobra = c.desvioCalc.comprimento - na.d; if (sobra > 0.5) out.push({ id: c.id, sobra: r4(sobra), ponto: { x: c.x, z: c.z } });
+});
+return out;
+}
+function paraParede(st, id, ops, cfg) {
+var c = condutor(st, id), cal = c && calhaDe(st, c.calha); if (!cal || !arr(ops).length) return null;
+var ab = [], HR = dep("HidRota", "./hidrota.js"), Ws = paredes(st), y0 = c.yBase, y1 = c.desvioCalc ? c.desvioCalc.bocal.y : c.yTopo, m = null;
+try { ab = HR ? arr(HR.obstaculosDoBim(st, null).aberturas) : []; } catch (e) { ab = []; }
+function noVao(q) { return ab.some(function (a) { if (!a.p1 || !a.p2) return false; var L = dd(a.p1, a.p2) || 1, t = Math.max(0, Math.min(1, ((q.x - a.p1.x) * (a.p2.x - a.p1.x) + (q.z - a.p1.z) * (a.p2.z - a.p1.z)) / (L * L))); return dd(q, { x: a.p1.x + (a.p2.x - a.p1.x) * t, z: a.p1.z + (a.p2.z - a.p1.z) * t }) < 0.20; }); }
+function semParede(q) { var n = 0, y; for (y = y0 + 0.3; y < y1 - 0.5; y += 1) if (!Ws.some(function (w) { return y >= w.base && y <= w.topo && naParede(w, q).face <= 0; })) n++; return n; }
+Ws.forEach(function (w) {
+for (var s = 0.2; s <= w.L - 0.2 + 1e-9; s += 0.25) {
+var q = { x: w.p1.x + w.u.x * s, z: w.p1.z + w.u.z * s }, na = naCalha(cal, q); if (!na || noVao(q)) continue;
+var custo = na.d + dd(q, c) * 0.2 + semParede(q) * 10;
+if (!m || custo < m.custo) m = { custo: custo, q: q };
+}
+});
+if (!m) return null;
+var r = reposicionar(ops, id, m.q, cfg || {});
+return r.ok && !r.rua ? { ok: true, ops: r.ops, texto: r.texto } : null;
+}
+var BimDescida = { reposicionar: reposicionar, nova: nova, automatico: automatico, donaDe: donaDe, maisPerto: maisPerto, calhaPerto: calhaPerto, destino: destino, calhaDe: calhaDe, noMeioDoAmbiente: noMeioDoAmbiente, bocalLonge: bocalLonge, paraParede: paraParede };
+global.BimDescida = BimDescida;
+if (typeof module !== "undefined" && module.exports) module.exports = BimDescida;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimtelhadoestrut.js ==== */
@@ -115400,7 +115687,7 @@ def(["civil", "estrutura", "marcenaria", "metalica"], ["cob-estrutura", "cob-est
 "tel-mod-mad-onduline", "tel-mod-mad-shingle", "tel-mod-aco-trapezoidal", "tel-mod-aco-sanduiche", "tel-mod-nenhum",
 "tel-mod-aco-viga", "tel-mod-mad-tesoura-terca"]);
 def("civil", ["cob-telha", "cob-platibanda", "cob-sanca", "cob-quant"]);
-def(["civil", "hidraulica"], ["cob-calha", "cob-calha-calc", "cob-pluvial"]);
+def(["civil", "hidraulica"], ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"]);
 def(["civil", "hidraulica", "marcenaria", MARM], ["marm-banho", "marm-cozinha", "marm-executivo"]);
 def(["civil", MARM], ["marm-ambiente", "marm-precos", "marm-orcamento"]);
 def(["civil", MARM], ["parede"]);
@@ -166047,6 +166334,116 @@ global.MetalLigAutoUI = MetalLigAutoUI;
 if (typeof module !== "undefined" && module.exports) module.exports = MetalLigAutoUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimdescidaui.js ==== */
+try {
+(function (global) {
+"use strict";
+var SUB = "cob-descida", RAIO = 1, RAIO_CALHA = 0.6;
+var armando = false, pick = null;
+function arr(v) { return Array.isArray(v) ? v : []; }
+function B() { return global.BIM || null; }
+function D() { return global.BimDescida || null; }
+function estado() { try { var b = B(); return b && b.editarEstado ? b.editarEstado().estado : null; } catch (e) { return null; } }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
+function diz(hint, t) { if (hint) hint(t); status(t); }
+function cfgObra() {
+var o = null, c = null, av = null;
+try { var G = global.Gestao, S = global.Store, A = global.Auth; if (G && G._bimSel && S && A) { o = S.obter(A.empresaId(), "obras", G._bimSel) || null; if (o && o.clienteId) c = S.obter(A.empresaId(), "clientes", o.clienteId) || null; } } catch (e) {}
+try { var b = B(); av = b && b.familiaAvaliar ? function (f, t, i) { return b.familiaAvaliar(f, t, i); } : null; } catch (e2) {}
+var r = { obra: o, cliente: c, avaliarFam: av }, cc = global.BimCoberturaUI && global.BimCoberturaUI._cidadeCalc;
+if (cc && cc.cidade && String(cc.obra) === String(o ? o.id : null)) r.cidade = cc.cidade;
+return r;
+}
+function dica() {
+if (pick) return "Agora clique ONDE o tubo deve descer (perto de uma parede ele encaixa no eixo dela). Esc cancela.";
+return "Posicionar descida: clique na descida da calha que você quer mudar — ou na calha, longe das descidas, para uma nova.";
+}
+function conferir(calhaId, cfg) {
+var C = global.BimCobertura, CU = global.BimCoberturaUI; if (!C || !CU || !CU.cartoes) return;
+function ler() {
+var r = null; try { r = C.diagnosticarCobertura(estado(), { ops: B().editarOps(), obra: cfg.obra, cliente: cfg.cliente, cidade: cfg.cidade }); } catch (e) { r = null; }
+return arr(r && r.problemas).filter(function (p) { return (p.tipo === "calha-capacidade" && arr(p.pecas).map(String).indexOf(calhaId) >= 0) || p.tipo === "descida-no-ambiente" || p.tipo === "descida-bocal-longe"; });
+}
+try { var ps = ler(); if (ps.length) CU.cartoes("Posicionar descida — conferência", ps, ler); } catch (e) {}
+}
+function hidroPronto() { var K = global.Carregar; return !!global.HidNormas || !K || !K.grupo || !K.temGrupo || !K.temGrupo("hidro"); }
+function comHidro(fn) {
+if (hidroPronto()) { fn(); return; }
+status("Carregando as tabelas da NBR 10844…");
+global.Carregar.grupo("hidro").then(fn, function () { status("Não consegui carregar as tabelas da NBR 10844 (sem internet?). Tente de novo."); });
+}
+function aplicar(r, hint, cfg) {
+if (!r || !r.ok) { diz(hint, (r && r.motivo) || "Não consegui mover a descida."); return false; }
+if (r.rua && !global.confirm("A rede pluvial até a rua já foi lançada.\n\nMudar a descida refaz essa rede (o que foi ajustado à mão nela se perde). Continuar? Um Ctrl+Z desfaz.")) { diz(hint, "Nada mudou."); return false; }
+var ok = !!B().editarLote({ op: "lote", id: "descida-" + new Date().getTime(), origem: "descida", ops: JSON.parse(JSON.stringify(r.ops)) });
+diz(hint, ok ? r.texto + "." + (r.avisos.length ? " " + r.avisos.join(" ") : "") + " Clique outra descida, ou Esc." : "Não consegui aplicar a mudança.");
+if (ok && r.condutor) conferir(String(r.condutor.calha), cfg);
+return ok;
+}
+var UI = {
+SUB: SUB, dica: dica,
+pendente: function () { return pick; },
+cancelar: function () { if (!armando) pick = null; },
+iniciar: function (e, id) {
+var b = B(); if (!b || !b.editarArmar || !D()) { status("O editor 3D não está aberto."); return false; }
+if (e && e.ligado === false) { pick = null; b.editarArmar(null); return true; }
+var st = estado(), C = global.BimCobertura;
+if (!st || !C || !C.listarCalhas(st).length) { status("Não há calha no modelo: lance a calha (Calha embutida e descidas, ou Rufos, calhas e descidas) antes."); return false; }
+var p0 = id != null ? { id: id } : null;
+pick = p0;
+var ok; armando = true;
+try { ok = b.editarArmar(SUB) !== false; } finally { armando = false; }
+if (ok && !hidroPronto()) comHidro(function () { status(dica()); }); else status(dica());
+return ok;
+},
+clique: function (sub, e, hit, p, hint) {
+if (sub !== SUB) { return false; }
+var DD = D(), st = estado(), q = hit && hit.point ? { x: hit.point.x, z: hit.point.z } : (p ? { x: p.x, z: p.z } : null);
+if (!DD || !st || !q) { diz(hint, "Clique um ponto do modelo."); return true; }
+if (!pick) {
+var ud = hit && hit.object && hit.object.userData, c = ud && ud.mid === "edit" ? DD.donaDe(st, ud.expressID) : null;
+if (!c) c = DD.maisPerto(st, q, RAIO);
+if (c) pick = { id: c.id };
+else { var cal = DD.calhaPerto(st, q, RAIO_CALHA); if (cal) pick = { calha: String(cal.id) }; else { diz(hint, "Não há descida nem calha aqui. " + dica()); return true; } }
+diz(hint, (pick.id != null ? "Descida " + pick.id + ". " : "Nova descida na calha " + pick.calha + ". ") + dica());
+return true;
+}
+if (!hidroPronto()) { diz(hint, "Carregando as tabelas da NBR 10844: clique de novo em um instante."); comHidro(function () { diz(hint, dica()); }); return true; }
+var alvo = pick, cfg = cfgObra(), ops = B().editarOps(), r; pick = null;
+try { r = alvo.id != null ? DD.reposicionar(ops, alvo.id, q, cfg) : DD.nova(ops, alvo.calha, q, cfg); } catch (ex) { r = { ok: false, motivo: "O cálculo falhou: " + ex.message }; }
+if (!aplicar(r, hint, cfg)) pick = alvo;
+return true;
+},
+previaPlanta: function (cur) {
+var st = estado(), C = global.BimCobertura, out = []; if (!st || !C) return out;
+C.listarCalhas(st).forEach(function (cal) { arr(cal.segs).forEach(function (s) { out.push({ pts: [s.a, s.b], cls: "pm-telhado-queda" }); }); });
+function bola(c, r) { var P = [], i; for (i = 0; i < 16; i++) P.push({ x: c.x + r * Math.cos(i * Math.PI / 8), z: c.z + r * Math.sin(i * Math.PI / 8) }); return P; }
+arr(st.condutores).forEach(function (c) {
+if (!c || !c.ok) return;
+var sel = pick && String(pick.id) === String(c.id);
+out.push({ pts: bola(c, sel ? 0.16 : 0.10), cls: sel ? "pm-telhado" : "pm-telhado-seta", fechar: true });
+if (c.desvioCalc) out.push({ pts: [c.desvioCalc.bocal, { x: c.x, z: c.z }], cls: "pm-telhado-seta" });
+});
+if (pick && cur && D()) {
+var cond = arr(st.condutores).filter(function (c) { return String(c.id) === String(pick.id); })[0], cal = D().calhaDe(st, cond ? cond.calha : pick.calha), d = cal ? D().destino(st, cal, cur) : null;
+if (d && d.na && d.na.q) { out.push({ pts: [d.na.q, { x: d.x, z: d.z }], cls: "pm-elastico" }); out.push({ pts: bola(d, 0.12), cls: "pm-telhado", fechar: true }); }
+}
+return out;
+},
+secoes: function (info) {
+var st = estado(), DD = D(), c = st && DD ? DD.donaDe(st, info && info.uid) : null; if (!c) return [];
+var ro = function (id, r, v) { return { id: id, rotulo: r, leitura: true, valor: v }; }, n = function (v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); };
+var ps = [ro("desc:onde", "Posição", c.desvio || c.direto ? "escolhida por você" : (c.manual ? "fixa" : "automática (o programa calcula)")), ro("desc:calha", "Calha", String(c.calha)),
+ro("desc:s", "Bocal a", n(c.distanciaDoInicio) + " m do início (calha com " + n(c.comprimentoCalha) + " m)"), ro("desc:dv", "Desvio", c.desvioCalc ? n(c.desvioCalc.comprimento) + " m" : "nenhum")];
+ps.push({ id: "desc:mover", rotulo: "Mudar de lugar", tipo: "botao", rotuloBotao: "Posicionar descida", fn: function () { UI.iniciar(null, c.id); } });
+if (c.manual || c.desvio || c.direto) ps.push({ id: "desc:auto", rotulo: "Arranjo", tipo: "botao", rotuloBotao: "Voltar ao automático", fn: function () { comHidro(function () { var cfg = cfgObra(), r; try { r = DD.automatico(B().editarOps(), c.id, cfg); } catch (e) { r = null; } aplicar(r, null, cfg); }); } });
+return [{ nome: "Descida da calha (tubo de queda)", params: ps }];
+}
+};
+global.BimDescidaUI = UI;
+if (typeof module !== "undefined" && module.exports) module.exports = UI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimcoberturaui.js ==== */
 try {
 (function (global) {
@@ -166160,14 +166557,15 @@ if (!s || !arr(s.ops).length) return;
 if (aplicar({ op: "lote", id: "cob-corr-" + p.tipo + "-" + Date.now(), origem: "corrigir-cobertura", ops: s.ops })) { status("Corrigido: " + s.texto + " (Ctrl+Z desfaz)."); if (depois) depois(); }
 } });
 }
-function cartoes(titulo, probs) {
+function cartoes(titulo, probs, reler) {
 var ov = janela(titulo, '<div id="cob-cards">' + htmlProblemas(probs) + "</div>");
 if (!ov) return;
 var cur = probs;
-function redo() { var dg = BC().diagnosticarCobertura(estado(), {}); cur = arr(dg && dg.problemas).filter(function (x) { return probs.some(function (q) { return q.tipo === x.tipo; }); }); ov.querySelector("#cob-cards").innerHTML = cur.length ? htmlProblemas(cur) : "<p><b>Resolvido.</b></p>"; }
+function redo() { if (reler) { cur = reler(); ov.querySelector("#cob-cards").innerHTML = cur.length ? htmlProblemas(cur) : "<p><b>Resolvido.</b></p>"; return; } var dg = BC().diagnosticarCobertura(estado(), {}); cur = arr(dg && dg.problemas).filter(function (x) { return probs.some(function (q) { return q.tipo === x.tipo; }); }); ov.querySelector("#cob-cards").innerHTML = cur.length ? htmlProblemas(cur) : "<p><b>Resolvido.</b></p>"; }
 ligarProblemas(ov, function () { return cur; }, redo);
 }
-function calhaCalculo() {
+function calhaCalculo() { comHidro(calhaCalculo1); }
+function calhaCalculo1() {
 var st = estado(), C = BC();
 if (!st || !C || !C.listarCalhas(st).length) { status("Lance uma calha (embutida ou de beiral) antes."); return; }
 var ov = janela("Calha pela NBR 10844", '<p>A seção sai do cálculo pluvial do módulo Hidrossanitário (<code>js/hidap.js</code>). A <b>intensidade</b> é da Tabela 5 da norma pela cidade; cidade fora da tabela fica PENDENTE (nada é adotado calado) — ou informe a intensidade <b>com a fonte</b>.</p>' +
@@ -166212,12 +166610,18 @@ if (G && G._bimSel && S && A) { o = S.obter(A.empresaId(), "obras", G._bimSel) |
 } catch (e) { }
 return { obra: o, cliente: c };
 }
-function pluvial() {
+function comHidro(fn) {
+var K = global.Carregar; if (global.HidNormas || !K || !K.grupo || !K.temGrupo || !K.temGrupo("hidro")) { fn(); return; }
+status("Carregando as tabelas da NBR 10844…");
+K.grupo("hidro").then(function () { status(""); fn(); }, function () { status("Não consegui carregar as tabelas da NBR 10844 (sem internet?). Tente de novo."); });
+}
+function pluvial() { comHidro(pluvial1); }
+function pluvial1() {
 var st = estado(), C = BC();
 if (!st || !C || !C.gerarPluvial) { status("O motor da cobertura não carregou."); return; }
 if (!arr(st.telhados).some(function (t) { return t && t.ok; })) { status("Lance um telhado (Arquitetura › Telhado) antes."); return; }
 var oc = obraECliente(), cid = C.cidadeDaObra(oc.obra, oc.cliente), temCalha = C.listarCalhas(st).length > 0;
-var ov = janela("Rufos, calhas e descidas — NBR 10844", '<p>Gera o <b>rufo e o contrarrufo</b> onde o telhado encosta em parede mais alta que a telha, a <b>calha</b> (embutida existente e, se marcar, a de beiral) e as <b>descidas</b>, dimensionadas pela NBR 10844: área de contribuição com a inclinação e o beiral, intensidade pela cidade da obra (Tabela 5), seção por Manning e condutor pela tabela. Rodar de novo refaz no lugar (um Ctrl+Z desfaz); descida lançada à mão fica onde está e entra na conta.</p>' +
+var ov = janela("Rufos, calhas e descidas — NBR 10844", '<p>Gera o <b>rufo e o contrarrufo</b> onde o telhado encosta em parede mais alta que a telha, a <b>calha</b> (embutida existente e, se marcar, a de beiral) e as <b>descidas</b>, dimensionadas pela NBR 10844: área de contribuição com a inclinação e o beiral, intensidade pela cidade da obra (Tabela 5), seção por Manning e condutor pela tabela. Rodar de novo refaz no lugar (um Ctrl+Z desfaz); descida lançada ou posicionada à mão fica onde está e entra na conta. Para mudar o lugar de uma descida: <b>Posicionar descida</b>.</p>' +
 '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:8px 0">' +
 '<label>Cidade da obra' + (cid.origem ? ' <span style="opacity:.7">(lida de: ' + esc(cid.origem) + ')</span>' : ' <span style="opacity:.7">(a obra não tem endereço)</span>') + '<input id="cob-pl-cid" class="inp" style="width:100%" value="' + esc(cid.cidade || "") + '" placeholder="ex.: Belo Horizonte/MG"></label>' +
 '<label>Chapa do rufo<select id="cob-pl-mat" class="inp" style="width:100%"><option value="galv24">Aço galvanizado nº 24</option><option value="galv26">Aço galvanizado nº 26</option><option value="aluminio">Alumínio</option></select></label>' +
@@ -166229,6 +166633,7 @@ ov.querySelector("#cob-pl-gerar").addEventListener("click", function () {
 var B = global.BIM, out = ov.querySelector("#cob-pl-res");
 var cfg = { obra: oc.obra, cliente: oc.cliente, material: ov.querySelector("#cob-pl-mat").value, calhaBeiral: !!ov.querySelector("#cob-pl-beiral").checked, ligarHidro: !!ov.querySelector("#cob-pl-hidro").checked };
 var cv = ov.querySelector("#cob-pl-cid").value.trim(); if (cv) cfg.cidade = cv;
+BimCoberturaUI._cidadeCalc = { obra: oc.obra ? oc.obra.id : null, cidade: cv };
 var r; try { r = C.gerarPluvial(B && B.editarOps ? B.editarOps() : [], cfg); } catch (e) { r = { ok: false, motivo: "O cálculo falhou: " + e.message }; }
 if (!r.ok) { out.innerHTML = "<p><b>" + esc(r.motivo) + "</b></p>" + lista("Avisos", r.avisos); status(r.motivo); return; }
 if (!aplicar(r.lote)) { out.innerHTML = "<p>Não consegui aplicar o lote no modelo.</p>"; return; }
@@ -166286,7 +166691,7 @@ janela("Quantitativo da cobertura e do forro", '<p>' + q.comCodigo + ' item(ns) 
 }
 var BimCoberturaUI = {
 ativo: previa,
-janela: janela, estado: estado,
+janela: janela, estado: estado, cartoes: cartoes,
 acoes: { estrutura: estrutura, verificar: verificar, trocarTipo: trocarTipo, platibanda: platibanda, calha: calha, calhaCalculo: calhaCalculo, pluvial: pluvial, sanca: sanca, estruturaForro: estruturaForro, luminarias: luminarias, quantitativo: quantitativo },
 registrar: function (reg, arqui, opts) {
 var pv = opts && opts.previa != null ? !!opts.previa : previa();
@@ -166302,7 +166707,8 @@ itens: [{ id: "cob-estr-auto", rotulo: "Pelo tipo da telha (sanduíche = aço, f
 { id: "cob-platibanda", rotulo: "Platibanda\ne rufos", icone: "parede", grande: true, dica: "Platibanda em volta do telhado com rufo de capa no topo e contra-rufo no encontro com a telha. Clique de novo para tirar." },
 { id: "cob-calha", rotulo: "Calha embutida\ne descidas", icone: "regua", grande: true, dica: "Calha embutida atrás da platibanda (na aresta do beiral) e uma descida por calha. Clique de novo para tirar." },
 { id: "cob-calha-calc", rotulo: "Calha pela\nNBR 10844", icone: "calculadora", grande: true, dica: "Vazão e capacidade da calha pela NBR 10844 (cálculo pluvial do módulo Hidrossanitário). Cidade fora da Tabela 5 fica pendente." },
-{ id: "cob-pluvial", rotulo: "Rufos, calhas\ne descidas", icone: "regua", grande: true, dica: "Gera e dimensiona pela NBR 10844: rufo e contrarrufo onde o telhado encosta em parede mais alta, calha (embutida e de beiral), descidas e condutores pela cidade do endereço da obra. Rodar de novo refaz no lugar." }
+{ id: "cob-pluvial", rotulo: "Rufos, calhas\ne descidas", icone: "regua", grande: true, dica: "Gera e dimensiona pela NBR 10844: rufo e contrarrufo onde o telhado encosta em parede mais alta, calha (embutida e de beiral), descidas e condutores pela cidade do endereço da obra. Rodar de novo refaz no lugar." },
+{ id: "cob-descida", rotulo: "Posicionar\ndescida", icone: "regua", grande: true, tipo: "alterna", dica: "Escolha onde o tubo de queda da calha desce: clique a descida e depois o ponto (na planta ou no 3D). Na calha, o bocal corre até lá; fora dela, o tubo vai por um trecho deitado. Perto de uma parede, encaixa no eixo dela." }
 ]);
 R.acrescentar("arquitetura", "Arquitetura", "Forro completo", [
 { id: "cob-sanca", rotulo: "Sanca com\nluz indireta", icone: "camadas", grande: true, dica: "Rebaixo perimetral no forro (recuo e profundidade configuráveis) com fita de LED escondida. Clique de novo para tirar." },
@@ -166318,9 +166724,11 @@ reg["cob-estr-verificar"] = function () { verificar(); return true; };
 T.TIPOS.forEach(function (x) { reg["cob-tt-" + x.id] = function () { trocarTipo(x.id); return true; }; });
 reg["cob-telha"] = function () { return true; };
 reg["cob-platibanda"] = function () { platibanda(); return true; };
+if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf("cob-descida") < 0) R._EXCLUSIVOS.push("cob-descida");
 reg["cob-calha"] = function () { calha(); return true; };
 reg["cob-calha-calc"] = function () { calhaCalculo(); return true; };
 reg["cob-pluvial"] = function () { pluvial(); return true; };
+if (global.BimDescidaUI) reg["cob-descida"] = function (e) { return global.BimDescidaUI.iniciar(e); };
 reg["cob-sanca"] = function () { sanca(); return true; };
 reg["cob-forro-estrutura"] = function () { estruturaForro(); return true; };
 reg["cob-luminarias"] = function () { luminarias(); return true; };
@@ -166416,7 +166824,12 @@ if (!c || !c.ok || !(c.alturaM > 0.05) || c.noHidro) return;
 var m = self._m(THREE, "pvc"), r = (c.dnDesenho || 100) / 2000;
 var cil = new THREE.Mesh(new THREE.CylinderGeometry(r, r, c.alturaM, 20), m);
 cil.position.set(c.x, c.yBase + c.alturaM / 2, c.z); addMesh(cil, c.id, c.ifc, m);
-nomeEl(c.id, c.ifc, "Condutor vertical pluvial (sintético " + c.id + ")", { comprimento: c.alturaM, contagem: 1 });
+if (c.desvioCalc) [[c.desvioCalc.bocal, c.desvioCalc.p1], [c.desvioCalc.p1, c.desvioCalc.p2]].forEach(function (par) {
+var A = new THREE.Vector3(par[0].x, par[0].y, par[0].z), Bv = new THREE.Vector3(par[1].x, par[1].y, par[1].z), L9 = A.distanceTo(Bv); if (!(L9 > 0.001)) return;
+var c9 = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L9, 20), m); c9.position.copy(A).add(Bv).multiplyScalar(0.5);
+c9.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Bv.clone().sub(A).normalize()); addMesh(c9, c.id, c.ifc, m);
+});
+nomeEl(c.id, c.ifc, "Condutor vertical pluvial (sintético " + c.id + ")", { comprimento: c.comprimentoTubo || c.alturaM, contagem: 1 });
 });
 arr(st.sancas).forEach(function (s) {
 if (!s || !s.ok) return;
@@ -194504,7 +194917,7 @@ return o;
 var G = null;
 var OPC_CANTO = [{ id: "topo", rotulo: "Topo — a criada antes passa (padrão)" }, { id: "esquadria", rotulo: "Meia-esquadria" }];
 var ROT_SUB = { parede: "Parede", laje: "Laje por contorno", furo: "Furo na laje", pilar: "Pilar por perfil", viga: "Viga por perfil", eixo: "Eixos", escada: "Escada", guarda: "Guarda-corpo", forro: "Forro", rodape: "Rodapé", rampa: "Rampa", trelica: "Treliça",
-telhado: "Telhado", fundacao: "Fundação", "telhado-borda": "Bordas do telhado", "telhado-unir": "Unir telhado",
+telhado: "Telhado", fundacao: "Fundação", "telhado-borda": "Bordas do telhado", "telhado-unir": "Unir telhado", "cob-descida": "Posicionar descida",
 "p11-topo": "Topossólido", "p11-subregiao": "Sub-região", "p11-rotular": "Rotular curvas",
 "p11-plataforma": "Plataforma", "p11-divisa": "Linha de divisa", "p11-comp": "Componente de terreno" };
 var BimArqUI = {
@@ -200120,7 +200533,7 @@ var TIPO_PADRAO = {}; TIPOS_SNAP.forEach(function (t) { TIPO_PADRAO[t] = t !== "
 function tipoDe(T, t) { return T && typeof T[t] === "boolean" ? T[t] : TIPO_PADRAO[t]; }
 var TRACO = { parede: 1, viga: 1, eixo: 1, laje: 1, furo: 1, forro: 1, guarda: 1, escada: 1, rampa: 1, trelica: 1, inst: 1,
 extrusao: 1, varredura: 1, mover: 1, copiar: 1, espelhar: 1, girar: 1, matriz: 1, cota: 1, separador: 1 };
-var ROTULOS = { parede: "Parede", laje: "Laje", furo: "Furo na laje", forro: "Forro", pilar: "Pilar", viga: "Viga", eixo: "Eixo", escada: "Escada",
+var ROTULOS = { "cob-descida": "Posicionar descida", parede: "Parede", laje: "Laje", furo: "Furo na laje", forro: "Forro", pilar: "Pilar", viga: "Viga", eixo: "Eixo", escada: "Escada",
 rampa: "Rampa", trelica: "Treliça", guarda: "Guarda-corpo", familia: "Componente", inst: "Instalações", cobertura: "Cobertura",
 mover: "Mover", copiar: "Copiar", espelhar: "Espelhar", girar: "Girar", matriz: "Matriz", cota: "Cota", apagar: "Apagar",
 anotar: "Anotar", ambiente: "Ambiente", separador: "Separador de ambiente", extrusao: "Extrusão", revolucao: "Revolução",
@@ -201566,6 +201979,10 @@ if (sub === "telhado" && global.BimP3UI && global.BimP3UI._m3d && global.BimP3UI
 var lpT = []; try { lpT = global.BimP3UI._m3d.previaPlanta(r ? r.p : null) || []; } catch (eT) { lpT = []; }
 lpT.forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
 }
+if (sub === "cob-descida" && global.BimDescidaUI) {
+var lpD = []; try { lpD = global.BimDescidaUI.previaPlanta(r ? r.p : null) || []; } catch (eD) { lpD = []; }
+lpD.forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
+}
 if (sub === "familia" && r && this._familiaHospedada()) this._desenharVao(id, caminho, r, t);
 if (sub === "familia") this._desenharSetas(id, g, u);
 if (r && r.sn && r.sn.tipo) {
@@ -201779,7 +202196,8 @@ if (F && (F.pts.length || F.picks.length)) { self._formaLimpar(); status("Forma 
 if (naPlanta) {
 var t = self.api().traco();
 var p3p = sub === "telhado" && global.BimP3UI && global.BimP3UI._m3d && global.BimP3UI._m3d.pendentes ? global.BimP3UI._m3d.pendentes() : 0;
-if (t.p1 || t.pts.length || t.vol.length || p3p) { self.api().cancelar(); st.cur = null; if (st.id) self._desenhar(st.id); status("Traço encerrado — clique o início do próximo, ou Esc para sair da ferramenta."); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+var dsP = sub === "cob-descida" && global.BimDescidaUI && global.BimDescidaUI.pendente();
+if (t.p1 || t.pts.length || t.vol.length || p3p || dsP) { self.api().cancelar(); st.cur = null; if (st.id) self._desenhar(st.id); status("Traço encerrado — clique o início do próximo, ou Esc para sair da ferramenta."); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
 }
 return;
 }
@@ -206297,7 +206715,7 @@ var ABA_ARQUITETURA = [
 { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },
 { nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
 { nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
-{ nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial"] },
+{ nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
 { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
 { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
 { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },

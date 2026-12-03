@@ -15353,7 +15353,7 @@
       /* família paramétrica colocada aqui (uid "edit:f…"): Propriedades dela */
       if (info.uid && /^edit:f\d+$/.test(info.uid)) { var pf = this._famPropsInstancia(info.uid.slice(5)); if (pf) return pf; }
       /* tubo, peça ou conexão de instalação (B5, js/biminstui.js) */
-      if (window.BimInstUI && BimInstUI.ehInst(info.uid)) { var pin = BimInstUI.props(info.uid); if (pin) return pin; }
+      if (window.BimInstUI && BimInstUI.ehInst(info.uid)) { var pin = BimInstUI.props(info.uid); if (pin) { try { if (window.BimDescidaUI && pin.secoes) pin.secoes = pin.secoes.concat(BimDescidaUI.secoes(info)); } catch (eDs) {} return pin; } }
       var self = this, el = null;
       try { (BIM.elementos || []).some(function (e) { if (e.uid === info.uid) { el = e; return true; } return false; }); } catch (e0) {}
       var tipo = String(info.tipo || ""), cat = "";
@@ -15368,7 +15368,7 @@
         { nome: "Obra", params: [ ro("peca-etapa", "Etapa", info.etapa), ro("peca-fase", "Fase", info.fase) ]
           .concat(el && el.detalhe ? [{ id: "peca-det", rotulo: "Detalhe", tipo: "botao", rotuloBotao: "Detalhe " + el.detalhe, fn: function () { self._pecaDetalhe(el.detalhe); } }] : []) },
         { nome: "Quantidades", params: [ ro("peca-comp", "Comprimento", num(q.comprimento, "m")), ro("peca-area", "Área", num(q.area, "m²")), ro("peca-vol", "Volume", num(q.volume, "m³")) ] }
-      ].concat(window.BimArqUI ? BimArqUI.secoesProps(info) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(info) : []).concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []).concat([
+      ].concat(window.BimArqUI ? BimArqUI.secoesProps(info) : []).concat(window.BimDescidaUI ? BimDescidaUI.secoes(info) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(info) : []).concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []).concat([
         { nome: "Dados", params: [ { id: "peca-ifc", rotulo: "Parâmetros do IFC", tipo: "botao", rotuloBotao: "Ver todos", fn: function () { self._bimVerProps(info); } },
           { id: "peca-familia-salvar", rotulo: "Banco de famílias", tipo: "botao", rotuloBotao: "Salvar família", fn: function () { self._bimSalvarFamilia(info); } } ] }
       ]);
@@ -15397,7 +15397,7 @@
       /* P12: instalação (trecho, conexão, acessório) — a paleta do registro e, embaixo, as seções da B5/P12
          (material, DN, aplicação, SINAPI, sistema, acessório no tubo, paralelos). Duto e ralo: a tela da B5. */
       if (window.BimInstUI && BimInstUI.ehInst(uid) && BimInstUI.extrasPaleta) {
-        return BimPropsUI.esquema(info, this, { extras: function () { try { return BimInstUI.extrasPaleta(uid); } catch (eI) { return []; } }, aoMudarExtra: function (pid, valor) {
+        return BimPropsUI.esquema(info, this, { extras: function () { var xD = []; try { if (window.BimDescidaUI) xD = BimDescidaUI.secoes(info); } catch (eDs) { xD = []; } try { return xD.concat(BimInstUI.extrasPaleta(uid)); } catch (eI) { return xD; } }, aoMudarExtra: function (pid, valor) {
           BimInstUI.mudarExtra(uid, pid, valor);
           try { BimShell.pintarProps(self._bimPropsPeca(info)); } catch (eR) {}
         } });
@@ -15428,6 +15428,7 @@
             .concat(window.MobTrocaUI ? MobTrocaUI.acoes(fid) : []) });   /* mobiliário do catálogo: Trocar por… e Fabricante/linha/acabamento */
         } else {
           if (window.BimArqUI) extras = extras.concat(BimArqUI.secoesExtrasPaleta(info));
+          if (window.BimDescidaUI) extras = extras.concat(BimDescidaUI.secoes(info));
           if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado) extras = extras.concat(BimTelhadoPecaUI.secoesTelhado(info));   /* T5: peças editadas do telhado */
           extras = extras.concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []);
         }
