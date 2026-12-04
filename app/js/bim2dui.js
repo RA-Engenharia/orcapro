@@ -945,6 +945,28 @@
         });
         c._zs.somar({ resto: ZSv.logFator(ev, 1.18, v.clientHeight), p: p });
       }, { passive: false });
+      /* NativBIM ACERVO (E1, 04/12/2026, js/acervoui.js): o cartão arrastado do Acervo cai NA PLANTA também — o BIM abre na planta
+         baixa e é nela que a maioria modela. Arma a família do cartão e entrega o ponto solto ao mesmo clique da planta
+         (BimPlantaModelar.clique2d: snaps, nível da planta, hospedagem em parede). O stopPropagation impede o drop do 3D
+         (js/bim.js onDrop, que fica no host por baixo) de colocar a peça de novo pela câmera escondida. */
+      var TIPO_ACV = "text/x-nativbim-acervo";
+      var ehAcervo = function (ev) { var ts = ev.dataTransfer && ev.dataTransfer.types; return !!ts && [].indexOf.call(ts, TIPO_ACV) >= 0; };
+      v.addEventListener("dragover", function (ev) { if (ehAcervo(ev) && self.ehPlanta(id)) { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; } });
+      v.addEventListener("drop", function (ev) {
+        if (!ehAcervo(ev)) return;
+        ev.preventDefault(); ev.stopPropagation();
+        var stt = function (t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (eS) {} };
+        if (!self.ehPlanta(id)) { stt("Solte a peça do Acervo na planta baixa ou no 3D."); return; }
+        var AC = global.AcervoUI, d = AC && AC.pecaDoArrasto ? AC.pecaDoArrasto(ev.dataTransfer.getData(TIPO_ACV)) : null, Bb = global.BIM;
+        if (!d) { stt("Não reconheci a peça arrastada do Acervo."); return; }
+        if (!Bb || !Bb.editarArmarFamilia || !Bb.editarArmarFamilia(d.famId, d.tipoId)) { stt("Esta peça do Acervo não está na biblioteca deste BIM."); return; }
+        var PMa = global.BimPlantaModelar, pt = self._ptSvg(id, ev), n0 = Bb.editarOps ? Bb.editarOps().length : 0;
+        var foi = !!(PMa && PMa.clique2d && pt && PMa.clique2d(id, { button: 0, clientX: ev.clientX, clientY: ev.clientY, target: ev.target, shiftKey: false, ctrlKey: false, metaKey: false }, pt));
+        var pos = Bb.editarOps ? Bb.editarOps().length > n0 : foi;
+        /* o arrasto coloca UMA peça (como no 3D, js/bim.js S._acervoSoltar): desarma, senão o próximo clique na planta punha outra */
+        try { Bb.editarArmar(null); } catch (eD) {}
+        stt(pos ? "Peça do Acervo colocada. Arraste outra, ou use “Colocar no modelo” na ficha para pôr várias." : "Não consegui colocar a peça neste ponto da planta.");
+      });
       v.addEventListener("pointerdown", function (ev) {
         var c = self._cache[id]; if (!c || !c.vb) return;
         if (c._zs) c._zs.concluir();   /* ZOOM SUAVE: o botão apertado assenta o zoom (o ponto do clique é o que a pessoa vê) */

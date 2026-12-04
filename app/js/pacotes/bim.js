@@ -115756,7 +115756,7 @@ function def(disc, ids) { ids.forEach(function (id) { MAPA[id] = disc === COMUM 
 def(COMUM, [
 "novo-projeto", "abrir-opbim", "abrir-ifc", "arquivo-obra", "exemplo", "importar-outros", "gerar-volumetria", "p3d",
 "salvar-opbim", "salvar-modelo", "exportar-ifc", "exportar-revit", "enviar-sketchup", "modelos", "remover-modelos",
-"niveis", "nivel-atual", "plano-trabalho", "editar-tipo", "combinar", "componente", "eixo",
+"niveis", "nivel-atual", "plano-trabalho", "editar-tipo", "combinar", "componente", "acervo", "eixo",
 "mover-preciso", "copiar", "espelhar", "girar", "matriz", "snaps-editor", "alinhar", "deslocamento",
 "aparar-canto", "aparar-varios", "dividir-elemento", "fixar", "desafixar", "criar-similar", "escala", "elevar",
 "converter-ifc",
@@ -116365,6 +116365,7 @@ Ribbon.NOVOS = {
 "editor-familia": { id: "editor-familia", rotulo: "Nova\nfamília", icone: "editar", grande: true, dica: "Criar uma família paramétrica: parâmetros de tipo e instância, fórmulas, tipos, geometria, vão e quantitativo." },
 "orc-modelo": { id: "orc-modelo", rotulo: "Orçamento\ndo modelo", icone: "calculadora", grande: true, dica: "O modelo já orçado: cada peça com composição SINAPI soma custo MO/MAT/EQ, horas de cada função, prazo com a equipe e peso — e o botão cria o orçamento da obra com os itens." },
 "componente": { id: "componente", rotulo: "Componente", icone: "familia", grande: true, dica: "Colocar uma família (mobiliário, louça, equipamento, pilar…). Escolha o tipo na biblioteca e clique no modelo." },
+"acervo": { id: "acervo", rotulo: "Acervo", icone: "familia", grande: true, dica: "NativBIM Acervo: móveis, louças, luminárias, esquadrias e equipamentos prontos — busque a peça e arraste para o modelo (ou clique e coloque)." },
 "enviar-sketchup": { id: "enviar-sketchup", rotulo: "SketchUp", icone: "exportar", grande: true, requer: "modelo", dica: "Enviar para o SketchUp: grava o arquivo .orcapro-su.json com o que foi modelado aqui e TUDO de cada peça (parâmetros das Propriedades, classe IFC, fase, marca, comentários, código de orçamento, nível, ambiente), materiais com cor e as famílias como componentes. No SketchUp, Extensões › OrçaPRO › Importar do OrçaPRO (extensão baixada em Importar de outros programas › SketchUp)." },
 "salvar-opbim": { id: "salvar-opbim", rotulo: "Salvar\n.opbim", icone: "salvar", grande: true, dica: "Salvar o PROJETO OrçaPRO (.opbim): o que foi modelado aqui, as famílias usadas, níveis, plantas e cortes e os IFC vinculados — um arquivo para mandar a outro usuário." },
 "abrir-opbim": { id: "abrir-opbim", rotulo: "Abrir\n.opbim", icone: "abrir", grande: true, dica: "Abrir um Projeto OrçaPRO (.opbim) recebido: entra o modelo, as famílias, os níveis e as vistas." },
@@ -116413,7 +116414,7 @@ Ribbon.LAYOUT_B1 = [
 { nome: "Salvar e enviar", ids: ["salvar-opbim", "salvar-modelo", "exportar-ifc", "exportar-revit"] },
 { nome: "Enviar para", ids: ["enviar-sketchup"] }] },
 { id: "arquitetura", rotulo: "Arquitetura", paineis: [
-{ nome: "Construir", ids: ["parede", "piso", "porta", "janela", "cobertura", "componente", "editor"] },
+{ nome: "Construir", ids: ["parede", "piso", "porta", "janela", "cobertura", "componente", "acervo", "editor"] },
 { nome: "Tipo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
 { nome: "Referência", ids: ["niveis", "nivel-atual", "plano-trabalho"] },
 { nome: "Por comando", ids: ["modelar-ia"] }] },
@@ -121765,6 +121766,23 @@ self._aplicarVb(id, { x: q[0] - (q[0] - v.x) * g, y: q[1] - (q[1] - v.y) * g, w:
 });
 c._zs.somar({ resto: ZSv.logFator(ev, 1.18, v.clientHeight), p: p });
 }, { passive: false });
+var TIPO_ACV = "text/x-nativbim-acervo";
+var ehAcervo = function (ev) { var ts = ev.dataTransfer && ev.dataTransfer.types; return !!ts && [].indexOf.call(ts, TIPO_ACV) >= 0; };
+v.addEventListener("dragover", function (ev) { if (ehAcervo(ev) && self.ehPlanta(id)) { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; } });
+v.addEventListener("drop", function (ev) {
+if (!ehAcervo(ev)) return;
+ev.preventDefault(); ev.stopPropagation();
+var stt = function (t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (eS) {} };
+if (!self.ehPlanta(id)) { stt("Solte a peça do Acervo na planta baixa ou no 3D."); return; }
+var AC = global.AcervoUI, d = AC && AC.pecaDoArrasto ? AC.pecaDoArrasto(ev.dataTransfer.getData(TIPO_ACV)) : null, Bb = global.BIM;
+if (!d) { stt("Não reconheci a peça arrastada do Acervo."); return; }
+if (!Bb || !Bb.editarArmarFamilia || !Bb.editarArmarFamilia(d.famId, d.tipoId)) { stt("Esta peça do Acervo não está na biblioteca deste BIM."); return; }
+var PMa = global.BimPlantaModelar, pt = self._ptSvg(id, ev), n0 = Bb.editarOps ? Bb.editarOps().length : 0;
+var foi = !!(PMa && PMa.clique2d && pt && PMa.clique2d(id, { button: 0, clientX: ev.clientX, clientY: ev.clientY, target: ev.target, shiftKey: false, ctrlKey: false, metaKey: false }, pt));
+var pos = Bb.editarOps ? Bb.editarOps().length > n0 : foi;
+try { Bb.editarArmar(null); } catch (eD) {}
+stt(pos ? "Peça do Acervo colocada. Arraste outra, ou use “Colocar no modelo” na ficha para pôr várias." : "Não consegui colocar a peça neste ponto da planta.");
+});
 v.addEventListener("pointerdown", function (ev) {
 var c = self._cache[id]; if (!c || !c.vb) return;
 if (c._zs) c._zs.concluir();
@@ -131238,6 +131256,156 @@ try { BimPintarCat.registrar(); } catch (eR) { }
 if (typeof module !== "undefined" && module.exports) module.exports = BimPintarCat;
 global.BimPintarCat = BimPintarCat;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/acervoui.js ==== */
+try {
+(function (global) {
+"use strict";
+var URL_INDICE = "data/acervo-indice.json", TIPO_ARRASTO = "text/x-nativbim-acervo", LOTE = 60;
+var LIC = { RA: "Modelo RA — desenhado pela RA Engenharia com as medidas da ficha pública do fabricante; uso livre no NativBIM." };
+var S = { indice: null, carregando: null, busca: "", cat: "", mostrar: LOTE, aberta: null, el: null, obs: null };
+function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+function sem(t) { return String(t || "").toLowerCase().normalize ? String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "") : String(t || "").toLowerCase(); }
+function cm(m) { return String(Math.round(m * 100)); }
+function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
+var A = {
+filtrar: function (pecas, busca, cat) {
+var ps = sem(busca).split(/\s+/).filter(Boolean);
+return (pecas || []).filter(function (p) {
+if (cat && p.c !== cat) return false;
+if (!ps.length) return true;
+var alvo = sem([p.n, p.s, p.f, p.e].join(" "));
+return ps.every(function (w) { return alvo.indexOf(w) >= 0; });
+});
+},
+dadoArrasto: function (p) { return JSON.stringify({ id: p.id, famId: p.p && p.p.famId, tipoId: p.p && p.p.tipoId, tipo: p.p && p.p.tipo }); },
+linkOk: function (u) { return typeof u === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(u); },
+doIndice: function (d, pecas) {
+if (!d) return null;
+for (var i = 0; i < (pecas || []).length; i++) { var p = pecas[i]; if (p.id === d.id && p.p && p.p.famId === d.famId && String(p.p.tipoId) === d.tipoId) return d; }
+return null;
+},
+lerArrasto: function (txt) {
+var d; try { d = JSON.parse(txt); } catch (e) { return null; }
+if (!d || d.tipo !== "familia" || !d.famId) return null;
+return { id: String(d.id || ""), famId: String(d.famId), tipoId: d.tipoId == null ? "" : String(d.tipoId) };
+},
+medidas: function (p) { return p.d ? cm(p.d[0]) + " × " + cm(p.d[1]) + " × " + cm(p.d[2]) + " cm" : ""; },
+licenca: function (p) { return LIC[p.l] || ("Licença: " + (p.l || "não informada")); },
+TIPO_ARRASTO: TIPO_ARRASTO
+};
+function carregar() {
+if (S.indice) return Promise.resolve(S.indice);
+if (S.carregando) return S.carregando;
+S.carregando = fetch(URL_INDICE, { cache: "no-cache" }).then(function (r) {
+if (!r.ok) throw new Error("HTTP " + r.status);
+return r.json();
+}).then(function (j) {
+if (!j || j.formato !== 1 || !Array.isArray(j.pecas)) throw new Error("índice em formato desconhecido");
+S.indice = j; return j;
+}).catch(function (e) { S.carregando = null; throw e; });
+return S.carregando;
+}
+function registrarFamilias() {
+var B = global.BIM;
+try { if (B && B.familiasDefinir && global.FamiliaUI) B.familiasDefinir(global.FamiliaUI.biblioteca({ registro: true }), { seMudou: true }); } catch (e) {}
+}
+function colocar(p) {
+var B = global.BIM; if (!B || !B.editarArmar) { toast("Abra o BIM para colocar a peça.", "aviso"); return; }
+if (!p.p || p.p.tipo !== "familia") { toast("Esta peça ainda não pode ser colocada nesta versão.", "aviso"); return; }
+registrarFamilias();
+if (B.editarArmarFamilia) B.editarArmarFamilia(p.p.famId, p.p.tipoId); else B.editarArmar("familia", { famId: p.p.famId, tipoId: p.p.tipoId });
+try { if (global.BimShell && global.BimShell.status) global.BimShell.status("Colocar \"" + p.n + "\" — " + (p.h === "parede" ? "clique numa parede criada aqui (o vão abre sozinho)." : "clique no modelo; barra de espaço gira 90°.") + " Esc encerra."); } catch (e) {}
+}
+function miniatura(p) {
+var FM = global.FamiliasMob; if (!FM || !FM.miniatura || !p.p) return "";
+try { return FM.miniatura(p.p.famId, p.p.tipoId) || ""; } catch (e) { return ""; }
+}
+var CSS = ".acv{position:fixed;top:150px;right:8px;bottom:36px;width:360px;max-width:calc(100vw - 16px);z-index:60;display:flex;flex-direction:column;" +
+"background:var(--rv-painel-bg,#fff);color:var(--rv-painel-tx,#1d2330);border:1px solid var(--rv-linha-forte,#c9ced6);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);font-size:13px}" +
+".acv-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--rv-linha,#e3e6ea)}.acv-top b{flex:1;font-size:14px}" +
+".acv-x{border:0;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:inherit;min-width:32px;min-height:32px;border-radius:6px}.acv-x:hover{background:var(--rv-hover,#eef1f5)}" +
+".acv-busca{margin:10px 12px 6px;padding:8px 10px;border:1px solid var(--rv-linha-forte,#c9ced6);border-radius:8px;background:transparent;color:inherit;font-size:13px}" +
+".acv-chips{display:flex;flex-wrap:wrap;gap:4px;padding:0 12px 8px}.acv-chip{border:1px solid var(--rv-linha,#e3e6ea);background:transparent;color:inherit;border-radius:14px;padding:4px 9px;font-size:12px;cursor:pointer}" +
+".acv-chip.on{border-color:var(--rv-ativo-borda,#2c6bd6);background:var(--rv-hover,#eef1f5);font-weight:600}" +
+".acv-nota{padding:0 12px 6px;font-size:12px;opacity:.75}.acv-lista{flex:1;overflow:auto;padding:4px 8px 10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start}" +
+".acv-card{border:1px solid var(--rv-linha,#e3e6ea);border-radius:8px;padding:6px;cursor:grab;display:flex;flex-direction:column;gap:4px;background:transparent;color:inherit;text-align:left;font:inherit}" +
+".acv-card:hover,.acv-card:focus-visible{border-color:var(--rv-ativo-borda,#2c6bd6);outline:none}.acv-card.on{grid-column:1 / -1;cursor:default}" +
+".acv-mini{height:84px;display:flex;align-items:center;justify-content:center;background:var(--rv-hover,#f3f5f8);border-radius:6px;overflow:hidden}.acv-mini img{max-width:100%;max-height:100%}" +
+".acv-mini span{font-size:11px;opacity:.6;padding:4px;text-align:center}.acv-n{font-size:12px;line-height:1.25;max-height:3.75em;overflow:hidden}.acv-d{font-size:11px;opacity:.7}" +
+".acv-ficha{font-size:12px;line-height:1.45;display:flex;flex-direction:column;gap:3px}.acv-ficha a{color:var(--rv-ativo-borda,#2c6bd6)}" +
+".acv-bt{margin-top:4px;padding:7px 10px;border-radius:7px;border:1px solid var(--rv-ativo-borda,#2c6bd6);background:var(--rv-ativo-borda,#2c6bd6);color:#fff;cursor:pointer;font-weight:600;min-height:32px}" +
+".acv-mais{grid-column:1 / -1;padding:8px;border:1px dashed var(--rv-linha-forte,#c9ced6);border-radius:8px;background:transparent;color:inherit;cursor:pointer}" +
+"@media (max-width:600px){.acv{top:auto;height:62vh;left:8px;right:8px;width:auto}}";
+function montar() {
+if (S.el && document.body.contains(S.el)) return S.el;
+if (!document.getElementById("acv-css")) { var st = document.createElement("style"); st.id = "acv-css"; st.textContent = CSS; document.head.appendChild(st); }
+var el = document.createElement("section"); el.className = "acv"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "NativBIM Acervo");
+el.innerHTML = '<div class="acv-top"><b>NativBIM Acervo</b><button type="button" class="acv-x" data-acv="fechar" aria-label="Fechar o Acervo" title="Fechar (Esc)">×</button></div>' +
+'<input type="search" class="acv-busca" data-acv="busca" placeholder="Buscar: poltrona, mesa redonda, Tok&amp;Stok, escandinavo…" aria-label="Buscar no Acervo">' +
+'<div class="acv-chips" data-acv="chips"></div><div class="acv-nota" data-acv="nota">Carregando o índice…</div><div class="acv-lista" data-acv="lista"></div>';
+document.body.appendChild(el); S.el = el;
+el.querySelector('[data-acv="fechar"]').onclick = function () { AcervoUI.fechar(); };
+el.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); AcervoUI.fechar(); } });
+var bs = el.querySelector('[data-acv="busca"]'), tB = null;
+bs.oninput = function () { clearTimeout(tB); tB = setTimeout(function () { S.busca = bs.value; S.mostrar = LOTE; S.aberta = null; pintar(); }, 150); };
+return el;
+}
+function pintar() {
+var el = S.el, I = S.indice; if (!el || !I) return;
+var chips = el.querySelector('[data-acv="chips"]'), lista = el.querySelector('[data-acv="lista"]'), nota = el.querySelector('[data-acv="nota"]');
+chips.innerHTML = '<button type="button" class="acv-chip' + (S.cat ? "" : " on") + '" data-acv-cat="">Tudo (' + I.pecas.length + ")</button>" +
+I.categorias.map(function (c) { return '<button type="button" class="acv-chip' + (S.cat === c.id ? " on" : "") + '" data-acv-cat="' + esc(c.id) + '">' + esc(c.nome) + " (" + c.n + ")</button>"; }).join("");
+[].forEach.call(chips.querySelectorAll("[data-acv-cat]"), function (b) { b.onclick = function () { S.cat = b.getAttribute("data-acv-cat"); S.mostrar = LOTE; S.aberta = null; pintar(); }; });
+var achadas = A.filtrar(I.pecas, S.busca, S.cat), mostra = achadas.slice(0, S.mostrar);
+nota.textContent = achadas.length ? achadas.length + " peça(s) · arraste para o modelo, ou clique para ver a ficha e colocar" : "Nenhuma peça com essa busca.";
+lista.innerHTML = mostra.map(function (p, i) {
+var on = S.aberta === p.id;
+return '<div class="acv-card' + (on ? " on" : "") + '" draggable="true" tabindex="0" role="button" aria-expanded="' + on + '" data-acv-i="' + i + '" title="' + esc(p.n) + '">' +
+'<div class="acv-mini" data-acv-mini="' + i + '"><span>' + esc(p.s) + "</span></div>" +
+'<div class="acv-n">' + esc(p.n) + "</div>" + (p.d && !/\d\s*cm\s*$/.test(p.n) ? '<div class="acv-d">' + esc(A.medidas(p)) + "</div>" : "") +
+(on ? '<div class="acv-ficha">' + (p.f ? "<div>Referência: <b>" + esc(p.f) + "</b>" + (A.linkOk(p.u) ? ' — <a href="' + esc(p.u) + '" target="_blank" rel="noopener noreferrer">ficha do fabricante</a>' : "") + "</div>" : "") +
+(p.e ? "<div>Estilo: " + esc(p.e) + "</div>" : "") + (p.h === "parede" ? "<div>Vai numa parede criada no NativBIM (o vão abre sozinho).</div>" : "") +
+"<div>" + esc(A.licenca(p)) + '</div><button type="button" class="acv-bt" data-acv-colocar="' + i + '">Colocar no modelo</button></div>' : "") + "</div>";
+}).join("") + (achadas.length > mostra.length ? '<button type="button" class="acv-mais" data-acv="mais">Mostrar mais (' + (achadas.length - mostra.length) + ")</button>" : "");
+var mais = lista.querySelector('[data-acv="mais"]'); if (mais) mais.onclick = function () { S.mostrar += LOTE * 2; pintar(); };
+[].forEach.call(lista.querySelectorAll("[data-acv-i]"), function (d) {
+var p = mostra[+d.getAttribute("data-acv-i")];
+d.ondragstart = function (ev) {
+registrarFamilias();
+try { ev.dataTransfer.setData(TIPO_ARRASTO, A.dadoArrasto(p)); ev.dataTransfer.setData("text/plain", p.n); ev.dataTransfer.effectAllowed = "copy"; } catch (e) {}
+};
+d.onclick = function (ev) { if (ev.target.closest && ev.target.closest("a,[data-acv-colocar]")) return; S.aberta = S.aberta === p.id ? null : p.id; pintar(); };
+d.onkeydown = function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); d.onclick(ev); } };
+});
+[].forEach.call(lista.querySelectorAll("[data-acv-colocar]"), function (b) { b.onclick = function (ev) { ev.stopPropagation(); colocar(mostra[+b.getAttribute("data-acv-colocar")]); }; });
+if (S.obs) S.obs.disconnect();
+var desenhar = function (box) {
+var p = mostra[+box.getAttribute("data-acv-mini")], src = p ? miniatura(p) : "";
+if (/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(src)) { var im = document.createElement("img"); im.alt = ""; im.src = src; box.textContent = ""; box.appendChild(im); }
+};
+var minis = lista.querySelectorAll("[data-acv-mini]");
+if (global.IntersectionObserver) {
+S.obs = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { S.obs.unobserve(e.target); desenhar(e.target); } }); }, { root: lista, rootMargin: "120px" });
+[].forEach.call(minis, function (m) { S.obs.observe(m); });
+} else [].forEach.call(minis, desenhar);
+}
+var AcervoUI = {
+abrir: function () {
+montar(); S.el.style.display = "";
+carregar().then(function () { pintar(); var b = S.el.querySelector('[data-acv="busca"]'); if (b) b.focus(); })
+.catch(function (e) { var n = S.el.querySelector('[data-acv="nota"]'); if (n) n.textContent = "Não consegui baixar o índice do Acervo (" + (e && e.message || e) + "). Confira a conexão e abra de novo."; });
+return true;
+},
+fechar: function () { if (S.el) S.el.style.display = "none"; if (S.obs) S.obs.disconnect(); },
+aberto: function () { return !!(S.el && S.el.style.display !== "none" && document.body.contains(S.el)); },
+alternar: function () { return this.aberto() ? (this.fechar(), false) : this.abrir(); },
+pecaDoArrasto: function (txt) { return A.doIndice(A.lerArrasto(txt), S.indice && S.indice.pecas); },
+_A: A, _estado: function () { return S; }
+};
+global.AcervoUI = AcervoUI;
+if (typeof module !== "undefined" && module.exports) module.exports = AcervoUI;
+})(typeof window !== "undefined" ? window : globalThis);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimarqtipos.js ==== */
 try {
@@ -206830,7 +206998,7 @@ var GRANDES_VISTA = { "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "ce
 "nova-folha": 1, "posicionar-vista": 1, "fx-alternar-janelas": 1, "fx-fechar-inativas": 1, "fx-guia-vistas": 1, "lado-a-lado": 1, "fx-interface": 1,
 "home": 1, "orbita": 1, "voo": 1, "gerar-pranchas": 1, "estilo": 1 };
 var ABA_ARQUITETURA = [
-{ nome: "Construir", ids: ["parede", "piso", "rodape", "furo-laje", "componente", "modelar-ia"] },
+{ nome: "Construir", ids: ["parede", "piso", "rodape", "furo-laje", "componente", "acervo", "modelar-ia"] },
 { nome: "Tipo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
 { nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
 { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },

@@ -3,6 +3,11 @@
   "versao": 1,
   "programa": [
     {
+      "arquivo": "acervo-indice.json",
+      "carregadoPor": "js/acervoui.js (fetch, 'data/acervo-indice.json')",
+      "motivo": "índice do NativBIM Acervo (peças para arrastar ao BIM), gerado por tools/gerar-acervo-indice.js a partir do registro de famílias do sistema — tabela do programa, igual em toda instalação"
+    },
+    {
       "arquivo": "PROGRAMA.json",
       "motivo": "este manifesto: o /__update/apply do server/static.js lê a lista do stage para saber o que promover de data/"
     },

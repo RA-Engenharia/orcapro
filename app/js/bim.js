@@ -3611,7 +3611,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function onDragOver(e) { e.preventDefault(); }
   /* ⚠ o drop passa pelo MESMO funil do seletor. Ele descartava em silêncio o
      que não fosse .ifc — soltar um .skp "não fazia nada", que é o pior recado. */
-  function onDrop(e) { e.preventDefault(); receberArquivos(Array.prototype.slice.call(e.dataTransfer.files || [])); }
+  function onDrop(e) {
+    e.preventDefault();
+    /* NativBIM ACERVO (E1, 04/12/2026, js/acervoui.js): o cartão arrastado do painel traz a peça, não um arquivo — ela cai onde soltou */
+    var acv = ''; try { acv = (e.dataTransfer && e.dataTransfer.getData && e.dataTransfer.getData('text/x-nativbim-acervo')) || ''; } catch (_eA) { acv = ''; }
+    if (acv && S._acervoSoltar) { S._acervoSoltar(e, acv); return; }
+    receberArquivos(Array.prototype.slice.call(e.dataTransfer.files || []));
+  }
   host.addEventListener('dragover', onDragOver); host.addEventListener('drop', onDrop);
   S._onDragOver = onDragOver; S._onDrop = onDrop; // guardados p/ re-registrar no host novo (re-home)
   function setUltra(on) {
@@ -15831,6 +15837,29 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var par = ((edit.estado && edit.estado.caixas) || []).filter(function (c) { return c.id === m.userData.expressID; })[0];
     return par ? { parede: par, ponto: h0.point } : null;
   }
+  /* NativBIM ACERVO (E1, 04/12/2026): armar a família SEM alternar (o editarArmar desliga quando a mesma ferramenta já está armada)
+     e soltar a peça arrastada do painel no ponto do soltar, pelo MESMO clique de edição (encaixes, pose da prévia, parede hospedeira,
+     ligação elétrica da luminária e do aparelho) */
+  S._armarFamiliaFixa = function (famId, tipoId) {
+    edit.famSel = { famId: famId, tipoId: tipoId, inst: {} }; edit.famRot = 0;
+    if (!edit.on && S._setEdit) S._setEdit(true);
+    if (edit.sub !== 'familia' && S._setEditSub) S._setEditSub('familia');
+    return edit.sub === 'familia';
+  };
+  S._acervoSoltar = function (e, dado) {
+    var d = window.AcervoUI && AcervoUI.pecaDoArrasto ? AcervoUI.pecaDoArrasto(dado) : null;   /* lido E conferido contra o índice (outra página pode imitar o tipo do arrasto) */
+    if (!d) { S._hint('Não reconheci a peça arrastada do Acervo.'); return false; }
+    if (!famReg.lista[d.famId]) { S._hint('A peça "' + d.id + '" não está na biblioteca desta versão do NativBIM.'); return false; }
+    if (!S._armarFamiliaFixa(d.famId, d.tipoId)) return false;
+    var n0 = edit.ops.length;
+    editClique(e, S._raycastEm(e.clientX, e.clientY));
+    var ok = edit.ops.length > n0;
+    /* o arrasto coloca UMA peça: desarma a ferramenta — armada, o próximo clique (para selecionar) punha outra peça sem querer.
+       Para várias iguais, a ficha tem "Colocar no modelo" (fica armada, como o Componente). */
+    if (edit.sub === 'familia' && S._setEditSub) S._setEditSub('familia');
+    if (ok) S._hint(famReg.lista[d.famId].nome + ' colocada. Arraste outra do Acervo, ou use "Colocar no modelo" na ficha para pôr várias.');
+    return ok;
+  };
   function editColocarFamilia(e, hit, p) {
     var fsel = edit.famSel, fam = fsel && famReg.lista[fsel.famId];
     if (!fam) { S._hint('Escolha a família e o tipo na Biblioteca de famílias (Gerenciar › Famílias) antes de clicar.'); return; }
@@ -21828,6 +21857,8 @@ window.BIM = {
   familiasDefinir: function (lista, o) { if (S && S._famDefinir) { if (o && o.seMudou && S._famIgual && S._famIgual(lista)) { S._famPulou(); return true; } S._famDefinir(lista); if (S._editReconstruir) S._editReconstruir(); return true; } return false; },
   /* arma uma ferramenta do editor: 'parede'|'laje'|'pilar'|'viga'|'cobertura'|'familia'|'mover'|'apagar'|null,
      com os parâmetros dela ({ famId, tipoId, inst } | { b, h } | { inclinacao, aguas, beiral }) */
+  /* NativBIM Acervo: arma a família sem alternar (true = armada) */
+  editarArmarFamilia: function (famId, tipoId) { return !!(S && S._armarFamiliaFixa && S._armarFamiliaFixa(famId, tipoId)); },
   editarArmar: function (sub, par) {
     if (!S || !S._setEdit || !S.edit) return false;
     var ed = S.edit; par = par || {};

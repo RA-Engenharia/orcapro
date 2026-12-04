@@ -2536,7 +2536,12 @@ try { if (typeof UI !== 'undefined' && UI.toast) UI.toast(msg, 'erro'); else ale
 }
 }
 function onDragOver(e) { e.preventDefault(); }
-function onDrop(e) { e.preventDefault(); receberArquivos(Array.prototype.slice.call(e.dataTransfer.files || [])); }
+function onDrop(e) {
+e.preventDefault();
+var acv = ''; try { acv = (e.dataTransfer && e.dataTransfer.getData && e.dataTransfer.getData('text/x-nativbim-acervo')) || ''; } catch (_eA) { acv = ''; }
+if (acv && S._acervoSoltar) { S._acervoSoltar(e, acv); return; }
+receberArquivos(Array.prototype.slice.call(e.dataTransfer.files || []));
+}
 host.addEventListener('dragover', onDragOver); host.addEventListener('drop', onDrop);
 S._onDragOver = onDragOver; S._onDrop = onDrop;
 function setUltra(on) {
@@ -12072,6 +12077,24 @@ var m = h0.object; if (!m || m.userData.mid !== 'edit' || m.userData.tipo !== 'I
 var par = ((edit.estado && edit.estado.caixas) || []).filter(function (c) { return c.id === m.userData.expressID; })[0];
 return par ? { parede: par, ponto: h0.point } : null;
 }
+S._armarFamiliaFixa = function (famId, tipoId) {
+edit.famSel = { famId: famId, tipoId: tipoId, inst: {} }; edit.famRot = 0;
+if (!edit.on && S._setEdit) S._setEdit(true);
+if (edit.sub !== 'familia' && S._setEditSub) S._setEditSub('familia');
+return edit.sub === 'familia';
+};
+S._acervoSoltar = function (e, dado) {
+var d = window.AcervoUI && AcervoUI.pecaDoArrasto ? AcervoUI.pecaDoArrasto(dado) : null;
+if (!d) { S._hint('Não reconheci a peça arrastada do Acervo.'); return false; }
+if (!famReg.lista[d.famId]) { S._hint('A peça "' + d.id + '" não está na biblioteca desta versão do NativBIM.'); return false; }
+if (!S._armarFamiliaFixa(d.famId, d.tipoId)) return false;
+var n0 = edit.ops.length;
+editClique(e, S._raycastEm(e.clientX, e.clientY));
+var ok = edit.ops.length > n0;
+if (edit.sub === 'familia' && S._setEditSub) S._setEditSub('familia');
+if (ok) S._hint(famReg.lista[d.famId].nome + ' colocada. Arraste outra do Acervo, ou use "Colocar no modelo" na ficha para pôr várias.');
+return ok;
+};
 function editColocarFamilia(e, hit, p) {
 var fsel = edit.famSel, fam = fsel && famReg.lista[fsel.famId];
 if (!fam) { S._hint('Escolha a família e o tipo na Biblioteca de famílias (Gerenciar › Famílias) antes de clicar.'); return; }
@@ -16684,6 +16707,7 @@ var l = BimEdit.sanear([lote])[0]; if (!l) return false;
 S._editOpExterna(l); return true;
 },
 familiasDefinir: function (lista, o) { if (S && S._famDefinir) { if (o && o.seMudou && S._famIgual && S._famIgual(lista)) { S._famPulou(); return true; } S._famDefinir(lista); if (S._editReconstruir) S._editReconstruir(); return true; } return false; },
+editarArmarFamilia: function (famId, tipoId) { return !!(S && S._armarFamiliaFixa && S._armarFamiliaFixa(famId, tipoId)); },
 editarArmar: function (sub, par) {
 if (!S || !S._setEdit || !S.edit) return false;
 var ed = S.edit; par = par || {};

@@ -97,7 +97,7 @@
     "novo-projeto", "abrir-opbim", "abrir-ifc", "arquivo-obra", "exemplo", "importar-outros", "gerar-volumetria", "p3d",
     "salvar-opbim", "salvar-modelo", "exportar-ifc", "exportar-revit", "enviar-sketchup", "modelos", "remover-modelos",
     /* referência e tipo (todo elemento de qualquer disciplina tem nível, plano e tipo) */
-    "niveis", "nivel-atual", "plano-trabalho", "editar-tipo", "combinar", "componente", "eixo",
+    "niveis", "nivel-atual", "plano-trabalho", "editar-tipo", "combinar", "componente", "acervo", "eixo",
     /* Modificar (js/bimprecisao.js FITA.modificar) */
     "mover-preciso", "copiar", "espelhar", "girar", "matriz", "snaps-editor", "alinhar", "deslocamento",
     "aparar-canto", "aparar-varios", "dividir-elemento", "fixar", "desafixar", "criar-similar", "escala", "elevar",

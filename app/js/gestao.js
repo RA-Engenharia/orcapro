@@ -10795,6 +10795,7 @@
          "em breve" na fita nova; viga e componente (família) entram */
       reg["familias-param"] = function () { self._famSync(true); self._famAbrir("biblioteca"); return true; };
       /* Componente: o seletor FINO em Propriedades (js/bimarqtipos.js); a tela grande de Famílias fica no botão próprio (Biblioteca) */
+      reg.acervo = function () { if (window.AcervoUI) { window.AcervoUI.alternar(); return true; } UI.toast("O Acervo não carregou — recarregue a página.", "aviso"); return true; };   /* NativBIM Acervo (E1, 04/12/2026): painel de peças para arrastar ao modelo — js/acervoui.js */
       reg.componente = function () { if (window.BimArqTipos) return window.BimArqTipos.abrir("componente"); self._famSync(true); self._famAbrir("biblioteca"); return true; };
       reg["editor-familia"] = function () { self._famSync(true); self._famAbrir("editor"); return true; };
       /* P2-C — ACABAMENTO POR AMBIENTE (prévia do modelador): o comando arma o clique
