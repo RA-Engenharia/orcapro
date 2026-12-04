@@ -105875,12 +105875,18 @@ function unit(a, b) { var dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Ma
 function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 function grau(c) { return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI; }
 function desvio(d1, d2) { return grau(-dot(d1, d2)); }
+var P_NI = { x: 0, y: 0, z: 0 }, CAIXA = { ligada: true };
 function noInterior(q, a, b) {
-var ab = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }, L2 = dot(ab, ab); if (!(L2 > 0)) return null;
-var t = ((q.x - a.x) * ab.x + (q.y - a.y) * ab.y + (q.z - a.z) * ab.z) / L2, L = Math.sqrt(L2);
+var abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z, L2 = abx * abx + aby * aby + abz * abz; if (!(L2 > 0)) return null;
+var t = ((q.x - a.x) * abx + (q.y - a.y) * aby + (q.z - a.z) * abz) / L2, L = Math.sqrt(L2);
 if (t * L <= TOL || (1 - t) * L <= TOL) return null;
-var p = { x: a.x + ab.x * t, y: a.y + ab.y * t, z: a.z + ab.z * t };
-return dist(p, q);
+P_NI.x = a.x + abx * t; P_NI.y = a.y + aby * t; P_NI.z = a.z + abz * t;
+return dist(P_NI, q);
+}
+function foraDaCaixa(q, a, b) {
+var F = TOL * 2;
+return (q.x < a.x - F && q.x < b.x - F) || (q.x > a.x + F && q.x > b.x + F) || (q.z < a.z - F && q.z < b.z - F) || (q.z > a.z + F && q.z > b.z + F) ||
+(q.y < a.y - F && q.y < b.y - F) || (q.y > a.y + F && q.y > b.y + F);
 }
 function dentroHub(q, h) {
 var dx = q.x - h.x, dz = q.z - h.z;
@@ -106283,6 +106289,7 @@ pecaLinha: pa.lado === 0 ? pa.t.pecaIni : pa.t.pecaFim, transpLado: pa.t.transpL
 });
 trechos.forEach(function (t) {
 if (!porSis[t.sistema]) return;
+if (CAIXA.ligada && foraDaCaixa(P, t.p1, t.p2)) return;
 if (porSis[t.sistema].some(function (r) { return r.trecho === t.id; })) return;
 if (porSis[t.sistema].some(function (r) { return r.pecaLinha === "curva_transposicao"; }) && !motivoTransposicao(porSis[t.sistema].filter(function (r) { return r.pecaLinha === "curva_transposicao"; }), t)) return;
 var d = noInterior(P, t.p1, t.p2);
@@ -107445,7 +107452,7 @@ SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, 
 COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
 conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
 normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
-conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
+conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
 ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
 quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
 ACESSORIOS: ACESSORIOS, ACESSORIO_DA_FAM: ACESSORIO_DA_FAM, DISPOSITIVOS: DISPOSITIVOS, BITOLA_REF: BITOLA_REF, TIPOS_VERIF: TIPOS_VERIF,
@@ -108810,7 +108817,54 @@ else { var ang = (s - l1) / Rb, r = rot(a0, ang); p = add(O, r); t = nrmz(cross(
 return { p: p, t: t, u: np, v: cross(t, np) };
 } };
 }
+var COSSEN = {};
+function cossen(segs) {
+var c = COSSEN[segs]; if (c) return c;
+c = { c: new Float64Array(segs), s: new Float64Array(segs) };
+for (var j = 0; j < segs; j++) { var th = 2 * Math.PI * j / segs; c.c[j] = Math.cos(th); c.s[j] = Math.sin(th); }
+return (COSSEN[segs] = c);
+}
 function varrer(m, cam, perfil, segs, fechado) {
+var cs = segs > 0 && segs < 4096 && segs === Math.floor(segs) ? cossen(segs) : null; if (!cs) return varrerLento(m, cam, perfil, segs, fechado);
+var n = perfil.length, lim = fechado ? n : n - 1, pos = m.pos, nrm = m.nrm, idx = m.idx, CO = cs.c, SE = cs.s;
+m.abrir();
+for (var k = 0; k < lim; k++) {
+var a = perfil[k], b = perfil[(k + 1) % n];
+var ds = b[0] - a[0], dr = b[1] - a[1], L = Math.sqrt(ds * ds + dr * dr); if (L < 1e-9) continue;
+var ns = -dr / L, nr = ds / L, est = cam.estacoes, ss = [a[0]], e, i;
+for (e = 0; e < est.length; e++) if ((est[e] - a[0]) * (est[e] - b[0]) < -1e-12) ss.push(est[e]);
+ss.push(b[0]);
+if (ss.length > 2) { var asc = b[0] > a[0]; ss = [a[0]].concat(ss.slice(1, -1).sort(function (x, y) { return asc ? x - y : y - x; })).concat([b[0]]); }
+var antV = -1, antC = false;
+for (i = 0; i < ss.length; i++) {
+var s = ss[i], f = ss.length === 2 ? i : (Math.abs(ds) > 1e-12 ? (s - a[0]) / ds : i / (ss.length - 1));
+var r = a[1] + dr * f, fr = cam.em(s), o = cam.desloc ? cam.desloc(s) : null, P = o ? add(fr.p, o) : fr.p;
+var v0 = pos.length / 3, ponta = r < 1e-9, t = fr.t, t0 = t[0] * ns, t1 = t[1] * ns, t2 = t[2] * ns, j, j3;
+if (ponta) { pos.push(P[0], P[1], P[2]); nrm.push(t0 + 0, t1 + 0, t2 + 0); }
+else {
+var u = fr.u, w = fr.v, u0 = u[0], u1 = u[1], u2 = u[2], w0 = w[0], w1 = w[1], w2 = w[2], P0 = P[0], P1 = P[1], P2 = P[2];
+for (j = 0; j < segs; j++) {
+var co = CO[j], se = SE[j], x0 = u0 * co + w0 * se, x1 = u1 * co + w1 * se, x2 = u2 * co + w2 * se;
+pos.push(P0 + x0 * r, P1 + x1 * r, P2 + x2 * r);
+nrm.push(t0 + x0 * nr, t1 + x1 * nr, t2 + x2 * nr);
+}
+}
+ss[i] = v0 * 2 + (ponta ? 1 : 0);
+}
+for (i = 0; i < ss.length; i++) {
+var vB = Math.floor(ss[i] / 2), cB = ss[i] % 2 === 1;
+if (i) for (j = 0; j < segs; j++) {
+j3 = (j + 1) % segs;
+if (!antC && !cB) idx.push(antV + j, antV + j3, vB + j, antV + j3, vB + j3, vB + j);
+else if (!cB) idx.push(antV, vB + j3, vB + j);
+else if (!antC) idx.push(antV + j, antV + j3, vB);
+}
+antV = vB; antC = cB;
+}
+}
+m.fechar();
+}
+function varrerLento(m, cam, perfil, segs, fechado) {
 var n = perfil.length, lim = fechado ? n : n - 1;
 m.abrir();
 for (var k = 0; k < lim; k++) {
@@ -109219,7 +109273,7 @@ function chaveDe(obj) { return JSON.stringify(obj, function (k, v) { return type
 function semCampos(o, fora) { var r = {}; Object.keys(o || {}).forEach(function (k) { if (fora.indexOf(k) < 0) r[k] = o[k]; }); return r; }
 function malhaTransl(ml, T) {
 var n = Object.create(Malha.prototype);
-Object.keys(ml).forEach(function (k) { var v = ml[k]; n[k] = Array.isArray(v) ? v.slice() : v; });
+Object.keys(ml).forEach(function (k) { if (k === "pos" || k === "cascas") { n[k] = null; return; } var v = ml[k]; n[k] = Array.isArray(v) ? v.slice() : v; });
 var ps = ml.pos, q = new Array(ps.length);
 for (var i = 0; i < ps.length; i += 3) { q[i] = ps[i] + T[0]; q[i + 1] = ps[i + 1] + T[1]; q[i + 2] = ps[i + 2] + T[2]; }
 n.pos = q; n.cascas = (ml.cascas || []).map(function (c) { return c.slice(); });
@@ -110486,7 +110540,7 @@ get tamanho() { return CACHE.m.size; }, get bytes() { return CACHE.bytes; }, get
 get garantiaPeca() { return GARANTIA.ligada; }, set garantiaPeca(v) { GARANTIA.ligada = !!v; zerarCache(); },
 get perfisNovos() { return PERFIS_NOVOS.ligado; }, set perfisNovos(v) { PERFIS_NOVOS.ligado = !!v; zerarCache(); },
 VERSAO: 1, PROP: PROP, JUNTA: JUNTA, APAR: APAR, PAPEL: PAPEL, FOLGA: FOLGA,
-Malha: Malha, varrer: varrer, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,
+Malha: Malha, varrer: varrer, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,
 cotasTubo: cotasTubo, cotasConexao: cotasConexao, aparencia: aparencia,
 conexaoBruta: conexaoBruta, tipoBaseGeo: tipoBaseGeo, dados: dados,
 tubo: tubo, eixosDoNo: eixosDoNo, conexao: conexao, conexaoProduto: conexaoProduto, perfilProduto: perfilProduto, luvaProduto: luvaProduto, bucha: bucha, no: no, noMemo: noMemo, luvaNaPonta: luvaNaPonta, temPonta: temPonta, peca: peca, corpoPeca: corpoPeca, cotasPeca: cotasPeca, alcanceDerivacao: alcanceDerivacao, faceProduto: faceProduto, facesNo: facesNo, registro: registro, pecaSimples: pecaSimples, marcador: marcador, perfilRamal: perfilRamal,

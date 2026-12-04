@@ -10715,14 +10715,17 @@ try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_)
 return famAssinatura(lista) === famReg.sig;
 }
 function famDefinir(lista) {
-famReg.lista = {}; famReg.cache = {}; FAM_VER++;
-try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { }
-(lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
-famReg.sig = famAssinatura(lista);
+famRegistrar(lista);
 if (S && S._famMigPend && edit.ops.length) {
 var rm = migrarFamiliasOps(edit.ops);
 if (rm.mudou) { edit.ops = BimEdit.sanear(rm.ops); edit.redo = []; }
 }
+}
+function famRegistrar(lista) {
+famReg.lista = {}; famReg.cache = {}; FAM_VER++;
+try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { }
+(lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
+famReg.sig = famAssinatura(lista);
 }
 function migrarFamiliasOps(ops) {
 var M = window.FamHidMigra, r;
@@ -10730,7 +10733,16 @@ if (!M || !Array.isArray(ops) || !ops.length) return { ops: ops, mudou: false, t
 try {
 var antesF = M.precisaHidro;
 M.precisaHidro = !!M.usaDestino(ops);
-if (!antesF && M.precisaHidro) setTimeout(function () { try { if (window.FamiliaUI && FamiliaUI._sincronizarVisor) FamiliaUI._sincronizarVisor(); } catch (eS) { } }, 0);
+if (!antesF && M.precisaHidro) {
+try {
+if (window.FamiliaUI && FamiliaUI.biblioteca && FamiliaUI._ctx) {
+var sigAnt = famReg.sig;
+famRegistrar(FamiliaUI.biblioteca({ registro: true }));
+if (!sigAnt || famReg.sig !== sigAnt) edit.cenaCtx = null;
+}
+} catch (eR) { edit.cenaCtx = null; }
+setTimeout(function () { try { if (window.FamiliaUI && FamiliaUI.biblioteca && window.BIM) BIM.familiasDefinir(FamiliaUI.biblioteca({ registro: true }), { seMudou: true }); } catch (eS) { } }, 0);
+}
 } catch (eU) { }
 try { r = M.migrarOps(ops, { avaliar: famAval, familia: function (id) { return famReg.lista[id] || null; }, aplicar: function (o) { return BimEdit.aplicar(o); } }); }
 catch (eM) { return { ops: ops, mudou: false, trocas: [], adiadas: [] }; }

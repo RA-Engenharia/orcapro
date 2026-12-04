@@ -14233,16 +14233,19 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return famAssinatura(lista) === famReg.sig;
   }
   function famDefinir(lista) {
-    famReg.lista = {}; famReg.cache = {}; FAM_VER++;   /* a versão da biblioteca: chave da rede do desenho (BimInst.redeDesenho) */
-    try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { /* sem o aumento a família entra como veio */ }   // eletrica-v2
-    (lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
-    famReg.sig = famAssinatura(lista);
+    famRegistrar(lista);
     /* MIGRAÇÃO DE FAMÍLIAS: a instância que ficou ADIADA porque a família nova ainda não estava na biblioteca (o grupo "hidro" baixa
        sob demanda) é tentada de novo assim que a biblioteca chega — o chamador (familiasDefinir) refaz a cena logo em seguida */
     if (S && S._famMigPend && edit.ops.length) {
       var rm = migrarFamiliasOps(edit.ops);
       if (rm.mudou) { edit.ops = BimEdit.sanear(rm.ops); edit.redo = []; }   /* o refazer guardaria ops com o id antigo */
     }
+  }
+  function famRegistrar(lista) {
+    famReg.lista = {}; famReg.cache = {}; FAM_VER++;   /* a versão da biblioteca: chave da rede do desenho (BimInst.redeDesenho) */
+    try { if (window.EleAparelhos) lista = EleAparelhos.aumentar(lista); } catch (_eAp) { /* sem o aumento a família entra como veio */ }   // eletrica-v2
+    (lista || []).forEach(function (f) { if (f && f.id) famReg.lista[f.id] = f; });
+    famReg.sig = famAssinatura(lista);
   }
   /* MIGRAÇÃO DE FAMÍLIAS DO HIDRO (27/10/2026, js/famhidmigra.js): o projeto antigo traz a família velha (bloco `ra-*`); a lista de
      operações é reescrita para a família equivalente do catálogo (mesmo id de instância; a velha continua DEFINIDA como alias).
@@ -14255,7 +14258,21 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       /* a flag segue o PROJETO ABERTO: liga so com familia de DESTINO nas ops (ja migrada) e desliga quando outro projeto abre */
       var antesF = M.precisaHidro;
       M.precisaHidro = !!M.usaDestino(ops);
-      if (!antesF && M.precisaHidro) setTimeout(function () { try { if (window.FamiliaUI && FamiliaUI._sincronizarVisor) FamiliaUI._sincronizarVisor(); } catch (eS) { /* segue */ } }, 0);
+      /* ⚠ A BIBLIOTECA ENTRA ANTES DA 1ª MONTAGEM (03/12/2026): ela só chegava por este setTimeout, DEPOIS da cena pronta, e a obra
+         grande montava duas vezes ao abrir (10 s e 10 GB alocados a mais). O setTimeout fica para o que ainda não estava carregado:
+         biblioteca igual não refaz (seMudou). */
+      if (!antesF && M.precisaHidro) {
+        try {
+          if (window.FamiliaUI && FamiliaUI.biblioteca && FamiliaUI._ctx) {
+            /* ⚠ o registro mudou e a cena que está na tela é da biblioteca ANTIGA: sem invalidar o cenaCtx, o famIgual pularia a remontagem
+               quando quem chamou não remonta (editarMesmas) e a louça migrada sumiria do 3D. No abrir, o editRebuild grava o cenaCtx de novo. */
+            var sigAnt = famReg.sig;
+            famRegistrar(FamiliaUI.biblioteca({ registro: true }));
+            if (!sigAnt || famReg.sig !== sigAnt) edit.cenaCtx = null;
+          }
+        } catch (eR) { edit.cenaCtx = null; /* o setTimeout refaz */ }
+        setTimeout(function () { try { if (window.FamiliaUI && FamiliaUI.biblioteca && window.BIM) BIM.familiasDefinir(FamiliaUI.biblioteca({ registro: true }), { seMudou: true }); } catch (eS) { /* segue */ } }, 0);
+      }
     } catch (eU) { /* segue */ }
     try { r = M.migrarOps(ops, { avaliar: famAval, familia: function (id) { return famReg.lista[id] || null; }, aplicar: function (o) { return BimEdit.aplicar(o); } }); }   /* UM replay por abertura */
     catch (eM) { return { ops: ops, mudou: false, trocas: [], adiadas: [] }; }

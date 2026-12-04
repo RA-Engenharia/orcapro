@@ -104,7 +104,57 @@
    * para o tubo oco): com essa regra a normal de cada faixa é (−dr, ds) e os
    * triângulos saem com a face para FORA. Cada segmento do perfil é uma faixa
    * com normais próprias (aresta viva entre faixas, suave na volta). */
+  /* ⚠ SEM LISTA POR VÉRTICE (03/12/2026). Abrir a obra de 19 mil peças alocava 21 GB para montar 1,4 GB, e o pico passava de 3,9 GB
+     (o js/memvigia.js recarregava o sistema na cara do usuário); mais da metade era daqui: 6 vetores de 3 números por vértice,
+     jogados fora na hora. As contas são AS MESMAS, na mesma ordem (a malha sai igual bit a bit: tools/test-pico-abrir.js). */
+  var COSSEN = {};
+  function cossen(segs) {
+    var c = COSSEN[segs]; if (c) return c;
+    c = { c: new Float64Array(segs), s: new Float64Array(segs) };
+    for (var j = 0; j < segs; j++) { var th = 2 * Math.PI * j / segs; c.c[j] = Math.cos(th); c.s[j] = Math.sin(th); }
+    return (COSSEN[segs] = c);
+  }
   function varrer(m, cam, perfil, segs, fechado) {
+    var cs = segs > 0 && segs < 4096 && segs === Math.floor(segs) ? cossen(segs) : null; if (!cs) return varrerLento(m, cam, perfil, segs, fechado);
+    var n = perfil.length, lim = fechado ? n : n - 1, pos = m.pos, nrm = m.nrm, idx = m.idx, CO = cs.c, SE = cs.s;
+    m.abrir();
+    for (var k = 0; k < lim; k++) {
+      var a = perfil[k], b = perfil[(k + 1) % n];
+      var ds = b[0] - a[0], dr = b[1] - a[1], L = Math.sqrt(ds * ds + dr * dr); if (L < 1e-9) continue;
+      var ns = -dr / L, nr = ds / L, est = cam.estacoes, ss = [a[0]], e, i;
+      for (e = 0; e < est.length; e++) if ((est[e] - a[0]) * (est[e] - b[0]) < -1e-12) ss.push(est[e]);
+      ss.push(b[0]);
+      if (ss.length > 2) { var asc = b[0] > a[0]; ss = [a[0]].concat(ss.slice(1, -1).sort(function (x, y) { return asc ? x - y : y - x; })).concat([b[0]]); }
+      var antV = -1, antC = false;   /* o anel anterior: o 1º vértice (os do anel são seguidos) e se é ponta */
+      for (i = 0; i < ss.length; i++) {
+        var s = ss[i], f = ss.length === 2 ? i : (Math.abs(ds) > 1e-12 ? (s - a[0]) / ds : i / (ss.length - 1));
+        var r = a[1] + dr * f, fr = cam.em(s), o = cam.desloc ? cam.desloc(s) : null, P = o ? add(fr.p, o) : fr.p;
+        var v0 = pos.length / 3, ponta = r < 1e-9, t = fr.t, t0 = t[0] * ns, t1 = t[1] * ns, t2 = t[2] * ns, j, j3;
+        if (ponta) { pos.push(P[0], P[1], P[2]); nrm.push(t0 + 0, t1 + 0, t2 + 0); }
+        else {
+          var u = fr.u, w = fr.v, u0 = u[0], u1 = u[1], u2 = u[2], w0 = w[0], w1 = w[1], w2 = w[2], P0 = P[0], P1 = P[1], P2 = P[2];
+          for (j = 0; j < segs; j++) {
+            var co = CO[j], se = SE[j], x0 = u0 * co + w0 * se, x1 = u1 * co + w1 * se, x2 = u2 * co + w2 * se;
+            pos.push(P0 + x0 * r, P1 + x1 * r, P2 + x2 * r);
+            nrm.push(t0 + x0 * nr, t1 + x1 * nr, t2 + x2 * nr);
+          }
+        }
+        ss[i] = v0 * 2 + (ponta ? 1 : 0);   /* os triângulos saem DEPOIS dos vértices de todos os anéis (a ordem de antes) */
+      }
+      for (i = 0; i < ss.length; i++) {
+        var vB = Math.floor(ss[i] / 2), cB = ss[i] % 2 === 1;
+        if (i) for (j = 0; j < segs; j++) {
+          j3 = (j + 1) % segs;
+          if (!antC && !cB) idx.push(antV + j, antV + j3, vB + j, antV + j3, vB + j3, vB + j);
+          else if (!cB) idx.push(antV, vB + j3, vB + j);
+          else if (!antC) idx.push(antV + j, antV + j3, vB);
+        }
+        antV = vB; antC = cB;
+      }
+    }
+    m.fechar();
+  }
+  function varrerLento(m, cam, perfil, segs, fechado) {
     var n = perfil.length, lim = fechado ? n : n - 1;
     m.abrir();
     for (var k = 0; k < lim; k++) {
@@ -664,7 +714,7 @@
   function semCampos(o, fora) { var r = {}; Object.keys(o || {}).forEach(function (k) { if (fora.indexOf(k) < 0) r[k] = o[k]; }); return r; }
   function malhaTransl(ml, T) {
     var n = Object.create(Malha.prototype);
-    Object.keys(ml).forEach(function (k) { var v = ml[k]; n[k] = Array.isArray(v) ? v.slice() : v; });
+    Object.keys(ml).forEach(function (k) { if (k === "pos" || k === "cascas") { n[k] = null; return; } var v = ml[k]; n[k] = Array.isArray(v) ? v.slice() : v; });   /* a posição e as cascas são refeitas abaixo (a ordem das chaves fica) */
     var ps = ml.pos, q = new Array(ps.length);
     for (var i = 0; i < ps.length; i += 3) { q[i] = ps[i] + T[0]; q[i + 1] = ps[i + 1] + T[1]; q[i + 2] = ps[i + 2] + T[2]; }
     n.pos = q; n.cascas = (ml.cascas || []).map(function (c) { return c.slice(); });
@@ -2270,7 +2320,7 @@
     get garantiaPeca() { return GARANTIA.ligada; }, set garantiaPeca(v) { GARANTIA.ligada = !!v; zerarCache(); },
     get perfisNovos() { return PERFIS_NOVOS.ligado; }, set perfisNovos(v) { PERFIS_NOVOS.ligado = !!v; zerarCache(); },
     VERSAO: 1, PROP: PROP, JUNTA: JUNTA, APAR: APAR, PAPEL: PAPEL, FOLGA: FOLGA,
-    Malha: Malha, varrer: varrer, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
+    Malha: Malha, varrer: varrer, _varrerLento: varrerLento, reta: reta, cotovelo: cotovelo, toro: toro, caixaM: caixaM,   /* caixaM: a caixa de inspeção de alvenaria (js/hidcigeo.js) */
     cotasTubo: cotasTubo, cotasConexao: cotasConexao, aparencia: aparencia,
     conexaoBruta: conexaoBruta, tipoBaseGeo: tipoBaseGeo, dados: dados,   /* js/biminstgeoreal-agua.js */
     tubo: tubo, eixosDoNo: eixosDoNo, conexao: conexao, conexaoProduto: conexaoProduto, perfilProduto: perfilProduto, luvaProduto: luvaProduto, bucha: bucha, no: no, noMemo: noMemo, luvaNaPonta: luvaNaPonta, temPonta: temPonta, peca: peca, corpoPeca: corpoPeca, cotasPeca: cotasPeca, alcanceDerivacao: alcanceDerivacao, faceProduto: faceProduto, facesNo: facesNo, registro: registro, pecaSimples: pecaSimples, marcador: marcador, perfilRamal: perfilRamal,
