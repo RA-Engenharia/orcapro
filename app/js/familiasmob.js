@@ -224,9 +224,11 @@
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { c.tronco(madeira, s[0] * (L / 2 - 0.03), 0, s[1] * (L / 2 - 0.03), 0.045, 0.045, 0.03, 0.03, hA - 0.07, { rotX: s[1] * -4, rotZ: s[0] * 4 }); });
     c.caixa(madeira, 0, hA - 0.07, 0, L, 0.035, L);
     c.caixaR(tec, 0, hA - 0.035, 0.005, L - 0.02, 0.06, L - 0.02, 0.025);
-    c.caixa(madeira, -L / 2 + 0.03, hA - 0.035, -L / 2 + 0.03, 0.04, 0.46, 0.035, { rotX: 8 });
-    c.caixa(madeira, L / 2 - 0.03, hA - 0.035, -L / 2 + 0.03, 0.04, 0.46, 0.035, { rotX: 8 });
-    c.caixaR(tec, 0, hA + 0.14, -L / 2 + 0.05, L - 0.06, 0.30, 0.05, 0.02, { rotX: 8 });
+    /* o encosto RECLINA para trás (−Z): rotX positivo levava o topo para +Z, por cima do assento — o encosto "caía para frente"
+       (Rogério, 04/12/2026: "o encosto dela tá pra frente… a gente tem que ter uma postura correta"). Os outros assentos já usam rotX negativo. */
+    c.caixa(madeira, -L / 2 + 0.03, hA - 0.035, -L / 2 + 0.03, 0.04, 0.46, 0.035, { rotX: -8 });
+    c.caixa(madeira, L / 2 - 0.03, hA - 0.035, -L / 2 + 0.03, 0.04, 0.46, 0.035, { rotX: -8 });
+    c.caixaR(tec, 0, hA + 0.14, -L / 2 + 0.03, L - 0.06, 0.30, 0.05, 0.02, { rotX: -8 });
   };
   H.banqueta = function (c, hs, d, tec, es) {
     var r = d / 2;
@@ -388,7 +390,7 @@
         H.barra(c, mp, [xs, hs - 0.08, -D / 2 + 0.2], [xs, Ht - 0.016, -D / 2 + 0.02], 0.018, 0.016, 8);
       });
       c.caixa(mp, 0, hs - 0.1, D / 2 - 0.18, W - 0.1, 0.035, 0.035); c.caixa(mp, 0, hs - 0.1, -D / 2 + 0.2, W - 0.1, 0.035, 0.035);
-      c.caixaR(tec, 0, hs - 0.07, -0.01, W - 0.04, 0.03, D * 0.86, 0.012, { k: 1, rotX: 4 });                                      // assento moldado
+      c.caixaR(tec, 0, hs - 0.07, -0.01, W - 0.04, 0.03, D * 0.86, 0.012, { k: 1, rotX: -4 });                                     // assento moldado: a frente 3 cm mais alta que o fundo (rotX + baixava a frente, 04/12/2026)
       c.caixaR(tec, 0, hs - 0.04, -D / 2 + 0.17, W - 0.04, Ht - hs - 0.02, 0.03, 0.012, { k: 1, rotX: -26 });                    // encosto moldado
     } else {   // estofada (padrão)
       [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { c.cil(mp, s[0] * (W / 2 - 0.1), 0, s[1] * (D / 2 - 0.1), 0.028, 0.2, { r2: 0.02, rotX: s[1] * 7, rotZ: -s[0] * 7, seg: 10 }); });

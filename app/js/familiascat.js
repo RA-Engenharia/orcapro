@@ -238,7 +238,7 @@
     for (var i = 0; i < n; i++) {
       var x = -L / 2 + w * (i + 0.5);
       c.caixa(es, x, hs - 0.05, 0.02, 0.04, 0.03, Pz * 0.6);
-      c.caixaR(tec, x, hs - 0.03, 0.04, w - 0.05, 0.05, Pz * 0.62, 0.02, { k: 2, rotX: 4 });
+      c.caixaR(tec, x, hs - 0.03, 0.04, w - 0.05, 0.05, Pz * 0.62, 0.02, { k: 2, rotX: -4 });   /* a frente do assento mais alta que o fundo (rotX + baixava a frente, 04/12/2026) */
       c.caixaR(tec, x, hs + 0.04, -Pz / 2 + 0.06, w - 0.06, A - hs - 0.05, 0.04, 0.02, { k: 2, rotX: -10 });
       c.caixa(es, x, hs - 0.02, -Pz / 2 + 0.03, 0.03, 0.12, 0.03, { rotX: -10 });
     }
