@@ -89473,9 +89473,9 @@ tipos: [
 { id: "inf", nome: "Infantil", valores: { Altura_assento: 0.30, Largura: 0.32, Comprimento: 0.55 } }
 ],
 solidos: [
-{ id: "pe", nome: "Pé", forma: "cilindro", eixo: "y", x: "0", y: "0", z: "Comprimento*0.15", raio: "Largura*0.35", altura: "Altura_assento - 0.04", material: "Material" },
-{ id: "as", nome: "Assento", forma: "caixa", x: "0", y: "Altura_assento - 0.05", z: "Comprimento*0.12", dx: "Largura", dy: "0.05", dz: "Comprimento*0.70", material: "Material" },
-{ id: "cx", nome: "Caixa acoplada", forma: "caixa", x: "0", y: "Altura_assento - 0.05", z: "-Comprimento*0.32", dx: "Largura*0.95", dy: "0.40", dz: "0.18", material: "Material" }
+{ id: "forma", nome: "Bacia com caixa acoplada", forma: "gerada", gerador: "bacia_caixa", x: "0", y: "0", z: "0", material: "Material",
+p: { L: "Largura", C: "Comprimento", Hb: "Altura_assento", Ht: "Altura_assento + 0.35", Pc: "0.18", Ep: "Comprimento*0.32 + 0.09", Aa: "0.20", Al: "-0.15", aberta: "0", metais: "0" },
+env: { x: "0", y: "0", z: "-(Comprimento*0.32 + 0.09) + Comprimento/2", dx: "Largura", dy: "Altura_assento + 0.36", dz: "Comprimento + 0.02" } }
 ],
 conectores: [
 { id: "esgoto", nome: "Saída de esgoto", sistema: "esgoto", dn: 100, x: "0", y: "0", z: "0", papel: "saida", dir: { x: 0, y: -1, z: 0 }, origemPos: "catalogo", aConferir: "saída pelo piso (família sem opção de saída pela parede)" },
@@ -89525,7 +89525,9 @@ tipos: [
 { id: "l4030", nome: "40 × 30", valores: { Largura: 0.40, Profundidade: 0.30 } }
 ],
 solidos: [
-{ id: "cu", nome: "Cuba", forma: "caixa", x: "0", y: "Altura_borda - 0.16", z: "0", dx: "Largura", dy: "0.16", dz: "Profundidade", material: "Material" }
+{ id: "forma", nome: "Lavatório suspenso", forma: "gerada", gerador: "lavatorio", x: "0", y: "0", z: "0", material: "Material",
+p: { W: "Largura", P: "Profundidade", Hb: "Altura_borda", Hc: "0.16", Rc: "0.055", Aa: "0.60", Ea: "0.50", Af: "0.10", suspenso: "1", semColuna: "1", metais: "0" },
+env: { x: "0", y: "Altura_borda - 0.16", z: "0", dx: "Largura", dy: "0.16", dz: "Profundidade" } }
 ],
 conectores: [
 { id: "esgoto", nome: "Esgoto (sifão)", sistema: "esgoto", dn: 40, x: "0", y: "0.50", z: "-Profundidade/2", papel: "saida", dir: { x: 0, y: 0, z: -1 }, origemPos: "catalogo", foraDoCorpo: "o ponto é a saída do SIFÃO, abaixo da cuba (14 cm com a cuba padrão): fica fora da caixa do corpo de propósito", aConferir: "posição típica de catálogo" },
@@ -89542,8 +89544,9 @@ parametros: [
 ],
 tipos: [{ id: "ch", nome: "Padrão", valores: {} }],
 solidos: [
-{ id: "br", nome: "Braço", forma: "cilindro", eixo: "z", x: "0", y: "Altura_ponto", z: "-0.30", raio: "0.012", altura: "0.30", material: "Material" },
-{ id: "cb", nome: "Crivo", forma: "cilindro", eixo: "y", x: "0", y: "Altura_ponto - 0.10", z: "0", raio: "0.08", altura: "0.06", material: "Material" }
+{ id: "forma", nome: "Braço e crivo", forma: "gerada", gerador: "chuveiro", x: "0", y: "Altura_ponto", z: "-0.30", material: "Material",
+p: { L: "0.16", H: "0.12", P: "0.30", eletrico: "0", est: "1" },
+env: { x: "0", y: "-0.095", z: "0.15", dx: "0.16", dy: "0.125", dz: "0.30" } }
 ],
 conectores: [
 { id: "af", nome: "Água (chuveiro)", sistema: "agua_fria", dn: 20, x: "0", y: "Altura_ponto", z: "-0.30", papel: "entrada", dir: { x: 0, y: 0, z: -1 }, origemPos: "catalogo", aConferir: "posição típica de catálogo; só água fria (sem ponto de água quente nesta família)" }
@@ -89672,8 +89675,9 @@ tipos: [
 { id: "l6048", nome: "Grande 60 × 48", valores: { Largura: 0.60, Profundidade: 0.48 } }
 ],
 solidos: [
-{ id: "cu", nome: "Cuba", forma: "caixa", x: "0", y: "Altura_borda - 0.18", z: "0", dx: "Largura", dy: "0.18", dz: "Profundidade", material: "Material" },
-{ id: "co", nome: "Coluna", forma: "cilindro", eixo: "y", x: "0", y: "0", z: "-Profundidade*0.15", raio: "0.09", altura: "Altura_borda - 0.18", material: "Material" }
+{ id: "forma", nome: "Lavatório com coluna", forma: "gerada", gerador: "lavatorio", x: "0", y: "0", z: "0", material: "Material",
+p: { W: "Largura", P: "Profundidade", Hb: "Altura_borda", Hc: "0.18", Rc: "0.07", Aa: "0.58", Ea: "0.50", Af: "0.10", suspenso: "0", metais: "0" },
+env: { x: "0", y: "0", z: "0", dx: "Largura", dy: "Altura_borda", dz: "Profundidade" } }
 ],
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Lavatório de louça com coluna" }
 },
@@ -89688,8 +89692,9 @@ parametros: [
 ],
 tipos: [{ id: "t6052", nome: "60 × 52", valores: {} }],
 solidos: [
-{ id: "cu", nome: "Cuba", forma: "caixa", x: "0", y: "Altura_borda - 0.30", z: "0", dx: "Largura", dy: "0.30", dz: "Profundidade", material: "Material" },
-{ id: "co", nome: "Coluna", forma: "caixa", x: "0", y: "0", z: "-Profundidade*0.1", dx: "0.30", dy: "Altura_borda - 0.30", dz: "0.30", material: "Material" }
+{ id: "forma", nome: "Tanque com coluna", forma: "gerada", gerador: "tanque", x: "0", y: "0", z: "0", material: "Material",
+p: { W: "Largura", P: "Profundidade", H: "Altura_borda", metais: "0" },
+env: { x: "0", y: "0", z: "0", dx: "Largura", dy: "Altura_borda", dz: "Profundidade" } }
 ],
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Tanque de louça com coluna" }
 },
@@ -90085,7 +90090,10 @@ cx("dr_q", "Caixa do driver", 0, U(0.006), 0, "min(0.12; Lado*0.45)", "max(Altur
 cx("mola1", "Mola de fixação 1", "-(Lado/2 - Larg_moldura - 0.006)", U(0.006), 0, 0.004, "max(Altura_corpo - 0.016; 0.004)", 0.02, "Metal", Q + " e " + E),
 cx("mola2", "Mola de fixação 2", "(Lado/2 - Larg_moldura - 0.006)", U(0.006), 0, 0.004, "max(Altura_corpo - 0.016; 0.004)", 0.02, "Metal", Q + " e " + E),
 cl("cabo_q", "Prensa-cabo do driver", "y", 0.03, U(0.006), 0, 0.0035, "max(Altura_corpo - 0.006; 0.004)", "Borracha preta", Q + " e " + E),
-cx("ar_q", "Aro de acabamento", 0, h, 0, "Lado", 0.004, "Lado", "Alumínio branco", Q + " e " + O),
+cx("ar_q", "Aro de acabamento (lado -Z)", 0, h, "-(Lado - 0.008)/2", "Lado", 0.004, 0.008, "Alumínio branco", Q + " e " + O),
+cx("ar_q2", "Aro de acabamento (lado +Z)", 0, h, "(Lado - 0.008)/2", "Lado", 0.004, 0.008, "Alumínio branco", Q + " e " + O),
+cx("ar_q3", "Aro de acabamento (lado -X)", "-(Lado - 0.008)/2", h, 0, 0.008, 0.004, "Lado - 0.016", "Alumínio branco", Q + " e " + O),
+cx("ar_q4", "Aro de acabamento (lado +X)", "(Lado - 0.008)/2", h, 0, 0.008, 0.004, "Lado - 0.016", "Alumínio branco", Q + " e " + O),
 cx("di_qs", "Difusor", 0, U(0.001), 0, "Lado - 0.016", 0.005, "Lado - 0.016", "Acrílico", Q + " e " + O),
 cx("pn_n", "Corpo (parede -Z)", 0, U(0.004), "-(Lado - 0.008)/2", L, "Altura_corpo - 0.004", 0.008, "Alumínio branco", Q + " e " + O),
 cx("pn_s", "Corpo (parede +Z)", 0, U(0.004), "(Lado - 0.008)/2", L, "Altura_corpo - 0.004", 0.008, "Alumínio branco", Q + " e " + O),
@@ -102303,6 +102311,8 @@ else if (s.forma === "cilindro") {
 if (s.eixo === "x") { p(s.x, s.y - s.raio, s.z - s.raio); p(s.x + s.altura, s.y + s.raio, s.z + s.raio); }
 else if (s.eixo === "z") { p(s.x - s.raio, s.y - s.raio, s.z); p(s.x + s.raio, s.y + s.raio, s.z + s.altura); }
 else { p(s.x - s.raio, s.y, s.z - s.raio); p(s.x + s.raio, s.y + s.altura, s.z + s.raio); }
+} else if (s.forma === "malha") {
+var v = arr(s.v); for (var q = 0; q + 2 < v.length; q += 3) gira(s, v[q], v[q + 1], v[q + 2]);
 } else arr(s.contorno).forEach(function (q) {
 if (s.plano === "frente") { gira(s, q[0], q[1], 0); gira(s, q[0], q[1], s.altura); }
 else { gira(s, q[0], 0, q[1]); gira(s, q[0], s.altura, q[1]); }

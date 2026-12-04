@@ -448,6 +448,8 @@
         if (s.eixo === "x") { p(s.x, s.y - s.raio, s.z - s.raio); p(s.x + s.altura, s.y + s.raio, s.z + s.raio); }
         else if (s.eixo === "z") { p(s.x - s.raio, s.y - s.raio, s.z); p(s.x + s.raio, s.y + s.raio, s.z + s.altura); }
         else { p(s.x - s.raio, s.y, s.z - s.raio); p(s.x + s.raio, s.y + s.altura, s.z + s.raio); }
+      } else if (s.forma === "malha") {   /* forma gerada ou revolução (04/12/2026): a caixa vem dos vértices, que já estão no sistema local do sólido */
+        var v = arr(s.v); for (var q = 0; q + 2 < v.length; q += 3) gira(s, v[q], v[q + 1], v[q + 2]);
       } else arr(s.contorno).forEach(function (q) {
         if (s.plano === "frente") { gira(s, q[0], q[1], 0); gira(s, q[0], q[1], s.altura); }
         else { gira(s, q[0], 0, q[1]); gira(s, q[0], s.altura, q[1]); }

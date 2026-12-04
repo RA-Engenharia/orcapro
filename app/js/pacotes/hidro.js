@@ -17571,9 +17571,11 @@ function geoLavatorio(P, q) {
 var W = P.W, A = P.P, Hb = P.Hb, Hc = P.Hc, zW = -A / 2, partes = [], lo = parte("louca", "Lavatório", LOUCA);
 var b = baciaLav(lo.m, W, A, Hb, Hc, zW, q);
 partes.push(lo);
+if (!(P.semColuna > 0.5)) {
 var col = parte("coluna", P.suspenso > 0.5 ? "Coluna suspensa" : "Coluna", LOUCA);
 colunaLav(col.m, A, zW, b.y0 + 0.012, P.Rc, P.suspenso > 0.5, q);
 partes.push(col);
+}
 if (P.metais > 0.5) {
 var mt = parte("metais", "Misturador, válvula, sifão e engates", CROMO, true), zT = zW + A * 0.13;
 torneiraMesa(mt.m, [0, Hb, zT], 0.15, Math.max(0.09, b.zValv - zT + 0.03), q, true);
