@@ -306,8 +306,12 @@
       var NV = global.BimInstNivel; if (!NV || !NV.rotular || !ins || !ins.textos || !ins.textos.length) return;
       var k = (this.estilo(d.id).escala || 50) / 1000, h = 1.8 * k;
       var obst = [], L = dados.linhas || [], U = dados.linhasUd || [], I = dados.linhasIfc || [];
+      /* ⚡ 1ª ABERTURA DA PLANTA (04/12/2026): o tipo IFC é testado uma vez por TIPO (poucos), não por linha (~550 mil numa obra de
+         19 mil peças) — o mesmo teste, guardado num mapa */
+      var ehTubo = Object.create(null);   /* sem protótipo: um tipo "constructor" não vira tubo */
       for (var i = 0; i < L.length; i++) {
-        var ehT = (U[i] && U[i].inst) || /^IFC(PIPE|FLOW|DUCT|CABLE|VALVE)/.test(String(I[i] || ""));
+        var tI = String(I[i] || ""), eI = ehTubo[tI]; if (eI === undefined) eI = ehTubo[tI] = /^IFC(PIPE|FLOW|DUCT|CABLE|VALVE)/.test(tI);
+        var ehT = (U[i] && U[i].inst) || eI;
         obst.push({ seg: L[i], peso: ehT ? 10 : 1 });
       }
       /* o tubo, a conexão e a caixa da apresentação de prancha são POLÍGONO (corte de instalação): as bordas deles também

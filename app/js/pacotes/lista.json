@@ -4,16 +4,16 @@
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=c027590c4d",
-  "js/bim-pacote.js?v=e4493f01b9",
+  "js/pacotes/bim.js?v=b4aaeb4c9b",
+  "js/bim-pacote.js?v=f9b91f4edc",
   "js/metalcalcvista-pacote.js?v=122abc30d5",
   "js/pacotes/hidro.js?v=2fb0da5e53"
  ],
  "tamanhos": {
   "js/pacotes/nucleo-1.js": 5817648,
   "js/pacotes/nucleo-2.js": 5809117,
-  "js/pacotes/bim.js?v=c027590c4d": 25619168,
-  "js/bim-pacote.js?v=e4493f01b9": 1139824,
+  "js/pacotes/bim.js?v=b4aaeb4c9b": 25624652,
+  "js/bim-pacote.js?v=f9b91f4edc": 1140977,
   "js/metalcalcvista-pacote.js?v=122abc30d5": 174083,
   "js/pacotes/hidro.js?v=2fb0da5e53": 9123539
  },

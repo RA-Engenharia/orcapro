@@ -8668,6 +8668,19 @@ if (!arqIds) return 'x';
 var v = arqIds.get(o); if (!v) { v = ++arqIdN; arqIds.set(o, v); }
 return v;
 }
+var arqMtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+function arqMatrizTxt(o) {
+var e = o.matrixWorld.elements;
+if (!arqMtx) return Array.prototype.join.call(e, ',');
+var g = arqMtx.get(o), i;
+if (g && CACHE_ARQ.mutante === 'mtxVelha') return g.s;
+if (g) { for (i = 0; i < 16; i++) if (g.e[i] !== e[i]) break; if (i === 16) { CACHE_ARQ.mtxReuso = (CACHE_ARQ.mtxReuso || 0) + 1; return g.s; } }
+var s = Array.prototype.join.call(e, ',');
+if (!g) { g = { e: new Float64Array(16), s: s }; arqMtx.set(o, g); }
+for (i = 0; i < 16; i++) g.e[i] = e[i];
+g.s = s;
+return s;
+}
 function arqJson(x) { try { return JSON.stringify(x, function (k, v) { return typeof v === 'number' && !isFinite(v) ? String(v) : v; }); } catch (e) { return '?'; } }
 function cacheArqChave(def, q) {
 if (CACHE_ARQ.desligado || !modelRoot) return null;
@@ -8694,7 +8707,7 @@ var nivel = o.parent === modelRoot ? 1 : (o.parent && o.parent.parent === modelR
 var dr = g.drawRange || {};
 partes.push([o.isMesh ? 'M' : (o.isLine ? 'L' : (o.isPoints ? 'P' : '?')), nivel, o.layers ? o.layers.mask : 1, mv, geoDigital(g), dr.start, dr.count, (g.groups || []).length,
 o.isInstancedMesh ? (o.count + '/' + (o.instanceMatrix ? arqDigArr(o.instanceMatrix.array) + '.' + o.instanceMatrix.version : '')) : '',
-Array.prototype.join.call(o.matrixWorld.elements, ','),
+arqMatrizTxt(o),
 ud.tipo || '', ud.mid == null ? '' : ud.mid, ud.expressID == null ? '' : ud.expressID, ud._fase || '', ud.instFam ? 'f' : '', ud.instPapel || '',
 ud.portaFolha ? 'pf' : '', ud.portaPlanta ? arqJson(ud.portaPlanta) + arqJson(ud.portaFaixaY) : '',
 ud.mobSem2d ? 'mb' + arqDigArr(ud.mobPlanta) + arqJson(ud.mobFaixaY) : '', ud.fimpSem2d ? 'fi' + arqDigArr(ud.fimpPlanta) + arqJson(ud.fimpFaixaY) : '',
@@ -8753,6 +8766,12 @@ CACHE_ARQ.slots[ch.quadro] = { cena: ch.cena, dados: cacheArqClonar(dados) };
 }
 S._cacheArq = CACHE_ARQ;
 S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; CACHE_ARQ.ordemInst = []; };
+var MAT_PROF = null;
+function matProfundidade() {
+if (!MAT_PROF) MAT_PROF = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+return MAT_PROF;
+}
+S._matProfundidade = function () { return MAT_PROF; };
 function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
 function vista2dCorpo0(def) {
 S._montarParaDesenho();
@@ -8835,7 +8854,7 @@ var prevClear = renderer.getClearColor(new THREE.Color()).clone(), prevAlpha = r
 var escondidos = [], rt = null, mat = null, buf = null;
 try {
 rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: true });
-mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+mat = matProfundidade();
 renderer.clippingPlanes = [plano]; renderer.localClippingEnabled = false; renderer.toneMapping = THREE.NoToneMapping;
 scene.children.forEach(function (c) { if (c !== modelRoot && c.visible !== false) { escondidos.push(c); c.visible = false; } });
 if (p6Oc) modelRoot.traverse(function (o) { if (o.isMesh && o.visible !== false && p6Oc(o.userData || {})) { escondidos.push(o); o.visible = false; } });
@@ -8853,7 +8872,6 @@ scene.overrideMaterial = null;
 escondidos.forEach(function (c) { c.visible = true; });
 renderer.setRenderTarget(null);
 if (rt) try { rt.dispose(); } catch (_) {}
-if (mat) mat.dispose();
 renderer.clippingPlanes = prevClip; renderer.localClippingEnabled = prevLocal; renderer.toneMapping = prevTone;
 renderer.setClearColor(prevClear, prevAlpha); renderer.autoClear = prevAuto;
 }
@@ -10995,6 +11013,16 @@ if (fn) ms.forEach(function (m) {
 m.userData.instFam = true; m.userData.instNivel = fn.nivel;
 if (m.userData.famLod) { m.userData.famLodFixo = fn.nivel === 'medio' ? 1 : null; if (fn.nivel === 'medio') famLodNivel(m, 1); }
 });
+if (fn && ms.length && !ms[0].userData.mobSem2d && !ms[0].userData.fimpSem2d && fam && NV.simboloFamilia) {
+try {
+var sl = NV.simboloFamilia(fam.id, av.caixa, av.valores);
+if (sl && sl.length) {
+var wS = NV.simboloNoMundo(sl, fi);
+var yS = [fi.y + av.caixa.y0, fi.y + av.caixa.y1];
+ms.forEach(function (mm, iM) { mm.userData.mobSem2d = true; if (!iM) { mm.userData.mobPlanta = wS; mm.userData.mobFaixaY = yS; mm.userData.simbEle = true; } });
+}
+} catch (eSb) { }
+}
 return ms;
 }
 function portaNativa(fam, av, fi, malhas) {

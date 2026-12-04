@@ -11637,6 +11637,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var v = arqIds.get(o); if (!v) { v = ++arqIdN; arqIds.set(o, v); }
     return v;
   }
+  /* ⚡ 1ª ABERTURA DA PLANTA (04/12/2026): o texto da matriz de cada malha entra na assinatura do cache. Converter os 16 números
+     em texto a cada passe custava ~50 ms por passe numa obra de 19 mil peças (dois passes por planta). O texto fica guardado por
+     malha junto com os 16 números; mudou qualquer um (inclusive NaN, que nunca é igual a si mesmo) → o texto é refeito. Sai o
+     MESMO texto do join de antes (tools/e2e-bim2d-cache-arq.js [6c]: a parede que anda sem mudar de geometria falta o cache, e
+     com o texto velho — mutante 'mtxVelha' — a planta sai com a parede no lugar antigo e a paridade pega). */
+  var arqMtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  function arqMatrizTxt(o) {
+    var e = o.matrixWorld.elements;
+    if (!arqMtx) return Array.prototype.join.call(e, ',');
+    var g = arqMtx.get(o), i;
+    if (g && CACHE_ARQ.mutante === 'mtxVelha') return g.s;   /* só o CONTRAPROVA da e2e ([6c]): o texto velho tem de ser pego */
+    if (g) { for (i = 0; i < 16; i++) if (g.e[i] !== e[i]) break; if (i === 16) { CACHE_ARQ.mtxReuso = (CACHE_ARQ.mtxReuso || 0) + 1; return g.s; } }
+    var s = Array.prototype.join.call(e, ',');
+    if (!g) { g = { e: new Float64Array(16), s: s }; arqMtx.set(o, g); }
+    for (i = 0; i < 16; i++) g.e[i] = e[i];
+    g.s = s;
+    return s;
+  }
   function arqJson(x) { try { return JSON.stringify(x, function (k, v) { return typeof v === 'number' && !isFinite(v) ? String(v) : v; }); } catch (e) { return '?'; } }
   /* a assinatura: tudo o que o passe da arquitetura lê. ⚠ Acrescentou uma leitura nova ao passe? Ela entra AQUI, senão a planta
      fica velha sem ninguém perceber (tools/e2e-bim2d-cache-arq.js compara com e sem o cache depois de cada tipo de edição). */
@@ -11668,7 +11686,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var dr = g.drawRange || {};
       partes.push([o.isMesh ? 'M' : (o.isLine ? 'L' : (o.isPoints ? 'P' : '?')), nivel, o.layers ? o.layers.mask : 1, mv, geoDigital(g), dr.start, dr.count, (g.groups || []).length,
         o.isInstancedMesh ? (o.count + '/' + (o.instanceMatrix ? arqDigArr(o.instanceMatrix.array) + '.' + o.instanceMatrix.version : '')) : '',
-        Array.prototype.join.call(o.matrixWorld.elements, ','),
+        arqMatrizTxt(o),
         ud.tipo || '', ud.mid == null ? '' : ud.mid, ud.expressID == null ? '' : ud.expressID, ud._fase || '', ud.instFam ? 'f' : '', ud.instPapel || '',
         ud.portaFolha ? 'pf' : '', ud.portaPlanta ? arqJson(ud.portaPlanta) + arqJson(ud.portaFaixaY) : '',
         ud.mobSem2d ? 'mb' + arqDigArr(ud.mobPlanta) + arqJson(ud.mobFaixaY) : '', ud.fimpSem2d ? 'fi' + arqDigArr(ud.fimpPlanta) + arqJson(ud.fimpFaixaY) : '',
@@ -11736,6 +11754,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   S._cacheArq = CACHE_ARQ;
   S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; CACHE_ARQ.ordemInst = []; };
+  /* ⚡ 1ª ABERTURA DA PLANTA (04/12/2026): o MATERIAL DO PASSE DE PROFUNDIDADE é um só, guardado. Antes cada passe criava um
+     MeshDepthMaterial e o descartava no fim (dispose): o three apagava o programa da placa de vídeo e o passe seguinte (o das
+     instalações, a vista seguinte, a edição seguinte) compilava de novo — e a leitura do log de compilação PARA o JavaScript
+     até a placa terminar tudo o que tinha na fila: ~0,2 s por planta numa obra de 19 mil peças com a placa de verdade (e 50 s
+     no Chrome sem placa). Os parâmetros são sempre os mesmos e ninguém mexe nele: o desenho sai idêntico. */
+  var MAT_PROF = null;
+  function matProfundidade() {
+    if (!MAT_PROF) MAT_PROF = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+    return MAT_PROF;
+  }
+  S._matProfundidade = function () { return MAT_PROF; };
   function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
   function vista2dCorpo0(def) {
     S._montarParaDesenho();
@@ -11856,7 +11885,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var escondidos = [], rt = null, mat = null, buf = null;
     try {
       rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: true });
-      mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+      mat = matProfundidade();
       renderer.clippingPlanes = [plano]; renderer.localClippingEnabled = false; renderer.toneMapping = THREE.NoToneMapping;
       scene.children.forEach(function (c) { if (c !== modelRoot && c.visible !== false) { escondidos.push(c); c.visible = false; } });
       if (p6Oc) modelRoot.traverse(function (o) { if (o.isMesh && o.visible !== false && p6Oc(o.userData || {})) { escondidos.push(o); o.visible = false; } });   /* P6: V/G */
@@ -11877,7 +11906,6 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       escondidos.forEach(function (c) { c.visible = true; });
       renderer.setRenderTarget(null);
       if (rt) try { rt.dispose(); } catch (_) {}
-      if (mat) mat.dispose();
       renderer.clippingPlanes = prevClip; renderer.localClippingEnabled = prevLocal; renderer.toneMapping = prevTone;
       renderer.setClearColor(prevClear, prevAlpha); renderer.autoClear = prevAuto;
     }
@@ -14588,6 +14616,20 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       m.userData.instFam = true; m.userData.instNivel = fn.nivel;
       if (m.userData.famLod) { m.userData.famLodFixo = fn.nivel === 'medio' ? 1 : null; if (fn.nivel === 'medio') famLodNivel(m, 1); }
     });
+    /* SÍMBOLO DE PLANTA (04/12/2026, BimInstNivel.simboloFamilia): tomada, interruptor, luminária, quadro e condensadora valem na planta
+       pelo símbolo do projeto elétrico, não pelas arestas da malha (~250 mil linhas numa obra de 19 mil peças). Mesmo caminho do
+       mobiliário (`mobSem2d`): o símbolo vai no mundo na 1ª malha; no corte, no forro e no 3D, a malha. Só com o nível de detalhe
+       ligado (fn): sem ele a peça fica no passe da arquitetura, onde a luminária acima do corte não entraria. */
+    if (fn && ms.length && !ms[0].userData.mobSem2d && !ms[0].userData.fimpSem2d && fam && NV.simboloFamilia) {
+      try {
+        var sl = NV.simboloFamilia(fam.id, av.caixa, av.valores);
+        if (sl && sl.length) {
+          var wS = NV.simboloNoMundo(sl, fi);
+          var yS = [fi.y + av.caixa.y0, fi.y + av.caixa.y1];
+          ms.forEach(function (mm, iM) { mm.userData.mobSem2d = true; if (!iM) { mm.userData.mobPlanta = wS; mm.userData.mobFaixaY = yS; mm.userData.simbEle = true; } });
+        }
+      } catch (eSb) { /* sem símbolo: a planta usa a malha */ }
+    }
     return ms;
   }
   /* PORTA (js/simboloporta.js) — a porta NATIVA (família do js/familia.js com categoria porta)

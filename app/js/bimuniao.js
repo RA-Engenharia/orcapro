@@ -378,7 +378,11 @@
     o = o || {};
     var paredes = arr(estado && estado.caixas).filter(function (c) { return c && c.tipo === "parede"; });
     if (!paredes.length || !dados) return { unidos: 0, linhasFora: 0 };
-    var G = grupos(paredes, o);
+    /* ⚡ 1ª ABERTURA DA PLANTA (04/12/2026): os grupos só servem ao corte de PAREDE (_pid). O passe das instalações (louça, registro)
+       não tem nenhum e montava os grupos de todas as paredes à toa (~50 ms com 1.002 paredes) — sem corte de parede, o mapa fica vazio
+       e o resultado é o mesmo (o grupoDe devolve null antes de olhar o mapa) */
+    var temPid = arr(dados.cortes).some(function (c) { return c && c._pid != null; });
+    var G = temPid ? grupos(paredes, o) : {};
     var r = unirCortes(dados.cortes, function (c) {
       if (c._pid == null) return null;
       var g = G[String(c._pid)]; if (g == null) return null;

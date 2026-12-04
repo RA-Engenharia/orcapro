@@ -656,10 +656,66 @@
     }
     return [crT, cr];
   }
+  /* ⚡ 1ª ABERTURA DA PLANTA (04/12/2026): o obstáculo só CONTA para um rótulo se a caixa dele encosta na caixa (alinhada aos
+     eixos, com a folga de 1e-6) de alguma POSIÇÃO CANDIDATA daquele rótulo — o teste do contarNaGrade e do pertoDe; no caminho
+     antigo o Liang-Barsky só cruza o que está dentro da caixa. Numa obra de 19 mil peças a planta tem ~550 mil linhas e a grade
+     era montada com TODAS elas (~0,5 s de rótulos por planta). As candidatas de um rótulo ficam todas numa FAIXA em volta do
+     trecho (ou da peça): o centro anda no máximo hh + 6,55·h para o lado (8 anéis) — na peça, (hw+rp)+(hh+rp)+6,55·h — e a caixa
+     tem meia largura ≤ hw + hh em cada eixo. A faixa E = 2(hw+hh+rp) + 7h cobre os dois casos. Ela vai para uma grade densa de
+     células de lado G: o trecho é amostrado a cada ≤ G e cada amostra marca o quadrado de meio lado E + G (o ponto do trecho mais
+     perto fica a ≤ G/2 de uma amostra). O obstáculo fica se alguma célula da caixa dele está marcada (a célula do ponto em comum
+     está nas duas): o filtro só pode deixar A MAIS, na mesma ordem — o resultado é o mesmo (tools/test-hid-rotular-indice.js
+     compara com o caminho antigo, com os tubos espalhados e num canto, e sabota o filtro). Não dá para garantir (conta não
+     finita, grade grande demais) → fica tudo; obstáculo com coordenada não finita ou enorme → fica. */
+  function filtrarPerto(OB, rots, h, lc) {
+    var Z = [], i, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, G = Math.max(4 * h, 1e-3), custo = 0;
+    for (i = 0; i < rots.length; i++) {
+      var r = rots[i], s = r.seg || [r.x, r.y, r.x, r.y], hw = String(r.t).length * h * lc / 2 + h * 0.15, hh = h * 0.62, rp = +r.raio || 0;
+      var E = 2 * (hw + hh + Math.abs(rp)) + 7 * h + 1e-4 + G;
+      /* conta não finita (ponta, folga ou o ÂNGULO do rótulo: com ele a caixa do candidato vira NaN e o teste aceita tudo) → fica tudo */
+      if (!(isFinite(s[0]) && isFinite(s[1]) && isFinite(s[2]) && isFinite(s[3]) && isFinite(E) && isFinite(+r.rot || 0))) return OB;
+      var Lz0 = Math.sqrt((s[2] - s[0]) * (s[2] - s[0]) + (s[3] - s[1]) * (s[3] - s[1])), K0 = Math.max(1, Math.ceil(Lz0 / G)), lado = Math.floor(2 * E / G) + 2;
+      if (K0 > 100000) return OB;
+      custo += (K0 + 1) * lado * lado;
+      Z.push([s, E, K0]);
+      x0 = Math.min(x0, s[0] - E, s[2] - E); x1 = Math.max(x1, s[0] + E, s[2] + E); y0 = Math.min(y0, s[1] - E, s[3] - E); y1 = Math.max(y1, s[1] + E, s[3] + E);
+    }
+    if (!Z.length) return OB;
+    /* revisão 04/12: com MUITOS rótulos espalhados marcar a faixa custa mais do que a grade economiza (a faixa cobre quase tudo) —
+       aí não filtra (o resultado é o mesmo com ou sem o filtro; só o tempo muda) */
+    if (custo > 40 * OB.length) return OB;   /* marcar uma célula (Uint8Array) custa ~1/40 de pôr um obstáculo na grade (chave de texto) */
+    var gx0 = Math.floor(x0 / G), gy0 = Math.floor(y0 / G), nx = Math.floor(x1 / G) - gx0 + 1, ny = Math.floor(y1 / G) - gy0 + 1;
+    if (!(nx > 0 && ny > 0) || nx * ny > 4000000) return OB;
+    var M = new Uint8Array(nx * ny), a, b, c, d, gx, gy;
+    for (i = 0; i < Z.length; i++) {
+      var sz = Z[i][0], Ez = Z[i][1], K = Z[i][2];
+      for (var k = 0; k <= K; k++) {
+        var px = sz[0] + (sz[2] - sz[0]) * k / K, py = sz[1] + (sz[3] - sz[1]) * k / K;
+        a = Math.floor((px - Ez) / G) - gx0; b = Math.floor((px + Ez) / G) - gx0; c = Math.floor((py - Ez) / G) - gy0; d = Math.floor((py + Ez) / G) - gy0;
+        for (gx = a; gx <= b; gx++) for (gy = c; gy <= d; gy++) M[gx * ny + gy] = 1;
+      }
+    }
+    var out = [];
+    for (i = 0; i < OB.length; i++) {
+      var ob = OB[i], e = ob && ob.seg;
+      if (!e) { out.push(ob); continue; }
+      var ox0 = Math.min(e[0], e[2]), ox1 = Math.max(e[0], e[2]), oy0 = Math.min(e[1], e[3]), oy1 = Math.max(e[1], e[3]);
+      if (!(isFinite(ox0) && isFinite(ox1) && isFinite(oy0) && isFinite(oy1))) { out.push(ob); continue; }
+      if (ox1 < x0 || ox0 > x1 || oy1 < y0 || oy0 > y1) continue;   /* longe de todas as faixas */
+      a = Math.max(Math.floor(ox0 / G) - gx0, 0); b = Math.min(Math.floor(ox1 / G) - gx0, nx - 1);
+      c = Math.max(Math.floor(oy0 / G) - gy0, 0); d = Math.min(Math.floor(oy1 / G) - gy0, ny - 1);
+      if ((b - a + 1) * (d - c + 1) > 1024) { out.push(ob); continue; }
+      var fica = false;
+      for (gx = a; gx <= b && !fica; gx++) for (gy = c; gy <= d; gy++) if (M[gx * ny + gy]) { fica = true; break; }
+      if (fica) out.push(ob);
+    }
+    return out;
+  }
   function rotular(rotulos, obst, o) {
     o = o || {};
     var h = o.h > 0 ? o.h : 0.1, lc = o.larg > 0 ? o.larg : 0.58, postos = [], out = [];
     var OB = arr(obst), IX = null, usarGrade = o.semGrade !== true && OB.length > GRADE_MIN_OBST;
+    if (usarGrade && o.semFiltroPerto !== true) { var nOB0 = OB.length; OB = filtrarPerto(OB, arr(rotulos), h, lc); if (o.estat) { o.estat.obst = nOB0; o.estat.perto = OB.length; } }
     /* FLUIDEZ: os rótulos JÁ POSTOS também numa grade. Duas caixas cujas caixas alinhadas aos eixos não se tocam têm um
        eixo separador (teorema do eixo separador) — o sepEixo diria "separadas"; só as que se tocam são testadas.
        Caixa com coordenada não finita: testa contra todos, como antes. */
@@ -770,13 +826,65 @@
     return out;
   }
 
+  /* SÍMBOLO DE PLANTA DA ELÉTRICA E DA CONDENSADORA (04/12/2026). Numa obra de 19 mil peças as arestas da malha destas famílias
+     davam ~240 mil linhas na planta (tomada 252 linhas cada, condensadora 1.700, luminária 170, quadro 2.300) e o SVG passava de
+     30 MB. Na planta a peça vale pelo SÍMBOLO — a MESMA convenção da prancha ELE-03 (js/elepranchas.js, padrão RA de prancha
+     elétrica v1.1; a NBR 5444:1989 foi cancelada sem substituta). O 3D e o corte continuam com a malha.
+       tomada        = triângulo CHEIO (uso geral), a base na parede e o bico para o ambiente — um por ponto;
+       interruptor   = o ponto na parede com a letra S ao lado (o S3w/S4w e os módulos ficam na prancha ELE-03 e na tabela);
+       luminária     = círculo do tamanho da peça (no mínimo 7,5 cm de raio, para ler);
+       quadro        = retângulo MEIO CHEIO (a metade esquerda hachurada a 45°);
+       condensadora  = (fora da convenção elétrica) o retângulo da peça com as duas diagonais, o símbolo usual de equipamento.
+     Segmentos [x1, z1, x2, z2, …] LOCAIS da família (a parede fica em −z: o conector do eletroduto sai para −z; o ambiente em +z),
+     do mesmo jeito do FamiliasMob.linhasPlanta. null = a família não tem símbolo (a planta usa a malha). */
+  var SIMB_FAM = { "ra-tomada": "tomada", "ra-interruptor": "interruptor", "ra-luminaria": "luminaria", "ele-quadro": "quadro",
+                   "ra-quadro-distribuicao": "quadro", "ra-clim-condensadora": "condensadora", "ra-clim-condensadora-multi": "condensadora" };
+  function simboloFamilia(famId, caixa, valores) {
+    var k = Object.prototype.hasOwnProperty.call(SIMB_FAM, famId) ? SIMB_FAM[famId] : null;
+    var c = caixa;
+    if (!k || !c || !(isFinite(c.x0) && isFinite(c.x1) && isFinite(c.y0) && isFinite(c.y1) && isFinite(c.z0) && isFinite(c.z1))) return null;
+    var out = [], i;
+    void valores;
+    function seg(a, b, d, e) { out.push(a, b, d, e); }
+    function arco(cx0, cz0, r, a0, a1, n) { for (var j = 0; j < n; j++) { var t0 = a0 + (a1 - a0) * j / n, t1 = a0 + (a1 - a0) * (j + 1) / n; seg(cx0 + Math.cos(t0) * r, cz0 + Math.sin(t0) * r, cx0 + Math.cos(t1) * r, cz0 + Math.sin(t1) * r); } }
+    function ret(x0, z0, x1, z1) { seg(x0, z0, x1, z0); seg(x1, z0, x1, z1); seg(x1, z1, x0, z1); seg(x0, z1, x0, z0); }
+    /* hachura a 45° (x − z = t) recortada no retângulo [x0,x1] × [z0,z1], passo p */
+    function hach(x0, z0, x1, z1, p) { for (var t = x0 - z1 + p; t < x1 - z0 - 1e-9; t += p) { var za = Math.max(z0, x0 - t), zb = Math.min(z1, x1 - t); if (zb - za > 1e-6) seg(za + t, za, zb + t, zb); } }
+    var cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2, lx = c.x1 - c.x0, lz = c.z1 - c.z0;
+    if (k === "tomada") {
+      var bT = 0.09, hT = 0.15, zB = c.z1;
+      seg(cx - bT, zB, cx + bT, zB); seg(cx + bT, zB, cx, zB + hT); seg(cx, zB + hT, cx - bT, zB);
+      for (i = 1; i <= 5; i++) { var zq = zB + hT * i / 6, hw = bT * (1 - i / 6); seg(cx - hw, zq, cx + hw, zq); }   /* cheio: hachura densa */
+      return out;
+    }
+    if (k === "interruptor") {
+      /* o ponto (círculo pequeno com a cruz de preenchimento) na face da placa e o S no ambiente: dois arcos (z cresce para baixo na tela) */
+      var rP = 0.03, zP = c.z1 + rP;
+      arco(cx, zP, rP, 0, Math.PI * 2, 10); seg(cx - rP, zP, cx + rP, zP); seg(cx, zP - rP, cx, zP + rP);
+      var a = 0.022, zS = zP + rP + 0.03 + 2 * a, xS = cx;
+      arco(xS, zS - a, a, -Math.PI / 9, -Math.PI * 1.5, 8); arco(xS, zS + a, a, -Math.PI / 2, Math.PI * 8 / 9, 8);
+      return out;
+    }
+    if (k === "luminaria") { arco(cx, cz, Math.max(0.075, Math.max(lx, lz) / 2), 0, Math.PI * 2, 24); return out; }
+    if (!(lx > 1e-4 && lz > 1e-4)) return null;
+    ret(c.x0, c.z0, c.x1, c.z1);
+    if (k === "condensadora") { seg(c.x0, c.z0, c.x1, c.z1); seg(c.x0, c.z1, c.x1, c.z0); return out; }
+    seg(cx, c.z0, cx, c.z1); hach(c.x0, c.z0, cx, c.z1, Math.max(0.015, Math.min(lx / 2, lz) / 3));   /* quadro: meio cheio */
+    return out;
+  }
+  /* os segmentos locais da família → no mundo (x, z), com o giro rotY da instância (o do three.js em Y, o mesmo do mobiliário) */
+  function simboloNoMundo(sl, fi) {
+    var cS = Math.cos(fi.rotY || 0), sS = Math.sin(fi.rotY || 0), w = [];
+    for (var i = 0; i + 3 < sl.length; i += 4) w.push(fi.x + sl[i] * cS + sl[i + 1] * sS, fi.z - sl[i] * sS + sl[i + 1] * cS, fi.x + sl[i + 2] * cS + sl[i + 3] * sS, fi.z - sl[i + 2] * sS + sl[i + 3] * cS);
+    return w;
+  }
   var BimInstNivel = {
     NIVEIS: NIVEIS, ORDEM: ORDEM, DICAS: DICAS, PADRAO_VISTA: PADRAO_VISTA, ESTILO_SIS: ESTILO_SIS, PENA_SIMBOLO: PENA_SIMBOLO, PENA_CONTORNO: PENA_CONTORNO,
     SIMBOLO_MM: SIMBOLO_MM, ESCALA_PADRAO: ESCALA_PADRAO,
     norm: norm, padraoVista: padraoVista, daVista: daVista, representacao: representacao, classeDaCategoria: classeDaCategoria,
     simboloConexao: simboloConexao, simboloAcessorio: simboloAcessorio, estiloSistema: estiloSistema, estiloSeg: estiloSeg,
     unifilar: unifilar, contornoFamilia: contornoFamilia, malhaLinhas: malhaLinhas, raioPena: raioPena, recortar: recortar, tamanho: tamanho,
-    formas: formas, estiloPoly: estiloPoly, brilho: brilho, COR_CONEXAO: COR_CONEXAO, siglaPeca: siglaPeca, rotuloPeca: rotuloPeca, rotular: rotular, _sepEixo: sepEixo, _segCruzaCaixa: segCruzaCaixa, caixaRot: caixaRot
+    formas: formas, estiloPoly: estiloPoly, brilho: brilho, COR_CONEXAO: COR_CONEXAO, siglaPeca: siglaPeca, rotuloPeca: rotuloPeca, rotular: rotular, simboloFamilia: simboloFamilia, simboloNoMundo: simboloNoMundo, _sepEixo: sepEixo, _segCruzaCaixa: segCruzaCaixa, caixaRot: caixaRot
   };
   global.BimInstNivel = BimInstNivel;
   if (typeof module !== "undefined" && module.exports) module.exports = BimInstNivel;
