@@ -277,6 +277,9 @@
          do foco aponta para uma raiz já descartada: da 2ª visita em diante o
          usuário entra em tela cheia e NÃO TEM COMO SAIR pelo botão. */
       this._raiz = null; this._palco = null; this._btnSairFoco = null; this._focoMini = null;
+      /* a faixa sai junto: o observador de largura solta a faixa velha e a próxima pintura refaz tudo (pintarFita, FLUIDEZ 04/12) */
+      try { if (this._roFita) this._roFita.disconnect(); } catch (eRd) {}
+      this._roFita = null; this._roFitaEl = null; this._fitaSig = null;
       try { if (this._doca && global.BimDocaUI) global.BimDocaUI.desmontar(); } catch (eDo) {}
       this._doca = null;
     },
@@ -737,10 +740,11 @@
       /* o botão Linhas de contorno acompanha o que está na cena (o BIM lembra a escolha por aparelho; o módulo do 3D carrega depois da fita) */
       try { if (global.BIM && global.BIM.linhasContorno && r.comando("contorno-linhas")) { var cOn = !!global.BIM.linhasContorno(); if (r.ativo("contorno-linhas") !== cOn) r.setAtivo("contorno-linhas", cOn); } } catch (eCt) {}
       var v = r.render();
-      fita.innerHTML = "";
-      /* ⚠ trocar de aba volta a rolagem da faixa ao início (03/11/2026): a Vista tem ~4.400 px e a rolagem da aba anterior escondia o primeiro painel */
-      if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc) {} }
-      if (!v) return;
+      if (!v) {
+        fita.innerHTML = ""; fita.__rvSig = null; this._fitaSig = null;
+        if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc0) {} }
+        return;
+      }
       /* FOLHA NA FRENTE (01/12): na aba Vista os painéis da folha (Composição, Desenho na folha, Exportar) vêm primeiro —
          antes eles ficavam no fim da faixa, escondidos em "Mais painéis", atrás de Explodir/Órbita/Modo de voo, que não valem na folha */
       try {
@@ -751,6 +755,27 @@
           v2.paineis = v.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (x, y) { return ((PRIM[x.p.nome] || 99) - (PRIM[y.p.nome] || 99)) || (x.i - y.i); }).map(function (o) { return o.p; }); v = v2;
         }
       } catch (eFo) {}
+      /* FLUIDEZ (04/12/2026): a faixa só se refaz quando o que ela MOSTRA mudou. A troca de vista pintava a faixa inteira 3×
+         (o _bimVxLayout, as cores por categoria e o fim do _bimVxAtivar), cada vez com todos os botões e ícones e o "Mais painéis"
+         medido de novo: 40–150 ms por troca (e2e-bim-troca-vista, perfil). A assinatura leva TUDO o que entra nos botões: o modelo
+         da aba (rótulos, dicas, ativo, habilitado, motivo, itens dos menus, ordem dos painéis), as teclas das dicas, os atalhos de
+         instalações (js/biminsttipos.js marcarFita), se os ícones já carregaram e as duas chaves do ajuste. A faixa é a mesma
+         (fita.__rvSig): a casca remontada nasce sem a marca e se pinta. Sem assinatura (erro) pinta como sempre. */
+      var sig = null;
+      try { sig = this._fitaAssinatura(v); } catch (eSg) { sig = null; }
+      if (sig && sig === this._fitaSig && fita.__rvSig === sig && fita.firstChild) {
+        this._fitaPulos = (this._fitaPulos || 0) + 1;
+        /* ⚠ o "Mais painéis" depende do que a assinatura não vê: a faixa à vista, a largura e a escala da interface (revisão
+           04/12: a fita recolhida que abre por cima ao clicar na aba ativa, e o "Tamanho da interface", pintam com a MESMA
+           assinatura — sem isto a faixa transbordava sem o "Mais"). Mudou desde o último ajuste → ajusta de novo. */
+        try { if (fita.clientWidth !== this._fitaLarg || (fita.offsetParent !== null) !== this._fitaVis || this._zoomDe(fita) !== this._fitaZoom) this._ajustarFita(); } catch (eAj) {}
+        return;
+      }
+      fita.innerHTML = "";
+      fita.__rvSig = null;
+      /* ⚠ trocar de aba volta a rolagem da faixa ao início (03/11/2026): a Vista tem ~4.400 px e a rolagem da aba anterior escondia o primeiro painel */
+      if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc) {} }
+      this._fitaPinturas = (this._fitaPinturas || 0) + 1;
 
       v.paineis.forEach(function (p) {
         var pn = el("div", "rv-painel");
@@ -806,7 +831,17 @@
         pn.setAttribute("data-ord", String(fita.children.length));   /* a ordem de origem: o "Mais" devolve os painéis ao lugar */
         fita.appendChild(pn);
       });
+      fita.__rvSig = sig; this._fitaSig = sig;
       this._ajustarFita();
+    },
+    /* o que entra nos botões da faixa, num texto só (ver pintarFita, FLUIDEZ 04/12/2026) */
+    _fitaAssinatura: function (v) {
+      var F = global.BimFita, tec = [], at = "", pref = "";
+      v.paineis.forEach(function (p) { p.comandos.forEach(function (c) { var t = ""; try { t = F && F.tecla ? F.tecla(c.id) : ""; } catch (e) { t = ""; } tec.push(t || ""); }); });
+      try { at = global.BimInstTipos && global.BimInstTipos.atalhos ? JSON.stringify(global.BimInstTipos.atalhos()) : ""; } catch (e2) { at = "?"; }
+      try { pref = global.localStorage ? String(global.localStorage.getItem("orcapro:bim:fita-mais")) : ""; } catch (e3) { pref = "?"; }
+      var icones = typeof Icones !== "undefined" && Icones.get ? 1 : 0;
+      return JSON.stringify([v, tec, at, pref, icones, (this._raiz && this._raiz.getAttribute("data-rv-foco")) || ""]);
     },
 
     /* ------------------------------------------- FAIXA SEM ROLAGEM LATERAL
@@ -836,7 +871,8 @@
       }
       raiz.removeAttribute("data-rv-recolhe");
       var disp = fita.clientWidth;
-      this._fitaLarg = disp;
+      this._fitaLarg = disp; this._fitaVis = fita.offsetParent !== null; this._fitaZoom = this._zoomDe(fita);
+      this._vigiarFita(fita);
       /* preferência do aparelho: "0" = a faixa rola para o lado como antes (sem o "Mais painéis"). As e2e de clique em massa nos comandos usam. */
       try { if (global.localStorage && global.localStorage.getItem("orcapro:bim:fita-mais") === "0") return; } catch (eLs) {}
       if (!disp || fita.offsetParent === null || fita.scrollWidth <= disp + 1 || raiz.getAttribute("data-rv-foco") === "1") return;
@@ -848,8 +884,31 @@
       mais.appendChild(rec); mais.appendChild(corpo);
       fita.appendChild(mais);
       var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel"); });
-      var movidos = 0;
-      for (var k = paineis.length - 1; k >= 0 && fita.scrollWidth > disp + 1; k--) {
+      var movidos = 0, n = paineis.length;
+      /* FLUIDEZ (04/12/2026): o laço abaixo lia a largura da faixa depois de CADA painel movido, e cada leitura refazia o layout
+         da página inteira (com o BIM aberto): ~10 leituras na aba Vista, 30–90 ms por pintura. Agora uma leitura mede todos os
+         painéis, a conta diz quantos vão para o "Mais" (a faixa encolhe exatamente a distância entre o fim do último painel e o
+         fim do que fica), eles vão de uma vez e o laço de sempre só confere: falta lugar → segue movendo como antes; sobrou
+         lugar (a conta errou para mais) → devolve, um por um, enquanto couber. Resultado = o do laço antigo (e2e-bim-troca-vista
+         compara as duas maneiras em cada aba e largura; `_ajusteLento` liga o laço puro). */
+      if (!this._ajusteLento && n > 1) {
+        var z = this._zoomDe(fita), sw = fita.scrollWidth, dir = paineis.map(function (p) { return p.getBoundingClientRect().right; }), k0 = -1;
+        for (var kk = n - 1; kk >= 1 && sw > disp + 1; kk--) { if (sw - (dir[n - 1] - dir[kk - 1]) / z <= disp + 1) { k0 = kk; break; } }
+        if (k0 > 0) {
+          for (var km = k0; km < n; km++) corpo.appendChild(paineis[km]);
+          movidos = n - k0;
+          if (fita.scrollWidth <= disp + 1) {
+            /* sobrou lugar? o primeiro movido volta enquanto couber (o laço antigo pararia antes de movê-lo) */
+            while (movidos > 1) {
+              var pv = paineis[n - movidos];
+              fita.insertBefore(pv, mais);
+              if (fita.scrollWidth > disp + 1) { corpo.insertBefore(pv, corpo.firstChild); break; }
+              movidos--;
+            }
+          }
+        }
+      }
+      for (var k = n - 1 - movidos; k >= 0 && fita.scrollWidth > disp + 1; k--) {
         if (k === 0 && movidos === 0) break;
         corpo.insertBefore(paineis[k], corpo.firstChild); movidos++;
       }
@@ -860,19 +919,26 @@
       if (corpo.querySelector('.rv-cmd[aria-pressed="true"]')) rec.setAttribute("data-rv-ligado", "1");
       [].forEach.call(corpo.querySelectorAll(".rv-cmd"), function (b) { b.scrollIntoView = function () { self._abrirPainelFita(mais, true); }; });
       if (reabrir) self._abrirPainelFita(mais, true);
-      if (!this._roFita && global.ResizeObserver) {
-        try {
-          this._roFita = new global.ResizeObserver(function () {
-            /* ⚠ só a LARGURA conta: mover painéis muda a altura da faixa (a barra de rolagem some e volta) e reagir a isso é laço */
-            var w = fita.clientWidth;
-            if (self._roAg || w === self._fitaLarg) return;
-            self._fitaLarg = w;
-            self._roAg = true;
-            (global.requestAnimationFrame || setTimeout)(function () { self._roAg = false; if (self._raiz) self._ajustarFita(); });
-          });
-          this._roFita.observe(fita);
-        } catch (eRo) { this._roFita = null; }
-      }
+    },
+    /* a LARGURA da faixa vigiada: mudou (janela, tela cheia, painel lateral) → o "Mais painéis" é refeito. ⚠ O observador segue a faixa
+       ATUAL (revisão 04/12): antes nascia uma vez, só quando havia "Mais", e ficava preso à faixa da 1ª visita ao BIM (a casca é
+       remontada a cada visita) — as repinturas escondiam isso, e a faixa agora só se refaz quando o conteúdo muda. */
+    _vigiarFita: function (fita) {
+      var self = this;
+      if (!global.ResizeObserver || this._roFitaEl === fita) return;
+      try {
+        if (this._roFita) this._roFita.disconnect();
+        this._roFita = new global.ResizeObserver(function () {
+          /* ⚠ só a LARGURA conta: mover painéis muda a altura da faixa (a barra de rolagem some e volta) e reagir a isso é laço */
+          var f = self._roFitaEl; if (!f) return;
+          var w = f.clientWidth;
+          if (self._roAg || w === self._fitaLarg) return;
+          self._fitaLarg = w;
+          self._roAg = true;
+          (global.requestAnimationFrame || setTimeout)(function () { self._roAg = false; if (self._raiz) self._ajustarFita(); });
+        });
+        this._roFita.observe(fita); this._roFitaEl = fita;
+      } catch (eRo) { this._roFita = null; this._roFitaEl = null; }
     },
     /* a escala da interface (--rv-ui, Vista › Tamanho da interface) é `zoom` na faixa e na barra de baixo: o que se grava em px dentro delas
        é multiplicado por ela. Medida pelo próprio elemento (largura na tela ÷ largura em px de CSS), serve a qualquer escala. */

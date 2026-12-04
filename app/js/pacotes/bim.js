@@ -116923,6 +116923,8 @@ desmontar: function () {
 if (this._onKey) { document.removeEventListener("keydown", this._onKey); this._onKey = null; }
 if (this._fecharDisc) { document.removeEventListener("pointerdown", this._fecharDisc, true); document.removeEventListener("keydown", this._fecharDisc, true); this._fecharDisc = null; }
 this._raiz = null; this._palco = null; this._btnSairFoco = null; this._focoMini = null;
+try { if (this._roFita) this._roFita.disconnect(); } catch (eRd) {}
+this._roFita = null; this._roFitaEl = null; this._fitaSig = null;
 try { if (this._doca && global.BimDocaUI) global.BimDocaUI.desmontar(); } catch (eDo) {}
 this._doca = null;
 },
@@ -117308,9 +117310,11 @@ this._sincAbas();
 this._pintarRapidos();
 try { if (global.BIM && global.BIM.linhasContorno && r.comando("contorno-linhas")) { var cOn = !!global.BIM.linhasContorno(); if (r.ativo("contorno-linhas") !== cOn) r.setAtivo("contorno-linhas", cOn); } } catch (eCt) {}
 var v = r.render();
-fita.innerHTML = "";
-if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc) {} }
-if (!v) return;
+if (!v) {
+fita.innerHTML = ""; fita.__rvSig = null; this._fitaSig = null;
+if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc0) {} }
+return;
+}
 try {
 var stVx = global.Gestao && global.Gestao._bimVxEst ? global.Gestao._bimVxEst() : null;
 if (r.abaAtiva() === "vista" && stVx && /^fl-/.test(String(stVx.ativa || ""))) {
@@ -117319,6 +117323,17 @@ var v2 = {}; for (var kv in v) if (Object.prototype.hasOwnProperty.call(v, kv)) 
 v2.paineis = v.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (x, y) { return ((PRIM[x.p.nome] || 99) - (PRIM[y.p.nome] || 99)) || (x.i - y.i); }).map(function (o) { return o.p; }); v = v2;
 }
 } catch (eFo) {}
+var sig = null;
+try { sig = this._fitaAssinatura(v); } catch (eSg) { sig = null; }
+if (sig && sig === this._fitaSig && fita.__rvSig === sig && fita.firstChild) {
+this._fitaPulos = (this._fitaPulos || 0) + 1;
+try { if (fita.clientWidth !== this._fitaLarg || (fita.offsetParent !== null) !== this._fitaVis || this._zoomDe(fita) !== this._fitaZoom) this._ajustarFita(); } catch (eAj) {}
+return;
+}
+fita.innerHTML = "";
+fita.__rvSig = null;
+if (this._abaDaFita !== r.abaAtiva()) { this._abaDaFita = r.abaAtiva(); try { fita.scrollLeft = 0; } catch (eSc) {} }
+this._fitaPinturas = (this._fitaPinturas || 0) + 1;
 v.paineis.forEach(function (p) {
 var pn = el("div", "rv-painel");
 var corpo = el("div", "rv-painel-corpo");
@@ -117360,7 +117375,16 @@ pn.appendChild(el("div", "rv-painel-nome", String(p.nome).replace(/^Elétrica ·
 pn.setAttribute("data-ord", String(fita.children.length));
 fita.appendChild(pn);
 });
+fita.__rvSig = sig; this._fitaSig = sig;
 this._ajustarFita();
+},
+_fitaAssinatura: function (v) {
+var F = global.BimFita, tec = [], at = "", pref = "";
+v.paineis.forEach(function (p) { p.comandos.forEach(function (c) { var t = ""; try { t = F && F.tecla ? F.tecla(c.id) : ""; } catch (e) { t = ""; } tec.push(t || ""); }); });
+try { at = global.BimInstTipos && global.BimInstTipos.atalhos ? JSON.stringify(global.BimInstTipos.atalhos()) : ""; } catch (e2) { at = "?"; }
+try { pref = global.localStorage ? String(global.localStorage.getItem("orcapro:bim:fita-mais")) : ""; } catch (e3) { pref = "?"; }
+var icones = typeof Icones !== "undefined" && Icones.get ? 1 : 0;
+return JSON.stringify([v, tec, at, pref, icones, (this._raiz && this._raiz.getAttribute("data-rv-foco")) || ""]);
 },
 _ajustarFita: function () {
 var self = this, raiz = this._raiz, fita = raiz && raiz.querySelector(".rv-fita");
@@ -117380,7 +117404,8 @@ fita.removeChild(velho);
 }
 raiz.removeAttribute("data-rv-recolhe");
 var disp = fita.clientWidth;
-this._fitaLarg = disp;
+this._fitaLarg = disp; this._fitaVis = fita.offsetParent !== null; this._fitaZoom = this._zoomDe(fita);
+this._vigiarFita(fita);
 try { if (global.localStorage && global.localStorage.getItem("orcapro:bim:fita-mais") === "0") return; } catch (eLs) {}
 if (!disp || fita.offsetParent === null || fita.scrollWidth <= disp + 1 || raiz.getAttribute("data-rv-foco") === "1") return;
 var mais = el("div", "rv-painel rv-fita-mais"), rec = el("button", "rv-painel-rec"), corpo = el("div", "rv-fita-mais-corpo");
@@ -117390,8 +117415,24 @@ rec.onclick = function (ev) { if (ev) ev.stopPropagation(); self._abrirPainelFit
 mais.appendChild(rec); mais.appendChild(corpo);
 fita.appendChild(mais);
 var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel"); });
-var movidos = 0;
-for (var k = paineis.length - 1; k >= 0 && fita.scrollWidth > disp + 1; k--) {
+var movidos = 0, n = paineis.length;
+if (!this._ajusteLento && n > 1) {
+var z = this._zoomDe(fita), sw = fita.scrollWidth, dir = paineis.map(function (p) { return p.getBoundingClientRect().right; }), k0 = -1;
+for (var kk = n - 1; kk >= 1 && sw > disp + 1; kk--) { if (sw - (dir[n - 1] - dir[kk - 1]) / z <= disp + 1) { k0 = kk; break; } }
+if (k0 > 0) {
+for (var km = k0; km < n; km++) corpo.appendChild(paineis[km]);
+movidos = n - k0;
+if (fita.scrollWidth <= disp + 1) {
+while (movidos > 1) {
+var pv = paineis[n - movidos];
+fita.insertBefore(pv, mais);
+if (fita.scrollWidth > disp + 1) { corpo.insertBefore(pv, corpo.firstChild); break; }
+movidos--;
+}
+}
+}
+}
+for (var k = n - 1 - movidos; k >= 0 && fita.scrollWidth > disp + 1; k--) {
 if (k === 0 && movidos === 0) break;
 corpo.insertBefore(paineis[k], corpo.firstChild); movidos++;
 }
@@ -117402,18 +117443,22 @@ rec.title = "Mais painéis (" + movidos + "): abrir os comandos que não coubera
 if (corpo.querySelector('.rv-cmd[aria-pressed="true"]')) rec.setAttribute("data-rv-ligado", "1");
 [].forEach.call(corpo.querySelectorAll(".rv-cmd"), function (b) { b.scrollIntoView = function () { self._abrirPainelFita(mais, true); }; });
 if (reabrir) self._abrirPainelFita(mais, true);
-if (!this._roFita && global.ResizeObserver) {
+},
+_vigiarFita: function (fita) {
+var self = this;
+if (!global.ResizeObserver || this._roFitaEl === fita) return;
 try {
+if (this._roFita) this._roFita.disconnect();
 this._roFita = new global.ResizeObserver(function () {
-var w = fita.clientWidth;
+var f = self._roFitaEl; if (!f) return;
+var w = f.clientWidth;
 if (self._roAg || w === self._fitaLarg) return;
 self._fitaLarg = w;
 self._roAg = true;
 (global.requestAnimationFrame || setTimeout)(function () { self._roAg = false; if (self._raiz) self._ajustarFita(); });
 });
-this._roFita.observe(fita);
-} catch (eRo) { this._roFita = null; }
-}
+this._roFita.observe(fita); this._roFitaEl = fita;
+} catch (eRo) { this._roFita = null; this._roFitaEl = null; }
 },
 _zoomDe: function (e) {
 try { var w = e.offsetWidth, r = e.getBoundingClientRect().width; return w > 0 && r > 0 ? r / w : 1; } catch (x) { return 1; }
