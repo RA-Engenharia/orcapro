@@ -8706,8 +8706,8 @@ try { var est2 = {}; Object.keys(est).forEach(function (k) { if (k !== 'instalac
 var BMV = window.BimModeloVista;
 if (BMV && typeof BMV.materialDe === 'function') (est.caixas || []).forEach(function (c) { var mt = null; try { mt = BMV.materialDe('edit:' + c.id); } catch (eM) { mt = null; } if (mt && mt.id) matS += c.id + '=' + mt.id + ';'; });
 }
-CACHE_ARQ.msChave = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
-return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS };
+CACHE_ARQ[def._soInst ? 'msChaveInst' : 'msChave'] = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
+return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS, inst: !!def._soInst };
 }
 function cacheArqClonar(x) {
 if (CACHE_ARQ.copiaGenerica && typeof structuredClone === 'function') { try { return structuredClone(x); } catch (eSC) { } }
@@ -8728,6 +8728,10 @@ return dc(x);
 }
 function cacheArqLer(ch) {
 var s = CACHE_ARQ.slots[ch.quadro];
+if (ch.inst) {
+if (s && (s.cena === ch.cena || CACHE_ARQ.mutante === 'semCena' || CACHE_ARQ.mutante === 'semCenaInst')) { CACHE_ARQ.acertosInst = (CACHE_ARQ.acertosInst || 0) + 1; return cacheArqClonar(s.dados); }
+CACHE_ARQ.faltasInst = (CACHE_ARQ.faltasInst || 0) + 1; return null;
+}
 if (s && (s.cena === ch.cena || CACHE_ARQ.mutante === 'semCena')) { CACHE_ARQ.acertos++; CACHE_ARQ.ultimo = 'acerto'; return cacheArqClonar(s.dados); }
 CACHE_ARQ.faltas++; CACHE_ARQ.ultimo = s ? 'falta:cena' : 'falta:vista';
 if (!s && CACHE_ARQ.diag && CACHE_ARQ.ordem.length) {
@@ -8743,11 +8747,12 @@ CACHE_ARQ.dif = { linha: i, de: (la.length + '>' + lb.length), antes: String(la[
 return null;
 }
 function cacheArqGravar(ch, dados) {
-if (!CACHE_ARQ.slots[ch.quadro]) { CACHE_ARQ.ordem.push(ch.quadro); while (CACHE_ARQ.ordem.length > CACHE_ARQ.max) delete CACHE_ARQ.slots[CACHE_ARQ.ordem.shift()]; }
+var ord = ch.inst ? (CACHE_ARQ.ordemInst || (CACHE_ARQ.ordemInst = [])) : CACHE_ARQ.ordem;
+if (!CACHE_ARQ.slots[ch.quadro]) { ord.push(ch.quadro); while (ord.length > CACHE_ARQ.max) delete CACHE_ARQ.slots[ord.shift()]; }
 CACHE_ARQ.slots[ch.quadro] = { cena: ch.cena, dados: cacheArqClonar(dados) };
 }
 S._cacheArq = CACHE_ARQ;
-S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; };
+S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; CACHE_ARQ.ordemInst = []; };
 function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
 function vista2dCorpo0(def) {
 S._montarParaDesenho();
@@ -8817,7 +8822,7 @@ function telaX(px, py, pz) { return (px - O.x) * r.x + (py - O.y) * r.y + (pz - 
 function telaY(px, py, pz) { return -((px - O.x) * upv.x + (py - O.y) * upv.y + (pz - O.z) * upv.z); }
 function prof3(px, py, pz) { return (px - camPos.x) * dir.x + (py - camPos.y) * dir.y + (pz - camPos.z) * dir.z; }
 var acimaTopo = (planta && !p6Forro && window.Desenho2D && Desenho2D.Acima && def.acimaTopo != null && isFinite(+def.acimaTopo) && +def.acimaTopo > +def.yCorte + 0.01) ? +def.acimaTopo : null;
-var arqCh = (def._soInst || def.semCache) ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
+var arqCh = def.semCache ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
 var arqHit = arqCh ? cacheArqLer(arqCh) : null;
 var cortes, linhas, linhasIfc, linhasFase, portas, acima, uniaoInfo, nMalhas = 0, nTri = 0, nAr = 0, amostras = 0;
 if (arqHit) {
@@ -9181,6 +9186,7 @@ void usadoI;
 return p6Oc ? !!p6Oc(ud) : false;
 };
 var rI = vista2d(defI);
+instVet.cacheInst = rI && rI.info ? rI.info.cacheArq || null : null;
 if (rI && rI.ok) {
 var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 2, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 2 }; };
 (rI.cortes || []).forEach(function (c) { var es2 = estS(c.u); if (es2) c.inst = es2; if (!p6Tag) { delete c.t; delete c.u; } cortes.push(c); instVet.solidos++; });

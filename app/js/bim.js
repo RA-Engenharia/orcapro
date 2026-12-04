@@ -11682,8 +11682,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var BMV = window.BimModeloVista;
       if (BMV && typeof BMV.materialDe === 'function') (est.caixas || []).forEach(function (c) { var mt = null; try { mt = BMV.materialDe('edit:' + c.id); } catch (eM) { mt = null; } if (mt && mt.id) matS += c.id + '=' + mt.id + ';'; });
     }
-    CACHE_ARQ.msChave = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
-    return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS };
+    CACHE_ARQ[def._soInst ? 'msChaveInst' : 'msChave'] = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
+    return { quadro: quadro, cena: partes.join('\n') + '\n#' + estS + '\n#' + matS, inst: !!def._soInst };
   }
   /* VELOCIDADE (30/11/2026): a cópia À MÃO (com memória: o que é compartilhado continua compartilhado, como no
      structuredClone) — Casa 487: 3,2 ms contra 23 ms do structuredClone, a mesma estrutura (20.513 referências compartilhadas
@@ -11708,6 +11708,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   function cacheArqLer(ch) {
     var s = CACHE_ARQ.slots[ch.quadro];
+    /* o passe das INSTALAÇÕES (04/12/2026) conta à parte e não mexe no diagnóstico: ele roda DENTRO do passe da arquitetura, e misturar
+       os números deixava passar a planta que erra o cache da arquitetura (e2e [7] e velocidade-r10 contam `acertos`) */
+    if (ch.inst) {
+      if (s && (s.cena === ch.cena || CACHE_ARQ.mutante === 'semCena' || CACHE_ARQ.mutante === 'semCenaInst')) { CACHE_ARQ.acertosInst = (CACHE_ARQ.acertosInst || 0) + 1; return cacheArqClonar(s.dados); }
+      CACHE_ARQ.faltasInst = (CACHE_ARQ.faltasInst || 0) + 1; return null;
+    }
     /* `mutante` = só o CONTRAPROVA da e2e (tools/e2e-bim2d-cache-arq.js): a chave que esquece a cena tem de ser pega pela paridade */
     if (s && (s.cena === ch.cena || CACHE_ARQ.mutante === 'semCena')) { CACHE_ARQ.acertos++; CACHE_ARQ.ultimo = 'acerto'; return cacheArqClonar(s.dados); }
     CACHE_ARQ.faltas++; CACHE_ARQ.ultimo = s ? 'falta:cena' : 'falta:vista';
@@ -11724,11 +11730,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return null;
   }
   function cacheArqGravar(ch, dados) {
-    if (!CACHE_ARQ.slots[ch.quadro]) { CACHE_ARQ.ordem.push(ch.quadro); while (CACHE_ARQ.ordem.length > CACHE_ARQ.max) delete CACHE_ARQ.slots[CACHE_ARQ.ordem.shift()]; }
+    var ord = ch.inst ? (CACHE_ARQ.ordemInst || (CACHE_ARQ.ordemInst = [])) : CACHE_ARQ.ordem;
+    if (!CACHE_ARQ.slots[ch.quadro]) { ord.push(ch.quadro); while (ord.length > CACHE_ARQ.max) delete CACHE_ARQ.slots[ord.shift()]; }
     CACHE_ARQ.slots[ch.quadro] = { cena: ch.cena, dados: cacheArqClonar(dados) };
   }
   S._cacheArq = CACHE_ARQ;
-  S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; };
+  S._cacheArqLimpar = function () { CACHE_ARQ.slots = {}; CACHE_ARQ.ordem = []; CACHE_ARQ.ordemInst = []; };
   function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
   function vista2dCorpo0(def) {
     S._montarParaDesenho();
@@ -11829,7 +11836,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        instalações e o material do projeto das paredes. Ver cacheArqChave. ⚠ Para isso o TUBO, a CONEXÃO, a CAIXA e o REGISTRO não
        tampam mais as arestas da arquitetura (o passe de profundidade abaixo): eles têm o desenho deles por cima (vetor e a vista da
        cena), e a largura real do tubo abria um buraco na linha do piso/parede atrás de um traço unifilar. A louça continua tampando. */
-    var arqCh = (def._soInst || def.semCache) ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
+    /* ⚡ 04/12/2026: o passe SÓ DAS INSTALAÇÕES (def._soInst: louça, registro e equipamento sem o piso e a laje por cima) também usa o
+       cache — trocar o DN de um tubo não muda nenhuma malha dele (tubo, conexão e caixa são vetor), e ele era refeito a cada edição:
+       a volta para a planta depois de editar no 3D levava 0,6–1,9 s no e2e-bim-troca-vista, quase tudo desenhando e lendo a planta
+       inteira na placa de vídeo. A chave é a mesma da arquitetura: as malhas que passam pelo filtro do passe (p6Ocultar: o que é
+       instalação sólida, o sistema escondido, a sombra do Alto) entram na assinatura uma a uma, então trocar o filtro muda a chave.
+       Fila própria (CACHE_ARQ.ordemInst): o passe pequeno não tira vaga da arquitetura. */
+    var arqCh = def.semCache ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
     var arqHit = arqCh ? cacheArqLer(arqCh) : null;
     var cortes, linhas, linhasIfc, linhasFase, portas, acima, uniaoInfo, nMalhas = 0, nTri = 0, nAr = 0, amostras = 0;
     if (arqHit) {
@@ -12283,6 +12296,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             return p6Oc ? !!p6Oc(ud) : false;
           };
           var rI = vista2d(defI);
+          instVet.cacheInst = rI && rI.info ? rI.info.cacheArq || null : null;   /* o cache do passe das instalações (acerto/falta) */
           if (rI && rI.ok) {
             /* o registro (peça do sistema) em contorno PRETO fino, como a conexão; a louça e o equipamento em MEIO-TOM, atrás
                (chave "fundo": desenhada antes dos cortes — js/bimmodelovista.js classificar) */
