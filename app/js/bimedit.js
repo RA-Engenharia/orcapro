@@ -582,6 +582,8 @@
        informa é o engenheiro (o modelo não sabe a armadura).
        `quantidade`: a do quantitativo da FAMÍLIA (só família colocada). */
     MEDIDAS_ORC: { area: "m2", areaBruta: "m2", areaForma: "m2", areaProjecao: "m2", volume: "m3", comprimento: "m", un: "un", kgPorM3: "kg", quantidade: null,
+                   /* volume em FAIXA (rufo, chapim, testeira — js/bimvolume.js comprimentoEixo): o metro medido pelo eixo da base */
+                   comprimentoEixo: "m",
                    /* B2 (js/bimarq.js): a área de CADA face da parede unida (o canto
                       externo é mais comprido que o interno) e a massa do perfil de aço */
                    areaFora: "m2", areaDentro: "m2", massa: "kg",
@@ -594,6 +596,7 @@
                    escavacao: "m3", reaterro: "m3", lastro: "m3", lastroArea: "m2", aco: "kg", estacas: "m", volumeEstacas: "m3", acoEstacas: "kg" },
     MEDIDAS_ROTULO: { area: "área (líquida de vãos)", areaBruta: "área bruta", areaForma: "área de fôrma", areaProjecao: "área em projeção", volume: "volume",
                       comprimento: "comprimento", un: "unidade", kgPorM3: "volume × taxa (kg/m³)", quantidade: "quantidade da família",
+                      comprimentoEixo: "comprimento pelo eixo da faixa",
                       areaFora: "área da face de fora", areaDentro: "área da face de dentro", massa: "massa do perfil",
                       corte: "corte (escavação)", aterro: "aterro (preenchimento)",
                       areaEspelho: "área de espelho", comprimentoCorrimao: "comprimento dos corrimãos",
@@ -649,6 +652,7 @@
         m.un = 1; m.volume = R(num(mv.volume, 0)); m.area = R(num(mv.area, 0)); m.areaBruta = m.area;
         if (mv.areaProjecao != null) m.areaProjecao = R(mv.areaProjecao);
         if (mv.comprimento != null) m.comprimento = R(mv.comprimento); else if (mv.altura != null) m.comprimento = R(mv.altura);
+        if (mv.comprimentoEixo != null) m.comprimentoEixo = R(mv.comprimentoEixo);   /* peça em faixa: o metro do rufo/chapim (bimvolume.js) */
         return m;
       }
       if (el.tipo === "rodape") {   /* RODAPÉ 3D (js/bimrodape.js): comprimento, área da face e volume do trecho */

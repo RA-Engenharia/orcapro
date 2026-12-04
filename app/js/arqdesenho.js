@@ -481,6 +481,11 @@
       /* só quando a divisa/muro faz parte do quadro da planta (a margem de cotas fica junto dela); sem muro a cadeia cairia longe do desenho */
       /* se a edificação encosta na divisa, as cadeias do lote continuam DEPOIS das dela (não se cruzam) */
       if (Math.abs(faceL - I.face) < 1.0) of = I.of;
+      else {   /* recuo maior que 1 m (a casa de referência: 1,40 m na lateral): as cadeias da edificação passam da divisa — a do lote começa DEPOIS da
+                  última delas (o número da cadeia de dentro caía em cima da linha da cadeia do lote, 04/12/2026) */
+        var dOut = (lado === "topo" || lado === "esq" ? I.face - faceL : faceL - I.face) * M.k, prec = Math.abs(I.of) - dOut;
+        if (prec > Math.abs(of)) of = sg * prec;
+      }
       if (Math.abs(faceL - (lado === "topo" ? cx[1] : (lado === "base" ? cx[3] : (lado === "esq" ? cx[0] : cx[2])))) > 0.3) return;
       if (lote[a0] < (horiz ? cx[0] : cx[1]) - 0.3 || lote[a1] > (horiz ? cx[2] : cx[3]) + 0.3) return;   /* o lote inteiro tem de caber no quadro da planta */
       var cads = [unicos(ps, 0.04), [lote[a0], lote[a1]]];

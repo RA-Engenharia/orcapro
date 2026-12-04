@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.503",
+versao: "1.2.504",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -19403,6 +19403,7 @@ bg.innerHTML =
 '<div class="body">' + corpoHTML + '</div>' +
 '<footer id="modal-footer"></footer></div>';
 this._docAlvo().body.appendChild(bg);
+try { var twM = this._docAlvo().getElementById("toasts"); if (twM && twM.classList) twM.classList.add("sobre-modal"); } catch (eTw) {}
 var footer = bg.querySelector("#modal-footer");
 (rodapeBotoes || []).forEach(function (b) {
 var btn = document.createElement("button");
@@ -19449,7 +19450,8 @@ var fnDiz = false;
 try { fnDiz = !!(this._modalDirty && this._modalDirty()); } catch (e) {}
 return fnDiz || !!m._tocado;
 },
-fecharModal: function () { this._modalDirty = null; this._modalConsulta = false; var m = this.el("modal-bg"); if (m) m.remove(); },
+fecharModal: function () { this._modalDirty = null; this._modalConsulta = false; var m = this.el("modal-bg"); if (m) m.remove();
+try { var twF = this._docAlvo().getElementById("toasts"); if (twF && twF.classList && !this._docAlvo().getElementById("modal-bg")) twF.classList.remove("sobre-modal"); } catch (eTw) {} },
 loading: function (msg, opts) {
 this.loadingFim();
 if (!document.getElementById("ui-loading-css")) {

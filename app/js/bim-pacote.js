@@ -1993,12 +1993,18 @@ out.push({ uid: uid, nome: (e && e.nome) || String(ud.tipo || 'peça'), tipo: St
 return out;
 };
 S._ortoMain = function (on) { aplicarOrto(camera, orbit, on, ortoMain); return ortoMain.on; };
-S._grade = function (on) { if (on != null) { grid.visible = !!on; fundoPref.grade = !!on; BimFundo.gravar(fundoPref); } return grid.visible; };
+var fundoSalvo = null;
+S._fundoSessao = function (o) {
+if (o) { if (!fundoSalvo) fundoSalvo = fundoPref; fundoPref = { fundo: BimFundo.modo(o.fundo), grade: typeof o.grade === 'boolean' ? o.grade : null }; }
+else if (fundoSalvo) { fundoPref = fundoSalvo; fundoSalvo = null; }
+fundoAplicar(); return !!fundoSalvo;
+};
+S._grade = function (on) { if (on != null) { grid.visible = !!on; fundoPref.grade = !!on; if (fundoSalvo) fundoSalvo.grade = !!on; BimFundo.gravar(fundoSalvo || fundoPref); } return grid.visible; };
 S._fundo = function (m) {
-if (m != null) { fundoPref.fundo = BimFundo.modo(m); BimFundo.gravar(fundoPref); fundoAplicar(); }
+if (m != null) { fundoPref.fundo = BimFundo.modo(m); if (fundoSalvo) fundoSalvo.fundo = fundoPref.fundo; BimFundo.gravar(fundoSalvo || fundoPref); fundoAplicar(); }
 return fundoPref.fundo;
 };
-S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
+S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
 S._ortoEstado = function () { return ortoMain.on; };
 S._camPlanos = function () { return { near: camera.near, far: camera.far, fov: camera.fov }; };
 S._irInicio = function () { irInicio(camera, orbit, function (p, t) { voarCam(p, t, 0.6); }); };
@@ -17089,6 +17095,7 @@ ortogonal: function (on) { return (S && S._ortoMain) ? S._ortoMain(!!on) : false
 grade: function (on) { return (S && S._grade) ? S._grade(on) : null; },
 fundo: function (m) { return (S && S._fundo) ? S._fundo(m) : null; },
 fundoEstado: function () { return (S && S._fundoEstado) ? S._fundoEstado() : null; },
+fundoSessao: function (o) { return (S && S._fundoSessao) ? S._fundoSessao(o) : null; },
 ortogonalAtivo: function () { return !!(S && S._ortoEstado && S._ortoEstado()); },
 camPlanos: function () { return (S && S._camPlanos) ? S._camPlanos() : null; },
 irParaInicio: function () { if (S && S._irInicio) { S._irInicio(); return true; } return false; },

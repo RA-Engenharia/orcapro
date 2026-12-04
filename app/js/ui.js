@@ -259,6 +259,8 @@
         '<div class="body">' + corpoHTML + '</div>' +
         '<footer id="modal-footer"></footer></div>';
       this._docAlvo().body.appendChild(bg);
+      /* o recado que JÁ estava na tela sobe para o topo e larga o clique (css/app.css .toasts.sobre-modal): senão o balão nascido antes do quadro tampava o rodapé dele */
+      try { var twM = this._docAlvo().getElementById("toasts"); if (twM && twM.classList) twM.classList.add("sobre-modal"); } catch (eTw) {}
       var footer = bg.querySelector("#modal-footer");
       (rodapeBotoes || []).forEach(function (b) {
         var btn = document.createElement("button");
@@ -342,7 +344,8 @@
       try { fnDiz = !!(this._modalDirty && this._modalDirty()); } catch (e) {}
       return fnDiz || !!m._tocado;
     },
-    fecharModal: function () { this._modalDirty = null; this._modalConsulta = false; var m = this.el("modal-bg"); if (m) m.remove(); },
+    fecharModal: function () { this._modalDirty = null; this._modalConsulta = false; var m = this.el("modal-bg"); if (m) m.remove();
+      try { var twF = this._docAlvo().getElementById("toasts"); if (twF && twF.classList && !this._docAlvo().getElementById("modal-bg")) twF.classList.remove("sobre-modal"); } catch (eTw) {} },
     /* ⚠ o MINIMIZADO (js/janflut.js troca o id para modal-bg-min) NÃO sai aqui: abrir outro modal por cima (ex.: o "?" dos
        atalhos) não pode jogar fora o formulário nem deixar a promessa do chamador pendurada. Ele fica na pílula. */
 

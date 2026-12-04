@@ -565,6 +565,11 @@
                 gerarDeNovo: function () { var U = global.ConcUI; return U && U.vistaEstrutura ? U.vistaEstrutura({ forcar: true, abrir: true }) : false; } },
       elesvg: { nome: "elétrica", refazer: function () { var U = global.EleCircuitosUI; return U && U.refazerImagens ? U.refazerImagens() : { ok: false, motivo: "O gerador da elétrica não carregou." }; },
                 gerarDeNovo: function () { var U = global.EleCircuitosUI; return U && U.pranchasNasAbas ? U.pranchasNasAbas() : false; } },
+      climsvg: { nome: "climatização", refazer: function () { var U = global.ClimCalcUI; return U && U.refazerImagens ? U.refazerImagens() : { ok: false, motivo: "O cálculo da climatização não carregou." }; },
+                 gerarDeNovo: function () { var U = global.ClimCalcUI; return U && U.pranchasNasAbas ? U.pranchasNasAbas() : false; } },
+      /* as folhas PRONTAS da casa de referência (js/bimprojetosui.js _instalarPranchasProntas): recarregada a página, o pacote vem de novo (assíncrono) */
+      refsvg: { nome: "projeto de referência", refazer: function () { var U = global.BimProjetosUI; return U && U._refazerProntas ? U._refazerProntas() : { ok: false, motivo: "O projeto de referência não carregou." }; },
+                gerarDeNovo: function () { var U = global.BimProjetosUI; if (U && U._refazerProntas) U._refazerProntas(); return true; } },
       metsvg: { nome: "estrutura metálica", refazer: function () { return { ok: false, motivo: "As pranchas da metálica saem do cálculo: use Calcular › Pranchas." }; }, gerarDeNovo: function () { toast("Abra Calcular › Pranchas na Metálica para gerar as folhas de novo.", "aviso"); return false; } }
     },
     _refazedorDe: function (chave) { var m = /^([a-z]+svg):/.exec(String(chave || "")); return m ? (this._refazedores[m[1]] || null) : null; },
@@ -2102,18 +2107,20 @@
       try { if (M && M.ativo && M.ativo() && M.itensVistas) M.itensVistas().forEach(function (it) { if (String(it.id) === String(vistaId) && it.disciplina) d = String(it.disciplina); }); } catch (e) {}
       return d;
     },
-    vistasParaGerar: function (disc) {
-      var lista = this._vistasParaGerar0();
+    /* incluirAuto = { id: 1 } (gerar: opts.incluirAuto = [ids]) — as plantas automáticas por disciplina (js/bimvistasdisc.js) PEDIDAS pelo id entram (a casa de referência põe a estrutural, a hidro, a elétrica
+       e a de climatização de cada nível em folha ligada ao 3D); sem isso ficam fora, como sempre */
+    vistasParaGerar: function (disc, incluirAuto) {
+      var lista = this._vistasParaGerar0(incluirAuto);
       return this.filtrarDisciplina(lista, disc);
     },
-    _vistasParaGerar0: function () {
+    _vistasParaGerar0: function (incluirAuto) {
       var b2 = B2(), M = global.BimModeloVista, itens = []; if (!b2) return [];
       try { var g = this.G(); if (g && g._d2Config) g._d2Config(); } catch (e0) {}
       try { if (M && M.ativo && M.ativo() && M.itensVistas) itens = M.itensVistas(); } catch (e) { itens = []; }
       if (!itens.length) itens = this.vistas2d().map(function (v) { return { id: v.id, tipo: v.tipo === "Corte" ? "corte" : "planta", nome: v.nome, disciplina: "arquitetura" }; });
       var niv = {}; try { b2.niveis().forEach(function (n, i) { niv[n.nome] = i; }); } catch (e2) {}
       var TIPO = { planta: "planta", forro: "planta", estrutural: "planta", corte: "corte", elevacao: "elevacao" };
-      return itens.filter(function (it) { return TIPO[it.tipo] && !it.auto; }).map(function (it) {   /* as plantas automáticas por disciplina não entram no "Gerar pranchas" (o jogo é o de sempre); vão à folha arrastando */
+      return itens.filter(function (it) { return TIPO[it.tipo] && (!it.auto || !!(incluirAuto && incluirAuto[it.id])); }).map(function (it) {   /* as plantas automáticas por disciplina não entram no "Gerar pranchas" (o jogo é o de sempre); vão à folha arrastando */
         return { id: it.id, nome: it.nome, tipo: TIPO[it.tipo], tipoVista: it.tipo, disciplina: it.disciplina || "arquitetura", nivel: it.nivel || "", ordem: niv[it.nivel] != null ? niv[it.nivel] : 0 };
       });
     },
@@ -2158,7 +2165,9 @@
       var podePv = !!(opts.pranchaViva && PR() && UI2() && PR().colocarViewport && PR().gerarJogo && global.PranchaVivaModulo && global.PranchaVivaModulo.liberado());
       if (!this.ativo() && !podePv) return null;
       var self = this, PRm = PR(), b2 = B2(), g = this.G();
-      var todas = this.vistasParaGerar(opts.disciplina), ids = opts.vistas ? opts.vistas.map(String) : null;
+      var ids = opts.vistas ? opts.vistas.map(String) : null, incl = null;
+      if (Array.isArray(opts.incluirAuto) && opts.incluirAuto.length) { incl = {}; opts.incluirAuto.forEach(function (x) { incl[String(x)] = 1; }); }   /* [ids de plantas automáticas por disciplina] que entram no jogo */
+      var todas = this.vistasParaGerar(opts.disciplina, incl);
       /* VISTA 3D NO "GERAR PRANCHAS" (20/11/2026): as vistas 3D salvas (Navegador › Vistas 3D, ids "d3:…") não passam pelo jogo 2D — cada uma ganha a SUA folha
          (chave auto "3d:<id>", idempotente) e a foto entra pela mesma porta do arrastar (posicionar3d). Só 3D marcado: nenhuma folha 2D é mexida. */
       var ids3d = ids ? ids.filter(function (x) { return /^d3:/.test(x); }) : [];

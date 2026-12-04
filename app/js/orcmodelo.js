@@ -159,7 +159,8 @@
   /* --------------------------------------------------------------------
    * orcar — UM serviço: { codigo, unidade, quantidade, descricao? }
    * status: "ok" | "sem-codigo" | "pendente" (código fora da base) |
-   *         "unidade" (não bate) | "sem-base" (base não carregada)
+   *         "unidade" (não bate) | "sem-base" (base não carregada) |
+   *         "fora-escopo" (código FORA-ESCOPO: a obra não executa a peça; o rótulo é o motivo)
    * ------------------------------------------------------------------ */
   function orcar(servico, base, opcoes) {
     servico = servico || {};
@@ -168,6 +169,16 @@
               custo: null, unitario: null, horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [],
               servico: servico.id || null, rotulo: txt(servico.rotulo) };
     if (!cod) { L.status = "sem-codigo"; L.avisos.push("sem código de composição: não entra no orçamento"); return L; }
+    /* FORA DO ESCOPO DA OBRA (04/12/2026): a peça que o projeto desenha mas a obra NÃO executa (mobiliário solto, eletrodoméstico,
+       planta, marcenaria contratada à parte, o terreno e a rua existentes). Não é falta de composição — é decisão de escopo, e o
+       motivo (o rótulo) vai escrito. Status próprio: nunca se confunde com "sem composição" nem entra no total. */
+    if (/^FORA-ESCOPO$/i.test(cod)) {
+      L.codigo = "FORA-ESCOPO"; L.status = "fora-escopo"; L.unidade = un || "UN"; L.custo = null; L.unitario = null;
+      L.motivo = txt(servico.rotulo) || "fora do escopo da obra";
+      L.descricao = "Fora do escopo da obra — " + L.motivo;
+      L.avisos.push("fora do escopo da obra: " + L.motivo);
+      return L;
+    }
     if (!base || typeof base.obter !== "function") { L.status = "sem-base"; L.avisos.push("a base analítica não está carregada"); return L; }
     var c = base.obter(cod);
     if (!c) { L.status = "pendente"; L.avisos.push("o código " + cod + " não existe na base analítica carregada — pendente (nunca se inventa composição)"); return L; }
@@ -597,6 +608,14 @@
     function pecaDe(id) { return reg && reg.porId ? reg.porId[String(id)] || null : null; }
     var elementos = [], todas = [], porCod = {}, ordem = [], pesoKg = 0, comPeso = 0, semPeso = 0;
     function somar(elId, rotulo, r) {
+      /* fora do escopo: na peça com uma linha "fora-escopo" sai SÓ o marcador genérico "sem código" (o da família/peça sem composição — o motivo
+         do escopo já está dito). ⚠ 04/12/2026 (revisão do Codex, alto): antes TODAS as linhas eram trocadas pela fora-escopo — um serviço de uma
+         parede marcado fora do escopo levava junto os serviços VÁLIDOS dela, e eles sumiam do total. Agora as linhas "ok" (e as pendentes/unidade,
+         que são problema de verdade) ficam; o resumo e o peso ficam quando sobra linha válida. */
+      if (r && r.linhas && r.linhas.some(function (l) { return l.status === "fora-escopo"; })) {
+        var fic = r.linhas.filter(function (l) { return l.status !== "sem-codigo"; }), valida = fic.some(function (l) { return l.status === "ok"; });
+        r = { linhas: fic, resumo: valida ? resumir(fic, opcoes) : null, peso: valida ? r.peso : false };
+      }
       elementos.push({ id: elId, rotulo: rotulo, linhas: r.linhas, resumo: r.resumo, peso: r.peso });
       /* peso === false: a peça não entra na conta de peso (tubo, conexão — B5) */
       if (r.peso && r.peso.ok) { pesoKg += r.peso.kg; comPeso++; } else if (r.peso !== false) semPeso++;
@@ -915,7 +934,9 @@
     var saida = {
       porComposicao: porComposicao, elementos: elementos, resumo: res,
       peso: { kg: r2(pesoKg), comPeso: comPeso, semPeso: semPeso },
-      pendencias: porComposicao.filter(function (g) { return g.status !== "ok"; }),
+      pendencias: porComposicao.filter(function (g) { return g.status !== "ok" && g.status !== "fora-escopo"; }),
+      /* fora do escopo da obra (decisão de escopo, com o motivo): não é pendência nem entra no total */
+      foraEscopo: porComposicao.filter(function (g) { return g.status === "fora-escopo"; }),
       /* revisão A1: PENDÊNCIAS DE PREÇO — orçadas com valor provisório (o maior da categoria), a cotar com o fornecedor */
       pendenciasPreco: porComposicao.filter(function (g) { return g.status === "ok" && g.provisorio; })
     };
@@ -983,7 +1004,7 @@
    * ------------------------------------------------------------------ */
   function paraOrcamento(modelo, opts) {
     opts = opts || {};
-    var itens = [], fora = [];
+    var itens = [], fora = [], foraEscopo = [];
     arr(modelo && modelo.porComposicao).forEach(function (g) {
       if (g.status === "ok" && g.quantidade > 0) {
         var it = { codigo: g.codigo, descricao: g.descricao, unidade: g.unidade, quantidade: r4(g.quantidade), elementos: g.elementos.slice() };
@@ -998,9 +1019,10 @@
         if (g.estimativa) { it.estimativa = { motivo: g.estimativa }; it.descricao = txt(it.descricao) + " — " + g.estimativa; }   /* a marca vai NA LINHA */
         itens.push(it);
       }
+      else if (g.status === "fora-escopo") foraEscopo.push({ codigo: g.codigo, descricao: g.descricao, status: g.status, quantidade: g.quantidade, motivo: (g.avisos || [])[0] || "fora do escopo da obra", elementos: g.elementos.slice() });
       else fora.push({ codigo: g.codigo, descricao: g.descricao, status: g.status, quantidade: g.quantidade, motivo: (g.avisos || [])[0] || (g.status === "ok" ? "quantidade zero" : g.status), elementos: g.elementos.slice() });
     });
-    return { nome: opts.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: itens, fora: fora };
+    return { nome: opts.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: itens, fora: fora, foraEscopo: foraEscopo };
   }
 
   var OrcModelo = {

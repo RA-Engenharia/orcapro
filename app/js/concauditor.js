@@ -164,7 +164,7 @@
     function pontaApoiada(V, q) {
       if (pilAp.some(function (P) { return contemPonto(P, q, 0.03) && P.yt >= V.topo - V.h - 0.05 && P.yb <= V.topo - 0.05; })) return "pilar";
       var outra = vigAp.filter(function (W) {
-        if (W === V || Math.abs(W.topo - V.topo) > 0.1 || Math.abs(dot(W.u, V.u)) > 0.95) return false;
+        if (W === V || (Math.abs(W.topo - V.topo) > 0.1 && !(W.yb <= V.yb + 0.02 && W.topo >= V.topo - 0.02)) || Math.abs(dot(W.u, V.u)) > 0.95) return false;   /* a viga mais baixa que chega no LADO da outra (degrau de rebaixo) tem apoio */
         var d = sub(q, W.a), t = dot(d, W.u), off = Math.abs(dot(d, v(-W.u.z, W.u.x)));
         return off <= W.larg / 2 + 0.05 && t > -0.05 && t < W.L + 0.05;
       })[0];
@@ -200,6 +200,7 @@
         var ta = tNa(w, V.a), tb = tNa(w, V.b), t0 = Math.min(ta, tb), t1 = Math.max(ta, tb);
         w.aberturas.forEach(function (a) {
           if (!(a.t1 > t0 + 0.01 && a.t0 < t1 - 0.01)) return;
+          if (w.yb + a.y0 >= V.topo - 0.005) return;   /* parede de pé-direito duplo: a janela que começa ACIMA da viga não é cortada por ela (casa de referência, 03/12/2026) */
           var topoAb = w.yb + a.y1; if (V.yb >= topoAb - 0.005) return;
           var disp = V.topo - topoAb, hN = piso5(disp), sols = [];
           if (hN >= 0.2 && V.c.perfil) sols.push({ id: "h", texto: "baixar a viga para " + cm(V.larg) + " × " + cm(hN) + " (fundo na verga — A CALCULAR)", ops: [{ op: "ajustar", id: V.c.id, campos: { perfil: { forma: "ret", b: r4(V.larg), h: r4(hN) } } }], pecas: [V.id] });
@@ -311,7 +312,10 @@
         var A = L.P[i], B = L.P[(i + 1) % L.P.length], d = sub(B, A), comp = len(d); if (comp < 0.2) continue;
         var u = mul(d, 1 / comp), m = mul(add(A, B), 0.5);
         var porViga = vigAp.some(function (V) {
-          if (Math.abs(V.topo - L.topo) > 0.08 || Math.abs(dot(V.u, u)) < 0.98) return false;
+          /* a viga recebe a laje quando o topo coincide, quando é INVERTIDA ou mais alta e a espessura da laje cai inteira no lado dela (laje
+             rebaixada, viga na platibanda) ou quando a laje assenta em cima dela (a viga de madeira do terraço, o degrau do rebaixo) (casa de referência, 03/12/2026) */
+          var lado = V.yb <= L.topo - L.h + 0.02 && V.topo >= L.topo - 0.02, emCima = Math.abs(V.topo - (L.topo - L.h)) <= 0.05;
+          if ((Math.abs(V.topo - L.topo) > 0.08 && !lado && !emCima) || Math.abs(dot(V.u, u)) < 0.98) return false;
           var dd = sub(m, V.a), off = Math.abs(dot(dd, v(-V.u.z, V.u.x))); if (off > V.larg / 2 + 0.25) return false;
           var t0 = dot(sub(A, V.a), V.u), t1 = dot(sub(B, V.a), V.u), lo = Math.max(0, Math.min(t0, t1)), hi = Math.min(V.L, Math.max(t0, t1));
           return hi - lo >= 0.5 * comp;

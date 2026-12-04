@@ -1999,8 +1999,9 @@
      *   para o modelo de QUALQUER origem (um IFC de outro programa não tem corte nenhum): sem corte na obra, nascem dois
      *   (longitudinal e transversal) pelo meio do modelo.
      * ================================================================== */
-    gerarDoModelo: function () {
-      var self = this;
+    /* o = { incluirAuto: [ids das plantas automáticas por disciplina que também vão para folha] } (a casa de referência: estrutural, hidro, elétrica e clima de cada nível) */
+    gerarDoModelo: function (o) {
+      var self = this; o = o || {};
       return this.porta("gerar", function () {
         var b = B(), FU = global.BimFolhaUI, b2 = global.Bim2D, st = self._st;
         if (!self._temModelo()) { self._msg("Abra o modelo da obra primeiro: as pranchas são desenhadas dele.", "aviso"); return false; }
@@ -2008,7 +2009,7 @@
         var criados = 0, org = null, pd = null;
         try { pd = b.pavimentos2d ? b.pavimentos2d() : null; org = self.organizarVistas(pd); criados = org ? org.cortesNovos : 0; } catch (eC) { org = null; }
         var r = null;
-        try { r = FU.gerar({ abrir: false, pranchaViva: true, formato: "auto" }); } catch (eG) { r = null; self._msg("Não consegui gerar as pranchas: " + (eG && eG.message || eG), "erro"); return false; }
+        try { r = FU.gerar({ abrir: false, pranchaViva: true, formato: "auto", incluirAuto: Array.isArray(o.incluirAuto) ? o.incluirAuto : null }); } catch (eG) { r = null; self._msg("Não consegui gerar as pranchas: " + (eG && eG.message || eG), "erro"); return false; }
         if (!r || !r.ok) { self._msg("Nenhuma prancha gerada: o modelo não tem planta, corte ou elevação para pôr em folha. Confira os níveis do modelo (Navegador › Vistas).", "aviso"); return false; }
         self._sigVista = {};   /* tudo desenhado de novo com o modelo de agora */
         try { if (global.Auditoria && Auditoria.registrar) Auditoria.registrar("prancha-viva", "gerar", { criadas: r.criadas, atualizadas: r.atualizadas, cortesNovos: criados }); } catch (eA) {}

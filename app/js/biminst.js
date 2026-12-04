@@ -145,10 +145,12 @@
     elet_soldavel:      { nome: "Eletroduto PVC rígido soldável (aparente)", norma: "ABNT NBR 15465", dns: [20, 25, 32], dn: 25 },
     /* C1b: tubo de cobre recozido em rolo para refrigeração, medidas em POLEGADA convertidas a mm (catálogos Daikin, Springer Midea,
        Elgin e Gree: 1/4, 3/8, 1/2, 5/8, 3/4, 7/8). tolDn: o catálogo escreve 6,35/6,4 e 9,52/9,53/9,5 para a mesma bitola — o DN do trecho
-       casa com a lista dentro de 0,1 mm. semSinapi: a SINAPI 06/2026 NÃO tem composição de tubo de cobre para refrigeração — pendente de
-       propósito (nunca a parecida: o "cobre" de água, NBR 13206, é outro produto). A linha frigorígena é SEMPRE isolada. */
+       casa com a lista dentro de 0,1 mm. A linha frigorígena é SEMPRE isolada. Nunca a composição do "cobre" de água (NBR 13206, outro produto).
+       ⚠ 04/12/2026: era semSinapi ("a SINAPI não tem") — errado: a SINAPI AF_07/2025 tem "TUBO EM COBRE FLEXÍVEL, DN 1/4" … 7/8", COM ISOLAMENTO,
+       INSTALADO EM RAMAL DE ALIMENTAÇÃO DE AR-CONDICIONADO" (97327, 97328, 97329, 97330, 106034, 106035), em METRO. Todo trecho desenhado saía
+       pendente; agora sai com o código pelo comprimento do trecho (tools/gerar-biminst-sinapi.js classificarClima, chave do grupo). */
     cobre_frigorigeno: { nome: "Tubo de cobre para refrigeração (rolo)", norma: "ABNT NBR 7541", dns: [6.35, 9.52, 12.7, 15.88, 19.05, 22.22], dn: 9.52, tolDn: 0.1,
-                         flexivel: true, semSinapi: true, isos: ["com"], iso: "com" },
+                         flexivel: true, isos: ["com"], iso: "com" },
     /* F3 incêndio: IT 17 5.16.13 — tubos de aço NBR 5580 / 5587 / 5590. semSinapi: nenhuma composição de tubo de aço de incêndio foi
        classificada no mapa (data/sinapi-familias-mapa.json): fica pendente de propósito, nunca a parecida. O DN mínimo (65; 50 em
        galvanizado e 54 em cobre só nos tipos 1 e 2, IT 17 5.16.1/5.16.2) quem verifica é o hidinc, não o biminst. */
@@ -1830,6 +1832,7 @@
      ventilação usa a do esgoto ("prumada de esgoto sanitário OU ventilação").
      Ralo, caixa sifonada e caixa elétrica já são separados pela peça. */
   var GRUPO_TABELA = { agua: "agua", esgoto: "esgoto", ventilacao: "esgoto", pluvial: "pluvial", eletrica: "eletrica" };
+  var GRUPO_UNICO = { frigorigeno: 1, dreno: 1 };   /* tools/gerar-biminst-sinapi.js classificarClima: "tubo|cobre_frigorigeno|frigorigeno|6.35", "tubo|pvc_soldavel|dreno|20" */
   /* FRENTE 1c (27/10/2026): a bucha, a bucha longa e a luva de redução são a MESMA composição SINAPI da redução (o gerador já as classifica como `reducao`,
      BUCHA DE REDUÇÃO e LUVA DE REDUÇÃO); a junção de redução idem com a junção. A rosca em polegada normaliza "1.1/4" → "1 1/4" (a SINAPI escreve de um jeito,
      o catálogo de outro). O ADAPTADOR COM FLANGE é SEMPRE reservação, seja qual for a aplicação do tubo que chega (a SINAPI só tem o flange em reservação). */
@@ -1839,6 +1842,8 @@
     var dnk = item.peca === "tubo" && item.material === "duto_chapa" ? "-" : txt(item.dn) + (dn2k ? "x" + dn2k : "");
     var ap = item.peca === "adaptador_caixa" ? "reservacao" : item.aplicacao, gt = GRUPO_TABELA[grupoDe(item.sistema)];
     if (!PECAS[item.peca] && !ACESSORIOS[item.peca] && !DISPOSITIVOS[item.peca] && gt) ap = gt + ":" + ap;
+    /* CLIMATIZAÇÃO (04/12/2026): a SINAPI tem UMA composição do cobre frigorígeno isolado e do dreno de PVC, onde quer que o tubo passe — a chave leva só o grupo */
+    if (!PECAS[item.peca] && !ACESSORIOS[item.peca] && !DISPOSITIVOS[item.peca] && GRUPO_UNICO[grupoDe(item.sistema)]) ap = grupoDe(item.sistema);
     /* ⚠ a SINAPI chama a junção de redução de "JUNÇÃO SIMPLES … DN 100 X 50 MM": é a MESMA peça, na chave "juncao" com o DN composto
        (a tabela já a tem). Sem este apelido a junção de redução deduzida (frente 1b, 27/10/2026) saía "pendente" do orçamento. */
     return [APELIDO_CHAVE[item.peca] || item.peca, item.material, ap, dnk].join("|");

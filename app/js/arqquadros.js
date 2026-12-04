@@ -103,7 +103,7 @@
     o = o || {};
     var T = D.E.T, K = 40, lista = arr(esq), hTit = T.tabelaCab * 1.5 + 1.2, hL = T.nota * 1.6 + 1.5, cx = x, cy = y + hTit, rowH = 0, usada = 0, AD = global.ArqDesenho || (typeof require === "function" ? require("./arqdesenho.js") : null);
     function lw(s) { return AD ? AD.largTexto(s, T.nota) : s.length * T.nota * 0.62; }
-    if (!o.medir) D.texto(x, y + T.tabelaCab * 0.8, "DETALHE DAS ESQUADRIAS - ELEVAÇÃO (ESC 1:25)", T.tabelaCab, { peso: 0.2 });
+    if (!o.medir) D.texto(x, y + T.tabelaCab * 0.8, "DETALHE DAS ESQUADRIAS - ELEVAÇÃO (ESC 1:25)" + (o.continuacao ? " - CONTINUAÇÃO" : ""), T.tabelaCab, { peso: 0.2 });
     if (!lista.length) return { w: 0, h: 0 };
     lista.forEach(function (q) {
       var L = Math.max(0.1, +q.largura || 0) * K, pe = Math.max(0, +q.peitoril || 0), A = Math.max(0.1, +q.altura || 0) * K, Hv = pe * K + A;

@@ -120,7 +120,7 @@
     _linhaResultado: function (pid, l) {
       if (!l) return [];
       var out = [];
-      if (l.status !== "ok") { out.push(ro(pid + ":st", "Situação", l.status === "pendente" ? "Pendente — código fora da base" : l.status === "unidade" ? "Unidade não bate" : l.status === "sem-base" ? "Base não carregada" : "Sem código", (l.avisos || []).join(" · "))); return out; }
+      if (l.status !== "ok") { out.push(ro(pid + ":st", "Situação", l.status === "pendente" ? "Pendente — código fora da base" : l.status === "unidade" ? "Unidade não bate" : l.status === "sem-base" ? "Base não carregada" : l.status === "fora-escopo" ? "Fora do escopo da obra" : "Sem código", (l.avisos || []).join(" · "))); return out; }
       out.push(ro(pid + ":q", "Quantidade", fmt(l.quantidade, 3) + " " + unTela(l.unidadeQto) + " × " + moeda(l.unitario.total)));
       out.push(ro(pid + ":c", "Custo (MO / MAT / EQ)", moeda(l.custo.total) + " (" + moeda(l.custo.mo) + " / " + moeda(l.custo.mat) + " / " + moeda(l.custo.eq) + ")"));
       out.push(ro(pid + ":h", "Horas", horasTxt(l.horas)));
@@ -465,6 +465,12 @@
         mod.pendencias.forEach(function (g) { h += "<li" + (g.quantidade > 0 ? ' data-om-pend-qtd="' + esc(String(g.quantidade)) + '"' : "") + "><b>" + esc(g.codigo || "sem código") + "</b> " + esc(curto(g.descricao, 70)) + (g.quantidade > 0 ? " — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) : "") + " — " + g.elementos.length + " peça(s): " + esc((g.avisos || [])[0] || g.status) + "</li>"; });
         h += "</ul></div>";
       }
+      /* FORA DO ESCOPO DA OBRA (04/12/2026): decisão de escopo com o motivo — não é pendência e não entra no total; listado à parte para se ver */
+      if (mod.foraEscopo && mod.foraEscopo.length) {
+        h += '<div class="om-sec" data-om="fora-escopo"><b>Fora do escopo da obra (' + mod.foraEscopo.length + ")</b><ul>";
+        mod.foraEscopo.forEach(function (g) { h += "<li>" + esc(curto(String(g.descricao || "").replace(/^Fora do escopo da obra — /, ""), 90)) + " — " + g.elementos.length + " peça(s)</li>"; });
+        h += "</ul></div>";
+      }
       /* módulo Marmoraria: escolher a tabela da marmoraria para as bancadas de pedra (substitui, não soma) */
       try {
         if (global.MarmModulo && MarmModulo.liberado() && global.MarmorariaUI && MarmorariaUI.bancadas().length)
@@ -510,6 +516,7 @@
         '<div style="max-height:260px;overflow:auto"><table class="tbl" data-om="previa"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th></tr></thead><tbody>' +
         seed.itens.map(function (it) { return "<tr><td>" + esc(it.codigo) + "</td><td>" + esc(curto(it.descricao, 70)) + "</td><td>" + fmt(it.quantidade, 2) + " " + esc(unTela(it.unidade)) + "</td></tr>"; }).join("") + "</tbody></table></div>" +
         (seed.fora.length ? '<p style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>Não entram (' + seed.fora.length + "):</b> " + seed.fora.map(function (f) { return esc((f.codigo || "sem código") + " — " + f.motivo); }).join("; ") + "</p>" : "") +
+        (seed.foraEscopo && seed.foraEscopo.length ? '<p class="muted" style="font-size:12.5px" data-om="previa-fora-escopo"><b>Fora do escopo da obra (' + seed.foraEscopo.length + "):</b> " + seed.foraEscopo.map(function (f) { return esc(String(f.descricao || "").replace(/^Fora do escopo da obra — /, "") + " (" + f.elementos.length + " peça(s))"); }).join("; ") + "</p>" : "") +
         (antes.length ? '<p class="muted" style="font-size:12.5px">Já existe ' + antes.length + " orçamento(s) feito(s) do modelo desta obra. Ele(s) fica(m) como está(ão): este é OUTRO.</p>" : "") +
         '<p class="muted" style="font-size:12px">O orçamento atual da obra não é tocado. Para trocá-lo por este, vincule em Obras › Vincular a um orçamento.</p>';
       if (!global.UI || !UI.modal) return;

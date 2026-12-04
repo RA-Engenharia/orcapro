@@ -681,6 +681,19 @@
   /* o quantitativo do volume. As medidas que só valem para a forma pura
      (altura e área da base da extrusão, comprimento da varredura) só saem se
      a receita ainda é a forma pura (ou a forma pura só deslocada). */
+  function comprimentoEixo(meta) {
+    var A = num(meta && meta.areaBase, 0), P = num(meta && meta.perimetro, 0), fu = arr(meta && meta.furos), L, w;
+    if (!(A > 0) || !(P > 0) || fu.length > 1) return null;
+    if (fu.length === 1) {
+      var f = fu[0], pf = 0; for (var i = 0; i < f.length; i++) pf += Math.hypot(f[(i + 1) % f.length][0] - f[i][0], f[(i + 1) % f.length][1] - f[i][1]);
+      L = (P + pf) / 2; w = L > 0 ? A / L : 0;
+    } else {
+      var d = P * P - 16 * A; if (d < 0) return null;
+      w = (P - Math.sqrt(d)) / 4; L = w > 0 ? A / w : 0;
+    }
+    if (!(w > 0) || !(L > 0) || w > L / 4) return null;
+    return { L: L, w: w };
+  }
   function medir(malha, receita, meta) {
     var vol = volume(malha), ar = area(malha), cx = caixa(malha), fx = fechada(malha);
     var out = { volume: r6(Math.abs(vol)), area: r6(ar), fechada: fx.ok, caixa: cx };
@@ -690,6 +703,12 @@
       if (ex.ok) {
         out.altura = r6(ex.meta.altura); out.areaBase = r6(ex.meta.areaBase); out.perimetro = r6(ex.meta.perimetro);
         if (Math.abs(Math.abs(ex.meta.plano.n[1]) - 1) < 1e-9) out.areaProjecao = out.areaBase;   /* plano horizontal: a base É a projeção */
+        /* COMPRIMENTO PELO EIXO (04/12/2026): a peça em FAIXA (rufo, chapim, testeira, borda em anel) é extrudada na espessura e o
+           "comprimento" do volume é a ALTURA da extrusão (2,5 cm no rufo) — orçar por metro com ele daria centímetros. Aqui o
+           comprimento sai da própria base: sem furo, a faixa de largura w e eixo L tem P = 2(L + w) e A = L·w, logo
+           w = (P − √(P² − 16A))/4 e L = A/w; com UM furo (o anel), L = (P de fora + P do furo)/2. Só sai quando a base é mesmo
+           uma faixa (w ≤ L/4): peça larga não tem eixo, e aí a medida não existe (o orçamento diz, em vez de chutar). */
+        var ce = comprimentoEixo(ex.meta); if (ce) { out.comprimentoEixo = r6(ce.L); out.larguraFaixa = r6(ce.w); }
       }
     } else if (r && r.forma === "varredura") {
       var vr = varredura(r); if (vr.ok) { out.comprimento = r6(vr.meta.comprimento); out.areaPerfil = r6(vr.meta.areaPerfil); }

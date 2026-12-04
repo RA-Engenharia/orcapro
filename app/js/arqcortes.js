@@ -428,10 +428,22 @@
   /* R01 — cotas verticais DENTRO do corte (manual p.11: pé-direito de cada ambiente; peitoril, altura e verga de cada abertura cortada) */
   function cotasInternasCorte(c, ct, mc, F, k) {
     var D = c.D, d = DS(), sem = 0;
+    var ES = global.ArqEstilo || dep("ArqEstilo", "./arqestilo.js");
+    /* o número da cota vertical (à esquerda da linha, lido de baixo para cima) cabe livre em x, em algum ponto ao longo da linha? — o mesmo teste da cadeia (D.cadeia) */
+    function livreV(uu, a, s) {
+      if (!ES || !ES.caixaTexto || !D.livreQ) return true;
+      var X = F.U(uu), y0 = F.Y(a.base), y1 = F.Y(a.base + a.pe), h = ES.alturaCota(D.escCota), xt = X - ES.COTA.texto_ao_lado_vertical_mm, ym = (y0 + y1) / 2, w = ES.largTexto(s, h), lim = Math.abs(y0 - y1) / 2 - w / 2;
+      for (var dd = 0; dd <= Math.max(0, lim); dd += 0.5) { if (D.livreQ(ES.caixaTexto(xt, ym + dd, s, h, { al: "C", rot: -90 }), 0.2) || D.livreQ(ES.caixaTexto(xt, ym - dd, s, h, { al: "C", rot: -90 }), 0.2)) return true; }
+      return false;
+    }
     mc.ambientes.forEach(function (a) {
       var uu = a.u1 - 0.18;
       if ((a.u1 - a.u0) * k < 14 || !(a.pe > 0.5)) return;
-      D.cota(F.U(uu), F.Y(a.base), F.U(uu), F.Y(a.base + a.pe), 0, d.cotaTxt(a.pe), { desde: [false, false], semExt: true });
+      /* o número caía em cima da linha oculta de uma abertura vista no fundo (casa de referência, 04/12/2026): a cota anda para dentro do ambiente até achar lugar;
+         sem lugar, fica onde sempre ficou (a conferência da folha acusa) */
+      var sPe = d.cotaTxt(a.pe);
+      if (!livreV(uu, a, sPe)) [a.u0 + 0.3, a.u1 - 0.4, a.u0 + 0.5, a.u1 - 0.6, a.u0 + 0.7, a.u1 - 0.8].some(function (u2) { if (u2 > a.u0 + 0.15 && u2 < a.u1 - 0.15 && livreV(u2, a, sPe)) { uu = u2; return true; } return false; });
+      D.cota(F.U(uu), F.Y(a.base), F.U(uu), F.Y(a.base + a.pe), 0, sPe, { desde: [false, false], semExt: true });
     });
     mc.paredes.forEach(function (p) {
       if (p.muro) return;

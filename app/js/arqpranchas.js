@@ -877,7 +877,7 @@
         verificacao.textoTexto += conf.textoTexto.length; verificacao.textoLinha += conf.textoLinha.length; verificacao.foraJanela += conf.foraJanela.length;
         verificacao.blocosSobrepostos += cb.sobrepostos.length; verificacao.blocosCortados += cb.cortados.length; verificacao.blocosPerto += cb.pertoDemais.length;
         verificacao.total += conf.total + cb.total;
-        verificacao.porFolha.push({ numero: numF(i), textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, blocos: cb });
+        verificacao.porFolha.push({ numero: numF(i), textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, detalhe: conf.detalhe || [], blocos: cb });
         var tipos = [], defsF = [], avF = [], vistosD = {};
         bl.slice().sort(function (a, b) { return a.ordem - b.ordem; }).forEach(function (b) {
           if (tipos.indexOf(b.tipo) < 0) tipos.push(b.tipo);
@@ -1011,7 +1011,15 @@
     if (c.emBlocos) {   /* no arranjo cada quadro é um bloco (a lista de folhas é montada depois, com a folha onde cada bloco caiu); cada tabela leva o próprio título */
       c.bloco("esquadrias", function () { Qd.quadroEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), c.dados.esquadrias); });
       c.bloco("acabamentos", function () { Qd.quadroAcabamentos(D, A.x + 4, A.y + A.h / 2, Math.min(w, 300), c.depois.ambientes); });
-      if (arr(c.dados.esquadrias).length) c.bloco("detalhes", function () { Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), c.dados.esquadrias); });   /* F1: o detalhe (elevação) de cada tipo, bloco próprio */
+      /* F1: o detalhe (elevação) de cada tipo, bloco próprio. Casa com muitas esquadrias (a casa de referência, 2 pavimentos: 1,2 m de detalhe) passava da
+         área útil e o bloco saía CORTADO da folha: o detalhe é repartido em blocos que cabem na área útil ("detalhes", "detalhes-2"…); a casa pequena segue com um bloco só */
+      var lstD = arr(c.dados.esquadrias), hMaxD = A.h - 8, gruposD = [], atualD = [];
+      lstD.forEach(function (q) {
+        var prova = atualD.concat([q]);
+        if (atualD.length && Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), prova, { medir: true }).h > hMaxD) { gruposD.push(atualD); atualD = [q]; } else atualD = prova;
+      });
+      if (atualD.length) gruposD.push(atualD);
+      gruposD.forEach(function (gD, iD) { c.bloco(iD ? "detalhes-" + (iD + 1) : "detalhes", function () { Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), gD, iD ? { continuacao: true } : null); }); });
       return { escala: "SEM ESCALA" };
     }
     DS().titulo(D, A.x + 4, A.y + 2, def.titulo, "SEM ESCALA", 1); y += 14;

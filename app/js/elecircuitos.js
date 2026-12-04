@@ -629,7 +629,9 @@
     /* o quadro: módulos (disjuntores + DR + DPS + geral + reserva da Tabela 59) */
     var nCirc = circs.length, res = T.reserva(nCirc), mod = circs.reduce(function (s, c) { return s + c.polos; }, 0) + drs.length * 2 + (dps.exigido ? dps.quantidade : 0) + nF + res;
     var modelo = null; T.SINAPI.quadro.forEach(function (q) { if (!modelo && q[0] >= mod) modelo = { espacos: q[0], material: q[1], instalacao: q[2], corrente: q[3], codigo: q[4] }; });
-    if (!modelo) pend.push({ texto: "O quadro precisaria de " + mod + " espaços: acima do maior da SINAPI (48) — divida em dois quadros." });
+    /* 04/12/2026 (casa de referência): o quadro JÁ POSTO no modelo com espaços ≥ módulos (um de 70 orçado por composição própria/cotação) não pede
+       divisão — a pendência fica só quando nem o maior da SINAPI nem o quadro do modelo comportam */
+    if (!modelo && !(qd && qd.existente && num(qd.espacos, 0) >= mod)) pend.push({ texto: "O quadro precisaria de " + mod + " espaços: acima do maior da SINAPI (48) — divida em dois quadros." });
     /* DN de cada eletroduto (o que o modelo tem × o que os condutores pedem) */
     var eletrodutos = {};
     Object.keys(porTrecho).forEach(function (t) {

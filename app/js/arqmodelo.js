@@ -197,7 +197,12 @@
     if (!pavs.length) {
       var bases = agruparBases(out.paredes.filter(function (w) { return !w.muro; }).map(function (w) { return w.base; }), TOL_PAV);
       if (!bases.length) bases = [0];
-      pavs = bases.map(function (b, i) { return { nome: i === 0 ? "Térreo" : "Pavimento " + (i + 1), cota: r4(b) }; });
+      /* o NOME é o do nível da obra naquela cota (a elétrica e o hidro escreviam "PAVIMENTO 2" no 1º pavimento da casa de referência); sem nível, o de sempre */
+      var nivs = []; try { nivs = global.BimEdit && global.BimEdit.niveisAtuais ? arr(global.BimEdit.niveisAtuais()) : []; } catch (eNv) { nivs = []; }
+      pavs = bases.map(function (b, i) {
+        var nv = nivs.filter(function (q) { return q && txt(q.nome) && isFinite(+q.elevacao) && Math.abs(+q.elevacao - b) <= TOL_PAV; })[0];
+        return { nome: nv ? txt(nv.nome) : (i === 0 ? "Térreo" : "Pavimento " + (i + 1)), cota: r4(b) };
+      });
     }
     pavs.sort(function (a, b) { return a.cota - b.cota; });
     out.pavimentos = pavs;
@@ -245,7 +250,7 @@
         if (padrao) avisos.push("Vão " + f.id + " (" + f.famId + "): sem dimensão avaliada, usei " + larg + " x " + alt + " m (conferir).");
         var ins = f.inst || {}, ab2 = ins.Abre_para_fora === true || ins.Abre_para_fora === "true";
         out.vaos.push({ id: String(f.id), tipo: cat, famId: f.famId, tipoId: txt(f.tipoId), nome: nomeFam(f.famId, av), parede: String(f.host.id), x: num(f.x, 0), z: num(f.z, 0), rotY: num(f.rotY, par.rotY),
-          largura: r4(larg), altura: r4(alt), peitoril: r4(peit), dimPadrao: padrao, abreFora: ab2, abreForaDef: ins.Abre_para_fora !== undefined && ins.Abre_para_fora !== null && ins.Abre_para_fora !== "", maoDireita: ins.Mao_direita === true || ins.Mao_direita === "true", status: st, pav: par.pav, material: txt(ins.Material_folha || ins.Material_marco || ""), marca: txt(f.marca),
+          largura: r4(larg), altura: r4(alt), peitoril: r4(peit), dimPadrao: padrao, abreFora: ab2, abreForaDef: ins.Abre_para_fora !== undefined && ins.Abre_para_fora !== null && ins.Abre_para_fora !== "", maoDireita: ins.Mao_direita === true || ins.Mao_direita === "true", status: st, pav: par.pav, material: txt(ins.Material_folha || ins.Material_marco || (ins.$tipo && (ins.$tipo.Material_folha || ins.$tipo.Material_marco)) || ""),   /* o valor do TIPO do projeto (inst.$tipo, js/familia.js) também é o material da peça */ marca: txt(f.marca),
           pingadeira: pingadeiraDe(av, ins, cat, larg) });
         return;
       }

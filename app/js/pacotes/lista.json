@@ -4,18 +4,18 @@
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=52de357853",
-  "js/bim-pacote.js?v=a79c025732",
+  "js/pacotes/bim.js?v=026119ddee",
+  "js/bim-pacote.js?v=715f4ae786",
   "js/metalcalcvista-pacote.js?v=122abc30d5",
-  "js/pacotes/hidro.js?v=ad0f146b89"
+  "js/pacotes/hidro.js?v=1cfe3e7e37"
  ],
  "tamanhos": {
-  "js/pacotes/nucleo-1.js": 5817328,
+  "js/pacotes/nucleo-1.js": 5817648,
   "js/pacotes/nucleo-2.js": 5808937,
-  "js/pacotes/bim.js?v=52de357853": 25540079,
-  "js/bim-pacote.js?v=a79c025732": 1137368,
+  "js/pacotes/bim.js?v=026119ddee": 25601297,
+  "js/bim-pacote.js?v=715f4ae786": 1137996,
   "js/metalcalcvista-pacote.js?v=122abc30d5": 174083,
-  "js/pacotes/hidro.js?v=ad0f146b89": 9119240
+  "js/pacotes/hidro.js?v=1cfe3e7e37": 9123509
  },
  "pulados": [
   "venda/perfis-clientes.js"

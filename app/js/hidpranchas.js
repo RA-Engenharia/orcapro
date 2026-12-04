@@ -1231,7 +1231,10 @@
     H.afastar(pend, S, L, T, seg, avisos);
     /* a cota dos pontos ao longo da parede (cm), embaixo do piso: entra depois, fora do desenho */
     cot.sort(function (a, b) { return a - b; });
-    var xsC = [0].concat(cot.filter(function (x, i) { return i === 0 || x - cot[i - 1] > KI.margem / 2; })).concat([w.L * s]);
+    /* só os pontos DENTRO do trecho da parede (0 a L): o ponto que passa da ponta (o tubo que vira a esquina, 4 cm além) dava uma cota NEGATIVA ("-4") em cima dos tiques
+       (casa de referência, lavanderia, 04/12/2026) */
+    var cotD = cot.filter(function (x) { return x > 0.05 && x < w.L * s - 0.05; });
+    var xsC = [0].concat(cotD.filter(function (x, i) { return i === 0 || x - cotD[i - 1] > KI.margem / 2; })).concat([w.L * s]);
     return { linhas: L, simbolos: S, textos: T, avisos: avisos, cotaXs: xsC, cotaYs: cotaYs, cotaYsE: cotaYsE, cotaYsD: cotaYsD, yPiso: Y(pv.cota), yFundo: Y(yBot), yTopo: Y(yTop), w: w.L * s, trechos: ph.trs.map(function (t) { return t.id; }) };
   }
   /* AS CAIXAS D'ÁGUA COLOCADAS NO PROJETO (F8, 28/10/2026): volume, diâmetro e altura vêm da família colocada (valores avaliados do tipo),
@@ -2173,12 +2176,14 @@
     }
   }
   function limitesPersp(pz) {
-    var us = [], vs = [];
-    function junta(p) { us.push(p.u); vs.push(p.v); }
+    /* mínimo e máximo correndo os pontos (não Math.min.apply): a casa de 2 pavimentos passa de 100 mil pontos e o apply estourava a pilha
+       ("Maximum call stack size exceeded", 04/12/2026) — as pranchas do hidro não saíam */
+    var b = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity };
+    function junta(p) { if (p.u < b.u0) b.u0 = p.u; if (p.u > b.u1) b.u1 = p.u; if (p.v < b.v0) b.v0 = p.v; if (p.v > b.v1) b.v1 = p.v; }
     pz.faces.forEach(function (f) { f.pts.forEach(junta); }); pz.piso.forEach(junta);
     pz.itens.forEach(function (it) { if (it.pts) it.pts.forEach(junta); if (it.a) { junta(it.a); junta(it.b); } if (it.p) junta(it.p); });
     pz.loucas.forEach(function (sg) { junta(pz.P({ x: sg[0][0], y: sg[0][1], z: sg[0][2] })); junta(pz.P({ x: sg[1][0], y: sg[1][1], z: sg[1][2] })); });
-    return { u0: Math.min.apply(null, us), u1: Math.max.apply(null, us), v0: Math.min.apply(null, vs), v1: Math.max.apply(null, vs) };
+    return b;
   }
   /* a foto de CIMA do modelo para a planta: u = x·s, v = z·s (o mesmo papel do vetor), recorte do piso até acima do tubo mais alto */
   function fotoPlanta(c, sis, trs, pv, bb, s2, opc) {
@@ -2440,8 +2445,20 @@
         var nS = D.sg.length, px = [], vx = [], py = [], vy = [];
         xsC.forEach(function (v, i) { px.push([v * s + ox, (cz + m) * s + oy]); if (i) vx.push(br(v - xsC[i - 1], 2)); });
         zsC.forEach(function (v, i) { py.push([(cx - m) * s + ox, v * s + oy]); if (i) vy.push(br(v - zsC[i - 1], 2)); });
-        if (px.length > 1) D.cadeia(px, -R.cotaOff, vx, { attrs: vx.map(function () { return ' data-cota="reservatorio"'; }) });
-        if (py.length > 1) D.cadeia(py, -R.cotaOff, vy, { attrs: vy.map(function () { return ' data-cota="reservatorio"'; }) });
+        /* o número da cota anda ao longo da linha para fora de onde um TUBO (a saída por baixo da caixa) ou a OUTRA cadeia cruzam: na caixa redonda da
+           casa de referência o "1,51" do diâmetro caía sobre a saída e o "0,45" sobre a linha da cota vertical (04/12/2026) */
+        var yH = (cz + m) * s + oy + R.cotaOff, xV = (cx - m) * s + ox - R.cotaOff;
+        function cruza(horiz, c0) {
+          var out = [];
+          chk.tubos.forEach(function (t) {
+            /* o tubo partido pelo símbolo do registro deixa um vão justo onde a linha da cota passa: conta o que chega a 3 mm dela */
+            var a = horiz ? t[1] : t[0], b = horiz ? t[3] : t[2]; if (Math.min(a, b) > c0 + 3 || Math.max(a, b) < c0 - 3) return;
+            var f = Math.abs(b - a) < 1e-9 ? 0 : Math.max(0, Math.min(1, (c0 - a) / (b - a))), q = horiz ? t[0] + (t[2] - t[0]) * f : t[1] + (t[3] - t[1]) * f; out.push(horiz ? [q, c0] : [c0, q]);
+          });
+          return out;
+        }
+        if (px.length > 1) D.cadeia(px, -R.cotaOff, vx, { attrs: vx.map(function () { return ' data-cota="reservatorio"'; }), evitar: cruza(true, yH).concat(py.length > 1 ? [[xV, yH]] : []) });
+        if (py.length > 1) D.cadeia(py, -R.cotaOff, vy, { attrs: vy.map(function () { return ' data-cota="reservatorio"'; }), evitar: cruza(false, xV).concat(px.length > 1 ? [[xV, yH]] : []) });
         for (var qq = nS; qq < D.sg.length; qq++) chk.cotas.push(D.sg[qq]);
         AP.tituloVista(D, x + K2.folgaVista / 2, y + (bb.y1 - bb.y0) + R.pad + K2.folgaVista / 2, tit, "ESC 1:" + esc + " - cotas em m");
       } };

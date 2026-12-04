@@ -339,6 +339,9 @@
       if (!dentro({ x: num(f.x, 0), z: num(f.z, 0) }, amb.calc.contorno)) return;
       if (num(f.y, 0) < base - 0.5 || num(f.y, 0) > teto) return;
       var B = BI(), cs = B && B.conectoresDe ? B.conectoresDe(av, f) : [], k = cs.filter(function (q) { return q.sistema === "eletrica"; })[0];
+      /* ⚠ casa de referência (12/2026): a luminária do ANDAR DE CIMA tem a base (o piso dela, 3,20) abaixo do teto + 0,50 desta sala e entrava na
+         ligação do térreo — o eletroduto subia do teto do térreo até o ponto de luz do quarto de cima. Vale a altura do PONTO dela */
+      if (k && k.y > teto) return;
       out.push({ f: f, av: av, con: k || null });
     });
     return out.sort(function (a, b) { return a.f.id < b.f.id ? -1 : 1; });

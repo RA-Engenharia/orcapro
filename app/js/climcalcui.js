@@ -268,6 +268,49 @@
     return true;
   }
 
+  /* AS PRANCHAS DA CLIMATIZAÇÃO NAS ABAS DE FOLHA do BIM (04/12/2026, casa de referência): as mesmas folhas do botão "Pranchas (PDF)" (planta por pavimento,
+     esquema frigorígeno, detalhes, quadro de cargas), sem baixar arquivo — um registro só por obra (gerar de novo SUBSTITUI as folhas), como a elétrica
+     (js/elecircuitosui.js pranchasNasAbas). o = { ambientes: [ids a climatizar] (senão o que a tela marcou), estacao, pavimentos }. NÃO grava a entrada da
+     tela (orcapro:clim:entrada): o cálculo daqui é só para as folhas. A imagem vive na memória; a entrada usada fica no aparelho para refazer depois de recarregar.
+     → { ok, folhas, verificacao, registro } | { ok: false, motivo } */
+  var CHAVE_PR = "orcapro:clim:pranchas-abas:";
+  function obraAtual() { var g = global.Gestao; return String((g && g._bimSel) || ""); }
+  function gerarFolhas(o) {
+    var BF = global.BimFolhaUI, P = dep("ClimPranchas"), CD = dep("ClimDimensionar"), m = modelo();
+    if (!BF || !BF.salvarRegistro) return { ok: false, motivo: "as abas de folha do BIM não estão abertas" };
+    if (!P || !P.gerar || !CD || !CD.calcular) return { ok: false, motivo: "o cálculo ou as pranchas da climatização não carregaram" };
+    if (!m) return { ok: false, motivo: "Abra o BIM para gerar as pranchas da climatização." };
+    var ent = entrada(m);
+    if (Array.isArray(o.ambientes)) { ent.ambientes = {}; arr(m.estado.ambientes).forEach(function (a) { ent.ambientes[a.id] = { climatizar: o.ambientes.indexOf(a.id) >= 0 }; }); }
+    if (o.estacao) ent.local = { estacao: o.estacao };
+    var R = null; try { R = CD.calcular(ent); } catch (e) { return { ok: false, motivo: "o cálculo falhou: " + (e && e.message ? e.message : e) }; }
+    var em = empresaObra(), r = null;
+    try {
+      r = P.gerar(R, { estado: m.estado, avaliarFam: m.avaliarFam }, { pavimentos: Array.isArray(o.pavimentos) && o.pavimentos.length ? o.pavimentos : niveis(), codigo: "CLI", empresa: em.d && em.d.nome ? em.d : "",
+        responsavel: em.d.responsavel || "", registro: em.d.crea || "", tituloProfissional: em.d.titulo || "", obra: em.obra.nome || "", proprietario: em.obra.clienteNome || "", contratante: em.obra.clienteNome || "", local: em.obra.local || "", logo: em.logo || null });
+    } catch (e2) { return { ok: false, motivo: "as pranchas falharam: " + (e2 && e2.message ? e2.message : e2) }; }
+    if (!r || !r.ok) return { ok: false, motivo: arr(r && r.avisos).join(" ") || "não gerou" };
+    BF._imagensExternas = BF._imagensExternas || {};
+    r.folhas.forEach(function (f) { BF._imagensExternas["climsvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
+    return { ok: true, r: r };
+  }
+  function pranchasNasAbas(o) {
+    o = o || {};
+    var g = gerarFolhas(o); if (!g.ok) return g;
+    var r = g.r, BF = global.BimFolhaUI, obra = obraAtual(), exist = arr(BF.registros()).filter(function (x) { return x && x.origem === "clim" && String(x.obraId || "") === obra; })[0] || null;
+    var reg = { nome: "Pranchas da climatização", origem: "clim", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obra,
+                folhas: r.folhas.map(function (f, i) { return { id: "clim-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "climsvg:" + f.id, n: i + 1, formato: f.formato }; }) };
+    if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
+    var salvo = BF.salvarRegistro(reg); if (!salvo) return { ok: false, motivo: "não consegui salvar as folhas" };
+    try { global.localStorage.setItem(CHAVE_PR + obra, JSON.stringify({ ambientes: o.ambientes || null, estacao: o.estacao || "", pavimentos: o.pavimentos || null })); } catch (eL) {}
+    return { ok: true, folhas: r.folhas.length, verificacao: r.verificacao || null, registro: salvo.id };
+  }
+  /* recarregada a página, refaz as imagens com a MESMA entrada da geração (sem mexer no registro das folhas) */
+  function refazerImagens() {
+    var o = null; try { o = JSON.parse(global.localStorage.getItem(CHAVE_PR + obraAtual()) || "null"); } catch (e) { o = null; }
+    var g = gerarFolhas(o || {}); return g.ok ? { ok: true, folhas: g.r.folhas.length } : g;
+  }
+
   /* ------------------------------------------------------------------ HTML */
   function css() {
     if (!doc || doc.getElementById("clim-calc-css")) return;
@@ -427,7 +470,7 @@
       E._raiz = raiz; ligar(raiz); desenhar(raiz);
       return true;
     },
-    calcular: calcular, aplicarSolucao: aplicarSolucao, aplicarCentral: aplicarCentral, desfazerAplicacao: desfazerAplicacao, memorial: memorial, pranchas: pranchas,
+    calcular: calcular, aplicarSolucao: aplicarSolucao, aplicarCentral: aplicarCentral, desfazerAplicacao: desfazerAplicacao, memorial: memorial, pranchas: pranchas, pranchasNasAbas: pranchasNasAbas, refazerImagens: refazerImagens,
     entrada: function () { var m = modelo(); if (m) garantirPadroes(); return m ? entrada(m) : null; },
     problemas: problemas, htmlSimples: htmlSimples, opsDe: opsDe
   };

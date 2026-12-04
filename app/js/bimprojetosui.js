@@ -46,6 +46,21 @@
  * Quando essa modelagem não está em projeto nenhum, ela vira ANTES o projeto
  * "Modelagem anterior — <obra> — <data hora>" (`guardarAnterior`), pelo mesmo
  * caminho do Salvar; se a cópia falha, nada é substituído.
+ *
+ * A CASA DE REFERÊNCIA NA PRIMEIRA VEZ (04/12/2026, pedido do Rogério). A ÚNICA
+ * exceção ao "nada abre sozinho": quem entra no BIM pela primeira vez SEM
+ * NENHUM projeto (teste, demonstração ou conta nova) cai direto na casa de
+ * referência (bim/exemplos/projeto-vitrine.json, obra de EXEMPLO própria
+ * "exemplo-vitrine"), de frente para a fachada, com a faixa "Projeto de
+ * referência" e o botão "Começar o meu projeto". A regra é pura
+ * (`regraCasaReferencia`, testada em tools/test-casa-referencia-abrir.js) e
+ * NÃO abre se houver: projeto aberto, modelo na tela, obra escolhida no alto,
+ * projeto BIM no índice, modelagem guardada em qualquer obra (bim_edicoes com
+ * ops), modelo IFC guardado — nem se já abriu uma vez para este usuário neste
+ * aparelho (orcapro:bim:casa-ref:aberta:<usuário>, marcado ANTES de abrir:
+ * uma falha não vira laço). Navegador sem tela (as e2e) não abre, a não ser
+ * forçado (localStorage orcapro:bim:casa-ref:forcar = "1"): 300+ roteiros
+ * entram no BIM num perfil novo e esperam a tela inicial.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -369,7 +384,7 @@
       this._G = g;
       var self = this, b = B(), vazia = true;
       try { vazia = !((b && b.modelos) || []).length && !((b && b.editarOps) ? b.editarOps() : []).length; } catch (e) {}
-      if (!this._proj && vazia) this.mostrarInicio(); else this.esconderInicio();
+      if (!this._proj && vazia) { this.mostrarInicio(); this._talvezCasaReferencia(); } else this.esconderInicio();
       this.pintarTitulo();
       if (!this._unloadLigado && global.addEventListener) {
         this._unloadLigado = true;
@@ -527,7 +542,7 @@
       o = o || {};
       if (!g || !global.OpFormato || !global.BimBcf || !g._opbimMontar) { toast("O formato .opbim não carregou: não consigo abrir o exemplo.", "erro"); return Promise.resolve(false); }
       if (this._exemploAbrindo) return this._exemploAbrindo;
-      toast("Abrindo o projeto exemplo…", "ok", 4000);
+      toast(o.referencia ? "Abrindo o projeto de referência: uma casa de dois pavimentos com todas as disciplinas…" : "Abrindo o projeto exemplo…", "ok", 4000);
       var arquivo = String(o.arquivo || "bim/exemplos/projeto-exemplo-completo.json");
       this._exemploAbrindo = global.fetch(arquivo, { cache: "no-cache" }).then(function (r) {
         if (!r.ok) throw new Error("o arquivo do exemplo não veio (HTTP " + r.status + ")");
@@ -536,24 +551,35 @@
         if (!ex || ex.formato !== "orcapro-projeto-exemplo" || !Array.isArray(ex.ops)) throw new Error("arquivo do exemplo inválido");
         var ob = self._obraExemplo(ex.obra || {});
         if (!ob) throw new Error("não consegui criar a obra de exemplo");
-        var niveis = self._niveisExemplo(ob.id), m = g._opbimMontar({ obraId: ob.id, ops: ex.ops, niveis: niveis, d2: null });
+        /* a casa de referência (bim/exemplos/projeto-vitrine.json) traz os PRÓPRIOS níveis (Térreo e 1º pavimento); o exemplo térreo, nenhum: Universal */
+        var niveis = self._niveisExemplo(ob.id, ex.niveis), m = g._opbimMontar({ obraId: ob.id, ops: ex.ops, niveis: niveis, d2: null });
         m.proj.nome = String(ex.nome || "Projeto exemplo");
         m.proj.extras = m.proj.extras || {};
-        m.proj.extras["projeto-bim.json"] = { formato: 1, id: "projeto-exemplo-completo", nome: m.proj.nome, obraId: ob.id, obraNome: ob.nome, criadoEm: "", salvoEm: "" };
+        m.proj.extras["projeto-bim.json"] = { formato: 1, id: String(ex.id || "projeto-exemplo-completo"), nome: m.proj.nome, obraId: ob.id, obraNome: ob.nome, criadoEm: "", salvoEm: "" };
         var bytes = global.OpFormato.projetoParaZip(m.proj, g._opMeta(), global.BimBcf.zipEscrever);
+        /* as PRANCHAS PRONTAS da casa (bim/exemplos/projeto-vitrine-pranchas.json.gz, tools/gerar-casa-referencia-pranchas.js): baixam junto com a abertura */
+        var prontasP = ex.abrir && ex.abrir.pranchasProntas ? self._lerPranchasProntas(String(ex.abrir.pranchasProntas)) : Promise.resolve(null);
         return self.abrirBytes(bytes, { obraId: ob.id, obraNome: ob.nome, nome: m.proj.nome }).then(function (ok) {
-          if (!ok) return false;
-          var r = self._depoisDoExemplo(ob.id);
+          return prontasP.then(function (pk) { return { ok: ok, pk: pk }; });
+        }).then(function (par) {
+          if (!par.ok) return false;
+          var t0 = Date.now(), r = self._depoisDoExemplo(ob.id, ex, par.pk);
+          r.ms = Date.now() - t0;
+          try { global.BimProjetosUI._exemploRel = r; } catch (eRel) {}
           /* o que o exemplo gera ao abrir (as vistas de corte e as pranchas ligadas) é parte do exemplo como ele abre: a marca
              de "sem alteração" passa a ser esta — senão abrir o exemplo de novo (ou o "Mostrar ao cliente") perguntava "Salvar
              as alterações?" de algo que o usuário não fez (e2e, 25/10/2026) */
-          try { if (self._proj && String(self._proj.obraId) === String(ob.id)) { self._proj.base = self.assinaturaAtual(); self._proj.salvo = self.fotoObra(ob.id); if (self.pintarTitulo) self.pintarTitulo(); } } catch (eB) {}
-          toast("Projeto exemplo aberto na obra “" + ob.nome + "”: " + (r.folhas ? r.folhas + " pranchas de arquitetura, " : "") + (r.hidro ? r.hidro + " pranchas do hidrossanitário, " : "") + (r.ele ? r.ele + " pranchas da elétrica, " : "") +
-            (r.ligadas ? r.ligadas + " folhas ligadas ao 3D (Prancha Viva), " : "") + (r.cena ? "a cena de apresentação, " : "") +
+          self._exemploLimpo(ob.id);
+          if (!o.silencioso) toast((o.referencia ? "Projeto de referência" : "Projeto exemplo") + " aberto na obra “" + ob.nome + "”: " + (r.folhas ? r.folhas + " pranchas de arquitetura, " : "") + (r.hidro ? r.hidro + " pranchas do hidrossanitário, " : "") + (r.ele ? r.ele + " pranchas da elétrica, " : "") +
+            (r.clim ? r.clim + " pranchas da climatização, " : "") + (r.ligadas ? r.ligadas + " folhas ligadas ao 3D, " : "") + (r.cena ? "a cena de apresentação, " : "") +
             "o orçamento pelo modelo e os auditores de cada disciplina prontos. Nada disso entra nas suas obras.", "ok", 9000);
           /* gerar as pranchas abre a 1ª folha numa aba: o exemplo abre no 3D, de frente para a casa (a folha fica na barra) */
           try { if (global.BimShell && global.BimShell.abrirDoc) global.BimShell.abrirDoc("3d"); } catch (e3) {}
-          try { if (global.BIM && global.BIM.aplicarVista) global.BIM.aplicarVista({ camera: { pos: [24, 13, 36], alvo: [6, 1, 14], up: [0, 1, 0], fov: 45 } }, {}); } catch (eV) {}
+          try { if (global.BIM && global.BIM.aplicarVista) global.BIM.aplicarVista({ camera: self._cameraEntrada(ex.abrir && ex.abrir.camera) }, {}); } catch (eV) {}
+          /* vista de apresentação (regra RA, 04/12/2026): a casa abre sem grade e no fundo branco — só nesta sessão (BIM.fundoSessao não
+             grava a preferência da pessoa, a de todos os projetos dela); volta sozinha quando a casa deixa de ser o projeto (pintarTitulo) */
+          if (ex.abrir && ex.abrir.vista) { try { if (global.BIM && global.BIM.fundoSessao && global.BIM.fundoSessao(ex.abrir.vista)) self._fundoRef = String(ob.id); } catch (eFs) {} }
+          if (o.referencia) self._faixaReferencia(true);
           if (o.cliente && global.BimShell) {
             /* ⚠ SEM o módulo Prancha Viva liberado (regra de 24/10/2026: a vitalícia e o plano NativBIM em dia recebem; o teste do módulo também) o
                exemplo NÃO gera folha ligada ao 3D — antes o "Mostrar ao cliente" abria, calado, numa folha sem ligação com o modelo. Agora diz o
@@ -582,6 +608,173 @@
         return false;
       });
       return this._exemploAbrindo;
+    },
+    /* ============================================ CASA DE REFERÊNCIA (04/12/2026) — ver o cabeçalho */
+    CASA_REF: "bim/exemplos/projeto-vitrine.json",
+    CASA_REF_OBRA: "exemplo-vitrine",
+    CHAVE_CASA_REF: "orcapro:bim:casa-ref:aberta:",
+    CHAVE_CASA_REF_FORCAR: "orcapro:bim:casa-ref:forcar",
+    abrirReferencia: function (o) {
+      o = o || {};
+      return this.abrirExemplo({ arquivo: this.CASA_REF, referencia: true, cliente: !!o.cliente });
+    },
+    /* a REGRA (pura): s = { projetoAberto, carregando, cenaCheia, obraNoAlto, projetos, edicoes, modelos, jaAbriu, automatizado, forcado } → { abrir, motivo } */
+    regraCasaReferencia: function (s) {
+      s = s || {};
+      if (s.automatizado && !s.forcado) return { abrir: false, motivo: "navegador sem tela (automação)" };
+      if (s.jaAbriu) return { abrir: false, motivo: "já abriu uma vez para este usuário" };
+      if (s.projetoAberto) return { abrir: false, motivo: "há um projeto aberto" };
+      if (s.carregando) return { abrir: false, motivo: "há um projeto sendo aberto" };
+      if (s.cenaCheia) return { abrir: false, motivo: "há modelo na tela" };
+      if (s.obraNoAlto) return { abrir: false, motivo: "há uma obra escolhida no alto" };
+      if ((+s.projetos || 0) > 0) return { abrir: false, motivo: "há projeto BIM neste aparelho" };
+      if ((+s.edicoes || 0) > 0) return { abrir: false, motivo: "há modelagem guardada numa obra" };
+      if ((+s.modelos || 0) > 0) return { abrir: false, motivo: "há modelo IFC guardado numa obra" };
+      return { abrir: true, motivo: "primeira vez, sem projeto nenhum" };
+    },
+    _usuarioCasaRef: function () {
+      var u = null; try { u = global.Auth && global.Auth.usuario ? global.Auth.usuario() : null; } catch (e) { u = null; }
+      return String((u && (u.email || u.id || u.login)) || emp() || "anonimo").toLowerCase();
+    },
+    _estadoCasaRef: function (ix) {
+      var g = G(), b = B(), e = emp(), s = { projetoAberto: !!this._proj, carregando: !!(this._abrindo || this._exemploAbrindo || (g && g._bimCenaMuda)), cenaCheia: false, obraNoAlto: !!(g && g._bimSel), projetos: 0, edicoes: 0, modelos: 0, jaAbriu: false, automatizado: false, forcado: false };
+      try { s.cenaCheia = !!(((b && b.modelos) || []).length || ((b && b.editarOps) ? b.editarOps() : []).length); } catch (e0) {}
+      try { s.projetos = (P().indiceNormal(ix || this._ix || null).projetos || []).length; } catch (e1) {}
+      try { s.edicoes = (global.Store.listar(e, "bim_edicoes") || []).filter(function (r) { return r && Array.isArray(r.ops) && r.ops.length; }).length; } catch (e2) {}
+      try { s.modelos = (global.Store.listar(e, "bim_modelos") || []).length; } catch (e3) {}
+      try { s.jaAbriu = !!global.localStorage.getItem(this.CHAVE_CASA_REF + this._usuarioCasaRef()); } catch (e4) {}
+      try { var nv = global.navigator || {}; s.automatizado = !!nv.webdriver || /HeadlessChrome/.test(String(nv.userAgent || "")); } catch (e5) {}
+      try { s.forcado = global.localStorage.getItem(this.CHAVE_CASA_REF_FORCAR) === "1"; } catch (e6) {}
+      return s;
+    },
+    /* na montagem do BIM, com a tela inicial na frente: lê o índice (assíncrono), aplica a regra e, se for a primeira vez, MARCA e abre */
+    _talvezCasaReferencia: function () {
+      var self = this;
+      if (this._casaRefVisto) return Promise.resolve(false);
+      this._casaRefVisto = true;   /* uma tentativa por carga da página */
+      return this._lerIndice().then(function (ix) {
+        var s = self._estadoCasaRef(ix), r = self.regraCasaReferencia(s);
+        self._casaRefDecisao = { estado: s, regra: r };
+        if (!r.abrir || !self.inicioVisivel()) return false;   /* a pessoa já escolheu outra coisa enquanto o índice era lido */
+        /* ⚠ revisão do Codex (04/12/2026): o estado e a regra são AVALIADOS DE NOVO aqui, no mesmo tique e logo antes de marcar e abrir, com o
+           índice ATUAL (self._ix: um projeto gravado/aberto durante a leitura entra nele) e o "sendo aberto" (_abrindo, _exemploAbrindo, troca de
+           cena) — se algo mudou, não abre nem marca: nunca por cima do que a pessoa abriu */
+        var s2 = self._estadoCasaRef(self._ix || ix), r2 = self.regraCasaReferencia(s2);
+        if (!r2.abrir) { self._casaRefDecisao = { estado: s2, regra: r2, mudouNaLeitura: true }; return false; }
+        try { global.localStorage.setItem(self.CHAVE_CASA_REF + self._usuarioCasaRef(), new Date().toISOString()); } catch (eM) {}
+        try { if (global.Auditoria && global.Auditoria.registrar) global.Auditoria.registrar("bim", "casa-referencia-auto", { motivo: r.motivo }); } catch (eA) {}
+        return self.abrirReferencia({});
+      }, function () { return false; });
+    },
+    /* a câmera de entrada: a do arquivo (a casa: de frente, um pouco da esquerda); tela em pé (celular) recua a câmera ao longo da
+       visada e abre o campo de visão, para a casa caber na largura como numa tela 16:9. Sem câmera no arquivo: a do exemplo térreo. */
+    _cameraEntrada: function (cam) {
+      if (!cam || !Array.isArray(cam.pos) || !Array.isArray(cam.alvo)) return { pos: [24, 13, 36], alvo: [6, 1, 14], up: [0, 1, 0], fov: 45 };
+      var c = { pos: cam.pos.slice(), alvo: cam.alvo.slice(), up: [0, 1, 0], fov: +cam.fov || 45 }, asp = 16 / 9;
+      try { var cv = document.getElementById("bim-canvas"), w = cv && cv.clientWidth || global.innerWidth, h = cv && cv.clientHeight || global.innerHeight; if (w > 0 && h > 0) asp = w / h; } catch (e) {}
+      if (asp < 1.3) {
+        var fovN = Math.min(60, c.fov * 1.6), quer = Math.tan(c.fov * Math.PI / 360) * (16 / 9), tem = Math.tan(fovN * Math.PI / 360) * asp, k = Math.max(1, quer / tem);
+        c.fov = Math.round(fovN * 10) / 10;
+        c.pos = [0, 1, 2].map(function (i) { return Math.round((c.alvo[i] + (cam.pos[i] - c.alvo[i]) * (i === 1 ? 1 : k)) * 100) / 100; });
+      }
+      return c;
+    },
+    /* a faixa "Projeto de referência" EMBAIXO, no meio do palco (em cima ela tampava a barra da folha e, no celular, os botões Órbita/Voo), com "Começar o meu projeto" (Novo projeto). Sai sozinha quando o projeto aberto deixa de ser a casa. */
+    _faixaReferencia: function (on) {
+      var host = this._host(), self = this, el = this._faixaRef;
+      if (!on || !host) { if (el && el.parentNode) el.parentNode.removeChild(el); this._faixaRef = null; return false; }
+      this._css();
+      if (!el || !host.contains(el)) {
+        el = document.createElement("div");
+        el.className = "bp-ref-faixa";
+        el.setAttribute("data-bp-ref-faixa", "1");
+        el.setAttribute("role", "region");
+        el.setAttribute("aria-label", "Projeto de referência");
+        host.appendChild(el);
+        this._faixaRef = el;
+        el.addEventListener("click", function (e) {
+          var bt = e.target && e.target.closest ? e.target.closest("[data-bp-ref]") : null;
+          if (!bt) return;
+          var a = bt.getAttribute("data-bp-ref");
+          if (a === "comecar") self.novo();
+          else if (a === "fechar") self._faixaReferencia(false);
+        });
+      }
+      el.innerHTML = '<span class="bp-ref-tag">' + ico("obra", 15) + "Projeto de referência</span>" +
+        '<span class="bp-ref-tx">Casa de dois pavimentos feita no NativBIM, com as pranchas de todas as disciplinas na barra de folhas. Navegue à vontade: nada daqui entra nas suas obras.</span>' +
+        '<button type="button" class="bp-mini bp-mini-pri bp-ref-bt" data-bp-ref="comecar">Começar o meu projeto</button>' +
+        '<button type="button" class="bp-ref-x" data-bp-ref="fechar" aria-label="Fechar o aviso" title="Fechar o aviso">×</button>';
+      return true;
+    },
+    /* o que o exemplo gera ao abrir é o exemplo como ele abre: a marca de "sem alteração" passa a ser esta */
+    _exemploLimpo: function (obraId) {
+      try { if (this._proj && String(this._proj.obraId) === String(obraId)) { this._proj.base = this.assinaturaAtual(); this._proj.salvo = this.fotoObra(obraId); if (this.pintarTitulo) this.pintarTitulo(); } } catch (eB) {}
+    },
+    /* ---------------- PRANCHAS PRONTAS da casa de referência (o porquê: tools/lib-casa-referencia-pranchas.js — gerar na abertura levava 91 s e 1 GB)
+       O pacote é um .json.gz; o navegador descomprime com DecompressionStream. Se o servidor já mandou descomprimido, lê direto. */
+    CASA_REF_PRANCHAS: "bim/exemplos/projeto-vitrine-pranchas.json.gz",
+    _lerPranchasProntas: function (url) {
+      if (!global.fetch) return Promise.resolve(null);
+      return global.fetch(url, { cache: "no-cache" }).then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.arrayBuffer();
+      }).then(function (buf) {
+        var u8 = new Uint8Array(buf);
+        if (u8.length > 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
+          if (typeof DecompressionStream === "undefined") throw new Error("este navegador não descomprime .gz");
+          return new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+        }
+        return JSON.parse(new TextDecoder("utf-8").decode(u8));
+      }).then(function (pk) { return pk && pk.formato === "orcapro-pranchas-prontas" && Array.isArray(pk.registros) ? pk : null; }, function () { return null; });
+    },
+    /* as imagens (SVG) viram endereços blob: na memória do navegador (o texto sai do pacote em seguida) */
+    _imagensProntas: function (pk) {
+      var BF = global.BimFolhaUI; if (!BF || !global.URL || !global.URL.createObjectURL) return 0;
+      var ext = BF._imagensExternas = BF._imagensExternas || {}, n = 0;
+      pk.registros.forEach(function (rg) {
+        (rg.folhas || []).forEach(function (f) {
+          if (!f.svg) return;
+          var k = "refsvg:" + f.numero;
+          try { if (/^blob:/.test(String(ext[k] || ""))) global.URL.revokeObjectURL(ext[k]); } catch (eR) {}
+          ext[k] = global.URL.createObjectURL(new Blob([f.svg], { type: "image/svg+xml" }));
+          f.svg = null; n++;
+        });
+      });
+      return n;
+    },
+    /* põe os registros das folhas-imagem na barra de folhas da obra de exemplo (um por disciplina, idempotente: abrir de novo substitui) */
+    _instalarPranchasProntas: function (obraId, pk, out) {
+      var BF = global.BimFolhaUI;
+      if (!BF || !BF.salvarRegistro || !BF.registros || !pk || pk.obra !== String(obraId).replace(/^.*::/, "")) return false;
+      if (!this._imagensProntas(pk)) return false;
+      var regs = BF.registros(), n = {};
+      pk.registros.forEach(function (rg) {
+        var fs0 = rg.folhas || []; if (!fs0.length) return;
+        var exist = regs.filter(function (x) { return x && x.origem === rg.origem && String(x.obraId || obraId) === String(obraId); })[0] || null;
+        var reg = { nome: rg.nome, origem: rg.origem, formato: fs0[0].formato, orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obraId, pronta: true,
+                    folhas: fs0.map(function (f, i) { return { id: rg.origem + "-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "refsvg:" + f.numero, n: i + 1, formato: f.formato }; }) };
+        if (exist && exist.id) { reg.id = exist.id; reg.criadoEm = exist.criadoEm; }
+        if (BF.salvarRegistro(reg)) n[rg.origem] = fs0.length;
+      });
+      var v = pk.verificacao || {};
+      out.folhas = n.arq || 0; out.hidro = n.hidro || 0; out.ele = n.ele || 0; out.clim = n.clim || 0; out.prontas = true;
+      out.sobreposicao = { arq: v.arq, hidro: v.hidro, ele: v.ele, clim: v.clim };
+      try { if (BF._repintarTodas) BF._repintarTodas(); if (BF._renomearAbas) BF._renomearAbas(); } catch (eP) {}
+      return !!(out.folhas || out.hidro || out.ele || out.clim);
+    },
+    /* recarregada a página com a casa aberta, as imagens não estão na memória: o refazedor "refsvg" (js/bimfolhaui.js) pede o pacote de novo */
+    _refazerProntas: function () {
+      var self = this;
+      if (!this._prontasVindo) {
+        this._prontasVindo = this._lerPranchasProntas(this.CASA_REF_PRANCHAS).then(function (pk) {
+          self._prontasVindo = null;
+          if (!pk || !self._imagensProntas(pk)) return false;
+          var BF = global.BimFolhaUI;
+          try { Object.keys(BF._telas || {}).forEach(function (id) { var t = BF._telas[id]; if (t) { t.refazerFalhou = null; t.refazendo = false; BF.pintar(id); } }); } catch (eT) {}
+          return true;
+        });
+      }
+      return { ok: false, motivo: "Carregando as pranchas prontas da casa de referência… a folha aparece em instantes." };
     },
     /* "Mostrar ao cliente" sem a Prancha Viva liberada: o que falta e o que o cliente vê no lugar (o visor 3D comum, que já está aberto) */
     _avisoSemPranchaViva: function (g) {
@@ -623,34 +816,70 @@
       } catch (e2) {}
       return { id: id, nome: String(atual.nome || d.nome || id) };
     },
-    /* os níveis do template Universal (Térreo e Cobertura, pé-direito 2,80), com a chave da obra de exemplo */
-    _niveisExemplo: function (obraId) {
+    /* os níveis do ARQUIVO do exemplo (a casa de referência: Térreo 0,00 e 1º pavimento 3,20 — as ops apontam para "<obra>::t" e "<obra>::s");
+       sem níveis no arquivo (o exemplo térreo), os do template Universal (Térreo e Cobertura, pé-direito 2,80). Sempre com a chave da obra de exemplo. */
+    _niveisExemplo: function (obraId, doArquivo) {
+      var lista = Array.isArray(doArquivo) ? doArquivo.filter(function (n) { return n && n.id != null && isFinite(+n.elevacao); }) : [];
+      if (lista.length) return lista.map(function (n) { return { id: obraId + "::" + n.id, nome: String(n.nome || n.id), elevacao: +n.elevacao, corte: n.corte != null ? +n.corte : null, peDireitoDeclarado: n.peDireitoDeclarado != null ? +n.peDireitoDeclarado : null }; });
       var T = global.BimTplInicio, pl = null;
       try { pl = T ? T.plano(T.primeiraDo("universal"), { pavimentos: 1, peDireito: 2.8, largura: 12, comprimento: 25 }) : null; } catch (e) { pl = null; }
       var ns = pl && pl.ok ? pl.niveis : [{ id: "nivel-1", nome: "Térreo", elevacao: 0, corte: 1.2 }, { id: "nivel-cob", nome: "Cobertura", elevacao: 2.8, corte: 1.2, peDireitoDeclarado: 2.8 }];
       return ns.map(function (n) { return { id: obraId + "::" + n.id, nome: n.nome, elevacao: n.elevacao, corte: n.corte != null ? n.corte : null, peDireitoDeclarado: n.peDireitoDeclarado != null ? n.peDireitoDeclarado : null }; });
     },
     /* depois de abrir: as pranchas de arquitetura (abas de folha / Prancha Viva) e a cena de apresentação — o que já existe na
-       obra de exemplo fica (gerar de novo substitui as folhas; a cena com o mesmo nome não duplica) */
-    _depoisDoExemplo: function (obraId) {
-      var out = { folhas: 0, cena: false };
+       obra de exemplo fica (gerar de novo substitui as folhas; a cena com o mesmo nome não duplica).
+       ex = o arquivo do exemplo. A CASA DE REFERÊNCIA (04/12/2026) traz `niveis` (os pavimentos das pranchas) e `abrir` (linhas dos cortes, ambientes
+       climatizados, plantas por disciplina que vão para folha ligada ao 3D, câmeras da cena); o exemplo térreo não traz nada disso e abre como sempre
+       (Térreo, cortes 7,00 / 7,55, cena Fachada + Sala e cozinha). */
+    _pavimentosExemplo: function (ex) {
+      var ns = ex && Array.isArray(ex.niveis) ? ex.niveis.filter(function (n) { return n && isFinite(+n.elevacao); }) : [];
+      return ns.length ? ns.map(function (n) { return { nome: String(n.nome || n.id), cota: +n.elevacao }; }) : [{ nome: "Térreo", cota: 0 }];
+    },
+    /* cortes do modelo A (linha em z = c.A, ao longo de x) e B (linha em x = c.B, ao longo de z), 1 m além da caixa da edificação; só na obra sem corte */
+    _cortesExemplo: function (c) {
+      var b2 = global.Bim2D, b = B(), pd = null;
+      if (!b2 || !b2.criarCorte || !b2.cortes || (b2.cortes() || []).length) return 0;
+      try { pd = b && b.pavimentos2d ? b.pavimentos2d() : null; } catch (e) { pd = null; }
+      var cx = pd ? (pd.caixaEdif || pd.caixa) : null, m = 1;
+      if (!cx || !cx.min || !cx.max) return 0;
+      b2.criarCorte(cx.min[0] - m, c.A, cx.max[0] + m, c.A, { silencioso: true, letra: "A" });
+      b2.criarCorte(c.B, cx.max[2] + m, c.B, cx.min[2] - m, { silencioso: true, letra: "B" });
+      return 2;
+    },
+    _depoisDoExemplo: function (obraId, ex, pk) {
+      var out = { folhas: 0, cena: false }, ab = ex && ex.abrir && typeof ex.abrir === "object" ? ex.abrir : null, pav = this._pavimentosExemplo(ex);
+      var tz = Date.now(); out.tempos = {}; function marca(k) { var t1 = Date.now(); out.tempos[k] = t1 - tz; tz = t1; }   /* quanto cada parte custa na abertura (BimProjetosUI._exemploRel.tempos) */
+      var cortesArq = ab && ab.cortes && isFinite(+ab.cortes.A) && isFinite(+ab.cortes.B) ? { A: +ab.cortes.A, B: +ab.cortes.B } : { A: 7.0, B: 7.55 };   /* térreo: AA pela escada de marinheiro e pelo alçapão, BB pela caixa d'água e pelo closet */
+      out.sobreposicao = { arq: null, hidro: null, ele: null, clim: null };
+      /* a casa de referência traz as folhas-imagem PRONTAS (arquitetura, hidro, elétrica, clima): nenhum motor roda na abertura */
+      var prontas = false;
+      try { prontas = !!(pk && this._instalarPranchasProntas(obraId, pk, out)); } catch (ePk) { out.prontasMotivo = String(ePk && ePk.message || ePk); }
+      marca("prontas");
+      /* o JOGO DE ARQUITETURA do arquivo (abrir.arq, com os cortes) vai para a memória da obra do exemplo: o botão "Gerar pranchas" e o refazer das imagens
+         usam o mesmo do pacote pronto — antes o botão refazia com o padrão da tela e os cortes no automático (7 folhas e 1 sobreposição, 04/12/2026) */
+      var cfgArq = ab && ab.arq && typeof ab.arq === "object" ? ab.arq : null;
+      try { var AUm = global.ArqPranchasUI; if (cfgArq && AUm && AUm._int && AUm._int.gravarMemoria) AUm._int.gravarMemoria(obraId, Object.assign({}, cfgArq, { cortes: cortesArq })); } catch (eMem) {}
       try {
         var AU = global.ArqPranchasUI;
-        if (AU && AU.gerar && AU._int && AU._int.ctxAtual) {
-          var ctx = AU._int.ctxAtual(); ctx.pavimentos = [{ nome: "Térreo", cota: 0 }];
-          ctx.cortes = { A: 7.0, B: 7.55 };   /* AA pela escada de marinheiro e pelo alçapão, BB pela caixa d'água e pelo closet: o que o projeto tem de mais para mostrar */
+        if (!prontas && AU && AU.gerar && AU._int && AU._int.ctxAtual) {
+          var ctx = AU._int.ctxAtual(); ctx.pavimentos = pav;
+          ctx.cortes = cortesArq;
           var cj = { situacao: true, existente: false, demolir: false, layout: true, cobertura: true, forro: true, cortes: true, fachadas: true, piso: true, quadros: true, humanizada: true };
-          var r = AU.gerar(ctx, { formato: "AUTO", escala: "auto", prefixo: "ARQ", revisao: "R00", conjuntos: cj, municipio: "", cotasInternas: true }, { pdf: false, dxf: false, abas: true });
-          if (r && r.ok) out.folhas = (r.folhas || []).length;
+          var r = AU.gerar(ctx, cfgArq || { formato: "AUTO", escala: "auto", prefixo: "ARQ", revisao: "R00", conjuntos: cj, municipio: "", cotasInternas: true }, { pdf: false, dxf: false, abas: true });
+          if (r && r.ok) {
+            out.folhas = (r.folhas || []).length;
+            var vA = r.verificacao; if (vA) out.sobreposicao.arq = (vA.total || 0) + (vA.blocosSobrepostos || 0) + (vA.blocosCortados || 0);
+            if (vA && out.sobreposicao.arq) out.arqVerif = (vA.porFolha || []).filter(function (f) { return (f.textoTexto || []).length || (f.textoLinha || []).length || (f.foraJanela || []).length || (f.blocos && f.blocos.total); }).map(function (f) { return { numero: f.numero, tt: (f.textoTexto || []).slice(0, 3), tl: (f.textoLinha || []).slice(0, 3), fj: (f.foraJanela || []).slice(0, 3), blocos: f.blocos || null }; });
+          }
         }
-      } catch (eA) {}
+      } catch (eA) { out.arqMotivo = String(eA && eA.message || eA); }
+      marca("arq");
       /* HIDROSSANITÁRIO e ELÉTRICA nas abas de folha (25/10/2026): as mesmas pranchas dos botões "Gerar pranchas" do hidro e "Pranchas elétricas", no
          padrão RA e com a conferência de sobreposição do motor delas (o total vai em `BimProjetosUI._exemploRel`). O hidro precisa do dimensionamento:
          roda o "Dimensionar" como na tela e tira a pintura de verificação do 3D (o exemplo abre limpo). */
-      out.sobreposicao = { hidro: null, ele: null };
       try {
         var HCu = global.HidCalcUI, HPu = global.HidPranchasUI;
-        if (HCu && HCu.dimensionar && HPu && HPu.gerar && HPu._int && HPu._int.ctxAtual) {
+        if (!prontas && HCu && HCu.dimensionar && HPu && HPu.gerar && HPu._int && HPu._int.ctxAtual) {
           /* ⚠ o "Dimensionar" grava a entrada do cálculo no aparelho (orcapro:hid:entrada, de TODAS as obras): o exemplo guarda o que havia e devolve —
              "nada disto entra nas suas obras" */
           var kHid = "orcapro:hid:entrada", lsHid = null, E0 = HCu.estado, antes = { uso: E0.uso, valores: JSON.parse(JSON.stringify(E0.valores || {})), alim: JSON.parse(JSON.stringify(E0.alim || {})) };
@@ -663,7 +892,7 @@
           } catch (eN) {}
           var Rh = HCu.dimensionar();
           if (Rh) {
-            var cxh = HPu._int.ctxAtual(); cxh.pavimentos = [{ nome: "Térreo", cota: 0 }];
+            var cxh = HPu._int.ctxAtual(); cxh.pavimentos = pav;
             var rh = HPu.gerar(cxh, HPu._int.lerMemoria(cxh.obraKey), { pdf: false, dxf: false, abas: true });
             if (rh && rh.ok) { out.hidro = (rh.folhas || []).length; out.sobreposicao.hidro = rh.verificacao ? (rh.verificacao.sobreposicoes || 0) + (rh.verificacao.rotuloTubo || 0) + (rh.verificacao.rotuloCota || 0) : null; }
             else out.hidroMotivo = (rh && rh.avisos ? rh.avisos.join(" ") : "não gerou");
@@ -675,25 +904,42 @@
           } catch (eR) {}
         }
       } catch (eH) { out.hidroMotivo = String(eH && eH.message || eH); }
+      marca("hidro");
       try {
         var ECu = global.EleCircuitosUI;
-        if (ECu && ECu.pranchasNasAbas) {
+        if (!prontas && ECu && ECu.pranchasNasAbas) {
           var re = ECu.pranchasNasAbas();
           if (re && re.ok) { out.ele = re.folhas; out.sobreposicao.ele = re.verificacao ? re.verificacao.sobreposicoes : null; }
           else out.eleMotivo = re && re.motivo || "não gerou";
         }
       } catch (eE) { out.eleMotivo = String(eE && eE.message || eE); }
+      marca("ele");
+      /* CLIMATIZAÇÃO nas abas de folha (casa de referência): os ambientes climatizados e a estação climática do arquivo — o cálculo é só para as folhas,
+         a entrada da tela de climatização do aparelho não muda (js/climcalcui.js pranchasNasAbas) */
+      try {
+        var CCu = global.ClimCalcUI;
+        if (!prontas && ab && ab.clima && CCu && CCu.pranchasNasAbas) {
+          var rc = CCu.pranchasNasAbas({ ambientes: Array.isArray(ab.clima.ambientes) ? ab.clima.ambientes : null, estacao: String(ab.clima.estacao || ""), pavimentos: pav });
+          if (rc && rc.ok) { out.clim = rc.folhas; out.sobreposicao.clim = rc.verificacao ? rc.verificacao.sobreposicoes : null; }
+          else out.climMotivo = rc && rc.motivo || "não gerou";
+        }
+      } catch (eCl) { out.climMotivo = String(eCl && eCl.message || eCl); }
+      /* os CORTES DO MODELO nas mesmas linhas dos cortes das pranchas de arquitetura (AA em z, BB em x), de lado a lado da edificação — só se a obra
+         de exemplo ainda não tem corte (o que o usuário moveu fica). Sem isto a Prancha Viva punha os dois pelo meio da caixa. */
+      marca("clim");
+      if (ab && ab.cortes) { try { out.cortesModelo = this._cortesExemplo(cortesArq); } catch (eCt) {} }
       try { global.BimProjetosUI._exemploRel = out; } catch (eRel) {}
       try {
         var C = global.BimCena, A = global.BimCenaArm;
         if (C && A && A.salvar) {
           var ja = (A.listar ? A.listar(obraId) : []).filter(function (x) { return x && x.nome === "Apresentação ao cliente"; })[0];
           if (!ja) {
-            var est = C.padrao(), r1;
-            est.nome = "Apresentação ao cliente"; est.ambiente.hora = "16:30";
-            r1 = C.adicionarCamera(est, { nome: "Fachada", camera: { pos: [16, 3.2, 34], alvo: [6, 1.8, 18], fov: 50 } }); est = r1.estado;
-            r1 = C.adicionarCamera(est, { nome: "Sala e cozinha", camera: { pos: [2.3, 1.6, 18.4], alvo: [8.6, 1.1, 14.6], fov: 60 } }); est = r1.estado;
+            var est = C.padrao(), r1, cams = ab && ab.cena && Array.isArray(ab.cena.cameras) && ab.cena.cameras.length ? ab.cena.cameras :
+              [{ nome: "Fachada", camera: { pos: [16, 3.2, 34], alvo: [6, 1.8, 18], fov: 50 } }, { nome: "Sala e cozinha", camera: { pos: [2.3, 1.6, 18.4], alvo: [8.6, 1.1, 14.6], fov: 60 } }];
+            est.nome = "Apresentação ao cliente"; est.ambiente.hora = String(ab && ab.cena && ab.cena.hora || "16:30");
+            cams.forEach(function (cm) { if (!cm || !cm.camera) return; r1 = C.adicionarCamera(est, { nome: String(cm.nome || "Câmera"), camera: cm.camera }); if (r1 && r1.estado) est = r1.estado; });
             est.camAtiva = est.cameras.length ? est.cameras[0].id : "";
+            out.cameras = est.cameras.length;
             var rs = A.salvar(obraId, { nome: "Apresentação ao cliente", estado: est, padrao: false });
             out.cena = !!(rs && rs.ok);
           } else out.cena = true;
@@ -702,14 +948,41 @@
       /* as pranchas LIGADAS ao modelo (plantas, cortes e elevações com a matriz folha → 3D): é o que a Prancha Viva mostra ao
          cliente — as de arquitetura acima vão em imagem e apareciam "sem ligação com o modelo" (revisor, 25/10/2026). Só com o
          módulo liberado: sem ele o gerador abriria a oferta por cima do exemplo */
+      marca("cena");
+      /* as folhas LIGADAS ao 3D desenham cada vista do modelo (≈ 10 s na casa): na casa de referência saem DEPOIS que ela aparece na tela
+         (a pessoa já vê a fachada e navega); no exemplo térreo, na hora, como sempre */
+      var self = this;
+      if (ab) {
+        out.ligadasAdiadas = true;
+        global.setTimeout(function () {
+          if (!(self._proj && String(self._proj.obraId) === String(obraId))) return;
+          var t1 = Date.now(), rl = self._folhasLigadasExemplo(obraId, ex, ab);
+          var rel = self._exemploRel || out; rel.ligadas = rl.ligadas || 0; rel.ligadasFora = rl.fora; rel.tempos = rel.tempos || {}; rel.tempos.ligadas = Date.now() - t1; rel.ligadasProntas = true;
+          self._exemploLimpo(obraId);
+          if (rl.ligadas) toast("Folhas ligadas ao 3D prontas na barra de folhas: " + rl.ligadas + " (plantas, cortes, elevações e as plantas de estrutura, hidro, elétrica e climatização de cada pavimento).", "ok", 7000);
+        }, 1200);
+      } else { var rl0 = this._folhasLigadasExemplo(obraId, ex, ab); if (rl0.ligadas) { out.ligadas = rl0.ligadas; out.ligadasFora = rl0.fora; } }
+      marca("ligadas");
+      return out;
+    },
+    /* as pranchas LIGADAS ao modelo (plantas, cortes e elevações com a matriz folha → 3D) */
+    _folhasLigadasExemplo: function (obraId, ex, ab) {
+      var res = { ligadas: 0, fora: [] };
       try {
         var PVU = global.PranchaVivaUI, MP = global.PranchaVivaModulo, gd = MP && MP.guarda ? MP.guarda("gerar") : null;
-        if (PVU && PVU.gerarDoModelo && global.BimFolhaUI && gd && gd.ok) {
-          var rv = PVU.gerarDoModelo();
-          if (rv && rv.ok) out.ligadas = (rv.criadas || 0) + (rv.atualizadas || 0);
+        /* casa de referência: as plantas por disciplina de cada nível (js/bimvistasdisc.js — estrutural, hidro, elétrica, climatização) também vão para folha */
+        var VD = global.BimVistasDisc, incl = [];
+        if (ab && Array.isArray(ab.disciplinas) && VD && VD.idAuto) {
+          var nvs = this._niveisExemplo(obraId, ex.niveis);
+          ab.disciplinas.forEach(function (k) { if (VD.kit && VD.kit(k)) nvs.forEach(function (n) { incl.push(VD.idAuto(k, n.id)); }); });
         }
-      } catch (eV) {}
-      return out;
+        var FU = global.BimFolhaUI, rv = null;
+        if (PVU && PVU.gerarDoModelo && FU && gd && gd.ok) rv = PVU.gerarDoModelo({ incluirAuto: incl });
+        /* sem a Prancha Viva liberada, quem tem o modelador ainda recebe as folhas ligadas (só a casa de referência: o exemplo térreo segue como era) */
+        else if (ab && FU && FU.gerar && FU.ativo && FU.ativo()) rv = FU.gerar({ abrir: false, formato: "auto", incluirAuto: incl });
+        if (rv && rv.ok) { res.ligadas = (rv.criadas || 0) + (rv.atualizadas || 0); res.fora = (rv.puladas || []).map(function (p) { return p.nome + " (" + p.motivo + ")"; }); }
+      } catch (eV) { res.motivo = String(eV && eV.message || eV); }
+      return res;
     },
     /* ÁREA DE TESTE (14/10/2026): o BIM sem obra e sem projeto — a área de trabalho "sem obra" que o editor já
        guarda à parte (Store "bim_edicoes", chave "geral"). Nada do que se modela aqui entra numa obra. Com um
@@ -1347,11 +1620,17 @@
       var comoProj = cenaCheia && !this._proj && g && g._bimSel;
       var h = '<div class="bp-cartao">' +
         '<div class="bp-cab"><div class="bp-marca">' + ico("obra", 28) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
-          '<p>Comece um projeto ou abra um que já existe. Nada abre sozinho: o modelo só entra na tela quando você escolher.</p></div>' +
+          '<p>Comece um projeto ou abra um que já existe. Fora a casa de referência na primeira visita, nada abre sozinho: o modelo só entra na tela quando você escolher.</p></div>' +
           (comoProj ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + esc(obraNome(g._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
           (cenaCheia ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +
           /* PRANCHA VIVA à vista na tela inicial (23/10/2026): a folha que abre o 3D no ponto tocado */
           (global.PranchaVivaUI && cenaCheia ? '<button type="button" class="bp-mini bp-mini-pri" data-bp="pviva" title="As pranchas do projeto aberto: toque num ponto e o 3D abre ali">' + ico("prancha", 14) + "Prancha Viva</button>" : "") + "</div>" +
+        /* CASA DE REFERÊNCIA (04/12/2026): o PRIMEIRO cartão — a casa de dois pavimentos com as pranchas de todas as disciplinas, numa obra de exemplo */
+        '<section class="bp-sec bp-ref" data-bp-referencia><h3>Projeto de referência</h3>' +
+          '<button type="button" class="bp-bt bp-ex bp-ref-card" data-bp="referencia" title="Abre a casa de referência numa obra de exemplo, separada das suas obras">' +
+            "<b>" + ico("obra", 16) + "Residência contemporânea — dois pavimentos</b>" +
+            "<span>Arquitetura completa, estrutura em concreto, hidrossanitário, elétrica, climatização e orçamento pelo modelo, com as pranchas de cada disciplina prontas e as folhas ligadas ao 3D. Abre numa obra de exemplo, separada das suas.</span></button>" +
+        "</section>" +
         '<div class="bp-acoes">' +
           '<button type="button" class="bp-bt bp-pri" data-bp="novo"><b>' + ico("obra", 16) + "Novo projeto</b><span>Nome do arquivo, obra, níveis, pé-direito e paredes</span></button>" +
           '<button type="button" class="bp-bt" data-bp="abrir-sistema"><b>' + ico("abrir", 16) + "Abrir projeto do sistema</b><span>Os projetos guardados neste aparelho</span></button>" +
@@ -1427,6 +1706,7 @@
         else if (a === "abrir-sistema") self.abrirDoSistema();
         else if (a === "abrir-computador") self.abrirDoComputador();
         else if (a === "teste") self.areaTeste();
+        else if (a === "referencia") self.abrirReferencia();
         else if (a === "exemplo") self.abrirExemplo();
         else if (a === "exemplo-cliente") self.abrirExemplo({ cliente: true });
         else if (a === "abrir-recente") self.abrirRecente(id);
@@ -1470,6 +1750,8 @@
       if (!nome) return;
       this._css();
       var self = this, tag = nome.querySelector(".bp-titulo"), sel = nome.querySelector("select.rv-obra"), p = this._proj;
+      if (this._faixaRef && !(p && String(p.obraId) === this.CASA_REF_OBRA)) this._faixaReferencia(false);
+      if (this._fundoRef && !(p && String(p.obraId) === this._fundoRef)) { this._fundoRef = null; try { if (global.BIM && global.BIM.fundoSessao) global.BIM.fundoSessao(null); } catch (eFs) {} }
       if (!tag) {
         tag = document.createElement("span");
         tag.className = "bp-titulo";
@@ -1519,7 +1801,7 @@
         ".bp-bt:hover{background:var(--rv-hover,#d8e6f2)}.bp-bt:focus-visible,.bp-mini:focus-visible,.bp-tbt:focus-visible{outline:2px solid var(--rv-foco,#1a6cb5);outline-offset:2px}" +
         ".bp-bt b{font-size:14px;display:flex;align-items:center;gap:8px}.bp-bt span{font-size:12px;color:var(--rv-tx-fraco,#6a6a6a)}" +
         ".bp-pri{border-color:var(--rv-foco,#1a6cb5);box-shadow:inset 0 0 0 1px var(--rv-foco,#1a6cb5)}" +
-        ".bp-colunas{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px}@media (max-width:820px){.bp-colunas{grid-template-columns:1fr}}" +
+        ".bp-colunas{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px}@media (max-width:820px){.bp-colunas{grid-template-columns:1fr}.bp-cab{flex-wrap:wrap}.bp-cab>div:nth-child(2){flex-basis:calc(100% - 50px)}}" +
         ".bp-sec{border:1px solid var(--rv-linha,#d4d4d4);border-radius:12px;padding:12px 14px;background:var(--rv-tela,#fff);min-width:0}" +
         ".bp-sec h3{margin:0 0 8px;font-size:14px}.bp-tab{width:100%;border-collapse:collapse}" +
         ".bp-tab td{padding:7px 4px;border-top:1px solid var(--rv-linha,#d4d4d4);vertical-align:top}.bp-tab tr:first-child td{border-top:0}" +
@@ -1546,7 +1828,16 @@
         ".bp-sujo{color:#f59e0b;font-size:11px}" +
         ".bp-tbt{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:4px;border:1px solid rgba(255,255,255,.22);" +
           "background:rgba(255,255,255,.08);color:inherit;font:inherit;font-size:12px;cursor:pointer}.bp-tbt:hover{background:rgba(255,255,255,.18)}" +
-        ".bp-tbt svg{width:13px;height:13px}";
+        ".bp-tbt svg{width:13px;height:13px}" +
+        ".bp-ref{margin-bottom:16px;border-color:var(--rv-foco,#1a6cb5)}.bp-ref-card{width:100%;box-sizing:border-box}" +
+        ".bp-ref-faixa{position:absolute;bottom:44px;left:50%;transform:translateX(-50%);z-index:25;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;" +
+          "padding:6px 6px 6px 12px;border-radius:12px;background:var(--rv-painel-bg,#f0f0f0);color:var(--rv-painel-tx,#1a1a1a);border:1px solid var(--rv-foco,#1a6cb5);" +
+          "box-shadow:0 6px 20px var(--rv-sombra,rgba(0,0,0,.18));font-size:12.5px;line-height:1.35}" +
+        ".bp-ref-tag{display:inline-flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap;color:var(--rv-foco,#1a6cb5)}" +
+        ".bp-ref-tx{min-width:0;max-width:520px;color:var(--rv-tx-fraco,#6a6a6a)}.bp-ref-bt{min-height:32px}" +
+        ".bp-ref-x{border:0;background:transparent;color:inherit;font:inherit;font-size:18px;line-height:1;cursor:pointer;min-width:32px;min-height:32px;border-radius:8px}" +
+        ".bp-ref-x:hover{background:var(--rv-hover,#d8e6f2)}.bp-ref-x:focus-visible{outline:2px solid var(--rv-foco,#1a6cb5);outline-offset:2px}" +
+        "@media (max-width:760px){.bp-ref-tx{display:none}.bp-ref-faixa{bottom:52px;padding:4px 4px 4px 10px;gap:6px}.bp-ref-tag{white-space:normal;font-size:12px;line-height:1.15;min-width:0}.bp-ref-bt{white-space:nowrap;flex-shrink:0}.bp-ref-x{flex-shrink:0}}";
       document.head.appendChild(s);
     }
   };

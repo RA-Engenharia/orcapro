@@ -1385,6 +1385,17 @@
       for (i = 0; i < planos.length; i++) { var o = planos[i]; if (o.vivo === false) continue; if (boxToca(box, o.box, 0.5)) return false; var sd = segsDoPlano(o); for (j = 0; j < sd.length; j++) if (segCaixa(sd[j][0], sd[j][1], [box[0] - 0.4, box[1] - 0.4, box[2] + 0.4, box[3] + 0.4])) return false; }
       return true;
     }
+    /* o lugar mais perto de pref (passo p) em area = [x0, y0, x1, y1] que passa em livreFn e não toca bloco de ambiente já posto */
+    function procuraFora(pref, w, h, area, self, p, livreFn) {
+      var best = null, bd = 1e18;
+      for (var yy = area[1] + h / 2; yy <= area[3] - h / 2 + 1e-9; yy += p) for (var xx = area[0] + w / 2; xx <= area[2] - w / 2 + 1e-9; xx += p) {
+        var d2 = (xx - pref[0]) * (xx - pref[0]) + (yy - pref[1]) * (yy - pref[1]); if (d2 >= bd) continue;
+        var bx = [xx - w / 2, yy - h / 2, xx + w / 2, yy + h / 2], ok = true;
+        for (var ib = 0; ib < blocosPlan.length && ok; ib++) if (blocosPlan[ib] !== self && blocosPlan[ib].box && boxToca(bx, blocosPlan[ib].box, 0.5)) ok = false;
+        if (ok && livreFn(bx)) { bd = d2; best = [xx, yy]; }
+      }
+      return best;
+    }
     function procuraNoAmb(pref, w, h, poly, self) {
       var best = null, bd = 1e18, i, j;
       for (var yy = pref[1] - 40; yy <= pref[1] + 40; yy += 1.0) for (var xx = pref[0] - 60; xx <= pref[0] + 60; xx += 1.0) {
@@ -1406,8 +1417,11 @@
       var hh = 1.45, wB = Math.max.apply(null, linhas.map(function (l1) { return A0.largTexto(l1, hh); })), hB = linhas.length * hh * 1.4, pref = P(x.cx, x.cz), cc = null, rr = [10, 20, 35, 60, 90, 130];
       var polyA = arr(x.pts).map(function (q) { return P(q[0], q[1]); }), bl = { linhas: linhas, hh: hh, wB: wB, hB: hB, pref: pref, poly: polyA, vivo: true };
       if (polyA.length >= 3) cc = procuraNoAmb(pref, wB, hB, polyA, bl);
-      for (var ir = 0; ir < rr.length && !cc; ir++) cc = D.procura([pref[0], pref[1]], wB, hB, janela(pref, rr[ir]), { passo: 0.5, folga: 0.3 });
-      cc = cc || procuraTexto(pref, wB, hB, 50) || pref;
+      /* ⚠ 04/12/2026 (casa de referência, ELE-01): o bloco que NÃO cabe no próprio ambiente (lavabo de 2,6 m² ao lado da escada) caía, pelo
+         D.procura, em cima do bloco de OUTRO ambiente — os blocos só viram texto no fim, então o D.livre não os via (7 pares na conferência).
+         Os lugares de fora do ambiente agora também descartam os blocos já postos */
+      for (var ir = 0; ir < rr.length && !cc; ir++) cc = procuraFora(pref, wB, hB, janela(pref, rr[ir]), bl, 0.5, function (bx) { return D.livre(bx, 0.3); });
+      cc = cc || procuraFora(pref, wB, hB, janela(pref, 50), bl, 0.5, semTexto) || pref;
       bl.cc = cc; bl.box = [cc[0] - wB / 2, cc[1] - hB / 2, cc[0] + wB / 2, cc[1] + hB / 2]; blocosPlan.push(bl);
     });
     resolveChamadas(rotLig);   /* as chamadas resolvem em conjunto com os blocos dos ambientes (que se movem dentro do ambiente se for preciso) */

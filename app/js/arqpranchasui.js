@@ -40,11 +40,23 @@
   function lerMemoria(obraKey, ls) {
     var L = ls || (global.localStorage || null), v = null;
     try { v = L ? JSON.parse(L.getItem(chave(obraKey)) || "null") : null; } catch (e) { v = null; }
-    return AQ().normalizarConfig(v || AQ().configPadrao());   /* obra sem memória começa no PADRÃO (com a capa ligada), não no normalizarConfig({}) */
+    var n = AQ().normalizarConfig(v || AQ().configPadrao()), ct = cortesOk(v && v.cortes);   /* obra sem memória começa no PADRÃO (com a capa ligada), não no normalizarConfig({}) */
+    if (ct) n.cortes = ct;
+    return n;
   }
+  /* OS CORTES DO PROJETO na memória da obra (04/12/2026, casa de referência): a linha do corte AA (z) e do BB (x) que quem projeta escolheu.
+     O normalizarConfig não a conhece; sem isto o botão "Gerar pranchas" refazia os cortes no automático e o jogo saía diferente do aberto.
+     Regravar a configuração (Gerar, Padrão) mantém os cortes que a obra já tinha. */
+  function cortesOk(c) { return c && typeof c === "object" && isFinite(+c.A) && isFinite(+c.B) && c.A !== null && c.B !== null && c.A !== "" && c.B !== "" ? { A: +c.A, B: +c.B } : null; }
   function gravarMemoria(obraKey, cfg, ls) {
     var L = ls || (global.localStorage || null);
-    try { if (L) L.setItem(chave(obraKey), JSON.stringify(AQ().normalizarConfig(cfg))); return true; } catch (e) { return false; }
+    try {
+      if (!L) return false;
+      var n = AQ().normalizarConfig(cfg), ct = cortesOk(cfg && cfg.cortes);
+      if (!ct) { try { var ant = JSON.parse(L.getItem(chave(obraKey)) || "null"); ct = cortesOk(ant && ant.cortes); } catch (eA) { ct = null; } }
+      if (ct) n.cortes = ct;
+      L.setItem(chave(obraKey), JSON.stringify(n)); return true;
+    } catch (e) { return false; }
   }
   /* o objeto de opções do ArqPranchas.gerar: a configuração + o CARIMBO (empresa, RT, obra) */
   function opcoesDe(ctx, cfg) {
@@ -58,7 +70,9 @@
     var f3 = (ctx && typeof ctx.foto3d === "function") ? ctx.foto3d : (global.BIM && global.BIM.fotoIso ? function (x) { return global.BIM.fotoIso(x); } : null);
     if (f3) o.foto3d = f3;
     if (ctx && ctx.extras && typeof ctx.extras === "object") Object.keys(ctx.extras).forEach(function (k) { if (o[k] == null) o[k] = ctx.extras[k]; });   /* R02: opções do projeto (cores da fachada, rampa, caixa d'água…) */
-    if (ctx && ctx.cortes) o.cortes = ctx.cortes;   /* a linha dos cortes AA (z) e BB (x) escolhida por quem projeta (o exemplo: pela escada e pela caixa d'água) */
+    /* a linha dos cortes AA (z) e BB (x) escolhida por quem projeta (o exemplo: pela escada e pela caixa d'água); sem ela no contexto, a guardada na memória da obra */
+    var ctM = (ctx && ctx.cortes) || cortesOk(cfg && cfg.cortes) || (ctx && ctx.obraKey ? lerMemoria(ctx.obraKey).cortes : null);
+    if (ctM) o.cortes = ctM;
     return o;
   }
   /* o registro das folhas no BIM (Store bim_pranchas): cada folha pronta entra como IMAGEM INTEIRA (a folha gerada fora, com carimbo) */
