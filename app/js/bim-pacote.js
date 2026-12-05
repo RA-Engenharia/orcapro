@@ -10815,6 +10815,11 @@ var famMats = {};
 var FAM_PBR = {
 'louça branca': { cor: 0xf3f3f0, rug: 0.25, met: 0, cc: 0.5, ccr: 0.15 }, 'branco': { cor: 0xf0f0ee, rug: 0.32, met: 0, cc: 0.4, ccr: 0.18 },
 'metal cromado': { cor: 0xe9ebef, rug: 0.06, met: 1 },
+'pintura automotiva branca': { cor: 0xeeeeec, rug: 0.3, met: 0.05, cc: 1, ccr: 0.05 }, 'pintura automotiva prata': { cor: 0xb9bdc2, rug: 0.32, met: 0.6, cc: 1, ccr: 0.05 },
+'pintura automotiva grafite': { cor: 0x4a4e54, rug: 0.32, met: 0.5, cc: 1, ccr: 0.05 }, 'pintura automotiva preta': { cor: 0x141518, rug: 0.3, met: 0.2, cc: 1, ccr: 0.04 },
+'pintura automotiva vermelha': { cor: 0x9e1b1b, rug: 0.32, met: 0.1, cc: 1, ccr: 0.05 }, 'pintura automotiva azul': { cor: 0x1f3f6e, rug: 0.32, met: 0.3, cc: 1, ccr: 0.05 },
+'pneu': { cor: 0x1b1c1e, rug: 0.85, met: 0 }, 'roda de liga': { cor: 0xb8bcc1, rug: 0.3, met: 0.9 }, 'farol': { cor: 0xdfe6ec, rug: 0.08, met: 0.3, cc: 1, ccr: 0.02 },
+'lanterna vermelha': { cor: 0xa0161a, rug: 0.15, met: 0, cc: 1, ccr: 0.03 }, 'plástico preto': { cor: 0x232427, rug: 0.6, met: 0 }, 'vidro automotivo': { cor: 0x1c242c, rug: 0.04, met: 0.3, op: 0.86, cc: 1, ccr: 0.02 }, 'placa branca': { cor: 0xf2f2ee, rug: 0.5, met: 0 },
 'pvc cinza tigre': { cor: 0x55606e, rug: 0.5, met: 0, cc: 0.15, ccr: 0.4 }, 'tampa preta tigre': { cor: 0x1f2124, rug: 0.62, met: 0 },
 'metal cromado acetinado': { cor: 0xf2f4f6, rug: 0.3, met: 0.85 },
 'vermelho': { cor: 0xb3201f, rug: 0.45, met: 0.1, cc: 0.3, ccr: 0.25 }, 'polietileno verde': { cor: 0x2f7d34, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 },

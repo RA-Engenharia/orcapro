@@ -320,6 +320,9 @@
       var m = /^servico:(.+)$/.exec(txt(s.medida));
       if (m) sobre[m[1].toLowerCase()] = s; else extras.push(s);
     });
+    /* AMBIENTAÇÃO (05/12/2026, Acervo E3: o carro da garagem, js/familiasveic.js): a peça não é item da obra e não vira linha
+       "sem código" na planilha do cliente. Com serviço posto na INSTÂNCIA (Propriedades › Orçamento), ela é orçada como as outras. */
+    if (q.ambientacao === true && !arr(servicosInst).length) return { linhas: [], resumo: resumir([], opcoes), peso: { ok: false, motivo: "ambientação: fora do orçamento", kg: null } };
     linhas.push(orcar({ id: "principal", codigo: q.codigo, unidade: q.unidade, quantidade: q.quantidade, descricao: q.descricao, rotulo: "Quantitativo da família" }, base, opcoes));
     linhas[0].codigoOrigem = q.codigoOrigem || "";
     if (q.param) linhas[0].param = q.param;

@@ -648,7 +648,8 @@
     var codTipo = txt(tipo.codigo).trim(), codFam = txt(q.codigo).trim();
     var qtd = { unidade: q.unidade || "un", quantidade: f(q.quantidade, 1), codigo: codTipo || codFam, codigoOrigem: codTipo ? "tipo" : (codFam ? "familia" : ""),
                 fonte: txt(tipo.fonte).trim() || txt(q.fonte), descricao: txt(q.descricao) || fam.nome };
-    if (q.porServicos === true) qtd.porServicos = true;   /* N23: a família orçada pelos serviços medidos (js/orcmodelo.js tira a linha principal sem código) */
+    if (q.porServicos === true) qtd.porServicos = true;
+    if (q.ambientacao === true) qtd.ambientacao = true;   /* ACERVO E3 (05/12/2026): peça de ambientação (o carro) — js/orcmodelo.js não a orça */   /* N23: a família orçada pelos serviços medidos (js/orcmodelo.js tira a linha principal sem código) */
     var servicos = arr(fam.servicos).map(function (s) {
       var ct = tipo.codigos ? txt(lerChave(tipo.codigos, s.id)).trim() : "", cf = txt(s.codigo).trim();
       return { id: s.id, descricao: txt(s.descricao) || s.id, unidade: s.unidade, quantidade: f(s.quantidade, 0), codigo: ct || cf, codigoOrigem: ct ? "tipo" : (cf ? "familia" : "") };
