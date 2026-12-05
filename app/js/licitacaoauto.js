@@ -431,6 +431,7 @@
         resumo.baixa_confianca.push({ numero: r.numero, codigo: r.cod, descricao: s(it.descricao), motivo: motivo, confianca: conf || 0 });
       };
 
+      var aprovados = [];
       plano.forEach(function (Lx) {
         var r = refs[Lx.item._n];
         var it = r.it, decl = r.decl;
@@ -456,7 +457,62 @@
             } else rejeicao = "o código " + r.cod + " do órgão não existe nas bases exigidas; a descrição lembra " + Lx.codigo + " (" + Math.round(conf * 100) + "%), mas o código do órgão não é trocado sem você";
           } else if (Lx.via === "descricao" || Lx.via === "descricao-exata") { aprov = true; porDesc = true; }
         }
-        if (aprov) {
+        if (aprov) { aprovados.push({ Lx: Lx, r: r, conf: conf, porDesc: porDesc }); return; }
+        naoAprovado(Lx, r, conf, rejeicao);
+      });
+
+      /* ⚠ AFERIÇÃO DA BASE (05/12/2026). Roteiro do defeito: edital de Sergipe com "ORSE 08/2026" e "Encargos Sociais: SINAPI
+         111,51%". O órgão recalculou as composições ORSE com os encargos da SINAPI, e o preço dele não é o da ORSE publicada (só 3
+         de 37 itens com o mesmo código batiam; os outros iam de -41% a +6%). O automático trocava tudo pela ORSE publicada e a
+         planilha "divergia do edital" sem motivo visível. Regra: entre os itens casados PELO CÓDIGO do órgão, se menos da metade
+         tem o preço da tabela (±0,5%), o órgão não usou a tabela como publicada, e o preço dele fica em toda a base, com aviso.
+         Com poucos itens (menos de 8) não dá para afirmar nada: a regra não se aplica (revisão 05/12: com 5, um órgão que corrigiu
+         3 itens à mão numa SINAPI correta perderia a base inteira e o aviso afirmaria uma coisa falsa). */
+      var MIN_AFERIR = 8, TOL_AFERIR = 0.005;
+      var aferirBase = {};
+      aprovados.forEach(function (d) {
+        if (d.porDesc || !d.r.cod || !(num(d.r.custoOrg) > 0.01)) return;
+        var f = d.Lx.fonte, a = aferirBase[f] || (aferirBase[f] = { n: 0, iguais: 0, desvios: [] });
+        var org = num(d.r.custoOrg), cb = num(d.Lx.custoUnitario);
+        a.n++;
+        if (Math.abs(cb - org) <= Math.max(0.01, TOL_AFERIR * org)) a.iguais++;
+        a.desvios.push((cb - org) / org);
+      });
+      var baseNaoBate = {};
+      Object.keys(aferirBase).forEach(function (f) {
+        var a = aferirBase[f];
+        if (a.n < MIN_AFERIR || a.iguais * 2 >= a.n) return;
+        var dv = a.desvios.slice().sort(function (x, y) { return x - y; }), med = dv[Math.floor(dv.length / 2)];
+        var ex0 = porCat[f] || {}, nome = L.fmtBase(ex0) || f;
+        baseNaoBate[f] = "o órgão não usou a " + nome + " como publicada: só " + a.iguais + " de " + a.n + " itens com o mesmo código têm o preço da tabela (a tabela fica "
+          + (med >= 0 ? "+" : "") + String(Math.round(med * 1000) / 10).replace(".", ",") + "% em relação ao órgão, na mediana; ele pode ter usado outros encargos ou insumos)";
+        resumo.avisos.push(nome + ": " + baseNaoBate[f] + "; mantidos os preços do órgão nos itens dessa base.");
+        resumo.bases_nao_conferem = resumo.bases_nao_conferem || [];
+        resumo.bases_nao_conferem.push({ base: nome, itens: a.n, iguais: a.iguais, desvio_mediano_pct: Math.round(med * 1000) / 10 });
+      });
+
+      aprovados.forEach(function (d) {
+        var Lx = d.Lx, r = d.r, conf = d.conf, porDesc = d.porDesc, it = r.it;
+        var simbolico = it.semPrecoReferencia === true || !(num(r.custoOrg) > 0.01);
+        /* ⚠ item sem preço do órgão (R$ 0,01 simbólico) não entra na aferição nem fica preso nela: o preço da base é o único que ele tem */
+        if (baseNaoBate[Lx.fonte] && !simbolico) { manter(r, baseNaoBate[Lx.fonte] + "; mantido o preço do órgão", conf, "base-difere"); return; }
+        /* ⚠ TETO: preço unitário acima do orçado pelo órgão pode desclassificar a proposta (o resto do app já acusa isso — ver
+           Licitacao "acima do preço do órgão"). A base mais cara que o órgão nunca entra; o preço do órgão fica. Item sem preço
+           do órgão (R$ 0,01 simbólico) não tem teto. */
+        /* compara em centavos, que é o que o texto mostra (12,374 × 12,368 não pode sair "12,37 acima de 12,37"). É o teto do CUSTO; o preço
+           final com BDI continua conferido pela Licitacao ("acima do preço do órgão"). */
+        if (!simbolico && Math.round(num(Lx.custoUnitario) * 100) > Math.round(num(r.custoOrg) * 100)) {
+          manter(r, "a " + (L.fmtBase(porCat[Lx.fonte]) || Lx.fonte) + " dá custo "+ num(Lx.custoUnitario).toFixed(2).replace(".", ",") + ", acima do custo do órgão (" + num(r.custoOrg).toFixed(2).replace(".", ",")
+            + "): custo unitário acima do orçado pelo órgão pode desclassificar; mantido o preço do órgão", conf, "acima-orgao");
+          return;
+        }
+        aplicarBase(Lx, r, conf, porDesc);
+      });
+      resumo.itens = refs.length;
+      return resumo;
+
+      function aplicarBase(Lx, r, conf, porDesc) {
+          var it = r.it;
           var ex = porCat[Lx.fonte] || {};
           var cb = num(Lx.custoUnitario);
           var codigoAplicado = null;
@@ -482,8 +538,10 @@
             resumo.por_descricao++;
             resumo.baixa_confianca.push({ numero: r.numero, codigo: s(Lx.codigo), descricao: s(it.descricao), motivo: md, confianca: conf });
           } else resumo.pela_base++;
-          return;
-        }
+      }
+
+      function naoAprovado(Lx, r, conf, rejeicao) {
+        var decl = r.decl;
         /* não deu: preço do órgão, e o porquê */
         var motivo;
         if (rejeicao) motivo = rejeicao;
@@ -494,9 +552,7 @@
         var tf = textoFaltam(decl);
         if (tf) motivo += "; " + tf;
         manter(r, motivo + "; mantido o preço do órgão", Lx.status === "pendente" ? 0 : conf, rejeicao ? "rejeitado" : (Lx.status === "casado" ? "baixa-confianca" : (Lx.status === "revisar" ? "incerto" : "sem-correspondencia")));
-      });
-      resumo.itens = refs.length;
-      return resumo;
+      }
     },
 
     /* ------------------------------------------------------------------

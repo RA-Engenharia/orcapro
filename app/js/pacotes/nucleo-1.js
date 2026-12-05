@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.514",
+versao: "1.2.515",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -78177,6 +78177,7 @@ if (!it.orgao) it.autoOrc.custoOrgao = r.custoOrg;
 resumo.preco_do_orgao_mantido++;
 resumo.baixa_confianca.push({ numero: r.numero, codigo: r.cod, descricao: s(it.descricao), motivo: motivo, confianca: conf || 0 });
 };
+var aprovados = [];
 plano.forEach(function (Lx) {
 var r = refs[Lx.item._n];
 var it = r.it, decl = r.decl;
@@ -78202,7 +78203,46 @@ else rejeicao = onde.length > 1 ? "o código " + r.cod + " existe em mais de uma
 } else rejeicao = "o código " + r.cod + " do órgão não existe nas bases exigidas; a descrição lembra " + Lx.codigo + " (" + Math.round(conf * 100) + "%), mas o código do órgão não é trocado sem você";
 } else if (Lx.via === "descricao" || Lx.via === "descricao-exata") { aprov = true; porDesc = true; }
 }
-if (aprov) {
+if (aprov) { aprovados.push({ Lx: Lx, r: r, conf: conf, porDesc: porDesc }); return; }
+naoAprovado(Lx, r, conf, rejeicao);
+});
+var MIN_AFERIR = 8, TOL_AFERIR = 0.005;
+var aferirBase = {};
+aprovados.forEach(function (d) {
+if (d.porDesc || !d.r.cod || !(num(d.r.custoOrg) > 0.01)) return;
+var f = d.Lx.fonte, a = aferirBase[f] || (aferirBase[f] = { n: 0, iguais: 0, desvios: [] });
+var org = num(d.r.custoOrg), cb = num(d.Lx.custoUnitario);
+a.n++;
+if (Math.abs(cb - org) <= Math.max(0.01, TOL_AFERIR * org)) a.iguais++;
+a.desvios.push((cb - org) / org);
+});
+var baseNaoBate = {};
+Object.keys(aferirBase).forEach(function (f) {
+var a = aferirBase[f];
+if (a.n < MIN_AFERIR || a.iguais * 2 >= a.n) return;
+var dv = a.desvios.slice().sort(function (x, y) { return x - y; }), med = dv[Math.floor(dv.length / 2)];
+var ex0 = porCat[f] || {}, nome = L.fmtBase(ex0) || f;
+baseNaoBate[f] = "o órgão não usou a " + nome + " como publicada: só " + a.iguais + " de " + a.n + " itens com o mesmo código têm o preço da tabela (a tabela fica "
++ (med >= 0 ? "+" : "") + String(Math.round(med * 1000) / 10).replace(".", ",") + "% em relação ao órgão, na mediana; ele pode ter usado outros encargos ou insumos)";
+resumo.avisos.push(nome + ": " + baseNaoBate[f] + "; mantidos os preços do órgão nos itens dessa base.");
+resumo.bases_nao_conferem = resumo.bases_nao_conferem || [];
+resumo.bases_nao_conferem.push({ base: nome, itens: a.n, iguais: a.iguais, desvio_mediano_pct: Math.round(med * 1000) / 10 });
+});
+aprovados.forEach(function (d) {
+var Lx = d.Lx, r = d.r, conf = d.conf, porDesc = d.porDesc, it = r.it;
+var simbolico = it.semPrecoReferencia === true || !(num(r.custoOrg) > 0.01);
+if (baseNaoBate[Lx.fonte] && !simbolico) { manter(r, baseNaoBate[Lx.fonte] + "; mantido o preço do órgão", conf, "base-difere"); return; }
+if (!simbolico && Math.round(num(Lx.custoUnitario) * 100) > Math.round(num(r.custoOrg) * 100)) {
+manter(r, "a " + (L.fmtBase(porCat[Lx.fonte]) || Lx.fonte) + " dá custo "+ num(Lx.custoUnitario).toFixed(2).replace(".", ",") + ", acima do custo do órgão (" + num(r.custoOrg).toFixed(2).replace(".", ",")
++ "): custo unitário acima do orçado pelo órgão pode desclassificar; mantido o preço do órgão", conf, "acima-orgao");
+return;
+}
+aplicarBase(Lx, r, conf, porDesc);
+});
+resumo.itens = refs.length;
+return resumo;
+function aplicarBase(Lx, r, conf, porDesc) {
+var it = r.it;
 var ex = porCat[Lx.fonte] || {};
 var cb = num(Lx.custoUnitario);
 var codigoAplicado = null;
@@ -78225,8 +78265,9 @@ var md = "casado por descrição (" + Math.round(conf * 100) + "%) com " + Lx.fo
 resumo.por_descricao++;
 resumo.baixa_confianca.push({ numero: r.numero, codigo: s(Lx.codigo), descricao: s(it.descricao), motivo: md, confianca: conf });
 } else resumo.pela_base++;
-return;
 }
+function naoAprovado(Lx, r, conf, rejeicao) {
+var decl = r.decl;
 var motivo;
 if (rejeicao) motivo = rejeicao;
 else if (Lx.status === "casado" && !ok(Lx.fonte)) motivo = "casou na base " + Lx.fonte + ", que não é uma das bases exigidas aceitas";
@@ -78236,9 +78277,7 @@ else motivo = s(Lx.motivo) || "sem correspondência nas bases exigidas";
 var tf = textoFaltam(decl);
 if (tf) motivo += "; " + tf;
 manter(r, motivo + "; mantido o preço do órgão", Lx.status === "pendente" ? 0 : conf, rejeicao ? "rejeitado" : (Lx.status === "casado" ? "baixa-confianca" : (Lx.status === "revisar" ? "incerto" : "sem-correspondencia")));
-});
-resumo.itens = refs.length;
-return resumo;
+}
 },
 marcar: function (orc, resumo, presetId, info) {
 var L = _dep("Licitacao"), lic = L ? L.cfg(orc) : null;

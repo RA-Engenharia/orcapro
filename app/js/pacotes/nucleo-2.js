@@ -89020,7 +89020,8 @@ if (abortou()) return;
 var r = comOrc(function () { return LicitacaoAuto.orcar(copia, ctx); });
 set("orcar", r.baixa_confianca.length ? "aviso" : "ok",
 r.pela_base + " de " + r.itens + " item(ns) pelo código na base exigida; " + r.por_descricao + " por descrição (conferir); " + r.preco_do_orgao_mantido + " com o preço do órgão" +
-(r.editados_pelo_usuario ? "; " + r.editados_pelo_usuario + " editado(s) por você, não refeito(s)" : ""));
+(r.editados_pelo_usuario ? "; " + r.editados_pelo_usuario + " editado(s) por você, não refeito(s)" : "") +
+(r.bases_nao_conferem || []).map(function (x) { return " — " + x.base + ": só " + x.iguais + " de " + x.itens + " preços do órgão são os da tabela publicada; ficou o preço do órgão nessa base"; }).join(""));
 set("bdi", "rodando");
 var b = LicitacaoAuto.conferirBdi(copia, ap.preset.id);
 set("bdi", (b.aviso || b.avisoDivergencia) ? "aviso" : "ok", b.percentual != null ? (Util.fmtNum(b.percentual, 2) + "% (mantido, o automático não altera o BDI)" + (b.aviso ? " — " + b.aviso : " — dentro da faixa do TCU") + (b.avisoDivergencia ? " — " + b.avisoDivergencia : "")) : "");

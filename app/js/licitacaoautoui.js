@@ -209,7 +209,9 @@
         var r = comOrc(function () { return LicitacaoAuto.orcar(copia, ctx); });
         set("orcar", r.baixa_confianca.length ? "aviso" : "ok",
           r.pela_base + " de " + r.itens + " item(ns) pelo código na base exigida; " + r.por_descricao + " por descrição (conferir); " + r.preco_do_orgao_mantido + " com o preço do órgão" +
-          (r.editados_pelo_usuario ? "; " + r.editados_pelo_usuario + " editado(s) por você, não refeito(s)" : ""));
+          (r.editados_pelo_usuario ? "; " + r.editados_pelo_usuario + " editado(s) por você, não refeito(s)" : "") +
+          /* a base que o órgão NÃO usou como publicada (aferição em LicitacaoAuto.orcar): dito aqui, com o número, para a planilha não parecer "divergente do edital" sem motivo */
+          (r.bases_nao_conferem || []).map(function (x) { return " — " + x.base + ": só " + x.iguais + " de " + x.itens + " preços do órgão são os da tabela publicada; ficou o preço do órgão nessa base"; }).join(""));
         // 4) BDI
         set("bdi", "rodando");
         var b = LicitacaoAuto.conferirBdi(copia, ap.preset.id);
