@@ -11974,7 +11974,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            (famMalhas → mobPlanta, no mundo); a malha inteira dessas famílias sai do corte e das arestas. No corte e no forro, a malha. */
         if (planta && !p6Forro && m.userData.mobSem2d) {
           var mp = m.userData.mobPlanta, mfy = m.userData.mobFaixaY || [-Infinity, Infinity];
-          if (mp && mfy[1] >= fundo - 1e-6 && mfy[0] <= h + 1e-6) {
+          /* SÍMBOLO DA ELÉTRICA (04/12/2026): o passe das instalações desce 0,8 m abaixo do piso (o esgoto sob a laje) e sobe até o nível
+             de cima. A tomada, a luminária, o quadro e a condensadora são do pavimento do PISO em que foram lançadas (simbPiso = y da
+             instância), não da altura do corpo: a luminária do teto do térreo (2,60 m, ou rente à laje a 2,80 m no lançamento
+             automático) aparecia na planta do de cima. Entra se o piso dela está na faixa da PRÓPRIA vista (def._fundoVista, com
+             0,50 m de folga para o piso rebaixado) e não acima do topo do passe (o nível de cima). Sem o fundo da vista, a faixa do corpo. */
+          var pisoMb = m.userData.simbPiso, fV = def._fundoVista, vale;
+          if (m.userData.simbEle && fV != null && isFinite(+fV) && isFinite(pisoMb)) vale = pisoMb >= +fV - 0.5 - 1e-6 && pisoMb <= h + 1e-6;
+          else vale = mfy[1] >= fundo - 1e-6 && mfy[0] <= h + 1e-6;
+          if (mp && vale) {
             var udMb = p6Tag ? { t: m.userData.tipo || '', u: m.userData.expressID != null ? ((m.userData.mid != null ? m.userData.mid : S.modelID) + ':' + m.userData.expressID) : '' } : null;
             for (var iMb = 0; iMb + 3 < mp.length; iMb += 4) {
               linhas.push([telaX(mp[iMb], h, mp[iMb + 1]), telaY(mp[iMb], h, mp[iMb + 1]), telaX(mp[iMb + 2], h, mp[iMb + 3]), telaY(mp[iMb + 2], h, mp[iMb + 3])]);
@@ -12309,7 +12317,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (instVet.usado !== 'baixo') {
           var defI = {}; Object.keys(def).forEach(function (kd) { defI[kd] = def[kd]; });
           defI._soInst = true; defI.p6Tag = true; defI.acimaTopo = null;
-          if (planta) { defI.yCorte = topoI; defI.yFundo = (def.yFundo != null ? +def.yFundo : box.min.y) - 0.8; }
+          if (planta) { defI.yCorte = topoI; defI.yFundo = (def.yFundo != null ? +def.yFundo : box.min.y) - 0.8; defI._fundoVista = def.yFundo != null ? +def.yFundo : null; }
           var usadoI = instVet.usado;
           defI.p6Ocultar = function (ud) {
             ud = ud || {};
@@ -14626,7 +14634,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (sl && sl.length) {
           var wS = NV.simboloNoMundo(sl, fi);
           var yS = [fi.y + av.caixa.y0, fi.y + av.caixa.y1];
-          ms.forEach(function (mm, iM) { mm.userData.mobSem2d = true; if (!iM) { mm.userData.mobPlanta = wS; mm.userData.mobFaixaY = yS; mm.userData.simbEle = true; } });
+          ms.forEach(function (mm, iM) { mm.userData.mobSem2d = true; if (!iM) { mm.userData.mobPlanta = wS; mm.userData.mobFaixaY = yS; mm.userData.simbEle = true; mm.userData.simbPiso = +fi.y; } });
         }
       } catch (eSb) { /* sem símbolo: a planta usa a malha */ }
     }

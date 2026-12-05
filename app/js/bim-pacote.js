@@ -8929,7 +8929,10 @@ var kPI = m.userData.mid + ':' + m.userData.expressID; (portasIfc[kPI] = portasI
 }
 if (planta && !p6Forro && m.userData.mobSem2d) {
 var mp = m.userData.mobPlanta, mfy = m.userData.mobFaixaY || [-Infinity, Infinity];
-if (mp && mfy[1] >= fundo - 1e-6 && mfy[0] <= h + 1e-6) {
+var pisoMb = m.userData.simbPiso, fV = def._fundoVista, vale;
+if (m.userData.simbEle && fV != null && isFinite(+fV) && isFinite(pisoMb)) vale = pisoMb >= +fV - 0.5 - 1e-6 && pisoMb <= h + 1e-6;
+else vale = mfy[1] >= fundo - 1e-6 && mfy[0] <= h + 1e-6;
+if (mp && vale) {
 var udMb = p6Tag ? { t: m.userData.tipo || '', u: m.userData.expressID != null ? ((m.userData.mid != null ? m.userData.mid : S.modelID) + ':' + m.userData.expressID) : '' } : null;
 for (var iMb = 0; iMb + 3 < mp.length; iMb += 4) {
 linhas.push([telaX(mp[iMb], h, mp[iMb + 1]), telaY(mp[iMb], h, mp[iMb + 1]), telaX(mp[iMb + 2], h, mp[iMb + 3]), telaY(mp[iMb + 2], h, mp[iMb + 3])]);
@@ -9191,7 +9194,7 @@ instVet.sombra.elementos = ordS.length; instVet.sombra.imagens = instVet.imagens
 if (instVet.usado !== 'baixo') {
 var defI = {}; Object.keys(def).forEach(function (kd) { defI[kd] = def[kd]; });
 defI._soInst = true; defI.p6Tag = true; defI.acimaTopo = null;
-if (planta) { defI.yCorte = topoI; defI.yFundo = (def.yFundo != null ? +def.yFundo : box.min.y) - 0.8; }
+if (planta) { defI.yCorte = topoI; defI.yFundo = (def.yFundo != null ? +def.yFundo : box.min.y) - 0.8; defI._fundoVista = def.yFundo != null ? +def.yFundo : null; }
 var usadoI = instVet.usado;
 defI.p6Ocultar = function (ud) {
 ud = ud || {};
@@ -11019,7 +11022,7 @@ var sl = NV.simboloFamilia(fam.id, av.caixa, av.valores);
 if (sl && sl.length) {
 var wS = NV.simboloNoMundo(sl, fi);
 var yS = [fi.y + av.caixa.y0, fi.y + av.caixa.y1];
-ms.forEach(function (mm, iM) { mm.userData.mobSem2d = true; if (!iM) { mm.userData.mobPlanta = wS; mm.userData.mobFaixaY = yS; mm.userData.simbEle = true; } });
+ms.forEach(function (mm, iM) { mm.userData.mobSem2d = true; if (!iM) { mm.userData.mobPlanta = wS; mm.userData.mobFaixaY = yS; mm.userData.simbEle = true; mm.userData.simbPiso = +fi.y; } });
 }
 } catch (eSb) { }
 }
