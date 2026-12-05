@@ -112400,8 +112400,10 @@ if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0)
 return t0 <= t1;
 }
 var GRADE_MIN_OBST = 200;
+var CEL_LIM = 33554432;
+function celK(gx, gy) { return (gx < CEL_LIM && gx > -CEL_LIM && gy < CEL_LIM && gy > -CEL_LIM) ? gx * 67108864 + gy : gx + "," + gy; }
 function indiceObst(obst, passo) {
-var cel = {}, sempre = [], bb = new Array(obst.length);
+var cel = new Map(), sempre = [], longos = [], bb = new Array(obst.length), celLongos = 0, orcLongos = 4 * obst.length + 100000;
 for (var i = 0; i < obst.length; i++) {
 var q = obst[i].seg;
 var x0 = Math.min(q[0], q[2]), x1 = Math.max(q[0], q[2]), y0 = Math.min(q[1], q[3]), y1 = Math.max(q[1], q[3]);
@@ -112409,10 +112411,29 @@ var fin = isFinite(x0) && isFinite(x1) && isFinite(y0) && isFinite(y1);
 bb[i] = [x0, x1, y0, y1, fin];
 if (!(isFinite(x0) && isFinite(x1) && isFinite(y0) && isFinite(y1))) { sempre.push(i); continue; }
 var gx0 = Math.floor(x0 / passo), gx1 = Math.floor(x1 / passo), gy0 = Math.floor(y0 / passo), gy1 = Math.floor(y1 / passo);
-if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) { sempre.push(i); continue; }
-for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var k = gx + "," + gy; (cel[k] || (cel[k] = [])).push(i); }
+if (!(Math.abs(gx0) < 4503599627370496 && Math.abs(gx1) < 4503599627370496 && Math.abs(gy0) < 4503599627370496 && Math.abs(gy1) < 4503599627370496)) { sempre.push(i); continue; }
+if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) {
+var nCel = (gx1 - gx0 + 1) + (gy1 - gy0 + 1);
+if (nCel > 4096 || celLongos + nCel > orcLongos) { sempre.push(i); continue; }
+celLongos += nCel;
+longos.push(i);
+var dxL = q[2] - q[0], dyL = q[3] - q[1], vert = Math.abs(dyL) > 1e4 * Math.abs(dxL);
+var folga = passo * 0.01 + (vert ? 0 : Math.abs(dyL / dxL)) * 8 * Number.EPSILON * Math.max(Math.abs(x0), Math.abs(x1), 1) + 8 * Number.EPSILON * Math.max(Math.abs(y0), Math.abs(y1), 1);
+for (var cx = gx0; cx <= gx1; cx++) {
+var ya = y0, yb = y1;
+if (!vert) {
+var xa = Math.max(x0, cx * passo), xb = Math.min(x1, (cx + 1) * passo);
+var ta = q[1] + (xa - q[0]) * dyL / dxL, tb = q[1] + (xb - q[0]) * dyL / dxL;
+ya = Math.max(y0, Math.min(ta, tb) - folga); yb = Math.min(y1, Math.max(ta, tb) + folga);
 }
-return { cel: cel, sempre: sempre, bb: bb, passo: passo, marca: new Float64Array(obst.length), vez: 0 };
+var cy0 = Math.max(gy0, Math.floor(ya / passo)), cy1 = Math.min(gy1, Math.floor(yb / passo));
+for (var cy = cy0; cy <= cy1; cy++) { var kL = celK(cx, cy), lL = cel.get(kL); if (lL) lL.push(i); else cel.set(kL, [i]); }
+}
+continue;
+}
+for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var k = celK(gx, gy), lk = cel.get(k); if (lk) lk.push(i); else cel.set(k, [i]); }
+}
+return { cel: cel, sempre: sempre, longos: longos, bb: bb, passo: passo, marca: new Float64Array(obst.length), vez: 0 };
 }
 function pertoDe(ix, obst, cx0, cy0, R) {
 var p = ix.passo, gx0 = Math.floor((cx0 - R) / p), gx1 = Math.floor((cx0 + R) / p), gy0 = Math.floor((cy0 - R) / p), gy1 = Math.floor((cy0 + R) / p), idx = [], i, j;
@@ -112421,8 +112442,9 @@ if (tudo) { for (i = 0; i < obst.length; i++) idx.push(i); }
 else {
 var v = ++ix.vez;
 for (j = 0; j < ix.sempre.length; j++) { i = ix.sempre[j]; if (ix.marca[i] !== v) { ix.marca[i] = v; idx.push(i); } }
+for (j = 0; j < ix.longos.length; j++) { i = ix.longos[j]; if (ix.marca[i] !== v) { ix.marca[i] = v; idx.push(i); } }
 for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
-var l = ix.cel[gx + "," + gy]; if (!l) continue;
+var l = ix.cel.get(celK(gx, gy)); if (!l) continue;
 for (j = 0; j < l.length; j++) { i = l[j]; if (ix.marca[i] !== v) { ix.marca[i] = v; idx.push(i); } }
 }
 idx.sort(function (a, b) { return a - b; });
@@ -112449,7 +112471,7 @@ var gx0 = Math.floor(ex0 / p), gx1 = Math.floor(ex1 / p), gy0 = Math.floor(ey0 /
 if (!(isFinite(gx0) && isFinite(gx1) && isFinite(gy0) && isFinite(gy1)) || (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 4096) { for (i = 0; i < obst.length; i++) teste(i); return [crT, cr]; }
 for (j = 0; j < ix.sempre.length; j++) teste(ix.sempre[j]);
 for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
-var l = ix.cel[gx + "," + gy]; if (!l) continue;
+var l = ix.cel.get(celK(gx, gy)); if (!l) continue;
 for (j = 0; j < l.length; j++) teste(l[j]);
 }
 return [crT, cr];
@@ -112500,7 +112522,7 @@ o = o || {};
 var h = o.h > 0 ? o.h : 0.1, lc = o.larg > 0 ? o.larg : 0.58, postos = [], out = [];
 var OB = arr(obst), IX = null, usarGrade = o.semGrade !== true && OB.length > GRADE_MIN_OBST;
 if (usarGrade && o.semFiltroPerto !== true) { var nOB0 = OB.length; OB = filtrarPerto(OB, arr(rotulos), h, lc); if (o.estat) { o.estat.obst = nOB0; o.estat.perto = OB.length; } }
-var PG = usarGrade ? { cel: {}, sempre: [], bb: [], passo: Math.max(6 * h, 1e-3), marca: [], vez: 0 } : null;
+var PG = usarGrade ? { cel: new Map(), sempre: [], bb: [], passo: Math.max(6 * h, 1e-3), marca: [], vez: 0 } : null;
 function aabbDe(bx) {
 var x0 = Math.min(bx[0][0], bx[1][0], bx[2][0], bx[3][0]), x1 = Math.max(bx[0][0], bx[1][0], bx[2][0], bx[3][0]);
 var y0 = Math.min(bx[0][1], bx[1][1], bx[2][1], bx[3][1]), y1 = Math.max(bx[0][1], bx[1][1], bx[2][1], bx[3][1]);
@@ -112513,7 +112535,7 @@ var b = aabbDe(bx); PG.bb[k] = b;
 if (!b[4]) { PG.sempre.push(k); return; }
 var p = PG.passo, gx0 = Math.floor(b[0] / p), gx1 = Math.floor(b[1] / p), gy0 = Math.floor(b[2] / p), gy1 = Math.floor(b[3] / p);
 if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 256) { PG.sempre.push(k); return; }
-for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var ck = gx + "," + gy; (PG.cel[ck] || (PG.cel[ck] = [])).push(k); }
+for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var ck = celK(gx, gy), lp = PG.cel.get(ck); if (lp) lp.push(k); else PG.cel.set(ck, [k]); }
 }
 function postoLivre(bx) {
 var j;
@@ -112528,7 +112550,7 @@ return sepEixo(bx, postos[k]);
 };
 for (j = 0; j < PG.sempre.length; j++) if (!testar(PG.sempre[j])) return false;
 for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
-var l = PG.cel[gx + "," + gy]; if (!l) continue;
+var l = PG.cel.get(celK(gx, gy)); if (!l) continue;
 for (j = 0; j < l.length; j++) if (!testar(l[j])) return false;
 }
 return true;

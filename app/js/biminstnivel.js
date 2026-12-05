@@ -597,8 +597,13 @@
      é o mesmo, nos mesmos números e na mesma ordem (tools/test-hid-rotular-indice.js compara com o caminho antigo).
      Segmento com coordenada não finita ou que cobre muitas células fica na lista "sempre" (o teste antigo o aceitava). */
   var GRADE_MIN_OBST = 200;
+  /* ⚡ 05/12/2026: a CHAVE da célula é um número (gx·2²⁶ + gy, exato enquanto |gx|, |gy| < 2²⁵) num Map — antes era o texto "gx,gy",
+     montado de novo a cada célula de cada candidato (a maior parte do tempo dos rótulos numa obra grande). Fora da faixa, o texto
+     de antes (número e texto nunca colidem no Map). A célula é a MESMA: só muda o jeito de achá-la. */
+  var CEL_LIM = 33554432;
+  function celK(gx, gy) { return (gx < CEL_LIM && gx > -CEL_LIM && gy < CEL_LIM && gy > -CEL_LIM) ? gx * 67108864 + gy : gx + "," + gy; }
   function indiceObst(obst, passo) {
-    var cel = {}, sempre = [], bb = new Array(obst.length);
+    var cel = new Map(), sempre = [], longos = [], bb = new Array(obst.length), celLongos = 0, orcLongos = 4 * obst.length + 100000;
     for (var i = 0; i < obst.length; i++) {
       var q = obst[i].seg;
       var x0 = Math.min(q[0], q[2]), x1 = Math.max(q[0], q[2]), y0 = Math.min(q[1], q[3]), y1 = Math.max(q[1], q[3]);
@@ -606,10 +611,39 @@
       bb[i] = [x0, x1, y0, y1, fin];
       if (!(isFinite(x0) && isFinite(x1) && isFinite(y0) && isFinite(y1))) { sempre.push(i); continue; }
       var gx0 = Math.floor(x0 / passo), gx1 = Math.floor(x1 / passo), gy0 = Math.floor(y0 / passo), gy1 = Math.floor(y1 / passo);
-      if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) { sempre.push(i); continue; }
-      for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var k = gx + "," + gy; (cel[k] || (cel[k] = [])).push(i); }
+      /* revisão 05/12: coordenada finita ABSURDA (|x/passo| ≥ 2⁵²): o gx++ não anda e o laço não termina → "sempre" (o teste é o mesmo) */
+      if (!(Math.abs(gx0) < 4503599627370496 && Math.abs(gx1) < 4503599627370496 && Math.abs(gy0) < 4503599627370496 && Math.abs(gy1) < 4503599627370496)) { sempre.push(i); continue; }
+      if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) {
+        /* ⚡ 05/12/2026: a linha LONGA (parede comprida, eixo, contorno: mais de 64 células na caixa) ia para a lista "sempre" e era
+           testada contra CADA posição candidata de CADA rótulo — 90 % do tempo dos rótulos numa obra grande. Agora ela entra só nas
+           células por onde PASSA (coluna a coluna: a faixa de y do trecho dentro da coluna, com 1 % de célula de folga). Na contagem
+           por candidato (contarNaGrade) só conta a linha que CRUZA a caixa dele: o ponto em comum está numa célula da caixa e o
+           trecho passa por ela — achada pela grade, o teste é o mesmo. O pertoDe (que vai pela CAIXA da linha, não pelo traço) a
+           olha na lista "longos", como antes na "sempre". Traço quase vertical: a coluna inteira. Gigante (> 8.192): "sempre". */
+        /* revisão 05/12: um ORÇAMENTO de células para as linhas longas (4 por obstáculo + 100 mil) — milhares de linhas de quilômetro
+           com poucos rótulos custavam segundos e GB para montar o índice; o que passa do orçamento fica na "sempre", como antes */
+        var nCel = (gx1 - gx0 + 1) + (gy1 - gy0 + 1);
+        if (nCel > 4096 || celLongos + nCel > orcLongos) { sempre.push(i); continue; }
+        celLongos += nCel;
+        longos.push(i);
+        var dxL = q[2] - q[0], dyL = q[3] - q[1], vert = Math.abs(dyL) > 1e4 * Math.abs(dxL);
+        /* a folga cobre 1 % da célula e o arredondamento de x·inclinação em coordenada grande (UTM em mm) */
+        var folga = passo * 0.01 + (vert ? 0 : Math.abs(dyL / dxL)) * 8 * Number.EPSILON * Math.max(Math.abs(x0), Math.abs(x1), 1) + 8 * Number.EPSILON * Math.max(Math.abs(y0), Math.abs(y1), 1);
+        for (var cx = gx0; cx <= gx1; cx++) {
+          var ya = y0, yb = y1;
+          if (!vert) {
+            var xa = Math.max(x0, cx * passo), xb = Math.min(x1, (cx + 1) * passo);
+            var ta = q[1] + (xa - q[0]) * dyL / dxL, tb = q[1] + (xb - q[0]) * dyL / dxL;
+            ya = Math.max(y0, Math.min(ta, tb) - folga); yb = Math.min(y1, Math.max(ta, tb) + folga);
+          }
+          var cy0 = Math.max(gy0, Math.floor(ya / passo)), cy1 = Math.min(gy1, Math.floor(yb / passo));
+          for (var cy = cy0; cy <= cy1; cy++) { var kL = celK(cx, cy), lL = cel.get(kL); if (lL) lL.push(i); else cel.set(kL, [i]); }
+        }
+        continue;
+      }
+      for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var k = celK(gx, gy), lk = cel.get(k); if (lk) lk.push(i); else cel.set(k, [i]); }
     }
-    return { cel: cel, sempre: sempre, bb: bb, passo: passo, marca: new Float64Array(obst.length), vez: 0 };
+    return { cel: cel, sempre: sempre, longos: longos, bb: bb, passo: passo, marca: new Float64Array(obst.length), vez: 0 };
   }
   /* os obstáculos cuja caixa encosta no quadrado (cx0 ± R, cy0 ± R) — o MESMO teste do filtro antigo — na ordem da lista */
   function pertoDe(ix, obst, cx0, cy0, R) {
@@ -619,8 +653,9 @@
     else {
       var v = ++ix.vez;
       for (j = 0; j < ix.sempre.length; j++) { i = ix.sempre[j]; if (ix.marca[i] !== v) { ix.marca[i] = v; idx.push(i); } }
+      for (j = 0; j < ix.longos.length; j++) { i = ix.longos[j]; if (ix.marca[i] !== v) { ix.marca[i] = v; idx.push(i); } }
       for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
-        var l = ix.cel[gx + "," + gy]; if (!l) continue;
+        var l = ix.cel.get(celK(gx, gy)); if (!l) continue;
         for (j = 0; j < l.length; j++) { i = l[j]; if (ix.marca[i] !== v) { ix.marca[i] = v; idx.push(i); } }
       }
       idx.sort(function (a, b) { return a - b; });
@@ -651,7 +686,7 @@
     if (!(isFinite(gx0) && isFinite(gx1) && isFinite(gy0) && isFinite(gy1)) || (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 4096) { for (i = 0; i < obst.length; i++) teste(i); return [crT, cr]; }
     for (j = 0; j < ix.sempre.length; j++) teste(ix.sempre[j]);
     for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
-      var l = ix.cel[gx + "," + gy]; if (!l) continue;
+      var l = ix.cel.get(celK(gx, gy)); if (!l) continue;
       for (j = 0; j < l.length; j++) teste(l[j]);
     }
     return [crT, cr];
@@ -719,7 +754,7 @@
     /* FLUIDEZ: os rótulos JÁ POSTOS também numa grade. Duas caixas cujas caixas alinhadas aos eixos não se tocam têm um
        eixo separador (teorema do eixo separador) — o sepEixo diria "separadas"; só as que se tocam são testadas.
        Caixa com coordenada não finita: testa contra todos, como antes. */
-    var PG = usarGrade ? { cel: {}, sempre: [], bb: [], passo: Math.max(6 * h, 1e-3), marca: [], vez: 0 } : null;
+    var PG = usarGrade ? { cel: new Map(), sempre: [], bb: [], passo: Math.max(6 * h, 1e-3), marca: [], vez: 0 } : null;
     function aabbDe(bx) {
       var x0 = Math.min(bx[0][0], bx[1][0], bx[2][0], bx[3][0]), x1 = Math.max(bx[0][0], bx[1][0], bx[2][0], bx[3][0]);
       var y0 = Math.min(bx[0][1], bx[1][1], bx[2][1], bx[3][1]), y1 = Math.max(bx[0][1], bx[1][1], bx[2][1], bx[3][1]);
@@ -732,7 +767,7 @@
       if (!b[4]) { PG.sempre.push(k); return; }
       var p = PG.passo, gx0 = Math.floor(b[0] / p), gx1 = Math.floor(b[1] / p), gy0 = Math.floor(b[2] / p), gy1 = Math.floor(b[3] / p);
       if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 256) { PG.sempre.push(k); return; }
-      for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var ck = gx + "," + gy; (PG.cel[ck] || (PG.cel[ck] = [])).push(k); }
+      for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) { var ck = celK(gx, gy), lp = PG.cel.get(ck); if (lp) lp.push(k); else PG.cel.set(ck, [k]); }
     }
     function postoLivre(bx) {
       var j;
@@ -747,7 +782,7 @@
       };
       for (j = 0; j < PG.sempre.length; j++) if (!testar(PG.sempre[j])) return false;
       for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
-        var l = PG.cel[gx + "," + gy]; if (!l) continue;
+        var l = PG.cel.get(celK(gx, gy)); if (!l) continue;
         for (j = 0; j < l.length; j++) if (!testar(l[j])) return false;
       }
       return true;
