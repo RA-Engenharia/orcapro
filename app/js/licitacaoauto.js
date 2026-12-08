@@ -190,8 +190,11 @@
       return s(it.origem);
     },
     _fonteEhPropria: function (it) {
-      var L = _dep("Licitacao"), o = s(it.origem).toUpperCase(), b = s(it.baseFonte).toUpperCase().replace(/[^A-Z0-9_]/g, "");
-      return o === "PROPRIA" || o === "PROPRIO" || b === "PROPRIA" || !!(L && L.FONTES_PROPRIAS && (L.FONTES_PROPRIAS[b] || L.FONTES_PROPRIAS[o]));
+      /* baseFonte "Próprio" (Japoatã, 05/12/2026) virava "PRPRIO" pela limpeza: tira o acento antes, e PROPRIO/PROPRIA valem os dois */
+      var b0 = s(it.baseFonte);
+      if (typeof b0.normalize === "function") b0 = b0.normalize("NFD");
+      var L = _dep("Licitacao"), o = s(it.origem).toUpperCase(), b = b0.replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9_]/g, "");
+      return o === "PROPRIA" || o === "PROPRIO" || /^PROPRI[OA]$/.test(b) || !!(L && L.FONTES_PROPRIAS && (L.FONTES_PROPRIAS[b] || L.FONTES_PROPRIAS[o]));
     },
 
     /* ------------------------------------------------------------------

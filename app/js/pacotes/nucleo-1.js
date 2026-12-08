@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.515",
+versao: "1.2.516",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -10291,6 +10291,10 @@ arr(orc && orc.etapas).forEach(function (e) {
 arr(e && e.itens).forEach(function (it) {
 var f = up(it && (it.origem || it.baseFonte));
 if (!f || f === "PROPRIO" || f === "PROPRIA" || f === "OUTRA" || cobertoPeloEdital(it)) return;
+if (f === "SINAPI") {
+var des = (it.desonerado === true || it.desonerado === false) ? it.desonerado : !!(orc && orc.desonerado === true);
+if (des) f = "SINAPI_DES";
+}
 uso[f] = (uso[f] || 0) + 1;
 });
 });
@@ -73925,6 +73929,11 @@ function U() { return _dep("Util"); }
 function O() { return _dep("Orcamento"); }
 function L() { return _dep("Licitacao"); }
 function s(v) { return String(v == null ? "" : v).trim(); }
+function semAcento(v) {
+var t = s(v);
+if (typeof t.normalize === "function") t = t.normalize("NFD");
+return t.replace(/[̀-ͯ]/g, "").replace(/[ÓÒÔÕÖ]/g, "O").replace(/[óòôõö]/g, "o");
+}
 function nm(v) { var u = U(); return u ? u.num(v) : (Number(v) || 0); }
 function esc(v) {
 return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -74690,8 +74699,8 @@ var fonteRaw = s(it.baseFonte || it.origem || "");
 var ehSeinfra = /SEINFRA/i.test(fonteRaw);
 var orgCusto = (it.orgao && typeof it.orgao === "object" && it.orgao.custo != null) ? nm(it.orgao.custo) : (nm(it.precoReferenciaSemBdi) > 0 ? nm(it.precoReferenciaSemBdi) : null);
 var custoIgualOrgao = orgCusto === null || Math.abs(nm(Ln.custoUnitario) - orgCusto) <= 0.011;
-var propriaOrgao = !!(it.composicaoOrgao && it.composicaoOrgao.propria);
-var propria = propriaOrgao || /PROPRI/i.test(fonteRaw);
+var propriaOrgao = !!(it.composicaoOrgao && it.composicaoOrgao.propria) || /^PROPRI/i.test(semAcento(it.baseFonte));
+var propria = propriaOrgao || /PROPRI/i.test(semAcento(fonteRaw));
 var insRaw = Array.isArray(it.insumos) ? it.insumos : [], daBase = null, insDireto = null;
 if (!insRaw.length && !(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao")) {
 insDireto = insumoDireto(it, Ln, fonteRaw, ehSeinfra, orgCusto);
@@ -77999,8 +78008,10 @@ if (!o || o === "PROPRIA" || o === "PROPRIO" || o === "OUTRA" || o === "OUTRO") 
 return s(it.origem);
 },
 _fonteEhPropria: function (it) {
-var L = _dep("Licitacao"), o = s(it.origem).toUpperCase(), b = s(it.baseFonte).toUpperCase().replace(/[^A-Z0-9_]/g, "");
-return o === "PROPRIA" || o === "PROPRIO" || b === "PROPRIA" || !!(L && L.FONTES_PROPRIAS && (L.FONTES_PROPRIAS[b] || L.FONTES_PROPRIAS[o]));
+var b0 = s(it.baseFonte);
+if (typeof b0.normalize === "function") b0 = b0.normalize("NFD");
+var L = _dep("Licitacao"), o = s(it.origem).toUpperCase(), b = b0.replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9_]/g, "");
+return o === "PROPRIA" || o === "PROPRIO" || /^PROPRI[OA]$/.test(b) || !!(L && L.FONTES_PROPRIAS && (L.FONTES_PROPRIAS[b] || L.FONTES_PROPRIAS[o]));
 },
 situacaoAuto: function (orc, ctx) {
 var L = _dep("Licitacao");

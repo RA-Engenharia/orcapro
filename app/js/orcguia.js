@@ -104,6 +104,14 @@
       arr(e && e.itens).forEach(function (it) {
         var f = up(it && (it.origem || it.baseFonte));
         if (!f || f === "PROPRIO" || f === "PROPRIA" || f === "OUTRA" || cobertoPeloEdital(it)) return;
+        /* ⚠ 08/12/2026 (Itaitinga e Paraipaba/CE): o pacote do CertamePRO manda os itens SINAPI com origem "SINAPI"
+           e o regime no ORÇAMENTO (orc.desonerado = true). Contados aqui como "SINAPI" (não desonerada), o painel pedia "SINAPI não
+           desonerada · Falta" e deixava a desonerada como "Não instalada": a pessoa instalava a base errada e as CPUs saíam
+           "Sem detalhamento". Regime do item: o dele (it.desonerado); sem ele, o do orçamento (mesma regra do app.js, regItem). */
+        if (f === "SINAPI") {
+          var des = (it.desonerado === true || it.desonerado === false) ? it.desonerado : !!(orc && orc.desonerado === true);
+          if (des) f = "SINAPI_DES";
+        }
         uso[f] = (uso[f] || 0) + 1;
       });
     });

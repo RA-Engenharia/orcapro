@@ -41,6 +41,12 @@
   function O() { return _dep("Orcamento"); }
   function L() { return _dep("Licitacao"); }
   function s(v) { return String(v == null ? "" : v).trim(); }
+  /* sem acento (composto ou decomposto): "Próprio", "Próprio" -> "Proprio" */
+  function semAcento(v) {
+    var t = s(v);
+    if (typeof t.normalize === "function") t = t.normalize("NFD");
+    return t.replace(/[̀-ͯ]/g, "").replace(/[ÓÒÔÕÖ]/g, "O").replace(/[óòôõö]/g, "o");
+  }
   function nm(v) { var u = U(); return u ? u.num(v) : (Number(v) || 0); }
   function esc(v) {
     return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -1019,8 +1025,12 @@
          órgão" valem mais (revisão de 09/11/2026, M5). O custo do órgão: it.orgao.custo ou o preço de referência sem BDI do pacote. */
       var orgCusto = (it.orgao && typeof it.orgao === "object" && it.orgao.custo != null) ? nm(it.orgao.custo) : (nm(it.precoReferenciaSemBdi) > 0 ? nm(it.precoReferenciaSemBdi) : null);
       var custoIgualOrgao = orgCusto === null || Math.abs(nm(Ln.custoUnitario) - orgCusto) <= 0.011;
-      var propriaOrgao = !!(it.composicaoOrgao && it.composicaoOrgao.propria);
-      var propria = propriaOrgao || /PROPRI/i.test(fonteRaw);
+      /* 05/12/2026 (Japoatã/SE, certame 46): o pacote manda baseFonte "Próprio" (como a planilha do órgão escreve) e /PROPRI/ não casava por
+         causa do "Ó": as 7 CPUs próprias saíam com "Nenhuma composição própria". A origem "PROPRIA" NÃO serve de prova: o CertamePRO também a usa
+         para base que o pacote não conhece (baseFonte "SBC"). A baseFonte vem da planilha do ÓRGÃO: "Próprio" ali é composição DO ÓRGÃO, mesmo
+         quando a analítica dele não foi lida (não é "elaborada pela proponente"). Acento composto ou decomposto (NFD), os dois casam. */
+      var propriaOrgao = !!(it.composicaoOrgao && it.composicaoOrgao.propria) || /^PROPRI/i.test(semAcento(it.baseFonte));
+      var propria = propriaOrgao || /PROPRI/i.test(semAcento(fonteRaw));
       var insRaw = Array.isArray(it.insumos) ? it.insumos : [], daBase = null, insDireto = null;
       if (!insRaw.length && !(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao")) {
         insDireto = insumoDireto(it, Ln, fonteRaw, ehSeinfra, orgCusto);
