@@ -15064,7 +15064,18 @@
        (a atual vai para a pilha); "pop" = voltou; vazio = abertura nova, pilha zerada. */
     verInsumos: function (codigo, refItem, fonteBase, nav) {
       var self = this;
-      var ufAtivo = self._baseUf || Sinapi.uf || null;
+      /* ⚠ 09/12/2026 (Paraipaba/CE com a base instalada em MA): o detalhamento aberto a partir de um ITEM do orçamento (ou navegando
+         dentro dele) é o da UF e da competência do ORÇAMENTO, como a proposta (_analiticoDoOrc). Antes vinha sempre a base do ambiente:
+         o orçamento do CE abria o analítico do MA e a auxiliar dizia "não está na base analítica de MA". Aberto pela aba de bases (sem
+         item), continua a base do ambiente. */
+      var ufOrcV = null, compOrcV = null;
+      if (nav === "push" || nav === "pop") { ufOrcV = self._anUfOrc || null; compOrcV = self._anCompOrc || null; }
+      else if (refItem && this.orcAtual) {
+        try { ufOrcV = (typeof LicitacaoDocs !== "undefined" && LicitacaoDocs.ufDoOrcamento) ? (LicitacaoDocs.ufDoOrcamento(this.orcAtual).uf || null) : (String(this.orcAtual.uf || "").toUpperCase() || null); } catch (eUf) { ufOrcV = null; }
+        compOrcV = ufOrcV ? (this._normComp(this.orcAtual.competenciaSinapi || "") || null) : null;
+      }
+      if (nav !== "push" && nav !== "pop") { self._anUfOrc = ufOrcV; self._anCompOrc = compOrcV; }
+      var ufAtivo = ufOrcV || self._baseUf || Sinapi.uf || null;
       if (nav === "push" && self._anAtual) { (self._anPilha = self._anPilha || []).push(self._anAtual); }
       else if (nav !== "pop") { self._anPilha = []; }
       self._anAtual = { codigo: String(codigo), refItem: refItem, fonteBase: fonteBase };
@@ -15162,6 +15173,9 @@
       function nomeReg(b) { return b ? "desonerado" : "não desonerado"; }
       function abrir() {
         var a = Analitico.obter(codigo);
+        /* ⚠ 09/12/2026: o órgão escreve a composição SINAPI com o "C" dele na frente (C88325 VIDRACEIRO, C88243 AJUDANTE; o insumo leva
+           "I"): na base o código é 88325. Só código com cara de SINAPI (C + 5 ou 6 dígitos; a SEINFRA é C + 4) perde o "C". */
+        if (!a && /^C\d{5,6}$/i.test(String(codigo))) a = Analitico.obter(String(codigo).slice(1));
         /* ===== NÃO ABRE COM O REGIME TROCADO =====
          *
          * O analítico é de UM regime. Mostrar o desdobramento onerado de um
@@ -15211,7 +15225,7 @@
          desonerado mesmo que a maioria seja onerada. Quando o regime do item
          difere do que está na memória, `_prepararAnalitico` faz o reset, e o
          atalho abaixo (que checa `carregado`) não dispara — recarrega o certo. */
-      var urls = self._prepararAnalitico(null, null, _regItem);
+      var urls = self._prepararAnalitico(ufOrcV, compOrcV, _regItem);
       // Já carregado E é do estado ativo? abre direto.
       if (Analitico.carregado && (!ufAtivo || !Analitico.uf || Analitico.uf === ufAtivo)) { abrir(); return; }
       // URLs local + AO VIVO (VPS). O analítico da região SEMPRE existe no servidor, então

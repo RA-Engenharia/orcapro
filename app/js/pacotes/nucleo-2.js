@@ -81640,7 +81640,14 @@ if (self._gravou(gRx)) UI.toast("✅ " + n + " mudança(s) do Excel aplicadas ao
 },
 verInsumos: function (codigo, refItem, fonteBase, nav) {
 var self = this;
-var ufAtivo = self._baseUf || Sinapi.uf || null;
+var ufOrcV = null, compOrcV = null;
+if (nav === "push" || nav === "pop") { ufOrcV = self._anUfOrc || null; compOrcV = self._anCompOrc || null; }
+else if (refItem && this.orcAtual) {
+try { ufOrcV = (typeof LicitacaoDocs !== "undefined" && LicitacaoDocs.ufDoOrcamento) ? (LicitacaoDocs.ufDoOrcamento(this.orcAtual).uf || null) : (String(this.orcAtual.uf || "").toUpperCase() || null); } catch (eUf) { ufOrcV = null; }
+compOrcV = ufOrcV ? (this._normComp(this.orcAtual.competenciaSinapi || "") || null) : null;
+}
+if (nav !== "push" && nav !== "pop") { self._anUfOrc = ufOrcV; self._anCompOrc = compOrcV; }
+var ufAtivo = ufOrcV || self._baseUf || Sinapi.uf || null;
 if (nav === "push" && self._anAtual) { (self._anPilha = self._anPilha || []).push(self._anAtual); }
 else if (nav !== "pop") { self._anPilha = []; }
 self._anAtual = { codigo: String(codigo), refItem: refItem, fonteBase: fonteBase };
@@ -81716,6 +81723,7 @@ if (_rr === true || _rr === false) _regItem = _rr;
 function nomeReg(b) { return b ? "desonerado" : "não desonerado"; }
 function abrir() {
 var a = Analitico.obter(codigo);
+if (!a && /^C\d{5,6}$/i.test(String(codigo))) a = Analitico.obter(String(codigo).slice(1));
 if (a && _regItem !== null && Analitico.desonerado !== null && Analitico.desonerado !== _regItem) {
 UI.modal("Detalhamento de outro regime", '<p style="margin:0 0 8px">Este item é <b>' + nomeReg(_regItem) +
 '</b>, e o detalhamento carregado para ' + Util.esc(String(ufAtivo || "esta UF")) + ' é <b>' + nomeReg(Analitico.desonerado) + '</b>.</p>' +
@@ -81746,7 +81754,7 @@ var bg = UI.modal("Analítico do item — composição " + codigo, UI.renderInsu
 ]);
 UI.modalAnalitico(bg);
 }
-var urls = self._prepararAnalitico(null, null, _regItem);
+var urls = self._prepararAnalitico(ufOrcV, compOrcV, _regItem);
 if (Analitico.carregado && (!ufAtivo || !Analitico.uf || Analitico.uf === ufAtivo)) { abrir(); return; }
 if (!urls.local && !urls.live) {
 UI.toast("Sem UF ativa para o detalhamento. Escolha um estado em " + (typeof Icones !== "undefined" ? Icones.get("tabela", 15) : "") + " Tabelas.", "erro");
