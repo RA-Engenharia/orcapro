@@ -836,7 +836,7 @@
       if (!cod || cod === "—") return null;
       if (it.modoCusto === "mo" || it.modoCusto === "matEq") return null;
       if (/ADMINISTRA[ÇC][ÃA]O\s+(LOCAL|DA\s+OBRA|DE\s+OBRA)/i.test(s(Ln.descricao))) return null;
-      var c = null, rot = "", mes = "";
+      var c = null, rot = "", mes = "", motivoMeta = "";
       if (ehSeinfra) {
         /* sem a competencia SEINFRA declarada no projeto, a prova e a soma: a CPU da base tem de fechar ao centavo com o custo do item (ou o do orgao) */
         if (!baseOk) return naoAbriu("a base SEINFRA não foi carregada no programa ao gerar a proposta");
@@ -852,9 +852,13 @@
         try {
           var r = opcoes.composicaoDe(it);
           if (r && Array.isArray(r.insumos) && r.insumos.length) {
-            /* o resolvedor tem de dizer de onde veio: UF, competência e regime, os três conferidos */
-            if (!ufOk(r.uf) || !s(r.mes) || !regimeOk(r.desonerado)) return naoAbriu("UF, competência ou regime da base " + (s(r.fonte) || "do item") + " diferente do projeto (ou não informado)");
-            if (/SINAPI/i.test(s(r.fonte)) && compOrgao && compAAAAMM(r.mes) !== compOrgao) return naoAbriu("competência da SINAPI (" + s(r.mes) + ") diferente da do órgão");
+            /* o resolvedor tem de dizer de onde veio: UF, competência e regime, os três conferidos.
+               ⚠ 09/12/2026 (Paraipaba/CE, 6.4 105521 SINAPI): faltando um dos três (regime não lido, competência do orçamento em branco),
+               a CPU saía "Sem detalhamento" embora o "Analítico do item" abrisse a composição. Agora o que não dá para conferir pelos
+               dados da base passa a ser conferido pela CONTA: a CPU da base tem de fechar ao centavo com o custo do item, sem fator de
+               desconto (soPelaSoma). Coeficientes e preços continuam os da base: nada é inventado. */
+            if (!ufOk(r.uf) || !s(r.mes) || !regimeOk(r.desonerado) || r.competenciaConferida === false) motivoMeta = "UF, competência ou regime da base " + (s(r.fonte) || "do item") + " diferente do projeto (ou não informado)";
+            else if (/SINAPI/i.test(s(r.fonte)) && compOrgao && compAAAAMM(r.mes) !== compOrgao) motivoMeta = "competência da SINAPI (" + s(r.mes) + ") diferente da do órgão";
             c = r; rot = s(r.fonte) || fonteRaw.toUpperCase(); mes = s(r.mes);
           }
         } catch (eCd) { c = null; }
@@ -876,6 +880,8 @@
       function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTrunc() - alvo) <= 0.005; }
       var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
       if (!(sm > 0)) return null;
+      /* ⚠ base sem UF/competência/regime conferidos: só vale se fechar SOZINHA com o custo do item (nem fator de desconto, nem acerto de centavo) */
+      if (motivoMeta && !fecha(cu)) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
       if (!fecha(cu)) {
         /* desconto: a base explica o custo do ÓRGÃO e o item tem outro custo → o fator de _escalarInsumos */
         if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
@@ -1329,11 +1335,44 @@
       Object.keys(m).forEach(function (k) { if (!auxDesc[k] && m[k] && Array.isArray(m[k].insumos) && m[k].insumos.length) auxDesc[k] = m[k]; });
     });
     var aux = [], auxIdx = {};
-    function auxEntra(cod, descLida, un) {
+    /* ===== AUXILIAR PELO ANALÍTICO DA PRÓPRIA BASE (09/12/2026, Paraipaba/CE, pedido do Rogério: "deve ir de qualquer forma") =====
+       ⚠ Só a base de referência (SEINFRA) era consultada: C88243 AJUDANTE ESPECIALIZADO, C91635 GUINDAUTO, C88316 SERVENTE etc., que o
+       órgão cita com fonte SINAPI (o "C" na frente é a marca de composição dele; o código SINAPI é 88243), saíam "Sem detalhamento na base
+       de referência (SEINFRA 028.1)" enquanto o "Analítico do item" do OrçaPRO abria cada uma. Agora, sem a base de referência, a auxiliar
+       abre pelo MESMO resolvedor do analítico (opcoes.composicaoDe: SINAPI pelo Analitico; estaduais pelo AnaliticoBases).
+       Travas (cada uma impede imprimir outra composição com cara de certa):
+       - código sem fonte só vai à SINAPI se tiver cara de SINAPI (5 ou 6 dígitos, com ou sem o "C"; SEINFRA é C + 4) E a descrição da
+         base começar pela lida (ou for parecida); com fonte declarada, a fonte manda;
+       - a unidade tem de ser a mesma da citada;
+       - coeficientes e preços são os da base, sem ajuste. Se o valor da base difere do preço usado na composição do serviço, sai a
+         pendência para conferir (nunca o valor de um ajustado em silêncio ao do outro). */
+    function auxPeloAnalitico(cod, descLida, un, fonte) {
+      if (typeof opcoes.composicaoDe !== "function") return null;
+      var f = s(fonte).toUpperCase(), c = s(cod), Orc5 = O();
+      var ehSin = !!f && (Orc5 && Orc5.ehSinapi ? !!Orc5.ehSinapi(f) : /SINAPI/.test(f));
+      if (!f) { if (!/^C?\d{5,6}$/i.test(c)) return null; ehSin = true; }
+      if (ehSin) c = c.replace(/^C(?=\d{5,6}$)/i, "");
+      var r = null;
+      try { r = opcoes.composicaoDe({ codigo: c, baseFonte: ehSin ? "SINAPI" : f, unidade: s(un) }); } catch (eAx) { r = null; }
+      if (!r || !Array.isArray(r.insumos) || !r.insumos.length) return null;
+      var Ut7 = U(), uk7 = function (u) { return (Ut7 && Ut7.unidadeChave) ? Ut7.unidadeChave(u) : s(u).toLowerCase(); };
+      if (s(un) && s(r.unidade) && uk7(un) !== uk7(r.unidade)) return null;
+      if (!f || c !== s(cod)) {   /* código adivinhado (sem fonte, ou sem o "C"): a descrição é a prova */
+        var dl = norm(descLida), db = norm(r.descricao);
+        if (!dl || !db || !(db.indexOf(dl) === 0 || parecido(dl, db) >= LIM_PARECIDO)) return null;
+      }
+      var tot = 0; r.insumos.forEach(function (x) { tot += nm(x.coeficiente) * nm(x.custoUnitario); });
+      var fonteR = s(r.fonte) || (ehSin ? "SINAPI" : f);
+      return { descricao: s(r.descricao) || s(descLida), unidade: s(r.unidade) || s(un), insumos: r.insumos,
+        custoUnitario: nm(r.custoUnitario) > 0 ? nm(r.custoUnitario) : Math.round(tot * 100) / 100,
+        _fonte: fonteR, _rotulo: fonteR + (s(r.mes) ? " " + s(r.mes) : "") + (s(r.uf) ? "/" + s(r.uf).toUpperCase() : "") };
+    }
+    function auxEntra(cod, descLida, un, fonte) {
       if (!auxIdx[cod]) {
         var dsc = auxDesc[cod] || null;
         var reg = dsc || (baseOk ? baseOk.obter(cod) : null);
-        auxIdx[cod] = { codigo: cod, descLida: s(descLida), unidade: s(un), reg: reg, quantidade: 0, usadoEm: {},
+        if (!reg) reg = auxPeloAnalitico(cod, descLida, un, fonte);
+        auxIdx[cod] = { codigo: cod, descLida: s(descLida), unidade: s(un), reg: reg, quantidade: 0, usadoEm: {}, cuUsado: null,
           descontada: !!(dsc && Math.abs(nm(dsc.custoBase) - nm(dsc.custoUnitario)) > 0.00005), custoTabela: dsc ? nm(dsc.custoBase) : null };
         aux.push(auxIdx[cod]);
       }
@@ -1346,7 +1385,9 @@
         if (!isComp) return;
         var cod = s(x.codigo);
         if (!cod || trilha[cod]) return;
-        var a = auxEntra(cod, x.descricao, x.unidade);
+        var a = auxEntra(cod, x.descricao, x.unidade, x.fonte);
+        var cuX = (x.cu != null) ? nm(x.cu) : nm(x.custoUnitario);
+        if (a.cuUsado === null && cuX > 0) a.cuUsado = cuX;
         var coef = (x.coef != null) ? x.coef : nm(x.coeficiente);
         a.quantidade += mult * coef;
         a.usadoEm[origem] = true;
@@ -1364,9 +1405,10 @@
         a.unidade = s(a.reg.unidade) || a.unidade;
         a.insumos = (a.reg.insumos || []).map(function (x) {
           var co = nm(x.coeficiente), cu = nm(x.custoUnitario);
-          return { codigo: s(x.codigo), descricao: s(x.descricao), unidade: s(x.unidade), fonte: s(x.fonte) || (baseOk ? s(baseOk.tabela) : ""), coef: co, cu: cu, ct: co * cu, cat: catDe(x), composicao: String(x.tipo || "").toUpperCase() === "COMPOSICAO" };
+          return { codigo: s(x.codigo), descricao: s(x.descricao), unidade: s(x.unidade), fonte: s(x.fonte) || s(a.reg._fonte) || (baseOk ? s(baseOk.tabela) : ""), coef: co, cu: cu, ct: co * cu, cat: catDe(x), composicao: String(x.tipo || "").toUpperCase() === "COMPOSICAO" };
         });
         a.valor = nm(a.reg.custoUnitario);
+        a.rotuloBase = s(a.reg._rotulo);   /* aberta pelo analítico: o título diz de qual tabela */
       } else {
         a.descricao = a.descLida; a.insumos = null; a.valor = null;
       }
@@ -1650,6 +1692,10 @@
     var auxSem = aux.filter(function (a) { return !a.reg; });
     /* mesma regra do aviso de "base não carregada": o edital 7.20 não pede a abertura das auxiliares, então a lista só é pendência quando a base é exigida */
     if (auxSem.length && baseExigida) pend.dados.push(auxSem.length + " composição(ões) auxiliar(es) sem detalhamento na base: " + auxSem.map(function (a) { return a.codigo; }).join(", ") + ".");
+    /* auxiliar aberta pelo analítico com valor diferente do preço que a composição do serviço usa: a pessoa confere (outra competência, UF ou desconto) */
+    var auxDifPreco = aux.filter(function (a) { return a.rotuloBase && a.cuUsado > 0 && !a.descontada && Math.abs(nm(a.valor) - a.cuUsado) > 0.011; });
+    if (auxDifPreco.length) pend.conferencia.push(auxDifPreco.length + " composição(ões) auxiliar(es) aberta(s) pelo analítico com valor diferente do usado nas composições dos serviços (conferir competência, UF e desconto): " +
+      auxDifPreco.slice(0, 12).map(function (a) { return a.codigo + " (" + a.rotuloBase + ": " + R(a.valor) + " x usado " + R(a.cuUsado) + ")"; }).join("; ") + (auxDifPreco.length > 12 ? "; e mais " + (auxDifPreco.length - 12) : "") + ".");
     var dl = lic.descontoLinear;
     if (dl && dl.incidencia) {
       var rotInc = dl.incidencia === "MAT" ? "no material" : (dl.incidencia === "MO" ? "na mão de obra" : "no equipamento");
@@ -2199,7 +2245,7 @@
     if (!d.aux.length) h += '<p class="ld-p">Nenhuma composição auxiliar citada.</p>';
     d.aux.forEach(function (a) {
       var tit = a.codigo + " " + a.descricao + (a.unidade ? " (" + a.unidade + ")" : "");
-      var nota = a.descontada ? "Com o desconto da proposta. Custo na tabela de referência: " + R(a.custoTabela) + "." : "";
+      var nota = a.descontada ? "Com o desconto da proposta. Custo na tabela de referência: " + R(a.custoTabela) + "." : (a.rotuloBase ? "Composição da tabela " + a.rotuloBase + "." : "");
       if (a.insumos) h += blocoComposicao(tit, a.insumos, a.valor, d.bdiPct, arr(a.valor * (1 + d.bdiPct / 100), 2), a.unidade, a.quantidade, nota, false, a.codigo);
       else if (d.baseExigida) h += '<div class="ld-it"><div class="ld-itt">' + esc(tit) + '</div><div class="ld-nota">Sem detalhamento na base de referência' + (d.tabelaRef ? " (" + esc(d.tabelaRef) + ")" : "") + '. Usada em: ' + esc(a.usadoEm.join(", ")) + '.</div></div>';
     });

@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.516",
+versao: "1.2.517",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -74552,7 +74552,7 @@ var cod = s(Ln.codigo || it.codigo);
 if (!cod || cod === "—") return null;
 if (it.modoCusto === "mo" || it.modoCusto === "matEq") return null;
 if (/ADMINISTRA[ÇC][ÃA]O\s+(LOCAL|DA\s+OBRA|DE\s+OBRA)/i.test(s(Ln.descricao))) return null;
-var c = null, rot = "", mes = "";
+var c = null, rot = "", mes = "", motivoMeta = "";
 if (ehSeinfra) {
 if (!baseOk) return naoAbriu("a base SEINFRA não foi carregada no programa ao gerar a proposta");
 if (!s(tab.seinfra)) {
@@ -74567,8 +74567,8 @@ if (rg && Array.isArray(rg.insumos) && rg.insumos.length) { c = rg; rot = s(base
 try {
 var r = opcoes.composicaoDe(it);
 if (r && Array.isArray(r.insumos) && r.insumos.length) {
-if (!ufOk(r.uf) || !s(r.mes) || !regimeOk(r.desonerado)) return naoAbriu("UF, competência ou regime da base " + (s(r.fonte) || "do item") + " diferente do projeto (ou não informado)");
-if (/SINAPI/i.test(s(r.fonte)) && compOrgao && compAAAAMM(r.mes) !== compOrgao) return naoAbriu("competência da SINAPI (" + s(r.mes) + ") diferente da do órgão");
+if (!ufOk(r.uf) || !s(r.mes) || !regimeOk(r.desonerado) || r.competenciaConferida === false) motivoMeta = "UF, competência ou regime da base " + (s(r.fonte) || "do item") + " diferente do projeto (ou não informado)";
+else if (/SINAPI/i.test(s(r.fonte)) && compOrgao && compAAAAMM(r.mes) !== compOrgao) motivoMeta = "competência da SINAPI (" + s(r.mes) + ") diferente da do órgão";
 c = r; rot = s(r.fonte) || fonteRaw.toUpperCase(); mes = s(r.mes);
 }
 } catch (eCd) { c = null; }
@@ -74587,6 +74587,7 @@ function somaTrunc() { var t = 0; ins.forEach(function (x) { t += Math.floor(nm(
 function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTrunc() - alvo) <= 0.005; }
 var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
 if (!(sm > 0)) return null;
+if (motivoMeta && !fecha(cu)) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
 if (!fecha(cu)) {
 if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
 var kf = cu / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
@@ -74938,11 +74939,33 @@ if (!m || typeof m !== "object") return;
 Object.keys(m).forEach(function (k) { if (!auxDesc[k] && m[k] && Array.isArray(m[k].insumos) && m[k].insumos.length) auxDesc[k] = m[k]; });
 });
 var aux = [], auxIdx = {};
-function auxEntra(cod, descLida, un) {
+function auxPeloAnalitico(cod, descLida, un, fonte) {
+if (typeof opcoes.composicaoDe !== "function") return null;
+var f = s(fonte).toUpperCase(), c = s(cod), Orc5 = O();
+var ehSin = !!f && (Orc5 && Orc5.ehSinapi ? !!Orc5.ehSinapi(f) : /SINAPI/.test(f));
+if (!f) { if (!/^C?\d{5,6}$/i.test(c)) return null; ehSin = true; }
+if (ehSin) c = c.replace(/^C(?=\d{5,6}$)/i, "");
+var r = null;
+try { r = opcoes.composicaoDe({ codigo: c, baseFonte: ehSin ? "SINAPI" : f, unidade: s(un) }); } catch (eAx) { r = null; }
+if (!r || !Array.isArray(r.insumos) || !r.insumos.length) return null;
+var Ut7 = U(), uk7 = function (u) { return (Ut7 && Ut7.unidadeChave) ? Ut7.unidadeChave(u) : s(u).toLowerCase(); };
+if (s(un) && s(r.unidade) && uk7(un) !== uk7(r.unidade)) return null;
+if (!f || c !== s(cod)) {
+var dl = norm(descLida), db = norm(r.descricao);
+if (!dl || !db || !(db.indexOf(dl) === 0 || parecido(dl, db) >= LIM_PARECIDO)) return null;
+}
+var tot = 0; r.insumos.forEach(function (x) { tot += nm(x.coeficiente) * nm(x.custoUnitario); });
+var fonteR = s(r.fonte) || (ehSin ? "SINAPI" : f);
+return { descricao: s(r.descricao) || s(descLida), unidade: s(r.unidade) || s(un), insumos: r.insumos,
+custoUnitario: nm(r.custoUnitario) > 0 ? nm(r.custoUnitario) : Math.round(tot * 100) / 100,
+_fonte: fonteR, _rotulo: fonteR + (s(r.mes) ? " " + s(r.mes) : "") + (s(r.uf) ? "/" + s(r.uf).toUpperCase() : "") };
+}
+function auxEntra(cod, descLida, un, fonte) {
 if (!auxIdx[cod]) {
 var dsc = auxDesc[cod] || null;
 var reg = dsc || (baseOk ? baseOk.obter(cod) : null);
-auxIdx[cod] = { codigo: cod, descLida: s(descLida), unidade: s(un), reg: reg, quantidade: 0, usadoEm: {},
+if (!reg) reg = auxPeloAnalitico(cod, descLida, un, fonte);
+auxIdx[cod] = { codigo: cod, descLida: s(descLida), unidade: s(un), reg: reg, quantidade: 0, usadoEm: {}, cuUsado: null,
 descontada: !!(dsc && Math.abs(nm(dsc.custoBase) - nm(dsc.custoUnitario)) > 0.00005), custoTabela: dsc ? nm(dsc.custoBase) : null };
 aux.push(auxIdx[cod]);
 }
@@ -74955,7 +74978,9 @@ var isComp = (x.composicao === true) || String(x.tipo || "").toUpperCase() === "
 if (!isComp) return;
 var cod = s(x.codigo);
 if (!cod || trilha[cod]) return;
-var a = auxEntra(cod, x.descricao, x.unidade);
+var a = auxEntra(cod, x.descricao, x.unidade, x.fonte);
+var cuX = (x.cu != null) ? nm(x.cu) : nm(x.custoUnitario);
+if (a.cuUsado === null && cuX > 0) a.cuUsado = cuX;
 var coef = (x.coef != null) ? x.coef : nm(x.coeficiente);
 a.quantidade += mult * coef;
 a.usadoEm[origem] = true;
@@ -74973,9 +74998,10 @@ a.descricao = s(a.reg.descricao);
 a.unidade = s(a.reg.unidade) || a.unidade;
 a.insumos = (a.reg.insumos || []).map(function (x) {
 var co = nm(x.coeficiente), cu = nm(x.custoUnitario);
-return { codigo: s(x.codigo), descricao: s(x.descricao), unidade: s(x.unidade), fonte: s(x.fonte) || (baseOk ? s(baseOk.tabela) : ""), coef: co, cu: cu, ct: co * cu, cat: catDe(x), composicao: String(x.tipo || "").toUpperCase() === "COMPOSICAO" };
+return { codigo: s(x.codigo), descricao: s(x.descricao), unidade: s(x.unidade), fonte: s(x.fonte) || s(a.reg._fonte) || (baseOk ? s(baseOk.tabela) : ""), coef: co, cu: cu, ct: co * cu, cat: catDe(x), composicao: String(x.tipo || "").toUpperCase() === "COMPOSICAO" };
 });
 a.valor = nm(a.reg.custoUnitario);
+a.rotuloBase = s(a.reg._rotulo);
 } else {
 a.descricao = a.descLida; a.insumos = null; a.valor = null;
 }
@@ -75216,6 +75242,9 @@ pend.conferencia.push((p && (p.texto || p.mensagem || p.descricao)) ? s(p.texto 
 });
 var auxSem = aux.filter(function (a) { return !a.reg; });
 if (auxSem.length && baseExigida) pend.dados.push(auxSem.length + " composição(ões) auxiliar(es) sem detalhamento na base: " + auxSem.map(function (a) { return a.codigo; }).join(", ") + ".");
+var auxDifPreco = aux.filter(function (a) { return a.rotuloBase && a.cuUsado > 0 && !a.descontada && Math.abs(nm(a.valor) - a.cuUsado) > 0.011; });
+if (auxDifPreco.length) pend.conferencia.push(auxDifPreco.length + " composição(ões) auxiliar(es) aberta(s) pelo analítico com valor diferente do usado nas composições dos serviços (conferir competência, UF e desconto): " +
+auxDifPreco.slice(0, 12).map(function (a) { return a.codigo + " (" + a.rotuloBase + ": " + R(a.valor) + " x usado " + R(a.cuUsado) + ")"; }).join("; ") + (auxDifPreco.length > 12 ? "; e mais " + (auxDifPreco.length - 12) : "") + ".");
 var dl = lic.descontoLinear;
 if (dl && dl.incidencia) {
 var rotInc = dl.incidencia === "MAT" ? "no material" : (dl.incidencia === "MO" ? "na mão de obra" : "no equipamento");
@@ -75681,7 +75710,7 @@ h += '<p class="ld-sub">Composições auxiliares citadas nas composições dos s
 if (!d.aux.length) h += '<p class="ld-p">Nenhuma composição auxiliar citada.</p>';
 d.aux.forEach(function (a) {
 var tit = a.codigo + " " + a.descricao + (a.unidade ? " (" + a.unidade + ")" : "");
-var nota = a.descontada ? "Com o desconto da proposta. Custo na tabela de referência: " + R(a.custoTabela) + "." : "";
+var nota = a.descontada ? "Com o desconto da proposta. Custo na tabela de referência: " + R(a.custoTabela) + "." : (a.rotuloBase ? "Composição da tabela " + a.rotuloBase + "." : "");
 if (a.insumos) h += blocoComposicao(tit, a.insumos, a.valor, d.bdiPct, arr(a.valor * (1 + d.bdiPct / 100), 2), a.unidade, a.quantidade, nota, false, a.codigo);
 else if (d.baseExigida) h += '<div class="ld-it"><div class="ld-itt">' + esc(tit) + '</div><div class="ld-nota">Sem detalhamento na base de referência' + (d.tabelaRef ? " (" + esc(d.tabelaRef) + ")" : "") + '. Usada em: ' + esc(a.usadoEm.join(", ")) + '.</div></div>';
 });

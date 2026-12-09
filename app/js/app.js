@@ -12850,16 +12850,19 @@
             if (Orcamento.ehSinapi(F)) {
               if (typeof Analitico === "undefined" || !Analitico.carregado || !Analitico.obter) return null;
               var compA = self._normComp(Analitico.competencia), compO = self._normComp(orc.competenciaSinapi);
-              if (!compA || !compO || compA !== compO) return null;
+              /* ⚠ 09/12/2026 (Paraipaba): competência do orçamento em branco ou diferente NÃO esconde mais a composição; vai marcada
+                 (competenciaConferida:false) e o motor só a imprime se fechar ao centavo com o custo do item (ou, na auxiliar, com a pendência) */
+              if (!compA) return null;
               var a = Analitico.obter(cod);
-              return a ? { codigo: cod, unidade: a.unidade, insumos: a.insumos, fonte: "SINAPI", uf: Analitico.uf, mes: String(Analitico.competencia || ""), desonerado: Analitico.desonerado } : null;
+              return a ? { codigo: cod, descricao: a.descricao, custoUnitario: a.custoUnitario, unidade: a.unidade, insumos: a.insumos, fonte: "SINAPI", uf: Analitico.uf, mes: String(Analitico.competencia || ""), desonerado: Analitico.desonerado, competenciaConferida: !!(compO && compA === compO) } : null;
             }
             if (!F || F === "PROPRIA" || F === "PROPRIO" || typeof AnaliticoBases === "undefined" || !AnaliticoBases.suporta(F)) return null;
             var meta = AnaliticoBases.meta(F), inst = AnaliticoBases.baseInstalada(F);
-            if (!meta || !inst || !AnaliticoBases.conferirCompetencia(meta, inst).mesmo || !meta.mes || !inst.competencia) return null;
+            if (!meta || !meta.mes) return null;
+            var compOk = !!(inst && inst.competencia && AnaliticoBases.conferirCompetencia(meta, inst).mesmo);
             var b = AnaliticoBases.obter(F, cod);
-            var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : inst.desonerado;
-            return b ? { codigo: cod, unidade: b.unidade, insumos: b.insumos, fonte: F, uf: meta.uf, mes: meta.rotuloComp || meta.mes, desonerado: reg } : null;
+            var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : (inst ? inst.desonerado : null);
+            return b ? { codigo: cod, descricao: b.descricao, custoUnitario: b.custoUnitario, unidade: b.unidade, insumos: b.insumos, fonte: F, uf: meta.uf, mes: meta.rotuloComp || meta.mes, desonerado: reg, competenciaConferida: compOk } : null;
           };
           /* Seções do pacote: 1º a escolha gravada (painel "O que sai na proposta", por licitante ou conta); sem ela, o modelo em uso da prévia
              (?previa=motor, "O que sai no documento"); sem nenhum dos dois, o PADRÃO da casa (sem custo por item, quantitativos, consumo e curva ABC). */
