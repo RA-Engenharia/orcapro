@@ -836,7 +836,7 @@
       if (!cod || cod === "—") return null;
       if (it.modoCusto === "mo" || it.modoCusto === "matEq") return null;
       if (/ADMINISTRA[ÇC][ÃA]O\s+(LOCAL|DA\s+OBRA|DE\s+OBRA)/i.test(s(Ln.descricao))) return null;
-      var c = null, rot = "", mes = "", motivoMeta = "";
+      var c = null, rot = "", mes = "", motivoMeta = "", compProvada = false;
       if (ehSeinfra) {
         /* sem a competencia SEINFRA declarada no projeto, a prova e a soma: a CPU da base tem de fechar ao centavo com o custo do item (ou o do orgao) */
         if (!baseOk) return naoAbriu("a base SEINFRA não foi carregada no programa ao gerar a proposta");
@@ -847,7 +847,7 @@
         if (!regimeOk(baseOk.desonerado)) return naoAbriu("regime do projeto " + txtReg(regimeProj) + " e da base " + txtReg(baseOk.desonerado));
         if (!ufOk(baseOk.uf)) return naoAbriu("UF do orçamento " + (ufOrcamento || "não informada") + " e da base " + (s(baseOk.uf) || "não informada"));
         var rg = baseOk.obter(cod);
-        if (rg && Array.isArray(rg.insumos) && rg.insumos.length) { c = rg; rot = s(baseOk.tabela) || "SEINFRA"; mes = s(baseOk.mes); }
+        if (rg && Array.isArray(rg.insumos) && rg.insumos.length) { c = rg; rot = s(baseOk.tabela) || "SEINFRA"; mes = s(baseOk.mes); compProvada = !!s(tab.seinfra) && norm(s(tab.seinfra)) === norm(s(baseOk.mes)); }
       } else if (typeof opcoes.composicaoDe === "function") {
         try {
           var r = opcoes.composicaoDe(it);
@@ -859,7 +859,7 @@
                desconto (soPelaSoma). Coeficientes e preços continuam os da base: nada é inventado. */
             if (!ufOk(r.uf) || !s(r.mes) || !regimeOk(r.desonerado) || r.competenciaConferida === false) motivoMeta = "UF, competência ou regime da base " + (s(r.fonte) || "do item") + " diferente do projeto (ou não informado)";
             else if (/SINAPI/i.test(s(r.fonte)) && compOrgao && compAAAAMM(r.mes) !== compOrgao) motivoMeta = "competência da SINAPI (" + s(r.mes) + ") diferente da do órgão";
-            c = r; rot = s(r.fonte) || fonteRaw.toUpperCase(); mes = s(r.mes);
+            c = r; rot = s(r.fonte) || fonteRaw.toUpperCase(); mes = s(r.mes); compProvada = !motivoMeta && r.competenciaConferida === true;
           }
         } catch (eCd) { c = null; }
       }
@@ -878,13 +878,21 @@
          CPU da base (nada é inventado: coeficientes e preços são os da base). */
       function somaTrunc() { var t = 0; ins.forEach(function (x) { t += Math.floor(nm(x.coeficiente) * nm(x.custoUnitario) * 100 + 1e-6) / 100; }); return Math.round(t * 100) / 100; }
       function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTrunc() - alvo) <= 0.005; }
+      /* 10/12/2026 (Forquilha/CE, SINAPI-CE 10/2026 desonerada): o órgão trunca o centavo também DENTRO das auxiliares (truncamento em
+         cascata). A base fica sempre ACIMA do custo dele, de 2 a 4 centavos (105024: base 53,79 x órgão 53,76; 89866: 8,02 x 8,00), e 47
+         de 71 CPUs saíam "Sem detalhamento". Cada linha impressa perde menos de 1 centavo no truncamento, então a base explica o custo do
+         órgão quando 0 <= base - órgão < 1 centavo x linhas da composição (nunca o órgão acima da base). Só vale para levar a CPU ao custo
+         do item pelo mesmo fator do desconto: coeficientes e insumos continuam os da base.
+         Revisão 10/12: só com a competência PROVADA (SINAPI com competenciaConferida; SEINFRA com a tabela do projeto = a da base). Sem
+         ela, outra versão da tabela até R$ 0,29 acima (30 linhas) sairia impressa como a do órgão. */
+      function fechaCascata(alvo) { if (!compProvada) return false; var d = Math.round((soma() - alvo) * 100) / 100; return d >= 0 && d < 0.01 * ins.length; }
       var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
       if (!(sm > 0)) return null;
       /* ⚠ base sem UF/competência/regime conferidos: só vale se fechar SOZINHA com o custo do item (nem fator de desconto, nem acerto de centavo) */
       if (motivoMeta && !fecha(cu)) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
       if (!fecha(cu)) {
         /* desconto: a base explica o custo do ÓRGÃO e o item tem outro custo → o fator de _escalarInsumos */
-        if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
+        if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto)) && Math.abs(cu - orgCusto) > 0.011) {
           /* 02/12/2026 (CAERN, revisão): o órgão TRUNCA cada linha, e a soma cheia da CPU passa alguns centavos do custo dele. O fator sobre
              o custo truncado levava essa sobra junto e ~300 de 697 saíam "Sem detalhamento" com 10% de desconto. A base já provou que é a
              do órgão (fecha(orgCusto)); o fator que leva a CPU ao custo do ITEM é sobre a soma dela mesma. */

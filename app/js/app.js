@@ -12813,7 +12813,7 @@
             try { montarPacote(base); } catch (eMp) { try { self.fecharProposta(); } catch (eFp) {} falhaAuto("falha ao montar o documento: " + (eMp && eMp.message ? eMp.message : eMp)); }
           }, orc);
         };
-        try { self._analiticoDoOrc(orc, depoisBase); } catch (eAn) { depoisBase(); return; }
+        try { self._analiticoDoOrc(orc, depoisBase, self._licRegimeAnalitico(orc, lic)); } catch (eAn) { depoisBase(); return; }
         /* TEMPO LIMITE: se o carregamento do analítico não responde (rede, arquivo grande), não fica em "Montando…" para sempre:
            passados 20 s segue sem ele, com o aviso (as pendências dizem de onde saiu a repartição MO/MAT/EQ). */
         if (!andou) relogio = setTimeout(function () {
@@ -13776,6 +13776,16 @@
       });
     },
 
+    /* Regime do analítico da proposta da licitação: o dos itens quando têm; sem regime nos itens, o do PROJETO (tabelas do edital > orçamento >
+       tabela de encargos do órgão). undefined = deixa o caminho de sempre decidir. */
+    _licRegimeAnalitico: function (orc, lic) {
+      try {
+        if (typeof Orcamento !== "undefined" && Orcamento.regimeDosItens && Orcamento.regimeDosItens(orc) != null) return undefined;
+        var r = (typeof LicitacaoDocs !== "undefined" && LicitacaoDocs.regimeProjeto) ? LicitacaoDocs.regimeProjeto(lic && lic.leitura, orc) : null;
+        return (r === true || r === false) ? r : undefined;
+      } catch (e) { return undefined; }
+    },
+
     /* Gera o MESMO _PRO.xlsx da exportação, sem tela. Resolve { ok, blob, nome, erro }. */
     _licGerarExcel: function (orc) {
       var self = this;
@@ -13789,7 +13799,7 @@
                 aoErro: falhou
               });
             } catch (e1) { falhou(e1); }
-          });
+          }, self._licRegimeAnalitico(orc, (typeof Licitacao !== "undefined" && Licitacao.cfg) ? Licitacao.cfg(orc) : null));
         } catch (e0) { falhou(e0); }
       });
     },
@@ -14956,13 +14966,17 @@
      * memória. Insumos e quebra MO/MAT/EQ de outro estado, entregues ao
      * cliente com cara de certo. Chama `pronto()` SEMPRE (com ou sem a base —
      * quem gera degrada sem a aba); fallback AO VIVO continua pelo VPS. */
-    _analiticoDoOrc: function (orc, pronto) {
+    /* `regimeForcado` (10/12/2026, Forquilha/CE): só a proposta da licitação passa, com o regime do PROJETO (LicitacaoDocs.regimeProjeto),
+       quando os itens não têm regime. O orc.desonerado sozinho não decide o analítico das outras telas: o assistente grava true por padrão
+       nos encargos (revisão de 10/12). Sem ele a proposta pegava a SINAPI onerada e 71 CPUs saíam "Sem detalhamento". */
+    _analiticoDoOrc: function (orc, pronto, regimeForcado) {
       var self = this;
       var ana = (typeof Analitico !== "undefined") ? Analitico : null;
       var ufAmb = String(self._baseUf || (typeof Sinapi !== "undefined" ? Sinapi.uf : "") || "").toUpperCase();
       var ufOrc = String((orc && orc.uf) || ufAmb || "").toUpperCase();
       var compOrc = self._normComp((orc && orc.competenciaSinapi) || (ufOrc === ufAmb && typeof Sinapi !== "undefined" ? Sinapi.competencia : ""));
-      var urlsX = self._prepararAnalitico(ufOrc, compOrc);
+      var forca = regimeForcado === true || regimeForcado === false;
+      var urlsX = forca ? self._prepararAnalitico(ufOrc, compOrc, regimeForcado) : self._prepararAnalitico(ufOrc, compOrc);
       if (!ana || !ufOrc || (!urlsX.local && !urlsX.live)) { pronto(); return; }
       var ufAna = String(ana.uf || "").toUpperCase(), compAna = self._normComp(ana.competencia);
       var chaveTent = ufOrc + "|" + compOrc;
@@ -14970,7 +14984,7 @@
          orçamento; se só existir o de nome antigo (caso comum nas instalações
          atualizadas por zip), não fica recarregando 18 MB a cada exportação —
          o `_avisarAnaliticoDeOutroMes` já contou ao usuário o que saiu. */
-      var mesmaUf = ana.carregado && ufAna === ufOrc;
+      var mesmaUf = ana.carregado && ufAna === ufOrc && (!forca || ana.desonerado === regimeForcado);
       var mesmoMes = !compOrc || !compAna || compAna === compOrc;
       if (mesmaUf && (mesmoMes || self._anaTentouComp === chaveTent)) { pronto(); return; }
       self._anaTentouComp = chaveTent;

@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.518",
+versao: "1.2.519",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -74552,7 +74552,7 @@ var cod = s(Ln.codigo || it.codigo);
 if (!cod || cod === "—") return null;
 if (it.modoCusto === "mo" || it.modoCusto === "matEq") return null;
 if (/ADMINISTRA[ÇC][ÃA]O\s+(LOCAL|DA\s+OBRA|DE\s+OBRA)/i.test(s(Ln.descricao))) return null;
-var c = null, rot = "", mes = "", motivoMeta = "";
+var c = null, rot = "", mes = "", motivoMeta = "", compProvada = false;
 if (ehSeinfra) {
 if (!baseOk) return naoAbriu("a base SEINFRA não foi carregada no programa ao gerar a proposta");
 if (!s(tab.seinfra)) {
@@ -74562,14 +74562,14 @@ if (exS && norm(s(exS.mes || exS.competencia || exS.versao)) !== norm(baseOk.mes
 if (!regimeOk(baseOk.desonerado)) return naoAbriu("regime do projeto " + txtReg(regimeProj) + " e da base " + txtReg(baseOk.desonerado));
 if (!ufOk(baseOk.uf)) return naoAbriu("UF do orçamento " + (ufOrcamento || "não informada") + " e da base " + (s(baseOk.uf) || "não informada"));
 var rg = baseOk.obter(cod);
-if (rg && Array.isArray(rg.insumos) && rg.insumos.length) { c = rg; rot = s(baseOk.tabela) || "SEINFRA"; mes = s(baseOk.mes); }
+if (rg && Array.isArray(rg.insumos) && rg.insumos.length) { c = rg; rot = s(baseOk.tabela) || "SEINFRA"; mes = s(baseOk.mes); compProvada = !!s(tab.seinfra) && norm(s(tab.seinfra)) === norm(s(baseOk.mes)); }
 } else if (typeof opcoes.composicaoDe === "function") {
 try {
 var r = opcoes.composicaoDe(it);
 if (r && Array.isArray(r.insumos) && r.insumos.length) {
 if (!ufOk(r.uf) || !s(r.mes) || !regimeOk(r.desonerado) || r.competenciaConferida === false) motivoMeta = "UF, competência ou regime da base " + (s(r.fonte) || "do item") + " diferente do projeto (ou não informado)";
 else if (/SINAPI/i.test(s(r.fonte)) && compOrgao && compAAAAMM(r.mes) !== compOrgao) motivoMeta = "competência da SINAPI (" + s(r.mes) + ") diferente da do órgão";
-c = r; rot = s(r.fonte) || fonteRaw.toUpperCase(); mes = s(r.mes);
+c = r; rot = s(r.fonte) || fonteRaw.toUpperCase(); mes = s(r.mes); compProvada = !motivoMeta && r.competenciaConferida === true;
 }
 } catch (eCd) { c = null; }
 }
@@ -74585,11 +74585,12 @@ return o;
 function soma() { var t = 0; ins.forEach(function (x) { t += nm(x.coeficiente) * nm(x.custoUnitario); }); return t; }
 function somaTrunc() { var t = 0; ins.forEach(function (x) { t += Math.floor(nm(x.coeficiente) * nm(x.custoUnitario) * 100 + 1e-6) / 100; }); return Math.round(t * 100) / 100; }
 function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTrunc() - alvo) <= 0.005; }
+function fechaCascata(alvo) { if (!compProvada) return false; var d = Math.round((soma() - alvo) * 100) / 100; return d >= 0 && d < 0.01 * ins.length; }
 var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
 if (!(sm > 0)) return null;
 if (motivoMeta && !fecha(cu)) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
 if (!fecha(cu)) {
-if (orgCusto !== null && orgCusto > 0 && fecha(orgCusto) && Math.abs(cu - orgCusto) > 0.011) {
+if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto)) && Math.abs(cu - orgCusto) > 0.011) {
 var kf = cu / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
 var dsc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null;
 var moCoefDoc = !!dsc && !orc.fechamento && !dsc.incidencia && dsc.moCoeficiente === true;

@@ -79815,7 +79815,7 @@ if (!auto) { montarPacote(base); return; }
 try { montarPacote(base); } catch (eMp) { try { self.fecharProposta(); } catch (eFp) {} falhaAuto("falha ao montar o documento: " + (eMp && eMp.message ? eMp.message : eMp)); }
 }, orc);
 };
-try { self._analiticoDoOrc(orc, depoisBase); } catch (eAn) { depoisBase(); return; }
+try { self._analiticoDoOrc(orc, depoisBase, self._licRegimeAnalitico(orc, lic)); } catch (eAn) { depoisBase(); return; }
 if (!andou) relogio = setTimeout(function () {
 if (andou) return;
 if (!auto) try { UI.toast("A base de insumos demorou mais de " + Math.round((self._licTempoBaseMs || 20000) / 1000) + " s para carregar. Segui sem ela; confira as pendências do pacote.", "aviso"); } catch (eT) {}
@@ -80625,6 +80625,13 @@ resolve({ ok: false, abortou: abortou, erro: abortou ? "O CertamePRO não respon
 });
 });
 },
+_licRegimeAnalitico: function (orc, lic) {
+try {
+if (typeof Orcamento !== "undefined" && Orcamento.regimeDosItens && Orcamento.regimeDosItens(orc) != null) return undefined;
+var r = (typeof LicitacaoDocs !== "undefined" && LicitacaoDocs.regimeProjeto) ? LicitacaoDocs.regimeProjeto(lic && lic.leitura, orc) : null;
+return (r === true || r === false) ? r : undefined;
+} catch (e) { return undefined; }
+},
 _licGerarExcel: function (orc) {
 var self = this;
 return new Promise(function (resolve) {
@@ -80637,7 +80644,7 @@ aoBlob: function (blob, nome) { resolve({ ok: true, blob: blob, nome: nome }); }
 aoErro: falhou
 });
 } catch (e1) { falhou(e1); }
-});
+}, self._licRegimeAnalitico(orc, (typeof Licitacao !== "undefined" && Licitacao.cfg) ? Licitacao.cfg(orc) : null));
 } catch (e0) { falhou(e0); }
 });
 },
@@ -81552,17 +81559,18 @@ if (Orcamento.totais(this.orcAtual).qtdItens < 1) { UI.toast("Adicione itens ant
 var orc = this.orcAtual;
 this._analiticoDoOrc(orc, function () { UI.toast("Gerando Excel (com aba de Insumos)…", "ok"); if (opc && opc.secoes) ExcelOrc.gerar(orc, { secoes: opc.secoes }); else ExcelOrc.gerar(orc); });
 },
-_analiticoDoOrc: function (orc, pronto) {
+_analiticoDoOrc: function (orc, pronto, regimeForcado) {
 var self = this;
 var ana = (typeof Analitico !== "undefined") ? Analitico : null;
 var ufAmb = String(self._baseUf || (typeof Sinapi !== "undefined" ? Sinapi.uf : "") || "").toUpperCase();
 var ufOrc = String((orc && orc.uf) || ufAmb || "").toUpperCase();
 var compOrc = self._normComp((orc && orc.competenciaSinapi) || (ufOrc === ufAmb && typeof Sinapi !== "undefined" ? Sinapi.competencia : ""));
-var urlsX = self._prepararAnalitico(ufOrc, compOrc);
+var forca = regimeForcado === true || regimeForcado === false;
+var urlsX = forca ? self._prepararAnalitico(ufOrc, compOrc, regimeForcado) : self._prepararAnalitico(ufOrc, compOrc);
 if (!ana || !ufOrc || (!urlsX.local && !urlsX.live)) { pronto(); return; }
 var ufAna = String(ana.uf || "").toUpperCase(), compAna = self._normComp(ana.competencia);
 var chaveTent = ufOrc + "|" + compOrc;
-var mesmaUf = ana.carregado && ufAna === ufOrc;
+var mesmaUf = ana.carregado && ufAna === ufOrc && (!forca || ana.desonerado === regimeForcado);
 var mesmoMes = !compOrc || !compAna || compAna === compOrc;
 if (mesmaUf && (mesmoMes || self._anaTentouComp === chaveTent)) { pronto(); return; }
 self._anaTentouComp = chaveTent;
