@@ -98,6 +98,62 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bi
 /* ------------------------------------------------- rolagem fina, na cor da casca (a do Windows, cinza e grossa, destoava) */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) * { scrollbar-width: thin; scrollbar-color: var(--rv-linha-forte) transparent; }
 
+/* =====================================================================
+ * RODADA 3 (11/12/2026) — o medidor passou a cobrir planta, folha e as
+ * disciplinas Hidrossanitário, Estrutura e Elétrica (antes só o {3D} em
+ * Coordenação). O que ele e os prints acharam:
+ * ===================================================================== */
+
+/* ---- 1. A disciplina pinta também o ESTADO (comando ligado, foco, borda do ativo)
+   ⚠ O bim-fino redefine --rv-foco/--rv-ativo/--rv-ativo-borda com 4 `.bim-revit` e, por isso, vencia a regra de
+     disciplina do bim-revit.css e do visual.css: em Elétrica o comando ligado ("Aparelho cria ponto") saía azul RA
+     com a aba e o Arquivo âmbar — duas cores de "ativo" na mesma tela. As linhas do bim-fino que deviam cuidar
+     disso começam com um `P[data-rv-disc-on]` que nunca foi expandido (só casariam com um <p>) e não valem nada.
+     Em Coordenação (sem data-rv-disc-on) nada muda: o azul da marca continua sendo o do ativo e do foco. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-disc-on] {
+  --rv-foco: var(--rv-disc-acento);
+  --rv-ativo-borda: var(--rv-disc-acento);
+  --rv-ativo: color-mix(in srgb, var(--rv-disc-acento) 14%, var(--rv-fita-bg));
+}
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-disc-on][data-rv-tema="escuro"] { --rv-ativo: color-mix(in srgb, var(--rv-disc-acento) 24%, var(--rv-fita-bg)); }
+
+/* ---- 2. Escuro: campo e aba ativa na família fria da casca
+   ⚠ Eles herdavam --rv-tela do tema escuro ANTIGO (#3f3f3f, cinza neutro): um retângulo cinza-claro num painel
+     azul-ardósia. A dica "Pesquisar" (cor fixa #4b5563 do app) ficava a 1,4:1 sobre ele — ilegível. O token
+     --rv-tela não muda aqui de propósito: a mesa da folha e a tela inicial também o usam. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-busca input,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-busca input[type="search"],
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val input:not([type="checkbox"]):not([type="radio"]):not([readonly]),
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val select { background: var(--rv-tela-2, #1d2024); color: var(--rv-painel-tx); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-doc[aria-selected="true"] { background: var(--rv-painel-cab); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) input::placeholder,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) textarea::placeholder { color: var(--rv-tx-off); opacity: 1; }
+
+/* ---- 3. Barra de título: o "×" (fechar projeto) e o "vincular" iguais aos vizinhos nos dois temas
+   ⚠ O estilo nasce em js/bimprojetosui.js (_css) com branco translúcido, feito para a barra de título escura
+     antiga: no claro o botão sumia (borda branca no branco), no escuro virava uma caixinha cinza. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo .bp-tbt { background: transparent; border: 1px solid transparent; color: var(--rv-titulo-tx); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo .bp-tbt:hover { background: var(--rv-hover); border-color: var(--rv-linha); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo .bp-tbt:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo .bp-tbt[data-bp-tit="fechar"] { min-width: 26px; padding: 0 6px; justify-content: center; font-size: 14px; color: var(--rv-tx-fraco); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo .bp-tbt[data-bp-tit="vincular"] { border-color: var(--rv-linha-forte); }
+
+/* ---- 4. Passar o mouse num comando da fita se vê
+   O fundo de passagem (#eaeef2 sobre #f8f9fa) mede 1,1:1 — some em monitor comum. Um filete fino, igual ao da
+   casca, dá a resposta sem engrossar nada (a cara fina continua: nada de fundo forte). O comando ligado mantém a
+   borda do ativo. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita .rv-cmd:hover:not(:disabled),
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita-mais > .rv-painel-rec:hover { border-color: var(--rv-linha-forte); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita .rv-cmd[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--rv-ativo-borda); }
+
+/* ---- 5. O que ainda media abaixo de 11 px ou de 24 px (fora os botões pequenos da fita, que ficam em 21 px) */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd-seta,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel-rec-seta { font-size: 11px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bbs-tit { font-size: 11px; }
+/* seletor de escala da barra da planta: 24 px como os botões ao lado (20 px era alvo pequeno e o "1:100" apertado).
+   ⚠ !important porque a altura de 20 px vem em estilo na linha (js/bimvistasui.js, sel.style.cssText) */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d select.rv-vb-sel { height: 24px !important; line-height: 22px !important; }
+
 /* ------------------------------------------------- movimento: só resposta a ação, e nenhum para quem pediu */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba,
