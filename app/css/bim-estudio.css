@@ -1,0 +1,109 @@
+/* =====================================================================
+ * bim-estudio.css — camada do ESPECIALISTA DE INTERFACE do BIM (11/12/2026).
+ *
+ * Pedido do Rogério: um especialista que analise a interface do modelador
+ * (organização, visibilidade, aparência) e implemente o que precisar para
+ * ficar mais bonito e moderno. A análise é MEDIDA por
+ * tools/auditar-visual-bim.js (nota 0–100 por tema). Antes desta folha:
+ * claro 72, escuro 67. O que pesava:
+ *   - contador "Elementos · Triângulos" ilegível no escuro (1,03:1): texto
+ *     solto em cima do 3D, cuja cor muda com o modelo e o fundo;
+ *   - 58 botões abaixo de 24 px (barra de título 22 px, barra da vista 20 px);
+ *   - letra de 10–10,5 px no selo da disciplina e no contador;
+ *   - busca do Navegador herdando o campo do app (16 px, pílula de 40 px),
+ *     fora de escala com o resto da casca (12 px);
+ *   - campos de Propriedades sem borda no tema claro (não parecem editáveis).
+ *
+ * Regras desta folha (o agente designer-bim segue as mesmas):
+ *   - carrega DEPOIS de css/bim-fino.css e só vale na pele nova;
+ *   - o prefixo repete `.bim-revit` 5 vezes para vencer o bim-fino (que usa
+ *     4) pela especificidade, sem !important — copie o prefixo ao editar;
+ *   - nenhum id, data-* ou ordem de comando muda (as e2e e o Rogério acham
+ *     as coisas por eles); fundo do 3D continua liso (e2e-bim-cara-nova [e]).
+ * ===================================================================== */
+
+/* ------------------------------------------------- barra de título: alvo de 26 px */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo { height: 32px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qat button:not(.rv-tacao) { width: 26px; height: 26px; border-radius: 5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qat .rv-tacao { height: 26px; border-radius: 5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-sair { height: 26px; border-radius: 5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-disc-sel { min-height: 26px; border-radius: 5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo-nome select.rv-obra { height: 26px; border-radius: 5px; }
+
+/* ------------------------------------------------- fita: cantos e estados num só raio (5 px) */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button { border-radius: 5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button:focus-visible,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qat button:focus-visible,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb:focus-visible,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-doc:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel-nome { letter-spacing: .01em; }
+
+/* ------------------------------------------------- abas de vista: a ativa ganha o fio da disciplina em cima */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-doc[aria-selected="true"] { box-shadow: inset 0 2px 0 var(--rv-disc-acento, var(--rv-foco)); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-doc .rv-x { font-size: 11px; min-width: 18px; min-height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-doc .rv-x:hover { background: var(--rv-hover); opacity: 1; }
+
+/* ------------------------------------------------- barra da vista e barra de status: 24 px */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb { height: 24px; min-width: 24px; border-radius: 5px; font-size: 11.5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-status { min-height: 24px; font-size: 11.5px; }
+
+/* ------------------------------------------------- contador e selo do 3D: etiqueta própria, legível em qualquer fundo
+   ⚠ O texto ficava solto em cima do desenho: no escuro, com o modelo atrás, o contraste medido caiu a 1,03:1. A etiqueta
+     tem fundo quase opaco e borda, então a leitura não depende do que o 3D está mostrando naquele canto. Sem
+     backdrop-filter: num ancestral ele vira bloco contentor do position:fixed e já encolheu o BIM a 0 px (07/10/2026). */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-hud {
+  background: color-mix(in srgb, var(--rv-painel-bg) 92%, transparent) !important;
+  border: 1px solid var(--rv-linha-forte) !important; border-radius: 6px !important;
+  padding: 3px 9px !important; font-size: 11.5px !important; color: var(--rv-tx-fraco) !important;
+  box-shadow: 0 1px 3px var(--rv-sombra);
+}
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-hud b { color: var(--rv-painel-tx); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-disc-selo {
+  font-size: 11.5px; border-radius: 6px; padding: 3px 10px 3px 8px; color: var(--rv-painel-tx);
+  background: color-mix(in srgb, var(--rv-painel-bg) 92%, transparent); box-shadow: 0 1px 3px var(--rv-sombra);
+}
+
+/* ------------------------------------------------- lateral: busca do Navegador na escala da casca */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-busca { padding: 6px 8px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-busca input,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-busca input[type="search"] {
+  height: 26px; min-height: 26px; padding: 0 8px; font-size: 12px; line-height: 24px;
+  border: 1px solid var(--rv-campo, var(--rv-linha-forte)); border-radius: 5px;
+  background: var(--rv-tela, #fff); color: var(--rv-painel-tx); box-shadow: none;
+}
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-busca input:focus { outline: 2px solid var(--rv-foco); outline-offset: -1px; border-color: var(--rv-foco); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-no { border-radius: 4px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-no:hover { background: var(--rv-hover); }
+
+/* ------------------------------------------------- Propriedades: campo editável tem cara de campo */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val input:not([type="checkbox"]):not([type="radio"]):not([readonly]),
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val select {
+  border: 1px solid var(--rv-campo, var(--rv-linha-forte)); border-radius: 4px; min-height: 24px;
+  background: var(--rv-tela, #fff); color: var(--rv-painel-tx);
+}
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val input:focus,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val select:focus { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
+
+/* ------------------------------------------------- rodada 2 (11/12/2026): o que ainda media abaixo de 24 px ou 11 px
+   ⚠ Os botões PEQUENOS da fita ficam em 21 px de propósito: a faixa de 92 px fixos foi pedido do Rogério na 1.2.296 ("os itens
+     ainda estão grandes"). Subir para 24 px alonga a faixa e tira altura do desenho — não mexer sem falar com ele. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo-nome .bp-titulo > .bp-tbt { min-height: 26px; border-radius: 5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .modela-selo { min-height: 24px; border-radius: 5px !important; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-btn-tipo { min-height: 24px; border-radius: 4px; }
+/* cubo de orientação: o estilo nasce no js/bim.js (texto 10 px, casinha 20 px); aqui só a leitura e o alvo */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-vcube:not(.cristal) .bim-vcube-face > b { font-size: 11px; letter-spacing: 0; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-vcube-casa { width: 24px; height: 24px; border-radius: 5px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-vcube-casa:hover { background: var(--rv-hover); }
+
+/* ------------------------------------------------- rolagem fina, na cor da casca (a do Windows, cinza e grossa, destoava) */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) * { scrollbar-width: thin; scrollbar-color: var(--rv-linha-forte) transparent; }
+
+/* ------------------------------------------------- movimento: só resposta a ação, e nenhum para quem pediu */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-doc,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb,
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-no { transition: background-color .12s ease, color .12s ease; }
+@media (prefers-reduced-motion: reduce) {
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) * { transition: none !important; }
+}

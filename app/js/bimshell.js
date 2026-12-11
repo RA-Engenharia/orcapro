@@ -819,7 +819,10 @@
           };
 
           if (gr) {
-            corpo.appendChild(b); col = null;
+            /* 11/12/2026 (especialista de interface): o grande NÃO fecha mais a pilha de pequenos. Antes, no painel Referência
+               (Níveis · Nível atual · Eixo · Plano de trabalho), cada pequeno entre dois grandes virava uma coluna de UM item, com
+               duas linhas vazias embaixo, e o "Eixo" parecia solto no meio. Agora o pequeno seguinte completa a pilha aberta. */
+            corpo.appendChild(b);
           } else {
             /* pequenos empilham de três em três */
             if (!col || col.childNodes.length >= 3) { col = el("div", "rv-col"); corpo.appendChild(col); }

@@ -117763,7 +117763,7 @@ if (c.emBreve) { self._emBreve(c); return; }
 self.executar(c.id);
 };
 if (gr) {
-corpo.appendChild(b); col = null;
+corpo.appendChild(b);
 } else {
 if (!col || col.childNodes.length >= 3) { col = el("div", "rv-col"); corpo.appendChild(col); }
 col.appendChild(b);
