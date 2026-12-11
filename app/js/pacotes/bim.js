@@ -208729,12 +208729,15 @@ Promise.resolve().then(function () { self._marcarCtx(); });
 },
 _marcarCtx: function () {
 var s = SH(); if (!s || !s._raiz) return;
-var self = this, nomes = {}; arr((R().aba("modificar") || {}).paineis).forEach(function (p) { if (self._ehCtx(p)) nomes[p.nome] = 1; });
+var self = this, nomes = {}, mudouLargura = false; arr((R().aba("modificar") || {}).paineis).forEach(function (p) { if (self._ehCtx(p)) nomes[p.nome] = 1; });
 [].slice.call(s._raiz.querySelectorAll(".rv-fita .rv-painel")).forEach(function (pn) {
 var n = pn.querySelector(".rv-painel-nome"), on = R().abaAtiva() === "modificar" && n && nomes[n.textContent];
 if (on) pn.setAttribute("data-fx-ctx-painel", "1"); else pn.removeAttribute("data-fx-ctx-painel");
-if (R().abaAtiva() === "modificar" && n && n.textContent === "Modificar") pn.setAttribute("data-fx-compacto", "1"); else pn.removeAttribute("data-fx-compacto");
+var compacto = R().abaAtiva() === "modificar" && n && n.textContent === "Modificar";
+if (compacto !== pn.hasAttribute("data-fx-compacto")) mudouLargura = true;
+if (compacto) pn.setAttribute("data-fx-compacto", "1"); else pn.removeAttribute("data-fx-compacto");
 });
+if (mudouLargura && s._ajustarFita) { try { s._ajustarFita(); } catch (eAj) {} }
 }
 };
 global.BimFita = BimFita;

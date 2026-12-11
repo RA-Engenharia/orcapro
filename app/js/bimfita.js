@@ -1682,13 +1682,20 @@
     },
     _marcarCtx: function () {
       var s = SH(); if (!s || !s._raiz) return;
-      var self = this, nomes = {}; arr((R().aba("modificar") || {}).paineis).forEach(function (p) { if (self._ehCtx(p)) nomes[p.nome] = 1; });
+      var self = this, nomes = {}, mudouLargura = false; arr((R().aba("modificar") || {}).paineis).forEach(function (p) { if (self._ehCtx(p)) nomes[p.nome] = 1; });
       [].slice.call(s._raiz.querySelectorAll(".rv-fita .rv-painel")).forEach(function (pn) {
         var n = pn.querySelector(".rv-painel-nome"), on = R().abaAtiva() === "modificar" && n && nomes[n.textContent];
         if (on) pn.setAttribute("data-fx-ctx-painel", "1"); else pn.removeAttribute("data-fx-ctx-painel");
         /* Modificar › Modificar: 17 ferramentas só com o ícone (o nome e o atalho estão na dica) — a aba cabe na tela */
-        if (R().abaAtiva() === "modificar" && n && n.textContent === "Modificar") pn.setAttribute("data-fx-compacto", "1"); else pn.removeAttribute("data-fx-compacto");
+        var compacto = R().abaAtiva() === "modificar" && n && n.textContent === "Modificar";
+        if (compacto !== pn.hasAttribute("data-fx-compacto")) mudouLargura = true;
+        if (compacto) pn.setAttribute("data-fx-compacto", "1"); else pn.removeAttribute("data-fx-compacto");
       });
+      /* ⚠ RODADA 4 DO ESPECIALISTA DE INTERFACE (11/12/2026): a marca de compacto chega DEPOIS do pintarFita, que já tinha
+         decidido o "Mais painéis" medindo o painel Modificar com os 17 rótulos (1.980 px de faixa em vez de 1.520). Resultado:
+         a aba Modificar mandava Modificar (Mover, Copiar, Girar, Espelhar…), Ocultar e isolar, Similar e grupos e Caixa de
+         seleção para o "Mais" e deixava ~600 px vazios na faixa. A largura mudou → refaz o ajuste (os nós são os mesmos). */
+      if (mudouLargura && s._ajustarFita) { try { s._ajustarFita(); } catch (eAj) {} }
     }
   };
 

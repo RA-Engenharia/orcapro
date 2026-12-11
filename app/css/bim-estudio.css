@@ -154,6 +154,37 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bb
    ⚠ !important porque a altura de 20 px vem em estilo na linha (js/bimvistasui.js, sel.style.cssText) */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d select.rv-vb-sel { height: 24px !important; line-height: 22px !important; }
 
+/* =====================================================================
+ * RODADA 4 (11/12/2026) — o medidor passou a cobrir as 8 disciplinas do
+ * seletor, uma parede selecionada (Propriedades + "Modificar | Paredes"), o
+ * "Mais painéis" aberto, o menu de disciplina e o celular (390 × 844, toque).
+ * O que ele e os prints acharam (o defeito da aba Modificar, que mandava o
+ * painel Modificar para o "Mais" com a faixa meio vazia, é JS: js/bimfita.js,
+ * _marcarCtx):
+ * ===================================================================== */
+
+/* ---- 1. "Mais painéis" aberto: o botão mostra que está aberto
+   Aberto, ele ficava igual ao fechado — só a janela embaixo dizia o estado. Mesmo fundo e borda do comando ligado. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita-mais[data-aberto] > .rv-painel-rec { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
+
+/* ---- 2. Celular (≤ 640 px, onde a fita some e a barra flutuante volta — css/bim-revit.css)
+   ⚠ O cubo de orientação (z 5) nascia no canto de cima, POR CIMA da barra de ferramentas (z 4): a 390 px ele
+     escondia "Ultra", o contraste e metade do "Enquadrar". Desce para baixo das duas linhas da barra (94 px a 362 px
+     de largura). Tamanho mantido: menor, o "FRONTAL" ficava abaixo de 11 px.
+   ⚠ "Fechar ferramentas" era branco sobre verde #16a34a (3,3:1, abaixo do AA) e verde é cor de estado, não de ação:
+     vai para o azul da marca (6:1). O estilo nasce em linha (js/bim.js, barToggle.style.cssText) — daí o !important.
+   ⚠ "+ IFC" tinha fundo em degradê (o .btn.primary do app): nada de degradê decorativo na casca, e o medidor não
+     consegue ler contraste sobre degradê. Fica no grafite liso do mesmo tom.
+   ⚠ Na barra de título, as duas barras de acesso rápido da ESQUERDA (Pranchas/Cena/Prancha Viva e Salvar…Linhas finas)
+     eram espremidas pelo flex a 6 e 14 px com overflow: hidden — nenhum botão alcançável, só uma lasca ("[") ao lado
+     do "— NativBIM". Somem no celular; a da direita (camadas, tema, tela cheia), que cabe inteira, fica. */
+@media (max-width: 640px) {
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo > .rv-qat:not(:last-child) { display: none; }
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-tela > .bim-vcube { top: 104px !important; }
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra-toggle] { background: #2d6a9c !important; color: #fff !important; }
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra] .btn.primary { background: #262c35 !important; background-image: none !important; color: #fff; }
+}
+
 /* ------------------------------------------------- movimento: só resposta a ação, e nenhum para quem pediu */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba,

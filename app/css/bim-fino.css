@@ -147,7 +147,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel-no
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd { width: auto; min-width: 46px; max-width: 98px; height: 66px; min-height: 0; padding: 3px 5px 1px; gap: 2px; justify-content: flex-start; border-radius: 3px; border: 1px solid transparent; font-size: 11.5px; font-weight: 400; color: var(--rv-fita-tx); box-sizing: border-box; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd:hover:not(:disabled) { background: var(--rv-hover); border-color: transparent; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); box-shadow: none; }
-P[data-rv-disc-on] .rv-cmd[aria-pressed="true"] { box-shadow: none; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd:disabled { color: var(--rv-tx-off); }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd-ico { height: 32px; width: 32px; flex: 0 0 32px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd-ico svg { width: 32px; height: 32px; margin: 0 !important; vertical-align: 0 !important; stroke-width: 1; }
@@ -163,15 +162,18 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd.rv-cm
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button svg { color: var(--rv-fita-tx); opacity: .82; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button:hover:not(:disabled) svg { opacity: 1; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button[aria-pressed="true"] svg { color: var(--rv-foco); opacity: 1; }
-P[data-rv-disc-on] .rv-fita button svg { color: var(--rv-fita-tx); }
-P[data-rv-disc-on] .rv-fita button[aria-pressed="true"] svg { color: var(--rv-disc-acento, var(--rv-foco)); }
+/* (rodada 4, 11/12/2026) aqui havia três linhas começando com `P[data-rv-disc-on]` — o prefixo nunca foi expandido (commit
+   5a9c4e72e) e elas só casariam com um <p>. Não faziam nada: o ícone já é grafite pela regra de cima, o ligado já leva --rv-foco,
+   e o css/bim-estudio.css (rodada 3, item 1) faz --rv-foco = cor da disciplina quando há disciplina. Tiradas, sem mudança na tela. */
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button { border-radius: 3px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd-seta { font-size: 10px; line-height: 1; opacity: .7; margin: 0 0 0 3px; display: inline-block; }
 
 /* o "Mais painéis": o que não coube na largura da faixa (BimShell._ajustarFita). Botão do tamanho de um comando grande no fim da faixa;
    aberto, é uma JANELA que flutua sobre a vista (position: fixed, posição calculada em _abrirPainelFita): a faixa e a vista não mudam de altura */
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita-mais { padding: 0 3px; border-right: 0; position: relative; margin-left: auto; }
-P[data-rv-recolhe="1"] .rv-fita { overflow: visible; position: relative; z-index: 40; }
+/* (rodada 4) aqui havia `P[data-rv-recolhe="1"] .rv-fita { overflow: visible; position: relative; z-index: 40 }`, também com o prefixo
+   nunca expandido. Não foi ativada: o "Mais painéis" aberto é position: fixed e já sai inteiro por cima da vista (prints da rodada 4,
+   cenário "mais", claro e escuro); e overflow: visible na faixa deixaria vazar o que não coube na largura. */
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita-mais > .rv-painel-rec { appearance: none; font: inherit; display: inline-flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; min-width: 56px; height: 66px; margin: 0; padding: 3px 6px 1px; box-sizing: border-box; background: transparent; border: 1px solid transparent; border-radius: 3px; color: var(--rv-fita-tx); font-size: 11.5px; line-height: 13px; cursor: pointer; position: relative; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita-mais > .rv-painel-rec:hover { background: var(--rv-hover); }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita-mais > .rv-painel-rec:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
