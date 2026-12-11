@@ -79810,10 +79810,31 @@ var andou = false, relogio = null;
 var depoisBase = function () {
 if (andou) return; andou = true;
 if (relogio) { clearTimeout(relogio); relogio = null; }
+var comBase = function () {
 self._licPegarBase(lic, function (base) {
 if (!auto) { montarPacote(base); return; }
 try { montarPacote(base); } catch (eMp) { try { self.fecharProposta(); } catch (eFp) {} falhaAuto("falha ao montar o documento: " + (eMp && eMp.message ? eMp.message : eMp)); }
 }, orc);
+};
+var estaduais = [];
+try {
+(orc.etapas || []).forEach(function (e) { ((e && e.itens) || []).forEach(function (it) {
+var F = String((it && (it.baseFonte || it.origem)) || "").toUpperCase().trim();
+if (F && F !== "SEINFRA" && !Orcamento.ehSinapi(F) && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(F) && estaduais.indexOf(F) < 0) estaduais.push(F);
+}); });
+} catch (eEst) { estaduais = []; }
+var foi = false, seguirBase = function () { if (foi) return; foi = true; comBase(); };
+var esperarCarregando = function () {
+if (foi) return;
+var vivos = estaduais.filter(function (F) { return self._anaBasesEstado(F) === "carregando"; });
+if (!vivos.length) { seguirBase(); return; }
+setTimeout(esperarCarregando, 200);
+};
+if (!estaduais.length) { seguirBase(); return; }
+setTimeout(seguirBase, self._licTempoBaseMs || 20000);
+var pediu = false;
+try { pediu = self._anaBasesGarantir(estaduais, esperarCarregando); } catch (eGar) { seguirBase(); return; }
+if (!pediu) esperarCarregando();
 };
 try { self._analiticoDoOrc(orc, depoisBase, self._licRegimeAnalitico(orc, lic)); } catch (eAn) { depoisBase(); return; }
 if (!andou) relogio = setTimeout(function () {
@@ -79852,7 +79873,7 @@ var meta = AnaliticoBases.meta(F), inst = AnaliticoBases.baseInstalada(F);
 if (!meta || !meta.mes) return null;
 var compOk = !!(inst && inst.competencia && AnaliticoBases.conferirCompetencia(meta, inst).mesmo);
 var b = AnaliticoBases.obter(F, cod);
-var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : (inst ? inst.desonerado : null);
+var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : (inst && compOk ? inst.desonerado : null);
 return b ? { codigo: cod, descricao: b.descricao, custoUnitario: b.custoUnitario, unidade: b.unidade, insumos: b.insumos, fonte: F, uf: meta.uf, mes: meta.rotuloComp || meta.mes, desonerado: reg, competenciaConferida: compOk } : null;
 };
 try {

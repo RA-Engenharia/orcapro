@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.519",
+versao: "1.2.520",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -74588,9 +74588,14 @@ function fecha(alvo) { return Math.abs(soma() - alvo) <= 0.01 || Math.abs(somaTr
 function fechaCascata(alvo) { if (!compProvada) return false; var d = Math.round((soma() - alvo) * 100) / 100; return d >= 0 && d < 0.01 * ins.length; }
 var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
 if (!(sm > 0)) return null;
-if (motivoMeta && !fecha(cu)) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
+var ofB = nm(c.custoUnitario);
+var provadaPeloOrgao = !/SINAPI/i.test(rot) && orgCusto !== null && orgCusto > 0 && (Math.abs(sm - orgCusto) <= 0.01 ||
+(ofB > 0 && Math.abs(ofB - orgCusto) <= 0.005 && Math.abs(sm - orgCusto) <= Math.min(Math.max(0.02, 0.005 * orgCusto), 0.50)));
+var acertoSoCentavo = false;
+if (motivoMeta && !fecha(cu) && !provadaPeloOrgao) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
 if (!fecha(cu)) {
-if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto)) && Math.abs(cu - orgCusto) > 0.011) {
+if (provadaPeloOrgao && orgCusto !== null && Math.abs(cu - orgCusto) <= 0.011) acertoSoCentavo = true;
+else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > 0.011) {
 var kf = cu / (Math.abs(sm - orgCusto) <= 0.01 ? orgCusto : sm);
 var dsc = lic.descontoLinear || lic.descontoItens || lic.readequadaAoLance || null;
 var moCoefDoc = !!dsc && !orc.fechamento && !dsc.incidencia && dsc.moCoeficiente === true;
@@ -74599,7 +74604,7 @@ if (rMO.mo) daBaseMoCoef++;
 else ins.forEach(function (x) { x.custoUnitario = Math.round(nm(x.custoUnitario) * kf * 1e4) / 1e4; if (x.custoTotal != null) x.custoTotal = Math.round(nm(x.coeficiente) * nm(x.custoUnitario) * 1e4) / 1e4; });
 sm = soma(); daBaseEsc++; escalou = true;
 }
-if (escalou && !fecha(cu)) {
+if ((escalou || acertoSoCentavo) && !fecha(cu)) {
 var brutos = ins.map(function (x) { return nm(x.coeficiente) * nm(x.custoUnitario); });
 var pos = []; brutos.forEach(function (v, n) { if (v >= 0.01) pos.push(n); });
 var fixo = 0, cents = brutos.map(function (v) { var c = v >= 0.01 ? 0 : Math.round(v * 100) / 100; fixo += c; return c; });
@@ -74896,8 +74901,9 @@ validade: vEd ? validadeExt(vEd) : (vTxt || validadeExt(vCom)),
 validadeInicio: contagemValidade(lic.validadeInicio),
 prazoInicio: s(opcoes.prazoInicio) || s(lic.prazoInicio)
 };
-var cartaEd = (lic.cartaDoEdital && typeof lic.cartaDoEdital === "object" && s(lic.cartaDoEdital.nome)) ? { nome: s(lic.cartaDoEdital.nome), pagina: lic.cartaDoEdital.pagina || null } : null;
-if (cartaEd) pend.dados.push("A carta de apresentação é a do modelo do edital (" + cartaEd.nome + "), preenchida no CertamePRO.");
+var cartaEdModelo = (lic.cartaDoEdital && typeof lic.cartaDoEdital === "object" && s(lic.cartaDoEdital.nome)) ? { nome: s(lic.cartaDoEdital.nome), pagina: lic.cartaDoEdital.pagina || null } : null;
+var cartaEd = null;
+if (cartaEdModelo) pend.dados.push("O edital tem modelo próprio de carta (" + cartaEdModelo.nome + "), preenchido no CertamePRO à parte. A proposta completa leva a carta \"Proposta de Preços\" do OrçaPRO.");
 var rotCarta = cartaEd ? "o orçamento" : "a carta";
 var txtPrazo = s(opcoes.prazo) || s(orc.comercial && orc.comercial.prazoExecucao), prazoDiverge = false, diasTxt = diasDoTexto(txtPrazo);
 if (prazoDias) {
@@ -74943,12 +74949,18 @@ var aux = [], auxIdx = {};
 function auxPeloAnalitico(cod, descLida, un, fonte) {
 if (typeof opcoes.composicaoDe !== "function") return null;
 var f = s(fonte).toUpperCase(), c = s(cod), Orc5 = O();
-var ehSin = !!f && (Orc5 && Orc5.ehSinapi ? !!Orc5.ehSinapi(f) : /SINAPI/.test(f));
+var ehSin = !!f && ((Orc5 && Orc5.ehSinapi ? !!Orc5.ehSinapi(f) : false) || /^SINAPI(\b|_)/.test(f));
 if (!f) { if (!/^C?\d{5,6}$/i.test(c)) return null; ehSin = true; }
 if (ehSin) c = c.replace(/^C(?=\d{5,6}$)/i, "");
+var mF = ehSin ? f.match(/(\d{1,2})[-\/.](\d{4})/) : null;
+var compF = mF ? mF[2] + "-" + ("0" + mF[1]).slice(-2) : "";
 var r = null;
 try { r = opcoes.composicaoDe({ codigo: c, baseFonte: ehSin ? "SINAPI" : f, unidade: s(un) }); } catch (eAx) { r = null; }
 if (!r || !Array.isArray(r.insumos) || !r.insumos.length) return null;
+if (compF) {
+var mR = s(r.mes).match(/^(\d{4})-(\d{1,2})|^(\d{1,2})\/(\d{4})/), compR = mR ? (mR[1] ? mR[1] + "-" + ("0" + mR[2]).slice(-2) : mR[4] + "-" + ("0" + mR[3]).slice(-2)) : "";
+if (!compR || compR !== compF) return null;
+}
 var Ut7 = U(), uk7 = function (u) { return (Ut7 && Ut7.unidadeChave) ? Ut7.unidadeChave(u) : s(u).toLowerCase(); };
 if (s(un) && s(r.unidade) && uk7(un) !== uk7(r.unidade)) return null;
 if (!f || c !== s(cod)) {

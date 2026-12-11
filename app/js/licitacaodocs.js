@@ -889,10 +889,27 @@
       var cu = nm(Ln.custoUnitario), sm = soma(), escalou = false;
       if (!(sm > 0)) return null;
       /* ⚠ base sem UF/competência/regime conferidos: só vale se fechar SOZINHA com o custo do item (nem fator de desconto, nem acerto de centavo) */
-      if (motivoMeta && !fecha(cu)) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
+      /* 10/12/2026 (Forquilha/CE, 13 itens ORSE): base ESTADUAL de outra UF (ORSE é sempre SE) ou sem a base instalada para conferir o
+         mês caía aqui e, com desconto, nunca fechava com o custo do item. A prova que vale mais que UF/mês/regime declarados: a soma
+         CHEIA da composição da base é o custo do ÓRGÃO ao centavo (05067: 20,37 = 20,37) — é a composição que ele usou. Só para base
+         estadual (SINAPI continua com a trava de competência) e só com a soma exata (nunca a cascata, que tolera centavos). */
+      /* O site do ORSE arredonda cada linha e a soma delas pode passar 1 a 3 centavos do Valor Total oficial (05067: linhas 20,39;
+         coeficiente x preço 20,3825; oficial 20,37). A prova é dupla: o preço OFICIAL do código na base (custoUnitario) é o custo do
+         órgão ao centavo, e a soma das linhas fica dentro da tolerância do contrato da base (max(R$ 0,02; 0,5%)). */
+      var ofB = nm(c.custoUnitario);
+      var provadaPeloOrgao = !/SINAPI/i.test(rot) && orgCusto !== null && orgCusto > 0 && (Math.abs(sm - orgCusto) <= 0.01 ||
+        (ofB > 0 && Math.abs(ofB - orgCusto) <= 0.005 && Math.abs(sm - orgCusto) <= Math.min(Math.max(0.02, 0.005 * orgCusto), 0.50)));
+      /* revisão 10/12: teto de R$ 0,50 (sem ele, 0,5% de um item de R$ 8.000 = R$ 40 cobriria uma linha faltando, que o fator do
+         desconto espalharia nos insumos, e a CPU fecharia disfarçando o buraco). Meio centavo por linha não basta: o ORSE põe a
+         subcomposição pelo preço oficial arredondado (10549: 3,97; por dentro 3,9735), e 11092 fica 0,047 acima em 7 linhas. */
+      var acertoSoCentavo = false;
+      if (motivoMeta && !fecha(cu) && !provadaPeloOrgao) return naoAbriu(motivoMeta + ", e a composição da base não fecha com o custo do item");
       if (!fecha(cu)) {
         /* desconto: a base explica o custo do ÓRGÃO e o item tem outro custo → o fator de _escalarInsumos */
-        if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto)) && Math.abs(cu - orgCusto) > 0.011) {
+        /* revisão 10/12: SEM desconto (custo do item = custo do órgão) a CPU provada pelo órgão não leva fator nenhum: os preços dos
+           insumos ficam os da tabela e só o centavo de cada linha é acertado (abaixo); não fechando assim, não abre. */
+        if (provadaPeloOrgao && orgCusto !== null && Math.abs(cu - orgCusto) <= 0.011) acertoSoCentavo = true;
+        else if (orgCusto !== null && orgCusto > 0 && (fecha(orgCusto) || fechaCascata(orgCusto) || provadaPeloOrgao) && Math.abs(cu - orgCusto) > 0.011) {
           /* 02/12/2026 (CAERN, revisão): o órgão TRUNCA cada linha, e a soma cheia da CPU passa alguns centavos do custo dele. O fator sobre
              o custo truncado levava essa sobra junto e ~300 de 697 saíam "Sem detalhamento" com 10% de desconto. A base já provou que é a
              do órgão (fecha(orgCusto)); o fator que leva a CPU ao custo do ITEM é sobre a soma dela mesma. */
@@ -914,7 +931,7 @@
         }
         /* sobra de centavo da conta em 4 casas (coeficiente grande x unitário): cada linha imprime o valor ao centavo, para baixo ou para
            cima, até somar o custo do item (método do maior resto, o mesmo das etapas). Nenhuma linha sai mais de um centavo do coeficiente x unitário. */
-        if (escalou && !fecha(cu)) {
+        if ((escalou || acertoSoCentavo) && !fecha(cu)) {
           var brutos = ins.map(function (x) { return nm(x.coeficiente) * nm(x.custoUnitario); });
           /* revisão 02/12 (SICRO 3806396): só linha de um centavo para cima entra no acerto. Insumo de preço zero (ou de fração de centavo)
              nunca ganha valor nem fica negativo; sem linha que absorva, o item segue "Sem detalhamento". */
@@ -1285,10 +1302,14 @@
       validadeInicio: contagemValidade(lic.validadeInicio),
       prazoInicio: s(opcoes.prazoInicio) || s(lic.prazoInicio)   // sem valor padrão escondido: sem opcoes.prazoInicio a frase de início não existe
     };
-    /* CARTA DO EDITAL: se o pacote traz `carta_do_edital` ({nome, pagina}), a carta de apresentação é a do modelo do edital, preenchida no
-       CertamePRO, e o documento NÃO sai com a carta do OrçaPRO (começa no Resumo). Os dados que só a carta usa deixam de ser pendência. */
-    var cartaEd = (lic.cartaDoEdital && typeof lic.cartaDoEdital === "object" && s(lic.cartaDoEdital.nome)) ? { nome: s(lic.cartaDoEdital.nome), pagina: lic.cartaDoEdital.pagina || null } : null;
-    if (cartaEd) pend.dados.push("A carta de apresentação é a do modelo do edital (" + cartaEd.nome + "), preenchida no CertamePRO.");
+    /* CARTA DO EDITAL: o pacote pode trazer `carta_do_edital` ({nome, pagina}) quando o edital tem modelo próprio de carta (o CertamePRO
+       preenche esse modelo à parte). ⚠ DECISÃO DO ROGÉRIO (10/12/2026, Pacajus 026/2026CP): a PROPOSTA COMPLETA sai SEMPRE no modelo
+       completo (Pacoti 2611.01): "Proposta de Preços" (carta com declarações, dados bancários e assinatura) + 1 Planilha ... 7 Encargos.
+       Antes, com carta_do_edital a proposta começava direto na planilha e saiu para o cliente "faltando as informações do início".
+       Por isso `cartaEd` fica null (a carta do OrçaPRO e as pendências dela valem sempre); o modelo do edital só vira um aviso. */
+    var cartaEdModelo = (lic.cartaDoEdital && typeof lic.cartaDoEdital === "object" && s(lic.cartaDoEdital.nome)) ? { nome: s(lic.cartaDoEdital.nome), pagina: lic.cartaDoEdital.pagina || null } : null;
+    var cartaEd = null;
+    if (cartaEdModelo) pend.dados.push("O edital tem modelo próprio de carta (" + cartaEdModelo.nome + "), preenchido no CertamePRO à parte. A proposta completa leva a carta \"Proposta de Preços\" do OrçaPRO.");
     var rotCarta = cartaEd ? "o orçamento" : "a carta";
     /* PRAZO DA CARTA. Com o prazo em dias lido do edital, a carta usa ELE ("120 (cento e vinte) dias"); o texto do comercial do
        orçamento não manda sobre ele. Se o texto existir e divergir (ou não der para converter em dias), avisa com os dois e a
@@ -1357,12 +1378,21 @@
     function auxPeloAnalitico(cod, descLida, un, fonte) {
       if (typeof opcoes.composicaoDe !== "function") return null;
       var f = s(fonte).toUpperCase(), c = s(cod), Orc5 = O();
-      var ehSin = !!f && (Orc5 && Orc5.ehSinapi ? !!Orc5.ehSinapi(f) : /SINAPI/.test(f));
+      /* 10/12/2026 (Forquilha, COMP. 15): o CertamePRO grava a fonte com a competência ("SINAPI 10-2026"); ehSinapi só aceita
+         "SINAPI"/"SINAPI_DES" e a auxiliar ia procurar numa base "SINAPI 10-2026" que não existe: saía "Sem detalhamento". */
+      var ehSin = !!f && ((Orc5 && Orc5.ehSinapi ? !!Orc5.ehSinapi(f) : false) || /^SINAPI(\b|_)/.test(f));
       if (!f) { if (!/^C?\d{5,6}$/i.test(c)) return null; ehSin = true; }
       if (ehSin) c = c.replace(/^C(?=\d{5,6}$)/i, "");
+      /* revisão 10/12: a competência escrita na fonte ("SINAPI 09-2026") tem de ser a do analítico carregado; outra, não abre */
+      var mF = ehSin ? f.match(/(\d{1,2})[-\/.](\d{4})/) : null;
+      var compF = mF ? mF[2] + "-" + ("0" + mF[1]).slice(-2) : "";
       var r = null;
       try { r = opcoes.composicaoDe({ codigo: c, baseFonte: ehSin ? "SINAPI" : f, unidade: s(un) }); } catch (eAx) { r = null; }
       if (!r || !Array.isArray(r.insumos) || !r.insumos.length) return null;
+      if (compF) {
+        var mR = s(r.mes).match(/^(\d{4})-(\d{1,2})|^(\d{1,2})\/(\d{4})/), compR = mR ? (mR[1] ? mR[1] + "-" + ("0" + mR[2]).slice(-2) : mR[4] + "-" + ("0" + mR[3]).slice(-2)) : "";
+        if (!compR || compR !== compF) return null;
+      }
       var Ut7 = U(), uk7 = function (u) { return (Ut7 && Ut7.unidadeChave) ? Ut7.unidadeChave(u) : s(u).toLowerCase(); };
       if (s(un) && s(r.unidade) && uk7(un) !== uk7(r.unidade)) return null;
       if (!f || c !== s(cod)) {   /* código adivinhado (sem fonte, ou sem o "C"): a descrição é a prova */

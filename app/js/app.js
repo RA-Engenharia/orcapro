@@ -12808,10 +12808,36 @@
         var depoisBase = function () {
           if (andou) return; andou = true;
           if (relogio) { clearTimeout(relogio); relogio = null; }
-          self._licPegarBase(lic, function (base) {
-            if (!auto) { montarPacote(base); return; }
-            try { montarPacote(base); } catch (eMp) { try { self.fecharProposta(); } catch (eFp) {} falhaAuto("falha ao montar o documento: " + (eMp && eMp.message ? eMp.message : eMp)); }
-          }, orc);
+          var comBase = function () {
+            self._licPegarBase(lic, function (base) {
+              if (!auto) { montarPacote(base); return; }
+              try { montarPacote(base); } catch (eMp) { try { self.fecharProposta(); } catch (eFp) {} falhaAuto("falha ao montar o documento: " + (eMp && eMp.message ? eMp.message : eMp)); }
+            }, orc);
+          };
+          /* 10/12/2026 (Forquilha/CE, 13 itens ORSE): o resolvedor (opc.composicaoDe) só abre base estadual JÁ CARREGADA, e nada a
+             carregava antes do pacote: os itens ORSE saíam "Sem detalhamento" embora o analítico existisse. Carrega as bases estaduais
+             dos itens (menos SEINFRA, que tem o caminho próprio em _licPegarBase) e só então monta; falhou ou demorou, segue sem. */
+          var estaduais = [];
+          try {
+            (orc.etapas || []).forEach(function (e) { ((e && e.itens) || []).forEach(function (it) {
+              var F = String((it && (it.baseFonte || it.origem)) || "").toUpperCase().trim();
+              if (F && F !== "SEINFRA" && !Orcamento.ehSinapi(F) && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(F) && estaduais.indexOf(F) < 0) estaduais.push(F);
+            }); });
+          } catch (eEst) { estaduais = []; }
+          var foi = false, seguirBase = function () { if (foi) return; foi = true; comBase(); };
+          /* ⚠ base que JÁ ESTÁ carregando (a planilha pediu antes) não entra no _anaBasesGarantir: o pacote seguia na hora, sem ela,
+             e a 1ª versão saía com os itens ORSE "Sem detalhamento" enquanto a 2ª saía certa (Forquilha, 10/12/2026). Espera também essa. */
+          var esperarCarregando = function () {
+            if (foi) return;
+            var vivos = estaduais.filter(function (F) { return self._anaBasesEstado(F) === "carregando"; });
+            if (!vivos.length) { seguirBase(); return; }
+            setTimeout(esperarCarregando, 200);
+          };
+          if (!estaduais.length) { seguirBase(); return; }
+          setTimeout(seguirBase, self._licTempoBaseMs || 20000);   /* relógio ANTES: erro na carga não deixa o pacote em "Montando…" */
+          var pediu = false;
+          try { pediu = self._anaBasesGarantir(estaduais, esperarCarregando); } catch (eGar) { seguirBase(); return; }
+          if (!pediu) esperarCarregando();
         };
         try { self._analiticoDoOrc(orc, depoisBase, self._licRegimeAnalitico(orc, lic)); } catch (eAn) { depoisBase(); return; }
         /* TEMPO LIMITE: se o carregamento do analítico não responde (rede, arquivo grande), não fica em "Montando…" para sempre:
@@ -12861,7 +12887,8 @@
             if (!meta || !meta.mes) return null;
             var compOk = !!(inst && inst.competencia && AnaliticoBases.conferirCompetencia(meta, inst).mesmo);
             var b = AnaliticoBases.obter(F, cod);
-            var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : (inst ? inst.desonerado : null);
+            /* revisão 10/12: o regime da base INSTALADA só vale se for da mesma competência do analítico */
+            var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : (inst && compOk ? inst.desonerado : null);
             return b ? { codigo: cod, descricao: b.descricao, custoUnitario: b.custoUnitario, unidade: b.unidade, insumos: b.insumos, fonte: F, uf: meta.uf, mes: meta.rotuloComp || meta.mes, desonerado: reg, competenciaConferida: compOk } : null;
           };
           /* Seções do pacote: 1º a escolha gravada (painel "O que sai na proposta", por licitante ou conta); sem ela, o modelo em uso da prévia
