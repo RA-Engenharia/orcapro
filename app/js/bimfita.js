@@ -229,21 +229,24 @@
   /* ⚠ Explodida é o PRIMEIRO painel da Vista (03/11/2026): a faixa tem ~4.400 px e o painel, no meio, ficava fora da tela, rolado. */
   var ABA_VISTA = [
     { nome: "Explodida", ids: ["explodir", "explodir-montar", "cotas-vivas"] },
-    { nome: "Navegar", ids: ["home", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos"] },
+    { nome: "Navegar", ids: ["home", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
     { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d"] },
     { nome: "Estilo e projeção", ids: ["estilo", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] },
     { nome: "Gráficos da vista", ids: ["modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
       "estilos-objeto"] },
-    { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe"] },
-    { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista"] },
+    { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
+    { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
     { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] },
     { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
       "fx-interface"] },
     { nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
-    { nome: "Folhas", ids: ["nova-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
+    { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
     /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava */
     { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
-    { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote"] }
+    { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote"] },
+    /* rodada 5 (11/12/2026): o Wood Frame (js/woodframeui.js) e os 5 comandos de vista/folha acima chegavam depois da organização
+       e caíam num painel chamado só "Mais" */
+    { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] }
   ];
   /* na Vista os botões são pequenos (3 por coluna): são ~60 comandos — fora estes, que são o que mais se usa */
   var GRANDES_VISTA = { "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
@@ -256,12 +259,16 @@
     { nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
     { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },
     { nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
+    /* rodada 5 (11/12/2026): os telhados que se lançam sozinhos e o contorno ligado às paredes (js/bimp3ui.js, bimtelhadoparamui.js,
+       madcoberturaui.js, bimcontornoui.js) chegavam depois da organização e caíam num painel chamado só "Mais" */
+    { nome: "Telhado automático", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] },
     { nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
     { nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
     { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
+    { nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] },
     { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
     { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
-    { nome: "Ambientes", ids: ["ambiente", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
+    { nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
     { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] },
     { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] },
     { nome: "Reforma", ids: ["demolir"] }
@@ -271,11 +278,22 @@
     { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alvenaria-assentada"] },
     { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] }
   ];
+  /* ⚠ RODADA 5 DO ESPECIALISTA DE INTERFACE (11/12/2026): 12 comandos do concreto (js/concui.js, js/concvisual.js) chegavam
+     depois da organização e caíam no painel "Mais" — que ia inteiro para o "Mais painéis" com ~540 px vazios na faixa.
+     Agora cada um tem endereço, na ordem do trabalho: lançar → pré-lançar → calcular → ver o resultado no 3D → documentar.
+     Só os principais ficam grandes (GRANDES_ESTRUTURA); o resto empilha 3 por coluna e a aba cabe inteira a 1440 px.
+     Nenhum id, ação ou atalho mudou: os comandos só mudaram de painel. */
   var ABA_ESTRUTURA = [
-    { nome: "Elementos", ids: ["pilar", "viga", "fundacao", "trelica"] },
-    { nome: "Pré-lançamento", ids: ["conc-prelancar", "conc-auditar", "conc-quant", "conc-ifc", "conc-criterios"] },
-    { nome: "Projeto estrutural", ids: ["estrutural", "detalhe-peca", "sondagem"] }
+    /* a Sondagem 3D (os furos do solo no modelo) mora junto da Fundação: completa a pilha de pequenos sem alargar o painel */
+    { nome: "Elementos", ids: ["pilar", "viga", "fundacao", "trelica", "sondagem"] },
+    { nome: "Pré-lançamento", ids: ["conc-sugerir", "conc-prelancar", "conc-auditar", "conc-quant", "conc-ifc"] },
+    /* os critérios do pré-lançamento e as opções (pilar de 12–14 cm) vão junto do Calcular: com 6 botões o Pré-lançamento abria
+       uma 2ª pilha só para eles (~180 px) e o Projeto estrutural não cabia (o BimShell._tamanhos deixa 2 grandes por painel) */
+    { nome: "Cálculo e critérios", ids: ["conc-calcular", "conc-memorial", "conc-criterios", "conc-opc"] },
+    { nome: "Ver no 3D", ids: ["conc-ocultar", "conc-sim-def", "conc-sim-diag", "conc-sim-util", "conc-sim-laje", "conc-sim-limpar"] },
+    { nome: "Projeto estrutural", ids: ["estrutural", "conc-vista", "conc-pranchas", "detalhe-peca"] }
   ];
+  var GRANDES_ESTRUTURA = { "pilar": 1, "viga": 1, "conc-sugerir": 1, "conc-prelancar": 1, "conc-calcular": 1, "estrutural": 1 };
   var ABA_ACABAMENTOS = [
     { nome: "Camadas e padrões", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },
     { nome: "Piso e revestimento", ids: ["paginar-piso", "paginar-parede", "pranchas-paginacao", "rodape-acab"] },
@@ -283,7 +301,8 @@
   ];
   var ABA_INSTALACOES = [
     { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo"] },
-    { nome: "Projeto inteligente", ids: ["tracar-auto", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] },
+    /* rodada 5: "Traçar neste ambiente" e "Traçar o projeto todo" (js/hidkitui.js) já se diziam deste painel e caíam no "Mais" */
+    { nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] },
     { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
         dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
         itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] }] },
@@ -358,8 +377,8 @@
   var ABA_ANOTAR = [
     { nome: "Medir", ids: ["medir", "area", "angulo", "snap", "fx-medir-longo", "limpar-medidas"] },
     { nome: "Cotas", ids: ["p7-cota-alinhada", "cota-continua", "cotar-selecao", "cotar-vista", "cotas-automaticas", "p7-cota-linear"] },
-    { nome: "Cotas especiais", ids: ["p7-cota-angular", "p7-cota-radial", "p7-cota-diametro", "p7-cota-arco", "p7-cota-elevacao", "p7-cota-inclinacao", "cota-coordenada", "cota-furacao"] },
-    { nome: "Padrão das cotas", ids: ["cotas-padrao", "p7-tipos"] },
+    { nome: "Cotas especiais", ids: ["p7-cota-angular", "p7-cota-radial", "p7-cota-diametro", "p7-cota-arco", "p7-cota-elevacao", "p7-nivel-cota", "p7-cota-inclinacao", "cota-coordenada", "cota-furacao"] },
+    { nome: "Padrão das cotas", ids: ["cotas-padrao", "padrao-cotas-projeto", "p7-tipos"] },
     { nome: "Texto e símbolos", ids: ["p7-texto", "p7-simbolo", "p7-nota-chave"] },
     { nome: "Identificar", ids: ["identificar-categoria", "identificar-todos"] },
     { nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
@@ -395,7 +414,7 @@
     { id: "modificar", rotulo: "Modificar", paineis: ABA_MODIFICAR },
     { id: "arquitetura", rotulo: "Arquitetura", paineis: ABA_ARQUITETURA },
     { id: "alvenaria", rotulo: "Alvenaria", paineis: ABA_ALVENARIA },
-    { id: "estrutura", rotulo: "Estrutura", paineis: ABA_ESTRUTURA },
+    { id: "estrutura", rotulo: "Estrutura", paineis: ABA_ESTRUTURA, grandes: GRANDES_ESTRUTURA },
     { id: "acabamentos", rotulo: "Acabamentos", paineis: ABA_ACABAMENTOS },
     { id: "instalacoes", rotulo: "Hidrossanitário", paineis: ABA_INSTALACOES },
     { id: "eletrica", rotulo: "Elétrica", paineis: ABA_ELETRICA },
@@ -421,7 +440,9 @@
     "met-ac-guarda": "Guarda-corpo\nde aço", "met-ac-rampa": "Rampa\nde aço",
     "met-calc-calcular": "Calcular\ne corrigir", "met-calc-resultados": "Resultados e\npendências", "met-calc-normas": "Normas",
     /* "Traçar automaticamente" (15 letras sem espaço) passava por cima do vizinho no botão da fita */
-    "tracar-auto": "Traçado\nautomático"
+    "tracar-auto": "Traçado\nautomático",
+    /* rodada 5: no painel "Cálculo e critérios" o "do pré-lançamento" (≈ 90 px) empurrava o Projeto estrutural para o "Mais" (a dica diz tudo) */
+    "conc-criterios": "Critérios"
   };
 
   /* a aba contextual: os painéis por categoria da seleção */
