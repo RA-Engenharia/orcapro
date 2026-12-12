@@ -615,7 +615,7 @@
       if (!a) { t.el.innerHTML = '<div class="d2-vazio">Esta folha não existe mais nesta obra.</div>'; return false; }
       a = this._sincronizar(a);
       var P = a.geo.papel, html = UI2().folha(a.pr, a.folha, this.recursos(a, true), a.geo);
-      var dica = a.folha.blocos.length || a.folha.imagemInteira ? "" : '<div class="pv-dica">Arraste uma planta ou um corte do Navegador para a folha (ou Vista › Posicionar vista).</div>';
+      var dica = a.folha.blocos.length || a.folha.imagemInteira ? "" : '<div class="pv-dica">Arraste uma planta ou um corte do Navegador para a folha (ou Folhas › Posicionar vista).</div>';
       /* B1: imagem da folha gerada que não está na memória → refaz do modelo (com o aviso na barra); sem modelo, aviso + "Gerar de novo" */
       if (this._semImagem(a)) {
         var rf = this._refazedorDe(a.folha.imagemInteira), self0 = this;
@@ -959,7 +959,7 @@
     /* NUVEM DE REVISÃO: escolhe a revisão do projeto e arrasta o retângulo; a folha passa a listar essa revisão na tabela do carimbo */
     dialogoNuvem: function (id) {
       var self = this, p = this.projeto();
-      if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: crie uma em Vista › Revisões e volte à nuvem.", "aviso"); this.editarRevisoes(); return false; }
+      if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: crie uma em Detalhar › Revisões e volte à nuvem.", "aviso"); this.editarRevisoes(); return false; }
       var ult = p.revisoes[p.revisoes.length - 1];
       var h = '<div style="font-size:13px"><label>Revisão da nuvem <select data-pv-nv="rev">' + p.revisoes.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === ult.id ? " selected" : "") + ">" + esc(r.numero + (r.descricao ? " — " + r.descricao : "")) + "</option>"; }).join("") + "</select></label></div>";
       global.UI.modal("Nuvem de revisão", h, [{ texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }, { texto: "Desenhar", classe: "primary", onClick: function () {
@@ -1577,7 +1577,7 @@
     },
     escolherRevisoes: function (id) {
       var self = this, a = this.achar(id), p = this.projeto(); if (!a) return;
-      if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: Vista › Revisões.", "aviso"); this.editarRevisoes(); return; }
+      if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: Detalhar › Revisões.", "aviso"); this.editarRevisoes(); return; }
       var h = p.revisoes.map(function (r) { return '<label style="display:block;font-size:12.5px;padding:3px 0"><input type="checkbox" data-pv-rev="' + esc(r.id) + '"' + (a.folha.revisoes.indexOf(r.id) >= 0 ? " checked" : "") + "> <b>" + esc(r.numero) + "</b> · " + esc(r.data) + " · " + esc(r.descricao) + "</label>"; }).join("");
       global.UI.modal("Revisões na folha " + PR().numeroFolha(a.pr, a.folha), h, [
         { texto: "Aplicar", classe: "primary", onClick: function () {
@@ -2007,7 +2007,7 @@
       var self = this, regs = this.registros().filter(function (r) { return r.origem === "folhas" || arr(r.folhas).some(function (f) { return arr(f.blocos).some(function (b) { return b.tipo === "viewport"; }); }); });
       var itens = [];
       regs.forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { itens.push({ id: self.idFolha(r.id, f.id), rot: self.nomeFolha(pr, f), arq: PR().nomeArquivo(pr, f, self.projeto(), "pdf") }); }); });
-      if (!itens.length) { toast("Nenhuma folha ainda: Vista › Folha.", "aviso"); return null; }
+      if (!itens.length) { toast("Nenhuma folha ainda: Folhas › Folha.", "aviso"); return null; }
       var cfgL = this.pdfCamadasCfg(itens[0].id);
       global.UI.modal("PDF em lote", '<p class="muted" style="font-size:12px;margin:0 0 6px">As folhas marcadas saem num documento só, cada uma no tamanho do papel dela. Nome automático: número - nome - revisão.</p>' +
         '<label style="display:block;font-size:12.5px;padding:2px 0 6px"><input type="checkbox" data-pv-camadas="1"' + (cfgL.ativo === false ? "" : " checked") + '> <b>PDF interativo (camadas)</b> — cotas, parede, níveis… liga/desliga no leitor <button type="button" data-pv-camadas-esc="1" style="margin-left:6px">Escolher camadas…</button></label>' +
@@ -2024,7 +2024,7 @@
     /* posicionar sem arrastar (toque, teclado): escolhe a vista numa lista */
     escolherVista: function () {
       var self = this, g = this.G(), st = g && g._bimVxEst(), id = st && st.ativa;
-      if (!this.ehFolha(id)) { toast("Abra uma folha primeiro (Navegador › Folhas ou Vista › Folha).", "aviso"); return; }
+      if (!this.ehFolha(id)) { toast("Abra uma folha primeiro (Navegador › Folhas ou Folhas › Folha).", "aviso"); return; }
       var vs = this.vistas2d().concat(this.vistasExtras()); if (!vs.length) { toast("Nenhuma planta ou corte ainda.", "aviso"); return; }
       global.UI.modal("Posicionar vista", vs.map(function (v) { return '<label style="display:block;font-size:12.5px;padding:3px 0"><input type="radio" name="pv-vs" value="' + esc(v.id) + '"> ' + esc(v.nome) + (v.escala ? " · 1:" + esc(v.escala) : " · " + esc(v.tipo)) + "</label>"; }).join(""),
         [{ texto: "Posicionar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="pv-vs"]:checked'); global.UI.fecharModal(); if (r) self.posicionar(id, r.value); } },
@@ -2348,7 +2348,7 @@
       if (!this.ativo()) return false;
       var self = this, itens = [];
       this.registros().forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { itens.push({ id: self.idFolha(r.id, f.id), rot: self.nomeFolha(pr, f), formato: PR().formatoDaFolha(pr, f).formato + (PR().formatoDaFolha(pr, f).orientacao === "retrato" ? " retrato" : ""), modelo: pr.carimbo.modelo }); }); });
-      var h = '<p class="muted" style="font-size:12px;margin:0 0 8px">As pranchas do projeto também ficam no <b>Navegador de projeto › Folhas (todas)</b> e na fita <b>Vista › Composição da folha</b>.</p>' +
+      var h = '<p class="muted" style="font-size:12px;margin:0 0 8px">As pranchas do projeto também ficam no <b>Navegador de projeto › Folhas (todas)</b> e na aba <b>Folhas</b> da fita.</p>' +
         (itens.length ? itens.map(function (it) {
           return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px"><span style="flex:1">' + esc(it.rot) + ' <span class="muted">' + esc(it.formato) + (it.modelo === "RA" ? " · carimbo RA" : "") + '</span></span><button class="btn sm" data-pv-abrir="' + esc(it.id) + '">Abrir</button></div>';
         }).join("") : '<p style="font-size:13px">Nenhuma folha ainda. <b>Gerar pranchas</b> monta o jogo do modelo aberto — plantas, cortes e elevações — com o carimbo do escritório.</p>');

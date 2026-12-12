@@ -89,8 +89,10 @@
   /* ⚠ 23/10/2026: a ordem do FLUXO de trabalho do projeto — o que se modela primeiro vem primeiro: arquitetura, alvenaria,
      estrutura (concreto → aço, com o içamento colado nele → madeira), instalações, acabamentos, formas livres e terreno;
      depois o que vale para todos (anotar, vista, analisar, quantitativos, gerenciar). */
-  var ORDEM = ["arquivo", "modificar", "arquitetura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
-    "volume", "massa-terreno", "anotar", "vista", "analisar", "quantitativos", "gerenciar"];
+  /* ⚠ 12/12/2026 (rodada 7 do especialista de interface, pedido do Rogério): Arquitetura, Anotar e Vista DIVIDIDAS DE PROPÓSITO em
+     duas abas cada — a aba nova vem logo depois da mãe (Arquitetura › Cobertura, Anotar › Detalhar, Vista › Folhas). */
+  var ORDEM = ["arquivo", "modificar", "arquitetura", "cobertura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
+    "volume", "massa-terreno", "anotar", "detalhar", "vista", "folhas", "analisar", "quantitativos", "gerenciar"];
 
   /* um comando novo (o mesmo formato do js/bimribbon.js) */
   function c(id, rotulo, icone, dica, extra) {
@@ -238,14 +240,20 @@
       "estilos-objeto"] },
     { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
     { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
-    { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] },
-    { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
-      "fx-interface"] },
-    { nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
+    { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] }
+  ];
+  /* ⚠ 12/12/2026 — a Vista DIVIDIDA DE PROPÓSITO (pedido do Rogério: "cada aba cabe a 1440 px sem Mais painéis"). Eram 14 painéis e
+     ~5.000 px de faixa: a 1440 px onze iam para o "Mais painéis". Fica na Vista o que se faz NA vista (navegar, exibir, gráficos, criar
+     vistas e tabelas — o View › Create do Revit); vai para FOLHAS o que monta e entrega o desenho (folhas, desenho na folha, exportar,
+     apresentação) e as janelas, como o fim da aba View do Revit (Sheet Composition · Windows). Nenhum id, ação ou atalho mudou. */
+  var ABA_FOLHAS = [
     { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
     /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava */
     { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
     { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote"] },
+    { nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
+    { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
+      "fx-interface"] },
     /* rodada 5 (11/12/2026): o Wood Frame (js/woodframeui.js) e os 5 comandos de vista/folha acima chegavam depois da organização
        e caíam num painel chamado só "Mais" */
     { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] }
@@ -260,6 +268,17 @@
     { nome: "Tipo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
     { nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
     { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },
+    { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
+    { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
+    { nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
+    { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] },
+    { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] },
+    { nome: "Reforma", ids: ["demolir"] }
+  ];
+  /* ⚠ 12/12/2026 — a Arquitetura DIVIDIDA DE PROPÓSITO (pedido do Rogério): 16 painéis, ~4.000 px; a 1440 px dez iam para o "Mais
+     painéis". A COBERTURA (telhado, estrutura e telhas, calhas e pluvial, forro e o contorno ligado às paredes) vira aba própria — é um
+     trabalho à parte, de uma vez, depois das paredes. Nenhum id, ação ou atalho mudou; a disciplina de cada comando é a de sempre. */
+  var ABA_COBERTURA = [
     { nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
     /* rodada 5 (11/12/2026): os telhados que se lançam sozinhos e o contorno ligado às paredes (js/bimp3ui.js, bimtelhadoparamui.js,
        madcoberturaui.js, bimcontornoui.js) chegavam depois da organização e caíam num painel chamado só "Mais" */
@@ -267,13 +286,7 @@
     { nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
     { nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
     { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
-    { nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] },
-    { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
-    { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
-    { nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
-    { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] },
-    { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] },
-    { nome: "Reforma", ids: ["demolir"] }
+    { nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] }
   ];
   var ABA_ALVENARIA = [
     { nome: "Modulação", ids: ["conferir-modulacao"] },
@@ -384,7 +397,12 @@
     { nome: "Cotas especiais", ids: ["p7-cota-angular", "p7-cota-radial", "p7-cota-diametro", "p7-cota-arco", "p7-cota-elevacao", "p7-nivel-cota", "p7-cota-inclinacao", "cota-coordenada", "cota-furacao"] },
     { nome: "Padrão das cotas", ids: ["cotas-padrao", "padrao-cotas-projeto", "p7-tipos"] },
     { nome: "Texto e símbolos", ids: ["p7-texto", "p7-simbolo", "p7-nota-chave"] },
-    { nome: "Identificar", ids: ["identificar-categoria", "identificar-todos"] },
+    { nome: "Identificar", ids: ["identificar-categoria", "identificar-todos"] }
+  ];
+  /* ⚠ 12/12/2026 — o Anotar DIVIDIDO DE PROPÓSITO (pedido do Rogério): a 1440 px o Detalhe 2D, as Revisões e o Documentar iam para o
+     "Mais painéis". Anotar = medir, cotar, escrever e identificar; DETALHAR = o desenho 2D de detalhe, as revisões e a documentação
+     (o Detail do Revit). Nenhum id, ação ou atalho mudou. */
+  var ABA_DETALHAR = [
     { nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
     { nome: "Revisões", ids: ["p7-nuvem", "p7-revisoes"] },
     { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
@@ -419,6 +437,7 @@
   var ORG = [
     { id: "modificar", rotulo: "Modificar", paineis: ABA_MODIFICAR },
     { id: "arquitetura", rotulo: "Arquitetura", paineis: ABA_ARQUITETURA },
+    { id: "cobertura", rotulo: "Cobertura", paineis: ABA_COBERTURA },
     { id: "alvenaria", rotulo: "Alvenaria", paineis: ABA_ALVENARIA },
     { id: "estrutura", rotulo: "Estrutura", paineis: ABA_ESTRUTURA, grandes: GRANDES_ESTRUTURA },
     { id: "acabamentos", rotulo: "Acabamentos", paineis: ABA_ACABAMENTOS },
@@ -429,7 +448,9 @@
     { id: "volume", paineis: ABA_VOLUME },
     { id: "massa-terreno", paineis: ABA_TERRENO },
     { id: "anotar", rotulo: "Anotar", paineis: ABA_ANOTAR },
+    { id: "detalhar", rotulo: "Detalhar", paineis: ABA_DETALHAR },
     { id: "vista", rotulo: "Vista", paineis: ABA_VISTA, grandes: GRANDES_VISTA },
+    { id: "folhas", rotulo: "Folhas", paineis: ABA_FOLHAS, grandes: GRANDES_VISTA },
     { id: "analisar", rotulo: "Analisar", paineis: ABA_ANALISAR },
     { id: "quantitativos", rotulo: "Quantitativos", paineis: ABA_QUANTITATIVOS },
     { id: "icamento", rotulo: "Içamento", paineis: ABA_ICAMENTO },
@@ -484,7 +505,9 @@
   var CHAVE_FINAS = "orcapro:bim:linhas-finas";
 
   var BimFita = {
-    ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG,
+    ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR,
+    /* as abas divididas em 12/12/2026: a mãe de cada aba nova (quem procura um comando "na Vista" acha também na Folhas) */
+    ABA_MAE: { cobertura: "arquitetura", detalhar: "anotar", folhas: "vista" }, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG,
     QA_PADRAO: QA_PADRAO, ALTERNATIVA: ALTERNATIVA, ATALHOS_FX: ATALHOS_FX, EM_DESENVOLVIMENTO: EM_DESENVOLVIMENTO,
     _clip: null, _ctx: null, _ctxAssin: "", _G: null,
 
@@ -963,7 +986,7 @@
     titulosNaFolha: function (folha, ix) {
       var f = JSON.parse(JSON.stringify(folha || {})), bl = arr(f.blocos), vps = [];
       bl.forEach(function (b, i) { if (b && b.tipo === "viewport") vps.push(i); });
-      if (!vps.length) return { n: 0, folha: f, msg: "Esta folha não tem vista posicionada: arraste uma planta ou um corte do Navegador para ela (ou Vista › Posicionar vista)." };
+      if (!vps.length) return { n: 0, folha: f, msg: "Esta folha não tem vista posicionada: arraste uma planta ou um corte do Navegador para ela (ou Folhas › Posicionar vista)." };
       if (ix >= 0 && bl[ix] && bl[ix].tipo === "viewport") {
         var on = bl[ix].mostrarTitulo === false;
         bl[ix].mostrarTitulo = on;

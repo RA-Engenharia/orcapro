@@ -285,6 +285,106 @@ html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo button[aria-che
 /* o da fita (.fx-menu) já pinta com os tokens; o item ganha 24 px de alvo */
 html:has(.bim-revit:not(.bim-pele-revit)) body > .fx-menu button { min-height: 24px; }
 
+/* =====================================================================
+ * RODADA 7 (12/12/2026) — Arquitetura, Anotar e Vista em duas abas cada
+ * (Arquitetura › Cobertura, Anotar › Detalhar, Vista › Folhas; js/bimfita.js)
+ * e a fita que encolhe até o ícone antes de esconder (js/bimshell.js
+ * _ajustarFita, passo 5).
+ * ===================================================================== */
+/* o degrau "só o ícone": o botão pequeno perde o nome (fica na dica, no aria-label e no nome do painel); o ▾ do menu continua */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel[data-rv-icones] .rv-cmd.rv-cmd-sm { min-width: 24px; padding: 0 4px; gap: 0; justify-content: center; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel[data-rv-icones] .rv-cmd.rv-cmd-sm .rv-cmd-rot { display: none; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel[data-rv-icones] .rv-cmd.rv-cmd-sm:has(.rv-cmd-seta)::after { content: "▾"; font-size: 11px; line-height: 1; margin-left: 1px; color: var(--rv-tx-off); }
+/* o selo PRO (recurso do plano pago) saiu do "Mais" e ficou à vista: era .8em (9,2 px), abaixo da escala 11/12/13/15. 11 px, mesmas
+   cores de sempre (âmbar = estado/aviso de plano, não decoração) */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd-pro { font-size: 11px; line-height: 14px; padding: 0 3px; letter-spacing: 0; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"]) .rv-cmd-pro { color: var(--rv-tx-fraco); }
+/* a barra de abas: 3 abas a mais (21 em Coordenação). Mediu-se (tools/bim-fita-varredura-mais.js, linha "abas"): 18 abas ocupavam
+   1.156 px e a barra tem 1.263 px a 1440 / 1.189 a 1366 / 1.103 a 1280 (a 1280 já rolava 53 px, escondendo o Gerenciar). Menos vão
+   entre os nomes (7 → 4 px de cada lado; abaixo de 1400 px, 3) e, abaixo de 1300 px, a letra de 12 → 11 px (o mínimo da escala). */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-abas-lista .rv-aba { padding-left: 4px; padding-right: 4px; }
+@media (max-width: 1400px) {
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-abas-lista .rv-aba { padding-left: 3px; padding-right: 3px; }
+}
+@media (max-width: 1300px) {
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-abas-lista .rv-aba { font-size: 11px; }
+}
+/* Estilos de objeto: a setinha ▸ que abre as subcategorias era um alvo de 10 × 15 px */
+html:has(body.bim-app) #modal-bg a[data-eo-abrir] { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; text-decoration: none; }
+/* Modelos de vista: o nome do modelo (o link da linha) era um alvo de 15 px de altura */
+html:has(body.bim-app) #modal-bg td > a[data-mv-ir] { display: inline-block; min-height: 24px; line-height: 24px; }
+
+/* =====================================================================
+ * RODADA 7 (12/12/2026) — AS JANELAS NO TEMA DO BIM (pedido do Rogério:
+ * "Visibilidade/Gráficos, Propriedades de tipo, Gerenciador de folhas e
+ * todas as janelas que abrem com o BIM escuro devem seguir o escuro").
+ *
+ * Por que só CSS e por que aqui: as janelas do app (UI.modal → #modal-bg,
+ * as janelas flutuantes .jn-janela de js/janflut.js) nascem no <body>, fora
+ * do .bim-revit — o tema da casca não chega a elas. O conteúdo de TODAS é
+ * pintado pelos tokens do app (--surface, --texto, --linha…, css/app.css);
+ * então basta declarar, NA JANELA, os tokens do escuro quando a casca está
+ * escura: fundo, texto, campos, tabelas, cabeçalho e bordas seguem sozinhos,
+ * sem tocar em nenhuma das ~140 chamadas de UI.modal.
+ *
+ * Escopo: body.bim-app (o BIM em tela inteira — App._navegar tira a classe
+ * ao sair do BIM, então fora dele nada muda) + .bim-revit na pele nova com
+ * data-rv-tema="escuro". O modo escuro do APP ([data-tema="dark"]) já pinta
+ * as janelas pelos mesmos tokens e não é mexido. No BIM claro as janelas
+ * continuam brancas; só ganham os tokens --rv-* (os quadros do BIM usam
+ * var(--rv-ativo,#dbe9f7) e caíam no valor de reserva).
+ *
+ * Paleta: a da casca escura (neutros frios, os mesmos dos menus da rodada 6),
+ * não o navy do app — a janela é do BIM. Contraste conferido no medidor
+ * (tools/auditar-visual-bim.js, cenários vg, tipo, folhas-ger, estilos,
+ * lista-folhas, modelos-vista, fases): texto 15:1, texto fraco 7,6:1, borda de
+ * campo 3,4:1 sobre #23272c.
+ * ===================================================================== */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) {
+  --rv-painel-bg: #ffffff; --rv-painel-tx: #13171c; --rv-linha: #e3e6ea; --rv-linha-forte: #cdd2d8; --rv-campo: #8b949e;
+  --rv-tela: #ffffff; --rv-tela-2: #f8f9fa; --rv-hover: #eaeef2; --rv-ativo: #e1ecf6; --rv-tx-fraco: #2e3945; --rv-tx-off: #5d6874;
+  --rv-foco: #2d6a9c; --rv-sombra: rgba(20, 30, 45, .16);
+}
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) {
+  color-scheme: dark;
+  /* ⚠ a cor do texto: o <body> já calculou a dele (escura) e a janela herda o VALOR, não o token — sem esta linha o texto ficava
+     #15181d sobre o fundo escuro (1,2:1, medido no 1º ensaio) */
+  color: #eef1f4;
+  --rv-painel-bg: #23272c; --rv-painel-tx: #f1f3f6; --rv-linha: #32373e; --rv-linha-forte: #434a53; --rv-campo: #7b8693;
+  --rv-tela: #1d2024; --rv-tela-2: #1d2024; --rv-hover: #2e343b; --rv-ativo: #27425a; --rv-tx-fraco: #ccd5df; --rv-tx-off: #9aa6b4;
+  --rv-foco: #5aa7de; --rv-sombra: rgba(0, 0, 0, .5);
+  /* os tokens do app, no tom da casca */
+  --bg: #17191c; --surface: #23272c; --surface-2: #1d2024; --surface-3: #2a2f35;
+  --linha: #3a4048; --linha-forte: #5f6873; --faixa-sub: #202428; --tot-fundo: #27425a; --card-bg: #262a30;
+  --texto: #eef1f4; --texto-fraco: #aeb8c3;
+  --aco: #5aa7de; --aco-claro: #7dbbe8;
+  --tinta-ok: rgba(76, 174, 109, .16); --tinta-aviso: rgba(221, 162, 63, .16); --tinta-alerta: rgba(232, 118, 123, .16); --tinta-aco: rgba(90, 167, 222, .16);
+  --sombra-sm: 0 1px 2px rgba(0, 0, 0, .35); --sombra: 0 1px 3px rgba(0, 0, 0, .4), 0 4px 12px rgba(0, 0, 0, .3);
+  --sombra-lg: 0 16px 40px rgba(0, 0, 0, .55); --realce: inset 0 1px 0 rgba(255, 255, 255, .04);
+  --anel: 0 0 0 3px rgba(90, 167, 222, .32);
+  --vidro: rgba(29, 32, 36, .9); --vidro-topo: rgba(29, 32, 36, .96); --vidro-borda: rgba(255, 255, 255, .1);
+  --seta-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23aeb8c3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+/* o que o token não alcança */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) select:not(.cell) { background-image: var(--seta-select); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea):not(.cell) { border-color: #69727d; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(input, select, textarea):not(.cell):focus-visible { border-color: var(--rv-foco); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--rv-foco); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) table.tbl tbody tr:hover td { background: var(--rv-hover); }
+/* link sem cor própria: o azul do navegador no escuro (#9e9eff) ficava em 4,4:1 na linha selecionada (Modelos de vista) */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) a:not(.btn) { color: #8cc4ee; }
+/* o botão principal: liso (o gradiente da cara nova é grafite sobre o branco; no escuro sumia) — o azul da marca, texto branco 5,3:1 */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary) { background: #2f6fa8; border-color: #2f6fa8; color: #ffffff; box-shadow: none; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary):hover { background: #2a6396; border-color: #2a6396; color: #ffffff; }
+/* os botões comuns: o fundo da janela, borda que se vê (3:1) */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) .btn:not(.primary):not(.success):not(.danger):not(.ghost) { background: var(--surface-3); border-color: #69727d; color: var(--texto); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) .btn:not(.primary):not(.success):not(.danger):hover { background: var(--rv-hover); }
+/* no BIM claro o botão principal também fica liso (o mesmo grafite; o medidor e o leitor de contraste não leem gradiente) */
+html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary) { background: #20252c; border-color: #20252c; color: #ffffff; }
+/* link das janelas no BIM claro: o azul RA (ação), não o azul-padrão do navegador (#0000ee); 5,7:1 até na linha selecionada (#e1ecf6) */
+html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) a:not(.btn) { color: #1d5f96; }
+html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary):hover { background: #1d4a72; border-color: #1d4a72; }
+
 /* ------------------------------------------------- movimento: só resposta a ação, e nenhum para quem pediu */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba,

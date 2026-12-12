@@ -749,7 +749,8 @@
          antes eles ficavam no fim da faixa, escondidos em "Mais painéis", atrás de Explodir/Órbita/Modo de voo, que não valem na folha */
       try {
         var stVx = global.Gestao && global.Gestao._bimVxEst ? global.Gestao._bimVxEst() : null;
-        if (r.abaAtiva() === "vista" && stVx && /^fl-/.test(String(stVx.ativa || ""))) {
+        /* 12/12/2026: a Vista foi dividida e os painéis da folha moram na aba Folhas — a regra vale nas duas */
+        if ((r.abaAtiva() === "vista" || r.abaAtiva() === "folhas") && stVx && /^fl-/.test(String(stVx.ativa || ""))) {
           var PRIM = { "Folhas": 1, "Composição da folha": 1, "Desenho na folha": 2, "Exportar": 3 };
           var v2 = {}; for (var kv in v) if (Object.prototype.hasOwnProperty.call(v, kv)) v2[kv] = v[kv];
           v2.paineis = v.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (x, y) { return ((PRIM[x.p.nome] || 99) - (PRIM[y.p.nome] || 99)) || (x.i - y.i); }).map(function (o) { return o.p; }); v = v2;
@@ -872,8 +873,13 @@
         });
         fita.removeChild(velho);
       }
+      /* ... os que ficaram só com ícones (passo 5) ganham o nome de volta ... */
+      [].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-icones]"), function (p) { p.removeAttribute("data-rv-icones"); });
       /* ... e os painéis encolhidos no ajuste anterior (passo 3) voltam aos botões grandes: a largura nova decide de novo */
       [].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-encolhido]"), function (p) { self._encolherPainel(p, false); });
+      /* ... e a Área de transferência que a seleção escondeu (passo 4) volta — só a 2ª passada do próprio passo 4 a mantém fora */
+      var semAreaTransf = this._saiAreaTransf === true; this._saiAreaTransf = false;
+      if (!semAreaTransf) [].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-sai-sel]"), function (p) { p.removeAttribute("data-rv-sai-sel"); p.style.display = ""; });
       raiz.removeAttribute("data-rv-recolhe");
       var disp = fita.clientWidth;
       this._fitaLarg = disp; this._fitaVis = fita.offsetParent !== null; this._fitaZoom = this._zoomDe(fita);
@@ -888,7 +894,7 @@
       rec.onclick = function (ev) { if (ev) ev.stopPropagation(); self._abrirPainelFita(mais, mais.getAttribute("data-aberto") !== "1"); };
       mais.appendChild(rec); mais.appendChild(corpo);
       fita.appendChild(mais);
-      var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel"); });
+      var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
       var movidos = 0, n = paineis.length;
       /* FLUIDEZ (04/12/2026): o laço abaixo lia a largura da faixa depois de CADA painel movido, e cada leitura refazia o layout
          da página inteira (com o BIM aberto): ~10 leituras na aba Vista, 30–90 ms por pintura. Agora uma leitura mede todos os
@@ -943,13 +949,67 @@
         fita.insertBefore(pq, mais);
         if (fita.scrollWidth > disp + 1 && encolheSeGanha(pq)) feitos.push(pq);
         if (fita.scrollWidth > disp + 1) {
-          var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel"); });
+          var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
           for (var ke = naFaixa.length - 1; ke >= 0 && fita.scrollWidth > disp + 1; ke--) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
         }
         if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
         for (var kd = 0; kd < feitos.length; kd++) this._encolherPainel(feitos[kd], false);
         corpo.insertBefore(pq, corpo.firstChild);
         if (ultimo) mais.style.display = "";
+        break;
+      }
+      /* 4) A SELEÇÃO NÃO CABE → A ÁREA DE TRANSFERÊNCIA É A PRIMEIRA A SAIR (rodada 7, 12/12/2026, decisão do Rogério). Com um tubo
+         selecionado a 1440 px, a aba "Modificar | Tubos" tem 5 painéis da categoria e o Sistema (selecionar trecho/sistema, isolar,
+         trocar o sistema) ia para o "Mais painéis". Na seleção, se ainda sobra painel no "Mais", o painel Área de transferência sai da
+         faixa ENQUANTO DURAR a seleção e o ajuste roda de novo: Copiar para colar e Colar seguem no Ctrl+C / Ctrl+V e no botão direito
+         da vista (js/bimselinst.js). Desselecionou → a fita se repinta e ele volta (o passo 1 acima). Vem ANTES do passo 5 (só o ícone): na seleção, o nome dos comandos da peça vale mais que os três botões da área de transferência. */
+      if (movidos && !semAreaTransf && raiz.getAttribute("data-fx-ctx") === "1" && global.BimRibbon && global.BimRibbon.abaAtiva && global.BimRibbon.abaAtiva() === "modificar") {
+        var areaT = null;
+        [].forEach.call(fita.querySelectorAll(".rv-painel"), function (p) { var nm = p.querySelector(":scope > .rv-painel-nome"); if (!areaT && nm && nm.textContent === "Área de transferência") areaT = p; });
+        if (areaT) {
+          if (areaT.parentNode !== fita) fita.insertBefore(areaT, mais);
+          areaT.setAttribute("data-rv-sai-sel", "1"); areaT.style.display = "none";
+          this._saiAreaTransf = true;
+          this._ajustarFita();
+          return;
+        }
+      }
+      /* 5) SÓ O ÍCONE ANTES DE ESCONDER (rodada 7, 12/12/2026 — pedido do Rogério: "cada aba cabe a 1440 px sem Mais painéis"). É o
+         degrau seguinte da fita do Office/Revit ao estreitar: grande → pequeno com nome → pequeno SÓ com o ícone → painel recolhido. O
+         painel que ainda iria para o "Mais" volta à faixa com os botões pequenos só com o ícone (o nome fica na dica, no aria-label e no
+         nome do painel embaixo); não coube → os da faixa, da DIREITA para a esquerda, perdem o nome até caber; não coube nem assim →
+         tudo desta tentativa volta como era. Os da esquerda (o começo do trabalho) são os últimos a perder o nome. Só CSS muda
+         (data-rv-icones, css/bim-estudio.css): o nó, o id, a ação e a ordem são os mesmos. Sem a regra de CSS (pele clássica) o painel
+         não estreita e o passo não fica. */
+      var iconesSeGanha = function (p) {
+        if (p.hasAttribute("data-rv-icones")) return null;
+        var w0 = p.offsetWidth, enc = !p.__rvEncolhido && selfE._encolherPainel(p, true);
+        p.setAttribute("data-rv-icones", "1");
+        if (p.offsetWidth < w0) return { p: p, enc: enc };
+        p.removeAttribute("data-rv-icones"); if (enc) selfE._encolherPainel(p, false);
+        return null;
+      };
+      var desfazIcones = function (l) { for (var q = l.length - 1; q >= 0; q--) { l[q].p.removeAttribute("data-rv-icones"); if (l[q].enc) selfE._encolherPainel(l[q].p, false); } };
+      /* quem prefere ver o NOME dos comandos (e aceita o "Mais") desliga este degrau: localStorage "orcapro:bim:fita-icones" = "0", no
+         mesmo molde do "orcapro:bim:fita-mais". As e2e do "Mais" usam a chave: sem ela, de 901 px para cima quase nada vai mais ao "Mais"
+         (abaixo de 900 px a fita já é a gaveta que quebra linha) */
+      var semIcones = false;
+      try { semIcones = !!(global.localStorage && global.localStorage.getItem("orcapro:bim:fita-icones") === "0"); } catch (eSi) { semIcones = false; }
+      while (movidos > 0 && !semIcones) {
+        var pi = corpo.firstChild;
+        if (!pi) break;
+        var ultI = movidos === 1, feitosI = [], fz;
+        if (ultI) mais.style.display = "none";
+        fita.insertBefore(pi, mais);
+        if (fita.scrollWidth > disp + 1 && (fz = iconesSeGanha(pi))) feitosI.push(fz);
+        if (fita.scrollWidth > disp + 1) {
+          var naFaixaI = [].filter.call(fita.children, function (c) { return c !== mais && c !== pi && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
+          for (var ki = naFaixaI.length - 1; ki >= 0 && fita.scrollWidth > disp + 1; ki--) if ((fz = iconesSeGanha(naFaixaI[ki]))) feitosI.push(fz);
+        }
+        if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
+        desfazIcones(feitosI);
+        corpo.insertBefore(pi, corpo.firstChild);
+        if (ultI) mais.style.display = "";
         break;
       }
       if (!movidos) { fita.removeChild(mais); return; }

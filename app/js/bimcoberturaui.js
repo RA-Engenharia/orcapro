@@ -59,7 +59,7 @@
   /* ----------------------------------------------------------- comandos */
   function paraCadaTelhado(fn) {
     var st = estado(), ts = arr(st && st.telhados).filter(function (t) { return t && t.ok; });
-    if (!ts.length) { status("Lance um telhado (Arquitetura › Telhado) antes."); return; }
+    if (!ts.length) { status("Lance um telhado (Cobertura › Telhado) antes."); return; }
     ts.forEach(function (t) { fn(t, st); });
   }
   function estrutura(material) {
@@ -197,7 +197,7 @@
   function pluvial1() {
     var st = estado(), C = BC();
     if (!st || !C || !C.gerarPluvial) { status("O motor da cobertura não carregou."); return; }
-    if (!arr(st.telhados).some(function (t) { return t && t.ok; })) { status("Lance um telhado (Arquitetura › Telhado) antes."); return; }
+    if (!arr(st.telhados).some(function (t) { return t && t.ok; })) { status("Lance um telhado (Cobertura › Telhado) antes."); return; }
     var oc = obraECliente(), cid = C.cidadeDaObra(oc.obra, oc.cliente), temCalha = C.listarCalhas(st).length > 0;
     var ov = janela("Rufos, calhas e descidas — NBR 10844", '<p>Gera o <b>rufo e o contrarrufo</b> onde o telhado encosta em parede mais alta que a telha, a <b>calha</b> (embutida existente e, se marcar, a de beiral) e as <b>descidas</b>, dimensionadas pela NBR 10844: área de contribuição com a inclinação e o beiral, intensidade pela cidade da obra (Tabela 5), seção por Manning e condutor pela tabela. Rodar de novo refaz no lugar (um Ctrl+Z desfaz); descida lançada ou posicionada à mão fica onde está e entra na conta. Para mudar o lugar de uma descida: <b>Posicionar descida</b>.</p>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:8px 0">' +
@@ -224,7 +224,7 @@
   }
   function sanca() {
     var st = estado(), fs = arr(st && st.forros).filter(function (f) { return f && f.ok; }), F = FD();
-    if (!fs.length) { status("Lance um forro antes (Arquitetura › Forro)."); return; }
+    if (!fs.length) { status("Lance um forro antes (Cobertura › Forro)."); return; }
     var ops = [];
     fs.forEach(function (f) {
       var ja = arr(st.sancas).filter(function (s) { return String(s.forro) === String(f.id); })[0];
@@ -235,7 +235,7 @@
   }
   function porForro(fn, rotulo) {
     var st = estado(), fs = arr(st && st.forros).filter(function (f) { return f && f.ok; });
-    if (!fs.length) { status("Lance um forro antes (Arquitetura › Forro)."); return; }
+    if (!fs.length) { status("Lance um forro antes (Cobertura › Forro)."); return; }
     fs.forEach(function (f) { fn(f, st); });
     void rotulo;
   }

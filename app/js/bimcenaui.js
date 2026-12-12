@@ -129,7 +129,7 @@
     _semWebGPU: function (motivo) {
       var d = document.createElement("div"); d.className = "cn-over"; d.style.cssText += ";position:fixed;z-index:99999";
       d.innerHTML = "<div><b>" + NOME + " precisa de WebGPU</b><p>" + esc(motivo || "Este navegador ou esta placa de vídeo não liberou o WebGPU.") + "</p>" +
-        "<p>Use o Chrome ou o Edge atualizados no computador. Neste aparelho continua valendo o <b>Render</b> (foto fotorrealista calculada) da mesma aba Vista › Apresentação.</p>" +
+        "<p>Use o Chrome ou o Edge atualizados no computador. Neste aparelho continua valendo o <b>Render</b> (foto fotorrealista calculada) da aba Folhas › Apresentação.</p>" +
         '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="cn-btn" data-f="render">Abrir o Render</button><button type="button" class="cn-btn on" data-f="ok">Entendi</button></div></div>';
       document.body.appendChild(d);
       d.querySelector('[data-f="ok"]').onclick = function () { d.parentNode.removeChild(d); };

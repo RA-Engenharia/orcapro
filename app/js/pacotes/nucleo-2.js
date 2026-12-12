@@ -17688,11 +17688,12 @@ var R = window.BimRibbon, raiz = document.querySelector(".bim-revit");
 if (!R || !R.abaAtiva || !raiz) return;
 var ehFolha = /^fl-/.test(String(id || "")), st = this._bimFitaSt || (this._bimFitaSt = { antes: null });
 var clicar = function (aba) { var b = raiz.querySelector('[data-rv-aba="' + aba + '"]'); if (b && R.abaAtiva() !== aba) b.click(); return !!b; };
+var abaF = raiz.querySelector('[data-rv-aba="folhas"]') ? "folhas" : "vista";
 if (ehFolha) {
-if (st.antes == null && R.abaAtiva() !== "vista") { var ant = R.abaAtiva(); if (clicar("vista")) st.antes = ant; }
+if (st.antes == null && R.abaAtiva() !== abaF) { var ant = R.abaAtiva(); if (clicar(abaF)) st.antes = ant; }
 } else if (st.antes != null) {
 var volta = st.antes; st.antes = null;
-if (R.abaAtiva() === "vista") clicar(volta);
+if (R.abaAtiva() === abaF) clicar(volta);
 }
 },
 _bimVxAtivar: function (id) {
@@ -90024,5 +90025,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=07c63ff961"},{"src":"js/bim-pacote.js?v=fca2ffa76e","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=a34454d924"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=b4ae0e25c3"},{"src":"js/bim-pacote.js?v=fca2ffa76e","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=a34454d924"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

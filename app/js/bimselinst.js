@@ -525,6 +525,7 @@
         });
         h += '<div class="bsi-dica">Ctrl + clique soma à seleção.</div></div></div>';
         var ed = alvo.editavel, mod = modelador(), nIfc = !ed, invs = {};
+        var cmdFita = function (id) { try { return !!(global.BimRibbon && global.BimRibbon.comando && global.BimRibbon.comando(id)); } catch (eCf) { return false; } };
         try { if (alvosN === 1 && /^edit:/.test(String(alvo.uid)) && global.BimVaoArr && global.BimVaoArr.acoes) global.BimVaoArr.acoes(String(alvo.uid).slice(5)).forEach(function (q) { invs[q.id] = 1; }); } catch (eIv) {}
         var acoes = [
           { a: "apagar", r: "Apagar", n: alvosN, tecla: "Delete" },
@@ -535,6 +536,10 @@
           { sep: 1 },
           { a: "mover", r: "Mover", tecla: "MV", off: !(ed && mod) },
           { a: "copiar", r: "Copiar", tecla: "CO", off: !(ed && mod) },
+          /* 12/12/2026 (rodada 7 do especialista de interface): a Área de transferência sai da fita quando a seleção não cabe nela
+             (js/bimshell.js _ajustarFita, passo 4) — Copiar para colar e Colar moram também aqui, além do Ctrl+C / Ctrl+V */
+          { a: "copiar-area", r: "Copiar para colar", tecla: "Ctrl+C", n: alvosN, off: !(ed && mod && cmdFita("fx-copiar-area")) },
+          { a: "colar", r: "Colar", tecla: "Ctrl+V", off: !(mod && cmdFita("fx-colar") && global.BimFita && global.BimFita._clip && global.BimFita._clip.ids && global.BimFita._clip.ids.length) },
           { a: "girar90", r: "Girar 90°", tecla: "Espaço", off: !(ed && mod && global.BimGirar90 && BimGirar90.pode()) },   /* peça solta (js/bimgirar90.js) */
           { a: "elevar", r: "Elevar…", tecla: "EL", n: alvosN, off: !(ed && mod && global.BimElevarUI) },   /* ELEVAR (js/bimelevarui.js) */
           { a: "apoiar", r: "Apoiar em…", tecla: "AE", n: alvosN, off: !(ed && mod && global.BimApoiarUI) },   /* APOIAR EM… (js/bimapoiarui.js) */
@@ -592,6 +597,8 @@
       if (a === "mostrar") return this.mostrarTodos();
       if (a === "mover") return this.comando("mover-preciso");
       if (a === "copiar") return this.comando("copiar");
+      if (a === "copiar-area") return this.comando("fx-copiar-area");
+      if (a === "colar") return this.comando("fx-colar");
       if (a === "girar90") return !!(global.BimGirar90 && BimGirar90.girar(90));
       if (a === "elevar") return this.comando("elevar");
       if (a === "apoiar") return this.comando("apoiar");

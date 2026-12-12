@@ -594,7 +594,7 @@
           if (!rv.ok || !this._op(rv.op)) return false;
           rid = rv.op.id; this.opcoes().revisao = rid; this._gravarOpc();
           try { if (global.BimShell) global.BimShell.pintarProps(this.esquemaFerramenta()); } catch (eP) {}
-          toast("Revisão " + rv.op.numero + " criada (" + rv.op.data + "). Edite em Anotar › Revisões do projeto.", "ok");
+          toast("Revisão " + rv.op.numero + " criada (" + rv.op.data + "). Edite em Detalhar › Revisões do projeto.", "ok");
         }
         r = M.opNuvem({ id: novoId(), vista: id, pts: f.pts, revisao: rid }); f.pts = [];
       }

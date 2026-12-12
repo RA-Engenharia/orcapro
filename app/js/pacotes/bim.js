@@ -74692,7 +74692,7 @@ return achou;
 }
 var st0 = est();
 var tels = arr(st0.telhados).filter(function (t) { return t && t.ok && t.modo === "perimetro" && (cfg.telhado == null || String(t.id) === String(cfg.telhado)); });
-if (!tels.length) return { ok: false, motivo: "Nenhum telhado por perímetro no modelo (Arquitetura › Telhado)." };
+if (!tels.length) return { ok: false, motivo: "Nenhum telhado por perímetro no modelo (Cobertura › Telhado)." };
 var mat = chapaDe(cfg.material);
 var T = fin(Number(cfg.periodoRetorno_anos)) ? Number(cfg.periodoRetorno_anos) : periodoCobertura(cfg.situacao);
 var cid = cfg.cidade ? { cidade: cfg.cidade, texto: cfg.cidade, origem: "informada" } : cidadeDaObra(cfg.obra, cfg.cliente), I;
@@ -117716,7 +117716,7 @@ return;
 }
 try {
 var stVx = global.Gestao && global.Gestao._bimVxEst ? global.Gestao._bimVxEst() : null;
-if (r.abaAtiva() === "vista" && stVx && /^fl-/.test(String(stVx.ativa || ""))) {
+if ((r.abaAtiva() === "vista" || r.abaAtiva() === "folhas") && stVx && /^fl-/.test(String(stVx.ativa || ""))) {
 var PRIM = { "Folhas": 1, "Composição da folha": 1, "Desenho na folha": 2, "Exportar": 3 };
 var v2 = {}; for (var kv in v) if (Object.prototype.hasOwnProperty.call(v, kv)) v2[kv] = v[kv];
 v2.paineis = v.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (x, y) { return ((PRIM[x.p.nome] || 99) - (PRIM[y.p.nome] || 99)) || (x.i - y.i); }).map(function (o) { return o.p; }); v = v2;
@@ -117801,7 +117801,10 @@ fita.insertBefore(p, antes || velho);
 });
 fita.removeChild(velho);
 }
+[].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-icones]"), function (p) { p.removeAttribute("data-rv-icones"); });
 [].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-encolhido]"), function (p) { self._encolherPainel(p, false); });
+var semAreaTransf = this._saiAreaTransf === true; this._saiAreaTransf = false;
+if (!semAreaTransf) [].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-sai-sel]"), function (p) { p.removeAttribute("data-rv-sai-sel"); p.style.display = ""; });
 raiz.removeAttribute("data-rv-recolhe");
 var disp = fita.clientWidth;
 this._fitaLarg = disp; this._fitaVis = fita.offsetParent !== null; this._fitaZoom = this._zoomDe(fita);
@@ -117814,7 +117817,7 @@ rec.innerHTML = ico("camadas", 32) + '<span class="rv-painel-rec-nome">Mais pain
 rec.onclick = function (ev) { if (ev) ev.stopPropagation(); self._abrirPainelFita(mais, mais.getAttribute("data-aberto") !== "1"); };
 mais.appendChild(rec); mais.appendChild(corpo);
 fita.appendChild(mais);
-var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel"); });
+var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
 var movidos = 0, n = paineis.length;
 if (!this._ajusteLento && n > 1) {
 var z = this._zoomDe(fita), sw = fita.scrollWidth, dir = paineis.map(function (p) { return p.getBoundingClientRect().right; }), k0 = -1;
@@ -117850,13 +117853,52 @@ if (ultimo) mais.style.display = "none";
 fita.insertBefore(pq, mais);
 if (fita.scrollWidth > disp + 1 && encolheSeGanha(pq)) feitos.push(pq);
 if (fita.scrollWidth > disp + 1) {
-var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel"); });
+var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
 for (var ke = naFaixa.length - 1; ke >= 0 && fita.scrollWidth > disp + 1; ke--) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
 }
 if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
 for (var kd = 0; kd < feitos.length; kd++) this._encolherPainel(feitos[kd], false);
 corpo.insertBefore(pq, corpo.firstChild);
 if (ultimo) mais.style.display = "";
+break;
+}
+if (movidos && !semAreaTransf && raiz.getAttribute("data-fx-ctx") === "1" && global.BimRibbon && global.BimRibbon.abaAtiva && global.BimRibbon.abaAtiva() === "modificar") {
+var areaT = null;
+[].forEach.call(fita.querySelectorAll(".rv-painel"), function (p) { var nm = p.querySelector(":scope > .rv-painel-nome"); if (!areaT && nm && nm.textContent === "Área de transferência") areaT = p; });
+if (areaT) {
+if (areaT.parentNode !== fita) fita.insertBefore(areaT, mais);
+areaT.setAttribute("data-rv-sai-sel", "1"); areaT.style.display = "none";
+this._saiAreaTransf = true;
+this._ajustarFita();
+return;
+}
+}
+var iconesSeGanha = function (p) {
+if (p.hasAttribute("data-rv-icones")) return null;
+var w0 = p.offsetWidth, enc = !p.__rvEncolhido && selfE._encolherPainel(p, true);
+p.setAttribute("data-rv-icones", "1");
+if (p.offsetWidth < w0) return { p: p, enc: enc };
+p.removeAttribute("data-rv-icones"); if (enc) selfE._encolherPainel(p, false);
+return null;
+};
+var desfazIcones = function (l) { for (var q = l.length - 1; q >= 0; q--) { l[q].p.removeAttribute("data-rv-icones"); if (l[q].enc) selfE._encolherPainel(l[q].p, false); } };
+var semIcones = false;
+try { semIcones = !!(global.localStorage && global.localStorage.getItem("orcapro:bim:fita-icones") === "0"); } catch (eSi) { semIcones = false; }
+while (movidos > 0 && !semIcones) {
+var pi = corpo.firstChild;
+if (!pi) break;
+var ultI = movidos === 1, feitosI = [], fz;
+if (ultI) mais.style.display = "none";
+fita.insertBefore(pi, mais);
+if (fita.scrollWidth > disp + 1 && (fz = iconesSeGanha(pi))) feitosI.push(fz);
+if (fita.scrollWidth > disp + 1) {
+var naFaixaI = [].filter.call(fita.children, function (c) { return c !== mais && c !== pi && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
+for (var ki = naFaixaI.length - 1; ki >= 0 && fita.scrollWidth > disp + 1; ki--) if ((fz = iconesSeGanha(naFaixaI[ki]))) feitosI.push(fz);
+}
+if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
+desfazIcones(feitosI);
+corpo.insertBefore(pi, corpo.firstChild);
+if (ultI) mais.style.display = "";
 break;
 }
 if (!movidos) { fita.removeChild(mais); return; }
@@ -167287,7 +167329,7 @@ return '<h4 style="margin:10px 0 4px">' + esc(titulo) + '</h4><ul style="margin:
 }
 function paraCadaTelhado(fn) {
 var st = estado(), ts = arr(st && st.telhados).filter(function (t) { return t && t.ok; });
-if (!ts.length) { status("Lance um telhado (Arquitetura › Telhado) antes."); return; }
+if (!ts.length) { status("Lance um telhado (Cobertura › Telhado) antes."); return; }
 ts.forEach(function (t) { fn(t, st); });
 }
 function estrutura(material) {
@@ -167420,7 +167462,7 @@ function pluvial() { comHidro(pluvial1); }
 function pluvial1() {
 var st = estado(), C = BC();
 if (!st || !C || !C.gerarPluvial) { status("O motor da cobertura não carregou."); return; }
-if (!arr(st.telhados).some(function (t) { return t && t.ok; })) { status("Lance um telhado (Arquitetura › Telhado) antes."); return; }
+if (!arr(st.telhados).some(function (t) { return t && t.ok; })) { status("Lance um telhado (Cobertura › Telhado) antes."); return; }
 var oc = obraECliente(), cid = C.cidadeDaObra(oc.obra, oc.cliente), temCalha = C.listarCalhas(st).length > 0;
 var ov = janela("Rufos, calhas e descidas — NBR 10844", '<p>Gera o <b>rufo e o contrarrufo</b> onde o telhado encosta em parede mais alta que a telha, a <b>calha</b> (embutida existente e, se marcar, a de beiral) e as <b>descidas</b>, dimensionadas pela NBR 10844: área de contribuição com a inclinação e o beiral, intensidade pela cidade da obra (Tabela 5), seção por Manning e condutor pela tabela. Rodar de novo refaz no lugar (um Ctrl+Z desfaz); descida lançada ou posicionada à mão fica onde está e entra na conta. Para mudar o lugar de uma descida: <b>Posicionar descida</b>.</p>' +
 '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:8px 0">' +
@@ -167447,7 +167489,7 @@ status("Cobertura pela NBR 10844: " + r.calhas.length + " calha(s), " + nd + " d
 }
 function sanca() {
 var st = estado(), fs = arr(st && st.forros).filter(function (f) { return f && f.ok; }), F = FD();
-if (!fs.length) { status("Lance um forro antes (Arquitetura › Forro)."); return; }
+if (!fs.length) { status("Lance um forro antes (Cobertura › Forro)."); return; }
 var ops = [];
 fs.forEach(function (f) {
 var ja = arr(st.sancas).filter(function (s) { return String(s.forro) === String(f.id); })[0];
@@ -167458,7 +167500,7 @@ if (ops.length && aplicar({ op: "lote", id: "san-" + Date.now(), origem: "sanca"
 }
 function porForro(fn, rotulo) {
 var st = estado(), fs = arr(st && st.forros).filter(function (f) { return f && f.ok; });
-if (!fs.length) { status("Lance um forro antes (Arquitetura › Forro)."); return; }
+if (!fs.length) { status("Lance um forro antes (Cobertura › Forro)."); return; }
 fs.forEach(function (f) { fn(f, st); });
 void rotulo;
 }
@@ -199226,7 +199268,7 @@ var rv = M.opRevisao({ id: "rv" + Date.now().toString(36), numero: M.proximoNume
 if (!rv.ok || !this._op(rv.op)) return false;
 rid = rv.op.id; this.opcoes().revisao = rid; this._gravarOpc();
 try { if (global.BimShell) global.BimShell.pintarProps(this.esquemaFerramenta()); } catch (eP) {}
-toast("Revisão " + rv.op.numero + " criada (" + rv.op.data + "). Edite em Anotar › Revisões do projeto.", "ok");
+toast("Revisão " + rv.op.numero + " criada (" + rv.op.data + "). Edite em Detalhar › Revisões do projeto.", "ok");
 }
 r = M.opNuvem({ id: novoId(), vista: id, pts: f.pts, revisao: rid }); f.pts = [];
 }
@@ -207404,8 +207446,8 @@ function r4(v) { return Math.round(v * 10000) / 10000; }
 function d3(a, b) { var x = b.x - a.x, y = b.y - a.y, z = b.z - a.z; return Math.sqrt(x * x + y * y + z * z); }
 function cp3(p) { return { x: p.x, y: p.y, z: p.z }; }
 var TOL_NO = 0.02;
-var ORDEM = ["arquivo", "modificar", "arquitetura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
-"volume", "massa-terreno", "anotar", "vista", "analisar", "quantitativos", "gerenciar"];
+var ORDEM = ["arquivo", "modificar", "arquitetura", "cobertura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
+"volume", "massa-terreno", "anotar", "detalhar", "vista", "folhas", "analisar", "quantitativos", "gerenciar"];
 function c(id, rotulo, icone, dica, extra) {
 var o = { id: id, rotulo: rotulo, icone: icone, dica: dica };
 if (extra) for (var k in extra) if (extra.hasOwnProperty(k)) o[k] = extra[k];
@@ -207496,13 +207538,15 @@ var ABA_VISTA = [
 "estilos-objeto"] },
 { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
 { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
-{ nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] },
-{ nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
-"fx-interface"] },
-{ nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
+{ nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] }
+];
+var ABA_FOLHAS = [
 { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
 { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
 { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote"] },
+{ nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
+{ nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
+"fx-interface"] },
 { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] }
 ];
 var GRANDES_VISTA = { "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
@@ -207513,18 +207557,20 @@ var ABA_ARQUITETURA = [
 { nome: "Tipo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
 { nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
 { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },
-{ nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
-{ nome: "Telhado automático", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] },
-{ nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
-{ nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
-{ nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
-{ nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] },
 { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
 { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
 { nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
 { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] },
 { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] },
 { nome: "Reforma", ids: ["demolir"] }
+];
+var ABA_COBERTURA = [
+{ nome: "Cobertura", ids: ["cobertura", "telhado-modelo", "telhado-borda", "telhado-unir"] },
+{ nome: "Telhado automático", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] },
+{ nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
+{ nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
+{ nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
+{ nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] }
 ];
 var ABA_ALVENARIA = [
 { nome: "Modulação", ids: ["conferir-modulacao"] },
@@ -207613,7 +207659,9 @@ var ABA_ANOTAR = [
 { nome: "Cotas especiais", ids: ["p7-cota-angular", "p7-cota-radial", "p7-cota-diametro", "p7-cota-arco", "p7-cota-elevacao", "p7-nivel-cota", "p7-cota-inclinacao", "cota-coordenada", "cota-furacao"] },
 { nome: "Padrão das cotas", ids: ["cotas-padrao", "padrao-cotas-projeto", "p7-tipos"] },
 { nome: "Texto e símbolos", ids: ["p7-texto", "p7-simbolo", "p7-nota-chave"] },
-{ nome: "Identificar", ids: ["identificar-categoria", "identificar-todos"] },
+{ nome: "Identificar", ids: ["identificar-categoria", "identificar-todos"] }
+];
+var ABA_DETALHAR = [
 { nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
 { nome: "Revisões", ids: ["p7-nuvem", "p7-revisoes"] },
 { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
@@ -207642,6 +207690,7 @@ var ABA_GERENCIAR = [
 var ORG = [
 { id: "modificar", rotulo: "Modificar", paineis: ABA_MODIFICAR },
 { id: "arquitetura", rotulo: "Arquitetura", paineis: ABA_ARQUITETURA },
+{ id: "cobertura", rotulo: "Cobertura", paineis: ABA_COBERTURA },
 { id: "alvenaria", rotulo: "Alvenaria", paineis: ABA_ALVENARIA },
 { id: "estrutura", rotulo: "Estrutura", paineis: ABA_ESTRUTURA, grandes: GRANDES_ESTRUTURA },
 { id: "acabamentos", rotulo: "Acabamentos", paineis: ABA_ACABAMENTOS },
@@ -207652,7 +207701,9 @@ var ORG = [
 { id: "volume", paineis: ABA_VOLUME },
 { id: "massa-terreno", paineis: ABA_TERRENO },
 { id: "anotar", rotulo: "Anotar", paineis: ABA_ANOTAR },
+{ id: "detalhar", rotulo: "Detalhar", paineis: ABA_DETALHAR },
 { id: "vista", rotulo: "Vista", paineis: ABA_VISTA, grandes: GRANDES_VISTA },
+{ id: "folhas", rotulo: "Folhas", paineis: ABA_FOLHAS, grandes: GRANDES_VISTA },
 { id: "analisar", rotulo: "Analisar", paineis: ABA_ANALISAR },
 { id: "quantitativos", rotulo: "Quantitativos", paineis: ABA_QUANTITATIVOS },
 { id: "icamento", rotulo: "Içamento", paineis: ABA_ICAMENTO },
@@ -207690,7 +207741,8 @@ var TECLA_FIXA = { "desfazer": "Ctrl+Z", "refazer": "Ctrl+Y", "fx-modificar": "E
 var ATALHOS_FX = { BX: "fx-caixa-selecao", TL: "fx-linhas-finas", RV: "fx-recuperar-vista" };
 var CHAVE_FINAS = "orcapro:bim:linhas-finas";
 var BimFita = {
-ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG,
+ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR,
+ABA_MAE: { cobertura: "arquitetura", detalhar: "anotar", folhas: "vista" }, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG,
 QA_PADRAO: QA_PADRAO, ALTERNATIVA: ALTERNATIVA, ATALHOS_FX: ATALHOS_FX, EM_DESENVOLVIMENTO: EM_DESENVOLVIMENTO,
 _clip: null, _ctx: null, _ctxAssin: "", _G: null,
 _achar: function (id) {
@@ -208103,7 +208155,7 @@ return { total: tot, n: n, outros: outros };
 titulosNaFolha: function (folha, ix) {
 var f = JSON.parse(JSON.stringify(folha || {})), bl = arr(f.blocos), vps = [];
 bl.forEach(function (b, i) { if (b && b.tipo === "viewport") vps.push(i); });
-if (!vps.length) return { n: 0, folha: f, msg: "Esta folha não tem vista posicionada: arraste uma planta ou um corte do Navegador para ela (ou Vista › Posicionar vista)." };
+if (!vps.length) return { n: 0, folha: f, msg: "Esta folha não tem vista posicionada: arraste uma planta ou um corte do Navegador para ela (ou Folhas › Posicionar vista)." };
 if (ix >= 0 && bl[ix] && bl[ix].tipo === "viewport") {
 var on = bl[ix].mostrarTitulo === false;
 bl[ix].mostrarTitulo = on;
@@ -212595,6 +212647,7 @@ h += '<div class="bsi-crit" data-bsi-crit="' + c.k + '"><div class="bsi-crit-nom
 });
 h += '<div class="bsi-dica">Ctrl + clique soma à seleção.</div></div></div>';
 var ed = alvo.editavel, mod = modelador(), nIfc = !ed, invs = {};
+var cmdFita = function (id) { try { return !!(global.BimRibbon && global.BimRibbon.comando && global.BimRibbon.comando(id)); } catch (eCf) { return false; } };
 try { if (alvosN === 1 && /^edit:/.test(String(alvo.uid)) && global.BimVaoArr && global.BimVaoArr.acoes) global.BimVaoArr.acoes(String(alvo.uid).slice(5)).forEach(function (q) { invs[q.id] = 1; }); } catch (eIv) {}
 var acoes = [
 { a: "apagar", r: "Apagar", n: alvosN, tecla: "Delete" },
@@ -212605,6 +212658,8 @@ var acoes = [
 { sep: 1 },
 { a: "mover", r: "Mover", tecla: "MV", off: !(ed && mod) },
 { a: "copiar", r: "Copiar", tecla: "CO", off: !(ed && mod) },
+{ a: "copiar-area", r: "Copiar para colar", tecla: "Ctrl+C", n: alvosN, off: !(ed && mod && cmdFita("fx-copiar-area")) },
+{ a: "colar", r: "Colar", tecla: "Ctrl+V", off: !(mod && cmdFita("fx-colar") && global.BimFita && global.BimFita._clip && global.BimFita._clip.ids && global.BimFita._clip.ids.length) },
 { a: "girar90", r: "Girar 90°", tecla: "Espaço", off: !(ed && mod && global.BimGirar90 && BimGirar90.pode()) },
 { a: "elevar", r: "Elevar…", tecla: "EL", n: alvosN, off: !(ed && mod && global.BimElevarUI) },
 { a: "apoiar", r: "Apoiar em…", tecla: "AE", n: alvosN, off: !(ed && mod && global.BimApoiarUI) },
@@ -212662,6 +212717,8 @@ if (a === "ocultar-cat") return this.ocultarCategoria(it ? it.cat : null);
 if (a === "mostrar") return this.mostrarTodos();
 if (a === "mover") return this.comando("mover-preciso");
 if (a === "copiar") return this.comando("copiar");
+if (a === "copiar-area") return this.comando("fx-copiar-area");
+if (a === "colar") return this.comando("fx-colar");
 if (a === "girar90") return !!(global.BimGirar90 && BimGirar90.girar(90));
 if (a === "elevar") return this.comando("elevar");
 if (a === "apoiar") return this.comando("apoiar");
@@ -215999,7 +216056,7 @@ var t = this._telas[id], a = this.achar(id); if (!t || !t.el) return false;
 if (!a) { t.el.innerHTML = '<div class="d2-vazio">Esta folha não existe mais nesta obra.</div>'; return false; }
 a = this._sincronizar(a);
 var P = a.geo.papel, html = UI2().folha(a.pr, a.folha, this.recursos(a, true), a.geo);
-var dica = a.folha.blocos.length || a.folha.imagemInteira ? "" : '<div class="pv-dica">Arraste uma planta ou um corte do Navegador para a folha (ou Vista › Posicionar vista).</div>';
+var dica = a.folha.blocos.length || a.folha.imagemInteira ? "" : '<div class="pv-dica">Arraste uma planta ou um corte do Navegador para a folha (ou Folhas › Posicionar vista).</div>';
 if (this._semImagem(a)) {
 var rf = this._refazedorDe(a.folha.imagemInteira), self0 = this;
 if (!t.refazerFalhou) {
@@ -216314,7 +216371,7 @@ return true;
 },
 dialogoNuvem: function (id) {
 var self = this, p = this.projeto();
-if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: crie uma em Vista › Revisões e volte à nuvem.", "aviso"); this.editarRevisoes(); return false; }
+if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: crie uma em Detalhar › Revisões e volte à nuvem.", "aviso"); this.editarRevisoes(); return false; }
 var ult = p.revisoes[p.revisoes.length - 1];
 var h = '<div style="font-size:13px"><label>Revisão da nuvem <select data-pv-nv="rev">' + p.revisoes.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === ult.id ? " selected" : "") + ">" + esc(r.numero + (r.descricao ? " — " + r.descricao : "")) + "</option>"; }).join("") + "</select></label></div>";
 global.UI.modal("Nuvem de revisão", h, [{ texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }, { texto: "Desenhar", classe: "primary", onClick: function () {
@@ -216890,7 +216947,7 @@ var tb = document.getElementById("pv-revs"); if (tb) tb.innerHTML = p.revisoes.m
 },
 escolherRevisoes: function (id) {
 var self = this, a = this.achar(id), p = this.projeto(); if (!a) return;
-if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: Vista › Revisões.", "aviso"); this.editarRevisoes(); return; }
+if (!p.revisoes.length) { toast("O projeto ainda não tem revisões: Detalhar › Revisões.", "aviso"); this.editarRevisoes(); return; }
 var h = p.revisoes.map(function (r) { return '<label style="display:block;font-size:12.5px;padding:3px 0"><input type="checkbox" data-pv-rev="' + esc(r.id) + '"' + (a.folha.revisoes.indexOf(r.id) >= 0 ? " checked" : "") + "> <b>" + esc(r.numero) + "</b> · " + esc(r.data) + " · " + esc(r.descricao) + "</label>"; }).join("");
 global.UI.modal("Revisões na folha " + PR().numeroFolha(a.pr, a.folha), h, [
 { texto: "Aplicar", classe: "primary", onClick: function () {
@@ -217281,7 +217338,7 @@ pdfLote: function () {
 var self = this, regs = this.registros().filter(function (r) { return r.origem === "folhas" || arr(r.folhas).some(function (f) { return arr(f.blocos).some(function (b) { return b.tipo === "viewport"; }); }); });
 var itens = [];
 regs.forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { itens.push({ id: self.idFolha(r.id, f.id), rot: self.nomeFolha(pr, f), arq: PR().nomeArquivo(pr, f, self.projeto(), "pdf") }); }); });
-if (!itens.length) { toast("Nenhuma folha ainda: Vista › Folha.", "aviso"); return null; }
+if (!itens.length) { toast("Nenhuma folha ainda: Folhas › Folha.", "aviso"); return null; }
 var cfgL = this.pdfCamadasCfg(itens[0].id);
 global.UI.modal("PDF em lote", '<p class="muted" style="font-size:12px;margin:0 0 6px">As folhas marcadas saem num documento só, cada uma no tamanho do papel dela. Nome automático: número - nome - revisão.</p>' +
 '<label style="display:block;font-size:12.5px;padding:2px 0 6px"><input type="checkbox" data-pv-camadas="1"' + (cfgL.ativo === false ? "" : " checked") + '> <b>PDF interativo (camadas)</b> — cotas, parede, níveis… liga/desliga no leitor <button type="button" data-pv-camadas-esc="1" style="margin-left:6px">Escolher camadas…</button></label>' +
@@ -217297,7 +217354,7 @@ return itens;
 },
 escolherVista: function () {
 var self = this, g = this.G(), st = g && g._bimVxEst(), id = st && st.ativa;
-if (!this.ehFolha(id)) { toast("Abra uma folha primeiro (Navegador › Folhas ou Vista › Folha).", "aviso"); return; }
+if (!this.ehFolha(id)) { toast("Abra uma folha primeiro (Navegador › Folhas ou Folhas › Folha).", "aviso"); return; }
 var vs = this.vistas2d().concat(this.vistasExtras()); if (!vs.length) { toast("Nenhuma planta ou corte ainda.", "aviso"); return; }
 global.UI.modal("Posicionar vista", vs.map(function (v) { return '<label style="display:block;font-size:12.5px;padding:3px 0"><input type="radio" name="pv-vs" value="' + esc(v.id) + '"> ' + esc(v.nome) + (v.escala ? " · 1:" + esc(v.escala) : " · " + esc(v.tipo)) + "</label>"; }).join(""),
 [{ texto: "Posicionar", classe: "primary", onClick: function () { var r = document.querySelector('input[name="pv-vs"]:checked'); global.UI.fecharModal(); if (r) self.posicionar(id, r.value); } },
@@ -217568,7 +217625,7 @@ painel: function () {
 if (!this.ativo()) return false;
 var self = this, itens = [];
 this.registros().forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { itens.push({ id: self.idFolha(r.id, f.id), rot: self.nomeFolha(pr, f), formato: PR().formatoDaFolha(pr, f).formato + (PR().formatoDaFolha(pr, f).orientacao === "retrato" ? " retrato" : ""), modelo: pr.carimbo.modelo }); }); });
-var h = '<p class="muted" style="font-size:12px;margin:0 0 8px">As pranchas do projeto também ficam no <b>Navegador de projeto › Folhas (todas)</b> e na fita <b>Vista › Composição da folha</b>.</p>' +
+var h = '<p class="muted" style="font-size:12px;margin:0 0 8px">As pranchas do projeto também ficam no <b>Navegador de projeto › Folhas (todas)</b> e na aba <b>Folhas</b> da fita.</p>' +
 (itens.length ? itens.map(function (it) {
 return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px"><span style="flex:1">' + esc(it.rot) + ' <span class="muted">' + esc(it.formato) + (it.modelo === "RA" ? " · carimbo RA" : "") + '</span></span><button class="btn sm" data-pv-abrir="' + esc(it.id) + '">Abrir</button></div>';
 }).join("") : '<p style="font-size:13px">Nenhuma folha ainda. <b>Gerar pranchas</b> monta o jogo do modelo aberto — plantas, cortes e elevações — com o carimbo do escritório.</p>');
@@ -256173,7 +256230,7 @@ return s.promessa;
 _semWebGPU: function (motivo) {
 var d = document.createElement("div"); d.className = "cn-over"; d.style.cssText += ";position:fixed;z-index:99999";
 d.innerHTML = "<div><b>" + NOME + " precisa de WebGPU</b><p>" + esc(motivo || "Este navegador ou esta placa de vídeo não liberou o WebGPU.") + "</p>" +
-"<p>Use o Chrome ou o Edge atualizados no computador. Neste aparelho continua valendo o <b>Render</b> (foto fotorrealista calculada) da mesma aba Vista › Apresentação.</p>" +
+"<p>Use o Chrome ou o Edge atualizados no computador. Neste aparelho continua valendo o <b>Render</b> (foto fotorrealista calculada) da aba Folhas › Apresentação.</p>" +
 '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="cn-btn" data-f="render">Abrir o Render</button><button type="button" class="cn-btn on" data-f="ok">Entendi</button></div></div>';
 document.body.appendChild(d);
 d.querySelector('[data-f="ok"]').onclick = function () { d.parentNode.removeChild(d); };

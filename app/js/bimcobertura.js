@@ -1557,7 +1557,7 @@
     }
     var st0 = est();
     var tels = arr(st0.telhados).filter(function (t) { return t && t.ok && t.modo === "perimetro" && (cfg.telhado == null || String(t.id) === String(cfg.telhado)); });
-    if (!tels.length) return { ok: false, motivo: "Nenhum telhado por perímetro no modelo (Arquitetura › Telhado)." };
+    if (!tels.length) return { ok: false, motivo: "Nenhum telhado por perímetro no modelo (Cobertura › Telhado)." };
     var mat = chapaDe(cfg.material);
 
     /* 1) intensidade pela cidade da obra */

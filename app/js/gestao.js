@@ -15628,11 +15628,13 @@
       if (!R || !R.abaAtiva || !raiz) return;
       var ehFolha = /^fl-/.test(String(id || "")), st = this._bimFitaSt || (this._bimFitaSt = { antes: null });
       var clicar = function (aba) { var b = raiz.querySelector('[data-rv-aba="' + aba + '"]'); if (b && R.abaAtiva() !== aba) b.click(); return !!b; };
+      /* 12/12/2026: a Vista foi dividida (rodada 7 do especialista de interface) — os comandos da folha moram na aba Folhas; sem ela, na Vista */
+      var abaF = raiz.querySelector('[data-rv-aba="folhas"]') ? "folhas" : "vista";
       if (ehFolha) {
-        if (st.antes == null && R.abaAtiva() !== "vista") { var ant = R.abaAtiva(); if (clicar("vista")) st.antes = ant; }
+        if (st.antes == null && R.abaAtiva() !== abaF) { var ant = R.abaAtiva(); if (clicar(abaF)) st.antes = ant; }
       } else if (st.antes != null) {
         var volta = st.antes; st.antes = null;
-        if (R.abaAtiva() === "vista") clicar(volta);
+        if (R.abaAtiva() === abaF) clicar(volta);
       }
     },
     _bimVxAtivar: function (id) {
