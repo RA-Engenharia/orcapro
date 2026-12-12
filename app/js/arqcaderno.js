@@ -608,7 +608,7 @@
     arr(est.instalacoes && est.instalacoes.pecas).forEach(function (pc) {
       if (!pc || pc.fase === "demolido") return;
       var pav = pavDe(num(pc.y, 0)), ele = pc.sistema === "eletrica";
-      var nomes = { caixa_4x2: "Caixa 4x2", caixa_4x4: "Caixa 4x4", caixa_octogonal: "Caixa octogonal (luz)", ralo_sifonado: "Ralo sifonado", ralo_seco: "Ralo seco", caixa_sifonada: "Caixa sifonada", terminal_ventilacao: "Terminal de ventilação", valvula_bloqueio: "Registro / válvula", caixa_inspecao: "Caixa de inspeção" };
+      var nomes = { caixa_4x2: "Caixa 4x2", caixa_4x4: "Caixa 4x4", caixa_octogonal: "Caixa octogonal (luz)", ralo_sifonado: "Ralo sifonado", ralo_seco: "Ralo seco", caixa_sifonada: "Caixa sifonada", espera_maquina: "Espera da máquina de lavar roupa", terminal_ventilacao: "Terminal de ventilação", valvula_bloqueio: "Registro / válvula", caixa_inspecao: "Caixa de inspeção" };
       out.push({ id: pc.id, x: pc.x, z: pc.z, pav: pav, sistema: ele ? "Elétrica" : "Hidráulica", rotulo: nomes[pc.peca] || txt(pc.peca).replace(/_/g, " "), altura: ele && pc.alturaPiso != null ? pc.alturaPiso : alturaDe(num(pc.y, 0), pav), origem: "instalacao", detalhe: txt(pc.dn) ? "DN " + txt(pc.dn) : "" });
     });
     return out;

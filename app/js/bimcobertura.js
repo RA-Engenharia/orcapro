@@ -646,7 +646,7 @@
      → { ok, status, intensidade, calhas:[…do HidAP], verificacoes, avisos, premissas, pendencias } */
   function entradaPluvial(estado, cfg) {
     cfg = cfg || {};
-    var cals = listarCalhas(estado), areas = [], calhas = [], premissas = [], i = 0;
+    var cals = listarCalhas(estado), areas = [], calhas = [], premissas = [], i = 0, parDone = {};
     cals.forEach(function (cal) {
       var ags = aguasDaCalha(estado, cal);
       if (!ags.length) return;
@@ -657,6 +657,17 @@
         areas.push({ id: aid, caso: "b", a: c.a, h: c.h, b: c.b, destino: { calha: String(cal.id) } });
       });
       if (!ids.length) return;
+      /* V12 — paredes e platibandas (NBR 10844 5.2, Figura 2): a mesma leitura do gerador, quando o telhado tem uma só calha */
+      var tPar = null; arr(estado && estado.telhados).forEach(function (x) { if (String(x.id) === String(cal.telhado)) tPar = x; });
+      if (tPar && !parDone[String(tPar.id)]) {
+        parDone[String(tPar.id)] = 1;
+        var pd = paredesDaCalha(estado, tPar);
+        if (pd) {
+          pd.pend.forEach(function (m) { premissas.push("telhado " + tPar.id + ": " + m); });
+          if (pd.area_m2 > 0 && cals.filter(function (x) { return String(x.telhado) === String(tPar.id); }).length > 1) premissas.push("telhado " + tPar.id + ": a contribuição das paredes (" + virg(pd.area_m2) + " m²) não entra — o telhado tem mais de uma calha (pendente)");
+          else if (pd.area_m2 > 0) { var aidP = "A" + (++i); ids.push(aidP); areas.push({ id: aidP, area_m2: pd.area_m2, projecao_m2: 0, memoria: ["paredes e platibandas, caso (" + pd.itens[0].caso + ") da Figura 2 (NBR 10844 5.2): " + pd.itens[0].txt], destino: { calha: String(cal.id) } }); }
+        }
+      }
       var propria = cfg.calhas && cfg.calhas[String(cal.id)] || {};
       var altMm = Math.round(cal.altura * 1000), larMm = Math.round(cal.largura * 1000);
       var lam = fin(Number(propria.laminaMm)) ? Number(propria.laminaMm) : (fin(Number(cfg.laminaMm)) ? Number(cfg.laminaMm) : (cal.laminaMm != null ? cal.laminaMm : altMm / 2));
@@ -1116,6 +1127,97 @@
     if (!(m > 1e-9)) return "lateral";
     return (gx * -en.nIn.x + gz * -en.nIn.z) / m > Math.SQRT1_2 ? "superior" : "lateral";
   }
+  /* ============================================================ V12 — SUPERFÍCIES VERTICAIS NA ÁREA DE CONTRIBUIÇÃO
+     ABNT NBR 10844:1989, item 5.2 e Figura 2: a chuva inclinada pelo vento também molha as paredes que sobem acima da cobertura, e a
+     água delas escorre para a calha. Os casos (c) a (h) da Figura 2 (HidAP.CASOS) já calculam a área; faltava LER do modelo as paredes
+     e platibandas junto ao telhado. Não cria elemento de arquitetura: só lê (encontrosDoTelhado = parede paralela encostada no contorno
+     cujo topo passa da telha; platibandas = op platibanda do telhado).
+     Cada face = { origem, id, aresta, nx, nz (normal para dentro do telhado), a (altura acima da telha, m), b (comprimento, m) }.
+     Altura ou posição que não se acha NÃO é suposta: entra em `pend` (pendência), nunca como valor. */
+  var PAR_OPOSTA = -0.95;   /* cos do ângulo entre duas faces opostas (≤ este valor) */
+  var PAR_PERP = 0.2;       /* |cos| máximo entre duas faces perpendiculares */
+  var PAR_MESMA = 0.95;     /* cos mínimo para duas faces valerem como a MESMA direção (somam-se) */
+  var PAR_PASSO = 0.03;     /* m: o ponto amostrado dentro do telhado, junto da aresta (mesmo passo do encontro) */
+  function facesVerticais(estado, t) {
+    var faces = [], pend = [];
+    if (!t || !t.ok || t.modo !== "perimetro") return { faces: faces, pend: pend };
+    var C = contornoDe(t), P = C.P, n = P.length, sg = sinalArea(P) >= 0 ? 1 : -1;
+    encontrosDoTelhado(estado, t, {}).forEach(function (en) {
+      var L = 0, S = 0;
+      en.segs.forEach(function (s) { var l = s.s1 - s.s0; L += l; S += l * (s.yA + s.yB) / 2; });
+      if (!(L > 0)) return;
+      var a = en.yParede - S / L;
+      if (!(a > 0)) { pend.push("parede " + en.parede + " (aresta " + (en.orig + 1) + "): altura acima da telha não se mede"); return; }
+      faces.push({ origem: "parede", id: String(en.parede), aresta: en.orig, nx: en.nIn.x, nz: en.nIn.z, a: r4(a), b: r4(L) });
+    });
+    arr(estado && estado.platibandas).forEach(function (p) {
+      if (!p || !p.ok || String(p.telhado) !== String(t.id)) return;
+      arr(p.segs).forEach(function (s) {
+        var A = P[s.k], B = P[(s.k + 1) % n]; if (!A || !B) { pend.push("platibanda " + p.id + ": aresta " + (s.k + 1) + " fora do contorno"); return; }
+        var ex = B[0] - A[0], ez = B[1] - A[1], Le = Math.sqrt(ex * ex + ez * ez); if (!(Le > 0.05)) return;
+        ex /= Le; ez /= Le;
+        var nx = -ez * sg, nz = ex * sg, yT = topoTelhaEm(t, (A[0] + B[0]) / 2 + nx * PAR_PASSO, (A[1] + B[1]) / 2 + nz * PAR_PASSO);
+        if (yT == null) { pend.push("platibanda " + p.id + " (aresta " + (s.k + 1) + "): sem telha junto da aresta, altura acima da telha não se mede"); return; }
+        var a = num(p.topo, null) - yT;
+        if (!(a > 0)) { pend.push("platibanda " + p.id + " (aresta " + (s.k + 1) + "): o topo não passa da telha"); return; }
+        faces.push({ origem: "platibanda", id: String(p.id), aresta: s.k, nx: nx, nz: nz, a: r4(a), b: r4(s.comprimento) });
+      });
+    });
+    return { faces: faces, pend: pend };
+  }
+  /* as faces → o caso (c)–(h) da Figura 2 e as medidas dele. Faces de mesma direção somam (mesma área: a = Σ a·b / Σ b).
+     → { caso, vars, direcoes:[{a,b,area}], texto } | { pend:[…] } | null (nenhuma face) */
+  var TXT_EIXOS = "A = √(A1² + A2²)/2, com A1 e A2 = o excesso de cada eixo, |a·b − c·d| entre paredes opostas (só a parte acima da parede oposta, que faz sombra; a parede sem oposta entra inteira)";
+  var TXT_OPOSTAS = "A = (a·b − c·d)/2: duas paredes opostas contam só o excesso da maior sobre a menor, porque a oposta faz sombra na cobertura (Figura 2 da NBR 10844); opostas iguais não somam área";
+  function casoParedes(faces) {
+    if (!arr(faces).length) return null;
+    var D = [];
+    faces.forEach(function (f) {
+      var d = null; D.forEach(function (x) { if (!d && x.nx * f.nx + x.nz * f.nz >= PAR_MESMA) d = x; });
+      if (!d) { d = { nx: f.nx, nz: f.nz, area: 0, b: 0, ids: [] }; D.push(d); }
+      d.area += f.a * f.b; d.b += f.b; if (d.ids.indexOf(f.id) < 0) d.ids.push(f.id);
+    });
+    D.forEach(function (d) { d.a = d.area / d.b; });
+    function cos(i, j) { return D[i].nx * D[j].nx + D[i].nz * D[j].nz; }
+    function porArea(l) { return l.slice().sort(function (x, y) { return D[y].area - D[x].area; }); }
+    var idx = D.map(function (d, i) { return i; }), pares = [], i, j;
+    for (i = 0; i < D.length; i++) for (j = i + 1; j < D.length; j++) if (cos(i, j) <= PAR_OPOSTA) pares.push([i, j]);
+    function fora(motivo) { return { pend: ["arranjo de superfícies verticais fora dos casos (c) a (h) da Figura 2 da NBR 10844 (" + motivo + "): contribuição das paredes pendente"] }; }
+    var r = null;
+    if (D.length === 1) r = { caso: "c", vars: { a: D[0].a, b: D[0].b }, ref: [0] };
+    else if (D.length === 2 && pares.length === 1) {
+      var o = porArea(idx);
+      /* V12E V2-1: par oposto SEMPRE pelo excesso (caso e): a oposta faz sombra na cobertura (Figura 2, NBR 10844); opostas iguais dao 0, desiguais dao |a·b − c·d|/2 */
+      r = { caso: "e", vars: { a: D[o[0]].a, b: D[o[0]].b, c: D[o[1]].a, d: D[o[1]].b }, ref: o, txt: TXT_OPOSTAS };
+    } else if (D.length === 2 && Math.abs(cos(0, 1)) <= PAR_PERP) r = { caso: "f", vars: { A1: D[0].area, A2: D[1].area }, ref: [0, 1] };
+    else if (D.length === 3 && pares.length === 1 && idx.every(function (k) { return pares[0].indexOf(k) >= 0 || (Math.abs(cos(k, pares[0][0])) <= PAR_PERP && Math.abs(cos(k, pares[0][1])) <= PAR_PERP); })) {
+      /* (g): três paredes. Forma geral por eixo: o par oposto deixa o excesso |A1 − A2| (caso e, a oposta faz sombra) e a parede do meio entra inteira; os dois eixos se combinam pelo caso (f) */
+      var pg = pares[0], meio = idx.filter(function (k) { return pg.indexOf(k) < 0; })[0];
+      r = { caso: "g", via: "f", vars: { A1: Math.abs(D[pg[0]].area - D[pg[1]].area), A2: D[meio].area }, ref: [pg[0], pg[1], meio], txt: TXT_EIXOS };
+    } else if (D.length === 4 && pares.length === 2 && pares[0].every(function (k) { return pares[1].indexOf(k) < 0; }) && Math.abs(cos(pares[0][0], pares[1][0])) <= PAR_PERP) {
+      /* (h): quatro paredes, dois pares opostos perpendiculares: o excesso de cada par se combina pelo caso (f) */
+      r = { caso: "h", via: "f", vars: { A1: Math.abs(D[pares[0][0]].area - D[pares[0][1]].area), A2: Math.abs(D[pares[1][0]].area - D[pares[1][1]].area) }, ref: idx, txt: TXT_EIXOS };
+    }
+    if (!r) return fora(D.length + " direção(ões) de face");
+    r.direcoes = D.map(function (d) { return { a: r4(d.a), b: r4(d.b), area: r4(d.area), ids: d.ids }; });
+    return r;
+  }
+  /* o que o gerador e o diagnóstico somam à calha do telhado `t`: { itens:[{caso, vars, area_m2}], area_m2, pend:[…], faces } — null sem face e sem pendência.
+     A área vem da própria fórmula do HidAP (CASOS[caso]) com k = 1/tg θ da tabela do vento (item 5.1.5); sem a tabela: pendência. */
+  function paredesDaCalha(estado, t) {
+    var AP = dep("HidAP", "./hidap.js"), fv = facesVerticais(estado, t);
+    if (!fv.faces.length && !fv.pend.length) return null;
+    var out = { itens: [], area_m2: 0, pend: fv.pend.slice(), faces: fv.faces };
+    if (!fv.faces.length) return out;
+    var cp = casoParedes(fv.faces), k = kVento();
+    if (cp && cp.pend) { out.pend = out.pend.concat(cp.pend); return out; }
+    var CF = AP && AP.CASOS ? AP.CASOS[cp.via || cp.caso] : null;
+    if (!CF || k == null) { out.pend.push("sem a fórmula do caso (" + cp.caso + ") ou a tabela do vento: contribuição das paredes pendente"); return out; }
+    var v = clone(cp.vars); v.k = k;
+    out.itens.push({ caso: cp.caso, vars: cp.vars, direcoes: cp.direcoes, k: k, area_m2: r4(CF.f(v)), txt: cp.txt || CF.txt });
+    out.area_m2 = out.itens[0].area_m2;
+    return out;
+  }
   function calcularRufo(f, telhados, estado) {
     var r = clone(f), avisos = [], t = telhados[String(f.telhado)];
     r.tipo = "rufoEncontro"; r.ifc = "IFCCOVERING"; r.ifcPre = "FLASHING"; r.ok = false; r.encontros = []; r.comprimentoRufo = 0; r.comprimentoContra = 0;
@@ -1177,18 +1279,19 @@
 
   /* ============================================================ T2: INTENSIDADE PELA CIDADE DA OBRA (NBR 10844, Tabela 5)
      A cidade vem da OBRA (Store 'obras': cidade/uf quando houver, senão o texto do local/endereço) e, sem ela, do CLIENTE da obra.
-     Na tabela → o valor do posto para o período de retorno (coberturas: pela tabela de situações). FORA da tabela → o MAIOR valor
-     da tabela para o mesmo período (a favor da segurança) + AVISO com os postos vizinhos sugeridos (nota a) — nunca valor inventado. */
+     ORDEM (decisão do RT, 11/12/2026): 1) cidade na Tabela 5 → o valor da norma para o período de retorno (a IDF local só informa, com a diferença);
+     2) fora da Tabela 5 → a equação IDF local (ap.idf); 3) o posto de referência ESCOLHIDO E CONFIRMADO pelo projetista (nota a), só se 1 e 2 falham;
+     4) senão PENDÊNCIA com os postos vizinhos sugeridos — nunca o maior valor da tabela nem o posto vizinho adotados em silêncio. */
   function semAcento(s) { s = txt(s); try { if (s.normalize) s = s.normalize("NFD"); } catch (e) {} return s.replace(/[̀-ͯ]/g, "").toLowerCase(); }
   function palavras(s) { return " " + semAcento(s).replace(/[^a-z0-9]+/g, " ").trim() + " "; }
   function NRm() { return dep("HidNormas", "./hidnormas.js"); }
   function localidades() { var NR = NRm(), vis = {}, out = []; if (!NR) return out; arr(NR.linhas("ap.intensidade.localidade", null)).forEach(function (l) { if (!vis[l.localidade]) { vis[l.localidade] = 1; out.push(l.localidade); } }); return out; }
   /* o posto da Tabela 5 citado num texto livre ("Rua X, 10, Centro, Belo Horizonte - MG") — o nome mais comprido que casa */
   /* REVISÃO 20/10/2026 — o posto é a CIDADE do endereço, não qualquer nome de cidade escrito nele. O defeito: "Rua Ouro Preto, 100,
-     Uberlândia - MG" achava Ouro Preto/MG (211 mm/h) em vez de "fora da tabela" (o maior, 246 mm/h + aviso); "Rua Sete Lagoas, 10,
+     Uberlândia - MG" achava Ouro Preto/MG (211 mm/h) em vez de "fora da tabela" (hoje: a IDF de Uberlândia); "Rua Sete Lagoas, 10,
      Betim - MG" dava 182 mm/h — 26 % a menos, sem aviso. Regra: o nome do posto tem de FECHAR o texto (descontados UF, nome do
      estado, CEP, "Brasil" e números no fim). Cidade com vários postos (Rio de Janeiro, São Paulo): o do bairro citado; sem bairro,
-     o de MAIOR intensidade para o período (a favor da segurança). */
+     o de MAIOR intensidade para o período (a favor da segurança, com aviso) — vale só ENTRE postos da MESMA cidade. */
   var UFS = { ac: 1, al: 1, ap: 1, am: 1, ba: 1, ce: 1, df: 1, es: 1, go: 1, ma: 1, mt: 1, ms: 1, mg: 1, pa: 1, pb: 1, pr: 1, pe: 1, pi: 1, rj: 1, rn: 1, rs: 1, ro: 1, rr: 1, sc: 1, sp: 1, se: 1, to: 1 };
   var ESTADOS = ["acre", "alagoas", "amapa", "amazonas", "bahia", "ceara", "distrito federal", "espirito santo", "goias", "maranhao", "mato grosso do sul", "mato grosso", "minas gerais", "para", "paraiba",
                  "parana", "pernambuco", "piaui", "rio de janeiro", "rio grande do norte", "rio grande do sul", "rondonia", "roraima", "santa catarina", "sao paulo", "sergipe", "tocantins", "brasil"];
@@ -1246,27 +1349,77 @@
     var c = NR.consulta("ap.periodo_retorno.situacao", { situacao: situacao || "cobertura" }, "anos");
     return c.ok ? num(c.valor, null) : null;
   }
-  function intensidadeNBR(cidadeTexto, T) {
+  /* CHUVA LOCAL (IDF, tabela ap.idf): a cidade do texto (mesma regra de postoInfo: o nome FECHA o texto, com ou sem UF/estado/CEP) que tem equação publicada.
+     Devolve o nome como está na tabela ("Uberlândia/MG") ou null — a conta fica em HidNormas.idf. */
+  function idfLocalidade(texto) {
+    var NR = NRm(); if (!NR || !NR.idf || !txt(texto).trim()) return null;
+    var W = palavras(texto), Wfs = [fimDoEndereco(W, false), fimDoEndereco(W, true)], achou = null;
+    arr(NR.linhas("ap.idf", null)).forEach(function (l) {
+      var m = String(l.localidade).match(/^([^/]*)(?:\/(.*))?$/) || [], nome = palavras(m[1] || l.localidade), uf = m[2] && m[2].trim() ? palavras(m[2]) : null;
+      if (!nome.trim() || !Wfs.some(function (Wf) { return Wf.length >= nome.length && Wf.slice(Wf.length - nome.length) === nome; })) return;
+      var ufs = W.match(/ (ac|al|ap|am|ba|ce|df|es|go|ma|mt|ms|mg|pa|pb|pr|pe|pi|rj|rn|rs|ro|rr|sc|sp|se|to)(?= )/g);
+      if (uf && ufs && ufs.length && ufs.map(function (x) { return x + " "; }).indexOf(uf) < 0) return;
+      if (!achou || nome.length > achou.n) achou = { loc: l.localidade, n: nome.length };
+    });
+    return achou ? achou.loc : null;
+  }
+  function nBR(v) { return String(v).replace(".", ","); }
+  /* opc = { postoReferencia, postoConfirmado:true } — a ESCOLHA EXPLÍCITA do projetista (nota a da Tabela 5) para cidade sem equação nem posto */
+  function intensidadeNBR(cidadeTexto, T, opc) {
     var NR = NRm(), r = { valor_mm_h: null, periodo_anos: T, localidade: null, origem: null, aviso: null, texto: "", fonte: null };
     if (!NR || T == null) { r.aviso = "Período de retorno ou tabela de intensidades indisponível."; return r; }
+    opc = opc || {};
+    /* ORDEM (decisão do RT, 11/12/2026): a Tabela 5 da NBR 10844 vale quando a cidade está nela (valor da própria norma; a IDF local entra só como
+       informação, com a diferença); fora dela (ou sem dado para o T) vale a equação IDF local (nota a); depois o posto confirmado; senão pendência.
+       t = a duração da 10844 (5.1.3), lida da tabela. */
+    var cIdf = idfLocalidade(cidadeTexto), eIdf = null, dur = null;
+    if (cIdf) { dur = NR.consulta("ap.periodo_retorno", { situacao: "Duração da precipitação (qualquer instalação predial)" }, "valor"); eIdf = dur.ok ? NR.idf(cIdf, T, Number(dur.valor)) : null; }
+    function textoIdf(e) {
+      return "equação IDF de " + e.localidade + ": I = K·T^a/(t + b)^c, K = " + nBR(e.K) + "; a = " + nBR(e.a) + "; b = " + nBR(e.b) + "; c = " + nBR(e.c) + "; T = " + nBR(e.T) + " anos, t = " + nBR(e.t) + " min — fonte (" + (e.fonte && e.fonte.tipo ? e.fonte.tipo : "") + "): " + (e.fonte ? e.fonte.doc : "");
+    }
     var ls = arr(NR.linhas("ap.intensidade.localidade", { periodo_anos: T })).filter(function (l) { return fin(Number(l.intensidade_mm_h)); });
     r.fonte = NR.fonte("ap.intensidade.localidade");
+    /* 1) a Tabela 5 da NBR 10844 (valor da própria norma; a IDF local entra só como informação) */
+    function postoIgnorado(novoV, porque) {   /* projeto antigo com posto guardado: passa a valer a fonte nova, com aviso (valor antigo e novo) */
+      if (!opc.postoReferencia) return;
+      var lp0 = ls.filter(function (l) { return l.localidade === opc.postoReferencia; })[0];
+      var base = "O posto de referência " + opc.postoReferencia + " guardado para " + (cidadeTexto || "a obra") + " NÃO vale mais: " + porque;
+      var tx = base + (lp0 ? " — valor antigo (posto): " + nBR(Number(lp0.intensidade_mm_h)) + " mm/h; valor novo adotado: " + nBR(Math.round(novoV * 100) / 100) + " mm/h" : "") + ".";
+      r.aviso = (r.aviso ? r.aviso + " " : "") + tx; r.texto += " — " + tx; r.avisoPosto = base;   /* V12C: o trecho repetido do posto antigo, para a deduplicação do T = 25 tirar só ele */
+    }
     var pinf = cidadeTexto ? postoInfo(cidadeTexto, T) : { loc: null, varios: [] }, posto = pinf.loc, lin = posto ? ls.filter(function (l) { return l.localidade === posto; })[0] : null;
     if (lin) {
       r.valor_mm_h = Number(lin.intensidade_mm_h); r.localidade = posto; r.origem = "tabela";
       r.texto = "I = " + r.valor_mm_h + " mm/h — NBR 10844 Tabela 5, " + posto + ", T = " + T + " anos" + (lin.periodo_observado_anos ? " (período observado " + lin.periodo_observado_anos + " anos, nota b)" : "");
+      if (eIdf && eIdf.ok) { var difI = eIdf.valor_mm_h - r.valor_mm_h; r.idfInfo = { localidade: eIdf.localidade, I: eIdf.valor_mm_h, diferenca_mm_h: difI }; r.texto += " — informação (não adotada): a " + textoIdf(eIdf) + " daria " + nBR(Math.round(eIdf.valor_mm_h * 100) / 100) + " mm/h, " + nBR(Math.round(Math.abs(difI) * 100) / 100) + " mm/h " + (difI < 0 ? "ABAIXO" : "ACIMA") + " da Tabela 5; vale o valor da norma"; }
       if (pinf.varios.length > 1) r.aviso = "A cidade tem " + pinf.varios.length + " postos na Tabela 5 (" + pinf.varios.join("; ") + ") e o endereço não cita o bairro: adotado o de MAIOR intensidade para T = " + T + " anos (" + posto + ", " + r.valor_mm_h + " mm/h). Escreva o posto se for outro.";
+      postoIgnorado(r.valor_mm_h, "a cidade está na Tabela 5 da NBR 10844");
       return r;
     }
-    var mx = ls.reduce(function (m, l) { return !m || Number(l.intensidade_mm_h) > Number(m.intensidade_mm_h) ? l : m; }, null);
-    if (!mx) { r.aviso = "A Tabela 5 não tem intensidade para T = " + T + " anos."; return r; }
+    /* 2) fora da Tabela 5 (ou sem dado para o T): a equação IDF local (nota a) */
+    if (eIdf && eIdf.ok) {
+      var e = eIdf;
+      r.valor_mm_h = e.valor_mm_h; r.localidade = e.localidade; r.origem = "idf"; r.fonte = e.fonte; r.idf = { K: e.K, a: e.a, b: e.b, c: e.c, T: e.T, t: e.t };
+      r.texto = "I = " + nBR(Math.round(e.valor_mm_h * 100) / 100) + " mm/h — " + textoIdf(e);
+      postoIgnorado(e.valor_mm_h, "a cidade tem equação IDF própria");
+      return r;
+    }
+    /* 3) a escolha explícita e CONFIRMADA do posto (nota a da Tabela 5) — só quando a Tabela 5 e a IDF não servem */
+    if (opc.postoReferencia) {
+      var lp = ls.filter(function (l) { return l.localidade === opc.postoReferencia; })[0];
+      if (opc.postoConfirmado !== true) { r.aviso = "Posto de referência " + opc.postoReferencia + " indicado sem a confirmação do projetista (postoConfirmado = true): sem intensidade. Confirme o posto ou informe a intensidade com a fonte."; return r; }
+      if (!lp) { r.aviso = "O posto " + opc.postoReferencia + " não tem intensidade para T = " + T + " anos na Tabela 5: sem intensidade. Informe a intensidade com a fonte."; return r; }
+      r.valor_mm_h = Number(lp.intensidade_mm_h); r.localidade = lp.localidade; r.origem = "posto_referencia";
+      r.texto = "I = " + r.valor_mm_h + " mm/h — NBR 10844 Tabela 5, posto " + lp.localidade + ", T = " + T + " anos, escolhido e confirmado pelo projetista para " + (cidadeTexto || "a obra") + " (nota a)";
+      r.aviso = "Intensidade do posto " + lp.localidade + " (" + r.valor_mm_h + " mm/h), escolhido pelo projetista para " + (cidadeTexto || "a obra") + ": a cidade não tem equação de chuva nem posto próprio na Tabela 5.";
+      return r;
+    }
+    if (cIdf) { r.aviso = "A equação de chuva de " + cIdf + " não vale para este cálculo: " + (eIdf ? eIdf.motivo : dur.motivo) + ". Informe a intensidade com a fonte."; return r; }
+    /* 4) sem equação e sem posto: PENDÊNCIA visível — nunca o posto vizinho nem o maior da tabela adotado em silêncio */
     var viz = [];
     try { var v = cidadeTexto ? NR.linhas("ap.postos_vizinhos", null).filter(function (x) { return palavras(cidadeTexto).indexOf(palavras(String(x.localidade).split("/")[0])) >= 0; })[0] : null; if (v) viz = [v.posto1, v.posto2].filter(Boolean); } catch (e) {}
-    r.valor_mm_h = Number(mx.intensidade_mm_h); r.localidade = mx.localidade; r.origem = "maior_da_tabela";
-    r.texto = "I = " + r.valor_mm_h + " mm/h — o MAIOR valor da Tabela 5 da NBR 10844 para T = " + T + " anos (" + mx.localidade + "), adotado a favor da segurança";
-    r.aviso = (posto ? "O posto " + posto + " da Tabela 5 não tem intensidade para T = " + T + " anos" : cidadeTexto ? "A cidade da obra (" + cidadeTexto + ") não está na Tabela 5 da NBR 10844" : "A obra não tem cidade/endereço cadastrado") +
-              ": adotado o MAIOR valor da tabela para T = " + T + " anos (" + r.valor_mm_h + " mm/h, " + mx.localidade + "). Confirme o posto de clima semelhante (nota a da tabela)" +
-              (viz.length ? " — sugeridos: " + viz.join(", ") : "") + " ou informe a intensidade com a fonte.";
+    r.aviso = "sem equação de chuva para " + (posto ? posto + " (a Tabela 5 não tem intensidade para T = " + T + " anos)" : cidadeTexto ? cidadeTexto + " (fora da tabela ap.idf e da Tabela 5 da NBR 10844)" : "a obra (sem cidade/endereço cadastrado)") +
+              " — informe a intensidade com a fonte (intensidade_mm_h + fonteIntensidade) ou escolha o posto de clima semelhante (nota a da Tabela 5: postoReferencia + postoConfirmado)" + (viz.length ? " — sugeridos: " + viz.join(", ") : "") + ".";
     return r;
   }
 
@@ -1416,13 +1569,21 @@
     cad.forEach(function (c) { if (c.primeiro !== c.ultimo && distP(c.ultimo.b, c.primeiro.a) < 0.05) { c.fechada = true; c.quinas.push(0); } });
     return cad;
   }
+  /* AÇÃO DO VENTO (NBR 10844 5.1.5, Figura 1): a chuva cai com θ = arc tg 2; o fator das áreas inclinadas/verticais (o "h/2" do caso b) é 1/tg θ,
+     lido da tabela ap.chuva_inclinada — nada escrito aqui. Tabela ausente = null (o gerarPluvial devolve PENDÊNCIA, sem exceção). */
+  function kVento() {
+    var NR = NRm(), c = NR ? NR.consulta("ap.chuva_inclinada", { parametro: "angulo_chuva_com_vento" }, "tg_theta") : null;
+    if (!c || !c.ok || !(Number(c.valor) > 0)) return null;
+    return 1 / Number(c.valor);
+  }
   /* as águas que escorrem para o trecho `c` (caso b, com o beiral) e de onde cada ponto delas cai na calha (c.areas, c.A, c.amostras já criados) */
   function aguasDoTrecho(c, ags, t) {
+    if (kVento() == null) return;   /* sem a tabela do vento nenhuma água entra (o gerarPluvial já devolveu a pendência) */
     ags.forEach(function (ag) {
       var e = arr(t.arestasCalc)[ag.aresta]; if (!e || !c.origs[e.orig]) return;
       var ar = areaCasoB(ag); if (!ar) return;
-      var A = (ar.a + ar.h / 2) * ar.b;
-      c.areas.push({ aresta: e.orig, a: ar.a, b: ar.b, h: ar.h, i: num(ag.inclinacao, 0), A: r4(A), beiral: num(t.beiralEf, 0) }); c.A += A;
+      var kV = kVento(), A = (ar.a + ar.h * kV) * ar.b;
+      c.areas.push({ aresta: e.orig, kVento: kV, a: ar.a, b: ar.b, h: ar.h, i: num(ag.inclinacao, 0), A: r4(A), beiral: num(t.beiralEf, 0) }); c.A += A;
       c.amostras.push({ A: A, ss: destinosDaAgua(ag, c.segs) });
     });
   }
@@ -1559,12 +1720,16 @@
     var tels = arr(st0.telhados).filter(function (t) { return t && t.ok && t.modo === "perimetro" && (cfg.telhado == null || String(t.id) === String(cfg.telhado)); });
     if (!tels.length) return { ok: false, motivo: "Nenhum telhado por perímetro no modelo (Cobertura › Telhado)." };
     var mat = chapaDe(cfg.material);
+    if (kVento() == null) {
+      var mK = "tabela ap.chuva_inclinada (NBR 10844 5.1.5, Figura 1: chuva com vento, tg θ = 2) não carregada: sem ela a área de contribuição das águas não se calcula — pendente";
+      return { ok: false, motivo: mK, avisos: [mK], pendencias: [{ chave: "ap.chuva_inclinada", motivo: mK }] };
+    }
 
     /* 1) intensidade pela cidade da obra */
     var T = fin(Number(cfg.periodoRetorno_anos)) ? Number(cfg.periodoRetorno_anos) : periodoCobertura(cfg.situacao);
     var cid = cfg.cidade ? { cidade: cfg.cidade, texto: cfg.cidade, origem: "informada" } : cidadeDaObra(cfg.obra, cfg.cliente), I;
     if (fin(Number(cfg.intensidade_mm_h)) && txt(cfg.fonteIntensidade).trim()) I = { valor_mm_h: Number(cfg.intensidade_mm_h), periodo_anos: T, origem: "informada", texto: "I = " + Number(cfg.intensidade_mm_h) + " mm/h — informada pelo projetista: " + cfg.fonteIntensidade };
-    else I = intensidadeNBR(cid.cidade, T);
+    else I = intensidadeNBR(cid.cidade, T, { postoReferencia: cfg.postoReferencia, postoConfirmado: cfg.postoConfirmado });
     if (I.aviso) avisos.push(I.aviso);
     var cObra = cidadeDaObra(cfg.obra, cfg.cliente);
     if (!I.aviso && I.origem === "tabela" && arr(cObra.varios).length > 1 && cObra.cidade === I.localidade)
@@ -1576,10 +1741,11 @@
        (T = 25 anos, "coberturas e áreas onde empoçamento ou extravasamento não possa ser tolerado"). Com T = 5 a conta ficava abaixo:
        Sete Lagoas/MG 182 × 281 mm/h (−35 %), Barbacena/MG 222 × 265. A calha de beiral transborda para fora: segue T = 5.
        Período informado pelo projetista (cfg.periodoRetorno_anos) ou intensidade informada valem para todas. */
-    var T25 = periodoCobertura("sem_extravasamento"), I25 = null;
-    if (!fin(Number(cfg.periodoRetorno_anos)) && I.origem !== "informada" && T25 != null && T25 !== T) {
-      I25 = intensidadeNBR(cid.cidade, T25);
-      if (I25.valor_mm_h == null) I25 = null;
+    var T25 = periodoCobertura("sem_extravasamento"), I25 = null, I25falha = null, exigeT25 = !fin(Number(cfg.periodoRetorno_anos)) && I.origem !== "informada" && T25 != null && T25 !== T, pendEmb = [];
+    if (exigeT25) {
+      I25 = intensidadeNBR(cid.cidade, T25, { postoReferencia: cfg.postoReferencia, postoConfirmado: cfg.postoConfirmado });
+      /* sem intensidade para T = 25 a calha embutida fica PENDENTE (como no hidap): nunca cai em T = 5, que é MENOR que o da norma (5.1.2 c) */
+      if (I25.valor_mm_h == null) { I25falha = I25; I25 = null; }
     }
 
     /* 2) calha de beiral pedida: nas arestas que definem inclinação e ainda não têm calha */
@@ -1619,16 +1785,25 @@
       var prova = cals.map(function (c) { return { op: "condutor", id: "__L-" + c.id, calha: String(c.id), pos: 0.5 }; }), sp = est(ops.concat(prova, preCota));
       arr(sp.condutores).forEach(function (c) { if (c && c.ok && String(c.id).indexOf("__L-") === 0) Lcond[String(c.id).slice(4)] = num(c.alturaM, null); });
     })();
+    var paredesDoTelhado = {};
     var resCal = [], manLig = {}, descMin = Math.max(1, Math.round(num(cfg.descidasMin, 2)));
     function idDesc(calId, j, i) { var b = String(calId).indexOf(PREFIXO) === 0 ? String(calId) : PREFIXO + calId; return b + "-cd" + (j + 1) + (i != null ? "-" + (i + 1) : ""); }
     var avisou25 = false;
     cals.forEach(function (cal) {
       var t = tels.filter(function (x) { return String(x.id) === String(cal.telhado); })[0];
-      var Ic = cal.tipo === "embutida" && I25 ? I25 : I;
+      var Ic = cal.tipo === "embutida" && exigeT25 ? I25 : I;
+      if (!Ic) {
+        var mE = "Calha embutida " + cal.id + " (T = " + T25 + " anos, NBR 10844 item 5.1.2 c) PENDENTE: " + (I25falha && I25falha.aviso ? I25falha.aviso : "sem intensidade para este período de retorno") + " — informe a intensidade de T = " + T25 + " anos com a fonte (intensidade_mm_h + fonteIntensidade). Não foi calculada com T = " + T + " anos (menor que o da norma).";
+        avisos.push(mE); pendEmb.push(mE); pendencias.push({ chave: "ap.intensidade.localidade[T=" + T25 + "]", motivo: mE });
+        return;
+      }
       if (Ic === I25 && !avisou25) {
         avisou25 = true;
         premissas.push("calha embutida (platibanda): T = " + T25 + " anos — o extravasamento cai dentro da edificação (NBR 10844 item 5.1.2 c); " + I25.texto);
-        if (I25.aviso) avisos.push("Calha embutida (T = " + T25 + " anos): " + I25.aviso);
+        var av25 = I25.aviso;
+        /* V12C (revisão Opus, achado 5): só o texto repetido do posto antigo sai; o posto do T = 25 e os valores antigo/novo dele (diferentes dos do T = 5) e o "N postos" continuam */
+        if (av25 && I25.avisoPosto && avisos.some(function (x) { return /NÃO vale mais/.test(x); })) av25 = av25.replace(I25.avisoPosto, "O mesmo posto antigo (aviso acima), para T = " + T25 + " anos");
+        if (av25) avisos.push("Calha embutida (T = " + T25 + " anos): " + av25);   /* V12 (revisão V7, R2): o aviso do posto antigo já saiu com o T = 5 */
       }
       /* a calha em TRECHOS CONTÍNUOS (a de beiral em duas arestas opostas são duas linhas): cada trecho tem as suas águas e descidas */
       var segs = cal.segs, cad = trechosDaCalha(segs);
@@ -1656,6 +1831,17 @@
       });
       cad = cad.filter(function (c) { return c.areas.length && c.L > 0.1; });
       if (!cad.length) { avisos.push("Calha " + cal.id + ": nenhuma água inclinada escorre para ela."); return; }
+      /* V12 — PAREDES E PLATIBANDAS (NBR 10844 5.2, Figura 2): a contribuição das superfícies verticais lidas do modelo soma à calha do telhado */
+      var prd = paredesDoTelhado[String(t.id)] === undefined ? (paredesDoTelhado[String(t.id)] = paredesDaCalha(st1, t)) : null, nCalT = cals.filter(function (x) { return String(x.telhado) === String(t.id); }).length;
+      if (prd) {
+        prd.pend.forEach(function (m) { avisos.push("Telhado " + t.id + ": " + m); pendencias.push({ chave: "ap.area_contribuicao.paredes", motivo: m }); });
+        if (prd.area_m2 > 0 && nCalT > 1) { var mN = "Telhado " + t.id + " tem " + nCalT + " calhas: a contribuição das paredes (" + virg(prd.area_m2) + " m²) não se reparte sem o projetista dizer para onde escorre — pendente, fora da conta das calhas"; avisos.push(mN); pendencias.push({ chave: "ap.area_contribuicao.paredes", motivo: mN }); prd = null; }
+        else if (prd.area_m2 > 0) {
+          var Atot = cad.reduce(function (s3, c3) { return s3 + c3.A; }, 0);
+          cad.forEach(function (c3) { c3.Ap = Atot > 0 ? prd.area_m2 * c3.A / Atot : prd.area_m2 / cad.length; c3.paredes = prd; c3.Q = Ic.valor_mm_h * (c3.A + c3.Ap) / 60; });
+          premissas.push("calha " + cal.id + ": a contribuição das paredes/platibandas (" + virg(prd.area_m2) + " m², caso (" + prd.itens[0].caso + ") da Figura 2) entra na calha do telhado, repartida entre os trechos pela área das águas e entre as descidas como a água (adotado — a norma não diz para onde escorre cada parede)");
+        } else if (prd.itens.length) premissas.push("calha " + cal.id + ": as paredes/platibandas junto à cobertura (caso (" + prd.itens[0].caso + ") da Figura 2) não somam área à calha: a parede oposta de mesma área faz sombra e só conta a parte acima dela (NBR 10844 5.2, Figura 2)");
+      }
       var influencia = influenciaTrecho, distQuina = distQuinaTrecho;   /* REVISOR N23: as mesmas funções da verificação (dimensionarCalhas com comoGerador) */
       var Lc = Lcond[String(cal.id)];
       function dnPara(qLmin, H) { return Lc == null ? null : dnPeloAbaco(qLmin, H, Lc, { saida: saidaCalha, dnsMat: dnsMat, diMin: diMin.ok ? num(diMin.valor, null) : null }); }
@@ -1672,7 +1858,7 @@
       while (!achou && tent++ < 16) {
         cad.forEach(function (c) {
           var inf = influencia(c);
-          c.sds = c.pos.map(function (s, i) { var d = distQuina(c, s), o = { s: s, q: c.Q * inf[i], areaInfluencia_m2: r4(c.A * inf[i]), curva: null, distanciaCurva_m: null }; if (d != null && d <= 4) { o.curva = "canto_reto"; o.distanciaCurva_m = r4(Math.max(0.01, d)); } return o; });
+          c.sds = c.pos.map(function (s, i) { var d = distQuina(c, s), o = { s: s, q: c.Q * inf[i], areaInfluencia_m2: r4((c.A + (c.Ap || 0)) * inf[i]), curva: null, distanciaCurva_m: null }; if (d != null && d <= 4) { o.curva = "canto_reto"; o.distanciaCurva_m = r4(Math.max(0.01, d)); } return o; });
         });
         var pior = null, dnRuim = null;
         {
@@ -1687,6 +1873,7 @@
             cad.forEach(function (c, j) {
               var cid = String(cal.id) + (cad.length > 1 ? "#" + (j + 1) : "");
               c.areas.forEach(function (x) { ent.areas.push({ id: "A" + (++ia), caso: "b", a: x.a, h: x.h, b: x.b, destino: { calha: cid } }); });
+              if (c.Ap > 0) ent.areas.push({ id: "A" + (++ia), area_m2: r4(c.Ap), projecao_m2: 0, memoria: ["paredes e platibandas, caso (" + c.paredes.itens[0].caso + ") da Figura 2 (NBR 10844 5.2): " + c.paredes.itens[0].txt + " = " + virg(c.paredes.area_m2) + " m² no telhado, parte deste trecho " + virg(c.Ap) + " m²"], destino: { calha: cid } });
               ent.calhas.push({ id: cid, secao: "retangular", base_mm: bMm, altura_mm: aMm, lamina_mm: aMm / 2, declividade_pct: decl, material: "chapa_metalica",
                                 saidas: c.sds.map(function (o) { var x = { areaInfluencia_m2: o.areaInfluencia_m2 }; if (o.curva) { x.curva = o.curva; x.distanciaCurva_m = o.distanciaCurva_m; } return x; }) });
             });
@@ -1712,10 +1899,10 @@
       /* N23: a calha sai na COTA CERTA (cotaAuto): a telha entra nela, a borda fica abaixo da telha e o fundo cai `decl` % até cada descida */
       if (cal.tipo === "embutida") poe({ op: "calha", id: cal.id, largura: lg, altura: al, declividadePct: decl, cotaAuto: true });
       else poe({ op: "borda", id: cal.id, largura: lg, altura: al, declividadePct: decl, cotaAuto: true });
-      var idsNovos = {}, descidas = [], A = 0, Q = 0, Qp = 0, cap = null, areasT = [];
+      var idsNovos = {}, descidas = [], A = 0, Q = 0, Qp = 0, cap = null, areasT = [], parT = null;
       cad.forEach(function (c) { c.fixos.forEach(function (f) { f.usado = false; }); });
       cad.forEach(function (c, j) {
-        A += c.A; Q += c.Q; areasT = areasT.concat(c.areas);
+        A += c.A + (c.Ap || 0); Q += c.Q; areasT = areasT.concat(c.areas); if (c.paredes && !parT) parT = c.paredes;
         var h = achou.hid[j];
         if (h.vazaoProjeto_l_min > Qp) { Qp = h.vazaoProjeto_l_min; cap = h.capacidade_l_min; }
         var kAuto = 0;
@@ -1734,12 +1921,12 @@
       cad.forEach(function (c) { var P = c.pos; for (var q = 0; q + 1 < P.length; q++) maiorVao = Math.max(maiorVao, (P[q + 1] - P[q]) / 2); if (P.length === 1) maiorVao = Math.max(maiorVao, c.L); });
       /* REVISOR N23: o desenvolvimento pela MAIOR seção (no bocal, com o caimento), como no estado */
       var dev = desenvolvimentoCalha(lg, al + maiorVao * decl / 100), dv = escolher(DESENV_CALHA, dev, "dev");
-      resCal.push({ id: cal.id, tipo: cal.tipo, telhado: cal.telhado, trechos: cad.length, areas: areasT, area_m2: r4(A), intensidade_mm_h: Ic.valor_mm_h, periodo_anos: Ic.periodo_anos, vazao_l_min: r4(Q), comprimento: r4(Ltot),
+      resCal.push({ id: cal.id, tipo: cal.tipo, telhado: cal.telhado, trechos: cad.length, areas: areasT, paredes: parT, area_m2: r4(A), intensidade_mm_h: Ic.valor_mm_h, periodo_anos: Ic.periodo_anos, vazao_l_min: r4(Q), comprimento: r4(Ltot),
                     largura_mm: achou.bMm, altura_mm: achou.aMm, lamina_mm: achou.aMm / 2, declividade_pct: decl, n: nC.ok ? num(nC.valor, null) : null,
                     capacidade_l_min: r4(cap), vazaoProjeto_l_min: r4(Qp), vazaoHidAP_l_min: r4(achou.qAP), hidap: achou.hid,
                     desenvolvimento: dev, sinapi: dv ? sin(dv.ref) : null, queda_m: r4(maiorVao * decl / 100), descidas: descidas, pendencias: achou.pend });
     });
-    if (!resCal.length) return { ok: false, motivo: "Nenhuma calha dimensionada.", avisos: avisos };
+    if (!resCal.length) return { ok: false, motivo: pendEmb.length ? pendEmb.join(" ") : "Nenhuma calha dimensionada.", avisos: avisos, pendencias: pendencias };
 
     /* 3) rufo e contrarrufo de encontro (só onde há encontro) */
     var resRuf = [];
@@ -1775,8 +1962,12 @@
       memorial.push("CALHA " + c.id + " (" + (c.tipo === "embutida" ? "embutida, atrás da platibanda" : "de beiral") + ", " + virg(c.comprimento) + " m" + (c.trechos > 1 ? " em " + c.trechos + " trechos" : "") + "):");
       c.areas.forEach(function (a) {
         memorial.push("  · água da aresta " + (a.aresta + 1) + " — NBR 10844, área de contribuição caso (b) superfície inclinada: A = (a + h/2)·b, com a = " + virg(a.a) + " m (projeção horizontal da água COM o beiral de " + virg(a.beiral) +
-                      " m), h = a·i = " + virg(a.a) + " × " + virg(a.i, 1) + "% = " + virg(a.h, 3) + " m, b = " + virg(a.b) + " m → A = (" + virg(a.a) + " + " + virg(a.h / 2, 3) + ") × " + virg(a.b) + " = " + virg(a.A) + " m²");
+                      " m), h = a·i = " + virg(a.a) + " × " + virg(a.i, 1) + "% = " + virg(a.h, 3) + " m, b = " + virg(a.b) + " m → A = (" + virg(a.a) + " + " + virg(a.h * a.kVento, 3) + ") × " + virg(a.b) + " = " + virg(a.A) + " m²");
       });
+      if (c.paredes && c.paredes.itens.length) {
+        var it = c.paredes.itens[0];
+        memorial.push("  · paredes/platibandas junto à cobertura (" + c.paredes.faces.map(function (f) { return f.origem + " " + f.id + " (aresta " + (f.aresta + 1) + ": h = " + virg(f.a) + " m acima da telha, b = " + virg(f.b) + " m)"; }).join("; ") + ") — NBR 10844, item 5.2 e Figura 2, caso (" + it.caso + "): " + it.txt + " com k = " + virg(it.k, 2) + " (chuva inclinada, item 5.1.5) → " + virg(it.area_m2) + " m² somados à calha");
+      }
       if (c.periodo_anos !== T) memorial.push("  · período de retorno T = " + c.periodo_anos + " anos (extravasamento não tolerado, item 5.1.2 c): " + (c.periodo_anos === T25 && I25 ? I25.texto : "I = " + c.intensidade_mm_h + " mm/h"));
       memorial.push("  · vazão de projeto (item 5.3.1): Q = I·A/60 = " + c.intensidade_mm_h + " × " + virg(c.area_m2) + " / 60 = " + virg(c.vazao_l_min) + " L/min");
       memorial.push("  · " + c.descidas.length + " descida(s): " + c.descidas.map(function (d) { return "a " + virg(d.dist_m) + " m do início (" + virg(d.area_m2) + " m², " + virg(d.vazao_l_min) + " L/min)"; }).join("; ") +
@@ -1927,9 +2118,10 @@
   var BimCobertura = {
     PADRAO: PADRAO, SINAPI: SINAPI, LIM: LIM, SECOES_CANDIDATAS: SECOES_CANDIDATAS,
     calcularPlatibanda: calcularPlatibanda, calcularCalha: calcularCalha, calcularCondutor: calcularCondutor,
-    pontoNaCalha: pontoNaCalha, saidasComoGerador: saidasComoGerador, dnDoDesvio: dnDoDesvio, trechosDaDescida: trechosDaDescida, moverDesvios: moverDesvios, DECL_DESVIO_PCT: DECL_DESVIO_PCT,
+    pontoNaCalha: pontoNaCalha, saidasComoGerador: saidasComoGerador, kVento: kVento, dnDoDesvio: dnDoDesvio, trechosDaDescida: trechosDaDescida, moverDesvios: moverDesvios, DECL_DESVIO_PCT: DECL_DESVIO_PCT,
     listarCalhas: listarCalhas, resumoDoTelhado: resumoDoTelhado, opsCondutores: opsCondutores, baseSugerida: baseSugerida,
     desenvolvimentoCalha: desenvolvimentoCalha, entradaPluvial: entradaPluvial, dimensionarCalhas: dimensionarCalhas, secaoMinimaCalha: secaoMinimaCalha,
+    facesVerticais: facesVerticais, casoParedes: casoParedes, paredesDaCalha: paredesDaCalha,
     quantitativo: quantitativo, sin: sin, paredesDaAresta: paredesDaAresta, paredeDominante: paredeDominante, recuosHerdados: recuosHerdados, perfilCalha: perfilCalha, diagnosticarCobertura: diagnosticarCobertura,
     AVANCO_TELHA: AVANCO_TELHA, FOLGA_VERTICAL: FOLGA_VERTICAL, DECL_MIN_CALHA_PCT: DECL_MIN_CALHA_PCT,
     PADRAO_RUFO: PADRAO_RUFO, CHAPAS: CHAPAS, PREFIXO: PREFIXO, encontrosDoTelhado: encontrosDoTelhado, calcularRufo: calcularRufo, topoTelhaEm: topoTelhaEm,

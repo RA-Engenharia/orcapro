@@ -517,6 +517,8 @@
     };
     U.tabela = function () { var b = B(), est = b && b.editarEstado ? b.editarEstado() : null; return est && BI() ? BI().tabelaPecas(est.estado, b.familiaAvaliar) : null; };
     U.baixarXlsx = function () {
+      var tvH = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;   /* #87: a tabela leva o DN do modelo; só trava quando há hidro */
+      if (tvH && tvH.bloqueia) { toast(tvH.texto, "aviso"); return false; }
       var T = U.tabela(); if (!T || !T.linhas.length) { toast("Nada modelado nas instalações.", "aviso"); return false; }
       var X = global.ExcelOrc; if (!X || !X.ensureExcelJS) { toast("O gerador de planilha não carregou.", "erro"); return false; }
       X.ensureExcelJS(function () {

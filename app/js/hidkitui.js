@@ -379,6 +379,7 @@
       if (o1) o1.predioInfo = { id: R.id, decisoes: R.decisoes, pendencias: R.pendencias.map(function (p) { return { chave: p.chave, motivo: p.motivo }; }), unidades: R.unidades.length, prumadas: R.prumadas.length };
       var ops = R.ops.slice(), est2 = BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops }]));
       var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
+      U._igualarDn(c, ops);   /* #87: o DN do desenho = o calculado, no mesmo lote */
       var ok = U._gravar(c, ops, "hidpredio");
       U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: [], redes: RR.resultados, predio: R }, quando: new Date().getTime() };
       status(ok ? "Unidade replicada: " + (R.unidades.length - 1) + " unidade(s) nova(s), " + R.prumadas.length + " shaft(s) com tubo de queda, coluna de ventilação e coluna de água fria. Ctrl+Z desfaz." : "O editor recusou a replicação.");
@@ -781,6 +782,29 @@
       return out;
     },
     /* o PLANO (puro sobre o editor: nada é gravado) — { ok, ops, resumo, avisos[], pendencias[], opcoes, indice, escopo } */
+    /* a entrada do cálculo sobre o modelo + o lote do Traçar ainda não gravado: a tela do dimensionar monta (alimentação, programa, caixa…);
+       sem ela (Node, painel nunca aberto) o mínimo que o cálculo lê do kit */
+    /* DESENHO = CÁLCULO (#87): uma passada do Dimensionar sobre o modelo COM o lote; reescreve o dn dos trechos do lote (js/hiddncoerente.js).
+       Nunca derruba o Traçar: falhou → devolve { ok: false, motivo } e o lote segue como estava (a trava dos documentos pega o resto) */
+    _igualarDn: function (c, ops) {
+      var DNC = dep("HidDnCoerente"); if (!DNC || !c) return null;
+      try { return U._semAlim(DNC.passada(ops, function (opsL) { return U._entradaCalculo(c, opsL); }, { existentes: ["trechos", "acessorios", "pecas"].reduce(function (l, k) { return l.concat(arr(c.estado && c.estado.instalacoes && c.estado.instalacoes[k]).map(function (t) { return t.id; })); }, []) })); }
+      catch (e) { return { ok: false, motivo: "Não consegui igualar o DN do desenho ao calculado (" + (e && e.message ? e.message : e) + ").", alterados: [] }; }
+    },
+    /* água fria sem cálculo porque o modelo não tem caixa d'água nem rede pública informada: o aviso diz isso (não "pressão da rede") */
+    _semAlim: function (r) {
+      var CU = dep("HidCalcUI");
+      if (r && r.ok && r.afMotivo && CU && CU.semAlimentacaoUltima && CU.semAlimentacaoUltima()) r.afMotivo = "sem caixa d'água nem rede pública informada";
+      return r;
+    },
+    _entradaCalculo: function (c, opsL) {
+      var BE = dep("BimEdit"), HK = dep("HidKit"), todas = arr(c.ops).concat([{ op: "lote", id: "previa-dn", ops: opsL }]), est = BE.aplicar(todas), CU = dep("HidCalcUI"), en = null;
+      if (CU && CU.entradaDoEstado) { try { en = CU.entradaDoEstado(est, todas); } catch (e) { en = null; } }
+      if (en) return en;
+      en = { modelo: { estado: HK.paraCalculo(est, todas), estadoBruto: est, avaliarFam: c.avaliarFam }, opcoes: { travados: HK.travados(todas) }, cobertura: { cota: 3.2, usoLaje: false } };
+      var fz = HK.aparelhosForcados(todas); if (Object.keys(fz).length) en.aparelhos = fz;
+      return en;
+    },
     planejar: function (opcoes) {
       opcoes = opcoes || {};
       var K = dep("HidKit"), A = dep("HidAmbiente"), BE = dep("BimEdit"), BIi = dep("BimInst"), c = U._ctx();
@@ -836,6 +860,7 @@
         if (a.kit && a.kit.raloExistente) reaproveitadas.push({ id: a.kit.raloExistente, papel: "ralo do box de " + a.famInst });
         arr(a.kit && a.kit.pendencias).forEach(function (p) { pendencias.push({ texto: p.motivo || p.texto, elementos: [a.famInst] }); });
       });
+      (K.desatualizados ? K.desatualizados(c.ops) : []).forEach(function (d) { avisos.push({ texto: d.texto, elementos: [d.famInst] }); });
       semKit.forEach(function (id) { if (!acoes.some(function (a) { return a.famInst === id; })) avisos.push({ texto: "O " + U._nomeAp(porId[id]) + " ficou sem kit (sem ponto de ligação reconhecido na família).", elementos: [id] }); });
       /* (b)(c) cada cômodo uma vez, na ordem dos aparelhos */
       var todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]), est2 = BE.aplicar(todos), feitos = {}, ambs = [], nOp = 1, iOp = 0;
@@ -1063,6 +1088,11 @@
           if (LP.n) avisos.push({ texto: "Passantes: " + LP.n + " travessia(s) de laje com o furo previsto (tubo-camisa fixado na fôrma antes da concretagem; vai ao orçamento do modelo) — confira a posição com o projeto estrutural (ABNT NBR 6118, aberturas em lajes).", elementos: LP.trechos.slice(0, 40) });   // hid:ok até 40 elementos no Mostrar
         } catch (eLP) { pendencias.push({ chave: "ta.passantes", texto: "Passantes: não consegui conferir as travessias de laje (" + (eLP && eLP.message ? eLP.message : eLP) + ") — confira à mão", elementos: [] }); }
       }
+      /* DESENHO = CÁLCULO (#87, 11/12/2026): o dn dos trechos do lote sai igual ao calculado (U._igualarDn); sem isto o orçamento saía com o DN do desenho */
+      var rDn = U._igualarDn(c, ops);
+      if (rDn && rDn.ok) { resumo.dnAjustados = rDn.alterados.length; if (rDn.alterados.length) { try { resumo.dns = U._resumo(c, ops).dns; } catch (eRs) {} } }   /* o cartão mostra os DN finais */
+      else if (rDn) pendencias.push({ chave: "ta.dn_coerente", texto: rDn.motivo + " Rode o Dimensionar e use Aplicar diâmetros antes de emitir o memorial.", elementos: [] });
+      if (rDn && rDn.ok && rDn.afMotivo) pendencias.push({ chave: "ta.dn_agua_fria", texto: "Diâmetros de água fria não dimensionados: " + rDn.afMotivo + " — os tubos de água fria ficam com o DN do desenho até o cálculo rodar (informe a alimentação e use Dimensionar › Aplicar diâmetros).", elementos: [] });
       if (HCr) { try { crit = HCr.auditar(HCr.doEstado(BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops }])), c.avaliarFam, { escopo: resumo.ids })); } catch (eC) { crit = null; } }
       /* N23 EMBUTIDO: o aviso do ambiente com a correção pronta (o enchimento/shaft da parede fina) leva o Corrigir ao cartão */
       ambs.forEach(function (R) { arr(R.avisos).forEach(function (a) { if (/SINAPI|adaptadores|orce à parte|DUPLICADO/i.test(a.texto) && !(a.acao && a.acao.tipo === "ops")) return; var av = { texto: "Ambiente " + R.ambiente.id + ": " + a.texto, elementos: arr(a.elementos) }; if (a.acao && a.acao.tipo === "ops" && arr(a.acao.ops).length) av.acao = a.acao; avisos.push(av); }); });
@@ -1189,7 +1219,10 @@
          em vez de só o erro (a caixa recém-posta no chão diz "eleve sobre a base de madeira ou metálica" e o Corrigir faz) */
       var comAcao = RB.pendencias.concat(RB.avisos).filter(function (p) { return p && p.acao && p.acao.tipo === "ops"; });
       if (!RB.ops.length && !comAcao.length) return { ok: false, erro: (RB.pendencias.concat(RB.avisos)[0] || {}).texto || "Nada a montar: nenhuma caixa d'água e nenhuma espera de água fria no modelo.", escopo: esc0, pendencias: RB.pendencias, avisos: RB.avisos };
+      var rDnB = U._igualarDn(c, ops);
       var resumo = U._resumo(c, ops);
+      if (rDnB && rDnB.ok) resumo.dnAjustados = rDnB.alterados.length;
+      if (rDnB && rDnB.ok && rDnB.afMotivo) RB.pendencias.push({ chave: "ta.dn_agua_fria", texto: "Diâmetros de água fria não dimensionados: " + rDnB.afMotivo, elementos: [] });
       resumo.kits = 0; resumo.ambientes = 0; resumo.reaproveitadas = []; resumo.caixasNovas = []; resumo.piscinas = 0;
       var avisos = RB.avisos.slice(); if (RB.ligadas) avisos.unshift({ texto: arr(RB.decisoes).map(function (d) { return d.texto; }).join(" "), elementos: RB.caixas.map(function (x) { return x.id; }) });
       return { ok: true, ops: ops, resumo: resumo, avisos: avisos, pendencias: RB.pendencias.slice(), criterios: null, opcoes: 1, indice: 0, escopo: esc0, ambientes: [], redes: [], kits: [], piscinas: [], barrilete: RB, pressaoCores: U._juntarCores(RB), opsNaProposta: nOpsDe(c) };

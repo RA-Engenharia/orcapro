@@ -250,7 +250,10 @@
          por TODAS as chaves possíveis (composta, apelido de tipo, DN da linha) e, sem ficha, a descrição sai montada (nome + material + DN) com o ícone da peça
          equivalente. Preço: só o que a ficha EXATA da peça diz — a ficha do DN da linha usada só para descrição/ícone NUNCA empresta preço (fica pendente). */
       var dn2n = Number(g.dn2), temDn2 = isFinite(dn2n) && dn2n > 0 && dn2n !== Number(g.dn);
-      var chaveF = typeof g.dn2 === "string" && g.dn2 !== "" && temDn2 ? g.dn + "x" + g.dn2 : g.dn, fcx = conexao(g.tipo, g.material, g.chave || chaveF), aprox = false;
+      /* 11/12/2026: dn2 de ROSCA ("1/2" do joelho com bucha 25 × 1/2", "1" do adaptador de caixa) não é número (Number("1/2") = NaN): a ficha dessas peças é da chave composta "25x1/2" e a linha caía sem ficha
+         (nome cru "x PVC soldável DN 25 mm") desde a reescrita de 15/11/2026 — texto não numérico também monta a chave composta */
+      var dn2Rosca = typeof g.dn2 === "string" && g.dn2 !== "" && !isFinite(dn2n);
+      var chaveF = typeof g.dn2 === "string" && g.dn2 !== "" && (temDn2 || dn2Rosca) ? g.dn + "x" + g.dn2 : g.dn, fcx = conexao(g.tipo, g.material, g.chave || chaveF), aprox = false;
       if (!fcx && temDn2 && (g.tipo === "reducao" || g.tipo === "bucha_longa" || g.tipo === "luva_reducao")) fcx = conexao("bucha", g.material, g.dn + "x" + g.dn2);
       if (!fcx) { fcx = conexao(g.tipo === "bucha_longa" || g.tipo === "luva_reducao" ? "reducao" : (g.tipo === "juncao_reducao" ? "juncao" : g.tipo), g.material, g.dn); aprox = !!fcx; }
       var l = linha(fcx, { classe: "conexao", descricao: g.nome || g.tipo, unidade: "un", dn: g.dn, dn2: g.dn2, quantidade: g.n, sistema: g.sistema, aplicacao: g.aplicacao });

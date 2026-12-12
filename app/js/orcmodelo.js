@@ -284,6 +284,21 @@
       horas: c.horas, horasTotal: c.horasTotal, duracaoDias: c.duracaoDias, funcaoCritica: c.funcaoCritica, servico: s.id, unitario: { mo: mo, mat: 0, eq: 0, total: mo }, custo: { mo: mo * q, mat: 0, eq: 0, total: mo * q },
       codigoOrigem: "mo-analoga", moAnaloga: m, avisos: ["instalação de " + txt(s.rotulo) + ": só a mão de obra da composição " + m.codigo + " (" + txt(m.observacao) + "); o material está na linha da peça"] };
   }
+  /* o MATERIAL DE FIXAÇÃO da composição análoga (moDe.insumos = códigos de insumo da composição moDe.codigo): coeficiente × quantidade da peça, preço do próprio
+     insumo na composição. Composição fora da base: nada (a linha da MO já diz que está pendente). */
+  function linhasInsumosAnalogos(s, base) {
+    var m = s.moDe, out = [];
+    if (!m || !arr(m.insumos).length || !base || typeof base.obter !== "function") return out;
+    var c = base.obter(m.codigo); if (!c) return out;
+    arr(m.insumos).forEach(function (cod) { arr(c.insumos).forEach(function (i) {
+      if (String(i.codigo) !== String(cod)) return;
+      var q = r4(num(s.quantidade, 0) * num(i.coeficiente, 1)), u = num(i.custoUnitario, 0);
+      out.push({ codigo: "INS-ANAL:" + cod, descricao: "Material de fixação pela composição SINAPI " + m.codigo + " — " + txt(i.descricao), unidade: txt(i.unidade) || "UN", unidadeQto: s.unidade, quantidade: q, status: "ok", horas: [], horasTotal: 0, duracaoDias: 0, servico: s.id,
+        unitario: { mo: 0, mat: u, eq: 0, total: u }, custo: { mo: 0, mat: u * q, eq: 0, total: u * q }, codigoOrigem: "insumo-analogo", avisos: ["fixação de " + txt(s.rotulo) + ": insumo " + cod + " da composição " + m.codigo + " (" + txt(m.observacao) + ")"] });
+    }); });
+    return out;
+  }
+  function linhasMoComInsumos(s, base, opcoes) { return [arredLinha(linhaMoAnaloga(s, base, opcoes))].concat(linhasInsumosAnalogos(s, base).map(arredLinha)); }
   function arredLinha(l) {
     if (l.custo) l.custo = { mo: r2(l.custo.mo), mat: r2(l.custo.mat), eq: r2(l.custo.eq), total: r2(l.custo.total) };
     return l;
@@ -346,6 +361,25 @@
         unitario: r2(pu), custo: { mo: 0, mat: vtP, eq: 0, total: vtP }, codigoOrigem: "mercado", referenciaMercado: rmP, rotulo: "Fornecimento da peça",
         avisos: [(provP ? "PREÇO PROVISÓRIO — cotar com o fornecedor (" + motP + "): " : "peça de varejo sem composição: ") + fonteP] };
       if (provP) linhas[0].provisorio = { motivo: motP };
+      /* INCÊNDIO (BACKLOG #88, 11/12/2026): o extintor de pó ABC e as placas de sinalização vêm do VAREJO — preço da PEÇA, sem montagem. A montagem entra numa linha própria:
+         extintor → a MÃO DE OBRA da composição SINAPI 101908 (extintor PQS 4 kg, FORNECIMENTO E INSTALAÇÃO: encanador + auxiliar + 2 buchas com parafuso, a fixação do
+         suporte), só a MO (o material é o da linha da peça); placa → a SINAPI 06/2026 não tem composição de fixação de placa de sinalização de emergência (só o insumo
+         37558 etc.): linha PENDENTE com o motivo (nunca código inventado). Quem tem composição SINAPI própria (PQS, CO2, água: "fornecimento e instalação") não passa aqui. */
+      if (/^INC-EXT-/.test(idP)) linhasMoComInsumos({ id: "montagem", quantidade: qP, unidade: "un", rotulo: "Montagem do extintor (suporte e fixação na parede)", moDe: { codigo: "101908", descricao: "EXTINTOR DE INCÊNDIO PORTÁTIL COM CARGA DE PQS DE 4 KG, CLASSE BC - FORNECIMENTO E INSTALAÇÃO", observacao: "extintor portátil fornecido e instalado: encanador + auxiliar e 2 buchas com parafuso para o suporte", insumos: ["4350"] } }, base, opcoes).forEach(function (lm) { linhas.push(lm); });
+      else if (/^INC-PLACA-/.test(idP)) {
+        /* FIXAÇÃO DA PLACA (revisão 11/12/2026, regra RA: orçamento sem "A COTAR"): a SINAPI 06/2026 não tem composição de fixação de placa de emergência (só o insumo).
+           A referência com fixação é a SETOP-MG "PLACA FOTOLUMINESCENTE PARA SINALIZAÇÃO DE EMERGÊNCIA ... INCLUSIVE FIXAÇÃO" do tipo (valores Ref_fixacao_* do catálogo): a
+           fixação = o que falta para o preço da peça chegar a ela (max(0, SETOP − peça)); quando a peça (o maior preço público lido) já é ≥ à SETOP, a fixação está
+           coberta e a linha diz isso, valor 0. PROVISÓRIA, com a fonte escrita. */
+        var rfV = r2(num(vf.Ref_fixacao_valor, 0)), rfF = txt(vf.Ref_fixacao_fonte);
+        if (rfV > 0 && rfF) {
+          var dif = r2(Math.max(0, rfV - pu)) * qP, difR = r2(dif);
+          var lf = { codigo: "REF-MERC:" + txt(vf.Ref_fixacao_cod), descricao: "Fixação da placa — referência " + rfF + " (R$ " + String(rfV).replace(".", ",") + " por unidade, inclusive fixação)" + (difR > 0 ? ": diferencial sobre o preço da peça" : ": já coberta pelo preço da peça (R$ " + String(pu).replace(".", ",") + " ≥ referência)"),
+            unidade: "UN", unidadeQto: "un", quantidade: qP, status: "ok", horas: [], horasTotal: 0, servico: "montagem", rotulo: "Fixação da placa", unitario: r2(difR / (qP || 1)), custo: { mo: 0, mat: difR, eq: 0, total: difR },
+            codigoOrigem: "mercado", provisorio: { motivo: "fixação pela referência SETOP-MG (sem composição SINAPI de fixação de placa de emergência)" }, avisos: ["PROVISÓRIO: " + rfF + " — a SINAPI 06/2026 não tem composição de fixação de placa de emergência"] };
+          linhas.push(lf);
+        } else linhas.push({ codigo: "", descricao: "Fixação da placa de sinalização de emergência (" + txt(av.tipo && av.tipo.nome) + ")", unidade: "", unidadeQto: "un", quantidade: qP, status: "pendente", horas: [], servico: "montagem", rotulo: "Fixação da placa", avisos: ["sem referência de fixação no catálogo deste tipo de placa: cotar"] });
+      }
     }
     arr(av.servicos).forEach(function (s) {
       var si = sobre[String(s.id).toLowerCase()], cod = si ? txt(si.codigo) : txt(s.codigo);
@@ -859,7 +893,7 @@
       var linhasS = null;
       if (s.codigo) { l = arredLinha(orcar({ id: s.id, codigo: s.codigo, unidade: s.unidade, quantidade: s.quantidade, descricao: s.descricao, rotulo: s.rotulo }, base, opcoes)); l.codigoOrigem = "mapa";
         /* FRENTE 1g: insumo SINAPI (só material) + a MO da composição análoga — o aviso diz as duas coisas; sem análoga, a pendência fica NA linha */
-        if (s.moDe) { linhasS = [l, arredLinha(linhaMoAnaloga(s, base, opcoes))]; (l.avisos = l.avisos || []).push(s.observacao); }
+        if (s.moDe) { linhasS = [l].concat(linhasMoComInsumos(s, base, opcoes)); (l.avisos = l.avisos || []).push(s.observacao); }
         else if (s.moFalta) (l.avisos = l.avisos || []).push(s.moFalta); }
       else if (s.referenciaMercado && num(s.referenciaMercado.valor) > 0) {
         /* HIDRO (pendências finais, 18/10/2026 — só com o js/hidprecomercado.js, da prévia hidro): sem SINAPI, a REFERÊNCIA DE
@@ -872,7 +906,7 @@
         if (rm.provisorio) l.provisorio = { motivo: rm.motivo || "provisório — cotar com o fornecedor" };   /* extintor do Hidro: o preço provisório da família inc-extintor vai MARCADO */
         /* FRENTE 1g: a referência de mercado de 1 só fonte entra, MARCADA "1 fonte — conferir" (vai ao orçamento como pendência de preço); + a MO da peça análoga */
         if (!l.provisorio && num(rm.nFontes, 0) === 1) l.provisorio = { motivo: "1 fonte — conferir" };
-        if (s.moDe) linhasS = [l, arredLinha(linhaMoAnaloga(s, base, opcoes))]; else if (s.moFalta) l.avisos.push(s.moFalta);
+        if (s.moDe) linhasS = [l].concat(linhasMoComInsumos(s, base, opcoes)); else if (s.moFalta) l.avisos.push(s.moFalta);
       }
       else l = { codigo: "", descricao: s.rotulo, unidade: "", unidadeQto: s.unidade, quantidade: r4(s.quantidade), status: "pendente", avisos: [s.motivo], horas: [], servico: s.id };
       somar(s.id, s.rotulo, { linhas: linhasS || [l], resumo: null, peso: false });

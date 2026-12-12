@@ -135,7 +135,10 @@
   }
 
   /* ------------------------------------------------------------ a folha do ambiente: a prancha só ORGANIZA (viewport da vista) */
+  /* #87: o caderno e a folha levam o DN do modelo — com troca de DN do cálculo ainda não aplicada (ou sem cálculo) nada sai */
+  function travaHidro() { var C = global.HidCalcUI, t = C && C.travaDn ? C.travaDn() : null; if (t && t.bloqueia) { toast(t.texto, "aviso"); return true; } return false; }
   function folha(vista, cx, am) {
+    if (travaHidro()) return null;
     cx = cx || contexto(); if (cx.erro) { toast(cx.erro, "aviso"); return null; }
     am = am || ambCaderno(cx, { nome: vista.hidIso.ambiente.nome });
     var rz = rasterizar(vista, cx, am); if (!rz || rz.erro) { toast("Sem render da vista para a folha.", "aviso"); return null; }
@@ -171,6 +174,7 @@
   }
   function caderno(o) {
     o = o || {};
+    if (travaHidro()) return null;
     var cx = contexto(); if (cx.erro) { toast(cx.erro, "aviso"); return null; }
     var obra = String(cx.ctx.obraId != null ? cx.ctx.obraId : ""), ambs = HC().ambientesDoModelo(cx.c, cx.pv), rs = {}, vs = {}, vsP = {}, faltam = [], n = 0;
     function up(s) { return txt(s).toUpperCase(); }

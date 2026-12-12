@@ -783,7 +783,8 @@
       if (!critico || folga < critico.folga_kpa) critico = { no: pt.no, famInst: pt.famInst, aparelho: pt.aparelho, folga_kpa: folga, caminho: caminho(pt.no).map(function (eid) { return G.arestas[eid].trecho || G.arestas[eid].acessorio; }) };
     });
     out.pontoCritico = critico;
-    var golpesKpa = [];   /* sobrepressões de golpe calculadas (6.9.7) → pressão de serviço do tubo (NBR 5648) */
+    var golpePremissa = false;   /* há válvula de descarga atendida por premissa (NBR 15857): a pressão de serviço usa a envoltória de 200 kPa mesmo com outros golpes calculados */
+    var golpesKpa = [];    /* sobrepressões de golpe calculadas (6.9.6 e 6.17.1) → pressão de serviço do tubo (NBR 5648) */
     if (SIS === "agua_fria") regras2020();
     /* ponto sem registro no sub-ramal (revisão F7 M3): a perda do registro de pressão/gaveta do
        ponto (a maior da linha) não entra se ele não estiver modelado — avisa, com a correção */
@@ -869,27 +870,73 @@
         if (sr && sr.dn != null && dc != null && dc > sr.dn) aviso(out.avisos, SIS, "aviso", "recomendação do fabricante: o ponto " + pt.famInst + " tem conexão DN " + dc + " e o sub-ramal ficou DN " + sr.dn + " (a NBR 5626:2020, 6.14.3, não fixa DN mínimo de sub-ramal)", [pt.famInst],
                                                        { texto: "usar DN " + dc + " no sub-ramal do ponto " + pt.famInst, ops: sr.e.trecho != null ? [{ op: "instAlterar", id: sr.e.trecho, dn: dc }] : [] });
       });
-      /* --- 6.9.7: sobrepressão de golpe ≤ limite no fechamento da válvula de descarga (Joukowsky/Michaud) */
+      /* --- 6.9.6 e 6.17.1: sobrepressão de golpe ≤ 200 kPa (acima da pressão dinâmica de projeto) no fechamento do aparelho.
+         VÁLVULA DE DESCARGA sem opcoes.golpe.<aparelho>.tempoFechamento_s (nenhum fabricante publica): ATENDE POR PREMISSA — produto em conformidade com a
+         ABNT NBR 15857 (ensaio de sobrepressão de fechamento; a RA não tem o limite dela); o Δp de Joukowsky (fechamento instantâneo, ρ·a·v) é só LIMITE
+         SUPERIOR TEÓRICO, informativo, e não reprova nem entra na pressão de serviço. Com o tempo informado: Joukowsky se tc ≤ 2L/a, Michaud
+         (Δp = 2·ρ·L·v/tc) se mais lento, e a verificação VALE (pode reprovar). Aparelho de fechamento rápido que não é válvula de descarga (solenoide,
+         registro de fechamento rápido) fica no PIOR CASO como verificação de fato. Celeridade: Korteweg com E (ind.material.elasticidade, ou
+         af.golpe.elasticidade_polimeros — CPVC) ou, sem E, Allievi com o k do material (af.golpe.allievi_k — PVC, secundária). */
       var limG = NR().consulta("af.golpe.sobrepressao_max", null, "valor"), golpeOpc = opc.golpe || {};
-      out.pontos.filter(function (pt) { return /_valvula$/.test(pt.aparelho || ""); }).forEach(function (pt) {
+      var PREMISSA_VD = "Válvula de descarga em conformidade com a ABNT NBR 15857 (ensaio de sobrepressão de fechamento do produto); tempo de fechamento não publicado pelo fabricante. A verificação por Joukowsky (fechamento instantâneo) é apresentada apenas como limite superior teórico.";
+      out.golpe = [];
+      out.pontos.filter(function (pt) { return /_valvula$|solenoide|fechamento_rapido/.test(pt.aparelho || ""); }).forEach(function (pt) {
         var sr = subRamal(pt), nomeV = "sobrepressão de golpe no fechamento (" + pt.aparelho + ")", faltas = [];
         if (!limG.ok) { ctx.consulta("af.golpe.sobrepressao_max", null, "valor", "golpe " + pt.famInst); verif(pt.famInst, nomeV, null, null, "kPa", null, null, ["pendente: " + limG.motivo], null); return; }
         var lim = num(ctx.consulta("af.golpe.sobrepressao_max", null, "valor", "golpe " + pt.famInst).valor, 0);
-        var tc = num((golpeOpc[pt.aparelho] || {}).tempoFechamento_s, null);
-        if (tc == null) faltas.push("tempo de fechamento da válvula (catálogo do fabricante: opcoes.golpe." + pt.aparelho + ".tempoFechamento_s)");
-        var mat = sr ? sr.e.material : null, Ec = mat ? NR().consulta("ind.material.elasticidade", { material: mat }, "E_GPa") : { ok: false };
-        if (!Ec.ok) faltas.push("módulo de elasticidade de " + (mat || "?") + " (ind.material.elasticidade)");
+        var tcIn = num((golpeOpc[pt.aparelho] || {}).tempoFechamento_s, null), tc = tcIn != null && tcIn > 0 ? tcIn : 0;
+        /* mictório com válvula: a NBR 15857 não é dele, mas o pior caso instantâneo também não vale como verificação (mesmo absurdo da bacia):
+           sem tempo informado → INFORMATIVO (não reprova, não deixa a AF pendente); com tempo, Michaud/Joukowsky valem e podem reprovar */
+        if (/^mictorio_valvula$/.test(pt.aparelho || "") && tcIn == null) {
+          var msgMi = "tempo de fechamento da válvula do mictório não informado — confira com o fabricante";
+          var vMi0 = verif(pt.famInst, nomeV + " — tempo não informado", null, null, "kPa", null, true, [msgMi + " (opcoes.golpe.mictorio_valvula.tempoFechamento_s); sem o tempo o golpe do mictório não é verificado"], limG.fonte);
+          vMi0.informativo = true;
+          out.golpe.push({ ponto: pt.famInst, aparelho: pt.aparelho, dp_kpa: null, limite_kpa: lim, porPremissa: false, informativo: true, semTempo: true, status: "ok" });
+          aviso(out.avisos, SIS, "info", "golpe de " + pt.famInst + ": " + msgMi, [pt.famInst], { texto: "informar o tempo de fechamento do fabricante (opcoes.golpe." + pt.aparelho + ".tempoFechamento_s) para verificar por Michaud" });
+          return;
+        }
+        var porPremissa = /^bacia_valvula$/.test(pt.aparelho || "") && tcIn == null;   /* NBR 15857 é da válvula de descarga de BACIA; mictório fica no cálculo */
+        if (porPremissa) { nomeV += " — atende por premissa"; golpePremissa = true; }
+        var mat = sr ? sr.e.material : null, Ec = mat ? NR().consulta("ind.material.elasticidade", { material: mat }, "E_GPa") : { ok: false }, chaveE = "ind.material.elasticidade";
+        if (!Ec.ok && mat) { var Ep = NR().consulta("af.golpe.elasticidade_polimeros", { material: mat }, "E_GPa"); if (Ep.ok) { Ec = Ep; chaveE = "af.golpe.elasticidade_polimeros"; } }
+        var Ak = !Ec.ok && mat ? NR().consulta("af.golpe.allievi_k", { material: mat }, "k") : { ok: false };
+        if (!Ec.ok && !Ak.ok) faltas.push("módulo de elasticidade ou k de Allievi de " + (mat || "?") + " (ind.material.elasticidade; af.golpe.elasticidade_polimeros; af.golpe.allievi_k)");
         if (!sr || sr.di == null || sr.v == null) faltas.push("velocidade/diâmetro do sub-ramal");
+        if (porPremissa) premissa("golpe: tempo de fechamento da válvula " + pt.famInst, PREMISSA_VD + " Informe opcoes.golpe." + pt.aparelho + ".tempoFechamento_s com o dado do fabricante para verificar por Michaud.");
         if (faltas.length) {
+          if (porPremissa) {   /* atende pela premissa; só o limite teórico fica sem calcular — informativo, não bloqueia */
+            var vp0 = verif(pt.famInst, nomeV, null, null, "kPa", null, true, [PREMISSA_VD, "limite superior teórico (Joukowsky) não calculado: falta " + faltas.join("; ")], limG.fonte);
+            vp0.porPremissa = true;
+            out.golpe.push({ ponto: pt.famInst, aparelho: pt.aparelho, material: mat, dp_kpa: null, limite_kpa: lim, porPremissa: true, informativo: true, premissa: PREMISSA_VD, status: "ok" });
+            aviso(out.avisos, SIS, "info", "golpe de " + pt.famInst + ": limite superior teórico (Joukowsky) não calculado — falta " + faltas.join("; "), [pt.famInst], null);
+            return;
+          }
           ctx.pendencia("af.golpe[" + pt.famInst + "]", "falta " + faltas.join("; "), "golpe de aríete " + pt.famInst);
           verif(pt.famInst, nomeV, null, lim, "kPa", null, null, ["pendente: falta " + faltas.join("; ")], limG.fonte);
           return;
         }
-        ctx.consulta("ind.material.elasticidade", { material: mat }, "E_GPa", "golpe " + pt.famInst);
-        var Epa = num(Ec.valor, 0) * GPA, e = (sr.dn / MM - sr.di) / 2, a = H.celeridade(H.moduloAgua(), fluido.rho, sr.di, Epa, e), L = comp(pt.no), gp = H.golpe(fluido.rho, a, sr.v, L, tc), dp = gp.dp_Pa / PA_KPA, okG = dp <= lim; golpesKpa.push(dp);
-        verif(pt.famInst, nomeV, dp, lim, "kPa", dp / lim, okG, ["a = √((K/ρ)/(1 + K·D/(E·e))) = " + f2(a) + " m/s; L = " + f2(L) + " m; tc = " + tc + " s " + (gp.rapido ? "≤" : ">") + " 2L/a = " + f3(gp.tCritico) + " s",
-                                                               (gp.rapido ? "Joukowsky: Δp = ρ·a·v" : "Michaud: Δp = 2·ρ·L·v/tc") + " = " + f2(dp) + " kPa ≤ " + f2(lim) + " kPa (NBR 5626:2020, 6.9.7)"], limG.fonte);
-        if (!okG) aviso(out.avisos, SIS, "erro", "golpe de aríete no fechamento da válvula de " + pt.famInst + ": " + f2(dp) + " kPa > " + f2(lim) + " kPa", [pt.famInst], { texto: "válvula de fechamento mais lento, DN maior no sub-ramal (v menor) ou dispositivo antigolpe" });
+        var e = (sr.dn / MM - sr.di) / 2, a, metodoA;
+        if (Ec.ok) { ctx.consulta(chaveE, { material: mat }, "E_GPa", "golpe " + pt.famInst); a = H.celeridade(H.moduloAgua(), fluido.rho, sr.di, num(Ec.valor, 0) * GPA, e); metodoA = "a = √((K/ρ)/(1 + K·D/(E·e))) (E de " + mat + ")"; }
+        else { ctx.consulta("af.golpe.allievi_k", { material: mat }, "k", "golpe " + pt.famInst); a = H.celeridadeAllievi(num(Ak.valor, 0), sr.di, e); metodoA = "Allievi: a = 9900/√(48,3 + k·D/e), k = " + f2(num(Ak.valor, 0)) + " (" + mat + "; fonte secundária)"; }
+        var L = comp(pt.no), gp = H.golpe(fluido.rho, a, sr.v, L, tc), dp = gp.dp_Pa / PA_KPA, okG = dp <= lim;
+        var pTot = pt.pressaoEstatica_kpa != null ? pt.pressaoEstatica_kpa + dp : null;
+        var base = { ponto: pt.famInst, aparelho: pt.aparelho, material: mat, a_ms: a, L_m: L, tCritico_s: gp.tCritico, tc_s: tc, tcInformado: tcIn != null, regime: gp.rapido ? "joukowsky" : "michaud", v_ms: sr.v,
+                     dp_kpa: dp, pEstatica_kpa: pt.pressaoEstatica_kpa, pTotal_kpa: pTot, limite_kpa: lim };
+        var pcalc = (gp.rapido ? "Joukowsky: Δp = ρ·a·v" : "Michaud: Δp = 2·ρ·L·v/tc") + " = " + f2(dp) + " kPa";
+        var cab = metodoA + " = " + f2(a) + " m/s; v = " + f2(sr.v) + " m/s; L = " + f2(L) + " m; tc " + (tcIn == null ? "adotado = 0 s (instantâneo)" : "informado = " + tcIn + " s") + (gp.rapido ? " ≤ " : " > ") + "2L/a = " + f3(gp.tCritico) + " s";
+        if (porPremissa) {   /* informativo: atende pela premissa; o Δp instantâneo é o limite superior teórico */
+          var vp = verif(pt.famInst, nomeV, dp, null, "kPa", null, true, [PREMISSA_VD, cab, pcalc + " — limite superior teórico (fechamento instantâneo), INFORMATIVO: não reprova" + (dp > lim ? " (acima dos " + f2(lim) + " kPa da NBR 5626:2020, 6.9.6 e 6.17.1, que o produto comprova pelo ensaio da NBR 15857)" : "")], limG.fonte);
+          vp.porPremissa = true;
+          base.porPremissa = true; base.informativo = true; base.premissa = PREMISSA_VD; base.status = "ok"; out.golpe.push(base);
+          if (dp > lim) aviso(out.avisos, SIS, "info", "golpe de " + pt.famInst + ": limite superior teórico (fechamento instantâneo) " + f2(dp) + " kPa > " + f2(lim) + " kPa; atende por premissa (NBR 15857)", [pt.famInst], { texto: "informar o tempo de fechamento do fabricante (opcoes.golpe." + pt.aparelho + ".tempoFechamento_s) para verificar por Michaud" });
+          return;
+        }
+        golpesKpa.push(dp);
+        base.porPremissa = false; base.informativo = false; base.premissa = null; base.status = okG ? "ok" : "reprovado"; out.golpe.push(base);
+        verif(pt.famInst, nomeV, dp, lim, "kPa", dp / lim, okG, [(tcIn == null ? "Aparelho de fechamento rápido sem tempo informado: pior caso, fechamento instantâneo. " : "") + cab, pcalc + " " + (okG ? "≤" : ">") + " " + f2(lim) + " kPa (NBR 5626:2020, 6.9.6 e 6.17.1)"
+                                                               + (pTot != null ? "; pressão total no fechamento = estática " + f2(pt.pressaoEstatica_kpa) + " + Δp " + f2(dp) + " = " + f2(pTot) + " kPa" : "")], limG.fonte);
+        if (!okG) aviso(out.avisos, SIS, "erro", "golpe de aríete no fechamento de " + pt.famInst + ": " + f2(dp) + " kPa > " + f2(lim) + " kPa" + (tcIn == null ? " (fechamento instantâneo, pior caso)" : ""), [pt.famInst],
+                        { texto: "fechamento mais lento com o tempo informado pelo fabricante (opcoes.golpe." + pt.aparelho + ".tempoFechamento_s), reduzir a velocidade/aumentar o DN do ramal, ou dispositivo amortecedor (6.17.2)" });
       });
       /* --- 6.14.5: com a ducha na vazão de projeto, abrir outro ponto não reduz a pressão nela > X % */
       out.pontos.filter(ehDucha).forEach(function (pd) {
@@ -932,7 +979,7 @@
 
     /* ================= NBR 5648:2018 — pressão de serviço do PVC soldável (PN 750 kPa com 250 kPa de sobrepressão;
        PS = PN × ft(T)) e temperatura máxima (45 °C). Verificação: estática máxima + golpe ≤ PS (decisão do gerente 17/10/2026).
-       Golpe: o maior calculado (6.9.7); sem golpe calculado, o limite da NBR 5626 (af.golpe.sobrepressao_max) como envoltória. */
+       Golpe: o maior calculado (6.9.6 e 6.17.1); sem golpe calculado, o limite da NBR 5626 (af.golpe.sobrepressao_max) como envoltória. */
     (function pressaoServicoTubo() {
       var tids = [], vis = {};
       Object.keys(E).forEach(function (eid) { var e = E[eid].e; if (e.tipo === "tubo" && e.material === "pvc_soldavel" && e.trecho != null && !vis[e.trecho]) { vis[e.trecho] = 1; tids.push(e.trecho); } });
@@ -950,11 +997,20 @@
       if (ps.ok === null) { verif(tids[0], nomePS, null, null, "kPa", null, null, ps.passos, null); return; }
       if (maxEst == null) { verif(tids[0], nomePS, null, ps.ps_kpa, "kPa", null, null, ps.passos.concat(["pendente: a pressão estática máxima não foi calculada (nível d'água máximo)"]), ps.fonte); return; }
       var dg, origemG;
-      if (golpesKpa.length) { dg = Math.max.apply(null, golpesKpa); origemG = "maior sobrepressão de golpe calculada (6.9.7)"; }
+      if (golpesKpa.length) {
+        dg = Math.max.apply(null, golpesKpa); origemG = "maior sobrepressão de golpe calculada (6.9.6 e 6.17.1)";
+        if (golpePremissa) {   /* misto: a válvula de descarga por premissa admite até o limite da 6.9.6 — a envoltória não pode ficar abaixo dele */
+          var lgm = ctx.consulta("af.golpe.sobrepressao_max", null, "valor", usoPS);
+          if (!lgm.ok) { verif(tids[0], nomePS, null, ps.ps_kpa, "kPa", null, null, ps.passos.concat(["pendente: sem o limite da NBR 5626 para a envoltória da premissa (" + lgm.motivo + ")"]), ps.fonte); return; }
+          var envP = num(lgm.valor, 0);
+          if (envP > dg) { dg = envP; origemG = "envoltória da premissa NBR 15857 (limite 6.9.6 e 6.17.1), maior que o golpe calculado"; }
+          else origemG += "; maior que a envoltória da premissa NBR 15857 (" + f2(envP) + " kPa)";
+        }
+      }
       else {
         var lg = ctx.consulta("af.golpe.sobrepressao_max", null, "valor", usoPS);
         if (!lg.ok) { verif(tids[0], nomePS, null, ps.ps_kpa, "kPa", null, null, ps.passos.concat(["pendente: sem golpe calculado e sem o limite da NBR 5626 (" + lg.motivo + ")"]), ps.fonte); return; }
-        dg = num(lg.valor, 0); origemG = "sem golpe calculado: limite da NBR 5626 (6.9.7) como envoltória";
+        dg = num(lg.valor, 0); origemG = "sem golpe calculado: limite da NBR 5626 (6.9.6 e 6.17.1) como envoltória";
       }
       var pt = maxEst + dg, okPS = pt <= ps.ps_kpa;
       verif(elemDoNo(maxNo)[0] || tids[0], nomePS, pt, ps.ps_kpa, "kPa", pt / ps.ps_kpa, okPS,

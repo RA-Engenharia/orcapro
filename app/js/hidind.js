@@ -256,7 +256,7 @@
 
   /* ================================================================ MOTOR */
   var SIS = "industrial";
-  var K = {
+  var KBASE = {
     vel: "ind.velocidade.recomendada", perda: "ind.perda.admissivel", rug: "ind.material.rugosidade",
     E: "ind.material.elasticidade", alfa: "ind.material.dilatacao", S: "ind.material.tensao_admissivel",
     fat: "ind.tubo.b31_3_fatores", fixos: "ind.dilatacao.pontos_fixos", ft: "ind.dilatacao.fator_ft", g15: "gas.15526.", gnVisc: "ind.gas.viscosidade_metano", glpVisc: "ind.gas.viscosidade_propano", oleo: "ind.oleo.propriedades",
@@ -272,9 +272,46 @@
   };
   var LIQ = { agua: 1, oleo: 1 }, GAS = { ar: 1, gn: 1, glp: 1, gas_ideal: 1 };
 
+  /* ESCOLHA DA NORMA DO GÁS COMBUSTÍVEL — NBR 15526 (residencial) × NBR 15358 (comercial e industrial). Pelo que o RT informou:
+       1) ent.gas.norma = "15526" | "15358" (decisão explícita);
+       2) senão ent.gas.uso: "residencial" → 15526; "comercial" | "industrial" | "nao_residencial" → 15358;
+       3) senão (uso não informado ou não reconhecido): 15526 PROVISÓRIA + `pendencia` ("informe o uso"). A pressão NÃO escolhe a norma: só confere a
+          coerência (residencial acima de 150 kPa = fora do escopo da 15526).
+     ⚠ POR QUÊ: a 15526 só vale para uso residencial até 150 kPa. Forno, caldeira e fogão industrial são da 15358 (até 400 kPa): perda máxima de
+       20 % (não 30 %) no trecho que alimenta regulador, ensaio a 1,5 × a pressão de trabalho por 60 min (não 2 etapas), válvula de bloqueio em
+       CADA ponto de consumo (sem a dispensa de 3 m) e sem Anexo D/E. Antes o motor calculava tudo pela 15526 e só avisava "projeto pela norma
+       industrial". Devolve null quando o fluido não é gás combustível. */
+  var NORMA_GAS = {
+    "15526": { norma: "15526", prefixo: "gas.15526.", it: { param: "6.3", vel: "6.3", perda: "6.3", pmax: "6.2", formulas: "Anexo B", ensaio: "8.1", valvula: "7.4", seg: "Tabela 2" } },
+    "15358": { norma: "15358", prefixo: "gas.15358.", it: { param: "6.4", vel: "A.1 c)", perda: "A.1 a), b)", pmax: "6.1", formulas: "Anexo A", ensaio: "8.2", valvula: "7.4", seg: "Tabela 3" } }
+  };
+  var USO_NAO_RESIDENCIAL = { comercial: 1, industrial: 1, nao_residencial: 1 };
+  function normaGas(ent) {
+    var F = (ent && ent.fluido) || {}, G = (ent && ent.gas) || {}, tipo = String(F.tipo || "").toLowerCase();
+    if (tipo !== "gn" && tipo !== "glp") return null;
+    var uso = String(G.uso || "").toLowerCase().replace(/[áàâã]/g, "a").replace(/[éê]/g, "e").replace(/í/g, "i").replace(/[óôõ]/g, "o").replace(/ú/g, "u").replace(/ç/g, "c").replace(/[\s-]+/g, "_"), expl = String(G.norma || "").replace(/\D/g, ""), pOp = num(F.pressao_kPa, null), r = null, base = null;
+    if (expl === "15526" || expl === "15358") { base = NORMA_GAS[expl]; r = { origem: "norma", motivo: "norma informada pelo RT (gas.norma = " + expl + ")" }; }
+    else if (uso === "residencial") { base = NORMA_GAS["15526"]; r = { origem: "uso", motivo: "uso residencial (gas.uso)" }; }
+    else if (USO_NAO_RESIDENCIAL[uso]) { base = NORMA_GAS["15358"]; r = { origem: "uso", motivo: "uso " + uso.replace(/_/g, " ") + " (gas.uso): rede interna de instalação NÃO residencial" }; }
+    else {
+      /* ⚠ revisão P14 (11/12/2026): o ESCOPO é definido pelo USO, nunca pela pressão (a 15358 diz que não vale para uso residencial; a 15526, que só vale para ele).
+         Sem uso (ou uso não reconhecido) o motor mantém a 15526 só para não parar o cálculo, mas NÃO fica calado: devolve `pendencia` e o aviso aparece no resultado e no memorial. */
+      base = NORMA_GAS["15526"]; r = { origem: "padrao", motivo: "uso " + (uso ? "\"" + uso + "\" não reconhecido" : "não informado") + ": 15526 provisória (padrão do motor), sem a norma confirmada" };
+    }
+    var pendencia = null;
+    if (!uso) pendencia = "informe o uso da instalação (residencial, comercial ou industrial): ele define a norma (15526 residencial; 15358 comercial/industrial)";
+    else if (uso !== "residencial" && !USO_NAO_RESIDENCIAL[uso]) pendencia = "uso \"" + uso.replace(/_/g, " ") + "\" não reconhecido: informe residencial, comercial ou industrial (instalação mista: decidir por parte da rede)";
+    var conflito = null;
+    if (base.norma === "15526" && USO_NAO_RESIDENCIAL[uso]) conflito = "gas.norma = 15526 com uso " + uso.replace(/_/g, " ") + ": a NBR 15526 não vale para uso não residencial (escopo da 15358)";
+    if (base.norma === "15358" && uso === "residencial") conflito = "gas.norma = 15358 com uso residencial: a NBR 15358 não vale para uso residencial (escopo da 15526)";
+    return { norma: base.norma, prefixo: base.prefixo, it: base.it, origem: r.origem, motivo: r.motivo, conflito: conflito, pendencia: pendencia, uso: uso || null };
+  }
+
   function calcular(ent, ctx0) {
     ent = ent || {};
     var N = NR(), H = HH();
+    var NG = normaGas(ent) || { norma: "15526", prefixo: "gas.15526.", it: NORMA_GAS["15526"].it, origem: "padrao", motivo: "", conflito: null, pendencia: null, uso: null }, NGL = "NBR " + NG.norma, K = Object.create(KBASE);
+    K.g15 = NG.prefixo;
     var base = ctx0 || N.contexto();
     var minhas = [];
     function reg(chave, motivo, uso) {
@@ -327,7 +364,7 @@
     /* ------------------------------------------------------------ 1. FLUIDO */
     var F = ent.fluido || {}, tipo = String(F.tipo || "").toLowerCase();
     var R = ent.rede || {}, nos = R.nos || {};
-    var G15 = tipo === "gn" || tipo === "glp";   /* gás combustível: NBR 15526 (residencial, até 150 kPa) */
+    var G15 = tipo === "gn" || tipo === "glp";   /* gás combustível: NBR 15526 (residencial, até 150 kPa) ou NBR 15358 (não residencial, até 400 kPa) — ver normaGas */
     var altitude = num(ent.altitude_m, null);
     if (altitude == null) { altitude = 0; premissa("altitude do local", "0 m (nível do mar) — não informada", "padrao_motor"); }
     function cota(n) { var o = nos[n] || {}; return num(o.cota, num(o.y, 0)); }
@@ -343,7 +380,7 @@
     if (pOrig == null) ctx.pendencia("entrada.industrial.fluido.pressao_kPa", "pressão (manométrica) na origem não informada", "fluido");
     if (LIQ[tipo]) estado = "liquido"; else if (GAS[tipo]) estado = "gas"; else if (tipo === "vapor") estado = "vapor";
     out.metodo = estado === "liquido" ? "Darcy-Weisbach + Colebrook-White (líquido incompressível, ρ e μ na temperatura de operação)"
-               : G15 ? "ABNT NBR 15526:2012 Anexo B (B.1.2 até 7,5 kPa; B.1.1 acima; vertical ΔP = c·H·(S − 1)), conferida por Darcy-Weisbach isotérmico (vale a maior se a norma ficar abaixo da tolerância do RT)"
+               : G15 ? (NG.norma === "15358" ? "ABNT NBR 15358:2020 Anexo A (A.1.2 até 7,5 kPa; A.1.1 acima; vertical ΔP = c·H·(S − 1)), conferida por Darcy-Weisbach isotérmico (vale a maior se a norma ficar abaixo da tolerância do RT)" : "ABNT NBR 15526:2012 Anexo B (B.1.2 até 7,5 kPa; B.1.1 acima; vertical ΔP = c·H·(S − 1)), conferida por Darcy-Weisbach isotérmico (vale a maior se a norma ficar abaixo da tolerância do RT)")
                : estado === "gas" ? "escoamento isotérmico compressível de gás ideal (p1² − p2² = G²RT[fL/D + 2·ln(p1/p2)]; Shapiro 1953 / Crane TP-410)"
                : estado === "vapor" ? "Darcy-Weisbach por partes (" + N_PARTES + " por trecho) com ρ e μ do vapor pela IAPWS-IF97/IAPWS 2008 na pressão local" : null;
 
@@ -413,7 +450,7 @@
         if (Sx != null && F.fonte) premissa("densidade relativa do " + tipo, Sx + " (distribuidora: " + F.fonte + ")", "entrada"); else Sx = lp ? num(lp.densidade_relativa, null) : null;
         if (pci != null && F.fonte) premissa("PCI do " + tipo, pci + " kcal/m³ (distribuidora: " + F.fonte + ")", "entrada"); else pci = lp ? num(lp.pci_kcal_m3, null) : null;
         if (Sx == null) { ctx.pendencia(K.g15 + "parametros[" + tipo + "]", "densidade relativa do gás sem fonte", uso); return { ok: false }; }
-        M = Sx * AR.M; fonte = fonteDe(K.g15 + "parametros", "6.3", lp); origem = K.g15 + "parametros (M = S·M_ar)";
+        M = Sx * AR.M; fonte = fonteDe(K.g15 + "parametros", NG.it.param, lp); origem = K.g15 + "parametros (M = S·M_ar)";
         /* viscosidade (só para a CONFERÊNCIA por Darcy): metano p/ GN, propano p/ GLP (NIST) — premissa */
         var kv = tipo === "gn" ? K.gnVisc : K.glpVisc;
         if (mu == null && TC != null) {
@@ -497,7 +534,7 @@
       if (G15 && m == null && gasDef && gasDef.ok) {
         var pot = num(c.potencia_kcal_h, null), fpot = "entrada";
         if (pot == null && c.potencia_kW != null) pot = num(c.potencia_kW, 0) * 3600 / KJ_KCAL;
-        if (pot == null && c.aparelho) { var la = ctx.consulta(K.g15 + "potencias", { aparelho: c.aparelho }, "kcal_h", uso); if (la.ok) { pot = la.valor; fpot = "Anexo D (" + c.aparelho + ")"; } }
+        if (pot == null && c.aparelho && NG.norma === "15526") { var la = ctx.consulta(K.g15 + "potencias", { aparelho: c.aparelho }, "kcal_h", uso); if (la.ok) { pot = la.valor; fpot = "Anexo D (" + c.aparelho + ")"; } }
         var refQ = c.vazao_m3_h != null ? num(c.vazao_m3_h, null) : null, P1 = par15(uso);
         if (P1 && (pot != null || refQ != null) && (refQ != null || gasDef.pci != null)) {
           var Qc = refQ != null ? refQ : pot / gasDef.pci, rr = P1.pref * 1000 / (gasDef.R * (P1.Tref + K0));
@@ -515,9 +552,9 @@
     /* ------------------------------------------------------------ 3. CRITÉRIOS E TUBOS */
     var serv = ent.servico;
     if (!serv && !G15) ctx.pendencia("entrada.industrial.servico", "serviço não informado (linha de " + K.vel + ")", "critérios");
-    var cV = G15 ? ctx.consulta(K.g15 + "limites", { parametro: "velocidade_max_ms" }, "valor", "velocidade máxima (NBR 15526 6.3)") : serv ? ctx.consulta(K.vel, { servico: serv }, "v_max_ms", "velocidade máxima do serviço " + serv) : { ok: false };
-    var vMax = cV.ok ? num(cV.valor, null) : null, vMin = cV.ok && !G15 ? num(cV.linha.v_min_ms, null) : null, fV = cV.ok ? (G15 ? fonteDe(K.g15 + "limites", "6.3", cV.linha) : fonteDe(K.vel, serv, cV.linha)) : null;
-    if (G15) serv = serv || "gas_" + tipo + "_15526";
+    var cV = G15 ? ctx.consulta(K.g15 + "limites", { parametro: "velocidade_max_ms" }, "valor", "velocidade máxima (" + NGL + " " + NG.it.vel + ")") : serv ? ctx.consulta(K.vel, { servico: serv }, "v_max_ms", "velocidade máxima do serviço " + serv) : { ok: false };
+    var vMax = cV.ok ? num(cV.valor, null) : null, vMin = cV.ok && !G15 ? num(cV.linha.v_min_ms, null) : null, fV = cV.ok ? (G15 ? fonteDe(K.g15 + "limites", NG.it.vel, cV.linha) : fonteDe(K.vel, serv, cV.linha)) : null;
+    if (G15) serv = serv || "gas_" + tipo + "_" + NG.norma;
     /* perda admissível: tabela (por serviço) ou entrada COM fonte; sem nenhuma, vale só a pressão requerida no ponto */
     var perdaAdm = null;
     if (ent.perdaAdmissivel && ent.perdaAdmissivel.fonte) perdaAdm = { valor: num(ent.perdaAdmissivel.valor, null), unidade: ent.perdaAdmissivel.unidade || "kPa", base: "total", fonte: { doc: String(ent.perdaAdmissivel.fonte), tipo: "secundaria" }, origem: "entrada" };
@@ -529,7 +566,7 @@
     var UNID_KPA = { kPa: 1, bar: 100, Pa: 1 / 1000 };
     /* gás (6.3): 10 % da pressão de operação no trecho que alimenta aparelho, 30 % no que alimenta regulador */
     var adm15 = {};
-    if (G15) ["aparelho", "regulador"].forEach(function (k) { var c = ctx.consulta(K.g15 + "limites", { parametro: "perda_max_" + k + "_frac" }, "valor", "perda máxima (6.3)"); if (c.ok) adm15[k] = { frac: num(c.valor, null), fonte: fonteDe(K.g15 + "limites", "6.3", c.linha) }; });
+    if (G15) ["aparelho", "regulador"].forEach(function (k) { var c = ctx.consulta(K.g15 + "limites", { parametro: "perda_max_" + k + "_frac" }, "valor", "perda máxima (" + NGL + " " + NG.it.perda + ")"); if (c.ok) adm15[k] = { frac: num(c.valor, null), fonte: fonteDe(K.g15 + "limites", NG.it.perda, c.linha) }; });
     if (G15) perdaAdm = { valor: 1, unidade: "fracao15526", fonte: null };
     function admPara(c) {
       if (G15) { var a = adm15[c.alimenta === "regulador" ? "regulador" : "aparelho"]; if (!a) return null; perdaAdm.fonte = a.fonte; return a.frac * (pAbsOrig - pAtm0); }
@@ -540,7 +577,7 @@
         return Lr ? perdaAdm.valor * u * Lc / Lr : null; }
       return perdaAdm.valor * u;
     }
-    function descAdm(c) { if (G15) { var a = adm15[c.alimenta === "regulador" ? "regulador" : "aparelho"]; return fx(a.frac * 100) + " % da pressão de operação (trecho que alimenta " + (c.alimenta === "regulador" ? "regulador" : "aparelho") + ", 6.3)"; }
+    function descAdm(c) { if (G15) { var a = adm15[c.alimenta === "regulador" ? "regulador" : "aparelho"]; return fx(a.frac * 100) + " % da pressão de operação (trecho que alimenta " + (c.alimenta === "regulador" ? "regulador" : "aparelho") + ", " + NGL + " " + NG.it.perda + ")"; }
       return perdaAdm.unidade === "fracao" ? perdaAdm.valor * 100 + " % da pressão na origem"
       : perdaAdm.base === "por_comprimento" ? perdaAdm.valor + " " + perdaAdm.unidade + " por " + perdaAdm.comprimento_ref_m + " m × " + fx(caminho(c.no).reduce(function (s, t) { return s + num(t.comprimento_m, 0); }, 0)) + " m de caminho"
       : perdaAdm.valor + " " + perdaAdm.unidade; }
@@ -662,8 +699,9 @@
       est[t.id] = { idx: trav ? i : 0, sIdx: s, travado: trav, dnModelo: t.dn != null ? String(t.dn) : null, serieModelo: t.serie, materialModelo: t.material, sistemaModelo: t.sistema };
       if (trav && i < 0) aviso("erro", "trecho travado " + t.id + " com DN " + t.dn + " fora do catálogo de " + (mat ? mat.nome : "?"), [t.id], { texto: "destravar ou escolher um DN da tabela" });
     });
-    var tipoInst = (ent.gas || {}).tipoInstalacao, linhasE = G15 ? (ctx.linhas(K.g15 + "simultaneidade", null, "Anexo E") || []) : [];
-    if (G15) premissa("fator de simultaneidade (Anexo E)", tipoInst === "predial_coletiva" ? "aplicado pela potência a jusante de cada trecho" : "NÃO aplicado (" + (tipoInst || "tipo de instalação não informado: lado seguro") + " — o Anexo E não vale para unidade única, comércio nem grande consumo)", "norma", fonteDe(K.g15 + "simultaneidade", "Anexo E"));
+    var tipoInst = (ent.gas || {}).tipoInstalacao, linhasE = G15 && NG.norma === "15526" ? (ctx.linhas(K.g15 + "simultaneidade", null, "Anexo E") || []) : [];
+    if (G15 && NG.norma === "15358") premissa("fator de simultaneidade", simult != null ? "declarado pelo RT: " + fx(simult) + " (a NBR 15358 não tem tabela; 6.3 e 6.4 admitem 'eventual simultaneidade')" : "NÃO aplicado: a NBR 15358 não tabela o fator (6.3, 6.4) — soma das potências nominais, lado seguro; o RT pode declarar ent.simultaneidade com justificativa", "norma");
+    if (G15 && NG.norma === "15526") premissa("fator de simultaneidade (Anexo E)", tipoInst === "predial_coletiva" ? "aplicado pela potência a jusante de cada trecho" : "NÃO aplicado (" + (tipoInst || "tipo de instalação não informado: lado seguro") + " — o Anexo E não vale para unidade única, comércio nem grande consumo)", "norma", fonteDe(K.g15 + "simultaneidade", "Anexo E"));
     function fatorF(o) { var l = aJusante(o.para).filter(function (c) { return c.m_kg_s != null; });
       if (!G15 || tipoInst !== "predial_coletiva" || !l.length || l.some(function (c) { return c.pot_kcal_h == null; })) return null;
       var C = l.reduce(function (s, c) { return s + c.pot_kcal_h; }, 0), Fp = simult15526(C, linhasE); return Fp == null ? null : { C: C, F: Fp }; }
@@ -745,18 +783,19 @@
               vc: v(lf, "vertical_coef"), velc: v(lf, "vel_coef"), velp0: v(lf, "vel_p0_kgf_cm2"),
               lim: v(ll, "limite_formula_kpa"), Tref: v(ll, "q_ref_T_C"), pref: v(ll, "q_ref_p_kPa") };
       P15.ok = lf.length && ll.length && Object.keys(P15).every(function (k) { return P15[k] != null; });
-      if (!P15.ok && (lf.length || ll.length)) ctx.pendencia(K.g15 + "formulas", "fórmulas/limites do Anexo B da NBR 15526 incompletos na tabela", uso);
-      P15.fonte = fonteDe(K.g15 + "formulas", "Anexo B");
+      if (!P15.ok && (lf.length || ll.length)) ctx.pendencia(K.g15 + "formulas", "fórmulas/limites do " + NG.it.formulas + " da " + NGL + " incompletos na tabela", uso);
+      P15.fonte = fonteDe(K.g15 + "formulas", NG.it.formulas);
       return P15.ok ? P15 : null;
     }
     var avisoConf = [];
     function trechoGN(o, tb, pIn, r, m, L, Leq, Ks, A, dz) {
       var t = o.t, uso = "trecho " + t.id, P = par15(uso), g = props(pIn, uso);
       if (!P || !g || !gasDef) { r.pend = true; return r; }
-      if (Ks > 0) { ctx.pendencia("entrada.industrial.trecho[" + t.id + "].conexoes", "rede de gás pela NBR 15526: conexões em COMPRIMENTO EQUIVALENTE (Tabela C.4 ou do fabricante), não em K", uso); r.pend = true; return r; }
+      if (Ks > 0) { ctx.pendencia("entrada.industrial.trecho[" + t.id + "].conexoes", "rede de gás pela " + NGL + ": conexões em COMPRIMENTO EQUIVALENTE (" + (NG.norma === "15358" ? "do fabricante das conexões e válvulas ou literatura técnica, A.1" : "Tabela C.4 ou do fabricante") + "), não em K", uso); r.pend = true; return r; }
       var S = gasDef.S, rhoRef = P.pref * 1000 / (gasDef.R * (P.Tref + K0)), Q = m / rhoRef * 3600, Lt = L + Leq, Dmm = tb.di_mm, D = Dmm / 1000;
       var pMan = pIn - pAtmNo(o.de);
       var n = perda15526(P, { gas: tipo, pMan: pMan, pAbs: pIn, S: S, L: Lt, Q: Q, D: Dmm });
+      if (NG.norma === "15358") n.formula = n.formula.replace(/^B\./, "A.");   /* os mesmos coeficientes: o Anexo A da 15358 numera A.1.x */
       if (n.dp == null) { r.choque = true; r.passos = [n.formula + ": a pressão zera no trecho"]; return r; }
       var dp = n.dp, dpD = null, adot = "norma";
       if (g.mu != null) {
@@ -776,10 +815,10 @@
       r.v = P.velc * Q / ((pMan / KGF_CM2_KPA + P.velp0) * Dmm * Dmm);
       r.vOut = P.velc * Q / ((pManOut / KGF_CM2_KPA + P.velp0) * Dmm * Dmm);
       r.passos = ["Q = " + fx(Q, CASAS_V) + " m³/h (" + P.Tref + " °C; " + P.pref + " kPa); S = " + fx(S, CASAS_V) + "; LT = L + Leq = " + fx(Lt) + " m; P = " + fx(pMan, CASAS_V) + " kPa",
-                  n.formula + " (NBR 15526 Anexo B): ΔP = " + fx(n.dp, CASAS_RHO) + " kPa",
+                  n.formula + " (" + NGL + " " + NG.it.formulas + "): ΔP = " + fx(n.dp, CASAS_RHO) + " kPa",
                   dpD == null ? "conferência por Darcy indisponível (viscosidade sem fonte)" : "conferência Darcy isotérmico: ΔP = " + fx(dpD, CASAS_RHO) + " kPa → adotada a " + (adot === "darcy" ? "de DARCY (a norma ficou abaixo da tolerância do RT)" : "da norma"),
                   "vertical: ΔP = " + P.vc + "·" + fx(dz) + "·(" + fx(S, CASAS_V) + " − 1) = " + fx(dpv, CASAS_RHO) + " kPa → P final = " + fx(pManOut, CASAS_V) + " kPa",
-                  "V = " + P.velc + "·Q/((P + " + P.velp0 + ")·D²) = " + fx(r.vOut, CASAS_V) + " m/s (B.1.3)"];
+                  "V = " + P.velc + "·Q/((P + " + P.velp0 + ")·D²) = " + fx(r.vOut, CASAS_V) + " m/s (" + (NG.norma === "15358" ? "A.1.3" : "B.1.3") + ")"];
       return r;
     }
     /* pressão de verificação do TRECHO (kPa man.): a de projeto + coluna estática do líquido até o ponto mais baixo do
@@ -1057,13 +1096,26 @@
       } else verif("arComprimido", "volume mínimo do reservatório", null, null, "L", null, ["fórmula do reservatório (" + K.res + "), FAD ou pressões do compressor sem valor"], null);
     }
 
-    /* ------------------------------------------------------------ 10. GÁS: exigências da NBR 15526 */
+    /* ------------------------------------------------------------ 10. GÁS: exigências da norma escolhida (15526 ou 15358) */
     if (G15) {
-      var Gx = ent.gas || {}, gOut = out.gas = { tipoInstalacao: Gx.tipoInstalacao || null, seguranca: null, estanqueidade: [], passos: [] };
-      var lim = function (p) { var c = ctx.consulta(K.g15 + "limites", { parametro: p }, "valor", "NBR 15526"); return c.ok ? { v: num(c.valor, null), f: fonteDe(K.g15 + "limites", c.linha.item, c.linha) } : null; };
-      var pRede = lim("pressao_max_rede_kpa"), pUni = lim("pressao_max_unidade_kpa");
-      if (pRede && pOrig != null) { var okR = pOrig <= pRede.v + TOL; verif(R.origem, "pressão de operação da rede ≤ máxima (NBR 15526 6.2)", pOrig, pRede.v, "kPa", okR, ["P = " + fx(pOrig) + " kPa ≤ " + pRede.v + " kPa"], pRede.f);
-        if (!okR) aviso("erro", "pressão da rede " + fx(pOrig) + " kPa acima de " + pRede.v + " kPa (NBR 15526 só vale até aí)", [], { texto: "regulador de primeiro estágio antes da rede ou projeto pela norma de instalação industrial" }); }
+      var Gx = ent.gas || {}, gOut = out.gas = { tipoInstalacao: Gx.tipoInstalacao || null, seguranca: null, estanqueidade: [], passos: [],
+        norma: NG.norma, normaMotivo: NG.motivo, normaOrigem: NG.origem, normaEdicao: null, ressalvas: [], pendencias: [], laudo: [], procedimento: [], purga: null };
+      var nfG = N.fonte(K.g15 + "limites"); gOut.normaEdicao = nfG ? (nfG.norma + ", " + nfG.edicao) : null;
+      premissa("norma do gás combustível", NGL + " — " + NG.motivo, "entrada");
+      if (NG.pendencia) { gOut.pendencias.push(NG.pendencia); aviso("aviso", "PENDÊNCIA: " + NG.pendencia, [], { texto: "informar entrada.gas.uso" }); }
+      if (NG.conflito) aviso("erro", NG.conflito, [], { texto: "ajustar gas.uso ou gas.norma: 15526 para uso residencial, 15358 para comercial e industrial" });
+      if (nfG && nfG.exemplarLicenciado === false) gOut.ressalvas.push(NGL + ": valores lidos em exemplar NÃO licenciado à RA (só os valores, com o item); o exemplar próprio precisa ser comprado e conferido item a item");
+      if (NG.norma === "15526") gOut.ressalvas.push("NBR 15526: edição consultada = versão corrigida 2016; edição vigente 02/2026 não conferida (a RA não tem)");
+      if (NG.norma === "15358") gOut.ressalvas.push("NBR 15358: 5ª edição de 15.10.2020, versão corrigida 12.08.2021; vigência em 12/2026 não conferida");
+      var lim = function (p) { var c = ctx.consulta(K.g15 + "limites", { parametro: p }, "valor", NGL); return c.ok ? { v: num(c.valor, null), f: fonteDe(K.g15 + "limites", c.linha.item, c.linha) } : null; };
+      var pRede = lim("pressao_max_rede_kpa"), pUni = NG.norma === "15526" ? lim("pressao_max_unidade_kpa") : null;
+      if (pRede && pOrig != null) { var okR = pOrig <= pRede.v + TOL; verif(R.origem, "pressão de operação da rede ≤ máxima (" + NGL + " " + NG.it.pmax + ")", pOrig, pRede.v, "kPa", okR, ["P = " + fx(pOrig) + " kPa ≤ " + pRede.v + " kPa"], pRede.f);
+        if (!okR) aviso("erro", "pressão da rede " + fx(pOrig) + " kPa acima de " + pRede.v + " kPa: fora do escopo da " + NGL + (NG.norma === "15526" && NG.uso === "residencial" ? " (uso residencial)" : ""), [], { texto: NG.norma === "15526" ? (NG.uso ? "regulador de primeiro estágio antes da rede, para ficar até " + pRede.v + " kPa" : "regulador de primeiro estágio antes da rede, ou informe o uso (gas.uso): comercial/industrial segue a NBR 15358 (até 400 kPa)") : "a NBR 15358 admite pressão de projeto acima de 400 kPa só no trecho a montante do regulador (6.1): regulador de primeiro estágio antes da rede" }); }
+      if (NG.norma === "15358") {
+        var pTipo = lim(tipo === "glp" ? "pressao_max_glp_kpa" : "pressao_max_rede_kpa");
+        if (tipo === "glp" && pTipo && pOrig != null) { var okGl = pOrig <= pTipo.v + TOL; verif(R.origem, "PMO da rede de GLP ≤ máxima (NBR 15358 6.1)", pOrig, pTipo.v, "kPa", okGl, ["P = " + fx(pOrig) + " kPa ≤ " + pTipo.v + " kPa (GLP)"], pTipo.f);
+          if (!okGl) aviso("erro", "pressão da rede de GLP " + fx(pOrig) + " kPa acima de " + pTipo.v + " kPa (PMO do GLP, NBR 15358 6.1)", [], { texto: "reduzir a pressão de operação do GLP ou usar a mistura ar-GLP (PMO 250 kPa) com projeto específico" }); }
+      }
       /* dentro da unidade habitacional: ≤ 7,5 kPa (6.2) */
       var naUnidade = ordem.filter(function (o) { return o.t.dentroUnidade === true || (Gx.dentroUnidade === true && o.t.dentroUnidade !== false); });
       if (pUni) {
@@ -1093,8 +1145,12 @@
           if (!pend) aviso("erro", "trecho " + t.id + " em PE fora da condição da 7.2.4 (só enterrado e fora da projeção)", [t.id], { texto: "trocar por cobre/aço no trecho aparente ou mudar o caminho para fora da projeção" });
         }
         if (t.enterrado !== true) return;
-        var pmin = ent24(t.trafego ? "profundidade_com_trafego_m" : "profundidade_sem_trafego_m"), am = ent24("afastamento_utilidades_m");
-        if (pmin != null) { var pf = num(t.profundidade_m, null); verif(t.id, "profundidade da rede enterrada ≥ mínima (7.2.4)", pf, pmin, "m", pf == null ? null : pf >= pmin - TOL, [pf == null ? "profundidade não informada" : fx(pf) + " m ≥ " + pmin + " m (" + (t.trafego ? "com" : "sem") + " tráfego)"], fE, "min"); }
+        var jardim = t.ajardinado === true && NG.norma === "15358", pCand = [];
+        if (t.trafego) pCand.push(ent24("profundidade_com_trafego_m"));
+        if (jardim) pCand.push(ent24("profundidade_ajardinada_m"));
+        if (!pCand.length) pCand.push(ent24("profundidade_sem_trafego_m"));
+        var pmin = pCand.some(function (x) { return x == null; }) ? null : Math.max.apply(null, pCand), am = ent24("afastamento_utilidades_m");   /* tráfego + jardim: vale o mais exigente */
+        if (pmin != null) { var pf = num(t.profundidade_m, null); verif(t.id, "profundidade da rede enterrada ≥ mínima (7.2.4)", pf, pmin, "m", pf == null ? null : pf >= pmin - TOL, [pf == null ? "profundidade não informada" : fx(pf) + " m ≥ " + pmin + " m (" + (t.trafego && jardim ? "tráfego + jardim: vale o mais exigente" : (t.trafego ? "com tráfego" : (jardim ? "jardim/escavação" : "sem tráfego"))) + ")"], fE, "min"); }
         if (am != null) { var af = num(t.afastamentoUtilidades_m, null); verif(t.id, "afastamento enterrado de outras utilidades ≥ mínimo (7.2.4)", af, am, "m", af == null ? null : af >= am - TOL, [af == null ? "afastamento não informado" : fx(af) + " m ≥ " + am + " m"], fE, "min"); }
       });
       /* proibições (7.2.1) */
@@ -1104,38 +1160,58 @@
         if (o.t.atravessa == null) return;
         var ruins = arr(o.t.atravessa).filter(function (x) { return proib.indexOf(x) >= 0; });
         verif(o.t.id, "trecho fora de local proibido (7.2.1)", ruins.length, 0, "", !ruins.length, [ruins.length ? "atravessa: " + ruins.join(", ") : "nenhum local proibido"], fonteDe(K.g15 + "proibicoes", "7.2.1"));
-        if (ruins.length) aviso("erro", "trecho " + o.t.id + " passa por " + ruins.join(", ") + " (proibido, NBR 15526 7.2.1)", [o.t.id], { texto: "desviar o trecho " + o.t.id + " para fora de " + ruins.join(", ") + " (shaft ventilado ou trecho aparente)" });
+        if (ruins.length) aviso("erro", "trecho " + o.t.id + " passa por " + ruins.join(", ") + " (proibido, " + NGL + " 7.2.1)", [o.t.id], { texto: "desviar o trecho " + o.t.id + " para fora de " + ruins.join(", ") + " (shaft ventilado ou trecho aparente)" });
       });
       /* válvula de bloqueio por aparelho (7.4) */
-      var cDisp = ctx.consulta(K.g15 + "valvulas", { parametro: "dispensa_valvula_aparelho_ate_m" }, "valor", "válvulas 7.4");
+      var cDisp = NG.norma === "15526" ? ctx.consulta(K.g15 + "valvulas", { parametro: "dispensa_valvula_aparelho_ate_m" }, "valor", "válvulas 7.4") : { ok: false };
       cons.forEach(function (c) {
         if (c.alimenta === "regulador") return;
         var ok = null, ps = [];
         if (c.valvulaBloqueio === true) { ok = true; ps.push("válvula de bloqueio no aparelho"); }
+        else if (c.valvulaBloqueio === false && NG.norma === "15358") { ok = false; ps.push("sem válvula de bloqueio no ponto de consumo: a NBR 15358 (7.4) exige uma por ponto, sem dispensa por distância"); }
         else if (c.valvulaBloqueio === false && cDisp.ok) { var d = num(c.distanciaValvulaUnidade_m, null); ok = d != null && d <= cDisp.valor; ps.push(d == null ? "sem válvula no aparelho e distância até a válvula da unidade não informada" : "sem válvula no aparelho; " + fx(d) + " m até a válvula da unidade (dispensa até " + cDisp.valor + " m)"); if (d == null) ok = null; }
         else ps.push("válvula de bloqueio do aparelho não informada (consumidor.valvulaBloqueio)");
         verif(c.id, "válvula de bloqueio do aparelho (7.4)", null, null, "", ok, ps, fonteDe(K.g15 + "valvulas", "7.4"));
-        if (ok === false) aviso("erro", "aparelho " + c.id + " sem válvula de bloqueio própria a mais de " + cDisp.valor + " m da válvula da unidade (7.4)", [c.id], { texto: "instalar válvula de bloqueio junto ao aparelho " + c.id });
+        if (ok === false) aviso("erro", NG.norma === "15358" ? "ponto de consumo " + c.id + " sem válvula de bloqueio (NBR 15358 7.4: uma em cada ponto)" : "aparelho " + c.id + " sem válvula de bloqueio própria a mais de " + cDisp.valor + " m da válvula da unidade (7.4)", [c.id], { texto: "instalar válvula de bloqueio junto ao aparelho " + c.id });
       });
       /* dispositivos de segurança do regulador (Tabelas 2 e 3) */
       var rg = Gx.regulador;
       if (rg) {
         var pe = num(rg.pe_kPa, null), psd = num(rg.ps_kPa, null), seg = gOut.seguranca = { dispositivos: null, acionamento_kPa: null, passos: [] };
-        var t2 = (ctx.linhas(K.g15 + "seguranca_entrada", null, "Tabela 2") || []).filter(function (l) { return pe != null && (l.pe_acima_kpa == null || pe > l.pe_acima_kpa) && (l.pe_ate_kpa == null || pe <= l.pe_ate_kpa); })[0];
-        var t3 = (ctx.linhas(K.g15 + "seguranca_acionamento", null, "Tabela 3") || []).filter(function (l) { return psd != null && (l.ps_acima_kpa == null || psd > l.ps_acima_kpa) && (l.ps_ate_kpa == null || psd <= l.ps_ate_kpa); })[0];
-        if (t2) { seg.dispositivos = t2.dispositivos; seg.passos.push("PE " + fx(pe) + " kPa → " + t2.dispositivos + " dispositivo(s) de segurança (Tabela 2)"); }
+        var t2 = (ctx.linhas(K.g15 + "seguranca_entrada", null, NG.it.seg) || []).filter(function (l) { return pe != null && (l.pe_acima_kpa == null || pe > l.pe_acima_kpa) && (l.pe_ate_kpa == null || pe <= l.pe_ate_kpa); })[0];
+        var t3 = NG.norma !== "15526" ? null : (ctx.linhas(K.g15 + "seguranca_acionamento", null, "Tabela 3") || []).filter(function (l) { return psd != null && (l.ps_acima_kpa == null || psd > l.ps_acima_kpa) && (l.ps_ate_kpa == null || psd <= l.ps_ate_kpa); })[0];
+        if (t2) { seg.dispositivos = t2.dispositivos; seg.passos.push("PE " + fx(pe) + " kPa → " + t2.dispositivos + " dispositivo(s) de segurança (" + NG.it.seg + ")"); }
         if (t3) { seg.acionamento_kPa = t3.teto_kpa != null ? Math.min(psd * t3.multiplicador, t3.teto_kpa) : psd * t3.multiplicador; seg.passos.push("PS " + fx(psd) + " kPa × " + t3.multiplicador + (t3.teto_kpa != null ? " (até " + t3.teto_kpa + ")" : "") + " = " + fx(seg.acionamento_kPa) + " kPa de acionamento (Tabela 3)"); }
-        if (t2 && rg.dispositivos != null) { var okS = num(rg.dispositivos, 0) >= t2.dispositivos; verif("regulador", "dispositivos de segurança do regulador ≥ exigidos (Tabela 2)", num(rg.dispositivos, 0), t2.dispositivos, "", okS, seg.passos, fonteDe(K.g15 + "seguranca_entrada", "Tabela 2"), "min");
-          if (!okS) aviso("erro", "regulador com " + rg.dispositivos + " dispositivo(s) de segurança; a Tabela 2 exige " + t2.dispositivos, ["regulador"], { texto: "especificar regulador com bloqueio/alívio por sobrepressão conforme a Tabela 2" }); }
+        if (t2 && rg.dispositivos != null) { var okS = num(rg.dispositivos, 0) >= t2.dispositivos; verif("regulador", "dispositivos de segurança do regulador ≥ exigidos (" + NG.it.seg + ")", num(rg.dispositivos, 0), t2.dispositivos, "", okS, seg.passos, fonteDe(K.g15 + "seguranca_entrada", NG.it.seg), "min");
+          if (!okS) aviso("erro", "regulador com " + rg.dispositivos + " dispositivo(s) de segurança; a " + NG.it.seg + " exige " + t2.dispositivos, ["regulador"], { texto: "especificar regulador com bloqueio/alívio por sobrepressão conforme a " + NG.it.seg }); }
       }
       /* ensaio de estanqueidade (8.1) — vai ao memorial e ao manual */
-      var ptrab = num(Gx.pressaoTrabalhoMax_kPa, pOrig);
-      (ctx.linhas(K.g15 + "estanqueidade", null, "ensaio 8.1") || []).forEach(function (l) {
+      /* 8.2.1 da 15358: a base é a pressão de trabalho máxima ADMITIDA. Informada → vale ela. Não informada → 6.1: PO + 50 % (PP sem o ajuste do dispositivo de segurança conhecido), com premissa e aviso. */
+      var ptrab = num(Gx.pressaoTrabalhoMax_kPa, null);
+      if (ptrab == null) {
+        ptrab = pOrig;
+        if (NG.norma === "15358" && pOrig != null) {
+          var cAc = ctx.consulta(K.g15 + "limites", { parametro: "pressao_projeto_acrescimo_frac" }, "valor", "6.1 PP + 50 %");
+          if (cAc.ok) { var fAc = num(cAc.valor, null); ptrab = pOrig * (1 + fAc); premissa("pressão de trabalho máxima admitida (base do ensaio)", "NBR 15358 6.1: ajuste do dispositivo de segurança não informado → PO + " + fx(fAc * 100) + " % = " + fx(ptrab) + " kPa (informe gas.pressaoTrabalhoMax_kPa)", "padrao_motor"); aviso("aviso", "ensaio de estanqueidade calculado sobre " + fx(ptrab) + " kPa (PO + 50 %, NBR 15358 6.1): a pressão de trabalho máxima admitida não foi informada", [], { texto: "informar gas.pressaoTrabalhoMax_kPa (ajuste do dispositivo de segurança)" }); }
+        }
+      }
+      (ctx.linhas(K.g15 + "estanqueidade", null, "ensaio " + NG.it.ensaio) || []).forEach(function (l) {
         var p = l.etapa === 1 ? Math.max(l.fator_pressao_trabalho * ptrab, num(l.pressao_min_kpa, 0)) : pOrig;
         gOut.estanqueidade.push({ etapa: l.etapa, pressao_kPa: p, tempo_min: l.tempo_min, estabilizacao_min: l.estabilizacao_min, base: l.base,
                                   texto: l.etapa + "ª etapa: " + fx(p) + " kPa por " + l.tempo_min + " min (+ " + l.estabilizacao_min + " min de estabilização) — " + l.base });
       });
-      if (avisoConf.length) aviso("aviso", "a fórmula da NBR 15526 deu perda menor que a de Darcy além da tolerância do RT nos trechos " + avisoConf.join(", ") + ": adotada a de Darcy (lado seguro)", avisoConf, { texto: "conferir o diâmetro interno e as conexões desses trechos; manter a perda de Darcy" });
+      /* NBR 13103:2024 do(s) ambiente(s) informado(s) pelo RT (cocção, multiuso, aquecedor de ambiente, área técnica) — vale para as duas normas de rede */
+      gOut.ambientes13103 = [];
+      arr(Gx.ambientes).forEach(function (am, ia) { var HG = dep("HidGas", "./hidgas.js"); if (!HG || !HG.verificarAmbiente) return; var it13 = HG.verificarAmbiente(am); gOut.ambientes13103.push({ id: am && am.id != null ? am.id : "amb" + (ia + 1), uso: am && am.uso, itens: it13 }); it13.forEach(function (x) { if (x.situacao === "erro") aviso("erro", "NBR 13103:2024 " + x.item + " — " + x.requisito + ": exigido " + x.exigido + ", informado " + x.informado, [], { texto: "corrigir o ambiente ou a ventilação" }); }); });
+      if (NG.norma === "15358") {
+        arr(ctx.linhas(K.g15 + "estanqueidade_procedimento", null, "procedimento do ensaio 8.2")).forEach(function (l) { gOut.procedimento.push({ ordem: l.ordem, texto: l.texto, item: l.item }); });
+        arr(ctx.linhas(K.g15 + "laudo", null, "laudo do ensaio 8.2")).forEach(function (l) { gOut.laudo.push({ ordem: l.ordem, campo: l.campo, item: l.item }); });
+        var cPg = ctx.consulta(K.g15 + "limites", { parametro: "purga_inerte_volume_acima_L" }, "valor", "purga 8.3/8.4"), vTot = 0, vMaxTr = 0;
+        out.trechos.forEach(function (x) { if (x.di_mm != null && x.comprimento_m != null) { var vl = Math.PI * Math.pow(x.di_mm / 1000, 2) / 4 * x.comprimento_m * 1000; /* hid:ok área do círculo (π·D²/4) e m³→L */ vTot += vl; if (vl > vMaxTr) vMaxTr = vl; } });
+        if (cPg.ok) { var lPg = num(cPg.valor, null); gOut.purga = { volume_total_L: vTot, maior_trecho_L: vMaxTr, limite_L: lPg, inerte: vTot > lPg, item: vTot > lPg ? "8.3" : "8.4" };
+          }
+      }
+      if (avisoConf.length) aviso("aviso", "a fórmula da " + NGL + " deu perda menor que a de Darcy além da tolerância do RT nos trechos " + avisoConf.join(", ") + ": adotada a de Darcy (lado seguro)", avisoConf, { texto: "conferir o diâmetro interno e as conexões desses trechos; manter a perda de Darcy" });
     }
 
     /* ------------------------------------------------------------ fechamento */
@@ -1158,7 +1234,7 @@
                  /* física exposta para teste (verificação IAPWS) e para outros motores */
                  psat: psat, tsat: tsat, pB23: pB23, regiao1: regiao1, regiao2: regiao2, regiao: regiao, if97: if97,
                  viscosidadeAgua: viscosidadeAgua, ar: ar, isotermico: isotermico, K0: K0,
-                 perda15526: perda15526, simult15526: simult15526 };
+                 perda15526: perda15526, simult15526: simult15526, normaGas: normaGas };
   global.HidInd = HidInd;
   if (typeof module !== "undefined" && module.exports) module.exports = HidInd;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -178,7 +178,8 @@
     });
   }
   /* T2 (20/10/2026): rufos, calhas e descidas pela NBR 10844 com a cidade do ENDEREÇO DA OBRA — um lote só (ids fixos tel-calha-/tel-rufo-:
-     rodar de novo refaz no lugar). Cidade fora da Tabela 5: o motor adota o MAIOR valor da tabela e avisa. */
+     rodar de novo refaz no lugar). Cidade na Tabela 5: vale o valor da norma; fora dela, a equação IDF local (se houver); senão o posto
+     escolhido E confirmado pelo projetista; senão fica pendente (nunca o maior valor da tabela adotado em silêncio). */
   function obraECliente() {
     var o = null, c = null;
     try {

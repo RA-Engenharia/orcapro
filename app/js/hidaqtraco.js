@@ -16,7 +16,7 @@
  *     da parede até a entrada de água fria.
  *  2. SAÍDA (R-AQ2): da saída de água quente o tubo desce (ou sobe, no boiler
  *     com as ligações no topo), passa pelo REGISTRO DE GAVETA da saída (H6:
- *     NBR 13103:2020 8.3.4, recomendação — registro de bloqueio na entrada de
+ *     NBR 13103:2024 8.3.4, recomendação — registro de bloqueio na entrada de
  *     AF e na saída de AQ do aquecedor; à vista, fora do corpo), entra na
  *     parede e sobe embutido até a cota da DISTRIBUIÇÃO, sob a laje (no
  *     entreforro), ABAIXO do barrilete de água fria com o afastamento.
@@ -42,7 +42,7 @@
  *     Decisão CONSERVADORA declarada: o shaft existente primeiro; nunca furar
  *     laje no meio do cômodo. Isolada; REGISTRO DE GAVETA na derivação de cada
  *     pavimento (no entreforro, com acesso).
- *  8. APARELHO A GÁS (H6): a conferência da NBR 13103:2020 (js/hidgas.js) —
+ *  8. APARELHO A GÁS (H6): a conferência da NBR 13103:2024 (js/hidgas.js) —
  *     local, potência, volume e ventilação, exaustão, posição, registros e os
  *     pontos de gás e de força — vira pendência/aviso com o Corrigir.
  *  9. AQUECEDOR ELÉTRICO (H6, passagem e boiler): o ponto de força exclusivo
@@ -326,7 +326,7 @@
       var rgQ = { op: "acessorio", id: novoId(hid, "rg"), famId: "ra-registro-gaveta", tipoId: tipoRgAQ, trecho: tQ.id, novoId: tQ.id + "b", x: cQ.x, y: cQ.y, z: cQ.z, comprimento: Lr, aq: String(fA.id), aqParte: "saida" };
       if (gQ) rgQ.giro = gQ;
       ops.push(rgQ);
-      out.decisoes.push({ id: "aq.aquecedor", texto: "Aquecedor " + fA.id + ": água fria pela espera do barrilete a " + f2(yEsp) + " m, descendo embutida ao lado dele, registro de gaveta a " + f2(yRg) + " m (fora do corpo, à mão); saída de água quente " + (cima ? "pelo topo" : "por baixo") + " com o registro de gaveta " + (modoRg === 1 ? "à vista a " + f2(rgQ.y) + " m" : "no entreforro, logo acima do aquecedor (sem vão para ele sob o corpo)") + " (NBR 13103:2020 8.3.4, recomendação: registro na entrada de AF e na saída de AQ — texto conferido; a vigente é a 2024 = 2020 + Emenda 1, não lida — conferir) e subindo embutida até a distribuição a " + f2(yD) + " m (entreforro, abaixo do barrilete de água fria com o afastamento de " + f2(afast) + " m)." });
+      out.decisoes.push({ id: "aq.aquecedor", texto: "Aquecedor " + fA.id + ": água fria pela espera do barrilete a " + f2(yEsp) + " m, descendo embutida ao lado dele, registro de gaveta a " + f2(yRg) + " m (fora do corpo, à mão); saída de água quente " + (cima ? "pelo topo" : "por baixo") + " com o registro de gaveta " + (modoRg === 1 ? "à vista a " + f2(rgQ.y) + " m" : "no entreforro, logo acima do aquecedor (sem vão para ele sob o corpo)") + " (NBR 13103:2024 8.3.4, recomendação: registro na entrada de AF e na saída de AQ — texto conferido; 6ª ed. = 2020 + Emenda 1, lida e conferida em 11/12/2026) e subindo embutida até a distribuição a " + f2(yD) + " m (entreforro, abaixo do barrilete de água fria com o afastamento de " + f2(afast) + " m)." });
       return { ops: ops, raiz: raiz, yD: yD, dL: dL, nA: nA, wA: wA, s3: s3, s4: s4, eAQ: { x: s3.p1.x, z: s3.p1.z }, yQ: s3.p1.y };
     }
 
@@ -677,7 +677,7 @@
         if (Rg) {
           out.gas = Rg;
           Rg.achados.forEach(function (a) {
-            var item = { chave: a.chave, texto: (a.gravidade === "erro" ? "PROIBIDO — " : "") + a.texto, elementos: a.elementos, gravidade: a.gravidade, regra: a.regra, norma: "NBR 13103:2020 " + a.item + " (texto conferido; a vigente é a 2024 = 2020 + Emenda 1, não lida — conferir)" };
+            var item = { chave: a.chave, texto: (a.gravidade === "erro" ? "PROIBIDO — " : "") + a.texto, elementos: a.elementos, gravidade: a.gravidade, regra: a.regra, norma: "NBR 13103:2024 " + a.item + " (texto conferido; 6ª ed. = 2020 + Emenda 1, lida e conferida em 11/12/2026)" };
             if (a.corrigir) item.acao = { tipo: "ops", ops: a.corrigir.ops, texto: a.corrigir.texto };
             (a.gravidade === "aviso" ? out.avisos : out.pendencias).push(item);
           });

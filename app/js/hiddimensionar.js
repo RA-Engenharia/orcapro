@@ -172,6 +172,9 @@
     if (INDM && entrada.industrial) { var ri = INDM.calcular(copia(entrada.industrial), ctx); res.sistemas.industrial = ri; juntar(ri); }
     /* F3 gás (27/10/2026): a rede de GLP (js/hidgasrede.js) é o MESMO motor (NBR 15526 no HidInd), guardada em sistemas.gas — o memorial tem seção própria e a prancha, planta própria */
     if (INDM && entrada.gas) { var rgs = INDM.calcular(copia(entrada.gas), ctx); res.sistemas.gas = rgs; juntar(rgs); }
+    /* V9 chuva e reúso (js/hidchuva.js, NBR 15527:2019; reúso = só encaminhamento da NBR 16783): mesmo padrão do tratamento — contexto comum, status entra no ok */
+    var CHV = dep("HidChuva", "./hidchuva.js");
+    if (CHV && entrada.chuva) { var rch = CHV.calcular(copia(entrada.chuva), ctx); res.sistemas.chuva = rch; juntar(rch); }
     /* 3b) reservatórios do modelo × reservação (revisão da junção J3) */
     if (res.programa) {
       var CA = AF.CONECTOR_ALIMENTACAO || {}, reservs = [];
@@ -347,7 +350,7 @@
     /* ⚠ revisão F7 C1/A3 (decisão do gerente 17/10): ok só se NADA está pendente nem reprovado —
        inclusive o status de cada sistema e do programa (pendência de trecho/ponto que não virou
        verificação também derruba o ok). */
-    var stSis = [af.status, es.status, res.recalque ? res.recalque.status : "ok", res.programa ? res.programa.status : "ok"].concat(SIS2.map(function (s) { return s ? s.status : "ok"; })).concat(res.sistemas.incendio ? [res.sistemas.incendio.status] : []).concat(res.sistemas.tratamento ? [res.sistemas.tratamento.status] : []).concat(res.sistemas.industrial ? [res.sistemas.industrial.status] : []).concat(res.sistemas.gas ? [res.sistemas.gas.status] : []);
+    var stSis = [af.status, es.status, res.recalque ? res.recalque.status : "ok", res.programa ? res.programa.status : "ok"].concat(SIS2.map(function (s) { return s ? s.status : "ok"; })).concat(res.sistemas.incendio ? [res.sistemas.incendio.status] : []).concat(res.sistemas.tratamento ? [res.sistemas.tratamento.status] : []).concat(res.sistemas.industrial ? [res.sistemas.industrial.status] : []).concat(res.sistemas.gas ? [res.sistemas.gas.status] : []).concat(res.sistemas.chuva ? [res.sistemas.chuva.status] : []);
     var sisRuim = stSis.filter(function (x) { return x === "pendente" || x === "reprovado"; }).length;
     res.ok = !reprov && !erros && !res.pendencias.length && !pend && !sisRuim;
     res.resumo = { sistemasNaoOk: sisRuim, trechosAF: arr(af.trechos).length, trechosES: arr(es.trechos).length, alterados: res.ops.length, reprovadas: reprov, pendentes: pend + res.pendencias.length, erros: erros,

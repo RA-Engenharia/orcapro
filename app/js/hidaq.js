@@ -239,6 +239,7 @@
       premissa("método da rede de água quente", "o mesmo da água fria (pesos Q = C·√ΣP, DN pela velocidade, pressões da NBR 5626:2020, que trata água fria e quente)");
       if (rd.status !== "vazio") {
         recirculacao(cfg, ctx, out, verif, premissa);
+        retornoRecirculacao(cfg, ctx, out, verif, premissa, T);
         dilatacaoEPressao(cfg, ctx, out, verif, T, premissa);
         isolamento(ctx, out);
       }
@@ -426,6 +427,7 @@
       return { famInst: p.famInst, aparelho: p.aparelho, comprimento_m: L, volume_L: semDi ? null : V };
     });
   }
+  var FC_INSTAL_ALERTA = 1.5;   // hid:ok alerta de projeto (revisão V8, P2), não é valor de norma
   function recirculacao(cfg, ctx, out, verif, premissa) {
     var cs = caminhos(out); if (!cs.length) return;
     cs.sort(function (a, b) { return b.comprimento_m - a.comprimento_m; });
@@ -440,7 +442,8 @@
     var passos = ["maior comprimento aquecedor → ponto: " + f2(pior.comprimento_m) + " m (" + pior.famInst + ")" + (pior.volume_L != null ? "; água parada no tubo até lá: " + f2(pior.volume_L) + " L" : "")];
     if (lim == null) {
       ctx.pendencia("aq.recirculacao.distancia_maxima", (c.motivo || "sem fonte") + " — informe entrada.aguaQuente.distanciaMaxSemRetorno_m COM a fonte (entrada.aguaQuente.fonteDistancia)", "água quente — retorno");
-      verif(pior.famInst, "comprimento sem retorno (recirculação)", pior.comprimento_m, null, "m", null, passos.concat(["pendente: limite de comprimento sem retorno sem fonte"]), null);
+      var r20 = ctx.consulta("aq2020.recirculacao", { parametro: "tempo_de_chegada" }, "item", "água quente — retorno");
+      verif(pior.famInst, "comprimento sem retorno (recirculação)", pior.comprimento_m, null, "m", null, passos.concat(["pendente: a NBR 5626:2020 " + (r20.ok ? r20.valor : "6.5.12.10") + " manda minimizar o tempo de chegada da água quente mas não fixa comprimento nem tempo máximo sem retorno"]), r20.ok ? r20.fonte : null);
       return;
     }
     var ok = pior.comprimento_m <= lim;
@@ -451,6 +454,285 @@
       aviso(out.avisos, "erro", "ponto " + pior.famInst + " a " + f2(pior.comprimento_m) + " m do aquecedor (limite " + f2(lim) + " m): precisa de retorno (recirculação)", [pior.famInst],
             { texto: "prever rede de retorno com bomba de recirculação, ou aproximar o aquecedor dos pontos" + (car && car.dados && /recircula/.test(String(car.dados.restricao || "")) ? " — a ficha do PPR do catálogo restringe o uso em recirculação: usar CPVC/cobre no retorno" : "") });
     }
+  }
+
+  /* ------------------------------------------------ aquecimento solar — NBR 15569:2020 (cópia de consulta; dados em nbr15569-2020.json)
+   * Dimensionamento pelo ANEXO B (informativo), metodologia 2, fração solar de 70 %:
+   *   Eq.1 Vconsumo = Σ(Qpu·Tu·frequência·usuários);  Eq.2 Varm = Vcons·(Tcons − Tamb)/(Tarm − Tamb), Varm ≥ 75 % Vcons;
+   *   Eq.3 Eútil = Varm·ρ·Cp·(Tarm − Tamb)/3600·30;  Eq.5 Eperdas = 0,15·Eútil;
+   *   Eq.6 FCinstal = 1/(1 − [1,2e-4·(β − βótimo)² + 3,5e-5·γ²]), 15° < β < 90°, βótimo = |lat| + 10°;
+   *   Eq.4 A = (Eútil + Eperdas)·FCinstal·4,89/(PMEE·IG).  PMEE é do coletor (etiqueta ENCE): entrada; sem ela, pendente.
+   * Os requisitos de projeto (respiro, sifão, válvulas, termossifão…) viram verificação quando o projetista declara o valor
+   * (entrada.aguaQuente.solar.projeto) e pendência quando o sistema pede e o valor falta. Circuito secundário: 5626:2020. */
+  function solar15569(cfg, ctx, out, verif, premissa, T) {
+    var so = cfg.solar || {}, pj = so.projeto || {}, S = { status: "pendente", passos: [], documentacao: [], edicao: "ABNT NBR 15569:2020 (exemplar consultado de 04/2020; não confirmado contra a Emenda 1 de 06/2021)" };
+    out.solar = S;
+    var em = NR().consulta("aq.solar.nbr15569.emenda1", null, "valor");
+    ctx.pendencia("aq.solar.nbr15569.emenda1", em.motivo || "conferir contra a Emenda 1 (06/2021)", "água quente — solar");
+    premissa0(out, "aquecimento solar", S.edicao + " — Anexo B (informativo), metodologia 2, fração solar de 70 %; circuito secundário pela NBR 5626:2020");
+    function d15(prm) { var c = ctx.consulta("aq15569.dimensionamento", { parametro: prm }, "valor", "água quente — solar (NBR 15569, Anexo B)"); return c.ok ? { v: num(c.valor, null), item: c.linha.item, fonte: c.fonte } : null; }
+    function r15(prm) { var c = ctx.consulta("aq15569.requisitos", { parametro: prm }, "valor", "água quente — solar (requisitos)"); return c.ok ? { v: num(c.valor, null), item: c.linha.item, fonte: c.fonte } : null; }
+    function vS(nome, valor, limite, un, ok, passo, f, etaInv) { return verif("solar", nome, valor, limite, un, ok, [passo], f, null, etaInv); }
+    var fr = d15("fracao_solar"), vmin = d15("volume_armazenamento_min_fracao"), tc0 = d15("temperatura_consumo_ducha_lavabo"), dias = d15("dias_por_mes"), rho = d15("massa_especifica_agua"), cp = d15("calor_especifico_agua"),
+        pf = d15("perdas_fracao_eutil"), k4 = d15("energia_padrao_pmee"), ci = d15("fc_coef_inclinacao"), co = d15("fc_coef_orientacao"), ba = d15("beta_acrescimo_latitude"), b0 = d15("beta_min_validade"), b1 = d15("beta_max_validade");
+    if (!(fr && vmin && tc0 && dias && rho && cp && pf && k4 && ci && co && ba && b0 && b1)) { S.passos.push("pendente: tabela aq15569.dimensionamento (Anexo B) não carregada"); return; }
+    var falta = [];
+    function exigir(campo, v, txt, chave) { if (v != null) return v; ctx.pendencia(chave || ("entrada.aguaQuente.solar." + campo), txt + " não informado (NBR 15569:2020, Anexo B)", "água quente — solar"); falta.push(campo); return null; }
+    /* Eq.1 — consumo */
+    var Vc = num(so.Vconsumo_L, null), tab1 = [];
+    if (Vc != null) S.passos.push("Vconsumo = " + f2(Vc) + " L (informado pelo projetista)");
+    else if (arr(so.pontos).length) {
+      Vc = 0;
+      arr(so.pontos).forEach(function (pt) {
+        var tu = num(pt.tempo_min, null), q = num(pt.vazao_l_min, null), fq = num(pt.frequencia, null), us = num(pt.usuarios, null);
+        if (tu == null && pt.aparelho) { var cc = ctx.consulta("aq15569.consumo", { aparelho: pt.aparelho }, "ciclo_diario", "água quente — solar (Tabela C.1)"); if (cc.ok) tu = num(cc.valor, null); }
+        if (q == null) { ctx.pendencia("aq.solar.consumo_por_ponto", "vazão do ponto " + pt.aparelho + " não informada: a Tabela C.1 só dá faixa (mínimo e máximo)", "água quente — solar"); falta.push("vazão " + pt.aparelho); return; }
+        if (tu == null || fq == null || us == null) { ctx.pendencia("entrada.aguaQuente.solar.pontos", "tempo de uso, frequência ou nº de usuários do ponto " + pt.aparelho + " não informado", "água quente — solar"); falta.push("pontos"); return; }
+        var vp = q * tu * fq * us; Vc += vp; tab1.push(pt.aparelho + " = " + q + " L/min × " + tu + " min × " + fq + " × " + us + " usuários = " + f2(vp) + " L");
+      });
+      if (!falta.length) S.passos.push("Eq.1 Vconsumo = Σ(Qpu·Tu·frequência·usuários): " + tab1.join("; ") + " → " + f2(Vc) + " L");
+      else Vc = null;
+    } else { exigir("pontos", null, "consumo de água quente (entrada.aguaQuente.solar.pontos ou Vconsumo_L)"); }
+    /* clima */
+    var ig = num(so.IG_kwh_m2_dia, null), tam = num(so.Tambiente_C, null), clima = null;
+    if (so.estacao && ig == null) {
+      var ce = ctx.consulta("aq15569.irradiacao", { uf: so.uf, estacao: so.estacao }, "ig_kwh_m2_dia", "água quente — solar (Tabela D.1)");
+      if (ce.ok) { ig = num(ce.valor, null); tam = num(ce.linha.t_ambiente_C, null); clima = so.uf + " " + so.estacao; }
+      else falta.push("estação " + so.estacao);
+    } else if (ig != null && tam != null) { clima = "informados pelo projetista" + (so.fonteClima ? " (" + so.fonteClima + ")" : ""); if (!so.fonteClima) { ctx.pendencia("entrada.aguaQuente.solar.fonteClima", "fonte da irradiação e da temperatura ambiente informadas", "água quente — solar"); falta.push("fonteClima"); } }
+    else exigir("estacao", null, "estação da Tabela D.1 (uf e estacao) ou IG_kwh_m2_dia e Tambiente_C com a fonte");
+    var tcons = num(so.Tconsumo_C, null); if (tcons == null) { tcons = tc0.v; premissa("temperatura de consumo (solar)", tcons + " °C — recomendada para ducha e lavabo (NBR 15569:2020 " + tc0.item + ")"); }
+    var tarm = exigir("Tarmazenamento_C", num(so.Tarmazenamento_C, null), "temperatura de armazenamento");
+    var lat = exigir("latitude_graus", num(so.latitude_graus, null), "latitude do local"), beta = exigir("beta_graus", num(so.beta_graus, null), "inclinação dos coletores"), gama = exigir("gamma_graus", num(so.gamma_graus, null), "orientação dos coletores em relação ao norte");
+    var pmee = num(so.PMEE_kWh_mes_m2, null);
+    if (pmee == null) { ctx.pendencia("aq.solar.pmee", (NR().consulta("aq.solar.pmee", null, "valor").motivo || "PMEE do coletor não informada"), "água quente — solar"); falta.push("PMEE"); }
+    else premissa("PMEE do coletor", f2(pmee) + " kWh/(mês·m²) — etiqueta ENCE informada" + (so.fontePMEE ? " (" + so.fontePMEE + ")" : ""), "entrada");
+    if (clima) S.passos.push("clima: " + clima + " — IG = " + f2(ig) + " kWh/(m²·dia), Tambiente = " + f2(tam) + " °C (Tabela D.1)");
+    if (Vc == null || falta.length || ig == null || tam == null) { S.passos.push("pendente: " + (falta.join(", ") || "dados do clima")); return; }
+    if (!(tarm > tam)) { S.status = "reprovado"; S.passos.push("temperatura de armazenamento " + tarm + " °C não é maior que a ambiente " + tam + " °C"); verif("solar", "temperatura de armazenamento", tarm, tam, "°C", false, [S.passos[S.passos.length - 1]], null, null, true); return; }
+    S.Vconsumo_L = Vc; S.IG = ig; S.Tambiente_C = tam; S.PMEE = pmee;
+    /* Eq.2, Eq.3, Eq.5 */
+    if (tarm < tcons) aviso(out.avisos, "aviso", "temperatura de armazenamento de " + tarm + " °C abaixo da de consumo de " + tcons + " °C: recomenda-se Tarmazenamento ≥ Tconsumo (NBR 15569:2020, B.3.2)", [], { texto: "elevar a temperatura de armazenamento" });
+    S.Varmazenamento_L = Vc * (tcons - tam) / (tarm - tam);
+    S.passos.push("Eq.2 Varm = Vcons·(Tcons − Tamb)/(Tarm − Tamb) = " + f2(Vc) + " × (" + tcons + " − " + f2(tam) + ")/(" + tarm + " − " + f2(tam) + ") = " + f2(S.Varmazenamento_L) + " L");
+    var vadot = num((cfg.aquecimento || {}).volumeAdotado_L, null);
+    /* a Eútil usa o Varm da Eq.2, como na norma (o exemplo B.3.6 adota 300 L comerciais mas calcula com 295,5 L); o volume comercial adotado aparece à parte */
+    var vref = S.Varmazenamento_L, vcom = vadot != null ? vadot : S.Varmazenamento_L;
+    S.VarmazenamentoUsado_L = vcom;
+    if (vadot != null) S.passos.push("volume comercial adotado " + f2(vadot) + " L (à parte: a Eútil usa o Varm da Eq.2, como na norma)");
+    /* B.3.2: "recomenda-se" Varm ≥ 75 % do Vconsumo — recomendação: aviso (o próprio exemplo B.3.6 fica em 72 %) */
+    S.fracaoArmazenamento = vcom / Vc;
+    if (vcom < vmin.v * Vc) aviso(out.avisos, "aviso", "volume de armazenamento solar de " + f2(vcom) + " L = " + f2(vcom / Vc * 100) + " % do consumo (recomendado no mínimo " + (vmin.v * 100) + " %, NBR 15569:2020 " + vmin.item + ")", [], { texto: "adotar volume comercial maior (entrada.aguaQuente.aquecimento.volumeAdotado_L)" });
+    S.Eutil_kWh_mes = vref * rho.v * cp.v * (tarm - tam) / S_POR_H * dias.v;
+    S.passos.push("Eq.3 Eútil = Varm·ρ·Cp·(Tarm − Tamb)/3600 × " + dias.v + " dias = " + f2(vref) + " × " + rho.v + " × " + cp.v + " × " + f2(tarm - tam) + " / 3600 × " + dias.v + " = " + f2(S.Eutil_kWh_mes) + " kWh/mês");
+    S.Eperdas_kWh_mes = pf.v * S.Eutil_kWh_mes;
+    S.passos.push("Eq.5 Eperdas = " + pf.v + " × Eútil = " + f2(S.Eperdas_kWh_mes) + " kWh/mês (o exemplo B.3.6 do texto escreve 48,8 mas usa 44,8 = 0,15 × 298,5: errata registrada no dado)");
+    /* Eq.6 */
+    var bo = Math.abs(lat) + ba.v;
+    S.betaOtimo = bo;
+    if (!(beta > b0.v && beta < b1.v)) { S.passos.push("pendente: a Eq.6 só vale para " + b0.v + "° < β < " + b1.v + "° (β = " + beta + "°)"); verif("solar", "inclinação dos coletores no domínio da Eq.6", beta, b0.v, "°", null, [S.passos[S.passos.length - 1]], ci.fonte); return; }
+    var denFC = 1 - (ci.v * Math.pow(beta - bo, 2) + co.v * Math.pow(gama, 2));
+    if (!(denFC > 0)) {   /* a norma só limita β; com γ e β afastados o denominador zera ou inverte: área negativa nunca sai como "ok" */
+      S.passos.push("pendente: a Eq.6 dá denominador " + f3(denFC) + " ≤ 0 para β = " + beta + "° e γ = " + gama + "° (fora do alcance da expressão empírica): corrigir a orientação ou a inclinação dos coletores");
+      ctx.pendencia("entrada.aguaQuente.solar.orientacao", "FCinstal sem solução: denominador da Eq.6 = " + f3(denFC) + " ≤ 0 com β = " + beta + "° e γ = " + gama + "° (NBR 15569:2020, B.3.5)", "água quente — solar");
+      verif("solar", "FCinstal (Eq.6) calculável", denFC, 0, "", null, [S.passos[S.passos.length - 1]], ci.fonte);
+      return;
+    }
+    S.FCinstal = 1 / denFC;
+    S.passos.push("Eq.6 FCinstal = 1/(1 − [" + ci.v + "·(" + beta + " − " + f2(bo) + ")² + " + co.v + "·" + gama + "²]) = " + f3(S.FCinstal) + " (βótimo = |" + lat + "°| + " + ba.v + "°)");
+    /* Eq.4 */
+    S.area_m2 = (S.Eutil_kWh_mes + S.Eperdas_kWh_mes) * S.FCinstal * k4.v / (pmee * ig);
+    S.passos.push("Eq.4 A = (Eútil + Eperdas)·FCinstal·" + k4.v + "/(PMEE·IG) = (" + f2(S.Eutil_kWh_mes) + " + " + f2(S.Eperdas_kWh_mes) + ") × " + f3(S.FCinstal) + " × " + k4.v + " / (" + f2(pmee) + " × " + f2(ig) + ") = " + f2(S.area_m2) + " m²");
+    S.status = out.verificacoes.some(function (v) { return v.alvo === "solar" && v.status === "reprovado"; }) ? "reprovado" : "ok";
+    /* V12 (revisão V8, P2): a guarda acima só pega denominador ≤ 0; perto de zero o FCinstal e a área disparam com status "ok" — avisa */
+    if (S.FCinstal > FC_INSTAL_ALERTA) aviso(out.avisos, "aviso", "FCinstal = " + f3(S.FCinstal) + " > " + f2(FC_INSTAL_ALERTA) + ": a orientação/inclinação dos coletores está muito fora do ótimo e a área sobe " + f2((S.FCinstal - 1) * 100) + " % (Eq.4, NBR 15569:2020) — confira β e γ", [], { texto: "reorientar os coletores (recomendações 10.3.2 e 10.3.3) ou aceitar a perda" });
+    /* orientação e inclinação (recomendações 10.3.2 e 10.3.3) */
+    var dmax = r15("orientacao_desvio_max_norte");
+    if (dmax && Math.abs(gama) > dmax.v) aviso(out.avisos, "aviso", "coletores desviados " + Math.abs(gama) + "° do norte geográfico (recomendado até " + dmax.v + "°, NBR 15569:2020 " + dmax.item + ")", [], { texto: "reorientar os coletores ou aceitar a perda (FCinstal = " + f3(S.FCinstal) + ")" });
+    /* requisitos de projeto */
+    requisitosSolar(so, pj, ctx, out, verif, r15, S);
+  }
+  function requisitosSolar(so, pj, ctx, out, verif, r15, S) {
+    function pende(chave, txt) { ctx.pendencia("entrada.aguaQuente.solar.projeto." + chave, txt + " não informado (NBR 15569:2020)", "água quente — solar (requisitos)"); }
+    function minimo(chave, param, valor, nome, un) {
+      var r = r15(param); if (!r) return;
+      if (valor == null) { pende(chave, nome); verif("solar", nome, null, r.v, un, null, ["pendente: valor não informado (" + r.item + ")"], r.fonte); return; }
+      var ok = valor >= r.v - 1e-9;   /* hid:ok tolerância numérica */
+      verif("solar", nome, valor, r.v, un, ok, [valor + " " + un + " " + (ok ? "≥" : "<") + " " + r.v + " " + un + " (" + r.item + ")"], r.fonte, null, true);
+      if (!ok) aviso(out.avisos, "erro", nome + ": " + valor + " " + un + " abaixo do mínimo de " + r.v + " " + un + " (NBR 15569:2020 " + r.item + ")", [], null);
+    }
+    if (so.alivio === "respiro") {
+      minimo("respiroAcimaNivelMaximo_m", "respiro_acima_nivel_max_caixa", num(pj.respiroAcimaNivelMaximo_m, null), "respiro acima do nível máximo da caixa d'água", "m");
+      minimo("respiroDI_mm", "respiro_di_min", num(pj.respiroDI_mm, null), "diâmetro interno do respiro", "mm");
+    } else if (so.alivio === "valvulas") {
+      var vs = r15("valvula_seguranca_reservatorio_fechado");
+      if (pj.valvulaSeguranca === undefined) { pende("valvulaSeguranca", "dispositivo de segurança de temperatura e pressão do reservatório fechado"); verif("solar", "válvula de segurança no reservatório fechado", null, null, "", null, ["pendente: declarar a válvula (6.10 e 10.4.7)"], vs ? vs.fonte : null); }
+      else { verif("solar", "válvula de segurança no reservatório fechado", pj.valvulaSeguranca === true ? 1 : 0, 1, "un", pj.valvulaSeguranca === true, [pj.valvulaSeguranca === true ? "dispositivo de segurança declarado (6.10, 10.4.7.1)" : "reservatório fechado sem dispositivo de segurança (6.10, 10.4.7.1)"], vs ? vs.fonte : null); }
+      minimo("descargaValvulaDI_mm", "descarga_valvula_seguranca_di_min", num(pj.descargaValvulaDI_mm, null), "diâmetro da descarga da válvula de segurança", "mm");
+    }
+    if (so.circulacao === "termossifao") {
+      var h0 = r15("termossifao_altura_min_sem_dado"), hf = num(so.termossifaoHFabricante_cm, null), hm = hf != null ? hf : (h0 ? h0.v : null), h = num(pj.termossifaoH_cm, null);
+      if (hm != null) {
+        if (h == null) { pende("termossifaoH_cm", "altura h entre o ponto mais alto dos coletores e a base do reservatório"); verif("solar", "altura mínima do termossifão", null, hm, "cm", null, ["pendente: altura h não informada (8.2.2.2)"], h0 ? h0.fonte : null); }
+        else { var okh = h >= hm; verif("solar", "altura mínima do termossifão", h, hm, "cm", okh, ["h " + h + " cm " + (okh ? "≥" : "<") + " " + hm + " cm (" + (hf != null ? "fabricante" : "mínima da norma na falta do dado, 8.2.2.2") + ")"], h0 ? h0.fonte : null, null, true); }
+      }
+    }
+    if (so.alimentacao === "gravidade") {
+      var ag = r15("alimentacao_gravidade");
+      if (pj.reservatorioAbaixoDaTomada === undefined) { pende("reservatorioAbaixoDaTomada", "nível do reservatório termossolar em relação à tomada d'água da caixa fria"); verif("solar", "alimentação por gravidade: nível abaixo da tomada da caixa fria", null, null, "", null, ["pendente: declarar (10.4.2.1)"], ag ? ag.fonte : null); }
+      else verif("solar", "alimentação por gravidade: nível abaixo da tomada da caixa fria", pj.reservatorioAbaixoDaTomada === true ? 1 : 0, 1, "un", pj.reservatorioAbaixoDaTomada === true, [(pj.reservatorioAbaixoDaTomada === true ? "nível superior do reservatório abaixo do nível inferior da tomada d'água" : "reservatório acima da tomada d'água da caixa fria") + " (10.4.2.1)"], ag ? ag.fonte : null);
+    }
+    var dq = demanda(out), qa = num(pj.vazaoAlimentacao_ls, null);
+    if (qa != null && dq && dq.vazao_ls != null) { var rq = r15("vazao_alimentacao"), okq = qa >= dq.vazao_ls; verif("solar", "vazão de alimentação ≥ vazão de consumo de água quente", qa, dq.vazao_ls, "L/s", okq, [f3(qa) + " L/s " + (okq ? "≥" : "<") + " " + f3(dq.vazao_ls) + " L/s (10.4.2.2)"], rq ? rq.fonte : null, null, true); }
+    /* recomendações com valor: avisos quando declaradas abaixo */
+    var sf = r15("sifao_altura_min"), sa = num(pj.sifaoAltura_cm, null);
+    if (sf && sa != null && sa < sf.v) aviso(out.avisos, "aviso", "sifão de " + sa + " cm na alimentação (recomendado no mínimo " + sf.v + " cm, NBR 15569:2020 " + sf.item + ")", [], null);
+    var iso = r15("alimentacao_sem_isolamento_comprimento_min"), ci = num(pj.alimentacaoSemIsolamento_m, null);
+    if (iso && ci != null && ci < iso.v) aviso(out.avisos, "aviso", "alimentação de água fria sem isolamento por " + ci + " m a partir do dispositivo contra refluxo (sugerido no mínimo " + iso.v + " m, " + iso.item + ")", [], null);
+    var dr = r15("distancia_rede_eletrica_min"), dd = num(pj.distanciaRedeEletrica_m, null);
+    if (dr && dd != null && dd < dr.v) aviso(out.avisos, "erro", "coletor a " + dd + " m da rede pública de energia (mínimo " + dr.v + " m, NBR 15569:2020 " + dr.item + ")", [], null);
+    /* documentação mínima do projeto (4.1 a–v): checklist para o memorial */
+    var ls = ctx.linhas("aq15569.documentacao", null, "água quente — solar (documentação 4.1)") || [], calc = { a: 1, b: 1, c: 1, d: 1, f: 1, i: 1, j: 1 }, dec = so.documentacao || {}, nPend = 0;
+    S.documentacao = ls.map(function (x) {
+      var sit = calc[x.letra] && S.status !== "pendente" ? "calculado pelo motor (ver passos)" : (dec[x.letra] === true ? "declarado pelo projetista" : "pendente: constar no projeto"); if (/^pendente/.test(sit)) nPend++;
+      return { letra: x.letra, texto: x.texto, item: x.item, situacao: sit };
+    });
+    if (nPend) aviso(out.avisos, "aviso", "documentação mínima do projeto solar (NBR 15569:2020 4.1 a–v): " + nPend + " de " + S.documentacao.length + " itens ainda sem declaração", [], { texto: "declarar em entrada.aguaQuente.solar.documentacao os itens que constam do projeto" });
+  }
+
+  /* ------------------------------------------------ rede de retorno e bomba de recirculação
+   * A NBR 5626:2020 (itens 6.5.12.10, 6.6.4, 6.6.5 e D.3.3 — aq2020.recirculacao) manda minimizar o tempo de chegada, balancear o retorno e
+   * conceber a recirculação no projeto, mas NÃO traz critério numérico de quando recircular, perda térmica, DN mínimo do retorno nem AMT da bomba.
+   * Por isso aqui só FÍSICA com o dado que o projetista informa COM A FONTE (entrada.aguaQuente.recirculacao); faltou → pendência:
+   *   perda térmica por metro  q' = 2π·k·(Tágua − Tamb) / ln(r2/r1)   [condução radial em cilindro (Fourier), isolante k e espessura e];
+   *     resistências do tubo e dos filmes desprezadas: sobrestima a perda desse trecho (10 a 20 % — ≈ 18 % no PPR DN 20 com 20 mm —, maior com isolante fino; lado seguro); ou q' informado direto (perdaTermica_W_m);
+   *   vazão de recirculação    Q = P / (ρ·c·ΔTqueda),  P = Σ q'·L da IDA até o ponto mais distante + q'·L do RETORNO (com o De do DN do retorno);
+   *     ramais sem retorno não entram [balanço de energia];
+   *   DN do retorno: o menor do catálogo que atende o critério INFORMADO (velocidadeMax_ms ou perdaCargaMax_m_m, com fonte) e o teto de 3 m/s
+   *     (6.8.3 NOTA: teto contra golpe, não critério); sem critério: DN mínimo comercial com aviso; sempre mostra v, J e a AMT;
+   *   AMT da bomba: atrito (Darcy, o mesmo motor da rede) na ida até o ponto mais distante e na volta, na vazão Q. */
+  function trechosAte(out, famInst) {
+    var porPara = {}; arr(out.trechos).forEach(function (t) { if (t.para) porPara[t.para] = t; });
+    var p = arr(out.pontos).filter(function (x) { return x.famInst === famInst; })[0], src = out.alimentacao ? out.alimentacao.no : null, n = p ? p.no : null, l = [], g = 0;
+    while (n && n !== src && porPara[n] && g++ <= arr(out.trechos).length) { l.push(porPara[n]); n = porPara[n].de; }
+    return l;
+  }
+  function retornoRecirculacao(cfg, ctx, out, verif, premissa, T) {
+    var rc = cfg.recirculacao || {}, prec = !!(out.recirculacao && out.recirculacao.precisaRetorno === true);
+    if (rc.prevista !== true && !prec) return;
+    var H = HH(), ta = T.t_aquecedor, fonteRc = rc.fonte ? { doc: String(rc.fonte), tipo: "informada pelo projetista", norma: "informado pelo projetista" } : null, falta = [];
+    var res = { prevista: rc.prevista === true, exigidaPeloLimite: prec, status: "pendente", passos: [], perdaTermica_W: null, vazao_ls: null, dn: null, di_mm: null, material: null, comprimentoRetorno_m: null, bomba: null };
+    out.retorno = res;
+    var r20 = ctx.consulta("aq2020.recirculacao", { parametro: "dispositivo_de_recirculacao" }, "item", "água quente — retorno");
+    var fonteN = r20.ok ? r20.fonte : null;
+    function exigir(campo, valor, txt) {
+      if (valor != null) return;
+      ctx.pendencia("entrada.aguaQuente.recirculacao." + campo, txt + " não informado: a NBR 5626:2020 não traz (itens 6.12.2, D.3.4) — informe COM A FONTE (entrada.aguaQuente.recirculacao.fonte)", "água quente — recirculação");
+      falta.push(campo);
+    }
+    var tAmb = num(rc.tAmbiente_C, null), queda = num(rc.queda_C, null), qLin = num(rc.perdaTermica_W_m, null), iso = rc.isolante || {}, k = num(iso.k_W_m_K, null), esp = num(iso.espessura_mm, null);
+    if (!rc.fonte) { ctx.pendencia("entrada.aguaQuente.recirculacao.fonte", "fonte dos dados da recirculação (perda térmica, isolante, queda de temperatura) não informada: valor sem fonte não entra no cálculo", "água quente — recirculação"); falta.push("fonte"); }
+    exigir("queda_C", queda, "queda máxima de temperatura admitida na rede em recirculação");
+    if (qLin == null) { exigir("tAmbiente_C", tAmb, "temperatura do ambiente por onde passa a tubulação"); exigir("isolante.k_W_m_K", k, "condutividade térmica do isolante"); exigir("isolante.espessura_mm", esp, "espessura do isolante"); }
+    if (ta == null) { exigir("temperaturas.aquecedor_C", null, "temperatura do aquecedor"); }
+    /* só o CIRCUITO que recircula: o caminho do aquecedor ao ponto mais distante (ida) e o retorno; os ramais sem retorno (ex.: o do lavatório)
+       perdem calor mas não recirculam, ficam de fora (revisão 11/12) */
+    var pior = out.recirculacao && out.recirculacao.maior, HP = dep("HidPerda", "./hidperda.js");
+    var ida = pior ? trechosAte(out, pior.famInst) : [];
+    var idaTubo = ida.filter(function (t) { return t.tipo === "tubo" && t.comprimento_m != null; });
+    var idaIds = {}; idaTubo.forEach(function (t) { idaIds[t.id] = true; });
+    var fora = arr(out.trechos).filter(function (t) { return t.tipo === "tubo" && t.comprimento_m != null && !idaIds[t.id]; });
+    if (!falta.length && queda <= 0) { falta.push("queda_C > 0"); }
+    if (!falta.length && qLin == null && !(ta - tAmb > 0)) { falta.push("tAmbiente_C < temperatura da água"); }
+    if (falta.length || !idaTubo.length || !out.alimentacao) {
+      res.passos.push("pendente: " + (falta.length ? falta.join(", ") : "circuito de água quente sem trechos calculados até o ponto mais distante"));
+      verif("rede de retorno", "recirculação: vazão pela perda térmica, DN do retorno e bomba", null, null, "L/s", null, res.passos, fonteN);
+      return;
+    }
+    var Lret = num(rc.comprimentoRetorno_m, null);
+    if (Lret == null) { Lret = pior.comprimento_m; premissa("comprimento do retorno", f2(Lret) + " m — o mesmo do trecho de ida até o ponto mais distante (retorno paralelo ao ramal); informe entrada.aguaQuente.recirculacao.comprimentoRetorno_m para outro"); }
+    res.comprimentoRetorno_m = Lret;
+    /* perda térmica por metro de um tubo (W/m): informada, ou condução radial no isolante com o De do catálogo */
+    function qlinha(m, dn) {
+      if (qLin != null) return qLin;
+      var tc = tuboCatalogo(m, dn, cfg), De = tc ? deDe(tc) : null;
+      return De == null ? null : 2 * Math.PI * k * (ta - tAmb) / Math.log((De / 2 + esp) / (De / 2));
+    }
+    /* 1) perda térmica da IDA (trechos do circuito) */
+    var Pida = 0, semDe = [], dnPorMat = {};
+    idaTubo.forEach(function (t) {
+      var q1 = qlinha(t.material, t.dn);
+      if (q1 == null) { semDe.push(t.id); return; }
+      Pida += q1 * t.comprimento_m; dnPorMat[t.material] = (dnPorMat[t.material] || 0) + t.comprimento_m;
+    });
+    if (semDe.length) {
+      ctx.pendencia("catalogo.diametro_externo", "diâmetro externo do tubo de água quente (catálogo) ausente nos trechos " + semDe.join(", ") + ": a perda térmica não foi calculada (informe entrada.aguaQuente.recirculacao.perdaTermica_W_m com a fonte)", "água quente — recirculação");
+      res.passos.push("pendente: diâmetro externo do catálogo nos trechos " + semDe.join(", "));
+      verif("rede de retorno", "recirculação: vazão pela perda térmica, DN do retorno e bomba", null, null, "L/s", null, res.passos, fonteN);
+      return;
+    }
+    var rho = H.agua(ta).rho;
+    var mat = Object.keys(dnPorMat).sort(function (a, b) { return dnPorMat[b] - dnPorMat[a]; })[0], T0 = TUBO_CATALOGO[mat];
+    res.material = mat;
+    /* limites do retorno: o 3 m/s do 6.8.3 é TETO contra golpe de aríete (não é critério de dimensionamento); o critério é do projetista, com fonte */
+    var vl = ctx.consulta("af2020.velocidade_nota", null, "valor", "água quente — velocidade no retorno"), vmax = vl.ok ? num(vl.valor, null) : null;
+    var vlim = num(rc.velocidadeMax_ms, null), jlim = num(rc.perdaCargaMax_m_m, null), criterio = vlim != null || jlim != null;
+    var PD = HP ? HP.criar(ctx, H.agua(ta), "auto", premissa) : null;
+    var dns = [];
+    if (num(rc.dnRetorno, null) != null) dns = [num(rc.dnRetorno, 0)];
+    else if (T0 && CAT() && typeof CAT().itens === "function") {
+      CAT().itens({ tipo: "tubo", fonteJson: T0.json }).filter(function (x) { return T0.item(x, cfg) && num(x.dn, null) != null; }).forEach(function (x) { if (dns.indexOf(num(x.dn, 0)) < 0) dns.push(num(x.dn, 0)); });
+      dns.sort(function (a, b) { return a - b; });
+    }
+    /* o retorno também perde calor (com o De do DN do retorno): a vazão depende do DN candidato, então cada DN é avaliado por inteiro */
+    function avaliar(dn) {
+      var di = diAQ(mat, dn, "água quente — retorno", false, ctx, cfg, out), q1 = di != null ? qlinha(mat, dn) : null;
+      if (di == null || q1 == null) return null;
+      var Pr = q1 * Lret, Pt = Pida + Pr, Q = Pt / (C_AGUA_KJ_KG_K * MM * queda) / rho * LS, v = Q / LS / (Math.PI * di * di / 4);   // hid:ok área do círculo πD²/4
+      var rj = PD ? PD.distribuida(Q, di, 1, mat, "água quente — retorno") : null;
+      return { dn: dn, di: di, Pret: Pr, P: Pt, Q: Q, v: v, J: rj ? rj.hf : null };
+    }
+    var sel = null;
+    dns.forEach(function (dn) {
+      if (sel) return;
+      var e = avaliar(dn); if (!e) return;
+      if (num(rc.dnRetorno, null) != null) { sel = e; return; }
+      var okT = vmax != null && e.v <= vmax, okV = vlim == null || e.v <= vlim, okJ = jlim == null || (e.J != null && e.J <= jlim);   // hid:ok
+      if (okT && okV && okJ) sel = e;
+    });
+    if (!sel || vmax == null) {
+      ctx.pendencia("aq.recirculacao.dn_minimo_retorno", "DN do retorno não definido: " + (vmax == null ? "teto de velocidade da norma não carregado" : "nenhum DN do catálogo de " + mat + " atende ao teto de velocidade e ao critério informado") + "; a NBR 5626:2020 não fixa DN mínimo nem critério do retorno — informe entrada.aguaQuente.recirculacao.dnRetorno, velocidadeMax_ms ou perdaCargaMax_m_m COM A FONTE", "água quente — recirculação");
+      res.passos.push("pendente: DN do retorno");
+      verif("rede de retorno", "recirculação: vazão pela perda térmica, DN do retorno e bomba", null, null, "L/s", null, res.passos, fonteN);
+      return;
+    }
+    res.perdaTermicaIda_W = Pida; res.perdaTermicaRetorno_W = sel.Pret; res.perdaTermica_W = sel.P;
+    res.ramaisSemRetorno = fora.map(function (t) { return t.id; });
+    res.passos.push("perda térmica do circuito P = ida (" + idaTubo.length + " trecho(s) até " + pior.famInst + ") " + f2(Pida) + " W + retorno de " + f2(Lret) + " m " + f2(sel.Pret) + " W = " + f2(sel.P) + " W (" + (qLin != null ? "q' informado " + f2(qLin) + " W/m" : "q' = 2π·k·(" + ta + " − " + tAmb + ")/ln(r2/r1), isolante k = " + k + " W/(m·K) e = " + esp + " mm") + ")" + (fora.length ? "; ramais sem retorno fora da conta: " + res.ramaisSemRetorno.join(", ") : ""));
+    res.vazao_ls = sel.Q;
+    res.passos.push("Q = P / (ρ·c·ΔT) = " + f2(sel.P) + " / (" + f2(rho) + " × " + C_AGUA_KJ_KG_K + " kJ/(kg·K) × 1000 × " + queda + " K) = " + f3(sel.Q / LS) + " m³/s ⇒ " + f3(sel.Q) + " L/s (queda máxima de " + queda + " °C — " + rc.fonte + ")");
+    res.dn = sel.dn; res.di_mm = sel.di * MM; res.velocidade_ms = sel.v; res.perdaCarga_m_m = sel.J;
+    var origemDn = num(rc.dnRetorno, null) != null ? "DN informado pelo projetista: " + rc.fonte : (criterio ? "o menor DN do catálogo que atende o critério informado (" + rc.fonte + ")" : "o menor DN comercial: critério de velocidade/perda do retorno não informado");
+    res.passos.push("DN do retorno = " + sel.dn + " (" + mat + ", Di " + f2(res.di_mm) + " mm): v = " + f3(sel.v) + " m/s, perda de carga " + (sel.J != null ? f3(sel.J) + " m/m" : "não calculada") + " (" + origemDn + "); teto da norma " + vmax + " m/s (6.8.3 NOTA, contra golpe de aríete)");
+    premissa("DN do retorno de água quente", "DN " + sel.dn + " (" + mat + "): " + origemDn + "; a NBR 5626:2020 não fixa DN mínimo nem critério do retorno (aq.recirculacao.dn_minimo_retorno)");
+    if (!criterio && num(rc.dnRetorno, null) == null) aviso(out.avisos, "aviso", "critério de velocidade/perda do retorno não informado: adotado o DN mínimo comercial (DN " + sel.dn + "); o limite de " + vmax + " m/s da NBR 5626:2020 (6.8.3 NOTA) é teto contra golpe de aríete, não critério de dimensionamento", [], { texto: "informar entrada.aguaQuente.recirculacao.velocidadeMax_ms ou perdaCargaMax_m_m COM A FONTE (fabricante do tubo ou da bomba)" });
+    verif("rede de retorno", "velocidade no retorno de água quente (teto da norma)", sel.v, vmax, "m/s", sel.v <= vmax, ["v = Q/A = " + f3(sel.v) + " m/s ≤ " + vmax + " m/s: teto da NBR 5626:2020 6.8.3 NOTA (golpe de aríete), não critério do retorno"], vl.ok ? vl.fonte : null);
+    if (vlim != null) verif("rede de retorno", "velocidade contínua no retorno (critério informado)", sel.v, vlim, "m/s", sel.v <= vlim, ["v = " + f3(sel.v) + " m/s ≤ " + vlim + " m/s (" + rc.fonte + ")"], fonteRc);
+    if (jlim != null) verif("rede de retorno", "perda de carga unitária no retorno (critério informado)", sel.J, jlim, "m/m", sel.J != null && sel.J <= jlim, ["J = " + (sel.J != null ? f3(sel.J) : "—") + " m/m ≤ " + jlim + " m/m (" + rc.fonte + ")"], fonteRc);
+    /* 4) bomba: atrito na ida até o ponto mais distante e na volta, na vazão de recirculação */
+    if (PD) {
+      var hIda = 0, ok = true;
+      ida.forEach(function (t) { var d = t.di_mm != null ? t.di_mm / MM : null, r = d != null ? PD.distribuida(res.vazao_ls, d, num(t.comprimento_m, 0), t.material, "água quente — bomba de recirculação") : null; if (!r) ok = false; else hIda += r.hf; });
+      var rr = PD.distribuida(res.vazao_ls, sel.di, Lret, mat, "água quente — bomba de recirculação");
+      if (!rr) ok = false;
+      if (ok) {
+        var amt = hIda + rr.hf;
+        res.bomba = { vazao_ls: res.vazao_ls, vazao_m3_h: res.vazao_ls * S_POR_H / LS, amtMinima_m: amt, amtMinima_kpa: H.mParaKpa(amt, rho), hfIda_m: hIda, hfVolta_m: rr.hf, somenteAtrito: true };
+        res.passos.push("bomba de recirculação: Q = " + f3(res.vazao_ls) + " L/s (" + f3(res.bomba.vazao_m3_h) + " m³/h); AMT mínima = hf ida " + f3(hIda) + " m + hf volta " + f3(rr.hf) + " m = " + f3(amt) + " m (" + f2(res.bomba.amtMinima_kpa) + " kPa), só pelo atrito");
+        aviso(out.avisos, "aviso", "bomba de recirculação: " + f3(res.vazao_ls) + " L/s e AMT ≥ " + f3(amt) + " m só pelo atrito: somar as perdas localizadas do retorno, o registro de balanceamento e a perda do aquecedor antes de escolher a bomba no catálogo do fabricante", [], { texto: "selecionar a bomba pelo ponto (Q, AMT) com margem e balancear os retornos dos ramais (NBR 5626:2020 6.6.5)" });
+      }
+    }
+    res.status = res.bomba ? "ok" : "pendente";
   }
 
   /* dilatação (ΔL = α·L·ΔT) e pressão de serviço do tubo na temperatura (catálogo) */
@@ -513,8 +795,8 @@
   function isolamento(ctx, out) {
     var ls = ctx.linhas("aq.isolamento_termico_e_perda_calor", null, "água quente — isolamento");
     var ex = ls ? ls.filter(function (x) { return /^Exigência normativa/.test(String(x.item || "")); })[0] : null;
-    out.isolamento = { exigencia: ex ? ex.valor : null, obs: ex ? ex.obs : null, fonte: NR().fonte("aq.isolamento_termico_e_perda_calor"), perdaCalor: "não calculada — a fórmula de perda de calor não está na fonte (pendente aq.perda_calor_formula)" };
-    aviso(out.avisos, "info", "isolamento térmico em toda a extensão da rede de água quente" + (ex ? " (" + ex.valor + ")" : "") + "; a perda de calor não foi calculada (fórmula pendente na fonte)", [], { texto: "especificar o isolamento na prancha e no quantitativo" });
+    out.isolamento = { exigencia: ex ? ex.valor : null, obs: ex ? ex.obs : null, fonte: NR().fonte("aq.isolamento_termico_e_perda_calor"), perdaCalor: "perda de calor: a NBR 5626:2020 (6.12.2) manda estimá-la mas não traz fórmula nem espessura; a estimativa só é feita com os dados do isolante informados com a fonte (recirculação) — ver pendência aq.isolamento.espessura_e_perda_termica" };
+    aviso(out.avisos, "info", "isolamento térmico em toda a extensão da rede de água quente" + (ex ? " (" + ex.valor + ")" : "") + "; a perda de calor só é estimada com os dados do isolante informados (NBR 5626:2020 6.12.2 não traz fórmula)", [], { texto: "especificar o isolamento na prancha e no quantitativo" });
   }
 
   /* ------------------------------------------------ requisitos da NBR 5626:2020 para a água quente
@@ -549,6 +831,38 @@
     var l70b = t20("identificar_isolar_proteger_acima"), l90 = t20("precaucoes_acima");
     if (l70b && ta != null && ta > l70b.v) aviso(out.avisos, "aviso", "trecho que pode passar de " + l70b.v + " °C: identificar, isolar e proteger (NBR 5626:2020 " + l70b.item + ")", [], { texto: "sinalizar e proteger os trechos quentes na prancha" });
     if (l90 && ta != null && ta > l90.v) aviso(out.avisos, "erro", "água acima de " + l90.v + " °C: exige precauções específicas (NBR 5626:2020 " + l90.item + ")", [], { texto: "rever a temperatura do aquecedor" });
+    /* 6.13.1.4 desinfecção térmica (> 70 °C), 6.13.2.1 controle acima de 95 °C — a capacidade de geração do aquecedor vem da entrada (catálogo) */
+    var tGer = num(cfg.temperaturaMaxGeracao_C, null), tTopo = tGer != null ? Math.max(tGer, ta != null ? ta : tGer) : ta;
+    var l95 = t20("controle_termico_acima"), dt20 = t20("desinfeccao_termica_min");
+    if (l95 && tTopo != null && tTopo > l95.v) {
+      var ok95 = cfg.controleTermico === true;
+      verif("aquecedor", "controle térmico acima de " + l95.v + " °C", ok95 ? 1 : 0, 1, "un", ok95, ["o sistema pode chegar a " + tTopo + " °C (> " + l95.v + " °C): " + (ok95 ? "controle térmico, corte manual independente e meio de dissipar a energia declarados" : "sem controle térmico, corte manual independente e meio de dissipar a energia") + " (" + l95.item + ")"], l95.fonte);
+      if (!ok95) aviso(out.avisos, "erro", "o sistema pode passar de " + l95.v + " °C sem controle térmico (NBR 5626:2020 " + l95.item + ")", [], { texto: "declarar entrada.aguaQuente.controleTermico = true com controle térmico, corte manual independente e dissipação de energia, ou limitar a temperatura" });
+    }
+    if (cfg.desinfeccaoTermica === true && dt20) {
+      if (tGer == null) {
+        ctx.pendencia("entrada.aguaQuente.temperaturaMaxGeracao_C", "temperatura máxima que o aquecedor consegue gerar (catálogo) não informada: a desinfecção térmica pede mais de " + dt20.v + " °C (NBR 5626:2020 " + dt20.item + ")", "água quente — desinfecção térmica");
+        verif("aquecedor", "capacidade de desinfecção térmica", null, dt20.v, "°C", null, ["pendente: temperatura máxima de geração do aquecedor (catálogo)"], dt20.fonte);
+      } else {
+        var okDt = tGer > dt20.v;
+        verif("aquecedor", "capacidade de desinfecção térmica", tGer, dt20.v, "°C", okDt, ["o aquecedor gera até " + tGer + " °C " + (okDt ? ">" : "≤") + " " + dt20.v + " °C (" + dt20.item + ")"], dt20.fonte, null, true);
+        if (!okDt) aviso(out.avisos, "erro", "o aquecedor (até " + tGer + " °C) não consegue a desinfecção térmica a mais de " + dt20.v + " °C (NBR 5626:2020 " + dt20.item + ")", [], { texto: "escolher aquecedor que gere acima de " + dt20.v + " °C ou dispensar a desinfecção térmica" });
+      }
+    }
+    /* 6.16 e NBR 16824: as temperaturas de controle de Legionella na acumulação NÃO estão na 5626 — valor informado com a fonte ou pendência */
+    if (aqc.tipo === "acumulacao" || aqc.tipo === "solar") {
+      var lg = cfg.legionela || {}, lgMin = num(lg.acumulacaoMin_C, null), lg20 = ctx.consulta("aq2020.legionela", { parametro: "desinfeccao_periodica" }, "item", "água quente — Legionella");
+      if (lgMin != null && lg.fonte) {
+        var okLg = ta == null ? null : ta >= lgMin;
+        verif("aquecedor", "temperatura de acumulação contra Legionella (limite informado)", ta, lgMin, "°C", okLg, [ta == null ? "pendente: temperatura do aquecedor" : ta + " °C " + (okLg ? "≥" : "<") + " " + lgMin + " °C (informado pelo projetista: " + lg.fonte + ")"], { doc: String(lg.fonte), tipo: "informada pelo projetista", norma: "informado pelo projetista" }, null, true);
+        premissa0(out, "controle de Legionella", lgMin + " °C na acumulação — informado pelo projetista (" + lg.fonte + "); a NBR 5626:2020 remete à NBR 16824");
+      } else {
+        var nl = NR().consulta("aq.legionela.nbr16824", null, "valor");
+        ctx.pendencia("aq.legionela.nbr16824", nl.motivo + " — informe entrada.aguaQuente.legionela.acumulacaoMin_C COM a fonte (entrada.aguaQuente.legionela.fonte)", "água quente — Legionella");
+        verif("aquecedor", "controle de Legionella na acumulação (NBR 16824)", ta, null, "°C", null, ["pendente: a NBR 5626:2020 " + (lg20.ok ? lg20.valor : "6.16") + " manda evitar estagnação e permitir desinfecção, e remete as temperaturas à NBR 16824, que a biblioteca não tem"], lg20.ok ? lg20.fonte : null);
+      }
+    }
+    if (aqc.tipo === "solar") solar15569(cfg, ctx, out, verif, function (it, v) { premissa0(out, it, v); }, T);
     /* 6.12.3: isolamento em toda a extensão (o modelo não marca isolamento no tubo: o projetista declara) + D.3.5 */
     var iso = ctx.consulta("aq2020.isolamento", { parametro: "toda_extensao" }, "valor", "água quente — isolamento");
     if (iso.ok && arr(out.trechos).length) {
@@ -574,13 +888,29 @@
       }
       void ptA;
     }
-    /* 6.13.2.6: válvula de alívio P/T ≥ 500 L/h no aquecimento indireto */
+    /* 6.13.2.5 (aquecimento indireto): a válvula de alívio P/T descarrega com vazão SUPERIOR à da expansão volumétrica do sistema;
+       6.13.2.6: a tubulação de descarga tem ao menos o diâmetro do orifício da válvula. A norma NÃO traz número: a vazão de descarga e os
+       diâmetros são do catálogo da válvula (entrada COM fonte); a expansão é física (V·(ρfria/ρquente − 1)) dividida pelo tempo de recuperação. */
     if (aqc.indireto === true) {
-      var va = ctx.consulta("aq2020.aquecedor", { parametro: "valvula_alivio_descarga_min" }, "valor", "água quente — válvula de alívio");
+      var va = ctx.consulta("aq2020.aquecedor", { parametro: "valvula_alivio_descarga_maior_que_expansao" }, "item", "água quente — válvula de alívio");
+      var vb = ctx.consulta("aq2020.aquecedor", { parametro: "valvula_descarga_dn_ge_orificio" }, "item", "água quente — válvula de alívio");
+      var fva = cfg.fonteValvulaAlivio ? String(cfg.fonteValvulaAlivio) : null;
       if (va.ok) {
-        var vd = num(cfg.valvulaAlivio_l_h, null);
-        if (vd == null) { ctx.pendencia("entrada.aguaQuente.valvulaAlivio_l_h", "vazão de descarga da válvula de alívio de pressão e temperatura não informada (NBR 5626:2020 6.13.2.6)", "água quente — segurança"); verif("aquecedor", "válvula de alívio de P/T (descarga)", null, num(va.valor, 0), "L/h", null, ["pendente: válvula de alívio do catálogo"], va.fonte); }
-        else verif("aquecedor", "válvula de alívio de P/T (descarga)", vd, num(va.valor, 0), "L/h", vd >= num(va.valor, 0), [f2(vd) + " L/h " + (vd >= num(va.valor, 0) ? "≥" : "<") + " " + va.valor + " L/h (" + va.linha.item + ")"], va.fonte, null, true);
+        var vd = num(cfg.valvulaAlivio_l_h, null), vV = out.aquecimento ? num(out.aquecimento.volumeAdotado_L, null) : null, trI = num(aqc.tempoRecuperacao_h, null), qexp = null;
+        if (vV != null && trI != null && trI > 0 && ta != null && T.t_fria != null) qexp = vV * (HH().agua(T.t_fria).rho / HH().agua(ta).rho - 1) / trI;
+        if (qexp != null) out.aquecimento.expansaoVazao_l_h = qexp;
+        if (vd == null || !fva || qexp == null) {
+          if (vd == null || !fva) ctx.pendencia("entrada.aguaQuente.valvulaAlivio_l_h", "vazão de descarga da válvula de alívio de pressão e temperatura " + (vd == null ? "não informada" : "sem a fonte (entrada.aguaQuente.fonteValvulaAlivio)") + ": vem do catálogo da válvula, a NBR 5626:2020 " + va.linha.item + " não fixa número", "água quente — segurança");
+          if (qexp == null) ctx.pendencia("entrada.aguaQuente.aquecimento.volumeAdotado_L", "vazão da expansão volumétrica não calculada: falta o volume do reservatório e o tempo de recuperação (NBR 5626:2020 " + va.linha.item + ")", "água quente — segurança");
+          verif("aquecedor", "válvula de alívio de P/T (descarga)", vd, qexp, "L/h", null, ["pendente: descarga da válvula (catálogo, com fonte) e vazão da expansão volumétrica (" + va.linha.item + ")"], va.fonte);
+        } else verif("aquecedor", "válvula de alívio de P/T (descarga)", vd, qexp, "L/h", vd > qexp, [f2(vd) + " L/h " + (vd > qexp ? ">" : "≤") + " " + f3(qexp) + " L/h de expansão volumétrica = V·(ρf/ρq − 1)/tempo de recuperação (" + va.linha.item + "; descarga do catálogo: " + fva + ")", "interpretação (" + va.linha.item + "): a vazão da expansão é a taxa NOMINAL de aquecimento (V·Δρ ÷ tempo de recuperação); em falha de termostato a taxa é a da potência total do aquecedor — confira no catálogo da válvula"], va.fonte, null, true);
+      }
+      if (vb.ok) {
+        var dd = num(cfg.valvulaAlivioDescarga_mm, null), dor = num(cfg.valvulaAlivioOrificio_mm, null);
+        if (dd == null || dor == null || !fva) {
+          ctx.pendencia("entrada.aguaQuente.valvulaAlivioDescarga_mm", "diâmetro da tubulação de descarga e do orifício da válvula de alívio (catálogo, com fonte) não informados (NBR 5626:2020 " + vb.linha.item + ")", "água quente — segurança");
+          verif("aquecedor", "válvula de alívio de P/T (DN da descarga)", dd, dor, "mm", null, ["pendente: diâmetros da válvula (catálogo, com fonte) (" + vb.linha.item + ")"], vb.fonte);
+        } else verif("aquecedor", "válvula de alívio de P/T (DN da descarga)", dd, dor, "mm", dd >= dor, [dd + " mm " + (dd >= dor ? "≥" : "<") + " orifício " + dor + " mm (" + vb.linha.item + "; " + fva + ")"], vb.fonte, null, true);
       }
     }
     /* 6.13.1.5: AF que alimenta o reservatório de AQ — aviso com a expansão térmica (física: V·(ρf/ρq − 1)) */
@@ -634,7 +964,11 @@
         it.dif_kpa = Math.abs(f.pressaoDinamica_kpa - q.pressaoDinamica_kpa);
         v.valor = it.dif_kpa; v.limite = lim;
         var p0 = "p AF = " + f2(f.pressaoDinamica_kpa) + " kPa; p AQ = " + f2(q.pressaoDinamica_kpa) + " kPa; |Δp| = " + f2(it.dif_kpa) + " kPa";
-        if (lim == null) { v.ok = null; v.eta = null; v.status = "pendente"; v.passos = [p0, "pendente: diferença máxima admissível sem fonte (informe entrada.aguaQuente.difPressaoMisturador_kpa com a fonte)"]; }
+        if (lim == null) {
+          var m20 = ctx.consulta("aq2020.misturador", { parametro: "pressoes_proximas" }, "item", "água quente — misturadores");
+          v.ok = null; v.eta = null; v.status = "pendente"; if (m20.ok) v.fonte = m20.fonte;
+          v.passos = [p0, "pendente: a NBR 5626:2020 " + (m20.ok ? m20.valor : "6.9.5") + " pede pressões próximas entre AF e AQ mas não fixa a diferença em kPa (informe entrada.aguaQuente.difPressaoMisturador_kpa com a fonte)"];
+        }
         else { v.ok = it.dif_kpa <= lim; v.eta = lim > 0 ? it.dif_kpa / lim : null; v.status = v.ok ? "ok" : "reprovado"; v.passos = [p0 + (v.ok ? " ≤ " : " > ") + f2(lim) + " kPa"]; }
       }
       it.status = v.status; res.push(it); vs.push(v);

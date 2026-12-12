@@ -131,10 +131,15 @@
     /* uso público: marcado por padrão nas divisões abertas ao público (comercial, serviços, saúde, educação, reunião...) e desmarcado em residencial; a escolha do usuário (inclusive desmarcar) fica gravada */
     function chkU(k, rot, div) { var marcado = d[k] != null ? !!d[k] : !!(div && R.usoPublicoPadrao && R.usoPublicoPadrao(div)); return '<label style="display:block;margin:2px 0"><input type="checkbox" data-inc-d="' + k + '"' + (marcado ? " checked" : "") + "> " + esc(rot) + "</label>"; }
     function nm(k, rot, dica) { return '<label style="display:inline-block;margin:2px 12px 2px 0">' + esc(rot) + ' <input type="number" step="0.01" data-inc-d="' + k + '" value="' + (d[k] != null && d[k] !== "" ? esc(d[k]) : "") + '" placeholder="' + esc(dica) + '" style="width:90px"></label>'; }
+    /* ENTRADA PRINCIPAL (IT 16 5.2.2.9, revisão 11/12/2026): só ela leva o extintor a ≤ 10 m; as demais portas entram na distância máxima a percorrer.
+       Lista as portas de saída lidas do modelo (a mesma leitura do lançador e do auditor). Sem marca, o motor adota a de maior vão e avisa. */
+    var entradas = [];
+    try { var st0 = estado(), IA0 = global.IncAuto; if (st0 && IA0) { var L0 = IA0.leitura(st0, avaliar(), d); Object.keys(L0.saidas).forEach(function (k) { arr(L0.saidas[k]).forEach(function (sx) { if (sx.v) entradas.push({ id: sx.id, pav: L0.pavs[k] ? L0.pavs[k].nome : "Pav. " + (+k + 1), larg: sx.v.largura, principal: !!sx.principal, inferida: !!sx.inferida }); }); }); } } catch (e0) { entradas = []; }
+    var htmlEnt = entradas.length ? '<div data-inc-entradas style="margin:6px 0"><b>Entrada principal</b> (IT 16 5.2.2.9 — o extintor a ≤ 10 m vale só para ela; marque uma ou mais por pavimento)' + entradas.map(function (x) { return '<label style="display:block;margin:2px 0"><input type="checkbox" data-inc-ent="' + esc(x.id) + '"' + (x.principal && !x.inferida ? " checked" : "") + "> " + esc(x.pav + " — porta " + x.id + " (vão " + f2(x.larg) + " m)") + (x.inferida ? " <i>— sugerida (a de maior vão): marque para confirmar</i>" : "") + "</label>"; }).join("") + "</div>" : "";
     var html = legenda() +
       '<p><label>Divisão de ocupação (Decreto 47.998/2020, Anexo) <select data-inc-d="divisao"><option value="">— escolha —</option>' + divs.map(function (x) { return '<option value="' + esc(x.divisao) + '"' + (d.divisao === x.divisao ? " selected" : "") + ">" + esc(x.divisao + " — " + x.descricao) + "</option>"; }).join("") + "</select></label>" + (d.divisao === "A-1" ? '<br><span data-inc-a1 style="font-size:12px">Residência unifamiliar: <b>isenta</b> das medidas de segurança contra incêndio (CBMMG IT 01 A.4.1) — não depende de área nem de altura. Áreas comuns de condomínio (guarita, salão de festas) seguem a regra normal.</span>' : "") + "</p>" +
       '<p><label>Atividade (IT 09 Tabela A.1 → carga de incêndio) <select data-inc-d="atividade"><option value="">— a maior carga da divisão (lado seguro) —</option>' + ats.map(function (x) { return '<option value="' + x.i + '"' + (String(d.atividade) === String(x.i) ? " selected" : "") + ">" + esc(x.descricao + (x.qfi != null ? " — " + x.qfi + " MJ/m²" : " — método do Anexo B/C")) + "</option>"; }).join("") + "</select></label></p>" +
-      "<p>" + nm("altura", "Altura (m)", "do modelo") + nm("area", "Área total (m²)", "do modelo") + nm("populacao", "População", "IT 08 T4") + nm("qfi", "Carga (MJ/m²)", "da atividade") + "</p>" +
+      "<p>" + nm("altura", "Altura (m)", "do modelo") + nm("area", "Área total (m²)", "do modelo") + nm("populacao", "População", "IT 08 T4") + nm("qfi", "Carga (MJ/m²)", "da atividade") + nm("unidades", "Unidades (1 = uma casa)", "casa x hospedagem") + "</p>" + htmlEnt +
       '<div style="display:flex;gap:24px;flex-wrap:wrap"><div>' + chk("trrf", "TRRF (estrutura com resistência ao fogo — IT 06)") + chk("compartimentacaoVertical", "Compartimentação vertical completa (IT 07)") + chk("chuveiros", "Chuveiros automáticos (IT 18)") + chk("deteccao", "Detecção de incêndio (IT 14)") + chk("hidraulico", "Há projeto de sistema hidráulico (hidrantes/chuveiros)") + "</div><div>" +
       chk("ate2005", "Construída até 01/07/2005 (IT 01 A.2)") + chk("subsoloComUso", "Subsolo com uso diferente de estacionamento") + chk("patrimonio", "Patrimônio histórico cultural") + chk("acessivel", "Projeto acessível (NBR 9050), mesmo se não obrigatório") + chkU("usoPublico", "Uso PÚBLICO — aberto ao público em geral, propriedade pública ou privada (NBR 9050:2020 3.1.37): corredor 1,50 m. Padrão por critério RA (o Decreto 47.998 não define uso público): marque quando a sala atende o público", d.divisao) + "</div></div>" +
       '<p style="font-size:12px">Vazio = medido no modelo (altura pelos pavimentos, área pela soma dos ambientes, população pela IT 08 Tabela 4). Fica neste aparelho, por obra.</p>' +
@@ -142,12 +147,15 @@
     var ov = janela("Dados da edificação (incêndio e acessibilidade)", html); if (!ov) return;
     function ler() {
       var o = {};
-      arr(ov.querySelectorAll("[data-inc-d]")).forEach(function (i) {
+      /* NodeList não é Array: o arr() daqui devolvia [] e o Salvar gravava vazio (achado 11/12/2026) */
+      Array.prototype.slice.call(ov.querySelectorAll("[data-inc-d]")).forEach(function (i) {
         var k = i.getAttribute("data-inc-d");
         if (i.type === "checkbox") { if (i.checked) o[k] = true; else if (k === "usoPublico") o[k] = false; return; }   /* desmarcar o uso público é escolha (o padrão da divisão é marcado) */
         var v = String(i.value || "").trim(); if (v === "") return;
         if (i.type === "number") { var n = parseFloat(v.replace(",", ".")); if (isFinite(n)) o[k] = n; } else o[k] = k === "atividade" ? Number(v) : v;
       });
+      var ent = []; Array.prototype.slice.call(ov.querySelectorAll("[data-inc-ent]")).forEach(function (i) { if (i.checked) ent.push(i.getAttribute("data-inc-ent")); });
+      if (ent.length) o.entradasPrincipais = ent;
       return o;
     }
     ov.addEventListener("change", function (e) { var t = e.target; if (t && t.getAttribute && t.getAttribute("data-inc-d") === "divisao") { var o = ler(); delete o.atividade; gravarDados(o); dadosTela(); } });

@@ -86,7 +86,7 @@
     /* ---------------- CLASSIFICAÇÃO */
     K.pendencias.forEach(function (q) {
       if (q.codigo === "INC_OCUPACAO_AUSENTE") {
-        var sg = A.sugerirDivisao(L), sols = sg.sugestoes.map(function (x) {
+        var sg = A.sugerirDivisao(L, dados), sols = sg.sugestoes.map(function (x) {
           var d = R.divisoes().filter(function (y) { return y.divisao === x.divisao; })[0] || {};
           return { id: "div-" + x.divisao, texto: "Definir a divisão como " + x.divisao + " — " + (d.descricao || "") + " (confiança " + x.confianca + ")", muda: x.motivo + "." + (x.divisao === "A-1" ? " A residência unifamiliar é isenta das medidas (CBMMG IT 01 A.4.1); desfaz em Dados da edificação." : " Passa a valer a tabela da divisão; desfaz em Dados da edificação."), dados: { divisao: x.divisao } };
         });
@@ -268,13 +268,14 @@
             p("INC_EXT_CAPACIDADE", "alto", "A", "Extintor " + e.id + ": capacidade " + (e.cap || "?") + " abaixo de " + tA.capacidade, "Risco " + K.risco.rotulo.toLowerCase() + ": a unidade extintora de classe A é " + tA.capacidade + " (" + tA.alternativas.map(function (x) { return x.capacidade + " a " + x.distancia + " m"; }).join(" ou ") + "). Este não conta para a cobertura de classe A.", tA.fonte, [e.id],
               e.famId === "inc-extintor" ? [{ id: "cap", texto: "Trocar por pó ABC " + (capMin <= 2 ? "4 kg (2-A)" : "6 kg (3-A)"), ops: [{ op: "instancia", id: e.id, tipoId: capMin <= 2 ? "abc4" : "abc6-3a" }] }] : [nota("cap", "Troque pelo extintor da capacidade da tabela.")]);
           });
-          /* a ≤ 10 m de cada entrada do pavimento */
+          /* a ≤ 10 m da ENTRADA PRINCIPAL do pavimento (IT 16 5.2.2.9) — as outras portas só entram na distância máxima a percorrer */
           var entMax = R.EXT.entrada();
+          arr(L.avisosEntrada).forEach(function (ae) { if (ae.pav === ip) p("INC_ENTRADA_PRINCIPAL_INFERIDA", ae.multiplas ? "medio" : "info", "C", "Entrada principal de " + nomePav(ip) + " não marcada", ae.texto, "CBMMG IT 16 5.2.2.9", [ae.id], [nota("entp", "Marque a entrada principal em Incêndio › Dados da edificação.")]); });
           sai.forEach(function (s) {
-            if (!s.interno) return;
+            if (!s.interno || !s.principal) return;
             var dE = G.distancias(Rd, [s.interno], entMax.valor);
             var ok = exP.some(function (e) { var cl = G.celula(Rd, add(e.p, e.dir, 0.15), 0.6); return cl && dE[cl.i] <= entMax.valor; });
-            if (!ok) p("INC_EXT_ENTRADA", "alto", "A", "Nenhum extintor a ≤ " + entMax.valor + " m da entrada " + s.id, "Deve haver no mínimo um extintor a até " + entMax.valor + " m (percurso) da porta de entrada principal / entrada do pavimento.", entMax.fonte, [s.id], [{ id: "lancar", texto: "Lançar o extintor junto da entrada", ops: opsE() }]);
+            if (!ok) p("INC_EXT_ENTRADA", "alto", "A", "Nenhum extintor a ≤ " + entMax.valor + " m da entrada principal " + s.id, "Deve haver no mínimo um extintor a até " + entMax.valor + " m (percurso) da porta de acesso da entrada principal da edificação, do pavimento ou do espaço coletivo (as demais portas não levam esta regra).", entMax.fonte, [s.id], [{ id: "lancar", texto: "Lançar o extintor junto da entrada", ops: opsE() }]);
           });
           exP.forEach(function (e) {
             var amb = ambPor[e.amb];

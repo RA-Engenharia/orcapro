@@ -47,6 +47,7 @@
   function montarEntrada(cfg) {
     var C = dep("HidCalcUI"), E = C ? C.estado : null;
     if (!C || !E || !E.resultado) return { erro: "Dimensione primeiro: sem resultado não há documento a gerar." };
+    if (C.travaDn) { var tvD = C.travaDn(); if (tvD.bloqueia) return { erro: tvD.texto, trava: true }; }   /* #87: DN do modelo ≠ calculado → nada sai até o Aplicar diâmetros */
     if (C.modeloMudou && C.modeloMudou()) return { erro: "O modelo mudou desde o cálculo — clique em Dimensionar de novo antes de gerar os documentos." };
     var em = C.dadosEmpresa ? C.dadosEmpresa() : { d: {}, obra: {}, logo: null }, CC = dep("ClimCalcUI");
     var clima = CC && CC.estado && CC.estado.resultado && Array.isArray(CC.estado.resultado.ambientes) ? CC.estado.resultado : null;
@@ -95,6 +96,7 @@
       var quais = cfg.documentos || { memorial: true, descritivo: true, manual: true };
       ["memorial", "descritivo", "manual"].forEach(function (k) {
         var d = R[k]; if (!quais[k] || !d || !d.ok) return;
+        if (C.comRessalva) d.html = C.comRessalva(d.html);   /* água fria sem cálculo confirmada pelo RT: a ressalva fica visível */
         if (cfg.html !== false) arquivos.push({ nome: d.nome + ".html", dados: d.html, mime: MIME.html, tipo: k, formato: "html" });
         if (cfg.word !== false && X && X.deHtml) {
           try { var w = X.deHtml(d.html, { titulo: d.titulo, corTitulo: "#00406A", corDestaque: "#00406A", fonteTexto: "Segoe UI" }); arquivos.push({ nome: d.nome + ".docx", dados: w.bytes, mime: MIME.docx, tipo: k, formato: "docx" }); if (arr(w.avisos).length) avisos.push(k + " (Word): " + w.avisos[0]); }
@@ -109,7 +111,7 @@
         XO.ensureExcelJS(function () {
           var m = C.modeloAtual ? C.modeloAtual() : null, BI = dep("BimInst"), qto = null;
           try { qto = m && BI ? BI.qto(m.estado, m.avaliarFam) : null; } catch (e3) { qto = null; }
-          P.escrever(C.estado.resultado, qto, { ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {} }).then(function (buf) {
+          P.escrever(C.estado.resultado, qto, { conferenciaDn: C.conferenciaDn && m ? C.conferenciaDn(m) : null, ressalva: C.ressalvaAF ? C.ressalvaAF() : null, ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {} }).then(function (buf) {
             arquivos.push({ nome: "planilhas-hidrossanitario-" + cfg.rev + ".xlsx", dados: new Uint8Array(buf), mime: MIME.xlsx, tipo: "planilhas", formato: "xlsx" }); ok(U.ultimo);
           }, function (er) { avisos.push("planilhas: " + (er && er.message ? er.message : er)); ok(U.ultimo); });
         });

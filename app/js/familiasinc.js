@@ -34,6 +34,14 @@
     P("Preco_provisorio", "simnao", false, "Catálogo e preço", "Preço provisório: cotar com o fornecedor"),
     P("Motivo_preco", "texto", "", "Catálogo e preço", "Por que o preço é provisório")
   ];
+  /* REFERÊNCIA DE FIXAÇÃO da placa (revisão 11/12/2026): a SINAPI não tem composição de fixação de placa de emergência; a SETOP-MG 08/2023 tem a placa "INCLUSIVE FIXAÇÃO".
+     O orçamento (js/orcmodelo.js, daFamilia) orça a fixação como o que falta para o preço da peça chegar a essa referência (PROVISÓRIO, com a fonte). */
+  var REF_FIX = {"INC-PLACA-S12-40X20": ["ED-50205",19.01,"S12 38 × 19 cm"],"INC-PLACA-S12-26X13": ["ED-50205",19.01,"S12 38 × 19 cm (tamanho maior que o da placa)"],"INC-PLACA-S1-40X20": ["ED-50202",19.01,"S1 38 × 19 cm"],"INC-PLACA-E5-20X20": ["ED-50199",16.03,"E5 30 × 30 cm"],"INC-PLACA-S17-15X15": ["ED-29411",11.23,"S17 15 × 15 cm"],"INC-PLACA-E12": ["ED-29395",66.71,"E12 instalada em piso, 100 × 100 cm"]};
+  var PRECO_PLACA = [
+    P("Ref_fixacao_cod", "texto", "", "Catálogo e preço", "Código da referência com fixação (SETOP-MG)"),
+    P("Ref_fixacao_valor", "numero", 0, "Catálogo e preço", "R$ por unidade da referência com fixação incluída"),
+    P("Ref_fixacao_fonte", "texto", "", "Catálogo e preço", "Fonte da referência de fixação")
+  ];
   function preco(v, pr, fonte, peca, motivo) { v.Preco_unitario = pr; v.Fonte_preco = fonte; v.Data_preco = DATA; v.Peca_catalogo = peca; v.Preco_provisorio = true; v.Motivo_preco = motivo; return v; }
 
   /* ------------------------------------------------------------------ PLACA */
@@ -98,8 +106,8 @@
       F("Area_minima", "numero", "max(Distancia_leitura; 4)^2/2000", "Norma", "A ≥ L²/2000 (m²) — IT 15 Anexo A"),
       F("Conforme", "numero", "se(Largura*Altura >= Area_minima - 0.000001; 1; 0)", "Norma", "1 se a placa tem a área mínima para a distância de leitura"),
       F("Distancia_maxima", "numero", "(2000*Largura*Altura)^0.5", "Norma", "Maior distância de leitura (m) que a placa atende: L = (2000·A)^0,5 (IT 15 Anexo A nota 1)")
-    ].concat(PRECO),
-    tipos: placas.map(function (t) { return { id: t.id, nome: t.nome, valores: preco(JSON.parse(JSON.stringify(t.v)), t.p[0], t.p[1], t.p[2], MOT_PLACA) }; }),
+    ].concat(PRECO).concat(PRECO_PLACA),
+    tipos: placas.map(function (t) { var v = preco(JSON.parse(JSON.stringify(t.v)), t.p[0], t.p[1], t.p[2], MOT_PLACA), r = REF_FIX[t.p[2]]; if (r) { v.Ref_fixacao_cod = r[0]; v.Ref_fixacao_valor = r[1]; v.Ref_fixacao_fonte = "SETOP-MG 08/2023 " + r[0] + " (placa fotoluminescente " + r[2] + ", inclusive fixação) R$ " + String(r[1]).replace(".", ","); } return { id: t.id, nome: t.nome, valores: v }; }),
     solidos: solidosPlaca,
     quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Placa de sinalização de emergência fotoluminescente (IT 15 CBMMG)" }
   }]);

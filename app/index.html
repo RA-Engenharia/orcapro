@@ -687,7 +687,6 @@
   <script src="js/biminstportas.js"></script>   <!-- 27/10/2026: as PORTAS (entrada/saída, papel e junta) de cada conexão do hidro (motor puro) -->
   <script src="js/biminsttransp.js"></script>   <!-- 06/11/2026: a CURVA DE TRANSPOSIÇÃO soldável — a regra de "cabe" (motor puro; o A* do traçado e a inserção à mão) -->
   <script src="js/biminstprodutodados.js"></script>   <!-- PARIDADE (18/10/2026): a medida do PRODUTO das conexões de esgoto (GERADO por tools/gerar-hid-produto.js) -->
-  <script src="js/hidcatalogosn.js"></script>   <!-- cotas da ficha Tigre Esgoto Série Normal (luva DN 40 soldável etc.) -->
   <script src="js/biminstgeoreal.js"></script>   <!-- ESGOTO REAL (06/11/2026): marcação do fabricante e utilitários comuns da peça de loja -->
   <script src="js/biminstgeo.js"></script>
   <script src="js/biminstgeoreal-agua.js"></script>   <!-- ÁGUA FRIA REAL (06/11/2026): conexões de PVC soldável e azuis com a volumetria do produto -->
@@ -743,8 +742,10 @@
   <script src="js/hidautocorrige.js"></script>   <!-- F2 Casa 487: autocorreção do dimensionamento (DN pelo cálculo, Corrigir automático, 2ª linha) -->
   <script src="js/hidinc.js"></script>
   <script src="js/hiddimensionar.js"></script>
+  <script src="js/hiddncoerente.js"></script>   <!-- #87: desenho = cálculo (o Traçar sai dimensionado; a trava do memorial) -->
   <script src="js/hidcatalogo.js"></script>
   <script src="js/hidlouca.js"></script>   <!-- QUALIDADE VISUAL 3: geometria real das louças, metais e equipamentos (antes das famílias) -->
+  <script src="js/hidcatalogosn.js"></script>   <!-- cotas da ficha Tigre Esgoto Série Normal (luva DN 40 soldável etc.) -->
   <script src="js/hidfamilias.js"></script>
   <!-- TRATAMENTO e FLUIDOS INDUSTRIAIS (17/10/2026, docs/hidro/CONTRATO-TRATAMENTO.md e CONTRATO-INDUSTRIAL.md) -->
   <script src="js/hidtrat.js"></script>
@@ -752,6 +753,7 @@
   <script src="js/hideta.js"></script>
   <script src="js/hidtanques.js"></script>
   <script src="js/hidind.js"></script>
+  <script src="js/hidchuva.js"></script>   <!-- V9: aproveitamento de água de chuva (NBR 15527:2019) e encaminhamento do reúso (motor puro) -->
   <!-- CLIMATIZAÇÃO (17/10/2026, docs/hidro/CONTRATO-CLIMA.md): motores puros na ordem de dependência, as famílias ra-clim-* e a tela (painel Climatização da aba Instalações) -->
   <script src="js/climclima.js"></script>
   <script src="js/climsolar.js"></script>
@@ -769,6 +771,7 @@
   <script src="js/hidprumadas.js"></script>   <!-- PRUMADAS: nome único (AF, AQ, TQ, TV, AP) em planta, isométrico e pranchas (motor puro) -->
   <script src="js/hidisometrico.js"></script>
   <script src="js/hidpranchasedit.js"></script>   <!-- ETAPA 3: o ajuste manual por vista das pranchas do hidro (motor puro): regerar não o apaga -->
+  <script src="js/hidpranchasanalista.js"></script>   <!-- V10 (P13): nós críticos, UHC por TQ, quadro de pressões e rede externa das pranchas do hidro (motor puro) -->
   <script src="js/hidpranchas.js"></script>
   <script src="js/hidpranchaseditui.js"></script>   <!-- ETAPA 3: a camada de edição por cima da folha hidro (viewport, rótulos, câmera, crop, o que se esconde) -->
   <script src="js/hidpranchasui.js"></script>   <!-- GERAR PRANCHAS: a tela de configuração (um clique, memorizada por obra) -->
@@ -813,6 +816,14 @@
   <script src="js/hidpiscinaui.js"></script>   <!-- PISCINA: o bloco do painel Instalações, a casa de máquinas associativa e os ganchos dos geradores -->
   <script src="js/hidpressaoui.js"></script>   <!-- PRESSURIZAÇÃO: opções no cartão e aplicar o conjunto (fiação fina) -->
   <script src="js/hidcalcvivo.js"></script>   <!-- CÁLCULO VIVO: situação, montante/jusante, onde perde pressão e soluções (motor puro) -->
+  <!-- 11/12/2026: estes 7 saíram do grupo bim (J11 do test-hid-integracao: nenhum hid* fora do grupo hidro): seleção/edição do BIM de 14/11, seleção da rede e etiquetas de 01/12, trava de direção de 29/11. O bim.js e o biminstui chamam por global, com guarda. -->
+  <script src="js/hidselecao.js"></script>
+  <script src="js/hidselecaoui.js"></script>
+  <script src="js/hidselrede.js"></script>   <!-- SELECIONAR A REDE: trecho, sistema, mesmo DN, Tab, trocar sistema (motor puro) -->
+  <script src="js/hidselredeui.js"></script>   <!-- SELECIONAR A REDE: aba contextual, botão direito, Tab e atalhos ST/SS -->
+  <script src="js/hidetiquetas.js"></script>   <!-- ETIQUETAS DE TUBO E PRUMADA, seta de escoamento e cota de fundo na planta (motor puro) -->
+  <script src="js/hidetiquetasui.js"></script>   <!-- ETIQUETAS: Etiquetar a vista (todos, faltam, arrumar), nome da prumada, setas e CF -->
+  <script src="js/hidtrava.js"></script>   <!-- TRAVA DE DIREÇÃO DO TUBO no 3D e nos cortes: teclas X, Z, Y, N, B com o traço aberto (29/11/2026) -->
   <script src="js/hidcalcui.js"></script>
   </template>
   <template data-grupo="nucleo">
@@ -991,12 +1002,6 @@
   <script src="js/acervoui.js"></script>   <!-- NativBIM Acervo (E1, 04/12/2026): painel de peças para arrastar ao BIM; índice em data/acervo-indice.json -->
   <script src="js/bimarqtipos.js"></script>   <!-- SELETOR FINO de Porta, Janela e Componente em Propriedades, no molde das instalações (27/10/2026) -->
   <script src="js/biminstcon.js"></script>
-  <script src="js/hidselecao.js"></script>
-  <script src="js/hidselecaoui.js"></script>
-  <script src="js/hidselrede.js"></script>   <!-- SELECIONAR A REDE: trecho, sistema, mesmo DN, Tab, trocar sistema (motor puro) -->
-  <script src="js/hidselredeui.js"></script>   <!-- SELECIONAR A REDE: aba contextual, botão direito, Tab e atalhos ST/SS -->
-  <script src="js/hidetiquetas.js"></script>   <!-- ETIQUETAS DE TUBO E PRUMADA, seta de escoamento e cota de fundo na planta (motor puro) -->
-  <script src="js/hidetiquetasui.js"></script>   <!-- ETIQUETAS: Etiquetar a vista (todos, faltam, arrumar), nome da prumada, setas e CF -->
   <script src="js/biminstarr.js"></script>   <!-- ARRASTAR O TUBO com a rede acompanhando (18/10/2026) -->
   <script src="js/vaoinverter.js"></script>   <!-- PORTAS E JANELAS: inverter dentro/fora e espelhar a mão (20/10/2026) -->
   <script src="js/bimvaoarr.js"></script>   <!-- PORTAS E JANELAS: arrastar na parede + cotas temporárias editáveis (18/10/2026) -->
@@ -1202,7 +1207,6 @@
   <script src="js/biminstpartir.js"></script>
   <script src="js/bimselecao.js"></script>
   <script src="js/bimeixo.js"></script>   <!-- ARRASTE ORTOGONAL NO 3D (27/10/2026) -->
-  <script src="js/hidtrava.js"></script>   <!-- TRAVA DE DIREÇÃO DO TUBO no 3D e nos cortes: teclas X, Z, Y, N, B com o traço aberto (29/11/2026) -->
   <script src="js/bimsetas.js"></script>   <!-- AS SETAS DO TECLADO MOVEM A SELEÇÃO (27/10/2026) -->
   <!-- CONTROLE DE VIDEOGAME (15/10/2026): Xbox 360 com fio no BIM (Gamepad API) — a parte pura (zona morta, mapa de botões, integração por dt) e o gancho do laço de quadro -->
   <script src="js/bimcontrole.js"></script>

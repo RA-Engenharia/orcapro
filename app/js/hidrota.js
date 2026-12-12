@@ -181,6 +181,8 @@
   /* quem vai para onde no esgoto (regra qualitativa — NBR 8160, sem número) */
   var BACIA = { bacia_caixa_acoplada: 1, bacia_valvula: 1 };
   var RECEPTOR = { caixa_sifonada: 1, ralo_sifonado: 1 };
+  /* a peça que é o ponto de um APARELHO da Tabela 3 da NBR 8160 (o pé da espera da máquina de lavar roupa, 11/12/2026): a folha dela vale como a máquina (3 UHC, DN 50, paraCaixa), não como ralo */
+  var PECA_APARELHO = { espera_maquina: "maquina_lavar_roupa" };
   /* ⚠ máquina de lavar não tem sifão: sem desconector o gás do esgoto volta pela mangueira (NBR 8160 —
      todo aparelho do esgoto primário tem desconector). Vai à caixa sifonada; sem caixa, pendência inserirPeca */
   var PARA_CAIXA = { lavatorio: 1, chuveiro: 1, chuveiro_eletrico: 1, bide: 1, banheira: 1, ralo_seco: 1, maquina_lavar_roupa: 1, maquina_lavar_louca: 1 };   // rota:paraCaixa
@@ -1377,7 +1379,7 @@
        "150x185x75" → 75) — geometria da peça comprada, não valor de norma */
     g.pecas.forEach(function (k) {
       var ds = txt(k.dn || B.PECAS[k.peca].dn).split("x"), saidaDn = num(ds[ds.length - 1], 0);   /* PROJETO INTELIGENTE: o DN da PRÓPRIA peça (a caixa 100x100x50 saía como a padrão 150x185x75) */
-      folhas.push({ tipo: "peca", ref: k.id, peca: k, aparelho: k.peca, x: k.x, y: k.y, z: k.z, dnCon: saidaDn });
+      folhas.push({ tipo: "peca", ref: k.id, peca: k, aparelho: PECA_APARELHO[k.peca] || k.peca, x: k.x, y: k.y, z: k.z, dnCon: saidaDn });
     });
     if (!folhas.length) return { arv: null, ops: [], vazio: true };
     if (!raizD) return falha("esgoto: destino (tubo de queda, caixa de inspeção ou ponto) não informado para o ambiente " + g.id, [], { tipo: "destino", sistema: "esgoto", grupo: g.id });
@@ -2849,7 +2851,7 @@
       var apEs = ap === "mictorio" && ESm && ESm.mictorioDe ? ESm.mictorioDe(instDe[id]).aparelho : null;   /* mictório: linha da Tabela 3 pelo Tipo_descarga */
       return { id: String(id), aparelho: ap, aparelhoEs: apEs, saidaEsgoto: saidaEsgoto(instDe[id]), grupo: grupoDe[id] != null ? grupoDe[id] : null, conectores: porFam[id] };
     }).filter(function (a) { return !extra.so || extra.so.indexOf(a.id) >= 0; });
-    var pecas = arr(estado && estado.instalacoes && estado.instalacoes.pecas).filter(function (p) { return p.sistema === "esgoto" && RECEPTOR[p.peca] || p.peca === "ralo_seco"; })
+    var pecas = arr(estado && estado.instalacoes && estado.instalacoes.pecas).filter(function (p) { return p.sistema === "esgoto" && RECEPTOR[p.peca] || p.peca === "ralo_seco" || p.peca === "espera_maquina"; })
       .map(function (p) { return { id: p.id, peca: p.peca, sistema: p.sistema, dn: p.dn, x: p.x, y: p.y, z: p.z, grupo: grupoDe[p.id] != null ? grupoDe[p.id] : null }; });
     return { aparelhos: aparelhos, pecas: pecas, caixasGordura: caixasGordura, obstaculos: obstaculosDoBim(estado, avaliarFam), destinos: extra.destinos || {}, grupos: extra.grupos || [],
              piso: extra.piso, parametros: extra.parametros || {}, opsModelo: extra.opsModelo };

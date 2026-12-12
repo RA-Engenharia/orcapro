@@ -81,12 +81,14 @@
     var lst = arr(st.condutores).filter(function (c) { return c.ok && String(c.calha) === String(cal.id); });
     if (!lst.length || !lst.some(function (c) { return c.dnEf != null; })) return out;   /* calha ainda não dimensionada: o DN sai do cálculo */
     if (!NR) { avisos.erro = "As tabelas da NBR 10844 ainda não carregaram: sem elas o DN não se confere. Espere um instante e clique de novo. Nada foi mudado."; return out; }
+    /* V12 (revisão V7, R1): sem a tabela do vento (ap.chuva_inclinada) nenhuma água entra na área das descidas — antes saía calado; agora diz que o DN NÃO foi conferido */
+    if (C.kVento && C.kVento() == null) { avisos.push("Tabela do vento (NBR 10844 5.1.5, ap.chuva_inclinada) não carregada: o DN das descidas NÃO foi conferido — pendente. Recarregue as tabelas e rode de novo \"Rufos, calhas e descidas\"."); return out; }
     var sg = C.saidasComoGerador(st, cal); if (!sg) { avisos.push("Há trecho da calha com água e sem descida: rode \"Rufos, calhas e descidas\" para conferir o DN."); return out; }
     cfg = cfg || {};
     var I = null;
     if (fin(Number(cfg.intensidade_mm_h)) && cfg.intensidade_mm_h != null && cfg.fonteIntensidade) I = Number(cfg.intensidade_mm_h);
     else {
-      var T = C.periodoCobertura(cal.tipo === "embutida" ? "sem_extravasamento" : cfg.situacao), r = C.intensidadeNBR(cfg.cidade || C.cidadeDaObra(cfg.obra, cfg.cliente).cidade, T);
+      var T = C.periodoCobertura(cal.tipo === "embutida" ? "sem_extravasamento" : cfg.situacao), r = C.intensidadeNBR(cfg.cidade || C.cidadeDaObra(cfg.obra, cfg.cliente).cidade, T, { postoReferencia: cfg.postoReferencia, postoConfirmado: cfg.postoConfirmado });
       I = r.valor_mm_h; if (r.aviso) avisos.push(r.aviso);
     }
     if (I == null) { avisos.push("Sem intensidade de chuva: DN não conferido."); return out; }

@@ -96,7 +96,7 @@
     if (altos.length) {
       var lim = Math.min.apply(null, altos.map(function (p) { return p.pmax; })), cotaV = Math.max.apply(null, altos.map(function (p) { return num(p.cota, -Infinity); }));
       out.push({ tipo: "vrp", elementos: altos.map(function (p) { return p.famInst; }),
-        texto: "Pressão ALTA em " + altos.map(function (p) { return p.famInst + " (" + f2(p.pest) + " kPa > " + f2(p.pmax) + " kPa)"; }).slice(0, 4).join(", ") + ": instale VÁLVULA REDUTORA DE PRESSÃO no início do ramal/coluna que alimenta esses pontos (abaixo da cota " + f2(cotaV) + " m), regulada para no máximo " + f2(lim) + " kPa na saída (NBR 5626:2020 6.9.5), com registro antes e depois e filtro a montante. Modelo: escolha pela ficha do fabricante (o catálogo da RA ainda não tem VRP — pendência).",   // hid:ok até 4 pontos no texto
+        texto: "Pressão ALTA em " + altos.map(function (p) { return p.famInst + " (" + f2(p.pest) + " kPa > " + f2(p.pmax) + " kPa)"; }).slice(0, 4).join(", ") + ": instale VÁLVULA REDUTORA DE PRESSÃO no início do ramal/coluna que alimenta esses pontos (abaixo da cota " + f2(cotaV) + " m), regulada para no máximo " + f2(lim) + " kPa na saída (NBR 5626:2020 6.9.4), com registro antes e depois e filtro a montante. Modelo: escolha pela ficha do fabricante (o catálogo da RA ainda não tem VRP — pendência).",   // hid:ok até 4 pontos no texto
         regulagem_kpa: lim });
     }
     if (baixos.length) {

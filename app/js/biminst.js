@@ -224,6 +224,10 @@
   var PECAS = {
     ralo_sifonado:  { nome: "Ralo sifonado", sistemas: ["esgoto", "pluvial"], dns: ["100x40"], dn: "100x40", material: "pvc", ifc: "IFCWASTETERMINAL", forma: "cil", r: 0.05, h: 0.12, prof: 0.45, captura: 0.09 },
     ralo_seco:      { nome: "Ralo seco", sistemas: ["esgoto"], dns: ["100x40"], dn: "100x40", material: "pvc", ifc: "IFCWASTETERMINAL", forma: "cil", r: 0.05, h: 0.12, prof: 0.45, captura: 0.09 },
+    /* ESPERA DA MÁQUINA DE LAVAR ROUPA (11/12/2026, defeito D3 da revisão do especialista): o PÉ do tubo de espera vertical DN 50 do ponto de esgoto da máquina (NBR 8160:1999, Tabela 3:
+       3 UHC, DN mínimo 50). Substitui o ralo seco de piso que o kit punha (contado como 2 UHC, DN 40). O ramal sai deste pé até a caixa sifonada (o desconector); o tubo vertical do kit sobe até a altura da espera.
+       Medidas de DESENHO (a conexão do pé), não de projeto. Orçado como o JOELHO 90° PVC esgoto DN 50 de ramal (a conexão que ele é; ver itemPeca). */
+    espera_maquina: { nome: "Pé da espera da máquina de lavar roupa", sistemas: ["esgoto"], dns: ["50"], dn: "50", material: "pvc", ifc: "IFCPIPEFITTING", forma: "cil", r: 0.035, h: 0.06, prof: 0.10, captura: 0.05 },
     caixa_sifonada: { nome: "Caixa sifonada", sistemas: ["esgoto", "pluvial"], dns: ["100x100x50", "150x185x75"], dn: "150x185x75", material: "pvc", ifc: "IFCWASTETERMINAL", forma: "cil", r: 0.075, h: 0.185, prof: 0.6, captura: 0.12 },
     caixa_4x2:      { nome: "Caixa 4×2 (parede)", sistemas: ["eletrica"], dns: ["-"], dn: "-", material: "pvc", materiais: ["pvc", "metalica"], ifc: "IFCJUNCTIONBOX", forma: "caixa", w: 0.1016, hh: 0.0508, d: 0.05, captura: 0.08 },
     caixa_4x4:      { nome: "Caixa 4×4 (parede)", sistemas: ["eletrica"], dns: ["-"], dn: "-", material: "pvc", materiais: ["pvc", "metalica"], ifc: "IFCJUNCTIONBOX", forma: "caixa", w: 0.1016, hh: 0.1016, d: 0.05, captura: 0.09 },
@@ -502,6 +506,8 @@
     var dn = P.dns.indexOf(txt(o.dn)) >= 0 ? txt(o.dn) : P.dn;
     var k = { id: o.id, peca: o.peca, sistema: sis, material: mat, dn: dn, x: x, y: y, z: z, rotY: num(o.rotY, 0) };
     if (o.saidaGirada === true) k.saidaGirada = true;
+    /* ESPERA DA MÁQUINA DE LAVAR ROUPA (11/12/2026): "com aquecimento" (descarga quente — NBR 5688, CT 45 °C na série normal). Padrão falso: as máquinas comuns no Brasil descarregam água fria/morna */
+    if (o.peca === "espera_maquina" && o.aquecimento === true) k.aquecimento = true;
     /* BOCAS (13/11/2026): quanto o CORPO da caixa/ralo desceu com o prolongador (m; a grelha fica no piso acabado). Limitado ao prolongador que existe
        (limiteRebaixo: 1 peça comercial de 200 mm com insumo SINAPI no Ø da caixa) — o instAlterar não grava valor fora disso (revisão 13/11, achado 5) */
     if (num(o.rebaixo, 0) > 0) { var limR = limiteRebaixo(o); if (limR > 0) k.rebaixo = r4(Math.min(num(o.rebaixo, 0), limR)); }   /* A6: a pessoa girou a saída da caixa/ralo (vale até em 0°) — sem o campo, rotY 0 = livre */
@@ -652,7 +658,7 @@
     if (o.op === "instAlterar" && o.id != null) {
       var alvo = est.trechos[o.id] || est.pecas[o.id]; if (!alvo) return false;
       var novo = copia(alvo);
-      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof", "nivelId"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
+      ["sistema", "material", "dn", "aplicacao", "pn", "classe", "iso", "larg", "alt", "bitola", "serie", "peca", "alturaPiso", "rotY", "saidaGirada", "rebaixo", "aquecimento", "continua", "juntaIni", "juntaFim", "juntaMotivo", "emenda", "excentrica", "comentarios", "nome", "faseCriada", "faseDemolida", "pecaIni", "pecaFim", "partidoIni", "partidoFim", "tipoCaixa", "tampa", "prof", "nivelId"].forEach(function (k) { if (o[k] !== undefined) novo[k] = o[k]; });
       if (o.nivelId === "" || o.nivelId === null) delete novo.nivelId;   /* "Atribuir pavimento" com vazio tira a marca */
       if (o.continua === "") delete novo.continua;
       if (o.pecaIni === "") delete novo.pecaIni;
@@ -1876,6 +1882,9 @@
   /* a MÃO DE OBRA da composição SINAPI da peça ANÁLOGA (escolhida pelo gerador: mesmo material, DN igual ou o imediatamente acima, mesma aplicação) para o item que
      leva insumo ou referência de mercado. null = o item não está na lista; { falta: true } = está, mas não há composição análoga (pendência visível) */
   function moAnalogaDe(item) {
+    /* EXTINTOR de pó ABC do Hidro (mercadoDireto, BACKLOG #88 / revisão 11/12/2026): preço de varejo = só a peça; a montagem (suporte e fixação) é a MO da SINAPI 101908
+       (extintor PQS 4 kg, fornecimento e instalação) + as 2 buchas — a mesma linha da família inc-extintor (js/orcmodelo.js, daFamilia) */
+    if (item && item.mercadoDireto && /^abc/.test(txt(item.chaveExtra))) return { codigo: "101908", descricao: "EXTINTOR DE INCÊNDIO PORTÁTIL COM CARGA DE PQS DE 4 KG, CLASSE BC - FORNECIMENTO E INSTALAÇÃO", observacao: "extintor portátil fornecido e instalado: encanador + auxiliar (suporte e fixação na parede)", insumos: ["4350"], texto: "mão de obra da composição 101908 (montagem do extintor)" };
     var T = tabela(); if (!T || !T.insumos || !item || !item.peca || !item.material) return null;
     var e = T.insumos[chaveMat(item)]; if (!e) return null;
     var gt = GRUPO_TABELA[grupoDe(item.sistema)], m = e.mo ? e.mo[gt + ":" + item.aplicacao] : null;
@@ -2080,6 +2089,8 @@
       if (oc.mercadoSoma) { it.mercadoSoma = oc.mercadoSoma; it.mercadoRotulo = oc.mercadoRotulo; }
       return it;
     }
+    /* ESPERA DA MÁQUINA (11/12/2026): o pé do tubo de espera é um joelho 90° DN 50 de ramal de descarga — a SINAPI tem a composição (a mesma chave da conexão) */
+    if (k.peca === "espera_maquina") { it.peca = "joelho90"; it.material = "pvc_esgoto"; it.aplicacao = "ramal"; it.dn = "50"; it.nome = "Joelho 90° PVC esgoto DN 50 (pé da espera da máquina de lavar roupa)"; return it; }
     if ((PECAS[k.peca] || {}).semSinapi) it.semTabela = "a SINAPI 06/2026 não tem composição mapeada para " + PECAS[k.peca].nome.toLowerCase() + " — pendente (nunca a parecida)";   /* F3 incêndio */
     if (k.peca === "extintor") extintorDoHidro(k, avaliarFam, it);
     return it;

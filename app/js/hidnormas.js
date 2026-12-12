@@ -148,6 +148,26 @@
   }
   function mesclarFonte(a, b) { var o = copia(a) || {}; Object.keys(b || {}).forEach(function (k) { if (!vazio(b[k])) o[k] = b[k]; }); return o; }
   function valor(chave, filtro, coluna) { var c = consulta(chave, filtro, coluna); return c.ok ? c.valor : null; }
+  /* -------------------------------------------------------- CHUVA LOCAL (IDF)
+   * I = K·T^a/(t+b)^c (mm/h; T em anos, t em min) da tabela ap.idf (equação publicada, com a fonte de cada cidade).
+   * Casa a cidade pelo nome da tabela ("Uberlândia/MG"), sem diferenciar maiúscula nem acento. Cidade fora da tabela, T ≤ 0
+   * ou t fora da faixa de validade da equação → { ok:false, motivo }: nunca um valor emprestado de outra cidade. */
+  function semAcento(s) { var r = String(s == null ? "" : s).toLowerCase(); try { r = r.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) {} return r.replace(/\s+/g, " ").trim(); }
+  function idf(localidade, T, t) {
+    var ref = "ap.idf[" + localidade + "]", chave = semAcento(localidade);
+    var tb = tabela("ap.idf");
+    if (!tb) return { ok: false, ref: ref, motivo: "tabela ap.idf não carregada (dados-fonte/hidro/normas)" };
+    var lin = chave ? tb.linhas.filter(function (l) { return semAcento(l.localidade) === chave; })[0] : null;
+    if (!lin) return { ok: false, ref: ref, motivo: "sem equação de chuva (IDF) para " + localidade };
+    var c = consulta("ap.idf", { localidade: lin.localidade }, "K");
+    if (!c.ok) return { ok: false, ref: ref, motivo: c.motivo };
+    var TT = Number(T), tt = Number(t), K = Number(lin.K), a = Number(lin.a), b = Number(lin.b), cc = Number(lin.c);
+    if (!(TT > 0) || !(tt > 0) || !isFinite(K + a + b + cc)) return { ok: false, ref: ref, motivo: "T ou t inválido para a equação IDF de " + lin.localidade };
+    var tmin = vazio(lin.t_min_validade_min) ? null : Number(lin.t_min_validade_min), tmax = vazio(lin.t_max_validade_min) ? null : Number(lin.t_max_validade_min);
+    if ((tmin != null && tt < tmin) || (tmax != null && tt > tmax)) return { ok: false, ref: ref, motivo: "t = " + tt + " min fora da faixa de validade da equação de " + lin.localidade + " (" + tmin + " a " + tmax + " min)" };
+    var I = K * Math.pow(TT, a) / Math.pow(tt + b, cc);
+    return { ok: true, valor_mm_h: I, localidade: lin.localidade, K: K, a: a, b: b, c: cc, T: TT, t: tt, fonte: c.fonte, linha: lin };
+  }
   /* null = há valor; senão { chave, motivo } */
   function pendente(chave, filtro, coluna) { var c = consulta(chave, filtro, coluna); return c.ok ? null : { chave: chave, ref: c.ref, motivo: c.motivo }; }
 
@@ -177,6 +197,8 @@
         usou(c);
         return linhas(chave, filtro);
       },
+      /* fonte que não vem de tabela do HidNormas (ex.: ábaco digitalizado da Figura 3): entra na seção "normas" do memorial */
+      usouFonte: function (f) { if (f && f.chave && !usadas[f.chave]) { usadas[f.chave] = f; ordemU.push(f.chave); } },
       /* pendência que não é de tabela (ex.: aparelho sem nome conhecido) */
       pendencia: function (chave, motivo, usadoEm) { faltou({ chave: chave, ref: chave, motivo: motivo }, usadoEm); },
       normas: function () { return ordemU.map(function (k) { return usadas[k]; }); },
@@ -189,7 +211,7 @@
   var HidNormas = {
     VERSAO: 1, APELIDOS: APELIDOS,
     carregar: carregar, reiniciar: reiniciar, ehFixture: ehFixture, normalizar: normalizar,
-    tabela: tabela, linhas: linhas, consulta: consulta, valor: valor, fonte: fonte, pendente: pendente,
+    tabela: tabela, linhas: linhas, consulta: consulta, valor: valor, fonte: fonte, pendente: pendente, idf: idf,
     contexto: contexto,
     chaves: function () { return Object.keys(base().tabelas); },
     pendentesDaFonte: function () { return base().pendentes.slice(); }

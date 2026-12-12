@@ -303,6 +303,8 @@
   function paraPrancha(amb, ctx) {
     ctx = ctx || ctxAtual();
     if (!ctx.resultado) { toast("Dimensione primeiro (Instalações › Dimensionar): a perspectiva leva os DN do cálculo.", "aviso"); return null; }
+    var tvH = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;   /* #87: DN do modelo ≠ calculado → nada sai */
+    if (tvH && tvH.bloqueia) { toast(tvH.texto, "aviso"); return null; }
     var c = lerMemoria(ctx.obraKey), cj = {};
     HP().CONJUNTOS.forEach(function (k) { cj[k] = k === "perspectivas"; });
     c.conjuntos = cj; c.perspectiva = { vista: c.perspectiva.vista, ambientes: [amb.nome] };

@@ -524,6 +524,8 @@
       ], material: "Polietileno"
     };
   }
+  /* SAÍDA da caixa d'água: a ponta do último toco desenhado (js/hidlouca.js, "lig-saida": adaptador até R + 0,03, toco de 4 cm, registro de 7 cm, toco de 5 cm = R + 0,19) — o tubo do barrilete pega ali, não 16 cm para dentro do registro (11/12/2026) */
+  var SAIDA_PONTA_CX = "0.19";   /* hid:ok ponta do desenho da saída (adaptador 3 + toco 4 + registro 7 + toco 5 cm) */
   ESPECS.push(reserv("hid-caixa-dagua", "Caixa d'água", "reservatorio_caixa_dagua", "diametro_com_tampa_mm", "altura_com_tampa_mm", "Caixa d'água de polietileno (Fortlev)."));
   ESPECS.push(reserv("hid-cisterna", "Cisterna", "reservatorio_cisterna", "diametro_base_mm", "altura_total_mm", "Cisterna (Fortlev e Amanco)."));
   ESPECS.push(reserv("hid-reservatorio-tanque", "Reservatório tipo tanque (polietileno)", "reservatorio_tanque", "diametro_total_mm", "altura_total_mm",
@@ -551,7 +553,7 @@
       e.conectores = [
         { id: "entrada", nome: "Entrada (alimentação, no corpo)", sistema: "agua_fria", dn: "DN_entrada", x: "-(" + r.R + "*" + r.kE + " + 0.056)", y: "(" + r.B + ")*0.86", z: "0",   /* hid:ok adaptador desenhado */
           porta: "alimentacao", papel: "entrada", dir: dv("esq"), origemPos: "desenho", aConferir: "furo feito na obra (a ficha Fortlev não cota): altura = proporção do desenho, com a boia" },
-        { id: "saida", nome: "Saída (consumo, na base)", sistema: "agua_fria", dn: "DN_saida", x: r.R + " + 0.026", y: "0.03", z: "0",   /* hid:ok adaptador desenhado */
+        { id: "saida", nome: "Saída (consumo, na base)", sistema: "agua_fria", dn: "DN_saida", x: r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026"), y: "0.03", z: "0",   /* hid:ok adaptador desenhado */
           porta: "distribuicao", papel: "saida", dir: dv("dir"), origemPos: "desenho", aConferir: "furo feito na obra: 3 cm acima do fundo (não puxa sedimento); a ficha não cota" },
         { id: "extravasor", nome: "Extravasor (acima do nível máximo)", sistema: "agua_fria", dn: "DN_extravasor", x: "0", y: "(" + r.B + ")*0.93", z: r.R,   /* hid:ok proporção do desenho */  /* o Traçar (barrilete) grava Ad/Ang/Y_extravasor: o conector SEGUE o furo e o tubo (27/10/2026, frente 1b-ii D9) — ver o ajuste logo abaixo do ESPECS.forEach */
           porta: "extravasor", papel: "saida", dir: dv("frente"), origemPos: "desenho", aConferir: "posição e DN do extravasor: a ficha Fortlev só dá orientação em desenho; altura = proporção do desenho acima da alimentação; furo na parede do corpo (o 3D ainda não desenha o adaptador dele)" },
@@ -579,7 +581,7 @@
       /* N23 (26/10/2026): a 2ª saída (coluna exclusiva da válvula de descarga) — só existe quando o Traçar a grava (Ad_saida2 > 0), no
          mesmo raio e cota da saída, girada de Ang_saida2. O cálculo a trata como o mesmo nó da saída (js/hidgrafo.js) */
       if (e.id !== "hid-cisterna") e.conectores.push({ id: "saida2", nome: "2ª saída (válvula de descarga)", sistema: "agua_fria", dn: "Ad_saida2", visivel: "Ad_saida2 > 0", porta: "distribuicao", papel: "saida", dir: dv("dir"), origemPos: "desenho", aConferir: "a direção acompanha Ang_saida2 (aqui, no ângulo 0)",
-        x: "(" + r.R + " + 0.026)*cos(Ang_saida2*57.2957795)", y: "0.03", z: "-(" + r.R + " + 0.026)*sen(Ang_saida2*57.2957795)" });   /* hid:ok rad → graus (as fórmulas da família usam graus) */
+        x: "(" + r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026") + ")*cos(Ang_saida2*57.2957795)", y: "0.03", z: "-(" + r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026") + ")*sen(Ang_saida2*57.2957795)" });   /* hid:ok rad → graus (as fórmulas da família usam graus) */
     });
   })();
 
@@ -1093,7 +1095,7 @@
       { id: "af", nome: "Entrada de água fria", sistema: "agua_fria", dn: "DN_agua", x: "Largura/4", y: "0", z: "Profundidade*0.45", papel: "entrada", dir: dv("piso"), origemPos: "interpretado", aConferir: "ligações na base do aparelho (a ficha não cota; AF à direita, AQ à esquerda de quem olha)" },
       { id: "aq", nome: "Saída de água quente", sistema: "agua_quente", dn: "DN_agua", x: "-Largura/4", y: "0", z: "Profundidade*0.45", papel: "saida", dir: dv("piso"), origemPos: "interpretado", aConferir: "ligações na base do aparelho (a ficha não cota; AF à direita, AQ à esquerda de quem olha)" }
     ], material: "Branco" });
-  /* FRENTE H6 (21/10/2026): NBR 13103:2020 — o TIPO quanto à exaustão (Anexo A), a POTÊNCIA e o duto viram parâmetros do tipo, lidos da
+  /* FRENTE H6 (21/10/2026): NBR 13103:2024 — o TIPO quanto à exaustão (Anexo A), a POTÊNCIA e o duto viram parâmetros do tipo, lidos da
      ficha. "B23 (exaustão forçada)" (Rinnai) = B23; "Forçada" sem dizer onde está o ventilador (Komeco) = "B22/B23" (as regras dos dois
      são as mesmas: 6.4.2.1, 7.3), INTERPRETADO; tiragem "Natural" com chaminé (Orbis) = B11, INTERPRETADO (a ficha não diz se tem o
      sensor AS/BS do 6.3.2.1). Sem fonte = vazio → pendência no Traçar, nunca um padrão silencioso. */
@@ -1122,10 +1124,10 @@
   function DADONUM(chave) { return function (it) { var v = (it.dados || {})[chave]; return typeof v === "number" ? { v: v, origem: "catalogo" } : null; }; }
   function DADOTXT(chave) { return function (it) { var v = (it.dados || {})[chave]; return v != null && txt(v) ? { v: txt(v), origem: "catalogo" } : null; }; }
   var PARAM_GAS = [
-    XC("Tipo_NBR13103", "texto", "", GRUPO, "Tipo do aparelho a gás quanto à exaustão (ABNT NBR 13103:2020, Anexo A): A1/A2/A3 (AS = sensor), B11/B11AS/B11BS, B22, B23, C1/C3/C5. Vazio = a ficha não diz (pendência)", TIPOGAS),
+    XC("Tipo_NBR13103", "texto", "", GRUPO, "Tipo do aparelho a gás quanto à exaustão (ABNT NBR 13103:2024, Anexo A): A1/A2/A3 (AS = sensor), B11/B11AS/B11BS, B22, B23, C1/C3/C5. Vazio = a ficha não diz (pendência)", TIPOGAS),
     XC("Potencia_kW", "numero", 0, GRUPO, "Potência nominal do aparelho a gás (kW), da ficha; 0 = a ficha não dá (pendência)", POTGAS),
     X("Chamine_diametro_mm", "numero", 0, GRUPO, "Diâmetro do duto de exaustão da ficha (mm); 0 = a ficha não dá → NBR 13103, Anexo E, Método 2", CHAMGAS),
-    X("Chamine_saida", "texto", "fachada", "Instalação", "Por onde sai o duto de exaustão: fachada (pela parede atrás do aparelho) ou cobertura (B11 acima de 24,4 kW: NBR 13103:2020 7.2.1)")
+    X("Chamine_saida", "texto", "fachada", "Instalação", "Por onde sai o duto de exaustão: fachada (pela parede atrás do aparelho) ou cobertura (B11 acima de 24,4 kW: NBR 13103:2024 7.2.1)")
   ];
   ESPECS.forEach(function (e) { if (e.id === "hid-aquecedor-gas") PARAM_GAS.forEach(function (g) { e.geo.push(g); }); });
   /* N23 (23/10/2026, orçamento 100 %): a peça SEM composição SINAPI do produto (o chuveiro/ducha metálico — a SINAPI só tem o elétrico
@@ -1415,7 +1417,7 @@
         Link_ficha: "http://api.aecweb.com.br/cls/catalogos/docol/catalogo_geral_docol.pdf", Arquivo_ficha: "Docol - Catalogo Geral de Produtos.pdf", Edicao_ficha: "Catálogo Geral Docol (AECweb)", Pagina_ficha: 253, Pagina_cotas: 253,
         Cotas_ficha: "166,5; 106; 33 (eixo ao topo); 250 (altura); G 1/2\"; planta 33 + 39", Vazao_L_min: 40, Pressao_texto: "1.200 L em 30 min com pressão dinâmica de 3 kgf/cm² (gráfico da ficha)",
         Comprimento: 0.1665, Altura: 0.25, Largura: 0.072, DN_entrada: 20 },
-      "Docol, Catálogo Geral, p.253 (desenho cotado da Torneira de Boia Alta Vazão)", ["DN_entrada (rosca G 1/2\" = DN 20 soldável: regra de ligação)", "Vazao_L_min: 1.200 L / 30 min do gráfico a 300 kPa (não é vazão nominal)"])] });
+      "Docol, Catálogo Geral, p.253 (desenho cotado da Torneira de Boia Alta Vazão)", ["Largura (planta 33 + 39 = 72 mm: soma de duas cotas do desenho)", "DN_entrada (rosca G 1/2\" = DN 20 soldável: regra de ligação)", "Vazao_L_min: 1.200 L / 30 min do gráfico a 300 kPa (não é vazão nominal)"])] });
   NOVAS["hid-torneira-boia"] = { g: "boia", p: { L: "Comprimento", H: "Altura", W: "Largura" }, env: ["Comprimento/2", "0.033*Altura/0.25 - Altura", "0", "Comprimento", "Altura", "Largura"], x: [] };
 
   /* 7) TELA NA PONTA DO TUBO — saída do extravasor e da limpeza (nota do projeto: "telas ou malhas de material resistente") */
@@ -1675,7 +1677,7 @@
       var A = cota(Tv, "A", dn), B = cota(Tv, "B", dn), C = cota(Tv, "C", dn), D = cota(Tv, "D", dn), DE = cota(Tv, "DE", dn), DL = cota(Tv, "DL", dn), pe = SND.tubo.e[String(dn)];
       return snTipo("hid-sn-valvula-retencao", dn, Tv.pag, { Comprimento_total: mm(A), Prof_bolsa: mm(B), Cota_C: mm(C), D_tubo: mm(D), DE_corpo: mm(DE), Largura_tampa: mm(DL), Altura_tampa: mm(DL / 4), Parede: mm(pe), Prof_bolsa_tubo: mm(SND.tubo.B[String(dn)]) },   /* hid:ok altura da tampa = proporção de desenho */
         "A=" + A + "; B=" + B + "; C=" + C + "; D=" + D + "; DE=" + DE + "; DL=" + DL + "; parede=" + pe + " (tubo SN, p.7)",
-        ["Sentido das letras (leitura nossa do desenho): A = comprimento total, B = comprimento de cada bolsa, D = Ø do tubo que entra, DE = Ø externo do corpo, DL = Ø da tampa superior", "C: o sentido no desenho não foi lido — a cota fica no tipo, não é usada no desenho", "B (92,2 / 121,5) tampouco entra no desenho: a bolsa é desenhada com a profundidade do tubo SN da ficha (p.7: 55 / 73), o que deixa a parte alargada com ~60 % do comprimento",
+        ["Sentido das letras (leitura nossa do desenho): A = comprimento total, B = comprimento de cada bolsa, D = Ø do tubo que entra, DE = Ø externo do corpo, DL = Ø da tampa superior", "Altura_tampa (DL/4: proporção de desenho, a ficha não cota)", "Prof_bolsa_tubo (a do tubo SN da ficha, p.7: 55 / 73 mm)", "C: o sentido no desenho não foi lido — a cota fica no tipo, não é usada no desenho", "B (92,2 / 121,5) tampouco entra no desenho: a bolsa é desenhada com a profundidade do tubo SN da ficha (p.7: 55 / 73), o que deixa a parte alargada com ~60 % do comprimento",
          "Parede: a do tubo SN da ficha (p.7); a ficha não cota a parede desta peça. Altura da tampa (DL/4), pescoço, aro, parafusos, transição do corpo e seta de fluxo: proporção de desenho", "Sentido do fluxo: a ficha não marca a seta — a face +X é a saída por convenção; conferir a seta do produto"]);
     });
     ESPECS.push({ id: "hid-sn-valvula-retencao", nome: "Válvula de retenção de esgoto", categoria: "conexao_tubo", sistemas: ["esgoto"], tipos: [], generico: false, tiposFicha: tiposV,
@@ -1987,7 +1989,7 @@
   };
   /* LOTE 3-5 (13/11/2026, pedido do Rogério): TODO aparelho de consumo leva vazão, pressão mínima e estática máxima — alimentam o cálculo de
      pressão em cores do barrilete. Valor da ficha vence; o que a ficha não traz vem da NORMA, com a fonte escrita e Origem_hidraulica = "norma":
-       pressão dinâmica mínima no ponto 10 kPa (NBR 5626:2020, 6.9.2) e estática máxima 400 kPa (6.9.5) — dados-fonte/hidro/normas/nbr5626-2020.json;
+       pressão dinâmica mínima no ponto 10 kPa (NBR 5626:2020, 6.9.2) e estática máxima 400 kPa (6.9.4) — dados-fonte/hidro/normas/nbr5626-2020.json;
        vazão de projeto da NBR 5626:1998 Tabela A.1 (excluída na edição 2020; lida via TCC UFRGS 2022 — fonte SECUNDÁRIA) — dados-fonte/hidro/normas/nbr5626.json.
      Nada de valor inventado: aparelho sem linha na Tabela A.1 (aquecedor, boiler) fica sem vazão de norma e diz isso na fonte. */
   var CONSUMO = {   /* família → vazão de projeto (L/s) da Tabela A.1, por nome do tipo quando a linha depende do uso */
@@ -1998,7 +2000,7 @@
     "hid-misturador": function (n) { return /Bidê/i.test(n) ? 0.1 : /Cozinha/i.test(n) ? 0.25 : /Banheira/i.test(n) ? 0.3 : /Chuveiro|Ducha/i.test(n) ? 0.2 : 0.15; },
     "hid-aquecedor-gas": null, "hid-aquecedor-eletrico-passagem": null, "hid-boiler-eletrico": null, "hid-boiler-gas": null
   };
-  var F_PMIN = "NBR 5626:2020, 6.9.2 (pressão dinâmica mínima no ponto de utilização, 10 kPa)", F_PMAX = "NBR 5626:2020, 6.9.5 (pressão estática máxima, 400 kPa)",
+  var F_PMIN = "NBR 5626:2020, 6.9.2 (pressão dinâmica mínima no ponto de utilização, 10 kPa)", F_PMAX = "NBR 5626:2020, 6.9.4 (pressão estática máxima, 400 kPa)",
       F_VAZ = "NBR 5626:1998, Tabela A.1 (vazão de projeto; via RHEINHEIMER, TCC UFRGS 2022, p.33 — fonte secundária)";
   function hidraulica(fam) {
     if (!Object.prototype.hasOwnProperty.call(CONSUMO, fam.id)) return;
@@ -2029,14 +2031,14 @@
         Link_fabricante: "https://www.tigre.com.br/produto/caixa-de-gordura-dn-100", Link_ficha: "https://tigresite.s3.amazonaws.com/fichastecnica/default/files/produtos/ficha-tecnica/FT_Caixa%20de%20Gordura-compactado%20%281%29.pdf",
         Edicao_ficha: "ficha técnica Tigre Caixas de Gordura (nov/2018) e página do produto (lida em 14/11/2026)", Pagina_ficha: 1, Pagina_cotas: 4,
         Preco_referencia: 373.7, Preco_fonte: "Amazon BR, anúncio Caixa de gordura DN 100 Tigre (busca do Rogério, print de 14/11/2026)", Preco_data: "2026-11-14" },
-      conferir: ["Corpo_altura (h = 449 menos a tampa de 50: leitura do desenho)", "Altura (ponto de saída a C = 5 cm do topo do corpo + a tampa)", "DN_entrada 75 = a entrada Dn2 da ficha; as duas laterais (Dn1) são DN 50"] },
+      conferir: ["Diametro (D = 295 arredondado a 300 para o desenho)", "Corpo_altura (h = 449 menos a tampa de 50: leitura do desenho)", "Altura (ponto de saída a C = 5 cm do topo do corpo + a tampa)", "DN_entrada 75 = a entrada Dn2 da ficha; as duas laterais (Dn1) são DN 50"] },
     "hid-caixa-inspecao": { tipo: /^t-tigre-27801056/, v: { Corpo_diametro: 0.3, Corpo_altura: 0.199, Largura_bocais: 0.458, Largura_bocais_z: 0.458, Tampa_lado: 0.348, Tampa_esp: 0.05, Porta_tampa_lado: 0.388,
         Bocas_abaixo_topo: 0.109, Altura: 0.159, DN_entrada: 100, DN_saida: 100, Diametro: 0.3, Estilo_tigre: true,
         Cotas_ficha: "ficha Tigre caixa de inspeção ESG DN100: A=388 (porta-tampa), C=458 (nos bocais), D=300 (corpo), H=249; 4 x DN 100; tampa A=B=348, E=50",
         Link_fabricante: "https://www.aecweb.com.br/produto/caixa-de-inspecao-tigre/12995", Link_ficha: "https://www.aecweb.com.br/produto/caixa-de-inspecao-tigre/12995",
         Edicao_ficha: "AECweb (página da Tigre, lida em 14/11/2026); tampa: ficha técnica Tigre da linha (nov/2018, p.4)", Pagina_ficha: 1, Pagina_cotas: 1,
         Preco_referencia: 0, Preco_fonte: "sem preço lido do modelo 27801056 (as ofertas da busca são de outros modelos)", Preco_data: "" },
-      conferir: ["Largura_bocais e Largura_bocais_z (Ø 300 + as bolsas DN 100: leitura da foto, a ficha não cota)", "Bocas_abaixo_topo (meia altura do corpo: foto)"] }
+      conferir: ["Corpo_altura (H = 249 menos a tampa de 50)", "Altura (ponto de saída: Bocas_abaixo_topo + a tampa de 50 mm; derivada, leitura do desenho)", "Largura_bocais e Largura_bocais_z (Ø 300 + as bolsas DN 100: leitura da foto, a ficha não cota)", "Bocas_abaixo_topo (meia altura do corpo: foto)"] }
   };
   /* FAMÍLIAS CAIXAS (14/11/2026, "uma fonte só"): as caixas sifonadas Amanco do catálogo levam as cotas da MESMA tabela que o motor de bocas
      (js/hidbocas.js) e a peça do traçado (js/biminstgeo.js cotasPeca) usam — js/biminstgeodados.js pecas.caixa_sifonada (ficha Amanco
@@ -2158,7 +2160,7 @@
          do parâmetro é medida a partir do EIXO; o corpo desce 1,15 × o raio (rb = 0,32 × a largura, no máximo 22 mm) abaixo dele e a caixa do fabricante o inclui */
       var abaixo = /^hid-registro-esfera$/.test(fam.id) ? 0 : Math.min(0.32 * c[1], 22) * 1.15;
       v.Comprimento = mm(c[0]); v.Profundidade = mm(c[1]); v.Altura = mm(c[2] - abaixo);
-      v.Cotas_ficha = (v.Cotas_ficha ? v.Cotas_ficha + "; " : "") + "caixa do fabricante (cód. " + v.Codigo + "): comprimento " + c[0] + ", largura " + c[1] + ", altura total " + c[2] + " mm";
+      v.Cotas_ficha = (v.Cotas_ficha ? v.Cotas_ficha + "; " : "") + "caixa do fabricante (cód. " + v.Codigo + "): comprimento " + c[0] + ", largura " + c[1] + ", altura total " + c[2] + " mm" + (abaixo ? "; Altura do parâmetro (medida do eixo) = " + (Math.round((c[2] - abaixo) * 10) / 10) + " mm = altura total menos o corpo abaixo do eixo (" + (Math.round(abaixo * 10) / 10) + " mm)" : "");
       var resto = String(v.Conferir || "").split("; ").filter(function (x) { return x && !/\(padrão de reserva\)$/.test(x); });
       v.Conferir = resto.join("; "); t.conferir = (t.conferir || []).filter(function (x) { return !/\(padrão de reserva\)$/.test(x); });
       if (!resto.length) v.A_conferir = false;

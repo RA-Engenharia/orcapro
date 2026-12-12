@@ -55,9 +55,9 @@
     /* sem a divisão: um ERRO de dado, e nada mais (revisão 21/10/2026). Antes auditava tudo como obrigatório e a casa sem a divisão
        recebia "porta do banheiro < 0,80" e "fora da rota acessível" — falsos numa A-1, onde a lei não obriga. Sem a divisão, não passa. */
     if (ob.obrigatoria == null && !flag) {
-      var Lsg = A.leitura(est, aval, dados), sg = A.sugerirDivisao(Lsg), sols = sg.sugestoes.map(function (x) {
+      var Lsg = A.leitura(est, aval, dados), sg = A.sugerirDivisao(Lsg, dados), sols = sg.sugestoes.map(function (x) {
         var d = R.divisoes().filter(function (y) { return y.divisao === x.divisao; })[0] || {};
-        return { id: "div-" + x.divisao, texto: "Definir a divisão como " + x.divisao + " — " + (d.descricao || "") + " (confiança " + x.confianca + ")", muda: x.motivo + ". " + (x.divisao === "A-1" ? "Residência unifamiliar: acessibilidade não obrigatória." : "Multifamiliar: áreas de uso comum acessíveis.") + " Desfaz em Dados da edificação.", dados: { divisao: x.divisao } };
+        return { id: "div-" + x.divisao, texto: "Definir a divisão como " + x.divisao + " — " + (d.descricao || "") + " (confiança " + x.confianca + ")", muda: x.motivo + ". " + (x.divisao === "A-1" ? "Residência unifamiliar: acessibilidade não obrigatória." : x.divisao === "B-1" ? "Hospedagem: não é isenta; confira a acessibilidade (NBR 9050) dos quartos e áreas comuns." : "Multifamiliar: áreas de uso comum acessíveis.") + " Desfaz em Dados da edificação.", dados: { divisao: x.divisao } };
       });
       p("ACS_OBRIGATORIEDADE", "critico", "Obrigatoriedade da acessibilidade sem a divisão de ocupação", ob.motivo + ". Nada foi auditado: informe a divisão (uso coletivo: tudo; multifamiliar: áreas comuns; residência unifamiliar: não obrigatória) ou marque \"projeto acessível\"." + (sols.length ? "" : " " + sg.motivo), "Lei 13.146/2015 art. 56; Decreto 5.296/2004 art. 8", Lsg.ambientes.slice(0, 4).map(function (a) { return a.id; }),
         sols.length ? sols : [nota("div", "Informe a divisão em Incêndio e acessibilidade › Dados da edificação.")], "X");

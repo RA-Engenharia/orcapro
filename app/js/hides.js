@@ -45,7 +45,10 @@
   /* família → aparelho (o mesmo nome das tabelas do CONTRATO §1.1) */
   var APARELHO_DA_FAMILIA = { "ra-bacia": "bacia_caixa_acoplada", "ra-lavatorio": "lavatorio" };
   /* peça do biminst que CONTRIBUI com UHC próprio (o ralo recebe o chuveiro/piso) e as que são DESCONECTOR */
-  var PECA_COM_UHC = { ralo_sifonado: 1, ralo_seco: 1, caixa_sifonada: 1 };
+  var PECA_COM_UHC = { ralo_sifonado: 1, ralo_seco: 1, caixa_sifonada: 1, espera_maquina: 1 };
+  /* a peça que é o PONTO DE UM APARELHO da Tabela 3 (e não um ralo): o pé da espera da máquina de lavar roupa conta como a máquina (3 UHC, DN mínimo 50) — NBR 8160:1999, Tabela 3.
+     Antes (D3 da revisão de 11/12/2026) o kit punha um ralo seco de piso e o esgoto o contava como ralo (2 UHC, DN 40). */
+  var PECA_APARELHO = { espera_maquina: "maquina_lavar_roupa" };
   var DESCONECTOR = { ralo_sifonado: 1, caixa_sifonada: 1 };
   /* aparelho com desconector (sifão) próprio: conta como desconector na distância à ventilação */
   /* a família hid-* declara `aparelhoPrograma`: HidAF traduz para a chave da norma (hidaf.js); sem HidAF só os ra-* */
@@ -54,7 +57,11 @@
     if (AF && AF.aparelhoDaFamilia) return AF.aparelhoDaFamilia(famId);
     return APARELHO_DA_FAMILIA[famId] || null;
   }
-  var SIFAO_PROPRIO = { bacia_caixa_acoplada: 1, bacia_valvula: 1, lavatorio: 1, pia_cozinha: 1, tanque: 1, mictorio: 1, bide: 1 };
+  var SIFAO_PROPRIO = { bacia_caixa_acoplada: 1, bacia_valvula: 1, lavatorio: 1, pia_cozinha: 1, tanque: 1, mictorio: 1, bide: 1,
+                        mictorio_valvula: 1, mictorio_caixa: 1, mictorio_automatica: 1, mictorio_calha: 1, lavatorio_uso_geral: 1 };   // hid:ok classificação do aparelho (sifão integrado), não valor de norma
+  /* aparelho SEM sifão próprio: o esgoto dele só é protegido por desconector a jusante (caixa/ralo sifonado) — NBR 8160:1999, 4.2.2.1 (todo aparelho tem desconector) e 4.2.2.3 (banheira, chuveiro e lavatório coletados por caixa sifonada).
+     Banheira: só a válvula de escoamento, sem sifão (hidromassagem com kit de sifão deve declarar na família). Máquina de lavar roupa lançada como aparelho (não só a espera). filtro_bebedouro: adotado a favor da segurança (sem sifão declarado até o RT confirmar). */
+  var SEM_SIFAO = { chuveiro: 1, chuveiro_coletivo: 1, maquina_lavar_louca: 1, maquina_lavar_roupa: 1, banheira: 1, filtro_bebedouro: 1 };   // hid:ok classificação do aparelho, não valor de norma
   var BACIA = { bacia_caixa_acoplada: 1, bacia_valvula: 1 };
   /* aparelhos que ESTÃO na tabela de aparelhos da NBR 8160 (tab. 3): nunca caem na tabela de
      "aparelhos não relacionados" (tab. 4) — a norma reserva a tab. 4 a quem não está na 3 */
@@ -132,7 +139,7 @@
     topo.forEach(function (id) {
       var n = G.nos[id], ap = null, quem = null;
       if (n.aparelho) { ap = forc[n.aparelho.famInst] || aparelhoFam(n.aparelho.famId); quem = n.aparelho.famInst; }
-      else if (n.peca && PECA_COM_UHC[n.peca.peca]) { ap = forc[n.peca.id] || n.peca.peca; quem = n.peca.id; }
+      else if (n.peca && PECA_COM_UHC[n.peca.peca]) { ap = forc[n.peca.id] || PECA_APARELHO[n.peca.peca] || n.peca.peca; quem = n.peca.id; }
       if (!quem) return;
       /* uso geral × residência (tab. 3): sem programa, o lado seguro (uso geral), declarado */
       if (n.aparelho && USO_GERAL[ap] && !residencial && !forc[quem] && Nn.consulta("es.aparelhos", { aparelho: USO_GERAL[ap] }, "uhc").ok) {
@@ -185,7 +192,19 @@
         pt.status = cu.ok && cd.ok ? "ok" : "pendente";
       }
       if (saidaPeca) { pt.dnSaida = saidaPeca; pt.dnMin = Math.max(pt.dnMin || 0, saidaPeca); }
-      proprio[id] = pt; out.pontos.push(pt);
+      /* a espera da MÁQUINA DE LAVAR ROUPA (11/12/2026): o aparelho conta na BOCA (o nó de montante, onde o mangote entra), não no pé — os trechos da espera (toco, descida, trecho enterrado)
+         entram no cálculo com os 3 UHC e o DN mínimo 50 da Tabela 3 (antes saíam com ΣUHC 0 e o Dimensionar pedia DN 40 para eles). Sobe pelo único trecho que chega, enquanto for a espera */
+      var noCarga = id;
+      if (n.peca && PECA_APARELHO[n.peca.peca]) {
+        pt.tipoPeca = n.peca.peca; pt.noPe = id;
+        /* a BOCA é achada pela MARCA do trecho (a ponta aberta "saidaLivre" do tubo de espera), não pelo nome dele: sobe a cadeia sem outra contribuição até o nó de montante e só vale se o trecho de lá tem a marca */
+        var guardaB = 0, noB = id, trB = null;
+        while (ent[noB].length === 1 && !proprio[noB] && guardaB++ <= G.ordemA.length) { var eB0 = G.arestas[ent[noB][0]]; trB = eB0.trecho; noB = eB0.de; }
+        var trObj = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t0) { return String(t0.id) === String(trB); })[0];
+        if (noB !== id && !ent[noB].length && trObj && trObj.saidaLivre) noCarga = noB;
+        pt.no = noCarga;
+      }
+      proprio[noCarga] = pt; out.pontos.push(pt);
     });
 
     /* 4) acumulados (UHC, DN mínimo, bacia, tubo de queda a montante, ramal de descarga) */
@@ -608,6 +627,11 @@
         if (ate == null && ventiladoNo(id)) ate = id;
         if (ate != null && (passou || chegouTQ)) break;
       }
+      /* sem sifão próprio (ralo seco, espera da máquina de lavar): tem de passar por desconector antes do TQ/coletor, senão o gás do esgoto volta pelo ponto */
+      if (pt.tipoPeca && PECA_APARELHO[pt.tipoPeca] && !passou)
+        aviso(out.avisos, "erro", "a máquina de lavar roupa (" + pt.peca + ") não tem sifão: a espera não passa por caixa sifonada nem ralo sifonado antes do tubo de queda/coletor, e o gás do esgoto volta pelo ponto", [pt.peca], { texto: "ligar a espera da máquina a uma caixa sifonada (ou pôr sifão na espera)" });
+      if (n.aparelho && !n.peca && pt.aparelho && SEM_SIFAO[pt.aparelho] && !passou)
+        aviso(out.avisos, "erro", "sem desconector: " + pt.aparelho.replace(/_/g, " ") + " (" + (pt.famInst || pt.no) + ") não tem sifão próprio e o esgoto não passa por caixa sifonada nem ralo sifonado antes do tubo de queda/coletor: o gás do esgoto volta pelo ponto", [String(pt.famInst || pt.no)], { texto: "ligar o ponto a uma caixa sifonada ou ralo sifonado" });
       if (n.peca && n.peca.peca === "ralo_seco" && !passou)
         aviso(out.avisos, "erro", "ralo seco " + n.peca.id + " não passa por caixa sifonada nem ralo sifonado antes do tubo de queda/coletor: o gás do esgoto volta pelo ralo", [n.peca.id], { texto: "ligar o ralo seco a uma caixa sifonada" });
       if (!ehDesc) return;
@@ -654,11 +678,16 @@
       var cS = Nn.consulta("tubo.nbr5688.series", { serie: "SN" }, "ct_c"), quente = {}; arr(opc.descargasQuentes).forEach(function (q) { quente[q] = 1; });
       var QUENTE = /^maquina_lavar/;
       out.pontos.forEach(function (pt) {
-        if (!(QUENTE.test(pt.aparelho || "") || quente[pt.famInst] || quente[pt.peca])) return;
+        /* a máquina de lavar ROUPA só dá descarga quente quando o ponto é marcado "com aquecimento" (aquecimento: true na peça da espera; padrão falso — as máquinas comuns no Brasil descarregam
+           água fria/morna). Máquina de louça e o resto seguem como antes. O aviso cobre a espera e VAI SÓ ATÉ A CAIXA SIFONADA (a rede externa não é trocada) */
+        var pecaQ = pt.peca ? arr(est.instalacoes && est.instalacoes.pecas).filter(function (k) { return String(k.id) === String(pt.peca); })[0] : null;
+        var roupa = pt.aparelho === "maquina_lavar_roupa", quenteRoupa = roupa && !!pecaQ && pecaQ.aquecimento === true;
+        if (!((QUENTE.test(pt.aparelho || "") && !roupa) || quenteRoupa || quente[pt.famInst] || quente[pt.peca])) return;
         var n0 = pt.no, g0 = 0, sn = [], ent0 = [], vis = {};
         while (sai[n0] && sai[n0].length && g0++ <= G.ordemA.length) {
           var e0 = G.arestas[sai[n0][0]], r0 = E[sai[n0][0]];
           if (!r0 || (r0.classe !== "ramal_descarga" && r0.classe !== "ramal_esgoto")) break;
+          if (G.nos[n0].peca && DESCONECTOR[G.nos[n0].peca.peca]) break;   /* da caixa sifonada em diante a descarga já se misturou */
           if (e0.trecho != null && !vis[e0.trecho]) { vis[e0.trecho] = 1; if (e0.material === "pvc_esgoto") sn.push(e0.trecho); if (e0.material === "pvc_esgoto_enterrado") ent0.push(e0.trecho); }
           n0 = e0.para;
         }
@@ -985,7 +1014,7 @@
   }
 
   var HidES = { VERSAO: 1, APARELHO_DA_FAMILIA: APARELHO_DA_FAMILIA, DESCONECTOR: DESCONECTOR, calcular: calcular, caixaGordura: caixaGordura, recalqueEsgoto: recalqueEsgoto, anexoC: anexoC, kTqAnexoC: kTqAnexoC, dcvAnexoD: dcvAnexoD,
-                MICTORIO_DESCARGA: MICTORIO_DESCARGA, mictorioDe: mictorioDe };
+                MICTORIO_DESCARGA: MICTORIO_DESCARGA, mictorioDe: mictorioDe, SIFAO_PROPRIO: SIFAO_PROPRIO, SEM_SIFAO: SEM_SIFAO, TAB3: TAB3 };
   global.HidES = HidES;
   if (typeof module !== "undefined" && module.exports) module.exports = HidES;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

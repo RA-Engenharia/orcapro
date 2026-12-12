@@ -52,6 +52,7 @@
     lateralChuveiro: 0.10, // hid:ok perna lateral da espera do chuveiro (o ramal desce ao lado do tubo que sobe ao chuveiro)
     margemTopo: 0.03,      // hid:ok o tubo de espera para abaixo da laje/forro (não fura sem projeto)
     folgaTelhado: 0.40,    // hid:ok 27/10/2026: o teto de um ponto coberto só por TELHADO fica 40 cm abaixo da face de baixo dele — cabe a espera (margem de topo), o nó, o registro da coluna e o barrilete correndo sobre ela SEM encostar na telha (critério RA, "nada sobre o telhado")
+    afastPeMaquina: 0.20,  // hid:ok 11/12/2026: o pé da espera da máquina a 20 cm da parede — a distância em que o Ligar ambiente põe a caixa sifonada da área: o ramal DN 50 vai reto até ela (a 15 cm saía um joelho de 45° colado na boca da caixa)
     afastRaloParede: 0.15, // hid:ok ralo do box nunca encostado na parede (porta-grelha + rodapé)
     raioRaloExistente: 0.60, // hid:ok ralo/caixa que o usuário já pôs a até 60 cm do ponto do ralo do box = o ralo do box (a área de um box)
     alcanceParedeCuba: 1.20, // hid:ok FRENTE H7: a parede atrás da cuba de bancada é procurada até 1,20 m do eixo (bancada de ilha não tem parede)
@@ -103,6 +104,16 @@
     var conf = arr(A.conferencias).filter(function (c) { return c.sigla === sigla; });
     return { ok: true, valor: num(l[iH], 0) / CM, ponto: l[iP], descricao: l[iD], fonte: { doc: A.fonte.doc, pagina: A.fonte.pagina, tabela: A.fonte.tabela, tipo: A.fonte.tipo },
              conferencias: conf.map(function (c) { return c.com + (c.concorda ? " — concorda" : " — difere (" + c.valor_cm + " cm)"); }) };
+  }
+
+  /* altura do ponto de ESGOTO (boca da espera, m acima do piso acabado) pela chave de alturas-pontos.json › esgoto — com a fonte (fabricante) e a faixa aceitável;
+     sem a linha, pendência (nunca valor inventado). 11/12/2026: a espera da máquina de lavar roupa (padrão 1,00 m; 0,90 a 1,20 m — manuais Brastemp e Electrolux). */
+  function alturaEsgoto(chave) {
+    var D = DADOS(), A = D && D.alturas, l = A ? arr(A.esgoto).filter(function (x) { return x.chave === chave; })[0] : null;
+    if (!l || !(num(l.padrao_cm, NaN) > 0) || !l.fonte || !l.fonte.doc) return { ok: false, chave: chave, motivo: "a altura do ponto de esgoto (" + chave + ") não está na tabela de alturas (js/hidkitdados.js)" };
+    var f = arr(l.faixa_cm);
+    return { ok: true, valor: num(l.padrao_cm, 0) / CM, minimo: f.length === 2 ? num(f[0], 0) / CM : null, maximo: f.length === 2 ? num(f[1], 0) / CM : null, ponto: l.ponto, descricao: l.descricao,
+             fonte: { doc: l.fonte.doc, pagina: l.fonte.pagina, tabela: l.chave, tipo: l.fonte.tipo, url: l.fonte.url } };
   }
 
   /* ALTURA PADRÃO DE INSTALAÇÃO (colocação, 19/10/2026): a cota da ORIGEM da família acima do piso acabado, quando ela entra
@@ -429,7 +440,7 @@
   /* --------------------------------------------------- OPS (com as marcas do kit) */
   function Construtor(fi, tipo, ass, sufCuba) {
     var ops = [], pref = "k" + fi.id + "-" + (sufCuba ? "c" + String(sufCuba).replace(/\W/g, "") + "-" : "");
-    function marca(o, parte) { o.kit = String(fi.id); o.kitParte = parte; o.kitAss = ass; o.kitTipo = tipo; return o; }
+    function marca(o, parte) { o.kit = String(fi.id); o.kitParte = parte; o.kitAss = ass; o.kitTipo = tipo; var Kv = kits()[tipo]; if (Kv && Kv.versao != null) o.kitVer = Kv.versao; return o; }
     return {
       ops: ops, pref: pref,
       trecho: function (suf, sis, mat, dn, p1, p2, parte, extra) {
@@ -736,6 +747,62 @@
         else decide("kit.maquina.esgoto");
       }
       if (E0.pendente) pend(E0.pendente, "altura da espera do esgoto de " + K0.nome + ": sem fonte no acervo — o ralo do piso recebe a descarga (confira com o manual da máquina)");
+    } else if (E0.tipo === "espera_vertical") {
+      /* MÁQUINA DE LAVAR ROUPA (11/12/2026, D3 da revisão do especialista): o ponto de esgoto é o APARELHO da NBR 8160:1999, Tabela 3 (3 UHC, DN mínimo 50) — tubo de espera
+         VERTICAL DN 50 com a boca na altura do mangote (alturas-pontos.json › esgoto), sem ralo seco de piso. O pé da espera é a peça "espera_maquina" (o esgoto a conta como a
+         máquina); dele sai o ramal até a caixa sifonada da área (o desconector), traçado pelo Ligar ambiente como o do antigo ralo. Mesmo ponto do antigo ralo (afastado da parede). */
+      var aEs = alturaEsgoto(E0.altura); fonteAlt(aEs);
+      var dnM = dnEsgoto(ctx, "maquina_lavar_roupa", null, out.pendencias);
+      if (!aEs.ok) pend(aEs.chave, aEs.motivo);
+      else if (dnM) {
+        /* EMBUTIDA NA PAREDE (decisão da sessão principal, 11/12/2026): em obra a espera da lavadora sai da FACE da parede na altura do mangote — não é tubo solto à frente dela.
+           Mesmo padrão do tanque/pia (esperaEsgoto): toco horizontal da face ao eixo embutido (e0 = parâmetro "embutir", com a declividade mínima do DN) e a descida DENTRO da parede
+           até o pé; o pé fica no nível do piso (peça "espera_maquina") e dele o Ligar ambiente traça o ramal até a caixa sifonada. A boca (ponta aberta) está no plano da face. */
+        /* a perna lateral sai do CRITÉRIO de afastamento (água × esgoto, livre): metade dos dois DN + o afastamento — o esgoto DN 50 ao lado do tubo de água da torneira sem se cruzarem */
+        var trAFm = K.ops.filter(function (o) { return o.op === "trecho" && o.sistema === "agua_fria"; })[0], dnAFm = num(trAFm && trAFm.dn, 0) || num((porSis(cs, "agua_fria") || {}).dn, 0), lat = r4((num(dnM.dn, 50) + dnAFm) / 2000 + geo(par, "afastamento"));
+        var nM = n, d0M = refPt ? faceReal(refPt, refPt.parede) : 0, o0 = mundo(fi, -lat, 0, 0);
+        var pF = { x: r4(o0.x + nM.x * d0M), y: 0, z: r4(o0.z + nM.z * d0M) };
+        var HNm = dep("HidNivel", "./hidnivel.js"), yPe = piso; if (HNm) yPe = HNm.em(estado, pF, piso, par).y;
+        var yBoca = r4(yPe + aEs.valor), bocaM = { x: pF.x, y: yBoca, z: pF.z };
+        var iM = BI().declMinDn("esgoto", dnM.dn) / 100, AM = eixo(pF, nM, e0), yAM = Math.floor((yBoca - iM * e0) * CASAS - EPS) / CASAS;
+        /* a descida vai DENTRO da parede até piso − alturaEnchimento/2 (como a espera do tanque) e dali um trecho curto, ENTERRADO no contrapiso (nada à vista no piso), leva ao pé: o nó onde o
+           Ligar ambiente parte. O pé não pode ficar na linha da descida: ao lado do tubo de água ele ficaria fora do eixo da espera do ambiente (o ramal volta para trás: ciclo) */
+        var yFundoM = r4(yPe - geo(null, "alturaEnchimento") / 2), pM = mundo(fi, 0, 0, geo(par, "afastPeMaquina")); pM.y = yFundoM;
+        /* trecho enterrado até o pé: DIAGONAL em planta. Testado (11/12/2026): o pé na mesma lateral da descida faz o roteador formar ciclo no test-hid-espera-tanque, e o trecho ortogonal (2 trechos a 90°) cria joelho 90° no horizontal (ESGOTO_90_HORIZONTAL, alto) */
+        /* 12/12/2026 (V12, item D): o horizontal do pé sai em 0/45/90° — ângulo de conexão de catálogo. Antes era UMA diagonal em ângulo qualquer (65° em planta: não existe peça com esse ângulo).
+           Agora: um trecho reto (no eixo da frente, ou no lateral se a frente for menor que o desvio) e UMA diagonal de 45° até o pé: a mudança de direção é a curva de 45° (entre os dois
+           trechos) e a do pé, nunca o joelho de 90° no horizontal. O vertical vira horizontal pela curva de 90° do pé de queda (vertical → horizontal vale 90°, NBR 8160 4.2.3.4). */
+        var dAMx = pM.x - AM.x, dAMz = pM.z - AM.z, dNn = dAMx * nM.x + dAMz * nM.z, dTx = dAMx - dNn * nM.x, dTz = dAMz - dNn * nM.z, sLat = Math.sqrt(dTx * dTx + dTz * dTz), fFr = -dNn;
+        var qM = null;
+        if (sLat > EPS && fFr > EPS) {
+          var dLeg = Math.abs(fFr - sLat), ux = dLeg > EPS ? (fFr > sLat ? -nM.x : dTx / sLat) : 0, uz = dLeg > EPS ? (fFr > sLat ? -nM.z : dTz / sLat) : 0;
+          if (dLeg > EPS) { qM = { x: r4(AM.x + ux * dLeg), z: r4(AM.z + uz * dLeg) }; }
+        }
+        var lDiag = d2(qM || AM, pM), lLeg = qM ? d2(AM, qM) : 0;
+        var yQ = r4(yFundoM + Math.ceil(iM * lDiag * CASAS + EPS) / CASAS);
+        var pAM = { x: AM.x, y: qM ? r4(yQ + Math.ceil(iM * lLeg * CASAS + EPS) / CASAS) : yQ, z: AM.z };
+        /* REAPROVEITA (11/12/2026): o RALO SECO que o usuário (ou o kit antigo) já pôs no ponto da máquina sai — a espera agora tem o aparelho da NBR 8160 e o desconector é a caixa sifonada
+           da área (a do usuário, se ele já a pôs, vira o destino sozinha: o Ligar ambiente usa a caixa que existe). Sai COM AVISO, nunca calado */
+        var pAnt = mundo(fi, 0, 0, geo(par, "afastRaloParede")), gerM = e.gerados || {}, raloUsr = arr(estado.instalacoes && estado.instalacoes.pecas).filter(function (k) {
+          return k && k.sistema === "esgoto" && k.peca === "ralo_seco" && String(k.id).indexOf(K.pref) !== 0 && !gerM[String(k.id)] &&
+            d2(k, pAnt) <= geo(par, "raioRaloExistente") && Math.abs(num(k.y, 0) - yPe) <= geo(par, "margemNo") * 2;
+        }).sort(function (a, b) { return d2(a, pAnt) - d2(b, pAnt); });
+        raloUsr.forEach(function (k) {
+          /* só o ralo na posição do ralo do kit ANTIGO (afastRaloParede à frente do eixo da torneira, tolerância margemNo) sai; outro ralo (lavagem de piso) fica, com aviso */
+          if (d2(k, pAnt) > geo(par, "margemNo")) { aviso("o ralo seco " + k.id + " (a " + f2(d2(k, pAnt)) + " m do ponto do ralo do kit antigo da máquina) FICA: não é o ralo do kit antigo; a máquina descarrega pela espera própria na caixa sifonada"); return; }
+          K.ops.push({ op: "apagar", id: k.id, kit: fi.id, kitParte: "ralo_antigo" });
+          aviso("o ralo seco " + k.id + " (na posição do ralo do kit antigo da máquina) foi retirado: a máquina de lavar tem espera própria (DN " + dnM.dn + ", 3 UHC) e descarrega na caixa sifonada da área — confira se a caixa sifonada está no projeto");
+        });
+        K.peca("espera", E0.peca || "espera_maquina", pM, "espera_maquina");
+        /* a boca (p1, ponta aberta marcada "continua" + "saída livre") vai ao eixo embutido (toco com declividade) e desce ao pé (p2, dentro da peça): no sentido do esgoto. aplicacao "ramal": é a descida do ramal de descarga, NÃO um tubo de queda (o esgoto classifica vertical como TQ) */
+        K.trecho("mq-es-t", "esgoto", "pvc_esgoto", dnM.dn, bocaM, { x: AM.x, y: yAM, z: AM.z }, "espera_maquina", { aplicacao: "ramal", continua: "p1", saidaLivre: "boca do tubo de espera da máquina de lavar roupa, na face da parede (o mangote entra aqui)" });
+        K.trecho("mq-es-v", "esgoto", "pvc_esgoto", dnM.dn, { x: AM.x, y: yAM, z: AM.z }, pAM, "espera_maquina", { aplicacao: "ramal" });
+        if (qM) K.trecho("mq-es-p0", "esgoto", "pvc_esgoto", dnM.dn, pAM, { x: qM.x, y: yQ, z: qM.z }, "espera_maquina", { aplicacao: "ramal" });
+        K.trecho("mq-es-p", "esgoto", "pvc_esgoto", dnM.dn, qM ? { x: qM.x, y: yQ, z: qM.z } : pAM, pM, "espera_maquina", { aplicacao: "ramal" });
+        out.materiais.push({ item: "Tubo PVC esgoto DN " + dnM.dn + " de espera da máquina de lavar roupa, vertical, " + f2(aEs.valor) + " m", fonte: "NBR 8160:1999, Tabela 3 (DN mínimo 50); altura: " + aEs.fonte.doc.split(" — ")[0] });
+        decide("kit.maquina.esgoto", "Espera embutida na parede, DN " + dnM.dn + ", com a boca na face a " + f2(aEs.valor) + " m do piso (faixa aceitável " + f2(aEs.minimo) + " a " + f2(aEs.maximo) + " m; " + aEs.fonte.tipo + ": Brastemp e Electrolux); desconector: a caixa sifonada da área.");
+        if (!(aEs.valor >= aEs.minimo - EPS && aEs.valor <= aEs.maximo + EPS)) aviso("a espera da máquina a " + f2(aEs.valor) + " m do piso está fora da faixa dos fabricantes (" + f2(aEs.minimo) + " a " + f2(aEs.maximo) + " m): a máquina pode não completar o nível ou não escoar");
+      }
     }
     arr(K0.pendencias).forEach(function (pp) { pend(pp, pp === "mictorio.tipo_descarga" ? "mictório: informe o tipo de descarga (válvula, caixa ou automática) — a NBR 8160 dá UHC e DN diferentes" : pp); });
     ctx.pendencias().forEach(function (p) { pend(p.chave, p.motivo); });
@@ -816,6 +883,18 @@
        ficavam soltos depois de refazer o kit (COLOCAÇÃO × PROJETO INTELIGENTE) */
     var doUsuario = arr(k.acUsuario).map(function (id) { return { op: "apagar", id: id, kit: k.famInst, kitParte: "remover" }; });
     return doUsuario.concat(ids.sort(function (a, b) { return ordem[k.ids[a].op] - ordem[k.ids[b].op]; }).map(function (id) { return { op: "apagar", id: id, kit: k.famInst, kitParte: "remover" }; }));
+  }
+  /* KIT DESATUALIZADO (11/12/2026): o projeto salvo com o kit ANTIGO da máquina de lavar roupa (ralo seco de 2 UHC / DN 40, sem marca de versão) não se refaz sozinho — só avisa */
+  function desatualizados(ops) {
+    var vistos = {}, out = [], K = kits();
+    achatar(ops).forEach(function (o) {
+      if (!o || o.kit == null || !o.kitParte || !K[o.kitTipo] || K[o.kitTipo].versao == null) return;
+      var k = vistos[o.kit] || (vistos[o.kit] = { tipo: o.kitTipo, ver: null, ralo: false, id: String(o.kit) });
+      if (o.kitVer != null) k.ver = o.kitVer;
+      if (o.op === "peca" && o.kitParte === "ralo") k.ralo = true;
+    });
+    Object.keys(vistos).forEach(function (id) { var k = vistos[id]; if (k.ver == null || k.ver < K[k.tipo].versao) out.push({ famInst: id, tipo: k.tipo, texto: "kit da máquina de lavar desatualizado (ralo seco de 2 UHC, DN 40) — refaça o kit: a espera agora é o aparelho da NBR 8160 (3 UHC, DN 50)" }); });
+    return out;
   }
   function reconciliar(e) {
     e = e || {};
@@ -903,8 +982,8 @@
 
   var HidKit = {
     VERSAO: 1, GEO_KIT: GEO_KIT,
-    kits: kits, tipoDaFamilia: tipoDaFamilia, apelidarFamilia: apelidarFamilia, aparelhoNorma: aparelhoNorma, aparelhoDoElemento: aparelhoDoElemento, USO_ROTULO: USO_ROTULO, altura: altura, alturaInstalacao: alturaInstalacao, aparelhoEsDe: aparelhoEsDe, gerar: gerar, reconciliar: reconciliar, kitsDoModelo: kitsDoModelo, achatar: achatar,
-    aparelhosForcados: aparelhosForcados, paraCalculo: paraCalculo, travados: travados, decisoesDoModelo: decisoesDoModelo, assinatura: assinatura,
+    kits: kits, tipoDaFamilia: tipoDaFamilia, apelidarFamilia: apelidarFamilia, aparelhoNorma: aparelhoNorma, aparelhoDoElemento: aparelhoDoElemento, USO_ROTULO: USO_ROTULO, altura: altura, alturaEsgoto: alturaEsgoto, alturaInstalacao: alturaInstalacao, aparelhoEsDe: aparelhoEsDe, gerar: gerar, reconciliar: reconciliar, kitsDoModelo: kitsDoModelo, achatar: achatar,
+    aparelhosForcados: aparelhosForcados, paraCalculo: paraCalculo, travados: travados, decisoesDoModelo: decisoesDoModelo, assinatura: assinatura, desatualizados: desatualizados,
     _int: { pisoDe: pisoDe, tetoDe: tetoDe, paredeDe: paredeDe, paredes: paredes, vizinhosDe: vizinhosDe, conectores: conectores, deDaBitola: deDaBitola, bitolaDoTipo: bitolaDoTipo, ambienteDe: ambienteDe, geo: geo }
   };
   global.HidKit = HidKit;

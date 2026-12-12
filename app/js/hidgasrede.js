@@ -324,7 +324,7 @@
     }
     return { fluido: { tipo: "glp", nome: "GLP", temperatura_C: par.temperatura_C, pressao_kPa: pOper }, material: "cobre", serie: par.serie, servico: "gas_residencial", projeto: { pressao_kPa: pOper },
              dilatacao: { temperaturaInstalacao_C: par.temperatura_C },
-             gas: { tipoInstalacao: "unidade_unica", dentroUnidade: true, vizinhas: vizinhasDe(viz, par.raioVizinhas) },
+             gas: { uso: "residencial", tipoInstalacao: "unidade_unica", dentroUnidade: true, vizinhas: vizinhasDe(viz, par.raioVizinhas) },
              rede: { origem: "N0", nos: nos, trechos: trechos, consumidores: [{ id: consumidorId, no: "N" + trechos.length, vazao_m3_h: vazao, valvulaBloqueio: true }] } };
   }
 
@@ -427,6 +427,7 @@
     out.rede = { pontos: pts, comprimento_m: r4(Ltot), dn: dnEsc, serie: par.serie, material: "cobre", maiorReto_m: r4(Math.max.apply(null, segs.map(function (g) { return comp(g.p1, g.p2); }))), cotovelos: ent.rede.trechos.filter(function (t) { return t.conexoes[0].leq_m > 0; }).length, trechos: tr.length, variante: escolhido.variante, vizinhos: S.vizinhos || [], parede: { id: cd.w.id, esp_m: rt.esp, cabe: rt.cabe }, yPiso: rt.yf, yPonto: rt.Rtop.y };
     out.entrada = ent; out.resultado = res;
     out.memorial = memorial(out, par, pot, pci, vazao, pEns, e1, e2, cook, cd);
+    out.itensOrcamento = itensOrcamento(out, dnEsc);
     out.verificacoes = verificacoes(out, par, cd, rt, e, S);
     out.pendencias = out.pendencias.concat(out.memorial.pendencias);
     out.ok = true;
@@ -466,6 +467,55 @@
     return V;
   }
 
+  /* V12: SINAPI MG 06/2026 (data/sinapi-MG-2026-06.json, nao desonerado). Codigo e descricao copiados da base; tools/test-hid-sinapi-vinculos.js confere um a um. */
+  var SINAPI_GAS = {
+    competencia: "2026-06", uf: "MG", desonerado: false,
+    regulador: { codigo: "103029", descricao: "REGISTRO OU REGULADOR DE GÁS DE COZINHA - FORNECIMENTO E INSTALAÇÃO. AF_08/2021" },
+    valvula: {   // registro de corte: valvula esfera para gas pela rosca equivalente ao DN do cobre (15 mm = 1/2", 22 mm = 3/4", 28 mm = 1") - conferir
+      "15": { codigo: "103030", semPrecoUF: true, descricao: "VÁLVULA ESFERA PARA GÁS, 1/2\" - FORNECIMENTO E INSTALAÇÃO. AF_08/2021" },   // hid:ok DN do cobre (mm) da composicao SINAPI 103030
+      "22": { codigo: "103031", semPrecoUF: true, descricao: "VÁLVULA ESFERA PARA GÁS, 3/4\" - FORNECIMENTO E INSTALAÇÃO. AF_08/2021" },   // hid:ok DN do cobre (mm) da composicao SINAPI 103031
+      "28": { codigo: "103032", semPrecoUF: true, descricao: "VÁLVULA ESFERA PARA GÁS, 1\" - FORNECIMENTO E INSTALAÇÃO. AF_08/2021" }   // hid:ok DN do cobre (mm) da composicao SINAPI 103032
+    },
+    /* V12D A4: a valvula e de ROSCA e a rede e de cobre soldado: 2 conectores bolsa x rosca por valvula (composicao de GAS COMBUSTIVEL da base).
+       DN 28 mm x 1": a base so tem o conector 28 mm x 1/2" para gas - nao serve para a rosca de 1" => pendencia, nunca a composicao parecida. */
+    adaptador: {
+      "15": { codigo: "103818", descricao: "CONECTOR EM BRONZE/LATÃO, DN 15 MM X 1/2\", SEM ANEL DE SOLDA, BOLSA X ROSCA F, INSTALADO EM RAMAL E SUB-RAMAL DE GÁS COMBUSTÍVEL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022" },   // hid:ok DN do cobre (mm) da composicao SINAPI 103818
+      "22": { codigo: "103825", descricao: "CONECTOR EM BRONZE/LATÃO, DN 22 MM X 3/4\", SEM ANEL DE SOLDA, BOLSA X ROSCA F, INSTALADO EM RAMAL E SUB-RAMAL DE GÁS COMBUSTÍVEL - FORNECIMENTO E INSTALAÇÃO. AF_04/2022" }   // hid:ok DN do cobre (mm) da composicao SINAPI 103825
+    },
+    /* V12E V2-2: valvula e conector sao os dois de rosca FEMEA: entre eles vai um niple macho x macho, 2 por valvula (um de cada lado). Composicao SINAPI de niple de ferro galvanizado INSTALADO EM RAMAIS E SUB-RAMAIS DE GAS, no DN da rosca. DN 28 mm (1"): o conector ja e pendente, o niple acompanha. */
+    niple: {
+      "15": { codigo: "92692", descricao: "NIPLE, EM FERRO GALVANIZADO, CONEXÃO ROSQUEADA, DN 15 (1/2\"), INSTALADO EM RAMAIS E SUB-RAMAIS DE GÁS - FORNECIMENTO E INSTALAÇÃO. AF_01/2026" },   // hid:ok DN do cobre (mm) da composicao SINAPI 92692
+      "22": { codigo: "92694", descricao: "NIPLE, EM FERRO GALVANIZADO, CONEXÃO ROSQUEADA, DN 20 (3/4\"), INSTALADO EM RAMAIS E SUB-RAMAIS DE GÁS - FORNECIMENTO E INSTALAÇÃO. AF_01/2026" }   // hid:ok DN do cobre (mm) da composicao SINAPI 92694
+    }
+  };
+  /* itens do orcamento do gas: so o que tem composicao equivalente na SINAPI leva codigo; o resto pendente com o motivo (nunca inventado) */
+  function itensOrcamento(out, dn) {
+    var it = [], SEM = "sem composição equivalente na SINAPI", ops = arr(out && out.ops);
+    function vinc(item, qtd, obs, c) { it.push({ item: item, quantidade: qtd, unidade: "un", codigoSinapi: c.codigo, descricaoSinapi: c.descricao, competenciaSinapi: SINAPI_GAS.competencia, ufSinapi: SINAPI_GAS.uf, desoneradoSinapi: SINAPI_GAS.desonerado, status: "vinculado", obs: obs }); }
+    /* composicao que a CAIXA publica SEM PRECO na UF (semPrecoUF na base): o codigo existe, mas o item NAO e "vinculado/ok" com R$ 0,00 - e pendencia de preco (mesmo padrao do app: semPrecoUF) */
+    function semPreco(item, qtd, obs, c) { var mot = "composição sem preço na UF (" + SINAPI_GAS.uf + " " + SINAPI_GAS.competencia + "): a CAIXA não publica o preço; informar o custo"; it.push({ item: item, quantidade: qtd, unidade: "un", codigoSinapi: c.codigo, descricaoSinapi: c.descricao, competenciaSinapi: SINAPI_GAS.competencia, ufSinapi: SINAPI_GAS.uf, desoneradoSinapi: SINAPI_GAS.desonerado, semPrecoUF: true, status: "sem_preco_uf", motivoPendente: mot, obs: obs + " SINAPI " + c.codigo + ": " + mot + "." }); }
+    function pend(item, qtd, un, obs, motivo) { it.push({ item: item, quantidade: qtd, unidade: un, codigoSinapi: null, status: "pendente", motivoPendente: motivo, obs: obs + " Código SINAPI pendente: " + motivo + " (nunca inventado)." }); }
+    var nReg = ops.filter(function (o) { return o.famId === "ra-gas-regulador"; }).length, nRegistro = ops.filter(function (o) { return o.famId === "ra-gas-registro"; }).length;
+    if (nReg) vinc("Regulador de pressão de gás (GLP)", nReg, "regulador do abrigo; vazão e pressão de saída conferir com o regulador escolhido.", SINAPI_GAS.regulador);
+    var v = SINAPI_GAS.valvula[String(dn)];
+    if (nRegistro && v) {
+      var obsV = "registro geral e registro do ponto, DN " + dn + " mm de cobre ↔ rosca da válvula (conferir). A válvula é de rosca e a rede de cobre é soldada: somar 2 conectores solda × rosca por válvula (item abaixo).";
+      if (v.semPrecoUF) semPreco("Registro de corte de gás (válvula esfera)", nRegistro, obsV, v); else vinc("Registro de corte de gás (válvula esfera)", nRegistro, obsV, v);
+      var ad = SINAPI_GAS.adaptador[String(dn)];
+      if (ad) vinc("Conector de cobre solda × rosca do registro de gás (2 por válvula)", nRegistro * 2, "2 conectores bolsa × rosca por válvula, DN " + dn + " mm de cobre; composição de rosca fêmea: conferir o sentido da rosca da válvula escolhida.", ad);
+      else pend("Conector de cobre solda × rosca do registro de gás (2 por válvula)", nRegistro * 2, "un", "2 conectores por válvula, DN " + dn + " mm de cobre.", SEM + " (a SINAPI só traz o conector de gás de 28 mm × 1/2\", não o da rosca de 1\")");
+      /* V12E V2-2: niple macho x macho entre a valvula (rosca femea) e o conector (rosca femea): 2 por valvula */
+      var nip = SINAPI_GAS.niple[String(dn)];
+      if (nip) vinc("Niple macho × macho entre o registro de gás e o conector (2 por válvula)", nRegistro * 2, "1 niple de cada lado da válvula, DN " + dn + " mm de cobre; ferro galvanizado, rosqueado.", nip);
+      else pend("Niple macho × macho entre o registro de gás e o conector (2 por válvula)", nRegistro * 2, "un", "1 niple de cada lado da válvula, DN " + dn + " mm de cobre.", "o conector solda × rosca deste DN está pendente (a SINAPI tem niple de gás de 1\" 92696, mas não o conector de 28 mm × 1\"); o niple acompanha o conector");
+    }
+    else if (nRegistro) pend("Registro de corte de gás (válvula esfera)", nRegistro, "un", "DN " + dn + " mm de cobre.", SEM + " (a SINAPI só traz válvula esfera para gás de 1/2\", 3/4\" e 1\")");
+    pend("Tubo de cobre classe A para gás (ramal)", out && out.rede ? out.rede.comprimento_m : null, "m", "a SINAPI só traz cobre classe A em PRUMADA e classe E em ramal; a rede é classe A em ramal.", SEM);
+    pend("Conexões de cobre para gás (cotovelo, curva, luva, tê)", null, "un", "a SINAPI tem composição de conexão de cobre por DN, mas as conexões saem contadas pelo quantitativo do modelo, não por este módulo.", "quantidade vem do quantitativo do modelo (BimInst.qto), não vinculada aqui");
+    pend("Abrigo de GLP (2 botijões P13, alvenaria ventilada)", out && out.abrigo ? 1 : null, "un", "abrigo do modelo.", SEM);
+    return it;
+  }
+
   function memorial(out, par, pot, pci, vazao, pEns, e1, e2, cook, cd) {
     var M = { titulo: "Gás combustível (GLP) — NBR 15526", pendencias: [], premissas: out.premissas, secoes: [] };
     M.pendencias.push({ chave: "gas.15526.exemplar", texto: "Os valores da NBR 15526 usados no cálculo do gás devem ser conferidos na edição vigente da norma antes da execução. Instalação não residencial segue a NBR 15358 (fora do escopo).", elementos: [] });
@@ -474,7 +524,7 @@
     M.pendencias.push({ chave: "gas.cooktop", texto: "Potência do cooktop = Anexo D (fogão de 5 bocas sem forno, " + f2(pot.valor) + " kcal/h); conferir com o cooktop escolhido. O ponto de consumo está sob o cooktop (" + cook.posicao + "), a " + f2(par.sobTampo * 100) + " cm sob o tampo.", elementos: [cook.id] });
     M.pendencias.push({ chave: "gas.dilatacao", texto: "Dilatação térmica do cobre: o gás corre à temperatura ambiente (serviço = montagem, ΔT = 0 K → ΔL = 0 mm), por isso o cálculo do HidInd não exige lira nem compensador. A distância máxima entre pontos fixos/suportes do cobre NÃO tem fonte no acervo (ind.dilatacao.pontos_fixos): fixar conforme o fabricante do tubo. A rede é embutida (parede e enchimento do piso) e de trechos retos curtos (o maior tem " + f2(out.rede.maiorReto_m) + " m); conferir com o RT.", elementos: [] });
     M.pendencias.push({ chave: "gas.ventilacao_cozinha", texto: "Ventilação permanente da cozinha para o cooktop (NBR 13103): a família do móvel não traz o tipo do aparelho — conferir a abertura permanente exigida e a coifa/exaustão.", elementos: [cook.id] });
-    M.pendencias.push({ chave: "gas.preco", texto: "Quantitativo: tubo de cobre classe A para gás, conexões, abrigo, regulador e registros sem composição SINAPI mapeada — orçar com o fornecedor (nunca a composição parecida).", elementos: [] });
+    M.pendencias.push({ chave: "gas.preco", texto: "Quantitativo: regulador e registros de corte estão vinculados à SINAPI (ver itensOrcamento); tubo de cobre classe A em ramal e abrigo não têm composição equivalente na SINAPI e as conexões saem do quantitativo do modelo — orçar com o fornecedor o que não está vinculado (nunca a composição parecida).", elementos: [] });
     M.pendencias.push({ chave: "gas.concessionaria", texto: "Projeto de GLP residencial: conferir exigências do Corpo de Bombeiros do local e do distribuidor de GLP (fora do acervo).", elementos: [] });
     M.estanqueidade = { etapa1: e1 ? { pressao_kPa: pEns, tempo_min: num(e1.tempo_min, null), estabilizacao_min: num(e1.estabilizacao_min, null), base: txt(e1.base), regra: "≥ " + f2(num(e1.fator_pressao_trabalho, 0)) + " × a pressão de trabalho máxima e ≥ " + f2(num(e1.pressao_min_kpa, 0)) + " kPa, por " + num(e1.tempo_min, 0) + " min (+ " + num(e1.estabilizacao_min, 0) + " min de estabilização)" } : null,
                         etapa2: e2 ? { tempo_min: num(e2.tempo_min, null), base: txt(e2.base), regra: "na pressão de operação por " + num(e2.tempo_min, 0) + " min (+ " + num(e2.estabilizacao_min, 0) + " min de estabilização)" } : null, fonte: "NBR 15526 8.1 (gas.15526.estanqueidade)" };
@@ -489,11 +539,11 @@
   function anexar(R, g) {
     if (!R || !R.sistemas || !R.sistemas.gas || !g || !g.ok) return false;
     R.sistemas.gas.serie = R.sistemas.gas.serie || (g.entrada && g.entrada.serie);
-    R.sistemas.gas.projetoGas = { premissas: g.premissas, consumidores: g.consumidores, abrigo: g.abrigo, rede: g.rede, verificacoes: g.verificacoes, memorial: g.memorial, pendencias: g.memorial ? g.memorial.pendencias.concat(g.pendencias.filter(function (p) { return !g.memorial.pendencias.some(function (q) { return q.chave === p.chave; }); })) : g.pendencias, avisos: g.avisos };
+    R.sistemas.gas.projetoGas = { itensOrcamento: g.itensOrcamento, premissas: g.premissas, consumidores: g.consumidores, abrigo: g.abrigo, rede: g.rede, verificacoes: g.verificacoes, memorial: g.memorial, pendencias: g.memorial ? g.memorial.pendencias.concat(g.pendencias.filter(function (p) { return !g.memorial.pendencias.some(function (q) { return q.chave === p.chave; }); })) : g.pendencias, avisos: g.avisos };
     return true;
   }
 
-  var HidGasRede = { LOTE_ID: "c487-gas", gerar: gerar, anexar: anexar, entradaDimensionar: entradaDimensionar, PARAM: PARAM, SIS: SIS };
+  var HidGasRede = { LOTE_ID: "c487-gas", SINAPI_GAS: SINAPI_GAS, itensOrcamento: itensOrcamento, gerar: gerar, anexar: anexar, entradaDimensionar: entradaDimensionar, PARAM: PARAM, SIS: SIS };
   global.HidGasRede = HidGasRede;
   if (typeof module !== "undefined" && module.exports) module.exports = HidGasRede;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

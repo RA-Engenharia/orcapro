@@ -380,7 +380,7 @@
     return out;
   }
   /* SIGLA da caixa/ralo no rótulo da planta ("CS 150x185x75mm") */
-  var SIGLA_PECA = [[/^caixa_sifonada/, "CS"], [/^ralo_sifonado/, "RS"], [/^ralo_seco/, "RSE"], [/gordura/, "CG"], [/inspec/, "CI"], [/^ralo/, "RL"]];
+  var SIGLA_PECA = [[/^caixa_sifonada/, "CS"], [/^ralo_sifonado/, "RS"], [/^ralo_seco/, "RSE"], [/^espera_maquina/, "EM"], [/gordura/, "CG"], [/inspec/, "CI"], [/^ralo/, "RL"]];
   function siglaPeca(peca) { for (var i = 0; i < SIGLA_PECA.length; i++) if (SIGLA_PECA[i][0].test(String(peca || ""))) return SIGLA_PECA[i][1]; return null; }
   function rotuloPeca(k) { var sg = siglaPeca(k && k.peca); if (!sg) return null; var dn = String(k.dn || "").replace(/\s/g, ""); return sg + (dn && dn !== "-" && dn !== "*" ? " " + dn + "mm" : ""); }
   /* a APRESENTAÇÃO DE PRANCHA de esgoto e água (pedido do Rogério, 17/10/2026, com a planta de referência dele:

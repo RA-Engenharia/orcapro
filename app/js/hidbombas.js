@@ -34,6 +34,12 @@
   function HP() { return dep("HidPerda", "./hidperda.js"); }
   function f2(v) { return v == null ? "—" : String(Math.round(v * 100) / 100).replace(".", ","); }
   var S_POR_H = 3600, LS = 1000;   /* s por hora; L por m³ */
+  var HORAS_PADRAO = 6, H_POR_DIA = 24;   // hid:ok premissa do motor (P6, 11/12/2026): 6 h/dia de funcionamento quando a entrada não informa; 24 h/dia
+  var GPA = 1e9, MM = 1000;   // hid:ok conversões de unidade (GPa→Pa, m→mm)
+  var PA_KPA = 1000;   // hid:ok Pa por kPa
+  function BIM() { return dep("BimInst", "./biminst.js"); }
+  function f3(v) { return v == null ? "—" : String(Math.round(v * 1000) / 1000).replace(".", ","); }
+  function f7(v) { return v == null ? "—" : String(Math.round(v * 1e7) / 1e7).replace(".", ","); }   // hid:ok casas decimais de apresentação (vazão em m³/s)
 
   /* interpolação linear numa curva [{x, y}] ordenada; fora da faixa = null */
   function interp(pts, x, kx, ky) {
@@ -74,6 +80,14 @@
     var fluido = H.agua(rec.temperatura_C == null ? H.T_PADRAO_C : rec.temperatura_C);
     var PD = HP().criar(ctx, fluido, rec.formulaPerda || "auto", premissa);
 
+    /* guarda de entrada: a bomba não funciona mais que 24 h por dia (X = horas/24 passaria de 1 e o Forchheimer sairia sem sentido) */
+    var hGuarda = num(rec.horasFuncionamento, null);
+    if (hGuarda != null && hGuarda > H_POR_DIA) {
+      ctx.pendencia("entrada.recalque.horasFuncionamento", "horas de funcionamento da bomba = " + hGuarda + " h/dia: maior que " + H_POR_DIA + " h (um dia só tem " + H_POR_DIA + " h); corrija rec.horasFuncionamento (0 < h ≤ " + H_POR_DIA + ")", "recalque");
+      aviso("erro", "horas de funcionamento da bomba = " + hGuarda + " h/dia: maior que " + H_POR_DIA + " h", [], { texto: "informar horas de funcionamento entre 0 e " + H_POR_DIA + " h/dia" });
+      out.status = "pendente"; return out;
+    }
+
     /* vazão de recalque */
     var q3h = num(rec.vazao_m3h, null);
     if (q3h == null && num(rec.consumoDiario_L, null) != null && num(rec.horasFuncionamento, null) > 0) {
@@ -87,6 +101,40 @@
     var Ls = linha(rec.succao, rec.trechosSuccao, R), Lr = linha(rec.recalque, rec.trechosRecalque, R);
     if (!Ls || !Lr) { ctx.pendencia("entrada.recalque." + (!Ls ? "succao" : "recalque"), "linha de " + (!Ls ? "sucção" : "recalque") + " não informada (trechos do modelo ou {material, dn, comprimento_m})", "recalque"); out.status = "pendente"; return out; }
     out.linhas = { succao: Ls, recalque: Lr };
+
+    /* DIÂMETRO do recalque e da sucção (P6). Informado (rec.recalque.dn / rec.succao.dn ou o DN dos trechos do modelo) é RESPEITADO e só conferido.
+       Sem DN: Forchheimer D = c·X^0,25·√Q (c = 1,3, Q em m³/s, X = horas/24; literatura técnica, fonte secundária), arredondado para o DN comercial
+       IMEDIATAMENTE ACIMA pelo DIÂMETRO INTERNO (DI da tabela do material ≥ D calculado: o D de Forchheimer é interno e o DN do PVC soldável é o externo) da lista do material no BimInst; sucção = 1 DN comercial acima do recalque. */
+    var dimz = { formula: "D = c · X^0,25 · √Q", coeficiente: null, horas: null, horasOrigem: null, X: null, Q_m3s: q3h / S_POR_H, D_calc_m: null,
+                 recalque: { material: Lr.material, dn: Lr.dn, origem: "informado" }, succao: { material: Ls.material, dn: Ls.dn, origem: "informado" }, fonte: null,
+                 nota: "Forchheimer (literatura técnica — Macintyre/Azevedo Netto; fonte secundária). O coeficiente 1,3 é o que a ABNT NB-92/66 usava e está em uso corrente nos textos brasileiros; a tese de Zocoler (USP) atribui 1,46 (X em h/ano ÷ 8640) ao próprio Forchheimer." };
+    out.dimensionamento = dimz;
+    function dnsDe(mat) { var B = BIM(), M = B && B.MATERIAIS ? B.MATERIAIS[mat] : null; return M ? M.dns.slice().sort(function (x, y) { return x - y; }) : []; }
+    function comDi(mat, dn, nome) { return PD.di(mat, dn, nome) != null; }
+    if (Lr.dn == null || Ls.dn == null) {
+      var cF = NR().consulta("bombas.forchheimer", null, "coeficiente");
+      if (!cF.ok) { ctx.consulta("bombas.forchheimer", null, "coeficiente", "recalque — DN"); ctx.pendencia("entrada.recalque.dn", "DN do recalque/sucção não informado e sem o coeficiente de Forchheimer (" + cF.motivo + ")", "recalque"); out.status = "pendente"; return out; }
+      var cEf = num(ctx.consulta("bombas.forchheimer", null, "coeficiente", "recalque — DN").valor, null), hRaw = num(rec.horasFuncionamento, null);
+      dimz.coeficiente = cEf; dimz.fonte = cF.fonte;
+      dimz.horas = hRaw != null && hRaw > 0 ? hRaw : HORAS_PADRAO; dimz.horasOrigem = hRaw != null && hRaw > 0 ? "entrada" : "padrão do motor";
+      if (dimz.horasOrigem !== "entrada") premissa("horas de funcionamento da bomba por dia (Forchheimer)", HORAS_PADRAO + " h/dia (não informado em rec.horasFuncionamento)");
+      dimz.X = dimz.horas / H_POR_DIA; dimz.D_calc_m = cEf * Math.sqrt(dimz.Q_m3s) * Math.pow(dimz.X, 0.25);   // hid:ok 0,25 = expoente da fórmula de Forchheimer
+      out.passos.push("Forchheimer: D = " + f2(cEf) + " · X^0,25 · √Q = " + f2(cEf) + " · (" + f2(dimz.horas) + "/24)^0,25 · √(" + f7(dimz.Q_m3s) + " m³/s) = " + f3(dimz.D_calc_m * MM) + " mm");
+      if (Lr.dn == null) {
+        var lr = dnsDe(Lr.material).filter(function (d) { return comDi(Lr.material, d, "recalque") && PD.di(Lr.material, d, "recalque") >= dimz.D_calc_m; });
+        if (!lr.length) { ctx.pendencia("entrada.recalque.dn", "nenhum DN comercial de " + Lr.material + " com diâmetro interno na tabela ≥ " + f3(dimz.D_calc_m * MM) + " mm", "recalque"); out.status = "pendente"; return out; }
+        Lr.dn = lr[0]; dimz.recalque.dn = Lr.dn; dimz.recalque.origem = "Forchheimer";
+        out.passos.push("DN do recalque = menor DN comercial cujo DIÂMETRO INTERNO é ≥ " + f3(dimz.D_calc_m * MM) + " mm = DN " + Lr.dn + " (DI " + f3(PD.di(Lr.material, Lr.dn, "recalque") * MM) + " mm; " + Lr.material + ")");
+      } else out.passos.push("DN do recalque informado (DN " + Lr.dn + ") respeitado; Forchheimer indicaria D = " + f3(dimz.D_calc_m * MM) + " mm");
+      if (Ls.dn == null) {
+        var ls = dnsDe(Ls.material).filter(function (d) { return d > Lr.dn && comDi(Ls.material, d, "sucção"); });
+        Ls.dn = ls.length ? ls[0] : Lr.dn; dimz.succao.dn = Ls.dn; dimz.succao.origem = ls.length ? "1 DN acima do recalque" : "igual ao recalque (sem DN maior na tabela)";
+        out.passos.push("DN da sucção = 1 DN comercial acima do recalque = DN " + Ls.dn);
+      }
+    } else out.passos.push("DN do recalque (" + Lr.dn + ") e da sucção (" + Ls.dn + ") informados: respeitados, só conferidos (velocidade, AMT, NPSH)");
+    dimz.recalque.di_mm = PD.di(Lr.material, Lr.dn, "recalque") != null ? PD.di(Lr.material, Lr.dn, "recalque") * MM : null;
+    dimz.succao.di_mm = PD.di(Ls.material, Ls.dn, "sucção") != null ? PD.di(Ls.material, Ls.dn, "sucção") * MM : null;
+    if (num(Ls.dn, 0) < num(Lr.dn, 0)) aviso("aviso", "DN da sucção (" + Ls.dn + ") menor que o do recalque (" + Lr.dn + "): a prática é a sucção um DN comercial acima do recalque (velocidade menor, NPSH melhor)", Ls.trechos, { texto: "usar DN " + Lr.dn + " ou maior na sucção" });
 
     /* perda numa linha para a vazão q (m³/h) — distribuída + localizadas */
     function perdaLinha(L, q, nome) {
@@ -127,11 +175,41 @@
 
     /* velocidades (limites da tabela, se houver) */
     [["sucção", ps, "bombas.velocidade.succao_maxima"], ["recalque", pr, "bombas.velocidade.recalque_maxima"]].forEach(function (x) {
-      var c = ctx.consulta(x[2], null, "valor", "recalque — velocidade na " + x[0]);
+      var viaAF = !NR().consulta(x[2], null, "valor").ok && NR().consulta("af.velocidade.maxima", null, "valor").ok;
+      /* sem limite próprio do recalque nos dados: vale o critério da NBR 5626:2020, 6.8.3 (NOTA) — velocidade média de 3 m/s (af.velocidade.maxima) */
+      var c = ctx.consulta(viaAF ? "af.velocidade.maxima" : x[2], null, "valor", "recalque — velocidade na " + x[0]);
       if (!c.ok) verif(x[0], "velocidade na " + x[0], x[1].v, null, "m/s", null, null, ["pendente: " + c.motivo], null);
-      else { var lim = num(c.valor, 0); verif(x[0], "velocidade na " + x[0], x[1].v, lim, "m/s", x[1].v / lim, x[1].v <= lim, ["v = " + f2(x[1].v) + " m/s ≤ " + f2(lim) + " m/s"], c.fonte);
+      else { var lim = num(c.valor, 0); verif(x[0], "velocidade na " + x[0], x[1].v, lim, "m/s", x[1].v / lim, x[1].v <= lim, ["v = " + f2(x[1].v) + " m/s " + (x[1].v <= lim ? "≤" : ">") + " " + f2(lim) + " m/s" + (viaAF ? " (NBR 5626:2020, 6.8.3, NOTA: velocidade média de 3 m/s; critério do projetista contra ruído e golpe)" : "")], c.fonte);
         if (x[1].v > lim) aviso("erro", "velocidade na " + x[0] + " de " + f2(x[1].v) + " m/s acima de " + f2(lim) + " m/s", (x[0] === "sucção" ? Ls : Lr).trechos, { texto: "aumentar o DN da " + x[0] }); }
     });
+
+    /* peças obrigatórias da instalação (prática): válvula de retenção e registro no recalque; registro na sucção (o crivo/válvula de pé já é conferido acima) */
+    var pecasIn = [];
+    function tem(L, re) { return L.conexoes.some(function (c) { return re.test(String(c)); }); }
+    [{ linha: "recalque", L: Lr, re: /retencao/, peca: "válvula de retenção", cx: "valvula_retencao" }, { linha: "recalque", L: Lr, re: /registro/, peca: "registro", cx: "registro_gaveta" },
+     { linha: "sucção", L: Ls, re: /registro/, peca: "registro", cx: "registro_gaveta" }].forEach(function (x) {
+      var ok = tem(x.L, x.re); pecasIn.push({ linha: x.linha, peca: x.peca, naLista: ok });
+      if (!ok) aviso("aviso", "linha de " + x.linha + " sem " + x.peca + " na lista de peças: a perda dele não entra na AMT e a instalação fica sem ele", x.L.trechos, { texto: "incluir \"" + x.cx + "\" nas conexões da " + x.linha });
+    });
+    dimz.pecas = pecasIn; dimz.velocidadeRecalque_ms = pr.v; dimz.velocidadeSuccao_ms = ps.v; dimz.AMT_m = out.AMT_m; dimz.NPSHd_m = out.NPSHd_m;
+    /* golpe no recalque (parada da bomba): Joukowsky, pior caso (fechamento instantâneo da retenção) — VERIFICAÇÃO INFORMATIVA, não reprova */
+    (function () {
+      var mat = Lr.material, di = PD.di(mat, Lr.dn, "recalque — golpe"), Ec = NR().consulta("ind.material.elasticidade", { material: mat }, "E_GPa"), Ak = !Ec.ok ? NR().consulta("af.golpe.allievi_k", { material: mat }, "k") : { ok: false };
+      if (!Ec.ok) { var Ep = NR().consulta("af.golpe.elasticidade_polimeros", { material: mat }, "E_GPa"); if (Ep.ok) { Ec = Ep; Ak = { ok: false }; } }
+      if (di == null || (!Ec.ok && !Ak.ok)) { out.passos.push("golpe no recalque (informativo): não calculado — falta " + (di == null ? "diâmetro interno" : "módulo de elasticidade ou k de Allievi de " + mat)); return; }
+      var e = (Lr.dn / MM - di) / 2, a = Ec.ok ? H.celeridade(H.moduloAgua(), fluido.rho, di, num(Ec.valor, 0) * GPA, e) : H.celeridadeAllievi(num(Ak.valor, 0), di, e);
+      var g = H.golpe(fluido.rho, a, pr.v, Lr.comprimento_m, 0), dp = g.dp_Pa / PA_KPA, lg = NR().consulta("af.golpe.sobrepressao_max", null, "valor"), lim = lg.ok ? num(lg.valor, null) : null;
+      dimz.golpeRecalque = { a_ms: a, L_m: Lr.comprimento_m, tCritico_s: g.tCritico, dp_kpa: dp, limite_kpa: lim, informativo: true };
+      out.passos.push("golpe no recalque (parada da bomba, informativo, pior caso): " + (Ec.ok ? "Korteweg" : "Allievi k = " + f2(num(Ak.valor, 0))) + " a = " + f2(a) + " m/s; 2L/a = " + f3(g.tCritico) + " s; Joukowsky Δp = ρ·a·v = " + f2(dp) + " kPa" + (lim != null ? (dp <= lim ? " ≤ " : " > ") + f2(lim) + " kPa (limite de sobrepressão da NBR 5626:2020, 6.9.6)" : ""));
+      /* linha de recalque × classe de pressão do tubo: AMT (pressão de operação na saída da bomba) + Δp da parada — AVISO, não reprova */
+      var pOper = H.mParaKpa(out.AMT_m, fluido.rho), pLinha = pOper + dp, psR = HP().pressaoServico(mat, fluido.T, ctx, "recalque — classe de pressão do tubo");
+      if (psR && psR.ok === true) {
+        dimz.golpeRecalque.pOperacao_kpa = pOper; dimz.golpeRecalque.pLinha_kpa = pLinha; dimz.golpeRecalque.ps_kpa = psR.ps_kpa;
+        out.passos.push("linha de recalque na parada da bomba (aviso, não reprova): AMT " + f2(pOper) + " kPa + Δp " + f2(dp) + " kPa = " + f2(pLinha) + " kPa " + (pLinha <= psR.ps_kpa ? "≤" : ">") + " pressão de serviço do tubo " + f2(psR.ps_kpa) + " kPa (" + psR.passos[0] + ")");
+        if (pLinha > psR.ps_kpa) aviso("aviso", "recalque: AMT + golpe da parada da bomba = " + f2(pLinha) + " kPa > " + f2(psR.ps_kpa) + " kPa (pressão de serviço do " + mat + ")", Lr.trechos, { texto: "válvula de retenção de fechamento rápido (com mola) ou dispositivo anti-golpe no recalque, ou tubo de classe de pressão maior" });
+      } else out.passos.push("linha de recalque × classe de pressão do tubo: não conferida (pressão de serviço de " + mat + " não tabelada para este tubo); conferir no catálogo do fabricante");
+      if (lim != null && dp > lim) aviso("aviso", "golpe na parada da bomba (pior caso, informativo): " + f2(dp) + " kPa > " + f2(lim) + " kPa no recalque", Lr.trechos, { texto: "válvula de retenção de fechamento lento (ou amortecedor), aumentar o DN do recalque ou a vazão de projeto menor" });
+    })();
 
     /* curva do sistema nos pontos dos catálogos (e em 0, Q e 2Q) */
     var bombas = arr(rec.bombas), qs = [0, q3h, 2 * q3h];

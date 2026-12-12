@@ -164,7 +164,7 @@
 
   /* ------------------------------------------------------------- 4) PEÇAS DO TRAÇADO (BimInst.PECAS) */
   var GRUPO_PECA = { ralo_sifonado: "Ralos e caixas", ralo_seco: "Ralos e caixas", caixa_sifonada: "Ralos e caixas", caixa_inspecao: "Ralos e caixas",
-    terminal_ventilacao: "Ralos e caixas", hidrante_abrigo: "Incêndio", extintor: "Incêndio", chuveiro_automatico: "Incêndio", registro_recalque: "Incêndio",
+    terminal_ventilacao: "Ralos e caixas", espera_maquina: "Ralos e caixas", hidrante_abrigo: "Incêndio", extintor: "Incêndio", chuveiro_automatico: "Incêndio", registro_recalque: "Incêndio",
     lira_expansao: "Registros e válvulas", purgador: "Registros e válvulas", valvula_bloqueio: "Registros e válvulas", reservatorio_ar: "Equipamentos" };
   function itensPecas() {
     var B = BI(), out = [];

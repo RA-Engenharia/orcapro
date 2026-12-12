@@ -89,12 +89,12 @@
      custo = metros equivalentes somados ao custo da opção no HidRota (motor: false = o HidRota já conta). */
   var R = {};
   function regra(id, o) { o.id = id; R[id] = o; }
-  /* FRENTE H6 (21/10/2026): o APARELHO A GÁS pela ABNT NBR 13103:2020 (js/hidgas.js) — local, potência, volume e ventilação, exaustão,
+  /* FRENTE H6 (21/10/2026): o APARELHO A GÁS pela ABNT NBR 13103:2024 (js/hidgas.js) — local, potência, volume e ventilação, exaustão,
      posição, registros e os pontos de gás/força. É conferência do APARELHO, não do traçado: vai à lista com Mostrar/Corrigir, mas NÃO
      entra na nota do traçado nem na contagem de proibidos que trava o Aplicar do Traçar (a contagem própria é contagem.gas) */
   regra("gas13103", { gravidade: "alerta", custo: 0, motor: false, titulo: "Aparelho a gás (NBR 13103)",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
-    porque: "Local proibido, volume e ventilação permanente do ambiente, exaustão (cobertura, trechos, terminal na fachada), posição do aquecedor, registros e os pontos de gás e de força — os valores da ABNT NBR 13103:2020, com o item em cada achado.",
-    fonte: "ABNT NBR 13103:2020 — valores com o item (exemplar não licenciado à RA; texto conferido; a vigente é a 2024 = 2020 + Emenda 1, não lida — conferir)", corrigir: "Conforme o achado: trocar o tipo, ajustar a altura, lançar a tomada — ou mudar o aparelho de lugar" });
+    porque: "Local proibido, volume e ventilação permanente do ambiente, exaustão (cobertura, trechos, terminal na fachada), posição do aquecedor, registros e os pontos de gás e de força — os valores da ABNT NBR 13103:2024, com o item em cada achado.",
+    fonte: "ABNT NBR 13103:2024 — valores com o item (exemplar não licenciado à RA; 6ª ed. = 2020 + Emenda 1, lida e conferida)", corrigir: "Conforme o achado: trocar o tipo, ajustar a altura, lançar a tomada — ou mudar o aparelho de lugar" });
   regra("caixa.laje", { gravidade: "dura", custo: 0, motor: false, titulo: "Corpo da caixa/ralo dentro da laje",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
     porque: "O corpo da caixa sifonada (ou do ralo) desce até a cota da tubulação e o prolongador enche até o piso; com o rebaixo raso o fundo do corpo entra na laje estrutural — na obra não cabe sem quebrar a laje.",
     fonte: "critério de projeto (prioridade de 21/10/2026: corpo na cota da tubulação, prolongador até o piso; 16/11/2026: só vale para radier e laje estrutural — térreo em contrapiso sobre solo deixa a caixa descer)", corrigir: "Aumentar o rebaixo da laje (estrutural), subir o ramal ou, se o piso é contrapiso sobre solo, marcar a laje como \"Contrapiso sobre solo\"; com caixa de saída mais baixa no corpo, trocar a caixa" });

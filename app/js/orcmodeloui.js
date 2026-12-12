@@ -502,6 +502,27 @@
 
     /* ------------------------------------------------ ENVIAR AO ORÇAMENTO */
     enviar: function () {
+      /* #87: modelo com hidrossanitário sem cálculo, com o modelo mexido depois do cálculo ou com troca de DN não aplicada → o orçamento sairia com o
+         tubo do desenho. A saída é UMA ação: recalcular e aplicar os diâmetros (e, se não der, a mensagem diz por quê) */
+      var tvD = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;
+      if (tvD && tvD.bloqueia) {
+        var selfT = this;
+        var btsT = [{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } }];
+        /* água fria sem cálculo: o RT pode emitir mesmo assim, só por confirmação explícita (a ressalva vai nos documentos) */
+        if (tvD.confirmavel) btsT.push({ texto: "Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT", classe: "ghost", onClick: function () {
+          UI.fecharModal();
+          if (global.HidCalcUI.confirmarAguaFriaSemCalculo && global.HidCalcUI.confirmarAguaFriaSemCalculo()) { toast("Emissão confirmada pelo RT: água fria sem dimensionamento.", "aviso"); selfT.enviar(); }
+        } });
+        if (global.UI && UI.modal) UI.modal("Diâmetros do hidrossanitário", '<p style="font-size:13px" data-om="trava-dn">' + esc(tvD.texto) + "</p>", btsT.concat([
+          { texto: "Recalcular e aplicar diâmetros", classe: "primary", onClick: function () {
+            UI.fecharModal();
+            var r = global.HidCalcUI.recalcularEAplicar ? global.HidCalcUI.recalcularEAplicar() : { ok: false, texto: "A tela do hidrossanitário não carregou." };
+            if (!r.ok) { toast("Não foi possível liberar o orçamento: " + r.texto, "erro"); return; }
+            toast(r.texto, "ok"); selfT.enviar();
+          } }]));
+        else toast(tvD.texto, "aviso");
+        return;
+      }
       var self = this, mod = this.calcular();
       if (!mod) { toast("Carregue a base SINAPI primeiro.", "aviso"); return; }
       var seed = OrcModelo.paraOrcamento(mod, { nomeEtapa: "Modelo BIM — orçamento pelo modelo" });

@@ -3,7 +3,9 @@
  *
  * Pela classificação da edificação (js/incregras.js: divisão, altura, área, carga de incêndio → risco) e pela REDE DE CAMINHAMENTO do
  * pavimento (js/incgeo.js), lança na face das paredes:
- *   EXTINTOR (IT 16)   1 a ≤ 10 m (percurso) de cada entrada do pavimento (5.2.2.9); depois o que falta para TODO ponto do pavimento
+ *   EXTINTOR (IT 16)   1 a ≤ 10 m (percurso) da ENTRADA PRINCIPAL da edificação / do acesso ao pavimento / do espaço coletivo (5.2.2.9: "da porta de acesso
+ *                      da entrada principal da edificação, entrada do pavimento ou do espaço destinado ao uso coletivo" — NÃO de toda porta externa; as demais
+ *                      portas só entram na distância máxima a percorrer, abaixo; a principal é a marcada em Dados da edificação (dados.entradasPrincipais) ou, sem marca, a de maior vão); depois o que falta para TODO ponto do pavimento
  *                      ficar a ≤ distância máxima da Tabela 4 (classe A pelo risco) — 5 da Tabela 5 (classe B) em garagem; pó ABC
  *                      (6.2.1, 6.2.1.2), capacidade pelo risco (2-A baixo; 3-A médio/alto); alça a 1,50 m (≤ 1,60, critério RA), base ≥ 0,20;
  *                      nunca em escada (5.2.2.3); placa E5 com a base a 1,80 m logo acima (IT 15 6.1.4); E12 no piso em garagem (6.1.4 d).
@@ -109,8 +111,45 @@
       L.saidas[ip] = s;
     });
     L.pavs = pavs; L.chao = chao;
+    marcarPrincipais(L, dados);
     L.rede = function (ip) { if (!L.redes[ip]) L.redes[ip] = G.rede(L, ip) || false; return L.redes[ip] || null; };
     return L;
+  }
+
+  /* ENTRADA PRINCIPAL por pavimento (IT 16 5.2.2.9; revisão do especialista 11/12/2026, D4 + revisão Opus C1/C2). Cada acesso (saída) ganha `principal`:
+     - a marcada pelo usuário: dados.entradasPrincipais = [id da porta, ...] (Dados da edificação);
+     - a escada de pavimento superior é a "entrada do pavimento": sempre principal;
+     - o PAVIMENTO DE ACESSO (o de cota mais próxima de 0 com porta externa; no empate, o mais alto) sempre tem uma porta principal: a marcada ou, sem marca, a
+       INFERIDA — mesmo que o pavimento também tenha escada (térreo de prédio com subsolo). Critério RA da inferência: porta de GIRO (não de correr nem portão)
+       em sala/recepção/hall/estar/entrada; depois o maior vão; só se não houver porta de giro entram as de correr/portão. `inferida` + aviso pedindo a confirmação
+       (INC_ENTRADA_PRINCIPAL_INFERIDA sobe de "info" para "aviso" quando há mais de uma porta externa).
+     Pavimento que não é o de acesso (ex.: portão da garagem do subsolo) não ganha porta inferida. Só a principal leva a regra dos 10 m; as outras portas entram
+     apenas na distância máxima a percorrer. */
+  function marcarPrincipais(L, dados) {
+    var ids = arr(dados && dados.entradasPrincipais).map(String), acesso = null, melhor = Infinity;
+    L.avisosEntrada = [];
+    Object.keys(L.saidas).forEach(function (k) {
+      if (!arr(L.saidas[k]).some(function (x) { return !x.escada; })) return;
+      var d = Math.abs(num(L.pavs[k] && L.pavs[k].cota, 0));
+      if (d < melhor - 1e-9 || Math.abs(d - melhor) <= 1e-9) { melhor = d; acesso = Number(k); }
+    });
+    function portao(x) { return /port[aã]o|garag/i.test(txt(x.v && x.v.famId) + " " + txt(x.v && x.v.tipoId) + " " + txt(x.id)); }
+    function nota(x) {
+      var v = x.v || {}, a = x.amb, nm = txt(a && (a.norm || a.nome)).toLowerCase(), pt = 0;
+      if (!v.correr && !portao(x)) pt += 1000;
+      if (/(sala|recep|hall|estar|entrada|acesso|foyer)/.test(nm)) pt += 100;
+      return pt + num(v.largura, 0);
+    }
+    Object.keys(L.saidas).forEach(function (k) {
+      var s = arr(L.saidas[k]), portas = s.filter(function (x) { return !x.escada; }), marc = portas.filter(function (x) { return ids.indexOf(String(x.id)) >= 0; });
+      s.forEach(function (x) { x.principal = !!x.escada; x.inferida = false; });
+      if (marc.length) { marc.forEach(function (x) { x.principal = true; }); return; }
+      if (!portas.length || Number(k) !== acesso) return;
+      var best = portas[0];
+      portas.forEach(function (x) { if (nota(x) > nota(best) + 1e-9) best = x; });
+      best.principal = true; best.inferida = true;
+      L.avisosEntrada.push({ pav: Number(k), id: best.id, multiplas: portas.length > 1, texto: "Entrada principal de " + (L.pavs[k] ? L.pavs[k].nome : "pavimento " + (Number(k) + 1)) + " não marcada: adotada a porta " + best.id + " (porta de giro da sala/recepção, ou a de maior vão). Confirme ou troque em Dados da edificação — só ela leva o extintor a ≤ 10 m (IT 16 5.2.2.9)." });
+    });
   }
 
   /* o modelo medido para a classificação: altura (IT 01 E.4), área e população (IT 08 Tabela 4) */
@@ -202,7 +241,14 @@
      chega como "Corrigir" (dados.divisao) e o usuário clica; desfazer = voltar em Dados da edificação. Fonte do que cada tipo é: o nome
      do ambiente (sinônimos do js/esqregras.js), não a forma da planta. */
   var DOMESTICO = { sala_estar: 1, sala_jantar: 1, cozinha: 1, area_servico: 1, suite: 1, dormitorio: 1, escritorio: 1, area_gourmet: 1, despensa: 1, banheiro: 1, lavabo: 1, circulacao: 1, escada: 1, varanda: 1, garagem: 1, tecnico: 1, poco: 1 };
-  function sugerirDivisao(L) {
+  /* Critérios (revisão do especialista 11/12/2026, D5). Decreto 47.998/2020, Anexo: A-1 = "casas térreas ou assobradadas (isoladas e não isoladas) e condomínios
+     horizontais"; B-1 = "hotéis, motéis, pensões, hospedarias, pousadas, albergues, casas de cômodos e divisão A3 com mais de 16 leitos"; A-3 = habitação coletiva
+     até 16 leitos. A-1 é isenta (IT 01 A.4.1 a): errar para A-1 = nada lançado. O limite de 16 LEITOS do Decreto separa A-3 de B-1 (habitação coletiva); A-1 não tem limite de
+     leitos. Mais de 8 DORMITÓRIOS e mais de 3 SUÍTES (dormitório com banheiro privativo) são critérios RA de ALERTA (a norma não conta nem suítes nem
+     dormitórios para A-1): a casa comum raramente passa disso; pousada, sim. "Alta" só com o nº de unidades = 1 INFORMADO (dados.unidades): a planta não diz se a
+     casa é moradia ou hospedagem. Com unidades = 1 informado o usuário declarou moradia: A-1 (média) vem primeiro e B-1 fica como alternativa. */
+  var SUITES_ALERTA = 3, DORM_LEITOS_B1 = 8;
+  function sugerirDivisao(L, dados) {
     var amb = arr(L && L.ambientes), cont = {}, fora = [];
     if (!amb.length) return { sugestoes: [], motivo: "Não há ambiente delimitado no modelo." };
     amb.forEach(function (a) { var t = a.tipo && a.tipo.id; cont[t] = (cont[t] || 0) + 1; if (!DOMESTICO[t]) fora.push(a.nome || t); });
@@ -210,8 +256,15 @@
     var npav = Object.keys(pav).length, terrea = npav <= 1;
     if (fora.length) return { sugestoes: [], motivo: "Há ambiente que não é de uso doméstico (" + fora.slice(0, 4).join(", ") + "): a divisão é decisão do RT." };
     if (!dorm) return { sugestoes: [], motivo: "Sem dormitório no modelo: não dá para presumir moradia." };
-    var out = [];
-    if (coz <= 1) out.push({ divisao: "A-1", confianca: coz === 1 ? "alta" : "média", motivo: dorm + " dormitório(s), " + coz + " cozinha, só ambientes domésticos, " + (terrea ? "térrea" : npav + " pavimentos") + " — residência unifamiliar" + (cont.area_gourmet ? " (a área gourmet: confirme que não é salão de festas de condomínio, IT 01 A.4.1.1)" : "") });
+    var out = [], suites = cont.suite || 0, un = num(dados && dados.unidades, null), hosp = suites > SUITES_ALERTA || dorm > DORM_LEITOS_B1 || (un != null && un > 1);
+    if (coz <= 1 && hosp) {
+      /* parece hospedagem: B-1 vem PRIMEIRO (o Corrigir de cima é o lado seguro); A-1 fica como alternativa, nunca "alta". Só com unidades = 1 INFORMADO a ordem inverte */
+      var porque = (suites > SUITES_ALERTA ? suites + " suítes (mais de " + SUITES_ALERTA + ": critério RA de alerta)" : "") + (dorm > DORM_LEITOS_B1 ? (suites > SUITES_ALERTA ? " e " : "") + dorm + " dormitórios (mais de " + DORM_LEITOS_B1 + ": critério RA de alerta; o Decreto só conta leitos na A-3, até 16, acima é B-1)" : "") + (un != null && un > 1 ? (suites > SUITES_ALERTA || dorm > DORM_LEITOS_B1 ? "; " : "") + un + " unidades informadas" : "");
+      var b1 = { divisao: "B-1", confianca: "média", motivo: porque + ": o conjunto lembra pousada/hospedaria — B-1 \"hotel e assemelhado\" (Decreto 47.998/2020, Anexo: pousadas, hospedarias, albergues; A-3 com mais de 16 leitos). B-1 NÃO é isenta: exige extintor, iluminação, sinalização e saídas (IT 01 Tabela 2)" };
+      var a1 = { divisao: "A-1", confianca: "média", motivo: dorm + " dormitório(s), " + suites + " suíte(s): se for UMA residência unifamiliar (Decreto, Anexo: casas térreas ou assobradadas), é A-1, isenta (IT 01 A.4.1 a) — confirme o uso real e o nº de unidades em Dados da edificação" };
+      return { sugestoes: un === 1 ? [a1, b1] : [b1, a1], motivo: "" };
+    }
+    if (coz <= 1) out.push({ divisao: "A-1", confianca: coz === 1 && un === 1 ? "alta" : "média", motivo: dorm + " dormitório(s), " + coz + " cozinha, só ambientes domésticos, " + (terrea ? "térrea" : npav + " pavimentos") + " — residência unifamiliar" + (un === 1 ? " (1 unidade informada)" : "; a confiança só sobe para alta com o número de unidades = 1 em Dados da edificação (casa × hospedagem: A-1 é isenta, B-1 não, Decreto 47.998/2020 Anexo)") + (cont.area_gourmet ? " (a área gourmet: confirme que não é salão de festas de condomínio, IT 01 A.4.1.1)" : "") });
     else out.push({ divisao: "A-2", confianca: "média", motivo: coz + " cozinhas e " + dorm + " dormitórios: pode ser habitação multifamiliar; se for uma casa só, mude para A-1" });
     return { sugestoes: out, motivo: "" };
   }
@@ -278,15 +331,16 @@
         var cands = candidatos(L, est, aval, ip, naoEscada, faixaExt[0], faixaExt[1]);
         var pesoCirc = function (c) { return c.amb.tipo.id === "circulacao" ? 1.25 : 1; };
         var novos = [];
-        /* 1) a ≤ 10 m de cada entrada do pavimento (IT 16 5.2.2.9) */
+        /* 1) a ≤ 10 m da ENTRADA PRINCIPAL do pavimento (IT 16 5.2.2.9) — não de toda porta externa */
+        L.avisosEntrada.forEach(function (ae) { if (ae.pav === ip) avisos.push(ae.texto); });
         sai.forEach(function (s) {
-          if (!s.interno) return;
+          if (!s.interno || !s.principal) return;
           var dS = G.distancias(Rd, [s.interno], entradaMax);
           var tem = ex.concat(novos.map(function (c) { return c.dentro; })).some(function (p) { var cl = G.celula(Rd, p, 0.6); return cl && dS[cl.i] <= entradaMax; });
           if (tem) return;
           var best = null, bd = Infinity;
           cands.forEach(function (c) { var cl = G.celula(Rd, c.dentro, 0.6); if (!cl) return; var d = dS[cl.i]; if (d <= entradaMax && d < bd) { bd = d; best = c; } });
-          if (best) novos.push(best); else avisos.push("Sem parede livre a ≤ " + entradaMax + " m da entrada " + s.id + " para o extintor (" + nomePav + ").");
+          if (best) novos.push(best); else avisos.push("Sem parede livre a ≤ " + entradaMax + " m da entrada principal " + s.id + " para o extintor (" + nomePav + ").");
         });
         /* 2) cobertura: todo ponto a ≤ distância máxima (classe A pelo risco; B em garagem) */
         var temGaragem = celAmb.some(function (c) { return ambPor[Rd.amb[c]].tipo.id === "garagem"; }), exigeB = temGaragem && rk !== "baixo", raio = temGaragem ? Math.min(extA.distancia, extB.distancia) : extA.distancia;
@@ -389,7 +443,7 @@
       resumo: { extintores: itens.filter(function (i) { return i.tipo === "extintor"; }).length, placas: itens.filter(function (i) { return i.tipo === "placa"; }).length, luminarias: itens.filter(function (i) { return i.tipo === "luminaria"; }).length } };
   }
 
-  var IncAuto = { leitura: leitura, sugerirDivisao: sugerirDivisao, aplicarDados: aplicarDados, medidasDoModelo: medidasDoModelo, candidatos: candidatos, naVarredura: naVarredura, cobrir: cobrir, gerar: gerar, CRIT: CRIT, ROTA: ROTA, SEM_LUZ: SEM_LUZ };
+  var IncAuto = { marcarPrincipais: marcarPrincipais, leitura: leitura, sugerirDivisao: sugerirDivisao, aplicarDados: aplicarDados, medidasDoModelo: medidasDoModelo, candidatos: candidatos, naVarredura: naVarredura, cobrir: cobrir, gerar: gerar, CRIT: CRIT, ROTA: ROTA, SEM_LUZ: SEM_LUZ };
   global.IncAuto = IncAuto;
   if (typeof module !== "undefined" && module.exports) module.exports = IncAuto;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

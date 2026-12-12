@@ -178,16 +178,19 @@
   }
 
   /* ------------------------------------------------ GOLPE DE ARÍETE
-   * hid:fisica-inicio — compressibilidade isotérmica da água a 20 °C: κ = 45,89·10⁻⁶ MPa⁻¹
+   * hid:fisica-inicio — compressibilidade isotérmica da água a 20 °C: κ = 45,89·10⁻⁶ bar⁻¹ = 4,589·10⁻¹⁰ Pa⁻¹
    * (CRC Handbook, "Properties of Water in the Range 0–100 °C") → K = 1/κ ≈ 2,179 GPa.
    * Celeridade (Korteweg 1878; Wylie & Streeter, "Fluid Transients", eq. 2.3.15, parede fina):
    *   a = √((K/ρ)/(1 + K·D/(E·e))).
    * Joukowsky (1898): Δp = ρ·a·v se o fechamento tc ≤ 2L/a; Michaud (1878): Δp = 2·ρ·L·v/tc se mais lento.
    * (a mesma física do js/hidind.js, que usa K = ρ·w² da IF97 para outras temperaturas) */
-  var KAPPA_20C_POR_PA = 45.89e-6 / 1e6;
+  var KAPPA_20C_POR_PA = 45.89e-6 / 1e5;   // bar⁻¹ → Pa⁻¹ (1 bar = 1e5 Pa). Até 11/12/2026 dividia por 1e6 (K saía 21,8 GPa, ×10 acima)
   /* hid:fisica-fim */
   function moduloAgua() { return 1 / KAPPA_20C_POR_PA; }
   function celeridade(K, rho, D, E, e) { return Math.sqrt((K / rho) / (1 + K * D / (E * e))); }
+  /* Allievi (Azevedo Netto, Manual de Hidráulica; fonte SECUNDÁRIA): a = 9900 / √(48,3 + k·D/e), k do material (tabela af.golpe.allievi_k).
+     Usada só quando o módulo de elasticidade do material não está nos dados (PVC) — as constantes 9900 e 48,3 são da fórmula (água a ~20 °C). */
+  function celeridadeAllievi(k, D, e) { return 9900 / Math.sqrt(48.3 + k * D / e); }   // hid:ok constantes da fórmula de Allievi
   /* Δp (Pa) e o regime; v (m/s) é a velocidade que se anula no fechamento */
   function golpe(rho, a, v, L, tc) {
     var rapido = tc <= 2 * L / a;
@@ -208,7 +211,7 @@
     darcy: darcy, hazenWilliams: hazenWilliams, fairWhippleHsiao: fairWhippleHsiao,
     perdaK: perdaK, perdaLeq: perdaLeq,
     secaoParcial: secaoParcial, manning: manning, laminaParaVazao: laminaParaVazao,
-    pressaoAtmosferica: pressaoAtmosferica, fmt: fmt, moduloAgua: moduloAgua, celeridade: celeridade, golpe: golpe
+    pressaoAtmosferica: pressaoAtmosferica, fmt: fmt, moduloAgua: moduloAgua, celeridade: celeridade, celeridadeAllievi: celeridadeAllievi, golpe: golpe
   };
   global.HidHidraulica = HidHidraulica;
   if (typeof module !== "undefined" && module.exports) module.exports = HidHidraulica;
