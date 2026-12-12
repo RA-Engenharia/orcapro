@@ -872,6 +872,8 @@
         });
         fita.removeChild(velho);
       }
+      /* ... e os painéis encolhidos no ajuste anterior (passo 3) voltam aos botões grandes: a largura nova decide de novo */
+      [].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-encolhido]"), function (p) { self._encolherPainel(p, false); });
       raiz.removeAttribute("data-rv-recolhe");
       var disp = fita.clientWidth;
       this._fitaLarg = disp; this._fitaVis = fita.offsetParent !== null; this._fitaZoom = this._zoomDe(fita);
@@ -915,6 +917,41 @@
         if (k === 0 && movidos === 0) break;
         corpo.insertBefore(paineis[k], corpo.firstChild); movidos++;
       }
+      /* 3) ENCOLHER ANTES DE ESCONDER (rodada 6 do especialista de interface, 11/12/2026 — pedido do Rogério: "nenhum painel no
+         Mais quando há espaço livre que caberia ele"). O laço acima só sabe mandar o painel INTEIRO para o "Mais": um painel de
+         botões grandes no fim da faixa ia embora e deixava 100–300 px vazios (Metálica › Custo, Carpintaria › Cálculo da madeira,
+         Gerenciar › Colaborar, Hidrossanitário › Verificar e documentar — tools/bim-fita-varredura-mais.js). Agora, como a fita do
+         Revit/Office faz ao estreitar: o 1º painel do "Mais" volta para a faixa com os botões grandes em PILHA PEQUENA (ícone 16 px,
+         nome ao lado, 3 por coluna); se couber, fica (e tenta o seguinte); se não, volta ao "Mais" como estava. Só o desenho do
+         botão muda — o nó, o id, a ação e a ordem são os mesmos. Sozinho no "Mais", o próprio botão "Mais painéis" sai junto. */
+      /* Não coube só ele encolhido? Encolhe também os da faixa, da DIREITA para a esquerda (o que o Office faz ao estreitar), até
+         caber; não coube nem assim → tudo desta tentativa volta como era e para. Os da esquerda (os do começo do trabalho) são os
+         últimos a perder o botão grande. */
+      /* ⚠ encolher nem sempre estreita: painel de 1 ou 2 botões grandes vira uma coluna com o nome inteiro ao lado e ALARGA
+         (Modificar › IFC importado 96 → 166 px, medido). Só fica encolhido o que ficou mais estreito. */
+      var selfE = this, encolheSeGanha = function (p) {
+        var w0 = p.offsetWidth;
+        if (!selfE._encolherPainel(p, true)) return false;
+        if (p.offsetWidth < w0) return true;
+        selfE._encolherPainel(p, false); return false;
+      };
+      while (movidos > 0) {
+        var pq = corpo.firstChild;
+        if (!pq) break;
+        var ultimo = movidos === 1, feitos = [];
+        if (ultimo) mais.style.display = "none";
+        fita.insertBefore(pq, mais);
+        if (fita.scrollWidth > disp + 1 && encolheSeGanha(pq)) feitos.push(pq);
+        if (fita.scrollWidth > disp + 1) {
+          var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel"); });
+          for (var ke = naFaixa.length - 1; ke >= 0 && fita.scrollWidth > disp + 1; ke--) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
+        }
+        if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
+        for (var kd = 0; kd < feitos.length; kd++) this._encolherPainel(feitos[kd], false);
+        corpo.insertBefore(pq, corpo.firstChild);
+        if (ultimo) mais.style.display = "";
+        break;
+      }
       if (!movidos) { fita.removeChild(mais); return; }
       raiz.setAttribute("data-rv-recolhe", "1");
       rec.setAttribute("data-rv-n", String(movidos));
@@ -922,6 +959,51 @@
       if (corpo.querySelector('.rv-cmd[aria-pressed="true"]')) rec.setAttribute("data-rv-ligado", "1");
       [].forEach.call(corpo.querySelectorAll(".rv-cmd"), function (b) { b.scrollIntoView = function () { self._abrirPainelFita(mais, true); }; });
       if (reabrir) self._abrirPainelFita(mais, true);
+    },
+    /* o painel com os botões GRANDES em pilha pequena (sim = true) ou de volta como o pintarFita o fez (sim = false). Devolve se mudou.
+       Os botões são os MESMOS nós (o clique, o data-rv-cmd e o aria-label ficam); muda a classe, o ícone (32 → 16 px), o rótulo
+       (2 linhas → 1, com a setinha do menu) e o agrupamento de 3 em 3. O desenho original fica guardado no próprio painel. */
+    _encolherPainel: function (pn, sim) {
+      var corpo = pn && pn.querySelector(".rv-painel-corpo"), self = this;
+      if (!corpo) return false;
+      if (!sim) {
+        var g = pn.__rvEncolhido; if (!g) return false;
+        while (corpo.firstChild) corpo.removeChild(corpo.firstChild);
+        g.layout.forEach(function (it) { if (it.filhos) it.filhos.forEach(function (b) { it.el.appendChild(b); }); corpo.appendChild(it.el); });
+        g.grandes.forEach(function (o) {
+          o.b.classList.remove("rv-cmd-sm");
+          var rot = o.b.querySelector(".rv-cmd-rot"); if (rot) rot.innerHTML = o.rot;
+          if (o.svg) { o.svg.setAttribute("width", o.w); o.svg.setAttribute("height", o.h); }
+        });
+        pn.__rvEncolhido = null; pn.removeAttribute("data-rv-encolhido");
+        return true;
+      }
+      if (pn.__rvEncolhido) return false;
+      var grandes = [].filter.call(corpo.children, function (c) { return c.classList && c.classList.contains("rv-cmd") && !c.classList.contains("rv-cmd-sm"); });
+      if (!grandes.length) return false;
+      var layout = [].map.call(corpo.children, function (c) { return { el: c, filhos: c.classList && c.classList.contains("rv-col") ? [].slice.call(c.children) : null }; });
+      var guarda = grandes.map(function (b) {
+        var rot = b.querySelector(".rv-cmd-rot"), svg = b.querySelector(".rv-cmd-ico svg");
+        return { b: b, rot: rot ? rot.innerHTML : "", svg: svg, w: svg ? svg.getAttribute("width") : null, h: svg ? svg.getAttribute("height") : null };
+      });
+      var botoes = [];
+      layout.forEach(function (it) { if (it.filhos) botoes = botoes.concat(it.filhos); else botoes.push(it.el); });
+      guarda.forEach(function (o) {
+        o.b.classList.add("rv-cmd-sm");
+        if (o.svg) { o.svg.setAttribute("width", "16"); o.svg.setAttribute("height", "16"); }
+        var rot = o.b.querySelector(".rv-cmd-rot");
+        if (rot) {
+          var menu = !!rot.querySelector(".rv-cmd-seta"), linha = el("span", null, self._linhasRotulo(o.b.getAttribute("aria-label") || rot.textContent, false)[0]);
+          if (menu) linha.appendChild(el("span", "rv-cmd-seta", "▾"));
+          rot.innerHTML = ""; rot.appendChild(linha);
+        }
+      });
+      while (corpo.firstChild) corpo.removeChild(corpo.firstChild);
+      var col = null;
+      botoes.forEach(function (b) { if (!col || col.childNodes.length >= 3) { col = el("div", "rv-col"); corpo.appendChild(col); } col.appendChild(b); });
+      pn.__rvEncolhido = { layout: layout, grandes: guarda };
+      pn.setAttribute("data-rv-encolhido", "1");
+      return true;
     },
     /* a LARGURA da faixa vigiada: mudou (janela, tela cheia, painel lateral) → o "Mais painéis" é refeito. ⚠ O observador segue a faixa
        ATUAL (revisão 04/12): antes nascia uma vez, só quando havia "Mais", e ficava preso à faixa da 1ª visita ao BIM (a casca é

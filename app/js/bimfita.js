@@ -216,15 +216,17 @@
    *   (e2e-bim-fita-org, e2e-bim-p1, e2e-bim-p10…): elas encontram o botão pela ABA + id.
    * =================================================================== */
   var ABA_MODIFICAR = [
-    { nome: "Selecionar", ids: ["fx-modificar", "fx-propriedades", "fx-filtro-selecao"] },
+    /* rodada 6 (11/12/2026): a Caixa de seleção (BX) é SELEÇÃO e mora aqui, na pilha do Propriedades e do Filtro. Sozinha num
+       painel de um botão grande no fim da aba, ela e o Similar e grupos iam para o "Mais painéis" a 1440 px com 135 px vazios. */
+    { nome: "Selecionar", ids: ["fx-modificar", "fx-propriedades", "fx-filtro-selecao", "fx-caixa-selecao"] },
     { nome: "Área de transferência", ids: ["fx-copiar-area", "fx-colar", "fx-colar-alinhado"] },
-    { nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao"] },
-    { nome: "IFC importado", ids: ["converter-ifc"] },
+    /* rodada 6 (11/12/2026): o Converter IFC genérico completa a 2ª pilha da Geometria (era um painel "IFC importado" de um botão
+       grande só para ele: ~100 px que, a 1440 px, mandavam o Similar e grupos para o "Mais painéis") */
+    { nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao", "converter-ifc"] },
     { nome: "Modificar", ids: ["alinhar", "deslocamento", "espelhar", "mover-preciso", "copiar", "girar",
       "aparar-canto", "aparar-varios", "dividir-elemento", "matriz", "escala", "fixar", "desafixar", "fx-excluir", "elevar", "apoiar", "snaps-editor"] },
     { nome: "Ocultar e isolar", ids: ["fx-ocultar", "fx-isolar", "fx-restaurar-temp", "fx-sobrepor"] },
-    { nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] },
-    { nome: "Caixa de seleção", ids: ["fx-caixa-selecao"] }
+    { nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
   ];
   /* ⚠ Explodida é o PRIMEIRO painel da Vista (03/11/2026): a faixa tem ~4.400 px e o painel, no meio, ficava fora da tela, rolado. */
   var ABA_VISTA = [
@@ -302,13 +304,15 @@
   var ABA_INSTALACOES = [
     { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo"] },
     /* rodada 5: "Traçar neste ambiente" e "Traçar o projeto todo" (js/hidkitui.js) já se diziam deste painel e caíam no "Mais" */
-    { nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] },
+    /* rodada 6 (11/12/2026): o "Auditar ambientes" é VERIFICAÇÃO e foi para o Verificar e documentar — sozinho numa coluna aqui ele
+       alargava o painel em ~140 px e, a 1440 px, o Verificar e documentar ia inteiro para o "Mais painéis" */
+    { nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar"] },
     { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
         dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
         itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] }] },
     /* ETIQUETAS DE TUBO (F4 da noite de 01/12/2026, js/hidetiquetasui.js): etiquetar a vista, arrumar, seta de escoamento e cota de fundo */
     { nome: "Anotar", ids: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] },
-    { nome: "Verificar e documentar", ids: ["verificar-sistemas", "desconexoes", "legenda-mep", "tabela-mep"] }
+    { nome: "Verificar e documentar", ids: ["verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
   ];
   /* 14/11/2026 — a ELÉTRICA ganhou aba própria (pedido do Rogério: a faixa única de Instalações não cabia e o "Mais painéis" a engolia).
      Hidrossanitário fica em `instalacoes` (o id é o que os módulos de hidro e a vista Instalações conhecem); nenhum id mudou de nome.
@@ -400,11 +404,13 @@
   ];
   var ABA_GERENCIAR = [
     { nome: "Biblioteca", ids: ["familias-param", "editor-familia", "familia-ia", "familias", "templates", "materiais-proj"] },
-    { nome: "Modelos", ids: ["modelos", "remover-modelos"] },
+    /* rodada 6 (11/12/2026): os modelos abertos (federação) e a colaboração (reunião no modelo, link) num painel só — como o
+       Colaborar do Revit, que cuida dos modelos vinculados. Eram dois painéis de 2 botões grandes (~340 px) e, a 1440 px, o
+       Colaborar e o Metálica iam para o "Mais painéis" com 131 px vazios. */
+    { nome: "Modelos e colaboração", ids: ["modelos", "remover-modelos", "compartilhar", "reuniao"] },
     { nome: "Fases e opções", ids: ["fases", "filtro-fase", "opcoes-projeto"] },
     { nome: "Consultar e limpar", ids: ["selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial"] },
     { nome: "Estilos de linha", ids: ["gerenc-estilos-linha", "gerenc-padroes-linha"] },
-    { nome: "Colaborar", ids: ["reuniao", "compartilhar"] },
     /* 21/11/2026: o que saiu da fita da Metálica por ser CONSULTA (catálogos e fontes) e o cálculo avulso da estrutura desenhada
        (o "Calcular e corrigir" da Metálica já escolhe entre galpão e estrutura desenhada) */
     { nome: "Metálica", ids: ["met-calc-livre", "met-catalogo-br", "met-catalogo", "met-fontes"] }
@@ -441,6 +447,8 @@
     "met-calc-calcular": "Calcular\ne corrigir", "met-calc-resultados": "Resultados e\npendências", "met-calc-normas": "Normas",
     /* "Traçar automaticamente" (15 letras sem espaço) passava por cima do vizinho no botão da fita */
     "tracar-auto": "Traçado\nautomático",
+    /* rodada 6: "Tubos pelas linhas do DWG" alargava a 2ª pilha do painel Hidrossanitário em ~50 px (a dica diz o resto) */
+    "hid-cad-tubo": "Tubos do DWG",
     /* rodada 5: no painel "Cálculo e critérios" o "do pré-lançamento" (≈ 90 px) empurrava o Projeto estrutural para o "Mais" (a dica diz tudo) */
     "conc-criterios": "Critérios"
   };
@@ -638,13 +646,28 @@
       if (!m) return false;
       var self = this;
       m.paineis = arr(m.paineis).filter(function (p) { return !self._ehCtx(p); });
+      /* a ordem da organização de volta (a seleção anterior pode ter mandado a Geometria para depois dos painéis dela) */
+      var ordemMod = ABA_MODIFICAR.map(function (p) { return p.nome; }), posMod = function (p) { var k = ordemMod.indexOf(p.nome); return k < 0 ? 999 : k; };
+      m.paineis = m.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return (posMod(a.p) - posMod(b.p)) || (a.i - b.i); }).map(function (o) { return o.p; });
       if (cat) {
+        /* ⚠ 11/12/2026 (rodada 6 do especialista de interface, decisão do Rogério): os painéis da categoria entram LOGO DEPOIS do
+           painel Modificar, como no Revit ("Modificar | Paredes": Propriedades · Área de transferência · Geometria · Modificar ·
+           <os da parede>). No fim da aba (o lugar de antes) eles eram os primeiros a ir para o "Mais painéis": com uma parede, um
+           tubo ou uma porta selecionados, o que a pessoa selecionou para usar ficava escondido atrás de um clique a mais.
+           Ocultar e isolar, Similar e grupos e Caixa de seleção (que valem com ou sem seleção) vão para depois deles. */
+        var ins = -1;
+        m.paineis.forEach(function (p, i) { if (p.nome === "Modificar") ins = i + 1; });
+        if (ins < 0) ins = m.paineis.length;
         (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
           if (p.nome === "Posição" && !(global.BimGirar90 && BimGirar90.pode())) return;
           if (p.nome === "Copiar" && cat.k === "geral" && !(global.HidPavimentosUI && HidPavimentosUI.pode && HidPavimentosUI.pode())) return;   /* a seleção mista (tubos + louças + reservatório) cai em "geral": o botão só aparece com instalação ou louça do hidro selecionada */   /* parede e porta não giram por aqui: só a peça solta */
           var cs = p.ids.map(function (id) { return self._ctxCmd(id); }).filter(Boolean);
-          if (cs.length) m.paineis.push({ nome: p.nome, comandos: cs });
+          if (cs.length) m.paineis.splice(ins++, 0, { nome: p.nome, comandos: cs });
         });
+        /* ... e a GEOMETRIA (unir, juntas de parede, converter IFC — trabalho de modelagem, não da peça selecionada) vai para depois
+           deles: com um tubo selecionado (5 painéis da categoria) ela empurrava Conexões, Editar e Sistema para o "Mais" a 1440 px. */
+        var geo = null; m.paineis.forEach(function (p, i) { if (p.nome === "Geometria") geo = i; });
+        if (geo != null && geo < ins) { var pg = m.paineis.splice(geo, 1)[0]; ins--; m.paineis.splice(ins, 0, pg); }
         m.rotulo = "Modificar | " + cat.rot;
       } else m.rotulo = "Modificar";
       this._ctx = cat || null;

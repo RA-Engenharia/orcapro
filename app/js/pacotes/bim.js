@@ -117801,6 +117801,7 @@ fita.insertBefore(p, antes || velho);
 });
 fita.removeChild(velho);
 }
+[].forEach.call(fita.querySelectorAll(".rv-painel[data-rv-encolhido]"), function (p) { self._encolherPainel(p, false); });
 raiz.removeAttribute("data-rv-recolhe");
 var disp = fita.clientWidth;
 this._fitaLarg = disp; this._fitaVis = fita.offsetParent !== null; this._fitaZoom = this._zoomDe(fita);
@@ -117835,6 +117836,29 @@ for (var k = n - 1 - movidos; k >= 0 && fita.scrollWidth > disp + 1; k--) {
 if (k === 0 && movidos === 0) break;
 corpo.insertBefore(paineis[k], corpo.firstChild); movidos++;
 }
+var selfE = this, encolheSeGanha = function (p) {
+var w0 = p.offsetWidth;
+if (!selfE._encolherPainel(p, true)) return false;
+if (p.offsetWidth < w0) return true;
+selfE._encolherPainel(p, false); return false;
+};
+while (movidos > 0) {
+var pq = corpo.firstChild;
+if (!pq) break;
+var ultimo = movidos === 1, feitos = [];
+if (ultimo) mais.style.display = "none";
+fita.insertBefore(pq, mais);
+if (fita.scrollWidth > disp + 1 && encolheSeGanha(pq)) feitos.push(pq);
+if (fita.scrollWidth > disp + 1) {
+var naFaixa = [].filter.call(fita.children, function (c) { return c !== mais && c !== pq && c.classList && c.classList.contains("rv-painel"); });
+for (var ke = naFaixa.length - 1; ke >= 0 && fita.scrollWidth > disp + 1; ke--) if (encolheSeGanha(naFaixa[ke])) feitos.push(naFaixa[ke]);
+}
+if (fita.scrollWidth <= disp + 1) { movidos--; continue; }
+for (var kd = 0; kd < feitos.length; kd++) this._encolherPainel(feitos[kd], false);
+corpo.insertBefore(pq, corpo.firstChild);
+if (ultimo) mais.style.display = "";
+break;
+}
 if (!movidos) { fita.removeChild(mais); return; }
 raiz.setAttribute("data-rv-recolhe", "1");
 rec.setAttribute("data-rv-n", String(movidos));
@@ -117842,6 +117866,48 @@ rec.title = "Mais painéis (" + movidos + "): abrir os comandos que não coubera
 if (corpo.querySelector('.rv-cmd[aria-pressed="true"]')) rec.setAttribute("data-rv-ligado", "1");
 [].forEach.call(corpo.querySelectorAll(".rv-cmd"), function (b) { b.scrollIntoView = function () { self._abrirPainelFita(mais, true); }; });
 if (reabrir) self._abrirPainelFita(mais, true);
+},
+_encolherPainel: function (pn, sim) {
+var corpo = pn && pn.querySelector(".rv-painel-corpo"), self = this;
+if (!corpo) return false;
+if (!sim) {
+var g = pn.__rvEncolhido; if (!g) return false;
+while (corpo.firstChild) corpo.removeChild(corpo.firstChild);
+g.layout.forEach(function (it) { if (it.filhos) it.filhos.forEach(function (b) { it.el.appendChild(b); }); corpo.appendChild(it.el); });
+g.grandes.forEach(function (o) {
+o.b.classList.remove("rv-cmd-sm");
+var rot = o.b.querySelector(".rv-cmd-rot"); if (rot) rot.innerHTML = o.rot;
+if (o.svg) { o.svg.setAttribute("width", o.w); o.svg.setAttribute("height", o.h); }
+});
+pn.__rvEncolhido = null; pn.removeAttribute("data-rv-encolhido");
+return true;
+}
+if (pn.__rvEncolhido) return false;
+var grandes = [].filter.call(corpo.children, function (c) { return c.classList && c.classList.contains("rv-cmd") && !c.classList.contains("rv-cmd-sm"); });
+if (!grandes.length) return false;
+var layout = [].map.call(corpo.children, function (c) { return { el: c, filhos: c.classList && c.classList.contains("rv-col") ? [].slice.call(c.children) : null }; });
+var guarda = grandes.map(function (b) {
+var rot = b.querySelector(".rv-cmd-rot"), svg = b.querySelector(".rv-cmd-ico svg");
+return { b: b, rot: rot ? rot.innerHTML : "", svg: svg, w: svg ? svg.getAttribute("width") : null, h: svg ? svg.getAttribute("height") : null };
+});
+var botoes = [];
+layout.forEach(function (it) { if (it.filhos) botoes = botoes.concat(it.filhos); else botoes.push(it.el); });
+guarda.forEach(function (o) {
+o.b.classList.add("rv-cmd-sm");
+if (o.svg) { o.svg.setAttribute("width", "16"); o.svg.setAttribute("height", "16"); }
+var rot = o.b.querySelector(".rv-cmd-rot");
+if (rot) {
+var menu = !!rot.querySelector(".rv-cmd-seta"), linha = el("span", null, self._linhasRotulo(o.b.getAttribute("aria-label") || rot.textContent, false)[0]);
+if (menu) linha.appendChild(el("span", "rv-cmd-seta", "▾"));
+rot.innerHTML = ""; rot.appendChild(linha);
+}
+});
+while (corpo.firstChild) corpo.removeChild(corpo.firstChild);
+var col = null;
+botoes.forEach(function (b) { if (!col || col.childNodes.length >= 3) { col = el("div", "rv-col"); corpo.appendChild(col); } col.appendChild(b); });
+pn.__rvEncolhido = { layout: layout, grandes: guarda };
+pn.setAttribute("data-rv-encolhido", "1");
+return true;
 },
 _vigiarFita: function (fita) {
 var self = this;
@@ -207413,15 +207479,13 @@ var EM_DESENVOLVIMENTO = [
 ];
 var ALTERNATIVA = {};
 var ABA_MODIFICAR = [
-{ nome: "Selecionar", ids: ["fx-modificar", "fx-propriedades", "fx-filtro-selecao"] },
+{ nome: "Selecionar", ids: ["fx-modificar", "fx-propriedades", "fx-filtro-selecao", "fx-caixa-selecao"] },
 { nome: "Área de transferência", ids: ["fx-copiar-area", "fx-colar", "fx-colar-alinhado"] },
-{ nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao"] },
-{ nome: "IFC importado", ids: ["converter-ifc"] },
+{ nome: "Geometria", ids: ["unir-geometria", "desunir-geometria", "juntas-parede", "fechar-cantos", "alternar-uniao", "converter-ifc"] },
 { nome: "Modificar", ids: ["alinhar", "deslocamento", "espelhar", "mover-preciso", "copiar", "girar",
 "aparar-canto", "aparar-varios", "dividir-elemento", "matriz", "escala", "fixar", "desafixar", "fx-excluir", "elevar", "apoiar", "snaps-editor"] },
 { nome: "Ocultar e isolar", ids: ["fx-ocultar", "fx-isolar", "fx-restaurar-temp", "fx-sobrepor"] },
-{ nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] },
-{ nome: "Caixa de seleção", ids: ["fx-caixa-selecao"] }
+{ nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
 ];
 var ABA_VISTA = [
 { nome: "Explodida", ids: ["explodir", "explodir-montar", "cotas-vivas"] },
@@ -207482,12 +207546,12 @@ var ABA_ACABAMENTOS = [
 ];
 var ABA_INSTALACOES = [
 { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo"] },
-{ nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] },
+{ nome: "Projeto inteligente", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "montar-barrilete", "hid-equipar"] },
 { nome: "Rede de tubos", ids: ["cota", { grupo: "gm-cota-rede", rotulo: "Cotar a\nrede", icone: "regua", disc: "hidraulica", grande: true,
 dica: "Cota e numera a rede de uma vez: os trechos iguais ao último tocado, a rede inteira à vista, a numeração R01-T001…, a planilha por ramal e a limpeza das cotas.",
 itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar"] }] },
 { nome: "Anotar", ids: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] },
-{ nome: "Verificar e documentar", ids: ["verificar-sistemas", "desconexoes", "legenda-mep", "tabela-mep"] }
+{ nome: "Verificar e documentar", ids: ["verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
 ];
 var ABA_ELETRICA = [
 { nome: "Elétrica · Modelar", ids: ["eletroduto", "eletrocalha", "ele-m-caixa", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-m-aparelhos"] },
@@ -207569,11 +207633,10 @@ var ABA_ICAMENTO = [
 ];
 var ABA_GERENCIAR = [
 { nome: "Biblioteca", ids: ["familias-param", "editor-familia", "familia-ia", "familias", "templates", "materiais-proj"] },
-{ nome: "Modelos", ids: ["modelos", "remover-modelos"] },
+{ nome: "Modelos e colaboração", ids: ["modelos", "remover-modelos", "compartilhar", "reuniao"] },
 { nome: "Fases e opções", ids: ["fases", "filtro-fase", "opcoes-projeto"] },
 { nome: "Consultar e limpar", ids: ["selecionar-id", "localizar-substituir", "advertencias", "limpar-nao-usados", "vista-inicial"] },
 { nome: "Estilos de linha", ids: ["gerenc-estilos-linha", "gerenc-padroes-linha"] },
-{ nome: "Colaborar", ids: ["reuniao", "compartilhar"] },
 { nome: "Metálica", ids: ["met-calc-livre", "met-catalogo-br", "met-catalogo", "met-fontes"] }
 ];
 var ORG = [
@@ -207602,6 +207665,7 @@ var ROTULOS_ORG = {
 "met-ac-guarda": "Guarda-corpo\nde aço", "met-ac-rampa": "Rampa\nde aço",
 "met-calc-calcular": "Calcular\ne corrigir", "met-calc-resultados": "Resultados e\npendências", "met-calc-normas": "Normas",
 "tracar-auto": "Traçado\nautomático",
+"hid-cad-tubo": "Tubos do DWG",
 "conc-criterios": "Critérios"
 };
 var CTX_PAINEIS = {
@@ -207761,13 +207825,20 @@ var r = R(), m = r && r.aba ? r.aba("modificar") : null;
 if (!m) return false;
 var self = this;
 m.paineis = arr(m.paineis).filter(function (p) { return !self._ehCtx(p); });
+var ordemMod = ABA_MODIFICAR.map(function (p) { return p.nome; }), posMod = function (p) { var k = ordemMod.indexOf(p.nome); return k < 0 ? 999 : k; };
+m.paineis = m.paineis.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return (posMod(a.p) - posMod(b.p)) || (a.i - b.i); }).map(function (o) { return o.p; });
 if (cat) {
+var ins = -1;
+m.paineis.forEach(function (p, i) { if (p.nome === "Modificar") ins = i + 1; });
+if (ins < 0) ins = m.paineis.length;
 (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
 if (p.nome === "Posição" && !(global.BimGirar90 && BimGirar90.pode())) return;
 if (p.nome === "Copiar" && cat.k === "geral" && !(global.HidPavimentosUI && HidPavimentosUI.pode && HidPavimentosUI.pode())) return;
 var cs = p.ids.map(function (id) { return self._ctxCmd(id); }).filter(Boolean);
-if (cs.length) m.paineis.push({ nome: p.nome, comandos: cs });
+if (cs.length) m.paineis.splice(ins++, 0, { nome: p.nome, comandos: cs });
 });
+var geo = null; m.paineis.forEach(function (p, i) { if (p.nome === "Geometria") geo = i; });
+if (geo != null && geo < ins) { var pg = m.paineis.splice(geo, 1)[0]; ins--; m.paineis.splice(ins, 0, pg); }
 m.rotulo = "Modificar | " + cat.rot;
 } else m.rotulo = "Modificar";
 this._ctx = cat || null;

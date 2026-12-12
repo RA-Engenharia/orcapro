@@ -224,6 +224,67 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bp
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo-nome .modela-selo { display: none; }
 }
 
+/* =====================================================================
+ * RODADA 6 (11/12/2026) — os menus que o BIM abre FORA da casca.
+ * O botão direito na vista (.bsi-menu: Selecionar todas as instâncias,
+ * Ocultar, Propriedades…), nas abas e no Navegador (.rv-menu-doc), nos
+ * comandos da fita (.fx-menu) e a dica rica (.fx-tt) nascem no <body>, fora
+ * do .bim-revit: não herdam os tokens do tema do BIM. No escuro eram cartões
+ * BRANCOS soltos sobre a casca preta (o .rv-menu-doc e o .bsi-menu com cores
+ * fixas #fff/#1a1a1a/#d8e6f2 de css/bim-revit.css; o .fx-menu e a dica caíam
+ * no --card do app, que segue o tema do APP, não o do BIM). No claro, a tecla
+ * e a dica do menu (#7a8590 sobre branco) ficavam em 3,9:1, abaixo do AA.
+ * Conserto só de CSS: os tokens do tema do BIM (os mesmos do bim-fino) são
+ * declarados NESSES menus pelo :has — o tema da casca chega até eles — e as
+ * cores fixas viram tokens. Item com 24 px de alvo, raio 6/4 como a casca.
+ * ===================================================================== */
+html:has(.bim-revit:not(.bim-pele-revit)) :is(body > .rv-menu-doc, body > .fx-menu, body > .fx-tt) {
+  --rv-painel-bg: #ffffff; --rv-painel-tx: #13171c; --rv-linha: #e3e6ea; --rv-linha-forte: #cdd2d8; --rv-campo: #8b949e;
+  --rv-tela: #ffffff; --rv-tela-2: #f8f9fa; --rv-hover: #eaeef2; --rv-ativo: #e1ecf6; --rv-tx-fraco: #2e3945; --rv-tx-off: #5d6874;
+  --rv-foco: #2d6a9c; --rv-sombra: rgba(20, 30, 45, .16);
+}
+html:has(.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .rv-menu-doc, body > .fx-menu, body > .fx-tt) {
+  --rv-painel-bg: #23272c; --rv-painel-tx: #f1f3f6; --rv-linha: #32373e; --rv-linha-forte: #434a53; --rv-campo: #7b8693;
+  --rv-tela: #1d2024; --rv-tela-2: #1d2024; --rv-hover: #2e343b; --rv-ativo: #27425a; --rv-tx-fraco: #ccd5df; --rv-tx-off: #9aa6b4;
+  --rv-foco: #5aa7de; --rv-sombra: rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
+/* a caixa: o mesmo painel da casca, raio 6, sombra do tema */
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-doc {
+  background: var(--rv-painel-bg); color: var(--rv-painel-tx); border: 1px solid var(--rv-linha-forte); border-radius: 6px;
+  box-shadow: 0 8px 24px var(--rv-sombra); padding: 4px;
+}
+/* menu das abas e do Navegador: item de 24 px, realce do tema */
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-doc:not(.bsi-menu):not(.rv-menu-estilo) div:not([style]) { min-height: 24px; box-sizing: border-box; padding: 4px 10px; border-radius: 4px; line-height: 16px; }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-doc:not(.bsi-menu):not(.rv-menu-estilo) div:not([style]):hover { background: var(--rv-hover); }
+/* o do botão direito na vista */
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-cab { color: var(--rv-painel-tx); border-bottom-color: var(--rv-linha); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-item { min-height: 24px; box-sizing: border-box; padding: 4px 10px !important; border-radius: 4px; }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-item:hover,
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-item.bsi-aberto { background: var(--rv-hover) !important; }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-item:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-item.bsi-off,
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-fraco,
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-seta,
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-tecla,
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-dica { color: var(--rv-tx-off); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-sep { background: var(--rv-linha); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-sub { background: var(--rv-painel-bg); color: var(--rv-painel-tx); border-color: var(--rv-linha-forte); border-radius: 6px; box-shadow: 0 8px 24px var(--rv-sombra); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-crit { border-bottom-color: var(--rv-linha); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-bt { min-height: 24px; border-color: var(--rv-campo); background: var(--rv-tela-2); color: var(--rv-painel-tx); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-bt:hover { background: var(--rv-hover); border-color: var(--rv-foco); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .bsi-menu .bsi-bt:focus-visible { outline-color: var(--rv-foco); }
+/* o do Estilo visual (barra da vista): as mesmas cores fixas viram tokens */
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo .rv-me-tit,
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo .rv-me-txt small { color: var(--rv-tx-off); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo .rv-me-sep { background: var(--rv-linha); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo button { border-radius: 4px; }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo button:hover { background: var(--rv-hover); }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo button:focus-visible { background: var(--rv-hover); outline: 2px solid var(--rv-foco); outline-offset: -2px; }
+html:has(.bim-revit:not(.bim-pele-revit)) body > .rv-menu-estilo button[aria-checked="true"] { background: var(--rv-ativo); box-shadow: inset 3px 0 0 var(--rv-foco); }
+/* o da fita (.fx-menu) já pinta com os tokens; o item ganha 24 px de alvo */
+html:has(.bim-revit:not(.bim-pele-revit)) body > .fx-menu button { min-height: 24px; }
+
 /* ------------------------------------------------- movimento: só resposta a ação, e nenhum para quem pediu */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-aba,

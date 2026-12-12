@@ -4,7 +4,7 @@
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=18c8a1311b",
+  "js/pacotes/bim.js?v=07c63ff961",
   "js/bim-pacote.js?v=fca2ffa76e",
   "js/metalcalcvista-pacote.js?v=122abc30d5",
   "js/pacotes/hidro.js?v=a34454d924"
@@ -12,7 +12,7 @@
  "tamanhos": {
   "js/pacotes/nucleo-1.js": 5827096,
   "js/pacotes/nucleo-2.js": 5812018,
-  "js/pacotes/bim.js?v=18c8a1311b": 25646613,
+  "js/pacotes/bim.js?v=07c63ff961": 25650687,
   "js/bim-pacote.js?v=fca2ffa76e": 1142241,
   "js/metalcalcvista-pacote.js?v=122abc30d5": 174083,
   "js/pacotes/hidro.js?v=a34454d924": 9135908
