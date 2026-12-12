@@ -17614,6 +17614,26 @@ function idDoHit() {
 var h = api.hits() && api.hits()[0]; var m = h && h.object;
 return m && m.userData && m.userData.mid === "edit" ? m.userData.expressID : null;
 }
+var a3 = undefined;
+function A3() {
+if (a3 !== undefined) return a3;
+a3 = (global.BimAlinhar3DUI && global.BimAlinhar3DUI.montar && global.BimCorteAlinhar) ? global.BimAlinhar3DUI.montar({
+THREE: THREE, S: S, scene: api.scene, camera: cam, canvas: api.canvas, camada: camadaDom, estado: estado, hint: hint,
+ativo: ativo, ferramenta: ferramenta, passo: function () { return pr.passo; }, ref: function () { return pr.p4.ref; },
+refVertical: refVertical, feito: function (msg) { reiniciarPasso(); if (msg) hint(msg); }, fechou: function () { api.fechou(); },
+tela: function (p, y) { return tela(p, y); }
+}) : null;
+return a3;
+}
+function refVertical(ref) {
+if (!ativo() || ferramenta() !== "alinhar") return false;
+limparGrupo(grp); caixaEsconder();
+if (!ref) { reiniciarPasso(); return true; }
+pr.p4.ref = ref; pr.pts = [{ x: 0, y: ref.y, z: 0 }];
+pr.passo = "linhaAlvo"; pintarOpcoes();
+hint(ROT_FERR.alinhar + ": referência = " + ref.rotulo + ". Agora clique o TOPO ou a BASE da parede que vai até ela. Esc recomeça.");
+return true;
+}
 function montarTemporarias() {
 camadaDom.innerHTML = ""; pr.cotasTmp = []; pr.alcas = [];
 limparGrupo(grp);
@@ -17637,6 +17657,7 @@ var b = el("button", "bp-alca"); b.type = "button"; b.setAttribute("data-bp-alca
 b.setAttribute("aria-label", "Alça para esticar — arraste, ou setas do teclado"); b.title = "Arraste para esticar (com snap). Setas: passo da grade.";
 camadaDom.appendChild(b); a.dom = b;
 });
+if (alvo && alvo.tipo === "parede" && A3()) A3().montarSetas(id);
 var l = segs(pr.cotasTmp.map(function (c) { return [c.de, c.ate]; }), matTmp, edit.base + 0.02); if (l) { l.name = "tmp"; grp.add(l); }
 posicionar();
 }
@@ -17645,6 +17666,7 @@ var v = V3(p, y).project(cam()), rc = api.canvas.getBoundingClientRect(), hr = h
 return { x: (v.x + 1) / 2 * rc.width + (rc.left - hr.left), y: (1 - v.y) / 2 * rc.height + (rc.top - hr.top), fora: v.z > 1 || v.z < -1 };
 }
 function posicionar() {
+if (a3) a3.posicionar();
 if (!pr.cotasTmp.length && !(pr.alcas && pr.alcas.length)) return;
 pr.cotasTmp.forEach(function (c) {
 if (!c.dom || c.dom.querySelector("input")) return;
@@ -17721,6 +17743,7 @@ var nb = camadaDom.querySelector('[data-bp-alca="' + idx + '"]'); if (nb) nb.foc
 });
 function reiniciarPasso() {
 var f = ferramenta(); pr.pts = [];
+if (a3) a3.limpar();
 pr.p4.ref = null; pr.p4.a = null; pr.p4.fonte = null; pr.p4.pts = [];
 if (!f) { pr.passo = null; return; }
 var ps = PASSOS[f];
@@ -17810,7 +17833,7 @@ var sr = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar });
 if (!sr) { hint("Não achei linha perto do clique: clique numa face, num eixo (parede, grade, tubo, peça) ou no ponto de ligação."); return true; }
 q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
 }
-if (q.ref && q.ref.corte) { hint("Alinhar: a referência foi pega no corte (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte. Esc recomeça."); return true; }
+if (q.ref && q.ref.corte) { hint("Alinhar: a referência é uma COTA (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte ou no 3D. Esc recomeça."); return true; }
 var sa = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
 if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
 var ref0 = q.ref;
@@ -17846,18 +17869,27 @@ extra.push({ op: "esticar", id: m.id, ponta: m.inv ? (o.ponta === "a" ? "b" : "a
 if (!extra.length) return op;
 return { op: "lote", id: op.op === "lote" ? op.id : nid("l"), origem: "modificar", pedido: (op.pedido || "Aparar/estender para canto"), ops: lista.concat(extra) };
 }
+function pontoNaFace(hit) {
+var h = hit || (api.hits() && api.hits()[0]), m = h && h.object;
+if (!m || !m.userData || m.userData.mid !== "edit" || !h.point) return null;
+return { x: Math.round(h.point.x * 10000) / 10000, z: Math.round(h.point.z * 10000) / 10000 };
+}
 function passoP4(e, hit) {
 var f = ferramenta(), st = estado(), passo = pr.passo, q = pr.p4;
 var sp = pontoSnap(e, hit), p = sp ? sp.p : null, id = idDoHit(), tol = sp ? Math.max(sp.tol, 0.08) : 0.3;
 limparGrupo(grp); caixaEsconder();
 if (passo === "linhaRef") {
+if (f === "alinhar" && A3() && A3().cliqueRef(e, hit || (api.hits() && api.hits()[0]))) return true;
 var sr = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar });
+if (!sr && f === "alinhar") { var hf = pontoNaFace(hit); if (hf) sr = Pr().segmentoPerto(st, hf, 0.1, { avaliar: api.avaliar }); }
 if (!sr) { hint("Não achei linha perto do clique: clique numa face, no eixo de uma parede ou num eixo da grade."); return true; }
 q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
 }
 if (passo === "linhaAlvo") {
-if (q.ref && q.ref.corte) { hint("Alinhar: a referência foi pega no corte (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte. Esc recomeça."); return true; }
+if (q.ref && q.ref.corte && A3() && A3().cliqueAlvo(e, hit || (api.hits() && api.hits()[0]))) return true;
+if (q.ref && q.ref.corte) { hint("Alinhar: a referência é uma COTA (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte ou no 3D. Esc recomeça."); return true; }
 var sa = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
+if ((!sa || sa.id == null) && f === "alinhar") { var hf2 = pontoNaFace(hit); if (hf2) sa = Pr().segmentoPerto(st, hf2, 0.1, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] }); }
 if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
 var refA = q.ref;
 if (aplicarP4(Pr().opAlinhar(st, refA, sa), "Alinhado")) oferecerCadeado(st, refA, sa);
@@ -18073,6 +18105,7 @@ if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && t
 if (e.key === "Escape") {
 pr.tecla = "";
 if (pr.arrasto) { pr.arrasto = null; posicionar(); e.stopPropagation(); return; }
+if (a3 && a3.arrastando()) { e.preventDefault(); e.stopPropagation(); a3.cancelar(); return; }
 if (ferramenta() && pr.pts.length) { e.preventDefault(); e.stopPropagation(); cancelarPasso(); hint("Passo cancelado. Esc de novo sai da ferramenta."); return; }
 if (edit.sub && !edit.p1) {
 e.preventDefault(); e.stopPropagation(); api.desarmar();
@@ -18148,6 +18181,7 @@ if (!edit.sub) { if (!pr.cotasTmp.length) api.marcaEsconder(); return true; }
 if (edit.sub === "apagar" || edit.sub === "anotar") return false;
 if (edit.sub === "familia") api.ghost(e);
 var hit = api.raycast(e.clientX, e.clientY);
+if (ferramenta() === "alinhar" && A3() && A3().hover(e, hit)) { api.marcaEsconder(); limparGrupo(grp); return true; }
 var sp = pontoSnap(e, hit); if (!sp) return true;
 pr.ult = sp; pr.ultE = { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey, pointerType: e.pointerType };
 mostrarMarca(sp);
@@ -18284,6 +18318,7 @@ if (Math.abs(dx) + Math.abs(dz) < 1e-4) { if (VUI()) VUI().soltar(); posicionar(
 if (m.copia) return self.api.copiarDesloc(dx, dz, e);
 return self.api.mover(dx, dz, e);
 },
+alinhar3dCancelar: function () { return !!(a3 && a3.arrastando() && a3.cancelar()); },
 arrastoCancelar: function () { if (!pr.mov) return false; pr.mov = null; if (global.BimEixo) global.BimEixo.esconderGuia(); try { if (global.BimVaoArr && global.BimVaoArr.arrasteParede) global.BimVaoArr.arrasteParede(null); } catch (eVP) {} if (VUI()) VUI().soltar(); camadaDom.style.display = ""; limparGrupo(grp); api.marcaEsconder(); caixaEsconder(); posicionar(); return true; },
 aposRebuild: function (st) {
 pr.geo = null; pr.ciclo = {};
@@ -18340,15 +18375,8 @@ if (!ativo() || ferramenta() !== "alinhar") return null;
 var r = pr.p4.ref;
 return { passo: pr.passo, ref: r && r.corte ? { id: r.id, tipo: r.tipo, face: r.face, y: r.y, rotulo: r.rotulo, vista: r.vista } : null, outraRef: !!(r && !r.corte) };
 },
-corteRef: function (ref) {
-if (!ativo() || ferramenta() !== "alinhar") return false;
-limparGrupo(grp); caixaEsconder();
-if (!ref) { reiniciarPasso(); return true; }
-pr.p4.ref = ref; pr.pts = [{ x: 0, y: ref.y, z: 0 }];
-pr.passo = "linhaAlvo"; pintarOpcoes();
-hint(ROT_FERR.alinhar + ": referência = " + ref.rotulo + ". Agora clique o TOPO ou a BASE da parede que vai até ela. Esc recomeça.");
-return true;
-},
+corteRef: function (ref) { return refVertical(ref); },
+alinhar3d: function () { return A3() ? A3().estado() : null; },
 corteFeito: function (msg) { if (!ativo()) return false; reiniciarPasso(); if (msg) hint(msg); return true; },
 selecionar: function (ids) { selDefinir(ids || []); if (ferramenta()) reiniciarPasso(); return pr.sel.slice(); },
 selecao: function () { return pr.sel.slice(); },
@@ -210642,8 +210670,72 @@ var fv = faixaV(c), pr = V.projetarCaixa(c, q); if (!fv || !pr || !V.naVista(pr,
 var xs = pr.poli.map(function (v) { return v[0]; }), u = r6((Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2);
 return [{ k: "topo", u: u, y: fv.topo, u0: Math.min.apply(null, xs), u1: Math.max.apply(null, xs) }, { k: "base", u: u, y: fv.base, u0: Math.min.apply(null, xs), u1: Math.max.apply(null, xs) }];
 }
+function cantosPlanta(c) {
+if (!c) return null;
+if (Array.isArray(c.contorno) && c.contorno.length >= 3) {
+var cp = c.contorno.map(function (q) { return Array.isArray(q) ? { x: +q[0], z: +q[1] } : { x: +q.x, z: +q.z }; });
+return cp.every(function (q) { return fin(q.x) && fin(q.z); }) ? cp : null;
+}
+if (!fin(c.cx) || !fin(c.cz) || !fin(c.comprimento) || !fin(c.espessura)) return null;
+var r = fin(c.rotY) ? c.rotY : 0, co = Math.cos(r), si = Math.sin(r), hx = c.comprimento / 2, hz = c.espessura / 2;
+return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (s) {
+var lx = s[0] * hx, lz = s[1] * hz;
+return { x: r6(c.cx + lx * co + lz * si), z: r6(c.cz - lx * si + lz * co) };
+});
+}
+function arestas3d(estado, o) {
+o = o || {};
+var out = [];
+arr(estado && estado.caixas).forEach(function (c) {
+if (!c || !CATS_REF[c.tipo]) return;
+if (o.visiveis && !o.visiveis[String(c.id)]) return;
+var fv = faixaV(c), cp = fv && cantosPlanta(c); if (!cp) return;
+["topo", "base"].forEach(function (face) {
+for (var i = 0; i < cp.length; i++) {
+var a = cp[i], b = cp[(i + 1) % cp.length];
+if (Math.abs(a.x - b.x) + Math.abs(a.z - b.z) < 1e-6) continue;
+out.push({ id: String(c.id), tipo: c.tipo, face: face, y: fv[face], a: a, b: b });
+}
+});
+});
+return out;
+}
+function pegar3d(lista, proj, mx, my, tolPx, o) {
+o = o || {};
+if (typeof proj !== "function" || !fin(mx) || !fin(my) || !(tolPx > 0)) return null;
+var pref = o.preferir != null ? String(o.preferir) : null, fora = o.excluir != null ? String(o.excluir) : null, melhor = null, nota = Infinity;
+var folga = fin(o.distHit) ? Math.max(0.1, o.distHit * 0.03) : 0;
+arr(lista).forEach(function (l) {
+if (!l || (o.soParede && l.tipo !== "parede") || (fora && l.id === fora)) return;
+var pa = proj(l.a.x, l.y, l.a.z), pb = proj(l.b.x, l.y, l.b.z);
+if (!pa || !pb || pa.atras || pb.atras || !fin(pa.x) || !fin(pb.x)) return;
+var vx = pb.x - pa.x, vy = pb.y - pa.y, L2 = vx * vx + vy * vy, t = L2 > 1e-9 ? ((mx - pa.x) * vx + (my - pa.y) * vy) / L2 : 0;
+t = Math.max(0, Math.min(1, t));
+var qx = pa.x + vx * t, qy = pa.y + vy * t, d = Math.sqrt((mx - qx) * (mx - qx) + (my - qy) * (my - qy));
+if (d > tolPx) return;
+var prof = fin(pa.d) && fin(pb.d) ? pa.d + (pb.d - pa.d) * t : 0;
+if (fin(o.distHit) && prof > o.distHit + folga) return;
+var n = d - (pref && l.id === pref ? tolPx * 0.5 : 0) + prof * 1e-6;
+if (n < nota) { nota = n; melhor = { linha: l, px: d, p: { x: r6(l.a.x + (l.b.x - l.a.x) * t), y: l.y, z: r6(l.a.z + (l.b.z - l.a.z) * t) } }; }
+});
+return melhor;
+}
+function alcas3d(estado, id) {
+var c = caixaDe(estado, id); if (!c || c.tipo !== "parede" || !fin(c.cx) || !fin(c.cz)) return [];
+var fv = faixaV(c); if (!fv) return [];
+return [{ k: "topo", p: { x: c.cx, y: fv.topo, z: c.cz } }, { k: "base", p: { x: c.cx, y: fv.base, z: c.cz } }];
+}
+function yNaVertical(origem, direcao, p) {
+if (!origem || !direcao || !p) return null;
+var ux = +direcao[0], uy = +direcao[1], uz = +direcao[2], wx = +origem[0] - p.x, wy = +origem[1], wz = +origem[2] - p.z;
+var a = ux * ux + uy * uy + uz * uz; if (!(a > 0)) return null;
+var den = a - uy * uy; if (den / a < 0.01) return null;
+var d = ux * wx + uy * wy + uz * wz, y = (a * wy - uy * d) / den;
+return fin(y) ? r6(y) : null;
+}
 var BimCorteAlinhar = {
-MIN_ALTURA: MIN_ALTURA, quadro: quadro, faixaV: faixaV, linhas: linhas, pegar: pegar, rotulo: rotulo, plano: plano, arraste: arraste, alcas: alcas, br: br, sinal: sinal
+MIN_ALTURA: MIN_ALTURA, quadro: quadro, faixaV: faixaV, linhas: linhas, pegar: pegar, rotulo: rotulo, plano: plano, arraste: arraste, alcas: alcas, br: br, sinal: sinal,
+cantosPlanta: cantosPlanta, arestas3d: arestas3d, pegar3d: pegar3d, alcas3d: alcas3d, yNaVertical: yNaVertical
 };
 global.BimCorteAlinhar = BimCorteAlinhar;
 if (typeof module !== "undefined" && module.exports) module.exports = BimCorteAlinhar;
@@ -210802,6 +210894,229 @@ estado: function () { return { hover: st.hover ? { id: st.hover.id, face: st.hov
 };
 global.BimCorteAlinharUI = BimCorteAlinharUI;
 if (typeof module !== "undefined" && module.exports) module.exports = BimCorteAlinharUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimalinhar3dui.js ==== */
+try {
+(function (global) {
+"use strict";
+var TOL_PX = 10, COR = 0x1e88e5;
+function CA() { return global.BimCorteAlinhar || null; }
+function CAU() { return global.BimCorteAlinharUI || null; }
+function fin(v) { return typeof v === "number" && isFinite(v); }
+function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
+function montar(ctx) {
+var THREE = ctx.THREE, grp = new THREE.Group(); grp.name = "alinhar-3d"; grp.renderOrder = 999; ctx.scene.add(grp);
+var matHover = new THREE.LineBasicMaterial({ color: COR, depthTest: false, transparent: true, opacity: 1 });
+var matRef = new THREE.LineDashedMaterial({ color: COR, depthTest: false, dashSize: 0.18, gapSize: 0.1, transparent: true, opacity: 0.95 });
+var matFant = new THREE.LineBasicMaterial({ color: 0x3fb5e5, depthTest: false, transparent: true, opacity: 0.95 });
+var st = { hover: null, ref: null, setas: [], arr: null, vis: null, visT: 0, visEst: null, cota: null };
+function cam() { return ctx.camera(); }
+function rect() { return ctx.canvas.getBoundingClientRect(); }
+function proj(x, y, z) {
+var c = cam(), v = new THREE.Vector3(x, y, z), d = v.distanceTo(c.position); v.project(c);
+var r = rect();
+return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, d: d, atras: v.z > 1 };
+}
+function raio(e) {
+var r = rect(), rc = new THREE.Raycaster();
+rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam());
+return { origem: [rc.ray.origin.x, rc.ray.origin.y, rc.ray.origin.z], direcao: [rc.ray.direction.x, rc.ray.direction.y, rc.ray.direction.z] };
+}
+function deCima(e) { var d = raio(e).direcao; return Math.abs(d[1]) > 0.94; }
+function visiveis() {
+var agora = Date.now(), est = ctx.estado();
+if (st.vis && st.visEst === est && agora - st.visT < 600) return st.vis;
+var S = ctx.S, mo = S && S.modelos ? S.modelos.filter(function (m) { return m && m.mid === "edit"; })[0] : null, mapa = {};
+if (!mo || !mo.grupo) return null;
+function vivo(o) { for (var x = o; x; x = x.parent) if (x.visible === false) return false; return true; }
+mo.grupo.traverse(function (o) { if (o.isMesh && o.userData && o.userData.expressID != null && vivo(o)) mapa[String(o.userData.expressID)] = 1; });
+st.vis = mapa; st.visT = agora; st.visEst = est;
+return mapa;
+}
+function arestas() { var M = CA(); return M ? M.arestas3d(ctx.estado(), { visiveis: visiveis() }) : []; }
+function idDoHit(hit) { var m = hit && hit.object; return m && m.userData && m.userData.mid === "edit" && m.userData.expressID != null ? String(m.userData.expressID) : null; }
+function pegar(e, hit, o) {
+var M = CA(); if (!M || !e || !fin(e.clientX) || deCima(e)) return null;
+o = o || {};
+return M.pegar3d(arestas(), proj, e.clientX, e.clientY, TOL_PX, { soParede: o.soParede, excluir: o.excluir, preferir: idDoHit(hit), distHit: hit && fin(hit.distance) ? hit.distance : undefined });
+}
+function niveis() {
+try { var P2 = global.Bim2D; return (P2 && P2.niveis ? P2.niveis() : []).filter(function (n) { return n && fin(+n.y); }).map(function (n) { return { id: "nivel:" + n.id, tipo: "nivel", face: "nivel", y: +n.y, nome: n.nome || "" }; }); } catch (e) { return []; }
+}
+function limparGrp() { grp.children.slice().forEach(function (o) { grp.remove(o); if (o.geometry) o.geometry.dispose(); }); }
+function contorno(id, y, mat) {
+var M = CA(), c = (ctx.estado().caixas || []).filter(function (x) { return String(x.id) === String(id); })[0], cp = M && c ? M.cantosPlanta(c) : null;
+if (!cp) return;
+var pts = [];
+for (var i = 0; i < cp.length; i++) { var a = cp[i], b = cp[(i + 1) % cp.length]; pts.push(new THREE.Vector3(a.x, y, a.z), new THREE.Vector3(b.x, y, b.z)); }
+var ls = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), mat);
+if (mat.isLineDashedMaterial) ls.computeLineDistances();
+ls.renderOrder = 999; ls.frustumCulled = false; ls.raycast = function () {};
+grp.add(ls);
+}
+function linha3(a, b, mat) {
+var ls = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2])]), mat);
+ls.renderOrder = 999; ls.frustumCulled = false; ls.raycast = function () {}; grp.add(ls);
+}
+function alArmado() { return ctx.ativo() && ctx.ferramenta() === "alinhar" && (ctx.passo() === "linhaRef" || ctx.passo() === "linhaAlvo"); }
+function desenhar() {
+limparGrp();
+if (alArmado()) {
+var r = ctx.ref();
+if (r && r.corte && r.tres && r.id != null && ctx.passo() === "linhaAlvo") contorno(r.id, r.y, matRef);
+if (st.hover) [0, 0.012, -0.012].forEach(function (dy) { contorno(st.hover.id, st.hover.y + dy, matHover); });
+} else st.hover = null;
+var a = st.arr;
+if (a) {
+contorno(a.wid, a.y, matFant);
+if (a.linha && a.linha.tipo !== "nivel") contorno(a.linha.id, a.linha.y, matRef);
+linha3([a.canto.x, a.outra, a.canto.z], [a.canto.x, a.y, a.canto.z], matHover);
+}
+}
+function cotaDom(a) {
+var M = CA();
+if (!a) { if (st.cota && st.cota.parentNode) st.cota.parentNode.removeChild(st.cota); st.cota = null; return; }
+if (!st.cota) {
+st.cota = document.createElement("span"); st.cota.className = "bp-cota-tmp bp-a3-cota"; st.cota.setAttribute("data-a3-cota", "1");
+st.cota.style.pointerEvents = "none";
+}
+if (st.cota.parentNode !== ctx.camada) ctx.camada.appendChild(st.cota);
+var H = Math.abs(a.y - a.outra);
+st.cota.textContent = M.br(H) + " m (" + M.sinal(a.y - a.y0) + ")";
+var t = ctx.tela({ x: a.canto.x, z: a.canto.z }, (a.y + a.outra) / 2);
+st.cota.style.left = (t.x + 34) + "px"; st.cota.style.top = t.y + "px"; st.cota.style.display = t.fora ? "none" : "";
+}
+function hover(e, hit) {
+if (!alArmado()) { if (st.hover) { st.hover = null; desenhar(); } return false; }
+var r = ctx.ref(), alvo = ctx.passo() === "linhaAlvo";
+if (alvo && !(r && r.corte)) { if (st.hover) { st.hover = null; desenhar(); } return false; }
+var c = pegar(e, hit, alvo ? { soParede: true, excluir: r.tipo === "nivel" ? null : r.id } : {});
+var l = c ? c.linha : null, k = l ? l.id + "|" + l.face : null, k0 = st.hover ? st.hover.id + "|" + st.hover.face : null;
+if (k !== k0) { st.hover = l ? { id: l.id, tipo: l.tipo, face: l.face, y: l.y } : null; desenhar(); }
+return !!l;
+}
+function cliqueRef(e, hit) {
+var M = CA(); if (!M) return false;
+var c = pegar(e, hit, {}); if (!c) return false;
+var l = c.linha;
+ctx.refVertical({ corte: true, tres: true, vista: "3d", id: l.id, tipo: l.tipo, face: l.face, y: l.y, rotulo: M.rotulo(l) });
+st.hover = null; desenhar();
+return true;
+}
+function cliqueAlvo(e, hit) {
+var M = CA(), U = CAU(), r = ctx.ref(); if (!M || !U || !r || !r.corte) return false;
+var c = pegar(e, hit, { soParede: true, excluir: r.tipo === "nivel" ? null : r.id });
+if (!c) {
+ctx.hint(deCima(e) ? "Alinhar: olhando de cima o topo e a base se confundem — gire o 3D para ver a parede de lado. Esc recomeça."
+: "Alinhar: clique a aresta do TOPO ou da BASE de uma parede criada no OrçaPRO (a referência é o " + r.rotulo + "). Esc recomeça.");
+return true;
+}
+var l = c.linha, pl = M.plano(ctx.estado(), l.id, l.face, r.y);
+if (!pl.ok) { ctx.hint("Alinhar: " + pl.erro); return true; }
+var g = U._gravar(pl, "Alinhar " + l.face + " no 3D", e);
+st.hover = null;
+if (!g.ok) { ctx.hint("Alinhar: " + g.erro); desenhar(); return true; }
+try { ctx.fechou(); } catch (eF) {}
+ctx.feito("Alinhado: " + g.texto + " Clique outra referência, ou Esc.");
+desenhar();
+return true;
+}
+function seta(k) {
+var b = document.createElement("button");
+b.type = "button"; b.className = "bp-seta-v"; b.setAttribute("data-bp-alcav", k);
+b.setAttribute("aria-label", k === "topo" ? "Seta do topo da parede — arraste para subir ou descer" : "Seta da base da parede — arraste para subir ou descer");
+b.title = (k === "topo" ? "Topo" : "Base") + " da parede: arraste para subir/descer (encaixa nas outras peças e nos níveis; Esc cancela).";
+b.innerHTML = '<svg viewBox="0 0 16 12" width="16" height="12" aria-hidden="true"><path d="' + (k === "topo" ? "M8 0L16 12H0Z" : "M8 12L16 0H0Z") + '"/></svg>';
+return b;
+}
+function montarSetas(id) {
+if (st.arr) { st.arr = null; cotaDom(null); desenhar(); }
+st.setas = [];
+var M = CA(); if (!M || id == null) return;
+M.alcas3d(ctx.estado(), id).forEach(function (q) { var b = seta(q.k); b.setAttribute("data-bp-id", String(id)); ctx.camada.appendChild(b); st.setas.push({ k: q.k, p: q.p, id: String(id), dom: b }); });
+posicionar();
+}
+function posicionar() {
+st.setas.forEach(function (s) {
+if (!s.dom || !s.dom.parentNode) return;
+var y = st.arr && st.arr.face === s.k ? st.arr.y : s.p.y, t = ctx.tela({ x: s.p.x, z: s.p.z }, y);
+s.dom.style.display = t.fora ? "none" : ""; s.dom.style.left = t.x + "px"; s.dom.style.top = (t.y + (s.k === "topo" ? -14 : 14)) + "px";
+});
+if (st.arr) cotaDom(st.arr);
+}
+function iniciar(e, s) {
+var M = CA(), est = ctx.estado(); if (!M || !s) return false;
+var c = (est.caixas || []).filter(function (x) { return String(x.id) === s.id; })[0], fv = M.faixaV(c); if (!c || !fv) return false;
+if (c.fixo) { status("Parede fixada: use Desafixar antes (a peça fixada não muda)."); return false; }
+if (s.k === "topo" && (c.anexarTopo || c.anexarTelhado === "sim")) { status(M.plano(est, c.id, "topo", fv.topo + 1).erro); return false; }
+var y0 = fv[s.k], yM = M.yNaVertical(raio(e).origem, raio(e).direcao, s.p);
+if (!fin(yM)) { status("Gire o 3D: olhando de cima a seta não mostra a altura."); return false; }
+var cp = M.cantosPlanta(c) || [{ x: s.p.x, z: s.p.z }], canto = cp.length > 1 ? cp[1] : cp[0];
+st.arr = { wid: s.id, face: s.k, y0: y0, y: y0, off: y0 - yM, outra: s.k === "topo" ? fv.base : fv.topo, p: s.p, canto: canto, linha: null,
+L: arestas().concat(niveis()) };
+return true;
+}
+function arrastar(e) {
+var M = CA(), a = st.arr, U = CAU(); if (!M || !a) return;
+var yM = M.yNaVertical(raio(e).origem, raio(e).direcao, a.p); if (!fin(yM)) return;
+var p0 = proj(a.p.x, a.y, a.p.z), p1 = proj(a.p.x, a.y + 1, a.p.z), pxm = Math.sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y)) || 100;
+var r = M.arraste(ctx.estado(), a.wid, a.face, yM + a.off, a.L, { tol: TOL_PX / pxm, passo: U && U._passo ? U._passo() : 0.01 });
+if (!r) return;
+a.y = r.y; a.linha = r.linha; a.limitado = r.limitado;
+var H = a.face === "topo" ? a.y - a.outra : a.outra - a.y;
+status((a.face === "topo" ? "Topo" : "Base") + ": " + M.br(a.y) + " m (" + M.sinal(a.y - a.y0) + ") · altura " + M.br(H) + " m" +
+(r.linha ? " · agarrou no " + M.rotulo(r.linha) : "") + (r.limitado ? " · mínimo de " + M.br(M.MIN_ALTURA) + " m de altura" : "") + " (Esc cancela).");
+desenhar(); posicionar();
+}
+function soltar(e) {
+var M = CA(), U = CAU(), a = st.arr; st.arr = null; cotaDom(null); desenhar();
+if (!M || !U || !a) return false;
+if (Math.abs(a.y - a.y0) < 1e-4) { status("A parede ficou como estava."); posicionar(); return false; }
+var pl = M.plano(ctx.estado(), a.wid, a.face, a.y);
+if (!pl.ok) { status(pl.erro); posicionar(); return false; }
+var g = U._gravar(pl, (a.face === "topo" ? "Topo" : "Base") + " da parede pela seta (3D)", e);
+status(g.ok ? g.texto : g.erro);
+posicionar();
+return g.ok;
+}
+function cancelar() { if (!st.arr) return false; st.arr = null; cotaDom(null); desenhar(); posicionar(); status("Cancelado."); return true; }
+var capturado = null;
+ctx.camada.addEventListener("pointerdown", function (e) {
+var b = e.target && e.target.closest ? e.target.closest("[data-bp-alcav]") : null; if (!b) return;
+var s = st.setas.filter(function (x) { return x.dom === b; })[0]; if (!s) return;
+e.preventDefault(); e.stopPropagation();
+if (!iniciar(e, s)) return;
+try { b.setPointerCapture(e.pointerId); capturado = b; } catch (eC) { capturado = null; }
+arrastar(e);
+});
+function fimPonteiro(e, cancelou) {
+if (!st.arr) return;
+try { if (capturado) capturado.releasePointerCapture(e.pointerId); } catch (eR) {}
+capturado = null;
+e.stopPropagation();
+if (cancelou) cancelar(); else soltar(e);
+}
+global.addEventListener("pointermove", function (e) { if (st.arr) { e.stopPropagation(); arrastar(e); } }, true);
+global.addEventListener("pointerup", function (e) { fimPonteiro(e, false); }, true);
+global.addEventListener("pointercancel", function (e) { fimPonteiro(e, true); }, true);
+return {
+hover: hover, cliqueRef: cliqueRef, cliqueAlvo: cliqueAlvo,
+montarSetas: montarSetas, posicionar: posicionar,
+arrastando: function () { return !!st.arr; }, cancelar: cancelar,
+limpar: function () { st.hover = null; desenhar(); },
+estado: function () {
+var r = ctx.ref();
+return { hover: st.hover ? { id: st.hover.id, face: st.hover.face, y: st.hover.y } : null, desenhado: grp.children.length,
+ref: r && r.corte ? { id: r.id, face: r.face, y: r.y, tres: !!r.tres } : null,
+arrasto: st.arr ? { id: st.arr.wid, face: st.arr.face, y: st.arr.y, linha: st.arr.linha ? st.arr.linha.id + "|" + st.arr.linha.face : null } : null,
+setas: st.setas.filter(function (s) { return s.dom && s.dom.parentNode; }).map(function (s) { var b = s.dom.getBoundingClientRect(); return { k: s.k, id: s.id, x: b.left + b.width / 2, y: b.top + b.height / 2, visivel: s.dom.style.display !== "none" }; }) };
+}
+};
+}
+var BimAlinhar3DUI = { montar: montar, TOL_PX: TOL_PX };
+global.BimAlinhar3DUI = BimAlinhar3DUI;
+if (typeof module !== "undefined" && module.exports) module.exports = BimAlinhar3DUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimapoiar.js ==== */

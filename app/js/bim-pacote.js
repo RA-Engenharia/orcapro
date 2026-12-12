@@ -6072,6 +6072,7 @@ var SL = SLx();
 if (k === 'Escape') {
 if (sel3 && sel3.modo) { if (sel3.modo === 'mover' && S._prec && S._prec.arrastoCancelar) S._prec.arrastoCancelar(); if (sel3.modo === 'inst' && window.BimInstArr) BimInstArr.cancelar(); if (sel3.modo === 'vao' && window.BimVaoArr) BimVaoArr.cancelar(); if (sel3.modo === 'telpeca' && window.BimTelhadoPecaArr) BimTelhadoPecaArr.cancelar(); sel3 = null; selRetTirar(); e.preventDefault(); e.stopPropagation(); return; }
 if (SL && SL.arrastando && SL.arrastando()) { SL.cancelar(); e.preventDefault(); e.stopPropagation(); return; }
+if (S._prec && S._prec.alinhar3dCancelar && S._prec.alinhar3dCancelar()) { e.preventDefault(); e.stopPropagation(); return; }
 if (!semFerramenta3d() || (SL && SL.ferramenta2d && SL.ferramenta2d()) || (edit.on && edit.p1)) return;
 if (!selAtual().length) return;
 selAplicar([], 'trocar'); S._hint('Seleção limpa.');

@@ -186,8 +186,86 @@
     return [{ k: "topo", u: u, y: fv.topo, u0: Math.min.apply(null, xs), u1: Math.max.apply(null, xs) }, { k: "base", u: u, y: fv.base, u0: Math.min.apply(null, xs), u1: Math.max.apply(null, xs) }];
   }
 
+
+  /* ================================================================ NO 3D (12/12/2026)
+     O mesmo AL e as mesmas setas, com o mouse no 3D. As linhas de referência são as ARESTAS horizontais do topo e da base
+     de cada parede, pilar, laje e viga (o contorno em planta da peça, na cota da face); a tela entrega a projeção
+     (mundo → pixel) e o motor escolhe a aresta mais perto do cursor. O plano e o arraste são os de cima (`plano`, `arraste`). */
+  /* o contorno em planta da peça: a laje por contorno, senão o retângulo da caixa (eixo X local = (cos r, −sin r)) */
+  function cantosPlanta(c) {
+    if (!c) return null;
+    if (Array.isArray(c.contorno) && c.contorno.length >= 3) {
+      var cp = c.contorno.map(function (q) { return Array.isArray(q) ? { x: +q[0], z: +q[1] } : { x: +q.x, z: +q.z }; });
+      return cp.every(function (q) { return fin(q.x) && fin(q.z); }) ? cp : null;
+    }
+    if (!fin(c.cx) || !fin(c.cz) || !fin(c.comprimento) || !fin(c.espessura)) return null;
+    var r = fin(c.rotY) ? c.rotY : 0, co = Math.cos(r), si = Math.sin(r), hx = c.comprimento / 2, hz = c.espessura / 2;
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (s) {
+      var lx = s[0] * hx, lz = s[1] * hz;
+      return { x: r6(c.cx + lx * co + lz * si), z: r6(c.cz - lx * si + lz * co) };
+    });
+  }
+  /* as arestas horizontais do 3D. o = { visiveis:{id:1} (as peças que a cena mostra) } → [{ id, tipo, face, y, a:{x,z}, b:{x,z} }] */
+  function arestas3d(estado, o) {
+    o = o || {};
+    var out = [];
+    arr(estado && estado.caixas).forEach(function (c) {
+      if (!c || !CATS_REF[c.tipo]) return;
+      if (o.visiveis && !o.visiveis[String(c.id)]) return;
+      var fv = faixaV(c), cp = fv && cantosPlanta(c); if (!cp) return;
+      ["topo", "base"].forEach(function (face) {
+        for (var i = 0; i < cp.length; i++) {
+          var a = cp[i], b = cp[(i + 1) % cp.length];
+          if (Math.abs(a.x - b.x) + Math.abs(a.z - b.z) < 1e-6) continue;
+          out.push({ id: String(c.id), tipo: c.tipo, face: face, y: fv[face], a: a, b: b });
+        }
+      });
+    });
+    return out;
+  }
+  /* a aresta mais perto do cursor (mx, my em px), dentro de tolPx. proj(x, y, z) → { x, y (px), d (distância à câmera, m), atras }.
+     o = { soParede, excluir:id, preferir:id (a peça sob o cursor ganha o empate), distHit (m: o que o raio acertou primeiro —
+     aresta mais longe que isso está ESCONDIDA atrás da peça da frente e não vale) } → { linha, px, p:{x,y,z} } | null */
+  function pegar3d(lista, proj, mx, my, tolPx, o) {
+    o = o || {};
+    if (typeof proj !== "function" || !fin(mx) || !fin(my) || !(tolPx > 0)) return null;
+    var pref = o.preferir != null ? String(o.preferir) : null, fora = o.excluir != null ? String(o.excluir) : null, melhor = null, nota = Infinity;
+    var folga = fin(o.distHit) ? Math.max(0.1, o.distHit * 0.03) : 0;
+    arr(lista).forEach(function (l) {
+      if (!l || (o.soParede && l.tipo !== "parede") || (fora && l.id === fora)) return;
+      var pa = proj(l.a.x, l.y, l.a.z), pb = proj(l.b.x, l.y, l.b.z);
+      if (!pa || !pb || pa.atras || pb.atras || !fin(pa.x) || !fin(pb.x)) return;
+      var vx = pb.x - pa.x, vy = pb.y - pa.y, L2 = vx * vx + vy * vy, t = L2 > 1e-9 ? ((mx - pa.x) * vx + (my - pa.y) * vy) / L2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      var qx = pa.x + vx * t, qy = pa.y + vy * t, d = Math.sqrt((mx - qx) * (mx - qx) + (my - qy) * (my - qy));
+      if (d > tolPx) return;
+      var prof = fin(pa.d) && fin(pb.d) ? pa.d + (pb.d - pa.d) * t : 0;
+      if (fin(o.distHit) && prof > o.distHit + folga) return;   /* atrás da peça da frente: não se vê, não se pega */
+      var n = d - (pref && l.id === pref ? tolPx * 0.5 : 0) + prof * 1e-6;
+      if (n < nota) { nota = n; melhor = { linha: l, px: d, p: { x: r6(l.a.x + (l.b.x - l.a.x) * t), y: l.y, z: r6(l.a.z + (l.b.z - l.a.z) * t) } }; }
+    });
+    return melhor;
+  }
+  /* as setas da parede no 3D: no meio do eixo, na cota do topo e da base → [{ k, p:{x,y,z} }] */
+  function alcas3d(estado, id) {
+    var c = caixaDe(estado, id); if (!c || c.tipo !== "parede" || !fin(c.cx) || !fin(c.cz)) return [];
+    var fv = faixaV(c); if (!fv) return [];
+    return [{ k: "topo", p: { x: c.cx, y: fv.topo, z: c.cz } }, { k: "base", p: { x: c.cx, y: fv.base, z: c.cz } }];
+  }
+  /* o ARRASTE no 3D: a cota do ponto da VERTICAL que passa por p (x, z) mais perto do raio do mouse (origem, direção).
+     Raio quase vertical (câmera olhando de cima) → null: a vertical some na tela e o mouse não diz altura nenhuma */
+  function yNaVertical(origem, direcao, p) {
+    if (!origem || !direcao || !p) return null;
+    var ux = +direcao[0], uy = +direcao[1], uz = +direcao[2], wx = +origem[0] - p.x, wy = +origem[1], wz = +origem[2] - p.z;
+    var a = ux * ux + uy * uy + uz * uz; if (!(a > 0)) return null;
+    var den = a - uy * uy; if (den / a < 0.01) return null;   /* menos de ~6° da vertical */
+    var d = ux * wx + uy * wy + uz * wz, y = (a * wy - uy * d) / den;
+    return fin(y) ? r6(y) : null;
+  }
+
   var BimCorteAlinhar = {
-    MIN_ALTURA: MIN_ALTURA, quadro: quadro, faixaV: faixaV, linhas: linhas, pegar: pegar, rotulo: rotulo, plano: plano, arraste: arraste, alcas: alcas, br: br, sinal: sinal
+    MIN_ALTURA: MIN_ALTURA, quadro: quadro, faixaV: faixaV, linhas: linhas, pegar: pegar, rotulo: rotulo, plano: plano, arraste: arraste, alcas: alcas, br: br, sinal: sinal,
+    cantosPlanta: cantosPlanta, arestas3d: arestas3d, pegar3d: pegar3d, alcas3d: alcas3d, yNaVertical: yNaVertical
   };
   global.BimCorteAlinhar = BimCorteAlinhar;
   if (typeof module !== "undefined" && module.exports) module.exports = BimCorteAlinhar;

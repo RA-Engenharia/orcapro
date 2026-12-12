@@ -64,6 +64,14 @@
   touch-action: none;
 }
 .bp-alca:hover, .bp-alca:focus-visible { background: var(--aco); outline: 2px solid var(--aco); outline-offset: 2px; }
+/* AL E SETAS NO 3D (12/12/2026, js/bimalinhar3dui.js): a seta do topo (para cima) e a da base (para baixo) da parede selecionada */
+.bp-seta-v {
+  position: absolute; width: 22px; height: 18px; padding: 2px 3px; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center;
+  pointer-events: auto; cursor: ns-resize; border: 0; background: transparent; touch-action: none;
+}
+.bp-seta-v svg { display: block; fill: #1e88e5; stroke: #fff; stroke-width: 1.2px; overflow: visible; }
+.bp-seta-v:hover svg, .bp-seta-v:focus-visible svg { fill: #1565c0; }
+.bp-seta-v:focus-visible { outline: 2px solid var(--aco); outline-offset: 1px; }
 
 /* OCULTAR COTAS NO 3D (16/11/2026, js/bim.js + js/bimfocoui.js): os botões de valor das cotas temporárias somem; as alças ficam */
 .bim-cotas-oc .bp-cota-tmp { display: none !important; }

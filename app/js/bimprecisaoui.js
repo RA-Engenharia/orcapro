@@ -575,6 +575,29 @@
         return m && m.userData && m.userData.mid === "edit" ? m.userData.expressID : null;
       }
 
+      /* ------------------------------------ AL E SETAS DO TOPO/BASE NO 3D (12/12/2026, js/bimalinhar3dui.js)
+         A referência vertical (uma COTA) mora em pr.p4.ref, a mesma do corte (corteRef): pega-se num e alinha-se no outro. */
+      var a3 = undefined;
+      function A3() {
+        if (a3 !== undefined) return a3;
+        a3 = (global.BimAlinhar3DUI && global.BimAlinhar3DUI.montar && global.BimCorteAlinhar) ? global.BimAlinhar3DUI.montar({
+          THREE: THREE, S: S, scene: api.scene, camera: cam, canvas: api.canvas, camada: camadaDom, estado: estado, hint: hint,
+          ativo: ativo, ferramenta: ferramenta, passo: function () { return pr.passo; }, ref: function () { return pr.p4.ref; },
+          refVertical: refVertical, feito: function (msg) { reiniciarPasso(); if (msg) hint(msg); }, fechou: function () { api.fechou(); },
+          tela: function (p, y) { return tela(p, y); }
+        }) : null;
+        return a3;
+      }
+      function refVertical(ref) {
+        if (!ativo() || ferramenta() !== "alinhar") return false;
+        limparGrupo(grp); caixaEsconder();
+        if (!ref) { reiniciarPasso(); return true; }
+        pr.p4.ref = ref; pr.pts = [{ x: 0, y: ref.y, z: 0 }];   /* um ponto no passo: o 1º Esc volta à referência (cancelarPasso) */
+        pr.passo = "linhaAlvo"; pintarOpcoes();
+        hint(ROT_FERR.alinhar + ": referência = " + ref.rotulo + ". Agora clique o TOPO ou a BASE da parede que vai até ela. Esc recomeça.");
+        return true;
+      }
+
       /* ------------------------------------ cotas temporárias e alças */
       function montarTemporarias() {
         camadaDom.innerHTML = ""; pr.cotasTmp = []; pr.alcas = [];
@@ -601,6 +624,7 @@
           b.setAttribute("aria-label", "Alça para esticar — arraste, ou setas do teclado"); b.title = "Arraste para esticar (com snap). Setas: passo da grade.";
           camadaDom.appendChild(b); a.dom = b;
         });
+        if (alvo && alvo.tipo === "parede" && A3()) A3().montarSetas(id);   /* as setas do topo e da base (js/bimalinhar3dui.js) */
         var l = segs(pr.cotasTmp.map(function (c) { return [c.de, c.ate]; }), matTmp, edit.base + 0.02); if (l) { l.name = "tmp"; grp.add(l); }
         posicionar();
       }
@@ -609,6 +633,7 @@
         return { x: (v.x + 1) / 2 * rc.width + (rc.left - hr.left), y: (1 - v.y) / 2 * rc.height + (rc.top - hr.top), fora: v.z > 1 || v.z < -1 };
       }
       function posicionar() {
+        if (a3) a3.posicionar();
         if (!pr.cotasTmp.length && !(pr.alcas && pr.alcas.length)) return;
         pr.cotasTmp.forEach(function (c) {
           if (!c.dom || c.dom.querySelector("input")) return;
@@ -689,6 +714,7 @@
       /* --------------------------------------------- ferramentas */
       function reiniciarPasso() {
         var f = ferramenta(); pr.pts = [];
+        if (a3) a3.limpar();
         pr.p4.ref = null; pr.p4.a = null; pr.p4.fonte = null; pr.p4.pts = [];   /* P4: o que a ferramenta tinha pegado */
         if (!f) { pr.passo = null; return; }
         var ps = PASSOS[f];
@@ -786,7 +812,7 @@
           if (!sr) { hint("Não achei linha perto do clique: clique numa face, num eixo (parede, grade, tubo, peça) ou no ponto de ligação."); return true; }
           q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
         }
-        if (q.ref && q.ref.corte) { hint("Alinhar: a referência foi pega no corte (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte. Esc recomeça."); return true; }
+        if (q.ref && q.ref.corte) { hint("Alinhar: a referência é uma COTA (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte ou no 3D. Esc recomeça."); return true; }
         var sa = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
         if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
         var ref0 = q.ref;   /* o aplicarP4 recomeça a ferramenta (q.ref sai): o cadeado precisa da referência */
@@ -826,18 +852,31 @@
         if (!extra.length) return op;
         return { op: "lote", id: op.op === "lote" ? op.id : nid("l"), origem: "modificar", pedido: (op.pedido || "Aparar/estender para canto"), ops: lista.concat(extra) };
       }
+      /* ALINHAR NO 3D (12/12/2026): o clique no MEIO de uma face vertical (o ponto do plano de trabalho cai longe dela, a câmera de
+         lado) usa o ponto onde o raio toca a face — "face/linha vertical → o Alinhar em planta de sempre" */
+      function pontoNaFace(hit) {
+        var h = hit || (api.hits() && api.hits()[0]), m = h && h.object;
+        if (!m || !m.userData || m.userData.mid !== "edit" || !h.point) return null;
+        return { x: Math.round(h.point.x * 10000) / 10000, z: Math.round(h.point.z * 10000) / 10000 };
+      }
       function passoP4(e, hit) {
         var f = ferramenta(), st = estado(), passo = pr.passo, q = pr.p4;
         var sp = pontoSnap(e, hit), p = sp ? sp.p : null, id = idDoHit(), tol = sp ? Math.max(sp.tol, 0.08) : 0.3;
         limparGrupo(grp); caixaEsconder();
         if (passo === "linhaRef") {
+          /* AL no 3D: a aresta HORIZONTAL do topo/base (parede, pilar, laje, viga) é uma referência de COTA (js/bimalinhar3dui.js);
+             longe dela (meio da face, quina vertical) segue o Alinhar em planta de sempre */
+          if (f === "alinhar" && A3() && A3().cliqueRef(e, hit || (api.hits() && api.hits()[0]))) return true;
           var sr = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar });
+          if (!sr && f === "alinhar") { var hf = pontoNaFace(hit); if (hf) sr = Pr().segmentoPerto(st, hf, 0.1, { avaliar: api.avaliar }); }
           if (!sr) { hint("Não achei linha perto do clique: clique numa face, no eixo de uma parede ou num eixo da grade."); return true; }
           q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
         }
         if (passo === "linhaAlvo") {
-          if (q.ref && q.ref.corte) { hint("Alinhar: a referência foi pega no corte (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte. Esc recomeça."); return true; }
+          if (q.ref && q.ref.corte && A3() && A3().cliqueAlvo(e, hit || (api.hits() && api.hits()[0]))) return true;
+          if (q.ref && q.ref.corte) { hint("Alinhar: a referência é uma COTA (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte ou no 3D. Esc recomeça."); return true; }
           var sa = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
+          if ((!sa || sa.id == null) && f === "alinhar") { var hf2 = pontoNaFace(hit); if (hf2) sa = Pr().segmentoPerto(st, hf2, 0.1, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] }); }
           if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
           var refA = q.ref;
           if (aplicarP4(Pr().opAlinhar(st, refA, sa), "Alinhado")) oferecerCadeado(st, refA, sa);
@@ -1075,6 +1114,7 @@
         if (e.key === "Escape") {
           pr.tecla = "";   /* o Esc zera as letras já digitadas: "W", Esc, "A" não é WA */
           if (pr.arrasto) { pr.arrasto = null; posicionar(); e.stopPropagation(); return; }
+          if (a3 && a3.arrastando()) { e.preventDefault(); e.stopPropagation(); a3.cancelar(); return; }
           if (ferramenta() && pr.pts.length) { e.preventDefault(); e.stopPropagation(); cancelarPasso(); hint("Passo cancelado. Esc de novo sai da ferramenta."); return; }
           if (edit.sub && !edit.p1) {
             e.preventDefault(); e.stopPropagation(); api.desarmar();
@@ -1170,6 +1210,8 @@
           if (edit.sub === "apagar" || edit.sub === "anotar") return false;   /* elas não usam ponto do plano: o de sempre */
           if (edit.sub === "familia") api.ghost(e);
           var hit = api.raycast(e.clientX, e.clientY);
+          /* AL no 3D: perto da aresta do topo/base acende o contorno da face (a marca do snap de planta sai) */
+          if (ferramenta() === "alinhar" && A3() && A3().hover(e, hit)) { api.marcaEsconder(); limparGrupo(grp); return true; }
           var sp = pontoSnap(e, hit); if (!sp) return true;
           pr.ult = sp; pr.ultE = { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey, pointerType: e.pointerType };
           mostrarMarca(sp);
@@ -1323,6 +1365,8 @@
           if (m.copia) return self.api.copiarDesloc(dx, dz, e);
           return self.api.mover(dx, dz, e);
         },
+        /* AL E SETAS NO 3D: o Esc da seleção (js/bim.js, captura da janela) cancela o arraste da seta antes de limpar a seleção */
+        alinhar3dCancelar: function () { return !!(a3 && a3.arrastando() && a3.cancelar()); },
         arrastoCancelar: function () { if (!pr.mov) return false; pr.mov = null; if (global.BimEixo) global.BimEixo.esconderGuia(); try { if (global.BimVaoArr && global.BimVaoArr.arrasteParede) global.BimVaoArr.arrasteParede(null); } catch (eVP) {} if (VUI()) VUI().soltar(); camadaDom.style.display = ""; limparGrupo(grp); api.marcaEsconder(); caixaEsconder(); posicionar(); return true; },
         /* o modelo foi refeito (op nova, desfazer, refazer, reabrir) */
         aposRebuild: function (st) {
@@ -1389,15 +1433,9 @@
             var r = pr.p4.ref;
             return { passo: pr.passo, ref: r && r.corte ? { id: r.id, tipo: r.tipo, face: r.face, y: r.y, rotulo: r.rotulo, vista: r.vista } : null, outraRef: !!(r && !r.corte) };
           },
-          corteRef: function (ref) {
-            if (!ativo() || ferramenta() !== "alinhar") return false;
-            limparGrupo(grp); caixaEsconder();
-            if (!ref) { reiniciarPasso(); return true; }
-            pr.p4.ref = ref; pr.pts = [{ x: 0, y: ref.y, z: 0 }];   /* um ponto no passo: o 1º Esc volta à referência (cancelarPasso) */
-            pr.passo = "linhaAlvo"; pintarOpcoes();
-            hint(ROT_FERR.alinhar + ": referência = " + ref.rotulo + ". Agora clique o TOPO ou a BASE da parede que vai até ela. Esc recomeça.");
-            return true;
-          },
+          corteRef: function (ref) { return refVertical(ref); },
+          /* AL e setas no 3D (js/bimalinhar3dui.js): só leitura, para o e2e e o suporte */
+          alinhar3d: function () { return A3() ? A3().estado() : null; },
           corteFeito: function (msg) { if (!ativo()) return false; reiniciarPasso(); if (msg) hint(msg); return true; },
           selecionar: function (ids) { selDefinir(ids || []); if (ferramenta()) reiniciarPasso(); return pr.sel.slice(); },
           selecao: function () { return pr.sel.slice(); },
