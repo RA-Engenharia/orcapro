@@ -398,6 +398,65 @@ html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):no
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-esq-tx { fill: var(--d2-tinta); stroke: var(--d2-papel); }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-rotulo-chamada { stroke: var(--d2-tinta); }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-caim-tx { stroke: var(--d2-papel); }
+/* rodada 9 (12/12/2026): as CAMADAS DO WOOD FRAME (js/desenho2d.js svgWoodFrame — OSB, lã, gesso, cimentícia…) têm o fundo dos
+   padrões de hachura em #fff e a tinta em #1a1a1a por ATRIBUTO (a folha e o PDF levam igual). Na vista 2D do BIM escuro a parede
+   de wood frame virava uma faixa branca com contorno invisível. Mesma regra das marcas das esquadrias: só na vista 2D do tema
+   escuro o papel e a tinta passam a ser os do tema; o cheio "sólido" (cinza claro) vira cinza escuro e o "imper"/"aço" (quase
+   preto) vira tinta, para continuar se lendo sobre o papel escuro. */
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern rect { fill: var(--d2-papel); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern :is(line, path) { stroke: var(--d2-tinta); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle:not([fill="none"]) { fill: var(--d2-tinta); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle[fill="none"] { stroke: var(--d2-tinta); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(.d2-wf-camada, .d2-wf-linha) { stroke: var(--d2-tinta); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf-camada:is([data-hach="vazio"]) { fill: var(--d2-papel); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf-camada:is([data-hach="solido"]) { fill: #3a3d42; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf-camada:is([data-hach="imper"], [data-hach="aco"]) { fill: var(--d2-fraco); }
+
+/* rodada 9 (12/12/2026): os "círculos brancos de ~12 px" na borda da planta escura são as PEÇAS DE INSTALAÇÃO cortadas pelo plano
+   da planta (caixas, ralos, descidas — js/bimp6: path.d2-corte.d2-p6-c com data-cat "OST_GenericModel|inst:…"). O corte é cheio
+   na cor da tinta: no claro sai preto com o anel interno (linha de vista) por cima; no escuro a tinta é quase branca e o cheio
+   engolia o anel — virava uma bolinha branca chapada, a coisa mais forte da tela (achado com document.elementsFromPoint na
+   sonda da planta escura). No escuro o cheio dessas peças vai para um cinza médio: o anel volta a se ler e a peça deixa de gritar.
+   Só a vista 2D do tema escuro; a folha, o PDF e o corte das paredes não mudam. */
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-p6-c[data-cat*="|inst:"] { fill: #5b6068; }
+
+/* ------------------------------------------------- botões da barra das janelas (rodada 9, 12/12/2026)
+   Minimizar/Maximizar/Fechar das janelas do app (js/janflut.js) são caracteres ("–", "□", "❐", "✕"): no Windows o "□" sai da
+   fonte de símbolos, menor e fora do eixo dos outros dois (medido no print "estilos" do medidor). No BIM, o desenho passa a ser
+   de traço único em CSS, na cor do texto, do mesmo tamanho nos três — o caractere continua lá para leitor de tela e e2e. */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao] { position: relative; overflow: hidden; white-space: nowrap; text-indent: 200px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao]::before,
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao]::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; pointer-events: none; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="minimizar"]::before { width: 10px; height: 0; border-top: 1.5px solid currentColor; transform: translate(-50%, 2px); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="maximizar"]::before { width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 1px; transform: translate(-50%, -50%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="maximizar"][title="Restaurar"]::before { width: 8px; height: 8px; transform: translate(-65%, -35%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="maximizar"][title="Restaurar"]::after { width: 8px; height: 8px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: translate(-35%, -65%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="fechar"]::before,
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="fechar"]::after { width: 12px; height: 0; border-top: 1.5px solid currentColor; transform: translate(-50%, -50%) rotate(45deg); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="fechar"]::after { transform: translate(-50%, -50%) rotate(-45deg); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="destacar"]::before { width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 1px; transform: translate(-35%, -65%); }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .jn-bt[data-jn-acao="destacar"]::after { width: 9px; height: 9px; border-left: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translate(-65%, -35%); }
+
+/* ------------------------------------------------- janelas no BIM: a escala de letra e os cantos da casca (rodada 9, 12/12/2026)
+   Medido (sonda nas 5 janelas, claro e escuro): as janelas traziam a escala do app (título 20, corpo 15, cabeçalho de tabela
+   13,5, parágrafo 12,5) e os cantos dele (janela 22 px, botão pílula 99 px, campo 8 px) — 7 a 8 tamanhos de letra e 9 raios
+   numa tela que, sem janela, tem 4 e 6. No BIM a janela fala a língua da casca: título 14, texto 12, letra fraca 11; canto 6
+   na janela e 4 em botão e campo (os da fita). Só tamanho e canto: cor, ordem, ids e data-* não mudam. O app fora do BIM
+   (sem body.bim-app) e a pele clássica não são tocados. Celular estreito fica como está (botões de toque). */
+@media (min-width: 761px) {
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(.modal, .jn-janela) { border-radius: 6px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(h1, h2, h3, h4, .jn-titulo) { font-size: 14px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(p, b, strong, td, th, label, summary, li, span:not(.muted), a, .btn, button:not(.jn-bt), input, select, textarea):not(.muted) { font-size: 12px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .muted { font-size: 11px; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) p[style*="font-size"]:not(.muted) { font-size: 12px !important; }   /* 12,5 escrito no style da janela Fases */
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) .muted[style*="font-size"] { font-size: 11px !important; }
+html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) :is(.btn, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { border-radius: 4px; }
+}
+
+/* ------------------------------------------------- setas de topo/base da parede no 3D (rodada 9, 12/12/2026)
+   O AL no 3D (1.2.529, js/bimalinhar3dui.js) trouxe as setas com 22 x 18 px: abaixo do alvo de 24 px (o medidor acusou 2 alvos
+   pequenos na seleção). A caixa de clique cresce para 24 x 24 em volta do mesmo centro (translate -50%); o triângulo não muda. */
+html body .bp-seta-v { width: 24px; height: 24px; }
 
 /* ------------------------------------------------- movimento: só resposta a ação, e nenhum para quem pediu */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button,

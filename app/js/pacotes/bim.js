@@ -200640,7 +200640,7 @@ function B() { return global.BIM || null; }
 function arr(v) { return Array.isArray(v) ? v : []; }
 function n2(v, c) { c = c == null ? 2 : c; var x = Number(v); return isFinite(x) ? x.toFixed(c).replace(".", ",") : "—"; }
 function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-var st = { sub: null, ultimo: null, app: null, info: null, sel: [] };
+var st = { sub: null, ultimo: null, app: null, info: null, sel: [], tidAvisado: "" };
 function estado() { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; }
 function telhado(tid) { var s = estado(); return s ? arr(s.telhados).filter(function (t) { return t && String(t.id) === String(tid); })[0] || null : null; }
 function comPacote(tid) { var t = telhado(tid); return t && t.pacote && t.pacote.ok ? t : null; }
@@ -200652,6 +200652,11 @@ var t = st.sub ? comPacote(st.sub.tid) : null, o = t ? peca(t, st.sub.pid) : nul
 if (st.sub && !o) st.sub = null;
 try { b.realceTelhadoPeca(o && ES() ? ES().malhaPeca(o) : null); } catch (e) {}
 try { if (global.BimTelhadoPecaArr && global.BimTelhadoPecaArr.aoMudarPeca) global.BimTelhadoPecaArr.aoMudarPeca(); } catch (eA) {}
+var tidAgora = st.sub ? st.sub.tid : "";
+if (tidAgora !== st.tidAvisado) {
+var tidAntes = st.tidAvisado; st.tidAvisado = tidAgora;
+try { var CI = global.BimContornoUI && global.BimContornoUI._ativo; if (CI && CI.pecaDoTelhado) CI.pecaDoTelhado(tidAgora || tidAntes, !!tidAgora); } catch (eC) {}
+}
 }
 function dicaTela(t) { try { var b = B(); if (b && b.dica) b.dica(t); } catch (e) {} }
 function avisoPeca(o) {
@@ -200963,7 +200968,7 @@ if (H.raf && global.cancelAnimationFrame) { try { global.cancelAnimationFrame(H.
 _css: function () {
 var d = global.document; if (!d || d.getElementById("tpa-css")) return;
 var s = d.createElement("style"); s.id = "tpa-css";
-s.textContent = ".tpa-camada{position:absolute;inset:0;pointer-events:none;z-index:6}" +
+s.textContent = ".tpa-camada{position:absolute;inset:0;pointer-events:none;z-index:41}" +
 ".tpa-alca{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid var(--surface,#fff);background:var(--verde,#15803d);box-shadow:0 0 0 1px var(--texto,#1d2733);pointer-events:auto;cursor:grab;padding:0}" +
 ".tpa-alca:focus-visible{outline:2px solid var(--amarelo,#d99a1e);outline-offset:2px}.tpa-alca.arrastando{cursor:grabbing;background:var(--amarelo,#d99a1e)}";
 d.head.appendChild(s);
@@ -201623,6 +201628,7 @@ if (mudouSessao() && !sessao.erro && M.validar(sessao.cur).ok) concluirSessao();
 }
 if (!edit || !edit.on || edit.sub || !edit.estado || uids.length !== 1 || !/^edit:/.test(uids[0])) return false;
 var id = uids[0].replace(/^edit:/, "");
+if (pecaDoTelhadoAtiva(id)) return false;
 return pecaPorId(edit.estado, id, true) ? self.editar(uids, true) : abrirE(id);
 },
 ajustarParedes: function () {
@@ -201676,8 +201682,22 @@ return true;
 sessaoEstado: function () { return sessao ? { id: sessao.alvo.id, tipo: sessao.alvo.tipo, pts: clone(sessao.cur), erro: sessao.erro, selV: sessao.selV, auto: !!sessao.auto, cota: sessao.cota ? clone(sessao.cota) : null, ligadas: nLig(sessao.cur), ligadasAntes: nLig(sessao.orig) } : null; },
 aplicar: function (acao) { return aplicarAcao(acao); },
 concluir: function () { return concluirSessao(); },
-cancelarSessao: function () { fecharSessao(); }
+cancelarSessao: function () { fecharSessao(); },
+pecaDoTelhado: function (tid, ativa) {
+tid = String(tid == null ? "" : tid);
+if (ativa) {
+if (sessao && sessao.auto && String(sessao.alvo.id) === tid) { if (mudouSessao() && !sessao.erro && M.validar(sessao.cur).ok) concluirSessao(); else fecharSessao(); }
+return true;
+}
+var su = api.selecao ? arr(api.selecao()) : [];
+if (!sessao && su.length === 1 && su[0] === "edit:" + tid) { try { self.aoSelecionar(su); } catch (e) { } }
+return true;
+}
 };
+function pecaDoTelhadoAtiva(id) {
+try { var PU = global.BimTelhadoPecaUI, s = PU && PU.estado ? PU.estado().sub : null; return !!(s && String(s.tid) === String(id)); } catch (e) { return false; }
+}
+BimContornoUI._ativo = self;
 var cam = null, svg = null, painel = null, raf = 0, alcas = [];
 function aplicarAcao(a) {
 if (!sessao) return { ok: false };
@@ -244279,6 +244299,7 @@ try { if (global.BIM && global.BIM._apoiando) global.BIM._apoiando(true); } catc
 this._fn = {
 down: function (e) {
 if (e.button !== 0 || e.target !== cv) return;
+try { var bb = B(); if (bb && bb.medidaAtiva && bb.medidaAtiva()) { self.cancelar(); return; } } catch (eM) {}
 self._down = { x: e.clientX, y: e.clientY, id: e.pointerId };
 e.stopPropagation(); e.preventDefault();
 },

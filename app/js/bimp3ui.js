@@ -1195,7 +1195,7 @@
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   /* sub = { tid, pid }; ultimo = { tid, p:[x,y,z] }; sel = a última seleção do 3D (o telhado não entra na seleção do desenho
      de precisão, que é só de caixas: a seleção vem do gancho do selAplicar) */
-  var st = { sub: null, ultimo: null, app: null, info: null, sel: [] };
+  var st = { sub: null, ultimo: null, app: null, info: null, sel: [], tidAvisado: "" };
 
   function estado() { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; }
   function telhado(tid) { var s = estado(); return s ? arr(s.telhados).filter(function (t) { return t && String(t.id) === String(tid); })[0] || null : null; }
@@ -1208,6 +1208,12 @@
     if (st.sub && !o) st.sub = null;
     try { b.realceTelhadoPeca(o && ES() ? ES().malhaPeca(o) : null); } catch (e) {}
     try { if (global.BimTelhadoPecaArr && global.BimTelhadoPecaArr.aoMudarPeca) global.BimTelhadoPecaArr.aoMudarPeca(); } catch (eA) {}   /* T6: as alças das pontas seguem a peça */
+    /* T6 (rodada 9): a peça entrou/saiu da escolha → as alças do contorno do telhado fecham/reabrem (só na troca, não a cada repintura) */
+    var tidAgora = st.sub ? st.sub.tid : "";
+    if (tidAgora !== st.tidAvisado) {
+      var tidAntes = st.tidAvisado; st.tidAvisado = tidAgora;
+      try { var CI = global.BimContornoUI && global.BimContornoUI._ativo; if (CI && CI.pecaDoTelhado) CI.pecaDoTelhado(tidAgora || tidAntes, !!tidAgora); } catch (eC) {}
+    }
   }
   /* T6: o aviso por cima do 3D (e a barra de status) diz o que vale PARA A PEÇA escolhida, conforme o plano em que ela anda */
   function dicaTela(t) { try { var b = B(); if (b && b.dica) b.dica(t); } catch (e) {} }
@@ -1555,7 +1561,7 @@
     _css: function () {
       var d = global.document; if (!d || d.getElementById("tpa-css")) return;
       var s = d.createElement("style"); s.id = "tpa-css";
-      s.textContent = ".tpa-camada{position:absolute;inset:0;pointer-events:none;z-index:6}" +
+      s.textContent = ".tpa-camada{position:absolute;inset:0;pointer-events:none;z-index:41}" +   /* T6 (rodada 9): acima das alças do contorno/ímã (z 40) — a peça escolhida manda */
         ".tpa-alca{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid var(--surface,#fff);background:var(--verde,#15803d);box-shadow:0 0 0 1px var(--texto,#1d2733);pointer-events:auto;cursor:grab;padding:0}" +
         ".tpa-alca:focus-visible{outline:2px solid var(--amarelo,#d99a1e);outline-offset:2px}.tpa-alca.arrastando{cursor:grabbing;background:var(--amarelo,#d99a1e)}";
       d.head.appendChild(s);

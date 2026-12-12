@@ -5777,6 +5777,7 @@ textura: t ? (t.slug || ('#' + t.classe)) : '', nomeTextura: t ? B.nomeDe(t.slug
 }
 S._estiloVisual = estiloVisual; S._estEstado = estEstado; S._estModo = function () { return { modo: EST.modo, realista: !!EST.real }; }; S._estRedecidir = estRedecidir; S._estMaterialDaPeca = estMaterialDaPeca; S._estPrevia = estPrevia;
 function ferramentaClique() { return medir.on || area.on || ang.on || ctec.ativo || cota.on || (S.edit && S.edit.on); }
+S._medidaAtiva = function () { return !!(medir.on || area.on || ang.on || ctec.ativo || cota.on); };
 var toolFechou = null, _upAtual = null;
 function marcarFechamento() { toolFechou = _upAtual ? { x: _upAtual.x, y: _upAtual.y, t: performance.now() } : { x: -1e9, y: -1e9, t: performance.now() }; }
 var _toque = null, _dedos = 0;
@@ -16770,6 +16771,7 @@ apoiarDy: function (dy) { if (S && S._apoiarDy) S._apoiarDy(dy); },
 apoiarLimpar: function () { if (S && S._apoiarLimpar) S._apoiarLimpar(); },
 apoiarInfo: function () { return S && S._apoiarInfo ? S._apoiarInfo() : null; },
 _apoiando: function (on) { if (S) S._apoiando = !!on; },
+medidaAtiva: function () { return !!(S && S._medidaAtiva && S._medidaAtiva()); },
 apoiarCanvas: function () { return S && S.renderer ? S.renderer.domElement : null; },
 aoTocar: function (fn) { if (S) S._aoTocar = typeof fn === 'function' ? fn : null; },
 coletarCliques: function (fn) { if (S) S._aoClicarPeca = typeof fn === 'function' ? fn : null; return !!(S && S._aoClicarPeca); },

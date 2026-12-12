@@ -397,6 +397,7 @@
           }
           if (!edit || !edit.on || edit.sub || !edit.estado || uids.length !== 1 || !/^edit:/.test(uids[0])) return false;
           var id = uids[0].replace(/^edit:/, "");
+          if (pecaDoTelhadoAtiva(id)) return false;   /* T6 (rodada 9, 12/12/2026): uma PEÇA do telhado (terça, caibro…) escolhida = as alças são dela, não do contorno */
           return pecaPorId(edit.estado, id, true) ? self.editar(uids, true) : abrirE(id);   /* ÍMÃ DA ESTRUTURA: viga/perfil, chapa e pilar já ligados abrem as alças das partes */   /* TUDO SEGUE AS PAREDES: telhado, forro por contorno e laje abrem as alças no clique */
         },
         /* "Ajustar às paredes agora": liga as arestas do telhado, do forro por contorno ou da laje/piso selecionado às faces de parede paralelas e grava UMA op */
@@ -455,8 +456,26 @@
         /* para o teste/e2e: as mesmas ações das alças, sem o mouse */
         aplicar: function (acao) { return aplicarAcao(acao); },
         concluir: function () { return concluirSessao(); },
-        cancelarSessao: function () { fecharSessao(); }
+        cancelarSessao: function () { fecharSessao(); },
+        /* T6 (rodada 9, 12/12/2026): a peça do telhado entrou (ativa) ou saiu da escolha — chamado por js/bimp3ui.js (BimTelhadoPecaUI).
+           Por quê: o 2º clique numa terça escolhia a PEÇA, mas as alças do contorno (abertas pelo 1º clique, z-index 40) ficavam
+           por cima da alça verde do fim da terça, e o arrasto pegava o contorno. Agora: peça escolhida fecha as alças do contorno
+           (grava se já tinha mexido e vale, como trocar a seleção); de volta ao telhado inteiro (Esc/Tab), elas reabrem. */
+        pecaDoTelhado: function (tid, ativa) {
+          tid = String(tid == null ? "" : tid);
+          if (ativa) {
+            if (sessao && sessao.auto && String(sessao.alvo.id) === tid) { if (mudouSessao() && !sessao.erro && M.validar(sessao.cur).ok) concluirSessao(); else fecharSessao(); }
+            return true;
+          }
+          var su = api.selecao ? arr(api.selecao()) : [];
+          if (!sessao && su.length === 1 && su[0] === "edit:" + tid) { try { self.aoSelecionar(su); } catch (e) { /* reabrir é cortesia: falhou, fica sem alças */ } }
+          return true;
+        }
       };
+      function pecaDoTelhadoAtiva(id) {
+        try { var PU = global.BimTelhadoPecaUI, s = PU && PU.estado ? PU.estado().sub : null; return !!(s && String(s.tid) === String(id)); } catch (e) { return false; }
+      }
+      BimContornoUI._ativo = self;   /* T6: o BimTelhadoPecaUI avisa a instância viva (a do editor montado) */
 
       /* ---------------- a camada das alças (DOM sobre o 3D) */
       var cam = null, svg = null, painel = null, raf = 0, alcas = [];

@@ -7756,6 +7756,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      ferramenta consome clique (a porteira logo abaixo), e sem esta linha o
      botao Cotar ficaria MUDO: sem raycast, sem erro, sem log. */
   function ferramentaClique() { return medir.on || area.on || ang.on || ctec.ativo || cota.on || (S.edit && S.edit.on); } // quem consome clique-sem-arraste (editor SEM sub-ferramenta = clique mostra parâmetros)
+  S._medidaAtiva = function () { return !!(medir.on || area.on || ang.on || ctec.ativo || cota.on); };   /* trena, área, ângulo, corte técnico ou cota ligados (o Apoiar em… cede o clique a eles: js/bimapoiarui.js) */
   // GUARD ÚNICO anti-ponto-fantasma (gate v1.1.69): quando um clique FECHA uma medição/linha
   // (área, ângulo, trena, corte técnico), o pointerup IRMÃO do duplo-clique chegaria <400ms
   // depois NO MESMO LUGAR e plantaria o 1º ponto da próxima medição — silenciosamente errada.
@@ -21916,6 +21917,7 @@ window.BIM = {
   apoiarLimpar: function () { if (S && S._apoiarLimpar) S._apoiarLimpar(); },
   apoiarInfo: function () { return S && S._apoiarInfo ? S._apoiarInfo() : null; },   /* e2e e suporte: a silhueta está na cena? quanto desloca? */
   _apoiando: function (on) { if (S) S._apoiando = !!on; },
+  medidaAtiva: function () { return !!(S && S._medidaAtiva && S._medidaAtiva()); },
   apoiarCanvas: function () { return S && S.renderer ? S.renderer.domElement : null; },
   aoTocar: function (fn) { if (S) S._aoTocar = typeof fn === 'function' ? fn : null; },
   /* coletor de cliques (peso/içamento): fn({uid, chave, nome, tipo, p}) a cada

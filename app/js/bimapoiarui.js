@@ -139,6 +139,10 @@
       this._fn = {
         down: function (e) {
           if (e.button !== 0 || e.target !== cv) return;
+          /* outra ferramenta de clique ligada DEPOIS (a Trena da barra de acesso rápido, Área, Ângulo, Cota): ela é o comando atual — o Apoiar
+             sai sem mexer em nada e o clique passa. Antes ele continuava escutando por cima e engolia os pontos da trena (e2e-bim-fita-org [g],
+             rodada 9: "Medir no 3D = null" com a Caixa/Apoiar armados pela seção [c]). */
+          try { var bb = B(); if (bb && bb.medidaAtiva && bb.medidaAtiva()) { self.cancelar(); return; } } catch (eM) {}
           self._down = { x: e.clientX, y: e.clientY, id: e.pointerId };
           e.stopPropagation(); e.preventDefault();
         },
