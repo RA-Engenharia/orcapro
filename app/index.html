@@ -437,6 +437,7 @@
   <script src="js/bimvolume.js"></script>
   <script src="js/bimedit.js"></script>
   <script src="js/biminstrede.js"></script>   <!-- PROJETO INTELIGENTE: a op hidRede (linha da rede de esgoto) no replay — no grupo bim para o sanear não descartar a linha -->
+  <script src="js/infops.js"></script>   <!-- INF-0: preserva no sanear as ops inf* (infraestrutura) mesmo sem motor que as entenda; o replay as ignora -->
   <!-- B3: desenho de precisão do modelador (motor puro + tela; só com a prévia do modelador) -->
   <script src="js/bimprecisao.js"></script>
   <script src="js/bimcotarapida.js"></script>
@@ -582,7 +583,65 @@
   <!-- ÍMÃ DA ESTRUTURA (29/10/2026): vigas/perfis, chapas e pilares seguem as paredes (op ima; extensão do replay do js/bimedit.js) -->
   <script src="js/bimima.js"></script>
   <!-- P11: terreno e implantação (motor puro: topossólido por Delaunay, curvas de nível, corte/aterro da plataforma, divisa, implantação) -->
+  <!-- TERRAPLENAGEM etapa 1 (NativBIM Infra): talude até o terreno, volumes exatos, cota de equilíbrio, seções e notas de serviço (motor puro; o bimterreno usa se existir) -->
+  <script src="js/infnbrsolo.js"></script>   <!-- INF-NBR: especificacao de aterro (NBR 5681), corte > 5 m (NBR 9061) -->
+  <script src="js/infterraplenagem.js"></script>
+  <script src="js/infterrabruckner.js"></script>
+  <script src="js/infterramemorial.js"></script>
+  <script src="js/infterrapranchas.js"></script>
+  <!-- INF-1 SUPERFÍCIES (NativBIM Infra): triangulação com restrição (quebras, contorno, ilhas), volume entre superfícies, análises, edição e LandXML (motores puros; o bimterreno usa se existirem) -->
+  <script src="js/vendor/delaunator.js"></script>   <!-- Delaunator 4.0.1 (ISC): triangulacao rapida acima de 20 mil pontos -->
+  <script src="js/infsuperficie.js"></script>
+  <script src="js/infsuperficieworker.js"></script>   <!-- INF-1: triangulacao pesada num Web Worker (a mesma funcao roda na pagina como reserva) -->
+  <script src="js/inflandxml.js"></script>
+  <!-- TERRENO PELO MAPA (NativBIM Infra): Web Mercator, área em hectares, relevo do servidor local → superfície georreferenciada (UTM) com aviso; motor puro -->
+  <script src="js/infjanela.js"></script>   <!-- JANELA PADRAO das telas da Infraestrutura: barra do gerenciador (arrastar, minimizar, ampliar, fechar) -->
+  <script src="js/infentorno.js"></script>   <!-- ENTORNO 3D (mapa do Google): enquadramento, recorte, georreferencia, proporcao da area -->
+  <script src="js/infentornolivre.js"></script>   <!-- ENTORNO 3D LIVRE (sem Google): niveis de foto, relevo bicubico, malha, predios e matas do OSM, creditos -->
+  <script src="js/infrelevomata.js"></script>   <!-- REMOVER VEGETAÇÃO E MARCAR CURSO D'ÁGUA (DSM → terreno): máscara, reinterpolação laplaciana, leito decrescente (motor puro) -->
+  <script src="js/infvegetacao.js"></script>   <!-- VEGETAÇÃO 3D DO ENTORNO (INF-R2): onde nasce árvore (máscara WorldCover, mata do mapa, marcas), semente, densidade, sem via/lote/prédio/água (motor puro) -->
+  <script src="js/infvegetacaocena.js"></script>   <!-- VEGETAÇÃO 3D DO ENTORNO (INF-R2): InstancedMesh em 3 níveis (sólida, impostor, só a foto), sombra de mancha, botão e qualidade -->
+  <script type="module" src="js/infarvoresmodelo.js"></script>   <!-- ÁRVORES DO CERRADO (INF-R2 r3): as 6 espécies (EZ-Tree MIT, gerador de malha) com galhos e cartões de folha; ES module, sem ?v= -->
+  <script type="module" src="js/infarvorestex.js"></script>   <!-- ÁRVORES DO CERRADO (INF-R2 r3): folha desenhada em código + normal map (sem textura de terceiros) -->
+  <script src="js/infaguaentorno.js"></script>   <!-- ÁGUA DO ENTORNO 3D LIVRE (INF-R2): lago do mapa com cor por profundidade, reflexo do céu e brilho do sol -->
+  <script src="js/infmapa.js"></script>
+  <script src="js/infmapaedit.js"></script>   <!-- EDICAO DO CONTORNO do Terreno pelo mapa: vertices, meio do lado, mover, desfazer (motor puro) -->
+  <!-- INF-3 EIXOS E GREIDES (NativBIM Infra): eixo por PIs (reta, circular, clotoide), perfil e greide, superelevação, notas de serviço, prancha planta-perfil (motores puros) -->
+  <script src="js/infeixo.js"></script>
+  <script src="js/infeixoperfil.js"></script>
+  <script src="js/infeixosecao.js"></script>
+  <script src="js/infeixopranchas.js"></script>
+  <!-- INF-4 VIAS (NativBIM Infra): seção-tipo da via, corredor (eixo + greide + seção sobre o terreno), famílias realistas (meio-fio, rampa, piso tátil, boca de lobo, PV), interseção T e cruz, orçamento da via e as ops (infviaops: valida no sanear ANTES do infops) -->
+  <script src="js/infviasecao.js"></script>
+  <script src="js/infviacorredor.js"></script>
+  <script src="js/inffamilias.js"></script>
+  <script src="js/infviainterseccao.js"></script>
+  <script src="js/infviaorc.js"></script>
+  <script src="js/infviaops.js"></script>
   <script src="js/bimterreno.js"></script>
+  <script src="js/infcerca.js"></script>   <!-- CERCA PARAMETRICA (motor puro): mourões, fiadas, esticadores, terreno e quantitativos; registra a op infCerca e re-registra o infops -->
+  <script src="js/infbueirodados.js"></script>   <!-- INF-13 BUEIROS: dados com fonte (IPR-715/724/736, HDS-5) -->
+  <script src="js/infbueirohid.js"></script>   <!-- INF-13: tc, racional, hidrograma unitario, controle de entrada e saida, alternativas -->
+  <script src="js/infbueirobacia.js"></script>   <!-- INF-13: bacia de contribuicao (D8 no TIN) -->
+  <script src="js/infcontdados.js"></script>   <!-- INF-10 CONTENCOES: dados com fonte (ACADS, Yamagami, Gerscovich) -->
+  <script src="js/infcontestab.js"></script>   <!-- INF-10: estabilidade por fatias (Fellenius, Bishop simplificado), busca do circulo critico -->
+  <script src="js/infcontempuxo.js"></script>   <!-- INF-10: empuxo de Rankine e Coulomb -->
+  <script src="js/infcontmuro.js"></script>   <!-- INF-10: muros (gravidade, flexao, gabiao) -->
+  <script src="js/infcont.js"></script>   <!-- INF-10: a op infContencao, quantitativos; registra a op e re-registra o infops -->
+  <script src="js/infpontedados.js"></script>   <!-- INF-14 PONTES: dados com fonte (trem-tipo, coeficientes, NBR 8681) -->
+  <script src="js/infpontecarga.js"></script>   <!-- INF-14: trem-tipo, Courbon, linhas de influencia e envoltorias -->
+  <script src="js/infponte.js"></script>   <!-- INF-14: a op infPonte, geometria, quantitativos; registra a op e re-registra o infops -->
+  <script src="js/infpontever.js"></script>   <!-- INF-14 parte 2 (14C): verificacao ELU/ELS/fadiga das longarinas e da laje (usa o motor de concreto armado) -->
+  <script src="js/infpontearm.js"></script>   <!-- INF-14 parte 2 (14A): armadura, tabela de aco e barras 3D -->
+  <script src="js/infponte4d.js"></script>   <!-- INF-14 parte 2 (14O): canteiro 4D (cronograma por produtividade informada) -->
+  <script src="js/infcontsug.js"></script>   <!-- INF-10: sugestao (abatimento, banqueta, muro) quando o FS fica abaixo do minimo -->
+  <script src="js/infbueiro.js"></script>   <!-- INF-13: a peca bueiro (op infBueiro), geometria, quantitativos; registra a op e re-registra o infops -->
+  <script src="js/infilumies.js"></script>   <!-- INF-11 ILUMINACAO: leitor IES (LM-63) e LDT -->
+  <script src="js/infilumcalc.js"></script>   <!-- INF-11: postes, fotometria ponto a ponto, rede -->
+  <script src="js/infilum.js"></script>   <!-- INF-11: a op infIluminacao e o resultado; registra a op e re-registra o infops -->
+  <script src="js/infsinaldados.js"></script>   <!-- INF-12 SINALIZACAO: medidas do MBST do CONTRAN com a pagina -->
+  <script src="js/infsinal.js"></script>   <!-- INF-12: a op infSinalizacao, pintura, placas e dispositivos; registra a op e re-registra o infops -->
+  <script src="js/infmapaplanta.js"></script>   <!-- MAPA DE FUNDO DA PLANTA (motor puro): georreferência tile<->obra, zoom e lotes -->
   <!-- P3: telhado (+ bordas) e fundação (motores puros; aplicam as ops telhado/borda/fundacao no replay do js/bimedit.js) e o escritor IFC deles -->
   <script src="js/bimtelhado.js"></script>
   <!-- COBERTURA COMPLETA (frente cob): platibanda, rufos, calha embutida, condutores e NBR 10844; estrutura do telhado (metálica e de madeira); forro de drywall, sanca e luminárias (motores puros; registram as ops no replay do js/bimedit.js) -->
@@ -1008,7 +1067,101 @@
   <script src="js/bimalinharinst.js"></script>   <!-- ALINHAR (AL) nas instalações: tubo, caixa, louça; a rede acompanha (18/10/2026) -->
   <script src="js/bimforroui.js"></script>
   <script src="js/bimrodapeui.js"></script>   <!-- RODAPÉ: botão Rodapé na fita (Arquitetura e Acabamentos), Propriedades da ferramenta e a op que ela manda (29/10/2026) -->
+  <script src="js/infeixoui.js"></script>
+  <script src="js/infviaui.js"></script>   <!-- INF-4: tela das vias (seção-tipo, corredor, interseção, famílias de via) -->
+  <script src="js/infcercaui.js"></script>   <!-- CERCA: ferramenta, janela Cercas, 3D em instancing e quantitativos -->
+  <script src="js/infterrenomouse.js"></script>   <!-- COTA DO TERRENO sob o mouse no 3D (dica + botao da barra) -->
+  <script src="js/infmapaplantaui.js"></script>   <!-- MAPA DE FUNDO (satélite Esri) na planta baixa: barra de baixo, Propriedades da vista -->
   <script src="js/bimterrenoui.js"></script>
+  <script src="js/infsuperficieui.js"></script>   <!-- INF-1: janela das superficies (quebras, contorno, analises, comparacao, LandXML) -->
+  <script src="js/infmapaui.js"></script>   <!-- TERRENO PELO MAPA: busca, mapa em canvas, area, extrair topografia (aba Terreno) -->
+  <script src="js/infagua.js"></script>   <!-- INF-H1: agua correndo na superficie (motor de aguas rasas) -->
+  <script src="js/infaguaworker.js"></script>
+  <script src="js/infaguaviz.js"></script>
+  <script src="js/infaguacena.js"></script>   <!-- INF-H1: a agua dentro da cena 3D do BIM -->
+  <script src="js/infcena.js"></script>   <!-- INF-R2: a cena de infraestrutura (terreno, curvas, vegetacao por area, agua) no NativBIM Cena -->
+  <script src="js/infaguatabelas.js"></script>   <!-- INF-H1: n de Manning e CN com fonte (TR-55/USDA-NRCS 1986) -->
+  <script src="js/infaguamemorial.js"></script>
+  <script src="js/infaguaui.js"></script>
+  <script src="js/infquim.js"></script>   <!-- INF-H3: quimica e sedimento da agua que corre (acumulo/lavagem SWMM, MUSLE, LS) -->
+  <script src="js/infquimmemorial.js"></script>
+  <script src="js/infquimpranchas.js"></script>
+  <script src="js/infquimcena.js"></script>
+  <script src="js/infquimui.js"></script>
+  <!-- INF-8 REDE DE AGUA (NativBIM Infra): motor hidraulico (gradiente global, paridade EPANET), .inp, dimensionamento, quantitativos, memorial, pranchas e a tela -->
+  <script src="js/infrede.js"></script>
+  <script src="js/infredeinp.js"></script>
+  <script src="js/infredetabelas.js"></script>
+  <script src="js/infrededim.js"></script>
+  <script src="js/infredeqto.js"></script>
+  <script src="js/infredepranchas.js"></script>
+  <script src="js/infredememorial.js"></script>
+  <script src="js/infredeviz.js"></script>
+  <script src="js/infredeui.js"></script>
+  <!-- INF-7 ESGOTO SANITARIO (NativBIM Infra): motor (secao circular parcial, tensao trativa, cotas de fundo), tabelas, dimensionamento, auditor de interferencia, quantitativos, pranchas com perfis, memorial, vistas e a tela -->
+  <script src="js/infesgoto.js"></script>
+  <script src="js/infesgototabelas.js"></script>
+  <script src="js/infesgotodim.js"></script>
+  <script src="js/infesgotoaud.js"></script>
+  <script src="js/infvaladados.js"></script>   <!-- INF-NBR: larguras de vala (NBR 17015 Anexo B), escoramento 1,25 m, reaterro -->
+  <script src="js/infesgotoqto.js"></script>
+  <script src="js/infesgotopranchas.js"></script>
+  <script src="js/infesgotomemorial.js"></script>
+  <script src="js/infesgotoviz.js"></script>
+  <script src="js/infcenasolidos.js"></script>   <!-- INF-R2: sólidos da infraestrutura na cena 3D (tubo oco, PV, tampão, boca de lobo, galeria celular, tanque, corte do terreno) -->
+  <script src="js/infesgotoui.js"></script>
+  <!-- INF-6 DRENAGEM URBANA (NativBIM Infra): hidrologia (racional e SCS), sarjeta e boca de lobo, galeria (secao circular e celular), dimensionamento, detencao (Puls), acoplamento, quantitativos, exportacao SWMM, vistas, memorial, pranchas e a tela -->
+  <script src="js/infdrentabelas.js"></script>
+  <script src="js/infdren.js"></script>
+  <script src="js/infdrensarjeta.js"></script>
+  <script src="js/infdrencalha.js"></script>
+  <script src="js/infdrengaleria.js"></script>
+  <script src="js/infdrengaleriadim.js"></script>
+  <script src="js/infdrendet.js"></script>
+  <script src="js/infdrenacopla.js"></script>
+  <script src="js/infdrenqto.js"></script>
+  <script src="js/infdreninp.js"></script>
+  <script src="js/infdrenviz.js"></script>
+  <script src="js/infdrenmemorial.js"></script>
+  <script src="js/infdrenpranchas.js"></script>
+  <script src="js/infdrenui.js"></script>
+  <!-- INF-9 PAVIMENTAÇÃO (NativBIM Infra): tráfego N (IPR-723), flexível pelo DNER (IPR-719), intertravado/permeável como premissa, aplicação às vias, sólido 3D, memorial e prancha -->
+  <script src="js/infpavtrafego.js"></script>
+  <script src="js/infpavflex.js"></script>
+  <script src="js/infpavalt.js"></script>
+  <script src="js/infpavaplic.js"></script>
+  <script src="js/infpavsolido.js"></script>
+  <script src="js/infpavmemorial.js"></script>
+  <script src="js/infpavpranchas.js"></script>
+  <script src="js/infpavui.js"></script>
+  <script src="js/inftanque.js"></script>
+  <script src="js/inftanqueauto.js"></script>
+  <script src="js/inftanquecotas.js"></script>
+  <script src="js/inftanquememorial.js"></script>
+  <script src="js/inftanquepranchas.js"></script>
+  <script src="js/inftanqueui.js"></script>
+  <script src="js/infloteregiao.js"></script>
+  <script src="js/inflote.js"></script>
+  <script src="js/infloteexport.js"></script>
+  <script src="js/infloteops.js"></script>
+  <script src="js/infloterelatorio.js"></script>
+  <script src="js/inflotepranchas.js"></script>
+  <script src="js/inflotesui.js"></script>
+  <script src="js/infbueiromemorial.js"></script>   <!-- INF-13: memorial do bueiro -->
+  <script src="js/infbueiropranchas.js"></script>   <!-- INF-13: pranchas do bueiro (planta, perfil, boca-tipo) -->
+  <script src="js/infbueiroui.js"></script>
+  <script src="js/infcontmemorial.js"></script>   <!-- INF-10: memorial da contencao -->
+  <script src="js/infcontpranchas.js"></script>   <!-- INF-10: pranchas da contencao -->
+  <script src="js/infpontememorial.js"></script>   <!-- INF-14: memorial da ponte -->
+  <script src="js/infpontepranchas.js"></script>   <!-- INF-14: pranchas da ponte -->
+  <script src="js/infponteui.js"></script>   <!-- INF-14: janela Pontes, 3D, planta -->
+  <script src="js/infcontui.js"></script>   <!-- INF-10: janela Contencoes, 3D do muro, planta -->   <!-- INF-13: janela Bueiros, 3D, planta e perfil do eixo -->
+  <script src="js/infilummemorial.js"></script>   <!-- INF-11: memorial da iluminacao -->
+  <script src="js/infilumpranchas.js"></script>   <!-- INF-11: pranchas da iluminacao (planta geral, fotometrica, quadro) -->
+  <script src="js/infilumui.js"></script>   <!-- INF-11: janela Iluminacao viaria, 3D e planta -->
+  <script src="js/infsinalmemorial.js"></script>   <!-- INF-12: memorial da sinalizacao -->
+  <script src="js/infsinalpranchas.js"></script>   <!-- INF-12: pranchas da sinalizacao -->
+  <script src="js/infsinalui.js"></script>   <!-- INF-12: janela Sinalizacao viaria, 3D e planta -->
   <script src="js/bimpegarentorno.js"></script>   <!-- BIM › Massa e terreno › Pegar entorno / Remover entorno: o mapa em volta da obra, com prévia (01/11/2026) -->
   <!-- P9: Rampa, Escada em U e Treliça na fita (só com a prévia do modelador) -->
   <script src="js/bimestrutui.js"></script>

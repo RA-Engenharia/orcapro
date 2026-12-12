@@ -95,7 +95,7 @@
      a Vista ganhou a irmã EXIBIR (navegar, exibir, estilo — o que o Revit põe na barra de controle da vista, não na fita) e a Vista
      ficou como a aba Vista do Revit (Gráficos, Apresentação, Criar). Medido com tools/bim-fita-varredura-mais.js. */
   var ORDEM = ["arquivo", "modificar", "arquitetura", "cobertura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
-    "volume", "massa-terreno", "anotar", "detalhar", "vista", "exibir", "folhas", "analisar", "quantitativos", "gerenciar"];
+    "volume", "massa-terreno", "infraestrutura", "anotar", "detalhar", "vista", "exibir", "folhas", "analisar", "quantitativos", "gerenciar"];
 
   /* um comando novo (o mesmo formato do js/bimribbon.js) */
   function c(id, rotulo, icone, dica, extra) {
@@ -401,7 +401,25 @@
   var ABA_TERRENO = [
     { nome: "Modelar terreno", ids: ["p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover"] },
     { nome: "Terraplenagem", ids: ["p11-plataforma"] },
-    { nome: "Implantação", ids: ["p11-divisa", "p11-norte", "p11-comp"] }
+    { nome: "Implantação", ids: ["p11-divisa", "p11-norte", "p11-comp", "p11-cerca", "p11-cerca-divisa", "p11-cercas"] },
+    { nome: "Superfícies", ids: ["inf-sup-abrir", "inf-sup-calor", "inf-sup-xml"] },
+    { nome: "Terreno pelo mapa", ids: ["inf-mapa-abrir"] },
+    { nome: "Vias", ids: ["inf-via-secao", "inf-via-corredor", "inf-via-intersecao", "inf-via-eixo-ver", "inf-via-familias"] },
+    { nome: "Eixos e greides", ids: ["p11-eixo", "inf-greide", "inf-curvas", "inf-notas", "inf-prancha"] }
+  ];
+  /* 05/12/2026 (NativBIM Infra 0.7.0): as REDES ganharam aba própria, no padrão da Elétrica (14/11) — a Terreno já tinha 6 painéis e a 1440 px
+     "Drenagem pluvial", "Simular chuva", "Rede de água" e "Rede de esgoto" iam para o "Mais painéis". Sem endereço aqui o botão cai no painel "Mais" da aba. */
+  var ABA_INFRAESTRUTURA = [
+    { nome: "Chuva e drenagem", ids: ["inf-agua-abrir", "inf-quim-abrir", "inf-dren-abrir"] },
+    { nome: "Redes", ids: ["inf-rede-abrir", "inf-esgoto-abrir"] },
+    { nome: "Lagos e tanques", ids: ["inf-tanque-abrir"] },
+    { nome: "Loteamento", ids: ["inf-lote-abrir"] },
+    { nome: "Bueiros", ids: ["inf-bueiro-abrir"] },
+    { nome: "Iluminação e sinalização", ids: ["inf-ilum-abrir", "inf-sinal-abrir"] },
+    { nome: "Contenções", ids: ["inf-cont-abrir"] },
+    { nome: "Pontes", ids: ["inf-ponte-abrir"] },
+    { nome: "Pavimentação", ids: ["inf-pav-abrir"] },
+    { nome: "Mapa e entorno", ids: ["inf-entorno-abrir"] }
   ];
   var ABA_ANOTAR = [
     { nome: "Medir", ids: ["medir", "area", "angulo", "snap", "fx-medir-longo", "limpar-medidas"] },
@@ -466,6 +484,7 @@
     { id: "marcenaria", paineis: ABA_MARCENARIA },
     { id: "volume", paineis: ABA_VOLUME },
     { id: "massa-terreno", paineis: ABA_TERRENO },
+    { id: "infraestrutura", rotulo: "Infraestrutura", paineis: ABA_INFRAESTRUTURA },
     { id: "anotar", rotulo: "Anotar", paineis: ABA_ANOTAR },
     { id: "detalhar", rotulo: "Detalhar", paineis: ABA_DETALHAR },
     { id: "vista", rotulo: "Vista", paineis: ABA_VISTA, grandes: GRANDES_VISTA },

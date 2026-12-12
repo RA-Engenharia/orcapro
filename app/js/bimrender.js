@@ -183,6 +183,7 @@
       var b = B(), st = null, imp = null;
       try { st = b && b.editarEstado ? b.editarEstado() : null; imp = st && st.estado && st.estado.terreno && st.estado.terreno.implantacao; } catch (e) {}
       if (imp && isFinite(+imp.lat) && isFinite(+imp.lon) && imp.lat !== "" && imp.lon !== "" && imp.lat != null) return { lat: +imp.lat, lon: +imp.lon, norte: num(imp.anguloNorte, 0), fonte: "implantação do projeto" };
+      try { var Lg = global.InfCena && global.InfCena.localGeo ? global.InfCena.localGeo() : null; if (Lg) return Lg; } catch (eg) {}   /* [INF-R2] o lugar da obra de infraestrutura: o da georreferência da superfície */
       try { var L = global.BimTerrenoUI && global.BimTerrenoUI.localObra ? global.BimTerrenoUI.localObra() : null; if (L) return { lat: +L.lat, lon: +L.lon, norte: num(L.anguloNorte, 0), fonte: "local da obra (Içamento)" }; } catch (e2) {}
       return { lat: BRASILIA.lat, lon: BRASILIA.lon, norte: 0, fonte: "PRESUMIDO (Brasília): a obra não tem local marcado", presumido: true };
     },
@@ -297,12 +298,15 @@
         var r = R.mapear(pc, tr); pecasConf.push(pc);
         return { id: r.id, nome: nome || (pc.materiais[0] || "") };
       }
+      /* [INF-R2] obra de infraestrutura: o terreno da Cena é o de js/infcenamotor.js (grade suave, material PBR, moldura) — o sólido topográfico do editor (com a saia lateral) NÃO entra, senão vira uma placa translúcida por baixo/ao lado */
+      var semSolidoTopo = false; try { semSolidoTopo = !!(global.InfCena && global.InfCena.superficieDaObra && global.InfCena.superficieDaObra()); } catch (eT) {}
       F.modelos.forEach(function (mo) {
         if (mo.visivel === false || !mo.grupo || mo.grupo.visible === false) return;
         var porId = {}; arr(mo.elementos).forEach(function (e) { porId[e.id] = e; });
         mo.grupo.children.forEach(function (m) {
           if (!m.isMesh || m.userData.expressID == null || m.visible === false || m.userData._solta || m.userData.marcador || m.userData.desconexao) return;
           var tipo = txt(m.userData.tipo).toUpperCase(); if (IGNORAR_IFC[tipo]) return;
+          if (semSolidoTopo && mo.mid === "edit" && (tipo === "IFCGEOGRAPHICELEMENT" || tipo === "IFCSITE")) return;   /* [INF-R2] */
           var mt = m.userData.matOrig || m.material;
           if (!mt || !(mt.isMeshStandardMaterial || mt.isMeshPhysicalMaterial || mt.isMeshLambertMaterial || mt.isMeshPhongMaterial)) return;
           var peca = self._peca(m, mo, porId, matEd);
@@ -346,6 +350,21 @@
           if (gp) X.malha(o, function () { return gp; });
         });
       } catch (eP) {}
+      /* INF-R2: sólidos da infraestrutura (tubo, poço de visita, tampão, boca de lobo, galeria, tanque, corte do terreno) entram com o material FÍSICO pelo nome (userData.matNome: Concreto armado, PVC, Ferro fundido, Terra...);
+         InstancedMesh vira uma malha por instância (matriz do mundo = peça × instância), sem copiar geometria no THREE. As cores de mapa (colorir por resultado) são só da tela de trabalho e não entram. */
+      try {
+        var mulM = function (A, B) { var C = new Array(16), r, c, k; for (c = 0; c < 4; c++) for (r = 0; r < 4; r++) { var v = 0; for (k = 0; k < 4; k++) v += A[k * 4 + r] * B[c * 4 + k]; C[c * 4 + r] = v; } return C; };
+        F.scene.traverse(function (o) {
+          if (!o.isMesh || !o.userData || !o.userData.infSolido || o.userData.infLimpa || o.visible === false) return;
+          var pai = o.parent, oculto = false; while (pai) { if (pai.visible === false) { oculto = true; break; } pai = pai.parent; } if (oculto) return;
+          var nomeI = txt(o.userData.matNome) || "Concreto armado", pecaI = { materiais: [nomeI], ifc: "IFCCIVILELEMENT", alfa: 1, cor: null }, mI = material(pecaI, nomeI), gI = grupoPara(mI.id, pecaI, nomeI);
+          if (!gI) return;
+          if (o.isInstancedMesh) {
+            var W = o.matrixWorld.elements, ia = o.instanceMatrix && o.instanceMatrix.array, n = Math.min(o.count || 0, ia ? ia.length / 16 : 0), q;
+            for (q = 0; q < n; q++) { var Ei = mulM(W, Array.prototype.slice.call(ia, q * 16, q * 16 + 16)); X.malha({ geometry: o.geometry, matrixWorld: { elements: Ei }, uuid: o.uuid + ":" + q }, function () { return gI; }); }
+          } else X.malha(o, function () { return gI; });
+        });
+      } catch (eI) {}
       /* acabamento do ambiente: piso e teto como uma película no contorno (a parede vai por face, acima) */
       arr(st && st.ambientes).forEach(function (a) {
         var c = a && a.calc; if (!c || !arr(c.contorno).length) return;
@@ -378,6 +397,8 @@
       /* o CHÃO AO REDOR (automático): sem terreno modelado, o prédio ficava solto no horizonte do céu, sem sombra no chão */
       var cfgC = this.cfg();
       X._parede = false;
+      var temInfra = false; try { temInfra = !!(global.InfCena && global.InfCena.superficieDaObra && global.InfCena.superficieDaObra()); } catch (eI) {}   /* [INF-R2] a obra tem superfície da infraestrutura: o terreno é o dela (js/infcenamotor.js), sem o chão automático */
+      if (temInfra) X.terreno = true;
       if (cfgC.chao !== "nenhum" && !X.terreno && isFinite(X.min[0])) {
         var idC = R.material(cfgC.chao) ? cfgC.chao : "grama", yC = (isFinite(X.yParede) ? X.yParede : X.min[1]) - 0.004;
         var meio = [(X.min[0] + X.max[0]) / 2, (X.min[2] + X.max[2]) / 2], raio = Math.max(40, 5 * Math.max(X.max[0] - X.min[0], X.max[2] - X.min[2]));
@@ -407,7 +428,7 @@
       var cam = F.camera, alvo = F.alvo;
       var camera = { tipo: "perspectiva", pos: [cam.position.x - orig[0], cam.position.y - orig[1], cam.position.z - orig[2]], quat: [cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w],
                      fov: cam.fov || 50, near: cam.near, far: cam.far, aspecto: cam.aspect, alvo: alvo ? [alvo.x - orig[0], alvo.y - orig[1], alvo.z - orig[2]] : null };
-      this._ext = { origem: orig, grupos: X.final(), materiais: X.materiais, luzes: luzes, luzesPendentes: luzesPend /* [frente I] */, conferencia: conf, camera: camera, triangulos: X.tri, chao: X.chao || null };
+      this._ext = { origem: orig, grupos: X.final(), materiais: X.materiais, luzes: luzes, luzesPendentes: luzesPend /* [frente I] */, conferencia: conf, camera: camera, triangulos: X.tri, chao: X.chao || null, infra: temInfra };
       return this._ext;
     },
     /* polígono (contorno do ambiente, com furos) numa altura, virado para cima (1) ou para baixo (−1) */
@@ -470,7 +491,7 @@
       if (corpo) corpo.innerHTML = '<p class="muted" style="font-size:12.5px">Lendo os materiais e as luzes do modelo…</p>';
       return RM().carregar().then(function () {
         var e = self.extrair();
-        if (!e || !e.grupos.length) { if (corpo) corpo.innerHTML = '<p class="muted" style="font-size:12.5px">Não há o que renderizar: abra ou modele algo primeiro.</p>'; return false; }
+        if (!e || (!e.grupos.length && !e.infra)) { if (corpo) corpo.innerHTML = '<p class="muted" style="font-size:12.5px">Não há o que renderizar: abra ou modele algo primeiro.</p>'; return false; }
         self.renderPainel(); self.aquecer(); return true;
       }, function (err) {
         if (corpo) corpo.innerHTML = '<p style="color:#b91c1c;font-size:12.5px">' + ic("alerta") + " A biblioteca de materiais do render não carregou: " + esc(err && err.message || err) + "</p>";
@@ -656,7 +677,7 @@
     _cenaDe: function (e, am) {
       var self = this;
       return { grupos: e.grupos, materiais: e.materiais, luzes: e.luzes.map(function (l) { var x = JSON.parse(JSON.stringify(l)); x.ligada = self.luzLigada(l.id); return x; }),
-               sol: am.sol.lux > 0 ? { direcao: am.sol.direcao, lux: am.sol.lux, cor: am.sol.cor } : null, ceu: { largura: am.ceu.largura, altura: am.ceu.altura, dados: am.ceu.dados } };
+               sol: am.sol.lux > 0 ? { direcao: am.sol.direcao, lux: am.sol.lux, cor: am.sol.cor } : null, ceu: { largura: am.ceu.largura, altura: am.ceu.altura, dados: am.ceu.dados }, infra: !!e.infra };
     },
     /* começa a compilar o motor ao abrir o painel (só no computador: no celular não gasta bateria à toa) */
     aquecer: function () {
@@ -677,7 +698,7 @@
       this._renderPedido = true;
       return RM().carregar().then(function () { return self._aplicarVista(); }).then(function () {
         var e = self.extrair();
-        if (!e || !e.grupos.length) { toast("Não há o que renderizar: abra ou modele algo primeiro.", "aviso"); return null; }
+        if (!e || (!e.grupos.length && !e.infra /* [INF-R2] a obra só com o terreno da infraestrutura também abre */)) { toast("Não há o que renderizar: abra ou modele algo primeiro.", "aviso"); return null; }
         self._amb = self.ambiente();
         return self._carregarMotor().then(function (Mod) {
           var sup = Mod.suportado();

@@ -23,6 +23,9 @@
  *     luzes    : { <idLuminaria>: bool },            (o que a pessoa ligou/apagou à mão)
  *     objetos  : [ { id, item, pos, rotY, esc, ... } ] (BimCenaObjs.normalizar — vegetação, móveis, luminárias da cena)
  *     fogos    : [ { id, pos:[x,y,z], escala } ],
+ *     plantios : [ { id, nome, poly:[[x,z]…], dens (árvores/ha), especies:[ids], arbustos 0..1, semente } ]  (INF-R2: vegetação por área — js/infcena.js regera as
+ *                  árvores da semente; NÃO entram no BIM, no quantitativo nem no orçamento),
+ *     infra    : { curvas bool, passoCurvas m|0 (auto), foto bool }  (INF-R2: como o terreno da infraestrutura se mostra na Cena),
  *     efeitos  : { raios, vento, agua, fogo } (js/bimcenaefeitos.js normalizar),
  *     qualidade: { modo "auto"|"leve"|"alta"|"ultra" } }
  *
@@ -34,7 +37,7 @@
   "use strict";
 
   var VERSAO = 1;
-  var TETO = { cameras: 24, objetos: 300, fogos: 12, materiais: 200, nome: 60, desfazer: 60 };
+  var TETO = { cameras: 24, objetos: 300, fogos: 12, materiais: 200, nome: 60, desfazer: 60, plantios: 24 };
   var TETO_JSON_KB = 400;   /* o registro inteiro (js/bimcenaarm.js recusa acima disso) */
 
   function num(v, d) { var n = typeof v === "string" && v.trim() === "" ? NaN : Number(v); return isFinite(n) ? n : d; }
@@ -153,7 +156,7 @@
     return {
       v: VERSAO, nome: "",
       ambiente: { hora: "", data: "", estacao: "auto", nuvens: 0.15, ceu: "auto", exposicao: 0 },
-      vista: null, cameras: [], camAtiva: "", materiais: {}, luzes: {}, objetos: [], fogos: [],
+      vista: null, cameras: [], camAtiva: "", materiais: {}, luzes: {}, objetos: [], fogos: [], plantios: [], infra: { curvas: true, passoCurvas: 0, foto: true },
       efeitos: normalizarEfeitos({}, EFEITOS_PADRAO), qualidade: { modo: "auto" }
     };
   }
@@ -193,6 +196,10 @@
       var id = txt(f.id, 40) || novoId("fogo"); if (fid[id]) return null; fid[id] = 1;
       return { id: id, pos: p, escala: clamp(f.escala, 0.2, 4, 1) };
     }).filter(Boolean).slice(0, TETO.fogos);
+    var IC = global.InfCena || (typeof require === "function" ? (function () { try { return require("./infcena.js"); } catch (e) { return null; } })() : null);
+    o.plantios = IC && IC.normalizarPlantios ? IC.normalizarPlantios(q.plantios).slice(0, TETO.plantios) : [];
+    var inf = obj(q.infra);
+    o.infra = { curvas: inf.curvas === undefined ? true : !!inf.curvas && inf.curvas !== "false", passoCurvas: clamp(inf.passoCurvas, 0, 50, 0), foto: inf.foto === undefined ? true : !!inf.foto && inf.foto !== "false" };
     o.efeitos = normalizarEfeitos(q.efeitos, EFEITOS_PADRAO);
     var ql = obj(q.qualidade).modo;
     o.qualidade = { modo: ql === "leve" || ql === "alta" || ql === "ultra" ? ql : "auto" };
@@ -224,6 +231,17 @@
     if (!est.materiais || !est.materiais[id]) return est;
     return com(est, function (e) { var m = Object.assign({}, e.materiais); delete m[id]; e.materiais = m; }, opc);
   }
+  /* INF-R2: vegetação por área e jeito do terreno da infraestrutura */
+  function definirPlantio(est, plantio, opc) {
+    var IC = global.InfCena || (typeof require === "function" ? require("./infcena.js") : null), p = IC && IC.normalizarPlantio(plantio);
+    if (!p) return { estado: est, erro: "O plantio precisa de um polígono com 3 ou mais vértices e id." };
+    var ja = est.plantios.some(function (x) { return x.id === p.id; });
+    if (!ja && est.plantios.length >= TETO.plantios) return { estado: est, erro: "Limite de " + TETO.plantios + " áreas de vegetação por cena." };
+    var e = com(est, function (x) { x.plantios = ja ? x.plantios.map(function (y) { return y.id === p.id ? p : y; }) : x.plantios.concat([p]); }, opc);
+    return { estado: e, id: p.id };
+  }
+  function removerPlantio(est, id, opc) { return com(est, function (e) { e.plantios = e.plantios.filter(function (p) { return p.id !== id; }); }, opc); }
+  function definirInfra(est, campos, opc) { return com(est, function (e) { e.infra = Object.assign({}, e.infra, obj(campos)); }, opc); }
   function definirLuz(est, id, ligada, opc) { return com(est, function (e) { var l = Object.assign({}, e.luzes); l[id] = !!ligada; e.luzes = l; }, opc); }
   function adicionarCamera(est, dados, opc) {
     if (est.cameras.length >= TETO.cameras) return { estado: est, erro: "Limite de " + TETO.cameras + " câmeras por cena: apague alguma para salvar outra." };
@@ -397,6 +415,7 @@
     minutos: minutos, hm: hm, horaValida: horaValida, dataValida: dataValida, estacaoDaData: estacaoDaData, dataDaEstacao: dataDaEstacao, hojeISO: hojeISO, ambienteEfetivo: ambienteEfetivo,
     corHex: corHex, hexCor: hexCor, paraLinear: paraLinear, normalizarMaterial: normalizarMaterial, idMaterialValido: idMaterialValido, CAMPOS_MAT: CAMPOS_MAT,
     normalizarCamera: normalizarCamera, cameraParaProjeto: cameraParaProjeto, cameraParaMotor: cameraParaMotor,
+    definirPlantio: definirPlantio, removerPlantio: removerPlantio, definirInfra: definirInfra,
     definirAmbiente: definirAmbiente, definirEfeitos: definirEfeitos, definirMaterial: definirMaterial, restaurarMaterial: restaurarMaterial, definirLuz: definirLuz,
     adicionarCamera: adicionarCamera, renomearCamera: renomearCamera, removerCamera: removerCamera, atualizarCamera: atualizarCamera, moverCamera: moverCamera, vizinhaCamera: vizinhaCamera,
     Historico: Historico, diferencas: diferencas, posDivisor: posDivisor,

@@ -893,6 +893,20 @@
    "semVersao2k": true,
    "motivo": "fica na reserva 1K (leva do mobiliário de 20/10/2026; sem pacote 2K)",
    "arquivos": {}
+  },
+  "asfalto_cbuq": {
+   "fonte": "ambientCG",
+   "id": "Asphalt015",
+   "link": "https://ambientcg.com/view?id=Asphalt015",
+   "licenca": "CC0",
+   "m": 1.6,
+   "asp": 1.0,
+   "arquivos": {
+    "cor": "cor.jpg",
+    "normal": "normal.jpg",
+    "rugosidade": "rugosidade.jpg",
+    "altura": "altura.jpg"
+   }
   }
  }
 }

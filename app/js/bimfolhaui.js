@@ -400,6 +400,10 @@
       var res = D.svg(an, est, exF);
       /* `def`: a vista COMO ESTAVA ao desenhar (a Prancha Viva tira a matriz dela: desenho e matriz sempre da mesma vista) */
       var svgV = tagSI ? this.semInstalacao(res.svg) : res.svg; if (tagSI === "arquitetura") svgV = this.penasArq(svgV);   /* arquitetura: as penas do pedido */   /* só a vista GERADA como arquitetura/estrutural (diálogo) vai sem tubulação; a padrão da vista não decide */
+      /* MAPA DE FUNDO NA FOLHA E NO PDF (06/12/2026): planta com o mapa ligado (ou a opção "Na folha/PDF") leva a foto na resolução do papel, embaixo do desenho, e a atribuição
+         da Esri no pé da vista. Raster pronto → entra aqui (síncrono); ainda não veio → a folha sai sem ele e o pedido corre em segundo plano (repinta quando chega). O PDF espera o
+         pedido (pdfVetorial). Planta sem mapa ligado: nada muda. ⚠ Falha do mapa nunca derruba a folha. */
+      try { var IMPf = global.InfMapaPlantaUI, MPf = global.InfMapaPlanta; if (IMPf && MPf && d.tipo === "planta") { var ffM = IMPf.fundoFolha(vistaId, res.vb, est.escala); if (ffM) svgV = MPf.injetarNoSvg(svgV, res.vb, ffM.uri, ffM.texto, est.escala); else IMPf.pedirFolha(vistaId, res.vb, est.escala); } } catch (eMF) { /* sem o mapa: a folha sai como sempre saiu */ }
       var o = { vistaId: vistaId, nome: d.nome, tipo: d.tipo, dados: an, estilo: est, svg: svgV, vb: res.vb, pena: est.pena, penasPx: D.PENAS[est.pena], escala: est.escala, def: (function () { try { return clone(d); } catch (eDf) { return null; } })() };
       this._desenhos[chave] = o;
       return o;
@@ -1881,7 +1885,28 @@
     /* PDF VETORIAL (16/11/2026): o arquivo é escrito pelo sistema (js/folhapdf.js + js/svgpdf.js), sem o driver de impressão — linhas e hachura em vetor com a pena de papel da tela,
        texto selecionável, carimbo e moldura; só a vista 3D e os logos são imagem (PNG sem perda, >= 300 dpi). O `pdf()` acima (janela de impressão) fica para quem quer o diálogo.
        Roteiro do defeito: pelo driver ("Microsoft Print to PDF") o texto e as linhas saíam borrados e rasterizados, diferente da tela. → Promise<{ nome, tamanho, paginas }> */
+    /* o PDF espera o mapa de fundo das plantas das folhas (a foto vem da rede, o desenho da folha é síncrono): prepara, esquece o desenho sem mapa e só então gera */
     pdfVetorial: function (ids) {
+      var self = this;
+      return this._prepararMapaFolhas(ids).then(function () { return self._pdfVetorialPronto(ids); }, function () { return self._pdfVetorialPronto(ids); });
+    },
+    _prepararMapaFolhas: function (ids) {
+      var self = this, IMP = global.InfMapaPlantaUI, fila = [];
+      if (!IMP || !IMP.prepararFolha) return Promise.resolve([]);
+      arr(ids).forEach(function (id) {
+        var a = self.achar(id); if (!a || !a.folha) return;
+        arr(a.folha.blocos).forEach(function (b) {
+          if (!b || (b.tipo !== "viewport" && b.tipo !== "vista") || !b.vistaId) return;
+          try {
+            if (!IMP.usarNaFolha(b.vistaId)) return;
+            var o = self.desenhoVp(b); if (!o || !o.vb) return;
+            fila.push(IMP.prepararFolha(b.vistaId, o.vb, o.escala).then(function (r) { if (r && r.ok && !r.cache) self._esquecerDesenhos(b.vistaId); else if (r && r.cache && !/data-inf-mapa-fundo/.test(o.svg || "")) self._esquecerDesenhos(b.vistaId); return r; }, function () { return null; }));
+          } catch (eM) { /* esta vista sai sem o mapa */ }
+        });
+      });
+      return Promise.all(fila);
+    },
+    _pdfVetorialPronto: function (ids) {
       var self = this, itens = [], projeto = this.projeto(), FPd = global.FolhaPdf;
       if (!FPd) { toast("O módulo de PDF não carregou.", "erro"); return Promise.resolve(null); }
       arr(ids).forEach(function (id) { var a = self.achar(id); if (a) itens.push(a); });

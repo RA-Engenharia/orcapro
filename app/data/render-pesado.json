@@ -85,8 +85,8 @@
    "240ae3c06f7f9f1e5476779ac762b132b0f1ae3750a03df667e03eb63cbf6dfb"
   ],
   "img/texturas2k/ORIGEM.txt": [
-   33167,
-   "90f780a5af2e963ecac4283fe106ca55d0729bed1117e8919ea634643fc1db2a"
+   33678,
+   "a49c091128deb93857921448330181977b9960590ba7b27a2f08508a1f70278c"
   ],
   "img/texturas2k/aco_galvanizado/altura.jpg": [
    9649,
@@ -175,6 +175,22 @@
   "img/texturas2k/asfalto/rugosidade.jpg": [
    297892,
    "1996f17e66983332a6c0d4c06e44c9177f25d9da2d2f6589d1661677306b744d"
+  ],
+  "img/texturas2k/asfalto_cbuq/altura.jpg": [
+   167677,
+   "4ec60e312fac223233d8497e3a8f1b87893f5343ae02512810e405e2db7fa2fc"
+  ],
+  "img/texturas2k/asfalto_cbuq/cor.jpg": [
+   887955,
+   "2cd171fd362ff850ba130eecc0a7bbfa7a2c25f5cf2105029f6f3f20c3df87ec"
+  ],
+  "img/texturas2k/asfalto_cbuq/normal.jpg": [
+   885597,
+   "b06fb28258eee60ef0bc3d4c654186fe6d2543a22612d134e95dc0fc5a27e7bb"
+  ],
+  "img/texturas2k/asfalto_cbuq/rugosidade.jpg": [
+   259159,
+   "b46f3b4167d8b8beef06b30fb5490e37ad7333754978a2c2daa6f9a561d6cc14"
   ],
   "img/texturas2k/azulejo_porcelanato_bwc/altura.jpg": [
    83398,

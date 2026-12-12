@@ -109,7 +109,7 @@
       if (!b) return Promise.resolve(null);
       return RM().carregar().then(function () { return b._aplicarVista(); }).then(function () {
         var e = b.extrair();
-        if (!e || !e.grupos.length) { toast("Não há o que renderizar: abra ou modele algo primeiro.", "aviso"); return null; }
+        if (!e || (!e.grupos.length && !e.infra /* [INF-R2] */)) { toast("Não há o que renderizar: abra ou modele algo primeiro.", "aviso"); return null; }
         return import(url("bimrendervivo.js")).then(function (Mod) {
           return Mod.suportado().then(function (sup) {
             if (!sup.ok) { toast("O render ao vivo precisa de WebGPU: " + sup.motivo, "erro", 9000); return null; }

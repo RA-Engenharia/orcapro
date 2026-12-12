@@ -709,6 +709,7 @@
     _camadas: function (id) {
       try { if (global.BimPlantaModelar && global.BimPlantaModelar.aposDesenhar) global.BimPlantaModelar.aposDesenhar(id); } catch (ePM) {}   /* PLANTA: o elástico volta por cima do desenho novo */
       try { if (global.BimSelecao && global.BimSelecao.aposDesenhar) global.BimSelecao.aposDesenhar(id); } catch (eSL) {}   /* SELECIONAR: o realce e as alças voltam por cima */
+      try { if (global.InfCercaUI && global.InfCercaUI.aposDesenhar) global.InfCercaUI.aposDesenhar(id); } catch (eCe) {}   /* CERCA selecionada: o destaque laranja volta por cima */
       try { if (global.BimMarcaCorte && global.BimMarcaCorte.aposDesenhar) global.BimMarcaCorte.aposDesenhar(id); } catch (eMC) {}   /* MARCA DE CORTE selecionada: as alças voltam (js/bimmarcacorte.js) */
     },
 
@@ -848,6 +849,8 @@
       if (this._pick && this._pick.id === id) c.el.setAttribute("data-d2-pick", "1");
       this._marcaDesenhando(id);
       this._camadas(id);
+      /* MAPA DE FUNDO (js/infmapaplantaui.js): o SVG foi refeito por innerHTML, a foto georreferenciada é reinserida embaixo de tudo */
+      if (global.InfMapaPlantaUI) { try { global.InfMapaPlantaUI.aplicar(id); } catch (eMp) {} }
       return true;
     },
     _aplicarVb: function (id, vb) {
@@ -855,6 +858,7 @@
       c.vb = { x: vb.x, y: vb.y, w: vb.w, h: vb.h };
       c.svg.setAttribute("viewBox", vb.x + " " + vb.y + " " + vb.w + " " + vb.h);
       this._penasZoom(id);
+      if (global.InfMapaPlantaUI) { try { global.InfMapaPlantaUI.agendar(id); } catch (eMp) {} }   /* a nitidez da foto segue o zoom */
     },
     /* PENAS NO ZOOM (js/bimpenaszoom.js): a espessura da linha, a hachura e os textos seguem o zoom como a pena de papel
        (só estilo — nenhuma geometria refeita). Um quadro de animação por vista: a roda do mouse não refaz nada a cada passo. */
@@ -1006,6 +1010,8 @@
             return;
           }
         }
+        /* CERCA (js/infcercaui.js, 06/12/2026): o clique na linha de uma cerca a seleciona (abre a janela Cercas, destaca; Delete apaga) — ANTES do clique de ambiente/anotação e do SELECIONAR do BIM (a cerca é fina: o ambiente que a contém não pode engoli-la; fora dela o clique limpa a seleção da cerca e segue), a 7 px de tolerância */
+        try { var CEu = global.InfCercaUI; if (CEu && CEu.down2d && ev.button === 0 && ev.pointerType !== "touch" && !(global.BimSelecao && global.BimSelecao.mao && global.BimSelecao.mao()) && CEu.down2d(id, ev, self._ptSvg(id, ev), global.BimSelecao && global.BimSelecao._escala ? 7 / global.BimSelecao._escala(id) : 0.35)) return; } catch (eCe) {}
         var AU = global.BimAmbienteUI;
         if (AU && AU.clique2d && ev.button === 0 && AU.clique2d(id, ev, self._ptSvg(id, ev))) return;
         var AN5 = global.BimAnot;   /* P5: Identificar por categoria (clique na peça) e clique na etiqueta seleciona */

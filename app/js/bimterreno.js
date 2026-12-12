@@ -77,9 +77,13 @@
  * AS OPS (validadas no BimEdit.sanear — gancho "P11" em js/bimedit.js, para
  * uma tela sem este motor nunca jogar fora o terreno):
  *   {op:"topossolido", id, pontos?:[{x,z,y}], nome?, espessura?, material?,
- *    passoCurvas?, rotularMestras?, origem?:"pontos"|"dxf"|"csv"}
+ *    passoCurvas?, rotularMestras?, origem?:"pontos"|"dxf"|"csv", geo?:{…}}   (geo = georreferência e fonte do relevo — "Terreno pelo mapa", js/infmapa.js)
  *   {op:"subregiao", id, topoId?, contorno?:[{x,z}], material?, nome?}
- *   {op:"plataforma", id, topoId?, contorno?:[{x,z}], nivelId?, base?, deslocNivel?, nome?}
+ *   {op:"plataforma", id, topoId?, contorno?:[{x,z}], nivelId?, base?, deslocNivel?, nome?,
+ *    talude?:{ativo, corteH, aterroH, bAlturaH?, bLargura?, passoLeque?, espacamento?}, fh?, espessuraVegetal?, passoSecao?}
+ *     (TERRAPLENAGEM etapa 1, js/infterraplenagem.js: com talude ativo, p.corte/p.aterro/p.liquido do estado são o TOTAL
+ *     plataforma + talude; corteGrade/aterroGrade/corteTalude/aterroTalude, areaTalude, areaLimpeza, alturaTaludeMax, equilibrio,
+ *     vegetal e pendencias entram junto. Op SEM talude calcula exatamente como sempre.)
  *   {op:"divisa", id, contorno?:[{x,z}], nome?}
  *   {op:"implantacao", id, anguloNorte?, lat?, lon?, elevacao?, local?}
  *   {op:"compTerreno", id, tipoComp?, x?, z?, rotY?, altura?}
@@ -130,7 +134,14 @@
      carregada para a tela oferecer candidatos; nada é escolhido sozinho. */
   var MOV_TERRA = {
     corte: { rotulo: "Corte (escavação)", unidade: "M3", grupos: ["Escavação Horizontal", "Escavação Vertical a Céu Aberto", "Escavação em Material de 3ª Categoria"], re: /^ESCAVA[ÇC][ÃA]O\b/ },
-    aterro: { rotulo: "Aterro (preenchimento)", unidade: "M3", grupos: ["Aterro e Reaterro de Valas"], re: /^(ATERRO|REATERRO)/ }
+    aterro: { rotulo: "Aterro (preenchimento)", unidade: "M3", grupos: ["Aterro e Reaterro de Valas"], re: /^(ATERRO|REATERRO)/ },
+    /* TERRAPLENAGEM etapa 2: as medidas que o talude e o transporte acrescentam. SÓ filtra a base carregada para a tela oferecer candidatos: nada é escolhido sozinho.
+       Os limites de DMT (200 m e 30 km) são os que estão escritos nas descrições da própria base SINAPI. Camada vegetal (m³): a base não tem composição em m³ — fica sem candidato (pendente). */
+    areaLimpeza: { rotulo: "Limpeza do terreno (dentro do pé do talude)", unidade: "M2", grupos: [], re: /^LIMPEZA MECANIZADA DE CAMADA VEGETAL/ },
+    areaTalude: { rotulo: "Proteção do talude", unidade: "M2", grupos: [], re: /^(PLANTIO DE GRAMA [^.]*EM PLACAS|REVESTIMENTO VEGETAL)/ },
+    vegetal: { rotulo: "Camada vegetal removida", unidade: "M3", grupos: [], re: /^(?!)/ },
+    transporteVol: { rotulo: "Escavação com carga e transporte (DMT até 200 m)", unidade: "M3", grupos: [], re: /^ESCAVA[ÇC][ÃA]O HORIZONTAL, INCLUINDO.*DMT AT[ÉE] 200 ?M/ },
+    transporteMomento: { rotulo: "Transporte com caminhão basculante (m³·km)", unidade: "M3XKM", grupos: [], re: /^TRANSPORTE COM CAMINH[ÃA]O BASCULANTE/ }
   };
 
   /* ============================================================ GEOMETRIA */
@@ -350,6 +361,12 @@
     if (P.length < 3) return { ok: false, motivo: "O terreno precisa de 3 pontos cotados ou mais (distintos na planta).", P: P, T: [], avisos: avisos };
     var T = delaunay(P.map(function (q) { return [q[0], q[1]]; }));
     if (!T.length) return { ok: false, motivo: "Os pontos estão alinhados: não formam terreno.", P: P, T: [], avisos: avisos };
+    return montar(P, T, avisos);
+  }
+  /* INF-1: a superfície a partir de P e T já prontos (a triangulação com restrição de js/infsuperficie.js também passa por aqui):
+     áreas, casco, laço da borda e grade de busca — o MESMO formato de sempre. */
+  function montar(P, T, avisos, restrita) {
+    avisos = avisos || [];
     var aP = 0, aS = 0, zmin = Infinity, zmax = -Infinity;
     P.forEach(function (q) { if (q[2] < zmin) zmin = q[2]; if (q[2] > zmax) zmax = q[2]; });
     T.forEach(function (t) {
@@ -361,9 +378,10 @@
       aS += Math.sqrt(nx * nx + ny * ny + nz * nz) / 2;
     });
     var H = casco(P.map(function (q) { return [q[0], q[1]]; })), aH = Math.abs(areaSinal(H));
-    if (aH > 0 && Math.abs(aH - aP) > 1e-6 * Math.max(1, aH)) avisos.push("A triangulação cobriu " + r4(aP) + " m² do casco de " + r4(aH) + " m² (pontos quase alinhados na borda).");
+    if (!restrita && aH > 0 && Math.abs(aH - aP) > 1e-6 * Math.max(1, aH)) avisos.push("A triangulação cobriu " + r4(aP) + " m² do casco de " + r4(aH) + " m² (pontos quase alinhados na borda).");
     var S = { ok: true, P: P, T: T, areaProjetada: aP, areaSuperficie: aS, zmin: zmin, zmax: zmax, avisos: avisos };
-    S.borda = bordaDe(S);
+    /* a borda também só quando pedida (enumerável, como antes) */
+    Object.defineProperty(S, "borda", { get: function () { var v = bordaDe(S); Object.defineProperty(S, "borda", { value: v, enumerable: true, configurable: true, writable: true }); return v; }, set: function (v) { Object.defineProperty(S, "borda", { value: v, enumerable: true, configurable: true, writable: true }); }, enumerable: true, configurable: true });
     grade(S);
     return S;
   }
@@ -379,6 +397,11 @@
   }
   /* grade de busca: cada célula guarda os triângulos que a tocam */
   function grade(S) {
+    /* INF-1: a grade só é montada na PRIMEIRA consulta (cota, corte/aterro…): triangular 200 mil pontos sem consultar não paga as 1,2 milhão de chaves.
+       O formato (S._g.g[i|j]) é o mesmo de sempre. */
+    Object.defineProperty(S, "_g", { get: function () { var v = montarGrade(S); Object.defineProperty(S, "_g", { value: v, enumerable: false, configurable: true, writable: true }); return v; }, set: function (v) { Object.defineProperty(S, "_g", { value: v, enumerable: false, configurable: true, writable: true }); }, enumerable: false, configurable: true });
+  }
+  function montarGrade(S) {
     var x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     S.P.forEach(function (q) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < z0) z0 = q[1]; if (q[1] > z1) z1 = q[1]; });
     var nc = Math.max(1, Math.round(Math.sqrt(S.T.length / 2))), cx = (x1 - x0) / nc || 1, cz = (z1 - z0) / nc || 1, g = {};
@@ -389,7 +412,7 @@
       for (var i = i0; i <= i1; i++) for (var j = j0; j <= j1; j++) { var ch = i + "|" + j; (g[ch] = g[ch] || []).push(k); }
     });
     /* não enumerável: não vai para JSON, op nem nuvem */
-    Object.defineProperty(S, "_g", { value: { g: g, x0: x0, z0: z0, cx: cx, cz: cz, caixa: [x0, z0, x1, z1] }, enumerable: false, configurable: true });
+    return { g: g, x0: x0, z0: z0, cx: cx, cz: cz, caixa: [x0, z0, x1, z1] };
   }
   /* o plano do triângulo: y = a + b·x + c·z */
   function plano(S, k) {
@@ -666,7 +689,9 @@
    * As camadas do furo mais perto do centroide da plataforma (cotas = boca −
    * profundidade). O corte entre duas cotas e1 < e2 = corte(e1) − corte(e2)
    * (o corte acima de uma cota é a conta da plataforma a essa cota). */
-  function sondagemSob(S, contorno, h, sondagem) {
+  function sondagemSob(S, contorno, h, sondagem, extra) {
+    /* extra(e): o corte do TALUDE acima da cota e (js/infterraplenagem.js · corteAcima) — soma ao corte da plataforma a essa cota */
+    function cA(e) { return corteAterro(S, contorno, e).corte + (typeof extra === "function" ? extra(e) : 0); }
     var SD = dep("Sondagem", "./sondagem.js"), out = { furo: null, camadas: [], avisos: [] };
     if (!S || !S.ok || !sondagem) return out;
     var s = SD && SD.normalizar ? SD.normalizar(sondagem) : sondagem;
@@ -684,19 +709,19 @@
       var eTopo = ic === 0 ? Infinity : boca - cm.de, eBase = boca - cm.ate;
       var e1 = Math.max(h, eBase), e2 = Math.max(h, eTopo);
       if (e2 <= e1 || e1 >= topoCorte) return;
-      var v = corteAterro(S, contorno, e1).corte - (e2 === Infinity ? 0 : corteAterro(S, contorno, e2).corte);
+      var v = cA(e1) - (e2 === Infinity ? 0 : cA(e2));
       var T = SD && SD.TIPOS ? SD.TIPOS[cm.tipo] : null;
       if (v > 1e-9) out.camadas.push({ tipo: cm.tipo, nome: (T && T.nome) || cm.tipo, descricao: cm.descricao || "", de: cm.de, ate: cm.ate, cotaTopo: r4(boca - cm.de), cotaBase: r4(eBase), volume: v });
     });
     if (cams.length) {
       var fundo = boca - cams[cams.length - 1].ate;
       if (h < fundo) {
-        var vb = corteAterro(S, contorno, h).corte - corteAterro(S, contorno, fundo).corte;
+        var vb = cA(h) - cA(fundo);
         if (vb > 1e-9) { out.camadas.push({ tipo: null, nome: "Abaixo do fim do furo", descricao: "", de: cams[cams.length - 1].ate, ate: null, cotaTopo: r4(fundo), cotaBase: r4(h), volume: vb }); out.avisos.push("Corte abaixo do fim do furo " + f.id + ": " + r4(vb).toString().replace(".", ",") + " m³ sem sondagem."); }
       }
     }
     if (out.furo.na != null && h < out.furo.na) {
-      var vNa = corteAterro(S, contorno, h).corte - corteAterro(S, contorno, out.furo.na).corte;
+      var vNa = cA(h) - cA(out.furo.na);
       if (vNa > 1e-6) out.avisos.push("Corte abaixo do nível d'água do furo " + f.id + " (cota " + fmtCota(out.furo.na) + "): " + r4(vNa).toString().replace(".", ",") + " m³ — esgotamento ou rebaixamento é serviço à parte.");
     }
     return out;
@@ -705,9 +730,9 @@
   /* ============================================================= OPS */
   var OPS = ["topossolido", "subregiao", "plataforma", "divisa", "implantacao", "compTerreno", "rotuloCurvas"];
   var CAMPOS = {
-    topossolido: ["pontos", "nome", "espessura", "material", "passoCurvas", "rotularMestras", "origem"],
+    topossolido: ["pontos", "nome", "espessura", "material", "passoCurvas", "rotularMestras", "origem", "quebras", "limite", "ilhas", "papel", "geo"],
     subregiao: ["topoId", "contorno", "material", "nome"],
-    plataforma: ["topoId", "contorno", "nivelId", "base", "deslocNivel", "nome"],
+    plataforma: ["topoId", "contorno", "nivelId", "base", "deslocNivel", "nome", "talude", "fh", "espessuraVegetal", "passoSecao", "dmtBotaFora", "dmtEmprestimo"],
     divisa: ["contorno", "nome"],
     implantacao: ["anguloNorte", "lat", "lon", "elevacao", "local"],
     compTerreno: ["tipoComp", "x", "z", "rotY", "altura"],
@@ -734,7 +759,10 @@
     t.espessura = fin(Number(f.espessura)) && f.espessura !== null ? Number(f.espessura) : ESPESSURA_PADRAO;
     t.passoCurvas = fin(Number(f.passoCurvas)) && f.passoCurvas !== null ? Number(f.passoCurvas) : PASSO_PADRAO;
     t.material = txt(f.material) || MATERIAL_PADRAO;
-    var S = superficie(f.pontos);
+    /* INF-1 (js/infsuperficie.js): linhas de quebra, contorno e ilhas — campos OPCIONAIS; sem eles é o caminho de sempre */
+    var IS = (arr(f.quebras).length || arr(f.limite).length || arr(f.ilhas).length) ? dep("InfSuperficie", "./infsuperficie.js") : null;
+    var S = IS ? IS.triangular(f.pontos, { quebras: f.quebras, limite: f.limite, ilhas: f.ilhas }) : superficie(f.pontos);
+    if (!IS && (arr(f.quebras).length || arr(f.limite).length || arr(f.ilhas).length)) S.avisos.push("Este terreno tem linhas de quebra/contorno que esta tela não carregou o motor para aplicar (js/infsuperficie.js): a malha saiu sem elas.");
     t.ok = !!S.ok; t.avisos = S.avisos.slice();
     t.nPontos = arr(f.pontos).length;
     if (!S.ok) { t.avisos.unshift(S.motivo); t.areaProjetada = 0; t.areaSuperficie = 0; t.volume = 0; return { el: t, S: S }; }
@@ -759,7 +787,7 @@
     LIM: LIM, ESPESSURA_PADRAO: ESPESSURA_PADRAO, PASSO_PADRAO: PASSO_PADRAO, MESTRA_CADA: MESTRA_CADA, MATERIAL_PADRAO: MATERIAL_PADRAO,
     TIPOS_COMP: TIPOS_COMP, MOV_TERRA: MOV_TERRA, OPS: OPS, CAMPOS: CAMPOS, OBRIG: OBRIG,
     /* geometria pura */
-    delaunay: delaunay, casco: casco, superficie: superficie, cota: cota, plano: plano,
+    delaunay: delaunay, casco: casco, superficie: superficie, montar: montar, bordaDe: bordaDe, grade: grade, cota: cota, plano: plano,
     corteAterro: corteAterro, areaRegiao: areaRegiao, volumeAte: volumeAte,
     curvas: curvas, rotularLinha: rotularLinha, rotulosMestras: rotulosMestras, fmtCota: fmtCota,
     validarContorno: validarContorno, cortarConvexo: cortarConvexo, cortarSemiplano: cortarSemiplano, momentos: momentos, areaSinal: areaSinal,
@@ -789,7 +817,10 @@
       CAMPOS[tipo].forEach(function (k) {
         if (!temChave(d, k) || d[k] === undefined) return;
         var v = d[k];
-        if (k === "pontos") v = arr(v).map(function (p) { return { x: r6(Number(p.x != null ? p.x : p[0])), z: r6(Number(p.z != null ? p.z : p[1])), y: r6(Number(p.y != null ? p.y : p[2])) }; });
+        if (k === "pontos") v = arr(v).map(function (p) { var q = { x: r6(Number(p.x != null ? p.x : p[0])), z: r6(Number(p.z != null ? p.z : p[1])), y: r6(Number(p.y != null ? p.y : p[2])) }; if (p.o === "r" || p.o === "l") q.o = p.o; if (p.e === 1) q.e = 1; return q; });   /* o: origem do ponto do Terreno pelo mapa (js/infrelevomata.js): r = reinterpolado sob mata, l = leito/margem forçado; ausente = medido */
+        else if (k === "limite") v = arr(v).map(function (p) { var q = pt(p); return { x: r6(q[0]), z: r6(q[1]) }; });
+        else if (k === "quebras") v = arr(v).map(function (b) { return { id: b.id, tipo: b.tipo, pts: arr(b.pts).map(function (p) { return { x: r6(Number(p.x != null ? p.x : p[0])), z: r6(Number(p.z != null ? p.z : p[1])), y: r6(Number(p.y != null ? p.y : p[2])) }; }) }; });
+        else if (k === "ilhas") v = arr(v).map(function (b) { return { nome: b.nome, pts: arr(b.pts).map(function (p) { var q = pt(p); return { x: r6(q[0]), z: r6(q[1]) }; }) }; });
         else if (k === "contorno") v = arr(v).map(function (p) { var q = pt(p); return { x: r6(q[0]), z: r6(q[1]) }; });
         else if (k === "a" || k === "b") { var q = pt(v); v = { x: r6(q[0]), z: r6(q[1]) }; }
         else if (v !== null && typeof v === "number") v = r6(v);
@@ -833,7 +864,7 @@
         }
         dx = fin(dx) ? dx : 0; dz = fin(dz) ? dz : 0;
         function mv(p) { return { x: r6(p.x + dx), z: r6(p.z + dz) }; }
-        if (e.pontos) e.pontos = e.pontos.map(function (p) { return { x: r6(p.x + dx), z: r6(p.z + dz), y: p.y }; });
+        if (e.pontos) e.pontos = e.pontos.map(function (p) { var q = { x: r6(p.x + dx), z: r6(p.z + dz), y: p.y }; if (p.o) q.o = p.o; return q; });
         if (e.contorno) e.contorno = e.contorno.map(mv);
         if (e.a) e.a = mv(e.a); if (e.b) e.b = mv(e.b);
         if (fin(e.x)) e.x = r6(e.x + dx); if (fin(e.z)) e.z = r6(e.z + dz);
@@ -901,11 +932,37 @@
             p.topoHost = String(T.topos[kp].id);
             p.corte = ca.corte; p.aterro = ca.aterro; p.liquido = ca.liquido;
             p.areaCorte = ca.areaCorte; p.areaAterro = ca.areaAterro; p.areaFora = ca.areaFora;
+            /* TERRAPLENAGEM etapa 1 (js/infterraplenagem.js): com talude ATIVO, corte/aterro/líquido viram o TOTAL (plataforma + talude) — é o que vai ao orçamento.
+               Op antiga (sem talude) calcula EXATAMENTE como antes. */
+            var IT = dep("InfTerraplenagem", "./infterraplenagem.js"), tl = f.talude;
+            if (IT && tl && tl.ativo === true) {
+              try {
+                var rt = IT.calcular(sups[kp], vp.pts, p.cota, tl, { fh: f.fh, espessuraVegetal: f.espessuraVegetal, pecas: true });
+                if (rt.ok) {
+                  p.corteGrade = ca.corte; p.aterroGrade = ca.aterro; p.corteTalude = rt.taludeVol.corte; p.aterroTalude = rt.taludeVol.aterro;
+                  p.corte = rt.corte; p.aterro = rt.aterro; p.liquido = rt.liquido;
+                  p.areaCorte = ca.areaCorte + rt.taludeVol.areaCorte; p.areaAterro = ca.areaAterro + rt.taludeVol.areaAterro;
+                  p.areaTalude = rt.areaTalude; p.areaLimpeza = rt.areaLimpeza; p.alturaTaludeMax = rt.alturaMax; p.comprimentoCrista = rt.comprimentoCrista; p.comprimentoPe = rt.comprimentoPe;
+                  p.vegetal = rt.vegetal; p.pendencias = rt.pendencias.slice();
+                  rt.avisos.forEach(function (a) { (p.avisos = p.avisos || []).push(a); });
+                  /* etapa 2: o transporte do corte aos aterros (js/infterrabruckner.js, centros de massa) — DMT, momento e a faixa que o orçamento usa */
+                  var BRt = dep("InfTerraBruckner", "./infterrabruckner.js");
+                  if (BRt && rt.pecas) { var TR = BRt.area(rt.pecas, rt.fh); if (TR && TR.ok) { p.transporte = BRt.resumo(TR, { dmtBotaFora: f.dmtBotaFora, dmtEmprestimo: f.dmtEmprestimo }); } }
+                  var eq = IT.equilibrio(sups[kp], vp.pts, tl, { fh: f.fh });
+                  p.equilibrio = eq.ok ? eq.h : null;
+                  /* a geometria grande (malha, seções) fica FORA do JSON, como o _sup */
+                  Object.defineProperty(p, "_talude", { value: rt, enumerable: false, configurable: true });
+                } else (p.avisos = p.avisos || []).push("Talude: " + (arr(rt.avisos)[0] || "sem resultado") );
+              } catch (eT) { (p.avisos = p.avisos || []).push("Talude: " + (eT && eT.message)); }
+            }
             if (ca.areaFora > 1e-6) (p.avisos = p.avisos || []).push("Parte da plataforma está fora do terreno: " + r4(ca.areaFora).toString().replace(".", ",") + " m² sem corte/aterro (sem terreno medido ali).");
             if (sond) {
               try {
-                var so = sondagemSob(sups[kp], vp.pts, p.cota, sond);
+                /* TERRAPLENAGEM etapa 2: o corte do TALUDE também entra na divisão por camada (corte acima de e1 − corte acima de e2, a mesma integração exata por triângulo) */
+                var rtS = p._talude, exS = rtS && rtS._m && IT && IT.corteAcima ? function (e) { return IT.corteAcima(sups[kp], rtS, e); } : null;
+                var so = sondagemSob(sups[kp], vp.pts, p.cota, sond, exS);
                 if (so.furo) p.solo = { furo: so.furo, camadas: so.camadas };
+                if (so.furo && p.talude && p.talude.ativo === true && !exS) (p.avisos = p.avisos || []).push("Camadas da sondagem: o talude não foi calculado, então só o corte da plataforma foi repartido.");
                 so.avisos.forEach(function (a) { (p.avisos = p.avisos || []).push(a); });
               } catch (eSo) { (p.avisos = p.avisos || []).push("Sondagem: " + (eSo && eSo.message)); }
             }
@@ -941,6 +998,18 @@
       return saida;
     },
 
+    /* o resultado do talude de uma plataforma do estado (com a malha); refeito se o estado veio sem ele */
+    taludeDe: function (estado, platId) {
+      var T = estado && estado.terreno, IT = dep("InfTerraplenagem", "./infterraplenagem.js"); if (!T || !IT) return null;
+      for (var i = 0; i < T.plataformas.length; i++) {
+        var p = T.plataformas[i]; if (String(p.id) !== String(platId)) continue;
+        if (p._talude) return p._talude;
+        var S = p.topoHost != null ? BimTerreno.superficieDe(estado, p.topoHost) : null;
+        if (!S || !S.ok || !p.talude || p.talude.ativo !== true || !arr(p.contorno).length) return null;
+        return IT.calcular(S, p.contorno.map(function (q) { return [q.x, q.z]; }), p.cota, p.talude, { fh: p.fh, espessuraVegetal: p.espessuraVegetal });
+      }
+      return null;
+    },
     /* a superfície de um topossólido do estado (refeita a partir da fonte — o estado leva as fontes) */
     superficieDe: function (estado, topoId) {
       var T = estado && estado.terreno; if (!T) return null;
@@ -974,7 +1043,13 @@
     /* as medidas do orçamento (as do BimEdit.medidasDe) */
     medidas: function (el) {
       if (!el) return {};
-      if (el.tipo === "plataforma") return { un: 1, areaProjecao: num(el.areaProjetada, 0), comprimento: num(el.perimetro, 0), corte: num(el.corte, 0), aterro: num(el.aterro, 0) };
+      if (el.tipo === "plataforma") {
+        var m0 = { un: 1, areaProjecao: num(el.areaProjetada, 0), comprimento: num(el.perimetro, 0), corte: num(el.corte, 0), aterro: num(el.aterro, 0) };
+        /* etapa 2 (com talude calculado): proteção, limpeza, camada vegetal e o transporte pela faixa de DMT */
+        if (el.areaTalude != null) { m0.areaTalude = num(el.areaTalude, 0); m0.areaLimpeza = num(el.areaLimpeza, 0); m0.vegetal = el.vegetal ? num(el.vegetal.volume, 0) : 0; }
+        if (el.transporte && el.transporte.quantidade != null) { if (el.transporte.unidade === "m3") m0.transporteVol = num(el.transporte.quantidade, 0); else m0.transporteMomento = num(el.transporte.quantidade, 0); }
+        return m0;
+      }
       if (el.tipo === "topossolido") return { un: 1, areaProjecao: num(el.areaProjetada, 0), area: num(el.areaSuperficie, 0), volume: num(el.volume, 0) };
       if (el.tipo === "subregiao") return { un: 1, areaProjecao: num(el.areaProjetada, 0), area: num(el.areaSuperficie, 0) };
       if (el.tipo === "divisa") return { un: 1, area: num(el.area, 0), comprimento: num(el.perimetro, 0) };

@@ -1651,6 +1651,8 @@
       /* SINCRONIZAR COM TWINMOTION (js/bimtwinmotion.js): só aparece com o app local; liga câmera + modelo ao OrçaPRO Direct Link */
       if (global.BimTwinmotion && global.BimTwinmotion.botaoBarra) { var bTW = global.BimTwinmotion.botaoBarra(el, ico); if (bTW) maisItens.push(bTW); }
       if (maisItens.length) d.appendChild(this._menuMaisBarra(maisItens, el));
+      /* COTA DO TERRENO sob o mouse (js/infterrenomouse.js): liga/desliga a dica da cota ao lado do cursor */
+      if (global.InfTerrenoMouse && global.InfTerrenoMouse.botaoBarra) d.appendChild(global.InfTerrenoMouse.botaoBarra(el, ico));
       /* VISTA INSTALAÇÕES (js/biminstui.js): arquitetura translúcida para ver os tubos — liga sozinha na aba Instalações */
       if (global.BimInstUI && global.BimInstUI.botaoBarra) { var bVI = global.BimInstUI.botaoBarra(el, ico); if (bVI) d.appendChild(bVI); }
       /* SELECIONAR (js/bimselecao.js, 09/10/2026): o esquerdo SELECIONA; a Mão é a ferramenta explícita

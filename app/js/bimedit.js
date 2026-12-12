@@ -589,6 +589,8 @@
                    areaFora: "m2", areaDentro: "m2", massa: "kg",
                    /* P11 (js/bimterreno.js): o corte e o aterro da plataforma (terraplenagem) */
                    corte: "m3", aterro: "m3",
+                   /* TERRAPLENAGEM etapa 2 (js/infterraplenagem.js, js/infterrabruckner.js): proteção do talude, limpeza, camada vegetal e o transporte (por m³ ou por m³·km, pela faixa de DMT) */
+                   areaTalude: "m2", areaLimpeza: "m2", vegetal: "m3", transporteVol: "m3", transporteMomento: "m3xkm",
                    /* P9: revestimento do espelho da escada e os corrimãos do guarda-corpo */
                    areaEspelho: "m2", comprimentoCorrimao: "m",
                    /* P3 (js/bimtelhado.js, js/bimfundacao.js): as linhas do telhado e o que a fundação deriva */
@@ -598,7 +600,7 @@
                       comprimento: "comprimento", un: "unidade", kgPorM3: "volume × taxa (kg/m³)", quantidade: "quantidade da família",
                       comprimentoEixo: "comprimento pelo eixo da faixa",
                       areaFora: "área da face de fora", areaDentro: "área da face de dentro", massa: "massa do perfil",
-                      corte: "corte (escavação)", aterro: "aterro (preenchimento)",
+                      corte: "corte (escavação)", aterro: "aterro (preenchimento)", areaTalude: "área de talude (proteção)", areaLimpeza: "área de limpeza (dentro do pé)", vegetal: "camada vegetal (volume)", transporteVol: "transporte do corte (m³, DMT até 200 m)", transporteMomento: "transporte do corte (m³·km)",
                       areaEspelho: "área de espelho", comprimentoCorrimao: "comprimento dos corrimãos",
                       espigao: "espigões", rincao: "rincões", beiral: "beiral (bordas que definem inclinação)", empena: "empenas (bordas sem inclinação)",
                       escavacao: "escavação", reaterro: "reaterro", lastro: "lastro (volume)", lastroArea: "lastro (área)", aco: "aço pela taxa (kg/m³)",
@@ -990,11 +992,29 @@
       function txt(v, n) { return typeof v === "string" && v.length <= (n || 80); }
       var CAMPOS = { topossolido: { pontos: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 5000 && v.every(p3); }, nome: txt, material: txt,
                        espessura: function (v) { return fin(v) && v >= 0.05 && v <= 100; }, passoCurvas: function (v) { return fin(v) && v >= 0.05 && v <= 50; },
-                       rotularMestras: function (v) { return typeof v === "boolean"; }, origem: function (v) { return v === "pontos" || v === "dxf" || v === "csv"; } },
+                       rotularMestras: function (v) { return typeof v === "boolean"; }, origem: function (v) { return v === "pontos" || v === "dxf" || v === "csv"; },
+                       /* INF-1 (js/infsuperficie.js): linhas de quebra, contorno e ilhas — listas de OBJETOS (sem lista dentro de lista) */
+                       quebras: function (v) { return Array.isArray(v) && v.length <= 200 && v.every(function (b) { return obj(b) && Array.isArray(b.pts) && b.pts.length >= 2 && b.pts.length <= 2000 && b.pts.every(p3) && (b.tipo == null || txt(b.tipo, 20)) && (b.id == null || txt(b.id, 80) || fin(b.id)); }); },
+                       limite: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 2000 && v.every(p2); },
+                       ilhas: function (v) { return Array.isArray(v) && v.length <= 100 && v.every(function (b) { return obj(b) && Array.isArray(b.pts) && b.pts.length >= 3 && b.pts.length <= 2000 && b.pts.every(p2); }); },
+                       papel: function (v) { return v === "existente" || v === "projeto" || v === "final" || v === "camada"; },
+                       /* TERRENO PELO MAPA (js/infmapa.js): fonte, resolução, data, aviso e a georreferência UTM — objeto PLANO de números, textos curtos e booleanos */
+                       geo: function (v) {
+                         if (!obj(v)) return false; var ks = Object.keys(v); if (ks.length > 40) return false;
+                         return ks.every(function (k) { var x = v[k]; return /^[A-Za-z0-9_]{1,40}$/.test(k) && (fin(x) || typeof x === "boolean" || txt(x, 800)); });
+                       } },
                      subregiao: { topoId: function (v) { return txt(v, 120) || fin(v); }, contorno: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 500 && v.every(p2); }, material: txt, nome: txt },
                      plataforma: { topoId: function (v) { return txt(v, 120) || fin(v); }, contorno: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 500 && v.every(p2); },
                        nivelId: function (v) { return (typeof v === "string" && v.length > 0 && v.length <= 120) || fin(v); }, base: function (v) { return fin(v) && Math.abs(v) <= 1e4; },
-                       deslocNivel: function (v) { return fin(v) && Math.abs(v) <= 1000; }, nome: txt },
+                       deslocNivel: function (v) { return fin(v) && Math.abs(v) <= 1000; }, nome: txt,
+                       /* TERRAPLENAGEM etapa 1 (js/infterraplenagem.js): talude por objeto PLANO (sem lista dentro de lista), Fh, camada vegetal, passo das seções */
+                       talude: function (v) { var K = { ativo: function (x) { return typeof x === "boolean"; }, corteH: function (x) { return fin(x) && x >= 0.1 && x <= 20; }, aterroH: function (x) { return fin(x) && x >= 0.1 && x <= 20; },
+                                                bAlturaH: function (x) { return fin(x) && (x === 0 || (x >= 0.5 && x <= 50)); }, bLargura: function (x) { return fin(x) && (x === 0 || (x >= 0.1 && x <= 20)); },
+                                                passoLeque: function (x) { return fin(x) && x >= 1 && x <= 45; }, espacamento: function (x) { return fin(x) && x >= 0.1 && x <= 10; } };
+                                         if (!obj(v)) return false; for (var kk in v) { if (!v.hasOwnProperty(kk) || !K.hasOwnProperty(kk) || !K[kk](v[kk])) return false; } return true; },
+                       fh: function (v) { return fin(v) && v >= 0.3 && v <= 3; }, espessuraVegetal: function (v) { return fin(v) && v >= 0 && v <= 2; }, passoSecao: function (v) { return fin(v) && v >= 1 && v <= 500; },
+                       /* etapa 2: a DMT (m) até o bota-fora e até a jazida de empréstimo — informadas pelo orçamentista; sem elas a parcela fica PENDENTE */
+                       dmtBotaFora: function (v) { return fin(v) && v >= 0 && v <= 1e6; }, dmtEmprestimo: function (v) { return fin(v) && v >= 0 && v <= 1e6; } },
                      divisa: { contorno: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 500 && v.every(p2); }, nome: txt },
                      implantacao: { anguloNorte: function (v) { return fin(v) && Math.abs(v) <= 3600; }, lat: function (v) { return fin(v) && Math.abs(v) <= 90; }, lon: function (v) { return fin(v) && Math.abs(v) <= 180; },
                        elevacao: function (v) { return fin(v) && Math.abs(v) <= 1e4; }, local: function (v) { return txt(v, 200); } },

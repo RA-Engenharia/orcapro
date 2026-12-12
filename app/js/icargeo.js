@@ -103,6 +103,74 @@
     return { nascer: evento(1), por: evento(-1), meioDia: noon };
   }
 
+
+  /* ---------- PLUS CODE (Open Location Code, algoritmo aberto do Google — github.com/google/open-location-code, Apache 2.0) ----------
+     Completo ("58HHXJXP+38W") ou curto ("XJXP+38W", que só vale com uma referência perto: a localidade, buscada pelo mapa). Aritmética
+     inteira, como as implementações de referência (nada de acumular erro de ponto flutuante dígito a dígito). */
+  var OLC_A = "23456789CFGHJMPQRVWX", OLC_PAR = 8000, OLC_FLAT = 8000 * 3125, OLC_FLNG = 8000 * 1024;
+  function olcValido(c) {
+    var s = String(c || "").toUpperCase(), i = s.indexOf("+");
+    if (!s || i < 0 || i !== s.lastIndexOf("+") || i > 8 || i % 2 === 1) return false;
+    if (s.length - i - 1 === 1) return false;
+    var pad = s.indexOf("0");
+    if (pad >= 0) { if (i < 8 || pad === 0 || pad % 2 === 1 || s.length > i + 1) return false; if (!/^[^0]*0+\+$/.test(s)) return false; }
+    for (var k = 0; k < s.length; k++) { var ch = s.charAt(k); if (ch !== "+" && ch !== "0" && OLC_A.indexOf(ch) < 0) return false; }
+    return true;
+  }
+  function olcCompleto(c) { var s = String(c || "").toUpperCase(); if (!olcValido(s) || s.indexOf("+") !== 8) return false; return OLC_A.indexOf(s.charAt(0)) <= 8 && (OLC_A.indexOf(s.charAt(1)) <= 17); }
+  function olcCurto(c) { var s = String(c || "").toUpperCase(), i = s.indexOf("+"); return olcValido(s) && i >= 0 && i < 8; }
+  function olcEncode(lat, lon, tam) {
+    tam = tam || 10; if (tam < 2 || (tam < 10 && tam % 2 === 1)) tam = 10; if (tam > 15) tam = 15;
+    lat = Math.min(90, Math.max(-90, +lat)); lon = +lon; while (lon < -180) lon += 360; while (lon >= 180) lon -= 360;
+    if (lat === 90) lat -= Math.pow(20, 2 - Math.min(tam, 10) / 2);
+    var la = Math.floor(Math.round((lat + 90) * OLC_FLAT * 1e6) / 1e6), lo = Math.floor(Math.round((lon + 180) * OLC_FLNG * 1e6) / 1e6), grade = "", pares = "", i;
+    if (tam > 10) { for (i = 0; i < 5; i++) { grade = OLC_A.charAt((la % 5) * 4 + (lo % 4)) + grade; la = Math.floor(la / 5); lo = Math.floor(lo / 4); } }
+    else { la = Math.floor(la / 3125); lo = Math.floor(lo / 1024); }
+    for (i = 0; i < 5; i++) { pares = OLC_A.charAt(la % 20) + OLC_A.charAt(lo % 20) + pares; la = Math.floor(la / 20); lo = Math.floor(lo / 20); }
+    /* acima: cada passo põe (lat, lon) NA FRENTE do que já existe, o que inverte a ordem dentro do par — corrige aqui */
+    var fix = ""; for (i = 0; i < 10; i += 2) fix += pares.charAt(i) + pares.charAt(i + 1);
+    var code = fix + grade;
+    code = code.slice(0, 8) + "+" + code.slice(8);
+    return tam >= 8 ? code.slice(0, tam + 1) : code.slice(0, tam) + new Array(8 - tam + 1).join("0") + "+";
+  }
+  function olcDecodifica(c) {
+    var s = String(c || "").toUpperCase().replace("+", "").replace(/0+$/, "");
+    if (!olcCompleto(String(c).toUpperCase())) return null;
+    var nl = -90 * OLC_PAR, ng = -180 * OLC_PAR, gl = 0, gg = 0, n = Math.min(s.length, 10), pv = 160000, i;
+    for (i = 0; i < n; i += 2) { nl += OLC_A.indexOf(s.charAt(i)) * pv; ng += OLC_A.indexOf(s.charAt(i + 1)) * pv; if (i < n - 2) pv /= 20; }
+    var pl = pv / OLC_PAR, pg = pv / OLC_PAR;
+    if (s.length > 10) {
+      var rv = 625, cv = 256, m = Math.min(s.length, 15);
+      for (i = 10; i < m; i++) { var d = OLC_A.indexOf(s.charAt(i)); gl += Math.floor(d / 4) * rv; gg += (d % 4) * cv; if (i < m - 1) { rv /= 5; cv /= 4; } }
+      pl = rv / OLC_FLAT; pg = cv / OLC_FLNG;
+    }
+    var la = nl / OLC_PAR + gl / OLC_FLAT, lo = ng / OLC_PAR + gg / OLC_FLNG;
+    return { sul: la, oeste: lo, norte: la + pl, leste: lo + pg, lat: la + pl / 2, lon: lo + pg / 2, tamanho: s.length };
+  }
+  /* o código curto → o completo mais perto da referência (recoverNearest do algoritmo aberto) */
+  function olcRecuperar(curto, refLat, refLon) {
+    var s = String(curto || "").toUpperCase();
+    if (!olcCurto(s)) return null;
+    var pad = 8 - s.indexOf("+"), res = Math.pow(20, 2 - pad / 2), meio = res / 2;
+    refLat = Math.min(90, Math.max(-90, +refLat)); refLon = +refLon;
+    var area = olcDecodifica(olcEncode(refLat, refLon).slice(0, pad) + s);
+    if (!area) return null;
+    var la = area.lat, lo = area.lon;
+    if (refLat + meio < la && la - res >= -90) la -= res; else if (refLat - meio > la && la + res <= 90) la += res;
+    if (refLon + meio < lo) lo -= res; else if (refLon - meio > lo) lo += res;
+    var cod = olcEncode(la, lo, area.tamanho), dec = olcDecodifica(cod);
+    return { lat: dec.lat, lon: dec.lon, codigo: cod };
+  }
+  /* texto digitado → { tipo:"completo", lat, lon, codigo } | { tipo:"curto", codigo, localidade } | null. "XJXP+38W Miraporanga, Uberlândia" = curto + localidade */
+  function lerPlusCode(txt) {
+    var s = String(txt || "").trim(), m = /(^|\s)([23456789CFGHJMPQRVWXcfghjmpqrvwx0]{2,8}\+[23456789CFGHJMPQRVWXcfghjmpqrvwx]{0,7})(?=$|[\s,;])/.exec(s);
+    if (!m) return null;
+    var cod = m[2].toUpperCase(); if (!olcValido(cod)) return null;
+    var resto = (s.slice(0, m.index) + " " + s.slice(m.index + m[0].length)).replace(/^[\s,;]+|[\s,;]+$/g, "").replace(/\s+/g, " ");
+    if (olcCompleto(cod)) { var d = olcDecodifica(cod); return d ? { tipo: "completo", lat: d.lat, lon: d.lon, codigo: cod } : null; }
+    return olcCurto(cod) ? { tipo: "curto", codigo: cod, localidade: resto } : null;
+  }
+
   /* ---------- coordenada colada ---------- */
   function lerCoordenada(txt) {
     var s = String(txt || "").trim(), m;
@@ -177,7 +245,7 @@
 
   var IcarGeo = { deslocar: deslocar, enu: enu, raios: raios, utm: utm, deUtm: deUtm, fusoDe: fusoDe, fusoDoEpsg: fusoDoEpsg, tileDe: tileDe, resolucao: resolucao,
     sol: sol, nascerPor: nascerPor, lerCoordenada: lerCoordenada, anguloIfc: anguloIfc, norteDeTrueNorth: norteDeTrueNorth, paraMotor: paraMotor, deMotor: deMotor,
-    geoDoMapConversion: geoDoMapConversion, ecef: ecef, matrizEcefMotor: matrizEcefMotor, aplicarMatriz: aplicarMatriz };
+    geoDoMapConversion: geoDoMapConversion, olcValido: olcValido, olcEncode: olcEncode, olcDecodifica: olcDecodifica, olcRecuperar: olcRecuperar, lerPlusCode: lerPlusCode, ecef: ecef, matrizEcefMotor: matrizEcefMotor, aplicarMatriz: aplicarMatriz };
   global.IcarGeo = IcarGeo;
   if (typeof module !== "undefined" && module.exports) module.exports = IcarGeo;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

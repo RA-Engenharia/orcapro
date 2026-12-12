@@ -353,6 +353,7 @@ export class Entorno {
     this.uT = uniform(0); this.uCam = uniform(new THREE.Vector3()); this.uVento = uniform(new THREE.Vector2(0.8, 0.6));
     this.recursos = []; this.camadas = []; this.baldes = []; this.arvores = []; this._lodT = -1e9; this._lodPos = null;
     this.ligado = true; this.info = null; this.uLig = uniform(1); this.chaoIdx = [];
+    this.dLOD0 = DIST_LOD0; this.dLOD1 = DIST_LOD1;   /* [INF-R2] a paisagem aumenta o alcance (a árvore pequena vai longe) */
   }
   _guardar(r) { this.recursos.push(r); return r; }
   _marcar(m) { m.userData.entorno = true; m.frustumCulled = false; m.layers.set(1); return m; }   /* camada 1: o piso planar não a reflete (js/bimreflexo.js) */
@@ -607,8 +608,8 @@ export class Entorno {
       this.arvores.forEach((a) => {
         if (a.sp !== b.sp || !!a.sombra !== b.sombra) return;
         const d = Math.hypot(a.x - cp.x, a.z - cp.z, (a.y + a.h / 2) - cp.y);
-        const lod = d < DIST_LOD0 || !temLongo ? 0 : 1;
-        if (lod !== b.lod || d > DIST_LOD1) return;
+        const lod = d < this.dLOD0 || !temLongo ? 0 : 1;
+        if (lod !== b.lod || d > this.dLOD1) return;
         const sc = a.h / b.H * a.esc; P.set(a.x, a.y - 0.05, a.z); Q.setFromAxisAngle(Y, a.yaw); S.set(sc, sc, sc); M.compose(P, Q, S);
         M.toArray(am, k * 16); M.toArray(af, k * 16);
         ab1[k * 4] = ab2[k * 4] = a.x; ab1[k * 4 + 1] = ab2[k * 4 + 1] = a.y; ab1[k * 4 + 2] = ab2[k * 4 + 2] = a.z; ab1[k * 4 + 3] = ab2[k * 4 + 3] = a.h * a.esc;

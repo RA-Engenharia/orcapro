@@ -108,6 +108,7 @@
   function salvar(j) {
     if (!j || !j.tipo || j.estado === "min" || j.estado === "fora") return;
     var r = j.estado === "max" && j.normal ? j.normal : retAtual(j);
+    if (!(r && r.w > 0)) return;   /* oculta mede 0: não grava um tamanho que a encolheria a 220 px na próxima abertura */
     gravarEstado(j.tipo, { x: r.x, y: r.y, w: r.w, h: r.h, estado: j.estado });
   }
 
@@ -394,7 +395,9 @@
       if (t !== "mostrar" && !/mostrar no 3d|ver no 3d|localizar|selecionar no 3d|enquadrar/i.test(t)) return;
       setTimeout(function () { var j = reg(bg); if (j && j.estado === "normal" && bg.id === "modal-bg") modalMinimizar(j); }, 0);
     }, false);
-    global.addEventListener && global.addEventListener("resize", function () { limpar(); lista.forEach(function (j) { if (!j.modal && j.estado === "normal") aplicarRet(j, retAtual(j)); }); });
+    global.addEventListener && /* ⚠ 12/12/2026: janela OCULTA (display:none) mede 0 de largura — reaplicar o retângulo dela a encolhia a 220 px encostada à esquerda, e ao
+       reabrir a planta da drenagem saía espremida (e2e-infui07 a 1280 px). Só reaplica a quem está na tela; a oculta é posta dentro dela ao reaparecer. */
+    global.addEventListener("resize", function () { limpar(); lista.forEach(function (j) { if (!j.modal && j.estado === "normal") { var ra = retAtual(j); if (ra.w > 0) aplicarRet(j, ra); } }); });
     global.addEventListener && global.addEventListener("beforeunload", function () { lista.forEach(function (j) { if (!j.modal) salvar(j); fecharExt(j); }); });
   }
   /* ADOTAR um elemento flutuante que o módulo já cria e reaproveita (ex.: o cartão #hid-tracar do Traçar automaticamente,

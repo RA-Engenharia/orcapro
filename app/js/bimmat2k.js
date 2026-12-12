@@ -99,6 +99,8 @@ const SLUGS = {
   cimento_queimado: ['concreto', 0, { aniso: 1 }],
   piso_tijolo_macico: ['externo', 0.009], piso_permeavel: ['externo', 0.010], cascalho: ['externo', 0.025],
   grama: ['externo'], terra: ['externo', 0, { mist: 0 }], areia: ['externo', 0, { mist: 1 }], asfalto: ['externo', 0, { mist: 1 }],
+  /* [INF pavimentação] o CBUQ da via (img/texturas2k/asfalto_cbuq): agregado miúdo sem desenho — mesmo perfil do asfalto, sem paralaxe */
+  asfalto_cbuq: ['externo', 0, { mist: 1 }],
   metal_preto_fosco: ['metal'], aluminio_escovado: ['metal', 0, { aniEsp: 0.6 }],
   /* [frente T] a leva de 21/10/2026 (tools/gerar-texturas-t.py) */
   tecido_estofado: ['tecido'], couro_claro: ['tecido'], aco_pintado_liso: ['metal'], aco_galvanizado: ['metal', 0, { aniEsp: 0.3 }], inox_escovado: ['metal', 0, { aniEsp: 0.6 }],

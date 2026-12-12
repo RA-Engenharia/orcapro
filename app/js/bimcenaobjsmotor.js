@@ -228,7 +228,8 @@ export class ObjetosCena {
       const e = new M.Entorno({ qualidade: String(v.qual && v.qual.nome || 'alta').toLowerCase(), aniso: v.aniso, auto: false });
       e._camera = v.camera; v.scene.add(e.grupo); v.entorno = e; e.ligar(true);
     }
-    const r = await v.entorno.definirManual(lista);
+    this._arvoresUlt = lista;   /* [INF-R2] a infra junta as plantadas por área a estas */
+    const r = await v.entorno.definirManual(lista.concat(v.infra && v.infra.ativo ? v.infra.arvores() : []));
     v.mexeu();
     if (v.sol) v.sol.shadow.needsUpdate = true;
     return r;

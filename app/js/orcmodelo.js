@@ -784,6 +784,42 @@
        divisa e componente entram só quando têm serviço (limpeza de terreno,
        grama, muro de divisa…), pelas medidas do registro. */
     var T11 = estado && estado.terreno;
+    /* TERRAPLENAGEM etapa 2 (js/infterraplenagem.js, js/infterrabruckner.js): o que o talude e o transporte acrescentam. Cada linha sai PENDENTE com a
+       quantidade (e a chave estável do transporte): a composição quem escolhe é o orçamentista, em Propriedades da plataforma › Orçamento — nunca se
+       escolhe código aqui. Linha que o usuário já cobriu com um serviço (medida igual) não repete. */
+    function fmtBR(v, c) { return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
+    function linhasTerraExtra(pl) {
+      var out = [], cobre = function (m) { return arr(pl.servicos).some(function (s) { return s && s.medida === m; }); };
+      function add(medida, desc, un, q, avisos, chave) {
+        if (!(q > 0) || cobre(medida)) return;
+        var l = { codigo: "", descricao: desc, unidade: "", unidadeQto: un, quantidade: r4(q), status: "pendente", avisos: avisos, horas: [], servico: medida, medida: medida };
+        if (chave) l.chave = chave;
+        out.push(l);
+      }
+      var esc = "escolha a composição em Propriedades da plataforma › Orçamento (candidatos da base SINAPI carregada) — sem composição, pendente";
+      if (pl.areaTalude != null) {
+        add("areaTalude", "Terraplenagem: proteção do talude (área)", "m2", num(pl.areaTalude, 0), ["área de talude medida pela malha (m²); " + esc]);
+        add("areaLimpeza", "Terraplenagem: limpeza do terreno (área dentro do pé do talude)", "m2", num(pl.areaLimpeza, 0), [esc]);
+        if (pl.vegetal && num(pl.vegetal.volume, 0) > 0) add("vegetal", "Terraplenagem: camada vegetal removida (" + fmtBR(num(pl.vegetal.espessura, 0), 2) + " m de espessura)", "m3", num(pl.vegetal.volume, 0), ["a base SINAPI não tem composição de camada vegetal em m³ (a de limpeza é em m²): sem candidato, pendente"]);
+      }
+      var tr = pl.transporte;
+      if (tr && tr.quantidade > 0 && tr.chave) {
+        var med = tr.unidade === "m3" ? "transporteVol" : "transporteMomento", dm = fmtBR(tr.dmt_m, 2);
+        var av = ["DMT " + dm + " m pelos centros de massa (método declarado no memorial); faixa: " + tr.faixaRotulo + (tr.unidade === "m3" ? "" : "; quantidade = m³ × km (" + fmtBR(tr.volume, 3) + " m³ × " + fmtBR(tr.dmt_m / 1000, 4) + " km)"),
+                  "chave estável: escav_carga_transp, dmt_m = " + dm + ", faixa = " + tr.faixa, esc,
+                  "cuidado com a duplicidade: se a composição de escavação do corte já inclui carga e transporte até essa DMT, esta linha não se soma a ela"];
+        add(med, "Terraplenagem: transporte do corte aos aterros (DMT " + dm + " m)", tr.unidade, tr.quantidade, av, tr.chave);
+      }
+      if (tr && tr.botaFora > 1e-6) {
+        var dB = tr.botaForaDmt_m;
+        add("botaFora", "Terraplenagem: bota-fora (sobra de corte)", "m3", tr.botaFora, [dB == null ? "DMT até o bota-fora NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + fmtBR(dB, 0) + " m — escolha a composição de transporte dessa faixa", esc]);
+      }
+      if (tr && tr.emprestimo > 1e-6) {
+        var dE = tr.emprestimoDmt_m;
+        add("emprestimo", "Terraplenagem: empréstimo (aterro a complementar de jazida)", "m3", tr.emprestimo, [dE == null ? "DMT até a jazida NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + fmtBR(dE, 0) + " m — escolha a composição de transporte dessa faixa", esc]);
+      }
+      return out;
+    }
     if (T11) {
       arr(T11.plataformas).forEach(function (pl) {
         if (!pl || pl.id == null) return;
@@ -797,6 +833,7 @@
             if (pl.ok !== false && !(q > 0)) return;
             ls.push({ codigo: "", descricao: k[1], unidade: "", unidadeQto: "m3", quantidade: r4(q), status: "pendente", avisos: [mot], horas: [], servico: k[0], medida: k[0] });
           });
+          if (pl.ok !== false) linhasTerraExtra(pl).forEach(function (l) { ls.push(l); });
           if (ls.length) somar(pl.id, rotP, { linhas: ls, resumo: null, peso: false });
           return;
         }
@@ -808,6 +845,7 @@
           rP.linhas.push({ codigo: "", descricao: k[1], unidade: "", unidadeQto: "m3", quantidade: r4(q), status: "pendente", horas: [], servico: k[0], medida: k[0],
                            avisos: ["escolha a composição de " + k[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente"] });
         });
+        linhasTerraExtra(pl).forEach(function (l) { rP.linhas.push(l); });
         somar(pl.id, rotP, rP);
       });
       [].concat(arr(T11.topos), arr(T11.subregioes), arr(T11.divisas), arr(T11.componentes)).forEach(function (e) {
@@ -816,6 +854,48 @@
         somar(e.id, (txt(e.nome) || e.tipo) + " " + e.id, rE);
       });
     }
+    /* INF-4 VIAS (js/infviaops.js): o corredor, a interseção (esquina somada) e as famílias da via entram como linhas PENDENTES com a quantidade e a chave
+       estável (InfViaOrc); os candidatos vêm da base SINAPI carregada (só filtram) — a composição quem escolhe é o orçamentista, nunca se escolhe código aqui.
+       O estado do replay leva `infVias.ops` (não enumerável); sem ops de via, nada muda. */
+    var IVO = dep("InfViaOps", "./infviaops.js"), ivEst = (estado && estado.infVias) ? estado : (estTodo && estTodo.infVias ? estTodo : null);
+    if (IVO && ivEst) {
+      var lvia = [];
+      try {
+        var ANV = (typeof window !== "undefined" && window.Analitico) || null, baseV = ANV && ANV.carregado && ANV._porCodigo ? Object.keys(ANV._porCodigo).map(function (k) { return ANV._porCodigo[k]; }) : null;
+        lvia = IVO.linhasOrcDe({ infVias: ivEst.infVias, terreno: estado.terreno || (estTodo && estTodo.terreno) }, baseV);
+      } catch (eV) { lvia = []; }
+      if (lvia.length) somar("infvias", "vias (corredores, interseções e famílias)", { linhas: lvia.map(function (l) { l.horas = []; return l; }), resumo: null, peso: false });
+    }
+    /* CERCAS (js/infcerca.js): uma linha PENDENTE por cerca (comprimento em planta) com os candidatos SINAPI de cerca de madeira; nunca se escolhe código aqui. */
+    var ICE = dep("InfCerca", "./infcerca.js"), cercasE = (estado && estado.cercas) ? estado.cercas : (estTodo && estTodo.cercas ? estTodo.cercas : null);
+    if (ICE && ICE.linhasOrc && cercasE && cercasE.length) {
+      var lce = [];
+      try {
+        var ANC = (typeof window !== "undefined" && window.Analitico) || null, baseC = ANC && ANC.carregado && ANC._porCodigo ? Object.keys(ANC._porCodigo).map(function (k) { return ANC._porCodigo[k]; }) : null;
+        lce = ICE.linhasOrc(cercasE, baseC);
+      } catch (eC) { lce = []; }
+      if (lce.length) somar("infcercas", "cercas", { linhas: lce.map(function (l) { l.horas = []; return l; }), resumo: null, peso: false });
+    }
+    /* BUEIROS (js/infbueiro.js, INF-13): linhas PENDENTES (tubo, concreto e fôrma das bocas, berço, escavação, reaterro) com os candidatos SINAPI da base carregada; nunca se escolhe código aqui. */
+    var IBU = dep("InfBueiro", "./infbueiro.js"), bueirosE = (estado && estado.bueiros) ? estado.bueiros : (estTodo && estTodo.bueiros ? estTodo.bueiros : null);
+    if (IBU && IBU.linhasOrc && bueirosE && bueirosE.length) {
+      var lbu = [];
+      try {
+        var ANB = (typeof window !== "undefined" && window.Analitico) || null, baseB = ANB && ANB.carregado && ANB._porCodigo ? Object.keys(ANB._porCodigo).map(function (k) { return ANB._porCodigo[k]; }) : null;
+        lbu = IBU.linhasOrc(bueirosE, baseB);
+      } catch (eB) { lbu = []; }
+      if (lbu.length) somar("infbueiros", "bueiros", { linhas: lbu.map(function (l) { l.horas = []; return l; }), resumo: null, peso: false });
+    }
+    /* ILUMINAÇÃO VIÁRIA e SINALIZAÇÃO (js/infilum.js, js/infsinal.js; INF-11 e INF-12): linhas PENDENTES com os candidatos SINAPI da base carregada; nunca se escolhe código aqui. As ops ficam em estado.infIlum.ops / estado.infSinal.ops (não enumeráveis). */
+    [["InfIlum", "./infilum.js", "infIlum", "infilum"], ["InfSinal", "./infsinal.js", "infSinal", "infsinal"]].forEach(function (par) {
+      var MOD = dep(par[0], par[1]), est0 = (estado && estado[par[2]]) ? estado : (estTodo && estTodo[par[2]] ? estTodo : null), lin = [];
+      if (!MOD || !MOD.linhasOrcDe || !est0) return;
+      try {
+        var ANX = (typeof window !== "undefined" && window.Analitico) || null, baseX = ANX && ANX.carregado && ANX._porCodigo ? Object.keys(ANX._porCodigo).map(function (k) { return ANX._porCodigo[k]; }) : null;
+        lin = MOD.linhasOrcDe(est0, baseX);
+      } catch (eX) { lin = []; }
+      if (lin.length) somar(par[3], par[3] === "infilum" ? "iluminação viária" : "sinalização viária", { linhas: lin.map(function (l) { l.horas = []; return l; }), resumo: null, peso: false });
+    });
     /* P3 — TELHADO, BORDAS e FUNDAÇÃO (js/bimtelhado.js, js/bimfundacao.js):
        peças como as outras, a quantidade sai do REGISTRO. Peça que não fechou
        (ok:false) com serviço = PENDENTE com o motivo, nunca zero calado; sem

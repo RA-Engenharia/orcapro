@@ -76,7 +76,7 @@
                   /* P11 (Massa e terreno): sem o nome aqui a barra de status e Propriedades mostravam o
                      id interno ("p11-topo — o tipo e os parâmetros…") — auditoria de 12/10/2026 */
                   "p11-topo": "Topossólido", "p11-subregiao": "Sub-região", "p11-rotular": "Rotular curvas",
-                  "p11-plataforma": "Plataforma", "p11-divisa": "Linha de divisa", "p11-comp": "Componente de terreno" };   /* P9: rampa, treliça */
+                  "p11-plataforma": "Plataforma", "p11-divisa": "Linha de divisa", "p11-comp": "Componente de terreno", "p11-eixo": "Eixo por PIs", "p11-cerca": "Cerca" };   /* P9: rampa, treliça */
 
   var BimArqUI = {
     ativo: previa,
@@ -345,6 +345,21 @@
       if (global.BimRodapeUI) global.BimRodapeUI.registrar(reg, self);   /* RODAPÉ 3D: botão Rodapé (js/bimrodapeui.js) */
       if (global.BimContornoUI) global.BimContornoUI.registrar(reg, self);   /* CONTORNO LIVRE: Editar contorno (js/bimcontornoui.js) */
       if (global.BimTerrenoUI) global.BimTerrenoUI.registrar(reg, self);   /* P11: aba Massa e terreno (js/bimterrenoui.js) */
+      if (global.InfSuperficieUI) global.InfSuperficieUI.registrar(reg, self);   /* INF-1: painel Superfícies na aba Massa e terreno (js/infsuperficieui.js) */
+      if (global.InfMapaUI) global.InfMapaUI.registrar(reg, self);   /* TERRENO PELO MAPA: painel na aba Massa e terreno (js/infmapaui.js) */
+      if (global.InfAguaUI) global.InfAguaUI.registrar(reg, self);   /* INF-H1: Simular chuva (js/infaguaui.js) */
+      if (global.InfQuimUI) global.InfQuimUI.registrar(reg, self);   /* INF-H3: Química e sedimento (js/infquimui.js) */
+      if (global.InfRedeUI) global.InfRedeUI.registrar(reg, self);   /* INF-8: Rede de agua (js/infredeui.js) */
+      if (global.InfEsgotoUI) global.InfEsgotoUI.registrar(reg, self);   /* INF-7: Esgoto (js/infesgotoui.js) */
+      if (global.InfDrenUI) global.InfDrenUI.registrar(reg, self);   /* INF-6: Drenagem (js/infdrenui.js) */
+      if (global.InfPavUI) global.InfPavUI.registrar(reg, self);   /* INF-9: Pavimentação (js/infpavui.js) */
+      if (global.InfBueiroUI) global.InfBueiroUI.registrar(reg, self);   /* INF-13: Bueiro sob a via (js/infbueiroui.js) */
+      if (global.InfPonteUI) global.InfPonteUI.registrar(reg, self);   /* INF-14: Pontes e pontilhões (js/infponteui.js) */
+      if (global.InfIlumUI) global.InfIlumUI.registrar(reg, self);   /* INF-11: Iluminação viária (js/infilumui.js) */
+      if (global.InfSinalUI) global.InfSinalUI.registrar(reg, self);   /* INF-12: Sinalização viária (js/infsinalui.js) */
+      if (global.InfContUI) global.InfContUI.registrar(reg, self);   /* INF-10: Contenções e taludes (js/infcontui.js) */
+      if (global.InfTanqueUI) global.InfTanqueUI.registrar(reg, self);   /* INF-TANQUE: Tanque escavado / lago (js/inftanqueui.js) */
+      if (global.InfLoteUI) global.InfLoteUI.registrar(reg, self);   /* INF-5: Loteamento (js/inflotesui.js) */
       if (global.BimEstrutUI) global.BimEstrutUI.registrar(reg, self);   /* P9 — GANCHO: Rampa, Escada em U, Treliça (js/bimestrutui.js) */
       if (global.BimP3UI) global.BimP3UI.registrar(reg, self);   /* P3: telhado, bordas, unir telhado e fundação (js/bimp3ui.js) */
       if (global.EsqAutoUI) global.EsqAutoUI.registrar(reg, self);   /* PORTAS E JANELAS AUTOMÁTICAS + auditor de esquadrias (js/esqautoui.js) */

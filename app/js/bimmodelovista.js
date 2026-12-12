@@ -1098,6 +1098,8 @@
       if (rc.ativo) ["x0", "y0", "x1", "y1"].forEach(function (k) { rec.push({ id: "p6:rec:" + k, rotulo: "Recorte " + k.toUpperCase(), unidade: "m", tipo: "numero", passo: 0.1, valor: r4(rc[k]) }); });
       rec.push({ id: "p6:rec:desenhar", rotulo: "Região", tipo: "botao", rotuloBotao: "Desenhar região de recorte", fn: function () { self.armarPick(id, "recorte"); } });
       if (d.p6 !== "chamada") secs.push({ nome: "Região de recorte", params: rec });
+      /* Fundo da planta: satélite Esri georreferenciado + transparência (js/infmapaplantaui.js) */
+      if (global.InfMapaPlantaUI) { var pmp = global.InfMapaPlantaUI.paramsProps(id); if (pmp.length) secs.push({ nome: "Fundo (mapa)", params: pmp }); }
       /* FASE POR VISTA (C6): a fase e o filtro de fase moram na VISTA (o aparelho é só o padrão da vista nova) */
       var BFp = global.BimFases, P10p = global.BimP10UI, stp = null;
       try { stp = global.BIM && global.BIM.editarEstado ? global.BIM.editarEstado().estado : null; } catch (eSt) { stp = null; }
@@ -1182,6 +1184,7 @@
     },
     _mudar0: function (id, pid, valor) {
       var P = P2(), d = P ? P.def(id) : null; if (!d) return false;
+      if (/^p6:mapa/.test(pid) && global.InfMapaPlantaUI) return global.InfMapaPlantaUI.mudarProp(id, pid, valor);
       var est = this.estado(), v = this.vistaObj(id, d); if (!v) return false;
       var ef = this.efetivo(v, est), T = ef.travados || {};
       function bloqueado(c) { if (!T[c]) return false; toast("Este parâmetro é controlado pelo modelo de vista “" + T[c] + "”. Tire o modelo (Modelo de vista: <Nenhum>) para mudar só nesta vista.", "aviso"); return true; }

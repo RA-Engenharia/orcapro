@@ -1,0 +1,36 @@
+ÁRVORES DO ENTORNO 3D (NativBIM Infra, INF-R2 rodada 3) — licença de CADA material usado — 2026-12-06
+
+Regra da RA: só entra material de licença conhecida que permita uso comercial. Nada de "não comercial" nem "sem licença".
+Neste diretório não há arquivo de imagem nem de modelo: a malha e a folha das árvores são geradas em código na página; a casca é a textura CC0 que já está no repositório.
+
+1. MALHA DAS ÁRVORES (tronco, galhos e cartões de folha) — js/infarvoresmodelo.js
+   gerador  : EZ-Tree 1.1.0 (@dgreenheck/ez-tree), Daniel Greenheck · https://github.com/dgreenheck/ez-tree
+   licença  : MIT (texto em bim/vendor/jsm/ez-tree/LICENSE-ez-tree) — uso comercial permitido, exige manter o aviso de copyright (mantido).
+   o que entra: SÓ a geometria (código em bim/vendor/jsm/ez-tree/, origem e alterações em ORIGEM.txt de lá). As 6 espécies são parâmetros próprios da RA (pequi, ipê-amarelo, jatobá, mata de galeria, eucalipto,
+                árvore baixa de cerrado) sobre presets do pacote; a árvore que sai é gerada, não copiada de nenhum modelo de terceiro.
+   o que NÃO entra: as texturas de casca e de folha do pacote (a de folha não declara origem).
+
+2. CASCA — img/texturas/entorno/casca/ (cor.jpg, normal.jpg, rugosidade.jpg)
+   fonte    : Poly Haven · bark_brown_02 · https://polyhaven.com/a/bark_brown_02
+   licença  : CC0 (domínio público) — uso comercial livre, sem atribuição obrigatória.
+   sha256   : ca661383807f29a18ac4f418ccc427bddfcad254a8b024219038142be6559b29  cor.jpg
+              c5ab61a4a7c330ff560e25c5e3d23b1ccc22097181c632d33821e7d942c3490b  normal.jpg
+              66e33f57c289a60bfb08632b56442a9010893a2cfbb5b9606928db715254f319  rugosidade.jpg
+   (a mesma textura que o render ao vivo usa; ver img/texturas/entorno/ORIGEM.txt)
+
+3. FOLHA, NORMAL MAP DA FOLHA E FLOR DO IPÊ — js/infarvorestex.js
+   origem   : DESENHADAS EM CÓDIGO (canvas 2D) pela RA. Sem arquivo, sem textura de terceiro, sem licença externa.
+              O mapa de normais sai de um mapa de altura desenhado junto (nervura funda, borda alta).
+
+3b. AS 2 VARIANTES DE FOLHA POR ESPÉCIE (rodada 4) — js/infarvorestex.js: também desenhadas em código (outra semente), sem arquivo.
+
+3c. ONDULAÇÃO DA ÁGUA (rodada 4) — js/infaguaentorno.js: o mapa de inclinação 128 x 128 é gerado em código (soma de ondas senoidais de período inteiro). Sem arquivo, sem licença externa.
+
+4. IMPOSTORES (a árvore de longe) — js/infvegetacaocena.js
+   origem   : assados na própria página, a partir da malha e da folha acima (8 azimutes × 3 elevações por espécie). Nenhum arquivo.
+
+5. A COR E A FORMA DAS ESPÉCIES
+   referência botânica: porte e copa descritos em fontes abertas sobre o cerrado (sem copiar imagem nem texto); os valores de altura estão em js/infvegetacao.js (ESPECIES) e são decisão de projeto, não medição.
+
+Nenhum modelo/textura do Quaternius, ambientCG ou Poly Haven (além da casca CC0 acima) foi usado; avaliados e descartados porque o acervo da RA não traz árvore pronta de espécie brasileira
+e o gerador MIT dá controle sobre a espécie sem arquivo de terceiro.

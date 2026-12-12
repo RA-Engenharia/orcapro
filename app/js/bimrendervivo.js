@@ -50,6 +50,7 @@ import { adicionarVersos } from './bimverso.js';   /* [frente E2] o verso só da
 import { CircuitosNos, Circuitos } from './bimluzcircuitos.js';   /* [frente I] interruptores vivos: luz assada por comando */
 import { ObjetosCena } from './bimcenaobjsmotor.js';   /* [Cena: objetos] móveis, luminárias e vegetação arrastados para a cena */
 import { EfeitosCena } from './bimcenaefeitos.js';   /* [Cena: efeitos] raios de sol, vento, água em movimento */
+import { InfraCena } from './infcenamotor.js';   /* [INF-R2: paisagem] terreno com foto/material por classe, curvas de nível, água e vegetação por área */
 import * as TSLTUDO from '../bim/vendor/jsm/pathtracer/three/three.tsl.js';   /* [frente G] o TSL inteiro para o grafo do bimmat2k.js */
 import { ssgi } from '../bim/vendor/jsm/pathtracer/three/addons/tsl/display/SSGINode.js';
 import { ssr } from '../bim/vendor/jsm/pathtracer/three/addons/tsl/display/SSRNode.js';
@@ -298,6 +299,7 @@ export class RenderVivo {
     this.circ = new CircuitosNos();   /* [frente I] */
     this.objetos = new ObjetosCena(this);   /* [Cena: objetos] */
     this.efeitos = new EfeitosCena(this);   /* [Cena: efeitos] */
+    this.infra = new InfraCena(this);   /* [INF-R2: paisagem] */
     this.lm = new LuzAssadaNos(this.luz.uK, this.circ); this.assada = null; this.assadaInfo = null; this.uvInfo = null;
     /* com o atlas ativo, a luz de tela (SSGI) entra só como detalhe: o rebote e o canto já estão no atlas */
     this.ajusteLM = { ao: 0.3, gi: 0 };
@@ -496,6 +498,8 @@ export class RenderVivo {
       sc.add(ms);
     });
     this.caixa = caixa; this.caixaCasa = casa.isEmpty() ? caixa : casa;
+    /* [INF-R2: paisagem] obra de infraestrutura: o terreno da superfície (foto/material por classe), a moldura, as curvas e a água entram ANTES do céu (a caixa do sol) */
+    this.infraInfo = null; if (this.infra && cena.infra) { try { this.infraInfo = await this.infra.montar({ nivel: Object.keys(QUALIDADES).find((k) => QUALIDADES[k] === this.qual) || 'alta' }); } catch (e) { this.infraInfo = { ok: false, motivo: String(e && e.message || e) }; try { console.warn('infra (terreno):', e); } catch (x) { /* sem console */ } } }
     /* [frente R] */ this.reflexo.montarPisos(sc);
     /* [frente E2] o VERSO só das peças ABERTAS (parede só com uma face, película, telhado de um lado só): o tempo real atravessava
        e via o jardim pela parede do estar e o vão escuro pela parede de fora nos fundos — js/bimverso.js */
@@ -538,6 +542,7 @@ export class RenderVivo {
     sc.traverse((o) => { const m = o.material; if (!m) return; ['map', 'normalMap', 'roughnessMap'].forEach((k) => { if (m[k] && (m[k].userData.erro || !m[k].image)) { if (m[k].userData.erro) falhas++; m[k] = null; m.needsUpdate = true; } }); });
     /* [frente F] o entorno (grama 3D + árvores com vento, js/bimentorno.js): fora da luz assada e das sondas (userData.entorno) */
     await this._entornoMontar(cena);
+    if (this.infra && this.infra.ativo) { try { await this.infra.plantar(this.infra.plantios); } catch (e) { try { console.warn('infra (vegetação):', e); } catch (x) { /* sem console */ } } }   /* [INF-R2] */
     this._montarPipeline();
     /* [frente R] */ this.reflexo.preparar(cena);
     this._luzObra();
@@ -603,7 +608,7 @@ export class RenderVivo {
 
   /* [frente F] O ENTORNO — grama 3D e árvores com vento (js/bimentorno.js, importado só aqui). Entra na cena como um grupo
      de malhas marcadas userData.entorno: a luz assada e as sondas recebem a cena SEM elas (são dinâmicas e leves). */
-  _cenaSemEntorno() { const sc = this.scene; return { traverse: (f) => sc.traverse((o) => { if (!(o.userData && (o.userData.entorno || o.userData.verso /* [frente E2] */))) f(o); }) }; }
+  _cenaSemEntorno() { const sc = this.scene; return { traverse: (f) => sc.traverse((o) => { if (!(o.userData && (o.userData.entorno || o.userData.infra /* [INF-R2] terreno/água não entram na luz assada */ || o.userData.verso /* [frente E2] */))) f(o); }) }; }
   async _entornoMontar(cena) {
     this.entornoInfo = null;
     if (this.o.entorno === false) return;
@@ -941,6 +946,7 @@ export class RenderVivo {
       if (this.evAuto && !descansa) { this.ev += (this.evAlvo - this.ev) * Math.min(1, dt * 1.6); if (this._quadros % 20 === 0) this._medir(); }
       this._preExpor(1 / (1.2 * Math.pow(2, this.evEfetivo())));
       this.efeitos.quadro(dt);   /* [Cena: efeitos] ANTES do entorno: o vento do quadro já vale */
+      if (this.infra) this.infra.quadro(dt);   /* [INF-R2] a água corre */
       if (this.entorno) this.entorno.atualizar(dt, this.camera);   /* [frente F] vento e a grade de grama seguem a câmera */
       /* câmera parada com a luz assada calculando: o tempo real desenha 1 quadro em 3 (a imagem não muda; a placa vai
          para o cálculo). ⚠ medido 20/10/2026: com o tempo real em Ultra a 60 qps o cálculo recebia ~15 % da placa */
@@ -1001,6 +1007,7 @@ export class RenderVivo {
     if (this.circuitos) { this.circuitos.descartar(); this.circuitos = null; }   /* [frente I] */
     if (this.efeitos) this.efeitos.limpar();   /* [Cena: efeitos] */
     if (this.objetos) this.objetos.aoLimpar();   /* [Cena: objetos] */
+    if (this.infra) this.infra.aoLimpar();   /* [INF-R2] */
     sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     this.espelhos.forEach((e) => { try { e.refl.dispose(); } catch (x) { /* sem dispose nesta versão */ } });
     /* [frente R] */ if (this.reflexo) this.reflexo.limpar();
@@ -1023,6 +1030,7 @@ export class RenderVivo {
     this.circ.descartar();   /* [frente I] */
     if (this.objetos) { this.objetos.descartar(); this.objetos = null; }   /* [Cena: objetos] */
     if (this.efeitos) { this.efeitos.descartar(); this.efeitos = null; }   /* [Cena: efeitos] */
+    if (this.infra) { this.infra.descartar(); this.infra = null; }   /* [INF-R2] */
     /* [frente R] */ if (this.reflexo) this.reflexo.descartar();
     try { if (this.pipeline) this.pipeline.dispose(); } catch (e) { /* já descartado */ }
     try { this.renderer.dispose(); } catch (e) { /* já descartado */ }

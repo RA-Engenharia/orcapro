@@ -675,6 +675,8 @@
       c.appendChild(bt("recorte-visivel", "olho", "Mostrar recorte", "Mostrar a região de recorte da vista", function (b) {
         var a = self._vista2d(); if (!a) return; var ef = M.efetivo(M.vistaObj(a, P2().def(a)), M.estado()); M.mudar(a, "p6:rec:visivel", !(ef.recorte && ef.recorte.visivel)); self.atualizar();
       }, true));
+      /* MAPA DE FUNDO (satélite) na planta: botão + transparência (js/infmapaplantaui.js) */
+      if (global.InfMapaPlantaUI) c.appendChild(global.InfMapaPlantaUI.botaoBarra(el, ico));
       /* temporário: um menu com ocultar/isolar (elemento e categoria), revelar ocultos e redefinir */
       var mais = el("span", "rv-vb-mais"); mais.setAttribute("data-rv-vb", "temp"); var mb = el("button", "rv-vb rv-vb-mais-bt"); mb.type = "button"; mb.setAttribute("data-rv-vb", "temp-menu");
       mb.title = "Ocultar/isolar temporário: esconde elementos ou categorias só para trabalhar; Redefinir traz tudo de volta"; mb.setAttribute("aria-haspopup", "menu"); mb.setAttribute("aria-expanded", "false");
@@ -744,6 +746,7 @@
           if (ba) { ba.setAttribute("aria-pressed", rc.ativo ? "true" : "false"); ba.disabled = semRec || !!T.recorte; }
           if (bv) { bv.setAttribute("aria-pressed", rc.visivel ? "true" : "false"); bv.disabled = semRec || !!T.recorte || !rc.ativo; }
         }
+        if (global.InfMapaPlantaUI) { try { global.InfMapaPlantaUI.pintarBarras(); } catch (eMp) {} }
         this._pintarTemp();
       } else this._marcarTemp(false);
       return true;

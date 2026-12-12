@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.529",
+versao: "1.2.530",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -18976,6 +18976,7 @@ return l;
 function salvar(j) {
 if (!j || !j.tipo || j.estado === "min" || j.estado === "fora") return;
 var r = j.estado === "max" && j.normal ? j.normal : retAtual(j);
+if (!(r && r.w > 0)) return;
 gravarEstado(j.tipo, { x: r.x, y: r.y, w: r.w, h: r.h, estado: j.estado });
 }
 function minimizar(j) {
@@ -19235,7 +19236,8 @@ var t = (b.getAttribute("data-pc-acao") === "mostrar") ? "mostrar" : String(b.te
 if (t !== "mostrar" && !/mostrar no 3d|ver no 3d|localizar|selecionar no 3d|enquadrar/i.test(t)) return;
 setTimeout(function () { var j = reg(bg); if (j && j.estado === "normal" && bg.id === "modal-bg") modalMinimizar(j); }, 0);
 }, false);
-global.addEventListener && global.addEventListener("resize", function () { limpar(); lista.forEach(function (j) { if (!j.modal && j.estado === "normal") aplicarRet(j, retAtual(j)); }); });
+global.addEventListener &&
+global.addEventListener("resize", function () { limpar(); lista.forEach(function (j) { if (!j.modal && j.estado === "normal") { var ra = retAtual(j); if (ra.w > 0) aplicarRet(j, ra); } }); });
 global.addEventListener && global.addEventListener("beforeunload", function () { lista.forEach(function (j) { if (!j.modal) salvar(j); fecharExt(j); }); });
 }
 function adotar(el, o) {

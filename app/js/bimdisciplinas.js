@@ -69,7 +69,11 @@
        ENXUTA_MARM abaixo (arquivo, mover, medir, cotar, vista): a fita inteira de comuns (4D, 6D, render, clash…)
        enterrava os seis botões que o marmorista usa. */
     { id: "marmoraria", nome: "Marmoraria", curto: "Marmoraria", cor: "#6E5F52", texto: "#FFFFFF", acento: "#6E5F52", acentoEscuro: "#B8A89A", icone: "familia",
-      descricao: "Parede, bancada de pedra com cuba e torneira, executivo, plano de chapa, tabela de preços, orçamento e proposta." }
+      descricao: "Parede, bancada de pedra com cuba e torneira, executivo, plano de chapa, tabela de preços, orçamento e proposta." },
+    /* INFRAESTRUTURA & URBANISMO (INF-0, 04/12/2026): a fita dela é, por ora, a aba do terreno (massa-terreno, comandos p11-*,
+       que seguem também no civil). Sem direito próprio no Modela ainda: só abre com licença "tudo". */
+    { id: "infra", nome: "Infraestrutura & Urbanismo", curto: "Infraestrutura", cor: "#3E7D3A", texto: "#FFFFFF", acento: "#3E7D3A", acentoEscuro: "#6FBF5F", icone: "planta",
+      descricao: "Terreno, terraplenagem e implantação: topografia, curvas de nível, plataformas, divisas e entorno." }
   ];
   var COMUM = "comum";
   var PADRAO = "completo";
@@ -150,11 +154,44 @@
     "familia-bloco", "modular", "junta", "paginar-alvenaria", "elevacoes", "alvenaria-assentada", "blocok", "conferir-modulacao", "peso-alvenaria",
     /* acabamentos */
     "parede-cebola", "presets-acabamento", "aplicar-ambiente", "paginar-piso", "paginar-parede", "pranchas-paginacao",
-    "pintar-face", "dividir-face", "remover-pintura",
-    /* massa e terreno (js/bimterrenoui.js) */
-    "p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-plataforma", "p11-divisa", "p11-norte", "p11-comp", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover"
+    "pintar-face", "dividir-face", "remover-pintura"
   ]);
-  def(["civil", "estrutura"], ["piso", "editor", "graute", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
+  /* massa e terreno (js/bimterrenoui.js): do civil e da infraestrutura (INF-0) */
+  def(["civil", "infra"], [
+    "p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-plataforma", "p11-divisa", "p11-norte", "p11-comp", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover",
+    "inf-via-secao", "inf-via-corredor", "inf-via-intersecao", "inf-via-eixo-ver", "inf-via-familias",
+    "p11-eixo", "inf-greide", "inf-curvas", "inf-notas", "inf-prancha",
+    "p11-cerca", "p11-cerca-divisa", "p11-cercas"
+  ]);
+  /* INF-1 (js/infsuperficieui.js): janela das superfícies (quebras, contorno, análises, comparação, LandXML) */
+  def("infra", ["inf-sup-abrir", "inf-sup-calor", "inf-sup-xml"]);
+  /* TERRENO PELO MAPA (js/infmapaui.js): busca, mapa, área e topografia de satélite */
+  def("infra", ["inf-mapa-abrir", "inf-entorno-abrir"]);
+  /* INF-H1 (js/infaguaui.js): simular chuva e a agua correndo */
+  def("infra", ["inf-agua-abrir"]);
+  def("infra", ["inf-quim-abrir"]);
+  /* INF-8 (js/infredeui.js): rede de agua (abastecimento publico) */
+  def("infra", ["inf-rede-abrir"]);
+  /* INF-7 (js/infesgotoui.js): rede coletora de esgoto */
+  def("infra", ["inf-esgoto-abrir"]);
+  /* INF-6 (js/infdrenui.js): drenagem pluvial */
+  def("infra", ["inf-dren-abrir"]);
+  /* INF-9 (js/infpavui.js): pavimentação */
+  def("infra", ["inf-pav-abrir"]);
+  /* INF-TANQUE (js/inftanqueui.js): tanque escavado / lago */
+  def("infra", ["inf-tanque-abrir"]);
+  /* INF-5 (js/inflotesui.js): loteamento */
+  def("infra", ["inf-lote-abrir"]);
+  /* INF-13 (js/infbueiroui.js): bueiros sob a via */
+  def("infra", ["inf-bueiro-abrir"]);
+  /* INF-11 e INF-12 (js/infilumui.js, js/infsinalui.js): iluminação e sinalização viárias */
+  def("infra", ["inf-ilum-abrir"]);
+  def("infra", ["inf-sinal-abrir"]);
+  /* INF-10 (js/infcontui.js): contenções e taludes */
+  def("infra", ["inf-cont-abrir"]);
+  /* INF-14 (js/infponteui.js): pontes e pontilhões */
+  def("infra", ["inf-ponte-abrir"]);
+  def(["civil", "estrutura"], ["piso", "editor", "graute", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
   /* WOOD FRAME (js/woodframeui.js): sem disciplina declarada ele valia em todas — inofensivo enquanto morava na Folhas (comum); na
      rodada 8 da interface (12/12/2026) foi para a Alvenaria (é sistema de vedação) e a aba Alvenaria passou a aparecer na Hidráulica
      e na Elétrica. A parede de madeira é da arquitetura, da estrutura e da carpintaria. */
@@ -228,7 +265,7 @@
    * --------------------------------------------------------------- */
   var ABA_INICIAL = {
     civil: ["civil", "arquitetura"], estrutura: ["estrutura"], hidraulica: ["hidraulica", "instalacoes"],
-    eletrica: ["eletrica", "instalacoes"], metalica: ["metalica", "icamento"], marcenaria: ["marcenaria"], marmoraria: ["arquitetura"]
+    eletrica: ["eletrica", "instalacoes"], metalica: ["metalica", "icamento"], marcenaria: ["marcenaria"], marmoraria: ["arquitetura"], infra: ["massa-terreno"]
   };
   var ROTULO_ABA = {
     estrutura: { arquitetura: "Modelar" },
@@ -236,7 +273,8 @@
     eletrica: { arquitetura: "Modelar", instalacoes: "Elétrica" },
     metalica: { arquitetura: "Modelar" },
     marcenaria: { arquitetura: "Modelar" },
-    marmoraria: { arquitetura: "Marmoraria" }
+    marmoraria: { arquitetura: "Marmoraria" },
+    infra: { "massa-terreno": "Terreno" }
   };
 
   var CHAVE = "orcapro:bim:disciplina:v1";

@@ -37,6 +37,8 @@
   function url(arq) { try { return new URL("js/" + arq, document.baseURI).href; } catch (e) { return "js/" + arq; } }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function toast(t, k, ms) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info", ms); } catch (e) {} }
+  /* [INF-R2] hora padrão: obra de infraestrutura abre no fim de tarde (sol baixo dá volume ao relevo); casa segue 15:00 */
+  function horaPadrao() { try { if (S && S.vivo && S.vivo.infra && S.vivo.infra.ativo) return "17:15"; if (global.InfCena && global.InfCena.superficieDaObra && global.InfCena.superficieDaObra()) return "17:15"; } catch (e) {} return "15:00"; }
   function agora() { return (global.performance && performance.now) ? performance.now() : Date.now(); }
   function fmt(v, d) { return v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); }
 
@@ -154,7 +156,7 @@
       if (aviso) toast(aviso, "aviso", 8000);
       var ef = C.ambienteEfetivo(estado);
       Vv.modoCena = true; Vv._nomeAba = NOME; Vv.sobreAmb = { data: ef.data, nuvens: ef.nuvens, ceu: estado.ambiente.ceu };
-      var hora0 = estado.ambiente.hora || "15:00";
+      var hora0 = estado.ambiente.hora || horaPadrao();
       return Vv.abrir({ qualidade: nivel, hora: hora0, refino: false, estadoLuzes: estado.luzes, aposPreparar: function (vivo, tela, info) { return self._aposPreparar(vivo, tela, info); } }).then(function (info) {
         if (!info) { self._limpar(); S = null; return null; }
         /* o motor devolve antes de a Cena pôr a tela e aplicar o estado: espera (a promessa é a de _aposPreparar) */
@@ -199,7 +201,16 @@
         if (cam) vivo.definirCamera(C.cameraParaMotor(cam, self.origem()));
       }
       self._sincLuzes();
-      return p;
+      return Promise.all([p, self._sincInfra()]);
+    },
+    /* [INF-R2] curvas/foto/ondas do terreno e a vegetação por área (regerada da semente) */
+    _sincInfra: function () {
+      var s = S; if (!s || !s.vivo || !s.vivo.infra || !s.vivo.infra.ativo) return Promise.resolve(null);
+      var inf = s.vivo.infra, e = s.estado, r = inf.configurar(e.infra);
+      if (r.passoMudou) inf.recalcularCurvas(e.infra.passoCurvas);
+      var lista = e.plantios.slice();
+      s.filaInfra = (s.filaInfra || Promise.resolve()).then(function () { return S && S.vivo && S.vivo.infra ? S.vivo.infra.plantar(lista) : null; }).then(function (r2) { s.plantioInfo = r2; return r2; })["catch"](function (x) { try { console.warn("vegetação por área:", x); } catch (y) {} return null; });
+      return s.filaInfra;
     },
     _sincObjetos: function () {
       var s = S; if (!s || !s.vivo || !s.vivo.objetos) return Promise.resolve(null);
@@ -226,7 +237,7 @@
       Vv.sobreAmb = { data: ef.data, nuvens: ef.nuvens, ceu: a.ceu };
       s.vivo.definirComp(a.exposicao || 0);
       clearTimeout(s.tAmb);
-      s.tAmb = setTimeout(function () { if (S) Vv.hora(a.hora || "15:00"); }, imediato ? 0 : 220);
+      s.tAmb = setTimeout(function () { if (S) Vv.hora(a.hora || horaPadrao()); }, imediato ? 0 : 220);
     },
 
     /* ------------------------------------------------------------ mudar o estado (tudo passa por aqui) */
@@ -246,6 +257,7 @@
         var ct = s.corpo && s.corpo.querySelector('[data-cn="contagem"]');
         if (ct && OB()) { var orc = OB().orcamento(s.estado.objetos); ct.textContent = ct.textContent.replace(/\d+ objeto\(s\) na cena \([^)]*\)/, s.estado.objetos.length + " objeto(s) na cena (" + fmt(orc.triangulos) + " triângulos)"); }
       }
+      if (p.indexOf("plantios") >= 0 || p.indexOf("infra") >= 0) this._sincInfra();
       if (p.indexOf("efeitos") >= 0) s.vivo.efeitos.definir(s.estado.efeitos);
       if (p.indexOf("fogos") >= 0) this._sincFogos();
       if (p.indexOf("luzes") >= 0) this._sincLuzes();
@@ -254,7 +266,7 @@
     refazer: function () { var s = S; if (!s || !s.hist.podeRefazer()) return; this._voltar(s.hist.refazer()); },
     _voltar: function (e) {
       var s = S; s.estado = e; s.sel = null;
-      this._aplicarPartes(["ambiente", "materiais", "objetos", "efeitos", "fogos", "luzes"]);
+      this._aplicarPartes(["ambiente", "materiais", "objetos", "efeitos", "fogos", "luzes", "plantios", "infra"]);
       this._agendarSalvar(); this._pintarBarra(); this._pintarAba(); this._pintarSel();
     },
 
@@ -379,6 +391,7 @@
     tela.appendChild(barra);
     var painel = s.painel = document.createElement("div"); painel.className = "cn-painel"; painel.setAttribute("data-cn", "painel");
     var ABAS = [["biblioteca", "Biblioteca"], ["materiais", "Materiais"], ["ambiente", "Ambiente"], ["luzes", "Luzes"], ["cameras", "Câmeras"], ["efeitos", "Efeitos"], ["cena", "Cena"]];
+    if (s.vivo && s.vivo.infra && s.vivo.infra.ativo) ABAS.splice(3, 0, ["paisagem", "Paisagem"]);   /* [INF-R2] só em obra com superfície da infraestrutura */
     painel.innerHTML = '<div class="cn-abas">' + ABAS.map(function (a) { return '<button type="button" class="cn-aba" data-cn-aba="' + a[0] + '">' + a[1] + "</button>"; }).join("") + '</div><div class="cn-corpo" data-cn="corpo"></div>';
     tela.appendChild(painel);
     s.corpo = painel.querySelector('[data-cn="corpo"]');
@@ -431,7 +444,8 @@
   Cena._pintarDica = function () {
     var s = S; if (!s || !s.dica) return;
     var t = "Arraste para girar · botão direito para mover · roda para aproximar";
-    if (s.armado === "fogo") t = "Clique no chão para acender a fogueira · Esc cancela";
+    if (s.armado === "plantar") t = "Clique no terreno para marcar os cantos da área (" + ((s.poli || []).length) + " marcados) · Enter ou duplo clique fecha · Esc cancela";
+    else if (s.armado === "fogo") t = "Clique no chão para acender a fogueira · Esc cancela";
     else if (s.armado) t = "Clique na cena para colocar o item · Esc cancela";
     else if (s.aba === "materiais") t = "Clique numa superfície para editar o material dela";
     else if (s.aba === "biblioteca") t = "Arraste um item da lista para a cena · clique num objeto para selecionar · arraste para mover";
@@ -535,7 +549,7 @@
   }
   Cena._aba_ambiente = function (el) {
     var s = S, self = this, C = CE(), a = s.estado.ambiente, ef = C.ambienteEfetivo(s.estado);
-    var min = C.minutos(a.hora || "15:00");
+    var min = C.minutos(a.hora || horaPadrao());
     el.innerHTML =
       slider("Hora", "hora", 0, 1435, 5, min, function (x) { return C.hm(x); }) +
       '<div class="cn-chips"><button type="button" class="cn-btn" data-cn-per="manha">Manhã</button><button type="button" class="cn-btn" data-cn-per="dia">Meio-dia</button><button type="button" class="cn-btn" data-cn-per="tarde">Entardecer</button><button type="button" class="cn-btn" data-cn-per="noite">Noite</button></div>' +
@@ -665,6 +679,66 @@
     if (s.estado.cameras.length < 2) return;
     var passo = function () { var c = C.vizinhaCamera(S.estado, 1); if (c) self.irParaCamera(c.id); };
     s.percurso = setInterval(passo, 6000); passo(); this._pintarAba();
+  };
+
+  /* ----- Paisagem (INF-R2): o terreno da infraestrutura e a vegetação por área */
+  var ESP_ROT = { carvalho: "Carvalho", freixo: "Freixo", choupo: "Choupo", palmeira: "Palmeira", arbusto1: "Arbusto 1", arbusto2: "Arbusto 2" };
+  Cena._aba_paisagem = function (el) {
+    var s = S, self = this, C = CE(), inf = s.vivo.infra, e = s.estado, d = inf && inf.dados;
+    if (!inf || !inf.ativo || !d) { el.innerHTML = '<div class="cn-nota">Esta obra não tem superfície da infraestrutura. Crie uma em Massa e terreno › Terreno pelo mapa (ou importe um levantamento).</div>'; return; }
+    var pi = s.plantioInfo || {}, mudar = function (campos) { self.mudar(C.definirInfra(S.estado, campos, { normalizarObjeto: OB() && OB().normalizar }), null, ["infra"]); };
+    var passos = [[0, "Automático"], [0.5, "0,5 m"], [1, "1 m"], [2, "2 m"], [5, "5 m"], [10, "10 m"]];
+    var ps = s.polForm || { dens: 60, arbustos: 25, especies: { carvalho: true, freixo: true, choupo: true, arbusto1: true, arbusto2: true } };
+    el.innerHTML =
+      "<h4>Terreno</h4>" +
+      '<div class="cn-nota">' + esc(d.superficie.nome) + " · " + d.G.nx + "×" + d.G.nz + " nós a " + d.G.dx.toFixed(1).replace(".", ",") + " m · cotas de " + d.G.zmin.toFixed(1).replace(".", ",") + " a " + d.G.zmax.toFixed(1).replace(".", ",") + " m" + (d.foto ? " · com foto de satélite" : " · material por classe (grama, solo, brita, asfalto)") + "</div>" +
+      '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-pa="curvas"' + (e.infra.curvas ? " checked" : "") + '><span class="cn-n">Curvas de nível</span></label>' +
+      '<div class="cn-lin"><label for="cn-pa-passo">Intervalo</label><select id="cn-pa-passo" data-cn-pa="passoCurvas">' + passos.map(function (p) { return '<option value="' + p[0] + '"' + (+e.infra.passoCurvas === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select></div>" +
+      (d.foto ? '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-pa="foto"' + (e.infra.foto ? " checked" : "") + '><span class="cn-n">Foto de satélite no terreno</span></label>' : "") +
+      "<h4>Vegetação por área</h4>" +
+      '<div class="cn-nota">Árvores e arbustos da cena: não entram no BIM, no quantitativo nem no orçamento. Ficam fora de vias, do tanque/lago, de áreas de corte e de declive forte, e assentam na cota do terreno.</div>' +
+      (s.armado === "plantar"
+        ? '<div class="cn-nota"><b>' + (s.poli || []).length + ' canto(s) marcados.</b> Clique no terreno para marcar os cantos da área.</div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+          '<button type="button" class="cn-btn on" data-cn="pl-fechar"' + ((s.poli || []).length < 3 ? " disabled" : "") + '>Concluir área</button><button type="button" class="cn-btn" data-cn="pl-voltar">Desfazer canto</button><button type="button" class="cn-btn" data-cn="pl-cancelar">Cancelar</button></div>'
+        : '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn" data-cn="pl-novo">Plantar vegetação…</button></div>') +
+      '<div class="cn-lin"><label for="cn-pl-dens">Densidade</label><input type="number" id="cn-pl-dens" data-cn-pf="dens" min="2" max="1500" step="5" value="' + ps.dens + '" style="width:70px"> <span class="cn-nota" style="display:inline">árvores/ha</span></div>' +
+      '<div class="cn-lin"><label for="cn-pl-arb">Arbustos</label><input type="number" id="cn-pl-arb" data-cn-pf="arbustos" min="0" max="100" step="5" value="' + ps.arbustos + '" style="width:70px"> <span class="cn-nota" style="display:inline">% do total</span></div>' +
+      '<div class="cn-chips">' + Object.keys(ESP_ROT).map(function (k) { return '<label class="cn-chip" style="cursor:pointer"><input type="checkbox" data-cn-pe="' + k + '"' + (ps.especies[k] ? " checked" : "") + "> " + ESP_ROT[k] + "</label>"; }).join("") + "</div>" +
+      '<div class="cn-lista" style="margin-top:6px" data-cn="pl-lista">' + (e.plantios.length ? e.plantios.map(function (p) {
+        var r = (pi.plantios || []).filter(function (x) { return x.id === p.id; })[0];
+        return '<div class="cn-item" style="cursor:default"><span class="cn-n">' + esc(p.nome) + " · " + p.dens + "/ha · " + (r ? r.plantadas + " plantadas" + (r.cortadas ? " (+" + r.cortadas + " cortadas pelo limite do aparelho)" : "") : "…") + '</span><button type="button" class="cn-btn" data-cn-pl="' + esc(p.id) + '">Apagar</button></div>';
+      }).join("") : '<div class="cn-nota">Nenhuma área plantada ainda.</div>') + "</div>" +
+      (pi.arvores != null ? '<div class="cn-nota">' + pi.arvores + " árvores no total (limite da qualidade " + inf.dados.perfil.arvores + ").</div>" : "");
+    [].forEach.call(el.querySelectorAll("[data-cn-pa]"), function (c) {
+      c.onchange = function () { var k = c.getAttribute("data-cn-pa"), o = {}; o[k] = c.type === "checkbox" ? c.checked : +c.value; mudar(o); self._pintarAba(); };
+    });
+    [].forEach.call(el.querySelectorAll("[data-cn-pf]"), function (c) { c.onchange = function () { s.polForm = s.polForm || ps; s.polForm[c.getAttribute("data-cn-pf")] = +c.value; }; });
+    [].forEach.call(el.querySelectorAll("[data-cn-pe]"), function (c) { c.onchange = function () { s.polForm = s.polForm || ps; s.polForm.especies[c.getAttribute("data-cn-pe")] = c.checked; }; });
+    var bt = function (k, f) { var b = el.querySelector('[data-cn="' + k + '"]'); if (b) b.onclick = f; };
+    bt("pl-novo", function () { s.polForm = s.polForm || ps; s.armado = "plantar"; s.poli = []; self._pintarAba(); });
+    bt("pl-fechar", function () { self._fecharPlantio(); });
+    bt("pl-voltar", function () { if (s.poli && s.poli.length) { s.poli.pop(); inf.previa(s.poli); self._pintarAba(); } });
+    bt("pl-cancelar", function () { s.armado = null; s.poli = null; inf.previa(null); self._pintarAba(); });
+    [].forEach.call(el.querySelectorAll("[data-cn-pl]"), function (b) { b.onclick = function () { self.mudar(C.removerPlantio(S.estado, b.getAttribute("data-cn-pl"), { normalizarObjeto: OB() && OB().normalizar }), null, ["plantios"]); setTimeout(function () { if (S && S.aba === "paisagem") self._pintarAba(); }, 600); }; });
+  };
+  Cena._pontoPlantio = function (fx, fy) {
+    var s = S, vivo = s.vivo; if (!vivo.objetos) return;
+    var p = vivo.objetos.pontoNoChao(fx, fy); if (!p) { toast("Clique sobre o terreno.", "aviso", 2500); return; }
+    s.poli = (s.poli || []).concat([[Math.round(p[0] * 100) / 100, Math.round(p[2] * 100) / 100, p[1]]]);
+    if (s.poli.length > 40) s.poli.pop();
+    vivo.infra.previa(s.poli); this._pintarAba(); this._pintarDica();
+  };
+  Cena._fecharPlantio = function () {
+    var s = S, C = CE(); if (!s || s.armado !== "plantar" || !s.poli || s.poli.length < 3) { toast("Marque pelo menos 3 cantos.", "aviso", 2500); return null; }
+    var f = s.polForm || { dens: 60, arbustos: 25, especies: { carvalho: true, freixo: true, choupo: true, arbusto1: true, arbusto2: true } };
+    var esp = Object.keys(f.especies).filter(function (k) { return f.especies[k]; });
+    var id = "pl" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    var r = C.definirPlantio(s.estado, { id: id, nome: "Vegetação " + (s.estado.plantios.length + 1), poly: s.poli.map(function (q) { return [q[0], q[1]]; }), dens: f.dens, especies: esp, arbustos: f.arbustos / 100, semente: Math.floor(Math.random() * 99999) + 1 }, { normalizarObjeto: OB() && OB().normalizar });
+    if (r.erro) { toast(r.erro, "aviso", 5000); return null; }
+    s.armado = null; s.poli = null; s.vivo.infra.previa(null);
+    this.mudar(r.estado, null, ["plantios"]);
+    var self = this; setTimeout(function () { if (S && S.aba === "paisagem") self._pintarAba(); }, 900);
+    return id;
   };
 
   /* ----- Efeitos */
@@ -891,6 +965,7 @@
       var d = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = agora() - down.t, b = down.b; down = null;
       if (d > 4 || dt > 450 || b !== 0) return;
       var f = fracao(e, s.vivo.canvas);
+      if (s.armado === "plantar") { self._pontoPlantio(f[0], f[1]); return; }   /* [INF-R2] */
       if (s.armado === "fogo") { self._acenderFogo(f[0], f[1]); return; }
       if (s.armado) { var nid = self.colocar(s.armado, f[0], f[1]); return; }
       if (s.aba === "materiais" && s.mats) { var mid = s.mats.materialSob(f[0], f[1]); if (mid) { s.matSel = mid; self._pintarAba(); } return; }
@@ -905,7 +980,8 @@
       var k = e.key;
       if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "Z")) { e.preventDefault(); if (e.shiftKey) self.refazer(); else self.desfazer(); }
       else if ((e.ctrlKey || e.metaKey) && (k === "y" || k === "Y")) { e.preventDefault(); self.refazer(); }
-      else if (k === "Escape") { if (s.comparar) self._sairComparar(); else if (s.armado) { s.armado = null; self._pintarAba(); } else if (s.sel) self.selecionar(null); }
+      else if (k === "Enter" && s.armado === "plantar") { self._fecharPlantio(); }
+      else if (k === "Escape") { if (s.comparar) self._sairComparar(); else if (s.armado) { s.armado = null; s.poli = null; if (s.vivo.infra) s.vivo.infra.previa(null); self._pintarAba(); } else if (s.sel) self.selecionar(null); }
       else if (k === "Delete" && s.sel) self._acaoObjeto("del");
       else if ((k === "r" || k === "R") && s.sel) self._acaoObjeto("giraD");
       else if (k === "[" && s.sel) self._acaoObjeto("menor");

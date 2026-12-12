@@ -443,6 +443,9 @@
     membroTelhado: { ifc: "IFCMEMBER", revit: "Telhados", parte: "telhado" },
     /* WOOD FRAME (fase 2C): as peças de madeira do quadro, partes (IfcRelAggregates) da IfcWall */
     membroWoodFrame: { ifc: "IFCMEMBER", revit: "Paredes", parte: "parede" },
+    /* CERCA RURAL (06/12/2026): os mourões e escoras são partes (IfcRelAggregates) do conjunto da cerca, um IfcBuildingElementProxy = Modelos genéricos. A categoria em que o
+       importador do Revit põe um IfcMember POST solto NÃO foi conferida: ficam como parte do conjunto até a ida e volta no Revit */
+    membroCerca: { ifc: "IFCMEMBER", tipo: "POST", revit: "Modelos genéricos", parte: "generico" },
     vigaTelhado:   { ifc: "IFCBEAM", tipo: "BEAM", revit: "Telhados", parte: "telhado" },
     pilarTelhado:  { ifc: "IFCCOLUMN", tipo: "COLUMN", revit: "Telhados", parte: "telhado" },
     telhaTelhado:  { ifc: "IFCCOVERING", tipo: "ROOFING", revit: "Telhados", parte: "telhado" },
@@ -1955,6 +1958,7 @@
      * do contexto. Componentes de terreno: IfcBuildingElementProxy (como
      * "Vegetação"/"Estacionamento" no arquivo de exportação de camadas IFC). */
     var T11 = st.terreno, siteContidos = [];
+    var noSite = function (el) { niveis.forEach(function (nv) { var ix = nv.contidos.indexOf(el.ent); if (ix >= 0) nv.contidos.splice(ix, 1); }); siteContidos.push(el.ent); };   /* a cerca é do lote: contida no IfcSite, não num pavimento */
     if (T11) {
       var BTer = dep("BimTerreno", "./bimterreno.js");
       var tirarDoNivel = function (el) { niveis.forEach(function (nv) { var ix = nv.contidos.indexOf(el.ent); if (ix >= 0) nv.contidos.splice(ix, 1); }); siteContidos.push(el.ent); };
@@ -2034,6 +2038,73 @@
         }
       }
     }
+    /* ================= CERCA RURAL (js/infcerca.js, 06/12/2026) =================
+     * A cerca é UM IfcBuildingElementProxy (o conjunto: arame + parâmetros + quantidades) que AGREGA (IfcRelAggregates) um IfcMember POST por mourão — comum e esticador — e um
+     * IfcMember BRACE por escora, como o quadro de madeira da parede (o padrão deste arquivo para peça linear que é parte de um todo). O ARAME é o próprio proxy: uma
+     * IfcSweptDiskSolid por fiada sobre a polilinha 3D que acompanha o terreno (a farpa é textura no 3D, não geometria — aqui o fio é o disco Ø 2,5 mm, só para o desenho).
+     * ⚠ O volume de madeira e o arame ficam no conjunto e nas peças como Qto/Pset do ORÇAPRO; o proxy NÃO soma o volume dos mourões (cada IfcMember já o tem).
+     * ⚠ Sem o terreno no projeto a cerca sai no nível do plano (o aviso da própria cerca vai no Pset), nunca com cota inventada. Ficam no IfcSite (a cerca é do lote). */
+    var ICerca = arr(st.cercas).some(function (c0) { return c0 && c0.ok; }) ? dep("InfCerca", "./infcerca.js") : null;
+    if (arr(st.cercas).length && !ICerca) avisos.push("cerca: o motor js/infcerca.js não carregou — " + arr(st.cercas).length + " cerca(s) ficaram de fora do IFC");
+    if (ICerca) arr(st.cercas).forEach(function (cr) {
+      if (!cr || !cr.ok || !cr._g || !arr(cr._g.postes).length) { if (cr && !cr.ok) avisos.push("cerca " + cr.id + ": não pôde ser calculada — ficou de fora do IFC"); return; }
+      var pa = cr.params || {}, I = ICerca.instancias(cr), plP = placement(plSite, [0, 0, 0]), partesC = [], itensArame = [], f, k;
+      arr(cr._g.arame).forEach(function (fi) {
+        var sg = fi.seg || [], pts = [];
+        for (k = 0; k + 5 < sg.length; k += 6) { if (!pts.length) pts.push(cena2ifc([sg[k], sg[k + 1], sg[k + 2]])); pts.push(cena2ifc([sg[k + 3], sg[k + 4], sg[k + 5]])); }
+        /* ⚠ pontos colineares FORA: num trecho reto (e no terreno plano ou numa rampa) os mourões ficam todos na mesma reta 3D, e o web-ifc devolve "NaN perp" e NENHUMA geometria para a
+           varredura (a perpendicular da secção circular não existe entre dois segmentos paralelos). Fica o ponto onde a linha muda de rumo ou de inclinação (a 0,5 mm da reta); o arame é o mesmo. */
+        var enx = [pts[0]];
+        for (k = 1; k + 1 < pts.length; k++) {
+          var A0 = enx[enx.length - 1], B0 = pts[k], C0 = pts[k + 1], ux = C0[0] - A0[0], uy = C0[1] - A0[1], uz = C0[2] - A0[2], bx0 = B0[0] - A0[0], by0 = B0[1] - A0[1], bz0 = B0[2] - A0[2];
+          var L2 = ux * ux + uy * uy + uz * uz, t0 = L2 > 0 ? Math.max(0, Math.min(1, (bx0 * ux + by0 * uy + bz0 * uz) / L2)) : 0, dx0 = bx0 - t0 * ux, dy0 = by0 - t0 * uy, dz0 = bz0 - t0 * uz;
+          if (Math.sqrt(dx0 * dx0 + dy0 * dy0 + dz0 * dz0) >= 0.0005) enx.push(B0);
+        }
+        if (pts.length > 1) enx.push(pts[pts.length - 1]);
+        pts = enx;
+        if (pts.length < 2) return;
+        var dir = w("IFCPOLYLINE", [L(pts.map(function (q) { return ref(pt3(q)); }))]), disco = w("IFCSWEPTDISKSOLID", [ref(dir), R(0.00125), "$", "$", "$"]);
+        pintar(disco, "Arame farpado", 0x8c9399); itensArame.push(disco);
+      });
+      var nomeC = String(cr.nome || "Cerca"), elC = peca(cr.id, "IFCBUILDINGELEMENTPROXY", nomeC, cr.rotuloPlanta || "Cerca de arame farpado", plP, itensArame.length ? forma(itensArame, "SweptSolid") : null, [E("NOTDEFINED")], 0, niveis[0], { mapa: "generico" });
+      noSite(elC); ligarMaterial(elC, "Arame farpado");
+      var q0 = ICerca.medidas(cr);
+      pset(elC, "OrcaPRO_Cerca", [["Tipo", "IFCLABEL", "Cerca rural de arame farpado e mourão de eucalipto roliço"], ["ValoresIniciais", "IFCLABEL", cr.padrao || null],
+        ["EspacamentoM", "IFCLENGTHMEASURE", pa.espacamento], ["ComprimentoMouraoM", "IFCLENGTHMEASURE", pa.comprimento], ["EnterradoM", "IFCLENGTHMEASURE", pa.enterrado], ["DiametroMouraoM", "IFCLENGTHMEASURE", pa.diametro],
+        ["DiametroEsticadorM", "IFCLENGTHMEASURE", pa.esticDiametro], ["EsticadorACadaM", "IFCLENGTHMEASURE", pa.esticCadaM], ["Escora", "IFCBOOLEAN", !!pa.escora],
+        ["Fiadas", "IFCINTEGER", pa.fiadas], ["FiadaBaixoM", "IFCLENGTHMEASURE", pa.fiadaBaixo], ["FiadaTopoM", "IFCLENGTHMEASURE", pa.fiadaTopo], ["AlturaLivreM", "IFCLENGTHMEASURE", cr.alturaLivre],
+        ["AlturasDasFiadasM", "IFCLABEL", arr(cr.alturas).join("; ")], ["PerdaArame", "IFCRATIOMEASURE", pa.perdaArame], ["GrampoPorMouraoEFiada", "IFCINTEGER", pa.grampos],
+        ["FechadaSobreDivisa", "IFCBOOLEAN", !!cr.fechada], ["Terreno", "IFCLABEL", cr.fonteTerreno || null], ["MouroesForaDoTerreno", "IFCINTEGER", cr.mouroesForaDoTerreno || 0],
+        ["Mouroes", "IFCINTEGER", cr.nMouroes], ["Esticadores", "IFCINTEGER", cr.nEsticadores], ["Escoras", "IFCINTEGER", cr.nEscoras || 0], ["ComprimentoPlantaM", "IFCLENGTHMEASURE", cr.comprimentoPlanta],
+        ["ComprimentoRealM", "IFCLENGTHMEASURE", cr.comprimentoReal], ["ArameBaseM", "IFCLENGTHMEASURE", cr.arameBase], ["ArameComPerdaM", "IFCLENGTHMEASURE", cr.arame], ["GramposEstimados", "IFCINTEGER", cr.grampos],
+        ["VolumeMadeiraM3", "IFCVOLUMEMEASURE", cr.volumeMadeira], ["Observacao", "IFCTEXT", "Os valores iniciais são o padrão do projetista (RA), editáveis; nada aqui cita norma. O fio é desenhado com Ø 2,5 mm só para a visualização; o volume de madeira está nas peças (IfcMember), não neste conjunto."]]
+        .concat(arr(cr.avisos).map(function (a, ia) { return ["Aviso" + (ia + 1), "IFCTEXT", a]; })));
+      qto(elC, "Qto_BuildingElementProxyQuantities", [["Length", "L", cr.comprimentoReal]]);
+      origemPset(elC, [["Modelador", "IFCLABEL", "Infra"]]);
+      elC.comprimento = q0.comprimento;
+      function membro(chave, nome, rotulo, it, pre, papel, comp, d, base, pos) {
+        var sol = extrudado(circulo(d / 2), pos || pos3([0, 0, 0]), comp);
+        pintar(sol, "Eucalipto roliço", 0xa28060);
+        var em = peca(cr.id + ":" + chave, "IFCMEMBER", nome, rotulo, pos ? plP : placement(plP, base), forma([sol], "SweptSolid"), [E(pre)], 0, niveis[0], { parte: cr.id, mapa: "membroCerca" });
+        ligarMaterial(em, "Eucalipto roliço");
+        var area = Math.PI * d * d / 4;
+        qto(em, "Qto_MemberBaseQuantities", [["Length", "L", comp], ["CrossSectionArea", "A", area], ["NetVolume", "V", area * comp]]);
+        pset(em, "OrcaPRO_PecaCerca", [["Papel", "IFCLABEL", papel], ["DiametroM", "IFCLENGTHMEASURE", d], ["ComprimentoM", "IFCLENGTHMEASURE", comp], ["EnterradoM", "IFCLENGTHMEASURE", papel === "Escora" ? null : pa.enterrado],
+          ["Cerca", "IFCIDENTIFIER", String(cr.id)], ["Observacao", "IFCTEXT", "Peça da cerca, parte do conjunto: o volume NÃO se soma ao do conjunto"]]);
+        em.volume = r6(area * comp); em.comprimento = r6(comp); partesC.push(em.ent);
+        return em;
+      }
+      I.comuns.concat(I.esticadores).forEach(function (it) {
+        var est = I.esticadores.indexOf(it) >= 0;
+        membro("m" + it.i, (est ? "Mourão esticador " : "Mourão ") + (it.i + 1) + " da cerca " + nomeC, est ? "Mourão esticador de eucalipto" : "Mourão de eucalipto", it, "POST", est ? "Mourão esticador" : "Mourão comum", it.h, it.d, cena2ifc([it.x, it.yc - it.h / 2, it.z]));
+      });
+      arr(I.escoras).forEach(function (es, ie) {
+        var base = [es.x + es.dx * es.comp / 2, es.y + es.dy * es.comp / 2, es.z + es.dz * es.comp / 2];   /* a ponta de baixo: o vetor da escora vai do topo para a base */
+        membro("e" + ie, "Escora " + (ie + 1) + " da cerca " + nomeC, "Escora de eucalipto", es, "BRACE", "Escora", es.comp, es.d, null, pos3(cena2ifc(base), cena2ifc([-es.dx, -es.dy, -es.dz])));
+      });
+      if (partesC.length) w("IFCRELAGGREGATES", [G("rel:cerca:" + cr.id), OH, "$", "$", ref(elC.ent), L(partesC.map(ref))]);
+      elC.partesCerca = partesC.length;
+    });
     /* ================= P3 — TELHADO, BORDAS e FUNDAÇÃO (o escritor é o js/ifcp3.js) ================= */
     var nP3 = arr(st.telhados).length + arr(st.bordas).length + arr(st.fundacoes).length + arr(st.platibandas).filter(function (p) { return p && p.ok; }).length, IP3 = nP3 ? dep("IfcP3", "./ifcp3.js") : null;
     if (nP3 && IP3 && IP3.escrever) IP3.escrever({ w: w, ref: ref, S: S, E: E, L: L, R: R, G: G, OH: OH, dep: dep, peca: peca, placement: placement, pos3: pos3, extrudado: extrudado, perfilPoli: perfilPoli,
