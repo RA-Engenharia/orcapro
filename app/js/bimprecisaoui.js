@@ -786,6 +786,7 @@
           if (!sr) { hint("Não achei linha perto do clique: clique numa face, num eixo (parede, grade, tubo, peça) ou no ponto de ligação."); return true; }
           q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
         }
+        if (q.ref && q.ref.corte) { hint("Alinhar: a referência foi pega no corte (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte. Esc recomeça."); return true; }
         var sa = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
         if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
         var ref0 = q.ref;   /* o aplicarP4 recomeça a ferramenta (q.ref sai): o cadeado precisa da referência */
@@ -835,6 +836,7 @@
           q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
         }
         if (passo === "linhaAlvo") {
+          if (q.ref && q.ref.corte) { hint("Alinhar: a referência foi pega no corte (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte. Esc recomeça."); return true; }
           var sa = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
           if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
           var refA = q.ref;
@@ -1379,6 +1381,24 @@
           cliquePlanta: function (p, alvoId, mods) { return self.cliquePlanta(p, alvoId, mods); },
           basePlanta: function () { return self.basePlanta(); },
           ferramenta: function () { return ativo() ? ferramenta() : null; },
+          /* ALINHAR NO CORTE/ELEVAÇÃO (12/12/2026, js/bimcortealinharui.js): o passo e a referência ficam AQUI — o Esc (um passo
+             por vez), a dica e o "vários seguidos" são os mesmos do Alinhar da planta e do 3D. A referência do corte é uma COTA
+             (ref.corte = true, ref.y); ela não vale como linha de planta (passoLinhaEm/passoP4 recusam com a mensagem). */
+          corteAlinhar: function () {
+            if (!ativo() || ferramenta() !== "alinhar") return null;
+            var r = pr.p4.ref;
+            return { passo: pr.passo, ref: r && r.corte ? { id: r.id, tipo: r.tipo, face: r.face, y: r.y, rotulo: r.rotulo, vista: r.vista } : null, outraRef: !!(r && !r.corte) };
+          },
+          corteRef: function (ref) {
+            if (!ativo() || ferramenta() !== "alinhar") return false;
+            limparGrupo(grp); caixaEsconder();
+            if (!ref) { reiniciarPasso(); return true; }
+            pr.p4.ref = ref; pr.pts = [{ x: 0, y: ref.y, z: 0 }];   /* um ponto no passo: o 1º Esc volta à referência (cancelarPasso) */
+            pr.passo = "linhaAlvo"; pintarOpcoes();
+            hint(ROT_FERR.alinhar + ": referência = " + ref.rotulo + ". Agora clique o TOPO ou a BASE da parede que vai até ela. Esc recomeça.");
+            return true;
+          },
+          corteFeito: function (msg) { if (!ativo()) return false; reiniciarPasso(); if (msg) hint(msg); return true; },
           selecionar: function (ids) { selDefinir(ids || []); if (ferramenta()) reiniciarPasso(); return pr.sel.slice(); },
           selecao: function () { return pr.sel.slice(); },
           /* SELECIONAR (js/bimselecao.js): arrastar a seleção na planta/3D e a alça da planta — as MESMAS

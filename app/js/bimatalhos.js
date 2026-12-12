@@ -143,7 +143,7 @@
       ["Metálica", "Catálogo BR · Catálogo industrial", "Perfis, parafusos, chumbadores, chapas, telhas, aços e pintura, com a fonte"],
       ["Criar peça (pilar, viga…)", "Campo Perfil", "Digite série ou fabricante (W200, Ue 150, tubo, Gerdau); ao lado da lista, o desenho cotado da seção sob o mouse ou as setas"],
       ["Barra da vista (modelo com fases)", "Antes · Obra · Depois · Comparar · Apresentar", "O ambiente como era e como fica (a Obra põe o que sai em vermelho e o que entra em verde; Comparar é a régua antes × depois, arrastável); Apresentar abre a animação da reforma para o cliente, com exportação de vídeo"],
-      ["Vista › Navegar", "Atalhos", "Esta tela (também pela tecla ?)"]
+      ["Exibir › Navegar", "Atalhos", "Esta tela (também pela tecla ?)"]
     ] });
     /* EM DESENVOLVIMENTO (P3 da junção, 18/10/2026 — regra de 09/10: nenhum botão sem função): o que ainda não tem
        botão, com o que já dá para fazer no lugar. A lista mora no js/bimfita.js (EM_DESENVOLVIMENTO). */

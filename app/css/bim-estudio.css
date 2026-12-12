@@ -307,7 +307,9 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-abas-lista .rv-aba { padding-left: 3px; padding-right: 3px; }
 }
 @media (max-width: 1300px) {
-  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-abas-lista .rv-aba { font-size: 11px; }
+  /* rodada 8 (12/12/2026): a 22ª aba (Exibir) — a 1280 px as 22 abas pediam 1.108 px numa barra de 1.103 (medido); 2 px de cada lado
+     devolvem ~44 px. O alvo continua com a altura toda da barra de abas. */
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-abas-lista .rv-aba { font-size: 11px; padding-left: 2px; padding-right: 2px; }
 }
 /* Estilos de objeto: a setinha ▸ que abre as subcategorias era um alvo de 10 × 15 px */
 html:has(body.bim-app) #modal-bg a[data-eo-abrir] { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; text-decoration: none; }
@@ -384,6 +386,18 @@ html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):no
 /* link das janelas no BIM claro: o azul RA (ação), não o azul-padrão do navegador (#0000ee); 5,7:1 até na linha selecionada (#e1ecf6) */
 html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) a:not(.btn) { color: #1d5f96; }
 html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary):hover { background: #1d4a72; border-color: #1d4a72; }
+
+/* ------------------------------------------------- planta e corte no tema ESCURO (rodada 8, 12/12/2026)
+   As marcas das esquadrias (o círculo com P1/J1 e as medidas, js/desenho2d.js svgMarcasEsquadrias), a linha de chamada do rótulo
+   arrastado e o texto do caimento do telhado vêm com a cor em ATRIBUTO (papel branco, tinta preta) — de propósito: a folha e o PDF
+   levam o desenho igual. Na vista 2D do BIM escuro (papel #232323) isso virava 18 BOLHAS BRANCAS sobre as paredes da Casa térrea
+   (miolo branco, contorno preto invisível) e o texto da marca sumia nelas. Aqui, só na vista 2D do tema escuro, o papel e a tinta
+   passam a ser os do tema (--d2-papel / --d2-tinta); a folha (papel branco) e o PDF não mudam. Medido: tools/auditar-visual-bim.js,
+   cenário "planta" no escuro. */
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-esq-c { fill: var(--d2-papel); stroke: var(--d2-tinta); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-esq-tx { fill: var(--d2-tinta); stroke: var(--d2-papel); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-rotulo-chamada { stroke: var(--d2-tinta); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-caim-tx { stroke: var(--d2-papel); }
 
 /* ------------------------------------------------- movimento: só resposta a ação, e nenhum para quem pediu */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button,

@@ -154,6 +154,9 @@
 
     /* ------------------------------------------------ o clique */
     clique: function (id, ev, p, sub) {
+      /* ALINHAR NO CORTE (12/12/2026, js/bimcortealinharui.js): com o AL armado o clique pega a linha HORIZONTAL (topo/base
+         da parede, pilar, laje, viga, nível) — antes ele caía no vazio aqui (o Alinhar só existia na planta e no 3D) */
+      if (sub === "alinhar" && global.BimCorteAlinharUI && global.BimCorteAlinharUI.clique) return global.BimCorteAlinharUI.clique(id, ev, p);
       var V = VP(), R = Pr();
       if (!V || !R || !p || !this.trata(sub)) return false;
       var q = this._q(id); if (!q || q.tipo !== "corte") return false;
@@ -215,6 +218,7 @@
 
     /* ------------------------------------------------ movimento do mouse */
     mover: function (id, ev, p, sub) {
+      if (sub === "alinhar" && global.BimCorteAlinharUI && global.BimCorteAlinharUI.mover) return global.BimCorteAlinharUI.mover(id, ev, p);   /* AL no corte: o realce da linha */
       var V = VP(); if (!V || !this.trata(sub) || !p) return false;
       var q = this._q(id); if (!q || q.tipo !== "corte") return false;
       var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.el) return false;

@@ -66,17 +66,22 @@
 
   /* texto: prioridade pela classe; alturaPx = altura da fonte na tela.
      nome do ambiente < cota < resto: o mínimo em px sobe na mesma ordem. */
-  var MIN_NOME = 5, MIN_COTA = 6.5, MIN_RESTO = 8, FADE = 1.5;
+  var MIN_NOME = 5, MIN_COTA = 6.5, MIN_RESTO = 8, MIN_ANOT = 3, FADE = 1.5;
   function classeTexto(cls) {
     var c = " " + String(cls || "") + " ";
     if (/ d2-amb-nome /.test(c)) return "nome";
+    /* rodada 8 do especialista de interface (12/12/2026): o texto das anotações postas à mão (Anotar › Cota/Texto, classe
+       a7-tx) caía em "resto" (some abaixo de 8 px): numa planta de ~900 px a 1:50 a cota que o usuário acabou de pôr tem ~5 px
+       e sumia (display:none) — nem se via nem se clicava (tools/e2e-bim-cotas-simulacao.js, "clicar no texto"). Como no Revit,
+       a anotação do usuário fica; só some quando vira pó (< 3 px). O texto gerado do desenho segue a ordem de antes. */
+    if (/ a7-tx /.test(c)) return "anotacao";
     if (/ d2-cota-tx /.test(c)) return "cota";
     if (/ d2-(tit-tx|tit-esc|leg-tit|leg-tx|amb-leg-tit|amb-leg-tx) /.test(c)) return "titulo";
     return "resto";
   }
   function texto(alturaPx, cls) {
     var h = +alturaPx, tp = classeTexto(cls);
-    var min = tp === "nome" ? MIN_NOME : tp === "cota" ? MIN_COTA : tp === "titulo" ? MIN_NOME : MIN_RESTO;
+    var min = tp === "nome" ? MIN_NOME : tp === "cota" ? MIN_COTA : tp === "titulo" ? MIN_NOME : tp === "anotacao" ? MIN_ANOT : MIN_RESTO;
     if (!(h > 0)) return { visivel: false, opacidade: 0, tipo: tp };
     if (h >= min + FADE) return { visivel: true, opacidade: 1, tipo: tp };
     if (h < min) return { visivel: false, opacidade: 0, tipo: tp };

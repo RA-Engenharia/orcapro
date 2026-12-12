@@ -486,6 +486,7 @@
       }
       if (d.modo === "inst") { if (global.BimInstArr) global.BimInstArr.mover(ev); return true; }
       if (d.modo === "vao") { if (global.BimVaoArr) global.BimVaoArr.mover(ev); return true; }
+      if (d.modo === "alcaV") { if (p && global.BimCorteAlinharUI) global.BimCorteAlinharUI.arrastar(d, p, ev); this.desenhar(id); return true; }
       if (!p) return true;
       if (d.modo === "janela") d.j = janela([d.p0[0], d.p0[1]], [p[0], p[1]], modoJanela(d.x, ev.clientX));
       else if (d.modo === "mover" || d.modo === "alca") {
@@ -522,6 +523,11 @@
         if (global.BimInstArr.iniciar(d.id, d.u, { clientX: d.x, clientY: d.y }, null)) d.modo = "inst";
         return;
       }
+      /* CORTE/ELEVAÇÃO (12/12/2026, js/bimcortealinharui.js): a seta do TOPO ou da BASE da parede sobe/desce a face */
+      if (a === "alca" && d.alca && !d.planta && /^c(topo|base)$/.test(String(d.alca.k))) {
+        if (global.BimCorteAlinharUI && global.BimCorteAlinharUI.iniciar(d)) d.modo = "alcaV";
+        return;
+      }
       if (a === "alca" && d.alca && d.planta && prc) {
         var est = this._estado(), R = Pr(), el = est && (est.caixas || []).filter(function (x) { return x.id === d.alca.id; })[0];
         var al = el && R ? R.alcas(el).filter(function (q) { return q.k === d.alca.k; })[0] : null;
@@ -556,6 +562,7 @@
       var c = this._cache(id); try { if (c && c.el && ev) c.el.releasePointerCapture(ev.pointerId); } catch (e) {}
       if (d.modo === "inst") { if (global.BimInstArr) { if (cancelou) global.BimInstArr.cancelar(); else global.BimInstArr.soltar(ev); } this.desenhar(id); return true; }
       if (d.modo === "vao") { if (global.BimVaoArr) { if (cancelou) global.BimVaoArr.cancelar(); else global.BimVaoArr.soltar(ev); } this.desenhar(id); return true; }
+      if (d.modo === "alcaV") { var CAu = global.BimCorteAlinharUI; if (CAu) { if (cancelou) CAu.cancelar(); else CAu.soltar(d, ev); } this.desenhar(id); return true; }
       if (cancelou) { if (global.BimVinculosUI) global.BimVinculosUI.soltar(); this.desenhar(id); return true; }
       var prc = this._precisao();
       if (!d.modo) {   /* CLIQUE */
@@ -660,6 +667,11 @@
           el("circle", { cx: p.x, cy: p.z, r: 5 * u1, "class": "sl-alca", "data-sl-alca": String(a.k), "data-sl-id": eid, "vector-effect": "non-scaling-stroke" });
         });
         if (d && d.modo === "alca" && d.base && d.dest) el("line", { x1: d.base.x, y1: d.base.z, x2: d.dest.x, y2: d.dest.z, "class": "sl-fantasma", "vector-effect": "non-scaling-stroke" });
+      }
+      /* CORTE/ELEVAÇÃO (12/12/2026, js/bimcortealinharui.js): as setas do topo e da base da parede, a cota do arraste e a
+         linha de referência do AL — o próprio módulo decide o que vale (AL armado, parede selecionada, modelador) */
+      if (!planta && global.BimCorteAlinharUI && global.BimCorteAlinharUI.desenhar) {
+        try { global.BimCorteAlinharUI.desenhar(id, el, u1, { sel: sel, d: d, ferr: this.ferramenta2d(), mod: modelador() }); } catch (eCA) {}
       }
       if (d && d.modo === "mover" && d.geoSel && d.dest) {
         var dx = d.dest.x - d.base.x, dz = d.dest.z - d.base.z;

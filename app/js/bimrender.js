@@ -754,7 +754,7 @@
         pr.folhas = (pr.folhas || []).concat([{ id: "f" + ((pr.folhas || []).length + 1), conteudo: "Render", blocos: [bloco] }]);
         if (!pr.id) delete pr.id;
         var ok = global.Store.salvar(eidv, "bim_pranchas", pr);
-        toast(ok ? "Render na prancha “Renders” (folha " + pr.folhas.length + "). Abra em Anotar › Pranchas." : "Não consegui salvar a prancha.", ok ? "ok" : "erro");
+        toast(ok ? "Render na prancha “Renders” (folha " + pr.folhas.length + "). Abra em Detalhar › Pranchas do projeto." : "Não consegui salvar a prancha.", ok ? "ok" : "erro");
         return !!ok;
       });
     },

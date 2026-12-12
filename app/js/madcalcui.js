@@ -801,7 +801,7 @@
     { id: "mad-calc-cype", rotulo: "Para o CYPE 3D", icone: "exportar", dica: "Pacote para o CYPE 3D: geometria, séries, liberações, cargas e o roteiro (.zip)." },
     { id: "mad-calc-compra", rotulo: "Lista de\ncompra", icone: "planilha", dica: "Madeira por espécie e seção com as barras comerciais (.xlsx)." }
   ];
-  function calcularModelo() { var U = global.MadCoberturaUI; if (U && U.calcularModelo) return U.calcularModelo({ origem: "marcenaria" }); toast("Nenhum telhado ou estrutura de madeira no modelo aberto. Desenhe o telhado (Arquitetura › Telhado) ou use 'Abrir exemplo'.", "aviso", 8000); return { ok: false, motivo: "sem-modelo" }; }
+  function calcularModelo() { var U = global.MadCoberturaUI; if (U && U.calcularModelo) return U.calcularModelo({ origem: "marcenaria" }); toast("Nenhum telhado ou estrutura de madeira no modelo aberto. Desenhe o telhado (Cobertura › Cobertura) ou use 'Abrir exemplo'.", "aviso", 8000); return { ok: false, motivo: "sem-modelo" }; }
   function registrar(reg) {
     var R = global.BimRibbon;
     if (!previa() || !R || !reg || !W()) return false;

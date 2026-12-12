@@ -11773,7 +11773,7 @@
         (function () { try { var rf = window.BimFolhaUI && BimFolhaUI.ativo() ? BimFolhaUI.ramoNavegador() : null; if (rf) return rf; } catch (eRf) {} return null; })() ||
         { id: "folhas", rotulo: "Folhas (todas)", icone: "prancha", n: pr.length, aberto: false,
           filhos: (window.PranchaVivaUI ? [{ id: "pr:viva", rotulo: "Prancha Viva (folha → 3D)", icone: "prancha", acao: "prancha-viva" }] : []).concat(pr.length ? pr.map(function (r) { return { id: "pr:" + r.id, rotulo: r.nome || "Prancha", icone: "prancha", fn: function () { self._bimAbrirPainel("pranchas"); self._prRender(); } }; })
-                            : [{ id: "pr:vazio", rotulo: "Nenhuma — Anotar → Pranchas do projeto", icone: "prancha", acao: "pranchas" }]) },
+                            : [{ id: "pr:vazio", rotulo: "Nenhuma — Detalhar → Pranchas do projeto", icone: "prancha", acao: "pranchas" }]) },
         { id: "tabelas", rotulo: "Tabelas/Quantidades", icone: "tabela", aberto: false, filhos: [
           { id: "t:qto", rotulo: "Quantitativos do modelo", icone: "calculadora", acao: "qto" },
           { id: "t:ins", rotulo: "Insumos do modelo", icone: "insumo", acao: "insumos-modelo" },
@@ -15730,7 +15730,7 @@
     _bimVxJanela: function (id) {
       if (id === "3d") { this.acao("bim-3d-janela", {}); return; }
       var self = this, st = this._bimVxEst(), v = this._bimVxAchar(id); if (!v) return;
-      if (v.tipo === "2d" || v.tipo === "folha") { UI.toast("A planta, o corte e a folha abrem nesta janela. Para ver junto com o 3D, use Vista › Janelas › Vistas lado a lado.", "info"); return; }
+      if (v.tipo === "2d" || v.tipo === "folha") { UI.toast("A planta, o corte e a folha abrem nesta janela. Para ver junto com o 3D, use Folhas › Janelas › Vistas lado a lado.", "info"); return; }
       if (v.janela && !v.janela.closed) { this._bimVxVoltar(id, false); return; }
       var w = null;
       try { w = window.open("", "orcapro-vista-" + id, "width=1200,height=800,resizable=yes"); } catch (e) { w = null; }

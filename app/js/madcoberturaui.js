@@ -150,7 +150,7 @@
   /* ------------------------------------------------------------ "CALCULAR" = O MODELO ABERTO
      Os botões Calcular (Madeira calculada, Marcenaria > Estruturas de madeira e > Cálculo estrutural) chamam isto: calcula o telhado SELECIONADO ou, sem seleção, TODOS os do modelo,
      pelo mesmo caminho do "Calcular a madeira" da cobertura (calcular(tid): tipologia automática T1/T2/T3/T3L/T4/T5/laje/pilares). Nunca carrega o exemplo: sem telhado, só avisa. */
-  var AVISO_SEM_MODELO = "Nenhum telhado ou estrutura de madeira no modelo aberto. Desenhe o telhado (Arquitetura › Telhado) ou use 'Abrir exemplo'.";
+  var AVISO_SEM_MODELO = "Nenhum telhado ou estrutura de madeira no modelo aberto. Desenhe o telhado (Cobertura › Cobertura) ou use 'Abrir exemplo'.";
   function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "ok", 7000); } catch (e) {} }
   function selecionados() { try { var b = B(), s = b && b.selecao ? b.selecao() : null; return arr(s && s.uids); } catch (e) { return []; } }
   function alvos(st) {
@@ -289,7 +289,7 @@
     UI_ESTADO.avisadoAntigo = UI_ESTADO.avisadoAntigo || {};
     antigosPendentes(st).forEach(function (tid) {
       if (UI_ESTADO.avisadoAntigo[tid]) return; UI_ESTADO.avisadoAntigo[tid] = 1;
-      status("Telhado " + tid + ": cálculo da madeira da versão anterior. Nada foi alterado. Migrar para a geometria do motor / Recalcular / Manter: Arquitetura › Madeira calculada.");
+      status("Telhado " + tid + ": cálculo da madeira da versão anterior. Nada foi alterado. Migrar para a geometria do motor / Recalcular / Manter: Cobertura › Telhado automático › Madeira calculada.");
     });
   }
   function migrarAgora(tid) {
@@ -326,7 +326,7 @@
   function ligarVigia() { if (!previa() || UI_ESTADO.timer || typeof global.setInterval !== "function") return; UI_ESTADO.timer = global.setInterval(function () { try { vigiar(); } catch (e) {} }, 1500); }
 
   /* ------------------------------------------------------------ a fita, a ferramenta e as Propriedades */
-  function passoTodos(fn) { var st = estado(), l = telhados(st); if (!l.length) { status("Lance um telhado (Arquitetura › Telhado) antes."); return; } l.forEach(function (t) { fn(t); }); }
+  function passoTodos(fn) { var st = estado(), l = telhados(st); if (!l.length) { status("Lance um telhado (Cobertura › Cobertura) antes."); return; } l.forEach(function (t) { fn(t); }); }
   function mudarCfg(campo, valor) {   /* valor = o novo valor ou uma função (valor atual do telhado → novo) */
     var P = UI_ESTADO.pref, n = 0;
     passoTodos(function (t) { var c = cfgDe(t); c[campo] = typeof valor === "function" ? valor(c[campo]) : valor; P[campo] = c[campo]; n++; if (t.calcMadeira) calcular(t.id, { cfg: c, silencioso: false }); else status("Ajuste guardado: vale no próximo cálculo (Madeira calculada › Calcular)."); });

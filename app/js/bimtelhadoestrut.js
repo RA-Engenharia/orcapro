@@ -172,7 +172,7 @@
     if (!t.ok) return { ok: false, motivo: "O telhado não fechou (ver os avisos dele): sem estrutura." };
     if (t.modo !== "perimetro") return { ok: false, motivo: "A estrutura automática é do telhado por perímetro." };
     /* T1: o telhado com MODELO já tem a estrutura derivada (js/bimtelhadoestrut.js modelar) — duas estruturas no mesmo telhado, não */
-    if (t.modelo && !opc.mesmoComModelo) return { ok: false, motivo: "Este telhado já tem a estrutura do modelo \"" + (MODELOS[t.modelo] ? MODELOS[t.modelo].rotulo : t.modelo) + "\" (Arquitetura › Telhado › Telhado completo). Para usar esta estrutura avulsa, escolha \"Sem estrutura\" no modelo antes." };
+    if (t.modelo && !opc.mesmoComModelo) return { ok: false, motivo: "Este telhado já tem a estrutura do modelo \"" + (MODELOS[t.modelo] ? MODELOS[t.modelo].rotulo : t.modelo) + "\" (Cobertura › Cobertura › Telhado completo). Para usar esta estrutura avulsa, escolha \"Sem estrutura\" no modelo antes." };
     var tel = T.telha(t.tipoId), avisos = [], premissas = [];
     var mat = opc.material === "aco" || opc.material === "madeira" ? opc.material : (tel && tel.familia === "sanduiche" ? "aco" : "madeira");
     var vao = fin(Number(opc.vaoTelha)) ? Number(opc.vaoTelha) : (tel ? tel.vaoMaxEntreApoios : null);

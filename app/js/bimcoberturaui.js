@@ -225,7 +225,7 @@
   }
   function sanca() {
     var st = estado(), fs = arr(st && st.forros).filter(function (f) { return f && f.ok; }), F = FD();
-    if (!fs.length) { status("Lance um forro antes (Cobertura › Forro)."); return; }
+    if (!fs.length) { status("Lance um forro antes (Acabamentos › Forro)."); return; }
     var ops = [];
     fs.forEach(function (f) {
       var ja = arr(st.sancas).filter(function (s) { return String(s.forro) === String(f.id); })[0];
@@ -236,7 +236,7 @@
   }
   function porForro(fn, rotulo) {
     var st = estado(), fs = arr(st && st.forros).filter(function (f) { return f && f.ok; });
-    if (!fs.length) { status("Lance um forro antes (Cobertura › Forro)."); return; }
+    if (!fs.length) { status("Lance um forro antes (Acabamentos › Forro)."); return; }
     fs.forEach(function (f) { fn(f, st); });
     void rotulo;
   }

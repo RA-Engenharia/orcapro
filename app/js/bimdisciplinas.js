@@ -154,7 +154,11 @@
     /* massa e terreno (js/bimterrenoui.js) */
     "p11-topo", "p11-dxf", "p11-csv", "p11-subregiao", "p11-rotular", "p11-plataforma", "p11-divisa", "p11-norte", "p11-comp", "p11-entorno", "p11-entorno-ver", "p11-entorno-remover"
   ]);
-  def(["civil", "estrutura"], ["piso", "editor", "graute", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
+  def(["civil", "estrutura"], ["piso", "editor", "graute", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
+  /* WOOD FRAME (js/woodframeui.js): sem disciplina declarada ele valia em todas — inofensivo enquanto morava na Folhas (comum); na
+     rodada 8 da interface (12/12/2026) foi para a Alvenaria (é sistema de vedação) e a aba Alvenaria passou a aparecer na Hidráulica
+     e na Elétrica. A parede de madeira é da arquitetura, da estrutura e da carpintaria. */
+  def(["civil", "estrutura", "marcenaria"], ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"]);
   /* PORTAS E JANELAS AUTOMÁTICAS (js/esqautoui.js, 20/10/2026): arquitetura */
   def("civil", ["esq-auto", "esq-auto-sel", "esq-auto-todos", "esq-auto-acess", "esq-auditar", "esq-criterios"]);
   /* MOBILIAR AMBIENTE (js/mobautoui.js, 21/10/2026) */

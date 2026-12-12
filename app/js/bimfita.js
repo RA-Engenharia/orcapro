@@ -91,8 +91,11 @@
      depois o que vale para todos (anotar, vista, analisar, quantitativos, gerenciar). */
   /* ⚠ 12/12/2026 (rodada 7 do especialista de interface, pedido do Rogério): Arquitetura, Anotar e Vista DIVIDIDAS DE PROPÓSITO em
      duas abas cada — a aba nova vem logo depois da mãe (Arquitetura › Cobertura, Anotar › Detalhar, Vista › Folhas). */
+  /* ⚠ 12/12/2026 (rodada 8, pedido do Rogério: "o nome do botão é importante; só-ícone é o ÚLTIMO recurso, não o normal a 1440"):
+     a Vista ganhou a irmã EXIBIR (navegar, exibir, estilo — o que o Revit põe na barra de controle da vista, não na fita) e a Vista
+     ficou como a aba Vista do Revit (Gráficos, Apresentação, Criar). Medido com tools/bim-fita-varredura-mais.js. */
   var ORDEM = ["arquivo", "modificar", "arquitetura", "cobertura", "alvenaria", "estrutura", "metalica", "icamento", "marcenaria", "instalacoes", "eletrica", "acabamentos",
-    "volume", "massa-terreno", "anotar", "detalhar", "vista", "folhas", "analisar", "quantitativos", "gerenciar"];
+    "volume", "massa-terreno", "anotar", "detalhar", "vista", "exibir", "folhas", "analisar", "quantitativos", "gerenciar"];
 
   /* um comando novo (o mesmo formato do js/bimribbon.js) */
   function c(id, rotulo, icone, dica, extra) {
@@ -231,32 +234,34 @@
     { nome: "Similar e grupos", grande: true, ids: ["criar-similar", "criar-grupo", "editar-grupo", "desagrupar", "colar-niveis"] }
   ];
   /* ⚠ Explodida é o PRIMEIRO painel da Vista (03/11/2026): a faixa tem ~4.400 px e o painel, no meio, ficava fora da tela, rolado. */
-  var ABA_VISTA = [
+  /* ⚠ RODADA 8 (12/12/2026): a VISTA É A ABA VISTA DO REVIT — Gráficos · Apresentação · Criar (plantas, cortes, elevações). Navegar,
+     Exibir, Estilo e a Explodida foram para a aba EXIBIR (logo depois); Tabelas e legenda para Quantitativos (é levantamento).
+     A 1440 px a Vista tinha 5 painéis só com o ícone em todas as 8 disciplinas (2.704 px de faixa num lugar de 1.440). */
+  var ABA_EXIBIR = [
+    /* ⚠ Explodida é o PRIMEIRO painel (03/11/2026: no meio da faixa ele ficava fora da tela) — agora da aba Exibir */
     { nome: "Explodida", ids: ["explodir", "explodir-montar", "cotas-vivas"] },
     { nome: "Navegar", ids: ["home", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
     { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d"] },
-    { nome: "Estilo e projeção", ids: ["estilo", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] },
+    { nome: "Estilo e projeção", ids: ["estilo", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] }
+  ];
+  var ABA_VISTA = [
     { nome: "Gráficos da vista", ids: ["modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
       "estilos-objeto"] },
+    { nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
     { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
-    { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
-    { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] }
+    { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] }
   ];
   /* ⚠ 12/12/2026 — a Vista DIVIDIDA DE PROPÓSITO (pedido do Rogério: "cada aba cabe a 1440 px sem Mais painéis"). Eram 14 painéis e
      ~5.000 px de faixa: a 1440 px onze iam para o "Mais painéis". Fica na Vista o que se faz NA vista (navegar, exibir, gráficos, criar
      vistas e tabelas — o View › Create do Revit); vai para FOLHAS o que monta e entrega o desenho (folhas, desenho na folha, exportar,
      apresentação) e as janelas, como o fim da aba View do Revit (Sheet Composition · Windows). Nenhum id, ação ou atalho mudou. */
+  /* rodada 8: ficam a composição da folha, o Exportar e as Janelas (Revit: Sheet Composition · Windows); o Desenho na folha foi para
+     Detalhar (é desenho 2D, junto da linha de detalhe e da nuvem), a Apresentação para a Vista e o Wood Frame para a Alvenaria */
   var ABA_FOLHAS = [
     { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
-    /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava */
-    { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
     { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote"] },
-    { nome: "Apresentação", ids: ["cena", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
     { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
-      "fx-interface"] },
-    /* rodada 5 (11/12/2026): o Wood Frame (js/woodframeui.js) e os 5 comandos de vista/folha acima chegavam depois da organização
-       e caíam num painel chamado só "Mais" */
-    { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] }
+      "fx-interface"] }
   ];
   /* na Vista os botões são pequenos (3 por coluna): são ~60 comandos — fora estes, que são o que mais se usa */
   var GRANDES_VISTA = { "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
@@ -269,10 +274,9 @@
     { nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
     { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },
     { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
-    { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
     { nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
-    { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] },
-    { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] },
+    /* rodada 8 (12/12/2026): Mobiliário e Marmoraria foram para Acabamentos (o interior pronto) e Incêndio e acessibilidade para Analisar
+       (três dos quatro comandos são auditoria). A 1440 px a Arquitetura tinha 6 painéis só com o ícone (2.389 px num lugar de 1.440). */
     { nome: "Reforma", ids: ["demolir"] }
   ];
   /* ⚠ 12/12/2026 — a Arquitetura DIVIDIDA DE PROPÓSITO (pedido do Rogério): 16 painéis, ~4.000 px; a 1440 px dez iam para o "Mais
@@ -285,13 +289,16 @@
     { nome: "Telhado automático", ids: ["telhado-auto", "telhado-ambientes", "telhado-param", "mad-cob"] },
     { nome: "Estrutura e telhas", ids: ["cob-estrutura", "cob-telha", "cob-platibanda", "cob-quant"] },
     { nome: "Calhas e pluvial", ids: ["cob-calha", "cob-calha-calc", "cob-pluvial", "cob-descida"] },
-    { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
+    /* rodada 8: o Forro (forro, sanca, estrutura do forro, luminárias embutidas) foi para Acabamentos — é o teto pronto, não o telhado */
     { nome: "Contorno", ids: ["editar-contorno", "ajustar-paredes", "ajustar-tudo-paredes"] }
   ];
   var ABA_ALVENARIA = [
     { nome: "Modulação", ids: ["conferir-modulacao"] },
     { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alvenaria-assentada"] },
-    { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] }
+    { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] },
+    /* rodada 8 (12/12/2026): o Wood Frame (js/woodframeui.js) é sistema de VEDAÇÃO, como a alvenaria e o Blocok — saiu da Folhas, que
+       a 1440 px tinha 5 painéis só com o ícone */
+    { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] }
   ];
   /* ⚠ RODADA 5 DO ESPECIALISTA DE INTERFACE (11/12/2026): 12 comandos do concreto (js/concui.js, js/concvisual.js) chegavam
      depois da organização e caíam no painel "Mais" — que ia inteiro para o "Mais painéis" com ~540 px vazios na faixa.
@@ -312,7 +319,12 @@
   var ABA_ACABAMENTOS = [
     { nome: "Camadas e padrões", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },
     { nome: "Piso e revestimento", ids: ["paginar-piso", "paginar-parede", "pranchas-paginacao", "rodape-acab"] },
-    { nome: "Pintar", ids: ["pintar-face", "dividir-face", "remover-pintura"] }
+    { nome: "Pintar", ids: ["pintar-face", "dividir-face", "remover-pintura"] },
+    /* rodada 8 (12/12/2026): o interior pronto mora aqui — o teto (Forro, saiu da Cobertura), os móveis (Mobiliário) e as bancadas de
+       pedra (Marmoraria), as duas da Arquitetura. Nenhum id, ação ou atalho mudou. */
+    { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
+    { nome: "Mobiliário", ids: ["mob-auto", "mob-opcoes", "mob-auditar"] },
+    { nome: "Marmoraria", ids: ["marm-ambiente", "marm-banho", "marm-cozinha", "marm-executivo", "marm-precos", "marm-orcamento"] }
   ];
   var ABA_INSTALACOES = [
     { nome: "Hidrossanitário", ids: ["componentes", "tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "hid-cad-tubo"] },
@@ -404,17 +416,24 @@
      (o Detail do Revit). Nenhum id, ação ou atalho mudou. */
   var ABA_DETALHAR = [
     { nome: "Detalhe 2D", ids: ["p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-estilos-linha", "p7-padroes-linha"] },
+    /* B3 (01/12): o desenho na folha tem painel próprio — sem estar aqui ia para "Mais" e ninguém achava. Rodada 8: veio da Folhas para
+       cá — linha, retângulo, círculo, imagem, norte, escala e nuvem são desenho 2D, como a linha de detalhe */
+    { nome: "Desenho na folha", ids: ["folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem"] },
     { nome: "Revisões", ids: ["p7-nuvem", "p7-revisoes"] },
     { nome: "Documentar", ids: ["anotacao", "foto", "pranchas"] }
   ];
   var ABA_ANALISAR = [
     { nome: "Compatibilizar", ids: ["clash"] },
     { nome: "Cortes no 3D", ids: ["planta", "corte"] },
-    { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] }
+    { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] },
+    /* rodada 8: veio da Arquitetura — auditar incêndio e acessibilidade é verificação do projeto */
+    { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] }
   ];
   var ABA_QUANTITATIVOS = [
     { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
-    { nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] }
+    { nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] },
+    /* rodada 8: veio da Vista — a tabela de quantidades e o levantamento de material são o levantamento do modelo */
+    { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] }
   ];
   var ABA_ICAMENTO = [
     { nome: "Peso", ids: ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio"] },
@@ -450,6 +469,7 @@
     { id: "anotar", rotulo: "Anotar", paineis: ABA_ANOTAR },
     { id: "detalhar", rotulo: "Detalhar", paineis: ABA_DETALHAR },
     { id: "vista", rotulo: "Vista", paineis: ABA_VISTA, grandes: GRANDES_VISTA },
+    { id: "exibir", rotulo: "Exibir", paineis: ABA_EXIBIR, grandes: GRANDES_VISTA },
     { id: "folhas", rotulo: "Folhas", paineis: ABA_FOLHAS, grandes: GRANDES_VISTA },
     { id: "analisar", rotulo: "Analisar", paineis: ABA_ANALISAR },
     { id: "quantitativos", rotulo: "Quantitativos", paineis: ABA_QUANTITATIVOS },
@@ -472,6 +492,17 @@
     "hid-cad-tubo": "Tubos do DWG",
     /* rodada 5: no painel "Cálculo e critérios" o "do pré-lançamento" (≈ 90 px) empurrava o Projeto estrutural para o "Mais" (a dica diz tudo) */
     "conc-criterios": "Critérios"
+  };
+  /* RÓTULOS CURTOS (rodada 8, 12/12/2026 — o nome do botão importa, e o só-ícone é o último recurso): dentro do painel o contexto já
+     diz o resto ("Esquadrias › Auditar"), e o nome curto cabe com o nome à vista a 1440 px. A DICA começa com o nome completo
+     (o title do botão é a dica; o aria-label e o rótulo do botão pequeno são o nome curto). Nenhum id, ação ou atalho muda. */
+  var ROTULOS_CURTOS = {
+    "esq-auto": "Automáticas", "esq-auditar": "Auditar", "esq-criterios": "Critérios",
+    "separador-ambiente": "Separador", "identificador-ambiente": "Identificador", "esquema-cores": "Cores",
+    /* aba Exibir: a 3ª coluna do painel Exibir (164 px) era o que tirava o nome dos botões do Estilo e projeção a 1440 px */
+    "foco-categorias": "Categorias", "cores-categoria-paleta": "Paleta de cores",
+    /* a Desenho na folha veio para Detalhar, ao lado do painel Revisões: duas "Nuvem de revisão" na mesma aba — a da folha diz onde é */
+    "folha-nuvem": "Nuvem na folha"
   };
 
   /* a aba contextual: os painéis por categoria da seleção */
@@ -505,9 +536,9 @@
   var CHAVE_FINAS = "orcapro:bim:linhas-finas";
 
   var BimFita = {
-    ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR,
+    ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_EXIBIR: ABA_EXIBIR, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR,
     /* as abas divididas em 12/12/2026: a mãe de cada aba nova (quem procura um comando "na Vista" acha também na Folhas) */
-    ABA_MAE: { cobertura: "arquitetura", detalhar: "anotar", folhas: "vista" }, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG,
+    ABA_MAE: { cobertura: "arquitetura", detalhar: "anotar", folhas: "vista", exibir: "vista" }, CTX_PAINEIS: CTX_PAINEIS, ORG: ORG, REMOVIDOS_ORG: REMOVIDOS_ORG, ROTULOS_ORG: ROTULOS_ORG, ROTULOS_CURTOS: ROTULOS_CURTOS,
     QA_PADRAO: QA_PADRAO, ALTERNATIVA: ALTERNATIVA, ATALHOS_FX: ATALHOS_FX, EM_DESENVOLVIMENTO: EM_DESENVOLVIMENTO,
     _clip: null, _ctx: null, _ctxAssin: "", _G: null,
 
@@ -568,6 +599,10 @@
           if (p.grande === true && !cm.grande) cm = self._copia(cm, { grande: true });
           /* o rótulo trocado pela organização (dois botões com o mesmo nome na mesma disciplina) */
           if (ROTULOS_ORG[cm.id] && cm.rotulo !== ROTULOS_ORG[cm.id]) cm = self._copia(cm, { rotulo: ROTULOS_ORG[cm.id] });
+          if (ROTULOS_CURTOS[cm.id] && cm.rotulo !== ROTULOS_CURTOS[cm.id]) {
+            var nomeInteiro = String(cm.rotulo || "").split("\n").join(" ");
+            cm = self._copia(cm, { rotulo: ROTULOS_CURTOS[cm.id], dica: nomeInteiro + ": " + String(cm.dica || "") });
+          }
           cs.push(cm);
         });
         return { nome: p.nome, comandos: cs };
