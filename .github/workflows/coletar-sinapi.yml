@@ -80,30 +80,42 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Instalar o leitor de planilha
         # o gerador oficial da casa lê o .xlsx da CAIXA com esta biblioteca
         run: npm install --no-save xlsx@0.18.5
 
-      - name: O que a CAIXA tem publicado
-        run: node ferramentas/coletar-sinapi.js --listar
-
-      - name: Coletar
+      - name: Coletar (da CAIXA; se ela recusar o GitHub, do servidor OrçaPRO)
+        # ⚠ 14/12/2026: a API da CAIXA passou a devolver página HTML de bloqueio
+        #   para as máquinas do GitHub (o mesmo endereço responde do PC e do VPS).
+        #   O servidor roda o MESMO coletor todo dia e publica os mesmos arquivos;
+        #   espelhar-do-servidor.js baixa de lá e CONFERE de novo antes de gravar.
         run: |
           set -euo pipefail
           COMP="${{ inputs.competencia }}"
           JAN="${{ inputs.janela || '9' }}"
           PODAR=""
           if [ "${{ inputs.podar }}" != "false" ]; then PODAR="--podar"; fi
-          if [ -n "$COMP" ]; then
-            node ferramentas/coletar-sinapi.js --comp "$COMP" --desonerada 1
+          if node ferramentas/coletar-sinapi.js --listar; then
+            echo "ORIGEM=lista oficial da CAIXA (categoria 888 da lista Downloads)" >> "$GITHUB_ENV"
+            if [ -n "$COMP" ]; then
+              node ferramentas/coletar-sinapi.js --comp "$COMP" --desonerada 1
+            else
+              node ferramentas/coletar-sinapi.js --janela "$JAN" --desonerada 2 $PODAR
+            fi
           else
-            node ferramentas/coletar-sinapi.js --janela "$JAN" --desonerada 2 $PODAR
+            echo "::warning::a CAIXA recusou o GitHub; copiando do servidor OrçaPRO (mesmo coletor, conferido de novo aqui)"
+            echo "ORIGEM=servidor OrçaPRO (que coleta da CAIXA todo dia), conferido de novo no espelho" >> "$GITHUB_ENV"
+            if [ -n "$COMP" ]; then
+              node ferramentas/espelhar-do-servidor.js --comp "$COMP" --desonerada 1
+            else
+              node ferramentas/espelhar-do-servidor.js --janela "$JAN" --desonerada 2 $PODAR
+            fi
           fi
 
       - name: Conferir o manifesto contra a pasta
@@ -125,7 +137,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add app/data
           git commit -m "SINAPI: acervo em ${ACERVO}" \
-            -m "Coleta automática a partir da lista oficial da CAIXA (categoria 888 da lista Downloads). Competência mais nova: ${NOVA}." \
+            -m "Coleta automática: ${ORIGEM}. Competência mais nova: ${NOVA}." \
             -m "Cada competência traz preço e analítico nas 27 UFs, comprimidos. O espelho entrega para a frota na varredura diária do dia seguinte, sem VPS e sem ERP local."
           git push
           echo "publicado: acervo agora é ${ACERVO}"
