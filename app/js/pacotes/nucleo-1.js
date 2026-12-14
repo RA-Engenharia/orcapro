@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.533",
+versao: "1.2.534",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -75185,7 +75185,7 @@ var leituraEnc = leitura, encFalta = "", encOrigem = null;
 var temLinhasEnc = !!(leitura && leitura.encargos && Array.isArray(leitura.encargos.linhas) && leitura.encargos.linhas.length);
 var porBaseEnc = (leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base)) ? leitura.encargos.por_base : [];
 var bloqueioEnc = leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base) ? s(leitura.encargos.bloqueio) : "";
-if (!bloqueioEnc && porBaseEnc.some(function (t) { return !(t && Array.isArray(t.linhas) && t.linhas.length); })) bloqueioEnc = "a tabela de encargos de uma das bases veio incompleta do CertamePRO";
+if (!bloqueioEnc && porBaseEnc.some(function (t) { return !(t && (t.formato === "profissoes" ? sicroInteira(t) : (Array.isArray(t.linhas) && t.linhas.length))); })) bloqueioEnc = "a tabela de encargos de uma das bases veio incompleta do CertamePRO";
 if (!bloqueioEnc && porBaseEnc.length) {
 var regs = {}; porBaseEnc.forEach(function (t) { regs[t.desonerado === true ? "d" : (t.desonerado === false ? "n" : "?")] = true; });
 if (Object.keys(regs).length !== 1 || regs["?"]) bloqueioEnc = "as tabelas de encargos das bases vieram em regimes diferentes (ou sem regime)";
@@ -75284,8 +75284,11 @@ enc = { ok: false, motivo: bloqueioEnc };
 encFalta = bloqueioEnc.charAt(0).toUpperCase() + bloqueioEnc.slice(1) + ". Nenhuma tabela foi posta no lugar. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF), ou anexe a tabela de encargos do órgão. Nenhum valor foi estimado.";
 } else if (escEnc === "orgao" && porBaseEnc.length) {
 var partesEnc = porBaseEnc.map(function (t) {
-var pe = parseEncargos({ encargos: t, tabelas: { desonerado: t.desonerado === true } });
-pe.rotuloBase = s(t.rotulo) || s(t.base); pe.fonteBase = s(t.fonte);
+var pe = t.formato === "profissoes"
+? { ok: true, regimeSabido: true, desonerado: t.desonerado === true, sicro: true, profissoes: t.profissoes, legenda: t.legenda || {}, grupos: [], avisos: [] }
+: parseEncargos({ encargos: t, tabelas: { desonerado: t.desonerado === true } });
+pe.rotuloBase = s(t.rotulo) || (t.formato === "profissoes" ? "SICRO " + s(t.uf) + " " + s(t.vigencia) + (t.desonerado === true ? " (com desoneração)" : " (sem desoneração)") : s(t.base));
+pe.fonteBase = s(t.fonte);
 return pe;
 });
 var falhaP = partesEnc.filter(function (pe) { return !pe.ok || !pe.regimeSabido; })[0];
@@ -75293,15 +75296,17 @@ if (falhaP) {
 enc = { ok: false, motivo: "a tabela de encargos da base " + falhaP.rotuloBase + " não fechou (" + (falhaP.ok ? "regime não confirmado" : falhaP.motivo) + ")" };
 enc.pendTexto = enc.motivo + ". Nenhum valor foi estimado.";
 } else {
-enc = {}; Object.keys(partesEnc[0]).forEach(function (k) { enc[k] = partesEnc[0][k]; });
+var baseEnc = partesEnc.filter(function (pe) { return !pe.sicro; })[0] || partesEnc[0];
+enc = {}; Object.keys(baseEnc).forEach(function (k) { enc[k] = baseEnc[k]; });
 enc.porBase = partesEnc; enc.avisos = [];
 partesEnc.forEach(function (pe) { pe.avisos.forEach(function (a) { enc.avisos.push(pe.rotuloBase + ": " + a); }); });
 encOrigem = { tipo: "por_base", fonte: s(leitura.encargos.fonte) };
-pend.dados.push("Encargos: o edital não trouxe a tabela de encargos e a planilha usa " + partesEnc.length + " bases; saiu uma tabela oficial por base (" +
-partesEnc.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), enviada pelo CertamePRO.");
+pend.dados.push(partesEnc.length > 1
+? "Encargos: a planilha usa " + partesEnc.length + " bases; saiu uma tabela oficial por base (" + partesEnc.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), enviada pelo CertamePRO."
+: "Encargos: saiu a tabela oficial " + partesEnc[0].rotuloBase + ", enviada pelo CertamePRO.");
 }
 } else enc = parseEncargos(leituraEnc);
-if (enc.ok && etot && etot.horista > 0 && etot.mensalista > 0) {
+if (enc.ok && enc.total && etot && etot.horista > 0 && etot.mensalista > 0) {
 enc.totaisOrgao = { horista: etot.horista, mensalista: etot.mensalista, fonte: s(etot.fonte) };
 if (!encOrigem && (Math.abs(enc.total.horista - etot.horista) > 0.015 || Math.abs(enc.total.mensalista - etot.mensalista) > 0.015)) {
 enc.totaisOrgao.diverge = true;
@@ -75456,7 +75461,7 @@ else add("Composição do BDI", "ok", "Composição presente (" + d.bdi.grupos.l
 var en = d.enc;
 if (!(en && en.ok)) add("Composição dos encargos sociais", "reprovado", en && en.pendTexto ? en.pendTexto : "Encargos não informados.");
 else if (en.porBase && en.porBase.length) {
-var nNLb = 0; en.porBase.forEach(function (pe) { pe.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNLb++; }); }); });
+var nNLb = 0; en.porBase.forEach(function (pe) { (pe.grupos || []).forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNLb++; }); }); });
 if (nNLb) add("Composição dos encargos sociais", "nao_conferido", "Tabelas por base presentes; " + nNLb + " linha(s) com valor não lido (saem como PENDÊNCIA).");
 else add("Composição dos encargos sociais", "ok", "Uma tabela oficial por base (" + en.porBase.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), regime " + (en.desonerado ? "desonerado" : "não desonerado") + " confirmado.");
 }
@@ -75973,17 +75978,38 @@ h += '<div class="ld-pend">PENDÊNCIA: ' + (d.enc.pendTexto ? esc(d.enc.pendText
 return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
 }
 if (d.enc.porBase && d.enc.porBase.length) {
-h += '<p class="ld-nota">A planilha usa ' + d.enc.porBase.length + ' bases de preço e cada uma orça a mão de obra com os seus encargos sociais: segue a tabela oficial de cada base, no regime ' +
+if (d.enc.porBase.length > 1) h += '<p class="ld-nota">A planilha usa ' + d.enc.porBase.length + ' bases de preço e cada uma orça a mão de obra com os seus encargos sociais: segue a tabela oficial de cada base, no regime ' +
 (d.enc.desonerado ? 'desonerado' : 'não desonerado') + '.</p>';
 d.enc.porBase.forEach(function (pe) {
-h += '<p class="ld-ext" style="font-style:normal;margin-top:4mm"><b>Encargos sociais da base ' + esc(pe.rotuloBase) + '</b></p>' + tabelaEncargos(pe) +
-'<p class="ld-nota">' + esc(pe.fonteBase) + '; totais da tabela: horista ' + esc(P(pe.total.horista)) + ', mensalista ' + esc(P(pe.total.mensalista)) + '.</p>';
+h += '<p class="ld-ext" style="font-style:normal;margin-top:4mm"><b>Encargos sociais da base ' + esc(pe.rotuloBase) + '</b></p>';
+if (pe.sicro) { h += tabelaSicro(pe) + '<p class="ld-nota">' + esc(pe.fonteBase) + '.</p>'; return; }
+h += tabelaEncargos(pe) + '<p class="ld-nota">' + esc(pe.fonteBase) + '; totais da tabela: horista ' + esc(P(pe.total.horista)) + ', mensalista ' + esc(P(pe.total.mensalista)) + '.</p>';
 });
 return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
 }
 h += tabelaEncargos(d.enc);
 h += '<p class="ld-nota">' + notaEncargos(d.enc) + '</p>';
 return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
+}
+function tabelaSicro(pe) {
+var lg = pe.legenda || {}, gr = { A: [], B: [], C: [], D: [] };
+Object.keys(lg).forEach(function (k) { var g = k.charAt(0); if (gr[g]) gr[g].push(k + " " + lg[k]); });
+var nota = ["A", "B", "C", "D"].filter(function (g) { return gr[g].length; }).map(function (g) { return "Grupo " + g + ": " + gr[g].join("; "); }).join(". ");
+var t = (nota ? '<p class="ld-nota">' + esc(nota) + '.</p>' : '') +
+'<table class="ld-t ld-split" style="width:170mm;margin:0 auto"><colgroup><col style="width:14mm"><col style="width:62mm"><col style="width:9mm">' +
+'<col style="width:13mm"><col style="width:13mm"><col style="width:13mm"><col style="width:13mm"><col style="width:16mm"><col style="width:17mm"></colgroup>' +
+'<thead><tr><th>CÓDIGO</th><th>PROFISSÃO</th><th>UN.</th><th>A %</th><th>B %</th><th>C %</th><th>D %</th><th>TOTAL %</th><th>APLICADO %</th></tr></thead><tbody>';
+pe.profissoes.forEach(function (p) {
+t += '<tr>' + td(esc(s(p.codigo))) + td(esc(s(p.descricao))) + td(esc(s(p.unidade))) + tdN(P(p.A)) + tdN(P(p.B)) + tdN(P(p.C)) + tdN(P(p.D)) +
+tdN(P(p.total)) + tdN(P(p.media_movel)) + '</tr>';
+});
+return t + '</tbody></table>';
+}
+function sicroInteira(t) {
+var ps = Array.isArray(t.profissoes) ? t.profissoes : [];
+return ps.length > 0 && (t.desonerado === true || t.desonerado === false) && ps.every(function (p) {
+return p && s(p.codigo) && ["A", "B", "C", "D", "total", "media_movel"].every(function (k) { return typeof p[k] === "number" && isFinite(p[k]); });
+});
 }
 function tabelaEncargos(e) {
 var t = '<table class="ld-t ld-split" style="width:150mm;margin:0 auto"><colgroup><col style="width:14mm"><col style="width:96mm"><col style="width:20mm"><col style="width:20mm"></colgroup><thead><tr><th>COD</th><th>DESCRIÇÃO</th><th>HORISTA %</th><th>MENSALISTA %</th></tr></thead><tbody>';
