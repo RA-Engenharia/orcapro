@@ -2302,7 +2302,9 @@
         if (!R) { toast((H.estado && H.estado.msg && H.estado.msg.t) || "Não consegui dimensionar o hidrossanitário: abra Instalações › Hidro e confira.", "erro"); return false; }
       }
       var ok = H.pranchas();
-      if (!ok && H.estado && H.estado.msg) toast(H.estado.msg.t, H.estado.msg.k === "erro" ? "erro" : "aviso");
+      /* trava de diâmetros: o pranchas() já abriu a janela "Recalcular e aplicar diâmetros e gerar" (14/12/2026) — o toast repetiria o texto por baixo dela */
+      var abriuPorta = !ok && !!(H.estado && H.estado.portaTrava);   /* o próprio pranchas() diz se a janela abriu: sem janela, o toast é a única notícia */
+      if (!ok && !abriuPorta && H.estado && H.estado.msg) toast(H.estado.msg.t, H.estado.msg.k === "erro" ? "erro" : "aviso");
       return ok;
     },
     /* depois do Gerar: o CAD único (e/ou o DWG) do conjunto recém-gerado, da mesma geração */

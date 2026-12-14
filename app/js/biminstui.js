@@ -1092,6 +1092,56 @@
       return melhor;
     },
 
+    /* TOMADA DA VENTILAÇÃO (14/12/2026): o esgoto sob o clique de onde a ventilação sai, a até 15 cm em planta.
+       1º o tubo de queda (esgoto vertical): o TOPO dele — a ventilação primária continua para cima (vários trechos na mesma prumada: o mais alto);
+       senão o corpo de um esgoto não vertical (entre 2 % e 98 % dele, como o "meio" do agarrar): a junção nasce ali.
+       → { tipo: "tomada", modo: "topo"|"corpo", x, y, z, dn, trecho } | null */
+    agarrarTomadaVent: function (estado, p) {
+      var I = BI(), RAIO = 0.15; this._avisoTomada = ""; if (!I || !estado || !p) return null;   // hid:ok 15 cm: o mesmo raio de captura do agarrar
+      var trs = ((estado.instalacoes || {}).trechos || []).filter(function (t) { return t && t.sistema === "esgoto" && t.p1 && t.p2; });
+      /* ⚠ (revisão Codex, 14/12/2026) o MESMO critério de vertical do motor (BimInst geometria: desvio em planta até 5 % do comprimento) — o
+         tubo de queda com 1 cm de desvio lateral é vertical para a rede e não era achado aqui */
+      function vert(t) { var dx = t.p2.x - t.p1.x, dy = t.p2.y - t.p1.y, dz = t.p2.z - t.p1.z, L = Math.sqrt(dx * dx + dy * dy + dz * dz); return L > 0 && Math.sqrt(dx * dx + dz * dz) <= 0.05 * L; }   // hid:ok 5 %: o vertical de BimInst.geometria
+      function dPl(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); }
+      function d3(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+      /* ⚠ (revisão Codex, volta 2) o tubo de queda do PRÉDIO (hidpredio, "predio") tem a ventilação gerada pelo Projeto: a rede recusa a emenda
+         nele, e a ferramenta dizia "Ligado" com o pé da ventilação solto. Fica fora, com o motivo na mensagem */
+      var selfT = this, predioPerto = null;
+      function doPredio(t) { if (!t.predio) return false; predioPerto = predioPerto || t; return true; }
+      /* ⚠ (revisão Codex) o tubo SOB O CURSOR primeiro (o mais perto, vertical ou deitado): antes o topo mais ALTO a até 15 cm vencia e o clique
+         no eixo de uma prumada escolhia a vizinha, 14 cm ao lado, só por ser mais alta */
+      var melhor = null;
+      trs.forEach(function (t) {
+        if (vert(t)) {
+          var qT = t.p1.y >= t.p2.y ? t.p1 : t.p2, dT = dPl(qT, p);
+          if (dT <= RAIO && doPredio(t)) return;
+          if (dT <= RAIO && (!melhor || dT < melhor.d)) melhor = { modo: "topo", t: t, q: qT, d: dT };
+          return;
+        }
+        var ax = t.p2.x - t.p1.x, az = t.p2.z - t.p1.z, L2 = ax * ax + az * az; if (!(L2 > 1e-9)) return;
+        var u = ((p.x - t.p1.x) * ax + (p.z - t.p1.z) * az) / L2; if (u <= 0.02 || u >= 0.98) return;   // hid:ok 2 % das pontas: o mesmo corte do "meio" do agarrar
+        var q = { x: t.p1.x + ax * u, y: t.p1.y + (t.p2.y - t.p1.y) * u, z: t.p1.z + az * u }, d = dPl(q, p);
+        if (d <= RAIO && (!melhor || d < melhor.d)) melhor = { modo: "corpo", t: t, q: q, d: d };
+      });
+      var avisoPredio = function () { if (predioPerto) selfT._avisoTomada = " O tubo de queda " + predioPerto.id + " é do prédio (Projeto): a ventilação dele já sai do Projeto — a tomada não é feita nele."; return null; };
+      if (!melhor) return avisoPredio();
+      if (melhor.modo === "corpo") return { tipo: "tomada", modo: "corpo", x: r4(melhor.q.x), y: r6(melhor.q.y), z: r4(melhor.q.z), dn: Number(melhor.t.dn) || 0, trecho: melhor.t.id };
+      /* a prumada em vários trechos: sobe pelos trechos verticais EMENDADOS no topo (pé no topo do anterior, dentro da tolerância de nó) até o último */
+      var tA = melhor.t, qA = melhor.q, usados = [tA], achou = true;
+      while (achou) {
+        achou = false;
+        trs.forEach(function (u2) {
+          if (achou || !tA || usados.indexOf(u2) >= 0 || !vert(u2)) return;
+          var lo = u2.p1.y <= u2.p2.y ? u2.p1 : u2.p2, hi = lo === u2.p1 ? u2.p2 : u2.p1;
+          /* ⚠ (revisão Codex, volta 2) a MESMA distância 3D de nó do motor (BimInst: dist ≤ TOL): 18 mm em planta + 18 mm em altura = 25 mm,
+             desligados para a rede — antes a busca subia para a outra prumada */
+          if (d3(lo, qA) <= I.TOL + 1e-6 && hi.y > qA.y + 1e-6) { if (doPredio(u2)) { achou = false; tA = null; return; } tA = u2; qA = hi; usados.push(u2); achou = true; }
+        });
+        if (!tA) return avisoPredio();
+      }
+      return { tipo: "tomada", modo: "topo", x: qA.x, y: qA.y, z: qA.z, dn: Number(tA.dn) || 0, trecho: tA.id };
+    },
+
     /* ⚠ CLICAR EM QUALQUER LUGAR DA LOUÇA (29/11/2026, hidro à mão F1 — o Rogério: "vou escolher a peça, vamos supor uma pia; a saída da pia ele vai
        identificar"): o clique DENTRO da caixa de contorno da família (em planta; no 3D o ponto que a malha dela devolve) vale o ponto de ligação dela no
        sistema da ferramenta — o mesmo que o pontinho do conector seria. Mais de um conector do sistema: o mais perto do clique. Vários volumes sob o
@@ -1161,9 +1211,18 @@
         var aL = this.alvoSobreLouca(est, ctx.famAval, p, c.sistema);
         if (aL) { alvo = aL; sobreLouca = true; p = { x: aL.x, y: aL.y, z: aL.z }; }
       }
+      /* ⚠ VENTILAÇÃO SAINDO DO ESGOTO (14/12/2026, cliente: "quero fazer a prumada e toda vez que tento colocar a ventilação junto, não consigo").
+         Com o sistema Ventilação, o agarrar só enxerga tubo de ventilação: o clique em cima do tubo de queda era um ponto solto, e mesmo encostado a
+         rede não ligava (sistemas diferentes só se ligam com a ponta da ventilação marcada "continua" — escondido em Propriedades). Agora o 1º clique
+         da Ventilação sobre um esgoto é a TOMADA: no topo do tubo de queda (ventilação primária) ou no corpo de um esgoto (o tê/junção nasce nele),
+         e o 1º trecho sai marcado (ver _tomadaVent em _opTrecho) */
+      if (!ed.p1 && !alvo && !livre && c.ferramenta === "tubo" && c.sistema === "ventilacao" && !(ev && (ev._corte || ev._ensaio))) {
+        var aV = this.agarrarTomadaVent(est, p), avisoTom = this._avisoTomada || "";
+        if (aV) { alvo = aV; p = { x: aV.x, y: aV.y, z: aV.z }; }
+      }
       /* ⚠ O NÍVEL DO TRAÇO (14/12/2026): 1º clique escolhe (o da peça de onde sai, não o da vista); os seguintes usam o mesmo — ver _nivelTraco */
       var avisoNivel = "";
-      if (!ed.p1) { var nT = this._nivelTraco(est, alvo, base); base = nT.base; avisoNivel = nT.aviso; }
+      if (!ed.p1) { var nT = this._nivelTraco(est, alvo, base); base = nT.base; avisoNivel = nT.aviso + (avisoTom || ""); }
       else if (this._baseTraco) base = this._baseTraco.cota;
       /* ⚠ CANTO DO RAMAL (27/11/2026, js/hidmao.js cantoParaMeio): o esgoto que TERMINA no nó de dois tubos (o canto) entra no corpo do tubo a jusante,
          20 cm depois do canto, com a junção a 45° — antes virava tê sem dois tubos alinhados (à mão) ou cruzeta (Ligar A → B) */
@@ -1182,6 +1241,10 @@
         if (refP) { p = { x: refP.x, y: p.y, z: refP.z }; this._ultimoSnap = refP; }
       }   /* CORTE: a peça sob o cursor (js/biminstcon.js pickCorte) */
       if (!ed.p1) {
+        this._tomadaVent = null;   /* traço novo: a tomada do traço anterior não vale mais */
+        /* ⚠ (revisão Codex) o DN do tubo de queda vale só no traço da ventilação primária: o próximo traço volta ao DN que o projetista tinha
+           escolhido (se ele não trocou de novo no meio) — antes o tubo seguinte, livre, saía DN 100 sem ninguém perceber */
+        if (this._dnTomada) { if (c.sistema === "ventilacao" && c.dn === this._dnTomada.herdado) c.dn = this._dnTomada.antes; this._dnTomada = null; }
         /* FAMIMPORT: começar no conector de uma família IMPORTADA (js/familiamalha.js) pega o DN dele — a conexão
            da família é feita para aquele diâmetro; DN fora da lista comercial do material fica o do traço (e a rede pede a redução) */
         if (alvo && alvo.tipo === "aparelho" && alvo.dn > 0 && alvo.famInst != null && alvo.dn !== c.dn) {
@@ -1288,6 +1351,22 @@
                nó sem derivação no tubo, e a rota mirava a metade dele) */
             if (this._inicio && tOrig) { this._inicio.nIni += dv.length; this._inicio.tOrig = JSON.parse(JSON.stringify(tOrig)); this._inicio.idsDiv = dv.map(function (o9) { return o9.id; }); }
           }
+        }
+        /* TOMADA DA VENTILAÇÃO: o 1º trecho sai do esgoto marcado "continua" nessa ponta (a rede faz o tê/junção ou a emenda no topo do tubo de
+           queda); a ventilação primária tem o DN do tubo de queda (NBR 8160); e o traço já SOBE até a altura de trabalho — a ventilação sai do
+           esgoto para cima, nunca deitada no contrapiso */
+        if (alvo && alvo.tipo === "tomada") {
+          this._inicio = null;   /* não é ponto de ligação do Ligar A → B */
+          /* no topo, a tomada aponta para o TUBO DE QUEDA: a rede só emenda a ventilação no topo do esgoto que a ferramenta escolheu (biminst) */
+          this._tomadaVent = { x: q0.x, y: q0.y, z: q0.z, trecho: alvo.trecho, idMarcado: null };
+          if (alvo.modo === "topo" && alvo.dn > 0 && alvo.dn !== c.dn) {
+            var Mv = I.MATERIAIS[c.material];
+            if (Mv && (Mv.dns || []).indexOf(alvo.dn) >= 0) { this._dnTomada = { antes: c.dn, herdado: alvo.dn }; dnMsg += " DN " + alvo.dn + " (o do tubo de queda; o próximo traço volta ao DN " + c.dn + ")."; c.dn = alvo.dn; }
+          }
+          if (yT > q0.y + I.TOL) {
+            var topoV = { x: q0.x, y: yT, z: q0.z }, oV = this._opTrecho(q0, topoV, ed.ops);
+            if (I.normTrecho(oV)) { ctx.op(oV); ctx.marcar(); this._traco.ids.push(oV.id); q0 = topoV; dnMsg += " A ventilação subiu " + fmt(yT - alvo.y, 2) + " m na vertical a partir do esgoto."; }
+          } else if (alvo.modo === "topo") dnMsg += " O topo do tubo de queda já está acima da altura de trabalho: digite uma cota mais alta (Propriedades) para a ventilação subir dele — saindo deitada ela não liga.";
         }
         ctx.inicio(q0);
         ctx.hint((alvo ? "Ligado em " + this._rotAlvo(alvo) + (saida0 ? " (desceu embutido até a cota de trabalho)" : "") + "." + dnMsg + " " : "") + "Altura de trabalho " + fmt(q0.y - base, 2) + " m do nível" +
@@ -1920,7 +1999,7 @@
      * rebaixo) exatamente como no traço à mão. */
     _ensaiarTraco: function (ctx, ops0, base, alvoA, verts, alvoB) {
       var BE = global.BimEdit, I = BI(), self = this, c = this.cfg; if (!BE || !I || !c) return { ok: false, erro: "sem motor" };
-      var guarda = {}, campos = ["_inicio", "_traco", "_baseTraco", "_sobe", "_dnOrigem", "_contDe", "_meioAgua", "_incHerdada", "_cantoMsg", "_ultimoSnap", "_ultimaSaida", "_interligar", "_ligacao", "_ensaio"];
+      var guarda = {}, campos = ["_inicio", "_traco", "_baseTraco", "_sobe", "_dnOrigem", "_contDe", "_meioAgua", "_incHerdada", "_cantoMsg", "_ultimoSnap", "_ultimaSaida", "_interligar", "_ligacao", "_ensaio", "_tomadaVent", "_dnTomada"];
       campos.forEach(function (k) { guarda[k] = self[k]; });
       var cfgJson = JSON.stringify(c), temPP = Object.prototype.hasOwnProperty.call(this, "pintarProps"), ppAnt = this.pintarProps;
       var hints = [], ed = { p1: null, base: base, ops: ops0.slice(), estado: null }, res = { ok: false, erro: "não rodou" };
@@ -2278,6 +2357,7 @@
       if (a.tipo === "aparelho") return "\"" + a.nome + "\"";
       if (a.tipo === "peca") return ((BI().PECAS[a.peca] || {}).nome || "peça").toLowerCase() + (a.boca ? " (boca " + a.boca + (a.dn ? " DN " + a.dn : "") + ")" : "");
       if (a.tipo === "meio") return "meio do trecho " + a.trecho + " (tê)";
+      if (a.tipo === "tomada") return a.modo === "topo" ? "topo do tubo de queda " + a.trecho + " (ventilação primária)" : "esgoto " + a.trecho + " (tomada da ventilação: a junção nasce nele)";
       return "ponta do trecho " + a.trecho;
     },
     _opTrecho: function (p1, p2, ops) {
@@ -2288,6 +2368,15 @@
       if (c.material === "ppr") o.pn = c.pn;
       if (c.material === "cobre") { o.classe = c.classe; o.iso = c.iso; }
       if (c.aplicacao) o.aplicacao = c.aplicacao;
+      /* a ponta da ventilação que sai do esgoto (a tomada do 1º clique): "continua" nela — sem a marca a rede não liga sistemas diferentes */
+      var tv = this._tomadaVent;
+      /* ⚠ (revisão Codex) só o 1º trecho do traço: com uma subida de 4 cm o trecho seguinte ainda caía na tolerância e saía marcado também.
+         ⚠ (volta 2) a marca só se gasta quando o trecho marcado ENTROU no modelo (está nas ops): a subida recusada (cota 3 mm acima) gastava a
+         marca e a subida certa, logo depois, saía sem tomada e sem emenda */
+      var tvGasta = tv && tv.idMarcado != null && (ops || []).some(function (q) { return q && q.id === tv.idMarcado; });
+      if (tv && !tvGasta && c.sistema === "ventilacao" && Math.sqrt((p1.x - tv.x) * (p1.x - tv.x) + (p1.y - tv.y) * (p1.y - tv.y) + (p1.z - tv.z) * (p1.z - tv.z)) <= BI().TOL + 1e-6) {
+        o.continua = "p1"; if (tv.trecho != null) o.tomada = String(tv.trecho); tv.idMarcado = o.id;
+      }
       return o;
     },
     /* trecho VERTICAL a partir do ponto atual (subir +, descer −) */
@@ -2409,6 +2498,9 @@
     mudarCfg: function (id, valor) {
       var c = this.cfg, I = BI(); if (!c) return;
       var k = String(id).replace(/^i:/, "");
+      /* ⚠ (revisão Codex, volta 2) o projetista escolheu sistema, material ou DN: o DN herdado do tubo de queda deixa de ser "devolvível" — antes
+         a igualdade numérica bastava e o esgoto seguinte, com o DN 100 escolhido à mão, saía DN 50 */
+      if (k === "sistema" || k === "material" || k === "dn") this._dnTomada = null;
       if (k === "partir") { this.opcaoPartir(valor !== "nao"); return; }
       if (k === "sistema") {
         var S = I.SISTEMAS[valor]; if (!S) return;

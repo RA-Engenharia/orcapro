@@ -1530,6 +1530,21 @@
           delete porSis.ventilacao;
         }
       }
+      /* ⚠ VENTILAÇÃO PRIMÁRIA À MÃO (14/12/2026, cliente: "não consigo colocar a ventilação junto da prumada"): a ventilação que SOBE do TOPO do
+         tubo de queda, marcada "continua" nessa ponta (a ferramenta Tubo marca sozinha — biminstui _tomadaVent), é o prolongamento dele (NBR 8160:
+         o tubo de queda prolongado acima da cobertura). Antes o nó ficava com duas pontas soltas (o topo do esgoto e o pé da ventilação, "continua
+         que não é espera permitida") e o aviso de desconexão nunca saía. O nó passa a ser do esgoto, com os dois ramos (emenda/redução como em
+         qualquer tubo). Só o pé vertical, subindo, de UMA ventilação sobre UM esgoto vertical descendo; a do prédio (hidpredio, espera de projeto) fica como era.
+         ⚠ (revisão Codex, 14/12/2026) e só com o VÍNCULO gravado: a "tomada" da ventilação aponta para ESTE tubo de queda (a ferramenta grava o id
+         no clique). A ponta marcada "continua" à mão (modelo antigo, espera) que só encosta no topo do esgoto fica como era — sem isso a luva
+         aparecia no quantitativo de obra antiga ao reabrir, sem nenhum dado salvo ter mudado. Nem a ventilação nem o esgoto podem ser do prédio */
+      if (porSis.ventilacao && porSis.esgoto && porSis.ventilacao.length === 1 && porSis.esgoto.length === 1 && Object.keys(porSis).length === 2) {
+        var rvP = porSis.ventilacao[0], reP = porSis.esgoto[0], tvP = porIdT[rvP.trecho];
+        var teP = porIdT[reP.trecho];
+        var marcadoP = tvP && teP && !tvP.predio && !teP.predio && !rvP.passante && !reP.passante && tvP.tomada != null && String(tvP.tomada) === String(reP.trecho) &&
+          (tvP.continua === "ambos" || tvP.continua === (rvP.lado === 0 ? "p1" : "p2"));
+        if (marcadoP && rvP.dir.y >= SOBE_TOMADA && reP.dir.y <= -SOBE_TOMADA) { porSis.esgoto = [reP, rvP]; delete porSis.ventilacao; }
+      }
       var sisNo = Object.keys(porSis);
       /* JUNÇÃO esgoto × ventilação declarada (PROJETO INTELIGENTE etapa 3, js/hidpredio.js): o ventilador primário que sai do
          topo do tubo de queda — toda ponta de ventilação no nó marcada "continua" (segue na peça de junção) não é "misturado" */
@@ -2704,10 +2719,16 @@
     var pai = {};
     function f(x) { while (pai[x] !== x) { pai[x] = pai[pai[x]]; x = pai[x]; } return x; }
     function u(a, b) { if (pai[a] == null || pai[b] == null) return; var ra = f(a), rb = f(b); if (ra !== rb) pai[rb] = ra; }
-    R.trechos.forEach(function (t) { pai[t.id] = t.id; });
-    arr(R.nosRamos).forEach(function (l) { for (var i = 1; i < l.length; i++) u(l[0], l[i]); });
+    var sisDe = {};
+    R.trechos.forEach(function (t) { pai[t.id] = t.id; sisDe[t.id] = t.sistema; });
+    /* ⚠ (revisão Codex, 14/12/2026) o nó liga os tubos fisicamente, mas cada SISTEMA guarda o seu código e os seus metros: a ventilação que sai
+       do esgoto (tê, junção, emenda no topo do tubo de queda) não vira "ES-2" com a metragem somada à do esgoto. Une só o mesmo sistema
+       (como a conectividade faz) — e cada um com o 1º do seu sistema no nó, não com o 1º do nó */
+    arr(R.nosRamos).forEach(function (l) { var prim = {}; l.forEach(function (id) { var k = sisDe[id]; if (prim[k] == null) prim[k] = id; else u(prim[k], id); }); });
     var porAlvo = {};
-    R.ligacoes.forEach(function (lg) { if (lg.tipo === "acessorio" || lg.tipo === "peca") { var k = lg.tipo === "peca" ? "k:" + lg.alvo : "a:" + lg.famInst; (porAlvo[k] = porAlvo[k] || []).push(lg.trecho); } });
+    /* ⚠ (revisão Codex, volta 2) a peça/acessório no nó também une só o MESMO sistema: a caixa de inspeção no pé da ventilação juntava de novo
+       2,40 m de esgoto e 1,00 m de ventilação em "ES-1" (e o Selecionar sistema pegava os dois) */
+    R.ligacoes.forEach(function (lg) { if (lg.tipo === "acessorio" || lg.tipo === "peca") { var k = (lg.tipo === "peca" ? "k:" + lg.alvo : "a:" + lg.famInst) + "|" + sisDe[lg.trecho]; (porAlvo[k] = porAlvo[k] || []).push(lg.trecho); } });
     Object.keys(porAlvo).forEach(function (k) { var l = porAlvo[k]; for (var i = 1; i < l.length; i++) u(l[0], l[i]); });
     var nomes = (estado && estado.instalacoes && estado.instalacoes.nomesSistema) || {};
     var comp = {}, ordem = [], porTipo = {}, porTrecho = {};

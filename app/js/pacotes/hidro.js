@@ -52822,8 +52822,33 @@ E.msg = { k: "ok", t: "Planilhas geradas (dimensionamento-hidrossanitario.xlsx).
 });
 return true;
 }
+function portaDaTrava(seguir, oQue) {
+var U = global.UI, tv = travaDn();
+if (!tv.bloqueia || !U || !U.modal) return false;
+var bts = [{ texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); } }];
+if (tv.confirmavel) bts.push({ texto: "Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT", classe: "ghost", onClick: function () {
+U.fecharModal();
+if (confirmarAguaFriaSemCalculo()) { toast("Emissão confirmada pelo RT: a água fria sai com o DN do desenho, sem dimensionamento. A ressalva vai no memorial, no manual e nas planilhas.", "aviso"); seguir(); }
+} });
+if (tv.motivo !== "aguaFriaSemCalculo") bts.push({ texto: "Recalcular e aplicar diâmetros e gerar", classe: "primary", onClick: function () {
+U.fecharModal();
+var r = recalcularEAplicar();
+if (!r.ok) {
+if (r.confirmavel && portaDaTrava(seguir, oQue)) { toast("Os diâmetros calculados foram aplicados (Ctrl+Z desfaz), mas a água fria ainda não tem cálculo.", "aviso"); return; }
+E.msg = { k: "aviso", t: "Não foi possível " + oQue + ": " + r.texto, confirmarAf: !!r.confirmavel }; redesenhar(); toast(E.msg.t, "erro"); return;
+}
+toast(r.texto + (/aplicad/i.test(r.texto) ? " Ctrl+Z desfaz." : ""), "ok"); seguir();
+} });
+var dica = tv.motivo === "aguaFriaSemCalculo"
+? "Informe a alimentação (caixa d'água ou rede pública com a pressão) no painel do hidrossanitário e dimensione, ou confirme a emissão por conta do RT."
+: "Para " + oQue + " o desenho precisa estar igual ao cálculo.";
+U.modal("Diâmetros do hidrossanitário", '<p style="font-size:13px" data-hid="trava-dn">' + esc(tv.texto) + "</p>" +
+'<p style="font-size:12.5px;color:var(--text-dim,#666)">' + esc(dica) + "</p>", bts);
+return true;
+}
 function pranchas() {
-if (!exigeResultado()) return false;
+E.portaTrava = false;
+if (!exigeResultado()) { E.portaTrava = portaDaTrava(pranchas, "gerar as pranchas"); return false; }
 var HPU = dep("HidPranchasUI");
 if (HPU && HPU.abrir && global.UI && global.UI.modal) {
 var emU = dadosEmpresa(), mU = modelo();

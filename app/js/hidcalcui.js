@@ -622,8 +622,40 @@
     });
     return true;
   }
+  /* ⚠ TODA TRAVA PRECISA DE PORTA (14/12/2026). Roteiro do defeito: a trava de coerência do #87 (1.2.527) passou a recusar o "Gerar pranchas"
+     quando o modelo tinha DN diferente do cálculo, quando o modelo mudou depois do Dimensionar ou com água fria sem cálculo. Só que a recusa
+     virava uma linha de aviso no painel do hidro (e um toast quando vinha do "Gerar pranchas" da fita do BIM): a janela das pranchas não abria
+     e o Rogério leu "o BIM não gera as pranchas hidrossanitárias". O Enviar ao orçamento já tinha a porta (js/orcmodeloui.js): esta é a mesma,
+     e ao confirmar SEGUE para a tela das pranchas. A trava continua inteira: nada sai com tubo diferente do cálculo sem a ação explícita. */
+  function portaDaTrava(seguir, oQue) {
+    var U = global.UI, tv = travaDn();
+    if (!tv.bloqueia || !U || !U.modal) return false;
+    var bts = [{ texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); } }];
+    if (tv.confirmavel) bts.push({ texto: "Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT", classe: "ghost", onClick: function () {
+      U.fecharModal();
+      /* ⚠ a ressalva da água fria vai no memorial, no manual e nas planilhas (comRessalva); as FOLHAS não a leem — o recado não pode prometer o contrário */
+      if (confirmarAguaFriaSemCalculo()) { toast("Emissão confirmada pelo RT: a água fria sai com o DN do desenho, sem dimensionamento. A ressalva vai no memorial, no manual e nas planilhas.", "aviso"); seguir(); }
+    } });
+    if (tv.motivo !== "aguaFriaSemCalculo") bts.push({ texto: "Recalcular e aplicar diâmetros e gerar", classe: "primary", onClick: function () {
+      U.fecharModal();
+      var r = recalcularEAplicar();
+      if (!r.ok) {
+        /* aplicou o DN e caiu na água fria sem cálculo: a mesma janela volta, agora com o botão do RT (pela fita o painel do hidro pode nem estar à vista) */
+        if (r.confirmavel && portaDaTrava(seguir, oQue)) { toast("Os diâmetros calculados foram aplicados (Ctrl+Z desfaz), mas a água fria ainda não tem cálculo.", "aviso"); return; }
+        E.msg = { k: "aviso", t: "Não foi possível " + oQue + ": " + r.texto, confirmarAf: !!r.confirmavel }; redesenhar(); toast(E.msg.t, "erro"); return;
+      }
+      toast(r.texto + (/aplicad/i.test(r.texto) ? " Ctrl+Z desfaz." : ""), "ok"); seguir();
+    } });
+    var dica = tv.motivo === "aguaFriaSemCalculo"
+      ? "Informe a alimentação (caixa d'água ou rede pública com a pressão) no painel do hidrossanitário e dimensione, ou confirme a emissão por conta do RT."
+      : "Para " + oQue + " o desenho precisa estar igual ao cálculo.";
+    U.modal("Diâmetros do hidrossanitário", '<p style="font-size:13px" data-hid="trava-dn">' + esc(tv.texto) + "</p>" +
+      '<p style="font-size:12.5px;color:var(--text-dim,#666)">' + esc(dica) + "</p>", bts);
+    return true;
+  }
   function pranchas() {
-    if (!exigeResultado()) return false;
+    E.portaTrava = false;
+    if (!exigeResultado()) { E.portaTrava = portaDaTrava(pranchas, "gerar as pranchas"); return false; }
     /* GERAR PRANCHAS (18/10/2026): a tela de configuração memorizada por obra (js/hidpranchasui.js); sem ela, o jogo padrão */
     var HPU = dep("HidPranchasUI");
     if (HPU && HPU.abrir && global.UI && global.UI.modal) {
