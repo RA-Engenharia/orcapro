@@ -2633,6 +2633,9 @@
       }
       for (k = 0; k < GR.length; k++) {
         var tg = L.totais[GR[k]];
+        /* IOPES/DER-ES (CertamePRO 0.23.60): o mensalista é o da SINAPI-ES, que não tem grupo E. O grupo E só é opcional AUSENTE
+           POR INTEIRO (sem itens E e sem total E); total E sem itens, ou itens E sem total, continua sendo lista incompleta */
+        if (GR[k] === "E" && soma.E == null && !Object.prototype.hasOwnProperty.call(L.totais, "E")) continue;
         if (soma[GR[k]] == null) return "a lista " + nomes[i] + " veio sem itens do grupo " + GR[k];
         if (typeof tg !== "number" || !isFinite(tg)) return "a lista " + nomes[i] + " veio sem o total do grupo " + GR[k];
         if (Math.abs(soma[GR[k]] - tg) > Math.max(0.02, 0.005 * qtd[GR[k]])) return "grupo " + GR[k] + " da lista " + nomes[i] + ", soma dos itens " + fmt(soma[GR[k]], 2) + "% difere do total " + fmt(tg, 2) + "%";
@@ -2649,12 +2652,13 @@
       h += '<p class="ld-ext" style="font-style:normal;margin-top:2mm"><b>' + esc(s(L.titulo) || (i ? "Mensalista" : "Horista")) + '</b></p>' +
         '<table class="ld-t ld-split" style="width:150mm;margin:0 auto"><colgroup><col style="width:14mm"><col style="width:116mm"><col style="width:20mm"></colgroup>' +
         '<thead><tr><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>%</th></tr></thead><tbody>';
-      ["A", "B", "C", "D", "E"].forEach(function (g) {
+      var grs = ["A", "B", "C", "D", "E"].filter(function (g) { return g !== "E" || (L.totais && L.totais.E != null); });   // sem grupo E (mensalista SINAPI da IOPES): não imprime grupo vazio
+      grs.forEach(function (g) {
         h += '<tr class="et kn"><td colspan="3">GRUPO ' + g + '</td></tr>';
         L.linhas.forEach(function (l) { if (s(l.codigo).charAt(0) === g) h += '<tr>' + td(esc(s(l.codigo))) + td(esc(s(l.descricao))) + tdN(P(l.valor)) + '</tr>'; });
         h += '<tr class="gr"><td></td><td>TOTAL GRUPO ' + g + '</td>' + tdN(P(L.totais[g])) + '</tr>';
       });
-      h += '<tr class="gr"><td></td><td>TOTAL (A + B + C + D + E)</td>' + tdN(P(L.geral)) + '</tr></tbody></table>';
+      h += '<tr class="gr"><td></td><td>TOTAL (' + grs.join(" + ") + ')</td>' + tdN(P(L.geral)) + '</tr></tbody></table>';
     });
     return h;
   }
