@@ -26,6 +26,8 @@
        Preferência de TELA (localStorage), como o modo compacto. */
     _plAbc: (function () { try { var v = localStorage.getItem("orcapro:plAbc"); return (v === "1" || v === "A") ? v : ""; } catch (e) { return ""; } })(),
     _plCompacta: (function () { try { return localStorage.getItem("orcapro:plCompacta") === "1"; } catch (e) { return false; } })(),
+    /* planilha em MODO LEITURA (js/planilhant.js): nasce ligada; "0" guardado = clássica */
+    _plLeitura: (function () { try { return localStorage.getItem("orcapro:plLeitura") !== "0"; } catch (e) { return true; } })(),
     etapaRecolhida: function (orcId, etapaId) {
       var m = this._etapasRecolhidas[orcId];
       return !!(m && m[etapaId]);
@@ -2569,6 +2571,7 @@
         });
         var rotuloI = btnI.textContent;
         btnI.disabled = true; btnI.textContent = "Instalando…";
+        selfI._basesRecusar(catId, false);
         Bases.instalar(catId, selI, { pesoMb: eI.pesoMb }).then(function (r) {
           /* competência FIXADA (licitação): diz de qual fonte veio e que ela
              não anda sozinha — "do servidor, mais recente" seria falso */
@@ -2629,6 +2632,58 @@
         var ocAn = this.orcAtual; if (!ocAn) return;
         this._planilhaAnaliticos(ocAn, t.dataset.acao, t.dataset.item);
         return;
+      }
+      if (t.dataset.acao === "pl-leitura") {
+        this._plLeitura = !this._plLeitura;
+        try { localStorage.setItem("orcapro:plLeitura", this._plLeitura ? "1" : "0"); } catch (e) {}
+        this.render(); return;
+      }
+      /* modo leitura: a caixa de seleção da linha e a do cabeçalho (todos) usam a MESMA seleção
+         da planilha clássica (App._sel), então a barra de lote (mover, quantidade, excluir) vale igual */
+      if (t.dataset.acao === "pl-nt-sel" || t.dataset.acao === "pl-nt-todos") {
+        var ocS = this.orcAtual; if (!ocS) return;
+        if (this._selOrc !== ocS.id) { this._sel = {}; this._selOrc = ocS.id; this._selAncora = ""; }
+        if (t.dataset.acao === "pl-nt-sel") {
+          if (this._sel[t.dataset.item]) delete this._sel[t.dataset.item]; else this._sel[t.dataset.item] = true;
+          this._selAncora = t.dataset.item;
+        } else {
+          var selfS = this, vis = Array.prototype.filter.call(document.querySelectorAll("#main tr.lin[data-sel]"), function (r) { return !/\b(oculta|abc-fora)\b/.test(r.className); });
+          var todosJa = vis.length && vis.every(function (r) { return selfS._sel[r.getAttribute("data-sel")]; });
+          this._sel = {};
+          if (!todosJa) vis.forEach(function (r) { selfS._sel[r.getAttribute("data-sel")] = true; });
+        }
+        this._selPintar(); return;
+      }
+      /* LANÇAMENTO RÁPIDO (js/lancrapido.js) — a busca aberta na linha da planilha */
+      if (t.dataset.acao === "lr-abrir") { this._lancRapAbrir(t.dataset.lr); return; }
+      if (t.dataset.acao === "lr-fechar") { this._lancRapFechar(); return; }
+      if (t.dataset.acao === "lr-tipo" || t.dataset.acao === "lr-fonte") {
+        if (!this._lancRap) return;
+        var qv = document.getElementById("lr-q"), qq = document.getElementById("lr-qtd");
+        if (qv) this._lancRap.termo = qv.value;
+        if (qq) this._lancRap.qtd = qq.value;
+        if (t.dataset.acao === "lr-tipo") this._lancRap.tipo = t.dataset.tipo; else this._lancRap.fonte = String(t.dataset.fonte || "").toUpperCase();
+        this.render(); this._lancRapFoco(false); return;
+      }
+      if (t.dataset.acao === "lr-avancada") {
+        var lrA = this._lancRap; if (!lrA) return;
+        var qA = document.getElementById("lr-q"), termoA = qA ? qA.value : lrA.termo;
+        this._lancRap = null; this.render();
+        this.abrirBuscaSinapi(lrA.etapa, termoA, lrA.sub, lrA.apos);
+        var bt = UI.el("bs-tipo"); if (bt) { bt.value = lrA.tipo; try { bt.dispatchEvent(new Event("change")); } catch (eT) {} }
+        return;
+      }
+      if (t.dataset.acao === "lr-pick") { this._lancRapEscolher(t.dataset.pick); return; }
+      if (t.dataset.acao === "pl-nt-dup") {
+        var ocD = this.orcAtual; if (!ocD) return;
+        var pd = String(t.dataset.item || "").split("|");
+        /* ⚠ limite do plano vale para o Duplicar também (revisão cruzada da 1.2.537): era o atalho que passava por fora */
+        if (Orcamento.totais(ocD).qtdItens >= Auth.limite("limiteItensPorOrcamento")) { UI.toast("Limite de itens do plano atingido. Faça upgrade.", "erro"); return; }
+        var novoD = Orcamento.duplicarItem(ocD, pd[0], pd[1]);
+        if (!novoD) { UI.toast("Nada para duplicar: item do órgão não se duplica.", "erro"); return; }
+        var gD = this.persistir(); this.render();
+        if (!this._gravou(gD)) return;   // ⚠ F2: não gravou → sem "duplicado"
+        UI.toast("Item duplicado logo abaixo do original.", "ok"); return;
       }
       if (t.dataset.acao === "pl-compacta") {
         this._plCompacta = !this._plCompacta;
@@ -2750,7 +2805,11 @@
           ]);
           return;
         }
-        Bases.remover(fonteRem); Bases.persistir(Auth.empresaId(), { permitirRemocao: true }); UI.toast("Base removida.", "ok"); this.abrirTabelas(); return;
+        /* a instalação automática (js/basesauto.js) não traz de volta o que a pessoa tirou (catId lido ANTES de remover) */
+        var catRem = (Bases.lista().filter(function (x) { return x.fonte === fonteRem; })[0] || {}).catId || fonteRem;
+        Bases.remover(fonteRem); Bases.persistir(Auth.empresaId(), { permitirRemocao: true });
+        this._basesRecusar(fonteRem, true); if (catRem !== fonteRem) this._basesRecusar(catRem, true);
+        UI.toast("Base removida. Ela não volta sozinha — para usar de novo, instale em Tabelas.", "ok"); this.abrirTabelas(); return;
       }
       // atualizar competência (carregar do cache / baixar da Caixa)
       if (t.dataset.atzCarregar) { this.carregarCompetencia(t.dataset.atzCarregar, true); return; }
@@ -3190,7 +3249,9 @@
       // folha semanal de diaristas (planilha da semana, uma obra por aba)
       if (e.target.id === "fs-file") { var ff = e.target.files && e.target.files[0]; if (ff && typeof Gestao !== "undefined") Gestao.fsImportarArquivo(ff); return; }
       // ligar/desligar base de preço
-      if (e.target.matches("[data-base-toggle]")) { Bases.setAtiva(e.target.dataset.baseToggle, e.target.checked); return; }
+      /* grava na hora (revisão cruzada da 1.2.537): só na memória, a base desmarcada voltava ligada se o app
+         fechasse antes de outra gravação de bases. inativaPorUf não vai ao disco (Bases.persistir). */
+      if (e.target.matches("[data-base-toggle]")) { Bases.setAtiva(e.target.dataset.baseToggle, e.target.checked); try { Bases.persistir(Auth.empresaId()); } catch (eP) {} return; }
       /* ⚠ DURAÇÃO E "DEPENDE DE" DA TABELA (etapa E subetapa) GRAVAM PELO
          CAMINHO ÚNICO (F6, crono-janelas): _cronoGravarDigitado →
          GanttUI.opsDaDigitacao → _cronoGravarOps, o MESMO da grade do Gantt e
@@ -4179,7 +4240,7 @@
       // Prime os blobs grandes (IndexedDB) ANTES de ler a base/bases extras (leitura síncrona do cache).
       var prime = (typeof Store !== "undefined" && Store.initBigStore) ? Store.initBigStore(emp) : Promise.resolve();
       return prime.then(function () {
-        if (typeof Bases !== "undefined") { try { Bases.carregar(emp); } catch (e) {} }
+        if (typeof Bases !== "undefined") { try { Bases.carregar(emp, "", { calar: self._basesAutoInstaladas() }); } catch (e) {} }
         var base = Store.lerBaseSinapi(emp);
         if (base && base.dados && base.dados.length) {
           Sinapi.carregarDe(base);
@@ -4221,6 +4282,112 @@
             return Sinapi.carregarArquivo(cfg && cfg.arquivo ? cfg.arquivo : undefined);
           })
           .catch(function () { return Sinapi.carregarArquivo(); });
+      /* ⚠ só com a SINAPI no ar: sem UF conhecida, um banco estadual instalado sozinho nasceria LIGADO
+         (ajustarUf não tem com o que comparar) e a busca daria preço de outro estado (revisão da 1.2.537) */
+      }).then(function (r) { self._basesUfAjustar(); self._basesAutoAgendar(); return r; });
+    },
+    /* banco de outro estado desligado na sessão, pela UF da SINAPI em uso (Bases.ajustarUf) */
+    /* ⚠ a UF da base CARREGADA vem antes do _baseUf: depois de trocar de conta, o _baseUf ainda é o da conta
+       anterior (CE) com a SINAPI da nova (MG) na memória, e a SEINFRA-CE ficava ligada (revisão da 1.2.537) */
+    _basesUfAjustar: function () {
+      if (typeof Bases === "undefined" || !Bases.ajustarUf) return;
+      try { Bases.ajustarUf((typeof Sinapi !== "undefined" && Sinapi.carregado && Sinapi.uf) || this._baseUf || ""); } catch (e) {}
+    },
+
+    /* ===== TODOS OS BANCOS DE COMPOSIÇÕES INSTALADOS SOZINHOS (motor: js/basesauto.js) =====
+       Uma vez por sessão, 6 s depois de a base subir (a tela abre primeiro), em segundo plano,
+       um banco por vez. Instala pelo MESMO Bases.instalar do botão de Tabelas. Falhou (sem
+       internet, servidor fora): fica para a próxima vez que o app abrir — sem erro na tela. */
+    _basesAutoAgendar: function () {
+      if (typeof BasesAuto === "undefined" || typeof Bases === "undefined" || typeof BasesCat === "undefined") return;
+      /* uma vez por sessão E POR CONTA: trocar de conta sem fechar o app também traz os bancos da nova */
+      var empF = (typeof Auth !== "undefined" && Auth.empresaId) ? String(Auth.empresaId() || "") : "";
+      if (!empF || this._basesAutoFeito === empF) return;
+      this._basesAutoFeito = empF;
+      var self = this;
+      /* ⚠ leva a conta junto: se outra conta entrou nestes 6 s, esta não roda nela (revisão da 1.2.537) */
+      setTimeout(function () { try { self._basesAuto(empF); } catch (e) {} }, 6000);
+    },
+    /* bancos que a instalação automática pôs: de outro estado, eles ficam desligados na sessão sem o
+       aviso "Bases de outra UF desativadas" a cada abertura (a pessoa não instalou nada para estranhar) */
+    _basesAutoChave: function () { return "orcapro:basesAuto:" + ((typeof Auth !== "undefined" && Auth.empresaId && Auth.empresaId()) || ""); },
+    _basesAutoInstaladas: function () {
+      try { var j = JSON.parse(localStorage.getItem(this._basesAutoChave()) || "{}"); return (j && typeof j === "object") ? j : {}; } catch (e) { return {}; }
+    },
+    _basesRecusadasChave: function () { return "orcapro:basesRecusadas:" + ((typeof Auth !== "undefined" && Auth.empresaId && Auth.empresaId()) || ""); },
+    _basesRecusadas: function () {
+      try { var j = JSON.parse(localStorage.getItem(this._basesRecusadasChave()) || "{}"); return (j && typeof j === "object") ? j : {}; } catch (e) { return {}; }
+    },
+    /* a pessoa removeu um banco em Tabelas: a instalação automática não o traz de volta */
+    _basesRecusar: function (fonte, sim) {
+      var r = this._basesRecusadas(), f = String(fonte || "").toUpperCase();
+      if (!f) return;
+      if (sim) r[f] = 1; else delete r[f];
+      try { localStorage.setItem(this._basesRecusadasChave(), JSON.stringify(r)); } catch (e) {}
+    },
+    _basesAuto: function (empOrigem) {
+      var self = this, emp = (typeof Auth !== "undefined" && Auth.empresaId) ? Auth.empresaId() : "";
+      if (!emp) return Promise.resolve(null);
+      if (empOrigem && String(empOrigem) !== String(emp)) return Promise.resolve(null);   /* a conta nova agenda a dela */
+      /* a memória das tabelas tem de ser desta conta (Bases.carregar dela já rodou) */
+      if (Bases._empresaCarregada !== undefined && Bases._empresaCarregada !== String(emp)) return Promise.resolve(null);
+      var ufA = String((typeof Sinapi !== "undefined" && Sinapi.carregado && Sinapi.uf) || self._baseUf || "").toUpperCase();
+      if (!ufA) { self._basesAutoFeito = false; return Promise.resolve(null); }   /* sem UF: espera a próxima carga da SINAPI */
+      var statusP = (typeof Atualizacao !== "undefined" && Atualizacao.statusServidor && !Atualizacao._ultimoStatus)
+        ? Atualizacao.statusServidor().catch(function () { return null; }) : Promise.resolve(null);
+      return statusP.then(function () {
+        var srv = (typeof Atualizacao !== "undefined" && Atualizacao._ultimoStatus) || {};
+        var lista = Bases.lista(), inst = {};
+        lista.forEach(function (b) { inst[String(b.catId || b.fonte).toUpperCase()] = b; });
+        var ctxA = { instaladas: inst, servidor: srv,
+          sicroUfs: (srv.sicroUfs || []).map(function (u) { return { v: u, r: u }; }),
+          sinapiDesUfs: (srv.sinapiDesoneradaUfs || []).map(function (u) { return { v: u, r: u }; }) };
+        var plano = BasesAuto.plano(BasesCat.CATALOGO, {
+          instaladas: lista, recusadas: self._basesRecusadas(),
+          uf: String((typeof Sinapi !== "undefined" && Sinapi.carregado && Sinapi.uf) || self._baseUf || "").toUpperCase(),
+          avaliar: function (e) { return BasesCat.avaliar(e, ctxA); },
+          selPadrao: function (id) { return BasesCat.selPadrao(id, ctxA); },
+          opcoesUf: function (e) {
+            var ex = (e.eixos || []).filter(function (x) { return x.id === "uf"; })[0];
+            return ex && ex.de && ctxA[ex.de] && ctxA[ex.de].length ? ctxA[ex.de].map(function (o) { return o.v; }) : [];
+          }
+        });
+        self._basesAutoPlano = plano;
+        if (!plano.length) return { feitos: [], falhas: [] };
+        var feitos = [], falhas = [];
+        /* um por vez: a máquina é de quem está trabalhando (e o IndexedDB grava a lista inteira a cada um) */
+        return plano.reduce(function (pr, it) {
+          return pr.then(function () {
+            /* ⚠ CONFERE DE NOVO A CADA BANCO (revisão da 1.2.537): a fila leva minutos. Se a pessoa trocou de
+               conta, removeu o banco em Tabelas ou instalou ele na mão nesse meio-tempo, este não entra. */
+            if (Auth.empresaId() !== emp) return;
+            var idU = String(it.catId).toUpperCase();
+            if (self._basesRecusadas()[idU]) return;
+            if (Bases.lista().some(function (b) { return String(b.catId || b.fonte).toUpperCase() === idU; })) return;
+            var aindaQuer = function () {
+              return !self._basesRecusadas()[idU] && !Bases.lista().some(function (b) { return String(b.catId || b.fonte).toUpperCase() === idU; });
+            };
+            return Bases.instalar(it.catId, it.sel, { pesoMb: it.pesoMb, empresa: emp, antesDeGravar: aindaQuer })
+              .then(function (r) {
+                if (r && r.persistido === false) { falhas.push(it.nome); return; }
+                if (Auth.empresaId() !== emp) return;
+                feitos.push(it.nome);
+                /* ⚠ MESMA REGRA DA ABERTURA (Bases.carregar): banco de outro estado fica desligado na sessão.
+                   Sem isto, na sessão em que instalava, quem é de MG via a SEINFRA-CE na busca (a e2e pegou). */
+                self._basesUfAjustar();
+                var a = self._basesAutoInstaladas(); a[String(it.catId).toUpperCase()] = 1;
+                try { localStorage.setItem(self._basesAutoChave(), JSON.stringify(a)); } catch (e) {}
+              },
+                    function (er) { if (er && (er.trocaEmpresa || er.descartado)) return; falhas.push(it.nome); });
+          });
+        }, Promise.resolve()).then(function () {
+          if (Auth.empresaId() !== emp) return { feitos: [], falhas: [] };   /* recado da conta anterior não aparece na nova */
+          var txt = BasesAuto.recado(feitos, falhas);
+          if (txt) { try { UI.toast(txt, "ok", 12000); } catch (e) {} }
+          /* a busca e a planilha passam a ver os bancos novos */
+          if (feitos.length && self.tela === "editor") { try { self.render(); } catch (e2) {} }
+          return { feitos: feitos, falhas: falhas };
+        });
       });
     },
 
@@ -4466,6 +4633,10 @@
       // com competência pedida o nome do arquivo é derivado dela, não do manifesto
       var arqLocal = (!compPedida && est && est.arquivo) || ("data/sinapi-" + uf + "-" + comp + ".json");
       var req = ++self._ufReq; // só a troca mais recente comita (evita corrida em cliques rápidos)
+      /* marca "preço em troca" até ESTE pedido terminar (App._precoEmTroca); pedido passado para trás não solta */
+      self._sinapiTrocaReq = req; self._sinapiTrocaDesde = Date.now();
+      var cbTroca = cb;
+      cb = function (ok) { if (self._sinapiTrocaReq === req) self._sinapiTrocaReq = 0; if (cbTroca) cbTroca(ok); };
       UI.toast("Carregando SINAPI " + uf + (compPedida ? " · " + compPedida : "") + "…", "ok");
       // Só um pacote VÁLIDO chega ao Sinapi.carregarDe — achados do gate: (a) JSON 200
       // de proxy/erro clobberava a base atual antes da checagem de UF; (b) pacote sem
@@ -4514,6 +4685,7 @@
             ? (_srvA + "-analitico.json")
             : ((est && est.analitico) || ("data/sinapi-" + uf + "-analitico.json"));
         self._baseUf = uf;
+        self._basesUfAjustar();   // trocou de estado: os bancos DESTE estado ligam, os dos outros desligam
         if (typeof Analitico !== "undefined" && Analitico.reset) Analitico.reset(); // descarta analítico da UF anterior
         self._avisarAnaliticoDeOutroMes();
         UI.toast("SINAPI " + uf + " · " + (Sinapi.competencia || "") + " — " + Sinapi.resumo().total.toLocaleString("pt-BR") + " itens.", "ok");
@@ -11271,7 +11443,7 @@
         [
           { texto: "Cancelar (manter a tabela guardada)", classe: "ghost", onClick: function () {
               UI.fecharModal();
-              try { Bases.carregar(Auth.empresaId()); } catch (eC) {}
+              try { Bases.carregar(Auth.empresaId(), "", { calar: (typeof App !== "undefined" && App._basesAutoInstaladas) ? App._basesAutoInstaladas() : {} }); } catch (eC) {}
               UI.toast("Nada foi substituído: a tabela guardada continua como estava.", "ok", 8000);
               self.abrirTabelas();
           } },
@@ -12202,6 +12374,7 @@
       Array.prototype.forEach.call(document.querySelectorAll("#main tr.lin[data-sel]"), function (tr) {
         var on = !!(self._selOrc === orc.id && self._sel[tr.getAttribute("data-sel")]);
         if (on) tr.classList.add("lin-sel"); else tr.classList.remove("lin-sel");
+        var cbS = tr.querySelector("input[data-acao=\"pl-nt-sel\"]"); if (cbS) cbS.checked = on;
       });
       var velha = document.getElementById("pl-sel-bar"), qv = "", ev = "";
       if (velha) { qv = (document.getElementById("pl-sel-qtd") || {}).value || ""; ev = (document.getElementById("pl-sel-etapa") || {}).value || ""; }
@@ -14533,6 +14706,8 @@
           '<div class="field"><label>Estado (SINAPI)</label><select id="bs-uf" title="Troca a base SINAPI para orçar outro estado"><option value="">—</option></select></div>' +
         '</div>' +
         '<div class="muted mb" id="bs-base">Base: carregando…</div>' +
+        /* mês de referência de cada base (pedido do Rogério, 14/12/2026) */
+        '<div class="bs-meses" id="bs-meses"></div>' +
         '<div id="bs-results"><div class="vazio">Digite ao menos 2 letras…</div></div>';
       UI.modal("Buscar item (composição ou insumo)", corpo,
         [{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
@@ -14578,9 +14753,22 @@
             var n = (typeof Bases !== "undefined") ? Bases.lista().filter(function (b) { return b.ativa; }).length : 1;
             baseEl.innerHTML = "Base: <b>SINAPI " + Util.esc(Sinapi.competencia || "") + "/" + Util.esc(Sinapi.uf || "") + "</b> · " + Sinapi.resumo().total.toLocaleString("pt-BR") + " itens" + (n > 1 ? " · +" + (n - 1) + " banco(s) ativo(s)" : "") + ' · <span style="opacity:.75">escolha o banco e o estado nos seletores acima</span>';
           }
+          var mesesEl = UI.el("bs-meses");
+          if (mesesEl && typeof LancRapido !== "undefined") {
+            var hM = LancRapido.mesesHtml(self._mesesBases(self.orcAtual), "data-bs-mes");
+            mesesEl.innerHTML = hM ? '<span class="bs-meses-tit">Mês de referência:</span>' + hM : "";
+          }
           primeiraPintura = false;
         }
         repintar();
+        self._mesesFatos(function () { if (UI.el("bs-meses")) repintar(); });
+        var mesesBox = UI.el("bs-meses");
+        if (mesesBox) mesesBox.addEventListener("change", function (ev) {
+          var sm = ev.target; if (!sm || !sm.getAttribute || !sm.getAttribute("data-bs-mes")) return;
+          sm.disabled = true;
+          var box0 = UI.el("bs-results"); if (box0) box0.innerHTML = '<div class="vazio">Trocando o mês de referência…</div>';
+          self._trocarMesBase(sm.getAttribute("data-bs-mes"), sm.value, function () { if (UI.el("bs-meses")) { repintar(); doSearch(); } });
+        });
         var elT0 = UI.el("bs-tipo"); if (elT0 && prefs.tipo) elT0.value = prefs.tipo;
         var elD0 = UI.el("bs-deson"); if (elD0 && prefs.deson) elD0.value = prefs.deson;
         var inp = UI.el("bs-q");
@@ -14809,6 +14997,7 @@
     },
 
     escolherItemSinapi: function (pick) {
+      if (this._precoEmTroca()) { UI.toast("Aguarde: o mês de referência está sendo trocado — o preço ainda é o do mês anterior.", "erro"); return; }
       var parts = String(pick).split("|"), codigo = parts[0], fonte = parts[1] || "SINAPI";
       var item = (typeof Bases !== "undefined") ? Bases.obter(fonte, codigo) : Sinapi.obter(codigo);
       if (!item && fonte === "SINAPI" && typeof Sinapi !== "undefined" && Sinapi.obterSemPreco) item = Sinapi.obterSemPreco(codigo);
@@ -14828,40 +15017,16 @@
          continuar" — que é exatamente o tipo de diferença que ninguém percebe. */
       self._qiItem = item; self._qiMemoria = null;
       function lancar(continuar) {
-        var qtd = Util.num((UI.el("qi-qtd") || {}).value);
-        var cu = Util.num((UI.el("qi-cu") || {}).value);
-        var cfgZ = Orcamento.garantirConfig(self.orcAtual);
-        if (cu <= 0 && !cfgZ.permitirZerado) {
-          UI.toast("Este item está com preço zerado. Informe o custo unitário ou libere em Parâmetros → “Permitir insumos com preço zerado”.", "erro");
-          return;
-        }
-        var itemAjustado = Util.clone(item); itemAjustado.custoUnitario = cu; itemAjustado.baseFonte = fonte;
-        if (cu > 0) delete itemAjustado.semPrecoUF; // custo informado: deixa de ser "sem preço"
-        // a conta escrita viaja com o item: e ela que justifica a metragem
-        if (self._qiMemoria) itemAjustado.memoriaCalculo = self._qiMemoria;
-        /* modo escolhido: aplica DEPOIS do custo digitado, para o cheio ficar
-           guardado em custoBase — é ele que permite voltar para "Completa". */
         var modoEl = document.querySelector('input[name="qi-modo"]:checked');
-        var modo = modoEl ? modoEl.value : "total";
-        if (modo !== "total") {
-          var rm = Orcamento.aplicarModoCusto(itemAjustado, modo);
-          if (!rm.ok) { UI.toast(rm.erro, "erro"); return; }
-        }
-        var _antes = {}, _etA = Orcamento._etapa(self.orcAtual, etapaAlvo);
-        Util.arr(_etA && _etA.itens).forEach(function (x) { _antes[x.id] = 1; });
-        Orcamento.addItem(self.orcAtual, etapaAlvo, itemAjustado, qtd, subAlvo);
-        var _novoId = "";
-        Util.arr(_etA && _etA.itens).forEach(function (x) { if (!_antes[x.id]) _novoId = x.id; });
-        /* VAGA do CertamePRO: o escolhido ocupa a vaga (mesmo lugar, mesmo número do órgão) e não entra como item novo */
-        var _vg = self._vagaAlvo; self._vagaAlvo = null;
-        if (_vg && _vg.etapa === etapaAlvo && _novoId) {
-          Orcamento.preencherVaga(self.orcAtual, etapaAlvo, _vg.item, _novoId);
-          _novoId = ""; aposAlvo = ""; continuar = false;
-        }
-        if (aposAlvo && _novoId) Orcamento.inserirApos(self.orcAtual, etapaAlvo, _novoId, aposAlvo);
-        /* item novo em etapa (ou sub etapa) recolhida nasceria invisível — o
-           usuário reporta como "não lançou". */
-        if (self.expandirEtapa) self.expandirEtapa(etapaAlvo, subAlvo);
+        /* ⚠ a vaga só é consumida aqui (um "lançar" que o preço zerado recusou não a gasta) */
+        var r = self._lancarItem(item, fonte, {
+          qtd: Util.num((UI.el("qi-qtd") || {}).value), cu: Util.num((UI.el("qi-cu") || {}).value),
+          modo: modoEl ? modoEl.value : "total", memoria: self._qiMemoria,
+          etapa: etapaAlvo, sub: subAlvo, apos: aposAlvo, vaga: true
+        });
+        if (!r.ok) { UI.toast(r.erro, "erro"); return; }
+        var _novoId = r.novoId;
+        if (r.vagaPreenchida) { aposAlvo = ""; continuar = false; }
         var gIt = self.persistir(); UI.fecharModal(); self.render();
         /* ⚠ F2: não gravou → nem "Item adicionado" nem reabrir a busca para
            "continuar lançando" num orçamento que a tela acabou de reler */
@@ -14912,6 +15077,313 @@
           { texto: "+ Adicionar e lançar outro", classe: "", onClick: function () { lancar(true); } },
           { texto: "Adicionar item", classe: "success", onClick: function () { lancar(false); } }
         ]);
+    },
+
+    /* ===== INSERIR UM ITEM DE BASE NO ORÇAMENTO — porta única =====
+       Usada pela busca completa (escolherItemSinapi, modal de quantidade) e pelo
+       lançamento rápido da planilha (js/lancrapido.js). Era o corpo do "lançar"
+       do modal; virou função quando a planilha ganhou a 2ª porta, para que a
+       regra do preço zerado, o limite do plano e a vaga do órgão não divirjam
+       entre as duas. NÃO grava nem redesenha: quem chama faz persistir()/render().
+       o = { qtd, cu, modo ("total"|"mo"|"matEq"), memoria, etapa, sub, apos, vaga (bool: usar App._vagaAlvo) }
+       → { ok, erro, novoId, vagaPreenchida } */
+    _lancarItem: function (item, fonte, o) {
+      o = o || {};
+      var orc = this.orcAtual;
+      if (!orc || !item) return { ok: false, erro: "Nenhum orçamento aberto." };
+      /* ⚠ TROCA DE MÊS EM ANDAMENTO (revisão cruzada da 1.2.537): enquanto o mês novo baixa, a base na
+         memória ainda é a do mês anterior — escolher agora gravava o preço de abril com maio na tela. */
+      if (this._precoEmTroca()) return { ok: false, erro: "Aguarde: o mês de referência está sendo trocado — o preço ainda é o do mês anterior." };
+      var etapaAlvo = o.etapa, subAlvo = o.sub || "", aposAlvo = o.apos || "";
+      var _etA = Orcamento._etapa(orc, etapaAlvo);
+      if (!_etA) return { ok: false, erro: "A etapa de destino não existe mais. Feche a busca e abra de novo na linha certa." };
+      /* ⚠ limite do plano também AQUI: "lançar e continuar" e o lançamento rápido
+         adicionam vários sem passar de novo pela checagem de quem abriu a busca */
+      if (Orcamento.totais(orc).qtdItens >= Auth.limite("limiteItensPorOrcamento")) return { ok: false, erro: "Limite de itens do plano atingido. Faça upgrade." };
+      var qtd = Util.num(o.qtd), cu = Util.num(o.cu);
+      var cfgZ = Orcamento.garantirConfig(orc);
+      if (cu <= 0 && !cfgZ.permitirZerado) {
+        return { ok: false, zerado: true, erro: "Este item está com preço zerado. Informe o custo unitário ou libere em Parâmetros → “Permitir insumos com preço zerado”." };
+      }
+      var itemAjustado = Util.clone(item); itemAjustado.custoUnitario = cu; itemAjustado.baseFonte = fonte;
+      if (cu > 0) delete itemAjustado.semPrecoUF; // custo informado: deixa de ser "sem preço"
+      // a conta escrita viaja com o item: e ela que justifica a metragem
+      if (o.memoria) itemAjustado.memoriaCalculo = o.memoria;
+      /* modo escolhido: aplica DEPOIS do custo digitado, para o cheio ficar
+         guardado em custoBase — é ele que permite voltar para "Completa". */
+      var modo = o.modo || "total";
+      if (modo !== "total") {
+        var rm = Orcamento.aplicarModoCusto(itemAjustado, modo);
+        if (!rm.ok) return { ok: false, erro: rm.erro };
+      }
+      var _antes = {};
+      Util.arr(_etA.itens).forEach(function (x) { _antes[x.id] = 1; });
+      Orcamento.addItem(orc, etapaAlvo, itemAjustado, qtd, subAlvo);
+      var _novoId = "";
+      Util.arr(_etA.itens).forEach(function (x) { if (!_antes[x.id]) _novoId = x.id; });
+      /* VAGA do CertamePRO: o escolhido ocupa a vaga (mesmo lugar, mesmo número do órgão) e não entra como item novo */
+      var vagaPreenchida = false;
+      if (o.vaga) {
+        var _vg = this._vagaAlvo; this._vagaAlvo = null;
+        if (_vg && _vg.etapa === etapaAlvo && _novoId) {
+          Orcamento.preencherVaga(orc, etapaAlvo, _vg.item, _novoId);
+          _novoId = ""; aposAlvo = ""; vagaPreenchida = true;
+        }
+      }
+      if (aposAlvo && _novoId) Orcamento.inserirApos(orc, etapaAlvo, _novoId, aposAlvo);
+      /* item novo em etapa (ou sub etapa) recolhida nasceria invisível — o
+         usuário reporta como "não lançou". */
+      if (this.expandirEtapa) this.expandirEtapa(etapaAlvo, subAlvo);
+      return { ok: true, novoId: _novoId, vagaPreenchida: vagaPreenchida };
+    },
+
+    /* ===== LANÇAMENTO RÁPIDO NA PLANILHA (modo leitura) — fiação de js/lancrapido.js =====
+       Estado em App._lancRap ({orc, etapa, sub, apos, tipo, fonte, termo, qtd}); a busca
+       roda a cada letra e pinta só a lista (#lr-res), sem redesenhar a planilha — redesenhar
+       a cada tecla tiraria o foco do campo. Redesenha só ao abrir, fechar e lançar. */
+    _lancRapChips: function (orc) {
+      if (typeof LancRapido === "undefined" || typeof Bases === "undefined") return [];
+      var cfg = null; try { cfg = orc && Orcamento.garantirConfig(orc); } catch (e) {}
+      var chips = LancRapido.chips(Bases.lista(), cfg && cfg.basesExcluidas), porF = {};
+      this._mesesBases(orc).forEach(function (m) { porF[m.fonte] = m; });
+      chips.forEach(function (c) { if (c.fonte && porF[c.fonte]) c.meses = porF[c.fonte]; });
+      return chips;
+    },
+    /* ===== MÊS DE REFERÊNCIA DE CADA BASE (motor: LancRapido.mesesDasBases) =====
+       A lista sai do que o app SABE: as competências da SINAPI no disco/espelho (_compsPorUf) e o
+       que disco, servidor, espelho e índice de histórico anunciam para as demais (_licCtxBases). */
+    _mesesBases: function (orc) {
+      if (typeof LancRapido === "undefined" || typeof Bases === "undefined") return [];
+      var cfg = null; try { cfg = orc && Orcamento.garantirConfig(orc); } catch (e) {}
+      var self = this, fatos = this._licCtxBases ? this._licCtxBases().fatos : {};
+      var lista = Bases.lista();
+      fatos = { instaladas: lista, servidor: fatos.servidor, disco: fatos.disco, espelho: fatos.espelho, historico: fatos.historico };
+      return LancRapido.mesesDasBases(lista, {
+        excluidas: cfg && cfg.basesExcluidas, compsPorUf: self._compsPorUf || {},
+        temHistorico: function (id) { return typeof BasesCat !== "undefined" && BasesCat.temHistorico && BasesCat.temHistorico(id); },
+        conhecidas: function (id, uf, regime) { return (typeof BasesCat !== "undefined" && BasesCat.competenciasConhecidas) ? BasesCat.competenciasConhecidas(id, uf, fatos, regime) : []; }
+      });
+    },
+    /* o que disco, espelho, servidor e índice de histórico têm: pergunta UMA vez e chama pronto() */
+    _mesesFatos: function (pronto) {
+      var ps = [];
+      if (!this._compsPorUf && this._carregarEstados) ps.push(this._carregarEstados().catch(function () {}));
+      if (!this._basesHistorico && this._carregarHistoricoBases) ps.push(this._carregarHistoricoBases().catch(function () {}));
+      if (typeof Atualizacao !== "undefined" && Atualizacao.statusServidor && !Atualizacao._ultimoStatus) ps.push(Atualizacao.statusServidor().catch(function () {}));
+      if (!ps.length) return;
+      Promise.all(ps).then(function () { if (pronto) pronto(); });
+    },
+    /* troca o mês de UMA base. É o mesmo caminho do painel "Bases exigidas pelo edital": a SINAPI
+       sobe o arquivo do mês (trocarBaseSinapi confere UF e mês pelo conteúdo) e as bases com
+       histórico são instaladas com a competência FIXADA (a atualização automática não troca).
+       ⚠ Itens já lançados NÃO mudam de preço: quem leva o orçamento inteiro para outro mês é o
+         "Atualizar preços para outra base", com revisão de segurança antes. cb(ok). */
+    /* ⚠ O PREÇO NA MEMÓRIA ESTÁ PARA MUDAR? (revisão cruzada da 1.2.537) Enquanto a SINAPI de outro mês ou
+       estado baixa, ou um banco com histórico troca de mês, a base na memória ainda é a anterior — lançar agora
+       gravaria o preço velho com o mês novo na tela. A SINAPI é marcada DENTRO do trocarBaseSinapi, pelo número
+       do pedido: só o mais recente libera, e o que foi passado para trás (outro estado escolhido no meio) não
+       deixa a trava presa nem a solta cedo. Teto de 2 min: trava eterna impediria de orçar. */
+    _precoEmTroca: function () {
+      if (this._trocandoMes) return true;   /* gancho de teste (e2e) */
+      if ((this._mesHistPend || 0) > 0) return true;
+      return !!(this._sinapiTrocaReq && (Date.now() - (this._sinapiTrocaDesde || 0)) < 120000);
+    },
+    _trocarMesBase: function (fonte, comp, cb) {
+      var self = this, f = String(fonte || "").toUpperCase(), c = LancRapido.iso(comp);
+      var m = this._mesesBases(this.orcAtual).filter(function (x) { return x.fonte === f; })[0];
+      var fim = function (ok, txt) { if (txt) UI.toast(txt, ok ? "ok" : "erro", ok ? 9000 : 12000); if (cb) cb(ok); };
+      if (!m || !c || m.opcoes.indexOf(c) < 0) return fim(false, "Este mês não está disponível para " + f + ".");
+      if (c === m.atual) return fim(true, "");
+      var nome = m.rotulo + (m.uf ? " " + m.uf : "") + " " + LancRapido.fmtMes(c);
+      var depois = " Os itens que já estão no orçamento continuam com o preço de quando entraram — para levar todos para este mês, use “Atualizar preços para outra base”.";
+      if (m.acao === "sinapi") {
+        this.trocarBaseSinapi(m.uf || Sinapi.uf, c, function (ok) {
+          fim(ok, ok ? "Itens novos vêm da " + nome + "." + depois : "Não consegui carregar a " + nome + ". A base continua em " + LancRapido.fmtMes(m.atual) + ".");
+        });
+        return;
+      }
+      if (m.acao === "historico") {
+        if (this._podeBases && !this._podeBases()) { if (this._recusaBases) this._recusaBases("Trocar o mês de referência da base"); return fim(false, ""); }
+        /* ⚠ trava a escolha até o mês chegar (_precoEmTroca). CONTADOR, não sim/não: com duas trocas ao mesmo
+           tempo, a primeira que terminasse liberava a escolha com a segunda ainda a caminho (revisão da 1.2.537). */
+        self._mesHistPend = (self._mesHistPend || 0) + 1;
+        var fimH = fim;
+        fim = function (ok, txt) { self._mesHistPend = Math.max(0, (self._mesHistPend || 0) - 1); fimH(ok, txt); };
+        UI.toast("Procurando " + nome + " no disco, no servidor e no espelho…", "ok");
+        Bases.instalarCompetencia(m.catId, { uf: m.uf, competencia: c, regime: m.regime }, { pesoMb: 3 }).then(function (rI) {
+          if (rI && rI.persistido === false) return fim(false, "A " + nome + " foi baixada mas não pôde ser gravada neste aparelho (" + (rI.gravErro || "armazenamento") + "). Ela vale só até fechar o programa.");
+          fim(true, nome + " instalada — itens novos vêm dela. O mês fica fixado: a atualização automática não o troca." + depois);
+        }).catch(function () {
+          fim(false, "Não encontrei a " + nome + " no disco, no servidor nem no espelho. A base continua em " + LancRapido.fmtMes(m.atual) + ".");
+        });
+        return;
+      }
+      fim(false, "Esta base só tem o mês instalado.");
+    },
+    _lancRapAbrir: function (dados) {
+      if (typeof LancRapido === "undefined" || !this.orcAtual) return;
+      var p = String(dados || "").split("|");
+      var est = LancRapido.novo(p[0], p[1], p[2], p[3], this._lancRap ? this._lancRap.fonte : "");
+      if (!est) return;
+      est.orc = this.orcAtual.id;
+      this._lancRap = est; this._lancRapRes = []; this._lancRapAtivo = -1;
+      if (this.expandirEtapa) this.expandirEtapa(est.etapa, est.sub);
+      this._lancRapLigar();
+      this.render(); this._lancRapFoco(true);
+      var self = this;
+      this._mesesFatos(function () { if (self._lancRap) { self.render(); self._lancRapFoco(false); } });
+    },
+    _lancRapFechar: function () {
+      if (!this._lancRap) return;
+      this._lancRap = null; this._lancRapRes = []; this._lancRapAtivo = -1;
+      this.render();
+    },
+    /* põe o cursor na busca e, se já havia termo (troca de tipo/base, item lançado), refaz a lista */
+    _lancRapFoco: function (rolar) {
+      var q = document.getElementById("lr-q");
+      if (!q) return;
+      try { q.focus({ preventScroll: true }); } catch (e) { q.focus(); }
+      if (this._lancRap && String(this._lancRap.termo || "").trim().length >= 2) this._lancRapBuscar();
+      else if (rolar) this._lancRapAjustar();
+    },
+    /* a caixa inteira à vista. Na planilha fixa (js/plfixa.js) a tabela é uma caixa que rola com o cabeçalho
+       e o total presos: sem isto a lista nascia debaixo do total e só 2 resultados apareciam (print da e2e).
+       Aqui a lista ganha a altura que sobra entre os dois e a caixa rola até ficar visível; no celular,
+       onde a tabela rola de lado, a caixa fica com a largura da parte visível. */
+    _lancRapAjustar: function () {
+      var caixa = document.querySelector(".lr-caixa"), res = document.getElementById("lr-res");
+      if (!caixa || !res) return;
+      var box = caixa.closest ? caixa.closest(".pl-tabela") : null;
+      if (box) {
+        if (box.scrollWidth > box.clientWidth + 1) caixa.style.width = box.clientWidth + "px";
+        var th = box.querySelector("thead"), tf = box.querySelector("tfoot");
+        var hTh = th ? th.offsetHeight : 0, hTf = tf ? tf.offsetHeight : 0;
+        var fixa = box.scrollHeight > box.clientHeight + 1 && box.clientHeight > 0;
+        /* a caixa fixa vai até o pé da tela: com a planilha lá embaixo (cartões em cima) ela fica baixa e a
+           lista não cabe. Sobe a página até a planilha — ela cresce — e SÓ DEPOIS mede o espaço. */
+        /* ⚠ pelo PRÓPRIO js/plfixa.js: recolhe o resumo (cartões) como quando a pessoa rola a tabela, e o
+           "Mostrar resumo" traz de volta. Rolar a página por fora não serve: o plfixa refaz a altura depois
+           e a lista ficava com 150 px numa caixa de 700. */
+        var mainEl = document.getElementById("main");
+        if (fixa && typeof PlFixa !== "undefined" && PlFixa._ajustar && mainEl && box.clientHeight < (window.innerHeight || 0) * 0.6) {
+          try { PlFixa._ajustar(mainEl, box, 1e9); } catch (e0) {}
+        }
+        if (fixa) {
+          var livre = box.clientHeight - hTh - hTf - (caixa.offsetHeight - res.offsetHeight) - 8;
+          res.style.maxHeight = Math.max(150, Math.min(320, livre)) + "px";
+        }
+        /* conta direta em vez de scrollIntoView: com o total preso embaixo, o "nearest" do navegador
+           deixava o fim da lista ~30 px debaixo dele */
+        var rb = box.getBoundingClientRect(), rc = caixa.getBoundingClientRect();
+        var desce = rc.bottom - (rb.bottom - hTf - 4), sobe = (rb.top + hTh + 4) - rc.top;
+        if (desce > 0) box.scrollTop += Math.min(desce, Math.max(0, -sobe));
+        else if (sobe > 0) box.scrollTop -= sobe;
+      }
+      var rv = caixa.getBoundingClientRect();
+      if (rv.top < 0 || rv.bottom > (window.innerHeight || 0)) try { caixa.scrollIntoView({ block: "nearest" }); } catch (e) {}
+    },
+    _lancRapBuscar: function () {
+      var est = this._lancRap, box = document.getElementById("lr-res");
+      if (!est || !box || typeof Bases === "undefined") return;
+      var termo = String(est.termo || "").trim();
+      this._lancRapTermoBuscado = String(est.termo || "");
+      if (termo.length < 2) { this._lancRapRes = []; this._lancRapAtivo = -1; box.innerHTML = LancRapido.resultadosHtml([], -1, termo); return; }
+      var cfg = null; try { cfg = Orcamento.garantirConfig(this.orcAtual); } catch (e) {}
+      var exc = cfg && cfg.basesExcluidas, chips = LancRapido.chips(Bases.lista(), exc);
+      /* + os itens SINAPI sem preço na UF, como na busca avançada: sem eles o código nem aparecia para abrir o
+         modal do custo (revisão cruzada da 1.2.537). Vêm depois dos que têm preço. */
+      var fR = LancRapido.filtro(est, chips, exc), selfB = this;
+      var semP = this._buscaSemPrecoSinapi(termo, fR, function () { if (selfB._lancRap === est) selfB._lancRapBuscar(); });
+      var lista = LancRapido.normalizar(Bases.buscar(termo, fR).concat(semP), LancRapido.MAX);
+      this._lancRapRes = lista; this._lancRapAtivo = lista.length ? 0 : -1;
+      box.innerHTML = LancRapido.resultadosHtml(lista, this._lancRapAtivo, termo);
+      this._lancRapAjustar();
+    },
+    _lancRapMarcar: function (i) {
+      this._lancRapAtivo = i;
+      Array.prototype.forEach.call(document.querySelectorAll("#lr-res .lr-item"), function (el) {
+        var on = Number(el.getAttribute("data-i")) === i;
+        el.classList.toggle("on", on); el.setAttribute("aria-selected", on ? "true" : "false");
+        if (on && el.scrollIntoView) try { el.scrollIntoView({ block: "nearest" }); } catch (e) {}
+      });
+    },
+    /* escolheu um resultado: entra logo depois da linha da busca e a busca continua aberta abaixo dele */
+    _lancRapEscolher: function (pick) {
+      var est = this._lancRap; if (!est || !pick) return;
+      if (this._precoEmTroca()) { UI.toast("Aguarde: o mês de referência está sendo trocado — o preço ainda é o do mês anterior.", "erro"); return; }
+      var parts = String(pick).split("|"), codigo = parts[0], fonte = parts[1] || "SINAPI";
+      var item = (typeof Bases !== "undefined") ? Bases.obter(fonte, codigo) : null;
+      if (!item && fonte === "SINAPI" && typeof Sinapi !== "undefined" && Sinapi.obterSemPreco) item = Sinapi.obterSemPreco(codigo);
+      if (!item) { UI.toast("Item não encontrado na base " + fonte + ".", "erro"); return; }
+      var qEl = document.getElementById("lr-qtd");
+      var qtd = Util.num(qEl ? qEl.value : est.qtd);
+      var cfgZ = Orcamento.garantirConfig(this.orcAtual);
+      /* sem preço e sem liberação de zerado: em vez de recusar, abre o modal de quantidade,
+         que tem o campo do custo unitário — a pessoa informa o preço e lança dali */
+      if (!(Util.num(item.custoUnitario) > 0) && !cfgZ.permitirZerado) {
+        this._addItemEtapaId = est.etapa; this._addItemSubId = est.sub; this._addItemApos = est.apos; this._vagaAlvo = null;
+        this._lancRap = null; this.render();
+        this.escolherItemSinapi(pick);
+        var qi = UI.el("qi-qtd"); if (qi && qtd > 0) qi.value = Util.fmtNum(qtd, 2);
+        UI.toast("Este item não tem preço nesta base: informe o custo unitário para lançar.", "erro");
+        return;
+      }
+      var r = this._lancarItem(item, fonte, { qtd: qtd, cu: Util.num(item.custoUnitario), modo: "total", etapa: est.etapa, sub: est.sub, apos: est.apos });
+      if (!r.ok) { UI.toast(r.erro, "erro"); return; }
+      /* a busca desce para debaixo do item novo: o próximo entra na sequência */
+      if (r.novoId) est.apos = r.novoId;
+      est.termo = ""; est.qtd = "";
+      var g = this.persistir(); this.render();
+      if (!this._gravou(g)) return;   // ⚠ F2: não gravou → sem "lançado"
+      UI.toast(item.codigo + " lançado" + (qtd > 0 ? "" : " — falta a quantidade (fica pendente e não soma até preencher)") + ".", "ok");
+      this._lancRapFoco(true);
+    },
+    /* teclado e digitação da linha de busca: ligados UMA vez no document (a linha é redesenhada) */
+    _lancRapLigar: function () {
+      if (this._lancRapLigado || typeof document === "undefined") return;
+      this._lancRapLigado = true;
+      var self = this, timer = null;
+      document.addEventListener("input", function (ev) {
+        var t = ev.target; if (!self._lancRap || !t) return;
+        if (t.id === "lr-qtd") { self._lancRap.qtd = t.value; return; }
+        if (t.id !== "lr-q") return;
+        self._lancRap.termo = t.value;
+        var box = document.getElementById("lr-res");
+        if (box && String(t.value).trim().length >= 2 && !self._lancRapRes.length) box.innerHTML = LancRapido.dicaHtml(t.value);
+        clearTimeout(timer); timer = setTimeout(function () { self._lancRapBuscar(); }, 150);
+      });
+      document.addEventListener("change", function (ev) {
+        var t = ev.target; if (!self._lancRap || !t || !t.getAttribute || !t.getAttribute("data-lr-mes")) return;
+        var qv = document.getElementById("lr-q"); if (qv) self._lancRap.termo = qv.value;
+        t.disabled = true;
+        /* a lista antiga some na hora: é do mês anterior */
+        self._lancRapRes = []; self._lancRapAtivo = -1;
+        var boxM = document.getElementById("lr-res"); if (boxM) boxM.innerHTML = '<div class="lr-dica">Trocando o mês de referência…</div>';
+        self._trocarMesBase(t.getAttribute("data-lr-mes"), t.value, function () {
+          self._lancRapRes = []; self.render(); self._lancRapFoco(false);
+        });
+      });
+      document.addEventListener("keydown", function (ev) {
+        var t = ev.target; if (!self._lancRap || !t || (t.id !== "lr-q" && t.id !== "lr-qtd")) return;
+        var n = (self._lancRapRes || []).length;
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); self._lancRapFechar(); return; }
+        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+          if (!n) return;
+          ev.preventDefault(); self._lancRapMarcar(LancRapido.mover(self._lancRapAtivo, ev.key === "ArrowDown" ? 1 : -1, n)); return;
+        }
+        if (ev.key === "Enter") {
+          ev.preventDefault(); ev.stopPropagation();
+          /* a busca é com espera de 150 ms: Enter logo depois de digitar busca agora, para não lançar o resultado
+             do termo anterior. ⚠ Só se o termo mudou: buscar de novo volta a marca para o 1º e jogaria fora a
+             escolha feita com as setas (a e2e pegou: seta para o 2º + Enter lançava o 1º). */
+          clearTimeout(timer);
+          var qEnt = document.getElementById("lr-q");
+          if (qEnt) self._lancRap.termo = qEnt.value;
+          if (String(self._lancRap.termo || "") !== String(self._lancRapTermoBuscado || "")) self._lancRapBuscar();
+          var r = self._lancRapRes[self._lancRapAtivo] || self._lancRapRes[0];
+          if (r) self._lancRapEscolher(r.pick);
+        }
+      }, true);
     },
 
     // ---------- BDI ----------

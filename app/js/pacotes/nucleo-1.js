@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.538",
+versao: "1.2.539",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -8922,6 +8922,21 @@ try { if (typeof AnaliticoBases !== "undefined" && AnaliticoBases._limparCache) 
 return dados.length;
 },
 extras: function () { return EXTRA; },
+_empresaAgora: function () { try { return (typeof Auth !== "undefined" && Auth.empresaId) ? String(Auth.empresaId() || "") : ""; } catch (e) { return ""; } },
+_conferirEmpresa: function (opts) {
+var pedida = opts && opts.empresa;
+if (!pedida) return;
+if (this._empresaAgora() !== String(pedida) || (this._empresaCarregada !== undefined && this._empresaCarregada !== String(pedida))) {
+var err = new Error("A conta mudou durante o download; a tabela não foi gravada.");
+err.trocaEmpresa = true;
+throw err;
+}
+if (opts.antesDeGravar && opts.antesDeGravar() === false) {
+var errD = new Error("Instalação descartada: a escolha mudou durante o download.");
+errD.descartado = true;
+throw errD;
+}
+},
 remover: function (fonte) { fonte = String(fonte).toUpperCase(); EXTRA = EXTRA.filter(function (x) { return x.fonte !== fonte; }); },
 setAtiva: function (fonte, val) {
 fonte = String(fonte).toUpperCase();
@@ -8931,6 +8946,19 @@ var b = EXTRA.filter(function (x) { return x.fonte === fonte; })[0]; if (b) b.at
 setInativaPorUf: function (fonte, val) {
 fonte = String(fonte).toUpperCase();
 var b = EXTRA.filter(function (x) { return x.fonte === fonte; })[0]; if (b) b.inativaPorUf = !!val;
+},
+PRACA_UF: { BH: "MG" },
+ajustarUf: function (ufAtiva) {
+var uf = String(ufAtiva || "").toUpperCase(), self = this, fora = [];
+if (!uf) return fora;
+EXTRA.forEach(function (b) {
+if (String(b.fonte).toUpperCase() === "PROPRIA") return;
+var ub = String(b.uf || "").toUpperCase(); ub = self.PRACA_UF[ub] || ub;
+var outro = !!(ub && ub !== uf && ub !== "BR");
+b.inativaPorUf = outro;
+if (outro) fora.push(b.fonte);
+});
+return fora;
 },
 lista: function () {
 var self = this, out = [];
@@ -8994,6 +9022,8 @@ var q = String(texto).trim();
 out.sort(function (a, b) {
 var ea = (String(a.item.codigo) === q) ? 0 : 1, eb = (String(b.item.codigo) === q) ? 0 : 1;
 if (ea !== eb) return ea - eb;
+var pa = Number(a.item.custoUnitario) > 0 ? 0 : 1, pb = Number(b.item.custoUnitario) > 0 ? 0 : 1;
+if (pa !== pb) return pa - pb;
 return (a.item.descricao || "").length - (b.item.descricao || "").length;
 });
 return out.slice(0, max);
@@ -9051,8 +9081,10 @@ return r.json();
 carregarInclusa: function (arquivo, fonte, regiao, opts) {
 var self = this;
 opts = opts || {};
+if (!opts.empresa) opts.empresa = this._empresaAgora();
 return this._pegar(arquivo, opts).then(function (pacote) {
 self._aplicarRegiao(pacote, regiao);
+self._conferirEmpresa(opts);
 var n = self.registrar(fonte || pacote.fonte || "PROPRIA", pacote, { sel: opts.sel, catId: opts.catId });
 var grav = { ok: true };
 if (typeof Store !== "undefined" && typeof Auth !== "undefined") grav = self.persistir(Auth.empresaId());
@@ -9077,6 +9109,7 @@ return pacote;
 instalar: function (catId, sel, opts) {
 var self = this;
 opts = opts || {};
+if (!opts.empresa) opts.empresa = this._empresaAgora();
 if (typeof BasesCat === "undefined") return Promise.reject(new Error("catálogo indisponível"));
 var e = BasesCat.get(catId);
 if (!e) return Promise.reject(new Error("banco fora do catálogo: " + catId));
@@ -9096,7 +9129,7 @@ var pesoMb = opts.pesoMb || 0;
 var base = (typeof CONFIG !== "undefined" && CONFIG.licencaServer) ? String(CONFIG.licencaServer).replace(/\/$/, "") : "";
 var live = (r.vps && base) ? (base + r.rotaVps + r.vps) : null;
 var chamar = function (url, ehLive) {
-return self.carregarInclusa(url, e.id, r.remap, { sel: sel || null, catId: e.id, pesoMb: pesoMb })
+return self.carregarInclusa(url, e.id, r.remap, { sel: sel || null, catId: e.id, pesoMb: pesoMb, empresa: opts.empresa, antesDeGravar: opts.antesDeGravar })
 .then(function (res) { res.live = ehLive; return res; });
 };
 if (r.soServidor) {
@@ -9113,6 +9146,7 @@ instalarCompetencia: function (catId, pedido, opts) {
 var self = this;
 opts = opts || {};
 pedido = pedido || {};
+if (!opts.empresa) opts.empresa = this._empresaAgora();
 var id = String(catId || "").toUpperCase();
 if (typeof BasesCat === "undefined" || !BasesCat.temHistorico || !BasesCat.temHistorico(id)) {
 return Promise.reject(new Error(id + " não tem tabela por competência — instale a atual em Tabelas."));
@@ -9148,6 +9182,7 @@ if (regiao) self._aplicarRegiao(j, regiao);
 var selC = { uf: uf, competencia: comp };
 if (regiao) selC.regiao = regiao;
 if (regime && BasesCat.HISTORICO[id] && BasesCat.HISTORICO[id].arquivos) selC.regime = regime;
+self._conferirEmpresa(opts);
 var n = self.registrar(id, j, { sel: selC, catId: id });
 var grav = { ok: true };
 if (typeof Store !== "undefined" && typeof Auth !== "undefined") grav = self.persistir(Auth.empresaId());
@@ -9167,6 +9202,7 @@ return this._pegar(f.url, { pesoMb: (opts && opts.pesoMb) || 3 });
 garantirCompetencia: function (catId, pedido, opts) {
 var self = this;
 opts = opts || {};
+if (!opts.empresa) opts.empresa = this._empresaAgora();
 var id = String(catId || "").toUpperCase(), comp = BasesCat._iso(pedido && pedido.competencia), uf = String((pedido && pedido.uf) || "").toUpperCase();
 var regP = (pedido && (pedido.regime === "onerado" || pedido.regime === "desonerado")) ? pedido.regime : "";
 var regDe = function (b) { return (b && b.desonerado === true) ? "desonerado" : ((b && b.desonerado === false) ? "onerado" : ""); };
@@ -9183,7 +9219,7 @@ if (eixoR && regP) {
 var vR = regP === "onerado" ? "onerada" : "desonerada";
 if ((eixoR.opcoes || []).some(function (o) { return o && o.v === vR; })) selA.regime = vR;
 }
-return self.instalar(id, selA, { pesoMb: opts.pesoMb }).then(function (r) {
+return self.instalar(id, selA, { pesoMb: opts.pesoMb, empresa: opts.empresa }).then(function (r) {
 var usada = BasesCat._iso(r.competencia) || r.competencia || "";
 r.ok = true; r.fallback = true; r.pedida = comp; r.tentativas = err.tentativas;
 var bi = self.lista().filter(function (b) { return String(b.fonte).toUpperCase() === id; })[0];
@@ -9251,6 +9287,9 @@ return quedas;
 },
 persistir: function (empresaId, opcoes) {
 if (typeof Store === "undefined") return { ok: false };
+if (this._empresaCarregada !== undefined && String(empresaId || "") !== this._empresaCarregada) {
+return { ok: false, erro: "As tabelas em uso são de outra conta; nada foi gravado. Feche e abra o programa." };
+}
 var op = opcoes || {};
 var payload = EXTRA.map(function (b) {
 return {
@@ -9302,19 +9341,26 @@ versaoAnterior: function (empresaId) {
 try { return (Store._bigGet && Store._bigGet(empresaId, "bases_extras__anterior")) || null; }
 catch (e) { return null; }
 },
-carregar: function (empresaId, ufAtiva) {
+carregar: function (empresaId, ufAtiva, opts) {
+var calar = (opts && opts.calar) || {};
 if (typeof Store === "undefined") return 0;
 var arr = Store.lerBasesExtras(empresaId);
 var self = this; var n = 0;
+var empC = String(empresaId || "");
+if (this._empresaCarregada !== undefined && this._empresaCarregada !== empC) {
+EXTRA = [];
+try { if (typeof AnaliticoBases !== "undefined" && AnaliticoBases._limparCache) AnaliticoBases._limparCache(); } catch (eAB) {}
+}
+this._empresaCarregada = empC;
 ufAtiva = String(ufAtiva || (typeof Sinapi !== "undefined" && Sinapi.uf) || "").toUpperCase();
 var desativadas = [];
 (Array.isArray(arr) ? arr : []).forEach(function (p) {
 if (!p || !p.fonte) return;
 self.registrar(p.fonte, p, { ativaUsuario: p.ativaUsuario, sel: p.sel, catId: p.catId, assinatura: p.assinatura }); n++;
-var ufBase = String(p.uf || "").toUpperCase();
+var ufBase = String(p.uf || "").toUpperCase(); ufBase = self.PRACA_UF[ufBase] || ufBase;
 if (ufAtiva && ufBase && ufBase !== ufAtiva && ufBase !== "BR" && String(p.fonte).toUpperCase() !== "PROPRIA") {
 self.setInativaPorUf(p.fonte, true);
-desativadas.push(p.fonte + " (" + ufBase + ")");
+if (!calar[String(p.fonte).toUpperCase()] && !calar[String(p.catId || "").toUpperCase()]) desativadas.push(p.fonte + " (" + ufBase + ")");
 }
 });
 if (desativadas.length) {
@@ -20826,6 +20872,7 @@ var recTudo = (typeof App !== "undefined" && App._etapasRecolhidas && orc.etapas
 var _idxOn = (typeof App !== "undefined") ? !!App._idxAberto : false;
 var _temIdx = orc.etapas.length >= 5;
 var _cmpOn = (typeof App !== "undefined") ? !!App._plCompacta : false;
+var _leitOn = (typeof App !== "undefined") && !!App._plLeitura && typeof PlanilhaNT !== "undefined";
 var _semPreco = 0;
 var _insSem = function (i0) {
 if (i0.baseFonte !== "PROPRIA" || !i0.codigo || typeof Bases === "undefined" || !Bases.obter) return false;
@@ -20849,6 +20896,9 @@ var html = '<div class="flex between mb"><div>' +
 '<!--colmenu-->' +
 _anBotoes +
 _abcBotoes +
+'<button class="btn sm ghost' + (_leitOn ? ' primary' : '') + '" data-acao="pl-leitura" aria-pressed="' + (_leitOn ? 'true' : 'false') + '" title="' +
+(_leitOn ? 'Voltar à planilha clássica' : 'Modo leitura: uma coluna para cada coisa, peso de cada item e os botões aparecendo só no item apontado') + '">' +
+(_leitOn ? 'Planilha clássica' : 'Modo leitura') + '</button>' +
 '<button class="btn sm ghost pl-ajuda" data-acao="pl-atalhos" aria-label="Atalhos da planilha" title="Atalhos de teclado e seleção de várias linhas">?</button>' +
 '<button class="btn sm ghost' + (_cmpOn ? ' primary' : '') + '" data-acao="pl-compacta" title="' +
 (_cmpOn ? 'Voltar ao tamanho normal das linhas' : 'Modo compacto: linhas mais baixas, cabe mais item na tela') + '">' +
@@ -20898,6 +20948,18 @@ var _catX = _lay.cat ? Colunas.categorias(orc, _c, (typeof App !== "undefined" &
 var _refX = _lay.ref ? Colunas.mapaReferencias(orc, _c) : {};
 if (_catX) html += UI._faixaCobCat(_catX.cobertura);
 html += UI.renderSelBar(orc, _sel);
+if (_leitOn) {
+html += '<div class="pl-tabela pl-tabela-nt">' + PlanilhaNT.tabela(orc, _c, {
+sel: _sel, foco: _foco, abcDe: _abcDe, abcModo: _abcModo, licAv: _licAv, anAtivo: _anAtivo, anAbertos: _anAbertos,
+recolhida: function (id) { return (typeof App !== "undefined" && App.etapaRecolhida) ? App.etapaRecolhida(orc.id, id) : false; },
+travado: function (it) { return !!(_licAv && Licitacao.itemTravado(orc, it)); },
+insSemPreco: _insSem,
+lanc: (typeof App !== "undefined" && App._lancRap && App._lancRap.orc === orc.id) ? App._lancRap : null,
+lancChips: (typeof App !== "undefined" && App._lancRapChips) ? App._lancRapChips(orc) : []
+}) + '</div>';
+html += _idx ? '</div></div>' : '</div>';
+return html;
+}
 html += '<div class="pl-tabela"><table class="tbl tbl-plan' + (_cmpOn ? ' tbl-compacta' : '') + (_lay.algumaNova ? ' tbl-plan-larga' : '') + '"><thead><tr>' +
 '<th>Item</th><th>Código</th><th>Descrição</th><th>Unid</th>' +
 '<th class="num">Qtd</th><th class="num">Custo Unit</th>' +
@@ -20960,20 +21022,8 @@ function temCodBase(x) { return !!(x && x.codigo && x.codigo !== "—"); }
 function linhaItem(it, posNoGrupo, tamGrupo, subId) {
 var ii = _idxDe[it.id];
 var L = _porItem[ei + "|" + ii] || { custoTotal: 0, precoTotal: 0, numero: "" };
-var _oB = String(it.origem || "").toUpperCase().trim();
-var _oBase = !it.baseFonte && _oB && _oB !== "PROPRIA" && !Orcamento.ehSinapi(_oB) &&
-typeof Bases !== "undefined" && Bases.META && Bases.META[_oB] ? _oB : "";
-var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : (_oBase || "PROPRIO"));
-var ehSinapi = Orcamento.ehSinapi(it.origem) && (!it.baseFonte || Orcamento.ehSinapi(it.baseFonte));
-var ehPropriaDet = fonte === "PROPRIA" && (typeof Bases !== "undefined") && (function () {
-var bp = Bases.obter("PROPRIA", it.codigo);
-return !!(bp && bp.insumos && bp.insumos.length);
-})();
-var ehBaseAna = !ehSinapi && !ehPropriaDet && temCodBase(it) && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fonte);
-if (!ehSinapi && !ehPropriaDet && !ehBaseAna && temCodBase(it) && Array.isArray(it.insumos) && it.insumos.length) ehPropriaDet = true;
-var attrBase = ehBaseAna ? ' data-vi-base="' + Util.esc(String(fonte).toUpperCase()) + '"' : '';
-var pillCls = Orcamento.ehSinapi(fonte) ? "sinapi" : (fonte === "PROPRIO" ? "proprio" : String(fonte).toLowerCase());
-var rotuloFonte = fonte === "SINAPI_DES" ? "desonerado" : ((typeof Bases !== "undefined" && Bases.rotuloCurto) ? Bases.rotuloCurto(fonte) : fonte);
+var _F = UI._fonteItem(it), fonte = _F.fonte, ehSinapi = _F.ehSinapi, ehPropriaDet = _F.ehPropriaDet,
+ehBaseAna = _F.ehBaseAna, attrBase = _F.attrBase, pillCls = _F.pillCls, rotuloFonte = _F.rotuloFonte;
 var numItem = L.numero || Orcamento.itemNumero(ei, ii);
 var _ehVaga = it.vaga === true;
 var _linkVaga = (_ehVaga && typeof Licitacao !== "undefined") ? Licitacao.linkVagaPdf(orc, it) : "";
@@ -21091,6 +21141,26 @@ UI._celulasCatSub(_lay, _catX && _catX.total) +
 '</tfoot></table>';
 html += _idx ? '</div></div></div>' : '</div></div>';
 return html;
+},
+_fonteItem: function (it) {
+var temCodBase = !!(it && it.codigo && it.codigo !== "—");
+var _oB = String(it.origem || "").toUpperCase().trim();
+var _oBase = !it.baseFonte && _oB && _oB !== "PROPRIA" && !Orcamento.ehSinapi(_oB) &&
+typeof Bases !== "undefined" && Bases.META && Bases.META[_oB] ? _oB : "";
+var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : (_oBase || "PROPRIO"));
+var ehSinapi = Orcamento.ehSinapi(it.origem) && (!it.baseFonte || Orcamento.ehSinapi(it.baseFonte));
+var ehPropriaDet = fonte === "PROPRIA" && (typeof Bases !== "undefined") && (function () {
+var bp = Bases.obter("PROPRIA", it.codigo);
+return !!(bp && bp.insumos && bp.insumos.length);
+})();
+var ehBaseAna = !ehSinapi && !ehPropriaDet && temCodBase && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fonte);
+if (!ehSinapi && !ehPropriaDet && !ehBaseAna && temCodBase && Array.isArray(it.insumos) && it.insumos.length) ehPropriaDet = true;
+return {
+fonte: fonte, ehSinapi: ehSinapi, ehPropriaDet: ehPropriaDet, ehBaseAna: ehBaseAna,
+attrBase: ehBaseAna ? ' data-vi-base="' + Util.esc(String(fonte).toUpperCase()) + '"' : '',
+pillCls: Orcamento.ehSinapi(fonte) ? "sinapi" : (fonte === "PROPRIO" ? "proprio" : String(fonte).toLowerCase()),
+rotuloFonte: fonte === "SINAPI_DES" ? "desonerado" : ((typeof Bases !== "undefined" && Bases.rotuloCurto) ? Bases.rotuloCurto(fonte) : fonte)
+};
 },
 _insumosSemPrecoDe: function (codigo) {
 try {
@@ -73323,6 +73393,424 @@ self._tique(main);
 };
 global.PlFixa = PlFixa;
 if (typeof module !== "undefined" && module.exports) module.exports = PlFixa;
+})(typeof window !== "undefined" ? window : this);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/basesauto.js ==== */
+try {
+(function (global) {
+"use strict";
+function up(s) { return String(s || "").toUpperCase(); }
+var FORA = { SINAPI: 1, SINAPI_DES: 1, PROPRIA: 1 };
+var BasesAuto = {
+FORA: FORA,
+plano: function (catalogo, ctx) {
+ctx = ctx || {};
+var tem = {}, nao = {}, uf = up(ctx.uf), out = [];
+(ctx.instaladas || []).forEach(function (b) { if (b) { tem[up(b.catId || b.fonte)] = 1; tem[up(b.fonte)] = 1; } });
+for (var k in (ctx.recusadas || {})) if (ctx.recusadas[k]) nao[up(k)] = 1;
+(catalogo || []).forEach(function (e) {
+var id = up(e && e.id);
+if (!id || FORA[id] || e.principal || !e.entrega || e.entrega.autoral) return;
+if (tem[id] || nao[id]) return;
+if (ctx.avaliar && !(ctx.avaliar(e) || {}).podeUsar) return;
+var sel = (ctx.selPadrao && ctx.selPadrao(e.id)) || {};
+var porUf = (e.eixos || []).some(function (x) { return x.id === "uf"; });
+if (porUf) {
+if (!uf) return;
+var ops = (ctx.opcoesUf && ctx.opcoesUf(e)) || [];
+if (ops.length && ops.map(up).indexOf(uf) < 0) return;
+sel.uf = uf;
+}
+if (Object.prototype.hasOwnProperty.call(sel, "competencia")) sel.competencia = "";
+out.push({ catId: e.id, nome: String(e.nome || e.id), sel: sel, pesoMb: e.pesoMb || 0 });
+});
+return out;
+},
+recado: function (feitos, falhas) {
+feitos = feitos || []; falhas = falhas || [];
+if (!feitos.length) return "";
+return "Bancos de composições instalados automaticamente: " + feitos.join(", ") + ". " +
+"Ficam em Tabelas; os de outro estado entram quando o orçamento for daquele estado." +
+(falhas.length ? " Ainda faltam " + falhas.join(", ") + " — o app tenta de novo na próxima vez que abrir." : "");
+}
+};
+global.BasesAuto = BasesAuto;
+if (typeof module !== "undefined" && module.exports) module.exports = BasesAuto;
+})(typeof window !== "undefined" ? window : this);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/lancrapido.js ==== */
+try {
+(function (global) {
+"use strict";
+var TIPOS = { composicao: "Composição", insumo: "Insumo" };
+var MAX = 30;
+function esc(s) { return Util.esc(s); }
+function up(s) { return String(s || "").toUpperCase(); }
+function iso(c) {
+c = String(c || "").trim();
+var m = /^(\d{2})[\/\-](\d{4})$/.exec(c); if (m) return m[2] + "-" + m[1];
+m = /^(\d{4})-(\d{2})/.exec(c); return m ? (m[1] + "-" + m[2]) : "";
+}
+var LancRapido = {
+TIPOS: TIPOS,
+MAX: MAX,
+iso: iso,
+fmtMes: function (c) { var i = iso(c); return i ? i.slice(5) + "/" + i.slice(0, 4) : String(c || ""); },
+mesesDasBases: function (lista, ctx) {
+ctx = ctx || {};
+var fora = {}, out = [], visto = {};
+(ctx.excluidas || []).forEach(function (f) { fora[up(f)] = 1; });
+(lista || []).forEach(function (b) {
+var f = up(b && b.fonte);
+if (!f || !b.ativa || fora[f] || visto[f]) return;
+visto[f] = 1;
+var cat = up(b.catId || f), uf = up(b.uf), atual = iso(b.competencia);
+var regime = b.desonerado === true ? "desonerado" : (b.desonerado === false ? "onerado" : "");
+var acao = "fixo", lst = [];
+if (f === "SINAPI") { acao = "sinapi"; lst = (ctx.compsPorUf && ctx.compsPorUf[uf]) || []; }
+else if (ctx.temHistorico && ctx.temHistorico(cat)) { acao = "historico"; lst = (ctx.conhecidas && ctx.conhecidas(cat, uf, regime)) || []; }
+var ops = [];
+lst.concat(atual ? [atual] : []).forEach(function (c) { var i = iso(c); if (i && ops.indexOf(i) < 0) ops.push(i); });
+ops.sort(function (a, z) { return a < z ? 1 : (a > z ? -1 : 0); });
+if (ops.length < 2) acao = "fixo";
+out.push({ fonte: f, catId: cat, rotulo: String(b.label || f), uf: uf, regime: regime, atual: atual, opcoes: ops, acao: acao });
+});
+return out;
+},
+mesesHtml: function (meses, attr) {
+if (!meses || !meses.length) return "";
+return meses.map(function (m) {
+var nome = esc(m.rotulo) + (m.uf ? " " + esc(m.uf) : "");
+if (m.acao === "fixo") return '<span class="mes-base" title="Só este mês está disponível para esta base">' + nome + ' <b>' + esc(m.atual ? LancRapido.fmtMes(m.atual) : "—") + '</b></span>';
+return '<label class="mes-base">' + nome + ' <select ' + attr + '="' + esc(m.fonte) + '" aria-label="Mês de referência da ' + nome + '">' +
+m.opcoes.map(function (c) { return '<option value="' + esc(c) + '"' + (c === m.atual ? " selected" : "") + '>' + esc(LancRapido.fmtMes(c)) + '</option>'; }).join("") +
+'</select></label>';
+}).join("");
+},
+novo: function (etapa, sub, apos, tipo, fonte) {
+if (!etapa) return null;
+return { etapa: String(etapa), sub: String(sub || ""), apos: String(apos || ""),
+tipo: TIPOS[tipo] ? tipo : "composicao", fonte: up(fonte), termo: "", qtd: "" };
+},
+mostraApos: function (est, onde, id, etapaId) {
+if (!est || !id) return false;
+if (onde === "item") return est.apos === id && (!etapaId || est.etapa === etapaId);
+if (onde === "fim") return !est.apos && !est.sub && est.etapa === id;
+if (onde === "sub") return !est.apos && est.sub === id && (!etapaId || est.etapa === etapaId);
+return false;
+},
+chips: function (lista, excluidas) {
+var fora = {};
+(excluidas || []).forEach(function (f) { fora[up(f)] = 1; });
+var out = [{ fonte: "", rotulo: "Todas" }], visto = {};
+(lista || []).forEach(function (b) {
+var f = up(b && b.fonte);
+if (!f || !b.ativa || fora[f] || visto[f]) return;
+visto[f] = 1;
+out.push({ fonte: f, rotulo: String(b.label || f), mes: iso(b.competencia) });
+});
+return out;
+},
+filtro: function (est, chips, excluidas) {
+var fonte = est && est.fonte || "";
+if (fonte && !(chips || []).some(function (c) { return c.fonte === fonte; })) fonte = "";
+return { max: MAX, fonte: fonte, excluirFontes: (excluidas && excluidas.length) ? excluidas : null,
+tipo: est && TIPOS[est.tipo] ? est.tipo : "composicao", desonerado: null };
+},
+normalizar: function (res, max) {
+var out = [], lim = max || MAX;
+(res || []).forEach(function (r) {
+if (out.length >= lim || !r || !r.item || !r.item.codigo) return;
+var it = r.item, cu = Util.num(it.custoUnitario);
+out.push({ pick: String(it.codigo) + "|" + String(r.fonte || "SINAPI"), codigo: String(it.codigo),
+descricao: String(it.descricao || ""), unidade: String(it.unidade || ""), preco: cu,
+semPreco: !!r.semPrecoUF || !(cu > 0), rotulo: String(r.label || r.fonte || ""), cor: String(r.cor || "sinapi") });
+});
+return out;
+},
+mover: function (i, delta, n) {
+if (!(n > 0)) return -1;
+var j = (i < 0 ? (delta > 0 ? -1 : n) : i) + delta;
+return Math.max(0, Math.min(n - 1, j));
+},
+placeholder: function (est, chips) {
+var nome = "todas as bases";
+(chips || []).forEach(function (c) { if (c.fonte && c.fonte === (est && est.fonte)) nome = c.rotulo; });
+return "Buscar " + (est && est.tipo === "insumo" ? "insumo" : "composição") + " em " + nome + " (código ou descrição)…";
+},
+linhaHtml: function (est, chips, cols, cadeia, oculta) {
+var tipos = "";
+for (var k in TIPOS) {
+tipos += '<button type="button" class="lr-tipo' + (est.tipo === k ? " on" : "") + '" data-acao="lr-tipo" data-tipo="' + k + '" aria-pressed="' + (est.tipo === k ? "true" : "false") + '">' + TIPOS[k] + '</button>';
+}
+var ch = (chips || []).map(function (c) {
+var on = (c.fonte || "") === (est.fonte || "");
+return '<button type="button" class="lr-chip' + (on ? " on" : "") + '" data-acao="lr-fonte" data-fonte="' + esc(c.fonte) + '" aria-pressed="' + (on ? "true" : "false") + '"' +
+(c.mes ? ' title="Mês de referência: ' + esc(LancRapido.fmtMes(c.mes)) + '"' : "") + '>' + esc(c.rotulo) + (c.mes ? ' <small>' + esc(LancRapido.fmtMes(c.mes)) + '</small>' : "") + '</button>';
+}).join("") + '<button type="button" class="lr-chip lr-outras" data-acao="lr-avancada" title="Abre a busca completa: outro banco, outro estado, oneração e instalar bases">+ Outras</button>';
+return '<tr class="nt-lanc' + (oculta ? " oculta" : "") + '"' + (cadeia ? ' data-etapa-linhas="' + esc(cadeia) + '"' : "") + '><td colspan="' + cols + '">' +
+'<div class="lr-caixa" role="search">' +
+'<div class="lr-topo">' +
+'<div class="lr-tipos" role="group" aria-label="Tipo de item">' + tipos + '</div>' +
+'<div class="lr-chips" role="group" aria-label="Banco de preços">' + ch + '</div>' +
+'<span class="lr-acoes">' +
+'<button type="button" class="lr-link" data-acao="lr-avancada" title="Busca completa (filtros de banco, estado e oneração)">Avançada</button>' +
+'<button type="button" class="lr-link lr-x" data-acao="lr-fechar" title="Fechar (Esc)" aria-label="Fechar a busca">✕</button>' +
+'</span>' +
+'</div>' +
+(function () {
+var sel = null;
+(chips || []).forEach(function (c) { if (c.fonte && c.fonte === est.fonte && c.meses) sel = c.meses; });
+return sel ? '<div class="lr-meses"><span>Mês de referência:</span>' + LancRapido.mesesHtml([sel], "data-lr-mes") + '</div>' : "";
+})() +
+'<div class="lr-campos">' +
+'<input id="lr-q" class="lr-q" autocomplete="off" spellcheck="false" value="' + esc(est.termo) + '" placeholder="' + esc(LancRapido.placeholder(est, chips)) + '" aria-label="Buscar item" aria-controls="lr-res">' +
+'<input id="lr-qtd" class="lr-qtd" autocomplete="off" inputmode="decimal" value="' + esc(est.qtd) + '" placeholder="Quant." title="Quantidade do item (pode deixar em branco e preencher depois na planilha)" aria-label="Quantidade">' +
+'</div>' +
+'<div id="lr-res" class="lr-res" role="listbox">' + LancRapido.dicaHtml(est.termo) + '</div>' +
+'</div></td></tr>';
+},
+dicaHtml: function (termo) {
+return '<div class="lr-dica">' + (String(termo || "").trim().length < 2
+? "Digite ao menos 2 letras. <b>↑ ↓</b> escolhem, <b>Enter</b> lança logo abaixo, <b>Esc</b> fecha."
+: "Procurando…") + '</div>';
+},
+resultadosHtml: function (lista, ativo, termo) {
+if (String(termo || "").trim().length < 2) return LancRapido.dicaHtml(termo);
+if (!lista || !lista.length) {
+return '<div class="lr-dica">Nada encontrado para "' + esc(termo) + '" nesta base. Tente outra base, o outro tipo ou a busca <button type="button" class="lr-link" data-acao="lr-avancada">Avançada</button>.</div>';
+}
+return lista.map(function (r, i) {
+return '<div class="lr-item' + (i === ativo ? " on" : "") + '" role="option" aria-selected="' + (i === ativo ? "true" : "false") + '" data-acao="lr-pick" data-pick="' + esc(r.pick) + '" data-i="' + i + '">' +
+'<span class="lr-cod">' + esc(r.codigo) + '</span>' +
+'<span class="lr-desc">' + esc(r.descricao) + '</span>' +
+'<span class="lr-und">' + esc(Util.unidadeExibir ? Util.unidadeExibir(r.unidade) : r.unidade) + '</span>' +
+'<span class="lr-preco' + (r.semPreco ? " sem" : "") + '"' + (r.semPreco ? ' title="Sem preço nesta base: ao escolher, informe o custo unitário"' : "") + '>' + (r.semPreco ? "sem preço" : Util.fmtMoeda(r.preco)) + '</span>' +
+'<span class="pill lr-base ' + esc(r.cor) + '">' + esc(r.rotulo) + '</span></div>';
+}).join("");
+}
+};
+global.LancRapido = LancRapido;
+if (typeof module !== "undefined" && module.exports) module.exports = LancRapido;
+})(typeof window !== "undefined" ? window : this);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/planilhant.js ==== */
+try {
+(function (global) {
+"use strict";
+var COLS = 12;
+function esc(s) { return Util.esc(s); }
+function ic(nome) { return (typeof Icones !== "undefined") ? Icones.get(nome, 16, "margin-right:0") : ""; }
+function bt(icone, rotulo, attrs, titulo, cls) {
+return '<button type="button" class="nt-bt' + (cls ? " " + cls : "") + '" ' + attrs + ' title="' + esc(titulo || rotulo) + '">' +
+ic(icone) + '<span>' + esc(rotulo) + '</span></button>';
+}
+function vazias(n, cls) { var h = ""; for (var i = 0; i < n; i++) h += '<td' + (cls ? ' class="' + cls + '"' : '') + '></td>'; return h; }
+function pct(v) { return Util.fmtNum(v, 2) + "%"; }
+function btLanc(etapa, sub, apos) {
+var d = esc(etapa) + "|" + esc(sub || "") + "|" + esc(apos || "");
+return bt("mais", "Composição", 'data-acao="lr-abrir" data-lr="' + d + '|composicao"', "Lançar uma COMPOSIÇÃO " + (apos ? "logo abaixo deste item" : "nesta " + (sub ? "sub etapa" : "etapa")) + ": a busca abre aqui na planilha") +
+bt("estoque", "Insumo", 'data-acao="lr-abrir" data-lr="' + d + '|insumo"', "Lançar um INSUMO " + (apos ? "logo abaixo deste item" : "nesta " + (sub ? "sub etapa" : "etapa")) + ": a busca abre aqui na planilha");
+}
+var PlanilhaNT = {
+COLS: COLS,
+peso: function (valor, soma) { return soma > 0 ? Util.num(valor) / soma * 100 : 0; },
+tabela: function (orc, c, o) {
+o = o || {};
+var sel = o.sel || {}, foco = o.foco || "", abcDe = o.abcDe || null, abcModo = o.abcModo || "";
+var licAv = o.licAv || null, anAtivo = !!o.anAtivo, anAbertos = o.anAbertos || {};
+var recolhida = o.recolhida || function () { return false; };
+var travado = o.travado || function () { return false; };
+var insSem = o.insSemPreco || function () { return false; };
+var lanc = (o.lanc && typeof LancRapido !== "undefined") ? o.lanc : null, lancChips = o.lancChips || [];
+function lancHtml(cadeia, oculta) { return LancRapido.linhaHtml(lanc, lancChips, COLS, cadeia, oculta); }
+var soma = 0, porItem = {}, vendaEtapa = {}, porSub = {};
+c.linhas.forEach(function (L) {
+soma += Util.num(L.precoTotal);
+porItem[L.etapaIdx + "|" + L.itemIdx] = L;
+vendaEtapa[L.etapaIdx] = (vendaEtapa[L.etapaIdx] || 0) + L.precoTotal;
+});
+Util.arr(c.grupos).forEach(function (g) { porSub[g.subEtapaId] = g; });
+var nItens = c.linhas.length, nSel = 0;
+for (var k in sel) if (sel[k]) nSel++;
+var todos = nItens > 0 && nSel >= nItens;
+var h = '<table class="tbl tbl-nt"><thead><tr>' +
+'<th class="nt-c-chk"><input type="checkbox" data-acao="pl-nt-todos"' + (todos ? " checked" : "") + ' aria-label="Selecionar todos os itens" title="Selecionar todos os itens"></th>' +
+'<th class="nt-c-grip">#</th><th class="nt-c-item">Item</th><th class="nt-c-banco">Banco</th><th class="nt-c-cod">Código</th>' +
+'<th class="nt-c-desc">Descrição</th><th class="num nt-c-q">Quant.</th><th class="nt-c-und">Und</th><th class="num nt-c-vu">V. unit</th>' +
+'<th class="num nt-c-vb" title="Preço unitário com o BDI do orçamento (' + esc(Util.fmtPct(c.pct)) + ')' + (c.bdiNoPU ? '' : '. Neste orçamento o BDI incide sobre o preço final: o unitário sai a custo e o BDI entra no total global') + '">V. unit (BDI)</th>' +
+'<th class="num nt-c-tot">Total</th><th class="num nt-c-peso">Peso</th></tr></thead><tbody>';
+var nEt = orc.etapas.length;
+orc.etapas.forEach(function (e, ei) {
+if (foco && e.id !== foco) return;
+var rec = recolhida(e.id);
+var venda = Arred.valor(vendaEtapa[ei] || 0, c.modo);
+var nIt = (e.itens || []).length;
+var ehIdent = (typeof Licitacao !== "undefined" && Licitacao.ehEtapaIdentificados && Licitacao.ehEtapaIdentificados(e));
+var barraEt = btLanc(e.id, "", "") +
+bt("camadas", "Sub-etapa", 'data-add-sub="' + e.id + '"', "Dividir esta etapa em sub etapas (ex.: 1.1 Canteiro de Obras)") +
+bt("editar", "Renomear", 'data-edit-etapa="' + e.id + '"', "Renomear etapa") +
+bt("estrela", e.opcional ? "Incluir" : "Adicional", 'data-opc-etapa="' + e.id + '"', e.opcional ? "Voltar a ser parte do valor fechado da proposta" : "Marcar como ADICIONAL: na proposta esta etapa sai fora do total, como um opcional", e.opcional ? "on" : "") +
+bt("elevar", "Subir", 'data-mover-etapa="' + e.id + '|-1"' + (ei === 0 ? " disabled" : ""), "Subir etapa") +
+bt("baixar", "Descer", 'data-mover-etapa="' + e.id + '|1"' + (ei === nEt - 1 ? " disabled" : ""), "Descer etapa") +
+bt("lixeira", "Excluir", 'data-del-etapa="' + e.id + '"', "Remover etapa", "perigo");
+h += '<tr class="etapa-row nt-etapa' + (ehIdent ? " etapa-ident" : "") + '">' +
+'<td></td><td class="nt-c-grip"></td>' +
+'<td class="nt-c-item" data-toggle-etapa="' + e.id + '">' + (ei + 1) + '</td><td></td><td></td>' +
+'<td class="nt-c-desc"><span class="nt-nome" data-toggle-etapa="' + e.id + '" title="' + (rec ? "Expandir" : "Recolher") + ' esta etapa">' +
+'<span class="nt-chev" data-chevron-etapa="' + e.id + '">' + (rec ? "▸" : "▾") + '</span>' + esc(e.nome) +
+' <small>(' + nIt + (nIt === 1 ? " item" : " itens") + ')</small></span>' +
+(ehIdent ? ' <span class="pill ident-edital">fora da planilha do órgão</span>' : '') +
+(e.opcional ? ' <span class="pill nt-adic" title="Na proposta esta etapa sai como adicional, fora do valor total">adicional</span>' : '') +
+'<div class="nt-barra">' + barraEt + '</div></td>' +
+vazias(3) + '<td class="nt-c-vb"></td>' +
+'<td class="num nt-c-tot">' + Util.fmtMoeda(venda) + '</td><td class="num nt-c-peso">' + pct(PlanilhaNT.peso(venda, soma)) + '</td></tr>';
+var subs = Orcamento.subEtapas(e), idxDe = {}, valido = {}, soltos = [], blocos = {};
+(e.itens || []).forEach(function (it, ii) { idxDe[it.id] = ii; });
+subs.forEach(function (sx) { valido[sx.id] = true; blocos[sx.id] = []; });
+(e.itens || []).forEach(function (it) {
+var sid = (it.subEtapaId && valido[it.subEtapaId]) ? it.subEtapaId : "";
+if (sid) blocos[sid].push(it); else soltos.push(it);
+});
+function linha(it, subId) {
+var ii = idxDe[it.id], L = porItem[ei + "|" + ii] || { custoTotal: 0, precoTotal: 0, precoUnit: 0, numero: "" };
+var F = UI._fonteItem(it), temCod = !!(it.codigo && it.codigo !== "—");
+var analitico = temCod && (F.ehSinapi || F.ehPropriaDet || F.ehBaseAna);
+var cadeia = subId ? (subId + " " + e.id) : e.id;
+var recL = rec || (subId && recolhida(subId));
+var abc = abcDe ? abcDe[it.id] : "", abcFora = abcModo === "A" && abc !== "A";
+var chave = e.id + "|" + it.id, eSel = !!sel[chave];
+var trav = travado(it);
+var semPreco = !(Util.num(it.custoUnitario) > 0) || insSem(it);
+var banco = F.fonte === "PROPRIO" ? "Próprio" : (Orcamento.ehSinapi(F.fonte) ? "SINAPI" : F.rotuloFonte);
+var barra =
+(semPreco ? bt("ia", "Compor IA", 'data-acao="item-compor-ia" data-item="' + chave + '"', "Gera a composição deste item com a IA: insumos, coeficientes e o preço das bases", "ok") : "") +
+(it.vaga === true
+? bt("mais", "Preencher", 'data-acao="vaga-preencher" data-item="' + chave + '"', "Busca o item na base e ocupa esta vaga, no mesmo lugar e com o mesmo número", "ok")
+: btLanc(e.id, subId, it.id)) +
+(analitico ? bt("camadas", "Analítico", 'data-ver-insumos="' + esc(it.codigo) + '" data-vi-item="' + chave + '"' + F.attrBase, "Analítico do item: os insumos e coeficientes desta composição — ver e ajustar") : "") +
+bt("nota", it.qtdPendente ? "Calcular" : "Memória", 'data-memoria="' + chave + '"', it.qtdPendente ? "CALCULAR A QUANTIDADE — descreva o serviço e o agente monta a conta" : "Memória de cálculo do quantitativo (Lei 14.133)", (it.memoriaCalculo || it.qtdPendente) ? "on" : "") +
+(typeof OrcPrecosUI !== "undefined" && OrcPrecosUI.botaoHtml(e.id, it) ? bt("dinheiro", "Cotação", 'data-acao="orcprec-cotar" data-item="' + chave + '"', "Há preço de fornecedor (cotação ou catálogo) para este item. Escolha qual usar no lugar do preço da base.") : "") +
+(anAtivo ? bt("tabela", anAbertos[it.id] ? "Fechar" : "Abrir", 'data-acao="pl-an-item" data-item="' + chave + '" aria-pressed="' + (anAbertos[it.id] ? "true" : "false") + '"', (anAbertos[it.id] ? "Fechar" : "Abrir") + " o analítico deste item na planilha") : "") +
+(trav ? '<span class="nt-trava" title="Item da planilha do órgão: não pode ser duplicado nem removido no modo licitação.">' + ic("cadeado") + '<span>Do órgão</span></span>'
+: bt("copiar", "Duplicar", 'data-acao="pl-nt-dup" data-item="' + chave + '"', "Duplicar este item logo abaixo") +
+bt("lixeira", "Excluir", 'data-del-item="' + chave + '"', "Remover item", "perigo"));
+var tags =
+(typeof MorUI !== "undefined" ? MorUI.marcaItem(e, it) : "") +
+(it.identificadoEdital && it.aCompor ? ' <span class="pill ident-edital" title="Item identificado no edital, fora da planilha do órgão.">a compor · edital</span>' : "") +
+(it.vaga === true ? ' <span class="pill vaga-pill" title="' + esc(it.vagaMotivo || "item não lido") + '">vaga do órgão</span>' : "") +
+(it.modoCusto && it.modoCusto !== "total" && Orcamento.MODOS_CUSTO[it.modoCusto] ? ' <span class="pill nt-modo" title="' + esc(Orcamento.MODOS_CUSTO[it.modoCusto].ajuda) + '">' + esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") +
+(licAv && licAv.porItem && licAv.porItem[it.id] ? ' <span class="pill lic-alerta" title="Preço unitário com BDI acima da referência do órgão. Não bloqueia; confira.">acima do órgão</span>' : "");
+var out = '<tr class="lin nt-lin' + (recL ? " oculta" : "") + (abcFora ? " abc-fora" : "") + (eSel ? " lin-sel" : "") + (it.vaga === true ? " lin-vaga" : "") + '" data-etapa-linhas="' + cadeia + '" data-sel="' + chave + '">' +
+'<td class="nt-c-chk"><input type="checkbox" data-acao="pl-nt-sel" data-item="' + chave + '"' + (eSel ? " checked" : "") + ' aria-label="Selecionar o item ' + esc(L.numero) + '"></td>' +
+'<td class="nt-c-grip">' + (trav ? '' : '<span class="nt-grip" draggable="true" data-nt-arrasta="' + chave + '" title="Arraste para mudar a ordem dentro da etapa">⠇⠇</span>') + '</td>' +
+'<td class="nt-c-item num-item" title="Clique para selecionar a linha. Ctrl ou Shift + clique seleciona várias.">' + esc(L.numero || Orcamento.itemNumero(ei, ii)) +
+(abc ? '<span class="abc-marca abc-' + abc.toLowerCase() + '">' + abc + '</span>' : "") + '</td>' +
+'<td class="nt-c-banco"><span class="nt-banco ' + F.pillCls + '"' + (F.fonte === "PROPRIO" ? ' title="Item sem base oficial: preço e composição são da empresa (ou do órgão, sem base informada)"' : "") + '>' + esc(banco) + '</span>' +
+(it.desonerado === true ? '<span class="nt-des" title="SINAPI — encargos COM desoneração">des.</span>' : "") + '</td>' +
+'<td class="nt-c-cod">' + (temCod
+? '<span class="nt-cod' + (analitico ? ' cod-click" data-ver-insumos="' + esc(it.codigo) + '" data-vi-item="' + chave + '"' + F.attrBase + ' title="Clique para abrir o analítico do item"' : '"') + '>' + esc(it.codigo) + '</span>'
+: '<span class="nt-cod">—</span>') + '</td>' +
+'<td class="nt-c-desc" title="' + esc(it.descricao) + '"><span class="nt-txt">' + esc(it.descricao) + '</span>' + tags + '<div class="nt-barra">' + barra + '</div></td>' +
+'<td class="num nt-c-q"><input class="cell nt-cell' + (it.qtdPendente ? " cell-erro" : "") + '" data-edit="quantidade" data-eta="' + e.id + '" data-itm="' + it.id + '" value="' + (it.qtdPendente ? "" : Util.fmtNum(it.quantidade, 2)) + '"' +
+(trav ? ' readonly title="Item do órgão: quantidade travada no modo licitação (o preço é editável)."' : "") +
+(it.qtdPendente ? ' placeholder="pendente" title="QUANTIDADE PENDENTE — este item não está somando no total."' : "") + '></td>' +
+'<td class="nt-c-und">' + esc(Util.unidadeDe(it.unidade, orc)) + '</td>' +
+'<td class="num nt-c-vu"><input class="cell nt-cell' + (Util.num(it.custoUnitario) > 0 ? "" : " cell-erro") + '" data-edit="custoUnitario" data-eta="' + e.id + '" data-itm="' + it.id + '" value="' + Util.fmtNum(it.custoUnitario, 2) + '"' +
+(Util.num(it.custoUnitario) > 0 ? "" : ' title="SEM PREÇO — informe o custo unitário."') + '>' + UI._seloAjuste(e.id, it) +
+(typeof OrcPrecosUI !== "undefined" ? OrcPrecosUI.seloHtml(e.id, it) : "") + '</td>' +
+'<td class="num nt-c-vb">' + Util.fmtNum(L.precoUnit, 2) + '</td>' +
+'<td class="num nt-c-tot">' + Util.fmtMoeda(L.precoTotal) + '</td>' +
+'<td class="num nt-c-peso">' + pct(PlanilhaNT.peso(L.precoTotal, soma)) + '</td></tr>';
+if (F.ehSinapi && UI._insumosSemPrecoDe) {
+var nS = UI._insumosSemPrecoDe(it.codigo);
+if (nS > 0) out += '<tr class="tr-aviso-insumo' + (recL ? " oculta" : "") + (abcFora ? " abc-fora" : "") + '" data-etapa-linhas="' + cadeia + '"><td colspan="' + COLS + '">' + UI._avisoInsumoHtml(it.codigo, nS) + '</td></tr>';
+}
+if (anAtivo && anAbertos[it.id]) out += '<tr class="tr-analitico-inline' + (recL ? " oculta" : "") + (abcFora ? " abc-fora" : "") + '" data-etapa-linhas="' + cadeia + '"><td colspan="' + COLS + '">' + UI.renderAnaliticoItem(it) + '</td></tr>';
+if (lanc && LancRapido.mostraApos(lanc, "item", it.id, e.id)) out += lancHtml(cadeia, recL);
+return out;
+}
+soltos.forEach(function (it) { h += linha(it, ""); });
+if (lanc && LancRapido.mostraApos(lanc, "fim", e.id)) h += lancHtml(e.id, rec);
+subs.forEach(function (sx, si) {
+var g = porSub[sx.id] || { numero: "", precoTotal: 0, qtdItens: 0 };
+var recS = recolhida(sx.id), lst = blocos[sx.id] || [];
+var barraS = btLanc(e.id, sx.id, "") +
+bt("editar", "Renomear", 'data-edit-sub="' + e.id + '|' + sx.id + '"', "Renomear sub etapa") +
+bt("elevar", "Subir", 'data-mover-sub="' + e.id + '|' + sx.id + '|-1"' + (si === 0 ? " disabled" : ""), "Subir sub etapa") +
+bt("baixar", "Descer", 'data-mover-sub="' + e.id + '|' + sx.id + '|1"' + (si === subs.length - 1 ? " disabled" : ""), "Descer sub etapa") +
+bt("lixeira", "Excluir", 'data-del-sub="' + e.id + '|' + sx.id + '"', "Remover sub etapa (os itens voltam para a etapa)", "perigo");
+h += '<tr class="etapa-row subetapa nt-sub' + (rec ? " oculta" : "") + '" data-etapa-linhas="' + e.id + '">' +
+'<td></td><td class="nt-c-grip"></td><td class="nt-c-item" data-toggle-etapa="' + sx.id + '">' + (g.numero ? esc(g.numero) : '<span title="Recebe o número assim que tiver o primeiro item">—</span>') + '</td><td></td><td></td>' +
+'<td class="nt-c-desc"><span class="nt-nome" data-toggle-etapa="' + sx.id + '" title="' + (recS ? "Expandir" : "Recolher") + ' esta sub etapa">' +
+'<span class="nt-chev" data-chevron-etapa="' + sx.id + '">' + (recS ? "▸" : "▾") + '</span>' + esc(sx.nome) +
+' <small>(' + g.qtdItens + (g.qtdItens === 1 ? " item" : " itens") + ')</small></span><div class="nt-barra">' + barraS + '</div></td>' +
+vazias(3) + '<td class="nt-c-vb"></td>' +
+'<td class="num nt-c-tot">' + Util.fmtMoeda(g.precoTotal) + '</td><td class="num nt-c-peso">' + pct(PlanilhaNT.peso(g.precoTotal, soma)) + '</td></tr>';
+if (!lst.length) h += '<tr data-etapa-linhas="' + sx.id + ' ' + e.id + '"' + ((rec || recS) ? ' class="oculta"' : "") + '><td colspan="' + COLS + '" class="nt-vazia">Sub etapa ainda sem itens — use <b>Composição</b> ou <b>Insumo</b> na barra da linha acima.</td></tr>';
+lst.forEach(function (it) { h += linha(it, sx.id); });
+if (lanc && LancRapido.mostraApos(lanc, "sub", sx.id, e.id)) h += lancHtml(sx.id + " " + e.id, rec || recS);
+});
+});
+h += '</tbody><tfoot><tr class="nt-total"><td colspan="' + COLS + '"><div class="nt-totais">' +
+'<div class="nt-tq">' + c.qtdItens + (c.qtdItens === 1 ? " item" : " itens") + " em " + c.qtdEtapas + (c.qtdEtapas === 1 ? " etapa" : " etapas") + '</div>' +
+'<div class="nt-tl"><span>Custo total:</span><b>' + Util.fmtMoeda(c.custoDireto) + '</b></div>' +
+'<div class="nt-tl nt-tl-bdi"><span>BDI (' + esc(Util.fmtPct(c.pct)) + ')' + (c.bdiNoPU ? '' : ' no preço final') + ':</span><b>' + Util.fmtMoeda(c.bdiValor) + '</b></div>' +
+'<div class="nt-tg"><span>Total global:</span><b>' + Util.fmtMoeda(c.precoVenda) + '</b></div>' +
+'</div></td></tr></tfoot></table>';
+return h;
+},
+planoArraste: function (origem, alvo, metade) {
+var a = String(origem || "").split("|"), b = String(alvo || "").split("|");
+if (a.length !== 2 || b.length !== 2 || !a[1] || !b[1]) return { ok: false, motivo: "linha inválida" };
+if (a[0] !== b[0]) return { ok: false, motivo: "outra etapa" };
+if (a[1] === b[1]) return { ok: false, motivo: "mesma linha" };
+return { ok: true, etapaId: a[0], itemId: a[1], alvoId: b[1], antes: metade === "cima" };
+},
+aplicarArraste: function (orc, p) {
+if (!p || !p.ok) return false;
+Orcamento.inserirApos(orc, p.etapaId, p.itemId, p.alvoId);
+if (p.antes) Orcamento.inserirApos(orc, p.etapaId, p.alvoId, p.itemId);
+return true;
+}
+};
+if (typeof document !== "undefined" && document.addEventListener) {
+var arrasto = "";
+document.addEventListener("dragstart", function (ev) {
+var g = ev.target && ev.target.closest ? ev.target.closest("[data-nt-arrasta]") : null;
+if (!g) return;
+arrasto = g.getAttribute("data-nt-arrasta");
+try { ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", arrasto); } catch (e1) {}
+var tr = g.closest("tr"); if (tr) tr.classList.add("nt-arrastando");
+});
+document.addEventListener("dragover", function (ev) {
+if (!arrasto) return;
+var tr = ev.target && ev.target.closest ? ev.target.closest("tr.nt-lin[data-sel]") : null;
+if (!tr) return;
+ev.preventDefault();
+var r = tr.getBoundingClientRect(), cima = ev.clientY < r.top + r.height / 2;
+Array.prototype.forEach.call(document.querySelectorAll(".nt-alvo-cima,.nt-alvo-baixo"), function (x) { x.classList.remove("nt-alvo-cima", "nt-alvo-baixo"); });
+tr.classList.add(cima ? "nt-alvo-cima" : "nt-alvo-baixo");
+});
+document.addEventListener("dragend", function () {
+arrasto = "";
+Array.prototype.forEach.call(document.querySelectorAll(".nt-alvo-cima,.nt-alvo-baixo,.nt-arrastando"), function (x) { x.classList.remove("nt-alvo-cima", "nt-alvo-baixo", "nt-arrastando"); });
+});
+document.addEventListener("drop", function (ev) {
+if (!arrasto) return;
+var tr = ev.target && ev.target.closest ? ev.target.closest("tr.nt-lin[data-sel]") : null;
+var origem = arrasto; arrasto = "";
+if (!tr || typeof App === "undefined" || !App.orcAtual) return;
+ev.preventDefault();
+var r = tr.getBoundingClientRect();
+var p = PlanilhaNT.planoArraste(origem, tr.getAttribute("data-sel"), ev.clientY < r.top + r.height / 2 ? "cima" : "baixo");
+if (!p.ok) { if (p.motivo === "outra etapa" && typeof UI !== "undefined") UI.toast("Arraste dentro da mesma etapa. Para levar a outra etapa, selecione o item e use \"Mover\".", "erro"); return; }
+PlanilhaNT.aplicarArraste(App.orcAtual, p);
+App.persistir(); App.render();
+});
+}
+global.PlanilhaNT = PlanilhaNT;
+if (typeof module !== "undefined" && module.exports) module.exports = PlanilhaNT;
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/colunas.js ==== */

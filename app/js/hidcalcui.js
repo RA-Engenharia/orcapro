@@ -587,7 +587,8 @@
     return out;
   }
   function memorial() {
-    if (!exigeResultado()) return null;
+    E.portaTrava = false;
+    if (!exigeResultado()) { E.portaTrava = portaDaTrava(function () { comIcones(ICONE_DOC, memorial); }, "gerar o memorial"); return null; }   /* a porta da trava (14/12/2026): ver portaDaTrava */
     var M = dep("HidMemorial");
     if (!M || !M.gerar) { E.msg = { k: "erro", t: "Memorial: módulo não carregado (js/hidmemorial.js)." }; redesenhar(); return null; }
     var em = dadosEmpresa(), g;
@@ -608,7 +609,8 @@
     return g;
   }
   function planilhas() {
-    if (!exigeResultado()) return false;
+    E.portaTrava = false;
+    if (!exigeResultado()) { E.portaTrava = portaDaTrava(function () { comIcones(ICONE_TELA, planilhas); }, "gerar as planilhas"); return false; }
     var P = dep("HidPlanilhas"), X = typeof ExcelOrc !== "undefined" ? ExcelOrc : dep("ExcelOrc"), m = modelo(), BI = dep("BimInst");   /* o global do gerador de planilhas é ExcelOrc (js/excel.js) */
     if (!P || !P.escrever) { E.msg = { k: "erro", t: "Planilhas: módulo não carregado (js/hidplanilhas.js)." }; redesenhar(); return false; }
     if (!X || !X.ensureExcelJS) { E.msg = { k: "erro", t: "O gerador de planilha (ExcelJS) não está disponível." }; redesenhar(); return false; }
@@ -1400,7 +1402,8 @@
     return out;
   }
   function manual() {
-    if (!exigeResultado()) return null;
+    E.portaTrava = false;
+    if (!exigeResultado()) { E.portaTrava = portaDaTrava(function () { comIcones(ICONE_DOC, manual); }, "gerar o manual"); return null; }
     var M = dep("HidManual");
     if (!M || !M.gerar) { E.msg = { k: "erro", t: "Manual: módulo não carregado (js/hidmanual.js)." }; redesenhar(); return null; }
     var em = dadosEmpresa(), g, comClima = !!(global.ClimCalcUI && ClimCalcUI.estado && ClimCalcUI.estado.resultado);
@@ -1798,7 +1801,7 @@
         E.msg = null; salvarLS(); redesenhar();
       }
       else if (a === "inc-conf-del") { E.inc.confirmacoes.splice(Number(bt.getAttribute("data-i")), 1); salvarLS(); redesenhar(); }
-      else if (a === "documentos") { if (!exigeResultado()) return; if (dep("HidDocumentosUI")) dep("HidDocumentosUI").abrir(); else { E.msg = { k: "erro", t: "Gerar documentos: módulo não carregado (js/hiddocumentosui.js)." }; redesenhar(); } }
+      else if (a === "documentos") { if (!exigeResultado()) { portaDaTrava(function () { if (dep("HidDocumentosUI")) dep("HidDocumentosUI").abrir(); }, "gerar os documentos"); return; } if (dep("HidDocumentosUI")) dep("HidDocumentosUI").abrir(); else { E.msg = { k: "erro", t: "Gerar documentos: módulo não carregado (js/hiddocumentosui.js)." }; redesenhar(); } }
       else if (a === "memorial") comIcones(ICONE_DOC, memorial);
       else if (a === "planilhas") comIcones(ICONE_TELA, planilhas);
       else if (a === "pranchas") pranchas();

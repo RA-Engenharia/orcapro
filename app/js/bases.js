@@ -136,6 +136,28 @@
     },
 
     extras: function () { return EXTRA; },
+    /* ⚠ A INSTALAÇÃO É DA EMPRESA QUE A PEDIU (revisão cruzada da 1.2.537). Trocar de conta não
+       recarrega a página (App, depois do login): um download que começou na empresa A e termina com
+       a B logada gravava os bancos — e, junto, a base PRÓPRIA de A ainda na memória — na conta de B.
+       Quem instala carimba a empresa no começo; na chegada, empresa diferente = resultado descartado. */
+    _empresaAgora: function () { try { return (typeof Auth !== "undefined" && Auth.empresaId) ? String(Auth.empresaId() || "") : ""; } catch (e) { return ""; } },
+    _conferirEmpresa: function (opts) {
+      var pedida = opts && opts.empresa;
+      if (!pedida) return;
+      /* a memória também tem de ser da conta: logo depois do login ela ainda pode ser da anterior */
+      if (this._empresaAgora() !== String(pedida) || (this._empresaCarregada !== undefined && this._empresaCarregada !== String(pedida))) {
+        var err = new Error("A conta mudou durante o download; a tabela não foi gravada.");
+        err.trocaEmpresa = true;
+        throw err;
+      }
+      /* a última palavra é de quem pediu, NA CHEGADA (a instalação automática: a pessoa removeu ou instalou
+         o mesmo banco à mão enquanto este baixava — a escolha dela vale mais que a fila) */
+      if (opts.antesDeGravar && opts.antesDeGravar() === false) {
+        var errD = new Error("Instalação descartada: a escolha mudou durante o download.");
+        errD.descartado = true;
+        throw errD;
+      }
+    },
     remover: function (fonte) { fonte = String(fonte).toUpperCase(); EXTRA = EXTRA.filter(function (x) { return x.fonte !== fonte; }); },
     /* escolha do usuário — é ela que vai para o disco */
     setAtiva: function (fonte, val) {
@@ -147,6 +169,27 @@
     setInativaPorUf: function (fonte, val) {
       fonte = String(fonte).toUpperCase();
       var b = EXTRA.filter(function (x) { return x.fonte === fonte; })[0]; if (b) b.inativaPorUf = !!val;
+    },
+    /* PRAÇA → estado: tabela municipal grava a praça no uf (SUDECAP = "BH") */
+    PRACA_UF: { BH: "MG" },
+    /* BANCO DE OUTRO ESTADO, DESLIGADO NA SESSÃO — pela UF da SINAPI EM USO.
+       ⚠ (14/12/2026) O Bases.carregar da abertura faz isso, mas roda ANTES de a SINAPI subir: sem
+         UF, não desligava nada, e todo banco de outro estado ficava ativo na busca (o SEINFRA-CE
+         para quem orça em MG). Com os bancos instalados sozinhos (js/basesauto.js) isso virou
+         regra para todo cliente. Quem chama: a abertura (depois da SINAPI) e a troca de estado —
+         trocando para o CE, o SEINFRA volta. Só circunstância (inativaPorUf), nunca o disco.
+       → lista das fontes desligadas */
+    ajustarUf: function (ufAtiva) {
+      var uf = String(ufAtiva || "").toUpperCase(), self = this, fora = [];
+      if (!uf) return fora;
+      EXTRA.forEach(function (b) {
+        if (String(b.fonte).toUpperCase() === "PROPRIA") return;
+        var ub = String(b.uf || "").toUpperCase(); ub = self.PRACA_UF[ub] || ub;
+        var outro = !!(ub && ub !== uf && ub !== "BR");
+        b.inativaPorUf = outro;
+        if (outro) fora.push(b.fonte);
+      });
+      return fora;
     },
 
     /* Lista de TODAS as bases (inclui SINAPI) p/ a UI do gerenciador.
@@ -226,6 +269,11 @@
       out.sort(function (a, b) {
         var ea = (String(a.item.codigo) === q) ? 0 : 1, eb = (String(b.item.codigo) === q) ? 0 : 1;
         if (ea !== eb) return ea - eb;
+        /* com preço antes de sem preço (1.2.537): com todos os bancos instalados, o "Concreto" de preço zero da
+           SICRO-MG (descrição curta, logo a 1ª pela regra abaixo) encabeçava a busca de "concreto" de quem orça casa.
+           Código digitado exato continua na frente, com preço ou sem. */
+        var pa = Number(a.item.custoUnitario) > 0 ? 0 : 1, pb = Number(b.item.custoUnitario) > 0 ? 0 : 1;
+        if (pa !== pb) return pa - pb;
         return (a.item.descricao || "").length - (b.item.descricao || "").length;
       });
       return out.slice(0, max);
@@ -317,6 +365,7 @@
     carregarInclusa: function (arquivo, fonte, regiao, opts) {
       var self = this;
       opts = opts || {};
+      if (!opts.empresa) opts.empresa = this._empresaAgora();
       return this._pegar(arquivo, opts).then(function (pacote) {
         // base regionalizada (ex.: SETOP): usa o preço da região escolhida
         /* ⚠ AS PARCELAS MO/MAT/EQ ACOMPANHAM O PREÇO (16/10/2026, revisor). Elas
@@ -326,6 +375,7 @@
            Escala proporcional; o custo direto fica guardado para o analítico,
            que compara os insumos (sempre custo direto) com ele. */
         self._aplicarRegiao(pacote, regiao);
+        self._conferirEmpresa(opts);
         var n = self.registrar(fonte || pacote.fonte || "PROPRIA", pacote, { sel: opts.sel, catId: opts.catId });
         var grav = { ok: true };
         if (typeof Store !== "undefined" && typeof Auth !== "undefined") grav = self.persistir(Auth.empresaId());
@@ -367,6 +417,7 @@
     instalar: function (catId, sel, opts) {
       var self = this;
       opts = opts || {};
+      if (!opts.empresa) opts.empresa = this._empresaAgora();
       if (typeof BasesCat === "undefined") return Promise.reject(new Error("catálogo indisponível"));
       var e = BasesCat.get(catId);
       if (!e) return Promise.reject(new Error("banco fora do catálogo: " + catId));
@@ -398,7 +449,7 @@
       var base = (typeof CONFIG !== "undefined" && CONFIG.licencaServer) ? String(CONFIG.licencaServer).replace(/\/$/, "") : "";
       var live = (r.vps && base) ? (base + r.rotaVps + r.vps) : null;
       var chamar = function (url, ehLive) {
-        return self.carregarInclusa(url, e.id, r.remap, { sel: sel || null, catId: e.id, pesoMb: pesoMb })
+        return self.carregarInclusa(url, e.id, r.remap, { sel: sel || null, catId: e.id, pesoMb: pesoMb, empresa: opts.empresa, antesDeGravar: opts.antesDeGravar })
           .then(function (res) { res.live = ehLive; return res; });
       };
       /* ⚠ base que SÓ existe no servidor (a SINAPI desonerada: 79 MB nas 27 UFs,
@@ -436,6 +487,7 @@
       var self = this;
       opts = opts || {};
       pedido = pedido || {};
+      if (!opts.empresa) opts.empresa = this._empresaAgora();
       var id = String(catId || "").toUpperCase();
       if (typeof BasesCat === "undefined" || !BasesCat.temHistorico || !BasesCat.temHistorico(id)) {
         return Promise.reject(new Error(id + " não tem tabela por competência — instale a atual em Tabelas."));
@@ -475,6 +527,7 @@
           var selC = { uf: uf, competencia: comp };
           if (regiao) selC.regiao = regiao;
           if (regime && BasesCat.HISTORICO[id] && BasesCat.HISTORICO[id].arquivos) selC.regime = regime;   /* só onde o regime escolhe o ARQUIVO */
+          self._conferirEmpresa(opts);
           var n = self.registrar(id, j, { sel: selC, catId: id });
           var grav = { ok: true };
           if (typeof Store !== "undefined" && typeof Auth !== "undefined") grav = self.persistir(Auth.empresaId());
@@ -509,6 +562,7 @@
     garantirCompetencia: function (catId, pedido, opts) {
       var self = this;
       opts = opts || {};
+      if (!opts.empresa) opts.empresa = this._empresaAgora();   /* a tentativa pela tabela atual também é da conta do pedido */
       var id = String(catId || "").toUpperCase(), comp = BasesCat._iso(pedido && pedido.competencia), uf = String((pedido && pedido.uf) || "").toUpperCase();
       var regP = (pedido && (pedido.regime === "onerado" || pedido.regime === "desonerado")) ? pedido.regime : "";
       var regDe = function (b) { return (b && b.desonerado === true) ? "desonerado" : ((b && b.desonerado === false) ? "onerado" : ""); };
@@ -529,7 +583,7 @@
           var vR = regP === "onerado" ? "onerada" : "desonerada";
           if ((eixoR.opcoes || []).some(function (o) { return o && o.v === vR; })) selA.regime = vR;
         }
-        return self.instalar(id, selA, { pesoMb: opts.pesoMb }).then(function (r) {
+        return self.instalar(id, selA, { pesoMb: opts.pesoMb, empresa: opts.empresa }).then(function (r) {
           var usada = BasesCat._iso(r.competencia) || r.competencia || "";
           r.ok = true; r.fallback = true; r.pedida = comp; r.tentativas = err.tentativas;
           /* o regime é o que a base INSTALADA declara — nunca o do edital por
@@ -636,6 +690,12 @@
 
     persistir: function (empresaId, opcoes) {
       if (typeof Store === "undefined") return { ok: false };
+      /* ⚠ SÓ GRAVA NA CONTA DONA DA MEMÓRIA (revisão cruzada da 1.2.537). Trocar de conta não recarrega a página:
+         entre o login e o Bases.carregar da conta nova, a memória ainda é a da anterior — gravar ali punha as
+         composições PRÓPRIAS de um cliente na conta do outro, por cima das dele. */
+      if (this._empresaCarregada !== undefined && String(empresaId || "") !== this._empresaCarregada) {
+        return { ok: false, erro: "As tabelas em uso são de outra conta; nada foi gravado. Feche e abra o programa." };
+      }
       var op = opcoes || {};
       /* ⚠ `inativaPorUf` NÃO entra no payload. Ele é a razão circunstancial
          da sessão (base de outra UF silenciada no boot); gravá-lo tornaria
@@ -703,10 +763,24 @@
       try { return (Store._bigGet && Store._bigGet(empresaId, "bases_extras__anterior")) || null; }
       catch (e) { return null; }
     },
-    carregar: function (empresaId, ufAtiva) {
+    /* opts.calar = { FONTE: 1 }: bancos que a instalação automática pôs (js/basesauto.js) — desligados
+       por UF do mesmo jeito, só sem entrar no aviso */
+    carregar: function (empresaId, ufAtiva, opts) {
+      var calar = (opts && opts.calar) || {};
       if (typeof Store === "undefined") return 0;
       var arr = Store.lerBasesExtras(empresaId);
       var self = this; var n = 0;
+      /* ⚠ OUTRA EMPRESA, MEMÓRIA LIMPA (revisão cruzada da 1.2.537). Trocar de conta não recarrega a
+         página, e isto só SOMAVA os bancos da conta nova aos da anterior: o próximo persistir() gravava
+         na conta nova a base PRÓPRIA da outra (composições de outro cliente). Só na troca de empresa:
+         reler a MESMA empresa não zera, porque a leitura que falha também devolve [] e zerar aí
+         apagaria da memória (e do próximo persistir) tudo o que está instalado. */
+      var empC = String(empresaId || "");
+      if (this._empresaCarregada !== undefined && this._empresaCarregada !== empC) {
+        EXTRA = [];
+        try { if (typeof AnaliticoBases !== "undefined" && AnaliticoBases._limparCache) AnaliticoBases._limparCache(); } catch (eAB) {}
+      }
+      this._empresaCarregada = empC;
       // LOTE 2: base de OUTRA UF não entra ativa por padrão — preço regional
       // errado em proposta é bug de valor. Dados preservados; reativar em 🗂
       // Tabelas é decisão consciente do usuário.
@@ -717,7 +791,7 @@
         /* payload legado não tem ativaUsuario/sel/catId: `undefined` cai no
            padrão de registrar() (ativa, sem variante) e nada quebra */
         self.registrar(p.fonte, p, { ativaUsuario: p.ativaUsuario, sel: p.sel, catId: p.catId, assinatura: p.assinatura }); n++;
-        var ufBase = String(p.uf || "").toUpperCase();
+        var ufBase = String(p.uf || "").toUpperCase(); ufBase = self.PRACA_UF[ufBase] || ufBase;
         // a base PROPRIA é AUTORAL (composições criadas pelo cliente) — vale em
         // qualquer UF e nunca é desativada pela troca de estado
         if (ufAtiva && ufBase && ufBase !== ufAtiva && ufBase !== "BR" && String(p.fonte).toUpperCase() !== "PROPRIA") {
@@ -725,7 +799,7 @@
              Com setAtiva, o primeiro persistir() seguinte gravaria a base
              como desligada no disco e ela nunca mais voltaria sozinha. */
           self.setInativaPorUf(p.fonte, true);
-          desativadas.push(p.fonte + " (" + ufBase + ")");
+          if (!calar[String(p.fonte).toUpperCase()] && !calar[String(p.catId || "").toUpperCase()]) desativadas.push(p.fonte + " (" + ufBase + ")");
         }
       });
       if (desativadas.length) {

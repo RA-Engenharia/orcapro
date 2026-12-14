@@ -1996,6 +1996,9 @@
          tela em obra grande. É preferência de TELA (não do orçamento), então
          mora no localStorage e vale para qualquer planilha que o usuário abrir. */
       var _cmpOn = (typeof App !== "undefined") ? !!App._plCompacta : false;
+      /* MODO LEITURA (14/12/2026, desenho do NT Orça a pedido do Rogério): a planilha sai pela tabela
+         própria de js/planilhant.js. Preferência de TELA (App._plLeitura); os números são os mesmos. */
+      var _leitOn = (typeof App !== "undefined") && !!App._plLeitura && typeof PlanilhaNT !== "undefined";
       /* ITEM SEM PREÇO → A IA COMPÕE (Rogério, 21/10/2026: "tem que ter a opção de clicar onde está sem
          o valor e gerar a composição com valores usando a IA; e uma opção para todos os pendentes"). */
       var _semPreco = 0;
@@ -2029,6 +2032,9 @@
         '<!--colmenu-->' +
         _anBotoes +
         _abcBotoes +
+        '<button class="btn sm ghost' + (_leitOn ? ' primary' : '') + '" data-acao="pl-leitura" aria-pressed="' + (_leitOn ? 'true' : 'false') + '" title="' +
+          (_leitOn ? 'Voltar à planilha clássica' : 'Modo leitura: uma coluna para cada coisa, peso de cada item e os botões aparecendo só no item apontado') + '">' +
+          (_leitOn ? 'Planilha clássica' : 'Modo leitura') + '</button>' +
         '<button class="btn sm ghost pl-ajuda" data-acao="pl-atalhos" aria-label="Atalhos da planilha" title="Atalhos de teclado e seleção de várias linhas">?</button>' +
         '<button class="btn sm ghost' + (_cmpOn ? ' primary' : '') + '" data-acao="pl-compacta" title="' +
           (_cmpOn ? 'Voltar ao tamanho normal das linhas' : 'Modo compacto: linhas mais baixas, cabe mais item na tela') + '">' +
@@ -2108,6 +2114,20 @@
       var _refX = _lay.ref ? Colunas.mapaReferencias(orc, _c) : {};
       if (_catX) html += UI._faixaCobCat(_catX.cobertura);
       html += UI.renderSelBar(orc, _sel);
+      if (_leitOn) {
+        html += '<div class="pl-tabela pl-tabela-nt">' + PlanilhaNT.tabela(orc, _c, {
+          sel: _sel, foco: _foco, abcDe: _abcDe, abcModo: _abcModo, licAv: _licAv, anAtivo: _anAtivo, anAbertos: _anAbertos,
+          recolhida: function (id) { return (typeof App !== "undefined" && App.etapaRecolhida) ? App.etapaRecolhida(orc.id, id) : false; },
+          travado: function (it) { return !!(_licAv && Licitacao.itemTravado(orc, it)); },
+          insSemPreco: _insSem,
+          /* lançamento rápido (js/lancrapido.js): só vale para ESTE orçamento */
+          lanc: (typeof App !== "undefined" && App._lancRap && App._lancRap.orc === orc.id) ? App._lancRap : null,
+          lancChips: (typeof App !== "undefined" && App._lancRapChips) ? App._lancRapChips(orc) : []
+        }) + '</div>';
+        /* fecha o .pl-col; com índice, também o .pl-com-indice */
+        html += _idx ? '</div></div>' : '</div>';
+        return html;
+      }
       html += '<div class="pl-tabela"><table class="tbl tbl-plan' + (_cmpOn ? ' tbl-compacta' : '') + (_lay.algumaNova ? ' tbl-plan-larga' : '') + '"><thead><tr>' +
         '<th>Item</th><th>Código</th><th>Descrição</th><th>Unid</th>' +
         '<th class="num">Qtd</th><th class="num">Custo Unit</th>' +
@@ -2193,30 +2213,10 @@
         function linhaItem(it, posNoGrupo, tamGrupo, subId) {
           var ii = _idxDe[it.id];
           var L = _porItem[ei + "|" + ii] || { custoTotal: 0, precoTotal: 0, numero: "" };
-          /* 29/11/2026 (Rogério, Cataguases/MG): o pacote do CertamePRO manda a base do item na ORIGEM
-             (origem "SICRO", "SETOP"…) sem `baseFonte`. Esta linha só olhava `baseFonte` e o item caía em
-             "PROPRIO": etiqueta laranja e sem botão Analítico — embora o SICRO MG 07/2026 tenha as fichas
-             (4805752, 5501706, 5213419, 5213865) com o MESMO preço da planilha. Origem que é base conhecida
-             (Bases.META, fora PROPRIA) vale como base, igual ao "Analítico do item" (app.js verInsumos). */
-          var _oB = String(it.origem || "").toUpperCase().trim();
-          var _oBase = !it.baseFonte && _oB && _oB !== "PROPRIA" && !Orcamento.ehSinapi(_oB) &&
-            typeof Bases !== "undefined" && Bases.META && Bases.META[_oB] ? _oB : "";
-          var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : (_oBase || "PROPRIO"));
-          /* SINAPI ou SINAPI desonerada: as duas têm analítico oficial e botão de insumos */
-          var ehSinapi = Orcamento.ehSinapi(it.origem) && (!it.baseFonte || Orcamento.ehSinapi(it.baseFonte));
-          // v1.1.123: composição PRÓPRIA criada no app tem estrutura de insumos → detalhável
-          var ehPropriaDet = fonte === "PROPRIA" && (typeof Bases !== "undefined") && (function () {
-            var bp = Bases.obter("PROPRIA", it.codigo);
-            return !!(bp && bp.insumos && bp.insumos.length);
-          })();
-          /* base ESTADUAL com analítico (IOPES, SICRO, SEINFRA...): até 16/10/2026
-             o botão nem aparecia — o cliente do ES só conseguia abrir a SINAPI */
-          var ehBaseAna = !ehSinapi && !ehPropriaDet && temCodBase(it) && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fonte);
-          /* 29/11/2026: composição DO ÓRGÃO trazida no item pelo CertamePRO (Morada Nova 1.1 COM-XXXXX): também abre (app.js verInsumos) */
-          if (!ehSinapi && !ehPropriaDet && !ehBaseAna && temCodBase(it) && Array.isArray(it.insumos) && it.insumos.length) ehPropriaDet = true;
-          var attrBase = ehBaseAna ? ' data-vi-base="' + Util.esc(String(fonte).toUpperCase()) + '"' : '';
-          var pillCls = Orcamento.ehSinapi(fonte) ? "sinapi" : (fonte === "PROPRIO" ? "proprio" : String(fonte).toLowerCase());
-          var rotuloFonte = fonte === "SINAPI_DES" ? "desonerado" : ((typeof Bases !== "undefined" && Bases.rotuloCurto) ? Bases.rotuloCurto(fonte) : fonte);
+          /* de que base é o item e o que dá para abrir dele: UI._fonteItem (a MESMA regra da planilha
+             em modo leitura, js/planilhant.js — as duas não podem discordar sobre o banco do item) */
+          var _F = UI._fonteItem(it), fonte = _F.fonte, ehSinapi = _F.ehSinapi, ehPropriaDet = _F.ehPropriaDet,
+            ehBaseAna = _F.ehBaseAna, attrBase = _F.attrBase, pillCls = _F.pillCls, rotuloFonte = _F.rotuloFonte;
           // número vem da FONTE ÚNICA (1.2 solto, 1.1.1 dentro de sub etapa)
           var numItem = L.numero || Orcamento.itemNumero(ei, ii);
           var _ehVaga = it.vaga === true;
@@ -2391,6 +2391,38 @@
       /* fecha o .pl-tabela e o .pl-col; com índice, também o .pl-com-indice */
       html += _idx ? '</div></div></div>' : '</div></div>';
       return html;
+    },
+
+    /* De que base é o item e o que dá para abrir dele (planilha clássica E modo leitura).
+     * 29/11/2026 (Rogério, Cataguases/MG): o pacote do CertamePRO manda a base do item na ORIGEM
+     * (origem "SICRO", "SETOP"…) sem `baseFonte`. A linha só olhava `baseFonte` e o item caía em
+     * "PROPRIO": etiqueta laranja e sem botão Analítico — embora o SICRO MG 07/2026 tenha as fichas
+     * (4805752, 5501706, 5213419, 5213865) com o MESMO preço da planilha. Origem que é base conhecida
+     * (Bases.META, fora PROPRIA) vale como base, igual ao "Analítico do item" (app.js verInsumos). */
+    _fonteItem: function (it) {
+      var temCodBase = !!(it && it.codigo && it.codigo !== "—");
+      var _oB = String(it.origem || "").toUpperCase().trim();
+      var _oBase = !it.baseFonte && _oB && _oB !== "PROPRIA" && !Orcamento.ehSinapi(_oB) &&
+        typeof Bases !== "undefined" && Bases.META && Bases.META[_oB] ? _oB : "";
+      var fonte = it.baseFonte || (Orcamento.ehSinapi(it.origem) ? "SINAPI" : (_oBase || "PROPRIO"));
+      /* SINAPI ou SINAPI desonerada: as duas têm analítico oficial e botão de insumos */
+      var ehSinapi = Orcamento.ehSinapi(it.origem) && (!it.baseFonte || Orcamento.ehSinapi(it.baseFonte));
+      // v1.1.123: composição PRÓPRIA criada no app tem estrutura de insumos → detalhável
+      var ehPropriaDet = fonte === "PROPRIA" && (typeof Bases !== "undefined") && (function () {
+        var bp = Bases.obter("PROPRIA", it.codigo);
+        return !!(bp && bp.insumos && bp.insumos.length);
+      })();
+      /* base ESTADUAL com analítico (IOPES, SICRO, SEINFRA...): até 16/10/2026
+         o botão nem aparecia — o cliente do ES só conseguia abrir a SINAPI */
+      var ehBaseAna = !ehSinapi && !ehPropriaDet && temCodBase && typeof AnaliticoBases !== "undefined" && AnaliticoBases.suporta(fonte);
+      /* 29/11/2026: composição DO ÓRGÃO trazida no item pelo CertamePRO (Morada Nova 1.1 COM-XXXXX): também abre (app.js verInsumos) */
+      if (!ehSinapi && !ehPropriaDet && !ehBaseAna && temCodBase && Array.isArray(it.insumos) && it.insumos.length) ehPropriaDet = true;
+      return {
+        fonte: fonte, ehSinapi: ehSinapi, ehPropriaDet: ehPropriaDet, ehBaseAna: ehBaseAna,
+        attrBase: ehBaseAna ? ' data-vi-base="' + Util.esc(String(fonte).toUpperCase()) + '"' : '',
+        pillCls: Orcamento.ehSinapi(fonte) ? "sinapi" : (fonte === "PROPRIO" ? "proprio" : String(fonte).toLowerCase()),
+        rotuloFonte: fonte === "SINAPI_DES" ? "desonerado" : ((typeof Bases !== "undefined" && Bases.rotuloCurto) ? Bases.rotuloCurto(fonte) : fonte)
+      };
     },
 
     /* v1.1.123 — quantos insumos da composição estão SEM preço coletado na UF,

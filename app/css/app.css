@@ -5703,3 +5703,170 @@ button.pv-kpi { padding: 8px 12px 8px; }
 /* ⚠ Topo em UMA linha e sem rolagem: com burger, marca, instalar, busca, tema, avisos e o nome da conta (até 250 px) a soma passava da tela entre 521 e 680 px (medido a 600: conta ia de 401 a 651). Só a foto da conta nessa faixa; o nome continua no menu que ela abre. */
 @media screen and (max-width: 680px) { .topbar .conta-btn .conta-nome { display: none; } }
 @media (prefers-reduced-motion: reduce) { .app.com-sidebar { transition: none !important; } }
+/* ===== PLANILHA EM MODO LEITURA (js/planilhant.js) — organização do NT Orça, cores do OrçaPRO =====
+ * Pedido do Rogério (14/12/2026). ⚠ "Não quero que você copie nada de cor dele": a ORGANIZAÇÃO
+ * vem do NT, as cores são só os tokens do OrçaPRO (navy, aço, superfícies). Uma coluna para cada coisa, descrição numa linha só quando
+ * cabe, números em fonte de tabela, etapa como faixa escura e a barra de botões (ícone em cima,
+ * nome embaixo) aparecendo no item apontado.
+ * ⚠ A barra mora DENTRO da Descrição (position:absolute nela, à direita): ancorada na linha
+ *   inteira ela cobriria os números que a pessoa está lendo.
+ * ⚠ Sem mouse (tablet no canteiro) não existe "apontar": a barra fica embaixo do texto, à mostra. */
+html table.tbl.tbl-nt { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--surface); }
+html table.tbl.tbl-nt th, html table.tbl.tbl-nt td { border: 1px solid var(--linha); padding: 8px 8px; vertical-align: middle; }
+html table.tbl.tbl-nt thead th { position: sticky; top: 0; z-index: 4; background: var(--surface-2); text-transform: uppercase; font-size: 10.5px;
+  letter-spacing: .06em; font-weight: 800; text-align: center; white-space: nowrap; color: var(--texto); border-bottom: 2px solid var(--linha-forte);
+  font-family: inherit; border-radius: 0; }
+html table.tbl.tbl-nt thead th.num { text-align: right; }
+html table.tbl.tbl-nt .nt-c-chk, html table.tbl.tbl-nt .nt-c-grip { width: 1%; text-align: center; padding-left: 8px; padding-right: 8px; }
+html table.tbl.tbl-nt .nt-c-item { width: 1%; text-align: center; white-space: nowrap; font-weight: 700; }
+html table.tbl.tbl-nt .nt-c-banco, html table.tbl.tbl-nt .nt-c-cod, html table.tbl.tbl-nt .nt-c-und { width: 1%; text-align: center; white-space: nowrap; }
+html table.tbl.tbl-nt .nt-c-q, html table.tbl.tbl-nt .nt-c-vu, html table.tbl.tbl-nt .nt-c-vb, html table.tbl.tbl-nt .nt-c-tot, html table.tbl.tbl-nt .nt-c-peso { width: 1%; white-space: nowrap; }
+html table.tbl.tbl-nt td.num { font-family: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace; text-align: right; font-variant-numeric: tabular-nums; }
+html table.tbl.tbl-nt td.nt-c-desc { position: relative; padding-left: 16px; line-height: 1.4; }
+html table.tbl.tbl-nt td.nt-c-tot { font-weight: 800; }
+html table.tbl.tbl-nt td.nt-c-peso { font-size: 10px; color: var(--texto-fraco); }
+html table.tbl.tbl-nt td.nt-c-vb { background: var(--tinta-aco); color: var(--aco); font-weight: 600; }
+[data-tema="dark"] table.tbl.tbl-nt td.nt-c-vb { color: var(--aco-claro); }
+html table.tbl.tbl-nt tr.nt-lin:hover > td { background: var(--surface-2); }
+html table.tbl.tbl-nt tr.nt-lin:hover > td.nt-c-vb { background: color-mix(in srgb, var(--surface-2) 70%, var(--aco) 30%); }
+html table.tbl.tbl-nt tr.lin-sel > td { background: var(--tinta-aco); }
+html table.tbl.tbl-nt tr.lin-sel > td:first-child { box-shadow: inset 3px 0 0 var(--aco); }
+html table.tbl.tbl-nt .nt-banco { display: inline-block; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase;
+  padding: 3px 6px; border-radius: 4px; background: var(--tinta-aco); color: var(--col-ref); }
+html table.tbl.tbl-nt .nt-banco.proprio { background: var(--tinta-aviso); color: var(--amarelo); }
+[data-tema="dark"] table.tbl.tbl-nt .nt-banco { color: var(--aco-claro); }
+html table.tbl.tbl-nt .nt-des { display: block; margin-top: 3px; font-size: 9px; font-weight: 700; color: var(--col-nosso); }
+html table.tbl.tbl-nt .nt-cod { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px; color: var(--texto-fraco); }
+html table.tbl.tbl-nt .nt-cod.cod-click { cursor: pointer; }
+html table.tbl.tbl-nt .nt-cod.cod-click:hover { color: var(--texto); text-decoration: underline; }
+/* no máximo 2 linhas (o texto inteiro fica no title da célula, como no modo compacto): linha baixa como no NT */
+html table.tbl.tbl-nt .nt-txt { text-transform: uppercase; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html table.tbl.tbl-nt .nt-cell { width: 72px; min-width: 0; text-align: right; border: 1px solid transparent; background: transparent; box-shadow: none;
+  font-family: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: 12.5px; padding: 3px 4px; }
+html table.tbl.tbl-nt .nt-cell:hover { border-color: var(--linha); }
+html table.tbl.tbl-nt .nt-cell:focus { border-color: var(--aco); background: var(--surface); outline: none; box-shadow: var(--anel); }
+html table.tbl.tbl-nt .nt-cell.cell-erro { border-color: var(--vermelho); background: var(--tinta-alerta); }
+html table.tbl.tbl-nt .nt-grip { cursor: grab; color: var(--texto-fraco); letter-spacing: -3px; user-select: none; opacity: .55; font-size: 13px; }
+html table.tbl.tbl-nt tr.nt-lin:hover .nt-grip { opacity: 1; }
+html table.tbl.tbl-nt tr.nt-arrastando > td { opacity: .45; }
+html table.tbl.tbl-nt tr.nt-alvo-cima > td { box-shadow: inset 0 2px 0 var(--aco); }
+html table.tbl.tbl-nt tr.nt-alvo-baixo > td { box-shadow: inset 0 -2px 0 var(--aco); }
+html table.tbl.tbl-nt input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--aco); }
+/* etapa: faixa no navy do OrçaPRO (o mesmo fundo do total da planilha clássica); sub etapa: faixa clara */
+html table.tbl.tbl-nt tr.nt-etapa > td { background: var(--tot-fundo); color: #fff; border-color: var(--tot-fundo); font-weight: 800; }
+/* a etapa clássica pinta uma faixa azul em TODA célula (table.tbl tr.etapa-row td): aqui só a 1ª, no aço */
+html table.tbl.tbl-nt tr.etapa-row > td { box-shadow: none; }
+html table.tbl.tbl-nt tr.nt-etapa > td:first-child { box-shadow: inset 4px 0 0 var(--aco-claro); }
+html table.tbl.tbl-nt tr.nt-etapa > td.nt-c-vb { background: color-mix(in srgb, var(--tot-fundo) 88%, #fff 12%); }
+html table.tbl.tbl-nt tr.nt-etapa > td.nt-c-peso { color: var(--sobre-navy-fraco); }
+html table.tbl.tbl-nt tr.nt-etapa .nt-nome { text-transform: uppercase; letter-spacing: .02em; }
+html table.tbl.tbl-nt tr.nt-sub > td { background: var(--surface-3); font-weight: 800; }
+html table.tbl.tbl-nt .nt-nome { cursor: pointer; }
+html table.tbl.tbl-nt .nt-nome small { font-weight: 400; opacity: .7; font-size: 11px; }
+html table.tbl.tbl-nt .nt-chev { display: inline-block; width: 16px; color: var(--sobre-navy-fraco); }
+html table.tbl.tbl-nt tr.nt-sub .nt-chev { color: var(--aco); }
+html table.tbl.tbl-nt .nt-c-item[data-toggle-etapa] { cursor: pointer; }
+html table.tbl.tbl-nt .pill.nt-adic { background: rgba(255, 255, 255, .14); color: var(--sobre-navy-aviso); }
+html table.tbl.tbl-nt .pill.nt-modo { background: var(--tinta-aco); color: var(--aco); font-size: 10px; }
+html table.tbl.tbl-nt td.nt-vazia { color: var(--texto-fraco); font-size: 12px; }
+/* a barra de botões: ícone em cima, nome embaixo */
+html table.tbl.tbl-nt .nt-barra { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 5;
+  align-items: stretch; gap: 2px; padding: 4px; background: var(--surface); color: var(--texto); border: 1px solid var(--linha);
+  border-radius: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, .14); white-space: nowrap; font-weight: 400; }
+html table.tbl.tbl-nt tr:hover > td > .nt-barra, html table.tbl.tbl-nt tr:focus-within > td > .nt-barra, html table.tbl.tbl-nt tr.lin-sel > td > .nt-barra { display: flex; }
+html table.tbl.tbl-nt .nt-bt { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 54px;
+  padding: 5px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--texto-fraco); cursor: pointer; font: inherit; }
+html table.tbl.tbl-nt .nt-bt span { font-size: 10px; font-weight: 700; color: var(--texto-fraco); }
+html table.tbl.tbl-nt .nt-bt:hover { background: var(--surface-2); color: var(--texto); }
+html table.tbl.tbl-nt .nt-bt:hover span { color: var(--texto); }
+html table.tbl.tbl-nt .nt-bt.on, html table.tbl.tbl-nt .nt-bt.on span { color: var(--aco); }
+html table.tbl.tbl-nt .nt-bt.ok, html table.tbl.tbl-nt .nt-bt.ok span { color: var(--verde); }
+html table.tbl.tbl-nt .nt-bt.perigo:hover, html table.tbl.tbl-nt .nt-bt.perigo:hover span { color: var(--vermelho); }
+[data-tema="dark"] table.tbl.tbl-nt .nt-bt.on, [data-tema="dark"] table.tbl.tbl-nt .nt-bt.on span { color: var(--aco-claro); }
+html table.tbl.tbl-nt .nt-bt:disabled { opacity: .35; cursor: default; }
+html table.tbl.tbl-nt .nt-trava { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 6px; color: var(--texto-fraco); }
+html table.tbl.tbl-nt .nt-trava span { font-size: 10px; font-weight: 700; }
+@media (hover: none) {
+  html table.tbl.tbl-nt .nt-barra { display: flex; flex-wrap: wrap; position: static; transform: none; box-shadow: none; border: 0; padding: 6px 0 0; background: transparent; }
+}
+/* o total: pé da tabela, preso embaixo quando a planilha está no modo fixo (js/plfixa.js) */
+html table.tbl.tbl-nt tfoot td { padding: 8px 10px; background: var(--surface); border-top: 2px solid var(--linha-forte); }
+#main.pl-fixa table.tbl.tbl-nt { display: table; overflow: visible; }
+#main.pl-fixa table.tbl.tbl-nt tfoot { position: sticky; bottom: 0; z-index: 4; }
+#main.pl-fixa table.tbl.tbl-nt thead th { box-shadow: inset 0 -2px 0 var(--linha-forte); }
+.nt-totais { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 28px; }
+.nt-totais .nt-tq { margin-right: auto; font-size: 11.5px; color: var(--texto-fraco); }
+.nt-totais .nt-tl { display: flex; align-items: baseline; gap: 12px; }
+.nt-totais .nt-tl span { text-transform: uppercase; font-size: 11px; letter-spacing: .1em; font-weight: 800; color: var(--texto-fraco); }
+.nt-totais b { font-family: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: 15px; }
+.nt-totais .nt-tl-bdi span, .nt-totais .nt-tl-bdi b { color: var(--aco); }
+[data-tema="dark"] .nt-totais .nt-tl-bdi span, [data-tema="dark"] .nt-totais .nt-tl-bdi b { color: var(--aco-claro); }
+.nt-totais .nt-tg { display: flex; align-items: center; gap: 26px; padding: 12px 20px; border-radius: var(--raio); background: var(--tot-fundo); color: #fff; box-shadow: var(--sombra-navy); }
+[data-tema="dark"] .nt-totais .nt-tg { border: 1px solid var(--linha-forte); box-shadow: none; }
+.nt-totais .nt-tg span { text-transform: uppercase; font-size: 11.5px; letter-spacing: .12em; font-weight: 800; }
+.nt-totais .nt-tg b { font-size: 22px; color: #fff; }
+@media print { .nt-barra, .nt-c-chk, .nt-c-grip, tr.nt-lanc { display: none !important; } }
+
+/* ===== LANÇAMENTO RÁPIDO (js/lancrapido.js) — a busca aberta na própria linha da planilha =====
+ * Composição/Insumo na barra do item abre esta linha logo abaixo dele. ⚠ A lista de resultados
+ * mora DENTRO da linha (não é um menu flutuante): na planilha fixa (js/plfixa.js) a tabela é a
+ * caixa que rola, e um menu solto seria cortado pela borda dela. */
+html table.tbl.tbl-nt tr.nt-lanc > td { padding: 0; background: var(--surface-2); border-color: var(--aco); }
+/* sticky à esquerda: no celular a tabela rola de lado e a caixa ficaria mais larga que a tela (a largura
+   certa, a da caixa visível, é posta por App._lancRapAjustar) */
+.lr-caixa { position: sticky; left: 0; box-sizing: border-box; padding: 10px 12px 12px; border-left: 4px solid var(--aco); }
+.lr-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 8px; }
+.lr-tipos { display: inline-flex; border: 1px solid var(--linha); border-radius: 999px; overflow: hidden; background: var(--surface); }
+.lr-tipo { border: 0; background: transparent; color: var(--texto-fraco); font: inherit; font-size: 11px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: .06em; padding: 6px 12px; cursor: pointer; }
+.lr-tipo.on { background: var(--aco); color: #fff; }
+.lr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lr-chip { border: 1px solid var(--linha); background: var(--surface); color: var(--texto); font: inherit; font-size: 12px; font-weight: 600;
+  padding: 4px 11px; border-radius: 999px; cursor: pointer; }
+.lr-chip:hover { border-color: var(--aco); }
+.lr-chip.on { background: var(--tinta-aco); border-color: var(--aco); color: var(--aco); }
+[data-tema="dark"] .lr-chip.on { color: var(--aco-claro); }
+.lr-chip.lr-outras { border-style: dashed; color: var(--texto-fraco); }
+.lr-acoes { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
+.lr-link { border: 0; background: transparent; color: var(--aco); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; padding: 4px 8px; border-radius: var(--raio-sm); }
+[data-tema="dark"] .lr-link { color: var(--aco-claro); }
+.lr-link:hover { background: var(--surface-3); }
+.lr-link.lr-x { color: var(--texto-fraco); font-size: 14px; }
+.lr-campos { display: flex; gap: 8px; }
+.lr-campos input { font: inherit; border: 1px solid var(--linha); border-radius: var(--raio-ctl); background: var(--surface); color: var(--texto); }
+.lr-campos input:focus { outline: none; border-color: var(--aco); box-shadow: var(--anel); }
+.lr-q { flex: 1; min-width: 0; font-size: 14px !important; padding: 9px 12px; }
+.lr-qtd { width: 96px; padding: 9px 10px; text-align: right; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace !important; }
+/* ⚠ raio fixo: no tema novo --raio-ctl vale 99px (pílula) e recortava a lista em arco */
+.lr-res { margin-top: 8px; max-height: 300px; overflow-y: auto; border: 1px solid var(--linha); border-radius: var(--raio); background: var(--surface); }
+.lr-dica { padding: 10px 12px; color: var(--texto-fraco); font-size: 12px; }
+.lr-item { display: grid; grid-template-columns: 92px minmax(0, 1fr) 44px 108px auto; align-items: center; gap: 10px; padding: 7px 12px;
+  border-bottom: 1px solid var(--linha); cursor: pointer; font-size: 12.5px; }
+.lr-item:last-child { border-bottom: 0; }
+.lr-item:hover { background: var(--surface-2); }
+.lr-item.on { background: var(--tinta-aco); box-shadow: inset 3px 0 0 var(--aco); }
+.lr-cod { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px; color: var(--texto-fraco); font-weight: 700; }
+.lr-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-und { color: var(--texto-fraco); font-size: 11.5px; text-align: center; }
+.lr-preco { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; text-align: right; font-weight: 700; color: var(--verde); white-space: nowrap; }
+[data-tema="dark"] .lr-preco { color: var(--sobre-navy-ok); }
+.lr-preco.sem { color: var(--vermelho); font-weight: 600; font-family: inherit; font-size: 11.5px; }
+.lr-base { font-size: 10px !important; }
+.lr-chip small { font-weight: 500; opacity: .75; margin-left: 3px; font-size: 10.5px; }
+/* MÊS DE REFERÊNCIA DE CADA BASE (busca completa e lançamento rápido) */
+.bs-meses, .lr-meses { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12px; color: var(--texto-fraco); }
+.bs-meses { margin: -4px 0 10px; }
+.lr-meses { margin: -2px 0 8px; }
+.bs-meses-tit, .lr-meses > span:first-child { font-weight: 700; color: var(--texto); }
+.mes-base { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mes-base b { color: var(--texto); }
+.mes-base select { font: inherit; font-size: 12px; font-weight: 700; color: var(--texto); background: var(--surface); border: 1px solid var(--linha);
+  border-radius: var(--raio-sm); padding: 3px 6px; cursor: pointer; width: auto; min-width: 0; height: auto; }
+.mes-base select:focus { outline: none; border-color: var(--aco); box-shadow: var(--anel); }
+.mes-base select:disabled { opacity: .55; cursor: progress; }
+@media (max-width: 720px) {
+  .lr-item { grid-template-columns: 1fr auto; }
+  .lr-cod, .lr-und, .lr-base { display: none; }
+  .lr-desc { white-space: normal; }
+  .lr-qtd { width: 76px; }
+}

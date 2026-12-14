@@ -71942,6 +71942,7 @@ _etapasRecolhidas: {},
 _idxAberto: (function () { try { return localStorage.getItem("orcapro:idxEtapas") === "1"; } catch (e) { return false; } })(),
 _plAbc: (function () { try { var v = localStorage.getItem("orcapro:plAbc"); return (v === "1" || v === "A") ? v : ""; } catch (e) { return ""; } })(),
 _plCompacta: (function () { try { return localStorage.getItem("orcapro:plCompacta") === "1"; } catch (e) { return false; } })(),
+_plLeitura: (function () { try { return localStorage.getItem("orcapro:plLeitura") !== "0"; } catch (e) { return true; } })(),
 etapaRecolhida: function (orcId, etapaId) {
 var m = this._etapasRecolhidas[orcId];
 return !!(m && m[etapaId]);
@@ -73616,6 +73617,7 @@ selI[ex.id] = (el && el.value) || ex.padrao;
 });
 var rotuloI = btnI.textContent;
 btnI.disabled = true; btnI.textContent = "Instalando…";
+selfI._basesRecusar(catId, false);
 Bases.instalar(catId, selI, { pesoMb: eI.pesoMb }).then(function (r) {
 var deOnde = r.fixada
 ? " — competência fixada, " + ({ disco: "do disco desta máquina", servidor: "do servidor da RA", espelho: "do espelho do app" }[r.origem] || r.origem) + "; não atualiza sozinha"
@@ -73666,6 +73668,54 @@ if (t.dataset.acao === "pl-an-toggle" || t.dataset.acao === "pl-an-abrir" || t.d
 var ocAn = this.orcAtual; if (!ocAn) return;
 this._planilhaAnaliticos(ocAn, t.dataset.acao, t.dataset.item);
 return;
+}
+if (t.dataset.acao === "pl-leitura") {
+this._plLeitura = !this._plLeitura;
+try { localStorage.setItem("orcapro:plLeitura", this._plLeitura ? "1" : "0"); } catch (e) {}
+this.render(); return;
+}
+if (t.dataset.acao === "pl-nt-sel" || t.dataset.acao === "pl-nt-todos") {
+var ocS = this.orcAtual; if (!ocS) return;
+if (this._selOrc !== ocS.id) { this._sel = {}; this._selOrc = ocS.id; this._selAncora = ""; }
+if (t.dataset.acao === "pl-nt-sel") {
+if (this._sel[t.dataset.item]) delete this._sel[t.dataset.item]; else this._sel[t.dataset.item] = true;
+this._selAncora = t.dataset.item;
+} else {
+var selfS = this, vis = Array.prototype.filter.call(document.querySelectorAll("#main tr.lin[data-sel]"), function (r) { return !/\b(oculta|abc-fora)\b/.test(r.className); });
+var todosJa = vis.length && vis.every(function (r) { return selfS._sel[r.getAttribute("data-sel")]; });
+this._sel = {};
+if (!todosJa) vis.forEach(function (r) { selfS._sel[r.getAttribute("data-sel")] = true; });
+}
+this._selPintar(); return;
+}
+if (t.dataset.acao === "lr-abrir") { this._lancRapAbrir(t.dataset.lr); return; }
+if (t.dataset.acao === "lr-fechar") { this._lancRapFechar(); return; }
+if (t.dataset.acao === "lr-tipo" || t.dataset.acao === "lr-fonte") {
+if (!this._lancRap) return;
+var qv = document.getElementById("lr-q"), qq = document.getElementById("lr-qtd");
+if (qv) this._lancRap.termo = qv.value;
+if (qq) this._lancRap.qtd = qq.value;
+if (t.dataset.acao === "lr-tipo") this._lancRap.tipo = t.dataset.tipo; else this._lancRap.fonte = String(t.dataset.fonte || "").toUpperCase();
+this.render(); this._lancRapFoco(false); return;
+}
+if (t.dataset.acao === "lr-avancada") {
+var lrA = this._lancRap; if (!lrA) return;
+var qA = document.getElementById("lr-q"), termoA = qA ? qA.value : lrA.termo;
+this._lancRap = null; this.render();
+this.abrirBuscaSinapi(lrA.etapa, termoA, lrA.sub, lrA.apos);
+var bt = UI.el("bs-tipo"); if (bt) { bt.value = lrA.tipo; try { bt.dispatchEvent(new Event("change")); } catch (eT) {} }
+return;
+}
+if (t.dataset.acao === "lr-pick") { this._lancRapEscolher(t.dataset.pick); return; }
+if (t.dataset.acao === "pl-nt-dup") {
+var ocD = this.orcAtual; if (!ocD) return;
+var pd = String(t.dataset.item || "").split("|");
+if (Orcamento.totais(ocD).qtdItens >= Auth.limite("limiteItensPorOrcamento")) { UI.toast("Limite de itens do plano atingido. Faça upgrade.", "erro"); return; }
+var novoD = Orcamento.duplicarItem(ocD, pd[0], pd[1]);
+if (!novoD) { UI.toast("Nada para duplicar: item do órgão não se duplica.", "erro"); return; }
+var gD = this.persistir(); this.render();
+if (!this._gravou(gD)) return;
+UI.toast("Item duplicado logo abaixo do original.", "ok"); return;
 }
 if (t.dataset.acao === "pl-compacta") {
 this._plCompacta = !this._plCompacta;
@@ -73768,7 +73818,10 @@ UI.modal("" + (typeof Icones !== "undefined" ? Icones.get("alerta", 15) : "") + 
 ]);
 return;
 }
-Bases.remover(fonteRem); Bases.persistir(Auth.empresaId(), { permitirRemocao: true }); UI.toast("Base removida.", "ok"); this.abrirTabelas(); return;
+var catRem = (Bases.lista().filter(function (x) { return x.fonte === fonteRem; })[0] || {}).catId || fonteRem;
+Bases.remover(fonteRem); Bases.persistir(Auth.empresaId(), { permitirRemocao: true });
+this._basesRecusar(fonteRem, true); if (catRem !== fonteRem) this._basesRecusar(catRem, true);
+UI.toast("Base removida. Ela não volta sozinha — para usar de novo, instale em Tabelas.", "ok"); this.abrirTabelas(); return;
 }
 if (t.dataset.atzCarregar) { this.carregarCompetencia(t.dataset.atzCarregar, true); return; }
 if (t.dataset.atzBaixar) { this.carregarCompetencia(t.dataset.atzBaixar, false); return; }
@@ -74104,7 +74157,7 @@ return;
 if (e.target.id === "bkp-file") { var bf = e.target.files && e.target.files[0]; if (bf) this.importarBackup(bf); return; }
 if (e.target.id === "bkp-perfil") { var pf = e.target.files && e.target.files[0]; if (pf) this.recuperarPerfilDeBackup(pf); return; }
 if (e.target.id === "fs-file") { var ff = e.target.files && e.target.files[0]; if (ff && typeof Gestao !== "undefined") Gestao.fsImportarArquivo(ff); return; }
-if (e.target.matches("[data-base-toggle]")) { Bases.setAtiva(e.target.dataset.baseToggle, e.target.checked); return; }
+if (e.target.matches("[data-base-toggle]")) { Bases.setAtiva(e.target.dataset.baseToggle, e.target.checked); try { Bases.persistir(Auth.empresaId()); } catch (eP) {} return; }
 if (e.target.matches("[data-crono-sub-dur]") || e.target.matches("[data-crono-sub-pred]") || e.target.matches("[data-cron-dur]") || e.target.matches("[data-cron-pred]") ||
 e.target.matches("[data-crono-extra-nome]") || e.target.matches("[data-crono-extra-dur]") || e.target.matches("[data-crono-extra-pred]")) {
 var dsT = e.target.dataset;
@@ -74700,7 +74753,7 @@ carregarBaseSinapi: function () {
 var self = this, emp = Auth.empresaId();
 var prime = (typeof Store !== "undefined" && Store.initBigStore) ? Store.initBigStore(emp) : Promise.resolve();
 return prime.then(function () {
-if (typeof Bases !== "undefined") { try { Bases.carregar(emp); } catch (e) {} }
+if (typeof Bases !== "undefined") { try { Bases.carregar(emp, "", { calar: self._basesAutoInstaladas() }); } catch (e) {} }
 var base = Store.lerBaseSinapi(emp);
 if (base && base.dados && base.dados.length) {
 Sinapi.carregarDe(base);
@@ -74734,6 +74787,90 @@ self._baseUf = (cfg && cfg.uf) || null;
 return Sinapi.carregarArquivo(cfg && cfg.arquivo ? cfg.arquivo : undefined);
 })
 .catch(function () { return Sinapi.carregarArquivo(); });
+}).then(function (r) { self._basesUfAjustar(); self._basesAutoAgendar(); return r; });
+},
+_basesUfAjustar: function () {
+if (typeof Bases === "undefined" || !Bases.ajustarUf) return;
+try { Bases.ajustarUf((typeof Sinapi !== "undefined" && Sinapi.carregado && Sinapi.uf) || this._baseUf || ""); } catch (e) {}
+},
+_basesAutoAgendar: function () {
+if (typeof BasesAuto === "undefined" || typeof Bases === "undefined" || typeof BasesCat === "undefined") return;
+var empF = (typeof Auth !== "undefined" && Auth.empresaId) ? String(Auth.empresaId() || "") : "";
+if (!empF || this._basesAutoFeito === empF) return;
+this._basesAutoFeito = empF;
+var self = this;
+setTimeout(function () { try { self._basesAuto(empF); } catch (e) {} }, 6000);
+},
+_basesAutoChave: function () { return "orcapro:basesAuto:" + ((typeof Auth !== "undefined" && Auth.empresaId && Auth.empresaId()) || ""); },
+_basesAutoInstaladas: function () {
+try { var j = JSON.parse(localStorage.getItem(this._basesAutoChave()) || "{}"); return (j && typeof j === "object") ? j : {}; } catch (e) { return {}; }
+},
+_basesRecusadasChave: function () { return "orcapro:basesRecusadas:" + ((typeof Auth !== "undefined" && Auth.empresaId && Auth.empresaId()) || ""); },
+_basesRecusadas: function () {
+try { var j = JSON.parse(localStorage.getItem(this._basesRecusadasChave()) || "{}"); return (j && typeof j === "object") ? j : {}; } catch (e) { return {}; }
+},
+_basesRecusar: function (fonte, sim) {
+var r = this._basesRecusadas(), f = String(fonte || "").toUpperCase();
+if (!f) return;
+if (sim) r[f] = 1; else delete r[f];
+try { localStorage.setItem(this._basesRecusadasChave(), JSON.stringify(r)); } catch (e) {}
+},
+_basesAuto: function (empOrigem) {
+var self = this, emp = (typeof Auth !== "undefined" && Auth.empresaId) ? Auth.empresaId() : "";
+if (!emp) return Promise.resolve(null);
+if (empOrigem && String(empOrigem) !== String(emp)) return Promise.resolve(null);
+if (Bases._empresaCarregada !== undefined && Bases._empresaCarregada !== String(emp)) return Promise.resolve(null);
+var ufA = String((typeof Sinapi !== "undefined" && Sinapi.carregado && Sinapi.uf) || self._baseUf || "").toUpperCase();
+if (!ufA) { self._basesAutoFeito = false; return Promise.resolve(null); }
+var statusP = (typeof Atualizacao !== "undefined" && Atualizacao.statusServidor && !Atualizacao._ultimoStatus)
+? Atualizacao.statusServidor().catch(function () { return null; }) : Promise.resolve(null);
+return statusP.then(function () {
+var srv = (typeof Atualizacao !== "undefined" && Atualizacao._ultimoStatus) || {};
+var lista = Bases.lista(), inst = {};
+lista.forEach(function (b) { inst[String(b.catId || b.fonte).toUpperCase()] = b; });
+var ctxA = { instaladas: inst, servidor: srv,
+sicroUfs: (srv.sicroUfs || []).map(function (u) { return { v: u, r: u }; }),
+sinapiDesUfs: (srv.sinapiDesoneradaUfs || []).map(function (u) { return { v: u, r: u }; }) };
+var plano = BasesAuto.plano(BasesCat.CATALOGO, {
+instaladas: lista, recusadas: self._basesRecusadas(),
+uf: String((typeof Sinapi !== "undefined" && Sinapi.carregado && Sinapi.uf) || self._baseUf || "").toUpperCase(),
+avaliar: function (e) { return BasesCat.avaliar(e, ctxA); },
+selPadrao: function (id) { return BasesCat.selPadrao(id, ctxA); },
+opcoesUf: function (e) {
+var ex = (e.eixos || []).filter(function (x) { return x.id === "uf"; })[0];
+return ex && ex.de && ctxA[ex.de] && ctxA[ex.de].length ? ctxA[ex.de].map(function (o) { return o.v; }) : [];
+}
+});
+self._basesAutoPlano = plano;
+if (!plano.length) return { feitos: [], falhas: [] };
+var feitos = [], falhas = [];
+return plano.reduce(function (pr, it) {
+return pr.then(function () {
+if (Auth.empresaId() !== emp) return;
+var idU = String(it.catId).toUpperCase();
+if (self._basesRecusadas()[idU]) return;
+if (Bases.lista().some(function (b) { return String(b.catId || b.fonte).toUpperCase() === idU; })) return;
+var aindaQuer = function () {
+return !self._basesRecusadas()[idU] && !Bases.lista().some(function (b) { return String(b.catId || b.fonte).toUpperCase() === idU; });
+};
+return Bases.instalar(it.catId, it.sel, { pesoMb: it.pesoMb, empresa: emp, antesDeGravar: aindaQuer })
+.then(function (r) {
+if (r && r.persistido === false) { falhas.push(it.nome); return; }
+if (Auth.empresaId() !== emp) return;
+feitos.push(it.nome);
+self._basesUfAjustar();
+var a = self._basesAutoInstaladas(); a[String(it.catId).toUpperCase()] = 1;
+try { localStorage.setItem(self._basesAutoChave(), JSON.stringify(a)); } catch (e) {}
+},
+function (er) { if (er && (er.trocaEmpresa || er.descartado)) return; falhas.push(it.nome); });
+});
+}, Promise.resolve()).then(function () {
+if (Auth.empresaId() !== emp) return { feitos: [], falhas: [] };
+var txt = BasesAuto.recado(feitos, falhas);
+if (txt) { try { UI.toast(txt, "ok", 12000); } catch (e) {} }
+if (feitos.length && self.tela === "editor") { try { self.render(); } catch (e2) {} }
+return { feitos: feitos, falhas: falhas };
+});
 });
 },
 _carregarEstados: function () {
@@ -74864,6 +75001,9 @@ var est = (self._estados || []).filter(function (e) { return e.uf === uf; })[0];
 var comp = compPedida || (est && est.competencia) || (self._estados && self._estados[0] && self._estados[0].competencia) || CONFIG.sinapi.competenciaPadrao;
 var arqLocal = (!compPedida && est && est.arquivo) || ("data/sinapi-" + uf + "-" + comp + ".json");
 var req = ++self._ufReq;
+self._sinapiTrocaReq = req; self._sinapiTrocaDesde = Date.now();
+var cbTroca = cb;
+cb = function (ok) { if (self._sinapiTrocaReq === req) self._sinapiTrocaReq = 0; if (cbTroca) cbTroca(ok); };
 UI.toast("Carregando SINAPI " + uf + (compPedida ? " · " + compPedida : "") + "…", "ok");
 var normC = function (c) {
 c = String(c || "").trim();
@@ -74896,6 +75036,7 @@ self._analiticoArquivo = (compPedida && _compViva && _compViva !== _compEmb)
 ? (_srvA + "-analitico.json")
 : ((est && est.analitico) || ("data/sinapi-" + uf + "-analitico.json"));
 self._baseUf = uf;
+self._basesUfAjustar();
 if (typeof Analitico !== "undefined" && Analitico.reset) Analitico.reset();
 self._avisarAnaliticoDeOutroMes();
 UI.toast("SINAPI " + uf + " · " + (Sinapi.competencia || "") + " — " + Sinapi.resumo().total.toLocaleString("pt-BR") + " itens.", "ok");
@@ -79316,7 +79457,7 @@ UI.modal("O arquivo novo tem muito menos itens que a tabela guardada",
 [
 { texto: "Cancelar (manter a tabela guardada)", classe: "ghost", onClick: function () {
 UI.fecharModal();
-try { Bases.carregar(Auth.empresaId()); } catch (eC) {}
+try { Bases.carregar(Auth.empresaId(), "", { calar: (typeof App !== "undefined" && App._basesAutoInstaladas) ? App._basesAutoInstaladas() : {} }); } catch (eC) {}
 UI.toast("Nada foi substituído: a tabela guardada continua como estava.", "ok", 8000);
 self.abrirTabelas();
 } },
@@ -80006,6 +80147,7 @@ var self = this, orc = this.orcAtual; if (!orc) return;
 Array.prototype.forEach.call(document.querySelectorAll("#main tr.lin[data-sel]"), function (tr) {
 var on = !!(self._selOrc === orc.id && self._sel[tr.getAttribute("data-sel")]);
 if (on) tr.classList.add("lin-sel"); else tr.classList.remove("lin-sel");
+var cbS = tr.querySelector("input[data-acao=\"pl-nt-sel\"]"); if (cbS) cbS.checked = on;
 });
 var velha = document.getElementById("pl-sel-bar"), qv = "", ev = "";
 if (velha) { qv = (document.getElementById("pl-sel-qtd") || {}).value || ""; ev = (document.getElementById("pl-sel-etapa") || {}).value || ""; }
@@ -81920,6 +82062,7 @@ var corpo =
 '<div class="field"><label>Estado (SINAPI)</label><select id="bs-uf" title="Troca a base SINAPI para orçar outro estado"><option value="">—</option></select></div>' +
 '</div>' +
 '<div class="muted mb" id="bs-base">Base: carregando…</div>' +
+'<div class="bs-meses" id="bs-meses"></div>' +
 '<div id="bs-results"><div class="vazio">Digite ao menos 2 letras…</div></div>';
 UI.modal("Buscar item (composição ou insumo)", corpo,
 [{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
@@ -81959,9 +82102,22 @@ if (baseEl) {
 var n = (typeof Bases !== "undefined") ? Bases.lista().filter(function (b) { return b.ativa; }).length : 1;
 baseEl.innerHTML = "Base: <b>SINAPI " + Util.esc(Sinapi.competencia || "") + "/" + Util.esc(Sinapi.uf || "") + "</b> · " + Sinapi.resumo().total.toLocaleString("pt-BR") + " itens" + (n > 1 ? " · +" + (n - 1) + " banco(s) ativo(s)" : "") + ' · <span style="opacity:.75">escolha o banco e o estado nos seletores acima</span>';
 }
+var mesesEl = UI.el("bs-meses");
+if (mesesEl && typeof LancRapido !== "undefined") {
+var hM = LancRapido.mesesHtml(self._mesesBases(self.orcAtual), "data-bs-mes");
+mesesEl.innerHTML = hM ? '<span class="bs-meses-tit">Mês de referência:</span>' + hM : "";
+}
 primeiraPintura = false;
 }
 repintar();
+self._mesesFatos(function () { if (UI.el("bs-meses")) repintar(); });
+var mesesBox = UI.el("bs-meses");
+if (mesesBox) mesesBox.addEventListener("change", function (ev) {
+var sm = ev.target; if (!sm || !sm.getAttribute || !sm.getAttribute("data-bs-mes")) return;
+sm.disabled = true;
+var box0 = UI.el("bs-results"); if (box0) box0.innerHTML = '<div class="vazio">Trocando o mês de referência…</div>';
+self._trocarMesBase(sm.getAttribute("data-bs-mes"), sm.value, function () { if (UI.el("bs-meses")) { repintar(); doSearch(); } });
+});
 var elT0 = UI.el("bs-tipo"); if (elT0 && prefs.tipo) elT0.value = prefs.tipo;
 var elD0 = UI.el("bs-deson"); if (elD0 && prefs.deson) elD0.value = prefs.deson;
 var inp = UI.el("bs-q");
@@ -82138,6 +82294,7 @@ return { item: it, fonte: "SINAPI", label: "SINAPI", cor: "sinapi", tipo: it.tip
 });
 },
 escolherItemSinapi: function (pick) {
+if (this._precoEmTroca()) { UI.toast("Aguarde: o mês de referência está sendo trocado — o preço ainda é o do mês anterior.", "erro"); return; }
 var parts = String(pick).split("|"), codigo = parts[0], fonte = parts[1] || "SINAPI";
 var item = (typeof Bases !== "undefined") ? Bases.obter(fonte, codigo) : Sinapi.obter(codigo);
 if (!item && fonte === "SINAPI" && typeof Sinapi !== "undefined" && Sinapi.obterSemPreco) item = Sinapi.obterSemPreco(codigo);
@@ -82151,34 +82308,15 @@ var etapaAlvo = this._addItemEtapaId, subAlvo = this._addItemSubId || "", aposAl
 UI.fecharModal();
 self._qiItem = item; self._qiMemoria = null;
 function lancar(continuar) {
-var qtd = Util.num((UI.el("qi-qtd") || {}).value);
-var cu = Util.num((UI.el("qi-cu") || {}).value);
-var cfgZ = Orcamento.garantirConfig(self.orcAtual);
-if (cu <= 0 && !cfgZ.permitirZerado) {
-UI.toast("Este item está com preço zerado. Informe o custo unitário ou libere em Parâmetros → “Permitir insumos com preço zerado”.", "erro");
-return;
-}
-var itemAjustado = Util.clone(item); itemAjustado.custoUnitario = cu; itemAjustado.baseFonte = fonte;
-if (cu > 0) delete itemAjustado.semPrecoUF;
-if (self._qiMemoria) itemAjustado.memoriaCalculo = self._qiMemoria;
 var modoEl = document.querySelector('input[name="qi-modo"]:checked');
-var modo = modoEl ? modoEl.value : "total";
-if (modo !== "total") {
-var rm = Orcamento.aplicarModoCusto(itemAjustado, modo);
-if (!rm.ok) { UI.toast(rm.erro, "erro"); return; }
-}
-var _antes = {}, _etA = Orcamento._etapa(self.orcAtual, etapaAlvo);
-Util.arr(_etA && _etA.itens).forEach(function (x) { _antes[x.id] = 1; });
-Orcamento.addItem(self.orcAtual, etapaAlvo, itemAjustado, qtd, subAlvo);
-var _novoId = "";
-Util.arr(_etA && _etA.itens).forEach(function (x) { if (!_antes[x.id]) _novoId = x.id; });
-var _vg = self._vagaAlvo; self._vagaAlvo = null;
-if (_vg && _vg.etapa === etapaAlvo && _novoId) {
-Orcamento.preencherVaga(self.orcAtual, etapaAlvo, _vg.item, _novoId);
-_novoId = ""; aposAlvo = ""; continuar = false;
-}
-if (aposAlvo && _novoId) Orcamento.inserirApos(self.orcAtual, etapaAlvo, _novoId, aposAlvo);
-if (self.expandirEtapa) self.expandirEtapa(etapaAlvo, subAlvo);
+var r = self._lancarItem(item, fonte, {
+qtd: Util.num((UI.el("qi-qtd") || {}).value), cu: Util.num((UI.el("qi-cu") || {}).value),
+modo: modoEl ? modoEl.value : "total", memoria: self._qiMemoria,
+etapa: etapaAlvo, sub: subAlvo, apos: aposAlvo, vaga: true
+});
+if (!r.ok) { UI.toast(r.erro, "erro"); return; }
+var _novoId = r.novoId;
+if (r.vagaPreenchida) { aposAlvo = ""; continuar = false; }
 var gIt = self.persistir(); UI.fecharModal(); self.render();
 if (!self._gravou(gIt)) return;
 if (continuar) {
@@ -82219,6 +82357,250 @@ op("total", p.total) + op("mo", p.mo) + op("matEq", p.matEq) +
 { texto: "+ Adicionar e lançar outro", classe: "", onClick: function () { lancar(true); } },
 { texto: "Adicionar item", classe: "success", onClick: function () { lancar(false); } }
 ]);
+},
+_lancarItem: function (item, fonte, o) {
+o = o || {};
+var orc = this.orcAtual;
+if (!orc || !item) return { ok: false, erro: "Nenhum orçamento aberto." };
+if (this._precoEmTroca()) return { ok: false, erro: "Aguarde: o mês de referência está sendo trocado — o preço ainda é o do mês anterior." };
+var etapaAlvo = o.etapa, subAlvo = o.sub || "", aposAlvo = o.apos || "";
+var _etA = Orcamento._etapa(orc, etapaAlvo);
+if (!_etA) return { ok: false, erro: "A etapa de destino não existe mais. Feche a busca e abra de novo na linha certa." };
+if (Orcamento.totais(orc).qtdItens >= Auth.limite("limiteItensPorOrcamento")) return { ok: false, erro: "Limite de itens do plano atingido. Faça upgrade." };
+var qtd = Util.num(o.qtd), cu = Util.num(o.cu);
+var cfgZ = Orcamento.garantirConfig(orc);
+if (cu <= 0 && !cfgZ.permitirZerado) {
+return { ok: false, zerado: true, erro: "Este item está com preço zerado. Informe o custo unitário ou libere em Parâmetros → “Permitir insumos com preço zerado”." };
+}
+var itemAjustado = Util.clone(item); itemAjustado.custoUnitario = cu; itemAjustado.baseFonte = fonte;
+if (cu > 0) delete itemAjustado.semPrecoUF;
+if (o.memoria) itemAjustado.memoriaCalculo = o.memoria;
+var modo = o.modo || "total";
+if (modo !== "total") {
+var rm = Orcamento.aplicarModoCusto(itemAjustado, modo);
+if (!rm.ok) return { ok: false, erro: rm.erro };
+}
+var _antes = {};
+Util.arr(_etA.itens).forEach(function (x) { _antes[x.id] = 1; });
+Orcamento.addItem(orc, etapaAlvo, itemAjustado, qtd, subAlvo);
+var _novoId = "";
+Util.arr(_etA.itens).forEach(function (x) { if (!_antes[x.id]) _novoId = x.id; });
+var vagaPreenchida = false;
+if (o.vaga) {
+var _vg = this._vagaAlvo; this._vagaAlvo = null;
+if (_vg && _vg.etapa === etapaAlvo && _novoId) {
+Orcamento.preencherVaga(orc, etapaAlvo, _vg.item, _novoId);
+_novoId = ""; aposAlvo = ""; vagaPreenchida = true;
+}
+}
+if (aposAlvo && _novoId) Orcamento.inserirApos(orc, etapaAlvo, _novoId, aposAlvo);
+if (this.expandirEtapa) this.expandirEtapa(etapaAlvo, subAlvo);
+return { ok: true, novoId: _novoId, vagaPreenchida: vagaPreenchida };
+},
+_lancRapChips: function (orc) {
+if (typeof LancRapido === "undefined" || typeof Bases === "undefined") return [];
+var cfg = null; try { cfg = orc && Orcamento.garantirConfig(orc); } catch (e) {}
+var chips = LancRapido.chips(Bases.lista(), cfg && cfg.basesExcluidas), porF = {};
+this._mesesBases(orc).forEach(function (m) { porF[m.fonte] = m; });
+chips.forEach(function (c) { if (c.fonte && porF[c.fonte]) c.meses = porF[c.fonte]; });
+return chips;
+},
+_mesesBases: function (orc) {
+if (typeof LancRapido === "undefined" || typeof Bases === "undefined") return [];
+var cfg = null; try { cfg = orc && Orcamento.garantirConfig(orc); } catch (e) {}
+var self = this, fatos = this._licCtxBases ? this._licCtxBases().fatos : {};
+var lista = Bases.lista();
+fatos = { instaladas: lista, servidor: fatos.servidor, disco: fatos.disco, espelho: fatos.espelho, historico: fatos.historico };
+return LancRapido.mesesDasBases(lista, {
+excluidas: cfg && cfg.basesExcluidas, compsPorUf: self._compsPorUf || {},
+temHistorico: function (id) { return typeof BasesCat !== "undefined" && BasesCat.temHistorico && BasesCat.temHistorico(id); },
+conhecidas: function (id, uf, regime) { return (typeof BasesCat !== "undefined" && BasesCat.competenciasConhecidas) ? BasesCat.competenciasConhecidas(id, uf, fatos, regime) : []; }
+});
+},
+_mesesFatos: function (pronto) {
+var ps = [];
+if (!this._compsPorUf && this._carregarEstados) ps.push(this._carregarEstados().catch(function () {}));
+if (!this._basesHistorico && this._carregarHistoricoBases) ps.push(this._carregarHistoricoBases().catch(function () {}));
+if (typeof Atualizacao !== "undefined" && Atualizacao.statusServidor && !Atualizacao._ultimoStatus) ps.push(Atualizacao.statusServidor().catch(function () {}));
+if (!ps.length) return;
+Promise.all(ps).then(function () { if (pronto) pronto(); });
+},
+_precoEmTroca: function () {
+if (this._trocandoMes) return true;
+if ((this._mesHistPend || 0) > 0) return true;
+return !!(this._sinapiTrocaReq && (Date.now() - (this._sinapiTrocaDesde || 0)) < 120000);
+},
+_trocarMesBase: function (fonte, comp, cb) {
+var self = this, f = String(fonte || "").toUpperCase(), c = LancRapido.iso(comp);
+var m = this._mesesBases(this.orcAtual).filter(function (x) { return x.fonte === f; })[0];
+var fim = function (ok, txt) { if (txt) UI.toast(txt, ok ? "ok" : "erro", ok ? 9000 : 12000); if (cb) cb(ok); };
+if (!m || !c || m.opcoes.indexOf(c) < 0) return fim(false, "Este mês não está disponível para " + f + ".");
+if (c === m.atual) return fim(true, "");
+var nome = m.rotulo + (m.uf ? " " + m.uf : "") + " " + LancRapido.fmtMes(c);
+var depois = " Os itens que já estão no orçamento continuam com o preço de quando entraram — para levar todos para este mês, use “Atualizar preços para outra base”.";
+if (m.acao === "sinapi") {
+this.trocarBaseSinapi(m.uf || Sinapi.uf, c, function (ok) {
+fim(ok, ok ? "Itens novos vêm da " + nome + "." + depois : "Não consegui carregar a " + nome + ". A base continua em " + LancRapido.fmtMes(m.atual) + ".");
+});
+return;
+}
+if (m.acao === "historico") {
+if (this._podeBases && !this._podeBases()) { if (this._recusaBases) this._recusaBases("Trocar o mês de referência da base"); return fim(false, ""); }
+self._mesHistPend = (self._mesHistPend || 0) + 1;
+var fimH = fim;
+fim = function (ok, txt) { self._mesHistPend = Math.max(0, (self._mesHistPend || 0) - 1); fimH(ok, txt); };
+UI.toast("Procurando " + nome + " no disco, no servidor e no espelho…", "ok");
+Bases.instalarCompetencia(m.catId, { uf: m.uf, competencia: c, regime: m.regime }, { pesoMb: 3 }).then(function (rI) {
+if (rI && rI.persistido === false) return fim(false, "A " + nome + " foi baixada mas não pôde ser gravada neste aparelho (" + (rI.gravErro || "armazenamento") + "). Ela vale só até fechar o programa.");
+fim(true, nome + " instalada — itens novos vêm dela. O mês fica fixado: a atualização automática não o troca." + depois);
+}).catch(function () {
+fim(false, "Não encontrei a " + nome + " no disco, no servidor nem no espelho. A base continua em " + LancRapido.fmtMes(m.atual) + ".");
+});
+return;
+}
+fim(false, "Esta base só tem o mês instalado.");
+},
+_lancRapAbrir: function (dados) {
+if (typeof LancRapido === "undefined" || !this.orcAtual) return;
+var p = String(dados || "").split("|");
+var est = LancRapido.novo(p[0], p[1], p[2], p[3], this._lancRap ? this._lancRap.fonte : "");
+if (!est) return;
+est.orc = this.orcAtual.id;
+this._lancRap = est; this._lancRapRes = []; this._lancRapAtivo = -1;
+if (this.expandirEtapa) this.expandirEtapa(est.etapa, est.sub);
+this._lancRapLigar();
+this.render(); this._lancRapFoco(true);
+var self = this;
+this._mesesFatos(function () { if (self._lancRap) { self.render(); self._lancRapFoco(false); } });
+},
+_lancRapFechar: function () {
+if (!this._lancRap) return;
+this._lancRap = null; this._lancRapRes = []; this._lancRapAtivo = -1;
+this.render();
+},
+_lancRapFoco: function (rolar) {
+var q = document.getElementById("lr-q");
+if (!q) return;
+try { q.focus({ preventScroll: true }); } catch (e) { q.focus(); }
+if (this._lancRap && String(this._lancRap.termo || "").trim().length >= 2) this._lancRapBuscar();
+else if (rolar) this._lancRapAjustar();
+},
+_lancRapAjustar: function () {
+var caixa = document.querySelector(".lr-caixa"), res = document.getElementById("lr-res");
+if (!caixa || !res) return;
+var box = caixa.closest ? caixa.closest(".pl-tabela") : null;
+if (box) {
+if (box.scrollWidth > box.clientWidth + 1) caixa.style.width = box.clientWidth + "px";
+var th = box.querySelector("thead"), tf = box.querySelector("tfoot");
+var hTh = th ? th.offsetHeight : 0, hTf = tf ? tf.offsetHeight : 0;
+var fixa = box.scrollHeight > box.clientHeight + 1 && box.clientHeight > 0;
+var mainEl = document.getElementById("main");
+if (fixa && typeof PlFixa !== "undefined" && PlFixa._ajustar && mainEl && box.clientHeight < (window.innerHeight || 0) * 0.6) {
+try { PlFixa._ajustar(mainEl, box, 1e9); } catch (e0) {}
+}
+if (fixa) {
+var livre = box.clientHeight - hTh - hTf - (caixa.offsetHeight - res.offsetHeight) - 8;
+res.style.maxHeight = Math.max(150, Math.min(320, livre)) + "px";
+}
+var rb = box.getBoundingClientRect(), rc = caixa.getBoundingClientRect();
+var desce = rc.bottom - (rb.bottom - hTf - 4), sobe = (rb.top + hTh + 4) - rc.top;
+if (desce > 0) box.scrollTop += Math.min(desce, Math.max(0, -sobe));
+else if (sobe > 0) box.scrollTop -= sobe;
+}
+var rv = caixa.getBoundingClientRect();
+if (rv.top < 0 || rv.bottom > (window.innerHeight || 0)) try { caixa.scrollIntoView({ block: "nearest" }); } catch (e) {}
+},
+_lancRapBuscar: function () {
+var est = this._lancRap, box = document.getElementById("lr-res");
+if (!est || !box || typeof Bases === "undefined") return;
+var termo = String(est.termo || "").trim();
+this._lancRapTermoBuscado = String(est.termo || "");
+if (termo.length < 2) { this._lancRapRes = []; this._lancRapAtivo = -1; box.innerHTML = LancRapido.resultadosHtml([], -1, termo); return; }
+var cfg = null; try { cfg = Orcamento.garantirConfig(this.orcAtual); } catch (e) {}
+var exc = cfg && cfg.basesExcluidas, chips = LancRapido.chips(Bases.lista(), exc);
+var fR = LancRapido.filtro(est, chips, exc), selfB = this;
+var semP = this._buscaSemPrecoSinapi(termo, fR, function () { if (selfB._lancRap === est) selfB._lancRapBuscar(); });
+var lista = LancRapido.normalizar(Bases.buscar(termo, fR).concat(semP), LancRapido.MAX);
+this._lancRapRes = lista; this._lancRapAtivo = lista.length ? 0 : -1;
+box.innerHTML = LancRapido.resultadosHtml(lista, this._lancRapAtivo, termo);
+this._lancRapAjustar();
+},
+_lancRapMarcar: function (i) {
+this._lancRapAtivo = i;
+Array.prototype.forEach.call(document.querySelectorAll("#lr-res .lr-item"), function (el) {
+var on = Number(el.getAttribute("data-i")) === i;
+el.classList.toggle("on", on); el.setAttribute("aria-selected", on ? "true" : "false");
+if (on && el.scrollIntoView) try { el.scrollIntoView({ block: "nearest" }); } catch (e) {}
+});
+},
+_lancRapEscolher: function (pick) {
+var est = this._lancRap; if (!est || !pick) return;
+if (this._precoEmTroca()) { UI.toast("Aguarde: o mês de referência está sendo trocado — o preço ainda é o do mês anterior.", "erro"); return; }
+var parts = String(pick).split("|"), codigo = parts[0], fonte = parts[1] || "SINAPI";
+var item = (typeof Bases !== "undefined") ? Bases.obter(fonte, codigo) : null;
+if (!item && fonte === "SINAPI" && typeof Sinapi !== "undefined" && Sinapi.obterSemPreco) item = Sinapi.obterSemPreco(codigo);
+if (!item) { UI.toast("Item não encontrado na base " + fonte + ".", "erro"); return; }
+var qEl = document.getElementById("lr-qtd");
+var qtd = Util.num(qEl ? qEl.value : est.qtd);
+var cfgZ = Orcamento.garantirConfig(this.orcAtual);
+if (!(Util.num(item.custoUnitario) > 0) && !cfgZ.permitirZerado) {
+this._addItemEtapaId = est.etapa; this._addItemSubId = est.sub; this._addItemApos = est.apos; this._vagaAlvo = null;
+this._lancRap = null; this.render();
+this.escolherItemSinapi(pick);
+var qi = UI.el("qi-qtd"); if (qi && qtd > 0) qi.value = Util.fmtNum(qtd, 2);
+UI.toast("Este item não tem preço nesta base: informe o custo unitário para lançar.", "erro");
+return;
+}
+var r = this._lancarItem(item, fonte, { qtd: qtd, cu: Util.num(item.custoUnitario), modo: "total", etapa: est.etapa, sub: est.sub, apos: est.apos });
+if (!r.ok) { UI.toast(r.erro, "erro"); return; }
+if (r.novoId) est.apos = r.novoId;
+est.termo = ""; est.qtd = "";
+var g = this.persistir(); this.render();
+if (!this._gravou(g)) return;
+UI.toast(item.codigo + " lançado" + (qtd > 0 ? "" : " — falta a quantidade (fica pendente e não soma até preencher)") + ".", "ok");
+this._lancRapFoco(true);
+},
+_lancRapLigar: function () {
+if (this._lancRapLigado || typeof document === "undefined") return;
+this._lancRapLigado = true;
+var self = this, timer = null;
+document.addEventListener("input", function (ev) {
+var t = ev.target; if (!self._lancRap || !t) return;
+if (t.id === "lr-qtd") { self._lancRap.qtd = t.value; return; }
+if (t.id !== "lr-q") return;
+self._lancRap.termo = t.value;
+var box = document.getElementById("lr-res");
+if (box && String(t.value).trim().length >= 2 && !self._lancRapRes.length) box.innerHTML = LancRapido.dicaHtml(t.value);
+clearTimeout(timer); timer = setTimeout(function () { self._lancRapBuscar(); }, 150);
+});
+document.addEventListener("change", function (ev) {
+var t = ev.target; if (!self._lancRap || !t || !t.getAttribute || !t.getAttribute("data-lr-mes")) return;
+var qv = document.getElementById("lr-q"); if (qv) self._lancRap.termo = qv.value;
+t.disabled = true;
+self._lancRapRes = []; self._lancRapAtivo = -1;
+var boxM = document.getElementById("lr-res"); if (boxM) boxM.innerHTML = '<div class="lr-dica">Trocando o mês de referência…</div>';
+self._trocarMesBase(t.getAttribute("data-lr-mes"), t.value, function () {
+self._lancRapRes = []; self.render(); self._lancRapFoco(false);
+});
+});
+document.addEventListener("keydown", function (ev) {
+var t = ev.target; if (!self._lancRap || !t || (t.id !== "lr-q" && t.id !== "lr-qtd")) return;
+var n = (self._lancRapRes || []).length;
+if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); self._lancRapFechar(); return; }
+if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+if (!n) return;
+ev.preventDefault(); self._lancRapMarcar(LancRapido.mover(self._lancRapAtivo, ev.key === "ArrowDown" ? 1 : -1, n)); return;
+}
+if (ev.key === "Enter") {
+ev.preventDefault(); ev.stopPropagation();
+clearTimeout(timer);
+var qEnt = document.getElementById("lr-q");
+if (qEnt) self._lancRap.termo = qEnt.value;
+if (String(self._lancRap.termo || "") !== String(self._lancRapTermoBuscado || "")) self._lancRapBuscar();
+var r = self._lancRapRes[self._lancRapAtivo] || self._lancRapRes[0];
+if (r) self._lancRapEscolher(r.pick);
+}
+}, true);
 },
 recalcBdiPreview: function () {
 var p = {};
@@ -90728,5 +91110,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=10d88ff744"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=59da7280b1","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=cd9956b9df"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=10d88ff744"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=59da7280b1","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=c1fd7b34f8"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map
