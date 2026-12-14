@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.531",
+versao: "1.2.532",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -74243,7 +74243,7 @@ avisos.push("A+B+C+D lido (" + fmt(tot.horista, 2) + "% / " + fmt(tot.mensalista
 }
 if (!tot) avisos.push("total A+B+C+D não lido; mostrada a soma dos grupos");
 var tabelaFonte = null;
-if (tabelaDeFonte) tabelaFonte = { fonte: s(encObj.fonte), uf: s(encObj.uf).toUpperCase(), vigencia: vigAAAAMM(encObj.vigencia), oficial: fonteOficial };
+if (tabelaDeFonte) tabelaFonte = { fonte: s(encObj.fonte), uf: s(encObj.uf).toUpperCase(), vigencia: vigAAAAMM(encObj.vigencia), oficial: fonteOficial, base: s(encObj.base).toUpperCase() };
 return { ok: true, grupos: grupos, total: tot || somaGrupos, avisos: avisos, desonerado: desonerado, regimeSabido: (regimeSabido || !!(leitura && leitura.regimeConfirmado)) && porRegra, tabelaFonte: tabelaFonte };
 }
 var BDI_NOMES = {
@@ -75183,6 +75183,15 @@ if (qdB && qdB.calculado != null && Math.abs(qdB.calculado - bdiPct) > 0.01) pen
 }
 var leituraEnc = leitura, encFalta = "", encOrigem = null;
 var temLinhasEnc = !!(leitura && leitura.encargos && Array.isArray(leitura.encargos.linhas) && leitura.encargos.linhas.length);
+var porBaseEnc = (leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base)) ? leitura.encargos.por_base : [];
+var bloqueioEnc = leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base) ? s(leitura.encargos.bloqueio) : "";
+if (!bloqueioEnc && porBaseEnc.some(function (t) { return !(t && Array.isArray(t.linhas) && t.linhas.length); })) bloqueioEnc = "a tabela de encargos de uma das bases veio incompleta do CertamePRO";
+if (!bloqueioEnc && porBaseEnc.length) {
+var regs = {}; porBaseEnc.forEach(function (t) { regs[t.desonerado === true ? "d" : (t.desonerado === false ? "n" : "?")] = true; });
+if (Object.keys(regs).length !== 1 || regs["?"]) bloqueioEnc = "as tabelas de encargos das bases vieram em regimes diferentes (ou sem regime)";
+}
+if (bloqueioEnc) porBaseEnc = [];
+if (porBaseEnc.length || bloqueioEnc) temLinhasEnc = true;
 var etot = lic.encargosTotais;
 var escEnc = (lic.encargosProposta === "sinapi" || lic.encargosProposta === "empresa") ? lic.encargosProposta : "orgao";
 if (escEnc === "sinapi") {
@@ -75259,7 +75268,7 @@ leituraEnc = { encargos: { linhas: esP.tab.linhas }, tabelas: { desonerado: esP.
 encOrigem = { tipo: "sinapi", padrao: true, uf: s(esP.tab.uf), competencia: s(esP.tab.competencia), fonte: s(esP.tab.fonte), rotulo: s(esP.tab.rotulo), regime: s(esP.tab.regime) };
 encFalta = "";
 pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a SINAPI oficial " + encOrigem.uf + " (" + (esP.regime === true ? "desonerado" : "não desonerado") + ", vigência " + vigAAAAMM(encOrigem.competencia) + "), a que o sistema usa." + notaTotP +
-(s(tab.seinfra) ? " A mão de obra do orçamento é da SEINFRA, que publica só os totais dos encargos (sem a tabela por grupo)." : "") + trocaP);
+(s(tab.seinfra) ? " Atenção: a planilha cita a SEINFRA, que tem tabela de encargos própria; confira se a SINAPI vale para esta proposta." : "") + trocaP);
 } else if (!encFalta) {
 encFalta = "O edital não trouxe a tabela de encargos e, para usar a SINAPI oficial, falta " + esP.falta.join(" e ") + ". Nenhum valor foi estimado.";
 }
@@ -75269,7 +75278,29 @@ if (escEnc === "orgao" && !temLinhasEnc && !encOrigem && !encFalta && etot && !(
 encFalta = "O órgão publicou só o total mensalista (" + fmt(etot.mensalista, 2) + "%" + (s(etot.fonte) ? ", fonte " + s(etot.fonte) : "") +
 "), sem o horista e sem a tabela por grupo: não dá para conferir qual tabela ele usou. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF). Nenhum valor foi estimado.";
 }
-var enc = parseEncargos(leituraEnc);
+var enc;
+if (escEnc === "orgao" && bloqueioEnc) {
+enc = { ok: false, motivo: bloqueioEnc };
+encFalta = bloqueioEnc.charAt(0).toUpperCase() + bloqueioEnc.slice(1) + ". Nenhuma tabela foi posta no lugar. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF), ou anexe a tabela de encargos do órgão. Nenhum valor foi estimado.";
+} else if (escEnc === "orgao" && porBaseEnc.length) {
+var partesEnc = porBaseEnc.map(function (t) {
+var pe = parseEncargos({ encargos: t, tabelas: { desonerado: t.desonerado === true } });
+pe.rotuloBase = s(t.rotulo) || s(t.base); pe.fonteBase = s(t.fonte);
+return pe;
+});
+var falhaP = partesEnc.filter(function (pe) { return !pe.ok || !pe.regimeSabido; })[0];
+if (falhaP) {
+enc = { ok: false, motivo: "a tabela de encargos da base " + falhaP.rotuloBase + " não fechou (" + (falhaP.ok ? "regime não confirmado" : falhaP.motivo) + ")" };
+enc.pendTexto = enc.motivo + ". Nenhum valor foi estimado.";
+} else {
+enc = {}; Object.keys(partesEnc[0]).forEach(function (k) { enc[k] = partesEnc[0][k]; });
+enc.porBase = partesEnc; enc.avisos = [];
+partesEnc.forEach(function (pe) { pe.avisos.forEach(function (a) { enc.avisos.push(pe.rotuloBase + ": " + a); }); });
+encOrigem = { tipo: "por_base", fonte: s(leitura.encargos.fonte) };
+pend.dados.push("Encargos: o edital não trouxe a tabela de encargos e a planilha usa " + partesEnc.length + " bases; saiu uma tabela oficial por base (" +
+partesEnc.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), enviada pelo CertamePRO.");
+}
+} else enc = parseEncargos(leituraEnc);
 if (enc.ok && etot && etot.horista > 0 && etot.mensalista > 0) {
 enc.totaisOrgao = { horista: etot.horista, mensalista: etot.mensalista, fonte: s(etot.fonte) };
 if (!encOrigem && (Math.abs(enc.total.horista - etot.horista) > 0.015 || Math.abs(enc.total.mensalista - etot.mensalista) > 0.015)) {
@@ -75280,7 +75311,7 @@ pend.dados.push("Encargos: os totais publicados pelo órgão (horista " + fmt(et
 if (!enc.ok) { if (encFalta) { enc.pendTexto = encFalta; pend.dados.push("Encargos sociais: " + encFalta); } else pend.dados.push("Encargos sociais: " + enc.motivo + "."); }
 else {
 enc.avisos.forEach(function (a) { pend.dados.push("Encargos: " + a + "."); }); if (encOrigem) enc.origem = encOrigem;
-if (escEnc === "orgao") {
+if (escEnc === "orgao" && !enc.porBase) {
 var nNL = 0;
 enc.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.horistaNL) nNL++; if (l.mensalistaNL) nNL++; }); });
 if (nNL) pend.dados.push("Encargos: a tabela do edital tem " + nNL + " valor(es) não lido(s). A tabela de encargos da proposta é da empresa: escolha em ⚙ Parâmetros > Encargos sociais na proposta (SINAPI oficial da UF ou tabela da empresa).");
@@ -75424,6 +75455,11 @@ else if (d.bdi.calculado == null) add("Composição do BDI", "nao_conferido", "C
 else add("Composição do BDI", "ok", "Composição presente (" + d.bdi.grupos.length + " grupos); dá " + P(d.bdi.calculado) + (d.bdi.impresso != null && Math.abs(d.bdi.impresso - d.bdi.calculado) > 0.005 ? " (o órgão imprime " + P(d.bdi.impresso) + ")" : "") + ", a proposta usa " + P(d.bdiPct) + ".");
 var en = d.enc;
 if (!(en && en.ok)) add("Composição dos encargos sociais", "reprovado", en && en.pendTexto ? en.pendTexto : "Encargos não informados.");
+else if (en.porBase && en.porBase.length) {
+var nNLb = 0; en.porBase.forEach(function (pe) { pe.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNLb++; }); }); });
+if (nNLb) add("Composição dos encargos sociais", "nao_conferido", "Tabelas por base presentes; " + nNLb + " linha(s) com valor não lido (saem como PENDÊNCIA).");
+else add("Composição dos encargos sociais", "ok", "Uma tabela oficial por base (" + en.porBase.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), regime " + (en.desonerado ? "desonerado" : "não desonerado") + " confirmado.");
+}
 else {
 var nNL = 0; en.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNL++; }); });
 if (en.totaisOrgao && en.totaisOrgao.diverge) add("Composição dos encargos sociais", "reprovado", "Os totais publicados pelo órgão diferem da tabela usada.");
@@ -75936,8 +75972,22 @@ if (!d.enc.ok) {
 h += '<div class="ld-pend">PENDÊNCIA: ' + (d.enc.pendTexto ? esc(d.enc.pendTexto) : 'encargos não informados no pacote do órgão. Nenhum valor foi estimado.') + '</div>';
 return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
 }
+if (d.enc.porBase && d.enc.porBase.length) {
+h += '<p class="ld-nota">A planilha usa ' + d.enc.porBase.length + ' bases de preço e cada uma orça a mão de obra com os seus encargos sociais: segue a tabela oficial de cada base, no regime ' +
+(d.enc.desonerado ? 'desonerado' : 'não desonerado') + '.</p>';
+d.enc.porBase.forEach(function (pe) {
+h += '<p class="ld-ext" style="font-style:normal;margin-top:4mm"><b>Encargos sociais da base ' + esc(pe.rotuloBase) + '</b></p>' + tabelaEncargos(pe) +
+'<p class="ld-nota">' + esc(pe.fonteBase) + '; totais da tabela: horista ' + esc(P(pe.total.horista)) + ', mensalista ' + esc(P(pe.total.mensalista)) + '.</p>';
+});
+return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
+}
+h += tabelaEncargos(d.enc);
+h += '<p class="ld-nota">' + notaEncargos(d.enc) + '</p>';
+return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
+}
+function tabelaEncargos(e) {
 var t = '<table class="ld-t ld-split" style="width:150mm;margin:0 auto"><colgroup><col style="width:14mm"><col style="width:96mm"><col style="width:20mm"><col style="width:20mm"></colgroup><thead><tr><th>COD</th><th>DESCRIÇÃO</th><th>HORISTA %</th><th>MENSALISTA %</th></tr></thead><tbody>';
-d.enc.grupos.forEach(function (g) {
+e.grupos.forEach(function (g) {
 t += '<tr class="et kn"><td colspan="4">GRUPO ' + g.grupo + '</td></tr>';
 g.linhas.forEach(function (l) {
 var pendC = '<span class="ld-p0">PENDÊNCIA</span>';
@@ -75947,9 +75997,7 @@ tdN(l.horistaNL ? pendC : P(l.horista)) + tdN(l.mensalistaNI ? 'Não incide' : (
 t += '<tr class="gr"><td></td><td>TOTAL GRUPO ' + g.grupo + '</td>' + tdN(P(g.horista)) + tdN(P(g.mensalista)) + '</tr>';
 });
 t += '</tbody></table>';
-h += t + '<p class="ld-ext" style="font-style:normal"><b>A + B + C + D = ' + esc(P(d.enc.total.horista)) + ' (horista)  /  ' + esc(P(d.enc.total.mensalista)) + ' (mensalista)</b></p>';
-h += '<p class="ld-nota">' + notaEncargos(d.enc) + '</p>';
-return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
+return t + '<p class="ld-ext" style="font-style:normal"><b>A + B + C + D = ' + esc(P(e.total.horista)) + ' (horista)  /  ' + esc(P(e.total.mensalista)) + ' (mensalista)</b></p>';
 }
 function notaEncargos(enc) {
 var regime = enc.regimeSabido ? (enc.desonerado ? "desonerado" : "não desonerado") : null;
@@ -75961,6 +76009,13 @@ return 'SINAPI oficial ' + esc(o.uf) + ', ' + (o.regime === "desonerado" ? 'deso
 if (o && o.tipo === "empresa") {
 return 'Tabela de encargos sociais da empresa' + (o.regime ? ', ' + (o.regime === "desonerado" ? 'desonerado' : 'não desonerado') : ', regime de desoneração não confirmado') +
 (o.padrao ? '' : ' (escolhida pela empresa no lugar da tabela do edital)') + '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista)) + '.';
+}
+if (!o && t && t.base && t.base !== "SINAPI") {
+txt = esc(t.fonte) + ', ' + (regime || 'regime não confirmado');
+if (to && to.diverge) txt += '; ATENÇÃO: os totais publicados pelo órgão (horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista)) + ') diferem desta tabela';
+else if (to) txt += '; os totais conferem com os publicados pelo órgão: horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista));
+else txt += '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista));
+return txt + '.';
 }
 var qual = o ? { uf: o.uf, vig: o.competencia, fonte: o.fonte, regime: o.regime === "desonerado" ? "desonerado" : "não desonerado" }
 : (t ? { uf: t.uf, vig: t.vigencia, fonte: t.fonte, regime: regime } : null);
@@ -97558,105 +97613,6 @@ return md;
 var ProjPdf = { escolher: escolher, lerPagina: lerPagina, escalaDoTexto: escalaDoTexto, PT_M: PT_M };
 global.ProjPdf = ProjPdf;
 if (typeof module !== "undefined" && module.exports) module.exports = ProjPdf;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
-/* ==== js/projeletr.js ==== */
-try {
-(function (global) {
-"use strict";
-function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t; }
-function nbr(t) { return parseFloat(String(t).replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")); }
-var RE_QUADRO = /\b(QGBT|QGF|QDG|QDC\s*-?\s*\d*|QD\s*-?\s*\d+[A-Z]?|QF\s*-?\s*\d+|QL\s*-?\s*\d+)\b/i;
-var RE_POT = /(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(W|VA|kW|kVA)\b/i;
-var RE_SEC = /(\d+(?:[.,]\d+)?)\s*mm\s*[²2]/i;
-var RE_DISJ = /\b(\d{1,3})\s*A\b(?!\s*mA)/;
-var RE_POLOS = /\b([123])\s*P\b|\b(mono|bi|tri)\s*-?\s*polar/i;
-var RE_DR = /\b(I?DR)\b[^\n]*?(\d{2,3})\s*A?[^\n]*?(\d{2,3})\s*mA|\b(\d{2,3})\s*mA\b/i;
-var RE_LEGENDA = /legenda|ponto gen[eé]rico|simbologia|s[ií]mbolo|conven[cç]/i;
-function linhasDe(texto) { return Object.prototype.toString.call(texto) === "[object Array]" ? texto.map(String) : String(texto || "").split(/\r?\n/); }
-function polosDe(t) {
-var m = RE_POLOS.exec(t); if (!m) return 0;
-if (m[1]) return +m[1];
-return { mono: 1, bi: 2, tri: 3 }[m[2].toLowerCase()] || 0;
-}
-function potW(m) { var v = nbr(m[1]), u = m[2].toLowerCase(); return u === "kw" || u === "kva" ? v * 1000 : v; }
-function ler(texto, opts) {
-opts = opts || {};
-var emLeg = false, ls = linhasDe(texto), quadros = [], porNome = {}, atual = null, pontos = { luz: {}, tomada2x: 0, tomada4x: 0, arc: {}, chuveiro: {} }, dps = 0, avisos = [], ignoradas = 0;
-ls.forEach(function (l0, ix) {
-var l = sa(l0).replace(/\s+/g, " ").trim(); if (!l) { emLeg = false; return; }
-if (/^(legenda|simbologia|convencoes)\b/i.test(l)) { emLeg = true; ignoradas++; return; }
-var mq = RE_QUADRO.exec(l);
-var temCirc = /^(?:C\s*-?\s*)?(\d{1,3})\b/i.exec(l);
-var mp = RE_POT.exec(l), ms = RE_SEC.exec(l), md = RE_DISJ.exec(l.replace(RE_SEC, " ").replace(RE_POT, " "));
-if (mq && !(temCirc && mp && ms)) {
-var nome = mq[1].toUpperCase().replace(/\s|-/g, "");
-if (/quadro|carga|qgbt|^\s*q[dgfl]/i.test(l)) {
-if (!porNome[nome]) { porNome[nome] = { nome: nome, circuitos: [], totalW: null, linha: ix + 1, dr: [], dps: 0 }; quadros.push(porNome[nome]); }
-else if (porNome[nome].circuitos.length) avisos.push("quadro " + nome + " aparece de novo na linha " + (ix + 1) + ": circuitos repetidos não somam");
-atual = porNome[nome]; emLeg = false;
-return;
-}
-}
-if (/\bDPS\b/i.test(l)) { var nd = /(\d+)\s*x\s*DPS|DPS[^0-9]*\b(\d)\s*(?:un|p[cç])/i.exec(l); var k = nd ? +(nd[1] || nd[2]) : 1; if (atual) atual.dps += k; else dps += k; return; }
-if (atual && /\b(I?DR)\b/.test(l) && /mA/i.test(l)) {
-var a = /(\d{2,3})\s*A\b/.exec(l), mA = /(\d{2,3})\s*mA/i.exec(l);
-atual.dr.push({ corrente: a ? +a[1] : null, mA: mA ? +mA[1] : null, polos: polosDe(l) || (/(?:4|tetra)\s*P/i.test(l) ? 4 : 2), linha: ix + 1 });
-if (!(temCirc && mp && ms)) return;
-}
-if (atual && /^total/i.test(l) && mp) { atual.totalW = potW(mp); return; }
-if (atual && temCirc && mp && ms && md) {
-var id = temCirc[1];
-if (atual.circuitos.some(function (c) { return c.id === id; })) return;
-var resto = l.slice(temCirc[0].length).replace(RE_POT, "|").split("|")[0].trim();
-atual.circuitos.push({ id: id, desc: resto, potW: potW(mp), secao: nbr(ms[1]), disjA: +md[1], polos: polosDe(l) || 1, dr: /\bDR\b|IDR/.test(l), linha: ix + 1, texto: l });
-return;
-}
-if (emLeg || RE_LEGENDA.test(l)) { ignoradas++; return; }
-var m, re;
-re = /\bARC\s*-?\s*(\d{4,5})\b/gi; while ((m = re.exec(l))) pontos.arc[m[1]] = (pontos.arc[m[1]] || 0) + 1;
-re = /\bCHU\s*-?\s*(\d{4})\s*W?\b/gi; while ((m = re.exec(l))) pontos.chuveiro[m[1]] = (pontos.chuveiro[m[1]] || 0) + 1;
-re = /\((2|4)\s*x\)/gi; while ((m = re.exec(l))) { if (m[1] === "2") pontos.tomada2x++; else pontos.tomada4x++; }
-var lz = l.replace(/\bCHU\s*-?\s*\d{4}\s*W?\b/gi, " ");
-if (!/mm|\bA\b|disj|circ/i.test(lz)) { re = /(?:^|\s)(\d{1,3})\s*W\b/g; while ((m = re.exec(lz))) { var w = +m[1]; if (w >= 5 && w <= 400) pontos.luz[w] = (pontos.luz[w] || 0) + 1; } }
-});
-quadros.forEach(function (q) {
-q.somaW = q.circuitos.reduce(function (s, c) { return s + c.potW; }, 0);
-if (q.totalW != null && Math.abs(q.totalW - q.somaW) > Math.max(1, 0.01 * q.totalW)) avisos.push("quadro " + q.nome + ": TOTAL escrito " + q.totalW + " W ≠ soma dos circuitos " + q.somaW + " W (confira a tabela)");
-if (!q.circuitos.length) avisos.push("quadro " + q.nome + " sem circuitos legíveis no texto");
-});
-var disj = {}, cabos = {}, drs = {};
-quadros.forEach(function (q) {
-q.circuitos.forEach(function (c) {
-var k = c.disjA + "A " + c.polos + "P"; disj[k] = disj[k] || { corrente: c.disjA, polos: c.polos, n: 0, quadros: [] }; disj[k].n++; if (disj[k].quadros.indexOf(q.nome) < 0) disj[k].quadros.push(q.nome);
-var ks = String(c.secao); cabos[ks] = cabos[ks] || { secao: c.secao, circuitos: 0, comprimento: null, pendente: "o PDF não traz o comprimento dos condutores: medir na planta ou informar" }; cabos[ks].circuitos++;
-});
-q.dr.forEach(function (d) { var k = (d.corrente || "?") + "A " + (d.mA || "?") + "mA " + d.polos + "P"; drs[k] = drs[k] || { corrente: d.corrente, mA: d.mA, polos: d.polos, n: 0 }; drs[k].n++; });
-dps += q.dps;
-});
-var nLuz = Object.keys(pontos.luz).reduce(function (s, k) { return s + pontos.luz[k]; }, 0);
-var el = [], seq = 0;
-function E(papel, sub, nome, qto, porque, extra) { var e = { id: "ele" + (++seq), classe: "PDF-ELETRICO", nome: nome, tipoNome: "", papel: papel, disciplina: "eletrica", sub: sub || "", qto: qto || {}, qtoFonte: {}, ambientes: [], ambientesCat: [], externo: null, camadas: [], materiais: [], psets: {}, porque: porque }; if (extra) for (var k in extra) e[k] = extra[k]; el.push(e); }
-quadros.forEach(function (q) { E("quadro-eletrico", "", "Quadro " + q.nome, {}, "quadro de cargas «" + q.nome + "» (linha " + q.linha + " do texto do PDF), " + q.circuitos.length + " circuito(s)"); });
-quadros.forEach(function (q) { q.circuitos.forEach(function (c) { E("disjuntor", c.disjA + "A-" + c.polos + "P", "Disjuntor " + c.polos + "P " + c.disjA + " A — " + q.nome + " circ. " + c.id, {}, "quadro " + q.nome + ", circuito " + c.id + ": disjuntor " + c.disjA + " A, " + c.polos + " polo(s) (linha " + c.linha + ")"); }); });
-Object.keys(cabos).forEach(function (k) { E("cabo", "", "Cabo " + k + " mm²", {}, cabos[k].circuitos + " circuito(s) com seção " + k + " mm²; comprimento PENDENTE (o PDF não diz)", { psets: { Projeto: { secao: cabos[k].secao } } }); });
-Object.keys(pontos.luz).forEach(function (w) { for (var i = 0; i < pontos.luz[w]; i++) E("luminaria", w + "W", "Ponto de luz " + w + " W", {}, "rótulo «" + w + "W» na planta"); });
-for (var t2 = 0; t2 < pontos.tomada2x; t2++) E("tomada", "10A", "Tomada dupla (2x)", {}, "rótulo «(2x)» na planta", { modulos: 2 });
-for (var t4 = 0; t4 < pontos.tomada4x; t4++) E("tomada", "10A", "Tomada quádrupla (4x)", {}, "rótulo «(4x)» na planta", { modulos: 4 });
-return {
-ok: true, fonte: "pdf-eletrico", quadros: quadros, pontos: pontos, avisos: avisos, linhasLegenda: ignoradas,
-quantidades: {
-quadros: quadros.length, disjuntores: Object.keys(disj).map(function (k) { return disj[k]; }).sort(function (a, b) { return a.corrente - b.corrente || a.polos - b.polos; }),
-dr: Object.keys(drs).map(function (k) { return drs[k]; }), dps: dps, cabos: Object.keys(cabos).map(function (k) { return cabos[k]; }).sort(function (a, b) { return a.secao - b.secao; }),
-pontosLuz: nLuz, tomadas2x: pontos.tomada2x, tomadas4x: pontos.tomada4x,
-arCondicionado: pontos.arc, chuveiros: pontos.chuveiro
-},
-elementos: el, espacos: [], modelo: { pavimentos: [] }, cobertura: { fonte: "pdf-eletrico", elementos: el.length }
-};
-}
-var ProjEletr = { ler: ler };
-global.ProjEletr = ProjEletr;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjEletr;
 })(typeof window !== "undefined" ? window : globalThis);
 } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-1.js.map

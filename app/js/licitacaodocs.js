@@ -372,7 +372,7 @@
     }
     if (!tot) avisos.push("total A+B+C+D não lido; mostrada a soma dos grupos");
     var tabelaFonte = null;
-    if (tabelaDeFonte) tabelaFonte = { fonte: s(encObj.fonte), uf: s(encObj.uf).toUpperCase(), vigencia: vigAAAAMM(encObj.vigencia), oficial: fonteOficial };
+    if (tabelaDeFonte) tabelaFonte = { fonte: s(encObj.fonte), uf: s(encObj.uf).toUpperCase(), vigencia: vigAAAAMM(encObj.vigencia), oficial: fonteOficial, base: s(encObj.base).toUpperCase() };
     return { ok: true, grupos: grupos, total: tot || somaGrupos, avisos: avisos, desonerado: desonerado, regimeSabido: (regimeSabido || !!(leitura && leitura.regimeConfirmado)) && porRegra, tabelaFonte: tabelaFonte };
   }
 
@@ -1596,6 +1596,20 @@
        tenta a tabela da base (EncargosTab) cujos totais batem; sem ela, PENDÊNCIA. Nada é estimado. */
     var leituraEnc = leitura, encFalta = "", encOrigem = null;
     var temLinhasEnc = !!(leitura && leitura.encargos && Array.isArray(leitura.encargos.linhas) && leitura.encargos.linhas.length);
+    /* 14/12/2026 (CertamePRO 0.23.56, decisão 156): planilha com bases misturadas (SINAPI + SEINFRA-CE + SICOR-MG) e edital sem tabela
+       de encargos -> o CertamePRO manda UMA tabela oficial por base (leitura.encargos.por_base), porque cada base orça a mão de obra com
+       os seus encargos (Tauá/CE imprime "SEINFRA ... 114,15% | SINAPI/CE ... 115,61%"). Vale só inteira: tabela sem linhas = nenhuma. */
+    var porBaseEnc = (leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base)) ? leitura.encargos.por_base : [];
+    /* ⚠ bloqueio: a planilha usa SEINFRA/SICOR e o CertamePRO recusou a tabela oficial (versão, regime, total impresso que não bate...).
+       Sem isto o caminho "edital sem nada" punha a SINAPI da UF sozinha (rejeitado na decisão 155). Tabela por base incompleta = bloqueio. */
+    var bloqueioEnc = leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base) ? s(leitura.encargos.bloqueio) : "";
+    if (!bloqueioEnc && porBaseEnc.some(function (t) { return !(t && Array.isArray(t.linhas) && t.linhas.length); })) bloqueioEnc = "a tabela de encargos de uma das bases veio incompleta do CertamePRO";
+    if (!bloqueioEnc && porBaseEnc.length) {
+      var regs = {}; porBaseEnc.forEach(function (t) { regs[t.desonerado === true ? "d" : (t.desonerado === false ? "n" : "?")] = true; });
+      if (Object.keys(regs).length !== 1 || regs["?"]) bloqueioEnc = "as tabelas de encargos das bases vieram em regimes diferentes (ou sem regime)";
+    }
+    if (bloqueioEnc) porBaseEnc = [];
+    if (porBaseEnc.length || bloqueioEnc) temLinhasEnc = true;
     var etot = lic.encargosTotais;
     /* A TABELA DE ENCARGOS DA PROPOSTA É DA EMPRESA, não do órgão (decisão do Rogério, 27/11/2026, Morada Nova/CE: o PDF escaneado
        saiu com valores não lidos e não batia com nenhuma tabela oficial). lic.encargosProposta: "orgao" (padrão: a lida do edital),
@@ -1684,7 +1698,7 @@
           encOrigem = { tipo: "sinapi", padrao: true, uf: s(esP.tab.uf), competencia: s(esP.tab.competencia), fonte: s(esP.tab.fonte), rotulo: s(esP.tab.rotulo), regime: s(esP.tab.regime) };
           encFalta = "";
           pend.dados.push("Encargos: o edital não trouxe a tabela de encargos; saiu a SINAPI oficial " + encOrigem.uf + " (" + (esP.regime === true ? "desonerado" : "não desonerado") + ", vigência " + vigAAAAMM(encOrigem.competencia) + "), a que o sistema usa." + notaTotP +
-            (s(tab.seinfra) ? " A mão de obra do orçamento é da SEINFRA, que publica só os totais dos encargos (sem a tabela por grupo)." : "") + trocaP);
+            (s(tab.seinfra) ? " Atenção: a planilha cita a SEINFRA, que tem tabela de encargos própria; confira se a SINAPI vale para esta proposta." : "") + trocaP);
         } else if (!encFalta) {
           encFalta = "O edital não trouxe a tabela de encargos e, para usar a SINAPI oficial, falta " + esP.falta.join(" e ") + ". Nenhum valor foi estimado.";
         }
@@ -1696,7 +1710,29 @@
       encFalta = "O órgão publicou só o total mensalista (" + fmt(etot.mensalista, 2) + "%" + (s(etot.fonte) ? ", fonte " + s(etot.fonte) : "") +
         "), sem o horista e sem a tabela por grupo: não dá para conferir qual tabela ele usou. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF). Nenhum valor foi estimado.";
     }
-    var enc = parseEncargos(leituraEnc);
+    var enc;
+    if (escEnc === "orgao" && bloqueioEnc) {
+      enc = { ok: false, motivo: bloqueioEnc };
+      encFalta = bloqueioEnc.charAt(0).toUpperCase() + bloqueioEnc.slice(1) + ". Nenhuma tabela foi posta no lugar. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF), ou anexe a tabela de encargos do órgão. Nenhum valor foi estimado.";
+    } else if (escEnc === "orgao" && porBaseEnc.length) {
+      var partesEnc = porBaseEnc.map(function (t) {
+        var pe = parseEncargos({ encargos: t, tabelas: { desonerado: t.desonerado === true } });
+        pe.rotuloBase = s(t.rotulo) || s(t.base); pe.fonteBase = s(t.fonte);
+        return pe;
+      });
+      var falhaP = partesEnc.filter(function (pe) { return !pe.ok || !pe.regimeSabido; })[0];
+      if (falhaP) {
+        enc = { ok: false, motivo: "a tabela de encargos da base " + falhaP.rotuloBase + " não fechou (" + (falhaP.ok ? "regime não confirmado" : falhaP.motivo) + ")" };
+        enc.pendTexto = enc.motivo + ". Nenhum valor foi estimado.";
+      } else {
+        enc = {}; Object.keys(partesEnc[0]).forEach(function (k) { enc[k] = partesEnc[0][k]; });
+        enc.porBase = partesEnc; enc.avisos = [];
+        partesEnc.forEach(function (pe) { pe.avisos.forEach(function (a) { enc.avisos.push(pe.rotuloBase + ": " + a); }); });
+        encOrigem = { tipo: "por_base", fonte: s(leitura.encargos.fonte) };
+        pend.dados.push("Encargos: o edital não trouxe a tabela de encargos e a planilha usa " + partesEnc.length + " bases; saiu uma tabela oficial por base (" +
+          partesEnc.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), enviada pelo CertamePRO.");
+      }
+    } else enc = parseEncargos(leituraEnc);
     if (enc.ok && etot && etot.horista > 0 && etot.mensalista > 0) {
       enc.totaisOrgao = { horista: etot.horista, mensalista: etot.mensalista, fonte: s(etot.fonte) };
       if (!encOrigem && (Math.abs(enc.total.horista - etot.horista) > 0.015 || Math.abs(enc.total.mensalista - etot.mensalista) > 0.015)) {
@@ -1708,7 +1744,7 @@
     else {
       enc.avisos.forEach(function (a) { pend.dados.push("Encargos: " + a + "."); }); if (encOrigem) enc.origem = encOrigem;
       /* tabela do órgão com valor não lido (PDF escaneado): a pessoa é avisada de que a tabela da proposta pode ser a da empresa */
-      if (escEnc === "orgao") {
+      if (escEnc === "orgao" && !enc.porBase) {
         var nNL = 0;
         enc.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.horistaNL) nNL++; if (l.mensalistaNL) nNL++; }); });
         if (nNL) pend.dados.push("Encargos: a tabela do edital tem " + nNL + " valor(es) não lido(s). A tabela de encargos da proposta é da empresa: escolha em ⚙ Parâmetros > Encargos sociais na proposta (SINAPI oficial da UF ou tabela da empresa).");
@@ -1891,6 +1927,11 @@
 
     var en = d.enc;
     if (!(en && en.ok)) add("Composição dos encargos sociais", "reprovado", en && en.pendTexto ? en.pendTexto : "Encargos não informados.");
+    else if (en.porBase && en.porBase.length) {
+      var nNLb = 0; en.porBase.forEach(function (pe) { pe.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNLb++; }); }); });
+      if (nNLb) add("Composição dos encargos sociais", "nao_conferido", "Tabelas por base presentes; " + nNLb + " linha(s) com valor não lido (saem como PENDÊNCIA).");
+      else add("Composição dos encargos sociais", "ok", "Uma tabela oficial por base (" + en.porBase.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), regime " + (en.desonerado ? "desonerado" : "não desonerado") + " confirmado.");
+    }
     else {
       var nNL = 0; en.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNL++; }); });
       if (en.totaisOrgao && en.totaisOrgao.diverge) add("Composição dos encargos sociais", "reprovado", "Os totais publicados pelo órgão diferem da tabela usada.");
@@ -2478,8 +2519,24 @@
       h += '<div class="ld-pend">PENDÊNCIA: ' + (d.enc.pendTexto ? esc(d.enc.pendTexto) : 'encargos não informados no pacote do órgão. Nenhum valor foi estimado.') + '</div>';
       return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
     }
+    if (d.enc.porBase && d.enc.porBase.length) {
+      /* uma tabela por base (bases misturadas na planilha): cada uma com o nome da base e a própria nota */
+      h += '<p class="ld-nota">A planilha usa ' + d.enc.porBase.length + ' bases de preço e cada uma orça a mão de obra com os seus encargos sociais: segue a tabela oficial de cada base, no regime ' +
+        (d.enc.desonerado ? 'desonerado' : 'não desonerado') + '.</p>';
+      d.enc.porBase.forEach(function (pe) {
+        h += '<p class="ld-ext" style="font-style:normal;margin-top:4mm"><b>Encargos sociais da base ' + esc(pe.rotuloBase) + '</b></p>' + tabelaEncargos(pe) +
+          '<p class="ld-nota">' + esc(pe.fonteBase) + '; totais da tabela: horista ' + esc(P(pe.total.horista)) + ', mensalista ' + esc(P(pe.total.mensalista)) + '.</p>';
+      });
+      return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
+    }
+    h += tabelaEncargos(d.enc);
+    h += '<p class="ld-nota">' + notaEncargos(d.enc) + '</p>';
+    return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
+  }
+
+  function tabelaEncargos(e) {
     var t = '<table class="ld-t ld-split" style="width:150mm;margin:0 auto"><colgroup><col style="width:14mm"><col style="width:96mm"><col style="width:20mm"><col style="width:20mm"></colgroup><thead><tr><th>COD</th><th>DESCRIÇÃO</th><th>HORISTA %</th><th>MENSALISTA %</th></tr></thead><tbody>';
-    d.enc.grupos.forEach(function (g) {
+    e.grupos.forEach(function (g) {
       t += '<tr class="et kn"><td colspan="4">GRUPO ' + g.grupo + '</td></tr>';
       g.linhas.forEach(function (l) {
         var pendC = '<span class="ld-p0">PENDÊNCIA</span>';
@@ -2489,9 +2546,7 @@
       t += '<tr class="gr"><td></td><td>TOTAL GRUPO ' + g.grupo + '</td>' + tdN(P(g.horista)) + tdN(P(g.mensalista)) + '</tr>';
     });
     t += '</tbody></table>';
-    h += t + '<p class="ld-ext" style="font-style:normal"><b>A + B + C + D = ' + esc(P(d.enc.total.horista)) + ' (horista)  /  ' + esc(P(d.enc.total.mensalista)) + ' (mensalista)</b></p>';
-    h += '<p class="ld-nota">' + notaEncargos(d.enc) + '</p>';
-    return '<section class="ld-sec" data-tipo="corpo" data-titulo="Encargos sociais">' + h + '</section>';
+    return t + '<p class="ld-ext" style="font-style:normal"><b>A + B + C + D = ' + esc(P(e.total.horista)) + ' (horista)  /  ' + esc(P(e.total.mensalista)) + ' (mensalista)</b></p>';
   }
 
   /* Nota da seção de encargos. NUNCA diz "conforme a tabela do órgão" quando a tabela não veio do órgão: tabela SINAPI da
@@ -2506,6 +2561,14 @@
     if (o && o.tipo === "empresa") {
       return 'Tabela de encargos sociais da empresa' + (o.regime ? ', ' + (o.regime === "desonerado" ? 'desonerado' : 'não desonerado') : ', regime de desoneração não confirmado') +
         (o.padrao ? '' : ' (escolhida pela empresa no lugar da tabela do edital)') + '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista)) + '.';
+    }
+    /* tabela oficial de outra base (SEINFRA-CE, SICOR-MG) mandada pelo CertamePRO: o nome é o da base, nunca "Tabela SINAPI" (revisão 14/12) */
+    if (!o && t && t.base && t.base !== "SINAPI") {
+      txt = esc(t.fonte) + ', ' + (regime || 'regime não confirmado');
+      if (to && to.diverge) txt += '; ATENÇÃO: os totais publicados pelo órgão (horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista)) + ') diferem desta tabela';
+      else if (to) txt += '; os totais conferem com os publicados pelo órgão: horista ' + esc(P(to.horista)) + ', mensalista ' + esc(P(to.mensalista));
+      else txt += '; totais da tabela: horista ' + esc(P(enc.total.horista)) + ', mensalista ' + esc(P(enc.total.mensalista));
+      return txt + '.';
     }
     var qual = o ? { uf: o.uf, vig: o.competencia, fonte: o.fonte, regime: o.regime === "desonerado" ? "desonerado" : "não desonerado" }
       : (t ? { uf: t.uf, vig: t.vigencia, fonte: t.fonte, regime: regime } : null);
