@@ -6,6 +6,9 @@
  *   js/orcrevisao.js → Salvar revisão (R00, R01…), lista e comparar duas
  *   js/orcbases.js   → Atualizar preços para outra base (prévia + um clique)
  *                      e Comparar bases lado a lado (somente leitura)
+ *   js/orcequiv.js   → Outras bases: o mesmo serviço em outra base pela descrição
+ *                      e unidade, com a faixa de preço (somente leitura, exporta CSV)
+ *   js/orcconferencia.js → Conferência antes de enviar (somente leitura)
  * Entrada: o menu "Mais" do editor (data-acao="orcprec-hub") e o botão/selo do
  * item (data-acao="orcprec-cotar"). Todo `data-acao="orcprec-…"` chega aqui pelo
  * App (app.js). Nada aqui calcula preço.
@@ -18,7 +21,10 @@
 (function (global) {
   "use strict";
 
-  var ST = { aba: "rev", exc: "", previa: null, cmpRev: null, cmpBases: null, bases: [], ofertas: [], item: null, escolha: "" };
+  var ST = { aba: "rev", exc: "", previa: null, cmpRev: null, cmpBases: null, bases: [], ofertas: [], item: null, escolha: "",
+    eqv: null, eqvFiltro: "todos", eqvRodando: false, conf: null, confTipo: "" };
+  /* índice das bases para "Outras bases": refeito só quando muda a base instalada (assinatura) */
+  var IDX = { assin: "", idx: null };
   var CACHE = { em: 0, idx: null, todas: [] };
 
   function esc(s) { return (global.Util && Util.esc) ? Util.esc(s) : String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -93,8 +99,13 @@
     acao: function (app, acao, t) {
       var d = (t && t.dataset) || {};
       switch (acao) {
-        case "orcprec-hub": ST.aba = "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; this.hub(app); break;
-        case "orcprec-aba": ST.aba = d.aba || "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; this.hub(app); break;
+        case "orcprec-hub": ST.aba = "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; ST.eqv = null; this.hub(app); break;
+        case "orcprec-aba": ST.aba = d.aba || "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; if (ST.aba === "conf") this.confRodar(app, true); else this.hub(app); break;
+        case "orcprec-conf": ST.aba = "conf"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; this.confRodar(app, true); break;
+        case "orcprec-conf-rodar": this.confRodar(app, false); break;
+        case "orcprec-eqv": this.eqvRodar(app); break;
+        case "orcprec-eqv-filtro": ST.eqvFiltro = d.filtro || "todos"; this.hub(app); break;
+        case "orcprec-eqv-csv": this.eqvCsv(app); break;
         case "orcprec-rev-salvar": this.revSalvar(app); break;
         case "orcprec-rev-excluir": ST.exc = d.id || ""; this.hub(app); break;
         case "orcprec-rev-excluir-sim": this.revExcluir(app, d.id); break;
@@ -127,12 +138,14 @@
     hub: function (app) {
       var orc = app.orcAtual; if (!orc) return;
       var self = this, aprov = this._aprovado(orc);
-      var abas = [["rev", "Revisões"], ["atu", "Atualizar preços"], ["cmp", "Comparar bases"]];
+      var abas = [["rev", "Revisões"], ["atu", "Atualizar preços"], ["cmp", "Comparar bases"], ["eqv", "Outras bases"], ["conf", "Conferência"]];
       var h = '<div class="tabs" role="tablist" style="margin-bottom:12px;flex-wrap:wrap;overflow:visible">' + abas.map(function (a) {
         return '<button type="button" class="tab' + (ST.aba === a[0] ? " ativo active" : "") + '" role="tab" aria-selected="' + (ST.aba === a[0]) + '" data-acao="orcprec-aba" data-aba="' + a[0] + '">' + a[1] + "</button>";
       }).join("") + "</div>";
       if (ST.aba === "rev") h += this._htmlRev(orc, aprov);
       else if (ST.aba === "atu") h += this._htmlAtu(orc, aprov);
+      else if (ST.aba === "eqv") h += this._htmlEqv(orc);
+      else if (ST.aba === "conf") h += this._htmlConf(orc);
       else h += this._htmlCmp(orc);
       /* ⚠ A pílula "alerta" do kit mede 4,46:1 no tema claro (--amarelo sobre o fundo tintado): aqui, onde ela diz "sem correspondência", ela escurece só neste modal */
       h = '<style>.orcprec .mod-pil-alerta{color:#8f5200}[data-tema="dark"] .orcprec .mod-pil-alerta{color:var(--amarelo)}' +
@@ -322,6 +335,142 @@
       });
       if (ordem.length > 300) h += '<tr><td colspan="7" class="muted">… e mais ' + (ordem.length - 300) + " linhas.</td></tr>";
       return h + "</tbody></table></div></div>";
+    },
+
+    /* ============ OUTRAS BASES: o mesmo serviço em outra base (só leitura) ============ */
+    /* as bases instaladas, como o motor quer: SINAPI (lista interna do motor Sinapi) + extras usáveis */
+    _fontesEqv: function () {
+      var out = [];
+      try {
+        if (typeof Sinapi !== "undefined" && Sinapi.carregado && Bases.sinapiAtiva !== false && Sinapi._itens && Sinapi._itens.length)
+          out.push({ fonte: "SINAPI", label: "SINAPI" + (Sinapi.uf ? "/" + Sinapi.uf : "") + (Sinapi.competencia ? " " + comp(Sinapi.competencia) : ""), competencia: Sinapi.competencia || "", uf: Sinapi.uf || "", itens: Sinapi._itens });
+      } catch (e) {}
+      try {
+        (Bases.extras() || []).forEach(function (b) {
+          if (!Bases.usavel(b) || !b.itens || !b.itens.length) return;
+          var reg = b.desonerado === true ? ", desonerada" : (b.desonerado === false ? ", não desonerada" : "");
+          out.push({ fonte: b.fonte, label: (b.label || b.fonte) + (b.uf ? "/" + b.uf : "") + (b.competencia ? " " + comp(b.competencia) : "") + reg, competencia: b.competencia || "", uf: b.uf || "", itens: b.itens });
+        });
+      } catch (e2) {}
+      return out;
+    },
+    _indiceEqv: function () {
+      var f = this._fontesEqv();
+      var assin = f.map(function (x) { return x.fonte + ":" + x.competencia + ":" + x.uf + ":" + x.itens.length; }).join("|");
+      if (IDX.assin !== assin || !IDX.idx) IDX = { assin: assin, idx: OrcEquiv.indexar(f) };
+      return IDX.idx;
+    },
+    _htmlEqv: function (orc) {
+      var nb = this._fontesEqv().length;
+      var h = '<p style="margin-top:0">Para cada item, o serviço equivalente nas <b>outras bases instaladas</b>, achado pela descrição e pela <b>mesma unidade</b>, com os mesmos números (diâmetro, espessura, traço). Mostra a faixa de preço (menor, mediana e maior) e onde o seu custo fica nela. Serve de pesquisa de preços para justificar o orçamento (Lei 14.133/2021, art. 23).</p>' +
+        '<p class="muted" style="font-size:var(--t-micro);margin:0 0 8px">Somente leitura: nada no orçamento muda. Descrição parecida não é serviço igual: confira a ficha na base antes de usar um preço. Confiança "média" pede mais atenção.</p>';
+      if (nb < 2) return h + '<p class="muted">Instale ao menos mais uma base além da que o orçamento usa (por exemplo SINAPI e SEINFRA, ORSE ou SICRO) em Bases e Composições.</p>';
+      if (ST.eqvRodando) return h + '<p><b>Pesquisando nas ' + nb + ' bases instaladas…</b></p>';
+      /* ⚠ o resultado é DESTE orçamento: aberto outro, o mapa antigo mostraria itens que não são dele */
+      if (ST.eqv && ST.eqv.orcId !== orc.id) ST.eqv = null;
+      h += '<button class="btn" data-acao="orcprec-eqv">' + (ST.eqv ? "Pesquisar de novo" : "Pesquisar nas " + nb + " bases instaladas") + "</button>";
+      if (ST.eqv) h += this._htmlEqvRes(ST.eqv);
+      return h;
+    },
+    eqvRodar: function (app) {
+      var orc = app.orcAtual, self = this; if (!orc) return;
+      ST.eqvRodando = true; ST.eqv = null; this.hub(app);
+      /* deixa o "Pesquisando…" aparecer antes da conta (orçamento grande leva alguns segundos) */
+      setTimeout(function () {
+        try {
+          var linhas = Orcamento.calcular(orc).linhas || [];
+          ST.eqv = OrcEquiv.mapa(linhas, self._indiceEqv());
+          ST.eqv.orcId = orc.id;
+        } catch (e) { UI.toast("Não foi possível pesquisar nas outras bases: " + (e && e.message || e), "erro", 9000); ST.eqv = null; }
+        ST.eqvRodando = false; ST.eqvFiltro = "todos";
+        if (app.orcAtual === orc) self.hub(app);
+      }, 30);
+    },
+    _htmlEqvRes: function (r) {
+      var h = '<div style="margin-top:14px;border-top:1px solid var(--linha);padding-top:12px"><div class="flex" style="gap:18px;flex-wrap:wrap;margin-bottom:8px">' +
+        '<div><div class="muted" style="font-size:var(--t-micro)">Com referência em outra base</div><b>' + r.comReferencia + " de " + r.total + "</b></div>" +
+        '<div><div class="muted" style="font-size:var(--t-micro)">Acima da faixa (+' + Math.round(r.tolerancia * 100) + '%)</div><b>' + r.acima + "</b></div>" +
+        '<div><div class="muted" style="font-size:var(--t-micro)">Abaixo da faixa (−' + Math.round(r.tolerancia * 100) + '%)</div><b>' + r.abaixo + "</b></div></div>";
+      var filtros = [["todos", "Com referência"], ["acima", "Acima"], ["abaixo", "Abaixo"], ["sem", "Sem referência"]];
+      h += '<div class="flex" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' + filtros.map(function (f) {
+        return '<button class="btn sm' + (ST.eqvFiltro === f[0] ? " primary" : "") + '" data-acao="orcprec-eqv-filtro" data-filtro="' + f[0] + '">' + f[1] + "</button>";
+      }).join("") + ' <button class="btn sm" data-acao="orcprec-eqv-csv" title="Planilha com cada item e as referências achadas, para anexar à justificativa de preços">Baixar planilha (CSV)</button></div>';
+      var ls = r.linhas.filter(function (l) {
+        if (ST.eqvFiltro === "sem") return !l.equivalentes.length;
+        if (ST.eqvFiltro === "acima") return l.posicao === "acima";
+        if (ST.eqvFiltro === "abaixo") return l.posicao === "abaixo";
+        return l.equivalentes.length > 0;
+      });
+      if (ST.eqvFiltro === "acima" || ST.eqvFiltro === "abaixo") ls.sort(function (a, b) { return Math.abs(b.pctMediana || 0) - Math.abs(a.pctMediana || 0); });
+      var tomPos = { acima: "alerta", abaixo: "alerta", dentro: "neutro" }, txtPos = { acima: "acima", abaixo: "abaixo", dentro: "dentro" };
+      h += '<div style="max-height:360px;overflow:auto;border:1px solid var(--linha);border-radius:var(--raio-lg,8px)"><table class="tbl orcprec-cartoes"><thead><tr><th>Item</th><th>Un</th><th class="num">Seu custo</th><th class="num">Faixa nas outras bases</th><th>Posição</th><th>Referências</th></tr></thead><tbody>';
+      ls.slice(0, 300).forEach(function (l) {
+        var refs = l.equivalentes.map(function (e) {
+          return '<div style="font-size:var(--t-micro)"><b>' + esc(e.label) + "</b> " + esc(e.codigo) + ": " + moeda(e.preco) + (e.confianca === "media" ? " " + pil("conferir", "alerta") : "") +
+            '<div class="muted">' + esc(e.descricao.slice(0, 90)) + "</div></div>";
+        }).join("") || '<span class="muted">Nenhum serviço equivalente com a mesma unidade.</span>';
+        /* uma referência só não é faixa: repetir o mesmo valor três vezes parecia três bases */
+        var fx = !l.faixa ? "—" : (l.faixa.n === 1 ? moeda(l.faixa.min) + '<div class="muted" style="font-size:var(--t-micro)">1 base</div>'
+          : moeda(l.faixa.min) + " a " + moeda(l.faixa.max) + '<div class="muted" style="font-size:var(--t-micro)">mediana ' + moeda(l.faixa.mediana) + " · " + l.faixa.n + " bases</div>");
+        h += '<tr><td data-r="Item">' + esc(l.numero) + " " + esc(l.codigo) + " " + esc(l.descricao.slice(0, 60)) + '</td><td data-r="Un">' + esc(l.unidade) + '</td><td class="num" data-r="Seu custo">' + moeda(l.atual) +
+          '</td><td class="num" data-r="Faixa">' + fx + '</td><td data-r="Posição">' + (l.posicao ? pil(txtPos[l.posicao] + (l.pctMediana != null ? " " + pct(l.pctMediana) : ""), tomPos[l.posicao]) : "—") + '</td><td data-r="Referências">' + refs + "</td></tr>";
+      });
+      if (ls.length > 300) h += '<tr><td colspan="6" class="muted">… e mais ' + (ls.length - 300) + " itens (todos estão na planilha CSV).</td></tr>";
+      if (!ls.length) h += '<tr><td colspan="6" class="muted">Nenhum item neste filtro.</td></tr>';
+      h += "</tbody></table></div>";
+      h += '<p class="muted" style="font-size:var(--t-micro);margin:6px 0 0">Bases pesquisadas: ' + r.bases.map(function (b) { return esc(b.label); }).join(", ") + ". A base do próprio item não entra (o código dela já é a referência). A % compara o seu custo com a mediana.</p>";
+      return h + "</div>";
+    },
+    eqvCsv: function (app) {
+      var r = ST.eqv, orc = app.orcAtual; if (!r || !orc) return;
+      function c(v) { var s = String(v == null ? "" : v).replace(/"/g, '""'); return /[;"\n]/.test(s) ? '"' + s + '"' : s; }
+      function nv(v) { return v == null || v === "" ? "" : Util.fmtNum(v, 2); }
+      var cab = ["Item", "Código", "Base do item", "Descrição", "Unidade", "Quantidade", "Custo unitário", "Faixa menor", "Faixa mediana", "Faixa maior", "Posição", "% sobre a mediana",
+        "Base de referência", "Código de referência", "Descrição de referência", "Unidade de referência", "Preço de referência", "Confiança"];
+      var out = [cab.join(";")];
+      r.linhas.forEach(function (l) {
+        var ini = [l.numero, l.codigo, l.fonte, l.descricao, l.unidade, nv(l.quantidade), nv(l.atual), l.faixa ? nv(l.faixa.min) : "", l.faixa ? nv(l.faixa.mediana) : "", l.faixa ? nv(l.faixa.max) : "",
+          l.posicao, l.pctMediana != null ? Util.fmtNum(l.pctMediana, 1) : ""];
+        if (!l.equivalentes.length) out.push(ini.concat(["", "", "sem serviço equivalente com a mesma unidade", "", "", ""]).map(c).join(";"));
+        l.equivalentes.forEach(function (e) { out.push(ini.concat([e.label, e.codigo, e.descricao, e.unidade, nv(e.preco), e.confianca === "alta" ? "alta" : "média (conferir)"]).map(c).join(";")); });
+      });
+      Util.baixar((orc.numero || "orcamento") + "-pesquisa-de-precos.csv", "\ufeff" + out.join("\r\n"), "text/csv;charset=utf-8");
+    },
+
+    /* ============ CONFERÊNCIA ANTES DE ENVIAR (só leitura) ============ */
+    confRodar: function (app, abrir) {
+      var orc = app.orcAtual; if (!orc) return;
+      var s = el("orcprec-conf-tipo"); if (s && !abrir) ST.confTipo = s.value;
+      try { ST.conf = OrcConferencia.conferir(orc, { resolver: this._resolver, tipoObra: ST.confTipo || "edificacoes" }); ST.conf.orcId = orc.id; }
+      catch (e) { ST.conf = null; UI.toast("A conferência não pôde rodar: " + (e && e.message || e), "erro", 9000); }
+      this.hub(app);
+    },
+    _htmlConf: function (orc) {
+      var tipos = (typeof Bdi !== "undefined" && Bdi.FAIXAS_TCU) || {}, sel = ST.confTipo || "edificacoes";
+      var h = '<p style="margin-top:0">Tudo o que convém olhar antes de gerar a proposta, num lugar só: itens sem preço ou sem quantidade, BDI fora da faixa do TCU, itens repetidos, parcelas que não fecham, unidade diferente da base e os avisos da licitação. Somente leitura.</p>' +
+        '<div class="flex" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="field" style="margin:0;min-width:260px"><label for="orcprec-conf-tipo">Tipo de obra (faixa do BDI, Acórdão TCU 2.622/2013)</label><select id="orcprec-conf-tipo">' +
+        Object.keys(tipos).map(function (k) { return '<option value="' + esc(k) + '"' + (k === sel ? " selected" : "") + ">" + esc(tipos[k].label) + "</option>"; }).join("") + "</select></div>" +
+        '<button class="btn" data-acao="orcprec-conf-rodar">Conferir de novo</button></div>';
+      var r = ST.conf; if (!r || r.orcId !== orc.id) return h;
+      var c = r.contagem;
+      h += '<div style="margin-top:14px;border-top:1px solid var(--linha);padding-top:12px">';
+      if (r.ok && !r.naoVerificadas.length) h += '<p>' + pil("tudo certo", "ok") + " Nenhum erro ou alerta nas " + r.verificadas.length + " conferências, em " + r.itens + " itens.</p>";
+      else h += '<p style="margin:0 0 8px"><b>' + c.erro + "</b> erro(s), <b>" + c.alerta + "</b> alerta(s)" + (c.info ? ", " + c.info + " informação(ões)" : "") + ", em " + r.itens + " itens.</p>";
+      var rot = { erro: "erro", alerta: "conferir", info: "informação" };
+      r.grupos.forEach(function (g) {
+        h += '<div style="border:1px solid var(--linha);border-radius:var(--raio-lg,8px);padding:10px 12px;margin-bottom:8px">' +
+          '<div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">' + pil(rot[g.tom], g.tom === "erro" ? "erro" : (g.tom === "alerta" ? "alerta" : "neutro")) + " <b>" + esc(g.titulo) + "</b>" +
+          (g.ocorrencias.length ? ' <span class="muted">(' + g.ocorrencias.length + ")</span>" : "") + "</div>" +
+          '<div style="margin-top:4px">' + esc(g.texto) + "</div>";
+        if (g.ocorrencias.length) {
+          h += '<ul style="margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto">' + g.ocorrencias.slice(0, 80).map(function (o) {
+            return "<li><b>" + esc(o.numero) + "</b> " + esc(o.codigo) + " " + esc(o.descricao.slice(0, 70)) + (o.detalhe ? ' <span class="muted">(' + esc(o.detalhe) + ")</span>" : "") + "</li>";
+          }).join("") + (g.ocorrencias.length > 80 ? '<li class="muted">… e mais ' + (g.ocorrencias.length - 80) + "</li>" : "") + "</ul>";
+        }
+        h += "</div>";
+      });
+      if (r.naoVerificadas.length) h += '<div class="muted" style="font-size:var(--t-micro)"><b>Não conferido:</b> ' + r.naoVerificadas.map(function (x) { return esc(x.motivo); }).join(" ") + "</div>";
+      return h + "</div>";
     },
 
     /* ============ COTAÇÃO NO ITEM ============ */

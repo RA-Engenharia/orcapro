@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.534",
+versao: "1.2.535",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -20359,7 +20359,8 @@ bt("config-orc", "dados", "Dados", ' title="Cliente, obra, endereço, validade e
 bt("parametros-orc", "parametros", "Parâmetros", ' title="Arredondamento, encargos, incidência do BDI, categoria e licitação"'),
 bt("reimportar-excel", "reimportar", "Reimportar", ' title="Traz de volta as edições de Qtd/Custo feitas no Excel exportado"'),
 bt("cenarios", "cenarios", "Comparar cenários"),
-bt("orcprec-hub", "ciclo", "Revisões e preços", ' title="Guardar revisões (R00, R01…) e compará-las, atualizar os preços para outra base e comparar bases lado a lado"'),
+bt("orcprec-hub", "ciclo", "Revisões e preços", ' title="Guardar revisões (R00, R01…) e compará-las, atualizar os preços para outra base, comparar bases lado a lado e achar o mesmo serviço em outras bases"'),
+bt("orcprec-conf", "relatorio", "Conferir antes de enviar", ' title="Raio-x do orçamento: sem preço, sem quantidade, BDI fora da faixa do TCU, itens repetidos, parcelas que não fecham, unidade diferente da base e avisos da licitação"'),
 bt("relatorio", "relatorio", "Relatório completo", ' aria-label="Relatório completo" title="Relatório completo"'),
 bt("orc-ref", "relatorio", "Pacote da prefeitura", ' title="Orçamento de referência no padrão do órgão público: sintética, analítica, BDI, encargos, curva ABC, cronograma, memória, cotação e declarações (PDF + Excel)"'),
 bt("orc-precospub", "relatorio", "Comparar com preços públicos", ' title="Compara o preço de cada item com atas e contratos públicos (faixa praticada), com fonte e link; alerta se estiver fora da faixa"'),
@@ -90079,11 +90080,305 @@ global.OrcBases = OrcBases;
 if (typeof module !== "undefined" && module.exports) module.exports = OrcBases;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/orcequiv.js ==== */
+try {
+(function (global) {
+"use strict";
+function txt(v) { return v == null ? "" : String(v); }
+function arr(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
+function num(v) { v = Number(v); return isFinite(v) ? v : 0; }
+function r2(v) { return Math.round(num(v) * 100) / 100; }
+function normalizar(s) {
+if (global.Util && Util.normalizar) return Util.normalizar(s);
+return txt(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+}
+function unidadeChave(u) {
+if (global.Util && Util.unidadeChave) return Util.unidadeChave(u);
+return normalizar(u).replace(/²/g, "2").replace(/³/g, "3").replace(/[^a-z0-9]/g, "");
+}
+function familia(f) {
+f = txt(f).toUpperCase();
+if (global.OrcBases && OrcBases.familia) return OrcBases.familia(f);
+return f === "SINAPI_DES" ? "SINAPI" : f;
+}
+var VAZIAS = {};
+("a o as os e ou de da do das dos em na no nas nos com sem para por pelo pela ate sob sobre " +
+"inclusive incluso inclui exclusive tipo conforme projeto fornecimento execucao servico servicos " +
+"composicao representativa utilizado utilizada utilizando ref referencia unid un und").split(" ").forEach(function (w) { VAZIAS[w] = 1; });
+var GENERICOS = {};
+("aplicacao execucao instalacao assentamento fornecimento demolicao remocao retirada montagem desmontagem " +
+"fabricacao preparo lancamento colocacao limpeza recuperacao reparo substituicao transporte carga " +
+"acrescimo regularizacao marcacao locacao escavacao reaterro").split(" ").forEach(function (w) { GENERICOS[w] = 1; });
+var MATERIAIS = {};
+("pvc cpvc ppr pead concreto ferro aco cobre aluminio madeira ceramico ceramica poliester polietileno vidro inox " +
+"latao bronze galvanizado fibrocimento gesso granito marmore porcelanato borracha emborrachado").split(" ").forEach(function (w) { MATERIAIS[w] = 1; });
+function numCanon(s) {
+var v = parseFloat(String(s).replace(",", "."));
+return isFinite(v) ? String(Math.round(v * 10000) / 10000) : "";
+}
+function radical(w) {
+if (w.length > 5 && /oes$/.test(w)) return w.slice(0, -3) + "ao";
+if (w.length > 5 && /aes$/.test(w)) return w.slice(0, -3) + "ao";
+if (w.length > 4 && /s$/.test(w) && !/ss$/.test(w)) return w.slice(0, -1);
+return w;
+}
+function decompor(desc) {
+var s = normalizar(desc);
+s = s.replace(/\baf[_\s]*\d{1,2}\/\d{2,4}(_p)?\b/g, " ");
+s = s.replace(/(\d+)\s+(\d+)\/(\d+)/g, function (m, a, b, c) { return " " + (Number(a) + Number(b) / Number(c)) + " "; });
+s = s.replace(/(\d+)\/(\d+)/g, function (m, b, c) { return Number(c) ? " " + (Number(b) / Number(c)) + " " : " "; });
+var nums = {}, ns = [];
+(s.match(/\d+(?:[.,]\d+)?/g) || []).forEach(function (n) {
+var c = numCanon(n);
+if (c && !nums[c]) { nums[c] = 1; ns.push(c); }
+});
+var pal = {}, ps = [];
+s.replace(/\d+(?:[.,]\d+)?/g, " ").split(/[^a-z]+/).forEach(function (w) {
+if (w.length < 3 || VAZIAS[w]) return;
+w = radical(w);
+if (pal[w]) return;
+pal[w] = 1; ps.push(w);
+});
+var nuc = ps[0] || "", obj = (GENERICOS[nuc] && ps[1]) ? ps[1] : "";
+var mats = ps.filter(function (w) { return MATERIAIS[w]; });
+return { palavras: ps, numeros: ns, nucleo: nuc, objeto: obj, materiais: mats };
+}
+function nota(a, b) {
+if (!a.palavras.length || !b.palavras.length) return -1;
+var setA = {}, setB = {}, comum = 0, i;
+for (i = 0; i < a.palavras.length; i++) setA[a.palavras[i]] = 1;
+for (i = 0; i < b.palavras.length; i++) setB[b.palavras[i]] = 1;
+if (a.nucleo !== b.nucleo) return -1;
+if (a.objeto && !setB[a.objeto]) return -1;
+if (b.objeto && !setA[b.objeto]) return -1;
+if (a.materiais.length && b.materiais.length && !a.materiais.some(function (m) { return setB[m]; })) return -1;
+for (i = 0; i < a.palavras.length; i++) if (setB[a.palavras[i]]) comum++;
+var dice = (2 * comum) / (a.palavras.length + b.palavras.length);
+dice = 0.5 * dice + 0.5 * (comum / Math.min(a.palavras.length, b.palavras.length));
+var nb = {}, nComum = 0;
+for (i = 0; i < b.numeros.length; i++) nb[b.numeros[i]] = 1;
+for (i = 0; i < a.numeros.length; i++) { if (nb[a.numeros[i]]) nComum++; else return -1; }
+var maxN = Math.max(a.numeros.length, b.numeros.length);
+var pNum = maxN ? nComum / maxN : 1;
+return 0.75 * dice + 0.25 * pNum;
+}
+function tipoDe(it) {
+var t = normalizar(it && (it.tipoItem || it.tipo || it.categoria));
+if (t.indexOf("insumo") !== -1) return "insumo";
+if (t.indexOf("compos") !== -1) return "composicao";
+return "";
+}
+var OrcEquiv = { MIN_NOTA: 0.6, NOTA_ALTA: 0.8, RAZAO_MAX: 5, decompor: decompor, nota: nota, tipoDe: tipoDe };
+OrcEquiv.indexar = function (fontes) {
+return arr(fontes).filter(function (f) { return f && arr(f.itens).length; }).map(function (f) {
+var inv = {}, dec = new Array(f.itens.length), uks = new Array(f.itens.length);
+f.itens.forEach(function (it, i) {
+var d = decompor(it.descricao);
+dec[i] = d; uks[i] = unidadeChave(it.unidade);
+d.palavras.forEach(function (w) { (inv[w] = inv[w] || []).push(i); });
+});
+return { fonte: txt(f.fonte).toUpperCase(), label: txt(f.label || f.fonte), competencia: txt(f.competencia), uf: txt(f.uf),
+itens: f.itens, dec: dec, uks: uks, inv: inv };
+});
+};
+function precoDe(it, bi) {
+if (global.OrcBases && OrcBases.precoNaBase) { var p = OrcBases.precoNaBase(it, bi); return p ? num(p.unit) : 0; }
+return num(bi && bi.custoUnitario);
+}
+OrcEquiv.equivalentes = function (item, idx, opts) {
+opts = opts || {};
+var minN = opts.minNota != null ? opts.minNota : OrcEquiv.MIN_NOTA;
+var uk = unidadeChave(item && item.unidade);
+var famItem = familia(txt(item && (item.baseFonte || item.origem)));
+var a = decompor(item && item.descricao), ti = tipoDe(item);
+if (!uk || !a.palavras.length) return [];
+var out = [];
+arr(idx).forEach(function (B) {
+if (famItem && familia(B.fonte) === famItem) return;
+var cont = {}, teto = Math.max(50, B.itens.length * 0.15), lista = [];
+a.palavras.forEach(function (w) {
+var p = B.inv[w]; if (!p || p.length > teto) return;
+for (var k = 0; k < p.length; k++) { var i = p[k]; if (cont[i] === undefined) { cont[i] = 0; lista.push(i); } cont[i]++; }
+});
+lista.sort(function (x, y) { return cont[y] - cont[x]; });
+var melhor = null;
+for (var k = 0; k < lista.length && k < 400; k++) {
+var i = lista[k], bi = B.itens[i];
+if (B.uks[i] !== uk) continue;
+var tc = tipoDe(bi);
+if (ti && tc && ti !== tc) continue;
+var ref = txt(bi.fonteRef).toUpperCase();
+if (famItem && ref && familia(ref) === famItem) continue;
+var n = nota(a, B.dec[i]);
+if (n < minN) continue;
+var pr = precoDe(item, bi);
+if (!(pr > 0)) continue;
+var cu = num(item.custoUnitario);
+if (cu > 0 && (pr > cu * OrcEquiv.RAZAO_MAX || pr < cu / OrcEquiv.RAZAO_MAX)) continue;
+if (!melhor || n > melhor.nota || (n === melhor.nota && txt(bi.descricao).length < txt(melhor.descricao).length)) {
+melhor = { fonte: B.fonte, label: B.label, competencia: B.competencia, uf: B.uf, codigo: txt(bi.codigo), descricao: txt(bi.descricao),
+unidade: txt(bi.unidade), preco: r2(pr), nota: Math.round(n * 100) / 100 };
+}
+}
+if (melhor) { melhor.confianca = melhor.nota >= OrcEquiv.NOTA_ALTA ? "alta" : "media"; out.push(melhor); }
+});
+out.sort(function (x, y) { return x.preco - y.preco; });
+return out;
+};
+OrcEquiv.faixa = function (precos) {
+var v = arr(precos).map(num).filter(function (x) { return x > 0; }).sort(function (x, y) { return x - y; });
+if (!v.length) return null;
+var m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+return { n: v.length, min: r2(v[0]), mediana: r2(m), max: r2(v[v.length - 1]) };
+};
+OrcEquiv.mapa = function (linhas, idx, opts) {
+opts = opts || {};
+var out = [], com = 0, abaixo = 0, acima = 0, semUn = 0;
+var tol = opts.tolerancia != null ? opts.tolerancia : 0.15;
+arr(linhas).forEach(function (L) {
+var it = L.item || L;
+var eqs = unidadeChave(it.unidade) ? OrcEquiv.equivalentes(it, idx, opts) : [];
+if (!unidadeChave(it.unidade)) semUn++;
+var fx = OrcEquiv.faixa(eqs.map(function (e) { return e.preco; }));
+var atual = num(L.custoUnitario != null ? L.custoUnitario : it.custoUnitario);
+var posicao = "", pctMed = null;
+if (fx && atual > 0) {
+pctMed = (atual / fx.mediana - 1) * 100;
+if (atual > fx.max * (1 + tol)) { posicao = "acima"; acima++; }
+else if (atual < fx.min * (1 - tol)) { posicao = "abaixo"; abaixo++; }
+else posicao = "dentro";
+}
+if (eqs.length) com++;
+out.push({ etapaId: L.etapaId || "", itemId: L.itemId || it.id || "", numero: txt(L.numero), codigo: txt(it.codigo), descricao: txt(it.descricao),
+unidade: txt(it.unidade), quantidade: num(L.quantidade != null ? L.quantidade : it.quantidade), fonte: txt(it.baseFonte || it.origem).toUpperCase(),
+atual: r2(atual), equivalentes: eqs, faixa: fx, posicao: posicao, pctMediana: pctMed });
+});
+return { linhas: out, total: out.length, comReferencia: com, semReferencia: out.length - com, acima: acima, abaixo: abaixo, semUnidade: semUn,
+bases: arr(idx).map(function (B) { return { fonte: B.fonte, label: B.label, itens: B.itens.length }; }), tolerancia: tol };
+};
+global.OrcEquiv = OrcEquiv;
+if (typeof module !== "undefined" && module.exports) module.exports = OrcEquiv;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/orcconferencia.js ==== */
+try {
+(function (global) {
+"use strict";
+function txt(v) { return v == null ? "" : String(v); }
+function arr(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
+function num(v) { v = Number(v); return isFinite(v) ? v : 0; }
+function norm(s) {
+if (global.Util && Util.normalizar) return Util.normalizar(s);
+return txt(s).toLowerCase().replace(/\s+/g, " ").trim();
+}
+function unk(u) { return (global.Util && Util.unidadeChave) ? Util.unidadeChave(u) : norm(u).replace(/[^a-z0-9]/g, ""); }
+function fmtPct(v) { return (global.Util && Util.fmtNum) ? Util.fmtNum(v, 2) + "%" : num(v).toFixed(2) + "%"; }
+var TOM_ORDEM = { erro: 0, alerta: 1, info: 2 };
+function ocorr(L, detalhe) {
+return { numero: txt(L.numero), etapaId: txt(L.etapaId), itemId: txt(L.itemId), codigo: txt(L.codigo), descricao: txt(L.descricao), detalhe: detalhe || "" };
+}
+var OrcConferencia = {};
+OrcConferencia.conferir = function (orc, opts) {
+opts = opts || {};
+var O = global.Orcamento, grupos = [], verificadas = [], naoVer = [];
+if (!orc || !O || !O.calcular) return { grupos: [], contagem: { erro: 0, alerta: 0, info: 0 }, verificadas: [], naoVerificadas: [{ chave: "tudo", motivo: "Orçamento ou motor de cálculo indisponível." }], ok: false };
+var calc = O.calcular(orc), linhas = arr(calc.linhas);
+function add(g) { if (g.ocorrencias && !g.ocorrencias.length && !g.semItens) return; grupos.push(g); }
+function travado(it) { try { return !!(O._travadoOrgao && O._travadoOrgao(orc, it)); } catch (e) { return false; } }
+verificadas.push("sem-preco");
+var semPreco = O.itensSemPreco ? O.itensSemPreco(orc) : [];
+var porNum = {}; linhas.forEach(function (L) { porNum[L.numero] = L; });
+add({ chave: "sem-preco", tom: "erro", titulo: "Itens sem preço",
+texto: "Custo unitário zerado. A proposta não pode ser finalizada assim: cote e preencha, ou retire o item.",
+ocorrencias: semPreco.map(function (s) { return ocorr(porNum[s.numero] || s, ""); }) });
+verificadas.push("qtd-zero");
+add({ chave: "qtd-zero", tom: "erro", titulo: "Itens com quantidade zero",
+texto: "Item com quantidade zero não entra no valor, mas sai na planilha. Informe a quantidade ou retire o item.",
+ocorrencias: linhas.filter(function (L) { return !L.opcional && !(num(L.quantidade) > 0); }).map(function (L) { return ocorr(L, ""); }) });
+verificadas.push("bdi");
+var pct = num(orc.bdi && orc.bdi.percentual);
+if (!(pct > 0)) {
+add({ chave: "bdi-zero", tom: "alerta", titulo: "BDI zerado", semItens: true, ocorrencias: [],
+texto: "O orçamento está sem BDI: o preço de venda é igual ao custo, sem lucro, administração e impostos. Se for intencional, ignore; senão, defina o BDI em Parâmetros." });
+} else if (global.Bdi && Bdi.avisoFaixa && Bdi.FAIXAS_TCU) {
+var tipo = opts.tipoObra && Bdi.FAIXAS_TCU[opts.tipoObra] ? opts.tipoObra : "edificacoes";
+var aviso = Bdi.avisoFaixa(pct, tipo);
+if (aviso) add({ chave: "bdi-faixa", tom: "alerta", titulo: "BDI fora da faixa do TCU", semItens: true, ocorrencias: [], texto: aviso });
+} else {
+naoVer.push({ chave: "bdi-faixa", motivo: "Tabela de faixas do TCU indisponível." });
+}
+verificadas.push("duplicado");
+var vistos = {}, dup = [];
+linhas.forEach(function (L) {
+var it = L.item || {};
+if (!txt(L.codigo).trim() || travado(it)) return;
+var k = L.etapaId + "|" + (L.subEtapaId || "") + "|" + txt(L.codigo).trim() + "|" + norm(L.descricao) + "|" + unk(L.unidade);
+if (vistos[k]) { if (vistos[k].n === 1) dup.push(ocorr(vistos[k].L, "primeira ocorrência")); vistos[k].n++; dup.push(ocorr(L, "repete o item " + vistos[k].L.numero)); }
+else vistos[k] = { L: L, n: 1 };
+});
+add({ chave: "duplicado", tom: "alerta", titulo: "Itens repetidos na mesma etapa",
+texto: "Mesmo código, descrição e unidade duas vezes no mesmo grupo. Pode ser intencional (locais diferentes); se não for, some as quantidades num item só.",
+ocorrencias: dup });
+verificadas.push("parcelas");
+add({ chave: "parcelas", tom: "alerta", titulo: "Parcelas que não fecham com o custo unitário",
+texto: "A soma de mão de obra, material e equipamento do item é diferente do custo unitário. A curva ABC, o resumo por parcela e o analítico vão mostrar um valor e a planilha outro.",
+ocorrencias: linhas.filter(function (L) {
+var it = L.item || {}, mo = num(it.custoMO), mat = num(it.custoMAT), eq = num(it.custoEQ);
+if (!(mo + mat + eq > 0)) return false;
+var esp = it.modoCusto === "mo" ? mo : (it.modoCusto === "matEq" ? mat + eq : mo + mat + eq);
+return Math.abs(esp - num(it.custoUnitario)) > 0.011;
+}).map(function (L) {
+var it = L.item, mo = num(it.custoMO), mat = num(it.custoMAT), eq = num(it.custoEQ);
+var esp = it.modoCusto === "mo" ? mo : (it.modoCusto === "matEq" ? mat + eq : mo + mat + eq);
+return ocorr(L, "parcelas somam " + esp.toFixed(2).replace(".", ",") + "; custo unitário " + num(it.custoUnitario).toFixed(2).replace(".", ","));
+}) });
+if (typeof opts.resolver === "function") {
+verificadas.push("unidade-base");
+var semBase = 0;
+add({ chave: "unidade-base", tom: "alerta", titulo: "Unidade diferente da base de preço",
+texto: "O item está numa unidade e a composição da base em outra. O preço unitário da base vale para a unidade dela: confira a quantidade ou troque a unidade.",
+ocorrencias: linhas.filter(function (L) {
+var it = L.item || {}, f = txt(it.baseFonte || it.origem).toUpperCase(), c = txt(L.codigo).trim();
+if (!c || !f || f === "PROPRIO" || f === "PROPRIA") return false;
+var bi = null; try { bi = opts.resolver(f, c); } catch (e) { bi = null; }
+if (!bi) { semBase++; return false; }
+return unk(bi.unidade) && unk(L.unidade) && unk(bi.unidade) !== unk(L.unidade);
+}).map(function (L) {
+var it = L.item, bi = opts.resolver(txt(it.baseFonte || it.origem).toUpperCase(), txt(L.codigo).trim());
+return ocorr(L, "item em " + txt(L.unidade) + "; base em " + txt(bi.unidade));
+}) });
+if (semBase) naoVer.push({ chave: "unidade-base", motivo: semBase + " item(ns) com código de uma base que não está instalada agora: a unidade deles não foi conferida." });
+} else {
+naoVer.push({ chave: "unidade-base", motivo: "Bases de preço indisponíveis: a unidade dos itens contra a base não foi conferida." });
+}
+var L0 = global.Licitacao;
+if (L0 && L0.ativo && L0.ativo(orc)) {
+verificadas.push("licitacao");
+var av = null; try { av = L0.avisos(orc); } catch (e) { av = null; }
+if (!av) naoVer.push({ chave: "licitacao", motivo: "Os avisos da licitação não puderam ser calculados." });
+else arr(av.resumo).forEach(function (r) {
+var tom = r.tom === "erro" ? "erro" : (r.tom === "alerta" ? "alerta" : "info");
+var oc = r.chave === "itens" ? arr(av.itens).map(function (a) { return { numero: txt(a.numero), itemId: txt(a.itemId), codigo: txt(a.codigo), descricao: txt(a.descricao), detalhe: "acima da referência em " + fmtPct(a.excessoPct) }; }) : [];
+grupos.push({ chave: "licitacao-" + txt(r.chave), tom: tom, titulo: "Licitação", texto: txt(r.texto), ocorrencias: oc, semItens: !oc.length });
+});
+}
+grupos.sort(function (a, b) { return TOM_ORDEM[a.tom] - TOM_ORDEM[b.tom]; });
+var cont = { erro: 0, alerta: 0, info: 0 };
+grupos.forEach(function (g) { cont[g.tom]++; });
+return { grupos: grupos, contagem: cont, verificadas: verificadas, naoVerificadas: naoVer, itens: linhas.length,
+ok: cont.erro === 0 && cont.alerta === 0 };
+};
+global.OrcConferencia = OrcConferencia;
+if (typeof module !== "undefined" && module.exports) module.exports = OrcConferencia;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/orcprecosui.js ==== */
 try {
 (function (global) {
 "use strict";
-var ST = { aba: "rev", exc: "", previa: null, cmpRev: null, cmpBases: null, bases: [], ofertas: [], item: null, escolha: "" };
+var ST = { aba: "rev", exc: "", previa: null, cmpRev: null, cmpBases: null, bases: [], ofertas: [], item: null, escolha: "",
+eqv: null, eqvFiltro: "todos", eqvRodando: false, conf: null, confTipo: "" };
+var IDX = { assin: "", idx: null };
 var CACHE = { em: 0, idx: null, todas: [] };
 function esc(s) { return (global.Util && Util.esc) ? Util.esc(s) : String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function moeda(v) { return Util.fmtMoeda(v); }
@@ -90151,8 +90446,13 @@ return Modulo.secao({ titulo: "Preços de fornecedor", sub: r.n + " item(ns) com
 acao: function (app, acao, t) {
 var d = (t && t.dataset) || {};
 switch (acao) {
-case "orcprec-hub": ST.aba = "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; this.hub(app); break;
-case "orcprec-aba": ST.aba = d.aba || "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; this.hub(app); break;
+case "orcprec-hub": ST.aba = "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; ST.eqv = null; this.hub(app); break;
+case "orcprec-aba": ST.aba = d.aba || "rev"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; if (ST.aba === "conf") this.confRodar(app, true); else this.hub(app); break;
+case "orcprec-conf": ST.aba = "conf"; ST.previa = null; ST.cmpRev = null; ST.cmpBases = null; ST.exc = ""; this.confRodar(app, true); break;
+case "orcprec-conf-rodar": this.confRodar(app, false); break;
+case "orcprec-eqv": this.eqvRodar(app); break;
+case "orcprec-eqv-filtro": ST.eqvFiltro = d.filtro || "todos"; this.hub(app); break;
+case "orcprec-eqv-csv": this.eqvCsv(app); break;
 case "orcprec-rev-salvar": this.revSalvar(app); break;
 case "orcprec-rev-excluir": ST.exc = d.id || ""; this.hub(app); break;
 case "orcprec-rev-excluir-sim": this.revExcluir(app, d.id); break;
@@ -90183,12 +90483,14 @@ return Bases.obter(fonte, codigo);
 hub: function (app) {
 var orc = app.orcAtual; if (!orc) return;
 var self = this, aprov = this._aprovado(orc);
-var abas = [["rev", "Revisões"], ["atu", "Atualizar preços"], ["cmp", "Comparar bases"]];
+var abas = [["rev", "Revisões"], ["atu", "Atualizar preços"], ["cmp", "Comparar bases"], ["eqv", "Outras bases"], ["conf", "Conferência"]];
 var h = '<div class="tabs" role="tablist" style="margin-bottom:12px;flex-wrap:wrap;overflow:visible">' + abas.map(function (a) {
 return '<button type="button" class="tab' + (ST.aba === a[0] ? " ativo active" : "") + '" role="tab" aria-selected="' + (ST.aba === a[0]) + '" data-acao="orcprec-aba" data-aba="' + a[0] + '">' + a[1] + "</button>";
 }).join("") + "</div>";
 if (ST.aba === "rev") h += this._htmlRev(orc, aprov);
 else if (ST.aba === "atu") h += this._htmlAtu(orc, aprov);
+else if (ST.aba === "eqv") h += this._htmlEqv(orc);
+else if (ST.aba === "conf") h += this._htmlConf(orc);
 else h += this._htmlCmp(orc);
 h = '<style>.orcprec .mod-pil-alerta{color:#8f5200}[data-tema="dark"] .orcprec .mod-pil-alerta{color:var(--amarelo)}' +
 '@media (max-width:640px){.orcprec .orcprec-cartoes thead{display:none}.orcprec .orcprec-cartoes tr{display:block;padding:8px 0;border-bottom:1px solid var(--linha)}.orcprec .orcprec-cartoes td{display:block;padding:2px 0;text-align:left;border:0}.orcprec .orcprec-cartoes td[data-r]::before{content:attr(data-r) ": ";color:var(--texto-fraco)}.orcprec .orcprec-cartoes td.right{padding-top:6px}}</style><div class="orcprec">' + h + "</div>";
@@ -90368,6 +90670,134 @@ h += "<tr><td>" + esc(l.codigo) + " " + esc(l.descricao.slice(0, 48)) + "</td><t
 });
 if (ordem.length > 300) h += '<tr><td colspan="7" class="muted">… e mais ' + (ordem.length - 300) + " linhas.</td></tr>";
 return h + "</tbody></table></div></div>";
+},
+_fontesEqv: function () {
+var out = [];
+try {
+if (typeof Sinapi !== "undefined" && Sinapi.carregado && Bases.sinapiAtiva !== false && Sinapi._itens && Sinapi._itens.length)
+out.push({ fonte: "SINAPI", label: "SINAPI" + (Sinapi.uf ? "/" + Sinapi.uf : "") + (Sinapi.competencia ? " " + comp(Sinapi.competencia) : ""), competencia: Sinapi.competencia || "", uf: Sinapi.uf || "", itens: Sinapi._itens });
+} catch (e) {}
+try {
+(Bases.extras() || []).forEach(function (b) {
+if (!Bases.usavel(b) || !b.itens || !b.itens.length) return;
+var reg = b.desonerado === true ? ", desonerada" : (b.desonerado === false ? ", não desonerada" : "");
+out.push({ fonte: b.fonte, label: (b.label || b.fonte) + (b.uf ? "/" + b.uf : "") + (b.competencia ? " " + comp(b.competencia) : "") + reg, competencia: b.competencia || "", uf: b.uf || "", itens: b.itens });
+});
+} catch (e2) {}
+return out;
+},
+_indiceEqv: function () {
+var f = this._fontesEqv();
+var assin = f.map(function (x) { return x.fonte + ":" + x.competencia + ":" + x.uf + ":" + x.itens.length; }).join("|");
+if (IDX.assin !== assin || !IDX.idx) IDX = { assin: assin, idx: OrcEquiv.indexar(f) };
+return IDX.idx;
+},
+_htmlEqv: function (orc) {
+var nb = this._fontesEqv().length;
+var h = '<p style="margin-top:0">Para cada item, o serviço equivalente nas <b>outras bases instaladas</b>, achado pela descrição e pela <b>mesma unidade</b>, com os mesmos números (diâmetro, espessura, traço). Mostra a faixa de preço (menor, mediana e maior) e onde o seu custo fica nela. Serve de pesquisa de preços para justificar o orçamento (Lei 14.133/2021, art. 23).</p>' +
+'<p class="muted" style="font-size:var(--t-micro);margin:0 0 8px">Somente leitura: nada no orçamento muda. Descrição parecida não é serviço igual: confira a ficha na base antes de usar um preço. Confiança "média" pede mais atenção.</p>';
+if (nb < 2) return h + '<p class="muted">Instale ao menos mais uma base além da que o orçamento usa (por exemplo SINAPI e SEINFRA, ORSE ou SICRO) em Bases e Composições.</p>';
+if (ST.eqvRodando) return h + '<p><b>Pesquisando nas ' + nb + ' bases instaladas…</b></p>';
+if (ST.eqv && ST.eqv.orcId !== orc.id) ST.eqv = null;
+h += '<button class="btn" data-acao="orcprec-eqv">' + (ST.eqv ? "Pesquisar de novo" : "Pesquisar nas " + nb + " bases instaladas") + "</button>";
+if (ST.eqv) h += this._htmlEqvRes(ST.eqv);
+return h;
+},
+eqvRodar: function (app) {
+var orc = app.orcAtual, self = this; if (!orc) return;
+ST.eqvRodando = true; ST.eqv = null; this.hub(app);
+setTimeout(function () {
+try {
+var linhas = Orcamento.calcular(orc).linhas || [];
+ST.eqv = OrcEquiv.mapa(linhas, self._indiceEqv());
+ST.eqv.orcId = orc.id;
+} catch (e) { UI.toast("Não foi possível pesquisar nas outras bases: " + (e && e.message || e), "erro", 9000); ST.eqv = null; }
+ST.eqvRodando = false; ST.eqvFiltro = "todos";
+if (app.orcAtual === orc) self.hub(app);
+}, 30);
+},
+_htmlEqvRes: function (r) {
+var h = '<div style="margin-top:14px;border-top:1px solid var(--linha);padding-top:12px"><div class="flex" style="gap:18px;flex-wrap:wrap;margin-bottom:8px">' +
+'<div><div class="muted" style="font-size:var(--t-micro)">Com referência em outra base</div><b>' + r.comReferencia + " de " + r.total + "</b></div>" +
+'<div><div class="muted" style="font-size:var(--t-micro)">Acima da faixa (+' + Math.round(r.tolerancia * 100) + '%)</div><b>' + r.acima + "</b></div>" +
+'<div><div class="muted" style="font-size:var(--t-micro)">Abaixo da faixa (−' + Math.round(r.tolerancia * 100) + '%)</div><b>' + r.abaixo + "</b></div></div>";
+var filtros = [["todos", "Com referência"], ["acima", "Acima"], ["abaixo", "Abaixo"], ["sem", "Sem referência"]];
+h += '<div class="flex" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' + filtros.map(function (f) {
+return '<button class="btn sm' + (ST.eqvFiltro === f[0] ? " primary" : "") + '" data-acao="orcprec-eqv-filtro" data-filtro="' + f[0] + '">' + f[1] + "</button>";
+}).join("") + ' <button class="btn sm" data-acao="orcprec-eqv-csv" title="Planilha com cada item e as referências achadas, para anexar à justificativa de preços">Baixar planilha (CSV)</button></div>';
+var ls = r.linhas.filter(function (l) {
+if (ST.eqvFiltro === "sem") return !l.equivalentes.length;
+if (ST.eqvFiltro === "acima") return l.posicao === "acima";
+if (ST.eqvFiltro === "abaixo") return l.posicao === "abaixo";
+return l.equivalentes.length > 0;
+});
+if (ST.eqvFiltro === "acima" || ST.eqvFiltro === "abaixo") ls.sort(function (a, b) { return Math.abs(b.pctMediana || 0) - Math.abs(a.pctMediana || 0); });
+var tomPos = { acima: "alerta", abaixo: "alerta", dentro: "neutro" }, txtPos = { acima: "acima", abaixo: "abaixo", dentro: "dentro" };
+h += '<div style="max-height:360px;overflow:auto;border:1px solid var(--linha);border-radius:var(--raio-lg,8px)"><table class="tbl orcprec-cartoes"><thead><tr><th>Item</th><th>Un</th><th class="num">Seu custo</th><th class="num">Faixa nas outras bases</th><th>Posição</th><th>Referências</th></tr></thead><tbody>';
+ls.slice(0, 300).forEach(function (l) {
+var refs = l.equivalentes.map(function (e) {
+return '<div style="font-size:var(--t-micro)"><b>' + esc(e.label) + "</b> " + esc(e.codigo) + ": " + moeda(e.preco) + (e.confianca === "media" ? " " + pil("conferir", "alerta") : "") +
+'<div class="muted">' + esc(e.descricao.slice(0, 90)) + "</div></div>";
+}).join("") || '<span class="muted">Nenhum serviço equivalente com a mesma unidade.</span>';
+var fx = !l.faixa ? "—" : (l.faixa.n === 1 ? moeda(l.faixa.min) + '<div class="muted" style="font-size:var(--t-micro)">1 base</div>'
+: moeda(l.faixa.min) + " a " + moeda(l.faixa.max) + '<div class="muted" style="font-size:var(--t-micro)">mediana ' + moeda(l.faixa.mediana) + " · " + l.faixa.n + " bases</div>");
+h += '<tr><td data-r="Item">' + esc(l.numero) + " " + esc(l.codigo) + " " + esc(l.descricao.slice(0, 60)) + '</td><td data-r="Un">' + esc(l.unidade) + '</td><td class="num" data-r="Seu custo">' + moeda(l.atual) +
+'</td><td class="num" data-r="Faixa">' + fx + '</td><td data-r="Posição">' + (l.posicao ? pil(txtPos[l.posicao] + (l.pctMediana != null ? " " + pct(l.pctMediana) : ""), tomPos[l.posicao]) : "—") + '</td><td data-r="Referências">' + refs + "</td></tr>";
+});
+if (ls.length > 300) h += '<tr><td colspan="6" class="muted">… e mais ' + (ls.length - 300) + " itens (todos estão na planilha CSV).</td></tr>";
+if (!ls.length) h += '<tr><td colspan="6" class="muted">Nenhum item neste filtro.</td></tr>';
+h += "</tbody></table></div>";
+h += '<p class="muted" style="font-size:var(--t-micro);margin:6px 0 0">Bases pesquisadas: ' + r.bases.map(function (b) { return esc(b.label); }).join(", ") + ". A base do próprio item não entra (o código dela já é a referência). A % compara o seu custo com a mediana.</p>";
+return h + "</div>";
+},
+eqvCsv: function (app) {
+var r = ST.eqv, orc = app.orcAtual; if (!r || !orc) return;
+function c(v) { var s = String(v == null ? "" : v).replace(/"/g, '""'); return /[;"\n]/.test(s) ? '"' + s + '"' : s; }
+function nv(v) { return v == null || v === "" ? "" : Util.fmtNum(v, 2); }
+var cab = ["Item", "Código", "Base do item", "Descrição", "Unidade", "Quantidade", "Custo unitário", "Faixa menor", "Faixa mediana", "Faixa maior", "Posição", "% sobre a mediana",
+"Base de referência", "Código de referência", "Descrição de referência", "Unidade de referência", "Preço de referência", "Confiança"];
+var out = [cab.join(";")];
+r.linhas.forEach(function (l) {
+var ini = [l.numero, l.codigo, l.fonte, l.descricao, l.unidade, nv(l.quantidade), nv(l.atual), l.faixa ? nv(l.faixa.min) : "", l.faixa ? nv(l.faixa.mediana) : "", l.faixa ? nv(l.faixa.max) : "",
+l.posicao, l.pctMediana != null ? Util.fmtNum(l.pctMediana, 1) : ""];
+if (!l.equivalentes.length) out.push(ini.concat(["", "", "sem serviço equivalente com a mesma unidade", "", "", ""]).map(c).join(";"));
+l.equivalentes.forEach(function (e) { out.push(ini.concat([e.label, e.codigo, e.descricao, e.unidade, nv(e.preco), e.confianca === "alta" ? "alta" : "média (conferir)"]).map(c).join(";")); });
+});
+Util.baixar((orc.numero || "orcamento") + "-pesquisa-de-precos.csv", "\ufeff" + out.join("\r\n"), "text/csv;charset=utf-8");
+},
+confRodar: function (app, abrir) {
+var orc = app.orcAtual; if (!orc) return;
+var s = el("orcprec-conf-tipo"); if (s && !abrir) ST.confTipo = s.value;
+try { ST.conf = OrcConferencia.conferir(orc, { resolver: this._resolver, tipoObra: ST.confTipo || "edificacoes" }); ST.conf.orcId = orc.id; }
+catch (e) { ST.conf = null; UI.toast("A conferência não pôde rodar: " + (e && e.message || e), "erro", 9000); }
+this.hub(app);
+},
+_htmlConf: function (orc) {
+var tipos = (typeof Bdi !== "undefined" && Bdi.FAIXAS_TCU) || {}, sel = ST.confTipo || "edificacoes";
+var h = '<p style="margin-top:0">Tudo o que convém olhar antes de gerar a proposta, num lugar só: itens sem preço ou sem quantidade, BDI fora da faixa do TCU, itens repetidos, parcelas que não fecham, unidade diferente da base e os avisos da licitação. Somente leitura.</p>' +
+'<div class="flex" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="field" style="margin:0;min-width:260px"><label for="orcprec-conf-tipo">Tipo de obra (faixa do BDI, Acórdão TCU 2.622/2013)</label><select id="orcprec-conf-tipo">' +
+Object.keys(tipos).map(function (k) { return '<option value="' + esc(k) + '"' + (k === sel ? " selected" : "") + ">" + esc(tipos[k].label) + "</option>"; }).join("") + "</select></div>" +
+'<button class="btn" data-acao="orcprec-conf-rodar">Conferir de novo</button></div>';
+var r = ST.conf; if (!r || r.orcId !== orc.id) return h;
+var c = r.contagem;
+h += '<div style="margin-top:14px;border-top:1px solid var(--linha);padding-top:12px">';
+if (r.ok && !r.naoVerificadas.length) h += '<p>' + pil("tudo certo", "ok") + " Nenhum erro ou alerta nas " + r.verificadas.length + " conferências, em " + r.itens + " itens.</p>";
+else h += '<p style="margin:0 0 8px"><b>' + c.erro + "</b> erro(s), <b>" + c.alerta + "</b> alerta(s)" + (c.info ? ", " + c.info + " informação(ões)" : "") + ", em " + r.itens + " itens.</p>";
+var rot = { erro: "erro", alerta: "conferir", info: "informação" };
+r.grupos.forEach(function (g) {
+h += '<div style="border:1px solid var(--linha);border-radius:var(--raio-lg,8px);padding:10px 12px;margin-bottom:8px">' +
+'<div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">' + pil(rot[g.tom], g.tom === "erro" ? "erro" : (g.tom === "alerta" ? "alerta" : "neutro")) + " <b>" + esc(g.titulo) + "</b>" +
+(g.ocorrencias.length ? ' <span class="muted">(' + g.ocorrencias.length + ")</span>" : "") + "</div>" +
+'<div style="margin-top:4px">' + esc(g.texto) + "</div>";
+if (g.ocorrencias.length) {
+h += '<ul style="margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto">' + g.ocorrencias.slice(0, 80).map(function (o) {
+return "<li><b>" + esc(o.numero) + "</b> " + esc(o.codigo) + " " + esc(o.descricao.slice(0, 70)) + (o.detalhe ? ' <span class="muted">(' + esc(o.detalhe) + ")</span>" : "") + "</li>";
+}).join("") + (g.ocorrencias.length > 80 ? '<li class="muted">… e mais ' + (g.ocorrencias.length - 80) + "</li>" : "") + "</ul>";
+}
+h += "</div>";
+});
+if (r.naoVerificadas.length) h += '<div class="muted" style="font-size:var(--t-micro)"><b>Não conferido:</b> ' + r.naoVerificadas.map(function (x) { return esc(x.motivo); }).join(" ") + "</div>";
+return h + "</div>";
 },
 _achar: function (orc, ref) {
 var p = String(ref || "").split("|"), e = (orc.etapas || []).filter(function (x) { return x.id === p[0]; })[0];
@@ -97554,91 +97984,6 @@ cobertura: { fonte: "dxf", elementos: elementos.length, ambientes: espacos.lengt
 var ProjLer = { ler: ler, conferirEscala: conferirEscala, _agrupar: agrupar, _vaos: vaos, PE_DIREITO_PADRAO: PE_DIREITO_PADRAO };
 global.ProjLer = ProjLer;
 if (typeof module !== "undefined" && module.exports) module.exports = ProjLer;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
-/* ==== js/projpdf.js ==== */
-try {
-(function (global) {
-"use strict";
-function mod(g, c) { if (global[g]) return global[g]; if (typeof require === "function") { try { return require(c); } catch (e) { return null; } } return null; }
-var P3 = mod("Planta3D", "./planta3d.js"), PL = mod("ProjLer", "./projler.js");
-var PT_M = 0.0254 / 72;
-var ESCALAS = [50, 75, 100, 125];
-var COMUNS = [[0.09, 0.5], [0.10, 0.6], [0.115, 0.6], [0.12, 0.7], [0.14, 0.9], [0.15, 1.0], [0.19, 0.6], [0.20, 0.6], [0.25, 0.35]];
-function len(s) { var dx = s.x2 - s.x1, dy = s.y2 - s.y1; return Math.sqrt(dx * dx + dy * dy); }
-function r2(x) { return Math.round(x * 100) / 100; }
-function comum(e) { for (var i = 0; i < COMUNS.length; i++) if (Math.abs(e - COMUNS[i][0]) <= 0.006) return COMUNS[i][1]; return 0; }
-function escalaDoTexto(textos) {
-var achou = {};
-(textos || []).forEach(function (t) { var m = /(?:esc(?:ala)?\.?\s*:?\s*)?1\s*[\/:]\s*(\d{2,4})\b/i.exec(t.s || t.txt || ""); if (m && /esc|^\s*1\s*[\/:]/i.test(t.s || t.txt || "")) { var d = +m[1]; if (d >= 10 && d <= 1000) achou[d] = (achou[d] || 0) + 1; } });
-var ks = Object.keys(achou).sort(function (a, b) { return achou[b] - achou[a]; });
-return ks.length ? +ks[0] : 0;
-}
-function escolher(segs, opts) {
-opts = opts || {};
-P3 = P3 || mod("Planta3D", "./planta3d.js");
-var porLarg = {};
-(segs || []).forEach(function (s) { if (s.curva) return; var k = Math.round((s.largura || 0) * 100) / 100; (porLarg[k] = porLarg[k] || { L: 0, segs: [] }); porLarg[k].L += len(s); porLarg[k].segs.push(s); });
-var cand = Object.keys(porLarg).filter(function (k) { return +k > 0; }).sort(function (a, b) { return porLarg[b].L - porLarg[a].L; }).slice(0, opts.nCanetas || 8);
-var escalas = opts.escala ? [opts.escala] : ESCALAS, res = [], melhor = null;
-cand.forEach(function (k) {
-var ss = porLarg[k].segs.filter(function (s) { return len(s) > 2; });
-if (ss.length < 10) return;
-if (ss.length > 6000) { var passo = Math.ceil(ss.length / 6000); ss = ss.filter(function (s, ix) { return ix % passo === 0; }); }
-escalas.forEach(function (D) {
-var f = PT_M * D, sm = ss.map(function (s) { return { x1: s.x1 * f, y1: s.y1 * f, x2: s.x2 * f, y2: s.y2 * f, layer: "c" }; });
-var r = P3.detectarParedes(sm, { espMin: 0.06, espMax: 0.40 });
-var Lc = 0, Lt = 0;
-var Lp = 0;
-r.paredes.forEach(function (p) { if (p.ligada === false) return; Lt += p.comprimento; var w = comum(p.espessura); if (w) { Lc += p.comprimento; Lp += p.comprimento * w; } });
-var item = { caneta: +k, D: D, fator: f, metrosComuns: r2(Lc), metros: r2(Lt), score: Lp / D };
-res.push(item);
-if (!melhor || item.score > melhor.score) melhor = item;
-});
-});
-return { melhor: melhor, candidatos: res.sort(function (a, b) { return b.score - a.score; }) };
-}
-function lerPagina(pg, opts) {
-opts = opts || {};
-P3 = P3 || mod("Planta3D", "./planta3d.js"); PL = PL || mod("ProjLer", "./projler.js");
-if (!P3 || !PL) return { ok: false, erro: "motores de planta não carregaram" };
-var segs = pg.segmentos || pg.segs || [], textos = pg.textos || [];
-if (!segs.length) return { ok: false, erro: "a página não tem traço vetorial (é imagem/escaneada): use o caminho de imagem" };
-var avisos = [];
-var escTxt = escalaDoTexto(textos);
-var esc = escolher(segs, { escala: opts.escala || 0 });
-var m = esc.melhor;
-if (!m || m.metrosComuns < 3) return { ok: false, erro: "nenhuma caneta da página forma paredes plausíveis em 1/50–1/125", escolha: esc };
-var origem = "plausibilidade";
-if (escTxt && !opts.escala) {
-var comTxt = escolher(segs, { escala: escTxt }).melhor;
-if (comTxt && comTxt.metrosComuns >= 0.6 * m.metrosComuns) { if (escTxt !== m.D) avisos.push("escala do carimbo 1/" + escTxt + " usada (a plausibilidade sozinha preferia 1/" + m.D + ")"); m = comTxt; origem = "carimbo"; }
-else avisos.push("escala do carimbo 1/" + escTxt + " não confere com as paredes; usada 1/" + m.D + " pela espessura das paredes");
-}
-if (!textos.length) avisos.push("a página não tem texto (fonte virada em traço): sem cotas, títulos nem nomes de ambiente legíveis — escala pela espessura das paredes, ambientes sem nome");
-var f = m.fator, larg = m.caneta, camadaParede = "pdf-parede";
-var segM = segs.map(function (s) {
-var parede = !s.curva && Math.abs((s.largura || 0) - larg) < 0.006;
-var o = { x1: s.x1 * f, y1: -s.y1 * f, x2: s.x2 * f, y2: -s.y2 * f, layer: parede ? camadaParede : "pdf-" + (Math.round((s.largura || 0) * 100) / 100), curva: !!s.curva };
-return o;
-});
-var layers = {}; segM.forEach(function (s) { layers[s.layer] = (layers[s.layer] || 0) + 1; });
-var tx = textos.map(function (t) { return { txt: t.s || t.txt || "", x: (t.x || 0) * f, y: -(t.y || 0) * f, layer: "pdf-texto" }; });
-var dx = { segmentos: segM, textos: tx, layers: layers, inserts: [], hachuras: [], cotas: [], unidade: { origem: "pdf-" + origem, fator: f } };
-var cam = {}; Object.keys(layers).forEach(function (L) { cam[L] = { classe: L === camadaParede ? "parede" : "anotacao", sub: "", fonte: L === camadaParede ? "caneta" : "", regra: L === camadaParede ? "traço de " + larg + " pt: a caneta que forma paredes plausíveis" : "" }; });
-cam["pdf-texto"] = { classe: "ambiente-rotulo", sub: "", fonte: "pdf", regra: "texto do PDF" };
-var cls = { camadas: cam, blocos: {}, naoReconhecidos: { camadas: [], blocos: [] }, resumo: { camadas: Object.keys(cam).length } };
-var md = PL.ler(dx, cls, { alturas: opts.alturas, peDireitoPadrao: opts.peDireitoPadrao, celVista: opts.celVista || 3 });
-if (!md.ok) return md;
-md.fonte = "pdf";
-md.pdf = { caneta: larg, escala: "1/" + m.D, origemEscala: origem, fator: f, candidatos: esc.candidatos.slice(0, 8) };
-md.avisos = avisos.concat(md.avisos || []);
-md.elementos.forEach(function (e) { e.porque = "PDF, escala 1/" + m.D + " (" + origem + "), caneta " + larg + " pt · " + e.porque; });
-return md;
-}
-var ProjPdf = { escolher: escolher, lerPagina: lerPagina, escalaDoTexto: escalaDoTexto, PT_M: PT_M };
-global.ProjPdf = ProjPdf;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjPdf;
 })(typeof window !== "undefined" ? window : globalThis);
 } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-1.js.map
