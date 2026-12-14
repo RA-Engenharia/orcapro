@@ -1008,6 +1008,31 @@
       return r4(-(this.COBRIMENTO + num(c.dn, 100) / 2000));
     },
 
+    /* ⚠ O NÍVEL DO TRAÇO (14/12/2026, print de cliente: na vista da Cobertura, o "+" do ponto da bacia do térreo criou um tubo de esgoto
+       da bacia até o telhado). O 1º clique decide o nível de referência do traço INTEIRO (altura de trabalho, cota digitada, Ligar A → B,
+       renivelar): começou numa louça/peça → o pavimento DELA (HidPavimentos.nivelDaPeca), não o da vista; senão, o da vista, como sempre.
+       Fica em this._baseTraco até o próximo 1º clique (todo traço novo passa por aqui com ed.p1 vazio e reescreve).
+       → { base, aviso } — aviso = o texto para a pessoa saber que a vista e o traço estão em níveis diferentes ("" quando não estão). */
+    _nivelTraco: function (est, alvo, baseVista) {
+      var V = global.HidPavimentos, E = global.BimEdit, niveis = [];
+      try { niveis = E && E.niveisAtuais ? E.niveisAtuais() || [] : []; } catch (eN) { niveis = []; }
+      var vista = null, tol = V && V.K ? V.K.tolDy : 0.01;
+      (niveis || []).forEach(function (n) { if (n && isFinite(+n.elevacao) && Math.abs(+n.elevacao - baseVista) <= tol) vista = vista || n; });
+      var nomeV = vista ? String(vista.nome || "Nível") : "da vista";
+      this._baseTraco = null;
+      var np = null; try { np = V && V.nivelDaPeca ? V.nivelDaPeca(est, alvo, niveis) : null; } catch (eP) { np = null; }
+      if (np && Math.abs(np.cota - baseVista) > tol) {
+        this._baseTraco = { cota: np.cota, nome: np.nome };
+        return { base: np.cota, aviso: " ⚠ A vista ativa é «" + nomeV + "» (" + fmt(baseVista, 2) + " m), mas a peça está em «" + np.nome + "» (" + fmt(np.cota, 2) + " m): o traço usa o nível da peça." };
+      }
+      /* ponto SOLTO numa vista que não é pavimento (cobertura, telhado, terreno): o tubo nasce na cota dela — avisa, não muda (pode ser de propósito: pluvial no telhado) */
+      if (!alvo && vista && V && V.K && V.K.foraDosNiveis && V.K.foraDosNiveis.test(String(vista.nome || "")))
+        return { base: baseVista, aviso: " ⚠ A vista ativa é «" + nomeV + "» (" + fmt(baseVista, 2) + " m): o ponto solto nasce nessa cota. Para a instalação de um pavimento, abra a planta dele ou comece no ponto da peça." };
+      return { base: baseVista, aviso: "" };
+    },
+    /* a base do traço em curso (o nível escolhido no 1º clique; sem escolha, o da vista) */
+    _baseEmCurso: function (ed) { return this._baseTraco && ed && ed.p1 ? this._baseTraco.cota : (ed && ed.base) || 0; },
+
     /* próximo id livre do prefixo (t = trecho, k = peça) — olhando as ops */
     _proxId: function (pref, ops) {
       var mx = 0, re = new RegExp("^" + pref + "(\\d+)$");
@@ -1136,6 +1161,10 @@
         var aL = this.alvoSobreLouca(est, ctx.famAval, p, c.sistema);
         if (aL) { alvo = aL; sobreLouca = true; p = { x: aL.x, y: aL.y, z: aL.z }; }
       }
+      /* ⚠ O NÍVEL DO TRAÇO (14/12/2026): 1º clique escolhe (o da peça de onde sai, não o da vista); os seguintes usam o mesmo — ver _nivelTraco */
+      var avisoNivel = "";
+      if (!ed.p1) { var nT = this._nivelTraco(est, alvo, base); base = nT.base; avisoNivel = nT.aviso; }
+      else if (this._baseTraco) base = this._baseTraco.cota;
       /* ⚠ CANTO DO RAMAL (27/11/2026, js/hidmao.js cantoParaMeio): o esgoto que TERMINA no nó de dois tubos (o canto) entra no corpo do tubo a jusante,
          20 cm depois do canto, com a junção a 45° — antes virava tê sem dois tubos alinhados (à mão) ou cruzeta (Ligar A → B) */
       var cantoMsg = "";
@@ -1262,7 +1291,7 @@
         }
         ctx.inicio(q0);
         ctx.hint((alvo ? "Ligado em " + this._rotAlvo(alvo) + (saida0 ? " (desceu embutido até a cota de trabalho)" : "") + "." + dnMsg + " " : "") + "Altura de trabalho " + fmt(q0.y - base, 2) + " m do nível" +
-          (S.gravidade ? (this._sobe ? ", subindo " : ", descendo ") + fmt(c.inclinacao, 2) + "%" : "") + ". Clique o próximo ponto: o traço anda a 90° e 45° (Alt, ou Ângulo livre em Propriedades, para outra direção).");
+          (S.gravidade ? (this._sobe ? ", subindo " : ", descendo ") + fmt(c.inclinacao, 2) + "%" : "") + ". Clique o próximo ponto: o traço anda a 90° e 45° (Alt, ou Ângulo livre em Propriedades, para outra direção)." + avisoNivel);
         this.pintarProps();
         return;
       }
@@ -1514,7 +1543,7 @@
     mudarAltura: function (cota) {
       if (!this._previaHidro()) return false;   /* P8: só com a prévia hidro */
       var ctx = this._ctx(), c = this.cfg, I = BI(); if (!ctx || !c || !I || !ctx.edit || !ctx.edit.p1 || c.ferramenta === "peca" || c.ferramenta === "linha-ref") return false;
-      var ed = ctx.edit, base = ed.base || 0, p1 = { x: ed.p1.x, y: ed.p1.y, z: ed.p1.z }, y = r6(base + num(cota, 0));
+      var ed = ctx.edit, base = this._baseEmCurso(ed), p1 = { x: ed.p1.x, y: ed.p1.y, z: ed.p1.z }, y = r6(base + num(cota, 0));   /* 14/12/2026: a cota digitada é do nível do traço (o da peça de onde saiu), não o da vista */
       if (Math.abs(y - p1.y) <= 1e-3) return false;
       var S = I.SISTEMAS[c.sistema], p2 = { x: p1.x, y: y, z: p1.z };
       var o = this._sobe && S.gravidade ? this._opTrecho(p2, p1, ed.ops) : this._opTrecho(p1, p2, ed.ops);
@@ -1891,7 +1920,7 @@
      * rebaixo) exatamente como no traço à mão. */
     _ensaiarTraco: function (ctx, ops0, base, alvoA, verts, alvoB) {
       var BE = global.BimEdit, I = BI(), self = this, c = this.cfg; if (!BE || !I || !c) return { ok: false, erro: "sem motor" };
-      var guarda = {}, campos = ["_inicio", "_traco", "_sobe", "_dnOrigem", "_contDe", "_meioAgua", "_incHerdada", "_cantoMsg", "_ultimoSnap", "_ultimaSaida", "_interligar", "_ligacao", "_ensaio"];
+      var guarda = {}, campos = ["_inicio", "_traco", "_baseTraco", "_sobe", "_dnOrigem", "_contDe", "_meioAgua", "_incHerdada", "_cantoMsg", "_ultimoSnap", "_ultimaSaida", "_interligar", "_ligacao", "_ensaio"];
       campos.forEach(function (k) { guarda[k] = self[k]; });
       var cfgJson = JSON.stringify(c), temPP = Object.prototype.hasOwnProperty.call(this, "pintarProps"), ppAnt = this.pintarProps;
       var hints = [], ed = { p1: null, base: base, ops: ops0.slice(), estado: null }, res = { ok: false, erro: "não rodou" };
@@ -1936,7 +1965,7 @@
       function perto(a, q) { return Math.hypot(a.x - q.x, a.z - q.z) <= 0.01; }   // hid:ok 1 cm: o ponto do traço tem que cair no vértice da linha
       try {
         this.pintarProps = function () {}; this._ensaio = true;
-        this._interligar = null; this._ligacao = null; this._inicio = null; this._traco = null; this._sobe = false; this._contDe = null; this._meioAgua = null;
+        this._interligar = null; this._ligacao = null; this._inicio = null; this._traco = null; this._baseTraco = null; this._sobe = false; this._contDe = null; this._meioAgua = null;
         refazer();
         var EV = function (al) { return { _forcar: true, _alvo: al, _ensaio: true }; };
         this.clique(ctx2, { x: alvoA.x, y: alvoA.y, z: alvoA.z }, EV(cp(alvoA)));
@@ -2336,7 +2365,7 @@
             ro("i:imin", "Mínima da norma", fmt(im, 2) + "%", c.sistema === "esgoto" ? "ABNT NBR 8160: 2% até DN 75; 1% a partir de DN 100." : "ABNT NBR 10844: condutor horizontal com no mínimo 0,5%."));
         }
         var b = B(), ctx = this._ctx(), ed = ctx && ctx.edit;
-        if (ed && ed.p1) cota.push(ro("i:atual", "Cota do ponto atual", fmt(ed.p1.y - (ed.base || 0), 3) + " m"));
+        if (ed && ed.p1) cota.push(ro("i:atual", "Cota do ponto atual", fmt(ed.p1.y - this._baseEmCurso(ed), 3) + " m"));   /* 14/12/2026: do nível do traço, o mesmo da cota digitada */
         if (this._ultimaSaida != null && S.gravidade) cota.push(ro("i:saida", "Última cota de saída", fmt(this._ultimaSaida, 3) + " m"));
         secoes.push({ nome: "Cota e inclinação", params: cota });
         secoes.push({ nome: "Trecho vertical (prumada, descida)", params: [

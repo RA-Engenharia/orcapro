@@ -47572,7 +47572,29 @@ var T = HT(); if (!T || !T._int) return { gravaveis: 0, registros: 0 };
 var sel = T._int.colher(estado, ids);
 return { gravaveis: sel.trechos.length + sel.pecas.length + sel.familias.length, registros: sel.acessorios.length };
 }
-var HidPavimentos = { VERSAO: 2, K: K, niveisDe: niveisDe, origemDe: origemDe, origemInfo: origemInfo, opsCopiar: opsCopiar, opsAtribuir: opsAtribuir, carimbar: carimbar, lote: lote, referenciaY: referenciaY, faixaDoNivel: faixaDoNivel, marcaVale: marcaVale, contarAtribuivel: contarAtribuivel };
+function nivelDaPeca(estado, alvo, niveis) {
+var L = niveisDe(niveis); if (!L.length || !alvo || !estado) return null;
+var e = null, y = null;
+if (alvo.tipo === "aparelho" && alvo.famInst != null) {
+e = arr(estado.familias).filter(function (f) { return f && String(f.id) === String(alvo.famInst); })[0] || null;
+y = e ? num(e.y, null) : null;
+} else if (alvo.tipo === "peca" && alvo.id != null) {
+e = arr((estado.instalacoes || {}).pecas).filter(function (k) { return k && String(k.id) === String(alvo.id); })[0] || null;
+y = e ? num(e.y, null) : null;
+}
+if (!e || y == null || !isFinite(y)) return null;
+L = L.filter(function (q) { return !/forro/i.test(q.nome); }); if (!L.length) return null;
+var louca = alvo.tipo === "aparelho";
+if (e.nivelId != null && e.nivelId !== "") {
+var fx = faixaDoNivel(e.nivelId, niveis);
+if (fx && fx.nivel && !/forro/i.test(fx.nivel.nome) && y >= fx.lo - K.tolPonta && y < fx.hi + K.folgaOrigem - K.tolPonta) return { id: fx.nivel.id, nome: fx.nivel.nome, cota: fx.nivel.cota, porMarca: true };
+}
+var n = null;
+if (louca) { L.forEach(function (q) { if (q.cota <= y + K.tolDy) n = q; }); n = n || L[0]; }
+else n = nivelPorCota(y, L);
+return n ? { id: n.id, nome: n.nome, cota: n.cota, porMarca: false } : null;
+}
+var HidPavimentos = { VERSAO: 2, K: K, niveisDe: niveisDe, nivelDaPeca: nivelDaPeca, origemDe: origemDe, origemInfo: origemInfo, opsCopiar: opsCopiar, opsAtribuir: opsAtribuir, carimbar: carimbar, lote: lote, referenciaY: referenciaY, faixaDoNivel: faixaDoNivel, marcaVale: marcaVale, contarAtribuivel: contarAtribuivel };
 global.HidPavimentos = HidPavimentos;
 if (typeof module !== "undefined" && module.exports) module.exports = HidPavimentos;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -51105,7 +51127,7 @@ else if (tipo === "inverter-ramal") { var no = noDe(id); r = no ? H.inverterRama
 if (!r) return { ok: false };
 if (!r.ok) { status(r.motivo); return r; }
 aplicar(r.op);
-status(tipo === "inverter-ramal" ? "Ramal invertido. Ctrl+Z desfaz." : (tipo === "inverter" ? "Peça invertida (180°)" : "Peça girada") + (r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "") + ". Ctrl+Z desfaz.");
+status(tipo === "inverter-ramal" ? "Ramal invertido. Ctrl+Z desfaz." : (tipo === "inverter" ? "Peça invertida (180°)" : "Peça girada") + (r.tipo === "familia" && global.BimInstColocar && global.BimInstColocar.textoGiro ? global.BimInstColocar.textoGiro(r) : (r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "")) + ". Ctrl+Z desfaz.");
 reselecionar(uid, r.P);
 return r;
 },

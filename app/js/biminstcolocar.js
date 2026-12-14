@@ -42,6 +42,7 @@
   function arr(a) { return Array.isArray(a) ? a : []; }
   function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
   function r4(v) { return Math.round(v * 10000) / 10000; }
+  function d3(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2) + Math.pow(a.z - b.z, 2)); }
   function fmt(v, c) { var p = Math.pow(10, c == null ? 2 : c); return (Math.round(v * p) / p).toFixed(c == null ? 2 : c).replace(".", ","); }
   function un3(v) { var L = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
   function dot3(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -62,7 +63,9 @@
     encostada: 0.03,     // hid:ok a louça já colocada está "encostada" quando a face de trás está a menos disto da face da parede
     cotaMax: 4.0,        // hid:ok a cota temporária procura parede até esta distância
     ramal: 0.30,         // hid:ok comprimento do ramal que nasce do tê/junção inserido (estica-se depois com a ferramenta Tubo)
-    margemPonta: 0.05    // hid:ok a conexão não entra a menos disto das pontas do tubo
+    margemPonta: 0.05,   // hid:ok a conexão não entra a menos disto das pontas do tubo
+    pontaSolta: 0.10,    // hid:ok ao girar a louça, a ponta SOLTA de tubo a até isto do ponto livre dela vai junto e liga (14/12/2026)
+    quaseLigado: 0.30    // hid:ok ponta do mesmo sistema a até isto do ponto livre = o ponto está "quase ligado": o giro avisa que segue sem tubo
   };
 
   /* ================================================================ PURO */
@@ -503,17 +506,63 @@
       ops.push({ op: "instancia", id: fi.id, rotY: fi2.rotY });
       /* os tubos que chegavam nos pontos de ligação vão junto (a ponta segue o ponto) */
       var nTubos = 0;
+      var nSoltas = 0, semTubo = [];
       if (av && arr(av.conectores).length && I) {
-        var k0 = I.conectoresDe(av, fi), k1 = I.conectoresDe(av, fi2), tol = I.TOL_CONECTOR || 0.03;
-        arr(ins.trechos).forEach(function (t) {
-          var mud = null;
+        var k0 = I.conectoresDe(av, fi), k1 = I.conectoresDe(av, fi2), tol = I.TOL_CONECTOR || 0.03, tolN = I.TOL || 0.01;
+        var trs = arr(ins.trechos), ligado = k0.map(function () { return false; });
+        var perto3 = function (P, k, t0) { return Math.abs(P.x - k.x) <= t0 && Math.abs(P.y - k.y) <= t0 && Math.abs(P.z - k.z) <= t0; };
+        trs.forEach(function (t) { ["p1", "p2"].forEach(function (pp) { k0.forEach(function (k, i) { if (perto3(t[pp], k, tol)) ligado[i] = true; }); }); });
+        /* ⚠ PONTA SOLTA PERTO DO PONTO (14/12/2026, print de cliente: "desconexão dos pontos" depois de ajustar a louça). A rede só liga a ponta a até
+           TOL_CONECTOR (3 cm) do ponto; a ponta que ficou a 4–10 cm já aparecia desligada e, ao girar, ficava para trás. Agora ela vai junto e LIGA no ponto,
+           mas só se é SOLTA (nenhum outro tubo nem peça nela: puxar uma emenda rasgaria a rede), do MESMO sistema, e o ponto ainda não tem tubo; um tubo por
+           ponto, o mais perto. Fora disso: como antes (fica onde está), e o resultado diz quais pontos ficaram sem tubo. */
+        /* ⚠ REVISÃO (14/12/2026): os pontos das OUTRAS louças — a ponta ligada na ducha ao lado da bacia não é solta (girar a bacia arrancava o tubo da ducha) */
+        var outros = [];
+        arr(estado && estado.familias).forEach(function (f2) {
+          if (!f2 || String(f2.id) === String(fi.id) || typeof famAval !== "function") return;
+          var av2 = null; try { av2 = famAval(f2.famId, f2.tipoId, f2.inst || {}); } catch (eF) { av2 = null; }
+          if (av2 && arr(av2.conectores).length) outros = outros.concat(I.conectoresDe(av2, f2));
+        });
+        var solta = function (t, P) {
+          if (trs.some(function (t2) { return t2 !== t && (perto3(t2.p1, P, tolN) || perto3(t2.p2, P, tolN)); })) return false;
+          if (outros.some(function (k) { return perto3(P, k, tol); })) return false;
+          return !arr(ins.pecas).some(function (k) { var Pk = I.PECAS && I.PECAS[k.peca]; return Math.hypot(k.x - P.x, k.z - P.z) <= Math.max(tolN, num(Pk && Pk.captura, 0)) && Math.abs(k.y - P.y) <= GEO.pontaSolta; });
+        };
+        var puxar = {};   /* i do conector → { t, pp, d }: a ponta solta mais perto dele */
+        trs.forEach(function (t) {
           ["p1", "p2"].forEach(function (pp) {
-            k0.forEach(function (k, i) { var P = t[pp]; if (k1[i] && Math.abs(P.x - k.x) <= tol && Math.abs(P.y - k.y) <= tol && Math.abs(P.z - k.z) <= tol) { mud = mud || I.opDoTrecho(t); mud[pp] = { x: r4(k1[i].x), y: r4(k1[i].y), z: r4(k1[i].z) }; } });
+            var P = t[pp];
+            k0.forEach(function (k, i) {
+              if (ligado[i] || !k1[i] || k.sistema !== t.sistema) return;
+              var d = Math.sqrt(Math.pow(P.x - k.x, 2) + Math.pow(P.y - k.y, 2) + Math.pow(P.z - k.z, 2));
+              if (d > GEO.pontaSolta || !solta(t, P)) return;
+              if (!puxar[i] || d < puxar[i].d) puxar[i] = { t: t, pp: pp, d: d };
+            });
           });
-          if (mud) { var mk = marcasDe(o.ops, t.id); Object.keys(mk).forEach(function (kk) { if (mud[kk] === undefined) mud[kk] = mk[kk]; }); ops.push(mud); nTubos++; }
+        });
+        var porTrecho = {}, movidas = {};
+        var mudDe = function (t) { var id = String(t.id); if (!porTrecho[id]) porTrecho[id] = I.opDoTrecho(t); return porTrecho[id]; };
+        trs.forEach(function (t) {
+          ["p1", "p2"].forEach(function (pp) { k0.forEach(function (k, i) { if (k1[i] && perto3(t[pp], k, tol)) { mudDe(t)[pp] = { x: r4(k1[i].x), y: r4(k1[i].y), z: r4(k1[i].z) }; movidas[String(t.id) + ":" + pp] = 1; } }); });
+        });
+        Object.keys(puxar).forEach(function (i) {
+          var px = puxar[i], ch = String(px.t.id) + ":" + px.pp; if (movidas[ch]) return;   /* essa ponta já anda com outro ponto */
+          mudDe(px.t)[px.pp] = { x: r4(k1[i].x), y: r4(k1[i].y), z: r4(k1[i].z) }; movidas[ch] = 1; ligado[i] = true; nSoltas++;
+        });
+        trs.forEach(function (t) {
+          var mud = porTrecho[String(t.id)]; if (!mud) return;
+          var mk = marcasDe(o.ops, t.id); Object.keys(mk).forEach(function (kk) { if (mud[kk] === undefined) mud[kk] = mk[kk]; }); ops.push(mud); nTubos++;
+        });
+        /* os pontos que seguem sem tubo — só quando é DESCONEXÃO: a louça já tem outro ponto ligado, ou há ponta do mesmo sistema a até GEO.quaseLigado
+           (girar a louça recém-colocada, sem tubo nenhum por perto, não avisa a cada Espaço). O opcional não conta ("sem tubo não é desconexão", js/biminst.js) */
+        var algum = ligado.some(function (v) { return v; });
+        k0.forEach(function (k, i) {
+          if (ligado[i] || k.opcional) return;
+          var quase = trs.some(function (t) { return t.sistema === k.sistema && [t.p1, t.p2].some(function (P) { return d3(P, k) <= GEO.quaseLigado; }); });
+          if (algum || quase) semTubo.push(k.nome || k.sistema);
         });
       }
-      return { ok: true, tipo: "familia", modo: modo, tubos: nTubos, de: { x: fi.x, z: fi.z, rotY: num(fi.rotY, 0) }, para: { x: fi2.x, z: fi2.z, rotY: fi2.rotY },
+      return { ok: true, tipo: "familia", modo: modo, tubos: nTubos, soltasLigadas: nSoltas, semTubo: semTubo, de: { x: fi.x, z: fi.z, rotY: num(fi.rotY, 0) }, para: { x: fi2.x, z: fi2.z, rotY: fi2.rotY },
                op: ops.length === 1 ? ops[0] : { op: "lote", id: novoId("giro", usados), ops: ops } };
     }
     var k = arr(ins.pecas).filter(function (x) { return String(x.id) === id; })[0];
@@ -522,6 +571,16 @@
     if (a) { var g = ((num(a.giro, 0) + sg * 90) % 360 + 360) % 360; return { ok: true, tipo: "acessorio", de: { giro: num(a.giro, 0) }, para: { giro: g }, op: { op: "instAlterar", id: a.id, giro: g } }; }
     if (trechoDe(estado, id)) return falha("Tubo não gira: arraste a ponta ou use Mover.");
     return falha("Selecione UMA peça de instalação (louça, equipamento, caixa, ralo, registro) para girar.");
+  }
+
+  /* o complemento da mensagem do giro (14/12/2026): as pontas soltas que foram ligadas e os pontos que seguem sem tubo — a pessoa vê a desconexão na hora,
+     não na prancha */
+  function textoGiro(r) {
+    if (!r || !r.ok) return "";
+    var t = r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "";
+    if (r.soltasLigadas) t += "; " + r.soltasLigadas + " ponta(s) solta(s) perto do ponto foram ligadas nele";
+    if (r.semTubo && r.semTubo.length) t += ". ⚠ Sem tubo: " + r.semTubo.join(", ") + " (ligue pelo + do ponto)";
+    return t;
   }
 
   /* ================================================================ TELA */
@@ -826,7 +885,7 @@
       if (!r.ok) { if (/^Tubo/.test(r.motivo)) { T._status(r.motivo); return true; } return false; }
       if (r.op.op === "lote") b.editarLote(r.op); else b.instOp(r.op);
       try { b.selecionar([u[0]], "trocar"); } catch (e) {}
-      T._status(r.tipo === "familia" ? (r.modo === "lado" ? "Passou para o outro lado da parede" : "Girada " + (sg > 0 ? "90°" : "−90°")) + (r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "") + ". Ctrl+Z desfaz." :
+      T._status(r.tipo === "familia" ? (r.modo === "lado" ? "Passou para o outro lado da parede" : "Girada " + (sg > 0 ? "90°" : "−90°")) + textoGiro(r) + ". Ctrl+Z desfaz." :
         (r.tipo === "peca" ? "Girada para " + Math.round(r.para.rotY * 180 / Math.PI) + "°. Ctrl+Z desfaz." : "Girado em torno do tubo: " + r.para.giro + "°. Ctrl+Z desfaz."));
       T._ultimoGiro = r;
       return true;
@@ -888,7 +947,7 @@
 
   var BimInstColocar = {
     VERSAO: 1, GEO: GEO, CONEXOES: CONEXOES, ORDEM_INLINE: ORDEM_INLINE,
-    passoGiroPeca: passoGiroPeca, oQue: oQue, nomeInline: nomeInline, tuboSob: tuboSob, encaixeGrade: encaixeGrade, inserir: inserir, girar: girar, poseFamilia: poseFamilia, cotaParede: cotaParede,
+    passoGiroPeca: passoGiroPeca, oQue: oQue, nomeInline: nomeInline, tuboSob: tuboSob, encaixeGrade: encaixeGrade, inserir: inserir, girar: girar, textoGiro: textoGiro, poseFamilia: poseFamilia, cotaParede: cotaParede,
     paredeAtras: paredeAtras, frenteAcessorio: frenteAcessorio, giroPara: giroPara, ladoComodo: ladoComodo, ladoJusante: ladoJusante, idsUsados: idsUsados, novoId: novoId,
     montar3d: T.montar3d, tela: T
   };

@@ -60,7 +60,7 @@
       if (!r) return { ok: false };
       if (!r.ok) { status(r.motivo); return r; }
       aplicar(r.op);
-      status(tipo === "inverter-ramal" ? "Ramal invertido. Ctrl+Z desfaz." : (tipo === "inverter" ? "Peça invertida (180°)" : "Peça girada") + (r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "") + ". Ctrl+Z desfaz.");
+      status(tipo === "inverter-ramal" ? "Ramal invertido. Ctrl+Z desfaz." : (tipo === "inverter" ? "Peça invertida (180°)" : "Peça girada") + (r.tipo === "familia" && global.BimInstColocar && global.BimInstColocar.textoGiro ? global.BimInstColocar.textoGiro(r) : (r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "")) + ". Ctrl+Z desfaz.");
       reselecionar(uid, r.P);
       return r;
     },

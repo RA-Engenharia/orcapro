@@ -389,7 +389,42 @@
     return { gravaveis: sel.trechos.length + sel.pecas.length + sel.familias.length, registros: sel.acessorios.length };
   }
 
-  var HidPavimentos = { VERSAO: 2, K: K, niveisDe: niveisDe, origemDe: origemDe, origemInfo: origemInfo, opsCopiar: opsCopiar, opsAtribuir: opsAtribuir, carimbar: carimbar, lote: lote, referenciaY: referenciaY, faixaDoNivel: faixaDoNivel, marcaVale: marcaVale, contarAtribuivel: contarAtribuivel };
+  /* ⚠ O NÍVEL DA PEÇA DE ONDE O TRAÇO SAI (14/12/2026, print de cliente: bacia no térreo, tubo de esgoto subindo até o telhado).
+     Com a vista da COBERTURA ativa, o "+" do ponto da bacia (ou o clique nela) começava o traço na altura de trabalho medida do nível
+     DA VISTA: a perna embutida (biminstui pernaAparelho) ia do ponto da bacia até a cobertura, e todo o resto do traço seguia lá em cima.
+     A altura de trabalho é do PAVIMENTO ONDE A PEÇA ESTÁ: a marca `nivelId` gravada nela (se o nível ainda existe e a cota dela cabe na
+     faixa) ou, sem marca, o nível pela cota (a mesma régua do Copiar para pavimentos). Cobertura/telhado/terreno não são pavimento (niveisDe).
+     `alvo` = o alvo do clique do Tubo: { tipo: "aparelho", famInst } ou { tipo: "peca", id }. Devolve { id, nome, cota, porMarca } | null
+     (sem a lista de níveis, ou alvo que não é peça: null — quem chama fica com o nível da vista, como antes). */
+  function nivelDaPeca(estado, alvo, niveis) {
+    var L = niveisDe(niveis); if (!L.length || !alvo || !estado) return null;
+    var e = null, y = null;
+    if (alvo.tipo === "aparelho" && alvo.famInst != null) {
+      e = arr(estado.familias).filter(function (f) { return f && String(f.id) === String(alvo.famInst); })[0] || null;
+      y = e ? num(e.y, null) : null;
+    } else if (alvo.tipo === "peca" && alvo.id != null) {
+      e = arr((estado.instalacoes || {}).pecas).filter(function (k) { return k && String(k.id) === String(alvo.id); })[0] || null;
+      y = e ? num(e.y, null) : null;
+    }
+    if (!e || y == null || !isFinite(y)) return null;
+    /* ⚠ REVISÃO (14/12/2026): o forro não é pavimento (o chuveiro de teto fica NA cota do forro e caía nele) */
+    L = L.filter(function (q) { return !/forro/i.test(q.nome); }); if (!L.length) return null;
+    var louca = alvo.tipo === "aparelho";
+    /* a marca vale da faixa do nível até a cota do PRÓXIMO nível (a faixa do Copiar termina folgaOrigem antes: o chuveiro a 2,20 m num pé-direito de 2,70 m ficava fora dela) */
+    if (e.nivelId != null && e.nivelId !== "") {
+      var fx = faixaDoNivel(e.nivelId, niveis);
+      if (fx && fx.nivel && !/forro/i.test(fx.nivel.nome) && y >= fx.lo - K.tolPonta && y < fx.hi + K.folgaOrigem - K.tolPonta) return { id: fx.nivel.id, nome: fx.nivel.nome, cota: fx.nivel.cota, porMarca: true };
+    }
+    /* ⚠ REVISÃO (14/12/2026): a LOUÇA (família) fica no piso ou ACIMA dele (chuveiro a 2,20 m, lavatório a 0,80 m): o nível dela é o mais alto com cota até a
+       altura dela (+ tolDy), SEM a folga de 0,5 m — com a folga o chuveiro de um pé-direito de 2,70 m caía no pavimento de cima e o traço de quem estava na vista
+       certa mudava de nível. A folga fica para a PEÇA (caixa sifonada, ralo): ela desce abaixo do piso acabado. */
+    var n = null;
+    if (louca) { L.forEach(function (q) { if (q.cota <= y + K.tolDy) n = q; }); n = n || L[0]; }
+    else n = nivelPorCota(y, L);
+    return n ? { id: n.id, nome: n.nome, cota: n.cota, porMarca: false } : null;
+  }
+
+  var HidPavimentos = { VERSAO: 2, K: K, niveisDe: niveisDe, nivelDaPeca: nivelDaPeca, origemDe: origemDe, origemInfo: origemInfo, opsCopiar: opsCopiar, opsAtribuir: opsAtribuir, carimbar: carimbar, lote: lote, referenciaY: referenciaY, faixaDoNivel: faixaDoNivel, marcaVale: marcaVale, contarAtribuivel: contarAtribuivel };
   /* hid:geometria-fim */
   global.HidPavimentos = HidPavimentos;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPavimentos;

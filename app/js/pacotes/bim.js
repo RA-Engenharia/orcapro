@@ -140691,6 +140691,23 @@ if (!c.cotaAuto || !S || !S.gravidade || c.ferramenta === "peca") return num(c.c
 if (sobe) return num(COTA_PADRAO[c.sistema], -0.3);
 return r4(-(this.COBRIMENTO + num(c.dn, 100) / 2000));
 },
+_nivelTraco: function (est, alvo, baseVista) {
+var V = global.HidPavimentos, E = global.BimEdit, niveis = [];
+try { niveis = E && E.niveisAtuais ? E.niveisAtuais() || [] : []; } catch (eN) { niveis = []; }
+var vista = null, tol = V && V.K ? V.K.tolDy : 0.01;
+(niveis || []).forEach(function (n) { if (n && isFinite(+n.elevacao) && Math.abs(+n.elevacao - baseVista) <= tol) vista = vista || n; });
+var nomeV = vista ? String(vista.nome || "Nível") : "da vista";
+this._baseTraco = null;
+var np = null; try { np = V && V.nivelDaPeca ? V.nivelDaPeca(est, alvo, niveis) : null; } catch (eP) { np = null; }
+if (np && Math.abs(np.cota - baseVista) > tol) {
+this._baseTraco = { cota: np.cota, nome: np.nome };
+return { base: np.cota, aviso: " ⚠ A vista ativa é «" + nomeV + "» (" + fmt(baseVista, 2) + " m), mas a peça está em «" + np.nome + "» (" + fmt(np.cota, 2) + " m): o traço usa o nível da peça." };
+}
+if (!alvo && vista && V && V.K && V.K.foraDosNiveis && V.K.foraDosNiveis.test(String(vista.nome || "")))
+return { base: baseVista, aviso: " ⚠ A vista ativa é «" + nomeV + "» (" + fmt(baseVista, 2) + " m): o ponto solto nasce nessa cota. Para a instalação de um pavimento, abra a planta dele ou comece no ponto da peça." };
+return { base: baseVista, aviso: "" };
+},
+_baseEmCurso: function (ed) { return this._baseTraco && ed && ed.p1 ? this._baseTraco.cota : (ed && ed.base) || 0; },
 _proxId: function (pref, ops) {
 var mx = 0, re = new RegExp("^" + pref + "(\\d+)$");
 (ops || []).forEach(function (o) { var m = re.exec(String(o && o.id || "")); if (m) mx = Math.max(mx, parseInt(m[1], 10)); });
@@ -140786,6 +140803,9 @@ if (!alvo && !livre && c.ferramenta === "tubo" && !(ev && (ev._corte || ev._forc
 var aL = this.alvoSobreLouca(est, ctx.famAval, p, c.sistema);
 if (aL) { alvo = aL; sobreLouca = true; p = { x: aL.x, y: aL.y, z: aL.z }; }
 }
+var avisoNivel = "";
+if (!ed.p1) { var nT = this._nivelTraco(est, alvo, base); base = nT.base; avisoNivel = nT.aviso; }
+else if (this._baseTraco) base = this._baseTraco.cota;
 var cantoMsg = "";
 if (alvo && ed.p1 && S && S.gravidade && alvo.tipo === "ponta" && global.HidMao && global.HidMao.cantoParaMeio) {
 var aC = global.HidMao.cantoParaMeio(est, alvo, c.sistema, this._inicio && this._inicio.alvo ? this._inicio.alvo : ed.p1);
@@ -140876,7 +140896,7 @@ if (this._inicio && tOrig) { this._inicio.nIni += dv.length; this._inicio.tOrig 
 }
 ctx.inicio(q0);
 ctx.hint((alvo ? "Ligado em " + this._rotAlvo(alvo) + (saida0 ? " (desceu embutido até a cota de trabalho)" : "") + "." + dnMsg + " " : "") + "Altura de trabalho " + fmt(q0.y - base, 2) + " m do nível" +
-(S.gravidade ? (this._sobe ? ", subindo " : ", descendo ") + fmt(c.inclinacao, 2) + "%" : "") + ". Clique o próximo ponto: o traço anda a 90° e 45° (Alt, ou Ângulo livre em Propriedades, para outra direção).");
+(S.gravidade ? (this._sobe ? ", subindo " : ", descendo ") + fmt(c.inclinacao, 2) + "%" : "") + ". Clique o próximo ponto: o traço anda a 90° e 45° (Alt, ou Ângulo livre em Propriedades, para outra direção)." + avisoNivel);
 this.pintarProps();
 return;
 }
@@ -141066,7 +141086,7 @@ this.pintarProps();
 mudarAltura: function (cota) {
 if (!this._previaHidro()) return false;
 var ctx = this._ctx(), c = this.cfg, I = BI(); if (!ctx || !c || !I || !ctx.edit || !ctx.edit.p1 || c.ferramenta === "peca" || c.ferramenta === "linha-ref") return false;
-var ed = ctx.edit, base = ed.base || 0, p1 = { x: ed.p1.x, y: ed.p1.y, z: ed.p1.z }, y = r6(base + num(cota, 0));
+var ed = ctx.edit, base = this._baseEmCurso(ed), p1 = { x: ed.p1.x, y: ed.p1.y, z: ed.p1.z }, y = r6(base + num(cota, 0));
 if (Math.abs(y - p1.y) <= 1e-3) return false;
 var S = I.SISTEMAS[c.sistema], p2 = { x: p1.x, y: y, z: p1.z };
 var o = this._sobe && S.gravidade ? this._opTrecho(p2, p1, ed.ops) : this._opTrecho(p1, p2, ed.ops);
@@ -141394,7 +141414,7 @@ onMudar: function (id, valor) { self.mudarCfg(id, valor); return self.esquemaFer
 },
 _ensaiarTraco: function (ctx, ops0, base, alvoA, verts, alvoB) {
 var BE = global.BimEdit, I = BI(), self = this, c = this.cfg; if (!BE || !I || !c) return { ok: false, erro: "sem motor" };
-var guarda = {}, campos = ["_inicio", "_traco", "_sobe", "_dnOrigem", "_contDe", "_meioAgua", "_incHerdada", "_cantoMsg", "_ultimoSnap", "_ultimaSaida", "_interligar", "_ligacao", "_ensaio"];
+var guarda = {}, campos = ["_inicio", "_traco", "_baseTraco", "_sobe", "_dnOrigem", "_contDe", "_meioAgua", "_incHerdada", "_cantoMsg", "_ultimoSnap", "_ultimaSaida", "_interligar", "_ligacao", "_ensaio"];
 campos.forEach(function (k) { guarda[k] = self[k]; });
 var cfgJson = JSON.stringify(c), temPP = Object.prototype.hasOwnProperty.call(this, "pintarProps"), ppAnt = this.pintarProps;
 var hints = [], ed = { p1: null, base: base, ops: ops0.slice(), estado: null }, res = { ok: false, erro: "não rodou" };
@@ -141432,7 +141452,7 @@ function cp(o) { return JSON.parse(JSON.stringify(o)); }
 function perto(a, q) { return Math.hypot(a.x - q.x, a.z - q.z) <= 0.01; }
 try {
 this.pintarProps = function () {}; this._ensaio = true;
-this._interligar = null; this._ligacao = null; this._inicio = null; this._traco = null; this._sobe = false; this._contDe = null; this._meioAgua = null;
+this._interligar = null; this._ligacao = null; this._inicio = null; this._traco = null; this._baseTraco = null; this._sobe = false; this._contDe = null; this._meioAgua = null;
 refazer();
 var EV = function (al) { return { _forcar: true, _alvo: al, _ensaio: true }; };
 this.clique(ctx2, { x: alvoA.x, y: alvoA.y, z: alvoA.z }, EV(cp(alvoA)));
@@ -141771,7 +141791,7 @@ cota.push({ id: "i:inclinacao", rotulo: "Inclinação", unidade: "%", tipo: "num
 ro("i:imin", "Mínima da norma", fmt(im, 2) + "%", c.sistema === "esgoto" ? "ABNT NBR 8160: 2% até DN 75; 1% a partir de DN 100." : "ABNT NBR 10844: condutor horizontal com no mínimo 0,5%."));
 }
 var b = B(), ctx = this._ctx(), ed = ctx && ctx.edit;
-if (ed && ed.p1) cota.push(ro("i:atual", "Cota do ponto atual", fmt(ed.p1.y - (ed.base || 0), 3) + " m"));
+if (ed && ed.p1) cota.push(ro("i:atual", "Cota do ponto atual", fmt(ed.p1.y - this._baseEmCurso(ed), 3) + " m"));
 if (this._ultimaSaida != null && S.gravidade) cota.push(ro("i:saida", "Última cota de saída", fmt(this._ultimaSaida, 3) + " m"));
 secoes.push({ nome: "Cota e inclinação", params: cota });
 secoes.push({ nome: "Trecho vertical (prumada, descida)", params: [
@@ -235364,6 +235384,7 @@ function B() { return global.BIM || null; }
 function arr(a) { return Array.isArray(a) ? a : []; }
 function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
 function r4(v) { return Math.round(v * 10000) / 10000; }
+function d3(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2) + Math.pow(a.z - b.z, 2)); }
 function fmt(v, c) { var p = Math.pow(10, c == null ? 2 : c); return (Math.round(v * p) / p).toFixed(c == null ? 2 : c).replace(".", ","); }
 function un3(v) { var L = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
 function dot3(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -235381,7 +235402,9 @@ encaixeParede: 0.80,
 encostada: 0.03,
 cotaMax: 4.0,
 ramal: 0.30,
-margemPonta: 0.05
+margemPonta: 0.05,
+pontaSolta: 0.10,
+quaseLigado: 0.30
 };
 var CONEXOES = {
 "cx:luva": { tipo: "luva", nome: "Luva" },
@@ -235738,17 +235761,56 @@ var ops = [];
 if (fi2.x !== fi.x || fi2.z !== fi.z) ops.push({ op: "mover", id: fi.id, cx: fi2.x, cz: fi2.z });
 ops.push({ op: "instancia", id: fi.id, rotY: fi2.rotY });
 var nTubos = 0;
+var nSoltas = 0, semTubo = [];
 if (av && arr(av.conectores).length && I) {
-var k0 = I.conectoresDe(av, fi), k1 = I.conectoresDe(av, fi2), tol = I.TOL_CONECTOR || 0.03;
-arr(ins.trechos).forEach(function (t) {
-var mud = null;
-["p1", "p2"].forEach(function (pp) {
-k0.forEach(function (k, i) { var P = t[pp]; if (k1[i] && Math.abs(P.x - k.x) <= tol && Math.abs(P.y - k.y) <= tol && Math.abs(P.z - k.z) <= tol) { mud = mud || I.opDoTrecho(t); mud[pp] = { x: r4(k1[i].x), y: r4(k1[i].y), z: r4(k1[i].z) }; } });
+var k0 = I.conectoresDe(av, fi), k1 = I.conectoresDe(av, fi2), tol = I.TOL_CONECTOR || 0.03, tolN = I.TOL || 0.01;
+var trs = arr(ins.trechos), ligado = k0.map(function () { return false; });
+var perto3 = function (P, k, t0) { return Math.abs(P.x - k.x) <= t0 && Math.abs(P.y - k.y) <= t0 && Math.abs(P.z - k.z) <= t0; };
+trs.forEach(function (t) { ["p1", "p2"].forEach(function (pp) { k0.forEach(function (k, i) { if (perto3(t[pp], k, tol)) ligado[i] = true; }); }); });
+var outros = [];
+arr(estado && estado.familias).forEach(function (f2) {
+if (!f2 || String(f2.id) === String(fi.id) || typeof famAval !== "function") return;
+var av2 = null; try { av2 = famAval(f2.famId, f2.tipoId, f2.inst || {}); } catch (eF) { av2 = null; }
+if (av2 && arr(av2.conectores).length) outros = outros.concat(I.conectoresDe(av2, f2));
 });
-if (mud) { var mk = marcasDe(o.ops, t.id); Object.keys(mk).forEach(function (kk) { if (mud[kk] === undefined) mud[kk] = mk[kk]; }); ops.push(mud); nTubos++; }
+var solta = function (t, P) {
+if (trs.some(function (t2) { return t2 !== t && (perto3(t2.p1, P, tolN) || perto3(t2.p2, P, tolN)); })) return false;
+if (outros.some(function (k) { return perto3(P, k, tol); })) return false;
+return !arr(ins.pecas).some(function (k) { var Pk = I.PECAS && I.PECAS[k.peca]; return Math.hypot(k.x - P.x, k.z - P.z) <= Math.max(tolN, num(Pk && Pk.captura, 0)) && Math.abs(k.y - P.y) <= GEO.pontaSolta; });
+};
+var puxar = {};
+trs.forEach(function (t) {
+["p1", "p2"].forEach(function (pp) {
+var P = t[pp];
+k0.forEach(function (k, i) {
+if (ligado[i] || !k1[i] || k.sistema !== t.sistema) return;
+var d = Math.sqrt(Math.pow(P.x - k.x, 2) + Math.pow(P.y - k.y, 2) + Math.pow(P.z - k.z, 2));
+if (d > GEO.pontaSolta || !solta(t, P)) return;
+if (!puxar[i] || d < puxar[i].d) puxar[i] = { t: t, pp: pp, d: d };
+});
+});
+});
+var porTrecho = {}, movidas = {};
+var mudDe = function (t) { var id = String(t.id); if (!porTrecho[id]) porTrecho[id] = I.opDoTrecho(t); return porTrecho[id]; };
+trs.forEach(function (t) {
+["p1", "p2"].forEach(function (pp) { k0.forEach(function (k, i) { if (k1[i] && perto3(t[pp], k, tol)) { mudDe(t)[pp] = { x: r4(k1[i].x), y: r4(k1[i].y), z: r4(k1[i].z) }; movidas[String(t.id) + ":" + pp] = 1; } }); });
+});
+Object.keys(puxar).forEach(function (i) {
+var px = puxar[i], ch = String(px.t.id) + ":" + px.pp; if (movidas[ch]) return;
+mudDe(px.t)[px.pp] = { x: r4(k1[i].x), y: r4(k1[i].y), z: r4(k1[i].z) }; movidas[ch] = 1; ligado[i] = true; nSoltas++;
+});
+trs.forEach(function (t) {
+var mud = porTrecho[String(t.id)]; if (!mud) return;
+var mk = marcasDe(o.ops, t.id); Object.keys(mk).forEach(function (kk) { if (mud[kk] === undefined) mud[kk] = mk[kk]; }); ops.push(mud); nTubos++;
+});
+var algum = ligado.some(function (v) { return v; });
+k0.forEach(function (k, i) {
+if (ligado[i] || k.opcional) return;
+var quase = trs.some(function (t) { return t.sistema === k.sistema && [t.p1, t.p2].some(function (P) { return d3(P, k) <= GEO.quaseLigado; }); });
+if (algum || quase) semTubo.push(k.nome || k.sistema);
 });
 }
-return { ok: true, tipo: "familia", modo: modo, tubos: nTubos, de: { x: fi.x, z: fi.z, rotY: num(fi.rotY, 0) }, para: { x: fi2.x, z: fi2.z, rotY: fi2.rotY },
+return { ok: true, tipo: "familia", modo: modo, tubos: nTubos, soltasLigadas: nSoltas, semTubo: semTubo, de: { x: fi.x, z: fi.z, rotY: num(fi.rotY, 0) }, para: { x: fi2.x, z: fi2.z, rotY: fi2.rotY },
 op: ops.length === 1 ? ops[0] : { op: "lote", id: novoId("giro", usados), ops: ops } };
 }
 var k = arr(ins.pecas).filter(function (x) { return String(x.id) === id; })[0];
@@ -235757,6 +235819,13 @@ var a = arr(ins.acessorios).filter(function (x) { return String(x.id) === id; })
 if (a) { var g = ((num(a.giro, 0) + sg * 90) % 360 + 360) % 360; return { ok: true, tipo: "acessorio", de: { giro: num(a.giro, 0) }, para: { giro: g }, op: { op: "instAlterar", id: a.id, giro: g } }; }
 if (trechoDe(estado, id)) return falha("Tubo não gira: arraste a ponta ou use Mover.");
 return falha("Selecione UMA peça de instalação (louça, equipamento, caixa, ralo, registro) para girar.");
+}
+function textoGiro(r) {
+if (!r || !r.ok) return "";
+var t = r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "";
+if (r.soltasLigadas) t += "; " + r.soltasLigadas + " ponta(s) solta(s) perto do ponto foram ligadas nele";
+if (r.semTubo && r.semTubo.length) t += ". ⚠ Sem tubo: " + r.semTubo.join(", ") + " (ligue pelo + do ponto)";
+return t;
 }
 var T = {
 ctx: null, grupo: null, cota: null, realce: null, hover: null, rot: 0, giro: 0, _cache: {}, _t: 0, _mat: null, _matErro: null,
@@ -236033,7 +236102,7 @@ var r = girar(est.estado, function (f, t, i) { return b.familiaAvaliar(f, t, i);
 if (!r.ok) { if (/^Tubo/.test(r.motivo)) { T._status(r.motivo); return true; } return false; }
 if (r.op.op === "lote") b.editarLote(r.op); else b.instOp(r.op);
 try { b.selecionar([u[0]], "trocar"); } catch (e) {}
-T._status(r.tipo === "familia" ? (r.modo === "lado" ? "Passou para o outro lado da parede" : "Girada " + (sg > 0 ? "90°" : "−90°")) + (r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "") + ". Ctrl+Z desfaz." :
+T._status(r.tipo === "familia" ? (r.modo === "lado" ? "Passou para o outro lado da parede" : "Girada " + (sg > 0 ? "90°" : "−90°")) + textoGiro(r) + ". Ctrl+Z desfaz." :
 (r.tipo === "peca" ? "Girada para " + Math.round(r.para.rotY * 180 / Math.PI) + "°. Ctrl+Z desfaz." : "Girado em torno do tubo: " + r.para.giro + "°. Ctrl+Z desfaz."));
 T._ultimoGiro = r;
 return true;
@@ -236087,7 +236156,7 @@ PM.mover2d = function (id, ev, p) { var r = m2.apply(this, arguments); try { if 
 };
 var BimInstColocar = {
 VERSAO: 1, GEO: GEO, CONEXOES: CONEXOES, ORDEM_INLINE: ORDEM_INLINE,
-passoGiroPeca: passoGiroPeca, oQue: oQue, nomeInline: nomeInline, tuboSob: tuboSob, encaixeGrade: encaixeGrade, inserir: inserir, girar: girar, poseFamilia: poseFamilia, cotaParede: cotaParede,
+passoGiroPeca: passoGiroPeca, oQue: oQue, nomeInline: nomeInline, tuboSob: tuboSob, encaixeGrade: encaixeGrade, inserir: inserir, girar: girar, textoGiro: textoGiro, poseFamilia: poseFamilia, cotaParede: cotaParede,
 paredeAtras: paredeAtras, frenteAcessorio: frenteAcessorio, giroPara: giroPara, ladoComodo: ladoComodo, ladoJusante: ladoJusante, idsUsados: idsUsados, novoId: novoId,
 montar3d: T.montar3d, tela: T
 };
