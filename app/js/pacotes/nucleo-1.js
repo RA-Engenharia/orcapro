@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.535",
+versao: "1.2.536",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -74130,6 +74130,10 @@ C4: "Depósito Rescisão Sem Justa Causa", C5: "Indenização Adicional",
 D1: "Reincidência de Grupo A sobre Grupo B",
 D2: "Reincidência de Grupo A sobre Aviso Prévio Trabalhado e Reincidência do FGTS sobre Aviso Prévio Indenizado"
 };
+function ehCodE(c) { return /^E\d+$/.test(s(c)); }
+function pareceNomeAD(desc) {
+return ENC_ORDEM.some(function (c) { return parecido(desc, ENC_NOMES[c]) >= 0.7; });
+}
 var ENC_ORDEM = (function () {
 var o = [], g = { A: 9, B: 10, C: 5, D: 2 }, k, n;
 for (k in g) for (n = 1; n <= g[k]; n++) o.push(k + n);
@@ -74144,19 +74148,28 @@ return v;
 function parseEncargos(leitura) {
 var linhas = leitura && leitura.encargos && Array.isArray(leitura.encargos.linhas) ? leitura.encargos.linhas : [];
 if (!linhas.length) return { ok: false, motivo: "encargos não informados" };
-var blocos = [], blo = null, ordemG = ["A", "B", "C", "D"], i;
+var blocos = [], blo = null, ordemG = ["A", "B", "C", "D", "E"], i;
 function novoBloco() { return { linhas: [], totais: [], geral: null, nTot: 0 }; }
 blo = novoBloco();
 for (i = 0; i < linhas.length; i++) {
 var l = linhas[i] || {}, cod = s(l.codigo), desc = s(l.descricao);
 var h = nm(l.horista), m = nm(l.mensalista);
 if (!cod && !desc) {
-var qual = s(l.total) || (blo.nTot < 4 ? ordemG[blo.nTot] : "GERAL");
+var nG = blo.linhas.some(function (x) { return ehCodE(x.codigo); }) ? 5 : 4;
+var qual = s(l.total) || (blo.nTot < nG ? ordemG[blo.nTot] : "GERAL");
+if (!s(l.total) && nG === 5 && blo.nTot === 4) {
+var aH = 0, aM = 0, eH = 0, eM = 0, nE = 0;
+blo.totais.forEach(function (t0) { aH += t0.horista; aM += t0.mensalista; });
+blo.linhas.forEach(function (x) { if (ehCodE(x.codigo)) { eH += x.horista; eM += x.mensalista; nE++; } });
+var tG = 0.015 + Math.max(0.02, 0.005 * nE);
+if (Math.abs(h - (aH + eH)) <= tG && Math.abs(m - (aM + eM)) <= tG) qual = "GERAL";
+}
 if (qual === "GERAL") { blo.geral = { horista: h, mensalista: m }; blocos.push(blo); blo = novoBloco(); continue; }
 blo.totais.push({ grupo: qual, horista: h, mensalista: m });
 blo.nTot++;
 continue;
 }
+if (ehCodE(cod) && !(blo.linhas.some(function (x) { return /^D\d+$/.test(x.codigo); }) && !pareceNomeAD(desc))) cod = "";
 blo.linhas.push({ codigo: cod, descricao: desc, horista: h, mensalista: m, mNulo: l.mensalista == null, mZero: l.mensalista != null && m === 0, hNulo: l.horista == null });
 }
 if (blo.linhas.length || blo.nTot) blocos.push(blo);
@@ -74195,7 +74208,7 @@ else if (blocos.length > 1) avisos.push("o PDF traz " + blocos.length + " tabela
 var usados = {}, grupoAtual = "A", out = [];
 esc.linhas.forEach(function (l) { if (ENC_NOMES[l.codigo]) usados[l.codigo] = true; });
 esc.linhas.forEach(function (l) {
-var cod = ENC_NOMES[l.codigo] ? l.codigo : "";
+var cod = (ENC_NOMES[l.codigo] || ehCodE(l.codigo)) ? l.codigo : "";
 if (!cod) {
 var melhor = "", mp = 0.5;
 ENC_ORDEM.forEach(function (c2) {
@@ -74214,17 +74227,22 @@ else if (l.mZero && ehNI && fonteOficial) ni = true;
 if (mNL || l.hNulo) avisos.push("valor não lido na linha " + (cod || "sem código") + " (" + nome + "): " + (l.hNulo ? "horista" : "mensalista") + "; a linha sai como PENDÊNCIA");
 out.push({ codigo: cod, grupo: cod ? cod.charAt(0) : "", descricao: nome, horista: l.horista, mensalista: l.mensalista, mensalistaNI: ni, mensalistaNL: mNL, horistaNL: !!l.hNulo });
 });
-var grupos = [], gi;
-for (gi = 0; gi < 4; gi++) {
+var grupos = [], gi, errE = "";
+var temE = esc.linhas.some(function (x) { return ehCodE(x.codigo); }) || esc.totais.some(function (t) { return t.grupo === "E"; });
+for (gi = 0; gi < (temE ? 5 : 4); gi++) {
 var g = ordemG[gi];
 var ls = out.filter(function (x) { return x.grupo === g; });
 var lido = null;
 esc.totais.forEach(function (t) { if (t.grupo === g) lido = t; });
 var sh = 0, sm = 0;
 ls.forEach(function (x) { sh += x.horista; sm += x.mensalista; });
+var rawH = sh, rawM = sm;
 sh = arr(sh, 2); sm = arr(sm, 2);
 var linhasG = ls.slice();
-if (lido && (Math.abs(lido.horista - sh) > 0.005 || Math.abs(lido.mensalista - sm) > 0.005)) {
+var tolE = Math.max(0.02, 0.005 * ls.length);
+if (g === "E" && lido && (Math.abs(lido.horista - rawH) > tolE || Math.abs(lido.mensalista - rawM) > tolE))
+errE = "grupo E, soma dos itens " + fmt(rawH, 2) + "% / " + fmt(rawM, 2) + "% difere do total E lido " + fmt(lido.horista, 2) + "% / " + fmt(lido.mensalista, 2) + "%";
+if (lido && g !== "E" && (Math.abs(lido.horista - sh) > 0.005 || Math.abs(lido.mensalista - sm) > 0.005)) {
 var dh = arr(lido.horista - sh, 2), dm = arr(lido.mensalista - sm, 2);
 if (dh >= -0.005 && dm >= -0.005) {
 linhasG.push({ codigo: "", grupo: g, descricao: "(linha não lida do PDF do órgão: diferença para o total do grupo)", horista: dh, mensalista: dm, diferenca: true });
@@ -74239,10 +74257,14 @@ var tot = esc.geral;
 var somaGrupos = { horista: 0, mensalista: 0 };
 grupos.forEach(function (g2) { somaGrupos.horista += g2.horista; somaGrupos.mensalista += g2.mensalista; });
 somaGrupos.horista = arr(somaGrupos.horista, 2); somaGrupos.mensalista = arr(somaGrupos.mensalista, 2);
+var rotSoma = temE ? "A+B+C+D+E" : "A+B+C+D";
+if (errE) return { ok: false, motivo: errE };
+if (temE && tot && (Math.abs(tot.horista - somaGrupos.horista) > 0.015 || Math.abs(tot.mensalista - somaGrupos.mensalista) > 0.015))
+return { ok: false, motivo: "A+B+C+D+E lido " + fmt(tot.horista, 2) + "% / " + fmt(tot.mensalista, 2) + "% difere da soma dos grupos " + fmt(somaGrupos.horista, 2) + "% / " + fmt(somaGrupos.mensalista, 2) + "%" };
 if (tot && (Math.abs(tot.horista - somaGrupos.horista) > 0.015 || Math.abs(tot.mensalista - somaGrupos.mensalista) > 0.015)) {
-avisos.push("A+B+C+D lido (" + fmt(tot.horista, 2) + "% / " + fmt(tot.mensalista, 2) + "%) difere da soma dos grupos (" + fmt(somaGrupos.horista, 2) + "% / " + fmt(somaGrupos.mensalista, 2) + "%)");
+avisos.push(rotSoma + " lido (" + fmt(tot.horista, 2) + "% / " + fmt(tot.mensalista, 2) + "%) difere da soma dos grupos (" + fmt(somaGrupos.horista, 2) + "% / " + fmt(somaGrupos.mensalista, 2) + "%)");
 }
-if (!tot) avisos.push("total A+B+C+D não lido; mostrada a soma dos grupos");
+if (!tot) avisos.push("total " + rotSoma + " não lido; mostrada a soma dos grupos");
 var tabelaFonte = null;
 if (tabelaDeFonte) tabelaFonte = { fonte: s(encObj.fonte), uf: s(encObj.uf).toUpperCase(), vigencia: vigAAAAMM(encObj.vigencia), oficial: fonteOficial, base: s(encObj.base).toUpperCase() };
 return { ok: true, grupos: grupos, total: tot || somaGrupos, avisos: avisos, desonerado: desonerado, regimeSabido: (regimeSabido || !!(leitura && leitura.regimeConfirmado)) && porRegra, tabelaFonte: tabelaFonte };
@@ -75184,12 +75206,21 @@ if (qdB && qdB.calculado != null && Math.abs(qdB.calculado - bdiPct) > 0.01) pen
 }
 var leituraEnc = leitura, encFalta = "", encOrigem = null;
 var temLinhasEnc = !!(leitura && leitura.encargos && Array.isArray(leitura.encargos.linhas) && leitura.encargos.linhas.length);
-var porBaseEnc = (leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base)) ? leitura.encargos.por_base : [];
+var siurbSolo = !!(leitura && leitura.encargos && leitura.encargos.formato === "horista_mensalista");
+var porBaseEnc = siurbSolo ? [leitura.encargos] : ((leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base)) ? leitura.encargos.por_base : []);
 var bloqueioEnc = leitura && leitura.encargos && Array.isArray(leitura.encargos.por_base) ? s(leitura.encargos.bloqueio) : "";
-if (!bloqueioEnc && porBaseEnc.some(function (t) { return !(t && (t.formato === "profissoes" ? sicroInteira(t) : (Array.isArray(t.linhas) && t.linhas.length))); })) bloqueioEnc = "a tabela de encargos de uma das bases veio incompleta do CertamePRO";
+var motSiurb = "";
+if (!bloqueioEnc && porBaseEnc.some(function (t) {
+if (t && t.formato === "horista_mensalista") { motSiurb = siurbConferir(t); return !!motSiurb; }
+return !(t && (t.formato === "profissoes" ? sicroInteira(t) : (Array.isArray(t.linhas) && t.linhas.length)));
+})) bloqueioEnc = "a tabela de encargos de uma das bases veio incompleta do CertamePRO" + (motSiurb ? " (SIURB: " + motSiurb + ")" : "");
 if (!bloqueioEnc && porBaseEnc.length) {
 var regs = {}; porBaseEnc.forEach(function (t) { regs[t.desonerado === true ? "d" : (t.desonerado === false ? "n" : "?")] = true; });
 if (Object.keys(regs).length !== 1 || regs["?"]) bloqueioEnc = "as tabelas de encargos das bases vieram em regimes diferentes (ou sem regime)";
+else {
+var regOrcB = regimeDoOrcamento(orc, tab), regBases = !!regs.d;
+if (porBaseEnc.some(function (t) { return t && t.formato === "horista_mensalista"; }) && regOrcB !== null && regOrcB !== regBases) bloqueioEnc = "as tabelas de encargos das bases vieram no regime " + (regBases ? "desonerado" : "não desonerado") + " e o orçamento está no regime " + (regOrcB ? "desonerado" : "não desonerado");
+}
 }
 if (bloqueioEnc) porBaseEnc = [];
 if (porBaseEnc.length || bloqueioEnc) temLinhasEnc = true;
@@ -75285,10 +75316,13 @@ enc = { ok: false, motivo: bloqueioEnc };
 encFalta = bloqueioEnc.charAt(0).toUpperCase() + bloqueioEnc.slice(1) + ". Nenhuma tabela foi posta no lugar. Escolha em ⚙ Parâmetros > Encargos sociais na proposta (tabela da empresa ou SINAPI oficial da UF), ou anexe a tabela de encargos do órgão. Nenhum valor foi estimado.";
 } else if (escEnc === "orgao" && porBaseEnc.length) {
 var partesEnc = porBaseEnc.map(function (t) {
-var pe = t.formato === "profissoes"
+var pe = t.formato === "horista_mensalista"
+? { ok: true, regimeSabido: true, desonerado: t.desonerado === true, siurb: true, listas: [t.horista, t.mensalista], total: { horista: t.horista.geral, mensalista: t.mensalista.geral }, grupos: [], avisos: [] }
+: t.formato === "profissoes"
 ? { ok: true, regimeSabido: true, desonerado: t.desonerado === true, sicro: true, profissoes: t.profissoes, legenda: t.legenda || {}, grupos: [], avisos: [] }
 : parseEncargos({ encargos: t, tabelas: { desonerado: t.desonerado === true } });
-pe.rotuloBase = s(t.rotulo) || (t.formato === "profissoes" ? "SICRO " + s(t.uf) + " " + s(t.vigencia) + (t.desonerado === true ? " (com desoneração)" : " (sem desoneração)") : s(t.base));
+pe.rotuloBase = s(t.rotulo) || (t.formato === "profissoes" ? "SICRO " + s(t.uf) + " " + s(t.vigencia) + (t.desonerado === true ? " (com desoneração)" : " (sem desoneração)")
+: (t.formato === "horista_mensalista" ? [(s(t.base) ? s(t.base) + (s(t.uf) ? "-" + s(t.uf) : "") : s(t.uf)), s(t.vigencia)].filter(Boolean).join(" ") + (t.desonerado === true ? " (desonerada)" : " (onerada)") : s(t.base)));
 pe.fonteBase = s(t.fonte);
 return pe;
 });
@@ -75309,12 +75343,12 @@ pend.dados.push(partesEnc.length > 1
 } else enc = parseEncargos(leituraEnc);
 if (enc.ok && enc.total && etot && etot.horista > 0 && etot.mensalista > 0) {
 enc.totaisOrgao = { horista: etot.horista, mensalista: etot.mensalista, fonte: s(etot.fonte) };
-if (!encOrigem && (Math.abs(enc.total.horista - etot.horista) > 0.015 || Math.abs(enc.total.mensalista - etot.mensalista) > 0.015)) {
+if ((!encOrigem || (encOrigem.tipo === "por_base" && enc.porBase && enc.porBase.length === 1)) && (Math.abs(enc.total.horista - etot.horista) > 0.015 || Math.abs(enc.total.mensalista - etot.mensalista) > 0.015)) {
 enc.totaisOrgao.diverge = true;
 pend.dados.push("Encargos: os totais publicados pelo órgão (horista " + fmt(etot.horista, 2) + "%, mensalista " + fmt(etot.mensalista, 2) + "%) diferem da tabela usada (" + fmt(enc.total.horista, 2) + "% / " + fmt(enc.total.mensalista, 2) + "%). Conferir.");
 }
 }
-if (!enc.ok) { if (encFalta) { enc.pendTexto = encFalta; pend.dados.push("Encargos sociais: " + encFalta); } else pend.dados.push("Encargos sociais: " + enc.motivo + "."); }
+if (!enc.ok) { if (encFalta) { enc.pendTexto = encFalta; pend.dados.push("Encargos sociais: " + encFalta); } else { if (enc.motivo !== "encargos não informados") enc.pendTexto = enc.motivo.charAt(0).toUpperCase() + enc.motivo.slice(1) + ". Nenhum valor foi estimado."; pend.dados.push("Encargos sociais: " + enc.motivo + "."); } }
 else {
 enc.avisos.forEach(function (a) { pend.dados.push("Encargos: " + a + "."); }); if (encOrigem) enc.origem = encOrigem;
 if (escEnc === "orgao" && !enc.porBase) {
@@ -75462,9 +75496,12 @@ else add("Composição do BDI", "ok", "Composição presente (" + d.bdi.grupos.l
 var en = d.enc;
 if (!(en && en.ok)) add("Composição dos encargos sociais", "reprovado", en && en.pendTexto ? en.pendTexto : "Encargos não informados.");
 else if (en.porBase && en.porBase.length) {
-var nNLb = 0; en.porBase.forEach(function (pe) { (pe.grupos || []).forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNLb++; }); }); });
+var nNLb = 0;
+if (en.totaisOrgao && en.totaisOrgao.diverge) { add("Composição dos encargos sociais", "reprovado", "Os totais publicados pelo órgão diferem da tabela usada."); }
+else { en.porBase.forEach(function (pe) { (pe.grupos || []).forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNLb++; }); }); });
 if (nNLb) add("Composição dos encargos sociais", "nao_conferido", "Tabelas por base presentes; " + nNLb + " linha(s) com valor não lido (saem como PENDÊNCIA).");
 else add("Composição dos encargos sociais", "ok", "Uma tabela oficial por base (" + en.porBase.map(function (pe) { return pe.rotuloBase; }).join(", ") + "), regime " + (en.desonerado ? "desonerado" : "não desonerado") + " confirmado.");
+}
 }
 else {
 var nNL = 0; en.grupos.forEach(function (g) { g.linhas.forEach(function (l) { if (l.mensalistaNL || l.horistaNL) nNL++; }); });
@@ -75983,6 +76020,7 @@ if (d.enc.porBase.length > 1) h += '<p class="ld-nota">A planilha usa ' + d.enc.
 (d.enc.desonerado ? 'desonerado' : 'não desonerado') + '.</p>';
 d.enc.porBase.forEach(function (pe) {
 h += '<p class="ld-ext" style="font-style:normal;margin-top:4mm"><b>Encargos sociais da base ' + esc(pe.rotuloBase) + '</b></p>';
+if (pe.siurb) { h += tabelaSiurb(pe) + '<p class="ld-nota">' + esc(pe.fonteBase) + '.</p>'; return; }
 if (pe.sicro) { h += tabelaSicro(pe) + '<p class="ld-nota">' + esc(pe.fonteBase) + '.</p>'; return; }
 h += tabelaEncargos(pe) + '<p class="ld-nota">' + esc(pe.fonteBase) + '; totais da tabela: horista ' + esc(P(pe.total.horista)) + ', mensalista ' + esc(P(pe.total.mensalista)) + '.</p>';
 });
@@ -76006,6 +76044,48 @@ tdN(P(p.total)) + tdN(P(p.media_movel)) + '</tr>';
 });
 return t + '</tbody></table>';
 }
+function siurbConferir(t) {
+if (!t || t.formato !== "horista_mensalista") return "formato desconhecido";
+if (t.desonerado !== true && t.desonerado !== false) return "regime (desonerado ou não) não informado";
+var nomes = ["horista", "mensalista"], GR = ["A", "B", "C", "D", "E"], i, j, k;
+for (i = 0; i < 2; i++) {
+var L = t[nomes[i]], soma = {}, qtd = {}, vistos = {}, soGrupos = 0;
+if (!L || !Array.isArray(L.linhas) || !L.linhas.length) return "a lista " + nomes[i] + " veio sem linhas";
+if (!L.totais || typeof L.geral !== "number" || !isFinite(L.geral)) return "a lista " + nomes[i] + " veio sem os totais";
+for (j = 0; j < L.linhas.length; j++) {
+var l = L.linhas[j];
+if (!(l && /^[A-E]\d+$/.test(s(l.codigo)) && s(l.descricao) && typeof l.valor === "number" && isFinite(l.valor) && l.valor >= 0)) return "linha sem código, descrição ou valor na lista " + nomes[i] + (l && s(l.codigo) ? " (" + s(l.codigo) + ")" : "");
+if (vistos[s(l.codigo)]) return "código " + s(l.codigo) + " repetido na lista " + nomes[i];
+vistos[s(l.codigo)] = true;
+var gk = s(l.codigo).charAt(0);
+soma[gk] = (soma[gk] || 0) + l.valor; qtd[gk] = (qtd[gk] || 0) + 1;
+}
+for (k = 0; k < GR.length; k++) {
+var tg = L.totais[GR[k]];
+if (soma[GR[k]] == null) return "a lista " + nomes[i] + " veio sem itens do grupo " + GR[k];
+if (typeof tg !== "number" || !isFinite(tg)) return "a lista " + nomes[i] + " veio sem o total do grupo " + GR[k];
+if (Math.abs(soma[GR[k]] - tg) > Math.max(0.02, 0.005 * qtd[GR[k]])) return "grupo " + GR[k] + " da lista " + nomes[i] + ", soma dos itens " + fmt(soma[GR[k]], 2) + "% difere do total " + fmt(tg, 2) + "%";
+soGrupos += tg;
+}
+if (Math.abs(soGrupos - L.geral) > 0.02) return "lista " + nomes[i] + ", soma dos grupos A–E " + fmt(soGrupos, 2) + "% difere do total " + fmt(L.geral, 2) + "%";
+}
+return "";
+}
+function tabelaSiurb(pe) {
+var h = "";
+pe.listas.forEach(function (L, i) {
+h += '<p class="ld-ext" style="font-style:normal;margin-top:2mm"><b>' + esc(s(L.titulo) || (i ? "Mensalista" : "Horista")) + '</b></p>' +
+'<table class="ld-t ld-split" style="width:150mm;margin:0 auto"><colgroup><col style="width:14mm"><col style="width:116mm"><col style="width:20mm"></colgroup>' +
+'<thead><tr><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>%</th></tr></thead><tbody>';
+["A", "B", "C", "D", "E"].forEach(function (g) {
+h += '<tr class="et kn"><td colspan="3">GRUPO ' + g + '</td></tr>';
+L.linhas.forEach(function (l) { if (s(l.codigo).charAt(0) === g) h += '<tr>' + td(esc(s(l.codigo))) + td(esc(s(l.descricao))) + tdN(P(l.valor)) + '</tr>'; });
+h += '<tr class="gr"><td></td><td>TOTAL GRUPO ' + g + '</td>' + tdN(P(L.totais[g])) + '</tr>';
+});
+h += '<tr class="gr"><td></td><td>TOTAL (A + B + C + D + E)</td>' + tdN(P(L.geral)) + '</tr></tbody></table>';
+});
+return h;
+}
 function sicroInteira(t) {
 var ps = Array.isArray(t.profissoes) ? t.profissoes : [];
 return ps.length > 0 && (t.desonerado === true || t.desonerado === false) && ps.every(function (p) {
@@ -76024,7 +76104,7 @@ tdN(l.horistaNL ? pendC : P(l.horista)) + tdN(l.mensalistaNI ? 'Não incide' : (
 t += '<tr class="gr"><td></td><td>TOTAL GRUPO ' + g.grupo + '</td>' + tdN(P(g.horista)) + tdN(P(g.mensalista)) + '</tr>';
 });
 t += '</tbody></table>';
-return t + '<p class="ld-ext" style="font-style:normal"><b>A + B + C + D = ' + esc(P(e.total.horista)) + ' (horista)  /  ' + esc(P(e.total.mensalista)) + ' (mensalista)</b></p>';
+return t + '<p class="ld-ext" style="font-style:normal"><b>' + (e.grupos.length > 4 ? 'A + B + C + D + E' : 'A + B + C + D') + ' = ' + esc(P(e.total.horista)) + ' (horista)  /  ' + esc(P(e.total.mensalista)) + ' (mensalista)</b></p>';
 }
 function notaEncargos(enc) {
 var regime = enc.regimeSabido ? (enc.desonerado ? "desonerado" : "não desonerado") : null;
