@@ -536,6 +536,8 @@
         + (v.busca ? '<button type="button" class="pn-btn" data-gacao="painel-obras-limpar">Limpar busca</button>' : (v.aba !== "todas" && v.cont.todas ? '<button type="button" class="pn-btn pn-btn-p" data-gacao="painel-obras-aba" data-value="todas">Ver todas as obras</button>' : "")) + "</div>";
     } else if (vista === "galeria") {
       html = '<ul class="pv-galeria">' + v.itens.concat(v.semMovimento).map(function (l) { return cardGaleria(l, c, fin); }).join("") + "</ul>";
+    } else if (c.modelo === "c") {
+      html = tabelaC(v, c, fin, escondidas);
     } else {
       var cols = [{ k: "nome", r: "Obra" }, { k: null, r: "Físico e prazo" }, { k: "desvio", r: "Desvio" }]
         .concat(fin ? [{ k: "contratado", r: "Contratado", n: 1 }, { k: "recebido", r: "Recebido", n: 1 }, { k: "custo", r: "Custo pago", n: 1 }, { k: "margem", r: "Margem", n: 1 }, { k: "orcado", r: "Orçado e realizado" }] : [])
@@ -574,7 +576,7 @@
     };
     var vistaBt = function (id, rot) { var on = corpo.vista === id; return '<button type="button" class="pn-seg-b' + (on ? " on" : "") + '" aria-pressed="' + (on ? "true" : "false") + '" data-gacao="painel-obras-vista" data-value="' + id + '">' + rot + "</button>"; };
     var dir = '<div class="pn-seg" role="group" aria-label="Como mostrar as obras">' + vistaBt("tabela", "Tabela") + vistaBt("galeria", "Galeria") + "</div>";
-    var sub = (fin ? "Valores acumulados desde o início, em regime de caixa. " : "") + "Barra de cima: o físico medido; a de baixo, o calendário consumido; a marca é hoje.";
+    var sub = (fin ? "Valores acumulados desde o início, em regime de caixa. " : "") + (c.modelo === "c" ? "Progresso físico é o que foi medido; o financeiro é o recebido dividido pelo contratado. Status: atrasada tem prazo vencido sem 100% medido; atenção tem entrega próxima, ritmo lento ou custo acima do orçado." : "Barra de cima: o físico medido; a de baixo, o calendário consumido; a marca é hoje.");
     var nota = "";
     var sem = c.fin && c.fin.obrasSemOrcamento ? c.fin.obrasSemOrcamento : 0;
     if (fin && sem) nota = '<p class="pv-nota">' + esc(N(sem, "obra sem orçamento vinculado fica", "obras sem orçamento vinculado ficam")) + " sem a coluna de orçado. Vincule o orçamento em Obras para comparar o gasto com o previsto.</p>";
@@ -592,7 +594,10 @@
     if (!t || !CTX || !CTX.gt) return "";
     return '<button type="button" class="pv-info" aria-label="Sobre ' + esc(titulo) + '"' + CTX.gt(titulo, extra || [], t) + ">i</button>";
   }
+  function tit(c, id, padrao) { return (c && c.titulos && c.titulos[id]) || padrao; }
   function cab(titulo, sub, direita, id) {
+    /* Modelo C: o cartão do gráfico diz qual período mostra e deixa trocar (o MESMO filtro global, data-gacao="dash-periodo") */
+    if (CTX && CTX.cabExtra) direita = CTX.cabExtra + (direita || "");
     return '<div class="pv-cab"><div class="pv-cab-t"><h2' + (id ? ' id="' + id + '"' : "") + ">" + esc(titulo) + "</h2>" + info(titulo, sub) + "</div>" + (direita ? '<div class="pv-cab-d">' + direita + "</div>" : "") + "</div>";
   }
   function LG(c, cols) { return c.largura ? c.largura(cols) : (c.larguraGraf || 560); }
@@ -603,6 +608,8 @@
     aPagar: '<path d="M5 19L19 5"/><path d="M9.5 5H19v9.5"/><path d="M4 20h16"/>',
     margem: '<circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/><path d="M18 5.5L6 18.5"/>',
     saldoFaturar: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 14h7M8.5 17.5h4"/>',
+    obrasAtivas: '<path d="M3 20V9.5l9-5.5 9 5.5V20"/><path d="M9 20v-6h6v6"/><path d="M3 20h18"/>',
+    alertas: '<path d="M6 17v-5.5a6 6 0 0 1 12 0V17l1.6 2H4.4z"/><path d="M10 21.5h4"/>',
     dash: '<rect x="3" y="3" width="7" height="9" rx="1.2"/><rect x="14" y="3" width="7" height="5" rx="1.2"/><rect x="14" y="12" width="7" height="9" rx="1.2"/><rect x="3" y="16" width="7" height="5" rx="1.2"/>'
   };
   function icone(id) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONES[id] || "") + "</svg>"; }
@@ -674,7 +681,7 @@
     if (!c.podeFin || !c.temFin) return "";
     var meses = m.caixa.porMes || [], cx = m.caixa, cmp = cx.cmp, n = meses.length;
     var inf = c.periodoRotulo + ", mês a mês. A área azul é o que foi recebido; a laranja, o que foi pago. Cada ponto traz o valor; passe o mouse ou toque na coluna para ver o mês inteiro. Variações em relação " + (cmp ? cmp.rotuloPrep : "ao período anterior") + ".";
-    if (!n) return '<section class="pv-card pv-faturamento">' + cab("Recebido e pago por mês", inf) + vazio("Sem lançamentos pagos no período", "Quando houver receita ou despesa paga neste período, as áreas aparecem aqui.") + "</section>";
+    if (!n) return '<section class="pv-card pv-faturamento">' + cab(tit(c, "faturamento", "Recebido e pago por mês"), inf) + vazio("Sem lançamentos pagos no período", "Quando houver receita ou despesa paga neste período, as áreas aparecem aqui.") + "</section>";
     var d = cmp && cmp.existe ? cmp.delta : {};
     var st = function (rot, valor, dl, bom, cor) { return '<li><span class="pv-st-r"><i style="background:' + cor + '"></i>' + rot + '</span><b class="pv-st-v">' + esc(moeda(valor)) + "</b>" + (dl ? delta({ pct: dl.pct, dir: dl.dir, bom: bom, rotulo: dl.pct === null || dl.pct === undefined ? "" : "vs. " + cmp.rotuloCurto }) : "") + "</li>"; };
     var totais = '<ul class="pv-stats">' + st("Recebido", cx.recebido, d.recebido, "alta", "var(--graf-a)") + st("Pago", cx.pago, d.pago, "baixa", "var(--graf-b)") + st("Resultado", cx.resultado, d.resultado, "alta", "var(--graf-c)") + "</ul>";
@@ -682,7 +689,7 @@
     var svg = graficoArea({ largura: LG(c, 8), altura: 140, rotulosX: meses.map(function (x) { return mesCurto(x.mes); }), series: [{ id: "a", cor: "var(--graf-a)", valores: meses.map(function (x) { return x.recebido; }) }, { id: "b", cor: "var(--graf-b)", valores: meses.map(function (x) { return x.pago; }) }], tips: tips, destino: "financeiro",
       resumo: "Recebido e pago por mês: recebido " + moeda(cx.recebido) + ", pago " + moeda(cx.pago) + ".", gt: function (tip) { return c.gt(tip.t, tip.l, tip.r); } });
     var leg = legenda([{ serie: "a", rotulo: "Recebido", forma: "barra", cor: "var(--graf-a)" }, { serie: "b", rotulo: "Pago", forma: "barra", cor: "var(--graf-b)" }]);
-    return '<section class="pv-card pv-faturamento" aria-labelledby="pv-fat-t">' + cab("Recebido e pago por mês", inf, totais, "pv-fat-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + leg + "</div></section>";
+    return '<section class="pv-card pv-faturamento" aria-labelledby="pv-fat-t">' + cab(tit(c, "faturamento", "Recebido e pago por mês"), inf, totais, "pv-fat-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + leg + "</div></section>";
   }
 
   /* ---------- BLOCO: FLUXO DE CAIXA (barras com degradê + saldo em curva, eixo próprio) ---------- */
@@ -760,7 +767,7 @@
     if (dados.some(function (x) { return x.lucratividade === null; })) notas.push("Mês só com receita ou só com despesa não tem lucratividade para calcular e fica sem ponto.");
     if (vazios > 0) notas.push(N(vazios, "mês sem nenhum lançamento ficou", "meses sem nenhum lançamento ficaram") + " fora do gráfico.");
     var inf = "Resultado sobre o recebido, mês a mês, contra a meta de margem (a faixa verde é a zona acima da meta). " + notas.join(" ");
-    if (!dados.length) return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + cab("Lucratividade por mês", inf, "", "pv-luc-t") + vazio("Nenhum mês com lançamento no período", "Quando houver receita e despesa pagas no mesmo mês, a lucratividade dele aparece aqui.") + "</section>";
+    if (!dados.length) return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + cab(tit(c, "lucro", "Lucratividade por mês"), inf, "", "pv-luc-t") + vazio("Nenhum mês com lançamento no período", "Quando houver receita e despesa pagas no mesmo mês, a lucratividade dele aparece aqui.") + "</section>";
     var boas = dados.map(function (x) { return (x.lucratividade !== null && !x.incompleto) ? x.lucratividade : null; });
     var fracas = dados.map(function (x) { return (x.lucratividade !== null && x.incompleto) ? x.lucratividade : null; });
     var tips = dados.map(function (x) {
@@ -773,7 +780,10 @@
       series: [{ id: "a", cor: "var(--verde)", valores: boas, fmt: pct }, { id: "c", cor: "var(--texto-fraco)", valores: fracas, area: false, fmt: function (v) { return pct(v) + "*"; } }],
       ticks: 5, fmt: function (v) { return Math.round(v) + "%"; }, meta: { v: meta, txt: "meta " + meta + "%" }, tips: tips,
       resumo: "Lucratividade por mês: " + dados.map(function (x) { return mesCurto(x.mes) + " " + (x.lucratividade === null ? "sem custo lançado" : x.lucratividade + "%" + (x.incompleto ? " (custo incompleto)" : "")); }).join(", ") + ". Meta " + meta + "%.", gt: function (tip) { return c.gt(tip.t, tip.l, tip.r); } });
-    return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + cab("Lucratividade por mês", inf, "", "pv-luc-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + "</div></section>";
+    /* ⚠ Modelo C: todo gráfico leva legenda legível (o plano exige). A curva é uma série só, então a legenda diz o que a linha é e, quando existe mês de custo incompleto, o que o asterisco tracejado significa. A meta já vem rotulada dentro do gráfico. */
+    var legL = "";
+    if (c.modelo === "c") legL = legenda([{ serie: "a", rotulo: "Lucratividade (resultado ÷ recebido)", forma: "linha", cor: "var(--verde)" }].concat(fracas.some(function (v) { return v !== null; }) ? [{ serie: "c", rotulo: "Custo incompleto (*)", forma: "tracejada", cor: "var(--texto-fraco)" }] : []));
+    return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + cab(tit(c, "lucro", "Lucratividade por mês"), inf, "", "pv-luc-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + "</div>" + legL + "</section>";
   }
 
   /* ---------- CABEÇALHO E SEGMENTADORES (filtros em chips) ---------- */
@@ -789,7 +799,7 @@
   }
   function topo(m, c) {
     var t = c.topo || {}, ic = '<span class="mod-ic" aria-hidden="true">' + (c.icone ? c.icone("dashboard") : "") + "</span>";
-    var modelo = '<div class="pn-seg pv-modelo" role="group" aria-label="Modelo do painel">' + [["a", "Modelo A"], ["b", "Modelo B"]].map(function (o) { var on = t.modelo === o[0]; return '<button type="button" class="pn-seg-b' + (on ? " on" : "") + '" aria-pressed="' + (on ? "true" : "false") + '" data-gacao="painel-modelo" data-value="' + o[0] + '" title="' + (o[0] === "a" ? "Executivo BI, claro" : "Central escura") + '">' + o[1] + "</button>"; }).join("") + "</div>";
+    var modelo = '<div class="pn-seg pv-modelo" role="group" aria-label="Modelo do painel">' + [["c", "Executivo claro (padrão)"], ["a", "Modelo A"], ["b", "Modelo B"]].map(function (o) { var on = t.modelo === o[0]; return '<button type="button" class="pn-seg-b' + (on ? " on" : "") + '" aria-pressed="' + (on ? "true" : "false") + '" data-gacao="painel-modelo" data-value="' + o[0] + '" title="' + ({ c: "Saudação, seis indicadores, atenção necessária, gráficos e carteira, em fundo claro", a: "Executivo BI com faixa navy", b: "Central escura" })[o[0]] + '">' + o[1] + "</button>"; }).join("") + "</div>";
     var auto = '<label class="pn-filtro pv-auto">Auto <select data-gacao="painel-auto" title="Atualiza sozinho a cada N minutos, enquanto o painel está aberto">' + [[0, "desligada"], [1, "1 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]].map(function (o) { return '<option value="' + o[0] + '"' + (t.auto === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>";
     /* ROTEIRO §2 (23/11/2026): no máximo 2 ações à vista (Atualizar e Relatório) e o
        resto no "Mais" — Modelo A/B, Auto, Expandir, Reduzir, Organizar, metas, demo.
@@ -802,10 +812,12 @@
     var SEP = (typeof global.Modulo !== "undefined" && global.Modulo.SEP) || "-";
     var itensMais = [modelo, auto, SEP, expandir, reduzir, organizar, SEP, t.metasHtml || "", t.criarDemoHtml || ""];
     var mais = (typeof global.Modulo !== "undefined" && global.Modulo.mais) ? global.Modulo.mais(itensMais) : itensMais.filter(function (x) { return x && x !== SEP; }).join("");
-    return '<header class="mod-cab pv-topo"><div class="mod-tit">' + ic + '<div><h1>Painel de Gestão</h1><p class="mod-sub">' + (t.subHtml || "") + "</p></div></div>"
-      + '<div class="pv-acoes">'
+    var acoes = '<div class="pv-acoes">'
       + '<div class="pv-atualiza"><button type="button" class="pv-bt pv-bt-prim" data-gacao="painel-atualizar" title="Recalcula tudo agora">Atualizar</button><span class="pv-atualiz" data-pv-atualiz aria-live="polite">Atualizado às ' + esc(t.hora || "") + "</span></div>"
-      + '<div class="pv-vistas"><button class="btn" data-gacao="painel-imprimir" title="Abre o painel numa janela de impressão; salve como PDF">Relatório</button>' + mais + "</div></div></header>";
+      + '<div class="pv-vistas"><button class="btn" data-gacao="painel-imprimir" title="Abre o painel numa janela de impressão; salve como PDF">Relatório</button>' + mais + "</div></div>";
+    /* Modelo C: saudação no lugar do título da tela (o título "Painel de Gestão" continua na aba e no menu); as ações são as mesmas */
+    if (t.modelo === "c") return '<header class="pc-cab"><div class="pc-cab-t"><h1>' + esc(t.titulo || "Painel de Gestão") + '</h1><p class="pc-cab-sub">Aqui está o resumo da sua operação.</p><p class="pc-cab-data">' + esc(t.dataTxt || "") + (t.chipHtml ? " " + t.chipHtml : "") + "</p></div>" + acoes + "</header>";
+    return '<header class="mod-cab pv-topo"><div class="mod-tit">' + ic + '<div><h1>Painel de Gestão</h1><p class="mod-sub">' + (t.subHtml || "") + "</p></div></div>" + acoes + "</header>";
   }
 
   /* ---------- H. COMERCIAL ---------- */
@@ -952,7 +964,173 @@
     return '<div class="pv-abas-cartao" data-abas="' + esc(g.id) + '"><div class="pn-seg pv-abas" role="group" aria-label="' + esc(g.nome) + ': escolher o gráfico">' + bt + "</div>" + ps + "</div>";
   }
 
+  /* =====================================================================
+   * MODELO C — "Executivo claro" (14/12/2026)
+   * Peças novas, todas em cima do motor (PainelDados.cartoesExecutivo, alertasAtencao, statusCarteira, progressoFinanceiro).
+   * ⚠ Cor nunca é a única pista: cada nível tem palavra e forma de ícone própria (triângulo, círculo, relógio); cada status, a sua.
+   * ⚠ Sem degradê, sem sombra, sem "→" de texto (a seta do rodapé do cartão é um ícone).
+   * ===================================================================== */
+  function diaBR(iso) { var s = String(iso || ""); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : ""; }
+  var SVG16 = function (corpo) { return '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + corpo + "</svg>"; };
+  var ICONE_NIVEL = {
+    critico: SVG16('<path d="M8 1.8 15 14H1z"/><path d="M8 6.2v3.6M8 12v.1"/>'),
+    atencao: SVG16('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.8v4M8 11v.1"/>'),
+    prazo: SVG16('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.6V8l2.5 1.7"/>')
+  };
+  var ICONE_STATUS = {
+    normal: SVG16('<circle cx="8" cy="8" r="6.4"/><path d="M5.2 8.2 7.2 10.2 10.9 6"/>'),
+    atencao: ICONE_NIVEL.atencao,
+    atrasada: ICONE_NIVEL.critico,
+    concluida: SVG16('<path d="M3.5 14V2.5"/><path d="M3.5 3h8.5l-2 3 2 3H3.5"/>')
+  };
+  var CHEVRON = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  /* o seletor de período dentro do cartão do gráfico: aciona o MESMO filtro global (dash-periodo) e diz qual está valendo */
+  function periodoCab(c) {
+    var per = (c.seg && c.seg.per) || "6m", rot = { mes: "Mês", "6m": "6 meses", ano: "Ano", tudo: "Tudo" };
+    return '<div class="pc-per" role="group" aria-label="Período mostrado neste gráfico">' + ["mes", "6m", "ano", "tudo"].map(function (p) {
+      var on = per === p;
+      return '<button type="button" class="pc-per-b' + (on ? " on" : "") + '" data-gacao="dash-periodo" data-value="' + p + '" aria-pressed="' + (on ? "true" : "false") + '">' + rot[p] + "</button>";
+    }).join("") + "</div>";
+  }
+
+  /* ---------- os 6 cartões ---------- */
+  function kpiC(k, m, c) {
+    var valorTxt = k.tipo === "pct" ? (k.valor === null ? "—" : fmtNumBR(k.valor, 1) + "%") : (k.tipo === "n" ? String(k.valor) : moeda(k.valor));
+    var margem = k.id === "margem", inc = margem && k.custoIncompleto && k.custoIncompleto.sim, fraco = margem && (k.valor === null || inc);
+    var extra = [], tend = "", sub = "", ver = "";
+    if (k.tipo === "moeda") extra.push(["Valor exato", c.fmtMoeda(k.valor)]);
+    if (margem) extra.push(["Meta", fmtNumBR(k.meta, 0) + "%"]);
+    if (k.vencido) extra.push(["Vencido", c.fmtMoeda(k.vencido.valor)]);
+    var selo = "";
+    if (inc) {
+      var por = k.custoIncompleto.motivo === "sem-custo" ? "Nenhum custo pago lançado no período." : "O custo pago é " + Math.round(k.custoIncompleto.razao * 100) + "% do recebido. Abaixo de 15% a margem ainda não é confiável.";
+      selo = '<span class="pv-selo pv-selo-aviso" title="' + esc(por) + '">custo incompleto</span>';
+      extra.push(["Atenção", por]);
+    }
+    if (k.financeiro) {
+      /* tendência só com comparação de verdade; sem ela o cartão diz isso (nunca uma seta inventada) */
+      tend = k.delta ? delta(k.delta) : '<span class="pc-k-sem">sem comparação no período</span>';
+      if (k.vencido) sub = '<span class="pc-k-venc">' + ICONE_NIVEL.critico + "<b>" + esc(moeda(k.vencido.valor)) + "</b> " + esc(N(k.vencido.n, "vencida", "vencidas")) + "</span>";
+      else if (k.sub) sub = '<span class="pc-k-sub">' + esc(k.sub) + "</span>";
+    } else if (k.id === "obrasAtivas") {
+      tend = '<span class="pc-k-cmp">de ' + esc(N(k.de, "obra", "obras")) + " cadastradas</span>";
+      sub = k.atrasadas > 0 ? '<span class="pc-k-venc">' + ICONE_NIVEL.critico + "<b>" + k.atrasadas + "</b> " + (k.atrasadas === 1 ? "atrasada" : "atrasadas") + "</span>" : '<span class="pc-k-sub">nenhuma atrasada</span>';
+    } else {
+      var partes = [["critico", k.critico, k.critico === 1 ? "crítico" : "críticos"], ["atencao", k.atencao, "atenção"], ["prazo", k.prazo, "prazo"]].filter(function (p) { return p[1] > 0; });
+      tend = partes.length ? '<span class="pc-k-niveis">' + partes.map(function (p) { return '<span class="pc-k-nv pc-nv-' + p[0] + '">' + ICONE_NIVEL[p[0]] + "<b>" + p[1] + "</b> " + p[2] + "</span>"; }).join("") + "</span>" : '<span class="pc-k-cmp">nada esperando você</span>';
+    }
+    if (k.ir === "fila") ver = '<button type="button" class="pc-k-ver" data-gacao="painel-fila-abrir">Ver detalhes' + CHEVRON + "</button>";
+    else if (k.ir === "financeiro") ver = '<button type="button" class="pc-k-ver" data-gacao="graf-ir" data-destino="financeiro">Ver detalhes' + CHEVRON + "</button>";
+    else ver = '<button type="button" class="pc-k-ver" data-view="' + esc(k.ir) + '">Ver detalhes' + CHEVRON + "</button>";
+    return '<li class="pc-kpi pc-k-' + k.id + (fraco ? " pc-kpi-fraco" : "") + (k.tom === "neg" ? " pc-kpi-neg" : "") + '"><div class="pc-k-topo"><span class="pc-k-r">' + esc(k.rotulo) + selo + "</span>" + info(k.rotulo, k.ajuda, extra)
+      + '<span class="pc-k-ic" aria-hidden="true">' + icone(k.id) + '</span></div><div class="pc-k-v pv-tn">' + esc(valorTxt) + '</div><div class="pc-k-t">' + tend + "</div>" + (sub ? '<div class="pc-k-s">' + sub + "</div>" : "") + ver + "</li>";
+  }
+  function blKpisC(m, c) {
+    var cartoes = PD().cartoesExecutivo(m), mostrar = [], vazioFin = "";
+    cartoes.forEach(function (k) {
+      if (k.financeiro && !c.podeFin) return;
+      if (k.financeiro && !c.temFin) return;
+      mostrar.push(k);
+    });
+    if (c.podeFin && !c.temFin) vazioFin = '<li class="pc-kpi pc-kpi-vazio"><b>Sem lançamentos no Financeiro ainda</b><p>Registre uma receita ou uma despesa e o caixa, a margem e o que falta receber e pagar aparecem aqui.</p><button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button></li>';
+    var cmp = m.comparacao;
+    var nota = (cmp ? (cmp.existe ? "As variações são em relação " + cmp.rotuloPrep + " (" + diaCurto(cmp.ini) + " a " + diaCurto(cmp.fim) + "). " : "Não há lançamento pago " + cmp.rotuloPrep + " (" + diaCurto(cmp.ini) + " a " + diaCurto(cmp.fim) + "): sem variação para mostrar. ") : "Em “desde sempre” não há período para comparar. ")
+      + "Onde não aparece seta, o sistema não guarda histórico para comparar (só o que está em aberto agora).";
+    return '<section class="pc-kpis-sec" aria-labelledby="pc-kpis-t"><h2 class="pv-sr" id="pc-kpis-t">Indicadores principais</h2><ul class="pc-kpis">' + vazioFin + mostrar.map(function (k) { return kpiC(k, m, c); }).join("") + "</ul>"
+      + '<p class="pc-kpis-info">Como as variações são calculadas' + info("Variações dos indicadores", nota) + "</p></section>";
+  }
+
+  /* ---------- "Atenção necessária": a fila em três níveis ---------- */
+  function alertaC(a, c) {
+    var x = a.x, t = c.decisao(x), quanto = quantoDe(x, c), nv = PD().NIVEIS_ALERTA[a.nivel];
+    return '<li class="pc-al pc-al-' + a.nivel + '"><span class="pc-al-nivel">' + ICONE_NIVEL[a.nivel] + "<b>" + esc(nv.rotulo) + "</b></span>"
+      + '<span class="pc-al-corpo"><span class="pc-al-t">' + t.titulo + '</span><span class="pc-al-d">' + t.detalhe + "</span></span>"
+      + '<span class="pc-al-v pv-tn">' + esc(quanto) + "</span>"
+      + '<span class="pc-al-ac">' + c.botao(x, t.botao) + '<button type="button" class="pn-btn pc-al-adiar" data-gacao="painel-adiar" data-id="' + esc(x.chave) + '" title="Sai da fila por ' + PD().DIAS_ADIAR + ' dias e volta sozinho">Adiar ' + PD().DIAS_ADIAR + "d</button></span></li>";
+  }
+  function blAtencaoC(m, c) {
+    var lista = PD().alertasAtencao(m), n = lista.length, adiados = (m.decisoesAdiadas || []).length;
+    var sub = n ? esc(N(n, "ponto espera", "pontos esperam")) + " por você" + (m.emJogo > 0 && c.podeFin ? ", " + esc(moeda(m.emJogo)) + " em jogo" : "") : "nada pendente";
+    var todas = (n || adiados) ? '<button type="button" class="pn-ctl pc-al-todas" data-gacao="painel-fila-abrir">Ver todas (' + n + ")</button>" : "";
+    var corpo = n ? '<ol class="pc-alertas">' + lista.slice(0, 6).map(function (a) { return alertaC(a, c); }).join("") + "</ol>"
+      : '<p class="pc-al-vazio">Nenhuma decisão esperando você.' + (adiados ? " " + esc(N(adiados, "ponto adiado volta", "pontos adiados voltam")) + " sozinho quando vencer." : "") + "</p>";
+    return '<section class="pc-card pc-atencao pn-hoje" aria-labelledby="pc-at-t"><div class="pc-sec-cab"><div><h2 id="pc-at-t">Atenção necessária</h2><p class="pc-sec-sub">' + sub + "</p></div>" + todas + "</div>" + corpo
+      + (n > 6 ? '<p class="pc-al-resto">Mostrando as 6 primeiras, de ' + n + ".</p>" : "") + "</section>";
+  }
+
+  /* ---------- gráfico "Faturamento por obra": o ranking de quem mais recebeu (acumulado, por isso sem seletor de período) ---------- */
+  function blTopObrasC(m, c) {
+    if (!c.podeFin || !c.temFin) return "";
+    var itens = (m.topFaturamento || []).map(function (o) { return { id: o.id, rotulo: o.nome, valor: o.valor, cor: "var(--graf-a)" }; });
+    var inf = "As obras que mais receberam, acumulado desde o início (regime de caixa). Não muda com o período: o recebido de cada obra é de toda a vida dela. Clique numa obra para ver só ela no painel.";
+    var corpo = itens.length ? topLista(itens, { tom: "azul", gt: c.gt, rotuloValor: "Recebido (acumulado)", fmtExato: c.fmtMoeda }) : vazio("Nenhuma obra recebeu ainda", "Escolha a obra ao lançar a receita e o ranking aparece aqui.");
+    return '<section class="pv-card pv-topobras" aria-labelledby="pv-tob-t">' + cab("Faturamento por obra", inf, '<span class="pc-per-fixo">acumulado desde o início</span>', "pv-tob-t") + corpo + "</section>";
+  }
+
+  /* ---------- a tabela da carteira (10 colunas; sem Financeiro, 5) ---------- */
+  function barraC(pct, tipo, tit) {
+    if (pct === null || pct === undefined) return '<span class="pv-fraco" title="' + esc(tit) + '">—</span>';
+    var w = Math.max(0, Math.min(100, pct)), tx = tit.split(".")[0] + ": " + pct + "%";
+    return '<span class="pc-barra pc-barra-' + tipo + '" role="img" aria-label="' + esc(tx) + '" title="' + esc(tx) + '"><span class="pc-barra-t"><i style="width:' + w + '%"></i></span><b class="pv-tn">' + pct + "%</b></span>";
+  }
+  function prazoC(l) {
+    var pz = l.prazo || {};
+    if (l.status === "concluida" || pz.entregue || l.entregue) return '<span class="pc-prazo"><b>Entregue</b></span>';
+    if (!pz.temDatas) return '<span class="pv-fraco" title="Informe o início e o término da obra para ver o prazo">—</span>';
+    var d = pz.dias, txt = d < 0 ? "vencido há " + N(-d, "dia", "dias") : (d === 0 ? "vence hoje" : "faltam " + N(d, "dia", "dias"));
+    return '<span class="pc-prazo' + (d < 0 ? " pc-prazo-venc" : "") + '"><b class="pv-tn">' + esc(diaBR(l.fim)) + '</b><small>' + esc(txt) + (pz.terminoSuspeito ? ", confira a data" : "") + "</small></span>";
+  }
+  function pilC(l) {
+    var s = PD().statusCarteira(l);
+    return '<span class="pc-pil pc-pil-' + s + '">' + ICONE_STATUS[s] + esc(PD().STATUS_CARTEIRA[s].rotulo) + "</span>";
+  }
+  var ROT_CAD = { andamento: "Em andamento", planejamento: "Planejamento", pausada: "Pausada", concluida: "Concluída" };
+  function linhaTabC(l, c, fin) {
+    var mot = (l.atencao && l.atencao.motivos || []).filter(function (x) { return x.cod === "vencidas" || x.cod === "estouro" || x.cod === "sem-diario"; })[0];
+    var td = function (rot, cls, html) { return '<td class="' + cls + '" data-rotulo="' + esc(rot) + '">' + html + "</td>"; };
+    var pf = PD().progressoFinanceiro(l), st = PD().statusCarteira(l);
+    var nome = '<th scope="row" class="pc-ob-nome"><button type="button" class="pv-ob-link" data-gopen="obras:' + esc(l.id) + '" title="' + esc(l.nome) + '">' + esc(l.nome) + '</button><small class="pc-ob-cad">' + esc(ROT_CAD[l.status] || l.status || "") + "</small>" + (mot && st !== "concluida" ? '<small class="pv-ob-mot">' + esc(mot.texto) + "</small>" : "") + "</th>";
+    return '<tr class="pv-ob pc-ob pc-ob-' + st + '">' + nome
+      + td("Progresso físico", "pc-c-bar", barraC(l.avanco, "fis", l.avanco === null || l.avanco === undefined ? "Sem medição lançada: o físico ainda não foi medido" : "Progresso físico medido"))
+      + (fin ? td("Progresso financeiro", "pc-c-bar", barraC(pf.pct, "fin", pf.semContrato ? "Sem contrato cadastrado: não há valor contratado para comparar com o recebido" : (pf.acima ? "Recebido acima do valor contratado: confira se falta lançar um aditivo" : "Progresso financeiro (recebido dividido pelo contratado)")) + (pf.acima ? '<small class="pv-sc">acima do contratado</small>' : "")) : "")
+      + td("Prazo", "pc-c-prazo", prazoC(l))
+      + (fin ? td("Valor contratado", "pv-num", l.contratado > 0 ? '<span title="' + esc(c.fmtMoeda(l.contratado)) + '">' + esc(moeda(l.contratado)) + "</span>" : (l.base > 0 ? '<span title="' + esc(c.fmtMoeda(l.base) + " (valor cadastrado na obra, sem contrato)") + '">' + esc(moeda(l.base)) + '<small class="pv-sc">sem contrato</small></span>' : '<span class="pv-fraco">—</span>'))
+        + td("Valor recebido", "pv-num", l.recebido > 0 ? '<span title="' + esc(c.fmtMoeda(l.recebido)) + '">' + esc(moeda(l.recebido)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
+        + td("Custos", "pv-num", l.custoPago > 0 ? '<span title="' + esc(c.fmtMoeda(l.custoPago)) + '">' + esc(moeda(l.custoPago)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
+        + td("Margem", "pv-num", margemCelula(l, c)) : "")
+      + td("Status", "pc-c-status", pilC(l))
+      + td("Ação", "pc-c-acao", '<button type="button" class="pn-btn pc-ver" data-gopen="obras:' + esc(l.id) + '" aria-label="Ver detalhes de ' + esc(l.nome) + '">Ver detalhes</button>') + "</tr>";
+  }
+  function tabelaC(v, c, fin, escondidas) {
+    var cols = [{ k: "nome", r: "Obra" }, { k: "fisico", r: "Progresso físico" }]
+      .concat(fin ? [{ k: "financeiro", r: "Progresso financeiro" }] : [])
+      .concat([{ k: "marco", r: "Prazo" }])
+      .concat(fin ? [{ k: "contratado", r: "Valor contratado", n: 1 }, { k: "recebido", r: "Valor recebido", n: 1 }, { k: "custo", r: "Custos", n: 1 }, { k: "margem", r: "Margem", n: 1 }] : [])
+      .concat([{ k: "status", r: "Status" }, { k: null, r: "Ação" }]);
+    var th = cols.map(function (col) {
+      if (!col.k) return '<th scope="col" class="pc-th-s">' + esc(col.r) + "</th>";
+      var ativa = v.ordem === col.k, sort = ativa ? (v.dir === "asc" ? "ascending" : "descending") : "none";
+      return '<th scope="col" class="' + (col.n ? "pv-num " : "") + 'pc-th-' + col.k + '" aria-sort="' + sort + '"><button type="button" class="pv-th' + (ativa ? " on" : "") + '" data-gacao="painel-obras-ordem" data-value="' + col.k + '" title="Ordenar por ' + esc(col.r.toLowerCase()) + '">' + esc(col.r)
+        + '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M4 1 7 4.6H1z" fill="currentColor" opacity="' + (ativa && v.dir === "asc" ? 1 : 0.35) + '"/><path d="M4 11 1 7.4h6z" fill="currentColor" opacity="' + (ativa && v.dir === "desc" ? 1 : 0.35) + '"/></svg></button></th>';
+    }).join("");
+    var corpo = v.itens.map(function (l) { return linhaTabC(l, c, fin); }).join("");
+    var soma = { b: 0, r: 0, c: 0 };
+    /* ⚠ o total soma o MESMO número que a célula mostra: contrato, ou o valor cadastrado da obra quando ela não tem contrato */
+    v.itens.forEach(function (l) { soma.b += (l.contratado > 0 ? l.contratado : (l.base || 0)); soma.r += l.recebido || 0; soma.c += l.custoPago || 0; });
+    var pe = fin && v.itens.length > 1 ? '<tfoot><tr><th scope="row" colspan="4">Total de ' + N(v.itens.length, "obra", "obras") + '</th><td class="pv-num" data-rotulo="Valor contratado">' + esc(moeda(soma.b)) + '</td><td class="pv-num" data-rotulo="Valor recebido">' + esc(moeda(soma.r)) + '</td><td class="pv-num" data-rotulo="Custos">' + esc(moeda(soma.c)) + '</td><td colspan="3"></td></tr></tfoot>' : "";
+    var html = '<div class="pv-tabela-wrap pc-tabela-wrap"><table class="pv-tab pc-tab"><caption class="pv-sr">Carteira de obras: progresso físico e financeiro, prazo' + (fin ? ", valores, custos e margem" : "") + ', status e ação</caption><thead><tr>' + th + "</tr></thead><tbody>" + corpo + "</tbody>" + pe + "</table></div>";
+    if (escondidas) html += '<div class="pv-vertodas"><button type="button" class="pn-ctl" data-gacao="painel-obras-mais">Ver todas as ' + (v.itens.length + escondidas) + " obras</button></div>";
+    if (v.semMovimento.length) {
+      html += '<details class="pv-semmov"><summary>Mais ' + N(v.semMovimento.length, "obra", "obras") + " sem movimento</summary><ul>"
+        + v.semMovimento.map(function (l) { return '<li><button type="button" class="pv-ob-link" data-gopen="obras:' + esc(l.id) + '">' + esc(l.nome) + "</button>" + pilStatus(l.status) + "</li>"; }).join("") + "</ul></details>";
+    }
+    return html;
+  }
+
   var PainelUI = {
+    periodoCab: periodoCab, tabelaC: tabelaC,
+    blocosC: { kpis: function (m, c) { CTX = c; return blKpisC(m, c); }, atencao: function (m, c) { CTX = c; return blAtencaoC(m, c); }, topobras: function (m, c) { var cc = Object.create(c); cc.cabExtra = ""; CTX = cc; return blTopObrasC(m, cc); } },
     abas: abas,
     escala: escala, colocar: colocar, retRotulo: retRotulo, cruzaLinha: cruzaLinha, graficoBL: graficoBL, spark: spark, delta: delta, agrupar: agrupar, escolherFila: escolherFila,
     obrasCorpo: function (m, c) { CTX = c; return obrasCorpo(m, c); }, filaCompleta: filaCompleta, duplaBarra: duplaBarra,

@@ -126,7 +126,7 @@
     quadrado: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
     tema: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>',
     expandir: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-    sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>',
+    sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>', lua: '<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/>',   /* lua: par do sol no botão de tema do topo (js/ui.js botaoTemaHtml) */
     avancar: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
     elevar: '<path d="M12 17V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/>',   /* ELEVAR (js/bimelevarui.js): a seta sobe da linha do nível */
     apoiar: '<path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M3 21h18"/><path d="M5 17h14"/>',   /* APOIAR EM… (js/bimapoiarui.js): a seta desce até a superfície */

@@ -86,7 +86,16 @@
   var BLOCOS_ANTIGOS = { tiles: "kpis", posicao: null, orcado: null };   /* null = o número mudou de casa (kpis / carteira) */
   var CMP_MODOS = { anterior: 1, ano: 1 };
   var VISTAS_OBRAS = { tabela: 1, galeria: 1 };
-  var MODELOS = { a: 1, b: 1 };          /* A = Executivo BI claro · B = Central escura */
+  /* A = Executivo BI (faixa navy) · B = Central escura · C = Executivo claro, o PADRÃO desde 14/12/2026 (saudação, 6 cartões, "Atenção necessária",
+     gráficos 2×2 e a carteira). ⚠ O padrão é o C: quem nunca escolheu nada abre nele; quem escolheu A ou B continua onde está (o A/B agora é gravado). */
+  var MODELOS = { a: 1, b: 1, c: 1 };
+  var MODELO_PADRAO = "c";
+  /* "Atenção necessária" (Modelo C): a fila sai em três níveis, do mais grave ao menos grave. O texto do nível vai escrito na tela: cor nunca é a única pista. */
+  var NIVEIS_ALERTA = { critico: { ordem: 0, rotulo: "Crítico" }, atencao: { ordem: 1, rotulo: "Atenção" }, prazo: { ordem: 2, rotulo: "Prazo" } };
+  var ORDEM_NIVEL = { critico: 0, atencao: 1, prazo: 2 };
+  var CODIGOS_ATENCAO = { vencido: 1, defasagem: 1, concluir: 1, "medicoes-aprovar": 1, "aprovado-nao-pago": 1, "sem-contrato": 1 };
+  /* status da obra na carteira (a pílula da tabela): é OUTRA coisa que o status cadastral (andamento, planejamento…) */
+  var STATUS_CARTEIRA = { normal: { rotulo: "Normal", gravidade: 1 }, atencao: { rotulo: "Atenção", gravidade: 2 }, atrasada: { rotulo: "Atrasada", gravidade: 3 }, concluida: { rotulo: "Concluída", gravidade: 0 } };
   var AUTOS = { 0: 1, 1: 1, 5: 1, 10: 1, 30: 1 };   /* minutos da atualização automática (0 = desligada) */
   var LIMITE_CUSTO_INCOMPLETO = 0.15;   /* custo pago abaixo de 15% do recebido: a margem não é confiável */
   var SEMANAS_PREVISAO = 13;
@@ -280,7 +289,7 @@
       return out;
     },
     _prefsLimpas: function (f, hojeISO) {
-      var out = { obra: null, per: null, multi: false, status: "", comparar: false, cmp: "anterior", vista: "tabela", modelo: "a", auto: 0, compacto: false, blocos: null, adiados: {} };
+      var out = { obra: null, per: null, multi: false, status: "", comparar: false, cmp: "anterior", vista: "tabela", modelo: MODELO_PADRAO, auto: 0, compacto: false, blocos: null, adiados: {} };
       if (!ehObj(f)) return out;
       if (typeof f.obra === "string" && f.obra) out.obra = f.obra;
       else if (ehArr(f.obra)) {
@@ -317,7 +326,7 @@
       if (own(p, "comparar")) { if (p.comparar === true) r.comparar = true; else delete r.comparar; }
       if (own(p, "cmp")) { if (typeof p.cmp === "string" && own(CMP_MODOS, p.cmp) && p.cmp !== "anterior") r.cmp = p.cmp; else delete r.cmp; }
       if (own(p, "vista")) { if (typeof p.vista === "string" && own(VISTAS_OBRAS, p.vista) && p.vista !== "tabela") r.vista = p.vista; else delete r.vista; }
-      if (own(p, "modelo")) { if (typeof p.modelo === "string" && own(MODELOS, p.modelo) && p.modelo !== "a") r.modelo = p.modelo; else delete r.modelo; }
+      if (own(p, "modelo")) { if (typeof p.modelo === "string" && own(MODELOS, p.modelo) && p.modelo !== MODELO_PADRAO) r.modelo = p.modelo; else delete r.modelo; }
       if (own(p, "auto")) { if (typeof p.auto === "number" && own(AUTOS, p.auto) && p.auto > 0) r.auto = p.auto; else delete r.auto; }
       if (own(p, "compacto")) { if (p.compacto === true) r.compacto = true; else delete r.compacto; }
       /* `bv` carimba a lista gravada com a versão dos blocos: sem ele a leitura trata a lista como a antiga (e migra) */
@@ -544,7 +553,7 @@
      * para o grupo recolhido "mais N" — em andamento NUNCA é escondida. Ordem padrão = quem
      * precisa de atenção primeiro (a mesma pontuação do cartão antigo); a pessoa troca pela coluna.
      * ------------------------------------------------------------------ */
-    ORDENS_CARTEIRA: { atencao: 1, nome: 1, desvio: 1, contratado: 1, recebido: 1, custo: 1, margem: 1, orcado: 1, marco: 1 },
+    ORDENS_CARTEIRA: { atencao: 1, nome: 1, desvio: 1, contratado: 1, recebido: 1, custo: 1, margem: 1, orcado: 1, marco: 1, fisico: 1, financeiro: 1, status: 1 },
     carteiraObras: function (todas, o) {
       o = o || {};
       var self = this, lista = (ehArr(todas) ? todas : []).filter(function (l) { return !!l; });
@@ -572,6 +581,10 @@
         if (k === "custo") return num(l.custoPago) > 0 ? num(l.custoPago) : null;
         if (k === "margem") return l.margem === null || l.margem === undefined ? null : l.margem;
         if (k === "orcado") return l.orcadoPct === null || l.orcadoPct === undefined ? null : l.orcadoPct;
+        /* Modelo C: as colunas novas. Status ordena pela gravidade (atrasada primeiro quando "desc"); o financeiro sem contrato fica sem valor (vai para o fim) */
+        if (k === "fisico") return (l.avanco === null || l.avanco === undefined) ? null : l.avanco;
+        if (k === "financeiro") return self.progressoFinanceiro(l).pct;
+        if (k === "status") return STATUS_CARTEIRA[self.statusCarteira(l)].gravidade;
         if (k === "marco") return (l.prazo && l.prazo.dias !== null && l.prazo.dias !== undefined && !l.entregue) ? l.prazo.dias : null;
         return (l.atencao && l.atencao.pontos) || 0;
       };
@@ -665,6 +678,88 @@
       var mk = this.proximoMarco(l);
       if (l && l.status === "planejamento" && pz.temDatas && pz.dias !== null && !pz.vencido) mk = { tom: "neutro", texto: "Entrega em " + pz.dias + " dias" };
       return mk;
+    },
+    /* ------------------------------------------------------------------
+     * MODELO C (14/12/2026) — o que a tela "Executivo claro" precisa decidir, sem DOM.
+     * ------------------------------------------------------------------ */
+    NIVEIS_ALERTA: NIVEIS_ALERTA,
+    STATUS_CARTEIRA: STATUS_CARTEIRA,
+    MODELO_PADRAO: MODELO_PADRAO,
+    /* "Bom dia, equipe!": a saudação do topo do Modelo C. A hora vem de fora (o motor não lê o relógio). */
+    tituloExecutivo: function (hora) { return this.saudacao(hora) + ", equipe!"; },
+    /* O NÍVEL de uma decisão da fila:
+         crítico (vermelho) = dinheiro em risco ou inconsistente (conta vencida, custo acima do orçado, reconciliação, pago sem receita, aviso de erro);
+         atenção (laranja)  = alguém precisa agir (prazo vencido, defasagem, concluir obra, medição a aprovar, boletim aprovado sem receita, sem contrato);
+         prazo (amarelo)    = o resto: entrega próxima, conta só a vencer, cadastro a completar.
+       ⚠ Item do "Atenção" do sistema (código "atencao") traz a própria gravidade: 3 = crítico, 2 = atenção; gravidade máxima não vira amarelo. */
+    nivelAlerta: function (x) {
+      if (!x) return "prazo";
+      if (x.codigo === "contas") return (x.vencidas > 0) ? "critico" : "prazo";
+      if (x.codigo === "estouro" || x.codigo === "reconciliacao" || x.codigo === "pago-sem-receita") return "critico";
+      if (x.codigo === "aviso") return /erro|falha|inconsist/i.test(String(x.avisoTipo || "")) ? "critico" : "prazo";
+      if (x.codigo === "atencao") return x.gravidade >= 3 ? "critico" : (x.gravidade === 2 ? "atencao" : "prazo");
+      if (own(CODIGOS_ATENCAO, x.codigo)) return "atencao";
+      return "prazo";
+    },
+    /* a lista "Atenção necessária": uma linha por decisão ATIVA da fila (adiadas ficam fora, como na fila), crítico → atenção → prazo.
+       Dentro do nível vale a ordem que a fila já tinha (gravidade, depois valor, depois dias). */
+    alertasAtencao: function (m) {
+      var self = this, ds = (m && ehArr(m.decisoes)) ? m.decisoes : [];
+      return ds.map(function (x, i) { return { x: x, nivel: self.nivelAlerta(x), i: i }; }).sort(function (a, b) {
+        return (ORDEM_NIVEL[a.nivel] - ORDEM_NIVEL[b.nivel]) || (a.i - b.i);
+      });
+    },
+    resumoAlertas: function (m) {
+      var r = { total: 0, critico: 0, atencao: 0, prazo: 0 };
+      this.alertasAtencao(m).forEach(function (a) { r.total++; r[a.nivel]++; });
+      return r;
+    },
+    /* O STATUS da obra na carteira. Concluída = status concluída (nunca atrasada, mesmo com prazo vencido). Atrasada = prazo vencido sem 100% medido,
+       ou desvio "atrás" com tom de alerta. Atenção = desvio "atrás" leve, entrega em até 15 dias com menos de 90% medido (ou sem medição),
+       custo acima do orçado, ou 100% medido com prazo vencido (pede concluir a obra). O resto é normal. */
+    statusCarteira: function (l) {
+      if (!l) return "normal";
+      var pz = l.prazo || {}, d = l.desvio || {}, av = (l.avanco === undefined || l.avanco === null) ? null : l.avanco;
+      if (l.status === "concluida" || l.entregue || pz.entregue) return "concluida";
+      var cheio = av !== null && av >= 100;
+      if (pz.temDatas && pz.vencido && !cheio) return "atrasada";
+      if (d.tipo === "atras" && d.tom === "alerta") return "atrasada";
+      if (d.tipo === "atras") return "atencao";
+      if (cheio && pz.vencido) return "atencao";
+      if (pz.temDatas && !pz.vencido && pz.dias >= 0 && pz.dias <= 15 && !cheio && (av === null || av === undefined || av < 90)) return "atencao";
+      if (l.orcado && l.orcado.estourou) return "atencao";
+      return "normal";
+    },
+    /* a barra "progresso financeiro" = recebido ÷ contratado. Sem contrato vivo não há contra o que dividir: sem barra (o valor cadastrado na obra não é contrato). */
+    progressoFinanceiro: function (l) {
+      var ctr = num(l && l.contratado), rec = num(l && l.recebido);
+      if (!(ctr > 0)) return { pct: null, semContrato: true };
+      /* estorno (recebido negativo) não vira "-10%"; acima de 100 é número real (aditivo não lançado) e a tela avisa */
+      var pct = Math.max(0, Math.round(rec / ctr * 100));
+      return { pct: pct, semContrato: false, acima: pct > 100 };
+    },
+    /* Os SEIS cartões do Modelo C. Quatro vêm de m.kpis; "Obras ativas" e "Alertas pendentes" saem daqui (nenhum número novo: m.obras e m.decisoes).
+       Tendência só existe onde o motor tem comparação (delta); sem ela o cartão diz "sem comparação no período" (semComparacao) — nunca uma seta inventada.
+       Obras ativas e Alertas não têm histórico guardado: não ganham seta. */
+    cartoesExecutivo: function (m) {
+      var self = this, kp = {};
+      (m.kpis || []).forEach(function (k) { kp[k.id] = k; });
+      var fin = function (id, tipo) {
+        var k = kp[id] || { id: id, rotulo: id, valor: null };
+        return { id: k.id, rotulo: k.rotulo, tipo: tipo, valor: k.valor, tom: k.tom || "", delta: k.delta || null, semComparacao: !k.delta, sub: k.sub || "", vencido: k.vencido || null,
+          custoIncompleto: k.custoIncompleto || null, meta: k.meta === undefined ? null : k.meta, ir: k.ir || "financeiro", ajuda: k.ajuda || "", financeiro: true };
+      };
+      var resumo = this.resumoAlertas(m), linhas = (m.obras && m.obras.todas) || [];
+      /* ⚠ Conta pela MESMA regra da pílula da tabela (statusCarteira). Antes contava por desvio.tipo === "atras": obra com prazo vencido e sem medição
+         saía "Atrasada" na tabela e o cartão dizia "nenhuma atrasada"; e desvio leve (pílula "Atenção") contava como atrasada no cartão. */
+      var atrasadas = linhas.filter(function (l) { return l && l.status === "andamento" && self.statusCarteira(l) === "atrasada"; }).length;
+      return [
+        fin("caixaHoje", "moeda"), fin("aReceber", "moeda"), fin("aPagar", "moeda"), fin("margem", "pct"),
+        { id: "obrasAtivas", rotulo: "Obras ativas", tipo: "n", valor: m.obras.emAndamento, de: m.obras.total, atrasadas: atrasadas, delta: null, semComparacao: null, ir: "obras", financeiro: false,
+          ajuda: "Obras com status em andamento. 'Atrasadas' são as que o calendário já consumiu mais do que o físico medido (ou cujo prazo venceu sem estar 100% medidas)." },
+        { id: "alertas", rotulo: "Alertas pendentes", tipo: "n", valor: resumo.total, critico: resumo.critico, atencao: resumo.atencao, prazo: resumo.prazo, delta: null, semComparacao: null, ir: "fila", financeiro: false,
+          ajuda: "Pontos da fila \"Atenção necessária\" que esperam decisão. Crítico é dinheiro em risco; atenção é o que alguém precisa resolver; prazo é o que ainda dá tempo." }
+      ];
     },
     janela: function (periodo, hojeISO) {
       var hoje = data(hojeISO);

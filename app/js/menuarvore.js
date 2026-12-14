@@ -113,9 +113,94 @@
     return achado;
   }
 
+  /* --------------------------------------------------------------------
+   * SEÇÕES DA BARRA (14/12/2026) — Planejamento · Operação · Gestão · Análise · Sistema
+   *
+   * POR QUE EXISTE. Com a barra em lista (ícone + rótulo, 240 px), onze
+   * entradas no mesmo nível voltariam a ser o muro de 37 linhas que a árvore
+   * tirou. Os títulos de seção dão ao olho onde parar: quem quer "Compras"
+   * procura em GESTÃO, não lê a barra de cima a baixo.
+   *
+   * ⚠ É AGRUPAMENTO DE APRESENTAÇÃO, NÃO DE PERMISSÃO. Quem decide se o módulo
+   * aparece é o RBAC/licença (js/gestao.js `renderSidebar`, antes de `montar`).
+   * Aqui só se distribui o que já chegou. Por isso seção sem nada some (sub-
+   * usuário sem Relatórios não vê o título ANÁLISE vazio).
+   *
+   * ⚠ NENHUM MÓDULO PODE SUMIR AQUI. A chave de um nó é o id do GRUPO, ou — para
+   * item solto — o id do módulo e, na falta, o grupo dele (grupo de um filho só
+   * vira item, e o item carrega `g`). O que não casa em lugar nenhum vai para
+   * a seção "Outros", no fim: módulo novo de uma versão futura aparece
+   * mesmo que ninguém lembre de pôr no mapa, em vez de sumir da barra.
+   * ------------------------------------------------------------------ */
+  var SECOES = {
+    ordem: [
+      { id: "inicio", titulo: "" },
+      { id: "planejamento", titulo: "Planejamento" },
+      { id: "operacao", titulo: "Operação" },
+      { id: "gestao", titulo: "Gestão" },
+      { id: "analise", titulo: "Análise" },
+      { id: "sistema", titulo: "Sistema" }
+    ],
+    /* chave -> [seção, posição dentro da seção] */
+    chaves: {
+      dashboard: ["inicio", 0],
+      orcar: ["planejamento", 0], bim: ["planejamento", 1], orgao: ["planejamento", 2],
+      obra: ["operacao", 0], canteiro: ["operacao", 1], equipe: ["operacao", 2],
+      dinheiro: ["gestao", 0], suprimentos: ["gestao", 1], ativos: ["gestao", 2],
+      relatorios: ["analise", 0],
+      config: ["sistema", 0]
+    }
+  };
+
+  function chaveDoNo(no, chaves) {
+    if (!no) return "";
+    if (no.tipo === "grupo") return chaves[no.id] ? no.id : "";
+    if (no.tipo !== "item" || !no.mod) return "";
+    if (chaves[no.mod.id]) return no.mod.id;
+    var g = texto(no.mod.g);
+    return g && chaves[g] ? g : "";
+  }
+
+  /* secoes(arvore, mapa) -> [{ id, titulo, nos:[nó] }], só as não vazias, na ordem do mapa */
+  function secoes(arvore, mapa) {
+    mapa = mapa || SECOES;
+    var ordem = mapa.ordem || [], chaves = mapa.chaves || {};
+    var por = {}, sobras = [];
+    ordem.forEach(function (s) { por[s.id] = []; });
+    (arvore || []).forEach(function (no, i) {
+      if (!no || no.tipo === "sep") return;
+      var k = chaveDoNo(no, chaves), alvo = k ? chaves[k] : null;
+      if (alvo && por[alvo[0]]) por[alvo[0]].push({ no: no, pos: alvo[1] || 0, i: i });
+      else sobras.push(no);
+    });
+    var saida = [];
+    ordem.forEach(function (s) {
+      var l = por[s.id];
+      if (!l.length) return;
+      l.sort(function (a, b) { return (a.pos - b.pos) || (a.i - b.i); });
+      saida.push({ id: s.id, titulo: texto(s.titulo), nos: l.map(function (x) { return x.no; }) });
+    });
+    if (sobras.length) saida.push({ id: "outros", titulo: "Outros", nos: sobras });
+    return saida;
+  }
+
+  /* ids de TODOS os módulos que as seções carregam (filhos de grupo inclusive) —
+     é com isto que a suíte prova que nenhum sumiu na distribuição */
+  function idsDasSecoes(lista) {
+    var ids = [];
+    (lista || []).forEach(function (s) {
+      s.nos.forEach(function (no) {
+        if (no.tipo === "item") ids.push(no.mod.id);
+        else if (no.tipo === "grupo") no.filhos.forEach(function (f) { ids.push(f.id); });
+      });
+    });
+    return ids;
+  }
+
   var MenuArvore = {
     montar: montar, linhas: linhas, alternar: alternar,
-    grupoDe: grupoDe, rotulo: rotulo
+    grupoDe: grupoDe, rotulo: rotulo,
+    secoes: secoes, idsDasSecoes: idsDasSecoes, SECOES: SECOES
   };
   global.MenuArvore = MenuArvore;
   if (typeof module !== "undefined" && module.exports) module.exports = MenuArvore;

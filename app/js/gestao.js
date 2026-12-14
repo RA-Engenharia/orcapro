@@ -1088,6 +1088,73 @@
       sb.onmouseleave = function () { sb.classList.remove("aberta"); };
     },
 
+    /* ==================================================================
+     * MENU RECOLHÍVEL (14/12/2026)
+     *
+     * Expandido = lista de ~240 px (ícone + rótulo + títulos de seção).
+     * Recolhido = 72 px só de ícones, com o nome na dica (title) e no leitor
+     * de tela; os títulos de seção viram um fio. A aba do grupo abre igual.
+     *
+     * REGRAS QUE NÃO PODEM CAIR:
+     *  • a preferência é do APARELHO (`orcapro:tela:menu-recolhido:v1`, "1"/"0"):
+     *    cada um organiza o seu, como no menu enxuto. SEM escolha gravada, vale
+     *    o automático: abaixo de 1024 px nasce recolhido, para sobrar tela;
+     *  • escolha explícita ganha do automático (quem expandiu no tablet fica
+     *    expandido);
+     *  • o MODO FOCO manda: com ele ligado a barra tem o jeito dela (54 px e
+     *    abre ao encostar) e este recolhimento não se aplica;
+     *  • NADA aqui chama App.render(): é uma classe (`sb-rec`) no .app. O
+     *    foco do teclado fica no botão, e a aba do grupo, se aberta, fecha;
+     *  • abaixo de 821 px a barra é gaveta e não há recolher (o CSS ignora).
+     * ================================================================== */
+    _recolhidoChave: function () { return "orcapro:tela:menu-recolhido:v1"; },
+    menuRecolhidoPref: function () {
+      var v = null;
+      try { v = localStorage.getItem(this._recolhidoChave()); } catch (e) {}
+      return v === "1" ? true : (v === "0" ? false : null);
+    },
+    menuRecolhido: function () {
+      if (this.menuFoco && this.menuFoco()) return false;
+      var p = this.menuRecolhidoPref();
+      if (p !== null) return p;
+      return !!(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 1023px)").matches);
+    },
+    menuRecolherToggle: function () {
+      var novo = !this.menuRecolhido();
+      try { localStorage.setItem(this._recolhidoChave(), novo ? "1" : "0"); } catch (e) {}
+      this.menuFlyFechar();
+      this._menuRecolhidoAplicar(true);
+    },
+    /* Põe a classe, o botão e as dicas de acordo com o estado. Idempotente e barato; `forcar` ignora o "nada mudou". */
+    _menuRecolhidoAplicar: function (forcar) {
+      try {
+        if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+        var app = document.getElementById("app") || document.querySelector(".app");
+        var sb = document.getElementById("sidebar");
+        if (!app || !sb || typeof sb.querySelectorAll !== "function") return;
+        var rec = this.menuRecolhido();
+        if (!forcar && this._recAplicado === rec) return;
+        this._recAplicado = rec;
+        if (rec) app.classList.add("sb-rec"); else app.classList.remove("sb-rec");
+        var bt = sb.querySelector(".sb-recolher");
+        if (bt) {
+          var tx = rec ? "Expandir menu" : "Recolher menu";
+          bt.setAttribute("aria-expanded", rec ? "false" : "true");
+          bt.setAttribute("aria-label", tx); bt.setAttribute("title", tx);
+          var rt = bt.querySelector(".sb-rot"); if (rt) rt.textContent = tx;
+        }
+        /* recolhido, o nome vai na dica; expandido, a dica que EU pus sai (a que já vinha no HTML — cadeado — fica) */
+        Array.prototype.forEach.call(sb.querySelectorAll(".sb-nav .sb-item"), function (it) {
+          if (rec) {
+            if (it.hasAttribute("title")) return;
+            var sp = it.querySelector(".sb-rot") || it.querySelector("span:not(.sb-ic)");
+            var nome = sp ? String(sp.textContent || "").replace(/\s+/g, " ").trim() : "";
+            if (nome) { it.setAttribute("title", nome); it.setAttribute("data-sb-t", "1"); }
+          } else if (it.getAttribute("data-sb-t") === "1") { it.removeAttribute("title"); it.removeAttribute("data-sb-t"); }
+        });
+      } catch (eRc) {}
+    },
+
     menuMaisToggle: function () {
       var el = document.getElementById("sb-mais");
       if (el) el.classList.toggle("aberto");
@@ -1247,10 +1314,11 @@
       var nome = typeof MenuArvore !== "undefined" ? MenuArvore.rotulo(m) : (m.curto || m.nome);
       /* licença só do Modela: o módulo aparece, trancado (cadeado + dica) */
       var tr = !!this._trancadoModela && this._trancadoModela(m.id);
-      /* 22 no azulejo da barra (com o rótulo embaixo, o ícone é o que se lê
-         de longe); 16 na linha da aba lateral, onde o nome vem ao lado */
+      /* 20 na linha da barra (ícone à esquerda, rótulo ao lado); 16 na aba lateral.
+         ⚠ `.sb-rot` é o rótulo: com a barra recolhida o CSS o tira da vista SEM tirar do leitor de tela
+         (clip, não display:none), e o `title` com o nome é posto por `_menuRecolhidoAplicar`. */
       return '<button class="sb-item' + (m.id === viewAtiva ? " on" : "") + (dentroDeGrupo ? " sb-filho" : "") + (tr ? " sb-trancado" : "")
-        + '" data-view="' + m.id + '"' + (tr ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + svg(m.id, dentroDeGrupo ? 16 : 22) + "</span><span>"
+        + '" data-view="' + m.id + '"' + (tr ? ' data-modela-tranca="1" title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '><span class="sb-ic">' + svg(m.id, dentroDeGrupo ? 16 : 20) + '</span><span class="sb-rot">'
         + Util.esc(nome) + (tr && typeof Icones !== "undefined" ? ' <span class="sb-cadeado" aria-label="trancado">' + Icones.get("cadeado", 11) + "</span>" : "") + "</span></button>";
     },
 
@@ -1366,6 +1434,7 @@
     menuMontar: function () {
       var self = this, sb = document.getElementById("sidebar");
       if (!sb) return;
+      this._menuRecolhidoAplicar(true);   /* true: a barra é HTML novo — as dicas dos itens têm de ser postas de novo */
       /* a barra acabou de ser redesenhada: uma aba que estava aberta no
          <body> ficou órfã (o azulejo dela morreu com o innerHTML) — sai daqui */
       this.menuFlyFechar();
@@ -1402,7 +1471,7 @@
           self.menuFlyFechar();
           try { ab.focus(); } catch (e2) {}
         });
-        window.addEventListener("resize", function () { self.menuFlyFechar(); });
+        window.addEventListener("resize", function () { self.menuFlyFechar(); self._menuRecolhidoAplicar(); });
       }
       this.menuLuz();
     },
@@ -1512,7 +1581,7 @@
          desfaria uma escolha que ele fez a mao.
          A arvore atende quem NAO organizou nada — que era exatamente o menu
          de 37 itens e 2.169 px. */
-      var itens = "", escondidos = [];
+      var itens = "", escondidos = [], comSecoes = false;
       if (fix) {
         var visivel = function (m) { return fix.indexOf(m.id) > -1 || m.id === viewAtiva; };
         escondidos = mods.filter(function (m) { return !visivel(m); });
@@ -1524,7 +1593,7 @@
            aceso (tem-ativo) e o t\u00edtulo da tela; a aba \u00e9 o que se abre para
            IR a outro lugar, n\u00e3o para lembrar onde se est\u00e1. */
         var arvore = MenuArvore.montar(mods, this.GRUPOS_MENU, { ativo: viewAtiva, abertos: {} });
-        itens = arvore.map(function (no) {
+        var desenhaNo = function (no) {
           if (no.tipo === "sep") return '<div class="sb-sep"></div>';
           if (no.tipo === "item") return self._sbItem(no.mod, viewAtiva);
           var gid = Util.esc(no.id), icone = self.ICONE_GRUPO[no.id] || no.filhos[0].id;
@@ -1537,8 +1606,9 @@
           var cab = '<button class="sb-item sb-grp-bt' + (no.temAtivo ? " tem-ativo" : "") + (grpTr ? " sb-trancado" : "")
             + '" data-gacao="menu-grupo" data-id="' + gid + '" aria-haspopup="true" aria-expanded="false"'
             + ' aria-controls="sb-fly-' + gid + '"' + (grpTr ? ' title="Faz parte do OrçaPRO" style="opacity:.6"' : "") + '>'
-            + '<span class="sb-ic">' + svg(icone, 22) + "</span>"
-            + "<span>" + Util.esc(no.nome) + (grpTr && typeof Icones !== "undefined" ? ' <span class="sb-cadeado" aria-label="trancado">' + Icones.get("cadeado", 11) + "</span>" : "") + "</span></button>";
+            + '<span class="sb-ic">' + svg(icone, 20) + "</span>"
+            /* a seta à direita volta com a barra em LISTA: no azulejo ela roubava a linha do rótulo, aqui ela diz "abre uma aba" sem custo. aria-hidden: o leitor já ouve aria-haspopup */
+            + '<span class="sb-rot">' + Util.esc(no.nome) + (grpTr && typeof Icones !== "undefined" ? ' <span class="sb-cadeado" aria-label="trancado">' + Icones.get("cadeado", 11) + "</span>" : "") + '</span><span class="sb-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></button>';
           /* a aba vai SEMPRE ao DOM (fechada): \u00e9 o que mant\u00e9m todo m\u00f3dulo
              alcan\u00e7\u00e1vel por `#sidebar [data-view]` sem abrir nada, e o que
              deixa a busca de teste e o leitor de tela verem a lista inteira.
@@ -1548,6 +1618,14 @@
             + '<div class="sb-fly-cab"><span class="sb-ic">' + svg(icone, 16) + "</span><span>" + Util.esc(no.nome) + "</span></div>"
             + no.filhos.map(function (m) { return self._sbItem(m, viewAtiva, true); }).join("")
             + "</div>";
+        };
+        /* ⚠ SEÇÕES (14/12/2026): Painel · PLANEJAMENTO · OPERAÇÃO · GESTÃO · ANÁLISE · SISTEMA. O mapa e a ordem moram em
+           MenuArvore.SECOES (motor puro, com suíte); aqui só se desenha. Seção vazia não tem título; módulo que o mapa não
+           conhece cai em "Outros" — nunca some. O menu ENXUTO (acima) não passa por aqui. */
+        var secs = MenuArvore.secoes ? MenuArvore.secoes(arvore) : [{ id: "", titulo: "", nos: arvore }];
+        comSecoes = !!MenuArvore.secoes;
+        itens = secs.map(function (s) {
+          return (s.titulo ? '<div class="sb-sec-tit" role="heading" aria-level="2" data-secao="' + Util.esc(s.id) + '">' + Util.esc(s.titulo) + "</div>" : "") + s.nos.map(desenhaNo).join("");
         }).join("");
       } else {
         itens = mods.map(function (m) { return self._sbItem(m, viewAtiva); }).join("");
@@ -1617,7 +1695,7 @@
         + ".sb-item.sb-filho .sb-ic{opacity:.8}"
         /* o grupo que contém a tela aberta fica marcado mesmo com a aba
            fechada — é o rastro de onde a pessoa está */
-        + ".sb-grp-bt.tem-ativo{color:#fff;background:rgba(255,255,255,.10);box-shadow:inset 3px 0 0 var(--verde-claro)}"
+        + ".sb-grp-bt.tem-ativo{color:#fff;background:rgba(255,255,255,.10)}"
         + ".sb-grp-bt.tem-ativo .sb-ic{opacity:1;color:#fff}"
         + ".sb-mais{position:relative}"
         + ".sb-mais-lista{display:none;padding-left:6px;border-left:2px solid var(--linha);margin:2px 0 6px 10px}"
@@ -1660,15 +1738,20 @@
         + ".app.foco > .sidebar .sb-nav > .sb-item{overflow:hidden}"
         + "}"
         + "</style>";
-      return '<div class="sb-top"><svg width="34" height="34" viewBox="0 0 512 512"><defs><linearGradient id="sbg" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#2d6a9c"/><stop offset="1" stop-color="#143a5e"/></linearGradient></defs><path d="M504 256 L504 354 L502 385 L500 407 L496 425 L492 440 L486 452 L480 463 L472 472 L463 480 L452 486 L440 492 L425 496 L407 500 L385 502 L354 504 L256 504 L158 504 L127 502 L105 500 L87 496 L72 492 L60 486 L49 480 L40 472 L32 463 L26 452 L20 440 L16 425 L12 407 L10 385 L8 354 L8 256 L8 158 L10 127 L12 105 L16 87 L20 72 L26 60 L32 49 L40 40 L49 32 L60 26 L72 20 L87 16 L105 12 L127 10 L158 8 L256 8 L354 8 L385 10 L407 12 L425 16 L440 20 L452 26 L463 32 L472 40 L480 49 L486 60 L492 72 L496 87 L500 105 L502 127 L504 158 Z" fill="url(#sbg)"/><path d="M502 256 L502 353 L500 384 L498 406 L494 424 L490 438 L484 450 L478 461 L470 470 L461 478 L450 484 L438 490 L424 494 L406 498 L384 500 L353 502 L256 502 L159 502 L128 500 L106 498 L88 494 L74 490 L62 484 L51 478 L42 470 L34 461 L28 450 L22 438 L18 424 L14 406 L12 384 L10 353 L10 256 L10 159 L12 128 L14 106 L18 88 L22 74 L28 62 L34 51 L42 42 L51 34 L62 28 L74 22 L88 18 L106 14 L128 12 L159 10 L256 10 L353 10 L384 12 L406 14 L424 18 L438 22 L450 28 L461 34 L470 42 L478 51 L484 62 L490 74 L494 88 L498 106 L500 128 L502 159 Z" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3"/><g><path d="M120 306 L120 372 Q120 380 128 380 L180 380 Q188 380 188 372 L188 306 Q188 288 170 288 L138 288 Q120 288 120 306 Z" fill="#fff" fill-opacity=".42"/><path d="M222 238 L222 372 Q222 380 230 380 L282 380 Q290 380 290 372 L290 238 Q290 220 272 220 L240 220 Q222 220 222 238 Z" fill="#fff" fill-opacity=".78"/><path d="M324 170 L324 372 Q324 380 332 380 L384 380 Q392 380 392 372 L392 170 Q392 152 374 152 L342 152 Q324 152 324 170 Z" fill="#3ccf73"/><path d="M402 72 C408 100 408 100 436 106 C408 112 408 112 402 140 C396 112 396 112 368 106 C396 100 396 100 402 72 Z" fill="#9be7af"/></g></svg></div>' +
-        est + '<div class="sb-lbl">Módulos</div><nav class="sb-nav">' + itens + mais
+      return '<div class="sb-top"><svg width="34" height="34" viewBox="0 0 512 512"><defs><linearGradient id="sbg" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#2d6a9c"/><stop offset="1" stop-color="#143a5e"/></linearGradient></defs><path d="M504 256 L504 354 L502 385 L500 407 L496 425 L492 440 L486 452 L480 463 L472 472 L463 480 L452 486 L440 492 L425 496 L407 500 L385 502 L354 504 L256 504 L158 504 L127 502 L105 500 L87 496 L72 492 L60 486 L49 480 L40 472 L32 463 L26 452 L20 440 L16 425 L12 407 L10 385 L8 354 L8 256 L8 158 L10 127 L12 105 L16 87 L20 72 L26 60 L32 49 L40 40 L49 32 L60 26 L72 20 L87 16 L105 12 L127 10 L158 8 L256 8 L354 8 L385 10 L407 12 L425 16 L440 20 L452 26 L463 32 L472 40 L480 49 L486 60 L492 72 L496 87 L500 105 L502 127 L504 158 Z" fill="url(#sbg)"/><path d="M502 256 L502 353 L500 384 L498 406 L494 424 L490 438 L484 450 L478 461 L470 470 L461 478 L450 484 L438 490 L424 494 L406 498 L384 500 L353 502 L256 502 L159 502 L128 500 L106 498 L88 494 L74 490 L62 484 L51 478 L42 470 L34 461 L28 450 L22 438 L18 424 L14 406 L12 384 L10 353 L10 256 L10 159 L12 128 L14 106 L18 88 L22 74 L28 62 L34 51 L42 42 L51 34 L62 28 L74 22 L88 18 L106 14 L128 12 L159 10 L256 10 L353 10 L384 12 L406 14 L424 18 L438 22 L450 28 L461 34 L470 42 L478 51 L484 62 L490 74 L494 88 L498 106 L500 128 L502 159 Z" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3"/><g><path d="M120 306 L120 372 Q120 380 128 380 L180 380 Q188 380 188 372 L188 306 Q188 288 170 288 L138 288 Q120 288 120 306 Z" fill="#fff" fill-opacity=".42"/><path d="M222 238 L222 372 Q222 380 230 380 L282 380 Q290 380 290 372 L290 238 Q290 220 272 220 L240 220 Q222 220 222 238 Z" fill="#fff" fill-opacity=".78"/><path d="M324 170 L324 372 Q324 380 332 380 L384 380 Q392 380 392 372 L392 170 Q392 152 374 152 L342 152 Q324 152 324 170 Z" fill="#3ccf73"/><path d="M402 72 C408 100 408 100 436 106 C408 112 408 112 402 140 C396 112 396 112 368 106 C396 100 396 100 402 72 Z" fill="#9be7af"/></g></svg>' +
+        /* a marca por extenso mora AQUI desde 14/12/2026 (o topo começa na busca). Recolhida, sobra só o quadrado. A versão não aparece: fica em Ajuda → Sobre (css/visual.css, M3). */
+        '<span class="sb-marca">' + ((typeof CONFIG !== "undefined" && CONFIG.marca && CONFIG.marca.logoTexto) ? CONFIG.marca.logoTexto : "OrçaPRO") + "</span></div>" +
+        est + (comSecoes ? "" : '<div class="sb-lbl">Módulos</div>') + '<nav class="sb-nav" aria-label="Módulos">' + itens + mais
         /* rótulos curtos: a coluna tem 138 px, e "Modo foco (mais tela)" numa
            linha só cabia nos 212 de antes */
         + '<button class="sb-org sb-foco" data-gacao="menu-foco" title="Recolher a barra para sobrar tela; o menu volta ao encostar o mouse">'
-        + (this.menuFoco() ? "⇥ Menu fixo" : "⇤ Modo foco") + "</button>"
+        /* ícone + rótulo, como os módulos: a coluna do ícone alinha com a dos itens e, recolhida, sobra o glifo */
+        + '<span class="sb-ic" aria-hidden="true">' + (this.menuFoco() ? "⇥" : "⇤") + '</span><span class="sb-rot">' + (this.menuFoco() ? "Menu fixo" : "Modo foco") + "</span></button>"
         /* teste grátis por assunto (prévia ?previa=orcamento): "Liberar outro módulo" — só existe com o perfil `teste` */
         + ((typeof OrcGuiaUI !== "undefined" && OrcGuiaUI.menuLiberar) ? OrcGuiaUI.menuLiberar() : "")
-        + '<button class="sb-org" data-gacao="menu-organizar" title="Escolher quais módulos ficam à vista">' + (typeof Icones !== 'undefined' ? Icones.get('ajustes', 15) : '') + ' Organizar menu</button></nav>';
+        + '<button class="sb-org" data-gacao="menu-organizar" title="Escolher quais módulos ficam à vista">' + '<span class="sb-ic">' + (typeof Icones !== 'undefined' ? Icones.solo('ajustes', 16) : '') + '</span><span class="sb-rot">Organizar menu</span></button></nav>'
+        /* RECOLHER O MENU. Mora no pé (colado embaixo, sticky) e NÃO é redesenhado no clique — `menuRecolherToggle` só troca uma classe do .app: o foco do teclado fica no botão. */
+        + '<div class="sb-pe"><button type="button" class="sb-recolher" data-gacao="menu-recolher" aria-expanded="' + (this.menuRecolhido() ? "false" : "true") + '" aria-label="' + (this.menuRecolhido() ? "Expandir menu" : "Recolher menu") + '" title="' + (this.menuRecolhido() ? "Expandir menu" : "Recolher menu") + '"><span class="sb-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></svg></span><span class="sb-rot">' + (this.menuRecolhido() ? "Expandir menu" : "Recolher menu") + "</span></button></div>";
     },
 
     // ---------- Dispatcher de view ----------
@@ -2889,7 +2972,7 @@
     /* ESTADO DE TELA da carteira de obras (aba, busca, ordem, vista): vive na sessão; só a VISTA (tabela ou galeria) é preferência gravada */
     /* ---- v2.1: modelos A/B, atualizar (com auto), expandir (modo TV), reduzir (compacto), segmentadores ---- */
     _pnAgoraTxt: function () { var d = new Date(); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); },
-    painelModelo: function (v) { this._pnGravar({ modelo: v === "b" ? "b" : "a" }); this._pnRender(); },
+    painelModelo: function (v) { this._pnGravar({ modelo: (v === "a" || v === "b") ? v : "c" }); this._pnRender(); },
     /* ATUALIZAR: recalcula tudo AGORA (o Painel lê do Store a cada desenho) e carimba a hora. `silencioso` = a atualização automática. */
     painelAtualizar: function (silencioso) {
       this._pnHora = this._pnAgoraTxt();
@@ -3018,6 +3101,7 @@
       try { iaOferta = !!(typeof CONFIG !== "undefined" && CONFIG.painelIA === true && typeof App !== "undefined" && App._iaPost && typeof Licenca !== "undefined" && Licenca.chave && Licenca.chave()); } catch (eIa) { iaOferta = false; }
       return {
         esc: ctx.esc, fin: ctx.fin, podeFin: ctx.podeFin, podeMod: ctx.podeMod, podeAprovar: ctx.podeAprovar, metas: ctx.metas, prefs: ctx.prefs, temFin: ctx.temFin,
+        modelo: ctx.modelo, util: util, vw: vw,   /* o Modelo C desenha cada gráfico na largura medida do seu cartão */
         larguraGraf: larg, largura: largura, top: this._pnTop || { obras: "faturamento", desp: "pagas" }, statusSel: this._pnStatus || null,
         icone: function (id) { try { return self.iconeModulo(id, 22) || ""; } catch (eI2) { return ""; } }, periodoRotulo: this._pnPeriodoRotulo(m.periodo), escopoRotulo: this._dashEscopoRotulo ? this._dashEscopoRotulo(ctx.esc) : "",
         fmtMoeda: function (v) { return Util.fmtMoeda(v); },
@@ -3180,6 +3264,55 @@
       if (h) { h.setAttribute("tabindex", "-1"); try { h.focus({ preventScroll: true }); } catch (e2) { h.focus(); } }
     },
 
+    /* ================= MODELO C — "Executivo claro" (14/12/2026), o padrão =================
+     * De cima para baixo: saudação e ações · filtros · 6 cartões · "Atenção necessária" · 4 gráficos (2×2) · carteira de obras · "Mais indicadores".
+     * "Mais indicadores" leva o que não está acima (resumo, metas, rankings, previsão de 13 semanas, agenda, comercial, operação), com as mesmas abas e
+     * larguras de sempre, e tudo continua ligado/desligado em "Organizar painel". A fila "Atenção necessária" é fixa (como a "Precisa de você" do A e do B).
+     * ⚠ As decisões moram no MOTOR (js/painel.js: nivelAlerta, statusCarteira, cartoesExecutivo); aqui só se monta a página. */
+    _pnHtmlC: function (m, ctx, cUI, pref, anima) {
+      var self = this, N = function (n, a, b) { return self._pnN(n, a, b); };
+      var ordem = PainelDados.blocosOrdenados(ctx.prefs), on = {}, escondidos = 0;
+      ordem.forEach(function (b) { on[b.id] = !!b.on; if (!b.on) escondidos++; });
+      var DONO = { kpis: 1, fluxo: 1, faturamento: 1, lucro: 1, topobras: 1, obras: 1 };   /* o que o C desenha por conta própria, acima de "Mais indicadores" */
+      var cartoes = on.kpis ? PainelUI.blocosC.kpis(m, cUI) : "";
+      var atencao = PainelUI.blocosC.atencao(m, cUI);
+      /* os 4 gráficos: 2 colunas a partir de 900 px, cada um desenhado na largura MEDIDA do cartão (o texto do SVG tem 12 px de verdade) */
+      var lg = Math.max(300, Math.min(860, Math.round((cUI.vw >= 900 ? (cUI.util - 20) / 2 : cUI.util) - 42)));
+      var cCh = Object.create(cUI);
+      cCh.largura = function () { return lg; }; cCh.larguraGraf = lg;
+      cCh.cabExtra = PainelUI.periodoCab(cUI);
+      cCh.titulos = { faturamento: "Recebimentos e pagamentos", lucro: "Evolução da margem" };
+      var graf = ["fluxo", "faturamento", "lucro", "topobras"].map(function (id) {
+        if (!on[id]) return "";
+        var h = id === "topobras" ? PainelUI.blocosC.topobras(m, cCh) : PainelUI.blocos[id](m, cCh);
+        return h ? '<div class="pn-bloco" data-bloco="' + id + '">' + h + "</div>" : "";
+      }).join("");
+      if (graf) graf = '<section class="pc-graficos" aria-label="Gráficos do período"><div class="pc-grade2">' + graf + "</div></section>";
+      var carteira = on.obras ? '<div class="pn-bloco pc-obras" data-bloco="obras">' + PainelUI.blocos.obras(m, cUI) + "</div>" : "";
+      /* MAIS INDICADORES: o resto, com as abas e as larguras de sempre. Um grupo que ficou com um só membro volta a ser cartão solto, na largura do próprio bloco. */
+      var abaGrupos = PainelDados.ABAS_BLOCOS || [], abaDe = {}, cAba = {}, contaGrupo = {}, vis = [];
+      abaGrupos.forEach(function (g) { g.membros.forEach(function (id) { abaDe[id] = g; }); var cg = Object.create(cUI); cg.largura = function () { return cUI.largura(g.cols); }; cg.larguraGraf = cUI.largura(g.cols); cAba[g.id] = cg; });
+      var presentes = ordem.filter(function (b) { return b.on && !DONO[b.id] && PainelUI.blocos[b.id]; });
+      presentes.forEach(function (b) { var g = abaDe[b.id]; if (g) contaGrupo[g.id] = (contaGrupo[g.id] || 0) + 1; });
+      presentes.forEach(function (b) {
+        var g = abaDe[b.id], h = PainelUI.blocos[b.id](m, (g && contaGrupo[g.id] >= 2) ? cAba[g.id] : cUI);
+        if (h) vis.push({ id: b.id, cols: b.cols || 12, html: h });
+      });
+      abaGrupos.forEach(function (g) {
+        var mem = vis.filter(function (b) { return g.membros.indexOf(b.id) > -1; });
+        if (mem.length < 2) return;
+        var pos = vis.indexOf(mem[0]);
+        vis = vis.filter(function (b) { return mem.indexOf(b) < 0; });
+        vis.splice(pos, 0, { id: g.id, cols: g.cols, html: PainelUI.abas(g, mem, (self._pnAbas || {})[g.id]) });
+      });
+      var mais = vis.length ? '<section class="pc-mais" aria-labelledby="pc-mais-t"><h2 class="pc-h2" id="pc-mais-t">Mais indicadores</h2><div class="pv-malha">'
+        + vis.map(function (b) { return '<div class="pn-bloco pv-c' + b.cols + '" data-bloco="' + b.id + '">' + b.html + "</div>"; }).join("") + "</div></section>" : "";
+      this._pnFotosPend = cUI.obrasFotos;
+      this._pnLigarFotos();
+      return '<div class="pn' + (anima ? " pn-anima" : "") + (pref.compacto ? " pn-compacto" : "") + '" data-modelo="c">' + PainelUI.topo(m, cUI) + PainelUI.segmentadores(m, cUI) + cartoes + atencao + graf + carteira + mais
+        + '<div class="pn-fim">' + (escondidos ? "<span>" + N(escondidos, "bloco escondido", "blocos escondidos") + ' em "Organizar painel".</span>' : "") + "</div></div>";
+    },
+
     _pnHtml: function (m, ctx) {
       var self = this, e = Util.esc, N = function (n, a, b) { return self._pnN(n, a, b); };
       var podeFin = ctx.podeFin, esc = ctx.esc, fin = ctx.fin, pref = ctx.prefs || {};
@@ -3193,7 +3326,8 @@
       var _cv = { obras: obras.length, financeiro: esc.financeiro.length, rdo: esc.rdo.length, orcamentos: 0 };
       if (!_cv.obras && !_cv.financeiro && !_cv.rdo) { try { _cv.orcamentos = Store.listarOrcamentos(eid()).length; } catch (eO) { _cv.orcamentos = 0; } }
       var vazia = !m.filtrado && PainelDados.contaVazia(_cv);
-      var K = kit(), modelo = pref.modelo === "b" ? "b" : "a";
+      /* ⚠ o padrão é o C (14/12/2026): quem nunca escolheu nada, ou tem lixo gravado, abre no Executivo claro */
+      var K = kit(), modelo = (pref.modelo === "a" || pref.modelo === "b") ? pref.modelo : "c";
       var anima = !this._pnJaAnimou;
       var demoChip = vazia ? "" : this._pnDemoChip();
       var criarDemo = (!vazia && this._obraDemoPode() && !ObraDemo.existe()) ? '<button class="btn" data-gacao="obrademo-criar" title="Cria a OBRA TESTE ORÇAPRO com dados de exemplo em todos os módulos">Criar obra de demonstração</button>' : "";
@@ -3211,8 +3345,11 @@
       ctx.modelo = modelo;
       var cUI = this._pnCtxUI(m, ctx);
       cUI.seg = { per: this._dashPer, cmp: this._dashCmp === "ano" ? "ano" : "anterior", cmpOff: !m.comparacao, obraHtml: campoObra, status: this._pnStatus || "todas" };
+      var horaAgora = 12; try { horaAgora = new Date().getHours(); } catch (eHr) { horaAgora = 12; }
       cUI.topo = { modelo: modelo, auto: pref.auto || 0, compacto: !!pref.compacto, tv: !!this._pnTv, hora: this._pnHora, subHtml: subHtml,
+        titulo: PainelDados.tituloExecutivo(horaAgora), dataTxt: this._pnDataExtenso(m.hoje), chipHtml: demoChip,
         metasHtml: podeFin ? '<button class="btn" data-gacao="dash-metas" title="Definir a margem saudável, a meta de PPC, a meta de recebimento e o aviso de contas a vencer">Metas</button>' : "", criarDemoHtml: criarDemo };
+      if (modelo === "c") return this._pnHtmlC(m, ctx, cUI, pref, anima);
       var vis = [], escondidos = 0, abaDe = {}, abaGrupos = PainelDados.ABAS_BLOCOS || [];
       var ordem = PainelDados.blocosOrdenados(ctx.prefs);
       /* ABAS: cada gráfico-membro é desenhado na largura do cartão da aba (cols do grupo), não na do bloco solto */
@@ -53579,6 +53716,7 @@ renderFolha: function () {
         case "menu-foco": return this.menuFocoToggle();
         case "menu-organizar": return this.menuOrganizar();
         case "menu-mais": return this.menuMaisToggle();
+        case "menu-recolher": return this.menuRecolherToggle();
         case "rdo-obra": return this.rdoTrocaObra(dataset);
         case "rdo-fotos": return this.rdoFotos();
         case "rdo-entrada": return this.rdoBuscarEntrada(true);

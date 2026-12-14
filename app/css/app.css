@@ -145,6 +145,11 @@
      tema. Selo de 9,5px e rotulo de 11,5px leem por aqui. */
   --graf-alerta: #b91c1c;  /* estouro / vencido, em TEXTO */
   --graf-aviso: #b45309;   /* defasagem em atenção, em TEXTO */
+  /* PAINEL, MODELO C (14/12/2026): os três níveis de "Atenção necessária" e as pílulas de status da carteira. São tinta de MARCADOR e de ÍCONE (3:1 contra o
+     cartão); o texto do nível é sempre --texto. Laranja e amarelo ficam em matizes diferentes (a do laranja é 28°, a do amarelo 47°) para não virarem a mesma cor.
+     Medidos por script em tools/medir-contraste-painel-c.js, nos dois temas. */
+  --nivel-critico: #d61f26; --nivel-atencao: #c96508; --nivel-prazo: #a37b00;
+  --nivel-critico-t: rgba(214,31,38,.08); --nivel-atencao-t: rgba(201,101,8,.10); --nivel-prazo-t: rgba(163,123,0,.11);
 
   /* Elevação em camadas (difusa = sensação premium), não uma sombra dura só */
   --sombra-sm: 0 1px 1px rgba(15,39,64,.04), 0 1px 2px rgba(15,39,64,.06);
@@ -303,6 +308,8 @@
   --cat-outros: #7e8ea1;
   --graf-alerta: #f87171;
   --graf-aviso: #e8a75c;
+  --nivel-critico: #ef8a8e; --nivel-atencao: #f0a04b; --nivel-prazo: #e5c04a;
+  --nivel-critico-t: rgba(239,138,142,.14); --nivel-atencao-t: rgba(240,160,75,.14); --nivel-prazo-t: rgba(229,192,74,.14);
 
   /* ⚠ SEMÂNTICAS PRÓPRIAS DO ESCURO.
    * Verde de obra e tijolo são fundos por natureza — sobre fundo escuro eles
@@ -544,12 +551,12 @@ table.tbl, .kpi .num, .g-pill, .cell, input[type="number"] { font-variant-numeri
 .topbar .logo .logo-ia {
   display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: var(--raio-sm);
   background: #15803d; color: #fff;
-  font-size: var(--t-micro); font-weight: var(--p-forte); letter-spacing: .5px; vertical-align: 2px;
+  font-size: 13px; font-weight: var(--p-forte); letter-spacing: .5px; vertical-align: 2px;   /* 13 px: sem texto menor no topo (casca, 14/12/2026) */
   box-shadow: 0 2px 6px rgba(21,128,61,.4);
 }
 .topbar .spacer { flex: 1; }
 .topbar .badge-plano {
-  background: #15803d; color: #fff; font-size: var(--t-micro); font-weight: var(--p-forte);
+  background: #15803d; color: #fff; font-size: 13px; font-weight: var(--p-forte);   /* 13 px: o topo não tem texto menor que isso (casca, 14/12/2026) */
   padding: 3px 10px; border-radius: 999px; letter-spacing: .3px; text-transform: uppercase;
   box-shadow: 0 2px 6px rgba(21,128,61,.32);
 }
@@ -588,13 +595,14 @@ table.tbl, .kpi .num, .g-pill, .cell, input[type="number"] { font-variant-numeri
    (que não quebrava linha acima de 820px) travava o app inteiro em ~1013px.
    No iPad Pro 11" em pé (834px) a página inteira ficava 189px maior que a
    tela, com a marca cortada no topo e os cards cortados na direita. */
-/* ⚠ 138 px, NÃO 212 (24/09/2026): a coluna encolheu 35% e o que permitiu isso
-   foi o ÍCONE EM CIMA DO RÓTULO (`.sb-nav > .sb-item`, abaixo) — em linha,
-   "Configurações" com ícone ao lado precisa dos 212. A medida mora em
-   `--sb-w` porque três lugares dependem dela: esta coluna, o `left` da aba
-   lateral (`.sb-fly.aberta`) e a largura do modo foco aberto (estilo injetado
-   em js/gestao.js). Mudar um só desalinha a aba. */
-.app.com-sidebar { --sb-w: 138px; grid-template-columns: var(--sb-w) minmax(0, 1fr); grid-template-areas: "side top" "side main"; }
+/* ⚠ A LARGURA DA BARRA MORA EM `--sb-w` (14/12/2026): 240 px expandida, 72 recolhida. Três lugares dependem dela e um número solto
+   desalinha tudo: esta coluna do grid, o `left` da aba lateral (`.sb-fly.aberta`) e a largura do modo foco aberto (estilo injetado em
+   js/gestao.js). Já foi 212 px (lista), depois 138 px (azulejo, 24/09/2026); voltou à lista porque o azulejo não comporta TÍTULOS DE
+   SEÇÃO (Planejamento, Operação…) e o rótulo cortava em duas linhas. O recolhimento (72 px) devolve a tela a quem a quer: ele é uma
+   classe do .app (`sb-rec`, js/gestao.js `menuRecolherToggle`) que só troca esta variável e o desenho das linhas. */
+.app.com-sidebar { --sb-w: 240px; grid-template-columns: var(--sb-w) minmax(0, 1fr); grid-template-areas: "side top" "side main"; }
+.app.com-sidebar.sb-rec { --sb-w: 72px; }
+@media screen and (min-width: 821px) and (prefers-reduced-motion: no-preference) { .app.com-sidebar { transition: grid-template-columns .16s ease; } }
 .app > .main, .app > .topbar, .app.com-sidebar > .topbar, .app.com-sidebar > .sidebar { min-width: 0; }
 .app.com-sidebar > .sidebar { grid-area: side; }
 .app.com-sidebar > .topbar { grid-area: top; }
@@ -614,73 +622,109 @@ table.tbl, .kpi .num, .g-pill, .cell, input[type="number"] { font-variant-numeri
    se quer — a luz está onde o mouse está, não onde a lista rolou. */
 .sidebar { display: none; --lx: -999px; --ly: -999px; --lr: 0px;
   background:
-    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.16) 0, rgba(61,146,203,.42) 16%, rgba(61,146,203,.16) 44%, rgba(61,146,203,0) 72%),
+    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.07) 0, rgba(61,146,203,.18) 16%, rgba(61,146,203,.07) 44%, rgba(61,146,203,0) 72%),
     linear-gradient(180deg, #143454, var(--navy));
   color: #cfe0ef; flex-direction: column; overflow-y: auto; box-shadow: 2px 0 12px rgba(15,39,64,.2); z-index: 15; }
 .app.com-sidebar > .sidebar { display: flex; }
-.sb-top { padding: 15px 18px 8px; }
+.sb-top { display: flex; align-items: center; gap: 11px; padding: 15px 18px 8px; }
+.sb-marca { font-weight: var(--p-forte); font-size: var(--t-med); letter-spacing: .2px; color: #fff; white-space: nowrap; line-height: 1; }
+.sb-marca .logo-ia { display: inline-block; margin-left: 5px; padding: 2px 6px; border-radius: var(--raio-sm); background: #15803d; color: #fff; font-size: var(--t-micro); font-weight: var(--p-forte); letter-spacing: .5px; vertical-align: 2px; }
 .sb-lbl { font-size: var(--t-micro); text-transform: uppercase; letter-spacing: 1.5px; color: rgba(255,255,255,.38); padding: 8px 20px 4px; font-weight: var(--p-forte); }
 .sb-nav { display: flex; flex-direction: column; gap: 2px; padding: 2px 10px 14px; }
 /* cabeçalho de grupo do menu (jornada da obra, igual à landing) */
 .sb-grp { font-size: var(--t-micro); text-transform: uppercase; letter-spacing: 1.2px; color: rgba(255,255,255,.34); padding: 13px 12px 4px; font-weight: var(--p-forte); white-space: nowrap; }
 .sb-sep { height: 1px; margin: 12px 12px 4px; background: rgba(255,255,255,.1); }
 
-/* ---------- Barra em AZULEJOS + ABA LATERAL do grupo (24/09/2026) ----------
-   No desktop cada módulo é um azulejo: ícone em cima, rótulo embaixo. É o que
-   deixa a coluna caber em 138 px. Clicar num GRUPO não abre sanfona nem tem
-   seta: abre uma aba ao lado da barra com os módulos de dentro, e abrir outro
-   grupo fecha o anterior — uma aba por vez, a tela não enche.
-   ⚠ A aba (`.sb-fly`) mora DENTRO de #sidebar no DOM (os módulos continuam
-   alcançáveis por `#sidebar [data-view]`, que é o que a suíte do menu enxuto
-   conta) e sai da caixa com `position: fixed` — fixed escapa do
-   `overflow-y: auto` da barra; a barra do desktop não tem `transform`, senão o
-   fixed viraria absolute e a aba ficaria cortada. No celular a mesma aba abre
-   em linha, embaixo do item (a gaveta tem transform, e lá não há lado). */
+/* ---------- Barra em LISTA + ABA LATERAL do grupo (14/12/2026) ----------
+   Cada módulo é uma linha: ícone à esquerda, rótulo ao lado, 40 px de alto. Os grupos vêm sob TÍTULOS DE SEÇÃO (Planejamento,
+   Operação, Gestão, Análise, Sistema — o mapa está em js/menuarvore.js). Clicar num GRUPO não abre sanfona: abre uma aba ao lado da
+   barra com os módulos de dentro, e abrir outro grupo fecha o anterior — uma aba por vez, a tela não enche (desde 24/09/2026).
+   ⚠ A aba (`.sb-fly`) mora DENTRO de #sidebar no DOM (os módulos continuam alcançáveis por `#sidebar [data-view]`, que é o que a suíte
+   do menu enxuto conta) e sai da caixa com `position: fixed` — fixed escapa do `overflow-y: auto` da barra; a barra do desktop não tem
+   `transform`, senão o fixed viraria absolute e a aba ficaria cortada. No celular a mesma aba abre em linha, embaixo do item. */
 .sb-fly { display: none; }
 .sb-fly.aberta { display: block; }
-.sb-fly-cab { display: flex; align-items: center; gap: 7px; padding: 8px 10px 5px; color: #fff; font-size: var(--t-micro); font-weight: var(--p-forte); }
+.sb-fly-cab { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; color: #fff; font-size: var(--t-peq); font-weight: var(--p-forte); }
 .sb-fly-cab .sb-ic { color: #9fbdda; width: 18px; height: 16px; }
-.sb-fly .sb-item.sb-filho { padding: 7px 10px; font-size: var(--t-peq); gap: 9px; opacity: .88; }
+.sb-fly .sb-item.sb-filho { padding: 8px 10px; min-height: 38px; font-size: var(--t-peq); gap: 9px; opacity: .88; }
 .sb-fly .sb-item.sb-filho:hover, .sb-fly .sb-item.sb-filho.on { opacity: 1; }
-/* o azulejo do grupo aberto fica aceso junto com a aba — os dois são uma coisa só */
+/* o item do grupo aberto fica aceso junto com a aba — os dois são uma coisa só */
 .sb-item.sb-grp-bt.aberto { background: rgba(255,255,255,.11); color: #fff; }
 .sb-item.sb-grp-bt.aberto .sb-ic { color: #fff; }
+/* título de seção: pequeno e quieto — organiza, não compete com o módulo. 12 px, caixa-alta com respiro; cor medida contra o navy (≥ 4,5:1) */
+.sb-sec-tit { font-size: var(--t-micro); font-weight: var(--p-forte); letter-spacing: .09em; text-transform: uppercase; color: #a9bdd1; padding: 14px 12px 4px; line-height: 1.2; white-space: nowrap; }
+/* a seta do grupo: diz "abre uma aba"; no celular (sanfona) ela gira */
+.sb-chev { margin-left: auto; display: inline-flex; flex: none; opacity: .6; }
+.sb-item:hover .sb-chev, .sb-item.aberto .sb-chev { opacity: 1; }
+.sb-ic .ic-svg { margin-right: 0 !important; }
+/* ⚠ MARCADOR DO LUGAR ONDE ESTOU: barra de 3 px na borda esquerda + fundo mais claro (o fundo vem de `.sb-item.on`). Não é só cor: quem
+   não distingue verde de azul vê a barra. `left: -12px` = o respiro do `.sb-nav`, para encostar na borda da coluna. */
+.sb-item { position: relative; }
+.sb-nav > .sb-item.on::before, .sb-nav > .sb-item.tem-ativo::before {
+  content: ""; position: absolute; left: -12px; top: 50%; width: 3px; height: 22px; margin-top: -11px;
+  border-radius: 0 3px 3px 0; background: var(--ciano, var(--verde-claro)); }
+.sb-nav .sb-item:hover { transform: none; }
+/* as duas ações quietas do pé da lista (Modo foco, Organizar menu): ícone + rótulo alinhados aos módulos, 13,5 px (nada abaixo de 13), sem o opacity que o estilo injetado punha por cima do cinza (dobrava o apagamento) */
+.sb-nav > .sb-org { display: flex; align-items: center; gap: 11px; text-align: left; line-height: 1.25; min-height: 36px; padding: 6px 12px; font-size: var(--t-peq); opacity: 1; color: #a9bdd1; }
+.sb-nav > .sb-org:hover { color: #fff; text-decoration: none; background: rgba(255,255,255,.06); }
+.sb-nav > .sb-org .sb-ic { color: inherit; width: 20px; }
+/* o pé: o botão de recolher, colado embaixo mesmo com a lista rolando */
+.sb-pe { position: sticky; bottom: 0; margin-top: auto; padding: 6px 12px 10px; background: var(--navy); border-top: 1px solid rgba(255,255,255,.1); }
+.sb-recolher { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 40px; padding: 0 12px; background: none; border: 0; border-radius: var(--raio); color: #cfe0ef; font: inherit; font-size: var(--t-peq); font-weight: var(--p-medio); cursor: pointer; text-align: left; }
+.sb-recolher:hover { background: rgba(255,255,255,.08); color: #fff; }
+.sb-recolher:focus-visible { outline: 2px solid var(--aco-claro); outline-offset: -2px; }
+.sb-recolher .sb-ic svg { transition: transform .16s ease; }
+.app.sb-rec .sb-recolher .sb-ic svg { transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) { .sb-recolher .sb-ic svg { transition: none; } }
 @media screen and (min-width: 821px) {
-  .sb-top { display: flex; justify-content: center; padding: 14px 8px 4px; }
-  .sb-lbl { text-align: center; padding: 6px 4px 4px; letter-spacing: 1.2px; }
-  .sb-nav { padding: 2px 8px 12px; }
-  .sb-nav > .sb-item {
-    flex-direction: column; justify-content: center; gap: 4px;
-    padding: 8px 4px 7px; text-align: center;
-    font-size: var(--t-micro); line-height: 1.15; font-weight: var(--p-medio);
-  }
-  .sb-nav > .sb-item .sb-ic { width: 26px; height: 22px; }
-  /* rótulo em até duas linhas ("Painel de vendas", "Desbloquear Gestão"); a
-     terceira some em vez de empurrar o azulejo de baixo */
-  .sb-nav > .sb-item > span:not(.sb-ic) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-  /* o deslize lateral do hover é gramática de LINHA; num azulejo centrado ele
-     só desalinha o ícone do vizinho */
-  .sb-nav > .sb-item:hover { transform: none; }
-  .sb-sep { margin: 8px 6px 2px; }
-  .sb-org { text-align: center; white-space: normal; line-height: 1.25; padding: 6px 4px; }
-  /* o ícone da engrenagem sai no azulejo: com ele, "Organizar menu" não cabia em 138 px e quebrava em duas linhas */
-  .sb-nav > .sb-org svg { display: none; }
-  /* ⚠ z-index 45: acima da cena de Obras e da tela (a aba mora no <body> enquanto
-     aberta, ver _menuFlyAbrir), abaixo do fundo de modal (50) e das toasts (100) */
+  /* a marca: o quadrado + o nome por extenso, alinhados à altura do topo (58 px) */
+  .sb-top { display: flex; align-items: center; gap: 11px; height: 58px; padding: 0 16px 0 18px; flex: none; }
+  .sb-top > svg { flex: none; }
+  .sb-nav { padding: 4px 12px 12px; }
+  .sb-nav > .sb-item { min-height: 38px; padding: 7px 12px; font-size: var(--t-base); }
+  .sb-nav > .sb-item > .sb-rot { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sb-sep { margin: 8px 12px 4px; }
+  /* ⚠ z-index 45: acima da cena de Obras e da tela (a aba mora no <body> enquanto aberta, ver _menuFlyAbrir), abaixo do fundo de modal (50) e das toasts (100) */
   .sb-fly.aberta {
-    position: fixed; left: var(--sb-w, 138px); top: 0; width: 216px; z-index: 45;
+    position: fixed; left: var(--sb-w, 240px); top: 0; width: 232px; z-index: 45;
     padding: 4px 6px 6px; overflow-y: auto;
     background: var(--navy-2); border: 1px solid rgba(255,255,255,.12); border-left: 0;
     border-radius: 0 var(--raio) var(--raio) 0;
     box-shadow: 10px 0 30px rgba(8,18,30,.35);
   }
   .sb-fly .sb-item.sb-filho:hover { transform: none; }
+  /* o topo não repete a marca quando a barra a mostra */
+  /* ⚠ !important: o bloco da marca leva `display:flex` INLINE (js/ui.js renderTopbar), que ganha de qualquer seletor */
+  .app.com-sidebar > .topbar .logo { display: none !important; }
+}
+/* RECOLHIDA (72 px): só o ícone. O rótulo sai da vista mas fica para o leitor de tela (clip, não display:none); a seta e os rótulos soltos
+   (Apresentação, Painel de vendas…) idem. Títulos de seção viram um fio. Só no desktop: na gaveta não há recolher. */
+@media screen and (min-width: 821px) {
+  .app.sb-rec .sb-top { justify-content: center; padding: 0; }
+  .app.sb-rec .sb-marca { display: none; }
+  .app.sb-rec .sidebar .sb-sec-tit { font-size: 0; line-height: 0; height: 1px; padding: 0; margin: 10px 18px 9px; background: rgba(255,255,255,.14); overflow: hidden; }
+  .app.sb-rec .sidebar .sb-item { justify-content: center; padding: 0; min-height: 40px; width: 48px; margin: 0 auto; }
+  .app.sb-rec .sidebar .sb-item > span:not(.sb-ic) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .app.sb-rec .sidebar .sb-recolher { justify-content: center; padding: 0; width: 48px; margin: 0 auto; }
+  .app.sb-rec .sidebar .sb-recolher > .sb-rot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .app.sb-rec .sidebar .sb-pe { padding: 6px 12px 10px; }
+  .app.sb-rec .sidebar .sb-nav > .sb-org { justify-content: center; padding: 0; width: 48px; margin: 0 auto; }
+  .app.sb-rec .sidebar .sb-nav > .sb-org > span:not(.sb-ic) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .app.sb-rec .sidebar .sb-mais-lista { margin-left: 0; padding-left: 0; border-left: 0; }
+  /* modo foco: a barra tem o jeito dela (54 px, abre ao encostar) — sem marca por extenso, sem títulos de seção, sem recolher */
+  .app.foco > .sidebar:not(.aberta) .sb-marca, .app.foco > .sidebar:not(.aberta) .sb-sec-tit, .app.foco > .sidebar:not(.aberta) .sb-pe { display: none; }
+  .app.foco > .sidebar .sb-pe { display: none; }
+  .app.foco > .sidebar:not(.aberta) .sb-nav > .sb-org { justify-content: center; gap: 0; }
+  .app.foco > .sidebar:not(.aberta) .sb-top { justify-content: center; padding: 0; }
 }
 @media screen and (max-width: 820px) {
   /* na gaveta a aba vira sanfona: entra embaixo do item, com o traço que diz
      "isto está dentro"; o cabeçalho sobra (o item de cima já é o nome) */
   .sb-fly.aberta { margin: 0 0 6px 18px; padding-left: 8px; border-left: 1px solid rgba(255,255,255,.14); }
   .sb-fly-cab { display: none; }
+  .sb-item.sb-grp-bt.aberto .sb-chev svg { transform: rotate(90deg); }
+  .sb-pe { display: none; }
+  .sb-nav { padding: 4px 12px 12px; }
 }
 /* seletor de tema (modal) */
 .tema-ops { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -2389,7 +2433,7 @@ input.cell.cell-erro { border-color: #dc2626 !important; background: rgba(220,38
 /* barra do topo: logo da empresa + foto de quem está logado */
 .conta-logo { height: 22px; max-width: 84px; object-fit: contain; border-radius: var(--raio-sm); background: rgba(255,255,255,.92); padding: 1px 3px; flex: none; }
 .conta-foto { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none; border: 2px solid rgba(8,20,33,.9); box-shadow: 0 0 0 2px rgba(111,208,138,.75); }
-.conta-foto.ini { display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.18); font-size: var(--t-micro); font-weight: var(--p-forte); letter-spacing: .3px; color: #fff; }
+.conta-foto.ini { display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.18); font-size: 13px; font-weight: var(--p-forte); letter-spacing: .3px; color: #fff; }
 @media screen and (max-width: 620px) { .conta-logo { display: none; } }   /* no celular a barra é curta: fica a foto, que identifica a pessoa */
 
 /* pré-visualização em "Minha foto de perfil" */
@@ -4621,6 +4665,226 @@ button.pv-t10-i { min-height: 30px; }
 /* ===== fim do Painel v2 ===== */
 
 /* =====================================================================
+ * PAINEL — MODELO C, "Executivo claro" (14/12/2026). O padrão da tela.
+ * Saudação · filtros · 6 cartões · Atenção necessária · gráficos 2×2 · carteira · Mais indicadores.
+ *
+ * ⚠ TUDO escopado em `#main .pn[data-modelo="c"]`: o id vence as regras da "cara nova" (css/visual.css pinta .pv-card com degradê)
+ *   sem tocar nos Modelos A e B. Sem backdrop-filter e sem degradê (o vidro quebra os filhos position:fixed dentro do #main).
+ * ⚠ Sombra: nenhuma nos cartões (só quem flutua: o menu "Mais" e a gaveta, que já a têm).
+ * ⚠ Cor nunca é a única pista: nível e status levam palavra e ícone de forma própria; a tinta é só marcador (3:1) e o texto é --texto.
+ * ⚠ Texto de interface a partir de 13 px. Exceção medida: os rótulos DENTRO do SVG dos gráficos ficam em 12 px (a anticolisão deles conta 6,7 px por
+ *   letra; subir o corpo faria rótulo cair sob linha).
+ * ⚠ Tema escuro: tudo sai de tokens com par para [data-tema="dark"]; o único valor novo por tema é --pc-acao (preenchimento de botão com texto branco).
+ * ===================================================================== */
+#main .pn[data-modelo="c"] { --pc-acao: var(--aco); --pc-raio: 14px; display: grid; gap: 24px; max-width: 1480px; min-width: 0; }
+[data-tema="dark"] #main .pn[data-modelo="c"] { --pc-acao: var(--k-azul-2); }
+#main .pn[data-modelo="c"] > * { min-width: 0; }
+
+/* ---- saudação e ações ---- */
+#main .pn[data-modelo="c"] .pc-cab { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+#main .pn[data-modelo="c"] .pc-cab-t { flex: 1 1 320px; min-width: 0; }
+#main .pn[data-modelo="c"] .pc-cab h1 { font-size: 28px; font-weight: var(--p-forte); letter-spacing: -.02em; line-height: 1.15; }
+#main .pn[data-modelo="c"] .pc-cab-sub { margin-top: 6px; font-size: var(--t-base); color: var(--texto); }
+#main .pn[data-modelo="c"] .pc-cab-data { margin-top: 2px; font-size: 13px; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-cab .pv-acoes { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px; }
+#main .pn[data-modelo="c"] .pc-cab .pv-bt-prim { background: var(--pc-acao); border-color: var(--pc-acao); color: #fff; }
+#main .pn[data-modelo="c"] .pc-cab .pv-bt-prim:hover { background: var(--pc-acao); filter: brightness(1.08); }
+#main .pn[data-modelo="c"] .pc-cab .pv-atualiz { font-size: 13px; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .mod-mais-menu .pv-modelo { flex-direction: column; width: 100%; }
+#main .pn[data-modelo="c"] .mod-mais-menu .pv-modelo .pn-seg-b { border-left: 0; border-top: 1px solid var(--linha); text-align: left; }
+#main .pn[data-modelo="c"] .mod-mais-menu .pv-modelo .pn-seg-b:first-child { border-top: 0; }
+
+/* ---- filtros: uma barra só, sem rótulo em caixa alta ---- */
+#main .pn[data-modelo="c"] .pv-seg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin: 0; padding: 10px 14px; background: var(--surface); border: 1px solid var(--linha); border-radius: var(--pc-raio); }
+#main .pn[data-modelo="c"] .pv-seg-g { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+#main .pn[data-modelo="c"] .pv-seg-t { font-size: 13px; font-weight: var(--p-medio); color: var(--texto-fraco); white-space: nowrap; }
+#main .pn[data-modelo="c"] .pv-seg-c { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+#main .pn[data-modelo="c"] button.pv-chipseg { min-height: 40px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--texto-fraco); font-size: 13px; font-weight: var(--p-medio); }
+#main .pn[data-modelo="c"] button.pv-chipseg:hover:not(:disabled) { background: var(--surface-2); color: var(--texto); border-color: transparent; }
+#main .pn[data-modelo="c"] button.pv-chipseg.on, #main .pn[data-modelo="c"] button.pv-chipseg[aria-pressed="true"] { background: var(--tinta-aco); border-color: var(--aco); color: var(--texto); font-weight: var(--p-forte); }
+#main .pn[data-modelo="c"] .pv-seg-c select { min-height: 40px; max-width: 190px; font-size: 13px; }
+/* ⚠ A regra de celular do Modelo A faz a linha de chips rolar de lado (nowrap + overflow). No C os chips QUEBRAM de linha: nada fica escondido fora da tela. */
+#main .pn[data-modelo="c"] .pv-seg-g { min-width: 0; max-width: 100%; }
+#main .pn[data-modelo="c"] .pv-seg-c { min-width: 0; max-width: 100%; overflow: visible; padding-bottom: 0; }
+#main .pn[data-modelo="c"] .pv-seg-c > * { flex: 0 1 auto; }
+
+/* ---- os 6 cartões ---- */
+#main .pn[data-modelo="c"] .pc-kpis-sec { position: relative; }
+#main .pn[data-modelo="c"] .pc-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 700px) { #main .pn[data-modelo="c"] .pc-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+@media (min-width: 1280px) { #main .pn[data-modelo="c"] .pc-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+#main .pn[data-modelo="c"] .pc-kpi { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px 16px 0; background: var(--surface); border: 1px solid var(--linha); border-radius: var(--pc-raio); }
+#main .pn[data-modelo="c"] .pc-k-topo { display: flex; align-items: flex-start; gap: 4px; min-height: 28px; }
+#main .pn[data-modelo="c"] .pc-k-r { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: var(--p-medio); line-height: 1.3; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-k-r .pv-selo { display: table; margin-top: 4px; }
+#main .pn[data-modelo="c"] .pc-k-ic { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-k-ic svg { width: 20px; height: 20px; }
+#main .pn[data-modelo="c"] .pc-k-topo .pv-info { margin: -8px -6px -8px 0; }
+/* ⚠ o "i" do botão de ajuda e a seta do menu "Mais" nasciam em 12 px; no C todo texto de interface é ≥ 13 px */
+#main .pn[data-modelo="c"] .pv-info, #main .pn[data-modelo="c"] .mod-mais-seta { font-size: 13px; }
+/* ⚠ Com o menu lateral aberto, 6 colunas ficam com ~150 px: ícone + botão "i" tiram o espaço do rótulo e "Margem real" quebrava em 2 linhas. O ícone é só ajuda de leitura; sai nessa faixa. */
+@media (min-width: 1280px) and (max-width: 1699px) { #main .pn[data-modelo="c"] .pc-k-ic { display: none; } }
+#main .pn[data-modelo="c"] .pc-k-v { font-size: clamp(24px, 1.1vw + 12px, 30px); font-weight: var(--p-forte); letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--texto); overflow-wrap: anywhere; }
+#main .pn[data-modelo="c"] .pc-kpi-neg .pc-k-v { color: var(--graf-alerta); }
+#main .pn[data-modelo="c"] .pc-kpi-fraco .pc-k-v { color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-k-t, #main .pn[data-modelo="c"] .pc-k-s { font-size: 13px; line-height: 1.35; min-width: 0; }
+#main .pn[data-modelo="c"] .pc-k-sem, #main .pn[data-modelo="c"] .pc-k-cmp, #main .pn[data-modelo="c"] .pc-k-sub { color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-kpi .pv-delta { font-size: 13px; }
+#main .pn[data-modelo="c"] .pc-kpi .pv-d-rot { font-size: 13px; }
+#main .pn[data-modelo="c"] .pc-k-venc { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 5px; color: var(--graf-alerta); font-weight: var(--p-medio); }
+#main .pn[data-modelo="c"] .pc-k-venc svg { width: 14px; height: 14px; flex: none; }
+#main .pn[data-modelo="c"] .pc-k-niveis { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+#main .pn[data-modelo="c"] .pc-k-nv { display: inline-flex; align-items: center; gap: 4px; color: var(--texto); }
+#main .pn[data-modelo="c"] .pc-k-nv svg { width: 14px; height: 14px; flex: none; }
+#main .pn[data-modelo="c"] .pc-nv-critico svg { color: var(--nivel-critico); }
+#main .pn[data-modelo="c"] .pc-nv-atencao svg { color: var(--nivel-atencao); }
+#main .pn[data-modelo="c"] .pc-nv-prazo svg { color: var(--nivel-prazo); }
+#main .pn[data-modelo="c"] .pc-kpi > :nth-last-child(2) { margin-bottom: 12px; }
+#main .pn[data-modelo="c"] .pc-k-ver { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: calc(100% + 32px); margin: auto -16px 0; padding: 0 16px; min-height: 44px; border: 0; border-top: 1px solid var(--linha); border-radius: 0 0 var(--pc-raio) var(--pc-raio); background: none; color: var(--aco); font: inherit; font-size: 13.5px; font-weight: var(--p-medio); text-align: left; cursor: pointer; }
+#main .pn[data-modelo="c"] .pc-k-ver:hover { background: var(--surface-2); }
+#main .pn[data-modelo="c"] .pc-k-ver:focus-visible { outline-offset: -3px; }
+#main .pn[data-modelo="c"] .pc-kpi-vazio { grid-column: 1 / -1; padding-bottom: 16px; align-items: flex-start; }
+#main .pn[data-modelo="c"] .pc-kpi-vazio p { font-size: var(--t-peq); color: var(--texto-fraco); }
+/* ⚠ Antes ficava em position:absolute por cima da barra de filtros e sobrava "solto" no computador; agora é uma linha discreta sob os cartões, no fluxo. */
+#main .pn[data-modelo="c"] .pc-kpis-info { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 8px 2px 0; font-size: 13px; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-kpis-info .pv-info { margin-right: -2px; } /* a área de toque (40 px) não passa da borda do Painel */
+
+/* ---- Atenção necessária ---- */
+#main .pn[data-modelo="c"] .pc-card { background: var(--surface); border: 1px solid var(--linha); border-radius: var(--pc-raio); overflow: hidden; }
+#main .pn[data-modelo="c"] .pc-sec-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px 20px 12px; }
+#main .pn[data-modelo="c"] .pc-sec-cab h2, #main .pn[data-modelo="c"] .pc-h2 { font-size: 18px; font-weight: var(--p-forte); letter-spacing: -.01em; line-height: 1.25; }
+#main .pn[data-modelo="c"] .pc-sec-sub { margin-top: 2px; font-size: 13.5px; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-alertas { border-top: 1px solid var(--linha); }
+#main .pn[data-modelo="c"] .pc-al { --nv: var(--nivel-prazo); --nvt: var(--nivel-prazo-t); display: grid; grid-template-columns: 104px minmax(0, 1fr) minmax(72px, auto) auto; align-items: center; gap: 6px 16px; padding: 12px 20px 12px 16px; border-left: 4px solid var(--nv); }
+#main .pn[data-modelo="c"] .pc-al + .pc-al { border-top: 1px solid var(--linha); }
+#main .pn[data-modelo="c"] .pc-al-critico { --nv: var(--nivel-critico); --nvt: var(--nivel-critico-t); }
+#main .pn[data-modelo="c"] .pc-al-atencao { --nv: var(--nivel-atencao); --nvt: var(--nivel-atencao-t); }
+#main .pn[data-modelo="c"] .pc-al-nivel { display: inline-flex; align-items: center; gap: 6px; justify-self: start; padding: 4px 10px 4px 8px; border-radius: 8px; background: var(--nvt); color: var(--texto); font-size: 13px; }
+#main .pn[data-modelo="c"] .pc-al-nivel svg { flex: none; color: var(--nv); }
+#main .pn[data-modelo="c"] .pc-al-nivel b { font-weight: var(--p-forte); }
+#main .pn[data-modelo="c"] .pc-al-corpo { display: grid; gap: 2px; min-width: 0; }
+#main .pn[data-modelo="c"] .pc-al-t { font-size: var(--t-base); font-weight: var(--p-forte); line-height: 1.35; }
+#main .pn[data-modelo="c"] .pc-al-d { font-size: 13.5px; line-height: 1.4; color: var(--texto-fraco); max-width: 80ch; }
+#main .pn[data-modelo="c"] .pc-al-d b { color: var(--texto); font-weight: var(--p-medio); }
+#main .pn[data-modelo="c"] .pc-al-v { text-align: right; font-weight: var(--p-forte); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#main .pn[data-modelo="c"] .pc-al-ac { display: flex; align-items: center; gap: 8px; }
+#main .pn[data-modelo="c"] .pc-al .pn-btn { border-radius: 10px; min-height: 40px; font-size: 13px; }
+#main .pn[data-modelo="c"] .pc-al-adiar { border-color: transparent; background: transparent; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-al-adiar:hover { background: var(--surface-2); color: var(--texto); border-color: transparent; }
+#main .pn[data-modelo="c"] .pc-al-vazio, #main .pn[data-modelo="c"] .pc-al-resto { padding: 14px 20px 16px; font-size: var(--t-peq); color: var(--texto-fraco); border-top: 1px solid var(--linha); }
+#main .pn[data-modelo="c"] .pc-al-resto { padding: 10px 20px 12px; font-size: 13px; }
+@media (max-width: 767px) {
+  #main .pn[data-modelo="c"] .pc-al { grid-template-columns: minmax(0, 1fr) auto; padding: 14px 16px 14px 14px; }
+  #main .pn[data-modelo="c"] .pc-al-nivel { grid-column: 1; }
+  #main .pn[data-modelo="c"] .pc-al-v { grid-column: 2; grid-row: 1; }
+  #main .pn[data-modelo="c"] .pc-al-corpo, #main .pn[data-modelo="c"] .pc-al-ac { grid-column: 1 / -1; }
+  #main .pn[data-modelo="c"] .pc-sec-cab { padding: 14px 16px 10px; }
+}
+
+/* ---- os cartões dos gráficos e dos blocos de "Mais indicadores": planos (nada de degradê, nada de sombra) ---- */
+#main .pn[data-modelo="c"] .pv-card { background: var(--surface); border: 1px solid var(--linha); border-radius: var(--pc-raio); padding: 18px 20px 14px; box-shadow: none; }
+#main .pn[data-modelo="c"] .pv-cab { margin-bottom: 10px; gap: 8px 12px; min-height: 0; }
+#main .pn[data-modelo="c"] .pv-cab h2 { font-size: var(--t-med); font-weight: var(--p-forte); letter-spacing: -.01em; }
+#main .pn[data-modelo="c"] .pv-cab-d { align-items: center; gap: 8px 14px; }
+#main .pn[data-modelo="c"] .pc-graficos .pv-cab-d .pv-stats { flex: 1 1 100%; }
+#main .pn[data-modelo="c"] .pc-grade2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+#main .pn[data-modelo="c"] .pc-grade2 > .pn-bloco > .pv-card { height: 100%; }
+@media (max-width: 899px) { #main .pn[data-modelo="c"] .pc-grade2 { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+#main .pn[data-modelo="c"] .pc-per { display: inline-flex; border: 1px solid var(--linha); border-radius: 10px; overflow: hidden; flex: none; max-width: 100%; }
+#main .pn[data-modelo="c"] .pc-per-b { min-height: 40px; padding: 0 11px; border: 0; border-left: 1px solid var(--linha); background: var(--surface); color: var(--texto-fraco); font-size: 13px; font-weight: var(--p-medio); cursor: pointer; white-space: nowrap; }
+#main .pn[data-modelo="c"] .pc-per-b:first-child { border-left: 0; }
+#main .pn[data-modelo="c"] .pc-per-b:hover { background: var(--surface-2); color: var(--texto); }
+#main .pn[data-modelo="c"] .pc-per-b.on { background: var(--tinta-aco); color: var(--texto); font-weight: var(--p-forte); box-shadow: inset 0 -2px 0 var(--aco); }
+#main .pn[data-modelo="c"] .pc-per-fixo { font-size: 13px; color: var(--texto-fraco); }
+/* gráficos sem degradê: o preenchimento é uma cor só, com transparência */
+#main .pn[data-modelo="c"] .pv-barra-a:not(.pv-barra-venc) { fill: var(--graf-a) !important; }
+#main .pn[data-modelo="c"] .pv-barra-b:not(.pv-barra-venc) { fill: var(--graf-b) !important; }
+#main .pn[data-modelo="c"] .pv-area[data-gt-serie="a"] { fill: var(--graf-a) !important; fill-opacity: .14; }
+#main .pn[data-modelo="c"] .pv-area[data-gt-serie="b"] { fill: var(--graf-b) !important; fill-opacity: .12; }
+#main .pn[data-modelo="c"] .pv-lucro .pv-area[data-gt-serie] { fill: var(--verde) !important; fill-opacity: .14; }
+#main .pn[data-modelo="c"] .pv-t10 .pv-t10-b i { background: var(--graf-a); }
+#main .pn[data-modelo="c"] .pv-t10-laranja .pv-t10-b i { background: var(--graf-b); }
+#main .pn[data-modelo="c"] .pv-t10-roxo .pv-t10-b i { background: var(--graf-d); }
+
+/* ---- carteira de obras ---- */
+#main .pn[data-modelo="c"] .pc-obras .pv-obras { padding: 18px 16px 14px; }
+#main .pn[data-modelo="c"] .pc-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+#main .pn[data-modelo="c"] .pc-tab th, #main .pn[data-modelo="c"] .pc-tab td { padding: 12px 5px; font-size: 13.5px; text-align: left; vertical-align: middle; border-top: 1px solid var(--linha); }
+#main .pn[data-modelo="c"] .pc-tab thead th { border-top: 0; border-bottom: 1px solid var(--linha-forte); padding: 0 5px 6px; font-size: 13px; font-weight: var(--p-medio); color: var(--texto-fraco); white-space: normal; vertical-align: bottom; }
+#main .pn[data-modelo="c"] .pc-tab thead button.pv-th { min-height: 40px; align-items: flex-end; text-align: left; line-height: 1.25; }
+#main .pn[data-modelo="c"] .pc-tab .pv-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#main .pn[data-modelo="c"] .pc-tab thead .pv-num button.pv-th { text-align: right; justify-content: flex-end; }
+#main .pn[data-modelo="c"] .pc-ob-nome { min-width: 150px; max-width: 220px; }
+#main .pn[data-modelo="c"] .pc-tab button.pv-ob-link { display: block; min-height: 0; padding: 2px 0; white-space: normal; overflow: visible; text-overflow: clip; font-size: var(--t-base); font-weight: var(--p-forte); line-height: 1.3; overflow-wrap: anywhere; }
+#main .pn[data-modelo="c"] .pc-ob-cad, #main .pn[data-modelo="c"] .pc-ob-nome .pv-ob-mot { display: block; margin-top: 1px; font-size: 13px; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-ob-nome .pv-ob-mot { color: var(--graf-alerta); }
+#main .pn[data-modelo="c"] .pc-barra { display: grid; grid-template-columns: minmax(40px, 1fr) auto; align-items: center; gap: 6px; min-width: 84px; }
+#main .pn[data-modelo="c"] .pc-barra-t { position: relative; display: block; height: 8px; border-radius: 99px; background: var(--linha); overflow: hidden; }
+#main .pn[data-modelo="c"] .pc-barra-t i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--aco); }
+#main .pn[data-modelo="c"] .pc-barra-fin .pc-barra-t i { background: var(--verde); }
+[data-tema="dark"] #main .pn[data-modelo="c"] .pc-barra-fis .pc-barra-t i { background: var(--aco-claro); }
+#main .pn[data-modelo="c"] .pc-barra b { min-width: 36px; text-align: right; font-size: 13px; font-weight: var(--p-forte); font-variant-numeric: tabular-nums; }
+#main .pn[data-modelo="c"] .pc-prazo { display: grid; gap: 1px; }
+#main .pn[data-modelo="c"] .pc-prazo b { font-weight: var(--p-forte); }
+#main .pn[data-modelo="c"] .pc-prazo small { font-size: 13px; color: var(--texto-fraco); }
+#main .pn[data-modelo="c"] .pc-prazo-venc small { color: var(--graf-alerta); font-weight: var(--p-medio); }
+#main .pn[data-modelo="c"] .pc-tab .pv-sc { font-size: 13px; }
+#main .pn[data-modelo="c"] .pc-pil { --sv: var(--verde); --sv-t: var(--tinta-ok); display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 99px; background: var(--sv-t); color: var(--texto); font-size: 13px; font-weight: var(--p-medio); line-height: 1.4; white-space: nowrap; }
+#main .pn[data-modelo="c"] .pc-pil svg { width: 14px; height: 14px; flex: none; color: var(--sv); }
+#main .pn[data-modelo="c"] .pc-pil-atencao { --sv: var(--nivel-atencao); --sv-t: var(--nivel-atencao-t); }
+#main .pn[data-modelo="c"] .pc-pil-atrasada { --sv: var(--nivel-critico); --sv-t: var(--nivel-critico-t); }
+#main .pn[data-modelo="c"] .pc-pil-concluida { --sv: var(--aco); --sv-t: var(--tinta-aco); }
+#main .pn[data-modelo="c"] .pc-ver { border-radius: 10px; min-height: 40px; padding: 0 10px; white-space: nowrap; font-size: 13px; color: var(--aco); }
+#main .pn[data-modelo="c"] .pc-tab tfoot th, #main .pn[data-modelo="c"] .pc-tab tfoot td { border-top: 1px solid var(--linha-forte); font-weight: var(--p-forte); }
+/* até 1359 px a tabela de 10 colunas não cabe sem esconder coluna: cada obra vira um cartão, e o cabeçalho vira a barra "Ordenar por" */
+@media (max-width: 1359px) {
+  #main .pn[data-modelo="c"] .pc-tab, #main .pn[data-modelo="c"] .pc-tab thead, #main .pn[data-modelo="c"] .pc-tab tbody, #main .pn[data-modelo="c"] .pc-tab tfoot { display: block; }
+  #main .pn[data-modelo="c"] .pc-tab thead { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  #main .pn[data-modelo="c"] .pc-tab thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin-bottom: 8px; }
+  #main .pn[data-modelo="c"] .pc-tab thead tr::before { content: "Ordenar por"; margin-right: 6px; font-size: 13px; color: var(--texto-fraco); }
+  #main .pn[data-modelo="c"] .pc-tab thead th { display: block; padding: 0; border: 0; }
+  #main .pn[data-modelo="c"] .pc-tab thead .pc-th-fisico, #main .pn[data-modelo="c"] .pc-tab thead .pc-th-financeiro, #main .pn[data-modelo="c"] .pc-tab thead .pc-th-contratado, #main .pn[data-modelo="c"] .pc-tab thead .pc-th-custo, #main .pn[data-modelo="c"] .pc-tab thead .pc-th-s { display: none; }
+  #main .pn[data-modelo="c"] .pc-tab thead button.pv-th { align-items: center; padding: 0 8px; border: 1px solid var(--linha); background: var(--surface); }
+  #main .pn[data-modelo="c"] .pc-tab thead button.pv-th.on { border-color: var(--aco); background: var(--tinta-aco); }
+  #main .pn[data-modelo="c"] .pc-tab tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  #main .pn[data-modelo="c"] .pc-tab tr.pc-ob, #main .pn[data-modelo="c"] .pc-tab tfoot tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; align-content: start; padding: 14px 16px; border: 1px solid var(--linha); border-radius: 12px; background: var(--surface); }
+  #main .pn[data-modelo="c"] .pc-tab tfoot { margin-top: 12px; }
+  #main .pn[data-modelo="c"] .pc-tab tfoot tr { border-style: dashed; }
+  #main .pn[data-modelo="c"] .pc-tab th.pc-ob-nome, #main .pn[data-modelo="c"] .pc-tab tfoot th { grid-column: 1 / -1; display: block; padding: 0; border: 0; max-width: none; min-width: 0; }
+  #main .pn[data-modelo="c"] .pc-tab td { display: block; padding: 0; border: 0; min-width: 0; }
+  #main .pn[data-modelo="c"] .pc-tab td:empty { display: none; }
+  #main .pn[data-modelo="c"] .pc-tab td::before { content: attr(data-rotulo); display: block; margin-bottom: 3px; font-size: 13px; font-weight: var(--p-normal); color: var(--texto-fraco); }
+  #main .pn[data-modelo="c"] .pc-tab .pv-num { text-align: left; white-space: normal; }
+  #main .pn[data-modelo="c"] .pc-tab td.pc-c-acao { grid-column: 1 / -1; }
+  #main .pn[data-modelo="c"] .pc-tab td.pc-c-acao::before { display: none; }
+  #main .pn[data-modelo="c"] .pc-tab .pc-ver { width: 100%; }
+}
+@media (max-width: 899px) { #main .pn[data-modelo="c"] .pc-tab tbody { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Mais indicadores ---- */
+#main .pn[data-modelo="c"] .pc-mais .pc-h2 { margin-bottom: 12px; }
+#main .pn[data-modelo="c"] .pc-mais .pv-malha { gap: 20px; }
+@media (max-width: 999px) { #main .pn[data-modelo="c"] .pc-mais .pv-malha { gap: 16px; } }
+#main .pn[data-modelo="c"] .pn-fim:empty { display: none; }
+
+/* ---- celular: margem lateral de 16 px e cabeçalho mais enxuto ---- */
+/* ⚠ A regra de celular que esconde "Expandir/Reduzir" esconde o grupo INTEIRO (Relatório, Metas e Mais ficavam inalcançáveis no telefone). No C só o botão de expandir some. */
+@media (max-width: 700px) { #main .pn[data-modelo="c"] .pv-vistas:has([data-gacao="painel-expandir"]) { display: flex; } #main .pn[data-modelo="c"] [data-gacao="painel-expandir"] { display: none; } }
+@media (max-width: 700px) { #main .pn[data-modelo="c"] { margin-inline: 4px; } }
+@media (max-width: 599px) {
+  #main .pn[data-modelo="c"] { gap: 20px; }
+  #main .pn[data-modelo="c"] .pc-cab h1 { font-size: 24px; }
+  #main .pn[data-modelo="c"] .pc-cab .pv-acoes { justify-content: flex-start; }
+  #main .pn[data-modelo="c"] .pc-kpi { padding: 14px 12px 0; }
+  #main .pn[data-modelo="c"] .pc-k-ver { width: calc(100% + 24px); margin-left: -12px; margin-right: -12px; padding: 0 12px; }
+  #main .pn[data-modelo="c"] .pv-card { padding: 16px 14px 12px; }
+  #main .pn[data-modelo="c"] .pc-obras .pv-obras { padding: 16px 14px 12px; }
+  #main .pn[data-modelo="c"] .pv-seg { padding: 8px 10px; gap: 6px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { #main .pn[data-modelo="c"] * { transition: none !important; animation: none !important; } }
+/* ===== fim do Painel — Modelo C ===== */
+
+/* =====================================================================
  * PAINEL v3 (14/11/2026) — DENSIDADE. O painel ocupava 2,4 a 3,6 telas de 900 px; a meta é ~1,5, sem perder número.
  * Como: (1) a grade de 12 colunas vale desde 1340 px (em 1440 ela caía em 2 colunas); (2) resumo e "Precisa de você" na mesma linha;
  * (3) os três gráficos de caixa dividem um cartão com abas (fluxo · 13 semanas · lucratividade); (4) metas, agenda e operação em
@@ -5392,3 +5656,50 @@ button.pv-kpi { padding: 8px 12px 8px; }
 .lic-faixa-alerta { border-color: var(--amarelo); }
 .lic-faixa-info .lic-faixa-ic { background: var(--aco); }
 .lic-faixa-fim { margin-left: auto; }
+
+/* =====================================================================
+ * CASCA — O TOPO (14/12/2026)
+ *
+ * A marca por extenso foi para o menu lateral; o topo começa na BUSCA, que agora tem cara de campo (≥ 1024 px) e vira só o ícone
+ * abaixo disso. À direita: selo do plano, instalar, TEMA (sol/lua, 1 clique), avisos, conta. Tudo com alvo de 40 px e nada de texto
+ * menor que 13 px. As cores do campo e dos botões vêm dos tokens (`--surface`, `--linha`, `--texto…`) na cara nova (css/visual.css) e
+ * do navy aqui, para quem desligou a cara nova.
+ *
+ * ⚠ A ORDEM DO DOM NÃO É A ORDEM DA TELA ≥ 1024 px: a busca vem DEPOIS do espaçador no HTML (assim, no celular, o ícone fica junto dos
+ * outros botões, à direita) e sobe ao começo com `order`. Mexer no `order` de um sem os outros muda a fila inteira.
+ * ===================================================================== */
+.topbar .topo-ic-btn { margin: 0; min-width: 40px; height: 40px; justify-content: center; padding: 0 11px; white-space: nowrap; }
+.topbar .logo .marca-top { white-space: nowrap; }
+.topbar .logo > div { min-width: 0; }
+.topbar .logo small { font-size: var(--t-peq); }
+.topbar .topo-tema { width: 40px; padding: 0; }
+.topbar .topo-ic-btn:focus-visible, .topbar .conta-btn:focus-visible, .topbar .topbar-burger:focus-visible { outline: 2px solid var(--aco-claro); outline-offset: 2px; }
+.topbar .topo-kbd { font-size: var(--t-peq); }
+.topbar .aviso-badge { font-size: var(--t-peq); min-width: 19px; height: 19px; }
+.topbar .conta-btn { min-height: 40px; }
+.topbar .conta-btn .conta-ca { font-size: var(--t-peq); }
+.topbar .topo-busca { gap: 10px; font-weight: var(--p-normal); }
+.topbar .topo-busca-txt { text-align: left; }
+@media screen and (min-width: 821px) { .topbar { flex-wrap: nowrap; gap: 10px; } }
+@media screen and (min-width: 1024px) {
+  .topbar .topbar-burger { order: -3; }
+  .topbar .logo { order: -2; }
+  .topbar .topo-busca { order: -1; flex: 1 1 360px; max-width: 520px; min-width: 0; justify-content: flex-start; padding: 0 8px 0 13px; border-radius: 12px; font-size: var(--t-peq); }
+  .topbar .topo-busca-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .topo-busca .topo-kbd { display: inline-block; margin-left: auto; }
+}
+@media screen and (max-width: 1023px) {
+  .topbar .topo-busca { width: 40px; padding: 0; }
+  .topbar .topo-busca-txt, .topbar .topo-busca .topo-kbd { display: none; }
+}
+/* celular e tablet em pé: o topo vira UMA linha (burger, marca, … botões). Antes o espaçador de 100% empurrava os botões para uma 2ª linha. */
+@media screen and (max-width: 820px) {
+  .topbar { flex-wrap: nowrap; gap: 6px; }
+  .topbar .spacer { flex: 1 1 0; flex-basis: 0; order: 0; height: 0; min-width: 0; }
+  .topbar .badge-plano { display: none; }
+}
+/* ⚠ 390 px: com burger, marca, busca, tema, avisos e conta, o selo "IA" empurrava a foto da conta para fora da margem (medido: borda direita em 390,2 de 390). Sem o selo o nome fica e tudo cabe. */
+@media screen and (max-width: 420px) { .topbar .logo .logo-ia { display: none; } }
+/* ⚠ Topo em UMA linha e sem rolagem: com burger, marca, instalar, busca, tema, avisos e o nome da conta (até 250 px) a soma passava da tela entre 521 e 680 px (medido a 600: conta ia de 401 a 651). Só a foto da conta nessa faixa; o nome continua no menu que ela abre. */
+@media screen and (max-width: 680px) { .topbar .conta-btn .conta-nome { display: none; } }
+@media (prefers-reduced-motion: reduce) { .app.com-sidebar { transition: none !important; } }

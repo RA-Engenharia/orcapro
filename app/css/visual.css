@@ -157,7 +157,7 @@ html[data-visual="nova"] .sb-item.on {
 html[data-visual="nova"] .sb-item.on .sb-ic { color: var(--ciano); filter: drop-shadow(0 0 7px rgba(63,181,229,.75)); }
 html[data-visual="nova"] .sb-item.sb-grp-bt.aberto { background: rgba(255,255,255,.09); }
 html[data-visual="nova"] .sb-sep { background: rgba(255,255,255,.08); }
-html[data-visual="nova"] .sb-org { color: rgba(198,211,226,.6); }
+html[data-visual="nova"] .sb-org { color: #a9bdd1; }
 @media screen and (min-width: 821px) {
   html[data-visual="nova"] .sb-fly.aberta {
     background: rgba(10,17,30,.86);
@@ -685,7 +685,7 @@ html[data-visual="nova"][data-tema="dark"] {
 /* ---- B1 · barra de módulos: aço escovado + a luz do mouse vira o reflexo ---- */
 html[data-visual="nova"] .sidebar {
   background:
-    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.14) 0, rgba(63,181,229,.26) 18%, rgba(63,181,229,.08) 46%, rgba(63,181,229,0) 72%),
+    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.07) 0, rgba(63,181,229,.15) 18%, rgba(63,181,229,.05) 46%, rgba(63,181,229,0) 72%),
     var(--metal-grao),
     radial-gradient(260px 300px at -30% 10%, rgba(31,93,146,.42), transparent 70%),
     var(--metal-escuro);
@@ -969,3 +969,32 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-titulo,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-doca-cab,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-params,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-status { font-family: inherit; }
+
+/* =====================================================================
+ * CASCA (14/12/2026) — menu em LISTA com seções, recolhível, e topo com busca em campo + tema de 1 clique.
+ * O desenho da lista está em css/app.css; aqui só o que é da PELE (aço escovado, ciano, vidro).
+ * ===================================================================== */
+/* o grupo que contém a tela aberta acende igual ao item ativo: fundo mais claro + anel ciano + o marcador de 3 px do app.css */
+html[data-visual="nova"] .sb-item.sb-grp-bt.tem-ativo {
+  background: linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.04));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(63,181,229,.42);
+}
+html[data-visual="nova"] .sb-item.sb-grp-bt.tem-ativo .sb-ic { color: var(--ciano); filter: drop-shadow(0 0 7px rgba(63,181,229,.75)); }
+html[data-visual="nova"] .sb-pe { background: #0a1322; border-top-color: rgba(255,255,255,.08); }
+html[data-visual="nova"] .sb-recolher { border-radius: 12px; }
+html[data-visual="nova"] .sb-sec-tit { color: #a9bdd1; }
+/* ícone do menu: #7f90a6 dava 2,9:1 no ponto mais claro da luz do mouse (componente pede 3:1); #9fb2c8 dá ≥ 3,8:1 e continua mais quieto que o rótulo */
+html[data-visual="nova"] .sb-nav .sb-ic { color: #9fb2c8; }
+html[data-visual="nova"] .sb-nav .sb-item:hover .sb-ic { color: #fff; }
+html[data-visual="nova"] .sb-nav .sb-item.on .sb-ic, html[data-visual="nova"] .sb-nav .sb-item.sb-grp-bt.tem-ativo .sb-ic { color: var(--ciano); }
+/* a busca em campo: o mesmo tecido dos botões do topo (superfície + fio), cantos de campo e não de pílula */
+html[data-visual="nova"] .topbar .topo-busca { color: var(--texto-fraco); }
+html[data-visual="nova"] .topbar .topo-busca svg { color: var(--texto-fraco); }
+@media screen and (min-width: 1024px) { html[data-visual="nova"] .topbar .topo-busca { border-radius: 12px; } }
+html[data-visual="nova"] .topbar .topo-busca:hover { color: var(--texto); }
+html[data-visual="nova"] .topbar .topo-busca:hover svg { color: var(--texto); }
+html[data-visual="nova"] .topbar .topo-tema svg { color: var(--texto); }
+/* sobre a cena de Obras (topo escuro): o campo e o tema ficam claros, como os outros botões */
+html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-busca,
+html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-busca svg,
+html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-tema svg { color: #dbe6f2; }
