@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.544",
+versao: "1.2.545",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -20636,6 +20636,13 @@ return html + M.vazio({ icone: "buscar", titulo: "Nenhum orçamento neste filtro
 texto: "São " + r.total + " no total — ajuste ou limpe o filtro para vê-los.",
 acaoHtml: '<button class="btn" data-acao="fo-limpar">Limpar filtros</button>' });
 }
+var loteSel = (typeof App !== "undefined" && App._loteOrc) || {}, nSel = 0, nCop = 0;
+r.lista.forEach(function (m) { if (loteSel[m.orc.id]) nSel++; if (m.orc.copiaMotivo === "reimportacao-pacote") nCop++; });
+html += '<div class="orc-lote">' +
+'<button class="btn sm" data-acao="orc-lote-todos">' + (nSel === r.lista.length ? "Desmarcar todos" : "Selecionar todos") + '</button>' +
+(nSel ? '<button class="btn sm danger" data-acao="orc-lote-excluir">Excluir selecionados (' + nSel + ')</button>' : "") +
+(nCop ? '<button class="btn sm" data-acao="orc-lote-copias" title="Apaga só as cópias que o sistema guardou antes de cada reimportação do pacote; o orçamento atual de cada edital fica">Limpar cópias de reimportação (' + nCop + ')</button>' : "") +
+'</div>';
 html += '<div class="grid-cards">';
 r.lista.forEach(function (m) {
 var o = m.orc, t = m.tot, p = m.prazo;
@@ -20653,6 +20660,7 @@ var pilula = (info && est !== "rascunho")
 var el = Orcamento.tempoElaboracao(o);
 html += '<div class="card orc-card" data-abrir="' + o.id + '">' +
 '<button class="btn sm ico danger orc-del" data-del-orc="' + o.id + '" title="Excluir este orçamento (pede confirmação)" aria-label="Excluir este orçamento">' + (typeof Icones !== 'undefined' ? Icones.get('lixeira', 15) : '') + '</button>' +
+'<label class="orc-sel" title="Selecionar para excluir em lote"><input type="checkbox" data-lote-orc="' + o.id + '"' + (loteSel[o.id] ? " checked" : "") + ' aria-label="Selecionar este orçamento"></label>' +
 '<h3>' + Util.esc(o.nome) + '</h3>' +
 '<div class="meta">' + Util.esc(o.numero) + ' · ' + Util.esc(o.cliente.nome || "Sem cliente") + '</div>' +
 '<div class="meta">' + t.qtdEtapas + ' etapas · ' + t.qtdItens + ' itens · BDI ' + Util.fmtPct(t.bdiPercentual) + '</div>' +

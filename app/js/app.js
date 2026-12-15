@@ -2407,7 +2407,7 @@
        * lp-obra, tar-obra, pr-troca-obra, fs-semana e galeria-troca-obra. */
       if (e.target.closest && e.target.closest("select, option")) return;
       if (this._planilhaClick(e)) return;
-      var t = e.target.closest("[data-acao],[data-abrir],[data-del-orc],[data-aba],[data-add-item],[data-del-etapa],[data-edit-etapa],[data-mor-etapa],[data-mor-porque],[data-mor-ok],[data-mor-ok-etapa],[data-del-item],[data-mover-etapa],[data-mover-item],[data-add-sub],[data-edit-sub],[data-del-sub],[data-mover-sub],[data-memoria],[data-ver-insumos],[data-base-remover],[data-atz-carregar],[data-atz-baixar],[data-conta],[data-instalar],[data-atu-base],[data-cp-add],[data-cp-del],[data-toggle-etapa],[data-opc-etapa],[data-etapa-foco],[data-view],[data-gacao],[data-gopen],[data-busca-abrir],[data-avisos-abrir],[data-ajuste],[data-ajustes-lista],[data-ajuste-restaurar],[data-coef-restaurar],[data-an-voltar],[data-an-desc]");
+      var t = e.target.closest("[data-acao],[data-abrir],[data-lote-orc],[data-del-orc],[data-aba],[data-add-item],[data-del-etapa],[data-edit-etapa],[data-mor-etapa],[data-mor-porque],[data-mor-ok],[data-mor-ok-etapa],[data-del-item],[data-mover-etapa],[data-mover-item],[data-add-sub],[data-edit-sub],[data-del-sub],[data-mover-sub],[data-memoria],[data-ver-insumos],[data-base-remover],[data-atz-carregar],[data-atz-baixar],[data-conta],[data-instalar],[data-atu-base],[data-cp-add],[data-cp-del],[data-toggle-etapa],[data-opc-etapa],[data-etapa-foco],[data-view],[data-gacao],[data-gopen],[data-busca-abrir],[data-avisos-abrir],[data-ajuste],[data-ajustes-lista],[data-ajuste-restaurar],[data-coef-restaurar],[data-an-voltar],[data-an-desc]");
       if (!t) return;
       // topbar: busca universal e central de avisos
       if (t.hasAttribute && t.hasAttribute("data-busca-abrir")) { if (typeof BuscaUI !== "undefined") BuscaUI.abrir(); return; }
@@ -2713,6 +2713,8 @@
       // abrir orçamento
       // excluir orçamento (ANTES do abrir: o botão fica dentro do card clicável)
       if (t.dataset.delOrc) { this.confirmarExcluirOrcamento(t.dataset.delOrc); return; }
+      /* caixinha do cartão: marca para o lote, sem abrir o orçamento (ANTES do abrir, como a lixeira) */
+      if (t.dataset.loteOrc) { e.stopPropagation(); var idL = t.dataset.loteOrc; if (this._loteOrc[idL]) delete this._loteOrc[idL]; else this._loteOrc[idL] = true; this.render(); return; }
       if (t.dataset.opcEtapa) {
         var _oe = this.orcAtual; if (!_oe) return;
         var _et = (_oe.etapas || []).filter(function (x) { return x.id === t.dataset.opcEtapa; })[0];
@@ -3069,6 +3071,9 @@
         case "mem-calc": this.memCalcular(); break;
         case "fo-exportar": this.exportarCarteira(); break;
         case "fo-limpar": this._filtroOrc = null; this.render(); break;
+        case "orc-lote-todos": this._loteTodos(); break;
+        case "orc-lote-excluir": this.confirmarExcluirLote(Object.keys(this._loteOrc), "Excluir orçamentos selecionados?"); break;
+        case "orc-lote-copias": this.confirmarExcluirLote(this._loteVisiveis().filter(function (o) { return o.copiaMotivo === "reimportacao-pacote"; }).map(function (o) { return o.id; }), "Limpar cópias de reimportação?"); break;
         case "import-reanalisar": this.importRemapear(); break;
         case "import-confirmar": this.criarOrcamentoDaImportacao(); break;
         case "config-orc": this.editarDadosOrc(); break;
@@ -11941,6 +11946,56 @@
         ]);
     },
 
+    /* EXCLUIR EM LOTE (15/12/2026). Os orçamentos que a pessoa pode ver (escopo por obra respeitado) — a seleção nunca
+       alcança o que a lista esconde. */
+    _loteVisiveis: function () {
+      var self = this;
+      return Store.listarOrcamentos(Auth.empresaId()).filter(function (o) { return !self._orcForaDoEscopo(o); });
+    },
+    _loteTodos: function () {
+      var self = this;
+      var ids = Array.prototype.map.call(document.querySelectorAll("[data-lote-orc]"), function (el) { return el.getAttribute("data-lote-orc"); });
+      var todos = ids.length && ids.every(function (id) { return self._loteOrc[id]; });
+      ids.forEach(function (id) { if (todos) delete self._loteOrc[id]; else self._loteOrc[id] = true; });
+      this.render();
+    },
+    /* Confirmação ÚNICA para N orçamentos: lista o que vai sumir, o total, os vínculos que ficam órfãos e as cópias que
+       foram editadas depois de nascerem. Cada exclusão passa pela MESMA porta da lixeira (Store.excluirOrcamento: lápide
+       para a nuvem não ressuscitar; recusa com a lista ilegível). */
+    confirmarExcluirLote: function (ids, titulo) {
+      var self = this, emp = Auth.empresaId(), vis = {};
+      this._loteVisiveis().forEach(function (o) { vis[o.id] = o; });
+      var orcs = ids.map(function (id) { return vis[id]; }).filter(Boolean);
+      if (!orcs.length) { UI.toast("Nenhum orçamento para excluir.", "info"); return; }
+      var total = 0, nObras = 0, nMeds = 0, mexidas = 0, idx = {};
+      orcs.forEach(function (o) { idx[o.id] = 1; try { total += Orcamento.totais(o).precoVenda || 0; } catch (e) {}
+        if (o.copiaMotivo === "reimportacao-pacote" && o.atualizadoEm && o.criadoEm && o.atualizadoEm > o.criadoEm) mexidas++; });
+      try {
+        nObras = Store.listar(emp, "obras").filter(function (o) { return idx[o.orcamentoId]; }).length;
+        nMeds = Store.listar(emp, "medicoes").filter(function (m) { return idx[m.orcamentoId]; }).length;
+      } catch (e) {}
+      var lista = orcs.slice(0, 12).map(function (o) { return "<li>" + Util.esc(o.nome || o.numero || o.id) + "</li>"; }).join("") + (orcs.length > 12 ? "<li>… e mais " + (orcs.length - 12) + "</li>" : "");
+      UI.modal((typeof Icones !== "undefined" ? Icones.get("lixeira", 15) : "") + " " + Util.esc(titulo),
+        '<div style="padding:10px 12px;border-radius:10px;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.25);margin-bottom:12px">' +
+          '<b>' + orcs.length + ' orçamento(s)</b> · ' + Util.fmtMoeda(total) + ' somados<ul style="margin:6px 0 0 18px;max-height:220px;overflow:auto">' + lista + '</ul></div>' +
+        '<p style="margin:0 0 6px">Esta ação <b>não pode ser desfeita</b>. Eles saem deste aparelho e da nuvem sincronizada.</p>' +
+        (nObras || nMeds ? '<p style="margin:0 0 6px;color:#b45309;font-size:12.5px">' + [nObras ? nObras + " obra(s)" : "", nMeds ? nMeds + " medição(ões)" : ""].filter(Boolean).join(" e ") + ' apontam para algum deles — os registros continuam, mas perdem o vínculo.</p>' : "") +
+        (mexidas ? '<p style="margin:0;color:#b45309;font-size:12.5px">' + mexidas + ' cópia(s) foram editadas depois de criadas — confira se não há trabalho nelas.</p>' : ""),
+        [
+          { texto: "Cancelar", classe: "primary", onClick: function () { UI.fecharModal(); } },
+          { texto: (typeof Icones !== "undefined" ? Icones.get("lixeira", 15) : "") + " Excluir " + orcs.length + " definitivamente", classe: "danger", onClick: function () {
+            var ok = 0, falhou = 0;
+            orcs.forEach(function (o) {
+              if (Store.excluirOrcamento(emp, o.id) === false) falhou++; else { ok++; delete self._loteOrc[o.id]; if (self.orcAtual && self.orcAtual.id === o.id) { self.orcAtual = null; self.tela = "lista"; } }
+            });
+            try { if (typeof Auditoria !== "undefined" && Auditoria.registrar) Auditoria.registrar("orcamentos", "excluidos_em_lote", { qtd: ok, falhou: falhou, titulo: titulo }); } catch (eA) {}
+            UI.fecharModal(); self.render();
+            if (falhou) { var txt = Store.ultimaRecusa ? self._recadoRecusa(Store.ultimaRecusa, { rotulo: "excluir em lote" }) : falhou + " não puderam ser excluídos."; UI.toast(ok + " excluído(s). " + txt, "erro", self._msRecado(txt)); }
+            else UI.toast(ok + " orçamento(s) excluído(s).", "ok");
+          } }
+        ]);
+    },
+
     abrirOrcamento: function (id) {
       this._colMenuAberto = false;
       if (typeof PlFixa !== "undefined") PlFixa.esquecerPosicao();
@@ -12375,6 +12430,7 @@
      * Orcamento (duplicarItem, moverItens, moverItensParaEtapa, removerItens, definirQuantidadeItens).
      * ===================================================================== */
     _sel: {}, _selOrc: "", _selAncora: "",
+    _loteOrc: {},   /* seleção da lista de orçamentos para excluir em lote (id → true) */
     _selRefs: function () {
       var orc = this.orcAtual, out = [], self = this;
       if (!orc || this._selOrc !== orc.id) return out;

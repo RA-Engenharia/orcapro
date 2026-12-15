@@ -4610,7 +4610,8 @@ saidaCG(cg.id); return null;
 var HF = dep("HidFamilias", "./hidfamilias.js"), spec = HF && HF.porId ? HF.porId(FAM_GORDURA) : null, motivo = null, tent = [], erroRota = null;
 if (!spec) motivo = "família de caixa de gordura (" + FAM_GORDURA + ") não carregada";
 else if (!P.terreo) motivo = "o ambiente não está no térreo: a gordura desce por tubo próprio até a caixa no térreo — indique a caixa de gordura no modelo";
-var base = spec ? { op: "familia", famId: FAM_GORDURA, tipoId: spec.tipos[0].id, x: 0, y: 0, z: 0, rotY: 0, inst: {} } : null;
+var tipoCG = spec ? (spec.tipos.filter(function (t) { return /^t-tigre-100019323.*-ficha$/.test(t.id); })[0] || spec.tipos.filter(function (t) { return /^t-tigre-100019323/.test(t.id); })[0] || spec.tipos[0]) : null;
+var base = spec ? { op: "familia", famId: FAM_GORDURA, tipoId: tipoCG.id, x: 0, y: 0, z: 0, rotY: 0, inst: {} } : null;
 var en0 = base ? conectoresFamilia(base).filter(function (c) { return c.id === "entrada"; })[0] : null;
 if (!motivo && !en0) motivo = "a família de caixa de gordura não tem o ponto de entrada";
 var rCx = en0 ? Math.sqrt(en0.x * en0.x + en0.z * en0.z) : 0;
@@ -18739,18 +18740,19 @@ caixaR(fe.m, { x0: x - p * 0.3, x1: x + p * 0.3, y0: y + 0.0042, y1: y + 0.0052,
 partes.push(pg, gr, fe);
 }
 var PAPEL_PECA = { corpo: "Branco", grelha: "Metal cromado acetinado", fenda: ESCURO, sifao: "Branco" };
-function pecaFicha(peca, chave, q) {
+function pecaFicha(peca, chave, q, rebaixo) {
 var G = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
 if (!G || !G.peca) throw new Error("HidGeo.peca indisponível (js/biminstgeo.js)");
 var HB = global.HidBocas || (typeof require === "function" ? (function () { try { return require("./hidbocas.js"); } catch (e) { return null; } })() : null), ef = null;
 if (HB && HB.bocas && peca === "caixa_sifonada") { try { ef = HB.bocas({ instalacoes: {} }, { peca: peca, dn: chave, x: 0, y: 0, z: 0, rotY: 0 }).filter(function (b) { return b.papel === "entrada"; }).map(function (b) { return { dir: [b.dir.x, 0, b.dir.z], y: b.y }; }); } catch (eB) { ef = null; } }
-var r = G.peca({ peca: peca, dn: chave, x: 0, y: 0, z: 0 }, [], { lod: q && q.N <= 20 ? "longe" : "perto", entradasFicha: ef }); if (!r) throw new Error("sem cotas da ficha para " + peca + " " + chave);
+var r = G.peca({ peca: peca, dn: chave, x: 0, y: 0, z: 0, rebaixo: rebaixo > 0 ? rebaixo : undefined }, [], { lod: q && q.N <= 20 ? "longe" : "perto", entradasFicha: ef }); if (!r) throw new Error("sem cotas da ficha para " + peca + " " + chave);
 return r.partes.filter(function (pt) { return pt.malha.idx.length; }).map(function (pt, i) {
 var p = parte(pt.papel + "-" + i, pt.papel, PAPEL_PECA[pt.papel] || PVC, false); p.m.v = pt.malha.pos.slice(); p.m.f = pt.malha.idx.slice(); return p;
 });
 }
 function geoCaixaSifonada(P, q) {
-if (P.pf > 0.5) return pecaFicha("caixa_sifonada", Math.round(P.W * 1000) + "x" + Math.round(P.H * 1000) + "x" + Math.round(P.dn), q);
+if (P.pf > 0.5) return pecaFicha("caixa_sifonada", Math.round(P.W * 1000) + "x" + Math.round(P.H * 1000) + "x" + Math.round(P.dn), q, P.Pl || 0);
+if (P.Pl > 0.001) { var P0 = {}; Object.keys(P).forEach(function (k) { P0[k] = P[k]; }); P0.Pl = 0; return comProlongador(geoCaixaSifonada(P0, q), P.Pl, 0, q, { fica: { grelha: 1, "porta-grelha": 1, fendas: 1 }, raio: Math.min(P.W, P.P) * 0.47, cor: PVC }); }
 var W = P.W, Pp = P.P, H = P.H, lado = Math.min(W, Pp), partes = [], co = parte("corpo", "Corpo", PVC, false);
 torno(co.m, [[lado * 0.42, -H], [lado * 0.46, -H + 0.01], [lado * 0.47, -0.02], [lado * 0.49, -0.006], [lado * 0.49, -0.004]], q.N, { c: [0, 0, 0] });
 torno(co.m, [[0.021, 0], [0.021, lado * 0.06]], q.n, { c: [-lado / 2 + lado * 0.06, -0.026, 0], eixo: [-1, 0, 0] });
@@ -18863,7 +18865,21 @@ tubo(co.m, [[cx * R * 0.88, yBase + 0.012, cz * R * 0.88], [cx * R * 0.985, yTop
 void pts;
 }
 }
+function comProlongador(pt, Pl, Gt, q, o) {
+if (!(Pl > 0.001)) return pt;
+o = o || {};
+var fica = o.fica || { tampa: 1, "porta-tampa": 1, logo: 1 };
+pt.forEach(function (p) { if (fica[p.id] || !p.m || !p.m.v) return; for (var i = 1; i < p.m.v.length; i += 3) p.m.v[i] -= Pl; });
+var pr = parte("prolongador", o.raio ? "Prolongador" : "Prolongador DN 300", o.cor || CINZA_TIGRE), Rp = o.raio || 0.307 / 2, y0 = -Gt - Pl - 0.03, y1 = -Gt + (o.raio ? -0.004 : 0.005);
+torno(pr.m, [[Rp * 0.96, y0], [Rp * 1.03, y0], [Rp * 1.03, y0 + 0.05], [Rp, y0 + 0.06], [Rp, y1], [Rp * 0.96, y1]], q.N, { c: [0, 0, 0], fechado: true });
+pt.push(pr);
+return pt;
+}
 function geoCaixaGordura(P, q) {
+if (P.tg > 0.5) return comProlongador(geoCaixaGorduraTigre(P, q), P.Pl || 0, P.Gt, q);
+return geoCaixaGorduraTigre(P, q);
+}
+function geoCaixaGorduraTigre(P, q) {
 if (P.tg > 0.5) {
 var Rt = P.D / 2, Bt = P.H, Gtt = P.Gt, pt = [], cot = parte("corpo", "Corpo", CINZA_TIGRE), bot = parte("bocais", "Bocais", CINZA_TIGRE), ant = parte("aneis", "Anéis de borracha", ESCURO);
 var yT = -Gtt, yB = -Gtt - Bt, yb = yT - (P.yb > 0 ? P.yb : 0.05), Lt = Math.max(0.03, (P.Cx - P.D) / 2), fu = parte("furos", "Bocas abertas", "Preto");
@@ -18908,6 +18924,7 @@ partes.push(co, tp, bo);
 return partes;
 }
 function geoCaixaInspecao(P, q) {
+if (P.tg > 0.5 && P.Pl > 0.001) { var P0 = {}; Object.keys(P).forEach(function (k) { P0[k] = P[k]; }); P0.Pl = 0; return comProlongador(geoCaixaInspecao(P0, q), P.Pl, P.Gt, q); }
 if (P.tg > 0.5) {
 var Ri = P.D / 2, Bi = P.H, Gi = P.Gt, pi = [], coi = parte("corpo", "Tambor", CINZA_TIGRE), boi = parte("bocais", "Bocais", CINZA_TIGRE), ani = parte("aneis", "Anéis de borracha", ESCURO);
 var yTi = -Gi, yBi = -Gi - Bi, ybi = yTi - (P.yb > 0 ? P.yb : Bi * 0.5), Lx = Math.max(0.03, (P.Cx - P.D) / 2), Lz = Math.max(0.03, (P.Cz - P.D) / 2), fui = parte("furos", "Bocas abertas", "Preto");
@@ -20005,7 +20022,7 @@ conectores: [{ id: "af", nome: "Entrada de água", sistema: "agua_fria", dn: "DN
 });
 var CX_CORPO = [{ id: "corpo", nome: "Corpo", forma: "caixa", x: "0", y: "-Altura", z: "0", dx: "Largura", dy: "Altura", dz: "Profundidade", material: "Material" }];
 var ENTRADAS_SIFONADA = [
-{ id: "entrada", nome: "Entrada 1", sistema: "esgoto", dn: "DN_entrada", x: "se(Diametro_corpo > 0; -Diametro_corpo/2; -Largura/2)", y: "-Entrada_prof", z: "0", papel: "entrada", dir: dv("esq"), origemPos: "extremidade", aConferir: "tipo da ficha: Ø do corpo e altura das entradas da tabela das peças (a mesma do motor de bocas); demais tipos: posição não cotada" }
+{ id: "entrada", nome: "Entrada 1", sistema: "esgoto", dn: "DN_entrada", x: "se(Diametro_corpo > 0; -Diametro_corpo/2; -Largura/2)", y: "-Entrada_prof - Prolongador", z: "0", papel: "entrada", dir: dv("esq"), origemPos: "extremidade", aConferir: "tipo da ficha: Ø do corpo e altura das entradas da tabela das peças (a mesma do motor de bocas); demais tipos: posição não cotada" }
 ];
 (function () {
 var slots = [
@@ -20014,7 +20031,7 @@ var slots = [
 ], k;
 for (k = 0; k < slots.length; k++) {
 var rx = { "0": "0", "-Largura/4": "-0.7071*Diametro_corpo/2", "Largura/4": "0.7071*Diametro_corpo/2" }[slots[k][0]], rz = (slots[k][0] === "0" ? "" : "0.7071*") + "Diametro_corpo/2";
-ENTRADAS_SIFONADA.push({ id: "entrada" + (k + 2), nome: "Entrada " + (k + 2), sistema: "esgoto", dn: "DN_entrada", x: "se(Diametro_corpo > 0; " + rx + "; " + slots[k][0] + ")", y: "-Entrada_prof",
+ENTRADAS_SIFONADA.push({ id: "entrada" + (k + 2), nome: "Entrada " + (k + 2), sistema: "esgoto", dn: "DN_entrada", x: "se(Diametro_corpo > 0; " + rx + "; " + slots[k][0] + ")", y: "-Entrada_prof - Prolongador",
 z: "se(Diametro_corpo > 0; " + (/^-/.test(slots[k][1]) ? "-" : "") + rz + "; " + slots[k][1] + ")", visivel: "Entradas >= " + (k + 2),
 papel: "entrada", dir: dv(slots[k][2]), opcional: true, origemPos: "extremidade", aConferir: "posição das bocas de entrada não cotada na ficha; boca não usada fica tampada" });
 }
@@ -20033,7 +20050,7 @@ I("Entrada_prof", 0, null, "Profundidade do eixo das bocas de entrada abaixo do 
 extraDados: [["Fecho_hidrico_mm", "fechoHidrico_mm", "Fecho hídrico"], ["Entradas", "entradas", "Número de entradas"]],
 solidos: CX_CORPO,
 conectores: ENTRADAS_SIFONADA.concat([
-{ id: "saida", nome: "Saída", sistema: "esgoto", dn: "DN_saida", x: "se(Diametro_corpo > 0; Diametro_corpo/2; Largura/2)", y: "se(Saida_altura > 0; -Altura + Saida_altura; -Altura)", z: "0", papel: "saida", dir: dv("dir"), origemPos: "extremidade", aConferir: "tipo da ficha: hSaida e Ø do corpo da tabela das peças (a mesma do motor de bocas); demais tipos: no fundo, lado oposto à 1ª entrada" }
+{ id: "saida", nome: "Saída", sistema: "esgoto", dn: "DN_saida", x: "se(Diametro_corpo > 0; Diametro_corpo/2; Largura/2)", y: "se(Saida_altura > 0; -Altura + Saida_altura; -Altura) - Prolongador", z: "0", papel: "saida", dir: dv("dir"), origemPos: "extremidade", aConferir: "tipo da ficha: hSaida e Ø do corpo da tabela das peças (a mesma do motor de bocas); demais tipos: no fundo, lado oposto à 1ª entrada" }
 ]), material: "PVC"
 });
 ESPECS.push({
@@ -20074,8 +20091,8 @@ ESPECS.push(caixaCil("hid-caixa-inspecao", "Caixa de inspeção", "caixa_inspeca
 ESPECS.forEach(function (e) {
 if (e.id !== "hid-caixa-gordura" && e.id !== "hid-caixa-inspecao") return;
 e.conectores.forEach(function (k) {
-if (k.id === "entrada") { k.x = "se(Estilo_tigre; -Largura_bocais/2; -Diametro/2)"; k.y = "se(Estilo_tigre; -Altura; 0)"; }
-if (k.id === "saida") { k.x = "se(Estilo_tigre; Largura_bocais/2; Diametro/2)"; k.y = "se(Estilo_tigre; -Altura; " + k.y + ")"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
+if (k.id === "entrada") { k.x = "se(Estilo_tigre; -Largura_bocais/2; -Diametro/2)"; k.y = "se(Estilo_tigre; -Altura - Prolongador; 0)"; }
+if (k.id === "saida") { k.x = "se(Estilo_tigre; Largura_bocais/2; Diametro/2)"; k.y = "se(Estilo_tigre; -Altura - Prolongador; " + k.y + ")"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
 if (k.id === "entrada") k.aConferir = "tipo Tigre da ficha: na cota das bocas (Bocas_abaixo_topo), na ponta da bolsa; demais tipos: " + k.aConferir;
 });
 });
@@ -20480,6 +20497,7 @@ padrao("hid-ducha-higienica", "Largura", 0.08); padrao("hid-ducha-higienica", "A
 padrao("hid-misturador", "Largura", 0.14); padrao("hid-misturador", "Altura", 0.16); padrao("hid-misturador", "Profundidade", 0.17);
 var Lou = carregar("HidLouca", "hidlouca.js");
 var AV_FORMA = "Forma 3D desenhada pela RA a partir das cotas do catálogo (curvas, raios, espessuras e a posição de metais/sifão são proporção de desenho, não cota do fabricante): para o objeto oficial, importe a família do fabricante (Biblioteca de famílias › Importar família).";
+function XI(nome, tipoDado, def, grupo, desc) { var x = X(nome, tipoDado, def, grupo, desc); x.instancia = true; return x; }
 function X(nome, tipoDado, def, grupo, desc, le) { return { nome: nome, tipoDado: tipoDado, def: def, faixa: null, le: le || null, desc: desc, grupo: grupo, semConferir: true }; }
 function DESC(re, sim, nao) { return function (it) { return { v: re.test(txt(it.descricao)) ? sim : nao, origem: "catalogo" }; }; }
 var METAIS = X("Com_metais", "simnao", true, "Instalação", "Desenha os metais, a válvula, o sifão e os engates (desligue quando a torneira/o sifão for outra família)");
@@ -20529,20 +20547,20 @@ x: [X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo,
 x: [X("Na_parede", "simnao", false, "Instalação", "Alavanca para fora da parede (+Z); não = alavanca para cima")] },
 "hid-valvula-descarga": { g: "valvula_descarga", p: { W: "Largura", H: "Altura_base", P: "Profundidade", emb: "Embutir", acab: "Formato_acabamento", cod: "@Codigo" }, env: ["0", "0", "-Embutir+0.016", "Largura", "Altura", "Profundidade"], x: [] },
 "hid-caixa-descarga-embutida": { g: "caixa_descarga_embutida", p: { W: "Largura", H: "Altura", E: "Espessura" }, env: ["0", "0", "-Espessura/2", "Largura", "Altura", "Espessura"], x: [] },
-"hid-caixa-sifonada": { g: "caixa_sifonada", p: { W: "Largura", P: "Profundidade", H: "Altura", pf: "se(Peca_ficha; 1; 0)", dn: "se(DN_saida > 0; DN_saida; 50)" }, env: ["0", "-Altura", "0", "Largura", "Altura", "Profundidade"],
+"hid-caixa-sifonada": { g: "caixa_sifonada", p: { W: "Largura", P: "Profundidade", H: "Altura", pf: "se(Peca_ficha; 1; 0)", dn: "se(DN_saida > 0; DN_saida; 50)", Pl: "Prolongador" }, env: ["0", "-Altura - Prolongador", "0", "Largura", "Altura + Prolongador", "Profundidade"],
 x: [X("Peca_ficha", "simnao", false, "Forma 3D", "Corpo, grelha e bocas desenhados pelas cotas da ficha (o mesmo motor da peça do traçado, js/biminstgeo.js)"),
 X("Diametro_corpo", "comprimento", 0, "Dimensões", "Ø do corpo pela ficha (as bocas ficam nesse raio); 0 = a regra antiga (a face da Largura)"),
-X("Saida_altura", "comprimento", 0, "Dimensões", "Eixo da saída acima do fundo do corpo (hSaida da ficha); 0 = no fundo")] },
+X("Saida_altura", "comprimento", 0, "Dimensões", "Eixo da saída acima do fundo do corpo (hSaida da ficha); 0 = no fundo"), XI("Prolongador", "comprimento", 0, "Dimensões", "Prolongador entre o corpo e o porta-grelha (0 = sem): o corpo e as bocas descem essa altura e a grelha fica no piso")] },
 "hid-ralo": { g: "ralo", p: { D: "min(Largura; Profundidade)", H: "Altura", quadrado: "Grelha_quadrada" }, env: ["0", "-Altura", "0", "Largura", "Altura", "Profundidade"],
 x: [X("Grelha_quadrada", "simnao", true, "Forma 3D", "Grelha quadrada (lido da descrição do catálogo: QD/QUADRADO); não = redonda", DESC(/\bQD\b|QUADRAD|\bQ\b/i, 1, 0))] },
-"hid-caixa-gordura": { g: "caixa_gordura", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais", Dn: "se(DN_saida > 0; DN_saida; 100)", n3: "1", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado" },
-env: ["0", "-max(Altura; Tampa_esp + Corpo_altura)", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura; Tampa_esp + Corpo_altura)", "max(Corpo_diametro; Tampa_lado)"],
+"hid-caixa-gordura": { g: "caixa_gordura", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais", Dn: "se(DN_saida > 0; DN_saida; 100)", n3: "1", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado", Pl: "se(Estilo_tigre; Prolongador; 0)" },
+env: ["0", "-max(Altura; Tampa_esp + Corpo_altura) - Prolongador", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura; Tampa_esp + Corpo_altura) + Prolongador", "max(Corpo_diametro; Tampa_lado)"],
 x: [G("Corpo_diametro", 0.308, [0.2, 0.5], L("A"), "Ø do corpo (letra A da ficha, pág. 7)"), G("Corpo_altura", 0.461, [0.3, 0.8], L("B"), "Altura do corpo sob a tampa (letra B, pág. 7)"),
 G("Largura_bocais", 0.422, [0.3, 0.7], L("C"), "Largura total com os bocais (letra C, pág. 7)"), G("Tampa_lado", 0.321, [0.2, 0.5], L("F"), "Lado da tampa quadrada (letra F, pág. 7)"),
-G("Tampa_esp", 0.047, [0.02, 0.1], L("G"), "Espessura da tampa (letra G, pág. 7)"), X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa")] },
-"hid-caixa-inspecao": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado" },
-env: ["0", "-max(Altura; Tampa_esp + Corpo_altura)", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura; Tampa_esp + Corpo_altura)", "max(Largura_bocais_z; Tampa_lado)"],
-x: CX_INSPECAO.concat([X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa")]) },
+G("Tampa_esp", 0.047, [0.02, 0.1], L("G"), "Espessura da tampa (letra G, pág. 7)"), X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa"), XI("Prolongador", "comprimento", 0, "Dimensões", "Prolongador Tigre DN 300 entre o corpo e o porta-tampa (0 = sem): o corpo e as bocas descem essa altura e a tampa fica no piso")] },
+"hid-caixa-inspecao": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado", Pl: "se(Estilo_tigre; Prolongador; 0)" },
+env: ["0", "-max(Altura; Tampa_esp + Corpo_altura) - Prolongador", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura; Tampa_esp + Corpo_altura) + Prolongador", "max(Largura_bocais_z; Tampa_lado)"],
+x: CX_INSPECAO.concat([XI("Prolongador", "comprimento", 0, "Dimensões", "Prolongador Tigre DN 300 entre o corpo e o porta-tampa (0 = sem): o corpo e as bocas descem essa altura e a tampa fica no piso"), X("Estilo_tigre", "simnao", false, "Forma 3D", "Forma das caixas múltiplas Tigre (corpo cinza-escuro, porta-tampa e tampa reforçada preta) — o tipo da ficha Tigre liga"), X("Bocas_abaixo_topo", "comprimento", 0, "Dimensões", "Eixo das bocas abaixo do topo do corpo (letra C do desenho Tigre); 0 = a regra antiga"), X("Porta_tampa_lado", "comprimento", 0, "Dimensões", "Lado do porta-tampa (Tigre: C = 388 mm); 0 = 1,11 × a tampa")]) },
 "hid-caixa-areia": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura + Bolsao - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)" },
 env: ["0", "-max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "max(Largura_bocais_z; Tampa_lado)"],
 x: CX_INSPECAO.concat([X("Bolsao", "comprimento", 0.15, "Dimensões", "Bolsão de areia abaixo do tubo de saída (NBR 10844: ≥ 0,15 m): o tambor da inspeção sobre um prolongador DN300 cortado até a profundidade da saída + o bolsão (Amanco FT p.10, prolongador 300 × 200 ou 300 × 420)")]) },
@@ -51345,14 +51363,55 @@ if (nivel === "trecho") return "Trecho: " + plural(r.n, "tubo", "tubos") + ", " 
 if (nivel === "sistema") return "Sistema " + r.codigo + ": " + plural(r.n, "tubo", "tubos") + ", " + fmtM(r.metros) + " m";
 return "Tubo selecionado";
 }
-function tabPasso(estado, avaliarFam, sel, lembrado, R0) {
+function vizinhosNaPonta(ts, t, P) {
+return ts.filter(function (u) { return u !== t && (d3(u.p1, P) <= TOL || d3(u.p2, P) <= TOL); });
+}
+function direcao(t, deP) { var o = d3(t.p1, deP) <= TOL ? t.p2 : t.p1, q = d3(t.p1, deP) <= TOL ? t.p1 : t.p2, L = d3(o, q) || 1; return { x: (o.x - q.x) / L, y: (o.y - q.y) / L, z: (o.z - q.z) / L }; }
+function crescerLinha(estado, ids, frente) {
+var ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), porId = {}, tem = {}, nova = [], add = [];
+ts.forEach(function (t) { porId[String(t.id)] = t; });
+arr(ids).forEach(function (i) { tem[String(i)] = 1; });
+arr(frente).forEach(function (f) {
+var t = porId[String(f.id)]; if (!t) return;
+var P = t[f.ponta], viz = vizinhosNaPonta(ts, t, P).filter(function (u) { return !tem[String(u.id)]; });
+var prox = null;
+if (viz.length === 1 && vizinhosNaPonta(ts, t, P).length === 1) prox = viz[0];
+else if (viz.length) {
+var dIn = direcao(t, P); dIn = { x: -dIn.x, y: -dIn.y, z: -dIn.z };
+viz.forEach(function (u) { var d = direcao(u, P), c = d.x * dIn.x + d.y * dIn.y + d.z * dIn.z; if (c > 0.985 && (!prox || c > prox.c)) prox = { u: u, c: c }; });
+prox = prox ? prox.u : null;
+}
+if (!prox) return;
+tem[String(prox.id)] = 1; add.push(String(prox.id));
+nova.push({ id: String(prox.id), ponta: d3(prox.p1, P) <= TOL ? "p2" : "p1" });
+});
+if (!add.length) return null;
+return { ids: arr(ids).map(String).concat(add), frente: nova, novos: add.length };
+}
+function tabPasso(estado, avaliarFam, sel, lembrado, R0, voltar) {
 var I = BI(); if (!I) return null;
 sel = arr(sel).map(txt);
 var origem = null, atual = "tubo", ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos);
 var ehTrecho = function (u) { return ts.some(function (t) { return uidDe(t.id) === u; }); };
 if (lembrado && lembrado.uids && mesmoConjunto(sel, lembrado.uids)) { origem = lembrado.origem; atual = lembrado.nivel; }
-else if (sel.length === 1 && ehTrecho(sel[0])) { origem = idDe(sel[0]); atual = "tubo"; }
+else if (sel.length === 1 && ehTrecho(sel[0])) { origem = idDe(sel[0]); atual = "tubo"; lembrado = null; }
 else return null;
+if (voltar) {
+var h = lembrado && arr(lembrado.hist); if (!h || !h.length) return null;
+var ant = h[h.length - 1];
+return { nivel: ant.nivel, origem: origem, uids: ant.uids.slice(), frente: ant.frente, hist: h.slice(0, -1), texto: "Um passo atrás: " + plural(ant.uids.length, "tubo", "tubos"), igual: false };
+}
+if (atual === "tubo" || atual === "passo") {
+var t0 = ts.filter(function (t) { return String(t.id) === String(origem); })[0];
+var frente = atual === "passo" && lembrado && lembrado.frente ? lembrado.frente : (t0 ? [{ id: String(t0.id), ponta: "p1" }, { id: String(t0.id), ponta: "p2" }] : []);
+var g = crescerLinha(estado, sel.map(idDe), frente);
+if (g) {
+var hist = (lembrado && atual === "passo" ? arr(lembrado.hist) : []).concat([{ nivel: atual, uids: sel.slice(), frente: frente }]);
+return { nivel: "passo", origem: origem, uids: g.ids.map(uidDe), frente: g.frente, hist: hist,
+texto: "Linha: " + plural(g.ids.length, "tubo", "tubos") + " (+" + g.novos + "). Tab segue, Shift+Tab volta, Delete apaga", igual: false };
+}
+atual = "trecho";
+}
 var R = R0 || I.rede(estado, avaliarFam), n = atual, i;
 for (i = 0; i < NIVEIS.length; i++) {
 n = proximoNivelTab(n);
@@ -51363,6 +51422,72 @@ if (n === "tubo" && mesmoConjunto(r.uids, sel)) return { nivel: "tubo", origem: 
 return { nivel: n, origem: origem, uids: r.uids.slice(), texto: textoNivel(n, r), r: r, igual: false };
 }
 return null;
+}
+var TOCO = 0.03, TOCO_MAX = 0.05;
+function opsApagarTubos(estado, avaliarFam, ids) {
+var I = BI(), ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), porId = {}, apaga = {}, ops = [], nTocos = 0;
+ts.forEach(function (t) { porId[String(t.id)] = t; });
+arr(ids).forEach(function (u) { var id = idDe(u); if (porId[id]) apaga[id] = 1; });
+var R = null; try { R = I ? I.rede(estado, avaliarFam) : null; } catch (e) { R = null; }
+var cx = arr(R && R.conexoes);
+Object.keys(apaga).forEach(function (id) {
+var t = porId[id], L = d3(t.p1, t.p2);
+ops.push({ op: "apagar", id: id });
+if (!(L > TOCO_MAX)) return;
+[["p1", "p2"], ["p2", "p1"]].forEach(function (par) {
+var P = t[par[0]], Q = t[par[1]];
+var fica = cx.some(function (c) {
+if (!c || arr(c.ramos).indexOf(t.id) < 0 && arr(c.ramos).map(String).indexOf(id) < 0) return false;
+if (!isFinite(num(c.x, NaN)) || d3({ x: c.x, y: c.y, z: c.z }, P) > 0.15) return false;
+return arr(c.ramos).map(String).some(function (r) { return r !== id && porId[r] && !apaga[r]; });
+});
+if (!fica) return;
+var k = TOCO / L, toco = {};
+Object.keys(t).forEach(function (c) { if (["id", "p1", "p2", "comprimento", "comprimentoH", "desnivel", "inclinacao", "avisos"].indexOf(c) < 0) toco[c] = t[c]; });
+toco.op = "trecho"; toco.id = id + "-toco" + (par[0] === "p1" ? "1" : "2");
+var Pn = { x: r4(P.x), y: Math.round(P.y * 1e6) / 1e6, z: r4(P.z) }, Qn = { x: r4(P.x + (Q.x - P.x) * k), y: Math.round((P.y + (Q.y - P.y) * k) * 1e6) / 1e6, z: r4(P.z + (Q.z - P.z) * k) };
+if (par[0] === "p1") { toco.p1 = Pn; toco.p2 = Qn; } else { toco.p1 = Qn; toco.p2 = Pn; }
+ops.push(toco); nTocos++;
+});
+});
+return { ops: ops, tocos: nTocos };
+}
+function ajustarCaixaAoTubo(estado, avaliarFam, uids) {
+var ids = arr(uids).map(idDe), ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), fams = arr(estado && estado.familias), pks = arr(estado && estado.instalacoes && estado.instalacoes.pecas);
+var tubo = ts.filter(function (t) { return ids.indexOf(String(t.id)) >= 0; }), fam = fams.filter(function (f) { return f && ids.indexOf(String(f.id)) >= 0 && /caixa|ralo/.test(String(f.famId)); }),
+pk = pks.filter(function (k) { return ids.indexOf(String(k.id)) >= 0 && /^caixa|^ralo/.test(String(k.peca)); });
+if (tubo.length !== 1 || fam.length + pk.length !== 1) return { ok: false, erro: "Selecione UMA caixa e UM tubo (Ctrl+clique) e aperte AJ: a caixa desce até a boca ficar na cota do tubo." };
+var t = tubo[0], cx = fam[0] || pk[0], C = { x: num(cx.x, 0), z: num(cx.z, 0) };
+var P = Math.hypot(t.p1.x - C.x, t.p1.z - C.z) <= Math.hypot(t.p2.x - C.x, t.p2.z - C.z) ? t.p1 : t.p2;
+function bocasFam(inst) {
+var av = null; try { av = avaliarFam(cx.famId, cx.tipoId, inst); } catch (e) { av = null; }
+var co = Math.cos(num(cx.rotY, 0)), si = Math.sin(num(cx.rotY, 0));
+return arr(av && av.conectores).filter(function (k) { return k.sistema === t.sistema || !k.sistema; }).map(function (k) {
+return { id: k.id, x: C.x + k.x * co + k.z * si, y: num(cx.y, 0) + k.y, z: C.z - k.x * si + k.z * co };
+});
+}
+function maisPerto(bs) { var m = null; bs.forEach(function (b) { var d = Math.hypot(b.x - P.x, b.z - P.z); if (!m || d < m.d) m = { b: b, d: d }; }); return m && m.b; }
+if (fam.length) {
+var inst0 = JSON.parse(JSON.stringify(cx.inst || {})), pl0 = num(inst0.Prolongador, 0), b0 = maisPerto(bocasFam(inst0));
+if (!b0) return { ok: false, erro: "A caixa não tem boca de " + t.sistema + "." };
+var iT = JSON.parse(JSON.stringify(inst0)); iT.Prolongador = pl0 + 0.1;
+var bT = bocasFam(iT).filter(function (b) { return b.id === b0.id; })[0];
+if (!bT || Math.abs((b0.y - bT.y) - 0.1) > 1e-4) return { ok: false, erro: "Este tipo de caixa não tem prolongador desenhado (use o tipo Tigre da ficha ou a caixa sifonada)." };
+var pl = Math.round((pl0 + (b0.y - P.y)) * 1000) / 1000, aviso = "";
+if (pl < 0) { aviso = " O tubo está " + Math.round(-pl * 100) + " cm ACIMA da boca no catálogo: a caixa ficou sem prolongador — suba a boca pelo tubo ou rebaixe o piso."; pl = 0; }
+if (Math.abs(pl - pl0) < 0.0005) return { ok: true, ops: [], texto: "A boca " + b0.id + " já está na cota do tubo." + aviso };
+var o = { op: "instancia", id: cx.id, inst: { Prolongador: pl } };
+return { ok: true, ops: [o], texto: "Caixa ajustada ao tubo: boca " + b0.id + " na cota " + P.y.toFixed(3) + " m, prolongador " + Math.round(pl * 100) + " cm." + aviso };
+}
+var HB = dep("HidBocas", "./hidbocas.js"), HL = dep("HidLigar", "./hidligar.js");
+if (!HB || !HB.bocas || !HL || !HL.opsRebaixo) return { ok: false, erro: "Motor das bocas indisponível." };
+var bp = null; try { bp = maisPerto(arr(HB.bocas(estado, cx)).filter(function (b) { return isFinite(num(b.y, NaN)); })); } catch (eB) { bp = null; }
+if (!bp) return { ok: false, erro: "A caixa não tem boca para ajustar." };
+var dd = Math.round((bp.y - P.y) * 1000) / 1000;
+if (dd < -0.0005) return { ok: false, erro: "O tubo está " + Math.round(-dd * 100) + " cm ACIMA da boca da caixa: a caixa não sobe (a grelha está no piso)." };
+if (dd < 0.0005) return { ok: true, ops: [], texto: "A boca já está na cota do tubo." };
+var r = HL.opsRebaixo(estado, avaliarFam, cx, dd); if (!r || r.erro) return { ok: false, erro: "Não deu para descer a caixa: " + ((r && r.erro) || "sem motor") };
+return { ok: true, ops: r.ops, texto: "Caixa ajustada ao tubo: desceu " + Math.round(dd * 100) + " cm (prolongador)." };
 }
 function grupoDe(sis) { for (var i = 0; i < GRUPOS_TROCA.length; i++) if (GRUPOS_TROCA[i].indexOf(sis) >= 0) return GRUPOS_TROCA[i]; return null; }
 function destinosPara(sis) { var g = grupoDe(sis); return g ? g.filter(function (s) { return s !== sis; }) : []; }
@@ -51462,7 +51587,7 @@ redeG = { estado: estado, aval: avaliarFam, n: nOps, R: R }; return R;
 function esquecerRede() { redeG = null; }
 var HidSelRede = {
 VERSAO: 2, redeGuardada: redeGuardada, esquecerRede: esquecerRede, stats: stats, NIVEIS: NIVEIS, GRUPOS_TROCA: GRUPOS_TROCA,
-trechoDe: trechoDe, sistemaDe: sistemaDe, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
+trechoDe: trechoDe, sistemaDe: sistemaDe, opsApagarTubos: opsApagarTubos, ajustarCaixaAoTubo: ajustarCaixaAoTubo, TOCO: TOCO, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
 trocarSistema: trocarSistema, destinosPara: destinosPara, textoNivel: textoNivel, mesmoConjunto: mesmoConjunto, _indice: indice
 };
 global.HidSelRede = HidSelRede;
@@ -51481,7 +51606,7 @@ function status(t) { try { if (global.BimShell && BimShell.status) BimShell.stat
 function toast(t, tipo) { try { if (global.UI && UI.toast) UI.toast(t, tipo || "info"); } catch (e) {} }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
-var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"]];
+var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"], ["AJ", "ctx-ajustar-caixa"]];
 var ROTULO_PARADA = { ramificacao: "tê/junção", peca: "caixa ou ralo", aparelho: "aparelho", acessorio: "registro ou acessório", ponta: "ponta solta" };
 var U = {
 VERSAO: 2, _tab: null, ATALHOS_EDITAR: ATALHOS_EDITAR_TUBO,
@@ -51505,11 +51630,12 @@ for (var i = 0; i < lista.length; i++) { var id = h.tuboDoElemento(c.estado, c.a
 return null;
 },
 _precisa: function () { var t = "Selecione um tubo (ou uma conexão, caixa ou registro) do hidrossanitário primeiro."; status(t); toast(t, "aviso"); return false; },
-_selecionar: function (c, uids, nivel, origem) {
+_selecionar: function (c, uids, nivel, origem, extra) {
 var feitos = [];
 try { feitos = c.b.selecionar(uids, "trocar") || []; } catch (e) { feitos = []; }
 var atual = U._selecao();
 U._tab = { nivel: nivel, origem: origem, uids: atual.slice() };
+if (extra) { U._tab.frente = extra.frente; U._tab.hist = extra.hist; }
 return feitos;
 },
 selecionarTrecho: function (uid) {
@@ -51632,16 +51758,18 @@ _redeSe: function (c) {
 var sel = U._selecao(); if (!sel.length) return null;
 return U._rede(c);
 },
-aplicarTab: function () {
+aplicarTab: function (voltar) {
 var c = U._ctx(); if (!c) return null;
-var p = H().tabPasso(c.estado, c.aval, U._selecao(), U._tab, U._redeSe(c)); if (!p) return null;
+var p = H().tabPasso(c.estado, c.aval, U._selecao(), U._tab, U._redeSe(c), !!voltar); if (!p) return null;
 if (p.igual) { status(p.texto); return p; }
-U._selecionar(c, p.uids, p.nivel, p.origem);
+U._selecionar(c, p.uids, p.nivel, p.origem, { frente: p.frente, hist: p.hist });
+if (p.nivel === "passo" || voltar) { status(p.texto); return p; }
 status(p.texto + (p.nivel === "sistema" ? ". Tab de novo volta ao tubo." : (p.nivel === "trecho" ? ". Tab de novo amplia até o sistema." : ".")));
 return p;
 },
 _tecla: function (e) {
-if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+if (e.shiftKey && !(U._tab && U._tab.hist && U._tab.hist.length)) return;
 var t = e.target || {}, tag = t.tagName ? String(t.tagName).toLowerCase() : "";
 if (tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable) return;
 try { if (global.document && global.document.getElementById("modal-bg")) return; } catch (e0) {}
@@ -51650,7 +51778,7 @@ if (!U._ativo()) return;
 var sel = U._selecao(); if (!sel.length || sel.length > 1 && !(U._tab && U._tab.uids && H().mesmoConjunto(sel, U._tab.uids))) return;
 var f = U.ferramentas(), ctx = { armada: f.armada, ligacao: f.ligacao, linhaRef: f.linhaRef, arrasto: f.arrasto, tracando: f.tracando };
 if (!H().podeTab(ctx)) return;
-var p = null; try { p = U.aplicarTab(); } catch (ex) { p = null; }
+var p = null; try { p = U.aplicarTab(e.shiftKey); } catch (ex) { p = null; }
 if (p) { e.preventDefault(); e.stopPropagation(); }
 },
 _atalhos: function () {

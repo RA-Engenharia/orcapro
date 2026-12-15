@@ -158,6 +158,7 @@
     c("ctx-dn", "Diâmetro", "medir", "Diâmetro (DN) do tubo ou tamanho da peça, em Propriedades. O dimensionamento pela norma fica no painel Instalações.", { grande: true }),
     c("ctx-inclinacao", "Inclinação", "angulo", "Muda a inclinação dos trechos selecionados (%): a ponta final desce a partir da inicial e as pontas ligadas nela vão junto (um Ctrl+Z)."),
     c("ctx-isolamento", "Isolamento", "camadas", "Põe ou tira o isolamento dos trechos selecionados, quando o material tem as duas opções (cobre, duto de chapa)."),
+    c("ctx-ajustar-caixa", "Ajustar caixa\nao tubo", "medir", "Caixa (gordura, inspeção, sifonada) + tubo selecionados (Ctrl+clique): a CAIXA desce pelo prolongador até a boca ficar na cota do tubo; o tubo não mexe (um Ctrl+Z). Atalho AJ."),
     c("ctx-conectar", "Conectar a", "link", "Liga a ponta livre do 1º tubo selecionado ao 2º (Ctrl+clique): na ponta dele ou no meio, que é dividido no nó (um Ctrl+Z)."),
     c("ctx-conectar-altura", "Conectar\npela altura", "link", "Liga a ponta livre do 1º tubo ao 2º (Ctrl+clique) NA COTA DO 2º: desce/sobe na vertical e corre em L até ele (tê no meio; no esgoto, junção 45° a favor do escoamento e a declividade mínima), sem diagonal no ar — e recusa se as conexões não couberem (um Ctrl+Z)."),
     /* EDITAR TUBO (01/12/2026, js/hideditar.js + js/hideditarui.js): o painel "Editar" da aba do tubo — todos abrem a prévia do Traçar (Enter aplica, Esc cancela, um Ctrl+Z) */
@@ -528,14 +529,14 @@
   var CTX_PAINEIS = {
     tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
       { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
-      { nome: "Conexões", ids: ["ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
+      { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
       { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
     pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
       { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
-      { nome: "Conexões", ids: ["ctx-desconexoes"] },
+      { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-desconexoes"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
-    geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
+    geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
   };
 
   /* barra de acesso rápido: o padrão (o pedido do Rogério, nesta ordem) */
@@ -737,6 +738,8 @@
         if (ins < 0) ins = m.paineis.length;
         (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
           if (p.nome === "Posição" && !(global.BimGirar90 && BimGirar90.pode())) return;
+          /* AJ (ajustar caixa ao tubo, 15/12/2026): a seleção mista caixa + tubo cai na "geral", que é também a das paredes — o painel só aparece com 2 elementos e 1 deles tubo */
+          if (p.nome === "Caixa" && !(self._selecao().length === 2 && self._trechosSel().length === 1)) return;
           if (p.nome === "Copiar" && cat.k === "geral" && !(global.HidPavimentosUI && HidPavimentosUI.pode && HidPavimentosUI.pode())) return;   /* a seleção mista (tubos + louças + reservatório) cai em "geral": o botão só aparece com instalação ou louça do hidro selecionada */   /* parede e porta não giram por aqui: só a peça solta */
           var cs = p.ids.map(function (id) { return self._ctxCmd(id); }).filter(Boolean);
           if (cs.length) m.paineis.splice(ins++, 0, { nome: p.nome, comandos: cs });
@@ -948,6 +951,7 @@
       a["ctx-inclinacao"] = function () { return self.inclinacaoTela(); };
       a["ctx-isolamento"] = function () { return self.isolamentoTela(); };
       a["ctx-conectar"] = function () { return self.conectarTela(); };
+      a["ctx-ajustar-caixa"] = function () { return self.ajustarCaixaTela(); };
       a["ctx-conectar-altura"] = function () { return self.conectarAlturaTela(); };
       /* EDITAR TUBO (js/hideditarui.js) */
       ["dividir", "unir", "estender", "desvio", "alinhar", "inspecao"].forEach(function (k) { a["ctx-ed-" + k] = function () { var E = global.HidEditarUI; if (E && E.fita) return E.fita(k); self._aviso("Editar tubo: o módulo js/hideditarui.js não carregou."); return true; }; });
@@ -1213,6 +1217,16 @@
 
     /* N23 (23/10/2026): CONECTAR PELA ALTURA DE REFERÊNCIA — o motor é o js/biminstconectar.js (a cota é a do tubo de destino, a rota é
        ortogonal e o encaixe das conexões é conferido); recusado, a mensagem diz o que falta */
+    /* AJUSTAR A CAIXA AO TUBO (15/12/2026): o motor é o js/hidselrede.js (ajustarCaixaAoTubo); aqui só a seleção, o despacho e o recado */
+    ajustarCaixaTela: function () {
+      var HSR = global.HidSelRede, b = B();
+      if (!HSR || !HSR.ajustarCaixaAoTubo || !b || !b.familiaAvaliar) { this._aviso("O motor de ajuste da caixa (js/hidselrede.js) não carregou nesta página."); return true; }
+      var r = HSR.ajustarCaixaAoTubo(this._estadoEd(), function (f, t, i) { return b.familiaAvaliar(f, t, i); }, this._selecao());
+      if (!r.ok) { this._aviso(r.erro); return true; }
+      if (r.ops.length && !this._despachar(r.ops, "Ajustar caixa ao tubo")) { this._aviso("O editor recusou o ajuste da caixa."); return true; }
+      status(r.texto + (r.ops.length ? " Um Ctrl+Z desfaz." : ""));
+      return true;
+    },
     conectarAlturaTela: function () {
       var ids = this._trechosSel(), MC = global.BimInstConectar;
       if (ids.length < 2) { this._aviso("Conectar pela altura: selecione o tubo que vai ligar e, com Ctrl+clique, o tubo de destino (a cota de referência é a dele); depois clique em Conectar pela altura."); return true; }

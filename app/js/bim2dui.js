@@ -1636,6 +1636,8 @@
         def = { tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null };
       }
       Object.keys(ext).forEach(function (k) { def[k] = ext[k]; });
+      /* a DISCIPLINA da vista vai junto: a planta hidrossanitária desenha os tubos na cor por sistema (js/bim.js, 15/12/2026) */
+      try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; } catch (eDi) {}
       if (this._assinc) def.instAssinc = true;   /* C3: a planta Alto das instalações no Worker (ver _extrairTela) */
       var bruto = b.vista2d(def), pos = M.posExtracao(d.id, bruto, d.p6 === "chamada" ? d.ret : null);
       /* C3: desenhando no Worker — o bruto fica junto até a sombra chegar (_aplicarSombra refaz só o pós-extração) */

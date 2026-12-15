@@ -6201,6 +6201,18 @@ var casc = tCj ? BimTelhadoParam.opsApagar(est, id) : null;
 if (casc) { casc.ops.forEach(function (o) { ops.push(o); }); eds.push(u); return; }
 ops.push({ op: 'apagar', id: id }); eds.push(u);
 });
+var nTocos = 0;
+try {
+var HSR = window.HidSelRede, tsI = est && est.instalacoes && est.instalacoes.trechos;
+if (HSR && HSR.opsApagarTubos && tsI && tsI.length) {
+var ehT = {}; tsI.forEach(function (t) { ehT[String(t.id)] = 1; });
+var idsT = ops.filter(function (o) { return o.op === 'apagar' && ehT[String(o.id)]; }).map(function (o) { return String(o.id); });
+if (idsT.length) {
+var rT = HSR.opsApagarTubos(est, S._famAval, idsT);
+if (rT && rT.ops && rT.ops.length) { ops = ops.filter(function (o) { return !(o.op === 'apagar' && ehT[String(o.id)]); }).concat(rT.ops); nTocos = rT.tocos || 0; }
+}
+}
+} catch (_eT) { nTocos = 0; }
 try { if (eds.length && window.BimSelInst && BimSelInst.interceptarApagar && BimSelInst.interceptarApagar(eds)) {
 var nFora = uids.length - eds.length;
 if (nFora > 0) S._hint(nFora + (nFora === 1 ? ' peça da seleção NÃO foi apagada' : ' peças da seleção NÃO foram apagadas') + ': a pergunta da peça pronta vem primeiro e vale só para as peças do editor. Responda e aperte Delete de novo.');
@@ -6210,12 +6222,12 @@ var nIfc = 0;
 S._opsApagarIfc(uids).forEach(function (o) { ops.push(o); nIfc++; });
 if (!ops.length) { S._hint(nFix ? nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : 'Nada para apagar na seleção.'); return true; }
 try { var _or = window.EleAparelhos && EleAparelhos.aoApagar ? EleAparelhos.aoApagar(S.edit ? S.edit.ops : [], ops, S._famAval, S.edit && S.edit.estado) : null; if (_or && window.confirm(_or.texto)) _or.ops.forEach(function (o) { ops.push(o); }); } catch (_eO) {}
-var lote = { op: 'lote', id: 'dl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), origem: 'delete', pedido: 'Apagar ' + ops.length + (ops.length === 1 ? ' elemento' : ' elementos'), ops: ops };
+var lote = { op: 'lote', id: 'dl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), origem: 'delete', pedido: 'Apagar ' + (ops.length - nTocos) + ((ops.length - nTocos) === 1 ? ' elemento' : ' elementos'), ops: ops };
 selAplicar([], 'trocar');
 var _volta = null; try { if (window.Bim2D && Bim2D.ocultarJa) _volta = Bim2D.ocultarJa(eds); } catch (_eJ) { _volta = null; }
 var ok = !!(window.BIM && BIM.editarLote && BIM.editarLote(lote));
 if (!ok && _volta) { try { _volta(); } catch (_eV) {} }
-S._hint(ok ? ops.length + (ops.length === 1 ? ' elemento apagado' : ' elementos apagados') + (nIfc ? ' (' + nIfc + ' do IFC importado: ficam ocultos e marcados como removidos; o arquivo não muda)' : '') + ' — Ctrl+Z desfaz' + (ops.length > 1 ? ' de uma vez' : '') + '.' + (nFix ? ' ' + nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : '') : 'O editor recusou o apagar.');
+S._hint(ok ? ops.length + (ops.length === 1 ? ' elemento apagado' : ' elementos apagados') + (nTocos ? ' (a conexão fica: ' + (nTocos === 1 ? 'apague o toco dela para tirá-la' : nTocos + ' conexões ficam; apague o toco para tirar') + ')' : '') + (nIfc ? ' (' + nIfc + ' do IFC importado: ficam ocultos e marcados como removidos; o arquivo não muda)' : '') + ' — Ctrl+Z desfaz' + (ops.length > 1 ? ' de uma vez' : '') + '.' + (nFix ? ' ' + nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : '') : 'O editor recusou o apagar.');
 return true;
 };
 S._setasCtx = function () {
@@ -9265,7 +9277,8 @@ cotasCx: function (m, t, dn) { try { return HG ? HG.cotasConexao(m, t, dn) : nul
 cotasTubo: function (m, dn) { try { return HG ? HG.cotasTubo(m, dn) : null; } catch (e) { return null; } }
 });
 if (window.HidSombra && HidSombra.ligada !== false && def.instSombra !== false) {
-instVet.sombra = { cor: (def.instCor || (window.BimInstUI && BimInstUI.modoCor)) === 'sistema' ? 'sistema' : 'neutro' };
+var UIc = window.BimInstUI, corHid = def.disciplina === 'hidraulica' && !(UIc && UIc._modoCorManual && UIc.modoCor === 'material');
+instVet.sombra = { cor: (corHid || (def.instCor || (UIc && UIc.modoCor)) === 'sistema') ? 'sistema' : 'neutro' };
 Fm.segs.forEach(function (q) { if (q.papel === 'prumada') segsI.push(q); });
 polysI = Fm.polys.map(function (pg) { if (pg.papel === 'prumada') return pg; var q = {}; Object.keys(pg).forEach(function (kq) { q[kq] = pg[kq]; }); q.oculto = true; return q; });
 } else {
@@ -11157,6 +11170,7 @@ if (s.id != null) m.userData.famSolido = s.id;
 if (s.marca) { m.userData.semIfc = true; m.userData.decal = true; m.castShadow = false; }
 if (s.parte) m.userData.parte = s.parte;
 if (/^água da piscina$/i.test(String(s.material || ''))) m.userData.sem2d = true;
+if (s.interno) m.userData.sem2d = true;
 out.push(m);
 });
 if (av.linhasPlanta && av.linhasPlanta.length && out.length) {

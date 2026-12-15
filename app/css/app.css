@@ -2399,6 +2399,11 @@ table.tbl tr.etapa-row:hover td { box-shadow: inset 3px 0 0 var(--aco); }
 .orc-card { position: relative; }
 .orc-card .orc-del { position: absolute; top: 10px; right: 10px; opacity: .35; transition: opacity .15s; }
 .orc-card:hover .orc-del { opacity: 1; }
+.orc-lote { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.orc-card .orc-sel { position: absolute; top: 12px; left: 10px; display: flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; cursor: pointer; }
+.orc-card .orc-sel input { width: 16px; height: 16px; cursor: pointer; margin: 0; }
+.orc-card { position: relative; }
+.orc-card h3 { padding-left: 18px; }
 /* sem hover no toque: fica sempre visível e com alvo de dedo (44px é o mínimo confortável) */
 @media (max-width: 900px) { .orc-card .orc-del { opacity: .8; min-width: 44px; min-height: 44px; } }
 

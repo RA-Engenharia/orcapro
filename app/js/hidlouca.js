@@ -1028,18 +1028,21 @@
   /* FAMÍLIAS CAIXAS (14/11/2026): a caixa sifonada da FICHA (Amanco, "caixas sifonadas e ralos" p.8) desenhada pelo MESMO motor da peça do
      traçado (js/biminstgeo.js HidGeo.peca / cotasPeca) — uma fonte só para o corpo, o porta-grelha, a grelha e as bocas da família e da peça */
   var PAPEL_PECA = { corpo: "Branco", grelha: "Metal cromado acetinado", fenda: ESCURO, sifao: "Branco" };   /* acetinado: a grelha plana com o cromado polido saía preta (js/bim.js FAM_PBR) */
-  function pecaFicha(peca, chave, q) {
+  function pecaFicha(peca, chave, q, rebaixo) {
     var G = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
     if (!G || !G.peca) throw new Error("HidGeo.peca indisponível (js/biminstgeo.js)");
     var HB = global.HidBocas || (typeof require === "function" ? (function () { try { return require("./hidbocas.js"); } catch (e) { return null; } })() : null), ef = null;
     if (HB && HB.bocas && peca === "caixa_sifonada") { try { ef = HB.bocas({ instalacoes: {} }, { peca: peca, dn: chave, x: 0, y: 0, z: 0, rotY: 0 }).filter(function (b) { return b.papel === "entrada"; }).map(function (b) { return { dir: [b.dir.x, 0, b.dir.z], y: b.y }; }); } catch (eB) { ef = null; } }
-    var r = G.peca({ peca: peca, dn: chave, x: 0, y: 0, z: 0 }, [], { lod: q && q.N <= 20 ? "longe" : "perto", entradasFicha: ef }); if (!r) throw new Error("sem cotas da ficha para " + peca + " " + chave);
+    var r = G.peca({ peca: peca, dn: chave, x: 0, y: 0, z: 0, rebaixo: rebaixo > 0 ? rebaixo : undefined }, [], { lod: q && q.N <= 20 ? "longe" : "perto", entradasFicha: ef }); if (!r) throw new Error("sem cotas da ficha para " + peca + " " + chave);
     return r.partes.filter(function (pt) { return pt.malha.idx.length; }).map(function (pt, i) {
       var p = parte(pt.papel + "-" + i, pt.papel, PAPEL_PECA[pt.papel] || PVC, false); p.m.v = pt.malha.pos.slice(); p.m.f = pt.malha.idx.slice(); return p;
     });
   }
   function geoCaixaSifonada(P, q) {
-    if (P.pf > 0.5) return pecaFicha("caixa_sifonada", Math.round(P.W * 1000) + "x" + Math.round(P.H * 1000) + "x" + Math.round(P.dn), q);
+    /* PROLONGADOR (15/12/2026): na peça da ficha o motor da peça já desce o corpo e desenha o prolongador (rebaixo, js/biminstgeo.js corpoPeca);
+       no desenho simples, o corpo desce e o tubo do prolongador liga ao porta-grelha, que fica no piso */
+    if (P.pf > 0.5) return pecaFicha("caixa_sifonada", Math.round(P.W * 1000) + "x" + Math.round(P.H * 1000) + "x" + Math.round(P.dn), q, P.Pl || 0);
+    if (P.Pl > 0.001) { var P0 = {}; Object.keys(P).forEach(function (k) { P0[k] = P[k]; }); P0.Pl = 0; return comProlongador(geoCaixaSifonada(P0, q), P.Pl, 0, q, { fica: { grelha: 1, "porta-grelha": 1, fendas: 1 }, raio: Math.min(P.W, P.P) * 0.47, cor: PVC }); }
     var W = P.W, Pp = P.P, H = P.H, lado = Math.min(W, Pp), partes = [], co = parte("corpo", "Corpo", PVC, false);
     torno(co.m, [[lado * 0.42, -H], [lado * 0.46, -H + 0.01], [lado * 0.47, -0.02], [lado * 0.49, -0.006], [lado * 0.49, -0.004]], q.N, { c: [0, 0, 0] });
     /* entrada lateral e saída embaixo (até os conectores) */
@@ -1180,7 +1183,24 @@
       void pts;
     }
   }
+  /* PROLONGADOR TIGRE (15/12/2026, pedido do Rogério: "tem que ter prolongador"): a tampa e o porta-tampa ficam no piso; o resto da caixa
+     (corpo, bocais, anéis, sifão, cesto) desce Pl e, entre o porta-tampa e o corpo, entra o tubo do prolongador DN 300 (Ø externo 307 mm,
+     o mesmo das caixas Amanco p.10) com a bolsa de encaixe embaixo. */
+  function comProlongador(pt, Pl, Gt, q, o) {
+    if (!(Pl > 0.001)) return pt;
+    o = o || {};
+    var fica = o.fica || { tampa: 1, "porta-tampa": 1, logo: 1 };
+    pt.forEach(function (p) { if (fica[p.id] || !p.m || !p.m.v) return; for (var i = 1; i < p.m.v.length; i += 3) p.m.v[i] -= Pl; });
+    var pr = parte("prolongador", o.raio ? "Prolongador" : "Prolongador DN 300", o.cor || CINZA_TIGRE), Rp = o.raio || 0.307 / 2, y0 = -Gt - Pl - 0.03, y1 = -Gt + (o.raio ? -0.004 : 0.005);
+    torno(pr.m, [[Rp * 0.96, y0], [Rp * 1.03, y0], [Rp * 1.03, y0 + 0.05], [Rp, y0 + 0.06], [Rp, y1], [Rp * 0.96, y1]], q.N, { c: [0, 0, 0], fechado: true });
+    pt.push(pr);
+    return pt;
+  }
   function geoCaixaGordura(P, q) {
+    if (P.tg > 0.5) return comProlongador(geoCaixaGorduraTigre(P, q), P.Pl || 0, P.Gt, q);
+    return geoCaixaGorduraTigre(P, q);
+  }
+  function geoCaixaGorduraTigre(P, q) {
     if (P.tg > 0.5) {
       /* ⚠ CAIXA DE GORDURA TIGRE DN 100 (14/11/2026 — fotos e ficha do Rogério: C 5, D 295, E 392, H 449, DN1 50 ×2, DN2 75, DN3 100). Por fora: o
          corpo cinza LOBADO (nervuras verticais), os bocais com bolsa e anel, o porta-tampa com a saia e as aletas, a tampa preta com as ranhuras.
@@ -1231,6 +1251,7 @@
     return partes;
   }
   function geoCaixaInspecao(P, q) {
+    if (P.tg > 0.5 && P.Pl > 0.001) { var P0 = {}; Object.keys(P).forEach(function (k) { P0[k] = P[k]; }); P0.Pl = 0; return comProlongador(geoCaixaInspecao(P0, q), P.Pl, P.Gt, q); }
     if (P.tg > 0.5) {
       /* ⚠ CAIXA DE INSPEÇÃO TIGRE DN 100 (14/11/2026 — fotos e ficha do Rogério: A 388 porta-tampa, C 458 nos bocais, D 300 corpo, H 249, 4 × DN 100).
          Por fora (fotos): o corpo com os PAINÉIS recortados em arco entre os bocais e os pilares nos cantos, os 4 bocais com bolsa e anel de borracha,

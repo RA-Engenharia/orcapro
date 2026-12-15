@@ -1577,6 +1577,16 @@
       /* ⚠ A GRADE DE CARTÕES FICA (é o "quadro" do roteiro), sem moldura de
          seção em volta: cartão dentro de cartão é o que o roteiro proíbe. E
          `.orc-card[data-abrir]` é o alvo de clique de sete e2e. */
+      /* EXCLUIR EM LOTE (15/12/2026, pedido do Rogério): a lista enchia de cópias "(antes da reimportação …)" que o pacote do
+         CertamePRO grava a cada reimportação (js/pacote.js, copiaMotivo "reimportacao-pacote") e só dava para apagar uma a uma.
+         A seleção mora em App._loteOrc (id → true) e vale só para o que está nesta lista (filtro e escopo por obra respeitados). */
+      var loteSel = (typeof App !== "undefined" && App._loteOrc) || {}, nSel = 0, nCop = 0;
+      r.lista.forEach(function (m) { if (loteSel[m.orc.id]) nSel++; if (m.orc.copiaMotivo === "reimportacao-pacote") nCop++; });
+      html += '<div class="orc-lote">' +
+        '<button class="btn sm" data-acao="orc-lote-todos">' + (nSel === r.lista.length ? "Desmarcar todos" : "Selecionar todos") + '</button>' +
+        (nSel ? '<button class="btn sm danger" data-acao="orc-lote-excluir">Excluir selecionados (' + nSel + ')</button>' : "") +
+        (nCop ? '<button class="btn sm" data-acao="orc-lote-copias" title="Apaga só as cópias que o sistema guardou antes de cada reimportação do pacote; o orçamento atual de cada edital fica">Limpar cópias de reimportação (' + nCop + ')</button>' : "") +
+      '</div>';
       html += '<div class="grid-cards">';
       r.lista.forEach(function (m) {
         var o = m.orc, t = m.tot, p = m.prazo;
@@ -1599,6 +1609,7 @@
         html += '<div class="card orc-card" data-abrir="' + o.id + '">' +
           // lixeira dentro do card clicável: o dispatch resolve o botão ANTES do abrir
           '<button class="btn sm ico danger orc-del" data-del-orc="' + o.id + '" title="Excluir este orçamento (pede confirmação)" aria-label="Excluir este orçamento">' + (typeof Icones !== 'undefined' ? Icones.get('lixeira', 15) : '') + '</button>' +
+          '<label class="orc-sel" title="Selecionar para excluir em lote"><input type="checkbox" data-lote-orc="' + o.id + '"' + (loteSel[o.id] ? " checked" : "") + ' aria-label="Selecionar este orçamento"></label>' +
           '<h3>' + Util.esc(o.nome) + '</h3>' +
           '<div class="meta">' + Util.esc(o.numero) + ' · ' + Util.esc(o.cliente.nome || "Sem cliente") + '</div>' +
           '<div class="meta">' + t.qtdEtapas + ' etapas · ' + t.qtdItens + ' itens · BDI ' + Util.fmtPct(t.bdiPercentual) + '</div>' +

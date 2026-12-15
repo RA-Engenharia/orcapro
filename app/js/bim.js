@@ -8304,6 +8304,20 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (casc) { casc.ops.forEach(function (o) { ops.push(o); }); eds.push(u); return; }
       ops.push({ op: 'apagar', id: id }); eds.push(u);
     });
+    /* HIDRO (15/12/2026, pedido do Rogério): apagar um TUBO não leva o joelho/tê/luva em que ele encosta — fica um toco de 3 cm na bolsa
+       (js/hidselrede.js opsApagarTubos). Os 'apagar' dos tubos saem daqui e voltam de lá, com os tocos. */
+    var nTocos = 0;
+    try {
+      var HSR = window.HidSelRede, tsI = est && est.instalacoes && est.instalacoes.trechos;
+      if (HSR && HSR.opsApagarTubos && tsI && tsI.length) {
+        var ehT = {}; tsI.forEach(function (t) { ehT[String(t.id)] = 1; });
+        var idsT = ops.filter(function (o) { return o.op === 'apagar' && ehT[String(o.id)]; }).map(function (o) { return String(o.id); });
+        if (idsT.length) {
+          var rT = HSR.opsApagarTubos(est, S._famAval, idsT);
+          if (rT && rT.ops && rT.ops.length) { ops = ops.filter(function (o) { return !(o.op === 'apagar' && ehT[String(o.id)]); }).concat(rT.ops); nTocos = rT.tocos || 0; }
+        }
+      }
+    } catch (_eT) { nTocos = 0; }
     try { if (eds.length && window.BimSelInst && BimSelInst.interceptarApagar && BimSelInst.interceptarApagar(eds)) {   /* parte de peça pronta: pergunta antes */
       /* decisão do coordenador (26/10/2026): a pergunta vem primeiro e só trata as peças do editor; o resto da seleção NÃO é apagado nesta tecla — diz quantas e por quê */
       var nFora = uids.length - eds.length;
@@ -8314,13 +8328,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     S._opsApagarIfc(uids).forEach(function (o) { ops.push(o); nIfc++; });
     if (!ops.length) { S._hint(nFix ? nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : 'Nada para apagar na seleção.'); return true; }
     try { var _or = window.EleAparelhos && EleAparelhos.aoApagar ? EleAparelhos.aoApagar(S.edit ? S.edit.ops : [], ops, S._famAval, S.edit && S.edit.estado) : null; if (_or && window.confirm(_or.texto)) _or.ops.forEach(function (o) { ops.push(o); }); } catch (_eO) {}   // eletrica-v2: apagar o aparelho oferece apagar o ponto dele (mesmo lote)
-    var lote = { op: 'lote', id: 'dl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), origem: 'delete', pedido: 'Apagar ' + ops.length + (ops.length === 1 ? ' elemento' : ' elementos'), ops: ops };
+    var lote = { op: 'lote', id: 'dl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), origem: 'delete', pedido: 'Apagar ' + (ops.length - nTocos) + ((ops.length - nTocos) === 1 ? ' elemento' : ' elementos'), ops: ops };
     selAplicar([], 'trocar');
     /* APAGAR JÁ (29/11/2026): a peça some da planta na hora; o desenho novo vem depois (js/bim2dui.js ocultarJa) */
     var _volta = null; try { if (window.Bim2D && Bim2D.ocultarJa) _volta = Bim2D.ocultarJa(eds); } catch (_eJ) { _volta = null; }
     var ok = !!(window.BIM && BIM.editarLote && BIM.editarLote(lote));
     if (!ok && _volta) { try { _volta(); } catch (_eV) {} }
-    S._hint(ok ? ops.length + (ops.length === 1 ? ' elemento apagado' : ' elementos apagados') + (nIfc ? ' (' + nIfc + ' do IFC importado: ficam ocultos e marcados como removidos; o arquivo não muda)' : '') + ' — Ctrl+Z desfaz' + (ops.length > 1 ? ' de uma vez' : '') + '.' + (nFix ? ' ' + nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : '') : 'O editor recusou o apagar.');
+    S._hint(ok ? ops.length + (ops.length === 1 ? ' elemento apagado' : ' elementos apagados') + (nTocos ? ' (a conexão fica: ' + (nTocos === 1 ? 'apague o toco dela para tirá-la' : nTocos + ' conexões ficam; apague o toco para tirar') + ')' : '') + (nIfc ? ' (' + nIfc + ' do IFC importado: ficam ocultos e marcados como removidos; o arquivo não muda)' : '') + ' — Ctrl+Z desfaz' + (ops.length > 1 ? ' de uma vez' : '') + '.' + (nFix ? ' ' + nFix + ' fixado(s) ficou(aram): use Desafixar antes.' : '') : 'O editor recusou o apagar.');
     return true;
   };
   /* SETAS MOVEM A SELEÇÃO (27/10/2026, js/bimsetas.js): o que o 3D sabe e a tela de 2D não — se o BIM está na tela, se há
@@ -12380,7 +12394,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
              VISTA ORTOGRÁFICA DA PRÓPRIA CENA 3D (js/biminstsombra.js: raster sombreado + arestas em vetor, abaixo); as
              formas desenhadas à mão ficam só como ALVO DO CLIQUE (invisíveis) e a marca da prumada continua por cima */
           if (window.HidSombra && HidSombra.ligada !== false && def.instSombra !== false) {
-            instVet.sombra = { cor: (def.instCor || (window.BimInstUI && BimInstUI.modoCor)) === 'sistema' ? 'sistema' : 'neutro' };   /* a cor por sistema é o MODO DE VISTA (o mesmo do 3D); a prova é neutra */
+            /* ⚠ 15/12/2026, pedido do Rogério: a PLANTA HIDROSSANITÁRIA (vista de disciplina hidráulica) abre SEMPRE na cor por sistema
+               (esgoto verde, água fria azul…) — antes dependia do botão "vista Instalações" e a planta saía preta/cinza (cor do material).
+               Só a escolha explícita da pessoa no botão Cores (material) tira, e só nesta sessão. */
+            var UIc = window.BimInstUI, corHid = def.disciplina === 'hidraulica' && !(UIc && UIc._modoCorManual && UIc.modoCor === 'material');
+            instVet.sombra = { cor: (corHid || (def.instCor || (UIc && UIc.modoCor)) === 'sistema') ? 'sistema' : 'neutro' };   /* a cor por sistema é o MODO DE VISTA (o mesmo do 3D); a prova é neutra */
             Fm.segs.forEach(function (q) { if (q.papel === 'prumada') segsI.push(q); });
             polysI = Fm.polys.map(function (pg) { if (pg.papel === 'prumada') return pg; var q = {}; Object.keys(pg).forEach(function (kq) { q[kq] = pg[kq]; }); q.oculto = true; return q; });
           } else {
@@ -14784,7 +14802,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (s.id != null) m.userData.famSolido = s.id;   /* PORTA: a planta reconhece o sólido da folha (js/simboloporta.js) */
       if (s.marca) { m.userData.semIfc = true; m.userData.decal = true; m.castShadow = false; }   /* FAMÍLIAS R2: a gravação fica fora do SketchUp, da vista 2D e da sombra (como no biminstui) */
       if (s.parte) m.userData.parte = s.parte;   /* PARTE MÓVEL (porta, folha, gaveta — js/partesmoveis.js): o clique do 3D abre só ela */
-      if (/^água da piscina$/i.test(String(s.material || ''))) m.userData.sem2d = true;   /* PISCINA: translúcida, fora do desenho 2D */
+      if (/^água da piscina$/i.test(String(s.material || ''))) m.userData.sem2d = true;
+      if (s.interno) m.userData.sem2d = true;   /* peça INTERNA da família (sifão, cesto da caixa de gordura): só no 3D — a planta mostrava o miolo pela tampa */   /* PISCINA: translúcida, fora do desenho 2D */
       out.push(m);
     });
     /* FAMIMPORT: a planta usa as LINHAS DE PLANTA da família (giro da porta, folha da janela) no lugar da malha —

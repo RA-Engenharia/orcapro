@@ -2219,7 +2219,9 @@
       var HF = dep("HidFamilias", "./hidfamilias.js"), spec = HF && HF.porId ? HF.porId(FAM_GORDURA) : null, motivo = null, tent = [], erroRota = null;
       if (!spec) motivo = "família de caixa de gordura (" + FAM_GORDURA + ") não carregada";
       else if (!P.terreo) motivo = "o ambiente não está no térreo: a gordura desce por tubo próprio até a caixa no térreo — indique a caixa de gordura no modelo";
-      var base = spec ? { op: "familia", famId: FAM_GORDURA, tipoId: spec.tipos[0].id, x: 0, y: 0, z: 0, rotY: 0, inst: {} } : null;
+      /* 15/12/2026 (pedido do Rogério): o padrão é a caixa de gordura TIGRE da ficha (PVC, com prolongador), não o 1º tipo da lista */
+      var tipoCG = spec ? (spec.tipos.filter(function (t) { return /^t-tigre-100019323.*-ficha$/.test(t.id); })[0] || spec.tipos.filter(function (t) { return /^t-tigre-100019323/.test(t.id); })[0] || spec.tipos[0]) : null;
+      var base = spec ? { op: "familia", famId: FAM_GORDURA, tipoId: tipoCG.id, x: 0, y: 0, z: 0, rotY: 0, inst: {} } : null;
       var en0 = base ? conectoresFamilia(base).filter(function (c) { return c.id === "entrada"; })[0] : null;
       if (!motivo && !en0) motivo = "a família de caixa de gordura não tem o ponto de entrada";
       var rCx = en0 ? Math.sqrt(en0.x * en0.x + en0.z * en0.z) : 0;

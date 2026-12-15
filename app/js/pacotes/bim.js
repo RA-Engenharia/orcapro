@@ -64776,8 +64776,8 @@ var rot = f(s.rot, 0) * Math.PI / 180, c = Math.cos(rot), sn = Math.sin(rot);
 function grupos(partes) {
 var gs = {}, ordem = [];
 partes.forEach(function (p) {
-var m = p.material === "@" ? mat(s.material) : p.material, k = m + (p.acessorio ? "|acessorio" : "") + (p.marca ? "|marca|" + p.marca.texto + "|" + p.marca.cor : "");
-if (!gs[k]) { gs[k] = { material: m, acessorio: !!p.acessorio, v: [], f: [], volume: 0, partes: [] }; if (p.marca) { gs[k].marca = p.marca; gs[k].uv = []; } ordem.push(k); }
+var m = p.material === "@" ? mat(s.material) : p.material, k = m + (p.acessorio ? "|acessorio" : "") + (p.marca ? "|marca|" + p.marca.texto + "|" + p.marca.cor : "") + (/\(interno\)/.test(String(p.nome || "")) ? "|interno" : "");
+if (!gs[k]) { gs[k] = { material: m, acessorio: !!p.acessorio, interno: /\(interno\)/.test(String(p.nome || "")), v: [], f: [], volume: 0, partes: [] }; if (p.marca) { gs[k].marca = p.marca; gs[k].uv = []; } ordem.push(k); }
 var g = gs[k], i0 = g.v.length / 3, q;
 if (g.uv) g.uv.push.apply(g.uv, p.uv || []);
 for (q = 0; q + 2 < p.v.length; q += 3) {
@@ -64795,6 +64795,7 @@ return g0.ordem.map(function (k) {
 var g = g0.gs[k], o = { id: s.id + ":" + k, nome: (s.nome || "") + (g.acessorio ? " — acessórios" : ""), forma: "malha", origemForma: "gerada", gerador: s.gerador, suave: true,
 x: base.x, y: base.y, z: base.z, rot: 0, v: g.v, f: g.f, volume: g.volume, material: g.material, cor: "", partes: g.partes };
 if (g.acessorio) o.acessorio = true;
+if (g.interno) o.interno = true;
 if (g.marca) { o.marca = g.marca; o.uv = g.uv; }
 o.lod = gl.map(function (x) { var h = x.gs[k]; return h ? { v: h.v, f: h.f } : { v: [], f: [] }; });
 return o;
@@ -135559,6 +135560,7 @@ var c = d.corte;
 def = { tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null };
 }
 Object.keys(ext).forEach(function (k) { def[k] = ext[k]; });
+try { var vD = M.estado().vistas[d.id], eD = vD ? M.efetivo(vD, M.estado()) : null; if (eD && eD.disciplina) def.disciplina = eD.disciplina; } catch (eDi) {}
 if (this._assinc) def.instAssinc = true;
 var bruto = b.vista2d(def), pos = M.posExtracao(d.id, bruto, d.p6 === "chamada" ? d.ret : null);
 if (pos && pos !== bruto && this._desenhandoDe(bruto)) pos._bruto = bruto;
@@ -239199,6 +239201,7 @@ c("ctx-tipo", "Trocar\ntipo", "editar", "Troca o tipo do elemento selecionado (n
 c("ctx-dn", "Diâmetro", "medir", "Diâmetro (DN) do tubo ou tamanho da peça, em Propriedades. O dimensionamento pela norma fica no painel Instalações.", { grande: true }),
 c("ctx-inclinacao", "Inclinação", "angulo", "Muda a inclinação dos trechos selecionados (%): a ponta final desce a partir da inicial e as pontas ligadas nela vão junto (um Ctrl+Z)."),
 c("ctx-isolamento", "Isolamento", "camadas", "Põe ou tira o isolamento dos trechos selecionados, quando o material tem as duas opções (cobre, duto de chapa)."),
+c("ctx-ajustar-caixa", "Ajustar caixa\nao tubo", "medir", "Caixa (gordura, inspeção, sifonada) + tubo selecionados (Ctrl+clique): a CAIXA desce pelo prolongador até a boca ficar na cota do tubo; o tubo não mexe (um Ctrl+Z). Atalho AJ."),
 c("ctx-conectar", "Conectar a", "link", "Liga a ponta livre do 1º tubo selecionado ao 2º (Ctrl+clique): na ponta dele ou no meio, que é dividido no nó (um Ctrl+Z)."),
 c("ctx-conectar-altura", "Conectar\npela altura", "link", "Liga a ponta livre do 1º tubo ao 2º (Ctrl+clique) NA COTA DO 2º: desce/sobe na vertical e corre em L até ele (tê no meio; no esgoto, junção 45° a favor do escoamento e a declividade mínima), sem diagonal no ar — e recusa se as conexões não couberem (um Ctrl+Z)."),
 c("ctx-ed-dividir", "Dividir\ntubo", "regua", "Parte o tubo selecionado em dois, a uma distância da ponta, SEM luva (nenhuma conexão a mais). No botão direito sobre o tubo na planta, divide no ponto clicado. Atalho: DV."),
@@ -239461,14 +239464,14 @@ var ROTULOS_CURTOS = {
 var CTX_PAINEIS = {
 tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
 { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
-{ nome: "Conexões", ids: ["ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
+{ nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
 { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao"] },
 { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
 pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
 { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
-{ nome: "Conexões", ids: ["ctx-desconexoes"] },
+{ nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-desconexoes"] },
 { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
-geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
+geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
 };
 var CHAVE_QA = "orcapro:bim:acesso-rapido:v1";
 var QA_PADRAO = ["salvar-modelo", "fx-modificar", "desfazer", "refazer", "medir", "p7-cota-alinhada", "identificar-categoria", "p7-texto",
@@ -239628,6 +239631,7 @@ m.paineis.forEach(function (p, i) { if (p.nome === "Modificar") ins = i + 1; });
 if (ins < 0) ins = m.paineis.length;
 (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
 if (p.nome === "Posição" && !(global.BimGirar90 && BimGirar90.pode())) return;
+if (p.nome === "Caixa" && !(self._selecao().length === 2 && self._trechosSel().length === 1)) return;
 if (p.nome === "Copiar" && cat.k === "geral" && !(global.HidPavimentosUI && HidPavimentosUI.pode && HidPavimentosUI.pode())) return;
 var cs = p.ids.map(function (id) { return self._ctxCmd(id); }).filter(Boolean);
 if (cs.length) m.paineis.splice(ins++, 0, { nome: p.nome, comandos: cs });
@@ -239825,6 +239829,7 @@ a["fx-titulo-folha"] = function () { return self.tituloFolha(); };
 a["ctx-inclinacao"] = function () { return self.inclinacaoTela(); };
 a["ctx-isolamento"] = function () { return self.isolamentoTela(); };
 a["ctx-conectar"] = function () { return self.conectarTela(); };
+a["ctx-ajustar-caixa"] = function () { return self.ajustarCaixaTela(); };
 a["ctx-conectar-altura"] = function () { return self.conectarAlturaTela(); };
 ["dividir", "unir", "estender", "desvio", "alinhar", "inspecao"].forEach(function (k) { a["ctx-ed-" + k] = function () { var E = global.HidEditarUI; if (E && E.fita) return E.fita(k); self._aviso("Editar tubo: o módulo js/hideditarui.js não carregou."); return true; }; });
 this.grupos().forEach(function (g) { a[g.grupo] = function () { return self.menuGrupo(g.grupo); }; });
@@ -240056,6 +240061,15 @@ var r = this.opsConectar(global.BimInst, this._estadoEd(), ids[0], ids[1]);
 if (!r.ok) { this._aviso(r.erro); return true; }
 if (!this._despachar(r.ops, "Conectar a")) { this._aviso("O editor recusou a ligação."); return true; }
 status("Ligado: a ponta livre do " + ids[0] + " foi " + (r.meio ? "ao meio do " + ids[1] + " (dividido no nó)" : "à ponta do " + ids[1]) + ". Um Ctrl+Z desfaz.");
+return true;
+},
+ajustarCaixaTela: function () {
+var HSR = global.HidSelRede, b = B();
+if (!HSR || !HSR.ajustarCaixaAoTubo || !b || !b.familiaAvaliar) { this._aviso("O motor de ajuste da caixa (js/hidselrede.js) não carregou nesta página."); return true; }
+var r = HSR.ajustarCaixaAoTubo(this._estadoEd(), function (f, t, i) { return b.familiaAvaliar(f, t, i); }, this._selecao());
+if (!r.ok) { this._aviso(r.erro); return true; }
+if (r.ops.length && !this._despachar(r.ops, "Ajustar caixa ao tubo")) { this._aviso("O editor recusou o ajuste da caixa."); return true; }
+status(r.texto + (r.ops.length ? " Um Ctrl+Z desfaz." : ""));
 return true;
 },
 conectarAlturaTela: function () {

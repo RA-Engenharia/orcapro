@@ -22,7 +22,7 @@
   function toast(t, tipo) { try { if (global.UI && UI.toast) UI.toast(t, tipo || "info"); } catch (e) {} }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
-  var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"]];
+  var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"], ["AJ", "ctx-ajustar-caixa"]];   /* AJ: ajustar a caixa ao tubo (15/12/2026; J não é tecla de uma letra) */
   var ROTULO_PARADA = { ramificacao: "tê/junção", peca: "caixa ou ralo", aparelho: "aparelho", acessorio: "registro ou acessório", ponta: "ponta solta" };
 
   var U = {
@@ -51,11 +51,12 @@
       return null;
     },
     _precisa: function () { var t = "Selecione um tubo (ou uma conexão, caixa ou registro) do hidrossanitário primeiro."; status(t); toast(t, "aviso"); return false; },
-    _selecionar: function (c, uids, nivel, origem) {
+    _selecionar: function (c, uids, nivel, origem, extra) {
       var feitos = [];
       try { feitos = c.b.selecionar(uids, "trocar") || []; } catch (e) { feitos = []; }
       var atual = U._selecao();
       U._tab = { nivel: nivel, origem: origem, uids: atual.slice() };
+      if (extra) { U._tab.frente = extra.frente; U._tab.hist = extra.hist; }
       return feitos;
     },
     selecionarTrecho: function (uid) {
@@ -192,16 +193,18 @@
       var sel = U._selecao(); if (!sel.length) return null;
       return U._rede(c);
     },
-    aplicarTab: function () {
+    aplicarTab: function (voltar) {
       var c = U._ctx(); if (!c) return null;
-      var p = H().tabPasso(c.estado, c.aval, U._selecao(), U._tab, U._redeSe(c)); if (!p) return null;
+      var p = H().tabPasso(c.estado, c.aval, U._selecao(), U._tab, U._redeSe(c), !!voltar); if (!p) return null;
       if (p.igual) { status(p.texto); return p; }
-      U._selecionar(c, p.uids, p.nivel, p.origem);
+      U._selecionar(c, p.uids, p.nivel, p.origem, { frente: p.frente, hist: p.hist });
+      if (p.nivel === "passo" || voltar) { status(p.texto); return p; }
       status(p.texto + (p.nivel === "sistema" ? ". Tab de novo volta ao tubo." : (p.nivel === "trecho" ? ". Tab de novo amplia até o sistema." : ".")));
       return p;
     },
     _tecla: function (e) {
-      if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.shiftKey && !(U._tab && U._tab.hist && U._tab.hist.length)) return;   /* Shift+Tab só volta um passo do Tab da linha */
       var t = e.target || {}, tag = t.tagName ? String(t.tagName).toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable) return;
       try { if (global.document && global.document.getElementById("modal-bg")) return; } catch (e0) {}
@@ -210,7 +213,7 @@
       var sel = U._selecao(); if (!sel.length || sel.length > 1 && !(U._tab && U._tab.uids && H().mesmoConjunto(sel, U._tab.uids))) return;   /* barato: sem seleção ou mais de 1 que não veio daqui, não é nosso */
       var f = U.ferramentas(), ctx = { armada: f.armada, ligacao: f.ligacao, linhaRef: f.linhaRef, arrasto: f.arrasto, tracando: f.tracando };
       if (!H().podeTab(ctx)) return;
-      var p = null; try { p = U.aplicarTab(); } catch (ex) { p = null; }
+      var p = null; try { p = U.aplicarTab(e.shiftKey); } catch (ex) { p = null; }
       if (p) { e.preventDefault(); e.stopPropagation(); }
     },
     _atalhos: function () {

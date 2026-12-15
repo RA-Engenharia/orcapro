@@ -181,15 +181,63 @@
     if (nivel === "sistema") return "Sistema " + r.codigo + ": " + plural(r.n, "tubo", "tubos") + ", " + fmtM(r.metros) + " m";
     return "Tubo selecionado";
   }
+  /* TAB PASSO A PASSO (15/12/2026, pedido do Rogério): cada Tab acrescenta o PRÓXIMO tubo em cada ponta aberta da seleção — atravessa
+     joelho, curva e luva (nó de 2 tubos); no tê/junção segue o tubo em LINHA RETA com o que chega (até 10°), senão para ali. Para apagar
+     uma linha inteira apertando Tab até onde precisa. frente = [{ id, ponta }] (a ponta ABERTA de cada lado); hist = seleções anteriores
+     (Shift+Tab volta um passo). → { ids, frente } ou null (não cresce mais). */
+  function vizinhosNaPonta(ts, t, P) {
+    return ts.filter(function (u) { return u !== t && (d3(u.p1, P) <= TOL || d3(u.p2, P) <= TOL); });
+  }
+  function direcao(t, deP) { var o = d3(t.p1, deP) <= TOL ? t.p2 : t.p1, q = d3(t.p1, deP) <= TOL ? t.p1 : t.p2, L = d3(o, q) || 1; return { x: (o.x - q.x) / L, y: (o.y - q.y) / L, z: (o.z - q.z) / L }; }
+  function crescerLinha(estado, ids, frente) {
+    var ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), porId = {}, tem = {}, nova = [], add = [];
+    ts.forEach(function (t) { porId[String(t.id)] = t; });
+    arr(ids).forEach(function (i) { tem[String(i)] = 1; });
+    arr(frente).forEach(function (f) {
+      var t = porId[String(f.id)]; if (!t) return;
+      var P = t[f.ponta], viz = vizinhosNaPonta(ts, t, P).filter(function (u) { return !tem[String(u.id)]; });
+      var prox = null;
+      if (viz.length === 1 && vizinhosNaPonta(ts, t, P).length === 1) prox = viz[0];
+      else if (viz.length) {
+        var dIn = direcao(t, P); dIn = { x: -dIn.x, y: -dIn.y, z: -dIn.z };   /* para onde a linha seguia, saindo da ponta */
+        viz.forEach(function (u) { var d = direcao(u, P), c = d.x * dIn.x + d.y * dIn.y + d.z * dIn.z; if (c > 0.985 && (!prox || c > prox.c)) prox = { u: u, c: c }; });   // hid:ok cos 10°
+        prox = prox ? prox.u : null;
+      }
+      if (!prox) return;
+      tem[String(prox.id)] = 1; add.push(String(prox.id));
+      nova.push({ id: String(prox.id), ponta: d3(prox.p1, P) <= TOL ? "p2" : "p1" });
+    });
+    if (!add.length) return null;
+    return { ids: arr(ids).map(String).concat(add), frente: nova, novos: add.length };
+  }
+
   /* sel = uids selecionados; lembrado = { nivel, origem, uids } do último Tab (a tela guarda). → { nivel, origem, uids, texto, r } ou null */
-  function tabPasso(estado, avaliarFam, sel, lembrado, R0) {
+  function tabPasso(estado, avaliarFam, sel, lembrado, R0, voltar) {
     var I = BI(); if (!I) return null;
     sel = arr(sel).map(txt);
     var origem = null, atual = "tubo", ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos);
     var ehTrecho = function (u) { return ts.some(function (t) { return uidDe(t.id) === u; }); };
     if (lembrado && lembrado.uids && mesmoConjunto(sel, lembrado.uids)) { origem = lembrado.origem; atual = lembrado.nivel; }
-    else if (sel.length === 1 && ehTrecho(sel[0])) { origem = idDe(sel[0]); atual = "tubo"; }
+    else if (sel.length === 1 && ehTrecho(sel[0])) { origem = idDe(sel[0]); atual = "tubo"; lembrado = null; }
     else return null;
+    /* Shift+Tab: volta a seleção do passo anterior */
+    if (voltar) {
+      var h = lembrado && arr(lembrado.hist); if (!h || !h.length) return null;
+      var ant = h[h.length - 1];
+      return { nivel: ant.nivel, origem: origem, uids: ant.uids.slice(), frente: ant.frente, hist: h.slice(0, -1), texto: "Um passo atrás: " + plural(ant.uids.length, "tubo", "tubos"), igual: false };
+    }
+    /* PASSO A PASSO: do tubo (ou de um passo) cresce um tubo em cada ponta; quando não cresce mais, segue o ciclo (sistema → tubo) */
+    if (atual === "tubo" || atual === "passo") {
+      var t0 = ts.filter(function (t) { return String(t.id) === String(origem); })[0];
+      var frente = atual === "passo" && lembrado && lembrado.frente ? lembrado.frente : (t0 ? [{ id: String(t0.id), ponta: "p1" }, { id: String(t0.id), ponta: "p2" }] : []);
+      var g = crescerLinha(estado, sel.map(idDe), frente);
+      if (g) {
+        var hist = (lembrado && atual === "passo" ? arr(lembrado.hist) : []).concat([{ nivel: atual, uids: sel.slice(), frente: frente }]);
+        return { nivel: "passo", origem: origem, uids: g.ids.map(uidDe), frente: g.frente, hist: hist,
+          texto: "Linha: " + plural(g.ids.length, "tubo", "tubos") + " (+" + g.novos + "). Tab segue, Shift+Tab volta, Delete apaga", igual: false };
+      }
+      atual = "trecho";   /* a linha acabou: o próximo do ciclo é o sistema */
+    }
     var R = R0 || I.rede(estado, avaliarFam), n = atual, i;
     for (i = 0; i < NIVEIS.length; i++) {
       n = proximoNivelTab(n);
@@ -201,6 +249,87 @@
       return { nivel: n, origem: origem, uids: r.uids.slice(), texto: textoNivel(n, r), r: r, igual: false };
     }
     return null;
+  }
+
+  /* ================================================================ APAGAR TUBO SEM LEVAR A CONEXÃO (15/12/2026, pedido do Rogério)
+     A conexão (joelho, tê, junção, luva…) não é gravada: a rede a deduz do encontro dos tubos (BimInst.rede). Apagar um dos tubos
+     de um joelho fazia o joelho sumir junto. Agora: na ponta do tubo apagado que encosta numa conexão que CONTINUA ligada a outro
+     tubo que fica, nasce um TOCO de 3 cm (dentro da bolsa) na mesma direção — a conexão fica, com a boca livre. O toco é > TOL do
+     nó (2,1 cm), senão as duas pontas dele virariam o mesmo nó. Apagar o próprio toco (≤ TOCO_MAX) leva a conexão: é como se tira. */
+  var TOCO = 0.03, TOCO_MAX = 0.05;   // hid:ok 3 cm cabe na bolsa das conexões de PVC (encaixe ≥ 1,6 cm + folga do nó)
+  function opsApagarTubos(estado, avaliarFam, ids) {
+    var I = BI(), ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), porId = {}, apaga = {}, ops = [], nTocos = 0;
+    ts.forEach(function (t) { porId[String(t.id)] = t; });
+    arr(ids).forEach(function (u) { var id = idDe(u); if (porId[id]) apaga[id] = 1; });
+    var R = null; try { R = I ? I.rede(estado, avaliarFam) : null; } catch (e) { R = null; }
+    var cx = arr(R && R.conexoes);
+    Object.keys(apaga).forEach(function (id) {
+      var t = porId[id], L = d3(t.p1, t.p2);
+      ops.push({ op: "apagar", id: id });
+      if (!(L > TOCO_MAX)) return;
+      [["p1", "p2"], ["p2", "p1"]].forEach(function (par) {
+        var P = t[par[0]], Q = t[par[1]];
+        var fica = cx.some(function (c) {
+          if (!c || arr(c.ramos).indexOf(t.id) < 0 && arr(c.ramos).map(String).indexOf(id) < 0) return false;
+          if (!isFinite(num(c.x, NaN)) || d3({ x: c.x, y: c.y, z: c.z }, P) > 0.15) return false;   // hid:ok a conexão desta ponta (o nó fica a poucos cm da ponta)
+          return arr(c.ramos).map(String).some(function (r) { return r !== id && porId[r] && !apaga[r]; });
+        });
+        if (!fica) return;
+        var k = TOCO / L, toco = {};
+        Object.keys(t).forEach(function (c) { if (["id", "p1", "p2", "comprimento", "comprimentoH", "desnivel", "inclinacao", "avisos"].indexOf(c) < 0) toco[c] = t[c]; });
+        toco.op = "trecho"; toco.id = id + "-toco" + (par[0] === "p1" ? "1" : "2");
+        var Pn = { x: r4(P.x), y: Math.round(P.y * 1e6) / 1e6, z: r4(P.z) }, Qn = { x: r4(P.x + (Q.x - P.x) * k), y: Math.round((P.y + (Q.y - P.y) * k) * 1e6) / 1e6, z: r4(P.z + (Q.z - P.z) * k) };
+        /* o sentido do toco é o do tubo (p1 → p2): esgoto continua descendo para o mesmo lado */
+        if (par[0] === "p1") { toco.p1 = Pn; toco.p2 = Qn; } else { toco.p1 = Qn; toco.p2 = Pn; }
+        ops.push(toco); nTocos++;
+      });
+    });
+    return { ops: ops, tocos: nTocos };
+  }
+
+  /* ================================================================ AJUSTAR A CAIXA AO TUBO (15/12/2026, pedido do Rogério)
+     Seleção = 1 caixa (família de caixa com prolongador — gordura/inspeção Tigre, sifonada — ou peça caixa do traçado) + 1 tubo. O TUBO não
+     mexe: a ponta dele mais perto da caixa dá a cota; a boca da caixa mais perto dessa ponta (em planta) tem de ficar nessa cota. A caixa
+     DESCE pelo prolongador (o topo, tampa/grelha, fica no piso). Tubo acima da boca: não sobe a caixa acima do catálogo (prolongador 0) e avisa.
+     → { ok, ops, texto } ou { ok:false, erro } */
+  function ajustarCaixaAoTubo(estado, avaliarFam, uids) {
+    var ids = arr(uids).map(idDe), ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), fams = arr(estado && estado.familias), pks = arr(estado && estado.instalacoes && estado.instalacoes.pecas);
+    var tubo = ts.filter(function (t) { return ids.indexOf(String(t.id)) >= 0; }), fam = fams.filter(function (f) { return f && ids.indexOf(String(f.id)) >= 0 && /caixa|ralo/.test(String(f.famId)); }),
+        pk = pks.filter(function (k) { return ids.indexOf(String(k.id)) >= 0 && /^caixa|^ralo/.test(String(k.peca)); });
+    if (tubo.length !== 1 || fam.length + pk.length !== 1) return { ok: false, erro: "Selecione UMA caixa e UM tubo (Ctrl+clique) e aperte AJ: a caixa desce até a boca ficar na cota do tubo." };
+    var t = tubo[0], cx = fam[0] || pk[0], C = { x: num(cx.x, 0), z: num(cx.z, 0) };
+    var P = Math.hypot(t.p1.x - C.x, t.p1.z - C.z) <= Math.hypot(t.p2.x - C.x, t.p2.z - C.z) ? t.p1 : t.p2;
+    function bocasFam(inst) {
+      var av = null; try { av = avaliarFam(cx.famId, cx.tipoId, inst); } catch (e) { av = null; }
+      var co = Math.cos(num(cx.rotY, 0)), si = Math.sin(num(cx.rotY, 0));
+      return arr(av && av.conectores).filter(function (k) { return k.sistema === t.sistema || !k.sistema; }).map(function (k) {
+        return { id: k.id, x: C.x + k.x * co + k.z * si, y: num(cx.y, 0) + k.y, z: C.z - k.x * si + k.z * co };
+      });
+    }
+    function maisPerto(bs) { var m = null; bs.forEach(function (b) { var d = Math.hypot(b.x - P.x, b.z - P.z); if (!m || d < m.d) m = { b: b, d: d }; }); return m && m.b; }
+    if (fam.length) {
+      var inst0 = JSON.parse(JSON.stringify(cx.inst || {})), pl0 = num(inst0.Prolongador, 0), b0 = maisPerto(bocasFam(inst0));
+      if (!b0) return { ok: false, erro: "A caixa não tem boca de " + t.sistema + "." };
+      /* a família tem prolongador que DESCE as bocas? (gordura/inspeção só no tipo Tigre) — prova pelo próprio motor */
+      var iT = JSON.parse(JSON.stringify(inst0)); iT.Prolongador = pl0 + 0.1;
+      var bT = bocasFam(iT).filter(function (b) { return b.id === b0.id; })[0];
+      if (!bT || Math.abs((b0.y - bT.y) - 0.1) > 1e-4) return { ok: false, erro: "Este tipo de caixa não tem prolongador desenhado (use o tipo Tigre da ficha ou a caixa sifonada)." };
+      var pl = Math.round((pl0 + (b0.y - P.y)) * 1000) / 1000, aviso = "";
+      if (pl < 0) { aviso = " O tubo está " + Math.round(-pl * 100) + " cm ACIMA da boca no catálogo: a caixa ficou sem prolongador — suba a boca pelo tubo ou rebaixe o piso."; pl = 0; }
+      if (Math.abs(pl - pl0) < 0.0005) return { ok: true, ops: [], texto: "A boca " + b0.id + " já está na cota do tubo." + aviso };
+      var o = { op: "instancia", id: cx.id, inst: { Prolongador: pl } };
+      return { ok: true, ops: [o], texto: "Caixa ajustada ao tubo: boca " + b0.id + " na cota " + P.y.toFixed(3) + " m, prolongador " + Math.round(pl * 100) + " cm." + aviso };
+    }
+    /* peça caixa do traçado: o rebaixo (js/hidligar.js opsRebaixo — o mesmo da ligação) */
+    var HB = dep("HidBocas", "./hidbocas.js"), HL = dep("HidLigar", "./hidligar.js");
+    if (!HB || !HB.bocas || !HL || !HL.opsRebaixo) return { ok: false, erro: "Motor das bocas indisponível." };
+    var bp = null; try { bp = maisPerto(arr(HB.bocas(estado, cx)).filter(function (b) { return isFinite(num(b.y, NaN)); })); } catch (eB) { bp = null; }
+    if (!bp) return { ok: false, erro: "A caixa não tem boca para ajustar." };
+    var dd = Math.round((bp.y - P.y) * 1000) / 1000;
+    if (dd < -0.0005) return { ok: false, erro: "O tubo está " + Math.round(-dd * 100) + " cm ACIMA da boca da caixa: a caixa não sobe (a grelha está no piso)." };
+    if (dd < 0.0005) return { ok: true, ops: [], texto: "A boca já está na cota do tubo." };
+    var r = HL.opsRebaixo(estado, avaliarFam, cx, dd); if (!r || r.erro) return { ok: false, erro: "Não deu para descer a caixa: " + ((r && r.erro) || "sem motor") };
+    return { ok: true, ops: r.ops, texto: "Caixa ajustada ao tubo: desceu " + Math.round(dd * 100) + " cm (prolongador)." };
   }
 
   /* ================================================================ TROCAR SISTEMA */
@@ -320,7 +449,7 @@
 
   var HidSelRede = {
     VERSAO: 2, redeGuardada: redeGuardada, esquecerRede: esquecerRede, stats: stats, NIVEIS: NIVEIS, GRUPOS_TROCA: GRUPOS_TROCA,
-    trechoDe: trechoDe, sistemaDe: sistemaDe, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
+    trechoDe: trechoDe, sistemaDe: sistemaDe, opsApagarTubos: opsApagarTubos, ajustarCaixaAoTubo: ajustarCaixaAoTubo, TOCO: TOCO, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
     trocarSistema: trocarSistema, destinosPara: destinosPara, textoNivel: textoNivel, mesmoConjunto: mesmoConjunto, _indice: indice
   };
   global.HidSelRede = HidSelRede;
