@@ -70,6 +70,52 @@
     return "primavera";
   }
   function dataDaEstacao(est, anoRef) { var e = ESTACOES[est]; return e ? (anoRef || new Date().getFullYear()) + "-" + e.mmdd : ""; }
+  /* ------------------------------------------------------------ estudo solar (insolação)
+     Solstícios e equinócios pelo instante médio de Meeus (Astronomical Algorithms, cap. 27, tabela 27.B, anos 2000–3000)
+     com a correção periódica da mesma tabela (27.C) — erro de minutos; a data sai no fuso da obra.
+     No hemisfério SUL: 21/dez ≈ solstício de VERÃO (sol mais alto, dia mais longo), 21/jun ≈ solstício de INVERNO (sol mais baixo,
+     sombras mais longas, sol entrando mais fundo nas janelas voltadas para o norte). A "inclinação" que o sol muda ao longo do ano é a
+     DECLINAÇÃO SOLAR: vai de +23,44° (jun) a −23,44° (dez). */
+  var MEEUS_C = [[485, 324.96, 1934.136], [203, 337.23, 32964.467], [199, 342.08, 20.186], [182, 27.85, 445267.112], [156, 73.14, 45036.886], [136, 171.52, 22518.443],
+    [77, 222.54, 65928.934], [74, 296.72, 3034.906], [70, 243.58, 9037.513], [58, 119.81, 33718.147], [52, 297.17, 150.678], [50, 21.02, 2281.226],
+    [45, 247.54, 29929.562], [44, 325.15, 31555.956], [29, 60.93, 4443.417], [18, 155.12, 67555.328], [17, 288.79, 4562.452], [16, 198.04, 62894.029],
+    [14, 199.76, 31436.921], [12, 95.39, 14577.848], [12, 287.11, 31931.756], [12, 320.81, 34777.259], [9, 227.73, 1222.114], [8, 15.45, 16859.074]];
+  var MEEUS_M = { mar: [2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057], jun: [2451716.56767, 365241.62603, 0.00325, 0.00888, -0.00030],
+    set: [2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078], dez: [2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032] };
+  function instanteMarco(ano, k) {
+    var c = MEEUS_M[k], Y = (ano - 2000) / 1000, jde0 = c[0] + c[1] * Y + c[2] * Y * Y + c[3] * Y * Y * Y + c[4] * Y * Y * Y * Y;
+    var T = (jde0 - 2451545.0) / 36525, R = Math.PI / 180, W = (35999.373 * T - 2.47) * R, dl = 1 + 0.0334 * Math.cos(W) + 0.0007 * Math.cos(2 * W), S = 0;
+    MEEUS_C.forEach(function (t) { S += t[0] * Math.cos((t[1] + t[2] * T) * R); });
+    var jde = jde0 + 0.00001 * S / dl;
+    return Math.round((jde - 2440587.5) * 86400000 - 69000);   /* JDE (TT) → ms UTC (ΔT ≈ 69 s) */
+  }
+  /* os 4 marcos do ano no fuso `fuso` (horas, ex. −3): [{id, nome, data:"AAAA-MM-DD", hora:"hh:mm", ms}] */
+  function marcosSolares(ano, fuso) {
+    var fz = num(fuso, -3), a = Math.round(num(ano, new Date().getFullYear()));
+    var L = [["equinocioMar", "Equinócio de março (outono)", "mar"], ["solsticioJun", "Solstício de junho (inverno)", "jun"], ["equinocioSet", "Equinócio de setembro (primavera)", "set"], ["solsticioDez", "Solstício de dezembro (verão)", "dez"]];
+    return L.map(function (q) {
+      var ms = instanteMarco(a, q[2]), d = new Date(ms + fz * 3600000);
+      var iso = d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2);
+      return { id: q[0], nome: q[1], data: iso, hora: hm(d.getUTCHours() * 60 + d.getUTCMinutes()), ms: ms };
+    });
+  }
+  /* a trajetória do sol num dia: `solDe(hora "hh:mm")` → {elevacao, azimute, direcao[3]} (RenderMat.sol já com local, data, fuso e norte).
+     Devolve {nascer, por, horaMax, elevMax, azNascer, azPor, duracaoMin, pontos:[{hora, min, elevacao, azimute, direcao}]} só com o sol acima do horizonte. */
+  function trajetoriaSol(solDe, passoMin) {
+    var p = Math.max(1, Math.round(num(passoMin, 10))), pts = [], ant = null, nascer = null, por = null, mx = null;
+    for (var m = 0; m <= 1440; m += 1) {
+      var h = hm(Math.min(m, 1439)), s = solDe(h); if (!s) continue;
+      var acima = s.elevacao > 0;
+      if (ant && !ant.acima && acima && !nascer) nascer = { hora: h, azimute: s.azimute };
+      if (ant && ant.acima && !acima) por = { hora: ant.hora, azimute: ant.azimute };
+      if (acima && (!mx || s.elevacao > mx.elevacao)) mx = { hora: h, elevacao: s.elevacao, azimute: s.azimute };
+      if (acima && (m % p === 0 || (ant && !ant.acima))) pts.push({ hora: h, min: m, elevacao: s.elevacao, azimute: s.azimute, direcao: s.direcao });
+      ant = { acima: acima, hora: h, azimute: s.azimute };
+    }
+    if (!mx) return { pontos: [], semSol: true };
+    return { nascer: nascer ? nascer.hora : null, por: por ? por.hora : null, azNascer: nascer ? nascer.azimute : null, azPor: por ? por.azimute : null,
+      horaMax: mx.hora, elevMax: mx.elevacao, azMax: mx.azimute, duracaoMin: nascer && por ? minutos(por.hora) - minutos(nascer.hora) : null, pontos: pts };
+  }
   function hojeISO(agora) { var d = agora || new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
   /* a data e a hora que valem para o sol: estação escolhida manda na data; "auto" = a data do estado ou hoje */
   function ambienteEfetivo(est, agora) {
@@ -412,7 +458,7 @@
   var BimCena = {
     VERSAO: VERSAO, TETO: TETO, TETO_JSON_KB: TETO_JSON_KB, ESTACOES: ESTACOES, RESOLUCOES: RESOLUCOES, NIVEIS: NIVEIS, EFEITOS_PADRAO: EFEITOS_PADRAO,
     padrao: padrao, normalizar: normalizar, tamanhoKB: tamanhoKB, cabe: cabe, copia: copia,
-    minutos: minutos, hm: hm, horaValida: horaValida, dataValida: dataValida, estacaoDaData: estacaoDaData, dataDaEstacao: dataDaEstacao, hojeISO: hojeISO, ambienteEfetivo: ambienteEfetivo,
+    minutos: minutos, hm: hm, horaValida: horaValida, dataValida: dataValida, estacaoDaData: estacaoDaData, dataDaEstacao: dataDaEstacao, hojeISO: hojeISO, marcosSolares: marcosSolares, trajetoriaSol: trajetoriaSol, ambienteEfetivo: ambienteEfetivo,
     corHex: corHex, hexCor: hexCor, paraLinear: paraLinear, normalizarMaterial: normalizarMaterial, idMaterialValido: idMaterialValido, CAMPOS_MAT: CAMPOS_MAT,
     normalizarCamera: normalizarCamera, cameraParaProjeto: cameraParaProjeto, cameraParaMotor: cameraParaMotor,
     definirPlantio: definirPlantio, removerPlantio: removerPlantio, definirInfra: definirInfra,

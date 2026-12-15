@@ -100,17 +100,23 @@
     opc = opc || {};
     var G = IG(), avisos = [];
     if (!resp || !resp.ok || !resp.pts || resp.pts.length < 3) return { ok: false, motivo: "O servidor não devolveu pontos de relevo." };
-    var fuso = resp.fuso, sul = !!resp.sul, e0, n0, impl = opc.implantacao;
+    var fuso = resp.fuso, sul = !!resp.sul, e0, n0, impl = opc.implantacao, rotG = 0, cotaBase = 0;
     if (impl && fin(+impl.lat) && fin(+impl.lon) && impl.lat !== null && impl.lat !== "" && impl.lon !== null && impl.lon !== "") {
       var u0 = G.utm(+impl.lat, +impl.lon, fuso); e0 = u0.e; n0 = u0.n;
       var cvg = anguloNorteUtm(+impl.lat, +impl.lon, fuso);
-      if (Math.abs((+impl.anguloNorte || 0) - cvg) > 0.1) avisos.push("A implantação da obra tem norte " + r2(+impl.anguloNorte || 0) + "°; a superfície segue a quadrícula UTM (a convergência aqui é " + r2(cvg) + "°). Confira o norte da implantação.");
+      /* NORTE DO PROJETO ≠ NORTE VERDADEIRO: o desenho fica com os eixos dele (paredes em x/z retos) e o RELEVO é que gira para cair no lugar.
+         A quadrícula UTM está a `cvg` do norte verdadeiro; a obra está a `anguloNorte`; o relevo gira (anguloNorte − cvg), mesma conta do IcarGeo.paraMotor. */
+      rotG = (((+impl.anguloNorte || 0) - cvg) * Math.PI) / 180;
+      if (impl.elevacao !== null && impl.elevacao !== "" && impl.elevacao != null && fin(+impl.elevacao)) cotaBase = +impl.elevacao;
       var dist = Math.sqrt(Math.pow((resp.origem.e - e0), 2) + Math.pow((resp.origem.n - n0), 2));
       if (dist > 20000) return { ok: false, motivo: "A área escolhida fica a " + Math.round(dist / 1000) + " km da origem da implantação desta obra: use uma obra nova para este terreno." };
     } else { e0 = resp.origem.e; n0 = resp.origem.n; }
-    var pontos = resp.pts.map(function (p) { return { x: r3(p[0] - e0), z: r3(-(p[1] - n0)), y: r2(p[2]) }; });
+    /* (leste, norte) da quadrícula → (x, z) do projeto: gira por rotG; a cota sai relativa à elevação da origem (0 do modelo = elevação da implantação) */
+    var cR = Math.cos(rotG), sR = Math.sin(rotG);
+    function gp(de, dn) { return { x: r3(de * cR - dn * sR), z: r3(-(de * sR + dn * cR)) }; }
+    var pontos = resp.pts.map(function (p) { var q = gp(p[0] - e0, p[1] - n0); return { x: q.x, z: q.z, y: r2(p[2] - cotaBase) }; });
     var brutos = pontos, corr = null, cursosUsados = 0, nConstr = 0;
-    function xz(q) { var u = G.utm(q.lat, q.lon, fuso); return { x: r3(u.e - e0), z: r3(-(u.n - n0)) }; }
+    function xz(q) { var u = G.utm(q.lat, q.lon, fuso); return gp(u.e - e0, u.n - n0); }
     /* CORREÇÃO DE VEGETAÇÃO (padrão: ligada). Sem máscara (servidor sem rede para a WorldCover) só valem as marcas e os cursos manuais — e o recado diz que a automática falhou */
     if (opc.corrigir !== false && RMT()) {
       var mt = resp.mata, flags = null, mk = opc.marcas || {}, cs = [];
@@ -130,14 +136,14 @@
       }
     }
     if (pontos.length > LIM.pontos) return { ok: false, motivo: "Pontos demais (" + pontos.length + ") para uma superfície (o limite é " + LIM.pontos + ")." };
-    var limite = (P || []).map(function (q) { var u = G.utm(q.lat, q.lon, fuso); return { x: r3(u.e - e0), z: r3(-(u.n - n0)) }; });
+    var limite = (P || []).map(xz);
     var ll = G.deUtm(e0, n0, fuso, sul);
     var geo = {
       fonteId: String(resp.fonteId || ""), fonte: String(resp.fonte || ""), resolucao_m: +resp.resolucao_m || 0, espacamento_m: +resp.espacamento_m || 0,
       espacamentoLeste_m: +resp.espacamentoLeste_m || 0, espacamentoNorte_m: +resp.espacamentoNorte_m || 0, passo: +resp.passo || 1, data: String(resp.data || ""),
       datum: String(resp.datum || ""), licenca: String(resp.licenca || ""), atribuicao: String(resp.atribuicao || ""), aviso: String(resp.aviso || AVISO_RELEVO),
       fuso: fuso, sul: sul, epsg: +resp.epsg || 0, sistema: String(resp.sistema || ""), e0: r3(e0), n0: r3(n0), lat0: Math.round(ll.lat * 1e8) / 1e8, lon0: Math.round(ll.lon * 1e8) / 1e8,
-      areaHa: +resp.areaHa || 0, nPontos: pontos.length
+      areaHa: +resp.areaHa || 0, nPontos: pontos.length, giroNorte: Math.round(rotG * 180 / Math.PI * 1e4) / 1e4, cotaBase: r2(cotaBase)
     };
     if (resp.naoComercial) { geo.naoComercial = true; geo.licencaUrl = String(resp.licencaUrl || ""); geo.avisoLicenca = String(resp.avisoLicenca || ""); }   // ⚠ FABDEM: CC BY-NC-SA — o memorial e as pranchas repetem a licença
     if (corr) {

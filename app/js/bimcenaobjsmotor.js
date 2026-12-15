@@ -311,6 +311,34 @@ export class ObjetosCena {
     return { min: bx.min.toArray(), max: bx.max.toArray() };
   }
 
+  /* ESTUDO SOLAR: o arco da trajetória do sol no dia (pontos = direções unitárias, já com o norte do projeto), centrado na obra.
+     Camada 1 (a mesma da caixa de seleção): aparece na tela e não entra no render nem no path tracing. null apaga. */
+  trajetoriaSol(pontos, centro, raio, atual) {
+    if (this._trajSol) { this.vivo.scene.remove(this._trajSol); this._trajSol.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); this._trajSol = null; }
+    if (!pontos || pontos.length < 2 || !this.vivo.scene) { this.vivo.mexeu(); return 0; }
+    const c = centro || [0, 0, 0], R = raio || 20, g = new THREE.Group(); g.name = 'estudo-solar';
+    const P = (d) => [c[0] + d[0] * R, c[1] + d[1] * R, c[2] + d[2] * R], arr = [], marc = [];
+    pontos.forEach((q) => arr.push(...P(q.direcao)));
+    const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arr), 3));
+    const ml = new THREE.LineBasicNodeMaterial({ color: 0xffb000 }); ml.fog = false; ml.depthTest = false;
+    const ln = new THREE.Line(gl, ml); ln.frustumCulled = false; ln.renderOrder = 999; g.add(ln);
+    /* raios de cada hora cheia até o centro da obra + o raio do instante atual (mais forte) */
+    pontos.forEach((q) => { if (q.min % 60 === 0) marc.push(...c, ...P(q.direcao)); });
+    if (marc.length) {
+      const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.BufferAttribute(new Float32Array(marc), 3));
+      const mm = new THREE.LineBasicNodeMaterial({ color: 0xffd27a, transparent: true, opacity: 0.35 }); mm.fog = false;
+      const lm = new THREE.LineSegments(gm, mm); lm.frustumCulled = false; g.add(lm);
+    }
+    if (atual) {
+      const ga = new THREE.BufferGeometry(); ga.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...c, ...P(atual)]), 3));
+      const ma = new THREE.LineBasicNodeMaterial({ color: 0xff5a00 }); ma.fog = false; ma.depthTest = false;
+      const la = new THREE.Line(ga, ma); la.frustumCulled = false; la.renderOrder = 1000; g.add(la);
+    }
+    g.traverse((o) => { o.userData.entorno = true; o.userData.selecao = true; o.layers.set(1); });
+    this.vivo.scene.add(g); this._trajSol = g; this.vivo.mexeu();
+    return pontos.length;
+  }
+
   info() {
     const l = { total: 0, acesas: 0, noTempoReal: 0, noAtlas: false, luzReal: !!this.luzTempoReal, nota: 'a luz de objeto acende só no tempo real (limite de 12 luzes) e só com luzesReais(true), que recompila a cena (minutos em cena pesada); não entra no atlas nem nos comandos do projeto' };
     this.itens.forEach((it) => { l.total += it.luzDados ? it.luzDados.length : it.luzes.length; it.luzes.forEach((q) => { if (q.userData.ligada) l.acesas++; if (q.visible) l.noTempoReal++; }); });

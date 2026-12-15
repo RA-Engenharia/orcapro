@@ -75969,17 +75969,20 @@ function paraSuperficie(resp, P, opc) {
 opc = opc || {};
 var G = IG(), avisos = [];
 if (!resp || !resp.ok || !resp.pts || resp.pts.length < 3) return { ok: false, motivo: "O servidor não devolveu pontos de relevo." };
-var fuso = resp.fuso, sul = !!resp.sul, e0, n0, impl = opc.implantacao;
+var fuso = resp.fuso, sul = !!resp.sul, e0, n0, impl = opc.implantacao, rotG = 0, cotaBase = 0;
 if (impl && fin(+impl.lat) && fin(+impl.lon) && impl.lat !== null && impl.lat !== "" && impl.lon !== null && impl.lon !== "") {
 var u0 = G.utm(+impl.lat, +impl.lon, fuso); e0 = u0.e; n0 = u0.n;
 var cvg = anguloNorteUtm(+impl.lat, +impl.lon, fuso);
-if (Math.abs((+impl.anguloNorte || 0) - cvg) > 0.1) avisos.push("A implantação da obra tem norte " + r2(+impl.anguloNorte || 0) + "°; a superfície segue a quadrícula UTM (a convergência aqui é " + r2(cvg) + "°). Confira o norte da implantação.");
+rotG = (((+impl.anguloNorte || 0) - cvg) * Math.PI) / 180;
+if (impl.elevacao !== null && impl.elevacao !== "" && impl.elevacao != null && fin(+impl.elevacao)) cotaBase = +impl.elevacao;
 var dist = Math.sqrt(Math.pow((resp.origem.e - e0), 2) + Math.pow((resp.origem.n - n0), 2));
 if (dist > 20000) return { ok: false, motivo: "A área escolhida fica a " + Math.round(dist / 1000) + " km da origem da implantação desta obra: use uma obra nova para este terreno." };
 } else { e0 = resp.origem.e; n0 = resp.origem.n; }
-var pontos = resp.pts.map(function (p) { return { x: r3(p[0] - e0), z: r3(-(p[1] - n0)), y: r2(p[2]) }; });
+var cR = Math.cos(rotG), sR = Math.sin(rotG);
+function gp(de, dn) { return { x: r3(de * cR - dn * sR), z: r3(-(de * sR + dn * cR)) }; }
+var pontos = resp.pts.map(function (p) { var q = gp(p[0] - e0, p[1] - n0); return { x: q.x, z: q.z, y: r2(p[2] - cotaBase) }; });
 var brutos = pontos, corr = null, cursosUsados = 0, nConstr = 0;
-function xz(q) { var u = G.utm(q.lat, q.lon, fuso); return { x: r3(u.e - e0), z: r3(-(u.n - n0)) }; }
+function xz(q) { var u = G.utm(q.lat, q.lon, fuso); return gp(u.e - e0, u.n - n0); }
 if (opc.corrigir !== false && RMT()) {
 var mt = resp.mata, flags = null, mk = opc.marcas || {}, cs = [];
 if (mt && mt.ok && mt.flags && mt.flags.length === pontos.length) {
@@ -75997,14 +76000,14 @@ pontos = corr.pontos; cursosUsados = corr.stats.nCursos; corr.stats.avisos.forEa
 }
 }
 if (pontos.length > LIM.pontos) return { ok: false, motivo: "Pontos demais (" + pontos.length + ") para uma superfície (o limite é " + LIM.pontos + ")." };
-var limite = (P || []).map(function (q) { var u = G.utm(q.lat, q.lon, fuso); return { x: r3(u.e - e0), z: r3(-(u.n - n0)) }; });
+var limite = (P || []).map(xz);
 var ll = G.deUtm(e0, n0, fuso, sul);
 var geo = {
 fonteId: String(resp.fonteId || ""), fonte: String(resp.fonte || ""), resolucao_m: +resp.resolucao_m || 0, espacamento_m: +resp.espacamento_m || 0,
 espacamentoLeste_m: +resp.espacamentoLeste_m || 0, espacamentoNorte_m: +resp.espacamentoNorte_m || 0, passo: +resp.passo || 1, data: String(resp.data || ""),
 datum: String(resp.datum || ""), licenca: String(resp.licenca || ""), atribuicao: String(resp.atribuicao || ""), aviso: String(resp.aviso || AVISO_RELEVO),
 fuso: fuso, sul: sul, epsg: +resp.epsg || 0, sistema: String(resp.sistema || ""), e0: r3(e0), n0: r3(n0), lat0: Math.round(ll.lat * 1e8) / 1e8, lon0: Math.round(ll.lon * 1e8) / 1e8,
-areaHa: +resp.areaHa || 0, nPontos: pontos.length
+areaHa: +resp.areaHa || 0, nPontos: pontos.length, giroNorte: Math.round(rotG * 180 / Math.PI * 1e4) / 1e4, cotaBase: r2(cotaBase)
 };
 if (resp.naoComercial) { geo.naoComercial = true; geo.licencaUrl = String(resp.licencaUrl || ""); geo.avisoLicenca = String(resp.avisoLicenca || ""); }
 if (corr) {
@@ -288239,6 +288242,43 @@ if (k <= 922) return "inverno";
 return "primavera";
 }
 function dataDaEstacao(est, anoRef) { var e = ESTACOES[est]; return e ? (anoRef || new Date().getFullYear()) + "-" + e.mmdd : ""; }
+var MEEUS_C = [[485, 324.96, 1934.136], [203, 337.23, 32964.467], [199, 342.08, 20.186], [182, 27.85, 445267.112], [156, 73.14, 45036.886], [136, 171.52, 22518.443],
+[77, 222.54, 65928.934], [74, 296.72, 3034.906], [70, 243.58, 9037.513], [58, 119.81, 33718.147], [52, 297.17, 150.678], [50, 21.02, 2281.226],
+[45, 247.54, 29929.562], [44, 325.15, 31555.956], [29, 60.93, 4443.417], [18, 155.12, 67555.328], [17, 288.79, 4562.452], [16, 198.04, 62894.029],
+[14, 199.76, 31436.921], [12, 95.39, 14577.848], [12, 287.11, 31931.756], [12, 320.81, 34777.259], [9, 227.73, 1222.114], [8, 15.45, 16859.074]];
+var MEEUS_M = { mar: [2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057], jun: [2451716.56767, 365241.62603, 0.00325, 0.00888, -0.00030],
+set: [2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078], dez: [2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032] };
+function instanteMarco(ano, k) {
+var c = MEEUS_M[k], Y = (ano - 2000) / 1000, jde0 = c[0] + c[1] * Y + c[2] * Y * Y + c[3] * Y * Y * Y + c[4] * Y * Y * Y * Y;
+var T = (jde0 - 2451545.0) / 36525, R = Math.PI / 180, W = (35999.373 * T - 2.47) * R, dl = 1 + 0.0334 * Math.cos(W) + 0.0007 * Math.cos(2 * W), S = 0;
+MEEUS_C.forEach(function (t) { S += t[0] * Math.cos((t[1] + t[2] * T) * R); });
+var jde = jde0 + 0.00001 * S / dl;
+return Math.round((jde - 2440587.5) * 86400000 - 69000);
+}
+function marcosSolares(ano, fuso) {
+var fz = num(fuso, -3), a = Math.round(num(ano, new Date().getFullYear()));
+var L = [["equinocioMar", "Equinócio de março (outono)", "mar"], ["solsticioJun", "Solstício de junho (inverno)", "jun"], ["equinocioSet", "Equinócio de setembro (primavera)", "set"], ["solsticioDez", "Solstício de dezembro (verão)", "dez"]];
+return L.map(function (q) {
+var ms = instanteMarco(a, q[2]), d = new Date(ms + fz * 3600000);
+var iso = d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2);
+return { id: q[0], nome: q[1], data: iso, hora: hm(d.getUTCHours() * 60 + d.getUTCMinutes()), ms: ms };
+});
+}
+function trajetoriaSol(solDe, passoMin) {
+var p = Math.max(1, Math.round(num(passoMin, 10))), pts = [], ant = null, nascer = null, por = null, mx = null;
+for (var m = 0; m <= 1440; m += 1) {
+var h = hm(Math.min(m, 1439)), s = solDe(h); if (!s) continue;
+var acima = s.elevacao > 0;
+if (ant && !ant.acima && acima && !nascer) nascer = { hora: h, azimute: s.azimute };
+if (ant && ant.acima && !acima) por = { hora: ant.hora, azimute: ant.azimute };
+if (acima && (!mx || s.elevacao > mx.elevacao)) mx = { hora: h, elevacao: s.elevacao, azimute: s.azimute };
+if (acima && (m % p === 0 || (ant && !ant.acima))) pts.push({ hora: h, min: m, elevacao: s.elevacao, azimute: s.azimute, direcao: s.direcao });
+ant = { acima: acima, hora: h, azimute: s.azimute };
+}
+if (!mx) return { pontos: [], semSol: true };
+return { nascer: nascer ? nascer.hora : null, por: por ? por.hora : null, azNascer: nascer ? nascer.azimute : null, azPor: por ? por.azimute : null,
+horaMax: mx.hora, elevMax: mx.elevacao, azMax: mx.azimute, duracaoMin: nascer && por ? minutos(por.hora) - minutos(nascer.hora) : null, pontos: pts };
+}
 function hojeISO(agora) { var d = agora || new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
 function ambienteEfetivo(est, agora) {
 var a = (est && est.ambiente) || {}, ano = (agora || new Date()).getFullYear();
@@ -288539,7 +288579,7 @@ return "orcapro-cena-" + s + "-" + d.getFullYear() + p(d.getMonth() + 1) + p(d.g
 var BimCena = {
 VERSAO: VERSAO, TETO: TETO, TETO_JSON_KB: TETO_JSON_KB, ESTACOES: ESTACOES, RESOLUCOES: RESOLUCOES, NIVEIS: NIVEIS, EFEITOS_PADRAO: EFEITOS_PADRAO,
 padrao: padrao, normalizar: normalizar, tamanhoKB: tamanhoKB, cabe: cabe, copia: copia,
-minutos: minutos, hm: hm, horaValida: horaValida, dataValida: dataValida, estacaoDaData: estacaoDaData, dataDaEstacao: dataDaEstacao, hojeISO: hojeISO, ambienteEfetivo: ambienteEfetivo,
+minutos: minutos, hm: hm, horaValida: horaValida, dataValida: dataValida, estacaoDaData: estacaoDaData, dataDaEstacao: dataDaEstacao, hojeISO: hojeISO, marcosSolares: marcosSolares, trajetoriaSol: trajetoriaSol, ambienteEfetivo: ambienteEfetivo,
 corHex: corHex, hexCor: hexCor, paraLinear: paraLinear, normalizarMaterial: normalizarMaterial, idMaterialValido: idMaterialValido, CAMPOS_MAT: CAMPOS_MAT,
 normalizarCamera: normalizarCamera, cameraParaProjeto: cameraParaProjeto, cameraParaMotor: cameraParaMotor,
 definirPlantio: definirPlantio, removerPlantio: removerPlantio, definirInfra: definirInfra,
@@ -288747,7 +288787,7 @@ var s = S, C = CE(), Vv = V(), a = s.estado.ambiente, ef = C.ambienteEfetivo(s.e
 Vv.sobreAmb = { data: ef.data, nuvens: ef.nuvens, ceu: a.ceu };
 s.vivo.definirComp(a.exposicao || 0);
 clearTimeout(s.tAmb);
-s.tAmb = setTimeout(function () { if (S) Vv.hora(a.hora || horaPadrao()); }, imediato ? 0 : 220);
+s.tAmb = setTimeout(function () { if (S) { Vv.hora(a.hora || horaPadrao()); desenharTrajSol(); } }, imediato ? 0 : 220);
 },
 mudar: function (novo, chave, partes) {
 var s = S; if (!s) return;
@@ -288855,7 +288895,7 @@ this._pintarBarra();
 },
 fechar: function () {
 var s = S; if (!s) return;
-try { clearInterval(s.timer); clearTimeout(s.tSalvar); clearTimeout(s.tAmb); } catch (e) {}
+try { clearInterval(s.timer); clearTimeout(s.tSalvar); clearTimeout(s.tAmb); clearInterval(s.animSol); s.animSol = null; } catch (e) {}
 try { this._gravarAoSair(); } catch (e2) {}
 this._desligarEventos();
 if (s.comp) this._sairComparar();
@@ -289027,6 +289067,56 @@ for (var m = 14 * 60; m <= 23 * 60; m += 5) { var h = CE().hm(m), so = R.sol({ l
 } catch (e) {}
 return alvo > 0 ? "17:45" : "20:30";
 }
+function solDoDia(data) {
+var b = BR(), R = global.RenderMat, L = b.local(), fz = b.fuso(L);
+return { L: L, fz: fz, f: function (h) { return R.sol({ lat: L.lat, lon: L.lon, data: data, hora: h, fuso: fz, norte: L.norte }); } };
+}
+function estudoSolarHtml(ef) {
+var C = CE(), h = "<h4>Estudo solar</h4>";
+try {
+var sd = solDoDia(ef.data), mk = C.marcosSolares(+String(ef.data).slice(0, 4), sd.fz), t = C.trajetoriaSol(sd.f, 10);
+h += '<div class="cn-chips">' + mk.map(function (m) { return '<button type="button" class="cn-btn' + (m.data === ef.data ? " on" : "") + '" data-cn-marco="' + m.data + '" title="' + esc(m.nome + " — " + m.data.split("-").reverse().join("/") + " às " + m.hora) + '">' + esc(m.nome.replace(/ de (março|junho|setembro|dezembro)/, "").replace("Solstício", "Solst.").replace("Equinócio", "Equin.")) + "</button>"; }).join("") + "</div>";
+h += '<label class="cn-lin"><input type="checkbox" data-cn="trajsol"' + (S.trajSol ? " checked" : "") + '> Mostrar a trajetória do sol no 3D</label>';
+h += '<div class="cn-chips"><button type="button" class="cn-btn" data-cn="animsol">' + (S.animSol ? "Parar" : "Animar o dia") + "</button></div>";
+var g = function (v) { return v == null ? "—" : fmt(v, 0) + "°"; };
+h += '<div class="cn-nota" data-cn="quadrosol">' + (sd.L.presumido ? "<b>Local presumido (Brasília)</b>: marque o endereço em Terreno › Norte e local. " : "") +
+(t.semSol ? "Sem sol acima do horizonte nesta data." : "Nascer " + (t.nascer || "—") + " (azimute " + g(t.azNascer) + ") · pôr " + (t.por || "—") + " (" + g(t.azPor) + ") · " + (t.duracaoMin == null ? "sol o dia todo" : fmt(t.duracaoMin / 60, 1) + " h de sol") + "<br>Mais alto às " + t.horaMax + ": " + fmt(t.elevMax, 1) + "° de altura, azimute " + g(t.azMax) + " (0° = norte verdadeiro)") +
+"<br>Norte do projeto girado " + fmt(sd.L.norte, 2) + "° do norte verdadeiro.</div>";
+} catch (e) { h += '<div class="cn-nota">Estudo solar indisponível: ' + esc(String(e && e.message || e)) + "</div>"; }
+return h;
+}
+function desenharTrajSol() {
+var s = S; if (!s || !s.vivo || !s.vivo.objetos || !s.vivo.objetos.trajetoriaSol) return;
+if (!s.trajSol) { s.vivo.objetos.trajetoriaSol(null); return; }
+try {
+var C = CE(), ef = C.ambienteEfetivo(s.estado), sd = solDoDia(ef.data), t = C.trajetoriaSol(sd.f, 10);
+var bx = s.vivo.caixaCasa || s.vivo.caixa, c = [0, 0, 0], r = 20;
+if (bx && !bx.isEmpty()) { c = [(bx.min.x + bx.max.x) / 2, bx.min.y, (bx.min.z + bx.max.z) / 2]; r = Math.max(8, 0.9 * Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z)); }
+var ag = sd.f(s.estado.ambiente.hora || horaPadrao());
+s.vivo.objetos.trajetoriaSol(t.pontos, c, r, ag && ag.elevacao > 0 ? ag.direcao : null);
+} catch (e) { try { console.warn("estudo solar:", e); } catch (x) {} }
+}
+function ligarEstudoSolar(el, self) {
+var C = CE();
+[].forEach.call(el.querySelectorAll("[data-cn-marco]"), function (b) {
+b.onclick = function () { self.mudar(C.definirAmbiente(S.estado, { data: b.getAttribute("data-cn-marco"), estacao: "auto" }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
+});
+var cb = el.querySelector('[data-cn="trajsol"]'); if (cb) cb.onchange = function () { S.trajSol = cb.checked; desenharTrajSol(); };
+var an = el.querySelector('[data-cn="animsol"]');
+if (an) an.onclick = function () {
+if (S.animSol) { clearInterval(S.animSol); S.animSol = null; self._pintarAba(); return; }
+var ef = C.ambienteEfetivo(S.estado), t = C.trajetoriaSol(solDoDia(ef.data).f, 10); if (t.semSol || t.nascer == null || t.por == null) return;
+var sess = S;
+var m = C.minutos(t.nascer), fim = C.minutos(t.por);
+S.animSol = setInterval(function () {
+if (S !== sess || m > fim) { clearInterval(sess.animSol); sess.animSol = null; if (S === sess) self._pintarAba(); return; }
+self.mudar(C.definirAmbiente(S.estado, { hora: C.hm(m) }, { normalizarObjeto: OB() && OB().normalizar }), "amb:hora", ["ambiente"]);
+var sl = el.querySelector('[data-cn-r="hora"]'), sp = el.querySelector('[data-cn-v="hora"]'); if (sl) sl.value = m; if (sp) sp.textContent = C.hm(m);
+m += 10;
+}, 400);
+self._pintarAba();
+};
+}
 Cena._aba_ambiente = function (el) {
 var s = S, self = this, C = CE(), a = s.estado.ambiente, ef = C.ambienteEfetivo(s.estado);
 var min = C.minutos(a.hora || horaPadrao());
@@ -289037,6 +289127,7 @@ slider("Hora", "hora", 0, 1435, 5, min, function (x) { return C.hm(x); }) +
 '<div class="cn-chips">' + ["auto", "verao", "outono", "inverno", "primavera"].map(function (k) { return '<button type="button" class="cn-btn' + (a.estacao === k ? " on" : "") + '" data-cn-est="' + k + '">' + (k === "auto" ? "Pela data" : C.ESTACOES[k].nome) + "</button>"; }).join("") + "</div>" +
 '<div class="cn-lin"><label for="cn-data">Data</label><input type="date" id="cn-data" data-cn="data" value="' + esc(ef.data) + '"><span class="cn-nota" style="margin:0">' + esc(C.ESTACOES[ef.estacao] ? C.ESTACOES[ef.estacao].nome : "") + "</span></div>" +
 '<div class="cn-nota">A data e a hora mudam a altura do sol (e a luz que entra) para o local do projeto.</div>' +
+estudoSolarHtml(ef) +
 "<h4>Céu</h4>" +
 slider("Nuvens", "nuvens", 0, 100, 1, Math.round(a.nuvens * 100), function (x) { return x + "%"; }) +
 '<div class="cn-lin"><label for="cn-ceu">Céu</label><select id="cn-ceu" data-cn="ceu" style="flex:1"><option value="auto">Automático (foto de céu real)</option><option value="calculado">Calculado</option></select></div>' +
@@ -289057,6 +289148,7 @@ self.mudar(C.definirAmbiente(S.estado, { hora: h }, { normalizarObjeto: OB() && 
 [].forEach.call(el.querySelectorAll("[data-cn-est]"), function (b) {
 b.onclick = function () { var k = b.getAttribute("data-cn-est"); self.mudar(C.definirAmbiente(S.estado, k === "auto" ? { estacao: "auto", data: "" } : { estacao: k }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
 });
+ligarEstudoSolar(el, self);
 el.querySelector('[data-cn="data"]').onchange = function () { var d = this.value; self.mudar(C.definirAmbiente(S.estado, { data: d, estacao: "auto" }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
 var sc = el.querySelector('[data-cn="ceu"]');
 import(url("bimceuhdri.js")).then(function (H) { return H.manifesto(); }).then(function (m) {

@@ -237,7 +237,7 @@
       Vv.sobreAmb = { data: ef.data, nuvens: ef.nuvens, ceu: a.ceu };
       s.vivo.definirComp(a.exposicao || 0);
       clearTimeout(s.tAmb);
-      s.tAmb = setTimeout(function () { if (S) Vv.hora(a.hora || horaPadrao()); }, imediato ? 0 : 220);
+      s.tAmb = setTimeout(function () { if (S) { Vv.hora(a.hora || horaPadrao()); desenharTrajSol(); } }, imediato ? 0 : 220);
     },
 
     /* ------------------------------------------------------------ mudar o estado (tudo passa por aqui) */
@@ -362,7 +362,7 @@
     /* ------------------------------------------------------------ fechar */
     fechar: function () {
       var s = S; if (!s) return;
-      try { clearInterval(s.timer); clearTimeout(s.tSalvar); clearTimeout(s.tAmb); } catch (e) {}
+      try { clearInterval(s.timer); clearTimeout(s.tSalvar); clearTimeout(s.tAmb); clearInterval(s.animSol); s.animSol = null; } catch (e) {}
       try { this._gravarAoSair(); } catch (e2) {}
       this._desligarEventos();
       if (s.comp) this._sairComparar();
@@ -547,6 +547,57 @@
     } catch (e) {}
     return alvo > 0 ? "17:45" : "20:30";
   }
+  /* ----- Estudo solar (insolação): solstícios/equinócios exatos, o quadro do dia, o arco no 3D e o dia animado */
+  function solDoDia(data) {
+    var b = BR(), R = global.RenderMat, L = b.local(), fz = b.fuso(L);
+    return { L: L, fz: fz, f: function (h) { return R.sol({ lat: L.lat, lon: L.lon, data: data, hora: h, fuso: fz, norte: L.norte }); } };
+  }
+  function estudoSolarHtml(ef) {
+    var C = CE(), h = "<h4>Estudo solar</h4>";
+    try {
+      var sd = solDoDia(ef.data), mk = C.marcosSolares(+String(ef.data).slice(0, 4), sd.fz), t = C.trajetoriaSol(sd.f, 10);
+      h += '<div class="cn-chips">' + mk.map(function (m) { return '<button type="button" class="cn-btn' + (m.data === ef.data ? " on" : "") + '" data-cn-marco="' + m.data + '" title="' + esc(m.nome + " — " + m.data.split("-").reverse().join("/") + " às " + m.hora) + '">' + esc(m.nome.replace(/ de (março|junho|setembro|dezembro)/, "").replace("Solstício", "Solst.").replace("Equinócio", "Equin.")) + "</button>"; }).join("") + "</div>";
+      h += '<label class="cn-lin"><input type="checkbox" data-cn="trajsol"' + (S.trajSol ? " checked" : "") + '> Mostrar a trajetória do sol no 3D</label>';
+      h += '<div class="cn-chips"><button type="button" class="cn-btn" data-cn="animsol">' + (S.animSol ? "Parar" : "Animar o dia") + "</button></div>";
+      var g = function (v) { return v == null ? "—" : fmt(v, 0) + "°"; };
+      h += '<div class="cn-nota" data-cn="quadrosol">' + (sd.L.presumido ? "<b>Local presumido (Brasília)</b>: marque o endereço em Terreno › Norte e local. " : "") +
+        (t.semSol ? "Sem sol acima do horizonte nesta data." : "Nascer " + (t.nascer || "—") + " (azimute " + g(t.azNascer) + ") · pôr " + (t.por || "—") + " (" + g(t.azPor) + ") · " + (t.duracaoMin == null ? "sol o dia todo" : fmt(t.duracaoMin / 60, 1) + " h de sol") + "<br>Mais alto às " + t.horaMax + ": " + fmt(t.elevMax, 1) + "° de altura, azimute " + g(t.azMax) + " (0° = norte verdadeiro)") +
+        "<br>Norte do projeto girado " + fmt(sd.L.norte, 2) + "° do norte verdadeiro.</div>";
+    } catch (e) { h += '<div class="cn-nota">Estudo solar indisponível: ' + esc(String(e && e.message || e)) + "</div>"; }
+    return h;
+  }
+  function desenharTrajSol() {
+    var s = S; if (!s || !s.vivo || !s.vivo.objetos || !s.vivo.objetos.trajetoriaSol) return;
+    if (!s.trajSol) { s.vivo.objetos.trajetoriaSol(null); return; }
+    try {
+      var C = CE(), ef = C.ambienteEfetivo(s.estado), sd = solDoDia(ef.data), t = C.trajetoriaSol(sd.f, 10);
+      var bx = s.vivo.caixaCasa || s.vivo.caixa, c = [0, 0, 0], r = 20;
+      if (bx && !bx.isEmpty()) { c = [(bx.min.x + bx.max.x) / 2, bx.min.y, (bx.min.z + bx.max.z) / 2]; r = Math.max(8, 0.9 * Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z)); }
+      var ag = sd.f(s.estado.ambiente.hora || horaPadrao());
+      s.vivo.objetos.trajetoriaSol(t.pontos, c, r, ag && ag.elevacao > 0 ? ag.direcao : null);
+    } catch (e) { try { console.warn("estudo solar:", e); } catch (x) {} }
+  }
+  function ligarEstudoSolar(el, self) {
+    var C = CE();
+    [].forEach.call(el.querySelectorAll("[data-cn-marco]"), function (b) {
+      b.onclick = function () { self.mudar(C.definirAmbiente(S.estado, { data: b.getAttribute("data-cn-marco"), estacao: "auto" }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
+    });
+    var cb = el.querySelector('[data-cn="trajsol"]'); if (cb) cb.onchange = function () { S.trajSol = cb.checked; desenharTrajSol(); };
+    var an = el.querySelector('[data-cn="animsol"]');
+    if (an) an.onclick = function () {
+      if (S.animSol) { clearInterval(S.animSol); S.animSol = null; self._pintarAba(); return; }
+      var ef = C.ambienteEfetivo(S.estado), t = C.trajetoriaSol(solDoDia(ef.data).f, 10); if (t.semSol || t.nascer == null || t.por == null) return;
+      var sess = S;
+      var m = C.minutos(t.nascer), fim = C.minutos(t.por);
+      S.animSol = setInterval(function () {
+        if (S !== sess || m > fim) { clearInterval(sess.animSol); sess.animSol = null; if (S === sess) self._pintarAba(); return; }
+        self.mudar(C.definirAmbiente(S.estado, { hora: C.hm(m) }, { normalizarObjeto: OB() && OB().normalizar }), "amb:hora", ["ambiente"]);
+        var sl = el.querySelector('[data-cn-r="hora"]'), sp = el.querySelector('[data-cn-v="hora"]'); if (sl) sl.value = m; if (sp) sp.textContent = C.hm(m);
+        m += 10;
+      }, 400);
+      self._pintarAba();
+    };
+  }
   Cena._aba_ambiente = function (el) {
     var s = S, self = this, C = CE(), a = s.estado.ambiente, ef = C.ambienteEfetivo(s.estado);
     var min = C.minutos(a.hora || horaPadrao());
@@ -557,6 +608,7 @@
       '<div class="cn-chips">' + ["auto", "verao", "outono", "inverno", "primavera"].map(function (k) { return '<button type="button" class="cn-btn' + (a.estacao === k ? " on" : "") + '" data-cn-est="' + k + '">' + (k === "auto" ? "Pela data" : C.ESTACOES[k].nome) + "</button>"; }).join("") + "</div>" +
       '<div class="cn-lin"><label for="cn-data">Data</label><input type="date" id="cn-data" data-cn="data" value="' + esc(ef.data) + '"><span class="cn-nota" style="margin:0">' + esc(C.ESTACOES[ef.estacao] ? C.ESTACOES[ef.estacao].nome : "") + "</span></div>" +
       '<div class="cn-nota">A data e a hora mudam a altura do sol (e a luz que entra) para o local do projeto.</div>' +
+      estudoSolarHtml(ef) +
       "<h4>Céu</h4>" +
       slider("Nuvens", "nuvens", 0, 100, 1, Math.round(a.nuvens * 100), function (x) { return x + "%"; }) +
       '<div class="cn-lin"><label for="cn-ceu">Céu</label><select id="cn-ceu" data-cn="ceu" style="flex:1"><option value="auto">Automático (foto de céu real)</option><option value="calculado">Calculado</option></select></div>' +
@@ -577,6 +629,7 @@
     [].forEach.call(el.querySelectorAll("[data-cn-est]"), function (b) {
       b.onclick = function () { var k = b.getAttribute("data-cn-est"); self.mudar(C.definirAmbiente(S.estado, k === "auto" ? { estacao: "auto", data: "" } : { estacao: k }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
     });
+    ligarEstudoSolar(el, self);
     el.querySelector('[data-cn="data"]').onchange = function () { var d = this.value; self.mudar(C.definirAmbiente(S.estado, { data: d, estacao: "auto" }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
     var sc = el.querySelector('[data-cn="ceu"]');
     import(url("bimceuhdri.js")).then(function (H) { return H.manifesto(); }).then(function (m) {
