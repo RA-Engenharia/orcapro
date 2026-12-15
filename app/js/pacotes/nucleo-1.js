@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.542",
+versao: "1.2.543",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -76024,14 +76024,14 @@ aux.push(auxIdx[cod]);
 }
 return auxIdx[cod];
 }
-function visita(lstIns, mult, trilha, origem) {
+function visita(lstIns, mult, trilha, origem, fontePai) {
 (lstIns || []).forEach(function (x) {
 if (!x) return;
 var isComp = (x.composicao === true) || String(x.tipo || "").toUpperCase() === "COMPOSICAO";
 if (!isComp) return;
 var cod = s(x.codigo);
 if (!cod || trilha[cod]) return;
-var a = auxEntra(cod, x.descricao, x.unidade, x.fonte);
+var a = auxEntra(cod, x.descricao, x.unidade, s(x.fonte) || s(fontePai));
 var cuX = (x.cu != null) ? nm(x.cu) : nm(x.custoUnitario);
 if (a.cuUsado === null && cuX > 0) a.cuUsado = cuX;
 var coef = (x.coef != null) ? x.coef : nm(x.coeficiente);
@@ -76039,7 +76039,7 @@ a.quantidade += mult * coef;
 a.usadoEm[origem] = true;
 if (a.reg) {
 trilha[cod] = true;
-visita(a.reg.insumos, mult * coef, trilha, origem);
+visita(a.reg.insumos, mult * coef, trilha, origem, a.reg._fonte);
 delete trilha[cod];
 }
 });

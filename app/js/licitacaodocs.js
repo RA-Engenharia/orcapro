@@ -1451,14 +1451,18 @@
       }
       return auxIdx[cod];
     }
-    function visita(lstIns, mult, trilha, origem) {
+    /* `fontePai` (15/12/2026, Viçosa/CE e Tauá/CE): a auxiliar de DENTRO da auxiliar vem do analítico sem fonte na linha. Sem fonte, só código
+       de 5-6 dígitos ia à SINAPI, e as parcelas do custo horário de equipamento (7058-7061 CAMINHÃO BASCULANTE - DEPRECIAÇÃO/JUROS/
+       MANUTENÇÃO/MATERIAIS, 5631 ESCAVADEIRA - MANUTENÇÃO...), que têm 4 dígitos, saíam "Sem detalhamento" embora o analítico tivesse cada
+       uma. Quem cita a auxiliar é a composição da base: a fonte dela é a fonte da linha. Na 1ª camada (itens da planilha) nada é herdado. */
+    function visita(lstIns, mult, trilha, origem, fontePai) {
       (lstIns || []).forEach(function (x) {
         if (!x) return;
         var isComp = (x.composicao === true) || String(x.tipo || "").toUpperCase() === "COMPOSICAO";
         if (!isComp) return;
         var cod = s(x.codigo);
         if (!cod || trilha[cod]) return;
-        var a = auxEntra(cod, x.descricao, x.unidade, x.fonte);
+        var a = auxEntra(cod, x.descricao, x.unidade, s(x.fonte) || s(fontePai));
         var cuX = (x.cu != null) ? nm(x.cu) : nm(x.custoUnitario);
         if (a.cuUsado === null && cuX > 0) a.cuUsado = cuX;
         var coef = (x.coef != null) ? x.coef : nm(x.coeficiente);
@@ -1466,7 +1470,7 @@
         a.usadoEm[origem] = true;
         if (a.reg) {
           trilha[cod] = true;
-          visita(a.reg.insumos, mult * coef, trilha, origem);
+          visita(a.reg.insumos, mult * coef, trilha, origem, a.reg._fonte);
           delete trilha[cod];
         }
       });
