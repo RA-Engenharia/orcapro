@@ -1879,6 +1879,26 @@
       return true;
     },
 
+    /* ===== SETOP-MG = SICOR-MG (2024+): analítico por região, mês e regime (js/analiticobases.js) =====
+     * O pedido (mês e regime) vem da base exigida pelo edital; a região, de: escolha do usuário na base instalada > município da obra
+     * (lista que o próprio arquivo traz) > preço dos itens do orçamento. Região em dúvida NÃO abre: a mensagem diz o que faltou.
+     * A região achada fica guardada por orçamento (o contexto do módulo é um só; outro orçamento refaz a escolha). */
+    _setopRegiaoPorOrc: null,
+    _setopPedido: function (orc) {
+      if (typeof AnaliticoBases === "undefined" || !AnaliticoBases.pedidoSetop) return null;
+      var exig = null;
+      try { exig = ((typeof Licitacao !== "undefined" && orc) ? (Licitacao.basesExigidas(orc) || []) : []).filter(function (x) { return x && String(x.catId || x.fonte).toUpperCase() === "SETOP"; })[0] || null; } catch (eX) { exig = null; }
+      return AnaliticoBases.pedidoSetop(exig, AnaliticoBases.baseInstalada("SETOP"), orc);
+    },
+    _setopPreparar: function (orc) {
+      var self = this, ped = this._setopPedido(orc);
+      if (!ped) return Promise.resolve(null);
+      this._setopRegiaoPorOrc = this._setopRegiaoPorOrc || {};
+      var chave = String((orc && orc.id) || "") + "|" + ped.comp + "|" + ped.desonerado;
+      if (!ped.regiao && this._setopRegiaoPorOrc[chave]) ped.regiao = this._setopRegiaoPorOrc[chave];
+      return AnaliticoBases.resolverSetop(ped).then(function (r) { self._setopRegiaoPorOrc[chave] = r.regiao; return r; });
+    },
+
     /* ===== COLUNAS MO/MAT/EQ PELO ANALÍTICO DA BASE (js/colunas.js, passo 3) =====
      * O contexto que a planilha, o relatório e o laudo entregam ao
      * Colunas.categorias: a composição de cada item sai do MESMO resolvedor do
@@ -13012,9 +13032,14 @@
           };
           if (!estaduais.length) { seguirBase(); return; }
           setTimeout(seguirBase, self._licTempoBaseMs || 20000);   /* relógio ANTES: erro na carga não deixa o pacote em "Montando…" */
-          var pediu = false;
-          try { pediu = self._anaBasesGarantir(estaduais, esperarCarregando); } catch (eGar) { seguirBase(); return; }
-          if (!pediu) esperarCarregando();
+          var garantirEst = function () {
+            var pediu = false;
+            try { pediu = self._anaBasesGarantir(estaduais, esperarCarregando); } catch (eGar) { seguirBase(); return; }
+            if (!pediu) esperarCarregando();
+          };
+          /* SETOP-MG do SICOR (2024+): antes de carregar, fixa mês, regime e REGIÃO; sem região/arquivo segue e o motivo vai na pendência (motivoBase) */
+          if (estaduais.indexOf("SETOP") >= 0 && self._setopPedido(orc)) self._setopPreparar(orc).then(garantirEst, garantirEst);
+          else garantirEst();
         };
         try { self._analiticoDoOrc(orc, depoisBase, self._licRegimeAnalitico(orc, lic)); } catch (eAn) { depoisBase(); return; }
         /* TEMPO LIMITE: se o carregamento do analítico não responde (rede, arquivo grande), não fica em "Montando…" para sempre:
@@ -13063,10 +13088,17 @@
             var meta = AnaliticoBases.meta(F), inst = AnaliticoBases.baseInstalada(F);
             if (!meta || !meta.mes) return null;
             var compOk = !!(inst && inst.competencia && AnaliticoBases.conferirCompetencia(meta, inst).mesmo);
+            /* SETOP-MG do SICOR: o mês do arquivo é o EXIGIDO pelo edital (o carregamento recusa arquivo de outro mês/região/regime) */
+            if (F === "SETOP") { var csS = AnaliticoBases.contextoSetop(); compOk = !!(csS && csS.origem !== "base" && AnaliticoBases.normComp(meta.mes) === csS.comp); }
             var b = AnaliticoBases.obter(F, cod);
             /* revisão 10/12: o regime da base INSTALADA só vale se for da mesma competência do analítico */
             var reg = (meta.desonerado === true || meta.desonerado === false) ? meta.desonerado : (inst && compOk ? inst.desonerado : null);
             return b ? { codigo: cod, descricao: b.descricao, custoUnitario: b.custoUnitario, unidade: b.unidade, insumos: b.insumos, fonte: F, uf: meta.uf, mes: meta.rotuloComp || meta.mes, desonerado: reg, competenciaConferida: compOk } : null;
+          };
+          /* por que a base estadual não abriu (SETOP: região em dúvida, arquivo do mês/regime que falta) — vai escrito na pendência */
+          opc.motivoBase = function (it) {
+            var F = String((it && (it.baseFonte || it.origem)) || "").toUpperCase().trim();
+            return F === "SETOP" && typeof AnaliticoBases !== "undefined" ? AnaliticoBases.motivoSetop() : "";
           };
           /* Seções do pacote: 1º a escolha gravada (painel "O que sai na proposta", por licitante ou conta); sem ela, o modelo em uso da prévia
              (?previa=motor, "O que sai no documento"); sem nenhum dos dois, o PADRÃO da casa (sem custo por item, quantitativos, consumo e curva ABC). */
@@ -15773,9 +15805,9 @@
       var self = this;
       var rot = (Bases.META && Bases.META[fonte] && Bases.META[fonte].label) || fonte;
       var base = AnaliticoBases.baseInstalada(fonte);
-      function semDetalhe(titulo, corpo) {
-        UI.modal(titulo, corpo + '<p class="muted" style="font-size:12.5px;margin:10px 0 0">O <b>preço do item continua correto</b> — vem da base ' +
-          Util.esc(rot) + ' instalada. Só o desdobramento em insumos é que não está disponível.</p>',
+      function semDetalhe(titulo, corpo, semRodape) {
+        UI.modal(titulo, corpo + (semRodape ? '' : '<p class="muted" style="font-size:12.5px;margin:10px 0 0">O <b>preço do item continua correto</b> — vem da base ' +
+          Util.esc(rot) + ' instalada. Só o desdobramento em insumos é que não está disponível.</p>'),
           [{ texto: "Entendi", classe: "primary", onClick: function () { UI.fecharModal(); } }]);
       }
       function abrir() {
@@ -15798,6 +15830,11 @@
             '</span><div>Detalhamento de <b>' + Util.esc(cc.mesAnalitico) + '</b>; a base ' + Util.esc(rot) + ' que precifica o orçamento é de <b>' + Util.esc(cc.mesBase) +
             '</b>. Os coeficientes valem; os preços dos insumos são do mês do detalhamento.</div></div>');
         }
+        if (meta && meta.regiao) {
+          var oriS = (AnaliticoBases.contextoSetop() || {}).origem;
+          avisos.push('<p class="an-nota">SICOR-MG: região <b>' + Util.esc(AnaliticoBases.descSetop(meta.regiao, meta.mes, meta.desonerado)) + '</b>' +
+            (oriS === "preco" ? ' (região achada pelos preços do orçamento)' : (oriS === "municipio" ? ' (região do município da obra)' : '')) + '. Coeficientes e preços são desta combinação.</p>');
+        }
         if (meta && meta.compDiverge) {
           avisos.push('<p class="an-nota">O preço das composições da base ' + Util.esc(rot) + ' instalada vem da tabela de <b>' +
             Util.esc(meta.rotuloComp) + '</b> (o rótulo da base diz ' + Util.esc(meta.mes) + '), e este detalhamento é dessa mesma tabela.</p>');
@@ -15808,6 +15845,19 @@
           { texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }
         ]);
         UI.modalAnalitico(bg);
+      }
+      /* SETOP-MG de 2024+ (SICOR): mês e regime do edital, região por escolha/município/preço; a base instalada (se houver) é de outro mês */
+      if (fonte === "SETOP" && self._setopPedido(self.orcAtual)) {
+        base = null;
+        UI.loading("Carregando o detalhamento do SICOR-MG (só na 1ª vez)…");
+        self._setopPreparar(self.orcAtual).then(function () { return AnaliticoBases.carregar("SETOP"); }).then(function () {
+          UI.loadingFim(); abrir();
+        }).catch(function (e) {
+          UI.loadingFim();
+          semDetalhe("Detalhamento " + rot + " indisponível", '<p style="margin:0 0 8px">' + Util.esc(String((e && e.message) || e)) + '</p>' +
+            '<p style="margin:0 0 8px">O preço do item na planilha não muda. Se precisa desta composição, crie a sua versão em <b>Minhas composições</b>.</p>', true);
+        });
+        return;
       }
       var motivoSem = AnaliticoBases.semPublicacao(fonte);
       if (motivoSem) {

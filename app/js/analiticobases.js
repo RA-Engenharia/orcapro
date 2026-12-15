@@ -36,8 +36,26 @@
      isso de cara, em vez de tentar a rede e culpar a internet. Conferido em
      16/10/2026 (docs/ANALITICO-BASES-FONTES.md). */
   var SEM_PUBLICACAO = {
-    SETOP: "A SETOP-MG só disponibiliza o detalhamento das composições de 2024 em diante dentro do SICOR, com login do órgão; a tabela pública de 2023 tem o analítico apenas em PDF. Por isso o OrçaPRO ainda não traz o desdobramento da SETOP."
+    SETOP: "A SETOP-MG só disponibiliza o detalhamento das composições de 2024 em diante dentro do SICOR, com login do órgão; a tabela pública de 2023 tem o analítico apenas em PDF. Por isso o OrçaPRO ainda não traz o desdobramento da SETOP para esta competência."
   };
+
+  /* ===== SETOP-MG = SICOR-MG (DER-MG), 2026 =====
+   * Quem publica a antiga SETOP é o SICOR-MG, com preço por REGIÃO e por mês. O analítico vem em UM arquivo por
+   * região + mês + regime: setop-MG-<REGIAO>-<AAAA-MM>-<onerada|desonerada>-analitico.json[.gz], gerado de
+   * RA-Equipe\licitacoes\fontes\sicor-mg (relatórios de composição do SICOR, conferidos: a soma das linhas = custo publicado).
+   * ⚠ Sem remapeamento de preço: cada arquivo já é DA região. Região, mês e regime errados NUNCA são trocados em silêncio —
+   *   o arquivo que não for exatamente o pedido é recusado e a mensagem diz qual combinação falta. */
+  var SETOP_REGIOES = [
+    { id: "CENTRAL", cat: "Central", rotulo: "Central" },
+    { id: "JEQUITINHONHA_MUCURI", cat: "Jequitinhonha", rotulo: "Jequitinhonha/Mucuri" },
+    { id: "LESTE", cat: "Leste", rotulo: "Leste" },
+    { id: "NORTE", cat: "Norte", rotulo: "Norte" },
+    { id: "SUL", cat: "Sul", rotulo: "Sul" },
+    { id: "TRIANGULO_ALTO_PARNAIBA", cat: "Triangulo", rotulo: "Triângulo/Alto Paranaíba" }
+  ];
+  /* meses que TÊM arquivo (nos dois regimes e nas 6 regiões). Mês novo: gerar os 12 arquivos, subir no servidor e acrescentar aqui. */
+  var SETOP_MESES = ["2026-01", "2026-04", "2026-07"];
+  var SETOP_DESDE = "2024-01";   // antes disso a SETOP é a tabela de 2023 (sintético sem analítico, ver SEM_PUBLICACAO)
 
   function up(s) { return String(s == null ? "" : s).toUpperCase().trim(); }
 
@@ -94,8 +112,84 @@
     return { mo: p, mat: eq ? 0 : 1 - p, eq: eq ? 1 - p : 0 };
   }
 
+  function semAcento(t) { var x = String(t == null ? "" : t); return x.normalize ? x.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : x; }
+  function chaveTxt(t) { return semAcento(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+
+  /* "Leste", "LESTE", "Triangulo", "triângulo/alto paranaíba", "TRIANGULO_ALTO_PARNAIBA" → id do arquivo; vazio se não reconhece */
+  function regiaoSetop(x) {
+    var k = chaveTxt(x);
+    if (!k) return "";
+    for (var i = 0; i < SETOP_REGIOES.length; i++) {
+      var r = SETOP_REGIOES[i];
+      if (k === chaveTxt(r.id) || k === chaveTxt(r.cat) || k === chaveTxt(r.rotulo)) return r.id;
+    }
+    return "";
+  }
+  function rotuloRegiaoSetop(id) {
+    for (var i = 0; i < SETOP_REGIOES.length; i++) if (SETOP_REGIOES[i].id === id) return SETOP_REGIOES[i].rotulo;
+    return String(id || "");
+  }
+  function setopEra(comp) { var c = normComp(comp); return !!c && c >= SETOP_DESDE; }
+  /* nome do arquivo (puro); vazio se faltar região, mês ou regime */
+  function nomeSetop(regiao, comp, desonerado) {
+    var r = regiaoSetop(regiao), c = normComp(comp);
+    if (!r || !c || (desonerado !== true && desonerado !== false)) return "";
+    return "setop-MG-" + r + "-" + c + "-" + (desonerado ? "desonerada" : "onerada") + "-analitico.json";
+  }
+  /* "região Leste, 2026-07, onerada" — a combinação, dita por extenso nas mensagens */
+  function descSetop(regiao, comp, desonerado) {
+    return (regiao ? "região " + rotuloRegiaoSetop(regiaoSetop(regiao) || regiao) : "região não definida") + ", " + (normComp(comp) || "mês não definido") + ", " +
+      (desonerado === true ? "desonerada" : (desonerado === false ? "onerada" : "regime não definido"));
+  }
+  /* Os itens do orçamento (código + custo) fecham com a composição do arquivo? tolerância do contrato. Puro. */
+  function avaliarPrecos(porCodigo, itens) {
+    var av = 0, fe = 0, ruins = [];
+    (itens || []).forEach(function (it) {
+      var c = it && it.codigo != null ? String(it.codigo).trim() : "", cu = Number(it && it.custo);
+      if (!c || !(cu > 0) || !porCodigo || !porCodigo[c]) return;
+      var of = Number(porCodigo[c].custoUnitario) || 0;
+      if (!(of > 0)) return;
+      av++;
+      if (Math.abs(of - cu) <= tolerancia(cu)) fe++; else if (ruins.length < 5) ruins.push(c);
+    });
+    return { avaliados: av, fecham: fe, ruins: ruins };
+  }
+  /* Qual região o preço aponta? resumos = { ID: {avaliados, fecham} }. Só decide com UMA região que fecha em >= 90% dos itens
+     avaliados; duas ou mais = empate (nunca escolhe uma delas). Puro. */
+  function decidirRegiaoPorPreco(resumos) {
+    var ids = Object.keys(resumos || {}), ok = [], algum = false;
+    ids.forEach(function (id) {
+      var r = resumos[id] || {};
+      if (r.avaliados > 0) algum = true;
+      if (r.avaliados > 0 && r.fecham / r.avaliados >= 0.9) ok.push(id);
+    });
+    if (ok.length === 1) return { regiao: ok[0], empate: [], motivo: "" };
+    if (ok.length > 1) return { regiao: "", empate: ok, motivo: "os preços do orçamento fecham em mais de uma região (" + ok.map(rotuloRegiaoSetop).join(", ") + ")" };
+    return { regiao: "", empate: [], motivo: algum ? "os preços do orçamento não fecham com nenhuma região" : "nenhum item do orçamento tem código na tabela do SICOR-MG" };
+  }
+  /* Município → região, pelo `municipios` que o próprio arquivo traz. Só vale com UMA região. Puro. */
+  function regiaoDoMunicipio(municipiosPorRegiao, nome) {
+    var k = chaveTxt(nome), achou = [];
+    if (!k) return { regiao: "", candidatas: [] };
+    Object.keys(municipiosPorRegiao || {}).forEach(function (id) {
+      var l = municipiosPorRegiao[id] || [];
+      for (var i = 0; i < l.length; i++) if (chaveTxt(l[i]) === k) { achou.push(id); return; }
+    });
+    return { regiao: achou.length === 1 ? achou[0] : "", candidatas: achou };
+  }
+  /* "SOBRAL-CE" / "Pará de Minas/MG" → "Pará de Minas" */
+  function municipioDe(local) {
+    return String(local == null ? "" : local).replace(/\s*[-\/,]\s*[A-Za-z]{2}\s*$/, "").trim();
+  }
+
   var AnaliticoBases = {
     _cache: {},      // nome do arquivo → { promise, pacote, porCodigo, nome }
+    _setop: null,    // contexto SETOP-MG do pedido atual: { comp, desonerado, regiao, origem }
+    _setopMotivo: "",// por que o analítico do SETOP não abriu (mensagem para a tela/pendência)
+
+    SETOP_REGIOES: SETOP_REGIOES, SETOP_MESES: SETOP_MESES,
+    regiaoSetop: regiaoSetop, nomeSetop: nomeSetop, descSetop: descSetop, setopEra: setopEra,
+    avaliarPrecos: avaliarPrecos, decidirRegiaoPorPreco: decidirRegiaoPorPreco, regiaoDoMunicipio: regiaoDoMunicipio, municipioDe: municipioDe,
 
     normComp: normComp,
     razoesRec: function (porCodigo, cod) { return razoesRec(porCodigo, cod, {}, {}); },
@@ -114,7 +208,100 @@
 
     /* nome do analítico a partir do arquivo do sintético */
     /* texto do motivo quando o órgão não publica (null = publica) */
-    semPublicacao: function (fonte) { return SEM_PUBLICACAO[up(fonte)] || null; },
+    /* SETOP: há detalhamento (SICOR-MG) nos meses de SETOP_MESES; o contexto do pedido (ou a base instalada) diz o mês. Mês sem
+       arquivo, ou sem mês conhecido, mantém o texto e diz o que existe. */
+    semPublicacao: function (fonte, comp) {
+      var f = up(fonte), t = SEM_PUBLICACAO[f] || null;
+      if (!t) return null;
+      if (f === "SETOP") {
+        var cs = this.contextoSetop(), c = normComp(comp) || (cs && cs.comp) || "";
+        if (c && SETOP_MESES.indexOf(c) >= 0) return null;
+        return t + " Há detalhamento do SICOR-MG (por região e regime) para " + SETOP_MESES.join(", ") + (c ? "; a competência pedida é " + c + "." : ".");
+      }
+      return t;
+    },
+
+    /* ----- SETOP-MG / SICOR-MG por região, mês e regime ----- */
+    /* contexto efetivo: o pedido fixado (definirSetop) manda; sem ele, a base SETOP instalada. A região da base instalada só vale
+       para base instalada de 2024+ (o sel.regiao de uma base de 2023 é o padrão do catálogo, não escolha de edital). */
+    contextoSetop: function () {
+      var c = this._setop || null, b = this.baseInstalada("SETOP");
+      var comp = (c && normComp(c.comp)) || (b ? normComp(b.competencia) : "");
+      if (!comp) return null;
+      var des = (c && (c.desonerado === true || c.desonerado === false)) ? c.desonerado
+        : (!c && b && (b.desonerado === true || b.desonerado === false) ? b.desonerado : null);
+      var reg = (c && regiaoSetop(c.regiao)) || ((!c && b && b.sel && setopEra(comp)) ? regiaoSetop(b.sel.regiao) : "");
+      return { comp: comp, desonerado: des, regiao: reg, origem: (c && c.origem) || "base" };
+    },
+    definirSetop: function (c) { this._setop = c ? { comp: normComp(c.comp), desonerado: c.desonerado, regiao: regiaoSetop(c.regiao), origem: c.origem || "pedido" } : null; this._setopMotivo = ""; },
+    motivoSetop: function () { return this._setopMotivo || ""; },
+
+    /* Pedido a partir do orçamento: mês e regime da base EXIGIDA pelo edital (CertamePRO: fonte SETOP, competencia, regime) ou,
+       sem ela, da base instalada; os itens SETOP (código + custo do órgão) servem para achar a região pelo preço. null = a SETOP
+       deste orçamento não é a do SICOR (2023 ou sem mês): segue o caminho antigo. Puro sobre os argumentos. */
+    pedidoSetop: function (exig, baseInst, orc) {
+      var comp = normComp(exig && (exig.competencia || exig.mes)) || normComp(baseInst && baseInst.competencia);
+      if (!setopEra(comp)) return null;
+      var rg = String((exig && exig.regime) || "").toLowerCase(), des = null;
+      if (rg === "desonerado" || rg === "desonerada") des = true; else if (rg === "onerado" || rg === "onerada") des = false;
+      else if (exig && (exig.desonerado === true || exig.desonerado === false)) des = exig.desonerado;
+      else if (!exig && baseInst && (baseInst.desonerado === true || baseInst.desonerado === false)) des = baseInst.desonerado;
+      var itens = [];
+      ((orc && orc.etapas) || []).forEach(function (e) { ((e && e.itens) || []).forEach(function (it) {
+        if (!it || up(it.baseFonte || it.origem) !== "SETOP" || it.codigo == null) return;
+        var cu = (it.orgao && typeof it.orgao === "object" && Number(it.orgao.custo) > 0) ? Number(it.orgao.custo) : (Number(it.precoReferenciaSemBdi) > 0 ? Number(it.precoReferenciaSemBdi) : Number(it.custoUnitario));
+        itens.push({ codigo: String(it.codigo).trim(), custo: cu });
+      }); });
+      return { comp: comp, desonerado: des, regiao: regiaoSetop(exig && exig.regiao), municipio: municipioDe(orc && orc.obra && orc.obra.local), itens: itens };
+    },
+
+    /* Fixa o contexto do SETOP-MG para o pedido: região escolhida > município (pelo `municipios` do arquivo) > preço dos itens.
+       Resolve com { regiao, origem, aviso }; rejeita (semArquivo) dizendo o que falta/qual dúvida. Guarda o motivo em motivoSetop(). */
+    resolverSetop: function (p) {
+      var self = this; p = p || {};
+      var comp = normComp(p.comp), des = p.desonerado;
+      function nao(msg, extra) {
+        self._setopMotivo = msg;
+        var e = new Error(msg); e.semArquivo = true; e.setopFalta = extra || { comp: comp };
+        return Promise.reject(e);
+      }
+      if (!setopEra(comp)) return nao("SETOP-MG: competência " + (comp || "não identificada") + " não é do SICOR-MG (2024 em diante).");
+      if (des !== true && des !== false) return nao("SETOP-MG " + comp + ": o regime (desonerado ou não) do orçamento não foi identificado.");
+      if (SETOP_MESES.indexOf(comp) < 0) return nao("SETOP-MG " + comp + " " + (des ? "desonerada" : "onerada") + ": o OrçaPRO ainda não tem o detalhamento deste mês (tem " + SETOP_MESES.join(", ") + ").", { comp: comp, desonerado: des });
+      function fixar(reg, origem, aviso) {
+        self._setop = { comp: comp, desonerado: des, regiao: reg, origem: origem }; self._setopMotivo = "";
+        return { regiao: reg, origem: origem, aviso: aviso || "" };
+      }
+      var reg = regiaoSetop(p.regiao);
+      if (reg) return Promise.resolve(fixar(reg, "escolhida"));
+      /* sem região: lê as 6 (uma por vez, descartando cada uma depois de medir — um arquivo na memória) */
+      var resumos = {}, munis = {}, seguinte = 0;
+      function medir() {
+        if (seguinte >= SETOP_REGIOES.length) return Promise.resolve();
+        var R = SETOP_REGIOES[seguinte++];
+        return self.carregar("SETOP", { setop: { comp: comp, desonerado: des, regiao: R.id }, pegar: p.pegar }).then(function (ent) {
+          resumos[R.id] = avaliarPrecos(ent.porCodigo, p.itens);
+          munis[R.id] = ent.pacote && ent.pacote.municipios || [];
+          delete self._cache[ent.nome];
+          return medir();
+        });
+      }
+      return medir().then(function () {
+        var m = p.municipio ? regiaoDoMunicipio(munis, p.municipio) : { regiao: "", candidatas: [] };
+        var d = decidirRegiaoPorPreco(resumos);
+        if (m.regiao) {
+          var r = resumos[m.regiao] || { avaliados: 0, fecham: 0 };
+          var aviso = (r.avaliados > 0 && r.fecham / r.avaliados < 0.9)
+            ? "Região " + rotuloRegiaoSetop(m.regiao) + " pelo município " + p.municipio + ", mas só " + r.fecham + " de " + r.avaliados + " preços do orçamento fecham com ela." : "";
+          return fixar(m.regiao, "municipio", aviso);
+        }
+        if (d.regiao) return fixar(d.regiao, "preco", resumos[d.regiao].fecham + " de " + resumos[d.regiao].avaliados + " preços do orçamento fecham com a região " + rotuloRegiaoSetop(d.regiao) + ".");
+        return nao("SETOP-MG " + comp + " " + (des ? "desonerada" : "onerada") + ": não consegui saber a região — " + d.motivo + ". Escolha a região (Tabelas → SETOP → Local) e abra de novo.", { comp: comp, desonerado: des, empate: d.empate });
+      }, function (e) {
+        self._setopMotivo = e && e.message || String(e); throw e;
+      });
+    },
+
 
     nomeAnalitico: function (arquivoSintetico) {
       var s = String(arquivoSintetico || "").replace(/\\/g, "/");
@@ -137,6 +324,18 @@
     urlsDe: function (fonte, opts) {
       opts = opts || {};
       var f = up(fonte), b = opts.base || this.baseInstalada(f);
+      /* SETOP-MG de 2024+: o nome sai de região + mês + regime; sem remapeamento de preço */
+      if (f === "SETOP") {
+        var cs = opts.setop ? { comp: normComp(opts.setop.comp), desonerado: opts.setop.desonerado, regiao: regiaoSetop(opts.setop.regiao) } : this.contextoSetop();
+        if (cs && setopEra(cs.comp)) {
+          var nS = nomeSetop(cs.regiao, cs.comp, cs.desonerado);
+          var srvS = opts.servidor !== undefined ? opts.servidor
+            : ((typeof CONFIG !== "undefined" && CONFIG.licencaServer) ? String(CONFIG.licencaServer).replace(/\/$/, "") : "");
+          var altsS = [];
+          if (nS) { altsS.push("data/" + nS); if (srvS) altsS.push(srvS + "/analitico/" + nS); }
+          return { nomes: nS ? [nS] : [], alts: altsS, remap: null, setop: cs };
+        }
+      }
       var r = null;
       try {
         if (typeof BasesCat !== "undefined" && BasesCat.resolver) {
@@ -183,8 +382,13 @@
     carregar: function (fonte, opts) {
       var self = this;
       var u = this.urlsDe(fonte, opts);
+      var setop = u.setop || null;
       if (!u.alts.length) {
-        var e0 = new Error("sem arquivo de analítico para " + up(fonte)); e0.semArquivo = true;
+        var e0 = new Error(setop ? "SETOP-MG (SICOR) " + descSetop(setop.regiao, setop.comp, setop.desonerado) + ": falta definir " +
+          [!setop.regiao ? "a região" : "", (setop.desonerado !== true && setop.desonerado !== false) ? "o regime" : ""].filter(Boolean).join(" e ") + " para abrir o detalhamento."
+          : "sem arquivo de analítico para " + up(fonte));
+        e0.semArquivo = true;
+        if (setop) this._setopMotivo = e0.message;
         return Promise.reject(e0);
       }
       var chave = u.nomes[0];
@@ -201,7 +405,7 @@
        *   instalada vence; sem nenhum do mesmo mês, fica o primeiro válido (e a
        *   tela avisa a diferença). Arquivo de outra base é pulado. */
       var baseInst = (opts && opts.base) || this.baseInstalada(fonte);
-      var compBase = baseInst ? String(baseInst.competencia || "") : "";
+      var compBase = setop ? setop.comp : (baseInst ? String(baseInst.competencia || "") : "");
       function mesmoMes(j) {
         if (!compBase) return true;
         var a = normComp(j.mes), b = normComp(compBase);
@@ -209,6 +413,14 @@
       }
       function valido(j) {
         if (!j || !Array.isArray(j.dados)) return "arquivo de analítico inválido";
+        /* SETOP-MG: região, mês e regime do arquivo TÊM de ser os pedidos (nunca "o mais parecido") */
+        if (setop) {
+          if (up(j.tabela) !== "SETOP") return "analítico de outra base: pedi SETOP e veio " + up(j.tabela);
+          if (regiaoSetop(j.regiao) !== setop.regiao) return "o arquivo é da região " + (j.regiao || "não declarada") + ", não da pedida";
+          if (normComp(j.mes) !== setop.comp) return "o arquivo é de " + (j.mes || "mês não declarado") + ", não do mês pedido";
+          if (j.desonerado !== setop.desonerado) return "o arquivo é de outro regime (" + (j.desonerado === true ? "desonerada" : (j.desonerado === false ? "onerada" : "não declarado")) + ")";
+          return "";
+        }
         /* "CAERN/pctMO": o que vem depois da barra é o recurso que o arquivo exige do app (versão antiga recusa o arquivo inteiro) */
         if (j.tabela && up(j.tabela).split("/")[0] !== up(fonte) && !(up(fonte) === "AGETOP" && /GOINFRA|AGETOP/.test(up(j.tabela)))) {
           return "analítico de outra base: pedi " + up(fonte) + " e veio " + up(j.tabela);
@@ -235,6 +447,12 @@
         return ent;
       }).catch(function (e) {
         delete self._cache[chave];
+        if (setop) {
+          var eS = new Error("SETOP-MG (SICOR) " + descSetop(setop.regiao, setop.comp, setop.desonerado) + ": o arquivo " + chave + " não está disponível (" + (e && e.message || e) + ").");
+          eS.semArquivo = true; eS.causa = e; eS.setopFalta = { regiao: setop.regiao, comp: setop.comp, desonerado: setop.desonerado, arquivo: chave };
+          self._setopMotivo = eS.message;
+          throw eS;
+        }
         if (!e.semArquivo) { var e2 = new Error(e.message || String(e)); e2.semArquivo = true; e2.causa = e; throw e2; }
         throw e;
       });
@@ -330,6 +548,8 @@
       if (ent.remap !== u.remap) { ent.remap = u.remap; ent.idxInsumos = null; }
       var cod = this.codigoNaBase(ent.porCodigo, codigo);
       var item = (typeof Bases !== "undefined" && Bases.obter) ? (Bases.obter(up(fonte), String(codigo)) || (cod !== String(codigo) ? Bases.obter(up(fonte), cod) : null)) : null;
+      /* SETOP-MG: a base instalada de OUTRO mês (2023) não dá o preço de cabeçalho de um arquivo de 2026 */
+      if (u.setop && item) { var bI = this.baseInstalada("SETOP"); if (!bI || normComp(bI.competencia) !== u.setop.comp) item = null; }
       return this.montar(ent, cod, item);
     },
 
@@ -365,7 +585,7 @@
       return { tabela: String(j.tabela || up(fonte)).split("/")[0], mes: normComp(j.mes) || String(j.mes || ""), uf: j.uf || "", desonerado: (j.desonerado === true || j.desonerado === false) ? j.desonerado : null,
         rotuloComp: compC || normComp(j.mes) || String(j.mes || ""),
         compDiverge: !!(compC && compC !== normComp(j.mes)),
-        fonte: j.fonte || "", fonteUrl: j.fonteUrl || "", conferencia: j.conferencia || null, arquivo: ent.nome };
+        fonte: j.fonte || "", fonteUrl: j.fonteUrl || "", conferencia: j.conferencia || null, arquivo: ent.nome, regiao: j.regiao || "" };
     },
 
     /* A competência do detalhamento é a mesma da base que precifica?

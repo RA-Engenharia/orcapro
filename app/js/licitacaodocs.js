@@ -884,6 +884,8 @@
       } else if (typeof opcoes.composicaoDe === "function") {
         try {
           var r = opcoes.composicaoDe(it);
+          /* a base não abriu e sabe dizer por quê (SETOP-MG: região em dúvida, arquivo do mês/regime que falta): o motivo vai na pendência */
+          if (!r && typeof opcoes.motivoBase === "function") { var mBase = ""; try { mBase = s(opcoes.motivoBase(it)); } catch (eMb) { mBase = ""; } if (mBase) return naoAbriu(mBase); }
           if (r && Array.isArray(r.insumos) && r.insumos.length) {
             /* o resolvedor tem de dizer de onde veio: UF, competência e regime, os três conferidos.
                ⚠ 09/12/2026 (Paraipaba/CE, 6.4 105521 SINAPI): faltando um dos três (regime não lido, competência do orçamento em branco),
