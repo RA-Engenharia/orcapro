@@ -15361,6 +15361,48 @@ if (c.tipo === "parede" && porParede[c.id]) out[c.id] = BimEdit.vaosNaParede(c, 
 });
 return out;
 },
+FAMILIAS_CORTA_PISO: { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1 },
+FOLGA_RALO: 0.003,
+furosDosRalos: function (estado, avaliarFam) {
+var out = [], FOLGA = BimEdit.FOLGA_RALO, EPS = 1e-6;
+if (typeof avaliarFam !== "function" || !estado) return out;
+function dentroP(px, pz, pts) {
+var d = false, i, j, a, b;
+for (i = 0, j = pts.length - 1; i < pts.length; j = i++) { a = pts[i]; b = pts[j]; if (((a.z > pz) !== (b.z > pz)) && (px < (b.x - a.x) * (pz - a.z) / (b.z - a.z) + a.x)) d = !d; }
+return d;
+}
+function pos(v) { return typeof v === "number" && isFinite(v) && v > 0 ? v : 0; }
+var lajes = (estado.caixas || []).filter(function (c) { return c && c.tipo === "laje" && c.contorno && c.contorno.length >= 3; });
+if (!lajes.length) return out;
+(estado.familias || []).forEach(function (f) {
+var av = avaliarFam(f.famId, f.tipoId, f.inst);
+if (!av || av.ok === false) return;
+if (!BimEdit.FAMILIAS_CORTA_PISO[f.famId] && !av.cortaPiso) return;
+var v = av.valores || {}, cx = av.caixa, W, D;
+if (pos(v.Comprimento)) { W = pos(v.Comprimento); D = pos(v.Largura) || pos(v.Profundidade); }
+else { W = pos(v.Largura); D = pos(v.Profundidade) || W; }
+if (!W || !D) { if (cx && isFinite(cx.x1 - cx.x0) && isFinite(cx.z1 - cx.z0)) { W = cx.x1 - cx.x0; D = cx.z1 - cx.z0; } }
+if (!(W > 0) || !(D > 0)) return;
+var hc = cx && isFinite(cx.y0) && cx.y0 < 0 ? -cx.y0 : (pos(v.Altura) || 0.05);
+var fx = Number(f.x) || 0, fz = Number(f.z) || 0, fy = Number(f.y) || 0, rot = Number(f.rotY) || 0, cs = Math.cos(rot), sn = Math.sin(rot);
+var hx = W / 2 + FOLGA, hz = D / 2 + FOLGA;
+var pts = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(function (q) { return { x: fx + q[0] * cs + q[1] * sn, z: fz - q[0] * sn + q[1] * cs }; });
+lajes.forEach(function (c) {
+var lo = Number(c.cy) - Number(c.altura) / 2, hi = Number(c.cy) + Number(c.altura) / 2;
+if (!(hi > fy - hc + EPS) || !(lo < fy + 0.001)) return;
+if (!dentroP(fx, fz, c.contorno)) return;
+if (!pts.every(function (p) { return dentroP(p.x, p.z, c.contorno); })) return;
+var jaFurado = (c.furos || []).some(function (fu) {
+var pf = fu && fu.pts ? fu.pts : [];
+if (pf.length < 3) return false;
+return pts.some(function (p) { return dentroP(p.x, p.z, pf); }) || pf.some(function (q) { return dentroP(q.x, q.z, pts); });
+});
+if (jaFurado) return;
+out.push({ lajeId: c.id, ralo: f.id, x: fx, z: fz, y: fy, pts: pts.map(function (p) { return { x: p.x, z: p.z }; }) });
+});
+});
+return out;
+},
 MEDIDAS_ORC: { area: "m2", areaBruta: "m2", areaForma: "m2", areaProjecao: "m2", volume: "m3", comprimento: "m", un: "un", kgPorM3: "kg", quantidade: null,
 comprimentoEixo: "m",
 areaFora: "m2", areaDentro: "m2", massa: "kg",
@@ -18077,11 +18119,21 @@ return api.acabMat ? api.acabMat(ent, sobre) : new THREE.MeshStandardMaterial({ 
 function desenharPisos(st) {
 limparGrupo(pisoGrp);
 var AV = global.BimAcabVis; if (!previa() || !AV) return;
+var furosRalo = []; try { furosRalo = global.BimEdit && global.BimEdit.furosDosRalos && api.avaliar ? global.BimEdit.furosDosRalos(st, api.avaliar) : []; } catch (eFr) { furosRalo = []; }
 (st.ambientes || []).forEach(function (a) {
 var c = a && a.calc, ent = AV.resolver(a && a.acabPiso, "piso");
 if (!c || !ent || !c.contorno || c.contorno.length < 3) return;
 var sh = new THREE.Shape(c.contorno.map(function (q) { return new THREE.Vector2(q.x, q.z); }));
 (c.furos || []).forEach(function (F) { if (F && F.length > 2) sh.holes.push(new THREE.Path(F.map(function (q) { return new THREE.Vector2(q.x, q.z); }))); });
+var vistosA = {};
+furosRalo.forEach(function (fr) {
+if (vistosA[fr.ralo] || Math.abs((+fr.y || 0) - (+c.base || 0)) > 0.5 || !fr.pts || fr.pts.length < 3) return;
+var dentro = false, ct = c.contorno, i, j;
+for (i = 0, j = ct.length - 1; i < ct.length; j = i++) { if (((ct[i].z > fr.z) !== (ct[j].z > fr.z)) && (fr.x < (ct[j].x - ct[i].x) * (fr.z - ct[i].z) / (ct[j].z - ct[i].z) + ct[i].x)) dentro = !dentro; }
+if (!dentro) return;
+vistosA[fr.ralo] = 1;
+sh.holes.push(new THREE.Path(fr.pts.map(function (q) { return new THREE.Vector2(q.x, q.z); })));
+});
 var g = new THREE.ShapeGeometry(sh), ps = g.attributes.position, y = (+c.base || 0) + 0.004;
 for (var i = 0; i < ps.count; i++) ps.setXYZ(i, ps.getX(i), y, ps.getY(i));
 g.computeVertexNormals(); g.computeBoundingSphere();
@@ -64904,6 +64956,7 @@ partesMoveis: partesMov, errosPartes: errosPartes };
 if (solidos.some(function (sd) { return sd.naParede; })) { var semP = solidos.filter(function (sd) { return !sd.naParede; }); if (semP.length) saida.caixaObstaculo = caixaDe(semP); }
 if (PMo && (partesMov.length || arr(fam.partesMoveis).length)) saida.estadoPartes = { fracao: PMo.fracaoDe(valores, inst) };
 if (fam.mep && typeof fam.mep === "object" && fam.mep.peca) saida.mep = { peca: txt(fam.mep.peca) };
+if (fam.cortaPiso === true) saida.cortaPiso = true;
 if (fam.geometria === "malha") {
 var FM = global.FamiliaMalha || (typeof require === "function" ? (function () { try { return require("./familiamalha.js"); } catch (eR) { return null; } })() : null);
 if (FM) FM.completar(fam, tipo, inst, saida); else { saida.ok = false; saida.erros.push("o leitor de família importada (js/familiamalha.js) não carregou"); }
@@ -129711,6 +129764,10 @@ if (!c && R && R.substituto) {
 var novo = R.substituto(id);
 if (novo) { var rs = this.executar(novo, ctx); rs.substituiu = id; return rs; }
 }
+if (!c && id.indexOf("ctx-") === 0 && typeof this._acoes[id] === "function") {
+try { var rx = this._acoes[id]({ id: id, ligado: null, comando: null, ctx: ctx || {} }); return { ok: rx !== false, id: id, foraDoContexto: true }; }
+catch (eX) { return { ok: false, id: id, motivo: "Falhou: " + (eX && eX.message || eX) }; }
+}
 if (!c) return { ok: false, motivo: "Comando desconhecido.", id: id };
 var d = R.disponibilidade(id);
 if (!d.ok) return { ok: false, motivo: d.motivo, id: id, bloqueado: true };
@@ -131126,6 +131183,16 @@ d.appendChild(el("div", "rv-status-sel", "Pronto"));
 var dir = el("div", "rv-status-dir");
 dir.innerHTML = '<span>Elementos: <b data-rv-st="n">0</b></span><span>Selecionado: <b data-rv-st="sel">—</b></span>';
 d.appendChild(dir);
+var aj = el("div", "rv-status-aj"), selfS = this;
+[["ctx-ajustar-caixa", "\u2193 Caixa no tubo", "Caixa + tubo selecionados (Ctrl+clique): a caixa desce pelo prolongador até a boca ficar na cota do tubo. Atalho AJ."],
+["ctx-conectar-altura", "\u21b3 Ligar pela altura", "Tubo + tubo de destino (Ctrl+clique): liga na cota do destino, em L, sem diagonal."],
+["ctx-ed-alinhar", "\u2550 Alinhar cota", "Tubos de água selecionados: vão para a cota do último selecionado. Atalho AT."],
+["ctx-desconexoes", "\u26a0 Desconexões", "Mostra as pontas livres da rede."]].forEach(function (b) {
+var bt = el("button", "rv-status-ajb", b[1]); bt.type = "button"; bt.title = b[2]; bt.setAttribute("data-rv-aj", b[0]);
+bt.onclick = function () { selfS.executar(b[0]); };
+aj.appendChild(bt);
+});
+d.insertBefore(aj, dir);
 return d;
 },
 status: function (texto, tom) {
@@ -138779,8 +138846,10 @@ var soAntiga = Object.keys(chaves).every(function (k) { return chCat[k]; });
 var pNovos = soAntiga ? (cat.parametros || []).filter(function (p) { return p && p.nome && !chaves[p.nome]; }) : [];
 var chOk = {}; Object.keys(chaves).forEach(function (k) { chOk[k] = 1; }); pNovos.forEach(function (p) { chOk[p.nome] = 1; });
 var falta = cat.tipos.filter(function (t) { return t && t.id && !tem[t.id] && Object.keys(t.valores || {}).every(function (k) { return chOk[k]; }); });
-if (!falta.length && !pNovos.length) return g;
+var FORMA = ["solidos", "conectores", "quantitativo", "sistemas"], formaVelha = soAntiga && FORMA.some(function (k) { return cat[k] !== undefined && JSON.stringify(g[k]) !== JSON.stringify(cat[k]); });
+if (!falta.length && !pNovos.length && !formaVelha) return g;
 var c = JSON.parse(JSON.stringify(g));
+if (formaVelha) FORMA.forEach(function (k) { if (cat[k] !== undefined) c[k] = JSON.parse(JSON.stringify(cat[k])); });
 if (pNovos.length) c.parametros = (c.parametros || []).concat(JSON.parse(JSON.stringify(pNovos)));
 if (falta.length) c.tipos = c.tipos.concat(JSON.parse(JSON.stringify(falta)));
 return c;

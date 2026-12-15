@@ -11661,6 +11661,8 @@ var nTot = st.caixas.length + st.familias.length + st.coberturas.length + nInst 
 var mo = { mid: 'edit', sintetico: true, editor: true, nome: 'Criados no OrçaPRO (' + nTot + ')', disciplina: 'arquitetura', alpha: 1, visivel: true, grupo: new THREE.Group(), matCache: {}, transCache: {}, elementos: [], tipos: {}, nEl: 0, nTri: 0, pavimentos: [], carimbos: {}, qto: {} };
 mo.grupo.userData.mid = 'edit';
 var vaosEd = BimEdit.vaosDasParedes(st, famAval);
+var furosRalo = []; try { furosRalo = BimEdit.furosDosRalos ? BimEdit.furosDosRalos(st, famAval) : []; } catch (eFr) { furosRalo = []; }
+S._furosRalo = furosRalo;
 function addMesh(m, id, ifc, mat) {
 m.userData.expressID = id; m.userData.tipo = ifc; m.userData.mid = 'edit'; m.userData.matOrig = mat || m.material;
 mo.grupo.add(m);
@@ -13430,6 +13432,7 @@ return { qto: { comprimento: me.comprimento, area: me.area, volume: me.volume, c
 }
 if (c.tipo === 'laje' && c.contorno) {
 var C = window.BimCurva && BimCurva.temArco(c.contorno) ? BimCurva.pontosContorno(c.contorno) : c.contorno.map(function (p) { return [p.x, p.z]; }), F = (c.furos || []).map(function (f) { return f.pts.map(function (p) { return [p.x, p.z]; }); });
+(S._furosRalo || []).forEach(function (fr) { if (fr.lajeId === c.id) F.push(fr.pts.map(function (p) { return [p.x, p.z]; })); });
 addMesh(new THREE.Mesh(b2Geo(C, F, c.cy - c.altura / 2, c.cy + c.altura / 2, b2Plano), mat), c.id, c.ifc, mat);
 return { qto: { comprimento: c.perimetro, area: c.area, volume: c.volume, contagem: 1 } };
 }

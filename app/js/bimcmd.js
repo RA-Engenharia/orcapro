@@ -88,6 +88,13 @@
         var novo = R.substituto(id);
         if (novo) { var rs = this.executar(novo, ctx); rs.substituiu = id; return rs; }
       }
+      /* ⚠ COMANDO DA ABA CONTEXTUAL FORA DO CONTEXTO (15/12/2026): os ctx-* só ficam na fita com a seleção certa; o atalho
+         (AJ, AT…) e a barra de ajustes do rodapé chegam aqui antes de a pessoa selecionar, e voltava "Comando desconhecido."
+         (print do Rogério). A ação já confere a seleção e diz o que falta — então roda direto. */
+      if (!c && id.indexOf("ctx-") === 0 && typeof this._acoes[id] === "function") {
+        try { var rx = this._acoes[id]({ id: id, ligado: null, comando: null, ctx: ctx || {} }); return { ok: rx !== false, id: id, foraDoContexto: true }; }
+        catch (eX) { return { ok: false, id: id, motivo: "Falhou: " + (eX && eX.message || eX) }; }
+      }
       if (!c) return { ok: false, motivo: "Comando desconhecido.", id: id };
 
       var d = R.disponibilidade(id);

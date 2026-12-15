@@ -574,6 +574,58 @@
       return out;
     },
 
+    /* RALOS E CAIXAS SIFONADAS ESTÃO EMBUTIDOS NO PISO: cortam a laje, o contrapiso e o porcelanato (15/12/2026, pedido do dono).
+       Como os vãos das paredes (vaosDasParedes), o furo é DERIVADO do estado a cada desenho — nunca gravado na op nem em caixas[].furos:
+       mover o ralo move o furo, apagar o ralo fecha o piso, e o projeto salvo não ganha dado novo. O furo manual (op "furo") segue igual.
+       avaliarFam(famId, tipoId, inst) → resultado de Familia.avaliar (valores + caixa envolvente).
+       → [{ lajeId, ralo, x, z, y, pts:[{x,z}] }] — um por (ralo, laje cortada); o retângulo é a grelha (ou o comprimento × a largura do
+       ralo linear) girado por rotY + folga de 3 mm de cada lado. Só corta a laje que (1) contém o centro do ralo, (2) tem o intervalo
+       vertical cruzando o corpo do ralo (do fundo ao piso acabado) e (3) contém os 4 cantos: a triangulação do furo falha (e a laje
+       sumiria) com furo cruzando o contorno — ralo encostado na borda fica sem furo derivado em vez de apagar a laje. */
+    FAMILIAS_CORTA_PISO: { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1 },
+    FOLGA_RALO: 0.003,   // 3 mm de cada lado: a tolerância de assentamento da grelha
+    furosDosRalos: function (estado, avaliarFam) {
+      var out = [], FOLGA = BimEdit.FOLGA_RALO, EPS = 1e-6;
+      if (typeof avaliarFam !== "function" || !estado) return out;
+      function dentroP(px, pz, pts) {
+        var d = false, i, j, a, b;
+        for (i = 0, j = pts.length - 1; i < pts.length; j = i++) { a = pts[i]; b = pts[j]; if (((a.z > pz) !== (b.z > pz)) && (px < (b.x - a.x) * (pz - a.z) / (b.z - a.z) + a.x)) d = !d; }
+        return d;
+      }
+      function pos(v) { return typeof v === "number" && isFinite(v) && v > 0 ? v : 0; }
+      var lajes = (estado.caixas || []).filter(function (c) { return c && c.tipo === "laje" && c.contorno && c.contorno.length >= 3; });
+      if (!lajes.length) return out;
+      (estado.familias || []).forEach(function (f) {
+        var av = avaliarFam(f.famId, f.tipoId, f.inst);
+        if (!av || av.ok === false) return;
+        if (!BimEdit.FAMILIAS_CORTA_PISO[f.famId] && !av.cortaPiso) return;
+        var v = av.valores || {}, cx = av.caixa, W, D;
+        if (pos(v.Comprimento)) { W = pos(v.Comprimento); D = pos(v.Largura) || pos(v.Profundidade); }   /* ralo linear: comprimento × largura */
+        else { W = pos(v.Largura); D = pos(v.Profundidade) || W; }
+        if (!W || !D) { if (cx && isFinite(cx.x1 - cx.x0) && isFinite(cx.z1 - cx.z0)) { W = cx.x1 - cx.x0; D = cx.z1 - cx.z0; } }
+        if (!(W > 0) || !(D > 0)) return;
+        var hc = cx && isFinite(cx.y0) && cx.y0 < 0 ? -cx.y0 : (pos(v.Altura) || 0.05);   /* o corpo desce abaixo do piso acabado (a origem) */
+        var fx = Number(f.x) || 0, fz = Number(f.z) || 0, fy = Number(f.y) || 0, rot = Number(f.rotY) || 0, cs = Math.cos(rot), sn = Math.sin(rot);
+        var hx = W / 2 + FOLGA, hz = D / 2 + FOLGA;
+        var pts = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(function (q) { return { x: fx + q[0] * cs + q[1] * sn, z: fz - q[0] * sn + q[1] * cs }; });   /* a mesma rotação do dentroCaixa, ao contrário */
+        lajes.forEach(function (c) {
+          var lo = Number(c.cy) - Number(c.altura) / 2, hi = Number(c.cy) + Number(c.altura) / 2;
+          if (!(hi > fy - hc + EPS) || !(lo < fy + 0.001)) return;   /* a laje não cruza o corpo do ralo (acima da grelha ou abaixo do fundo) */
+          if (!dentroP(fx, fz, c.contorno)) return;
+          if (!pts.every(function (p) { return dentroP(p.x, p.z, c.contorno); })) return;
+          /* já furado à mão neste ponto: não soma outro furo por cima (dois furos sobrepostos quebram a triangulação) */
+          var jaFurado = (c.furos || []).some(function (fu) {
+            var pf = fu && fu.pts ? fu.pts : [];
+            if (pf.length < 3) return false;
+            return pts.some(function (p) { return dentroP(p.x, p.z, pf); }) || pf.some(function (q) { return dentroP(q.x, q.z, pts); });
+          });
+          if (jaFurado) return;
+          out.push({ lajeId: c.id, ralo: f.id, x: fx, z: fz, y: fy, pts: pts.map(function (p) { return { x: p.x, z: p.z }; }) });
+        });
+      });
+      return out;
+    },
+
     /* ===== ORÇAMENTO PELO MODELO (F1, 07/10/2026) =====
        De ONDE sai a quantidade de cada serviço de um elemento, e em que
        unidade. A unidade é a da MEDIDA, e o motor (js/orcmodelo.js) exige que

@@ -15388,6 +15388,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       mo.grupo.userData.mid = 'edit';
       /* vãos das portas/janelas hospedadas: a parede vira PEDAÇOS (sem CSG) */
       var vaosEd = BimEdit.vaosDasParedes(st, famAval);
+      /* RALOS CORTAM O PISO (js/bimedit.js furosDosRalos): os furos derivados da laje, calculados UMA vez por desenho do estado e somados aos furos manuais só na malha */
+      var furosRalo = []; try { furosRalo = BimEdit.furosDosRalos ? BimEdit.furosDosRalos(st, famAval) : []; } catch (eFr) { furosRalo = []; }
+      S._furosRalo = furosRalo;   /* a laje é desenhada em S._b2Malhas (outro escopo): lê daqui, no mesmo rebuild síncrono */
       function addMesh(m, id, ifc, mat) {
         m.userData.expressID = id; m.userData.tipo = ifc; m.userData.mid = 'edit'; m.userData.matOrig = mat || m.material;
         mo.grupo.add(m);
@@ -17513,6 +17516,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (c.tipo === 'laje' && c.contorno) {
       /* CURVA: a aresta em arco vira cordas de 2 mm no desenho (a área é a exata, do motor) */
       var C = window.BimCurva && BimCurva.temArco(c.contorno) ? BimCurva.pontosContorno(c.contorno) : c.contorno.map(function (p) { return [p.x, p.z]; }), F = (c.furos || []).map(function (f) { return f.pts.map(function (p) { return [p.x, p.z]; }); });
+      (S._furosRalo || []).forEach(function (fr) { if (fr.lajeId === c.id) F.push(fr.pts.map(function (p) { return [p.x, p.z]; })); });   /* o furo do ralo é só da malha: o estado e as ops não mudam */
       addMesh(new THREE.Mesh(b2Geo(C, F, c.cy - c.altura / 2, c.cy + c.altura / 2, b2Plano), mat), c.id, c.ifc, mat);
       return { qto: { comprimento: c.perimetro, area: c.area, volume: c.volume, contagem: 1 } };
     }

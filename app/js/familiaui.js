@@ -103,8 +103,14 @@
       var pNovos = soAntiga ? (cat.parametros || []).filter(function (p) { return p && p.nome && !chaves[p.nome]; }) : [];
       var chOk = {}; Object.keys(chaves).forEach(function (k) { chOk[k] = 1; }); pNovos.forEach(function (p) { chOk[p.nome] = 1; });
       var falta = cat.tipos.filter(function (t) { return t && t.id && !tem[t.id] && Object.keys(t.valores || {}).every(function (k) { return chOk[k]; }); });
-      if (!falta.length && !pNovos.length) return g;
+      /* ⚠ DESENHO E BOCAS DO CATÁLOGO (15/12/2026, print do Rogério: caixa de inspeção "Tigre … medidas da ficha" e o AJ dizia "não tem prolongador"):
+         a cópia ANTIGA ganhava os tipos e parâmetros novos, mas os SÓLIDOS e CONECTORES continuavam os de antes — o tipo Tigre aparecia com a
+         forma velha e as bocas não desciam com o Prolongador. Cópia que é só versão antiga (soAntiga) passa a usar a forma do catálogo; os tipos
+         e os valores dela ficam. Família que o usuário editou (parâmetro renomeado/criado) não entra aqui. */
+      var FORMA = ["solidos", "conectores", "quantitativo", "sistemas"], formaVelha = soAntiga && FORMA.some(function (k) { return cat[k] !== undefined && JSON.stringify(g[k]) !== JSON.stringify(cat[k]); });
+      if (!falta.length && !pNovos.length && !formaVelha) return g;
       var c = JSON.parse(JSON.stringify(g));
+      if (formaVelha) FORMA.forEach(function (k) { if (cat[k] !== undefined) c[k] = JSON.parse(JSON.stringify(cat[k])); });
       if (pNovos.length) c.parametros = (c.parametros || []).concat(JSON.parse(JSON.stringify(pNovos)));
       if (falta.length) c.tipos = c.tipos.concat(JSON.parse(JSON.stringify(falta)));
       return c;

@@ -1706,6 +1706,18 @@
       var dir = el("div", "rv-status-dir");
       dir.innerHTML = '<span>Elementos: <b data-rv-st="n">0</b></span><span>Selecionado: <b data-rv-st="sel">—</b></span>';
       d.appendChild(dir);
+      /* BARRA DE AJUSTES DO HIDRO (15/12/2026, pedido do Rogério: "o ícone lá embaixo, fácil de achar"): os ajustes de caixa e
+         tubo ficavam só na aba contextual, que some sem seleção. Aqui ficam sempre à vista; cada um confere a seleção e diz o que falta. */
+      var aj = el("div", "rv-status-aj"), selfS = this;
+      [["ctx-ajustar-caixa", "\u2193 Caixa no tubo", "Caixa + tubo selecionados (Ctrl+clique): a caixa desce pelo prolongador até a boca ficar na cota do tubo. Atalho AJ."],
+       ["ctx-conectar-altura", "\u21b3 Ligar pela altura", "Tubo + tubo de destino (Ctrl+clique): liga na cota do destino, em L, sem diagonal."],
+       ["ctx-ed-alinhar", "\u2550 Alinhar cota", "Tubos de água selecionados: vão para a cota do último selecionado. Atalho AT."],
+       ["ctx-desconexoes", "\u26a0 Desconexões", "Mostra as pontas livres da rede."]].forEach(function (b) {
+        var bt = el("button", "rv-status-ajb", b[1]); bt.type = "button"; bt.title = b[2]; bt.setAttribute("data-rv-aj", b[0]);
+        bt.onclick = function () { selfS.executar(b[0]); };
+        aj.appendChild(bt);
+      });
+      d.insertBefore(aj, dir);
       return d;
     },
     /* texto da esquerda: o que está sob o cursor, em formato de caminho

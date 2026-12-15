@@ -1298,3 +1298,6 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
   .rv-fita-pin { width: 34px; height: 34px; }
 }
 .d2-desenhando { position: absolute; top: 8px; right: 8px; z-index: 3; padding: 4px 10px; border-radius: 12px; background: var(--d2-fundo, #fff); color: var(--d2-fraco, #555); border: 1px solid currentColor; font-size: var(--t-peq, 12px); pointer-events: none; opacity: .92; }   /* C3: a planta das instalações desenhando no Worker (js/bim2dui.js _marcaDesenhando) */
+.rv-status-aj { display: flex; gap: 4px; margin-left: auto; margin-right: 12px; }
+.rv-status-ajb { font: inherit; font-size: 11px; padding: 1px 8px; border: 1px solid var(--rv-borda, #c8ccd2); border-radius: 4px; background: var(--rv-painel, #fff); color: var(--rv-painel-tx, #222); cursor: pointer; white-space: nowrap; }
+.rv-status-ajb:hover { background: #e6f0fb; border-color: #3b82f6; }

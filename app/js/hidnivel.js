@@ -39,7 +39,7 @@
 
   /* AS PEÇAS DA REGRA: as do motor (biminst) e as famílias que o grafo trata como elas (js/hidgrafo.js pecaDaFamilia) */
   var PECAS_NIVEL = { ralo_seco: 1, ralo_sifonado: 1, caixa_sifonada: 1, caixa_inspecao: 1, caixa_gordura: 1, caixa_areia: 1, caixa_passagem: 1, grelha: 1, ralo_linear: 1 };
-  var FAMILIAS_NIVEL = { "hid-ralo": 1, "hid-caixa-sifonada": 1, "hid-caixa-inspecao": 1, "hid-caixa-gordura": 1, "hid-caixa-areia": 1 };
+  var FAMILIAS_NIVEL = { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1, "hid-caixa-inspecao": 1, "hid-caixa-gordura": 1, "hid-caixa-areia": 1 };
   function familiaNoNivel(f) {
     if (!f) return false;
     if (FAMILIAS_NIVEL[f.famId]) return true;
@@ -57,7 +57,9 @@
   function pisoBim(estado, p, yRef, par) {
     var melhor = null;
     arr(estado && estado.caixas).forEach(function (c) {
-      if (!c || c.tipo !== "laje" || !dentroCaixa(c, p)) return;
+      /* laje com CONTORNO (poligonal, B2): o retângulo cx/cz/comprimento/espessura não descreve a laje — o ponto é testado no contorno
+         (antes, laje em L ou rotacionada deixava o ralo fora do piso e ele ficava na cota do nível). Sem contorno, o retângulo de sempre */
+      if (!c || c.tipo !== "laje" || !(arr(c.contorno).length >= 3 ? dentroPoli(p, c.contorno) : dentroCaixa(c, p))) return;
       var topo = num(c.cy, 0) + num(c.altura, 0) / 2;
       if (topo > yRef + geo(par, "acima") + EPS || topo < yRef - geo(par, "abaixo") - EPS) return;
       if (!melhor || topo > melhor.y + EPS) melhor = { y: r4(topo), id: c.id, rotulo: c.tipoLaje && c.tipoLaje.rotulo ? c.tipoLaje.rotulo : "laje/piso" };

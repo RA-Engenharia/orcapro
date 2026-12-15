@@ -674,6 +674,8 @@
     if (PMo && (partesMov.length || arr(fam.partesMoveis).length)) saida.estadoPartes = { fracao: PMo.fracaoDe(valores, inst) };
     /* P12: a família MEP diz ao js/biminst.js que peça SINAPI ela é ({peca}); sem `mep`, nada muda */
     if (fam.mep && typeof fam.mep === "object" && fam.mep.peca) saida.mep = { peca: txt(fam.mep.peca) };
+    /* RALO/CAIXA SIFONADA (15/12/2026): a família declara que é embutida no piso — o BimEdit.furosDosRalos corta a laje, o contrapiso e o porcelanato sob ela */
+    if (fam.cortaPiso === true) saida.cortaPiso = true;
     /* FAMIMPORT: família importada (js/familiamalha.js) — a geometria, o vão, os conectores e a luz vêm da malha do TIPO */
     if (fam.geometria === "malha") {
       var FM = global.FamiliaMalha || (typeof require === "function" ? (function () { try { return require("./familiamalha.js"); } catch (eR) { return null; } })() : null);

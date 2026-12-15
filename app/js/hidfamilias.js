@@ -439,7 +439,7 @@
     }
   })();
   ESPECS.push({
-    id: "hid-caixa-sifonada", nome: "Caixa sifonada / caixa seca", categoria: "equipamento", sistemas: ["esgoto"], tipos: ["caixa_sifonada", "caixa_seca"],
+    id: "hid-caixa-sifonada", nome: "Caixa sifonada / caixa seca", categoria: "equipamento", sistemas: ["esgoto"], tipos: ["caixa_sifonada", "caixa_seca"], cortaPiso: true,
     descricao: "Caixa sifonada ou seca de PVC (Amanco, Tigre). Origem = piso acabado, centro da caixa; o corpo desce Altura abaixo do piso.",
     avisos: ["Amanco: Largura e Altura são os números 1º e 2º do nome do modelo (C×A×DN; a ficha confirma A = altura nominal). Tigre: o catálogo não define o significado de '100 x 140 x 50' — cotas a conferir.", AV_CONECTOR],
     geo: [
@@ -458,7 +458,7 @@
     ]), material: "PVC"
   });
   ESPECS.push({
-    id: "hid-ralo", nome: "Ralo", categoria: "equipamento", sistemas: ["esgoto"], tipos: ["ralo"],
+    id: "hid-ralo", nome: "Ralo", categoria: "equipamento", sistemas: ["esgoto"], tipos: ["ralo"], cortaPiso: true,
     descricao: "Ralo seco ou sifonado de PVC (Amanco, Tigre). Origem = piso acabado, centro; o corpo desce Altura abaixo do piso.",
     avisos: ["Amanco: Largura e Altura são os números do nome do modelo (grelha × altura × DN). Tigre: o catálogo não traz cotas — conferir.", AV_CONECTOR],
     geo: [
@@ -470,6 +470,32 @@
     extraDados: [["Fecho_hidrico_mm", "fechoHidrico_mm", "Fecho hídrico"]],
     solidos: CX_CORPO,
     conectores: [{ id: "saida", nome: "Saída", sistema: "esgoto", dn: "DN_saida", x: "0", y: "-Altura", z: "0", papel: "saida", dir: dv("piso"), origemPos: "extremidade", aConferir: "saída pelo fundo do corpo; ralo seco e sifonado têm a mesma saída (DN da ficha)" }], material: "PVC"
+  });
+  /* RALO LINEAR (15/12/2026, pedido do dono): canal de inox com grelha de fendas (ou tampa lisa para receber o porcelanato) embutido no piso.
+     Origem = piso acabado, centro do canal; o corpo desce Altura abaixo do piso e o corpo de saída mais Altura_saida. Os tipos GENÉRICOS (50/70/90/120 cm,
+     sem marca) trazem só o comprimento; Largura, Altura e DN são medida de reserva a conferir — o catálogo de nenhum fabricante é citado nelas. O
+     comprimento dos tipos Tigre vem do NOME do produto (50/70/90 cm), o único dado que o catálogo traz; o resto fica "a conferir" como no catálogo. */
+  var DN_LINEAR = DN("DN_saida", null, "DN da saída do ralo linear"); DN_LINEAR.def = 40;   /* hid:ok DN 40 do pedido (genérico); 0 = o dimensionamento define */
+  ESPECS.push({
+    id: "hid-ralo-linear", nome: "Ralo linear", categoria: "equipamento", sistemas: ["esgoto"], tipos: [], generico: true, cortaPiso: true,
+    descricao: "Ralo linear (canal de inox com grelha de fendas ou tampa lisa para porcelanato) embutido no piso. Origem = piso acabado, centro do canal; o corpo desce abaixo do piso e a saída fica no fundo.",
+    avisos: ["Medidas de reserva (sem marca): Largura, Altura do canal, corpo de saída e DN a conferir com o produto comprado.", AV_CONECTOR],
+    geo: [
+      G("Comprimento", 0.7, [0.3, 1.5], function (it) { var m = /Linear[^0-9]*(\d+)\s*(?:cm)?\s*(?:Flat|\b|$)/i.exec(String(it.descricao || "")); return m ? { v: mm(parseInt(m[1], 10) * 10), origem: "catalogo" } : null; }, "Comprimento do canal (a grelha)"),   /* hid:ok geometria */
+      G("Largura", 0.07, [0.04, 0.15], null, "Largura da grelha"),                                                      /* hid:ok geometria */
+      G("Altura", 0.06, [0.03, 0.15], null, "Altura do canal (do piso acabado ao fundo do canal)"),                    /* hid:ok geometria */
+      G("Altura_saida", 0.04, [0.02, 0.12], null, "Corpo de saída abaixo do canal (até o eixo da saída no fundo)"),    /* hid:ok geometria */
+      DN_LINEAR,
+      XI("Saida_pos", "inteiro", 0, "Instalação", "Posição da saída: 0 = centro do canal; 1 = ponta (a 5 cm da extremidade)"),
+      XI("Grelha_lisa", "simnao", false, "Forma 3D", "Grelha: não = com fendas transversais; sim = tampa lisa rebaixada que recebe a peça de porcelanato (ralo oculto)")
+    ],
+    solidos: [],
+    conectores: [{ id: "saida", nome: "Saída", sistema: "esgoto", dn: "DN_saida", x: "se(Saida_pos > 0.5; Comprimento/2 - 0.05; 0)", y: "-Altura - Altura_saida", z: "0", papel: "saida", dir: dv("piso"), origemPos: "extremidade", aConferir: "saída pelo fundo do corpo de saída; posição (centro ou ponta) escolhida na instância" }], material: "Inox",
+    tiposFicha: [["t-generico-linear-70", "Ralo linear 70 cm (genérico)", 0.7, false], ["t-generico-linear-50", "Ralo linear 50 cm (genérico)", 0.5, false], ["t-generico-linear-90", "Ralo linear 90 cm (genérico)", 0.9, false],
+      ["t-generico-linear-120", "Ralo linear 120 cm (genérico)", 1.2, false], ["t-generico-linear-oculto-70", "Ralo linear oculto (porcelanato) 70 cm (genérico)", 0.7, true]].map(function (m) {
+      return fichaQ(m[0], m[1], { Fabricante: "(genérico, sem marca)", Descricao_ficha: m[1], Comprimento: m[2], Largura: 0.07, Altura: 0.06, Altura_saida: 0.04, DN_saida: 40, Grelha_lisa: m[3] },   /* hid:ok medidas de reserva */
+        "Tipo genérico RA (sem fabricante): comprimento nominal; demais medidas de reserva", ["Largura, Altura, Altura_saida e DN_saida: medida de reserva (sem fabricante) — conferir com o produto comprado"]);
+    })
   });
   function caixaCil(id, nome, tipo, altLetra, descr, sistema) {
     sistema = sistema || "esgoto";
@@ -883,6 +909,18 @@
       cil("aro", "Aro", "y", "0", "-0.006", "0", "min(Largura; Profundidade)/2", "0.006", INOX),
       cil("grelha", "Grelha", "y", "0", "-0.002", "0", "min(Largura; Profundidade)/2*0.8", "0.002", "Preto")];
   };
+  GEO_FAM["hid-ralo-linear"] = function () {
+    /* canal de inox + moldura + grelha com 14 fendas transversais (preto); a versão lisa troca a grelha por tampa rebaixada + a peça de porcelanato rente ao piso */
+    var s = [cxs("canal", "Canal de inox", "0", "-Altura", "0", "Comprimento - 0.008", "Altura - 0.004", "Largura - 0.012", INOX),
+      cxs("moldura", "Moldura", "0", "-0.004", "0", "Comprimento", "0.004", "Largura", INOX),
+      cxs("grelha", "Grelha", "0", "-0.002", "0", "Comprimento - 0.012", "0.002", "Largura - 0.016", INOX, "1 - Grelha_lisa"),
+      cxs("tampa-lisa", "Tampa lisa rebaixada", "0", "-0.012", "0", "Comprimento - 0.012", "0.004", "Largura - 0.016", INOX, "Grelha_lisa"),
+      cxs("peca-porcelanato", "Peça de porcelanato (recebida na tampa)", "0", "-0.008", "0", "Comprimento - 0.016", "0.008", "Largura - 0.02", "Cinza claro", "Grelha_lisa"),
+      cil("corpo-saida", "Corpo de saída", "y", "se(Saida_pos > 0.5; Comprimento/2 - 0.05; 0)", "-Altura - Altura_saida", "0", "max(0.02; se(DN_saida > 0; DN_saida; 40)/2000 + 0.008)", "Altura_saida + 0.002", "PVC")];
+    var i, n = 14;
+    for (i = 0; i < n; i++) s.push(cxs("fenda-" + (i + 1), "Fenda " + (i + 1), "-(Comprimento - 0.03)/2 + (Comprimento - 0.03)*" + (i + 0.5) / n, "-0.0024", "0", "(Comprimento - 0.03)/" + (n * 2.4), "0.0026", "Largura - 0.03", "Preto", "1 - Grelha_lisa"));
+    return s;
+  };
   function geoCaixaCil() {
     return [cil("corpo", "Corpo", "y", "0", "-Altura", "0", "Diametro/2", "Altura - 0.02", "PVC"),
       cil("tampa", "Tampa", "y", "0", "-0.02", "0", "Diametro/2", "0.02", "Cinza claro"),
@@ -1038,8 +1076,9 @@
       x: [X("Peca_ficha", "simnao", false, "Forma 3D", "Corpo, grelha e bocas desenhados pelas cotas da ficha (o mesmo motor da peça do traçado, js/biminstgeo.js)"),
         X("Diametro_corpo", "comprimento", 0, "Dimensões", "Ø do corpo pela ficha (as bocas ficam nesse raio); 0 = a regra antiga (a face da Largura)"),
         X("Saida_altura", "comprimento", 0, "Dimensões", "Eixo da saída acima do fundo do corpo (hSaida da ficha); 0 = no fundo"), XI("Prolongador", "comprimento", 0, "Dimensões", "Prolongador entre o corpo e o porta-grelha (0 = sem): o corpo e as bocas descem essa altura e a grelha fica no piso")] },
-    "hid-ralo": { g: "ralo", p: { D: "min(Largura; Profundidade)", H: "Altura", quadrado: "Grelha_quadrada" }, env: ["0", "-Altura", "0", "Largura", "Altura", "Profundidade"],
-      x: [X("Grelha_quadrada", "simnao", true, "Forma 3D", "Grelha quadrada (lido da descrição do catálogo: QD/QUADRADO); não = redonda", DESC(/\bQD\b|QUADRAD|\bQ\b/i, 1, 0))] },
+    "hid-ralo": { g: "ralo", p: { D: "min(Largura; Profundidade)", H: "Altura", quadrado: "Grelha_quadrada", oculto: "Grelha_oculta" }, env: ["0", "-Altura", "0", "Largura", "Altura", "Profundidade"],
+      x: [X("Grelha_quadrada", "simnao", true, "Forma 3D", "Grelha quadrada (lido da descrição do catálogo: QD/QUADRADO); não = redonda", DESC(/\bQD\b|QUADRAD|\bQ\b/i, 1, 0)),
+        X("Grelha_oculta", "simnao", false, "Forma 3D", "Ralo oculto: tampa lisa que recebe a peça de porcelanato (sem fendas); não = grelha com fendas")] },
     /* CAIXAS ENTERRADAS (27/10/2026): cada uma tem a FORMA do produto da Amanco Wavin (FT FTC000003, págs. 7 a 10) — ver o bloco no js/hidlouca.js.
        `Altura` (a profundidade do ponto de saída, usada pelo nivelamento e pelos conectores) NÃO muda: o desenho é que ganhou a forma do catálogo. */
     "hid-caixa-gordura": { g: "caixa_gordura", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais", Dn: "se(DN_saida > 0; DN_saida; 100)", n3: "1", tg: "se(Estilo_tigre; 1; 0)", yb: "Bocas_abaixo_topo", Fpt: "Porta_tampa_lado", Pl: "se(Estilo_tigre; Prolongador; 0)" },   /* hid:ok DN100 da saída (D1 da ficha) quando o tipo não traz */
@@ -2130,7 +2169,7 @@
         var conf = ["Largura, Profundidade, Altura e DN da saída: bitola do nome do produto (interpretado: a ficha Tigre não cota o desenho); conferir com a peça Tigre"];
         v.Conferir = conf.join("; "); v.A_conferir = true; t.conferir = conf; return;
       }
-      if (/Linear/i.test(d)) ocultar(t, "ralo linear: a família desenha ralo de grelha quadrada/redonda; sem forma modelada do ralo linear");
+      if (/Linear/i.test(d)) ocultar(t, "ralo linear: movido para a família Ralo linear (hid-ralo-linear), com forma de canal; este tipo fica só para o projeto salvo abrir igual");
       else if (/s[óo] corpo/i.test(d)) ocultar(t, "só o corpo (sem grelha): o desenho do ralo é o completo com grelha");
       else ocultar(t, "o nome do produto traz só a grelha e o DN (100 x 40), sem a altura do corpo: cota sem fonte");
     });
@@ -2196,6 +2235,27 @@
     });
     fam.tipos.forEach(function (t) { if (!fica[t.id]) t.legado = true; });
   }
+  /* RALO LINEAR TIGRE: os tipos "Ralo Linear 50/70/90 cm" e "Invisível" do catálogo passam a ter forma (a família do ralo linear). Só o COMPRIMENTO vem do nome do
+     produto; Largura, Altura e DN seguem "a conferir" como no catálogo. O "Invisível" é a tampa lisa. Os tipos antigos de hid-ralo ficam ocultos (projeto salvo abre igual). */
+  function tigreLinear(fam, e) {
+    Cat.porTipo("ralo").forEach(function (it) {
+      if (it.fabricante !== "Tigre" || !/Linear/i.test(txt(it.descricao))) return;
+      var t = montarTipo(e, it);
+      if (/Invis/i.test(txt(it.descricao))) { t.valores.Grelha_lisa = true; }
+      fam.tipos.push(t);
+    });
+  }
+  /* RALO (15/12/2026): tipos GENÉRICOS (sem marca) além dos do catálogo: quadrado 10x10 e 15x15, redondo Ø100 e o ralo oculto (tampa lisa p/ porcelanato).
+     Vão no FIM da lista — o padrão de quem coloca o ralo (o 1º tipo não legado) não muda. Altura e DN: reserva. */
+  function raloGenericos(fam) {
+    if (fam.id !== "hid-ralo") return;
+    [["t-generico-quadrado-10", "Ralo quadrado 10 × 10 cm (genérico)", 0.1, true, false], ["t-generico-quadrado-15", "Ralo quadrado 15 × 15 cm (genérico)", 0.15, true, false],
+      ["t-generico-redondo-100", "Ralo redondo Ø 100 mm (genérico)", 0.1, false, false], ["t-generico-oculto-100", "Ralo oculto 10 × 10 cm — tampa lisa para porcelanato (genérico)", 0.1, true, true]].forEach(function (m) {
+      var t = fichaQ(m[0], m[1], { Fabricante: "(genérico, sem marca)", Descricao_ficha: m[1], Largura: m[2], Profundidade: m[2], Altura: 0.06, DN_saida: 40, Grelha_quadrada: m[3], Grelha_oculta: m[4] },   /* hid:ok medidas de reserva */
+        "Tipo genérico RA (sem fabricante): lado/diâmetro nominal; demais medidas de reserva", ["Altura e DN_saida: medida de reserva (sem fabricante) — conferir com o produto comprado"]);
+      t.avisos = fam.avisos.slice(); fam.tipos.push(t);
+    });
+  }
   function construir(e) {
     var fam = {
       id: e.id, nome: e.nome, categoria: e.categoria, hospedagem: "livre", pset: PSET, origem: "HidCatalogo", aparelhoPrograma: APARELHO[e.id] || null,
@@ -2204,6 +2264,7 @@
       parametros: parametrosDe(e), tipos: [], solidos: JSON.parse(JSON.stringify(e.solidos)), conectores: JSON.parse(JSON.stringify(e.conectores)),
       quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: e.nome }
     };
+    if (e.cortaPiso) fam.cortaPiso = true;   /* embutida no piso: corta a laje, o contrapiso e o porcelanato (BimEdit.furosDosRalos) */
     if (e.servicos) { fam.servicos = JSON.parse(JSON.stringify(e.servicos)); fam.quantitativo.porServicos = true; }   /* N23: os serviços medidos (a base da caixa d'água) — o orçamento é por eles (js/orcmodelo.js) */
     /* LOTE 1b (28/10/2026): tipos de FICHA escritos à mão (peça sem catálogo em dados-fonte/hidro/catalogos): vêm ANTES do genérico, que continua existindo
        (projeto antigo grava "t-generico"). Cada um leva fabricante, documento, página e a cota lida. */
@@ -2214,11 +2275,13 @@
       e.tipos.forEach(function (t) { Cat.porTipo(t).forEach(function (x) { its.push(x); }); });
       its.forEach(function (x) { fam.tipos.push(montarTipo(e, x)); });
     }
+    if (e.id === "hid-ralo-linear") tigreLinear(fam, e);
     enxugar(fam);
     fichaTigre(fam);
     fichaSifonada(fam);
     fichaSifonadaTigre(fam);
     fichaRaloTigre(fam);
+    raloGenericos(fam);
     cotasTigreRegistro(fam);
     ocultarCaixasSemCota(fam);
     /* a miniatura do cartão da família é o tipo que o Colocar insere por padrão (o 1º não legado): o que se vê é o que entra */

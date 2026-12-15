@@ -957,11 +957,23 @@
       function desenharPisos(st) {
         limparGrupo(pisoGrp);
         var AV = global.BimAcabVis; if (!previa() || !AV) return;
+        /* o ralo/caixa sifonada corta o piso acabado também: a película do ambiente leva o furo derivado (js/bimedit.js furosDosRalos) */
+        var furosRalo = []; try { furosRalo = global.BimEdit && global.BimEdit.furosDosRalos && api.avaliar ? global.BimEdit.furosDosRalos(st, api.avaliar) : []; } catch (eFr) { furosRalo = []; }
         (st.ambientes || []).forEach(function (a) {
           var c = a && a.calc, ent = AV.resolver(a && a.acabPiso, "piso");
           if (!c || !ent || !c.contorno || c.contorno.length < 3) return;
           var sh = new THREE.Shape(c.contorno.map(function (q) { return new THREE.Vector2(q.x, q.z); }));
           (c.furos || []).forEach(function (F) { if (F && F.length > 2) sh.holes.push(new THREE.Path(F.map(function (q) { return new THREE.Vector2(q.x, q.z); }))); });
+          /* só o ralo deste ambiente (centro dentro do contorno, na cota do piso) e uma vez por ralo; o 2º furo no mesmo ralo (várias lajes) não repete */
+          var vistosA = {};
+          furosRalo.forEach(function (fr) {
+            if (vistosA[fr.ralo] || Math.abs((+fr.y || 0) - (+c.base || 0)) > 0.5 || !fr.pts || fr.pts.length < 3) return;
+            var dentro = false, ct = c.contorno, i, j;
+            for (i = 0, j = ct.length - 1; i < ct.length; j = i++) { if (((ct[i].z > fr.z) !== (ct[j].z > fr.z)) && (fr.x < (ct[j].x - ct[i].x) * (fr.z - ct[i].z) / (ct[j].z - ct[i].z) + ct[i].x)) dentro = !dentro; }
+            if (!dentro) return;
+            vistosA[fr.ralo] = 1;
+            sh.holes.push(new THREE.Path(fr.pts.map(function (q) { return new THREE.Vector2(q.x, q.z); })));
+          });
           var g = new THREE.ShapeGeometry(sh), ps = g.attributes.position, y = (+c.base || 0) + 0.004;
           for (var i = 0; i < ps.count; i++) ps.setXYZ(i, ps.getX(i), y, ps.getY(i));
           g.computeVertexNormals(); g.computeBoundingSphere();

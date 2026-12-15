@@ -1007,23 +1007,25 @@
   }
 
   /* ---------- grelha (quadrada ou redonda) com fendas escuras ---------- */
-  function grelha(partes, lado, redonda, y, q) {
-    var pg = parte("porta-grelha", "Porta-grelha", BRANCO), gr = parte("grelha", "Grelha", INOX), fe = parte("fendas", "Fendas da grelha", PRETO), h = lado / 2;
+  /* lisa (15/12/2026): ralo OCULTO — tampa lisa, sem fendas, que recebe a peça de porcelanato (tom de piso claro no lugar do inox) */
+  function grelha(partes, lado, redonda, y, q, lisa) {
+    var pg = parte("porta-grelha", "Porta-grelha", BRANCO), gr = parte("grelha", "Grelha", lisa ? CLARO : INOX), fe = parte("fendas", "Fendas da grelha", PRETO), h = lado / 2;
+    if (lisa) { fe = null; }
     if (redonda) {
       torno(pg.m, [[h * 0.86, -0.004], [h, -0.004], [h, y + 0.002], [h * 0.97, y + 0.004], [h * 0.86, y + 0.004]], q.N, { c: [0, 0, 0], fechado: false });
       torno(gr.m, [[h * 0.86, 0], [h * 0.86, y + 0.003], [0, y + 0.0035]], q.N, { c: [0, 0, 0] });
-      [0.25, 0.45, 0.65].forEach(function (r) { torno(fe.m, [[h * r, y + 0.0032], [h * (r + 0.08), y + 0.0032], [h * (r + 0.08), y + 0.0042], [h * r, y + 0.0042]], q.N, { fechado: true }); });
+      if (!lisa) [0.25, 0.45, 0.65].forEach(function (r) { torno(fe.m, [[h * r, y + 0.0032], [h * (r + 0.08), y + 0.0032], [h * (r + 0.08), y + 0.0042], [h * r, y + 0.0042]], q.N, { fechado: true }); });
     } else {
       caixaR(pg.m, { x0: -h, x1: h, y0: -0.004, y1: y + 0.004, z0: -h, z1: h, r: 0.002, rad: 0.006 }, q);
       caixaR(gr.m, { x0: -h * 0.86, x1: h * 0.86, y0: y + 0.002, y1: y + 0.0045, z0: -h * 0.86, z1: h * 0.86, r: 0.0008, rad: 0.004 }, q);
       var n = 6, i, j, p = h * 1.6 / n;
-      for (i = 0; i < n; i++) for (j = 0; j < n; j++) {
+      for (i = 0; i < n && !lisa; i++) for (j = 0; j < n; j++) {
         if ((i === 0 || i === n - 1) && (j === 0 || j === n - 1)) continue;
         var x = -h * 0.8 + p * (i + 0.5), z = -h * 0.8 + p * (j + 0.5);
         caixaR(fe.m, { x0: x - p * 0.3, x1: x + p * 0.3, y0: y + 0.0042, y1: y + 0.0052, z0: z - p * 0.3, z1: z + p * 0.3, r: 0, rad: p * 0.12 }, { k: 1, kv: 0 });
       }
     }
-    partes.push(pg, gr, fe);
+    partes.push(pg, gr); if (fe) partes.push(fe);
   }
   /* FAMÍLIAS CAIXAS (14/11/2026): a caixa sifonada da FICHA (Amanco, "caixas sifonadas e ralos" p.8) desenhada pelo MESMO motor da peça do
      traçado (js/biminstgeo.js HidGeo.peca / cotasPeca) — uma fonte só para o corpo, o porta-grelha, a grelha e as bocas da família e da peça */
@@ -1056,7 +1058,7 @@
     var D = P.D, H = P.H, partes = [], co = parte("corpo", "Corpo", PVC);
     torno(co.m, [[D * 0.18, -H], [D * 0.2, -H + 0.004], [D * 0.36, -H * 0.55], [D * 0.44, -0.012], [D * 0.47, -0.004]], q.N, { c: [0, 0, 0] });
     partes.push(co);
-    grelha(partes, D, !(P.quadrado > 0.5), 0, q);
+    grelha(partes, D, !(P.quadrado > 0.5), 0, q, P.oculto > 0.5);
     return partes;
   }
   function geoCaixaCil(P, q) {
