@@ -8311,6 +8311,16 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var HSR = window.HidSelRede, tsI = est && est.instalacoes && est.instalacoes.trechos;
       if (HSR && HSR.opsApagarTubos && tsI && tsI.length) {
         var ehT = {}; tsI.forEach(function (t) { ehT[String(t.id)] = 1; });
+        /* a CONEXÃO selecionada (joelho, tê… deduzidos da rede): apaga os tocos dela e recua os tubos compridos (js/hidselrede.js opsApagarConexoes) */
+        if (HSR.opsApagarConexoes) {
+          var idsC = ops.filter(function (o) { return o.op === 'apagar' && !ehT[String(o.id)]; }).map(function (o) { return String(o.id); });
+          var rC = idsC.length ? HSR.opsApagarConexoes(est, S._famAval, idsC) : null;
+          if (rC && rC.conexoes) {
+            var ehCx = {}; rC.ids.forEach(function (i) { ehCx[i] = 1; });   /* só os ids que SÃO conexões: família/peça seguem o apagar de sempre */
+            var jaT = {}; ops.forEach(function (o) { if (o.op === 'apagar' && ehT[String(o.id)]) jaT[String(o.id)] = 1; });
+            ops = ops.filter(function (o) { return !(o.op === 'apagar' && ehCx[String(o.id)] && !ehT[String(o.id)]); }).concat(rC.ops.filter(function (o) { return !jaT[String(o.id)]; }));
+          }
+        }
         var idsT = ops.filter(function (o) { return o.op === 'apagar' && ehT[String(o.id)]; }).map(function (o) { return String(o.id); });
         if (idsT.length) {
           var rT = HSR.opsApagarTubos(est, S._famAval, idsT);

@@ -6206,6 +6206,15 @@ try {
 var HSR = window.HidSelRede, tsI = est && est.instalacoes && est.instalacoes.trechos;
 if (HSR && HSR.opsApagarTubos && tsI && tsI.length) {
 var ehT = {}; tsI.forEach(function (t) { ehT[String(t.id)] = 1; });
+if (HSR.opsApagarConexoes) {
+var idsC = ops.filter(function (o) { return o.op === 'apagar' && !ehT[String(o.id)]; }).map(function (o) { return String(o.id); });
+var rC = idsC.length ? HSR.opsApagarConexoes(est, S._famAval, idsC) : null;
+if (rC && rC.conexoes) {
+var ehCx = {}; rC.ids.forEach(function (i) { ehCx[i] = 1; });
+var jaT = {}; ops.forEach(function (o) { if (o.op === 'apagar' && ehT[String(o.id)]) jaT[String(o.id)] = 1; });
+ops = ops.filter(function (o) { return !(o.op === 'apagar' && ehCx[String(o.id)] && !ehT[String(o.id)]); }).concat(rC.ops.filter(function (o) { return !jaT[String(o.id)]; }));
+}
+}
 var idsT = ops.filter(function (o) { return o.op === 'apagar' && ehT[String(o.id)]; }).map(function (o) { return String(o.id); });
 if (idsT.length) {
 var rT = HSR.opsApagarTubos(est, S._famAval, idsT);

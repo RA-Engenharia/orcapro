@@ -21498,7 +21498,7 @@ var t = JSON.parse(JSON.stringify(t0)); t.id = t0.id + "-ficha"; t.nome = t0.nom
 Object.keys(F.v).forEach(function (k) { t.valores[k] = F.v[k]; });
 t.valores.Conferir = F.conferir.join("; "); t.valores.A_conferir = true; t.conferir = F.conferir.slice();
 t.fonte = "Tigre: " + F.v.Edicao_ficha;
-fam.tipos.splice(fam.tipos.indexOf(t0), 0, t);
+fam.tipos.splice(fam.tipos.indexOf(t0), 1); fam.tipos.unshift(t); fam.tipos.splice(1, 0, t0);
 fam.tipoIcone = t.id;
 });
 }
@@ -51452,6 +51452,34 @@ ops.push(toco); nTocos++;
 });
 return { ops: ops, tocos: nTocos };
 }
+function opsApagarConexoes(estado, avaliarFam, ids) {
+var I = BI(), ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), porId = {}, ops = [], feitos = {}, nC = 0, idsCx = [];
+ts.forEach(function (t) { porId[String(t.id)] = t; });
+var R = null; try { R = I ? I.rede(estado, avaliarFam) : null; } catch (e) { R = null; }
+var cxs = arr(R && R.conexoes), alvo = {}; arr(ids).forEach(function (u) { alvo[idDe(u)] = 1; });
+var novo = {};
+cxs.forEach(function (c) {
+if (!c || !alvo[String(c.id)] || !isFinite(num(c.x, NaN))) return;
+nC++; idsCx.push(String(c.id)); var N = { x: c.x, y: c.y, z: c.z };
+arr(c.ramos).map(String).forEach(function (rid) {
+var t = porId[rid]; if (!t || feitos[rid] === "apagar") return;
+var L = d3(t.p1, t.p2);
+if (!(L > TOCO_MAX)) { feitos[rid] = "apagar"; delete novo[rid]; return; }
+var n = novo[rid] || JSON.parse(JSON.stringify(t)), e = d3(n.p1, N) <= d3(n.p2, N) ? "p1" : "p2", o = e === "p1" ? "p2" : "p1";
+if (d3(n[e], N) > 0.15) return;
+var Lk = d3(n.p1, n.p2), k = TOCO / Lk, P = n[e], Q = n[o];
+n[e] = { x: r4(P.x + (Q.x - P.x) * k), y: Math.round((P.y + (Q.y - P.y) * k) * 1e6) / 1e6, z: r4(P.z + (Q.z - P.z) * k) };
+novo[rid] = n; feitos[rid] = "recua";
+});
+});
+Object.keys(feitos).forEach(function (rid) {
+if (feitos[rid] === "apagar") { ops.push({ op: "apagar", id: rid }); return; }
+var n = novo[rid], o = { op: "trecho" };
+Object.keys(n).forEach(function (k) { if (["comprimento", "comprimentoH", "desnivel", "inclinacao", "avisos"].indexOf(k) < 0) o[k] = n[k]; });
+ops.push(o);
+});
+return { ops: ops, conexoes: nC, ids: idsCx };
+}
 function ajustarCaixaAoTubo(estado, avaliarFam, uids) {
 var ids = arr(uids).map(idDe), ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), fams = arr(estado && estado.familias), pks = arr(estado && estado.instalacoes && estado.instalacoes.pecas);
 var tubo = ts.filter(function (t) { return ids.indexOf(String(t.id)) >= 0; }), fam = fams.filter(function (f) { return f && ids.indexOf(String(f.id)) >= 0 && /caixa|ralo/.test(String(f.famId)); }),
@@ -51587,7 +51615,7 @@ redeG = { estado: estado, aval: avaliarFam, n: nOps, R: R }; return R;
 function esquecerRede() { redeG = null; }
 var HidSelRede = {
 VERSAO: 2, redeGuardada: redeGuardada, esquecerRede: esquecerRede, stats: stats, NIVEIS: NIVEIS, GRUPOS_TROCA: GRUPOS_TROCA,
-trechoDe: trechoDe, sistemaDe: sistemaDe, opsApagarTubos: opsApagarTubos, ajustarCaixaAoTubo: ajustarCaixaAoTubo, TOCO: TOCO, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
+trechoDe: trechoDe, sistemaDe: sistemaDe, opsApagarTubos: opsApagarTubos, opsApagarConexoes: opsApagarConexoes, ajustarCaixaAoTubo: ajustarCaixaAoTubo, TOCO: TOCO, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
 trocarSistema: trocarSistema, destinosPara: destinosPara, textoNivel: textoNivel, mesmoConjunto: mesmoConjunto, _indice: indice
 };
 global.HidSelRede = HidSelRede;

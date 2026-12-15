@@ -2181,7 +2181,9 @@
       Object.keys(F.v).forEach(function (k) { t.valores[k] = F.v[k]; });
       t.valores.Conferir = F.conferir.join("; "); t.valores.A_conferir = true; t.conferir = F.conferir.slice();
       t.fonte = "Tigre: " + F.v.Edicao_ficha;
-      fam.tipos.splice(fam.tipos.indexOf(t0), 0, t);
+      /* ⚠ 15/12/2026 (o Rogério colocou a caixa e "não deu nada"): o tipo da ficha Tigre é o PRIMEIRO da família — quem coloca a caixa pega o
+         tipos[0], que era o Amanco (sem prolongador desenhado). Só a ordem muda: os ids e os projetos salvos ficam iguais. */
+      fam.tipos.splice(fam.tipos.indexOf(t0), 1); fam.tipos.unshift(t); fam.tipos.splice(1, 0, t0);
       fam.tipoIcone = t.id;   /* a miniatura do seletor sai do tipo da ficha Tigre (tools/hid-icones.html) */
     });
   }

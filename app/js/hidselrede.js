@@ -287,6 +287,39 @@
     return { ops: ops, tocos: nTocos };
   }
 
+  /* APAGAR A CONEXÃO (15/12/2026, pedido do Rogério, com print de um tê solto que "não apaga de jeito nenhum"): a conexão não é gravada — o
+     'apagar' do id dela não fazia nada, e ela continuava nascendo dos tocos. Agora: cada tubo da conexão com ≤ TOCO_MAX (o toco) é apagado; o
+     tubo comprido RECUA 3 cm (TOCO) na ponta que está no nó — sai da distância de "mesmo nó" (2,1 cm) e fica com a ponta livre. A conexão some.
+     → { ops, conexoes } (só os ids que são conexões da rede; o resto da seleção segue o caminho de sempre) */
+  function opsApagarConexoes(estado, avaliarFam, ids) {
+    var I = BI(), ts = arr(estado && estado.instalacoes && estado.instalacoes.trechos), porId = {}, ops = [], feitos = {}, nC = 0, idsCx = [];
+    ts.forEach(function (t) { porId[String(t.id)] = t; });
+    var R = null; try { R = I ? I.rede(estado, avaliarFam) : null; } catch (e) { R = null; }
+    var cxs = arr(R && R.conexoes), alvo = {}; arr(ids).forEach(function (u) { alvo[idDe(u)] = 1; });
+    var novo = {};   /* o trecho recuado (um tubo pode recuar nas DUAS pontas, se as duas conexões foram selecionadas) */
+    cxs.forEach(function (c) {
+      if (!c || !alvo[String(c.id)] || !isFinite(num(c.x, NaN))) return;
+      nC++; idsCx.push(String(c.id)); var N = { x: c.x, y: c.y, z: c.z };
+      arr(c.ramos).map(String).forEach(function (rid) {
+        var t = porId[rid]; if (!t || feitos[rid] === "apagar") return;
+        var L = d3(t.p1, t.p2);
+        if (!(L > TOCO_MAX)) { feitos[rid] = "apagar"; delete novo[rid]; return; }
+        var n = novo[rid] || JSON.parse(JSON.stringify(t)), e = d3(n.p1, N) <= d3(n.p2, N) ? "p1" : "p2", o = e === "p1" ? "p2" : "p1";
+        if (d3(n[e], N) > 0.15) return;   // hid:ok a ponta deste tubo não está nesta conexão
+        var Lk = d3(n.p1, n.p2), k = TOCO / Lk, P = n[e], Q = n[o];
+        n[e] = { x: r4(P.x + (Q.x - P.x) * k), y: Math.round((P.y + (Q.y - P.y) * k) * 1e6) / 1e6, z: r4(P.z + (Q.z - P.z) * k) };
+        novo[rid] = n; feitos[rid] = "recua";
+      });
+    });
+    Object.keys(feitos).forEach(function (rid) {
+      if (feitos[rid] === "apagar") { ops.push({ op: "apagar", id: rid }); return; }
+      var n = novo[rid], o = { op: "trecho" };
+      Object.keys(n).forEach(function (k) { if (["comprimento", "comprimentoH", "desnivel", "inclinacao", "avisos"].indexOf(k) < 0) o[k] = n[k]; });
+      ops.push(o);
+    });
+    return { ops: ops, conexoes: nC, ids: idsCx };
+  }
+
   /* ================================================================ AJUSTAR A CAIXA AO TUBO (15/12/2026, pedido do Rogério)
      Seleção = 1 caixa (família de caixa com prolongador — gordura/inspeção Tigre, sifonada — ou peça caixa do traçado) + 1 tubo. O TUBO não
      mexe: a ponta dele mais perto da caixa dá a cota; a boca da caixa mais perto dessa ponta (em planta) tem de ficar nessa cota. A caixa
@@ -449,7 +482,7 @@
 
   var HidSelRede = {
     VERSAO: 2, redeGuardada: redeGuardada, esquecerRede: esquecerRede, stats: stats, NIVEIS: NIVEIS, GRUPOS_TROCA: GRUPOS_TROCA,
-    trechoDe: trechoDe, sistemaDe: sistemaDe, opsApagarTubos: opsApagarTubos, ajustarCaixaAoTubo: ajustarCaixaAoTubo, TOCO: TOCO, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
+    trechoDe: trechoDe, sistemaDe: sistemaDe, opsApagarTubos: opsApagarTubos, opsApagarConexoes: opsApagarConexoes, ajustarCaixaAoTubo: ajustarCaixaAoTubo, TOCO: TOCO, planoContexto: planoContexto, porDn: porDn, tuboDoElemento: tuboDoElemento, proximoNivelTab: proximoNivelTab, podeTab: podeTab, tabPasso: tabPasso,
     trocarSistema: trocarSistema, destinosPara: destinosPara, textoNivel: textoNivel, mesmoConjunto: mesmoConjunto, _indice: indice
   };
   global.HidSelRede = HidSelRede;
