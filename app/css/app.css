@@ -5711,7 +5711,30 @@ button.pv-kpi { padding: 8px 12px 8px; }
  * ⚠ A barra mora DENTRO da Descrição (position:absolute nela, à direita): ancorada na linha
  *   inteira ela cobriria os números que a pessoa está lendo.
  * ⚠ Sem mouse (tablet no canteiro) não existe "apontar": a barra fica embaixo do texto, à mostra. */
-html table.tbl.tbl-nt { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--surface); }
+/* Tons da planilha leitura, todos derivados dos tokens do OrçaPRO (--aco, --navy, --surface), então valem na pele clássica e na cara nova.
+ *  faixa da etapa = aço puxado para o navy (mais claro que o navy puro, que ficava quase preto);
+ *  zebra / hover / seleção = o mesmo aço em 3 doses (leve < média < forte), para o hover aparecer por cima da zebra e a seleção por cima do hover. */
+html table.tbl.tbl-nt {
+  --nt-faixa: color-mix(in srgb, var(--aco) 55%, var(--navy));
+  --nt-faixa-hover: color-mix(in srgb, var(--nt-faixa) 93%, #fff);
+  --nt-zebra: color-mix(in srgb, var(--aco) 4%, var(--surface));
+  --nt-hover: color-mix(in srgb, var(--aco) 9%, var(--surface));
+  --nt-sel: color-mix(in srgb, var(--aco) 15%, var(--surface));
+  --nt-vb: color-mix(in srgb, var(--aco) 10%, var(--surface));
+  --nt-vb-zebra: color-mix(in srgb, var(--aco) 13%, var(--surface));
+  --nt-vb-hover: color-mix(in srgb, var(--aco) 18%, var(--surface));
+  --nt-sobre-faixa-fraco: color-mix(in srgb, #fff 90%, var(--nt-faixa));
+  width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--surface);
+}
+[data-tema="dark"] table.tbl.tbl-nt {
+  --nt-faixa: color-mix(in srgb, var(--aco) 40%, var(--navy));
+  --nt-zebra: color-mix(in srgb, var(--aco) 8%, var(--surface));
+  --nt-hover: color-mix(in srgb, var(--aco) 13%, var(--surface));
+  --nt-sel: color-mix(in srgb, var(--aco) 22%, var(--surface));
+  --nt-vb: color-mix(in srgb, var(--aco) 13%, var(--surface));
+  --nt-vb-zebra: color-mix(in srgb, var(--aco) 17%, var(--surface));
+  --nt-vb-hover: color-mix(in srgb, var(--aco) 24%, var(--surface));
+}
 html table.tbl.tbl-nt th, html table.tbl.tbl-nt td { border: 1px solid var(--linha); padding: 8px 8px; vertical-align: middle; }
 html table.tbl.tbl-nt thead th { position: sticky; top: 0; z-index: 4; background: var(--surface-2); text-transform: uppercase; font-size: 10.5px;
   letter-spacing: .06em; font-weight: 800; text-align: center; white-space: nowrap; color: var(--texto); border-bottom: 2px solid var(--linha-forte);
@@ -5721,28 +5744,42 @@ html table.tbl.tbl-nt .nt-c-chk, html table.tbl.tbl-nt .nt-c-grip { width: 1%; t
 html table.tbl.tbl-nt .nt-c-item { width: 1%; text-align: center; white-space: nowrap; font-weight: 700; }
 html table.tbl.tbl-nt .nt-c-banco, html table.tbl.tbl-nt .nt-c-cod, html table.tbl.tbl-nt .nt-c-und { width: 1%; text-align: center; white-space: nowrap; }
 html table.tbl.tbl-nt .nt-c-q, html table.tbl.tbl-nt .nt-c-vu, html table.tbl.tbl-nt .nt-c-vb, html table.tbl.tbl-nt .nt-c-tot, html table.tbl.tbl-nt .nt-c-peso { width: 1%; white-space: nowrap; }
-html table.tbl.tbl-nt td.num { font-family: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace; text-align: right; font-variant-numeric: tabular-nums; }
+/* ⚠ Números na fonte do sistema (pedido do Rogério: a monoespaçada ficou feia). O que mantém as casas
+   alinhadas à direita é o tabular-nums, não a fonte monoespaçada: sem ele "1.111,11" e "8.888,88" teriam larguras diferentes. */
+html table.tbl.tbl-nt td.num { font-family: var(--fonte); text-align: right; font-variant-numeric: tabular-nums; }
+/* ⚠ a barra da etapa/sub etapa (com mouse) mora na ÚLTIMA célula vazia antes do Total e se abre para a ESQUERDA a partir dela:
+   assim nunca cobre o Total, qualquer que seja a largura das colunas (com left: 100% da Descrição, numa tela estreita ela
+   podia passar por cima do Total — revisão Codex 1.2.541). No toque fica a cópia estática da Descrição (.nt-barra-toque). */
+html table.tbl.tbl-nt td.nt-c-acoes { position: relative; }
+html table.tbl.tbl-nt td.nt-c-acoes > .nt-barra { right: 2px; }
 html table.tbl.tbl-nt td.nt-c-desc { position: relative; padding-left: 16px; line-height: 1.4; }
 html table.tbl.tbl-nt td.nt-c-tot { font-weight: 800; }
 html table.tbl.tbl-nt td.nt-c-peso { font-size: 10px; color: var(--texto-fraco); }
-html table.tbl.tbl-nt td.nt-c-vb { background: var(--tinta-aco); color: var(--aco); font-weight: 600; }
+html table.tbl.tbl-nt td.nt-c-vb { background: var(--nt-vb); color: color-mix(in srgb, var(--aco) 75%, var(--texto)); font-weight: 600; }
 [data-tema="dark"] table.tbl.tbl-nt td.nt-c-vb { color: var(--aco-claro); }
-html table.tbl.tbl-nt tr.nt-lin:hover > td { background: var(--surface-2); }
-html table.tbl.tbl-nt tr.nt-lin:hover > td.nt-c-vb { background: color-mix(in srgb, var(--surface-2) 70%, var(--aco) 30%); }
-html table.tbl.tbl-nt tr.lin-sel > td { background: var(--tinta-aco); }
+/* zebra nas linhas de ITEM (a classe nt-par vem de js/planilhant.js e recomeça em cada etapa e sub etapa). Ordem de força: zebra < hover < seleção. */
+/* ⚠ :where(:not(.lin-vaga)): a vaga do órgão tem fundo amarelo próprio (sinal de item não lido) e a zebra o cobria só nas vagas pares.
+   O :where é o que segura a ORDEM zebra < hover < seleção: um :not() puro soma uma classe à força da zebra e ela passava a ganhar
+   do hover e da seleção nas linhas pares (revisão Codex 1.2.541, volta 2). */
+html table.tbl.tbl-nt tr.nt-lin.nt-par:where(:not(.lin-vaga)) > td { background: var(--nt-zebra); }
+html table.tbl.tbl-nt tr.nt-lin.nt-par:where(:not(.lin-vaga)) > td.nt-c-vb { background: var(--nt-vb-zebra); }
+html table.tbl.tbl-nt tr.nt-lin:hover > td { background: var(--nt-hover); }
+html table.tbl.tbl-nt tr.nt-lin:hover > td.nt-c-vb { background: var(--nt-vb-hover); }
+html table.tbl.tbl-nt tr.nt-lin.lin-sel > td, html table.tbl.tbl-nt tr.nt-lin.lin-sel:hover > td { background: var(--nt-sel); }
+html table.tbl.tbl-nt tr.nt-lin.lin-sel > td.nt-c-vb, html table.tbl.tbl-nt tr.nt-lin.lin-sel:hover > td.nt-c-vb { background: var(--nt-vb-hover); }
 html table.tbl.tbl-nt tr.lin-sel > td:first-child { box-shadow: inset 3px 0 0 var(--aco); }
 html table.tbl.tbl-nt .nt-banco { display: inline-block; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase;
   padding: 3px 6px; border-radius: 4px; background: var(--tinta-aco); color: var(--col-ref); }
 html table.tbl.tbl-nt .nt-banco.proprio { background: var(--tinta-aviso); color: var(--amarelo); }
 [data-tema="dark"] table.tbl.tbl-nt .nt-banco { color: var(--aco-claro); }
 html table.tbl.tbl-nt .nt-des { display: block; margin-top: 3px; font-size: 9px; font-weight: 700; color: var(--col-nosso); }
-html table.tbl.tbl-nt .nt-cod { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px; color: var(--texto-fraco); }
+html table.tbl.tbl-nt .nt-cod { font-family: var(--fonte); font-variant-numeric: tabular-nums; letter-spacing: .01em; font-size: 11.5px; color: var(--texto-fraco); }
 html table.tbl.tbl-nt .nt-cod.cod-click { cursor: pointer; }
 html table.tbl.tbl-nt .nt-cod.cod-click:hover { color: var(--texto); text-decoration: underline; }
 /* no máximo 2 linhas (o texto inteiro fica no title da célula, como no modo compacto): linha baixa como no NT */
 html table.tbl.tbl-nt .nt-txt { text-transform: uppercase; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 html table.tbl.tbl-nt .nt-cell { width: 72px; min-width: 0; text-align: right; border: 1px solid transparent; background: transparent; box-shadow: none;
-  font-family: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: 12.5px; padding: 3px 4px; }
+  font-family: var(--fonte); font-variant-numeric: tabular-nums; font-size: 12.5px; padding: 3px 4px; }
 html table.tbl.tbl-nt .nt-cell:hover { border-color: var(--linha); }
 html table.tbl.tbl-nt .nt-cell:focus { border-color: var(--aco); background: var(--surface); outline: none; box-shadow: var(--anel); }
 html table.tbl.tbl-nt .nt-cell.cell-erro { border-color: var(--vermelho); background: var(--tinta-alerta); }
@@ -5752,21 +5789,30 @@ html table.tbl.tbl-nt tr.nt-arrastando > td { opacity: .45; }
 html table.tbl.tbl-nt tr.nt-alvo-cima > td { box-shadow: inset 0 2px 0 var(--aco); }
 html table.tbl.tbl-nt tr.nt-alvo-baixo > td { box-shadow: inset 0 -2px 0 var(--aco); }
 html table.tbl.tbl-nt input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--aco); }
-/* etapa: faixa no navy do OrçaPRO (o mesmo fundo do total da planilha clássica); sub etapa: faixa clara */
-html table.tbl.tbl-nt tr.nt-etapa > td { background: var(--tot-fundo); color: #fff; border-color: var(--tot-fundo); font-weight: 800; }
+/* etapa: faixa em aço do OrçaPRO (--nt-faixa: o aço puxado para o navy; o navy puro, o mesmo do total da planilha clássica, ficava quase preto); sub etapa: faixa clara */
+html table.tbl.tbl-nt tr.nt-etapa > td { background: var(--nt-faixa); color: #fff; border-color: var(--nt-faixa); font-weight: 800; }
+/* ⚠ O HOVER QUE APAGAVA A FAIXA DA ETAPA (14/12/2026). O texto da etapa é BRANCO fixo; quem pintava o fundo no hover eram regras
+   genéricas de tabela que só conhecem texto escuro: `html[data-visual="nova"] .tbl tbody tr:hover > td` (visual.css, fundo --surface-2 quase
+   branco; empatava em força com a regra da faixa e, por vir depois, ganhava) e `table.tbl tr.etapa-row td[data-toggle-etapa]:hover` (fundo
+   --surface-3 na célula do número da etapa). Branco sobre quase branco: "SERVIÇOS COMPLEMENTARES" sumia. Aqui a faixa tem o PRÓPRIO hover,
+   com força maior que as duas (4 classes e 4 tags): continua escura, só clareia um degrau, e o texto branco fica a mais de 4,5:1. Não tirar. */
+html table.tbl.tbl-nt tr.nt-etapa:hover > td { background: var(--nt-faixa-hover); color: #fff; border-color: var(--nt-faixa-hover); }
 /* a etapa clássica pinta uma faixa azul em TODA célula (table.tbl tr.etapa-row td): aqui só a 1ª, no aço */
 html table.tbl.tbl-nt tr.etapa-row > td { box-shadow: none; }
 html table.tbl.tbl-nt tr.nt-etapa > td:first-child { box-shadow: inset 4px 0 0 var(--aco-claro); }
-html table.tbl.tbl-nt tr.nt-etapa > td.nt-c-vb { background: color-mix(in srgb, var(--tot-fundo) 88%, #fff 12%); }
-html table.tbl.tbl-nt tr.nt-etapa > td.nt-c-peso { color: var(--sobre-navy-fraco); }
+html table.tbl.tbl-nt tr.nt-etapa > td.nt-c-vb { background: color-mix(in srgb, var(--nt-faixa) 90%, #fff 10%); }
+html table.tbl.tbl-nt tr.nt-etapa:hover > td.nt-c-vb { background: color-mix(in srgb, var(--nt-faixa-hover) 90%, #fff 10%); }
+html table.tbl.tbl-nt tr.nt-etapa > td.nt-c-peso { color: var(--nt-sobre-faixa-fraco); }
 html table.tbl.tbl-nt tr.nt-etapa .nt-nome { text-transform: uppercase; letter-spacing: .02em; }
 html table.tbl.tbl-nt tr.nt-sub > td { background: var(--surface-3); font-weight: 800; }
 html table.tbl.tbl-nt .nt-nome { cursor: pointer; }
-html table.tbl.tbl-nt .nt-nome small { font-weight: 400; opacity: .7; font-size: 11px; }
-html table.tbl.tbl-nt .nt-chev { display: inline-block; width: 16px; color: var(--sobre-navy-fraco); }
+/* .88 e não .7: com .7 a contagem caía para 4,29:1 na faixa escura com o mouse em cima (mínimo 4,5) */
+html table.tbl.tbl-nt .nt-nome small { font-weight: 400; opacity: .88; font-size: 11px; }
+html table.tbl.tbl-nt .nt-chev { display: inline-block; width: 16px; color: var(--nt-sobre-faixa-fraco); }
 html table.tbl.tbl-nt tr.nt-sub .nt-chev { color: var(--aco); }
 html table.tbl.tbl-nt .nt-c-item[data-toggle-etapa] { cursor: pointer; }
-html table.tbl.tbl-nt .pill.nt-adic { background: rgba(255, 255, 255, .14); color: var(--sobre-navy-aviso); }
+/* fundo ESCURECIDO (não clareado): amarelo sobre a faixa clareada dava 3,3:1 no escuro com o mouse em cima; assim fica em 7:1 ou mais */
+html table.tbl.tbl-nt .pill.nt-adic { background: rgba(0, 0, 0, .28); color: var(--sobre-navy-aviso); }
 html table.tbl.tbl-nt .pill.nt-modo { background: var(--tinta-aco); color: var(--aco); font-size: 10px; }
 html table.tbl.tbl-nt td.nt-vazia { color: var(--texto-fraco); font-size: 12px; }
 /* a barra de botões: ícone em cima, nome embaixo */
@@ -5774,6 +5820,17 @@ html table.tbl.tbl-nt .nt-barra { display: none; position: absolute; right: 6px;
   align-items: stretch; gap: 2px; padding: 4px; background: var(--surface); color: var(--texto); border: 1px solid var(--linha);
   border-radius: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, .14); white-space: nowrap; font-weight: 400; }
 html table.tbl.tbl-nt tr:hover > td > .nt-barra, html table.tbl.tbl-nt tr:focus-within > td > .nt-barra, html table.tbl.tbl-nt tr.lin-sel > td > .nt-barra { display: flex; }
+/* ⚠ A BARRA DA ETAPA E DA SUB-ETAPA NÃO PODE COBRIR O NOME (14/12/2026). Na linha do item a barra mora à direita da Descrição, mas na etapa
+   ela tem 7 botões (mais de 450 px com rótulo, ~260 px só com ícone) e a Descrição tem ~420 px: a barra cobria o nome justamente quando o
+   mouse estava em cima da faixa (print do Rogério). Medido a 1440 px: só tirar os rótulos NÃO basta (a barra seguia sobre o nome).
+   Como as células Quant., Und., V. unit e V. unit (BDI) da etapa são VAZIAS, a barra começa na borda direita da Descrição e se estende por
+   elas, sem tocar o nome nem o Total. Só com mouse: no toque a barra é estática, embaixo do texto, com os rótulos (a dica do botão não
+   existe sem mouse). A dica (title) continua em cada botão. */
+@media (hover: hover) {
+  html table.tbl.tbl-nt .nt-barra-toque { display: none !important; }
+  html table.tbl.tbl-nt tr.nt-etapa .nt-bt, html table.tbl.tbl-nt tr.nt-sub .nt-bt { min-width: 34px; padding: 7px 6px; }
+  html table.tbl.tbl-nt tr.nt-etapa .nt-bt span, html table.tbl.tbl-nt tr.nt-sub .nt-bt span { display: none; }
+}
 html table.tbl.tbl-nt .nt-bt { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 54px;
   padding: 5px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--texto-fraco); cursor: pointer; font: inherit; }
 html table.tbl.tbl-nt .nt-bt span { font-size: 10px; font-weight: 700; color: var(--texto-fraco); }
@@ -5787,6 +5844,7 @@ html table.tbl.tbl-nt .nt-bt:disabled { opacity: .35; cursor: default; }
 html table.tbl.tbl-nt .nt-trava { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 6px; color: var(--texto-fraco); }
 html table.tbl.tbl-nt .nt-trava span { font-size: 10px; font-weight: 700; }
 @media (hover: none) {
+  html table.tbl.tbl-nt .nt-barra-mouse { display: none !important; }
   html table.tbl.tbl-nt .nt-barra { display: flex; flex-wrap: wrap; position: static; transform: none; box-shadow: none; border: 0; padding: 6px 0 0; background: transparent; }
 }
 /* o total: pé da tabela, preso embaixo quando a planilha está no modo fixo (js/plfixa.js) */

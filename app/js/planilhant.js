@@ -104,11 +104,13 @@
             ' <small>(' + nIt + (nIt === 1 ? " item" : " itens") + ')</small></span>' +
             (ehIdent ? ' <span class="pill ident-edital">fora da planilha do órgão</span>' : '') +
             (e.opcional ? ' <span class="pill nt-adic" title="Na proposta esta etapa sai como adicional, fora do valor total">adicional</span>' : '') +
-            '<div class="nt-barra">' + barraEt + '</div></td>' +
-          vazias(3) + '<td class="nt-c-vb"></td>' +
+            '<div class="nt-barra nt-barra-toque">' + barraEt + '</div></td>' +
+          vazias(3) + '<td class="nt-c-vb nt-c-acoes"><div class="nt-barra nt-barra-mouse">' + barraEt + '</div></td>' +
           '<td class="num nt-c-tot">' + Util.fmtMoeda(venda) + '</td><td class="num nt-c-peso">' + pct(PlanilhaNT.peso(venda, soma)) + '</td></tr>';
 
         var subs = Orcamento.subEtapas(e), idxDe = {}, valido = {}, soltos = [], blocos = {};
+        /* zebra: conta as linhas de item e recomeça em cada etapa e em cada sub etapa (a sub etapa recolhida esconde o bloco inteiro, então a alternância não quebra) */
+        var zebra = 0;
         (e.itens || []).forEach(function (it, ii) { idxDe[it.id] = ii; });
         subs.forEach(function (sx) { valido[sx.id] = true; blocos[sx.id] = []; });
         (e.itens || []).forEach(function (it) {
@@ -148,7 +150,7 @@
             (it.vaga === true ? ' <span class="pill vaga-pill" title="' + esc(it.vagaMotivo || "item não lido") + '">vaga do órgão</span>' : "") +
             (it.modoCusto && it.modoCusto !== "total" && Orcamento.MODOS_CUSTO[it.modoCusto] ? ' <span class="pill nt-modo" title="' + esc(Orcamento.MODOS_CUSTO[it.modoCusto].ajuda) + '">' + esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") +
             (licAv && licAv.porItem && licAv.porItem[it.id] ? ' <span class="pill lic-alerta" title="Preço unitário com BDI acima da referência do órgão. Não bloqueia; confira.">acima do órgão</span>' : "");
-          var out = '<tr class="lin nt-lin' + (recL ? " oculta" : "") + (abcFora ? " abc-fora" : "") + (eSel ? " lin-sel" : "") + (it.vaga === true ? " lin-vaga" : "") + '" data-etapa-linhas="' + cadeia + '" data-sel="' + chave + '">' +
+          var out = '<tr class="lin nt-lin' + (abcFora ? "" : (zebra++ % 2 ? " nt-par" : "")) + (recL ? " oculta" : "") + (abcFora ? " abc-fora" : "") + (eSel ? " lin-sel" : "") + (it.vaga === true ? " lin-vaga" : "") + '" data-etapa-linhas="' + cadeia + '" data-sel="' + chave + '">' +
             '<td class="nt-c-chk"><input type="checkbox" data-acao="pl-nt-sel" data-item="' + chave + '"' + (eSel ? " checked" : "") + ' aria-label="Selecionar o item ' + esc(L.numero) + '"></td>' +
             '<td class="nt-c-grip">' + (trav ? '' : '<span class="nt-grip" draggable="true" data-nt-arrasta="' + chave + '" title="Arraste para mudar a ordem dentro da etapa">⠇⠇</span>') + '</td>' +
             '<td class="nt-c-item num-item" title="Clique para selecionar a linha. Ctrl ou Shift + clique seleciona várias.">' + esc(L.numero || Orcamento.itemNumero(ei, ii)) +
@@ -178,6 +180,7 @@
           return out;
         }
 
+        zebra = 0;
         soltos.forEach(function (it) { h += linha(it, ""); });
         if (lanc && LancRapido.mostraApos(lanc, "fim", e.id)) h += lancHtml(e.id, rec);
         subs.forEach(function (sx, si) {
@@ -192,10 +195,11 @@
             '<td></td><td class="nt-c-grip"></td><td class="nt-c-item" data-toggle-etapa="' + sx.id + '">' + (g.numero ? esc(g.numero) : '<span title="Recebe o número assim que tiver o primeiro item">—</span>') + '</td><td></td><td></td>' +
             '<td class="nt-c-desc"><span class="nt-nome" data-toggle-etapa="' + sx.id + '" title="' + (recS ? "Expandir" : "Recolher") + ' esta sub etapa">' +
               '<span class="nt-chev" data-chevron-etapa="' + sx.id + '">' + (recS ? "▸" : "▾") + '</span>' + esc(sx.nome) +
-              ' <small>(' + g.qtdItens + (g.qtdItens === 1 ? " item" : " itens") + ')</small></span><div class="nt-barra">' + barraS + '</div></td>' +
-            vazias(3) + '<td class="nt-c-vb"></td>' +
+              ' <small>(' + g.qtdItens + (g.qtdItens === 1 ? " item" : " itens") + ')</small></span><div class="nt-barra nt-barra-toque">' + barraS + '</div></td>' +
+            vazias(3) + '<td class="nt-c-vb nt-c-acoes"><div class="nt-barra nt-barra-mouse">' + barraS + '</div></td>' +
             '<td class="num nt-c-tot">' + Util.fmtMoeda(g.precoTotal) + '</td><td class="num nt-c-peso">' + pct(PlanilhaNT.peso(g.precoTotal, soma)) + '</td></tr>';
           if (!lst.length) h += '<tr data-etapa-linhas="' + sx.id + ' ' + e.id + '"' + ((rec || recS) ? ' class="oculta"' : "") + '><td colspan="' + COLS + '" class="nt-vazia">Sub etapa ainda sem itens — use <b>Composição</b> ou <b>Insumo</b> na barra da linha acima.</td></tr>';
+          zebra = 0;
           lst.forEach(function (it) { h += linha(it, sx.id); });
           if (lanc && LancRapido.mostraApos(lanc, "sub", sx.id, e.id)) h += lancHtml(sx.id + " " + e.id, rec || recS);
         });
