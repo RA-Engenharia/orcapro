@@ -140565,6 +140565,10 @@ larg: M.larg || 0.40, alt: M.alt || 0.25, aplicacao: "", cota: COTA_PADRAO[sis],
 peca: (par && par.peca) || (sis === "eletrica" ? "caixa_4x2" : "ralo_sifonado"), pecaDn: "", pecaMat: "pvc", alturaPiso: 0.30, dh: 2.50, cotaAuto: !!S.gravidade && this._previaHidro() };
 return c;
 },
+_aplicarSentido: function (c, S) {
+if (!c || !S || !S.gravidade) return;
+if (c.sentido === "sobe") this._sobe = true; else if (c.sentido === "desce") this._sobe = false;
+},
 setaDescida: function (p1, p2, sistema, inclinacaoPct, sobe) {
 var I = BI(), S = I && I.SISTEMAS[sistema]; if (!S || !S.gravidade || !p1 || !p2) return null;
 var Lh = Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.z - p1.z, 2)); if (!(Lh > 1e-3)) return null;
@@ -140654,7 +140658,7 @@ this._ref = null;
 if (ferr === "linha-ref") { this.cfg.ferramenta = "linha-ref"; var sisR = (par && par.sistema) || (ant && ant.sistema) || "esgoto"; if (this.cfg.sistema !== sisR) this.mudarCfg("i:sistema", sisR); }
 if (ferr === "acessorio") { this.cfg.ferramenta = "acessorio"; this.cfg.famId = (par && par.famId) || "ra-registro-gaveta"; this.cfg.tipoId = (par && par.tipoId) || ""; }
 if (ferr === "conexao-manual") { this.cfg.ferramenta = "conexao-manual"; this.cfg.tipoConexao = (par && par.tipo) || ""; this.cfg.matConexao = (par && par.material) || ""; }
-if (ant && ferr === "tubo" && ant.ferramenta === "tubo") { ["sistema", "material", "dn", "pn", "classe", "iso", "cota", "cotaAuto", "inclinacao", "aplicacao", "angulo"].forEach(function (k) { this.cfg[k] = ant[k]; }, this); }
+if (ant && ferr === "tubo" && ant.ferramenta === "tubo") { ["sistema", "material", "dn", "pn", "classe", "iso", "cota", "cotaAuto", "inclinacao", "aplicacao", "angulo", "sentido"].forEach(function (k) { this.cfg[k] = ant[k]; }, this); }
 if (par && par.sistema && ferr === "tubo" && this.cfg.sistema !== par.sistema) this.mudarCfg("i:sistema", par.sistema);
 b.editarArmar("inst", {});
 try {
@@ -140675,7 +140679,7 @@ else if (c.ferramenta === "conexao-manual") t = this.dicaConexaoManual();
 else if (c.ferramenta === "linha-ref") t = this.dicaLinhaRef();
 else if (c.ferramenta === "peca") t = I.PECAS[c.peca].nome + ": clique onde colocar" + (S.grupo === "eletrica" ? " (altura do piso em Propriedades)" : " (no piso)") + ". Esc encerra.";
 else if (!this._previaHidro()) t = S.nome + " " + (I.MATERIAIS[c.material] && I.MATERIAIS[c.material].secao === "retangular" ? Math.round(c.larg * 100) + "×" + Math.round(c.alt * 100) + " cm" : "DN " + c.dn) +
-": clique o INÍCIO e os pontos seguintes (cota inicial " + fmt(c.cota, 2) + " m" + (S.gravidade ? ", descendo " + fmt(c.inclinacao, 2) + "%" : "") + "). Clique num ponto de aparelho, na ponta ou no meio de outro tubo para ligar. Esc encerra.";
+": clique o INÍCIO e os pontos seguintes (cota inicial " + fmt(c.cota, 2) + " m" + (S.gravidade ? (c.sentido === "sobe" ? ", subindo " : ", descendo ") + fmt(c.inclinacao, 2) + "%" : "") + "). Clique num ponto de aparelho, na ponta ou no meio de outro tubo para ligar. Esc encerra.";
 else t = S.nome + " " + (I.MATERIAIS[c.material] && I.MATERIAIS[c.material].secao === "retangular" ? Math.round(c.larg * 100) + "×" + Math.round(c.alt * 100) + " cm" : "DN " + c.dn) +
 ": clique o INÍCIO e os pontos seguintes (altura de trabalho " + fmt(this.alturaTrabalho(false), 2) + " m do nível" + (c.cotaAuto && S.gravidade ? " — automática, logo abaixo do piso" : "") + (S.gravidade ? ", inclinação " + fmt(c.inclinacao, 2) + "%" : "") + "; o traço anda a 90° e 45°" + (c.angulo === "livre" ? " — ÂNGULO LIVRE ligado" : "") + "). Clique num ponto de aparelho, num tubo vertical, na ponta ou no meio de outro tubo para ligar. Esc encerra.";
 status(t);
@@ -140882,6 +140886,7 @@ if (dnAp && dnAp !== c.dn && Mdn && (Mdn.dns || []).indexOf(dnAp) >= 0) { c.dn =
 }
 if (sobreLouca) dnMsg += " (clique no corpo da peça: o traço parte do ponto de ligação dela.)";
 this._sobe = !!(alvo && S.gravidade && (alvo.tipo === "vertical" || alvo.tipo === "meio" || (alvo.tipo === "ponta" && this._pontaDeCima(est, alvo))));
+this._aplicarSentido(c, S);
 var yT = r4(base + this.alturaTrabalho(this._sobe));
 if (alvo && alvo.tipo === "aparelho" && !S.gravidade && global.HidMao) yT = r4(global.HidMao.nivelPonto(yT, alvo.y));
 var q0 = alvo ? { x: alvo.x, y: alvo.tipo === "vertical" && !(ev && ev._corte) ? yT : alvo.y, z: alvo.z } : { x: r4(p.x), y: yT, z: r4(p.z) };
@@ -140928,7 +140933,7 @@ if (tC) {
 var naP1 = Math.abs(tC.p1.x - alvo.x) + Math.abs(tC.p1.z - alvo.z) + Math.abs(tC.p1.y - alvo.y) <= 3 * I.TOL + 1e-6, longe = naP1 ? tC.p2 : tC.p1, perto = naP1 ? tC.p1 : tC.p2;
 var dh = Math.hypot(perto.x - longe.x, perto.z - longe.z);
 this._contDe = { id: tC.id, longe: { x: longe.x, y: longe.y, z: longe.z }, perto: { x: perto.x, y: perto.y, z: perto.z }, naP1: naP1, i: dh > 1e-6 ? (perto.y - longe.y) / dh : null };
-if (S.gravidade && dh > 1e-6 && Math.abs(perto.y - longe.y) > 1e-6) { this._incHerdada = c.inclinacao; c.inclinacao = r4(Math.abs(perto.y - longe.y) / dh * 100); this._sobe = perto.y > longe.y; }
+if (S.gravidade && dh > 1e-6 && Math.abs(perto.y - longe.y) > 1e-6) { this._incHerdada = c.inclinacao; c.inclinacao = r4(Math.abs(perto.y - longe.y) / dh * 100); this._sobe = perto.y > longe.y; this._aplicarSentido(c, S); }
 }
 }
 this._meioAgua = null;
@@ -141855,7 +141860,8 @@ var cota = [{ id: "i:cota", rotulo: "Altura de trabalho (do nível)" + (c.cotaAu
 if (!this._previaHidro()) cota = [{ id: "i:cota", rotulo: "Cota inicial (do nível)", unidade: "m", tipo: "numero", passo: "0.05", valor: c.cota }];
 if (S.gravidade) {
 var im = I.inclinacaoMinima(c.sistema, c.dn);
-cota.push({ id: "i:inclinacao", rotulo: "Inclinação", unidade: "%", tipo: "numero", passo: "0.1", valor: c.inclinacao },
+cota.push({ id: "i:sentido", rotulo: "Sentido do traço", tipo: "lista", valor: c.sentido || "auto", opcoes: [{ id: "auto", rotulo: "Automático" }, { id: "desce", rotulo: "Descendo (a favor do fluxo)" }, { id: "sobe", rotulo: "Subindo (de trás para frente)" }], dica: "Descendo: o traço sai do aparelho e cai até o destino. Subindo: começa no destino (caixa, tubo de queda) e sobe até o aparelho; o fluxo gravado continua descendo." },
+{ id: "i:inclinacao", rotulo: "Inclinação", unidade: "%", tipo: "numero", passo: "0.1", valor: c.inclinacao },
 ro("i:imin", "Mínima da norma", fmt(im, 2) + "%", c.sistema === "esgoto" ? "ABNT NBR 8160: 2% até DN 75; 1% a partir de DN 100." : "ABNT NBR 10844: condutor horizontal com no mínimo 0,5%."));
 }
 var b = B(), ctx = this._ctx(), ed = ctx && ctx.edit;
@@ -141918,6 +141924,7 @@ c.pn = M.pn || ""; c.classe = M.classe || ""; c.iso = M.iso || ""; c.bitola = M.
 } else if (k === "famId" || k === "tipoId") { c[k] = String(valor); if (k === "famId") c.tipoId = "";
 } else if (k === "dn") { c.dn = num(valor, c.dn); if (I.SISTEMAS[c.sistema].gravidade) c.inclinacao = Math.max(c.inclinacao, this.inclinacaoDn(c.sistema, c.dn)); }
 else if (k === "peca") { c.peca = valor; c.pecaDn = ""; }
+else if (k === "sentido") { c.sentido = /^(desce|sobe)$/.test(valor) ? valor : "auto"; this._aplicarSentido(c, I.SISTEMAS[c.sistema]); }
 else if (["cota", "inclinacao", "larg", "alt", "alturaPiso", "dh"].indexOf(k) >= 0) { var v = num(valor, NaN); if (isFinite(v)) { c[k] = v; if (k === "cota") { c.cotaAuto = false; if (this.mudarAltura(v)) return; } } }
 else if (["pn", "classe", "iso", "bitola", "aplicacao", "pecaDn", "pecaMat"].indexOf(k) >= 0) c[k] = String(valor);
 else if (k === "angulo") c.angulo = valor === "livre" || valor === "orto" ? valor : "orto45";
