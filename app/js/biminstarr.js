@@ -58,6 +58,13 @@
   function igual(a, b) { return dist(a, b) <= 1e-6; }
   function fmt(v, c) { return (Math.round(v * Math.pow(10, c == null ? 2 : c)) / Math.pow(10, c == null ? 2 : c)).toFixed(c == null ? 2 : c).replace(".", ","); }
   var ZERO = { x: 0, y: 0, z: 0 };
+  /* as caixas do catálogo que são FAMÍLIA (gordura, inspeção, sifonada, areia — js/hidfamilias.js): arrastam com a rede, como a caixa-peça */
+  var FAM_CAIXA = /^hid-caixa-/;
+  function ehCaixaFam(uid) {
+    var s = String(uid || ""); if (!/^edit:/.test(s) || !global.BIM || !global.BIM.editarEstado) return false;
+    var e = null; try { e = global.BIM.editarEstado(); } catch (x) { e = null; }
+    var id = s.slice(5); return !!(e && e.estado && arr(e.estado.familias).some(function (f) { return f && String(f.id) === id && FAM_CAIXA.test(String(f.famId || "")); }));
+  }
   /* parâmetro do ponto q no INTERIOR do segmento a–b (longe das pontas) a menos de tol do eixo; senão null */
   function interior(q, a, b, tol) {
     var ab = sub(b, a), L2 = dot(ab, ab); if (!(L2 > 1e-12)) return null;
@@ -101,11 +108,18 @@
     function falha(e) { return { ok: false, erro: e, ops: [], avisos: [], conflitos: [], corrigir: [], curtos: [], quebras: [], trocas: [], mudaram: [], pontes: [] }; }
     if (len(d) < 1e-4) return falha("Arraste sem deslocamento.");
     var R0 = I.rede(estado, avaliarFam), porT = {}, porP = {}, M = {}, MP = {}, nos = [], avisos = [];
+    /* ⚠ A CAIXA QUE É FAMÍLIA (16/12/2026, pedido do Rogério: "caixa de gordura, de extensão, sifonada… movimentar a caixa, o tubo aumenta e a
+       caixa vai descendo de acordo com a inclinação do tubo"). A caixa de gordura do catálogo Tigre é FAMÍLIA (hid-caixa-*), não peça do grafo:
+       o arraste comum da família não levava os tubos presos nos conectores. Aqui ela anda como a caixa-peça: os tubos ligados nos conectores
+       acompanham e, se o tubo que chega esticar, a família DESCE para ele manter a inclinação (ramo da família no abaixar). */
+    var porF = {}, MF = {}, FCH = {};
+    arr(estado && estado.familias).forEach(function (f) { if (f && f.id != null && FAM_CAIXA.test(String(f.famId || ""))) porF[String(f.id)] = f; });
     TS.forEach(function (t) { porT[t.id] = t; }); PS.forEach(function (p) { porP[p.id] = p; });
     arr(alvos).forEach(function (a) {
       a = txt(a).replace(/^edit:/, "");
       if (porT[a]) M[a] = 1;
       else if (porP[a]) MP[a] = 1;
+      else if (porF[a]) MF[a] = porF[a];
       else {
         var c = R0.conexoes.filter(function (x) { return x.id === a; })[0];
         if (c) {
@@ -123,12 +137,12 @@
         else if (arr(ins.acessorios).some(function (x) { return x.id === a; })) avisos.push("o registro " + a + " anda com o tubo dele (arraste o tubo)");
       }
     });
-    if (!Object.keys(M).length && !Object.keys(MP).length && !nos.length) return falha("Nada para arrastar: selecione um tubo, uma conexão ou uma caixa.");
+    if (!Object.keys(M).length && !Object.keys(MP).length && !Object.keys(MF).length && !nos.length) return falha("Nada para arrastar: selecione um tubo, uma conexão ou uma caixa.");
     /* --- o que é FIXO na ponta de um trecho (pela rede de antes) */
     function ligEm(tid, P) { return R0.ligacoes.filter(function (l) { return l.trecho === tid && dist(l, P) <= TOL + I.TOL_CONECTOR; })[0] || null; }
     function fixoPonta(t, k) {
       var l = ligEm(t.id, t[k]);
-      if (l) { if (l.tipo === "peca" && MP[l.alvo]) return null; return { tipo: l.tipo, id: l.alvo, trecho: t.id }; }
+      if (l) { if (l.tipo === "peca" && MP[l.alvo]) return null; if (l.famInst != null && MF[String(l.famInst)]) return null; return { tipo: l.tipo, id: l.alvo, trecho: t.id }; }
       if (R0.continuacoes.some(function (c) { return c.trecho === t.id && c.ponta === k; })) return { tipo: "continua", id: t.id, trecho: t.id };
       return null;
     }
@@ -190,6 +204,16 @@
       var p = porP[pid]; PCH[pid] = { x: p.x + d.x, y: p.y + d.y, z: p.z + d.z };
       R0.ligacoes.forEach(function (l) {
         if (l.tipo !== "peca" || l.alvo !== pid || M[l.trecho]) return;
+        var t = porT[l.trecho]; if (!t) return;
+        var k = dist(t.p1, l) <= dist(t.p2, l) ? "p1" : "p2";
+        MOV.push({ P0: cp(t[k]), disp: d, sis: t.sistema });
+      });
+    });
+    /* a CAIXA-FAMÍLIA anda; os tubos presos nos conectores dela acompanham */
+    Object.keys(MF).forEach(function (fid) {
+      var fi = MF[fid]; FCH[fid] = { x: num(fi.x, 0) + d.x, y: num(fi.y, 0) + d.y, z: num(fi.z, 0) + d.z };
+      R0.ligacoes.forEach(function (l) {
+        if (l.famInst == null || String(l.famInst) !== fid || M[l.trecho]) return;
         var t = porT[l.trecho]; if (!t) return;
         var k = dist(t.p1, l) <= dist(t.p2, l) ? "p1" : "p2";
         MOV.push({ P0: cp(t[k]), disp: d, sis: t.sistema });
@@ -294,6 +318,24 @@
       /* ⚠ (16/12/2026, pedido do Rogério) a CAIXA QUE O USUÁRIO ARRASTOU desce com o tubo que esticou: a inclinação do
          tubo fica 100% e quem se adapta é a caixa; tudo o que está ligado nela desce o mesmo tanto (o que sai dela
          desce inteiro e leva a jusante junto). Antes ela ficava na cota antiga e o tubo chegava abaixo dela */
+      var lf = null;
+      Object.keys(MF).forEach(function (fid) {
+        if (lf) return; var o = { x: FCH[fid].x - num(MF[fid].x, 0), y: FCH[fid].y - num(MF[fid].y, 0), z: FCH[fid].z - num(MF[fid].z, 0) };
+        lf = R0.ligacoes.filter(function (l) { return l.famInst != null && String(l.famInst) === fid && dist(P0, { x: l.x + o.x, y: l.y + o.y, z: l.z + o.z }) <= TOL + I.TOL_CONECTOR; })[0] || null;
+      });
+      if (lf) {
+        var fidD = String(lf.famInst), jaF = desceuP["f:" + fidD] || 0, exF = r4(dl - jaF); if (exF <= 1e-6) return true;   // hid:ok 0,001 mm
+        desceuP["f:" + fidD] = r4(jaF + exF); FCH[fidD].y = r4(FCH[fidD].y - exF);
+        avisos.push("a caixa " + fidD + " desceu " + fmt(desceuP["f:" + fidD] * 100, 1) + " cm para o tubo manter a inclinação");
+        var okF = true;
+        R0.ligacoes.forEach(function (l) {
+          if (l.famInst == null || String(l.famInst) !== fidD || l.trecho === pular || !G[l.trecho]) return;
+          var gg = G[l.trecho], kk = dist(gg.p1, l) <= dist(gg.p2, l) ? "p1" : "p2";
+          if (kk === "p1") { var p2f = cp(gg.p2); gg.p1.y = r4(gg.p1.y - exF); gg.p2.y = r4(gg.p2.y - exF); gg.mudou = true; baixou[l.trecho] = 1; if (!abaixar(p2f, exF, sis, visto, l.trecho)) okF = false; }
+          else { gg.p2.y = r4(gg.p2.y - exF); gg.mudou = true; baixou[l.trecho] = 1; }
+        });
+        return okF;
+      }
       if (pc && MP[pc.id] && PCH[pc.id]) {
         var ja = desceuP[pc.id] || 0, ex = r4(dl - ja); if (ex <= 1e-6) return true;
         desceuP[pc.id] = r4(ja + ex); PCH[pc.id].y = r4(PCH[pc.id].y - ex);
@@ -429,6 +471,16 @@
     var E1 = {}; Object.keys(estado || {}).forEach(function (k) { E1[k] = estado[k]; });
     E1.instalacoes = {}; Object.keys(ins).forEach(function (k) { E1.instalacoes[k] = ins[k]; });
     E1.instalacoes.trechos = tNovos; E1.instalacoes.pecas = pNovos;
+    /* a caixa-família: "mover" (planta) + "elevar" (cota) — as ops de sempre do editor (js/bimedit.js, js/bimelevar.js) */
+    if (Object.keys(MF).length) {
+      E1.familias = arr(estado.familias).map(function (f) {
+        var ch = f && FCH[String(f.id)]; if (!ch) return f;
+        var dyF = r4(ch.y - num(f.y, 0));
+        ops.push({ op: "mover", id: f.id, cx: r4(ch.x), cz: r4(ch.z) });
+        if (Math.abs(dyF) > 1e-6) ops.push({ op: "elevar", ids: [f.id], dy: dyF });   // hid:ok 0,001 mm
+        var f2 = {}; Object.keys(f).forEach(function (k) { f2[k] = f[k]; }); f2.x = r4(ch.x); f2.y = r4(ch.y); f2.z = r4(ch.z); return f2;
+      });
+    }
     var R1 = I.rede(E1, avaliarFam);
     /* conexões trocadas (o ângulo mudou) */
     function chave(c) { return arr(c.ramos).slice().sort().join("|") + "@" + c.sistema; }
@@ -886,7 +938,7 @@
     return res;
   }
 
-  var BimInstArr = { VERSAO: 2, girarJoelho: girarJoelho, girarPossivel: girarPossivel, arrastar: arrastar, encaixe: encaixe, _interior: interior, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro };
+  var BimInstArr = { VERSAO: 2, girarJoelho: girarJoelho, girarPossivel: girarPossivel, arrastar: arrastar, encaixe: encaixe, _interior: interior, registrosAfetados: registrosAfetados, arrastarComRegistro: arrastarComRegistro, ehCaixaFam: ehCaixaFam };
 
   /* ================================================================ A TELA (navegador) */
   if (typeof document !== "undefined") {
@@ -900,7 +952,7 @@
         if (!U || !U.ehInst || !b || !/^edit:/.test(s) || /^edit:ac\d/.test(s)) return false;
         if (U._previaHidro && !U._previaHidro()) return false;   /* P8 (junção 18/10/2026): arrastar o tubo com a rede só com a prévia hidro */
         try { var e = b.editarEstado ? b.editarEstado() : null; if (!e || !e.estado) return false; } catch (x) { return false; }
-        return !!U.ehInst(s);
+        return !!U.ehInst(s) || ehCaixaFam(s);
       },
       _est: function () { var b = B(); try { var e = b.editarEstado(); return e ? e.estado : null; } catch (x) { return null; } },
       _aval: function () { var b = B(); return function (f, t, i) { return b.familiaAvaliar(f, t, i); }; },
@@ -921,7 +973,7 @@
       iniciar: function (vista, uid, ev, P) {
         var b = B(), U = global.BimInstUI; if (!b || !U || !this.pode(uid)) return false;
         this.fecharPainel(); this._fecharCota();
-        var sel = (b.selecao().uids || []).filter(function (u) { return /^edit:/.test(u) && !/^edit:ac\d/.test(u) && U.ehInst(u); });
+        var sel = (b.selecao().uids || []).filter(function (u) { return /^edit:/.test(u) && !/^edit:ac\d/.test(u) && (U.ehInst(u) || ehCaixaFam(u)); });
         if (sel.indexOf(uid) < 0) { b.selecionar([uid], "trocar"); sel = [uid]; }
         var E = this._est(); if (!E) return false;
         var id = uid.slice(5), t = arr(E.instalacoes && E.instalacoes.trechos).filter(function (x) { return x.id === id; })[0];

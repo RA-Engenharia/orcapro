@@ -80,7 +80,11 @@
     return dx * dx + dy * dy > l * l;
   }
   /* o menor passo de um toque da roda, em unidades da cena: uma fração do modelo (nunca zero) */
-  function pisoZoom(tamModelo) { return Math.max(num(tamModelo) * 0.004, 0.01); }
+  /* ⚠ 16/12/2026 (o Rogério: "perto das conexões o zoom vai muito rápido"): era 0,4% do modelo (8 cm por toque numa casa de 20 m,
+     a 30 cm de um joelho = um quarto da distância de uma vez). Agora 0,15% (3 cm), com 5 mm de mínimo: perto da peça a roda anda
+     devagar e continua atravessando. O passo comum de um dente é PASSO_RODA (era ×1,12, agora ×1,08). */
+  var PASSO_RODA = 1.08;
+  function pisoZoom(tamModelo) { return Math.max(num(tamModelo) * 0.0015, 0.005); }
   /* UM toque da roda. o = { dP: distância câmera→ponto do cursor, dAlvo: câmera→alvo da órbita, f: fator (<1 aproxima),
      piso, minD, maxD }.
      → { modo: "escala", g }  : camera e alvo escalam em torno do ponto (o de sempre, o ponto fica parado na tela)
@@ -170,7 +174,7 @@
   var BimMouse = {
     TECLAS: TECLAS, LIMIAR_PIVO: LIMIAR_PIVO,
     campoDeTexto: campoDeTexto, acaoDaTecla: acaoDaTecla, passoLateral: passoLateral, vaiGirar: vaiGirar,
-    passouDoLimiar: passouDoLimiar, pisoZoom: pisoZoom, passoZoom: passoZoom,
+    passouDoLimiar: passouDoLimiar, pisoZoom: pisoZoom, passoZoom: passoZoom, PASSO_RODA: PASSO_RODA,
     instalar: instalar
   };
   global.BimMouse = BimMouse;

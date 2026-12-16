@@ -887,13 +887,36 @@
       /* preferência do aparelho: "0" = a faixa rola para o lado como antes (sem o "Mais painéis"). As e2e de clique em massa nos comandos usam. */
       try { if (global.localStorage && global.localStorage.getItem("orcapro:bim:fita-mais") === "0") return; } catch (eLs) {}
       if (!disp || fita.offsetParent === null || fita.scrollWidth <= disp + 1 || raiz.getAttribute("data-rv-foco") === "1") return;
+      /* ⚠ FLUIDEZ DO CLIQUE (16/12/2026, o Rogério: "o hidrossanitário meio que travando"). Medido (e2e-hid-fluidez, perfil): clicar num
+         tubo levava 340–550 ms até as Propriedades, e o maior pedaço era ESTE ajuste (passos 2–5 medem a faixa a cada painel movido,
+         encolhido ou só-ícone: cada leitura refaz o layout da página com o BIM aberto). Para a MESMA faixa (assinatura do conteúdo), na
+         MESMA largura, escala e contexto, o resultado é sempre o mesmo — então o arranjo da 1ª vez fica guardado e as seguintes só o
+         repõem, com UMA leitura que confere que coube como da 1ª vez. Não conferiu → apaga a memória e faz a conta inteira (o de sempre).
+         `_ajusteLento` (as e2e que comparam as duas maneiras) desliga a memória junto. */
+      var chaveAj = null;
+      try {
+        var icoPref = global.localStorage ? String(global.localStorage.getItem("orcapro:bim:fita-icones")) : "";
+        chaveAj = fita.__rvSig ? [fita.__rvSig, disp, this._fitaZoom, raiz.getAttribute("data-fx-ctx") || "", global.BimRibbon && global.BimRibbon.abaAtiva ? global.BimRibbon.abaAtiva() : "", icoPref, semAreaTransf ? 1 : 0].join("\u0001") : null;
+      } catch (eCh) { chaveAj = null; }
+      var memoAj = chaveAj && !this._ajusteLento && this._ajMemo ? this._ajMemo[chaveAj] : null;
+      if (memoAj) {
+        this._ajMemoUsos = (this._ajMemoUsos || 0) + 1;
+        if (this._reporFita(fita, raiz, memoAj, disp, reabrir)) return;
+        delete this._ajMemo[chaveAj]; this._ajMemoFalhas = (this._ajMemoFalhas || 0) + 1;
+        this._ajustarFita(); return;
+      }
       /* 2) cria o "Mais" e manda para ele, da direita para a esquerda, o que não cabe (o 1º painel só vai se ainda faltar lugar) */
-      var mais = el("div", "rv-painel rv-fita-mais"), rec = el("button", "rv-painel-rec"), corpo = el("div", "rv-fita-mais-corpo");
-      rec.type = "button"; rec.setAttribute("data-rv-rec", "mais"); rec.setAttribute("aria-haspopup", "true"); rec.setAttribute("aria-expanded", "false");
-      rec.innerHTML = ico("camadas", 32) + '<span class="rv-painel-rec-nome">Mais painéis<span class="rv-painel-rec-seta" aria-hidden="true">▾</span></span>';
-      rec.onclick = function (ev) { if (ev) ev.stopPropagation(); self._abrirPainelFita(mais, mais.getAttribute("data-aberto") !== "1"); };
-      mais.appendChild(rec); mais.appendChild(corpo);
+      var nm0 = this._novoMais(), mais = nm0.mais, rec = nm0.rec, corpo = nm0.corpo;
       fita.appendChild(mais);
+      var guardarAj = function () {
+        if (!chaveAj || self._ajusteLento) return;
+        try {
+          var m = self._ajMemo || (self._ajMemo = {}), ks = Object.keys(m); if (ks.length > 40) delete m[ks[0]];   /* poucas faixas por sessão: um teto só para não crescer sem fim */
+          m[chaveAj] = { cabe: fita.scrollWidth <= disp + 1, ps: [].map.call(fita.querySelectorAll(".rv-painel[data-ord]"), function (p) {
+            return { o: p.getAttribute("data-ord"), m: !!(p.parentNode && p.parentNode.classList && p.parentNode.classList.contains("rv-fita-mais-corpo")), e: p.hasAttribute("data-rv-encolhido"), i: p.hasAttribute("data-rv-icones"), s: p.hasAttribute("data-rv-sai-sel") };
+          }) };
+        } catch (eG) {}
+      };
       var paineis = [].filter.call(fita.children, function (c) { return c !== mais && c.classList && c.classList.contains("rv-painel") && !c.hasAttribute("data-rv-sai-sel"); });
       var movidos = 0, n = paineis.length;
       /* FLUIDEZ (04/12/2026): o laço abaixo lia a largura da faixa depois de CADA painel movido, e cada leitura refazia o layout
@@ -971,6 +994,7 @@
           areaT.setAttribute("data-rv-sai-sel", "1"); areaT.style.display = "none";
           this._saiAreaTransf = true;
           this._ajustarFita();
+          guardarAj();   /* o arranjo FINAL (com a Área de transferência fora) vale para esta chave também */
           return;
         }
       }
@@ -1012,13 +1036,44 @@
         if (ultI) mais.style.display = "";
         break;
       }
-      if (!movidos) { fita.removeChild(mais); return; }
+      if (!movidos) { fita.removeChild(mais); guardarAj(); return; }
+      this._fecharMais(raiz, mais, rec, corpo, movidos, reabrir);
+      guardarAj();
+    },
+    /* o botão "Mais painéis" (vazio): o mesmo nos dois caminhos do ajuste */
+    _novoMais: function () {
+      var self = this, mais = el("div", "rv-painel rv-fita-mais"), rec = el("button", "rv-painel-rec"), corpo = el("div", "rv-fita-mais-corpo");
+      rec.type = "button"; rec.setAttribute("data-rv-rec", "mais"); rec.setAttribute("aria-haspopup", "true"); rec.setAttribute("aria-expanded", "false");
+      rec.innerHTML = ico("camadas", 32) + '<span class="rv-painel-rec-nome">Mais painéis<span class="rv-painel-rec-seta" aria-hidden="true">▾</span></span>';
+      rec.onclick = function (ev) { if (ev) ev.stopPropagation(); self._abrirPainelFita(mais, mais.getAttribute("data-aberto") !== "1"); };
+      mais.appendChild(rec); mais.appendChild(corpo);
+      return { mais: mais, rec: rec, corpo: corpo };
+    },
+    _fecharMais: function (raiz, mais, rec, corpo, movidos, reabrir) {
+      var self = this;
       raiz.setAttribute("data-rv-recolhe", "1");
       rec.setAttribute("data-rv-n", String(movidos));
       rec.title = "Mais painéis (" + movidos + "): abrir os comandos que não couberam na faixa";
       if (corpo.querySelector('.rv-cmd[aria-pressed="true"]')) rec.setAttribute("data-rv-ligado", "1");
       [].forEach.call(corpo.querySelectorAll(".rv-cmd"), function (b) { b.scrollIntoView = function () { self._abrirPainelFita(mais, true); }; });
       if (reabrir) self._abrirPainelFita(mais, true);
+    },
+    /* repõe o arranjo guardado (FLUIDEZ DO CLIQUE, acima): sem medir nada no caminho; UMA leitura no fim confere. → coube como da 1ª vez? */
+    _reporFita: function (fita, raiz, memo, disp, reabrir) {
+      var self = this, porOrd = {};
+      [].forEach.call(fita.querySelectorAll(".rv-painel[data-ord]"), function (p) { porOrd[p.getAttribute("data-ord")] = p; });
+      if (Object.keys(porOrd).length !== memo.ps.length || memo.ps.some(function (q) { return !porOrd[q.o]; })) return false;
+      var nm = null, movidos = 0;
+      memo.ps.forEach(function (q) {
+        var p = porOrd[q.o];
+        if (q.s) { p.setAttribute("data-rv-sai-sel", "1"); p.style.display = "none"; self._saiAreaTransf = false; }
+        if (q.e) self._encolherPainel(p, true);
+        if (q.i) p.setAttribute("data-rv-icones", "1");
+        if (q.m) { if (!nm) { nm = self._novoMais(); fita.appendChild(nm.mais); } nm.corpo.appendChild(p); movidos++; }
+      });
+      if ((fita.scrollWidth <= disp + 1) !== memo.cabe) return false;
+      if (nm) this._fecharMais(raiz, nm.mais, nm.rec, nm.corpo, movidos, reabrir);
+      return true;
     },
     /* o painel com os botões GRANDES em pilha pequena (sim = true) ou de volta como o pintarFita o fez (sim = false). Devolve se mudou.
        Os botões são os MESMOS nós (o clique, o data-rv-cmd e o aria-label ficam); muda a classe, o ícone (32 → 16 px), o rótulo

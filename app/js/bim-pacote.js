@@ -6052,15 +6052,58 @@ orb.mouseButtons.LEFT = b.LEFT; orb.mouseButtons.MIDDLE = b.MIDDLE; orb.mouseBut
 }
 S._navBotoes = navBotoes;
 var _pivo = null;
+var _giroP = null, _giroInercia = 0, _vY = new THREE.Vector3(0, 1, 0);
+function giroAplicar(P, dx, dy) {
+var h = canvasEl.clientHeight || 1, k = 2 * Math.PI * (orbit.rotateSpeed || 1) / h;
+var off = new THREE.Vector3(), q = new THREE.Quaternion();
+q.setFromAxisAngle(_vY, -dx * k);
+off.subVectors(camera.position, P).applyQuaternion(q); camera.position.copy(P).add(off);
+off.subVectors(orbit.target, P).applyQuaternion(q); orbit.target.copy(P).add(off);
+var fw = new THREE.Vector3().subVectors(orbit.target, camera.position).normalize();
+var dir = new THREE.Vector3().crossVectors(fw, _vY);
+if (dir.lengthSq() > 1e-8 && dy) {
+dir.normalize(); q.setFromAxisAngle(dir, -dy * k);
+var fw2 = fw.clone().applyQuaternion(q), ang = fw2.angleTo(_vY);
+if (ang > 0.02 && ang < Math.PI - 0.02) {
+off.subVectors(camera.position, P).applyQuaternion(q); camera.position.copy(P).add(off);
+off.subVectors(orbit.target, P).applyQuaternion(q); orbit.target.copy(P).add(off);
+}
+}
+orbit.update();
+}
 canvasEl.addEventListener('pointermove', function (e) {
+var g = _giroP;
+if (g && e.pointerId === g.id) {
+var dx = e.clientX - g.x, dy = e.clientY - g.y; g.x = e.clientX; g.y = e.clientY;
+var ag = performance.now(), dt = Math.max(ag - g.t, 1); g.t = ag;
+g.vx = g.vx * 0.5 + (dx / dt) * 0.5; g.vy = g.vy * 0.5 + (dy / dt) * 0.5;
+giroAplicar(g.P, dx, dy);
+return;
+}
 var p = _pivo; if (!p || e.pointerId !== p.id) return;
 var BMp = window.BimMouse; if (!BMp || !BMp.passouDoLimiar(p.x, p.y, e.clientX, e.clientY)) return;
 _pivo = null;
 var P = pontoSobCursor(p.x, p.y); if (!P) return;
 if (S._cancelTween) S._cancelTween();
-orbit.target.copy(P); S._ultimoPivo = { x: P.x, y: P.y, z: P.z };
+if (_giroInercia) { cancelAnimationFrame(_giroInercia); _giroInercia = 0; }
+var amortG = orbit.enableDamping; orbit.enableDamping = false; try { orbit.update(); } catch (_) {} orbit.enableDamping = amortG;
+orbit.enableRotate = false;
+_giroP = { id: e.pointerId, P: P.clone ? P.clone() : new THREE.Vector3(P.x, P.y, P.z), x: e.clientX, y: e.clientY, t: performance.now(), vx: 0, vy: 0 };
+S._ultimoPivo = { x: P.x, y: P.y, z: P.z };
 }, true);
-function soltarPivo() { _pivo = null; }
+function soltarPivo(e) {
+_pivo = null;
+var g = _giroP; if (!g) return;
+_giroP = null; orbit.enableRotate = true;
+if (!orbit.enableDamping || (e && e.type === 'pointercancel') || performance.now() - g.t > 80) return;
+var vx = g.vx * 16, vy = g.vy * 16, fr = 1 - (orbit.dampingFactor || 0.08);
+(function passo() {
+if (!S || !S.alive || _giroP || (Math.abs(vx) < 0.05 && Math.abs(vy) < 0.05)) { _giroInercia = 0; return; }
+giroAplicar(g.P, vx, vy); vx *= fr; vy *= fr;
+_giroInercia = requestAnimationFrame(passo);
+})();
+}
+S._giroEstado = function () { return { girando: !!_giroP, inercia: !!_giroInercia, enableRotate: orbit.enableRotate }; };
 canvasEl.addEventListener('pointerup', soltarPivo, true); canvasEl.addEventListener('pointercancel', soltarPivo, true);
 canvasEl.setAttribute('data-bim-nav', '1');
 canvasEl.addEventListener('pointerdown', function (e) {
@@ -6327,10 +6370,10 @@ var P = pontoDoZoom(e.clientX, e.clientY);
 if (P && P.clone().sub(camera.position).dot(dirZ) <= 0) { _zMem = null; P = pontoDoZoom(e.clientX, e.clientY); if (P && P.clone().sub(camera.position).dot(dirZ) <= 0) P = null; }
 if (!P) P = camera.position.clone().addScaledVector(dirZ, Math.max(camera.position.distanceTo(orbit.target), 1e-3));
 var ZSz = window.BimZoomSuave, zA = ZSz ? zoomSuaveAnim() : null;
-var f = ZSz ? Math.exp(ZSz.logFator(e, 1.12, rcz.height)) : (e.deltaY > 0 ? 1.12 : 1 / 1.12), BMz = window.BimMouse;
+var BMz = window.BimMouse, PR = BMz && BMz.PASSO_RODA ? BMz.PASSO_RODA : 1.12, f = ZSz ? Math.exp(ZSz.logFator(e, PR, rcz.height)) : (e.deltaY > 0 ? PR : 1 / PR);
 if (!(Math.abs(f - 1) > 1e-6)) return;
 var dAlvoZ = camera.position.distanceTo(orbit.target) * (zA ? Math.exp(zA.falta(function (m) { return m.modo === 'escala'; })) : 1);
-var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: dAlvoZ, f: f, piso: BMz.pisoZoom(tamModelo()) * (ZSz ? Math.min(1, Math.abs(Math.log(f)) / Math.log(1.12)) : 1), minD: orbit.minDistance, maxD: orbit.maxDistance })
+var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: dAlvoZ, f: f, piso: BMz.pisoZoom(tamModelo()) * (ZSz ? Math.min(1, Math.abs(Math.log(f)) / Math.log(PR)) : 1), minD: orbit.minDistance, maxD: orbit.maxDistance })
 : (function () { var nd0 = camera.position.distanceTo(orbit.target) * f; return (nd0 < orbit.minDistance || nd0 > orbit.maxDistance) ? { modo: 'nada' } : { modo: 'escala', g: f }; })();
 if (pz.modo === 'nada') return;
 e.preventDefault(); e.stopImmediatePropagation();
@@ -17284,6 +17327,7 @@ raycast: S._raycastEm || null, tickExtra: S._tickExtra, tickPos: S._tickPos, hos
 _px: function (p) { if (!S) return null; var v = new THREE.Vector3(p[0], p[1], p[2]).project(S.camera); var rc = S.renderer.domElement.getBoundingClientRect(); return { x: rc.left + (v.x + 1) / 2 * rc.width, y: rc.top + (1 - v.y) / 2 * rc.height }; },
 _visiveis: function () { if (!S) return null; var v = 0, t = 0; S.modelRoot.children.forEach(function (g) { (g.children || []).forEach(function (m) { t++; if (m.visible) v++; }); }); return { visiveis: v, total: t }; },
 _telaDe: function (x, y, z) { return (S && S._telaDe) ? S._telaDe(x, y, z) : null; },
+_giroEstado: function () { return (S && S._giroEstado) ? S._giroEstado() : null; },
 _mouseEstado: function (zerar) { if (!S) return null; var r = { ultimoPivo: S._ultimoPivo || null }; if (zerar) S._ultimoPivo = null; return r; },
 _cam: function () { if (!S) return null; var c = S.camera, t = S.orbit.target; return { p: [c.position.x, c.position.y, c.position.z], t: [t.x, t.y, t.z], near: c.near, far: c.far, rot: S.orbit.enableRotate }; },
 _selecionarPrimeiro: function () {

@@ -8135,17 +8135,66 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   S._navBotoes = navBotoes;
   var _pivo = null;
-  /* ⚠ captura no próprio canvas roda ANTES do pointermove do OrbitControls (o de girar) — o alvo novo já vale no 1º quadro do giro.
-     Vazio (sem peça sob o cursor) = mantém o alvo de antes. A câmera não anda: ela passa a olhar o ponto (o ponto vai ao centro). */
+  /* ⚠ GIRO EM TORNO DO PONTO, SEM TRANCO (16/12/2026, pedido do Rogério: "ajusta a rotação para ficar mais fluido").
+     Antes (#56, 16/10/2026) o alvo da órbita ia DIRETO para o ponto sob o cursor no 1º movimento, e o OrbitControls — que sempre
+     olha o alvo — virava a câmera de uma vez para centralizar a peça: um pulo no começo de TODO giro. Agora, passado o limiar, o
+     giro é nosso: câmera E alvo giram juntos em torno do ponto (guinada no eixo vertical, arfagem no eixo direito da câmera), a
+     peça fica PARADA na tela e a vista não pula (como no Revit). O OrbitControls fica com enableRotate=false só durante esse
+     arrasto (ele confere isso a cada pointermove). Ao soltar, o giro desacelera aos poucos (inércia, como o amortecimento dele).
+     Mesma escala do OrbitControls: 2π por altura da tela × rotateSpeed. Vazio sob o cursor = o giro dele, no alvo de antes. */
+  var _giroP = null, _giroInercia = 0, _vY = new THREE.Vector3(0, 1, 0);
+  function giroAplicar(P, dx, dy) {
+    var h = canvasEl.clientHeight || 1, k = 2 * Math.PI * (orbit.rotateSpeed || 1) / h;
+    var off = new THREE.Vector3(), q = new THREE.Quaternion();
+    q.setFromAxisAngle(_vY, -dx * k);
+    off.subVectors(camera.position, P).applyQuaternion(q); camera.position.copy(P).add(off);
+    off.subVectors(orbit.target, P).applyQuaternion(q); orbit.target.copy(P).add(off);
+    var fw = new THREE.Vector3().subVectors(orbit.target, camera.position).normalize();
+    var dir = new THREE.Vector3().crossVectors(fw, _vY);
+    if (dir.lengthSq() > 1e-8 && dy) {
+      dir.normalize(); q.setFromAxisAngle(dir, -dy * k);
+      var fw2 = fw.clone().applyQuaternion(q), ang = fw2.angleTo(_vY);
+      if (ang > 0.02 && ang < Math.PI - 0.02) {   /* não passa do zênite nem do nadir (a câmera viraria de cabeça para baixo) */
+        off.subVectors(camera.position, P).applyQuaternion(q); camera.position.copy(P).add(off);
+        off.subVectors(orbit.target, P).applyQuaternion(q); orbit.target.copy(P).add(off);
+      }
+    }
+    orbit.update();
+  }
   canvasEl.addEventListener('pointermove', function (e) {
+    var g = _giroP;
+    if (g && e.pointerId === g.id) {
+      var dx = e.clientX - g.x, dy = e.clientY - g.y; g.x = e.clientX; g.y = e.clientY;
+      var ag = performance.now(), dt = Math.max(ag - g.t, 1); g.t = ag;
+      g.vx = g.vx * 0.5 + (dx / dt) * 0.5; g.vy = g.vy * 0.5 + (dy / dt) * 0.5;   /* velocidade em px/ms, suavizada, para a inércia */
+      giroAplicar(g.P, dx, dy);
+      return;
+    }
     var p = _pivo; if (!p || e.pointerId !== p.id) return;
     var BMp = window.BimMouse; if (!BMp || !BMp.passouDoLimiar(p.x, p.y, e.clientX, e.clientY)) return;
     _pivo = null;
     var P = pontoSobCursor(p.x, p.y); if (!P) return;
     if (S._cancelTween) S._cancelTween();
-    orbit.target.copy(P); S._ultimoPivo = { x: P.x, y: P.y, z: P.z };
+    if (_giroInercia) { cancelAnimationFrame(_giroInercia); _giroInercia = 0; }
+    /* zera o resto do amortecimento do giro dele (o pouco que andou antes do limiar) para não somar ao nosso */
+    var amortG = orbit.enableDamping; orbit.enableDamping = false; try { orbit.update(); } catch (_) {} orbit.enableDamping = amortG;
+    orbit.enableRotate = false;
+    _giroP = { id: e.pointerId, P: P.clone ? P.clone() : new THREE.Vector3(P.x, P.y, P.z), x: e.clientX, y: e.clientY, t: performance.now(), vx: 0, vy: 0 };
+    S._ultimoPivo = { x: P.x, y: P.y, z: P.z };
   }, true);
-  function soltarPivo() { _pivo = null; }
+  function soltarPivo(e) {
+    _pivo = null;
+    var g = _giroP; if (!g) return;
+    _giroP = null; orbit.enableRotate = true;
+    if (!orbit.enableDamping || (e && e.type === 'pointercancel') || performance.now() - g.t > 80) return;   /* parado antes de soltar: sem inércia */
+    var vx = g.vx * 16, vy = g.vy * 16, fr = 1 - (orbit.dampingFactor || 0.08);
+    (function passo() {
+      if (!S || !S.alive || _giroP || (Math.abs(vx) < 0.05 && Math.abs(vy) < 0.05)) { _giroInercia = 0; return; }
+      giroAplicar(g.P, vx, vy); vx *= fr; vy *= fr;
+      _giroInercia = requestAnimationFrame(passo);
+    })();
+  }
+  S._giroEstado = function () { return { girando: !!_giroP, inercia: !!_giroInercia, enableRotate: orbit.enableRotate }; };
   canvasEl.addEventListener('pointerup', soltarPivo, true); canvasEl.addEventListener('pointercancel', soltarPivo, true);
   canvasEl.setAttribute('data-bim-nav', '1');
   canvasEl.addEventListener('pointerdown', function (e) {
@@ -8453,11 +8502,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        entra aos poucos nos quadros seguintes — antes era tudo de uma vez por evento ("vai pum, pum, pum"). A decisão (escala em
        volta do ponto ou avanço que atravessa) é a mesma de antes, com a distância que o zoom ainda pendente vai deixar. */
     var ZSz = window.BimZoomSuave, zA = ZSz ? zoomSuaveAnim() : null;
-    var f = ZSz ? Math.exp(ZSz.logFator(e, 1.12, rcz.height)) : (e.deltaY > 0 ? 1.12 : 1 / 1.12), BMz = window.BimMouse;
+    var BMz = window.BimMouse, PR = BMz && BMz.PASSO_RODA ? BMz.PASSO_RODA : 1.12, f = ZSz ? Math.exp(ZSz.logFator(e, PR, rcz.height)) : (e.deltaY > 0 ? PR : 1 / PR);   /* o passo da roda mora no js/bimmouse.js (16/12/2026: mais devagar) */
     if (!(Math.abs(f - 1) > 1e-6)) return;
     var dAlvoZ = camera.position.distanceTo(orbit.target) * (zA ? Math.exp(zA.falta(function (m) { return m.modo === 'escala'; })) : 1);
     /* 16/10/2026 (#56): sem o módulo novo, o jeito de sempre; com ele, o passo mínimo ATRAVESSA o ponto/alvo em vez de travar */
-    var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: dAlvoZ, f: f, piso: BMz.pisoZoom(tamModelo()) * (ZSz ? Math.min(1, Math.abs(Math.log(f)) / Math.log(1.12)) : 1), minD: orbit.minDistance, maxD: orbit.maxDistance })
+    var pz = BMz ? BMz.passoZoom({ dP: camera.position.distanceTo(P), dAlvo: dAlvoZ, f: f, piso: BMz.pisoZoom(tamModelo()) * (ZSz ? Math.min(1, Math.abs(Math.log(f)) / Math.log(PR)) : 1), minD: orbit.minDistance, maxD: orbit.maxDistance })
       : (function () { var nd0 = camera.position.distanceTo(orbit.target) * f; return (nd0 < orbit.minDistance || nd0 > orbit.maxDistance) ? { modo: 'nada' } : { modo: 'escala', g: f }; })();
     if (pz.modo === 'nada') return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -22618,6 +22667,7 @@ window.BIM = {
   _px: function (p) { if (!S) return null; var v = new THREE.Vector3(p[0], p[1], p[2]).project(S.camera); var rc = S.renderer.domElement.getBoundingClientRect(); return { x: rc.left + (v.x + 1) / 2 * rc.width, y: rc.top + (1 - v.y) / 2 * rc.height }; }, // hook de teste: mundo -> px da tela
   _visiveis: function () { if (!S) return null; var v = 0, t = 0; S.modelRoot.children.forEach(function (g) { (g.children || []).forEach(function (m) { t++; if (m.visible) v++; }); }); return { visiveis: v, total: t }; }, // hook de teste: malhas visíveis
   _telaDe: function (x, y, z) { return (S && S._telaDe) ? S._telaDe(x, y, z) : null; },   // gancho de teste: ponto do mundo → px do cliente
+  _giroEstado: function () { return (S && S._giroEstado) ? S._giroEstado() : null; },   // gancho de teste: giro em torno do ponto (16/12/2026)
   _mouseEstado: function (zerar) { if (!S) return null; var r = { ultimoPivo: S._ultimoPivo || null }; if (zerar) S._ultimoPivo = null; return r; },   // gancho de teste (#56): onde o último giro prendeu o alvo
   _cam: function () { if (!S) return null; var c = S.camera, t = S.orbit.target; return { p: [c.position.x, c.position.y, c.position.z], t: [t.x, t.y, t.z], near: c.near, far: c.far, rot: S.orbit.enableRotate }; }, // hook de teste: estado da câmera
   // ---- v1.1.89 render/navegação/raio-X: hooks de teste ----
