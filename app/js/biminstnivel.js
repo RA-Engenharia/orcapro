@@ -395,6 +395,7 @@
      cotasTubo(material, dn) → { de } } → { segs (linhas pretas: bolsa, anel, grade), polys (preenchidos) }
      Por que vetor e não as arestas da malha: a superfície do tubo e da conexão é LISA — a extração de arestas não
      vê a silhueta do cilindro, e o tubo de esgoto sumia da planta. */
+  var ARCO_JOELHO = 32;   /* cordas do arco de fora do joelho (desenho) */
   function formas(R, nivel, vista, o) {
     var n = norm(nivel), out = [], polys = [], V = unit(vista || [0, -1, 0]), I = BI(), MAT = (I && I.MATERIAIS) || {}, PECAS = (I && I.PECAS) || {};
     o = o || {}; R = R || {};
@@ -460,8 +461,11 @@
         if (!(Math.abs(tI) <= p0.L + p1.L + p0.w + p1.w)) tI = 0;
         var I0 = add(A0, p0.u, tI);
         var arco = [], o0 = [-n0[0], -n0[1], -n0[2]], o1 = [-n1[0], -n1[1], -n1[2]], ang = Math.acos(Math.max(-1, Math.min(1, dot(o0, o1))));
-        for (var ka2 = 0; ka2 <= 8; ka2++) {   /* o arco de fora, de −n0 a −n1 em volta do vértice */
-          var f = ka2 / 8, sA = Math.sin((1 - f) * ang), sB = Math.sin(f * ang), sT = Math.sin(ang) || 1;
+        /* ⚠ 16/12/2026 (o Rogério no WC do sobrado: "essa esquina tá meio hexagonal, estranho; deixa o traçado mais suave"): o arco de fora
+           tinha 8 cordas — na ampliação 1:25 do DN 100 cada corda dá ~1 mm de papel e o joelho lia como um sextavado. ARCO_JOELHO cordas
+           deixam a curva lisa no PDF e no 3D. */
+        for (var ka2 = 0; ka2 <= ARCO_JOELHO; ka2++) {   /* o arco de fora, de −n0 a −n1 em volta do vértice */
+          var f = ka2 / ARCO_JOELHO, sA = Math.sin((1 - f) * ang), sB = Math.sin(f * ang), sT = Math.sin(ang) || 1;
           var dirA = ang > 1e-6 ? add([o0[0] * sA / sT, o0[1] * sA / sT, o0[2] * sA / sT], o1, sB / sT) : o0;
           arco.push(add(no, unit(dirA), (p0.w + p1.w) / 2));
         }

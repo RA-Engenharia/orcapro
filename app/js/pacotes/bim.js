@@ -124903,6 +124903,7 @@ return out;
 var SIGLA_PECA = [[/^caixa_sifonada/, "CS"], [/^ralo_sifonado/, "RS"], [/^ralo_seco/, "RSE"], [/^espera_maquina/, "EM"], [/gordura/, "CG"], [/inspec/, "CI"], [/^ralo/, "RL"]];
 function siglaPeca(peca) { for (var i = 0; i < SIGLA_PECA.length; i++) if (SIGLA_PECA[i][0].test(String(peca || ""))) return SIGLA_PECA[i][1]; return null; }
 function rotuloPeca(k) { var sg = siglaPeca(k && k.peca); if (!sg) return null; var dn = String(k.dn || "").replace(/\s/g, ""); return sg + (dn && dn !== "-" && dn !== "*" ? " " + dn + "mm" : ""); }
+var ARCO_JOELHO = 32;
 function formas(R, nivel, vista, o) {
 var n = norm(nivel), out = [], polys = [], V = unit(vista || [0, -1, 0]), I = BI(), MAT = (I && I.MATERIAIS) || {}, PECAS = (I && I.PECAS) || {};
 o = o || {}; R = R || {};
@@ -124956,8 +124957,8 @@ var tI = Math.abs(den) > 1e-3 ? dot(cross(dA, p1.u), V) / den : 0;
 if (!(Math.abs(tI) <= p0.L + p1.L + p0.w + p1.w)) tI = 0;
 var I0 = add(A0, p0.u, tI);
 var arco = [], o0 = [-n0[0], -n0[1], -n0[2]], o1 = [-n1[0], -n1[1], -n1[2]], ang = Math.acos(Math.max(-1, Math.min(1, dot(o0, o1))));
-for (var ka2 = 0; ka2 <= 8; ka2++) {
-var f = ka2 / 8, sA = Math.sin((1 - f) * ang), sB = Math.sin(f * ang), sT = Math.sin(ang) || 1;
+for (var ka2 = 0; ka2 <= ARCO_JOELHO; ka2++) {
+var f = ka2 / ARCO_JOELHO, sA = Math.sin((1 - f) * ang), sB = Math.sin(f * ang), sT = Math.sin(ang) || 1;
 var dirA = ang > 1e-6 ? add([o0[0] * sA / sT, o0[1] * sA / sT, o0[2] * sA / sT], o1, sB / sT) : o0;
 arco.push(add(no, unit(dirA), (p0.w + p1.w) / 2));
 }

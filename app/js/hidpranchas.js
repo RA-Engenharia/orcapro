@@ -59,6 +59,8 @@
     stub: 9,
     notaLinha: 1.42, notaEntre: 0.7, blocoEntre: 3.5, tituloQuadro: 0.62, tituloEntre: 1.31,
     legLinha: 5.2, legSimbolo: 5, legTexto: 12,
+    /* QUADRO DE LEGENDA (desenharLegenda): colunas em mm de papel, alturas em múltiplos da letra */
+    legQuadro: { colSimb: 12, colSigla: 10, folga: 1.0, linhaMin: 5.0, cab: 1.9, grupo: 1.7, letraCab: 0.86, letraGrupo: 0.86, corCab: "#d3d8de", corGrupo: "#eef1f4" },
     caixaIns: [80, 110], caixaGord: [90, 120], reserv: [150, 110],
     chamadaRota: { enc: 0.15, fracoes: [0.5, 0.25, 0.75], desvios: [2, 4, 8] }, catMax: 4, erroX: 10, erroY: 20, vazioY: 30, parEx: 5, parAviso: 3,
     pena: { AF: 0.35, AQ: 0.35, ES: 0.5, VE: 0.25, AP: 0.35, IN: 0.35, IND: 0.35, GAS: 0.35, simbolo: 0.25, cota: 0.13, fina: 0.18, tabela: 0.25, titulo: 0.35, moldura: 0.5, contexto: 0.13, eixo: 0.13 },
@@ -93,6 +95,11 @@
     compacta: { pavMax: 1, ambMax: 2, foraAmbMinM: 3, esqLargMin: 110, esqFolga: 36, esqAltMin: 120, esqKvMin: 20, detLarg: 125, gapMin: 10, gapMax: 40 },
     detalhe: { linhas: 2, colunas: 3 }, barMax: 4, chamadaPlanta: 1.8,
     /* rodada 2: louça real (vinco em graus, quantização de vértice, lados do círculo), vistas agrupadas na folha (mm de papel) */
+    /* LOUÇA SIMBÓLICA na planta (simboloLoucaPlanta): frações da envolvente da peça e segmentos de arco — desenho, não norma */
+    loucaSimbolica: true, conexaoCorSistema: true, conexaoTom: [1.35, 0.55],   /* conexão na cor do sistema: [clareia o miolo, escurece o contorno] */
+    loucaSimb: { lados: 40, ladosCanto: 6, canto: 0.12, cantoReto: 0.04, ralo: 0.06, raloMin: 0.015, caixaBacia: 0.3, espelhoBacia: 0.14, caixaLarg: 0.86, sobreCaixa: 0.04,
+      abertura: 0.62, aberturaDesloc: 0.04, concha: 0.72, cubaCentro: 0.58, cubaLarg: 0.72, cubaProf: 0.58, torneira: 0.13, aba: 0.1, abaBanheira: 0.09, cubaPia: 0.5, raloPos: 0.55,
+      frisos: 4, frisoFaixa: 0.45, crivoMin: 0.06 },
     vinco: 40, quant: 10000, ladosCirc: 16, folgaVista: 4, folgaRotulos: 20, entreVistas: 10, corteFracW: 0.62, corteFracH: 0.55, folgaRotulo: 0.9,
     folgaAmb: 0.12, recuoFrente: 0.01, ambFolga: 1.0, ambTol: 0.06,
     /* 05/12/2026 (caderno HID-R00 do Rogério: "muita visibilidade, isso aí não tá bom"): a planta do pavimento inteiro a 1:50 deixava o banheiro com 45 mm
@@ -515,6 +522,77 @@
      O sifão do lavatório vem fundido com a torneira na parte "metais" e fica (é a louça). */
   var PARTES_ESGOTO = { sifao: 1, bolsa: 1 };
   function solidoSoEsgoto(s) { var p = arr(s && s.partes); return p.length > 0 && p.every(function (x) { return PARTES_ESGOTO[x]; }); }
+  /* ⚠ LOUÇA SIMBÓLICA NA PLANTA (16/12/2026, o Rogério sobre o WC do sobrado: "essas bacias, o mictório, a pia... a visibilidade não tá boa,
+     tem que estar com mais qualidade"). A planta projetava a MALHA 3D inteira: cada vinco do assento, da tampa, da caixa e da bolsa virava
+     linha e a louça saía com três ou quatro contornos sobrepostos. O padrão das famílias de louça do Revit é outro: em planta a família mostra
+     LINHAS SIMBÓLICAS (contorno externo, a cuba, o ralo, a caixa da bacia), a malha só aparece no 3D. Aqui o símbolo é desenhado no
+     referencial da peça (x lateral, z da parede para a frente, a parede no z menor, como o js/hidlouca.js gera) e na envolvente REAL da
+     louça (os sólidos que não são acessório: torneira, sifão e engate não esticam o desenho), na rotação da instância.
+     Tipo sem símbolo cai no contorno da malha, como antes. K2.loucaSimbolica = false volta tudo ao contorno da malha. */
+  function envolventeLocal(av) {
+    var b = { x0: Infinity, x1: -Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity, caixa: false }, sol = arr(av && av.solidos), corpo = sol.filter(function (q) { return !q.acessorio; });
+    if (!corpo.length) corpo = sol;
+    function pt(x, y, z) { if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (z < b.z0) b.z0 = z; if (z > b.z1) b.z1 = z; if (y > b.y1) b.y1 = y; }
+    corpo.forEach(function (q) {
+      if (arr(q.partes).indexOf("caixa") >= 0) b.caixa = true;
+      if (q.forma === "malha") { var v = arr(q.v); for (var i = 0; i + 2 < v.length; i += 3) pt(v[i] + (q.x || 0), v[i + 1] + (q.y || 0), v[i + 2] + (q.z || 0)); }
+      else if (q.forma === "caixa") { var r = (q.rot || 0) * Math.PI / 180, cr = Math.cos(r), sr = Math.sin(r);   // hid:ok graus → radianos
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (c) { var dx = c[0] * q.dx / 2, dz = c[1] * q.dz / 2; pt(q.x + dx * cr + dz * sr, q.y + q.dy, q.z - dx * sr + dz * cr); }); }
+      else if (q.forma === "cilindro" && q.raio > 0) { pt(q.x - q.raio, q.y + (q.altura || 0), q.z - q.raio); pt(q.x + q.raio, q.y + (q.altura || 0), q.z + q.raio); }
+    });
+    return isFinite(b.x0) && b.x1 - b.x0 > 1e-3 && b.z1 - b.z0 > 1e-3 ? b : null;
+  }
+  function simboloLoucaPlanta(fi, av) {
+    var id = txt(fi.famId), tp = /bacia|bide/.test(id) ? "bacia" : /mictorio/.test(id) ? "mictorio" : /pia/.test(id) ? "pia" : /tanque/.test(id) ? "tanque" : /chuveiro|ducha/.test(id) ? "chuveiro" : /banheira/.test(id) ? "banheira" : /lavatorio|cuba|bebedouro/.test(id) ? "lavatorio" : /torneira|misturador/.test(id) ? "torneira" : null;
+    if (!tp || K2.loucaSimbolica === false) return null;
+    var b = envolventeLocal(av); if (!b) return null;
+    var KL = K2.loucaSimb, out = [], co = Math.cos(fi.rotY || 0), si = Math.sin(fi.rotY || 0), yT = b.y1, W = b.x1 - b.x0, Dp = b.z1 - b.z0, cx = (b.x0 + b.x1) / 2;
+    function P(x, z) { return [fi.x + x * co + z * si, fi.y + yT, fi.z - x * si + z * co]; }
+    function poli(pts, fecha) { for (var i = 0; i + 1 < pts.length; i++) out.push([P(pts[i][0], pts[i][1]), P(pts[i + 1][0], pts[i + 1][1])]); if (fecha && pts.length > 2) out.push([P(pts[pts.length - 1][0], pts[pts.length - 1][1]), P(pts[0][0], pts[0][1])]); }
+    function elipse(xc, zc, ax, az, t0, t1) { var q = [], N = KL.lados, a0 = t0 == null ? 0 : t0, a1 = t1 == null ? Math.PI * 2 : t1; for (var i = 0; i <= N; i++) { var t = a0 + (a1 - a0) * i / N; q.push([xc + ax * Math.cos(t), zc + az * Math.sin(t)]); } poli(q, false); return q; }
+    function retR(x0, z0, x1, z1, r) {   /* retângulo de cantos arredondados (o arco em KL.ladosCanto segmentos) */
+      r = Math.max(0, Math.min(r, (x1 - x0) / 2, (z1 - z0) / 2)); var q = [], c = [[x1 - r, z1 - r, 0], [x0 + r, z1 - r, Math.PI / 2], [x0 + r, z0 + r, Math.PI], [x1 - r, z0 + r, Math.PI * 1.5]];
+      c.forEach(function (k) { for (var i = 0; i <= KL.ladosCanto; i++) { var t = k[2] + Math.PI / 2 * i / KL.ladosCanto; q.push([k[0] + r * Math.cos(t), k[1] + r * Math.sin(t)]); } });
+      poli(q, true);
+    }
+    var m = Math.min(W, Dp), ralo = Math.max(KL.raloMin, m * KL.ralo);
+    if (tp === "bacia") {
+      /* caixa acoplada (ou o espelho da válvula) encostada na parede + o vaso oval e a abertura do assento */
+      var fc = b.caixa ? KL.caixaBacia : KL.espelhoBacia, zc = b.z0 + Dp * fc;
+      retR(cx - W * KL.caixaLarg / 2, b.z0, cx + W * KL.caixaLarg / 2, zc, m * KL.canto);
+      /* o vaso começa um pouco ATRÁS da frente da caixa (sobreCaixa) e acaba na frente da peça: nunca passa da envolvente */
+      var zi = zc - Dp * KL.sobreCaixa, zv = (zi + b.z1) / 2, av2 = (b.z1 - zi) / 2;
+      elipse(cx, zv, W / 2, av2);
+      elipse(cx, zv + Dp * KL.aberturaDesloc, W / 2 * KL.abertura, av2 * KL.abertura);
+    } else if (tp === "mictorio") {
+      /* fundo reto na parede, frente em arco, a concha e o ralo */
+      var zr = b.z1 - W / 2 > b.z0 ? b.z1 - W / 2 : (b.z0 + b.z1) / 2, azM = b.z1 - zr;
+      poli([[b.x1, zr], [b.x1, b.z0], [b.x0, b.z0], [b.x0, zr]], false); elipse(cx, zr, W / 2, azM, 0, Math.PI);
+      elipse(cx, zr, W / 2 * KL.concha, azM * KL.concha, 0, Math.PI); poli([[cx - W / 2 * KL.concha, zr], [cx + W / 2 * KL.concha, zr]], false);
+      elipse(cx, zr + azM * 0.3, ralo, ralo);
+    } else if (tp === "lavatorio") {
+      retR(b.x0, b.z0, b.x1, b.z1, m * KL.canto);
+      var zl = b.z0 + Dp * KL.cubaCentro; elipse(cx, zl, W * KL.cubaLarg / 2, Dp * KL.cubaProf / 2); elipse(cx, zl, ralo, ralo);
+      elipse(cx, b.z0 + Dp * KL.torneira, ralo * 1.3, ralo * 1.3); poli([[cx, b.z0 + Dp * KL.torneira + ralo * 1.3], [cx, zl - Dp * KL.cubaProf / 2]], false);
+    } else if (tp === "pia" || tp === "tanque" || tp === "banheira") {
+      retR(b.x0, b.z0, b.x1, b.z1, m * KL.cantoReto);
+      var ins = m * (tp === "banheira" ? KL.abaBanheira : KL.aba), wC = tp === "pia" ? Math.min(W - 2 * ins, KL.cubaPia) : W - 2 * ins;
+      var zC0 = b.z0 + ins * (tp === "pia" ? 2 : 1.6), zC1 = b.z1 - ins;
+      retR(cx - wC / 2, zC0, cx + wC / 2, zC1, m * KL.canto);
+      var xR = tp === "banheira" ? cx - wC / 2 + ralo * 3 : cx, zR = tp === "banheira" ? (zC0 + zC1) / 2 : zC0 + (zC1 - zC0) * KL.raloPos;
+      elipse(xR, zR, ralo, ralo);
+      if (tp === "tanque") for (var k = 1; k <= KL.frisos; k++) { var zf = zC1 - (zC1 - zC0) * KL.frisoFaixa * k / (KL.frisos + 1); poli([[cx - wC / 2 + ins, zf], [cx + wC / 2 - ins, zf]], false); }
+      if (tp !== "banheira") { elipse(cx, b.z0 + ins, ralo * 1.3, ralo * 1.3); }
+    } else if (tp === "chuveiro") {
+      /* o crivo: círculo com a cruz (a marca do chuveiro na planta dos templates de instalações) */
+      var rC = Math.max(KL.crivoMin, Math.min(W, Dp) / 2), zq = b.z1 - rC, k2 = rC * Math.SQRT1_2;
+      elipse(cx, zq, rC, rC); poli([[cx - k2, zq - k2], [cx + k2, zq + k2]], false); poli([[cx - k2, zq + k2], [cx + k2, zq - k2]], false);
+      poli([[cx, b.z0], [cx, zq - rC]], false);
+    } else {   /* torneira, misturador: a canopla e a bica */
+      var rT = Math.max(KL.raloMin, m / 2); elipse(cx, b.z0 + rT, rT, rT); poli([[cx, b.z0 + rT], [cx, b.z1]], false);
+    }
+    return out;
+  }
   function linhasLoucas(estado, aval, viewer, filtro, grupo) {
     var out = [];
     if (typeof aval !== "function") return out;
@@ -524,7 +602,8 @@
       var av = null; try { av = aval(fi.famId, fi.tipoId, fi.inst || {}); } catch (e) { av = null; }
       if (!av || !av.ok) return;
       if (semEsgoto && arr(av.solidos).some(solidoSoEsgoto)) { var a2 = {}; for (var ka in av) if (Object.prototype.hasOwnProperty.call(av, ka)) a2[ka] = av[ka]; a2.solidos = arr(av.solidos).filter(function (s) { return !solidoSoEsgoto(s); }); av = a2; }
-      linhasFamilia(fi, av, viewer).forEach(function (sg) { out.push(sg); });
+      var vTopo = viewer && Math.abs(viewer[0]) < 1e-9 && Math.abs(viewer[2]) < 1e-9 && viewer[1] > 0, simb = vTopo && APARELHO_RE.test(txt(fi.famId)) ? simboloLoucaPlanta(fi, av) : null;
+      (simb && simb.length ? simb : linhasFamilia(fi, av, viewer)).forEach(function (sg) { out.push(sg); });
     });
     return out;
   }
@@ -1060,7 +1139,12 @@
       if (p.papel === "tubo" && pp.length === 4) { var lm = Math.min(Math.sqrt(Math.pow(pp[1][0] - pp[0][0], 2) + Math.pow(pp[1][1] - pp[0][1], 2)), Math.sqrt(Math.pow(pp[3][0] - pp[0][0], 2) + Math.pow(pp[3][1] - pp[0][1], 2))); sw = Math.min(sw, lm * K2.contornoFrac); }
       /* R01: tubo mais fino que 1 mm de papel (gás ø15, AF ø20/25 na 1:50) leva o contorno na COR DO SISTEMA e na pena do padrão — o contorno preto engolia a cor e a planta de gás saía como um risco preto */
       var finoTubo = p.papel === "tubo" && pp.length === 4 && lm0(pp) < K2.tuboFinoMm, camTubo = D.E.camadas["HID-" + (CAMADA_SIS[p.sistema] || "AF") + "-TUBO"];
-      poliCheio(D, pp, fill, finoTubo ? fill : "#000", finoTubo ? Math.max(sw, camTubo ? camTubo.mm : sw) : sw, p.papel === "tubo" || p.papel === "prumada" ? "HID-" + (CAMADA_SIS[p.sistema] || "AF") + "-TUBO" : "HID-CONEXAO");
+      /* ⚠ CONEXÃO NA COR DO SISTEMA (16/12/2026, o Rogério: "olha como é que tá as conexões"): a peça cinza com contorno preto pesava mais que o
+         próprio tubo e cada junção virava um borrão. Padrão dos templates de instalações (filtro por sistema): a conexão sai na cor do sistema, um
+         tom mais clara que o tubo, com o contorno no tom escuro do mesmo sistema — a peça se lê pela forma, não por uma mancha cinza. */
+      if (p.papel === "peca" && K2.conexaoCorSistema !== false && p.sistema) { fill = brilhoDe(p.sistema, K2.conexaoTom[0]); }
+      var traco = p.papel === "peca" && K2.conexaoCorSistema !== false && p.sistema ? brilhoDe(p.sistema, K2.conexaoTom[1]) : "#000";
+      poliCheio(D, pp, fill, finoTubo ? fill : traco, finoTubo ? Math.max(sw, camTubo ? camTubo.mm : sw) : sw, p.papel === "tubo" || p.papel === "prumada" ? "HID-" + (CAMADA_SIS[p.sistema] || "AF") + "-TUBO" : "HID-CONEXAO");
     });
     f.segs.forEach(function (sg) { var a = P(sg.a), b = P(sg.b); D.linha(a[0], a[1], b[0], b[1], "HID-CONEXAO"); });
   }
@@ -3612,6 +3696,56 @@
     return filtraLeg(extra.concat([["linhaAF", "Água fria (AF)"], ["linhaES", "Esgoto (ES) - seta = sentido do escoamento"], ["linhaVE", "Ventilação (VE)"], ["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"],
             ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (cm)"]]));
   }
+  /* ⚠ LEGENDA EM QUADRO (16/12/2026, o Rogério: "essa legenda está muito amadora, tem que ser padrão do Revit, padrão hidrossanitário").
+     Antes: lista solta de símbolo + texto. Agora o quadro de legenda dos templates de instalações: moldura, cabeçalho
+     SÍMBOLO | DESCRIÇÃO | SIGLA, faixas de grupo (TUBULAÇÕES, REGISTROS E VÁLVULAS, CONEXÕES, DEMAIS SÍMBOLOS) e linha fina entre itens.
+     A sigla sai do parêntese do texto (a MESMA dos rótulos da folha). medirLegenda e desenharLegenda usam as MESMAS linhas (legLinhas):
+     se uma medisse e a outra desenhasse diferente, a coluna planejaria uma altura e desenharia outra, e a legenda invadiria o carimbo. */
+  var LEG_GRUPOS = [["tubo", "TUBULAÇÕES"], ["reg", "REGISTROS E VÁLVULAS"], ["cx", "CONEXÕES"], ["outro", "DEMAIS SÍMBOLOS"]];
+  function grupoLeg(k) { return /^sis:|^linha/.test(k) ? "tubo" : /^(rg|rp|registro)$/.test(k) ? "reg" : /^cx:/.test(k) ? "cx" : "outro"; }
+  function siglaLeg(t) {
+    var sg = [], d = txt(t).replace(/\s*\(([A-Z0-9ÇÃÕ]{1,5})\)/g, function (m0, x) { sg.push(x); return ""; }).replace(/\s+/g, " ").replace(/\s+([,/-])/g, " $1").trim();
+    return { d: d, s: sg.join("/") };
+  }
+  function legLinhas(leg, h, w, AP0) {
+    var LG = K2.legQuadro, wd = w - LG.colSimb - LG.colSigla - LG.folga * 2, por = {}, out = [];
+    arr(leg).forEach(function (it) { var g = grupoLeg(it[0]); (por[g] = por[g] || []).push(it); });
+    LEG_GRUPOS.forEach(function (g) {
+      if (!por[g[0]]) return;
+      out.push({ grupo: g[1], alt: h * LG.grupo });
+      por[g[0]].forEach(function (it) { var q = siglaLeg(it[1]), ls = AP0.quebrar(q.d, h, wd); out.push({ k: it[0], ls: ls, s: q.s, alt: Math.max(LG.linhaMin, ls.length * h * K2.notaLinha + LG.folga * 2) }); });
+    });
+    return out;
+  }
+  function medirLegenda(leg, h, w, hTit) {
+    var t = hTit * K2.tituloEntre + 1.5; if (!arr(leg).length) return t;
+    t += h * K2.legQuadro.cab; legLinhas(leg, h, w, AP()).forEach(function (r) { t += r.alt; }); return t;
+  }
+  function desenharLegenda(D, leg, x0, y, w, h, hTit) {
+    var AP0 = AP(), LG = K2.legQuadro, xS = x0 + LG.colSimb, xG = x0 + w - LG.colSigla, hc = h * LG.cab, hl = h * LG.letraCab, cortes = [];
+    D.texto(x0, y + hTit * KI0(), "LEGENDA", hTit, { peso: 0.26 }); y += hTit * K2.tituloEntre + 1.5;
+    if (!arr(leg).length) return y;
+    var yIni = y;
+    D.fundo(x0, y, w, hc, LG.corCab);
+    D.texto(x0 + LG.colSimb / 2, y + hc / 2 + hl * 0.36, "SÍMBOLO", hl, { al: "C", peso: 0.2 });
+    D.texto(xS + LG.folga, y + hc / 2 + hl * 0.36, "DESCRIÇÃO", hl, { peso: 0.2 });
+    D.texto(xG + LG.colSigla / 2, y + hc / 2 + hl * 0.36, "SIGLA", hl, { al: "C", peso: 0.2 });
+    y += hc; D.linha(x0, y, x0 + w, y, "HID-TABELA");
+    legLinhas(leg, h, w, AP0).forEach(function (r) {
+      if (r.grupo) {
+        D.fundo(x0, y, w, r.alt, LG.corGrupo); D.texto(x0 + LG.folga, y + r.alt / 2 + h * LG.letraGrupo * 0.36, r.grupo, h * LG.letraGrupo, { peso: 0.22 });
+        cortes.push([y, y + r.alt]); y += r.alt; D.linha(x0, y, x0 + w, y, "HID-COTA"); return;
+      }
+      simboloLeg(D, r.k, x0 + LG.colSimb / 2, y + r.alt / 2);
+      r.ls.forEach(function (sl, q) { D.texto(xS + LG.folga, y + r.alt / 2 - (r.ls.length - 1) * h * K2.notaLinha / 2 + q * h * K2.notaLinha + h * 0.36, sl, h, {}); });
+      if (r.s) D.texto(xG + LG.colSigla / 2, y + r.alt / 2 + h * 0.36, r.s, h, { al: "C", peso: 0.2 });
+      y += r.alt; D.linha(x0, y, x0 + w, y, "HID-COTA");
+    });
+    /* moldura cheia + divisores de coluna interrompidos na faixa do grupo (a faixa atravessa o quadro inteiro, como no Revit) */
+    D.linha(x0, yIni, x0 + w, yIni, "HID-TABELA"); D.linha(x0, y, x0 + w, y, "HID-TABELA"); D.linha(x0, yIni, x0, y, "HID-TABELA"); D.linha(x0 + w, yIni, x0 + w, y, "HID-TABELA");
+    [xS, xG].forEach(function (xd) { var a = yIni; cortes.forEach(function (c) { if (c[0] > a) D.linha(xd, a, xd, c[0], "HID-TABELA"); a = c[1]; }); if (y > a) D.linha(xd, a, xd, y, "HID-TABELA"); });
+    return y;
+  }
   function filtraLeg(l) { return l.filter(function (q) { return legendaExiste(q[0]); }); }
   function simboloLeg(D, tipo, x, y) {
     var KI = HI().K;
@@ -3773,8 +3907,7 @@
   /* a altura que a coluna precisa com a letra h (legenda + blocos) */
   function medirColuna(leg, blocos, h, wmax, hLegTit) {
     var AP0 = AP(), tot = hLegTit * K2.tituloEntre + 1.5;
-    leg.forEach(function (it) { tot += Math.max(K2.legLinha, AP0.quebrar(it[1], h, wmax - K2.legTexto).length * h * K2.notaLinha + K2.notaEntre); });
-    tot += K2.blocoEntre;
+    tot = medirLegenda(leg, h, wmax, hLegTit) + K2.blocoEntre;
     blocos.forEach(function (b) {
       if (b.tabela) { tot += medirTabela(AP0, b, h, wmax, hLegTit); return; }
       tot += hLegTit * K2.tituloEntre + 1.5;
@@ -3818,13 +3951,7 @@
     D.linha(col.x, col.y, col.x, car.y, "HID-MOLDURA");
     var leg = plano.leg, hLegTit = T.quadro * K2.tituloQuadro, h = plano.h;
     var y = yMin;
-    D.texto(x0, y + hLegTit * KI0(), "LEGENDA", hLegTit, { peso: 0.26 }); y += hLegTit * K2.tituloEntre + 1.5;
-    leg.forEach(function (it) {
-      var ls = AP0.quebrar(it[1], h, wmax - K2.legTexto), alt = Math.max(K2.legLinha, ls.length * h * K2.notaLinha + K2.notaEntre);
-      simboloLeg(D, it[0], x0 + K2.legSimbolo, y + alt / 2);
-      ls.forEach(function (s, q) { D.texto(x0 + K2.legTexto, y + h * KI0() + q * h * K2.notaLinha + (alt - ls.length * h * K2.notaLinha) / 2, s, h, {}); });
-      y += alt;
-    });
+    y = desenharLegenda(D, leg, x0, y, wmax, h, hLegTit);
     y += K2.blocoEntre;
     var blocos = plano.ficam.map(function (b0) {
       if (b0.titulo !== "ITENS A CONFIRMAR" || !opc.folhaDef) return b0;
@@ -4592,7 +4719,7 @@
   }
   /* F5: as convenções e o texto do balão da legenda para um projeto (a rede e o modelo), sem gerar folha — o teste confere os nomes de prumada */
   function convencoesTeste(rede, modelo, ix) { var a = EXISTE; EXISTE = existeDe(rede, modelo, ix || {}); try { return { convencoes: convencoesDe(), balao: textoBalao(), temBalao: legendaExiste("balao") }; } finally { EXISTE = a; } }
-  var _int = { contornoUniao: contornoUniao, recorteAmp: recorteAmp, convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
+  var _int = { simboloLoucaPlanta: simboloLoucaPlanta, envolventeLocal: envolventeLocal, linhasFamilia: linhasFamilia, legLinhas: legLinhas, siglaLeg: siglaLeg, medirLegenda: medirLegenda, contornoUniao: contornoUniao, recorteAmp: recorteAmp, convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
     bordasTubo: bordasTubo, obstaculosFormas: obstaculosFormas, deTubo: deTubo, listasArq: listasArq, fundoArquitetura: fundoArquitetura, trechosDoPav: trechosDoPav, poliCheio: poliCheio, br: br, larg: larg, n: n, dois: dois, esc: esc,
     CAMADA_SIS: CAMADA_SIS, NOME_SIS: NOME_SIS, NOME_SIS_Q: NOME_SIS_Q, ORD_SIS_P: ORD_SIS_P, notasDe: notasDe, legendaItens: legendaItens, simboloLeg: simboloLeg, nomeFamilia: nomeFamilia, rotuloPecaPlanta: rotuloPecaPlanta,
     paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };
