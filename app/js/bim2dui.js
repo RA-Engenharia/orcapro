@@ -199,6 +199,9 @@
         var VDe = global.BimVistasDisc, MVe = this._p6(), vA = VDe && MVe && VDe.ehAuto(id) ? MVe.estado().vistas[id] : null;
         if (vA && vA.nivelId != null) { var nat = this.estado().estilos[VDe.idNativa(vA.nivelId)]; pd = nat ? (function () { var o = clone(nat); delete o.convencao; return o; })() : (this.estado().padrao || {}).planta; }
         e = pd ? D2().normEstilo(clone(pd)) : D2().estiloPadrao();
+        /* ⚠ PADRÃO REVIT HIDRO (15/12/2026, Rogério: "a visibilidade tem que estar igual ao Revit"): a planta hidrossanitária nasce com o corte das paredes em CINZA
+           sólido claro (a arquitetura de fundo, como o meio-tom do template MEP), não com a hachura diagonal da arquitetura, que competia com o tubo. Só no nascimento: quem mudar, fica. */
+        if (vA && VDe.kitDoId(id) === "hidro") e.preenchimento = "cinza";
         var c = this._cache[id];
         if (c && c.dados) { var cx = D2().caixa(c.dados); if (cx) e.escala = D2().escalaQueCabe(cx.x1 - cx.x0, cx.y1 - cx.y0); }
         /* PLANTA DE INSTALAÇÕES (paridade, 18/10/2026): a escala que cabe a casa inteira (1:100) deixava o rótulo de 1,8 mm de

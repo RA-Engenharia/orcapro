@@ -55,7 +55,7 @@
     { id: "madeira", grupo: "Plantas de estrutura de madeira", nome: "Planta de estrutura de madeira", tipo: "planta", modelo: "ra-planta-madeira", disc: "marcenaria", discVista: "estrutural", icone: "estrutura",
       vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, VEDA, MEIO) },
     { id: "hidro", grupo: "Plantas hidrossanitárias", nome: "Planta hidrossanitária", tipo: "planta", modelo: "ra-planta-hidro", disc: "hidraulica", discVista: "hidraulica", icone: "link",
-      vg: vg(ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO) },
+      vg: vg(ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, VEDA, MEIO) },   /* ⚠ 15/12/2026 template hidro do Revit: arquitetura (parede, porta, janela) em MEIO-TOM, mobiliário DESLIGADO, louça e tubo normais */
     { id: "eletrica", grupo: "Plantas elétricas", nome: "Planta elétrica", tipo: "planta", modelo: "ra-planta-eletrica", disc: "eletrica", discVista: "eletrica", icone: "vento",
       vg: vg(HIDRO, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO) },
     { id: "clima", grupo: "Plantas de climatização", nome: "Planta de climatização", tipo: "planta", modelo: "ra-planta-climatizacao", disc: "hidraulica", discVista: "mecanica", icone: "vento",

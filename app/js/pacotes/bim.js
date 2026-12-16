@@ -134450,6 +134450,7 @@ var pd = (this.estado().padrao || {})[/^d2p-/.test(id) ? "planta" : "corte"];
 var VDe = global.BimVistasDisc, MVe = this._p6(), vA = VDe && MVe && VDe.ehAuto(id) ? MVe.estado().vistas[id] : null;
 if (vA && vA.nivelId != null) { var nat = this.estado().estilos[VDe.idNativa(vA.nivelId)]; pd = nat ? (function () { var o = clone(nat); delete o.convencao; return o; })() : (this.estado().padrao || {}).planta; }
 e = pd ? D2().normEstilo(clone(pd)) : D2().estiloPadrao();
+if (vA && VDe.kitDoId(id) === "hidro") e.preenchimento = "cinza";
 var c = this._cache[id];
 if (c && c.dados) { var cx = D2().caixa(c.dados); if (cx) e.escala = D2().escalaQueCabe(cx.x1 - cx.x0, cx.y1 - cx.y0); }
 try {
@@ -136131,7 +136132,7 @@ vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, VEDA, MEIO) 
 { id: "madeira", grupo: "Plantas de estrutura de madeira", nome: "Planta de estrutura de madeira", tipo: "planta", modelo: "ra-planta-madeira", disc: "marcenaria", discVista: "estrutural", icone: "estrutura",
 vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, VEDA, MEIO) },
 { id: "hidro", grupo: "Plantas hidrossanitárias", nome: "Planta hidrossanitária", tipo: "planta", modelo: "ra-planta-hidro", disc: "hidraulica", discVista: "hidraulica", icone: "link",
-vg: vg(ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO) },
+vg: vg(ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, VEDA, MEIO) },
 { id: "eletrica", grupo: "Plantas elétricas", nome: "Planta elétrica", tipo: "planta", modelo: "ra-planta-eletrica", disc: "eletrica", discVista: "eletrica", icone: "vento",
 vg: vg(HIDRO, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO) },
 { id: "clima", grupo: "Plantas de climatização", nome: "Planta de climatização", tipo: "planta", modelo: "ra-planta-climatizacao", disc: "hidraulica", discVista: "mecanica", icone: "vento",
