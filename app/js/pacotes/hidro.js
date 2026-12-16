@@ -1088,12 +1088,12 @@ if (famId === "hid-caixa-areia") return "caixa_areia";
 if (famId === "hid-caixa-inspecao") return "caixa_inspecao";
 if (famId === "hid-caixa-gordura") return "caixa_gordura";
 if (famId === "hid-til") return "til";
-if (famId !== "hid-ralo" && famId !== "hid-caixa-sifonada") return null;
+if (famId !== "hid-ralo" && famId !== "hid-ralo-linear" && famId !== "hid-caixa-sifonada") return null;
 var F = dep("HidFamilias", "./hidfamilias.js"), f = null, t = null, nome = "";
 try { f = F && F.porId ? F.porId(famId) : null; } catch (e) { f = null; }
 if (f) arr(f.tipos).forEach(function (x) { if (x.id === tipoId) t = x; });
 nome = t ? String(t.nome || "") : "";
-if (famId === "hid-ralo") return /sif/i.test(nome) ? "ralo_sifonado" : "ralo_seco";
+if (famId === "hid-ralo" || famId === "hid-ralo-linear") return /sif/i.test(nome) ? "ralo_sifonado" : "ralo_seco";
 return /seca/i.test(nome) ? null : "caixa_sifonada";
 }
 function dimDaFamilia(famId, tipoId) {
@@ -8837,12 +8837,12 @@ raioCaixaGordura: 15.0,
 esperaGordura: 0.30,
 alturaSaidaVentilacao: 3.50
 };
-var FAM_DISP = { "hid-caixa-sifonada": "caixa_sifonada", "hid-ralo": "ralo_seco", "hid-caixa-gordura": "caixa_gordura", "hid-caixa-inspecao": "caixa_inspecao" };
+var FAM_DISP = { "hid-caixa-sifonada": "caixa_sifonada", "hid-ralo": "ralo_seco", "hid-ralo-linear": "ralo_seco", "hid-caixa-gordura": "caixa_gordura", "hid-caixa-inspecao": "caixa_inspecao" };
 var DISP_OK = { caixa_sifonada: 1, ralo_sifonado: 1, ralo_seco: 1, caixa_gordura: 1, caixa_inspecao: 1 };
 function tipoDisp(f) {
 if (!f) return null;
 if (FAM_DISP[f.famId]) {
-if (f.famId === "hid-ralo") { var HF = dep("HidFamilias", "./hidfamilias.js"), fm = HF && HF.porId ? HF.porId(f.famId) : null, t = fm ? arr(fm.tipos).filter(function (x) { return x.id === f.tipoId; })[0] : null; return t && /sifon/i.test(txt(t.nome)) ? "ralo_sifonado" : "ralo_seco"; }
+if (f.famId === "hid-ralo" || f.famId === "hid-ralo-linear") { var HF = dep("HidFamilias", "./hidfamilias.js"), fm = HF && HF.porId ? HF.porId(f.famId) : null, t = fm ? arr(fm.tipos).filter(function (x) { return x.id === f.tipoId; })[0] : null; return t && /sifon/i.test(txt(t.nome)) ? "ralo_sifonado" : "ralo_seco"; }
 return FAM_DISP[f.famId];
 }
 var HB = dep("HidBiblioteca", "./biminstbiblioteca.js"), m = null;
@@ -37011,7 +37011,7 @@ banhoCom: ["hid-bacia-convencional", "hid-valvula-descarga", "hid-lavatorio-susp
 banhoColet: ["hid-bacia-convencional", "hid-valvula-descarga", "hid-caixa-descarga-embutida", "hid-lavatorio-suspenso", "hid-mictorio", "hid-torneira", "hid-chuveiro"],
 servico: ["hid-pia-cozinha", "hid-tanque-lavar"],
 registros: ["hid-registro-gaveta", "hid-registro-pressao", "hid-registro-esfera"],
-esgoto: ["hid-caixa-sifonada", "hid-ralo", "hid-caixa-gordura", "hid-caixa-inspecao"],
+esgoto: ["hid-caixa-sifonada", "hid-ralo", "hid-ralo-linear", "hid-caixa-gordura", "hid-caixa-inspecao"],
 reserv: ["hid-caixa-dagua", "hid-cisterna"],
 reservGr: ["hid-caixa-dagua", "hid-cisterna", "hid-reservatorio-tanque"],
 trat: ["hid-tanque-ret-esgoto", "hid-sumidouro", "hid-vala-infiltracao"],

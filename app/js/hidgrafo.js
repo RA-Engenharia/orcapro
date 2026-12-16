@@ -45,12 +45,13 @@
     /* TIL — tubo de inspeção e limpeza (NBR 7362:2025, Tabelas 15–17; TIL predial DN 100): peça de passagem na rede enterrada.
        Conta como dispositivo de inspeção só com opcoes.tilComoInspecao (onde a concessionária aceitar — opção do projetista) */
     if (famId === "hid-til") return "til";
-    if (famId !== "hid-ralo" && famId !== "hid-caixa-sifonada") return null;
+    /* RALO LINEAR (15/12/2026, pedido do Rogério: "entrar no traçado automático"): a mesma regra do ralo — "SIF" no nome do tipo = sifonado; senão seco (lado seguro) */
+    if (famId !== "hid-ralo" && famId !== "hid-ralo-linear" && famId !== "hid-caixa-sifonada") return null;
     var F = dep("HidFamilias", "./hidfamilias.js"), f = null, t = null, nome = "";
     try { f = F && F.porId ? F.porId(famId) : null; } catch (e) { f = null; }
     if (f) arr(f.tipos).forEach(function (x) { if (x.id === tipoId) t = x; });
     nome = t ? String(t.nome || "") : "";
-    if (famId === "hid-ralo") return /sif/i.test(nome) ? "ralo_sifonado" : "ralo_seco";
+    if (famId === "hid-ralo" || famId === "hid-ralo-linear") return /sif/i.test(nome) ? "ralo_sifonado" : "ralo_seco";
     return /seca/i.test(nome) ? null : "caixa_sifonada";
   }
 

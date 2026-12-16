@@ -116,7 +116,10 @@
   var CX_TIPO = { joelho90: "Joelho 90°", joelho45: "Joelho 45°", te: "Tê", te_reducao: "Tê de redução", juncao: "Junção", juncao_reducao: "Junção de redução", curva90: "Curva 90° longa", curva45: "Curva 45° longa", luva: "Luva", reducao: "Redução" };
   /* prefixo dos aparelhos e equipamentos pelo uso */
   function prefFam(id, cat) { if (/clim/.test(id)) return "CLIM_"; if (/hidrante|extintor|sprinkler/.test(id)) return "INC_"; if (/caixa-sifonada|ralo|gordura|inspecao|areia/.test(id)) return "ESG_"; if (/caixa-dagua|cisterna|reservatorio|bomba|aquecedor/.test(id)) return "AF_"; return cat === "aparelho" ? "LOU_" : "EQ_"; }
-  function iconeFam(id) { return "fam-" + String(id).replace(/^hid-/, "").replace(/^ra-/, ""); }
+  /* o ícone sai da ficha de orçamento (tools/gerar-hid-icones.js); família sem ficha própria usa o da parente — o ralo linear ainda não tem
+     ficha (falta o código SINAPI, que não se inventa): mostra o do ralo (15/12/2026) */
+  var ICONE_PARENTE = { "hid-ralo-linear": "hid-ralo" };
+  function iconeFam(id) { id = ICONE_PARENTE[id] || id; return "fam-" + String(id).replace(/^hid-/, "").replace(/^ra-/, ""); }
 
   var _cache = {}, _fonte = null, _fonteT = 0;
   function icone(nome) { return PASTA_ICONES + nome + "-256.png"; }
@@ -195,7 +198,7 @@
     return out;
   }
   var PECAS_APARELHO = { ralo_sifonado: "pc-ralo-sifonado", ralo_seco: "pc-ralo-seco", caixa_sifonada: "pc-caixa-sifonada" };
-  var FAM_APARELHO = { "hid-caixa-sifonada": 1, "hid-ralo": 1 };
+  var FAM_APARELHO = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1 };
   function catAparelhos() {
     var I = BI(), out = [];
     Object.keys(PECAS_APARELHO).forEach(function (k) {

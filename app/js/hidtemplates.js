@@ -86,7 +86,7 @@
     banhoColet: ["hid-bacia-convencional", "hid-valvula-descarga", "hid-caixa-descarga-embutida", "hid-lavatorio-suspenso", "hid-mictorio", "hid-torneira", "hid-chuveiro"],
     servico:    ["hid-pia-cozinha", "hid-tanque-lavar"],
     registros:  ["hid-registro-gaveta", "hid-registro-pressao", "hid-registro-esfera"],
-    esgoto:     ["hid-caixa-sifonada", "hid-ralo", "hid-caixa-gordura", "hid-caixa-inspecao"],
+    esgoto:     ["hid-caixa-sifonada", "hid-ralo", "hid-ralo-linear", "hid-caixa-gordura", "hid-caixa-inspecao"],
     reserv:     ["hid-caixa-dagua", "hid-cisterna"],
     reservGr:   ["hid-caixa-dagua", "hid-cisterna", "hid-reservatorio-tanque"],
     trat:       ["hid-tanque-ret-esgoto", "hid-sumidouro", "hid-vala-infiltracao"],

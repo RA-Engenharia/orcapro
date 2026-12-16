@@ -109,12 +109,12 @@
      FAMÍLIA do OrçaPRO (hid-caixa-sifonada, hid-ralo, hid-caixa-gordura, hid-caixa-inspecao, colocadas pelo "Aparelho") ou como
      família da BIBLIOTECA DO ESCRITÓRIO (Tigre/Amanco, reconhecida pelo js/biminstbiblioteca.js). ⚠ Antes só a peça contava:
      a caixa posta como família era ignorada e o "ligar" punha OUTRA por cima. */
-  var FAM_DISP = { "hid-caixa-sifonada": "caixa_sifonada", "hid-ralo": "ralo_seco", "hid-caixa-gordura": "caixa_gordura", "hid-caixa-inspecao": "caixa_inspecao" };
+  var FAM_DISP = { "hid-caixa-sifonada": "caixa_sifonada", "hid-ralo": "ralo_seco", "hid-ralo-linear": "ralo_seco", "hid-caixa-gordura": "caixa_gordura", "hid-caixa-inspecao": "caixa_inspecao" };
   var DISP_OK = { caixa_sifonada: 1, ralo_sifonado: 1, ralo_seco: 1, caixa_gordura: 1, caixa_inspecao: 1 };
   function tipoDisp(f) {
     if (!f) return null;
     if (FAM_DISP[f.famId]) {
-      if (f.famId === "hid-ralo") { var HF = dep("HidFamilias", "./hidfamilias.js"), fm = HF && HF.porId ? HF.porId(f.famId) : null, t = fm ? arr(fm.tipos).filter(function (x) { return x.id === f.tipoId; })[0] : null; return t && /sifon/i.test(txt(t.nome)) ? "ralo_sifonado" : "ralo_seco"; }
+      if (f.famId === "hid-ralo" || f.famId === "hid-ralo-linear") { var HF = dep("HidFamilias", "./hidfamilias.js"), fm = HF && HF.porId ? HF.porId(f.famId) : null, t = fm ? arr(fm.tipos).filter(function (x) { return x.id === f.tipoId; })[0] : null; return t && /sifon/i.test(txt(t.nome)) ? "ralo_sifonado" : "ralo_seco"; }
       return FAM_DISP[f.famId];
     }
     var HB = dep("HidBiblioteca", "./biminstbiblioteca.js"), m = null;
