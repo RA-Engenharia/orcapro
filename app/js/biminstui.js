@@ -2498,7 +2498,7 @@
       var ctx = this._ctx(), P = global.BimInstPartir; if (!ctx || !P || !ctx.edit || !ctx.edit.estado) return false;
       var r = P.ops(ctx.edit.estado, ctx.famAval, { forcar: true });
       if (!r.ok || !r.ops.length) { ctx.hint(r.erro || "Nenhum tubo passa por dentro de uma conexão ou ramal: nada a partir."); return false; }
-      ctx.op({ op: "lote", id: "partir-" + Date.now(), ops: r.ops });
+      ctx.op({ op: "lote", id: "partir-" + Date.now(), ops: P.marcar && ctx.edit.ops ? P.marcar(ctx.edit.ops, r.ops) : r.ops });   /* o pedaço herda a marca do projeto inteligente (BimInstPartir.marcar) */
       ctx.hint(r.n + (r.n === 1 ? " tubo partido" : " tubos partidos") + " em " + r.pedacos + " trechos, nas conexões. Ctrl+Z desfaz tudo de uma vez.");
       ctx.marcar(); this.pintarProps();
       return true;

@@ -15733,7 +15733,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         var _st = BimEdit.aplicar(edit.ops);
         if (BimInstPartir.opcaoLigada(_st)) {
           var _pr = BimInstPartir.ops(_st, famAval);
-          if (_pr.ok && _pr.ops.length) edit.ops[edit.ops.length - 1] = { op: 'lote', id: 'partir-' + Date.now(), ops: (o.op === 'lote' && Array.isArray(o.ops) ? o.ops : [o]).concat(_pr.ops) };
+          /* ⚠ o lote do Traçar (origem 'hidrossanitario', id, marcas) segue sendo ELE: antes virava {id:'partir-…', ops} e perdia a origem —
+             o Refazer não o reconhecia como do projeto inteligente; e o pedaço novo herda amb/kit/rede… (BimInstPartir.marcar, roteiro lá) */
+          if (_pr.ok && _pr.ops.length) {
+            var _ped = BimInstPartir.marcar ? BimInstPartir.marcar(edit.ops, _pr.ops) : _pr.ops, _lt = { op: 'lote', id: 'partir-' + Date.now() };
+            if (o.op === 'lote') Object.keys(o).forEach(function (k) { if (k !== 'ops') _lt[k] = o[k]; });
+            _lt.ops = (o.op === 'lote' && Array.isArray(o.ops) ? o.ops : [o]).concat(_ped);
+            edit.ops[edit.ops.length - 1] = _lt;
+          }
         }
       }
     } catch (_ePt) {}

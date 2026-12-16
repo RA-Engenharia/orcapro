@@ -8044,7 +8044,8 @@ raioRaloExistente: 0.60,
 alcanceParedeCuba: 1.20,
 tolParedeCuba: 0.005,
 paralelaCos: 0.90,
-sondaFrente: 0.15
+sondaFrente: 0.15,
+bordaAmbiente: 0.15
 };
 var RALOS_BOX = { ralo_seco: 1, ralo_sifonado: 1, caixa_sifonada: 1 };
 function geo(par, k) {
@@ -8214,7 +8215,21 @@ function ambienteDe(estado, p) {
 var a = ambienteNoPonto(estado, p);
 if (a || !p || p.famId == null || !tipoDaFamilia(p.famId, p.tipoId)) return a;
 var r = num(p.rotY, 0), o = geo(null, "sondaFrente");
-return ambienteNoPonto(estado, { x: num(p.x, 0) + o * Math.sin(r), z: num(p.z, 0) + o * Math.cos(r), y: p.y });
+var q = { x: num(p.x, 0) + o * Math.sin(r), z: num(p.z, 0) + o * Math.cos(r), y: p.y };
+return ambienteNoPonto(estado, q) || ambientePerto(estado, q, geo(null, "bordaAmbiente")) || ambientePerto(estado, p, geo(null, "bordaAmbiente"));
+}
+function ambientePerto(estado, p, tol) {
+var y = p && p.y != null && isFinite(+p.y) ? +p.y : null, best = null, bd = Infinity;
+arr(estado && estado.ambientes).forEach(function (a) {
+var C = a && a.calc ? arr(a.calc.contorno) : []; if (C.length < 3) return;
+if (y != null) { var b = num(a.calc.base, 0), t = num(a.calc.topo, Infinity); if (y < b - TOL_ABAIXO_AMB || y >= t + TOL_BASE_AMB) return; }
+for (var i = 0; i < C.length; i++) { var d = distSegXZ(p, C[i], C[(i + 1) % C.length]); if (d < bd) { bd = d; best = a; } }
+});
+return bd <= tol ? best : null;
+}
+function distSegXZ(p, a, b) {
+var vx = b.x - a.x, vz = b.z - a.z, L2 = vx * vx + vz * vz, t = L2 ? ((num(p.x, 0) - a.x) * vx + (num(p.z, 0) - a.z) * vz) / L2 : 0;
+t = Math.max(0, Math.min(1, t)); var dx = num(p.x, 0) - (a.x + t * vx), dz = num(p.z, 0) - (a.z + t * vz); return Math.sqrt(dx * dx + dz * dz);
 }
 var TOL_PISO = 0.001;
 function aoPiso(av, f) {
@@ -43093,7 +43108,7 @@ M._ids = ids; M._alvos = Object.keys(al).sort(function (a, b) { return b.length 
 var todosAl = []; Ms.forEach(function (M) { M._alvos.forEach(function (a) { if (todosAl.indexOf(a) < 0) todosAl.push(a); }); });
 todosAl.sort(function (a, b) { return b.length - a.length; });
 var opsM = arr(c.ops).map(function (l) {
-if (!l || l.op !== "lote" || !/^hid/.test(String(l.origem || ""))) return l;
+if (!U._loteInteligente(l)) return l;
 var mudou = false, dentro = arr(l.ops).map(function (o) {
 if (!o || o.id == null || o.amb != null || o.kit != null || o.rede != null || o.bar != null || o.aq != null || o.predio != null || o.op === "apagar" || o.op === "desanotar") return o;
 var aid = todosAl.filter(function (a) { return String(o.id).indexOf(a + "-") === 0; })[0]; if (!aid) return o;
@@ -43130,9 +43145,11 @@ var HAQ = dep("HidAQTraco"); if (!HAQ && typeof require === "function") { try { 
 if (HAQ && HAQ.anteriores) arr(HAQ.anteriores(K.achatar(c.ops))).forEach(function (id) { if (out.ids[String(id)]) return; out.ids[String(id)] = 1; out.ops.push({ op: "apagar", id: id }); });
 return out;
 },
+_loteInteligente: function (l) { return !!l && l.op === "lote" && (/^hid/.test(String(l.origem || "")) || (!l.origem && /^partir-/.test(String(l.id || "")))); },
 _conflitosManuais: function (c, ops, resumo) {
 var K = dep("HidKit"), BE = dep("BimEdit"), gerado = {}, novos = {}, out = [];
-arr(c.ops).forEach(function (l) { if (l && l.op === "lote" && /^hid/.test(String(l.origem || ""))) K.achatar([l]).forEach(function (o) { if (o && o.id != null) gerado[String(o.id)] = 1; }); });
+var MARC = (dep("BimInstPartir") || {}).MARCAS || ["amb", "kit", "rede", "bar", "aq", "predio", "lig"];
+arr(c.ops).forEach(function (l) { if (!U._loteInteligente(l)) return; var hid = /^hid/.test(String(l.origem || "")); K.achatar([l]).forEach(function (o) { if (o && o.id != null && (hid || MARC.some(function (k) { return o[k] != null; }))) { gerado[String(o.id)] = 1; if (o.novoId != null) gerado[String(o.novoId)] = 1; } }); });
 arr(resumo.ids).forEach(function (id) { novos[String(id)] = 1; });
 var trs = arr((BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops }])).instalacoes || {}).trechos);
 var man = trs.filter(function (t) { return !gerado[String(t.id)] && !novos[String(t.id)]; }), nov = trs.filter(function (t) { return novos[String(t.id)]; });

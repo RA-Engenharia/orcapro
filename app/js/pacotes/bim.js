@@ -141976,7 +141976,7 @@ partirTubos: function () {
 var ctx = this._ctx(), P = global.BimInstPartir; if (!ctx || !P || !ctx.edit || !ctx.edit.estado) return false;
 var r = P.ops(ctx.edit.estado, ctx.famAval, { forcar: true });
 if (!r.ok || !r.ops.length) { ctx.hint(r.erro || "Nenhum tubo passa por dentro de uma conexão ou ramal: nada a partir."); return false; }
-ctx.op({ op: "lote", id: "partir-" + Date.now(), ops: r.ops });
+ctx.op({ op: "lote", id: "partir-" + Date.now(), ops: P.marcar && ctx.edit.ops ? P.marcar(ctx.edit.ops, r.ops) : r.ops });
 ctx.hint(r.n + (r.n === 1 ? " tubo partido" : " tubos partidos") + " em " + r.pedacos + " trechos, nas conexões. Ctrl+Z desfaz tudo de uma vez.");
 ctx.marcar(); this.pintarProps();
 return true;
@@ -236630,6 +236630,20 @@ ops.push(o);
 }
 return ops;
 }
+var MARCAS = ["amb", "ambParte", "kit", "kitParte", "rede", "redeParte", "bar", "barParte", "aq", "aqParte", "predio", "predioParte", "lig", "ligParte"];
+function marcar(opsAnteriores, pedacos) {
+var ult = {};
+(function vis(L) { arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") { vis(o.ops); return; } if (o.op === "trecho" && o.id != null) ult[String(o.id)] = o; else if (o.op === "apagar" && o.id != null) delete ult[String(o.id)]; }); })(opsAnteriores);
+var atual = null;
+return arr(pedacos).map(function (p) {
+if (!p || p.op !== "trecho") return p;
+if (ult[String(p.id)]) atual = ult[String(p.id)];
+if (!atual) return p;
+var q = {}; Object.keys(p).forEach(function (k) { q[k] = p[k]; });
+MARCAS.forEach(function (k) { if (q[k] == null && atual[k] != null) q[k] = atual[k]; });
+return q;
+});
+}
 function ops(estado, avaliarFam, cfg) {
 cfg = cfg || {};
 var I = BI();
@@ -236650,7 +236664,7 @@ var r = ops(estado, avaliarFam, cfg);
 if (!r.ok || !r.ops.length) return null;
 return { op: "lote", id: "partir-" + Date.now(), ops: r.ops };
 }
-global.BimInstPartir = { ops: ops, lote: lote, achar: achar, opcaoLigada: opcaoLigada, opOpcao: opOpcao, MIN_PEDACO: MIN_PEDACO };
+global.BimInstPartir = { ops: ops, lote: lote, marcar: marcar, MARCAS: MARCAS, achar: achar, opcaoLigada: opcaoLigada, opOpcao: opOpcao, MIN_PEDACO: MIN_PEDACO };
 if (typeof module !== "undefined" && module.exports) module.exports = global.BimInstPartir;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }

@@ -58,7 +58,8 @@
     alcanceParedeCuba: 1.20, // hid:ok FRENTE H7: a parede atrás da cuba de bancada é procurada até 1,20 m do eixo (bancada de ilha não tem parede)
     tolParedeCuba: 0.005,    // hid:ok FRENTE H7: 5 mm — abaixo disto a distância medida é a que já está no parâmetro
     paralelaCos: 0.90,       // hid:ok FRENTE H7: a parede "de frente" para o fundo da peça (cos do ângulo entre as normais ≥ 0,90)
-    sondaFrente: 0.15        // hid:ok B2 (05/11/2026): o ponto que "olha" o cômodo, 15 cm à frente da origem — o mesmo frenteAparelho do js/hidambiente.js
+    sondaFrente: 0.15,       // hid:ok B2 (05/11/2026): o ponto que "olha" o cômodo, 15 cm à frente da origem — o mesmo frenteAparelho do js/hidambiente.js
+    bordaAmbiente: 0.15      // hid:ok 16/12/2026: aparelho fora de todo ambiente por até 15 cm (a origem dentro de um shaft ou na espessura da parede) = do cômodo mais perto
   };
   /* as peças de esgoto que fazem o papel do ralo do box (o usuário pode ter posto qualquer uma delas à mão) */
   var RALOS_BOX = { ralo_seco: 1, ralo_sifonado: 1, caixa_sifonada: 1 };
@@ -285,7 +286,25 @@
     var a = ambienteNoPonto(estado, p);
     if (a || !p || p.famId == null || !tipoDaFamilia(p.famId, p.tipoId)) return a;   /* só o APARELHO (ralo, caixa e peça de esgoto: o ponto exato) */
     var r = num(p.rotY, 0), o = geo(null, "sondaFrente");
-    return ambienteNoPonto(estado, { x: num(p.x, 0) + o * Math.sin(r), z: num(p.z, 0) + o * Math.cos(r), y: p.y });
+    var q = { x: num(p.x, 0) + o * Math.sin(r), z: num(p.z, 0) + o * Math.cos(r), y: p.y };
+    /* ⚠ 3º recurso (16/12/2026, sobrado de referência): o shaft que o Traçar anterior pôs no banheiro de cima entrou no contorno do ambiente
+       (o ambiente é delimitado na face das paredes, e o shaft é parede) e a bacia ficou 1 cm "fora" da suíte — o cômodo se partiu em dois
+       (a bacia num, lavatório e chuveiro no outro), o da bacia não fechou e o "mantive o anterior" segurou o tubo de queda velho por baixo do
+       novo. Fora de todo ambiente, a peça é do cômodo cujo contorno está a até bordaAmbiente da frente dela (ou da origem). */
+    return ambienteNoPonto(estado, q) || ambientePerto(estado, q, geo(null, "bordaAmbiente")) || ambientePerto(estado, p, geo(null, "bordaAmbiente"));
+  }
+  function ambientePerto(estado, p, tol) {
+    var y = p && p.y != null && isFinite(+p.y) ? +p.y : null, best = null, bd = Infinity;
+    arr(estado && estado.ambientes).forEach(function (a) {
+      var C = a && a.calc ? arr(a.calc.contorno) : []; if (C.length < 3) return;   // hid:ok polígono tem 3+ vértices
+      if (y != null) { var b = num(a.calc.base, 0), t = num(a.calc.topo, Infinity); if (y < b - TOL_ABAIXO_AMB || y >= t + TOL_BASE_AMB) return; }
+      for (var i = 0; i < C.length; i++) { var d = distSegXZ(p, C[i], C[(i + 1) % C.length]); if (d < bd) { bd = d; best = a; } }
+    });
+    return bd <= tol ? best : null;
+  }
+  function distSegXZ(p, a, b) {
+    var vx = b.x - a.x, vz = b.z - a.z, L2 = vx * vx + vz * vz, t = L2 ? ((num(p.x, 0) - a.x) * vx + (num(p.z, 0) - a.z) * vz) / L2 : 0;
+    t = Math.max(0, Math.min(1, t)); var dx = num(p.x, 0) - (a.x + t * vx), dz = num(p.z, 0) - (a.z + t * vz); return Math.sqrt(dx * dx + dz * dz);
   }
   /* aparelho DE PISO = o corpo começa exatamente na origem (bacia, lavatório de coluna, tanque); o chuveiro e a torneira
      têm o corpo abaixo da origem (haste, canopla) e não servem de piso */

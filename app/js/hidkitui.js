@@ -718,7 +718,9 @@
       var todosAl = []; Ms.forEach(function (M) { M._alvos.forEach(function (a) { if (todosAl.indexOf(a) < 0) todosAl.push(a); }); });
       todosAl.sort(function (a, b) { return b.length - a.length; });
       var opsM = arr(c.ops).map(function (l) {
-        if (!l || l.op !== "lote" || !/^hid/.test(String(l.origem || ""))) return l;
+        /* ⚠ o lote "partir-…" SEM origem também: até a 1.2.556 o partir automático (js/bim.js editOp) embrulhava o lote do Traçar num
+           {id:"partir-…"} sem a origem e os pedaços sem a marca — o projeto salvo assim tem o traçado inteiro nele (roteiro em BimInstPartir.marcar) */
+        if (!U._loteInteligente(l)) return l;
         var mudou = false, dentro = arr(l.ops).map(function (o) {
           if (!o || o.id == null || o.amb != null || o.kit != null || o.rede != null || o.bar != null || o.aq != null || o.predio != null || o.op === "apagar" || o.op === "desanotar") return o;
           var aid = todosAl.filter(function (a) { return String(o.id).indexOf(a + "-") === 0; })[0]; if (!aid) return o;
@@ -759,9 +761,16 @@
       return out;
     },
     /* os tubos À MÃO (op fora de lote do projeto inteligente) que o traçado novo atravessa ou cobre — um aviso por tubo à mão */
+    /* lote do PROJETO INTELIGENTE: origem hid… — ou o lote "partir-…" SEM origem, que até a 1.2.556 era o lote do Traçar/do kit embrulhado pelo
+       partir automático (js/bim.js editOp perdia a origem; roteiro em BimInstPartir.marcar). Sem isto, num projeto salvo assim, o tubo do kit
+       aparecia no cartão como "Tubo desenhado à mão" e o cômodo como "editado à mão". */
+    _loteInteligente: function (l) { return !!l && l.op === "lote" && (/^hid/.test(String(l.origem || "")) || (!l.origem && /^partir-/.test(String(l.id || "")))); },
     _conflitosManuais: function (c, ops, resumo) {
       var K = dep("HidKit"), BE = dep("BimEdit"), gerado = {}, novos = {}, out = [];
-      arr(c.ops).forEach(function (l) { if (l && l.op === "lote" && /^hid/.test(String(l.origem || ""))) K.achatar([l]).forEach(function (o) { if (o && o.id != null) gerado[String(o.id)] = 1; }); });
+      /* ⚠ a metade do tubo que o REGISTRO do kit cria (acessorio.novoId, ex.: kp_bc_chu-ch-sobeb) não tem op própria: sem contar o novoId ela
+         aparecia no cartão como "Tubo desenhado à mão" (sobrado de referência, 16/12/2026) */
+      var MARC = (dep("BimInstPartir") || {}).MARCAS || ["amb", "kit", "rede", "bar", "aq", "predio", "lig"];
+      arr(c.ops).forEach(function (l) { if (!U._loteInteligente(l)) return; var hid = /^hid/.test(String(l.origem || "")); K.achatar([l]).forEach(function (o) { if (o && o.id != null && (hid || MARC.some(function (k) { return o[k] != null; }))) { gerado[String(o.id)] = 1; if (o.novoId != null) gerado[String(o.novoId)] = 1; } }); });   /* no "partir-…" só a peça com marca: o tubo à mão partido pelo comando segue sendo à mão */
       arr(resumo.ids).forEach(function (id) { novos[String(id)] = 1; });
       var trs = arr((BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops }])).instalacoes || {}).trechos);
       var man = trs.filter(function (t) { return !gerado[String(t.id)] && !novos[String(t.id)]; }), nov = trs.filter(function (t) { return novos[String(t.id)]; });

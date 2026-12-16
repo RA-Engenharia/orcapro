@@ -167,6 +167,28 @@
     return ops;
   }
 
+  /* ⚠ AS MARCAS DO PROJETO INTELIGENTE (16/12/2026, sobrado de referência): o estado aplicado NÃO guarda amb/kit/rede/bar/aq/predio/lig
+     (só as ops), então o pedaço sai do opsDoCorte sem elas. O roteiro do defeito: o Traçar pôs o tubo de queda da Suíte 03 (ambamb9-tq,
+     3,30 → -0,40) com o ramal chegando no meio; o partir automático o cortou em ambamb9-tq + ambamb9-tqb SEM a marca amb. No Traçar
+     seguinte o Refazer apagou só o que tinha a marca do cômodo — o tqb ficou no modelo, por baixo do tubo novo (3 pontas soltas) — e o
+     pedaço sem marca com o id do cômodo fez o cômodo parecer "editado à mão" (49 perguntas de "Refazer as ligações?" no sobrado).
+     marcar(opsAnteriores, pedacos): cada pedaço herda as marcas da ÚLTIMA op viva do trecho de origem (o 1º pedaço de cada corte leva o id
+     do original; os seguintes, os ids novos, vêm logo depois na lista — opsDoCorte). Pedaço de tubo desenhado à mão (sem marca) segue sem. */
+  var MARCAS = ["amb", "ambParte", "kit", "kitParte", "rede", "redeParte", "bar", "barParte", "aq", "aqParte", "predio", "predioParte", "lig", "ligParte"];
+  function marcar(opsAnteriores, pedacos) {
+    var ult = {};
+    (function vis(L) { arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") { vis(o.ops); return; } if (o.op === "trecho" && o.id != null) ult[String(o.id)] = o; else if (o.op === "apagar" && o.id != null) delete ult[String(o.id)]; }); })(opsAnteriores);
+    var atual = null;
+    return arr(pedacos).map(function (p) {
+      if (!p || p.op !== "trecho") return p;
+      if (ult[String(p.id)]) atual = ult[String(p.id)];
+      if (!atual) return p;
+      var q = {}; Object.keys(p).forEach(function (k) { q[k] = p[k]; });
+      MARCAS.forEach(function (k) { if (q[k] == null && atual[k] != null) q[k] = atual[k]; });
+      return q;
+    });
+  }
+
   /* OPS: o lote que parte os tubos (ou { ok:true, ops:[], n:0 } quando não há o que partir). `cfg.forcar` ignora o parâmetro (o comando manual). */
   function ops(estado, avaliarFam, cfg) {
     cfg = cfg || {};
@@ -191,6 +213,6 @@
     return { op: "lote", id: "partir-" + Date.now(), ops: r.ops };
   }
 
-  global.BimInstPartir = { ops: ops, lote: lote, achar: achar, opcaoLigada: opcaoLigada, opOpcao: opOpcao, MIN_PEDACO: MIN_PEDACO };
+  global.BimInstPartir = { ops: ops, lote: lote, marcar: marcar, MARCAS: MARCAS, achar: achar, opcaoLigada: opcaoLigada, opOpcao: opOpcao, MIN_PEDACO: MIN_PEDACO };
   if (typeof module !== "undefined" && module.exports) module.exports = global.BimInstPartir;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
