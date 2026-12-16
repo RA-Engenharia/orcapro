@@ -8946,8 +8946,17 @@ for (var iT = 1; iT < r.tqAuto.lugares; iT++) {
 var parT = {}; Object.keys(par).forEach(function (k) { parT[k] = par[k]; }); parT._tqLugar = iT;
 var eT = {}; Object.keys(e).forEach(function (k) { eT[k] = e[k]; }); eT.parametros = parT;
 var rT = null; try { rT = ligar(eT); } catch (eTq) { rT = null; }
-if (rT && rT.ok) return rT;
+if (rT && rT.ok) { r = rT; break; }
 }
+if (!r.ok) return r;
+}
+if (r && r.ok && r.tqAuto && r.tqAuto.x != null && !par._csRef && arr(r.pendencias).some(function (p) { return p.chave === "amb.ventilacao"; })) {
+var parC = {}; Object.keys(par).forEach(function (k) { parC[k] = par[k]; }); parC._csRef = { x: r.tqAuto.x, z: r.tqAuto.z, cv: r.tqAuto.cv }; parC._tqLugar = r.tqAuto.lugar;
+var eC = {}; Object.keys(e).forEach(function (k) { eC[k] = e[k]; }); eC.parametros = parC;
+var rC = null; try { rC = ligar(eC); } catch (eCs) { rC = null; }
+var defeitosArvore = function (rx) { var E0 = BE(); if (!E0 || !rx) return 0; var A0 = null; try { A0 = arvoreEsgoto(E0.aplicar(arr(e.ops).concat([{ op: "lote", id: "prova-arvore", origem: "hidkit", ops: arr(rx.ops) }])), e.avaliarFam); } catch (eA) { A0 = null; } return A0 ? A0.divide.length + A0.nRestam : 0; };
+if (rC && rC.ok && defeitosArvore(rC) > defeitosArvore(r)) rC = null;
+if (rC && rC.ok && !arr(rC.pendencias).some(function (p) { return p.chave === "amb.ventilacao"; })) { (rC.decisoes = rC.decisoes || []).push({ id: "amb.caixa_perto_tq", texto: "Caixa sifonada puxada para o tubo de queda " + (rC.tqAuto ? "do shaft" : "") + ": perto da bacia a ventilação dela não tinha parede livre para subir (as paredes levam a água fria); perto do shaft ela sobe no lugar da coluna, ao lado do TQ." }); r = rC; }
 }
 var m = r && r.ok ? r.medidaLavatorio : null;
 if (!m || arr(par._lavDireto).length || par._reservaEncaixe) return r;
@@ -9442,7 +9451,8 @@ var xs = [], zs = []; aparelhos.forEach(function (a) { a.conectores.forEach(func
 var area = poli ? { x0: Math.min.apply(null, poli.map(function (q) { return q.x; })), x1: Math.max.apply(null, poli.map(function (q) { return q.x; })), z0: Math.min.apply(null, poli.map(function (q) { return q.z; })), z1: Math.max.apply(null, poli.map(function (q) { return q.z; })) }
 : { x0: Math.min.apply(null, xs) - geo(par, "margem"), x1: Math.max.apply(null, xs) + geo(par, "margem"), z0: Math.min.apply(null, zs) - geo(par, "margem"), z1: Math.max.apply(null, zs) + geo(par, "margem") };
 var ralos = pecas.filter(function (k) { return k.peca !== "caixa_sifonada"; }).map(function (k) { return { x: k.x, z: k.z, r: (B.PECAS[k.peca] || {}).r || 0 }; });
-var L = localCaixa({ receptores: recept, bacia: baciaEs, paredes: paredes, aberturas: obst.aberturas, volumes: vols, ralos: ralos, area: area, poligono: poli, dentro: noAmb, rCaixa: rC, limite: lim ? lim.v - geo(par, "margemVent") : null, par: par });
+if (par._csRef && isFinite(par._csRef.x)) { var HPc = dep("HidPredio", "./hidpredio.js"), rS = HPc && HPc.GEO_PREDIO ? num(HPc.GEO_PREDIO.recuoShaft, 0) : 0; [par._csRef, par._csRef.cv].forEach(function (q) { if (q && isFinite(q.x)) ralos.push({ x: q.x, z: q.z, r: rS }); }); }
+var L = localCaixa({ receptores: recept, bacia: par._csRef && isFinite(par._csRef.x) ? par._csRef : baciaEs, paredes: paredes, aberturas: obst.aberturas, volumes: vols, ralos: ralos, area: area, poligono: poli, dentro: noAmb, rCaixa: rC, limite: lim ? lim.v - geo(par, "margemVent") : null, par: par });
 if (!L) pend("amb.caixa_sifonada", "nenhum ponto livre no piso do ambiente para a caixa sifonada (paredes, louças, porta e ralo ocupam tudo)", ids, { tipo: "inserirPeca", peca: "caixa_sifonada" });
 else {
 var HNa = dep("HidNivel", "./hidnivel.js"), yCs = HNa ? HNa.em(estado, L, piso, par).y : r4(piso);
@@ -9519,14 +9529,19 @@ c0.x = pe.x; c0.z = pe.z; c0.movida = pe; ciMov[c0.id] = pe;
 }
 return c0;
 }
+var tqShaftVent = null;
+function dnVentShaft() { var ds = arr(B.PECAS.terminal_ventilacao && B.PECAS.terminal_ventilacao.dns).map(Number).sort(function (a, b) { return a - b; }); return ds[0] || B.MATERIAIS.pvc_esgoto.dn; }
 if (!tqs.length && !terreo && par.tqAutomatico !== false) { var tqA = tqAutomatico(); if (tqA) tqs = [tqA]; }
 function tqAutomatico() {
 var HP = dep("HidPredio", "./hidpredio.js"); if (!HP || !HP._int || !HP._int.shaftCandidatos) return null;
 var sc = HP._int.shaftCandidatos(estado, avaliarFam, M.fams, par), l1 = sc ? arr(sc.lista) : [], l2 = [];
 if (l1.length) [1, -1].forEach(function (sgB) { var p2 = {}; Object.keys(par).forEach(function (k) { p2[k] = par[k]; }); p2._ladoShaft = sgB; var sc2 = HP._int.shaftCandidatos(estado, avaliarFam, M.fams, p2);
 arr(sc2 && sc2.lista).forEach(function (q) { if (!l1.concat(l2).some(function (w) { return d2(w.tq, q.tq) < 0.05; })) l2.push(q); }); });
+var volsTQ = (B.volumesFamilias(estado, avaliarFam) || []).filter(function (v) { return v.y0 < piso + geo(par, "peDireito") && v.y1 > piso; }), infTQ = num(HP.GEO_PREDIO.recuoShaft, 0) + geo(par, "folga");
+var livreTQ = function (q) { return ![q.tq, q.cv].some(function (p) { return p && volsTQ.some(function (v) { return dentroRet(v, p, infTQ); }); }); };
+l1 = l1.filter(livreTQ); l2 = l2.filter(livreTQ);
 var lugares = l1.concat(l2), iL = Math.max(0, Math.floor(num(par._tqLugar, 0))), S = lugares[iL] || null;
-out.tqAuto = { lugares: lugares.length, lugar: iL };
+out.tqAuto = { lugares: lugares.length, lugar: iL, x: S ? S.tq.x : null, z: S ? S.tq.z : null, cv: S && S.cv ? { x: S.cv.x, z: S.cv.z } : null };
 if (!S) { aviso("tubo de queda automático não posto: " + ((sc && sc.erro) || "sem lugar para o shaft"), ids); return null; }
 var uhc = 0, dnMax = 0;
 M.fams.forEach(function (f) {
@@ -9543,9 +9558,10 @@ if (!E) { pend("amb.tubo_queda", "tubo de queda automático: sem paredes no tér
 var iPe = B.declMinDn("esgoto", dnTQ) / 100, Lpe = d2(P0, E), id = ambId + "-tq";
 novas.push({ op: "trecho", id: id, sistema: "esgoto", material: "pvc_esgoto", dn: dnTQ, p1: { x: r4(P0.x), y: yTq, z: r4(P0.z) }, p2: { x: r4(P0.x), y: yPe, z: r4(P0.z) }, vertical: true, amb: ambId, ambParte: "tq" });
 novas.push({ op: "trecho", id: id + "-pe", sistema: "esgoto", material: "pvc_esgoto", dn: dnTQ, p1: { x: r4(P0.x), y: yPe, z: r4(P0.z) }, p2: { x: r4(E.x), y: r4(yPe - Lpe * iPe), z: r4(E.z) }, continua: "p2", amb: ambId, ambParte: "tq" });
-var FS = HP._int.fechamentoShaft ? HP._int.fechamentoShaft(estado, { S: P0, atras: S.atras, pavs: [baseObra, piso], par: par, pid: id, rotulo: "Shaft do tubo de queda " + id, pts: [{ p: P0, mat: "pvc_esgoto", dn: dnTQ }],
+var FS = HP._int.fechamentoShaft ? HP._int.fechamentoShaft(estado, { S: P0, atras: S.atras, pavs: [baseObra, piso], par: par, pid: id, rotulo: "Shaft do tubo de queda " + id, pts: [{ p: P0, mat: "pvc_esgoto", dn: dnTQ }].concat(S.cv ? [{ p: S.cv, mat: "pvc_esgoto", dn: dnVentShaft() }] : []),
 marca: function (o) { o.amb = ambId; o.ambParte = "tq"; return o; } }) : null;
 if (FS) FS.ops.forEach(function (o) { novas.push(o); });
+if (FS && FS.ops.length && S.cv && S.atras) tqShaftVent = { cv: S.cv, atras: S.atras };
 decide("amb.tq_auto", "Tubo de queda " + id + " DN " + dnTQ + " posto pelo traçado no shaft (" + S.onde + "): " + uhc + " UHC, Tabela 6 da NBR 8160; desce até " + f2(yPe) + " m e o pé sai a " + f2(iPe * 100) + " % até a espera fora da obra, onde a rede põe a caixa de inspeção." + (FS && FS.ops.length ? " Shaft fechado em drywall de face simples (SINAPI " + FS.sinapi[0] + ") em " + (FS.ops.length / 2) + " pavimento(s): o tubo não fica aparente." : ""));
 return { id: id, x: r4(P0.x), z: r4(P0.z), yBase: yPe, yTopo: yTq, auto: true };
 }
@@ -9922,7 +9938,7 @@ var RJ = rotearCom(caixa, dJ);
 if (RJ && RJ.opcoes && RJ.opcoes.length && notaAF(RJ) <= notaAF(R) && !jogDaEspera(RJ.opcoes[0].ops, eJ)) { R = RJ; destinos = dJ; esperaAF = eJ; decide("amb.agua_plano", "A espera do ambiente desceu para o plano embutido do ramal (" + f2(eJ.x) + "; " + f2(eJ.z) + "): sem o toco de desvio de plano entre a espera e o ramal."); }
 }
 }
-var alts = csOp && R && R.opcoes.length && typeof L !== "undefined" && L && L.alternativas ? L.alternativas : [];
+var alts = csOp && R && typeof L !== "undefined" && L && L.alternativas ? L.alternativas : [];
 var limCS = out.caixaSifonada && out.caixaSifonada.limite != null ? out.caixaSifonada.limite - geo(par, "margemVent") : null;
 function alcance(Rx, cxP) {
 if (!baciaEs || limCS == null || !Rx || !Rx.opcoes.length) return 0;
@@ -9937,7 +9953,7 @@ alts.forEach(function (k) {
 var op2 = copia(csOp); op2.x = k.x; op2.z = k.z; if (HNa) op2.y = HNa.em(estado, k, piso, par).y;
 var cx2 = B.normPeca(op2); cx2._op = op2;
 var R2 = rotearCom(cx2, destinos), fora2 = alcance(R2, cx2);
-if (R2 && R2.opcoes.length && (fora2 < foraR || (fora2 === foraR && R2.opcoes[0].custo < R.opcoes[0].custo - EPS))) {
+if (R2 && R2.opcoes.length && (!R.opcoes.length || fora2 < foraR || (fora2 === foraR && R2.opcoes[0].custo < R.opcoes[0].custo - EPS))) {
 foraR = fora2;
 R = R2; caixa = cx2; csOp.x = k.x; csOp.z = k.z;
 out.caixaSifonada.x = k.x; out.caixaSifonada.z = k.z; out.caixaSifonada.dBacia = k.dBacia;
@@ -10119,7 +10135,13 @@ if (esperaEs) decide("amb.espera_esgoto", "Espera em (" + f2(esperaEs.x) + "; " 
 else if (esperaCG) decide("amb.espera_esgoto", "Espera na saída da caixa de gordura.");
 var dnR = Math.max.apply(null, [0].concat(op.ops.filter(function (o) { return o.op === "trecho" && o.sistema === "esgoto"; }).map(function (o) { return o.dn; })));
 decide("amb.ramal_esgoto", "Traçado: " + op.nome + " (" + R.opcoes.length + " opção(ões) avaliadas); ramal de esgoto até DN " + dnR + ".");
-if (!(destinos.esgoto && destinos.esgoto.ventilado) || destinos.ventilacao) ventilar();
+var parShaft = null;
+if (tqShaftVent) { var HPv = dep("HidPredio", "./hidpredio.js"), aV = HPv && HPv.GEO_PREDIO ? num(HPv.GEO_PREDIO.afastPrumadas, 0) : 0, rcV = HPv && HPv.GEO_PREDIO ? num(HPv.GEO_PREDIO.recuoShaft, 0) : 0, cvV = tqShaftVent.cv, atV = tqShaftVent.atras, lb = Math.sqrt(atV.x * atV.x + atV.z * atV.z) || 1;
+if (aV > 0 && rcV > 0) { var hlV = rcV + geo(par, "afastParede"); parShaft = { id: ambId + "-tq-shaft", p1: { x: r4(cvV.x + atV.x / lb * hlV), z: r4(cvV.z + atV.z / lb * hlV) }, p2: { x: r4(cvV.x - atV.x / lb * hlV), z: r4(cvV.z - atV.z / lb * hlV) }, espessura: aV, base: piso, altura: geo(par, "peDireito"), shaft: true, shaftCv: { x: cvV.x, z: cvV.z } }; paredes.push(parShaft); } }
+var ventTQ = !!(par._csRef && tqs.length && tqs[0].auto && novas.some(function (o) { return o.op === "trecho" && o.sistema === "ventilacao" && o.tomada === tqs[0].id; }));
+if (ventTQ) decide("amb.ventilacao_tq", "Desconectores ventilados pelo prolongamento do tubo de queda " + tqs[0].id + " (ventilação primária, NBR 8160): a caixa sifonada fica perto do TQ, dentro da distância máxima da tabela, e as paredes do cômodo levam a água fria (sem lugar para a subida de um ramal de ventilação próprio).");
+else if (!(destinos.esgoto && destinos.esgoto.ventilado) || destinos.ventilacao) ventilar();
+if (parShaft) { var iPs = paredes.indexOf(parShaft); if (iPs >= 0) paredes.splice(iPs, 1); }
 }
 }
 ctx.pendencias().forEach(function (p) { pend(p.chave, p.motivo, ids); });
@@ -10420,11 +10442,12 @@ return arr(obst.aberturas).some(function (a) { return Hc.caixasAbertura(a, par).
 }
 function varrer() { paredes.forEach(function (w) {
 if (num(w.espessura, 0) < 2 * r + EPS) return;
-var q0 = projParede(c.P, w, num(w.espessura, 0) / 2); if (!q0) return;
+var q0 = w.shaftCv ? { x: w.shaftCv.x, z: w.shaftCv.z } : projParede(c.P, w, num(w.espessura, 0) / 2); if (!q0) return;
 var sobParede = arr(reservaAQ).length ? d2(c.P, q0) < geo(par, "margemNo") : d2(c.P, q0) + Math.max(r, num(rColuna, 0)) + (!CV && r >= raio(50) - EPS ? COBRE_MIN_V50 : 0) <= num(w.espessura, 0) / 2 + EPS;
 if (sobParede) q0 = { x: c.P.x, z: c.P.z };
 var dx = w.p2.x - w.p1.x, dz = w.p2.z - w.p1.z, Lw = Math.sqrt(dx * dx + dz * dz), u = { x: dx / Lw, z: dz / Lw };
 for (var k = -nP; k <= nP; k++) {
+if (w.shaftCv && k !== 0) continue;
 var q = { x: r4(q0.x + u.x * k * passoP), z: r4(q0.z + u.z * k * passoP) }, tq = (q.x - w.p1.x) * u.x + (q.z - w.p1.z) * u.z;
 if (tq < geo(par, "afastParede") || tq > Lw - geo(par, "afastParede")) continue;
 for (var modoH = 0; modoH < 2; modoH++) {
@@ -12322,12 +12345,14 @@ var sAF = 0, nAF = 0;
 fams.forEach(function (f) { K._int.conectores(avaliarFam, f).forEach(function (c) { if (c.sistema === "agua_fria") { sAF += (c.x - O.x) * u.x + (c.z - O.z) * u.z; nAF++; } }); });
 var sg2 = par && (par._ladoShaft === 1 || par._ladoShaft === -1) ? par._ladoShaft : (nAF && sAF / nAF > 0 ? -1 : 1), av = avaliarFam ? avaliarFam(bac.famId, bac.tipoId, bac.inst || {}) : null, meia = av && av.caixa ? Math.max(Math.abs(num(av.caixa.x0, 0)), Math.abs(num(av.caixa.x1, 0))) : geo(par, "meiaBacia");
 var v2 = { x: u.x * sg2, z: u.z * sg2 };
+var tras = [];
 for (var k = 0; k < geo(par, "lugaresShaft"); k++) {
 var S2 = P(P(face, fr, rc), v2, meia + rc + 2 * a + k * ps);
-if (lado && d2(S2, O) > d2(P(face, u, lado.sg * lado.d), O) + EPS) break;
-lista.push({ tq: S2, cv: P(S2, v2, -a), af: P(S2, v2, -2 * a), parede: w.id, onde: "contra a parede " + w.id + ", ao lado da bacia", atras: b, bacia: bac.id });
+if (lado && sg2 === lado.sg && d2(S2, O) > d2(P(face, u, lado.sg * lado.d), O) + EPS) break;
+tras.push({ tq: S2, cv: P(S2, v2, -a), af: P(S2, v2, -2 * a), parede: w.id, onde: "contra a parede " + w.id + ", ao lado da bacia", atras: b, bacia: bac.id });
 }
-return { lista: lista.slice(0, geo(par, "lugaresShaft")) };
+var ordem = par && (par._ladoShaft === 1 || par._ladoShaft === -1) ? tras.concat(lista) : lista.concat(tras);
+return { lista: ordem.slice(0, geo(par, "lugaresShaft")) };
 }
 function espelharShaft(sh, eixo) {
 var t0 = espelharP(sh.tq, eixo), t1 = sh.atras ? espelharP({ x: sh.tq.x + sh.atras.x, z: sh.tq.z + sh.atras.z }, eixo) : null;
@@ -40847,10 +40872,12 @@ var lV = lista.filter(function (s) { return s.valvula && s.predio == null && !s.
 var sec = null, ang2 = null, R = null, reserva = null;
 lista.forEach(function (s) { if (s.antiga) out.avisos.push({ texto: "Este banheiro foi traçado numa versão anterior: use Traçar automaticamente de novo para a válvula ter coluna exclusiva (a espera " + s.trecho + " é do banheiro inteiro e foi ligada como consumo).", elementos: [s.trecho], acao: null }); });
 function esbarra(Rx) { return Rx.pendencias.some(function (p) { return /^bar\.(respiro|coluna|caminho)$/.test(p.chave); }) || arr(Rx.decisoes).some(function (d) { return /^bar\.desvio_coluna_/.test(String(d.id)); }); }
+var coladaS = function (Rx) { return !!Rx && arr(Rx.ops).some(function (o) { return /-barrilete-/.test(String(o.id)); }) && !arr(Rx.ops).some(function (o) { return /-tomada-/.test(String(o.id)); }); };
 if (lV.length && lC.length && cx.S && !SAT.length) {
 for (var ia = 0; ia < ANG_SAIDA2.length && !sec; ia++) {
 var Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500 });
 if (!(Rv.ok && Rv.ligadas === lV.length)) continue;
+if (coladaS(Rv)) continue;
 var Rp = mc(e, cx, lC, opsAch, { obst: Rv.novos.map(function (o) { return { a: o.a, b: o.b, r: o.r, sistema: o.sistema, id: "2ª saída · " + o.id }; }), saida2: { dn: Rv.dnSaida, ang: ANG_SAIDA2[ia] } });
 if (!Rp.ok || Rp.semTomada) continue;
 if (!esbarra(Rp) && !esbarra(Rv)) { sec = Rv; ang2 = ANG_SAIDA2[ia]; R = Rp; }
@@ -40863,7 +40890,10 @@ if (SAT.length && lV.length && lC.length) motivoUma = "caixas interligadas: toda
 else if (!sec && lV.length && lC.length && cx.S) motivoUma = "nenhum lado deixa a saída principal descer até a laje com a 2ª saída";
 if (sec) {
 var R1 = mc(e, cx, lista, opsAch);
-if (!R1.semTomada && !esbarra(R1) && (esbarra(R) || esbarra(sec))) motivoUma = "a 2ª saída só fechava com interferência a lançar à mão, e a de uma saída não";
+var colada = function (Rx) { return !!Rx && !arr(Rx.ops).some(function (o) { return /-tomada-/.test(String(o.id)); }); };
+if (R1.ok && colada(sec) && !colada(R1)) motivoUma = "a 2ª saída ficaria colada no fundo da caixa (sem descer até a laje: sem os 5 kPa da NBR 5626:2020 6.9.3) e a de uma saída desce";
+if (motivoUma) { }
+else if (!R1.semTomada && !esbarra(R1) && (esbarra(R) || esbarra(sec))) motivoUma = "a 2ª saída só fechava com interferência a lançar à mão, e a de uma saída não";
 else if (e.pressao !== false && R1.ok) {
 var pA = pressaoDaConfig(e, out.ops.concat(sec.ops, R.ops), cx), p1 = pressaoDaConfig(e, out.ops.concat(R1.ops), cx);
 if (pA.baixa && (!p1.baixa || pA.subir > p1.subir + EPS)) motivoUma = "com a 2ª saída a pressão " + (p1.baixa ? "faltaria mais" : "faltaria") + " no ponto mais desfavorável (subir " + f2(pA.subir) + " m contra " + (p1.baixa ? f2(p1.subir) + " m" : "nada") + " com uma saída só)";
@@ -41749,7 +41779,17 @@ out.tomada = vTm ? { alvo: String(vTm.alvo), pdin: num(vTm.valor, 0), pmin: num(
 var rxProprio = new RegExp("^bar-" + String(cx.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "-(saida|tomada|barrilete|coletor)-"), colados = [];
 baixos = baixos.filter(function (p) { if (p.rede && rxProprio.test(String(p.famInst))) { colados.push(p); return false; } return true; });
 out.barrileteColado = colados.length ? colados[0] : null;
-if (colados.length) out.achados.push({ chave: "bar.barrilete_colado", texto: "Pressão: o barrilete da caixa " + cx.id + " corre colado no fundo dela (" + colados.map(function (p) { return p.famInst + ": " + f2(p.pressaoDinamica_kpa) + " kPa < " + f2(p.pressaoMinima_kpa) + " kPa"; }).join(", ") +
+var pfCx = "bar-" + cx.id + "-", semDescida = arr(opsBar).some(function (o) { return String(o.id).indexOf(pfCx + "barrilete-") === 0; }) && !arr(opsBar).some(function (o) { return String(o.id).indexOf(pfCx + "tomada-") === 0; });
+var pminRede = colados.length ? colados[0].pressaoMinima_kpa : (function () { try { var c0 = N.consulta("af.pressao.dinamica_minima_rede", null, "valor"); return c0 && c0.ok ? num(c0.valor, 0) : 0; } catch (eR) { return 0; } })();
+var subCol = null;
+if ((colados.length || semDescida) && cx.S && pminRede > 0) {
+var yLc = -Infinity; arr(apoios(est).lajes).forEach(function (L) { if (L.topo <= cx.S.y + EPS && cx.S.x >= L.x0 - EPS && cx.S.x <= L.x1 + EPS && cx.S.z >= L.z0 - EPS && cx.S.z <= L.z1 + EPS) yLc = Math.max(yLc, L.topo); });
+if (yLc > -Infinity) { var sC = Math.ceil((yLc + raio(GEO_BAR.dnMinBarrilete) + APOIO + mDe(pminRede) + GEO_BAR.margemSubir - cx.S.y) / GEO_BAR.passoSubir - EPS) * GEO_BAR.passoSubir; if (sC > EPS) subCol = r4(sC); }
+}
+if (subCol) out.achados.push({ chave: "bar.barrilete_colado", texto: "Pressão: o barrilete da caixa " + cx.id + " corre colado no fundo dela (" + (colados.length ? colados.map(function (p) { return p.famInst + ": " + f2(p.pressaoDinamica_kpa) + " kPa < " + f2(p.pressaoMinima_kpa) + " kPa"; }).join(", ") : "na cota da saída, sem a carga mínima de " + f2(pminRede) + " kPa") +
+", NBR 5626:2020 6.9.3): a caixa está apoiada na laje e a saída não tem altura para descer. Suba a caixa " + f2(subCol) + " m (fundo a " + f2(cx.yb + subCol) + " m): a saída desce pela tomada até a laje e o barrilete corre apoiado nela, " + f2(mDe(pminRede)) + " m abaixo do nível d'água; apoio da caixa a confirmar com o estrutural.",
+elementos: [cx.id].concat(colados.map(function (p) { return p.famInst; })), acao: { tipo: "ops", ops: [{ op: "instancia", id: cx.id, y: r4(cx.yb + subCol) }], texto: "subir a caixa " + f2(subCol) + " m" } });
+else if (colados.length) out.achados.push({ chave: "bar.barrilete_colado", texto: "Pressão: o barrilete da caixa " + cx.id + " corre colado no fundo dela (" + colados.map(function (p) { return p.famInst + ": " + f2(p.pressaoDinamica_kpa) + " kPa < " + f2(p.pressaoMinima_kpa) + " kPa"; }).join(", ") +
 ", NBR 5626:2020 6.9.3). Subir a caixa NÃO resolve: o barrilete sobe junto. O barrilete precisa correr pelo menos " + f2(mDe(colados[0].pressaoMinima_kpa) + GEO_BAR.margemSubir) + " m abaixo da saída — modele a laje/forro sob a caixa (o barrilete desce pela tomada e corre apoiado nela) ou eleve a caixa sobre uma base (o barrilete fica embaixo da base) e trace de novo.",
 elementos: [cx.id].concat(colados.map(function (p) { return p.famInst; })), acao: null });
 var PCo = HPCo(), mapaC = null;
@@ -41807,6 +41847,7 @@ var podeBaixar = folgaMin < Infinity && mDe(folgaMin) >= desce;
 out.achados.push({ chave: "bar.pressao_alta", texto: "Pressão: a estática passa do limite (" + f2(vE.valor) + " kPa > " + f2(vE.limite) + " kPa, NBR 5626:2020 6.9.4) — " + (podeBaixar ? "baixe a caixa " + f2(desce) + " m (a mínima ainda atende)" : "a caixa não pode baixar sem faltar pressão em cima: válvula redutora de pressão (VRP) no ramal dos pavimentos de baixo (o catálogo de acessórios ainda não tem a VRP: lance à mão)"),
 elementos: [cx.id].concat(arr(vE.alvo ? [vE.alvo] : [])), acao: podeBaixar ? { tipo: "ops", ops: [{ op: "instancia", id: cx.id, y: r4(cx.yb - desce) }], texto: "baixar a caixa " + f2(desce) + " m" } : null });
 }
+if (subCol) out.subir = r4(Math.max(num(out.subir, 0), subCol));
 return out;
 }
 function ehBaseDe(id, cxId) { var b = "base-" + cxId; return String(id) === b || String(id).indexOf(b + "-") === 0; }

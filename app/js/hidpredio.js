@@ -145,12 +145,17 @@
     /* par._ladoShaft (+1/−1): o OUTRO lado da bacia — o TQ automático do ambiente (js/hidambiente.js) testa os dois lados; o prédio não passa */
     var sg2 = par && (par._ladoShaft === 1 || par._ladoShaft === -1) ? par._ladoShaft : (nAF && sAF / nAF > 0 ? -1 : 1), av = avaliarFam ? avaliarFam(bac.famId, bac.tipoId, bac.inst || {}) : null, meia = av && av.caixa ? Math.max(Math.abs(num(av.caixa.x0, 0)), Math.abs(num(av.caixa.x1, 0))) : geo(par, "meiaBacia");
     var v2 = { x: u.x * sg2, z: u.z * sg2 };
+    var tras = [];
     for (var k = 0; k < geo(par, "lugaresShaft"); k++) {
       var S2 = P(P(face, fr, rc), v2, meia + rc + 2 * a + k * ps);
-      if (lado && d2(S2, O) > d2(P(face, u, lado.sg * lado.d), O) + EPS) break;   /* não passa da parede lateral */
-      lista.push({ tq: S2, cv: P(S2, v2, -a), af: P(S2, v2, -2 * a), parede: w.id, onde: "contra a parede " + w.id + ", ao lado da bacia", atras: b, bacia: bac.id });
+      if (lado && sg2 === lado.sg && d2(S2, O) > d2(P(face, u, lado.sg * lado.d), O) + EPS) break;   /* não passa da parede lateral — só andando PARA ela: do outro lado da bacia a distância até a lateral não diz nada (16/12/2026: cortava o lado oposto inteiro) */
+      tras.push({ tq: S2, cv: P(S2, v2, -a), af: P(S2, v2, -2 * a), parede: w.id, onde: "contra a parede " + w.id + ", ao lado da bacia", atras: b, bacia: bac.id });
     }
-    return { lista: lista.slice(0, geo(par, "lugaresShaft")) };
+    /* ⚠ com o lado pedido (o TQ automático do ambiente, js/hidambiente.js) os lugares contra a parede de trás vêm PRIMEIRO: a parede lateral enchia
+       os 7 lugares e os de trás nunca entravam — os 3 pedidos (sem lado, +1, −1) devolviam a MESMA lista, e no BWC suíte 03 do sobrado (16/12/2026)
+       todos os lugares ficavam a menos de 0,65 m da saída da bacia, sem reta para a junção de 45° da caixa sifonada. O prédio não passa o lado: igual. */
+    var ordem = par && (par._ladoShaft === 1 || par._ladoShaft === -1) ? tras.concat(lista) : lista.concat(tras);
+    return { lista: ordem.slice(0, geo(par, "lugaresShaft")) };
   }
   function espelharShaft(sh, eixo) {
     var t0 = espelharP(sh.tq, eixo), t1 = sh.atras ? espelharP({ x: sh.tq.x + sh.atras.x, z: sh.tq.z + sh.atras.z }, eixo) : null;

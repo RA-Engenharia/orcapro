@@ -355,10 +355,15 @@
          pendências de esbarrar, que dizem o que lançar à mão). O lado em que a principal não desce NUNCA vale: o barrilete ficaria na
          cota da saída e a pressão faltaria (defeito de 26/10/2026, cenário de 2 banheiros) */
       function esbarra(Rx) { return Rx.pendencias.some(function (p) { return /^bar\.(respiro|coluna|caminho)$/.test(p.chave); }) || arr(Rx.decisoes).some(function (d) { return /^bar\.desvio_coluna_/.test(String(d.id)); }); }   /* o desvio por baixo do obstáculo (17/11/2026) é a rede de segurança: lado sem desvio vale mais */
+      /* ⚠ A 2ª SAÍDA COLADA NO FUNDO DA CAIXA (16/12/2026, sobrado de prova com a caixa elevada): a principal descia pela tomada até a laje e a 2ª
+         (a coluna exclusiva da válvula) corria na cota da saída — sem os 5 kPa da NBR 5626:2020 6.9.3 e com pressão NEGATIVA no topo. A conferência
+         de pressão não a via (tira da conta o barrilete colado da própria caixa). Sem descida (a tomada), o lado não vale: UMA saída. */
+      var coladaS = function (Rx) { return !!Rx && arr(Rx.ops).some(function (o) { return /-barrilete-/.test(String(o.id)); }) && !arr(Rx.ops).some(function (o) { return /-tomada-/.test(String(o.id)); }); };
       if (lV.length && lC.length && cx.S && !SAT.length) {
         for (var ia = 0; ia < ANG_SAIDA2.length && !sec; ia++) {
           var Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500 });   // hid:ok ids da 2ª saída a partir de 500
           if (!(Rv.ok && Rv.ligadas === lV.length)) continue;
+          if (coladaS(Rv)) continue;   /* ⚠ a 2ª saída que não desce até a laje nunca vale (16/12/2026: -6,79 kPa no topo dela, ver coladaS) */
           var Rp = mc(e, cx, lC, opsAch, { obst: Rv.novos.map(function (o) { return { a: o.a, b: o.b, r: o.r, sistema: o.sistema, id: "2ª saída · " + o.id }; }), saida2: { dn: Rv.dnSaida, ang: ANG_SAIDA2[ia] } });
           if (!Rp.ok || Rp.semTomada) continue;
           if (!esbarra(Rp) && !esbarra(Rv)) { sec = Rv; ang2 = ANG_SAIDA2[ia]; R = Rp; }
@@ -377,7 +382,13 @@
       else if (!sec && lV.length && lC.length && cx.S) motivoUma = "nenhum lado deixa a saída principal descer até a laje com a 2ª saída";
       if (sec) {
         var R1 = mc(e, cx, lista, opsAch);
-        if (!R1.semTomada && !esbarra(R1) && (esbarra(R) || esbarra(sec))) motivoUma = "a 2ª saída só fechava com interferência a lançar à mão, e a de uma saída não";
+        /* ⚠ A 2ª SAÍDA COLADA NO FUNDO DA CAIXA (16/12/2026, sobrado de prova com a caixa elevada 1 m): a principal descia pela tomada até a laje e a 2ª
+           (a coluna exclusiva da válvula) corria na cota da saída — sem os 5 kPa da NBR 5626:2020 6.9.3 e com pressão NEGATIVA no topo. A conferência
+           de pressão NÃO via, porque tira da conta o barrilete colado da própria caixa (ele "sobe junto"). Uma saída que desce vale mais. */
+        var colada = function (Rx) { return !!Rx && !arr(Rx.ops).some(function (o) { return /-tomada-/.test(String(o.id)); }); };
+        if (R1.ok && colada(sec) && !colada(R1)) motivoUma = "a 2ª saída ficaria colada no fundo da caixa (sem descer até a laje: sem os 5 kPa da NBR 5626:2020 6.9.3) e a de uma saída desce";
+        if (motivoUma) { /* já decidido acima */ }
+        else if (!R1.semTomada && !esbarra(R1) && (esbarra(R) || esbarra(sec))) motivoUma = "a 2ª saída só fechava com interferência a lançar à mão, e a de uma saída não";
         else if (e.pressao !== false && R1.ok) {
           var pA = pressaoDaConfig(e, out.ops.concat(sec.ops, R.ops), cx), p1 = pressaoDaConfig(e, out.ops.concat(R1.ops), cx);
           if (pA.baixa && (!p1.baixa || pA.subir > p1.subir + EPS)) motivoUma = "com a 2ª saída a pressão " + (p1.baixa ? "faltaria mais" : "faltaria") + " no ponto mais desfavorável (subir " + f2(pA.subir) + " m contra " + (p1.baixa ? f2(p1.subir) + " m" : "nada") + " com uma saída só)";
@@ -1454,7 +1465,24 @@
     var rxProprio = new RegExp("^bar-" + String(cx.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "-(saida|tomada|barrilete|coletor)-"), colados = [];
     baixos = baixos.filter(function (p) { if (p.rede && rxProprio.test(String(p.famInst))) { colados.push(p); return false; } return true; });
     out.barrileteColado = colados.length ? colados[0] : null;
-    if (colados.length) out.achados.push({ chave: "bar.barrilete_colado", texto: "Pressão: o barrilete da caixa " + cx.id + " corre colado no fundo dela (" + colados.map(function (p) { return p.famInst + ": " + f2(p.pressaoDinamica_kpa) + " kPa < " + f2(p.pressaoMinima_kpa) + " kPa"; }).join(", ") +
+    /* ⚠ COLADO COM LAJE EMBAIXO (16/12/2026, sobrado de prova: a caixa nasceu APOIADA na laje da cobertura, saída a 3 cm do topo dela). Aí subir a caixa
+       RESOLVE: com altura, a saída desce pela tomada até o plano sobre a laje e o barrilete corre ali, abaixo do nível d'água. O quanto: o plano
+       apoiado (topo + raio do DN mínimo do barrilete + o apoio) mais a carga mínima da rede, acima da saída de hoje. Sem laje sob a saída: a
+       pendência de antes (modelar a laje), porque aí a caixa iria ao céu sem nunca atender (27/11/2026). */
+    /* pela GEOMETRIA, não só pela reprovação: a carga estática curta e o nó colado na saída o HidAF dá como PENDÊNCIA/aviso ("nenhum DN resolve"),
+       não como verificação reprovada — a conferência não via nada e a oferta deixava a caixa na laje (ta9, 16/12/2026). Barrilete desta caixa sem
+       a tomada de descida = colado. */
+    var pfCx = "bar-" + cx.id + "-", semDescida = arr(opsBar).some(function (o) { return String(o.id).indexOf(pfCx + "barrilete-") === 0; }) && !arr(opsBar).some(function (o) { return String(o.id).indexOf(pfCx + "tomada-") === 0; });
+    var pminRede = colados.length ? colados[0].pressaoMinima_kpa : (function () { try { var c0 = N.consulta("af.pressao.dinamica_minima_rede", null, "valor"); return c0 && c0.ok ? num(c0.valor, 0) : 0; } catch (eR) { return 0; } })();
+    var subCol = null;
+    if ((colados.length || semDescida) && cx.S && pminRede > 0) {
+      var yLc = -Infinity; arr(apoios(est).lajes).forEach(function (L) { if (L.topo <= cx.S.y + EPS && cx.S.x >= L.x0 - EPS && cx.S.x <= L.x1 + EPS && cx.S.z >= L.z0 - EPS && cx.S.z <= L.z1 + EPS) yLc = Math.max(yLc, L.topo); });
+      if (yLc > -Infinity) { var sC = Math.ceil((yLc + raio(GEO_BAR.dnMinBarrilete) + APOIO + mDe(pminRede) + GEO_BAR.margemSubir - cx.S.y) / GEO_BAR.passoSubir - EPS) * GEO_BAR.passoSubir; if (sC > EPS) subCol = r4(sC); }
+    }
+    if (subCol) out.achados.push({ chave: "bar.barrilete_colado", texto: "Pressão: o barrilete da caixa " + cx.id + " corre colado no fundo dela (" + (colados.length ? colados.map(function (p) { return p.famInst + ": " + f2(p.pressaoDinamica_kpa) + " kPa < " + f2(p.pressaoMinima_kpa) + " kPa"; }).join(", ") : "na cota da saída, sem a carga mínima de " + f2(pminRede) + " kPa") +
+      ", NBR 5626:2020 6.9.3): a caixa está apoiada na laje e a saída não tem altura para descer. Suba a caixa " + f2(subCol) + " m (fundo a " + f2(cx.yb + subCol) + " m): a saída desce pela tomada até a laje e o barrilete corre apoiado nela, " + f2(mDe(pminRede)) + " m abaixo do nível d'água; apoio da caixa a confirmar com o estrutural.",
+      elementos: [cx.id].concat(colados.map(function (p) { return p.famInst; })), acao: { tipo: "ops", ops: [{ op: "instancia", id: cx.id, y: r4(cx.yb + subCol) }], texto: "subir a caixa " + f2(subCol) + " m" } });
+    else if (colados.length) out.achados.push({ chave: "bar.barrilete_colado", texto: "Pressão: o barrilete da caixa " + cx.id + " corre colado no fundo dela (" + colados.map(function (p) { return p.famInst + ": " + f2(p.pressaoDinamica_kpa) + " kPa < " + f2(p.pressaoMinima_kpa) + " kPa"; }).join(", ") +
       ", NBR 5626:2020 6.9.3). Subir a caixa NÃO resolve: o barrilete sobe junto. O barrilete precisa correr pelo menos " + f2(mDe(colados[0].pressaoMinima_kpa) + GEO_BAR.margemSubir) + " m abaixo da saída — modele a laje/forro sob a caixa (o barrilete desce pela tomada e corre apoiado nela) ou eleve a caixa sobre uma base (o barrilete fica embaixo da base) e trace de novo.",
       elementos: [cx.id].concat(colados.map(function (p) { return p.famInst; })), acao: null });
     /* REVISÃO A1 (14/11/2026): a cota mínima usa a MESMA mínima que pinta o ponto (a maior entre o cálculo e a FAMÍLIA: vazão e acionamento
@@ -1521,6 +1549,7 @@
       out.achados.push({ chave: "bar.pressao_alta", texto: "Pressão: a estática passa do limite (" + f2(vE.valor) + " kPa > " + f2(vE.limite) + " kPa, NBR 5626:2020 6.9.4) — " + (podeBaixar ? "baixe a caixa " + f2(desce) + " m (a mínima ainda atende)" : "a caixa não pode baixar sem faltar pressão em cima: válvula redutora de pressão (VRP) no ramal dos pavimentos de baixo (o catálogo de acessórios ainda não tem a VRP: lance à mão)"),
         elementos: [cx.id].concat(arr(vE.alvo ? [vE.alvo] : [])), acao: podeBaixar ? { tipo: "ops", ops: [{ op: "instancia", id: cx.id, y: r4(cx.yb - desce) }], texto: "baixar a caixa " + f2(desce) + " m" } : null });
     }
+    if (subCol) out.subir = r4(Math.max(num(out.subir, 0), subCol));   /* a oferta e o Corrigir sobem o que a laje pede (o colado com laje embaixo) */
     return out;
   }
 
