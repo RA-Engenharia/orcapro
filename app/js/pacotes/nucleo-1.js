@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.554",
+versao: "1.2.555",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -75934,7 +75934,7 @@ descricao: ehSeinfra ? descPelaBase(Ln.codigo, Ln.descricao, false) : s(Ln.descr
 descricaoLida: s(Ln.descricao),
 unidade: s(Ln.unidade), fonte: propriaOrgao ? "PRÓPRIO" : (propria ? "PRÓPRIA" : fonteRaw.toUpperCase()),
 quantidade: Ln.quantidade, cu: Ln.custoUnitario, pu: Ln.precoUnit, ct: Ln.custoTotal, pt: Ln.precoTotal,
-bdiPct: (Ln.bdiPct != null) ? Ln.bdiPct : null,
+bdiPct: (Ln.bdiPct != null) ? Ln.bdiPct : null, dif: !!Ln.bdiDiferenciado,
 insumos: ins, adm: adm, formatoAdm: !!(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao"), cats: cats, propria: propria, propriaOrgao: propriaOrgao, doOrgao: !!it.composicaoOrgao, custoIgualOrgao: custoIgualOrgao, auxOutros: auxRaw, id: Ln.itemId, refMax: null,
 daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc), insumoDireto: !!insDireto
 };
@@ -76471,7 +76471,9 @@ extra[/SEINFRA/.test(f) && s(tab.seinfra) ? "SEINFRA CE " + s(tab.seinfra) + (ta
 fontesTxt = Object.keys(extra).concat([fontesTxt]).join(", ");
 }
 if (!fontesTxt) { var fs_ = {}; itens.forEach(function (I) { if (s(I.fonte)) fs_[s(I.fonte)] = true; }); fontesTxt = Object.keys(fs_).join(", "); }
+var bdiDif = montarBdiDif(orc, calc, itens, pend);
 var dados = {
+bdiDif: bdiDif,
 valor: valor, valorExtenso: extenso, cab: cab, emp: emp, bdiPct: bdiPct, tabelaRef: tabelaRef,
 base: baseOk ? { tabela: baseOk.tabela, mes: baseOk.mes, uf: baseOk.uf, desonerado: baseOk.desonerado, fonte: baseOk.fonte } : null,
 etapas: porEtapa, itens: itens, tot: tot, somaCats: somaCats, difCats: difCats, custoItens: custoItens,
@@ -77064,7 +77066,60 @@ t += '<table class="ld-fr" style="width:100mm;margin:3mm auto 0;border-collapse:
 '<tr><td style="' + bd + '"></td><td style="' + bd + '">(1 − I)</td><td style="' + bd + '"></td></tr></tbody></table>';
 return t;
 }
+var PARC_DIF = [["AC", "Administração Central"], ["S", "Seguro"], ["R", "Risco"], ["G", "Garantia"], ["DF", "Despesas Financeiras"], ["L", "Lucro"]];
+var IMP_DIF = [["PIS", "PIS"], ["COFINS", "COFINS"], ["ISS", "ISS"], ["CPRB", "CPRB"]];
+function montarBdiDif(orc, calc, itens, pend) {
+var pct = nm(calc && calc.pctDiferenciado);
+var usa = (itens || []).filter(function (I) { return I.dif; });
+if (!(pct > 0) || !usa.length) return null;
+var prm = orc.bdiDiferenciado && orc.bdiDiferenciado.params;
+var parcelas = null, impostos = null, I = null, calculado = null;
+if (prm && typeof prm === "object" && !Array.isArray(prm)) {
+var tem = function (k) { return prm[k] != null && String(prm[k]) !== "" && isFinite(Number(prm[k])); };
+parcelas = PARC_DIF.filter(function (x) { return tem(x[0]); }).map(function (x) { return { sigla: x[0], descricao: x[1], pct: nm(prm[x[0]]) }; });
+impostos = IMP_DIF.filter(function (x) { return tem(x[0]); }).map(function (x) { return { sigla: x[0], descricao: x[1], pct: nm(prm[x[0]]) }; });
+if (impostos.length) { I = 0; impostos.forEach(function (x) { I += x.pct; }); I = arr(I, 4); }
+else if (tem("I")) { I = nm(prm.I); impostos = [{ sigla: "I", descricao: "Impostos (PIS+COFINS+ISS)", pct: I }]; }
+if (!parcelas.length && !impostos.length) { parcelas = null; impostos = null; }
+else {
+var f = function (k) { var x = (parcelas || []).filter(function (p) { return p.sigla === k; })[0]; return x ? x.pct / 100 : 0; };
+var fi = (I || 0) / 100;
+if (fi < 1) calculado = ((1 + f("AC") + f("S") + f("R") + f("G")) * (1 + f("DF")) * (1 + f("L")) / (1 - fi) - 1) * 100;
+}
+}
+if (!parcelas) pend.dados.push("BDI diferenciado: composição (parcelas) não informada no orçamento; o quadro da proposta mostra só o percentual " + P(pct) + ".");
+else if (calculado != null && Math.abs(calculado - pct) > 0.01) pend.dados.push("BDI diferenciado: as parcelas dão " + fmt(calculado, 2) + "% pela fórmula e a proposta usa " + P(pct) + ". Conferir.");
+var total = 0; usa.forEach(function (x) { total += nm(x.pt); });
+return { pct: pct, parcelas: parcelas, impostos: impostos, I: I, calculado: calculado,
+itens: usa.map(function (x) { return { numero: x.numero, codigo: x.codigo, descricao: x.descricao, pt: x.pt }; }), total: arr(total, 2) };
+}
+function htmlBdiDif(dd) {
+if (!dd) return "";
+var h = '<div class="ld-tit" style="margin-top:6mm">Composição do BDI Diferenciado (fornecimento de materiais e equipamentos)</div>';
+var t = '<table class="ld-t ld-bdi" style="width:130mm;margin:0 auto"><colgroup><col style="width:18mm"><col style="width:84mm"><col style="width:28mm"></colgroup><thead><tr><th>COD</th><th>DESCRIÇÃO</th><th>%</th></tr></thead><tbody>';
+if (dd.parcelas) {
+dd.parcelas.forEach(function (i) { t += '<tr>' + td(esc(i.sigla)) + td(esc(i.descricao)) + tdN(P(i.pct)) + '</tr>'; });
+if (dd.impostos && dd.impostos.length) {
+if (dd.impostos.length > 1 || dd.impostos[0].sigla !== "I") {
+t += '<tr class="et"><td>I</td><td>Impostos</td>' + tdN(P(dd.I)) + '</tr>';
+dd.impostos.forEach(function (i) { t += '<tr>' + td(esc(i.sigla)) + td(esc(i.descricao)) + tdN(P(i.pct)) + '</tr>'; });
+} else t += '<tr>' + td("I") + td(esc(dd.impostos[0].descricao)) + tdN(P(dd.I)) + '</tr>';
+}
+}
+t += '<tr class="tt"><td colspan="2">BDI DIFERENCIADO =</td>' + tdN(P(dd.pct)) + '</tr></tbody></table>';
+if (dd.parcelas) t += '<p class="ld-ext" style="font-style:normal">BDI = [ (1 + AC + S + R + G) × (1 + DF) × (1 + L) / (1 − I) ] − 1</p>';
+var li = '<p class="ld-ext" style="font-style:normal;margin-top:3mm">Itens com BDI diferenciado:</p><table class="ld-t" style="width:170mm;margin:0 auto"><colgroup><col style="width:18mm"><col style="width:26mm"><col style="width:96mm"><col style="width:30mm"></colgroup><thead><tr><th>ITEM</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>PREÇO TOTAL</th></tr></thead><tbody>';
+dd.itens.forEach(function (i) { li += '<tr>' + td(esc(i.numero)) + td(esc(i.codigo)) + td(esc(i.descricao)) + tdN(R(i.pt)) + '</tr>'; });
+li += '<tr class="tt"><td colspan="3">TOTAL DOS ITENS COM BDI DIFERENCIADO</td>' + tdN(R(dd.total)) + '</tr></tbody></table>';
+return h + t + li;
+}
 function secBdi(d) {
+var h0 = secBdiGeral(d);
+if (!d.bdiDif) return h0;
+var k = h0.lastIndexOf('</section>');
+return h0.slice(0, k) + htmlBdiDif(d.bdiDif) + h0.slice(k);
+}
+function secBdiGeral(d) {
 var h = '<div class="ld-tit">Composição do BDI</div>';
 if (!d.bdi.ok) {
 h += '<div class="ld-pend">PENDÊNCIA: composição do BDI não informada no pacote do órgão. BDI usado na proposta: ' + esc(P(d.bdiPct)) + '.</div>';
