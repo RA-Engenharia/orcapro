@@ -76,7 +76,95 @@
     e2.instalacoes.pecas = arr(ins.pecas).map(function (k) { return String(k.id) === String(pk.id) ? pk2 : k; });
     return { estado: e2, pk: pk2 };
   }
+  /* ⚠ SEGUIR O TUBO (16/12/2026, pedido do Rogério): ligar a PONTA de um tubo deitado numa caixa ou num tubo maior SEM mexer na inclinação dele.
+     "clicar no tubo e conectar a caixa: o tubo vai continuar descendo a inclinação que está predefinida para ele, a caixa fica onde você colocou,
+     adapta a altura dela e conecta"; "clicar num tubo de 50 e num de 100: ele ajusta a altura do tubo de diâmetro menor, baixa ou sobe, e conecta
+     seguindo a angulação das conexões, 45 ou 90 graus". O traçado de sempre (ligarRota) descia o tubo num joelho 90° até a cota da caixa — duas
+     conexões a mais — e, com o tubo menor ABAIXO do maior, recusava. Esta é a 1ª opção da prévia; o Tab passa pelas rotas de sempre.
+     → { opcao } | { motivo } | null (não se aplica: segue só o traçado de sempre) */
+  function seguirTubo(estado, avaliarFam, A, B, opts) {
+    var I = BI(); if (!I || !A || !B || A.tipo !== "ponta" || A.trecho == null) return null;
+    var ins = (estado && estado.instalacoes) || {}, TS = arr(ins.trechos);
+    var ta = TS.filter(function (t) { return String(t.id) === String(A.trecho); })[0]; if (!ta) return null;
+    var Sis = I.SISTEMAS[ta.sistema]; if (!Sis || !Sis.gravidade) return null;   /* água: a ligação direta (js/hidmao.js) já sobe/desce no 2º tubo */
+    var d3 = function (a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2) + Math.pow(a.z - b.z, 2)); };
+    var k = d3(ta.p1, A) <= d3(ta.p2, A) ? "p1" : "p2", P = ta[k], Q = ta[k === "p1" ? "p2" : "p1"];
+    var Lh = Math.hypot(P.x - Q.x, P.z - Q.z); if (Lh < 0.01) return null;   // hid:ok 1 cm: tubo de queda não "segue" (geometria)
+    var u = { x: (P.x - Q.x) / Lh, z: (P.z - Q.z) / Lh }, imin = num(I.declMinDn(ta.sistema, num(ta.dn, 100)), 1) / 100, i0 = (Q.y - P.y) / Lh;   // hid:ok DN/declividade de reserva (o valor vem da norma)
+    if (i0 < -1e-4) return null;   /* a ponta clicada é a de MONTANTE: seguir dela seria contra o escoamento */   // hid:ok 0,1 mm de tolerância (geometria)
+    var i = Math.max(i0, imin), pref = PREFIXO + (opts.seq || (++SEQ) + "-");
+    var ARR = dep("BimInstArr", "./biminstarr.js");
+    var opTa = I.opDoTrecho(ta);
+    function novoTrecho(id, a, b, dn) { var o = I.opDoTrecho(ta); o.id = id; o.dn = dn != null ? dn : ta.dn; o.p1 = a; o.p2 = b; delete o.continua; delete o.pecaIni; delete o.pecaFim; return o; }
+    function pt(x, y, z) { return { x: r4(x), y: r4(y), z: r4(z) }; }
+    function cm(v) { return (Math.abs(v) * 100).toFixed(1).replace(".", ","); }   // hid:ok m → cm (formatação)
+    /* --- 3) caixa: ela fica onde está em planta; a altura dela vem do tubo */
+    if (B.tipo === "peca" && B.id != null) {
+      var pk = arr(ins.pecas).filter(function (q) { return String(q.id) === String(B.id); })[0], PP = pk ? I.PECAS[pk.peca] : null; if (!PP) return null;
+      /* ⚠ a caixa com ENTRADAS DE CATÁLOGO (a sifonada: bocas DN 40/50) não recebe o tubo no centro: o ramal escolhe a boca e o DN dela (NBR 8160 —
+         o DN 100 da bacia NÃO entra na caixa sifonada; tools/test-hid-clique.js [15e]). Essa fica com o traçado de sempre (ligarRota), que já trata as bocas */
+      if (HB() && HB().bocas(estado, pk).some(function (b0) { return b0.papel === "entrada"; })) return null;
+      var cx = pk.x - P.x, cz = pk.z - P.z, sC = cx * u.x + cz * u.z, eC = -cx * u.z + cz * u.x, ae = Math.abs(eC);
+      if (sC <= 0.01) return { motivo: "a caixa " + pk.id + " fica para trás da ponta do tubo " + ta.id + " (o tubo seguindo a inclinação dele não chega nela)" };   // hid:ok 1 cm
+      var cap = Math.max(num(PP.captura, 0), num(PP.r, 0)), ops = [], E, comp, como;
+      if (ae <= cap) {   /* em linha: o tubo só ESTICA até a caixa (nenhuma conexão a mais) */
+        E = pt(P.x + u.x * sC, P.y - i * sC, P.z + u.z * sC); opTa[k] = E; ops.push(opTa); comp = sC; como = "o tubo " + ta.id + " esticou " + cm(sC) + " cm até ela";
+      } else {
+        /* fora da linha: segue reto e entra na caixa por um desvio a 45° (cabe: a perna reta não fica negativa); senão joelho 90° */
+        var s45 = sC - ae, a45 = s45 >= 0, sJ = a45 ? s45 : sC, Lj = a45 ? ae * Math.SQRT2 : ae;
+        var J = pt(P.x + u.x * sJ, P.y - i * sJ, P.z + u.z * sJ); E = pt(pk.x, J.y - i * Lj, pk.z);
+        opTa[k] = J; ops.push(opTa, novoTrecho(pref + "seg", J, E)); comp = sJ + Lj; como = "o tubo " + ta.id + " seguiu e entra nela por " + (a45 ? "um desvio a 45°" : "um joelho 90°");
+      }
+      var dy = r4(E.y - num(pk.y, 0)), avs = [];
+      if (Math.abs(dy) > 1e-4) {   // hid:ok 0,1 mm de tolerância (geometria)
+        var ra = ARR && ARR.arrastar ? ARR.arrastar(estado, avaliarFam, [pk.id], { x: 0, y: dy, z: 0 }, { confirmar: true }) : null;
+        if (!ra || !ra.ok) return { motivo: "a caixa " + pk.id + " não " + (dy < 0 ? "desce" : "sobe") + " " + cm(dy) + " cm: " + (ra ? ra.erro : "arraste indisponível") };
+        ops = ra.ops.concat(ops); avs = arr(ra.avisos).slice();
+      }
+      return { opcao: { estrategia: "seguir", nome: "Seguir o tubo " + ta.id + " na inclinação dele (" + (i * 100).toFixed(2).replace(".", ",") + "%) — a caixa " + pk.id + (Math.abs(dy) > 1e-4 ? (dy < 0 ? " desce " : " sobe ") + cm(dy) + " cm" : " já está na cota"),   // hid:ok % (formatação)
+        ops: ops, comprimento: r4(comp), avisos: [como].concat(avs) } };
+    }
+    /* --- 4) tubo menor no maior: o menor sobe ou desce inteiro, na inclinação dele, e entra no maior por junção 45° (ou já chega a 45°) */
+    if ((B.tipo === "meio" || B.tipo === "ponta") && B.trecho != null && String(B.trecho) !== String(ta.id)) {
+      var tb = TS.filter(function (t) { return String(t.id) === String(B.trecho); })[0]; if (!tb || tb.sistema !== ta.sistema) return null;
+      if (num(ta.dn, 0) > num(tb.dn, 0)) return null;   /* quem se ajusta é o MENOR: clicou o maior primeiro → o traçado de sempre */
+      var up = tb.p1.y >= tb.p2.y ? tb.p1 : tb.p2, dw = up === tb.p1 ? tb.p2 : tb.p1, Lw = Math.hypot(dw.x - up.x, dw.z - up.z); if (Lw < 0.01) return null;   // hid:ok 1 cm
+      var w = { x: (dw.x - up.x) / Lw, z: (dw.z - up.z) / Lw }, den = u.x * w.z - u.z * w.x; if (Math.abs(den) < 0.02) return null;   /* paralelos: não se cruzam */   // hid:ok seno de ~1° (geometria)
+      var mx = up.x - P.x, mz = up.z - P.z, sX = (mx * w.z - mz * w.x) / den, tX = (mx * u.z - mz * u.x) / den, cs = u.x * w.x + u.z * w.z;
+      var dnA = num(ta.dn, 40), dnB = num(tb.dn, 100), d45 = Math.max(0.15, (dnB + dnA) / 2000 + 0.10), BORDA = 0.15;   // hid:ok os mesmos 15 cm / meio-DN + 10 cm da junção a 45° do traçado (ligarRota)
+      var sP, tJ, diag;
+      if (Math.abs(cs) < 0.05) { sP = sX - d45; tJ = tX + d45; diag = true; }   // hid:ok perpendicular (±3°)
+      else if (Math.abs(cs - Math.SQRT1_2) < 0.05) { sP = sX; tJ = tX; diag = false; }   // hid:ok já chega a 45° a favor do fluxo (±3°)
+      else return null;
+      if (sP < 0) return { motivo: "a ponta do tubo " + ta.id + " está perto demais do tubo " + tb.id + " para a junção a 45° (precisa de " + cm(d45) + " cm em linha antes dela)" };
+      if (tJ < BORDA || tJ > Lw - BORDA) return { motivo: "a junção cairia fora do tubo " + tb.id + " (a menos de " + cm(BORDA) + " cm da ponta dele)" };
+      var yJ = up.y + (dw.y - up.y) * (tJ / Lw), Jb = pt(up.x + w.x * tJ, yJ, up.z + w.z * tJ), Ldg = diag ? d45 * Math.SQRT2 : 0;
+      var yPp = yJ + i * Ldg, Pp = pt(P.x + u.x * sP, yPp, P.z + u.z * sP), dyT = r4(yPp + i * sP - P.y), opsT = [], avT = [];
+      if (Math.abs(dyT) > 1e-4 && ARR && ARR.arrastar) {   // hid:ok 0,1 mm de tolerância (geometria)
+        var rt = ARR.arrastar(estado, avaliarFam, [ta.id], { x: 0, y: dyT, z: 0 }, { confirmar: true });
+        if (rt && rt.ok) { opsT = rt.ops.filter(function (o) { return !(o.op === "trecho" && String(o.id) === String(ta.id)); }); avT = arr(rt.avisos).slice(); var oT = rt.ops.filter(function (o) { return o.op === "trecho" && String(o.id) === String(ta.id); })[0]; if (oT) opTa = oT; }
+        else avT.push("o tubo " + ta.id + " não " + (dyT < 0 ? "desce" : "sobe") + " inteiro (" + (rt ? rt.erro : "arraste indisponível") + "): girou na outra ponta");
+      }
+      opTa = JSON.parse(JSON.stringify(opTa)); opTa[k] = Pp;
+      var ko = k === "p1" ? "p2" : "p1", Lt = Math.hypot(opTa[ko].x - Pp.x, opTa[ko].z - Pp.z), it = Lt > 0.01 ? (k === "p2" ? opTa.p1.y - Pp.y : opTa.p2.y - Pp.y) / Lt : 0;   // hid:ok 1 cm
+      if (it < imin - 1e-4) return { motivo: "o tubo " + ta.id + " ficaria com " + (it * 100).toFixed(2).replace(".", ",") + "%, abaixo da mínima do DN " + ta.dn + " (" + (imin * 100).toFixed(2).replace(".", ",") + "%)" };   // hid:ok % (formatação)
+      var opsF = opsT.concat(dividir(estado, tb.id, Jb)).concat([opTa]);
+      if (diag) opsF.push(novoTrecho(pref + "j45", Pp, Jb, ta.dn));
+      return { opcao: { estrategia: "seguir", nome: "Ajustar o tubo " + ta.id + " (DN " + ta.dn + ") ao tubo " + tb.id + " (DN " + tb.dn + "): " + (Math.abs(dyT) > 1e-4 ? (dyT < 0 ? "desce " : "sobe ") + cm(dyT) + " cm" : "já está na cota") + ", junção a 45°",   // hid:ok 0,1 mm (geometria)
+        ops: opsF, comprimento: r4(sP + Ldg), avisos: ["o tubo " + ta.id + " seguiu na inclinação dele (" + (i * 100).toFixed(2).replace(".", ",") + "%) e entra no " + tb.id + (diag ? " por um joelho 45° e a junção" : " pela junção a 45°")].concat(avT) } };   // hid:ok % (formatação)
+    }
+    return null;
+  }
+  /* o Ligar A → B: SEGUIR O TUBO (quando se aplica) é a 1ª opção; as rotas do traçado vêm depois (Tab) */
   function ligar(estado, avaliarFam, A, B, opts) {
+    opts = opts || {};
+    var sg = null; try { sg = opts.semSeguir ? null : seguirTubo(estado, avaliarFam, A, B, opts); } catch (eS) { sg = null; }
+    var r = ligarRota(estado, avaliarFam, A, B, opts);
+    if (!sg || !sg.opcao) { if (sg && sg.motivo && r && !r.ok) r.erro = r.erro + " (seguindo o tubo: " + sg.motivo + ")"; return r; }
+    if (r && r.ok) { r.opcoes = [sg.opcao].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; }
+    return { ok: true, opcoes: [sg.opcao], pendencias: r ? arr(r.pendencias) : [] };
+  }
+  function ligarRota(estado, avaliarFam, A, B, opts) {
     opts = opts || {};
     var A0 = A ? JSON.parse(JSON.stringify(A)) : A, B0 = B ? JSON.parse(JSON.stringify(B)) : B;
     var H = HR(), I = BI(); if (!H || !I) return { ok: false, erro: "Motor do traçado não carregado.", opcoes: [] };
@@ -123,7 +211,7 @@
           var Ls = Math.hypot(tS.p2.x - tS.p1.x, tS.p2.z - tS.p1.z), fr = Math.min(0.5, Math.max(0.2, (Ls - 0.3) / Ls));   // hid:ok o ponto da junção no tubo de saída (longe das bolsas)
           var Bm = { tipo: "meio", trecho: tS.id, x: r4(tS.p1.x + (tS.p2.x - tS.p1.x) * fr), y: r4(tS.p1.y + (tS.p2.y - tS.p1.y) * fr), z: r4(tS.p1.z + (tS.p2.z - tS.p1.z) * fr), sistema: B.sistema || "esgoto", dn: tS.dn };
           var o2 = {}; Object.keys(opts).forEach(function (k) { o2[k] = opts[k]; }); o2._semDesvioDn = true;
-          var rD = ligar(estado, avaliarFam, A0, Bm, o2);
+          var rD = ligarRota(estado, avaliarFam, A0, Bm, o2);
           if (rD.ok) { rD.opcoes.forEach(function (o) { o.avisos.unshift(eB.erro + ": pela NBR 8160 o ramal DN " + dnChega + " entra no tubo de saída " + tS.id + " da caixa por junção — o aparelho precisa de SIFÃO próprio DN " + dnChega + " (desconector; orce à parte)"); o.desvioDn = tS.id; }); return rD; }
           return { ok: false, erro: eB.erro + "; pelo tubo de saída " + tS.id + " também não fecha: " + rD.erro, opcoes: [] };
         }
@@ -557,7 +645,7 @@
     out.sort(function (a, b) { return (temAmb ? (b.mesmoAmbiente ? 1 : 0) - (a.mesmoAmbiente ? 1 : 0) : 0) || (b.livre ? 1 : 0) - (a.livre ? 1 : 0) || a.dist - b.dist; });
     var m = out[0]; return { pk: m.pk, dist: r4(m.dist), mesmoAmbiente: m.mesmoAmbiente, livre: m.livre, candidatas: out.length };
   }
-  var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, bate45: bate45, unirColineares: unirColineares, ligar: ligar, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
+  var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, bate45: bate45, unirColineares: unirColineares, ligar: ligar, seguirTubo: seguirTubo, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
   global.HidLigar = HidLigar;
   if (typeof module !== "undefined" && module.exports) module.exports = HidLigar;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

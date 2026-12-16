@@ -272,14 +272,17 @@
     });
     if (erros.length) return falha(erros[0] + ".");
     /* --- ESGOTO/PLUVIAL: inclinação de cada trecho que mudou de forma; a jusante desce */
-    var conflitos = [], baixou = {};
+    var conflitos = [], baixou = {}, desceuP = {};
     function grav(sis) { return !!(I.SISTEMAS[sis] && I.SISTEMAS[sis].gravidade); }
     function perto(a, b) { return dist(a, b) <= TOL; }
     function horiz(g) { return hlen(g.p1, g.p2) > TOL; }
     function pecaNo(P, sis) {
       for (var i = 0; i < PS.length; i++) {
         var q = PS[i], hb = q.hub; if (!hb || q.sistema !== sis) continue;
-        if (Math.sqrt(Math.pow(P.x - hb.x, 2) + Math.pow(P.z - hb.z, 2)) <= (hb.r || 0) + TOL && P.y <= hb.yTop + TOL && P.y >= hb.yBot - TOL) return q;
+        /* ⚠ (16/12/2026) a caixa ARRASTADA está no lugar novo: o corpo dela é procurado lá, não onde ela estava —
+           sem isso o nó do tubo esticado não achava a caixa e ela ficava na cota antiga, solta do tubo */
+        var o = MP[q.id] && PCH[q.id] ? { x: PCH[q.id].x - q.x, y: PCH[q.id].y - q.y, z: PCH[q.id].z - q.z } : ZERO;
+        if (Math.sqrt(Math.pow(P.x - hb.x - o.x, 2) + Math.pow(P.z - hb.z - o.z, 2)) <= (hb.r || 0) + TOL && P.y <= hb.yTop + o.y + TOL && P.y >= hb.yBot + o.y - TOL) return q;
       }
       return null;
     }
@@ -288,6 +291,22 @@
       var P0 = cp(P);
       /* o que está FIXO neste nó */
       var pc = pecaNo(P0, sis);
+      /* ⚠ (16/12/2026, pedido do Rogério) a CAIXA QUE O USUÁRIO ARRASTOU desce com o tubo que esticou: a inclinação do
+         tubo fica 100% e quem se adapta é a caixa; tudo o que está ligado nela desce o mesmo tanto (o que sai dela
+         desce inteiro e leva a jusante junto). Antes ela ficava na cota antiga e o tubo chegava abaixo dela */
+      if (pc && MP[pc.id] && PCH[pc.id]) {
+        var ja = desceuP[pc.id] || 0, ex = r4(dl - ja); if (ex <= 1e-6) return true;
+        desceuP[pc.id] = r4(ja + ex); PCH[pc.id].y = r4(PCH[pc.id].y - ex);
+        avisos.push("a " + (I.PECAS[pc.peca] ? I.PECAS[pc.peca].nome.toLowerCase() : "peça") + " " + pc.id + " desceu " + fmt(desceuP[pc.id] * 100, 1) + " cm para o tubo manter a inclinação");
+        var okM = true;
+        R0.ligacoes.forEach(function (l) {
+          if (l.tipo !== "peca" || l.alvo !== pc.id || l.trecho === pular || !G[l.trecho]) return;
+          var gg = G[l.trecho], kk = dist(gg.p1, l) <= dist(gg.p2, l) ? "p1" : "p2";
+          if (kk === "p1") { var p2m = cp(gg.p2); gg.p1.y = r4(gg.p1.y - ex); gg.p2.y = r4(gg.p2.y - ex); gg.mudou = true; baixou[l.trecho] = 1; if (!abaixar(p2m, ex, sis, visto, l.trecho)) okM = false; }
+          else { gg.p2.y = r4(gg.p2.y - ex); gg.mudou = true; baixou[l.trecho] = 1; }
+        });
+        return okM;
+      }
       if (pc && !PCH[pc.id]) {
         if (P0.y - dl >= pc.hub.yBot - 1e-6 && P0.y - dl <= pc.hub.yTop + 1e-6) { avisos.push("a entrada na " + (I.PECAS[pc.peca] ? I.PECAS[pc.peca].nome.toLowerCase() : "peça") + " " + pc.id + " desceu " + fmt(dl * 100, 1) + " cm (dentro do corpo dela)"); return true; }
         if (modo !== "mudarSaida") { conflitos.push({ tipo: "peca", id: pc.id, trecho: pular, falta: r4(dl), x: r4(P0.x), y: r4(P0.y), z: r4(P0.z), texto: "a " + (I.PECAS[pc.peca] ? I.PECAS[pc.peca].nome.toLowerCase() : "peça") + " " + pc.id + " é fixa (a cota da entrada não desce " + fmt(dl * 100, 1) + " cm)" }); return false; }
@@ -493,7 +512,7 @@
         semW.instalacoes.trechos = res0.estado1.instalacoes.trechos.filter(function (t) { return t.id !== W.id; });
         var A = { tipo: "ponta", trecho: W.id, x: W.p1.x, y: W.p1.y, z: W.p1.z, sistema: W.sistema, dn: W.dn };
         var Bp = c0.tipo === "peca" ? { tipo: "peca", id: c0.id, x: c0.x, y: c0.y, z: c0.z, sistema: W.sistema, dn: W.dn } : { tipo: "ponta", x: W.p2.x, y: W.p2.y, z: W.p2.z, sistema: W.sistema, dn: W.dn };
-        rr = L.ligar(semW, avaliarFam, A, Bp, { piso: W.p1.y });
+        rr = L.ligar(semW, avaliarFam, A, Bp, { piso: W.p1.y, semSeguir: true });   /* a rota alternativa: sem o "seguir o tubo" (que arrasta a caixa e voltaria aqui) */
       } catch (e) { rr = null; }
     }
     if (rr && rr.ok && rr.opcoes.length) {

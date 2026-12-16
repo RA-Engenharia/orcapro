@@ -184,6 +184,24 @@
     if (!ctx || !ctx.resultado) return { ok: false, avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] };
     if (!saida.manterCache) limparCacheFotos();
     var c = P.normalizarConfig(cfg), r = P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c));
+    return entregar(ctx, c, r, saida);
+  }
+  /* ⚠ O BOTÃO usa este (16/12/2026, o Rogério: "tem que mostrar a porcentagem, senão o cliente acha que travou"): a MESMA geração do gerar(), em passos
+     (HidPranchas.gerarPassos: uma folha por vez, a tela respira entre elas). aoProgresso(fração 0–1, texto). Devolve uma Promise com o mesmo r do gerar(). */
+  function gerarComBarra(ctx, cfg, saida, aoProgresso) {
+    var P = HP(); saida = saida || { pdf: true, dxf: true, abas: true };
+    if (!P) return Promise.resolve({ ok: false, avisos: ["js/hidpranchas.js não carregou."] });
+    if (!ctx || !ctx.resultado) return Promise.resolve({ ok: false, avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] });
+    if (!saida.manterCache) limparCacheFotos();
+    var c = P.normalizarConfig(cfg);
+    if (!P.gerarPassos) return Promise.resolve(entregar(ctx, c, P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c)), saida));
+    return P.gerarPassos(ctx.resultado, ctx.modelo, opcoesDe(ctx, c), aoProgresso).then(function (r) {
+      if (typeof aoProgresso === "function") { try { aoProgresso(P.K2.passos.fim, "Gravando o PDF e o DXF"); } catch (e) {} }
+      return new Promise(function (ok) { setTimeout(function () { ok(entregar(ctx, c, r, saida)); }, 0); });
+    });
+  }
+  function entregar(ctx, c, r, saida) {
+    var P = HP();
     ULTIMO.r = r; ULTIMO.ctx = ctx;
     if (!r || !r.ok) return r || { ok: false, avisos: [] };
     gravarMemoria(ctx.obraKey, c);
@@ -330,6 +348,7 @@
       { id: "hid-vista-planta", rotulo: "Vista", tipo: "botao", rotuloBotao: "Planta do ambiente", fn: function () { if (global.HidVistaIsoUI) global.HidVistaIsoUI.planta(a, ctxAtual()); } }] }];
   }
 
+  var EM_CURSO = false;   /* uma geração de pranchas por vez (gerarComBarra) */
   function abrir(ctx) {
     try { precarregarIcones(); } catch (eI) { /* sem ícone: vetorial */ }
     var U = global.UI; if (!U || !U.modal) return false;
@@ -341,12 +360,19 @@
         var raiz = global.document.querySelector('[data-hpr="tela"]').parentNode, c = configDaTela(raiz, cfg), msg = raiz.querySelector('[data-hpr="msg"]');
         var sa = {}; Array.prototype.forEach.call(raiz.querySelectorAll("[data-hpr-out]"), function (e) { sa[e.getAttribute("data-hpr-out")] = !!e.checked; });
         var BCU = global.BimCadUI, qCad = BCU && BCU.lerQ ? BCU.lerQ(raiz) : null, r0 = ULTIMO ? ULTIMO.r : null;   /* opções do CAD/DWG lidas ANTES + a geração anterior (nunca reaproveitada) */
-        var r = null; try { r = gerar(ctx, c, sa); } catch (e) { r = { ok: false, avisos: [e && e.message ? e.message : String(e)] }; }
+        if (EM_CURSO) return;   /* o clique duplo não começa uma segunda geração por cima da primeira (o estado do motor é um só) */
+        EM_CURSO = true;
+        var bar = null; try { if (U.progresso && msg) bar = U.progresso(msg, { titulo: "Gerando as pranchas", etapas: [{ id: "g", peso: 1, rotulo: "Pranchas" }] }); } catch (eB) { bar = null; }
+        var pr = function (f, t) { if (bar) bar.etapa("g", f, t); else if (msg) msg.textContent = t + " · " + Math.round(f * 100) + "%"; };
+        var fimErro = function (e) { EM_CURSO = false; var t = "Não gerou: " + (e && e.message ? e.message : String(e)); if (bar) bar.erro(t); else if (msg) msg.textContent = t; };
+        return gerarComBarra(ctx, c, sa, pr).then(function (r) { EM_CURSO = false; if (bar) bar.fim(); depois(r); }, fimErro);
+        function depois(r) {
         if (qCad && (qCad.cad || qCad.dwg)) { try { BCU.aposGerarHidro(qCad, r0, HidPranchasUI); } catch (eCad) { toast("O CAD não saiu: " + (eCad && eCad.message || eCad), "aviso"); } }
         if (!r || !r.ok) { if (msg) msg.textContent = "Não gerou: " + arr(r && r.avisos).join(" "); return; }
         U.fecharModal();
         var v = r.verificacao || {};
         toast(r.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + v.sobreposicoes + ", rótulo×tubo " + v.rotuloTubo + ", rótulo×cota " + v.rotuloCota + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : "") + ((r.auditoria && r.auditoria.reprovadas) ? " · " + r.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (r.liberado === false ? " · NÃO LIBERADO" : ""), (v.sobreposicoes || v.rotuloTubo || v.rotuloCota || r.liberado === false) ? "aviso" : "ok");
+        }
       } }
     ]);
     var el = global.document.querySelector('[data-hpr="tela"]');
@@ -359,7 +385,7 @@
     return true;
   }
 
-  var HidPranchasUI = { abrir: abrir, gerar: gerar, montar: montar, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
+  var HidPranchasUI = { abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
     _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
   global.HidPranchasUI = HidPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;

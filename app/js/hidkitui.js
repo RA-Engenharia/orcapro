@@ -28,6 +28,7 @@
   function lsLer(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
   function lsGravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
+  var PASSOS_TA = { inicio: 0.02, preparo: 0.15, fim: 0.85 };   /* planejarPassos: onde a barra está ao começar, ao terminar a leitura e ao começar o fechamento (apresentação) */   // hid:ok frações da barra de progresso (tela)
   var U = {
     VERSAO: 1, MAX_AVISOS: 8,   // hid:ok quantos avisos o painel mostra (o resto fica no resultado)
     _vistos: null, _len: null, _ignorar: {}, _agendado: false, _ocupado: false, ultimo: null, perguntar: null,
@@ -900,7 +901,11 @@
           : "Rede externa proposta: " + rAuto.motivo + ". As caixas de inspeção ficam na área externa e a rede liga caixa a caixa até a saída."), elementos: [rAuto.op.id] });
         arr(rAuto.linha && rAuto.linha.pendencias).forEach(function (p) { pendencias.push({ texto: p.motivo, elementos: [rAuto.op.id] }); });
       } else if (rAuto && rAuto.linha && rAuto.linha.semRecuo) arr(rAuto.linha.pendencias).forEach(function (p) { pendencias.push({ chave: p.chave, texto: p.motivo, elementos: [], acao: "rede" }); });   /* B2: o lote sem recuo — o motivo vai ao cartão */
-      esc0.aparelhos.forEach(function (seed) {
+      /* ⚠ TRAÇAR EM PASSOS (16/12/2026, o Rogério: "tem que mostrar a porcentagem, senão o cliente acha que travou"): o laço dos aparelhos virou
+         passoSeed e o fechamento virou concluir(). O planejar() de sempre roda tudo de uma vez; com opcoes._passos devolve os passos e o
+         planejarPassos chama UM aparelho por vez, devolvendo a tela entre eles. Cada passo usa o est2/todos deixados pelo anterior (a ordem
+         é a mesma do laço), então o resultado é o MESMO do planejar de uma vez (tools/test-hid-ta-passos.js). */
+      function passoSeed(seed) {
         var M = A.membros(est2, c.avaliarFam, todos, seed, null); if (!M || feitos[M.id]) return; feitos[M.id] = 1;
         /* a pergunta da edição à mão já foi feita no (a0), uma vez por cômodo: "manter" deixa o cômodo como está */
         if (LA.mantidos[M.id] || arr(M.fams).some(function (f) { return LA.mantidosAp[String(f.id)]; })) return;
@@ -914,7 +919,8 @@
            com a água. Sem rota, o cômodo fica como estava (esperas dos kits de pé) e a pendência do cartão diz por que não fechou. */
         if (!R.ok && R.ops.length) { avisos.push({ texto: "Ambiente " + (R.ambiente ? R.ambiente.id : seed) + ": o traçado não fechou — o cômodo ficou como estava (as esperas dos aparelhos continuam); veja a pendência.", elementos: arr(R.ambiente && R.ambiente.aparelhos).slice(0, 1) }); return; }
         if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos); }
-      });
+      }
+      function concluir() {
       /* (b9) o cômodo limpo no (a0) cujo traçado novo NÃO fechou: o traçado anterior volta (o "apagar" dele sai do lote) — refazer
          nunca deixa o cômodo sem nada; a pendência do cartão diz por que o novo não fechou. E a rede só sai se for refeita no (d). */
       var devolver = {};
@@ -1131,6 +1137,29 @@
       /* o aclive mínimo da ventilação horizontal garantido sobre as ops FINAIS (js/hidambiente.js garantirAcliveVent) */
       try { var HAv = dep("HidAmbiente"); if (HAv && HAv.garantirAcliveVent) { var pAv = []; HAv.garantirAcliveVent(K.achatar(ops), null, { estado: c.estado, pendencias: pAv }); pAv.forEach(function (p) { pendencias.push(p); }); } } catch (eAv) { /* sem a garantia o traçado segue como estava */ }
       return { ok: true, ops: ops, resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c) };
+      }
+      if (opcoes._passos) return { passos: true, n: esc0.aparelhos.length, passo: function (k) { passoSeed(esc0.aparelhos[k]); }, concluir: concluir };
+      esc0.aparelhos.forEach(passoSeed);
+      return concluir();
+    },
+    /* a geração em passos para a tela: aoProgresso(fração 0–1, texto); espera(fn) devolve a tela (padrão setTimeout 0). Promise com o MESMO plano do planejar() */
+    planejarPassos: function (opcoes, aoProgresso, espera) {
+      var avisa = function (f, t) { if (typeof aoProgresso === "function") { try { aoProgresso(f, t); } catch (e) { /* a barra não derruba o traçado */ } } };
+      espera = espera || function (fn) { setTimeout(fn, 0); };
+      return new Promise(function (ok, falha) {
+        avisa(PASSOS_TA.inicio, "Lendo o modelo: ambientes, aparelhos e kits");
+        espera(function () {
+          var o = {}, g = null; for (var k in (opcoes || {})) if (Object.prototype.hasOwnProperty.call(opcoes, k)) o[k] = opcoes[k]; o._passos = true;
+          try { g = U.planejar(o); } catch (e) { falha(e); return; }
+          if (!g || !g.passos) { ok(g); return; }
+          var i = 0;
+          (function proximo() {
+            if (i >= g.n) { avisa(PASSOS_TA.fim, "Rede externa, barrilete e conferência do traçado"); espera(function () { try { ok(g.concluir()); } catch (e2) { falha(e2); } }); return; }
+            avisa(PASSOS_TA.preparo + (PASSOS_TA.fim - PASSOS_TA.preparo) * i / g.n, "Traçando os ambientes: aparelho " + (i + 1) + " de " + g.n);
+            espera(function () { try { g.passo(i); } catch (e3) { falha(e3); return; } i++; proximo(); });
+          })();
+        });
+      });
     },
     /* as piscinas do escopo: sem seleção, todas (as já reconhecidas e os volumes "Piscina" ainda sem op — a op nasce no lote);
        com seleção, só a selecionada (a op, a casa de máquinas dela ou o volume) */
@@ -1289,7 +1318,35 @@
         if (nAp && !U._confirmar("Nada selecionado.\n\nTraçar TODOS os ambientes com aparelhos (" + nAp + " aparelho(s))?\n\n(Para um cômodo só: clique no ambiente ou nos aparelhos e use Traçar automaticamente de novo.)")) { status("Traçar automaticamente: cancelado."); return null; }
       }
       status("Traçar automaticamente: calculando o traçado…");
-      var P = U.planejar({ uids: uids, opcaoRota: opcoes.opcaoRota });
+      /* ⚠ BARRA DE PORCENTAGEM (16/12/2026): pelos comandos do usuário (comBarra) o traçado roda em passos (planejarPassos) e a barra mostra
+         o aparelho da vez — o "calculando…" parado fazia o cliente achar que o sistema travou. Sem tela (Node) ou com o gancho do teste,
+         o caminho de sempre, síncrono (quem lê o retorno na hora continua recebendo o plano). */
+      if (opcoes.comBarra && global.document && global.document.body && typeof U.perguntarFaltam !== "function") {
+        if (U._tracando) { status("Traçar automaticamente: já está calculando — aguarde a barra terminar."); return { ok: false, emCurso: true }; }
+        U._tracando = true;
+        var bar = U._barraTA();
+        U.planejarPassos({ uids: uids, opcaoRota: opcoes.opcaoRota }, bar.avisa).then(function (P2) { U._tracando = false; bar.fim(); U._depoisPlanejar(P2, uids, opcoes); },
+          function (e) { U._tracando = false; var t = "Traçar automaticamente não terminou: " + (e && e.message ? e.message : String(e)); bar.erro(t); status(t); });
+        return { ok: true, emCurso: true };
+      }
+      return U._depoisPlanejar(U.planejar({ uids: uids, opcaoRota: opcoes.opcaoRota }), uids, opcoes);
+    },
+    /* a barra do Traçar: um cartão fixo no alto da tela com UI.progresso (js/progresso.js); some sozinho ao terminar */
+    _barraTA: function () {
+      var d = global.document, el = d.createElement("div"), p = null;
+      el.setAttribute("data-hid", "ta-barra"); el.setAttribute("role", "status");
+      el.style.cssText = "position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:9500;width:min(460px,92vw);background:var(--surface,#fff);border:1px solid var(--border,#d0d5dc);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px 14px";
+      d.body.appendChild(el);
+      try { if (global.UI && global.UI.progresso) p = global.UI.progresso(el, { titulo: "Traçando o projeto", etapas: [{ id: "ta", peso: 1, rotulo: "Traçado" }] }); } catch (e) { p = null; }
+      function some(ms) { setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms); }
+      return {
+        avisa: function (f, t) { if (p) p.etapa("ta", f, t); else el.textContent = t + " · " + Math.round(f * 100) + "%"; },
+        fim: function () { if (p) p.fim(); some(600); },   // hid:ok ms até a barra sumir (tela)
+        erro: function (t) { if (p) p.erro(t); else el.textContent = t; some(6000); }   // hid:ok ms até o recado de erro sumir (tela)
+      };
+    },
+    _depoisPlanejar: function (P, uids, opcoes) {
+      opcoes = opcoes || {};
       U._plano = P; U._planoUids = uids;
       if (!P.ok) { U.ultimo = { ok: false, erro: P.erro }; U._previa(null); U._cardMostrar(P); U._redesenhar(); status(P.erro); return P; }
       /* PONTOS-CHAVE: o projetista põe antes a caixa sifonada/ralo/CI/CG/TQ; o que está no modelo é destino FIXO (o motor reaproveita).
@@ -1685,9 +1742,9 @@
       var cmdAmb = { id: U.ID_AMB, rotulo: "Traçar\nneste ambiente", icone: "link", dica: "Traça as instalações só do ambiente selecionado (ou do último aparelho posto). Colocar peça não traça sozinho: o traçado roda quando você pede." };
       var cmdProj = { id: U.ID_PROJ, rotulo: "Traçar\no projeto todo", icone: "link", dica: "Traça de uma vez todos os aparelhos do projeto (kits, caixa sifonada, ventilação, rede, barrilete). Os pontos-chave que você já posicionou são o destino fixo." };
       try { R.acrescentar("instalacoes", "Instalações", "Projeto inteligente", [cmd, cmdAmb, cmdProj, cmdBar]); } catch (e) {}
-      reg[U.ID_AMB] = function () { U.tracarAmbiente(); return true; };
-      reg[U.ID_PROJ] = function () { U.tracarProjeto(); return true; };
-      reg[U.ID_CMD] = function () { U.tracarAuto(); return true; };
+      reg[U.ID_AMB] = function () { U.tracarAmbiente({ comBarra: true }); return true; };
+      reg[U.ID_PROJ] = function () { U.tracarProjeto({ comBarra: true }); return true; };
+      reg[U.ID_CMD] = function () { U.tracarAuto({ comBarra: true }); return true; };
       reg[U.ID_BAR] = function () { U.montarBarrilete(); return true; };
       /* N23: CAIXA D'ÁGUA EM UM CLIQUE — pôs a caixa, o barrilete aparece na prévia (Enter aplica) */
       if (!U._ouveCaixa && global.addEventListener) { U._ouveCaixa = true; global.addEventListener("bim:familia-colocada", function (ev) { U.aoColocarFamilia(ev && ev.detail); }); }
@@ -1703,7 +1760,7 @@
          ATALHO "ctx-…" com alias (a regra da fita: nada de comando em dois lugares; o _ehCtx reconhece o painel pelo prefixo) */
       /* a ação do atalho da aba contextual vai DIRETO no BimCmd: o registrar dele recusa id que não está na fita agora (o
          painel contextual só existe com seleção) */
-      try { var Cm = global.BimCmd; if (Cm && Cm._acoes) { Cm._acoes[U.ID_CTX] = function () { U.tracarAuto(); return true; }; Cm._acoes[U.ID_CTX_BAR] = function () { U.montarBarrilete(); return true; }; } } catch (eCm) {}
+      try { var Cm = global.BimCmd; if (Cm && Cm._acoes) { Cm._acoes[U.ID_CTX] = function () { U.tracarAuto({ comBarra: true }); return true; }; Cm._acoes[U.ID_CTX_BAR] = function () { U.montarBarrilete(); return true; }; } } catch (eCm) {}
       try {
         var F2 = global.BimFita;
         if (F2 && F2.aplicarContexto && !F2._hidTracarEmbrulho) {
@@ -1822,7 +1879,7 @@
       }
       if (!alvo && p) { var a = K._int.ambienteDe(c.estado, p); if (a && !U.escopo(c, ["edit:" + a.id]).erro) alvo = ["edit:" + a.id]; }
       if (!alvo) return extra;
-      var itens = [{ id: "hid-tracar-auto", rotulo: "Traçar automaticamente (TA)", fn: function () { U.tracarAuto({ uids: alvo }); } }];
+      var itens = [{ id: "hid-tracar-auto", rotulo: "Traçar automaticamente (TA)", fn: function () { U.tracarAuto({ uids: alvo, comBarra: true }); } }];
       /* N23: botão direito numa PEÇA ligável — "Ligar esta peça" (a instalação só dela, com a prévia) */
       var idP = uid ? uid.replace(/^edit:/, "") : null;
       if (idP && U._ehLigavel(c, idP) && U._temEsgoto(c, idP)) {
@@ -1907,9 +1964,9 @@
       if (a === "kit-rede-refazer") { U.refazerRede(); return true; }
       if (a === "kit-bald-por_baixo" || a === "kit-bald-atravessar") { U.definirBaldrame(a.slice(9)); return true; }   // hid:ok tamanho do prefixo "kit-bald-"
       var mCx = /^kit-cx-(tipo|tampa)-(\w+)$/.exec(a); if (mCx) { U.definirCaixa(mCx[1], mCx[2]); return true; }
-      if (a === "kit-tracar") { U.tracarAuto(); return true; }
-      if (a === "kit-tracar-proj") { U.tracarProjeto(); return true; }
-      if (a === "kit-tracar-amb") { U.tracarAmbiente(); return true; }
+      if (a === "kit-tracar") { U.tracarAuto({ comBarra: true }); return true; }
+      if (a === "kit-tracar-proj") { U.tracarProjeto({ comBarra: true }); return true; }
+      if (a === "kit-tracar-amb") { U.tracarAmbiente({ comBarra: true }); return true; }
       if (a === "kit-ligar") { U.ligarAgora(null); return true; }
       if (a === "kit-gerar") { U.gerarKits(); return true; }
       if (a === "kit-auto") { U.alternar(!!(el && el.checked)); return true; }

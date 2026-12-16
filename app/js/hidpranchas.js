@@ -96,6 +96,7 @@
     detalhe: { linhas: 2, colunas: 3 }, barMax: 4, chamadaPlanta: 1.8,
     /* rodada 2: louça real (vinco em graus, quantização de vértice, lados do círculo), vistas agrupadas na folha (mm de papel) */
     /* LOUÇA SIMBÓLICA na planta (simboloLoucaPlanta): frações da envolvente da peça e segmentos de arco — desenho, não norma */
+    passos: { inicio: 0.02, preparo: 0.25, fim: 0.92 },   /* gerarPassos: onde a barra está ao começar, ao terminar o preparo e ao começar o fechamento (apresentação) */
     loucaSimbolica: true, conexaoCorSistema: true, conexaoTom: [1.35, 0.55],   /* conexão na cor do sistema: [clareia o miolo, escurece o contorno] */
     loucaSimb: { lados: 40, ladosCanto: 6, canto: 0.12, cantoReto: 0.04, ralo: 0.06, raloMin: 0.015, caixaBacia: 0.3, espelhoBacia: 0.14, caixaLarg: 0.86, sobreCaixa: 0.04,
       abertura: 0.62, aberturaDesloc: 0.04, concha: 0.72, cubaCentro: 0.58, cubaLarg: 0.72, cubaProf: 0.58, torneira: 0.13, aba: 0.1, abaBanheira: 0.09, cubaPia: 0.5, raloPos: 0.55,
@@ -4583,7 +4584,11 @@
     if (plano.saem.length) defs.push({ id: "notas", titulo: "NOTAS GERAIS, CONVENÇÕES E NORMAS", tipo: "notas", grupo: "notas" });
     var feitas = [], offs = [];
     if (!qrTxt && defs.some(function (df) { return ambDaDef(df, ambientes); })) avisos.push(K2.avisoSemPortal);
-    defs.forEach(function (df, i) {
+    /* ⚠ GERAR EM PASSOS (16/12/2026, o Rogério: "tem que mostrar a porcentagem, senão o cliente acha que o sistema travou"). O laço das folhas virou
+       folhaDef e o fechamento virou concluir(): o gerar() de sempre roda tudo de uma vez (testes, documentos, linha de comando); com opcoes._passos ele
+       devolve os passos e quem chama (gerarPassos) desenha UMA folha por vez e devolve a tela entre elas — a barra anda e o navegador não dá "a página
+       não responde". O estado do módulo (FOTO3D, IMAGENS, DEF_ATUAL…) só é limpo no concluir(): nunca dois gerar em passos ao mesmo tempo (a tela trava o botão). */
+    function folhaDef(df, i) {
       var D = marcarCamadas(new A.Desenho(E, [])), chk = { tubos: [], cotas: [] };
       var geoF = df.geo || geo, c = { D: D, geo: geoF, r: resultado, rede: rede, ix: ix, colunas: colunas, pavs: pavs, avisos: avisos, n: i + 1, AP: A, titulo: df.titulo, sis: df.sis, trs: df.trs, iso: df.iso, pv: df.pv, prims: prims, offs: offs,
                 cfg: cfg, modelo: modelo, ambientes: ambientes, nomeAp: nomeAp, chk: chk, cortes: df.cortes, parte: df.parte, quadroPagina: df.pagina, quadroItem0: df.item0, quadroNCol: df.nCol, quadroLinha: df.linha, quadroLarg: df.larg, blocosExtra: plano.saem, nosCriticos: nosCrit, tubosQueda: tqs, numeracaoQuadro: numFn, linhasPontos: df.linhas, redeExt: df.redeExt, redePag: df.redePag, estaticaMax: AN() ? AN().notaEstatica(resultado) : null }, res = {};
@@ -4621,7 +4626,8 @@
       } catch (e) { avisos.push("Folha " + dois(i + 1) + " (" + df.titulo + "): " + (e && e.message ? e.message : String(e))); D.texto(geo.area.x + K2.erroX, geo.area.y + K2.erroY, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", E.T.titulo, { cor: K2.vermelho }); }
       if (!res) { avisos.push("Folha " + dois(i + 1) + " (" + df.titulo + "): nada a desenhar (sem colunas de AF nem tubos de queda); folha mantida vazia."); res = {}; D.texto(geo.area.x + K2.erroX, geo.area.y + K2.vazioY, "Sem colunas de água fria nem tubos de queda no modelo.", E.T.nota, { cor: K2.vermelho }); }
       feitas.push({ def: df, D: D, escala: res.escala || "INDICADA", rotulo: dois(i + 1), chk: chk, geo: geoF, naoLib: txt(res && res.naoLiberado) });
-    });
+    }
+    function concluir() {
     /* 15/11/2026 (auditoria do PDF real): com "Erro de cálculo" pendente (aviso de gravidade erro) ou tabelas de teste, a emissão NUNCA diz "PROJETO EXECUTIVO":
        o carimbo traz "PRELIMINAR - COM PENDÊNCIAS" (a descrição escrita pelo usuário vale; só o texto padrão é trocado) */
     var temErroCalc = !!(resultado.fixture || arr(resultado.avisos).some(function (q) { return q && q.gravidade === "erro"; })), descRev = txt(opcoes.descricaoRevisao) || cfg.descricaoRevisao;
@@ -4680,6 +4686,30 @@
     })();
     var imgsR = IMAGENS || {}, vistasMod = VISTAS_GER; FOTO3D = null; IMAGENS = null; ICONES = null; EXISTE = null; AJ = null; DEF_ATUAL = null; VISTAS_GER = {};
     return { ok: true, folhas: folhas, avisos: avisos, verificacao: verif, isometricos: iso.desenhos, fixture: !!resultado.fixture, config: cfg, ambientes: ambientes, prefixo: prefixo, revisao: rev, imagensPorChave: imgsR, vistasModelo: vistasMod, auditoria: auditoria, liberado: auditoria.reprovadas === 0 && !temErroCalc };   /* liberado = o auditor não reprovou folha E não há erro de cálculo pendente */
+    }
+    if (opcoes._passos) return { passos: true, n: defs.length, titulo: function (k) { return txt(defs[k] && defs[k].titulo); }, passo: function (k) { folhaDef(defs[k], k); }, concluir: concluir };
+    defs.forEach(folhaDef);
+    return concluir();
+  }
+  /* a geração em passos, para a tela: aoProgresso(fração 0–1, texto). espera(fn) devolve a tela antes do próximo passo (padrão: setTimeout 0).
+     As frações são de APRESENTAÇÃO (preparo, folhas, fechamento), não medição: o preparo (plantas, cortes, isométricos) leva uma parte fixa da barra. */
+  function gerarPassos(resultado, modelo, opcoes, aoProgresso, espera) {
+    var PG = K2.passos, avisa = function (f, t) { if (typeof aoProgresso === "function") { try { aoProgresso(f, t); } catch (e) { /* a barra não derruba a geração */ } } };
+    espera = espera || function (fn) { setTimeout(fn, 0); };
+    return new Promise(function (ok, falha) {
+      avisa(PG.inicio, "Preparando plantas, cortes e isométricos");
+      espera(function () {
+        var o = {}, g = null; for (var k in opcoes) if (Object.prototype.hasOwnProperty.call(opcoes, k)) o[k] = opcoes[k]; o._passos = true;
+        try { g = gerar(resultado, modelo, o); } catch (e) { falha(e); return; }
+        if (!g || !g.passos) { ok(g); return; }
+        var i = 0;
+        (function proximo() {
+          if (i >= g.n) { avisa(PG.fim, "Conferindo as folhas e montando o carimbo"); espera(function () { try { ok(g.concluir()); } catch (e2) { falha(e2); } }); return; }
+          avisa(PG.preparo + (PG.fim - PG.preparo) * i / g.n, "Folha " + (i + 1) + " de " + g.n + ": " + g.titulo(i));
+          espera(function () { try { g.passo(i); } catch (e3) { falha(e3); return; } i++; proximo(); });
+        })();
+      });
+    });
   }
   /* as colunas de AF (mesmo critério do isométrico) */
   function colunasPublicas(H, trAF, opcoes) {
@@ -4723,7 +4753,7 @@
     bordasTubo: bordasTubo, obstaculosFormas: obstaculosFormas, deTubo: deTubo, listasArq: listasArq, fundoArquitetura: fundoArquitetura, trechosDoPav: trechosDoPav, poliCheio: poliCheio, br: br, larg: larg, n: n, dois: dois, esc: esc,
     CAMADA_SIS: CAMADA_SIS, NOME_SIS: NOME_SIS, NOME_SIS_Q: NOME_SIS_Q, ORD_SIS_P: ORD_SIS_P, notasDe: notasDe, legendaItens: legendaItens, simboloLeg: simboloLeg, nomeFamilia: nomeFamilia, rotuloPecaPlanta: rotuloPecaPlanta,
     paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };
-  var HidPranchas = { folhaPiscina: folhaPiscina, temPiscina: temPiscina, PSC: PSC, _int: _int, VERSAO: 2, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, trechosDoPav: trechosDoPav,
+  var HidPranchas = { gerarPassos: gerarPassos, folhaPiscina: folhaPiscina, temPiscina: temPiscina, PSC: PSC, _int: _int, VERSAO: 2, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, trechosDoPav: trechosDoPav,
     configPadrao: configPadrao, normalizarConfig: normalizarConfig, ambientesAuto: ambientesAuto, paraDxf: paraDxf, conferirFolha: conferirFolha, rotearChamada: rotearChamada,
     CONJUNTOS: CONJUNTOS, ROTULO_CONJUNTO: ROTULO_CONJUNTO, SISTEMAS_FOLHA: SISTEMAS_FOLHA, FORMATOS: FORMATOS_OK, _segQuad: segQuad, _aciDe: aciDe, _linhasQuadro: linhasQuadro };
   global.HidPranchas = HidPranchas;
