@@ -66,6 +66,11 @@
     var fi = arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(alvo.famInst); })[0];
     if (!K || !N || !fi || !K.tipoDaFamilia || !N.consulta) return null;
     var ap = null; try { ap = K.tipoDaFamilia(fi.famId, fi.tipoId); if (ap && K.aparelhoNorma) ap = K.aparelhoNorma(ap); } catch (e) { ap = null; }
+    /* família de aparelho SEM kit (o kit é do traçado automático): só o nome do aparelho na norma, para o DN do traço — a ducha elétrica (Tabela A.1 da 5626:1998, "chuveiro elétrico") */
+    if (!ap) ap = { "hid-ducha-eletrica": "chuveiro_eletrico" }[fi.famId] || null;
+    /* ⚠ MICTÓRIO (15/12/2026, print do Rogério: o traço saía DN 100): a NBR 8160 não tem a linha "mictorio" — tem uma por tipo de descarga
+       (válvula, caixa, automática, calha). Sem isto a consulta voltava vazia e o tubo ficava no DN da ferramenta. O mesmo HidES.mictorioDe do cálculo. */
+    if (ap === "mictorio" && sistema === "esgoto") { var HE = dep("HidES", "./hides.js"); try { var md = HE && HE.mictorioDe ? HE.mictorioDe(fi.inst) : null; if (md) ap = md.aparelho; } catch (eM) {} }
     if (!ap) return null;
     var chaves = sistema === "esgoto" ? ["es.aparelhos"] : (sisAgua(sistema) ? ["af.aparelhos.dn_min", "af.aparelhos.dn_min_fabricante", "af.aparelhos"] : []);
     for (var i = 0; i < chaves.length; i++) {

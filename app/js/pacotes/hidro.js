@@ -7684,6 +7684,8 @@ var K = dep("HidKit", "./hidkit.js"), N = dep("HidNormas", "./hidnormas.js");
 var fi = arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(alvo.famInst); })[0];
 if (!K || !N || !fi || !K.tipoDaFamilia || !N.consulta) return null;
 var ap = null; try { ap = K.tipoDaFamilia(fi.famId, fi.tipoId); if (ap && K.aparelhoNorma) ap = K.aparelhoNorma(ap); } catch (e) { ap = null; }
+if (!ap) ap = { "hid-ducha-eletrica": "chuveiro_eletrico" }[fi.famId] || null;
+if (ap === "mictorio" && sistema === "esgoto") { var HE = dep("HidES", "./hides.js"); try { var md = HE && HE.mictorioDe ? HE.mictorioDe(fi.inst) : null; if (md) ap = md.aparelho; } catch (eM) {} }
 if (!ap) return null;
 var chaves = sistema === "esgoto" ? ["es.aparelhos"] : (sisAgua(sistema) ? ["af.aparelhos.dn_min", "af.aparelhos.dn_min_fabricante", "af.aparelhos"] : []);
 for (var i = 0; i < chaves.length; i++) {

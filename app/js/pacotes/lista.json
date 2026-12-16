@@ -9,7 +9,7 @@
   "js/infarvorestex-pacote.js?v=397b1012df",
   "js/bim-pacote.js?v=3321a93506",
   "js/metalcalcvista-pacote.js?v=122abc30d5",
-  "js/pacotes/hidro.js?v=86ae9ab7fc"
+  "js/pacotes/hidro.js?v=e569f1043a"
  ],
  "tamanhos": {
   "js/pacotes/nucleo-1.js": 5895167,
@@ -19,7 +19,7 @@
   "js/infarvorestex-pacote.js?v=397b1012df": 12988,
   "js/bim-pacote.js?v=3321a93506": 1162838,
   "js/metalcalcvista-pacote.js?v=122abc30d5": 174083,
-  "js/pacotes/hidro.js?v=86ae9ab7fc": 9694128
+  "js/pacotes/hidro.js?v=e569f1043a": 9694405
  },
  "pulados": [
   "venda/perfis-clientes.js"
