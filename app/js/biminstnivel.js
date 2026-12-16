@@ -453,7 +453,12 @@
         var n1 = dot(p1.l, p0.u) > 0 ? p1.l : [-p1.l[0], -p1.l[1], -p1.l[2]];
         /* canto de dentro: a interseção dos lados que se olham */
         var A0 = add(no, n0, p0.w), A1 = add(no, n1, p1.w), dA = sub(A1, A0), den = dot(cross(p0.u, p1.u), V);
-        var tI = Math.abs(den) > 1e-9 ? dot(cross(dA, p1.u), V) / den : 0, I0 = add(A0, p0.u, tI);
+        /* ⚠ 16/12/2026 (sobrado do Rogério, planta de esgoto do térreo SAIU EM BRANCO no sistema): joelho com as pernas quase paralelas
+           (den ~1e-8) jogava o canto de dentro a 10^14 mm, a caixa da planta virava 3x10^14 mm e o desenho encolhia a nada. O canto
+           só vale perto da peça (até o comprimento das pernas); fora disso, o próprio vértice. */
+        var tI = Math.abs(den) > 1e-3 ? dot(cross(dA, p1.u), V) / den : 0;
+        if (!(Math.abs(tI) <= p0.L + p1.L + p0.w + p1.w)) tI = 0;
+        var I0 = add(A0, p0.u, tI);
         var arco = [], o0 = [-n0[0], -n0[1], -n0[2]], o1 = [-n1[0], -n1[1], -n1[2]], ang = Math.acos(Math.max(-1, Math.min(1, dot(o0, o1))));
         for (var ka2 = 0; ka2 <= 8; ka2++) {   /* o arco de fora, de −n0 a −n1 em volta do vértice */
           var f = ka2 / 8, sA = Math.sin((1 - f) * ang), sB = Math.sin(f * ang), sT = Math.sin(ang) || 1;
@@ -466,6 +471,9 @@
       /* o RAMAL (tê, junção, cruzeta): sai da LATERAL do corpo — a boca de trás encosta na linha do corpo (um pouco para
          dentro: o branco cobre o contorno do corpo naquele trecho e a peça lê como UM "Y"/"T") */
       if (corrida) ramais.forEach(function (pe) {
+        /* ⚠ 16/12/2026 (planta de esgoto do sobrado em branco no sistema): cruzeta com perna repetida na direção do corpo — o ramal "paralelo"
+           dava sn ~1e-16, a saída lateral ia a 10^14 mm e a planta inteira encolhia a nada. Ramal quase alinhado ao corpo já está dentro dele. */
+        if (len(cross(pe.u, corrida[0].u)) < 0.2) return;
         var wc = corrida[0].w, sn = len(cross(pe.u, corrida[0].u)) || 1, cs = Math.abs(dot(pe.u, corrida[0].u));
         var sAg = (wc + pe.w * cs) / sn, sOb = (wc - pe.w * cs) / sn, ent = 0.002;
         var lado = dot(pe.l, corrida[0].u) > 0 ? 1 : -1;   /* o lado do ramal que fica no ângulo agudo (do lado de corrida[0]) */

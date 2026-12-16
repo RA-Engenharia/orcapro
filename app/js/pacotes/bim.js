@@ -124952,7 +124952,9 @@ var n0 = [p0.l[0] * s2, p0.l[1] * s2, p0.l[2] * s2];
 if (dot(n0, p1.u) < 0) n0 = [-n0[0], -n0[1], -n0[2]];
 var n1 = dot(p1.l, p0.u) > 0 ? p1.l : [-p1.l[0], -p1.l[1], -p1.l[2]];
 var A0 = add(no, n0, p0.w), A1 = add(no, n1, p1.w), dA = sub(A1, A0), den = dot(cross(p0.u, p1.u), V);
-var tI = Math.abs(den) > 1e-9 ? dot(cross(dA, p1.u), V) / den : 0, I0 = add(A0, p0.u, tI);
+var tI = Math.abs(den) > 1e-3 ? dot(cross(dA, p1.u), V) / den : 0;
+if (!(Math.abs(tI) <= p0.L + p1.L + p0.w + p1.w)) tI = 0;
+var I0 = add(A0, p0.u, tI);
 var arco = [], o0 = [-n0[0], -n0[1], -n0[2]], o1 = [-n1[0], -n1[1], -n1[2]], ang = Math.acos(Math.max(-1, Math.min(1, dot(o0, o1))));
 for (var ka2 = 0; ka2 <= 8; ka2++) {
 var f = ka2 / 8, sA = Math.sin((1 - f) * ang), sB = Math.sin(f * ang), sT = Math.sin(ang) || 1;
@@ -124963,6 +124965,7 @@ var B0 = add(no, p0.u, p0.L), B1 = add(no, p1.u, p1.L);
 poly([add(B0, n0, p0.w), I0, add(B1, n1, p1.w), add(B1, o1, p1.w)].concat(arco.slice().reverse()).concat([add(B0, o0, p0.w)]), baseP);
 } else planas.forEach(function (pe) { poly(retPoly(add(no, pe.u, -pe.wb), add(no, pe.u, pe.L), pe.l, pe.w), baseP); });
 if (corrida) ramais.forEach(function (pe) {
+if (len(cross(pe.u, corrida[0].u)) < 0.2) return;
 var wc = corrida[0].w, sn = len(cross(pe.u, corrida[0].u)) || 1, cs = Math.abs(dot(pe.u, corrida[0].u));
 var sAg = (wc + pe.w * cs) / sn, sOb = (wc - pe.w * cs) / sn, ent = 0.002;
 var lado = dot(pe.l, corrida[0].u) > 0 ? 1 : -1;
