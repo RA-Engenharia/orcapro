@@ -38,10 +38,10 @@
   function cor(nome, h, lws) { return { nome: nome, rgb: hx(h), lws: lws || L_COR }; }
   function cheio(nome, h) { return { nome: nome, rgb: hx(h) }; }
   var PALETA_SISTEMAS = [
-    cor("agua-fria", "#1E6FD9"), cor("agua-fria-iso", "#0D3A9A", [18, 25, 35]), cor("agua-fria-claro", "#5B9BD5", [18, 25]),
-    cor("agua-quente", "#D93025"), cor("agua-quente-iso", "#A01818", [18, 25, 35]),
-    cor("esgoto", "#2E9E44"), cor("esgoto-marrom", "#B5694A", [18, 25]),
-    cor("pluvial", "#00ACC1"), cor("incendio", "#C62828", [25, 35, 50]), cor("industrial", "#6D4C41", [25, 35, 50]), cor("gas", "#C9A400", [25, 35, 50])
+    cor("agua-fria", "#0080FF"), cor("agua-fria-iso", "#0D3A9A", [18, 25, 35]), cor("agua-fria-claro", "#5B9BD5", [18, 25]),
+    cor("agua-quente", "#FF0000"), cor("agua-quente-iso", "#A01818", [18, 25, 35]),
+    cor("esgoto", "#008000"), cor("esgoto-marrom", "#B5694A", [18, 25]),
+    cor("pluvial", "#8080C0"), cor("incendio", "#C62828", [25, 35, 50]), cor("industrial", "#6D4C41", [25, 35, 50]), cor("gas", "#C9A400", [25, 35, 50])
   ];
   var PALETA_BASE = [
     cor("pendencia", "#C00000", [18, 25, 35]), cor("destaque-ra", "#00406A", [13, 18, 25])
@@ -55,7 +55,7 @@
     cheio("cheio-pendencia", "#C00000"), cheio("cheio-destaque-ra", "#00406A"), cheio("cheio-azul-aco", "#2E4050"), cheio("cheio-azul-claro", "#D7EBF8"), cheio("cheio-bege", "#E7E2D6"), cheio("cheio-verde-palido", "#E6EFE2"), cheio("cheio-cinza-azul", "#D3D8DE")
   ];
   var CHEIOS_SISTEMAS = [
-    cheio("cheio-agua-fria", "#1E6FD9"), cheio("cheio-agua-quente", "#D93025"), cheio("cheio-esgoto", "#2E9E44"), cheio("cheio-pluvial", "#00ACC1"),
+    cheio("cheio-agua-fria", "#0080FF"), cheio("cheio-agua-quente", "#FF0000"), cheio("cheio-esgoto", "#008000"), cheio("cheio-pluvial", "#8080C0"),
     cheio("cheio-azul-agua", "#2A93FF"), cheio("cheio-azul-agua-2", "#34B2FF"), cheio("cheio-verde-3", "#3FD05B"), cheio("cheio-verde-4", "#4DFA6F")
   ];
   var PERFIS = {

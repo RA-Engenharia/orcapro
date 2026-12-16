@@ -160,6 +160,21 @@
     /* o ambiente é o cômodo que tem APARELHO (louça, pia, tanque, máquina, hidromassagem…): reservatório, caixa de inspeção e terminal de ventilação não fazem ambiente */
     arr(rede.ligacoes).forEach(function (l) { if (l.tipo === "aparelho" && l.y >= b0 - 0.05 && l.y < b1 && !ehReserv(l.alvo) && !/^bar-/.test(txt(l.alvo))) pts.push({ x: l.x, z: l.z, y: l.y, tipo: l.tipo, id: l.alvo }); });
     arr(rede.pecas).forEach(function (k) { if (k.y >= b0 - 0.05 && k.y < b1 && k.sistema === "esgoto" && /^(ralo|caixa_sifonada)/.test(txt(k.peca))) pecasAmb.push({ x: k.x, z: k.z, y: k.y, tipo: "peca", id: k.id }); });
+    /* ⚠ CHAMADAS DE DETALHE DO USUÁRIO (16/12/2026): com elas (js/hidpranchas.js ambientesDeChamadas), os ambientes do caderno SÃO as chamadas deste
+       pavimento, na ordem em que foram feitas — o retângulo puxado na planta, sem recortar por cômodo (o "DETALHE BANHEIROS" pega os dois banheiros).
+       Sem `arq`, quem decide o que é do detalhe é a caixa (sala). Sem chamadas, os cômodos da arquitetura, como antes. */
+    var chs = arr(c.ambientes).filter(function (a) { return a && a.chamada; });
+    if (chs.length) {
+      chs.forEach(function (a) {
+        if (isFinite(a.pavCota) && !(a.pavCota >= b0 - 0.05 && a.pavCota < b1)) return;   /* hid:ok a mesma tolerância de piso desta função */
+        var dentroCh = pts.concat(pecasAmb).filter(function (p) { return p.x >= a.x0 && p.x <= a.x1 && p.z >= a.z0 && p.z <= a.z1; });
+        if (!dentroCh.length) return;   /* retângulo sem nenhum ponto de hidro neste pavimento: folha vazia não entra */
+        var sala = { x0: a.x0, x1: a.x1, z0: a.z0, z1: a.z1 };
+        out.push({ id: a.id, nome: txt(a.nome).toUpperCase(), x0: a.x0, x1: a.x1, z0: a.z0, z1: a.z1, sala: sala, area: (a.x1 - a.x0) * (a.z1 - a.z0), pontos: dentroCh.length,
+          aparelhos: dentroCh.map(function (p) { return p.id; }), arq: null, chamada: a.chamada, numero: a.numero, sistemas: arr(a.sistemas) });
+      });
+      return out;
+    }
     La.ambientes.forEach(function (a) {
       var dentro = pts.filter(function (p) { return G.pontoEmPol([p.x, p.z], a.pts); });
       if (!dentro.length) return;

@@ -57,8 +57,26 @@
     ["agua_quente", "pluvial", "incendio", "industrial", "gas", "tratamento"].forEach(function (k) { if (S[k]) out.push(k); });
     return out;
   }
+  /* ⚠ AS CHAMADAS DE DETALHE das PLANTAS (16/12/2026, pedido do Rogério): o retângulo que a pessoa puxou na planta (Vista > Chamada de detalhe)
+     vira o detalhe da prancha, na ordem em que foi feito. Sem nenhuma, os ambientes automáticos de sempre. Chamada de corte/elevação não entra
+     (o retângulo dela não está em x/z da planta). */
+  function chamadasDoModelo() {
+    var M = global.BimModeloVista, P2 = global.Bim2D, out = [];
+    try { if (!M || !M.ativo || !M.ativo() || !M.estado) return out; } catch (e0) { return out; }
+    var vs = (M.estado() || {}).vistas || {};
+    Object.keys(vs).forEach(function (k) {
+      var v = vs[k], d = null; if (!v || v.tipo !== "chamada" || !v.ret) return;
+      try { d = P2 && P2.def ? P2.def(k) : null; } catch (e1) { d = null; }
+      if (!d || d.tipo !== "planta") return;
+      out.push({ id: k, nome: v.nome, numero: v.numero, ret: v.ret, nivelCota: d.nivel && isFinite(+d.nivel.y) ? +d.nivel.y : null, sistemas: arr(v.hidSistemas) });
+    });
+    return out;
+  }
+  function chamadasDe(ctx) { return ctx && ctx.chamadas !== undefined ? arr(ctx.chamadas) : chamadasDoModelo(); }
   function ambientesDoCtx(ctx) {
     var P = HP(); if (!P || !ctx || !ctx.modelo) return [];
+    var ch = chamadasDe(ctx);
+    if (ch.length && P.ambientesDeChamadas) { try { var L = P.ambientesDeChamadas(ch, ctx.modelo.estado); if (L.length) return L; } catch (eC) {} }
     try { return P.ambientesAuto(ctx.modelo.estado, arr(ctx.pavimentos)); } catch (e) { return []; }
   }
   /* o objeto de opções do HidPranchas.gerar: a configuração + o CARIMBO (empresa, RT, obra) */
@@ -80,13 +98,31 @@
     }).catch(function () { return null; });
     return icCarregando;
   }
+  var SIS_CH = [["agua_fria", "AF"], ["agua_quente", "AQ"], ["esgoto", "ES"], ["pluvial", "AP"]];
+  function sisChamada(a, sis) {
+    var L = arr(a.sistemas);
+    return SIS_CH.filter(function (s) { return sis.indexOf(s[0]) >= 0; }).map(function (s) {
+      return '<label title="Mostrar ' + s[1] + ' neste detalhe" style="font-size:11px"><input type="checkbox" data-hpr-chsis="' + esc(a.chamada) + '" value="' + s[0] + '"' + marcado(!L.length || L.indexOf(s[0]) >= 0) + '>' + s[1] + '</label>';
+    }).join(" ");
+  }
+  /* grava na chamada (vista do BIM) os sistemas marcados; todos marcados = vazio (mostra tudo, inclusive sistema que surgir depois) */
+  function gravarSisChamada(raiz, idCh) {
+    var M = global.BimModeloVista; if (!M || !M.estado) return false;
+    var v = (M.estado().vistas || {})[idCh]; if (!v) return false;
+    var cx = [].slice.call(raiz.querySelectorAll('[data-hpr-chsis]')).filter(function (e) { return e.getAttribute("data-hpr-chsis") === idCh; });
+    var marc = cx.filter(function (e) { return e.checked; }).map(function (e) { return e.value; });
+    if (!marc.length) { cx.forEach(function (e) { e.checked = true; }); marc = cx.map(function (e) { return e.value; }); }   /* detalhe sem sistema nenhum não existe: volta a mostrar todos */
+    if (marc.length === cx.length) delete v.hidSistemas; else v.hidSistemas = marc;
+    try { if (M.gravar) M.gravar(); } catch (eG) {}
+    return true;
+  }
   function opcoesDe(ctx, cfg) {
     var em = (ctx && ctx.empresa) || {}, ob = (ctx && ctx.obra) || {}, c = HP().normalizarConfig(cfg);
     return { pavimentos: arr(ctx && ctx.pavimentos), formato: c.formato, escala: c.escala, prefixo: c.prefixo, revisao: c.revisao, descricaoRevisao: c.descricaoRevisao,
              sistemas: c.sistemas, conjuntos: c.conjuntos, isoFormato: c.isoFormato, nivelPlanta: c.nivelPlanta, arquitetura: c.arquitetura, mostrarCalculo: c.mostrarCalculo, cotaFundo: c.cotaFundo, etiquetasTela: c.etiquetasTela, chamadaProduto: c.chamadaProduto, qr: c.qr, portal: c.portal, perspectiva: c.perspectiva, contexto: c.contexto, mosaico: c.mosaico,
              empresa: em.nome ? em : "", responsavel: txt(em.responsavel), registro: txt(em.crea), tituloProfissional: txt(em.titulo),
              obra: txt(ob.nome), proprietario: txt(ob.clienteNome), contratante: txt(ob.clienteNome), local: txt(ob.local || ob.endereco), logo: (ctx && ctx.logo) || null,
-             ambientes: arr(ctx && ctx.ambientes).length ? ctx.ambientes : undefined,
+             ambientes: arr(ctx && ctx.ambientes).length ? ctx.ambientes : (chamadasDe(ctx).length ? ambientesDoCtx(ctx) : undefined),   /* as chamadas de detalhe da planta mandam; sem elas, o gerador faz os automáticos */
              /* 14/11/2026: perspectiva e isométrico = FOTO da cena do BIM (a peça como está na tela), não um desenho refeito */
              foto3d: global.BIM && global.BIM.fotoIso ? function (o) { return global.BIM.fotoIso(o); } : undefined, icones: ICONES_J,
              /* ETAPA 3: o ajuste manual por vista (js/hidpranchasedit.js) vale em TODA geração (a tela, o Gerar documentos, o regerar da edição) */
@@ -131,8 +167,10 @@
       P.CONJUNTOS.map(function (k) { return '<label style="display:block"><input type="checkbox" data-hpr-cj="' + k + '"' + marcado(cfg.conjuntos[k] !== false) + "> " + esc(P.ROTULO_CONJUNTO[k]) + "</label>"; }).join("") +
       '<label style="display:block;margin-top:6px">Folha dos isométricos (prancha única) <select data-hpr="isoformato">' + P.K2.isos.formatos.map(function (f) { return '<option value="' + f + '"' + (cfg.isoFormato === f ? " selected" : "") + ">" + f + "</option>"; }).join("") + "</select></label>" +
       '<label>Parede, piso e louça <select data-hpr="contexto" title="Só linhas: a arquitetura e o contexto saem em arestas cinza bem claro, sem preenchimento — o tubo e a conexão ficam sempre por cima. Meio-tom: o preenchimento cinza translúcido de antes.">' + [["linhas", "Só linhas (padrão)"], ["translucido", "Meio-tom translúcido"]].map(function (v) { return '<option value="' + v[0] + '"' + (cfg.contexto === v[0] ? " selected" : "") + ">" + v[1] + "</option>"; }).join("") + "</select></label></fieldset>";
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Perspectiva 3D por ambiente</b></legend>' +
-      (ambs.length ? ambs.map(function (a) { return '<div style="display:flex;gap:6px;align-items:center"><label style="flex:1"><input type="checkbox" data-hpr-amb="' + esc(a.nome) + '"' + marcado(!cfg.perspectiva.ambientes.length || cfg.perspectiva.ambientes.indexOf(a.nome) >= 0) + "> " + esc(a.nome) + '</label><button class="btn sm ghost" data-hpr-3d="' + esc(a.id) + '" title="Prévia: abre o 3D só deste ambiente (caixa de corte e arquitetura translúcida)">3D do ambiente</button></div>'; }).join("")
+    var deCh = ambs.length && ambs[0].chamada;
+    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>' + (deCh ? "Detalhes (chamadas da planta, na ordem)" : "Perspectiva 3D por ambiente") + '</b></legend>' +
+      (deCh ? '<p class="muted" style="font-size:11px;margin:0 0 4px">Cada chamada de detalhe que você puxou na planta vira um detalhe, na ordem em que foi feita. Desmarque o sistema que o detalhe não deve mostrar.</p>' : '') +
+      (ambs.length ? ambs.map(function (a) { return '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label style="flex:1"><input type="checkbox" data-hpr-amb="' + esc(a.nome) + '"' + marcado(!cfg.perspectiva.ambientes.length || cfg.perspectiva.ambientes.indexOf(a.nome) >= 0) + "> " + (a.chamada ? esc(a.numero) + " · " : "") + esc(a.nome) + '</label>' + (a.chamada ? sisChamada(a, sis) : '') + '<button class="btn sm ghost" data-hpr-3d="' + esc(a.id) + '" title="Prévia: abre o 3D só deste ambiente (caixa de corte e arquitetura translúcida)">3D do ambiente</button></div>'; }).join("")
         : '<p class="muted">Nenhum ambiente com aparelho no modelo.</p>') +
       '<label>Vista <select data-hpr="vista" title="Automática: o sistema escolhe, entre SE, SO, NE e NO, a câmera com menos tubo oculto em cada ambiente">' + ["AUTO", "SE", "SO", "NO", "NE"].map(function (v) { return '<option value="' + v + '"' + ((v === "AUTO" ? cfg.perspectiva.auto : (!cfg.perspectiva.auto && cfg.perspectiva.vista === v)) ? " selected" : "") + ">" + (v === "AUTO" ? "Automática (menor oclusão)" : v) + "</option>"; }).join("") + "</select></label></fieldset>";
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Carimbo e saída</b></legend>' +
@@ -382,11 +420,12 @@
       var id = b.getAttribute("data-hpr-3d"), a = ambientesDoCtx(ctx).filter(function (x) { return x.id === id; })[0];
       if (a) abrir3dAmbiente(a, ctx);
     };
+    if (el) el.addEventListener("change", function (e) { var c = e.target; if (c && c.getAttribute && c.getAttribute("data-hpr-chsis")) gravarSisChamada(el, c.getAttribute("data-hpr-chsis")); });
     return true;
   }
 
   var HidPranchasUI = { abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
-    _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
+    _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
   global.HidPranchasUI = HidPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

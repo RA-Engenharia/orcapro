@@ -223,6 +223,8 @@
       if (v.paiId) o.paiId = txt(v.paiId);
       if (v.ret) { var r = obj(v.ret); o.ret = { x0: num(r.x0, 0), y0: num(r.y0, 0), x1: num(r.x1, 1), y1: num(r.y1, 1) }; }
       if (v.numero) o.numero = txt(v.numero).slice(0, 8);
+      /* CHAMADA NAS PRANCHAS DO HIDRO (16/12/2026): os sistemas que o detalhe mostra ("quero mostrar só esgoto"); vazio = todos. Só ids conhecidos (js/hidpranchas.js ambienteQuer) */
+      if (Array.isArray(v.hidSistemas)) { var hs = v.hidSistemas.filter(function (s) { return /^(agua_fria|agua_quente|esgoto|pluvial|gas|industrial)$/.test(txt(s)); }); if (hs.length) o.hidSistemas = hs; }
       /* CHAMADA CIRCULAR (16/11/2026): a região é um círculo (centro e raio, em m); `ret` guarda a caixa dele — o recorte continua o da caixa */
       if (v.forma === "circulo" && v.circ && isFinite(+v.circ.cx) && isFinite(+v.circ.cy) && +v.circ.r > 0) { o.forma = "circulo"; o.circ = { cx: +v.circ.cx, cy: +v.circ.cy, r: +v.circ.r }; }
       /* a elevação que o GERADOR DE PRANCHAS pôs (pvAuto) e a face dela: ele a reposiciona quando a caixa da edificação muda; a feita à mão não */

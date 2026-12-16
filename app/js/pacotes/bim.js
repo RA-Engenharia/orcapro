@@ -118264,11 +118264,11 @@ if (typeof require === "function") { try { return require(arquivo); } catch (e) 
 return null;
 }
 var SISTEMAS = {
-agua_fria: { nome: "Água fria", abrev: "AF", cor: "#1E6FD9", grupo: "agua", gravidade: false, materiais: ["pvc_soldavel", "ppr", "cpvc", "cobre", "pvc_descarga"], material: "pvc_soldavel" },
-agua_quente: { nome: "Água quente", abrev: "AQ", cor: "#D93025", grupo: "agua", gravidade: false, materiais: ["ppr", "cpvc", "cobre"], material: "ppr" },
-esgoto: { nome: "Esgoto", abrev: "ES", cor: "#2E9E44", grupo: "esgoto", gravidade: true, materiais: ["pvc_esgoto", "pvc_serie_r", "pvc_esgoto_enterrado"], material: "pvc_esgoto" },
-ventilacao: { nome: "Ventilação", abrev: "VE", cor: "#8C8C8C", grupo: "ventilacao", gravidade: false, materiais: ["pvc_esgoto", "pvc_serie_r"], material: "pvc_esgoto" },
-pluvial: { nome: "Pluvial", abrev: "AP", cor: "#00ACC1", grupo: "pluvial", gravidade: true, materiais: ["pvc_serie_r", "pvc_esgoto", "pvc_esgoto_enterrado"], material: "pvc_serie_r" },
+agua_fria: { nome: "Água fria", abrev: "AF", cor: "#0080FF", grupo: "agua", gravidade: false, materiais: ["pvc_soldavel", "ppr", "cpvc", "cobre", "pvc_descarga"], material: "pvc_soldavel" },
+agua_quente: { nome: "Água quente", abrev: "AQ", cor: "#FF0000", grupo: "agua", gravidade: false, materiais: ["ppr", "cpvc", "cobre"], material: "ppr" },
+esgoto: { nome: "Esgoto", abrev: "ES", cor: "#008000", grupo: "esgoto", gravidade: true, materiais: ["pvc_esgoto", "pvc_serie_r", "pvc_esgoto_enterrado"], material: "pvc_esgoto" },
+ventilacao: { nome: "Ventilação", abrev: "VE", cor: "#808080", grupo: "ventilacao", gravidade: false, materiais: ["pvc_esgoto", "pvc_serie_r"], material: "pvc_esgoto" },
+pluvial: { nome: "Pluvial", abrev: "AP", cor: "#8080C0", grupo: "pluvial", gravidade: true, materiais: ["pvc_serie_r", "pvc_esgoto", "pvc_esgoto_enterrado"], material: "pvc_serie_r" },
 eletrica: { nome: "Elétrica (eletroduto)", abrev: "EL", cor: "#F2B600", grupo: "eletrica", gravidade: false, materiais: ["elet_corrugado_ref", "elet_corrugado", "elet_roscavel", "elet_soldavel"], material: "elet_corrugado_ref" },
 ar: { nome: "Ar-condicionado (duto)", abrev: "AR", cor: "#7F95A8", grupo: "ar", gravidade: false, materiais: ["duto_chapa", "duto_flex"], material: "duto_chapa" },
 frigorigeno: { nome: "Frigorígeno (cobre)", abrev: "FR", cor: "#0FA3A3", grupo: "frigorigeno", gravidade: false, materiais: ["cobre_frigorigeno"], material: "cobre_frigorigeno" },
@@ -124649,11 +124649,11 @@ alto: "Tudo em 3D: tubo com diâmetro real e bolsa"
 var PADRAO_VISTA = { "3d": "alto", planta: "alto", forro: "medio", estrutural: "medio", corte: "alto", elevacao: "alto",
 isometrico: "baixo", desenho: "alto", chamada: "alto" };
 var ESTILO_SIS = {
-agua_fria: { cor: "#1E6FD9", mm: 0.35, pena: 5, padrao: "continua" },
-agua_quente: { cor: "#D93025", mm: 0.35, pena: 5, padrao: "continua" },
-esgoto: { cor: "#2E9E44", mm: 0.50, pena: 6, padrao: "continua" },
-ventilacao: { cor: "#8C8C8C", mm: 0.25, pena: 4, padrao: "oculta" },
-pluvial: { cor: "#00ACC1", mm: 0.35, pena: 5, padrao: "continua" },
+agua_fria: { cor: "#0080FF", mm: 0.35, pena: 5, padrao: "continua" },
+agua_quente: { cor: "#FF0000", mm: 0.35, pena: 5, padrao: "continua" },
+esgoto: { cor: "#008000", mm: 0.50, pena: 6, padrao: "continua" },
+ventilacao: { cor: "#808080", mm: 0.25, pena: 4, padrao: "continua" },
+pluvial: { cor: "#8080C0", mm: 0.35, pena: 5, padrao: "continua" },
 incendio: { cor: "#C62828", mm: 0.35, pena: 5, padrao: "continua" },
 industrial: { cor: "#6D4C41", mm: 0.35, pena: 5, padrao: "continua" },
 gas: { cor: "#C9A400", mm: 0.35, pena: 5, padrao: "continua" },
@@ -136488,6 +136488,7 @@ if (v.ponto && isFinite(+v.ponto.x) && isFinite(+v.ponto.z)) o.ponto = { x: +v.p
 if (v.paiId) o.paiId = txt(v.paiId);
 if (v.ret) { var r = obj(v.ret); o.ret = { x0: num(r.x0, 0), y0: num(r.y0, 0), x1: num(r.x1, 1), y1: num(r.y1, 1) }; }
 if (v.numero) o.numero = txt(v.numero).slice(0, 8);
+if (Array.isArray(v.hidSistemas)) { var hs = v.hidSistemas.filter(function (s) { return /^(agua_fria|agua_quente|esgoto|pluvial|gas|industrial)$/.test(txt(s)); }); if (hs.length) o.hidSistemas = hs; }
 if (v.forma === "circulo" && v.circ && isFinite(+v.circ.cx) && isFinite(+v.circ.cy) && +v.circ.r > 0) { o.forma = "circulo"; o.circ = { cx: +v.circ.cx, cy: +v.circ.cy, r: +v.circ.r }; }
 if (v.pvAuto) { o.pvAuto = true; if (/^(norte|sul|leste|oeste)$/.test(txt(v.pvDir))) o.pvDir = txt(v.pvDir); }
 if (v.linhas2d) { o.linhas2d = {}; Object.keys(obj(v.linhas2d)).forEach(function (k) { var q = obj(v.linhas2d[k]); if ([q.x1, q.y1, q.x2, q.y2].every(function (x) { return isFinite(+x); })) o.linhas2d[k] = { x1: +q.x1, y1: +q.y1, x2: +q.x2, y2: +q.y2, pena: Math.max(1, Math.min(16, Math.round(num(q.pena, 3)))) }; }); }
@@ -284157,10 +284158,10 @@ var L_COR = [18, 25, 35, 50, 70];
 function cor(nome, h, lws) { return { nome: nome, rgb: hx(h), lws: lws || L_COR }; }
 function cheio(nome, h) { return { nome: nome, rgb: hx(h) }; }
 var PALETA_SISTEMAS = [
-cor("agua-fria", "#1E6FD9"), cor("agua-fria-iso", "#0D3A9A", [18, 25, 35]), cor("agua-fria-claro", "#5B9BD5", [18, 25]),
-cor("agua-quente", "#D93025"), cor("agua-quente-iso", "#A01818", [18, 25, 35]),
-cor("esgoto", "#2E9E44"), cor("esgoto-marrom", "#B5694A", [18, 25]),
-cor("pluvial", "#00ACC1"), cor("incendio", "#C62828", [25, 35, 50]), cor("industrial", "#6D4C41", [25, 35, 50]), cor("gas", "#C9A400", [25, 35, 50])
+cor("agua-fria", "#0080FF"), cor("agua-fria-iso", "#0D3A9A", [18, 25, 35]), cor("agua-fria-claro", "#5B9BD5", [18, 25]),
+cor("agua-quente", "#FF0000"), cor("agua-quente-iso", "#A01818", [18, 25, 35]),
+cor("esgoto", "#008000"), cor("esgoto-marrom", "#B5694A", [18, 25]),
+cor("pluvial", "#8080C0"), cor("incendio", "#C62828", [25, 35, 50]), cor("industrial", "#6D4C41", [25, 35, 50]), cor("gas", "#C9A400", [25, 35, 50])
 ];
 var PALETA_BASE = [
 cor("pendencia", "#C00000", [18, 25, 35]), cor("destaque-ra", "#00406A", [13, 18, 25])
@@ -284171,7 +284172,7 @@ var CHEIOS_BASE = [
 cheio("cheio-pendencia", "#C00000"), cheio("cheio-destaque-ra", "#00406A"), cheio("cheio-azul-aco", "#2E4050"), cheio("cheio-azul-claro", "#D7EBF8"), cheio("cheio-bege", "#E7E2D6"), cheio("cheio-verde-palido", "#E6EFE2"), cheio("cheio-cinza-azul", "#D3D8DE")
 ];
 var CHEIOS_SISTEMAS = [
-cheio("cheio-agua-fria", "#1E6FD9"), cheio("cheio-agua-quente", "#D93025"), cheio("cheio-esgoto", "#2E9E44"), cheio("cheio-pluvial", "#00ACC1"),
+cheio("cheio-agua-fria", "#0080FF"), cheio("cheio-agua-quente", "#FF0000"), cheio("cheio-esgoto", "#008000"), cheio("cheio-pluvial", "#8080C0"),
 cheio("cheio-azul-agua", "#2A93FF"), cheio("cheio-azul-agua-2", "#34B2FF"), cheio("cheio-verde-3", "#3FD05B"), cheio("cheio-verde-4", "#4DFA6F")
 ];
 var PERFIS = {
