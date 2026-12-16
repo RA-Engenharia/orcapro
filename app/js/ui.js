@@ -2285,7 +2285,11 @@
               (it.modoCusto && it.modoCusto !== "total" && Orcamento.MODOS_CUSTO[it.modoCusto]
                 ? ' <span class="g-pill" style="background:#2e6f9e22;color:#2e6f9e;font-weight:700;font-size:10px" title="' +
                   Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].ajuda) + '">' +
-                  Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") + '</td>' +
+                  Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") +
+              /* marcador discreto: este item usa o BDI DIFERENCIADO (fornecimento). Só aparece quando o motor o aplicou de fato (L.bdiDiferenciado);
+                 marcado com a incidência no preço final, o motor o ignora e o selo diz isso em vez de prometer um preço que não existe. */
+              (L.bdiDiferenciado ? ' <span class="g-pill" style="background:#0f766e22;color:#0f766e;font-weight:700;font-size:10px" title="Este item usa o BDI diferenciado de fornecimento (' + Util.esc(Util.fmtNum(L.bdiPct, 2)) + '%), não o BDI geral.">BDI dif.</span>'
+                : (it.bdiDiferenciado === true ? ' <span class="g-pill" style="background:#b4530922;color:#b45309;font-weight:700;font-size:10px" title="Item marcado com BDI diferenciado, mas o BDI incide sobre o preço final (ou o percentual diferenciado está vazio): o diferenciado NÃO está sendo aplicado.">BDI dif. inativo</span>' : "")) + '</td>' +
             '<td>' + Util.esc(Util.unidadeDe(it.unidade, orc)) + '</td>' +
             /* QUANTIDADE PENDENTE (v1.1.226): item trazido de propósito sem
                metragem, para calcular no memorial depois. Ele NÃO soma no
@@ -2310,6 +2314,8 @@
               // arrancaria dela e a numeração sairia 1.1.1, 1.2, 1.1.2.
               '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|-1"' + (posNoGrupo === 0 ? ' disabled' : '') + ' title="Subir item">▲</button>' +
               '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|1"' + (posNoGrupo === tamGrupo - 1 ? ' disabled' : '') + ' title="Descer item">▼</button>' +
+              ((orc.bdiDiferenciado && Util.num(orc.bdiDiferenciado.percentual) > 0) || it.bdiDiferenciado === true
+                ? '<button class="btn sm ico" data-bdi-dif="' + e.id + '|' + it.id + '" aria-pressed="' + (it.bdiDiferenciado === true ? 'true' : 'false') + '" title="' + (it.bdiDiferenciado === true ? 'Usa o BDI diferenciado (fornecimento). Clique para voltar ao BDI geral.' : 'Usar o BDI diferenciado (fornecimento de materiais e equipamentos) neste item.') + '"' + (it.bdiDiferenciado === true ? ' style="font-weight:700;color:#0f766e"' : '') + '>BDI</button>' : '') +
               (_subs.length ? '<select class="cell sel-sub" data-item-sub="' + e.id + '|' + it.id + '" title="Mover este item para outro grupo da etapa">' +
                 _optsSub.replace('value="' + (subId || "") + '"', 'value="' + (subId || "") + '" selected') + '</select>' : '') +
               (_anAtivo ? '<button class="btn sm ico" data-acao="pl-an-item" data-item="' + e.id + '|' + it.id + '" aria-pressed="' + (_anAbertos[it.id] ? 'true' : 'false') + '" title="' + (_anAbertos[it.id] ? 'Fechar' : 'Abrir') + ' o analítico deste item">' + (_anAbertos[it.id] ? '\u25BE' : '\u25B8') + '</button>' : '') +
@@ -4735,6 +4741,18 @@
         '<div><div class="muted" style="font-size:var(--t-micro)">BDI resultante</div>' +
         '<div style="font-size:var(--t-tit);font-weight:var(--p-forte);color:var(--verde);font-variant-numeric:tabular-nums" id="bdi-resultado">' + Util.fmtPct(orc.bdi.percentual) + '</div></div>' +
         '<button class="btn acao-forte" data-acao="salvar-bdi">Aplicar BDI</button></div>';
+      /* BDI DIFERENCIADO (Súmula TCU 253 / Acórdão 2622/2013): o edital traz um BDI menor para o FORNECIMENTO de materiais e equipamentos
+         relevantes. Vazio = um BDI só, como sempre. Vale para os itens marcados com o botão "BDI" na planilha; é gravado junto com o
+         [Aplicar BDI]. Só tem efeito com o BDI no preço unitário — o aviso abaixo diz isso quando a incidência é no preço final. */
+      var _bd = orc.bdiDiferenciado || null, _calcBd = (_bd && Util.num(_bd.percentual) > 0) ? Orcamento.calcular(orc) : null;
+      html += '<div class="row mt"><div class="field"><label for="bdi-dif">BDI diferenciado (fornecimento de materiais e equipamentos) %</label>' +
+        '<input id="bdi-dif" type="text" inputmode="decimal" placeholder="vazio = BDI único" value="' + (_bd && Util.num(_bd.percentual) > 0 ? Util.fmtNum(_bd.percentual, 2) : "") +
+        '" data-exibido="' + (_bd && Util.num(_bd.percentual) > 0 ? Util.fmtNum(_bd.percentual, 2) : "") + '"></div>' +
+        '<div class="field muted" style="font-size:var(--t-micro);align-self:flex-end">Depois de aplicar, marque os itens de fornecimento com o botão <b>BDI</b> na planilha.</div></div>';
+      if (_calcBd && _calcBd.bdiDiferenciadoIgnorado) {
+        html += '<div class="alerta" style="margin:6px 0;padding:8px 10px;border-radius:6px;background:rgba(180,83,9,.10);border:1px solid rgba(180,83,9,.45);font-size:12.5px">' +
+          '<b>BDI diferenciado não aplicado.</b> Há item marcado, mas o BDI deste orçamento incide sobre o preço final (parcela única). O diferenciado só vale com o BDI no preço unitário: mude a incidência em Parâmetros ou desmarque os itens.</div>';
+      }
       /* ORÇAMENTO GUIADO (prévia ?previa=orcamento): esta aba é o PASSO ③ — o BDI, o cliente e as condições e o resumo dos parâmetros
          numa porta só. Fora da prévia: a seção do BDI, como sempre. */
       if (typeof OrcGuia !== "undefined" && typeof OrcGuiaUI !== "undefined" && OrcGuia.previa()) {

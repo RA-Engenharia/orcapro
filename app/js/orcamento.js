@@ -1216,6 +1216,30 @@
       return orc;
     },
 
+    /* BDI DIFERENCIADO (Súmula TCU 253 / Acórdão 2622/2013): percentual reduzido do FORNECIMENTO de materiais e equipamentos relevantes.
+       `pct` vazio/zero remove o bloco (volta ao BDI único) e desmarca os itens, para que um item não fique "marcado" sem BDI que o sirva. */
+    definirBdiDiferenciado: function (orc, pct, params) {
+      var p = Util.num(pct);
+      if (!(p > 0)) {
+        delete orc.bdiDiferenciado;
+        Util.arr(orc.etapas).forEach(function (e) { Util.arr(e.itens).forEach(function (it) { delete it.bdiDiferenciado; }); });
+        return orc;
+      }
+      if (!(p < 100)) return orc;   // revisão 15/12 (M2): mesmo teto da importação e do Excel; 150% não é BDI, é digitação errada
+      orc.bdiDiferenciado = { percentual: p };
+      if (params && typeof params === "object") orc.bdiDiferenciado.params = params;
+      return orc;
+    },
+    /* marca/desmarca UM item. Sem `usar`, alterna. Devolve o estado final (true/false) ou null se o item não existe. */
+    marcarBdiDiferenciado: function (orc, etapaId, itemId, usar) {
+      var etapa = this._etapa(orc, etapaId);
+      var it = etapa ? etapa.itens.filter(function (x) { return x.id === itemId; })[0] : null;
+      if (!it) return null;
+      var quer = (usar === undefined || usar === null) ? it.bdiDiferenciado !== true : !!usar;
+      if (quer) it.bdiDiferenciado = true; else delete it.bdiDiferenciado;
+      return quer;
+    },
+
     // ---- Cálculos / Totais ----
     custoItem: function (it) { return Util.num(it.quantidade) * Util.num(it.custoUnitario); },
 
@@ -1242,6 +1266,17 @@
       var modo = cfg.arredondamento, inc = cfg.bdiIncidencia, A0 = A();
       var pct = (orc && orc.bdi) ? Util.num(orc.bdi.percentual) : 0;
       var bdiNoPU = (inc !== "final");
+      /* BDI DIFERENCIADO POR ITEM (Súmula TCU 253 / Acórdão 2622/2013): o edital
+         traz um BDI geral e outro, menor, para o fornecimento de materiais e
+         equipamentos relevantes. O item marcado (`item.bdiDiferenciado === true`)
+         usa `orc.bdiDiferenciado.percentual`. Só existe com BDI no preço unitário:
+         com incidência "final" o BDI é UMA parcela sobre o custo total e não há
+         como ter dois — nesse caso o diferenciado é ignorado e o resultado avisa
+         (`bdiDiferenciadoIgnorado`) para a tela não calar. Sem os campos, a conta
+         é a de sempre, ao centavo. */
+      var pctDif = (orc && orc.bdiDiferenciado) ? Util.num(orc.bdiDiferenciado.percentual) : 0;
+      var difAtivo = bdiNoPU && pctDif > 0;
+      var difIgnorado = false;
       var linhas = [], grupos = [], custoDireto = 0, somaVenda = 0, mo = 0, mat = 0, eq = 0, nSub = 0;
       /* ⚠ ETAPA OPCIONAL É SEPARAÇÃO DE PAPEL, NÃO DE CONTA. `precoVenda`
          continua somando TUDO — é ele que o Excel, o laudo, a medição, o
@@ -1296,9 +1331,12 @@
           var cu = A0.unitario(it.custoUnitario, modo);
           var ct = A0.valor(q * cu, modo);
           // PU faturável: com BDI embutido quando a incidência é no unitário
-          var pu = bdiNoPU ? A0.unitario(Util.num(it.custoUnitario) * (1 + pct / 100), modo) : cu;
+          var usaDif = difAtivo && it.bdiDiferenciado === true;
+          if (!bdiNoPU && it.bdiDiferenciado === true && pctDif > 0) difIgnorado = true;
+          var pctL = usaDif ? pctDif : pct;   // BDI efetivo DESTA linha
+          var pu = bdiNoPU ? A0.unitario(Util.num(it.custoUnitario) * (1 + pctL / 100), modo) : cu;
           /* arred2puexato: o total usa o PU com BDI EXATO (o impresso é só a exibição arredondada) */
-          var pt = A0.valor(q * (bdiNoPU && modo === "arred2puexato" ? cu * (1 + pct / 100) : pu), modo);
+          var pt = A0.valor(q * (bdiNoPU && modo === "arred2puexato" ? cu * (1 + pctL / 100) : pu), modo);
           custoDireto += ct; somaVenda += pt;
           custoPorEtapa[ei] += ct; vendaPorEtapa[ei] += pt;
           /* v1.1.233 — MO/MAT/EQ do orçamento respeitam o modo de custo do
@@ -1319,6 +1357,10 @@
             origem: it.origem, baseFonte: it.baseFonte,
             quantidade: q, custoUnitario: cu, custoTotal: ct,
             precoUnit: pu, precoTotal: pt,
+            /* BDI efetivo da linha e se é o diferenciado: quem recalcula preço
+               a partir do BDI (Excel, referência do órgão, desconto) lê DAQUI,
+               nunca de `orc.bdi.percentual` */
+            bdiPct: pctL, bdiDiferenciado: usaDif,
             /* a linha carrega a marca da etapa: quem desenha não precisa
                voltar ao orçamento para saber se aquilo é um adicional */
             opcional: !!e.opcional
@@ -1344,6 +1386,7 @@
       vendaOpc = A0.valor(vendaOpc, modo); custoOpc = A0.valor(custoOpc, modo);
       return {
         cfg: cfg, modo: modo, incidencia: inc, bdiNoPU: bdiNoPU, pct: pct,
+        pctDiferenciado: pctDif, bdiDiferenciadoIgnorado: difIgnorado,
         linhas: linhas,
         custoDireto: custoDireto,
         somaItens: somaVenda,                       // soma das linhas faturáveis

@@ -212,6 +212,17 @@
 
     var delta = tr2(alvo - atual);
     var avisos = [], bloqueios = [];
+    /* BDI DIFERENCIADO: o rateio converte o alvo em custo pelo BDI GERAL (`fatorBdi`, abaixo); item de fornecimento tem BDI menor, então a
+       primeira estimativa erra e quem fecha é a convergência pelo motor. No modo "BDI" só o percentual GERAL se mexe, e o item de fornecimento
+       fica fora — pode não haver BDI que feche o alvo. Avisa antes, em vez de a pessoa descobrir pelo centavo que sobrou. */
+    try {
+      var _cDif = Orc.calcular(orc);
+      if (_cDif.pctDiferenciado > 0 && _cDif.linhas.some(function (L) { return L.bdiDiferenciado; })) {
+        avisos.push("O orçamento tem item com BDI diferenciado (" + fmtPct(_cDif.pctDiferenciado) + "). " +
+          (modoId === "bdi" ? "Nesta forma só o BDI geral muda; os itens de fornecimento ficam como estão, e o alvo pode não fechar. Prefira distribuir nos itens."
+            : "O ajuste é conferido pelo motor item a item; confira o total final e a sobra de centavos, se houver."));
+      }
+    } catch (eDif) {}
     var out = {
       ok: true, modo: modoId, alvo: alvo, atual: atual, delta: delta,
       sentido: delta > 0 ? "acrescimo" : "desconto",

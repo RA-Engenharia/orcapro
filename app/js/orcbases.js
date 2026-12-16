@@ -142,17 +142,24 @@
   OrcBases.comparar = function (orc, a, b, resolver) {
     var linhas = [], tA = 0, tB = 0, cA = 0, cB = 0, difComum = 0, nComum = 0, semA = 0, semB = 0, ambosSem = 0;
     var pctBdi = num(orc && orc.bdi && orc.bdi.percentual);
+    /* BDI diferenciado: o item marcado leva o seu BDI (só com BDI no preço unitário, como no motor). `tAb/tBb/dCb` são os totais COM BDI, item a item. */
+    var pctDif = num(orc && orc.bdiDiferenciado && orc.bdiDiferenciado.percentual);
+    var incFinal = !!(orc && orc.config && orc.config.bdiIncidencia === "final");
+    var tAb = 0, tBb = 0, dCb = 0, usouDif = false;
     eachItem(orc, function (e, it) {
       var c = cod(it.codigo), q = num(it.quantidade);
+      var difI = (pctDif > 0 && it.bdiDiferenciado === true && !incFinal);
+      if (difI) usouDif = true;
+      var fI = 1 + (difI ? pctDif : pctBdi) / 100;
       /* ⚠ O CÓDIGO SÓ VALE NA BASE DE ORIGEM DO ITEM (SINAPI e SINAPI desonerada são a mesma tabela de códigos):
          o 100 da SEINFRA não é o 100 da SINAPI, e comparar por número seria "achar" preço errado */
       var fi = OrcBases.familia(OrcBases.fonteDe(it));
       var pa = (c && fi === OrcBases.familia(a.fonte)) ? OrcBases.precoNaBase(it, resolver(a.fonte, c)) : null;
       var pb = (c && fi === OrcBases.familia(b.fonte)) ? OrcBases.precoNaBase(it, resolver(b.fonte, c)) : null;
       var ua = pa ? pa.unit : null, ub = pb ? pb.unit : null;
-      if (ua != null) { tA += ua * q; cA++; } else semA++;
-      if (ub != null) { tB += ub * q; cB++; } else semB++;
-      if (ua != null && ub != null) { difComum += (ub - ua) * q; nComum++; }
+      if (ua != null) { tA += ua * q; tAb += ua * q * fI; cA++; } else semA++;
+      if (ub != null) { tB += ub * q; tBb += ub * q * fI; cB++; } else semB++;
+      if (ua != null && ub != null) { difComum += (ub - ua) * q; dCb += (ub - ua) * q * fI; nComum++; }
       if (ua == null && ub == null) ambosSem++;
       linhas.push({
         etapa: txt(e.nome), itemId: it.id, codigo: txt(it.codigo), descricao: txt(it.descricao), unidade: txt(it.unidade), quantidade: q,
@@ -162,12 +169,13 @@
         difTotal: (ua != null && ub != null) ? r2((ub - ua) * q) : null
       });
     });
+    /* sem item diferenciado a conta é a de sempre (total × BDI), byte a byte */
     function bdi(v) { return r2(v * (1 + pctBdi / 100)); }
     return {
       a: a, b: b, linhas: linhas, pctBdi: pctBdi,
-      totalA: r2(tA), totalB: r2(tB), comBdiA: bdi(tA), comBdiB: bdi(tB),
+      totalA: r2(tA), totalB: r2(tB), comBdiA: usouDif ? r2(tAb) : bdi(tA), comBdiB: usouDif ? r2(tBb) : bdi(tB),
       coberturaA: cA, coberturaB: cB, semA: semA, semB: semB, ambosSem: ambosSem, nComum: nComum,
-      difComum: r2(difComum), difComumComBdi: bdi(difComum)
+      difComum: r2(difComum), difComumComBdi: usouDif ? r2(dCb) : bdi(difComum)
     };
   };
 

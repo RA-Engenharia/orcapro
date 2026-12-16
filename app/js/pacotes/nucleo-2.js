@@ -73509,7 +73509,7 @@ var _conta = document.querySelector(".topbar-conta.aberto");
 if (_conta && !(e.target.closest && e.target.closest('[data-acao="conta"]'))) { _conta.classList.remove("aberto"); }
 if (e.target.closest && e.target.closest("select, option")) return;
 if (this._planilhaClick(e)) return;
-var t = e.target.closest("[data-acao],[data-abrir],[data-lote-orc],[data-del-orc],[data-aba],[data-add-item],[data-del-etapa],[data-edit-etapa],[data-mor-etapa],[data-mor-porque],[data-mor-ok],[data-mor-ok-etapa],[data-del-item],[data-mover-etapa],[data-mover-item],[data-add-sub],[data-edit-sub],[data-del-sub],[data-mover-sub],[data-memoria],[data-ver-insumos],[data-base-remover],[data-atz-carregar],[data-atz-baixar],[data-conta],[data-instalar],[data-atu-base],[data-cp-add],[data-cp-del],[data-toggle-etapa],[data-opc-etapa],[data-etapa-foco],[data-view],[data-gacao],[data-gopen],[data-busca-abrir],[data-avisos-abrir],[data-ajuste],[data-ajustes-lista],[data-ajuste-restaurar],[data-coef-restaurar],[data-an-voltar],[data-an-desc]");
+var t = e.target.closest("[data-acao],[data-abrir],[data-lote-orc],[data-del-orc],[data-aba],[data-add-item],[data-del-etapa],[data-edit-etapa],[data-mor-etapa],[data-mor-porque],[data-mor-ok],[data-mor-ok-etapa],[data-del-item],[data-mover-etapa],[data-mover-item],[data-bdi-dif],[data-add-sub],[data-edit-sub],[data-del-sub],[data-mover-sub],[data-memoria],[data-ver-insumos],[data-base-remover],[data-atz-carregar],[data-atz-baixar],[data-conta],[data-instalar],[data-atu-base],[data-cp-add],[data-cp-del],[data-toggle-etapa],[data-opc-etapa],[data-etapa-foco],[data-view],[data-gacao],[data-gopen],[data-busca-abrir],[data-avisos-abrir],[data-ajuste],[data-ajustes-lista],[data-ajuste-restaurar],[data-coef-restaurar],[data-an-voltar],[data-an-desc]");
 if (!t) return;
 if (t.hasAttribute && t.hasAttribute("data-busca-abrir")) { if (typeof BuscaUI !== "undefined") BuscaUI.abrir(); return; }
 if (t.hasAttribute && t.hasAttribute("data-avisos-abrir")) { if (typeof AvisosUI !== "undefined") AvisosUI.abrir(); return; }
@@ -73784,6 +73784,17 @@ if (t.disabled) return;
 var mi = String(t.dataset.moverItem).split("|");
 Orcamento.moverItem(this.orcAtual, mi[0], mi[1], parseInt(mi[2], 10));
 this.persistir(); this.render(); return;
+}
+if (t.dataset.bdiDif) {
+var bd2 = String(t.dataset.bdiDif).split("|");
+var estBd = Orcamento.marcarBdiDiferenciado(this.orcAtual, bd2[0], bd2[1]);
+if (estBd === null) return;
+var gBd = this.persistir(); this.render();
+if (!this._gravou(gBd)) return;
+try {
+if (estBd && Orcamento.calcular(this.orcAtual).bdiDiferenciadoIgnorado) UI.toast("⚠ Item marcado, mas o BDI incide sobre o preço final: o diferenciado só vale com o BDI no preço unitário.", "erro");
+} catch (eBd) {}
+return;
 }
 if (t.dataset.delItem) {
 var pr = t.dataset.delItem.split("|");
@@ -80236,7 +80247,7 @@ Util.arr(refs).forEach(function (r) { self._sel[r.etapaId + "|" + r.itemId] = tr
 _planilhaClick: function (e) {
 if (this.tela !== "editor" || this.aba !== "planilha" || !this.orcAtual || !e.target || !e.target.closest) return false;
 var tr = e.target.closest("#main tr.lin[data-sel]"); if (!tr) return false;
-if (e.target.closest("input, select, textarea, button, a, label, [data-ver-insumos], [data-memoria], [data-ajuste], [data-del-item], [data-mover-item]")) return false;
+if (e.target.closest("input, select, textarea, button, a, label, [data-ver-insumos], [data-memoria], [data-ajuste], [data-del-item], [data-mover-item], [data-bdi-dif]")) return false;
 var multi = e.ctrlKey || e.metaKey, faixa = e.shiftKey, emNumero = !!e.target.closest("td.num-item");
 if (!multi && !faixa && !emNumero) return false;
 var orc = this.orcAtual, chave = tr.getAttribute("data-sel");
@@ -82682,13 +82693,19 @@ var res = Bdi.calcular(p);
 var out = UI.el("bdi-resultado"); if (out) out.textContent = Util.fmtPct(res);
 },
 salvarBdi: function () {
+var cDif0 = UI.el("bdi-dif");
+if (cDif0 && Util.num(cDif0.value) >= 100) { UI.toast("BDI diferenciado inválido: use um percentual abaixo de 100%.", "erro"); return; }
 var modeloSel = (UI.el("bdi-modelo") || {}).value || "custom";
 var p = {};
 ["AC", "S", "R", "G", "DF", "L", "I"].forEach(function (k) { p[k] = Util.num((UI.el("bdi-" + k) || {}).value); });
 Orcamento.aplicarBdi(this.orcAtual, modeloSel, p);
+var campoDif = UI.el("bdi-dif");
+if (campoDif && !(this.orcAtual.bdiDiferenciado && String(campoDif.value).trim() === String(campoDif.getAttribute("data-exibido") || "").trim())) {
+Orcamento.definirBdiDiferenciado(this.orcAtual, campoDif.value);
+}
 var gBdi = this.persistir(); this.render();
 if (!this._gravou(gBdi)) return;
-UI.toast("BDI aplicado: " + Util.fmtPct(this.orcAtual.bdi.percentual), "ok");
+UI.toast("BDI aplicado: " + Util.fmtPct(this.orcAtual.bdi.percentual) + (this.orcAtual.bdiDiferenciado ? " · diferenciado " + Util.fmtPct(this.orcAtual.bdiDiferenciado.percentual) : ""), "ok");
 try {
 var avisoFx = Bdi.avisoFaixa && Bdi.avisoFaixa(this.orcAtual.bdi.percentual);
 if (avisoFx) UI.toast("⚠ " + avisoFx, "erro");

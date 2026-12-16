@@ -1201,6 +1201,7 @@
         descricaoLida: s(Ln.descricao),
         unidade: s(Ln.unidade), fonte: propriaOrgao ? "PRÓPRIO" : (propria ? "PRÓPRIA" : fonteRaw.toUpperCase()),
         quantidade: Ln.quantidade, cu: Ln.custoUnitario, pu: Ln.precoUnit, ct: Ln.custoTotal, pt: Ln.precoTotal,
+        bdiPct: (Ln.bdiPct != null) ? Ln.bdiPct : null,   /* BDI efetivo da linha (geral ou diferenciado): o relatório analítico imprime o do item */
         insumos: ins, adm: adm, formatoAdm: !!(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao"), cats: cats, propria: propria, propriaOrgao: propriaOrgao, doOrgao: !!it.composicaoOrgao, custoIgualOrgao: custoIgualOrgao, auxOutros: auxRaw, id: Ln.itemId, refMax: null,
         daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc), insumoDireto: !!insDireto
       };
@@ -2348,8 +2349,8 @@
       var limNota = usaOrg ? 0.005 : 0.01 * I.insumos.length + 0.005;
       var notaI = (!I.daBase && !d.desconto && I.doOrgao && I.custoIgualOrgao !== false && Math.abs(somaI - I.cu) >= limNota && R(somaI) !== R(I.cu)) ? (Math.abs(somaI - I.cu) < 0.0251 ? "Diferença de " + R(Math.abs(arr(somaI, 2) - arr(I.cu, 2))) + " entre a soma das linhas e o valor do item: arredondamento da planilha do órgão, cujo valor foi mantido." : "A soma das linhas (" + R(somaI) + ") difere do valor do item (" + R(I.cu) + ") já na planilha do órgão. Vale o valor da planilha.") : (I.insumoDireto ? "Item de fornecimento: o próprio insumo da tabela de referência, coeficiente 1." : "");
       var titI = I.numero + ". " + I.codigo + " " + I.descricao + " (" + I.unidade + ")";
-      if (I.adm) { h += blocoAdministracao(titI, I, d.bdiPct, I.unidade, I.numero + ". " + I.codigo); return; }
-      h += blocoComposicao(titI, I.insumos, I.cu, d.bdiPct, I.pu, I.unidade, I.quantidade, notaI, usaOrg, I.numero + ". " + I.codigo);
+      if (I.adm) { h += blocoAdministracao(titI, I, (I.bdiPct != null ? I.bdiPct : d.bdiPct), I.unidade, I.numero + ". " + I.codigo); return; }
+      h += blocoComposicao(titI, I.insumos, I.cu, (I.bdiPct != null ? I.bdiPct : d.bdiPct), I.pu, I.unidade, I.quantidade, notaI, usaOrg, I.numero + ". " + I.codigo);
     });
     return '<section class="ld-sec" data-tipo="corpo" data-titulo="Relatório analítico">' + h + '</section>';
   }
@@ -2365,7 +2366,7 @@
       h += '<p class="ld-sub">' + sub + '</p>';
       arrI.forEach(function (I) {
         var titP = I.codigo + " " + I.descricao + " (" + I.unidade + ")";
-        h += I.adm ? blocoAdministracao(titP, I, d.bdiPct, null, I.codigo) : blocoComposicao(titP, I.insumos, I.cu, d.bdiPct, I.pu, null, null, "", usaTotalOrgao(d, I), I.codigo);
+        h += I.adm ? blocoAdministracao(titP, I, (I.bdiPct != null ? I.bdiPct : d.bdiPct), null, I.codigo) : blocoComposicao(titP, I.insumos, I.cu, (I.bdiPct != null ? I.bdiPct : d.bdiPct), I.pu, null, null, "", usaTotalOrgao(d, I), I.codigo);
       });
     }
     grupo(doOrgao, 'Composições próprias que integram o orçamento do órgão (planilha analítica do edital), fora das tabelas oficiais de referência. Preços e coeficientes como publicados pelo órgão.');

@@ -93,6 +93,15 @@
     ["Custo direto", "BDI (R$)", "TOTAL GERAL", "Total no OrçaPRO (conferência)", "Diferença (deve ser zero)"].forEach(function (t, i) { wr.getCell(rCd + i, 1).value = t; wr.getCell(rCd + i, 1).font = { bold: true }; borda(wr, rCd + i, 2); });
     var rDif = rCk + 1;
     var rr = r0 + rowsR.length + 6;
+    /* BDI diferenciado: célula própria (p_BDIDIF) numa linha livre logo abaixo do bloco de totais; as linhas de item que o usam apontam para ela,
+       então editar um dos dois BDI na planilha refaz só os itens certos */
+    var temDif = d.bdiNoPU && d.bdiPctDif > 0;
+    if (temDif) {
+      wr.getCell(rr, 1).value = "BDI diferenciado — fornecimento (%)"; wr.getCell(rr, 1).font = { bold: true };
+      wr.getCell(rr, 2).value = d.bdiPctDif; wr.getCell(rr, 2).numFmt = PCT; wr.getCell(rr, 2).alignment = { horizontal: "left" }; borda(wr, rr, 2);
+      wb.definedNames.add("Resumo!$B$" + rr, "p_BDIDIF");
+      rr++;
+    }
     [["Responsável técnico", d.rt.nome || "[PREENCHER: nome]"], ["Registro", d.rt.registro || "[PREENCHER: registro CREA/CAU]"], [d.art.tipo + " do orçamento", d.art.numero || "[PREENCHER: número da ART/RRT]"]].forEach(function (x, i) {
       wr.getCell(rr + 1 + i, 1).value = x[0]; wr.getCell(rr + 1 + i, 1).font = { bold: true }; wr.getCell(rr + 1 + i, 2).value = x[1]; borda(wr, rr + 1 + i, 2);
     });
@@ -115,7 +124,7 @@
         wsi.getCell(r, 6).value = I.quantidade; wsi.getCell(r, 6).numFmt = NUM;
         wsi.getCell(r, 12).value = I.custoBase; wsi.getCell(r, 12).numFmt = "#,##0.0000";
         wsi.getCell(r, 7).value = { formula: fU("L" + r), result: I.cu }; wsi.getCell(r, 7).numFmt = MOEDA;
-        if (d.bdiNoPU) wsi.getCell(r, 8).value = { formula: "p_BDI", result: d.bdiPct }; else wsi.getCell(r, 8).value = "—";
+        if (d.bdiNoPU) wsi.getCell(r, 8).value = { formula: (temDif && I.bdiDiferenciado) ? "p_BDIDIF" : "p_BDI", result: I.bdiPct }; else wsi.getCell(r, 8).value = "—";
         wsi.getCell(r, 8).numFmt = PCT;
         wsi.getCell(r, 9).value = { formula: d.bdiNoPU ? fU("L" + r + "*(1+H" + r + "/100)") : fU("L" + r), result: I.pu }; wsi.getCell(r, 9).numFmt = MOEDA;
         wsi.getCell(r, 10).value = { formula: fV("F" + r + "*I" + r), result: d.bdiNoPU ? I.pt : aV(I.quantidade * I.pu) }; wsi.getCell(r, 10).numFmt = MOEDA;
@@ -199,7 +208,7 @@
       }
       wan.getCell(ra, 4).value = "Custo unitário (Sintética)"; wan.getCell(ra, 8).value = { formula: "Sintética!G" + sr, result: I.cu }; wan.getCell(ra, 8).numFmt = MOEDA; ra++;
       if (d.bdiNoPU) {
-        wan.getCell(ra, 4).value = "BDI"; wan.getCell(ra, 7).value = { formula: "Sintética!H" + sr, result: d.bdiPct }; wan.getCell(ra, 7).numFmt = PCT;
+        wan.getCell(ra, 4).value = "BDI"; wan.getCell(ra, 7).value = { formula: "Sintética!H" + sr, result: I.bdiPct }; wan.getCell(ra, 7).numFmt = PCT;
         wan.getCell(ra, 8).value = { formula: "Sintética!I" + sr + "-Sintética!G" + sr, result: I.pu - I.cu }; wan.getCell(ra, 8).numFmt = MOEDA; ra++;
         wan.getCell(ra, 4).value = "Preço unitário com BDI"; wan.getCell(ra, 4).font = { bold: true };
         wan.getCell(ra, 8).value = { formula: "Sintética!I" + sr, result: I.pu }; wan.getCell(ra, 8).numFmt = MOEDA; wan.getCell(ra, 8).font = { bold: true }; ra++;

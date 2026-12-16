@@ -223,7 +223,11 @@
     linhas.forEach(function (Ln) {
       var it = Ln.item || {}, q = Ln.quantidade, raw = nm(it.custoUnitario);
       var cu = A.unitario(raw, modo), ct = A.valor(q * cu, modo);
-      var pu = bdiNoPU ? A.unitario(raw * (1 + pct / 100), modo) : cu;
+      /* BDI DA LINHA (geral ou diferenciado): vem do motor, nunca de `pct` — senão o
+         item de fornecimento seria refeito com o BDI geral e a conferência
+         reprovaria o pacote (ou, pior, passaria com preço 12% acima do teto) */
+      var pctL = (Ln.bdiPct != null) ? nm(Ln.bdiPct) : pct;
+      var pu = bdiNoPU ? A.unitario(raw * (1 + pctL / 100), modo) : cu;
       var pt = A.valor(q * pu, modo);
       if (Math.abs(ct - Ln.custoTotal) > tolTot || Math.abs(pt - Ln.precoTotal) > tolTot || Math.abs(pu - Ln.precoUnit) > tolTot) {
         divergencias.push("item " + Ln.numero + ": o pacote calcularia custo " + R(ct) + " / preço " + R(pt) + " e o orçamento tem " + R(Ln.custoTotal) + " / " + R(Ln.precoTotal));
@@ -232,7 +236,7 @@
       var comp = composicaoDe(it, orc, opcoes);
       var linhaI = {
         numero: Ln.numero, etapaIdx: Ln.etapaIdx, codigo: s(Ln.codigo), fonteChave: chave, fonte: rotuloFonte(chave), comBaseOficial: comBase,
-        descricao: s(Ln.descricao), unidade: s(Ln.unidade), quantidade: q, custoBase: raw, cu: cu, bdiPct: bdiNoPU ? pct : 0, pu: pu, ct: ct, pt: pt,
+        descricao: s(Ln.descricao), unidade: s(Ln.unidade), quantidade: q, custoBase: raw, cu: cu, bdiPct: bdiNoPU ? pctL : 0, bdiDiferenciado: !!Ln.bdiDiferenciado, pu: pu, ct: ct, pt: pt,
         opcional: !!Ln.opcional, memoria: s(it.memoriaCalculo), composicao: comp, id: Ln.itemId
       };
       if (!(raw > 0)) pend.bloqueios.push("Item " + Ln.numero + " sem preço unitário.");
@@ -315,8 +319,16 @@
     if (bdi.incoerente) pend.conferir.push("BDI: as parcelas dão " + P(bdi.calculado) + " e o orçamento aplica " + P(pct) + ".");
     if (bdi.aviso) pend.conferir.push(bdi.aviso);
     bdi.diferenciado = null;
-    if (opcoes.bdiDiferenciado && (nm(opcoes.bdiDiferenciado.percentual) > 0 || opcoes.bdiDiferenciado.params)) {
-      var bd = opcoes.bdiDiferenciado, pctD = nm(bd.percentual) > 0 ? nm(bd.percentual) : B.calcular(bd.params);
+    /* sem `opcoes.bdiDiferenciado`, vale o do orçamento (`orc.bdiDiferenciado`) e a
+       lista dos itens que o usam sai das linhas marcadas — a MESMA fonte do preço */
+    var bdOpc = opcoes.bdiDiferenciado || null;
+    if (!bdOpc && calc.pctDiferenciado > 0 && !calc.bdiDiferenciadoIgnorado) {
+      bdOpc = { percentual: calc.pctDiferenciado, params: orc.bdiDiferenciado && orc.bdiDiferenciado.params,
+        itens: itens.filter(function (I) { return I.bdiDiferenciado; }).map(function (I) { return I.numero; }) };
+    }
+    if (calc.bdiDiferenciadoIgnorado) pend.conferir.push("Há item marcado com BDI diferenciado, mas o BDI incide sobre o preço final: o diferenciado não se aplica nessa incidência e foi ignorado.");
+    if (bdOpc && (nm(bdOpc.percentual) > 0 || bdOpc.params)) {
+      var bd = bdOpc, pctD = nm(bd.percentual) > 0 ? nm(bd.percentual) : B.calcular(bd.params);
       bdi.diferenciado = bdiQuadro(bd.params, pctD, "fornecimento", true);
       bdi.diferenciado.itens = lista(bd.itens);
       if (bdi.diferenciado.aviso) pend.conferir.push("BDI diferenciado: " + bdi.diferenciado.aviso);
@@ -428,6 +440,7 @@
     var d = {
       versao: 1, cab: cab, emp: emp, rt: rt, art: art,
       modo: modo, bdiNoPU: bdiNoPU, bdiPct: pct,
+      bdiPctDif: (bdiNoPU && bdi.diferenciado && itens.some(function (I) { return I.bdiDiferenciado; })) ? nm(calc.pctDiferenciado) : 0,
       etapas: etapas, itens: itens,
       tot: { custoDireto: custoDireto, bdi: bdiValor, precoVenda: totalPacote, qtdItens: itens.length, qtdEtapas: etapas.length },
       bdi: bdi, enc: enc, abcServ: abcServ, abcIns: abcIns, crono: crono, cronoMotivo: cronoMotivo, cronoEstilo: cronoEstilo, cot: cot, caixa: caixa,

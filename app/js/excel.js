@@ -380,6 +380,11 @@
     var fV = function (e) { return fWrap(e, false); };  // valores/totais
     var fU = function (e) { return fWrap(e, true); };   // preço unitário
     var bdiNoPU = (incBdi !== "final");
+    /* BDI DIFERENCIADO: o item marcado aponta para a célula p_BDIDIF (Resumo!D6) em vez de p_BDI.
+       Só existe quando o BDI está no preço unitário E há item marcado — senão o arquivo é idêntico ao de antes. */
+    var bdiDifPct = num(orc.bdiDiferenciado && orc.bdiDiferenciado.percentual) || 0;
+    var temDif = bdiNoPU && bdiDifPct > 0 && etapas.some(function (e) { return e && Array.isArray(e.itens) && e.itens.some(function (x) { return x && x.bdiDiferenciado === true; }); });
+    var BDI_DIF_CELL = "p_BDIDIF";
     var cronoTotRef = null, resumoChecksRow = 0; // refs p/ os checks de sanidade (FASE 2)
 
     var wb = new ExcelJS.Workbook();
@@ -388,6 +393,7 @@
     // alguns fluxos) exibe os valores congelados da emissão após o cliente editar.
     wb.calcProperties = { fullCalcOnLoad: true };
     wb.definedNames.add(BDI_ADDR, BDI_CELL); // p_BDI -> Resumo!$B$6
+    if (temDif) wb.definedNames.add("'" + SH_RES + "'!$D$6", BDI_DIF_CELL); // p_BDIDIF -> Resumo!$D$6
 
     // abas na ORDEM de exibição pedida: Resumo, Sintética, Analítica
     var wr  = wb.addWorksheet(SH_RES,  { properties: { tabColor: { argb: verde } } });
@@ -513,7 +519,9 @@
         // valores idênticos aos da tela (fonte única); fallback só se o motor faltar
         var _L = _linhaDe[etIdx + "|" + itIdx];
         var ct = _L ? _L.custoTotal : aVal(qt * aUni(cu));
-        var pu = _L ? _L.precoUnit : (bdiNoPU ? aUni(cu * (1 + bdiPct / 100)) : aUni(cu));
+        var _dif = temDif && it.bdiDiferenciado === true;      // o item usa o BDI diferenciado
+        var _celBdi = _dif ? BDI_DIF_CELL : BDI_CELL;           // célula que a fórmula da linha referencia
+        var pu = _L ? _L.precoUnit : (bdiNoPU ? aUni(cu * (1 + (_dif ? bdiDifPct : bdiPct) / 100)) : aUni(cu));
         var pt = _L ? _L.precoTotal : aVal(qt * pu);
         etCusto += ct; etVenda += pt;
         // (a quebra MO/MAT/EQ do orçamento sai de _quebraMoMatEq, depois do loop —
@@ -531,8 +539,8 @@
         row.getCell(6).value = qt;
         row.getCell(7).value = cu;
         row.getCell(8).value  = { formula: fV('F' + r + '*' + fU('G' + r)), result: ct };
-        row.getCell(9).value  = { formula: bdiNoPU ? fU('G' + r + '*(1+' + BDI_CELL + '/100)') : fU('G' + r), result: pu };
-        row.getCell(10).value = { formula: (bdiNoPU && modoArr === 'arred2puexato') ? fV('F' + r + '*G' + r + '*(1+' + BDI_CELL + '/100)') : fV('F' + r + '*I' + r), result: pt };
+        row.getCell(9).value  = { formula: bdiNoPU ? fU('G' + r + '*(1+' + _celBdi + '/100)') : fU('G' + r), result: pu };
+        row.getCell(10).value = { formula: (bdiNoPU && modoArr === 'arred2puexato') ? fV('F' + r + '*G' + r + '*(1+' + _celBdi + '/100)') : fV('F' + r + '*I' + r), result: pt };
         row.getCell(11).value = etKey; // âncora SUMIFS (coluna oculta; vazia em banner/subtotal)
         if (_memNoExcel && it.memoriaCalculo) {
           row.getCell(12).value = String(it.memoriaCalculo);
@@ -764,6 +772,15 @@
     wr.getCell('B6').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: amarelo } }; wr.getCell('B6').font = { bold: true };
     wr.getCell('B6').protection = { locked: false }; // FASE 2: input liberado sob proteção
     wr.getCell('B6').dataValidation = { type: 'decimal', operator: 'between', formulae: [0, 100], showErrorMessage: true, errorTitle: 'BDI (%)', error: 'BDI em porcentagem, entre 0 e 100 (ex.: 24,5).' };
+    if (temDif) {
+      wr.getColumn(3).width = 34; wr.getColumn(4).width = 12;
+      var cLab = wr.getCell('C6'), cVal = wr.getCell('D6');
+      cLab.value = 'BDI diferenciado (%)  ⟵ edite aqui'; cLab.font = { bold: true, color: { argb: navy } };
+      cVal.value = bdiDifPct; cVal.numFmt = '0.00';
+      cVal.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: amarelo } }; cVal.font = { bold: true };
+      cVal.protection = { locked: false }; cLab.border = cVal.border = thin();
+      cVal.dataValidation = { type: 'decimal', operator: 'between', formulae: [0, 100], showErrorMessage: true, errorTitle: 'BDI diferenciado (%)', error: 'BDI em porcentagem, entre 0 e 100.' };
+    }
     lin(7, 'Bases de preços', Orcamento.basesUsadasTexto(orc));
     lin(8, 'Nº de etapas / itens', etapas.length + ' / ' + n);
     // Parametrização (assistente): categoria/prazo e, quando for o caso, o bloco de licitação

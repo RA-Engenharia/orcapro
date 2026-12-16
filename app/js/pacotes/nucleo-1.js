@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.550",
+versao: "1.2.551",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -15276,12 +15276,35 @@ var params = paramsCustom || Bdi.paramsDoModelo(modeloId || "padrao");
 orc.bdi = { modeloId: modeloId || "custom", params: params, percentual: Bdi.calcular(params) };
 return orc;
 },
+definirBdiDiferenciado: function (orc, pct, params) {
+var p = Util.num(pct);
+if (!(p > 0)) {
+delete orc.bdiDiferenciado;
+Util.arr(orc.etapas).forEach(function (e) { Util.arr(e.itens).forEach(function (it) { delete it.bdiDiferenciado; }); });
+return orc;
+}
+if (!(p < 100)) return orc;
+orc.bdiDiferenciado = { percentual: p };
+if (params && typeof params === "object") orc.bdiDiferenciado.params = params;
+return orc;
+},
+marcarBdiDiferenciado: function (orc, etapaId, itemId, usar) {
+var etapa = this._etapa(orc, etapaId);
+var it = etapa ? etapa.itens.filter(function (x) { return x.id === itemId; })[0] : null;
+if (!it) return null;
+var quer = (usar === undefined || usar === null) ? it.bdiDiferenciado !== true : !!usar;
+if (quer) it.bdiDiferenciado = true; else delete it.bdiDiferenciado;
+return quer;
+},
 custoItem: function (it) { return Util.num(it.quantidade) * Util.num(it.custoUnitario); },
 calcular: function (orc) {
 var cfg = this.garantirConfig(orc);
 var modo = cfg.arredondamento, inc = cfg.bdiIncidencia, A0 = A();
 var pct = (orc && orc.bdi) ? Util.num(orc.bdi.percentual) : 0;
 var bdiNoPU = (inc !== "final");
+var pctDif = (orc && orc.bdiDiferenciado) ? Util.num(orc.bdiDiferenciado.percentual) : 0;
+var difAtivo = bdiNoPU && pctDif > 0;
+var difIgnorado = false;
 var linhas = [], grupos = [], custoDireto = 0, somaVenda = 0, mo = 0, mat = 0, eq = 0, nSub = 0;
 var custoPorEtapa = [], vendaPorEtapa = [];
 var self = this;
@@ -15316,8 +15339,11 @@ else { cntSub[sid]++; numero = numSub[sid] + "." + cntSub[sid]; }
 var q = Util.num(it.quantidade);
 var cu = A0.unitario(it.custoUnitario, modo);
 var ct = A0.valor(q * cu, modo);
-var pu = bdiNoPU ? A0.unitario(Util.num(it.custoUnitario) * (1 + pct / 100), modo) : cu;
-var pt = A0.valor(q * (bdiNoPU && modo === "arred2puexato" ? cu * (1 + pct / 100) : pu), modo);
+var usaDif = difAtivo && it.bdiDiferenciado === true;
+if (!bdiNoPU && it.bdiDiferenciado === true && pctDif > 0) difIgnorado = true;
+var pctL = usaDif ? pctDif : pct;
+var pu = bdiNoPU ? A0.unitario(Util.num(it.custoUnitario) * (1 + pctL / 100), modo) : cu;
+var pt = A0.valor(q * (bdiNoPU && modo === "arred2puexato" ? cu * (1 + pctL / 100) : pu), modo);
 custoDireto += ct; somaVenda += pt;
 custoPorEtapa[ei] += ct; vendaPorEtapa[ei] += pt;
 if (it.modoCusto !== "matEq") mo += q * Util.num(it.custoMO);
@@ -15332,6 +15358,7 @@ codigo: it.codigo || "", descricao: it.descricao || "", unidade: it.unidade || "
 origem: it.origem, baseFonte: it.baseFonte,
 quantidade: q, custoUnitario: cu, custoTotal: ct,
 precoUnit: pu, precoTotal: pt,
+bdiPct: pctL, bdiDiferenciado: usaDif,
 opcional: !!e.opcional
 });
 });
@@ -15349,6 +15376,7 @@ vendaOpc += porEtapa[ei].precoVenda; custoOpc += porEtapa[ei].custoDireto;
 vendaOpc = A0.valor(vendaOpc, modo); custoOpc = A0.valor(custoOpc, modo);
 return {
 cfg: cfg, modo: modo, incidencia: inc, bdiNoPU: bdiNoPU, pct: pct,
+pctDiferenciado: pctDif, bdiDiferenciadoIgnorado: difIgnorado,
 linhas: linhas,
 custoDireto: custoDireto,
 somaItens: somaVenda,
@@ -21061,7 +21089,9 @@ var out = '<tr class="lin' + (recLinha ? ' oculta' : '') + (_abcFora ? ' abc-for
 (it.modoCusto && it.modoCusto !== "total" && Orcamento.MODOS_CUSTO[it.modoCusto]
 ? ' <span class="g-pill" style="background:#2e6f9e22;color:#2e6f9e;font-weight:700;font-size:10px" title="' +
 Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].ajuda) + '">' +
-Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") + '</td>' +
+Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") +
+(L.bdiDiferenciado ? ' <span class="g-pill" style="background:#0f766e22;color:#0f766e;font-weight:700;font-size:10px" title="Este item usa o BDI diferenciado de fornecimento (' + Util.esc(Util.fmtNum(L.bdiPct, 2)) + '%), não o BDI geral.">BDI dif.</span>'
+: (it.bdiDiferenciado === true ? ' <span class="g-pill" style="background:#b4530922;color:#b45309;font-weight:700;font-size:10px" title="Item marcado com BDI diferenciado, mas o BDI incide sobre o preço final (ou o percentual diferenciado está vazio): o diferenciado NÃO está sendo aplicado.">BDI dif. inativo</span>' : "")) + '</td>' +
 '<td>' + Util.esc(Util.unidadeDe(it.unidade, orc)) + '</td>' +
 '<td class="num"><input class="cell' + (it.qtdPendente ? ' cell-erro' : '') + '" data-edit="quantidade" data-eta="' + e.id + '" data-itm="' + it.id + '" value="' + (it.qtdPendente ? '' : Util.fmtNum(it.quantidade, 2)) + '"' +
 (_licAv && Licitacao.itemTravado(orc, it) ? ' readonly title="Item do órgão: quantidade travada no modo licitação (o preço é editável)."' : '') +
@@ -21079,6 +21109,8 @@ UI._celulasCatLinha(_lay, _catX && _catX.porLinha[it.id]) +
 '<td class="right pl-w1"><div class="acoes">' +
 '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|-1"' + (posNoGrupo === 0 ? ' disabled' : '') + ' title="Subir item">▲</button>' +
 '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|1"' + (posNoGrupo === tamGrupo - 1 ? ' disabled' : '') + ' title="Descer item">▼</button>' +
+((orc.bdiDiferenciado && Util.num(orc.bdiDiferenciado.percentual) > 0) || it.bdiDiferenciado === true
+? '<button class="btn sm ico" data-bdi-dif="' + e.id + '|' + it.id + '" aria-pressed="' + (it.bdiDiferenciado === true ? 'true' : 'false') + '" title="' + (it.bdiDiferenciado === true ? 'Usa o BDI diferenciado (fornecimento). Clique para voltar ao BDI geral.' : 'Usar o BDI diferenciado (fornecimento de materiais e equipamentos) neste item.') + '"' + (it.bdiDiferenciado === true ? ' style="font-weight:700;color:#0f766e"' : '') + '>BDI</button>' : '') +
 (_subs.length ? '<select class="cell sel-sub" data-item-sub="' + e.id + '|' + it.id + '" title="Mover este item para outro grupo da etapa">' +
 _optsSub.replace('value="' + (subId || "") + '"', 'value="' + (subId || "") + '" selected') + '</select>' : '') +
 (_anAtivo ? '<button class="btn sm ico" data-acao="pl-an-item" data-item="' + e.id + '|' + it.id + '" aria-pressed="' + (_anAbertos[it.id] ? 'true' : 'false') + '" title="' + (_anAbertos[it.id] ? 'Fechar' : 'Abrir') + ' o analítico deste item">' + (_anAbertos[it.id] ? '\u25BE' : '\u25B8') + '</button>' : '') +
@@ -22795,6 +22827,15 @@ html += '<div class="flex between mt" style="align-items:flex-end">' +
 '<div><div class="muted" style="font-size:var(--t-micro)">BDI resultante</div>' +
 '<div style="font-size:var(--t-tit);font-weight:var(--p-forte);color:var(--verde);font-variant-numeric:tabular-nums" id="bdi-resultado">' + Util.fmtPct(orc.bdi.percentual) + '</div></div>' +
 '<button class="btn acao-forte" data-acao="salvar-bdi">Aplicar BDI</button></div>';
+var _bd = orc.bdiDiferenciado || null, _calcBd = (_bd && Util.num(_bd.percentual) > 0) ? Orcamento.calcular(orc) : null;
+html += '<div class="row mt"><div class="field"><label for="bdi-dif">BDI diferenciado (fornecimento de materiais e equipamentos) %</label>' +
+'<input id="bdi-dif" type="text" inputmode="decimal" placeholder="vazio = BDI único" value="' + (_bd && Util.num(_bd.percentual) > 0 ? Util.fmtNum(_bd.percentual, 2) : "") +
+'" data-exibido="' + (_bd && Util.num(_bd.percentual) > 0 ? Util.fmtNum(_bd.percentual, 2) : "") + '"></div>' +
+'<div class="field muted" style="font-size:var(--t-micro);align-self:flex-end">Depois de aplicar, marque os itens de fornecimento com o botão <b>BDI</b> na planilha.</div></div>';
+if (_calcBd && _calcBd.bdiDiferenciadoIgnorado) {
+html += '<div class="alerta" style="margin:6px 0;padding:8px 10px;border-radius:6px;background:rgba(180,83,9,.10);border:1px solid rgba(180,83,9,.45);font-size:12.5px">' +
+'<b>BDI diferenciado não aplicado.</b> Há item marcado, mas o BDI deste orçamento incide sobre o preço final (parcela única). O diferenciado só vale com o BDI no preço unitário: mude a incidência em Parâmetros ou desmarque os itens.</div>';
+}
 if (typeof OrcGuia !== "undefined" && typeof OrcGuiaUI !== "undefined" && OrcGuia.previa()) {
 return MOD().secao({ id: "og-bdi", titulo: "BDI do orçamento", sub: "Fórmula do Acórdão TCU 2.622/2013", acoesHtml: modeloHtml, corpoHtml: html }) +
 OrcGuiaUI.secaoCondicoes(orc) + OrcGuiaUI.secaoParametros(orc);
@@ -23452,11 +23493,15 @@ return (trunca ? "TRUNC(" : "ROUND(") + expr + ",2)";
 var fV = function (e) { return fWrap(e, false); };
 var fU = function (e) { return fWrap(e, true); };
 var bdiNoPU = (incBdi !== "final");
+var bdiDifPct = num(orc.bdiDiferenciado && orc.bdiDiferenciado.percentual) || 0;
+var temDif = bdiNoPU && bdiDifPct > 0 && etapas.some(function (e) { return e && Array.isArray(e.itens) && e.itens.some(function (x) { return x && x.bdiDiferenciado === true; }); });
+var BDI_DIF_CELL = "p_BDIDIF";
 var cronoTotRef = null, resumoChecksRow = 0;
 var wb = new ExcelJS.Workbook();
 wb.creator = deps.creator || empresa || "Orçamento"; wb.created = orc.criadoEm ? new Date(orc.criadoEm) : undefined;
 wb.calcProperties = { fullCalcOnLoad: true };
 wb.definedNames.add(BDI_ADDR, BDI_CELL);
+if (temDif) wb.definedNames.add("'" + SH_RES + "'!$D$6", BDI_DIF_CELL);
 var wr = wb.addWorksheet(SH_RES, { properties: { tabColor: { argb: verde } } });
 var wsi = wb.addWorksheet(SH_SINT, { properties: { tabColor: { argb: aco } }, views: [{ state: 'frozen', ySplit: 6 }] });
 var wa = wb.addWorksheet(SH_ANAL, { properties: { tabColor: { argb: navy } }, views: [{ state: 'frozen', ySplit: 6 }] });
@@ -23525,7 +23570,9 @@ n++; var row = wa.getRow(r);
 var qt = num(it.quantidade), cu = num(it.custoUnitario);
 var _L = _linhaDe[etIdx + "|" + itIdx];
 var ct = _L ? _L.custoTotal : aVal(qt * aUni(cu));
-var pu = _L ? _L.precoUnit : (bdiNoPU ? aUni(cu * (1 + bdiPct / 100)) : aUni(cu));
+var _dif = temDif && it.bdiDiferenciado === true;
+var _celBdi = _dif ? BDI_DIF_CELL : BDI_CELL;
+var pu = _L ? _L.precoUnit : (bdiNoPU ? aUni(cu * (1 + (_dif ? bdiDifPct : bdiPct) / 100)) : aUni(cu));
 var pt = _L ? _L.precoTotal : aVal(qt * pu);
 etCusto += ct; etVenda += pt;
 row.getCell(1).value = (_L && _L.numero) ? _L.numero : ((etIdx + 1) + '.' + (itIdx + 1));
@@ -23538,8 +23585,8 @@ row.getCell(5).value = _un(it.unidade);
 row.getCell(6).value = qt;
 row.getCell(7).value = cu;
 row.getCell(8).value = { formula: fV('F' + r + '*' + fU('G' + r)), result: ct };
-row.getCell(9).value = { formula: bdiNoPU ? fU('G' + r + '*(1+' + BDI_CELL + '/100)') : fU('G' + r), result: pu };
-row.getCell(10).value = { formula: (bdiNoPU && modoArr === 'arred2puexato') ? fV('F' + r + '*G' + r + '*(1+' + BDI_CELL + '/100)') : fV('F' + r + '*I' + r), result: pt };
+row.getCell(9).value = { formula: bdiNoPU ? fU('G' + r + '*(1+' + _celBdi + '/100)') : fU('G' + r), result: pu };
+row.getCell(10).value = { formula: (bdiNoPU && modoArr === 'arred2puexato') ? fV('F' + r + '*G' + r + '*(1+' + _celBdi + '/100)') : fV('F' + r + '*I' + r), result: pt };
 row.getCell(11).value = etKey;
 if (_memNoExcel && it.memoriaCalculo) {
 row.getCell(12).value = String(it.memoriaCalculo);
@@ -23723,6 +23770,15 @@ lin(6, 'BDI (%)  ⟵ edite aqui', bdiPct, '0.00');
 wr.getCell('B6').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: amarelo } }; wr.getCell('B6').font = { bold: true };
 wr.getCell('B6').protection = { locked: false };
 wr.getCell('B6').dataValidation = { type: 'decimal', operator: 'between', formulae: [0, 100], showErrorMessage: true, errorTitle: 'BDI (%)', error: 'BDI em porcentagem, entre 0 e 100 (ex.: 24,5).' };
+if (temDif) {
+wr.getColumn(3).width = 34; wr.getColumn(4).width = 12;
+var cLab = wr.getCell('C6'), cVal = wr.getCell('D6');
+cLab.value = 'BDI diferenciado (%)  ⟵ edite aqui'; cLab.font = { bold: true, color: { argb: navy } };
+cVal.value = bdiDifPct; cVal.numFmt = '0.00';
+cVal.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: amarelo } }; cVal.font = { bold: true };
+cVal.protection = { locked: false }; cLab.border = cVal.border = thin();
+cVal.dataValidation = { type: 'decimal', operator: 'between', formulae: [0, 100], showErrorMessage: true, errorTitle: 'BDI diferenciado (%)', error: 'BDI em porcentagem, entre 0 e 100.' };
+}
 lin(7, 'Bases de preços', Orcamento.basesUsadasTexto(orc));
 lin(8, 'Nº de etapas / itens', etapas.length + ' / ' + n);
 var _lic = cfgArr.licitacao || {};
@@ -70869,6 +70925,14 @@ if (!(custo > 0)) return { ok: false, erro: "O orçamento não tem custo lançad
 if (Math.abs(alvo - atual) < 0.01) return { ok: false, erro: "O orçamento já está nesse valor." };
 var delta = tr2(alvo - atual);
 var avisos = [], bloqueios = [];
+try {
+var _cDif = Orc.calcular(orc);
+if (_cDif.pctDiferenciado > 0 && _cDif.linhas.some(function (L) { return L.bdiDiferenciado; })) {
+avisos.push("O orçamento tem item com BDI diferenciado (" + fmtPct(_cDif.pctDiferenciado) + "). " +
+(modoId === "bdi" ? "Nesta forma só o BDI geral muda; os itens de fornecimento ficam como estão, e o alvo pode não fechar. Prefira distribuir nos itens."
+: "O ajuste é conferido pelo motor item a item; confira o total final e a sobra de centavos, se houver."));
+}
+} catch (eDif) {}
 var out = {
 ok: true, modo: modoId, alvo: alvo, atual: atual, delta: delta,
 sentido: delta > 0 ? "acrescimo" : "desconto",
@@ -71919,6 +71983,22 @@ return false;
 }
 var LANCE_MAX_AJUSTE = 99;
 var LANCE_MAX_PASSOS = 20000;
+function _bdiPctDoItem(orc, it) {
+var g = (orc && orc.bdi) ? num(orc.bdi.percentual) : 0;
+var d = (orc && orc.bdiDiferenciado) ? num(orc.bdiDiferenciado.percentual) : 0;
+if (!(it && it.bdiDiferenciado === true && d > 0)) return g;
+var cfg = O().garantirConfig(orc);
+return cfg.bdiIncidencia === "final" ? g : d;
+}
+function _bdiRefDoItem(orc, it, c) {
+var dif = it && it.bdiDiferenciado === true && orc && orc.bdiDiferenciado && num(orc.bdiDiferenciado.percentual) > 0
+&& O().garantirConfig(orc).bdiIncidencia !== "final";
+if (dif) {
+if (c && c.bdiRefDif != null && num(c.bdiRefDif) > 0) return num(c.bdiRefDif);
+return _bdiPctDoItem(orc, it);
+}
+return num(c.bdiRef);
+}
 function _lcCt(x) { return Math.round(Number(x) * 100); }
 function _lcDc(n) { return Math.round(n) / 100; }
 function _lcEstado(ctx, q, c) {
@@ -71937,8 +72017,13 @@ if (c > 0 && _lcCt(ctx.a.unitario(c * ctx.f, ctx.modo)) === _lcCt(T)) return c;
 }
 return null;
 }
+function _lcCtxF(ctx, f) {
+if (f == null || f === ctx.f) return ctx;
+return { a: ctx.a, modo: ctx.modo, exato: ctx.exato, f: f, trunca: ctx.trunca };
+}
 function _lcAplicarFator(ctx, b, fator) {
 var st, c;
+ctx = _lcCtxF(ctx, b.f);
 if (!ctx.exato) {
 var T = _lcDc(_lcCt(ctx.a.unitario(b.pu0 * fator, ctx.modo)));
 if (!(T > 0)) T = 0.01;
@@ -71956,7 +72041,7 @@ if (!melhor || dd < melhor.d) melhor = { s: ss, d: dd };
 if (!melhor) return null;
 st = melhor.s;
 }
-return { etapaId: b.etapaId, itemId: b.itemId, numero: b.numero, q: b.q, opcional: b.opcional, ref: b.ref, custo: b.custo, pu0: b.pu0, total0: b.total0,
+return { etapaId: b.etapaId, itemId: b.itemId, numero: b.numero, q: b.q, opcional: b.opcional, ref: b.ref, custo: b.custo, pu0: b.pu0, total0: b.total0, f: b.f,
 c: st.c, pu: st.pu, total: st.total, totalFator: st.total, mexeu: 0 };
 }
 function _lcSoma(linhas) {
@@ -71966,6 +72051,7 @@ return t;
 }
 function _lcPasso(ctx, l, dir) {
 var k, c, pu, st, d;
+ctx = _lcCtxF(ctx, l.f);
 for (k = 1; k <= 5; k++) {
 if (ctx.exato) c = _lcDc(_lcCt(l.c) + dir * k);
 else {
@@ -72202,6 +72288,13 @@ lic.bdiRef = (bloco.bdi_referencia_pct != null && isFinite(Number(bloco.bdi_refe
 lic.dataBase = s(bloco.data_base);
 lic.precosIncluemBdi = bloco.precos_incluem_bdi === true;
 lic.devolverPara = s(bloco.devolver_para);
+var bdd = bloco.bdi_diferenciado;
+if (bdd && typeof bdd === "object" && !Array.isArray(bdd) && num(bdd.percentual) > 0 && num(bdd.percentual) < 100) {
+orc.bdiDiferenciado = { percentual: num(bdd.percentual) };
+if (bdd.params && typeof bdd.params === "object" && !Array.isArray(bdd.params)) {
+try { orc.bdiDiferenciado.params = JSON.parse(JSON.stringify(bdd.params)); } catch (eBd) {}
+}
+}
 if (bloco.ultimo_lance != null && num(bloco.ultimo_lance) > 0) lic.ultimoLance = num(bloco.ultimo_lance);
 lic.urlCertame = /^https?:\/\//i.test(s(bloco.url_certame)) ? s(bloco.url_certame) : "";
 lic.urlArquivo = /^https?:\/\//i.test(s(bloco.url_arquivo)) ? s(bloco.url_arquivo) : "";
@@ -72510,8 +72603,8 @@ codigo: s(it.codigo), origem: s(it.referenciaOrigem), doOrgao: true, bdiAssumido
 if (pRef > 0) { nb.comBdi = tr2(pRef); return nb; }
 var pct0, ass0 = false;
 if (c && c.precosIncluemBdi) pct0 = 0;
-else if (c && c.bdiRef != null) pct0 = num(c.bdiRef);
-else { pct0 = (orc && orc.bdi ? num(orc.bdi.percentual) : 0); ass0 = true; }
+else if (c && c.bdiRef != null) pct0 = _bdiRefDoItem(orc, it, c);
+else { pct0 = _bdiPctDoItem(orc, it); ass0 = true; }
 nb.comBdi = tr2(pSem * (1 + pct0 / 100)); nb.bdiAssumido = ass0; nb.doOrgao = false; nb.soSemBdi = true;
 return nb;
 }
@@ -72532,8 +72625,8 @@ return base;
 }
 var pct, assumido = false;
 if (c.precosIncluemBdi) pct = 0;
-else if (c.bdiRef != null) pct = num(c.bdiRef);
-else { pct = (orc.bdi ? num(orc.bdi.percentual) : 0); assumido = true; }
+else if (c.bdiRef != null) pct = _bdiRefDoItem(orc, it, c);
+else { pct = _bdiPctDoItem(orc, it); assumido = true; }
 base.comBdi = c.precosIncluemBdi ? tr2(reg.preco) : tr2(reg.preco * (1 + pct / 100));
 base.bdiAssumido = assumido; base.doOrgao = false;
 return base;
@@ -72632,9 +72725,9 @@ if (comp.length) out.resumo.push({ tom: "info", chave: "pacote-comp", detalhes: 
 texto: "Leitura das composições do órgão: " + comp.length + " aviso(s) de conferência. Não mudam preço: a proposta usa o preço da planilha do órgão e a composição da base que fecha com ele." });
 return out;
 },
-_custoParaPU: function (orc, alvoPU) {
+_custoParaPU: function (orc, alvoPU, it) {
 var cfg = O().garantirConfig(orc), a = A(), modo = cfg.arredondamento;
-var pct = (orc.bdi ? num(orc.bdi.percentual) : 0), f = 1 + pct / 100;
+var pct = _bdiPctDoItem(orc, it), f = 1 + pct / 100;
 function pu(cu) { return a && a.unitario ? a.unitario(cu * f, modo) : tr2(cu * f); }
 var cu = tr2(alvoPU / f);
 if (!(cu > 0)) cu = 0.01;
@@ -72681,7 +72774,7 @@ var ref = self.refDoItem(orc, it);
 if (!ref) { semRef++; return; }
 if (it.qtdPendente || !(num(it.quantidade) > 0)) return;
 var alvo = tr2(ref.comBdi * (1 - d / 100));
-plano.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, alvoPU: alvo, custo: self._custoParaPU(orc, alvo), item: it });
+plano.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, alvoPU: alvo, custo: self._custoParaPU(orc, alvo, it), item: it });
 });
 if (!plano.length) return { ok: false, erro: "Nenhum item tem preço de referência do órgão para aplicar o desconto." };
 return { ok: true, pct: d, plano: plano, semReferencia: semRef };
@@ -72922,8 +73015,9 @@ var calc = Orc.calcular(orc), base = [], semBase = 0;
 var it = L.item;
 if (!it || it.qtdPendente || !(num(it.quantidade) > 0) || !(num(L.precoUnit) > 0)) { semBase++; return; }
 var ref = self.refDoItem(orc, it);
-var s0 = _lcEstado(ctx, L.quantidade, num(it.custoUnitario));
-base.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, q: L.quantidade, opcional: !!L.opcional,
+var fIt = 1 + (L.bdiPct != null ? num(L.bdiPct) : pct) / 100;
+var s0 = _lcEstado(_lcCtxF(ctx, fIt), L.quantidade, num(it.custoUnitario));
+base.push({ f: fIt, etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, q: L.quantidade, opcional: !!L.opcional,
 ref: ref && ref.comBdi > 0 ? ref.comBdi : null, custo: a.unitario(num(it.custoUnitario), modo), c0: num(it.custoUnitario),
 pu0: s0.pu, total0: s0.total });
 });
@@ -73017,7 +73111,7 @@ else { base = self._puComBdi(orc, L); origem = "propria"; semRef++; }
 if (!(pct > 0) && !(opts.incluirZero && origem === "referencia")) return;
 var alvo = tr2(base * (1 - pct / 100));
 plano.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, pct: pct, base: base, baseOrigem: origem,
-alvoPU: alvo, custo: self._custoParaPU(orc, alvo), item: it });
+alvoPU: alvo, custo: self._custoParaPU(orc, alvo, it), item: it });
 });
 if (erro) return { ok: false, erro: erro };
 return { ok: true, plano: plano, semReferencia: semRef, padrao: padrao };
@@ -75840,6 +75934,7 @@ descricao: ehSeinfra ? descPelaBase(Ln.codigo, Ln.descricao, false) : s(Ln.descr
 descricaoLida: s(Ln.descricao),
 unidade: s(Ln.unidade), fonte: propriaOrgao ? "PRÓPRIO" : (propria ? "PRÓPRIA" : fonteRaw.toUpperCase()),
 quantidade: Ln.quantidade, cu: Ln.custoUnitario, pu: Ln.precoUnit, ct: Ln.custoTotal, pt: Ln.precoTotal,
+bdiPct: (Ln.bdiPct != null) ? Ln.bdiPct : null,
 insumos: ins, adm: adm, formatoAdm: !!(it.composicaoOrgao && it.composicaoOrgao.formato === "administracao"), cats: cats, propria: propria, propriaOrgao: propriaOrgao, doOrgao: !!it.composicaoOrgao, custoIgualOrgao: custoIgualOrgao, auxOutros: auxRaw, id: Ln.itemId, refMax: null,
 daBase: daBase ? (daBase.rotulo + (daBase.mes ? " " + daBase.mes : "")) : "", daBaseTrunc: !!(daBase && daBase.porTrunc), insumoDireto: !!insDireto
 };
@@ -76790,8 +76885,8 @@ var usaOrg = usaTotalOrgao(d, I), somaI = 0; I.insumos.forEach(function (x) { so
 var limNota = usaOrg ? 0.005 : 0.01 * I.insumos.length + 0.005;
 var notaI = (!I.daBase && !d.desconto && I.doOrgao && I.custoIgualOrgao !== false && Math.abs(somaI - I.cu) >= limNota && R(somaI) !== R(I.cu)) ? (Math.abs(somaI - I.cu) < 0.0251 ? "Diferença de " + R(Math.abs(arr(somaI, 2) - arr(I.cu, 2))) + " entre a soma das linhas e o valor do item: arredondamento da planilha do órgão, cujo valor foi mantido." : "A soma das linhas (" + R(somaI) + ") difere do valor do item (" + R(I.cu) + ") já na planilha do órgão. Vale o valor da planilha.") : (I.insumoDireto ? "Item de fornecimento: o próprio insumo da tabela de referência, coeficiente 1." : "");
 var titI = I.numero + ". " + I.codigo + " " + I.descricao + " (" + I.unidade + ")";
-if (I.adm) { h += blocoAdministracao(titI, I, d.bdiPct, I.unidade, I.numero + ". " + I.codigo); return; }
-h += blocoComposicao(titI, I.insumos, I.cu, d.bdiPct, I.pu, I.unidade, I.quantidade, notaI, usaOrg, I.numero + ". " + I.codigo);
+if (I.adm) { h += blocoAdministracao(titI, I, (I.bdiPct != null ? I.bdiPct : d.bdiPct), I.unidade, I.numero + ". " + I.codigo); return; }
+h += blocoComposicao(titI, I.insumos, I.cu, (I.bdiPct != null ? I.bdiPct : d.bdiPct), I.pu, I.unidade, I.quantidade, notaI, usaOrg, I.numero + ". " + I.codigo);
 });
 return '<section class="ld-sec" data-tipo="corpo" data-titulo="Relatório analítico">' + h + '</section>';
 }
@@ -76805,7 +76900,7 @@ if (!arrI.length) return;
 h += '<p class="ld-sub">' + sub + '</p>';
 arrI.forEach(function (I) {
 var titP = I.codigo + " " + I.descricao + " (" + I.unidade + ")";
-h += I.adm ? blocoAdministracao(titP, I, d.bdiPct, null, I.codigo) : blocoComposicao(titP, I.insumos, I.cu, d.bdiPct, I.pu, null, null, "", usaTotalOrgao(d, I), I.codigo);
+h += I.adm ? blocoAdministracao(titP, I, (I.bdiPct != null ? I.bdiPct : d.bdiPct), null, I.codigo) : blocoComposicao(titP, I.insumos, I.cu, (I.bdiPct != null ? I.bdiPct : d.bdiPct), I.pu, null, null, "", usaTotalOrgao(d, I), I.codigo);
 });
 }
 grupo(doOrgao, 'Composições próprias que integram o orçamento do órgão (planilha analítica do edital), fora das tabelas oficiais de referência. Preços e coeficientes como publicados pelo órgão.');
@@ -77701,7 +77796,8 @@ var itens = [], etapas = [], eIdx = {}, divergencias = [];
 linhas.forEach(function (Ln) {
 var it = Ln.item || {}, q = Ln.quantidade, raw = nm(it.custoUnitario);
 var cu = A.unitario(raw, modo), ct = A.valor(q * cu, modo);
-var pu = bdiNoPU ? A.unitario(raw * (1 + pct / 100), modo) : cu;
+var pctL = (Ln.bdiPct != null) ? nm(Ln.bdiPct) : pct;
+var pu = bdiNoPU ? A.unitario(raw * (1 + pctL / 100), modo) : cu;
 var pt = A.valor(q * pu, modo);
 if (Math.abs(ct - Ln.custoTotal) > tolTot || Math.abs(pt - Ln.precoTotal) > tolTot || Math.abs(pu - Ln.precoUnit) > tolTot) {
 divergencias.push("item " + Ln.numero + ": o pacote calcularia custo " + R(ct) + " / preço " + R(pt) + " e o orçamento tem " + R(Ln.custoTotal) + " / " + R(Ln.precoTotal));
@@ -77710,7 +77806,7 @@ var chave = fonteChave(it), comBase = temBaseOficial(it);
 var comp = composicaoDe(it, orc, opcoes);
 var linhaI = {
 numero: Ln.numero, etapaIdx: Ln.etapaIdx, codigo: s(Ln.codigo), fonteChave: chave, fonte: rotuloFonte(chave), comBaseOficial: comBase,
-descricao: s(Ln.descricao), unidade: s(Ln.unidade), quantidade: q, custoBase: raw, cu: cu, bdiPct: bdiNoPU ? pct : 0, pu: pu, ct: ct, pt: pt,
+descricao: s(Ln.descricao), unidade: s(Ln.unidade), quantidade: q, custoBase: raw, cu: cu, bdiPct: bdiNoPU ? pctL : 0, bdiDiferenciado: !!Ln.bdiDiferenciado, pu: pu, ct: ct, pt: pt,
 opcional: !!Ln.opcional, memoria: s(it.memoriaCalculo), composicao: comp, id: Ln.itemId
 };
 if (!(raw > 0)) pend.bloqueios.push("Item " + Ln.numero + " sem preço unitário.");
@@ -77783,8 +77879,14 @@ if (!bdi.parcelas) pend.bloqueios.push("Composição do BDI não informada (BDI 
 if (bdi.incoerente) pend.conferir.push("BDI: as parcelas dão " + P(bdi.calculado) + " e o orçamento aplica " + P(pct) + ".");
 if (bdi.aviso) pend.conferir.push(bdi.aviso);
 bdi.diferenciado = null;
-if (opcoes.bdiDiferenciado && (nm(opcoes.bdiDiferenciado.percentual) > 0 || opcoes.bdiDiferenciado.params)) {
-var bd = opcoes.bdiDiferenciado, pctD = nm(bd.percentual) > 0 ? nm(bd.percentual) : B.calcular(bd.params);
+var bdOpc = opcoes.bdiDiferenciado || null;
+if (!bdOpc && calc.pctDiferenciado > 0 && !calc.bdiDiferenciadoIgnorado) {
+bdOpc = { percentual: calc.pctDiferenciado, params: orc.bdiDiferenciado && orc.bdiDiferenciado.params,
+itens: itens.filter(function (I) { return I.bdiDiferenciado; }).map(function (I) { return I.numero; }) };
+}
+if (calc.bdiDiferenciadoIgnorado) pend.conferir.push("Há item marcado com BDI diferenciado, mas o BDI incide sobre o preço final: o diferenciado não se aplica nessa incidência e foi ignorado.");
+if (bdOpc && (nm(bdOpc.percentual) > 0 || bdOpc.params)) {
+var bd = bdOpc, pctD = nm(bd.percentual) > 0 ? nm(bd.percentual) : B.calcular(bd.params);
 bdi.diferenciado = bdiQuadro(bd.params, pctD, "fornecimento", true);
 bdi.diferenciado.itens = lista(bd.itens);
 if (bdi.diferenciado.aviso) pend.conferir.push("BDI diferenciado: " + bdi.diferenciado.aviso);
@@ -77876,6 +77978,7 @@ if (!art.numero) pend.bloqueios.push("Número da ART/RRT do orçamento não info
 var d = {
 versao: 1, cab: cab, emp: emp, rt: rt, art: art,
 modo: modo, bdiNoPU: bdiNoPU, bdiPct: pct,
+bdiPctDif: (bdiNoPU && bdi.diferenciado && itens.some(function (I) { return I.bdiDiferenciado; })) ? nm(calc.pctDiferenciado) : 0,
 etapas: etapas, itens: itens,
 tot: { custoDireto: custoDireto, bdi: bdiValor, precoVenda: totalPacote, qtdItens: itens.length, qtdEtapas: etapas.length },
 bdi: bdi, enc: enc, abcServ: abcServ, abcIns: abcIns, crono: crono, cronoMotivo: cronoMotivo, cronoEstilo: cronoEstilo, cot: cot, caixa: caixa,
@@ -78286,6 +78389,13 @@ var rCd = rBdi + 1, rBv = rBdi + 2, rTt = rBdi + 3, rCk = rBdi + 4;
 ["Custo direto", "BDI (R$)", "TOTAL GERAL", "Total no OrçaPRO (conferência)", "Diferença (deve ser zero)"].forEach(function (t, i) { wr.getCell(rCd + i, 1).value = t; wr.getCell(rCd + i, 1).font = { bold: true }; borda(wr, rCd + i, 2); });
 var rDif = rCk + 1;
 var rr = r0 + rowsR.length + 6;
+var temDif = d.bdiNoPU && d.bdiPctDif > 0;
+if (temDif) {
+wr.getCell(rr, 1).value = "BDI diferenciado — fornecimento (%)"; wr.getCell(rr, 1).font = { bold: true };
+wr.getCell(rr, 2).value = d.bdiPctDif; wr.getCell(rr, 2).numFmt = PCT; wr.getCell(rr, 2).alignment = { horizontal: "left" }; borda(wr, rr, 2);
+wb.definedNames.add("Resumo!$B$" + rr, "p_BDIDIF");
+rr++;
+}
 [["Responsável técnico", d.rt.nome || "[PREENCHER: nome]"], ["Registro", d.rt.registro || "[PREENCHER: registro CREA/CAU]"], [d.art.tipo + " do orçamento", d.art.numero || "[PREENCHER: número da ART/RRT]"]].forEach(function (x, i) {
 wr.getCell(rr + 1 + i, 1).value = x[0]; wr.getCell(rr + 1 + i, 1).font = { bold: true }; wr.getCell(rr + 1 + i, 2).value = x[1]; borda(wr, rr + 1 + i, 2);
 });
@@ -78306,7 +78416,7 @@ wsi.getCell(r, 1).value = I.numero; wsi.getCell(r, 2).value = I.codigo; wsi.getC
 wsi.getCell(r, 6).value = I.quantidade; wsi.getCell(r, 6).numFmt = NUM;
 wsi.getCell(r, 12).value = I.custoBase; wsi.getCell(r, 12).numFmt = "#,##0.0000";
 wsi.getCell(r, 7).value = { formula: fU("L" + r), result: I.cu }; wsi.getCell(r, 7).numFmt = MOEDA;
-if (d.bdiNoPU) wsi.getCell(r, 8).value = { formula: "p_BDI", result: d.bdiPct }; else wsi.getCell(r, 8).value = "—";
+if (d.bdiNoPU) wsi.getCell(r, 8).value = { formula: (temDif && I.bdiDiferenciado) ? "p_BDIDIF" : "p_BDI", result: I.bdiPct }; else wsi.getCell(r, 8).value = "—";
 wsi.getCell(r, 8).numFmt = PCT;
 wsi.getCell(r, 9).value = { formula: d.bdiNoPU ? fU("L" + r + "*(1+H" + r + "/100)") : fU("L" + r), result: I.pu }; wsi.getCell(r, 9).numFmt = MOEDA;
 wsi.getCell(r, 10).value = { formula: fV("F" + r + "*I" + r), result: d.bdiNoPU ? I.pt : aV(I.quantidade * I.pu) }; wsi.getCell(r, 10).numFmt = MOEDA;
@@ -78386,7 +78496,7 @@ wan.getCell(ra, 1).font = { italic: true, color: { argb: VERM } }; ra++;
 }
 wan.getCell(ra, 4).value = "Custo unitário (Sintética)"; wan.getCell(ra, 8).value = { formula: "Sintética!G" + sr, result: I.cu }; wan.getCell(ra, 8).numFmt = MOEDA; ra++;
 if (d.bdiNoPU) {
-wan.getCell(ra, 4).value = "BDI"; wan.getCell(ra, 7).value = { formula: "Sintética!H" + sr, result: d.bdiPct }; wan.getCell(ra, 7).numFmt = PCT;
+wan.getCell(ra, 4).value = "BDI"; wan.getCell(ra, 7).value = { formula: "Sintética!H" + sr, result: I.bdiPct }; wan.getCell(ra, 7).numFmt = PCT;
 wan.getCell(ra, 8).value = { formula: "Sintética!I" + sr + "-Sintética!G" + sr, result: I.pu - I.cu }; wan.getCell(ra, 8).numFmt = MOEDA; ra++;
 wan.getCell(ra, 4).value = "Preço unitário com BDI"; wan.getCell(ra, 4).font = { bold: true };
 wan.getCell(ra, 8).value = { formula: "Sintética!I" + sr, result: I.pu }; wan.getCell(ra, 8).numFmt = MOEDA; wan.getCell(ra, 8).font = { bold: true }; ra++;
@@ -91114,15 +91224,21 @@ return { ok: true, n: n };
 OrcBases.comparar = function (orc, a, b, resolver) {
 var linhas = [], tA = 0, tB = 0, cA = 0, cB = 0, difComum = 0, nComum = 0, semA = 0, semB = 0, ambosSem = 0;
 var pctBdi = num(orc && orc.bdi && orc.bdi.percentual);
+var pctDif = num(orc && orc.bdiDiferenciado && orc.bdiDiferenciado.percentual);
+var incFinal = !!(orc && orc.config && orc.config.bdiIncidencia === "final");
+var tAb = 0, tBb = 0, dCb = 0, usouDif = false;
 eachItem(orc, function (e, it) {
 var c = cod(it.codigo), q = num(it.quantidade);
+var difI = (pctDif > 0 && it.bdiDiferenciado === true && !incFinal);
+if (difI) usouDif = true;
+var fI = 1 + (difI ? pctDif : pctBdi) / 100;
 var fi = OrcBases.familia(OrcBases.fonteDe(it));
 var pa = (c && fi === OrcBases.familia(a.fonte)) ? OrcBases.precoNaBase(it, resolver(a.fonte, c)) : null;
 var pb = (c && fi === OrcBases.familia(b.fonte)) ? OrcBases.precoNaBase(it, resolver(b.fonte, c)) : null;
 var ua = pa ? pa.unit : null, ub = pb ? pb.unit : null;
-if (ua != null) { tA += ua * q; cA++; } else semA++;
-if (ub != null) { tB += ub * q; cB++; } else semB++;
-if (ua != null && ub != null) { difComum += (ub - ua) * q; nComum++; }
+if (ua != null) { tA += ua * q; tAb += ua * q * fI; cA++; } else semA++;
+if (ub != null) { tB += ub * q; tBb += ub * q * fI; cB++; } else semB++;
+if (ua != null && ub != null) { difComum += (ub - ua) * q; dCb += (ub - ua) * q * fI; nComum++; }
 if (ua == null && ub == null) ambosSem++;
 linhas.push({
 etapa: txt(e.nome), itemId: it.id, codigo: txt(it.codigo), descricao: txt(it.descricao), unidade: txt(it.unidade), quantidade: q,
@@ -91135,9 +91251,9 @@ difTotal: (ua != null && ub != null) ? r2((ub - ua) * q) : null
 function bdi(v) { return r2(v * (1 + pctBdi / 100)); }
 return {
 a: a, b: b, linhas: linhas, pctBdi: pctBdi,
-totalA: r2(tA), totalB: r2(tB), comBdiA: bdi(tA), comBdiB: bdi(tB),
+totalA: r2(tA), totalB: r2(tB), comBdiA: usouDif ? r2(tAb) : bdi(tA), comBdiB: usouDif ? r2(tBb) : bdi(tB),
 coberturaA: cA, coberturaB: cB, semA: semA, semB: semB, ambosSem: ambosSem, nComum: nComum,
-difComum: r2(difComum), difComumComBdi: bdi(difComum)
+difComum: r2(difComum), difComumComBdi: usouDif ? r2(dCb) : bdi(difComum)
 };
 };
 global.OrcBases = OrcBases;

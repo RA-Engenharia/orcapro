@@ -280,6 +280,28 @@
      Tudo em CENTAVOS INTEIROS para somar e comparar: float acumulado erra o centavo que decide se a proposta passa do lance. */
   var LANCE_MAX_AJUSTE = 99;      /* centavos: nenhum item muda mais que isto em relação ao que o fator puro daria */
   var LANCE_MAX_PASSOS = 20000;
+  /* BDI (%) que vale para UM item: o diferenciado quando o item está marcado e o BDI está no preço unitário; senão o geral.
+     Espelha a regra do Orcamento.calcular — e só ela: refazer a conta por outro caminho já fez dois documentos do mesmo orçamento divergirem. */
+  function _bdiPctDoItem(orc, it) {
+    var g = (orc && orc.bdi) ? num(orc.bdi.percentual) : 0;
+    var d = (orc && orc.bdiDiferenciado) ? num(orc.bdiDiferenciado.percentual) : 0;
+    if (!(it && it.bdiDiferenciado === true && d > 0)) return g;
+    var cfg = O().garantirConfig(orc);
+    return cfg.bdiIncidencia === "final" ? g : d;
+  }
+  /* ⚠ BDI do ÓRGÃO para a referência de um item (refDoItem). Revisão de 15/12/2026, achado A1: com `bdiRef` lido do edital, o item de
+     fornecimento marcado com o BDI diferenciado ganhava o BDI GERAL do órgão — preço sem BDI 1.000, geral 25%, diferenciado 12%: o teto
+     virava 1.250 em vez de 1.120, o aviso "acima da referência" calava entre os dois e o desconto linear partia de 1.250, anulando o
+     diferenciado. Item marcado com o diferenciado ativo usa o diferenciado do edital (`bdiRefDif` do pacote, senão o do orçamento). */
+  function _bdiRefDoItem(orc, it, c) {
+    var dif = it && it.bdiDiferenciado === true && orc && orc.bdiDiferenciado && num(orc.bdiDiferenciado.percentual) > 0
+      && O().garantirConfig(orc).bdiIncidencia !== "final";
+    if (dif) {
+      if (c && c.bdiRefDif != null && num(c.bdiRefDif) > 0) return num(c.bdiRefDif);
+      return _bdiPctDoItem(orc, it);
+    }
+    return num(c.bdiRef);
+  }
   function _lcCt(x) { return Math.round(Number(x) * 100); }
   function _lcDc(n) { return Math.round(n) / 100; }
   /* O que o MOTOR do orçamento (Orcamento.calcular) faz com um custo unitário `c` e a quantidade `q`: preço usado e total do item.
@@ -301,8 +323,15 @@
     }
     return null;
   }
+  /* BDI DIFERENCIADO POR ITEM: o fator (1 + BDI) deixa de ser um só para o orçamento. Cada linha da readequação carrega o seu (`f`)
+     e as contas acima passam a ler o fator da linha, não o do `ctx`. Sem item diferenciado, `f` é igual ao do `ctx` e nada muda. */
+  function _lcCtxF(ctx, f) {
+    if (f == null || f === ctx.f) return ctx;
+    return { a: ctx.a, modo: ctx.modo, exato: ctx.exato, f: f, trunca: ctx.trunca };
+  }
   function _lcAplicarFator(ctx, b, fator) {
     var st, c;
+    ctx = _lcCtxF(ctx, b.f);
     if (!ctx.exato) {
       var T = _lcDc(_lcCt(ctx.a.unitario(b.pu0 * fator, ctx.modo)));
       if (!(T > 0)) T = 0.01;     /* preço unitário zero não é proposta */
@@ -320,7 +349,7 @@
       if (!melhor) return null;
       st = melhor.s;
     }
-    return { etapaId: b.etapaId, itemId: b.itemId, numero: b.numero, q: b.q, opcional: b.opcional, ref: b.ref, custo: b.custo, pu0: b.pu0, total0: b.total0,
+    return { etapaId: b.etapaId, itemId: b.itemId, numero: b.numero, q: b.q, opcional: b.opcional, ref: b.ref, custo: b.custo, pu0: b.pu0, total0: b.total0, f: b.f,
       c: st.c, pu: st.pu, total: st.total, totalFator: st.total, mexeu: 0 };
   }
   function _lcSoma(linhas) {
@@ -331,6 +360,7 @@
   /* Menor mudança de preço que MOVE o total do item na direção `dir` (+1/-1): { c, pu, total, d (centavos) } ou null. */
   function _lcPasso(ctx, l, dir) {
     var k, c, pu, st, d;
+    ctx = _lcCtxF(ctx, l.f);
     for (k = 1; k <= 5; k++) {
       if (ctx.exato) c = _lcDc(_lcCt(l.c) + dir * k);
       else {
@@ -621,6 +651,17 @@
       lic.dataBase = s(bloco.data_base);
       lic.precosIncluemBdi = bloco.precos_incluem_bdi === true;
       lic.devolverPara = s(bloco.devolver_para);
+      /* BDI DIFERENCIADO do edital (Súmula TCU 253 / Acórdão 2622/2013), campo OPCIONAL do pacote:
+         `bdi_diferenciado: { percentual, params? }` → `orc.bdiDiferenciado`. Os itens que o usam chegam marcados no próprio orçamento
+         do pacote (`item.bdiDiferenciado: true`) e passam como vieram. Pacote sem o campo não mexe no que o orçamento já tem
+         (importar de novo é idempotente); percentual inválido (≤ 0 ou ≥ 100) é ignorado, nunca vira BDI. */
+      var bdd = bloco.bdi_diferenciado;
+      if (bdd && typeof bdd === "object" && !Array.isArray(bdd) && num(bdd.percentual) > 0 && num(bdd.percentual) < 100) {
+        orc.bdiDiferenciado = { percentual: num(bdd.percentual) };
+        if (bdd.params && typeof bdd.params === "object" && !Array.isArray(bdd.params)) {
+          try { orc.bdiDiferenciado.params = JSON.parse(JSON.stringify(bdd.params)); } catch (eBd) {}
+        }
+      }
       /* campo PROPOSTO ao CertamePRO (docs/LANCE-READEQUADO.md): o último lance do certame. Ausente no pacote de hoje; quando vier, a tela de readequar já abre com ele. */
       if (bloco.ultimo_lance != null && num(bloco.ultimo_lance) > 0) lic.ultimoLance = num(bloco.ultimo_lance);
       /* link para voltar à tela do certame depois de devolver (só http/https;
@@ -1131,8 +1172,8 @@
            de sempre (avisos), mas a coluna compara sem × sem e diz "s/ BDI" */
         var pct0, ass0 = false;
         if (c && c.precosIncluemBdi) pct0 = 0;
-        else if (c && c.bdiRef != null) pct0 = num(c.bdiRef);
-        else { pct0 = (orc && orc.bdi ? num(orc.bdi.percentual) : 0); ass0 = true; }
+        else if (c && c.bdiRef != null) pct0 = _bdiRefDoItem(orc, it, c);
+        else { pct0 = _bdiPctDoItem(orc, it); ass0 = true; }
         nb.comBdi = tr2(pSem * (1 + pct0 / 100)); nb.bdiAssumido = ass0; nb.doOrgao = false; nb.soSemBdi = true;
         return nb;
       }
@@ -1155,8 +1196,8 @@
       }
       var pct, assumido = false;
       if (c.precosIncluemBdi) pct = 0;
-      else if (c.bdiRef != null) pct = num(c.bdiRef);
-      else { pct = (orc.bdi ? num(orc.bdi.percentual) : 0); assumido = true; }
+      else if (c.bdiRef != null) pct = _bdiRefDoItem(orc, it, c);
+      else { pct = _bdiPctDoItem(orc, it); assumido = true; }
       base.comBdi = c.precosIncluemBdi ? tr2(reg.preco) : tr2(reg.preco * (1 + pct / 100));
       base.bdiAssumido = assumido; base.doOrgao = false;
       return base;
@@ -1311,9 +1352,9 @@
      * desfazer. Não convive com o "Fechar valor" ativo: os dois escrevem o
      * mesmo custo e o desfazer de um restauraria o preço errado do outro.
      * ------------------------------------------------------------------ */
-    _custoParaPU: function (orc, alvoPU) {
+    _custoParaPU: function (orc, alvoPU, it) {
       var cfg = O().garantirConfig(orc), a = A(), modo = cfg.arredondamento;
-      var pct = (orc.bdi ? num(orc.bdi.percentual) : 0), f = 1 + pct / 100;
+      var pct = _bdiPctDoItem(orc, it), f = 1 + pct / 100;   // `it` marcado com BDI diferenciado usa o diferenciado
       function pu(cu) { return a && a.unitario ? a.unitario(cu * f, modo) : tr2(cu * f); }
       var cu = tr2(alvoPU / f);
       if (!(cu > 0)) cu = 0.01;
@@ -1368,7 +1409,7 @@
         if (!ref) { semRef++; return; }
         if (it.qtdPendente || !(num(it.quantidade) > 0)) return;
         var alvo = tr2(ref.comBdi * (1 - d / 100));
-        plano.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, alvoPU: alvo, custo: self._custoParaPU(orc, alvo), item: it });
+        plano.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, alvoPU: alvo, custo: self._custoParaPU(orc, alvo, it), item: it });
       });
       if (!plano.length) return { ok: false, erro: "Nenhum item tem preço de referência do órgão para aplicar o desconto." };
       return { ok: true, pct: d, plano: plano, semReferencia: semRef };
@@ -1677,8 +1718,9 @@
         var it = L.item;
         if (!it || it.qtdPendente || !(num(it.quantidade) > 0) || !(num(L.precoUnit) > 0)) { semBase++; return; }
         var ref = self.refDoItem(orc, it);
-        var s0 = _lcEstado(ctx, L.quantidade, num(it.custoUnitario));
-        base.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, q: L.quantidade, opcional: !!L.opcional,
+        var fIt = 1 + (L.bdiPct != null ? num(L.bdiPct) : pct) / 100;   /* fator DESTA linha (BDI geral ou diferenciado) */
+        var s0 = _lcEstado(_lcCtxF(ctx, fIt), L.quantidade, num(it.custoUnitario));
+        base.push({ f: fIt, etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, q: L.quantidade, opcional: !!L.opcional,
           ref: ref && ref.comBdi > 0 ? ref.comBdi : null, custo: a.unitario(num(it.custoUnitario), modo), c0: num(it.custoUnitario),
           pu0: s0.pu, total0: s0.total });
       });
@@ -1792,7 +1834,7 @@
         if (!(pct > 0) && !(opts.incluirZero && origem === "referencia")) return;
         var alvo = tr2(base * (1 - pct / 100));
         plano.push({ etapaId: L.etapaId, itemId: L.itemId, numero: L.numero, pct: pct, base: base, baseOrigem: origem,
-          alvoPU: alvo, custo: self._custoParaPU(orc, alvo), item: it });
+          alvoPU: alvo, custo: self._custoParaPU(orc, alvo, it), item: it });
       });
       if (erro) return { ok: false, erro: erro };
       return { ok: true, plano: plano, semReferencia: semRef, padrao: padrao };
