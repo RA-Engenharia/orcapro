@@ -248,6 +248,16 @@
      Refaz o ambiente UMA vez com par._lavDireto = os lavatórios que voltam; fica o refeito se ele liga, não ganha pendência e não deixa lavatório voltando */
   function ligar(e) {
     var r = ligarBase(e), par = (e && e.parametros) || {};
+    /* o TQ AUTOMÁTICO no 1º lugar do shaft pode não deixar o ramal chegar (a caixa sifonada sem caminho livre até ele): como a sonda do
+       HidPredio, tenta os outros lugares do shaft e fica no 1º que traça de verdade (16/12/2026, sobrado: 3 dos 4 banheiros de cima) */
+    if (r && !r.ok && r.tqAuto && par._tqLugar == null) {
+      for (var iT = 1; iT < r.tqAuto.lugares; iT++) {
+        var parT = {}; Object.keys(par).forEach(function (k) { parT[k] = par[k]; }); parT._tqLugar = iT;
+        var eT = {}; Object.keys(e).forEach(function (k) { eT[k] = e[k]; }); eT.parametros = parT;
+        var rT = null; try { rT = ligar(eT); } catch (eTq) { rT = null; }
+        if (rT && rT.ok) return rT;
+      }
+    }
     var m = r && r.ok ? r.medidaLavatorio : null;
     if (!m || arr(par._lavDireto).length || par._reservaEncaixe) return r;
     var volta = [];
@@ -399,7 +409,7 @@
   function apagadosDepois(ops) { var a = {}; HK().achatar(ops).forEach(function (o, i) { if ((o.op === "apagar" || o.op === "desanotar") && o.id != null) a[o.id] = i; }); return a; }
   /* o lote que limpa: as esperas provisórias dos kits dos membros e o que o "ligar" anterior pôs (acessórios primeiro) */
   function limpeza(ops, ids, ambId) {
-    var lista = HK().achatar(ops), apag = apagadosDepois(ops), vivos = {}, ordem = { acessorio: 0, trecho: 1, peca: 2, familia: 3, anotar: 4 }, out = [];   // hid:ok ordem de remoção (anotar = a marca do furo na viga baldrame)
+    var lista = HK().achatar(ops), apag = apagadosDepois(ops), vivos = {}, ordem = { acessorio: 0, trecho: 1, peca: 2, familia: 3, anotar: 4, criar: 5 }, out = [];   // hid:ok ordem de remoção (anotar = a marca do furo na viga baldrame; criar = o shaft do TQ automático)
     lista.forEach(function (o, i) {
       if (o.op === "apagar" || o.op === "desanotar" || o.id == null) return;
       var meu = (o.amb === ambId && o.ambParte !== "reaproveitada") || (o.kit != null && ids.indexOf(String(o.kit)) >= 0 && o.kitParte === "espera");
@@ -990,6 +1000,47 @@
       }
       return c0;
     }
+    /* ⚠ TUBO DE QUEDA AUTOMÁTICO (16/12/2026, sobrado de prova do Rogério: os 4 banheiros do 1º pavimento saíram SEM esgoto nenhum — o ligar devolvia
+       "ambiente fora do térreo sem tubo de queda perto" e o Traçar o projeto todo, mesmo falhando, já tinha apagado as esperas dos kits; o caderno
+       saía só com a ÁGUA). Regra da casa: decidir, não devolver. Sem TQ perto, o traçado põe o TQ no SHAFT (o lugar do HidPredio: canto atrás da
+       bacia), do pé abaixo do piso térreo até acima do piso deste pavimento, e o PÉ horizontal até a espera fora da obra (a linha da rede o
+       recolhe numa caixa de inspeção, como o pé do prédio). DN pela Tabela 6 da NBR 8160 (UHC do ambiente, nunca menor que o maior ramal). O topo
+       ganha a ventilação primária no bloco de baixo. Marca amb/ambParte "tq": refazer o ambiente apaga e refaz o mesmo. parametros.tqAutomatico
+       = false devolve a pendência de antes. */
+    if (!tqs.length && !terreo && par.tqAutomatico !== false) { var tqA = tqAutomatico(); if (tqA) tqs = [tqA]; }
+    function tqAutomatico() {
+      var HP = dep("HidPredio", "./hidpredio.js"); if (!HP || !HP._int || !HP._int.shaftCandidatos) return null;
+      /* os lugares do shaft: primeiro os do HidPredio (o lado da bacia oposto à água), depois os do OUTRO lado — no BWC suíte 03 do sobrado a caixa
+         sifonada ficou entre a bacia e o lavatório e o ramal dela não cruzava o da bacia até o TQ do lado de lá (16/12/2026) */
+      var sc = HP._int.shaftCandidatos(estado, avaliarFam, M.fams, par), l1 = sc ? arr(sc.lista) : [], l2 = [];
+      if (l1.length) [1, -1].forEach(function (sgB) { var p2 = {}; Object.keys(par).forEach(function (k) { p2[k] = par[k]; }); p2._ladoShaft = sgB; var sc2 = HP._int.shaftCandidatos(estado, avaliarFam, M.fams, p2);
+        arr(sc2 && sc2.lista).forEach(function (q) { if (!l1.concat(l2).some(function (w) { return d2(w.tq, q.tq) < 0.05; })) l2.push(q); }); });   // hid:ok 5 cm: o mesmo lugar
+      var lugares = l1.concat(l2), iL = Math.max(0, Math.floor(num(par._tqLugar, 0))), S = lugares[iL] || null;
+      out.tqAuto = { lugares: lugares.length, lugar: iL };
+      if (!S) { aviso("tubo de queda automático não posto: " + ((sc && sc.erro) || "sem lugar para o shaft"), ids); return null; }
+      var uhc = 0, dnMax = 0;
+      M.fams.forEach(function (f) {
+        var tipo = K.tipoDaFamilia(f.famId, f.tipoId), c = ctx.consulta("es.aparelhos", { aparelho: tipo }, "uhc", "tubo de queda: UHC de " + tipo); if (c && c.ok) uhc += num(c.valor, 0);
+        K._int.conectores(avaliarFam, f).forEach(function (q) { if (q.sistema === "esgoto") dnMax = Math.max(dnMax, num(q.dn, 0)); });
+      });
+      var tb = arr(ctx.linhas("es.tubo_queda", null, "tubo de queda")), ate = function (l) { return l.pavimentos_max !== "*" && num(l.pavimentos_max, -1) >= 1; };
+      var lin = tb.filter(function (l) { return ate(l) && num(l.uhc_max, -1) >= uhc && num(l.dn, 0) >= dnMax; }).sort(function (a, b) { return a.dn - b.dn; })[0];
+      if (!lin) { pend("es.tubo_queda", "DN do tubo de queda automático sem linha na Tabela 6 (NBR 8160) para " + uhc + " UHC: ponha o TQ no shaft", ids, { tipo: "modelar", sistema: "esgoto", elemento: "tubo_queda" }); return null; }
+      var dnTQ = (B.MATERIAIS.pvc_esgoto.dns || []).filter(function (d) { return d >= lin.dn; })[0] || lin.dn, P0 = S.tq;
+      var yPe = r4(baseObra - HP.GEO_PREDIO.peQueda), yTq = r4(piso + HP.GEO_PREDIO.acimaUltimoPiso);
+      var E = esperaFora(noPavimento(obstTodos, baseObra, par).paredes, P0, par, estado.hidRedes, estado);
+      if (!E) { pend("amb.tubo_queda", "tubo de queda automático: sem paredes no térreo para achar o lado de fora da obra (o pé do TQ não tem para onde sair) — ponha o TQ no shaft", ids, { tipo: "modelar", sistema: "esgoto", elemento: "tubo_queda" }); return null; }
+      var iPe = B.declMinDn("esgoto", dnTQ) / 100, Lpe = d2(P0, E), id = ambId + "-tq";
+      novas.push({ op: "trecho", id: id, sistema: "esgoto", material: "pvc_esgoto", dn: dnTQ, p1: { x: r4(P0.x), y: yTq, z: r4(P0.z) }, p2: { x: r4(P0.x), y: yPe, z: r4(P0.z) }, vertical: true, amb: ambId, ambParte: "tq" });
+      novas.push({ op: "trecho", id: id + "-pe", sistema: "esgoto", material: "pvc_esgoto", dn: dnTQ, p1: { x: r4(P0.x), y: yPe, z: r4(P0.z) }, p2: { x: r4(E.x), y: r4(yPe - Lpe * iPe), z: r4(E.z) }, continua: "p2", amb: ambId, ambParte: "tq" });
+      /* o SHAFT modelado e orçado (o mesmo do prédio, HidPredio.fechamentoShaft): sem ele o TQ ficava APARENTE no banheiro e no cômodo de baixo
+         (auditor: "tubo de esgoto ambamb7-tq corre 235 cm aparente") */
+      var FS = HP._int.fechamentoShaft ? HP._int.fechamentoShaft(estado, { S: P0, atras: S.atras, pavs: [baseObra, piso], par: par, pid: id, rotulo: "Shaft do tubo de queda " + id, pts: [{ p: P0, mat: "pvc_esgoto", dn: dnTQ }],
+        marca: function (o) { o.amb = ambId; o.ambParte = "tq"; return o; } }) : null;
+      if (FS) FS.ops.forEach(function (o) { novas.push(o); });
+      decide("amb.tq_auto", "Tubo de queda " + id + " DN " + dnTQ + " posto pelo traçado no shaft (" + S.onde + "): " + uhc + " UHC, Tabela 6 da NBR 8160; desce até " + f2(yPe) + " m e o pé sai a " + f2(iPe * 100) + " % até a espera fora da obra, onde a rede põe a caixa de inspeção." + (FS && FS.ops.length ? " Shaft fechado em drywall de face simples (SINAPI " + FS.sinapi[0] + ") em " + (FS.ops.length / 2) + " pavimento(s): o tubo não fica aparente." : ""));
+      return { id: id, x: r4(P0.x), z: r4(P0.z), yBase: yPe, yTopo: yTq, auto: true };
+    }
     if (tqs.length) {
       destinos.esgoto = { tipo: "tubo_queda", id: tqs[0].id, x: tqs[0].x, z: tqs[0].z, yBase: tqs[0].yBase, yTopo: tqs[0].yTopo, existente: true,
         ventilado: verticais(estado, "ventilacao", gerados).some(function (v) { return d2(v, tqs[0]) <= B.TOL && v.yBase <= tqs[0].yTopo + B.TOL; }) };
@@ -1000,9 +1051,9 @@
         var tq0 = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return String(t.id) === String(tqs[0].id); })[0], dnTq = tq0 ? num(tq0.dn, 100) : 100;   // hid:ok DN do TQ do modelo; 100 só se o trecho sumiu
         var tpQ = topoVentilacao(estado, piso, tetoA, NR), idVp = ambId + "-tq-vp";
         if (!(tpQ && isFinite(tpQ.y) && tpQ.y > tqs[0].yTopo + B.TOL)) { pend("amb.tq_vp", "o tubo de queda " + tqs[0].id + " não tem ventilação primária no topo e o terminal acima da cobertura não coube (topo a " + f2(tqs[0].yTopo) + " m): prolongue até acima da cobertura (NBR 8160 4.3.6)", [tqs[0].id]); return; }
-        novas.push({ op: "trecho", id: idVp, sistema: "ventilacao", material: "pvc_esgoto", dn: dnTq, p1: { x: r4(tqs[0].x), y: r4(tqs[0].yTopo), z: r4(tqs[0].z) }, p2: { x: r4(tqs[0].x), y: r4(tpQ.y), z: r4(tqs[0].z) }, vertical: true, amb: ambId, ambParte: "ventilacao" });
+        novas.push({ op: "trecho", id: idVp, sistema: "ventilacao", material: "pvc_esgoto", dn: dnTq, p1: { x: r4(tqs[0].x), y: r4(tqs[0].yTopo), z: r4(tqs[0].z) }, p2: { x: r4(tqs[0].x), y: r4(tpQ.y), z: r4(tqs[0].z) }, vertical: true, tomada: tqs[0].id, continua: "p1", amb: ambId, ambParte: "ventilacao" });   /* tomada + continua no pé = o prolongamento do TQ (js/biminst.js, ventilação primária): sem as duas o topo do TQ e o pé do prolongamento ficavam como 2 pontas soltas (16/12/2026) */
         if (B.PECAS.terminal_ventilacao && arr(B.PECAS.terminal_ventilacao.dns).indexOf(String(dnTq)) >= 0) novas.push({ op: "peca", id: idVp + "-terminal", peca: "terminal_ventilacao", sistema: "ventilacao", dn: String(dnTq), x: r4(tqs[0].x), y: r4(tpQ.y), z: r4(tqs[0].z), amb: ambId, ambParte: "ventilacao" });
-        else { novas[novas.length - 1].continua = "p2"; pend("amb.ventilacao.terminal", "terminal de ventilação DN " + dnTq + " sem peça no catálogo: a ponta do prolongamento do TQ " + tqs[0].id + " ficou aberta", [idVp]); }
+        else { novas[novas.length - 1].continua = "ambos"; pend("amb.ventilacao.terminal", "terminal de ventilação DN " + dnTq + " sem peça no catálogo: a ponta do prolongamento do TQ " + tqs[0].id + " ficou aberta", [idVp]); }
         aviso("tubo de queda " + tqs[0].id + " sem ventilação primária no topo: acrescentado o prolongamento DN " + dnTq + " até " + f2(tpQ.y) + " m (" + tpQ.origem + ") com o terminal — o tubo de queda do projeto não foi alterado", [tqs[0].id, idVp], null);
         if (tpQ.pend) pend(tpQ.pend.chave, tpQ.pend.motivo, [idVp]);
       })();
@@ -1309,7 +1360,10 @@
     var pias = aparelhos.filter(function (a) { return a.aparelho === "pia_cozinha"; }), cgsRota = [], cgUsadas = {};
     if (pias.length) {
       var pE = null; pias.forEach(function (pa) { pa.conectores.forEach(function (c) { if (c.sistema === "esgoto" && !pE) pE = c; }); });
-      if (pE) dispositivosFamilia(estado).filter(function (q) { return q.tipo === "caixa_gordura" && d2(q.f, pE) <= geo(par, "raioCaixaGordura"); })
+      /* ⚠ a caixa de gordura que o traçado de OUTRO ambiente pôs não é "do usuário" (16/12/2026, sobrado: a cozinha reaproveitava a da cozinha externa
+         e a ENTERRAVA 19 cm para o ramal dela — os dois tubos da cozinha externa ficavam soltos acima dos conectores). Só a sem dono ou a deste ambiente */
+      var donoFam = {}; vivas(opsLimpo).forEach(function (o) { if (o && o.op === "familia" && o.id != null && o.amb != null) donoFam[String(o.id)] = String(o.amb); });
+      if (pE) dispositivosFamilia(estado).filter(function (q) { return q.tipo === "caixa_gordura" && d2(q.f, pE) <= geo(par, "raioCaixaGordura") && !(donoFam[String(q.id)] && donoFam[String(q.id)] !== String(ambId)); })
         .sort(function (a, b) { return d2(a.f, pE) - d2(b.f, pE); }).slice(0, 1).forEach(function (q) {
           var Ig = HI(), dCg = Ig ? Ig.dentro(estado, q.f, { parametros: par }) : { dentro: false };
           if (dCg.dentro) {
@@ -1853,6 +1907,9 @@
                a ponta do ventilador "terminava no ralo" e o Verificar acusava sistemas misturados (caso do Rogério, 18/10/2026) */
             if (hubsV.some(function (k) { return d2(P, k) <= num((B.PECAS[k.peca] || {}).captura, 0) + raio(num(t.dn, 0)) + geo(par, "folga"); })) return;
             if (modo.te && !teCabe(t, P, ic === q0.cam.length - 1)) return;   /* o tê não cabe entre as conexões das duas pontas do tubo */
+            /* ⚠ a tomada COLADA na ponta do trecho (16/12/2026, sobrado: o centro da faixa do tê caiu a 4 mm do nó es-6/es-7): a ventilação ficava fora do nó, solta,
+               e o Verificar acusava "continua que não é espera permitida" — o tê precisa de tubo reto dos dois lados, nunca no vértice */
+            if (d3(P, t.p1) < 0.02 || d3(P, t.p2) < 0.02) return;   // hid:ok 2 cm: menos que isso é o próprio nó
             var sP = c.s0 + s;
             /* a tomada longe das conexões do ramal (a junção com o DN 100 da bacia, as curvas): o tê precisa do tubo reto */
             if (trs.some(function (u) {

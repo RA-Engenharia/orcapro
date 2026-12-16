@@ -5509,7 +5509,7 @@ if (V.continua !== "p1" && V.continua !== "ambos") preso = true;
 if (preso) break;
 var fim = ruim.lado ? T.p2 : T.p1, outro = ruim.lado ? T.p1 : T.p2, Lt = Math.hypot(outro.x - fim.x, outro.y - fim.y, outro.z - fim.z);
 var s = (ruim.preciso + 0.003) / Lt;
-if (!(s < 1)) break;
+if (!(s < 1) || (1 - s) * Lt < 0.02) break;
 if (espera && Math.hypot(fim.x + (outro.x - fim.x) * s - N.x, fim.z + (outro.z - fim.z) * s - N.z) > DESLOC_ESPERA) break;
 var Q = { x: g4(fim.x + (outro.x - fim.x) * s), y: g4(fim.y + (outro.y - fim.y) * s), z: g4(fim.z + (outro.z - fim.z) * s) }, dx = Q.x - N.x, dz = Q.z - N.z;
 var velhos = bloco.map(function (U) { return { U: U, p1: cop(U.p1), p2: cop(U.p2) }; });
@@ -8941,6 +8941,14 @@ return r;
 }
 function ligar(e) {
 var r = ligarBase(e), par = (e && e.parametros) || {};
+if (r && !r.ok && r.tqAuto && par._tqLugar == null) {
+for (var iT = 1; iT < r.tqAuto.lugares; iT++) {
+var parT = {}; Object.keys(par).forEach(function (k) { parT[k] = par[k]; }); parT._tqLugar = iT;
+var eT = {}; Object.keys(e).forEach(function (k) { eT[k] = e[k]; }); eT.parametros = parT;
+var rT = null; try { rT = ligar(eT); } catch (eTq) { rT = null; }
+if (rT && rT.ok) return rT;
+}
+}
 var m = r && r.ok ? r.medidaLavatorio : null;
 if (!m || arr(par._lavDireto).length || par._reservaEncaixe) return r;
 var volta = [];
@@ -9064,7 +9072,7 @@ return { id: amb ? "amb" + amb.id : "amb" + lista[0].id, bim: amb, fams: lista, 
 function opsAmbiente(ops, id) { return HK().achatar(ops).filter(function (o) { return o.amb === id && o.op !== "apagar" && o.op !== "desanotar"; }); }
 function apagadosDepois(ops) { var a = {}; HK().achatar(ops).forEach(function (o, i) { if ((o.op === "apagar" || o.op === "desanotar") && o.id != null) a[o.id] = i; }); return a; }
 function limpeza(ops, ids, ambId) {
-var lista = HK().achatar(ops), apag = apagadosDepois(ops), vivos = {}, ordem = { acessorio: 0, trecho: 1, peca: 2, familia: 3, anotar: 4 }, out = [];
+var lista = HK().achatar(ops), apag = apagadosDepois(ops), vivos = {}, ordem = { acessorio: 0, trecho: 1, peca: 2, familia: 3, anotar: 4, criar: 5 }, out = [];
 lista.forEach(function (o, i) {
 if (o.op === "apagar" || o.op === "desanotar" || o.id == null) return;
 var meu = (o.amb === ambId && o.ambParte !== "reaproveitada") || (o.kit != null && ids.indexOf(String(o.kit)) >= 0 && o.kitParte === "espera");
@@ -9511,6 +9519,36 @@ c0.x = pe.x; c0.z = pe.z; c0.movida = pe; ciMov[c0.id] = pe;
 }
 return c0;
 }
+if (!tqs.length && !terreo && par.tqAutomatico !== false) { var tqA = tqAutomatico(); if (tqA) tqs = [tqA]; }
+function tqAutomatico() {
+var HP = dep("HidPredio", "./hidpredio.js"); if (!HP || !HP._int || !HP._int.shaftCandidatos) return null;
+var sc = HP._int.shaftCandidatos(estado, avaliarFam, M.fams, par), l1 = sc ? arr(sc.lista) : [], l2 = [];
+if (l1.length) [1, -1].forEach(function (sgB) { var p2 = {}; Object.keys(par).forEach(function (k) { p2[k] = par[k]; }); p2._ladoShaft = sgB; var sc2 = HP._int.shaftCandidatos(estado, avaliarFam, M.fams, p2);
+arr(sc2 && sc2.lista).forEach(function (q) { if (!l1.concat(l2).some(function (w) { return d2(w.tq, q.tq) < 0.05; })) l2.push(q); }); });
+var lugares = l1.concat(l2), iL = Math.max(0, Math.floor(num(par._tqLugar, 0))), S = lugares[iL] || null;
+out.tqAuto = { lugares: lugares.length, lugar: iL };
+if (!S) { aviso("tubo de queda automático não posto: " + ((sc && sc.erro) || "sem lugar para o shaft"), ids); return null; }
+var uhc = 0, dnMax = 0;
+M.fams.forEach(function (f) {
+var tipo = K.tipoDaFamilia(f.famId, f.tipoId), c = ctx.consulta("es.aparelhos", { aparelho: tipo }, "uhc", "tubo de queda: UHC de " + tipo); if (c && c.ok) uhc += num(c.valor, 0);
+K._int.conectores(avaliarFam, f).forEach(function (q) { if (q.sistema === "esgoto") dnMax = Math.max(dnMax, num(q.dn, 0)); });
+});
+var tb = arr(ctx.linhas("es.tubo_queda", null, "tubo de queda")), ate = function (l) { return l.pavimentos_max !== "*" && num(l.pavimentos_max, -1) >= 1; };
+var lin = tb.filter(function (l) { return ate(l) && num(l.uhc_max, -1) >= uhc && num(l.dn, 0) >= dnMax; }).sort(function (a, b) { return a.dn - b.dn; })[0];
+if (!lin) { pend("es.tubo_queda", "DN do tubo de queda automático sem linha na Tabela 6 (NBR 8160) para " + uhc + " UHC: ponha o TQ no shaft", ids, { tipo: "modelar", sistema: "esgoto", elemento: "tubo_queda" }); return null; }
+var dnTQ = (B.MATERIAIS.pvc_esgoto.dns || []).filter(function (d) { return d >= lin.dn; })[0] || lin.dn, P0 = S.tq;
+var yPe = r4(baseObra - HP.GEO_PREDIO.peQueda), yTq = r4(piso + HP.GEO_PREDIO.acimaUltimoPiso);
+var E = esperaFora(noPavimento(obstTodos, baseObra, par).paredes, P0, par, estado.hidRedes, estado);
+if (!E) { pend("amb.tubo_queda", "tubo de queda automático: sem paredes no térreo para achar o lado de fora da obra (o pé do TQ não tem para onde sair) — ponha o TQ no shaft", ids, { tipo: "modelar", sistema: "esgoto", elemento: "tubo_queda" }); return null; }
+var iPe = B.declMinDn("esgoto", dnTQ) / 100, Lpe = d2(P0, E), id = ambId + "-tq";
+novas.push({ op: "trecho", id: id, sistema: "esgoto", material: "pvc_esgoto", dn: dnTQ, p1: { x: r4(P0.x), y: yTq, z: r4(P0.z) }, p2: { x: r4(P0.x), y: yPe, z: r4(P0.z) }, vertical: true, amb: ambId, ambParte: "tq" });
+novas.push({ op: "trecho", id: id + "-pe", sistema: "esgoto", material: "pvc_esgoto", dn: dnTQ, p1: { x: r4(P0.x), y: yPe, z: r4(P0.z) }, p2: { x: r4(E.x), y: r4(yPe - Lpe * iPe), z: r4(E.z) }, continua: "p2", amb: ambId, ambParte: "tq" });
+var FS = HP._int.fechamentoShaft ? HP._int.fechamentoShaft(estado, { S: P0, atras: S.atras, pavs: [baseObra, piso], par: par, pid: id, rotulo: "Shaft do tubo de queda " + id, pts: [{ p: P0, mat: "pvc_esgoto", dn: dnTQ }],
+marca: function (o) { o.amb = ambId; o.ambParte = "tq"; return o; } }) : null;
+if (FS) FS.ops.forEach(function (o) { novas.push(o); });
+decide("amb.tq_auto", "Tubo de queda " + id + " DN " + dnTQ + " posto pelo traçado no shaft (" + S.onde + "): " + uhc + " UHC, Tabela 6 da NBR 8160; desce até " + f2(yPe) + " m e o pé sai a " + f2(iPe * 100) + " % até a espera fora da obra, onde a rede põe a caixa de inspeção." + (FS && FS.ops.length ? " Shaft fechado em drywall de face simples (SINAPI " + FS.sinapi[0] + ") em " + (FS.ops.length / 2) + " pavimento(s): o tubo não fica aparente." : ""));
+return { id: id, x: r4(P0.x), z: r4(P0.z), yBase: yPe, yTopo: yTq, auto: true };
+}
 if (tqs.length) {
 destinos.esgoto = { tipo: "tubo_queda", id: tqs[0].id, x: tqs[0].x, z: tqs[0].z, yBase: tqs[0].yBase, yTopo: tqs[0].yTopo, existente: true,
 ventilado: verticais(estado, "ventilacao", gerados).some(function (v) { return d2(v, tqs[0]) <= B.TOL && v.yBase <= tqs[0].yTopo + B.TOL; }) };
@@ -9518,9 +9556,9 @@ if (!destinos.esgoto.ventilado && par.ventilacaoPrimariaTQ !== false) (function 
 var tq0 = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return String(t.id) === String(tqs[0].id); })[0], dnTq = tq0 ? num(tq0.dn, 100) : 100;
 var tpQ = topoVentilacao(estado, piso, tetoA, NR), idVp = ambId + "-tq-vp";
 if (!(tpQ && isFinite(tpQ.y) && tpQ.y > tqs[0].yTopo + B.TOL)) { pend("amb.tq_vp", "o tubo de queda " + tqs[0].id + " não tem ventilação primária no topo e o terminal acima da cobertura não coube (topo a " + f2(tqs[0].yTopo) + " m): prolongue até acima da cobertura (NBR 8160 4.3.6)", [tqs[0].id]); return; }
-novas.push({ op: "trecho", id: idVp, sistema: "ventilacao", material: "pvc_esgoto", dn: dnTq, p1: { x: r4(tqs[0].x), y: r4(tqs[0].yTopo), z: r4(tqs[0].z) }, p2: { x: r4(tqs[0].x), y: r4(tpQ.y), z: r4(tqs[0].z) }, vertical: true, amb: ambId, ambParte: "ventilacao" });
+novas.push({ op: "trecho", id: idVp, sistema: "ventilacao", material: "pvc_esgoto", dn: dnTq, p1: { x: r4(tqs[0].x), y: r4(tqs[0].yTopo), z: r4(tqs[0].z) }, p2: { x: r4(tqs[0].x), y: r4(tpQ.y), z: r4(tqs[0].z) }, vertical: true, tomada: tqs[0].id, continua: "p1", amb: ambId, ambParte: "ventilacao" });
 if (B.PECAS.terminal_ventilacao && arr(B.PECAS.terminal_ventilacao.dns).indexOf(String(dnTq)) >= 0) novas.push({ op: "peca", id: idVp + "-terminal", peca: "terminal_ventilacao", sistema: "ventilacao", dn: String(dnTq), x: r4(tqs[0].x), y: r4(tpQ.y), z: r4(tqs[0].z), amb: ambId, ambParte: "ventilacao" });
-else { novas[novas.length - 1].continua = "p2"; pend("amb.ventilacao.terminal", "terminal de ventilação DN " + dnTq + " sem peça no catálogo: a ponta do prolongamento do TQ " + tqs[0].id + " ficou aberta", [idVp]); }
+else { novas[novas.length - 1].continua = "ambos"; pend("amb.ventilacao.terminal", "terminal de ventilação DN " + dnTq + " sem peça no catálogo: a ponta do prolongamento do TQ " + tqs[0].id + " ficou aberta", [idVp]); }
 aviso("tubo de queda " + tqs[0].id + " sem ventilação primária no topo: acrescentado o prolongamento DN " + dnTq + " até " + f2(tpQ.y) + " m (" + tpQ.origem + ") com o terminal — o tubo de queda do projeto não foi alterado", [tqs[0].id, idVp], null);
 if (tpQ.pend) pend(tpQ.pend.chave, tpQ.pend.motivo, [idVp]);
 })();
@@ -9766,7 +9804,8 @@ if (caixa && csOp) caixa._op = csOp;
 var pias = aparelhos.filter(function (a) { return a.aparelho === "pia_cozinha"; }), cgsRota = [], cgUsadas = {};
 if (pias.length) {
 var pE = null; pias.forEach(function (pa) { pa.conectores.forEach(function (c) { if (c.sistema === "esgoto" && !pE) pE = c; }); });
-if (pE) dispositivosFamilia(estado).filter(function (q) { return q.tipo === "caixa_gordura" && d2(q.f, pE) <= geo(par, "raioCaixaGordura"); })
+var donoFam = {}; vivas(opsLimpo).forEach(function (o) { if (o && o.op === "familia" && o.id != null && o.amb != null) donoFam[String(o.id)] = String(o.amb); });
+if (pE) dispositivosFamilia(estado).filter(function (q) { return q.tipo === "caixa_gordura" && d2(q.f, pE) <= geo(par, "raioCaixaGordura") && !(donoFam[String(q.id)] && donoFam[String(q.id)] !== String(ambId)); })
 .sort(function (a, b) { return d2(a.f, pE) - d2(b.f, pE); }).slice(0, 1).forEach(function (q) {
 var Ig = HI(), dCg = Ig ? Ig.dentro(estado, q.f, { parametros: par }) : { dentro: false };
 if (dCg.dentro) {
@@ -10175,6 +10214,7 @@ if (c.s0 + s < sMin - EPS) return;
 var f = s / c.e.L, P = { x: r4(t.p1.x + (t.p2.x - t.p1.x) * f), y: r4(t.p1.y + (t.p2.y - t.p1.y) * f), z: r4(t.p1.z + (t.p2.z - t.p1.z) * f) }, viol = 0, dists = [];
 if (hubsV.some(function (k) { return d2(P, k) <= num((B.PECAS[k.peca] || {}).captura, 0) + raio(num(t.dn, 0)) + geo(par, "folga"); })) return;
 if (modo.te && !teCabe(t, P, ic === q0.cam.length - 1)) return;
+if (d3(P, t.p1) < 0.02 || d3(P, t.p2) < 0.02) return;
 var sP = c.s0 + s;
 if (trs.some(function (u) {
 if (u === t) return false;
@@ -12280,7 +12320,7 @@ lista.push({ tq: S, cv: P(S, fr, -a), af: P(S, fr, -2 * a), parede: w.id, onde: 
 }
 var sAF = 0, nAF = 0;
 fams.forEach(function (f) { K._int.conectores(avaliarFam, f).forEach(function (c) { if (c.sistema === "agua_fria") { sAF += (c.x - O.x) * u.x + (c.z - O.z) * u.z; nAF++; } }); });
-var sg2 = nAF && sAF / nAF > 0 ? -1 : 1, av = avaliarFam ? avaliarFam(bac.famId, bac.tipoId, bac.inst || {}) : null, meia = av && av.caixa ? Math.max(Math.abs(num(av.caixa.x0, 0)), Math.abs(num(av.caixa.x1, 0))) : geo(par, "meiaBacia");
+var sg2 = par && (par._ladoShaft === 1 || par._ladoShaft === -1) ? par._ladoShaft : (nAF && sAF / nAF > 0 ? -1 : 1), av = avaliarFam ? avaliarFam(bac.famId, bac.tipoId, bac.inst || {}) : null, meia = av && av.caixa ? Math.max(Math.abs(num(av.caixa.x0, 0)), Math.abs(num(av.caixa.x1, 0))) : geo(par, "meiaBacia");
 var v2 = { x: u.x * sg2, z: u.z * sg2 };
 for (var k = 0; k < geo(par, "lugaresShaft"); k++) {
 var S2 = P(P(face, fr, rc), v2, meia + rc + 2 * a + k * ps);
@@ -12303,6 +12343,36 @@ if (o.predio === id || (o.kit != null && copiados[String(o.kit)]) || (o.amb != n
 });
 Object.keys(vivos).sort(function (a, b) { return ordem[vivos[a]] - ordem[vivos[b]]; }).forEach(function (k) { out.push({ op: vivos[k] === "anotar" ? "desanotar" : "apagar", id: k, predio: id, predioParte: "limpar" }); });
 return out;
+}
+function fechamentoShaft(st, o) {
+var K = HK(), HEs = dep("HidEmbutido", "./biminstembutido.js"), BEs = BE(), S = o.S, par = o.par, pid = o.pid, out = [];
+if (!(HEs && BEs && BEs.parede && o.atras)) return null;
+var b = o.atras, Lb = Math.sqrt(b.x * b.x + b.z * b.z); if (!(Lb > EPS)) return null;
+b = { x: b.x / Lb, z: b.z / Lb };
+var fr = { x: -b.x, z: -b.z }, u = { x: -b.z, z: b.x }, fol = HEs.GEO.folgaEnchimento;
+var GBs = dep("HidGeo", "./biminstgeo.js");
+function rr(mat, dn) { try { var c = GBs && GBs.cotasTubo ? GBs.cotasTubo(mat, dn) : null; if (c && c.de > 0) return c.de / 2000; } catch (eC) {} return dn / 2000; }
+var pts = arr(o.pts).map(function (q) { return { p: q.p, r: rr(q.mat, q.dn) }; });
+function loc(q) { var dx = q.x - S.x, dz = q.z - S.z; return { s: dx * u.x + dz * u.z, f: dx * fr.x + dz * fr.z }; }
+var s0 = Infinity, s1 = -Infinity, f0 = Infinity, f1 = -Infinity;
+pts.forEach(function (q) { var l = loc(q.p); s0 = Math.min(s0, l.s - q.r - fol); s1 = Math.max(s1, l.s + q.r + fol); f0 = Math.min(f0, l.f - q.r - fol); f1 = Math.max(f1, l.f + q.r + fol); });
+arr(o.pavs).forEach(function (yb, k) {
+var yM = r4(yb + geo(par, "margemNo") * 4), Pt = HEs.paredeAtras(st, { x: S.x, y: yM, z: S.z }, b, { alcance: f1 - f0 + 1 });
+if (!Pt) return;
+var ff0 = -Pt.face, ss0 = s0, ss1 = s1, lat = { "1": false, "-1": false };
+[1, -1].forEach(function (sg) { var Pl = HEs.paredeAtras(st, { x: S.x, y: yM, z: S.z }, { x: u.x * sg, z: u.z * sg }, { alcance: Math.abs(sg > 0 ? s1 : s0) + fol }); if (Pl) { lat[String(sg)] = true; if (sg > 0) ss1 = Pl.face; else ss0 = -Pl.face; } });
+var T = K._int.tetoDe(st, { x: S.x, z: S.z }, yb), topo = r4(T.y);
+if (!(topo > yb + geo(par, "margemNo"))) return;
+var sm = (ss0 + ss1) / 2, esp = r4(ss1 - ss0), prof = f1 - ff0;
+var a0 = { x: r4(S.x + u.x * sm + fr.x * ff0), z: r4(S.z + u.z * sm + fr.z * ff0) }, a1 = { x: r4(S.x + u.x * sm + fr.x * f1), z: r4(S.z + u.z * sm + fr.z * f1) };
+var cx = BEs.parede(a0, a1, esp, r4(topo - yb), yb); if (!cx) return;
+cx.drywall = true; cx.shaft = { prumada: pid, faces: 1 + (lat["1"] ? 0 : 1) + (lat["-1"] ? 0 : 1) };
+var faces = esp + (lat["1"] ? 0 : prof) + (lat["-1"] ? 0 : prof), fator = r4(faces / Math.max(prof, EPS));
+var sid = pid + "-shaft-p" + k, sp = HEs.SINAPI.drywallFace;
+out.push(o.marca({ op: "criar", id: sid, caixa: cx }));
+out.push(o.marca({ op: "orcar", id: sid, servicos: [{ codigo: sp[0], medida: "area", fator: fator, rotulo: (o.rotulo || "Shaft " + pid) + " (drywall, face simples)" }] }));
+});
+return { ops: out, fol: fol, sinapi: HEs.SINAPI.drywallFace };
 }
 function replicar(e) {
 e = e || {};
@@ -12420,35 +12490,10 @@ if (terminal(pid + "-cv-terminal", dnCV, opCV.p2)) delete opCV.continua;
 var F = G.sh.af, dnAF = pvcAf.dn, yAF0 = r4(terreno + geo(par, "afBase"));
 var opAF = { op: "trecho", id: pid + "-af", sistema: "agua_fria", material: "pvc_soldavel", dn: dnAF, p1: { x: F.x, y: topoObra, z: F.z }, p2: { x: F.x, y: yAF0, z: F.z }, continua: "p1", predio: id, predioParte: "af" };
 novas.push(opAF);
-var HEs = dep("HidEmbutido", "./biminstembutido.js"), BEs = BE();
-if (HEs && BEs && BEs.parede && G.sh.atras) (function () {
-var b = G.sh.atras, Lb = Math.sqrt(b.x * b.x + b.z * b.z); if (!(Lb > EPS)) return;
-b = { x: b.x / Lb, z: b.z / Lb };
-var fr = { x: -b.x, z: -b.z }, u = { x: -b.z, z: b.x }, fol = HEs.GEO.folgaEnchimento;
-var GBs = dep("HidGeo", "./biminstgeo.js");
-function rr(mat, dn) { try { var c = GBs && GBs.cotasTubo ? GBs.cotasTubo(mat, dn) : null; if (c && c.de > 0) return c.de / 2000; } catch (eC) {} return dn / 2000; }
-var pts = [{ p: S, r: rr("pvc_esgoto", dnTQ) }, { p: C, r: rr("pvc_esgoto", dnCV) }, { p: F, r: rr("pvc_soldavel", dnAF) }];
-function loc(q) { var dx = q.x - S.x, dz = q.z - S.z; return { s: dx * u.x + dz * u.z, f: dx * fr.x + dz * fr.z }; }
-var s0 = Infinity, s1 = -Infinity, f0 = Infinity, f1 = -Infinity;
-pts.forEach(function (q) { var l = loc(q.p); s0 = Math.min(s0, l.s - q.r - fol); s1 = Math.max(s1, l.s + q.r + fol); f0 = Math.min(f0, l.f - q.r - fol); f1 = Math.max(f1, l.f + q.r + fol); });
-pavs.forEach(function (yb, k) {
-var yM = r4(yb + geo(par, "margemNo") * 4), Pt = HEs.paredeAtras(st, { x: S.x, y: yM, z: S.z }, b, { alcance: f1 - f0 + 1 });
-if (!Pt) return;
-var ff0 = -Pt.face, ss0 = s0, ss1 = s1, lat = { "1": false, "-1": false };
-[1, -1].forEach(function (sg) { var Pl = HEs.paredeAtras(st, { x: S.x, y: yM, z: S.z }, { x: u.x * sg, z: u.z * sg }, { alcance: Math.abs(sg > 0 ? s1 : s0) + fol }); if (Pl) { lat[String(sg)] = true; if (sg > 0) ss1 = Pl.face; else ss0 = -Pl.face; } });
-var T = K._int.tetoDe(st, { x: S.x, z: S.z }, yb), topo = r4(T.y);
-if (!(topo > yb + geo(par, "margemNo"))) return;
-var sm = (ss0 + ss1) / 2, esp = r4(ss1 - ss0), prof = f1 - ff0;
-var a0 = { x: r4(S.x + u.x * sm + fr.x * ff0), z: r4(S.z + u.z * sm + fr.z * ff0) }, a1 = { x: r4(S.x + u.x * sm + fr.x * f1), z: r4(S.z + u.z * sm + fr.z * f1) };
-var cx = BEs.parede(a0, a1, esp, r4(topo - yb), yb); if (!cx) return;
-cx.drywall = true; cx.shaft = { prumada: pid, faces: 1 + (lat["1"] ? 0 : 1) + (lat["-1"] ? 0 : 1) };
-var faces = esp + (lat["1"] ? 0 : prof) + (lat["-1"] ? 0 : prof), fator = r4(faces / Math.max(prof, EPS));
-var sid = pid + "-shaft-p" + k, sp = HEs.SINAPI.drywallFace;
-novas.push({ op: "criar", id: sid, caixa: cx, predio: id, predioParte: "shaft" });
-novas.push({ op: "orcar", id: sid, servicos: [{ codigo: sp[0], medida: "area", fator: fator, rotulo: "Shaft das prumadas " + pid + " (drywall, face simples)" }], predio: id, predioParte: "shaft" });
-});
-D("predio.shaft", "Shaft das prumadas " + pid + " (tubo de queda, ventilação e água fria) fechado em drywall de face simples em cada pavimento (SINAPI " + HEs.SINAPI.drywallFace[0] + ": " + HEs.SINAPI.drywallFace[2].split(",")[0].toLowerCase() + "), com " + Math.round(fol * 100) + " cm de folga em volta dos tubos — o tubo não fica aparente no cômodo.");
-})();
+var FS = fechamentoShaft(st, { S: S, atras: G.sh.atras, pavs: pavs, par: par, pid: pid, rotulo: "Shaft das prumadas " + pid, pts: [{ p: S, mat: "pvc_esgoto", dn: dnTQ }, { p: C, mat: "pvc_esgoto", dn: dnCV }, { p: F, mat: "pvc_soldavel", dn: dnAF }],
+marca: function (o) { o.predio = id; o.predioParte = "shaft"; return o; } });
+if (FS) { FS.ops.forEach(function (o) { novas.push(o); });
+D("predio.shaft", "Shaft das prumadas " + pid + " (tubo de queda, ventilação e água fria) fechado em drywall de face simples em cada pavimento (SINAPI " + FS.sinapi[0] + ": " + FS.sinapi[2].split(",")[0].toLowerCase() + "), com " + Math.round(FS.fol * 100) + " cm de folga em volta dos tubos — o tubo não fica aparente no cômodo."); }
 G.prumada = { id: pid, tq: pid + "-tq", vp: pid + "-vp", cv: pid + "-cv", af: pid + "-af", opAF: opAF, dnTQ: dnTQ, dnCV: dnCV, dnAF: dnAF, uhc: uhc, pavimentos: np, x: S.x, z: S.z, yPe: yPe, yTopo: yTopo, espera: { x: r4(E.x), z: r4(E.z) } };
 D("predio.tubo_queda", "Tubo de queda " + pid + " DN " + dnTQ + " (NBR 8160 Tabela 6: " + uhc + " UHC em " + np + " pavimento(s), linha '" + (lin.pavimentos_max === "*" ? "mais de " : "até ") + (lin.pavimentos_max === "*" ? "3" : lin.pavimentos_max) + " pavimentos'; ≥ o maior ramal DN " + dnMax + "), do pé a " + f2(yPe) + " m ao terminal a " + f2(yTopo) + " m (" + topoV.origem + "): esgoto até acima do piso do último pavimento (" + f2(yVP) + " m) e, acima, o ventilador primário DN " + dnTQ + "; pé na horizontal a " + f2(iPe * 100) + " % até a espera em (" + f2(E.x) + "; " + f2(E.z) + ") — a linha da rede leva a uma caixa de inspeção.");
 D("predio.coluna_ventilacao", "Coluna de ventilação " + pid + "-cv DN " + dnCV + " (Tabela 2: TQ DN " + lin.dn + ", " + uhc + " UHC, " + f2(Lcv) + " m), ligada ao TQ a " + f2(yJ) + " m — abaixo do ramal mais baixo — e com terminal próprio acima da cobertura; os ventiladores de cada unidade chegam nela sob o teto.");
@@ -12567,7 +12612,7 @@ out.ops = acc;
 out.ok = acc.some(function (o) { return o.op !== "apagar" && o.op !== "desanotar"; });
 return out;
 }
-var HidPredio = { VERSAO: 1, GEO_PREDIO: GEO_PREDIO, replicar: replicar, _int: { espelharP: espelharP, espelharRot: espelharRot, pavimentosDe: pavimentosDe, shaftCandidatos: shaftCandidatos, limpeza: limpeza } };
+var HidPredio = { VERSAO: 1, GEO_PREDIO: GEO_PREDIO, replicar: replicar, _int: { fechamentoShaft: fechamentoShaft, espelharP: espelharP, espelharRot: espelharRot, pavimentosDe: pavimentosDe, shaftCandidatos: shaftCandidatos, limpeza: limpeza } };
 global.HidPredio = HidPredio;
 if (typeof module !== "undefined" && module.exports) module.exports = HidPredio;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -43153,6 +43198,7 @@ ambs.push(R);
 if (R.rota) { nOp = Math.max(nOp, R.rota.opcoes || 1); iOp = Math.max(iOp, R.rota.indice || 0); }
 if (R.caixaSifonada && R.caixaSifonada.existente) reaproveitadas.push({ id: R.caixaSifonada.id, papel: "caixa sifonada do ambiente " + R.ambiente.id });
 R.pendencias.forEach(function (p) { pendencias.push({ chave: p.chave, texto: U._textoPend(p), elementos: arr(p.elementos) }); });
+if (!R.ok && R.ops.length) { avisos.push({ texto: "Ambiente " + (R.ambiente ? R.ambiente.id : seed) + ": o traçado não fechou — o cômodo ficou como estava (as esperas dos aparelhos continuam); veja a pendência.", elementos: arr(R.ambiente && R.ambiente.aparelhos).slice(0, 1) }); return; }
 if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos); }
 });
 var devolver = {};

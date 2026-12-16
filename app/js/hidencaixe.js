@@ -437,7 +437,9 @@
       if (preso) break;
       var fim = ruim.lado ? T.p2 : T.p1, outro = ruim.lado ? T.p1 : T.p2, Lt = Math.hypot(outro.x - fim.x, outro.y - fim.y, outro.z - fim.z);
       var s = (ruim.preciso + 0.003) / Lt;   // hid:ok 3 mm de sobra: o tê fica a `preciso` do fim, desde que caiba antes do outro lado
-      if (!(s < 1)) break;
+      /* ⚠ o tê nunca vai para o VÉRTICE do outro lado (16/12/2026, sobrado: o es-7 de 21 cm precisava de 20 cm na junção e o tê parou a 7 mm da curva —
+         a rede juntava o pé da ventilação ao nó da curva, o tê sumia e a ventilação ficava solta). Sem 2 cm de tubo até a outra ponta, fica onde estava */
+      if (!(s < 1) || (1 - s) * Lt < 0.02) break;   // hid:ok 2 cm: o mesmo limite da tomada no js/hidambiente.js
       if (espera && Math.hypot(fim.x + (outro.x - fim.x) * s - N.x, fim.z + (outro.z - fim.z) * s - N.z) > DESLOC_ESPERA) break;   /* mais que isso a espera sai do prumo da coluna: fica, e o auditor avisa */
       var Q = { x: g4(fim.x + (outro.x - fim.x) * s), y: g4(fim.y + (outro.y - fim.y) * s), z: g4(fim.z + (outro.z - fim.z) * s) }, dx = Q.x - N.x, dz = Q.z - N.z;
       var velhos = bloco.map(function (U) { return { U: U, p1: cop(U.p1), p2: cop(U.p2) }; });

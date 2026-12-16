@@ -900,6 +900,10 @@
         if (R.rota) { nOp = Math.max(nOp, R.rota.opcoes || 1); iOp = Math.max(iOp, R.rota.indice || 0); }
         if (R.caixaSifonada && R.caixaSifonada.existente) reaproveitadas.push({ id: R.caixaSifonada.id, papel: "caixa sifonada do ambiente " + R.ambiente.id });
         R.pendencias.forEach(function (p) { pendencias.push({ chave: p.chave, texto: U._textoPend(p), elementos: arr(p.elementos) }); });
+        /* ⚠ AMBIENTE QUE NÃO FECHOU NÃO GRAVA NADA (16/12/2026, sobrado de prova do Rogério): o ligar sem rota devolvia a LIMPEZA (apagar as esperas
+           da bacia, das cubas, da ducha) e só a caixa sifonada — o banheiro saía PIOR que antes, sem esperas e com a caixa solta, e o caderno só
+           com a água. Sem rota, o cômodo fica como estava (esperas dos kits de pé) e a pendência do cartão diz por que não fechou. */
+        if (!R.ok && R.ops.length) { avisos.push({ texto: "Ambiente " + (R.ambiente ? R.ambiente.id : seed) + ": o traçado não fechou — o cômodo ficou como estava (as esperas dos aparelhos continuam); veja a pendência.", elementos: arr(R.ambiente && R.ambiente.aparelhos).slice(0, 1) }); return; }
         if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos); }
       });
       /* (b9) o cômodo limpo no (a0) cujo traçado novo NÃO fechou: o traçado anterior volta (o "apagar" dele sai do lote) — refazer
