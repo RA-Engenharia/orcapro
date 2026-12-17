@@ -317,9 +317,10 @@
       add(chave, k.sistema, nome, k.y); mapaCx[k.id] = chave;
     });
     d.pecas.forEach(function (k) {
-      var rot = II.rotuloPecaPlanta(c.rede, k.id) || txt(k.peca).replace(/_/g, " ");
+      /* 17/12/2026 (HID-R00 (13): "terminal ventilacao (terminal ventilacao)"): sem rótulo de planta, a descrição é o NOME do catálogo + material + DN, como as conexões */
+      var nomeP = (B && B.PECAS && B.PECAS[k.peca] && B.PECAS[k.peca].nome) || txt(k.peca).replace(/_/g, " "), rotP = II.rotuloPecaPlanta(c.rede, k.id);
       var chave = ["peca", k.sistema, k.peca, k.dn].join("|");
-      add(chave, k.sistema, rot + " (" + txt(k.peca).replace(/_/g, " ") + ")", k.y); mapaCx["peca:" + k.id] = chave;
+      add(chave, k.sistema, rotP ? rotP + " (" + nomeP.toLowerCase() + ")" : nomeP + " " + nomeMaterial(B, k.material) + (k.dn ? " DN " + txt(k.dn) : ""), k.y); mapaCx["peca:" + k.id] = chave;
     });
     /* a ordem dos códigos: por sistema (água antes de esgoto), depois a ordem em que aparece */
     ordem.sort(function (a, b) { return grupos[a].ord - grupos[b].ord; });
@@ -388,10 +389,13 @@
     var nf = f ? II.nomeFamilia(f.famId) : ""; if (nf) return nf.toUpperCase();
     return "PONTO";   /* nunca o id interno do modelo na folha */
   }
-  function pontosDoAmbiente(c, d, pv) {
+  function pontosDoAmbiente(c, d, pv, am) {
     var out = [], vistos = {};
+    /* 17/12/2026 (HID-R00 (13)): na CHAMADA, a lista só tem as louças de dentro do retângulo (am.aparelhos) — o Detalhe 2 (só a bacia) listava o lavatório do Detalhe 1 */
+    var soAps = am && am.chamada && arr(am.aparelhos).length ? am.aparelhos : null;
     d.ligs.forEach(function (l) {
       if (l.tipo !== "aparelho") return;
+      if (soAps) { var bse = txt(l.famInst || l.alvo).split(":")[0]; if (!soAps.some(function (q) { return txt(q).split(":")[0] === bse; })) return; }   /* alvo e lista vêm "f176:af": compara a FAMÍLIA (antes dos dois-pontos) */
       var t = d.trPorId[l.trecho], sis = t ? t.sistema : "";
       var nm = nomePonto(c, l.famInst || l.alvo), ch = nm + "|" + sis + "|" + Math.round(l.y * 100);
       if (vistos[ch]) return; vistos[ch] = 1;
@@ -687,12 +691,49 @@
       else out.forEach(function (ph) { ph.nPontos = ph.nPontosTodos; });
     } catch (e) { c.avisos.push("Ambiente " + am.nome + ": paredes hidráulicas para a vista cotada falharam (" + (e && e.message) + ")."); }
     out.sort(function (a, b) { return (b.nPontos * 6 + b.trs.length + b.w.L * 0.05) - (a.nPontos * 6 + a.trs.length + a.w.L * 0.05); });
-    return out.slice(0, 1);   /* UMA parede por ambiente: a de mais pontos (a vista cabe em 1:50 com cota e rótulos limpos) */
+    out = out.slice(0, 1);   /* UMA parede por ambiente: a de mais pontos (a vista cabe em 1:50 com cota e rótulos limpos) */
+    if (am && am.chamada) out = out.map(function (ph) { return recortarNaChamada(ph, am); }).filter(Boolean);
+    return out;
+  }
+  /* ⚠ VISTA COTADA DA CHAMADA = SÓ O TRECHO DA PAREDE DENTRO DO RETÂNGULO (17/12/2026 — o Rogério no HID-R00 (13)): o Detalhe 2, desenhado DENTRO do
+     Detalhe 1, saía com a vista cotada e a elevação IGUAIS às do Detalhe 1 (a parede inteira, bacia e lavatório), porque a vista escolhia a parede do
+     cômodo sem olhar o retângulo. Aqui a faixa da parede vira a projeção do retângulo da chamada (com 10 cm de folga), os pontos e acessórios ficam só
+     os de dentro, o tubo é cortado na borda e a louça só entra com o centro dentro (ph.recorteChamada, js/hidpranchas.js desenhoCorte). Sem ponto de aparelho dentro, a chamada fica sem vista cotada (não repete a do vizinho). */
+  function recortarNaChamada(ph, am) {
+    var w = ph.parede || ph.w, fol = 0.1;
+    if (!w || !w.u || !w.c) return ph;
+    var sOf = function (p) { return (p.x - w.c[0]) * w.u[0] + (p.z - w.c[1]) * w.u[1]; };
+    var ss = [[am.x0, am.z0], [am.x1, am.z0], [am.x0, am.z1], [am.x1, am.z1]].map(function (q) { return sOf({ x: q[0], z: q[1] }); });
+    var a = Math.max(-w.L / 2, Math.min.apply(null, ss) - fol), b = Math.min(w.L / 2, Math.max.apply(null, ss) + fol);
+    if (ph.faixa) { a = Math.max(a, ph.faixa[0]); b = Math.min(b, ph.faixa[1]); }
+    if (!(b - a > 0.05)) return null;
+    var den = function (p) { var s = sOf(p); return s >= a - 1e-6 && s <= b + 1e-6; };
+    var pts = arr(ph.pts).filter(den), acess = arr(ph.acess).filter(function (x) { return x.centro && den(x.centro); });
+    if (!pts.some(function (l) { return l.tipo === "aparelho"; })) return null;
+    var corta = function (tr) {
+      var s1 = sOf(tr.p1), s2 = sOf(tr.p2), lo = Math.min(s1, s2), hi = Math.max(s1, s2);
+      if (hi < a - 1e-6 || lo > b + 1e-6) return null;
+      if (lo >= a - 1e-6 && hi <= b + 1e-6) return tr;
+      var em = function (sAlvo) { var k = (sAlvo - s1) / (s2 - s1); return { x: tr.p1.x + (tr.p2.x - tr.p1.x) * k, y: tr.p1.y + (tr.p2.y - tr.p1.y) * k, z: tr.p1.z + (tr.p2.z - tr.p1.z) * k }; };
+      var n = {}; for (var k in tr) if (Object.prototype.hasOwnProperty.call(tr, k)) n[k] = tr[k];
+      n.p1 = s1 < a ? em(a) : (s1 > b ? em(b) : tr.p1); n.p2 = s2 < a ? em(a) : (s2 > b ? em(b) : tr.p2);
+      return n;
+    };
+    var trs = arr(ph.trs).map(corta).filter(Boolean);
+    if (!trs.length) return null;
+    var r = {}; for (var k2 in ph) if (Object.prototype.hasOwnProperty.call(ph, k2)) r[k2] = ph[k2];
+    var wv = {}; for (var k3 in ph.w) if (Object.prototype.hasOwnProperty.call(ph.w, k3)) wv[k3] = ph.w[k3]; wv.L = b - a;
+    var sc = (a + b) / 2, d0 = function (p) { return (p.x - w.c[0]) * w.n[0] + (p.z - w.c[1]) * w.n[1]; };
+    r.w = wv; r.faixa = [a, b]; r.loc = function (p) { return { s: sOf(p) - sc, d: d0(p) }; };
+    r.pts = pts; r.acess = acess; r.trs = trs; r.nPontos = r.nPontosTodos = pts.filter(function (l) { return l.tipo === "aparelho"; }).length; r.recorteChamada = true;
+    return r;
   }
   function vistaAmbiente(c, D, R, am, pv, chk, phs, o) {
     o = o || {};
     var II = I(), a0 = c.avisos, n0 = phs.length, hEach = (R.h - 7) / n0, titulo = "VISTA COTADA";
-    titV(c, D, R.x + 1, R.y, titulo + (n0 > 1 ? "S" : ""), "cotas em cm", false);
+    /* ⚠ 17/12/2026 (HID-R00 (13)): a vista tinha DOIS títulos — "VISTA COTADA" em cima e "ELEVAÇÃO HID - ..." embaixo — e o número da elevação recomeçava em 1
+       (a folha saía 1, 2, 1, 3, 4, 1). Agora um título só, embaixo, numerado na sequência da folha (tituloVistaRv), com a unidade da cota. */
+    void titulo;
     var yy = R.y + 6;
     phs.forEach(function (ph, idx) {
       ph.louca = true; ph.cotaV = II.K2.elev.cotaV; ph.n = idx + 1;
@@ -708,7 +749,7 @@
         var s0 = 1000 / den;
         II.cadeiasElevacao(D, d, ph, s0, ox, oy, chk, { folgaH: EL.folgaH, semCotaV: !!o.semCotaV });
         /* o título da elevação EMBAIXO, com o número da parede no círculo e a escala (referência do Rogério: "ELEVAÇÃO HID - WC 1:20") */
-        titV(c, D, Math.max(R.x + 1, ox + bb.x0), d.yFundo + oy + EL.folgaH + EL.folgaTit * 2, EL.titulo + " - " + txt(am.nome).toUpperCase(), "ESC 1:" + den, idx + 1);
+        titV(c, D, Math.max(R.x + 1, ox + bb.x0), d.yFundo + oy + EL.folgaH + EL.folgaTit * 2, EL.titulo + " - " + txt(am.nome).toUpperCase(), "ESC 1:" + den + " - cotas em m");
       });
       arr(d.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + " (vista): " + m); });
       c.prims.push(d);
@@ -906,7 +947,7 @@
     if (gr) { c = contextoGrupo(c, gr.id); am = (function (a0) { var q = {}; for (var kk in a0) if (Object.prototype.hasOwnProperty.call(a0, kk)) q[kk] = a0[kk]; q.nomeBase = a0.nome; q.nome = a0.nome + " - " + gr.nome; return q; })(am); }
     var II = I(), chk = o.chk || { tubos: [], cotas: [] }, T = D.E.T;
     if (gr) { var pz0 = II.perspectivaDe(c, am, pv); c.yCorte = pz0 ? pz0.yT : null; }
-    var d = dadosAmbiente(c, am, pv), tb = tabelasDe(c, d), pontos = pontosDoAmbiente(c, d, pv);
+    var d = dadosAmbiente(c, am, pv), tb = tabelasDe(c, d), pontos = pontosDoAmbiente(c, d, pv, am);
     var hT = K.hTitBloco, gap = K.gapBloco;
     /* cabeçalho do bloco: ambiente + sistemas */
     var sis = []; d.trs.forEach(function (t) { var s = t.sistema === "ventilacao" ? "esgoto" : t.sistema; if (sis.indexOf(s) < 0) sis.push(s); });
@@ -1145,7 +1186,7 @@
     var cg = contextoGrupo(c, grupoId), am = {}; for (var kk in am0) if (Object.prototype.hasOwnProperty.call(am0, kk)) am[kk] = am0[kk];
     am.nomeBase = am0.nome; am.nome = am0.nome + " - " + gr.nome;
     var pz0 = II.perspectivaDe(cg, am, pv); cg.yCorte = pz0 ? pz0.yT : null;
-    var d = dadosAmbiente(cg, am, pv), tb = tabelasDe(cg, d), pontos = pontosDoAmbiente(cg, d, pv);
+    var d = dadosAmbiente(cg, am, pv), tb = tabelasDe(cg, d), pontos = pontosDoAmbiente(cg, d, pv, am);
     var m = 8, yTab = 190, hCar = 26, yCar = H - m - hCar;
     D.add('<rect x="' + n(m) + '" y="' + n(m) + '" width="' + n(W - 2 * m) + '" height="' + n(H - 2 * m) + '" fill="#ffffff" stroke="' + K.cor.tinta + '" stroke-width="0.5"/>');
     /* esquerda: planta de detalhe 1:25 + vista cotada */

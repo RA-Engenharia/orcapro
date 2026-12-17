@@ -282,6 +282,7 @@
     var yb = o.meio ? y + 0.37 * h : y, rot = o.rot || 0, w = largTexto(s, h);
     /* a RomanS TTF é traço único fino: um contorno leve dá a ela a espessura da pena de texto do Padrão (0,18–0,25 mm) */
     var peso = o.peso != null ? o.peso : Math.round(0.022 * h * 1000) / 1000;
+    if (this._semNegrito) peso = 0;   /* a prancha do hidro (marcarCamadas): texto regular como a referência; os outros módulos seguem com o peso */
     this.s.push('<text x="' + n(x) + '" y="' + n(yb) + '" font-size="' + n(h) + '"' + (anc !== "start" ? ' text-anchor="' + anc + '"' : "") +
       (rot ? ' transform="rotate(' + n(rot) + " " + n(x) + " " + n(yb) + ')"' : "") + (o.cor ? ' fill="' + o.cor + '"' : "") +
       /* 23/11/2026 (Estância Montalvão: "PPLLAANNTTAA" ao copiar o texto do PDF): o stroke do SVG no <text> faz o Chrome imprimir o
@@ -319,6 +320,10 @@
     var ang = Math.atan2(uy, ux) * 180 / Math.PI, rx = ux, ry = uy;
     if (ang > 90.01 || ang < -90.01) { ang = ang > 0 ? ang - 180 : ang + 180; rx = -ux; ry = -uy; }
     var tnx = ry, tny = -rx, nseg = P.length - 1;
+    /* ⚠ TIQUE GRANDE (17/12/2026): o hidro usa o tique de 4,2 mm da prancha de referência (E.tique.L = 2,1 de meia diagonal, ~1,5 mm para cada lado do
+       ponto ao longo da cota). A regra "cabe se w + 1,0 <= trecho" era do tique de 1,1 mm: com a cota em metro ("0,38", o dobro da largura do "38" em cm)
+       o número ficava dentro do trecho encostando no tique vizinho (rótulo × cota 2 na elevação da casa de teste). Sem E.tique (aço, concreto) nada muda. */
+    var LqT = self.E && self.E.tique && self.E.tique.L ? self.E.tique.L / Math.SQRT2 : 0, fCabe = LqT ? 2 * LqT + 0.4 : 1.0, dFora = LqT ? Math.max(1.6, LqT + 0.6) : 1.6;
     /* onde ficam a linha de cota e os textos para um afastamento "of" */
     function plano(of) {
       var Q = P.map(function (p) { return [p[0] + nx * of, p[1] + ny * of]; }), alt = 0, ext0 = 1.2, ext1 = 1.2, txs = [];
@@ -330,13 +335,13 @@
       for (var i = 0; i < nseg; i++) {
         var v = valores[i]; if (v == null || v === "") continue;
         var a = Q[i], b = Q[i + 1], seg = hip(b[0] - a[0], b[1] - a[1]), w = largTexto(v, h), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, sobe = 0.8;
-        if (w + 1.0 > seg) {
-          if (i === 0 && nseg > 1) { var dd = w / 2 + 1.6; mx = a[0] - ux * dd; my = a[1] - uy * dd; ext0 = Math.max(ext0, w + 2.4); }
-          else if (i === nseg - 1 && nseg > 1) { var de = w / 2 + 1.6; mx = b[0] + ux * de; my = b[1] + uy * de; ext1 = Math.max(ext1, w + 2.4); }
+        if (w + fCabe > seg) {
+          if (i === 0 && nseg > 1) { var dd = w / 2 + dFora; mx = a[0] - ux * dd; my = a[1] - uy * dd; ext0 = Math.max(ext0, w + 2.4); }
+          else if (i === nseg - 1 && nseg > 1) { var de = w / 2 + dFora; mx = b[0] + ux * de; my = b[1] + uy * de; ext1 = Math.max(ext1, w + 2.4); }
           else if (folgaVizinho(i + 1, w)) { mx = b[0] + ux * (w / 2 + 1.6); my = b[1] + uy * (w / 2 + 1.6); alt = 0; }
           else if (folgaVizinho(i - 1, w)) { mx = a[0] - ux * (w / 2 + 1.6); my = a[1] - uy * (w / 2 + 1.6); alt = 0; }
           else if (nseg > 1) { alt++; sobe = 0.8 + h * (alt % 2 ? 1.25 : 2.5); }
-          else if (o.foraSeUnico) { var du = w / 2 + 1.6; mx = b[0] + ux * du; my = b[1] + uy * du; ext1 = Math.max(ext1, w + 2.4); }   /* cota de UM trecho curto: o texto sai para depois do traço (a linha de cota se estende por baixo dele), nunca em cima dos tiques */
+          else if (o.foraSeUnico) { var du = w / 2 + dFora; mx = b[0] + ux * du; my = b[1] + uy * du; ext1 = Math.max(ext1, w + 2.4); }   /* cota de UM trecho curto: o texto sai para depois do traço (a linha de cota se estende por baixo dele), nunca em cima dos tiques */
         } else alt = 0;
         /* o.evitar: pontos por onde passa uma linha transversal (eixo) — o texto anda ao longo da cota até sair dela */
         if (o.evitar && o.evitar.length) {

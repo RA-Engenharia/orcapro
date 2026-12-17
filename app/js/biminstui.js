@@ -3133,6 +3133,15 @@
       /* P12: acessórios (o corpo da família, no eixo do tubo) e as desconexões marcadas */
       try { this.malhasP12(R, famAval, THREE).forEach(function (x) { out.push(x); }); } catch (eP12) {}
       try { this._malhasReferencia(st, THREE).forEach(function (x) { out.push(x); }); } catch (eRf) {}   /* F3: a linha de referência (marcador) */
+      /* ⚠ O SISTEMA DE CADA MALHA TAMBÉM AQUI (17/12/2026 — o Rogério no HID-R00 (13): "as cores que estão saindo plotadas estão erradas"): este
+         caminho (prévia hidro, níveis Baixo/Médio/Alto) gravava só o PAPEL; o instSis só nascia no _malhasMaster. A foto das pranchas (js/bim.js
+         _fotoIso, sisFoto) lê instSis e, sem ele, o tubo caía em "outros" e saía no cinza translúcido da LOUÇA — isométricos inteiros sem o azul da
+         água fria e o verde do esgoto. O id da peça extra ("<id>-<sufixo>") herda o sistema do id base; quem já tem instSis não é tocado. */
+      try {
+        var sisIdP = {}; ["trechos", "conexoes", "pecas", "acessorios"].forEach(function (g) { (R && R[g] || []).forEach(function (x) { if (x && x.id != null && x.sistema) sisIdP[String(x.id)] = x.sistema; }); });
+        out.forEach(function (el) { if (!el || el.marcador) return; var id = String(el.id), ss = sisIdP[id]; if (!ss && id.lastIndexOf("-") > 0) ss = sisIdP[id.slice(0, id.lastIndexOf("-"))];
+          if (ss) (el.malhas || []).forEach(function (mm) { if (mm && mm.userData && !mm.userData.instSis) mm.userData.instSis = ss; }); });
+      } catch (eSis) {}
       this._ultimaRede = R;
       if (nivel === "alto") { try { this._avisoPeso(out); } catch (eAv) {} }
       return out;

@@ -284,6 +284,9 @@
     arr(q.pecas).forEach(function (g) {
       /* a caixa de inspeção vem com o DN "600"/"300" e o TIPO no nome (alvenaria, pré-moldada, PVC): a ficha é pc.caixa_inspecao.<tipo>; sem ela a linha saía sem ícone */
       var fpc = peca(g.peca, g.dn);
+      /* 17/12/2026 (HID-R00 (13), quadro item 29 "Terminal de ventilação" sem descrição): o terminal DESENHADO é peça (pc.*), mas a ficha dele é a da CONEXÃO do material
+         (a mesma do terminal automático, cx.<material>.terminal_ventilacao): sem ficha pc., vale a da conexão */
+      if (!fpc && g.peca === "terminal_ventilacao" && g.material) fpc = conexao("terminal_ventilacao", g.material, g.dn);
       if (!fpc && g.peca === "caixa_inspecao") { var nmc = txt(g.nome).toLowerCase(); fpc = peca("caixa_inspecao", /alvenaria/.test(nmc) ? "alvenaria" : /pr[eé]-?moldad/.test(nmc) ? "premoldado" : /pvc/.test(nmc) ? "pvc300" : "__"); }
       var lp = linha(fpc, { classe: "peca", descricao: g.nome || g.peca, unidade: "un", dn: g.dn, quantidade: g.n, sistema: g.sistema, aplicacao: g.sistema === "pluvial" ? "pluvial" : "esgoto" });
       if (fpc && g.peca === "caixa_inspecao" && g.nome) lp.descricao = txt(g.nome);   /* o nome do orçamento (com a profundidade) é o que o projetista leu */

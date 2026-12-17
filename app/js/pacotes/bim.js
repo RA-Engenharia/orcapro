@@ -119553,7 +119553,8 @@ else if (ramos.length === 1 && !con) {
 var tc = porIdT[ramos[0].trecho], ponta = tc && tc.continua ? (dist(tc.p1, P) <= TOL ? "p1" : (dist(tc.p2, P) <= TOL ? "p2" : "")) : "";
 if (ponta && (tc.continua === "ambos" || tc.continua === ponta)) continuacoes.push({ trecho: ramos[0].trecho, ponta: ponta, x: r4(P.x), y: r4(P.y), z: r4(P.z) });
 else {
-var tvD = s === "ventilacao" && ramos[0].vertical && ramos[0].dir.y < -0.5 && !tvPerto(tc, P), fechou = false;
+var tvDesenhado = pecas.some(function (pc) { return pc && pc.peca === "terminal_ventilacao" && isFinite(+pc.x) && Math.hypot(+pc.x - P.x, (+pc.y || 0) - P.y, +pc.z - P.z) <= PERTO_ESPERA; });
+var tvD = s === "ventilacao" && ramos[0].vertical && ramos[0].dir.y < -0.5 && !tvPerto(tc, P) && !tvDesenhado, fechou = tvDesenhado;
 if (tvD) {
 var dnTv = txt(Math.round(num(ramos[0].dn, 0))), pcT = pecaDoCatalogo(ramos[0].material, "terminal_ventilacao", dnTv, null);
 if (pcT) {
@@ -144086,6 +144087,11 @@ out.push({ id: k.famInst, malhas: [m], marcador: true });
 });
 try { this.malhasP12(R, famAval, THREE).forEach(function (x) { out.push(x); }); } catch (eP12) {}
 try { this._malhasReferencia(st, THREE).forEach(function (x) { out.push(x); }); } catch (eRf) {}
+try {
+var sisIdP = {}; ["trechos", "conexoes", "pecas", "acessorios"].forEach(function (g) { (R && R[g] || []).forEach(function (x) { if (x && x.id != null && x.sistema) sisIdP[String(x.id)] = x.sistema; }); });
+out.forEach(function (el) { if (!el || el.marcador) return; var id = String(el.id), ss = sisIdP[id]; if (!ss && id.lastIndexOf("-") > 0) ss = sisIdP[id.slice(0, id.lastIndexOf("-"))];
+if (ss) (el.malhas || []).forEach(function (mm) { if (mm && mm.userData && !mm.userData.instSis) mm.userData.instSis = ss; }); });
+} catch (eSis) {}
 this._ultimaRede = R;
 if (nivel === "alto") { try { this._avisoPeso(out); } catch (eAv) {} }
 return out;
@@ -183182,6 +183188,7 @@ if (!s) return 0;
 var al = o.al || "E", anc = al === "C" ? "middle" : (al === "D" ? "end" : "start");
 var yb = o.meio ? y + 0.37 * h : y, rot = o.rot || 0, w = largTexto(s, h);
 var peso = o.peso != null ? o.peso : Math.round(0.022 * h * 1000) / 1000;
+if (this._semNegrito) peso = 0;
 this.s.push('<text x="' + n(x) + '" y="' + n(yb) + '" font-size="' + n(h) + '"' + (anc !== "start" ? ' text-anchor="' + anc + '"' : "") +
 (rot ? ' transform="rotate(' + n(rot) + " " + n(x) + " " + n(yb) + ')"' : "") + (o.cor ? ' fill="' + o.cor + '"' : "") +
 (peso > 0 ? ' font-weight="bold"' : "") + (o.attr || "") + ">" + esc(s) + "</text>");
@@ -183209,6 +183216,7 @@ var ux = (pn[0] - p0[0]) / L, uy = (pn[1] - p0[1]) / L, nx = uy, ny = -ux;
 var ang = Math.atan2(uy, ux) * 180 / Math.PI, rx = ux, ry = uy;
 if (ang > 90.01 || ang < -90.01) { ang = ang > 0 ? ang - 180 : ang + 180; rx = -ux; ry = -uy; }
 var tnx = ry, tny = -rx, nseg = P.length - 1;
+var LqT = self.E && self.E.tique && self.E.tique.L ? self.E.tique.L / Math.SQRT2 : 0, fCabe = LqT ? 2 * LqT + 0.4 : 1.0, dFora = LqT ? Math.max(1.6, LqT + 0.6) : 1.6;
 function plano(of) {
 var Q = P.map(function (p) { return [p[0] + nx * of, p[1] + ny * of]; }), alt = 0, ext0 = 1.2, ext1 = 1.2, txs = [];
 function compr(j) { return j < 0 || j >= nseg ? 0 : hip(Q[j + 1][0] - Q[j][0], Q[j + 1][1] - Q[j][1]); }
@@ -183216,13 +183224,13 @@ function folgaVizinho(j, w0) { var v2 = valores[j], L2 = compr(j), w2 = v2 == nu
 for (var i = 0; i < nseg; i++) {
 var v = valores[i]; if (v == null || v === "") continue;
 var a = Q[i], b = Q[i + 1], seg = hip(b[0] - a[0], b[1] - a[1]), w = largTexto(v, h), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, sobe = 0.8;
-if (w + 1.0 > seg) {
-if (i === 0 && nseg > 1) { var dd = w / 2 + 1.6; mx = a[0] - ux * dd; my = a[1] - uy * dd; ext0 = Math.max(ext0, w + 2.4); }
-else if (i === nseg - 1 && nseg > 1) { var de = w / 2 + 1.6; mx = b[0] + ux * de; my = b[1] + uy * de; ext1 = Math.max(ext1, w + 2.4); }
+if (w + fCabe > seg) {
+if (i === 0 && nseg > 1) { var dd = w / 2 + dFora; mx = a[0] - ux * dd; my = a[1] - uy * dd; ext0 = Math.max(ext0, w + 2.4); }
+else if (i === nseg - 1 && nseg > 1) { var de = w / 2 + dFora; mx = b[0] + ux * de; my = b[1] + uy * de; ext1 = Math.max(ext1, w + 2.4); }
 else if (folgaVizinho(i + 1, w)) { mx = b[0] + ux * (w / 2 + 1.6); my = b[1] + uy * (w / 2 + 1.6); alt = 0; }
 else if (folgaVizinho(i - 1, w)) { mx = a[0] - ux * (w / 2 + 1.6); my = a[1] - uy * (w / 2 + 1.6); alt = 0; }
 else if (nseg > 1) { alt++; sobe = 0.8 + h * (alt % 2 ? 1.25 : 2.5); }
-else if (o.foraSeUnico) { var du = w / 2 + 1.6; mx = b[0] + ux * du; my = b[1] + uy * du; ext1 = Math.max(ext1, w + 2.4); }
+else if (o.foraSeUnico) { var du = w / 2 + dFora; mx = b[0] + ux * du; my = b[1] + uy * du; ext1 = Math.max(ext1, w + 2.4); }
 } else alt = 0;
 if (o.evitar && o.evitar.length) {
 var meia = w / 2 + 0.9, ts = o.evitar.map(function (p) { return (p[0] - mx) * ux + (p[1] - my) * uy; });

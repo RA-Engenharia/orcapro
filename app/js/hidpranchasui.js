@@ -49,11 +49,14 @@
        "nome do produto" nascia MARCADA e a memória da obra gravou chamadaProduto = true sem ninguém escolher; a 1.2.562 mudou o padrão para desligado,
        mas a memória velha seguia valendo. Só conta o true gravado DEPOIS da mudança (marca vChamada = 2, posta pelo gravarMemoria). */
     if (v && v.chamadaProduto === true && v.vChamada !== 2) delete v.chamadaProduto;
+    /* ⚠ 17/12/2026 (PDF 13 do Rogério, o 3º seguido SEM PLANTA): "Plantas" desmarcado ficou gravado na memória da obra e o aviso da 1.2.563 passou
+       batido. A planta é a folha principal do projeto (a referência começa por ela): a escolha antiga não vale mais — só a gravada com vConj = 3. */
+    if (v && v.conjuntos && v.conjuntos.plantas === false && v.vConj !== 3) delete v.conjuntos.plantas;
     return HP().normalizarConfig(v || {});
   }
   function gravarMemoria(obraKey, cfg, ls) {
     var L = ls || (global.localStorage || null);
-    try { if (L) { var n = HP().normalizarConfig(cfg); n.vChamada = 2; L.setItem(chave(obraKey), JSON.stringify(n)); } return true; } catch (e) { return false; }
+    try { if (L) { var n = HP().normalizarConfig(cfg); n.vChamada = 2; n.vConj = 3; L.setItem(chave(obraKey), JSON.stringify(n)); } return true; } catch (e) { return false; }
   }
   /* os sistemas que o cálculo trouxe (a tela só oferece o que existe) */
   function sistemasDoResultado(r) {

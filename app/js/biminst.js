@@ -1643,7 +1643,10 @@
             /* A2 (frente 1c, revisão adversarial): o terminal SÓ fecha onde a ponta é espera permitida — a MESMA regra de esperaPermitida (conectividade): nenhum outro
                tubo, ponta ou conector da ventilação PERTO no prolongamento (um tubo que parou 5 cm antes da coluna continua ponta solta, nunca "terminal") e a ponta
                não encosta em esgoto. Antes, toda ponta vertical de ventilação deixada solta virava terminal cobrado e sumia de pontasLivres. */
-            var tvD = s === "ventilacao" && ramos[0].vertical && ramos[0].dir.y < -0.5 && !tvPerto(tc, P), fechou = false;
+            /* ⚠ 17/12/2026 (HID-R00 (13), quadro com DOIS terminais — item 29 sem descrição): o terminal DESENHADO pelo usuário (peça terminal_ventilacao) a poucos cm da ponta
+               (o hub dele não coincide com a ponta do tubo) já fecha a coluna: o automático não entra de novo. Fecha a ponta (não vira ponta livre). */
+            var tvDesenhado = pecas.some(function (pc) { return pc && pc.peca === "terminal_ventilacao" && isFinite(+pc.x) && Math.hypot(+pc.x - P.x, (+pc.y || 0) - P.y, +pc.z - P.z) <= PERTO_ESPERA; });
+            var tvD = s === "ventilacao" && ramos[0].vertical && ramos[0].dir.y < -0.5 && !tvPerto(tc, P) && !tvDesenhado, fechou = tvDesenhado;
             if (tvD) {
               var dnTv = txt(Math.round(num(ramos[0].dn, 0))), pcT = pecaDoCatalogo(ramos[0].material, "terminal_ventilacao", dnTv, null);
               if (pcT) {
