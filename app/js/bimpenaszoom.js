@@ -69,7 +69,7 @@
   var MIN_NOME = 5, MIN_COTA = 6.5, MIN_RESTO = 8, MIN_ANOT = 3, FADE = 1.5;
   function classeTexto(cls) {
     var c = " " + String(cls || "") + " ";
-    if (/ d2-amb-nome /.test(c)) return "nome";
+    if (/ d2-amb-nome /.test(c) || / d2-proj-seta-tx /.test(c)) return "nome";   /* o nome da projeção (seta) some junto com o do ambiente, não antes (18/12/2026) */
     /* rodada 8 do especialista de interface (12/12/2026): o texto das anotações postas à mão (Anotar › Cota/Texto, classe
        a7-tx) caía em "resto" (some abaixo de 8 px): numa planta de ~900 px a 1:50 a cota que o usuário acabou de pôr tem ~5 px
        e sumia (display:none) — nem se via nem se clicava (tools/e2e-bim-cotas-simulacao.js, "clicar no texto"). Como no Revit,

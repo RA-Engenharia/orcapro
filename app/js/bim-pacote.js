@@ -8854,7 +8854,33 @@ function acimaItens(acimaGr, acimaOrd, telaX, telaY) {
 var acima = [];
 if (!acimaOrd.length || !window.Desenho2D || !Desenho2D.Acima) return acima;
 var caixasA = null, tagsA = null;
+var triCob = [], cobY0 = Infinity, cobY1 = -Infinity, cobU = null;
 acimaOrd.forEach(function (uA) {
+var gA0 = acimaGr[uA];
+if (gA0.cat !== 'cobertura' || !Desenho2D.Acima.cobertura) return;
+if (!cobU) cobU = uA;
+gA0.ms.forEach(function (m) {
+var geo = m.geometry, pos = geo.attributes.position, e = m.matrixWorld.elements, A = pos.array, nV = pos.count, idx = geo.index ? geo.index.array : null;
+var SX = new Float64Array(nV), SY = new Float64Array(nV);
+for (var vi = 0; vi < nV; vi++) {
+var x = A[vi * 3], y = A[vi * 3 + 1], z = A[vi * 3 + 2];
+var wx = e[0] * x + e[4] * y + e[8] * z + e[12], wy = e[1] * x + e[5] * y + e[9] * z + e[13], wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+if (wy < cobY0) cobY0 = wy; if (wy > cobY1) cobY1 = wy;
+SX[vi] = telaX(wx, wy, wz); SY[vi] = telaY(wx, wy, wz);
+}
+var nT = idx ? idx.length / 3 : nV / 3;
+for (var ti = 0; ti < nT && triCob.length < 6e6; ti++) {
+var i0 = idx ? idx[ti * 3] : ti * 3, i1 = idx ? idx[ti * 3 + 1] : ti * 3 + 1, i2 = idx ? idx[ti * 3 + 2] : ti * 3 + 2;
+triCob.push(SX[i0], SY[i0], SX[i1], SY[i1], SX[i2], SY[i2]);
+}
+});
+});
+if (triCob.length) {
+var itC = Desenho2D.Acima.cobertura(triCob, cobU, cobY0, cobY1);
+if (itC) acima.push(itC);
+}
+acimaOrd.forEach(function (uA) {
+if (triCob.length && acimaGr[uA].cat === 'cobertura') return;
 var gA = acimaGr[uA], pts = [], segs = [], y0 = Infinity, y1 = -Infinity, areaB = 0, vis = {};
 gA.ms.forEach(function (m) {
 var geo = m.geometry, pos = geo.attributes.position, e = m.matrixWorld.elements, A = pos.array, nV = pos.count, idx = geo.index ? geo.index.array : null;

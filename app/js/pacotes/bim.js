@@ -135468,7 +135468,7 @@ var ACIMA_PADRAO_ALTURA = 3;
 var ACIMA_PROJ = { IFCSLAB: "laje", IFCROOF: "cobertura", IFCWINDOW: "janela" };
 var ACIMA_PROJ_ESTILO = {
 laje: { cor: "#2563a8", traco: [6, 1.5], dxf: "PROJECAO", rotulo: "Projeção da laje superior" },
-cobertura: { cor: "#b4530f", traco: [6, 2.5, 1, 2.5], dxf: "TRACO-PONTO", rotulo: "Projeção da cobertura" },
+cobertura: { cor: "#b4530f", traco: [6, 2.5, 1, 2.5], dxf: "TRACO-PONTO", rotulo: "Projeção da cobertura", seta: "PROJEÇÃO DA COBERTURA" },
 janela: { cor: "#3f3f46", traco: [2, 1.2], dxf: "PROJECAO", rotulo: "Projeção da janela", texto: "PROJEÇÃO DA JANELA", retangulo: true }
 };
 var ACIMA_COB_FOLGA = 0.6;
@@ -135571,6 +135571,118 @@ if (o.segs && o.segs.length && aB > 1e-6 && aC > aB * 1.15) it.segs = o.segs.map
 else it.pts = h.map(function (q) { return [n4(q[0]), n4(q[1])]; });
 return it;
 }
+function contornoDeTriangulos(tris, opc) {
+opc = opc || {}; var nT = Math.floor((tris || []).length / 6); if (!nT) return [];
+var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, i;
+for (i = 0; i < nT * 6; i += 2) { var X = tris[i], Y = tris[i + 1]; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; }
+var ext = Math.max(x1 - x0, y1 - y0); if (!(ext > 1e-6)) return [];
+var c = Math.max(+opc.celula || 0.02, ext / (+opc.maxCelulas || 1200));
+var rA = Math.max(0, Math.round((opc.abrir != null ? +opc.abrir : 0) / c)), mg = rA + 2;
+x0 -= c * mg; y0 -= c * mg; var nx = Math.ceil((x1 - x0) / c) + mg + 2, ny = Math.ceil((y1 - y0) / c) + mg + 2, G = new Uint8Array(nx * ny);
+for (var t = 0; t < nT; t++) {
+var o = t * 6, P = [[tris[o], tris[o + 1]], [tris[o + 2], tris[o + 3]], [tris[o + 4], tris[o + 5]]];
+var tyMin = Math.min(P[0][1], P[1][1], P[2][1]), tyMax = Math.max(P[0][1], P[1][1], P[2][1]);
+var j0 = Math.max(0, Math.ceil((tyMin - y0) / c - 0.5)), j1 = Math.min(ny - 1, Math.floor((tyMax - y0) / c - 0.5));
+for (var j = j0; j <= j1; j++) {
+var yc = y0 + (j + 0.5) * c, xa = Infinity, xb = -Infinity;
+for (var e = 0; e < 3; e++) {
+var A = P[e], B = P[(e + 1) % 3];
+if ((A[1] <= yc && B[1] >= yc) || (B[1] <= yc && A[1] >= yc)) {
+if (Math.abs(B[1] - A[1]) < 1e-12) { xa = Math.min(xa, A[0], B[0]); xb = Math.max(xb, A[0], B[0]); }
+else { var xi = A[0] + (yc - A[1]) * (B[0] - A[0]) / (B[1] - A[1]); if (xi < xa) xa = xi; if (xi > xb) xb = xi; }
+}
+}
+if (xb < xa) continue;
+var i0 = Math.max(0, Math.ceil((xa - x0) / c - 0.5)), i1 = Math.min(nx - 1, Math.floor((xb - x0) / c - 0.5));
+for (var ii = i0; ii <= i1; ii++) G[j * nx + ii] = 1;
+}
+}
+if (rA > 0) {
+var H = new Uint8Array(nx * ny), q, a3, b3, m3, rP = rA;
+var passa = function (src, dst, horiz, eMin) {
+for (b3 = 0; b3 < ny; b3++) for (a3 = 0; a3 < nx; a3++) {
+m3 = eMin ? 1 : 0;
+for (q = -rP; q <= rP; q++) {
+var aa = horiz ? a3 + q : a3, bb = horiz ? b3 : b3 + q, v = (aa < 0 || bb < 0 || aa >= nx || bb >= ny) ? 0 : src[bb * nx + aa];
+if (eMin) { if (!v) { m3 = 0; break; } } else if (v) { m3 = 1; break; }
+}
+dst[b3 * nx + a3] = m3;
+}
+};
+rP = 1; passa(G, H, true, false); passa(H, G, false, false); passa(G, H, true, true); passa(H, G, false, true);
+rP = rA;
+passa(G, H, true, true); passa(H, G, false, true);
+passa(G, H, true, false); passa(H, G, false, false);
+}
+function cheio(a, b) { return a >= 0 && b >= 0 && a < nx && b < ny && G[b * nx + a] === 1; }
+var prox = {}, chave = function (a, b) { return a + "," + b; };
+function liga(ax, ay, bx, by) { var k = chave(ax, ay); (prox[k] = prox[k] || []).push([bx, by]); }
+for (var b2 = 0; b2 < ny; b2++) for (var a2 = 0; a2 < nx; a2++) {
+if (!cheio(a2, b2)) continue;
+if (!cheio(a2, b2 - 1)) liga(a2, b2, a2 + 1, b2);
+if (!cheio(a2 + 1, b2)) liga(a2 + 1, b2, a2 + 1, b2 + 1);
+if (!cheio(a2, b2 + 1)) liga(a2 + 1, b2 + 1, a2, b2 + 1);
+if (!cheio(a2 - 1, b2)) liga(a2, b2 + 1, a2, b2);
+}
+var lacos = [], tol = c * (+opc.tolCelulas || 1.5);
+Object.keys(prox).forEach(function (k0) {
+while (prox[k0] && prox[k0].length) {
+var pIni = k0.split(",").map(Number), cur = pIni, laco = [], guarda = 0;
+do {
+laco.push([x0 + cur[0] * c, y0 + cur[1] * c]);
+var lst = prox[chave(cur[0], cur[1])]; if (!lst || !lst.length) break;
+cur = lst.pop();
+} while ((cur[0] !== pIni[0] || cur[1] !== pIni[1]) && ++guarda < 2e6);
+Object.keys(prox).forEach(function (kk) { if (prox[kk] && !prox[kk].length) delete prox[kk]; });
+if (laco.length >= 4) { var sp = dpFechado(laco, tol); if (sp.length >= 3 && Math.abs(areaPol(sp)) > c * c * 4) lacos.push(sp); }
+}
+});
+lacos.sort(function (a, b) { return Math.abs(areaPol(b)) - Math.abs(areaPol(a)); });
+return lacos;
+}
+function dpFechado(pts, tol) {
+var n = pts.length, ia = 0, ib = 0, dm = -1, i;
+for (i = 1; i < n; i++) { var d = Math.pow(pts[i][0] - pts[0][0], 2) + Math.pow(pts[i][1] - pts[0][1], 2); if (d > dm) { dm = d; ib = i; } }
+function dp(a, b, out) {
+var A = pts[a], B = pts[b % n], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.sqrt(dx * dx + dy * dy) || 1e-12, im = -1, mx = -1;
+for (var k = a + 1; k < b; k++) { var q = pts[k % n], dd = Math.abs((q[0] - A[0]) * dy - (q[1] - A[1]) * dx) / L; if (dd > mx) { mx = dd; im = k; } }
+if (mx > tol && im > 0) { dp(a, im, out); dp(im, b, out); } else out.push(A);
+}
+var out = []; dp(ia, ib, out); dp(ib, n, out);
+return out.map(function (q) { return [n4(q[0]), n4(q[1])]; });
+}
+function acimaCobertura(tris, u, fundo, topo) {
+var lacos = contornoDeTriangulos(tris, { abrir: 0.10 }); if (!lacos.length) return null;
+var segs = [], pts = [];
+lacos.forEach(function (L) { for (var i = 0; i < L.length; i++) { var a = L[i], b = L[(i + 1) % L.length]; segs.push([a[0], a[1], b[0], b[1]]); pts.push(a); } });
+var it = acimaPeca({ u: u || "cobertura", t: "IFCROOF", pts: pts, segs: segs, fundo: fundo, topo: topo, cat: "cobertura" });
+if (it) it.lacos = lacos.length;
+return it;
+}
+function setaProjecao(it, es, k, h, cor, w) {
+var sg = it.segs || [], best = null, bl = 0, bp = -1e9, cx = 0, cy = 0, n = 0;
+sg.forEach(function (q) { cx += q[0]; cy += q[1]; n++; });
+if (!n) return ""; cx /= n; cy /= n;
+var nxB = 0, nyB = 0;
+sg.forEach(function (q) {
+var L = Math.sqrt(Math.pow(q[2] - q[0], 2) + Math.pow(q[3] - q[1], 2)); if (L < 6 * k) return;
+var vx0 = -(q[3] - q[1]) / L, vy0 = (q[2] - q[0]) / L, m0x = (q[0] + q[2]) / 2, m0y = (q[1] + q[3]) / 2;
+if ((m0x - cx) * vx0 + (m0y - cy) * vy0 < 0) { vx0 = -vx0; vy0 = -vy0; }
+var nota = (vy0 > 0.5 ? 2 : vx0 > 0.5 ? 1 : 0) * 1e6 + L;
+if (nota > bp) { bp = nota; best = q; bl = L; nxB = vx0; nyB = vy0; }
+});
+if (!best) return "";
+var ux = (best[2] - best[0]) / bl, uy = (best[3] - best[1]) / bl, nx = nxB, ny = nyB;
+var px = best[0] + (best[2] - best[0]) * 0.3, py = best[1] + (best[3] - best[1]) * 0.3;
+if (ux < 0) { ux = -ux; uy = -uy; }
+var d = 7 * k, qx = px + nx * d + ux * d * 0.6, qy = py + ny * d + uy * d * 0.6;
+var lado = qx >= px ? 1 : -1, wT = String(es.seta).length * h * 0.62, rx = qx + lado * (wT + 1.5 * k);
+var aL = 2.2 * k, aW = 0.8 * k, vx = px - qx, vy = py - qy, vL = Math.sqrt(vx * vx + vy * vy) || 1; vx /= vL; vy /= vL;
+var b1x = px - vx * aL - vy * aW, b1y = py - vy * aL + vx * aW, b2x = px - vx * aL + vy * aW, b2y = py - vy * aL - vx * aW;
+return '<g class="d2-acima-seta" data-d2-proj-seta="' + it.cat + '"><path d="M' + n4(px) + " " + n4(py) + "L" + n4(qx) + " " + n4(qy) + "L" + n4(rx) + " " + n4(qy) + '" fill="none" stroke="' + cor + '" stroke-width="' + (+w || 1) + '" ' + NS + "/>" +
+'<path d="M' + n4(px) + " " + n4(py) + "L" + n4(b1x) + " " + n4(b1y) + "L" + n4(b2x) + " " + n4(b2y) + 'Z" fill="' + cor + '" stroke="none"/>' +
+txt(lado > 0 ? qx + 0.8 * k : qx - 0.8 * k, qy - 0.8 * k, h, esc(es.seta), "d2-acima-tx d2-proj-seta-tx", lado > 0 ? "start" : "end", 0, ' style="fill:' + cor + '"') + "</g>";
+}
 function acimaTexto(it, modo) {
 var m = ACIMA_ROTULOS[modo] ? modo : "fundo"; if (m === "nenhum") return "";
 var p = [];
@@ -135592,6 +135704,7 @@ else if (it.pts && it.pts.length >= 2) dd = caminho(it.pts, it.pts.length > 2);
 if (!dd) return;
 var es = it.cat ? ACIMA_PROJ_ESTILO[it.cat] : null, corI = es ? es.cor : (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? it.cor : null);
 s += '<path d="' + dd + '" fill="none" stroke="' + (corI || ACIMA_COR) + '" class="d2-acima-l' + (es ? " d2-acima-" + it.cat : "") + '" data-d2-acima="' + esc(it.u) + '"' + (es ? ' data-d2-proj="' + it.cat + '"' : "") + mm + ' stroke-width="' + w + '" ' + NS + (es ? tracoK(es.traco, k) : tr) + (corI ? ' style="stroke:' + corI + '"' : "") + "/>";
+if (es && es.seta && it.segs && it.lacos) { tx += setaProjecao(it, es, k, h * 1.25, es.cor, w); return; }
 if (es && !es.texto) return;
 var t = es ? es.texto : acimaTexto(it, modo), ex = it.eixo; if (!t || !ex) return;
 var ang = Math.atan2(ex.uy, ex.ux) * 180 / Math.PI; if (ang > 90.001) ang -= 180; if (ang <= -89.999) ang += 180;
@@ -135603,7 +135716,7 @@ return '<g class="d2-acima">' + s + (tx ? '<g class="d2-acima-rot" fill="' + ACI
 }
 var Acima = { TIPOS: ACIMA_TIPOS, MODOS: ACIMA_MODOS, ROTULOS: ACIMA_ROTULOS, TRACO_MM: ACIMA_TRACO_MM, TRACO_PX: ACIMA_TRACO_PX, TEXTO_MM: ACIMA_TEXTO_MM, PENA_RA: ACIMA_PENA_RA, COR: ACIMA_COR, PAPEL_MM: ACIMA_PAPEL_MM,
 PROJ: ACIMA_PROJ, PROJ_ESTILO: ACIMA_PROJ_ESTILO, projCat: acimaProjCat, topoCob: acimaTopoCob, projPresentes: acimaProjPresentes, svgLegenda: svgProjLegenda,
-cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, texto: acimaTexto, svg: svgAcima };
+cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, cobertura: acimaCobertura, contornoDeTriangulos: contornoDeTriangulos, texto: acimaTexto, svg: svgAcima };
 var Desenho2D = {
 FASE_SVG: FASE_SVG, Acima: Acima, TRACO_PX_POR_MM: TRACO_PX_POR_MM, tracoPx: tracoPx, tracoAttr: tracoAttr, tracoK: tracoK,
 PENAS: PENAS, FATOR_PENA: FATOR_PENA, fatorPena: fatorPena, CONVENCOES: CONVENCOES, CONV_REFORMA: CONV_REFORMA, CONV_CD: CONV_CD, PREENCHIMENTOS: PREENCHIMENTOS, MARCAS_COTA: MARCAS_COTA, UNIDADES: UNIDADES, ESCALAS: ESCALAS, ESQUEMAS: ESQUEMAS,
@@ -135893,7 +136006,7 @@ return { linha: Math.round((0.15 + 0.85 * t) * 100) / 100, tom: Math.round(0.22 
 var MIN_NOME = 5, MIN_COTA = 6.5, MIN_RESTO = 8, MIN_ANOT = 3, FADE = 1.5;
 function classeTexto(cls) {
 var c = " " + String(cls || "") + " ";
-if (/ d2-amb-nome /.test(c)) return "nome";
+if (/ d2-amb-nome /.test(c) || / d2-proj-seta-tx /.test(c)) return "nome";
 if (/ a7-tx /.test(c)) return "anotacao";
 if (/ d2-cota-tx /.test(c)) return "cota";
 if (/ d2-(tit-tx|tit-esc|leg-tit|leg-tx|amb-leg-tit|amb-leg-tx) /.test(c)) return "titulo";
