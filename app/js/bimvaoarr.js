@@ -163,10 +163,12 @@
 
   /* ---------------------------------------------------------------- validar */
   /* o vão com o centro em tVao na parede: cabe num trecho livre? sobrepõe outra abertura? */
-  function validar(estado, avaliar, id, paredeId, tVao) {
+  /* larg (opcional): a largura NOVA do vão — a LARGURA ARRASTANDO A PONTA confere o vão do tamanho que ele vai ficar */
+  function validar(estado, avaliar, id, paredeId, tVao, larg) {
     var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
     var R = referencias(estado, avaliar, paredeId, id); if (!R) return { ok: false, erro: "Parede não encontrada." };
-    var x0 = tVao - I.largura / 2, x1 = tVao + I.largura / 2, h2 = R.L / 2;
+    var W = fin(larg) && larg > 0 ? larg : I.largura;
+    var x0 = tVao - W / 2, x1 = tVao + W / 2, h2 = R.L / 2;
     if (x0 < -h2 - 1e-6 || x1 > h2 + 1e-6) return { ok: false, erro: "A abertura sairia da parede.", motivo: "fora" };
     var dentro = R.livres.some(function (sp) { return x0 >= sp.a - 1e-6 && x1 <= sp.b + 1e-6; });
     if (!dentro) return { ok: false, erro: "A abertura entraria na parede que cruza.", motivo: "cruza" };
@@ -238,6 +240,58 @@
     var x = v, p0 = pv(v);
     if (fin(p0) && Math.abs(p0 - v) > 1e-6) { var p1 = pv(v + 0.1), k = (p1 - p0) / 0.1; if (fin(k) && Math.abs(k) > 1e-6) x = v + (v - p0) / k; }
     return { ok: true, op: { op: "instancia", id: id, inst: { Peitoril: r6(x) } }, valor: r6(v), lado: "peitoril" };
+  }
+
+  /* ------------------------------------------- LARGURA ARRASTANDO A PONTA (Fase 3, 17/12/2026) */
+  /* Pedido do plano "caminho curto" (Archicad: mover o vértice da porta): a largura muda puxando UMA ombreira; a OUTRA fica onde está.
+     A largura é o parâmetro de TIPO "Largura" da família, gravado SÓ nesta peça em inst.$tipo (o mesmo caminho do js/familia.js que o
+     quadro elétrico já usa): as outras portas do mesmo tipo não mudam. O vão da família é uma fórmula da Largura (porta de giro:
+     Largura + 2×Batente) — o parâmetro sai pela reta de duas avaliações, e a 3ª avaliação confere. UM lote (instância + mover): um Ctrl+Z.
+     ⚠ Peça de TIPO DO PROJETO (tipoNomeado): o replay do js/bimparam.js reescreve inst.$tipo com o tipo — a largura daqui sumiria calada;
+     recusa dizendo onde muda. */
+  var LARG_MIN = 0.30;
+  function comLargura(inst, x) { var o = JSON.parse(JSON.stringify(inst || {})), tp = {}; Object.keys(o.$tipo || {}).forEach(function (k) { tp[k] = o.$tipo[k]; }); tp.Largura = r6(x); o.$tipo = tp; return o; }
+  function vaoDe(av) { return av && av.abertura && av.abertura.largura > 0 ? { w: num(av.abertura.largura, NaN), d: num(av.abertura.deslocX, 0) } : (av && av.caixa && fin(av.caixa.x0) && fin(av.caixa.x1) ? { w: av.caixa.x1 - av.caixa.x0, d: (av.caixa.x0 + av.caixa.x1) / 2 } : null); }
+  /* a largura pode mudar? { ok, L (o parâmetro), w (o vão) } | { ok:false, erro } */
+  function larguraInfo(estado, avaliar, id) {
+    var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+    if (I.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
+    if (I.f.tipoNomeado != null) return { ok: false, erro: "Esta peça segue um tipo do projeto: mude a largura no tipo (Propriedades › Editar tipo)." };
+    var av = typeof avaliar === "function" ? avaliar(I.f.famId, I.f.tipoId, I.f.inst) : null;
+    if (!av || !av.valores || !fin(av.valores.Largura)) return { ok: false, erro: "Esta família não tem o parâmetro Largura." };
+    return { ok: true, I: I, L: av.valores.Largura, w: I.largura };
+  }
+  /* a op que deixa o VÃO com W metros, puxando a ombreira `lado` ('esq' | 'dir'; 'centro' = cresce para os dois lados) */
+  function opLargura(estado, avaliar, id, lado, W) {
+    if (!fin(W) || !(W > 0)) return { ok: false, erro: "Largura inválida." };
+    if (W < LARG_MIN - 1e-9) return { ok: false, erro: "Largura mínima do vão: " + fmt(LARG_MIN) + " m." };
+    var li = larguraInfo(estado, avaliar, id); if (!li.ok) return li;
+    var I = li.I, f = I.f;
+    function vao(x) { return vaoDe(avaliar(f.famId, f.tipoId, comLargura(f.inst, x))); }
+    var v0 = vao(li.L), v1 = vao(li.L + 0.1); if (!v0 || !v1) return { ok: false, erro: "A família não respondeu à largura." };
+    var k = (v1.w - v0.w) / 0.1; if (!fin(k) || Math.abs(k) < 1e-6) return { ok: false, erro: "O vão desta família não depende da Largura." };
+    var x = r6(li.L + (W - v0.w) / k);
+    if (!(x > 0.05)) return { ok: false, erro: "Largura pequena demais para esta família." };
+    var vN = vao(x); if (!vN || Math.abs(vN.w - W) > 1e-4) return { ok: false, erro: "A família não chega a esta largura (fórmula não linear)." };
+    var tv0 = I.t + I.desl, x0 = tv0 - I.largura / 2, x1 = tv0 + I.largura / 2;
+    var tvN = lado === "esq" ? x1 - W / 2 : (lado === "dir" ? x0 + W / 2 : tv0);
+    var v = validar(estado, avaliar, id, I.parede.id, tvN, W); if (!v.ok) return v;
+    var ops = [{ op: "instancia", id: id, inst: { $tipo: comLargura(f.inst, x).$tipo } }], tN = r6(tvN - vN.d);
+    if (Math.abs(tN - I.t) > 1e-6) ops.push(opMover(I.parede, id, tN));
+    return { ok: true, ops: ops, largura: r6(W), param: x, t: tN, tVao: r6(tvN), x0: r6(tvN - W / 2), x1: r6(tvN + W / 2), lado: lado };
+  }
+  /* o ARRASTE da ombreira: o ponto do cursor (mundo) vira a posição da ombreira na parede; a outra fica. o.passo = arredonda a
+     largura (0,01 m; 0 = livre). { ok, ops, largura, … } como o opLargura, ou { ok:false, erro, largura } (a prévia mostra em vermelho) */
+  function arrastarLargura(estado, avaliar, id, lado, p, o) {
+    o = o || {};
+    var I = info(estado, avaliar, id); if (!I || !p) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+    var par = I.parede, t = dot(sub(P(p.x, p.z), P(par.cx, par.cz)), eixoU(par.rotY)), tv0 = I.t + I.desl;
+    var fica = lado === "esq" ? tv0 + I.largura / 2 : tv0 - I.largura / 2, W = lado === "esq" ? fica - t : t - fica, passo = num(o.passo, 0.01);
+    if (passo > 0) W = Math.round(W / passo) * passo;
+    W = r6(Math.max(LARG_MIN, W));
+    var r = opLargura(estado, avaliar, id, lado, W); r.largura = W;
+    r.x0 = lado === "esq" ? r6(fica - W) : r6(fica); r.x1 = lado === "esq" ? r6(fica) : r6(fica + W);
+    return r;
   }
 
   /* --------------------------------------------------------------- o arraste */
@@ -450,7 +504,8 @@
     VERSAO: 1, naPlanta: naPlanta,
     cotasParede: cotasParede, opDaCotaParede: opDaCotaParede, moverParede: moverParede, deslocPorCotaPermanente: deslocPorCotaPermanente, aberturasRuins: aberturasRuins, MODOS: MODOS, ROT_MODO: ROT_MODO,
     info: info, referencias: referencias, cotas: cotas, validar: validar, posicionar: posicionar, moverPorDelta: moverPorDelta,
-    opDaCota: opDaCota, opPeitoril: opPeitoril, arrastar: arrastar, ligadas: ligadas, lerCota: lerCota, fmt: fmt
+    opDaCota: opDaCota, opPeitoril: opPeitoril, arrastar: arrastar, ligadas: ligadas, lerCota: lerCota, fmt: fmt,
+    larguraInfo: larguraInfo, opLargura: opLargura, arrastarLargura: arrastarLargura, LARG_MIN: LARG_MIN
   };
 
   /* =================================================================
@@ -598,6 +653,8 @@
           if (tipo === "planta") { g.setas.push({ id: "fora", p: M(cc.x1 + 0.22, -(e2 + 0.20), yc) }); g.setas.push({ id: "mao", p: M(tc, e2 + 0.35, yc) }); }
           else { g.setas.push({ id: "fora", p: M(cc.x1 + 0.22, off, y0 + 0.30) }); g.setas.push({ id: "mao", p: M(tc, off, y1 + 0.16) }); }
           g.eixo = { a: M(0, 0, yc), b: M(1, 0, yc) };
+          /* LARGURA ARRASTANDO A PONTA: uma alça quadrada em cada ombreira (planta: no eixo da parede; 3D/corte: no meio da altura do vão) */
+          g.bordas = [{ lado: "esq", p: M(cc.x0, tipo === "planta" ? 0 : off, tipo === "planta" ? yc : ym) }, { lado: "dir", p: M(cc.x1, tipo === "planta" ? 0 : off, tipo === "planta" ? yc : ym) }];
         }
         if (previa) g.vao = tipo === "planta" ? [M(cc.x0, -e2, yc), M(cc.x1, -e2, yc), M(cc.x1, e2, yc), M(cc.x0, e2, yc)] : [M(cc.x0, off, y0), M(cc.x1, off, y0), M(cc.x1, off, y1), M(cc.x0, off, y1)];
         return g;
@@ -613,7 +670,7 @@
       },
       desenhar: function () {
         var el = this._camada(), cc = this._ccAtual(), ehP = !!(cc && cc.lados), E0 = ehP ? this._est() : null;
-        Array.prototype.slice.call(el.querySelectorAll("[data-vao-cota],[data-vao-alca],[data-vao-perm],[data-vao-inv]")).forEach(function (b) { if (!b.querySelector("input")) b.parentNode.removeChild(b); });
+        Array.prototype.slice.call(el.querySelectorAll("[data-vao-cota],[data-vao-alca],[data-vao-perm],[data-vao-inv],[data-vao-borda]")).forEach(function (b) { if (!b.querySelector("input")) b.parentNode.removeChild(b); });
         if (!cc) { el.querySelector("svg").innerHTML = ""; el.style.display = "none"; this._pararLaco(); return; }
         el.style.display = "";
         var self = this, arrastando = !!this._a;
@@ -629,6 +686,13 @@
           var a = document.createElement("button"); a.type = "button"; a.setAttribute("data-vao-alca", lado);
           a.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:" + (arrastando ? "none" : "auto") + ";width:16px;height:16px;padding:0;border-radius:50%;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:700 9px/12px sans-serif;cursor:pointer;display:none";
           el.appendChild(a);
+        });
+        if (!ehP && !arrastando && !this._b && this._larguraOk()) ["esq", "dir"].forEach(function (lado) {
+          var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-vao-borda", lado);
+          b.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:auto;width:12px;height:12px;padding:0;border-radius:2px;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);cursor:ew-resize;display:none;touch-action:none";
+          b.title = "Largura do vão — arraste a ombreira (a outra fica); clique para as opções ou para digitar a largura";
+          b.setAttribute("aria-label", "Ombreira " + (lado === "esq" ? "esquerda" : "direita") + ": arraste para mudar a largura");
+          el.appendChild(b);
         });
         if (!ehP && !arrastando) this.acoes().forEach(function (ac) {
           var b = document.createElement("button"); b.type = "button"; b.tabIndex = -1; b.setAttribute("data-vao-inv", ac.id); b.setAttribute("data-valor", ac.valor ? "1" : "0");
@@ -724,6 +788,22 @@
           var sv2 = b.firstChild; if (sv2 && sv2.style) sv2.style.transform = "rotate(" + angW.toFixed(1) + "deg)";
         }, this);
         Array.prototype.forEach.call(el.querySelectorAll("[data-vao-inv]"), function (b) { if (!vi[b.getAttribute("data-vao-inv")]) b.style.display = "none"; });
+        (g.bordas || []).forEach(function (s) {
+          var b = el.querySelector('[data-vao-borda="' + s.lado + '"]'); if (!b) return;
+          var q = pj.f(s.p);
+          if (!dentro(q) || this._a) { b.style.display = "none"; return; }
+          b.style.left = q.x + "px"; b.style.top = q.y + "px"; b.style.display = "";
+        }, this);
+        if (this._b && this._b.res && !cc.lados) {
+          /* a prévia da LARGURA: o vão novo (azul; vermelho quando não cabe) e a medida no meio dele */
+          var rb = this._b.res, cb = {}; Object.keys(cc).forEach(function (k) { cb[k] = cc[k]; }); cb.x0 = rb.x0; cb.x1 = rb.x1;
+          var gb = this._geometria(cb, pj.tipo, true), qb = gb.vao.map(pj.f), ruimB = !rb.ok;
+          if (qb.length && qb.every(function (q) { return !!q; })) {
+            var cx = 0, cy = 0; qb.forEach(function (q) { cx += q.x / qb.length; cy += q.y / qb.length; });
+            svg.insertAdjacentHTML("beforeend", '<polygon data-vao-larg-previa="' + (ruimB ? "ruim" : "ok") + '" points="' + qb.map(function (q) { return q.x.toFixed(1) + "," + q.y.toFixed(1); }).join(" ") + '" fill="' + (ruimB ? "rgba(220,38,38,.22)" : "rgba(56,189,248,.28)") + '" stroke="' + (ruimB ? "#dc2626" : "var(--aco,#2d6a9c)") + '" stroke-width="2" stroke-dasharray="5 3"/>' +
+              '<text x="' + cx.toFixed(1) + '" y="' + (cy - 10).toFixed(1) + '" text-anchor="middle" style="font:600 12px var(--rv-fonte,sans-serif);fill:' + (ruimB ? "#dc2626" : "var(--aco,#2d6a9c)") + ';paint-order:stroke;stroke:var(--card-bg,#fff);stroke-width:3px">' + fmt(rb.largura) + " m</text>");
+          }
+        }
         /* COTA PERMANENTE: um botão por cima do número dela (clicar e digitar move a parede selecionada) */
         Array.prototype.forEach.call(el.querySelectorAll("[data-vao-perm]"), function (b) {
           if (b.querySelector("input")) return;
@@ -753,7 +833,11 @@
       _ligarEventos: function (el) {
         var self = this;
         if (!this._tkInv) { this._tkInv = function (e) { self._teclaInverter(e); }; document.addEventListener("keydown", this._tkInv, true); }
-        el.addEventListener("pointerdown", function (e) { if (e.target && e.target.closest && e.target.closest("button")) e.stopPropagation(); });
+        el.addEventListener("pointerdown", function (e) {
+          if (e.target && e.target.closest && e.target.closest("button")) e.stopPropagation();
+          var bd = e.target && e.target.closest ? e.target.closest("[data-vao-borda]") : null;
+          if (bd && e.button === 0) { e.preventDefault(); self.larguraIniciar(bd.getAttribute("data-vao-borda"), e); }
+        });
         /* a roda passa por cima dos botões das cotas: o zoom da vista é de quem está por baixo */
         el.addEventListener("wheel", function (e) {
           if (!e.target || !e.target.closest || !e.target.closest("button") || e.__vaoRepasse) return;
@@ -817,6 +901,98 @@
         if (!this._el) return;
         Array.prototype.forEach.call(this._el.querySelectorAll("[data-vao-cota] input, [data-vao-perm] input"), function (i) { var b = i.parentNode; b.removeChild(i); b.textContent = fmt(num(b.getAttribute("data-valor"), 0)); if (b.hasAttribute("data-vao-perm")) { b.style.background = "transparent"; b.style.color = "transparent"; } });
       },
+      /* ---------------- LARGURA ARRASTANDO A PONTA (Fase 3): a ombreira anda, a outra fica; clique sem arrastar = opções/digitar */
+      _larguraOk: function () { var E = this._id ? this._est() : null; return !!(E && larguraInfo(E, this._aval(), this._id).ok); },
+      larguraIniciar: function (lado, ev, opc) {
+        var E = this._est(), self = this; if (!E || !this._id || this._a) return false;
+        var I = info(E, this._aval(), this._id); if (!I) return false;
+        var li = larguraInfo(E, this._aval(), this._id); if (!li.ok) { status("Largura: " + li.erro); return false; }
+        this._fecharCampo();
+        var vis = this._vista();
+        this._b = { lado: lado, vista: vis, id: this._id, E: E, par: I.parede, paredeId: I.parede.id, yRef: I.base + I.peitoril + I.altura / 2, x0: ev.clientX, y0: ev.clientY, moveu: false, res: null, solto: !!(opc && opc.solto) };
+        if (!this._tkB) {
+          this._mvB = function (e) { self.larguraMover(e); };
+          this._upB = function (e) { if (self._b && self._b.solto && e.type === "pointerup") return; self.larguraSoltar(e); };
+          this._dnB = function (e) {
+            if (!self._b || !self._b.solto) return;
+            e.preventDefault(); e.stopPropagation();
+            /* o clique que FECHA o modo solto não pode virar seleção na vista: o soltar e o clique dele também são engolidos */
+            var eng = function (x) { x.preventDefault(); x.stopPropagation(); if (x.type === "click") { document.removeEventListener("click", eng, true); document.removeEventListener("pointerup", eng, true); } };
+            document.addEventListener("pointerup", eng, true); document.addEventListener("click", eng, true);
+            setTimeout(function () { document.removeEventListener("click", eng, true); document.removeEventListener("pointerup", eng, true); }, 600);
+            if (e.button === 0) { self._b.moveu = true; self.larguraSoltar(e); } else self.larguraCancelar();
+          };
+          this._tkB = function (e) { if (!self._b) return; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); self.larguraCancelar(); } };
+        }
+        document.addEventListener("pointermove", this._mvB, true); document.addEventListener("pointerup", this._upB, true);
+        document.addEventListener("pointerdown", this._dnB, true); document.addEventListener("keydown", this._tkB, true);
+        status(this._b.solto ? "Largura: mova o mouse e clique onde a ombreira fica (a outra não sai do lugar); Esc cancela." : "Largura: arraste a ombreira (a outra fica); Shift = sem arredondar o centímetro; Esc cancela.");
+        this.desenhar();
+        return true;
+      },
+      _larguraFim: function () {
+        document.removeEventListener("pointermove", this._mvB, true); document.removeEventListener("pointerup", this._upB, true);
+        document.removeEventListener("pointerdown", this._dnB, true); document.removeEventListener("keydown", this._tkB, true);
+        var b = this._b; this._b = null; this.atualizar(); return b;
+      },
+      larguraMover: function (ev) {
+        var b = this._b; if (!b) return false;
+        if (!b.moveu && Math.abs(ev.clientX - b.x0) + Math.abs(ev.clientY - b.y0) < 4 && !b.solto) return true;
+        b.moveu = true;
+        var p = this._ponto(ev, b); if (!p) return true;
+        b.res = arrastarLargura(b.E, this._aval(), b.id, b.lado, p, { passo: ev.shiftKey ? 0.001 : 0.01 });
+        status("Largura do vão: " + fmt(b.res.largura) + " m" + (b.res.ok ? "" : " · ⚠ " + b.res.erro) + " (solte para aplicar; Esc cancela).");
+        this.posicionar();
+        return true;
+      },
+      larguraSoltar: function (ev) {
+        var b = this._b; if (!b) return false;
+        if (ev && ev.clientX != null && b.moveu) this.larguraMover(ev);
+        b = this._larguraFim();
+        if (!b.moveu) {   /* clique sem arrastar: a mini-barra (js/bimpaleta.js) — sem ela, o campo da largura */
+          var PT = global.BimPaletaUI;
+          if (PT && PT.abrirVao && ev && ev.clientX != null && PT.abrirVao(this._id, b.lado, ev.clientX, ev.clientY)) return true;
+          return this.abrirCampoLargura(b.lado);
+        }
+        return this.aplicarLargura(b.res);
+      },
+      larguraCancelar: function () { if (!this._b) return false; this._larguraFim(); status("Largura: cancelado, nada mudou."); return true; },
+      aplicarLargura: function (r) {
+        var b = B(); if (!r || !b) return false;
+        if (!r.ok || !r.ops) { status("Largura: " + (r.erro || "não deu para aplicar") + " Nada foi aplicado."); return false; }
+        var ok = r.ops.length === 1 && r.ops[0].op === "instancia" ? b.instanciaAlterar(this._id, { inst: r.ops[0].inst })
+          : b.editarLote({ op: "lote", id: "vao-larg-" + Date.now().toString(36), origem: "vao-largura", pedido: "Largura da abertura", ops: r.ops });
+        this.atualizar();
+        status(ok ? "Largura do vão: " + fmt(r.largura) + " m (a outra ombreira ficou; Ctrl+Z desfaz)." : "Não foi possível gravar a largura.");
+        return !!ok;
+      },
+      /* a MEDIDA DIGITADA: um campo junto da ombreira com a largura do vão; Enter aplica puxando esta ombreira */
+      abrirCampoLargura: function (lado) {
+        var self = this, E = this._est(); if (!E || !this._id || !this._el) return false;
+        var li = larguraInfo(E, this._aval(), this._id); if (!li.ok) { status("Largura: " + li.erro); return false; }
+        var bd = this._el.querySelector('[data-vao-borda="' + lado + '"]'), rc = bd ? bd.getBoundingClientRect() : null;
+        var ant = this._el.querySelector("[data-vao-larg-campo]"); if (ant) ant.parentNode.removeChild(ant);
+        var box = document.createElement("div"); box.setAttribute("data-vao-larg-campo", lado);
+        box.style.cssText = "position:fixed;transform:translate(-50%,-130%);pointer-events:auto;padding:2px 4px;border-radius:4px;border:1px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:600 12px/1.3 var(--rv-fonte,sans-serif);white-space:nowrap;z-index:2";
+        box.style.left = (rc ? rc.left + rc.width / 2 : 200) + "px"; box.style.top = (rc ? rc.top : 200) + "px";
+        box.innerHTML = 'Largura <input data-vao-larg-in type="text" inputmode="decimal" autocomplete="off" style="width:4.5em;font:600 12px var(--rv-fonte,sans-serif);border:0;background:transparent;color:inherit;text-align:center" value="' + esc(fmt(li.w)) + '" aria-label="Largura do vão (0,90 = 0,90 m; 90 = 90 cm)"> m';
+        this._el.appendChild(box);
+        var inp = box.querySelector("input"); inp.focus(); inp.select();
+        function fechar() { if (box.parentNode) box.parentNode.removeChild(box); }
+        inp.addEventListener("keydown", function (ev) {
+          ev.stopPropagation();
+          if (ev.key === "Escape") { ev.preventDefault(); fechar(); status("Largura: nada mudou."); return; }
+          if (ev.key !== "Enter") return;
+          ev.preventDefault();
+          var v = lerCota(inp.value); if (v == null) { inp.style.color = "#dc2626"; status("Valor inválido: digite 0,90 (m) ou 90 (cm)."); return; }
+          var r = opLargura(self._est(), self._aval(), self._id, lado, v);
+          if (!r.ok) { inp.style.color = "#dc2626"; inp.title = r.erro || ""; status("Largura: " + r.erro); return; }
+          fechar(); self.aplicarLargura(r);
+        });
+        inp.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== inp) fechar(); }, 150); });
+        status("Digite a largura do vão e Enter (0,90 = 0,90 m; 90 = 90 cm): a ombreira " + (lado === "esq" ? "esquerda" : "direita") + " anda, a outra fica. Esc cancela.");
+        return true;
+      },
       /* digitar na cota: o texto → a op (um Ctrl+Z desfaz) */
       aplicarCota: function (lado, texto) {
         if (this._idP && (lado === "n+" || lado === "n-" || /^perm:/.test(lado))) return this.aplicarCotaParede(lado, texto);
@@ -879,14 +1055,15 @@
         var t = e.target, tg = t && t.tagName ? String(t.tagName).toLowerCase() : "";
         if (tg === "input" || tg === "textarea" || tg === "select" || (t && t.isContentEditable)) return false;
         if (this._ferramentaArmada()) return false;
+        if (global.BimPaletaUI && global.BimPaletaUI.aberta && global.BimPaletaUI.aberta()) return false;   /* com a mini-barra aberta o Espaço executa a opção dela, não inverte a porta */
         var qual = e.shiftKey ? "mao" : "fora";
         if (!this.acoes().some(function (x) { return x.id === qual; })) return false;
         e.preventDefault(); e.stopPropagation(); this.inverter(qual); return true;
       },
       /* ---------------- o arraste (3D: o gancho do js/bim.js; planta/corte: o do js/bimselecao.js) */
       /* o ponto do MUNDO sob o cursor: 3D = o raio no PLANO DA PAREDE; planta = (x, z); corte = o plano do corte */
-      _ponto: function (ev) {
-        var a = this._a, b = B(); if (!a || !ev) return null;
+      _ponto: function (ev, st) {
+        var a = st || this._a, b = B(); if (!a || !ev) return null;
         if (a.vista === "3d") {
           var par = acharCaixa(a.E, a.paredeId) || a.par, n = eixoN(par.rotY);
           /* o raio do cursor por dois planos horizontais (BIM.pontoPlanoY) e o cruzamento com o plano VERTICAL da parede */
@@ -1011,7 +1188,7 @@
           lados: Object.keys(cp.lados).map(function (k) { var r = cp.lados[k]; return { lado: k, valor: r.valor, ref: r.ref, modo: r.modo }; }),
           perms: this._el ? Array.prototype.map.call(this._el.querySelectorAll("[data-vao-perm]"), function (b) { return { k: b.getAttribute("data-vao-perm"), valor: +b.getAttribute("data-valor"), vis: b.style.display !== "none" }; }) : [] };
         var cc = this._a ? this._a.cc : this._cc;
-        return { id: this._id, arrastando: !!this._a, modos: this.modos(), res: this._a && this._a.res ? { ok: this._a.res.ok, erro: this._a.res.erro, paredeId: this._a.res.paredeId, t: this._a.res.t, snap: this._a.res.snap } : null,
+        return { id: this._id, arrastando: !!this._a, modos: this.modos(), largura: this._b ? { lado: this._b.lado, solto: this._b.solto, res: this._b.res ? { ok: this._b.res.ok, largura: this._b.res.largura, erro: this._b.res.erro || "" } : null } : null, res: this._a && this._a.res ? { ok: this._a.res.ok, erro: this._a.res.erro, paredeId: this._a.res.paredeId, t: this._a.res.t, snap: this._a.res.snap } : null,
           cotas: cc ? { paredeId: cc.paredeId, t: cc.t, x0: cc.x0, x1: cc.x1, esq: cc.esq ? { valor: cc.esq.valor, k: cc.esq.k, modo: cc.esq.modo, ref: cc.esq.ref } : null, dir: cc.dir ? { valor: cc.dir.valor, k: cc.dir.k, modo: cc.dir.modo, ref: cc.dir.ref } : null, peitoril: cc.peitoril.valor } : null };
       }
     };

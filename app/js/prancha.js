@@ -188,6 +188,7 @@
       folhas: folhas, pdf: pr.pdf && pr.pdf.chave ? { chave: txt(pr.pdf.chave), nome: txt(pr.pdf.nome) } : null
     };
     if (pdfCam) res0.pdfCamadas = pdfCam;
+    var cl = camposLivres(c); if (cl.length) res0.carimbo.campos = cl;   /* #CAMPO LIVRE: só entra no registro quando existe (prancha antiga normaliza igual) */
     return res0;
   }
 
@@ -426,6 +427,54 @@
     return (/arquitet/i.test(titulo) ? 'CAU' : (/t[eé]cnic/i.test(titulo) ? 'CFT' : 'CREA')) + ' nº ' + s;
   }
   function juntar(lista, sep) { return lista.map(function (x) { return txt(x).trim(); }).filter(function (x) { return !!x; }).join(sep); }
+  /* -------------------------------------------- AUTOTEXTO: o #campo livre (Fase 3, 17/12/2026)
+   * O "Autotexto" do Archicad / o parâmetro de projeto do Revit: o conjunto de folhas guarda campos do usuário
+   * (carimbo.campos = [{ nome: "ART", valor: "1234" }], até 20) e QUALQUER texto do carimbo pode citar #ART, #Lote…
+   * Também valem os do próprio carimbo: #obra, #local, #proprietario, #contratante, #codigo, #data, #escala, #folha,
+   * #conteudo, #empresa, #responsavel, #registro. Maiúscula e acento não importam (#Proprietário = #proprietario).
+   * ⚠ O #nome que não existe FICA escrito como está: a pessoa vê na folha que faltou definir — some­-lo calado
+   *   imprimiria um carimbo com um buraco que ninguém percebe. O valor guardado continua com o #nome (o clique
+   *   para editar mostra o texto cru), só o desenho troca. */
+  var ACENTO = { 'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'é': 'e', 'ê': 'e', 'è': 'e', 'ë': 'e', 'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
+                 'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c', 'ñ': 'n' };
+  function chaveCampo(s) {
+    return txt(s).replace(/^#+/, '').trim().toLowerCase().replace(/[áàâãäéêèëíìîïóòôõöúùûüçñ]/g, function (ch) { return ACENTO[ch]; })
+      .replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  }
+  function camposLivres(c) {
+    var vistos = {}, out = [];
+    arr(c && c.campos).forEach(function (f) {
+      if (!f || out.length >= 20) return;
+      var nome = txt(f.nome).replace(/^#+/, '').replace(/\s+/g, ' ').trim().slice(0, 40), k = chaveCampo(nome);
+      if (!k || vistos[k]) return; vistos[k] = 1;
+      out.push({ nome: nome, valor: txt(f.valor).slice(0, 200) });
+    });
+    return out;
+  }
+  var RX_AUTO = /#([A-Za-z0-9_\u00C0-\u00FF]+)/g;
+  function autotexto(s, mapa) {
+    var t = txt(s); if (t.indexOf('#') < 0 || !mapa) return t;
+    return t.replace(RX_AUTO, function (todo, nome) { var k = chaveCampo(nome); return Object.prototype.hasOwnProperty.call(mapa, k) ? txt(mapa[k]) : todo; });
+  }
+  function mapaCampos(c) { var m = {}; camposLivres(c).forEach(function (f) { m[chaveCampo(f.nome)] = f.valor; }); return m; }
+  /* o que se digita no campo único das Propriedades: "ART = 1234; Lote = 12" (ponto e vírgula ou linha entre campos) */
+  function lerCamposTexto(s) {
+    return camposLivres({ campos: txt(s).split(/[;\n]+/).map(function (p) {
+      var i = p.search(/[=:]/); if (i < 0) return null;
+      return { nome: p.slice(0, i), valor: p.slice(i + 1).trim() };
+    }) });
+  }
+  function camposTexto(c) { return camposLivres(c).map(function (f) { return f.nome + ' = ' + f.valor; }).join('; '); }
+  /* o carimbo do CONJUNTO com o autotexto aplicado (o carimbo simples na tela e no DXF lê daqui) */
+  var CAMPOS_AUTO = ['obra', 'proprietario', 'contratante', 'local', 'codigo', 'data', 'projeto'];
+  function carimboResolvido(pr) {
+    var c = (pr && pr.carimbo) || {}, m = mapaCampos(c), base = {}, out = {}, k;
+    CAMPOS_AUTO.forEach(function (f) { base[f] = autotexto(c[f], m); });
+    for (k in base) if (!Object.prototype.hasOwnProperty.call(m, k)) m[k] = base[k];
+    for (k in c) if (Object.prototype.hasOwnProperty.call(c, k)) out[k] = c[k];
+    CAMPOS_AUTO.forEach(function (f) { if (c[f] != null) out[f] = autotexto(c[f], m); });
+    return out;
+  }
   function dadosCarimbo(pr, folha, projeto, empresa) {
     pr = pr || {}; folha = folha || {};
     var c = pr.carimbo || {}, E = empresa || {}, pm = mapaParametros(pr, folha, projeto);
@@ -440,7 +489,7 @@
     else if (arr(c.revisoes).length) linhas = arr(c.revisoes).slice(-3).map(function (r) { return { rev: txt(r[0]), desc: txt(r[1]), data: txt(r[2]), exec: '', ver: '', aprov: '' }; });
     else linhas = [{ rev: '00', desc: 'EMISSÃO INICIAL', data: pm.SHEET_ISSUE_DATE || '', exec: '', ver: '', aprov: '' }];
     linhas[linhas.length - 1] = atual(linhas[linhas.length - 1]);
-    return {
+    var r0 = {
       empresa: empresaNome, cnpj: c.cnpj || E.cnpj || '', titulo: titulo, responsavel: resp, registro: reg, rt: rt,
       endereco: c.endereco || juntar([E.endereco, E.cidade], ' — '),
       contato: c.contato || juntar([E.email, E.telefone], '   |   ') || txt(E.contato),
@@ -450,6 +499,18 @@
       conteudo: pm.SHEET_NAME, data: pm.SHEET_ISSUE_DATE, escala: pm.SHEET_SCALE, codigo: pm.SHEET_NUMBER,
       folha: dois(folha.n || 1) + '/' + dois(arr(pr.folhas).length || 1), revisoes: linhas
     };
+    return aplicarAutotexto(r0, c);
+  }
+  /* #campo nos textos do carimbo RA: primeiro os campos do usuário, depois os do próprio carimbo (já resolvidos) */
+  function aplicarAutotexto(d, c) {
+    var m = mapaCampos(c), base = {}, k, CAMPOS_D = ['obra', 'proprietario', 'contratante', 'local', 'conteudo', 'codigo', 'data'];
+    CAMPOS_D.concat(['escala', 'folha', 'empresa', 'responsavel', 'registro']).forEach(function (f) { base[f] = autotexto(d[f], m); });
+    base.numero = base.codigo; base.nome_da_folha = base.conteudo;
+    for (k in base) if (!Object.prototype.hasOwnProperty.call(m, k)) m[k] = base[k];
+    CAMPOS_D.forEach(function (f) { if (d[f] != null) d[f] = autotexto(d[f], m); });
+    d.revisoes = arr(d.revisoes).map(function (r) { if (r && r.desc) r.desc = autotexto(r.desc, m); return r; });
+    d.campos = camposLivres(c);
+    return d;
   }
 
   /* -------------------------------------------- carimbo RA: o desenho
@@ -893,7 +954,8 @@
     listaFolhas: listaFolhas, listaVistas: listaVistas, tabelaRevisoes: tabelaRevisoes, blocoDeLista: blocoDeLista,
     /* modelo de carimbo RA e o Gerar pranchas (09/10/2026) */
     CARIMBO_RA: CARIMBO_RA, MODELOS_CARIMBO: MODELOS_CARIMBO, CAMADAS_CARIMBO_RA: CAMADAS_CARIMBO_RA, ALT_MAIUSCULA: ALT_MAIUSCULA, ESCALAS_FOLHA: ESCALAS_FOLHA,
-    girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
+    girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, autotexto: autotexto, chaveCampo: chaveCampo, camposLivres: camposLivres,
+    lerCamposTexto: lerCamposTexto, camposTexto: camposTexto, carimboResolvido: carimboResolvido, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
     escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto };
   global.Prancha = Prancha;
   if (typeof module !== 'undefined' && module.exports) module.exports = Prancha;

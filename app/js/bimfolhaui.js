@@ -1442,15 +1442,18 @@
         { id: "c:proprietario", rotulo: "Proprietário", tipo: "texto", valor: c.proprietario },
         { id: "c:contratante", rotulo: "Contratante", tipo: "texto", valor: c.contratante },
         { id: "c:local", rotulo: "Local", tipo: "texto", valor: c.local },
-        { id: "c:data", rotulo: "Data do carimbo", tipo: "texto", valor: c.data }
+        { id: "c:data", rotulo: "Data do carimbo", tipo: "texto", valor: c.data },
+        /* #CAMPO LIVRE (Fase 3): "ART = 1234; Lote = 12" — e qualquer texto do carimbo cita #ART, #Lote (js/prancha.js autotexto) */
+        { id: "c:campos", rotulo: "Campos livres (#nome)", tipo: "texto", valor: PR().camposTexto ? PR().camposTexto(c) : "" }
       ];
     },
     mudarCarimbo: function (id, campo, valor) {
       var a = this.achar(id); if (!a) return false;
-      var CAMPOS = { modelo: 1, codigo: 1, obra: 1, proprietario: 1, contratante: 1, local: 1, data: 1 };
+      var CAMPOS = { modelo: 1, codigo: 1, obra: 1, proprietario: 1, contratante: 1, local: 1, data: 1, campos: 1 };
       if (!CAMPOS[campo]) return false;
       var pr = PR().normalizar(a.reg);
-      pr.carimbo[campo] = campo === "modelo" ? (valor === "simples" ? "simples" : "RA") : String(valor == null ? "" : valor);
+      if (campo === "campos") { var cl = PR().lerCamposTexto(valor); if (cl.length) pr.carimbo.campos = cl; else delete pr.carimbo.campos; }
+      else pr.carimbo[campo] = campo === "modelo" ? (valor === "simples" ? "simples" : "RA") : String(valor == null ? "" : valor);
       pr.id = a.reg.id; pr.obraId = a.reg.obraId; pr.criadoEm = a.reg.criadoEm;
       if (!this.salvarRegistro(pr)) return false;
       this._repintarTodas(); this._renomearAbas();

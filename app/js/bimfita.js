@@ -71,7 +71,7 @@
   function ico(nome, tam) {
     try { if (global.Icones && global.Icones.get) { var s = global.Icones.get(nome, tam || 15); if (s) return s; } } catch (e) {}
     var t = tam || 15;
-    return '<svg viewBox="0 0 24 24" width="' + t + '" height="' + t + '" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>';
+    return '<svg viewBox="0 0 16 16" width="' + t + '" height="' + t + '" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-width="1" d="M2.5 2.5h11v11h-11z"/></svg>';
   }
   function G() { return global.Gestao || null; }
   /* P8: a fita organizada, a barra de acesso rápido e a aba contextual só com a prévia hidro */

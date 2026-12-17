@@ -45,7 +45,7 @@
 
   function carimbo(pr, fl, g, rec) {
     if (global.Prancha && global.Prancha.modeloCarimbo && global.Prancha.modeloCarimbo(pr) === 'RA' && global.Prancha.carimboRA) return carimboRA(pr, fl, g, rec || {});
-    var c = pr.carimbo || {}, k = g.carimbo, total = (pr.folhas || []).length;
+    var c = (global.Prancha && global.Prancha.carimboResolvido ? global.Prancha.carimboResolvido(pr) : pr.carimbo) || {}, k = g.carimbo, total = (pr.folhas || []).length;   /* #campo livre resolvido (js/prancha.js autotexto) */
     /* sem os dados na prancha, os do cadastro da conta (rec.empresa = Empresa.dados()) */
     var E = (rec && rec.empresa) || {}, cResp = c.responsavel || E.responsavel || '';
     var cReg = c.registro || (global.Prancha && global.Prancha.fmtRegistro ? global.Prancha.fmtRegistro(E.crea, c.titulo || E.titulo) : '');

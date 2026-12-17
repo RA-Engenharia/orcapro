@@ -1944,6 +1944,18 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try { if (window.BimSelecao && BimSelecao.mudou) BimSelecao.mudou(); } catch (_) {}   /* SELECIONAR: a planta realça o mesmo */
   }
   S._selecionarEm = selecionarEm;
+  /* CONTA-GOTAS (js/bimcontagotas.js, 16/12/2026): O QUE está sob o cursor, SEM selecionar e sem mexer na câmera (o
+     selecionarEm enquadra a peça — o Alt+clique do conta-gotas não pode mudar a vista). `alvo` = o elemento do evento: fora do
+     canvas do 3D devolve null (a planta 2D tem o seu próprio "o que está aqui", js/bimselecao.js pecaEm). */
+  S._pegarEm = function (cx, cy, alvo) {
+    if (alvo && alvo !== canvasEl) return null;
+    var r = canvasEl.getBoundingClientRect(); if (!r.width || !r.height) return null;
+    var m = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(m, camera);
+    var hit = primeiroHit(ray.intersectObjects(modelRoot.children, true));
+    var u = hit && hit.object && hit.object.userData; if (!u || u.expressID == null) return null;
+    return { mid: u.mid != null ? String(u.mid) : null, id: String(u.expressID), parte: !!u.parte };
+  };
 
   // ---- navegação cinematográfica: tween suave de câmera (fly-to / enquadrar) ----
   var _cvT = null; // tween ativo
@@ -8218,7 +8230,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   canvasEl.addEventListener('auxclick', function (e) { if (e.button === 1) e.preventDefault(); });
   /* ---- o arrasto do esquerdo (janela ou mover a peça) ---- */
   var sel3 = null, selRet = null;
+  /* VÁRIAS CÓPIAS (Fase 3 do plano "caminho curto", 17/12/2026 — o Ctrl+Alt do Archicad): Ctrl+Alt apertado DURANTE o arrasto da peça
+     (ou já no soltar) grava uma CÓPIA e a cópia continua presa ao cursor, SEM o botão apertado: cada clique solta mais uma, até o Esc.
+     ⚠ Ctrl+Alt no PRESSIONAR é do conta-gotas (aplicar o tipo, js/bimcontagotas.js) — por isso o gesto vale no meio do arrasto,
+     e o conta-gotas deixa o clique passar enquanto as cópias estão presas ao cursor (BIM.multiCopia). */
+  S._multiCopia = function () { return !!(sel3 && sel3.flutuante); };
+  function multiRearmar(e, r) {
+    if (!r || !r.ok || !r.copia || !S._prec || !S._prec.arrastoIniciar) return false;
+    var u = r.novos && r.novos[0] ? 'edit:' + r.novos[0] : null; if (!u) return false;
+    if (!S._prec.arrastoIniciar({ clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType }, { copia: true })) return false;
+    sel3 = { x: e.clientX, y: e.clientY, u: u, acao: 'peca-mover', ctrl: true, modo: 'mover', id: e.pointerId, tipo: e.pointerType, hp: null, hits: [], flutuante: true, multi: true, n: (r.n || 1) };
+    S._hint('Cópia ' + sel3.n + ' feita. Mova e clique para soltar a próxima; Esc termina (cada cópia é um Ctrl+Z).');
+    return true;
+  }
   canvasEl.addEventListener('pointerdown', function (e) {
+    /* VÁRIAS CÓPIAS: a cópia presa ao cursor — este clique só marca o ponto; o soltar (pointerup) grava a cópia */
+    if (sel3 && sel3.flutuante) {
+      if (e.button !== 0) { if (S._prec && S._prec.arrastoCancelar) S._prec.arrastoCancelar(); sel3 = null; S._hint('Cópias encerradas.'); return; }
+      e.preventDefault(); e.stopImmediatePropagation(); sel3.id = e.pointerId; sel3.clicou = true; return;
+    }
     sel3 = null;
     if (!S || !S.alive || e.button !== 0 || e.pointerType === 'touch' || visitante) return;
     if (S._abrirUI && S._abrirUI.gate(e)) return;   /* PARTES MÓVEIS: o clique é de uma porta/gaveta (modo Abrir portas, Alt ou passeio): não começa seleção (js/bimabrirui.js) */
@@ -8318,7 +8348,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     sel3 = null; selRetTirar();
     try { canvasEl.releasePointerCapture(e.pointerId); } catch (_) {}
     if (!s.modo) { sel3Clique(e); return true; }
-    if (s.modo === 'mover') { if (S._prec && S._prec.arrastoSoltar) S._prec.arrastoSoltar(e); marcarFechamento(); return true; }   /* a cópia (#86) vai marcada no próprio arrasto (pr.mov.copia) */
+    if (s.modo === 'mover') {
+      /* VÁRIAS CÓPIAS: Ctrl+Alt no soltar (ou já presas ao cursor) = cópia, e a próxima fica presa ao cursor */
+      var multi = !!(s.flutuante || ((e.ctrlKey || e.metaKey) && e.altKey));
+      if (s.flutuante && !s.clicou) { sel3 = s; return true; }   /* o soltar do arrasto que ARMOU as cópias: nada a gravar ainda */
+      var rS = S._prec && S._prec.arrastoSoltar ? S._prec.arrastoSoltar(e, multi ? { copia: true } : null) : null;
+      marcarFechamento();
+      if (multi && rS) { rS.n = (s.n || 0) + 1; multiRearmar(e, rS); }
+      return true;
+    }   /* a cópia (#86) vai marcada no próprio arrasto (pr.mov.copia) */
     if (s.modo === 'inst') { if (window.BimInstArr) BimInstArr.soltar(e); marcarFechamento(); return true; }
     if (s.modo === 'vao') { if (window.BimVaoArr) BimVaoArr.soltar(e); marcarFechamento(); return true; }
     if (s.modo === 'telpeca') { if (window.BimTelhadoPecaArr) BimTelhadoPecaArr.soltar(e); marcarFechamento(); return true; }
@@ -15044,6 +15082,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return out;
   };
   S._famCat = function (id) { var f = famReg.lista[id]; return f ? f.categoria : null; };   /* P10: a categoria da família (porta/janela) para a demolição */
+  S._famAbertura = function (id) { var f = famReg.lista[id]; return f && f.abertura ? JSON.parse(JSON.stringify(f.abertura)) : null; };   /* o nome do peitoril/altura do vão (barra de opções, 16/12/2026) */
 
   function editBase() {
     try {
@@ -16267,8 +16306,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var meia = ph.parede.comprimento / 2 - lv / 2;
       if (meia <= 0) { S._hint('A parede (' + ph.parede.comprimento.toFixed(2).replace('.', ',') + ' m) é mais curta que o vão (' + lv.toFixed(2).replace('.', ',') + ' m).'); return; }
       var t = Math.max(-meia, Math.min(meia, BimEdit.tNaParede(ph.parede, ph.ponto)));
-      editOp({ op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, host: { id: ph.parede.id, t: Math.round(t * 1000) / 1000 }, inst: fsel.inst || {} });
-      S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado). Clique em outra parede, ou Esc.');
+      var opH = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, host: { id: ph.parede.id, t: Math.round(t * 1000) / 1000 }, inst: fsel.inst || {} };
+      /* MARCADOR AUTOMÁTICO (js/bimmarcaauto.js, 16/12/2026): porta/janela nasce com o identificador da planta aberta — num LOTE com a
+         peça, para UM Ctrl+Z tirar as duas (a etiqueta solta ficaria órfã). Sem planta aberta ou com a opção desligada: a peça sozinha. */
+      var ltM = null;
+      try { if (window.BimMarcaAuto) { ltM = BimMarcaAuto.aoColocar(JSON.parse(JSON.stringify(opH)), fam); if (ltM) ltM = BimEdit.sanear([ltM])[0] || null; } } catch (_eM) { ltM = null; }
+      editOp(ltM || opH);
+      S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado)' + (ltM ? ', com o identificador' : '') + '. Clique em outra parede, ou Esc.');
     } else {
       if (!p) { S._hint('Não achei o ponto — clique no modelo ou no plano do chão.'); return; }
       var pzC = S._colocar ? S._colocar.pose(p) : null;   /* COLOCAÇÃO: a mesma pose da prévia (face da parede, piso acabado, giro) */
@@ -22087,6 +22131,9 @@ window.BIM = {
   arquivoRA: function (formato, modo) { return S && S._arquivoRA ? S._arquivoRA(formato, modo) : { ok: false, erro: 'visualizador não montado' }; },
   _abrirQuickLook: function (modo) { if (!S || !S._abrirQuickLook) return null; S._abrirQuickLook(modo || 'real'); return new Promise(function (ok) { setTimeout(function () { ok(S._qlUltimo || null); }, 500); }); },   // hook de teste: o caminho do toque na RA do iPhone (chave do arquivo, arquivoRA); devolve o que a geração gravou
   selecionarEm: function (x, y) { if (S && S._selecionarEm) S._selecionarEm(x, y); },
+  pegarEm: function (x, y, alvo) { return S && S._pegarEm ? S._pegarEm(x, y, alvo) : null; },
+  /* VÁRIAS CÓPIAS (Ctrl+Alt): a cópia está presa ao cursor no 3D? (o conta-gotas deixa o clique passar; e2e) */
+  multiCopia: function () { return !!(S && S._multiCopia && S._multiCopia()); },   /* CONTA-GOTAS: a peça sob o cursor no 3D, sem selecionar */
   _selecionarUid: function (uid) { return !!(S && S._selecionarUid && S._selecionarUid(uid)); }, // hook de teste
   _caixaMalha: function (uid, todas) { var m = S && S.meshPorUid && S.meshPorUid[uid]; if (!m) return null; var bx = new THREE.Box3().setFromObject(m);
     /* todas = true (30/11/2026): a caixa de TODAS as malhas do elemento criado no OrçaPRO. Parede em camadas tem uma malha por
@@ -22419,6 +22466,7 @@ window.BIM = {
   /* FAMIMPORT: as luzes das luminárias importadas (js/familiamalha.js) — [{id, potencia, fluxo, temperatura, posicao}] */
   luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },
   familiaCategoria: function (famId) { return (S && S._famCat) ? S._famCat(famId) : null; },   /* P10 */
+  familiaAbertura: function (famId) { return (S && S._famAbertura) ? S._famAbertura(famId) : null; },   /* { largura, altura, peitoril }: os nomes dos parâmetros do vão */
   /* troca tipo / parâmetros de instância / giro de uma família colocada (vira uma op: desfaz como as outras) */
   instanciaAlterar: function (id, mud) {
     if (!S || !S.edit || !S._editOpExterna) return false;

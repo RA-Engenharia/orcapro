@@ -56,23 +56,23 @@
       descricao: "Parede, piso, forro, telhado, escada, ambiente, porta, janela, alvenaria, acabamentos e terreno." },
     { id: "estrutura", nome: "Estrutura", curto: "Estrutura", cor: "#5F6B78", texto: "#FFFFFF", acento: "#5F6B78", acentoEscuro: "#9AA7B5", icone: "estrutura",
       descricao: "Concreto, fundação, armação e fôrma: pilar, viga, laje, sapata, bloco e estaca." },
-    { id: "hidraulica", nome: "Hidráulica & Sanitária", curto: "Hidrossanitário", cor: "#1F6FD1", texto: "#FFFFFF", acento: "#1F6FD1", acentoEscuro: "#5AA2F0", icone: "link",
+    { id: "hidraulica", nome: "Hidráulica & Sanitária", curto: "Hidrossanitário", cor: "#1F6FD1", texto: "#FFFFFF", acento: "#1F6FD1", acentoEscuro: "#5AA2F0", icone: "tubo",
       descricao: "Tubos, conexões, registros, louças, ralos e caixas — água fria, quente, esgoto e pluvial." },
-    { id: "eletrica", nome: "Elétrica & Dados", curto: "Elétrica", cor: "#D99A00", texto: "#15181D", acento: "#B07600", acentoEscuro: "#F2B632", icone: "vento",
+    { id: "eletrica", nome: "Elétrica & Dados", curto: "Elétrica", cor: "#D99A00", texto: "#15181D", acento: "#B07600", acentoEscuro: "#F2B632", icone: "raio",
       descricao: "Eletrodutos, eletrocalhas, tomadas, interruptores, quadros, luminárias e cabos." },
-    { id: "metalica", nome: "Metálica & Mecânica", curto: "Metálica", cor: "#A3392B", texto: "#FFFFFF", acento: "#A3392B", acentoEscuro: "#ED7A68", icone: "guindaste",
+    { id: "metalica", nome: "Metálica & Mecânica", curto: "Metálica", cor: "#A3392B", texto: "#FFFFFF", acento: "#A3392B", acentoEscuro: "#ED7A68", icone: "perfil",
       descricao: "Perfis de aço, chapas, ligações, galpões, peças mecânicas e o içamento." },
-    { id: "marcenaria", nome: "Carpintaria & Marcenaria", curto: "Carpintaria", cor: "#8A5A2E", texto: "#FFFFFF", acento: "#8A5A2E", acentoEscuro: "#D4A373", icone: "familia",
+    { id: "marcenaria", nome: "Carpintaria & Marcenaria", curto: "Carpintaria", cor: "#8A5A2E", texto: "#FFFFFF", acento: "#8A5A2E", acentoEscuro: "#D4A373", icone: "madeira",
       descricao: "Estrutura de madeira, móveis em chapa e plano de corte." },
     /* MARMORARIA (módulo à parte, js/marmmodulo.js, 20/10/2026): a área ENXUTA do marmorista — parede, bancada,
        executivo, plano de chapa, tabela de preços, orçamento e proposta. Os comandos "comuns" aqui são SÓ os da lista
        ENXUTA_MARM abaixo (arquivo, mover, medir, cotar, vista): a fita inteira de comuns (4D, 6D, render, clash…)
        enterrava os seis botões que o marmorista usa. */
-    { id: "marmoraria", nome: "Marmoraria", curto: "Marmoraria", cor: "#6E5F52", texto: "#FFFFFF", acento: "#6E5F52", acentoEscuro: "#B8A89A", icone: "familia",
+    { id: "marmoraria", nome: "Marmoraria", curto: "Marmoraria", cor: "#6E5F52", texto: "#FFFFFF", acento: "#6E5F52", acentoEscuro: "#B8A89A", icone: "bancada",
       descricao: "Parede, bancada de pedra com cuba e torneira, executivo, plano de chapa, tabela de preços, orçamento e proposta." },
     /* INFRAESTRUTURA & URBANISMO (INF-0, 04/12/2026): a fita dela é, por ora, a aba do terreno (massa-terreno, comandos p11-*,
        que seguem também no civil). Sem direito próprio no Modela ainda: só abre com licença "tudo". */
-    { id: "infra", nome: "Infraestrutura & Urbanismo", curto: "Infraestrutura", cor: "#3E7D3A", texto: "#FFFFFF", acento: "#3E7D3A", acentoEscuro: "#6FBF5F", icone: "planta",
+    { id: "infra", nome: "Infraestrutura & Urbanismo", curto: "Infraestrutura", cor: "#3E7D3A", texto: "#FFFFFF", acento: "#3E7D3A", acentoEscuro: "#6FBF5F", icone: "via",
       descricao: "Terreno, terraplenagem e implantação: topografia, curvas de nível, plataformas, divisas e entorno." }
   ];
   var COMUM = "comum";

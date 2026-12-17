@@ -78,7 +78,8 @@
   function padrao(sub) {
     return { orto: true, inc: PADRAO_INC.slice(), snap: true, tipos: null, grade: true, passo: 0.10,
              forma: "linha", encadear: true, desloc: 0, raio: 0, linhaLoc: "eixo", lados: 6, virar: false,
-             unir: true };   /* UNIÃO (js/bimuniao.js): a parede nova une com as que encontra — ligado por padrão */
+             unir: true,   /* UNIÃO (js/bimuniao.js): a parede nova une com as que encontra — ligado por padrão */
+             marcar: true };   /* MARCADOR AUTOMÁTICO (js/bimmarcaauto.js, Fase 2): porta e janela nascem com o identificador — ligado por padrão */
   }
   /* o que vem do armazenamento passa pela mesma peneira: lixo vira o padrão daquele campo */
   function sanear(c, sub) {
@@ -99,6 +100,7 @@
     var la = Math.round(num(c.lados, p.lados)); o.lados = la >= 3 && la <= 64 ? la : p.lados;
     o.virar = !!c.virar;
     o.unir = typeof c.unir === "boolean" ? c.unir : p.unir;
+    o.marcar = typeof c.marcar === "boolean" ? c.marcar : p.marcar;
     return o;
   }
 
@@ -422,6 +424,23 @@
     return f || L[0];
   };
 
+  /* a esquadria que vai ser colocada: o peitoril (instância) e a altura (tipo) da família escolhida, pelo nome que a família dá
+     ao vão (abertura.peitoril / abertura.altura — js/familiasra.js). null quando não há família de vão na ferramenta. */
+  BimBarraOpcoes._esquadria = function () {
+    var P = PM(), a = P && P.api ? P.api() : null, t = null, b = B();
+    try { t = a && a.traco ? a.traco() : null; } catch (e) { t = null; }
+    var fs = t && t.famSel; if (!fs || !b || !b.familiaAvaliar) return null;
+    var av = null, ab = null;
+    try { av = b.familiaAvaliar(fs.famId, fs.tipoId, fs.inst || {}); } catch (e2) { av = null; }
+    try { ab = b.familiaAbertura ? b.familiaAbertura(fs.famId) : null; } catch (e3) { ab = null; }
+    if (!av || !av.valores) return null;
+    ab = ab || {};
+    var nP = ab.peitoril || "Peitoril", nA = ab.altura || "Altura", v = av.valores;
+    var temP = Object.prototype.hasOwnProperty.call(v, nP) && fin(+v[nP]), temA = Object.prototype.hasOwnProperty.call(v, nA) && fin(+v[nA]);
+    if (!temP && !temA) return null;
+    return { peitoril: temP ? +v[nP] : null, altura: temA ? +v[nA] : null, nomePeitoril: temP ? nP : null };
+  };
+
   BimBarraOpcoes._camposB2 = function (sub, c) {
     var U = AU(), Ar = A(), h = "";
     if (!U || !Ar || !U.ativo || !U.ativo()) return h;
@@ -472,6 +491,16 @@
     if (sub === "familia") {
       var P = PM(), fl = P && P.familiaVira ? P.familiaVira() : null;
       if (fl) esp += liga("virar", "Abrir para fora", !!fl.valor, "Lado para onde a folha abre (barra de espaço também vira)");
+      /* PEITORIL E ALTURA (16/12/2026, Fase 1 do plano): ao colocar porta ou janela a barra só mostrava o nível e o lado da folha —
+         o peitoril (de instância: cada vão tem o seu) se mudava DEPOIS, em Propriedades, peça a peça. Agora ele vai antes do clique e
+         vale para as próximas; a ALTURA é do TIPO (todas as instâncias dele), então aparece só para ler — muda em Editar tipo. */
+      var esqV = this._esquadria();
+      if (esqV && esqV.peitoril != null) esp += campoNum("fam:peitoril", "Peitoril", fmt(esqV.peitoril), "m", "Peitoril: altura do piso até a base do vão. Vale para as próximas que você colocar (cada uma guarda o seu).", "3.4em");
+      if (esqV && esqV.altura != null) esp += '<span class="bbo-campo bbo-leitura" data-bbo-ler="altura" title="Altura do vão — é do tipo (vale para todas as deste tipo); muda em Propriedades › Editar tipo.">Altura <b>' + esc(fmt(esqV.altura)) + "</b> m</span>";
+      /* MARCADOR AUTOMÁTICO (Fase 2): porta e janela nascem com o identificador (P01, J01) na planta aberta — o mesmo do
+         "Identificar todos não identificados" (js/bimanot.js P5), sem precisar passar por ele depois. Ligado por padrão. */
+      var MA = global.BimMarcaAuto, catMA = MA && MA.catArmada ? MA.catArmada() : null;
+      if (catMA) esp += liga("marcar", "Marcador", c.marcar !== false, "Ligado: cada " + catMA + " nasce com o identificador (a marca, P01/J01) na planta aberta — um Ctrl+Z tira a peça e a etiqueta juntas. Desligado: identifique depois (Anotar › Identificar todos).", (global.Icones && global.Icones.deComando) ? global.Icones.deComando("identificar-categoria", "nota") : "nota");
     }
     if (sub === "pilar") {
       var U2 = AU(); if (U2 && U2.ativo && U2.ativo()) esp += campoNum("giroPilar", "Giro", String(+(U2.cfg() || {}).giroPilar || 0).replace(".", ","), "°", "Giro do pilar na planta", "3.4em");
@@ -521,6 +550,8 @@
     corpo.innerHTML = h;
     void slot;
     if (UIst.menu) this._abrirMenu(UIst.menu, true);
+    /* FAVORITOS (Fase 2): a receita da ferramenta armada acompanha o que a barra mostra (é ela que vira "recente" ao sair) */
+    try { if (global.BimFavoritosUI && global.BimFavoritosUI.aoPintarBarra) global.BimFavoritosUI.aoPintarBarra(); } catch (eFv) {}
     return true;
   };
 
@@ -542,14 +573,15 @@
       var k = b.getAttribute("data-bbo"), sub = UIst.sub; if (!sub) return;
       if (k === "forma") { self.mudar(sub, "forma", b.getAttribute("data-forma")); self._aplicar(sub, "forma"); self.pintar(); return; }
       if (k === "p3") { if (global.BimP3UI && global.BimP3UI.barraClique) global.BimP3UI.barraClique(b.getAttribute("data-p3")); self.pintar(); self._repintarProps(sub); return; }
-      if (k === "orto" || k === "snap" || k === "grade" || k === "encadear" || k === "virar" || k === "unir") {
+      if (k === "orto" || k === "snap" || k === "grade" || k === "encadear" || k === "virar" || k === "unir" || k === "marcar") {
         var c = self.cfg(sub), v = !c[k];
         if (k === "virar") { var P = PM(); if (P && P.familiaVirar) P.familiaVirar(v); }
         self.mudar(sub, k, v); self._aplicar(sub, k); self.pintar();
         status(({ orto: v ? "Ortogonal ligado: o traço anda só nos ângulos dos incrementos." : "Ortogonal desligado: ângulo livre (atraído a ±" + JANELA + "° dos incrementos).",
                   snap: v ? "Snaps ligados." : "Snaps desligados: o ponto fica onde o cursor está.", grade: v ? "Grade ligada." : "Grade desligada.",
                   encadear: v ? "Encadear ligado: cada parede continua da anterior." : "Encadear desligado.", virar: v ? "A folha abre para fora." : "A folha abre para dentro.",
-                  unir: v ? "Unir automaticamente: a parede nova une com as que encontra (sem linha no encontro)." : "Unir desligado: a parede nova nasce com a junta separada." })[k]);
+                  unir: v ? "Unir automaticamente: a parede nova une com as que encontra (sem linha no encontro)." : "Unir desligado: a parede nova nasce com a junta separada.",
+                  marcar: v ? "Marcador ligado: a próxima porta/janela já nasce identificada na planta." : "Marcador desligado: a peça nasce sem identificador (Anotar › Identificar todos faz depois)." })[k]);
       }
     });
     el.addEventListener("change", function (e) {
@@ -588,6 +620,13 @@
   };
   BimBarraOpcoes._campo = function (sub, k, valor, alvo) {
     var U = AU();
+    if (k === "fam:peitoril") {
+      var pe = num(valor, NaN), apiP = PM() && PM().api ? PM().api() : null, eq = this._esquadria();
+      if (!(pe >= 0 && pe <= 10) || !apiP || !eq || !eq.nomePeitoril) { if (alvo && eq && eq.peitoril != null) alvo.value = fmt(eq.peitoril); status("Peitoril entre 0 e 10 m."); return; }
+      var o = {}; o[eq.nomePeitoril] = pe; apiP.famInst(o);
+      status("Peitoril " + fmt(pe) + " m para as próximas.");
+      this.pintar(); return;
+    }
     function b2(pid, v) { if (!U || !U.mudarFerramenta) return; U.mudarFerramenta(sub, pid, v); try { if (U._sub === sub && U._repintar) U._repintar(); } catch (e) {} }
     if (k.indexOf("p3:") === 0) { if (global.BimP3UI && global.BimP3UI.barraCampo) global.BimP3UI.barraCampo(k.slice(3), valor); this.pintar(); this._repintarProps(sub); return; }
     if (k === "tipoParede") { b2("b2f:tipoParede", valor); this.pintar(); return; }
@@ -648,6 +687,17 @@
     if (sub) this._aplicar(sub, null);
     var P = PM(); if (P && P.aoSub) P.aoSub(sub || null);
     try { if (global.BimBarraSnaps && global.BimBarraSnaps.garantir && !global.BimBarraSnaps.elemento()) global.BimBarraSnaps.garantir(); } catch (eS) {}
+    /* ⚠ PROPRIEDADES PRESAS NA FERRAMENTA (pendência da Fase 1, 16/12/2026): Esc tirava a Porta, mas Propriedades seguia
+       dizendo "Está armado: clique numa parede…" (o esquema da ferramenta, js/bimarqtipos.js / js/bimarqui.js) até a pessoa
+       clicar em alguma coisa — e quem lia achava que a porta ainda ia ser colocada. Desarmou: se o que está em Propriedades é
+       o esquema de uma FERRAMENTA, volta ao de sempre (a vista ativa). Seleção e outros painéis não são tocados. */
+    if (!sub) {
+      try {
+        var SHp = global.BimShell, ep = SHp && SHp._estado ? SHp._estado.props : null;
+        if (ep && (ep.arqCat || /^Ferramenta: /.test(String(ep.titulo || ""))) && SHp.pintarProps) SHp.pintarProps(null);
+      } catch (eP) {}
+    }
+    try { if (global.BimFavoritosUI && global.BimFavoritosUI.aoArmar) global.BimFavoritosUI.aoArmar(sub || null); } catch (eFv) {}
     this.pintar();
   };
 

@@ -1227,7 +1227,7 @@
   }
   /* o carimbo "Simples" (mesmos campos da tela: js/pranchaui.js), em faixas */
   function carimboDxf(doc, cMold, cL, cT, pr, folha, geo, projeto, Y) {
-    var k = geo.carimbo, PR = global.Prancha, c = pr.carimbo || {};
+    var k = geo.carimbo, PR = global.Prancha, c = (PR && PR.carimboResolvido ? PR.carimboResolvido(pr) : pr.carimbo) || {};   /* #campo livre resolvido */
     var pm = PR && PR.parametrosFolha ? PR.mapaParametros(pr, folha, projeto) : {};
     function v(bip, pad) { return pm[bip] != null && pm[bip] !== "" ? pm[bip] : (pad || ""); }
     doc.poli(cMold, [[k.x, Y(k.y)], [k.x + k.w, Y(k.y)], [k.x + k.w, Y(k.y + k.h)], [k.x, Y(k.y + k.h)]], true);

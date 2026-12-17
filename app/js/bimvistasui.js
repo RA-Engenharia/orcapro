@@ -675,6 +675,11 @@
       c.appendChild(bt("recorte-visivel", "olho", "Mostrar recorte", "Mostrar a região de recorte da vista", function (b) {
         var a = self._vista2d(); if (!a) return; var ef = M.efetivo(M.vistaObj(a, P2().def(a)), M.estado()); M.mudar(a, "p6:rec:visivel", !(ef.recorte && ef.recorte.visivel)); self.atualizar();
       }, true));
+      /* SUBJACENTE DE 1 CLIQUE (Fase 2, 16/12/2026): ver o pavimento de baixo em meio-tom por trás da planta. Antes só por
+         Propriedades da vista › Subjacente (escolher o nível numa lista) — quem modela o 1º andar olhando as paredes do térreo
+         nem sabia que existia. O botão liga o nível de BAIXO (no mais baixo, o de cima) e desliga; trocar o nível continua em
+         Propriedades. Grava na VISTA, pelo mesmo caminho de Propriedades (BimModeloVista.mudar "p6:subj"). */
+      c.appendChild(bt("subjacente", "pavimentos", "Subjacente", "Subjacente: mostrar o pavimento de baixo em meio-tom, por trás desta planta", function () { self.alternarSubjacente(); }, true));
       /* MAPA DE FUNDO (satélite) na planta: botão + transparência (js/infmapaplantaui.js) */
       if (global.InfMapaPlantaUI) c.appendChild(global.InfMapaPlantaUI.botaoBarra(el, ico));
       /* temporário: um menu com ocultar/isolar (elemento e categoria), revelar ocultos e redefinir */
@@ -745,12 +750,51 @@
           var semRec = dd.p6 === "chamada";
           if (ba) { ba.setAttribute("aria-pressed", rc.ativo ? "true" : "false"); ba.disabled = semRec || !!T.recorte; }
           if (bv) { bv.setAttribute("aria-pressed", rc.visivel ? "true" : "false"); bv.disabled = semRec || !!T.recorte || !rc.ativo; }
+          var bs = d.querySelector('[data-rv-vb="subjacente"]');
+          if (bs) {
+            var sj = this._subjacenteAlvo(a, dd, v), ligS = !!(ef.subj && ef.subj.nivelId != null);
+            bs.hidden = !sj.planta;
+            bs.setAttribute("aria-pressed", ligS ? "true" : "false");
+            bs.disabled = !!T.subj || (!ligS && !sj.id);
+            bs.title = T.subj ? "Subjacente controlado pelo modelo de vista “" + T.subj + "”" :
+              ligS ? "Subjacente ligado: " + this._nomeNivel(ef.subj.nivelId) + " em meio-tom por trás desta planta. Clique para desligar (Propriedades › Subjacente troca o nível)." :
+              sj.id ? "Subjacente: mostrar " + this._nomeNivel(sj.id) + " em meio-tom, por trás desta planta" : "Subjacente: a obra só tem este nível";
+            bs.setAttribute("aria-label", bs.title);
+          }
         }
         if (global.InfMapaPlantaUI) { try { global.InfMapaPlantaUI.pintarBarras(); } catch (eMp) {} }
         this._pintarTemp();
       } else this._marcarTemp(false);
       return true;
     },
+    /* o subjacente que o botão liga: { planta: a vista é planta (piso, forro, estrutural) e não chamada, id: o nível } */
+    _subjacenteAlvo: function (a, dd, v) {
+      var planta = !!(v && { planta: 1, forro: 1, estrutural: 1 }[v.tipo] && dd && dd.p6 !== "chamada"), id = null;
+      if (planta) {
+        var Fv = global.BimFavoritos, L = [];
+        try { L = (P2().niveis() || []).map(function (n) { return { id: n.id, elevacao: n.elevacao != null ? +n.elevacao : +n.y }; }); } catch (e) { L = []; }
+        var nv = v.nivelId != null ? v.nivelId : (dd.nivel ? dd.nivel.id : null);
+        id = Fv && nv != null ? Fv.nivelSubjacente(L, nv) : null;
+      }
+      return { planta: planta, id: id };
+    },
+    _nomeNivel: function (id) { var n = null; try { (P2().niveis() || []).some(function (x) { if (String(x.id) === String(id)) { n = x; return true; } return false; }); } catch (e) {} return n ? n.nome : "o nível " + id; },
+    /* o botão: liga o de baixo / desliga. Devolve o nível ligado (texto), "" (desligou) ou null (não deu) */
+    alternarSubjacente: function () {
+      var M = MV(), P = P2(), a = this._vista2d(), dd = a && P ? P.def(a) : null, v = dd && M ? M.vistaObj(a, dd) : null; if (!v) return null;
+      var ef = M.efetivo(v, M.estado()), sj = this._subjacenteAlvo(a, dd, v);
+      if (!sj.planta) return null;
+      if (ef.subj && ef.subj.nivelId != null) {
+        if (!M.mudar(a, "p6:subj", "")) { this.atualizar(); return null; }
+        try { global.BimShell.status("Subjacente desligado."); } catch (e) {}
+        this.atualizar(); this._repintarPropsVista(a); return "";
+      }
+      if (!sj.id) { toast("A obra só tem este nível: não há pavimento para mostrar por baixo.", "aviso"); return null; }
+      if (!M.mudar(a, "p6:subj", sj.id)) { this.atualizar(); return null; }
+      try { global.BimShell.status("Subjacente: " + this._nomeNivel(sj.id) + " em meio-tom por trás da planta. Para trocar o nível: Propriedades da vista › Subjacente."); } catch (e2) {}
+      this.atualizar(); this._repintarPropsVista(a); return String(sj.id);
+    },
+    _repintarPropsVista: function (a) { try { var M = MV(); if (M && M._repintarProps) M._repintarProps(a); } catch (e) {} },
     rotulo: function (ctx) {
       var M = MV(), g = GG();
       if (ctx === "folha") return "Folha";

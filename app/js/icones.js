@@ -1,359 +1,398 @@
 /* =====================================================================
- * icones.js — Registry central de ícones SVG do OrçaPRO (sem emoji).
- * Monoline (estilo Lucide), viewBox 24, stroke currentColor: herdam a cor
- * do texto e ficam nítidos em qualquer resolução (vetor, não glifo).
- * Uso: Icones.get("cronograma")  → string <svg> inline p/ concatenar em HTML.
- *      Icones.get("obra", 16)    → tamanho custom.
+ * icones.js — Registro central de ícones SVG do OrçaPRO (sem emoji).
+ *
+ * SISTEMA DE ÍCONES v2 (16/12/2026) — especificação em docs/ICONES-BIM.md.
+ * O Rogério achou os ícones antigos "feios demais, sem padrão": eram 300
+ * desenhos feitos em rodadas diferentes (grade 24, traço 1,8 com CSS que
+ * trocava para 1/1,25/1,5/1,7 conforme a tela), cada um com uma ideia de
+ * canto, ponta e tamanho. Aqui TODOS foram redesenhados numa regra só:
+ *
+ *   - grade 16 × 16 (viewBox 0 0 16 16), área viva 1..15, respiro de 1;
+ *   - UM traço: 1 unidade = 1 px exato a 16 px e 2 px exatos a 32 px
+ *     (fita grande). Linha reta em coordenada x,5 = nítida nos dois tamanhos;
+ *   - ponta reta (butt) e canto vivo (miter): cara de desenho técnico;
+ *   - DUAS cores: a neutra (currentColor, grafite no claro e cinza-claro no
+ *     escuro) e UM acento azul técnico, que marca "a parte que importa"
+ *     (o elemento que a ferramenta cria). Fora do BIM o acento vira a
+ *     própria cor do texto: o resto do app continua monocromático.
+ *
+ * ⚠ O traço vem num <g stroke-width="1"> POR DENTRO do svg, de propósito: o
+ *   CSS antigo (css/visual.css, css/bim-fino.css) mexe no stroke-width do
+ *   <svg> e cada tela deixava o ícone com uma espessura. O atributo do grupo
+ *   ganha da herança — a espessura é uma só em qualquer tela. Não "limpe".
+ *
+ * Desenho: cada ícone é um texto "camada:primitivas|camada:primitivas".
+ *   camadas  n  traço neutro          k  traço de acento
+ *            d  traço neutro tracejado kd traço de acento tracejado
+ *            f  chapado leve neutro    kf chapado leve de acento
+ *            s  cheio neutro (pontos)  ks cheio de acento
+ *   primitivas separadas por ";": um caminho SVG (começa com M), "c cx cy r"
+ *   (círculo) ou "e cx cy rx ry" (elipse).
+ * Uso: Icones.get("cronograma") → <svg> inline; Icones.get("obra", 16).
  * Carrega ANTES de ui.js/gestao.js (ver index.html).
  * ===================================================================== */
 (function (global) {
   "use strict";
 
+  /* peças repetidas — o mesmo documento, a mesma prancha, o mesmo "automático" em todo lugar */
+  var DOC = "M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3";
+  var DOCB = "M8.5 14.5h-5v-13h6l3 3v3 M9.5 1.5v3h3";            /* documento com canto livre para um selo embaixo à direita */
+  var FOLHA = "M1.5 3.5h13v9h-13z M9.5 12.5v-3h5";               /* prancha deitada com o carimbo */
+  var CAL = "M1.5 3.5h13v10h-13z M1.5 6.5h13 M4.5 2v3 M11.5 2v3";
+  var SPK = "M12 8.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z";        /* "automático", embaixo à direita */
+  var SPKT = "M12.5 .5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z";      /* "automático", em cima à direita */
+  var MAIS = "M12.5 10v5 M10 12.5h5";
+  var VISTO = "M9.5 12.5l2 2 3.5-4";
+  var CURSOR = "M6.5 7.5l7.5 3-3.2 1.3-1.3 3.2z";
+  var CUBO = "M8 1.5l6 3.5v7l-6 3.5-6-3.5v-7z M2 5l6 3.5 6-3.5 M8 8.5v7";
+  var CUBOTOPO = "M8 1.5l6 3.5-6 3.5-6-3.5z";
+  var ENGR = "M6.24 3.75L6.45 2.2L9.55 2.2L9.76 3.75L10.8 4.35L12.24 3.76L13.8 6.45L12.56 7.4L12.56 8.6L13.8 9.55L12.24 12.24L10.8 11.65L9.76 12.25L9.55 13.8L6.45 13.8L6.24 12.25L5.2 11.65L3.76 12.24L2.2 9.55L3.44 8.6L3.44 7.4L2.2 6.45L3.76 3.76L5.2 4.35z";
+  var TELHADO = "M1.5 8l6.5-6 6.5 6 M3.5 6.5v8h9v-8";
+  var IPERFIL = "M3.5 2.5h10v2h-4v7h4v2h-10v-2h4v-7h-4z";
+  var COTA = "M1 8.5h14 M.5 9.5l2-2 M13.5 9.5l2-2";
+
   var P = {
     /* ---- editor de orçamento: abas ---- */
-    planilha: '<path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 9h18M3 15h18M9 3v18"/>',
-    sintetico: '<path d="m12 2 9 4.8-9 4.8-9-4.8z"/><path d="m3 12 9 4.8 9-4.8"/><path d="m3 16.8 9 4.8 9-4.8"/>',
-    cronograma: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9.5h18"/><path d="M8 14h3M13 14h3M8 17.5h3"/>',
-    execucao: '<path d="M4 21h16"/><path d="M6 21V10l6-6 6 6v11"/><path d="M10 21v-5a2 2 0 0 1 4 0v5"/>',
-    paredecebola: '<path d="M3 5h18v14H3z"/><path d="M3 9.7h18M3 14.3h18"/><path d="M9 5v4.7M15 9.7v4.6M9 14.3V19"/>',
-    graficos: '<path d="M3 3v17a1 1 0 0 0 1 1h17"/><path d="M8 16v-5M13 16V8M18 16v-3"/>',
-    relatorios: '<path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="M9 12h6M9 16h6"/>',
-    bdi: '<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h6M14 18h6"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="12" cy="18" r="2"/>',
+    planilha: "n:M1.5 2.5h13v11h-13z M1.5 6.5h13 M1.5 10.5h13 M5.5 6.5v7|kf:M2 3h12v3h-12z",
+    sintetico: "n:M1.5 8l6.5 3.5 6.5-3.5 M1.5 11l6.5 3.5 6.5-3.5|k:M8 1.5l6.5 3.5-6.5 3.5-6.5-3.5z|kf:M8 1.5l6.5 3.5-6.5 3.5-6.5-3.5z",
+    cronograma: "n:" + CAL + "|k:M4 9.5h5 M7 11.5h5",
+    execucao: "n:M3.5 10.5v-5l4.5-3.5 4.5 3.5v5 M1.5 12.5h13v2h-13z|k:M6.5 10.5v-3h3v3|kf:M2 13h7v1h-7z",
+    paredecebola: "n:M1.5 3.5h13v9h-13z|k:M1.5 6.5h13 M1.5 9.5h13|kf:M1.5 6.5h13v3h-13z",
+    graficos: "n:M1.5 1.5v13h13|k:M3.5 13.5v-5h2v5 M7.5 13.5v-8h2v8 M11.5 13.5v-3h2v3|kf:M3.5 8.5h2v5h-2z M7.5 5.5h2v8h-2z M11.5 10.5h2v3h-2z",
+    relatorios: "n:M5.5 1.5h5l3 3v9h-8z M10.5 1.5v3h3 M3.5 3.5v11h7|k:M7.5 7.5h4 M7.5 9.5h4",
+    bdi: "n:c 4.5 4.5 2;c 11.5 11.5 2|k:M3 13l10-10",
 
-    /* ---- editor de orçamento: toolbar ---- */
-    escopo: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/><circle cx="12" cy="12" r="3.2"/>',
-    relatorio: '<path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="M9 12h6M9 15.5h6M9 8.5h2"/>',
-    proposta: '<path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="m9 14 2 2 4-4.5"/>',
-    apresentar: '<rect x="3" y="4" width="18" height="12.5" rx="1.6"/><path d="M12 16.5V20M8.5 20h7"/><path d="m9.5 8 4 2.2-4 2.2z"/>',
-    laudo: '<path d="M15 3H9a1 1 0 0 0-1 1v1.5h8V4a1 1 0 0 0-1-1z"/><path d="M16 4.5h2a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h6"/>',
-    dados: '<circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.98 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.98a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9A1.7 1.7 0 0 0 10.03 3.09V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.23.63.83 1.05 1.51 1.06H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>',
-    parametros: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>',
-    cenarios: '<path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 6v12M9 9l3-3 3 3M9 15l3 3 3-3"/>',
-    excel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/><path d="m6.5 11.2 3 3.6M9.5 11.2l-3 3.6"/>',
-    reimportar: '<path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
-    voltar: '<path d="m11 5-7 7 7 7"/><path d="M4 12h16"/>',
+    /* ---- editor de orçamento: barra ---- */
+    escopo: "n:" + DOCB + " M5.5 6.5h4 M5.5 8.5h3 M5.5 10.5h2|k:" + SPK + "|kf:" + SPK,
+    relatorio: "n:" + DOC + "|k:M5.5 7.5h5 M5.5 9.5h5 M5.5 11.5h3",
+    proposta: "n:" + DOC + "|k:M5.5 10l1.5 1.5 3-3.5",
+    apresentar: "n:M1.5 2.5h13v9h-13z M8.5 11.5v3 M5 14.5h7|k:M6.5 4.5l3.5 2.5-3.5 2.5z|kf:M6.5 4.5l3.5 2.5-3.5 2.5z",
+    laudo: "n:M3.5 2.5h9v12h-9z M5.5 7.5h5 M5.5 9.5h5 M5.5 11.5h3|k:M6 1.5h4v2h-4z|kf:M6 1.5h4v2h-4z",
+    dados: "n:" + ENGR + "|k:c 8 8 2",
+    parametros: "n:M1.5 4.5h7 M11.5 4.5h3 M1.5 11.5h2 M6.5 11.5h8|k:c 10 4.5 1.5;c 5 11.5 1.5|kf:c 10 4.5 1.5;c 5 11.5 1.5",
+    cenarios: "n:M5.5 1.5h-3v13h3 M10.5 1.5h3v13h-3|k:M8.5 4v8 M6.5 6l2-2 2 2 M6.5 10l2 2 2-2",
+    excel: "n:M1.5 2.5h13v11h-13z M1.5 6.5h13 M5.5 6.5v7|k:M8 8.5l4 3.5 M12 8.5l-4 3.5",
+    reimportar: "n:M1.5 10.5v4h13v-4|k:M11.5 5a3.5 3.5 0 1 0-1 3 M11.5 1.5v3.5h-3.5",
+    voltar: "n:M6.5 3.5l-5 5 5 5 M1.5 8.5h13",
 
-    /* ---- painel / dashboard ---- */
-    obra: '<path d="M4 21h16"/><path d="M6 21V8l6-5 6 5v13"/><path d="M9.5 21v-4h5v4"/><path d="M9.5 10.5h1.6M12.9 10.5h1.6M9.5 13.8h1.6M12.9 13.8h1.6"/>',
-    periodo: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9.5h18"/><circle cx="12" cy="15" r="2.4"/><path d="M12 13.6v1.4l1 .8"/>',
-    fluxo: '<path d="M3 3v17a1 1 0 0 0 1 1h17"/><path d="m6.5 14.5 4-4.5 3.5 3 4.5-6"/><circle cx="18.5" cy="7" r="1.3"/>',
-    prevreal: '<path d="M3 3v17a1 1 0 0 0 1 1h17"/><path d="M7 20v-8M11 20V6M15 20v-5M19 20V9"/>',
-    categorias: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M21 8.2A9.03 9.03 0 0 0 15.8 3L14.5 9.5z"/>',
-    custoobra: '<path d="M3 21h18"/><path d="M5 21V7l7-4v18M19 21V11l-7-4"/><path d="M8.5 9.5h.01M8.5 13h.01M8.5 16.5h.01M15.5 13.5h.01M15.5 17h.01"/>',
-    alerta: '<path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5M12 17.2h.01"/>',
-    relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 1.8"/>',
-    medicao: '<path d="m3 17 14-14 4 4L7 21l-4-4z"/><path d="m7.5 12.5 1.8 1.8M10.5 9.5l1.8 1.8M13.5 6.5l1.8 1.8"/>',
-    dinheiro: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5h.01M18 14.5h.01"/>',
+    /* ---- painel ---- */
+    obra: "n:M1.5 14.5h13 M2.5 14.5v-12h7v12 M9.5 6.5h4v8 M4.5 5.5h3 M4.5 8.5h3|k:M4.5 14.5v-3h3v3|kf:M4.5 11.5h3v3h-3z",
+    periodo: "n:" + CAL + "|k:M4 10.5h8 M4.5 9v3 M11.5 9v3",
+    fluxo: "n:M1.5 1.5v13h13|k:M3.5 11l3-3.5 2.5 2 4.5-5.5",
+    prevreal: "n:M1.5 1.5v13h13 M4.5 13.5v-6 M9.5 13.5v-8|k:M6.5 13.5v-4 M11.5 13.5v-6",
+    categorias: "n:M14 8a6 6 0 1 1-6-6v6z|k:M9.5 1.5v5h5a5 5 0 0 0-5-5z|kf:M9.5 1.5v5h5a5 5 0 0 0-5-5z",
+    custoobra: "n:M1.5 14.5h6 M2.5 14.5v-10l5-3v13|k:c 11.5 10.5 3.5;M11.5 8.5v4|kf:c 11.5 10.5 3.5",
+    alerta: "n:M8.5 1.5l6.5 12.5h-13z|k:M8.5 6v4.5 M8.5 11.5v1.5",
+    relogio: "n:c 8 8 6.5|k:M8.5 4v4.5h3",
+    medicao: "n:" + DOC + "|k:M5.5 12.5v-2 M7.5 12.5v-4 M9.5 12.5v-3",
+    dinheiro: "n:M1.5 4.5h13v7h-13z M3 6.5h1 M12 9.5h1|k:c 8 8 2|kf:c 8 8 2",
 
-    /* ---- genéricos úteis ---- */
-    buscar: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
-    check: '<path d="m4.5 12.5 5 5 10-11"/>',
-    fechar: '<path d="M6 6l12 12M18 6 6 18"/>',
-    mais: '<path d="M12 5v14M5 12h14"/>',
-    /* atalho / caminho curto — usado no "Gasto rápido" do Financeiro */
-    raio: '<path d="M13 2 4 14h6l-1 8 9-12h-6z"/>',
-    baixar: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1"/>',
-    imprimir: '<path d="M7 8V3h10v5"/><rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/>',
-    tabela: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>',
-    camadas: '<path d="m12 2 9 4.8-9 4.8-9-4.8z"/><path d="m3 12 9 4.8 9-4.8"/>',
-    editar: '<path d="M17 3.5a2.1 2.1 0 0 1 3 3L8.5 18l-4.5 1.5L5.5 15z"/><path d="m15 5.5 3 3"/>',
-    lixeira: '<path d="M4 7h16"/><path d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/><path d="M6.5 7 7.5 20a1.5 1.5 0 0 0 1.5 1h6a1.5 1.5 0 0 0 1.5-1L17.5 7"/><path d="M10 11v6M14 11v6"/>',
+    /* ---- genéricos ---- */
+    buscar: "n:c 6.5 6.5 4.5;M10 10l4.5 4.5",
+    check: "n:M2.5 8.5l3.5 3.5 7.5-8",
+    fechar: "n:M3.5 3.5l9 9 M12.5 3.5l-9 9",
+    mais: "n:M8.5 2v13 M2 8.5h13",
+    /* atalho / caminho curto — usado no "Gasto rápido" do Financeiro e na disciplina Elétrica */
+    raio: "k:M9.5 1.5l-6 7.5h4l-1 5.5 6-7.5h-4z|kf:M9.5 1.5l-6 7.5h4l-1 5.5 6-7.5h-4z",
+    baixar: "n:M1.5 10.5v4h13v-4|k:M8.5 1v10 M5 7.5l3.5 3.5 3.5-3.5",
+    imprimir: "n:M4.5 5.5v-4h7v4 M4.5 11.5h-3v-6h13v6h-3|k:M4.5 9.5h7v5h-7z",
+    tabela: "n:M1.5 2.5h13v11h-13z M1.5 6.5h13 M5.5 2.5v11",
+    camadas: "n:M1.5 9.5l6.5 3.5 6.5-3.5|k:M8 2.5l6.5 3.5-6.5 3.5-6.5-3.5z|kf:M8 2.5l6.5 3.5-6.5 3.5-6.5-3.5z",
+    editar: "n:M2.5 13.5l.8-3.3 8.2-8.2 2.5 2.5-8.2 8.2z M9.7 3.8l2.5 2.5",
+    lixeira: "n:M2.5 4.5h11 M6.5 4.5v-2h3v2 M3.5 4.5l1 10h7l1-10 M6.5 7v5 M9.5 7v5",
 
-    /* ---- módulo BIM: fita de comandos (v1.1.127) ----
-     * Desenhados para serem reconhecíveis a 24 px na fita e a 15 px no
-     * botão pequeno — por isso poucos traços e nada de detalhe fino. */
-    parede: '<path d="M3 6h18v12H3z"/><path d="M3 10h18M3 14h18"/><path d="M8 6v4M14 10v4M8 14v4"/>',
-    laje: '<path d="m3 8 9-4 9 4-9 4z"/><path d="M3 8v3l9 4 9-4V8"/>',
-    pilar: '<path d="M8 3h8v18H8z"/><path d="M6 3h12M6 21h12"/>',
-    porta: '<path d="M6 21V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v17"/><path d="M4 21h16"/><circle cx="14" cy="12.5" r="1"/>',
-    janela: '<rect x="4" y="5" width="16" height="12" rx="1"/><path d="M12 5v12M4 11h16"/><path d="M3 20h18"/>',
-    telhado: '<path d="m2 12 10-7 10 7"/><path d="M5 11v9h14v-9"/><path d="M9 20v-5h6v5"/>',
-    niveis: '<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="7" cy="6" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="10" cy="18" r="1.4"/>',
-    alvo: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
-    planta: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 10h7V3M14 21v-7h7"/>',
-    bloco: '<rect x="3" y="7" width="18" height="10" rx="1"/><path d="M9 7v10M15 7v10"/><path d="M6 10.5v3M12 10.5v3M18 10.5v3"/>',
-    regua: '<path d="M3 9.5 9.5 3 21 14.5 14.5 21z"/><path d="m7 8 1.6 1.6M10 11l1.6 1.6M13 14l1.6 1.6"/>',
-    ajustes: '<path d="M4 6h6M14 6h6M4 12h10M18 12h2M4 18h4M12 18h8"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
-    grade: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
-    prancha: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 16h18"/><path d="M14 16v4M7 8h6M7 11h4"/>',
-    estrutura: '<path d="M4 20V6l8-3 8 3v14"/><path d="M4 12h16"/><path d="m4 6 8 6 8-6M4 20l8-8 8 8"/>',
-    checklist: '<path d="M9 5h11M9 12h11M9 19h11"/><path d="m3 5 1.4 1.4L7 4M3 12l1.4 1.4L7 11M3 19l1.4 1.4L7 18"/>',
+    /* ---- BIM: construir ---- */
+    parede: "n:M3 10.5l5-5 M8 10.5l5-5|k:M1.5 5.5h13v5h-13z|kf:M1.5 5.5h13v5h-13z",
+    laje: "n:M1.5 8v2l7 3.5 7-3.5v-2 M8.5 11.5v2|k:M1.5 8l7-3.5 7 3.5-7 3.5z|kf:M1.5 8l7-3.5 7 3.5-7 3.5z",
+    pilar: "n:M1 8.5h3.5 M11.5 8.5h3.5 M8.5 1v3.5 M8.5 11.5v3.5|k:M4.5 4.5h7v7h-7z|kf:M4.5 4.5h7v7h-7z",
+    porta: "n:M1 13.5h2.5 M12.5 13.5h2.5 M3.5 4.5a9 9 0 0 1 9 9|k:M3.5 13.5v-9|ks:M3 4h1v10h-1z",
+    janela: "n:M1.5 4.5h2v8h-2z M12.5 4.5h2v8h-2z|f:M1.5 4.5h2v8h-2z M12.5 4.5h2v8h-2z|k:M3.5 7.5h9v2h-9z|kf:M3.5 7.5h9v2h-9z|n:M3.5 4.5h9 M3.5 12.5h9",
+    telhado: "n:M3.5 7.5v7h9v-7|k:M1.5 8l7-6.5 7 6.5|kf:M1.5 8l7-6.5 7 6.5z",
+    niveis: "n:M1.5 3.5h9 M1.5 13.5h9 M10.5 3.5l2-2h2.5v4h-2.5z M10.5 13.5l2-2h2.5v4h-2.5z|k:M1.5 8.5h9 M10.5 8.5l2-2h2.5v4h-2.5z|kf:M10.5 8.5l2-2h2.5v4h-2.5z",
+    alvo: "n:c 8 8 6;M8 .5v3 M8 12.5v3 M.5 8h3 M12.5 8h3|k:c 8 8 2.5",
+    planta: "n:M1.5 1.5h13v13h-13z|k:M1.5 7.5h6v-6 M10.5 14.5v-5h4",
+    bloco: "n:M1.5 4.5h13v7h-13z M5.5 4.5v7 M10.5 4.5v7|k:M5.5 4.5h5v7h-5z|kf:M5.5 4.5h5v7h-5z",
+    regua: "n:M1 11.5l10.5-10.5 3.5 3.5-10.5 10.5z|k:M4 9l1.5 1.5 M6.5 6.5l1.5 1.5 M9 4l1.5 1.5",
+    ajustes: "n:M3.5 1.5v3 M3.5 7.5v7 M8.5 1.5v8 M8.5 12.5v2 M12.5 1.5v1 M12.5 5.5v9|k:c 3.5 6 1.5;c 8.5 11 1.5;c 12.5 4 1.5|kf:c 3.5 6 1.5;c 8.5 11 1.5;c 12.5 4 1.5",
+    grade: "n:M1.5 1.5h13v13h-13z|k:M5.5 1.5v13 M10.5 1.5v13 M1.5 5.5h13 M1.5 10.5h13",
+    prancha: "n:" + FOLHA + "|k:M3.5 5.5h4 M3.5 7.5h3",
+    estrutura: "n:M2.5 1.5v13 M13.5 1.5v13 M1 14.5h14|k:M2.5 3.5h11v2h-11z M2.5 9.5h11v2h-11z|kf:M2.5 3.5h11v2h-11z M2.5 9.5h11v2h-11z",
+    checklist: "n:M6.5 3.5h8 M6.5 8.5h8 M6.5 13.5h8|k:M1.5 3.5l1 1 2-2 M1.5 8.5l1 1 2-2 M1.5 13.5l1 1 2-2",
     /* ⚠ `lista` faltava e DOIS botões da planilha já a pediam (Compacto e
        Etapas, 1.2.43/1.2.41 pela linha da landing). `Icones.get` devolve ""
        calado para nome desconhecido, então os dois saíam sem ícone e ninguém
        via — o mesmo defeito que `enviar` produziu na fusão do dia anterior.
        É por isso que test-sem-emoji confere nome usado contra nome existente. */
-    lista: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
-    balanca: '<path d="M12 3v18M7 21h10"/><path d="M12 6 4 9l3 5 3-5zM12 6l8 3-3 5-3-5z"/>',
+    lista: "n:M5 3.5h9.5 M5 8.5h9.5 M5 13.5h9.5|s:M1.5 2.5h2v2h-2z M1.5 7.5h2v2h-2z M1.5 12.5h2v2h-2z",
+    balanca: "n:M8.5 2v12.5 M5.5 14.5h6 M3.5 4.5h10|k:M3.5 4.5l-2 5h4z M13.5 4.5l-2 5h4z|kf:M3.5 4.5l-2 5h4z M13.5 4.5l-2 5h4z",
     /* içamento: a lança do guindaste com o cabo e o gancho */
-    guindaste: '<path d="M4 21h8M6 21V9l2-2 13-3"/><path d="M8 7l-2 2M19 4.5V11"/><path d="M17.5 13a1.5 1.5 0 1 0 3 0c0-.8-.6-1.3-1.5-2"/>',
+    guindaste: "n:M2.5 14.5v-12 M1 14.5h4 M2.5 2.5h12 M2.5 5.5l3-3|k:M12.5 2.5v5 M11 9.5a1.5 1.5 0 1 0 1.5-2",
     /* vento: três correntes */
-    vento: '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',
-    cebola: '<path d="M3 5h18v14H3z"/><path d="M3 9.7h18M3 14.3h18"/><path d="M9 5v4.7M15 9.7v4.6M9 14.3V19"/>',
-    estrela: '<path d="m12 3 2.6 5.6 6 .8-4.4 4.2 1.1 6.1L12 16.8 6.7 19.7l1.1-6.1L3.4 9.4l6-.8z"/>',
-    ambiente: '<path d="M4 20V8l8-5 8 5v12z"/><path d="M9 20v-6h6v6"/>',
-    azulejo: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
-    medir: '<path d="M2 12 12 2l10 10-10 10z"/><path d="m6 12 1.6 1.6M10 8l1.6 1.6M14 12l1.6 1.6M10 16l1.6 1.6"/>',
-    area: '<path d="M4 4h16v16H4z" stroke-dasharray="3 2.5"/><path d="M8 16 16 8"/><path d="M8 12v4h4"/>',
-    angulo: '<path d="M4 20h16"/><path d="M4 20 16 4"/><path d="M4 20a9 9 0 0 0 5.2-1.7" stroke-dasharray="2.5 2"/>',
-    ima: '<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 4h4v8M14 4h4v8"/>',
+    vento: "n:M1.5 5.5h8a2 2 0 1 0-2-2 M1.5 8.5h11a2 2 0 1 1-2 2 M1.5 11.5h5",
+    cebola: "n:M1.5 3.5h13v9h-13z|k:M1.5 6.5h13 M1.5 9.5h13|kf:M1.5 6.5h13v3h-13z",
+    estrela: "k:M8 1.5l2 4.2 4.5.6-3.3 3.1.8 4.6-4-2.2-4 2.2.8-4.6-3.3-3.1 4.5-.6z|kf:M8 1.5l2 4.2 4.5.6-3.3 3.1.8 4.6-4-2.2-4 2.2.8-4.6-3.3-3.1 4.5-.6z",
+    ambiente: "n:M1.5 2.5h13v11h-13z|k:M5 7.5h6 M6 9.5h4|kf:M2 3h12v10h-12z",
+    azulejo: "n:M1.5 1.5h6v6h-6z M8.5 1.5h6v6h-6z M1.5 8.5h6v6h-6z|k:M8.5 8.5h6v6h-6z|kf:M8.5 8.5h6v6h-6z",
+    medir: "n:M1.5 4.5h8v9h-8z;c 5.5 9 2|k:M9.5 11.5h5 M14.5 10v3.5",
+    area: "k:M2.5 2.5h11v11h-11z|kf:M2.5 2.5h11v11h-11z|n:M5.5 10.5l5-5",
+    angulo: "n:M1.5 13.5h13 M1.5 13.5l9-9|k:M6.5 13.5a5 5 0 0 0-1.5-3.5",
+    ima: "n:M2.5 1.5v7a5.5 5.5 0 0 0 11 0v-7h-3v7a2.5 2.5 0 0 1-5 0v-7z|k:M2.5 4.5h3 M10.5 4.5h3|kf:M2.5 1.5h3v3h-3z M10.5 1.5h3v3h-3z",
     /* a MÃO de mover a vista (rodapé da vista, js/bimselecao.js) */
-    mao: '<path d="M18 11V6a1.5 1.5 0 0 0-3 0v4"/><path d="M15 10V4.5a1.5 1.5 0 0 0-3 0V10"/><path d="M12 10V5.5a1.5 1.5 0 0 0-3 0V12"/><path d="M18 8.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1.6a7 7 0 0 1-5.2-2.3L3.6 15.8a1.6 1.6 0 0 1 2.4-2.1L9 16"/>',
-    nota: '<path d="M4 4h16v11H9l-5 5z"/><path d="M8 8h8M8 11h5"/>',
-    camera: '<path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/>',
-    clash: '<path d="M4 6h9v9H4z"/><path d="M11 11h9v9h-9z"/><path d="M11 11h2v2h-2z" fill="currentColor"/>',
-    corte: '<path d="M6 3v18M18 3v18" stroke-dasharray="4 3"/><path d="M3 12h18"/><path d="m9 9-3 3 3 3M15 9l3 3-3 3"/>',
-    calendario: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9.5h18"/><path d="M7 13h3v3H7z" fill="currentColor"/>',
-    ciclo: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/><circle cx="12" cy="12" r="2.6"/>',
-    grafico: '<path d="M3 3v17a1 1 0 0 0 1 1h17"/><path d="m6 15 4-5 4 3 5-7"/>',
-    calculadora: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8v3H8z"/><path d="M8 13h1M12 13h1M16 13h1M8 17h1M12 17h1M16 17h1"/>',
-    ia: '<path d="M12 3a4 4 0 0 0-4 4v1a3 3 0 0 0 0 6v1a4 4 0 0 0 8 0v-1a3 3 0 0 0 0-6V7a4 4 0 0 0-4-4z"/><path d="M12 3v18M8 8h8M8 16h8"/>',
-    insumo: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12v9M4 7.5l8 4.5 8-4.5"/>',
-    casa: '<path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9"/><path d="M10 20v-6h4v6"/>',
-    voo: '<path d="m2 12 20-8-8 20-2.5-8z"/><path d="m11.5 16 3.5-8"/>',
-    vr: '<rect x="2" y="7" width="20" height="10" rx="3"/><path d="M9 17c1-2 1.4-3 3-3s2 1 3 3"/><circle cx="7.5" cy="11.5" r="1.3"/><circle cx="16.5" cy="11.5" r="1.3"/>',
-    olho: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-    paleta: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1 .9-1.8 2-1.8h1.5A4.5 4.5 0 0 0 21 10c0-3.9-4-7-9-7z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="11" cy="7.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="9" r="1.2" fill="currentColor"/>',
-    pincel: '<path d="M4 20s2-1 3.5-2.5C9 16 9 14 9 14l1-1 1 1s-2 0-3.5 1.5S5 19 4 20z"/><path d="m11 13 8-8a2 2 0 0 1 3 3l-8 8"/>',
-    link: '<path d="M10 13a4 4 0 0 0 5.7.4l3-3a4 4 0 0 0-5.7-5.7L11.5 6"/><path d="M14 11a4 4 0 0 0-5.7-.4l-3 3a4 4 0 0 0 5.7 5.7L12.5 18"/>',
-    pasta: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2.5h9a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
-    abrir: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2.5h9a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 10h18"/>',
-    salvar: '<path d="M4 4h12l4 4v12H4z"/><path d="M8 4v5h6V4M8 20v-6h8v6"/>',
-    exportar: '<path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/>',
-    enviar: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>',
-    importar: '<path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/><path d="M12 15V3"/><path d="m8 11 4 4 4-4"/>',
-    revit: '<path d="m12 2 9 5v10l-9 5-9-5V7z"/><path d="M12 12v10M3 7l9 5 9-5"/><path d="M7.5 9.5 12 12l4.5-2.5"/>',
-    quadrado: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
-    tema: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>',
-    expandir: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-    sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>', lua: '<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/>',   /* lua: par do sol no botão de tema do topo (js/ui.js botaoTemaHtml) */
-    avancar: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
-    elevar: '<path d="M12 17V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/>',   /* ELEVAR (js/bimelevarui.js): a seta sobe da linha do nível */
-    apoiar: '<path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M3 21h18"/><path d="M5 17h14"/>',   /* APOIAR EM… (js/bimapoiarui.js): a seta desce até a superfície */
-    copiar: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
+    mao: "n:M5.5 8.5v-5a1 1 0 0 1 2 0v4 M7.5 7.5v-5a1 1 0 0 1 2 0v5 M9.5 7.5v-4a1 1 0 0 1 2 0v5 M11.5 8.5v-2a1 1 0 0 1 2 0v4a5 5 0 0 1-5 5h-1a5 5 0 0 1-3.8-1.8l-2.4-3a1 1 0 0 1 1.5-1.3l1.7 1.6v-3",
+    nota: "n:M1.5 2.5h13v9h-7l-3 3v-3h-3z|k:M4.5 5.5h7 M4.5 8.5h4",
+    camera: "n:M1.5 4.5h3l1.5-2h4l1.5 2h3v9h-13z|k:c 8 9 2.5|kf:c 8 9 2.5",
+    clash: "n:M1.5 1.5h8v8h-8z M6.5 6.5h8v8h-8z|ks:M6.5 6.5h3v3h-3z",
+    corte: "k:M1 6.5h14|ks:M1.5 7.5h4l-2 4z M10.5 7.5h4l-2 4z|d:M3.5 12.5v2 M12.5 12.5v2",
+    calendario: "n:" + CAL + "|ks:M4 8.5h3v3h-3z",
+    ciclo: "n:M13.5 8.5a5.5 5.5 0 1 1-1.6-3.9 M12.5 1.5v3.5h-3.5|ks:c 8 8.5 1.5",
+    grafico: "n:M1.5 1.5v13h13|k:M3.5 11l3-4 3 2 4.5-6",
+    calculadora: "n:M3.5 1.5h9v13h-9z|k:M5.5 3.5h5v3h-5z|s:M5 8h2v1.5h-2z M9 8h2v1.5h-2z M5 11h2v1.5h-2z M9 11h2v1.5h-2z",
+    ia: "n:M4.5 4.5h7v7h-7z M6.5 1v3.5 M9.5 1v3.5 M6.5 11.5v3.5 M9.5 11.5v3.5 M1 6.5h3.5 M1 9.5h3.5 M11.5 6.5h3.5 M11.5 9.5h3.5|k:M6.5 6.5h3v3h-3z|kf:M6.5 6.5h3v3h-3z",
+    insumo: "n:" + CUBO + "|kf:" + CUBOTOPO,
+    casa: "n:" + TELHADO + "|k:M6.5 14.5v-4h3v4|kf:M6.5 10.5h3v4h-3z",
+    voo: "n:M1.5 7.5l13-5.5-4.5 12.5-2.5-5z|k:M8 9.5l3-4.5",
+    vr: "n:M1.5 4.5h13v7h-4l-1.5-2h-2l-1.5 2h-4z|k:c 4.5 7.5 1.2;c 11.5 7.5 1.2",
+    olho: "n:M1.5 8.5c1.5-3 4-4.5 7-4.5s5.5 1.5 7 4.5c-1.5 3-4 4.5-7 4.5s-5.5-1.5-7-4.5z|k:c 8.5 8.5 2.5|kf:c 8.5 8.5 2.5",
+    paleta: "n:M8 1.5a6.5 6.5 0 1 0 0 13c1 0 1.5-.7 1.5-1.5 0-1-1-1.3-1-2.3 0-.9.7-1.4 1.6-1.4h1.6a2.8 2.8 0 0 0 2.8-2.8c0-2.8-2.9-5-6.5-5z|ks:c 4.5 8 1.1;c 6 4.8 1.1;c 9.8 4.5 1.1",
+    pincel: "n:M9 7l5-5.5 1 1-5 5.5|k:M9 7l1 1c-.5 2.5-2 4-4.5 4.5-1.5.3-3.5 1.5-4 2.5.5-2 1-4.5 3.5-6 1.3-.8 2.5-1.5 4-2z|kf:M9 7l1 1c-.5 2.5-2 4-4.5 4.5-1.5.3-3.5 1.5-4 2.5.5-2 1-4.5 3.5-6 1.3-.8 2.5-1.5 4-2z",
+    link: "n:M7 9.5a3 3 0 0 0 4.2.3l2.5-2.5a3 3 0 0 0-4.2-4.2l-1 1 M9 6.5a3 3 0 0 0-4.2-.3l-2.5 2.5a3 3 0 0 0 4.2 4.2l1-1",
+    pasta: "n:M1.5 3.5h5l1.5 1.5h6.5v8.5h-13z",
+    abrir: "n:M1.5 13.5v-10h5l1.5 1.5h5.5v2|k:M1.5 13.5l2-6h11l-2 6z|kf:M1.5 13.5l2-6h11l-2 6z",
+    salvar: "n:M2.5 1.5h9l2 2v11h-11z M5.5 1.5v4h5v-4|k:M4.5 14.5v-5h7v5|kf:M4.5 9.5h7v5h-7z",
+    exportar: "n:M9.5 2.5h-7v11h7|k:M6 8.5h8.5 M11.5 5.5l3 3-3 3",
+    enviar: "n:M14.5 1.5l-13 5.5 5 2 2 5z M6.5 9l8-7.5",
+    importar: "n:M6.5 2.5h7v11h-7|k:M1 8.5h8.5 M6.5 5.5l3 3-3 3",
+    revit: "n:" + CUBO,
+    quadrado: "n:M2.5 2.5h11v11h-11z",
+    tema: "n:c 8 8 6.5|s:M8 1.5a6.5 6.5 0 0 0 0 13z",
+    expandir: "n:M1.5 5.5v-4h4 M10.5 1.5h4v4 M14.5 10.5v4h-4 M5.5 14.5h-4v-4",
+    sol: "n:c 8 8 3;M8 .5v2 M8 13.5v2 M.5 8h2 M13.5 8h2 M2.7 2.7l1.4 1.4 M11.9 11.9l1.4 1.4 M13.3 2.7l-1.4 1.4 M4.1 11.9l-1.4 1.4",
+    lua: "n:M13.5 10a6 6 0 0 1-7.5-7.5 6 6 0 1 0 7.5 7.5z",   /* lua: par do sol no botão de tema do topo (js/ui.js botaoTemaHtml) */
+    avancar: "n:M9.5 3.5l5 5-5 5 M1.5 8.5h13",
+    elevar: "n:M1.5 14.5h13|k:M8.5 12V1.5 M5 5l3.5-3.5L12 5",          /* ELEVAR (js/bimelevarui.js): a seta sobe da linha do nível */
+    apoiar: "n:M1.5 12.5h13 M3 14.5l2-2 M7 14.5l2-2 M11 14.5l2-2|k:M8.5 1v9 M5 6.5l3.5 3.5 3.5-3.5",   /* APOIAR EM… (js/bimapoiarui.js): a seta desce até a superfície */
+    copiar: "n:M4.5 4.5v-3h10v10h-3|k:M1.5 4.5h10v10h-10z",
 
-    /* ---------------------------------------------------------------
-     * v1.1.190 — os que faltavam para aposentar os emoji de interface.
-     * Mesmo traço dos demais (24×24, stroke 1.8, cantos redondos), para a
-     * barra de botões não ficar com dois desenhos diferentes convivendo.
-     * --------------------------------------------------------------- */
-    estoque: '<path d="M21 8v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8"/><rect x="2" y="4" width="20" height="4" rx="1"/><path d="M10 12h4"/>',
-    celular: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
-    pessoa: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.6-3.9 3.7-6 7.5-6s6.9 2.1 7.5 6"/>',
-    pessoas: '<circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c.5-3.5 3.2-5.4 6.5-5.4s6 1.9 6.5 5.4"/><path d="M16.5 5.2a3.2 3.2 0 0 1 0 5.9"/><path d="M18 14.9c2 .7 3.2 2.5 3.5 5.1"/>',
-    capacete: '<path d="M3 16a9 9 0 0 1 18 0"/><path d="M9.5 7.6V5.2a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2.4"/><rect x="2" y="16" width="20" height="3.4" rx="1.2"/>',
-    cadeado: '<rect x="4" y="10.5" width="16" height="10.5" rx="2"/><path d="M8 10.5V7.2a4 4 0 0 1 8 0v3.3"/>',
-    destravado: '<rect x="4" y="10.5" width="16" height="10.5" rx="2"/><path d="M8 10.5V7.2a4 4 0 0 1 7.4-2.1"/>',
-    chave: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8"/><path d="M17 6l2 2"/><path d="M14.5 8.5l2 2"/>',
-    nuvem: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.2 11.1 3.5 3.5 0 0 0 7 18z"/>',
-    microfone: '<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/>',
-    sino: '<path d="M18 9a6 6 0 1 0-12 0c0 5-2 6.5-2 6.5h16S18 14 18 9z"/><path d="M13.7 19.5a2 2 0 0 1-3.4 0"/>',
-    lampada: '<path d="M9.2 17h5.6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.5.4.8 1 .8 1.6h5.6c0-.6.3-1.2.8-1.6A6 6 0 0 0 12 3z"/>',
-    foguete: '<path d="M12 2.5c3 2 5 5.5 5 9.5l-2.5 2.5h-5L7 12c0-4 2-7.5 5-9.5z"/><circle cx="12" cy="10" r="1.8"/><path d="M9.5 17.5C8 19 7.5 21 7.5 21s2-.5 3.5-2"/><path d="M14.5 17.5c1.5 1.5 2 3.5 2 3.5s-2-.5-3.5-2"/>',
-    mensagem: '<path d="M20.5 12.5a7.5 7.5 0 0 1-10.9 6.7L4 20.5l1.4-5.4A7.5 7.5 0 1 1 20.5 12.5z"/>',
-    megafone: '<path d="M4 10v4a1 1 0 0 0 1 1h2.5L14 19.5v-15L7.5 9H5a1 1 0 0 0-1 1z"/><path d="M17.5 9.5a3.5 3.5 0 0 1 0 5"/>',
+    /* ---- substitutos dos emoji de interface (v1.1.190) ---- */
+    estoque: "n:M1.5 2.5h13v3h-13z M2.5 5.5v8h11v-8|k:M6.5 8.5h3",
+    celular: "n:M4.5 1.5h7v13h-7z|k:M7 12.5h2",
+    pessoa: "n:c 8 5 3;M2.5 14.5c.5-3 2.7-4.5 5.5-4.5s5 1.5 5.5 4.5",
+    pessoas: "n:c 6 5.5 2.5;M1 14.5c.4-2.6 2.3-4 5-4s4.6 1.4 5 4 M10.5 3.2a2.5 2.5 0 0 1 0 4.6 M12 10.7c1.6.5 2.7 1.7 3 3.8",
+    capacete: "n:M2.5 11.5a5.5 5.5 0 0 1 11 0 M1.5 11.5h13v2h-13z|k:M6.5 6v-3h3v3",
+    cadeado: "n:M3.5 7.5h9v7h-9z M5.5 7.5v-2.5a2.5 2.5 0 0 1 5 0v2.5|k:M8 10v2",
+    destravado: "n:M3.5 7.5h9v7h-9z M5.5 7.5v-2.5a2.5 2.5 0 0 1 4.8-1",
+    chave: "n:c 5 11 3;M7.2 8.8l6.3-6.3 M11.5 4.5l1.5 1.5 M10 6l1.5 1.5",
+    nuvem: "n:M4.5 13a3 3 0 0 1-.5-6 4.5 4.5 0 0 1 8.6-1A3.5 3.5 0 0 1 12 13z",
+    microfone: "n:M6 1.5h4v8h-4z M3.5 7.5a4.5 4.5 0 0 0 9 0 M8 12v3",
+    sino: "n:M3 11.5c.8-1 1-2 1-4.5a4 4 0 0 1 8 0c0 2.5.2 3.5 1 4.5z M6.5 13.5a1.5 1.5 0 0 0 3 0",
+    lampada: "n:M6 12h4 M6.5 14.5h3|k:M8 1.5a4.5 4.5 0 0 0-2.7 8.1c.4.4.7.9.7 1.4v1h4v-1c0-.5.3-1 .7-1.4A4.5 4.5 0 0 0 8 1.5z|kf:M8 1.5a4.5 4.5 0 0 0-2.7 8.1c.4.4.7.9.7 1.4v1h4v-1c0-.5.3-1 .7-1.4A4.5 4.5 0 0 0 8 1.5z",
+    foguete: "n:M8 1c2.2 1.5 3.5 4 3.5 7l-1.5 2h-4l-1.5-2c0-3 1.3-5.5 3.5-7z M6.5 12.5l-1 2.5 M9.5 12.5l1 2.5|k:c 8 6.5 1.2",
+    mensagem: "n:M14.5 8a6.5 6 0 0 1-9.4 5.4l-3.6 1.1 1.1-3.3A6.5 6 0 1 1 14.5 8z",
+    megafone: "n:M1.5 6.5h3l6-4v11l-6-4h-3z|k:M12.5 6a3 3 0 0 1 0 5",
     /* BACKLOG #63: a tela de atalhos do BIM */
-    teclado: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
-    livro: '<path d="M4 4.5A2 2 0 0 1 6 3h13v15.5H6a2 2 0 0 0-2 2z"/><path d="M4 20.5A2 2 0 0 1 6 18.5h13V21H6a2 2 0 0 1-2-2z"/>',
-    assinar: '<path d="M3 20.5c3.5 0 3.5-3 7-3s3.5 3 7 3 4-1.5 4-1.5"/><path d="M6.5 14.5 16 5a2.1 2.1 0 0 1 3 3l-9.5 9.5-4 1z"/>',
-    caminhar: '<circle cx="13" cy="4.2" r="2"/><path d="M11 21l1.5-6.5L9.5 12V8.2l3.5-1 3 3 2.5 1"/><path d="M9 21l1.5-4"/>',
-    quebracabeca: '<path d="M10 3h4v2.6a1.6 1.6 0 1 0 3 1.4H21v4h-2.6a1.6 1.6 0 1 0-1.4 3V21h-4v-2.6a1.6 1.6 0 1 0-3-1.4H3v-4h2.6A1.6 1.6 0 1 0 7 9V6h3z"/>',
-    proibido: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
-    caminhao: '<rect x="1.5" y="6.5" width="12" height="9" rx="1"/><path d="M13.5 10h4l4 3.5v2h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
-    reciclar: '<path d="M7 6.5 9.5 2.8l2.5 3.7"/><path d="M9.5 3v7.5"/><path d="M17.5 9.5 21 12l-3.5 2.5"/><path d="M20.5 12H13"/><path d="M6 17.5 3 15l3-2.5"/><path d="M3.5 15H11"/>',
-    olhoFechado: '<path d="M3 12s3.5-6 9-6c1.6 0 3 .5 4.2 1.2"/><path d="M20.4 9.4c.4.9.6 1.6.6 2.6 0 0-3.5 6-9 6-1.2 0-2.3-.3-3.3-.7"/><path d="M4 4l16 16"/>',
+    teclado: "n:M1.5 4.5h13v8h-13z M4 10.5h8|s:M3 6h1.5v1.5h-1.5z M6 6h1.5v1.5h-1.5z M9 6h1.5v1.5h-1.5z M12 6h1.5v1.5h-1.5z",
+    livro: "n:M2.5 13V2.5h11v9.5h-9.5a1.5 1.5 0 0 0 0 3h9.5|k:M5.5 5.5h5",
+    assinar: "n:M1.5 13.5c2.5 0 2.5-2 5-2s2.5 2 5 2 3-1 3-1|k:M4 10l7-7 2 2-7 7-2.7.7z",
+    caminhar: "n:c 9 2.5 1.5;M7.5 15l1.2-4.8-2.2-1.7v-3l2.5-.7 2 2 2 .7 M6 15l1-3",
+    quebracabeca: "n:M2.5 2.5h4a1.5 1.5 0 1 1 3 0h4v4a1.5 1.5 0 1 1 0 3v4h-4a1.5 1.5 0 1 0-3 0h-4z",
+    proibido: "n:c 8 8 6.5;M3.4 3.4l9.2 9.2",
+    caminhao: "n:M1.5 4.5h8v7h-8z M9.5 6.5h3l2 2.5v2.5h-5 c 4.5 12.5 1.5;c 11.5 12.5 1.5",
+    reciclar: "n:M5 5.5l2-3.5h2l1.5 2.5 M11.5 2.5l-1 2.5-2.5-.5 M13 8l1.5 2.5-1 2h-3 M10.5 15l-1.5-2.5 1.5-2.5 M5.5 12.5h-2.5l-1-2 1.5-2.5 M1 6.5l2.5 1.3.8-2.5",
+    olhoFechado: "n:M1.5 8.5c1.5-3 4-4.5 7-4.5s5.5 1.5 7 4.5c-1.5 3-4 4.5-7 4.5s-5.5-1.5-7-4.5z|k:M2.5 2.5l12 12",
 
-    /* ---- CURVA: o painel Desenhar do modelador (js/bimdesenho.js) ---- */
-    desLinha: '<path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.4"/><circle cx="20" cy="4" r="1.4"/>',
-    desRetangulo: '<rect x="3.5" y="6" width="17" height="12"/><circle cx="3.5" cy="6" r="1.2"/><circle cx="20.5" cy="18" r="1.2"/>',
-    desPoligonoInscrito: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2 2"/><path d="M12 3.5 19.4 16.3H4.6z"/>',
-    desPoligonoCircunscrito: '<circle cx="12" cy="13.2" r="4.6" stroke-dasharray="2 2"/><path d="M12 3.2 20.6 18H3.4z"/>',
-    desCirculo: '<circle cx="12" cy="12" r="8.5"/><path d="M12 12h8.5"/><circle cx="12" cy="12" r="1.2"/>',
-    desArco3p: '<path d="M4 18A9 9 0 0 1 20 18"/><circle cx="4" cy="18" r="1.4"/><circle cx="20" cy="18" r="1.4"/><circle cx="12" cy="9.2" r="1.4"/>',
-    desArcoCentro: '<path d="M19 12A7 7 0 0 1 12 19"/><path d="M12 12h7M12 12v7" stroke-dasharray="2 2"/><circle cx="12" cy="12" r="1.3"/>',
-    desArcoTangente: '<path d="M3 17h8"/><path d="M11 17a6 6 0 0 0 6-6V5"/><circle cx="11" cy="17" r="1.3"/>',
-    desArcoConcordancia: '<path d="M4 20V11a7 7 0 0 1 7-7h9"/><path d="M4 4h7M4 4v7" stroke-dasharray="2 2"/>',
-    desElipse: '<ellipse cx="12" cy="12" rx="9" ry="5.5"/><circle cx="12" cy="12" r="1.2"/>',
-    desElipseParcial: '<path d="M3 15a9 6.5 0 0 1 18 0"/><path d="M3 15h18" stroke-dasharray="2 2"/>',
-    desSpline: '<path d="M3 17c3-9 6-9 9-3s6 6 9-6"/><circle cx="3" cy="17" r="1.2"/><circle cx="21" cy="8" r="1.2"/>',
-    desSelecionarLinhas: '<path d="M3 7h18" stroke-dasharray="2.5 2"/><path d="m11 11 3 9 1.6-3.7L19.3 15z"/>',
-    desSelecionarParedes: '<path d="M3 5h18v5H3z"/><path d="m11 12 3 9 1.6-3.7L19.3 16z"/>',
+    /* ---- painel Desenhar do modelador (js/bimdesenho.js): a peça em acento, as alças (grips) cheias ---- */
+    desLinha: "k:M2.5 13.5l11-11|s:M1 12h3v3h-3z M12 1h3v3h-3z",
+    desRetangulo: "k:M2.5 4.5h11v7h-11z|s:M1 3h3v3h-3z M12 10h3v3h-3z",
+    desPoligonoInscrito: "d:c 8 8.5 6.5|k:M8 2l5.6 9.7h-11.2z",
+    desPoligonoCircunscrito: "d:c 8 10 3.2|k:M8 1.5l6.5 11.5h-13z",
+    desCirculo: "k:c 8 8 6.5|d:M8 8h6.5|s:M7 7h2v2h-2z",
+    desArco3p: "k:M2 12.5a6 6 0 0 1 12 0|s:M.5 11h3v3h-3z M12.5 11h3v3h-3z M6.5 5h3v3h-3z",
+    desArcoCentro: "k:M14 8a6 6 0 0 1-6 6|d:M8 8h6 M8 8v6|s:M7 7h2v2h-2z",
+    desArcoTangente: "n:M1.5 13.5h6|k:M7.5 13.5a5 5 0 0 0 5-5v-6|s:M6 12h3v3h-3z",
+    desArcoConcordancia: "n:M2.5 14.5v-6 M8.5 2.5h6|k:M2.5 8.5a6 6 0 0 1 6-6|d:M2.5 8.5v-6h6",
+    desElipse: "k:e 8 8 6.5 4|s:M7 7h2v2h-2z",
+    desElipseParcial: "k:M1.5 10a6.5 4.5 0 0 1 13 0|d:M1.5 10h13",
+    desSpline: "k:M1.5 12c2-6 4.5-7 6.5-3s4.5 3 6.5-4|s:M0 10.5h3v3h-3z M13 3.5h3v3h-3z",
+    desSelecionarLinhas: "d:M1.5 4.5h13|k:" + CURSOR + "|kf:" + CURSOR,
+    desSelecionarParedes: "n:M1.5 2.5h13v4h-13z|f:M1.5 2.5h13v4h-13z|k:" + CURSOR + "|kf:" + CURSOR,
 
-    /* ---- 14/11/2026: icones ESPECIFICOS da faixa do BIM (um por comando que repetia um generico; mapa em POR_COMANDO) ---- */
-    rampa: '<path d="M3 19h18"/><path d="M3 19 17 8v11"/>',
-    guardaCorpo: '<path d="M3 8h18M3 20h18"/><path d="M6 8v12M10 8v12M14 8v12M18 8v12"/>',
-    rodape: '<path d="M4 3v17M20 3v17"/><path d="M4 15h16v5H4z"/>',
-    calha: '<path d="M3 8h18"/><path d="M5 8v4a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4V8"/>',
-    pluvial: '<path d="M5 6h14"/><path d="M9 6v10a3 3 0 0 0 3 3h6"/><path d="M15 9v2M18 10v2M15 14v2"/>',
-    criterios: '<path d="M5 4h14v16H5z"/><path d="m8 9 1.5 1.5L12 8M8 15l1.5 1.5L12 14"/><path d="M14.5 9.5H17M14.5 15.5H17"/>',
-    auditar: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/>',
-    cotaLinear: '<path d="M3 7v10M21 7v10M3 12h18"/><path d="m7 9-3 3 3 3M17 9l3 3-3 3"/>',
-    cotaContinua: '<path d="M3 6v12M10 6v12M17 6v12M21 6v12M3 12h18"/>',
-    cotaSelecao: '<path d="M3 5v8M17 5v8M3 9h14"/><path d="m13 13 3 8 1.6-3.4L21 16z"/>',
-    cotasAuto: '<path d="M3 15v6M17 15v6M3 18h14"/><path d="M19 3l.9 2.4L22 6.3l-2.1.9L19 9.6l-.9-2.4-2.1-.9 2.1-.9z"/>',
-    cotaRadial: '<circle cx="12" cy="12" r="8"/><path d="M12 12 18 6"/><circle cx="12" cy="12" r=".6"/>',
-    cotaDiametro: '<circle cx="12" cy="12" r="8"/><path d="M5 19 19 5"/>',
-    cotaNivel: '<path d="M12 4v13"/><path d="m8 8 4-4 4 4"/><path d="M5 21h14"/>',
-    medirLongo: '<path d="M4 18 9 9l5 6 6-10"/><circle cx="4" cy="18" r="1.3"/><circle cx="9" cy="9" r="1.3"/><circle cx="14" cy="15" r="1.3"/><circle cx="20" cy="5" r="1.3"/>',
-    varredura: '<path d="M3 18c4 0 5-12 9-12s5 12 9 12"/><circle cx="3" cy="18" r="1.2"/><circle cx="21" cy="18" r="1.2"/>',
-    revolucao: '<path d="M12 3v18" stroke-dasharray="2.5 2"/><path d="M12 5c6 0 8 3 8 7s-2 7-8 7"/>',
-    divisa: '<path d="M3 17 8 6l6 8 7-9" stroke-dasharray="3 2.5"/><circle cx="3" cy="17" r="1.2"/><circle cx="21" cy="5" r="1.2"/>',
-    cubo: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
-    unir: '<rect x="3" y="7" width="12" height="12" rx="1"/><rect x="9" y="4" width="12" height="12" rx="1"/>',
-    subtrair: '<rect x="3" y="3" width="12" height="12" rx="1"/><rect x="9" y="9" width="12" height="12" rx="1" stroke-dasharray="2.5 2"/>',
-    similar: '<rect x="3" y="3" width="11" height="11" rx="1"/><rect x="10" y="10" width="11" height="11" rx="1" stroke-dasharray="2.5 2"/>',
-    familia: '<path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3"/><path d="M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3z"/><path d="M6 18v2M18 18v2"/>',
-    extintor: '<path d="M9 9h6v12H9z"/><path d="M12 9V6M12 6h4l1.5 2"/><path d="M10 3.5h3"/>',
-    pia: '<path d="M4 12h16v3a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M9 12V6a2.5 2.5 0 0 1 5 0"/>',
-    pontos: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
-    tomada: '<path d="M9 3v5M15 3v5"/><path d="M7 8h10v4a5 5 0 0 1-10 0z"/><path d="M12 17v4"/>',
-    quadro: '<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h6M9 11h2M13 11h2M9 15h2M13 15h2"/>',
-    diamante: '<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M9 3l3 6 3-6M12 21 9 9M12 21l3-12"/>',
-    simbolo: '<circle cx="12" cy="12" r="8"/><path d="M12 7v10M7 12h10"/>',
-    canto: '<path d="M4 4v16h16"/><path d="M4 14h6v6"/>',
-    aparar: '<path d="M4 4v10a2 2 0 0 0 2 2h10"/><path d="m20 20-7-7"/>',
-    caixaSel: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="9" width="6" height="6"/>',
-    chapa: '<rect x="3" y="9" width="18" height="6" rx="1"/><circle cx="7" cy="12" r=".9"/><circle cx="17" cy="12" r=".9"/>',
-    mascara: '<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2.5"/><path d="M4 20 20 4"/>',
-    propriedades: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 8h3M13 8h3M8 12h3M13 12h3M8 16h3M13 16h3"/>',
-    engrenagem: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
-    arredondar: '<path d="M4 18h3M10 18h.01M13 18h7"/><path d="M5 12c0-4 3-7 7-7s7 3 7 7"/>',
-    texto: '<path d="M5 5h14M12 5v14M9 19h6"/>',
-    tiposTexto: '<path d="M4 7h9M8.5 7v10M13 13h7M16.5 13v4"/>',
-    interfaceUi: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11"/>',
-    perfil: '<path d="M5 5h14M5 19h14M12 5v14"/>',
-    trelica: '<path d="M3 18h18M3 8h18"/><path d="m3 18 4-10 4 10 4-10 4 10"/>',
-    tesoura: '<path d="M3 18h18M3 18 12 6l9 12"/><path d="M12 6v12M7.5 12 12 18l4.5-6"/>',
-    portico: '<path d="M4 20V9l8-5 8 5v11"/><path d="M4 9h16"/>',
-    alinhar: '<path d="M4 3v18"/><path d="M8 7h12M8 12h8M8 17h10"/>',
-    nivelAtual: '<path d="M3 15h18"/><path d="M12 15V5M9 8l3-3 3 3"/>',
-    etiqueta: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.2"/>',
-    girar: '<path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v5h-5"/>',
-    orbita: '<ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-25 12 12)"/><circle cx="12" cy="12" r="2"/>',
-    espelhar: '<path d="M12 3v18" stroke-dasharray="2.5 2"/><path d="M8 7 3 17h5z"/><path d="m16 7 5 10h-5z"/>',
-    dividir: '<rect x="3" y="8" width="18" height="8"/><path d="M12 8v8" stroke-dasharray="2 2"/><path d="M12 3v3M12 18v3"/>',
-    furo: '<rect x="3" y="6" width="18" height="12"/><circle cx="12" cy="12" r="3.5"/>',
-    escada: '<path d="M4 20h4v-4h4v-4h4V8h4"/>',
-    escadaU: '<path d="M3 20V8h5v12"/><path d="M8 20v-8h5v8"/><path d="M13 20V6h6"/>',
-    sondagem: '<path d="M12 3v14"/><path d="M8 17h8l-4 4z"/><path d="M5 7h14"/>',
-    colarAlinhado: '<path d="M8 4h8v3H8z"/><path d="M6 6H5v15h14V6h-1"/><path d="M8 12h8M8 16h8"/>',
-    /* ---- FITA DO BIM: um ícone por comando (23/11/2026). Antes, 320 comandos
-       dividiam 100 ícones: 'estrutura' servia 20 comandos, 'camadas' 19, 'prancha' 17 —
-       o ícone não identificava a ferramenta. Monoline 24, como os demais. ---- */
-    viga: '<path d="M4 8h16M4 16h16"/><path d="M6 8v8M12 8v8M18 8v8"/>',
-    graute: '<rect x="3" y="6" width="18" height="12"/><path d="M9 6v12M15 6v12"/><path d="m10 9 4 6M10 15l4-6"/>',
-    projetoEstrutural: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M5 9h14"/><path d="M8 9v7M12 9v7M16 9v7"/><path d="M5 16h14"/>',
-    forroEstrutura: '<path d="M3 5h18"/><path d="M6 5v6M12 5v6M18 5v6"/><path d="M3 11h18"/><path d="M3 15h18"/>',
-    pergolado: '<path d="M4 21V8M20 21V8"/><path d="M2 8h20"/><path d="M7 8V5M11 8V5M15 8V5"/>',
-    enrijecedor: '<path d="M5 5h14M5 19h14M12 5v14"/><path d="M8.5 9v6M15.5 9v6"/>',
-    estruturaDesenhada: '<path d="M3 19h11"/><path d="m3 19 3-7 3 7 3-7 2 4"/><path d="m16 11 5-5 2 2-5 5-3 1z"/>',
-    ifcFabricacao: '<path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="m12 10-3 1.7v3.6l3 1.7 3-1.7v-3.6z"/><path d="M9 11.7 12 13.4l3-1.7M12 13.4V17"/>',
-    planoMontagem: '<path d="M4 21h16"/><path d="M6 21v-8h5v8M13 21v-5h5v5"/><path d="M8 13V6l6-3"/><path d="M14 3v4"/>',
-    modelosAbertos: '<path d="M9 4 4 6.5v5L9 14l5-2.5v-5z"/><path d="M4 6.5 9 9l5-2.5M9 9v5"/><path d="m15 10 5 2.5v5L15 20l-5-2.5"/>',
-    tiposParede: '<rect x="3" y="4" width="18" height="16"/><path d="M9 4v16M15 4v16"/><path d="M3 10h6M3 14h6"/>',
-    cotarIguais: '<path d="M3 8h18M3 16h18"/><path d="M3 6v4M21 6v4M3 14v4M21 14v4"/><path d="M10 12h4"/>',
-    disciplinas: '<path d="M3 20h12V8H3z"/><path d="M7 8V4h12v12h-4"/>',
-    organizarPaineis: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16M9 12h12"/>',
-    sanca: '<path d="M3 4h18"/><path d="M3 4v8h6a3 3 0 0 0 3-3V4"/><path d="M15 9h6"/><path d="m16 13 1 2M18 13v2M20 13l-1 2"/>',
-    forro: '<path d="M3 6h18"/><path d="M3 6v3h18V6"/><path d="M7 9v11M12 9v11M17 9v11"/>',
-    criarGrupo: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="4" height="4"/><circle cx="15" cy="15" r="2"/>',
-    chapasFitas: '<rect x="4" y="5" width="16" height="12"/><path d="M4 19h16"/><path d="M8 17v2M12 17v2M16 17v2"/>',
-    planoTrabalho: '<path d="m3 16 9-5 9 5-9 5z"/><path d="M12 11V3"/><path d="m9 6 3-3 3 3"/>',
-    cantoneiraDupla: '<path d="M5 4v16h6M19 4v16h-6"/>',
-    modelosProntos: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m12 8 1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z"/>',
-    planificacao: '<path d="M3 18V8l6-3v10z"/><path d="m9 15 6 3V8L9 5"/><path d="m15 18 6-3V5l-6 3"/>',
-    elevacoes: '<rect x="3" y="4" width="18" height="16"/><rect x="7" y="8" width="4" height="4"/><rect x="13" y="8" width="4" height="8"/>',
-    pranchasProjeto: '<rect x="5" y="3" width="16" height="14" rx="1"/><path d="M3 7v14h14"/><path d="M9 7h8M9 10h5"/>',
-    detalhePeca: '<rect x="3" y="12" width="9" height="8"/><circle cx="15" cy="9" r="5"/><path d="m18.5 12.5 3 3"/>',
-    template: '<path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="m10 12-2 2 2 2M14 12l2 2-2 2"/>',
-    galeriaRenders: '<rect x="3" y="5" width="13" height="11" rx="1"/><path d="m3 14 4-4 3 3 2-2 4 4"/><path d="M8 19h13V8"/>',
-    gerarPranchas: '<rect x="3" y="4" width="14" height="16" rx="1"/><path d="M7 9h6M7 12h4"/><path d="m18 3 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
-    novaFolha: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 9v6M9 12h6"/>',
-    construirDemolir: '<path d="M3 20v-8h8v8"/><path d="M3 16h8"/><path d="m13 11 7-7 2 2-7 7z"/><path d="m13 11-3 3"/>',
-    desenhoFabricacao: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M8 8h8v3H8z"/><path d="M7 15h10"/><path d="M7 13v4M17 13v4"/>',
-    pranchasExecutivas: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 16h18"/><rect x="14" y="17" width="6" height="2"/><path d="M7 8h7M7 11h5"/>',
-    paginarPiso: '<rect x="3" y="3" width="18" height="18"/><path d="M3 12h18M12 3v18"/><path d="M7.5 3v9M16.5 12v9"/>',
-    vistasLadoALado: '<rect x="2" y="5" width="9" height="14" rx="1"/><rect x="13" y="5" width="9" height="14" rx="1"/>',
-    eixo: '<path d="M6 21V7M18 21V7"/><circle cx="6" cy="4" r="2"/><circle cx="18" cy="4" r="2"/><path d="M3 14h18" stroke-dasharray="3 2"/>',
-    deck: '<path d="M3 20 20 3M3 14 14 3M3 8 8 3M9 20l11-11M15 20l5-5"/>',
-    vigasEntrePilares: '<path d="M5 21V5M19 21V5"/><path d="M5 9h14"/><path d="M3 5h4M17 5h4"/>',
-    contraventamento: '<path d="M4 20V4M20 20V4"/><path d="M4 4h16M4 20h16"/><path d="m4 4 16 16M20 4 4 20"/>',
-    nesting: '<rect x="3" y="3" width="18" height="18" rx="1"/><rect x="5" y="5" width="6" height="8"/><path d="M13 5h6v4h-6z"/><circle cx="16" cy="15" r="3"/>',
-    quantIlustrado: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 12v9"/><path d="m5 10 2.5-3 2 2 1.5-1.5L13 10"/>',
-    pontosLevantamento: '<circle cx="6" cy="16" r="1.5"/><circle cx="12" cy="8" r="1.5"/><circle cx="18" cy="13" r="1.5"/><path d="M3 21h18"/>',
-    modular: '<rect x="3" y="9" width="18" height="6"/><path d="M8 9v6M13 9v6M18 9v6"/><path d="M3 5v2M21 5v2M3 6h18"/>',
-    separadorAmbiente: '<rect x="3" y="4" width="18" height="16"/><path d="M12 4v16" stroke-dasharray="3 2"/>',
-    cotaOculta: '<path d="M4 12h16"/><path d="M4 8v8M20 8v8"/><path d="m3 21 18-18"/>',
-    eletrocalha: '<path d="M3 8v8h18V8"/><path d="M7 8v8M12 8v8M17 8v8"/>',
-    telhadoBorda: '<path d="m3 13 9-8 9 8"/><path d="M3 13h18"/><path d="M6 13v6M18 13v6"/>',
-    terca: '<path d="m3 16 9-9 9 9"/><path d="M7 12h3v3H7zM14 12h3v3h-3z"/>',
-    perfilCoord: '<path d="M5 5h14M5 19h14M12 5v14"/><circle cx="5" cy="5" r="1.2"/><circle cx="19" cy="19" r="1.2"/>',
-    listaCorte: '<path d="M4 6h9M4 12h9M4 18h9"/><path d="M17 3v18"/><path d="m17 5 3 1.5-3 1.5 3 1.5-3 1.5 3 1.5-3 1.5 3 1.5-3 1.5"/>',
-    numerar: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 4.5v3M3 7.5h2"/><path d="M3 10.5h2v1.5H3v1.5h2"/><path d="M3 16.5h2v3H3"/>',
-    tee: '<path d="M3 12h6a3 3 0 0 1 3 3v6"/><path d="M12 12h9"/><circle cx="12" cy="12" r="2"/>',
-    legendaTubulacao: '<path d="M4 7h4M4 12h4M4 17h4"/><path d="M11 7h9M11 12h9M11 17h9" stroke-dasharray="2 2"/>',
-    localizarSubstituir: '<circle cx="9" cy="9" r="5"/><path d="m12.5 12.5 4 4"/><path d="M15 5h5M17.5 2.5 20 5l-2.5 2.5"/>',
-    explodirPecas: '<path d="M9 9h6v6H9z"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><path d="m4.5 4.5 2.5 2.5M17 17l2.5 2.5M19.5 4.5 17 7M7 17l-2.5 2.5"/>',
-    telha: '<path d="M3 8c3-3 6-3 9 0s6 3 9 0"/><path d="M3 13c3-3 6-3 9 0s6 3 9 0"/><path d="M3 18c3-3 6-3 9 0s6 3 9 0"/>',
-    ajustarParedes: '<path d="m4 11 8-7 8 7"/><path d="M6 11v9M18 11v9"/><path d="M4 20h16"/><path d="m9 15 2 2 4-4"/>',
-    telhadoAuto: '<path d="m3 13 9-8 9 8"/><path d="M5 13v7h14v-7"/><path d="m16 2 .7 1.5 1.5.3-1.1 1.1.3 1.5-1.4-.7-1.4.7.3-1.5-1.1-1.1 1.5-.3z"/>',
-    telhadoAmbientes: '<path d="m3 11 9-7 9 7"/><path d="M5 11v9h14v-9"/><path d="M12 11v9M5 15h14"/>',
-    telhadoParam: '<path d="m3 12 9-8 9 8"/><path d="M5 12v8h14v-8"/><path d="M8 16h8"/><circle cx="14" cy="16" r="1.5"/>',
-    varinha: '<path d="m3 21 11-11"/><path d="m14 10 2-2"/><path d="M17 3v4M15 5h4"/><path d="M20 10h2M19 12l1.5 1.5"/>',
-    fabrica: '<path d="M3 21V10l5 3v-3l5 3v-3l5 3v8z"/><path d="M16 11V4h3v7"/>',
-    clique: '<path d="m4 4 7.07 17 2.51-7.39L21 11.07z"/>',
-    conexao: '<path d="M3 10h8v4H3z"/><path d="M11 12h4"/><path d="M15 8h6v8h-6z"/>',
-    arvore: '<path d="M12 22v-5"/><path d="m12 2 6 8h-3l4 5H5l4-5H6z"/>',
-    noTrelica: '<circle cx="12" cy="12" r="2.5"/><path d="M12 9.5V3M9.8 13.3 4 19M14.2 13.3 20 19M9.5 12H3M14.5 12h7"/>',
-    demolir: '<path d="m14 3 7 7-4 4-7-7z"/><path d="m10 7-7 7 4 4 7-7"/>',
-    posicionar: '<rect x="3" y="4" width="18" height="16" rx="1"/><rect x="8" y="9" width="8" height="6"/><path d="M12 4v3M12 17v3M3 12h3M18 12h3"/>',
-    terreno: '<path d="M3 18c4-6 8-6 12 0s4 2 6 0"/><path d="M3 21h18"/>',
-    desconexao: '<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 0 1 0 10h-2"/><path d="M8 12h3M13 12h3"/><path d="m10 4 4 16"/>',
-    filtro: '<path d="M3 4h18l-7 8v6l-4 2v-8z"/>',
-    parafuso: '<path d="m12 3 7.8 4.5v9L12 21l-7.8-4.5v-9z"/><circle cx="12" cy="12" r="3"/>',
-    contorno: '<path d="M5 19V5h14v14z"/><circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="19" r="1.5"/><path d="m14 10 3 3"/>',
-    conferirModulacao: '<rect x="3" y="7" width="12" height="10"/><path d="M9 7v10M3 12h12"/><path d="m16 15 2 2 4-4"/>',
-    furoConferir: '<rect x="3" y="6" width="12" height="12"/><circle cx="9" cy="12" r="3"/><path d="m16 15 2 2 4-4"/>',
-    caixaCorte: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z" stroke-dasharray="3 2"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
-    plataforma: '<path d="M3 20h18"/><path d="M6 20v-6h12v6"/><path d="m3 14 3-4h12l3 4"/>',
-    planoCorte: '<rect x="3" y="4" width="18" height="16"/><path d="M3 12h10M13 4v16M13 12h8"/>',
-    entorno: '<circle cx="12" cy="12" r="3"/><path d="M4 20V10l4-2M20 20v-8l-4-2"/><path d="M3 20h18"/>',
-    gerarDeDesenho: '<path d="M4 20V4h9l4 4v3"/><path d="M13 4v4h4"/><path d="m14 13 3 2v4l-3 2-3-2v-4z"/>',
-    curvas: '<path d="M3 17c4-8 7 2 11-6s5-2 7 2"/><path d="M3 21c4-6 7 0 11-5s5-1 7 1"/>',
-    renderIa: '<path d="M4 7h3l2-3h6l2 3h3v12H4z"/><circle cx="12" cy="13" r="3"/><path d="m19 2 .6 1.4L21 4l-1.4.6L19 6l-.6-1.4L17 4l1.4-.6z"/>',
-    familiaNova: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M12 9v6M9 12h6"/>',
-    inserirModulo: '<rect x="3" y="8" width="14" height="12" rx="1"/><path d="M3 12h14M10 12v8"/><path d="M19 3v6M16 6h6"/>',
-    janelaNova: '<path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M19 13v6H5V5h6"/>',
-    placaBase: '<path d="M9 3h6v12H9z"/><path d="M4 15h16v4H4z"/><circle cx="7" cy="17" r=".8"/><circle cx="17" cy="17" r=".8"/>',
-    pavimentos: '<path d="M3 20h18M3 14h18M3 8h18"/><path d="M6 20V4M18 20V4"/>',
-    clip: '<path d="M8 6v9a4 4 0 0 0 8 0V5a2.5 2.5 0 0 0-5 0v9a1 1 0 0 0 2 0V7"/>',
-    fases: '<path d="M3 18h5v-5h5V8h5V3"/>',
-    qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM19 14h2M14 19h2M19 19h2v2"/>',
-    comando: '<path d="M4 5h16v14H4z"/><path d="m8 10 3 2-3 2M13 14h4"/>',
-    galpao: '<path d="M3 20v-8a9 9 0 0 1 18 0v8"/><path d="M3 20h18"/><path d="M9 20v-5h6v5"/>',
-    desagrupar: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><path d="m10 10 4 4" stroke-dasharray="2 2"/>',
-    platibanda: '<path d="M3 20V8h18v12"/><path d="m3 8 2-3h14l2 3"/><path d="M7 12h10"/>',
-    chapaExt: '<path d="M5 5h10M5 19h10M12 5v14"/><path d="M17 4v16"/><circle cx="19.5" cy="8" r=".8"/><circle cx="19.5" cy="16" r=".8"/>',
-    materiais: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h9V3"/><path d="M12 21v-9h9"/><circle cx="16.5" cy="7.5" r="2"/>',
-    subregiao: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M8 8h8v8H8z" stroke-dasharray="2 2"/>',
-    vassoura: '<path d="m14 3 7 7"/><path d="m9.5 7.5 7 7"/><path d="M3 21c0-4 2-7 5-9l3.5 3.5C9.5 18 6.5 20 3 21z"/>',
-    mesa: '<rect x="3" y="7" width="18" height="4"/><path d="M6 11v9M18 11v9"/>',
-    emenda: '<path d="M3 12h7M14 12h7"/><rect x="8" y="8" width="8" height="8"/><circle cx="10.5" cy="12" r=".8"/><circle cx="13.5" cy="12" r=".8"/>',
-    acessorioTubo: '<path d="M3 10h8v4H3z"/><path d="M11 12h4"/><path d="M15 8h6v8h-6z"/>',
-    lampadaEmb: '<path d="M3 5h18"/><path d="M9 5v3a3 3 0 0 0 6 0V5"/><path d="M12 13v3M8 15l1.5 1.5M16 15l-1.5 1.5"/>',
-    /* rodada 4 do especialista de interface (11/12/2026): comandos que, na MESMA aba, dividiam o ícone com o vizinho —
-       na Elétrica "Gerar documentos elétricos" e "Pranchas elétricas" eram dois "+" lado a lado; "Seta de escoamento" não
-       tinha ícone desenhado (caía no quadrado de reserva); a Estrutura tinha seis botões grandes com o mesmo pórtico */
-    docEletrico: '<path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="m12.5 10-3 4.5h3l-1 4 3-4.5h-3z"/>',
-    pranchaEletrica: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 16h18M14 16v4"/><path d="M8 6.5v7M8 8.5h5M8 11.5h5"/><circle cx="14.5" cy="8.5" r="1"/><circle cx="14.5" cy="11.5" r="1"/>',
-    seta: '<path d="M3 8h18M3 16h18"/><path d="M6 12h10"/><path d="m13 9.5 3 2.5-3 2.5"/>',
-    prelancar: '<path d="M5 21V10M15 21V10"/><path d="M3 10h14"/><path d="M3 14h14"/><path d="M19.5 3v6M16.5 6h6"/>'
+    /* ---- BIM: um ícone por comando (14/11/2026 e 23/11/2026; mapa em POR_COMANDO) ---- */
+    rampa: "n:M1.5 13.5h13|k:M1.5 13.5l12-7v7|kf:M1.5 13.5l12-7v7z",
+    guardaCorpo: "n:M1.5 14.5h13 M3.5 5v9.5 M6.5 5v9.5 M9.5 5v9.5 M12.5 5v9.5|k:M1.5 4.5h13",
+    rodape: "n:M2.5 1.5h11v13h-11z|k:M2.5 11.5h11|kf:M2.5 11.5h11v3h-11z",
+    calha: "n:M1.5 2.5l13 2|k:M3.5 4.5v3a3 3 0 0 0 3 3h3a3 3 0 0 0 3-3v-3|kf:M3.5 7.5a3 3 0 0 0 3 3h3a3 3 0 0 0 3-3z",
+    pluvial: "n:M1.5 2.5h9|k:M8.5 2.5v8a3 3 0 0 0 3 3h3",
+    criterios: "n:M2.5 1.5h11v13h-11z M8 5.5h3.5 M8 10.5h3.5|k:M4.5 5.5l1 1 1.5-2 M4.5 10.5l1 1 1.5-2",
+    auditar: "n:M8 1.5l5.5 2v4.5c0 3.5-2.3 5.8-5.5 7-3.2-1.2-5.5-3.5-5.5-7v-4.5z|k:M5.5 8l2 2 3.5-3.5",
+    cotaLinear: "n:M1.5 3v10 M14.5 3v10|k:" + COTA,
+    cotaContinua: "n:M1.5 3v10 M7.5 3v10 M14.5 3v10|k:M1 8.5h14 M.5 9.5l2-2 M6.5 9.5l2-2 M13.5 9.5l2-2",
+    cotaSelecao: "n:M1.5 2v7 M11.5 2v7|k:M1 5.5h11 M.5 6.5l2-2 M10.5 6.5l2-2|kf:M9 9.5l6 2.5-2.5 1-1 2.5z|n:M9 9.5l6 2.5-2.5 1-1 2.5z",
+    cotasAuto: "n:M1.5 7v8 M11.5 7v8|k:M1 11.5h11 M.5 12.5l2-2 M10.5 12.5l2-2 " + SPKT + "|kf:" + SPKT,
+    cotaRadial: "n:c 8 8 6.5|k:M8 8l4.6-4.6 M10.5 3.2l2.2-.1-.1 2.2|s:M7 7h2v2h-2z",
+    cotaDiametro: "n:c 8 8 6.5|k:M3.4 12.6l9.2-9.2 M10.5 3.2l2.2-.1-.1 2.2 M5.5 12.8l-2.2.1.1-2.2",
+    cotaNivel: "n:M1.5 12.5h13|k:M3.5 8.5h4l-2 4z M7.5 8.5h7|kf:M3.5 8.5h4l-2 4z",
+    medirLongo: "k:M1.5 12.5l4-7 4 5 5-8|s:M0 11h3v3h-3z M4 4h3v3h-3z M8 9h3v3h-3z M13 1h3v3h-3z",
+    varredura: "n:M2 13.5c3 0 3.5-9 6.5-9s3.5 9 6.5 9|k:M.5 11.5h3v4h-3z|kf:M.5 11.5h3v4h-3z",
+    revolucao: "d:M8.5 1v14|k:M8.5 2.5c4 0 6 2.5 6 6s-2 6-6 6|n:M8.5 2.5c-1.5 0-2.5 2.5-2.5 6s1 6 2.5 6",
+    divisa: "kd:M1.5 12.5l4-8 4.5 6 4.5-8|s:M0 11h3v3h-3z M13 1h3v3h-3z",
+    cubo: "n:" + CUBO + "|kf:" + CUBOTOPO,
+    unir: "d:M6.5 4.5v6h3|k:M1.5 4.5h5v-3h8v9h-5v3h-8z|kf:M1.5 4.5h5v-3h8v9h-5v3h-8z",
+    subtrair: "d:M5.5 5.5h9v9h-9z|k:M1.5 1.5h9v4h-5v5h-4z|kf:M1.5 1.5h9v4h-5v5h-4z",
+    similar: "n:M1.5 1.5h8v8h-8z|kd:M6.5 6.5h8v8h-8z",
+    familia: "n:M1.5 1.5h6v6h-6z M11.5 1.5l3 6h-6z M8.5 8.5h6v6h-6z|k:c 4.5 11.5 3|kf:c 4.5 11.5 3",
+    extintor: "n:M8.5 5.5v-2 M8.5 3.5h3l1.5 1.5 M6 2h3|k:M6.5 5.5h4v9h-4z|kf:M6.5 5.5h4v9h-4z",
+    pia: "n:M1.5 3.5h13v10h-13z M8 1v3.5|k:M4.5 5.5h7a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z|kf:M4.5 5.5h7a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z|s:c 8 9.5 .9",
+    pontos: "ks:c 3.5 3.5 1.5;c 12.5 3.5 1.5;c 8 8 1.5;c 3.5 12.5 1.5;c 12.5 12.5 1.5",
+    tomada: "n:M2.5 2.5h11v11h-11z|k:c 8 8 4|ks:c 6.5 7.5 .9;c 9.5 7.5 .9;c 8 10 .9",
+    quadro: "n:M3.5 1.5h9v13h-9z|k:M5.5 4.5h5 M5.5 7.5h2 M8.5 7.5h2 M5.5 10.5h2 M8.5 10.5h2",
+    diamante: "n:M4 2h8l3 4-7 8.5-7-8.5z M1 6h14|k:M6 2l2 4 2-4 M8 14.5l-2-8.5 M8 14.5l2-8.5",
+    simbolo: "n:c 8 8 6.5|k:M8 3.5l3.5 8-3.5-2-3.5 2z|kf:M8 3.5l3.5 8-3.5-2-3.5 2z",
+    canto: "n:M1.5 1.5h3v10h10v3h-13z|k:M1.5 11.5h3v3h-3z|kf:M1.5 11.5h3v3h-3z",
+    aparar: "n:M1.5 3.5h8 M12.5 6.5v8|kd:M9.5 3.5h3v3",
+    caixaSel: "kd:M2.5 2.5h11v11h-11z|s:M1 1h3v3h-3z M12 1h3v3h-3z M1 12h3v3h-3z M12 12h3v3h-3z",
+    chapa: "k:M1.5 5.5h13v5h-13z|kf:M1.5 5.5h13v5h-13z|s:c 4 8 1;c 12 8 1",
+    mascara: "d:M2.5 2.5h11v11h-11z|f:M2.5 2.5h11v11h-11z",
+    propriedades: "n:M2.5 1.5h11v13h-11z M7.5 1.5v13 M4 4.5h2 M4 7.5h2 M4 10.5h2|k:M9 4.5h3 M9 7.5h3 M9 10.5h3",
+    engrenagem: "n:" + ENGR + "|k:c 8 8 2",
+    arredondar: "n:M1.5 13.5h3 M11.5 13.5h3|k:M3 10.5c0-4 2.3-6.5 5.5-6.5s5.5 2.5 5.5 6.5",
+    texto: "n:M3.5 2.5h10 M8.5 2.5v12 M6.5 14.5h4",
+    tiposTexto: "n:M1.5 3.5h7 M4.5 3.5v10|k:M9.5 8.5h5 M11.5 8.5v5",
+    interfaceUi: "n:M1.5 2.5h13v11h-13z M1.5 5.5h13|k:M5.5 5.5v8|kf:M2 6h3.5v7h-3.5z",
+    perfil: "k:" + IPERFIL + "|kf:" + IPERFIL,
+    trelica: "n:M1.5 4.5h13v8h-13z|k:M1.5 12.5l4-8 M5.5 4.5v8 M5.5 12.5l5-8 M10.5 4.5v8 M10.5 12.5l4-8",
+    tesoura: "n:M1.5 12.5h13|k:M1.5 12.5l7-7 7 7 M8.5 5.5v7 M5 12.5l3.5-3 3.5 3",
+    portico: "n:M2.5 14.5v-9 M13.5 14.5v-9 M1 14.5h3 M12 14.5h3|k:M2.5 5.5l5.5-3.5 5.5 3.5",
+    alinhar: "n:M2.5 1.5v13|k:M4.5 3.5h9v3h-9z M4.5 9.5h6v3h-6z|kf:M4.5 3.5h9v3h-9z M4.5 9.5h6v3h-6z",
+    nivelAtual: "n:M1.5 13.5h13|k:M1.5 7.5h9 M10.5 7.5l2-2h2.5v4h-2.5z|kf:M10.5 7.5l2-2h2.5v4h-2.5z",
+    etiqueta: "n:M1.5 8.5v-7h7l6.5 6.5-7 7z|ks:c 5 5 1.2",
+    girar: "n:M6.5 6.5h3v3h-3z|k:M13.5 8.5a5.5 5.5 0 1 1-1.6-3.9 M12.5 1v3.5h-3.5",
+    orbita: "n:M8 5.5l3 1.5v3.5l-3 1.5-3-1.5v-3.5z|k:e 8 8.5 7 3.2;M12.6 4.6l2.2.7-.9 2.2",
+    espelhar: "d:M8.5 1v14|n:M6.5 4.5l-5 8h5z|k:M10.5 4.5l5 8h-5z|kf:M10.5 4.5l5 8h-5z",
+    dividir: "n:M1.5 5.5h13v5h-13z|k:M8.5 2v12",
+    furo: "n:M1.5 3.5h13v9h-13z|f:M1.5 3.5h13v9h-13zM5.5 5.5v5h5v-5z|k:M5.5 5.5h5v5h-5z",
+    escada: "n:M1.5 14.5h13|k:M1.5 14.5v-3h3v-3h3v-3h3v-3h3|kf:M1.5 14.5v-3h3v-3h3v-3h3v-3h3v12z",
+    escadaU: "n:M1.5 1.5h13v13h-13z M8.5 5.5v9|k:M5 14.5v-10h7v10 M10 12.5l2 2 2-2",
+    sondagem: "n:M1.5 4.5h13 M2.5 7.5l2-2 M12.5 7.5l2-2|k:M8.5 1.5v11 M6.5 10.5l2 3 2-3",
+    colarAlinhado: "n:M3.5 2.5h9v12h-9z|k:M5.5 6.5h5 M5.5 9.5h5 M5.5 12.5h5|s:M6 1h4v3h-4z",
+    viga: "n:M1.5 14.5v-7 M14.5 14.5v-7|k:M1.5 4.5h13v3h-13z|kf:M1.5 4.5h13v3h-13z",
+    graute: "n:M1.5 4.5h13v7h-13z M5.5 4.5v7 M10.5 4.5v7|kf:M5.5 4.5h5v7h-5z|k:M5.5 4.5h5v7h-5z",
+    projetoEstrutural: "n:M1.5 1.5h13v13h-13z|k:M4.5 4.5h7v7h-7z|s:M3 3h3v3h-3z M10 3h3v3h-3z M3 10h3v3h-3z M10 10h3v3h-3z",
+    forroEstrutura: "n:M1.5 2.5h13 M3.5 2.5v5 M8.5 2.5v5 M13.5 2.5v5 M1.5 12.5h13|k:M2.5 7.5h2v3h-2z M7.5 7.5h2v3h-2z M12.5 7.5h2v3h-2z|kf:M2.5 7.5h2v3h-2z M7.5 7.5h2v3h-2z M12.5 7.5h2v3h-2z",
+    pergolado: "n:M2.5 14.5v-9 M13.5 14.5v-9|k:M.5 5.5h15 M4.5 5.5v-2 M8.5 5.5v-2 M12.5 5.5v-2",
+    enrijecedor: "n:M1.5 2.5h13 M1.5 4.5h13 M1.5 11.5h13 M1.5 13.5h13|k:M5.5 4.5v7 M10.5 4.5v7",
+    estruturaDesenhada: "n:M1.5 13.5h9 M1.5 13.5l2.5-6 2.5 6 2.5-6 2 4|k:M10 9l4.5-4.5 1.5 1.5-4.5 4.5-2 .5z",
+    ifcFabricacao: "n:" + DOCB + "|k:M12 8.5l3 1.7v3.6l-3 1.7-3-1.7v-3.6z M9 10.2l3 1.7 3-1.7 M12 11.9v3.6|kf:M12 8.5l3 1.7-3 1.7-3-1.7z",
+    planoMontagem: "n:M1.5 14.5h13 M3.5 14.5v-5h4v5 M9.5 14.5v-3h4v3|k:M5.5 9.5v-7 M5.5 2.5h7 M12.5 2.5v3",
+    modelosAbertos: "n:M5.5 1.5l4 2v4.5l-4 2-4-2v-4.5z M1.5 3.5l4 2 4-2 M5.5 5.5v4.5|k:M10.5 6l4 2v4.5l-4 2-4-2v-4.5z M6.5 8l4 2 4-2 M10.5 10v4.5|kf:M10.5 6l4 2-4 2-4-2z",
+    tiposParede: "n:M1.5 2.5h7v11h-7z|k:M4 2.5v11 M6 2.5v11|n:M10.5 4.5h4 M10.5 8.5h4 M10.5 12.5h4|kf:M4 2.5h2v11h-2z",
+    cotarIguais: "n:M1.5 3v10 M8.5 3v10 M14.5 3v10|k:M1 6.5h14 M.5 7.5l2-2 M7.5 7.5l2-2 M13.5 7.5l2-2 M4 10.5h2 M4 12.5h2 M11 10.5h2 M11 12.5h2",
+    disciplinas: "n:M1.5 5.5h9v9h-9z|k:M5.5 5.5v-4h9v9h-4|kf:M5.5 1.5h9v9h-4v-5h-5z",
+    organizarPaineis: "n:M1.5 2.5h13v11h-13z M5.5 2.5v11 M5.5 8.5h9|kf:M2 3h3v10h-3z",
+    sanca: "n:M1.5 2.5h13 M10.5 9.5l1 2 M13 9.5v2|k:M1.5 2.5v6h5a2 2 0 0 0 2-2v-4|kf:M1.5 2.5v6h5a2 2 0 0 0 2-2v-4z",
+    forro: "n:M1.5 2.5h13 M3.5 2.5v6 M8.5 2.5v6 M13.5 2.5v6|k:M1.5 8.5h13v2h-13z|kf:M1.5 8.5h13v2h-13z",
+    criarGrupo: "kd:M1.5 1.5h13v13h-13z|n:M4.5 4.5h3v3h-3z|k:c 10.5 10.5 2|kf:c 10.5 10.5 2",
+    chapasFitas: "n:M2.5 2.5h11v8h-11z|k:M2.5 12.5h11 M2.5 14.5h11",
+    planoTrabalho: "n:M1.5 11l6.5-3.5 6.5 3.5-6.5 3.5z|f:M1.5 11l6.5-3.5 6.5 3.5-6.5 3.5z|k:M8 9.5v-8 M6 3.5l2-2 2 2",
+    cantoneiraDupla: "n:M8.5 1v14|k:M2.5 2.5v11h4.5 M14.5 2.5v11h-4.5",
+    modelosProntos: "n:M1.5 2.5h13v11h-13z|k:M8 4.5l1.1 2.3 2.4.3-1.8 1.6.5 2.4-2.2-1.2-2.2 1.2.5-2.4-1.8-1.6 2.4-.3z|kf:M8 4.5l1.1 2.3 2.4.3-1.8 1.6.5 2.4-2.2-1.2-2.2 1.2.5-2.4-1.8-1.6 2.4-.3z",
+    planificacao: "n:M1.5 12.5v-7l4-2v7z M5.5 10.5l5 2v-7l-5-2|k:M10.5 12.5l4-2v-7l-4 2z|kf:M10.5 12.5l4-2v-7l-4 2z",
+    elevacoes: "n:M1.5 14.5h13 M2.5 14.5v-10h11v10|k:M4.5 7.5h3v3h-3z M9.5 14.5v-7h2v7|kf:M4.5 7.5h3v3h-3z",
+    pranchasProjeto: "n:M4.5 3.5v-2h10v8h-2|k:M1.5 4.5h11v9h-11z M8.5 13.5v-3h4",
+    detalhePeca: "n:M1.5 9.5h6v5h-6z|k:c 10.5 5.5 4;M7.7 8.3l-1.7 1.7",
+    template: "n:" + DOC + "|k:M6.5 8l-1.5 1.5 1.5 1.5 M9.5 8l1.5 1.5-1.5 1.5",
+    galeriaRenders: "n:M4.5 3.5v-2h10v9h-2 M1.5 11.5l3-3 2 2 1.5-1.5 3 3|k:M1.5 4.5h10v9h-10z",
+    gerarPranchas: "n:M1.5 3.5h10v11h-10z M3.5 6.5h6 M3.5 8.5h4|k:" + SPKT + "|kf:" + SPKT,
+    novaFolha: "n:M2.5 1.5h11v13h-11z|k:M8.5 5v7 M5 8.5h7",
+    construirDemolir: "n:M1.5 14.5v-7h6v7z M1.5 11h6|k:M9 7l5-5 1.5 1.5-5 5z M10.5 5.5l-3 3",
+    desenhoFabricacao: "n:M1.5 2.5h13v11h-13z M4 11.5h8 M4 10.5v2 M12 10.5v2|k:M4.5 5.5h7v3h-7z|kf:M4.5 5.5h7v3h-7z",
+    pranchasExecutivas: "n:" + FOLHA + " M3.5 5.5h4 M3.5 7.5h3|kf:M9.5 9.5h5v3h-5z|k:M9.5 9.5h5v3h-5z",
+    paginarPiso: "n:M1.5 1.5h13v13h-13z M1.5 8.5h13 M8.5 1.5v7 M5 8.5v6 M12 8.5v6|kf:M2 2h6v6h-6z",
+    vistasLadoALado: "n:M1.5 2.5h6v11h-6z|k:M8.5 2.5h6v11h-6z|kf:M8.5 2.5h6v11h-6z",
+    eixo: "k:c 8.5 3.5 2.5|kd:M8.5 6v9",
+    deck: "n:M1.5 2.5h13v11h-13z M1.5 5.5h13 M1.5 8.5h13 M1.5 11.5h13|kf:M2 6h12v2h-12z",
+    vigasEntrePilares: "s:M1 1h3v3h-3z M12 1h3v3h-3z M1 12h3v3h-3z M12 12h3v3h-3z|k:M4 2.5h8 M4 13.5h8 M2.5 4v8 M13.5 4v8",
+    contraventamento: "n:M2.5 1.5v13 M13.5 1.5v13 M2.5 1.5h11 M2.5 14.5h11|k:M2.5 1.5l11 13 M13.5 1.5l-11 13",
+    nesting: "n:M1.5 1.5h13v13h-13z|k:M3.5 3.5h4v6h-4z M9.5 3.5h3v3h-3z;c 11 11 2.5|kf:M3.5 3.5h4v6h-4z M9.5 3.5h3v3h-3z;c 11 11 2.5",
+    quantIlustrado: "n:M1.5 1.5h13v13h-13z M1.5 8.5h13 M8.5 8.5v6|k:M3.5 6.5l2-2.5 2 1.5 2-2.5 3 2",
+    pontosLevantamento: "n:M1.5 14.5h13|k:c 4.5 10.5 1.5;c 8.5 4.5 1.5;c 12.5 8.5 1.5|ks:c 4.5 10.5 .6;c 8.5 4.5 .6;c 12.5 8.5 .6",
+    modular: "n:M1.5 6.5h12v5h-12z M5.5 6.5v5 M9.5 6.5v5|k:M1.5 3.5h12 M1.5 2v3 M13.5 2v3",
+    separadorAmbiente: "n:M1.5 2.5h13v11h-13z|kd:M8.5 2.5v11",
+    cotaOculta: "n:M1.5 4v8 M14.5 4v8 M1 8.5h14|k:M2.5 14.5l11-13",
+    eletrocalha: "n:M1.5 5.5v7h13v-7|ks:c 5 10 1.2;c 8.5 10 1.2;c 12 10 1.2",
+    telhadoBorda: "n:M1.5 9.5l7-6.5 7 6.5|k:M1.5 9.5h13 M3.5 9.5v5 M13.5 9.5v5",
+    terca: "n:M1.5 13.5l7-7 7 7|k:M4 9h2v2h-2z M10.5 9h2v2h-2z|kf:M4 9h2v2h-2z M10.5 9h2v2h-2z",
+    perfilCoord: "k:" + IPERFIL + "|s:M2 1h3v3h-3z M12 1h3v3h-3z M2 12h3v3h-3z M12 12h3v3h-3z",
+    listaCorte: "n:M1.5 3.5h7 M1.5 7.5h7 M1.5 11.5h7|k:M11.5 1.5v13 M11.5 3l2 1-2 1 2 1-2 1 2 1-2 1 2 1-2 1",
+    numerar: "n:M6.5 3.5h8 M6.5 8.5h8 M6.5 13.5h8|k:M2.5 2v3 M1.5 7h2v1.5h-2v1.5h2 M1.5 12h2v3h-2 M1.5 13.5h2",
+    tee: "n:M1.5 4.5h13 M1.5 9.5h5v5 M10.5 14.5v-5h4|k:M5.5 3.5h6v7h-6z|kf:M5.5 3.5h6v7h-6z",
+    legendaTubulacao: "n:M1.5 3.5h3 M1.5 8.5h3 M1.5 13.5h3 M6.5 13.5h2 M10 13.5h1 M12.5 13.5h2|k:M6.5 3.5h8|kd:M6.5 8.5h8",
+    localizarSubstituir: "n:c 6.5 6.5 4;M9.5 9.5l5 5|k:M9.5 2.5h5 M13 1l1.5 1.5-1.5 1.5",
+    explodirPecas: "n:M3 3l2 2 M13 3l-2 2 M3 13l2-2 M13 13l-2-2 M8.5 1v3 M8.5 12v3 M1 8.5h3 M12 8.5h3|k:M6.5 6.5h4v4h-4z|kf:M6.5 6.5h4v4h-4z",
+    telha: "n:M1.5 4.5c2-2 4-2 6 0s4 2 6 0 M1.5 12.5c2-2 4-2 6 0s4 2 6 0|k:M1.5 8.5c2-2 4-2 6 0s4 2 6 0",
+    ajustarParedes: "n:M1.5 14.5h13|k:M1.5 6.5l7-5 7 5|n:M3.5 5v9.5 M13.5 5v9.5|kf:M3.5 5h10v9.5h-10z",
+    telhadoAuto: "n:M1.5 9l6.5-5.5 6.5 5.5 M3.5 8v6.5h9v-6.5|k:" + SPKT + "|kf:" + SPKT,
+    telhadoAmbientes: "n:M1.5 7l6.5-5.5 6.5 5.5 M2.5 6v8.5h11v-8.5|k:M8.5 9v5.5 M2.5 9.5h11",
+    telhadoParam: "n:M1.5 7l6.5-5.5 6.5 5.5 M2.5 6v8.5h11v-8.5|k:M4.5 11.5h7|ks:c 9.5 11.5 1.5",
+    varinha: "n:M1.5 14.5l9-9 M10.5 5.5l1 1|k:M12.5 1v3 M11 2.5h3 M14 7v2 M13 8h2 M7.5 1.5v2 M6.5 2.5h2",
+    fabrica: "n:M1.5 14.5v-7l4 2.5v-2.5l4 2.5v-2.5l5 3v4z|k:M11.5 7.5v-6h2.5v7",
+    clique: "k:M3.5 2.5l10 4-4.3 1.7-1.7 4.3z|kf:M3.5 2.5l10 4-4.3 1.7-1.7 4.3z",
+    conexao: "n:M1.5 6.5h4v4h-4z M10.5 5.5h4v6h-4z|k:M5.5 8.5h5",
+    arvore: "n:M8.5 14.5v-3|k:M8.5 1.5l5 6h-2.5l3 4h-11l3-4h-2.5z|kf:M8.5 1.5l5 6h-2.5l3 4h-11l3-4h-2.5z",
+    noTrelica: "n:M1.5 8.5h13 M8.5 1.5v7 M8.5 8.5l-6 6 M8.5 8.5l6 6|k:c 8.5 8.5 2|kf:c 8.5 8.5 2",
+    demolir: "n:M2 14l6.5-6.5 M6 6.5l3.5 3.5|k:M6.5 4.5l3-3 4.5 4.5-3 3z|kf:M6.5 4.5l3-3 4.5 4.5-3 3z",
+    posicionar: "n:M1.5 2.5h13v11h-13z M8.5 2.5v2 M8.5 11.5v2 M1.5 8.5h2 M13.5 8.5h1|k:M5.5 5.5h6v6h-6z|kf:M5.5 5.5h6v6h-6z",
+    terreno: "n:M1.5 14.5h13|k:M1.5 11c2.5-5 5-5 7.5-1s3.5 2 5.5 0|kf:M1.5 11c2.5-5 5-5 7.5-1s3.5 2 5.5 0v4.5h-13z",
+    desconexao: "n:M6 12H4.5a3.5 3.5 0 0 1 0-7H6 M10 5h1.5a3.5 3.5 0 0 1 0 7H10|k:M7 2.5l2 11",
+    filtro: "n:M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z",
+    parafuso: "n:M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z|k:c 8 8 2.5",
+    contorno: "k:M2.5 13.5v-11h6l5 5v6z|s:M1 1h3v3h-3z M7 1h3v3h-3z M12 6h3v3h-3z M12 12h3v3h-3z M1 12h3v3h-3z",
+    conferirModulacao: "n:M1.5 2.5h9v7h-9z M5.5 2.5v7 M1.5 6h9|k:" + VISTO,
+    furoConferir: "n:M1.5 1.5h9v9h-9z;c 6 6 2.5|k:" + VISTO,
+    caixaCorte: "kd:M8 1.5l6 3.5v7l-6 3.5-6-3.5v-7z|n:M2 5l6 3.5 6-3.5 M8 8.5v7",
+    plataforma: "n:M1.5 14.5h13 M3.5 10.5v4 M12.5 10.5v4|k:M1.5 10.5h13l-2-3h-9z|kf:M1.5 10.5h13l-2-3h-9z",
+    planoCorte: "n:M1.5 2.5h13v11h-13z|k:M.5 8.5h15|kf:M1.5 8.5h13v5h-13z",
+    entorno: "n:M1.5 14.5h13 M2.5 14.5v-6h3v6 M11.5 14.5v-8h3v8|k:M6.5 14.5v-9h4v9|kf:M6.5 5.5h4v9h-4z",
+    gerarDeDesenho: "n:M1.5 14.5v-13h6l2.5 2.5v3 M1.5 14.5h6|k:M12 7.5l3 1.7v3.6l-3 1.7-3-1.7v-3.6z M9 9.2l3 1.7 3-1.7 M12 10.9v3.6|kf:M12 7.5l3 1.7-3 1.7-3-1.7z",
+    curvas: "n:M1.5 13.5c3-4 5 1 7.5-3s4-2 5.5 0|k:M1.5 8.5c3-4 5 1 7.5-3s4-2 5.5 0",
+    renderIa: "n:M1.5 5.5h3l1.5-2h3l1.5 2h1.5 M1.5 5.5v8h12v-4|k:c 7 9.5 2.5;" + SPKT + "|kf:" + SPKT,
+    familiaNova: "n:M6.5 1.5l5 2.8v5.7l-5 2.8-5-2.8v-5.7z M1.5 4.3l5 2.8 5-2.8 M6.5 7.1v5.7|k:" + MAIS,
+    inserirModulo: "n:M1.5 6.5h10v8h-10z M1.5 10.5h10 M6.5 10.5v4|k:M12.5 1.5v5 M10 4.5h5",
+    janelaNova: "n:M9.5 2.5h-7v11h11v-7|k:M9.5 1.5h5v5 M14.5 1.5l-6 6",
+    placaBase: "n:M6.5 1.5h3v9h-3z|k:M1.5 10.5h13v3h-13z|kf:M1.5 10.5h13v3h-13z|s:c 3.5 12 .8;c 12.5 12 .8",
+    pavimentos: "n:M2.5 1.5v13 M13.5 1.5v13|k:M1.5 4.5h13 M1.5 9.5h13 M1.5 14.5h13",
+    clip: "n:M5.5 4.5v6a2.5 2.5 0 0 0 5 0v-7a1.5 1.5 0 0 0-3 0v6.5",
+    fases: "n:M1.5 6.5h4v4h-4z M6.5 6.5h4v4h-4z M1.5 13.5h13|k:M11.5 6.5h3v4h-3z|kf:M11.5 6.5h3v4h-3z",
+    qr: "n:M1.5 1.5h5v5h-5z M9.5 1.5h5v5h-5z M1.5 9.5h5v5h-5z|s:M3 3h2v2h-2z M11 3h2v2h-2z M3 11h2v2h-2z M9 9h2v2h-2z M13 9h2v2h-2z M11 11h2v2h-2z M9 13h2v2h-2z M13 13h2v2h-2z",
+    comando: "n:M1.5 2.5h13v11h-13z|k:M4 6l2.5 2.5-2.5 2.5 M8 11.5h4",
+    galpao: "n:M1.5 14.5h13 M6.5 14.5v-3h4v3|k:M2.5 14.5v-6a6 6 0 0 1 12 0v6",
+    desagrupar: "n:M1.5 1.5h5v5h-5z|k:M9.5 9.5h5v5h-5z|kd:M6.5 6.5l3 3",
+    platibanda: "n:M2.5 14.5v-10h11v10|k:M1.5 4.5v-3h13v3z|kf:M1.5 4.5v-3h13v3z",
+    chapaExt: "n:M1.5 4.5h10 M1.5 11.5h10 M6.5 4.5v7|k:M11.5 2.5h2v11h-2z|kf:M11.5 2.5h2v11h-2z",
+    materiais: "n:M1.5 1.5h13v13h-13z M8 1.5v13 M1.5 8h13 M2 5.5l3.5-3.5 M2 7.5l5.5-5.5 M4.5 7.5l3-3|kf:M8 8h6.5v6.5h-6.5z",
+    subregiao: "n:M1.5 1.5h13v13h-13z|kd:M4.5 4.5h7v7h-7z|kf:M4.5 4.5h7v7h-7z",
+    vassoura: "n:M9.5 1.5l-3 6 M5.5 14.5l1-4 M8.5 14.5v-4|k:M3.5 7.5h6l1.5 7h-9z",
+    mesa: "k:M1.5 5.5h13v2h-13z|kf:M1.5 5.5h13v2h-13z|n:M3.5 7.5v7 M12.5 7.5v7",
+    emenda: "n:M1.5 6.5h4 M1.5 10.5h4 M11.5 6.5h3 M11.5 10.5h3|k:M5.5 5.5h6v6h-6z|s:c 7 8.5 .8;c 10 8.5 .8",
+    acessorioTubo: "n:M1.5 8.5h3 M12.5 8.5h3|k:M4.5 5.5v6l8-6v6z|kf:M4.5 5.5v6l8-6v6z",
+    lampadaEmb: "n:M1.5 3.5h13 M8.5 10.5v2.5 M5 11l-1 1.5 M12 11l1 1.5|k:M5.5 3.5v2a3 3 0 0 0 6 0v-2|kf:M5.5 3.5v2a3 3 0 0 0 6 0v-2z",
+    /* rodada 4 (11/12/2026): comandos que, na MESMA aba, dividiam o ícone com o vizinho */
+    docEletrico: "n:" + DOC + "|k:M9 6l-3 4h2.5l-1 3.5 3-4h-2.5z|kf:M9 6l-3 4h2.5l-1 3.5 3-4h-2.5z",
+    pranchaEletrica: "n:" + FOLHA + "|k:M6 4.5l-2.5 3.5h2l-.5 3 2.5-3.5h-2z",
+    seta: "n:M1.5 4.5h13 M1.5 12.5h13|k:M3.5 8.5h9 M10 6l2.5 2.5-2.5 2.5",
+    prelancar: "n:M3.5 14.5v-9 M10.5 14.5v-9 M1.5 5.5h11 M1.5 8.5h11|k:M13.5 1v5 M11 3.5h5",
+
+    /* ---- DISCIPLINAS (16/12/2026): cada disciplina com a sua figura — a Hidráulica era um elo de corrente
+       e a Elétrica um vento; Carpintaria e Marmoraria dividiam o sofá. js/bimdisciplinas.js aponta para estes. ---- */
+    tubo: "n:M1.5 3.5h7a5 5 0 0 1 5 5v6 M1.5 7.5h7a1 1 0 0 1 1 1v6|kf:M1.5 3.5h7a5 5 0 0 1 5 5v6h-4v-6a1 1 0 0 0-1-1h-7z|k:M1.5 5.5h7a3 3 0 0 1 3 3v6",
+    madeira: "n:M1.5 5.5h11 M1.5 11.5h11 M3.5 8.5c2-.8 4-.8 6 0|k:e 12.5 8.5 2 3|kf:e 12.5 8.5 2 3|n:e 12.5 8.5 .8 1.4",
+    bancada: "n:M2.5 8v6.5 M13.5 8v6.5|f:M1.5 5.5h13v2.5h-13z|n:M1.5 5.5h13v2.5h-13z|k:M5.5 8v1.5a2.5 2.5 0 0 0 5 0V8",
+    via: "n:M1.5 14.5l4.5-13 M15 14.5l-4.5-13|kd:M8.5 2.5v12"
   };
 
   /* o icone ESPECIFICO de cada comando da faixa do BIM: o `icone` do mapa de comandos fica como esta (outras telas o usam) */
   var POR_COMANDO = {"rampa": "rampa", "guarda-corpo": "guardaCorpo", "rodape": "rodape", "rodape-acab": "rodape", "cob-calha": "calha", "cob-pluvial": "pluvial", "cob-descida": "pluvial", "esq-criterios": "criterios", "conc-criterios": "criterios", "ele-criterios": "criterios", "ele-circ-criterios": "criterios", "inc-dados": "criterios", "mob-opcoes": "engrenagem", "esq-auditar": "auditar", "mob-auditar": "auditar", "inc-auditar": "auditar", "acs-auditar": "auditar", "conc-auditar": "auditar", "hid-equipar-auditar": "auditar", "ele-circ-auditar": "auditar", "ele-auditar": "auditar", "p7-cota-alinhada": "cotaLinear", "cota-continua": "cotaContinua", "cotar-selecao": "cotaSelecao", "cotas-automaticas": "cotasAuto", "p7-cota-linear": "cotaLinear", "cotas-vivas": "cotaLinear", "p7-cota-radial": "cotaRadial", "p7-cota-diametro": "cotaDiametro", "p7-cota-elevacao": "cotaNivel", "cota": "cotaLinear", "gm-cota-rede": "cotasAuto", "fx-medir-longo": "medirLongo", "varredura": "varredura", "revolucao": "revolucao", "p11-divisa": "divisa", "vista-desenho": "cubo", "unir-geometria": "unir", "unir": "unir", "telhado-unir": "unir", "subtrair": "subtrair", "criar-similar": "similar", "mob-auto": "familia", "editor-familia": "familia", "inc-lancar": "extintor", "hid-equipar": "pia", "ele-auto": "pontos", "ele-aparelho-ponto": "tomada", "ele-circ": "quadro", "quadro-eletrico": "quadro", "ele-projeto": "raio", "luminaria-mep": "lampada", "cob-luminarias": "lampadaEmb", "ultra": "diamante", "p7-simbolo": "simbolo", "presets-acabamento": "paleta", "fechar-cantos": "canto", "aparar-canto": "aparar", "fx-caixa-selecao": "caixaSel", "met-chapa": "chapa", "p7-mascara": "mascara", "fx-propriedades": "propriedades", "met-mecanica": "engrenagem", "cotas-padrao": "arredondar", "p7-texto": "texto", "p7-tipos": "tiposTexto", "fx-interface": "interfaceUi", "viga": "perfil", "met-viga": "perfil", "trelica": "trelica", "met-pronta-trelica": "trelica", "cob-estrutura": "tesoura", "marc-tesoura": "tesoura", "met-porticos": "portico", "met-galpao-portico": "portico", "alinhar": "alinhar", "nivel-atual": "nivelAtual", "identificador-ambiente": "etiqueta", "identificar-todos": "etiqueta", "girar": "girar", "orbita": "orbita", "espelhar": "espelhar", "dividir-elemento": "dividir", "furo-laje": "furo", "escada": "escada", "escada-u": "escadaU", "sondagem": "sondagem", "fx-colar-alinhado": "colarAlinhado", "esq-auto": "porta", "nova-vista": "cubo"};
-  /* fita do BIM, 23/11/2026: os comandos que dividiam o mesmo ícone genérico (ver bloco FITA DO BIM acima) */
-  var POR_COMANDO_FITA = {"viga":"viga","met-viga":"viga","graute":"graute","estrutural":"projetoEstrutural","cob-forro-estrutura":"forroEstrutura","marc-pergolado":"pergolado","met-enrijecedor":"enrijecedor","met-calc-livre":"estruturaDesenhada","met-ifc":"ifcFabricacao","met-montagem":"planoMontagem","trelica":"trelica","marc-tesoura":"tesoura","met-vista-portico":"portico","met-galpao":"galpao","modelos":"modelosAbertos","tipos-parede":"tiposParede","cota-iguais":"cotarIguais","disciplinas":"disciplinas","paineis":"organizarPaineis","ambientes-3d":"cubo","cob-sanca":"sanca","forro":"forro","criar-grupo":"criarGrupo","marc-catalogo":"chapasFitas","met-plano":"planoTrabalho","plano-trabalho":"planoTrabalho","met-cant-dupla":"cantoneiraDupla","met-calc-modelos":"modelosProntos","met-planif":"planificacao","elevacoes":"elevacoes","pranchas":"pranchasProjeto","detalhe-peca":"detalhePeca","templates":"template","galeria-ia":"galeriaRenders","gerar-pranchas":"gerarPranchas","nova-folha":"novaFolha","construir-demolir":"construirDemolir","duplicar-folha":"copiar","met-desenho":"desenhoFabricacao","met-executivo":"pranchasExecutivas","paginar-alvenaria":"paredecebola","paginar-piso":"paginarPiso","lado-a-lado":"vistasLadoALado","eixo":"eixo","met-eixo":"eixo","met-grade-eixos":"eixo","quadro-eletrico":"quadro","marc-deck":"deck","met-vigas-pilares":"vigasEntrePilares","met-contravento":"contraventamento","met-nesting":"nesting","quant-ilustrado":"quantIlustrado","p11-csv":"pontosLevantamento","familias":"familia","modular":"modular","cotas-auto":"cotasAuto","separador-ambiente":"separadorAmbiente","met-cotas":"cotaLinear","cotas-ocultar":"cotaOculta","eletrocalha":"eletrocalha","telhado-borda":"telhadoBorda","met-terca":"terca","met-perfil":"perfilCoord","met-corte":"listaCorte","marc-serradas":"listaCorte","cota-numerar":"numerar","met-numerar":"numerar","componentes":"tee","legenda-mep":"legendaTubulacao","localizar-substituir":"localizarSubstituir","marc-explodir":"explodirPecas","met-etiquetas":"etiqueta","met-lista-montagem":"checklist","cob-telha":"telha","ajustar-paredes":"ajustarParedes","ajustar-tudo-paredes":"ajustarParedes","telhado-auto":"telhadoAuto","telhado-ambientes":"telhadoAmbientes","telhado-param":"telhadoParam","orc-modelo":"dinheiro","cob-calha-calc":"calha","cob-quant":"tabela","met-calc-assistente":"varinha","met-pintura":"pincel","met-orcamento":"dinheiro","met-orcfab":"fabrica","peso-coletar":"clique","conjuntos":"caixaSel","cota-furacao":"furo","acessorio-tubo":"acessorioTubo","p11-comp":"arvore","met-no":"noTrelica","demolir":"demolir","cotar-vista":"cotasAuto","posicionar-vista":"posicionar","p11-topo":"terreno","desconexoes":"desconexao","filtro-fase":"filtro","p11-entorno-ver":"olhoFechado","met-parafusos-ver":"parafuso","editar-contorno":"contorno","editar-grupo":"criarGrupo","conferir-modulacao":"conferirModulacao","verificar-sistemas":"auditar","advertencias":"alerta","met-conferir":"furoConferir","marc-planilha":"excel","met-listas":"excel","caixa-corte":"caixaCorte","p11-plataforma":"plataforma","marc-plano":"planoCorte","exemplo":"cubo","reuniao":"pessoas","p11-entorno":"entorno","gerar-volumetria":"gerarDeDesenho","p3d":"gerarDeDesenho","p11-dxf":"curvas","render-ia":"renderIa","salvar-vista-3d":"salvar","editor-familia":"familiaNova","componente":"cubo","marc-inserir":"inserirModulo","janela-3d":"janelaNova","met-placa-base":"placaBase","pavimentos":"pavimentos","sondagem":"sondagem","escada":"escada","escada-u":"escadaU","furo-laje":"furo","orbita":"orbita","met-chapa":"chapa","dispositivo-eletrico":"tomada","met-clip":"clip","p11-rotular":"etiqueta","marc-etiquetas":"etiqueta","quatro-d":"cronograma","fases":"fases","met-producao":"qr","modelar-ia":"comando","vista-inicial":"casa","desagrupar":"desagrupar","cob-platibanda":"platibanda","met-chapa-ext":"chapaExt","materiais":"materiais","p11-subregiao":"subregiao","opcoes-projeto":"parametros","limpar-nao-usados":"vassoura","mesa":"mesa","met-emenda":"emenda","met-cotas-eixos":"cotaLinear","cob-estr-verificar":"auditar","peso-pecas":"balanca","ele-docs":"docEletrico","ele-circ-pranchas":"pranchaEletrica","hid-etq-seta":"seta","conc-prelancar":"prelancar","conc-ifc":"ifcFabricacao","conc-sugerir":"varinha","conc-ocultar":"olhoFechado","conc-vista":"pilar","conc-pranchas":"projetoEstrutural","conc-opc":"ajustes","conc-sim-diag":"grafico","conc-memorial":"livro","ele-circ-auditar":"checklist","ele-circ-criterios":"parametros","marm-banho":"pia","marm-cozinha":"mesa","marm-precos":"tabela","marm-orcamento":"proposta"};
+  /* fita do BIM, 23/11/2026: os comandos que dividiam o mesmo ícone genérico */
+  var POR_COMANDO_FITA = {"viga":"viga","met-viga":"viga","graute":"graute","estrutural":"projetoEstrutural","cob-forro-estrutura":"forroEstrutura","marc-pergolado":"pergolado","met-enrijecedor":"enrijecedor","met-calc-livre":"estruturaDesenhada","met-ifc":"ifcFabricacao","met-montagem":"planoMontagem","trelica":"trelica","marc-tesoura":"tesoura","met-vista-portico":"portico","met-galpao":"galpao","modelos":"modelosAbertos","tipos-parede":"tiposParede","cota-iguais":"cotarIguais","disciplinas":"disciplinas","paineis":"organizarPaineis","ambientes-3d":"cubo","cob-sanca":"sanca","forro":"forro","criar-grupo":"criarGrupo","marc-catalogo":"chapasFitas","met-plano":"planoTrabalho","plano-trabalho":"planoTrabalho","met-cant-dupla":"cantoneiraDupla","met-calc-modelos":"modelosProntos","met-planif":"planificacao","elevacoes":"elevacoes","elevacao-vista":"elevacoes","pranchas":"pranchasProjeto","detalhe-peca":"detalhePeca","templates":"template","galeria-ia":"galeriaRenders","gerar-pranchas":"gerarPranchas","nova-folha":"novaFolha","construir-demolir":"construirDemolir","duplicar-folha":"copiar","met-desenho":"desenhoFabricacao","met-executivo":"pranchasExecutivas","paginar-alvenaria":"paredecebola","paginar-piso":"paginarPiso","lado-a-lado":"vistasLadoALado","eixo":"eixo","met-eixo":"eixo","met-grade-eixos":"eixo","quadro-eletrico":"quadro","marc-deck":"deck","met-vigas-pilares":"vigasEntrePilares","met-contravento":"contraventamento","met-nesting":"nesting","quant-ilustrado":"quantIlustrado","p11-csv":"pontosLevantamento","familias":"familia","modular":"modular","cotas-auto":"cotasAuto","separador-ambiente":"separadorAmbiente","met-cotas":"cotaLinear","cotas-ocultar":"cotaOculta","eletrocalha":"eletrocalha","telhado-borda":"telhadoBorda","met-terca":"terca","met-perfil":"perfilCoord","met-corte":"listaCorte","marc-serradas":"listaCorte","cota-numerar":"numerar","met-numerar":"numerar","componentes":"tee","legenda-mep":"legendaTubulacao","localizar-substituir":"localizarSubstituir","marc-explodir":"explodirPecas","met-etiquetas":"etiqueta","met-lista-montagem":"checklist","cob-telha":"telha","ajustar-paredes":"ajustarParedes","ajustar-tudo-paredes":"ajustarParedes","telhado-auto":"telhadoAuto","telhado-ambientes":"telhadoAmbientes","telhado-param":"telhadoParam","orc-modelo":"dinheiro","cob-calha-calc":"calha","cob-quant":"tabela","met-calc-assistente":"varinha","met-pintura":"pincel","met-orcamento":"dinheiro","met-orcfab":"fabrica","peso-coletar":"clique","conjuntos":"caixaSel","cota-furacao":"furo","acessorio-tubo":"acessorioTubo","p11-comp":"arvore","met-no":"noTrelica","demolir":"demolir","cotar-vista":"cotasAuto","posicionar-vista":"posicionar","p11-topo":"terreno","desconexoes":"desconexao","filtro-fase":"filtro","p11-entorno-ver":"olhoFechado","met-parafusos-ver":"parafuso","editar-contorno":"contorno","editar-grupo":"criarGrupo","conferir-modulacao":"conferirModulacao","verificar-sistemas":"auditar","advertencias":"alerta","met-conferir":"furoConferir","marc-planilha":"excel","met-listas":"excel","caixa-corte":"caixaCorte","p11-plataforma":"plataforma","marc-plano":"planoCorte","exemplo":"cubo","reuniao":"pessoas","p11-entorno":"entorno","gerar-volumetria":"gerarDeDesenho","p3d":"gerarDeDesenho","p11-dxf":"curvas","render-ia":"renderIa","salvar-vista-3d":"salvar","editor-familia":"familiaNova","componente":"cubo","marc-inserir":"inserirModulo","janela-3d":"janelaNova","met-placa-base":"placaBase","pavimentos":"pavimentos","sondagem":"sondagem","escada":"escada","escada-u":"escadaU","furo-laje":"furo","orbita":"orbita","met-chapa":"chapa","dispositivo-eletrico":"tomada","met-clip":"clip","p11-rotular":"etiqueta","marc-etiquetas":"etiqueta","quatro-d":"cronograma","fases":"fases","met-producao":"qr","modelar-ia":"comando","vista-inicial":"casa","desagrupar":"desagrupar","cob-platibanda":"platibanda","met-chapa-ext":"chapaExt","materiais":"materiais","p11-subregiao":"subregiao","opcoes-projeto":"parametros","limpar-nao-usados":"vassoura","mesa":"mesa","met-emenda":"emenda","met-cotas-eixos":"cotaLinear","cob-estr-verificar":"auditar","peso-pecas":"balanca","ele-docs":"docEletrico","ele-circ-pranchas":"pranchaEletrica","hid-etq-seta":"seta","conc-prelancar":"prelancar","conc-ifc":"ifcFabricacao","conc-sugerir":"varinha","conc-ocultar":"olhoFechado","conc-vista":"pilar","conc-pranchas":"projetoEstrutural","conc-opc":"ajustes","conc-sim-diag":"grafico","conc-memorial":"livro","ele-circ-auditar":"checklist","ele-circ-criterios":"parametros","marm-banho":"pia","marm-cozinha":"mesa","marm-precos":"tabela","marm-orcamento":"proposta"};
   (function () { for (var k in POR_COMANDO_FITA) if (Object.prototype.hasOwnProperty.call(POR_COMANDO_FITA, k)) POR_COMANDO[k] = POR_COMANDO_FITA[k]; })();
   /* RODADA 5 do especialista de interface (11/12/2026): o mesmo ícone 2 a 6 vezes DENTRO DO MESMO PAINEL (Folhas: 6 tabelas iguais;
      Plantas e cortes: 3 plantas; Exportar: 3 setas; Projeto inteligente: 4 elos...) — o olho não separa os botões sem ler o
@@ -372,232 +411,74 @@
   };
   (function () { for (var k in POR_COMANDO_R5) if (Object.prototype.hasOwnProperty.call(POR_COMANDO_R5, k)) POR_COMANDO[k] = POR_COMANDO_R5[k]; })();
 
-  /* ACENTO em duas cores (23/11/2026): a camada que recebe a tinta do ELEMENTO na fita
-     do BIM (traço azul + preenchimento leve) — a convenção de Revit/ArchiCAD/Tekla:
-     contexto em cinza, o que a ferramenta cria em cor. É só uma repetição das formas
-     já desenhadas acima, em <g class="ic-a"> (fechada, preenche) ou <g class="ic-al">
-     ("L:", só linha). Fora do BIM o CSS esconde a camada: o resto do app não muda.
-     Tinta: css/visual.css (bloco FITA DO BIM: duas cores). */
-  var ACENTO = {
-    abrir: '<path d="M3 10h18v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
-    acessorioTubo: '<path d="M15 8h6v8h-6z"/>',
-    ajustarParedes: 'L:<path d="m9 15 2 2 4-4"/>',
-    ajustes: '<circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
-    alerta: 'L:<path d="M12 9v4.5M12 17.2h.01"/>',
-    ambiente: '<path d="M9 20v-6h6v6z"/>',
-    angulo: 'L:<path d="M4 20a9 9 0 0 0 5.2-1.7"/>',
-    apresentar: '<path d="m9.5 8 4 2.2-4 2.2z"/>',
-    area: '<path d="M4 4h16v16H4z"/>',
-    arvore: '<path d="m12 2 6 8h-3l4 5H5l4-5H6z"/>',
-    auditar: 'L:<path d="m9 12 2 2 4-4"/>',
-    azulejo: '<rect x="13" y="13" width="8" height="8" rx="1"/>',
-    baixar: 'L:<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/>',
-    balanca: '<path d="M12 6 4 9l3 5 3-5zM12 6l8 3-3 5-3-5z"/>',
-    bloco: '<rect x="9" y="7" width="6" height="10"/>',
-    buscar: '<circle cx="11" cy="11" r="7"/>',
-    cadeado: '<rect x="4" y="10.5" width="16" height="10.5" rx="2"/>',
-    caixaCorte: 'L:<path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
-    calculadora: '<path d="M8 6h8v3H8z"/>',
-    calha: 'L:<path d="M5 8v4a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4V8"/>',
-    caminhao: '<path d="M13.5 10h4l4 3.5v2h-8z"/>',
-    cantoneiraDupla: 'L:<path d="M5 4v16h6M19 4v16h-6"/>',
-    casa: '<path d="M10 20v-6h4v6z"/>',
-    cebola: '<path d="M3 9.7h18v4.6H3z"/>',
-    chapaExt: 'L:<path d="M17 4v16"/>',
-    chapasFitas: 'L:<path d="M4 19h16"/><path d="M8 17v2M12 17v2M16 17v2"/>',
-    checklist: 'L:<path d="m3 5 1.4 1.4L7 4M3 12l1.4 1.4L7 11M3 19l1.4 1.4L7 18"/>',
-    ciclo: '<circle cx="12" cy="12" r="2.6"/>',
-    clash: '<path d="M11 11h2v2h-2z"/>',
-    clip: 'L:<path d="M8 6v9a4 4 0 0 0 8 0V5a2.5 2.5 0 0 0-5 0v9a1 1 0 0 0 2 0V7"/>',
-    clique: '<path d="m4 4 7.07 17 2.51-7.39L21 11.07z"/>',
-    comando: 'L:<path d="m8 10 3 2-3 2M13 14h4"/>',
-    conferirModulacao: 'L:<path d="m16 15 2 2 4-4"/>',
-    construirDemolir: '<path d="m13 11 7-7 2 2-7 7z"/>',
-    contorno: '<circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="19" r="1.5"/>',
-    contraventamento: 'L:<path d="m4 4 16 16M20 4 4 20"/>',
-    copiar: '<rect x="8" y="8" width="13" height="13" rx="2"/>',
-    corte: 'L:<path d="M3 12h18"/><path d="m9 9-3 3 3 3M15 9l3 3-3 3"/>',
-    cotaLinear: 'L:<path d="M3 12h18"/><path d="m7 9-3 3 3 3M17 9l3 3-3 3"/>',
-    cotaOculta: 'L:<path d="m3 21 18-18"/>',
-    cotaSelecao: '<path d="m13 13 3 8 1.6-3.4L21 16z"/>',
-    cotasAuto: '<path d="M19 3l.9 2.4L22 6.3l-2.1.9L19 9.6l-.9-2.4-2.1-.9 2.1-.9z"/>',
-    criarGrupo: '<rect x="7" y="7" width="4" height="4"/><circle cx="15" cy="15" r="2"/>',
-    cronograma: 'L:<path d="M8 14h3M13 14h3M8 17.5h3"/>',
-    cubo: '<path d="M4 7.5 12 3l8 4.5-8 4.5z"/>',
-    curvas: 'L:<path d="M3 17c4-8 7 2 11-6s5-2 7 2"/>',
-    deck: 'L:<path d="M3 14 14 3M9 20l11-11"/>',
-    demolir: '<path d="m14 3 7 7-4 4-7-7z"/>',
-    desagrupar: 'L:<path d="m10 10 4 4"/>',
-    desconexao: 'L:<path d="m10 4 4 16"/>',
-    desenhoFabricacao: 'L:<path d="M7 15h10"/><path d="M7 13v4M17 13v4"/>',
-    dinheiro: '<circle cx="12" cy="12" r="2.6"/>',
-    disciplinas: '<path d="M3 20h12V8H3z"/>',
-    divisa: '<circle cx="3" cy="17" r="1.2"/><circle cx="21" cy="5" r="1.2"/>',
-    editar: '<path d="M17 3.5a2.1 2.1 0 0 1 3 3L8.5 18l-4.5 1.5L5.5 15z"/>',
-    eixo: '<circle cx="6" cy="4" r="2"/><circle cx="18" cy="4" r="2"/>',
-    eletrocalha: 'L:<path d="M3 8v8h18V8"/>',
-    elevacoes: '<rect x="7" y="8" width="4" height="4"/><rect x="13" y="8" width="4" height="8"/>',
-    emenda: '<rect x="8" y="8" width="8" height="8"/>',
-    entorno: '<circle cx="12" cy="12" r="3"/>',
-    escada: 'L:<path d="M4 20h4v-4h4v-4h4V8h4"/>',
-    escadaU: '<path d="M8 20v-8h5v8z"/>',
-    estruturaDesenhada: '<path d="m16 11 5-5 2 2-5 5-3 1z"/>',
-    etiqueta: '<path d="M3 12V4h8l10 10-8 8z"/>',
-    excel: 'L:<path d="m6.5 11.2 3 3.6M9.5 11.2l-3 3.6"/>',
-    expandir: 'L:<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-    explodirPecas: '<path d="M9 9h6v6H9z"/>',
-    exportar: 'L:<path d="M12 3v12"/><path d="m8 7 4-4 4 4"/>',
-    fabrica: '<path d="M16 11V4h3v7z"/>',
-    familia: '<path d="M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3z"/>',
-    familiaNova: 'L:<path d="M12 9v6M9 12h6"/>',
-    fases: 'L:<path d="M3 18h5v-5h5V8h5V3"/>',
-    filtro: '<path d="M3 4h18l-7 8v6l-4 2v-8z"/>',
-    forro: '<path d="M3 6v3h18V6z"/>',
-    forroEstrutura: '<path d="M3 11h18v4H3z"/>',
-    furo: '<circle cx="12" cy="12" r="3.5"/>',
-    furoConferir: '<circle cx="9" cy="12" r="3"/>',
-    galeriaRenders: 'L:<path d="m3 14 4-4 3 3 2-2 4 4"/>',
-    galpao: '<path d="M9 20v-5h6v5z"/>',
-    gerarDeDesenho: '<path d="m14 13 3 2v4l-3 2-3-2v-4z"/>',
-    gerarPranchas: '<path d="m18 3 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
-    grafico: 'L:<path d="m6 15 4-5 4 3 5-7"/>',
-    guardaCorpo: 'L:<path d="M6 8v12M10 8v12M14 8v12M18 8v12"/>',
-    guindaste: 'L:<path d="M19 4.5V11"/><path d="M17.5 13a1.5 1.5 0 1 0 3 0c0-.8-.6-1.3-1.5-2"/>',
-    ia: 'L:<path d="M12 3v18M8 8h8M8 16h8"/>',
-    ifcFabricacao: '<path d="m12 10-3 1.7v3.6l3 1.7 3-1.7v-3.6z"/>',
-    importar: 'L:<path d="M12 15V3"/><path d="m8 11 4 4 4-4"/>',
-    imprimir: '<path d="M7 14h10v7H7z"/>',
-    inserirModulo: 'L:<path d="M19 3v6M16 6h6"/>',
-    insumo: 'L:<path d="M12 12v9M4 7.5l8 4.5 8-4.5"/>',
-    janela: '<rect x="4" y="5" width="16" height="12" rx="1"/>',
-    janelaNova: 'L:<path d="M14 4h6v6"/><path d="m20 4-9 9"/>',
-    laje: '<path d="m3 8 9-4 9 4-9 4z"/>',
-    lampada: '<path d="M12 3a6 6 0 0 0-3.6 10.8c.5.4.8 1 .8 1.6h5.6c0-.6.3-1.2.8-1.6A6 6 0 0 0 12 3z"/>',
-    lampadaEmb: 'L:<path d="M9 5v3a3 3 0 0 0 6 0V5"/>',
-    legendaTubulacao: 'L:<path d="M4 7h4M4 12h4M4 17h4"/>',
-    listaCorte: 'L:<path d="M17 3v18"/><path d="m17 5 3 1.5-3 1.5 3 1.5-3 1.5 3 1.5-3 1.5 3 1.5-3 1.5"/>',
-    livro: '<path d="M4 20.5A2 2 0 0 1 6 18.5h13V21H6a2 2 0 0 1-2-2z"/>',
-    lixeira: 'L:<path d="M4 7h16"/><path d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/>',
-    localizarSubstituir: 'L:<path d="M15 5h5M17.5 2.5 20 5l-2.5 2.5"/>',
-    medir: '<path d="M2 12 12 2l10 10-10 10z"/>',
-    mesa: '<rect x="3" y="7" width="18" height="4"/>',
-    modelosProntos: '<path d="m12 8 1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z"/>',
-    modular: '<rect x="3" y="9" width="18" height="6"/>',
-    nesting: '<rect x="5" y="5" width="6" height="8"/><path d="M13 5h6v4h-6z"/><circle cx="16" cy="15" r="3"/>',
-    niveis: '<circle cx="7" cy="6" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="10" cy="18" r="1.4"/>',
-    noTrelica: '<circle cx="12" cy="12" r="2.5"/>',
-    novaFolha: 'L:<path d="M12 9v6M9 12h6"/>',
-    numerar: 'L:<path d="M4 4.5v3M3 7.5h2"/><path d="M3 10.5h2v1.5H3v1.5h2"/><path d="M3 16.5h2v3H3"/>',
-    obra: '<path d="M9.5 21v-4h5v4z"/>',
-    olho: '<circle cx="12" cy="12" r="3"/>',
-    olhoFechado: 'L:<path d="M4 4l16 16"/>',
-    orbita: '<circle cx="12" cy="12" r="2"/>',
-    organizarPaineis: '<path d="M3 4h6v16H3z"/>',
-    paginarPiso: '<path d="M3 3h4.5v9H3z"/>',
-    parafuso: '<circle cx="12" cy="12" r="3"/>',
-    parametros: '<circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>',
-    parede: '<path d="M3 6h18v12H3z"/>',
-    paredecebola: '<path d="M3 9.7h18v4.6H3z"/>',
-    pasta: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2.5h9a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
-    pavimentos: '<path d="M6 8h12v6H6z"/>',
-    pergolado: 'L:<path d="M7 8V5M11 8V5M15 8V5"/>',
-    pessoas: '<circle cx="9" cy="8" r="3.2"/>',
-    pilar: '<path d="M8 3h8v18H8z"/>',
-    pincel: '<path d="M4 20s2-1 3.5-2.5C9 16 9 14 9 14l1-1 1 1s-2 0-3.5 1.5S5 19 4 20z"/>',
-    placaBase: '<path d="M4 15h16v4H4z"/>',
-    planificacao: '<path d="M9 5v10l6 3V8z"/>',
-    planilha: 'L:<path d="M3 9h18M3 15h18M9 3v18"/>',
-    planoCorte: '<path d="M3 4h10v8H3z"/>',
-    planoMontagem: '<path d="M6 21v-8h5v8zM13 21v-5h5v5z"/>',
-    planoTrabalho: '<path d="m3 16 9-5 9 5-9 5z"/>',
-    planta: 'L:<path d="M3 10h7V3M14 21v-7h7"/>',
-    plataforma: '<path d="M6 20v-6h12v6z"/>',
-    platibanda: '<path d="m3 8 2-3h14l2 3z"/>',
-    pluvial: 'L:<path d="M9 6v10a3 3 0 0 0 3 3h6"/>',
-    pontosLevantamento: '<circle cx="6" cy="16" r="1.5"/><circle cx="12" cy="8" r="1.5"/><circle cx="18" cy="13" r="1.5"/>',
-    porta: '<path d="M6 21V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v17z"/>',
-    portico: 'L:<path d="M4 20V9l8-5 8 5v11"/>',
-    posicionar: '<rect x="8" y="9" width="8" height="6"/>',
-    pranchasExecutivas: '<rect x="14" y="17" width="6" height="2"/>',
-    pranchasProjeto: '<rect x="5" y="3" width="16" height="14" rx="1"/>',
-    projetoEstrutural: 'L:<path d="M5 9h14"/><path d="M8 9v7M12 9v7M16 9v7"/>',
-    qr: '<rect x="14" y="14" width="3" height="3"/>',
-    quadro: 'L:<path d="M9 7h6M9 11h2M13 11h2M9 15h2M13 15h2"/>',
-    quantIlustrado: 'L:<path d="m5 10 2.5-3 2 2 1.5-1.5L13 10"/>',
-    raio: '<path d="M13 2 4 14h6l-1 8 9-12h-6z"/>',
-    rampa: '<path d="M3 19 17 8v11z"/>',
-    renderIa: '<circle cx="12" cy="13" r="3"/>',
-    rodape: '<path d="M4 15h16v5H4z"/>',
-    salvar: '<path d="M8 20v-6h8v6z"/>',
-    sanca: 'L:<path d="m16 13 1 2M18 13v2M20 13l-1 2"/>',
-    separadorAmbiente: 'L:<path d="M12 4v16"/>',
-    sol: '<circle cx="12" cy="12" r="4"/>',
-    sondagem: '<path d="M8 17h8l-4 4z"/>',
-    subregiao: '<path d="M8 8h8v8H8z"/>',
-    tabela: 'L:<path d="M3 9h18M9 3v18"/>',
-    tee: '<circle cx="12" cy="12" r="2"/>',
-    telha: 'L:<path d="M3 13c3-3 6-3 9 0s6 3 9 0"/>',
-    telhado: 'L:<path d="m2 12 10-7 10 7"/>',
-    telhadoAmbientes: 'L:<path d="M12 11v9M5 15h14"/>',
-    telhadoAuto: '<path d="m16 2 .7 1.5 1.5.3-1.1 1.1.3 1.5-1.4-.7-1.4.7.3-1.5-1.1-1.1 1.5-.3z"/>',
-    telhadoBorda: 'L:<path d="M3 13h18"/>',
-    telhadoParam: '<circle cx="14" cy="16" r="1.5"/>',
-    template: 'L:<path d="m10 12-2 2 2 2M14 12l2 2-2 2"/>',
-    terca: '<path d="M7 12h3v3H7zM14 12h3v3h-3z"/>',
-    terreno: 'L:<path d="M3 18c4-6 8-6 12 0s4 2 6 0"/>',
-    tesoura: 'L:<path d="M12 6v12M7.5 12 12 18l4.5-6"/>',
-    tiposParede: '<path d="M9 4h6v16H9z"/>',
-    tomada: '<path d="M7 8h10v4a5 5 0 0 1-10 0z"/>',
-    trelica: 'L:<path d="m3 18 4-10 4 10 4-10 4 10"/>',
-    unir: '<rect x="9" y="4" width="12" height="12" rx="1"/>',
-    varinha: 'L:<path d="M17 3v4M15 5h4"/><path d="M20 10h2M19 12l1.5 1.5"/>',
-    vassoura: '<path d="M3 21c0-4 2-7 5-9l3.5 3.5C9.5 18 6.5 20 3 21z"/>',
-    viga: '<path d="M4 8h16v8H4z"/>',
-    vigasEntrePilares: 'L:<path d="M5 9h14"/>',
-    vistasLadoALado: '<rect x="13" y="5" width="9" height="14" rx="1"/>',
-    voo: '<path d="m2 12 20-8-8 20-2.5-8z"/>',
-    vr: '<circle cx="7.5" cy="11.5" r="1.3"/><circle cx="16.5" cy="11.5" r="1.3"/>',
-    estrutura: 'L:<path d="m4 6 8 6 8-6M4 20l8-8 8 8"/>',
-    camadas: '<path d="m12 2 9 4.8-9 4.8-9-4.8z"/>',
-    prancha: 'L:<path d="M14 16v4M7 8h6M7 11h4"/>',
-    grade: 'L:<path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
-    regua: 'L:<path d="m7 8 1.6 1.6M10 11l1.6 1.6M13 14l1.6 1.6"/>',
-    lista: '<circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/>',
-    link: 'L:<path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1"/>',
-    camera: '<circle cx="12" cy="13" r="3"/>',
-    perfil: 'L:<path d="M12 5v14"/>',
-    chapa: '<circle cx="7" cy="12" r=".9"/><circle cx="17" cy="12" r=".9"/>',
-    mais: 'L:<path d="M12 5v14M5 12h14"/>',
-    ima: 'L:<path d="M8 12V6M16 12V6"/>',
-    docEletrico: '<path d="m12.5 10-3 4.5h3l-1 4 3-4.5h-3z"/>',
-    pranchaEletrica: 'L:<path d="M8 6.5v7M8 8.5h5M8 11.5h5"/>',
-    seta: 'L:<path d="M6 12h10"/><path d="m13 9.5 3 2.5-3 2.5"/>',
-    prelancar: 'L:<path d="M19.5 3v6M16.5 6h6"/>'
+  /* ---- montagem do SVG a partir do texto de camadas ---- */
+  /* a ordem de pintura: chapados atrás, depois traços, o acento por cima — o azul nunca fica escondido pela linha cinza */
+  var ORDEM = ["f", "kf", "s", "n", "d", "k", "kd", "ks"];
+  var ABRE = {
+    f: '<g class="ic-f" fill="currentColor" fill-opacity=".18" stroke="none" fill-rule="evenodd">',
+    kf: '<g class="ic-kf" fill="currentColor" fill-opacity=".2" stroke="none" fill-rule="evenodd">',
+    s: '<g class="ic-s" fill="currentColor" stroke="none">',
+    n: "", d: '<g class="ic-d" stroke-dasharray="2 1.5">',
+    k: '<g class="ic-k">', kd: '<g class="ic-k ic-kd" stroke-dasharray="2 1.5">',
+    ks: '<g class="ic-ks" fill="currentColor" stroke="none">'
   };
-  function acento(nome) {
-    var a = ACENTO[nome]; if (!a) return "";
-    if (a.indexOf("L:") === 0) return '<g class="ic-al">' + a.slice(2) + "</g>";
-    return '<g class="ic-a">' + a + "</g>";
+  function prim(t) {
+    var p = t.replace(/^\s+|\s+$/g, "").split(/\s+/);
+    if (p[0] === "c") return '<circle cx="' + p[1] + '" cy="' + p[2] + '" r="' + p[3] + '"/>';
+    if (p[0] === "e") return '<ellipse cx="' + p[1] + '" cy="' + p[2] + '" rx="' + p[3] + '" ry="' + p[4] + '"/>';
+    return "";
+  }
+  function camada(corpo) {
+    var partes = corpo.split(";"), d = "", o = "";
+    for (var i = 0; i < partes.length; i++) {
+      var t = partes[i].replace(/^\s+|\s+$/g, "");
+      if (!t) continue;
+      /* "M... c 4.5 12.5 1.5" (caminho seguido de círculo sem o ";") também vale: separa no " c " */
+      var m = /^(.*?)\s+(c|e)\s+([\d.\s]+)$/.exec(t);
+      if (m && /^M/.test(m[1])) { d += (d ? " " : "") + m[1]; o += prim(m[2] + " " + m[3]); continue; }
+      if (/^[ce]\s/.test(t)) o += prim(t);
+      else d += (d ? " " : "") + t;
+    }
+    return (d ? '<path d="' + d + '"/>' : "") + o;
+  }
+  var CACHE = {};
+  function corpoDe(nome) {
+    if (CACHE[nome]) return CACHE[nome];
+    var def = P[nome]; if (!def) return "";
+    var porTag = {}, ls = def.split("|");
+    for (var i = 0; i < ls.length; i++) {
+      var j = ls[i].indexOf(":"); if (j < 0) continue;
+      var tag = ls[i].slice(0, j), c = camada(ls[i].slice(j + 1));
+      porTag[tag] = (porTag[tag] || "") + c;
+    }
+    var h = "";
+    for (var k = 0; k < ORDEM.length; k++) {
+      var t2 = ORDEM[k]; if (!porTag[t2]) continue;
+      h += ABRE[t2] ? ABRE[t2] + porTag[t2] + "</g>" : porTag[t2];
+    }
+    CACHE[nome] = h;
+    return h;
   }
 
   var Icones = {
     /* HTML do ícone; size default 15 (inline com texto de botão/aba). */
     get: function (nome, size, extraStyle) {
-      var d = P[nome];
-      if (!d) return "";
+      if (!P[nome]) return "";
       var s = size || 15;
       /* ⚠ `data-ic` não é enfeite: é o que permite ao `UI._rotulo` REGENERAR o
          ícone a partir do nome em vez de recolar markup que veio de uma
          string. Sem ele, a única saída seria confiar no texto — e por esses
          rótulos passa nome de obra, mensagem de erro do servidor e outros
          dados que não são nossos. */
-      return '<svg class="ic-svg" data-ic="' + nome + '" viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2.5px;margin-right:6px;flex:0 0 auto' + (extraStyle ? ";" + extraStyle : "") + '">' + d + acento(nome) + "</svg>";
+      return '<svg class="ic-svg" data-ic="' + nome + '" viewBox="0 0 16 16" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" style="vertical-align:-2.5px;margin-right:6px;flex:0 0 auto' + (extraStyle ? ";" + extraStyle : "") + '"><g stroke-width="1">' + corpoDe(nome) + "</g></svg>";
     },
     /* Variante sem margem (ícone sozinho, ex.: botão-ícone). */
     solo: function (nome, size) {
       return this.get(nome, size, "margin-right:0");
     },
     tem: function (nome) { return !!P[nome]; },
+    /* os nomes registrados (folha-catálogo docs/icones-catalogo.html e testes) */
+    nomes: function () { var r = []; for (var k in P) if (Object.prototype.hasOwnProperty.call(P, k)) r.push(k); return r; },
     /* o nome do icone a desenhar para o comando `id` (cai no `padrao` quando nao ha um especifico) */
     deComando: function (id, padrao) { var n = POR_COMANDO[id]; return n && P[n] ? n : padrao; }
   };

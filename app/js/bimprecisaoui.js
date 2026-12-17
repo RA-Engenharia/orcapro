@@ -673,7 +673,8 @@
         pr.arrasto = { id: pr.sel[0], k: a.k, p: a.p, p0: a.p, b: b, st: st0 }; pr.geo = null;
         if (VUI() && typeof a.k === "string") VUI().preparar(st0);   /* VÍNCULOS: a topologia de antes, uma vez */
       });
-      camadaDom.addEventListener("pointermove", function (e) {
+      camadaDom.addEventListener("pointermove", function (e) { if (pr.arrasto && !pr.arrasto.solto) moverAlca(e); });
+      function moverAlca(e) {
         if (!pr.arrasto) return;
         var sp = pontoSnap(e, null); if (!sp) return;
         pr.arrasto.p = sp.p; mostrarMarca(sp); posicionar();
@@ -685,13 +686,51 @@
           var rv = previaVinc(a.st, opP, e, [a.id]);
           try { if (global.BimShell && global.BimShell.status) global.BimShell.status("Esticando · " + (VUI().textoPrevia(rv, e) || "nada amarrado") + " (Esc cancela)."); } catch (eS) {}
         }
-      });
+      }
+      /* MINI-BARRA › MOVER VÉRTICE (js/bimpaleta.js, Fase 3): a alça segue o mouse SEM o botão apertado (o "clique, mova, clique" do
+         Archicad) — o MESMO snap, a mesma prévia dos vínculos e o mesmo gravar do arrastar; o próximo clique solta, Esc cancela.
+         ⚠ O clique que solta (e o soltar/click dele) é engolido aqui: não pode virar seleção na vista. */
+      var flut = null;
+      function alcaFlutFim() {
+        if (!flut) return; document.removeEventListener("pointermove", flut.mv, true); document.removeEventListener("pointerdown", flut.dn, true); document.removeEventListener("keydown", flut.tk, true); flut = null;
+      }
+      function alcaFlutuante(id, k, ev) {
+        if (!ativo() || ferramenta() || pr.sel.length !== 1 || String(pr.sel[0]) !== String(id)) return false;
+        var a = (pr.alcas || []).filter(function (q) { return String(q.k) === String(k); })[0]; if (!a) return false;
+        if (Pr().fixado(estado(), id)) { hint("Elemento fixado: use Desafixar antes."); return false; }
+        alcaFlutFim();
+        var st0 = estado();
+        pr.arrasto = { id: pr.sel[0], k: a.k, p: a.p, p0: a.p, b: a.dom, st: st0, solto: true }; pr.geo = null;
+        if (VUI() && typeof a.k === "string") VUI().preparar(st0);
+        flut = {
+          mv: function (e) { moverAlca(e); },
+          dn: function (e) {
+            e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            var eng = function (x) { x.preventDefault(); x.stopPropagation(); if (x.type === "click") { document.removeEventListener("click", eng, true); document.removeEventListener("pointerup", eng, true); } };
+            document.addEventListener("pointerup", eng, true); document.addEventListener("click", eng, true);
+            setTimeout(function () { document.removeEventListener("click", eng, true); document.removeEventListener("pointerup", eng, true); }, 600);
+            alcaFlutFim();
+            if (e.button !== 0) { pr.arrasto = null; limparGrupo(grp); if (VUI()) VUI().soltar(); api.marcaEsconder(); posicionar(); hint("Mover vértice: cancelado."); return; }
+            moverAlca(e); soltarAlca(e);
+          },
+          tk: function (e) { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); alcaFlutFim(); pr.arrasto = null; limparGrupo(grp); if (VUI()) VUI().soltar(); api.marcaEsconder(); posicionar(); hint("Mover vértice: cancelado, nada mudou."); }
+        };
+        document.addEventListener("pointermove", flut.mv, true); document.addEventListener("pointerdown", flut.dn, true); document.addEventListener("keydown", flut.tk, true);
+        if (ev && ev.clientX != null) moverAlca(ev);
+        hint("Mover vértice: mova o mouse e clique onde o ponto fica (snap ligado); Esc cancela.");
+        return true;
+      }
       function soltarAlca(e) {
         if (!pr.arrasto) return;
         var a = pr.arrasto; pr.arrasto = null; pr.geo = null; limparGrupo(grp);
         try { a.b.releasePointerCapture(e.pointerId); } catch (eR) {}
         api.marcaEsconder();
-        if (!a.p || (Math.abs(a.p.x - a.p0.x) < 1e-6 && Math.abs(a.p.z - a.p0.z) < 1e-6)) { if (VUI()) VUI().soltar(); posicionar(); return; }   /* soltou sem arrastar */
+        if (!a.p || (Math.abs(a.p.x - a.p0.x) < 1e-6 && Math.abs(a.p.z - a.p0.z) < 1e-6)) {   /* soltou sem arrastar */
+          if (VUI()) VUI().soltar(); posicionar();
+          /* MINI-BARRA (js/bimpaleta.js): o clique na alça abre as opções do ponto (alongar, mover vértice, girar…) */
+          if (!a.solto && e && e.clientX != null && global.BimPaletaUI && global.BimPaletaUI.abrirAlca) global.BimPaletaUI.abrirAlca(a.id, a.k, e.clientX, e.clientY, "3d");
+          return;
+        }
         var enc = encaixarPonta(a.id, a.k, a.p, e);
         gravarOp({ op: "esticar", id: a.id, ponta: a.k, x: Math.round(enc.x * 10000) / 10000, z: Math.round(enc.z * 10000) / 10000 }, "Esticado" + enc.nota, e);
       }
@@ -713,7 +752,7 @@
 
       /* --------------------------------------------- ferramentas */
       function reiniciarPasso() {
-        var f = ferramenta(); pr.pts = [];
+        var f = ferramenta(); pr.pts = []; pr.multi = 0;   /* VÁRIAS CÓPIAS: termina com a ferramenta (Esc, outra ferramenta, fim do passo) */
         if (a3) a3.limpar();
         pr.p4.ref = null; pr.p4.a = null; pr.p4.fonte = null; pr.p4.pts = [];   /* P4: o que a ferramenta tinha pegado */
         if (!f) { pr.passo = null; return; }
@@ -745,6 +784,11 @@
         var c = pr.pts[0]; if (!c) return;
         var T = { tipo: "girar", cx: c.x, cz: c.z, graus: Math.round(graus * 10000) / 10000 };
         /* UNIÃO DE CANTO (20/10/2026): girar leva as paredes amarradas (as laterais seguem a frente girada) — a cópia nasce solta */
+        /* VÁRIAS CÓPIAS (Ctrl+Alt no clique, Fase 3): cópia girada da ORIGINAL, e o centro fica — o próximo clique gira outra; Esc termina */
+        if (pr.multi) {
+          if (aplicarResultado(Pr().opTransformarInst(estado(), pr.sel, T, true, nid, exInst()), "Cópia " + (++pr.multi - 1) + " girada " + fmt(graus) + "°")) { limparGrupo(grp); hint("Cópia " + (pr.multi - 1) + " girada " + fmt(graus) + "°. Clique outro ângulo para mais uma; Esc termina (Ctrl+Z desfaz uma a uma)."); }
+          return;
+        }
         if (!pr.copiaGir) {
           var rG = Pr().opTransformarInst(estado(), pr.sel, T, false, nid, exInst());
           if (!rG || rG.erro) { hint((rG && rG.erro) || "Não deu para girar."); return; }
@@ -752,6 +796,10 @@
         }
         if (aplicarResultado(Pr().opTransformarInst(estado(), pr.sel, T, pr.copiaGir, nid, exInst()), (pr.copiaGir ? "Copiado e girado " : "Girado ") + fmt(graus) + "°")) { limparGrupo(grp); reiniciarPasso(); }
       }
+      /* VÁRIAS CÓPIAS (Fase 3, o Ctrl+Alt do Archicad): Ctrl+Alt no clique FINAL de Mover/Copiar/Girar/Espelhar liga o modo (fica ligado
+         até o Esc ou a troca de ferramenta). pr.multi = número da próxima cópia (1, 2, …); 0 = desligado */
+      var MULTI_PASSO = { destino: 1, final: 1, eixo2: 1 }, MULTI_FERR = { mover: 1, copiar: 1, girar: 1, espelhar: 1 };
+      function multiDoEvento(f, ctrlAlt) { if (ctrlAlt && !pr.multi && MULTI_FERR[f] && MULTI_PASSO[pr.passo]) pr.multi = 1; }
       /* um ponto (clicado ou digitado) entra no passo atual da ferramenta */
       function passoComPonto(p) {
         var f = ferramenta(), st = estado(); if (!f) return;
@@ -766,6 +814,10 @@
         if (pr.passo === "destino") {
           var b = pr.pts[0], T = { tipo: "mover", dx: Math.round((p.x - b.x) * 10000) / 10000, dz: Math.round((p.z - b.z) * 10000) / 10000 };
           if (Math.abs(T.dx) + Math.abs(T.dz) < 1e-6) { hint("O destino é o próprio ponto base."); return; }
+          if (pr.multi && (f === "mover" || f === "copiar")) {   /* VÁRIAS CÓPIAS: a base fica; cada clique copia a ORIGINAL até ali */
+            if (aplicarResultado(Pr().opTransformarInst(st, pr.sel, T, true, nid, exInst()), "Cópia")) { limparGrupo(grp); hint("Cópia " + (pr.multi++) + " a " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m. Clique outro destino para mais uma; Esc termina (Ctrl+Z desfaz uma a uma)."); }
+            return;
+          }
           if (f === "matriz") aplicarResultado(Pr().opMatrizInst(st, pr.sel, { tipo: "linear", n: pr.mat.n, dx: T.dx, dz: T.dz }, nid, exInst()), "Matriz linear: " + pr.mat.n + " itens a cada " + fmt(Math.sqrt(T.dx * T.dx + T.dz * T.dz)) + " m");
           else if (f === "mover") {   /* VÍNCULOS: o Mover leva junto o que está amarrado (a cópia nasce solta: não leva) */
             var rM = Pr().opTransformarInst(st, pr.sel, T, false, nid, exInst());
@@ -778,6 +830,10 @@
         if (pr.passo === "eixo2") {
           var a = pr.pts[0];
           if (Math.abs(p.x - a.x) + Math.abs(p.z - a.z) < 1e-6) { hint("O eixo precisa de dois pontos diferentes."); return; }
+          if (pr.multi) {   /* VÁRIAS CÓPIAS: o 1º ponto do eixo fica; cada clique espelha uma cópia da ORIGINAL por um eixo novo */
+            if (aplicarResultado(Pr().opTransformarInst(st, pr.sel, { tipo: "espelhar", ax: a.x, az: a.z, bx: p.x, bz: p.z, v: 2 }, true, nid, exInst()), "Cópia espelhada")) { limparGrupo(grp); hint("Cópia " + (pr.multi++) + " espelhada. Clique outro ponto do eixo para mais uma; Esc termina."); }
+            return;
+          }
           aplicarResultado(Pr().opTransformarInst(st, pr.sel, { tipo: "espelhar", ax: a.x, az: a.z, bx: p.x, bz: p.z, v: 2 }, pr.copiaEsp, nid, exInst()), pr.copiaEsp ? "Espelhado (original mantido)" : "Espelhado");
           limparGrupo(grp); reiniciarPasso(); return;
         }
@@ -1260,6 +1316,7 @@
           }
           if (P4[pr.passo]) return passoP4(e, hit);   /* P4: peça, linha, face ou canto */
           var sp = pontoSnap(e, hit); if (!sp) { hint("Não achei o ponto no plano de trabalho."); return true; }
+          multiDoEvento(f, !!(e && (e.ctrlKey || e.metaKey) && e.altKey));
           var m1 = m2pPonto(sp.p); if (m1 === true) return true;
           limparGrupo(grp); caixaEsconder();
           passoComPonto(m1 || sp.p);
@@ -1288,6 +1345,7 @@
             return passoPecaEm(pr.passo, alvoId, mods.raw && isFinite(mods.raw.x) ? mods.raw : p);
           }
           if (P4[pr.passo]) { hint(ROT_FERR[f] + ": esta etapa pega a face/linha da peça na vista 3D."); return true; }
+          multiDoEvento(f, !!(mods.ctrl && mods.alt));
           limparGrupo(grp); caixaEsconder(); passoComPonto(p);
           return true;
         },
@@ -1360,8 +1418,10 @@
           try { if (global.BimVaoArr && global.BimVaoArr.arrasteParede) global.BimVaoArr.arrasteParede(pr.sel.length === 1 ? pr.sel[0] : null, T.dx, T.dz); } catch (eVP) {}   /* PAREDE: as cotas ao vivo */
           return true;
         },
-        arrastoSoltar: function (e) {
+        /* opc.copia (VÁRIAS CÓPIAS, Ctrl+Alt no meio do arrasto, js/bim.js): grava como cópia mesmo o arrasto que começou movendo */
+        arrastoSoltar: function (e, opc) {
           var m = pr.mov; pr.mov = null;
+          if (m && opc && opc.copia && !m.copia) { m.copia = true; m.dy = 0; if (VUI()) VUI().soltar(); }
           try { if (global.BimVaoArr && global.BimVaoArr.arrasteParede) global.BimVaoArr.arrasteParede(null); } catch (eVP) {}
           camadaDom.style.display = ""; limparGrupo(grp); api.marcaEsconder(); caixaEsconder();
           if (global.BimEixo) global.BimEixo.esconderGuia();
@@ -1469,6 +1529,7 @@
             selDefinir(novos);
             return { ok: true, copia: true, novos: novos };
           },
+          alcaFlutuante: function (id, k, ev) { return alcaFlutuante(id, k, ev); },   /* MINI-BARRA › Mover vértice (js/bimpaleta.js) */
           esticar: function (id, ponta, p, e) {
             if (!p || !isFinite(p.x) || !isFinite(p.z) || !existe(id)) return { ok: false };
             if (Pr().fixado(estado(), id)) { hint("Elemento fixado: use Desafixar antes."); return { ok: false }; }
@@ -1483,6 +1544,7 @@
             return { passo: pr.passo, ferramenta: ferramenta(), pts: pr.pts.slice(), sel: pr.sel.slice(), ultimo: pr.ult ? { p: pr.ult.p, tipo: pr.ult.sn ? pr.ult.sn.tipo : null, y: pr.ult.y != null ? pr.ult.y : null, tabN: pr.ult.tabN || 0, tabIdx: pr.ult.tabIdx || 0 } : null,
                      mov: pr.mov ? { base: { x: pr.mov.base.x, z: pr.mov.base.z }, dest: { x: pr.mov.dest.x, z: pr.mov.dest.z } } : null,   /* VÍNCULOS: o arraste da peça no 3D (e2e e suporte) */
                      cotasTemporarias: pr.cotasTmp.map(function (c) { return { k: c.k, valor: c.valor, vizinho: c.vizinho }; }), alcas: (pr.alcas || []).map(function (a) { return { k: a.k, p: a.p }; }),
+                     multi: pr.multi || 0,
                      caixa: caixa.style.display !== "none", cotas3d: cotasGrp.children.length, contorno: selGrp.children.length, opcoes: { copiaEsp: pr.copiaEsp, copiaGir: pr.copiaGir, matriz: JSON.parse(JSON.stringify(pr.mat)) } };
           },
           /* P4: as opções das ferramentas novas (distância do deslocamento, junta, fator, material, composição, barrado) */

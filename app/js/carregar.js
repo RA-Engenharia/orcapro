@@ -102,6 +102,23 @@
     } catch (e) {}
   }
 
+  /* a letra do modelador (css/fontes-bim.css, Inter embutida, ~66 KB) só vem
+     quando o BIM é pedido — no index.html ela atrasaria a 1ª pintura de quem
+     nunca abre o BIM (mesmo motivo do css/fontes-proposta.css). Uma vez só. */
+  var FOLHAS = { bim: ["css/fontes-bim.css"] };
+  function folhasDoGrupo(nome) {
+    var fs = FOLHAS[nome]; if (!fs) return;
+    try {
+      var d = doc();
+      fs.forEach(function (href) {
+        if (d.querySelector('link[data-folha-grupo="' + href + '"]')) return;
+        var l = d.createElement("link");
+        l.rel = "stylesheet"; l.href = href; l.setAttribute("data-folha-grupo", href);
+        (d.head || d.documentElement).appendChild(l);
+      });
+    } catch (e) {}
+  }
+
   function avisarProgresso(nome) {
     var st = estado[nome], d = doc();
     if (!st || !d || !d.getElementById) return;
@@ -137,6 +154,7 @@
       if (st && st.promessa && !st.erro) return st.promessa;
       var lista = itens(nome);
       st = estado[nome] = { promessa: null, pronto: false, erro: null, total: lista.length, feitos: 0, ms: 0 };
+      folhasDoGrupo(nome);
       if (!lista.length) { st.pronto = true; st.promessa = Promise.resolve({ ms: 0, arquivos: 0 }); return st.promessa; }
       /* ⚠ VERSÃO NOVA JÁ PRONTA (21/11/2026): o pacote viria do disco NOVO para
          este núcleo VELHO (o servidor ignora o ?v=). js/autoupdate.js aplica a

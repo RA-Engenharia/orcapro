@@ -459,6 +459,11 @@
 
     /* ------------------------------------------------ eventos da vista 2D (o js/bim2dui.js repassa) */
     down2d: function (id, ev, p) {
+      /* VÁRIAS CÓPIAS (Ctrl+Alt, Fase 3): a cópia presa ao cursor — o clique marca; o soltar (up2d) grava. Outro botão encerra. */
+      if (st.d && st.d.flutuante) {
+        if (!ev || ev.button !== 0 || st.d.id !== id) { this.cancelar(); status("Cópias encerradas."); return true; }
+        st.d.clicou = true; return true;
+      }
       if (!ev || ev.button !== 0 || ev.pointerType === "touch" || st.mao || !p) return false;
       var c = this._cache(id); if (!c || !c.dados || !c.el) return false;
       var alcaEl = ev.target && ev.target.closest ? ev.target.closest("[data-sl-alca]") : null;
@@ -558,6 +563,7 @@
     up2d: function (id, ev, p, cancelou) {
       var d = st.d; if (!d || d.id !== id) return false;
       st.d = null;
+      if (d.flutuante && !d.clicou && !cancelou) { st.d = d; return true; }   /* PRESO AO CURSOR (várias cópias / mover vértice): o soltar só vale depois do clique */
       try { if (d.modo === "mover" && global.BimVaoArr && global.BimVaoArr.arrasteParede) global.BimVaoArr.arrasteParede(null); } catch (eVP) {}   /* PAREDE: fim das cotas ao vivo */
       var c = this._cache(id); try { if (c && c.el && ev) c.el.releasePointerCapture(ev.pointerId); } catch (e) {}
       if (d.modo === "inst") { if (global.BimInstArr) { if (cancelou) global.BimInstArr.cancelar(); else global.BimInstArr.soltar(ev); } this.desenhar(id); return true; }
@@ -566,7 +572,12 @@
       if (cancelou) { if (global.BimVinculosUI) global.BimVinculosUI.soltar(); this.desenhar(id); return true; }
       var prc = this._precisao();
       if (!d.modo) {   /* CLIQUE */
-        if (d.acao === "alca") { this.desenhar(id); return true; }
+        if (d.acao === "alca") {
+          this.desenhar(id);
+          /* MINI-BARRA (js/bimpaleta.js): o clique na alça (sem arrastar) abre as opções do ponto */
+          if (d.alca && d.planta && ev && global.BimPaletaUI && global.BimPaletaUI.abrirAlca) global.BimPaletaUI.abrirAlca(d.alca.id, d.alca.k, ev.clientX, ev.clientY, id);
+          return true;
+        }
         if (d.u) this.selecionar(this._comp(d.u), d.ctrl ? "alternar" : "trocar");   /* M5: a peça de uma peça pronta é um componente (js/metalcomponenteui.js) */
         else if (!d.ctrl) this.selecionar([], "trocar");
         this.desenhar(id);
@@ -590,6 +601,19 @@
         status(ids.length ? ids.length + " peça(s) selecionada(s) pela janela (" + (d.j.modo === "dentro" ? "só o que está inteiro dentro" : "o que a janela toca") + ")." : "A janela não pegou nenhuma peça.");
       } else if (d.modo === "mover" && prc && d.dest && d.base) {
         var dx = r4(d.dest.x - d.base.x), dz = r4(d.dest.z - d.base.z);
+        /* VÁRIAS CÓPIAS: Ctrl+Alt no soltar (ou já presas ao cursor) = cópia, e a próxima fica presa ao cursor até o Esc */
+        var multi = !!(d.flutuante || (ev && (ev.ctrlKey || ev.metaKey) && ev.altKey));
+        if (d.flutuante && !d.clicou) { st.d = d; return true; }
+        if (multi && Math.abs(dx) + Math.abs(dz) > 1e-4 && prc.copiarDesloc) {
+          if (global.BimVinculosUI && !d.copia) global.BimVinculosUI.soltar();
+          var rc = prc.copiarDesloc(dx, dz, ev);
+          if (rc && rc.ok && rc.novos && rc.novos[0] && p) {
+            var nd = { id: id, x: ev.clientX, y: ev.clientY, p0: p, u: "edit:" + rc.novos[0], acao: "alternar", ctrl: true, planta: d.planta, modo: null, flutuante: true, n: (d.n || 0) + 1 };
+            this._comecar(nd);
+            if (nd.modo === "mover") { st.d = nd; status("Cópia " + nd.n + " feita. Mova e clique para soltar a próxima; Esc termina (cada cópia é um Ctrl+Z)."); }
+          }
+          this.desenhar(id); return true;
+        }
         if (Math.abs(dx) + Math.abs(dz) > 1e-4) { if (d.copia && prc.copiarDesloc) prc.copiarDesloc(dx, dz, ev); else if (prc.mover) prc.mover(dx, dz, ev); }   /* ev: Alt segurado = só esta peça (vínculos) */
       } else if (d.modo === "alca" && prc && d.dest && d.base && dist(d.dest, d.base) > 1e-4 && prc.esticar) {
         prc.esticar(d.alca.id, d.alca.k, d.dest, ev);
@@ -607,6 +631,19 @@
     },
     cancelar: function () { var d = st.d; if (!d) return false; st.d = null; try { if (global.BimVaoArr && global.BimVaoArr.arrasteParede) global.BimVaoArr.arrasteParede(null); } catch (eVP) {} if (d.modo === "inst" && global.BimInstArr) global.BimInstArr.cancelar(); if (d.modo === "vao" && global.BimVaoArr) global.BimVaoArr.cancelar(); if (global.BimVinculosUI) global.BimVinculosUI.soltar(); this.desenhar(d.id); status("Cancelado."); return true; },
     arrastando: function () { return !!(st.d && st.d.modo); },
+    multiCopia: function () { return !!(st.d && st.d.flutuante); },
+    /* MINI-BARRA › MOVER VÉRTICE (js/bimpaleta.js): a alça da peça na planta `vista` segue o mouse SEM o botão; o próximo clique
+       solta (o mesmo esticar do arrastar, com o snap e os vínculos), Esc cancela */
+    alcaFlutuante: function (vista, elId, k, ev) {
+      if (!this._ehPlanta(vista) || !this._precisao()) return false;
+      var p = null; try { var D = global.Bim2DUI || global.Bim2D; p = D && D._ptSvg ? D._ptSvg(vista, ev) : null; } catch (e) { p = null; }
+      var d = { id: vista, x: ev.clientX, y: ev.clientY, p0: p || [0, 0], u: null, acao: "alca", ctrl: false, planta: true, modo: null, flutuante: true, alca: { k: k, id: String(elId) } };
+      this._comecar(d);
+      if (d.modo !== "alca") return false;
+      st.d = d; this.desenhar(vista);
+      status("Mover vértice: mova o mouse e clique onde o ponto fica (snap ligado); Esc cancela.");
+      return true;
+    },   /* VÁRIAS CÓPIAS: a cópia presa ao cursor (o conta-gotas deixa o clique passar) */
     _hover: function (id, ev, p) {
       if (st.mao || !p || (ev && ev.buttons)) return;
       st.ult = { id: id, p: [p[0], p[1]] };   /* FLUIDEZ: o ponto do Tab */

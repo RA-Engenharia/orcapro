@@ -982,6 +982,11 @@
         var c = self._cache[id]; if (!c || !c.vb) return;
         if (c._zs) c._zs.concluir();   /* ZOOM SUAVE: o botão apertado assenta o zoom (o ponto do clique é o que a pessoa vê) */
         if (self._pick && self._pick.id === id && ev.button === 0) { self._clicarPick(id, ev); return; }
+        /* CONTA-GOTAS (js/bimcontagotas.js): Alt+clique capta o tipo da peça e arma a ferramenta dela; Ctrl+Alt+clique aplica.
+           ANTES de qualquer ferramenta: com a Parede armada, o Alt+clique numa porta tem de captar a porta, não começar parede.
+           (Com um traço em andamento o Alt é do traço — o próprio conta-gotas recusa.) */
+        var CGd = global.BimContaGotas;
+        if (CGd && CGd.down2d && ev.altKey && ev.button === 0 && CGd.down2d(id, ev, self._ptSvg(id, ev))) { ev.preventDefault(); ev.stopPropagation(); return; }
         /* P7 (js/bimanot2dui.js): ferramenta de anotação armada, ou clique numa anotação (seleciona) */
         var A7 = global.BimAnot2DUI;
         if (A7 && A7.clique2d && ev.button === 0 && A7.clique2d(id, ev, self._ptSvg(id, ev))) return;

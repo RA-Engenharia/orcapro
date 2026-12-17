@@ -40,7 +40,7 @@
     }
     /* sem ícone registrado: um quadrado discreto, nunca um buraco */
     var t = tam || 24;
-    return '<svg viewBox="0 0 24 24" width="' + t + '" height="' + t + '" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>';
+    return '<svg viewBox="0 0 16 16" width="' + t + '" height="' + t + '" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-width="1" d="M2.5 2.5h11v11h-11z"/></svg>';
   }
   function R() { return global.BimRibbon || null; }
   function D() { return global.BimDisciplinas || null; }
@@ -132,6 +132,9 @@
       centro.appendChild(area);
       centro.appendChild(AL.base); centro.appendChild(Z.base); centro.appendChild(B.base);
       corpo.appendChild(B.esq); corpo.appendChild(Z.esq); corpo.appendChild(AL.esq);
+      /* CAIXA DE FERRAMENTAS (16/12/2026, js/bimcaixa.js + js/bimcaixaui.js): a faixa de 40 px entre Propriedades e a vista.
+         Mora no corpo, logo antes do centro: os painéis encaixáveis medem o centro, e a faixa encolhe a vista sem cobri-la. */
+      try { if (global.BimCaixaUI && global.BimCaixa) corpo.appendChild(global.BimCaixaUI.montar()); } catch (eCx) {}
       corpo.appendChild(centro);
       corpo.appendChild(AL.dir); corpo.appendChild(Z.dir); corpo.appendChild(B.dir);
       corpo.appendChild(flutEl);
@@ -649,7 +652,8 @@
       }
       var selo = raiz.querySelector(".rv-disc-selo");
       if (selo) { selo.textContent = s.texto; selo.setAttribute("data-rv-disc-selo", id); }
-      try { if (global.BimFocoUI) global.BimFocoUI.sincronizar(); } catch (eFoco) {}   /* o foco do 3D segue a disciplina (na montagem e a cada troca) */
+      try { if (global.BimFocoUI) global.BimFocoUI.sincronizar(); } catch (eFoco) {}
+      try { if (global.BimCaixaUI) global.BimCaixaUI.sincronizar(); } catch (eCx) {}   /* o grupo da disciplina da caixa troca junto */   /* o foco do 3D segue a disciplina (na montagem e a cada troca) */
     },
 
     /* ------------------------------------------------- BOTÕES RÁPIDOS
@@ -737,6 +741,8 @@
       try { if (global.BimFita && global.BimFita.antesDePintar) global.BimFita.antesDePintar(); } catch (eFx) {}
       this._sincAbas();
       this._pintarRapidos();
+      /* a caixa de ferramentas lê o MESMO estado da fita (ativo, disponível, disciplina): acende e apaga junto */
+      try { if (global.BimCaixaUI) global.BimCaixaUI.sincronizar(); } catch (eCx) {}
       /* o botão Linhas de contorno acompanha o que está na cena (o BIM lembra a escolha por aparelho; o módulo do 3D carrega depois da fita) */
       try { if (global.BIM && global.BIM.linhasContorno && r.comando("contorno-linhas")) { var cOn = !!global.BIM.linhasContorno(); if (r.ativo("contorno-linhas") !== cOn) r.setAtivo("contorno-linhas", cOn); } } catch (eCt) {}
       var v = r.render();
@@ -1256,6 +1262,21 @@
       inp.oninput = (function (self) { return function () { self._filtrarArvore(this.value); }; })(this);
       busca.appendChild(inp);
       nav.appendChild(busca);
+      /* FILTRO RÁPIDO (Fase 3): Tudo · Modelo · Vistas · Folhas · Publicar — o motor e a lista de ramos são do js/bimnavegador.js */
+      var NV = global.BimNavegador;
+      if (NV && NV.FILTROS && NV.filtrar) {
+        var fl = el("div", "rv-nav-filtro"); fl.setAttribute("role", "group"); fl.setAttribute("aria-label", "Mostrar no Navegador");
+        Object.keys(NV.FILTROS).forEach(function (k) {
+          var b = el("button", "rv-nav-filtro-b", NV.FILTROS[k]); b.type = "button"; b.setAttribute("data-rv-nav-filtro", k);
+          fl.appendChild(b);
+        });
+        fl.onclick = (function (self) { return function (ev) {
+          var b = ev.target && ev.target.closest ? ev.target.closest("[data-rv-nav-filtro]") : null; if (!b) return;
+          NV.definirFiltro(b.getAttribute("data-rv-nav-filtro"));
+          self.pintarArvore(self._estado.arvore);
+        }; })(this);
+        nav.appendChild(fl);
+      }
       nav.appendChild(el("div", "rv-doca-corpo"));
       return { props: props, nav: nav };
     },
@@ -1468,15 +1489,20 @@
       if (!this._raiz) return;
       var corpo = this._raiz.querySelector(".rv-nav .rv-doca-corpo");
       if (!corpo) return;
-      this._estado.arvore = arvore;
+      this._estado.arvore = arvore;   /* a árvore INTEIRA: o filtro rápido recorta só na hora de pintar */
       corpo.innerHTML = "";
-      if (!arvore || !arvore.length) {
-        var v = el("div", null, "Nenhuma vista ainda. Abra um modelo ou gere a volumetria de um desenho.");
+      var NV = global.BimNavegador, f = NV && NV.filtro ? NV.filtro() : "tudo", mostra = arvore;
+      this._raiz.querySelectorAll("[data-rv-nav-filtro]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-rv-nav-filtro") === f ? "true" : "false"); });
+      if (arvore && arvore.length && NV && NV.filtrar) mostra = NV.filtrar(arvore, f);
+      if (!mostra || !mostra.length) {
+        var v = el("div", null, arvore && arvore.length ? "Nada em \u201c" + ((NV && NV.FILTROS[f]) || f) + "\u201d ainda. Clique em Tudo para ver o projeto inteiro."
+                                                        : "Nenhuma vista ainda. Abra um modelo ou gere a volumetria de um desenho.");
         v.style.cssText = "padding:12px 10px;color:var(--rv-tx-fraco);font-size:11.5px;line-height:1.5";
         corpo.appendChild(v);
         return;
       }
-      corpo.appendChild(this._ramo(arvore, 0));
+      corpo.appendChild(this._ramo(mostra, 0));
+      var inpB = this._raiz.querySelector(".rv-nav .rv-busca input"); if (inpB && inpB.value) this._filtrarArvore(inpB.value);   /* a pesquisa digitada continua valendo */
     },
     _ramo: function (nos, nivel) {
       var self = this;
@@ -1750,8 +1776,37 @@
       d.appendChild(bFoco);
       /* C2 (frente C, js/bimvistasui.js): a barra muda com a vista — escala, recorte e ocultar/isolar temporário na 2D; só o que serve na folha */
       try { if (global.BimVistasUI && global.BimVistasUI.montarBarra) global.BimVistasUI.montarBarra(d, el, ico); } catch (eVB) {}
+      this._compactarVb(d);
 
       return d;
+    },
+    /* BARRA DA VISTA QUE NÃO CABE (16/12/2026, Fase 1 do plano, A2): na planta a 1440 px a barra tinha 1.532 px de conteúdo
+       num lugar de 1.151 — a Precisão (Snap, Orto, incrementos, Vínculos) ficava fora da tela, à direita, atrás de uma rolagem
+       sem barra. O que cabe depende da vista (a 2D traz escala, recorte, mapa, temporário) e dos módulos carregados, então a
+       régua é MEDIDA: enquanto o conteúdo passa da largura, sobe um degrau de `data-rv-vb-compacto` (0 → 3) e o css/bim-estudio.css
+       tira os rótulos dos botões menos usados (o nome continua no aria-label e na dica). Medido num quadro só (rAF): não pisca.
+       ⚠ O observador de mutação NÃO vigia o próprio data-rv-vb-compacto — gravar o degrau não pode disparar outra medição. */
+    _compactarVb: function (d) {
+      if (!d || d.__rvCompacto) return;
+      d.__rvCompacto = true;
+      var agendado = false;
+      function medir() {
+        agendado = false;
+        if (!d.isConnected || !d.clientWidth) return;   /* escondida (tela inicial, modo foco): mede quando voltar */
+        var n = 0; d.setAttribute("data-rv-vb-compacto", "0");
+        while (n < 3 && d.scrollWidth > d.clientWidth + 1) { n++; d.setAttribute("data-rv-vb-compacto", String(n)); }
+      }
+      /* ⚠ o RO também vigia cada GRUPO da barra: a barra tem largura fixa e o que cresce é o conteúdo (um grupo que aparece por
+         classe, a Precisão que ganha rótulo). Só com a barra vigiada, a planta a 1920 px ficou com 1639 de conteúdo em 1607 de
+         barra e degrau 0 (e2e-bim-caixa, 16/12/2026) */
+      var ro = null;
+      function vigiarFilhos() { if (!ro) return; for (var i = 0; i < d.children.length; i++) { var c = d.children[i]; if (!c.__rvVbRo) { c.__rvVbRo = true; try { ro.observe(c); } catch (eO) {} } } }
+      /* ⚠ setTimeout, não requestAnimationFrame: com o 3D pesado o quadro demora (medido: nenhum rAF em 500 ms a 1920 × 1080
+         com a casa exemplo) e a barra ficava vazando até o próximo quadro sair */
+      function agendar() { vigiarFilhos(); if (agendado) return; agendado = true; setTimeout(medir, 30); }
+      try { if (global.ResizeObserver) { ro = new global.ResizeObserver(agendar); ro.observe(d); } } catch (eRo) {}
+      try { if (global.MutationObserver) new global.MutationObserver(agendar).observe(d, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-ctx"] }); } catch (eMo) {}
+      agendar();
     },
 
     /* ------------------------------------------------ BARRA DE STATUS */

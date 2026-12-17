@@ -33,6 +33,14 @@
     nivel: "Tipo de vista › nível"
   };
 
+  /* FILTRO RÁPIDO (Fase 3, 17/12/2026 — o "Mapa do projeto / Mapa de vistas / Livro de layouts / Publicador" do Archicad):
+     quatro botões no topo do Navegador mostram só uma parte da árvore. A escolha fica neste aparelho.
+     O ramo que ninguém classificou cai em MODELO (é onde mora quase tudo: níveis, ambientes, vínculos, famílias…). */
+  var CHAVE_FILTRO = "orcapro:bim:navegador:filtro";
+  var FILTROS = { tudo: "Tudo", modelo: "Modelo", vistas: "Vistas", folhas: "Folhas", publicar: "Publicar" };
+  var CATEGORIA = { vistas: "vistas", legendas: "vistas", tabelas: "vistas", folhas: "folhas", publicar: "publicar" };
+  function categoria(id) { return CATEGORIA[String(id || "")] || "modelo"; }
+
   function arr(v) { return Array.isArray(v) ? v : []; }
   function acharNo(nos, id) {
     for (var i = 0; i < nos.length; i++) {
@@ -97,8 +105,40 @@
       try { if (global.localStorage) global.localStorage.setItem(CHAVE_ORG, o); } catch (e) { return false; }
       return true;
     },
-    acharNo: function (arvore, id) { return acharNo(arr(arvore), id); }
+    acharNo: function (arvore, id) { return acharNo(arr(arvore), id); },
+
+    FILTROS: FILTROS,
+    categoria: categoria,
+    /* só os ramos da RAIZ que são da parte pedida; fora do "tudo" a raiz que sobra vem ABERTA (cópia rasa: a árvore não muda) */
+    filtrar: function (arvore, f) {
+      var raiz = arr(arvore);
+      if (!FILTROS[f] || f === "tudo") return raiz.slice();
+      return raiz.filter(function (n) { return n && categoria(n.id) === f; }).map(function (n) {
+        var c = {}; for (var k in n) if (Object.prototype.hasOwnProperty.call(n, k)) c[k] = n[k];
+        c.aberto = true; return c;
+      });
+    },
+    filtro: function () {
+      var f = null;
+      try { f = global.localStorage ? global.localStorage.getItem(CHAVE_FILTRO) : null; } catch (e) { f = null; }
+      return FILTROS[f] ? f : "tudo";
+    },
+    definirFiltro: function (f) {
+      if (!FILTROS[f]) return false;
+      try { if (global.localStorage) global.localStorage.setItem(CHAVE_FILTRO, f); } catch (e) { return false; }
+      return true;
+    }
   };
+
+  /* PUBLICAR: o ramo das saídas (o "Publicador" do Archicad) — cada nó chama o MESMO comando da fita (BimCmd), nada novo */
+  BimNavegador.registrar({ id: "publicar", montar: function () {
+    return { id: "publicar", rotulo: "Publicar", icone: "imprimir", aberto: false, filhos: [
+      { id: "pub:pdf", rotulo: "PDF em lote (folhas)", icone: "imprimir", acao: "pdf-lote" },
+      { id: "pub:cad", rotulo: "CAD único (conjunto de folhas aberto)", icone: "exportar", acao: "exportar-cad" },
+      { id: "pub:dwg", rotulo: "DWG (conjunto de folhas aberto)", icone: "exportar", acao: "exportar-dwg" },
+      { id: "pub:ifc", rotulo: "IFC do modelado", icone: "exportar", acao: "exportar-ifc" }
+    ] };
+  } });
 
   global.BimNavegador = BimNavegador;
   if (typeof module !== "undefined" && module.exports) module.exports = BimNavegador;

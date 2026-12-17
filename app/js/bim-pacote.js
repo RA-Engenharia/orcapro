@@ -1214,6 +1214,15 @@ if (opts.onPick) opts.onPick(propsDe(hit.object.userData.mid != null ? hit.objec
 try { if (window.BimSelecao && BimSelecao.mudou) BimSelecao.mudou(); } catch (_) {}
 }
 S._selecionarEm = selecionarEm;
+S._pegarEm = function (cx, cy, alvo) {
+if (alvo && alvo !== canvasEl) return null;
+var r = canvasEl.getBoundingClientRect(); if (!r.width || !r.height) return null;
+var m = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+ray.setFromCamera(m, camera);
+var hit = primeiroHit(ray.intersectObjects(modelRoot.children, true));
+var u = hit && hit.object && hit.object.userData; if (!u || u.expressID == null) return null;
+return { mid: u.mid != null ? String(u.mid) : null, id: String(u.expressID), parte: !!u.parte };
+};
 var _cvT = null;
 function cancelTween(manterZoom) { _cvT = null; if (!manterZoom && typeof _zsAnim !== 'undefined' && _zsAnim) _zsAnim.cancelar(); }
 S._cancelTween = cancelTween;
@@ -6121,7 +6130,20 @@ canvasEl.addEventListener('pointerup', soltarPan); canvasEl.addEventListener('po
 canvasEl.addEventListener('mousedown', function (e) { if (e.button === 1) e.preventDefault(); });
 canvasEl.addEventListener('auxclick', function (e) { if (e.button === 1) e.preventDefault(); });
 var sel3 = null, selRet = null;
+S._multiCopia = function () { return !!(sel3 && sel3.flutuante); };
+function multiRearmar(e, r) {
+if (!r || !r.ok || !r.copia || !S._prec || !S._prec.arrastoIniciar) return false;
+var u = r.novos && r.novos[0] ? 'edit:' + r.novos[0] : null; if (!u) return false;
+if (!S._prec.arrastoIniciar({ clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType }, { copia: true })) return false;
+sel3 = { x: e.clientX, y: e.clientY, u: u, acao: 'peca-mover', ctrl: true, modo: 'mover', id: e.pointerId, tipo: e.pointerType, hp: null, hits: [], flutuante: true, multi: true, n: (r.n || 1) };
+S._hint('Cópia ' + sel3.n + ' feita. Mova e clique para soltar a próxima; Esc termina (cada cópia é um Ctrl+Z).');
+return true;
+}
 canvasEl.addEventListener('pointerdown', function (e) {
+if (sel3 && sel3.flutuante) {
+if (e.button !== 0) { if (S._prec && S._prec.arrastoCancelar) S._prec.arrastoCancelar(); sel3 = null; S._hint('Cópias encerradas.'); return; }
+e.preventDefault(); e.stopImmediatePropagation(); sel3.id = e.pointerId; sel3.clicou = true; return;
+}
 sel3 = null;
 if (!S || !S.alive || e.button !== 0 || e.pointerType === 'touch' || visitante) return;
 if (S._abrirUI && S._abrirUI.gate(e)) return;
@@ -6210,7 +6232,14 @@ var s = sel3; if (!s || e.button !== 0 || e.pointerId !== s.id) return false;
 sel3 = null; selRetTirar();
 try { canvasEl.releasePointerCapture(e.pointerId); } catch (_) {}
 if (!s.modo) { sel3Clique(e); return true; }
-if (s.modo === 'mover') { if (S._prec && S._prec.arrastoSoltar) S._prec.arrastoSoltar(e); marcarFechamento(); return true; }
+if (s.modo === 'mover') {
+var multi = !!(s.flutuante || ((e.ctrlKey || e.metaKey) && e.altKey));
+if (s.flutuante && !s.clicou) { sel3 = s; return true; }
+var rS = S._prec && S._prec.arrastoSoltar ? S._prec.arrastoSoltar(e, multi ? { copia: true } : null) : null;
+marcarFechamento();
+if (multi && rS) { rS.n = (s.n || 0) + 1; multiRearmar(e, rS); }
+return true;
+}
 if (s.modo === 'inst') { if (window.BimInstArr) BimInstArr.soltar(e); marcarFechamento(); return true; }
 if (s.modo === 'vao') { if (window.BimVaoArr) BimVaoArr.soltar(e); marcarFechamento(); return true; }
 if (s.modo === 'telpeca') { if (window.BimTelhadoPecaArr) BimTelhadoPecaArr.soltar(e); marcarFechamento(); return true; }
@@ -11370,6 +11399,7 @@ try { if (edit.modelo && edit.modelo.grupo) edit.modelo.grupo.children.forEach(f
 return out;
 };
 S._famCat = function (id) { var f = famReg.lista[id]; return f ? f.categoria : null; };
+S._famAbertura = function (id) { var f = famReg.lista[id]; return f && f.abertura ? JSON.parse(JSON.stringify(f.abertura)) : null; };
 function editBase() {
 try {
 var bb = new THREE.Box3(), tem = false;
@@ -12422,8 +12452,11 @@ var av = famAval(fsel.famId, fsel.tipoId, fsel.inst || {}), lv = av && av.abertu
 var meia = ph.parede.comprimento / 2 - lv / 2;
 if (meia <= 0) { S._hint('A parede (' + ph.parede.comprimento.toFixed(2).replace('.', ',') + ' m) é mais curta que o vão (' + lv.toFixed(2).replace('.', ',') + ' m).'); return; }
 var t = Math.max(-meia, Math.min(meia, BimEdit.tNaParede(ph.parede, ph.ponto)));
-editOp({ op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, host: { id: ph.parede.id, t: Math.round(t * 1000) / 1000 }, inst: fsel.inst || {} });
-S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado). Clique em outra parede, ou Esc.');
+var opH = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, host: { id: ph.parede.id, t: Math.round(t * 1000) / 1000 }, inst: fsel.inst || {} };
+var ltM = null;
+try { if (window.BimMarcaAuto) { ltM = BimMarcaAuto.aoColocar(JSON.parse(JSON.stringify(opH)), fam); if (ltM) ltM = BimEdit.sanear([ltM])[0] || null; } } catch (_eM) { ltM = null; }
+editOp(ltM || opH);
+S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado)' + (ltM ? ', com o identificador' : '') + '. Clique em outra parede, ou Esc.');
 } else {
 if (!p) { S._hint('Não achei o ponto — clique no modelo ou no plano do chão.'); return; }
 var pzC = S._colocar ? S._colocar.pose(p) : null;
@@ -16915,6 +16948,8 @@ disciplinaVisivel: function (chave, on) { if (S && S._disciplinaVisivel) S._disc
 arquivoRA: function (formato, modo) { return S && S._arquivoRA ? S._arquivoRA(formato, modo) : { ok: false, erro: 'visualizador não montado' }; },
 _abrirQuickLook: function (modo) { if (!S || !S._abrirQuickLook) return null; S._abrirQuickLook(modo || 'real'); return new Promise(function (ok) { setTimeout(function () { ok(S._qlUltimo || null); }, 500); }); },
 selecionarEm: function (x, y) { if (S && S._selecionarEm) S._selecionarEm(x, y); },
+pegarEm: function (x, y, alvo) { return S && S._pegarEm ? S._pegarEm(x, y, alvo) : null; },
+multiCopia: function () { return !!(S && S._multiCopia && S._multiCopia()); },
 _selecionarUid: function (uid) { return !!(S && S._selecionarUid && S._selecionarUid(uid)); },
 _caixaMalha: function (uid, todas) { var m = S && S.meshPorUid && S.meshPorUid[uid]; if (!m) return null; var bx = new THREE.Box3().setFromObject(m);
 if (todas && m.userData && m.userData.mid === 'edit' && S.modelRoot) { var eid = m.userData.expressID; S.modelRoot.traverse(function (o) { if (o.isMesh && o !== m && o.userData && o.userData.mid === 'edit' && o.userData.expressID === eid) bx.expandByObject(o); }); }
@@ -17153,6 +17188,7 @@ familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._f
 familiaVersao: function () { return (S && S._famVersao) ? S._famVersao() : null; },
 luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },
 familiaCategoria: function (famId) { return (S && S._famCat) ? S._famCat(famId) : null; },
+familiaAbertura: function (famId) { return (S && S._famAbertura) ? S._famAbertura(famId) : null; },
 instanciaAlterar: function (id, mud) {
 if (!S || !S.edit || !S._editOpExterna) return false;
 mud = mud || {};

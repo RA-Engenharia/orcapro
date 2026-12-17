@@ -11,7 +11,7 @@
  * lugar nenhum. Passo manual em release é passo que uma hora não acontece:
  * agora o packer REPROVA o pacote se os dois números divergirem
  * (tools/check-versao.js, chamado no empacotar-cliente.ps1). */
-var CACHE = 'orcapro-app-v1.2.564';
+var CACHE = 'orcapro-app-v1.2.565';
 
 /* ⚠ SEM skipWaiting NO INSTALL, E PRÉ-CACHE CONFERIDO (21/11/2026).
  * Roteiro do defeito (1.2.308 → 1.2.410, notebook do Rogério): o worker novo
@@ -67,6 +67,8 @@ self.addEventListener('install', function (e) {
       /* pedido pelo index.html só depois do load, por script: a varredura
          abaixo (src="/href=") não o vê */
       './css/fontes-proposta.css',
+      /* a letra do modelador: pedida pelo js/carregar.js quando o BIM abre */
+      './css/fontes-bim.css',
       /* ⚠ OS import DO VISUALIZADOR (js/bim.js). Até 10/10/2026 eles vinham
          em toda abertura (o módulo estava no index.html) e o fetch abaixo os
          guardava; com o BIM sob demanda (js/carregar.js), quem nunca abriu o

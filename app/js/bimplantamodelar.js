@@ -543,7 +543,7 @@
         try { var c0 = D2() && D2()._cache ? D2()._cache[id] : null, tp = c0 && c0.svg ? c0.svg.querySelector("g.pm-tubo-prev") : null;
           if (tp && tp.style.display !== "none") { fixo = tp.cloneNode(true); fixo.setAttribute("class", "pm-tubo-fixo"); fixo.removeAttribute("data-pm-tubo-prev"); var lo = B() && B().editarOps ? B().editarOps() : null; opsAntes = lo ? [lo.length, lo[lo.length - 1]] : null; } } catch (eF) { fixo = null; }
       }
-      this._aplicarPonto(id, sub, r.p, r.raw, { shift: !!(ev && ev.shiftKey), ctrl: !!(ev && (ev.ctrlKey || ev.metaKey)) }, r.tol);
+      this._aplicarPonto(id, sub, r.p, r.raw, { shift: !!(ev && ev.shiftKey), ctrl: !!(ev && (ev.ctrlKey || ev.metaKey)), alt: !!(ev && ev.altKey) }, r.tol);
       if (fixo && opsAntes) { try { var lo2 = B().editarOps(); if (lo2.length > opsAntes[0]) D2().fixarJa(id, fixo); } catch (eF2) {} }
       st.ciclo = {};   /* o clique mexeu na geometria: o Tab recomeça do 1º candidato */
       st.cur = this._ponto(id, ev, p, sub); this._desenhar(id);

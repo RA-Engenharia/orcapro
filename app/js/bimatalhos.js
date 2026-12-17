@@ -87,6 +87,8 @@
       .forEach(function (k) { tl.push([tecla(k), rotulo(Mo.TECLAS[k])]); });
     tl.push(["G", "Grade do chão (liga/desliga)"]);
     tl.push(["O", "Abrir portas (liga/desliga o modo: o clique numa porta, portão, gaveta ou pele de vidro abre e fecha; Alt+clique faz o mesmo sem ligar; no passeio e na apresentação vale sozinho)"]);   /* js/bimabrirui.js */
+    tl.push(["Alt+clique numa peça", "Conta-gotas: arma a ferramenta da peça com o tipo e as opções dela (parede, piso, pilar, viga, porta, janela, componente). Na folha que abre, o Alt+clique continua abrindo a porta"]);   /* js/bimcontagotas.js, 16/12/2026 */
+    tl.push(["Ctrl+Alt+clique numa peça", "Conta-gotas: passa para a peça clicada o tipo captado (um Ctrl+Z volta)"]);
     tl.push(["Ctrl+Z / Ctrl+Y", "Desfazer / refazer (Ctrl+Shift+Z também refaz)"]);
     tl.push(["Enter", "Repete o último comando"]);
     tl.push(["Esc", "Cancela a ferramenta ou limpa a seleção (no modo foco, sai do foco primeiro)"]);
