@@ -1418,6 +1418,13 @@
         c.onchange = function () { self._mudouProp(p, this.checked); };
         return c;
       }
+      if (p.tipo === "cor") {
+        /* COR (17/12/2026, telha): o seletor de cor do sistema; devolve "#rrggbb" */
+        var ci = el("input"); ci.type = "color"; ci.value = /^#[0-9a-fA-F]{6}$/.test(String(p.valor || "")) ? String(p.valor) : "#ffffff";
+        ci.setAttribute("data-rv-p", p.id); ci.style.cssText = "width:44px;height:24px;padding:0;border:1px solid var(--rv-borda,#999);background:none;cursor:pointer";
+        ci.onchange = function () { self._mudouProp(p, this.value); };
+        return ci;
+      }
       if (p.tipo === "lista") {
         var s = el("select");
         s.setAttribute("data-rv-p", p.id);

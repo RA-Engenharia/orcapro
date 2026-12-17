@@ -27,6 +27,9 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
+  /* a transparência da cor da telha (0 = opaca, 1 = invisível) vira o 4º campo da chave "tex:…" (opacidade); opaca = sem sufixo,
+     a chave de sempre */
+  function opacSufixo(tr) { var x = Number(tr); return tr != null && isFinite(x) && x > 0 && x < 1 ? ":" + Math.round((1 - x) * 100) / 100 : ""; }
   function TM() { return global.BimTelhado || null; }
   function ESM() { return global.BimTelhadoEstrut || null; }
   function FM() { return global.BimFundacao || null; }
@@ -42,7 +45,8 @@
   var cfg = {
     telhado: { modo: "retangulo", aguas: 4, inclinacao: 30, beiral: 0.5, tipoId: "generico-8", deslocBase: null, comprimentoExtrusao: null, modelo: "auto", madCalc: "nao", beiralMexido: false,
                ref: "beiral", comp: null, larg: null, seguir: null,   /* T4: linha de referência (beiral/cumeeira), cotas digitadas e a peça seguida */
-               conjunto: false, forroTipoId: "drywall-12_5-madeira", v0: null },   /* TELHADO PARAMÉTRICO (conjunto, js/bimtelhadoparamui.js): o contorno desenhado vira o conjunto, não um telhado solto */
+               conjunto: false, forroTipoId: "drywall-12_5-madeira", v0: null,
+               forma: null, formaParams: {}, cor: null },   /* TIPOS DE TELHADO PELA FORMA (17/12/2026, js/bimtelhadoforma.js): null = águas planas; a cor da telha */   /* TELHADO PARAMÉTRICO (conjunto, js/bimtelhadoparamui.js): o contorno desenhado vira o conjunto, não um telhado solto */
     fundacao: { tipoFundacao: "sapata", largura: 1.2, comprimento: 1.2, altura: 0.4, alturaBase: null, larguraTopo: null, comprimentoTopo: null,
                 nEstacas: 2, diametro: 0.3, comprimentoEstaca: 6, espacamento: 0.9, deslocTopo: 0, taxaAco: null, fck: null, lastro: 0.05, folga: 0, terreno: 0, radierModo: "retangulo" },
     borda: { tipoBorda: "calha" }
@@ -295,7 +299,8 @@
         var c = cfg.telhado, t = T.tipo(c.tipoId);
         titulo = "Ferramenta: Telhado";
         secs.push({ nome: "Telhado", params: [
-          { id: "b2f:te:tipoId", rotulo: "Tipo", tipo: "lista", valor: t.id, opcoes: T.TIPOS.map(function (x) { return { id: x.id, rotulo: x.rotulo }; }) },
+          { id: "b2f:te:tipoId", rotulo: "Tipo", tipo: "lista", valor: t.id, opcoes: T.TIPOS.map(function (x) { return { id: x.id, rotulo: x.rotulo, grupo: x.grupo || null }; }) }
+        ].concat(self.paramsForma(c, T)).concat(c.forma ? [] : [
           { id: "b2f:te:modo", rotulo: "Desenho", tipo: "lista", valor: c.modo, opcoes: [{ id: "retangulo", rotulo: "Retângulo — dois cantos" }, { id: "linha", rotulo: "Linha — início, fim e o lado do caimento" }, { id: "corte", rotulo: "Por corte — perfil, começo e fim" }, { id: "contorno", rotulo: "Perímetro — clique os cantos" }, { id: "paredes", rotulo: "Escolher paredes — o contorno sai das faces" }, { id: "edificacao", rotulo: "Contorno da edificação — 1 clique" }, { id: "extrusao", rotulo: "Extrusão — base e comprimento" }] },
           { id: "b2f:te:aguas", rotulo: "Águas", tipo: "lista", valor: String(c.aguas), opcoes: [{ id: "4", rotulo: "Várias águas (4 águas / espigão)" }, { id: "2", rotulo: "2 águas" }, { id: "1", rotulo: "1 água" }] },
         ].concat(global.BimContornoUI ? global.BimContornoUI.paramsAlinhar("telhado", c.modo) : []).concat([
@@ -309,7 +314,8 @@
           { id: "b2f:te:beiral", rotulo: "Beiral (projeção na parede)", unidade: "m", tipo: "numero", passo: "0.05", valor: self.beiralEf(c) },
           { id: "b2f:te:deslocBase", rotulo: "Deslocamento da base do nível (vazio = pé-direito)", unidade: "m", tipo: "numero", passo: "0.05", valor: c.deslocBase == null ? "" : c.deslocBase },
           ro("b2f:te:esp", "Espessura (soma das camadas)", n2(t.espessura * 1000, 0) + " mm")
-        ])});
+        ])).concat(c.forma ? [ro("b2f:te:esp", "Espessura (soma das camadas)", n2(t.espessura * 1000, 0) + " mm"),
+          { id: "b2f:te:deslocBase", rotulo: "Altura do apoio acima do nível (vazio = pé-direito)", unidade: "m", tipo: "numero", passo: "0.05", valor: c.deslocBase == null ? "" : c.deslocBase }] : [])});
       } else if (sub === "fundacao") {
         var f = cfg.fundacao, tf = f.tipoFundacao;
         titulo = "Ferramenta: Fundação";
@@ -353,6 +359,10 @@
           if (m[1] === "te" && T.inclinacaoPadrao) { var im = T.inclinacaoPadrao(valor); if (fin(im)) alvo.inclinacao = im; }
         }
       }
+      else if (c === "forma") { var TFm = global.BimTelhadoForma; alvo.forma = TFm && TFm.tipo(valor) ? String(valor) : null; if (alvo.forma) alvo.modo = "retangulo"; }
+      else if (/^fp_\w+$/.test(c)) { var fk = c.slice(3); if (valor === "" || valor == null || !isFinite(Number(valor))) delete alvo.formaParams[fk]; else alvo.formaParams[fk] = Number(valor); }
+      else if (c === "corPaleta") { var TFc = global.BimTelhadoForma, pc = TFc ? TFc.paleta(T.telha(alvo.tipoId)).filter(function (x) { return x.id === valor; })[0] : null; alvo.cor = pc && pc.hex ? { hex: pc.hex, nome: pc.nome, id: pc.id, ral: pc.ral || undefined } : null; }
+      else if (c === "corLivre") alvo.cor = /^#[0-9a-fA-F]{6}$/.test(String(valor)) ? { hex: String(valor).toUpperCase(), nome: "Cor livre" } : alvo.cor;
       else if (c === "madCalc") alvo.madCalc = valor === "auto" ? "auto" : "nao";
       else if (c === "modelo") { var ME = ESM(); alvo.modelo = valor === "auto" || valor === "nenhum" || (ME && ME.MODELOS && ME.MODELOS[valor]) ? String(valor) : alvo.modelo; }
       else if (c === "modo") alvo.modo = valor === "contorno" || valor === "paredes" || valor === "edificacao" || valor === "extrusao" || valor === "linha" || valor === "corte" ? valor : "retangulo";
@@ -363,6 +373,27 @@
       else if (c === "tipoBorda") { if (T && T.BORDAS[valor]) alvo.tipoBorda = valor; }
       else if (temCampo(alvo, c)) { alvo[c] = valor === "" || valor == null ? null : num(valor, alvo[c]); if (m[1] === "te" && c === "beiral") alvo.beiralMexido = valor !== "" && valor != null; }
       return this.esquema(sub, arqui);
+    },
+
+    /* ---------------------------------------- FORMA DO TELHADO (17/12/2026): a lista de formas, os parâmetros da escolhida e a cor da telha.
+       Os campos saem do motor (BimTelhadoForma.TIPOS): forma nova aparece aqui sem mexer nesta tela. */
+    paramsForma: function (c, T) {
+      var TF = global.BimTelhadoForma; if (!TF) return [];
+      var out = [{ id: "b2f:te:forma", rotulo: "Forma do telhado", tipo: "lista", valor: c.forma || "planas",
+                   opcoes: [{ id: "planas", rotulo: "Águas planas (1, 2 ou várias águas)" }].concat(TF.TIPOS.map(function (x) { return { id: x.id, rotulo: x.rotulo, grupo: x.grupo === "revolucao" ? "Planta circular" : "Formas de perfil" }; })) }];
+      var pal = TF.paleta(T.telha(c.tipoId)), corId = c.cor ? (pal.filter(function (x) { return String(x.hex).toUpperCase() === String(c.cor.hex).toUpperCase(); })[0] || { id: "livre" }).id : "padrao";
+      var corPs = [{ id: "b2f:te:corPaleta", rotulo: "Cor da telha", tipo: "lista", valor: corId, opcoes: [{ id: "padrao", rotulo: "Padrão do produto" }].concat(pal.map(function (x) { return { id: x.id, rotulo: x.nome + (x.ral ? " — " + x.ral : "") }; })).concat([{ id: "livre", rotulo: "Cor livre (seletor)" }]) },
+                   { id: "b2f:te:corLivre", rotulo: "Cor (seletor)", tipo: "cor", valor: c.cor ? c.cor.hex : "#B9BEC2" }];
+      if (!c.forma) return out.concat(corPs);
+      var Tp = TF.tipo(c.forma), fq = { tipo: c.forma }, kq; for (kq in c.formaParams) if (Object.prototype.hasOwnProperty.call(c.formaParams, kq)) fq[kq] = c.formaParams[kq];
+      var nf = TF.normalizar(fq);
+      out.push({ id: "b2f:te:formaDesc", rotulo: "Sobre", leitura: true, valor: Tp.descricao });
+      out.push({ id: "b2f:te:formaComo", rotulo: "Desenho", leitura: true, valor: Tp.grupo === "revolucao" ? "Retângulo de dois cantos: o círculo inscrito é a base (centro e raio)" : "Retângulo de dois cantos nos apoios: o lado menor é o vão, o maior é o comprimento; o beiral sai para fora" });
+      Tp.params.forEach(function (p) {
+        if (p.k === "vao" || (Tp.grupo === "revolucao" && p.k === "raio")) return;   /* o retângulo define */
+        out.push({ id: "b2f:te:fp_" + p.k, rotulo: p.rotulo, unidade: p.un, tipo: "numero", passo: String(p.passo || 0.05), valor: c.formaParams[p.k] != null ? c.formaParams[p.k] : (nf.forma[p.k] == null ? "" : nf.forma[p.k]), title: p.dica || (p.min + " a " + p.max) });
+      });
+      return out.concat(corPs);
     },
 
     /* ---------------------------------------- T1: o MODELO do telhado (js/bimtelhadoestrut.js MODELOS) */
@@ -439,6 +470,19 @@
           if (vv.ok) d.contorno = vv.contorno;
         }
       }
+      else if (dados.p1 && dados.p2 && !dados.p3 && c.forma && global.BimTelhadoForma) {
+        /* FORMA (17/12/2026): o retângulo é a PLANTA DOS APOIOS. Perfil: o lado MENOR é o vão (u) e o maior, o comprimento (w); o beiral
+           sai para fora dele. Revolução: o círculo inscrito (centro do retângulo, raio = metade do lado menor). */
+        var TFr = global.BimTelhadoForma, fx0 = Math.min(dados.p1.x, dados.p2.x), fx1 = Math.max(dados.p1.x, dados.p2.x), fz0 = Math.min(dados.p1.z, dados.p2.z), fz1 = Math.max(dados.p1.z, dados.p2.z);
+        var lx = fx1 - fx0, lz = fz1 - fz0, fr = { tipo: c.forma }, kf;
+        if (!(lx > 0.5 && lz > 0.5)) return { ok: false, motivo: "Retângulo pequeno demais para o telhado." };
+        for (kf in c.formaParams) if (Object.prototype.hasOwnProperty.call(c.formaParams, kf)) fr[kf] = c.formaParams[kf];
+        d.modo = "extrusao"; delete d.modelo;
+        if (TFr.eRevolucao(fr)) { fr.raio = Math.min(lx, lz) / 2; d.origem = { x: (fx0 + fx1) / 2, z: (fz0 + fz1) / 2 }; d.ang = 0; d.inicio = 0; d.fim = 1; }
+        else if (lx <= lz) { fr.vao = lx; d.origem = { x: fx0, z: fz0 }; d.ang = 0; d.inicio = 0; d.fim = lz; }
+        else { fr.vao = lz; d.origem = { x: fx1, z: fz0 }; d.ang = 90; d.inicio = 0; d.fim = lx; }   /* ang 90°: U = (0, 1) — o vão anda em +z; W = (−1, 0) — o comprimento anda em −x, por isso a origem é o canto (x1, z0) */
+        d.forma = fr;
+      }
       else if (dados.p1 && dados.p2 && !dados.p3) {
         var x0 = Math.min(dados.p1.x, dados.p2.x), x1 = Math.max(dados.p1.x, dados.p2.x), z0 = Math.min(dados.p1.z, dados.p2.z), z1 = Math.max(dados.p1.z, dados.p2.z);
         if (!(x1 - x0 > 0.3 && z1 - z0 > 0.3)) return { ok: false, motivo: "Retângulo pequeno demais para o telhado." };
@@ -457,6 +501,7 @@
       if (c.conjunto && !leve && d.modo !== "extrusao" && arr(d.contorno).length >= 3)
         return { ok: true, conjuntoPendente: true, contorno: d.contorno.map(function (q) { var o = { x: q.x, z: q.z }; if (q.pr != null && q.pr !== "") { o.pr = q.pr; if (q.pf) o.pf = q.pf; if (q.po != null) o.po = q.po; } return o; }), nivel: nivel, base: base,
                  resumo: "Contorno de " + n2(Math.abs(areaPoli(d.contorno)), 1) + " m²: clique a ARESTA onde cai a água (a calha) — a seta mostra o caimento — ou Enter para aceitar a sugerida." };
+      if (c.cor) d.cor = c.cor;   /* COR DA TELHA escolhida na ferramenta */
       var id = this.novoId(estado, "te"), op = T.op(id, d);
       if (!op) return { ok: false, motivo: "Telhado inválido: confira o contorno e as Propriedades." };
       var t = T.calcular(op, nivel ? [{ id: nivel.id, elevacao: +nivel.elevacao || 0 }] : []);
@@ -1037,6 +1082,9 @@
         var rgbT = pT[1] ? pT[1].split(",").map(Number) : (libT && libT.media ? libT.media : [0.8, 0.8, 0.8]);
         var mx = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(rgbT[0], rgbT[1], rgbT[2], THREE.SRGBColorSpace), metalness: 0.05, roughness: 0.55, side: THREE.DoubleSide });
         mx.userData.corLin = mx.color.clone(); mx.userData.rgba = [rgbT[0], rgbT[1], rgbT[2], 1];
+        /* 4º campo da chave = OPACIDADE (policarbonato, vidro, fibra translúcida — a cor da telha com transparência) */
+        var alT = pT[2] != null ? Number(pT[2]) : 1;
+        if (alT > 0 && alT < 1) { mx.transparent = true; mx.opacity = alT; mx.depthWrite = false; mx.userData.rgba[3] = alT; }
         if (libT && (!BTt.existe || BTt.existe(slugT))) { mx.userData.tex = { slug: slugT, escala: libT.m, asp: libT.asp || 1, fonte: "telha", classe: "", material: slugT }; mx.userData.corIfc = [rgbT[0], rgbT[1], rgbT[2]]; }
         M[k] = mx;
         return M[k];
@@ -1083,6 +1131,23 @@
       }
       arr(st.telhados).forEach(function (t) {
         if (!t || !t.ok) return;
+        /* TIPOS DE TELHADO PELA FORMA (17/12/2026): a telha com a onda seguindo a curva, na COR escolhida, e a estrutura que segue a
+           curva (js/bimtelhadoforma.js geometria) — no lugar das facetas planas da extrusão */
+        var TFg = global.BimTelhadoForma;
+        if (t.forma && TFg && TFg.geometria) {
+          var GF = null; try { GF = TFg.geometria(t); } catch (eF) { GF = null; }
+          if (GF && GF.grupos.length) {
+            var tlf = TM().telha(t.tipoId), famf = tlf ? tlf.familia : "";
+            GF.grupos.forEach(function (g) {
+              var mk = g.material === "aco" ? "chapa" : (g.corRgb ? "tex:" + g.textura + ":" + g.corRgb.join(",") + opacSufixo(g.transparencia) : /policarb|vidro|fibra de vidro/.test(famf) ? "tex:" + TFg.texturaDaTelha(tlf) + ":0.867,0.922,0.949:0.45" : (famf === "fibrocimento" ? "fibrocimento" : (famf === "concreto" ? "concretoTelha" : (/ceram/.test(famf) ? "ceramica" : "metalica"))));
+              var mt = self._mat(THREE, mk), me = new THREE.Mesh(self._geo(THREE, g.pos), mt);
+              me.userData.telhadoGrupo = g.chave;
+              addMesh(me, t.id, "IFCROOF", mt);
+            });
+            reg(t.id, "IFCROOF", "Telhado " + (t.formaRotulo || "") + (t.tipoTelhado ? " — " + t.tipoTelhado.rotulo : "") + " (sintético " + t.id + ")", { area: t.area, areaProjecao: t.areaProjecao, volume: t.volume, comprimento: t.cumeeira, contagem: 1 });
+            return;
+          }
+        }
         /* T1 — TELHADO PARAMÉTRICO: com o pacote (modelo), a estrutura e as telhas MODELADAS no lugar da placa do telhado.
            Malha mesclada: uma por material da estrutura e uma por água (por cima e por baixo) — js/bimtelhadoestrut.js geometria */
         var ESg = ESM();
@@ -1091,7 +1156,9 @@
           if (G && G.grupos.length) {
             var tlx = TM().telha(t.tipoId), fam = tlx ? tlx.familia : "";
             G.grupos.forEach(function (g) {
-              var mk = g.textura ? "tex:" + g.textura + (g.corRgb ? ":" + g.corRgb.join(",") : "") : g.material === "madeira" ? "madeiraEstr" : (g.material === "aco" ? "chapa" : (g.material === "telha-madeira" ? "madeira" : (g.material === "telha-nucleo" ? "nucleo-" + String(g.nucleo || "EPS").toLowerCase() : (fam === "fibrocimento" ? "fibrocimento" : (fam === "metalica" || fam === "sanduiche" ? "metalica" : (fam === "concreto" ? "concretoTelha" : "ceramica"))))));
+              /* COR DA TELHA (17/12/2026): a face de cima da telha na cor escolhida (t.cor); a de baixo e o núcleo ficam como o produto */
+              var corT = t.cor && TFg && TFg.corValida(t.cor) && /^telha-(?!baixo|nucleo)/.test(String(g.chave)) && g.material !== "telha-madeira" && g.material !== "telha-nucleo" ? TFg.rgbDe(t.cor.hex) : null;
+              var mk = corT ? "tex:" + TFg.texturaDaTelha(tlx) + ":" + corT.join(",") : g.textura ? "tex:" + g.textura + (g.corRgb ? ":" + g.corRgb.join(",") : "") : g.material === "madeira" ? "madeiraEstr" : (g.material === "aco" ? "chapa" : (g.material === "telha-madeira" ? "madeira" : (g.material === "telha-nucleo" ? "nucleo-" + String(g.nucleo || "EPS").toLowerCase() : (fam === "fibrocimento" ? "fibrocimento" : (fam === "metalica" || fam === "sanduiche" ? "metalica" : (fam === "concreto" ? "concretoTelha" : "ceramica"))))));
               var mt = self._mat(THREE, mk), me = new THREE.Mesh(self._geo(THREE, g.pos), mt);
               me.userData.telhadoGrupo = g.chave;   /* T5: o clique sabe se caiu na estrutura ou na telha (BimTelhadoPecaUI) */
               addMesh(me, t.id, "IFCROOF", mt);
@@ -1102,6 +1169,7 @@
         }
         var cam = t.tipoTelhado && t.tipoTelhado.camadas && t.tipoTelhado.camadas[0], mn = String(cam && cam.material || "").toLowerCase();
         var mat = self._mat(THREE, /fibro/.test(mn) ? "fibrocimento" : (/aço|aco|metal|eps/.test(mn) ? "metalica" : "ceramica")), esp = +t.espessura || 0.08;
+        if (t.cor && TFg && TFg.corValida(t.cor)) mat = self._mat(THREE, "tex:" + TFg.texturaDaTelha(TM().telha(t.tipoId)) + ":" + TFg.rgbDe(t.cor.hex).join(",") + opacSufixo(t.cor.transparencia));   /* COR DA TELHA */
         var camadas = t.tipoTelhado && arr(t.tipoTelhado.camadas).length > 1 ? t.tipoTelhado.camadas : null;
         arr(t.aguasCalc).forEach(function (ag) {
           ag.pecas.forEach(function (pc) {

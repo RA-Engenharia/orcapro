@@ -15508,7 +15508,7 @@
         { nome: "Obra", params: [ ro("peca-etapa", "Etapa", info.etapa), ro("peca-fase", "Fase", info.fase) ]
           .concat(el && el.detalhe ? [{ id: "peca-det", rotulo: "Detalhe", tipo: "botao", rotuloBotao: "Detalhe " + el.detalhe, fn: function () { self._pecaDetalhe(el.detalhe); } }] : []) },
         { nome: "Quantidades", params: [ ro("peca-comp", "Comprimento", num(q.comprimento, "m")), ro("peca-area", "Área", num(q.area, "m²")), ro("peca-vol", "Volume", num(q.volume, "m³")) ] }
-      ].concat(window.BimArqUI ? BimArqUI.secoesProps(info) : []).concat(window.BimDescidaUI ? BimDescidaUI.secoes(info) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(info) : []).concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []).concat([
+      ].concat(window.BimArqUI ? BimArqUI.secoesProps(info) : []).concat(window.BimDescidaUI ? BimDescidaUI.secoes(info) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(info) : []).concat(window.BimTelhadoFormaUI ? BimTelhadoFormaUI.secoes(info) : []).concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []).concat([
         { nome: "Dados", params: [ { id: "peca-ifc", rotulo: "Parâmetros do IFC", tipo: "botao", rotuloBotao: "Ver todos", fn: function () { self._bimVerProps(info); } },
           { id: "peca-familia-salvar", rotulo: "Banco de famílias", tipo: "botao", rotuloBotao: "Salvar família", fn: function () { self._bimSalvarFamilia(info); } } ] }
       ]);
@@ -15520,6 +15520,7 @@
         onMudar: function (pid, valor) {
           if (String(pid).indexOf("b2:") === 0 && window.BimArqUI) BimArqUI.mudar(info, pid, valor);   /* modelador B2 */
           else if (String(pid).indexOf("orc:") === 0 && window.OrcModeloUI) OrcModeloUI.mudar(info.uid, pid, valor);
+          else if (String(pid).indexOf("tfo:") === 0 && window.BimTelhadoFormaUI) BimTelhadoFormaUI.mudar(info.uid, pid, valor);   /* TELHADO: forma, cor e estrutura (js/bimtelhadoformaui.js) */
           return self._bimPropsPeca(info);
         }
       };
@@ -15570,6 +15571,7 @@
           if (window.BimArqUI) extras = extras.concat(BimArqUI.secoesExtrasPaleta(info));
           if (window.BimDescidaUI) extras = extras.concat(BimDescidaUI.secoes(info));
           if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado) extras = extras.concat(BimTelhadoPecaUI.secoesTelhado(info));   /* T5: peças editadas do telhado */
+          if (window.BimTelhadoFormaUI) extras = extras.concat(BimTelhadoFormaUI.secoes(info));   /* TELHADO: forma, cor da telha e estrutura que segue a curva */
           extras = extras.concat(this._pesoSecaoProps(el, ro)).concat(this._abrSecaoProps(info, ro)).concat(this._orcSecaoProps(info)).concat(window.BimEstilo ? BimEstilo.secaoProps(info) : []);
         }
       } catch (eX) {}
@@ -15583,6 +15585,7 @@
         if (String(pid).indexOf("b2:") === 0 && window.BimArqUI) BimArqUI.mudar(info, pid, valor);
         else if (String(pid).indexOf("orc:") === 0 && window.OrcModeloUI) OrcModeloUI.mudar(uid, pid, valor);
         else if (String(pid).indexOf("tpc:") === 0 && window.BimTelhadoParamUI) BimTelhadoParamUI.mudar(uid, pid, valor);   /* telhado paramétrico: V0 das terças */
+        else if (String(pid).indexOf("tfo:") === 0 && window.BimTelhadoFormaUI) BimTelhadoFormaUI.mudar(uid, pid, valor);   /* TELHADO: forma, cor e estrutura (js/bimtelhadoformaui.js) */
         try { BimShell.pintarProps(self._bimPropsPeca(info)); } catch (eR) {}
       } });
     },

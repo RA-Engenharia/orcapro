@@ -655,23 +655,25 @@
   }
 
   var PERFIS_TEL = { terca: "Ue 150 x 60 x 20 x 3,00", banzo: "Ue 150 x 60 x 20 x 3,00", diagonal: "Ue 100 x 50 x 17 x 2,28" };
+  /* familias: policarbonato, PVC e fibra de vidro (chapas) apoiam direto na terça como o fibrocimento; telha de vidro vai nas ripas
+     junto da cerâmica/concreto (telhas de fabricante, 17/12/2026 — js/bimtelhasfab.js) */
   var MODELOS = {
-    "mad-tesoura": { rotulo: "Madeira — tesoura + terça + caibro + ripa", mat: "madeira", tesoura: true, caibro: true, ripa: true, familias: ["ceramica", "concreto"],
+    "mad-tesoura": { rotulo: "Madeira — tesoura + terça + caibro + ripa", mat: "madeira", tesoura: true, caibro: true, ripa: true, familias: ["ceramica", "concreto", "vidro"],
                      dica: "Tesouras Howe do SINAPI a cada ≤ 3,2 m, terças sobre as pernas, caibros a 0,55 m, ripas pela galga da telha." },
-    "mad-terca": { rotulo: "Madeira — terça + caibro + ripa (terças nas paredes/oitões/pontaletes)", mat: "madeira", tesoura: false, caibro: true, ripa: true, familias: ["ceramica", "concreto"],
+    "mad-terca": { rotulo: "Madeira — terça + caibro + ripa (terças nas paredes/oitões/pontaletes)", mat: "madeira", tesoura: false, caibro: true, ripa: true, familias: ["ceramica", "concreto", "vidro"],
                    dica: "Terças apoiadas nas paredes e oitões (que sobem até o telhado) e em pontaletes onde não há parede." },
-    "mad-terca-direta": { rotulo: "Madeira — terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: false, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica"],
+    "mad-terca-direta": { rotulo: "Madeira — terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: false, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica", "policarbonato", "pvc", "fibra de vidro"],
                           dica: "A telha apoia direto nas terças, espaçadas pelo vão máximo do fabricante." },
     /* TELHADO APARENTE (17/11/2026, js/madcobertura.js): vigas de madeira sobre os pilares do modelo, terças sobre as vigas (sem tesoura e sem forro) */
-    "mad-viga": { rotulo: "Madeira aparente — vigas sobre pilares + terça (fibrocimento/termoacústica)", mat: "madeira", tesoura: true, viga: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica"],
+    "mad-viga": { rotulo: "Madeira aparente — vigas sobre pilares + terça (fibrocimento/termoacústica)", mat: "madeira", tesoura: true, viga: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica", "policarbonato", "pvc", "fibra de vidro"],
                   dica: "Vigas de madeira inclinadas sobre os pilares do modelo; a telha apoia direto nas terças." },
-    "mad-viga-cr": { rotulo: "Madeira aparente — vigas sobre pilares + terça + caibro + ripa", mat: "madeira", tesoura: true, viga: true, caibro: true, ripa: true, familias: ["ceramica", "concreto"],
+    "mad-viga-cr": { rotulo: "Madeira aparente — vigas sobre pilares + terça + caibro + ripa", mat: "madeira", tesoura: true, viga: true, caibro: true, ripa: true, familias: ["ceramica", "concreto", "vidro"],
                      dica: "Vigas de madeira inclinadas sobre os pilares do modelo, terças, caibros e ripas pela galga da telha." },
     "aco-trapezoidal": { rotulo: "Metálica — terça Ue + telha trapezoidal", mat: "aco", tesoura: true, caibro: false, ripa: false, familias: ["metalica"],
                          dica: "Terças Ue pelo vão máximo da telha; tesoura metálica (banzos Ue) onde não há parede/oitão." },
     /* PADRÕES (20/10/2026): fibrocimento/termoacústica sem laje, viga ou parede embaixo para os pontaletes do "terça direta" —
        o automático vai de tesoura, que vence o vão apoiada só nas paredes */
-    "mad-tesoura-terca": { rotulo: "Madeira — tesoura + terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica"],
+    "mad-tesoura-terca": { rotulo: "Madeira — tesoura + terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica", "policarbonato", "pvc", "fibra de vidro"],
                            dica: "Tesouras a cada ≤ 3,2 m e terças pelo vão máximo da telha, que apoia direto nelas." },
     "mad-onduline": { rotulo: "Madeira — tesoura + terça + caibro + ripa a 46 cm (Onduline)", mat: "madeira", tesoura: true, caibro: true, ripa: true, familias: ["ecologica"],
                       dica: "Telha ecológica Onduline sobre ripas 2,5×5 a cada 46 cm (o apoio do fabricante), caibros, terças e tesouras." },

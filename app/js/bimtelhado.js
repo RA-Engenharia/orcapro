@@ -116,6 +116,8 @@
   }
   function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
   function fin(v) { return typeof v === "number" && isFinite(v); }
+  /* TIPOS DE TELHADO PELA FORMA (17/12/2026): arco, abóbada, cúpula, shed, lanternim… — js/bimtelhadoforma.js */
+  function TF() { return dep("BimTelhadoForma", "./bimtelhadoforma.js"); }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function txt(v) { return v == null ? "" : String(v); }
   function r2(v) { return Math.round(v * 100) / 100; }
@@ -347,6 +349,25 @@
     TELHAS[k].perfil = { passo: 0.196, altura: 0.036, crista: 0.032, esp: 0.00043, partida: true, fonte: "valor de partida — conferir: perfil do trapézio TP-40 (" + F_KTP40 + ")" };
     TELHAS[k].fixacao = { texto: "parafuso autobrocante com arruela vedante, no alto do trapézio", porTelhaPorApoio: null, partida: true, fonte: "não verificado: a ficha não traz a fixação — o gerador conta 2 por telha por terça (valor de partida, conferir)" };
   });
+  /* TELHAS DE FABRICANTE (pesquisa de catálogos 12/2026): js/bimtelhasfab.js, GERADO por tools/gerar-telhas-fab.js a partir de
+     dados-fonte/telhas-catalogos/telhas-pesquisa-2026-12.json. Cada uma vira um TIPO (com `grupo` = a família, para a lista
+     agrupada) e a sua telha de catálogo: raio mínimo de curvatura, vão (no arco, na autoportante), peso, cores de fábrica.
+     ⚠ Os tipos antigos ficam como estão (ids e ordem): op gravada aponta para eles. */
+  var FAB = dep("BimTelhasFab", "./bimtelhasfab.js");
+  if (FAB) {
+    arr(FAB.TELHAS_FAB).forEach(function (n) {
+      if (!n || !n.id || temChave(TELHAS, n.id)) return;
+      TIPOS.push({ id: n.id, rotulo: n.rotulo, grupo: n.grupo, camadas: n.camadas });
+      TELHAS[n.id] = n.telha;
+    });
+    arr(FAB.CORES_EXTRA).forEach(function (x) { if (x && TELHAS[x.existente] && arr(x.cores).length) TELHAS[x.existente].cores = arr(TELHAS[x.existente].cores).concat(x.cores); });
+  }
+  /* o raio mínimo de curvatura da telha na espessura dada (m) — null quando o catálogo não traz */
+  function raioMinDaTelha(id, espMm) {
+    var t = telhaDe(id); if (!t) return null;
+    if (t.raioMinPorEspM && espMm != null && fin(t.raioMinPorEspM[String(Number(espMm))])) return t.raioMinPorEspM[String(Number(espMm))];
+    return fin(t.raioMinM) ? t.raioMinM : null;
+  }
   /* a inclinação PADRÃO de um tipo = a mínima do fabricante (null sem ela; a ferramenta mantém a que estava) */
   function inclinacaoPadrao(id) {
     var t = telhaDe(id); if (!t) return null;
@@ -985,6 +1006,57 @@
     return { aguas: aguas, arestas: [], P: null, Pb: null, beiral: 0, nArestas: 0 };
   }
 
+  /* ------------------------------------------------ FORMA (17/12/2026, js/bimtelhadoforma.js)
+     Perfil: cada CADEIA vira as águas da extrusão de sempre (a abertura entre cadeias fica vazia — lanternim, shed).
+     Revolução (cúpula, cone): cada FACETA plana da malha é uma água (plano pelos 3 primeiros pontos). */
+  function perfilResumoForma(forma) {
+    var T = TF(), u0 = 0, u1 = 1, y1 = 0;
+    if (T && T.eRevolucao(forma)) { var rv = T.revolucao(forma); if (rv.ok) { u0 = -rv.aneis[0].r; u1 = rv.aneis[0].r; y1 = rv.aneis[rv.aneis.length - 1].y; } }
+    else if (T) { var cd = T.cadeias(forma); if (cd.ok) { u0 = Infinity; u1 = -Infinity; cd.cadeias.forEach(function (c) { c.forEach(function (q) { if (q.u < u0) u0 = q.u; if (q.u > u1) u1 = q.u; if (q.y > y1) y1 = q.y; }); }); } }
+    if (!(u1 > u0)) { u0 = 0; u1 = 1; }
+    return [{ u: r6(u0), y: 0 }, { u: r6(u1), y: r6(y1) }];
+  }
+  function calcularForma(f, H0, avisos) {
+    var T = TF(), aguas = [];
+    if (T.eRevolucao(f.forma)) {
+      var rv = T.revolucao(f.forma); if (!rv.ok) { rv.avisos.forEach(function (a) { avisos.push(a); }); return null; }
+      rv.avisos.forEach(function (a) { avisos.push(a); });
+      T.facetas({ forma: f.forma, origem: f.origem, ang: f.ang, cotaApoio: H0 }).forEach(function (F, k) {
+        var P = F.pts, a = P[0], b = P[1], c = P[2];
+        var e1 = [b.x - a.x, b.y - a.y, b.z - a.z], e2 = [c.x - a.x, c.y - a.y, c.z - a.z];
+        var nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+        if (Math.abs(ny) < 1e-9) return;   /* faceta vertical: não é água em planta */
+        var bx = -nx / ny, bz = -nz / ny, pl = { a: a.y - bx * a.x - bz * a.z, bx: bx, bz: bz, s: Math.sqrt(bx * bx + bz * bz) };
+        var Q = P.map(function (q) { return [q.x, q.z]; }); if (areaSinal(Q) < 0) Q.reverse();
+        if (Math.abs(areaSinal(Q)) < 1e-10) return;
+        aguas.push(aguaDe(k, pl, [Q], pl.s));
+      });
+    } else {
+      var cd = T.cadeias(f.forma); if (!cd.ok) { cd.avisos.forEach(function (a) { avisos.push(a); }); return null; }
+      cd.avisos.forEach(function (a) { avisos.push(a); });
+      var perf0 = f.perfil;
+      cd.cadeias.forEach(function (c) {
+        f.perfil = c;
+        var g1 = calcularExtrusao(f, H0, []);   /* cadeia só vertical não tem água: sem aviso (a perna é telha no 3D, não água) */
+        if (g1) g1.aguas.forEach(function (ag) { ag.aresta = aguas.length; aguas.push(ag); });
+      });
+      f.perfil = perf0;
+    }
+    if (!aguas.length) { avisos.push("A forma não gerou nenhuma água: confira os parâmetros."); return null; }
+    return { aguas: aguas, arestas: [], P: null, Pb: null, beiral: 0, nArestas: 0 };
+  }
+  /* as medidas da forma: a ÁREA DA TELHA é a desenvolvida (inclui a curva e a perna vertical do calandrado — a planta não as vê);
+     cumeeira/espigão/rincão NÃO saem da junta das facetas (numa curva cada junta pareceria cumeeira) — saem da forma */
+  function medirForma(f) {
+    var T = TF(), A = T.areaDesenvolvida(f), Lw = num(f.fim, 0) - num(f.inicio, 0), tp = f.forma.tipo;
+    if (A > 0) { f.area = r6(A); f.volume = r6(A * num(f.espessura, 0)); }
+    f.cumeeira = tp === "calandrado" || tp === "mansarda" || tp === "lanternim" ? r6(Lw) : 0;
+    f.espigao = 0; f.rincao = 0; f.linhas = [];
+    f.calhaCentral = tp === "borboleta" ? r6(Lw) : (tp === "ondulado" ? r6(Lw * Math.max(0, num(f.forma.ondas, 1) - 1)) : 0);
+    f.nAguas = tp === "cupula" || tp === "conico" ? 1 : f.nAguas;
+    f.formaRotulo = (T.tipo(tp) || {}).rotulo || tp;
+  }
+
   /* o telhado DERIVADO (a fonte não muda). Inválido sai com ok:false e o
      motivo em avisos (aparece na tela; nunca some calado). */
   /* REVISOR T5 (20/10/2026) — BEIRAL CONTRA PAREDE MAIS ALTA. O defeito (Casa 487): o telhado da garagem encostado no
@@ -1050,7 +1122,7 @@
     f.tipoTelhado = t; f.tipoId = t.id; f.espessura = t.espessura;
     f.elevNivel = r6(elev); f.deslocBaseEf = r6(desl); f.cotaApoio = r6(elev + desl);
     f.modo = f.modo === "extrusao" ? "extrusao" : "perimetro";
-    var g = f.modo === "extrusao" ? calcularExtrusao(f, f.cotaApoio, avisos) : calcularPerimetro(f, f.cotaApoio, avisos, extra);
+    var g = f.modo === "extrusao" ? (f.forma && TF() ? calcularForma(f, f.cotaApoio, avisos) : calcularExtrusao(f, f.cotaApoio, avisos)) : calcularPerimetro(f, f.cotaApoio, avisos, extra);
     if (f.modo !== "extrusao" && furosDe(f).length) avisos.push("Telhado com pátio (furo): a madeira calcula o anel; o desenho das águas do BIM ainda não recorta o furo.");
     zerar(f);
     if (!g) { f.ok = false; f.avisos = avisos; return f; }
@@ -1060,7 +1132,11 @@
     f.beiralEf = g.beiral;
     f.beirais = g.Pb ? g.Pb.map(function (q) { return { x: r6(q[0]), z: r6(q[1]) }; }) : null;
     medir(f, g.Pb);
-    avisosDaTelha(f).forEach(function (a) { avisos.push(a); });
+    if (f.forma && f.modo === "extrusao" && TF()) medirForma(f);   /* ⚠ só extrusão: op de perímetro com `forma` (vinda da nuvem) perdia cumeeira/espigão/rincão */
+    var curvo = !!(f.forma && /^(arco|abobada|cupula|ondulado)$/.test(f.forma.tipo)), avT = avisosDaTelha(f);
+    /* FORMA CURVA: o alto do arco é quase plano — a "inclinação mínima" de telha plana não se aplica faceta a faceta; vale a flecha/raio mínimos do fabricante da calandrada */
+    if (curvo && avT.some(function (a) { return /abaixo do m[ií]nimo/i.test(a); })) { avT = avT.filter(function (a) { return !/abaixo do m[ií]nimo/i.test(a); }); avT.push("Telhado curvo: o alto do arco é quase plano. Use telha calandrada ou autoportante indicada para arco — a flecha e o raio mínimos são do fabricante (confira no catálogo dele)."); }
+    avT.forEach(function (a) { avisos.push(a); });
     if (avisos.length) f.avisos = avisos; else delete f.avisos;
     return f;
   }
@@ -1359,6 +1435,9 @@
     if (o.distMeio !== undefined) { if (o.distMeio !== null && !(fin(o.distMeio) && o.distMeio >= 0.1 && o.distMeio <= 3)) return false; algum = true; }
     /* CONJUNTO do Telhado paramétrico: forro, perfil da terça, linhas de apoio da obra, o cálculo e as fontes (null apaga) */
     if (o.conjunto !== undefined) { if (o.conjunto !== null && !conjuntoValido(o.conjunto)) return false; algum = true; }
+    /* FORMA (17/12/2026): { tipo, parâmetros numéricos } — objeto plano (a nuvem recusa lista dentro de lista); COR da telha { hex "#rrggbb", nome?, ral?, codigo? } */
+    if (o.forma !== undefined) { if (o.forma !== null) { var TFv = TF(); if (!obj(o.forma) || (TFv ? !TFv.valida(o.forma) : typeof o.forma.tipo !== "string")) return false; } algum = true; }
+    if (o.cor !== undefined) { if (o.cor !== null && !(obj(o.cor) && /^#[0-9A-Fa-f]{6}$/.test(String(o.cor.hex || "")) && ["nome", "ral", "codigo", "id"].every(function (k) { return o.cor[k] == null || (typeof o.cor[k] === "string" && o.cor[k].length <= 80); }) && (o.cor.transparencia == null || (fin(o.cor.transparencia) && o.cor.transparencia >= 0 && o.cor.transparencia <= 1)))) return false; algum = true; }
     /* MADEIRA CALCULADA (cobertura × módulo Madeira): o resultado do cálculo que volta para as peças — js/madcobertura.js (null apaga) */
     if (o.calcMadeira !== undefined) { if (o.calcMadeira !== null && !calcMadeiraValido(o.calcMadeira)) return false; algum = true; }
     /* CÓPIA do cálculo da versão anterior (migração): FORA do calcMadeira — recálculo e "voltar à madeira de partida" não a tocam; só o próprio campo null a apaga */
@@ -1440,7 +1519,7 @@
     return algum;
   }
 
-  var CAMPOS = ["modo", "contorno", "furos", "inclinacao", "beiral", "nivelId", "base", "deslocBase", "tipoId", "tipoTelhado", "unir", "perfil", "origem", "ang", "inicio", "fim", "inclinacoes", "modelo", "anexarParedes", "distMeio", "conjunto", "calcMadeira", "calcMadeiraV1"];
+  var CAMPOS = ["modo", "contorno", "furos", "inclinacao", "beiral", "nivelId", "base", "deslocBase", "tipoId", "tipoTelhado", "unir", "perfil", "origem", "ang", "inicio", "fim", "inclinacoes", "modelo", "anexarParedes", "distMeio", "conjunto", "calcMadeira", "calcMadeiraV1", "forma", "cor"];
   var CAMPOS_BORDA = ["telhado", "tipoBorda", "arestas", "largura", "altura", "cotaAuto", "declividadePct", "saidas", "semDescida", "alturaAuto", "recuo"];
   /* furos do telhado: sempre [{ pontos:[{x,z}] }] no disco; furosDe devolve [[[x, z]...]] (default []) */
   function furosDe(t) { return arr(t && t.furos).map(function (f) { return arr(f && f.pontos).map(function (q) { return [Number(q.x), Number(q.z)]; }); }).filter(function (P) { return P.length >= 3 && P.every(function (q) { return fin(q[0]) && fin(q[1]); }); }); }
@@ -1570,7 +1649,7 @@
     },
     TIPOS: TIPOS, MEDIDAS_PACOTE: MEDIDAS_PACOTE, TELHAS: TELHAS, LIM: LIM, BORDAS: BORDAS, INCL_PADRAO: INCL_PADRAO, CAMPOS: CAMPOS,
     tipo: function (id) { return tipoCatalogo(id) || normTipo(TIPOS[0]); },
-    telha: telhaDe, inclinacaoPadrao: inclinacaoPadrao, recobrimento: recobrimentoPara, dentro: dentro, pctGraus: pctGraus, avisosDaTelha: avisosDaTelha, comprimentoDaAgua: comprimentoDaAgua,
+    telha: telhaDe, raioMinDaTelha: raioMinDaTelha, inclinacaoPadrao: inclinacaoPadrao, recobrimento: recobrimentoPara, dentro: dentro, pctGraus: pctGraus, avisosDaTelha: avisosDaTelha, comprimentoDaAgua: comprimentoDaAgua,
     normTipo: normTipo,
     prepararContorno: prepararContorno,
     deslocar: deslocar,
@@ -1602,6 +1681,13 @@
         o.perfil = arr(d.perfil).map(function (q) { return { u: r6(Number(q.u)), y: r6(Number(q.y)) }; });
         o.origem = { x: r6(num(d.origem && d.origem.x, 0)), z: r6(num(d.origem && d.origem.z, 0)) };
         ["ang", "inicio", "fim"].forEach(function (k) { if (fin(Number(d[k]))) o[k] = r6(Number(d[k])); });
+        /* FORMA: os parâmetros vão na op; o perfil gravado é só o RESUMO de 2 pontos (pé → ponto mais alto) que os caminhos antigos
+           da extrusão esperam — ⚠ a fonte da verdade é `forma` (o calcular gera as cadeias dela a cada vez) */
+        var TFo = TF();
+        if (d.forma && TFo) {
+          o.forma = TFo.paraOp(d.forma); if (!o.forma) return null;
+          o.perfil = perfilResumoForma(o.forma);
+        }
       } else {
         var C = arr(d.contorno).map(function (q) { var p = pt(q); var x = { x: r6(p[0]), z: r6(p[1]) }; if (q && q.d === false) x.d = false; if (q && fin(Number(q.i)) && q.i !== null) x.i = Number(q.i); if (q && q.pr != null && q.pr !== "") { x.pr = q.pr; if (q.pf) x.pf = q.pf; if (fin(Number(q.po)) && q.po !== null) x.po = Number(q.po); } return x; });
         if (d.aguas === 1 || d.aguas === 2) {
@@ -1625,6 +1711,7 @@
       if (fin(Number(d.base)) && d.base !== null) o.base = r6(Number(d.base));
       if (fin(Number(d.deslocBase)) && d.deslocBase !== null) o.deslocBase = r6(Number(d.deslocBase));
       if (d.tipoId != null) o.tipoId = String(d.tipoId);
+      if (d.cor && TF() && TF().corValida(d.cor)) { o.cor = { hex: String(d.cor.hex).toUpperCase() }; ["nome", "ral", "codigo", "id"].forEach(function (k) { if (d.cor[k] != null) o.cor[k] = String(d.cor[k]).slice(0, 80); }); if (fin(d.cor.transparencia)) o.cor.transparencia = d.cor.transparencia; }
       return opTelhadoValida(o) ? o : null;
     },
     opBorda: function (id, d) {

@@ -279,13 +279,16 @@
       var pv = opts && opts.previa != null ? !!opts.previa : previa();
       var R = global.BimRibbon, T = TM();
       if (!pv || !R || !T || !BC() || !reg) return false;
-      var tipos = T.TIPOS.map(function (x) { return { id: "cob-tt-" + x.id, rotulo: x.rotulo, icone: "telhado" }; });
+      /* ⚠ as telhas de FABRICANTE (js/bimtelhasfab.js, dezenas, com grupo por família) ficam fora deste menu — o menu da fita não
+         agrupa e viraria uma lista de 70 linhas que passa da tela; elas estão na lista Tipo das Propriedades, agrupadas */
+      var nFab = T.TIPOS.filter(function (x) { return /^fab-/.test(x.id); }).length;
+      var tipos = T.TIPOS.filter(function (x) { return !/^fab-/.test(x.id); }).map(function (x) { return { id: "cob-tt-" + x.id, rotulo: x.rotulo, icone: "telhado" }; });
       R.acrescentar("arquitetura", "Arquitetura", "Cobertura completa", [
         { id: "cob-estrutura", rotulo: "Estrutura do\ntelhado", icone: "estrutura", grande: true, tipo: "menu",
           dica: "Gera (ou refaz) a estrutura do telhado pelo vão máximo da telha: terças, vigas principais e apoios nas paredes. Metálica (Ue + W) ou de madeira (seções do catálogo). PRÉ-DIMENSIONADO — confirmar no cálculo.",
           itens: [{ id: "cob-estr-auto", rotulo: "Pelo tipo da telha (sanduíche = aço, fibrocimento = madeira)", icone: "estrutura" }, { id: "cob-estr-aco", rotulo: "Metálica (terça Ue, viga W)", icone: "estrutura" },
                   { id: "cob-estr-madeira", rotulo: "De madeira (terça, viga, pontalete)", icone: "estrutura" }, { id: "cob-estr-verificar", rotulo: "Verificar no cálculo da estrutura de aço", icone: "calculadora" }] },
-        { id: "cob-telha", rotulo: "Tipo de\ntelha", icone: "telhado", grande: true, tipo: "menu", dica: "Troca o tipo de telha do telhado (sanduíche trapezoidal EPS/PIR com face inferior efeito madeira, fibrocimento 6 mm…). Os dados de catálogo trazem a fonte.", itens: tipos },
+        { id: "cob-telha", rotulo: "Tipo de\ntelha", icone: "telhado", grande: true, tipo: "menu", dica: (nFab ? "Mais " + nFab + " telhas de fabricante (calandrada, multidobra, autoportante, policarbonato, cerâmica, concreto…) na lista Tipo das Propriedades, por família. " : "") + "Troca o tipo de telha do telhado (sanduíche trapezoidal EPS/PIR com face inferior efeito madeira, fibrocimento 6 mm…). Os dados de catálogo trazem a fonte.", itens: tipos },
         { id: "cob-platibanda", rotulo: "Platibanda\ne rufos", icone: "parede", grande: true, dica: "Platibanda em volta do telhado com rufo de capa no topo e contra-rufo no encontro com a telha. Clique de novo para tirar." },
         { id: "cob-calha", rotulo: "Calha embutida\ne descidas", icone: "regua", grande: true, dica: "Calha embutida atrás da platibanda (na aresta do beiral) e uma descida por calha. Clique de novo para tirar." },
         { id: "cob-calha-calc", rotulo: "Calha pela\nNBR 10844", icone: "calculadora", grande: true, dica: "Vazão e capacidade da calha pela NBR 10844 (cálculo pluvial do módulo Hidrossanitário). Cidade fora da Tabela 5 fica pendente." },

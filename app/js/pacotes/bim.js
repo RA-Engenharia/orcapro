@@ -84411,6 +84411,5063 @@ global.InfMapaPlanta = InfMapaPlanta;
 if (typeof module !== "undefined" && module.exports) module.exports = InfMapaPlanta;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimtelhasfab.js ==== */
+try {
+(function (global) {
+"use strict";
+var TELHAS_FAB = [
+{
+"id": "fab-tuper-tpr-calandrada-17",
+"rotulo": "TPR Calandrada 17 0,65 mm (Tuper)",
+"grupo": "Metálica — calandrada",
+"camadas": [
+{
+"rotulo": "TPR Calandrada 17 (ondulada calandrada)",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00065
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "calandrada",
+"forma": "ondulada",
+"fabricante": "Tuper",
+"produto": "TPR Calandrada 17 (ondulada calandrada)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.65
+],
+"espessuraMm": 0.65,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.988,
+"dimensoes": null,
+"comprimentos": {
+"max_mm": 5000,
+"obs": "sob consulta"
+},
+"perfil": {
+"passo": 0.076,
+"altura": 0.017,
+"esp": 0.00065,
+"partida": true,
+"fonte": "catálogo: altura 17 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Branco",
+"ral": "RAL 9003",
+"codigo": null,
+"hex": "#ECECE7",
+"hexDeRal": true
+},
+{
+"nome": "Preto",
+"ral": "RAL 9004",
+"codigo": null,
+"hex": "#2B2B2C",
+"hexDeRal": true
+},
+{
+"nome": "Cinza Claro",
+"ral": "RAL 7035",
+"codigo": null,
+"hex": "#CBD0CC",
+"hexDeRal": true
+},
+{
+"nome": "Cinza",
+"ral": "RAL 7040",
+"codigo": null,
+"hex": "#9DA3A6",
+"hexDeRal": true
+},
+{
+"nome": "Azul",
+"ral": "RAL 5010",
+"codigo": null,
+"hex": "#004F7C",
+"hexDeRal": true
+},
+{
+"nome": "Verde",
+"ral": "RAL 6002",
+"codigo": null,
+"hex": "#325928",
+"hexDeRal": true
+},
+{
+"nome": "Amarelo",
+"ral": "RAL 1023",
+"codigo": null,
+"hex": "#F0CA00",
+"hexDeRal": true
+},
+{
+"nome": "Laranja",
+"ral": "RAL 2009",
+"codigo": null,
+"hex": "#E25303",
+"hexDeRal": true
+},
+{
+"nome": "Vermelho",
+"ral": "RAL 3000",
+"codigo": null,
+"hex": "#AF2B1E",
+"hexDeRal": true
+}
+],
+"coresTexto": [],
+"fonte": "Tuper — https://tuper-prd.s3.sa-east-1.amazonaws.com/uploads/2021/08/TUP_124_AF_Catalogo_Telhas_e_Perfis_11_WEB_Spread.pdf, PDF p.10 (impressa 19); largura útil p.12; cores p.4",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tuper-catalogo-telhas-perfis.pdf",
+"obs": "Espessura mínima 0,65 mm. Raio mínimo: não encontrado (catálogo traz só a fórmula da flecha do arco h=f(r,b)). TPR 17 recomendada para coberturas em arco, inclinação mínima recomendável 20% (versão reta). Cores pré-pintadas aço 0,43/0,50/0,65 mm; backer cinza claro.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tuper-tpr-calandrada-17)"
+}
+},
+{
+"id": "fab-tuper-tpr-multidobra-35",
+"rotulo": "TPR Multidobras 35 0,43 mm (Tuper)",
+"grupo": "Metálica — multidobra",
+"camadas": [
+{
+"rotulo": "TPR Multidobras 35",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00043
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "multidobra",
+"forma": "trapezoidal",
+"fabricante": "Tuper",
+"produto": "TPR Multidobras 35",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.43,
+0.5,
+0.65
+],
+"espessuraMm": 0.43,
+"raioMinM": 0.25,
+"raioMinPorEspM": null,
+"raioFonte": "Tuper — https://tuper-prd.s3.sa-east-1.amazonaws.com/uploads/2021/08/TUP_124_AF_Catalogo_Telhas_e_Perfis_11_WEB_Spread.pdf, PDF p.11 (impressa 21); largura útil p.12; cores p.4",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 1.05,
+"dimensoes": null,
+"comprimentos": {
+"LR1_min_mm": 400,
+"LR2_min_mm": 100,
+"LC": "R x ângulo / 57,3",
+"LT": "LC + LR1 + LR2",
+"angulo_interno": "variação de 7° em 7°, limite 175°",
+"obs": "comprimento limitado por transporte/manuseio"
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.035,
+"esp": 0.00043,
+"partida": true,
+"fonte": "catálogo: altura 35 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Branco",
+"ral": "RAL 9003",
+"codigo": null,
+"hex": "#ECECE7",
+"hexDeRal": true
+},
+{
+"nome": "Preto",
+"ral": "RAL 9004",
+"codigo": null,
+"hex": "#2B2B2C",
+"hexDeRal": true
+},
+{
+"nome": "Cinza Claro",
+"ral": "RAL 7035",
+"codigo": null,
+"hex": "#CBD0CC",
+"hexDeRal": true
+},
+{
+"nome": "Cinza",
+"ral": "RAL 7040",
+"codigo": null,
+"hex": "#9DA3A6",
+"hexDeRal": true
+},
+{
+"nome": "Azul",
+"ral": "RAL 5010",
+"codigo": null,
+"hex": "#004F7C",
+"hexDeRal": true
+},
+{
+"nome": "Verde",
+"ral": "RAL 6002",
+"codigo": null,
+"hex": "#325928",
+"hexDeRal": true
+},
+{
+"nome": "Amarelo",
+"ral": "RAL 1023",
+"codigo": null,
+"hex": "#F0CA00",
+"hexDeRal": true
+},
+{
+"nome": "Laranja",
+"ral": "RAL 2009",
+"codigo": null,
+"hex": "#E25303",
+"hexDeRal": true
+},
+{
+"nome": "Vermelho",
+"ral": "RAL 3000",
+"codigo": null,
+"hex": "#AF2B1E",
+"hexDeRal": true
+}
+],
+"coresTexto": [],
+"fonte": "Tuper — https://tuper-prd.s3.sa-east-1.amazonaws.com/uploads/2021/08/TUP_124_AF_Catalogo_Telhas_e_Perfis_11_WEB_Spread.pdf, PDF p.11 (impressa 21); largura útil p.12; cores p.4",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tuper-catalogo-telhas-perfis.pdf",
+"obs": "Trecho reto + curvo (estampagem transversal em pontos próximos). Ângulos de 15° a 175° conforme projeto. Espessuras = linha pré-pintada (p.4); espessura específica da multidobra: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tuper-tpr-multidobra-35)"
+}
+},
+{
+"id": "fab-tuper-tpr-multidobra-40",
+"rotulo": "TPR Multidobras 40 0,43 mm (Tuper)",
+"grupo": "Metálica — multidobra",
+"camadas": [
+{
+"rotulo": "TPR Multidobras 40",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00043
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "multidobra",
+"forma": "trapezoidal",
+"fabricante": "Tuper",
+"produto": "TPR Multidobras 40",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.43,
+0.5,
+0.65
+],
+"espessuraMm": 0.43,
+"raioMinM": 0.33,
+"raioMinPorEspM": null,
+"raioFonte": "Tuper — https://tuper-prd.s3.sa-east-1.amazonaws.com/uploads/2021/08/TUP_124_AF_Catalogo_Telhas_e_Perfis_11_WEB_Spread.pdf, PDF p.11 (impressa 21); largura útil p.12; cores p.4",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.98,
+"dimensoes": null,
+"comprimentos": {
+"LR1_min_mm": 400,
+"LR2_min_mm": 100,
+"LC": "R x ângulo / 57,3",
+"LT": "LC + LR1 + LR2",
+"angulo_interno": "variação de 5° em 5°, limite 180°"
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.00043,
+"partida": true,
+"fonte": "catálogo: altura 40 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Branco",
+"ral": "RAL 9003",
+"codigo": null,
+"hex": "#ECECE7",
+"hexDeRal": true
+},
+{
+"nome": "Preto",
+"ral": "RAL 9004",
+"codigo": null,
+"hex": "#2B2B2C",
+"hexDeRal": true
+},
+{
+"nome": "Cinza Claro",
+"ral": "RAL 7035",
+"codigo": null,
+"hex": "#CBD0CC",
+"hexDeRal": true
+},
+{
+"nome": "Cinza",
+"ral": "RAL 7040",
+"codigo": null,
+"hex": "#9DA3A6",
+"hexDeRal": true
+},
+{
+"nome": "Azul",
+"ral": "RAL 5010",
+"codigo": null,
+"hex": "#004F7C",
+"hexDeRal": true
+},
+{
+"nome": "Verde",
+"ral": "RAL 6002",
+"codigo": null,
+"hex": "#325928",
+"hexDeRal": true
+},
+{
+"nome": "Amarelo",
+"ral": "RAL 1023",
+"codigo": null,
+"hex": "#F0CA00",
+"hexDeRal": true
+},
+{
+"nome": "Laranja",
+"ral": "RAL 2009",
+"codigo": null,
+"hex": "#E25303",
+"hexDeRal": true
+},
+{
+"nome": "Vermelho",
+"ral": "RAL 3000",
+"codigo": null,
+"hex": "#AF2B1E",
+"hexDeRal": true
+}
+],
+"coresTexto": [],
+"fonte": "Tuper — https://tuper-prd.s3.sa-east-1.amazonaws.com/uploads/2021/08/TUP_124_AF_Catalogo_Telhas_e_Perfis_11_WEB_Spread.pdf, PDF p.11 (impressa 21); largura útil p.12; cores p.4",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tuper-catalogo-telhas-perfis.pdf",
+"obs": "Mesma observação de espessura da TPR 35.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tuper-tpr-multidobra-40)"
+}
+},
+{
+"id": "fab-ananda-calandrada-trapezoidal-at25",
+"rotulo": "Telha Calandrada Trapezoidal AT25/1020 0,65 mm (Ananda Metais)",
+"grupo": "Metálica — calandrada",
+"camadas": [
+{
+"rotulo": "Telha Calandrada Trapezoidal AT25/1020",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00065
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "calandrada",
+"forma": "trapezoidal",
+"fabricante": "Ananda Metais",
+"produto": "Telha Calandrada Trapezoidal AT25/1020",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.65
+],
+"espessuraMm": 0.65,
+"raioMinM": 40,
+"raioMinPorEspM": null,
+"raioFonte": "Ananda Metais — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-ananda-telhas.pdf, PDF p.14",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 1.02,
+"dimensoes": null,
+"comprimentos": {
+"max_mm": 10000
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.025,
+"esp": 0.00065,
+"partida": true,
+"fonte": "catálogo: altura 25 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Ananda Metais — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-ananda-telhas.pdf, PDF p.14",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/ananda-catalogo-telhas-2016.pdf",
+"obs": "'comprimento máximo é de 10 m com raio igual ou maior a 40.000 mm'; espessura mínima 0,65 mm. Catálogo de 2016 hospedado por revenda (famsteel), conferir edição atual. Cores Ananda: códigos P02–P17 sem nome (p.19), já registrados no sistema.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id ananda-calandrada-trapezoidal-at25)"
+}
+},
+{
+"id": "fab-ananda-calandrada-ondulada-at17",
+"rotulo": "Telha Ondulada Calandrada 0,65 mm (Ananda Metais)",
+"grupo": "Metálica — calandrada",
+"camadas": [
+{
+"rotulo": "Telha Ondulada Calandrada (AT17)",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00065
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "calandrada",
+"forma": "ondulada",
+"fabricante": "Ananda Metais",
+"produto": "Telha Ondulada Calandrada (AT17)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.65
+],
+"espessuraMm": 0.65,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.076,
+"altura": 0.017,
+"esp": 0.00065,
+"partida": true,
+"fonte": "catálogo: altura 17 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Ananda Metais — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-ananda-telhas.pdf, PDF p.14",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/ananda-catalogo-telhas-2016.pdf",
+"obs": "Espessura mínima 0,65 mm. Raio: a figura traz 'RAIO MAIOR OU IGUAL A 160…0 mm' com o texto partido na extração (provável 1.600 mm) — NÃO confirmado, ver figura p.14 antes de usar.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id ananda-calandrada-ondulada-at17)"
+}
+},
+{
+"id": "fab-ananda-multidobra",
+"rotulo": "Telha Multidobra (Ananda Metais)",
+"grupo": "Metálica — multidobra",
+"camadas": [
+{
+"rotulo": "Telha Multidobra",
+"material": "Aço galvalume pré-pintado",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "multidobra",
+"forma": "trapezoidal",
+"fabricante": "Ananda Metais",
+"produto": "Telha Multidobra",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": 0.35,
+"raioMinPorEspM": null,
+"raioFonte": "Ananda Metais — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-ananda-telhas.pdf, PDF p.15",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": {
+"arco_min_sem_sobreposicao_mm": 150,
+"CT": "CA + LR1 + LR2 <= 4000 mm",
+"angulo_interno": "70° a 180°"
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.0005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Ananda Metais — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-ananda-telhas.pdf, PDF p.15",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/ananda-catalogo-telhas-2016.pdf",
+"obs": "Tabela diz 'Raio Mínimo 350º com 180º' (unidade da linha = mm; leitura: R mín. 350 mm para 180°). Dobras transversais na chapa; uso típico cobertura→fechamento sem calha. Perfil base: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id ananda-multidobra)"
+}
+},
+{
+"id": "fab-regional-rtc-multidobra",
+"rotulo": "RTC Multidobra 0,5 mm (Regional Telhas)",
+"grupo": "Metálica — multidobra",
+"camadas": [
+{
+"rotulo": "RTC Multidobra (perfis RT 25, RT 35, RT 40)",
+"material": "Aço galvalume pré-pintado",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "multidobra",
+"forma": "trapezoidal",
+"fabricante": "Regional Telhas",
+"produto": "RTC Multidobra (perfis RT 25, RT 35, RT 40)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.5,
+0.95
+],
+"espessuraMm": 0.5,
+"raioMinM": 0.3,
+"raioMinPorEspM": null,
+"raioFonte": "Regional Telhas — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-regional-telhas.pdf, PDF p.6 (multidobra); p.8 (tabela RAL)",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": {
+"angulo_interno": "15° a 180°, de 5° em 5°",
+"LC": "R x ângulo / 57,3",
+"LR_min_sem_sobreposicao_mm": 200,
+"LR_min_com_sobreposicao_mm": 400,
+"LR_max_mm": 2500,
+"LT_max_mm": 5000,
+"angulo_dobra": "5°"
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.0005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "RAL 6002",
+"ral": "RAL 6002",
+"codigo": null,
+"hex": "#325928",
+"hexDeRal": true
+},
+{
+"nome": "RAL 7035",
+"ral": "RAL 7035",
+"codigo": null,
+"hex": "#CBD0CC",
+"hexDeRal": true
+},
+{
+"nome": "RAL 9003",
+"ral": "RAL 9003",
+"codigo": null,
+"hex": "#ECECE7",
+"hexDeRal": true
+},
+{
+"nome": "RAL 1023",
+"ral": "RAL 1023",
+"codigo": null,
+"hex": "#F0CA00",
+"hexDeRal": true
+},
+{
+"nome": "RAL 3000",
+"ral": "RAL 3000",
+"codigo": null,
+"hex": "#AF2B1E",
+"hexDeRal": true
+},
+{
+"nome": "RAL 5010",
+"ral": "RAL 5010",
+"codigo": null,
+"hex": "#004F7C",
+"hexDeRal": true
+}
+],
+"coresTexto": [],
+"fonte": "Regional Telhas — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-regional-telhas.pdf, PDF p.6 (multidobra); p.8 (tabela RAL)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/regionaltelhas-catalogo.pdf",
+"obs": "Espessura da chapa entre 0,50 e 0,95 mm (faixa). Larguras úteis dos perfis RT: não encontrado nesta página. Página AECweb da mesma empresa confirma os dados: https://www.aecweb.com.br/produto/telha-multidobra-regional-telhas/15692",
+"pesquisa": "pesquisa de catálogos 12/2026 (id regional-rtc-multidobra)"
+}
+},
+{
+"id": "fab-regional-rtc-calandrada-rt17",
+"rotulo": "RTC Calandrada Ondulada 0,65 mm (Regional Telhas)",
+"grupo": "Metálica — calandrada",
+"camadas": [
+{
+"rotulo": "RTC Calandrada Ondulada (RT 17)",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00065
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "calandrada",
+"forma": "ondulada",
+"fabricante": "Regional Telhas",
+"produto": "RTC Calandrada Ondulada (RT 17)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.65,
+0.95
+],
+"espessuraMm": 0.65,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.98,
+"dimensoes": null,
+"comprimentos": {
+"A_max_mm": 6000,
+"B_min_mm": 600,
+"C": "sob consulta"
+},
+"perfil": {
+"passo": 0.076,
+"altura": 0.017,
+"esp": 0.00065,
+"partida": true,
+"fonte": "catálogo: altura 17 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "RAL 6002",
+"ral": "RAL 6002",
+"codigo": null,
+"hex": "#325928",
+"hexDeRal": true
+},
+{
+"nome": "RAL 7035",
+"ral": "RAL 7035",
+"codigo": null,
+"hex": "#CBD0CC",
+"hexDeRal": true
+},
+{
+"nome": "RAL 9003",
+"ral": "RAL 9003",
+"codigo": null,
+"hex": "#ECECE7",
+"hexDeRal": true
+},
+{
+"nome": "RAL 1023",
+"ral": "RAL 1023",
+"codigo": null,
+"hex": "#F0CA00",
+"hexDeRal": true
+},
+{
+"nome": "RAL 3000",
+"ral": "RAL 3000",
+"codigo": null,
+"hex": "#AF2B1E",
+"hexDeRal": true
+},
+{
+"nome": "RAL 5010",
+"ral": "RAL 5010",
+"codigo": null,
+"hex": "#004F7C",
+"hexDeRal": true
+}
+],
+"coresTexto": [],
+"fonte": "Regional Telhas — https://blog.famsteel.com.br/wp-content/uploads/2016/12/catalogo-regional-telhas.pdf, PDF p.6; cores p.8",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/regionaltelhas-catalogo.pdf",
+"obs": "Faixa de espessura 0,65–0,95 mm. Cotas A/B/C da figura sem legenda (A provável corda/comprimento). Raio: não encontrado. Largura útil 980 vem do nome do perfil RT 17/980.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id regional-rtc-calandrada-rt17)"
+}
+},
+{
+"id": "fab-panatlantica-tc17-calandra",
+"rotulo": "Telha TC17 Calandra Ondulada 0,65 mm (Panatlântica)",
+"grupo": "Metálica — calandrada",
+"camadas": [
+{
+"rotulo": "Telha TC17 Calandra Ondulada",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00065
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "calandrada",
+"forma": "ondulada",
+"fabricante": "Panatlântica",
+"produto": "Telha TC17 Calandra Ondulada",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.65
+],
+"espessuraMm": 0.65,
+"raioMinM": 1,
+"raioMinPorEspM": null,
+"raioFonte": "Panatlântica — https://www.aecweb.com.br/produto/telha-tc17-calandra-ondulada/14797, página web",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.076,
+"altura": 0.017,
+"esp": 0.00065,
+"partida": true,
+"fonte": "catálogo: altura 17 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Panatlântica — https://www.aecweb.com.br/produto/telha-tc17-calandra-ondulada/14797, página web",
+"pdfLocal": null,
+"obs": "Espessura mínima 0,65 mm (menores comprometem a estética). Cores, comprimentos: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id panatlantica-tc17-calandra)"
+}
+},
+{
+"id": "fab-gravia-grc17-calandrada",
+"rotulo": "Telha Calandrada Ondulada GRC-17 0,65 mm (Gravia)",
+"grupo": "Metálica — calandrada",
+"camadas": [
+{
+"rotulo": "Telha Calandrada Ondulada GRC-17",
+"material": "Aço galvalume pré-pintado",
+"e": 0.00065
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "calandrada",
+"forma": "ondulada",
+"fabricante": "Gravia",
+"produto": "Telha Calandrada Ondulada GRC-17",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.65,
+0.95
+],
+"espessuraMm": 0.65,
+"raioMinM": 1.2,
+"raioMinPorEspM": null,
+"raioFonte": "Gravia — https://www.aecweb.com.br/produto/telha-calandrada-ondulada-grc-17/17694, página web",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.99,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.076,
+"altura": 0.017,
+"esp": 0.00065,
+"partida": true,
+"fonte": "catálogo: altura 17 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Gravia — https://www.aecweb.com.br/produto/telha-calandrada-ondulada-grc-17/17694, página web",
+"pdfLocal": null,
+"obs": "Faixa 0,65–0,95 mm; raio mínimo varia com a espessura (tabela não publicada). Largura útil 990 mm (recobrimento simples) / 914 mm (recobrimento duplo). Pré-pintada 1 ou 2 faces; cores: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id gravia-grc17-calandrada)"
+}
+},
+{
+"id": "fab-perfilor-lr-17",
+"rotulo": "Telha LR-17 plana ou calandrada (Perfilor)",
+"grupo": "Metálica — calandrada",
+"camadas": [
+{
+"rotulo": "Telha LR-17 plana ou calandrada",
+"material": "Aço galvalume pré-pintado",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "calandrada",
+"forma": "ondulada",
+"fabricante": "Perfilor (ArcelorMittal)",
+"produto": "Telha LR-17 plana ou calandrada",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.992,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.076,
+"altura": 0.017,
+"esp": 0.0005,
+"partida": true,
+"fonte": "catálogo: altura 17 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Perfilor (ArcelorMittal) — https://www.aecweb.com.br/produto/telha-lr-17/8016, página web",
+"pdfLocal": null,
+"obs": "Largura útil 916 mm ou 992 mm; recobrimento lateral duplo; cobertura plana ou em arco. Raio, espessuras, cores: não encontrado (catálogo Perfilor não acessível sem formulário; link ArcelorMittal deu 404).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id perfilor-lr-17)"
+}
+},
+{
+"id": "fab-perfilor-telhas-curvas-multidobra",
+"rotulo": "Telhas Curvas (Perfilor)",
+"grupo": "Metálica — multidobra",
+"camadas": [
+{
+"rotulo": "Telhas Curvas (trapezoidal multidobra)",
+"material": "Aço galvalume pré-pintado",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "multidobra",
+"forma": "trapezoidal",
+"fabricante": "Perfilor (ArcelorMittal)",
+"produto": "Telhas Curvas (trapezoidal multidobra)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.0005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Perfilor (ArcelorMittal) — https://www.aecweb.com.br/produto/telhas-curvas/8017, página web",
+"pdfLocal": null,
+"obs": "Trechos retos e curvos com vincos transversais; sob medida. Raio, espessura, cores: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id perfilor-telhas-curvas-multidobra)"
+}
+},
+{
+"id": "fab-perfilor-lr-zip-53",
+"rotulo": "Telha Zipada LR-ZIP 53 (Perfilor)",
+"grupo": "Metálica",
+"camadas": [
+{
+"rotulo": "Telha Zipada LR-ZIP 53",
+"material": "Aço galvalume pré-pintado",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "zipada",
+"forma": "trapezoidal",
+"fabricante": "Perfilor (ArcelorMittal)",
+"produto": "Telha Zipada LR-ZIP 53",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.445,
+"dimensoes": null,
+"comprimentos": {
+"max_m": 60
+},
+"perfil": {
+"passo": 0.445,
+"altura": 0.053,
+"esp": 0.0005,
+"partida": false,
+"fonte": "catálogo: altura 53 mm"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Perfilor (ArcelorMittal) — https://www.aecweb.com.br/produto/telha-zipada-lr-zip-53/3242, página web",
+"pdfLocal": null,
+"obs": "Clips deslizantes, sem perfuração. Altura 53 deduzida do nome do perfil. Curvatura/raio, espessura, cores: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id perfilor-lr-zip-53)"
+}
+},
+{
+"id": "fab-isoeste-multidobras",
+"rotulo": "Telhas Multidobras (Kingspan Isoeste)",
+"grupo": "Metálica — multidobra",
+"camadas": [
+{
+"rotulo": "Telhas Multidobras (TP-40, OND-17, TP-100, Isotelha PIR/EPS)",
+"material": "Aço galvalume pré-pintado",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "multidobra",
+"forma": "trapezoidal",
+"fabricante": "Kingspan Isoeste",
+"produto": "Telhas Multidobras (TP-40, OND-17, TP-100, Isotelha PIR/EPS)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.98,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.0005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Kingspan Isoeste — https://www.kingspanisoeste.com.br (catalogo geral de produtos, PDF baixado pela parte B), PDF p.35",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/isoeste-catalogo-produtos.pdf",
+"obs": "Larguras útil/total: TP-40 980/1032; OND-17 995/1092; TP-100 952/1000; p/ Isotelha PIR 1000; p/ Isotelha EPS 1000 (total 1050). OND-17 indicada para coberturas em arco (p.34). Raio mínimo, espessuras e cores da multidobra: não encontrado (cores RAL da linha Isoeste já no sistema).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id isoeste-multidobras)"
+}
+},
+{
+"id": "fab-cba-votoral-af18-988",
+"rotulo": "Telha Votoral Ondulada AF18/988 (CBA)",
+"grupo": "Metálica",
+"camadas": [
+{
+"rotulo": "Telha Votoral Ondulada AF18/988",
+"material": "Alumínio",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "ondulada",
+"forma": "ondulada",
+"fabricante": "CBA (Votoral, alumínio)",
+"produto": "Telha Votoral Ondulada AF18/988",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.988,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.076,
+"altura": 0.0185,
+"esp": 0.0005,
+"partida": false,
+"fonte": "catálogo: passo 76 mm, altura 18.5 mm"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "CBA (Votoral, alumínio) — https://api.aecweb.com.br/cls/catalogos/cba/catalogo_telhas_cba.pdf, PDF p.4",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/cba-catalogo-telhas.pdf",
+"obs": "Alumínio. Recomendada para estruturas em arco; 'para pequenos raios e ângulos fechados é necessário que se calandre'. Largura útil 988 (912 com recobrimento duplo), largura total 1072. Raio mínimo sem calandrar: não encontrado. Catálogo antigo (cita 2007).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id cba-votoral-af18-988)"
+}
+},
+{
+"id": "fab-telaport-imap-850",
+"rotulo": "Cobertura autoportante IMAP-850 0,95 mm (Telaport)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Cobertura autoportante IMAP-850 (plana e arqueada)",
+"material": "Aço galvalume",
+"e": 0.00095
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Telaport",
+"produto": "Cobertura autoportante IMAP-850 (plana e arqueada)",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [
+0.95,
+1.11,
+1.25,
+1.55
+],
+"espessuraMm": 0.95,
+"raioMinM": 98,
+"raioMinPorEspM": {
+"0.95": 98,
+"1.11": 65,
+"1.25": 58
+},
+"raioFonte": "Telaport — https://telaport.com.br/wp-content/uploads/2024/11/MANUAL-TECNICO-TELAPORT.pdf, PDF p.3 (chapas), p.6 (vãos/peso), p.10 (tabela de flecha e raio)",
+"vaoMaxEntreApoios": 14,
+"vaoMaxPorEsp": {
+"0.95": 14,
+"1.11": 17.5,
+"1.25": 23,
+"1.55": 40
+},
+"vaoMaxPlanaPorEsp": {
+"0.95": 13,
+"1.11": 15,
+"1.25": 16,
+"1.55": 18
+},
+"vaoFonte": "Telaport — https://telaport.com.br/wp-content/uploads/2024/11/MANUAL-TECNICO-TELAPORT.pdf, PDF p.3 (chapas), p.6 (vãos/peso), p.10 (tabela de flecha e raio) (vão do ARCO autoportante, sem terças)",
+"pesoKgM2": 11.16,
+"pesoPorEsp": {
+"0.95": 11.16,
+"1.11": 13.17,
+"1.25": 14.64,
+"1.55": 18.17
+},
+"pesoKgPeca": null,
+"pesoFonte": "Telaport — https://telaport.com.br/wp-content/uploads/2024/11/MANUAL-TECNICO-TELAPORT.pdf, PDF p.3 (chapas), p.6 (vãos/peso), p.10 (tabela de flecha e raio)",
+"inclinacaoMinPct": 3,
+"inclinacaoFonte": "Telaport — https://telaport.com.br/wp-content/uploads/2024/11/MANUAL-TECNICO-TELAPORT.pdf, PDF p.3 (chapas), p.6 (vãos/peso), p.10 (tabela de flecha e raio)",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.82,
+"dimensoes": null,
+"comprimentos": {
+"chapa_largura_mm": 1200,
+"perfilado_em_obra": true
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.00095,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Telaport — https://telaport.com.br/wp-content/uploads/2024/11/MANUAL-TECNICO-TELAPORT.pdf, PDF p.3 (chapas), p.6 (vãos/peso), p.10 (tabela de flecha e raio)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/telaport-manual-tecnico.pdf",
+"obs": "Flecha máx. arqueada: 0,23/0,55/1,15/5,08 m (0,95/1,11/1,25/1,55). Beiral máx. 3,5/4,0/4,5/5,0 m. Tabela p.10: vão 12–30 m com flecha 0,18–2,92 m e comprimento da telha (ex.: vão 20 m → flecha 0,87 m, telha 20,10 m). Arco gera empuxo: tirantes e contraventamento. Inclinação 3% = versão plana. Sobrecarga até 120 kg/m². Cores: pré-pintado 'nas mais variadas cores' (não encontrado lista).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id telaport-imap-850)",
+"balanco": null
+}
+},
+{
+"id": "fab-blocotelha-bt70-arco",
+"rotulo": "Perfil trapezoidal BT70-A 0,7 mm (Blocotelha)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Perfil trapezoidal BT70-A (arco autoportante)",
+"material": "Aço galvalume",
+"e": 0.0007
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Blocotelha (Portugal)",
+"produto": "Perfil trapezoidal BT70-A (arco autoportante)",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [
+0.7,
+0.8,
+1
+],
+"espessuraMm": 0.7,
+"raioMinM": 15,
+"raioMinPorEspM": null,
+"raioFonte": "Blocotelha (Portugal) — https://www.blocotelha.com/files/uploads/2025/05/Autoportante-Brochure-PT-ES-V1.0.pdf, PDF p.15 (tabela), p.9 (cores)",
+"vaoMaxEntreApoios": 14,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Blocotelha (Portugal) — https://www.blocotelha.com/files/uploads/2025/05/Autoportante-Brochure-PT-ES-V1.0.pdf, PDF p.15 (tabela), p.9 (cores) (vão do ARCO autoportante, sem terças)",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": {
+"tabela_vao_m": [
+5,
+6,
+7,
+8,
+9,
+10,
+11,
+12,
+13,
+14
+],
+"espessura_mm": [
+0.7,
+0.7,
+0.7,
+0.7,
+0.7,
+0.8,
+0.8,
+0.8,
+1,
+1
+],
+"raio_m": [
+18,
+18,
+18,
+18,
+18,
+15,
+15,
+15,
+18,
+18
+],
+"flecha_m": [
+0.17,
+0.25,
+0.34,
+0.45,
+0.57,
+0.86,
+1.04,
+1.25,
+1.21,
+1.42
+]
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.0007,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [
+"qualquer cor da carta RAL (acrílica ou poliuretano)"
+],
+"fonte": "Blocotelha (Portugal) — https://www.blocotelha.com/files/uploads/2025/05/Autoportante-Brochure-PT-ES-V1.0.pdf, PDF p.15 (tabela), p.9 (cores)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/blocotelha-autoportante.pdf",
+"obs": "Fabricante europeu (referência de geometria, não é produto do mercado brasileiro). Aço S280 GD+Z. Flecha de serviço L/250, montagem L/180.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id blocotelha-bt70-arco)",
+"balanco": null
+}
+},
+{
+"id": "fab-blocotelha-bt114-arco",
+"rotulo": "Perfil trapezoidal BT114-A 0,8 mm (Blocotelha)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Perfil trapezoidal BT114-A (arco autoportante)",
+"material": "Aço galvalume",
+"e": 0.0008
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Blocotelha (Portugal)",
+"produto": "Perfil trapezoidal BT114-A (arco autoportante)",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [
+0.8,
+1,
+1.25
+],
+"espessuraMm": 0.8,
+"raioMinM": 22,
+"raioMinPorEspM": null,
+"raioFonte": "Blocotelha (Portugal) — https://www.blocotelha.com/files/uploads/2025/05/Autoportante-Brochure-PT-ES-V1.0.pdf, PDF p.17",
+"vaoMaxEntreApoios": 26,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Blocotelha (Portugal) — https://www.blocotelha.com/files/uploads/2025/05/Autoportante-Brochure-PT-ES-V1.0.pdf, PDF p.17 (vão do ARCO autoportante, sem terças)",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": {
+"tabela_vao_m": [
+15,
+16,
+17,
+18,
+19,
+20,
+21,
+22,
+23,
+24,
+25,
+26
+],
+"espessura_mm": [
+0.8,
+0.8,
+0.8,
+0.8,
+0.8,
+0.8,
+1,
+1,
+1.25,
+1.25,
+1.25,
+1.25
+],
+"raio_m": [
+22,
+22,
+24,
+24,
+24,
+24,
+26,
+26,
+30,
+30,
+32,
+32
+],
+"flecha_m": [
+1.32,
+1.51,
+1.56,
+1.75,
+1.96,
+2.18,
+2.21,
+2.44,
+2.29,
+2.5,
+2.54,
+2.76
+]
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.0008,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [
+"qualquer cor da carta RAL"
+],
+"fonte": "Blocotelha (Portugal) — https://www.blocotelha.com/files/uploads/2025/05/Autoportante-Brochure-PT-ES-V1.0.pdf, PDF p.17",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/blocotelha-autoportante.pdf",
+"obs": "Fabricante europeu; aço S280 GD+Z. Útil como tabela vão×raio×flecha para o gerador de arco.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id blocotelha-bt114-arco)",
+"balanco": null
+}
+},
+{
+"id": "fab-santoandre-a259-autoportante",
+"rotulo": "Telha Autoportante A259 0,8 mm (Santo André Ind.)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Telha Autoportante A259",
+"material": "Aço galvalume",
+"e": 0.0008
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Santo André Ind.",
+"produto": "Telha Autoportante A259",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [
+0.8,
+0.95,
+1.25,
+1.55
+],
+"espessuraMm": 0.8,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": 17,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Santo André Ind. — https://www.aecweb.com.br/produto/telha-autoportante-a259/17660, página web (vão do ARCO autoportante, sem terças)",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 2,
+"inclinacaoFonte": "Santo André Ind. — https://www.aecweb.com.br/produto/telha-autoportante-a259/17660, página web",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.88,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.0008,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Santo André Ind. — https://www.aecweb.com.br/produto/telha-autoportante-a259/17660, página web",
+"pdfLocal": null,
+"obs": "Natural, pré ou pós-pintada; cores, raio e flecha: não encontrado. Linha A120 (mesmo fabricante): inclinação mín. 3%, demais dados não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id santoandre-a259-autoportante)",
+"balanco": null
+}
+},
+{
+"id": "fab-marko-roll-on",
+"rotulo": "Roll-on (Marko Sistemas Metálicos)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Roll-on (cobertura metálica autoportante integrada)",
+"material": "Aço galvalume",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Marko Sistemas Metálicos",
+"produto": "Roll-on (cobertura metálica autoportante integrada)",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 1,
+"inclinacaoFonte": "Marko Sistemas Metálicos — https://www.aecweb.com.br/produto/roll-on-sistema-de-cobertura-metalica/2787, página web",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.0005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Branco (cobertura pré-pintada)",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+},
+{
+"nome": "Metálico ou branco (estrutura pós-pintada)",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Marko Sistemas Metálicos — https://www.aecweb.com.br/produto/roll-on-sistema-de-cobertura-metalica/2787, página web",
+"pdfLocal": null,
+"obs": "Bobinas desenroladas formam canais contínuos; grandes vãos sem pilares intermediários (valor não encontrado). Caimento 1%.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id marko-roll-on)",
+"balanco": null
+}
+},
+{
+"id": "fab-multiporte-autoportante",
+"rotulo": "Telha metálica autoportante (Multiporte)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Telha metálica autoportante",
+"material": "Aço galvalume",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Multiporte",
+"produto": "Telha metálica autoportante",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": 45,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Multiporte — https://www.aecweb.com.br/produto/telha-metalica-autoportante-multiporte/47344, página web (vão do ARCO autoportante, sem terças)",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.0005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Multiporte — https://www.aecweb.com.br/produto/telha-metalica-autoportante-multiporte/47344, página web",
+"pdfLocal": null,
+"obs": "Aço ZAR230+, Z275, NBR 7008; cor conforme cliente. Perfil, espessura, flecha: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id multiporte-autoportante)",
+"balanco": null
+}
+},
+{
+"id": "fab-colortelha-t150-autoportante",
+"rotulo": "Telha Autoportante T150 0,65 mm (Colortelha)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Telha Autoportante T150",
+"material": "Aço galvalume",
+"e": 0.00065
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Colortelha",
+"produto": "Telha Autoportante T150",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [
+0.65
+],
+"espessuraMm": 0.65,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": 8,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Colortelha — https://www.aecweb.com.br/produto/telha-autoportante-t150/30977, página web (vão do ARCO autoportante, sem terças)",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.398,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.00065,
+"partida": true,
+"fonte": "catálogo: altura 150 mm; valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Colortelha — https://www.aecweb.com.br/produto/telha-autoportante-t150/30977, página web",
+"pdfLocal": null,
+"obs": "Vão máx. entre apoios 8 m; espessura '0,65 ou superior' (página escreve 'm', erro de digitação). Altura 150 deduzida do nome. Cores: não encontrado. Mesmo anunciante: T17/T17 calandrada só para galpões em arco, vão máx. 2 m entre apoios.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id colortelha-t150-autoportante)",
+"balanco": null
+}
+},
+{
+"id": "fab-imasa-autoportante",
+"rotulo": "Telhas autoportantes (Imasa)",
+"grupo": "Metálica — autoportante (arco sem terça)",
+"camadas": [
+{
+"rotulo": "Telhas autoportantes (arco e plana)",
+"material": "Aço galvalume",
+"e": 0.0005
+}
+],
+"telha": {
+"familia": "metalica",
+"subfamilia": "autoportante",
+"forma": "trapezoidal",
+"fabricante": "Imasa",
+"produto": "Telhas autoportantes (arco e plana)",
+"curvavel": true,
+"autoportante": true,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": "não verificado: o catálogo consultado não traz o raio mínimo — confira com o fabricante",
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": {
+"arco_max_m": 40,
+"plana_max_m": 20
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.15,
+"esp": 0.0005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Imasa — https://www.aecweb.com.br/produto/telhas-imasa-autoportantes/3621, página web",
+"pdfLocal": null,
+"obs": "Zincada; perfil, espessura, vão: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id imasa-autoportante)",
+"balanco": null
+}
+},
+{
+"id": "fab-tegula-double-s",
+"rotulo": "Telha de concreto Double S (Tégula)",
+"grupo": "Concreto",
+"camadas": [
+{
+"rotulo": "Telha de concreto Double S",
+"material": "Telha de concreto",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "concreto",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Tégula (grupo Eternit)",
+"produto": "Telha de concreto Double S",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": 44.72,
+"pesoPorEsp": null,
+"pesoKgPeca": 4.3,
+"pesoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 3 (PDF); folheto técnico p.1-2",
+"inclinacaoMinPct": 30,
+"inclinacaoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 3 (PDF); folheto técnico p.1-2",
+"pecasM2": 10.4,
+"galga": {
+"m": 0.32,
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 3 (PDF); folheto técnico p.1-2"
+},
+"larguraUtilM": null,
+"dimensoes": "420 x 330 (útil 320 x 300)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Marfim Palha",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+},
+{
+"nome": "Bege Colonial",
+"ral": null,
+"codigo": null,
+"hex": "#CDB48E",
+"aproximado": true
+},
+{
+"nome": "Bege Damasco",
+"ral": null,
+"codigo": null,
+"hex": "#CDB48E",
+"aproximado": true
+},
+{
+"nome": "Vermelho",
+"ral": null,
+"codigo": null,
+"hex": "#9E3A2B",
+"aproximado": true
+},
+{
+"nome": "Cinza Grafite",
+"ral": null,
+"codigo": null,
+"hex": "#3E4144",
+"aproximado": true
+},
+{
+"nome": "Cinza Pérola",
+"ral": null,
+"codigo": null,
+"hex": "#D9D6CF",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 3 (PDF); folheto técnico p.1-2",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tegula-catalogo-produtos.pdf",
+"obs": "Galga máxima 32 cm; sobreposição longitudinal mín. 10 cm; peso seco NBR 13858-2 (saturado 49,2 kg/m² na tabela comparativa). Em topo de morro/litoral usar 35%. Acabamentos Clássico e Performance. 'Marfim Palha' aparece deslocado no texto extraído (atribuição ao Double S provável, conferir). Tégula é a linha de concreto do grupo Eternit (vale como 'Eternit concreto'). Folheto: tegula-folheto-tradicao-doubles-plana.pdf.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tegula-double-s)"
+}
+},
+{
+"id": "fab-tegula-plana",
+"rotulo": "Telha de concreto Plana (Tégula)",
+"grupo": "Concreto",
+"camadas": [
+{
+"rotulo": "Telha de concreto Plana",
+"material": "Telha de concreto",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "concreto",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Tégula (grupo Eternit)",
+"produto": "Telha de concreto Plana",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": 50.96,
+"pesoPorEsp": null,
+"pesoKgPeca": 4.9,
+"pesoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"inclinacaoMinPct": 50,
+"inclinacaoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"pecasM2": 10.4,
+"galga": {
+"m": 0.32,
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)"
+},
+"larguraUtilM": null,
+"dimensoes": "420 x 330 (útil 320 x 300)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Marfim Palha",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+},
+{
+"nome": "Cinza Grafite",
+"ral": null,
+"codigo": null,
+"hex": "#3E4144",
+"aproximado": true
+},
+{
+"nome": "Cinza Pérola",
+"ral": null,
+"codigo": null,
+"hex": "#D9D6CF",
+"aproximado": true
+}
+],
+"coresTexto": [
+"Ocre",
+"Ocre Grafitado"
+],
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tegula-catalogo-produtos.pdf",
+"obs": "Inclinação mínima 50% sem FreshFoil e 35% com subcobertura FreshFoil; 55% em regiões de vento. Galga 32 cm obrigatória p/ telha fotovoltaica Plana. Frisos intercalados entre 50 e 100%; acima de 130% amarrar. Cores listadas em conjunto para Plana e Duo Plana. Tabela comparativa: 51,0 kg/m² seco, 56,1 saturado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tegula-plana)"
+}
+},
+{
+"id": "fab-tegula-duo-plana",
+"rotulo": "Telha de concreto Duo Plana (Tégula)",
+"grupo": "Concreto",
+"camadas": [
+{
+"rotulo": "Telha de concreto Duo Plana",
+"material": "Telha de concreto",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "concreto",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Tégula (grupo Eternit)",
+"produto": "Telha de concreto Duo Plana",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": 50.96,
+"pesoPorEsp": null,
+"pesoKgPeca": 4.9,
+"pesoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"inclinacaoMinPct": 50,
+"inclinacaoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"pecasM2": 10.4,
+"galga": {
+"m": 0.32,
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)"
+},
+"larguraUtilM": null,
+"dimensoes": "420 x 330 (útil 320 x 300)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Marfim Palha",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+},
+{
+"nome": "Cinza Grafite",
+"ral": null,
+"codigo": null,
+"hex": "#3E4144",
+"aproximado": true
+},
+{
+"nome": "Cinza Pérola",
+"ral": null,
+"codigo": null,
+"hex": "#D9D6CF",
+"aproximado": true
+}
+],
+"coresTexto": [
+"Ocre",
+"Ocre Grafitado"
+],
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tegula-catalogo-produtos.pdf",
+"obs": "Mesma especificação da Plana (catálogo agrupa 'Plana e Duo Plana'): 50% sem FreshFoil / 35% com. Cores listadas em conjunto com a Plana (não há separação por modelo).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tegula-duo-plana)"
+}
+},
+{
+"id": "fab-tegula-big",
+"rotulo": "Telha de concreto BIG (Tégula)",
+"grupo": "Concreto",
+"camadas": [
+{
+"rotulo": "Telha de concreto BIG",
+"material": "Telha de concreto",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "concreto",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Tégula (grupo Eternit)",
+"produto": "Telha de concreto BIG",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": 40.9,
+"pesoPorEsp": null,
+"pesoKgPeca": 5.4,
+"pesoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG04021_Folheto-Tecnico-BIG_WEB.pdf, folheto p.1-2; catálogo p.4-5",
+"inclinacaoMinPct": 30,
+"inclinacaoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG04021_Folheto-Tecnico-BIG_WEB.pdf, folheto p.1-2; catálogo p.4-5",
+"pecasM2": 7.5,
+"galga": {
+"m": 0.405,
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG04021_Folheto-Tecnico-BIG_WEB.pdf, folheto p.1-2; catálogo p.4-5"
+},
+"larguraUtilM": null,
+"dimensoes": "475 x 365 (útil 405 x 325)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Bege Colonial",
+"ral": null,
+"codigo": null,
+"hex": "#CDB48E",
+"aproximado": true
+},
+{
+"nome": "Marfim Palha",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+},
+{
+"nome": "Vermelho",
+"ral": null,
+"codigo": null,
+"hex": "#9E3A2B",
+"aproximado": true
+},
+{
+"nome": "Cinza Grafite",
+"ral": null,
+"codigo": null,
+"hex": "#3E4144",
+"aproximado": true
+},
+{
+"nome": "Cinza Pérola",
+"ral": null,
+"codigo": null,
+"hex": "#D9D6CF",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG04021_Folheto-Tecnico-BIG_WEB.pdf, folheto p.1-2; catálogo p.4-5",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tegula-folheto-big.pdf",
+"obs": "Peso molhado 45 kg/m². Uma tabela do catálogo dá 5,3 kg/peça e 39,8 kg/m²; a tabela BIG x cerâmica dá 5,4 kg e 40,9 kg/m² (igual ao folheto). 35% em regiões de vento. Galga 40,5 cm obrigatória p/ BIG-F10 fotovoltaica. Também em tegula-catalogo-produtos.pdf.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tegula-big)"
+}
+},
+{
+"id": "fab-tegula-prime",
+"rotulo": "Telha de concreto Prime (Tégula)",
+"grupo": "Concreto",
+"camadas": [
+{
+"rotulo": "Telha de concreto Prime (acabamento mineral + verniz, perfil Tradição)",
+"material": "Telha de concreto",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "concreto",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Tégula (grupo Eternit)",
+"produto": "Telha de concreto Prime (acabamento mineral + verniz, perfil Tradição)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": 47.84,
+"pesoPorEsp": null,
+"pesoKgPeca": 4.6,
+"pesoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"inclinacaoMinPct": 30,
+"inclinacaoFonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"pecasM2": 10.4,
+"galga": {
+"m": 0.32,
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)"
+},
+"larguraUtilM": null,
+"dimensoes": "420 x 330 (útil 320 x 300)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Branco Alva",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+},
+{
+"nome": "Marfim Mediterrâneo",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+},
+{
+"nome": "Vermelho Tinto",
+"ral": null,
+"codigo": null,
+"hex": "#9E3A2B",
+"aproximado": true
+},
+{
+"nome": "Cinza Ebony",
+"ral": null,
+"codigo": null,
+"hex": "#8F9496",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Tégula (grupo Eternit) — https://tegula.com.br/wp-content/uploads/2023/10/TEG00321_Novo-Catalogo-de-produtos-Tegula_F-1-1-1.pdf, 2 (PDF)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/tegula-catalogo-produtos.pdf",
+"obs": "Prime é acabamento 'disponível apenas para o perfil Tradição' — geometria igual à Tradição já cadastrada; entra aqui pelas cores e peso próprios.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id tegula-prime)"
+}
+},
+{
+"id": "fab-vogel-espanhola",
+"rotulo": "Telha cerâmica Espanhola (Cerâmica Cláudio Vogel)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Espanhola (modelo 40, tipo colonial grande)",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "capa-canal",
+"fabricante": "Cerâmica Cláudio Vogel",
+"produto": "Telha cerâmica Espanhola (modelo 40, tipo colonial grande)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 3.2,
+"pesoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1 (folha única)",
+"inclinacaoMinPct": 50,
+"inclinacaoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1 (folha única)",
+"pecasM2": 8.8,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "495 x 295 x 80 (alt.)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.24,
+"altura": 0.08,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Natural",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+}
+],
+"coresTexto": [
+"cód. 7330 (poliéster)",
+"cód. 7380 (poliéster)",
+"cód. 5230 (poliéster)",
+"cód. 5080 (poliéster)",
+"cód. 7360 (poliéster)",
+"cód. 5160 (poliéster)",
+"cód. 5040 (poliéster)",
+"cód. 7290 (poliéster)",
+"cód. 7440 (poliéster)",
+"cód. 5010 (poliéster)",
+"cód. 7240 (poliéster)",
+"cód. 5030 (poliéster)",
+"cód. 7200 (poliéster)",
+"cód. 7310 (poliéster)",
+"cód. 7270 (poliéster)",
+"cód. 7190 (poliéster)",
+"cód. 7230 (poliéster)",
+"cód. 7410 (poliéster)",
+"cód. 5070 (poliéster)",
+"cód. 5250 (poliéster)",
+"cód. 5090 (poliéster)",
+"cód. 7400 (poliéster)",
+"cód. 7260 (poliéster)",
+"cód. 7320 (poliéster)",
+"cód. 9060 (esmaltada)",
+"cód. 8010 (esmaltada)",
+"cód. 8020 (esmaltada)",
+"cód. 8030 (esmaltada)",
+"cód. 8040 (esmaltada)",
+"cód. 8050 (esmaltada)",
+"cód. 8060 (esmaltada)",
+"cód. 8070 (esmaltada)",
+"cód. 8080 (esmaltada)",
+"cód. 8090 (esmaltada)",
+"cód. 9000 (esmaltada)",
+"cód. 9010 (esmaltada)",
+"cód. 9040 (esmaltada)",
+"cód. 9030 (esmaltada)",
+"cód. 3020 (envelhecida)",
+"cód. 3000 (envelhecida)",
+"cód. 3040 (envelhecida)",
+"cód. 3050 (envelhecida)",
+"cód. 3030 (envelhecida)"
+],
+"fonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1 (folha única)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/vogel-telhas.pdf",
+"obs": "Semelhante à colonial, maior que a portuguesa. Cores: catálogo traz só códigos (sem nome) para poliéster, esmaltadas e envelhecidas, comuns a todos os modelos; 'as cores deste catálogo são apenas referências'. Galga: não informada (catálogo manda medir a partir de 5 telhas do lote). Vãos > 6 m: +3% de caimento por metro. Fixar com prego/parafuso acima de 55%.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vogel-espanhola)"
+}
+},
+{
+"id": "fab-vogel-marselhesa",
+"rotulo": "Telha cerâmica Marselhesa (Cerâmica Cláudio Vogel)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Marselhesa (modelo 20, semiplana)",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Cerâmica Cláudio Vogel",
+"produto": "Telha cerâmica Marselhesa (modelo 20, semiplana)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 2.7,
+"pesoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"inclinacaoMinPct": 50,
+"inclinacaoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"pecasM2": 15,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "400 x 230 x 40 (alt.)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Natural",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+}
+],
+"coresTexto": [
+"cód. 7330 (poliéster)",
+"cód. 7380 (poliéster)",
+"cód. 5230 (poliéster)",
+"cód. 5080 (poliéster)",
+"cód. 7360 (poliéster)",
+"cód. 5160 (poliéster)",
+"cód. 5040 (poliéster)",
+"cód. 7290 (poliéster)",
+"cód. 7440 (poliéster)",
+"cód. 5010 (poliéster)",
+"cód. 7240 (poliéster)",
+"cód. 5030 (poliéster)",
+"cód. 7200 (poliéster)",
+"cód. 7310 (poliéster)",
+"cód. 7270 (poliéster)",
+"cód. 7190 (poliéster)",
+"cód. 7230 (poliéster)",
+"cód. 7410 (poliéster)",
+"cód. 5070 (poliéster)",
+"cód. 5250 (poliéster)",
+"cód. 5090 (poliéster)",
+"cód. 7400 (poliéster)",
+"cód. 7260 (poliéster)",
+"cód. 7320 (poliéster)",
+"cód. 9060 (esmaltada)",
+"cód. 8010 (esmaltada)",
+"cód. 8020 (esmaltada)",
+"cód. 8030 (esmaltada)",
+"cód. 8040 (esmaltada)",
+"cód. 8050 (esmaltada)",
+"cód. 8060 (esmaltada)",
+"cód. 8070 (esmaltada)",
+"cód. 8080 (esmaltada)",
+"cód. 8090 (esmaltada)",
+"cód. 9000 (esmaltada)",
+"cód. 9010 (esmaltada)",
+"cód. 9040 (esmaltada)",
+"cód. 9030 (esmaltada)",
+"cód. 3020 (envelhecida)",
+"cód. 3000 (envelhecida)",
+"cód. 3040 (envelhecida)",
+"cód. 3050 (envelhecida)",
+"cód. 3030 (envelhecida)"
+],
+"fonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/vogel-telhas.pdf",
+"obs": "Telha semiplana. Cores: catálogo traz só códigos (sem nome) para poliéster, esmaltadas e envelhecidas, comuns a todos os modelos; 'as cores deste catálogo são apenas referências'. Galga: não informada (catálogo manda medir a partir de 5 telhas do lote). Vãos > 6 m: +3% de caimento por metro. Fixar com prego/parafuso acima de 55%.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vogel-marselhesa)"
+}
+},
+{
+"id": "fab-vogel-francesa",
+"rotulo": "Telha cerâmica Francesa (Cerâmica Cláudio Vogel)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Francesa (modelo 30)",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Cerâmica Cláudio Vogel",
+"produto": "Telha cerâmica Francesa (modelo 30)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 2.6,
+"pesoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"inclinacaoMinPct": 50,
+"inclinacaoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"pecasM2": 15.6,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "400 x 225 x 50 (alt.)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Natural",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+}
+],
+"coresTexto": [
+"cód. 7330 (poliéster)",
+"cód. 7380 (poliéster)",
+"cód. 5230 (poliéster)",
+"cód. 5080 (poliéster)",
+"cód. 7360 (poliéster)",
+"cód. 5160 (poliéster)",
+"cód. 5040 (poliéster)",
+"cód. 7290 (poliéster)",
+"cód. 7440 (poliéster)",
+"cód. 5010 (poliéster)",
+"cód. 7240 (poliéster)",
+"cód. 5030 (poliéster)",
+"cód. 7200 (poliéster)",
+"cód. 7310 (poliéster)",
+"cód. 7270 (poliéster)",
+"cód. 7190 (poliéster)",
+"cód. 7230 (poliéster)",
+"cód. 7410 (poliéster)",
+"cód. 5070 (poliéster)",
+"cód. 5250 (poliéster)",
+"cód. 5090 (poliéster)",
+"cód. 7400 (poliéster)",
+"cód. 7260 (poliéster)",
+"cód. 7320 (poliéster)",
+"cód. 9060 (esmaltada)",
+"cód. 8010 (esmaltada)",
+"cód. 8020 (esmaltada)",
+"cód. 8030 (esmaltada)",
+"cód. 8040 (esmaltada)",
+"cód. 8050 (esmaltada)",
+"cód. 8060 (esmaltada)",
+"cód. 8070 (esmaltada)",
+"cód. 8080 (esmaltada)",
+"cód. 8090 (esmaltada)",
+"cód. 9000 (esmaltada)",
+"cód. 9010 (esmaltada)",
+"cód. 9040 (esmaltada)",
+"cód. 9030 (esmaltada)",
+"cód. 3020 (envelhecida)",
+"cód. 3000 (envelhecida)",
+"cód. 3040 (envelhecida)",
+"cód. 3050 (envelhecida)",
+"cód. 3030 (envelhecida)"
+],
+"fonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/vogel-telhas.pdf",
+"obs": "Encaixe nos 4 lados. AECweb (produto 3533) confirma 40 x 22,5 x 5 cm, 2,6 kg, 50%. Cores: catálogo traz só códigos (sem nome) para poliéster, esmaltadas e envelhecidas, comuns a todos os modelos; 'as cores deste catálogo são apenas referências'. Galga: não informada (catálogo manda medir a partir de 5 telhas do lote). Vãos > 6 m: +3% de caimento por metro. Fixar com prego/parafuso acima de 55%.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vogel-francesa)"
+}
+},
+{
+"id": "fab-vogel-portuguesa",
+"rotulo": "Telha cerâmica Portuguesa (Cerâmica Cláudio Vogel)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Portuguesa (modelo 10)",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Cerâmica Cláudio Vogel",
+"produto": "Telha cerâmica Portuguesa (modelo 10)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 2.35,
+"pesoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"inclinacaoMinPct": 36,
+"inclinacaoFonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"pecasM2": 16.5,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "410 x 240 x 60 (alt.)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Natural",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+}
+],
+"coresTexto": [
+"cód. 7330 (poliéster)",
+"cód. 7380 (poliéster)",
+"cód. 5230 (poliéster)",
+"cód. 5080 (poliéster)",
+"cód. 7360 (poliéster)",
+"cód. 5160 (poliéster)",
+"cód. 5040 (poliéster)",
+"cód. 7290 (poliéster)",
+"cód. 7440 (poliéster)",
+"cód. 5010 (poliéster)",
+"cód. 7240 (poliéster)",
+"cód. 5030 (poliéster)",
+"cód. 7200 (poliéster)",
+"cód. 7310 (poliéster)",
+"cód. 7270 (poliéster)",
+"cód. 7190 (poliéster)",
+"cód. 7230 (poliéster)",
+"cód. 7410 (poliéster)",
+"cód. 5070 (poliéster)",
+"cód. 5250 (poliéster)",
+"cód. 5090 (poliéster)",
+"cód. 7400 (poliéster)",
+"cód. 7260 (poliéster)",
+"cód. 7320 (poliéster)",
+"cód. 9060 (esmaltada)",
+"cód. 8010 (esmaltada)",
+"cód. 8020 (esmaltada)",
+"cód. 8030 (esmaltada)",
+"cód. 8040 (esmaltada)",
+"cód. 8050 (esmaltada)",
+"cód. 8060 (esmaltada)",
+"cód. 8070 (esmaltada)",
+"cód. 8080 (esmaltada)",
+"cód. 8090 (esmaltada)",
+"cód. 9000 (esmaltada)",
+"cód. 9010 (esmaltada)",
+"cód. 9040 (esmaltada)",
+"cód. 9030 (esmaltada)",
+"cód. 3020 (envelhecida)",
+"cód. 3000 (envelhecida)",
+"cód. 3040 (envelhecida)",
+"cód. 3050 (envelhecida)",
+"cód. 3030 (envelhecida)"
+],
+"fonte": "Cerâmica Cláudio Vogel — http://api.aecweb.com.br/cls/catalogos/claudio_vogel/telhas.pdf, 1",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/vogel-telhas.pdf",
+"obs": "O título do bloco não saiu na extração; nome 'Portuguesa' inferido (único modelo da lista de cores sem bloco próprio; texto: 'modelo mais tradicional... aspecto colonial'). Conferir no PDF. Cores: catálogo traz só códigos (sem nome) para poliéster, esmaltadas e envelhecidas, comuns a todos os modelos; 'as cores deste catálogo são apenas referências'. Galga: não informada (catálogo manda medir a partir de 5 telhas do lote). Vãos > 6 m: +3% de caimento por metro. Fixar com prego/parafuso acima de 55%.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vogel-portuguesa)"
+}
+},
+{
+"id": "fab-vogel-super-americana",
+"rotulo": "Telha cerâmica Super Americana (Cerâmica Cláudio Vogel)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Super Americana",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Cerâmica Cláudio Vogel",
+"produto": "Telha cerâmica Super Americana",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 4.3,
+"pesoFonte": "Cerâmica Cláudio Vogel — https://www.aecweb.com.br/produto/telha-super-americana/3530, página de produto",
+"inclinacaoMinPct": 36,
+"inclinacaoFonte": "Cerâmica Cláudio Vogel — https://www.aecweb.com.br/produto/telha-super-americana/3530, página de produto",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "530 x 290 x 60 (alt.)",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Natural",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+}
+],
+"coresTexto": [
+"Esmaltada (qualquer cor)",
+"Poliéster",
+"Envelhecida"
+],
+"fonte": "Cerâmica Cláudio Vogel — https://www.aecweb.com.br/produto/telha-super-americana/3530, página de produto",
+"pdfLocal": null,
+"obs": "Peças/m² e galga: não encontrado. Vãos > 6 m: +3%/m. Não consta do PDF vogel-telhas.pdf (dados da página AECweb).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vogel-super-americana)"
+}
+},
+{
+"id": "fab-faulim-americana",
+"rotulo": "Telha cerâmica Americana (Faulim)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Americana",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Faulim",
+"produto": "Telha cerâmica Americana",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 2.7,
+"pesoFonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": 12.5,
+"galga": {
+"m": 0.365,
+"fonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto"
+},
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/faulim-americana-francesa.pdf",
+"obs": "Galga = galga mínima 36,5 cm. PDF baixado (faulim-americana-francesa.pdf) é só imagem e traz cabeçalho 'Cerâmica Laranjal' — dados vieram da página AECweb atribuída à Faulim. Dimensões, inclinação mínima e cores: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id faulim-americana)"
+}
+},
+{
+"id": "fab-faulim-italiana",
+"rotulo": "Telha cerâmica Italiana (Faulim)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Italiana",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Faulim",
+"produto": "Telha cerâmica Italiana",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 3.2,
+"pesoFonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": 13,
+"galga": {
+"m": 0.366,
+"fonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto"
+},
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/faulim-americana-francesa.pdf",
+"obs": "Galga mínima 36,6 cm. PDF baixado (faulim-americana-francesa.pdf) é só imagem e traz cabeçalho 'Cerâmica Laranjal' — dados vieram da página AECweb atribuída à Faulim. Dimensões, inclinação mínima e cores: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id faulim-italiana)"
+}
+},
+{
+"id": "fab-faulim-francesa",
+"rotulo": "Telha cerâmica Francesa (Faulim)",
+"grupo": "Cerâmica",
+"camadas": [
+{
+"rotulo": "Telha cerâmica Francesa",
+"material": "Telha cerâmica",
+"e": 0.015
+}
+],
+"telha": {
+"familia": "ceramica",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Faulim",
+"produto": "Telha cerâmica Francesa",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 3.2,
+"pesoFonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": 16.2,
+"galga": {
+"m": 0.312,
+"fonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto"
+},
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.015,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Faulim — https://www.aecweb.com.br/produto/telhas-americanas-e-francesas/30238, página de produto",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/faulim-americana-francesa.pdf",
+"obs": "Fonte escreve 'galga mínima 31,2' sem unidade; assumido cm como nos outros modelos. PDF baixado (faulim-americana-francesa.pdf) é só imagem e traz cabeçalho 'Cerâmica Laranjal' — dados vieram da página AECweb atribuída à Faulim. Dimensões, inclinação mínima e cores: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id faulim-francesa)"
+}
+},
+{
+"id": "fab-replaex-multilux-alveolar",
+"rotulo": "Chapa de policarbonato alveolar Multilux 4 mm (Replaex)",
+"grupo": "Policarbonato",
+"camadas": [
+{
+"rotulo": "Chapa de policarbonato alveolar Multilux",
+"material": "Policarbonato",
+"e": 0.004
+}
+],
+"telha": {
+"familia": "policarbonato",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Replaex (marca Multilux, distribuída pela Polysolution)",
+"produto": "Chapa de policarbonato alveolar Multilux",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+4,
+6,
+8,
+10
+],
+"espessuraMm": 4,
+"raioMinM": 0.7,
+"raioMinPorEspM": {
+"4": 0.7,
+"6": 1.05,
+"8": 1.4,
+"10": 1.75
+},
+"raioFonte": "Replaex (marca Multilux, distribuída pela Polysolution) — http://www.polysolution.com.br/v_2016/wp-content/uploads/2011/09/CHAPA-de-Policarbonato-Alveolar-Convencional-Polysolution.pdf, 2-3",
+"vaoMaxEntreApoios": 0.43,
+"vaoMaxPorEsp": {
+"4": 0.43,
+"6": 0.535,
+"8": 0.71,
+"10": 1.06
+},
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Replaex (marca Multilux, distribuída pela Polysolution) — http://www.polysolution.com.br/v_2016/wp-content/uploads/2011/09/CHAPA-de-Policarbonato-Alveolar-Convencional-Polysolution.pdf, 2-3",
+"pesoKgM2": 0.8,
+"pesoPorEsp": {
+"4": 0.8,
+"6": 1.3,
+"8": 1.5,
+"10": 1.7
+},
+"pesoKgPeca": null,
+"pesoFonte": "Replaex (marca Multilux, distribuída pela Polysolution) — http://www.polysolution.com.br/v_2016/wp-content/uploads/2011/09/CHAPA-de-Policarbonato-Alveolar-Convencional-Polysolution.pdf, 2-3",
+"inclinacaoMinPct": 10,
+"inclinacaoFonte": "Replaex (marca Multilux, distribuída pela Polysolution) — http://www.polysolution.com.br/v_2016/wp-content/uploads/2011/09/CHAPA-de-Policarbonato-Alveolar-Convencional-Polysolution.pdf, 2-3",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "1050 x 6000 (padrão; outras sob consulta)",
+"comprimentos": [
+6000
+],
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.004,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Cristal",
+"ral": null,
+"codigo": null,
+"hex": "#DDEBF2",
+"aproximado": true,
+"transparencia": 0.7
+},
+{
+"nome": "Leitoso",
+"ral": null,
+"codigo": null,
+"hex": "#EEF0EE",
+"aproximado": true,
+"transparencia": 0.25
+},
+{
+"nome": "Bronze",
+"ral": null,
+"codigo": null,
+"hex": "#8A6A45",
+"aproximado": true,
+"transparencia": 0.45
+},
+{
+"nome": "Fumê",
+"ral": null,
+"codigo": null,
+"hex": "#5C6166",
+"aproximado": true,
+"transparencia": 0.45
+},
+{
+"nome": "Azul",
+"ral": null,
+"codigo": null,
+"hex": "#2F5A8A",
+"aproximado": true
+},
+{
+"nome": "Verde",
+"ral": null,
+"codigo": null,
+"hex": "#3F6B45",
+"aproximado": true
+},
+{
+"nome": "Amarelo",
+"ral": null,
+"codigo": null,
+"hex": "#E5C039",
+"aproximado": true
+},
+{
+"nome": "Vermelho",
+"ral": null,
+"codigo": null,
+"hex": "#9E3A2B",
+"aproximado": true
+},
+{
+"nome": "Laranja",
+"ral": null,
+"codigo": null,
+"hex": "#D9692A",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Replaex (marca Multilux, distribuída pela Polysolution) — http://www.polysolution.com.br/v_2016/wp-content/uploads/2011/09/CHAPA-de-Policarbonato-Alveolar-Convencional-Polysolution.pdf, 2-3",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/polysolution-alveolar-convencional.pdf",
+"obs": "Valores por espessura (chave = mm). Raio mínimo = 175 x espessura. Vão = distância máx. entre apoios em aplicação plana (caimento mínimo 10%, flecha 50 mm, apoio em 4 bordas). Curva: até 1060 mm entre apoios conforme faixa de raio. Garantia 10 anos (6, 8 e 10 mm); 6 mm existe em 2 versões (1,30 kg/m² ambas). Linha refletiva/Infra Red na página da Polysolution (Cristal Refletiva, Fumê Refletiva, Bronze Refletiva, Ouro Bronze, Azul/Verde Refletivo, Pérola Full Reflective, Opal). Lista de cores do PDF sem indicação de quais espessuras.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id replaex-multilux-alveolar)"
+}
+},
+{
+"id": "fab-vick-policarbonato-compacto",
+"rotulo": "Chapa de policarbonato compacto 2 mm (Vick)",
+"grupo": "Policarbonato",
+"camadas": [
+{
+"rotulo": "Chapa de policarbonato compacto",
+"material": "Policarbonato",
+"e": 0.002
+}
+],
+"telha": {
+"familia": "policarbonato",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Vick",
+"produto": "Chapa de policarbonato compacto",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+2,
+3,
+4,
+5,
+6,
+8,
+10
+],
+"espessuraMm": 2,
+"raioMinM": 0.2,
+"raioMinPorEspM": {
+"2": 0.2,
+"3": 0.3,
+"4": 0.4,
+"5": 0.5,
+"6": 0.6,
+"8": 0.8,
+"10": 1
+},
+"raioFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34381/catalogo_policarbonato_compacto.pdf, 1, 2, 5, 6",
+"vaoMaxEntreApoios": 0.6,
+"vaoMaxPorEsp": {
+"3": 0.6,
+"4": 0.8,
+"5": 0.95,
+"6": 1.1,
+"8": 1.3,
+"10": 1.5
+},
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34381/catalogo_policarbonato_compacto.pdf, 1, 2, 5, 6",
+"pesoKgM2": 2.4,
+"pesoPorEsp": {
+"2": 2.4,
+"3": 3.6,
+"4": 4.8,
+"5": 6,
+"6": 7.2,
+"8": 9.6,
+"10": 12
+},
+"pesoKgPeca": null,
+"pesoFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34381/catalogo_policarbonato_compacto.pdf, 1, 2, 5, 6",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.002,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Cristal",
+"ral": null,
+"codigo": null,
+"hex": "#DDEBF2",
+"aproximado": true,
+"transparencia": 0.7
+},
+{
+"nome": "Azul",
+"ral": null,
+"codigo": null,
+"hex": "#2F5A8A",
+"aproximado": true
+},
+{
+"nome": "Verde",
+"ral": null,
+"codigo": null,
+"hex": "#3F6B45",
+"aproximado": true
+},
+{
+"nome": "Bronze",
+"ral": null,
+"codigo": null,
+"hex": "#8A6A45",
+"aproximado": true,
+"transparencia": 0.45
+},
+{
+"nome": "Fumê",
+"ral": null,
+"codigo": null,
+"hex": "#5C6166",
+"aproximado": true,
+"transparencia": 0.45
+},
+{
+"nome": "Branco",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34381/catalogo_policarbonato_compacto.pdf, 1, 2, 5, 6",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/vick-policarbonato-compacto.pdf",
+"obs": "Valores por espessura (chave = mm). Raio por espessura calculado pela regra da fonte (100 x e). Espessuras 0,75/1/1,5 e 12 mm sob consulta. Vão máximo em instalação plana; tabela de vãos para instalação curva por raio no PDF p.6. Espessura mínima recomendada p/ cobertura 3 mm. Formatos de chapa não informados no datasheet Vick; a Polysolution vende 2050x3000, 2050x6000, 1220x3050 e 1220x6000 mm (página web). Garantia 10 anos (amarelecimento). Inclinação mínima: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vick-policarbonato-compacto)"
+}
+},
+{
+"id": "fab-vick-telha-policarbonato-sinus",
+"rotulo": "Telha de policarbonato Sinus 0,8 mm (Vick)",
+"grupo": "Policarbonato",
+"camadas": [
+{
+"rotulo": "Telha de policarbonato Sinus (ondulada)",
+"material": "Policarbonato",
+"e": 0.0008
+}
+],
+"telha": {
+"familia": "policarbonato",
+"subfamilia": null,
+"forma": "ondulada",
+"fabricante": "Vick",
+"produto": "Telha de policarbonato Sinus (ondulada)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.8
+],
+"espessuraMm": 0.8,
+"raioMinM": 4,
+"raioMinPorEspM": null,
+"raioFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"vaoMaxEntreApoios": 1.26,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 10,
+"inclinacaoFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "1260 x 6000",
+"comprimentos": [
+6000
+],
+"perfil": {
+"passo": 0.076,
+"altura": 0.018,
+"esp": 0.0008,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Cristal",
+"ral": null,
+"codigo": null,
+"hex": "#DDEBF2",
+"aproximado": true,
+"transparencia": 0.7
+},
+{
+"nome": "Azul",
+"ral": null,
+"codigo": null,
+"hex": "#2F5A8A",
+"aproximado": true
+},
+{
+"nome": "Fumê",
+"ral": null,
+"codigo": null,
+"hex": "#5C6166",
+"aproximado": true,
+"transparencia": 0.45
+},
+{
+"nome": "Branca",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+},
+{
+"nome": "Verde",
+"ral": null,
+"codigo": null,
+"hex": "#3F6B45",
+"aproximado": true
+},
+{
+"nome": "Bronze",
+"ral": null,
+"codigo": null,
+"hex": "#8A6A45",
+"aproximado": true,
+"transparencia": 0.45
+}
+],
+"coresTexto": [],
+"fonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/vick-telha-policarbonato.pdf",
+"obs": "Versão Sinus Industrial: 0,9 x 1110 x 6000 mm, raio mínimo 20 m. Cores 'sob consulta'. Inclinação mínima 10%. Espaçamento de fixação máx. 1260 mm para inclinação < 30% e 1400 mm acima de 30%/paredes. Carga máx. 150 kg/m² em vão central de 1,00 m (100 em 1,25; 75 em 1,50). Texto também diz que curvatura longitudinal permite raio de 200 x espessura (conflita com a tabela de 4 m; adotado o valor da tabela). Passo/altura de onda: não encontrado no PDF (Polysolution cita 'Greca 76 x 18 mm' e onda alta '177 x 51 mm'). Transmissão de luz: cristal 89%.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vick-telha-policarbonato-sinus)"
+}
+},
+{
+"id": "fab-vick-telha-policarbonato-greca",
+"rotulo": "Telha de policarbonato Greca 0,8 mm (Vick)",
+"grupo": "Policarbonato",
+"camadas": [
+{
+"rotulo": "Telha de policarbonato Greca (trapezoidal)",
+"material": "Policarbonato",
+"e": 0.0008
+}
+],
+"telha": {
+"familia": "policarbonato",
+"subfamilia": null,
+"forma": "trapezoidal",
+"fabricante": "Vick",
+"produto": "Telha de policarbonato Greca (trapezoidal)",
+"curvavel": true,
+"autoportante": false,
+"espessurasMm": [
+0.8
+],
+"espessuraMm": 0.8,
+"raioMinM": 4,
+"raioMinPorEspM": null,
+"raioFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"vaoMaxEntreApoios": 1.26,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 10,
+"inclinacaoFonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "1260 x 6000",
+"comprimentos": [
+6000
+],
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.0008,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Cristal",
+"ral": null,
+"codigo": null,
+"hex": "#DDEBF2",
+"aproximado": true,
+"transparencia": 0.7
+},
+{
+"nome": "Azul",
+"ral": null,
+"codigo": null,
+"hex": "#2F5A8A",
+"aproximado": true
+},
+{
+"nome": "Fumê",
+"ral": null,
+"codigo": null,
+"hex": "#5C6166",
+"aproximado": true,
+"transparencia": 0.45
+},
+{
+"nome": "Branca",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+},
+{
+"nome": "Verde",
+"ral": null,
+"codigo": null,
+"hex": "#3F6B45",
+"aproximado": true
+},
+{
+"nome": "Bronze",
+"ral": null,
+"codigo": null,
+"hex": "#8A6A45",
+"aproximado": true,
+"transparencia": 0.45
+}
+],
+"coresTexto": [],
+"fonte": "Vick — http://api.aecweb.com.br/cls/catalogos/551/34382/catalogo_telha_em_policarbonato.pdf, 1, 2, 4",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/vick-telha-policarbonato.pdf",
+"obs": "Versão Greca Industrial: 0,8 x 1118 x 6000 mm (raio não informado). Inclinação mínima 10%. Espaçamento de fixação máx. 1260 mm para inclinação < 30% e 1400 mm acima de 30%/paredes. Carga máx. 150 kg/m² em vão central de 1,00 m (100 em 1,25; 75 em 1,50). Texto também diz que curvatura longitudinal permite raio de 200 x espessura (conflita com a tabela de 4 m; adotado o valor da tabela). Passo/altura de onda: não encontrado no PDF (Polysolution cita 'Greca 76 x 18 mm' e onda alta '177 x 51 mm'). Transmissão de luz: cristal 89%.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id vick-telha-policarbonato-greca)"
+}
+},
+{
+"id": "fab-fortlev-telha-translucida-prfv",
+"rotulo": "Telha translúcida PRFV (poliéster reforçado com fibra de vidro) - perfis Ondalev e Ondafort (Fortlev)",
+"grupo": "Fibra de vidro",
+"camadas": [
+{
+"rotulo": "Telha translúcida PRFV (poliéster reforçado com fibra de vidro) - perfis Ondal",
+"material": "Poliéster reforçado com fibra de vidro",
+"e": 0.006
+}
+],
+"telha": {
+"familia": "fibra de vidro",
+"subfamilia": null,
+"forma": "ondulada",
+"fabricante": "Fortlev",
+"produto": "Telha translúcida PRFV (poliéster reforçado com fibra de vidro) - perfis Ondalev e Ondafort",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 8.7,
+"inclinacaoFonte": "Fortlev — https://www.fortlev.com.br/wp-content/uploads/2021/02/Manual-Catalogo-Tecnico-Telhas-Translucidas-Fortlev.pdf, 6-8",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "larguras 500 e 1100",
+"comprimentos": [
+1220,
+1530,
+1830,
+2130,
+2440,
+3660
+],
+"perfil": {
+"passo": 0.076,
+"altura": 0.018,
+"esp": 0.006,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Incolor",
+"ral": null,
+"codigo": null,
+"hex": "#DDEBF2",
+"aproximado": true
+},
+{
+"nome": "Leitosa",
+"ral": null,
+"codigo": null,
+"hex": "#EEF0EE",
+"aproximado": true
+},
+{
+"nome": "Amarela",
+"ral": null,
+"codigo": null,
+"hex": "#E5C039",
+"aproximado": true
+},
+{
+"nome": "Azul",
+"ral": null,
+"codigo": null,
+"hex": "#2F5A8A",
+"aproximado": true
+},
+{
+"nome": "Verde",
+"ral": null,
+"codigo": null,
+"hex": "#3F6B45",
+"aproximado": true
+},
+{
+"nome": "Vermelha",
+"ral": null,
+"codigo": null,
+"hex": "#9E3A2B",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Fortlev — https://www.fortlev.com.br/wp-content/uploads/2021/02/Manual-Catalogo-Tecnico-Telhas-Translucidas-Fortlev.pdf, 6-8",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/fortlev-telhas-translucidas.pdf",
+"obs": "Inclinação mínima 5° (≈8,7%). Recobrimento longitudinal 14 cm (10°-20°) / 20 cm (<10° ou >20°). Tabela de medidas por cor saiu embaralhada na extração: comprimentos e larguras (0,50 / 1,10 m) são as opções listadas, sem garantia de combinação por cor/perfil. Desenhos indicam cotas 21 (Ondalev) e 52 (Ondafort) mm, provavelmente altura da onda - não confirmado. Espessura e peso: não encontrado. Formatos sob consulta: Ondina, Onduline, Trapezoidal. O mesmo PDF traz a versão em PVC (Ondalev 0,70/0,90 mm, leitosa/incolor).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id fortlev-telha-translucida-prfv)"
+}
+},
+{
+"id": "fab-precon-preconvc-colonial",
+"rotulo": "Telha de PVC PreconVC Colonial 2,5 mm (Precon)",
+"grupo": "PVC",
+"camadas": [
+{
+"rotulo": "Telha de PVC PreconVC Colonial",
+"material": "PVC",
+"e": 0.0025
+}
+],
+"telha": {
+"familia": "pvc",
+"subfamilia": null,
+"forma": "capa-canal",
+"fabricante": "Precon",
+"produto": "Telha de PVC PreconVC Colonial",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+2.5
+],
+"espessuraMm": 2.5,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 0.71,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 8, 16-17",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 10,
+"inclinacaoFonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 8, 16-17",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.77,
+"dimensoes": "largura 880",
+"comprimentos": [
+2300,
+2620,
+3280,
+3940,
+4590,
+5250
+],
+"perfil": {
+"passo": 0.24,
+"altura": 0.08,
+"esp": 0.0025,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Cerâmica",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+},
+{
+"nome": "Marfim",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 8, 16-17",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/precon-preconvc-colonial.pdf",
+"obs": "Peso por comprimento (chave = mm). Espaçamento entre terças 710 mm nas regiões 1-4 e 660 mm na região 5 (5 m de altura). Área útil 1,69 m² (2,30 m) a 3,96 m² (5,25 m). Pesos de 2,62/3,28/3,94 m reconstruídos de coluna desalinhada (10,27/13/15,50 kg). Declividade mínima em duas águas: 10% (Colonial e Plan) e 20% (demais perfis); uma água a partir de 5%. Vão = espaçamento entre terças em edificação de 5 m de altura (tabela por região de vento, p.17-19). Não propaga chama (NBR 15575 / SINAT 07).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id precon-preconvc-colonial)"
+}
+},
+{
+"id": "fab-precon-preconvc-plan",
+"rotulo": "Telha de PVC PreconVC Plan 1,7 mm (Precon)",
+"grupo": "PVC",
+"camadas": [
+{
+"rotulo": "Telha de PVC PreconVC Plan",
+"material": "PVC",
+"e": 0.0017
+}
+],
+"telha": {
+"familia": "pvc",
+"subfamilia": null,
+"forma": "trapezoidal",
+"fabricante": "Precon",
+"produto": "Telha de PVC PreconVC Plan",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+1.7
+],
+"espessuraMm": 1.7,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 0.45,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 10, 17",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 10,
+"inclinacaoFonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 10, 17",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.8,
+"dimensoes": "largura 880",
+"comprimentos": [
+2420,
+3300
+],
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.0017,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Cerâmica",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+},
+{
+"nome": "Marfim",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 10, 17",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/precon-preconvc-colonial.pdf",
+"obs": "Área útil 1,81 / 2,46 m². Espaçamento entre terças 450 mm (regiões 1-3; sem indicação para 4-5). Há também catálogo próprio precon-preconvc-plan.pdf. Declividade mínima em duas águas: 10% (Colonial e Plan) e 20% (demais perfis); uma água a partir de 5%. Vão = espaçamento entre terças em edificação de 5 m de altura (tabela por região de vento, p.17-19). Não propaga chama (NBR 15575 / SINAT 07).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id precon-preconvc-plan)"
+}
+},
+{
+"id": "fab-precon-preconvc-minionda",
+"rotulo": "Telha de PVC PreconVC Minionda 1,3 mm (Precon)",
+"grupo": "PVC",
+"camadas": [
+{
+"rotulo": "Telha de PVC PreconVC Minionda",
+"material": "PVC",
+"e": 0.0013
+}
+],
+"telha": {
+"familia": "pvc",
+"subfamilia": null,
+"forma": "ondulada",
+"fabricante": "Precon",
+"produto": "Telha de PVC PreconVC Minionda",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+1.3
+],
+"espessuraMm": 1.3,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 0.6,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 12, 17",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 20,
+"inclinacaoFonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 12, 17",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.86,
+"dimensoes": "largura 910",
+"comprimentos": [
+1800,
+2400
+],
+"perfil": {
+"passo": 0.076,
+"altura": 0.018,
+"esp": 0.0013,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Branca",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+},
+{
+"nome": "Cerâmica",
+"ral": null,
+"codigo": null,
+"hex": "#B8653C",
+"aproximado": true
+},
+{
+"nome": "Marfim",
+"ral": null,
+"codigo": null,
+"hex": "#E6D8B8",
+"aproximado": true
+}
+],
+"coresTexto": [],
+"fonte": "Precon — http://api.aecweb.com.br/cls/catalogos/9946/26013/preconvc.pdf, 12, 17",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/precon-preconvc-colonial.pdf",
+"obs": "Espaçamento entre terças 600 mm (regiões 1-2) e 500 mm (região 3). Trapezoidal PreconVC: 4,0/4,5/5,0 m x 0,92 m, útil 0,85 m, 2 mm, 12,88/14,50/16,10 kg, cores branca/marfim/cerâmica, terças 600-800 mm. Declividade mínima em duas águas: 10% (Colonial e Plan) e 20% (demais perfis); uma água a partir de 5%. Vão = espaçamento entre terças em edificação de 5 m de altura (tabela por região de vento, p.17-19). Não propaga chama (NBR 15575 / SINAT 07).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id precon-preconvc-minionda)"
+}
+},
+{
+"id": "fab-brasilit-kalheta",
+"rotulo": "Kalheta 8 mm (Brasilit)",
+"grupo": "Fibrocimento",
+"camadas": [
+{
+"rotulo": "Kalheta (fibrocimento CRFS sem amianto)",
+"material": "Fibrocimento",
+"e": 0.008
+}
+],
+"telha": {
+"familia": "fibrocimento",
+"subfamilia": "estrutural",
+"forma": "trapezoidal",
+"fabricante": "Brasilit (Saint-Gobain)",
+"produto": "Kalheta (fibrocimento CRFS sem amianto)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+8
+],
+"espessuraMm": 8,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 5,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Brasilit (Saint-Gobain) — https://api.aecweb.com.br/cls/catalogos/brasilit/kalheta.pdf, 2-3",
+"pesoKgM2": 24,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "Brasilit (Saint-Gobain) — https://api.aecweb.com.br/cls/catalogos/brasilit/kalheta.pdf, 2-3",
+"inclinacaoMinPct": 9,
+"inclinacaoFonte": "Brasilit (Saint-Gobain) — https://api.aecweb.com.br/cls/catalogos/brasilit/kalheta.pdf, 2-3",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.44,
+"dimensoes": "largura total 472 (terminal 563)",
+"comprimentos": [
+2000,
+2500,
+3000,
+3600,
+4000,
+4500,
+5000,
+5500,
+6000,
+6500,
+7200
+],
+"perfil": {
+"passo": 0.44,
+"altura": 0.2,
+"esp": 0.008,
+"partida": false,
+"fonte": ""
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Brasilit (Saint-Gobain) — https://api.aecweb.com.br/cls/catalogos/brasilit/kalheta.pdf, 2-3",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/brasilit-kalheta.pdf",
+"obs": "Inclinação mínima 5° (9%); balanço máx. 1,50 m; carga acidental 150 kg no centro do vão máximo; peso de cálculo 24 kg/m² (inclui absorção, recobrimento e fixações). Tabela de peso por comprimento saiu deslocada uma linha na extração; pares reconstruídos pela ordem (≈9,3 kg/m linear - conferir no PDF). Desenho traz cotas 180/132/153 mm (altura provável 180, não confirmada). É o equivalente Brasilit ao 'Canalete 49'. Kalheta 49 e Kalhetão 90 da Brasilit: site bloqueia download automático (403). Cores: não informado (natural).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id brasilit-kalheta)"
+}
+},
+{
+"id": "fab-brasilit-kalhetao-90",
+"rotulo": "Kalhetão 90 8 mm (Brasilit)",
+"grupo": "Fibrocimento",
+"camadas": [
+{
+"rotulo": "Kalhetão 90 (fibrocimento CRFS sem amianto)",
+"material": "Fibrocimento",
+"e": 0.008
+}
+],
+"telha": {
+"familia": "fibrocimento",
+"subfamilia": "estrutural",
+"forma": "trapezoidal",
+"fabricante": "Brasilit (Saint-Gobain)",
+"produto": "Kalhetão 90 (fibrocimento CRFS sem amianto)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+8
+],
+"espessuraMm": 8,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 6.5,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Brasilit (Saint-Gobain) — https://api.aecweb.com.br/cls/catalogos/brasilit/kalhetao_90.pdf, 2",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": 9,
+"inclinacaoFonte": "Brasilit (Saint-Gobain) — https://api.aecweb.com.br/cls/catalogos/brasilit/kalhetao_90.pdf, 2",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.9,
+"dimensoes": "largura total 1000",
+"comprimentos": [
+3000,
+3700,
+4600,
+6000,
+6700,
+7400,
+8200,
+9200
+],
+"perfil": {
+"passo": 0.9,
+"altura": 0.2,
+"esp": 0.008,
+"partida": false,
+"fonte": ""
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Brasilit (Saint-Gobain) — https://api.aecweb.com.br/cls/catalogos/brasilit/kalhetao_90.pdf, 2",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/brasilit-kalhetao90.pdf",
+"obs": "Balanço máx. 2,00 m (mín. 0,20 m); recobrimento longitudinal 0,25 m; avanço na calha 0,25 m; tolerância espessura -1/+2 mm. Desenho traz cota 245 mm junto à espessura (altura provável, não confirmada). Peso/m² de cálculo: não informado neste catálogo. Equivalente Brasilit ao 'Canalete 90'.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id brasilit-kalhetao-90)"
+}
+},
+{
+"id": "fab-eternit-canalete-49",
+"rotulo": "Telha Canalete 49 8 mm 8 mm (Eternit)",
+"grupo": "Fibrocimento",
+"camadas": [
+{
+"rotulo": "Telha Canalete 49 8 mm",
+"material": "Fibrocimento",
+"e": 0.008
+}
+],
+"telha": {
+"familia": "fibrocimento",
+"subfamilia": "estrutural",
+"forma": "trapezoidal",
+"fabricante": "Eternit",
+"produto": "Telha Canalete 49 8 mm",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+8
+],
+"espessuraMm": 8,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 5.5,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_49.pdf, 2",
+"pesoKgM2": 24,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_49.pdf, 2",
+"inclinacaoMinPct": 3,
+"inclinacaoFonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_49.pdf, 2",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.49,
+"dimensoes": null,
+"comprimentos": [
+2000,
+2500,
+3000,
+3600,
+4000,
+4500,
+5000,
+5500,
+6000,
+6500,
+7200
+],
+"perfil": {
+"passo": 0.49,
+"altura": 0.2,
+"esp": 0.008,
+"partida": false,
+"fonte": ""
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_49.pdf, 2",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/eternit-canalete_49.pdf",
+"obs": "Inclinação mínima 2° (3%) sem recobrimento longitudinal e 3° (5%) com recobrimento; balanço máx. 1,50 m; sobreposição longitudinal mín. 25 cm; montar com largura útil exatamente 490 mm. ATENÇÃO: catálogo antigo - composição 'cimento e fibras de amianto crisotila'; o produto atual é sem amianto, conferir ficha vigente da Eternit. Altura do perfil: não encontrado no texto.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id eternit-canalete-49)"
+}
+},
+{
+"id": "fab-eternit-canalete-90",
+"rotulo": "Telha Canalete 90 8 mm 8 mm (Eternit)",
+"grupo": "Fibrocimento",
+"camadas": [
+{
+"rotulo": "Telha Canalete 90 8 mm",
+"material": "Fibrocimento",
+"e": 0.008
+}
+],
+"telha": {
+"familia": "fibrocimento",
+"subfamilia": "estrutural",
+"forma": "trapezoidal",
+"fabricante": "Eternit",
+"produto": "Telha Canalete 90 8 mm",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+8
+],
+"espessuraMm": 8,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 7,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_90.pdf, 2",
+"pesoKgM2": 24,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_90.pdf, 2",
+"inclinacaoMinPct": 3,
+"inclinacaoFonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_90.pdf, 2",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": 0.9,
+"dimensoes": "largura total 1000",
+"comprimentos": [
+3000,
+3700,
+4600,
+6000,
+6700,
+7400,
+8200,
+9200
+],
+"perfil": {
+"passo": 0.9,
+"altura": 0.2,
+"esp": 0.008,
+"partida": false,
+"fonte": ""
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Eternit — https://api.aecweb.com.br/cls/catalogos/eternit/canalete_90.pdf, 2",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/eternit-canalete_90.pdf",
+"obs": "Inclinação mínima 2° (3%) sem recobrimento e 5° (9%) com recobrimento; balanço máx. 2 m; sobreposição 25 cm; módulo de montagem 908 mm. Carga até 2,5 kN no centro do vão máx. 7 m. Desenho: cotas 416, 545, 250 (fundo), 78 e 50 mm (altura provável 416 - não confirmada). ATENÇÃO: catálogo antigo com amianto crisotila; conferir ficha atual.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id eternit-canalete-90)"
+}
+},
+{
+"id": "fab-thermo-iso-telha-forro",
+"rotulo": "Telha termoacústica tipo forro (Thermo-Iso)",
+"grupo": "Sanduíche",
+"camadas": [
+{
+"rotulo": "Telha termoacústica tipo forro (aço + núcleo EPS/PUR/PIR/lã de rocha, face inf",
+"material": "Aço e núcleo isolante",
+"e": 0.03
+}
+],
+"telha": {
+"familia": "sanduiche",
+"subfamilia": null,
+"forma": "trapezoidal",
+"fabricante": "Thermo-Iso",
+"produto": "Telha termoacústica tipo forro (aço + núcleo EPS/PUR/PIR/lã de rocha, face inferior retilínea)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 3.5,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Thermo-Iso — https://api.aecweb.com.br/cls/catalogos/39988/46010/142catalogo-coberturas-thermo-iso.pdf, 4-5",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": {
+"max_mm": 12000,
+"perfis": [
+"TR 25/1020",
+"TR 40/980",
+"TR 100/950",
+"ON 17/980"
+]
+},
+"perfil": {
+"passo": 0.25,
+"altura": 0.04,
+"esp": 0.03,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [
+{
+"nome": "Preto",
+"ral": null,
+"codigo": null,
+"hex": "#2A2B2D",
+"aproximado": true
+},
+{
+"nome": "Branco",
+"ral": null,
+"codigo": null,
+"hex": "#EDEDEA",
+"aproximado": true
+},
+{
+"nome": "Azul",
+"ral": null,
+"codigo": null,
+"hex": "#2F5A8A",
+"aproximado": true
+},
+{
+"nome": "Verde",
+"ral": null,
+"codigo": null,
+"hex": "#3F6B45",
+"aproximado": true
+},
+{
+"nome": "Vermelho",
+"ral": null,
+"codigo": null,
+"hex": "#9E3A2B",
+"aproximado": true
+},
+{
+"nome": "Amarelo",
+"ral": null,
+"codigo": null,
+"hex": "#E5C039",
+"aproximado": true
+}
+],
+"coresTexto": [
+"Metálica"
+],
+"fonte": "Thermo-Iso — https://api.aecweb.com.br/cls/catalogos/39988/46010/142catalogo-coberturas-thermo-iso.pdf, 4-5",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/thermoiso-coberturas.pdf",
+"obs": "Nome do perfil = altura/largura útil (ex.: TR 40/980 -> trapézio 40 mm, útil 980 mm), convenção de mercado não explicada no catálogo. Vão 'até 3,5 m' citado para núcleo PUR/PIR. Espessuras, peso e inclinação mínima: não encontrado. Cores 'meramente ilustrativas'.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id thermo-iso-telha-forro)"
+}
+},
+{
+"id": "fab-onduline-onduvilla",
+"rotulo": "Telha ecológica Premium Onduvilla 3 mm (Onduline)",
+"grupo": "Ecológica",
+"camadas": [
+{
+"rotulo": "Telha ecológica Premium Onduvilla",
+"material": "Fibra vegetal e betume",
+"e": 0.003
+}
+],
+"telha": {
+"familia": "ecologica",
+"subfamilia": null,
+"forma": "ondulada",
+"fabricante": "Onduline",
+"produto": "Telha ecológica Premium Onduvilla",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+3
+],
+"espessuraMm": 3,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 0.32,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2023-09/ficha-tecnica-telha-onduvilla_2023_0.pdf, 1",
+"pesoKgM2": 3.1,
+"pesoPorEsp": null,
+"pesoKgPeca": 1.3,
+"pesoFonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2023-09/ficha-tecnica-telha-onduvilla_2023_0.pdf, 1",
+"inclinacaoMinPct": 27,
+"inclinacaoFonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2023-09/ficha-tecnica-telha-onduvilla_2023_0.pdf, 1",
+"pecasM2": null,
+"galga": {
+"m": 0.32,
+"fonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2023-09/ficha-tecnica-telha-onduvilla_2023_0.pdf, 1"
+},
+"larguraUtilM": null,
+"dimensoes": "1070 x 400",
+"comprimentos": null,
+"perfil": {
+"passo": 0.195,
+"altura": 0.038,
+"esp": 0.003,
+"partida": false,
+"fonte": "catálogo: passo 195 mm, altura 38 mm"
+},
+"cores": [],
+"coresTexto": [
+"Shaded Red",
+"Shaded Green",
+"Brown",
+"Black"
+],
+"fonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2023-09/ficha-tecnica-telha-onduvilla_2023_0.pdf, 1",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/onduline-onduvilla.pdf",
+"obs": "Ficha: comprimento 40 cm x largura 107 cm (6 ondas); área total 0,43 m², área útil 0,31 m² (≈3,2 peças/m², não declarado). Apoios c/c 32 cm; recobrimento horizontal 8 cm, vertical 1 onda; beiral máx. 5 cm; 5 fixadores/telha. Telha fibroasfáltica (fibra de celulose + betume), NBR 16688-1. Garantia 15 anos (cadastro). Fogo: Ip 31,4 classe B; III-A.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id onduline-onduvilla)"
+}
+},
+{
+"id": "fab-onduline-stilo",
+"rotulo": "Telha ecológica Onduline Stilo 3 mm (Onduline)",
+"grupo": "Ecológica",
+"camadas": [
+{
+"rotulo": "Telha ecológica Onduline Stilo",
+"material": "Fibra vegetal e betume",
+"e": 0.003
+}
+],
+"telha": {
+"familia": "ecologica",
+"subfamilia": null,
+"forma": "ondulada",
+"fabricante": "Onduline",
+"produto": "Telha ecológica Onduline Stilo",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+3
+],
+"espessuraMm": 3,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": 0.46,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2024-04/FICHA%20T%C3%89CNICA%20-%20TELHA%20STILO_0.pdf, 1",
+"pesoKgM2": 3.4,
+"pesoPorEsp": null,
+"pesoKgPeca": 6.1,
+"pesoFonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2024-04/FICHA%20T%C3%89CNICA%20-%20TELHA%20STILO_0.pdf, 1",
+"inclinacaoMinPct": 27,
+"inclinacaoFonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2024-04/FICHA%20T%C3%89CNICA%20-%20TELHA%20STILO_0.pdf, 1",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "2000 x 950",
+"comprimentos": null,
+"perfil": {
+"passo": 0.144,
+"altura": 0.038,
+"esp": 0.003,
+"partida": false,
+"fonte": "catálogo: passo 144 mm, altura 38 mm"
+},
+"cores": [
+{
+"nome": "Vermelha",
+"ral": null,
+"codigo": null,
+"hex": "#9E3A2B",
+"aproximado": true
+},
+{
+"nome": "Verde",
+"ral": null,
+"codigo": null,
+"hex": "#3F6B45",
+"aproximado": true
+},
+{
+"nome": "Marrom",
+"ral": null,
+"codigo": null,
+"hex": "#5B3A29",
+"aproximado": true
+}
+],
+"coresTexto": [
+"Preta"
+],
+"fonte": "Onduline — https://br.onduline.com/sites/onduline_br/files/2024-04/FICHA%20T%C3%89CNICA%20-%20TELHA%20STILO_0.pdf, 1",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/onduline-stilo.pdf",
+"obs": "7 ondas + planos; área total 1,90 m², útil 1,64 m². Apoios c/c 46 cm; recobrimento horizontal 16 cm; 18 fixadores/telha. DIVERGÊNCIA: a página web informa 200 x 82 cm, 5,2 kg, 1,33 m² útil e 16 fixadores - adotada a ficha PDF (22/03/2024). Telha fibroasfáltica (fibra de celulose + betume), NBR 16688-1. Garantia 15 anos (cadastro). Fogo: Ip 31,4 classe B; III-A.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id onduline-stilo)"
+}
+},
+{
+"id": "fab-inova-recycle-telha-ecologica-premium",
+"rotulo": "Telha Ecológica Premium 6 mm (Inova Recycle)",
+"grupo": "Ecológica",
+"camadas": [
+{
+"rotulo": "Telha Ecológica Premium (tubos de creme dental reciclados + laminado superior)",
+"material": "Fibra vegetal e betume",
+"e": 0.006
+}
+],
+"telha": {
+"familia": "ecologica",
+"subfamilia": null,
+"forma": "ondulada",
+"fabricante": "Inova Recycle",
+"produto": "Telha Ecológica Premium (tubos de creme dental reciclados + laminado superior)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [
+6
+],
+"espessuraMm": 6,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": 12,
+"pesoFonte": "Inova Recycle — https://www.aecweb.com.br/produto/telha-ecologica-premium/63577, página de produto",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "2200 x 960",
+"comprimentos": null,
+"perfil": {
+"passo": 0.076,
+"altura": 0.018,
+"esp": 0.006,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Inova Recycle — https://www.aecweb.com.br/produto/telha-ecologica-premium/63577, página de produto",
+"pdfLocal": null,
+"obs": "'Suporta até 150 kg por m²'. Perfil, vão entre apoios, inclinação mínima e cores: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id inova-recycle-telha-ecologica-premium)"
+}
+},
+{
+"id": "fab-ibravir-telha-vidro-romana-t",
+"rotulo": "Telha de vidro texturizada Romana T (Ibravir)",
+"grupo": "Vidro",
+"camadas": [
+{
+"rotulo": "Telha de vidro texturizada Romana T (80% vidro reciclado)",
+"material": "Vidro",
+"e": 0.01
+}
+],
+"telha": {
+"familia": "vidro",
+"subfamilia": null,
+"forma": "romana",
+"fabricante": "Ibravir (Ibravidros)",
+"produto": "Telha de vidro texturizada Romana T (80% vidro reciclado)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "400 x 215",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.035,
+"esp": 0.01,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Ibravir (Ibravidros) — https://ibravidros.com.br/?product=telha-de-vidro-texturizada-romana-t-kit-com-06-unidades, página de produto",
+"pdfLocal": null,
+"obs": "Vendida em kit de 6 peças; peso do kit 13 kg com embalagem 35 x 49 x 59 cm (peso de frete, não peso líquido por peça). Linha também tem Romana T 13, Colonial Capa/Canal T, Plan Capa/Canal/Mineira T, Americana T, Francesa Paulista/Paraná/Carioca, Portuguesa Capanal e lisas. Espessura, peças/m² e inclinação: não encontrado (segue a telha cerâmica do mesmo perfil).",
+"pesquisa": "pesquisa de catálogos 12/2026 (id ibravir-telha-vidro-romana-t)"
+}
+},
+{
+"id": "fab-ibravir-telha-vidro-francesa-paulista",
+"rotulo": "Telha de vidro texturizada Francesa Paulista (Ibravir)",
+"grupo": "Vidro",
+"camadas": [
+{
+"rotulo": "Telha de vidro texturizada Francesa Paulista",
+"material": "Vidro",
+"e": 0.01
+}
+],
+"telha": {
+"familia": "vidro",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Ibravir (Ibravidros)",
+"produto": "Telha de vidro texturizada Francesa Paulista",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": null,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "não verificado",
+"inclinacaoMinPct": null,
+"inclinacaoFonte": "não verificado: o catálogo não traz a inclinação mínima",
+"pecasM2": null,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": "400 x 240",
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.01,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [],
+"fonte": "Ibravir (Ibravidros) — https://ibravidros.com.br/?product=telha-de-vidro-texturizada-francesa-paulista-kit-com-06-unidades, página de produto",
+"pdfLocal": null,
+"obs": "Kit de 6 peças; peso do kit 16 kg (frete, embalagem 35 x 49 x 59 cm). Espessura, peças/m² e inclinação: não encontrado.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id ibravir-telha-vidro-francesa-paulista)"
+}
+},
+{
+"id": "fab-brasilit-shingle-landmark-ar",
+"rotulo": "Telha Shingle Landmark AR (Brasilit)",
+"grupo": "Shingle",
+"camadas": [
+{
+"rotulo": "Telha Shingle Landmark AR (laminada)",
+"material": "Shingle asfáltico",
+"e": 0.005
+}
+],
+"telha": {
+"familia": "shingle",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Brasilit (CertainTeed)",
+"produto": "Telha Shingle Landmark AR (laminada)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": 12,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "Brasilit (CertainTeed) — http://api.aecweb.com.br/cls/catalogos/8438/36860/Catalogo-shingle.pdf, 12-13 (numeração impressa)",
+"inclinacaoMinPct": 16,
+"inclinacaoFonte": "Brasilit (CertainTeed) — http://api.aecweb.com.br/cls/catalogos/8438/36860/Catalogo-shingle.pdf, 12-13 (numeração impressa)",
+"pecasM2": 7.1,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [
+"Resawn Shake",
+"Moire Black"
+],
+"fonte": "Brasilit (CertainTeed) — http://api.aecweb.com.br/cls/catalogos/8438/36860/Catalogo-shingle.pdf, 12-13 (numeração impressa)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/brasilit-shingle-landmark.pdf",
+"obs": "Pacote 37,2 kg, 3,1 m² úteis, 22 telhas; garantia 30 anos. Versão Landmark Solaris Gold (refletiva): 12,52 kg/m², 7,10 telhas/m², cores Max Def Resawn Shake e Max Def Weathered Wood. Inclinação mínima 16% (9,5°); entre 16% e 33% exige manta de subcobertura; acima de 173% (60°) reforçar fixação. Base OSB 1200 x 2400 mm (11,1 mm, 7,08 kg/m²). Fabricação CertainTeed. Tegola e IKO: ficha técnica brasileira não encontrada.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id brasilit-shingle-landmark-ar)"
+}
+},
+{
+"id": "fab-brasilit-shingle-highland-slate",
+"rotulo": "Telha Shingle Highland Slate (Brasilit)",
+"grupo": "Shingle",
+"camadas": [
+{
+"rotulo": "Telha Shingle Highland Slate (aparência de ardósia)",
+"material": "Shingle asfáltico",
+"e": 0.005
+}
+],
+"telha": {
+"familia": "shingle",
+"subfamilia": null,
+"forma": "plana",
+"fabricante": "Brasilit (CertainTeed)",
+"produto": "Telha Shingle Highland Slate (aparência de ardósia)",
+"curvavel": false,
+"autoportante": false,
+"espessurasMm": [],
+"espessuraMm": null,
+"raioMinM": null,
+"raioMinPorEspM": null,
+"raioFonte": null,
+"vaoMaxEntreApoios": null,
+"vaoMaxPorEsp": null,
+"vaoMaxPlanaPorEsp": null,
+"vaoFonte": "não verificado: o catálogo consultado não traz o vão",
+"pesoKgM2": 12.51,
+"pesoPorEsp": null,
+"pesoKgPeca": null,
+"pesoFonte": "Brasilit (CertainTeed) — http://api.aecweb.com.br/cls/catalogos/8438/36860/Catalogo-shingle.pdf, 10-11 (numeração impressa)",
+"inclinacaoMinPct": 16,
+"inclinacaoFonte": "Brasilit (CertainTeed) — http://api.aecweb.com.br/cls/catalogos/8438/36860/Catalogo-shingle.pdf, 10-11 (numeração impressa)",
+"pecasM2": 5.37,
+"galga": null,
+"larguraUtilM": null,
+"dimensoes": null,
+"comprimentos": null,
+"perfil": {
+"passo": 0.3,
+"altura": 0.012,
+"esp": 0.005,
+"partida": true,
+"fonte": "valor de partida — conferir (o catálogo não cota o passo nem a altura; só serve ao desenho 3D)"
+},
+"cores": [],
+"coresTexto": [
+"Black Granite",
+"Tudor Brown"
+],
+"fonte": "Brasilit (CertainTeed) — http://api.aecweb.com.br/cls/catalogos/8438/36860/Catalogo-shingle.pdf, 10-11 (numeração impressa)",
+"pdfLocal": "dados-fonte/telhas-catalogos/pdf/brasilit-shingle-landmark.pdf",
+"obs": "Pacote 37,29 kg, 2,98 m² úteis, 16 telhas; garantia 50 anos. Linha Independence: 12,65 kg/m², 8,82 telhas/m², cores Burnt Sienna e Charcoal Black. Inclinação mínima 16% (9,5°); entre 16% e 33% exige manta de subcobertura; acima de 173% (60°) reforçar fixação. Base OSB 1200 x 2400 mm (11,1 mm, 7,08 kg/m²). Fabricação CertainTeed. Tegola e IKO: ficha técnica brasileira não encontrada.",
+"pesquisa": "pesquisa de catálogos 12/2026 (id brasilit-shingle-highland-slate)"
+}
+}
+];
+var CORES_EXTRA = [
+{
+"existente": "cer-romana-eurotop-toptelha",
+"cores": []
+},
+{
+"existente": "kingspan-isotelha-trapezoidal-pir-ap",
+"cores": [
+{
+"nome": "RAL 9003",
+"ral": "RAL 9003",
+"codigo": null,
+"hex": "#ECECE7",
+"hexDeRal": true
+},
+{
+"nome": "RAL 7035",
+"ral": "RAL 7035",
+"codigo": null,
+"hex": "#CBD0CC",
+"hexDeRal": true
+},
+{
+"nome": "RAL 1015",
+"ral": "RAL 1015",
+"codigo": null,
+"hex": "#E6D2B5",
+"hexDeRal": true
+},
+{
+"nome": "RAL 5010",
+"ral": "RAL 5010",
+"codigo": null,
+"hex": "#004F7C",
+"hexDeRal": true
+},
+{
+"nome": "RAL 9006",
+"ral": "RAL 9006",
+"codigo": null,
+"hex": "#A1A1A0",
+"hexDeRal": true
+},
+{
+"nome": "RAL 3000",
+"ral": "RAL 3000",
+"codigo": null,
+"hex": "#AF2B1E",
+"hexDeRal": true
+}
+]
+}
+];
+var BimTelhasFab = { TELHAS_FAB: TELHAS_FAB, CORES_EXTRA: CORES_EXTRA, GERADO_DE: "dados-fonte/telhas-catalogos/telhas-pesquisa-2026-12.json" };
+global.BimTelhasFab = BimTelhasFab;
+if (typeof module !== "undefined" && module.exports) module.exports = BimTelhasFab;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimtelhadoforma.js ==== */
+try {
+(function (global) {
+"use strict";
+function arr(v) { return Array.isArray(v) ? v : []; }
+function fin(v) { return typeof v === "number" && isFinite(v); }
+function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
+function r6(v) { return Math.round(v * 1e6) / 1e6; }
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+var P_VAO = { k: "vao", rotulo: "Vão (largura)", un: "m", def: 10, min: 1, max: 80, passo: 0.1 };
+var P_BEIRAL = { k: "beiral", rotulo: "Beiral (cada lado)", un: "m", def: 0.5, min: 0, max: 3, passo: 0.05 };
+var P_INCL = { k: "inclinacao", rotulo: "Inclinação", un: "%", def: 15, min: 2, max: 200, passo: 1 };
+var P_ESPP = { k: "espPortico", rotulo: "Espaçamento das treliças", un: "m", def: 5, min: 1, max: 12, passo: 0.1 };
+var P_HTREL = { k: "alturaTrelica", rotulo: "Altura da treliça (banzos)", un: "m", def: 0.5, min: 0.15, max: 3, passo: 0.05, dica: "distância entre o banzo de cima e o de baixo, medida na normal da curva" };
+var P_ESPT = { k: "espTerca", rotulo: "Espaçamento máx. das terças (vazio = vão da telha)", un: "m", def: null, min: 0.4, max: 3, passo: 0.05 };
+var TIPOS = [
+{ id: "arco", rotulo: "Curvo em arco", grupo: "perfil", icone: "arco",
+descricao: "Arco circular de um apoio ao outro (galpão, quadra, garagem). Telha calandrada ou autoportante; treliça em arco que segue a curva.",
+params: [P_VAO, { k: "flecha", rotulo: "Flecha (altura do arco)", un: "m", def: 1.5, min: 0.1, max: 40, passo: 0.05 }, P_BEIRAL, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "abobada", rotulo: "Abóbada (meio círculo)", grupo: "perfil", icone: "abobada",
+descricao: "Abóbada de berço: arco alto até meio círculo (flecha = metade do vão). Telha calandrada.",
+params: [P_VAO, { k: "flechaPct", rotulo: "Flecha em % do vão (50 = meio círculo)", un: "%", def: 50, min: 15, max: 50, passo: 1 }, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "calandrado", rotulo: "2 águas com beiral calandrado", grupo: "perfil", icone: "calandrado",
+descricao: "Duas águas e a ponta do beiral virando em curva para baixo (telha multidobra/calandrada).",
+params: [P_VAO, P_INCL, { k: "beiral", rotulo: "Beiral até a face da curva", un: "m", def: 1.5, min: 0.3, max: 3, passo: 0.05 },
+{ k: "raio", rotulo: "Raio da curva", un: "m", def: 0.4, min: 0.3, max: 3, passo: 0.05, dica: "raio mínimo de calandragem ~0,30–0,35 m (Tuper, DPMA, Ananda) — confira com o fabricante" },
+{ k: "perna", rotulo: "Descida reta depois da curva", un: "m", def: 0.1, min: 0, max: 2, passo: 0.05 }, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "lanternim", rotulo: "2 águas com lanternim (lateral vazada)", grupo: "perfil", icone: "lanternim",
+descricao: "Lanternim na cumeeira com a lateral aberta para a ventilação (galpão, indústria).",
+params: [P_VAO, P_INCL, P_BEIRAL, { k: "larguraLanternim", rotulo: "Largura da abertura", un: "m", def: 1.5, min: 0.3, max: 10, passo: 0.05 },
+{ k: "alturaAbertura", rotulo: "Altura da abertura lateral", un: "m", def: 0.5, min: 0.1, max: 3, passo: 0.05 },
+{ k: "balancoLanternim", rotulo: "Aba do lanternim além da abertura", un: "m", def: 0.3, min: 0, max: 1.5, passo: 0.05 }, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "shed", rotulo: "Shed (dente de serra)", grupo: "perfil", icone: "shed",
+descricao: "Dentes de serra com a face vertical aberta (iluminação e ventilação natural). Reto ou curvo.",
+params: [P_VAO, { k: "dentes", rotulo: "Número de dentes", un: "", def: 3, min: 1, max: 20, passo: 1 },
+{ k: "alturaDente", rotulo: "Altura do dente (abertura)", un: "m", def: 1.2, min: 0.2, max: 6, passo: 0.05 },
+{ k: "curvatura", rotulo: "Curvatura do dente (0 = reto)", un: "m", def: 0, min: 0, max: 3, passo: 0.05, dica: "flecha do arco de cada dente" }, P_BEIRAL, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "borboleta", rotulo: "Borboleta (V invertido)", grupo: "perfil", icone: "borboleta",
+descricao: "Duas águas caindo para o meio, com a calha central.",
+params: [P_VAO, P_INCL, P_BEIRAL, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "mansarda", rotulo: "Mansarda (quebrado)", grupo: "perfil", icone: "mansarda",
+descricao: "Duas águas quebradas: trecho de baixo íngreme e o de cima suave (celeiro, sótão).",
+params: [P_VAO, { k: "inclinacaoInferior", rotulo: "Inclinação de baixo", un: "%", def: 150, min: 30, max: 600, passo: 5 },
+{ k: "inclinacao", rotulo: "Inclinação de cima", un: "%", def: 30, min: 5, max: 150, passo: 1 },
+{ k: "larguraInferior", rotulo: "Largura em planta do trecho de baixo", un: "m", def: 1.5, min: 0.2, max: 20, passo: 0.05 }, P_BEIRAL, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "ondulado", rotulo: "Ondulado (ondas)", grupo: "perfil", icone: "ondulado",
+descricao: "Ondas sucessivas no sentido do vão; cada vale é uma calha.",
+params: [P_VAO, { k: "ondas", rotulo: "Número de ondas", un: "", def: 3, min: 1, max: 20, passo: 1 },
+{ k: "amplitude", rotulo: "Altura da onda", un: "m", def: 0.8, min: 0.1, max: 10, passo: 0.05 }, P_BEIRAL, P_ESPP, P_HTREL, P_ESPT] },
+{ id: "cupula", rotulo: "Cúpula", grupo: "revolucao", icone: "cupula",
+descricao: "Calota esférica sobre planta circular (o centro é a origem). Nervuras em arco seguindo a curva e anéis de terça.",
+params: [{ k: "raio", rotulo: "Raio da base", un: "m", def: 4, min: 0.5, max: 40, passo: 0.05 },
+{ k: "altura", rotulo: "Altura da cúpula (= raio: meia esfera)", un: "m", def: 2.5, min: 0.2, max: 40, passo: 0.05 },
+{ k: "gomos", rotulo: "Nervuras (gomos)", un: "", def: 16, min: 6, max: 64, passo: 1 }, P_HTREL, P_ESPT] },
+{ id: "conico", rotulo: "Cônico (circular)", grupo: "revolucao", icone: "conico",
+descricao: "Cone sobre planta circular (torre, quiosque redondo).",
+params: [{ k: "raio", rotulo: "Raio da base", un: "m", def: 3, min: 0.5, max: 30, passo: 0.05 },
+{ k: "altura", rotulo: "Altura do cone", un: "m", def: 2, min: 0.2, max: 30, passo: 0.05 },
+{ k: "gomos", rotulo: "Caibros/nervuras", un: "", def: 12, min: 6, max: 64, passo: 1 }, P_HTREL, P_ESPT] }
+];
+var MAPA = {}; TIPOS.forEach(function (t) { MAPA[t.id] = t; });
+function tipo(id) { return MAPA[String(id)] || null; }
+function normalizar(forma) {
+var f = forma && typeof forma === "object" ? forma : {}, T = tipo(f.tipo), out = { tipo: T ? T.id : null }, avisos = [];
+if (!T) return { ok: false, forma: out, avisos: ["Forma de telhado desconhecida: " + String(f.tipo)] };
+T.params.forEach(function (p) {
+var v = f[p.k];
+if (v == null || v === "") { out[p.k] = p.def; return; }
+var n = Number(v);
+if (!isFinite(n)) { out[p.k] = p.def; avisos.push(p.rotulo + ": valor inválido, ficou o padrão."); return; }
+var c = clamp(n, p.min, p.max);
+if (c !== n) avisos.push(p.rotulo + ": " + n + " fora da faixa (" + p.min + " a " + p.max + "), ficou " + c + ".");
+out[p.k] = p.passo === 1 && p.un === "" ? Math.round(c) : c;
+});
+return { ok: true, forma: out, avisos: avisos, tipo: T };
+}
+function paraOp(forma) {
+var n = normalizar(forma); if (!n.ok) return null;
+var o = { tipo: n.forma.tipo };
+n.tipo.params.forEach(function (p) { if (n.forma[p.k] != null) o[p.k] = r6(n.forma[p.k]); });
+TEXTO.forEach(function (k) { if (forma && typeof forma[k] === "string" && forma[k].length && forma[k].length <= 80) o[k] = forma[k]; });
+if (forma && (forma.estrutura === 0 || forma.estrutura === 1)) o.estrutura = forma.estrutura;
+return o;
+}
+var TEXTO = ["perfilTerca", "perfilBanzo", "perfilDiagonal"];
+function valida(forma) {
+if (!forma || typeof forma !== "object" || Array.isArray(forma) || !tipo(forma.tipo)) return false;
+for (var k in forma) if (Object.prototype.hasOwnProperty.call(forma, k) && k !== "tipo") {
+var v = forma[k];
+if (TEXTO.indexOf(k) >= 0) { if (v !== null && !(typeof v === "string" && v.length <= 80)) return false; continue; }
+if (v !== null && !fin(v)) return false;
+}
+return true;
+}
+function arcoPts(cx, cy, R, a0, a1, passoM) {
+var n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * R / (passoM || 0.12))), out = [];
+for (var i = 0; i <= n; i++) { var a = a0 + (a1 - a0) * i / n; out.push({ u: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }); }
+return out;
+}
+function juntar(a, b) { if (!a.length) return b.slice(); var l = a[a.length - 1], f = b[0]; return a.concat(Math.abs(l.u - f.u) < 1e-9 && Math.abs(l.y - f.y) < 1e-9 ? b.slice(1) : b); }
+function espelhar(c, vao) { return c.slice().reverse().map(function (q) { return { u: vao - q.u, y: q.y }; }); }
+function cadeias(forma) {
+var n = normalizar(forma); if (!n.ok) return { ok: false, avisos: n.avisos };
+var f = n.forma, av = n.avisos.slice(), C = [], vao = f.vao, b = f.beiral || 0, i;
+if (f.tipo === "arco" || f.tipo === "abobada") {
+var fl = f.tipo === "abobada" ? vao * f.flechaPct / 100 : Math.min(f.flecha, vao / 2);
+if (f.tipo === "arco" && f.flecha > vao / 2) av.push("Flecha maior que meio vão: limitada a meio círculo (" + (vao / 2) + " m).");
+var R = (fl * fl + vao * vao / 4) / (2 * fl), cy = fl - R, aP = Math.atan2(0 - cy, 0 - vao / 2), aQ = Math.atan2(0 - cy, vao - vao / 2);
+var arc = arcoPts(vao / 2, cy, R, aP, aQ, 0.12);
+if (b > 0 && f.tipo === "arco") {
+var pe = { u: arc[0].u - b * Math.sin(aP), y: arc[0].y + b * Math.cos(aP) };
+arc.unshift(pe); arc.push({ u: vao - pe.u, y: pe.y });
+}
+C.push(arc); f.flechaEf = fl; f.raioEf = R;
+} else if (f.tipo === "calandrado") {
+var s = f.inclinacao / 100, Rr = f.raio, k = Math.sqrt(1 + s * s);
+var cxc = -b + Rr, cyc = s * cxc - Rr * k;
+var aT = Math.atan2(1, -s);
+var tU = cxc + Rr * (-s / k), tY = cyc + Rr * (1 / k);
+if (tU > 0) av.push("Raio grande para o beiral: a curva começa dentro do apoio.");
+var curva = arcoPts(cxc, cyc, Rr, Math.PI, aT, 0.04);
+var esq = [];
+if (f.perna > 0) esq.push({ u: -b, y: cyc - f.perna });
+esq = juntar(esq, curva);
+esq = juntar(esq, [{ u: tU, y: tY }, { u: vao / 2, y: s * vao / 2 }]);
+C.push(juntar(esq, espelhar(esq, vao)));
+f.raioEf = Rr;
+} else if (f.tipo === "lanternim") {
+var s2 = f.inclinacao / 100, uL = vao / 2 - f.larguraLanternim / 2, yB = s2 * uL;
+if (uL <= 0.2) { av.push("Abertura do lanternim maior que o vão."); return { ok: false, avisos: av }; }
+var esq2 = [{ u: -b, y: -s2 * b }, { u: uL, y: yB }];
+C.push(esq2); C.push(espelhar(esq2, vao));
+var yTop = yB + f.alturaAbertura + s2 * f.larguraLanternim / 2, uE = uL - f.balancoLanternim;
+C.push([{ u: uE, y: yTop - s2 * (vao / 2 - uE) }, { u: vao / 2, y: yTop }, { u: vao - uE, y: yTop - s2 * (vao / 2 - uE) }]);
+} else if (f.tipo === "shed") {
+var nD = f.dentes, p = vao / nD, h = f.alturaDente, fc = f.curvatura || 0;
+for (i = 0; i < nD; i++) {
+var u0 = i * p, u1 = (i + 1) * p, dente;
+if (fc > 1e-6) {
+var cxm = (u0 + u1) / 2, cym = h / 2, Lc = Math.sqrt(p * p + h * h), Rd = (fc * fc + Lc * Lc / 4) / (2 * fc);
+var nx = -h / Lc, ny = p / Lc, ccx = cxm - nx * (Rd - fc), ccy = cym - ny * (Rd - fc);
+f.raioEf = f.raioEf ? Math.min(f.raioEf, Rd) : Rd;
+dente = arcoPts(ccx, ccy, Rd, Math.atan2(0 - ccy, u0 - ccx), Math.atan2(h - ccy, u1 - ccx), 0.12);
+if (dente[0].u > dente[dente.length - 1].u) dente.reverse();
+} else dente = [{ u: u0, y: 0 }, { u: u1, y: h }];
+if (i === 0 && b > 0) dente = juntar([{ u: -b, y: -b * h / p }], dente);
+C.push(dente);
+}
+} else if (f.tipo === "borboleta") {
+var s3 = f.inclinacao / 100;
+C.push([{ u: -b, y: s3 * (vao / 2 + b) }, { u: vao / 2, y: 0 }, { u: vao + b, y: s3 * (vao / 2 + b) }]);
+} else if (f.tipo === "mansarda") {
+var s1 = f.inclinacaoInferior / 100, su = f.inclinacao / 100, w1 = Math.min(f.larguraInferior, vao / 2 - 0.1), yq = s1 * w1;
+var esq3 = [{ u: -b, y: -s1 * b }, { u: w1, y: yq }, { u: vao / 2, y: yq + su * (vao / 2 - w1) }];
+C.push(juntar(esq3, espelhar(esq3, vao)));
+} else if (f.tipo === "ondulado") {
+var nO = f.ondas, A = f.amplitude, pts = [], N = Math.max(24, nO * 24);
+if (b > 0) pts.push({ u: -b, y: 0 });
+for (i = 0; i <= N; i++) { var uu = vao * i / N; pts.push({ u: uu, y: A * (1 - Math.cos(2 * Math.PI * nO * uu / vao)) / 2 }); }
+if (b > 0) pts.push({ u: vao + b, y: 0 });
+C.push(pts); av.push("Cada vale da onda é uma calha: confira o escoamento no sentido do comprimento.");
+var kO = 2 * Math.PI * nO / vao; f.raioEf = A > 0 ? 2 / (A * kO * kO) : null;
+} else return { ok: false, avisos: av.concat(["Esta forma é de revolução: use revolucao()."]) };
+var temV = C.some(function (c) { for (var j = 0; j + 1 < c.length; j++) if (Math.abs(c[j + 1].u - c[j].u) < 1e-6) return true; return false; });
+return { ok: true, cadeias: C.map(function (c) { return c.map(function (q) { return { u: r6(q.u), y: r6(q.y) }; }); }), verticais: temV, avisos: av, forma: f };
+}
+function revolucao(forma) {
+var n = normalizar(forma); if (!n.ok) return { ok: false, avisos: n.avisos };
+var f = n.forma, av = n.avisos.slice(), Rb = f.raio, h = f.altura, aneis = [], i;
+if (f.tipo === "cupula") {
+if (h > Rb) { av.push("Altura maior que o raio: limitada a meia esfera."); h = Rb; }
+var Rs = (Rb * Rb + h * h) / (2 * h), y0 = h - Rs, a0 = Math.asin(clamp(Rb / Rs, -1, 1)), nA = Math.max(4, Math.ceil(a0 * Rs / 0.35));
+for (i = 0; i <= nA; i++) { var a = a0 * (1 - i / nA); aneis.push({ r: r6(Rs * Math.sin(a)), y: r6(y0 + Rs * Math.cos(a)) }); }
+f.raioEsfera = Rs;
+} else if (f.tipo === "conico") {
+var nC = Math.max(2, Math.ceil(Math.sqrt(Rb * Rb + h * h) / 0.6));
+for (i = 0; i <= nC; i++) aneis.push({ r: r6(Rb * (1 - i / nC)), y: r6(h * i / nC) });
+} else return { ok: false, avisos: av.concat(["Esta forma é de perfil: use cadeias()."]) };
+return { ok: true, aneis: aneis, gomos: f.gomos, avisos: av, forma: f };
+}
+function eRevolucao(forma) { var T = tipo(forma && forma.tipo); return !!(T && T.grupo === "revolucao"); }
+function base(t) {
+var o = t && t.origem || {}, ang = num(t && t.ang, 0) * Math.PI / 180;
+return { ox: num(o.x, 0), oz: num(o.z, 0), U: [Math.cos(ang), Math.sin(ang)], W: [-Math.sin(ang), Math.cos(ang)],
+y0: num(t && t.cotaApoio, 0), w0: num(t && t.inicio, 0), w1: num(t && t.fim, 0) };
+}
+function pXYZ(B, u, y, w) { return [B.ox + B.U[0] * u + B.W[0] * w, B.y0 + y, B.oz + B.U[1] * u + B.W[1] * w]; }
+function facetas(t) {
+var rv = revolucao(t.forma); if (!rv.ok) return [];
+var B = base(t), m = rv.gomos, out = [], A = rv.aneis;
+for (var i = 0; i + 1 < A.length; i++) for (var j = 0; j < m; j++) {
+var a0 = 2 * Math.PI * j / m, a1 = 2 * Math.PI * (j + 1) / m;
+var P = function (an, a) { return { x: r6(B.ox + an.r * Math.cos(a)), y: r6(B.y0 + an.y), z: r6(B.oz + an.r * Math.sin(a)) }; };
+var q = [P(A[i], a0), P(A[i], a1), P(A[i + 1], a1)];
+if (A[i + 1].r > 1e-6) q.push(P(A[i + 1], a0));
+out.push({ pts: q });
+}
+return out;
+}
+function comprimentoCadeia(c) { var L = 0; for (var i = 0; i + 1 < c.length; i++) L += Math.sqrt(Math.pow(c[i + 1].u - c[i].u, 2) + Math.pow(c[i + 1].y - c[i].y, 2)); return L; }
+function areaDesenvolvida(t) {
+if (!t || !t.forma) return 0;
+if (eRevolucao(t.forma)) {
+var rv = revolucao(t.forma), A = 0, m = rv.gomos;
+if (!rv.ok) return 0;
+for (var i = 0; i + 1 < rv.aneis.length; i++) {
+var a = rv.aneis[i], b = rv.aneis[i + 1], s = Math.sin(Math.PI / m), l = Math.sqrt(Math.pow(a.r - b.r, 2) * Math.pow(Math.cos(Math.PI / m), 2) + Math.pow(a.y - b.y, 2));
+A += m * (a.r + b.r) * s * l;
+}
+return A;
+}
+var cd = cadeias(t.forma); if (!cd.ok) return 0;
+var L = num(t.fim, 0) - num(t.inicio, 0), S = 0;
+cd.cadeias.forEach(function (c) { S += comprimentoCadeia(c); });
+return S * L;
+}
+function ondaDe(tel) {
+var pf = tel && tel.perfil, forma = tel && tel.forma || (tel && /fibro/.test(String(tel.familia)) ? "ondulada" : "trapezoidal");
+var passo = pf && fin(pf.passo) && pf.passo > 0.02 ? pf.passo : 0.25, alt = pf && fin(pf.altura) ? pf.altura : 0.04;
+if (forma === "plana") alt = 0;
+return function (s) {
+var x = ((s % passo) + passo) % passo / passo;
+if (forma === "ondulada" || forma === "romana" || forma === "capa-canal") return alt * 0.5 * (1 - Math.cos(2 * Math.PI * x));
+if (x < 0.5) return 0; if (x < 0.65) return alt * (x - 0.5) / 0.15; if (x < 0.85) return alt; return alt * (1 - (x - 0.85) / 0.15);
+};
+}
+var RAL = { "RAL 1015": "#E6D2B5", "RAL 1013": "#E3D9C6", "RAL 3000": "#AF2B1E", "RAL 3009": "#642424", "RAL 3011": "#781F19", "RAL 5010": "#0E294B",
+"RAL 5012": "#3B83BD", "RAL 6005": "#2F4538", "RAL 6029": "#20603D", "RAL 7016": "#293133", "RAL 7035": "#D7D7D7", "RAL 7040": "#9DA1AA",
+"RAL 8017": "#45322E", "RAL 8004": "#8F4E35", "RAL 9002": "#E7EBDA", "RAL 9003": "#F4F4F4", "RAL 9006": "#A5A5A5", "RAL 9010": "#FFFFFF", "RAL 1021": "#F3DA0B" };
+var CORES = {
+metalica: [
+{ id: "galvalume", nome: "Galvalume natural (sem pintura)", hex: "#B9BEC2", textura: "aluminio_escovado", obs: "aço sem pintura — tom de referência" },
+{ id: "ral9003", nome: "Branco sinal", ral: "RAL 9003" }, { id: "ral9002", nome: "Branco acinzentado", ral: "RAL 9002" },
+{ id: "ral7035", nome: "Cinza claro", ral: "RAL 7035" }, { id: "ral9006", nome: "Alumínio branco (prata)", ral: "RAL 9006" },
+{ id: "ral7016", nome: "Cinza antracite", ral: "RAL 7016" }, { id: "ral1015", nome: "Marfim claro (bege)", ral: "RAL 1015" },
+{ id: "ral3000", nome: "Vermelho fogo", ral: "RAL 3000" }, { id: "ral3009", nome: "Vermelho óxido (cerâmica)", ral: "RAL 3009" },
+{ id: "ral8017", nome: "Marrom chocolate", ral: "RAL 8017" }, { id: "ral8004", nome: "Marrom cobre (terracota)", ral: "RAL 8004" },
+{ id: "ral5010", nome: "Azul genciana", ral: "RAL 5010" }, { id: "ral5012", nome: "Azul claro", ral: "RAL 5012" },
+{ id: "ral6005", nome: "Verde musgo", ral: "RAL 6005" }, { id: "ral6029", nome: "Verde menta", ral: "RAL 6029" }
+],
+ceramica: [
+{ id: "natural", nome: "Natural (terracota)", hex: "#B5643C", obs: "cerâmica sem esmalte — tom de referência" },
+{ id: "resinada-vermelha", nome: "Resinada vermelha", hex: "#9A3B26", obs: "tom de referência" },
+{ id: "esmaltada-grafite", nome: "Esmaltada grafite", hex: "#3B3B3D", obs: "tom de referência" },
+{ id: "esmaltada-marrom", nome: "Esmaltada marrom", hex: "#5A3A2A", obs: "tom de referência" },
+{ id: "esmaltada-branca", nome: "Esmaltada branca", hex: "#EDEBE6", obs: "tom de referência" },
+{ id: "mesclada", nome: "Mesclada (envelhecida)", hex: "#8E5A3E", obs: "tom de referência" }
+],
+concreto: [
+{ id: "cinza", nome: "Cinza natural", hex: "#8A8D8F", obs: "tom de referência" }, { id: "grafite", nome: "Grafite", hex: "#3E4144", obs: "tom de referência" },
+{ id: "vermelha", nome: "Vermelha", hex: "#8C3A2B", obs: "tom de referência" }, { id: "marrom", nome: "Marrom café", hex: "#4E3527", obs: "tom de referência" },
+{ id: "areia", nome: "Areia", hex: "#C7B595", obs: "tom de referência" }, { id: "verde", nome: "Verde", hex: "#4B5E45", obs: "tom de referência" }
+],
+fibrocimento: [
+{ id: "natural", nome: "Natural (cimento)", hex: "#B9BCBE", obs: "tom de referência" }, { id: "pintada-branca", nome: "Pintada branca", ral: "RAL 9010" },
+{ id: "pintada-ceramica", nome: "Pintada cerâmica", ral: "RAL 8004" }
+],
+outros: [
+{ id: "policarbonato-cristal", nome: "Policarbonato cristal", hex: "#DDEBF2", transparencia: 0.55, obs: "translúcido" },
+{ id: "policarbonato-bronze", nome: "Policarbonato bronze", hex: "#8C6A4E", transparencia: 0.45, obs: "translúcido" },
+{ id: "fibra-translucida", nome: "Fibra de vidro translúcida", hex: "#E8E2C8", transparencia: 0.45, obs: "translúcido" }
+]
+};
+function hexDe(c) { if (!c) return null; if (c.hex) return String(c.hex).toUpperCase(); if (c.ral && RAL[c.ral]) return RAL[c.ral]; return null; }
+function grupoCorDaTelha(tel) {
+var fam = String(tel && tel.familia || "").toLowerCase();
+if (/ceram/.test(fam)) return "ceramica"; if (/concret/.test(fam)) return "concreto"; if (/fibro/.test(fam)) return "fibrocimento";
+if (/policarb|fibra|pvc|vidro/.test(fam)) return "outros";
+if (/shingle|ecolog/.test(fam)) return "concreto";
+return "metalica";
+}
+function paleta(tel) {
+var fab = [], g = grupoCorDaTelha(tel), l = arr(CORES[g]).map(function (c) { var o = {}; for (var k in c) o[k] = c[k]; o.hex = hexDe(c); o.hexDeRal = !c.hex && !!c.ral; return o; });
+arr(tel && tel.cores).forEach(function (c) { var h = hexDe(c); if (h) fab.push({ id: "fab-" + (c.codigo || c.ral || c.nome), nome: (c.nome || c.ral) + (c.nome && c.ral ? " " + c.ral : "") + " (" + String(tel.fabricante || "fabricante").replace(/\s*\(.*\)\s*$/, "") + ")" + (c.aproximado ? " — tom aproximado" : ""), hex: h, ral: c.ral || null, codigo: c.codigo || null,
+hexDeRal: !!c.hexDeRal || (!c.hex && !!c.ral), aproximado: !!c.aproximado, transparencia: fin(c.transparencia) ? c.transparencia : undefined }); });
+return fab.concat(l);
+}
+function corValida(c) { return !!(c && typeof c === "object" && !Array.isArray(c) && /^#[0-9A-Fa-f]{6}$/.test(String(c.hex || ""))); }
+function rgbDe(hex) { var h = String(hex).replace("#", ""); return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255].map(function (v) { return Math.round(v * 1000) / 1000; }); }
+var CURVAS = { arco: 1, abobada: 1, calandrado: 1, ondulado: 1, cupula: 1 };
+function curvatura(forma) {
+if (!forma) return null;
+if (eRevolucao(forma)) { var rv = revolucao(forma); return rv.ok && rv.forma.raioEsfera ? { raioM: r6(rv.forma.raioEsfera), onde: "raio da esfera da cúpula" } : null; }
+var cd = cadeias(forma); if (!cd.ok || !fin(cd.forma.raioEf)) return null;
+var onde = { arco: "raio do arco", abobada: "raio da abóbada", calandrado: "raio da curva do beiral", shed: "raio do dente curvo", ondulado: "raio na crista da onda" }[forma.tipo] || "raio da curva";
+return { raioM: r6(cd.forma.raioEf), onde: onde };
+}
+var FAM_PLACA = /metal|fibro|sanduich|pvc|fibra|ecolog|policarb/;
+function compatTelha(t) {
+var av = [], f = t && t.forma; if (!f) return av;
+var BT = dep("BimTelhado", "./bimtelhado.js"), tel = null;
+try { tel = BT && BT.telha ? BT.telha(t.tipoId) : null; } catch (e) { tel = null; }
+if (!tel) return av;
+var cv = curvatura(f), curvo = !!CURVAS[f.tipo] || (f.tipo === "shed" && num(f.curvatura, 0) > 0);
+var nomeT = (tel.produto || "a telha") + (tel.fabricante ? " (" + tel.fabricante + ")" : "");
+if (curvo && FAM_PLACA.test(String(tel.familia || "")) && !tel.curvavel)
+av.push("A telha " + nomeT + " é reta: não segue curva. Para esta forma escolha uma telha calandrada, multidobra, autoportante ou policarbonato (grupos da lista Tipo).");
+if (curvo && cv && tel.curvavel) {
+var rMin = BT.raioMinDaTelha ? BT.raioMinDaTelha(t.tipoId, tel.espessuraMm) : (fin(tel.raioMinM) ? tel.raioMinM : null);
+if (fin(rMin)) {
+if (cv.raioM < rMin - 1e-9) av.push("Curva apertada demais para a telha: " + cv.onde + " " + cv.raioM.toFixed(2).replace(".", ",") + " m < raio mínimo " + rMin.toFixed(2).replace(".", ",") + " m de " + nomeT + " (" + (tel.raioFonte || "catálogo") + "). Aumente o raio (vão/flecha) ou troque a telha.");
+} else av.push("Raio mínimo de curvatura de " + nomeT + " não verificado no catálogo: confira com o fabricante (" + cv.onde + " = " + cv.raioM.toFixed(2).replace(".", ",") + " m).");
+}
+if (tel.autoportante) {
+var vaoF = num(f.vao, null);
+if (!(f.tipo === "arco" || f.tipo === "abobada")) av.push("Telha autoportante: o sistema modela o vão em ARCO (forma Arco ou Abóbada). Nesta forma ela vira telha comum sobre terças.");
+else if (fin(tel.vaoMaxEntreApoios) && fin(vaoF) && vaoF > tel.vaoMaxEntreApoios + 1e-9) av.push("Vão " + vaoF + " m maior que o vão máximo em arco de " + nomeT + " (" + tel.vaoMaxEntreApoios + " m na espessura " + tel.espessuraMm + " mm — " + tel.vaoFonte + ").");
+}
+return av;
+}
+function autoportanteEmArco(t, tel) { return !!(tel && tel.autoportante && t && t.forma && (t.forma.tipo === "arco" || t.forma.tipo === "abobada")); }
+var LIM_BARRAS = 20000;
+var PERFIS_PADRAO = { terca: "Ue 150 x 60 x 20 x 2,28", banzo: "Ue 100 x 50 x 17 x 2,28", diagonal: "TQ 50 x 50 x 2 Tuper" };
+function infoPerfil(nome) {
+var P = dep("PerfisAco", "./perfisaco.js"), o = null;
+try { o = P && P.obter ? P.obter(nome) : null; } catch (e) { o = null; }
+if (!o) return { nome: nome, kgm: null, bw: 0.1, bh: 0.05, fonte: null };
+var h = num(o.bw, num(o.h, num(o.d, num(o.b, 100)))) / 1000, b = num(o.bf, num(o.b, num(o.a, 50))) / 1000;
+return { nome: o.nome, kgm: fin(o.massa) ? o.massa : null, bh: h, bw: b, fonte: o.fonte || null };
+}
+function normal2(c, i) {
+var a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)], du = b.u - a.u, dy = b.y - a.y, L = Math.sqrt(du * du + dy * dy) || 1;
+var nu = -dy / L, ny = du / L;
+if (ny < 0 || (Math.abs(ny) < 1e-9 && nu < 0)) { nu = -nu; ny = -ny; }
+return [nu, ny];
+}
+function pontosNoArco(c, passo) {
+var L = comprimentoCadeia(c), n = Math.max(1, Math.ceil(L / passo - 1e-9)), out = [], acc = 0, j = 0;
+var seg = []; for (var i = 0; i + 1 < c.length; i++) seg.push(Math.sqrt(Math.pow(c[i + 1].u - c[i].u, 2) + Math.pow(c[i + 1].y - c[i].y, 2)));
+for (var k = 0; k <= n; k++) {
+var s = L * k / n;
+while (j < seg.length - 1 && acc + seg[j] < s - 1e-12) { acc += seg[j]; j++; }
+var t = seg[j] > 0 ? clamp((s - acc) / seg[j], 0, 1) : 0, a = c[j], b = c[j + 1] || c[j];
+var q = { u: a.u + (b.u - a.u) * t, y: a.y + (b.y - a.y) * t };
+var nn = normal2(c, t < 0.5 ? j : j + 1); q.nu = nn[0]; q.ny = nn[1]; out.push(q);
+}
+return out;
+}
+function vaoTelha(t, f) {
+var BT = dep("BimTelhado", "./bimtelhado.js"), tel = null;
+try { tel = BT && BT.telha ? BT.telha(t.tipoId) : null; } catch (e) { tel = null; }
+var v = tel && fin(tel.vaoMaxEntreApoios) ? tel.vaoMaxEntreApoios : 1.5;
+if (fin(f.espTerca) && f.espTerca > 0) v = Math.min(v, f.espTerca);
+return { vao: v, fonte: tel && fin(tel.vaoMaxEntreApoios) ? (tel.vaoFonte || "catálogo da telha") : "1,50 m (telha sem vão no catálogo — valor de partida, confira)", tel: tel };
+}
+function estrutura(t) {
+if (!t || !t.forma) return { ok: false, membros: [] };
+var nf = normalizar(t.forma); if (!nf.ok) return { ok: false, membros: [], avisos: nf.avisos };
+var f = nf.forma, B = base(t), M = [], av = [], vt = vaoTelha(t, f), espTel = 0.06;
+var pT = infoPerfil(t.forma.perfilTerca || PERFIS_PADRAO.terca), pB = infoPerfil(t.forma.perfilBanzo || PERFIS_PADRAO.banzo), pD = infoPerfil(t.forma.perfilDiagonal || PERFIS_PADRAO.diagonal);
+var hT = pT.bh, H = f.alturaTrelica;
+function add(grupo, rot, a, b, perf, up) { M.push({ grupo: grupo, rotulo: rot, a: a, b: b, perfil: perf.nome, kgm: perf.kgm, bw: perf.bw, bh: perf.bh, up: up || [0, 1, 0] }); }
+if (!eRevolucao(f)) {
+var cd = cadeias(f); if (!cd.ok) return { ok: false, membros: [], avisos: cd.avisos };
+var L = B.w1 - B.w0, nP = Math.max(1, Math.ceil(L / f.espPortico - 1e-9)), ws = [];
+var nEst = 0; cd.cadeias.forEach(function (c) { nEst += (Math.ceil(comprimentoCadeia(c) / vt.vao) + 1) * ((nP + 1) * 4 + 1); });
+if (nEst > LIM_BARRAS) return { ok: false, membros: [], avisos: ["Estrutura não desenhada: daria cerca de " + nEst + " barras (teto " + LIM_BARRAS + "). Divida o telhado em trechos ou aumente o espaçamento de pórticos/terças."] };
+for (var k = 0; k <= nP; k++) ws.push(B.w0 + L * k / nP);
+if (autoportanteEmArco(t, vt.tel)) {
+cd.cadeias.forEach(function (c) {
+var p0 = c[0], p1 = c[c.length - 1], yv = function (q) { return q.y - espTel - pB.bh / 2; };
+add("apoio", "Viga de apoio do arco (lado 1)", pXYZ(B, p0.u, yv(p0), B.w0), pXYZ(B, p0.u, yv(p0), B.w1), pB);
+add("apoio", "Viga de apoio do arco (lado 2)", pXYZ(B, p1.u, yv(p1), B.w0), pXYZ(B, p1.u, yv(p1), B.w1), pB);
+ws.forEach(function (w, iw) { add("tirante", "Tirante " + (iw + 1), pXYZ(B, p0.u, yv(p0), w), pXYZ(B, p1.u, yv(p1), w), pD, [B.W[0], 0, B.W[1]]); });
+});
+av.push("Telha autoportante: sem terças nem treliças — vigas de apoio nas bordas e tirantes a cada " + f.espPortico + " m (empuxo do arco).");
+} else
+cd.cadeias.forEach(function (c, ic) {
+var nos = pontosNoArco(c, vt.vao);
+nos.forEach(function (q, iq) {
+var d = espTel + hT / 2, uu = q.u - q.nu * d, yy = q.y - q.ny * d, up = [B.U[0] * q.nu, q.ny, B.U[1] * q.nu];
+add("terca", "Terça " + (ic + 1) + "." + (iq + 1), pXYZ(B, uu, yy, B.w0), pXYZ(B, uu, yy, B.w1), pT, up);
+});
+ws.forEach(function (w, iw) {
+var sup = [], inf = [];
+nos.forEach(function (q) {
+var d1 = espTel + hT, d2 = d1 + H;
+sup.push(pXYZ(B, q.u - q.nu * d1, q.y - q.ny * d1, w)); inf.push(pXYZ(B, q.u - q.nu * d2, q.y - q.ny * d2, w));
+});
+var upT = [B.W[0], 0, B.W[1]], rt = "Treliça " + (iw + 1) + (cd.cadeias.length > 1 ? " · trecho " + (ic + 1) : "");
+for (var i = 0; i + 1 < sup.length; i++) { add("banzoSup", rt + " — banzo superior", sup[i], sup[i + 1], pB, upT); add("banzoInf", rt + " — banzo inferior", inf[i], inf[i + 1], pB, upT); }
+for (var j = 0; j < sup.length; j++) add("montante", rt + " — montante", inf[j], sup[j], pD, upT);
+for (var m = 0; m + 1 < sup.length; m++) add("diagonal", rt + " — diagonal", m % 2 === 0 ? inf[m] : sup[m], m % 2 === 0 ? sup[m + 1] : inf[m + 1], pD, upT);
+});
+});
+if (cd.cadeias.length > 1) {
+var ends = cd.cadeias.map(function (c) { return [c[0], c[c.length - 1]]; });
+ws.forEach(function (w) {
+for (var a = 0; a < ends.length; a++) for (var b2 = 0; b2 < ends.length; b2++) {
+if (a === b2 || f.tipo === "lanternim") continue;
+ends[a].forEach(function (pa) { ends[b2].forEach(function (pb) {
+if (Math.abs(pa.u - pb.u) < 0.05 && pb.y > pa.y + 0.05) add("montante", "Montante da abertura", pXYZ(B, pa.u, pa.y - espTel - hT, w), pXYZ(B, pb.u, pb.y - espTel - hT, w), pB, [B.W[0], 0, B.W[1]]);
+}); });
+}
+if (f.tipo === "lanternim" && cd.cadeias.length === 3) {
+var lo = cd.cadeias[0][cd.cadeias[0].length - 1], tp = cd.cadeias[2], ylan = tp[1].y - f.inclinacao / 100 * (tp[1].u - lo.u);
+var lo2 = cd.cadeias[1][0];
+add("montante", "Montante do lanternim", pXYZ(B, lo.u, lo.y - espTel - hT, w), pXYZ(B, lo.u, ylan - espTel - hT, w), pB, [B.W[0], 0, B.W[1]]);
+add("montante", "Montante do lanternim", pXYZ(B, lo2.u, lo2.y - espTel - hT, w), pXYZ(B, lo2.u, ylan - espTel - hT, w), pB, [B.W[0], 0, B.W[1]]);
+}
+});
+}
+} else {
+var rv = revolucao(f); if (!rv.ok) return { ok: false, membros: [], avisos: rv.avisos };
+var A = rv.aneis, g = rv.gomos;
+var mer = A.map(function (q) { return { u: q.r, y: q.y }; }).reverse();
+var nosM = mer.map(function (q, i) { var nn = normal2(mer, i); return { u: q.u, y: q.y, nu: nn[0], ny: nn[1] }; });
+var nosT = pontosNoArco(mer, vt.vao), nEstR = g * (nosM.length * 4 + nosT.length);
+if (nEstR > LIM_BARRAS) return { ok: false, membros: [], avisos: ["Estrutura não desenhada: daria cerca de " + nEstR + " barras (teto " + LIM_BARRAS + "). Reduza os gomos ou aumente o espaçamento das terças."] };
+function P3(r, y, a) { return [B.ox + r * Math.cos(a), B.y0 + y, B.oz + r * Math.sin(a)]; }
+for (var gi = 0; gi < g; gi++) {
+var a0 = 2 * Math.PI * gi / g, a1 = 2 * Math.PI * (gi + 1) / g, rg = "Nervura " + (gi + 1), upN = [-Math.sin(a0), 0, Math.cos(a0)];
+var sup2 = [], inf2 = [];
+nosM.forEach(function (q) {
+var d1 = espTel + hT, d2 = d1 + H, rs = Math.max(0, q.u - q.nu * d1), ri = Math.max(0, q.u - q.nu * d2);
+sup2.push(P3(rs, q.y - q.ny * d1, a0)); inf2.push(P3(ri, q.y - q.ny * d2, a0));
+});
+for (var i2 = 0; i2 + 1 < sup2.length; i2++) { add("banzoSup", rg + " — banzo superior", sup2[i2], sup2[i2 + 1], pB, upN); add("banzoInf", rg + " — banzo inferior", inf2[i2], inf2[i2 + 1], pB, upN); }
+for (var j2 = 0; j2 < sup2.length; j2++) add("montante", rg + " — montante", inf2[j2], sup2[j2], pD, upN);
+for (var m2 = 0; m2 + 1 < sup2.length; m2++) add("diagonal", rg + " — diagonal", m2 % 2 === 0 ? inf2[m2] : sup2[m2], m2 % 2 === 0 ? sup2[m2 + 1] : inf2[m2 + 1], pD, upN);
+nosT.forEach(function (q, iq) {
+var d = espTel + hT / 2, rr = q.u - q.nu * d, yy = q.y - q.ny * d;
+if (rr < 0.05) return;
+add("terca", (iq === 0 ? "Anel de compressão" : "Anel de terça " + iq) + " · gomo " + (gi + 1), P3(rr, yy, a0), P3(rr, yy, a1), pT, [Math.cos((a0 + a1) / 2) * q.nu, q.ny, Math.sin((a0 + a1) / 2) * q.nu]);
+});
+}
+}
+var kg = 0, porGrupo = {}, semPeso = 0;
+M.forEach(function (o) {
+var L = Math.sqrt(Math.pow(o.b[0] - o.a[0], 2) + Math.pow(o.b[1] - o.a[1], 2) + Math.pow(o.b[2] - o.a[2], 2)); o.comprimento = r6(L);
+var g2 = porGrupo[o.grupo] || (porGrupo[o.grupo] = { perfil: o.perfil, n: 0, m: 0, kg: 0, kgm: o.kgm });
+g2.n++; g2.m += L; if (fin(o.kgm)) { g2.kg += L * o.kgm; kg += L * o.kgm; } else semPeso++;
+});
+if (semPeso) av.push(semPeso + " peça(s) com perfil fora do catálogo: peso não somado.");
+av.push("Estrutura de PRÉ-LANÇAMENTO (perfis escolhidos nos parâmetros): o dimensionamento é do módulo Metálica.");
+return { ok: true, membros: M, kg: r6(kg), porGrupo: porGrupo, vaoTerca: vt.vao, vaoFonte: vt.fonte, avisos: av,
+perfis: { terca: pT.nome, banzo: pB.nome, diagonal: pD.nome } };
+}
+var LIM_QUADS = 90000;
+function tri(pos, a, b, c) { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
+function quad(pos, a, b, c, d) { tri(pos, a, b, c); tri(pos, a, c, d); }
+function caixaMembro(pos, o) {
+var a = o.a, b = o.b, d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); if (!(L > 1e-6)) return;
+d = [d[0] / L, d[1] / L, d[2] / L];
+var up = o.up || [0, 1, 0], dotu = up[0] * d[0] + up[1] * d[1] + up[2] * d[2];
+var v = [up[0] - d[0] * dotu, up[1] - d[1] * dotu, up[2] - d[2] * dotu], lv = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+if (lv < 1e-6) { v = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; var dd = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]; v = [v[0] - d[0] * dd, v[1] - d[1] * dd, v[2] - d[2] * dd]; lv = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+v = [v[0] / lv, v[1] / lv, v[2] / lv];
+var w = [d[1] * v[2] - d[2] * v[1], d[2] * v[0] - d[0] * v[2], d[0] * v[1] - d[1] * v[0]], hh = (o.bh || 0.1) / 2, hw = (o.bw || 0.05) / 2;
+function P(p, sv, sw) { return [p[0] + v[0] * sv * hh + w[0] * sw * hw, p[1] + v[1] * sv * hh + w[1] * sw * hw, p[2] + v[2] * sv * hh + w[2] * sw * hw]; }
+var A = [P(a, -1, -1), P(a, 1, -1), P(a, 1, 1), P(a, -1, 1)], Bq = [P(b, -1, -1), P(b, 1, -1), P(b, 1, 1), P(b, -1, 1)];
+for (var i = 0; i < 4; i++) { var j = (i + 1) % 4; quad(pos, A[i], A[j], Bq[j], Bq[i]); }
+quad(pos, A[0], A[3], A[2], A[1]); quad(pos, Bq[0], Bq[1], Bq[2], Bq[3]);
+}
+function geometria(t, opc) {
+if (!t || !t.forma) return { grupos: [], avisos: [] };
+var B = base(t), av = [], BT = dep("BimTelhado", "./bimtelhado.js"), tel = null;
+try { tel = BT && BT.telha ? BT.telha(t.tipoId) : null; } catch (e) { tel = null; }
+var onda = ondaDe(tel), pos = [], i, j;
+if (!eRevolucao(t.forma)) {
+var cd = cadeias(t.forma); if (!cd.ok) return { grupos: [], avisos: cd.avisos };
+var L = B.w1 - B.w0, passoW = 0.25 / 6;
+var nU = 0; cd.cadeias.forEach(function (c) { nU += c.length; });
+var nW = Math.ceil(L / passoW), comOnda = nU * nW <= LIM_QUADS;
+if (!comOnda) { nW = Math.max(1, Math.ceil(L / 2)); av.push("Telhado grande: a onda da telha não foi desenhada no 3D (só a superfície)."); }
+cd.cadeias.forEach(function (c) {
+var N = c.map(function (q, k) { return normal2(c, k); });
+for (i = 0; i + 1 < c.length; i++) for (j = 0; j < nW; j++) {
+var w0 = B.w0 + L * j / nW, w1 = B.w0 + L * (j + 1) / nW, o0 = comOnda ? onda(w0 - B.w0) : 0, o1 = comOnda ? onda(w1 - B.w0) : 0;
+var a = pXYZ(B, c[i].u + N[i][0] * o0, c[i].y + N[i][1] * o0, w0), b = pXYZ(B, c[i + 1].u + N[i + 1][0] * o0, c[i + 1].y + N[i + 1][1] * o0, w0);
+var cc = pXYZ(B, c[i + 1].u + N[i + 1][0] * o1, c[i + 1].y + N[i + 1][1] * o1, w1), d = pXYZ(B, c[i].u + N[i][0] * o1, c[i].y + N[i][1] * o1, w1);
+quad(pos, a, b, cc, d);
+}
+});
+} else {
+var rv = revolucao(t.forma); if (!rv.ok) return { grupos: [], avisos: rv.avisos };
+var A = rv.aneis, nT = Math.max(rv.gomos * 8, Math.ceil(2 * Math.PI * A[0].r / (0.25 / 6)));
+if (nT * A.length > LIM_QUADS) nT = rv.gomos * 4;
+for (i = 0; i + 1 < A.length; i++) for (j = 0; j < nT; j++) {
+var a0 = 2 * Math.PI * j / nT, a1 = 2 * Math.PI * (j + 1) / nT;
+var P = function (an, a, s) { var oo = onda(s) * (an.r > 0.3 ? 1 : 0); return [B.ox + (an.r + oo * 0.5) * Math.cos(a), B.y0 + an.y + oo * 0.85, B.oz + (an.r + oo * 0.5) * Math.sin(a)]; };
+quad(pos, P(A[i], a0, A[i].r * a0), P(A[i], a1, A[i].r * a1), P(A[i + 1], a1, A[i + 1].r * a1), P(A[i + 1], a0, A[i + 1].r * a0));
+}
+}
+var grupos = [], cor = corValida(t.cor) ? t.cor : null, gT = { chave: "telha-forma", material: "telha", pos: pos };
+if (cor) { gT.corRgb = rgbDe(cor.hex); gT.textura = texturaDaTelha(tel); if (fin(cor.transparencia)) gT.transparencia = cor.transparencia; }
+grupos.push(gT);
+var est = null;
+if (!(opc && opc.semEstrutura) && t.forma.estrutura !== 0) {
+est = estrutura(t);
+if (est.ok) { var pe = []; est.membros.forEach(function (o) { caixaMembro(pe, o); }); grupos.push({ chave: "estrutura-forma", material: "aco", pos: pe }); }
+}
+return { grupos: grupos, estrutura: est, avisos: av };
+}
+function texturaDaTelha(tel) {
+var g = grupoCorDaTelha(tel);
+return { ceramica: "telha_ceramica", concreto: "cimento_queimado", fibrocimento: "concreto_liso_claro", outros: "aluminio_escovado" }[g] || "aluminio_escovado";
+}
+function resumo(t) {
+if (!t || !t.forma) return null;
+var T = tipo(t.forma.tipo), est = estrutura(t), A = areaDesenvolvida(t);
+return { tipo: T ? T.rotulo : t.forma.tipo, areaTelha: r6(A), kgEstrutura: est.ok ? est.kg : null, kgPorM2: est.ok && A > 0 ? r6(est.kg / A) : null,
+porGrupo: est.ok ? est.porGrupo : {}, vaoTerca: est.vaoTerca, vaoFonte: est.vaoFonte, curvatura: curvatura(t.forma), avisos: compatTelha(t).concat(est.avisos || []) };
+}
+var BimTelhadoForma = {
+TIPOS: TIPOS, tipo: tipo, normalizar: normalizar, paraOp: paraOp, valida: valida, cadeias: cadeias, revolucao: revolucao, eRevolucao: eRevolucao,
+facetas: facetas, areaDesenvolvida: areaDesenvolvida, estrutura: estrutura, geometria: geometria, resumo: resumo,
+CORES: CORES, RAL: RAL, paleta: paleta, corValida: corValida, rgbDe: rgbDe, hexDe: hexDe, grupoCorDaTelha: grupoCorDaTelha, texturaDaTelha: texturaDaTelha,
+PERFIS_PADRAO: PERFIS_PADRAO, infoPerfil: infoPerfil, curvatura: curvatura, compatTelha: compatTelha, ondaDe: ondaDe, comprimentoCadeia: comprimentoCadeia
+};
+global.BimTelhadoForma = BimTelhadoForma;
+if (typeof module !== "undefined" && module.exports) module.exports = BimTelhadoForma;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimtelhado.js ==== */
 try {
 (function (global) {
@@ -84422,6 +89479,7 @@ return null;
 }
 function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
 function fin(v) { return typeof v === "number" && isFinite(v); }
+function TF() { return dep("BimTelhadoForma", "./bimtelhadoforma.js"); }
 function arr(v) { return Array.isArray(v) ? v : []; }
 function txt(v) { return v == null ? "" : String(v); }
 function r2(v) { return Math.round(v * 100) / 100; }
@@ -84623,6 +89681,20 @@ TELHAS[k].forma = "trapezoidal";
 TELHAS[k].perfil = { passo: 0.196, altura: 0.036, crista: 0.032, esp: 0.00043, partida: true, fonte: "valor de partida — conferir: perfil do trapézio TP-40 (" + F_KTP40 + ")" };
 TELHAS[k].fixacao = { texto: "parafuso autobrocante com arruela vedante, no alto do trapézio", porTelhaPorApoio: null, partida: true, fonte: "não verificado: a ficha não traz a fixação — o gerador conta 2 por telha por terça (valor de partida, conferir)" };
 });
+var FAB = dep("BimTelhasFab", "./bimtelhasfab.js");
+if (FAB) {
+arr(FAB.TELHAS_FAB).forEach(function (n) {
+if (!n || !n.id || temChave(TELHAS, n.id)) return;
+TIPOS.push({ id: n.id, rotulo: n.rotulo, grupo: n.grupo, camadas: n.camadas });
+TELHAS[n.id] = n.telha;
+});
+arr(FAB.CORES_EXTRA).forEach(function (x) { if (x && TELHAS[x.existente] && arr(x.cores).length) TELHAS[x.existente].cores = arr(TELHAS[x.existente].cores).concat(x.cores); });
+}
+function raioMinDaTelha(id, espMm) {
+var t = telhaDe(id); if (!t) return null;
+if (t.raioMinPorEspM && espMm != null && fin(t.raioMinPorEspM[String(Number(espMm))])) return t.raioMinPorEspM[String(Number(espMm))];
+return fin(t.raioMinM) ? t.raioMinM : null;
+}
 function inclinacaoPadrao(id) {
 var t = telhaDe(id); if (!t) return null;
 if (fin(t.inclinacaoMinPct)) return t.inclinacaoMinPct;
@@ -85174,6 +90246,51 @@ var ag = aguaDe(i, plano, [Q], Math.abs(s)); ag.inclinacao = r6(Math.abs(s) * 10
 if (!aguas.length) { avisos.push("O perfil da extrusão não tem trecho inclinado nem plano (só vertical)."); return null; }
 return { aguas: aguas, arestas: [], P: null, Pb: null, beiral: 0, nArestas: 0 };
 }
+function perfilResumoForma(forma) {
+var T = TF(), u0 = 0, u1 = 1, y1 = 0;
+if (T && T.eRevolucao(forma)) { var rv = T.revolucao(forma); if (rv.ok) { u0 = -rv.aneis[0].r; u1 = rv.aneis[0].r; y1 = rv.aneis[rv.aneis.length - 1].y; } }
+else if (T) { var cd = T.cadeias(forma); if (cd.ok) { u0 = Infinity; u1 = -Infinity; cd.cadeias.forEach(function (c) { c.forEach(function (q) { if (q.u < u0) u0 = q.u; if (q.u > u1) u1 = q.u; if (q.y > y1) y1 = q.y; }); }); } }
+if (!(u1 > u0)) { u0 = 0; u1 = 1; }
+return [{ u: r6(u0), y: 0 }, { u: r6(u1), y: r6(y1) }];
+}
+function calcularForma(f, H0, avisos) {
+var T = TF(), aguas = [];
+if (T.eRevolucao(f.forma)) {
+var rv = T.revolucao(f.forma); if (!rv.ok) { rv.avisos.forEach(function (a) { avisos.push(a); }); return null; }
+rv.avisos.forEach(function (a) { avisos.push(a); });
+T.facetas({ forma: f.forma, origem: f.origem, ang: f.ang, cotaApoio: H0 }).forEach(function (F, k) {
+var P = F.pts, a = P[0], b = P[1], c = P[2];
+var e1 = [b.x - a.x, b.y - a.y, b.z - a.z], e2 = [c.x - a.x, c.y - a.y, c.z - a.z];
+var nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+if (Math.abs(ny) < 1e-9) return;
+var bx = -nx / ny, bz = -nz / ny, pl = { a: a.y - bx * a.x - bz * a.z, bx: bx, bz: bz, s: Math.sqrt(bx * bx + bz * bz) };
+var Q = P.map(function (q) { return [q.x, q.z]; }); if (areaSinal(Q) < 0) Q.reverse();
+if (Math.abs(areaSinal(Q)) < 1e-10) return;
+aguas.push(aguaDe(k, pl, [Q], pl.s));
+});
+} else {
+var cd = T.cadeias(f.forma); if (!cd.ok) { cd.avisos.forEach(function (a) { avisos.push(a); }); return null; }
+cd.avisos.forEach(function (a) { avisos.push(a); });
+var perf0 = f.perfil;
+cd.cadeias.forEach(function (c) {
+f.perfil = c;
+var g1 = calcularExtrusao(f, H0, []);
+if (g1) g1.aguas.forEach(function (ag) { ag.aresta = aguas.length; aguas.push(ag); });
+});
+f.perfil = perf0;
+}
+if (!aguas.length) { avisos.push("A forma não gerou nenhuma água: confira os parâmetros."); return null; }
+return { aguas: aguas, arestas: [], P: null, Pb: null, beiral: 0, nArestas: 0 };
+}
+function medirForma(f) {
+var T = TF(), A = T.areaDesenvolvida(f), Lw = num(f.fim, 0) - num(f.inicio, 0), tp = f.forma.tipo;
+if (A > 0) { f.area = r6(A); f.volume = r6(A * num(f.espessura, 0)); }
+f.cumeeira = tp === "calandrado" || tp === "mansarda" || tp === "lanternim" ? r6(Lw) : 0;
+f.espigao = 0; f.rincao = 0; f.linhas = [];
+f.calhaCentral = tp === "borboleta" ? r6(Lw) : (tp === "ondulado" ? r6(Lw * Math.max(0, num(f.forma.ondas, 1) - 1)) : 0);
+f.nAguas = tp === "cupula" || tp === "conico" ? 1 : f.nAguas;
+f.formaRotulo = (T.tipo(tp) || {}).rotulo || tp;
+}
 function arestasContraParede(t, caixas) {
 var C = arr(t && t.contorno), n = C.length, out = [];
 if (n < 3 || !t.ok) return out;
@@ -85230,7 +90347,7 @@ var t = tipoDe(fonte);
 f.tipoTelhado = t; f.tipoId = t.id; f.espessura = t.espessura;
 f.elevNivel = r6(elev); f.deslocBaseEf = r6(desl); f.cotaApoio = r6(elev + desl);
 f.modo = f.modo === "extrusao" ? "extrusao" : "perimetro";
-var g = f.modo === "extrusao" ? calcularExtrusao(f, f.cotaApoio, avisos) : calcularPerimetro(f, f.cotaApoio, avisos, extra);
+var g = f.modo === "extrusao" ? (f.forma && TF() ? calcularForma(f, f.cotaApoio, avisos) : calcularExtrusao(f, f.cotaApoio, avisos)) : calcularPerimetro(f, f.cotaApoio, avisos, extra);
 if (f.modo !== "extrusao" && furosDe(f).length) avisos.push("Telhado com pátio (furo): a madeira calcula o anel; o desenho das águas do BIM ainda não recorta o furo.");
 zerar(f);
 if (!g) { f.ok = false; f.avisos = avisos; return f; }
@@ -85240,7 +90357,10 @@ f.arestasCalc = g.arestas;
 f.beiralEf = g.beiral;
 f.beirais = g.Pb ? g.Pb.map(function (q) { return { x: r6(q[0]), z: r6(q[1]) }; }) : null;
 medir(f, g.Pb);
-avisosDaTelha(f).forEach(function (a) { avisos.push(a); });
+if (f.forma && f.modo === "extrusao" && TF()) medirForma(f);
+var curvo = !!(f.forma && /^(arco|abobada|cupula|ondulado)$/.test(f.forma.tipo)), avT = avisosDaTelha(f);
+if (curvo && avT.some(function (a) { return /abaixo do m[ií]nimo/i.test(a); })) { avT = avT.filter(function (a) { return !/abaixo do m[ií]nimo/i.test(a); }); avT.push("Telhado curvo: o alto do arco é quase plano. Use telha calandrada ou autoportante indicada para arco — a flecha e o raio mínimos são do fabricante (confira no catálogo dele)."); }
+avT.forEach(function (a) { avisos.push(a); });
 if (avisos.length) f.avisos = avisos; else delete f.avisos;
 return f;
 }
@@ -85504,6 +90624,8 @@ if (o.modelo !== undefined) { if (o.modelo !== null && !(typeof o.modelo === "st
 if (o.anexarParedes !== undefined) { if (o.anexarParedes !== null && typeof o.anexarParedes !== "boolean") return false; algum = true; }
 if (o.distMeio !== undefined) { if (o.distMeio !== null && !(fin(o.distMeio) && o.distMeio >= 0.1 && o.distMeio <= 3)) return false; algum = true; }
 if (o.conjunto !== undefined) { if (o.conjunto !== null && !conjuntoValido(o.conjunto)) return false; algum = true; }
+if (o.forma !== undefined) { if (o.forma !== null) { var TFv = TF(); if (!obj(o.forma) || (TFv ? !TFv.valida(o.forma) : typeof o.forma.tipo !== "string")) return false; } algum = true; }
+if (o.cor !== undefined) { if (o.cor !== null && !(obj(o.cor) && /^#[0-9A-Fa-f]{6}$/.test(String(o.cor.hex || "")) && ["nome", "ral", "codigo", "id"].every(function (k) { return o.cor[k] == null || (typeof o.cor[k] === "string" && o.cor[k].length <= 80); }) && (o.cor.transparencia == null || (fin(o.cor.transparencia) && o.cor.transparencia >= 0 && o.cor.transparencia <= 1)))) return false; algum = true; }
 if (o.calcMadeira !== undefined) { if (o.calcMadeira !== null && !calcMadeiraValido(o.calcMadeira)) return false; algum = true; }
 if (o.calcMadeiraV1 !== undefined) { if (o.calcMadeiraV1 !== null) { if (!obj(o.calcMadeiraV1)) return false; var tamV1 = 0; try { tamV1 = JSON.stringify(o.calcMadeiraV1).length; } catch (eV1) { return false; } if (tamV1 > 24000 || !semListaEmLista(o.calcMadeiraV1, false, 0)) return false; } algum = true; }
 if (o.sobrepor !== undefined) {
@@ -85576,7 +90698,7 @@ if (o.alturaAuto !== undefined) { if (o.alturaAuto !== null && typeof o.alturaAu
 if (o.recuo !== undefined) { if (o.recuo !== null && !(fin(o.recuo) && o.recuo >= 0 && o.recuo <= 0.5)) return false; algum = true; }
 return algum;
 }
-var CAMPOS = ["modo", "contorno", "furos", "inclinacao", "beiral", "nivelId", "base", "deslocBase", "tipoId", "tipoTelhado", "unir", "perfil", "origem", "ang", "inicio", "fim", "inclinacoes", "modelo", "anexarParedes", "distMeio", "conjunto", "calcMadeira", "calcMadeiraV1"];
+var CAMPOS = ["modo", "contorno", "furos", "inclinacao", "beiral", "nivelId", "base", "deslocBase", "tipoId", "tipoTelhado", "unir", "perfil", "origem", "ang", "inicio", "fim", "inclinacoes", "modelo", "anexarParedes", "distMeio", "conjunto", "calcMadeira", "calcMadeiraV1", "forma", "cor"];
 var CAMPOS_BORDA = ["telhado", "tipoBorda", "arestas", "largura", "altura", "cotaAuto", "declividadePct", "saidas", "semDescida", "alturaAuto", "recuo"];
 function furosDe(t) { return arr(t && t.furos).map(function (f) { return arr(f && f.pontos).map(function (q) { return [Number(q.x), Number(q.z)]; }); }).filter(function (P) { return P.length >= 3 && P.every(function (q) { return fin(q[0]) && fin(q[1]); }); }); }
 function furosParaOp(lista) { return arr(lista).map(function (F) { var P = Array.isArray(F) ? F : arr(F && F.pontos); return { pontos: P.map(function (q) { var p = pt(q); return { x: r6(p[0]), z: r6(p[1]) }; }) }; }).filter(function (F) { return F.pontos.length >= 3; }); }
@@ -85677,7 +90799,7 @@ return r;
 },
 TIPOS: TIPOS, MEDIDAS_PACOTE: MEDIDAS_PACOTE, TELHAS: TELHAS, LIM: LIM, BORDAS: BORDAS, INCL_PADRAO: INCL_PADRAO, CAMPOS: CAMPOS,
 tipo: function (id) { return tipoCatalogo(id) || normTipo(TIPOS[0]); },
-telha: telhaDe, inclinacaoPadrao: inclinacaoPadrao, recobrimento: recobrimentoPara, dentro: dentro, pctGraus: pctGraus, avisosDaTelha: avisosDaTelha, comprimentoDaAgua: comprimentoDaAgua,
+telha: telhaDe, raioMinDaTelha: raioMinDaTelha, inclinacaoPadrao: inclinacaoPadrao, recobrimento: recobrimentoPara, dentro: dentro, pctGraus: pctGraus, avisosDaTelha: avisosDaTelha, comprimentoDaAgua: comprimentoDaAgua,
 normTipo: normTipo,
 prepararContorno: prepararContorno,
 deslocar: deslocar,
@@ -85703,6 +90825,11 @@ o.modo = "extrusao";
 o.perfil = arr(d.perfil).map(function (q) { return { u: r6(Number(q.u)), y: r6(Number(q.y)) }; });
 o.origem = { x: r6(num(d.origem && d.origem.x, 0)), z: r6(num(d.origem && d.origem.z, 0)) };
 ["ang", "inicio", "fim"].forEach(function (k) { if (fin(Number(d[k]))) o[k] = r6(Number(d[k])); });
+var TFo = TF();
+if (d.forma && TFo) {
+o.forma = TFo.paraOp(d.forma); if (!o.forma) return null;
+o.perfil = perfilResumoForma(o.forma);
+}
 } else {
 var C = arr(d.contorno).map(function (q) { var p = pt(q); var x = { x: r6(p[0]), z: r6(p[1]) }; if (q && q.d === false) x.d = false; if (q && fin(Number(q.i)) && q.i !== null) x.i = Number(q.i); if (q && q.pr != null && q.pr !== "") { x.pr = q.pr; if (q.pf) x.pf = q.pf; if (fin(Number(q.po)) && q.po !== null) x.po = Number(q.po); } return x; });
 if (d.aguas === 1 || d.aguas === 2) {
@@ -85726,6 +90853,7 @@ if (d.nivelId != null) o.nivelId = String(d.nivelId);
 if (fin(Number(d.base)) && d.base !== null) o.base = r6(Number(d.base));
 if (fin(Number(d.deslocBase)) && d.deslocBase !== null) o.deslocBase = r6(Number(d.deslocBase));
 if (d.tipoId != null) o.tipoId = String(d.tipoId);
+if (d.cor && TF() && TF().corValida(d.cor)) { o.cor = { hex: String(d.cor.hex).toUpperCase() }; ["nome", "ral", "codigo", "id"].forEach(function (k) { if (d.cor[k] != null) o.cor[k] = String(d.cor[k]).slice(0, 80); }); if (fin(d.cor.transparencia)) o.cor.transparencia = d.cor.transparencia; }
 return opTelhadoValida(o) ? o : null;
 },
 opBorda: function (id, d) {
@@ -88576,19 +93704,19 @@ return out;
 }
 var PERFIS_TEL = { terca: "Ue 150 x 60 x 20 x 3,00", banzo: "Ue 150 x 60 x 20 x 3,00", diagonal: "Ue 100 x 50 x 17 x 2,28" };
 var MODELOS = {
-"mad-tesoura": { rotulo: "Madeira — tesoura + terça + caibro + ripa", mat: "madeira", tesoura: true, caibro: true, ripa: true, familias: ["ceramica", "concreto"],
+"mad-tesoura": { rotulo: "Madeira — tesoura + terça + caibro + ripa", mat: "madeira", tesoura: true, caibro: true, ripa: true, familias: ["ceramica", "concreto", "vidro"],
 dica: "Tesouras Howe do SINAPI a cada ≤ 3,2 m, terças sobre as pernas, caibros a 0,55 m, ripas pela galga da telha." },
-"mad-terca": { rotulo: "Madeira — terça + caibro + ripa (terças nas paredes/oitões/pontaletes)", mat: "madeira", tesoura: false, caibro: true, ripa: true, familias: ["ceramica", "concreto"],
+"mad-terca": { rotulo: "Madeira — terça + caibro + ripa (terças nas paredes/oitões/pontaletes)", mat: "madeira", tesoura: false, caibro: true, ripa: true, familias: ["ceramica", "concreto", "vidro"],
 dica: "Terças apoiadas nas paredes e oitões (que sobem até o telhado) e em pontaletes onde não há parede." },
-"mad-terca-direta": { rotulo: "Madeira — terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: false, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica"],
+"mad-terca-direta": { rotulo: "Madeira — terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: false, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica", "policarbonato", "pvc", "fibra de vidro"],
 dica: "A telha apoia direto nas terças, espaçadas pelo vão máximo do fabricante." },
-"mad-viga": { rotulo: "Madeira aparente — vigas sobre pilares + terça (fibrocimento/termoacústica)", mat: "madeira", tesoura: true, viga: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica"],
+"mad-viga": { rotulo: "Madeira aparente — vigas sobre pilares + terça (fibrocimento/termoacústica)", mat: "madeira", tesoura: true, viga: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica", "policarbonato", "pvc", "fibra de vidro"],
 dica: "Vigas de madeira inclinadas sobre os pilares do modelo; a telha apoia direto nas terças." },
-"mad-viga-cr": { rotulo: "Madeira aparente — vigas sobre pilares + terça + caibro + ripa", mat: "madeira", tesoura: true, viga: true, caibro: true, ripa: true, familias: ["ceramica", "concreto"],
+"mad-viga-cr": { rotulo: "Madeira aparente — vigas sobre pilares + terça + caibro + ripa", mat: "madeira", tesoura: true, viga: true, caibro: true, ripa: true, familias: ["ceramica", "concreto", "vidro"],
 dica: "Vigas de madeira inclinadas sobre os pilares do modelo, terças, caibros e ripas pela galga da telha." },
 "aco-trapezoidal": { rotulo: "Metálica — terça Ue + telha trapezoidal", mat: "aco", tesoura: true, caibro: false, ripa: false, familias: ["metalica"],
 dica: "Terças Ue pelo vão máximo da telha; tesoura metálica (banzos Ue) onde não há parede/oitão." },
-"mad-tesoura-terca": { rotulo: "Madeira — tesoura + terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica"],
+"mad-tesoura-terca": { rotulo: "Madeira — tesoura + terça (fibrocimento/termoacústica direto na terça)", mat: "madeira", tesoura: true, caibro: false, ripa: false, familias: ["fibrocimento", "sanduiche", "metalica", "policarbonato", "pvc", "fibra de vidro"],
 dica: "Tesouras a cada ≤ 3,2 m e terças pelo vão máximo da telha, que apoia direto nelas." },
 "mad-onduline": { rotulo: "Madeira — tesoura + terça + caibro + ripa a 46 cm (Onduline)", mat: "madeira", tesoura: true, caibro: true, ripa: true, familias: ["ecologica"],
 dica: "Telha ecológica Onduline sobre ripas 2,5×5 a cada 46 cm (o apoio do fabricante), caibros, terças e tesouras." },
@@ -131242,6 +136370,12 @@ var c = el("input"); c.type = "checkbox"; c.checked = !!p.valor;
 c.setAttribute("data-rv-p", p.id);
 c.onchange = function () { self._mudouProp(p, this.checked); };
 return c;
+}
+if (p.tipo === "cor") {
+var ci = el("input"); ci.type = "color"; ci.value = /^#[0-9a-fA-F]{6}$/.test(String(p.valor || "")) ? String(p.valor) : "#ffffff";
+ci.setAttribute("data-rv-p", p.id); ci.style.cssText = "width:44px;height:24px;padding:0;border:1px solid var(--rv-borda,#999);background:none;cursor:pointer";
+ci.onchange = function () { self._mudouProp(p, this.value); };
+return ci;
 }
 if (p.tipo === "lista") {
 var s = el("select");
@@ -201595,13 +206729,14 @@ registrar: function (reg, arqui, opts) {
 var pv = opts && opts.previa != null ? !!opts.previa : previa();
 var R = global.BimRibbon, T = TM();
 if (!pv || !R || !T || !BC() || !reg) return false;
-var tipos = T.TIPOS.map(function (x) { return { id: "cob-tt-" + x.id, rotulo: x.rotulo, icone: "telhado" }; });
+var nFab = T.TIPOS.filter(function (x) { return /^fab-/.test(x.id); }).length;
+var tipos = T.TIPOS.filter(function (x) { return !/^fab-/.test(x.id); }).map(function (x) { return { id: "cob-tt-" + x.id, rotulo: x.rotulo, icone: "telhado" }; });
 R.acrescentar("arquitetura", "Arquitetura", "Cobertura completa", [
 { id: "cob-estrutura", rotulo: "Estrutura do\ntelhado", icone: "estrutura", grande: true, tipo: "menu",
 dica: "Gera (ou refaz) a estrutura do telhado pelo vão máximo da telha: terças, vigas principais e apoios nas paredes. Metálica (Ue + W) ou de madeira (seções do catálogo). PRÉ-DIMENSIONADO — confirmar no cálculo.",
 itens: [{ id: "cob-estr-auto", rotulo: "Pelo tipo da telha (sanduíche = aço, fibrocimento = madeira)", icone: "estrutura" }, { id: "cob-estr-aco", rotulo: "Metálica (terça Ue, viga W)", icone: "estrutura" },
 { id: "cob-estr-madeira", rotulo: "De madeira (terça, viga, pontalete)", icone: "estrutura" }, { id: "cob-estr-verificar", rotulo: "Verificar no cálculo da estrutura de aço", icone: "calculadora" }] },
-{ id: "cob-telha", rotulo: "Tipo de\ntelha", icone: "telhado", grande: true, tipo: "menu", dica: "Troca o tipo de telha do telhado (sanduíche trapezoidal EPS/PIR com face inferior efeito madeira, fibrocimento 6 mm…). Os dados de catálogo trazem a fonte.", itens: tipos },
+{ id: "cob-telha", rotulo: "Tipo de\ntelha", icone: "telhado", grande: true, tipo: "menu", dica: (nFab ? "Mais " + nFab + " telhas de fabricante (calandrada, multidobra, autoportante, policarbonato, cerâmica, concreto…) na lista Tipo das Propriedades, por família. " : "") + "Troca o tipo de telha do telhado (sanduíche trapezoidal EPS/PIR com face inferior efeito madeira, fibrocimento 6 mm…). Os dados de catálogo trazem a fonte.", itens: tipos },
 { id: "cob-platibanda", rotulo: "Platibanda\ne rufos", icone: "parede", grande: true, dica: "Platibanda em volta do telhado com rufo de capa no topo e contra-rufo no encontro com a telha. Clique de novo para tirar." },
 { id: "cob-calha", rotulo: "Calha embutida\ne descidas", icone: "regua", grande: true, dica: "Calha embutida atrás da platibanda (na aresta do beiral) e uma descida por calha. Clique de novo para tirar." },
 { id: "cob-calha-calc", rotulo: "Calha pela\nNBR 10844", icone: "calculadora", grande: true, dica: "Vazão e capacidade da calha pela NBR 10844 (cálculo pluvial do módulo Hidrossanitário). Cidade fora da Tabela 5 fica pendente." },
@@ -201925,10 +207060,140 @@ global.BimTelhadoParamUI = UI;
 if (typeof module !== "undefined" && module.exports) module.exports = UI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/bimtelhadoformaui.js ==== */
+try {
+(function (global) {
+"use strict";
+function TF() { return global.BimTelhadoForma || null; }
+function TM() { return global.BimTelhado || null; }
+function B() { return global.BIM || null; }
+function arr(v) { return Array.isArray(v) ? v : []; }
+function fin(v) { return typeof v === "number" && isFinite(v); }
+function n2(v, c) { c = c == null ? 2 : c; var x = Number(v); return isFinite(x) ? x.toFixed(c).replace(".", ",") : "—"; }
+function tidDe(uid) { var m = /^edit:(.+)$/.exec(String(uid || "")); return m ? m[1] : null; }
+function estado() { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; }
+function telhado(tid) { var s = estado(); return s ? arr(s.telhados).filter(function (t) { return t && String(t.id) === String(tid); })[0] || null : null; }
+function ro(id, rot, v) { return { id: id, rotulo: rot, leitura: true, valor: v == null || v === "" ? "—" : v }; }
+function aplicar(o) {
+var b = B(); if (!b || !b.b2Op) return false;
+var ok = false; try { ok = !!b.b2Op(o); } catch (e) { ok = false; }
+if (!ok) try { if (global.BimShell && global.BimShell.status) global.BimShell.status("Não deu para aplicar: valor fora do permitido para este telhado."); } catch (e2) {}
+return ok;
+}
+function opcoesPerfil(prefixos, atual) {
+var P = global.PerfisAco, l = [];
+if (P && P.buscar) prefixos.forEach(function (pf) { arr(P.buscar(pf)).slice(0, 60).forEach(function (n) { if (l.indexOf(n) < 0) l.push(n); }); });
+if (atual && l.indexOf(atual) < 0) l.unshift(atual);
+return l.map(function (n) { return { id: n, rotulo: n }; });
+}
+var BimTelhadoFormaUI = {
+secoes: function (info) {
+var T = TF(), tid = tidDe(info && info.uid), t = tid ? telhado(tid) : null;
+if (!T || !t) return [];
+var secs = [], tel = TM() && TM().telha ? TM().telha(t.tipoId) : null;
+var pal = T.paleta(tel), cor = T.corValida(t.cor) ? t.cor : null, corId = "padrao";
+if (cor) { var achou = pal.filter(function (c) { return String(c.hex).toUpperCase() === String(cor.hex).toUpperCase(); })[0]; corId = achou ? achou.id : "livre"; }
+var opc = [{ id: "padrao", rotulo: "Padrão do produto" }].concat(pal.map(function (c) { return { id: c.id, rotulo: c.nome + (c.ral && String(c.nome).indexOf(c.ral) < 0 ? " — " + c.ral : "") + (c.codigo ? " (" + c.codigo + ")" : ""),
+grupo: /^fab-/.test(c.id) ? "Cores de fábrica — " + (tel && tel.fabricante || "fabricante") : "Paleta de referência" }; })).concat([{ id: "livre", rotulo: "Cor livre (escolha ao lado)" }]);
+var pc = [
+{ id: "tfo:corPaleta", rotulo: "Cor da telha", tipo: "lista", valor: corId, opcoes: opc },
+{ id: "tfo:corLivre", rotulo: "Cor (seletor)", tipo: "cor", valor: cor ? cor.hex : "#B9BEC2" }
+];
+if (cor) {
+var sel = pal.filter(function (c) { return c.id === corId; })[0];
+pc.push(ro("tfo:corInfo", "Cor aplicada", (cor.nome || "cor livre") + " · " + cor.hex + (cor.ral ? " · " + cor.ral : "") + (sel && sel.aproximado ? " (o catálogo só dá o NOME da cor: tom aproximado — confira a amostra do fabricante)" : sel && sel.hexDeRal ? " (tom do RAL — confira no mostruário do fabricante)" : (sel && sel.obs ? " (" + sel.obs + ")" : ""))));
+}
+secs.push({ nome: "Cor da telha", params: pc });
+if (tel && tel.fabricante) {
+var ct = [ro("tfo:tprod", "Telha", (tel.produto || "") + " — " + tel.fabricante)];
+if (arr(tel.espessurasMm).length) ct.push(ro("tfo:tesp", "Espessuras de fábrica", tel.espessurasMm.map(function (e) { return n2(e, 2); }).join(" · ") + " mm (o tipo usa " + n2(tel.espessuraMm, 2) + ")"));
+if (tel.curvavel) ct.push(ro("tfo:traio", "Raio mínimo de curvatura", fin(tel.raioMinM) ? n2(tel.raioMinM, 2) + " m" + (tel.raioMinPorEspM ? " (" + Object.keys(tel.raioMinPorEspM).map(function (k) { return n2(Number(k), 2) + " mm: " + n2(tel.raioMinPorEspM[k], 2) + " m"; }).join(" · ") + ")" : "") : "não verificado — confira com o fabricante"));
+ct.push(ro("tfo:tvao", tel.autoportante ? "Vão máximo em arco (autoportante)" : "Vão máximo entre apoios", fin(tel.vaoMaxEntreApoios) ? n2(tel.vaoMaxEntreApoios, 2) + " m" : "não verificado"));
+if (fin(tel.pesoKgM2)) ct.push(ro("tfo:tpeso", "Peso", n2(tel.pesoKgM2, 2) + " kg/m²"));
+if (fin(tel.inclinacaoMinPct)) ct.push(ro("tfo:tinc", "Inclinação mínima", n2(tel.inclinacaoMinPct, 1) + " %"));
+if (arr(tel.coresTexto).length) ct.push(ro("tfo:tcod", "Outras cores do catálogo", tel.coresTexto.join(", ") + " — sem RAL no catálogo: use a cor livre conferindo a amostra"));
+if (tel.fonte) ct.push(ro("tfo:tfonte", "Fonte", tel.fonte));
+secs.push({ nome: "Telha do catálogo", params: ct });
+}
+if (!t.forma) {
+secs.push({ nome: "Forma do telhado", params: [ro("tfo:fx", "Forma", "Águas planas (por perímetro ou extrusão)"),
+ro("tfo:fdica", "Telhado curvo, cúpula, shed…", "Ferramenta Telhado › Forma do telhado: escolha a forma e desenhe o retângulo")] });
+return secs;
+}
+var nf = T.normalizar(t.forma), Tp = T.tipo(t.forma.tipo), ps = [];
+ps.push({ id: "tfo:tipo", rotulo: "Forma", tipo: "lista", valor: t.forma.tipo, opcoes: T.TIPOS.filter(function (x) { return x.grupo === Tp.grupo; }).map(function (x) { return { id: x.id, rotulo: x.rotulo }; }) });
+ps.push(ro("tfo:desc", "Sobre", Tp.descricao));
+if (Tp.grupo === "perfil") ps.push({ id: "tfo:comprimento", rotulo: "Comprimento", unidade: "m", tipo: "numero", passo: "0.1", valor: Math.round((Number(t.fim) - Number(t.inicio)) * 1000) / 1000 });
+Tp.params.forEach(function (p) {
+ps.push({ id: "tfo:p_" + p.k, rotulo: p.rotulo + (p.un ? " (" + p.un + ")" : ""), tipo: "numero", passo: String(p.passo || 0.05), valor: nf.forma[p.k] == null ? "" : nf.forma[p.k], title: p.dica || (p.min + " a " + p.max) });
+});
+ps.push({ id: "tfo:ang", rotulo: "Rotação", unidade: "°", tipo: "numero", passo: "1", valor: Math.round(Number(t.ang || 0) * 100) / 100 });
+secs.push({ nome: "Forma do telhado — " + Tp.rotulo, params: ps });
+var rs = T.resumo(t), md = [
+ro("tfo:area", "Área de telha (desenvolvida)", n2(t.area, 2) + " m²"),
+ro("tfo:proj", "Área em projeção", n2(t.areaProjecao, 2) + " m²"),
+ro("tfo:topo", "Cota do topo", n2(t.cotaCumeeira, 3) + " m")
+];
+if (t.cumeeira > 0) md.push(ro("tfo:cum", "Cumeeira", n2(t.cumeeira, 2) + " m"));
+if (rs && rs.curvatura) md.push(ro("tfo:raio", "Menor raio da curva", n2(rs.curvatura.raioM, 2) + " m (" + rs.curvatura.onde + ")"));
+if (t.calhaCentral > 0) md.push(ro("tfo:calha", "Calha (vale/centro)", n2(t.calhaCentral, 2) + " m"));
+secs.push({ nome: "Medidas", params: md });
+var est = T.estrutura(t), pf = est.perfis || {}, pe = [
+{ id: "tfo:estrutura", rotulo: "Desenhar a estrutura", tipo: "lista", valor: t.forma.estrutura === 0 ? "0" : "1", opcoes: [{ id: "1", rotulo: "Sim — treliça seguindo a forma + terças" }, { id: "0", rotulo: "Não — só a telha" }] },
+{ id: "tfo:perfilTerca", rotulo: "Terça", tipo: "lista", valor: pf.terca || T.PERFIS_PADRAO.terca, opcoes: opcoesPerfil(["Ue 1", "Ue 2", "Z "], pf.terca) },
+{ id: "tfo:perfilBanzo", rotulo: "Banzos da treliça", tipo: "lista", valor: pf.banzo || T.PERFIS_PADRAO.banzo, opcoes: opcoesPerfil(["Ue 1", "U 1", "TQ ", "2L "], pf.banzo) },
+{ id: "tfo:perfilDiagonal", rotulo: "Diagonais e montantes", tipo: "lista", valor: pf.diagonal || T.PERFIS_PADRAO.diagonal, opcoes: opcoesPerfil(["TQ 4", "TQ 5", "TR ", "2L ", "L "], pf.diagonal) }
+];
+if (est.ok) {
+pe.push(ro("tfo:kg", "Aço da estrutura", n2(est.kg, 0) + " kg" + (rs && fin(rs.kgPorM2) ? " · " + n2(rs.kgPorM2, 1) + " kg/m² de telha" : "")));
+Object.keys(est.porGrupo).forEach(function (g) { var o = est.porGrupo[g]; pe.push(ro("tfo:g_" + g, { terca: "Terças", banzoSup: "Banzo superior", banzoInf: "Banzo inferior", montante: "Montantes", diagonal: "Diagonais", apoio: "Vigas de apoio do arco", tirante: "Tirantes" }[g] || g, o.n + " peças · " + n2(o.m, 1) + " m · " + (fin(o.kgm) ? n2(o.kg, 0) + " kg (" + o.perfil + ")" : o.perfil + " — sem peso no catálogo"))); });
+pe.push(ro("tfo:vt", "Espaçamento das terças", "até " + n2(est.vaoTerca, 2) + " m no arco — " + est.vaoFonte));
+}
+arr(rs ? rs.avisos : est.avisos).forEach(function (a, i) { pe.push(ro("tfo:av" + i, "Aviso", a)); });
+secs.push({ nome: "Estrutura (pré-lançamento)", params: pe });
+return secs;
+},
+mudar: function (uid, pid, valor) {
+var T = TF(), tid = tidDe(uid), t = tid ? telhado(tid) : null, k = String(pid).replace(/^tfo:/, "");
+if (!T || !t) return false;
+if (k === "corPaleta") {
+if (valor === "padrao") return aplicar({ op: "telhado", id: tid, cor: null });
+if (valor === "livre") return true;
+var tel = TM() && TM().telha ? TM().telha(t.tipoId) : null, c = T.paleta(tel).filter(function (x) { return x.id === valor; })[0];
+if (!c || !c.hex) return false;
+var o = { hex: c.hex, nome: String(c.nome).slice(0, 80), id: c.id }; if (c.ral) o.ral = c.ral; if (c.codigo) o.codigo = c.codigo; if (fin(c.transparencia)) o.transparencia = c.transparencia;
+return aplicar({ op: "telhado", id: tid, cor: o });
+}
+if (k === "corLivre") { if (!/^#[0-9a-fA-F]{6}$/.test(String(valor))) return false; return aplicar({ op: "telhado", id: tid, cor: { hex: String(valor).toUpperCase(), nome: "Cor livre" } }); }
+if (!t.forma) return false;
+var f = {}; for (var q in t.forma) if (Object.prototype.hasOwnProperty.call(t.forma, q)) f[q] = t.forma[q];
+if (k === "comprimento") { var L = Number(valor); if (!(L > 0.3)) return false; return aplicar({ op: "telhado", id: tid, fim: Math.round((Number(t.inicio || 0) + L) * 1e6) / 1e6 }); }
+if (k === "ang") { var a = Number(valor); if (!fin(a)) return false; return aplicar({ op: "telhado", id: tid, ang: a }); }
+if (k === "tipo") {
+var Tn = T.tipo(valor); if (!Tn) return false;
+var nf2 = { tipo: Tn.id }; Tn.params.forEach(function (p) { if (f[p.k] != null) nf2[p.k] = f[p.k]; });
+["perfilTerca", "perfilBanzo", "perfilDiagonal", "estrutura"].forEach(function (x) { if (f[x] != null) nf2[x] = f[x]; });
+f = nf2;
+} else if (k === "estrutura") f.estrutura = valor === "0" ? 0 : 1;
+else if (/^perfil(Terca|Banzo|Diagonal)$/.test(k)) f[k] = String(valor);
+else if (/^p_/.test(k)) { var pk = k.slice(2); f[pk] = valor === "" || valor == null || !isFinite(Number(valor)) ? null : Number(valor); }
+else return false;
+var po = T.paraOp(f); if (!po) return false;
+var BT = TM(), perfil = null;
+try { var o2 = BT.op("tmp", { modo: "extrusao", origem: t.origem, ang: t.ang, inicio: t.inicio, fim: t.fim, forma: po }); perfil = o2 ? o2.perfil : null; } catch (e) { perfil = null; }
+var op = { op: "telhado", id: tid, forma: po }; if (perfil) op.perfil = perfil;
+return aplicar(op);
+}
+};
+global.BimTelhadoFormaUI = BimTelhadoFormaUI;
+if (typeof module !== "undefined" && module.exports) module.exports = BimTelhadoFormaUI;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimp3ui.js ==== */
 try {
 (function (global) {
 "use strict";
+function opacSufixo(tr) { var x = Number(tr); return tr != null && isFinite(x) && x > 0 && x < 1 ? ":" + Math.round((1 - x) * 100) / 100 : ""; }
 function TM() { return global.BimTelhado || null; }
 function ESM() { return global.BimTelhadoEstrut || null; }
 function FM() { return global.BimFundacao || null; }
@@ -201943,7 +207208,8 @@ function status(t) { try { if (global.BimShell && global.BimShell.status) global
 var cfg = {
 telhado: { modo: "retangulo", aguas: 4, inclinacao: 30, beiral: 0.5, tipoId: "generico-8", deslocBase: null, comprimentoExtrusao: null, modelo: "auto", madCalc: "nao", beiralMexido: false,
 ref: "beiral", comp: null, larg: null, seguir: null,
-conjunto: false, forroTipoId: "drywall-12_5-madeira", v0: null },
+conjunto: false, forroTipoId: "drywall-12_5-madeira", v0: null,
+forma: null, formaParams: {}, cor: null },
 fundacao: { tipoFundacao: "sapata", largura: 1.2, comprimento: 1.2, altura: 0.4, alturaBase: null, larguraTopo: null, comprimentoTopo: null,
 nEstacas: 2, diametro: 0.3, comprimentoEstaca: 6, espacamento: 0.9, deslocTopo: 0, taxaAco: null, fck: null, lastro: 0.05, folga: 0, terreno: 0, radierModo: "retangulo" },
 borda: { tipoBorda: "calha" }
@@ -202154,7 +207420,8 @@ if (sub === "telhado") {
 var c = cfg.telhado, t = T.tipo(c.tipoId);
 titulo = "Ferramenta: Telhado";
 secs.push({ nome: "Telhado", params: [
-{ id: "b2f:te:tipoId", rotulo: "Tipo", tipo: "lista", valor: t.id, opcoes: T.TIPOS.map(function (x) { return { id: x.id, rotulo: x.rotulo }; }) },
+{ id: "b2f:te:tipoId", rotulo: "Tipo", tipo: "lista", valor: t.id, opcoes: T.TIPOS.map(function (x) { return { id: x.id, rotulo: x.rotulo, grupo: x.grupo || null }; }) }
+].concat(self.paramsForma(c, T)).concat(c.forma ? [] : [
 { id: "b2f:te:modo", rotulo: "Desenho", tipo: "lista", valor: c.modo, opcoes: [{ id: "retangulo", rotulo: "Retângulo — dois cantos" }, { id: "linha", rotulo: "Linha — início, fim e o lado do caimento" }, { id: "corte", rotulo: "Por corte — perfil, começo e fim" }, { id: "contorno", rotulo: "Perímetro — clique os cantos" }, { id: "paredes", rotulo: "Escolher paredes — o contorno sai das faces" }, { id: "edificacao", rotulo: "Contorno da edificação — 1 clique" }, { id: "extrusao", rotulo: "Extrusão — base e comprimento" }] },
 { id: "b2f:te:aguas", rotulo: "Águas", tipo: "lista", valor: String(c.aguas), opcoes: [{ id: "4", rotulo: "Várias águas (4 águas / espigão)" }, { id: "2", rotulo: "2 águas" }, { id: "1", rotulo: "1 água" }] },
 ].concat(global.BimContornoUI ? global.BimContornoUI.paramsAlinhar("telhado", c.modo) : []).concat([
@@ -202168,7 +207435,8 @@ ro("b2f:te:incMin", "Inclinação mínima do fabricante", (function () { var tl 
 { id: "b2f:te:beiral", rotulo: "Beiral (projeção na parede)", unidade: "m", tipo: "numero", passo: "0.05", valor: self.beiralEf(c) },
 { id: "b2f:te:deslocBase", rotulo: "Deslocamento da base do nível (vazio = pé-direito)", unidade: "m", tipo: "numero", passo: "0.05", valor: c.deslocBase == null ? "" : c.deslocBase },
 ro("b2f:te:esp", "Espessura (soma das camadas)", n2(t.espessura * 1000, 0) + " mm")
-])});
+])).concat(c.forma ? [ro("b2f:te:esp", "Espessura (soma das camadas)", n2(t.espessura * 1000, 0) + " mm"),
+{ id: "b2f:te:deslocBase", rotulo: "Altura do apoio acima do nível (vazio = pé-direito)", unidade: "m", tipo: "numero", passo: "0.05", valor: c.deslocBase == null ? "" : c.deslocBase }] : [])});
 } else if (sub === "fundacao") {
 var f = cfg.fundacao, tf = f.tipoFundacao;
 titulo = "Ferramenta: Fundação";
@@ -202211,6 +207479,10 @@ alvo.tipoId = String(valor);
 if (m[1] === "te" && T.inclinacaoPadrao) { var im = T.inclinacaoPadrao(valor); if (fin(im)) alvo.inclinacao = im; }
 }
 }
+else if (c === "forma") { var TFm = global.BimTelhadoForma; alvo.forma = TFm && TFm.tipo(valor) ? String(valor) : null; if (alvo.forma) alvo.modo = "retangulo"; }
+else if (/^fp_\w+$/.test(c)) { var fk = c.slice(3); if (valor === "" || valor == null || !isFinite(Number(valor))) delete alvo.formaParams[fk]; else alvo.formaParams[fk] = Number(valor); }
+else if (c === "corPaleta") { var TFc = global.BimTelhadoForma, pc = TFc ? TFc.paleta(T.telha(alvo.tipoId)).filter(function (x) { return x.id === valor; })[0] : null; alvo.cor = pc && pc.hex ? { hex: pc.hex, nome: pc.nome, id: pc.id, ral: pc.ral || undefined } : null; }
+else if (c === "corLivre") alvo.cor = /^#[0-9a-fA-F]{6}$/.test(String(valor)) ? { hex: String(valor).toUpperCase(), nome: "Cor livre" } : alvo.cor;
 else if (c === "madCalc") alvo.madCalc = valor === "auto" ? "auto" : "nao";
 else if (c === "modelo") { var ME = ESM(); alvo.modelo = valor === "auto" || valor === "nenhum" || (ME && ME.MODELOS && ME.MODELOS[valor]) ? String(valor) : alvo.modelo; }
 else if (c === "modo") alvo.modo = valor === "contorno" || valor === "paredes" || valor === "edificacao" || valor === "extrusao" || valor === "linha" || valor === "corte" ? valor : "retangulo";
@@ -202221,6 +207493,24 @@ else if (c === "radierModo") alvo.radierModo = valor === "contorno" ? "contorno"
 else if (c === "tipoBorda") { if (T && T.BORDAS[valor]) alvo.tipoBorda = valor; }
 else if (temCampo(alvo, c)) { alvo[c] = valor === "" || valor == null ? null : num(valor, alvo[c]); if (m[1] === "te" && c === "beiral") alvo.beiralMexido = valor !== "" && valor != null; }
 return this.esquema(sub, arqui);
+},
+paramsForma: function (c, T) {
+var TF = global.BimTelhadoForma; if (!TF) return [];
+var out = [{ id: "b2f:te:forma", rotulo: "Forma do telhado", tipo: "lista", valor: c.forma || "planas",
+opcoes: [{ id: "planas", rotulo: "Águas planas (1, 2 ou várias águas)" }].concat(TF.TIPOS.map(function (x) { return { id: x.id, rotulo: x.rotulo, grupo: x.grupo === "revolucao" ? "Planta circular" : "Formas de perfil" }; })) }];
+var pal = TF.paleta(T.telha(c.tipoId)), corId = c.cor ? (pal.filter(function (x) { return String(x.hex).toUpperCase() === String(c.cor.hex).toUpperCase(); })[0] || { id: "livre" }).id : "padrao";
+var corPs = [{ id: "b2f:te:corPaleta", rotulo: "Cor da telha", tipo: "lista", valor: corId, opcoes: [{ id: "padrao", rotulo: "Padrão do produto" }].concat(pal.map(function (x) { return { id: x.id, rotulo: x.nome + (x.ral ? " — " + x.ral : "") }; })).concat([{ id: "livre", rotulo: "Cor livre (seletor)" }]) },
+{ id: "b2f:te:corLivre", rotulo: "Cor (seletor)", tipo: "cor", valor: c.cor ? c.cor.hex : "#B9BEC2" }];
+if (!c.forma) return out.concat(corPs);
+var Tp = TF.tipo(c.forma), fq = { tipo: c.forma }, kq; for (kq in c.formaParams) if (Object.prototype.hasOwnProperty.call(c.formaParams, kq)) fq[kq] = c.formaParams[kq];
+var nf = TF.normalizar(fq);
+out.push({ id: "b2f:te:formaDesc", rotulo: "Sobre", leitura: true, valor: Tp.descricao });
+out.push({ id: "b2f:te:formaComo", rotulo: "Desenho", leitura: true, valor: Tp.grupo === "revolucao" ? "Retângulo de dois cantos: o círculo inscrito é a base (centro e raio)" : "Retângulo de dois cantos nos apoios: o lado menor é o vão, o maior é o comprimento; o beiral sai para fora" });
+Tp.params.forEach(function (p) {
+if (p.k === "vao" || (Tp.grupo === "revolucao" && p.k === "raio")) return;
+out.push({ id: "b2f:te:fp_" + p.k, rotulo: p.rotulo, unidade: p.un, tipo: "numero", passo: String(p.passo || 0.05), valor: c.formaParams[p.k] != null ? c.formaParams[p.k] : (nf.forma[p.k] == null ? "" : nf.forma[p.k]), title: p.dica || (p.min + " a " + p.max) });
+});
+return out.concat(corPs);
 },
 opcoesModelo: function () {
 var ME = ESM(), out = [{ id: "auto", rotulo: "Automático pela telha" }, { id: "nenhum", rotulo: "Sem estrutura (só o telhado)" }];
@@ -202278,6 +207568,17 @@ var vv = BC.vincularArestas(estado.caixas, d.contorno, { alinhar: dados.vincular
 if (vv.ok) d.contorno = vv.contorno;
 }
 }
+else if (dados.p1 && dados.p2 && !dados.p3 && c.forma && global.BimTelhadoForma) {
+var TFr = global.BimTelhadoForma, fx0 = Math.min(dados.p1.x, dados.p2.x), fx1 = Math.max(dados.p1.x, dados.p2.x), fz0 = Math.min(dados.p1.z, dados.p2.z), fz1 = Math.max(dados.p1.z, dados.p2.z);
+var lx = fx1 - fx0, lz = fz1 - fz0, fr = { tipo: c.forma }, kf;
+if (!(lx > 0.5 && lz > 0.5)) return { ok: false, motivo: "Retângulo pequeno demais para o telhado." };
+for (kf in c.formaParams) if (Object.prototype.hasOwnProperty.call(c.formaParams, kf)) fr[kf] = c.formaParams[kf];
+d.modo = "extrusao"; delete d.modelo;
+if (TFr.eRevolucao(fr)) { fr.raio = Math.min(lx, lz) / 2; d.origem = { x: (fx0 + fx1) / 2, z: (fz0 + fz1) / 2 }; d.ang = 0; d.inicio = 0; d.fim = 1; }
+else if (lx <= lz) { fr.vao = lx; d.origem = { x: fx0, z: fz0 }; d.ang = 0; d.inicio = 0; d.fim = lz; }
+else { fr.vao = lz; d.origem = { x: fx1, z: fz0 }; d.ang = 90; d.inicio = 0; d.fim = lx; }
+d.forma = fr;
+}
 else if (dados.p1 && dados.p2 && !dados.p3) {
 var x0 = Math.min(dados.p1.x, dados.p2.x), x1 = Math.max(dados.p1.x, dados.p2.x), z0 = Math.min(dados.p1.z, dados.p2.z), z1 = Math.max(dados.p1.z, dados.p2.z);
 if (!(x1 - x0 > 0.3 && z1 - z0 > 0.3)) return { ok: false, motivo: "Retângulo pequeno demais para o telhado." };
@@ -202294,6 +207595,7 @@ d.origem = { x: dados.p1.x, z: dados.p1.z }; d.ang = Math.atan2(uz, ux) * 180 / 
 if (c.conjunto && !leve && d.modo !== "extrusao" && arr(d.contorno).length >= 3)
 return { ok: true, conjuntoPendente: true, contorno: d.contorno.map(function (q) { var o = { x: q.x, z: q.z }; if (q.pr != null && q.pr !== "") { o.pr = q.pr; if (q.pf) o.pf = q.pf; if (q.po != null) o.po = q.po; } return o; }), nivel: nivel, base: base,
 resumo: "Contorno de " + n2(Math.abs(areaPoli(d.contorno)), 1) + " m²: clique a ARESTA onde cai a água (a calha) — a seta mostra o caimento — ou Enter para aceitar a sugerida." };
+if (c.cor) d.cor = c.cor;
 var id = this.novoId(estado, "te"), op = T.op(id, d);
 if (!op) return { ok: false, motivo: "Telhado inválido: confira o contorno e as Propriedades." };
 var t = T.calcular(op, nivel ? [{ id: nivel.id, elevacao: +nivel.elevacao || 0 }] : []);
@@ -202821,6 +208123,8 @@ var pT = k.slice(4).split(":"), slugT = pT[0], BTt = global.BimTextura, libT = B
 var rgbT = pT[1] ? pT[1].split(",").map(Number) : (libT && libT.media ? libT.media : [0.8, 0.8, 0.8]);
 var mx = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(rgbT[0], rgbT[1], rgbT[2], THREE.SRGBColorSpace), metalness: 0.05, roughness: 0.55, side: THREE.DoubleSide });
 mx.userData.corLin = mx.color.clone(); mx.userData.rgba = [rgbT[0], rgbT[1], rgbT[2], 1];
+var alT = pT[2] != null ? Number(pT[2]) : 1;
+if (alT > 0 && alT < 1) { mx.transparent = true; mx.opacity = alT; mx.depthWrite = false; mx.userData.rgba[3] = alT; }
 if (libT && (!BTt.existe || BTt.existe(slugT))) { mx.userData.tex = { slug: slugT, escala: libT.m, asp: libT.asp || 1, fonte: "telha", classe: "", material: slugT }; mx.userData.corIfc = [rgbT[0], rgbT[1], rgbT[2]]; }
 M[k] = mx;
 return M[k];
@@ -202863,13 +208167,29 @@ mo.nEl++;
 }
 arr(st.telhados).forEach(function (t) {
 if (!t || !t.ok) return;
+var TFg = global.BimTelhadoForma;
+if (t.forma && TFg && TFg.geometria) {
+var GF = null; try { GF = TFg.geometria(t); } catch (eF) { GF = null; }
+if (GF && GF.grupos.length) {
+var tlf = TM().telha(t.tipoId), famf = tlf ? tlf.familia : "";
+GF.grupos.forEach(function (g) {
+var mk = g.material === "aco" ? "chapa" : (g.corRgb ? "tex:" + g.textura + ":" + g.corRgb.join(",") + opacSufixo(g.transparencia) : /policarb|vidro|fibra de vidro/.test(famf) ? "tex:" + TFg.texturaDaTelha(tlf) + ":0.867,0.922,0.949:0.45" : (famf === "fibrocimento" ? "fibrocimento" : (famf === "concreto" ? "concretoTelha" : (/ceram/.test(famf) ? "ceramica" : "metalica"))));
+var mt = self._mat(THREE, mk), me = new THREE.Mesh(self._geo(THREE, g.pos), mt);
+me.userData.telhadoGrupo = g.chave;
+addMesh(me, t.id, "IFCROOF", mt);
+});
+reg(t.id, "IFCROOF", "Telhado " + (t.formaRotulo || "") + (t.tipoTelhado ? " — " + t.tipoTelhado.rotulo : "") + " (sintético " + t.id + ")", { area: t.area, areaProjecao: t.areaProjecao, volume: t.volume, comprimento: t.cumeeira, contagem: 1 });
+return;
+}
+}
 var ESg = ESM();
 if (t.pacote && t.pacote.ok && ESg && ESg.geometria) {
 var G = null; try { G = ESg.geometria(t); } catch (eG) { G = null; }
 if (G && G.grupos.length) {
 var tlx = TM().telha(t.tipoId), fam = tlx ? tlx.familia : "";
 G.grupos.forEach(function (g) {
-var mk = g.textura ? "tex:" + g.textura + (g.corRgb ? ":" + g.corRgb.join(",") : "") : g.material === "madeira" ? "madeiraEstr" : (g.material === "aco" ? "chapa" : (g.material === "telha-madeira" ? "madeira" : (g.material === "telha-nucleo" ? "nucleo-" + String(g.nucleo || "EPS").toLowerCase() : (fam === "fibrocimento" ? "fibrocimento" : (fam === "metalica" || fam === "sanduiche" ? "metalica" : (fam === "concreto" ? "concretoTelha" : "ceramica"))))));
+var corT = t.cor && TFg && TFg.corValida(t.cor) && /^telha-(?!baixo|nucleo)/.test(String(g.chave)) && g.material !== "telha-madeira" && g.material !== "telha-nucleo" ? TFg.rgbDe(t.cor.hex) : null;
+var mk = corT ? "tex:" + TFg.texturaDaTelha(tlx) + ":" + corT.join(",") : g.textura ? "tex:" + g.textura + (g.corRgb ? ":" + g.corRgb.join(",") : "") : g.material === "madeira" ? "madeiraEstr" : (g.material === "aco" ? "chapa" : (g.material === "telha-madeira" ? "madeira" : (g.material === "telha-nucleo" ? "nucleo-" + String(g.nucleo || "EPS").toLowerCase() : (fam === "fibrocimento" ? "fibrocimento" : (fam === "metalica" || fam === "sanduiche" ? "metalica" : (fam === "concreto" ? "concretoTelha" : "ceramica"))))));
 var mt = self._mat(THREE, mk), me = new THREE.Mesh(self._geo(THREE, g.pos), mt);
 me.userData.telhadoGrupo = g.chave;
 addMesh(me, t.id, "IFCROOF", mt);
@@ -202880,6 +208200,7 @@ return;
 }
 var cam = t.tipoTelhado && t.tipoTelhado.camadas && t.tipoTelhado.camadas[0], mn = String(cam && cam.material || "").toLowerCase();
 var mat = self._mat(THREE, /fibro/.test(mn) ? "fibrocimento" : (/aço|aco|metal|eps/.test(mn) ? "metalica" : "ceramica")), esp = +t.espessura || 0.08;
+if (t.cor && TFg && TFg.corValida(t.cor)) mat = self._mat(THREE, "tex:" + TFg.texturaDaTelha(TM().telha(t.tipoId)) + ":" + TFg.rgbDe(t.cor.hex).join(",") + opacSufixo(t.cor.transparencia));
 var camadas = t.tipoTelhado && arr(t.tipoTelhado.camadas).length > 1 ? t.tipoTelhado.camadas : null;
 arr(t.aguasCalc).forEach(function (ag) {
 ag.pecas.forEach(function (pc) {
