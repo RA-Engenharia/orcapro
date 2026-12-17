@@ -29122,6 +29122,7 @@ ancoras: [0.5, 0.35, 0.65, 0.2, 0.8],
 ancorasCurtas: [0.5, 0.3, 0.7], meio: 0.5, arrPos: 0.4,
 h: 2.5, hPeq: 2.1,
 larg: 0.72,
+entreLinhas: 1.3,
 caixaAlt: 0.94,
 base: 0.76,
 folga: 0.5, tolSobre: 0.15,
@@ -29303,7 +29304,8 @@ gr.sort(function (a, b) { return b.trechos.length - a.trechos.length; });
 gr.forEach(function (g, i) { g.nome = "Conjunto " + (i + 1); });
 return gr;
 }
-function afastar(pendentes, S, L, T, seg, avisos) {
+function afastar(pendentes, S, L, T, seg, avisos, lim) {
+function fora(b) { return !!lim && (b[0] < lim.x0 || b[1] < lim.y0 || b[2] > lim.x1 || b[3] > lim.y1); }
 var ocupados = [];
 var obstaculos = S.map(function (s) { return s.box; });
 var semLugar = [], perdidos = [];
@@ -29317,6 +29319,7 @@ for (var di = 0; di < dirs.length; di++) {
 var u = dirs[di], cx = an[0] + u[0] * (hw + d), cy = an[1] + u[1] * (hh + d), box = [cx - hw, cy - hh, cx + hw, cy + hh], nOc = 0, j;
 for (j = 0; j < ocupados.length; j++) if (cruza(box, ocupados[j], K.folga)) nOc++;
 for (j = 0; j < obstaculos.length; j++) if (cruza(box, obstaculos[j], K.folga / 2)) nOc++;
+if (fora(box)) nOc += 3;
 var fb = nOc * 1000 + ring * K.pAnel + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist;
 if (!best || fb < best.custo) best = { custo: fb, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: false, d: d };
 }
@@ -29327,7 +29330,7 @@ return best;
 pendentes.sort(function (a, b) { return a.prio - b.prio || (b.comprimento || 0) - (a.comprimento || 0); });
 var dirs = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1]];
 pendentes.forEach(function (it) {
-var w = largTexto(it.s, it.h), hb = it.h * K.caixaAlt, hw, hh, r0 = 0;
+var w = it.linhas ? Math.max.apply(null, it.linhas.map(function (l0) { return largTexto(l0, it.h); })) : largTexto(it.s, it.h), hb = it.h * K.caixaAlt + (it.linhas ? (it.linhas.length - 1) * it.h * K.entreLinhas : 0), hw, hh, r0 = 0;
 if (it.balao) { var rb = Math.max(K.rBalaoMin, w / 2 + 0.8); hw = rb; hh = rb; } else if (it.rBox > 0) { hw = it.rBox; hh = it.rBox; } else { hw = w / 2; hh = hb / 2; }
 var melhor = null, dIni = it.d0 != null ? it.d0 : K.d0;
 for (var ring = 0; ring < K.aneis && !(melhor && melhor.livre && ring > melhor.ring + 1); ring++) {
@@ -29336,7 +29339,7 @@ for (var ai = 0; ai < it.anchors.length; ai++) {
 var an = it.anchors[ai];
 for (var di = 0; di < dirs.length; di++) {
 var u = dirs[di], cx = an[0] + u[0] * (hw + d), cy = an[1] + u[1] * (hh + d), box = [cx - hw, cy - hh, cx + hw, cy + hh];
-var ocupado = false, j;
+var ocupado = fora(box), j;
 for (j = 0; j < ocupados.length && !ocupado; j++) if (cruza(box, ocupados[j], K.folga)) ocupado = true;
 for (j = 0; j < obstaculos.length && !ocupado; j++) if (cruza(box, obstaculos[j], K.folga / 2)) ocupado = true;
 if (ocupado) continue;
@@ -29356,7 +29359,7 @@ var rb2 = (melhor.box[2] - melhor.box[0]) / 2;
 S.push({ tipo: "balao", x: melhor.cx, y: melhor.cy, r: rb2, camada: "HID-SIMBOLO", box: melhor.box, id: it.s, trecho: it.trecho, desenhado: true });
 }
 var tbox = it.balao ? [tx - w / 2, tyb - it.h * K.base, tx + w / 2, tyb - it.h * K.base + hb] : melhor.box;
-T.push({ s: it.s, x: tx, y: tyb, h: it.h, al: "C", camada: it.camada, tipo: it.tipo, trecho: it.trecho, pts: it.pts, box: tbox, sub: it.sub, rBox: it.rBox });
+T.push({ s: it.s, x: tx, y: tyb, h: it.h, al: "C", camada: it.camada, tipo: it.tipo, trecho: it.trecho, pts: it.pts, box: tbox, sub: it.sub, rBox: it.rBox, linhas: it.linhas });
 if (melhor.d > (it.chamadaMin != null ? it.chamadaMin : K.chamadaMin) || it.balao) {
 var ex = Math.max(melhor.box[0], Math.min(melhor.an[0], melhor.box[2])), ey = Math.max(melhor.box[1], Math.min(melhor.an[1], melhor.box[3]));
 L.push({ x1: melhor.an[0], y1: melhor.an[1], x2: ex, y2: ey, camada: "HID-COTA", tipo: "chamada", rot: it.tipo, trecho: it.trecho, pena: K.penas.chamada });
@@ -29606,7 +29609,7 @@ function slug(s) { return txt(s).normalize ? txt(s).normalize("NFD").replace(/[�
 var CHAVE = "orcapro:hid:pranchas:ajustes:";
 var VISTAS = ["SE", "SO", "NE", "NO"];
 var PARTES = ["cam", "crop", "oculto", "vp", "rot"];
-var K = { kMin: 0.3, kMax: 3, dMax: 2000, azMax: 360 };
+var K = { kMin: 0.2, kMax: 5, dMax: 2000, azMax: 360 };
 function vazio() { return { versao: 1, vistas: {} }; }
 function lista(v) { var o = [], vistos = {}; arr(v).forEach(function (x) { x = txt(x); if (x && !vistos[x]) { vistos[x] = 1; o.push(x); } }); return o; }
 function normCam(c) {
@@ -29777,6 +29780,10 @@ if (me && k !== 1) {
 var novaE = Math.max(1, Math.round(+me[1] / k));
 abertura = abertura.replace(/data-escala="[^"]*"/, 'data-escala="1:' + novaE + '"');
 corpo = corpo.replace(/(<text\b[^>]*>)((?:ESC|ESCALA)\s+)1:(\d+)(<\/text>)/g, function (m0, a, p, n0, f) { return a + p + "1:" + Math.max(1, Math.round(+n0 / k)) + f; });
+corpo = corpo.replace(/(<text\b[^>]*data-esc-titulo="[^"]*"[^>]*>)1 : (\d+)(<\/text>)/g, function (m0, a, n0, f) { return a.replace(/ESC 1:\d+/, "ESC 1:" + Math.max(1, Math.round(+n0 / k))) + "1 : " + Math.max(1, Math.round(+n0 / k)) + f; });
+corpo = corpo.replace(/ font-size="([\d.]+)"/g, function (m0, v0) { return " font-size=\"" + arred(+v0 / k, 3) + "\""; })
+.replace(/ stroke-width="([\d.]+)"/g, function (m0, v0) { return " stroke-width=\"" + arred(+v0 / k, 4) + "\""; })
+.replace(/<circle\b([^>]*?) r="([\d.]+)"([^>]*data-cam="HID-TITULO-FINO"[^>]*)>/g, function (m0, a, r0, b) { return "<circle" + a + " r=\"" + arred(+r0 / k, 3) + "\"" + b + ">"; });
 }
 }
 if (abertura.indexOf('data-aj="') < 0) abertura = abertura.replace(/>$/, ' data-aj="1">');
@@ -30167,7 +30174,7 @@ try {
 (function (global) {
 "use strict";
 var K2 = {
-calc: { casas: 2, casasUhc: 1, afasta: 1 },
+calc: { casas: 2, casasUhc: 1, afasta: 1, noMinW: 40 },
 gapUn: 30, offCota: 6, cilMin: 0.3,
 escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250, 300], formatosAuto: ["A3", "A2", "A1", "A0"], escalaAlvo: 100, escalaPlantaMin: 100,
 titulo: 22, folgaFolha: 6,
@@ -30381,6 +30388,10 @@ var BC = K2.balaoCol, ccx = (t.box[0] + t.box[2]) / 2 + ox, ccy = (t.box[1] + t.
 D.circ(ccx, ccy, rr, "HID-TITULO-FINO"); D.linha(ccx - rr, ccy, ccx + rr, ccy, "HID-TITULO-FINO");
 D.texto(ccx, ccy - BC.folgaTxt, t.s, t.h, { al: "C", evitar: true, attr: ' data-rotulo="coluna"' });
 if (t.sub) D.texto(ccx, ccy + BC.folgaTxt + t.h * 0.72, t.sub, t.h, { al: "C", evitar: true, attr: ' data-rotulo="coluna-dn"' });
+return;
+}
+if (t.linhas && t.linhas.length > 1) {
+var KIl = HI().K; t.linhas.forEach(function (l0, il) { D.texto(t.x + ox, t.y + oy + il * t.h * KIl.entreLinhas, l0, t.h, { al: t.al || "C", evitar: true, attr: ' data-rotulo="' + esc(t.tipo) + '"' + (il ? ' data-cont="1"' : "") }); });
 return;
 }
 D.texto(t.x + ox, t.y + oy, t.s, t.h, { al: t.al || "C", evitar: true, cor: t.tipo === "aparelho" ? K2.corPeca : undefined, attr: ' data-rotulo="' + esc(t.tipo) + '"' + (t.tipo === "destaque" ? ' font-style="italic"' : "") });
@@ -30866,7 +30877,8 @@ var PV = ysF.map(function (v) { return [lado[1] + ox, v + oy]; }), vv = [];
 for (var r = 0; r + 1 < ysF.length; r++) vv.push(cm(ysF[r], ysF[r + 1]));
 D.cadeia(PV, 0, vv, { foraSeUnico: true, desde: PV.map(function () { return false; }), offs: lado[1] < 0 ? [3, 6] : [-3, -6] });
 });
-for (var q = nSg; q < D.sg.length; q++) chk.cotas.push(D.sg[q]);
+var yMaxC = -Infinity; for (var q = nSg; q < D.sg.length; q++) { chk.cotas.push(D.sg[q]); yMaxC = Math.max(yMaxC, D.sg[q][1], D.sg[q][3]); }
+return { yMax: yMaxC };
 }
 function prepCorte(c, ph, a) {
 var esc = null, j, pv = ph.pv;
@@ -33021,7 +33033,9 @@ var tubosNo = {}; pz.itens.forEach(function (it0) { if (it0.tipo === "tubo" && i
 var ptsNo = {}; pz.pontos.forEach(function (l0) { ptsNo[l0.famInst] = X(pz.P(l0)); });
 AN().rotulosDosNos(c.nosCriticos, { temTrecho: function (id) { return !!tubosNo[id]; }, ancoraPonto: function (f0) { return ptsNo[f0] || null; },
 ancoraTrecho: function (id) { var it1 = tubosNo[id]; return it1 ? [(it1.A[0] + it1.Bp[0]) / 2, (it1.A[1] + it1.Bp[1]) / 2] : null; } }).forEach(function (r0) {
-pend.push({ s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });
+var maxL = Math.max(K2.calc.noMinW, a.w * 0.4), lnN = [], atN = "";
+if (larg(r0.s, h) > maxL) { r0.s.split(/\s{2,}/).forEach(function (b0) { var t1 = atN ? atN + "  " + b0 : b0; if (atN && larg(t1, h) > maxL) { lnN.push(atN); atN = b0; } else atN = t1; }); if (atN) lnN.push(atN); }
+pend.push({ linhas: lnN.length > 1 ? lnN : undefined, s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });
 });
 }
 var cantos = pz.piso.map(X).sort(function (p, q) { return q[1] - p[1]; }), cp = cantos[0];
@@ -33034,7 +33048,7 @@ if (seg.length) { var sx = [], sy = []; seg.forEach(function (q) { sx.push(q[0],
 var rv = HVm.compor(D, c.vistaIso, { pend: pend, obst: S.filter(function (q) { return q.box; }).map(function (q) { return q.box; }), seg: seg, area: aMarcacao, bbox: bxR, larg: larg, escala: kVista ? k / kVista : 1 });
 c.vistaRes = rv; c.kUsado = k; rv.avisos.forEach(function (m) { c.avisos.push("Vista " + (c.vistaIso.nome || "") + ": " + m); });
 } else {
-HI().afastar(pend, S, L, Tt, seg, c.avisos);
+HI().afastar(pend, S, L, Tt, seg, c.avisos, { x0: aMarcacao.x, y0: aMarcacao.y, x1: aMarcacao.x + aMarcacao.w, y1: aMarcacao.y + aMarcacao.h });
 desenhar(D, { linhas: L, simbolos: S, textos: Tt }, 0, 0, c.chk);
 if (c.destaque) Tt.forEach(function (tx) {
 if (tx.tipo !== "destaque") return;
@@ -33862,8 +33876,8 @@ fl.push(it);
 }
 return fl;
 }
-function gradeIsoLinha(a) {
-var g = K2.auto.gap, cols = 3, rows = 2, ah = a.h - K2.titulo, cw = (a.w - (cols - 1) * g) / cols, ch = (ah - (rows - 1) * g) / rows, out = [];
+function gradeIsoLinha(a, n) {
+var g = K2.auto.gap, cols = !(n > 0) || n >= 5 ? 3 : (n === 4 ? 2 : n), rows = !(n > 0) || n >= 4 ? 2 : 1, ah = a.h - K2.titulo, cw = (a.w - (cols - 1) * g) / cols, ch = (ah - (rows - 1) * g) / rows, out = [];
 for (var i = 0; i < cols * rows; i++) out.push({ x: a.x + (i % cols) * (cw + g), y: a.y + K2.titulo + Math.floor(i / cols) * (ch + g), w: cw, h: ch });
 return { celulas: out, cw: cw, ch: ch };
 }
@@ -34212,8 +34226,10 @@ function compTrechos(ids) { var m = {}, L = 0; arr(rede.trechos).forEach(functio
 var iso = { desenhos: [], avisos: [] };
 var isoAmbs = {}, celIso = (!FOTO3D && cfg.mosaico !== false && cfg.agrupar !== false) ? gradeIsoLinha(geo.area) : null;
 if (CJ.isometricos) {
-iso = H.gerar(resultado, modelo, { pavimentos: pavs, ambientes: ambientes, nomeAparelho: nomeAp, nomePeca: function (id) { return rotuloPecaPlanta(rede, id); }, sistemas: sistemas.filter(function (q) { return q === "agua_fria" || q === "esgoto" || q === "agua_quente"; }),
-area: celIso ? { w: celIso.cw - 2 * K2.folgaFolha, h: celIso.ch - K2.auto.tituloCel - K2.folgaFolha } : { w: geo.area.w - 2 * K2.folgaFolha, h: geo.area.h - K2.titulo - K2.folgaFolha } });
+var optIso = function (ar) { return { pavimentos: pavs, ambientes: ambientes, nomeAparelho: nomeAp, nomePeca: function (id) { return rotuloPecaPlanta(rede, id); }, sistemas: sistemas.filter(function (q) { return q === "agua_fria" || q === "esgoto" || q === "agua_quente"; }),
+area: ar }; };
+var areaCel = function (cg) { return { w: cg.cw - 2 * K2.folgaFolha, h: cg.ch - K2.auto.tituloCel - K2.folgaFolha }; };
+iso = H.gerar(resultado, modelo, optIso(celIso ? areaCel(celIso) : { w: geo.area.w - 2 * K2.folgaFolha, h: geo.area.h - K2.titulo - K2.folgaFolha }));
 arr(iso.avisos).forEach(function (m) { avisos.push(m); });
 arr(iso.desenhos).forEach(function (d) {
 if (temCaderno) {
@@ -34227,6 +34243,13 @@ if (!/^fora dos ambientes$/i.test(txt(d.grupo))) isoAmbs[txt(d.grupo).toUpperCas
 if (pzI) defs.push({ id: d.id, titulo: d.titulo, tipo: "perspectiva", persp: pzI, pv: pzI.pv, grupo: "isometricos", isoDe: d });
 else defs.push({ id: d.id, titulo: d.titulo, tipo: "iso", iso: d, grupo: "isometricos" });
 });
+var dLinha = defs.filter(function (q) { return q.tipo === "iso" && q.iso && arr(iso.desenhos).indexOf(q.iso) >= 0; });
+if (celIso && dLinha.length && dLinha.length < celIso.celulas.length) {
+var cel2 = gradeIsoLinha(geo.area, dLinha.length), iso2 = null;
+try { iso2 = H.gerar(resultado, modelo, optIso(areaCel(cel2))); } catch (eG) { iso2 = null; }
+var porId = {}; arr(iso2 && iso2.desenhos).forEach(function (d2) { porId[d2.id] = d2; });
+if (dLinha.every(function (q) { return porId[q.iso.id]; })) { dLinha.forEach(function (q) { q.iso = porId[q.iso.id]; }); celIso = cel2; }
+}
 }
 if (CJ.perspectivas) {
 var escA = cfg.perspectiva.ambientes.map(function (x) { return x.toUpperCase(); });
@@ -34682,16 +34705,24 @@ return '<svg data-hid-plano="1" data-x0="' + r3(X0) + '" data-z0="' + r3(Z0) + '
 '<rect data-hid-crop-alca="se" x="' + (px(c.x1) - 5) + '" y="' + (pz(c.z1) - 5) + '" width="10" height="10" fill="#1a6cb5" style="cursor:nwse-resize"/>' +
 '<text x="4" y="12" font-size="10" fill="#666">planta: x →, z ↓ (tracejado = recorte automático)</text></svg>';
 }
+var ESCALAS_VISTA = [20, 25, 50, 75, 100, 125];
+function escalaBase(b) { var m = /^1:(\d+)$/.exec(txt(b && b.escala)); return m ? +m[1] : null; }
+function escalaHtml(b, vp) {
+var e0 = escalaBase(b); if (!e0) return "";
+var atual = Math.max(1, Math.round(e0 / (vp.k || 1))), lista = ESCALAS_VISTA.indexOf(atual) < 0 ? ESCALAS_VISTA.concat([atual]).sort(function (p0, q0) { return p0 - q0; }) : ESCALAS_VISTA;
+return '<label style="display:block;margin-top:4px">Escala <select data-hid-esc="1">' + lista.map(function (e) { return '<option value="' + e + '"' + (e === atual ? " selected" : "") + ">1:" + e + (e === e0 ? " (gerada)" : "") + "</option>"; }).join("") + "</select></label>";
+}
 function html(F, b, aj, vm) {
 var v = aj.vistas[b.chave] || {}, cam = v.cam || {}, oc = v.oculto || { cats: [], discs: [], camadas: [], uids: [] }, vp = v.vp || { dx: 0, dy: 0, k: 1 }, FO = global.BimFoco, E = EX();
 var h = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:13px">Vista da folha ' + esc(F.numero) + '</b><button class="btn sm ghost" data-hid-p="fechar" title="Fechar o painel (o ajuste fica)">×</button></div>' +
 '<div style="font-size:11.5px;color:#555;margin:2px 0 6px">' + esc(F.titulo) + '<br><code style="font-size:10.5px">' + esc(b.chave) + "</code>" + (v && Object.keys(v).length ? ' · <span style="color:#b45309"><b>ajustada à mão</b></span>' : " · automática") + "</div>";
+h += '<div data-hid-msg="1" style="font-size:12px;min-height:16px;margin:0 0 6px;' + (ST.msg ? "padding:4px 6px;border-radius:4px;background:" + (/não|Atenção|falh/i.test(ST.msg) ? "#fef3c7;color:#92400e" : "#e8f1fb;color:#1e3a5f") : "color:#374151") + '">' + esc(ST.msg || "") + "</div>";
 h += '<div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn sm" data-hid-p="auto" title="Tira todo o ajuste manual desta vista e volta ao que o gerador decidiu (a câmera travada fica)"' + (Object.keys(v).length ? "" : " disabled") + ">Voltar ao automático</button>" +
 '<button class="btn sm ' + (ST.modo[ST.tab] === "rot" ? "primary" : "ghost") + '" data-hid-p="rot" title="Mostra um ponto em cada rótulo e balão desta vista: arraste para mover">Mover rótulos e balões</button></div>';
 h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Viewport na folha</b></legend>' +
 '<div class="muted" style="font-size:11.5px">Arraste a vista na folha; a alça azul do canto muda o tamanho.</div>' +
 '<label>x <input data-hid-vp="dx" type="number" step="1" value="' + r2(vp.dx) + '" style="width:60px"></label> <label>y <input data-hid-vp="dy" type="number" step="1" value="' + r2(vp.dy) + '" style="width:60px"></label> ' +
-'<label>tamanho <input data-hid-vp="k" type="number" step="5" min="30" max="300" value="' + Math.round(vp.k * 100) + '" style="width:56px"> %</label></fieldset>';
+'<label>tamanho <input data-hid-vp="k" type="number" step="5" min="20" max="500" value="' + Math.round(vp.k * 100) + '" style="width:56px"> %</label>' + escalaHtml(b, vp) + "</fieldset>";
 if (vm) {
 var ang = E.anguloDe(cam), az = ang != null ? ang : (vm.vista && /^A/.test(vm.vista) ? +vm.vista.slice(1) : (E.anguloDe({ vista: vm.vista }) || 0)), vistaAtual = cam.vista || (cam.az != null ? "" : vm.vista);
 h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Câmera do isométrico</b></legend><div>' +
@@ -34714,7 +34745,6 @@ if (ST.pecas) h += '<div style="max-height:170px;overflow:auto;border:1px solid 
 h += "</fieldset>";
 }
 if (arr(b.camadas).length) h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Camadas do desenho</b></legend>' + checks(b.camadas.map(function (c0) { return c0.id; }), "data-hid-camada", oc.camadas, function (id) { return NOME_CAM[id] || id; }) + "</fieldset>";
-h += '<div data-hid-msg="1" style="font-size:12px;color:#374151;min-height:16px">' + esc(ST.msg || "") + "</div>";
 return h;
 }
 function abaNaFrente(tabId) { var g = global.Gestao, st = null; try { st = g && g._bimVxEst ? g._bimVxEst() : null; } catch (e) { st = null; } return !st || !st.ativa || st.ativa === tabId; }
@@ -34771,6 +34801,11 @@ var e = ev.target; if (!ch || !e) return;
 if (e.hasAttribute("data-hid-vp")) {
 var vv = {}; [].slice.call(p.querySelectorAll("[data-hid-vp]")).forEach(function (i) { vv[i.getAttribute("data-hid-vp")] = parseFloat(i.value); }); vv.k = (vv.k || 100) / 100;
 mudar(BF, function (a2) { return EX().definir(a2, ch, "vp", vv); }); return;
+}
+if (e.hasAttribute("data-hid-esc")) {
+var e0 = escalaBase(b), en = parseFloat(e.value); if (!e0 || !(en > 0)) return;
+mudar(BF, function (a2) { var v0 = parte(a2, "vp") || { dx: 0, dy: 0, k: 1 }; return EX().definir(a2, ch, "vp", { dx: v0.dx || 0, dy: v0.dy || 0, k: e0 / en }); });
+ST.msg = "Vista em 1:" + en + " (o texto e as penas ficam no tamanho do papel)."; atualizarPainel(BF); return;
 }
 if (e.hasAttribute("data-hid-crop")) {
 var cc = {}; [].slice.call(p.querySelectorAll("[data-hid-crop]")).forEach(function (i) { cc[i.getAttribute("data-hid-crop")] = parseFloat(i.value); });
@@ -35072,6 +35107,7 @@ return { registro: salvo.id, primeira: id, folhas: r.folhas.length };
 }
 function regerar() {
 var ctx = null; try { ctx = ctxAtual(); } catch (e) { ctx = null; }
+if ((!ctx || !ctx.resultado) && ctx && ctx.modelo && global.HidCalcUI && global.HidCalcUI.dimensionar) { try { if (global.HidCalcUI.dimensionar(true)) ctx = ctxAtual(); } catch (eD) { } }
 if (!ctx || !ctx.resultado || !ctx.modelo) ctx = ULTIMO.ctx;
 if (!ctx || !ctx.resultado || !ctx.modelo) return null;
 var r = null; try { r = gerar(ctx, lerMemoria(ctx.obraKey), { pdf: false, dxf: false, abas: true, manterCache: true, registro: { semAbrir: true } }); } catch (e2) { r = null; }
@@ -35414,6 +35450,7 @@ function arr(v) { return Array.isArray(v) ? v : []; }
 function txt(v) { return v == null ? "" : String(v); }
 function num(v, d) { var x = Number(v); return v != null && v !== "" && isFinite(x) ? x : d; }
 var K = {
+cabCurto: { "Abrev.": "Abr.", "DN (mm)": "DN", "Compr. (m)": "m", "Descrição": "Descr.", "Código": "Cód." },
 cor: { tinta: "#2E4050", offwhite: "#F1EDE4", areia: "#D4C3A0", terracota: "#B5694A", terracotaEsc: "#9C4F36", grafite: "#2b2b2b", cinza: "#7a7a7a", faixa: "#E7E2D6" },
 A3: [420, 297], margem: 10, cabecalho: 15, rodape: 12,
 escalasPlanta: [50, 75, 100], colunaPlanta: 15, colunaPlantaSem: 3,
@@ -35695,7 +35732,12 @@ if (II && II.larg) {
 linhas.forEach(function (ln) { cols.forEach(function (cl, i) { var t0 = txt(ln[i]); while (fs > fsMin && II.larg(t0, fs) > cl.w - folgaCel) fs = Math.max(fsMin, fs - 0.05); }); });
 linhas = linhas.map(function (ln) { return ln.map(function (v, i) { var t0 = txt(v), cw = cols[i] ? cols[i].w - folgaCel : 999; if (II.larg(t0, fs) <= cw) return v; while (t0.length > 3 && II.larg(t0 + "…", fs) > cw) t0 = t0.slice(0, -1); return t0 + "…"; }); });
 }
-var r = D.tabela(x, y + hT, cols, linhas.length ? linhas : [cols.map(function () { return ""; })], { fs: fs, fsc: 2.3, hl: o && o.hl || K.linhaTab });
+var fsc = 2.3;
+if (II && II.larg) {
+cols.forEach(function (cl) { while (fsc > 2.3 * 0.7 && II.larg(txt(cl.t), fsc) > cl.w - folgaCel) fsc = Math.max(2.3 * 0.7, fsc - 0.05); });
+cols.forEach(function (cl) { if (II.larg(txt(cl.t), fsc) > cl.w - folgaCel && K.cabCurto[cl.t]) cl.t = K.cabCurto[cl.t]; });
+}
+var r = D.tabela(x, y + hT, cols, linhas.length ? linhas : [cols.map(function () { return ""; })], { fs: fs, fsc: fsc, hl: o && o.hl || K.linhaTab });
 return hT + r.h;
 }
 function nota(II, D, x, y, w, t, h, cor) {
@@ -36014,8 +36056,12 @@ var ox = R.x + padL + (R.w - padL - padR - (bb.x1 - bb.x0)) / 2 - bb.x0, oy = yy
 blocoV(D, "elevacao", "1:" + den, { x: R.x, y: yy, w: R.w, h: hEach }, function () {
 II.desenhar(D, d, ox, oy, chk);
 var s0 = 1000 / den;
-II.cadeiasElevacao(D, d, ph, s0, ox, oy, chk, { folgaH: EL.folgaH, semCotaV: !!o.semCotaV });
-titV(c, D, Math.max(R.x + 1, ox + bb.x0), d.yFundo + oy + EL.folgaH + EL.folgaTit * 2, EL.titulo + " - " + txt(am.nome).toUpperCase(), "ESC 1:" + den + " - cotas em m");
+var cdE = II.cadeiasElevacao(D, d, ph, s0, ox, oy, chk, { folgaH: EL.folgaH, semCotaV: !!o.semCotaV });
+var yTitE = d.yFundo + oy + EL.folgaH + EL.folgaTit * 2; if (cdE && isFinite(cdE.yMax)) yTitE = Math.max(yTitE, cdE.yMax + EL.folgaTit / 2);
+var nomeTE = EL.titulo + " - " + txt(am.nome).toUpperCase(), KTv = II.K2.tituloVista, kTv = Math.max(K.tituloK * (D._kFolha || 1), KTv.kMin);
+var wTE = (2 * KTv.r + KTv.folgaNome) * kTv + II.larg(nomeTE, KTv.hNome * kTv) + 4, xTitE = Math.max(R.x + 1, Math.min(ox + bb.x0, R.x + R.w - 1 - wTE)), mw0 = D._tituloMaxW;
+D._tituloMaxW = R.x + R.w - xTitE - 1;
+try { titV(c, D, xTitE, yTitE, nomeTE, "ESC 1:" + den + " - cotas em m"); } finally { D._tituloMaxW = mw0; }
 });
 arr(d.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + " (vista): " + m); });
 c.prims.push(d);
@@ -36504,7 +36550,7 @@ if (formato === "svg") return r.paginas.map(function (p) { return { nome: p.nume
 if (formato === "pdf") { var S = PDFm(); return S ? S.pdf(r.paginas.map(function (p) { return p.svg; }), { titulo: "Caderno hidrossanitário", imagensPorChave: r.imagensPorChave || {} }) : null; }
 return null;
 }
-var HidCaderno = { VERSAO: 1, comprimentoEfetivo: comprimentoEfetivo, K: K, gerar: gerar, exportar: exportar, ambientesDoModelo: ambientesDoModelo, blocoAmbiente: blocoAmbiente, previa: previa, vistaIsoTela: vistaIsoTela, vistaPlantaTela: vistaPlantaTela, insumosPlanta: insumosPlanta, pzDaPlanta: pzDaPlanta, pzDaVista: pzDaVista, amDaVista: amDaVista, folhaAmbientes: folhaAmbientes, notasDoAmbiente: notasDoAmbiente, tabelasDe: tabelasDe, dadosAmbiente: dadosAmbiente, cotasLocacao: cotasLocacao, afinarLocacao: afinarLocacao, GRUPOS: GRUPOS, contextoGrupo: contextoGrupo, gruposDoAmbiente: gruposDoAmbiente, unificarAmbientes: unificarAmbientes, conteudoGrupo: conteudoGrupo };
+var HidCaderno = { VERSAO: 1, tabelaCaderno: tabelaCaderno, comprimentoEfetivo: comprimentoEfetivo, K: K, gerar: gerar, exportar: exportar, ambientesDoModelo: ambientesDoModelo, blocoAmbiente: blocoAmbiente, previa: previa, vistaIsoTela: vistaIsoTela, vistaPlantaTela: vistaPlantaTela, insumosPlanta: insumosPlanta, pzDaPlanta: pzDaPlanta, pzDaVista: pzDaVista, amDaVista: amDaVista, folhaAmbientes: folhaAmbientes, notasDoAmbiente: notasDoAmbiente, tabelasDe: tabelasDe, dadosAmbiente: dadosAmbiente, cotasLocacao: cotasLocacao, afinarLocacao: afinarLocacao, GRUPOS: GRUPOS, contextoGrupo: contextoGrupo, gruposDoAmbiente: gruposDoAmbiente, unificarAmbientes: unificarAmbientes, conteudoGrupo: conteudoGrupo };
 global.HidCaderno = HidCaderno;
 if (typeof module !== "undefined" && module.exports) module.exports = HidCaderno;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -36527,6 +36573,7 @@ hRotulo: 2.0,
 folga: 0.6,
 passo: 2.2,
 colFolga: 3,
+noMaxW: 45,
 colW: 30,
 caminhos: [1, 0],
 distancias: [0.8, 2.4, 4.4, 7, 10, 14, 19, 25],
@@ -36607,6 +36654,13 @@ pal.forEach(function (w0) { var t0 = at ? at + " " + w0 : w0; if (at && larg(t0,
 if (at) lin.push(at); it.linhas = lin;
 var wm = 0; lin.forEach(function (l0) { wm = Math.max(wm, larg(l0, K.hChamada)); });
 it.fs = K.hChamada; it.w = wm + 2.6; it.h = lin.length * K.hChamada * 1.3 + 1.2;
+}
+else if (p.tipo === "no_critico" && larg(it.s, K.hRotulo) > K.noMaxW) {
+var blocos = it.s.split(/\s{2,}/), lin2 = [], at2 = "";
+blocos.forEach(function (b0) { var t1 = at2 ? at2 + "  " + b0 : b0; if (at2 && larg(t1, K.hRotulo) > K.noMaxW) { lin2.push(at2); at2 = b0; } else at2 = t1; });
+if (at2) lin2.push(at2); it.linhas = lin2;
+var wm2 = 0; lin2.forEach(function (l0) { wm2 = Math.max(wm2, larg(l0, K.hRotulo)); });
+it.fs = K.hRotulo; it.w = wm2; it.h = lin2.length * K.hRotulo * 1.3;
 }
 else { it.fs = K.hRotulo; it.w = larg(it.s, K.hRotulo); it.h = K.hRotulo * 1.05; }
 its.push(it);
@@ -36744,6 +36798,9 @@ if (it.qtd) { var dir = it.lado === "E" ? -1 : 1; D.texto(it.x + dir * (it.r + 0
 D.add('<rect x="' + n(it.x - it.w / 2) + '" y="' + n(it.y - it.h / 2) + '" width="' + n(it.w) + '" height="' + n(it.h) + '" fill="#ffffff" stroke="' + K.caixaCor + '" stroke-width="' + n(K.fioChamada) + '"' + dk + '/>');
 var nl = it.linhas.length, y0 = it.y - (nl - 1) * it.fs * 1.3 / 2;
 it.linhas.forEach(function (l0, ix) { D.texto(it.x, y0 + ix * it.fs * 1.3, l0, it.fs, { al: "C", meio: true, attr: dk + ' font-style="italic"' }); });
+} else if (it.linhas) {
+var nl2 = it.linhas.length, y02 = it.y - (nl2 - 1) * it.fs * 1.3 / 2;
+it.linhas.forEach(function (l0, ix) { D.texto(it.x, y02 + ix * it.fs * 1.3, l0, it.fs, { al: "C", meio: true, attr: dk }); });
 } else D.texto(it.x, it.y, it.s, it.fs, { al: "C", meio: true, attr: dk });
 });
 var cruzamentos = 0, cruzPares = [], i2, j2;

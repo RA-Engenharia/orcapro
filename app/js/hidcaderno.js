@@ -33,6 +33,7 @@
 
   /* hid:fisica-inicio — geometria de desenho do caderno (mm de papel) e a paleta da casa (08_cores\paleta_casa487_R00.html): nenhum valor de norma */
   var K = {
+    cabCurto: { "Abrev.": "Abr.", "DN (mm)": "DN", "Compr. (m)": "m", "Descrição": "Descr.", "Código": "Cód." },   /* a forma curta do cabeçalho quando nem a letra a 70 % cabe na coluna (tabelaCaderno) */
     cor: { tinta: "#2E4050", offwhite: "#F1EDE4", areia: "#D4C3A0", terracota: "#B5694A", terracotaEsc: "#9C4F36", grafite: "#2b2b2b", cinza: "#7a7a7a", faixa: "#E7E2D6" },
     A3: [420, 297], margem: 10, cabecalho: 15, rodape: 12,
     escalasPlanta: [50, 75, 100],   /* prancha de referência (16/12/2026): o detalhe do ambiente sai na 1:50; menor só se não couber */ colunaPlanta: 15, colunaPlantaSem: 3,
@@ -368,7 +369,14 @@
       linhas.forEach(function (ln) { cols.forEach(function (cl, i) { var t0 = txt(ln[i]); while (fs > fsMin && II.larg(t0, fs) > cl.w - folgaCel) fs = Math.max(fsMin, fs - 0.05); }); });
       linhas = linhas.map(function (ln) { return ln.map(function (v, i) { var t0 = txt(v), cw = cols[i] ? cols[i].w - folgaCel : 999; if (II.larg(t0, fs) <= cw) return v; while (t0.length > 3 && II.larg(t0 + "…", fs) > cw) t0 = t0.slice(0, -1); return t0 + "…"; }); });
     }
-    var r = D.tabela(x, y + hT, cols, linhas.length ? linhas : [cols.map(function () { return ""; })], { fs: fs, fsc: 2.3, hl: o && o.hl || K.linhaTab });
+    /* ⚠ O CABEÇALHO TAMBÉM CABE NA COLUNA (17/12/2026, folha A3 do caderno: "Abrev.", "DN (mm)" e "Compr. (m)" saíam uns em cima dos outros — 4 sobreposições).
+       A letra do cabeçalho desce até caber (mínimo 70 %); se nem assim, a forma curta da coluna (K.cabCurto). */
+    var fsc = 2.3;
+    if (II && II.larg) {
+      cols.forEach(function (cl) { while (fsc > 2.3 * 0.7 && II.larg(txt(cl.t), fsc) > cl.w - folgaCel) fsc = Math.max(2.3 * 0.7, fsc - 0.05); });
+      cols.forEach(function (cl) { if (II.larg(txt(cl.t), fsc) > cl.w - folgaCel && K.cabCurto[cl.t]) cl.t = K.cabCurto[cl.t]; });
+    }
+    var r = D.tabela(x, y + hT, cols, linhas.length ? linhas : [cols.map(function () { return ""; })], { fs: fs, fsc: fsc, hl: o && o.hl || K.linhaTab });
     return hT + r.h;
   }
   function nota(II, D, x, y, w, t, h, cor) {
@@ -747,9 +755,17 @@
       blocoV(D, "elevacao", "1:" + den, { x: R.x, y: yy, w: R.w, h: hEach }, function () {   /* DWG por viewports: uma viewport por elevação, na escala dela */
         II.desenhar(D, d, ox, oy, chk);
         var s0 = 1000 / den;
-        II.cadeiasElevacao(D, d, ph, s0, ox, oy, chk, { folgaH: EL.folgaH, semCotaV: !!o.semCotaV });
+        var cdE = II.cadeiasElevacao(D, d, ph, s0, ox, oy, chk, { folgaH: EL.folgaH, semCotaV: !!o.semCotaV });
         /* o título da elevação EMBAIXO, com o número da parede no círculo e a escala (referência do Rogério: "ELEVAÇÃO HID - WC 1:20") */
-        titV(c, D, Math.max(R.x + 1, ox + bb.x0), d.yFundo + oy + EL.folgaH + EL.folgaTit * 2, EL.titulo + " - " + txt(am.nome).toUpperCase(), "ESC 1:" + den + " - cotas em m");
+        /* ⚠ 17/12/2026 (folha A3 do caderno): a cadeia de cotas DESCE quando o número cai num rótulo, e o título ficava na posição antiga — os tiques cortavam
+           "ELEVAÇÃO HID - ..." (medido: cadeia 2,25 mm abaixo do previsto, tiques até 1,5 mm dentro do texto). O título vai abaixo do que a cadeia ocupou de verdade. */
+        var yTitE = d.yFundo + oy + EL.folgaH + EL.folgaTit * 2; if (cdE && isFinite(cdE.yMax)) yTitE = Math.max(yTitE, cdE.yMax + EL.folgaTit / 2);   /* o nome do título sobe ~0,3 mm acima do y: meia folga basta e não empurra o rodapé do bloco */
+        /* ⚠ e não passa da COLUNA: o título longo ("... - ESGOTO E VENTILAÇÃO") começava no meio da coluna e entrava na do isométrico, por baixo do rótulo "ES ø50 UHC(4)" */
+        /*   O título só encolhe até o mínimo legível (kMin); se nem assim cabe a partir do desenho, o começo recua para a esquerda, dentro da coluna. */
+        var nomeTE = EL.titulo + " - " + txt(am.nome).toUpperCase(), KTv = II.K2.tituloVista, kTv = Math.max(K.tituloK * (D._kFolha || 1), KTv.kMin);
+        var wTE = (2 * KTv.r + KTv.folgaNome) * kTv + II.larg(nomeTE, KTv.hNome * kTv) + 4, xTitE = Math.max(R.x + 1, Math.min(ox + bb.x0, R.x + R.w - 1 - wTE)), mw0 = D._tituloMaxW;
+        D._tituloMaxW = R.x + R.w - xTitE - 1;
+        try { titV(c, D, xTitE, yTitE, nomeTE, "ESC 1:" + den + " - cotas em m"); } finally { D._tituloMaxW = mw0; }
       });
       arr(d.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + " (vista): " + m); });
       c.prims.push(d);
@@ -1300,7 +1316,7 @@
     return null;
   }
 
-  var HidCaderno = { VERSAO: 1, comprimentoEfetivo: comprimentoEfetivo, K: K, gerar: gerar, exportar: exportar, ambientesDoModelo: ambientesDoModelo, blocoAmbiente: blocoAmbiente, previa: previa, vistaIsoTela: vistaIsoTela, vistaPlantaTela: vistaPlantaTela, insumosPlanta: insumosPlanta, pzDaPlanta: pzDaPlanta, pzDaVista: pzDaVista, amDaVista: amDaVista, folhaAmbientes: folhaAmbientes, notasDoAmbiente: notasDoAmbiente, tabelasDe: tabelasDe, dadosAmbiente: dadosAmbiente, cotasLocacao: cotasLocacao, afinarLocacao: afinarLocacao, GRUPOS: GRUPOS, contextoGrupo: contextoGrupo, gruposDoAmbiente: gruposDoAmbiente, unificarAmbientes: unificarAmbientes, conteudoGrupo: conteudoGrupo };
+  var HidCaderno = { VERSAO: 1, tabelaCaderno: tabelaCaderno, comprimentoEfetivo: comprimentoEfetivo, K: K, gerar: gerar, exportar: exportar, ambientesDoModelo: ambientesDoModelo, blocoAmbiente: blocoAmbiente, previa: previa, vistaIsoTela: vistaIsoTela, vistaPlantaTela: vistaPlantaTela, insumosPlanta: insumosPlanta, pzDaPlanta: pzDaPlanta, pzDaVista: pzDaVista, amDaVista: amDaVista, folhaAmbientes: folhaAmbientes, notasDoAmbiente: notasDoAmbiente, tabelasDe: tabelasDe, dadosAmbiente: dadosAmbiente, cotasLocacao: cotasLocacao, afinarLocacao: afinarLocacao, GRUPOS: GRUPOS, contextoGrupo: contextoGrupo, gruposDoAmbiente: gruposDoAmbiente, unificarAmbientes: unificarAmbientes, conteudoGrupo: conteudoGrupo };
   global.HidCaderno = HidCaderno;
   if (typeof module !== "undefined" && module.exports) module.exports = HidCaderno;
   /* hid:geometria-fim */

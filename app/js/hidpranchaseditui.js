@@ -243,16 +243,28 @@
       '<rect data-hid-crop-alca="se" x="' + (px(c.x1) - 5) + '" y="' + (pz(c.z1) - 5) + '" width="10" height="10" fill="#1a6cb5" style="cursor:nwse-resize"/>' +
       '<text x="4" y="12" font-size="10" fill="#666">planta: x →, z ↓ (tracejado = recorte automático)</text></svg>';
   }
+  /* ESCALA DA VISTA (17/12/2026, pedido do Rogério: "clicar na vista e escolher a escala, e ele já ajusta"): a escala escolhida vira o fator da viewport sobre a escala
+     em que a vista foi gerada (1:50 → 1:25 = 200 %); o texto e a pena ficam no tamanho do papel (js/hidpranchasedit.js aplicarSvg). Só para vista com escala (planta,
+     corte, elevação, detalhe); isométrico e quadro são "sem escala" e seguem no tamanho %. */
+  var ESCALAS_VISTA = [20, 25, 50, 75, 100, 125];   // hid:ok as escalas da tela Gerar pranchas (js/hidpranchasui.js ESCALAS)
+  function escalaBase(b) { var m = /^1:(\d+)$/.exec(txt(b && b.escala)); return m ? +m[1] : null; }
+  function escalaHtml(b, vp) {
+    var e0 = escalaBase(b); if (!e0) return "";
+    var atual = Math.max(1, Math.round(e0 / (vp.k || 1))), lista = ESCALAS_VISTA.indexOf(atual) < 0 ? ESCALAS_VISTA.concat([atual]).sort(function (p0, q0) { return p0 - q0; }) : ESCALAS_VISTA;
+    return '<label style="display:block;margin-top:4px">Escala <select data-hid-esc="1">' + lista.map(function (e) { return '<option value="' + e + '"' + (e === atual ? " selected" : "") + ">1:" + e + (e === e0 ? " (gerada)" : "") + "</option>"; }).join("") + "</select></label>";
+  }
   function html(F, b, aj, vm) {
     var v = aj.vistas[b.chave] || {}, cam = v.cam || {}, oc = v.oculto || { cats: [], discs: [], camadas: [], uids: [] }, vp = v.vp || { dx: 0, dy: 0, k: 1 }, FO = global.BimFoco, E = EX();
     var h = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:13px">Vista da folha ' + esc(F.numero) + '</b><button class="btn sm ghost" data-hid-p="fechar" title="Fechar o painel (o ajuste fica)">×</button></div>' +
       '<div style="font-size:11.5px;color:#555;margin:2px 0 6px">' + esc(F.titulo) + '<br><code style="font-size:10.5px">' + esc(b.chave) + "</code>" + (v && Object.keys(v).length ? ' · <span style="color:#b45309"><b>ajustada à mão</b></span>' : " · automática") + "</div>";
+    /* ⚠ o recado fica no TOPO (17/12/2026): no rodapé ele ficava abaixo do "Esconder no 3D", fora da vista, e o clique na câmera parecia não fazer nada */
+    h += '<div data-hid-msg="1" style="font-size:12px;min-height:16px;margin:0 0 6px;' + (ST.msg ? "padding:4px 6px;border-radius:4px;background:" + (/não|Atenção|falh/i.test(ST.msg) ? "#fef3c7;color:#92400e" : "#e8f1fb;color:#1e3a5f") : "color:#374151") + '">' + esc(ST.msg || "") + "</div>";
     h += '<div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn sm" data-hid-p="auto" title="Tira todo o ajuste manual desta vista e volta ao que o gerador decidiu (a câmera travada fica)"' + (Object.keys(v).length ? "" : " disabled") + ">Voltar ao automático</button>" +
       '<button class="btn sm ' + (ST.modo[ST.tab] === "rot" ? "primary" : "ghost") + '" data-hid-p="rot" title="Mostra um ponto em cada rótulo e balão desta vista: arraste para mover">Mover rótulos e balões</button></div>';
     h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Viewport na folha</b></legend>' +
       '<div class="muted" style="font-size:11.5px">Arraste a vista na folha; a alça azul do canto muda o tamanho.</div>' +
       '<label>x <input data-hid-vp="dx" type="number" step="1" value="' + r2(vp.dx) + '" style="width:60px"></label> <label>y <input data-hid-vp="dy" type="number" step="1" value="' + r2(vp.dy) + '" style="width:60px"></label> ' +
-      '<label>tamanho <input data-hid-vp="k" type="number" step="5" min="30" max="300" value="' + Math.round(vp.k * 100) + '" style="width:56px"> %</label></fieldset>';
+      '<label>tamanho <input data-hid-vp="k" type="number" step="5" min="20" max="500" value="' + Math.round(vp.k * 100) + '" style="width:56px"> %</label>' + escalaHtml(b, vp) + "</fieldset>";
     if (vm) {
       var ang = E.anguloDe(cam), az = ang != null ? ang : (vm.vista && /^A/.test(vm.vista) ? +vm.vista.slice(1) : (E.anguloDe({ vista: vm.vista }) || 0)), vistaAtual = cam.vista || (cam.az != null ? "" : vm.vista);
       h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Câmera do isométrico</b></legend><div>' +
@@ -275,7 +287,6 @@
       h += "</fieldset>";
     }
     if (arr(b.camadas).length) h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Camadas do desenho</b></legend>' + checks(b.camadas.map(function (c0) { return c0.id; }), "data-hid-camada", oc.camadas, function (id) { return NOME_CAM[id] || id; }) + "</fieldset>";
-    h += '<div data-hid-msg="1" style="font-size:12px;color:#374151;min-height:16px">' + esc(ST.msg || "") + "</div>";
     return h;
   }
   /* a aba desta folha está na frente? (aba pintada em segundo plano não abre painel por cima do 3D) */
@@ -337,6 +348,11 @@
       if (e.hasAttribute("data-hid-vp")) {
         var vv = {}; [].slice.call(p.querySelectorAll("[data-hid-vp]")).forEach(function (i) { vv[i.getAttribute("data-hid-vp")] = parseFloat(i.value); }); vv.k = (vv.k || 100) / 100;
         mudar(BF, function (a2) { return EX().definir(a2, ch, "vp", vv); }); return;
+      }
+      if (e.hasAttribute("data-hid-esc")) {
+        var e0 = escalaBase(b), en = parseFloat(e.value); if (!e0 || !(en > 0)) return;
+        mudar(BF, function (a2) { var v0 = parte(a2, "vp") || { dx: 0, dy: 0, k: 1 }; return EX().definir(a2, ch, "vp", { dx: v0.dx || 0, dy: v0.dy || 0, k: e0 / en }); });
+        ST.msg = "Vista em 1:" + en + " (o texto e as penas ficam no tamanho do papel)."; atualizarPainel(BF); return;
       }
       if (e.hasAttribute("data-hid-crop")) {
         var cc = {}; [].slice.call(p.querySelectorAll("[data-hid-crop]")).forEach(function (i) { cc[i.getAttribute("data-hid-crop")] = parseFloat(i.value); });

@@ -42,7 +42,8 @@
   var CHAVE = "orcapro:hid:pranchas:ajustes:";
   var VISTAS = ["SE", "SO", "NE", "NO"];
   var PARTES = ["cam", "crop", "oculto", "vp", "rot"];
-  var K = { kMin: 0.3, kMax: 3, dMax: 2000, azMax: 360 };   /* limites do que a tela aceita (viewport 30 %–300 %, deslocamento até 2 m de papel) */
+  /* ⚠ kMin/kMax 0,2–5 (eram 0,3–3) desde 17/12/2026: a ESCALA escolhida por vista vira o fator da viewport (1:50 → 1:25 = 200 %); 1:100 → 1:20 pede 500 % e 1:25 → 1:125 pede 20 % */
+  var K = { kMin: 0.2, kMax: 5, dMax: 2000, azMax: 360 };   /* limites do que a tela aceita (viewport 20 %–500 %, deslocamento até 2 m de papel) */
 
   function vazio() { return { versao: 1, vistas: {} }; }
 
@@ -232,6 +233,13 @@
           var novaE = Math.max(1, Math.round(+me[1] / k));
           abertura = abertura.replace(/data-escala="[^"]*"/, 'data-escala="1:' + novaE + '"');
           corpo = corpo.replace(/(<text\b[^>]*>)((?:ESC|ESCALA)\s+)1:(\d+)(<\/text>)/g, function (m0, a, p, n0, f) { return a + p + "1:" + Math.max(1, Math.round(+n0 / k)) + f; });
+          /* ⚠ 17/12/2026: o título da vista passou a "1 : 50" (com espaços, padrão Revit) e a troca acima não o pegava — a vista a 200 % seguia escrita 1:50 */
+          corpo = corpo.replace(/(<text\b[^>]*data-esc-titulo="[^"]*"[^>]*>)1 : (\d+)(<\/text>)/g, function (m0, a, n0, f) { return a.replace(/ESC 1:\d+/, "ESC 1:" + Math.max(1, Math.round(+n0 / k))) + "1 : " + Math.max(1, Math.round(+n0 / k)) + f; });
+          /* ANOTAÇÃO NO TAMANHO DO PAPEL (17/12/2026, pedido do Rogério: escolher a escala da vista): como no Revit, mudar a escala muda o DESENHO, não o texto nem a pena —
+             a fonte, a espessura do traço e o balão do título voltam ao tamanho de papel (divididos pelo fator). Sem isto 1:50 → 1:25 dobrava o texto e engrossava todas as penas. */
+          corpo = corpo.replace(/ font-size="([\d.]+)"/g, function (m0, v0) { return " font-size=\"" + arred(+v0 / k, 3) + "\""; })
+            .replace(/ stroke-width="([\d.]+)"/g, function (m0, v0) { return " stroke-width=\"" + arred(+v0 / k, 4) + "\""; })
+            .replace(/<circle\b([^>]*?) r="([\d.]+)"([^>]*data-cam="HID-TITULO-FINO"[^>]*)>/g, function (m0, a, r0, b) { return "<circle" + a + " r=\"" + arred(+r0 / k, 3) + "\"" + b + ">"; });
         }
       }
       if (abertura.indexOf('data-aj="') < 0) abertura = abertura.replace(/>$/, ' data-aj="1">');

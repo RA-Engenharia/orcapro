@@ -49,7 +49,7 @@
 
   /* hid:fisica-inicio — GEOMETRIA DE DESENHO da prancha (mm de papel). Não é valor de norma. */
   var K2 = {
-    calc: { casas: 2, casasUhc: 1, afasta: 1 },   /* cálculo no isométrico: casas da pressão (mca), do UHC (inteiro quando exato) e o afastamento do rótulo de pressão em relação ao da cota */
+    calc: { casas: 2, casasUhc: 1, afasta: 1, noMinW: 40 },   /* cálculo no isométrico: casas da pressão (mca), do UHC (inteiro quando exato) e o afastamento do rótulo de pressão em relação ao da cota */
     gapUn: 30, offCota: 6, cilMin: 0.3,   /* cilMin: abaixo deste diâmetro de papel (mm) o tubo da elevação fica só na linha (escala pequena) */
     escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250, 300], formatosAuto: ["A3", "A2", "A1", "A0"], escalaAlvo: 100, escalaPlantaMin: 100,   /* (prancha de referência aprovada, 16/12/2026: plantas 1:100, detalhes e cortes 1:50; a escala MAIOR só quando o usuário escolhe; menor só se não couber) */
     titulo: 22, folgaFolha: 6,   /* faixa do título de vista embaixo do desenho (mm): círculo de 13 mm + escala de 5,6 mm (era 16 com o título pequeno) */
@@ -339,6 +339,10 @@
         D.circ(ccx, ccy, rr, "HID-TITULO-FINO"); D.linha(ccx - rr, ccy, ccx + rr, ccy, "HID-TITULO-FINO");
         D.texto(ccx, ccy - BC.folgaTxt, t.s, t.h, { al: "C", evitar: true, attr: ' data-rotulo="coluna"' });
         if (t.sub) D.texto(ccx, ccy + BC.folgaTxt + t.h * 0.72, t.sub, t.h, { al: "C", evitar: true, attr: ' data-rotulo="coluna-dn"' });
+        return;
+      }
+      if (t.linhas && t.linhas.length > 1) {   /* rótulo de várias linhas (ver "NÓ CRÍTICO EM LINHAS"): uma <text> por linha, a 1ª na posição do afastar */
+        var KIl = HI().K; t.linhas.forEach(function (l0, il) { D.texto(t.x + ox, t.y + oy + il * t.h * KIl.entreLinhas, l0, t.h, { al: t.al || "C", evitar: true, attr: ' data-rotulo="' + esc(t.tipo) + '"' + (il ? ' data-cont="1"' : "") }); });   /* data-cont: linha de continuação (quem lê o SVG remonta o rótulo inteiro) */
         return;
       }
       D.texto(t.x + ox, t.y + oy, t.s, t.h, { al: t.al || "C", evitar: true, cor: t.tipo === "aparelho" ? K2.corPeca : undefined, attr: ' data-rotulo="' + esc(t.tipo) + '"' + (t.tipo === "destaque" ? ' font-style="italic"' : "") });
@@ -918,7 +922,9 @@
       for (var r = 0; r + 1 < ysF.length; r++) vv.push(cm(ysF[r], ysF[r + 1]));
       D.cadeia(PV, 0, vv, { foraSeUnico: true, desde: PV.map(function () { return false; }), offs: lado[1] < 0 ? [3, 6] : [-3, -6] });   /* para FORA do desenho (esquerda: off +; direita: off −), mesma razão da cadeia horizontal */
     });
-    for (var q = nSg; q < D.sg.length; q++) chk.cotas.push(D.sg[q]);
+    /* devolve o ponto mais BAIXO que as cadeias ocuparam (com os tiques): a cadeia horizontal DESCE quando o número cai num texto, e quem põe o título embaixo precisa saber */
+    var yMaxC = -Infinity; for (var q = nSg; q < D.sg.length; q++) { chk.cotas.push(D.sg[q]); yMaxC = Math.max(yMaxC, D.sg[q][1], D.sg[q][3]); }
+    return { yMax: yMaxC };
   }
   function prepCorte(c, ph, a) {
     var esc = null, j, pv = ph.pv;
@@ -3405,7 +3411,12 @@
       var ptsNo = {}; pz.pontos.forEach(function (l0) { ptsNo[l0.famInst] = X(pz.P(l0)); });
       AN().rotulosDosNos(c.nosCriticos, { temTrecho: function (id) { return !!tubosNo[id]; }, ancoraPonto: function (f0) { return ptsNo[f0] || null; },
         ancoraTrecho: function (id) { var it1 = tubosNo[id]; return it1 ? [(it1.A[0] + it1.Bp[0]) / 2, (it1.A[1] + it1.Bp[1]) / 2] : null; } }).forEach(function (r0) {
-        pend.push({ s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });   /* hid:ok afastamento do rótulo do nó em relação ao do ponto (mm de papel) */
+        /* ⚠ NÓ CRÍTICO EM LINHAS (17/12/2026, caderno em A3): "PONTO MAIS DESFAVORÁVEL  Q 1,70 L/s  DN 50  P 164,1 kPa  perda acum. 0,19 m.c.a" tem ~120 mm numa linha e
+           a célula do isométrico do A3 é mais estreita: nenhum lugar dentro da vista servia e o rótulo ia parar em cima da tabela de tubos e das notas.
+           Acima de 40 % da largura da vista, quebra nos blocos que o analista separa com dois espaços (nome / Q / DN / P / perda), nunca no meio de um número. */
+        var maxL = Math.max(K2.calc.noMinW, a.w * 0.4), lnN = [], atN = "";
+        if (larg(r0.s, h) > maxL) { r0.s.split(/\s{2,}/).forEach(function (b0) { var t1 = atN ? atN + "  " + b0 : b0; if (atN && larg(t1, h) > maxL) { lnN.push(atN); atN = b0; } else atN = t1; }); if (atN) lnN.push(atN); }
+        pend.push({ linhas: lnN.length > 1 ? lnN : undefined, s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });   /* hid:ok afastamento do rótulo do nó em relação ao do ponto (mm de papel) */
       });
     }
     var cantos = pz.piso.map(X).sort(function (p, q) { return q[1] - p[1]; }), cp = cantos[0];
@@ -3420,7 +3431,7 @@
       var rv = HVm.compor(D, c.vistaIso, { pend: pend, obst: S.filter(function (q) { return q.box; }).map(function (q) { return q.box; }), seg: seg, area: aMarcacao, bbox: bxR, larg: larg, escala: kVista ? k / kVista : 1 });
       c.vistaRes = rv; c.kUsado = k; rv.avisos.forEach(function (m) { c.avisos.push("Vista " + (c.vistaIso.nome || "") + ": " + m); });
     } else {
-    HI().afastar(pend, S, L, Tt, seg, c.avisos);
+    HI().afastar(pend, S, L, Tt, seg, c.avisos, { x0: aMarcacao.x, y0: aMarcacao.y, x1: aMarcacao.x + aMarcacao.w, y1: aMarcacao.y + aMarcacao.h });   /* a vista é o limite dos rótulos */
     desenhar(D, { linhas: L, simbolos: S, textos: Tt }, 0, 0, c.chk);
     /* R01: CHAMADA em caixa (como a referência da Tânia): moldura fina na cor-acento da casa em volta do texto da peça especial */
     if (c.destaque) Tt.forEach(function (tx) {
@@ -4340,8 +4351,9 @@
      ambiente era desenhado para encher a A1 inteira e ganhava uma folha só dele: o sobrado saía com 20 folhas de isométrico, 27 no total ("tá saindo muita
      prancha que não precisa"). O montarMosaicos só junta as vistas com foto (perspectiva/esquemaIso). Agora, com mosaico ligado e sem foto, o isométrico já é
      desenhado no tamanho de uma célula 3 × 2 e até 6 vão por folha, na ordem do gerador (AF, depois ES), cada um com o seu título. */
-  function gradeIsoLinha(a) {
-    var g = K2.auto.gap, cols = 3, rows = 2, ah = a.h - K2.titulo, cw = (a.w - (cols - 1) * g) / cols, ch = (ah - (rows - 1) * g) / rows, out = [];
+  function gradeIsoLinha(a, n) {
+    /* n = quantos isométricos vão mesmo para a folha (ver "FOLHA COM UM ISOMÉTRICO NUM CANTINHO"); sem n, a grade cheia 3 × 2 */
+    var g = K2.auto.gap, cols = !(n > 0) || n >= 5 ? 3 : (n === 4 ? 2 : n), rows = !(n > 0) || n >= 4 ? 2 : 1, ah = a.h - K2.titulo, cw = (a.w - (cols - 1) * g) / cols, ch = (ah - (rows - 1) * g) / rows, out = [];
     for (var i = 0; i < cols * rows; i++) out.push({ x: a.x + (i % cols) * (cw + g), y: a.y + K2.titulo + Math.floor(i / cols) * (ch + g), w: cw, h: ch });
     return { celulas: out, cw: cw, ch: ch };
   }
@@ -4744,8 +4756,10 @@
        prancha, perspectiva e esquema dele não saem; ambiente sem isométrico (ex.: só tem ralo) continua com a perspectiva/esquema. */
     var isoAmbs = {}, celIso = (!FOTO3D && cfg.mosaico !== false && cfg.agrupar !== false) ? gradeIsoLinha(geo.area) : null;
     if (CJ.isometricos) {
-      iso = H.gerar(resultado, modelo, { pavimentos: pavs, ambientes: ambientes, nomeAparelho: nomeAp, nomePeca: function (id) { return rotuloPecaPlanta(rede, id); }, sistemas: sistemas.filter(function (q) { return q === "agua_fria" || q === "esgoto" || q === "agua_quente"; }),
-        area: celIso ? { w: celIso.cw - 2 * K2.folgaFolha, h: celIso.ch - K2.auto.tituloCel - K2.folgaFolha } : { w: geo.area.w - 2 * K2.folgaFolha, h: geo.area.h - K2.titulo - K2.folgaFolha } });
+      var optIso = function (ar) { return { pavimentos: pavs, ambientes: ambientes, nomeAparelho: nomeAp, nomePeca: function (id) { return rotuloPecaPlanta(rede, id); }, sistemas: sistemas.filter(function (q) { return q === "agua_fria" || q === "esgoto" || q === "agua_quente"; }),
+        area: ar }; };
+      var areaCel = function (cg) { return { w: cg.cw - 2 * K2.folgaFolha, h: cg.ch - K2.auto.tituloCel - K2.folgaFolha }; };
+      iso = H.gerar(resultado, modelo, optIso(celIso ? areaCel(celIso) : { w: geo.area.w - 2 * K2.folgaFolha, h: geo.area.h - K2.titulo - K2.folgaFolha }));
       arr(iso.avisos).forEach(function (m) { avisos.push(m); });
       arr(iso.desenhos).forEach(function (d) {
         if (temCaderno) {
@@ -4759,6 +4773,17 @@
         if (pzI) defs.push({ id: d.id, titulo: d.titulo, tipo: "perspectiva", persp: pzI, pv: pzI.pv, grupo: "isometricos", isoDe: d });
         else defs.push({ id: d.id, titulo: d.titulo, tipo: "iso", iso: d, grupo: "isometricos" });
       });
+      /* ⚠ FOLHA COM UM ISOMÉTRICO NUM CANTINHO (17/12/2026, projeto de teste de folhas do Rogério, A1 com caderno): o isométrico de linha nasce do tamanho de
+         UMA célula da grade 3 × 2 (para até 6 caberem numa folha). Quando sobravam 1 ou 2 (com caderno só sai o "fora dos ambientes"), a folha A1 inteira
+         levava um desenho de 1/6 do papel e o resto em branco. Agora a grade segue a quantidade que vai mesmo para a folha e o desenho é refeito no tamanho
+         da célula nova (a escala do isométrico é escolhida pela área: célula maior = fator maior; o texto continua no tamanho do papel). */
+      var dLinha = defs.filter(function (q) { return q.tipo === "iso" && q.iso && arr(iso.desenhos).indexOf(q.iso) >= 0; });
+      if (celIso && dLinha.length && dLinha.length < celIso.celulas.length) {
+        var cel2 = gradeIsoLinha(geo.area, dLinha.length), iso2 = null;
+        try { iso2 = H.gerar(resultado, modelo, optIso(areaCel(cel2))); } catch (eG) { iso2 = null; }
+        var porId = {}; arr(iso2 && iso2.desenhos).forEach(function (d2) { porId[d2.id] = d2; });
+        if (dLinha.every(function (q) { return porId[q.iso.id]; })) { dLinha.forEach(function (q) { q.iso = porId[q.iso.id]; }); celIso = cel2; }
+      }
     }
     if (CJ.perspectivas) {
       var escA = cfg.perspectiva.ambientes.map(function (x) { return x.toUpperCase(); });

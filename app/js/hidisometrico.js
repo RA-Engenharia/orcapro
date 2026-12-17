@@ -54,6 +54,7 @@
     ancorasCurtas: [0.5, 0.3, 0.7], meio: 0.5, arrPos: 0.4,
     h: 2.5, hPeq: 2.1,                                    /* altura de letra: rótulos e anotações menores (padrão RA: cota/nota 2,5) */
     larg: 0.72,                                           /* largura de letra por altura, reserva se o medidor da casa não carregar */
+    entreLinhas: 1.3,                                     /* hid:ok passo entre as linhas de um rótulo de várias linhas, em alturas de letra */
     caixaAlt: 0.94,                                       /* altura da caixa do texto, em alturas de letra */
     base: 0.76,                                           /* linha de base dentro da caixa */
     folga: 0.5, tolSobre: 0.15,                           /* distância mínima entre caixas / tolerância da verificação */
@@ -276,7 +277,10 @@
    * pendentes: [{ s, h, tipo, camada, trecho, anchors:[[x,y]…], prio, balao?, d0? }]; S/L/T recebem símbolos
    * (balões), linhas (chamadas) e textos; seg = segmentos do desenho (custo de cruzamento). Cada rótulo tenta
    * caixas em anéis crescentes ao redor de cada âncora e fica com a de menor custo que não toca texto nem símbolo. */
-  function afastar(pendentes, S, L, T, seg, avisos) {
+  function afastar(pendentes, S, L, T, seg, avisos, lim) {
+  /* ⚠ lim = {x0,y0,x1,y1} (opcional): a caixa da VISTA. Sem ele o rótulo podia ser posto fora dela (17/12/2026, caderno em A3: o rótulo do ponto mais
+     desfavorável, ~120 mm, saía da célula do isométrico e passava por cima da tabela de tubos e das notas). Fora da vista conta como lugar ocupado. */
+  function fora(b) { return !!lim && (b[0] < lim.x0 || b[1] < lim.y0 || b[2] > lim.x1 || b[3] > lim.y1); }
   var ocupados = [];   /* caixas de texto já postas */
   var obstaculos = S.map(function (s) { return s.box; });
   var semLugar = [], perdidos = [];   /* os avisos saem UM por folha (agregados), não um por rótulo */
@@ -291,6 +295,7 @@
           var u = dirs[di], cx = an[0] + u[0] * (hw + d), cy = an[1] + u[1] * (hh + d), box = [cx - hw, cy - hh, cx + hw, cy + hh], nOc = 0, j;
           for (j = 0; j < ocupados.length; j++) if (cruza(box, ocupados[j], K.folga)) nOc++;
           for (j = 0; j < obstaculos.length; j++) if (cruza(box, obstaculos[j], K.folga / 2)) nOc++;
+          if (fora(box)) nOc += 3;
           var fb = nOc * 1000 + ring * K.pAnel + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist;
           if (!best || fb < best.custo) best = { custo: fb, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: false, d: d };
         }
@@ -301,7 +306,8 @@
   pendentes.sort(function (a, b) { return a.prio - b.prio || (b.comprimento || 0) - (a.comprimento || 0); });
   var dirs = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1]];
   pendentes.forEach(function (it) {
-    var w = largTexto(it.s, it.h), hb = it.h * K.caixaAlt, hw, hh, r0 = 0;
+    /* it.linhas (opcional): o rótulo em várias linhas (nó crítico numa vista estreita); a caixa é a da linha mais larga e cresce na altura */
+    var w = it.linhas ? Math.max.apply(null, it.linhas.map(function (l0) { return largTexto(l0, it.h); })) : largTexto(it.s, it.h), hb = it.h * K.caixaAlt + (it.linhas ? (it.linhas.length - 1) * it.h * K.entreLinhas : 0), hw, hh, r0 = 0;
     if (it.balao) { var rb = Math.max(K.rBalaoMin, w / 2 + 0.8); hw = rb; hh = rb; } else if (it.rBox > 0) { hw = it.rBox; hh = it.rBox; } else { hw = w / 2; hh = hb / 2; }   /* R02: rBox = raio do círculo desenhado em volta do texto (balão de código) — a caixa reservada é o CÍRCULO, nunca só o texto */
     var melhor = null, dIni = it.d0 != null ? it.d0 : K.d0;
     for (var ring = 0; ring < K.aneis && !(melhor && melhor.livre && ring > melhor.ring + 1); ring++) {
@@ -311,7 +317,7 @@
         for (var di = 0; di < dirs.length; di++) {
           var u = dirs[di], cx = an[0] + u[0] * (hw + d), cy = an[1] + u[1] * (hh + d), box = [cx - hw, cy - hh, cx + hw, cy + hh];
           /* a colisão PARA NO 1º CHOQUE (revisão de 01/12/2026: contar todas as colisões de cada candidato deixou as pranchas lentas; a contagem só importa quando nenhum lugar é livre) */
-          var ocupado = false, j;
+          var ocupado = fora(box), j;
           for (j = 0; j < ocupados.length && !ocupado; j++) if (cruza(box, ocupados[j], K.folga)) ocupado = true;
           for (j = 0; j < obstaculos.length && !ocupado; j++) if (cruza(box, obstaculos[j], K.folga / 2)) ocupado = true;
           if (ocupado) continue;
@@ -334,7 +340,7 @@
       S.push({ tipo: "balao", x: melhor.cx, y: melhor.cy, r: rb2, camada: "HID-SIMBOLO", box: melhor.box, id: it.s, trecho: it.trecho, desenhado: true });
     }
     var tbox = it.balao ? [tx - w / 2, tyb - it.h * K.base, tx + w / 2, tyb - it.h * K.base + hb] : melhor.box;
-    T.push({ s: it.s, x: tx, y: tyb, h: it.h, al: "C", camada: it.camada, tipo: it.tipo, trecho: it.trecho, pts: it.pts, box: tbox, sub: it.sub, rBox: it.rBox });   /* sub/rBox: o balão de coluna da planta (nome / øDN no círculo) */
+    T.push({ s: it.s, x: tx, y: tyb, h: it.h, al: "C", camada: it.camada, tipo: it.tipo, trecho: it.trecho, pts: it.pts, box: tbox, sub: it.sub, rBox: it.rBox, linhas: it.linhas });   /* sub/rBox: o balão de coluna da planta (nome / øDN no círculo) */
     if (melhor.d > (it.chamadaMin != null ? it.chamadaMin : K.chamadaMin) || it.balao) {
       /* chamada: do ponto do tubo até a borda mais próxima da caixa */
       var ex = Math.max(melhor.box[0], Math.min(melhor.an[0], melhor.box[2])), ey = Math.max(melhor.box[1], Math.min(melhor.an[1], melhor.box[3]));

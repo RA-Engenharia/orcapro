@@ -297,6 +297,10 @@
      Contexto: o que está aberto agora (modelo e resultado vivos); sem Dimensionar depois de recarregar o app devolve null (o ajuste fica guardado e entra na próxima geração). */
   function regerar() {
     var ctx = null; try { ctx = ctxAtual(); } catch (e) { ctx = null; }
+    /* ⚠ 17/12/2026 (o Rogério: "cliquei no SO e não acontece mais nada; antes acontecia"): o resultado do cálculo só vive na SESSÃO. Depois de o app reiniciar
+       (atualização para a 1.2.567, ou recarregar), as folhas reabrem do registro mas o HidCalcUI.estado.resultado está vazio — o regerar desistia e o recado
+       "dimensione de novo" ficava no rodapé do painel, fora da vista. Com o modelo aberto, refaz o cálculo sozinho (modo automático: não mexe no projeto). */
+    if ((!ctx || !ctx.resultado) && ctx && ctx.modelo && global.HidCalcUI && global.HidCalcUI.dimensionar) { try { if (global.HidCalcUI.dimensionar(true)) ctx = ctxAtual(); } catch (eD) { /* segue sem */ } }
     if (!ctx || !ctx.resultado || !ctx.modelo) ctx = ULTIMO.ctx;
     if (!ctx || !ctx.resultado || !ctx.modelo) return null;
     var r = null; try { r = gerar(ctx, lerMemoria(ctx.obraKey), { pdf: false, dxf: false, abas: true, manterCache: true, registro: { semAbrir: true } }); } catch (e2) { r = null; }

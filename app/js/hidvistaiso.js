@@ -38,6 +38,7 @@
     folga: 0.6,           /* folga mínima entre marcações */
     passo: 2.2,           /* vão entre itens da mesma coluna */
     colFolga: 3,          /* da coluna ao desenho */
+    noMaxW: 45,           /* hid:ok largura máxima de uma linha do rótulo de nó crítico (mm de papel); acima disso quebra em linhas */
     colW: 30,             /* largura reservada de cada lado para as colunas */
     caminhos: [1, 0],     /* ordem dos lados de preferência */
     distancias: [0.8, 2.4, 4.4, 7, 10, 14, 19, 25],
@@ -128,6 +129,16 @@
         if (at) lin.push(at); it.linhas = lin;
         var wm = 0; lin.forEach(function (l0) { wm = Math.max(wm, larg(l0, K.hChamada)); });
         it.fs = K.hChamada; it.w = wm + 2.6; it.h = lin.length * K.hChamada * 1.3 + 1.2;
+      }
+      else if (p.tipo === "no_critico" && larg(it.s, K.hRotulo) > K.noMaxW) {
+        /* ⚠ NÓ CRÍTICO EM VÁRIAS LINHAS (17/12/2026, folha A3 do caderno): "PONTO MAIS DESFAVORÁVEL  Q 1,70 L/s  DN 50  P 164,1 kPa  perda acum. 0,19 m.c.a"
+           numa linha só tem ~120 mm e a célula do isométrico no A3 tem ~150: o rótulo saía da vista e passava por cima da tabela de tubos e das notas.
+           Quebra nos blocos que o analista separa com dois espaços (nome / Q / DN / P / perda), nunca no meio de um número. */
+        var blocos = it.s.split(/\s{2,}/), lin2 = [], at2 = "";
+        blocos.forEach(function (b0) { var t1 = at2 ? at2 + "  " + b0 : b0; if (at2 && larg(t1, K.hRotulo) > K.noMaxW) { lin2.push(at2); at2 = b0; } else at2 = t1; });
+        if (at2) lin2.push(at2); it.linhas = lin2;
+        var wm2 = 0; lin2.forEach(function (l0) { wm2 = Math.max(wm2, larg(l0, K.hRotulo)); });
+        it.fs = K.hRotulo; it.w = wm2; it.h = lin2.length * K.hRotulo * 1.3;
       }
       else { it.fs = K.hRotulo; it.w = larg(it.s, K.hRotulo); it.h = K.hRotulo * 1.05; }
       its.push(it);
@@ -273,6 +284,9 @@
         D.add('<rect x="' + n(it.x - it.w / 2) + '" y="' + n(it.y - it.h / 2) + '" width="' + n(it.w) + '" height="' + n(it.h) + '" fill="#ffffff" stroke="' + K.caixaCor + '" stroke-width="' + n(K.fioChamada) + '"' + dk + '/>');
         var nl = it.linhas.length, y0 = it.y - (nl - 1) * it.fs * 1.3 / 2;
         it.linhas.forEach(function (l0, ix) { D.texto(it.x, y0 + ix * it.fs * 1.3, l0, it.fs, { al: "C", meio: true, attr: dk + ' font-style="italic"' }); });
+      } else if (it.linhas) {
+        var nl2 = it.linhas.length, y02 = it.y - (nl2 - 1) * it.fs * 1.3 / 2;
+        it.linhas.forEach(function (l0, ix) { D.texto(it.x, y02 + ix * it.fs * 1.3, l0, it.fs, { al: "C", meio: true, attr: dk }); });
       } else D.texto(it.x, it.y, it.s, it.fs, { al: "C", meio: true, attr: dk });
     });
     /* 5) conferência: chamadas que se cruzam, órfãs (marcação manual de peça que não existe mais) */
