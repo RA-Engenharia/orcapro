@@ -519,7 +519,7 @@
     arr(o.cotasFundo).forEach(function (q, iq) { pend.push({ s: q.t, h: K2.hRotPlanta, tipo: "cf", camada: "HID-TEXTO", trecho: "cf:" + q.id + ":" + iq, anchors: [[q.x * s, q.y * s]], prio: 2 }); });
     /* HIDRO-3D: a planta como VISTA do sistema (js/hidvistaiso.js): o desenho é a malha do modelo; aqui só saem as ANOTAÇÕES (rótulos, setas) sem posição, para a vista compor */
     if (o.devolverPend) return { pend: pend, seg: seg, simbolos: S, linhas: L, textos: [], avisos: avisos, trechos: trs.map(function (t) { return t.id; }) };
-    H.afastar(pend, S, L, T, seg, avisos);
+    H.afastar(pend, S, L, T, seg, avisos, o.limite || null);   /* o.limite (opcional, mm locais): a caixa do bloco — balão e rótulo não saem dela (caderno: o "SR-1" subia no cabeçalho) */
     return { linhas: L, simbolos: S, textos: T, avisos: avisos, trechos: trs.map(function (t) { return t.id; }) };
   }
   function bbox(prim) {
@@ -3416,7 +3416,7 @@
            Acima de 40 % da largura da vista, quebra nos blocos que o analista separa com dois espaços (nome / Q / DN / P / perda), nunca no meio de um número. */
         var maxL = Math.max(K2.calc.noMinW, a.w * 0.4), lnN = [], atN = "";
         if (larg(r0.s, h) > maxL) { r0.s.split(/\s{2,}/).forEach(function (b0) { var t1 = atN ? atN + "  " + b0 : b0; if (atN && larg(t1, h) > maxL) { lnN.push(atN); atN = b0; } else atN = t1; }); if (atN) lnN.push(atN); }
-        pend.push({ linhas: lnN.length > 1 ? lnN : undefined, s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });   /* hid:ok afastamento do rótulo do nó em relação ao do ponto (mm de papel) */
+        pend.push({ evitaTexto: true, linhas: lnN.length > 1 ? lnN : undefined, s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });   /* hid:ok afastamento do rótulo do nó em relação ao do ponto (mm de papel) */
       });
     }
     var cantos = pz.piso.map(X).sort(function (p, q) { return q[1] - p[1]; }), cp = cantos[0];

@@ -29128,6 +29128,9 @@ base: 0.76,
 folga: 0.5, tolSobre: 0.15,
 d0: 0.9, dPasso: 1.6, aneis: 30,
 pAnel: 6, pCruz: 14, pDist: 0.1, pCruzSujo: 40, d0Cota: 0.8,
+mascara: 0.4,
+pChamadaTexto: 4,
+coladoPonto: 3,
 chamadaMin: 4,
 margem: 8,
 cotaOff: 4.2, cotaExt: 1.2, cotaTique: 1.1, cotaMin: 0.15,
@@ -29179,6 +29182,14 @@ function proj(p, k) { return [(p.x - p.z) * K.cos * k, ((p.x + p.z) * K.sen - p.
 function dist3(a, b) { var dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
 function boxTexto(cx, top, w, h) { return [cx - w / 2, top, cx + w / 2, top + h * K.caixaAlt]; }
 function cruza(a, b, g) { g = g || 0; return a[0] < b[2] + g && a[2] > b[0] - g && a[1] < b[3] + g && a[3] > b[1] - g; }
+function trechoNaCaixa(s, b) {
+var dx = s[2] - s[0], dy = s[3] - s[1], t0 = 0, t1 = 1, p = [-dx, dx, -dy, dy], q = [s[0] - b[0], b[2] - s[0], s[1] - b[1], b[3] - s[1]];
+for (var i = 0; i < 4; i++) {
+if (p[i] === 0) { if (q[i] < 0) return null; continue; }
+var r = q[i] / p[i]; if (p[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+}
+return t1 > t0 ? [t0, t1] : null;
+}
 function segNaCaixa(s, b) {
 if (Math.max(s[0], s[2]) < b[0] || Math.min(s[0], s[2]) > b[2] || Math.max(s[1], s[3]) < b[1] || Math.min(s[1], s[3]) > b[3]) return false;
 var dx = s[2] - s[0], dy = s[3] - s[1], t0 = 0, t1 = 1, p = [-dx, dx, -dy, dy], q = [s[0] - b[0], b[2] - s[0], s[1] - b[1], b[3] - s[1]];
@@ -29307,6 +29318,17 @@ return gr;
 function afastar(pendentes, S, L, T, seg, avisos, lim) {
 function fora(b) { return !!lim && (b[0] < lim.x0 || b[1] < lim.y0 || b[2] > lim.x1 || b[3] > lim.y1); }
 var ocupados = [];
+var lideres = [];
+function colado(b, an) { var dx = Math.max(b[0] - an[0], 0, an[0] - b[2]), dy = Math.max(b[1] - an[1], 0, an[1] - b[3]); return dx * dx + dy * dy < K.coladoPonto * K.coladoPonto; }
+function chamadaSuja(it, an, box, d) {
+var n = 0, j;
+for (j = 0; j < lideres.length; j++) if (!colado(box, [lideres[j][0], lideres[j][1]]) && segNaCaixa(lideres[j], box)) n++;
+if (d > (it.chamadaMin != null ? it.chamadaMin : K.chamadaMin) || it.balao) {
+var ex = Math.max(box[0], Math.min(an[0], box[2])), ey = Math.max(box[1], Math.min(an[1], box[3])), sg = [an[0], an[1], ex, ey];
+for (j = 0; j < ocupados.length; j++) if (!colado(ocupados[j], an) && segNaCaixa(sg, ocupados[j])) n++;
+}
+return n;
+}
 var obstaculos = S.map(function (s) { return s.box; });
 var semLugar = [], perdidos = [];
 function menosSobreposto(it, hw, hh, dIni) {
@@ -29344,8 +29366,9 @@ for (j = 0; j < ocupados.length && !ocupado; j++) if (cruza(box, ocupados[j], K.
 for (j = 0; j < obstaculos.length && !ocupado; j++) if (cruza(box, obstaculos[j], K.folga / 2)) ocupado = true;
 if (ocupado) continue;
 var cr = 0; for (j = 0; j < seg.length; j++) if (segNaCaixa(seg[j], box)) cr++;
-var custo = ring * K.pAnel + cr * K.pCruz * K.pCruzSujo + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist + ai * 0.5;
-if (!melhor || custo < melhor.custo) melhor = { custo: custo, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: cr === 0, d: d };
+var crCh = it.evitaTexto ? chamadaSuja(it, an, box, d) : 0;
+var custo = ring * K.pAnel + cr * K.pCruz * K.pCruzSujo + crCh * K.pCruz * K.pChamadaTexto + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist + ai * 0.5;
+if (!melhor || custo < melhor.custo) melhor = { custo: custo, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: cr === 0 && crCh === 0, d: d };
 }
 }
 }
@@ -29362,9 +29385,25 @@ var tbox = it.balao ? [tx - w / 2, tyb - it.h * K.base, tx + w / 2, tyb - it.h *
 T.push({ s: it.s, x: tx, y: tyb, h: it.h, al: "C", camada: it.camada, tipo: it.tipo, trecho: it.trecho, pts: it.pts, box: tbox, sub: it.sub, rBox: it.rBox, linhas: it.linhas });
 if (melhor.d > (it.chamadaMin != null ? it.chamadaMin : K.chamadaMin) || it.balao) {
 var ex = Math.max(melhor.box[0], Math.min(melhor.an[0], melhor.box[2])), ey = Math.max(melhor.box[1], Math.min(melhor.an[1], melhor.box[3]));
-L.push({ x1: melhor.an[0], y1: melhor.an[1], x2: ex, y2: ey, camada: "HID-COTA", tipo: "chamada", rot: it.tipo, trecho: it.trecho, pena: K.penas.chamada });
+lideres.push([melhor.an[0], melhor.an[1], ex, ey]);
+L.push({ x1: melhor.an[0], y1: melhor.an[1], x2: ex, y2: ey, camada: "HID-COTA", tipo: "chamada", rot: it.tipo, trecho: it.trecho, pena: K.penas.chamada, _dono: melhor.box });
 }
 });
+for (var iL = L.length - 1; iL >= 0; iL--) {
+var lc = L[iL]; if (!lc || lc.tipo !== "chamada" || !lc._dono) continue;
+var dono = lc._dono; delete lc._dono;
+var cortes = [];
+T.forEach(function (tx) {
+var b = tx.box; if (!b || b === dono) return;
+var m = K.mascara, iv = trechoNaCaixa([lc.x1, lc.y1, lc.x2, lc.y2], [b[0] - m, b[1] - m, b[2] + m, b[3] + m]); if (iv) cortes.push(iv);
+});
+if (!cortes.length) continue;
+cortes.sort(function (a, b) { return a[0] - b[0]; });
+var livres = [], t0 = 0; cortes.forEach(function (cv) { if (cv[0] > t0) livres.push([t0, cv[0]]); t0 = Math.max(t0, cv[1]); }); if (t0 < 1) livres.push([t0, 1]);
+var cmp = Math.sqrt((lc.x2 - lc.x1) * (lc.x2 - lc.x1) + (lc.y2 - lc.y1) * (lc.y2 - lc.y1));
+var pedacos = livres.filter(function (q) { return (q[1] - q[0]) * cmp > 0.3; }).map(function (q) { var o = {}; for (var kk in lc) o[kk] = lc[kk]; o.x1 = lc.x1 + (lc.x2 - lc.x1) * q[0]; o.y1 = lc.y1 + (lc.y2 - lc.y1) * q[0]; o.x2 = lc.x1 + (lc.x2 - lc.x1) * q[1]; o.y2 = lc.y1 + (lc.y2 - lc.y1) * q[1]; o.mascarada = true; return o; });
+Array.prototype.splice.apply(L, [iL, 1].concat(pedacos));
+}
 var lista = function (l) { return l.slice(0, 5).join(", ") + (l.length > 5 ? " e mais " + (l.length - 5) : ""); };
 if (semLugar.length) avisos.push(semLugar.length + (semLugar.length === 1 ? " rótulo ficou" : " rótulos ficaram") + " sem lugar livre (no melhor lugar possível): " + lista(semLugar) + ".");
 if (perdidos.length) avisos.push(perdidos.length + (perdidos.length === 1 ? " rótulo ficou" : " rótulos ficaram") + " sem lugar livre e de fora do desenho: " + lista(perdidos) + ".");
@@ -30536,7 +30575,7 @@ pend.push({ s: txt(({ registro_gaveta: "RG", registro_esfera: "RE", registro_pre
 });
 arr(o.cotasFundo).forEach(function (q, iq) { pend.push({ s: q.t, h: K2.hRotPlanta, tipo: "cf", camada: "HID-TEXTO", trecho: "cf:" + q.id + ":" + iq, anchors: [[q.x * s, q.y * s]], prio: 2 }); });
 if (o.devolverPend) return { pend: pend, seg: seg, simbolos: S, linhas: L, textos: [], avisos: avisos, trechos: trs.map(function (t) { return t.id; }) };
-H.afastar(pend, S, L, T, seg, avisos);
+H.afastar(pend, S, L, T, seg, avisos, o.limite || null);
 return { linhas: L, simbolos: S, textos: T, avisos: avisos, trechos: trs.map(function (t) { return t.id; }) };
 }
 function bbox(prim) {
@@ -33035,7 +33074,7 @@ AN().rotulosDosNos(c.nosCriticos, { temTrecho: function (id) { return !!tubosNo[
 ancoraTrecho: function (id) { var it1 = tubosNo[id]; return it1 ? [(it1.A[0] + it1.Bp[0]) / 2, (it1.A[1] + it1.Bp[1]) / 2] : null; } }).forEach(function (r0) {
 var maxL = Math.max(K2.calc.noMinW, a.w * 0.4), lnN = [], atN = "";
 if (larg(r0.s, h) > maxL) { r0.s.split(/\s{2,}/).forEach(function (b0) { var t1 = atN ? atN + "  " + b0 : b0; if (atN && larg(t1, h) > maxL) { lnN.push(atN); atN = b0; } else atN = t1; }); if (atN) lnN.push(atN); }
-pend.push({ linhas: lnN.length > 1 ? lnN : undefined, s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });
+pend.push({ evitaTexto: true, linhas: lnN.length > 1 ? lnN : undefined, s: r0.s, h: h, tipo: "no_critico", camada: "HID-TEXTO", trecho: r0.no.trecho + "-no-" + r0.no.tipo, anchors: r0.anchors, prio: 1, chamadaMin: K2.chamadaPlanta, d0: K2.perspD0 * K2.calc.afasta * 1.6 });
 });
 }
 var cantos = pz.piso.map(X).sort(function (p, q) { return q[1] - p[1]; }), cp = cantos[0];
@@ -35466,7 +35505,7 @@ ptAltura: 0.6,
 cotaLocacao: true,
 cotaLocOff0: 6, cotaLocPasso: 6,
 cotaLocMargem: 12,
-cotaLocFolgaTexto: 3, cotaLocTentativas: 4,
+cotaLocFolgaTexto: 3, cotaLocTentativas: 4, cotaLocFora: 3.5,
 cotaLocChamada: 2.5,
 cotaLocMinCm: 10,
 cotaLocFolgaTraco: 2.6,
@@ -35832,7 +35871,7 @@ ch.forEach(function (g) { m[g.eixo][g.lado]++; });
 function f(k) { return k ? K.cotaLocMargem + (k - 1) * K.cotaLocPasso : 0; }
 return { cima: f(m.x.a), baixo: f(m.x.b), esq: f(m.z.a), dir: f(m.z.b) };
 }
-function desenharLocacao(D, ch, box, s, ox, oy, chk) {
+function desenharLocacao(D, ch, box, s, ox, oy, chk, lim) {
 var cont = { x: { a: 0, b: 0 }, z: { a: 0, b: 0 } }, ult = {};
 ch.forEach(function (g) {
 var k = cont[g.eixo][g.lado]++, off = K.cotaLocOff0 + k * K.cotaLocPasso, P, sinal = g.lado === "a" ? 1 : -1;
@@ -35854,7 +35893,12 @@ return a0 < hi && a1 > lo && b0 < rmax && b1 > rmin;
 }
 var piso = ult[g.eixo + g.lado] != null ? ult[g.eixo + g.lado] + K.cotaLocPasso : off;
 off = Math.max(off, piso);
-for (var tt = 0; tt < K.cotaLocTentativas && !faixaLivre(off); tt++) off += K.cotaLocPasso;
+function cabeNoBloco(o) {
+if (!lim) return true;
+var e1 = hx ? P[0][1] : P[0][0], r = e1 + (g.lado === "a" ? -1 : 1) * o, a = hx ? lim.y : lim.x, b = hx ? lim.y + lim.h : lim.x + lim.w;
+return r - K.cotaLocFora >= a && r + K.cotaLocFora <= b;
+}
+for (var tt = 0; tt < K.cotaLocTentativas && !faixaLivre(off) && cabeNoBloco(off + K.cotaLocPasso); tt++) off += K.cotaLocPasso;
 ult[g.eixo + g.lado] = off;
 var of = g.eixo === "x" ? off : -off, n0 = D.sg ? D.sg.length : 0;
 D.cadeia(P, of, g.valores, { desde: P.map(function () { return Math.max(0.5, off - K.cotaLocChamada); }), attrs: g.valores.map(function () { return ' data-cota="locacao"'; }) });
@@ -35971,7 +36015,14 @@ var partes = []; al.forEach(function (q) { var t = (SIGLA[q.s === "ventilacao" ?
 return nm + "  " + partes.join(" · ");
 }
 var etq = etiquetasDoAmbiente(c, d, pv, den, box, am);
-var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, obstaculos: II.obstaculosFormas(fm, s), segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq });
+var obstLoc = [], kLoc = { x: { a: 0, b: 0 }, z: { a: 0, b: 0 } }, fLoc = K.cotaLocFolgaTexto;
+locCh.forEach(function (g) {
+var offL = K.cotaLocOff0 + (kLoc[g.eixo][g.lado]++) * K.cotaLocPasso, sg = g.lado === "a" ? 1 : -1, ps = [g.face].concat(g.cm.map(function (v) { return g.face + sg * v / 100; })).map(function (v) { return v * s; });
+var p0 = Math.min.apply(null, ps) - fLoc, p1 = Math.max.apply(null, ps) + fLoc;
+if (g.eixo === "x") { var yl = (g.lado === "a" ? box.z0 * s - offL : box.z1 * s + offL); obstLoc.push([p0, yl - fLoc, p1, yl + fLoc]); }
+else { var xl = (g.lado === "a" ? box.x0 * s - offL : box.x1 * s + offL); obstLoc.push([xl - fLoc, p0, xl + fLoc, p1]); }
+});
+var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, obstaculos: II.obstaculosFormas(fm, s).concat(obstLoc), limite: { x0: R.x - ox, y0: R.y - oy, x1: R.x + R.w - ox, y1: R.y + R.h - oy }, segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq });
 arr(prim.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + ": " + m); });
 if (fotoP) {
 var chk2 = { tubos: [], cotas: chk.cotas, pecas: chk.pecas }, aBox = { x0: (am.x0 - 0.12) * s + ox, x1: (am.x1 + 0.12) * s + ox, z0: (am.z0 - 0.12) * s + oy, z1: (am.z1 + 0.12) * s + oy };
@@ -35980,7 +36031,7 @@ chk2.tubos.forEach(function (q) { var r = clipSeg(q[0], q[1], q[2], q[3], aBox);
 if (chk2.pecas && !chk.pecas) chk.pecas = chk2.pecas;
 } else II.desenhar(D, prim, ox, oy, chk);
 c.prims.push(prim);
-desenharLocacao(D, afinarLocacao(locCh, s, D.E.T.cota), box, s, ox, oy, chk);
+desenharLocacao(D, afinarLocacao(locCh, s, D.E.T.cota), box, s, ox, oy, chk, R);
 return { den: den, rotularCg: rotularCaixasGordura };
 }
 function bboxPrim(d) {

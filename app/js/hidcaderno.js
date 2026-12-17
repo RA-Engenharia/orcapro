@@ -55,7 +55,7 @@
     cotaLocacao: true,                       /* desliga o bloco (controle negativo dos testes) */
     cotaLocOff0: 6, cotaLocPasso: 6,         /* afastamento da 1ª cadeia do contorno e passo entre cadeias empilhadas (mm de papel) */
     cotaLocMargem: 12,                       /* faixa reservada por lado do papel para a 1ª cadeia (mm); cada cadeia a mais soma o passo */
-    cotaLocFolgaTexto: 3, cotaLocTentativas: 4,   /* faixa de texto da cota (mm) para desviar de rótulos, e quantos passos a cadeia pode se afastar para isso */
+    cotaLocFolgaTexto: 3, cotaLocTentativas: 4, cotaLocFora: 3.5,   /* faixa de texto da cota (mm) para desviar de rótulos, e quantos passos a cadeia pode se afastar para isso */
     cotaLocChamada: 2.5,                     /* comprimento da linha de chamada junto da cadeia (mm) */
     cotaLocMinCm: 10,                        /* distância mínima (cm) entre duas cotas da mesma cadeia (pré-filtro; o ajuste fino é pela escala, afinarLocacao) */
     cotaLocFolgaTraco: 2.6,                  /* sobra (mm) que o trecho precisa ter além da largura do texto: os dois traços oblíquos da cota */
@@ -491,7 +491,7 @@
     function f(k) { return k ? K.cotaLocMargem + (k - 1) * K.cotaLocPasso : 0; }
     return { cima: f(m.x.a), baixo: f(m.x.b), esq: f(m.z.a), dir: f(m.z.b) };
   }
-  function desenharLocacao(D, ch, box, s, ox, oy, chk) {
+  function desenharLocacao(D, ch, box, s, ox, oy, chk, lim) {
     var cont = { x: { a: 0, b: 0 }, z: { a: 0, b: 0 } }, ult = {};
     ch.forEach(function (g) {
       var k = cont[g.eixo][g.lado]++, off = K.cotaLocOff0 + k * K.cotaLocPasso, P, sinal = g.lado === "a" ? 1 : -1;
@@ -518,7 +518,15 @@
       }
       var piso = ult[g.eixo + g.lado] != null ? ult[g.eixo + g.lado] + K.cotaLocPasso : off;
       off = Math.max(off, piso);
-      for (var tt = 0; tt < K.cotaLocTentativas && !faixaLivre(off); tt++) off += K.cotaLocPasso;
+      /* ⚠ e não sai do BLOCO (lim = retângulo da planta; 17/12/2026, caderno em A3): desviando dos rótulos a cadeia de cima subiu até a linha do
+         cabeçalho "02 BANHEIRO - ESGOTO E VENTILAÇÃO" e os tiques cortavam a linha. O passo seguinte só vale se a cadeia, com o número e o tique, continua
+         dentro do bloco; senão ela fica no último lugar que cabe (perto do rótulo, mas dentro da planta). */
+      function cabeNoBloco(o) {
+        if (!lim) return true;
+        var e1 = hx ? P[0][1] : P[0][0], r = e1 + (g.lado === "a" ? -1 : 1) * o, a = hx ? lim.y : lim.x, b = hx ? lim.y + lim.h : lim.x + lim.w;
+        return r - K.cotaLocFora >= a && r + K.cotaLocFora <= b;
+      }
+      for (var tt = 0; tt < K.cotaLocTentativas && !faixaLivre(off) && cabeNoBloco(off + K.cotaLocPasso); tt++) off += K.cotaLocPasso;
       ult[g.eixo + g.lado] = off;
       var of = g.eixo === "x" ? off : -off, n0 = D.sg ? D.sg.length : 0;
       D.cadeia(P, of, g.valores, { desde: P.map(function () { return Math.max(0.5, off - K.cotaLocChamada); }), attrs: g.valores.map(function () { return ' data-cota="locacao"'; }) });
@@ -658,7 +666,17 @@
       return nm + "  " + partes.join(" · ");
     }
     var etq = etiquetasDoAmbiente(c, d, pv, den, box, am);   /* as etiquetas da planta da tela (rodada 2, frente 3) */
-    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, obstaculos: II.obstaculosFormas(fm, s), segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq });
+    /* ⚠ FAIXA DAS COTAS DE LOCAÇÃO RESERVADA (17/12/2026, caderno em A3): a cadeia é desenhada por último e desvia dos rótulos se afastando da planta;
+       com o balão "TV-1" posto bem na faixa dela, a cadeia subia até o cabeçalho do bloco (os tiques cortavam a linha) ou, presa ao bloco, encostava no balão.
+       Os balões e rótulos da planta passam a tratar a faixa da cadeia (na posição de partida) como obstáculo, e ela fica livre. */
+    var obstLoc = [], kLoc = { x: { a: 0, b: 0 }, z: { a: 0, b: 0 } }, fLoc = K.cotaLocFolgaTexto;
+    locCh.forEach(function (g) {
+      var offL = K.cotaLocOff0 + (kLoc[g.eixo][g.lado]++) * K.cotaLocPasso, sg = g.lado === "a" ? 1 : -1, ps = [g.face].concat(g.cm.map(function (v) { return g.face + sg * v / 100; })).map(function (v) { return v * s; });
+      var p0 = Math.min.apply(null, ps) - fLoc, p1 = Math.max.apply(null, ps) + fLoc;
+      if (g.eixo === "x") { var yl = (g.lado === "a" ? box.z0 * s - offL : box.z1 * s + offL); obstLoc.push([p0, yl - fLoc, p1, yl + fLoc]); }
+      else { var xl = (g.lado === "a" ? box.x0 * s - offL : box.x1 * s + offL); obstLoc.push([xl - fLoc, p0, xl + fLoc, p1]); }
+    });
+    var prim = II.plantaPrim(c.rede, c.ix, "", d.trs, c.pavs, s, { medio: true, nome: c.nomeAp, colunas: c.colunas, obstaculos: II.obstaculosFormas(fm, s).concat(obstLoc), limite: { x0: R.x - ox, y0: R.y - oy, x1: R.x + R.w - ox, y1: R.y + R.h - oy }, segExtra: II.bordasTubo(fm, s, 0, 0), deTubo: II.deTubo, textoPonto: textoPonto, etiquetas: etq });
     arr(prim.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + ": " + m); });
     if (fotoP) {
       /* com a FOTO do modelo o tubo do papel é o da foto, só no ambiente (folga de 0,12 m, a do dadosAmbiente): o eixo do tubo que segue além da parede até a borda do recorte não está desenhado e não conta na conferência (cai na faixa das cotas de locação) — 17/11/2026 */
@@ -668,7 +686,7 @@
       if (chk2.pecas && !chk.pecas) chk.pecas = chk2.pecas;
     } else II.desenhar(D, prim, ox, oy, chk);
     c.prims.push(prim);
-    desenharLocacao(D, afinarLocacao(locCh, s, D.E.T.cota), box, s, ox, oy, chk);   /* por último: as cadeias ficam fora do recorte e desviam dos textos já postos */
+    desenharLocacao(D, afinarLocacao(locCh, s, D.E.T.cota), box, s, ox, oy, chk, R);   /* por último: as cadeias ficam fora do recorte e desviam dos textos já postos */
     return { den: den, rotularCg: rotularCaixasGordura };   /* o nome da caixa de gordura é desenhado por último (fim do bloco), num lugar livre entre rótulos e tubos */
   }
 

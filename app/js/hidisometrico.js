@@ -60,6 +60,9 @@
     folga: 0.5, tolSobre: 0.15,                           /* distância mínima entre caixas / tolerância da verificação */
     d0: 0.9, dPasso: 1.6, aneis: 30,                      /* anéis de afastamento: primeira distância, passo, quantidade */
     pAnel: 6, pCruz: 14, pDist: 0.1, pCruzSujo: 40, d0Cota: 0.8,   /* número da cota a 0,8 mm da linha (padrão RA: encosta, não cruza) */                      /* custos do candidato: por anel, por linha cortada, por mm */
+    mascara: 0.4,                                         /* hid:ok folga (mm) da interrupção da chamada em volta do texto que ela atravessa */
+    pChamadaTexto: 4,                                     /* hid:ok peso da chamada que cruza texto (× pCruz): ~9 anéis — afasta um pouco, sem jogar o rótulo para longe do ponto */
+    coladoPonto: 3,                                       /* hid:ok texto a menos disto (mm) do ponto conta como "colado" nele (a chamada do ponto pode passar junto) */
     chamadaMin: 4,                                        /* a partir desta distância o rótulo ganha chamada */
     margem: 8,
     cotaOff: 4.2, cotaExt: 1.2, cotaTique: 1.1, cotaMin: 0.15,   /* linha de cota: afastamento, prolongamento, traço oblíquo, trecho mínimo (m) */
@@ -123,6 +126,15 @@
   function boxTexto(cx, top, w, h) { return [cx - w / 2, top, cx + w / 2, top + h * K.caixaAlt]; }
   function cruza(a, b, g) { g = g || 0; return a[0] < b[2] + g && a[2] > b[0] - g && a[1] < b[3] + g && a[3] > b[1] - g; }
   /* segmento × caixa (Liang-Barsky) */
+  /* o intervalo [ta, tb] (0..1) do segmento que fica DENTRO da caixa (Liang-Barsky), ou null */
+  function trechoNaCaixa(s, b) {
+    var dx = s[2] - s[0], dy = s[3] - s[1], t0 = 0, t1 = 1, p = [-dx, dx, -dy, dy], q = [s[0] - b[0], b[2] - s[0], s[1] - b[1], b[3] - s[1]];
+    for (var i = 0; i < 4; i++) {
+      if (p[i] === 0) { if (q[i] < 0) return null; continue; }
+      var r = q[i] / p[i]; if (p[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+    }
+    return t1 > t0 ? [t0, t1] : null;
+  }
   function segNaCaixa(s, b) {
     if (Math.max(s[0], s[2]) < b[0] || Math.min(s[0], s[2]) > b[2] || Math.max(s[1], s[3]) < b[1] || Math.min(s[1], s[3]) > b[3]) return false;
     var dx = s[2] - s[0], dy = s[3] - s[1], t0 = 0, t1 = 1, p = [-dx, dx, -dy, dy], q = [s[0] - b[0], b[2] - s[0], s[1] - b[1], b[3] - s[1]];
@@ -282,6 +294,21 @@
      desfavorável, ~120 mm, saía da célula do isométrico e passava por cima da tabela de tubos e das notas). Fora da vista conta como lugar ocupado. */
   function fora(b) { return !!lim && (b[0] < lim.x0 || b[1] < lim.y0 || b[2] > lim.x1 || b[3] > lim.y1); }
   var ocupados = [];   /* caixas de texto já postas */
+  /* ⚠ LINHA DE CHAMADA NÃO ATRAVESSA TEXTO (17/12/2026, caderno em A3): a chamada do "PONTO MAIS DESFAVORÁVEL" subia até a válvula cortando o
+     "Pm 16,16 mca / Pju 16,76 mca" posto antes. O candidato cuja chamada cruza um texto já posto — ou cuja caixa cai sobre uma chamada já desenhada —
+     custa como rótulo sobre tubo: só fica ali se não houver lugar limpo. */
+  var lideres = [];
+  /* o texto COLADO no ponto de partida ("VD +1,14" encostado na válvula) não conta: toda chamada que sai dali passa junto dele */
+  function colado(b, an) { var dx = Math.max(b[0] - an[0], 0, an[0] - b[2]), dy = Math.max(b[1] - an[1], 0, an[1] - b[3]); return dx * dx + dy * dy < K.coladoPonto * K.coladoPonto; }
+  function chamadaSuja(it, an, box, d) {
+    var n = 0, j;
+    for (j = 0; j < lideres.length; j++) if (!colado(box, [lideres[j][0], lideres[j][1]]) && segNaCaixa(lideres[j], box)) n++;
+    if (d > (it.chamadaMin != null ? it.chamadaMin : K.chamadaMin) || it.balao) {
+      var ex = Math.max(box[0], Math.min(an[0], box[2])), ey = Math.max(box[1], Math.min(an[1], box[3])), sg = [an[0], an[1], ex, ey];
+      for (j = 0; j < ocupados.length; j++) if (!colado(ocupados[j], an) && segNaCaixa(sg, ocupados[j])) n++;
+    }
+    return n;
+  }
   var obstaculos = S.map(function (s) { return s.box; });
   var semLugar = [], perdidos = [];   /* os avisos saem UM por folha (agregados), não um por rótulo */
   /* o candidato com MENOS sobreposição (a contagem inteira de choques): só roda quando nenhum lugar livre existe */
@@ -322,10 +349,11 @@
           for (j = 0; j < obstaculos.length && !ocupado; j++) if (cruza(box, obstaculos[j], K.folga / 2)) ocupado = true;
           if (ocupado) continue;
           var cr = 0; for (j = 0; j < seg.length; j++) if (segNaCaixa(seg[j], box)) cr++;
+          var crCh = it.evitaTexto ? chamadaSuja(it, an, box, d) : 0;   /* só o rótulo que pede (nó crítico: chamada longa); os demais seguem como antes */
           /* GERAR PRANCHAS (18/10/2026): rótulo sobre TUBO ou sobre COTA só se não houver lugar limpo em nenhum anel —
              antes o custo de cruzar (pCruz) empatava com 2 anéis de afastamento e o texto ficava em cima da linha de cota */
-          var custo = ring * K.pAnel + cr * K.pCruz * K.pCruzSujo + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist + ai * 0.5;
-          if (!melhor || custo < melhor.custo) melhor = { custo: custo, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: cr === 0, d: d };
+          var custo = ring * K.pAnel + cr * K.pCruz * K.pCruzSujo + crCh * K.pCruz * K.pChamadaTexto + Math.sqrt((cx - an[0]) * (cx - an[0]) + (cy - an[1]) * (cy - an[1])) * K.pDist + ai * 0.5;
+          if (!melhor || custo < melhor.custo) melhor = { custo: custo, box: box, cx: cx, cy: cy, an: an, ring: ring, livre: cr === 0 && crCh === 0, d: d };
         }
       }
     }
@@ -344,9 +372,28 @@
     if (melhor.d > (it.chamadaMin != null ? it.chamadaMin : K.chamadaMin) || it.balao) {
       /* chamada: do ponto do tubo até a borda mais próxima da caixa */
       var ex = Math.max(melhor.box[0], Math.min(melhor.an[0], melhor.box[2])), ey = Math.max(melhor.box[1], Math.min(melhor.an[1], melhor.box[3]));
-      L.push({ x1: melhor.an[0], y1: melhor.an[1], x2: ex, y2: ey, camada: "HID-COTA", tipo: "chamada", rot: it.tipo, trecho: it.trecho, pena: K.penas.chamada });
+      lideres.push([melhor.an[0], melhor.an[1], ex, ey]);
+      L.push({ x1: melhor.an[0], y1: melhor.an[1], x2: ex, y2: ey, camada: "HID-COTA", tipo: "chamada", rot: it.tipo, trecho: it.trecho, pena: K.penas.chamada, _dono: melhor.box });
     }
   });
+  /* ⚠ A CHAMADA PASSA POR TRÁS DO TEXTO (17/12/2026, caderno em A3): quando não há lugar limpo, a chamada do "PONTO MAIS DESFAVORÁVEL" ainda cruzava o
+     "Pm 16,16 mca / Pju 16,76 mca" e o "VD +1,14" — o traço riscava as letras. Como o texto de fundo opaco do Revit, a linha é interrompida onde passa
+     por baixo de um texto (com K.mascara mm de folga); o pedaço que sobra continua ligando o ponto ao rótulo. */
+  for (var iL = L.length - 1; iL >= 0; iL--) {
+    var lc = L[iL]; if (!lc || lc.tipo !== "chamada" || !lc._dono) continue;
+    var dono = lc._dono; delete lc._dono;
+    var cortes = [];
+    T.forEach(function (tx) {
+      var b = tx.box; if (!b || b === dono) return;
+      var m = K.mascara, iv = trechoNaCaixa([lc.x1, lc.y1, lc.x2, lc.y2], [b[0] - m, b[1] - m, b[2] + m, b[3] + m]); if (iv) cortes.push(iv);
+    });
+    if (!cortes.length) continue;
+    cortes.sort(function (a, b) { return a[0] - b[0]; });
+    var livres = [], t0 = 0; cortes.forEach(function (cv) { if (cv[0] > t0) livres.push([t0, cv[0]]); t0 = Math.max(t0, cv[1]); }); if (t0 < 1) livres.push([t0, 1]);
+    var cmp = Math.sqrt((lc.x2 - lc.x1) * (lc.x2 - lc.x1) + (lc.y2 - lc.y1) * (lc.y2 - lc.y1));
+    var pedacos = livres.filter(function (q) { return (q[1] - q[0]) * cmp > 0.3; }).map(function (q) { var o = {}; for (var kk in lc) o[kk] = lc[kk]; o.x1 = lc.x1 + (lc.x2 - lc.x1) * q[0]; o.y1 = lc.y1 + (lc.y2 - lc.y1) * q[0]; o.x2 = lc.x1 + (lc.x2 - lc.x1) * q[1]; o.y2 = lc.y1 + (lc.y2 - lc.y1) * q[1]; o.mascarada = true; return o; });
+    Array.prototype.splice.apply(L, [iL, 1].concat(pedacos));
+  }
   var lista = function (l) { return l.slice(0, 5).join(", ") + (l.length > 5 ? " e mais " + (l.length - 5) : ""); };   // hid:ok até 5 nomes no aviso
   if (semLugar.length) avisos.push(semLugar.length + (semLugar.length === 1 ? " rótulo ficou" : " rótulos ficaram") + " sem lugar livre (no melhor lugar possível): " + lista(semLugar) + ".");
   if (perdidos.length) avisos.push(perdidos.length + (perdidos.length === 1 ? " rótulo ficou" : " rótulos ficaram") + " sem lugar livre e de fora do desenho: " + lista(perdidos) + ".");
