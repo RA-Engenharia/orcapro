@@ -142885,8 +142885,10 @@ if (alvo && alvo.tipo === "peca" && alvo.hub && !alvo.boca && yT >= alvo.hub.yBo
 if (!alvo && ev && ev._corte && isFinite(p.y)) q0.y = r6(p.y);
 if (alvo && alvo.tipo === "peca" && S.gravidade && /^esgoto$|^pluvial$/.test(String(c.sistema)) && global.HidBocas && !(ev && ev._corte)) {
 var pkS = ((est.instalacoes || {}).pecas || []).filter(function (k) { return String(k.id) === String(alvo.id); })[0];
-var bsS = pkS ? global.HidBocas.bocas(est, pkS).filter(function (b0) { return b0.papel === "saida"; })[0] : null;
-if (bsS && !bsS.ocupada) q0 = { x: r4(bsS.x), y: r4(bsS.y), z: r4(bsS.z) };
+var bocaEsc = alvo.boca != null ? String(alvo.boca) : null;
+var bsS = pkS ? global.HidBocas.bocas(est, pkS).filter(function (b0) { return bocaEsc != null ? String(b0.id) === bocaEsc : b0.papel === "saida"; })[0] : null;
+if (bsS && bocaEsc != null) q0 = { x: r4(bsS.x), y: r4(bsS.y), z: r4(bsS.z) };
+else if (bsS && !bsS.ocupada) q0 = { x: r4(bsS.x), y: r4(bsS.y), z: r4(bsS.z) };
 if (bsS && !bsS.ocupada && num(bsS.dn, 0) > 0 && num(bsS.dn, 0) !== c.dn) {
 var MdnS = I.MATERIAIS[c.material];
 if (MdnS && (MdnS.dns || []).indexOf(num(bsS.dn, 0)) >= 0) { c.dn = num(bsS.dn, 0); c.inclinacao = this.inclinacaoDn(c.sistema, c.dn); dnMsg += " DN " + c.dn + " (o da saída da peça)."; this.pintarProps(); }

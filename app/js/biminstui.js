@@ -1283,8 +1283,12 @@
            na cota dela — antes saía do CENTRO da peça, por dentro do corpo. Boca de saída já com tubo (ocupada): fica como estava. */
         if (alvo && alvo.tipo === "peca" && S.gravidade && /^esgoto$|^pluvial$/.test(String(c.sistema)) && global.HidBocas && !(ev && ev._corte)) {
           var pkS = ((est.instalacoes || {}).pecas || []).filter(function (k) { return String(k.id) === String(alvo.id); })[0];
-          var bsS = pkS ? global.HidBocas.bocas(est, pkS).filter(function (b0) { return b0.papel === "saida"; })[0] : null;
-          if (bsS && !bsS.ocupada) q0 = { x: r4(bsS.x), y: r4(bsS.y), z: r4(bsS.z) };
+          /* ⚠ A BOCA CLICADA MANDA (17/12/2026, print do Rogério: clicou na "Entrada 1 DN 40" da caixa sifonada e o traço nasceu na boca do outro lado, onde já
+             havia tubo e conexão). O encaixe visível traz alvo.boca: o traço sai DELA, na cota dela. Só o clique no corpo da peça (sem boca) vai para a saída. */
+          var bocaEsc = alvo.boca != null ? String(alvo.boca) : null;
+          var bsS = pkS ? global.HidBocas.bocas(est, pkS).filter(function (b0) { return bocaEsc != null ? String(b0.id) === bocaEsc : b0.papel === "saida"; })[0] : null;
+          if (bsS && bocaEsc != null) q0 = { x: r4(bsS.x), y: r4(bsS.y), z: r4(bsS.z) };
+          else if (bsS && !bsS.ocupada) q0 = { x: r4(bsS.x), y: r4(bsS.y), z: r4(bsS.z) };
           /* ⚠ DN PELA BOCA DE SAÍDA (F4, 29/11/2026, varredura da bancada): ralo sifonado (saída DN 40) → caixa sifonada saía no DN da ferramenta (esgoto 100) e entrava na caixa
              no DN dela (40): o DN DIMINUÍA a jusante (redução 100 → 40 na chegada, proibida no esgoto). Como no aparelho: o ramal que sai de uma boca de saída livre nasce no DN dela
              (se o material tem esse DN); quem quer outro DN muda na Propriedades depois do 1º clique. */
