@@ -171,10 +171,48 @@
     opc = opc || {};
     return BA.quantidades(estado, { avaliarFam: opc.avaliarFam, vaos: opc.vaos, forroDe: opc.forroDe, niveis: opc.niveis });
   }
+  /* PAREDE A DEMOLIR (17/12/2026, Reforma Casa 487): ela NÃO é borda de ambiente nenhum — os ambientes são delimitados
+     pelas paredes que FICAM, e a parede tirada entre a cozinha e a sala cai no meio do ambiente novo. O quadro somava as
+     faces das bordas e dava 0,00 com 14 paredes a demolir no modelo. Agora cada parede demolida conta UMA vez (área de
+     um plano, já sem os vãos) no ambiente onde ela está; a que não cai em nenhum (muro, fachada) vai em "Fora dos ambientes". */
+  function dentroPol(pol, x, z) {
+    var d = false;
+    for (var i = 0, j = pol.length - 1; i < pol.length; j = i++) {
+      var a = pol[i], b = pol[j];
+      if (((a.z > z) !== (b.z > z)) && (x < (b.x - a.x) * (z - a.z) / ((b.z - a.z) || 1e-12) + a.x)) d = !d;
+    }
+    return d;
+  }
+  function noAmbiente(a, x, z) {
+    var k = a && a.calc; if (!k || k.estado !== "delimitado" || arr(k.contorno).length < 3) return false;
+    if (!dentroPol(k.contorno, x, z)) return false;
+    return !arr(k.furos).some(function (f) { return arr(f).length >= 3 && dentroPol(f, x, z); });
+  }
+  function demolidasPorAmbiente(estado, opc, pecas) {
+    var E = dep("BimEdit", "./bimedit.js"), vaos = {};
+    try { vaos = E && E.vaosDasParedes && opc && opc.avaliarFam ? E.vaosDasParedes(estado, opc.avaliarFam) : {}; } catch (eV) { vaos = {}; }
+    var amb = arr(estado && estado.ambientes), por = {}, fora = 0, nFora = 0;
+    pecas.forEach(function (p) {
+      if (p.categoria !== "parede" || p.fase !== "A demolir" || !p.el) return;
+      var c = p.el, L = +c.comprimento, h = +c.altura;
+      if (!(L > 0) || !(h > 0)) return;
+      var area = L * h;
+      try { var m = E && E.medidasDe ? E.medidasDe(c, vaos[c.id] ? vaos[c.id].areaVaos : 0, true) : null; if (m && fin(m.area) && m.area >= 0) area = m.area; } catch (eM) {}
+      var r = +c.rotY || 0, ux = Math.cos(r), uz = -Math.sin(r), nx = -uz, nz = ux, cx = +c.cx || 0, cz = +c.cz || 0;
+      var off = (+c.espessura || 0.15) / 2 + 0.1, base = (+c.cy || 0) - h / 2;
+      var pts = [[cx, cz], [cx + nx * off, cz + nz * off], [cx - nx * off, cz - nz * off]];
+      var noNivel = amb.filter(function (a) { var k = a && a.calc; return k && (!fin(k.base) || (base > k.base - 0.6 && base < (fin(k.topo) ? k.topo : k.base + 3) - 0.1)); });
+      var alvo = null;
+      for (var i = 0; i < pts.length && !alvo; i++) alvo = noNivel.filter(function (a) { return noAmbiente(a, pts[i][0], pts[i][1]); })[0] || null;
+      if (alvo) por[String(alvo.id)] = (por[String(alvo.id)] || 0) + area; else { fora += area; nFora++; }
+    });
+    return { por: por, fora: fora, nFora: nFora };
+  }
   /* m² de parede por face voltada para o ambiente, por fase da parede: a face de cada lado já desconta os vãos */
   function porAmbiente(estado, opc) {
     var Q = quantidadesAmb(estado, opc), st = {}, el = {}, drywall = {};
-    pecasDaFase(estado, opc && opc.deps).forEach(function (p) { if (p.categoria === "parede") { st[p.id] = p.fase; el[p.id] = p.el; drywall[p.id] = ehDrywall(p.el); } });
+    var pecasF = pecasDaFase(estado, opc && opc.deps), DEM = demolidasPorAmbiente(estado, opc, pecasF);
+    pecasF.forEach(function (p) { if (p.categoria === "parede") { st[p.id] = p.fase; el[p.id] = p.el; drywall[p.id] = ehDrywall(p.el); } });
     var out = [], avisos = [];
     arr(estado && estado.ambientes).forEach(function (a) {
       if (!a || a.id == null) return;
@@ -184,14 +222,14 @@
       arr(q.lados).forEach(function (ld) {
         if (ld.tipo !== "parede" || !fin(ld.area) || ld.duplicado) return;
         var f = st[String(ld.id)];
-        if (f === "A demolir") o.demolirParede += ld.area;
-        else if (f === "Nova") { if (drywall[String(ld.id)]) o.novaDrywall += ld.area; else o.novaAlvenaria += ld.area; }
+        if (f === "Nova") { if (drywall[String(ld.id)]) o.novaDrywall += ld.area; else o.novaAlvenaria += ld.area; }
       });
+      o.demolirParede = DEM.por[o.id] || 0;
       o.areaPiso = fin(q.areaPiso) ? q.areaPiso : 0;
       if (pisoRemove(estado, a.id)) o.pisoRemover = o.areaPiso;
       out.push(o);
     });
-    return { ambientes: out, avisos: avisos };
+    return { ambientes: out, avisos: avisos, demolirFora: DEM.fora, demolirForaN: DEM.nFora };
   }
   function soma(l, k) { return l.reduce(function (s, x) { return s + (x[k] || 0); }, 0); }
 
@@ -199,10 +237,12 @@
   function tabelaDemolicao(estado, opc) {
     var r = porAmbiente(estado, opc), l = r.ambientes.filter(function (a) { return a.delimitado && (a.demolirParede > 0 || a.pisoRemover > 0); });
     var linhas = l.map(function (a) { return [a.nome, br(a.demolirParede), br(a.pisoRemover)]; });
-    var tp = soma(l, "demolirParede"), ts = soma(l, "pisoRemover");
+    var fora = r.demolirFora > 0.005 ? r.demolirFora : 0;
+    if (fora) linhas.push(["Fora dos ambientes (muro, fachada)", br(fora), "0,00"]);
+    var tp = soma(l, "demolirParede") + fora, ts = soma(l, "pisoRemover");
     if (!linhas.length) linhas.push(["Nada a demolir", "0,00", "0,00"]); else linhas.push(["TOTAL", br(tp), br(ts)]);
     return { titulo: "QUADRO DE DEMOLIÇÃO", cabecalho: ["Ambiente", "Parede a demolir (m²)", "Piso a remover (m²)"], linhas: linhas,
-             dados: { ambientes: l, totalParede: r2(tp), totalPiso: r2(ts) }, avisos: r.avisos };
+             dados: { ambientes: l, foraParede: r2(fora), totalParede: r2(tp), totalPiso: r2(ts) }, avisos: r.avisos };
   }
   /* CONSTRUÇÃO: m² de parede nova por ambiente (alvenaria e drywall separados) */
   function tabelaConstrucao(estado, opc) {

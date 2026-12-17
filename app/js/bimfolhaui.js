@@ -657,6 +657,44 @@
       if (b && !t.ativa) { var h = document.createElement("div"), lado = 12 / (t.escalaTela || 1); h.setAttribute("data-pv-alca", "1");
         /* a alça tem 12 px NA TELA em qualquer zoom (em mm ela sumia com a folha inteira na tela) */
         h.style.width = h.style.height = lado + "px"; h.style.right = h.style.bottom = (-lado / 2) + "px"; h.style.borderWidth = (2 / (t.escalaTela || 1)) + "px"; h.title = "Puxe para recortar a vista (o quadro muda, a escala fica)"; b.appendChild(h); }
+      /* ⚠ TABELA: uma alça em cada divisa de coluna e na borda direita (17/12/2026, pedido do Rogério: "organizar as
+         tabelas puxando, encolhendo"). A posição vem de PranchaUI.colunasDe — a mesma conta que desenha a tabela;
+         sem ela a alça cai fora da linha. Dois cliques na alça volta às larguras automáticas (pelo texto). */
+      var bt = t.ativa ? null : t.el.querySelector('[data-pv-bloco="' + ix + '"][data-pv-tipo="tabela"]'), a0 = bt ? this.achar(id) : null, blt = a0 && a0.folha.blocos[ix];
+      var cd = blt && global.PranchaUI && global.PranchaUI.colunasDe ? global.PranchaUI.colunasDe(blt) : null;
+      if (cd && cd.cws) {
+        var ac = cd.wa, lg = 8 / (t.escalaTela || 1);
+        cd.cws.forEach(function (w, k) {
+          ac += w; var hc = document.createElement("div"); hc.setAttribute("data-pv-alca", "col"); hc.setAttribute("data-pv-colh", String(k));
+          /* o visual mora no CSS (bim-revit.css, [data-pv-alca="col"]); aqui só o que muda com a coluna e o zoom */
+          hc.style.left = (ac - lg / 2 / MM_PX) + "mm"; hc.style.width = lg + "px";
+          hc.title = k === cd.cws.length - 1 ? "Puxe para alargar ou estreitar a tabela · 2 cliques: larguras automáticas" : "Puxe para mudar a largura das colunas · 2 cliques: larguras automáticas";
+          bt.appendChild(hc);
+        });
+      }
+    },
+    /* puxou a divisa k da tabela ix em dx mm: a coluna k ganha o que a k+1 perde (a tabela não muda de tamanho);
+       na borda direita a última coluna muda e a tabela junto. Nenhuma fica com menos de 4 mm. Grava as larguras
+       como FRAÇÕES (b.colunas) — a tabela que crescer depois de gerar de novo mantém a proporção que a pessoa deu. */
+    ajustarColuna: function (id, ix, k, dx) {
+      var a = this.achar(id), b0 = a && a.folha.blocos[ix]; if (!b0 || b0.tipo !== "tabela") return false;
+      var cd = global.PranchaUI && global.PranchaUI.colunasDe ? global.PranchaUI.colunasDe(b0) : null; if (!cd || !cd.cws || !cd.cws[k]) return false;
+      var cws = cd.cws.slice(), MIN = 4, f = clone(a.folha), b = f.blocos[ix];
+      if (k < cws.length - 1) {
+        dx = Math.max(MIN - cws[k], Math.min(cws[k + 1] - MIN, dx)); cws[k] += dx; cws[k + 1] -= dx;
+      } else {
+        dx = Math.max(MIN - cws[k], dx); cws[k] += dx; b.w = Math.round((b.w + dx) * 10) / 10;
+      }
+      var sm = cws.reduce(function (s0, v) { return s0 + v; }, 0); if (!(sm > 0)) return false;
+      b.colunas = cws.map(function (v) { return Math.round(v / sm * 10000) / 10000; });
+      this.gravarFolha(a, f); this.pintar(id); this._marcarSel(id, ix);
+      return true;
+    },
+    colunasAutomaticas: function (id, ix) {
+      var a = this.achar(id), b0 = a && a.folha.blocos[ix]; if (!b0 || !b0.colunas) return false;
+      var f = clone(a.folha); delete f.blocos[ix].colunas;
+      this.gravarFolha(a, f); this.pintar(id); this._marcarSel(id, ix); status("Colunas da tabela voltaram às larguras automáticas (pelo texto).");
+      return true;
     },
     _ajustar: function (id) {
       var t = this._telas[id]; if (!t || !t.papel || !t.P) return;
@@ -668,7 +706,8 @@
          chega à borda (centrada com "margin:auto" ela pulava para o lado a cada passo da roda) */
       var w = t.el.querySelector(".pv-papel-wrap"); if (w) { w.style.width = Math.ceil(pw * f) + "px"; w.style.height = Math.ceil(ph * f) + "px"; w.style.margin = t.zoom ? Math.round(H * 0.5) + "px " + Math.round(W * 0.5) + "px" : "0 auto"; }
       var z = t.el.querySelector("[data-pv-zoom]"); if (z) z.textContent = Math.round(f * 100) + "%";
-      var al = t.el.querySelector("[data-pv-alca]"); if (al) { var lado = 12 / f; al.style.width = al.style.height = lado + "px"; al.style.right = al.style.bottom = (-lado / 2) + "px"; al.style.borderWidth = (2 / f) + "px"; }
+      [].forEach.call(t.el.querySelectorAll('[data-pv-alca="col"]'), function (e) { var l0 = parseFloat(e.style.left) + parseFloat(e.style.width) / 2 / MM_PX, lg = 8 / f; e.style.width = lg + "px"; e.style.left = (l0 - lg / 2 / MM_PX) + "mm"; });
+      var al = t.el.querySelector('[data-pv-alca="1"]'); if (al) { var lado = 12 / f; al.style.width = al.style.height = lado + "px"; al.style.right = al.style.bottom = (-lado / 2) + "px"; al.style.borderWidth = (2 / f) + "px"; }
     },
     /* ZOOM da folha (roda do mouse / − + ): o ponto do papel embaixo do cursor fica parado */
     zoomTela: function (id, fator, cx, cy) {
@@ -760,7 +799,11 @@
           else comecarPan();
           return;
         }
-        if (ev.target.closest && ev.target.closest("[data-pv-alca]") && bl && p) {
+        var colh = ev.target.closest ? ev.target.closest("[data-pv-colh]") : null;
+        if (colh && bl && p) {
+          arr0 = { modo: "coluna", ix: ix, k: +colh.getAttribute("data-pv-colh"), x0: p.x, y0: p.y, dx: 0, dy: 0, el: colh, l0: parseFloat(colh.style.left) }; try { c.setPointerCapture(ev.pointerId); } catch (e4) {} ev.preventDefault(); return;
+        }
+        if (ev.target.closest && ev.target.closest('[data-pv-alca="1"]') && bl && p) {
           arr0 = { modo: "tam", ix: ix, x0: p.x, y0: p.y, dx: 0, dy: 0, bl: bl, el: b }; try { c.setPointerCapture(ev.pointerId); } catch (e2) {} ev.preventDefault(); return;
         }
         var cr = ev.target.closest ? ev.target.closest("[data-pv-cr]") : null;
@@ -775,6 +818,7 @@
         if (!arr0) return; var p = self._mm(id, ev); if (!p) return;
         arr0.dx = p.x - arr0.x0; arr0.dy = p.y - arr0.y0;
         if (arr0.modo === "desenhar") { self._previaDesenho(id, arr0); return; }
+        if (arr0.modo === "coluna") { arr0.el.style.left = (arr0.l0 + arr0.dx) + "mm"; return; }
         if (arr0.modo === "mover") { arr0.el.style.left = (arr0.bx + arr0.dx) + "mm"; arr0.el.style.top = (arr0.by + arr0.dy) + "mm"; }
         else if (arr0.modo === "tam") { arr0.el.style.width = Math.max(10, arr0.bl.w + arr0.dx) + "mm"; arr0.el.style.height = Math.max(10, arr0.bl.h + arr0.dy) + "mm"; }
         else if (arr0.modo === "recorte" && arr0.svg) {
@@ -791,6 +835,7 @@
           var rv = m.rev || {}; self.criarDesenho(id, m.qual, { x1: m.x0, y1: m.y0, x2: m.x0 + m.dx, y2: m.y0 + m.dy, revId: rv.revId, revNum: rv.revNum }); return;
         }
         if (Math.abs(m.dx) < 0.5 && Math.abs(m.dy) < 0.5) return;
+        if (m.modo === "coluna") { self.ajustarColuna(id, m.ix, m.k, m.dx); return; }
         if (m.modo === "mover") self.moverViewport(id, m.ix, m.bx + m.dx, m.by + m.dy);
         else if (m.modo === "tam") self.recortar(id, m.ix, m.bl.w + m.dx, m.bl.h + m.dy);
         else if (m.modo === "recorte") self.enquadrar(id, m.ix, m.dx, m.dy);
@@ -803,6 +848,7 @@
         var alvo = null; try { alvo = document.elementFromPoint(ev.clientX, ev.clientY); } catch (eP) { alvo = null; }
         alvo = alvo || ev.target;
         var b = alvo && alvo.closest ? alvo.closest("[data-pv-bloco]") : null, ix = b ? +b.getAttribute("data-pv-bloco") : -1;
+        if (b && alvo.closest("[data-pv-colh]")) { self.colunasAutomaticas(id, ix); return; }
         if (t && t.ativa) { if (ix !== t.ativa.ix) self.desativarNaFolha(id); return; }
         if (!b) return;
         if (b.hasAttribute("data-pv-vp")) self.ativarNaFolha(id, ix);

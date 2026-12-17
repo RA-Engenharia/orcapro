@@ -40,7 +40,7 @@
       if (typeof cfg.aoMudar === "function") this._cfg.aoMudar = cfg.aoMudar;
       if (typeof cfg.fechar === "function") this._cfg.fechar = cfg.fechar;
       if (typeof cfg.vincular === "function") this._cfg.vincular = cfg.vincular;
-      if (mudou) { this._cache = {}; this._est = null; this._cadMem = {}; this._pre = {}; this._ger++; if (this._fila) this._fila.limpar(); }   /* FLUIDEZ: o de antemão é da obra que saiu */
+      if (mudou) { this._cache = {}; this._est = null; this._cadMem = {}; this._cadPedido = {}; this._pre = {}; this._ger++; if (this._fila) this._fila.limpar(); }   /* FLUIDEZ: o de antemão é da obra que saiu */
     },
     _chave: function () { return "orcapro:bim:desenho2d:" + this._cfg.obraKey; },
     estado: function () {
@@ -576,7 +576,7 @@
        obra, ou A→B→A, herdavam o desenho, o de antemão e o traço de corte do projeto que saiu. Esvazia sempre (só
        memória: o estado gravado da obra fica, e é relido do disco por quem abrir). */
     descartar: function () {
-      this._cache = {}; this._est = null; this._cadMem = {}; this._pre = {}; this._pick = null; this._ger++;
+      this._cache = {}; this._est = null; this._cadMem = {}; this._cadPedido = {}; this._pre = {}; this._pick = null; this._ger++;
       if (this._fila) { try { this._fila.limpar(); } catch (e) {} }
     },
     desmontar: function (id) { if (/^d2t-/.test(String(id)) && global.BimTabelaUI) global.BimTabelaUI.desmontar(id); /* P5 */ delete this._cache[id]; if (this._pick && this._pick.id === id) this._pick = null; },
@@ -1195,6 +1195,13 @@
      *   e as LINHAS numa chave separada (orcapro:bim:cad:<obra>:<id>) — um DWG
      *   de prefeitura tem dezenas de milhares de linhas, e misturar com o estado
      *   das vistas faria o estado inteiro falhar ao gravar.
+     * ⚠ AS LINHAS MORAM NO INDEXEDDB (js/idb.js), NÃO NO localStorage (17/12/2026).
+     *   O vigia de saúde mediu o localStorage do Rogério em 100 % (5,24 M de
+     *   caracteres) por semanas: 4,4 M eram 10 vínculos CAD de UMA obra. Com ele
+     *   cheio, toda entidade fora do banco (preferências, equipe, log) recusava
+     *   gravar com "Armazenamento CHEIO". A chave é a mesma; o Store.pronto move
+     *   as antigas do localStorage para o banco na abertura do app. Ler é
+     *   assíncrono: a planta desenha sem o CAD e se redesenha quando ele chega.
      * Coordenadas: o DXF chega em METROS (js/dxf.js), com Y para cima; a linha
      * vai guardada relativa ao canto do desenho. Na tela (planta: X = x, Y = z):
      *   X = dx + (u·cos − v·sen) · Y = dy − (u·sen + v·cos)  */
@@ -1204,9 +1211,67 @@
     cadLista: function (nivelId) { var c = this.estado().cad || {}; return (c[nivelId] || []).slice(); },
     _cadDados: function (lid) {
       if (this._cadMem[lid]) return this._cadMem[lid];
-      var x = null; try { x = JSON.parse(localStorage.getItem(this._cadChave(lid)) || "null"); } catch (e) { x = null; }
-      if (x && Array.isArray(x.s)) this._cadMem[lid] = x;
-      return x;
+      var k = this._cadChave(lid), x = null;
+      /* legado: ainda no localStorage (o Store.pronto não terminou de mover) — usa e manda para o banco */
+      try { x = JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { x = null; }
+      if (x && Array.isArray(x.s)) { this._cadMem[lid] = x; this._cadNoBanco(k, x, true)["catch"](function () {}); return x; }   /* sem banco: fica no localStorage, como antes */
+      this._cadBuscar(lid);
+      return null;
+    },
+    /* ⚠ ANTES DE MONTAR O .opbim (revisão 17/12/2026): a leitura do banco é assíncrona, e quem trabalhava só no 3D salvava o
+       projeto sem nunca ter pedido as linhas — o arquivo saía SEM o DWG. Esta promessa traz todos os vínculos da obra para a
+       memória; nunca rejeita (banco que não abre = nada guardado nele, o localStorage já foi lido). */
+    cadCarregar: function () {
+      var self = this, I = global.Idb, c = {}, falta = [];
+      try { c = this.estado().cad || {}; } catch (e) { c = {}; }
+      Object.keys(c).forEach(function (nv) { (c[nv] || []).forEach(function (v) {
+        if (!v || !v.id || self._cadMem[v.id]) return;
+        var x = null; try { x = JSON.parse(localStorage.getItem(self._cadChave(v.id)) || "null"); } catch (e2) { x = null; }
+        if (x && Array.isArray(x.s)) self._cadMem[v.id] = x; else falta.push(v.id);
+      }); });
+      if (!falta.length || !I || !I.disponivel || !I.disponivel()) return Promise.resolve(0);
+      return Promise.all(falta.map(function (lid) {
+        var k = self._cadChave(lid);
+        return I.get(k).then(function (v) { if (v && Array.isArray(v.s) && self._cadChave(lid) === k) self._cadMem[lid] = v; }, function () {});
+      })).then(function () { return falta.length; });
+    },
+    /* busca no banco e redesenha as plantas quando chega; uma busca por chave, e a que voltou vazia não se repete */
+    _cadBuscar: function (lid) {
+      var I = global.Idb, self = this, k = this._cadChave(lid);
+      if (!I || !I.disponivel || !I.disponivel()) return;
+      if (!this._cadPedido) this._cadPedido = {};
+      if (this._cadPedido[k]) return;
+      this._cadPedido[k] = 1;
+      I.get(k).then(function (v) {
+        if (!v || !Array.isArray(v.s)) { self._cadPedido[k] = 2; return; }      /* 2 = não existe: não pergunta de novo */
+        delete self._cadPedido[k];
+        if (self._cadChave(lid) !== k) return;                                  /* trocou de obra no meio */
+        self._cadMem[lid] = v;
+        Object.keys(self._cache).forEach(function (kv) { var dk = self.def(kv); if (dk && dk.tipo === "planta") self.redesenhar(kv, false); });
+      }, function () { self._cadPedido[k] = 2; });   /* banco que existe e não abre (aba anônima): não abre de novo a cada redesenho */
+    },
+    /* grava no banco; tirarDoLs: apaga a cópia do localStorage SÓ depois de ler de volta do banco o mesmo conteúdo */
+    _cadNoBanco: function (k, dados, tirarDoLs) {
+      var I = global.Idb; if (!I || !I.disponivel || !I.disponivel()) return Promise.reject(new Error("sem banco"));
+      var txt = JSON.stringify(dados);
+      return I.set(k, dados).then(function () { return I.get(k); }).then(function (v) {
+        if (!v || JSON.stringify(v) !== txt) throw new Error("o banco devolveu outro conteúdo");
+        if (tirarDoLs) { try { localStorage.removeItem(k); } catch (e) {} }
+        return true;
+      });
+    },
+    /* guarda as linhas de um vínculo (vincular ou abrir projeto). → true se dá para tentar; aoFalhar() quando nem o banco nem o localStorage aceitaram */
+    _cadGuardar: function (lid, dados, aoFalhar, aoGravar) {
+      var k = this._cadChave(lid);
+      this._cadMem[lid] = dados;
+      if (this._cadPedido) delete this._cadPedido[k];
+      function noLs() { try { localStorage.setItem(k, JSON.stringify(dados)); return true; } catch (e) { return false; } }
+      var I = global.Idb; if (!I || !I.disponivel || !I.disponivel()) return noLs();   /* sem banco (Node, navegador sem IndexedDB): na hora, como antes */
+      var p = null; try { p = this._cadNoBanco(k, dados, true); } catch (e) { p = null; }
+      if (!p) return noLs();
+      p.then(function () { if (aoGravar) aoGravar(); }, function () { if (!noLs()) { if (aoFalhar) aoFalhar(); } else if (aoGravar) aoGravar(); });
+      this._cadPendente = true;
+      return true;
     },
     /* opts (SEPARAR POR PAVIMENTO, js/cadsepara.js): { pos:{dx,dy} — onde o canto do recorte cai na planta (sem ele: centro do
        modelo, como sempre) · grupo — a marca dos recortes do MESMO arquivo, que andam juntos ao alinhar } */
@@ -1237,12 +1302,17 @@
         return [r3((b.cx != null ? b.cx : b.x) - ex.x0), r3((b.cy != null ? b.cy : b.y) - ex.y0), String(b.nome || "").slice(0, 60), String(b.layer || "").slice(0, 40), r3(+b.w || 0), r3(+b.h || 0), r3(+b.rot || 0), b.espelhado ? 1 : 0];
       });
       var dados = { s: s, t: t, ly: ly, L: Lnom, fl: fl, b: bk };
-      this._cadMem[lid] = dados;
-      var gravou = true;
-      try { localStorage.setItem(this._cadChave(lid), JSON.stringify(dados)); } catch (e) { gravou = false; }
+      var reg = null, self = this;
+      /* ⚠ "não gravado" até o banco CONFIRMAR (revisão 17/12/2026): fechar o app antes do fim da transação deixava um vínculo marcado como guardado e sem linhas */
+      this._cadPendente = false;
+      var gravou = this._cadGuardar(lid, dados, function () {
+        if (reg) { reg.temp = true; self._gravar(); }
+        if (!opts.calado) toast("O desenho é grande para guardar neste aparelho: ele fica só até fechar o OrçaPRO.", "aviso");
+      }, function () { if (reg && reg.temp) { reg.temp = false; self._gravar(); } });
+      var pendente = this._cadPendente;
       var e = this.estado(); if (!e.cad || typeof e.cad !== "object") e.cad = {};
       var L = e.cad[d.nivel.id] || (e.cad[d.nivel.id] = []);
-      var reg = { id: lid, nome: String(nome || "Desenho CAD").slice(0, 80), w: r3(w), h: r3(h), dx: r3(dx), dy: r3(dy), rot: 0, vis: true, n: s.length / 4, nt: t.length, cortado: cortado, temp: !gravou };
+      reg = { id: lid, nome: String(nome || "Desenho CAD").slice(0, 80), w: r3(w), h: r3(h), dx: r3(dx), dy: r3(dy), rot: 0, vis: true, n: s.length / 4, nt: t.length, cortado: cortado, temp: !gravou || pendente };
       if (opts.grupo) reg.grupo = String(opts.grupo).slice(0, 40);
       L.push(reg);
       this._gravar(); this._avisarMudou();
@@ -1328,7 +1398,9 @@
       Object.keys(c).forEach(function (k) { var n0 = (c[k] || []).length; c[k] = (c[k] || []).filter(function (x) { return x.id !== lid; }); if (c[k].length !== n0) achou = true; });
       if (!achou) return false;
       delete this._cadMem[lid];
-      try { localStorage.removeItem(this._cadChave(lid)); } catch (e) {}
+      var kx = this._cadChave(lid);
+      try { localStorage.removeItem(kx); } catch (e) {}
+      try { if (global.Idb && global.Idb.disponivel()) global.Idb.del(kx)["catch"](function () {}); } catch (e2) {}
       this._gravar(); this._avisarMudou();
       return true;
     },

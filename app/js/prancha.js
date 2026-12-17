@@ -109,6 +109,13 @@
     /* texto livre da folha (edição manual, 14/11/2026): `alt` = altura da letra em mm de papel (0 = o 8 pt de antes) */
     if (t === 'texto') { o.linhas = arr(b.linhas).map(txt); var al0 = num(b.alt, 0); if (al0 > 0) o.alt = Math.max(1, Math.min(20, al0)); if (b.negrito) o.negrito = true; }
     if (t === 'tabela') { o.cabecalho = arr(b.cabecalho).map(txt); o.linhas = arr(b.linhas).map(function (l) { return arr(l).map(txt); }); }
+    /* COLUNAS DA TABELA (17/12/2026): a largura de cada coluna que a pessoa puxou no editor, em FRAÇÃO da largura da tabela
+       (soma 1). Sem elas, cada coluna é proporcional ao texto dela (colunasTabela) — antes eram todas iguais e o nome
+       longo da telha saía por cima da coluna vizinha no PDF. */
+    if (t === 'tabela' && arr(b.colunas).length) {
+      var fr = arr(b.colunas).slice(0, 40).map(function (v) { return Math.max(0, num(v, 0)); }), sf = fr.reduce(function (s, v) { return s + v; }, 0);
+      if (sf > 0) o.colunas = fr.map(function (v) { return Math.round(Math.max(0.02, v / sf) * 10000) / 10000; });
+    }
     /* AMOSTRAS (prancha Construir e Demolir, 19/11/2026): uma por linha — o quadradinho da legenda ao lado do texto (cor, preenchimento, hachura, tracejado). Sem elas, a tabela é a de sempre. */
     if (t === 'tabela' && arr(b.amostras).length) {
       o.amostras = arr(b.amostras).slice(0, 40).map(function (a) {
@@ -942,7 +949,35 @@
     return bloco({ tipo: 'tabela', x: x, y: y, w: w || 180, h: Math.max(10, (tab.linhas.length + 1) * 5), titulo: tab.titulo, cabecalho: tab.cabecalho, linhas: tab.linhas });
   }
 
-  var Prancha = { FORMATOS: FORMATOS, papel: papel, geometria: geometria, normalizar: normalizar, bloco: bloco, conferir: conferir, grade: grade, deVistas: deVistas,
+  /* ------------------------------------------------ tabela da folha: larguras das colunas e a fonte que cabe
+   * Uma regra só para a TELA (js/pranchaui.js) e o PDF (js/folhapdf.js): o que se vê é o que sai impresso.
+   *   colunasTabela(b, wDisp, medir) → [mm] somando wDisp: as frações gravadas (b.colunas) ou, sem elas,
+   *     o texto mais largo de cada coluna + folga, esticado/encolhido na proporção.
+   *   fonteQueCabe(texto, cw, fs, medir, negrito) → o tamanho que cabe na célula (nunca menos que 45 % do normal):
+   *     o texto NUNCA sai da coluna.
+   * `medir(texto, fs, negrito)` = largura em mm (o SvgPdf.largura); sem ele, a média do Arial (0,55 × fs por letra). */
+  function medirPadrao(t, fs) { return String(t == null ? '' : t).length * fs * 0.55; }
+  function colunasTabela(b, wDisp, medir) {
+    medir = medir || medirPadrao;
+    var cab = arr(b && b.cabecalho), lin = arr(b && b.linhas), nc = Math.max(cab.length, (lin[0] || []).length, 1), W = Math.max(1, num(wDisp, 1));
+    var fr = arr(b && b.colunas);
+    if (fr.length === nc) { var sf = fr.reduce(function (s, v) { return s + Math.max(0, num(v, 0)); }, 0); if (sf > 0) return fr.map(function (v) { return W * Math.max(0, num(v, 0)) / sf; }); }
+    var nec = [];
+    for (var j = 0; j < nc; j++) {
+      var m = cab[j] != null ? medir(cab[j], 2.4, true) : 0;
+      lin.forEach(function (l) { if (l && l[j] != null) m = Math.max(m, medir(l[j], 2.4, false)); });
+      nec.push(Math.max(6, m + 1.6));
+    }
+    var tot = nec.reduce(function (s, v) { return s + v; }, 0);
+    return nec.map(function (v) { return W * v / tot; });
+  }
+  function fonteQueCabe(t, cw, fs, medir, negrito) {
+    medir = medir || medirPadrao;
+    var w = medir(t, fs, negrito), livre = Math.max(0.5, cw - 1.2);
+    return w <= livre ? fs : Math.max(fs * 0.45, fs * livre / w);
+  }
+
+  var Prancha = { FORMATOS: FORMATOS, colunasTabela: colunasTabela, fonteQueCabe: fonteQueCabe, papel: papel, geometria: geometria, normalizar: normalizar, bloco: bloco, conferir: conferir, grade: grade, deVistas: deVistas,
     /* P8 */
     PENAS_PAPEL: PENAS_PAPEL, TITULO_VISTA_H: TITULO_VISTA_H, revisao: revisao, revisoesProjeto: revisoesProjeto, revisoesNaFolha: revisoesNaFolha,
     revisaoAtual: revisaoAtual, numeroFolha: numeroFolha, escalaFolha: escalaFolha, nomeArquivo: nomeArquivo, nomeArquivoLote: nomeArquivoLote,

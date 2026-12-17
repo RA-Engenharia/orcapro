@@ -270,16 +270,27 @@
   }
   function blocoTabela(b) {
     var am = b.amostras && b.amostras.length ? b.amostras : null, wa = am ? Math.min(11, b.w * 0.4) : 0;
-    var cab = b.cabecalho || [], nc = Math.max(cab.length, ((b.linhas || [])[0] || []).length, 1), cw = (b.w - wa) / nc, rh = 3.4, s = "", y = b.y;
+    var cab = b.cabecalho || [], nc = Math.max(cab.length, ((b.linhas || [])[0] || []).length, 1), rh = 3.4, s = "", y = b.y;
+    /* ⚠ LARGURAS PELO TEXTO (17/12/2026): eram todas iguais (b.w ÷ colunas) e o nome longo da telha passava por cima da coluna
+       vizinha no quadro da cobertura. Agora a mesma regra da tela (Prancha.colunasTabela, ou as larguras que a pessoa puxou)
+       e, se ainda não couber, a letra diminui (Prancha.fonteQueCabe) — nunca sai da célula. */
+    var PRt = global.Prancha || (typeof require === "function" ? (function () { try { return require("./prancha.js"); } catch (eP) { return null; } })() : null);
+    var med = SP() && SP().largura ? function (t, fs, ng) { return SP().largura(String(t), fs, !!ng); } : null;
+    var cws = PRt && PRt.colunasTabela ? PRt.colunasTabela(b, b.w - wa, med) : null, xs = [], acc = b.x + wa;
+    for (var jc = 0; jc < nc; jc++) { var wj = cws ? cws[jc] : (b.w - wa) / nc; xs.push([acc, wj]); acc += wj; }
     function linha(cel, fundo, neg, bord, li) {
       if (am) {
         s += "<rect x=\"" + n3(b.x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(wa) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>";
         if (li != null) s += amostraPdf(am[li], b.x + 1, y + 0.5, wa - 2, rh - 1);
       }
       cel.forEach(function (c, j) {
-        var x0 = b.x + wa + j * cw, esq = am && li != null;
+        if (!xs[j]) return;
+        var x0 = xs[j][0], cw = xs[j][1], esq = am && li != null, fs = PRt && PRt.fonteQueCabe ? PRt.fonteQueCabe(c, cw, 2.4, med, neg) : 2.4;
+        /* ⚠ nem no tamanho mínimo coube (coluna puxada estreita demais): corta com "…" — o PDF não recorta como a
+           tela (overflow:hidden), e sem isso o texto invadia a coluna vizinha */
+        if (med && c != null && med(c, fs, neg) > cw - 1.2) { var ct = String(c); while (ct.length > 1 && med(ct + "…", fs, neg) > cw - 1.2) ct = ct.slice(0, -1); c = ct + "…"; }
         s += "<rect x=\"" + n3(x0) + "\" y=\"" + n3(y) + "\" width=\"" + n3(cw) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>" +
-          "<text x=\"" + n3(esq ? x0 + 0.8 : x0 + cw / 2) + "\" y=\"" + n3(y + 2.4) + "\" font-size=\"2.4\" text-anchor=\"" + (esq ? "start" : "middle") + "\" fill=\"#111\"" + (neg ? " font-weight=\"bold\"" : "") + ">" + esc(c) + "</text>";
+          "<text x=\"" + n3(esq ? x0 + 0.8 : x0 + cw / 2) + "\" y=\"" + n3(y + 2.4) + "\" font-size=\"" + n3(fs) + "\" text-anchor=\"" + (esq ? "start" : "middle") + "\" fill=\"#111\"" + (neg ? " font-weight=\"bold\"" : "") + ">" + esc(c) + "</text>";
       }); y += rh;
     }
     if (cab.length) linha(cab, "#eef2f5", true, "#333", null);

@@ -912,7 +912,10 @@
 .pv-papel [data-pv-escala] { cursor: pointer; border-radius: 0.6mm; }
 .pv-papel [data-pv-escala]:hover { background: rgba(26,108,181,.14); color: #1a6cb5; }
 .pv-papel [data-pv-cr]:hover { fill-opacity: .10; }
-.pv-papel [data-pv-alca] { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; box-sizing: border-box; background: #fff; border: 2px solid #1a6cb5; border-radius: 2px; cursor: nwse-resize; z-index: 3; }
+.pv-papel [data-pv-alca="1"] { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; box-sizing: border-box; background: #fff; border: 2px solid #1a6cb5; border-radius: 2px; cursor: nwse-resize; z-index: 3; }
+/* alça de coluna da tabela (17/12/2026): a faixa inteira da divisa; a regra de cima é só a do canto da vista */
+.pv-papel [data-pv-alca="col"] { position: absolute; top: 0; bottom: 0; height: auto; right: auto; cursor: col-resize; z-index: 3; background: rgba(26,108,181,.18); border: 0; box-sizing: border-box; }
+.pv-papel [data-pv-alca="col"]:hover { background: rgba(26,108,181,.35); }
 /* VISTA ATIVADA: o resto da folha esmaece; a vista ativa ganha o contorno laranja */
 .pv-papel.pv-ativa [data-pv-bloco]:not([data-pv-on]), .pv-papel.pv-ativa [data-pr-carimbo] { opacity: .32; }
 .pv-papel.pv-ativa [data-pv-on] { outline: 0.5mm dashed #d9822b; outline-offset: 0.5mm; cursor: grab; }

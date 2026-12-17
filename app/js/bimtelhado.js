@@ -1952,7 +1952,13 @@
         g.n++; g.area += num(r.area, 0); g.areaProj += num(r.areaProjecao, 0);
         r.aguas.forEach(function (ag) { if (ag.pct > 0 && g.pcts.indexOf(ag.pct) < 0) g.pcts.push(ag.pct); });
         g.cumeeira += num(r.linhas.cumeeira, 0); g.espigao += num(r.linhas.espigao, 0); g.rincao += num(r.linhas.rincao, 0);
-        var pk = t.pacote && t.pacote.ok && t.pacote.medidas ? t.pacote.medidas.telhasUn : null;
+        /* ⚠ TELHAS (17/12/2026): o quadro mostrava "—" em todo telhado. O pacote zerava telhasUn quando a composição SINAPI já
+           inclui a telha (certo para o ORÇAMENTO), e o telhado sem pacote não contava nada. Agora: as peças do pacote
+           (telhasPecas) ou, sem pacote, a mesma conta pela geometria das águas; sem rendimento no catálogo, "—". */
+        var med = t.pacote && t.pacote.ok && t.pacote.medidas ? t.pacote.medidas : null, pk = null;
+        if (med && fin(med.telhasPecas) && med.telhasPecas > 0) pk = med.telhasPecas;
+        else if (med && fin(med.telhasUn) && med.telhasUn > 0) pk = med.telhasUn;
+        else { var ESq = dep("BimTelhadoEstrut", "./bimtelhadoestrut.js"); try { pk = ESq && ESq.telhasDaGeometria ? ESq.telhasDaGeometria(t, BimTelhado.telha(t.tipoId)) : null; } catch (eTq) { pk = null; } }
         if (fin(pk) && pk > 0 && !plano) g.telhas += pk; else g.telhasOk = false;
         r.calhas.forEach(function (c) { g.calha += num(c.comprimento, 0); });
         r.rufos.forEach(function (u) { if (u.tipo !== "testeira") g.rufo += num(u.comprimento, 0); });
@@ -1968,9 +1974,9 @@
         var inc = !g.pcts.length ? "—" : (mn === mx ? pctTxt(mn) + "%" : pctTxt(mn) + "–" + pctTxt(mx) + "%");
         return [g.tipo, inc, m(g.area), g.telhasOk && g.telhas > 0 ? String(Math.round(g.telhas)) : "—", m(g.cumeeira), m(g.espigao), m(g.rincao), m(g.calha, temC || g.calha > 0), m(g.rufo, temC || g.rufo > 0)];
       });
-      var tot = grupos.reduce(function (a, g) { a.area += g.area; return a; }, { area: 0 });
+      var tot = grupos.reduce(function (a, g) { a.area += g.area; a.telhas += g.telhas; if (!(g.telhasOk && g.telhas > 0)) a.telhasOk = false; return a; }, { area: 0, telhas: 0, telhasOk: true });
       if (!linhas.length) linhas.push(["Nenhum telhado", "—", "—", "—", "—", "—", "—", "—", "—"]);
-      else if (linhas.length > 1) linhas.push(["TOTAL", "", m(tot.area), "", "", "", "", "", ""]);
+      else if (linhas.length > 1) linhas.push(["TOTAL", "", m(tot.area), tot.telhasOk ? String(Math.round(tot.telhas)) : "", "", "", "", "", ""]);
       return { titulo: "INFORMAÇÕES SOBRE A COBERTURA", cabecalho: ["Tipo de telha", "Inclinação", "Área (m²)", "Telhas (un)", "Cumeeira (m)", "Espigão (m)", "Rincão (m)", "Calha (m)", "Rufo (m)"],
                linhas: linhas, dados: { grupos: grupos, areaTotal: r2(tot.area) }, avisos: [] };
     },

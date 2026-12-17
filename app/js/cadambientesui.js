@@ -31,7 +31,7 @@
     },
     cotaDe: function (nivelId) { var r = 0; this.niveis().forEach(function (n) { if (String(n.id) === String(nivelId)) r = +n.y || 0; }); return r; },
     _chave: function (nivelId) {
-      return String(nivelId) + "|" + arr(B2().cadLista(nivelId)).map(function (v) { return [v.id, v.dx, v.dy, v.rot || 0].join(","); }).join(";");
+      return String(nivelId) + "|" + arr(B2().cadLista(nivelId)).map(function (v) { return [v.id, v.dx, v.dy, v.rot || 0, B2()._cadMem && B2()._cadMem[v.id] ? 1 : 0].join(",");   /* ⚠ o desenho chega do banco depois: sem o 0/1, a análise feita só com parte dele ficava no cache */ }).join(";");
     },
     analisar: function (nivelId) {
       var Cm = A(), b2 = B2(); if (!Cm || !b2 || !b2.cadGeometria) return null;

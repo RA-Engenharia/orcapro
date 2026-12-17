@@ -1073,6 +1073,10 @@
       if (!p || !g) return Promise.resolve({ ok: false });
       if (g._bloqueado && g._bloqueado()) return Promise.resolve({ ok: false });
       if (!global.OpFormato || !global.BimBcf) { toast("O formato .opbim não carregou: nada foi salvo.", "erro"); return Promise.resolve({ ok: false }); }
+      /* ⚠ as linhas dos DWG moram no banco (leitura assíncrona): sem esperar, quem trabalhou só no 3D salvava o projeto SEM o desenho */
+      if (!opts._cadPronto && global.Bim2D && global.Bim2D.cadCarregar && g._d2Config && g._d2Config()) {
+        return global.Bim2D.cadCarregar().then(function () { var o2 = {}; Object.keys(opts).forEach(function (k) { o2[k] = opts[k]; }); o2._cadPronto = true; return self.salvar(o2); });
+      }
       try { g._bimEdFlush(); } catch (e0) {}
       p.obraNome = obraNome(p.obraId) || p.obraNome;
       var m;
@@ -1508,8 +1512,7 @@
       if (!g._d2Config || !g._d2Config()) return;
       Object.keys(extras).forEach(function (k) {
         var mc = /^cad-(.+)\.json$/.exec(k); if (!mc || !extras[k] || !Array.isArray(extras[k].s)) return;
-        var tem = null; try { tem = global.localStorage.getItem(global.Bim2D._cadChave(mc[1])); } catch (e) {}
-        if (!tem) global.Bim2D._cadMem[mc[1]] = extras[k];      /* o vínculo CAD que este aparelho não tem: só o que falta */
+        if (!global.Bim2D._cadMem[mc[1]]) global.Bim2D._cadMem[mc[1]] = extras[k];      /* as linhas não mudam depois de vincular: a cópia do arquivo serve até o banco responder */
       });
     },
     /* a vista que estava na frente, se ela ainda existe */

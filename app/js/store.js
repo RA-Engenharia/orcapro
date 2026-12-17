@@ -1402,8 +1402,44 @@
      forma antiga ainda existe no disco deste aparelho. */
   var _logado = {};
 
+  /* ---------- CHAVES GRANDES fora do localStorage (17/12/2026) ----------
+   * ⚠ O vigia de saúde mediu o localStorage do Rogério em 100 % por semanas:
+   * as linhas dos DWG vinculados ao BIM (orcapro:bim:cad:*) ocupavam 4,4 dos
+   * 5,24 M de caracteres, e com ele cheio toda gravação fora do banco
+   * (preferências, equipe, rascunhos) falhava com "Armazenamento CHEIO".
+   * Na abertura, cada chave destes prefixos vai para o banco do js/idb.js e
+   * SÓ sai do localStorage depois de lida de volta igual. Uma por vez (um
+   * DWG tem 600 mil caracteres); valor que não abre como JSON fica onde está.
+   * Quem lê essas chaves (js/bim2dui.js) já procura no banco. */
+  var PREFIXOS_PARA_BANCO = ["orcapro:bim:cad:"];
+  function _moverGrandes() {
+    var I = global.Idb, ks = [], movidas = 0, chars = 0;
+    if (!I || !I.disponivel || !I.disponivel() || typeof localStorage === "undefined") return Promise.resolve({ movidas: 0, caracteres: 0 });
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && PREFIXOS_PARA_BANCO.some(function (p) { return k.indexOf(p) === 0; })) ks.push(k);
+      }
+    } catch (e) {}
+    return ks.reduce(function (pr, k) {
+      return pr.then(function () {
+        var raw = null, v = null;
+        try { raw = localStorage.getItem(k); v = JSON.parse(raw); } catch (e) { v = null; }
+        if (raw == null || v == null) return;
+        return I.set(k, v).then(function () { return I.get(k); }).then(function (w) {
+          if (!w || JSON.stringify(w) !== raw) return;
+          try { localStorage.removeItem(k); movidas++; chars += raw.length; } catch (e) {}
+        }, function () {});
+      });
+    }, Promise.resolve()).then(function () {
+      if (movidas) { try { logMigracao("localStorage", "banco do aparelho", movidas + " desenho(s) CAD (" + Math.round(chars / 1024) + " mil caracteres)"); } catch (e) {} }
+      return { movidas: movidas, caracteres: chars };
+    });
+  }
+
   /* ---------- API pública ---------- */
   var Store = {
+    moverGrandesParaBanco: _moverGrandes,
     adapter: LocalAdapter,
 
     /* =================================================================
@@ -1427,6 +1463,7 @@
           var r = _resumo(); r.atrasou = true; res(r);
         }, TETO_PRONTO_MS) : null;
         _prime().then(function () {
+          try { if (typeof setTimeout === "function") { var tM = setTimeout(function () { _moverGrandes()["catch"](function () {}); }, 1500); if (tM && tM.unref) tM.unref(); } } catch (eM) {}
           if (!feito) { feito = true; if (t && typeof clearTimeout === "function") clearTimeout(t); res(_resumo()); return; }
           /* chegou depois do teto: a tela que abriu trancada se redesenha.
              ⚠ SÓ REDESENHA — nada de evento `storage` por chave: na janela

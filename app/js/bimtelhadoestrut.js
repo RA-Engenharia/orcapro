@@ -783,6 +783,30 @@
     if (fin(tel.recobLongM)) return tel.recobLongM;
     return 0.10;
   }
+  /* PEÇAS DE TELHA PELA GEOMETRIA DAS ÁGUAS (17/12/2026), para o quadro da cobertura do telhado SEM pacote: a mesma conta do
+     pacote sem a galga — colunas pela largura útil, fileiras pelo maior comprimento da peça menos o recobrimento. null = o
+     catálogo não dá rendimento (o quadro mostra "—", nunca número inventado). */
+  function telhasDaGeometria(t, tel) {
+    if (!t || !tel) return null;
+    var ags = arr(t.aguasCalc);
+    if (fin(tel.pecasM2)) { var A = ags.reduce(function (s, a) { return s + num(a && a.area, 0); }, 0); return A > 0 ? Math.ceil(tel.pecasM2 * A - 1e-9) : null; }
+    var lu = larguraUtilDe(tel); if (!(lu > 0)) return null;
+    var Lmax = arr(tel.comprimentos).length ? Math.max.apply(null, tel.comprimentos) : num(tel.comprimentoMaxM, 12), n = 0, ok = false;
+    ags.forEach(function (ag) {
+      var pl = ag && ag.plano, gx = pl ? num(pl.bx, 0) : 0, gz = pl ? num(pl.bz, 0) : 0, gl = Math.sqrt(gx * gx + gz * gz);
+      if (!(gl > 1e-9)) return;
+      var ux = gx / gl, uz = gz / gl, s0 = Infinity, s1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+      arr(ag.pecas).forEach(function (p) { arr(p && p.pts).forEach(function (q) {
+        var s = q.x * ux + q.z * uz, w = -q.x * uz + q.z * ux;
+        if (s < s0) s0 = s; if (s > s1) s1 = s; if (w < t0) t0 = w; if (w > t1) t1 = w;
+      }); });
+      if (!isFinite(s0) || !(t1 > t0)) return;
+      var rampa = (s1 - s0) * num(ag.fator, 1), rec = recobLong(tel, Math.atan(num(ag.inclinacao, 0) / 100) * 180 / Math.PI);
+      var col = Math.ceil((t1 - t0) / lu - 1e-9), lin = rampa <= Lmax ? 1 : Math.ceil((rampa - rec) / Math.max(Lmax - rec, 1e-6) - 1e-9);
+      n += col * lin; ok = true;
+    });
+    return ok ? n : null;
+  }
   /* o perfil transversal da telha: altura (m) acima da face de apoio, no ponto t (m) */
   function perfilFn(tel) {
     var pf = (tel && tel.perfil) || { passo: 0.2, altura: 0.04, esp: 0.01 }, p = pf.passo, A = pf.altura, forma = tel && tel.forma || "ondulada";
@@ -2173,7 +2197,9 @@
     arr(Q.avisos).forEach(function (a) { avisos.push(a); });
     var cont = {}; pecas.forEach(function (o) { cont[o.p] = (cont[o.p] || 0) + 1; delete o.supObra; });
     /* as MEDIDAS do orçamento do modelo (BimTelhado.medidas → servicos do telhado no Orçamento do modelo) */
-    var med = { ripas: 0, caibros: 0, tercas: 0, madeiraM3: 0, acoKg: 0, telhasUn: 0, pregosKg: 0, fixacoesUn: 0, tesourasUn: nTes - num(Q.tesApagadas, 0), pontaletes: 0 };
+    /* telhasPecas: as PEÇAS de telha mesmo quando a composição SINAPI já as inclui (informativo) — só para o quadro da cobertura
+       mostrar quantas telhas; telhasUn continua sendo a medida de ORÇAMENTO (sem repetir o que a composição já cobra) */
+    var med = { ripas: 0, caibros: 0, tercas: 0, madeiraM3: 0, acoKg: 0, telhasUn: 0, telhasPecas: 0, pregosKg: 0, fixacoesUn: 0, tesourasUn: nTes - num(Q.tesApagadas, 0), pontaletes: 0 };
     pecas.forEach(function (o) {
       if (o.p === "ripa") med.ripas += o.L; else if (o.p === "caibro") med.caibros += o.L; else if (o.p === "terca") med.tercas += o.L; else if (o.p === "pontalete") med.pontaletes += o.L;
       /* a madeira da tesoura que vai pela composição SINAPI NÃO entra (já está na composição) */
@@ -2181,6 +2207,7 @@
     });
     med.madeiraM3 += num(Q.excessoM3, 0);   /* REVISOR T5: a seção a mais nas peças editadas das tesouras da composição */
     Q.itens.forEach(function (q) {
+      if (q.grupo === "Telhas" && q.un === "un") med.telhasPecas += q.qtd;
       if (q.informativo) return;   /* detalhamento de composição: não vira medida de orçamento */
       if (q.grupo === "Estrutura do telhado (aço)" && q.un === "kg") med.acoKg += q.qtd;
       else if (q.grupo === "Telhas" && q.un === "un") med.telhasUn += q.qtd;
@@ -2748,6 +2775,7 @@
 
   instalarAjuste();
   var BimTelhadoEstrut = {
+    telhasDaGeometria: telhasDaGeometria,
     PADRAO: PADRAO, SECOES_MADEIRA: SECOES_MADEIRA, FONTE_MADEIRA: FONTE_MADEIRA, secaoMadeira: secaoMadeira,
     gerar: gerar, opLote: opLote, opsSubstituir: opsSubstituir, estruturaDoTelhado: estruturaDoTelhado, quantitativo: quantitativo,
     entradaCalculo: entradaCalculo, verificarAco: verificarAco, resumoDePecas: resumoDePecas,

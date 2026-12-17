@@ -176,6 +176,13 @@
     return s + '</svg>';
   }
 
+  /* ⚠ larguras das colunas de um bloco tabela, a MESMA conta da tela, do PDF e das alças do editor (bimfolhaui):
+     se cada um medir de um jeito, a alça de puxar fica fora da linha que a pessoa vê */
+  function colunasDe(b) {
+    var PRt = global.Prancha, SPt = global.SvgPdf, wa = b && b.amostras ? Math.min(11, b.w * 0.4) : 0;
+    var medT = SPt && SPt.largura ? function (x, fs, ng) { return SPt.largura(String(x), fs, !!ng); } : null;
+    return { wa: wa, medir: medT, cws: PRt && PRt.colunasTabela ? PRt.colunasTabela(b, b.w - wa, medT) : null };
+  }
   function blocoHtml(b, rec, i) {
     var t = '';
     /* B3: desenho na folha — o MESMO SVG (mm) do PDF vetorial (js/folhadesenho.js), na caixa do bloco; a linha de altura zero deixa o traço vazar (overflow visível) */
@@ -210,8 +217,16 @@
       t = '<div data-pv-texto="1" style="font-size:' + fsT + ';line-height:1.3;white-space:pre' + (b.negrito ? ';font-weight:bold' : '') + '">' + (b.linhas || []).map(function (l) { return '<div>' + (l ? esc(l) : '&#160;') + '</div>'; }).join('') + '</div>';
     } else if (b.tipo === 'tabela') {
       var am = b.amostras || null;   /* a legenda da prancha: um quadradinho (svg) antes do texto de cada linha */
-      t = '<table style="border-collapse:collapse;font-size:6.8pt;width:100%"><tr>' + (am ? '<th style="border:0.2mm solid #333;background:#eef2f5;padding:0.3mm 0.8mm"></th>' : '') + (b.cabecalho || []).map(function (h) { return '<th style="border:0.2mm solid #333;background:#eef2f5;padding:0.3mm 0.8mm">' + esc(h) + '</th>'; }).join('') + '</tr>' +
-        (b.linhas || []).map(function (l, li) { return '<tr>' + (am ? '<td style="border:0.2mm solid #999;padding:0.3mm 0.8mm;width:11mm">' + amostraSvg(am[li]) + '</td>' : '') + l.map(function (c) { return '<td style="border:0.2mm solid #999;padding:0.3mm 0.8mm;' + (am ? 'text-align:left' : 'text-align:center') + '">' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+      /* ⚠ AS MESMAS LARGURAS DO PDF (17/12/2026): Prancha.colunasTabela (o texto de cada coluna, ou o que a pessoa puxou no
+         editor) com tabela de largura FIXA — a tabela automática do navegador mostrava certo na tela e o PDF estourava. A letra
+         que não cabe diminui (Prancha.fonteQueCabe), como no PDF. */
+      var PRt = global.Prancha, cd = colunasDe(b), wa = cd.wa, medT = cd.medir, cws = cd.cws;
+      var fsc = function (c, j, ng) { var f = cws && PRt.fonteQueCabe ? PRt.fonteQueCabe(c, cws[j], 2.4, medT, ng) : 2.4; return 'font-size:' + (Math.round(f / 0.3528 * 100) / 100) + 'pt;'; };
+      var cel = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      t = '<table data-pv-tabela="1" style="border-collapse:collapse;font-size:6.8pt;width:100%;table-layout:fixed">' +
+        (cws ? '<colgroup>' + (am ? '<col style="width:' + mm(wa) + '">' : '') + cws.map(function (w) { return '<col style="width:' + mm(w) + '">'; }).join('') + '</colgroup>' : '') + '<tr>' +
+        (am ? '<th style="border:0.2mm solid #333;background:#eef2f5;padding:0.3mm 0.8mm"></th>' : '') + (b.cabecalho || []).map(function (h, j) { return '<th style="border:0.2mm solid #333;background:#eef2f5;padding:0.3mm 0.8mm;' + cel + fsc(h, j, true) + '">' + esc(h) + '</th>'; }).join('') + '</tr>' +
+        (b.linhas || []).map(function (l, li) { return '<tr>' + (am ? '<td style="border:0.2mm solid #999;padding:0.3mm 0.8mm;width:11mm">' + amostraSvg(am[li]) + '</td>' : '') + l.map(function (c, j) { return '<td style="border:0.2mm solid #999;padding:0.3mm 0.8mm;' + cel + fsc(c, j, false) + (am ? 'text-align:left' : 'text-align:center') + '">' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
     }
     var tit = b.titulo ? '<div style="position:absolute;left:0;top:' + mm(b.h + 1) + ';font-size:10pt;white-space:nowrap">' + esc(b.titulo) +
       (b.subtitulo ? '<div style="font-size:7pt">' + esc(b.subtitulo) + '</div>' : '') + '</div>' : '';
@@ -261,7 +276,7 @@
     return h;
   }
 
-  var PranchaUI = { blocoHtml: blocoHtml, folha: folha, documento: documento, viewportSvg: viewportSvg, tituloVista: tituloVista, ESTILO_PAPEL: ESTILO_PAPEL, carimboRA: carimboRA, COR_DESTAQUE: COR_DESTAQUE };
+  var PranchaUI = { colunasDe: colunasDe, blocoHtml: blocoHtml, folha: folha, documento: documento, viewportSvg: viewportSvg, tituloVista: tituloVista, ESTILO_PAPEL: ESTILO_PAPEL, carimboRA: carimboRA, COR_DESTAQUE: COR_DESTAQUE };
   global.PranchaUI = PranchaUI;
   if (typeof module !== 'undefined' && module.exports) module.exports = PranchaUI;
 })(typeof window !== 'undefined' ? window : this);

@@ -14651,7 +14651,7 @@
       var obraM = fonte ? String(fonte.obraId || "geral") : (this._bimSel || "geral");
       var extras = {}, ex0 = (this._opExtras && this._opExtras.obra === obraM) ? this._opExtras.dados : {};
       Object.keys(ex0 || {}).forEach(function (k) { if (!/^cad-/.test(k)) extras[k] = ex0[k]; });
-      if (d2 && d2.cad) Object.keys(d2.cad).forEach(function (nv) { (d2.cad[nv] || []).forEach(function (v) { var dd = Bim2D._cadDados(v.id); if (dd) extras["cad-" + v.id + ".json"] = dd; }); });
+      if (d2 && d2.cad) Object.keys(d2.cad).forEach(function (nv) { (d2.cad[nv] || []).forEach(function (v) { var dd = Bim2D._cadDados(v.id) || (ex0 || {})["cad-" + v.id + ".json"]; if (dd) extras["cad-" + v.id + ".json"] = dd; }); });   /* ⚠ o CAD mora no banco (leitura assíncrona): sem ter chegado ainda, vai a cópia que veio no arquivo — nunca some do .opbim */
       /* HIDRO-3D: as vistas "Isométrico/Planta do ambiente" (bim_vistas com hidIso) vão no arquivo: balões ligados às peças e posições arrastadas */
       try {
         var vhid = fonte ? [] : (Store.listar(eid(), "bim_vistas") || []).filter(function (v) { return v && v.hidIso && String(v.obraId || "") === String(this._bimSel || ""); }, this);
@@ -14701,8 +14701,10 @@
       var rs = r.resumo, mb = Math.round(texto.length / 104857.6) / 10;
       UI.toast("Arquivo do SketchUp gravado (" + String(mb).replace(".", ",") + " MB): " + rs.pecas + " peça(s), " + rs.materiais + " material(is), " + rs.definicoes + " componente(s) de família. No SketchUp: Extensões › OrçaPRO › Importar do OrçaPRO…" + (r.avisos.length ? " Atenção: " + r.avisos.join("; ") + "." : ""), r.avisos.length ? "aviso" : "ok", 11000);
     },
-    _opbimSalvar: function () {
+    _opbimSalvar: function (cadPronto) {
       if (!window.OpFormato || !window.BimBcf) { UI.toast("O formato .opbim não carregou.", "erro"); return; }
+      /* ⚠ as linhas dos DWG moram no banco (leitura assíncrona): traz todas antes de montar, senão o arquivo sai sem o desenho */
+      if (!cadPronto && window.Bim2D && Bim2D.cadCarregar && this._d2Config && this._d2Config()) { var self0 = this; Bim2D.cadCarregar().then(function () { self0._opbimSalvar(true); }); return; }
       var m = this._opbimMontar(), p = m.proj;
       if (!p.modelo.edicao.length && !p.ifcs.length && !p.malhas.length && !m.semFonte.length) { UI.toast("Não há nada no projeto para salvar: abra um IFC ou modele algo.", "aviso"); return; }
       var zip;
@@ -14754,12 +14756,11 @@
           m.niveis.forEach(function (n) { Store.salvar(eid(), "bim_niveis", { id: n.id || Util.uid("niv"), obraId: obraId === "geral" ? null : obraId, nome: n.nome, elevacao: n.elevacao, corte: n.corte, peDireitoDeclarado: n.peDireitoDeclarado }); });
         } catch (eN) {}
       }
-      if (m.desenho2d && this._d2Config()) { try { Bim2D._est = m.desenho2d; Bim2D._cache = {}; Bim2D._cadMem = {}; Bim2D._gravar(); } catch (eD) {} }
+      if (m.desenho2d && this._d2Config()) { try { Bim2D._est = m.desenho2d; Bim2D._cache = {}; Bim2D._cadMem = {}; Bim2D._cadPedido = {}; Bim2D._gravar(); } catch (eD) {} }
       /* linhas dos vínculos CAD que vieram no arquivo */
       Object.keys(r.extras || {}).forEach(function (k) {
         var mc = /^cad-(.+)\.json$/.exec(k); if (!mc || !r.extras[k] || !Array.isArray(r.extras[k].s)) return;
-        Bim2D._cadMem[mc[1]] = r.extras[k];
-        try { localStorage.setItem(Bim2D._cadChave(mc[1]), JSON.stringify(r.extras[k])); } catch (eC) {}
+        try { Bim2D._cadGuardar(mc[1], r.extras[k]); } catch (eC) { Bim2D._cadMem[mc[1]] = r.extras[k]; }   /* no banco, não no localStorage (ver js/bim2dui.js) */
       });
       this._opExtras = { obra: obraId, dados: r.extras || {} };
       /* HIDRO-3D: as vistas do hidro voltam para a obra (idempotente: o id é fixo por obra × ambiente × sistema × tipo) */

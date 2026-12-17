@@ -17421,7 +17421,7 @@ mf.forEach(function (x) { if (x.bytes) { malhas.push({ nome: x.nome, bytes: x.by
 var obraM = fonte ? String(fonte.obraId || "geral") : (this._bimSel || "geral");
 var extras = {}, ex0 = (this._opExtras && this._opExtras.obra === obraM) ? this._opExtras.dados : {};
 Object.keys(ex0 || {}).forEach(function (k) { if (!/^cad-/.test(k)) extras[k] = ex0[k]; });
-if (d2 && d2.cad) Object.keys(d2.cad).forEach(function (nv) { (d2.cad[nv] || []).forEach(function (v) { var dd = Bim2D._cadDados(v.id); if (dd) extras["cad-" + v.id + ".json"] = dd; }); });
+if (d2 && d2.cad) Object.keys(d2.cad).forEach(function (nv) { (d2.cad[nv] || []).forEach(function (v) { var dd = Bim2D._cadDados(v.id) || (ex0 || {})["cad-" + v.id + ".json"]; if (dd) extras["cad-" + v.id + ".json"] = dd; }); });
 try {
 var vhid = fonte ? [] : (Store.listar(eid(), "bim_vistas") || []).filter(function (v) { return v && v.hidIso && String(v.obraId || "") === String(this._bimSel || ""); }, this);
 if (vhid.length) extras["hid-vistas.json"] = { versao: 1, vistas: JSON.parse(JSON.stringify(vhid)) };
@@ -17464,8 +17464,9 @@ if (!self._opBaixar(arq, texto, "application/json")) return;
 var rs = r.resumo, mb = Math.round(texto.length / 104857.6) / 10;
 UI.toast("Arquivo do SketchUp gravado (" + String(mb).replace(".", ",") + " MB): " + rs.pecas + " peça(s), " + rs.materiais + " material(is), " + rs.definicoes + " componente(s) de família. No SketchUp: Extensões › OrçaPRO › Importar do OrçaPRO…" + (r.avisos.length ? " Atenção: " + r.avisos.join("; ") + "." : ""), r.avisos.length ? "aviso" : "ok", 11000);
 },
-_opbimSalvar: function () {
+_opbimSalvar: function (cadPronto) {
 if (!window.OpFormato || !window.BimBcf) { UI.toast("O formato .opbim não carregou.", "erro"); return; }
+if (!cadPronto && window.Bim2D && Bim2D.cadCarregar && this._d2Config && this._d2Config()) { var self0 = this; Bim2D.cadCarregar().then(function () { self0._opbimSalvar(true); }); return; }
 var m = this._opbimMontar(), p = m.proj;
 if (!p.modelo.edicao.length && !p.ifcs.length && !p.malhas.length && !m.semFonte.length) { UI.toast("Não há nada no projeto para salvar: abra um IFC ou modele algo.", "aviso"); return; }
 var zip;
@@ -17517,11 +17518,10 @@ if (velhos.length) Store.excluirVarios(eid(), "bim_niveis", velhos);
 m.niveis.forEach(function (n) { Store.salvar(eid(), "bim_niveis", { id: n.id || Util.uid("niv"), obraId: obraId === "geral" ? null : obraId, nome: n.nome, elevacao: n.elevacao, corte: n.corte, peDireitoDeclarado: n.peDireitoDeclarado }); });
 } catch (eN) {}
 }
-if (m.desenho2d && this._d2Config()) { try { Bim2D._est = m.desenho2d; Bim2D._cache = {}; Bim2D._cadMem = {}; Bim2D._gravar(); } catch (eD) {} }
+if (m.desenho2d && this._d2Config()) { try { Bim2D._est = m.desenho2d; Bim2D._cache = {}; Bim2D._cadMem = {}; Bim2D._cadPedido = {}; Bim2D._gravar(); } catch (eD) {} }
 Object.keys(r.extras || {}).forEach(function (k) {
 var mc = /^cad-(.+)\.json$/.exec(k); if (!mc || !r.extras[k] || !Array.isArray(r.extras[k].s)) return;
-Bim2D._cadMem[mc[1]] = r.extras[k];
-try { localStorage.setItem(Bim2D._cadChave(mc[1]), JSON.stringify(r.extras[k])); } catch (eC) {}
+try { Bim2D._cadGuardar(mc[1], r.extras[k]); } catch (eC) { Bim2D._cadMem[mc[1]] = r.extras[k]; }
 });
 this._opExtras = { obra: obraId, dados: r.extras || {} };
 try {
@@ -91217,5 +91217,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=e23002137b"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=e09f8eb205","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=b17aea13cc"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=1d6f340b44"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=e09f8eb205","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=b17aea13cc"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map
