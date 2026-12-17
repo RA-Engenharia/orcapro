@@ -16320,7 +16320,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       /* MARCADOR AUTOMÁTICO (js/bimmarcaauto.js, 16/12/2026): porta/janela nasce com o identificador da planta aberta — num LOTE com a
          peça, para UM Ctrl+Z tirar as duas (a etiqueta solta ficaria órfã). Sem planta aberta ou com a opção desligada: a peça sozinha. */
       var ltM = null;
-      try { if (window.BimMarcaAuto) { ltM = BimMarcaAuto.aoColocar(JSON.parse(JSON.stringify(opH)), fam); if (ltM) ltM = BimEdit.sanear([ltM])[0] || null; } } catch (_eM) { ltM = null; }
+      try { if (window.BimMarcaAuto) { ltM = BimMarcaAuto.aoColocar(JSON.parse(JSON.stringify(opH)), fam, ph.parede); if (ltM) ltM = BimEdit.sanear([ltM])[0] || null; } } catch (_eM) { ltM = null; }
       editOp(ltM || opH);
       S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado)' + (ltM ? ', com o identificador' : '') + '. Clique em outra parede, ou Esc.');
     } else {

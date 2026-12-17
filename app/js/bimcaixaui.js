@@ -92,7 +92,24 @@
       try { if (global.BimFavoritosUI && global.BimFavoritosUI.ligarCaixa) global.BimFavoritosUI.ligarCaixa(corpo); } catch (eF) {}
       this._el = cx; this._sig = ""; this._disc = null;
       this.sincronizar();
+      /* a altura da faixa muda com a janela: refaz a conta do compacto (ResizeObserver; sem ele, o resize da janela) */
+      try {
+        if (global.ResizeObserver) { this._ro = new global.ResizeObserver(function () { self._ajustarAltura(); }); this._ro.observe(corpo); }
+        else global.addEventListener("resize", function () { self._ajustarAltura(); });
+      } catch (eR) {}
       return cx;
+    },
+    /* ⚠ COMPACTO SÓ QUANDO NÃO CABE (17/12/2026): a 1440 × 900, na disciplina Civil (22 botões), a lista passava 93 px da faixa e o
+       grupo Documentar ficava inteiro abaixo da dobra (pendência da rodada Archicad). Com a lista maior que a faixa, os botões
+       descem de 32 para 27 px; com espaço, ficam os 32 de sempre (o e2e-bim-caixa mede os dois). */
+    _ajustarAltura: function () {
+      var cx = this.elemento() || this._el; if (!cx) return false;
+      var corpo = cx.querySelector('[data-bcx="corpo"]'); if (!corpo) return false;
+      var era = cx.getAttribute("data-compacta") === "1";
+      if (era) cx.removeAttribute("data-compacta");
+      var h = corpo.clientHeight, precisa = h > 0 && corpo.scrollHeight > h + 1;
+      if (precisa) cx.setAttribute("data-compacta", "1");
+      return precisa;
     },
     elemento: function () { return this._el && document.body.contains(this._el) ? this._el : null; },
     recolhida: function () { var e = this.elemento(); return !!(e && e.getAttribute("data-recolhida") === "1"); },
@@ -138,6 +155,7 @@
       else this._acender(corpo, est);
       cx.setAttribute("data-bcx-disc", disc);
       this._sig = sig;
+      this._ajustarAltura();
       return true;
     },
     _desenhar: function (corpo, grupos, est) {

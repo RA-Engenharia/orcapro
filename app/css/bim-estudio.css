@@ -787,3 +787,12 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-nav-etapa select {
   flex: 1 1 auto; min-width: 0; height: 24px; padding: 0 4px; border: 1px solid var(--rv-linha); border-radius: 4px;
   background: var(--rv-painel-bg); color: var(--rv-painel-tx); font: inherit; font-size: var(--bim-f-11, 11px); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-nav-etapa select:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
+/* BARRA DA VISTA: alternador LIGADO à vista (Subjacente, recorte…) — o fundo de 14 % sozinho não se distinguia do desligado
+   num relance (pendência da rodada Archicad, 17/12/2026): o texto e o ícone na cor de destaque e um traço embaixo. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-vb[aria-pressed="true"]:not(:disabled) {
+  color: var(--ic-acento, #1663c7); box-shadow: inset 0 -2px 0 var(--ic-acento, #1663c7); font-weight: 600; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-vb[aria-pressed="true"]:not(:disabled) svg { color: var(--ic-acento, #1663c7); }
+/* CAIXA COMPACTA (js/bimcaixaui.js _ajustarAltura): só quando a lista não cabe na faixa — 27 px em vez de 32 */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa[data-compacta="1"] .bcx-item { height: 27px; flex: 0 0 27px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa[data-compacta="1"] .bcx-bt { height: 27px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa[data-compacta="1"] .bcx-grupo { padding: 2px 0; }

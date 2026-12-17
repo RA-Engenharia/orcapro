@@ -12459,7 +12459,7 @@ if (meia <= 0) { S._hint('A parede (' + ph.parede.comprimento.toFixed(2).replace
 var t = Math.max(-meia, Math.min(meia, BimEdit.tNaParede(ph.parede, ph.ponto)));
 var opH = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, host: { id: ph.parede.id, t: Math.round(t * 1000) / 1000 }, inst: fsel.inst || {} };
 var ltM = null;
-try { if (window.BimMarcaAuto) { ltM = BimMarcaAuto.aoColocar(JSON.parse(JSON.stringify(opH)), fam); if (ltM) ltM = BimEdit.sanear([ltM])[0] || null; } } catch (_eM) { ltM = null; }
+try { if (window.BimMarcaAuto) { ltM = BimMarcaAuto.aoColocar(JSON.parse(JSON.stringify(opH)), fam, ph.parede); if (ltM) ltM = BimEdit.sanear([ltM])[0] || null; } } catch (_eM) { ltM = null; }
 editOp(ltM || opH);
 S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado)' + (ltM ? ', com o identificador' : '') + '. Clique em outra parede, ou Esc.');
 } else {

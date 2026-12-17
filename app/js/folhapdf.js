@@ -243,16 +243,48 @@
     (b.linhas || []).forEach(function (l, i) { if (l) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + i * fs * 1.3 + fs * 1.0) + "\" font-size=\"" + n3(fs) + "\" fill=\"#111\"" + (b.negrito ? " font-weight=\"bold\"" : "") + ">" + esc(l) + "</text>"; });
     return s;
   }
+  /* ⚠ LEGENDA DA FOLHA (17/12/2026): a tabela com `amostras` (Construir e Demolir) saía no PDF sem os quadradinhos de cor
+     e sem o título LEGENDA — só o texto centralizado, e o engenheiro não sabia qual cor era o quê. Agora sai como na tela
+     (js/pranchaui.js amostraSvg): coluna de 11 mm com a amostra, texto à esquerda e o título embaixo. */
+  function cortarSeg(x1, y1, x2, y2, rx, ry, rw, rh) {   /* o trecho do segmento dentro do retângulo (Liang-Barsky); null = fora */
+    var t0 = 0, t1 = 1, dx = x2 - x1, dy = y2 - y1, p = [-dx, dx, -dy, dy], q = [x1 - rx, rx + rw - x1, y1 - ry, ry + rh - y1];
+    for (var k = 0; k < 4; k++) {
+      if (p[k] === 0) { if (q[k] < 0) return null; continue; }
+      var r = q[k] / p[k];
+      if (p[k] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+    }
+    return [x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy];
+  }
+  function amostraPdf(a, x, y, w, h) {
+    if (!a) return "";
+    var cor = /^#[0-9a-fA-F]{6}$/.test(String(a.cor || "")) ? a.cor : "#000000", fill = /^#[0-9a-fA-F]{6}$/.test(String(a.fill || "")) ? a.fill : "none";
+    var s = "<rect x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\" fill=\"" + fill + "\" stroke=\"" + cor + "\" stroke-width=\"0.3\"" + (a.tracejado ? " stroke-dasharray=\"1.2 0.8\"" : "") + "/>";
+    if (a.hachura) {
+      var d = "", i, c;
+      function seg(ax, ay, bx, by) { c = cortarSeg(ax, ay, bx, by, x, y, w, h); if (c) d += "M" + n3(c[0]) + " " + n3(c[1]) + "L" + n3(c[2]) + " " + n3(c[3]); }
+      for (i = -h; i <= w; i += 1.4) seg(x + i, y + h, x + i + h, y);
+      if (a.hachura === "drywall") for (i = -h; i <= w; i += 1.4) seg(x + i, y, x + i + h, y + h);
+      if (d) s += "<path d=\"" + d + "\" stroke=\"" + cor + "\" stroke-width=\"0.18\" fill=\"none\"/>";
+    }
+    return s;
+  }
   function blocoTabela(b) {
-    var cab = b.cabecalho || [], nc = Math.max(cab.length, ((b.linhas || [])[0] || []).length, 1), cw = b.w / nc, rh = 3.4, s = "", y = b.y;
-    function linha(cel, fundo, neg, bord) {
+    var am = b.amostras && b.amostras.length ? b.amostras : null, wa = am ? Math.min(11, b.w * 0.4) : 0;
+    var cab = b.cabecalho || [], nc = Math.max(cab.length, ((b.linhas || [])[0] || []).length, 1), cw = (b.w - wa) / nc, rh = 3.4, s = "", y = b.y;
+    function linha(cel, fundo, neg, bord, li) {
+      if (am) {
+        s += "<rect x=\"" + n3(b.x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(wa) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>";
+        if (li != null) s += amostraPdf(am[li], b.x + 1, y + 0.5, wa - 2, rh - 1);
+      }
       cel.forEach(function (c, j) {
-        s += "<rect x=\"" + n3(b.x + j * cw) + "\" y=\"" + n3(y) + "\" width=\"" + n3(cw) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>" +
-          "<text x=\"" + n3(b.x + j * cw + cw / 2) + "\" y=\"" + n3(y + 2.4) + "\" font-size=\"2.4\" text-anchor=\"middle\" fill=\"#111\"" + (neg ? " font-weight=\"bold\"" : "") + ">" + esc(c) + "</text>";
+        var x0 = b.x + wa + j * cw, esq = am && li != null;
+        s += "<rect x=\"" + n3(x0) + "\" y=\"" + n3(y) + "\" width=\"" + n3(cw) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>" +
+          "<text x=\"" + n3(esq ? x0 + 0.8 : x0 + cw / 2) + "\" y=\"" + n3(y + 2.4) + "\" font-size=\"2.4\" text-anchor=\"" + (esq ? "start" : "middle") + "\" fill=\"#111\"" + (neg ? " font-weight=\"bold\"" : "") + ">" + esc(c) + "</text>";
       }); y += rh;
     }
-    if (cab.length) linha(cab, "#eef2f5", true, "#333");
-    (b.linhas || []).forEach(function (l) { linha(l, null, false, "#999"); });
+    if (cab.length) linha(cab, "#eef2f5", true, "#333", null);
+    (b.linhas || []).forEach(function (l, li) { linha(l, null, false, "#999", li); });
+    if (b.titulo) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(y + 4.5) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>";
     return s;
   }
   function coluna(P, pr, g) {

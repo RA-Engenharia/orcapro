@@ -41078,16 +41078,45 @@ var fs = b.alt > 0 ? b.alt / 0.716 : 2.822, s = "";
 (b.linhas || []).forEach(function (l, i) { if (l) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(b.y + i * fs * 1.3 + fs * 1.0) + "\" font-size=\"" + n3(fs) + "\" fill=\"#111\"" + (b.negrito ? " font-weight=\"bold\"" : "") + ">" + esc(l) + "</text>"; });
 return s;
 }
+function cortarSeg(x1, y1, x2, y2, rx, ry, rw, rh) {
+var t0 = 0, t1 = 1, dx = x2 - x1, dy = y2 - y1, p = [-dx, dx, -dy, dy], q = [x1 - rx, rx + rw - x1, y1 - ry, ry + rh - y1];
+for (var k = 0; k < 4; k++) {
+if (p[k] === 0) { if (q[k] < 0) return null; continue; }
+var r = q[k] / p[k];
+if (p[k] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+}
+return [x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy];
+}
+function amostraPdf(a, x, y, w, h) {
+if (!a) return "";
+var cor = /^#[0-9a-fA-F]{6}$/.test(String(a.cor || "")) ? a.cor : "#000000", fill = /^#[0-9a-fA-F]{6}$/.test(String(a.fill || "")) ? a.fill : "none";
+var s = "<rect x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\" fill=\"" + fill + "\" stroke=\"" + cor + "\" stroke-width=\"0.3\"" + (a.tracejado ? " stroke-dasharray=\"1.2 0.8\"" : "") + "/>";
+if (a.hachura) {
+var d = "", i, c;
+function seg(ax, ay, bx, by) { c = cortarSeg(ax, ay, bx, by, x, y, w, h); if (c) d += "M" + n3(c[0]) + " " + n3(c[1]) + "L" + n3(c[2]) + " " + n3(c[3]); }
+for (i = -h; i <= w; i += 1.4) seg(x + i, y + h, x + i + h, y);
+if (a.hachura === "drywall") for (i = -h; i <= w; i += 1.4) seg(x + i, y, x + i + h, y + h);
+if (d) s += "<path d=\"" + d + "\" stroke=\"" + cor + "\" stroke-width=\"0.18\" fill=\"none\"/>";
+}
+return s;
+}
 function blocoTabela(b) {
-var cab = b.cabecalho || [], nc = Math.max(cab.length, ((b.linhas || [])[0] || []).length, 1), cw = b.w / nc, rh = 3.4, s = "", y = b.y;
-function linha(cel, fundo, neg, bord) {
+var am = b.amostras && b.amostras.length ? b.amostras : null, wa = am ? Math.min(11, b.w * 0.4) : 0;
+var cab = b.cabecalho || [], nc = Math.max(cab.length, ((b.linhas || [])[0] || []).length, 1), cw = (b.w - wa) / nc, rh = 3.4, s = "", y = b.y;
+function linha(cel, fundo, neg, bord, li) {
+if (am) {
+s += "<rect x=\"" + n3(b.x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(wa) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>";
+if (li != null) s += amostraPdf(am[li], b.x + 1, y + 0.5, wa - 2, rh - 1);
+}
 cel.forEach(function (c, j) {
-s += "<rect x=\"" + n3(b.x + j * cw) + "\" y=\"" + n3(y) + "\" width=\"" + n3(cw) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>" +
-"<text x=\"" + n3(b.x + j * cw + cw / 2) + "\" y=\"" + n3(y + 2.4) + "\" font-size=\"2.4\" text-anchor=\"middle\" fill=\"#111\"" + (neg ? " font-weight=\"bold\"" : "") + ">" + esc(c) + "</text>";
+var x0 = b.x + wa + j * cw, esq = am && li != null;
+s += "<rect x=\"" + n3(x0) + "\" y=\"" + n3(y) + "\" width=\"" + n3(cw) + "\" height=\"" + rh + "\" fill=\"" + (fundo || "none") + "\" stroke=\"" + bord + "\" stroke-width=\"0.2\"/>" +
+"<text x=\"" + n3(esq ? x0 + 0.8 : x0 + cw / 2) + "\" y=\"" + n3(y + 2.4) + "\" font-size=\"2.4\" text-anchor=\"" + (esq ? "start" : "middle") + "\" fill=\"#111\"" + (neg ? " font-weight=\"bold\"" : "") + ">" + esc(c) + "</text>";
 }); y += rh;
 }
-if (cab.length) linha(cab, "#eef2f5", true, "#333");
-(b.linhas || []).forEach(function (l) { linha(l, null, false, "#999"); });
+if (cab.length) linha(cab, "#eef2f5", true, "#333", null);
+(b.linhas || []).forEach(function (l, li) { linha(l, null, false, "#999", li); });
+if (b.titulo) s += "<text x=\"" + n3(b.x) + "\" y=\"" + n3(y + 4.5) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>";
 return s;
 }
 function coluna(P, pr, g) {
@@ -131808,7 +131837,20 @@ ev.preventDefault();
 try { if (global.BimFavoritosUI && global.BimFavoritosUI.ligarCaixa) global.BimFavoritosUI.ligarCaixa(corpo); } catch (eF) {}
 this._el = cx; this._sig = ""; this._disc = null;
 this.sincronizar();
+try {
+if (global.ResizeObserver) { this._ro = new global.ResizeObserver(function () { self._ajustarAltura(); }); this._ro.observe(corpo); }
+else global.addEventListener("resize", function () { self._ajustarAltura(); });
+} catch (eR) {}
 return cx;
+},
+_ajustarAltura: function () {
+var cx = this.elemento() || this._el; if (!cx) return false;
+var corpo = cx.querySelector('[data-bcx="corpo"]'); if (!corpo) return false;
+var era = cx.getAttribute("data-compacta") === "1";
+if (era) cx.removeAttribute("data-compacta");
+var h = corpo.clientHeight, precisa = h > 0 && corpo.scrollHeight > h + 1;
+if (precisa) cx.setAttribute("data-compacta", "1");
+return precisa;
 },
 elemento: function () { return this._el && document.body.contains(this._el) ? this._el : null; },
 recolhida: function () { var e = this.elemento(); return !!(e && e.getAttribute("data-recolhida") === "1"); },
@@ -131850,6 +131892,7 @@ if (forma !== this._forma || !corpo.firstChild) { this._desenhar(corpo, grupos, 
 else this._acender(corpo, est);
 cx.setAttribute("data-bcx-disc", disc);
 this._sig = sig;
+this._ajustarAltura();
 return true;
 },
 _desenhar: function (corpo, grupos, est) {
@@ -132514,15 +132557,29 @@ try { var F = global.BimFavoritosUI; if (F && F.categoriaFamilia) return F.categ
 return "";
 },
 ligado: function () { try { var B = global.BimBarraOpcoes; return !(B && B.cfg && B.cfg("familia").marcar === false); } catch (e) { return true; } },
-aoColocar: function (opFam, fam) {
+aoColocar: function (opFam, fam, parede) {
 var cat = fam && CATS[fam.categoria] ? fam.categoria : this._categoria(opFam && opFam.famId);
 if (!CATS[cat] || !this.ligado()) return null;
 var AN = global.BimAnot, T = AN && AN.P5UI, P5 = AN && AN.P5;
 if (!T || !P5 || !T.ativoP5 || !T.ativoP5()) return null;
-var d = null; try { d = this._plantaAberta(); } catch (e) { d = null; }
+var d = null; try { d = this._plantaAberta() || this._plantaDoNivel(parede); } catch (e) { d = null; }
 if (!d || !d.id) return null;
 var param = P5.CATS && P5.CATS[cat] ? P5.CATS[cat].param : "ALL_MODEL_MARK";
 return lote(opFam, cat, d.id, param, "marca-" + opFam.id + "-" + Date.now().toString(36));
+},
+_plantaDoNivel: function (parede) {
+var P = global.Bim2D; if (!parede || !P || !P.niveis || !P.idPlanta || !P.def) return null;
+var L = []; try { L = P.niveis() || []; } catch (e) { L = []; }
+var n = null, nid = parede.nivelId != null ? String(parede.nivelId) : "";
+if (nid) n = L.filter(function (x) { return x && String(x.id) === nid; })[0] || null;
+if (!n) {
+var base = Number(parede.cy) - Number(parede.altura) / 2;
+if (!isFinite(base)) return null;
+L.forEach(function (x) { if (x && isFinite(+x.y) && +x.y <= base + 0.05 && (!n || +x.y > +n.y)) n = x; });
+}
+if (!n) return null;
+var id = P.idPlanta(n.id), d = null; try { d = P.def(id); } catch (e2) { d = null; }
+return d && d.id ? d : (VISTA_RE.test(id) ? { id: id } : null);
 },
 _plantaAberta: function () {
 var G = global.Gestao, P = global.Bim2D, at = null;
@@ -241159,7 +241216,7 @@ c("fx-filtros", "Filtros", "categorias", "Filtros da vista: as regras de visibil
 c("fx-linhas-finas", "Linhas finas", "desLinha", "Mostra todas as linhas das vistas 2D com a espessura mínima, para conferir detalhe sem o peso das penas. Não muda a impressão nem o PDF.", { tipo: "alterna" }),
 c("fx-linhas-ocultas-exibir", "Exibir linhas ocultas", "olho", "Mostra tracejadas, no {3D}, as arestas dos elementos selecionados que estão escondidas atrás de outros."),
 c("fx-linhas-ocultas-remover", "Remover linhas ocultas", "olhoFechado", "Tira o tracejado das linhas ocultas dos selecionados (sem seleção: de todos)."),
-c("fx-vista-3d", "Vista 3D", "casa", "Vista 3D padrão: volta para a vista {3D} e enquadra o modelo inteiro.", { grande: true }),
+c("fx-vista-3d", "Vista 3D", "vista3d", "Vista 3D padrão: volta para a vista {3D} e enquadra o modelo inteiro.", { grande: true }),
 c("fx-recuperar-vista", "Recuperar\nvista 3D", "ciclo", "O 3D sumiu ou não volta? Desliga o que pode estar escondendo o modelo (caixa de corte, planta, corte, isolar/ocultar temporário, 4D), enquadra o modelo inteiro e, se a placa de vídeo descartou o desenho, cria o 3D de novo. Nada do modelo muda. Atalho: RV."),
 c("fx-titulo-folha", "Título da vista", "nota", "Título da vista na folha (número, nome e escala debaixo do desenho): com uma vista posicionada selecionada, mostra ou esconde o dela; sem seleção, põe o título em todas as vistas da folha."),
 c("fx-carimbo", "Carimbo", "assinar", "Carimbo da folha: com uma folha aberta, os campos do carimbo (obra, prancha, escala, revisão, responsável) ficam em Propriedades. Sem folha, abre as Pranchas."),

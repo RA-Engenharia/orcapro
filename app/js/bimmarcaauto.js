@@ -15,9 +15,10 @@
  *    um LOTE com a op `identificar` (o mesmo jeito da luminária que nasce com a
  *    ligação, js/eletilumui.js). Duas ops soltas deixariam a etiqueta órfã
  *    depois do primeiro Ctrl+Z.
- *  · Só com uma PLANTA aberta (o identificador é da vista). No 3D não há
- *    planta ativa: a peça nasce sem etiqueta, como antes — e o "Identificar
- *    todos" continua para isso.
+ *  · O identificador é da vista: na planta aberta, nela. No 3D (17/12/2026,
+ *    pendência da rodada Archicad) vai para a PLANTA DO NÍVEL da parede que
+ *    recebe a peça — antes a porta posta no 3D nascia sem P01 e a prancha saía
+ *    sem ele.
  *
  *   PURO (Node-testável): lote(opFam, cat, vistaId, param, idLote)
  *   TELA: catArmada(), aoColocar(opFam, fam) — chamado pelo js/bim.js
@@ -54,16 +55,31 @@
     },
     ligado: function () { try { var B = global.BimBarraOpcoes; return !(B && B.cfg && B.cfg("familia").marcar === false); } catch (e) { return true; } },
     /* o js/bim.js chama ao colocar a família NUMA PAREDE. → o lote (peça + etiqueta) ou null (a peça vai sozinha, como antes) */
-    aoColocar: function (opFam, fam) {
+    aoColocar: function (opFam, fam, parede) {
       var cat = fam && CATS[fam.categoria] ? fam.categoria : this._categoria(opFam && opFam.famId);
       if (!CATS[cat] || !this.ligado()) return null;
       var AN = global.BimAnot, T = AN && AN.P5UI, P5 = AN && AN.P5;
       if (!T || !P5 || !T.ativoP5 || !T.ativoP5()) return null;
-      /* a planta ABERTA (não a padrão): no 3D não há vista onde a etiqueta apareça — a peça nasce sem ela */
-      var d = null; try { d = this._plantaAberta(); } catch (e) { d = null; }
+      /* a planta ABERTA; no 3D, a planta do nível da parede (sem ela a porta posta no 3D saía sem P01 na prancha) */
+      var d = null; try { d = this._plantaAberta() || this._plantaDoNivel(parede); } catch (e) { d = null; }
       if (!d || !d.id) return null;
       var param = P5.CATS && P5.CATS[cat] ? P5.CATS[cat].param : "ALL_MODEL_MARK";
       return lote(opFam, cat, d.id, param, "marca-" + opFam.id + "-" + Date.now().toString(36));
+    },
+    /* a planta nativa do nível da parede (Bim2D.idPlanta): o nível gravado nela ou, sem ele, o mais alto com o piso até a base dela */
+    _plantaDoNivel: function (parede) {
+      var P = global.Bim2D; if (!parede || !P || !P.niveis || !P.idPlanta || !P.def) return null;
+      var L = []; try { L = P.niveis() || []; } catch (e) { L = []; }
+      var n = null, nid = parede.nivelId != null ? String(parede.nivelId) : "";
+      if (nid) n = L.filter(function (x) { return x && String(x.id) === nid; })[0] || null;
+      if (!n) {
+        var base = Number(parede.cy) - Number(parede.altura) / 2;
+        if (!isFinite(base)) return null;
+        L.forEach(function (x) { if (x && isFinite(+x.y) && +x.y <= base + 0.05 && (!n || +x.y > +n.y)) n = x; });
+      }
+      if (!n) return null;
+      var id = P.idPlanta(n.id), d = null; try { d = P.def(id); } catch (e2) { d = null; }
+      return d && d.id ? d : (VISTA_RE.test(id) ? { id: id } : null);
     },
     _plantaAberta: function () {
       var G = global.Gestao, P = global.Bim2D, at = null;
