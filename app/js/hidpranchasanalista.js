@@ -29,7 +29,8 @@
   /* hid:geometria-inicio — formatação e diagramação (mm de papel; casas decimais). Nenhum valor de norma aqui: DN, vazão, pressão e declividade vêm do RESULTADO. */
   var K = {
     casas: { pressao_kpa: 1, vazao_ls: 2, perda_m: 2, cota_m: 2, comp_m: 2, decl_pct: 2, uhc: 1 },
-    letra: 2.5, linhaF: 1.9, padF: 1.4, corCab: "#263445", corZebra: "#f1f4f7", corGrupo: "#e3e9f0", vermelho: "#c00000",
+    letra: 2.5, linhaF: 1.9, padF: 1.4, corCab: "#ffffff", corZebra: "#ffffff",   /* ⚠ 17/12/2026 (PDF 11 do Rogério): a rede externa e as pressões ainda saíam com barra escura e zebra; a prancha de referência e o quadro de materiais têm só linha fina */
+    corGrupo: "#e3e9f0", vermelho: "#c00000",
     plano: { fracAlt: 0.46, fracPerfil: 0.28, margem: 8, ci: 2.2, kMax: 60, exagero: 10, setaTam: 1.6, tolVertice: 0.08, niveis: 4, folgaRot: 0.8, maxRotuloLongo: 8 },
     tit: { pontos: "QUADRO DE PRESSÕES NOS PONTOS DE UTILIZAÇÃO", rede: "REDE EXTERNA DE ESGOTO - PLANTA E PERFIL LONGITUDINAL" }
   };
@@ -252,23 +253,25 @@
     linhas.forEach(function (l) { l.forEach(function (c, i) { w[i] = Math.max(w[i], api.larg(txt(c), h) + 2 * pad); }); });
     return w;
   }
-  /* a tabela com cabeçalho escuro e zebra: devolve o y de baixo. api: { larg(s,h), h (letra) } */
+  /* a tabela no padrão da referência (cabeçalho branco em negrito, linhas finas, sem zebra): devolve o y de baixo. api: { larg(s,h), h (letra) } */
   function tabela(D, x, y, cab, linhas, api, opt) {
     opt = opt || {};
     var h = api.h, pad = K.padF, rowH = h * K.linhaF, w = largurasColunas(cab, linhas, api);
     var tot = w.reduce(function (a, b) { return a + b; }, 0), xs = [x];
     w.forEach(function (wi) { xs.push(xs[xs.length - 1] + wi); });
     D.fundo(x, y, tot, rowH, K.corCab);
-    cab.forEach(function (t, i) { D.texto(xs[i] + pad, y + rowH / 2 + h * 0.36, t, h, { peso: 0.2, cor: "#ffffff", attr: ' data-analista="cab"' }); });
-    y += rowH;
+    cab.forEach(function (t, i) { D.texto(xs[i] + pad, y + rowH / 2 + h * 0.36, t, h, { peso: 0.2, attr: ' data-analista="cab"' }); });
+    var yIni = y; D.linha(x, y, x + tot, y, "HID-TABELA");
+    y += rowH; D.linha(x, y, x + tot, y, "HID-TABELA");
     linhas.forEach(function (l, r) {
       if (r % 2) D.fundo(x, y, tot, rowH, K.corZebra);
       l.forEach(function (c, i) {
         var neg = opt.vermelho && opt.vermelho(l, i);
         D.texto(opt.dir && opt.dir(i) ? xs[i + 1] - pad : xs[i] + pad, y + rowH / 2 + h * 0.36, txt(c), h, { al: opt.dir && opt.dir(i) ? "D" : "E", cor: neg ? K.vermelho : undefined, attr: ' data-analista="cel"' });
       });
-      y += rowH;
+      y += rowH; D.linha(x, y, x + tot, y, "HID-COTA");
     });
+    D.linha(x, y, x + tot, y, "HID-TABELA"); xs.forEach(function (xc) { D.linha(xc, yIni, xc, y, "HID-TABELA"); });
     return { y: y, w: tot, xs: xs };
   }
   /* quantas linhas de dados cabem numa folha (para paginar): a altura útil menos o título e o cabeçalho */

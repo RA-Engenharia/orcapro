@@ -45,11 +45,15 @@
   function lerMemoria(obraKey, ls) {
     var L = ls || (global.localStorage || null), v = null;
     try { v = L ? JSON.parse(L.getItem(chave(obraKey)) || "null") : null; } catch (e) { v = null; }
+    /* ⚠ 17/12/2026 (PDF 11 do Rogério, gerado na 1.2.562): "Registro de Chuveiro Cromado 20 mm - TIGRE" continuou no isométrico. Até a 1.2.561 a caixa
+       "nome do produto" nascia MARCADA e a memória da obra gravou chamadaProduto = true sem ninguém escolher; a 1.2.562 mudou o padrão para desligado,
+       mas a memória velha seguia valendo. Só conta o true gravado DEPOIS da mudança (marca vChamada = 2, posta pelo gravarMemoria). */
+    if (v && v.chamadaProduto === true && v.vChamada !== 2) delete v.chamadaProduto;
     return HP().normalizarConfig(v || {});
   }
   function gravarMemoria(obraKey, cfg, ls) {
     var L = ls || (global.localStorage || null);
-    try { if (L) L.setItem(chave(obraKey), JSON.stringify(HP().normalizarConfig(cfg))); return true; } catch (e) { return false; }
+    try { if (L) { var n = HP().normalizarConfig(cfg); n.vChamada = 2; L.setItem(chave(obraKey), JSON.stringify(n)); } return true; } catch (e) { return false; }
   }
   /* os sistemas que o cálculo trouxe (a tela só oferece o que existe) */
   function sistemasDoResultado(r) {
@@ -249,6 +253,8 @@
     var audR = r.auditoria || {}, nRep = audR.reprovadas || 0;
     if (r.liberado === false && (saida.pdf || saida.dxf)) {
       var txNL = "As pranchas saem NÃO LIBERADAS" + (nRep ? " (" + nRep + " folha(s) reprovada(s) pelo auditor)" : "") + (arr(r.avisos).some(function (a) { return /erro pendente/i.test(a); }) ? " e com erro de cálculo pendente" : "") + ".\n\nExportar o PDF/DXF mesmo assim? (não é para obra: só para conferência)";
+      /* 17/12/2026: o PDF 11 saiu sem planta porque "Plantas" estava desmarcado na memória da obra, e nada avisou */
+      var avP = arr(r.avisos).filter(function (a0) { return /Plantas desmarcadas/.test(a0); })[0]; if (avP) txNL += "\n\nAtenção: " + avP;
       var okExp = true; try { okExp = typeof global.confirm === "function" ? !!global.confirm(txNL) : true; } catch (eC) { okExp = true; }
       if (!okExp) { saida = { pdf: false, dxf: false, abas: saida.abas, registro: saida.registro }; r.exportacaoRecusada = true; }
     }

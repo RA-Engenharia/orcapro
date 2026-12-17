@@ -1680,7 +1680,9 @@
     var yy = y + h0 * (1 + KI.caixaAlt * K2.notaLinha);
     itens.forEach(function (it) {
       var dm = it.dim || {}, ds = Object.keys(dm).map(function (k) { return k + "=" + dm[k]; }).join(" "), f = it.fonte || {};
-      c.AP.quebrar(txt(it.codigo) + " - " + txt(it.descricao) + (ds ? " | " + ds : "") + " | " + txt(it.fabricante) + ", p. " + txt(f.pagina), h0, w).forEach(function (ln) {
+      /* ⚠ 17/12/2026 (prancha de referência: tabela código / descrição / EAN da caixa de gordura): o EAN sai quando a FICHA do fabricante o traz (dados.ean do catálogo) — nunca inventado */
+      var ean = arr(it.dados && it.dados.ean).concat(it.ean ? [it.ean] : []).map(txt).filter(Boolean)[0];
+      c.AP.quebrar(txt(it.codigo) + " - " + txt(it.descricao) + (ean ? " | EAN " + ean : "") + (ds ? " | " + ds : "") + " | " + txt(it.fabricante) + ", p. " + txt(f.pagina), h0, w).forEach(function (ln) {
         if (yy + h0 <= yMax) D.texto(x, yy + h0, ln, h0, {});
         yy += h0 * K2.notaLinha;
       });
@@ -4583,6 +4585,9 @@
     var sistemas = escolhidos.filter(function (s) { return s !== "incendio" && s !== "tratamento"; });
     var querInc = !arr(opcoes.sistemas).length || escolhidos.indexOf("incendio") >= 0, querTrat = !arr(opcoes.sistemas).length || escolhidos.indexOf("tratamento") >= 0;
     var CJ = cfg.conjuntos;
+    /* ⚠ 17/12/2026 (PDF 11 do Rogério): com "Plantas" desmarcado na tela a folha 01 saiu só com dois cortes num A1 vazio, sem nenhum recado —
+       parecia defeito do gerador. A escolha vale, mas é dita em voz alta. */
+    if (CJ.plantas === false) avisos.push("Plantas desmarcadas em 'O que sai': as pranchas saem SEM a planta de água fria e esgoto. Marque 'Plantas' para incluí-las.");
     var colunas = (function () { var tr = arr(rede.trechos).filter(function (t) { return t.sistema === "agua_fria"; }); return colunasPublicas(H, tr, opcoes); })();
     nomesPrumadas(modelo, colunas, ix);
     var prefixo = txt(opcoes.prefixo).trim() ? cfg.prefixo : (txt(opcoes.codigo).trim() ? txt(opcoes.codigo).trim().toUpperCase() : cfg.prefixo);

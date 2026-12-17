@@ -29793,7 +29793,8 @@ function fin(v) { return typeof v === "number" && isFinite(v); }
 function br(v, c) { if (!fin(v)) return "-"; var f = Math.pow(10, c); return (Math.round(v * f) / f).toFixed(c).replace(".", ","); }
 var K = {
 casas: { pressao_kpa: 1, vazao_ls: 2, perda_m: 2, cota_m: 2, comp_m: 2, decl_pct: 2, uhc: 1 },
-letra: 2.5, linhaF: 1.9, padF: 1.4, corCab: "#263445", corZebra: "#f1f4f7", corGrupo: "#e3e9f0", vermelho: "#c00000",
+letra: 2.5, linhaF: 1.9, padF: 1.4, corCab: "#ffffff", corZebra: "#ffffff",
+corGrupo: "#e3e9f0", vermelho: "#c00000",
 plano: { fracAlt: 0.46, fracPerfil: 0.28, margem: 8, ci: 2.2, kMax: 60, exagero: 10, setaTam: 1.6, tolVertice: 0.08, niveis: 4, folgaRot: 0.8, maxRotuloLongo: 8 },
 tit: { pontos: "QUADRO DE PRESSÕES NOS PONTOS DE UTILIZAÇÃO", rede: "REDE EXTERNA DE ESGOTO - PLANTA E PERFIL LONGITUDINAL" }
 };
@@ -29988,16 +29989,18 @@ var h = api.h, pad = K.padF, rowH = h * K.linhaF, w = largurasColunas(cab, linha
 var tot = w.reduce(function (a, b) { return a + b; }, 0), xs = [x];
 w.forEach(function (wi) { xs.push(xs[xs.length - 1] + wi); });
 D.fundo(x, y, tot, rowH, K.corCab);
-cab.forEach(function (t, i) { D.texto(xs[i] + pad, y + rowH / 2 + h * 0.36, t, h, { peso: 0.2, cor: "#ffffff", attr: ' data-analista="cab"' }); });
-y += rowH;
+cab.forEach(function (t, i) { D.texto(xs[i] + pad, y + rowH / 2 + h * 0.36, t, h, { peso: 0.2, attr: ' data-analista="cab"' }); });
+var yIni = y; D.linha(x, y, x + tot, y, "HID-TABELA");
+y += rowH; D.linha(x, y, x + tot, y, "HID-TABELA");
 linhas.forEach(function (l, r) {
 if (r % 2) D.fundo(x, y, tot, rowH, K.corZebra);
 l.forEach(function (c, i) {
 var neg = opt.vermelho && opt.vermelho(l, i);
 D.texto(opt.dir && opt.dir(i) ? xs[i + 1] - pad : xs[i] + pad, y + rowH / 2 + h * 0.36, txt(c), h, { al: opt.dir && opt.dir(i) ? "D" : "E", cor: neg ? K.vermelho : undefined, attr: ' data-analista="cel"' });
 });
-y += rowH;
+y += rowH; D.linha(x, y, x + tot, y, "HID-COTA");
 });
+D.linha(x, y, x + tot, y, "HID-TABELA"); xs.forEach(function (xc) { D.linha(xc, yIni, xc, y, "HID-TABELA"); });
 return { y: y, w: tot, xs: xs };
 }
 function linhasPorFolha(area, titulo, h) { var rowH = h * K.linhaF; return Math.max(1, Math.floor((area.h - titulo - 2 * rowH) / rowH)); }
@@ -31494,7 +31497,8 @@ D.texto(x, y + h0, "CATÁLOGO (mm; LETRAS da ficha do fabricante - a conferir)",
 var yy = y + h0 * (1 + KI.caixaAlt * K2.notaLinha);
 itens.forEach(function (it) {
 var dm = it.dim || {}, ds = Object.keys(dm).map(function (k) { return k + "=" + dm[k]; }).join(" "), f = it.fonte || {};
-c.AP.quebrar(txt(it.codigo) + " - " + txt(it.descricao) + (ds ? " | " + ds : "") + " | " + txt(it.fabricante) + ", p. " + txt(f.pagina), h0, w).forEach(function (ln) {
+var ean = arr(it.dados && it.dados.ean).concat(it.ean ? [it.ean] : []).map(txt).filter(Boolean)[0];
+c.AP.quebrar(txt(it.codigo) + " - " + txt(it.descricao) + (ean ? " | EAN " + ean : "") + (ds ? " | " + ds : "") + " | " + txt(it.fabricante) + ", p. " + txt(f.pagina), h0, w).forEach(function (ln) {
 if (yy + h0 <= yMax) D.texto(x, yy + h0, ln, h0, {});
 yy += h0 * K2.notaLinha;
 });
@@ -34072,6 +34076,7 @@ var escolhidos = arr(opcoes.sistemas).length ? opcoes.sistemas : presentes;
 var sistemas = escolhidos.filter(function (s) { return s !== "incendio" && s !== "tratamento"; });
 var querInc = !arr(opcoes.sistemas).length || escolhidos.indexOf("incendio") >= 0, querTrat = !arr(opcoes.sistemas).length || escolhidos.indexOf("tratamento") >= 0;
 var CJ = cfg.conjuntos;
+if (CJ.plantas === false) avisos.push("Plantas desmarcadas em 'O que sai': as pranchas saem SEM a planta de água fria e esgoto. Marque 'Plantas' para incluí-las.");
 var colunas = (function () { var tr = arr(rede.trechos).filter(function (t) { return t.sistema === "agua_fria"; }); return colunasPublicas(H, tr, opcoes); })();
 nomesPrumadas(modelo, colunas, ix);
 var prefixo = txt(opcoes.prefixo).trim() ? cfg.prefixo : (txt(opcoes.codigo).trim() ? txt(opcoes.codigo).trim().toUpperCase() : cfg.prefixo);
@@ -34801,11 +34806,12 @@ function chave(obraKey) { return CHAVE + (txt(obraKey) || "geral"); }
 function lerMemoria(obraKey, ls) {
 var L = ls || (global.localStorage || null), v = null;
 try { v = L ? JSON.parse(L.getItem(chave(obraKey)) || "null") : null; } catch (e) { v = null; }
+if (v && v.chamadaProduto === true && v.vChamada !== 2) delete v.chamadaProduto;
 return HP().normalizarConfig(v || {});
 }
 function gravarMemoria(obraKey, cfg, ls) {
 var L = ls || (global.localStorage || null);
-try { if (L) L.setItem(chave(obraKey), JSON.stringify(HP().normalizarConfig(cfg))); return true; } catch (e) { return false; }
+try { if (L) { var n = HP().normalizarConfig(cfg); n.vChamada = 2; L.setItem(chave(obraKey), JSON.stringify(n)); } return true; } catch (e) { return false; }
 }
 function sistemasDoResultado(r) {
 var S = (r && r.sistemas) || {}, out = ["agua_fria", "esgoto"];
@@ -34982,6 +34988,7 @@ r.arquivos = [];
 var audR = r.auditoria || {}, nRep = audR.reprovadas || 0;
 if (r.liberado === false && (saida.pdf || saida.dxf)) {
 var txNL = "As pranchas saem NÃO LIBERADAS" + (nRep ? " (" + nRep + " folha(s) reprovada(s) pelo auditor)" : "") + (arr(r.avisos).some(function (a) { return /erro pendente/i.test(a); }) ? " e com erro de cálculo pendente" : "") + ".\n\nExportar o PDF/DXF mesmo assim? (não é para obra: só para conferência)";
+var avP = arr(r.avisos).filter(function (a0) { return /Plantas desmarcadas/.test(a0); })[0]; if (avP) txNL += "\n\nAtenção: " + avP;
 var okExp = true; try { okExp = typeof global.confirm === "function" ? !!global.confirm(txNL) : true; } catch (eC) { okExp = true; }
 if (!okExp) { saida = { pdf: false, dxf: false, abas: saida.abas, registro: saida.registro }; r.exportacaoRecusada = true; }
 }
