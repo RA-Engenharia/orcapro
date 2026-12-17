@@ -35,14 +35,14 @@
   var K = {
     cor: { tinta: "#2E4050", offwhite: "#F1EDE4", areia: "#D4C3A0", terracota: "#B5694A", terracotaEsc: "#9C4F36", grafite: "#2b2b2b", cinza: "#7a7a7a", faixa: "#E7E2D6" },
     A3: [420, 297], margem: 10, cabecalho: 15, rodape: 12,
-    escalasPlanta: [20, 25, 30, 40, 50, 75, 100], colunaPlanta: 15, colunaPlantaSem: 3,
+    escalasPlanta: [50, 75, 100],   /* prancha de referência (16/12/2026): o detalhe do ambiente sai na 1:50; menor só se não couber */ colunaPlanta: 15, colunaPlantaSem: 3,
     /* R05 (Casa 487): a planta do ambiente NÃO leva balão de conexão (como a folha da Tânia: os S-n/F-n ficam no isométrico e nas tabelas); só DN, cotas e setas */
     baloesNaPlanta: false,
     foraDaPlanta: /janela|porta|cortina|lustre|luminaria|coifa|tapete|espelho|(^|-)tv|painel|ripado|carro|piscina|^hid-pisc|^hid-tubo|^hid-conex/i,
     /* LIMPEZA das pranchas (17/11/2026, casa de 84 folhas): folha com tubo/peça mínima não sai; ambiente duplicado (mesmo nome, caixas sobrepostas) é um só */
     limpeza: { tuboMinM: 0.5, sobrepoe: 0.5 },
     pontosVistaMin: 2,   /* a vista cotada só entra com 2 pontos ou mais do sistema na parede; senão a planta ocupa a coluna */ folgaPlanta: 0.15, folgaAmbMax: 1.1,
-    colunas: [0.30, 0.43, 0.27], gapBloco: 4, hTitBloco: 11,
+    colunas: [0.30, 0.43, 0.27], gapBloco: 4, hTitBloco: 11, tituloK: 0.45,   /* o título de vista da referência (8,5 mm) encolhido para o bloco do caderno: nome 3,8 mm, círculo de 5,9 mm */
     perspKMax: 70, perspMargem: 4,
     /* HIDRO-3D (29/10/2026): página/bloco por AMBIENTE e GRUPO DE SISTEMA (água | esgoto+ventilação | pluvial | gás), como a folha da Tânia ("ESGOTO - LAVANDERIA"):
        planta de detalhe na 1:25 (ou a primeira escala que couber), vista cotada, isométrico maior e tabelas só do grupo */
@@ -67,7 +67,8 @@
     etiqTela: { folga: 0.3 }
   };
   /* hid:fisica-fim */
-  var PREFIXO_COD = { agua_fria: "F", agua_quente: "Q", esgoto: "S", ventilacao: "S", pluvial: "P", gas: "G", industrial: "I", incendio: "N" };
+  /* ⚠ 17/12/2026: o código da prancha de referência — letra + número SEM hífen (F5, E6): F = água fria, E = esgoto/ventilação/pluvial (era S-n/P-n) */
+  var PREFIXO_COD = { agua_fria: "F", agua_quente: "Q", esgoto: "E", ventilacao: "E", pluvial: "E", gas: "G", industrial: "I", incendio: "N" };
   var ORDEM_SIS = ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial", "gas", "industrial", "incendio"];
   var ROT_SIS = { agua_fria: "Água fria", agua_quente: "Água quente", esgoto: "Esgoto", ventilacao: "Ventilação", pluvial: "Águas pluviais", gas: "Gás GLP", industrial: "Fluido industrial", incendio: "Incêndio" };
   var SIGLA = { agua_fria: "AF", agua_quente: "AQ", esgoto: "ES", ventilacao: "VE", pluvial: "AP", gas: "GAS", industrial: "IND", incendio: "IN" };
@@ -305,7 +306,7 @@
     var II = d.II, B = d.B, cod = {}, linhasCx = [], contPref = {}, mapaCx = {};
     function codigoDe(chave, sistema) {
       if (cod[chave]) return cod[chave]; if (/\|curva_transposicao\|/.test(chave)) { cod[chave] = II.K2.simbCx.sigla; return cod[chave]; }   /* 15/11/2026: a curva de transposição leva a sigla CT no balão e na tabela, não F-n */
-      var p = PREFIXO_COD[sistema] || "X"; contPref[p] = (contPref[p] || 0) + 1; cod[chave] = p + "-" + contPref[p]; return cod[chave];
+      var p = PREFIXO_COD[sistema] || "X"; contPref[p] = (contPref[p] || 0) + 1; cod[chave] = p + contPref[p]; return cod[chave];
     }
     var grupos = {}, ordem = [];
     function add(chave, sistema, nome, y) { if (!grupos[chave]) { grupos[chave] = { chave: chave, sistema: sistema, nome: nome, qtd: 0, acima: 0, ord: ORDEM_SIS.indexOf(sistema) }; ordem.push(chave); } grupos[chave].qtd++; if (c.yCorte != null && y != null && y > c.yCorte + 0.05) grupos[chave].acima++; }   /* HIDRO-3D: peça modelada acima do recorte do isométrico (prumo de ventilação interrompido) segue na tabela, marcada */
@@ -340,13 +341,22 @@
   }
 
   /* ------------------------------------------------------------ pedaços do bloco */
+  /* ⚠ TÍTULO DE VISTA DA PRANCHA DE REFERÊNCIA (17/12/2026 — o Rogério no HID-R00 (9): "tem vários itens ainda no modelo normal"): no caderno o título
+     era o da casa (texto solto "PLANTA DO AMBIENTE / ESC 1:25 - ..."); agora é o MESMO do resto da prancha (círculo numerado, nome sobre a linha fina,
+     "1 : n" embaixo), encolhido para o bloco (K.tituloK). Sem o hidpranchas carregado, cai no título da casa. Devolve a altura ocupada. */
+  function titV(c, D, x, y, titulo, sub, numero) {
+    var HPi = HP() && HP()._int, f = HPi && HPi.tituloVistaRv;
+    if (!f) return c.AP.tituloVista(D, x, y, titulo, sub, numero);
+    var k0 = D._tituloK; D._tituloK = K.tituloK;
+    try { return numero === false ? f(D, x, y, titulo, false, sub) : f(D, x, y, titulo, sub, numero); } finally { D._tituloK = k0; }
+  }
   function faixaTitulo(D, x, y, w, h, t, cor, corTxt, hTxt) {
     D.add('<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" fill="' + cor + '" stroke="none"/>');
     D.texto(x + w / 2, y + h / 2, t, hTxt, { al: "C", meio: true, cor: corTxt, peso: 0.14 });
   }
   function tabelaCaderno(c, D, x, y, w, titulo, cab, linhas, colPct, o) {
     var II = I(), hT = 5.2, T = D.E.T;
-    faixaTitulo(D, x, y, w, hT, titulo, K.cor.faixa, K.cor.tinta, Math.min(3.0, T.tabelaCab));
+    faixaTitulo(D, x, y, w, hT, titulo, "#ffffff", "#000000", Math.min(3.0, T.tabelaCab));   /* 17/12/2026: título da tabela sem a faixa areia (referência: só linha fina) */
     D.ret(x, y, w, hT, "MET-TABELA");
     var cols = colPct.map(function (p, i) { return { w: w * p, t: cab[i], al: (o && o.al && o.al[i]) || "C" }; });
     /* 13/11/2026: a descrição longa ("Registro de pressão DN 25 PVC soldável (marrom)") ESTOURAVA a coluna e empurrava o
@@ -548,7 +558,7 @@
     var s = 1000 / den, wP = (box.x1 - box.x0) * s, hP = (box.z1 - box.z0) * s;
     /* o nome da planta EMBAIXO do desenho, com a escala (14/11/2026, pedido do Rogério) */
     var ox = R.x + 2 + mg.esq + (disp.w - wP) / 2 - box.x0 * s, oy = R.y + 1 + mg.cima + (disp.h - hP) / 2 - box.z0 * s;
-    c.AP.tituloVista(D, R.x + 1, oy + box.z1 * s + 2 + mg.baixo, "PLANTA DO AMBIENTE", "ESC 1:" + den + " - alturas em m do piso acabado");
+    titV(c, D, R.x + 1, oy + box.z1 * s + 2 + mg.baixo, "PLANTA DO AMBIENTE", "ESC 1:" + den + " - alturas em m do piso acabado");
     /* 1) arquitetura de fundo, recortada na caixa do ambiente */
     /* HIDRO-3D: tudo o que é arquitetura/louça fica RECORTADO no retângulo da caixa do ambiente (móvel e louça que passam do recorte invadiam o cabeçalho) */
     var clipId = "cpamb" + (c.__clipN = (c.__clipN || 0) + 1) + "_" + Math.round(R.x * 10) + "_" + Math.round(R.y * 10);
@@ -682,11 +692,11 @@
   function vistaAmbiente(c, D, R, am, pv, chk, phs, o) {
     o = o || {};
     var II = I(), a0 = c.avisos, n0 = phs.length, hEach = (R.h - 7) / n0, titulo = "VISTA COTADA";
-    D.texto(R.x + 1, R.y + 3.2, titulo + (n0 > 1 ? "S" : "") + " - cotas em cm", 2.6, { peso: 0.2, cor: K.cor.tinta });
+    titV(c, D, R.x + 1, R.y, titulo + (n0 > 1 ? "S" : ""), "cotas em cm", false);
     var yy = R.y + 6;
     phs.forEach(function (ph, idx) {
       ph.louca = true; ph.cotaV = II.K2.elev.cotaV; ph.n = idx + 1;
-      var EL = II.K2.elev, den = null, d = null, bb = null, esc = [20, 25, 30, 40, 50, 75, 100], padL = EL.cotaV + EL.margemV, padR = padL, hRod = EL.folgaH + EL.folgaTit * 2 + EL.alturaTit;   /* as cadeias de cota dos DOIS lados e o título embaixo */
+      var EL = II.K2.elev, den = null, d = null, bb = null, esc = [50, 75, 100], padL = EL.cotaV + EL.margemV, padR = padL, hRod = EL.folgaH + EL.folgaTit * 2 + EL.alturaTit;   /* as cadeias de cota dos DOIS lados e o título embaixo */
       for (var i = 0; i < esc.length && den == null; i++) {
         var dd = II.desenhoCorte(c, ph, 1000 / esc[i]), b = bboxPrim(dd);
         if (b.x1 - b.x0 + padL + padR <= R.w && b.y1 - b.y0 + hRod + 6 <= hEach) { den = esc[i]; d = dd; bb = b; }
@@ -698,7 +708,7 @@
         var s0 = 1000 / den;
         II.cadeiasElevacao(D, d, ph, s0, ox, oy, chk, { folgaH: EL.folgaH, semCotaV: !!o.semCotaV });
         /* o título da elevação EMBAIXO, com o número da parede no círculo e a escala (referência do Rogério: "ELEVAÇÃO HID - WC 1:20") */
-        c.AP.tituloVista(D, Math.max(R.x + 1, ox + bb.x0), d.yFundo + oy + EL.folgaH + EL.folgaTit * 2, EL.titulo + " - " + txt(am.nome).toUpperCase(), "ESC 1:" + den, idx + 1);
+        titV(c, D, Math.max(R.x + 1, ox + bb.x0), d.yFundo + oy + EL.folgaH + EL.folgaTit * 2, EL.titulo + " - " + txt(am.nome).toUpperCase(), "ESC 1:" + den, idx + 1);
       });
       arr(d.avisos).forEach(function (m) { a0.push("Ambiente " + am.nome + " (vista): " + m); });
       c.prims.push(d);
@@ -733,7 +743,7 @@
         vistosDt[t] = 1; nDt++; return t;
       };
       cp.codigoConexao = function (obj) { return obj && obj.peca ? tb.codigoDe(obj, "peca") : tb.codigoDe(obj, "cx"); };
-      D.texto(R2.x + 1, R2.y + 3.2, "ISOMÉTRICO 30° - SEM ESCALA (vista " + (pz.vistaNome || pz.vista) + ")", 2.6, { peso: 0.2, cor: K.cor.tinta });
+      titV(c, D, R2.x + 1, R2.y, "ISOMÉTRICO 30°", "SEM ESCALA (vista " + (pz.vistaNome || pz.vista) + ")");
       II.folhaPerspectiva(cp);
       chk.nBaloes = cp.nBaloes; chk.nBaloesPecas = cp.nBaloesPecas;
       if (cp.vistaRes) { chk.vistaRes = cp.vistaRes; chk.nBaloes = cp.vistaRes.itens.filter(function (q) { return q.tipo === "codigo"; }).length; chk.kUsado = cp.kUsado; }
@@ -794,7 +804,7 @@
     K.escalasPlanta.forEach(function (e) { if (e < (c.denMin || 0)) return; var s0 = 1000 / e; if (den == null && (box.x1 - box.x0) * s0 <= disp.w && (box.z1 - box.z0) * s0 <= disp.h) den = e; });
     if (den == null) den = K.escalasPlanta[K.escalasPlanta.length - 1];
     var s = 1000 / den, wP = (box.x1 - box.x0) * s, hP = (box.z1 - box.z0) * s, ox = R.x + 2 + colP + (disp.w - wP) / 2 - box.x0 * s, oy = R.y + hT + (disp.h - hP) / 2 - box.z0 * s;
-    c.AP.tituloVista(D, R.x + 1, R.y, "PLANTA DO AMBIENTE", "ESC 1:" + den + " - plano de corte a " + br(num(vi.hidIso.corte, 1.2), 2) + " m do piso acabado");
+    titV(c, D, R.x + 1, R.y, "PLANTA DO AMBIENTE", "ESC 1:" + den + " - plano de corte a " + br(num(vi.hidIso.corte, 1.2), 2) + " m do piso acabado");
     var px0 = box.x0 * s + ox, py0 = box.z0 * s + oy;
     D.add('<rect x="' + n(px0) + '" y="' + n(py0) + '" width="' + n(wP) + '" height="' + n(hP) + '" fill="#ffffff" stroke="none"/>');
     D.add('<image data-im="' + RA.key + '" x="' + n(px0) + '" y="' + n(py0) + '" width="' + n(wP) + '" height="' + n(hP) + '" preserveAspectRatio="none" href="' + RA.href + '"/>');
@@ -901,9 +911,10 @@
     /* cabeçalho do bloco: ambiente + sistemas */
     var sis = []; d.trs.forEach(function (t) { var s = t.sistema === "ventilacao" ? "esgoto" : t.sistema; if (sis.indexOf(s) < 0) sis.push(s); });
     sis.sort(function (a, b) { return ORDEM_SIS.indexOf(a) - ORDEM_SIS.indexOf(b); });
-    D.add('<rect x="' + n(A.x) + '" y="' + n(A.y) + '" width="' + n(A.w) + '" height="' + n(hT) + '" fill="' + K.cor.tinta + '" stroke="none"/>');
-    D.texto(A.x + 4, A.y + hT / 2, (o.numero ? o.numero + "  " : "") + am.nome, T.titulo * 0.9, { meio: true, cor: "#ffffff", peso: 0.2 });
-    D.texto(A.x + A.w - 4, A.y + hT / 2, "HIDROSSANITÁRIO · " + sis.map(function (s) { return (ROT_SIS[s] || s).toUpperCase(); }).join(" · "), 2.4, { meio: true, al: "D", cor: K.cor.areia });
+    /* ⚠ 17/12/2026: sem a FAIXA ESCURA (a prancha de referência não tem barra cheia): nome do ambiente em tinta preta sobre a linha fina da largura do bloco */
+    D.texto(A.x + 1, A.y + hT / 2, (o.numero ? o.numero + "  " : "") + am.nome, T.titulo * 0.9, { meio: true, cor: "#000000" });
+    D.linha(A.x, A.y + hT, A.x + A.w, A.y + hT, HP() && HP()._int ? "HID-TITULO-FINO" : "MET-TABELA");
+    D.texto(A.x + A.w - 1, A.y + hT / 2, "HIDROSSANITÁRIO - " + sis.map(function (s) { return (ROT_SIS[s] || s).toUpperCase(); }).join(" - "), 2.4, { meio: true, al: "D", cor: "#7f7f7f" });
     var body = { x: A.x, y: A.y + hT + gap, w: A.w, h: A.h - hT - gap };
     var cw = (DT ? DT.colunas : K.colunas).map(function (p) { return p * (body.w - 2 * gap); });
     var R1 = { x: body.x, y: body.y, w: cw[0], h: body.h }, R2 = { x: body.x + cw[0] + gap, y: body.y, w: cw[1], h: body.h }, R3 = { x: body.x + cw[0] + cw[1] + 2 * gap, y: body.y, w: cw[2], h: body.h };
@@ -967,7 +978,7 @@
     var II = I(), out = [];
     arr(am && am.pendentes).forEach(function (q) { if (!am.semRede) out.push("PENDENTE: " + q.nome + " (x " + br(q.x, 2) + " m, z " + br(q.z, 2) + " m, +" + br(q.alt, 2) + " m) - " + (q.motivo || "ligação não traçada no modelo") + "."); });
     out.push("Cotas dos pontos em metros, do piso acabado do pavimento; comprimentos em metros (medidos na rede do modelo).");
-    out.push("Os códigos F-n, S-n (balões do isométrico) são os da tabela de conexões; a lista de material do ambiente é a soma dos tubos e peças desenhados.");
+    out.push("Os códigos Fn, En (balões do isométrico) são os da tabela de conexões; a lista de material do ambiente é a soma dos tubos e peças desenhados.");
     out.push("Esgoto e ventilação conforme a planta de esgoto; conferir caimento e DN nas pranchas HID antes de executar.");
     out.push("* Peça modelada acima do recorte do isométrico (prumo de ventilação interrompido): consta na tabela, não no desenho.");
     out.push("Pontos que o ambiente trouxer em cor vermelha na prancha geral são pendência do projeto: não executar sem a confirmação do responsável técnico.");

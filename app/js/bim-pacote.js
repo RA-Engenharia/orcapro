@@ -1849,7 +1849,8 @@ try { construirSisIdx(); } catch (_) {}
 var focA = o.foco.indexOf('agua') >= 0, focE = o.foco.indexOf('esgoto') >= 0;
 var mF = function (c, op, solida, semBrilho) { return new THREE.MeshStandardMaterial({ color: c, emissive: ((op < 1 && !solida) || semBrilho) ? 0x000000 : c, emissiveIntensity: 0.45, roughness: 0.85, metalness: 0, envMapIntensity: 0.15, transparent: op < 1, opacity: op, depthWrite: (op >= 1 || !!solida), side: THREE.DoubleSide }); };
 var PECA_OP = (o.pecaOp != null && +o.pecaOp >= 0.5 && +o.pecaOp <= 1) ? +o.pecaOp : 0.8;
-var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(0x7c3aed, PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(0x0d3a9a, 1), aq: mF(0xa01818, 1), es: mF(0x0a7a2c, 1), ve: mF(0x7c3aed, 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };
+var corLeg = function (sig, pad) { var v = o.cores && o.cores[sig]; return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? parseInt(v.slice(1), 16) : pad; };
+var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };
 MAT.vazio = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
 MAT.linha = new THREE.LineBasicMaterial({ color: 0xc8ccd1, depthTest: false, depthWrite: false });
 var soLinha = function (m) {
@@ -1863,9 +1864,10 @@ var ln = new THREE.LineSegments(g, MAT.linha); ln.userData._lnFoto = true; ln.re
 var eMovel = function (m) { var ud = m.userData || {}; return /^IFCFURNISHING/.test(String(ud.tipo || '').toUpperCase()) && !ud.instFam; };
 bk.trocas = []; bk.matsFoco = MAT; window.__focoDiag = { nCx: 0, nCxEsg: 0, papeis: {}, opPeca: PECA_OP, opCx: MAT.cx.opacity, opCxEsg: MAT.cxE.opacity, trCx: MAT.cx.transparent };
 window.__focoAcum = window.__focoAcum || { nCx: 0, nCxEsg: 0 };
+var sisFoto = function (m) { var ud = m.userData || {}; return ud.instSis || ud._sisK || 'outros'; };
 var tubosCx = [];
 todasMalhas(function (m) {
-if (!m.isMesh || m.userData.instPapel !== 'tubo') return; var kt = m.userData._sisK || m.userData.instSis || 'outros';
+if (!m.isMesh || m.userData.instPapel !== 'tubo') return; var kt = sisFoto(m);
 if (kt === 'agua_fria' || kt === 'agua_quente' || kt === 'esgoto' || kt === 'ventilacao' || kt === 'pluvial') { try { tubosCx.push({ k: kt, b: new THREE.Box3().setFromObject(m) }); } catch (_) {} }
 });
 var orfaDe = function (m, raio) {
@@ -1891,7 +1893,7 @@ var e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), MAT.ctr)
 } catch (_) { }
 };
 todasMalhas(function (m) {
-if (!m.isMesh) return; var k = m.userData._sisK || 'outros'; if (k === 'outros' && m.userData.instSis) k = m.userData.instSis;
+if (!m.isMesh) return; var k = sisFoto(m);
 if (k === 'outros' && (m.userData.instPapel === 'conexao' || m.userData.instPapel === 'pontoAgua')) { var ko = orfaDe(m); if (ko) { k = ko; window.__focoDiag.orfas++; } }
 if (k === 'outros' && (m.userData.instPapel === 'acessorio' || m.userData.instPapel === 'peca')) { var ko2 = orfaDe(m); if (ko2) { k = ko2; window.__focoDiag.orfas++; } }
 if (o.soSistema && k === 'outros' && PAPEL_INST[m.userData.instPapel]) { var koL = orfaDe(m, 0.2); if (koL) k = koL; }

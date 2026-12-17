@@ -2728,7 +2728,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* (a regra antiga, de 15/11:) CONEXÕES COM 10% DE TRANSPARÊNCIA (pedido do Rogério 15/11/2026, HID-R00 (58): "água fria MARROM, esgoto BRANCA, transparência de uns 10% somente nelas"):
            opacidade 0,9 com depthWrite LIGADO (solida=true); a BRANCA sem brilho próprio (semBrilho): com emissive ela estourava para 255 e sumia no fundo branco da folha — a conexão enxerga o que está atrás sem sumir/piscar atrás do tubo; tubo segue opaco */
         var PECA_OP = (o.pecaOp != null && +o.pecaOp >= 0.5 && +o.pecaOp <= 1) ? +o.pecaOp : 0.8;   /* UMA constante: a opacidade do CORPO da peça de instalação (a prancha manda K2.pecaOp) */
-        var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(0x7c3aed, PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(0x0d3a9a, 1), aq: mF(0xa01818, 1), es: mF(0x0a7a2c, 1), ve: mF(0x7c3aed, 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };   /* tons FORTES: a luz de cima clareava ("muito apagado", 14/11) */   /* 15/11/2026 (HID-R00 59): "já está muito transparente" — meio-tom e louça 0,6 (antes 0,3/0,28) */
+        /* 17/12/2026 (o Rogério no HID-R00 (9): "a coluna de ventilação não está saindo na cor da legenda"): o tubo sai na cor da LEGENDA da prancha
+           (o.cores = K2.cor do hidpranchas: AF #0080FF, AQ #FF0000, ES #008000, VE #808080); sem o.cores, as mesmas por padrão. Eram tons escuros próprios (AF azul-marinho, VE roxo). */
+        var corLeg = function (sig, pad) { var v = o.cores && o.cores[sig]; return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? parseInt(v.slice(1), 16) : pad; };
+        var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };   /* tons FORTES: a luz de cima clareava ("muito apagado", 14/11) */   /* 15/11/2026 (HID-R00 59): "já está muito transparente" — meio-tom e louça 0,6 (antes 0,3/0,28) */
         /* 17/11/2026 (o Rogério, print do ES - Banho Social e da Caixa d'água: "nada de preenchimento cinza translúcido; o piso esconde tubo e conexão"): com o.soLinhas a arquitetura e o
            contexto (parede, piso, laje, louça, outro sistema) NÃO têm preenchimento nem escrevem profundidade — só as ARESTAS, em cinza bem claro, desenhadas ANTES e sem teste de
            profundidade: tubo, conexão e registro (do sistema da folha) ficam sempre por cima. Móvel que não é aparelho hidráulico fica fora. */
@@ -2748,9 +2751,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* CONEXÃO SEM SISTEMA (15/11/2026 — o Rogério: "na foto das pranchas as conexões de água fria saem cinza/esbranquiçadas"): a conexão cujo NOME não diz o
            sistema e que não traz instSis caía em 'outros' e virava a LOUÇA translúcida (cinza claro). O sistema dela é o do TUBO em que ela encosta: guarda a caixa de cada
            tubo com sistema e, para a conexão órfã, acha o tubo mais próximo (até 3 cm) */
+        /* ⚠ O SISTEMA DO MODELO VEM PRIMEIRO (17/12/2026): _sisK é a classificação pelo NOME (classificaSistemaTxt, feita para IFC importado), e lá "ventilação" cai em
+           ESGOTO — a coluna de ventilação saía VERDE na foto da prancha mesmo com o tubo gravado como ventilação. instSis é o sistema que a própria instalação gravou. */
+        var sisFoto = function (m) { var ud = m.userData || {}; return ud.instSis || ud._sisK || 'outros'; };
         var tubosCx = [];
         todasMalhas(function (m) {
-          if (!m.isMesh || m.userData.instPapel !== 'tubo') return; var kt = m.userData._sisK || m.userData.instSis || 'outros';
+          if (!m.isMesh || m.userData.instPapel !== 'tubo') return; var kt = sisFoto(m);
           if (kt === 'agua_fria' || kt === 'agua_quente' || kt === 'esgoto' || kt === 'ventilacao' || kt === 'pluvial') { try { tubosCx.push({ k: kt, b: new THREE.Box3().setFromObject(m) }); } catch (_) {} }
         });
         var orfaDe = function (m, raio) {
@@ -2778,7 +2784,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           } catch (_) { /* malha sem geometria de aresta: fica sem contorno */ }
         };
         todasMalhas(function (m) {
-          if (!m.isMesh) return; var k = m.userData._sisK || 'outros'; if (k === 'outros' && m.userData.instSis) k = m.userData.instSis;
+          if (!m.isMesh) return; var k = sisFoto(m);
           if (k === 'outros' && (m.userData.instPapel === 'conexao' || m.userData.instPapel === 'pontoAgua')) { var ko = orfaDe(m); if (ko) { k = ko; window.__focoDiag.orfas++; } }   /* a conexão sem sistema no nome: o sistema vem da rede (instSis) */   /* 'outros' (louça, arquitetura) também passa: a louça translúcida e a arquitetura escondida dependem disso */
           if (k === 'outros' && (m.userData.instPapel === 'acessorio' || m.userData.instPapel === 'peca')) { var ko2 = orfaDe(m); if (ko2) { k = ko2; window.__focoDiag.orfas++; } }   /* registro/válvula/caixa sem sistema: o do tubo em que encosta */
           /* soSistema: a peça de instalação que ficou SEM sistema (a curva DN 100 da bacia, o ralo, a caixa sifonada — a bolsa deixa o centro a mais de 3 cm

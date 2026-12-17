@@ -303,8 +303,9 @@
   };
   /* traço oblíquo (terminal de cota) */
   DP.tique = function (x, y, ux, uy) {
-    var nx = uy, ny = -ux, tx = (ux + nx) / Math.SQRT2, ty = (uy + ny) / Math.SQRT2, L = 1.1;
-    this.linha(x - tx * L, y - ty * L, x + tx * L, y + ty * L, "MET-FINA");
+    /* E.tique = { L: meia diagonal em mm, camada } — o estilo da disciplina pode trocar (o hidro usa o tique grosso de 4,2 mm da prancha de referência); sem ele, o de sempre */
+    var Tq = (this.E && this.E.tique) || {}, nx = uy, ny = -ux, tx = (ux + nx) / Math.SQRT2, ty = (uy + ny) / Math.SQRT2, L = Tq.L || 1.1;
+    this.linha(x - tx * L, y - ty * L, x + tx * L, y + ty * L, Tq.camada || "MET-FINA");
   };
   /* CADEIA DE COTAS: pontos colineares em ordem; off (mm de papel) + = à esquerda do sentido p0→pn;
      valores[i] = texto do trecho i; o = { attrs: [], semExt, desde: [] (afastamento da origem por ponto), h } */

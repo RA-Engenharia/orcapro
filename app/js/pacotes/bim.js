@@ -137797,6 +137797,9 @@ var a = ativa2d(), P = P2(), d = a ? P.def(a) : null;
 if (!d || d.tipo === "desenho") { toast("Abra uma planta, corte ou elevação 2D e use a Chamada de detalhe nela.", "aviso"); return true; }
 self.armarPick(a, "chamada"); return true;
 };
+try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-detalhe", rotulo: "Detalhe", icone: "alvo", dica: "Detalhe da prancha hidrossanitária: desenhe um retângulo na planta em volta do trecho. A região vira um detalhe numerado das pranchas (na ordem em que foi feito); no Gerar pranchas você escolhe quais sistemas cada detalhe mostra. Sem nenhum detalhe, as pranchas saem por ambiente, como antes." }]); } catch (eHd) { }
+try { var BDd = global.BimDisciplinas; if (BDd && BDd.declarar) BDd.declarar(["hid-detalhe"], "hidraulica"); } catch (eBd) { }
+reg["hid-detalhe"] = function () { return reg["chamada-detalhe"](); };
 reg["chamada-circular"] = function () {
 var a = ativa2d(), P = P2(), d = a ? P.def(a) : null;
 if (!d || d.tipo === "desenho") { toast("Abra uma planta, corte ou elevação 2D e use a Chamada circular nela.", "aviso"); return true; }
@@ -181503,8 +181506,8 @@ tam = tam || 2.0; var w = tam * 0.3, bx = px + ux * tam, by = py + uy * tam, nx 
 this.cheio([[px, py], [bx + nx * w, by + ny * w], [bx - nx * w, by - ny * w]]);
 };
 DP.tique = function (x, y, ux, uy) {
-var nx = uy, ny = -ux, tx = (ux + nx) / Math.SQRT2, ty = (uy + ny) / Math.SQRT2, L = 1.1;
-this.linha(x - tx * L, y - ty * L, x + tx * L, y + ty * L, "MET-FINA");
+var Tq = (this.E && this.E.tique) || {}, nx = uy, ny = -ux, tx = (ux + nx) / Math.SQRT2, ty = (uy + ny) / Math.SQRT2, L = Tq.L || 1.1;
+this.linha(x - tx * L, y - ty * L, x + tx * L, y + ty * L, Tq.camada || "MET-FINA");
 };
 DP.cadeia = function (P, off, valores, o) {
 o = o || {};

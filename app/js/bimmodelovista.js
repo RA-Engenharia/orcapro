@@ -1704,6 +1704,11 @@
         if (!d || d.tipo === "desenho") { toast("Abra uma planta, corte ou elevação 2D e use a Chamada de detalhe nela.", "aviso"); return true; }
         self.armarPick(a, "chamada"); return true;
       };
+      /* ⚠ 17/12/2026 (o Rogério, prancha de referência: "um botão para selecionar uma área e criar o detalhe"): o MESMO comando da Chamada de detalhe, na fita
+         da Hidráulica — a chamada vira detalhe da prancha hidrossanitária (na ordem do número, com os sistemas escolhidos no Gerar pranchas). */
+      try { R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [{ id: "hid-detalhe", rotulo: "Detalhe", icone: "alvo", dica: "Detalhe da prancha hidrossanitária: desenhe um retângulo na planta em volta do trecho. A região vira um detalhe numerado das pranchas (na ordem em que foi feito); no Gerar pranchas você escolhe quais sistemas cada detalhe mostra. Sem nenhum detalhe, as pranchas saem por ambiente, como antes." }]); } catch (eHd) { /* fita sem a aba: segue */ }
+      try { var BDd = global.BimDisciplinas; if (BDd && BDd.declarar) BDd.declarar(["hid-detalhe"], "hidraulica"); } catch (eBd) { /* sem disciplinas */ }
+      reg["hid-detalhe"] = function () { return reg["chamada-detalhe"](); };
       reg["chamada-circular"] = function () {
         var a = ativa2d(), P = P2(), d = a ? P.def(a) : null;
         if (!d || d.tipo === "desenho") { toast("Abra uma planta, corte ou elevação 2D e use a Chamada circular nela.", "aviso"); return true; }
