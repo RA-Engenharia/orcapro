@@ -8892,7 +8892,7 @@ var cA = caixasA[gA.eid]; if (cA && cA.marca) marca = String(cA.marca);
 if (!tagsA) { tagsA = {}; (S.elementos || []).forEach(function (el) { if (el && el.uid && el.tag) tagsA[el.uid] = el.tag; }); }
 var tg = tagsA[uA]; if (tg && String(tg).length <= 12 && /[A-Za-z]/.test(String(tg))) marca = String(tg);
 }
-var itA = Desenho2D.Acima.peca({ u: uA, t: gA.t, pts: pts, segs: segs, areaBaixo: areaB, fundo: y0, topo: y1, marca: marca, forcar: !!gA.forcar });
+var itA = Desenho2D.Acima.peca({ u: uA, t: gA.t, pts: pts, segs: segs, areaBaixo: areaB, fundo: y0, topo: y1, marca: marca, forcar: !!gA.forcar, cat: gA.cat || null });
 if (itA) acima.push(itA);
 });
 return acima;
@@ -9115,6 +9115,7 @@ function telaX(px, py, pz) { return (px - O.x) * r.x + (py - O.y) * r.y + (pz - 
 function telaY(px, py, pz) { return -((px - O.x) * upv.x + (py - O.y) * upv.y + (pz - O.z) * upv.z); }
 function prof3(px, py, pz) { return (px - camPos.x) * dir.x + (py - camPos.y) * dir.y + (pz - camPos.z) * dir.z; }
 var acimaTopo = (planta && !p6Forro && window.Desenho2D && Desenho2D.Acima && def.acimaTopo != null && isFinite(+def.acimaTopo) && +def.acimaTopo > +def.yCorte + 0.01) ? +def.acimaTopo : null;
+var acimaTopoCob = (acimaTopo != null && Desenho2D.Acima.projCat && def.acimaTopoCob != null && isFinite(+def.acimaTopoCob)) ? +def.acimaTopoCob : acimaTopo;
 var arqCh = def.semCache ? null : cacheArqChave(def, { W: W, H: H, ppm: ppm, l: l, rr: rr, tp: tp, bt: bt, near: near, far: far, cam: camPos, dir: dir, upv: upv, O: O, pc: plano.constant, box: box, edEx: edEx, p6Oc: p6Oc, instVet: !!instVet, p6Tag: p6Tag });
 var arqHit = arqCh ? cacheArqLer(arqCh) : null;
 var cortes, linhas, linhasIfc, linhasFase, portas, acima, uniaoInfo, nMalhas = 0, nTri = 0, nAr = 0, amostras = 0;
@@ -9167,7 +9168,7 @@ return m;
 var cortes = [], linhas = [], nMalhas = 0, nTri = 0, nAr = 0, amostras = 0, linhasFase = {};
 var linhasIfc = [];
 var portasNat = [], portasIfc = {};
-var acimaGr = {}, acimaOrd = [];
+var acimaGr = {}, acimaOrd = [], acimaCortU = {};
 var tol = Math.max(0.004, 2.0 / ppm), passoPx = 0.9;
 var bb = new THREE.Box3(), v3 = new THREE.Vector3();
 var curvaFeita = {}, curvaVaos = null;
@@ -9236,13 +9237,16 @@ var sv = sFn(k8 & 1 ? bb.max.x : bb.min.x, k8 & 2 ? bb.max.y : bb.min.y, k8 & 4 
 if (sv >= 0) algumFica = true; else algumSai = true;
 }
 if (!algumFica) {
-if (acimaTopo != null && m.userData && (bb.min.y < acimaTopo - 0.005 || m.userData.acimaSempre) && m.userData.expressID != null && (Desenho2D.Acima.tipoPode(m.userData.tipo) || m.userData.acimaSempre)) {
+var catA = acimaTopo != null && m.userData && Desenho2D.Acima.projCat ? Desenho2D.Acima.projCat(m.userData.tipo) : null;
+var topoA = catA === 'cobertura' ? acimaTopoCob : catA === 'laje' ? acimaTopo + 0.05 : acimaTopo;
+if (acimaTopo != null && m.userData && (bb.min.y < topoA - 0.005 || m.userData.acimaSempre) && m.userData.expressID != null && (catA || Desenho2D.Acima.tipoPode(m.userData.tipo) || m.userData.acimaSempre)) {
 var uA = (m.userData.mid != null ? m.userData.mid : S.modelID) + ':' + m.userData.expressID;
-if (!acimaGr[uA]) { acimaGr[uA] = { ms: [], t: m.userData.tipo || '', mid: m.userData.mid, eid: m.userData.expressID, forcar: !!m.userData.acimaSempre }; acimaOrd.push(uA); }
+if (!acimaGr[uA]) { acimaGr[uA] = { ms: [], t: m.userData.tipo || '', mid: m.userData.mid, eid: m.userData.expressID, forcar: !!m.userData.acimaSempre, cat: catA }; acimaOrd.push(uA); }
 acimaGr[uA].ms.push(m);
 }
 return;
 }
+if (acimaTopo != null && m.userData && m.userData.expressID != null && Desenho2D.Acima.projCat && Desenho2D.Acima.projCat(m.userData.tipo) === 'janela') acimaCortU[(m.userData.mid != null ? m.userData.mid : S.modelID) + ':' + m.userData.expressID] = 1;
 nMalhas++;
 var curvaPl = planta && !p6Forro && algumSai && window.BimCurva && edit && edit.estado && m.userData && m.userData.mid === 'edit' ? curvaPlanta(m.userData.expressID) : false;
 var e = m.matrixWorld.elements, A = pos.array, idx = geo.index ? geo.index.array : null;
@@ -9325,6 +9329,7 @@ Object.keys(portasIfc).forEach(function (kP) {
 try { var r = portaIfcPlanta(portasIfc[kP]); if (r && naFaixa(r.y0, r.y1)) portas.push(paraTela(r.sp, kP)); } catch (ePI) { }
 });
 }
+if (acimaTopo != null) acimaOrd = acimaOrd.filter(function (uA) { return !acimaCortU[uA]; });
 var acima = acimaTopo != null ? acimaItens(acimaGr, acimaOrd, telaX, telaY) : [];
 var uniaoInfo = null;
 if (window.BimUniao && edit && edit.estado) {

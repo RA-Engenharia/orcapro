@@ -1277,6 +1277,18 @@
         }; })(this);
         nav.appendChild(fl);
       }
+      /* ETAPA DO PROJETO (17/12/2026): Todas / Estudo preliminar / Projeto legal / Executivo — só as vistas da etapa (js/bimnavegador.js) */
+      if (NV && NV.ETAPAS && NV.definirEtapa) {
+        var et = el("label", "rv-nav-etapa"), etS = el("select");
+        et.appendChild(el("span", null, "Etapa"));
+        etS.setAttribute("data-rv-nav-etapa", "1"); etS.setAttribute("aria-label", "Etapa do projeto: mostrar no Navegador só as vistas desta etapa");
+        etS.title = "Mostrar no Navegador só as vistas da etapa do projeto. A etapa de cada vista é automática pelo tipo; Propriedades da vista › Etapa do projeto muda a dela.";
+        Object.keys(NV.ETAPAS).forEach(function (k) { var o = el("option", null, NV.ETAPAS[k]); o.value = k; etS.appendChild(o); });
+        etS.value = NV.etapa();
+        etS.onchange = (function (self) { return function () { NV.definirEtapa(this.value); var Gn = global.Gestao; try { if (Gn && Gn._nivArvore) { Gn._nivArvore(); return; } } catch (eE) {} self.pintarArvore(self._estado.arvore); }   /* a árvore é REFEITA: o ramo das vistas filtra na montagem */; })(this);
+        et.appendChild(etS);
+        nav.appendChild(et);
+      }
       nav.appendChild(el("div", "rv-doca-corpo"));
       return { props: props, nav: nav };
     },

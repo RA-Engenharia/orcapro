@@ -203,7 +203,8 @@
       o.escala = Math.max(1, Math.round(num(v.escala, p.escala)));
       o.nivelDetalhe = NIVEIS_DETALHE[v.nivelDetalhe] ? v.nivelDetalhe : p.nivelDetalhe;
       o.disciplina = DISCIPLINAS[v.disciplina] ? v.disciplina : p.disciplina;
-      if (v.discExp === true) o.discExp = true;   /* a pessoa escolheu a disciplina desta vista (campo ou fita); sem isso ela segue a fita */
+      if (v.discExp === true) o.discExp = true;
+      if ({ estudo: 1, legal: 1, executivo: 1, todas: 1 }[v.etapaProj]) o.etapaProj = v.etapaProj;   /* ETAPA DO PROJETO (js/bimnavegador.js): sem o campo = automática pelo tipo */   /* a pessoa escolheu a disciplina desta vista (campo ou fita); sem isso ela segue a fita */
       o.estiloVisual = ESTILOS_VISUAIS[v.estiloVisual] ? v.estiloVisual : p.estiloVisual;
       o.faixa = PLANTAS[tipo] ? (v.faixa ? this.normFaixa(v.faixa, tipo) : null) : null;
       var rc = obj(v.recorte);
@@ -1073,9 +1074,11 @@
                        : { id: "p6:disc", rotulo: "Disciplina", tipo: "lista", valor: ef.disciplina, opcoes: op(DISCIPLINAS) },
           T.estiloVisual ? { id: "p6:ev", rotulo: "Estilo visual", leitura: true, valor: ESTILOS_VISUAIS[ef.estiloVisual], motivo: trav("estiloVisual") }
                          : { id: "p6:ev", rotulo: "Estilo visual", tipo: "lista", valor: ef.estiloVisual, opcoes: op(ESTILOS_VISUAIS) },
+          (NAV() && NAV().ETAPAS_VISTA ? { id: "p6:etapa", rotulo: "Etapa do projeto", tipo: "lista", valor: v.etapaProj || "auto", opcoes: op(NAV().ETAPAS_VISTA),
+            dica: "Em qual etapa esta vista aparece no Navegador (filtro Etapa). Automática: plantas de piso em todas; cortes, fachadas e planta de cobertura no legal e no executivo; o resto no executivo." } : null),
           { id: "p6:vg", rotulo: "Visibilidade/Sobreposição de gráficos", tipo: "botao", rotuloBotao: T.vg ? "Ver… (do modelo)" : "Editar…", fn: function () { self.abrirVG(id); } }
         ];
-        graf.params = extra.concat(graf.params);
+        graf.params = extra.filter(Boolean).concat(graf.params);
       }
       /* Extensões: a faixa da vista com os 4 planos (plantas) e a região de recorte */
       var ext = secs.filter(function (s) { return /^Extensões/.test(s.nome); })[0];
@@ -1198,6 +1201,11 @@
         if (bloqueado("nivelDetalhe")) return true; if (NIVEIS_DETALHE[valor]) v.nivelDetalhe = valor; this.gravar(); this._redesenhar(id, true);
         try { if (global.BimFolhaUI && global.BimFolhaUI._desenhos) { var DF = global.BimFolhaUI._desenhos; Object.keys(DF).forEach(function (k) { if (k === id || k.indexOf(id + "@") === 0 || k.indexOf(id + "#") === 0) delete DF[k]; }); } } catch (eF) {}
         try { if (global.BimInstUI && global.BimInstUI._pintarBotaoNivel) global.BimInstUI._pintarBotaoNivel(); } catch (eB) {}
+        return true;
+      }
+      if (pid === "p6:etapa") {   /* ETAPA DO PROJETO: só muda onde a vista aparece no Navegador */
+        if (valor && valor !== "auto" && { estudo: 1, legal: 1, executivo: 1, todas: 1 }[valor]) v.etapaProj = valor; else delete v.etapaProj;
+        this.gravar(); this._arvore();
         return true;
       }
       if (pid === "p6:disc") {
@@ -1861,6 +1869,12 @@
     },
     /* itens de vista 2D desta obra (nativas + P6), com o que a organização usa */
     itensVistas: function () {
+      var r0 = this._itensVistas0();
+      var est = this.estado();
+      r0.forEach(function (it) { var v = est && est.vistas ? est.vistas[it.id] : null; if (!v) return; if (v.modeloId) it.modeloId = v.modeloId; if (v.etapaProj) it.etapa = v.etapaProj; });   /* ETAPA DO PROJETO */
+      return r0;
+    },
+    _itensVistas0: function () {
       var P = P2(), est = this.estado(), out = [], self = this; if (!P) return out;
       this.completarAuto(est);   /* nível criado, renomeado ou apagado desde a última vez */
       var Dv = VD(), BPv = global.BimPrevia, lic = {}, NV = []; try { NV = P.niveis(); } catch (e) { NV = []; }
@@ -1883,7 +1897,9 @@
     },
     ramoVistas: function (ctx) {
       var self = this, G = (ctx && ctx.G) || this._G, N = NAV(), org = N ? N.organizacao() : "tipo";
-      var nos = this.arvoreVistas(this.itensVistas(), org);
+      var itV = this.itensVistas(), etp = N && N.etapa ? N.etapa() : "todas";
+      if (etp !== "todas" && N.filtrarEtapa) itV = N.filtrarEtapa(itV, etp);   /* ETAPA DO PROJETO: só as vistas da etapa escolhida */
+      var nos = this.arvoreVistas(itV, org);
       (function ligar(L) { L.forEach(function (n) {
         if (n.vistaId) {
           var vid = n.vistaId, nm = n.rotulo; n.fn = function () { if (G && G._d2Abrir) G._d2Abrir(vid, nm); };

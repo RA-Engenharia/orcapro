@@ -1461,8 +1461,10 @@
         { tit: "Interface do usuário" },
         { id: "nav", rot: "Navegador de projeto", check: vis("nav"), fn: function () { alterna("nav", "Navegador de projeto"); } },
         { id: "props", rot: "Propriedades", check: vis("props"), fn: function () { alterna("props", "Propriedades"); } },
-        { id: "status", rot: "Barra de status", check: st, fn: function () { if (st) raiz.setAttribute("data-fx-sem-status", "1"); else raiz.removeAttribute("data-fx-sem-status"); self._relayout(); } },
-        { sep: true }].concat(arr((R().comando("fx-interface") || {}).itens).map(function (it) {
+        { id: "status", rot: "Barra de status", check: st, fn: function () { if (st) raiz.setAttribute("data-fx-sem-status", "1"); else raiz.removeAttribute("data-fx-sem-status"); self._relayout(); } }]
+        /* CAIXA DE FERRAMENTAS (17/12/2026): o Rogério recolheu sem querer e não achou o filete — volta também por aqui (js/bimcaixaui.js) */
+        .concat(global.BimCaixaUI && global.BimCaixaUI.elemento && global.BimCaixaUI.elemento() ? [{ id: "caixa", rot: "Caixa de ferramentas (lateral)", check: !global.BimCaixaUI.recolhida(), fn: function () { global.BimCaixaUI.recolher(); } }] : [])
+        .concat([{ sep: true }]).concat(arr((R().comando("fx-interface") || {}).itens).map(function (it) {
           var al = it.tipo === "alterna";
           return { id: it.id, rot: str(it.rotulo).replace(/\s*\n\s*/g, " "), check: al ? R().ativo(it.id) : null, fn: function () { self._exec(it.id); } };
         }));
@@ -1476,6 +1478,7 @@
       itens.push({ id: "atalhos", rot: "Atalhos do teclado e do mouse", dir: "?", fn: function () { self._exec("atalhos"); } });
       itens.push({ id: "padrao-ui", rot: "Tudo à vista de novo (layout padrão)", fn: function () {
         raiz.removeAttribute("data-fx-sem-nav"); raiz.removeAttribute("data-fx-sem-props"); raiz.removeAttribute("data-fx-sem-status");
+        try { if (global.BimCaixaUI && global.BimCaixaUI.recolhida && global.BimCaixaUI.recolhida()) global.BimCaixaUI.recolher(false); } catch (eCx) {}
         if (dk) dk.restaurar(); else if (raiz.getAttribute("data-rv-lateral-off") === "1") s.alternarLateralFixa(false);
         self._relayout();
       } });

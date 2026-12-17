@@ -136,6 +136,11 @@
       var D = D2(); if (!D || !D.Acima || !this._acimaVale(d)) return null;
       return D.Acima.topo(this.acimaCfg(d.id), d.nivel.y, yCorte, this.niveis());
     },
+    /* o topo da faixa da COBERTURA (17/12/2026): nível de cima + 0,60 m; no último pavimento, sem limite (js/desenho2d.js Acima.topoCob) */
+    acimaTopoCob: function (d, yCorte) {
+      var D = D2(); if (!D || !D.Acima || !D.Acima.topoCob || !this._acimaVale(d)) return null;
+      return D.Acima.topoCob(this.acimaCfg(d.id), d.nivel.y, yCorte, this.niveis());
+    },
     /* INSTALAÇÕES ACIMA DO CORTE (26/11/2026) — até onde a planta mostra tubo e peça acima do plano de corte.
        Roteiro do defeito: a faixa era fixa em 3 m acima do corte. Com pé-direito de 2,80 m, a caixa d'água e
        o barrilete lançados na COBERTURA entravam (tracejados) na planta do pavimento de baixo, e a pessoa lia
@@ -274,7 +279,7 @@
     _extrairModelo0: function (d, b) {
       if (this._p6() && !/^d2e-/.test(String(d.id))) { var r6 = this._p6Extrair(d, b); if (r6) return r6; }   /* P6: V/G, faixa, forro, recorte */
       /* p6Tag: cada contorno/aresta leva o uid da peça — é por ele que o clique na vista SELECIONA (js/bimselecao.js) */
-      if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura) });   /* ACIMA DO CORTE */
+      if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura), acimaTopoCob: this.acimaTopoCob(d, d.nivel.y + d.altura) });   /* ACIMA DO CORTE */
       var c = d.corte;
       return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, p6Tag: true, instAssinc: !!this._assinc });
     },
@@ -1638,7 +1643,7 @@
         var vv = d.p6 === "chamada" ? null : M.estado().vistas[d.id], ef = vv ? M.efetivo(vv, M.estado()) : null, f = ef && ef.faixa;
         var corte = f ? f.corte : d.altura, fundo = f ? Math.min(f.inf, f.prof) : -d.abaixo, topo = f ? f.sup : (d.topo != null ? d.topo : 2.3);
         def = (d.p6 === "forro" || d.p6base === "forro") ? { tipo: "forro", yCorte: d.nivel.y + corte, yTopo: d.nivel.y + Math.max(topo, corte + 0.1) }
-                                                         : { tipo: "planta", yCorte: d.nivel.y + corte, yFundo: d.nivel.y + fundo, acimaTopo: this.acimaTopo(d, d.nivel.y + corte) };   /* ACIMA DO CORTE */
+                                                         : { tipo: "planta", yCorte: d.nivel.y + corte, yFundo: d.nivel.y + fundo, acimaTopo: this.acimaTopo(d, d.nivel.y + corte), acimaTopoCob: this.acimaTopoCob(d, d.nivel.y + corte) };   /* ACIMA DO CORTE */
       } else {
         var c = d.corte;
         def = { tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null };

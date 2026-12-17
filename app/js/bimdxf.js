@@ -736,7 +736,7 @@
        o mesmo tracejado da tela; o rótulo vem do SVG (ANOT-ACIMA) */
     if (dados.tipo === "planta") (dados.acima || []).forEach(function (it) {
       if (!it) return;
-      var n = cam(categoria(it.t)[0] + "-ACIMA", pn.vista, "PROJECAO");
+      var n = cam(categoria(it.t)[0] + "-ACIMA", pn.vista, it.cat === "cobertura" ? "TRACO-PONTO" : "PROJECAO");   /* COBERTURA em traço-ponto, como na tela (js/desenho2d.js Acima.PROJ_ESTILO) */
       if (it.segs) { it.segs.forEach(function (q) { var p1 = xf.pt(q[0], q[1]), p2 = xf.pt(q[2], q[3]), r = recortarSeg(p1[0], p1[1], p2[0], p2[1], rec); if (r) doc.linha(n, r[0], r[1], r[2], r[3]); }); return; }
       var P = (it.pts || []).map(function (q) { return xf.pt(q[0], q[1]); }); if (P.length < 2) return;
       if (!rec || P.every(function (q) { return dentro(q[0], q[1], rec); })) { doc.poli(n, P, P.length > 2); return; }

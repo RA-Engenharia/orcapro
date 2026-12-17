@@ -637,6 +637,15 @@
       var qx = { x0: vb.x, y0: vb.y, x1: Math.max(vb.x + vb.w, legX + lw), y1: Math.max(vb.y + vb.h, cx.y0 + lh) };
       vb = { x: qx.x0, y: qx.y0, w: qx.x1 - qx.x0, h: qx.y1 - qx.y0 };
     }
+    /* PROJEÇÕES (17/12/2026): a legenda da laje superior e da cobertura, só com o que existe na vista, embaixo da
+       legenda das cores (ou à direita do desenho) — o papel cresce para ela */
+    var projL = (d.tipo === "planta" && !(extra && extra.semLegenda)) ? acimaProjPresentes(d.acima) : [], projX = 0, projY = 0;
+    if (projL.length) {
+      projX = leg ? legX : cx.x1 + 14 * k; projY = cx.y0 + (leg ? 9 * k + leg.itens.length * 6 * k + 6 * k : 0);
+      var lwP = 10 * k + 2.4 * k * 0.62 * 27, lhP = 9 * k + projL.length * 6 * k;
+      var qP = { x0: vb.x, y0: vb.y, x1: Math.max(vb.x + vb.w, projX + lwP), y1: Math.max(vb.y + vb.h, projY + lhP) };
+      vb = { x: qP.x0, y: qP.y0, w: qP.x1 - qP.x0, h: qP.y1 - qP.y0 };
+    }
     /* P7 (js/bimanot.js): a ANOTAÇÃO da vista (cotas por referência, texto, nuvem, linhas e regiões) — o papel cresce para ela */
     var A7 = d.anotP7 && global.BimAnotP7 ? global.BimAnotP7 : null, qa7 = A7 ? A7.caixa(d.anotP7, e) : null;
     if (qa7) { var x7 = Math.min(vb.x, qa7.x0), y7 = Math.min(vb.y, qa7.y0); vb = { x: x7, y: y7, w: Math.max(vb.x + vb.w, qa7.x1) - x7, h: Math.max(vb.y + vb.h, qa7.y1) - y7 }; }
@@ -749,6 +758,7 @@
     /* P2-D: identificador de ambiente (nome; número · área) e a legenda do esquema de cores */
     if (amb) p.push(svgAmbTags(amb, e, pena));
     if (leg) p.push(svgAmbLegenda(leg, legX, cx.y0, k, pena));
+    if (projL.length) p.push(svgProjLegenda(projL, projX, projY, k, pena));
     if (A7) p.push(A7.svg(d.anotP7, e, pena, "frente"));   /* P7: cotas, textos, símbolos, nuvens, linhas, componentes, legenda */
     /* P5 (js/bimanot.js): identificadores e o que as próximas partes da anotação puserem (d.anotacao) */
     if (d.tipo === "planta" && d.anotacao) {
@@ -1027,6 +1037,17 @@
       s += '<g class="d2-pag-par' + (W.velha ? " d2-pag-velha" : "") + '" data-d2-pag-par="' + esc(W.id) + '"><path d="' + dd + '" fill="none" class="d2-pag-rev" stroke-width="' + n4(pena.vista) + '" ' + NS + (W.velha ? tracoK([1.2, 0.8], k) : "") + "/></g>";
     });
     return s ? '<g class="d2-paginacao">' + s + "</g>" : "";
+  }
+  /* a legenda das PROJEÇÕES: amostra do traço na cor da categoria + o nome (o mesmo traço do desenho) */
+  function svgProjLegenda(cats, x, y, k, pena) {
+    var s = txt(x, y + 3 * k, 2.8 * k, "PROJEÇÕES", "d2-amb-leg-tit"), w = Math.round(pena.vista * 1.25 * 1000) / 1000;
+    (cats || []).forEach(function (c, i) {
+      var es = ACIMA_PROJ_ESTILO[c]; if (!es) return;
+      var yy = y + 7 * k + i * 6 * k + 2.1 * k;
+      s += '<path d="M' + n4(x) + " " + n4(yy) + "L" + n4(x + 8 * k) + " " + n4(yy) + '" fill="none" stroke="' + es.cor + '" style="stroke:' + es.cor + '" stroke-width="' + w + '" ' + NS + tracoK(es.traco, k) + ' class="d2-proj-leg-l" data-d2-proj-leg="' + c + '"/>';
+      s += txt(x + 10 * k, yy + 1.2 * k, 2.4 * k, esc(es.rotulo), "d2-amb-leg-tx");
+    });
+    return '<g class="d2-proj-legenda">' + s + "</g>";
   }
   function svgAmbLegenda(leg, x, y, k, pena) {
     var s = txt(x, y + 3 * k, 2.8 * k, esc(String(leg.titulo || "").toUpperCase()), "d2-amb-leg-tit");
@@ -1333,6 +1354,42 @@
   /* na TELA o traço vai em px (tracoK: 6 / 1,5 mm → 10 / 2,5 px); no papel, 6 / 1,5 mm na escala (data-traco) */
   var ACIMA_TRACO_PX = [10, 2.5];
   var ACIMA_PADRAO_ALTURA = 3;   /* último nível (sem nível de cima): 3 m acima do piso */
+  /* PROJEÇÃO DA LAJE E DA COBERTURA (17/12/2026) — pedido do Rogério: "sempre que tiver uma cobertura ou uma laje
+     (um pedaço em balanço, ou parede de apoio por baixo) coloca a projeção; laje numa cor, cobertura em outra, e na
+     legenda. No térreo quero ver a projeção do pavimento 1; no pavimento 1, a do pavimento 2 e a da cobertura."
+     Antes laje e telhado ficavam de fora da faixa acima (a planta virava um emaranhado): agora entram, mas SÓ o
+     contorno (as arestas projetadas da peça), cada categoria com o seu traço e a sua cor, e sem rótulo por peça —
+     quem explica é a legenda da vista. Faixa: a LAJE até o nível de cima (a laje do pavimento de cima); a COBERTURA
+     até 0,60 m acima do nível de cima (o telhado apoiado nele) ou sem limite no último pavimento (o telhado alto do
+     galpão ainda é a cobertura do último piso). ⚠ No térreo de um sobrado, o telhado sobre o pavimento 1 NÃO entra:
+     ele cobre o pavimento 1, não o térreo. */
+  /* JANELA ACIMA DO CORTE (17/12/2026, pedido do Rogério): a janela de banheiro com peitoril de 1,60 m e o corte a 1,20 m
+     não aparecia na planta — a parede saía cheia e o engenheiro não sabia que havia janela ali. Agora sai o contorno
+     tracejado com o texto "PROJEÇÃO DA JANELA" e o item na legenda. */
+  var ACIMA_PROJ = { IFCSLAB: "laje", IFCROOF: "cobertura", IFCWINDOW: "janela" };
+  var ACIMA_PROJ_ESTILO = {
+    laje: { cor: "#2563a8", traco: [6, 1.5], dxf: "PROJECAO", rotulo: "Projeção da laje superior" },
+    /* traço-ponto com vãos de 2,5 mm: com 1,5 mm o ponto sumia e a linha parecia contínua a 1:125 (print da e2e, 17/12) */
+    cobertura: { cor: "#b4530f", traco: [6, 2.5, 1, 2.5], dxf: "TRACO-PONTO", rotulo: "Projeção da cobertura" },
+    /* a janela leva texto (a parede cheia não diz nada sozinha) e sempre o retângulo (caixilho, folha e vidro viravam um emaranhado) */
+    janela: { cor: "#3f3f46", traco: [2, 1.2], dxf: "PROJECAO", rotulo: "Projeção da janela", texto: "PROJEÇÃO DA JANELA", retangulo: true }
+  };
+  var ACIMA_COB_FOLGA = 0.6;
+  function acimaProjCat(tipo) { return ACIMA_PROJ[String(tipo || "").toUpperCase()] || null; }
+  /* o topo da faixa da COBERTURA (cota de mundo): nível de cima + 0,60 m; sem nível de cima = sem limite (1e6). null = desligado */
+  function acimaTopoCob(cfg, nivelY, yCorte, niveis) {
+    var c = acimaCfg(cfg), t = null; if (!c.on) return null;
+    nivelY = +nivelY || 0;
+    (niveis || []).forEach(function (n) { var y = n ? +n.y : NaN; if (isFinite(y) && y > nivelY + 0.05 && (t == null || y < t)) t = y; });
+    if (t == null) return 1e6;
+    t += ACIMA_COB_FOLGA;
+    return t > yCorte + 0.01 ? Math.round(t * 10000) / 10000 : null;
+  }
+  /* as categorias de projeção presentes na lista (na ordem laje, cobertura) — é o que a legenda da vista mostra */
+  function acimaProjPresentes(lista) {
+    var tem = {}; (lista || []).forEach(function (it) { if (it && it.cat && ACIMA_PROJ_ESTILO[it.cat]) tem[it.cat] = 1; });
+    return ["laje", "cobertura", "janela"].filter(function (k) { return tem[k]; });
+  }
   function acimaCfg(c) {
     c = c || {};
     var alt = +c.altura;
@@ -1417,9 +1474,17 @@
     if (!o) return null;
     var h = casco(o.pts), ret = retMin(h); if (!ret) return null;
     /* o.forcar: a peça declarou que entra (a telha da cobertura do galpão — a projeção da cobertura, js/acovedacao.js) */
-    if (o.forcar ? Math.max(ret.L, ret.W) < 0.05 : !acimaElegivel(o.t, ret.L, ret.W)) return null;
+    var cat = o.cat && ACIMA_PROJ_ESTILO[o.cat] ? o.cat : null;
+    if ((o.forcar || cat) ? Math.max(ret.L, ret.W) < 0.05 : !acimaElegivel(o.t, ret.L, ret.W)) return null;
     var it = { u: String(o.u || ""), t: String(o.t || ""), eixo: { cx: n4(ret.cx), cy: n4(ret.cy), ux: n4(ret.ux), uy: n4(ret.uy), L: n4(ret.L), W: n4(ret.W) },
                fundo: Math.round((+o.fundo || 0) * 1000) / 1000, topo: Math.round((+o.topo || 0) * 1000) / 1000, marca: String(o.marca || "").slice(0, 24) };
+    if (cat) {
+      /* LAJE / COBERTURA: o contorno de verdade (arestas projetadas — a laje em L, a cumeeira e o beiral), sem rótulo */
+      it.cat = cat; it.marca = "";
+      if (o.segs && o.segs.length && !ACIMA_PROJ_ESTILO[cat].retangulo) it.segs = o.segs.map(function (s) { return [n4(s[0]), n4(s[1]), n4(s[2]), n4(s[3])]; });
+      else it.pts = h.map(function (q) { return [n4(q[0]), n4(q[1])]; });
+      return it;
+    }
     var aC = areaPol(h), aB = +o.areaBaixo || 0;
     /* casco muito maior que a peça (curva, L, U): vale o contorno pelas arestas */
     if (o.segs && o.segs.length && aB > 1e-6 && aC > aB * 1.15) it.segs = o.segs.map(function (s) { return [n4(s[0]), n4(s[1]), n4(s[2]), n4(s[3])]; });
@@ -1448,8 +1513,10 @@
       if (it.segs && it.segs.length) it.segs.forEach(function (q) { dd += "M" + n4(q[0]) + " " + n4(q[1]) + "L" + n4(q[2]) + " " + n4(q[3]); });
       else if (it.pts && it.pts.length >= 2) dd = caminho(it.pts, it.pts.length > 2);
       if (!dd) return;
-      s += '<path d="' + dd + '" fill="none" stroke="' + (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? it.cor : ACIMA_COR) + '" class="d2-acima-l" data-d2-acima="' + esc(it.u) + '"' + mm + ' stroke-width="' + w + '" ' + NS + tr + (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? ' style="stroke:' + it.cor + '"' : "") + "/>";   /* CORES POR CATEGORIA: style inline, porque a classe do css vence o atributo stroke */
-      var t = acimaTexto(it, modo), ex = it.eixo; if (!t || !ex) return;
+      var es = it.cat ? ACIMA_PROJ_ESTILO[it.cat] : null, corI = es ? es.cor : (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? it.cor : null);   /* LAJE/COBERTURA: cor e traço da categoria (style inline: a classe do css vence o atributo stroke) */
+      s += '<path d="' + dd + '" fill="none" stroke="' + (corI || ACIMA_COR) + '" class="d2-acima-l' + (es ? " d2-acima-" + it.cat : "") + '" data-d2-acima="' + esc(it.u) + '"' + (es ? ' data-d2-proj="' + it.cat + '"' : "") + mm + ' stroke-width="' + w + '" ' + NS + (es ? tracoK(es.traco, k) : tr) + (corI ? ' style="stroke:' + corI + '"' : "") + "/>";
+      if (es && !es.texto) return;   /* laje e cobertura: sem rótulo por peça (a legenda da vista explica) */
+      var t = es ? es.texto : acimaTexto(it, modo), ex = it.eixo; if (!t || !ex) return;
       /* ao longo da peça, por baixo dela (nunca de cabeça para baixo) */
       var ang = Math.atan2(ex.uy, ex.ux) * 180 / Math.PI; if (ang > 90.001) ang -= 180; if (ang <= -89.999) ang += 180;
       var ra = ang * Math.PI / 180, ux = Math.cos(ra), uy = Math.sin(ra), nx = -uy, ny = ux, off = (+ex.W || 0) / 2 + 1.0 * k + h * 0.8;
@@ -1459,6 +1526,7 @@
     return '<g class="d2-acima">' + s + (tx ? '<g class="d2-acima-rot" fill="' + ACIMA_COR + '">' + tx + "</g>" : "") + "</g>";
   }
   var Acima = { TIPOS: ACIMA_TIPOS, MODOS: ACIMA_MODOS, ROTULOS: ACIMA_ROTULOS, TRACO_MM: ACIMA_TRACO_MM, TRACO_PX: ACIMA_TRACO_PX, TEXTO_MM: ACIMA_TEXTO_MM, PENA_RA: ACIMA_PENA_RA, COR: ACIMA_COR, PAPEL_MM: ACIMA_PAPEL_MM,
+    PROJ: ACIMA_PROJ, PROJ_ESTILO: ACIMA_PROJ_ESTILO, projCat: acimaProjCat, topoCob: acimaTopoCob, projPresentes: acimaProjPresentes, svgLegenda: svgProjLegenda,
     cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, texto: acimaTexto, svg: svgAcima };
 
   var Desenho2D = {

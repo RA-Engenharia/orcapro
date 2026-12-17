@@ -61,7 +61,7 @@
 
       var fil = el("button", "bcx-filete");
       fil.type = "button"; fil.setAttribute("data-bcx", "abrir");
-      fil.title = "Mostrar a caixa de ferramentas";
+      fil.title = "Mostrar a caixa de ferramentas (também em Vista › Interface do usuário)";
       fil.setAttribute("aria-label", "Mostrar a caixa de ferramentas");
       fil.onclick = function () { self.recolher(false); };
       cx.appendChild(fil);

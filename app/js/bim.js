@@ -11881,7 +11881,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* o Tag que o exportador enche com o número interno do elemento ("854583") não é marca: só com letra */
         var tg = tagsA[uA]; if (tg && String(tg).length <= 12 && /[A-Za-z]/.test(String(tg))) marca = String(tg);
       }
-      var itA = Desenho2D.Acima.peca({ u: uA, t: gA.t, pts: pts, segs: segs, areaBaixo: areaB, fundo: y0, topo: y1, marca: marca, forcar: !!gA.forcar });
+      var itA = Desenho2D.Acima.peca({ u: uA, t: gA.t, pts: pts, segs: segs, areaBaixo: areaB, fundo: y0, topo: y1, marca: marca, forcar: !!gA.forcar, cat: gA.cat || null });
       if (itA) acima.push(itA);
     });
     return acima;
@@ -12181,6 +12181,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        e abaixo de def.acimaTopo (cota de mundo; por padrão o nível de cima) não some mais — vira projeção
        tracejada. As malhas são juntadas por peça (uid) e projetadas depois do laço. */
     var acimaTopo = (planta && !p6Forro && window.Desenho2D && Desenho2D.Acima && def.acimaTopo != null && isFinite(+def.acimaTopo) && +def.acimaTopo > +def.yCorte + 0.01) ? +def.acimaTopo : null;
+    /* PROJEÇÃO DA LAJE E DA COBERTURA (17/12/2026, js/desenho2d.js Acima.projCat): a laje entra até o topo da faixa; a
+       cobertura até def.acimaTopoCob (nível de cima + 0,60 m, ou sem limite no último pavimento) */
+    var acimaTopoCob = (acimaTopo != null && Desenho2D.Acima.projCat && def.acimaTopoCob != null && isFinite(+def.acimaTopoCob)) ? +def.acimaTopoCob : acimaTopo;
     /* ⚡ CACHE DA ARQUITETURA (30/11/2026 — o Rogério: "precisamos de velocidade nos projetos"). Medido na Casa 487: cada edição de
        tubo refazia o passe de profundidade e as arestas da arquitetura inteira (~0,3 s na planta à vista e outro tanto em cada corte
        escondido), sem nenhuma parede ter mudado. O resultado deste passe (corte, arestas vistas, portas, acima do corte, união das
@@ -12256,7 +12259,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var cortes = [], linhas = [], nMalhas = 0, nTri = 0, nAr = 0, amostras = 0, linhasFase = {};   /* P10: linhasFase */
     var linhasIfc = [];   /* P8 — GANCHO: a categoria (tipo IFC) de cada linha, na ordem de `linhas` (camada do DXF, js/bimdxf.js) */
     var portasNat = [], portasIfc = {};   /* PORTA: as malhas que levam o símbolo de abertura (js/simboloporta.js) */
-    var acimaGr = {}, acimaOrd = [];   /* ACIMA DO CORTE: acimaTopo é calculado antes do cache (acima) */
+    var acimaGr = {}, acimaOrd = [], acimaCortU = {};   /* ACIMA DO CORTE: acimaTopo é calculado antes do cache (acima) */
     var tol = Math.max(0.004, 2.0 / ppm), passoPx = 0.9;
     var bb = new THREE.Box3(), v3 = new THREE.Vector3();
     /* CURVA: o corte exato da parede curva, uma vez por parede (as fatias dela são várias malhas) */
@@ -12341,13 +12344,19 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (!algumFica) {
           /* ACIMA DO CORTE: inteira acima do plano (o corte não a pega) e com o fundo abaixo do topo da faixa */
           /* VEDAÇÃO (14/10/2026): a telha da cobertura (userData.acimaSempre) é a projeção da cobertura — entra mesmo acima do topo da faixa */
-          if (acimaTopo != null && m.userData && (bb.min.y < acimaTopo - 0.005 || m.userData.acimaSempre) && m.userData.expressID != null && (Desenho2D.Acima.tipoPode(m.userData.tipo) || m.userData.acimaSempre)) {
+          var catA = acimaTopo != null && m.userData && Desenho2D.Acima.projCat ? Desenho2D.Acima.projCat(m.userData.tipo) : null;
+          var topoA = catA === 'cobertura' ? acimaTopoCob : catA === 'laje' ? acimaTopo + 0.05 : acimaTopo;   /* a laje do nível de cima pode ter o fundo NO nível */
+          if (acimaTopo != null && m.userData && (bb.min.y < topoA - 0.005 || m.userData.acimaSempre) && m.userData.expressID != null && (catA || Desenho2D.Acima.tipoPode(m.userData.tipo) || m.userData.acimaSempre)) {
             var uA = (m.userData.mid != null ? m.userData.mid : S.modelID) + ':' + m.userData.expressID;
-            if (!acimaGr[uA]) { acimaGr[uA] = { ms: [], t: m.userData.tipo || '', mid: m.userData.mid, eid: m.userData.expressID, forcar: !!m.userData.acimaSempre }; acimaOrd.push(uA); }
+            if (!acimaGr[uA]) { acimaGr[uA] = { ms: [], t: m.userData.tipo || '', mid: m.userData.mid, eid: m.userData.expressID, forcar: !!m.userData.acimaSempre, cat: catA }; acimaOrd.push(uA); }
             acimaGr[uA].ms.push(m);
           }
           return;
         }
+        /* ⚠ JANELA ACIMA DO CORTE (17/12/2026): a janela tem várias malhas (marco, folha, vidro) e o marco de cima de uma janela
+           de peitoril 1,00 fica inteiro acima do corte de 1,20 — sem isto TODA janela da casa ganhava "PROJEÇÃO DA JANELA".
+           Só entra a janela que o corte não pega em nenhuma malha. */
+        if (acimaTopo != null && m.userData && m.userData.expressID != null && Desenho2D.Acima.projCat && Desenho2D.Acima.projCat(m.userData.tipo) === 'janela') acimaCortU[(m.userData.mid != null ? m.userData.mid : S.modelID) + ':' + m.userData.expressID] = 1;
         nMalhas++;
         /* CURVA: a parede curva (js/bimcurva.js) entra na PLANTA com o contorno exato — os arcos
            de verdade no SVG (c.arcos), não as cordas da malha; as arestas vistas seguem abaixo */
@@ -12441,6 +12450,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       });
     }
     /* ACIMA DO CORTE: cada peça vira o casco da projeção (ou o contorno pelas arestas) — acimaItens */
+    if (acimaTopo != null) acimaOrd = acimaOrd.filter(function (uA) { return !acimaCortU[uA]; });   /* a janela que o corte pega não é projeção */
     var acima = acimaTopo != null ? acimaItens(acimaGr, acimaOrd, telaX, telaY) : [];
     /* UNIÃO DE PAREDES (js/bimuniao.js, 09/10/2026 — "não ficar aquela LINHA CORTANDO"): as
        paredes do modelador ligadas por junta (L, T, X; emenda colinear do mesmo tipo e espessura) e

@@ -30299,6 +30299,12 @@ estado.caixas = cx = cx.filter(function (c) { return !(c && fora[c.id]); });
 estado.guardasOrfaos = Object.keys(fora).length;
 }
 if (P9() && estado) P9().fimDerivar(estado);
+var legadas = [];
+cx.forEach(function (c) {
+if (!c || c.b2 || c.tipo !== "parede" || c.unir === false || !(num(c.comprimento, 0) > 0.01) || !(num(c.espessura, 0) > 0)) return;
+c.b2 = 1; c.unir = true; c.b2Legado = 1;
+legadas.push({ c: c, area: c.area, volume: c.volume });
+});
 var paredes = cx.filter(function (c) { return c && c.b2 && c.tipo === "parede"; });
 if (!paredes.length) { this.descontarUnioes(estado); return estado; }
 var J = this.juntas(paredes.filter(function (c) { return c.unir !== false; }));
@@ -30320,6 +30326,7 @@ c.comprimentoLiq = r4(r.comprimento);
 c.faces = { fora: r4(Math.max(0, r.faces.fora - ded.fora)), dentro: r4(Math.max(0, r.faces.dentro - ded.dentro)) };
 exato(c, { volume: r.volume, area: f.t > 0 ? r.volume / f.t : 0, comprimentoLiq: r.comprimento, faces: { fora: Math.max(0, r.faces.fora - ded.fora), dentro: Math.max(0, r.faces.dentro - ded.dentro) } });
 });
+legadas.forEach(function (l) { var c = l.c; c.area = l.area; c.volume = l.volume; delete c.comprimentoLiq; delete c.faces; delete c._exato; });
 this.descontarUnioes(estado);
 return estado;
 },
@@ -129757,6 +129764,19 @@ var CHAVE_FILTRO = "orcapro:bim:navegador:filtro";
 var FILTROS = { tudo: "Tudo", modelo: "Modelo", vistas: "Vistas", folhas: "Folhas", publicar: "Publicar" };
 var CATEGORIA = { vistas: "vistas", legendas: "vistas", tabelas: "vistas", folhas: "folhas", publicar: "publicar" };
 function categoria(id) { return CATEGORIA[String(id || "")] || "modelo"; }
+var CHAVE_ETAPA = "orcapro:bim:navegador:etapa";
+var ETAPAS = { todas: "Todas as etapas", estudo: "Estudo preliminar", legal: "Projeto legal", executivo: "Executivo" };
+var ETAPAS_VISTA = { auto: "Automática (pelo tipo)", estudo: "Estudo preliminar", legal: "Projeto legal", executivo: "Executivo", todas: "Todas as etapas" };
+var TODAS = { estudo: 1, legal: 1, executivo: 1 };
+function etapasDe(it) {
+it = it || {};
+if (it.etapa === "todas") return TODAS;
+if (it.etapa && TODAS[it.etapa]) { var o = {}; o[it.etapa] = 1; return o; }
+if (it.modeloId === "ra-planta-cobertura") return { legal: 1, executivo: 1 };
+if (it.tipo === "planta" && !it.kit) return TODAS;
+if (it.tipo === "corte" || (it.tipo === "elevacao" && !it.interior)) return { legal: 1, executivo: 1 };
+return { executivo: 1 };
+}
 function arr(v) { return Array.isArray(v) ? v : []; }
 function acharNo(nos, id) {
 for (var i = 0; i < nos.length; i++) {
@@ -129818,6 +129838,19 @@ return true;
 },
 acharNo: function (arvore, id) { return acharNo(arr(arvore), id); },
 FILTROS: FILTROS,
+ETAPAS: ETAPAS, ETAPAS_VISTA: ETAPAS_VISTA,
+etapasDe: etapasDe,
+filtrarEtapa: function (itens, e) { if (!ETAPAS[e] || e === "todas") return arr(itens).slice(); return arr(itens).filter(function (it) { return !!etapasDe(it)[e]; }); },
+etapa: function () {
+var e = null;
+try { e = global.localStorage ? global.localStorage.getItem(CHAVE_ETAPA) : null; } catch (x) { e = null; }
+return ETAPAS[e] ? e : "todas";
+},
+definirEtapa: function (e) {
+if (!ETAPAS[e]) return false;
+try { if (global.localStorage) global.localStorage.setItem(CHAVE_ETAPA, e); } catch (x) { return false; }
+return true;
+},
 categoria: categoria,
 filtrar: function (arvore, f) {
 var raiz = arr(arvore);
@@ -130965,6 +130998,17 @@ self.pintarArvore(self._estado.arvore);
 }; })(this);
 nav.appendChild(fl);
 }
+if (NV && NV.ETAPAS && NV.definirEtapa) {
+var et = el("label", "rv-nav-etapa"), etS = el("select");
+et.appendChild(el("span", null, "Etapa"));
+etS.setAttribute("data-rv-nav-etapa", "1"); etS.setAttribute("aria-label", "Etapa do projeto: mostrar no Navegador só as vistas desta etapa");
+etS.title = "Mostrar no Navegador só as vistas da etapa do projeto. A etapa de cada vista é automática pelo tipo; Propriedades da vista › Etapa do projeto muda a dela.";
+Object.keys(NV.ETAPAS).forEach(function (k) { var o = el("option", null, NV.ETAPAS[k]); o.value = k; etS.appendChild(o); });
+etS.value = NV.etapa();
+etS.onchange = (function (self) { return function () { NV.definirEtapa(this.value); var Gn = global.Gestao; try { if (Gn && Gn._nivArvore) { Gn._nivArvore(); return; } } catch (eE) {} self.pintarArvore(self._estado.arvore); } ; })(this);
+et.appendChild(etS);
+nav.appendChild(et);
+}
 nav.appendChild(el("div", "rv-doca-corpo"));
 return { props: props, nav: nav };
 },
@@ -131738,7 +131782,7 @@ corpo.setAttribute("data-bcx", "corpo");
 cx.appendChild(corpo);
 var fil = el("button", "bcx-filete");
 fil.type = "button"; fil.setAttribute("data-bcx", "abrir");
-fil.title = "Mostrar a caixa de ferramentas";
+fil.title = "Mostrar a caixa de ferramentas (também em Vista › Interface do usuário)";
 fil.setAttribute("aria-label", "Mostrar a caixa de ferramentas");
 fil.onclick = function () { self.recolher(false); };
 cx.appendChild(fil);
@@ -134710,6 +134754,13 @@ var lw = 2.6 * k * 0.62 * nc + 4 * k, lh = 9 * k + leg.itens.length * 6 * k;
 var qx = { x0: vb.x, y0: vb.y, x1: Math.max(vb.x + vb.w, legX + lw), y1: Math.max(vb.y + vb.h, cx.y0 + lh) };
 vb = { x: qx.x0, y: qx.y0, w: qx.x1 - qx.x0, h: qx.y1 - qx.y0 };
 }
+var projL = (d.tipo === "planta" && !(extra && extra.semLegenda)) ? acimaProjPresentes(d.acima) : [], projX = 0, projY = 0;
+if (projL.length) {
+projX = leg ? legX : cx.x1 + 14 * k; projY = cx.y0 + (leg ? 9 * k + leg.itens.length * 6 * k + 6 * k : 0);
+var lwP = 10 * k + 2.4 * k * 0.62 * 27, lhP = 9 * k + projL.length * 6 * k;
+var qP = { x0: vb.x, y0: vb.y, x1: Math.max(vb.x + vb.w, projX + lwP), y1: Math.max(vb.y + vb.h, projY + lhP) };
+vb = { x: qP.x0, y: qP.y0, w: qP.x1 - qP.x0, h: qP.y1 - qP.y0 };
+}
 var A7 = d.anotP7 && global.BimAnotP7 ? global.BimAnotP7 : null, qa7 = A7 ? A7.caixa(d.anotP7, e) : null;
 if (qa7) { var x7 = Math.min(vb.x, qa7.x0), y7 = Math.min(vb.y, qa7.y0); vb = { x: x7, y: y7, w: Math.max(vb.x + vb.w, qa7.x1) - x7, h: Math.max(vb.y + vb.h, qa7.y1) - y7 }; }
 if (d.marcasP6 && d.marcasP6.length) vb = p6Caixa(d.marcasP6, vb, k);
@@ -134791,6 +134842,7 @@ svgCotas.forEach(function (s) { p.push(s); });
 if (d.tipo === "planta" && e.cotas) (d.cotasModelo || []).forEach(function (c) { p.push(svgCotaAlinhada(c, e, pena)); });
 if (amb) p.push(svgAmbTags(amb, e, pena));
 if (leg) p.push(svgAmbLegenda(leg, legX, cx.y0, k, pena));
+if (projL.length) p.push(svgProjLegenda(projL, projX, projY, k, pena));
 if (A7) p.push(A7.svg(d.anotP7, e, pena, "frente"));
 if (d.tipo === "planta" && d.anotacao) {
 var AN5 = global.BimAnot || (typeof require === "function" ? (function () { try { return require("./bimanot.js"); } catch (eR) { return null; } })() : null);
@@ -135009,6 +135061,16 @@ var dd = "M" + n4(W.a[0]) + " " + n4(W.a[1]) + "L" + n4(W.b[0]) + " " + n4(W.b[1
 s += '<g class="d2-pag-par' + (W.velha ? " d2-pag-velha" : "") + '" data-d2-pag-par="' + esc(W.id) + '"><path d="' + dd + '" fill="none" class="d2-pag-rev" stroke-width="' + n4(pena.vista) + '" ' + NS + (W.velha ? tracoK([1.2, 0.8], k) : "") + "/></g>";
 });
 return s ? '<g class="d2-paginacao">' + s + "</g>" : "";
+}
+function svgProjLegenda(cats, x, y, k, pena) {
+var s = txt(x, y + 3 * k, 2.8 * k, "PROJEÇÕES", "d2-amb-leg-tit"), w = Math.round(pena.vista * 1.25 * 1000) / 1000;
+(cats || []).forEach(function (c, i) {
+var es = ACIMA_PROJ_ESTILO[c]; if (!es) return;
+var yy = y + 7 * k + i * 6 * k + 2.1 * k;
+s += '<path d="M' + n4(x) + " " + n4(yy) + "L" + n4(x + 8 * k) + " " + n4(yy) + '" fill="none" stroke="' + es.cor + '" style="stroke:' + es.cor + '" stroke-width="' + w + '" ' + NS + tracoK(es.traco, k) + ' class="d2-proj-leg-l" data-d2-proj-leg="' + c + '"/>';
+s += txt(x + 10 * k, yy + 1.2 * k, 2.4 * k, esc(es.rotulo), "d2-amb-leg-tx");
+});
+return '<g class="d2-proj-legenda">' + s + "</g>";
 }
 function svgAmbLegenda(leg, x, y, k, pena) {
 var s = txt(x, y + 3 * k, 2.8 * k, esc(String(leg.titulo || "").toUpperCase()), "d2-amb-leg-tit");
@@ -135243,6 +135305,26 @@ var ACIMA_ROTULOS = { fundo: "Marca · fundo", topo: "Marca · topo", ambos: "Ma
 var ACIMA_TRACO_MM = [6, 1.5], ACIMA_TEXTO_MM = 2, ACIMA_COR = "#6b7480", ACIMA_PENA_RA = 3;
 var ACIMA_TRACO_PX = [10, 2.5];
 var ACIMA_PADRAO_ALTURA = 3;
+var ACIMA_PROJ = { IFCSLAB: "laje", IFCROOF: "cobertura", IFCWINDOW: "janela" };
+var ACIMA_PROJ_ESTILO = {
+laje: { cor: "#2563a8", traco: [6, 1.5], dxf: "PROJECAO", rotulo: "Projeção da laje superior" },
+cobertura: { cor: "#b4530f", traco: [6, 2.5, 1, 2.5], dxf: "TRACO-PONTO", rotulo: "Projeção da cobertura" },
+janela: { cor: "#3f3f46", traco: [2, 1.2], dxf: "PROJECAO", rotulo: "Projeção da janela", texto: "PROJEÇÃO DA JANELA", retangulo: true }
+};
+var ACIMA_COB_FOLGA = 0.6;
+function acimaProjCat(tipo) { return ACIMA_PROJ[String(tipo || "").toUpperCase()] || null; }
+function acimaTopoCob(cfg, nivelY, yCorte, niveis) {
+var c = acimaCfg(cfg), t = null; if (!c.on) return null;
+nivelY = +nivelY || 0;
+(niveis || []).forEach(function (n) { var y = n ? +n.y : NaN; if (isFinite(y) && y > nivelY + 0.05 && (t == null || y < t)) t = y; });
+if (t == null) return 1e6;
+t += ACIMA_COB_FOLGA;
+return t > yCorte + 0.01 ? Math.round(t * 10000) / 10000 : null;
+}
+function acimaProjPresentes(lista) {
+var tem = {}; (lista || []).forEach(function (it) { if (it && it.cat && ACIMA_PROJ_ESTILO[it.cat]) tem[it.cat] = 1; });
+return ["laje", "cobertura", "janela"].filter(function (k) { return tem[k]; });
+}
 function acimaCfg(c) {
 c = c || {};
 var alt = +c.altura;
@@ -135314,9 +135396,16 @@ return { cx: cx, cy: cy, ux: best.ux, uy: best.uy, L: best.Ls, W: best.Lt };
 function acimaPeca(o) {
 if (!o) return null;
 var h = casco(o.pts), ret = retMin(h); if (!ret) return null;
-if (o.forcar ? Math.max(ret.L, ret.W) < 0.05 : !acimaElegivel(o.t, ret.L, ret.W)) return null;
+var cat = o.cat && ACIMA_PROJ_ESTILO[o.cat] ? o.cat : null;
+if ((o.forcar || cat) ? Math.max(ret.L, ret.W) < 0.05 : !acimaElegivel(o.t, ret.L, ret.W)) return null;
 var it = { u: String(o.u || ""), t: String(o.t || ""), eixo: { cx: n4(ret.cx), cy: n4(ret.cy), ux: n4(ret.ux), uy: n4(ret.uy), L: n4(ret.L), W: n4(ret.W) },
 fundo: Math.round((+o.fundo || 0) * 1000) / 1000, topo: Math.round((+o.topo || 0) * 1000) / 1000, marca: String(o.marca || "").slice(0, 24) };
+if (cat) {
+it.cat = cat; it.marca = "";
+if (o.segs && o.segs.length && !ACIMA_PROJ_ESTILO[cat].retangulo) it.segs = o.segs.map(function (s) { return [n4(s[0]), n4(s[1]), n4(s[2]), n4(s[3])]; });
+else it.pts = h.map(function (q) { return [n4(q[0]), n4(q[1])]; });
+return it;
+}
 var aC = areaPol(h), aB = +o.areaBaixo || 0;
 if (o.segs && o.segs.length && aB > 1e-6 && aC > aB * 1.15) it.segs = o.segs.map(function (s) { return [n4(s[0]), n4(s[1]), n4(s[2]), n4(s[3])]; });
 else it.pts = h.map(function (q) { return [n4(q[0]), n4(q[1])]; });
@@ -135341,8 +135430,10 @@ var dd = "";
 if (it.segs && it.segs.length) it.segs.forEach(function (q) { dd += "M" + n4(q[0]) + " " + n4(q[1]) + "L" + n4(q[2]) + " " + n4(q[3]); });
 else if (it.pts && it.pts.length >= 2) dd = caminho(it.pts, it.pts.length > 2);
 if (!dd) return;
-s += '<path d="' + dd + '" fill="none" stroke="' + (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? it.cor : ACIMA_COR) + '" class="d2-acima-l" data-d2-acima="' + esc(it.u) + '"' + mm + ' stroke-width="' + w + '" ' + NS + tr + (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? ' style="stroke:' + it.cor + '"' : "") + "/>";
-var t = acimaTexto(it, modo), ex = it.eixo; if (!t || !ex) return;
+var es = it.cat ? ACIMA_PROJ_ESTILO[it.cat] : null, corI = es ? es.cor : (it.cor && /^#[0-9a-fA-F]{6}$/.test(it.cor) ? it.cor : null);
+s += '<path d="' + dd + '" fill="none" stroke="' + (corI || ACIMA_COR) + '" class="d2-acima-l' + (es ? " d2-acima-" + it.cat : "") + '" data-d2-acima="' + esc(it.u) + '"' + (es ? ' data-d2-proj="' + it.cat + '"' : "") + mm + ' stroke-width="' + w + '" ' + NS + (es ? tracoK(es.traco, k) : tr) + (corI ? ' style="stroke:' + corI + '"' : "") + "/>";
+if (es && !es.texto) return;
+var t = es ? es.texto : acimaTexto(it, modo), ex = it.eixo; if (!t || !ex) return;
 var ang = Math.atan2(ex.uy, ex.ux) * 180 / Math.PI; if (ang > 90.001) ang -= 180; if (ang <= -89.999) ang += 180;
 var ra = ang * Math.PI / 180, ux = Math.cos(ra), uy = Math.sin(ra), nx = -uy, ny = ux, off = (+ex.W || 0) / 2 + 1.0 * k + h * 0.8;
 tx += txt(ex.cx + nx * off, ex.cy + ny * off, h, esc(t), "d2-acima-tx", "middle", Math.abs(ang) > 1e-6 ? n4(ang) : 0);
@@ -135351,6 +135442,7 @@ if (!s) return "";
 return '<g class="d2-acima">' + s + (tx ? '<g class="d2-acima-rot" fill="' + ACIMA_COR + '">' + tx + "</g>" : "") + "</g>";
 }
 var Acima = { TIPOS: ACIMA_TIPOS, MODOS: ACIMA_MODOS, ROTULOS: ACIMA_ROTULOS, TRACO_MM: ACIMA_TRACO_MM, TRACO_PX: ACIMA_TRACO_PX, TEXTO_MM: ACIMA_TEXTO_MM, PENA_RA: ACIMA_PENA_RA, COR: ACIMA_COR, PAPEL_MM: ACIMA_PAPEL_MM,
+PROJ: ACIMA_PROJ, PROJ_ESTILO: ACIMA_PROJ_ESTILO, projCat: acimaProjCat, topoCob: acimaTopoCob, projPresentes: acimaProjPresentes, svgLegenda: svgProjLegenda,
 cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, texto: acimaTexto, svg: svgAcima };
 var Desenho2D = {
 FASE_SVG: FASE_SVG, Acima: Acima, TRACO_PX_POR_MM: TRACO_PX_POR_MM, tracoPx: tracoPx, tracoAttr: tracoAttr, tracoK: tracoK,
@@ -135831,6 +135923,10 @@ acimaTopo: function (d, yCorte) {
 var D = D2(); if (!D || !D.Acima || !this._acimaVale(d)) return null;
 return D.Acima.topo(this.acimaCfg(d.id), d.nivel.y, yCorte, this.niveis());
 },
+acimaTopoCob: function (d, yCorte) {
+var D = D2(); if (!D || !D.Acima || !D.Acima.topoCob || !this._acimaVale(d)) return null;
+return D.Acima.topoCob(this.acimaCfg(d.id), d.nivel.y, yCorte, this.niveis());
+},
 instAcimaModo: function (d) { var pp = (d && d.nivel && this.estado().plantas[d.nivel.id]) || {}; return pp.instAcima === "3m" ? "3m" : "nivel"; },
 instTopo: function (d) {
 var yc = d.nivel.y + d.altura, t3 = yc + 3;
@@ -135937,7 +136033,7 @@ try { var e = this.estado().estilos[d.id], M = this._p6(), v = M ? M.estado().vi
 },
 _extrairModelo0: function (d, b) {
 if (this._p6() && !/^d2e-/.test(String(d.id))) { var r6 = this._p6Extrair(d, b); if (r6) return r6; }
-if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura) });
+if (d.tipo === "planta") return b.vista2d({ tipo: "planta", yCorte: d.nivel.y + d.altura, yFundo: d.nivel.y - d.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(d, d.nivel.y + d.altura), acimaTopoCob: this.acimaTopoCob(d, d.nivel.y + d.altura) });
 var c = d.corte;
 return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, p6Tag: true, instAssinc: !!this._assinc });
 },
@@ -137057,7 +137153,7 @@ if (d.tipo === "planta") {
 var vv = d.p6 === "chamada" ? null : M.estado().vistas[d.id], ef = vv ? M.efetivo(vv, M.estado()) : null, f = ef && ef.faixa;
 var corte = f ? f.corte : d.altura, fundo = f ? Math.min(f.inf, f.prof) : -d.abaixo, topo = f ? f.sup : (d.topo != null ? d.topo : 2.3);
 def = (d.p6 === "forro" || d.p6base === "forro") ? { tipo: "forro", yCorte: d.nivel.y + corte, yTopo: d.nivel.y + Math.max(topo, corte + 0.1) }
-: { tipo: "planta", yCorte: d.nivel.y + corte, yFundo: d.nivel.y + fundo, acimaTopo: this.acimaTopo(d, d.nivel.y + corte) };
+: { tipo: "planta", yCorte: d.nivel.y + corte, yFundo: d.nivel.y + fundo, acimaTopo: this.acimaTopo(d, d.nivel.y + corte), acimaTopoCob: this.acimaTopoCob(d, d.nivel.y + corte) };
 } else {
 var c = d.corte;
 def = { tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null };
@@ -137850,6 +137946,7 @@ o.escala = Math.max(1, Math.round(num(v.escala, p.escala)));
 o.nivelDetalhe = NIVEIS_DETALHE[v.nivelDetalhe] ? v.nivelDetalhe : p.nivelDetalhe;
 o.disciplina = DISCIPLINAS[v.disciplina] ? v.disciplina : p.disciplina;
 if (v.discExp === true) o.discExp = true;
+if ({ estudo: 1, legal: 1, executivo: 1, todas: 1 }[v.etapaProj]) o.etapaProj = v.etapaProj;
 o.estiloVisual = ESTILOS_VISUAIS[v.estiloVisual] ? v.estiloVisual : p.estiloVisual;
 o.faixa = PLANTAS[tipo] ? (v.faixa ? this.normFaixa(v.faixa, tipo) : null) : null;
 var rc = obj(v.recorte);
@@ -138591,9 +138688,11 @@ T.disciplina ? { id: "p6:disc", rotulo: "Disciplina", leitura: true, valor: DISC
 : { id: "p6:disc", rotulo: "Disciplina", tipo: "lista", valor: ef.disciplina, opcoes: op(DISCIPLINAS) },
 T.estiloVisual ? { id: "p6:ev", rotulo: "Estilo visual", leitura: true, valor: ESTILOS_VISUAIS[ef.estiloVisual], motivo: trav("estiloVisual") }
 : { id: "p6:ev", rotulo: "Estilo visual", tipo: "lista", valor: ef.estiloVisual, opcoes: op(ESTILOS_VISUAIS) },
+(NAV() && NAV().ETAPAS_VISTA ? { id: "p6:etapa", rotulo: "Etapa do projeto", tipo: "lista", valor: v.etapaProj || "auto", opcoes: op(NAV().ETAPAS_VISTA),
+dica: "Em qual etapa esta vista aparece no Navegador (filtro Etapa). Automática: plantas de piso em todas; cortes, fachadas e planta de cobertura no legal e no executivo; o resto no executivo." } : null),
 { id: "p6:vg", rotulo: "Visibilidade/Sobreposição de gráficos", tipo: "botao", rotuloBotao: T.vg ? "Ver… (do modelo)" : "Editar…", fn: function () { self.abrirVG(id); } }
 ];
-graf.params = extra.concat(graf.params);
+graf.params = extra.filter(Boolean).concat(graf.params);
 }
 var ext = secs.filter(function (s) { return /^Extensões/.test(s.nome); })[0];
 if (ext && PLANTAS[v.tipo] !== undefined && d.tipo === "planta" && d.p6 !== "chamada") {
@@ -138705,6 +138804,11 @@ if (pid === "p6:nd") {
 if (bloqueado("nivelDetalhe")) return true; if (NIVEIS_DETALHE[valor]) v.nivelDetalhe = valor; this.gravar(); this._redesenhar(id, true);
 try { if (global.BimFolhaUI && global.BimFolhaUI._desenhos) { var DF = global.BimFolhaUI._desenhos; Object.keys(DF).forEach(function (k) { if (k === id || k.indexOf(id + "@") === 0 || k.indexOf(id + "#") === 0) delete DF[k]; }); } } catch (eF) {}
 try { if (global.BimInstUI && global.BimInstUI._pintarBotaoNivel) global.BimInstUI._pintarBotaoNivel(); } catch (eB) {}
+return true;
+}
+if (pid === "p6:etapa") {
+if (valor && valor !== "auto" && { estudo: 1, legal: 1, executivo: 1, todas: 1 }[valor]) v.etapaProj = valor; else delete v.etapaProj;
+this.gravar(); this._arvore();
 return true;
 }
 if (pid === "p6:disc") {
@@ -139321,6 +139425,12 @@ return self.ativo() ? { id: "grupos", rotulo: "Grupos", icone: "camadas", aberto
 } });
 },
 itensVistas: function () {
+var r0 = this._itensVistas0();
+var est = this.estado();
+r0.forEach(function (it) { var v = est && est.vistas ? est.vistas[it.id] : null; if (!v) return; if (v.modeloId) it.modeloId = v.modeloId; if (v.etapaProj) it.etapa = v.etapaProj; });
+return r0;
+},
+_itensVistas0: function () {
 var P = P2(), est = this.estado(), out = [], self = this; if (!P) return out;
 this.completarAuto(est);
 var Dv = VD(), BPv = global.BimPrevia, lic = {}, NV = []; try { NV = P.niveis(); } catch (e) { NV = []; }
@@ -139343,7 +139453,9 @@ return out;
 },
 ramoVistas: function (ctx) {
 var self = this, G = (ctx && ctx.G) || this._G, N = NAV(), org = N ? N.organizacao() : "tipo";
-var nos = this.arvoreVistas(this.itensVistas(), org);
+var itV = this.itensVistas(), etp = N && N.etapa ? N.etapa() : "todas";
+if (etp !== "todas" && N.filtrarEtapa) itV = N.filtrarEtapa(itV, etp);
+var nos = this.arvoreVistas(itV, org);
 (function ligar(L) { L.forEach(function (n) {
 if (n.vistaId) {
 var vid = n.vistaId, nm = n.rotulo; n.fn = function () { if (G && G._d2Abrir) G._d2Abrir(vid, nm); };
@@ -242143,8 +242255,9 @@ var itens = [
 { tit: "Interface do usuário" },
 { id: "nav", rot: "Navegador de projeto", check: vis("nav"), fn: function () { alterna("nav", "Navegador de projeto"); } },
 { id: "props", rot: "Propriedades", check: vis("props"), fn: function () { alterna("props", "Propriedades"); } },
-{ id: "status", rot: "Barra de status", check: st, fn: function () { if (st) raiz.setAttribute("data-fx-sem-status", "1"); else raiz.removeAttribute("data-fx-sem-status"); self._relayout(); } },
-{ sep: true }].concat(arr((R().comando("fx-interface") || {}).itens).map(function (it) {
+{ id: "status", rot: "Barra de status", check: st, fn: function () { if (st) raiz.setAttribute("data-fx-sem-status", "1"); else raiz.removeAttribute("data-fx-sem-status"); self._relayout(); } }]
+.concat(global.BimCaixaUI && global.BimCaixaUI.elemento && global.BimCaixaUI.elemento() ? [{ id: "caixa", rot: "Caixa de ferramentas (lateral)", check: !global.BimCaixaUI.recolhida(), fn: function () { global.BimCaixaUI.recolher(); } }] : [])
+.concat([{ sep: true }]).concat(arr((R().comando("fx-interface") || {}).itens).map(function (it) {
 var al = it.tipo === "alterna";
 return { id: it.id, rot: str(it.rotulo).replace(/\s*\n\s*/g, " "), check: al ? R().ativo(it.id) : null, fn: function () { self._exec(it.id); } };
 }));
@@ -242157,6 +242270,7 @@ itens.push({ id: "modo-modelagem", rot: "Modo modelagem: só a vista (F11)", fn:
 itens.push({ id: "atalhos", rot: "Atalhos do teclado e do mouse", dir: "?", fn: function () { self._exec("atalhos"); } });
 itens.push({ id: "padrao-ui", rot: "Tudo à vista de novo (layout padrão)", fn: function () {
 raiz.removeAttribute("data-fx-sem-nav"); raiz.removeAttribute("data-fx-sem-props"); raiz.removeAttribute("data-fx-sem-status");
+try { if (global.BimCaixaUI && global.BimCaixaUI.recolhida && global.BimCaixaUI.recolhida()) global.BimCaixaUI.recolher(false); } catch (eCx) {}
 if (dk) dk.restaurar(); else if (raiz.getAttribute("data-rv-lateral-off") === "1") s.alternarLateralFixa(false);
 self._relayout();
 } });
@@ -248260,7 +248374,7 @@ var nl = cam("FASE-" + fz[0] + "-VISTA", pn.vista, fz[1]);
 });
 if (dados.tipo === "planta") (dados.acima || []).forEach(function (it) {
 if (!it) return;
-var n = cam(categoria(it.t)[0] + "-ACIMA", pn.vista, "PROJECAO");
+var n = cam(categoria(it.t)[0] + "-ACIMA", pn.vista, it.cat === "cobertura" ? "TRACO-PONTO" : "PROJECAO");
 if (it.segs) { it.segs.forEach(function (q) { var p1 = xf.pt(q[0], q[1]), p2 = xf.pt(q[2], q[3]), r = recortarSeg(p1[0], p1[1], p2[0], p2[1], rec); if (r) doc.linha(n, r[0], r[1], r[2], r[3]); }); return; }
 var P = (it.pts || []).map(function (q) { return xf.pt(q[0], q[1]); }); if (P.length < 2) return;
 if (!rec || P.every(function (q) { return dentro(q[0], q[1], rec); })) { doc.poli(n, P, P.length > 2); return; }

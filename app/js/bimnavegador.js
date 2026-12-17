@@ -41,6 +41,25 @@
   var CATEGORIA = { vistas: "vistas", legendas: "vistas", tabelas: "vistas", folhas: "folhas", publicar: "publicar" };
   function categoria(id) { return CATEGORIA[String(id || "")] || "modelo"; }
 
+  /* ETAPA DO PROJETO (17/12/2026, "kit de vistas por fase" do plano Archicad): o Navegador mostra só as vistas da etapa
+     escolhida — Estudo preliminar (as plantas de piso), Projeto legal (plantas, cortes, fachadas, planta de cobertura) e
+     Executivo (tudo). Cada vista tem a etapa AUTOMÁTICA pelo tipo; Propriedades › Etapa do projeto troca só a dela
+     (campo `etapaProj` da vista, js/bimmodelovista.js). ⚠ "Etapa" e não "Fase": Fase já é a de construir/demolir. */
+  var CHAVE_ETAPA = "orcapro:bim:navegador:etapa";
+  var ETAPAS = { todas: "Todas as etapas", estudo: "Estudo preliminar", legal: "Projeto legal", executivo: "Executivo" };
+  var ETAPAS_VISTA = { auto: "Automática (pelo tipo)", estudo: "Estudo preliminar", legal: "Projeto legal", executivo: "Executivo", todas: "Todas as etapas" };
+  var TODAS = { estudo: 1, legal: 1, executivo: 1 };
+  /* it = { tipo, kit, interior, modeloId, etapa } (o item do Navegador, js/bimmodelovista.js itensVistas) → { estudo?, legal?, executivo? } */
+  function etapasDe(it) {
+    it = it || {};
+    if (it.etapa === "todas") return TODAS;
+    if (it.etapa && TODAS[it.etapa]) { var o = {}; o[it.etapa] = 1; return o; }
+    if (it.modeloId === "ra-planta-cobertura") return { legal: 1, executivo: 1 };
+    if (it.tipo === "planta" && !it.kit) return TODAS;
+    if (it.tipo === "corte" || (it.tipo === "elevacao" && !it.interior)) return { legal: 1, executivo: 1 };
+    return { executivo: 1 };
+  }
+
   function arr(v) { return Array.isArray(v) ? v : []; }
   function acharNo(nos, id) {
     for (var i = 0; i < nos.length; i++) {
@@ -108,6 +127,19 @@
     acharNo: function (arvore, id) { return acharNo(arr(arvore), id); },
 
     FILTROS: FILTROS,
+    ETAPAS: ETAPAS, ETAPAS_VISTA: ETAPAS_VISTA,
+    etapasDe: etapasDe,
+    filtrarEtapa: function (itens, e) { if (!ETAPAS[e] || e === "todas") return arr(itens).slice(); return arr(itens).filter(function (it) { return !!etapasDe(it)[e]; }); },
+    etapa: function () {
+      var e = null;
+      try { e = global.localStorage ? global.localStorage.getItem(CHAVE_ETAPA) : null; } catch (x) { e = null; }
+      return ETAPAS[e] ? e : "todas";
+    },
+    definirEtapa: function (e) {
+      if (!ETAPAS[e]) return false;
+      try { if (global.localStorage) global.localStorage.setItem(CHAVE_ETAPA, e); } catch (x) { return false; }
+      return true;
+    },
     categoria: categoria,
     /* só os ramos da RAIZ que são da parte pedida; fora do "tudo" a raiz que sobra vem ABERTA (cópia rasa: a árvore não muda) */
     filtrar: function (arvore, f) {

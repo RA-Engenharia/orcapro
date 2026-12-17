@@ -1858,6 +1858,17 @@
         estado.guardasOrfaos = Object.keys(fora).length;
       }
       if (P9() && estado) P9().fimDerivar(estado);   /* P9 — GANCHO: "Marca da localização da coluna" pelos eixos */
+      /* ⚠ CANTO ABERTO (17/12/2026): parede que nasceu sem a marca do modelador (Parede com o modelador desligado,
+         projeto gerado por retângulo, obra antiga) ia de eixo a eixo e deixava no canto externo um dente de meia
+         espessura. O Rogério pediu várias vezes: "as paredes têm que se encontrar". Ela entra na união dos cantos
+         como as outras. Área e volume ficam os de antes: o orçamento de projeto salvo não muda por melhoria de
+         desenho (memória orcapro-geometria-nao-mexe-orcamento). */
+      var legadas = [];
+      cx.forEach(function (c) {
+        if (!c || c.b2 || c.tipo !== "parede" || c.unir === false || !(num(c.comprimento, 0) > 0.01) || !(num(c.espessura, 0) > 0)) return;
+        c.b2 = 1; c.unir = true; c.b2Legado = 1;
+        legadas.push({ c: c, area: c.area, volume: c.volume });
+      });
       var paredes = cx.filter(function (c) { return c && c.b2 && c.tipo === "parede"; });
       /* P4-B: união de geometria sem parede nenhuma (pilar × laje, viga × laje) também desconta */
       if (!paredes.length) { this.descontarUnioes(estado); return estado; }
@@ -1882,6 +1893,7 @@
         c.faces = { fora: r4(Math.max(0, r.faces.fora - ded.fora)), dentro: r4(Math.max(0, r.faces.dentro - ded.dentro)) };
         exato(c, { volume: r.volume, area: f.t > 0 ? r.volume / f.t : 0, comprimentoLiq: r.comprimento, faces: { fora: Math.max(0, r.faces.fora - ded.fora), dentro: Math.max(0, r.faces.dentro - ded.dentro) } });
       });
+      legadas.forEach(function (l) { var c = l.c; c.area = l.area; c.volume = l.volume; delete c.comprimentoLiq; delete c.faces; delete c._exato; });
       /* P4-B: UNIR GEOMETRIA — depois das paredes prontas (o recorte usa as fatias delas) */
       this.descontarUnioes(estado);
       return estado;
