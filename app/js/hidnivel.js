@@ -33,7 +33,10 @@
     acima: 0.30,      // hid:ok o piso acabado pode estar até isto ACIMA da cota de referência (contrapiso + revestimento sobre a laje)
     abaixo: 0.10,     // hid:ok … e até isto ABAIXO (box rebaixado, degrau). ⚠ Mais fundo é a LAJE ESTRUTURAL rebaixada (o rebaixo do
                       //   banheiro, 0,15–0,30 m) — ela não é piso acabado: sem camada de piso modelada, vale a regra 4 (com aviso)
-    tolAjuste: 0.001  // hid:ok 1 mm: abaixo disto a peça não "mudou de nível"
+    tolAjuste: 0.001, // hid:ok 1 mm: abaixo disto a peça não "mudou de nível"
+    terrenoMax: 5.0   // hid:ok o TERRENO só vale até isto acima/abaixo do nível (declive do lote). ⚠ 17/12/2026: o terreno trazido do MAPA
+                      //   (georreferência, 1.2.547) vem em ALTITUDE real (805–822 m) com a casa na cota 0 — a caixa sifonada do banheiro do
+                      //   Rogério foi para y = 820,44 e a planta da "Cobertura" e o esquema mediram 820 m de prédio
   };
   function geo(par, k) { return par && par[k] != null && isFinite(Number(par[k])) ? Number(par[k]) : GEO_NIVEL[k]; }
 
@@ -75,7 +78,12 @@
   }
   /* ---------------------------------------------------------- 3) TERRENO / PLATAFORMA */
   function dentroPoli(p, pts) { var d = false; for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) { var a = pts[i], b = pts[j]; if (((a.z > p.z) !== (b.z > p.z)) && (p.x < (b.x - a.x) * (p.z - a.z) / (b.z - a.z) + a.x)) d = !d; } return d; }
-  function terreno(estado, p) {
+  function terreno(estado, p, yRef, par) {
+    var r = terrenoCru(estado, p); if (!r) return null;
+    if (Math.abs(r.y - num(yRef, 0)) > geo(par, "terrenoMax") + EPS) return { longe: true, y: r.y, id: r.id };
+    return r;
+  }
+  function terrenoCru(estado, p) {
     var T = estado && estado.terreno, BT = dep("BimTerreno", "./bimterreno.js"); if (!T || !BT) return null;
     /* a plataforma (calçada, pátio) manda sobre o topossólido sob ela */
     var pl = arr(T.plataformas).filter(function (q) { return arr(q.contorno).length >= 3 && dentroPoli(p, q.contorno) && isFinite(num(q.base, NaN)); })[0];   // hid:ok polígono tem 3+ vértices
@@ -94,11 +102,12 @@
     if (b) return { y: b.y, fonte: "bim", id: b.id, origem: "topo da " + b.rotulo + " " + b.id };
     var f = pisoIfc(p, yRef, par);
     if (f) return { y: f.y, fonte: "ifc", id: f.uid, origem: "topo do " + f.tipo + " do IFC importado" };
-    var t = terreno(estado, p);
+    var t = terreno(estado, p, yRef, par), tLonge = t && t.longe ? t : null; if (tLonge) t = null;
     if (t) return { y: t.y, fonte: "terreno", id: t.id, origem: (t.tipo === "plataforma" ? "plataforma/calçada " : "terreno ") + t.id };
     var pa = num(par.pisoAcabado, null), y = r4(yRef + (pa == null ? 0 : pa));
     return { y: y, fonte: "padrao", origem: "cota do nível " + f2(yRef) + " m" + (pa == null ? " (piso acabado padrão do projeto não informado)" : " + piso acabado padrão " + f2(pa) + " m"),
-             aviso: "sem piso, IFC nem terreno sob o ponto (" + f2(p.x) + "; " + f2(p.z) + "): a tampa ficou na cota do nível" + (pa == null ? " — informe o piso acabado padrão do projeto" : " + o piso acabado padrão") };
+             aviso: tLonge ? "o terreno sob o ponto (" + f2(p.x) + "; " + f2(p.z) + ") está na cota " + f2(tLonge.y) + " m, a " + f2(Math.abs(tLonge.y - yRef)) + " m do nível (terreno em altitude, do mapa?): não foi usado — a tampa ficou na cota do nível; posicione a edificação sobre o terreno para a tampa acompanhá-lo"
+                   : "sem piso, IFC nem terreno sob o ponto (" + f2(p.x) + "; " + f2(p.z) + "): a tampa ficou na cota do nível" + (pa == null ? " — informe o piso acabado padrão do projeto" : " + o piso acabado padrão") };
   }
 
   /* os alvos do estado: { tipo: "peca"|"familia", ref (objeto do estado), id, gerado } */
@@ -121,16 +130,31 @@
     return out;
   }
 
+  /* ⚠ CONSERTO DO QUE JÁ FOI GRAVADO (17/12/2026): até a 1.2.563 a caixa posta sobre o terreno do MAPA (altitude real) gravou a altitude como
+     cota de referência da op (projeto do Rogério: caixa sifonada em y = 820,44 com as louças na cota 0). Se TODAS as famílias vizinhas
+     (até RAIO_VIZINHO no plano) estão a mais de terrenoMax dela (o terreno do mapa pode já ter sido trocado — no projeto dele foi), a referência volta para a cota da vizinha mais
+     próxima — o piso onde a peça de fato está. Peça posta de propósito num terreno perto do nível não é tocada. */
+  var RAIO_VIZINHO = 8;   // hid:ok m no plano: o cômodo e o entorno imediato
+  function refSemAltitude(saida, k, yRef, par) {
+    var lim = geo(par, "terrenoMax"), melhor = null, dM = Infinity, perto = false;
+    arr(saida && saida.familias).forEach(function (f) {
+      var fy = num(f.y, NaN), d = Math.hypot(num(f.x, 0) - num(k.x, 0), num(f.z, 0) - num(k.z, 0));
+      if (!isFinite(fy) || d > RAIO_VIZINHO) return;
+      if (Math.abs(fy - yRef) <= lim) { perto = true; return; }   /* há família no mesmo andar: a cota da peça é plausível, não mexe */
+      if (d < dM) { dM = d; melhor = fy; }
+    });
+    return perto || melhor == null ? yRef : melhor;
+  }
   /* a EXTENSÃO do replay: o nível de cada alvo (o y da op é a cota de referência) */
   function fim(ctx, saida) {
     var ops = ctx && ctx._ops ? ctx._ops : null, par = HidNivel.parametros || {}, aj = [];
     alvos(saida, ops).forEach(function (a) {
-      var k = a.ref, yRef = num(k.y, 0), N = em(saida, { x: num(k.x, 0), z: num(k.z, 0) }, yRef, par), dy = N.y - yRef;
+      var k = a.ref, yRef = a.tipo === "peca" ? refSemAltitude(saida, k, num(k.y, 0), par) : num(k.y, 0), N = em(saida, { x: num(k.x, 0), z: num(k.z, 0) }, yRef, par), yOp = num(k.y, 0), dy = N.y - yOp;   /* dy contra o y GRAVADO: a referência consertada (refSemAltitude) também move a peça */
       if (k.hub) { k.hub.x = k.x; k.hub.z = k.z; }   /* o "mover" da peça troca x/z e não o cilindro de captura */
       if (Math.abs(dy) <= geo(par, "tolAjuste")) { k.nivel = { fonte: N.fonte, origem: N.origem, aviso: N.aviso || null }; return; }
-      k.y = N.y; k.nivel = { fonte: N.fonte, origem: N.origem, de: r4(yRef), aviso: N.aviso || null };
+      k.y = N.y; k.nivel = { fonte: N.fonte, origem: N.origem, de: r4(yOp), aviso: N.aviso || null };
       if (k.hub) { k.hub.yTop = r4(k.hub.yTop + dy); k.hub.yBot = r4(k.hub.yBot + dy); }
-      aj.push({ id: a.id, tipo: a.tipo, gerado: a.gerado, de: r4(yRef), para: N.y, fonte: N.fonte, origem: N.origem, aviso: N.aviso || null });
+      aj.push({ id: a.id, tipo: a.tipo, gerado: a.gerado, de: r4(yOp), para: N.y, fonte: N.fonte, origem: N.origem, aviso: N.aviso || null });
     });
     if (aj.length) saida.nivelAjustes = aj;
   }

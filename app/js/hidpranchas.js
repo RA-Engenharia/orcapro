@@ -384,6 +384,10 @@
       /* a faixa do pavimento começa ABAIXO do piso (o ramal de esgoto no rebaixo da laje; no térreo, tudo o que está
          enterrado) e acaba abaixo do piso de cima — pv.base/pv.sup vêm do gerar(); sem eles, a faixa antiga (cota → topo) */
       var lo = Math.min(t.p1.y, t.p2.y), hi = Math.max(t.p1.y, t.p2.y), tol = HI().K.tolPiso_m, b0 = pv.base != null ? pv.base : pv.cota, b1 = pv.sup != null ? pv.sup : pv.topo;
+      /* ⚠ 17/12/2026 (PDF 11 do Rogério): a faixa que desce cortePiso abaixo do piso de cima é do ESGOTO (ramal no rebaixo da laje do andar de
+         cima). Na ÁGUA (sob pressão) o que está no forro do andar de baixo — a espera do barrilete, o chuveiro a 2,20 m — é desse andar: com a
+         faixa do esgoto, o chuveiro e a espera saíam numa "PLANTA DE ÁGUA FRIA - COBERTURA" quase vazia e sumiam da planta do térreo. */
+      if (!/^(esgoto|ventilacao|pluvial)$/.test(sis)) { if (pv.base != null && isFinite(pv.base)) b0 = pv.cota; if (pv.sup != null && isFinite(pv.sup)) b1 = pv.topo; }
       if (t.vertical) return hi > b0 + tol && lo < b1 - tol;
       var m = (t.p1.y + t.p2.y) / 2;
       return m >= b0 - tol && m < b1 - tol;
