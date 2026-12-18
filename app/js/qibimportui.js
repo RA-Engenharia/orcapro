@@ -45,6 +45,7 @@
       if (t.hasAttribute("data-qib-aplicar")) { aplicar(t); }
       else if (t.hasAttribute("data-qib-memorial")) { baixarMemorial(); }
       else if (t.hasAttribute("data-qib-prancha")) { baixarPrancha(t); }
+      else if (t.hasAttribute("data-qib-pacote")) { baixarPacote(t); }
       else if (t.hasAttribute("data-qib-carimbo-usar")) { usarCarimbo(t, true); }
       else if (t.hasAttribute("data-qib-carimbo-tirar")) { usarCarimbo(t, false); }
     });
@@ -121,9 +122,13 @@
     h += "<p><b>Conferência do OrçaPRO:</b> " + erros + " não conformidade(s), " + avisos + " aviso(s) — detalhe no memorial.</p>";
     if (M.avisos.length) h += '<ul style="margin:0 0 0 18px">' + M.avisos.slice(0, 8).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>";
     if (!Object.keys(demK).length) h += "<p><b>Sem os relatórios de demanda</b> do QiBuilder: os alimentadores não serão conferidos pela demanda.</p>";
+    /* sem valor padrão: vazio = capacidade de interrupção "não conferida" no memorial (o dado é da concessionária) */
+    h += '<p style="margin:10px 0 0"><label>I<sub>cc</sub> presumida no ponto de entrega (kA): <input type="number" step="0.1" min="0" data-qib-icc placeholder="da concessionária" style="width:120px"></label>' +
+      ' <span style="font-size:11.5px">vazio = capacidade de interrupção dos disjuntores não conferida</span></p>';
     h += '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-qib-aplicar>Colocar no modelo</button>' +
       '<button type="button" class="btn sm" data-qib-memorial>Baixar memorial de cálculo</button>' +
-      '<button type="button" class="btn sm" data-qib-prancha>Gerar prancha elétrica (PDF)</button></div>' +
+      '<button type="button" class="btn sm" data-qib-prancha>Gerar prancha elétrica (PDF)</button>' +
+      '<button type="button" class="btn sm" data-qib-pacote>Gerar documentos (pacote .zip)</button></div>' +
       '<p style="font-size:11.5px;margin-top:8px">O dimensionamento é o do QiBuilder; o OrçaPRO refaz as somas, confere I<sub>B</sub> ≤ I<sub>n</sub> e a seção mínima, e lê a queda de tensão do QiBuilder e confere o limite de 4 % nos circuitos terminais. Memorial, quadro de cargas e prancha saem destes dados (não dependem dos ambientes); a prancha leva por baixo a arquitetura que vem no próprio .qibzip.</p></div>';
     janela("Importar QiBuilder — projeto elétrico", h);
     status("QiBuilder: " + R.circuitos + " circuitos e " + ((R.pontos.luz || 0) + (R.pontos.tomada || 0)) + " pontos lidos.");
@@ -164,10 +169,17 @@
     try { var Em = global.Empresa, d = Em && Em.dados ? Em.dados() : {}; info.responsavel = d.responsavel || ""; info.registro = d.crea ? "CREA " + d.crea : ""; info.empresa = d.nome || ""; } catch (e) {}
     return info;
   }
+  function iccInformada() {
+    var el = typeof document !== "undefined" ? document.querySelector("[data-qib-icc]") : null, v = el ? String(el.value || "").replace(",", ".") : "";
+    if (ultimo) ultimo.iccEntregaKA = v !== "" && isFinite(+v) && +v > 0 ? +v : null;
+    return ultimo ? ultimo.iccEntregaKA : null;
+  }
   function baixarMemorial() {
     if (!ultimo) return;
     var D = global.QibDocs, pend = ultimo.pendencias || global.QibEletrica.paraOps(ultimo.M).pendencias;
-    var html = D.memorial(ultimo.M, ultimo.qc, ultimo.demR, obraInfo(), pend);
+    /* o MESMO memorial do pacote e do "Gerar documentos": QibDocs.analisar → EleMemorial (modo cascata) */
+    var html = D.memorial(ultimo.M, ultimo.qc, ultimo.demR, obraInfo(), pend, { iccEntregaKA: iccInformada(), arq: ultimo.arq || null });
+    if (!html) { status("Memorial não gerado: o motor do memorial (js/elememorial.js) não carregou."); return; }
     baixar("Memorial de cálculo elétrico - " + String(ultimo.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".html", html);
     status("Memorial baixado (abra no navegador e use Imprimir → Salvar como PDF).");
   }
@@ -188,6 +200,32 @@
     status("Prancha elétrica: " + R.folhas.length + " folha(s), " + sob + " texto(s) sobreposto(s)" + (R.avisos.length ? " · " + R.avisos.slice(0, 2).join(" · ") : "") + (ultimo.arq ? "" : " · sem a arquitetura do QiBuilder no arquivo"));
     ultimo.prancha = R;
     return R;
+  }
+
+  /* o MESMO pacote do "Gerar documentos" do OrçaPRO: prancha fundida (PDF + DXF), memorial (HTML + Word), planilha e LEIA-ME num .zip */
+  function baixarPacote(btn) {
+    var D = global.QibDocs, X = global.Docx;
+    if (!ultimo || !D || !D.pacote || !X || !X.zip) { status("Motores do pacote não carregados."); return null; }
+    var info = obraInfo(), pend = ultimo.pendencias || global.QibEletrica.paraOps(ultimo.M).pendencias;
+    if (btn) { btn.disabled = true; btn.textContent = "Gerando…"; }
+    status("Gerando o pacote do projeto elétrico…");
+    /* ⚠ o ExcelJS é LAZY (js/excel.js, ExcelOrc.ensureExcelJS): sem carregá-lo aqui o pacote saía SEM a planilha — o e2e de
+       18/12/2026 pegou "planilha: ExcelJS não carregado" no projeto real. O carregador não chama de volta quando falha, por isso o
+       prazo: passado ele, o pacote sai sem a planilha e diz por quê (naoGerados), em vez de travar o botão em "Gerando…". */
+    var xl = new Promise(function (ok) {
+      var XO = global.ExcelOrc;
+      if (global.ExcelJS || !XO || !XO.ensureExcelJS) { ok(); return; }
+      var t = setTimeout(ok, 20000);
+      XO.ensureExcelJS(function () { clearTimeout(t); ok(); });
+    });
+    return xl.then(function () { return D.pacote(ultimo.M, ultimo.qc, ultimo.demR, info, pend, { arq: ultimo.arq || null, iccEntregaKA: iccInformada(), ExcelJS: global.ExcelJS }); }).then(function (P) {
+      var z = X.zip(P.arquivos.map(function (a) { return { nome: a.nome, dados: a.dados }; }));
+      baixar(P.base + ".zip", z, "application/zip");
+      if (btn) { btn.disabled = false; btn.textContent = "Pacote baixado ✓ (" + P.arquivos.length + " arquivos)"; }
+      status("Pacote: " + P.arquivos.map(function (a) { return a.nome; }).join(", ") + (P.avisos.length ? " · " + P.avisos.join(" · ") : ""));
+      ultimo.pacote = { arquivos: P.arquivos.map(function (a) { return a.nome; }), avisos: P.avisos, folhas: P.prancha ? P.prancha.folhas.length : 0 };
+      return P;
+    }, function (e) { if (btn) { btn.disabled = false; btn.textContent = "Gerar documentos (pacote .zip)"; } status("Pacote não gerado: " + (e && e.message ? e.message : e)); return null; });
   }
 
   /* ---------------------------------------------------------------- carimbo */
@@ -243,7 +281,7 @@
       reg["qib-importar"] = function () { return abrir(); };
       return true;
     },
-    abrir: abrir, processar: processar, montarEletrico: montarEletrico, montarCarimbo: montarCarimbo, ultimo: function () { return ultimo; }, idsImportados: idsImportados, aplicar: aplicar, baixarPrancha: baixarPrancha
+    abrir: abrir, processar: processar, montarEletrico: montarEletrico, montarCarimbo: montarCarimbo, ultimo: function () { return ultimo; }, idsImportados: idsImportados, aplicar: aplicar, baixarPrancha: baixarPrancha, baixarPacote: baixarPacote
   };
   global.QibImportUI = U;
   if (typeof module !== "undefined" && module.exports) module.exports = U;

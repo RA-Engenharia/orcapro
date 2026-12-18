@@ -198,13 +198,21 @@
       medicao: { disjuntor: ent.disjuntor_A, condutor: ent.condutor_mm2, fios: ent.fios, eletroduto: ent.eletrodutoPVC_mm, pe: ent.pe_mm2, aterramento: ent.aterramento_mm2, hastes: ent.hastes, faixa: ent.faixa, fonte: ent.tabela ? "CEMIG ND-5.1, " + ent.tabela : "" },
       alimentador: Z.alimentador ? { secao: Z.alimentador.secao, pe: Z.alimentador.pe, comprimento: Z.alimentador.comprimento, provisorio: !!Z.alimentador.provisorio, dv: Z.alimentador.dv } : null,
       demandaVA: fin(dm.demanda_kVA) ? dm.demanda_kVA * 1000 : null };
-    var PQ = { ok: true, origem: "OrçaPRO", quadros: [Q], pavimentos: [], pendencias: arr(Z.pendencias).map(function (p) { return p.texto; }), norma: Tb ? Tb.NORMA : null };
+    var PQ = { ok: true, origem: "OrçaPRO", quadros: [Q], pavimentos: [], pendencias: arr(Z.pendencias).map(function (p) { return p.texto; }), norma: Tb ? Tb.NORMA : null, _A: Z };
     /* a planta: paredes (polígonos), vãos, ambientes, eletrodutos do grafo com a fiação por trecho, pontos com a direção da face */
     var LE = Z.leitura || {}, pavs = arr(LE.pavimentos).length ? arr(LE.pavimentos) : [{ nome: "Térreo", cota: 0 }];
     var lc = null; try { lc = EP() && EP()._letrasComando ? EP()._letrasComando(Z, op.estado) : null; } catch (e) { lc = null; }
     var letras = lc ? lc.mapa : {}, circDe = {}; circs.forEach(function (c0, i) { arr(Z.circuitos[i].pontos).forEach(function (pid) { circDe[pid] = c0.id; }); });
     var byCi = {}; arr(Z.circuitos).forEach(function (ci) { byCi[ci.id] = ci; });
-    pavs.forEach(function (pv, k) {
+    /* ⚠ Só vira folha o pavimento que tem ponto em circuito, e cada eletroduto vai para o pavimento que a análise decidiu (Z.pavTrecho:
+     * o do forro/laje é do pavimento de baixo). Antes a folha saía de TODO pavimento lido das paredes e o eletroduto era separado por
+     * uma janela de cota: na Casa 487 a platibanda virou "Nível 10"/"Nível 3" e o eletroduto do forro do estar (4,46 m) caía na folha
+     * do caixote, com o térreo saindo sem eletroduto. */
+    var EC = dep("EleCircuitos", "./elecircuitos.js"), lista = EC && EC.pavimentosComEletrica ? EC.pavimentosComEletrica(Z) : null;
+    if (!lista || !lista.length) lista = pavs.map(function (pv, k) { return { k: k, nome: pv.nome, cota: pv.cota }; }).slice(0, lista && !lista.length ? 1 : pavs.length);
+    var usaPavTrecho = !!(Z.pavTrecho && Object.keys(Z.pavTrecho).length);
+    lista.forEach(function (it) {
+      var k = it.k, pv = pavs[k] || { nome: it.nome, cota: it.cota };
       var paredes = Object.keys(LE.porParede || {}).map(function (id) { return LE.porParede[id]; }).filter(function (w) { return (w.pav || 0) === k && arr(w.pts).length >= 3; });
       var ambs = arr(LE.ambientes).filter(function (a) { return (a.pav || 0) === k; });
       var P = { nome: txt(pv.nome) || ("Pavimento " + (k + 1)), arq: { polis: paredes.map(function (w) { return { pts: w.pts, cheio: true }; }), linhas: [], vaos: [] }, condutos: [], pontos: [],
@@ -241,7 +249,7 @@
       var tr = (Z.grafo && Z.grafo.trechos) || {};
       Object.keys(tr).forEach(function (id) {
         var t = tr[id]; if (!t || !t.p1 || !t.p2) return;
-        var ym = (Number(t.p1.y) + Number(t.p2.y)) / 2; if (ym < cota - 0.6 || (cotaProx != null && ym >= cotaProx - 0.4)) return;
+        if (usaPavTrecho) { if (Z.pavTrecho[id] !== k) return; } else { var ym = (Number(t.p1.y) + Number(t.p2.y)) / 2; if (ym < cota - 0.6 || (cotaProx != null && ym >= cotaProx - 0.4)) return; }
         var fio = arr(Z.porTrecho && Z.porTrecho[id]).map(function (cid) { var ci = byCi[cid], cd = ci && ci.cond && ci.cond[id] || {}; return { c: txt(cid).replace(/^C/, ""), F: cd.F || 0, N: cd.N || 0, T: cd.PE || 0, R: cd.R || 0 }; });
         var ed = Z.eletrodutos && Z.eletrodutos[id];
         P.condutos.push({ pts: [[t.p1.x, t.p1.y - cota, t.p1.z], [t.p2.x, t.p2.y - cota, t.p2.z]], tipo: tipoConduto(t.p1.y - cota, t.p2.y - cota, t.aplicacao === "piso"), dn: (ed && ed.dn) || t.dn || 25, material: "pvc", fio: fio });
@@ -319,6 +327,36 @@
       if (!t.de || !t.para) return; var Lt = 0; for (var k = 0; k + 1 < t.pontos.length; k++) Lt += Math.hypot(t.pontos[k].x - t.pontos[k + 1].x, t.pontos[k].y - t.pontos[k + 1].y, t.pontos[k].z - t.pontos[k + 1].z);
       (adj[t.de] = adj[t.de] || []).push({ to: t.para, e: i, L: Lt }); (adj[t.para] = adj[t.para] || []).push({ to: t.de, e: i, L: Lt });
     });
+    /* ⚠ LIGAÇÕES QUE O ARQUIVO NÃO DIZ (17/12/2026). No projeto real 80 pontos ficavam sem caminho até o quadro. Diagnóstico no grafo:
+       (a) eletroduto que TERMINA SOBRE A ELETROCALHA (no meio dela, não na ponta): o QiBuilder não cria nó ali e o grafo não seguia;
+       (b) ponta de eletroduto a poucos cm de outra (a mesma caixa, nós diferentes); (c) luminária presa na eletrocalha, sem eletroduto.
+       Regras, com tolerância de caixa (nada além disso é "adivinhado"): nó a até TOL_NO de outro nó = mesmo ponto (aresta sem conduto,
+       e = -1); nó a até meia largura da calha + TOL_CALHA do EIXO da eletrocalha = ligado a ela (arestas até as duas pontas da calha, com
+       o comprimento ao longo dela, e = índice da calha, para a fiação contar na calha). O que fica mais longe é lacuna do desenho: segue
+       sem caminho e o aviso diz quantos e por quê. */
+    var TOL_NO = 0.15, TOL_CALHA = 0.05, posNo = {}, extra = { tolerancia: 0, calha: 0 };
+    arr(M.condutos).forEach(function (t) { if (t.de) posNo[t.de] = t.pontos[0]; if (t.para) posNo[t.para] = t.pontos[t.pontos.length - 1]; });
+    arr(M.pontos).forEach(function (p) { if (p.cx != null && !posNo[p.cx] && fin(p.x) && fin(p.y) && fin(p.z)) posNo[p.cx] = { x: p.x, y: p.y, z: p.z }; });
+    function liga(a, b, e, L, tipo) { (adj[a] = adj[a] || []).push({ to: b, e: e, L: L }); (adj[b] = adj[b] || []).push({ to: a, e: e, L: L }); extra[tipo]++; }
+    var idsNo = Object.keys(posNo);
+    for (var na = 0; na < idsNo.length; na++) for (var nb = na + 1; nb < idsNo.length; nb++) {
+      var pa = posNo[idsNo[na]], pb = posNo[idsNo[nb]], dd = Math.sqrt(Math.pow(pa.x - pb.x, 2) + Math.pow(pa.y - pb.y, 2) + Math.pow(pa.z - pb.z, 2));
+      if (dd > 1e-9 && dd <= TOL_NO && !(adj[idsNo[na]] || []).some(function (x) { return String(x.to) === String(idsNo[nb]); })) { liga(idsNo[na], idsNo[nb], -1, dd, "tolerancia"); }
+    }
+    arr(M.condutos).forEach(function (t, i) {
+      if (t.tipo !== "eletrocalha" || !t.de || !t.para) return;
+      var q = t.pontos, cum = [0]; for (var k = 0; k + 1 < q.length; k++) cum.push(cum[k] + Math.sqrt(Math.pow(q[k + 1].x - q[k].x, 2) + Math.pow(q[k + 1].y - q[k].y, 2) + Math.pow(q[k + 1].z - q[k].z, 2)));
+      var Ltot = cum[cum.length - 1], lim = (fin(t.larg) ? t.larg / 2000 : 0.05) + TOL_CALHA; if (!(Ltot > 0)) return;
+      idsNo.forEach(function (n) {
+        if (String(n) === String(t.de) || String(n) === String(t.para)) return; var p = posNo[n], best = null;
+        for (var k = 0; k + 1 < q.length; k++) {
+          var ax = q[k].x, ay = q[k].y, az = q[k].z, dx = q[k + 1].x - ax, dy = q[k + 1].y - ay, dz = q[k + 1].z - az, l2 = dx * dx + dy * dy + dz * dz; if (!(l2 > 0)) continue;
+          var u = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy + (p.z - az) * dz) / l2)), d = Math.sqrt(Math.pow(p.x - ax - u * dx, 2) + Math.pow(p.y - ay - u * dy, 2) + Math.pow(p.z - az - u * dz, 2));
+          if (!best || d < best.d) best = { d: d, s: cum[k] + u * Math.sqrt(l2) };
+        }
+        if (best && best.d <= lim && best.s > 1e-6 && best.s < Ltot - 1e-6) { liga(n, t.de, i, best.s, "calha"); adj[t.para].push({ to: n, e: i, L: Ltot - best.s }); (adj[n]).push({ to: t.para, e: i, L: Ltot - best.s }); }
+      });
+    });
     function caminho(a, b) {
       if (a == null || b == null || a === b) return [];
       var dist = {}, prev = {}, vis = {}, fila = [[0, a]]; dist[a] = 0;
@@ -329,7 +367,7 @@
       }
       if (!prev[b]) return null; var out = [], x = b; while (String(x) !== String(a)) { out.push(prev[x].e); x = prev[x].u; } return out;
     }
-    var fios = {}, semRota = 0;   /* fios[eIndex][circ] = { F, N, T, R } */
+    var fios = {}, semRota = 0, semConduto = 0, semRotaPts = [];   /* fios[eIndex][circ] = { F, N, T, R } */
     /* ⚠ chave QUADRO|CIRCUITO: o circuito 1 do QD1 e o 1 do QD2 são cabos diferentes (antes se fundiam e a ocupação contava um só).
        F/N/T do mesmo circuito passam uma vez por trecho (max); RETORNO conta um por COMANDO (dois comandos do mesmo circuito = 2 retornos). */
     function soma(e, q, c, k, nn, cmd) {
@@ -343,8 +381,8 @@
       var cd = condDe(c.esquema), vistos = {};
       arr(c.pontos).forEach(function (pid) {
         var p = pontoPor[pid]; if (!p || vistos[p.cx]) return; vistos[p.cx] = 1;
-        var rota = caminho(qd.cxQid, p.cx); if (rota == null) { semRota++; return; }
-        rota.forEach(function (e) { soma(e, txt(c.quadro), String(c.numero), "F", cd.F); soma(e, txt(c.quadro), String(c.numero), "N", cd.N); soma(e, txt(c.quadro), String(c.numero), "T", cd.T); });
+        var rota = caminho(qd.cxQid, p.cx); if (rota == null) { semRota++; if (!adj[p.cx]) semConduto++; semRotaPts.push({ q: txt(c.quadro), c: String(c.numero), pid: pid, cx: p.cx }); return; }
+        rota.forEach(function (e) { if (e < 0) return; soma(e, txt(c.quadro), String(c.numero), "F", cd.F); soma(e, txt(c.quadro), String(c.numero), "N", cd.N); soma(e, txt(c.quadro), String(c.numero), "T", cd.T); });
       });
     });
     /* retorno: do interruptor à luminária do mesmo comando */
@@ -352,10 +390,12 @@
     arr(M.pontos).forEach(function (p) {
       if (p.kind !== "luz" || !p.comando || !intPorCmd[p.comando]) return;
       var it = intPorCmd[p.comando][0], rota = caminho(it.cx, p.cx); if (!rota) return;
-      rota.forEach(function (e) { soma(e, txt(p.quadro), String(p.circuito || "?"), "R", 1, letra(p.comando)); });
+      rota.forEach(function (e) { if (e >= 0) soma(e, txt(p.quadro), String(p.circuito || "?"), "R", 1, letra(p.comando)); });
     });
     var piso = {}; pavs.forEach(function (pv, i) { piso[pv.id] = 0; void i; });
-    var PQ = { ok: true, origem: "QiBuilder", quadros: quadros, pavimentos: [], pendencias: [], dnPadrao: 25, secaoPadrao: 2.5, avisos: semRota ? [semRota + " ponto(s) sem caminho de conduto até o quadro: a fiação deles não aparece na planta"] : [] };
+    var PQ = { ok: true, origem: "QiBuilder", quadros: quadros, pavimentos: [], pendencias: [], dnPadrao: 25, secaoPadrao: 2.5, avisos: semRota ? [semRota + " ponto(s) sem caminho de conduto até o quadro, a fiação deles não aparece na planta: " + semConduto + " com a caixa sem nenhum eletroduto no arquivo e " + (semRota - semConduto) + " em trechos de eletroduto que não chegam ao quadro (lacuna de mais de " + br(TOL_NO * 100, 0) + " cm no desenho)" + (extra.tolerancia || extra.calha ? "; ligações feitas pelo OrçaPRO: " + extra.tolerancia + " por tolerância de caixa (até " + br(TOL_NO * 100, 0) + " cm) e " + extra.calha + " de ponta sobre eletrocalha" : "")] : [] };
+    /* semRotaPontos: quem ficou sem caminho, por circuito — o adaptador do memorial (js/qibdocs.js) estima o cabo deles (js/elecaboest.js) */
+    PQ.rotas = { semRota: semRota, semConduto: semConduto, ligTolerancia: extra.tolerancia, ligCalha: extra.calha, semRotaPontos: semRotaPts };
     var arq = op.arq || {};
     pavs.forEach(function (pv) {
       var P = { nome: pv.nome, arq: { linhas: arr((arq.porPavimento || {})[pv.nome]), polis: [], vaos: [] }, condutos: [], pontos: [], ambientes: [] };
@@ -432,6 +472,146 @@
     R(D, x, y0, W, y - y0, "REF-TAB-F");
     return y;
   }
+  /* ⚠ QUADRO-RESUMO NO PÉ DA PLANTA (17/12/2026): a planta do QiBuilder a 1:50 deixava ~150 mm de branco embaixo na folha 3.
+     Conteúdo do próprio projeto, medido no PQ (nada estimado): quantitativos (eletroduto por material e DN, eletrocalha por largura,
+     pontos por tipo) e condutores por circuito (seção, condutores, disjuntor). Só entra o que cabe inteiro: tabela cortada não. */
+  var ROT_PONTO = { luz: "Pontos de luz", arandela: "Arandelas", tom: "Tomadas", tomada: "Tomadas", int: "Interruptores / comandos", cp: "Caixas de passagem", quadro: "Quadros" };
+  function linhasResumo(PQ) {
+    var el = {}, ca = {}, pt = {};
+    arr(PQ.pavimentos).forEach(function (P) {
+      arr(P.condutos).forEach(function (c) {
+        var l = 0, q = arr(c.pts); for (var i = 1; i < q.length; i++) l += Math.sqrt(Math.pow(q[i][0] - q[i - 1][0], 2) + Math.pow(q[i][1] - q[i - 1][1], 2) + Math.pow(q[i][2] - q[i - 1][2], 2));
+        if (c.tipo === "calha") { var kc = "Eletrocalha" + (fin(c.larg) ? " " + Math.round(c.larg) + " mm" : ""); ca[kc] = (ca[kc] || 0) + l; return; }
+        if (!fin(c.dn)) return; var ke = "Eletroduto " + cotaDn(c); el[ke] = (el[ke] || 0) + l;
+      });
+      arr(P.pontos).forEach(function (p) { var k = ROT_PONTO[p.tipo] || txt(p.tipo); if (k) pt[k] = (pt[k] || 0) + 1; });
+    });
+    function lin(o, un, dec) { return Object.keys(o).sort().map(function (k) { return { c: [k, br(o[k], dec) + " " + un] }; }); }
+    var q = lin(el, "m", 1).concat(lin(ca, "m", 1)).concat(lin(pt, "un", 0)), cd = [];
+    arr(PQ.quadros).forEach(function (Q) { arr(Q.circuitos).forEach(function (c) { cd.push({ c: [Q.nome, c.id, fin(c.secao) ? br(c.secao, c.secao % 1 ? 1 : 0) : "-", txt(c.esquema) || "-", fin(c.disj) ? c.disj + " A" : "-"] }); }); });
+    var rq = arr(PQ.quadros).map(function (Q) { return { c: [Q.nome, txt(Q.alimentadoPor) || "entrada", String(arr(Q.circuitos).length), fin(Q.potInstVA) ? br(Q.potInstVA / 1000, 2) : "-", fin(Q.demandaVA) ? br(Q.demandaVA / 1000, 2) : "não lida",
+      Q.geral && fin(Q.geral.In) ? Q.geral.In + " A" : "-", Q.alimentador && fin(Q.alimentador.secao) ? br(Q.alimentador.secao, 0) + " mm²" : "-"] }; });
+    return { quant: q, cond: cd, quadros: rq };
+  }
+  /* ⚠ PRANCHA FUNDIDA (18/12/2026, pedido do Rogério: "juntando os dois vai ficar completo"). O motor antigo (js/elepranchas.js)
+     tinha tabelas que esta prancha não tinha; elas entram aqui DESENHADAS PELAS MESMAS FUNÇÕES do antigo (ElePranchas._blocos), sem
+     cópia de regra: Lista de Materiais (peças e eletrodutos), Resumo dos Circuitos, Quantitativo de cabos por cor, Quadro de
+     Distribuição desenhado, painel de ENTRADA (instalada × demandada), DEMANDA E PADRÃO DE ENTRADA e o quadro de ambientes (área,
+     perímetro, TUGs mínimas e iluminação — no antigo eram blocos soltos na planta). Pendências em vermelho. No projeto do QiBuilder
+     (sem a análise do OrçaPRO) o que o arquivo traz: quantitativos, quadros, condutores, cabos medidos nos condutos e o quadro de
+     distribuição de cada quadro. Cada bloco é medido antes num desenho de rascunho e vai inteiro para o primeiro lugar livre:
+     primeiro o branco embaixo da última planta, depois folhas "QUANTITATIVOS E TABELAS". */
+  /* o motor antigo escreve rótulos de 1,3 a 1,8 mm (disjuntor no quadro desenhado, painel de entrada): na prancha fundida vale o
+     piso de 2,0 mm desta prancha. Desenho "de passagem": mesmas funções ligadas ao desenho real, só o texto com o piso. */
+  function comPiso(D) {
+    var P0 = {}, k; for (k in D) if (typeof D[k] === "function") P0[k] = D[k].bind(D);
+    P0.texto = function (x, y, s, h, o) { return D.texto(x, y, s, Math.max(h, TMIN), o); };
+    return P0;
+  }
+  /* o mesmo Desenho com tudo ampliado k× a partir de (ox, oy): a tabela desenhada "no tamanho de origem" sai maior, com o texto
+     maior junto (o piso de 2 mm vale antes da ampliação). Só os primitivos de traço e texto: as tabelas do motor antigo não usam
+     outros. O texto devolve a largura na unidade de quem chamou (÷ k). */
+  function escalado(D, ox, oy, k) {
+    var P0 = comPiso(D);
+    function X(x) { return ox + (x - ox) * k; }
+    function Y(y) { return oy + (y - oy) * k; }
+    function pts(l) { return l.map(function (p) { return [X(p[0]), Y(p[1])]; }); }
+    P0.linha = function (x1, y1, x2, y2, c, e) { return D.linha(X(x1), Y(y1), X(x2), Y(y2), c, e); };
+    P0.ret = function (x, y, w, h, c, e) { return D.ret(X(x), Y(y), w * k, h * k, c, e); };
+    P0.fundo = function (x, y, w, h, cor) { return D.fundo(X(x), Y(y), w * k, h * k, cor); };
+    P0.circ = function (x, y, r, c, e) { return D.circ(X(x), Y(y), r * k, c, e); };
+    P0.ponto = function (x, y, r, cor) { return D.ponto(X(x), Y(y), r * k, cor); };
+    P0.poli = function (l, c, f, e) { return D.poli(pts(l), c, f, e); };
+    P0.cheio = function (l, cor, e) { return D.cheio(pts(l), cor, e); };
+    P0.traco = function (l, f) { return D.traco(pts(l), f); };
+    P0.texto = function (x, y, s0, h, o) { return D.texto(X(x), Y(y), s0, Math.max(h, TMIN) * k, o) / k; };
+    return P0;
+  }
+  var FUNC_QIB = { F: ["Fase", 0, "#ff6666"], N: ["Neutro", 1, "#b8d4ff"], T: ["Terra (PE)", 2, "#00cc44"], R: ["Retorno", 3, "#ffffff"] };
+  function blocosTabelas(PQ, opcoes, A0) {
+    var B = [], K = EP() && EP()._blocos, Z = PQ._A, rh = TMIN * 1.75;
+    function soma(ws) { return ws.reduce(function (s, v) { return s + v; }, 0); }
+    function tb(tit, ws, cab, linhas, al) {
+      return { nome: tit, w: soma(ws), des: function (D, x, y) { T(D, x, y + 2.6, tit, 2.5, { peso: 0.2 }); return tabela(D, A0, x, y + 5, ws, [cab], linhas, TMIN, { al: al }); } };
+    }
+    function partes(tit, ws, cab, linhas, al) {
+      var n = 28, k = Math.ceil(linhas.length / n);
+      for (var i = 0; i < linhas.length; i += n) B.push(tb(tit + (k > 1 ? " (" + (i / n + 1) + "/" + k + ")" : ""), ws, cab, linhas.slice(i, i + n), al));
+    }
+    function texto(tit, linhas, w, cor) {
+      return { nome: tit, w: w, des: function (D, x, y) {
+        T(D, x, y + 2.6, tit, 2.5, { peso: 0.2, cor: cor }); y += 5;
+        linhas.forEach(function (s0) { A0.quebrar(s0, TMIN, w - 4).forEach(function (q0, j) { if (!j) T(D, x, y + TMIN, "-", TMIN, { cor: cor }); T(D, x + 3, y + TMIN, q0, TMIN, { cor: cor }); y += TMIN * 1.45; }); y += 0.6; });
+        return y;
+      } };
+    }
+    var Lr = linhasResumo(PQ);
+    if (Z && K) {
+      var q = K.qtoDe(opcoes || {});
+      B.push({ nome: "Lista de Materiais - Peças", w: 164, des: function (D, x, y, pd) { return K.pecas(D, A0, x, y, 164, Z, q, pd); } });
+      B.push({ nome: "Lista de Materiais - Eletrodutos", w: 170, des: function (D, x, y, pd) { return K.eletrodutos(D, A0, x, y, 170, q, pd); } });
+      B.push({ nome: "Resumo dos Circuitos", w: 170, des: function (D, x, y, pd) { return K.resumo(D, A0, x, y, 170, Z, pd); } });
+      B.push({ nome: "Quantitativo de cabos", w: 170, des: function (D, x, y, pd) { return K.cabos(D, A0, x, y, 170, Z, pd); } });
+      B.push({ nome: "Quadro Distribuição", w: 92, des: function (D, x, y) { return K.tituloSub(D, x, K.quadro(D, A0, x, y, 92, Z) + 3, "Quadro Distribuição", 4.4); } });
+      B.push({ nome: "Painel ENTRADA", w: 164, des: function (D, x, y) { return K.entrada(D, A0, x, y, 164, Z); } });
+      var ER = dep("EleRegras", "./eleregras.js"), C0 = ER && ER.criterios ? ER.criterios() : {}, pavN = arr((Z.leitura || {}).pavimentos), vis = {};
+      var la = arr((Z.leitura || {}).ambientes).filter(function (a) { var k0 = txt(a.nome).toUpperCase() + "|" + (fin(a.area) ? a.area.toFixed(1) : "") + "|" + (a.pav || 0); if (vis[k0]) return false; vis[k0] = 1; return true; }).map(function (a) {
+        var g0 = a.cls && a.cls.grupo || "demais";
+        return { c: [txt((pavN[a.pav || 0] || {}).nome) || "-", txt(a.nome).toUpperCase(), fin(a.area) ? br(a.area, 2) : "-", fin(a.perimetro) ? br(a.perimetro, 2) : "-",
+          ER && fin(a.area) && fin(a.perimetro) ? String(ER.nTug(g0, a.area, a.perimetro, C0)) : "-", ER && fin(a.area) ? br(ER.vaIluminacao(a.area, C0), 0) : "-"] };
+      });
+      if (la.length) partes("QUADRO DE AMBIENTES (NBR 5410 9.5.2)", [26, 44, 18, 20, 18, 22], [{ i: 0, t: "Pavimento" }, { i: 1, t: "Ambiente" }, { i: 2, t: "Área (m²)" }, { i: 3, t: "Perímetro (m)" }, { i: 4, t: "TUGs mín." }, { i: 5, t: "Ilum. mín. (VA)" }], la, ["C", "E", "D", "D", "C", "D"]);
+      var rs = K.resumoTextos(Z); B.push(texto("DEMANDA E PADRÃO DE ENTRADA", rs.esq.concat(rs.dir), 170));
+    } else {
+      partes("QUADRO-RESUMO DE QUANTITATIVOS", [74, 24], [{ i: 0, t: "Item" }, { i: 1, t: "Quant." }], Lr.quant, ["E", "D"]);
+      if (Lr.quadros.length) B.push(tb("RESUMO DOS QUADROS", [14, 26, 16, 24, 24, 16, 20], [{ i: 0, t: "Quadro" }, { i: 1, t: "Alimentado por" }, { i: 2, t: "Circuitos" }, { i: 3, t: "Instalada (kVA)" }, { i: 4, t: "Demanda (kVA)" }, { i: 5, t: "Geral" }, { i: 6, t: "Alimentador" }], Lr.quadros, ["C", "C", "C", "C", "C", "C", "C"]));
+      partes("CONDUTORES POR CIRCUITO", [14, 12, 22, 22, 16], [{ i: 0, t: "Quadro" }, { i: 1, t: "Circ." }, { i: 2, t: "Seção (mm²)" }, { i: 3, t: "Condutores" }, { i: 4, t: "Disjuntor" }], Lr.cond, ["C", "C", "C", "C", "C"]);
+      var cb = cabosPQ(PQ); if (cb.length) B.push(tb("QUANTITATIVO DE CABOS EM METROS (medido nos condutos)", [34, 22, 22], [{ i: 0, t: "Função" }, { i: 1, t: "Seção (mm²)" }, { i: 2, t: "Metros" }], cb, ["E", "C", "D"]));
+      if (K) arr(PQ.quadros).forEach(function (Q) {
+        var Zq = { geral: Q.geral && fin(Q.geral.In) ? { In: Q.geral.In, polos: Q.geral.polos || 3 } : null, dps: null, drs: [],
+          circuitos: arr(Q.circuitos).map(function (c) { return { id: c.id, polos: c.polos || 1, dim: { In: c.disj }, drId: null }; }) };
+        B.push({ nome: "Quadro " + Q.nome, w: 92, des: function (D, x, y) { return K.tituloSub(D, x, K.quadro(D, A0, x, y, 92, Zq) + 3, "Quadro de Distribuição " + Q.nome, 4.4); } });
+      });
+    }
+    var pe = [].concat(arr(PQ.pendencias));
+    arr(PQ.quadros).forEach(function (Q) { arr(Q.circuitos).forEach(function (c) { arr(c.pend).forEach(function (t) { if (t) pe.push(Q.nome + " circ. " + c.id + ": " + t); }); }); if (Q.pendQiB) pe.push(Q.nome + ": " + Q.pendQiB); });
+    var vistos = {}; pe = pe.filter(function (t) { if (vistos[t]) return false; vistos[t] = 1; return true; });
+    if (pe.length) for (var i = 0; i < pe.length; i += 25) B.push(texto("PENDÊNCIAS" + (pe.length > 25 ? " (" + (i / 25 + 1) + ")" : ""), pe.slice(i, i + 25), 170, VERM));
+    void rh;
+    return B;
+  }
+  /* metros por função e seção, somando o comprimento de cada conduto × condutores do circuito que passam nele (sem sobra nas caixas) */
+  function cabosPQ(PQ) {
+    var sec = {}, pe = {}; arr(PQ.quadros).forEach(function (Q) { arr(Q.circuitos).forEach(function (c) { sec[Q.nome + "|" + c.id] = c.secao; pe[Q.nome + "|" + c.id] = c.pe; }); });
+    var m = {};
+    arr(PQ.pavimentos).forEach(function (P) { arr(P.condutos).forEach(function (c) {
+      var l = 0, q = arr(c.pts); for (var i = 1; i < q.length; i++) l += Math.sqrt(Math.pow(q[i][0] - q[i - 1][0], 2) + Math.pow(q[i][1] - q[i - 1][1], 2) + Math.pow(q[i][2] - q[i - 1][2], 2));
+      arr(c.fio).forEach(function (f) {
+        var k0 = (f.q || "") + "|" + f.c; ["F", "N", "T", "R"].forEach(function (fn) {
+          if (!(f[fn] > 0)) return; var s = fn === "T" ? pe[k0] : sec[k0], ch = fn + "|" + (fin(s) ? s : "?"), o = m[ch] || (m[ch] = { fn: fn, s: s, m: 0 }); o.m += l * f[fn];
+        });
+      });
+    }); });
+    return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return FUNC_QIB[a.fn][1] - FUNC_QIB[b.fn][1] || (a.s || 0) - (b.s || 0); })
+      .map(function (o) { return { c: [FUNC_QIB[o.fn][0], fin(o.s) ? br(o.s, o.s % 1 ? 1 : 0) : "não lida", br(o.m, 1)], pend: fin(o.s) ? null : [false, true, false] }; });
+  }
+  /* devolve quantas tabelas entraram; o que não coube vai para avisos */
+  function resumoPlanta(D, A0, PQ, box, avisos) {
+    var Lr = linhasResumo(PQ), rh = TMIN * 1.75, x = box.x, yT = box.y + 4, nMax = Math.floor((box.y + box.h - yT - rh) / rh), n = 0;
+    if (nMax < 4) return 0;
+    function bloco(tit, ws, cab, linhas, al) {
+      var W = ws.reduce(function (s, v) { return s + v; }, 0), nb = Math.ceil(linhas.length / nMax), wTot = nb * W + (nb - 1) * 4;
+      if (!linhas.length) return true;
+      if (x + wTot > box.x + box.w) { avisos.push("Quadro-resumo \"" + tit + "\" não coube no pé da planta (ver o memorial)."); return false; }
+      T(D, x, yT - 1.5, tit, 2.5, { peso: 0.2 });
+      for (var b = 0; b < nb; b++) tabela(D, A0, x + b * (W + 4), yT, ws, [cab], linhas.slice(b * nMax, (b + 1) * nMax), TMIN, { al: al });
+      x += wTot + 10; n++; return true;
+    }
+    bloco("QUADRO-RESUMO DE QUANTITATIVOS", [74, 24], [{ i: 0, t: "Item" }, { i: 1, t: "Quant." }], Lr.quant, ["E", "D"]);
+    bloco("RESUMO DOS QUADROS", [14, 26, 16, 24, 24, 16, 20], [{ i: 0, t: "Quadro" }, { i: 1, t: "Alimentado por" }, { i: 2, t: "Circuitos" }, { i: 3, t: "Instalada (kVA)" }, { i: 4, t: "Demanda (kVA)" }, { i: 5, t: "Geral" }, { i: 6, t: "Alimentador" }], Lr.quadros, ["C", "C", "C", "C", "C", "C", "C"]);
+    bloco("CONDUTORES POR CIRCUITO", [14, 12, 22, 22, 16], [{ i: 0, t: "Quadro" }, { i: 1, t: "Circ." }, { i: 2, t: "Seção (mm²)" }, { i: 3, t: "Condutores" }, { i: 4, t: "Disjuntor" }], Lr.cond, ["C", "C", "C", "C", "C"]);
+    return n;
+  }
   function potCols(Q) {
     var lz = {}, tm = {};
     Q.circuitos.forEach(function (c) { Object.keys(c.luz || {}).forEach(function (w) { lz[w] = 1; }); Object.keys(c.tom || {}).forEach(function (w) { tm[w] = 1; }); });
@@ -501,8 +681,8 @@
   function simDisjArco(D, x, y, w) { var pts = []; for (var i = 0; i <= 10; i++) { var t = Math.PI * i / 10; pts.push([x + w / 2 - w / 2 * Math.cos(t), y - 1.6 * Math.sin(t)]); } PL(D, pts, "REF-UNI"); C(D, x, y, 0.35, "REF-UNI"); C(D, x + w, y, 0.35, "REF-UNI"); }
   function terra(D, x, y) { L(D, x, y, x, y + 2, "REF-PE"); L(D, x - 2.2, y + 2, x + 2.2, y + 2, "REF-PE"); L(D, x - 1.4, y + 2.8, x + 1.4, y + 2.8, "REF-PE"); L(D, x - 0.6, y + 3.6, x + 0.6, y + 3.6, "REF-PE"); }
   function balao(D, x, y, nm) { C(D, x, y, 2.2, "REF-UNI"); T(D, x, y, dois(nm), 1.8, { al: "C", meio: true }); }
-  function unifilar(D, A0, x, y, W, Q, medir, semLegenda) {
-    var lin = 8.6, circs = ordemUnifilar(Q), nR = circs.length, Hc = nR * lin + 18;
+  function unifilar(D, A0, x, y, W, Q, medir, semLegenda, lin0) {
+    var lin = lin0 || 8.6, circs = ordemUnifilar(Q), nR = circs.length, Hc = nR * lin + 18;
     if (medir && semLegenda) { var yAm = Math.max(34, 14 + Math.min(nR * lin, 90) * 0.55); return { w: W, h: Math.max(16 + nR * lin - lin / 2 + 8, yAm + 20) }; }
     if (medir) return { w: W, h: Hc + 70 };
     var xRede = x + 6, xBus = x + W * 0.42, xMed = x + W * 0.12, yAl = y + Math.max(34, 14 + Math.min(nR * lin, 90) * 0.55);   /* ⚠ a linha da rede sobe 30 mm: com poucos circuitos ela saía por cima da área */
@@ -632,7 +812,10 @@
     T(D, x0 + w / 2, y0 + h - 6, "BARRAMENTO DE PROTEÇÃO (PE)", 1.5, { al: "C" }); R(D, x0 + 11, y0 + h - 4.5, 46, 2.8, "REF-DET-MAG");
     /* chamadas */
     var ch = [["DISJUNTOR GERAL " + ((Q.geral && Q.geral.In) || "?") + " A", y0 + 18], ["DPS - PROTEÇÃO CONTRA SURTOS", y0 + 22], ["TRILHO DIN 35 mm", y0 + 28], ["TAMPA INTERNA (ESPELHO) ISOLANTE: NENHUM CONTATO COM BARRAMENTO OU CONEXÃO SOB TENSÃO", y0 + h - 14]];
-    ch.forEach(function (c0) { L(D, x0, c0[1], x0 - 4, c0[1], "REF-DET-F"); A0.quebrar(c0[0], 1.5, 26).forEach(function (s0, j) { T(D, x0 - 4.5, c0[1] + j * 2.1 + 0.5, s0, 1.5, { al: "D" }); }); });
+    /* ⚠ 18/12/2026: com uma fila só (h = 40) a chamada da tampa (h − 14) caía em cima da do trilho (y0 + 28) — as chamadas agora
+       descem em sequência, cada uma depois do fim da anterior, quebradas no tamanho em que saem (piso de 2 mm) */
+    var yFimCh = -1e9;
+    ch.forEach(function (c0) { var yc = Math.max(c0[1], yFimCh + 1.2), ls = A0.quebrar(c0[0], TMIN, 26); L(D, x0, yc, x0 - 4, yc, "REF-DET-F"); ls.forEach(function (s0, j) { T(D, x0 - 4.5, yc + j * 2.6 + 0.7, s0, TMIN, { al: "D" }); }); yFimCh = yc + (ls.length - 1) * 2.6 + 1.6; });
     T(D, x0, y0 + h + 5, "DETALHE - MONTAGEM DO " + Q.nome, 2.8, { peso: 0.2 }); L(D, x0, y0 + h + 6, x0 + w, y0 + h + 6, "REF-DET");
     T(D, x0, y0 + h + 9.5, "SEM ESCALA · " + mods.length + " módulos DIN (+ reserva conforme a norma da concessionária e a NBR 5410)", 1.6);
     return { w: w + 34, h: h + 18 };
@@ -830,7 +1013,7 @@
     var e = extensao(P); if (!e) return { esc: null };
     var es = op.esc, rot = !!op.rot, k = 1000 / es, dx = e.x1 - e.x0, dz = e.z1 - e.z0, ww = (rot ? dz : dx) * k, hh = (rot ? dx : dz) * k;
     /* encostada no alto da região (o título vem logo abaixo): centrada na vertical, sobrava uma faixa branca no miolo da folha */
-    var ox = reg.x + (reg.w - ww) / 2, oy = reg.y + Math.min(4, Math.max(0, reg.h - hh));
+    var ox = reg.x + (reg.w - ww) / 2, oy = reg.y + (fin(op.mg) ? Math.min(op.mg, Math.max(0, reg.h - hh)) : Math.min(4, Math.max(0, reg.h - hh)));
     /* rot: a planta gira 90° (o comprimento maior na horizontal da folha) */
     function Pp(x, z) { return rot ? [ox + (z - e.z0) * k, oy + (e.x1 - x) * k] : [ox + (x - e.x0) * k, oy + (z - e.z0) * k]; }
     function Dv(vx, vz) { return rot ? [vz, -vx] : [vx, vz]; }
@@ -853,6 +1036,17 @@
         PL(D, arc, "REF-ARQ-VAO");
       }
     });
+    /* ⚠ TÍTULO DA VISTA DENTRO DA PLANTA, reservado ANTES de qualquer rótulo (18/12/2026, Casa 487 real: "6000W", "300W" e "h"
+       caíam em cima do "Planta Baixa - Pontos Elétricos - NÍVEL TÉRREO", posto depois, logo abaixo do desenho, sem olhar os rótulos
+       que já estavam ali) */
+    var tit = null;
+    if (op.titulo) {
+      var xT = ox, yT = Math.min(oy + hh + 8, reg.y + reg.h - 7), wT0 = Math.max(A0.largTexto(op.titulo, 4.2), op.escTxt ? A0.largTexto(op.escTxt, 2.4) + 1 : 0);
+      if (xT + wT0 > reg.x + reg.w) xT = Math.max(reg.x, reg.x + reg.w - wT0);
+      tituloVista(D, xT, yT, op.titulo, op.escTxt);
+      G.caixa([xT - 1, yT - 4.2, xT + wT0 + 1, yT + (op.escTxt ? 6.5 : 1.8)], 1);
+      tit = { x: xT, y: yT, w: wT0 };
+    }
     /* nomes dos ambientes (cinza, como a referência) — o lugar é reservado antes dos rótulos */
     var ambT = [];
     arr(P.ambientes).forEach(function (a) { if (!fin(a.cx)) return; var p = Pp(a.cx, a.cz), s0 = txt(a.nome); var w0 = A0.largTexto(s0, 3.0); ambT.push({ p: p, s: s0, w: w0 }); });
@@ -897,10 +1091,40 @@
       lin = lin.filter(function (s0) { return s0 !== ""; });
       if (lin.length) rotulos.push({ s: lin, cen: r.cen, rr: r.r, pend: p.tipo !== "quadro" && !p.circ });
     });
+    /* ⚠ CHAMADA (18/12/2026): texto que não cabe junto do eletroduto sai por uma linha de chamada até o lugar livre mais perto —
+       e SÓ se houver lugar livre (custo < 1000). Antes o diâmetro ia para o "melhor" lugar mesmo ocupado e o nome do ambiente
+       e o rótulo do ponto também: 7 pares de textos sobrepostos na folha do projeto do QiBuilder colocado no modelo. */
+    function chamada(am, s0, h0, cruza) {
+      var wl = A0.largTexto(s0, h0), melhor = null, mc = 1e18;
+      for (var rr = 4; rr <= 40 && !(melhor && mc < 1000); rr += 2) for (var ka = 0; ka < 16; ka++) {
+        var tt = ka * Math.PI / 8, ex = am[0] + Math.cos(tt) * rr, ey = am[1] + Math.sin(tt) * rr, bx2 = [ex - 0.3, ey - h0 * 0.95, ex + wl + 0.3, ey + 0.6], c2 = G.custo(bx2) + rr * 0.5;
+        /* a linha da chamada também não corta texto (o nome do ambiente riscado pela chamada) */
+        if (c2 < 1000 && !cruza) for (var sl = 1.5; sl < rr - 0.5 && c2 < 1000; sl += 0.8) { var qx = am[0] + Math.cos(tt) * sl, qy = am[1] + Math.sin(tt) * sl; if (G.custo([qx - 0.15, qy - 0.15, qx + 0.15, qy + 0.15]) >= 1000) c2 += 1000; }
+        if (bx2[0] < reg.x || bx2[2] > reg.x + reg.w || bx2[1] < reg.y || bx2[3] > reg.y + reg.h) c2 += 1e6;
+        if (c2 < mc) { mc = c2; melhor = { x: ex, y: ey, bx: bx2 }; }
+      }
+      /* 2ª tentativa: a linha pode cruzar um texto (o texto da chamada continua sem encostar em nenhum) */
+      if (!melhor || mc >= 1000) return cruza ? false : chamada(am, s0, h0, true);
+      L(D, am[0], am[1], melhor.x, melhor.y + 0.3, "REF-TAB"); T(D, melhor.x, melhor.y, s0, h0); G.caixa(melhor.bx, 1); G.seg(am, [melhor.x, melhor.y + 0.3]);
+      return true;
+    }
+    /* nomes dos ambientes: perto do centro, no lugar livre (cinza, como a referência). ⚠ Reservados ANTES das marcas de fiação e
+       dos diâmetros: depois deles o nome caía em cima do "Ø20 (1/2") PVC" e do número do circuito. */
+    var semNome = 0;
+    ambT.forEach(function (a) {
+      var best = null, bc = 1e18, hA = 3.0;
+      for (var rad = 0; rad <= 24 && !(best && bc < 1000); rad += 1.5) for (var k2 = 0; k2 < (rad ? 12 : 1); k2++) {
+        var t2 = k2 * Math.PI / 6, cx = a.p[0] + Math.cos(t2) * rad, cy = a.p[1] + Math.sin(t2) * rad, bx = [cx - a.w / 2, cy - hA * 0.85, cx + a.w / 2, cy + hA * 0.3], cs = G.custo(bx) + rad * 0.4;
+        if (cs < bc) { bc = cs; best = [cx, cy, bx]; }
+      }
+      if (!best || bc >= 1000) { semNome++; return; }
+      T(D, best[0], best[1], a.s, hA, { al: "C", cor: "#8c8c8c" }); G.caixa(best[2], 1);
+    });
+    if (semNome) avisos.push(semNome + " nome(s) de ambiente sem lugar livre na planta " + P.nome);
     /* fiação nos trechos: as marcas no trecho mais longo de cada eletroduto, no ponto do trecho
        onde menos esbarram em símbolo e texto (⚠ antes eram postas no meio às cegas e o número do
        circuito caía em cima do rótulo da luminária: 16 sobreposições na casa de teste) */
-    var semFio = 0, dnJobs = [];
+    var semFio = 0, agrup = 0, semDn = 0, dnJobs = [];
     /* dois condutos no mesmo traçado (o QiBuilder às vezes repete o trecho) = um rótulo só, fiação somada */
     var vistoT = {}; trechosFio = trechosFio.filter(function (t) {
       var r = function (v) { return Math.round(v * 2) / 2; }, k1 = [r(t.a[0]), r(t.a[1]), r(t.b[0]), r(t.b[1])].join(","), k2 = [r(t.b[0]), r(t.b[1]), r(t.a[0]), r(t.a[1])].join(","), o = vistoT[k1] || vistoT[k2];
@@ -914,24 +1138,33 @@
       if (!fio.length && !dnTxt) return;
       var ux = (t.b[0] - t.a[0]) / t.L, uy = (t.b[1] - t.a[1]) / t.L;
       if (ux < -1e-6 || (Math.abs(ux) < 1e-6 && uy < 0)) { ux = -ux; uy = -uy; var tmp = t.a; t.a = t.b; t.b = tmp; }
-      var need = 0; fio.forEach(function (f) { need += ((f.N || 0) + (f.F || 0) + (f.T || 0) + (f.R || 0) - 1) * 0.75 + 1.3; });
+      /* ⚠ o comprimento que as marcas VÃO ocupar, com a mesma conta do desenhaFios (o nº do circuito mais largo que o grupo
+         empurra o grupo seguinte): contando só os traços, a caixa testada era menor que a desenhada e o "12" da última marca
+         caía no "1" do eletroduto vizinho (12 circuitos num trecho) */
+      var need = 0; fio.forEach(function (f, g0) { var nM = (f.N || 0) + (f.F || 0) + (f.T || 0) + (f.R || 0), wg0 = Math.max(0, nM - 1) * 0.75, th0 = Math.max(TMIN, 1.25 * 0.95), ex0 = Math.abs(ux) * Math.max(A0.largTexto(f.c, th0), f.cmd ? A0.largTexto(f.cmd, th0) : 0) + Math.abs(uy) * th0; if (g0 > 0 && ex0 > wg0) need += (ex0 - wg0) / 2; need += wg0 + 1.3 + Math.max(0, (ex0 - wg0) / 2); });
       var wDn = dnTxt ? A0.largTexto(dnTxt, TMIN) + 1.5 : 0;
-      if (t.L < 6) { if (fio.length) semFio++; return; }
+      /* ⚠ MARCA AGRUPADA: trecho curto ou sem lugar para as marcas → os números dos circuitos do eletroduto saem juntos numa
+         chamada ("1,3,7"); só conta como "sem marca" se nem a chamada couber */
+      function agrupada(fs) { var am = [t.a[0] + ux * t.L / 2, t.a[1] + uy * t.L / 2], s1 = fs.map(function (f) { return f.c; }).filter(function (c, i, l) { return c && l.indexOf(c) === i; }).join(","); if (!s1 || !chamada(am, s1, TMIN)) semFio++; else agrup++; }
+      if (t.L < 6) { if (fio.length) agrupada(fio); return; }
       var tot = Math.min(t.L - 5, need + wDn), nx = uy, ny = -ux; if (ny > 0 || (Math.abs(ny) < 1e-9 && nx < 0)) { nx = -nx; ny = -ny; }
       function caixaDe(s1, l1) {
         var xs = [], ys = [], o = 4.6;   /* nº do circuito a 2 mm fica até ~4 mm do eixo */ [[s1, o], [s1, -o], [s1 + l1, o], [s1 + l1, -o]].forEach(function (q) { xs.push(t.a[0] + ux * q[0] + nx * q[1]); ys.push(t.a[1] + uy * q[0] + ny * q[1]); });
         return [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)];
       }
       var s0 = Math.max(2.5, (t.L - tot) / 2), bc = 1e18;
-      for (var sc = 2.5; sc <= Math.max(2.5, t.L - tot - 2.5) + 1e-6; sc += 0.5) { var cs = G.custo(caixaDe(sc, tot)) + Math.abs(sc - (t.L - tot) / 2) * 0.05; if (cs < bc) { bc = cs; s0 = sc; } }
+      /* ⚠ a caixa testada é a MESMA que vai ser reservada (1,5 mm antes do 1º grupo): o nº do circuito (2 mm) é mais largo que o
+         grupo de 2-3 marcas e começa antes dele — testando só [s0, s0 + tot] o "10" da marca invadia o "QUARTO 01" (Casa 487 real) */
+      for (var sc = 2.5; sc <= Math.max(2.5, t.L - tot - 2.5) + 1e-6; sc += 0.5) { var cs = G.custo(caixaDe(sc - 1.5, tot + 3)) + Math.abs(sc - (t.L - tot) / 2) * 0.05; if (cs < bc) { bc = cs; s0 = sc; } }
       /* ⚠ sem lugar livre em nenhum ponto do trecho (eletrodutos paralelos colados): as marcas não entram
          aqui — vão para o aviso "trecho curto" e o quadro de cargas manda. Encavalar número de circuito
          em cima de outro é pior que não marcar (lê-se o circuito errado). */
-      if (bc >= 1000 && fio.length) { semFio++; fio = []; }
+      var fio0 = fio; if (bc >= 1000 && fio.length) { agrupada(fio); fio = []; }
       var px = t.a[0] + ux * s0, py = t.a[1] + uy * s0;
       var r0 = desenhaFios(D, A0, px, py, ux, uy, fio, t.L - 5, 1.25);
-      if (r0.grupos < fio.length) semFio++;
+      /* ⚠ as marcas que entraram reservam o lugar ANTES da chamada do resto (senão a chamada "11" caía em cima do "10" da marca) */
       G.caixa(caixaDe(s0 - 1.5, r0.usado + 3), 1);
+      if (r0.grupos < fio.length) agrupada(fio.slice(r0.grupos)); void fio0;
       if (dnTxt) dnJobs.push(function () {
         /* o diâmetro vai logo depois das marcas, do lado do eletroduto que estiver livre (o outro lado,
            ou mais adiante no trecho, quando o vizinho paralelo já tem texto ali) */
@@ -946,25 +1179,11 @@
         opc.sort(function (p1, p2) { return p1.cs - p2.cs; });
         if (opc.length && opc[0].cs < 1000) { T(D, opc[0].c[0], opc[0].c[1], dnTxt, TMIN, { rot: aR, meio: true }); G.caixa(opc[0].bx, 1); return; }
         /* trecho apertado: o diâmetro sai por uma chamada até o lugar livre mais perto */
-        var am = [t.a[0] + ux * t.L / 2, t.a[1] + uy * t.L / 2], wl = A0.largTexto(dnTxt, TMIN), melhor = null, mc = 1e18;
-        for (var rr = 4; rr <= 22 && !(melhor && mc < 1000); rr += 2) for (var ka = 0; ka < 16; ka++) {
-          var tt = ka * Math.PI / 8, ex = am[0] + Math.cos(tt) * rr, ey = am[1] + Math.sin(tt) * rr, bx2 = [ex - 0.3, ey - 2.0, ex + wl + 0.3, ey + 0.6], c2 = G.custo(bx2) + rr * 0.5;
-          if (c2 < mc) { mc = c2; melhor = { x: ex, y: ey, bx: bx2 }; }
-        }
-        if (melhor) { L(D, am[0], am[1], melhor.x, melhor.y + 0.3, "REF-TAB"); T(D, melhor.x, melhor.y, dnTxt, TMIN); G.caixa(melhor.bx, 1); }
+        if (!chamada([t.a[0] + ux * t.L / 2, t.a[1] + uy * t.L / 2], dnTxt, TMIN)) semDn++;
       });
     });
     /* os diâmetros entram depois de TODAS as marcas: a marca só cabe no próprio trecho, o Ø tem mais lugar */
     dnJobs.forEach(function (fn) { fn(); });
-    /* nomes dos ambientes: perto do centro, no lugar livre (cinza, como a referência) */
-    ambT.forEach(function (a) {
-      var best = null, bc = 1e18, hA = 3.0;
-      for (var rad = 0; rad <= 14; rad += 1.5) for (var k2 = 0; k2 < (rad ? 12 : 1); k2++) {
-        var t2 = k2 * Math.PI / 6, cx = a.p[0] + Math.cos(t2) * rad, cy = a.p[1] + Math.sin(t2) * rad, bx = [cx - a.w / 2, cy - hA * 0.85, cx + a.w / 2, cy + hA * 0.3], cs = G.custo(bx) + rad * 0.4;
-        if (cs < bc) { bc = cs; best = [cx, cy, bx]; }
-      }
-      T(D, best[0], best[1], a.s, hA, { al: "C", cor: "#8c8c8c" }); G.caixa(best[2], 1);
-    });
     /* rótulos: o lugar livre mais perto (sem cobrir texto; o mínimo de traço cortado) */
     var semLugar = 0;
     rotulos.forEach(function (rl) {
@@ -978,13 +1197,17 @@
         }
         if (bc < 1000 && best) break;
       }
-      if (!best || bc >= 1e6) { semLugar++; return; }
+      /* ⚠ só no lugar LIVRE (custo < 1000): o "melhor" ocupado encavalava o rótulo em outro texto; sem lugar perto, o rótulo vai
+         por chamada; sem nem isso, entra no aviso */
+      if (!best || bc >= 1000) { if (!chamada(rl.cen, rl.s.join(" "), TMIN)) semLugar++; return; }
       rl.s.forEach(function (s0, j) { T(D, (best[0] + best[2]) / 2, best[1] + hT * 0.95 + j * hT * 1.2, s0, hT, { al: "C", cor: rl.pend && j === 0 ? VERM : undefined }); });
       G.caixa(best, 1);
     });
     if (semLugar) avisos.push(semLugar + " rótulo(s) sem lugar livre na planta " + P.nome);
     if (semFio) avisos.push(semFio + " trecho(s) sem lugar livre ou curto(s) demais para todas as marcas de fiação na planta " + P.nome + " (ver o quadro de cargas)");
-    return { esc: es, rot: rot, w: ww, h: hh, x: ox, y: oy, avisos: avisos, simbolos: simbs.length, rotulos: rotulos.length - semLugar };
+    if (agrup) avisos.push(agrup + " eletroduto(s) com os circuitos numa chamada agrupada (trecho curto ou sem lugar para as marcas) na planta " + P.nome);
+    if (semDn) avisos.push(semDn + " diâmetro(s) de eletroduto sem lugar livre na planta " + P.nome + " (estão na lista de materiais)");
+    return { esc: es, rot: rot, w: ww, h: hh, x: ox, y: oy, titulo: tit, avisos: avisos, simbolos: simbs.length, rotulos: rotulos.length - semLugar, semFio: semFio, agrupadas: agrup, semDn: semDn, semNome: semNome };
   }
 
   /* tabela de penas de plotagem (a "Cor / Plotar" da referência) */
@@ -999,6 +1222,40 @@
   }
   function tituloVista(D, x, y, s, esc) { T(D, x, y, s, 4.2, { peso: 0.25 }); var w = AP().largTexto(s, 4.2); L(D, x, y + 1.4, x + w, y + 1.4, "REF-TAB-F"); if (esc) T(D, x + 1, y + 5.4, esc, 2.4); }
 
+  /* ⚠ MAPA DE LUGAR LIVRE (18/12/2026): as tabelas iam só para a faixa embaixo da última planta e, sem lugar, para uma folha
+     nova — a Casa 487 saía com uma folha quase vazia (painel de entrada, ambientes e demanda) e o QiBuilder com uma 4ª folha de
+     duas tabelas, enquanto as folhas anteriores tinham metade em branco. O mapa marca, em células de 2 mm da área de desenho,
+     todo texto, todo traço e as reservas (o retângulo de cada planta, cujos cômodos vazios não são lugar de tabela); a soma
+     acumulada (SAT) diz em O(1) se um retângulo está livre. */
+  function MapaLivre(D, ar, reservas) {
+    var c = 2, nx = Math.max(1, Math.ceil(ar.w / c)), ny = Math.max(1, Math.ceil(ar.h / c)), occ = new Uint8Array(nx * ny);
+    this.c = c; this.nx = nx; this.ny = ny; this.ar = ar; this.occ = occ;
+    var self = this;
+    arr(D && D.tb).forEach(function (t) { self.marca(t[0], t[1], t[2], t[3]); });
+    arr(D && D.sg).forEach(function (s) { var Ls = Math.sqrt(Math.pow(s[2] - s[0], 2) + Math.pow(s[3] - s[1], 2)), nn = Math.max(1, Math.ceil(Ls / c)); for (var k = 0; k <= nn; k++) { var x = s[0] + (s[2] - s[0]) * k / nn, y = s[1] + (s[3] - s[1]) * k / nn; self.marca(x, y, x, y); } });
+    arr(reservas).forEach(function (r) { self.marca(r[0], r[1], r[2], r[3]); });
+    this.sat();
+  }
+  MapaLivre.prototype.marca = function (x0, y0, x1, y1) {
+    var a = this.ar, c = this.c, i0 = Math.max(0, Math.floor((x0 - a.x) / c)), i1 = Math.min(this.nx - 1, Math.floor((x1 - a.x) / c)), j0 = Math.max(0, Math.floor((y0 - a.y) / c)), j1 = Math.min(this.ny - 1, Math.floor((y1 - a.y) / c));
+    for (var j = j0; j <= j1; j++) for (var i = i0; i <= i1; i++) this.occ[j * this.nx + i] = 1;
+  };
+  MapaLivre.prototype.sat = function () {
+    var nx = this.nx, ny = this.ny, S = new Int32Array((nx + 1) * (ny + 1)), o = this.occ;
+    for (var j = 0; j < ny; j++) { var lin = 0; for (var i = 0; i < nx; i++) { lin += o[j * nx + i]; S[(j + 1) * (nx + 1) + i + 1] = S[j * (nx + 1) + i + 1] + lin; } }
+    this.S = S;
+  };
+  /* primeiro lugar (de cima para baixo, da esquerda para a direita) onde w × h + folga cabe sem tocar em nada */
+  MapaLivre.prototype.acha = function (w, h, folga) {
+    var c = this.c, nx = this.nx, ny = this.ny, S = this.S, cw = Math.ceil((w + 2 * folga) / c), chh = Math.ceil((h + 2 * folga) / c);
+    if (cw > nx || chh > ny) return null;
+    for (var j = 0; j + chh <= ny; j++) for (var i = 0; i + cw <= nx; i++) {
+      var s = S[(j + chh) * (nx + 1) + i + cw] - S[j * (nx + 1) + i + cw] - S[(j + chh) * (nx + 1) + i] + S[j * (nx + 1) + i];
+      if (!s) return { x: this.ar.x + i * c + folga, y: this.ar.y + j * c + folga };
+    }
+    return null;
+  };
+
   /* ============================================================ GERAR */
   function gerar(PQ, opcoes) {
     opcoes = opcoes || {};
@@ -1008,101 +1265,187 @@
     var E = estilo(), formato = P.FORMATOS && P.FORMATOS[opcoes.formato] ? opcoes.formato : "A1", geo = P.geometria(formato, "paisagem", "RA");
     var ar = geo.area, col = geo.coluna, car = geo.carimbo, codigo = txt(opcoes.codigo).trim() || "ELE", rev = (txt(opcoes.revisao).trim() || "R00").toUpperCase(), data = txt(opcoes.data).trim() || hoje();
     var feitas = [];
-    function nova(id, titulo) { var D = new A.Desenho(E, []), f = { id: id, titulo: titulo, D: D, escala: "INDICADA", conteudo: [] }; feitas.push(f); colunaDireita(f); return f; }
-    /* coluna da direita: legenda de instalações, notas diversas, legenda da fiação (em toda folha, como a referência) */
-    function colunaDireita(f) {
-      var D = f.D, x = col.x + 2, W = col.w - 4, y = legendaInstalacoes(D, A, x, col.y + 2, W) + 2;
+    /* ⚠ o carimbo da CONTA (o do QiBuilder lido do .cad) pode ocupar a coluna inteira (legenda própria, notas e selo): a legenda de
+       instalações, as notas diversas e a legenda da fiação não cabem lá ("Legenda da fiação não coube na coluna" 3 vezes e a
+       legenda de símbolos sumida). Com a coluna cheia, as três vão para a área de desenho como um bloco do fluxo de tabelas. */
+    var colCheia = car.y <= col.y + 1 && car.h >= col.h - 1;
+    function nova(id, titulo) { var D = new A.Desenho(E, []), f = { id: id, titulo: titulo, D: D, escala: "INDICADA", conteudo: [], reserv: [] }; feitas.push(f); if (!colCheia) colunaDireita(f); return f; }
+    function conteudoColuna(D, x, y, W, yMax) {
+      y = legendaInstalacoes(D, A, x, y, W) + 2;
       CH(D, [[x, y], [x + W, y], [x + W, y + 6], [x, y + 6]], "#bdbdbd"); R(D, x, y, W, 6, "REF-TAB-F"); T(D, x + 2, y + 4.4, "NOTAS DIVERSAS", 2.6, { peso: 0.2 }); y += 7;
       var y0 = y; notasDiversas(PQ).forEach(function (s0) { A.quebrar(s0, TMIN, W - 6).forEach(function (q, j) { if (!j) T(D, x + 1.5, y + 2.0, "*", TMIN); T(D, x + 4.5, y + 2.0, q, TMIN); y += 2.9; }); y += 0.7; });
       R(D, x, y0 - 1, W, y - y0 + 1, "REF-TAB-F"); y += 2;
       var hF = legendaFiacao(D, A, x, y, W, PQ, true);
-      if (y + hF < car.y - 2) legendaFiacao(D, A, x, y, W, PQ); else avisos.push("Legenda da fiação não coube na coluna.");
+      if (yMax == null || y + hF < yMax) { legendaFiacao(D, A, x, y, W, PQ); y += hF; } else avisos.push("Legenda da fiação não coube na coluna.");
+      return y;
     }
-    /* folha 1: quadros de cargas, notas + unifilar, detalhes; planta onde couber; o que não couber vai para as folhas seguintes */
-    var yEsq1 = 0, yTab0 = 0, Q0 = PQ.quadros, f = nova("projeto-eletrico", "PROJETO ELÉTRICO"), y = ar.y + 3, D = f.D;
-    var dQ = detalheQuadro(D, A, 0, 0, Q0[0], true), xDet = ar.x + ar.w - dQ.w - 2;
-    /* quadro de cargas largo demais (QD com muitas potências): o detalhe do quadro desce para a coluna dos detalhes */
-    var detTopo = quadroCargas(null, A, 0, 0, Q0[0], true).w <= xDet - ar.x - 40;   /* 40: os rótulos do detalhe saem à esquerda da caixa */
-    var cursor = { f: f, y: y };
-    function garante(h) { if (cursor.y + h > ar.y + ar.h - 3) { cursor.f = nova("diagramas-" + (feitas.length + 1), "QUADROS DE CARGAS E DIAGRAMAS"); cursor.y = ar.y + 3; } return cursor.f.D; }
-    /* ⚠ ARRANJO DE PLANTA GRANDE (correção de 17/12/2026): no arranjo comum a planta fica com a faixa que sobra embaixo do unifilar
-     * e, numa casa pequena, sai a 1:50 ocupando ~1/4 da folha, com branco dos dois lados. Aqui a coluna da esquerda fica só com o
-     * quadro de cargas, o unifilar (sem a legenda) e a planta; notas, legenda do unifilar, detalhes e penas descem na coluna da
-     * direita. Só é usado quando dá ESCALA MAIOR que o arranjo comum e tudo cabe na coluna; senão segue o arranjo comum. */
-    var Pv0 = arr(PQ.pavimentos)[0], usouB = null;
-    if (Q0.length === 1 && arr(PQ.pavimentos).length === 1 && detTopo && Pv0) (function () {
-      var Qb = Q0[0], mqB = quadroCargas(null, A, 0, 0, Qb, true), wUB = Math.min(ar.w - 70 - 160, 400), xR = ar.x + ar.w - 152, wR = 150;
-      if (ar.x + 2 + wUB > xDet - 42) return;
-      var hUB = unifilar(null, A, 0, 0, wUB, Qb, true, true).h, yUB = ar.y + 3 + mqB.h + 6, yPB = yUB + hUB + 4;
-      var regB = { x: ar.x + 2, y: yPB, w: xR - ar.x - 8, h: ar.y + ar.h - 4 - yPB - 12 }, chB = regB.h > 60 ? escolheEscala(Pv0, regB.w - 6, regB.h - 4) : null;
-      var hNs = blocoNotas(null, A, 0, 0, 60, "NOTAS:", notasGerais(PQ), TMIN, true), yS = yUB + Math.max(hNs, unifilar(null, A, 0, 0, wUB, Qb, true).h) + 6;
-      var regS = { w: ar.w - 92, h: ar.y + ar.h - 4 - yS - 12 }, chS = regS.h > 60 ? escolheEscala(Pv0, regS.w - 6, regS.h - 4) : null;
-      if (!chB || chB.esc > 100 || (chS && chB.esc >= chS.esc)) return;
-      var dp = detalhePolarizacao(null, A, 0, 0, true), dc = detalheCaixaPassagem(null, A, 0, 0, true), tp = tabelaPenas(null, A, 0, 0, true);
-      var hN = blocoNotas(null, A, 0, 0, wR - 2, "NOTAS:", notasGerais(PQ), TMIN, true), hL = legendaUnifilar(null, A, 0, 0, wR - 14, Qb, true);
-      var y0 = ar.y + 2 + dQ.h + 4;
-      if (y0 + dp.h + 6 + dc.h + 6 + hN + 4 + hL + 6 + tp.h > ar.y + ar.h - 2) return;
-      var Dd = f.D, r1 = quadroCargas(Dd, A, ar.x + 2, ar.y + 3, Qb);
-      detalheQuadro(Dd, A, xDet, ar.y + 2, Qb);
-      unifilar(Dd, A, ar.x + 2, yUB, wUB, Qb, false, true);
-      var yy = y0; detalhePolarizacao(Dd, A, xR + 30, yy, false, tensaoFase(PQ)); yy += dp.h + 6;
-      detalheCaixaPassagem(Dd, A, xR, yy); yy += dc.h + 6;
-      yy += blocoNotas(Dd, A, xR + 1, yy, wR - 2, "NOTAS:", notasGerais(PQ), TMIN) + 4;
-      yy += legendaUnifilar(Dd, A, xR + 3, yy + 2, wR - 14, Qb) + 6;
-      tabelaPenas(Dd, A, xR + 1, Math.max(yy, ar.y + ar.h - tp.h - 2));
-      usouB = { reg: regB, ch: chB, padrao: chS ? chS.esc : null }; cursor.y = ar.y + ar.h;
-      if (r1 && r1.y > yUB) avisos.push("Arranjo de planta grande: quadro de cargas maior que o previsto.");
-    })();
-    if (!usouB) Q0.forEach(function (Q, iq) {
-      var mq = quadroCargas(null, A, 0, 0, Q, true), wMax = (iq === 0 ? xDet - ar.x - 6 : ar.w - 6);
-      if (mq.w > wMax) avisos.push("Quadro de cargas do " + Q.nome + " mais largo que o espaço (" + Math.round(mq.w) + " mm): colunas de potência agrupadas.");
-      var D1 = garante(mq.h), r1 = quadroCargas(D1, A, ar.x + 2, cursor.y, Q);
-      if (iq === 0 && detTopo) { detalheQuadro(cursor.f.D, A, xDet, ar.y + 2, Q); }
-      if (iq === 0) yTab0 = r1.y;
-      cursor.y = r1.y + 6;
-      var wU = Math.min(ar.w - 70 - 160, 400), mu = unifilar(null, A, 0, 0, wU, Q, true), D2 = garante(mu.h), xU = ar.x + 66;
-      var hN = blocoNotas(D2, A, ar.x + 2, cursor.y, 60, "NOTAS:", notasGerais(PQ), TMIN);
-      var ru = unifilar(D2, A, xU, cursor.y, wU, Q);
-      cursor.y += Math.max(hN, ru.h) + 6;
-      if (cursor.f === feitas[0]) yEsq1 = cursor.y;
+    /* coluna da direita: legenda de instalações, notas diversas, legenda da fiação (em toda folha, como a referência) */
+    function colunaDireita(f) { conteudoColuna(f.D, col.x + 2, col.y + 2, col.w - 4, car.y - 2); }
+    /* ⚠ FOLHA 1 COM A PLANTA PRIMEIRO (18/12/2026). Antes a folha era montada de cima para baixo — quadro de cargas, notas +
+     * unifilar, detalhes — e a planta ficava com a faixa que SOBRAVA embaixo do unifilar: na Casa 487 real (24 circuitos, casa de
+     * 25 x 10 m) o unifilar tomou 226 mm de altura e a planta saiu a 1:75 ocupando ~1/4 da folha, espremida pelas tabelas, com
+     * o título dela por baixo dos rótulos. Agora, como na prancha de referência: a planta do 1º pavimento escolhe primeiro a
+     * faixa (embaixo, na largura toda, ou à direita, na altura toda) e a MAIOR escala da série (1:25, 1:50, 1:75, 1:100) com que o
+     * quadro de cargas, o unifilar, as notas, a legenda do unifilar, os detalhes e as penas ainda cabem em volta. Os blocos são
+     * MEDIDOS desenhando-os num rascunho (traços + textos de verdade — a altura "estimada" do unifilar não via as descrições que
+     * passam da largura W) e encaixados no mapa de lugar livre. As tabelas do motor antigo vêm depois, no branco que sobrar, e
+     * o resto vai para a folha "QUANTITATIVOS E TABELAS". */
+    var Q0 = PQ.quadros, Qa = Q0[0], f = nova("projeto-eletrico", "PROJETO ELÉTRICO"), FB = 3;
+    var MG = 10, TIT = 14;   /* margem em volta do desenho da planta (rótulos e chamadas ficam DENTRO da faixa) e altura do título */
+    var medidas = { areaUtil: ar.w * ar.h, escalaPlanta: null, areaPlanta: 0, fracPlanta: 0, faixa: null, foraFolha1: [] };
+    function medir(des) {
+      var Dm = new A.Desenho(E, []), b = [1e9, 1e9, -1e9, -1e9];
+      try { des(Dm, 0, 0); } catch (eM) { return null; }
+      function ex(x0, y0, x1, y1) { if (x0 < b[0]) b[0] = x0; if (y0 < b[1]) b[1] = y0; if (x1 > b[2]) b[2] = x1; if (y1 > b[3]) b[3] = y1; }
+      Dm.tb.forEach(function (t) { ex(t[0], t[1], t[2], t[3]); });
+      Dm.sg.forEach(function (s0) { ex(Math.min(s0[0], s0[2]), Math.min(s0[1], s0[3]), Math.max(s0[0], s0[2]), Math.max(s0[1], s0[3])); });
+      return b[0] > b[2] ? null : { x0: b[0], y0: b[1], w: b[2] - b[0], h: b[3] - b[1], des: des };
+    }
+    function bloco(nome, vars, obrig) { return { nome: nome, obrig: !!obrig, vars: vars.map(medir).filter(Boolean) }; }
+    function desenha(Dd, v, x, y) { v.des(Dd, x - v.x0, y - v.y0); }
+    var V = tensaoFase(PQ), wU0 = Math.min(ar.w - 230, 400);
+    var fixos = [
+      bloco("Quadro de cargas " + Qa.nome, [function (Dd, x, y) { quadroCargas(Dd, A, x, y, Qa); }], true),
+      /* o unifilar tem variantes: mais largo e mais espaçado primeiro (legível), mais justo se faltar lugar */
+      bloco("Diagrama unifilar " + Qa.nome, [[wU0, 8.6], [340, 8.6], [300, 8.6], [wU0, 7.8], [340, 7.8], [300, 7.8]].filter(function (v, i, l) { return v[0] <= wU0 && !l.slice(0, i).some(function (u) { return u[0] === v[0] && u[1] === v[1]; }); })
+        .map(function (v) { return function (Dd, x, y) { unifilar(Dd, A, x, y, v[0], Qa, false, true, v[1]); }; }), true),
+      bloco("Notas", [60, 100, 150, 220].map(function (w) { return function (Dd, x, y) { blocoNotas(Dd, A, x, y, w, "NOTAS:", notasGerais(PQ), TMIN); }; }), true),
+      bloco("Detalhe - montagem do " + Qa.nome, [function (Dd, x, y) { detalheQuadro(Dd, A, x, y, Qa); }]),
+      bloco("Detalhe - caixa de passagem", [function (Dd, x, y) { detalheCaixaPassagem(Dd, A, x, y); }]),
+      bloco("Legenda do unifilar", [110, 150, 200].map(function (w) { return function (Dd, x, y) { legendaUnifilar(Dd, A, x, y, w, Qa); }; })),
+      bloco("Detalhe - polarização das tomadas", [function (Dd, x, y) { detalhePolarizacao(Dd, A, x, y, false, V); }]),
+      bloco("Penas de plotagem", [function (Dd, x, y) { tabelaPenas(Dd, A, x, y); }])
+    ];
+    /* encaixe: cada bloco na 1ª variante que achar lugar (de cima para baixo, da esquerda para a direita); os obrigatórios primeiro */
+    function empacota(reservas, ordem) {
+      var M = new MapaLivre(null, ar, reservas), pos = {}, falta = [];
+      ordem.forEach(function (b) {
+        for (var i = 0; i < b.vars.length; i++) { var v = b.vars[i], p = M.acha(v.w, v.h, FB); if (p) { pos[b.nome] = { v: v, x: p.x, y: p.y }; M.marca(p.x - FB, p.y - FB, p.x + v.w + FB, p.y + v.h + FB); M.sat(); return; } }
+        falta.push(b);
+      });
+      return { pos: pos, falta: falta };
+    }
+    function area0(b) { return b.vars[0] ? b.vars[0].w * b.vars[0].h : 0; }
+    var obrig = fixos.filter(function (b) { return b.obrig; }), opc = fixos.filter(function (b) { return !b.obrig; });
+    var ordens = [obrig.concat(opc), obrig.concat(opc.slice().sort(function (a, b) { return area0(b) - area0(a); }))];
+    function melhorEncaixe(reservas) {
+      var r = null; ordens.some(function (o) { var e = empacota(reservas, o); if (!r || e.falta.length < r.falta.length) r = e; return !e.falta.length; });
+      return r;
+    }
+    /* a faixa da planta: tamanho do desenho na escala + margem dos rótulos + título */
+    function faixasPlanta(Pv, es) {
+      var e = extensao(Pv), o = []; if (!e) return o;
+      var k = 1000 / es, dx = e.x1 - e.x0, dz = e.z1 - e.z0;
+      [false, true].forEach(function (rot) {
+        var w = (rot ? dz : dx) * k + 2 * MG, h = (rot ? dx : dz) * k + MG + 8 + TIT;
+        if (w > ar.w || h > ar.h) return;
+        /* a faixa inteira (embaixo na largura toda, ou à direita na altura toda) ou só o retângulo da planta num canto — este deixa
+           os detalhes caberem ao lado dela (a casa pequena a 1:25 com a coluna de detalhes à direita) */
+        o.push({ rot: rot, lado: "baixo", x: ar.x, y: ar.y + ar.h - h, w: ar.w, h: h });
+        o.push({ rot: rot, lado: "direita", x: ar.x + ar.w - w, y: ar.y, w: w, h: ar.h });
+        [["baixo-esq", ar.x, ar.y + ar.h - h], ["baixo-dir", ar.x + ar.w - w, ar.y + ar.h - h], ["alto-dir", ar.x + ar.w - w, ar.y]].forEach(function (c) {
+          if (w < ar.w - 20 && h < ar.h - 20) o.push({ rot: rot, lado: c[0], x: c[1], y: c[2], w: w, h: h });
+        });
+      });
+      return o;
+    }
+    var Pv0 = arr(PQ.pavimentos)[0], esc1 = null;
+    /* 1ª passada: tudo em volta da planta; 2ª: só quadro de cargas, unifilar e notas obrigatórios (o resto segue para a folha
+       seguinte); sem nenhuma das duas até 1:100, a planta vai para uma folha só dela */
+    [false, true].some(function (soObrig) {
+      return Pv0 && ESCALAS.filter(function (es) { return es <= 100; }).some(function (es) {
+        var ok0 = [];
+        faixasPlanta(Pv0, es).forEach(function (fx) {
+          var r = melhorEncaixe([[fx.x - FB, fx.y - FB, fx.x + fx.w, fx.y + fx.h]]);
+          if (soObrig ? !r.falta.some(function (b) { return b.obrig; }) : !r.falta.length) ok0.push({ es: es, fx: fx, r: r });
+        });
+        if (!ok0.length) return false;
+        /* a mesma escala em mais de um arranjo: sem girar a planta (o norte do modelo para cima) se der; depois a faixa maior;
+           empate, a de baixo (a da referência) */
+        ok0.sort(function (a, b) { return ((a.fx.rot ? 1 : 0) - (b.fx.rot ? 1 : 0)) || (b.fx.w * b.fx.h - a.fx.w * a.fx.h) || ((/^baixo/.test(a.fx.lado) ? 0 : 1) - (/^baixo/.test(b.fx.lado) ? 0 : 1)); });
+        esc1 = ok0[0]; return true;
+      });
     });
-    /* detalhes de polarização e caixa de passagem (à direita do unifilar na 1ª folha, como a referência) */
-    var fd = feitas[0];
-    if (!usouB) (function () {
-    var yD = detTopo ? ar.y + 2 + dQ.h + 4 : yTab0 + 10, xD = ar.x + ar.w - 152, hQd = detTopo ? 0 : dQ.h + 6;
-    var dp = detalhePolarizacao(null, A, 0, 0, true), dc = detalheCaixaPassagem(null, A, 0, 0, true);
-    if (yD + hQd + dp.h + dc.h + 8 < ar.y + ar.h - 4 && xD > ar.x + 66 + 200 && (detTopo || feitas.length === 1)) {
-      if (!detTopo) detalheQuadro(fd.D, A, ar.x + ar.w - dQ.w - 2, yD, Q0[0]);
-      detalhePolarizacao(fd.D, A, xD + 30, yD + hQd, false, tensaoFase(PQ)); detalheCaixaPassagem(fd.D, A, xD, yD + hQd + dp.h + 6);
-    } else {
-      var D3 = garante(Math.max(dc.h, dQ.h) + dp.h + 14), y3 = cursor.y;
-      if (!detTopo) { detalheQuadro(D3, A, ar.x + 4, y3, Q0[0]); }
-      var x3 = detTopo ? ar.x + 4 : ar.x + dQ.w + 14;
-      detalhePolarizacao(D3, A, x3, y3, false, tensaoFase(PQ)); detalheCaixaPassagem(D3, A, x3 + 100, y3); cursor.y += Math.max(dp.h, dc.h, detTopo ? 0 : dQ.h) + 8;
-    }
-    /* tabela de penas (canto inferior esquerdo da 1ª folha) */
-    /* tabela de penas no canto inferior esquerdo da 1ª folha, se o canto estiver livre; senão vai para onde houver lugar */
-    var tp = tabelaPenas(null, A, 0, 0, true), penasF1 = yEsq1 + 4 < ar.y + ar.h - tp.h - 2;
-    if (penasF1) tabelaPenas(fd.D, A, ar.x + 2, ar.y + ar.h - tp.h - 2);
-    else { var Dp = garante(tp.h + 4); tabelaPenas(Dp, A, ar.x + 2, cursor.y); cursor.y += tp.h + 4; }
+    var encaixe = esc1 ? esc1.r : melhorEncaixe([]);
+    /* a faixa inteira cresce até o bloco mais perto (o branco entre o unifilar e a planta vira folga dos rótulos dela) */
+    if (esc1 && (esc1.fx.lado === "direita" || esc1.fx.lado === "baixo")) (function () {
+      var fx = esc1.fx, lim = esc1.fx.lado === "direita" ? ar.x : ar.y;
+      Object.keys(encaixe.pos).forEach(function (k) { var q = encaixe.pos[k]; lim = Math.max(lim, (fx.lado === "direita" ? q.x + q.v.w : q.y + q.v.h) + FB + 2); });
+      if (fx.lado === "direita" && lim < fx.x) { fx.w += fx.x - lim; fx.x = lim; }
+      if (fx.lado === "baixo" && lim < fx.y) { fx.h += fx.y - lim; fx.y = lim; }
     })();
-    /* plantas: na faixa que sobra da folha atual quando cabem; senão, uma folha por pavimento */
-    arr(PQ.pavimentos).forEach(function (Pv, ip) {
-      var livreH = ar.y + ar.h - 4 - cursor.y - 12, reg = { x: ar.x + 88, y: cursor.y + 2, w: ar.w - 92, h: livreH }, ch0 = livreH > 60 ? escolheEscala(Pv, reg.w - 6, reg.h - 4) : null;
-      if (usouB && ip === 0) { reg = usouB.reg; ch0 = usouB.ch; cursor = { f: feitas[0], y: reg.y }; }
-      else if (!ch0 || ch0.esc > 100) {
-        var fp = nova("planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase()); cursor = { f: fp, y: ar.y + 3 };
-        reg = { x: ar.x + 4, y: ar.y + 4, w: ar.w - 8, h: ar.h - 22 }; ch0 = escolheEscala(Pv, reg.w - 6, reg.h - 4);
-        if (!ch0) { avisos.push("Planta " + Pv.nome + ": não cabe nem a 1:250."); return; }
-      }
-      var rp = planta(cursor.f.D, A, Pv, reg, { esc: ch0.esc, rot: ch0.rot }, PQ);
+    Object.keys(encaixe.pos).forEach(function (k) { var q = encaixe.pos[k]; desenha(f.D, q.v, q.x, q.y); });
+    /* o que não coube na folha 1 entra no fluxo das tabelas, numa folha de diagramas */
+    var BLx = encaixe.falta.map(function (b) { var v = b.vars[0]; medidas.foraFolha1.push(b.nome); return { nome: b.nome, w: v.w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } }; });
+    if (encaixe.falta.length) avisos.push("Folha 1: " + encaixe.falta.map(function (b) { return b.nome; }).join(", ") + " não couberam em volta da planta e foram para a folha de diagramas.");
+    /* os outros quadros: quadro de cargas e unifilar (com a legenda) no fluxo */
+    Q0.slice(1).forEach(function (Q) {
+      [medir(function (Dd, x, y) { quadroCargas(Dd, A, x, y, Q); }), medir(function (Dd, x, y) { unifilar(Dd, A, x, y, wU0, Q); })].forEach(function (v, j) {
+        if (!v) return; BLx.push({ nome: (j ? "Diagrama unifilar " : "Quadro de cargas ") + Q.nome, w: v.w, folha: "QUADROS DE CARGAS E DIAGRAMAS", des: function (Dd, x, y) { desenha(Dd, v, x, y); return v.h; } });
+      });
+    });
+    function plantaNa(fl, Pv, reg, ch) {
+      var escTxt = "1 : " + ch.esc + (ch.rot ? " (planta girada 90°: o norte do modelo aponta para a esquerda)" : "");
+      var rp = planta(fl.D, A, Pv, reg, { esc: ch.esc, rot: ch.rot, mg: MG, titulo: "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), escTxt: escTxt }, PQ);
       avisos = avisos.concat(arr(rp.avisos));
-      /* título logo abaixo do desenho (e não no pé da região, longe da planta centralizada) */
-      tituloVista(cursor.f.D, fin(rp.x) ? rp.x : reg.x + 2, fin(rp.y) ? Math.min(rp.y + rp.h + 8, reg.y + reg.h + 4) : reg.y + reg.h + 4, "Planta Baixa - Pontos Elétricos - " + txt(Pv.nome), "1 : " + ch0.esc + (ch0.rot ? " (planta girada 90°: o norte do modelo aponta para a esquerda)" : ""));
-      cursor.f.escala = "1:" + ch0.esc; cursor.y = reg.y + reg.h + 12;
-      /* a folha diz o que tem: a planta que entrou numa folha de diagramas muda o título dela */
-      if (/^QUADROS DE CARGAS E DIAGRAMAS$/.test(cursor.f.titulo)) cursor.f.titulo = "QUADROS, DIAGRAMAS E PLANTA BAIXA - " + txt(Pv.nome).toUpperCase();
+      fl.reserv.push([reg.x, reg.y, reg.x + reg.w, reg.y + reg.h]);
+      fl.escala = "1:" + ch.esc;
+      return rp;
+    }
+    arr(PQ.pavimentos).forEach(function (Pv, ip) {
+      if (ip === 0 && esc1) {
+        var fx = esc1.fx, rp = plantaNa(f, Pv, { x: fx.x, y: fx.y, w: fx.w, h: fx.h }, { esc: esc1.es, rot: fx.rot });
+        medidas.escalaPlanta = esc1.es; medidas.faixa = { lado: fx.lado, x: fx.x, y: fx.y, w: fx.w, h: fx.h }; medidas.areaPlanta = fx.w * fx.h; medidas.fracPlanta = medidas.areaPlanta / medidas.areaUtil;
+        medidas.desenho = fin(rp.w) ? { w: rp.w, h: rp.h } : null;
+        return;
+      }
+      /* pavimento seguinte (ou planta que não coube na folha 1): folha própria, na maior escala que couber nela */
+      var fp = nova("planta-" + (ip + 1), "PLANTA BAIXA - PONTOS ELÉTRICOS - " + txt(Pv.nome).toUpperCase());
+      var reg = { x: ar.x, y: ar.y, w: ar.w, h: ar.h }, ch0 = escolheEscala(Pv, reg.w - 2 * MG, reg.h - MG - 8 - TIT);
+      if (!ch0) { avisos.push("Planta " + Pv.nome + ": não cabe nem a 1:250."); return; }
+      plantaNa(fp, Pv, reg, ch0);
+      if (ip === 0) { medidas.escalaPlanta = null; medidas.plantaFolhaPropria = ch0.esc; }
     });
+    f.escala = esc1 ? "1:" + esc1.es : "INDICADA";
+    /* tabelas (as do motor antigo + os quadros-resumo): primeiro o branco embaixo da última planta, depois folhas próprias */
+    var BL = BLx.concat(blocosTabelas(PQ, opcoes, A));
+    if (colCheia) BL.unshift({ nome: "Legenda de instalações, notas e fiação", w: 180, des: function (D, x, y) { return conteudoColuna(D, x, y, 180, null) - y; } });
+    (function fluxo() {
+      if (!BL.length) return;
+      var FOLGA = 3, resto = [];
+      function mapaDe(f) { if (!f.mapa) f.mapa = new MapaLivre(f.D, ar, f.reserv); return f.mapa; }
+      function poe(fol, b, h, pos, k) {
+        var pd = []; b.des(k > 1 ? escalado(fol.D, pos.x, pos.y, k) : comPiso(fol.D), pos.x, pos.y, pd);
+        mapaDe(fol).marca(pos.x - FOLGA, pos.y - FOLGA, pos.x + b.w * k + FOLGA, pos.y + h * k + FOLGA); fol.mapa.sat();
+        pd.forEach(function (t) { if (avisos.indexOf(t) < 0) avisos.push(t); });
+      }
+      BL.forEach(function (b) {
+        var h; try { h = b.des(comPiso(new A.Desenho(E, [])), 0, 0, []); } catch (eM) { avisos.push("Tabela \"" + b.nome + "\" não gerada: " + (eM && eM.message ? eM.message : eM)); return; }
+        if (!(h > 0) || h > ar.h - 6) { avisos.push("Tabela \"" + b.nome + "\" maior que a folha: não entrou."); return; }
+        /* o branco das folhas que já existem primeiro (na ordem delas); folha nova só quando não houver lugar em nenhuma */
+        var pos = null, fol = null;
+        for (var k = 0; k < feitas.length && !pos; k++) { pos = mapaDe(feitas[k]).acha(b.w, h, FOLGA); if (pos) fol = feitas[k]; }
+        if (pos) poe(fol, b, h, pos, 1); else resto.push({ b: b, h: h });
+      });
+      /* ⚠ FOLHA NOVA BEM PREENCHIDA (18/12/2026): as tabelas que sobram iam para a folha "QUANTITATIVOS E TABELAS" no tamanho de
+         origem, encostadas no alto, e a folha saía com a metade de baixo em branco. Agora a folha nova recebe o maior fator
+         (até 1,5×: texto de 2 mm vira 3 mm) com que TODAS as que sobraram cabem nela; não cabendo nem em 1×, vai o que couber
+         e o resto abre outra folha. */
+      while (resto.length) {
+        var kk = 0, K0 = [1.5, 1.4, 1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1];
+        for (var ik = 0; ik < K0.length && !kk; ik++) {
+          var Mk = new MapaLivre(null, ar, []), cabeu = resto.every(function (it) { var p0 = Mk.acha(it.b.w * K0[ik], it.h * K0[ik], FOLGA); if (!p0) return false; Mk.marca(p0.x - FOLGA, p0.y - FOLGA, p0.x + it.b.w * K0[ik] + FOLGA, p0.y + it.h * K0[ik] + FOLGA); Mk.sat(); return true; });
+          if (cabeu) kk = K0[ik];
+        }
+        var dg = resto.filter(function (it) { return it.b.folha; }).length;
+        var tit0 = !dg ? "QUANTITATIVOS E TABELAS" : (dg === resto.length ? resto[0].b.folha : "QUADROS DE CARGAS, DIAGRAMAS E TABELAS");
+        var fol2 = nova((dg ? "diagramas-" : "tabelas-") + (feitas.length + 1), tit0), fica = [], antes = resto.length;
+        (medidas.ampliacaoTabelas = medidas.ampliacaoTabelas || []).push(kk || 1);
+        resto.forEach(function (it) { var p1 = mapaDe(fol2).acha(it.b.w * (kk || 1), it.h * (kk || 1), FOLGA); if (p1) poe(fol2, it.b, it.h, p1, kk || 1); else fica.push(it); });
+        if (fica.length === antes) { fica.forEach(function (it) { avisos.push("Tabela \"" + it.b.nome + "\" maior que a folha: não entrou."); }); break; }
+        resto = fica;
+      }
+    })();
     /* carimbo e moldura */
     var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, revNum = rev.replace(/^R/i, "") || "00";
     var pr = P.normalizar({ id: "eleprancharef", nome: "Projeto elétrico", formato: formato, orientacao: "paisagem", origem: "ele",
@@ -1125,10 +1468,10 @@
       if (/NaN|undefined/.test(svg)) avisos.push("Folha " + numero + ": há valor inválido (NaN/undefined) no desenho.");
       return { id: fl.id, rotulo: dois(i + 1), numero: numero, titulo: fl.titulo, formato: formato, escala: fl.escala, svg: svg, caixasTexto: cx };
     });
-    return { ok: true, folhas: folhas, avisos: avisos, verificacao: verif, modelo: "referencia" };
+    return { ok: true, folhas: folhas, avisos: avisos, verificacao: verif, modelo: "referencia", medidas: medidas };
   }
 
-  var ElePranchaRef = { VERSAO: 1, gerar: gerar, deAnalise: deAnalise, deQiBuilder: deQiBuilder, tipoConduto: tipoConduto, classe: classe, potCols: potCols, ITENS_LEG: ITENS_LEG, CAM: CAM, COR: COR, _escolheEscala: escolheEscala, _Grade: Grade, _alinhamentoArq: alinhamentoArq, _cabe: cabe, _padroes: padroes, _fogePadrao: fogePadrao, _cotaDn: cotaDn, _tensaoFase: tensaoFase };
+  var ElePranchaRef = { VERSAO: 1, gerar: gerar, deAnalise: deAnalise, deQiBuilder: deQiBuilder, tipoConduto: tipoConduto, classe: classe, potCols: potCols, ITENS_LEG: ITENS_LEG, CAM: CAM, COR: COR, _escolheEscala: escolheEscala, _Grade: Grade, _alinhamentoArq: alinhamentoArq, _cabe: cabe, _padroes: padroes, _fogePadrao: fogePadrao, _cotaDn: cotaDn, _tensaoFase: tensaoFase, _linhasResumo: linhasResumo };
   global.ElePranchaRef = ElePranchaRef;
   if (typeof module !== "undefined" && module.exports) module.exports = ElePranchaRef;
 })(typeof window !== "undefined" ? window : this);

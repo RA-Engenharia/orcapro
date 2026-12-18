@@ -194,7 +194,14 @@
        caixa de passagem = quadrado vazado; quadro = retângulo meio cheio; eletroduto no teto (laje/forro) = linha contínua,
        no piso = tracejada, subida/descida na parede = círculo pequeno; rótulo do eletroduto = "Ø DN · circuitos". */
   var PL = { escalas: [50, 75, 100, 125, 150, 200, 250], escalasU: [50, 75, 100, 125, 150, 200, 250], hPonto: 2.0, rLuz: 2.0, tri: 1.8, legW: 92, folgaTit: 14, rotMin: 14 };
+  /* o pavimento do eletroduto: o mapa do analisar (EleCircuitos.pavDoTrecho — o do forro/teto é do pavimento de baixo); análise antiga
+     sem o mapa, a janela de cota de antes */
+  function noPav(Z, id, t, pavK, cota, cotaProx) {
+    if (Z && Z.pavTrecho && Z.pavTrecho[id] != null) return Z.pavTrecho[id] === pavK;
+    var ym = (Number(t.p1.y) + Number(t.p2.y)) / 2; return !(ym < cota - 0.6 || (cotaProx != null && ym >= cotaProx - 0.4));
+  }
   function pavimentosDe(Z) {
+    var ECi = dep("EleCircuitos", "./elecircuitos.js"); if (ECi && ECi.pavimentosComEletrica) return ECi.pavimentosComEletrica(Z);
     var L = Z.leitura || {}, ps = {}, nomes = arr(L.pavimentos);
     /* v2.3: só vira folha o pavimento com ponto LIGADO a circuito; ponto solto (ambiente sem nome em outro nível, como o da Reforma Casa 487) fica no relatório */
     var noCirc = {}; arr(Z.circuitos).forEach(function (ci) { arr(ci.pontos).forEach(function (id) { noCirc[id] = 1; }); });
@@ -235,7 +242,7 @@
     var rotulos = [], nEl = 0;
     Object.keys(tr).forEach(function (id) {
       var t = tr[id]; if (!t || !t.p1 || !t.p2) return;
-      var ym = (Number(t.p1.y) + Number(t.p2.y)) / 2; if (ym < cota - 0.6 || (cotaProx != null && ym >= cotaProx - 0.4)) return;
+      if (!noPav(Z, id, t, pav.k, cota, cotaProx)) return;
       var a1 = P(t.p1.x, t.p1.z), a2 = P(t.p2.x, t.p2.z), Lp = Math.sqrt(Math.pow(a2[0] - a1[0], 2) + Math.pow(a2[1] - a1[1], 2)); nEl++;
       if (Lp < 0.4) { D.circ(a1[0], a1[1], 0.7, "ELE-ELETRODUTO", cam("ELE-ELETRODUTO")); return; }   /* subida/descida na parede */
       L(D, a1[0], a1[1], a2[0], a2[1], t.aplicacao === "piso" ? "ELE-ELETRODUTO-PISO" : "ELE-ELETRODUTO");
@@ -302,7 +309,10 @@
      símbolos azuis. TUDO vem do projeto analisado e do quantitativo do modelo — nenhum número de norma novo aqui (geometria de desenho em mm de papel).
      Não cabendo, a folha única não sai e o gerar() cai no modo de várias folhas (v1.1). Nada do autor do modelo (nome, logo, dados) foi copiado. */
   var AZ = "#0000ff", VM = "#e00000", VD = "#00a000";
-  var KU = { h: 2.4, padX: 1.0, padY: 0.6, linhaH: 1.3, legW: 86, maxColuna: 13, fillA: "#ff6666", fillB: "#bfbfbf", fillC: "#ffffb3", fillN: "#b8d4ff", fillT: "#00cc44", fillCab: "#ffffff" };
+  var KU = { h: 2.4, padX: 1.0, padY: 0.6, linhaH: 1.3, legW: 86, maxColuna: 13, fillA: "#d2b48c", fillB: "#bfbfbf", fillC: "#ffffb3", fillN: "#b8d4ff", fillT: "#00cc44", fillCab: "#ffffff" };
+  /* ⚠ COR DA FASE (18/12/2026): a fase A era vermelho #ff6666 — o mesmo vermelho que marca PENDÊNCIA nas tabelas, e o resumo parecia cheio de
+     erro. Fase A = marrom claro (o marrom da fase L1 da IEC 60445), B = cinza, C = amarelo claro; nenhuma é a cor do alerta. A planilha e o
+     DXF leem daqui (ElePranchas.CORES_FASE): o DXF herda das células da prancha; o xlsx usa a constante exportada. */
   var FUNC = { "preto": ["FASE A", "F", 0, KU.fillA], "vermelho": ["FASE B", "F", 1, KU.fillB], "branco": ["FASE C", "F", 2, KU.fillC], "azul-claro": ["Neutro", "N", 3, KU.fillN], "verde-amarelo": ["TERRA", "PE", 4, KU.fillT], "cinza": ["Retorno", "R", 5, KU.fillCab] };
   function cm(nm) { return ' data-cam="' + nm + '"'; }
   /* tabela do modelo: título DENTRO da tabela, cabeçalho em negrito, bordas; cab = [{ t, fill }] ou textos; linhas = [{ cel[], forte, fill[], pend[], peq, rotulo }] */
@@ -380,6 +390,8 @@
     var celT = ["Totais:", "", "", br(totVA, 0) + " VA", ""]; cf.fases.forEach(function (f) { celT.push(br(cf.tot[f], 0) + " " + un); });
     linhas.push({ cel: celT, forte: true, h: 2.6 });
     y = tab(D, A0, x, y, ws, cab, linhas, KU.h, "ELE-TABELA-RESUMO", al, { titulo: "Resumo dos Circuitos" });
+    /* a legenda das cores das fases (a cor sozinha não diz qual é a fase) */
+    y = tab(D, A0, x, y + 0.5, [9].concat(cf.fases.map(function () { return 5; })), null, [{ cel: ["Fases:"].concat(cf.fases), fill: [null].concat(cf.fases.map(function (f) { return FILL_FASE[f]; })), h: 1.8 }], KU.h, "ELE-TABELA-RESUMO", ["C"].concat(cf.fases.map(function () { return "C"; })));
     if (!cf.emW) y = nota(D, A0, x, y + 0.5, W, "Fases em VA: nem todo circuito tem a potência ativa (W) dos pontos no modelo (W = VA x 0,92 nos aparelhos que não são de aquecimento, CEMIG ND-5.1).", K2.vermelho);
     if (cf.sem.length) y = nota(D, A0, x, y + 0.5, W, cf.sem.length + " circuito(s) sem fase: " + cf.sem.map(function (c) { return c.id; }).join(", ") + " - não somados nos totais por fase (pendência).", K2.vermelho);
     return y;
@@ -570,7 +582,9 @@
     T(D, x + W - 8, yc - 3.6, "QD", 2.2, { al: "C" });
     marcaCond(D, x + W - 17, yc, 1, 0, "N", 2.0); for (var k2 = 0; k2 < nF; k2++) marcaCond(D, x + W - 14 + k2 * 2.4, yc, 1, 0, "F", 2.0); marcaCond(D, x + W - 14 + nF * 2.4, yc, 1, 0, "PE", 2.0);
     T(D, x + W - 10, yc + 6, "# " + (al && al.secao ? sec(al.secao) : "?") + "mm²", 1.8, { al: "C" });
-    if (al && al.provisorio) T(D, xr + 11, yc + 11, br(al.comprimento, 1) + " m (PROVISÓRIO)", 1.8, { al: "C", cor: K2.vermelho });
+    /* ⚠ encostado à esquerda logo depois da linha da rede: centrado em xr + 11 o texto (2 mm no piso da prancha fundida) começava
+       antes da linha e encostava no "Rede da Concessionária" em pé (par acusado com a tabela ampliada 1,5×) */
+    if (al && al.provisorio) T(D, xr + 1.2, yc + 11, br(al.comprimento, 1) + " m (PROVISÓRIO)", 1.8, { cor: K2.vermelho });
     return tituloSub(D, x, y + hh + 2, "Diagrama Unifilar", 4.4);
   }
   /* ---- legenda do diagrama unifilar (quadro com os símbolos do modelo) */
@@ -806,7 +820,7 @@
     arr(Z.circuitos).forEach(function (ci) { byId[ci.id] = ci; arr(ci.pontos).forEach(function (id) { circDe[id] = ci.id; }); });
     Object.keys(tr).forEach(function (id) {   /* o que o modelo 3D tem no pavimento, só para a legenda */
       var t = tr[id]; if (!t || !t.p1 || !t.p2) return;
-      var ym = (Number(t.p1.y) + Number(t.p2.y)) / 2; if (ym < cota - 0.6 || (cotaProx != null && ym >= cotaProx - 0.4)) return;
+      if (!noPav(Z, id, t, pav.k, cota, cotaProx)) return;
       if (Math.abs(Number(t.p1.x) - Number(t.p2.x)) + Math.abs(Number(t.p1.z) - Number(t.p2.z)) < 0.02) uso.sb++; else if (t.aplicacao === "piso") uso.elp++; else uso.el++;
     });
     function dist2(p1, p2) { return Math.sqrt(Math.pow(p2[0] - p1[0], 2) + Math.pow(p2[1] - p1[1], 2)); }
@@ -1682,6 +1696,7 @@
   function atributos(s) { var o = {}, re = /([\w:-]+)="([^"]*)"/g, m; while ((m = re.exec(s))) o[m[1]] = m[2]; return o; }
   function desesc(s) { return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
   function paraDxf(r) {
+    var FASE_DXF = {}; [KU.fillA, KU.fillB, KU.fillC].forEach(function (c) { FASE_DXF[c.toLowerCase()] = 1; });
     var X = DXF(); if (!X || !r || !r.ok || !r.folhas.length) return null;
     var doc = X.novoDoc({ unidade: "mm" }), E = estilo(), A0 = AP(), x0 = 0; doc.escala = 1;
     function camada(nome, folha, a) {
@@ -1697,7 +1712,12 @@
         var tag = m[1], a = atributos(m[2]), st = a.stroke && a.stroke !== "none" ? a.stroke : null, folha = corte >= 0 && m.index > corte, cam = a["data-cam"];
         if (tag === "line" && st) { var p1 = P(a.x1, a.y1), p2 = P(a.x2, a.y2); doc.linha(camada(cam, folha, a), p1[0], p1[1], p2[0], p2[1]); }
         else if ((tag === "polygon" || tag === "polyline") && st) doc.poli(camada(cam, folha, a), txt(a.points).trim().split(/\s+/).map(function (q) { var v = q.split(","); return P(v[0], v[1]); }), tag === "polygon");
-        else if (tag === "rect" && st) { var x = +a.x, y = +a.y, w = +a.width, h = +a.height; doc.poli(camada(cam, folha, a), [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)], true); }
+        else if (tag === "rect" && (st || FASE_DXF[String(a.fill || "").toLowerCase()])) {
+          var x = +a.x, y = +a.y, w = +a.width, h = +a.height, cant = [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)];
+          /* a célula da FASE vai preenchida com a cor dela (a mesma convenção do PDF e da planilha — ElePranchas.CORES_FASE) */
+          var fF = String(a.fill || "").toLowerCase(); if (FASE_DXF[fF]) doc.hachura(doc.camada("ELE-FASE-COR", 0.13, null, 8), [cant], null, true, { cor: fF });
+          if (st) doc.poli(camada(cam, folha, a), cant, true);
+        }
         else if (tag === "circle" && st) { var pc = P(a.cx, a.cy); doc.circulo(camada(cam, folha, a), pc[0], pc[1], +a.r); }
         else if (tag === "text" && m[3] !== "/") {
           var s = desesc(m[4]); if (!s.trim()) continue;
@@ -1776,7 +1796,11 @@
     return { titulo: titulo, secoes: secoes, html: html, texto: texto };
   }
 
-  var ElePranchas = { VERSAO: 2, _letrasComando: letrasComando, K2: K2, gerar: gerar, exportar: exportar, memorial: memorial, estilo: estilo, paraDxf: paraDxf };
+  /* blocos de tabela para a prancha FUNDIDA (js/eleprancharef.js desenha estes mesmos blocos na folha dela: um motor só por tabela) */
+  var _blocos = { pecas: pecasTabela, eletrodutos: eletrodutosTabela, resumo: resumoTabela, cabos: cabosTabela, quadro: quadroDesenho, entrada: entradaDiagrama,
+    tituloSub: tituloSub, resumoTextos: resumoTextos, qtoDe: qtoDe, FUNC: FUNC, KU: KU, vermelho: K2.vermelho };
+  var ElePranchas = { VERSAO: 2, _blocos: _blocos, _letrasComando: letrasComando, K2: K2, gerar: gerar, exportar: exportar, memorial: memorial, estilo: estilo, paraDxf: paraDxf,
+    CORES_FASE: { A: KU.fillA, B: KU.fillB, C: KU.fillC }, CORES_FASE_ARGB: { A: "FF" + KU.fillA.slice(1).toUpperCase(), B: "FF" + KU.fillB.slice(1).toUpperCase(), C: "FF" + KU.fillC.slice(1).toUpperCase() } };
   global.ElePranchas = ElePranchas;
   if (typeof module !== "undefined" && module.exports) module.exports = ElePranchas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

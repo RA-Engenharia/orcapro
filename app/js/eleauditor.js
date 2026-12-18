@@ -77,7 +77,16 @@
     }
     function relancar(pt, ambId) {
       var ids = [pt.id].concat(pt.caixa ? [pt.caixa] : []);
-      return [{ id: "relancar", texto: "Tirar o ponto e relançar no lugar certo", ops: ids.map(function (i) { return { op: "apagar", id: i }; }).concat(ambId ? gerarPara(ambId, semPecas(est, ids)) : []) },
+      var novos = ambId ? gerarPara(ambId, semPecas(est, ids)) : [];
+      /* ⚠ (18/12/2026) o interruptor relançado herda a LIGAÇÃO do velho (comando, esquema, circuito): antes nascia sem o "Comandos" e o
+         auditor da ligação trocava o aviso por "comando sem interruptor" (erro) — o Corrigir piorava o projeto */
+      var velho = arr(est && est.familias).filter(function (f) { return f && String(f.id) === String(pt.id); })[0], herda = {};
+      ["Comandos", "Comando", "Esquemas", "Circuito"].forEach(function (k) { if (velho && velho.inst && velho.inst[k] != null && velho.inst[k] !== "") herda[k] = velho.inst[k]; });
+      if (Object.keys(herda).length) {
+        var mesmos = novos.filter(function (o) { return o.op === "familia" && o.famId === velho.famId; }), alvo = mesmos.filter(function (o) { return String(o.id) === String(pt.id); })[0] || (mesmos.length === 1 ? mesmos[0] : null);
+        if (alvo) { alvo.inst = alvo.inst || {}; Object.keys(herda).forEach(function (k) { alvo.inst[k] = herda[k]; }); }
+      }
+      return [{ id: "relancar", texto: "Tirar o ponto e relançar no lugar certo", ops: ids.map(function (i) { return { op: "apagar", id: i }; }).concat(novos) },
               { id: "apagar", texto: "Só tirar o ponto", ops: ids.map(function (i) { return { op: "apagar", id: i }; }) }];
     }
 
@@ -93,6 +102,18 @@
         if (d0 <= dMax + 1e-6 && (!best || d < best.d)) best = { q: q, d: d };
       });
       if (best) { tuePor[ap.chave] = best.q.id; ehTue[best.q.id] = ap.id; }
+    });
+
+    /* ---------------- o ambiente IGNORADO (sem nome e sem parede: js/arqmodelo.js ambientesIgnorados) — diz por quê, e a saída */
+    arr(L.ambientesIgnorados).forEach(function (x) {
+      var cx = arr(est && est.ambientes).filter(function (a) { return a && String(a.id) === x.id; })[0], sob = null;
+      var P = cx && cx.calc ? arr(cx.calc.contorno).map(function (q) { return [Number(q.x) || 0, Number(q.z) || 0]; }) : [], cen = [0, 0];
+      P.forEach(function (q) { cen[0] += q[0] / P.length; cen[1] += q[1] / P.length; });
+      if (P.length) L.ambientes.forEach(function (a) { if (a.base < x.base - 0.3 && dentro(cen, a.pts) && (!sob || a.base > sob.base)) sob = a; });
+      p("ELE_AMB_IGNORADO", "aviso", "C", "\"" + x.nome + "\" (" + f2(x.area) + " m², nível " + f2(x.base) + " m) ignorado pela elétrica",
+        "Ambiente " + (x.motivo || "sem nome e sem parede em volta") + (sob && !/pé-direito/.test(x.motivo || "") ? ", por cima do \"" + sob.nome + "\"" : "") + ": não é cômodo — não recebe ponto, não entra nos circuitos e não gera folha. " +
+        "Se ele existe, dê o nome e levante as paredes; se foi desenhado por engano, apague-o.", [x.id],
+        [{ id: "nota-nome", texto: "Abrir o ambiente (Propriedades › Nome) e dar o nome do cômodo" }, { id: "apagar-ambiente", texto: "Apagar o ambiente", ops: [{ op: "apagar", id: x.id }] }]);
     });
 
     /* ---------------- por ambiente */

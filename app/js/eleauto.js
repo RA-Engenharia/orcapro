@@ -50,7 +50,16 @@
 
   /* ---------------------------------------------------------------- LEITURA */
   function leitura(estado, avaliarFam) {
-    var E = EA(), R = RG(), L = E.leitura(estado, avaliarFam), dentro = E.dentro;
+    /* pavimento = cota com AMBIENTE (js/arqmodelo.js, pavimentosPor): platibanda e caixote não viram pavimento da elétrica */
+    /* os pontos elétricos vão junto: o andar de cima ainda sem ambiente vira pavimento onde há ponto (js/arqmodelo.js, 18/12/2026) */
+    var pontosEle = [];
+    arr(estado && estado.familias).forEach(function (f) {
+      if (!f || f.id == null) return;
+      var fid = String(f.famId || ""), pc = /^ra-(tomada|interruptor|luminaria)/.test(fid);
+      if (!pc && typeof avaliarFam === "function") { try { var a0 = avaliarFam(f.famId, f.tipoId, f.inst), pk = a0 && a0.mep && a0.mep.peca; pc = pk === "tomada" || pk === "interruptor" || pk === "luminaria" || /^ra-(tomada|interruptor|luminaria)/.test(String((a0 && a0.famBase) || "")); } catch (eA) { pc = false; } }
+      if (pc) pontosEle.push({ x: num(f.x, 0), y: num(f.y, 0), z: num(f.z, 0) });
+    });
+    var E = EA(), R = RG(), L = E.leitura(estado, avaliarFam, { pavimentosPor: "ambientes", pontosEle: pontosEle }), dentro = E.dentro;
     var famPorId = {}; arr(estado && estado.familias).forEach(function (f) { if (f && f.id != null) famPorId[String(f.id)] = f; });
     function aval(f) { try { return typeof avaliarFam === "function" ? avaliarFam(f.famId, f.tipoId, f.inst) : null; } catch (e) { return null; } }
     var forros = {}; arr(estado && estado.forros).forEach(function (f) { if (f && f.ambienteId != null) forros[String(f.ambienteId)] = true; });
@@ -77,12 +86,15 @@
     var movPorId = {}; L.moveis.forEach(function (m) { movPorId[m.id] = m; });
     arr(estado && estado.familias).forEach(function (f) {
       if (!f || f.id == null) return;
-      var av = aval(f), va = (av && av.valores) || {}, ins = f.inst || {}, fid = String(f.famId || ""), id = String(f.id);
+      var av = aval(f), va = (av && av.valores) || {}, ins = f.inst || {}, fid = String((av && av.famBase) || f.famId || ""), id = String(f.id);   /* a cópia de obra é lida pela família-base (js/familia.js famBase) */
       var peca = av && av.mep && av.mep.peca ? av.mep.peca : (/^ra-tomada/.test(fid) ? "tomada" : /^ra-interruptor/.test(fid) ? "interruptor" : /^ra-luminaria/.test(fid) ? "luminaria" : null);
       var y = num(f.y, 0), pav = pavDe(y);
       if (peca === "tomada" || peca === "interruptor" || peca === "luminaria") {
         var h = num(ins.Altura_montagem, num(va.Altura_montagem, peca === "luminaria" ? 2.6 : 0.3));
         var p = [num(f.x, 0), num(f.z, 0)], fr = frente(f), amb = peca === "luminaria" ? ambDe(p, pav) : (ambDe(add(p, fr, 0.08), pav) || ambDe(p, pav) || ambDe(add(p, fr, -0.08), pav));
+        /* ⚠ o ponto de PAREDE acima do cômodo (a família a 5,40 m sobre um estar de 4,43 m — sobra do ambiente ignorado de cima) não é
+           dele: contava como "o interruptor do estar", o lançador não punha o de verdade e a ligação ficava "comando sem interruptor" */
+        if (amb && peca !== "luminaria") { var aO = L.ambientes.filter(function (x) { return x.id === amb; })[0]; if (aO && y + h > num(aO.base, 0) + num(aO.pe, 3) + 0.3) amb = null; }
         L.pontos.push({ id: id, kind: peca, famId: fid, tipoId: txt(f.tipoId), x: p[0], z: p[1], p: p, y: y, h: h, rotY: num(f.rotY, 0), dir: fr, amb: amb, pav: pav, auto: PREFIXO.test(id), corrente: num(va.Corrente_A, 10), fixo: !!f.fixo });
         return;
       }
@@ -116,6 +128,8 @@
     });
     /* M4 (revisão 07/11/2026): split com evaporadora E condensadora modeladas = UM ponto por conjunto, na evaporadora (TUE alta; decisão RA em PADRAO-PROJETO-ELETRICO-RA.md);
        a condensadora com uma evaporadora no mesmo pavimento a até 15 m (o mesmo sistema ou o ambiente vizinho — a família não traz o vínculo) não pede ponto; sozinha, continua pedindo */
+    /* a pia SEM bancada modelada embaixo (a cuba do Hidro posta solta na parede): a bancada existe na obra, só não foi desenhada (18/12/2026) */
+    L.pias.forEach(function (pp) { pp.semBancada = !L.bancadas.some(function (b) { return b.pav === pp.pav && dentro(pp.p, b.pts); }); });
     L.condensadorasSemPonto = [];
     var evaps = L.aparelhos.filter(function (q) { return q.def.id === "ar_condicionado"; });
     L.aparelhos = L.aparelhos.filter(function (q) {
@@ -392,6 +406,12 @@
         if (g !== "cozinha_servico" && g !== "banheiro") return { h: C.alturaBaixa.valor };
         var pin = add(c.P, c.dir, 0.08), bc = L.bancadas.filter(function (b) { return b.pav === a.pav && b.topo <= 1.05 && dentro(pin, b.pts); })[0];
         if (bc) return { h: r4(clamp(bc.topo + C.sobreBancada.valor, 1.10, C.alturaMedia.valor)), bancada: bc.id };
+        /* cozinha com a cuba do Hidro sem a bancada desenhada (18/12/2026): a bancada é a da pia — tampo no padrão de 0,90 m. Antes o lançador
+           só via bancada modelada e o auditor via a pia: ELE_TUG_BANCADA em erro com o "Corrigir" sem nada a lançar (casa térrea real, área gourmet). */
+        if (g === "cozinha_servico") {
+          var pz = L.pias.filter(function (pp) { return pp.pav === a.pav && pp.semBancada && dentro(pp.p, a.pts) && dist(c.P, pp.p) <= 2.0; })[0];
+          if (pz) return { h: r4(clamp(0.9 + C.sobreBancada.valor, 1.10, C.alturaMedia.valor)), bancada: "pia " + pz.id };
+        }
         /* banheiro: a tomada do lavatório fica na altura de bancada (faixa 1,10–1,30 da pesquisa), mesmo ao lado dele */
         if (g === "banheiro") return { h: 1.10, lavatorio: true };
         return { h: C.alturaBaixa.valor };
@@ -611,11 +631,19 @@
               });
               if (viz) achou = { c: viz.c, lado: viz.lado, d: viz.d };
             }
+            /* 4º (18/12/2026) a parede livre MAIS PERTO da porta, até 1,50 m: o estar de pé-direito duplo com a porta de correr/vidro entre
+               esquadrias não tinha nenhum dos três lugares — ficava sem interruptor e a ligação saía "comando sem interruptor" (erro) */
+            if (!achou) {
+              var Jd = E.ptParede(L.porParede[dv.parede], dv.t, tr.lado * L.porParede[dv.parede].espessura / 2), mp = null;
+              cands.forEach(function (cI) { var d1 = dist(cI.P, Jd); if (d1 <= dv.largura / 2 + 1.5 && (!mp || d1 < mp.d) && !livre(cI, hI)) mp = { c: cI, d: d1 }; });
+              if (mp) achou = { c: mp.c, lado: "perto", d: mp.d };
+            }
             if (!achou) { if (kp === portas.length - 1 && !res.interruptores.lancado) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": não coube o interruptor junto à porta " + dv.id + " (" + motivoI + "). Lance à mão." }); continue; }
             var itI = lancar("interruptor", "elei-" + a.id, a, achou.c, hI, passagem ? "p1" : "s1", { porta: dv.id, origem: "porta " + dv.id });
             res.interruptores.lancado++;
             itI.regras.push("comanda o ponto de luz do ambiente (" + R.citar(C.luzMinimo) + ")");
             if (/^vizinha/.test(achou.lado)) itI.regras.push("junto à porta " + dv.id + ", na parede ao lado" + (achou.lado === "vizinha" ? " (lado da maçaneta)" : " (lado da dobradiça)") + ", a " + f2(achou.d) + " m do batente: a parede da porta não tinha espaço (" + R.citar(C.intVizinha) + ")");
+            else if (achou.lado === "perto") itI.regras.push("na parede livre mais perto da porta " + dv.id + " (a " + f2(achou.d) + " m do meio dela): nem o lado da maçaneta, nem além da folha, nem a parede ao lado cabiam");
             else itI.regras.push("junto à porta " + dv.id + ", do lado " + (achou.lado === "maçaneta" ? "da maçaneta" : "da DOBRADIÇA (o da maçaneta não tinha parede livre)") + ", a " + f2(C.distBatente.valor) + " m do batente (" + R.rotuloNivel(C.distBatente.nivel) + ")");
             itI.regras.push("altura " + f2(hI) + " m (" + R.rotuloNivel(C.alturaInterruptor.nivel) + ")" + (passagem ? "; ambiente de passagem com 2 acessos: interruptor paralelo (three-way) nas 2 portas — " + R.rotuloNivel("C") : ""));
             if (achou.lado === "dobradiça" || achou.lado === "vizinha-dobradica") avisos.push("\"" + a.nome + "\": o interruptor " + itI.id + " ficou do lado da dobradiça da porta " + dv.id + ".");

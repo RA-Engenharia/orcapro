@@ -11,6 +11,8 @@
  *                 estado + avaliarFam (para EleCircuitos.servicosOrc e BimInst.qto), servicos, qto (já calculados), preco(codigo) → { valor, fonte } }
  *
  * ABAS: Quadro de cargas · Circuitos (dimensionamento) · Demanda · Eletrodutos e fiação · Lista de materiais · Pendências.
+ *   Projeto do QiBuilder (A.cascata, de js/qibdocs.js): Quadro de cargas · Circuitos · Demanda · Alimentadores · Curto-circuito ·
+ *   Eletrodutos e fiação · Quantitativos · Pendências (gerarCascata, mais abaixo).
  * FÓRMULAS VISÍVEIS: IB = P/V, Iz corrigida = Iz × FCT × FCA, queda de tensão, demanda = soma × fator ÷ divisor, totais por SUM/SUMIFS.
  *   Toda fórmula só entra se o valor dela BATE com o do motor (a planilha nunca contradiz o memorial); não bate → fica o valor do motor.
  * ⚠ NUNCA INVENTA CÓDIGO SINAPI: item sem composição sai "pendente"; composição de maior preço da família sai "provisório — cotar".
@@ -47,6 +49,11 @@
   var navy = "FF0F2740", branco = "FFFFFFFF", cinza = "FFEFF3F8", areia = "FFA89868", vermelhoBg = "FFFBEFED", alertaBg = "FFFBF6EA", vermelho = "FFA3352B", amareloBg = "FFFFF7CC";
   function thin() { var s = { style: "thin", color: { argb: "FFCBD5E1" } }; return { top: s, left: s, bottom: s, right: s }; }
   function preenche(c, argb) { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: argb } }; }
+  /* cabeçalho "Fase A/B/C" com a mesma cor de fase da prancha e do DXF (ElePranchas.CORES_FASE_ARGB); sem o motor carregado, fica sem cor */
+  function corFases(row, col) {
+    var EPm = global.ElePranchas || (typeof require === "function" ? (function () { try { return require("./elepranchas.js"); } catch (e) { return null; } })() : null), C = EPm && EPm.CORES_FASE_ARGB;
+    if (!C) return; preenche(row.getCell(col), C.A); preenche(row.getCell(col + 1), C.B); preenche(row.getCell(col + 2), C.C);
+  }
   function cab(row) {
     row.eachCell(function (c) {
       c.font = { bold: true, color: { argb: branco }, size: 10 }; preenche(c, navy);
@@ -132,7 +139,7 @@
     larguras(ws, [7, 38, 11, 8, 9, 8, 13, 10, 12, 12, 12, 11, 7, 11, 11, 10, 14]);
     var l = cabecalho(ws, "Quadro de cargas", N, opc);
     var h = ws.getRow(l++);
-    ["Circ.", "Descrição", "Tipo", "Pontos", "Tensão (V)", "Fases", "Potência (VA)", "IB (A)", "Fase A (VA)", "Fase B (VA)", "Fase C (VA)", "Disjuntor (A)", "Polos", "DR 30 mA", "Seção (mm²)", "PE (mm²)", "Situação"].forEach(function (t, i) { h.getCell(i + 1).value = t; }); cab(h);
+    ["Circ.", "Descrição", "Tipo", "Pontos", "Tensão (V)", "Fases", "Potência (VA)", "IB (A)", "Fase A (VA)", "Fase B (VA)", "Fase C (VA)", "Disjuntor (A)", "Polos", "DR 30 mA", "Seção (mm²)", "PE (mm²)", "Situação"].forEach(function (t, i) { h.getCell(i + 1).value = t; }); cab(h); corFases(h, 9);
     var p0 = l;
     A.circuitos.forEach(function (c) {
       var d = c.dim, row = ws.getRow(l), pontos = c.pontos.filter(function (id) { return A.existe[id] && A.existe[id].kind !== "interruptor"; }).length;
@@ -302,9 +309,177 @@
     return ws;
   }
 
+  /* ==================================================================== MODO CASCATA — projeto importado do QiBuilder (18/12/2026)
+   * A MESMA análise do memorial (js/qibdocs.js → QibDocs.analisar, A.cascata = true): vários quadros em cascata, demanda dos relatórios
+   * do QiBuilder, curto-circuito com a Icc informada. A planilha LÊ: nenhuma conferência é refeita aqui com número próprio.
+   * Abas: Quadro de cargas · Circuitos · Demanda · Alimentadores · Curto-circuito · Eletrodutos e fiação · Quantitativos · Pendências.
+   * ⚠ "não conferido" nunca vira "atende": a célula leva o texto do memorial (EleMemorial.simQ). */
+  function simP(v) { var M = EM(); return M && M.simQ ? M.simQ(v) : (v == null ? "não conferido" : (v ? "atende" : "NÃO atende")); }
+  function fundoSit(v) { return v === false ? vermelhoBg : (v == null ? alertaBg : null); }
+  function cabTab(ws, l, cols) { var h = ws.getRow(l); cols.forEach(function (t, i) { h.getCell(i + 1).value = t; }); cab(h); return l + 1; }
+  function abaCargasQ(wb, A, opc, ctx) {
+    var ws = wb.addWorksheet("Quadro de cargas"), N = 18;
+    larguras(ws, [8, 7, 34, 10, 9, 12, 12, 8, 11, 11, 11, 9, 10, 9, 7, 9, 10, 44]);
+    var l = cabecalho(ws, "Quadros de cargas (projeto importado do QiBuilder)", N, opc);
+    ctx.cargas = {};
+    A.quadros.forEach(function (Q) {
+      titSub(ws, l++, N, "Quadro " + Q.nome + (Q.alimentadoPor ? " — alimentado pelo " + Q.alimentadoPor : " — raiz da cascata") + (Q.demanda ? " · demanda " + String(Q.demanda.totalKVA).replace(".", ",") + " kVA (QiBuilder)" : " · demanda PENDENTE"));
+      l = cabTab(ws, l, ["Quadro", "Circ.", "Descrição", "Esquema", "Tensão (V)", "Potência (VA)", "Potência (W)", "Fases", "R (W)", "S (W)", "T (W)", "IB (A)", "Seção (mm²)", "Disj. (A)", "Curva", "Icn (kA)", "ΔV parc. (%)", "Observação do OrçaPRO"]);
+      var p0 = l, s = { 6: 0, 7: 0, 9: 0, 10: 0, 11: 0 };
+      Q.circuitos.forEach(function (c) {
+        var row = ws.getRow(l++), er = c.problemas.some(function (p) { return p.nivel !== "aviso"; });
+        row.getCell(1).value = Q.nome; row.getCell(2).value = String(c.numero); row.getCell(3).value = txt(c.nome + (c.reserva ? " (reserva)" : "")); row.getCell(4).value = c.esquema; valor(row, 5, c.tensaoV, INT);
+        valor(row, 6, c.va, NUM); valor(row, 7, c.w, NUM); row.getCell(8).value = c.fases || "-"; valor(row, 9, c.R || 0, NUM); valor(row, 10, c.S || 0, NUM); valor(row, 11, c.T || 0, NUM);
+        valor(row, 12, c.dim.ib, NUM); valor(row, 13, c.dim.secao, "0.0"); valor(row, 14, c.dim.In, INT); row.getCell(15).value = c.dim.curva || "-"; valor(row, 16, c.dim.icnKA, "0.0"); valor(row, 17, c.dim.dvParcial, NUM);
+        row.getCell(18).value = txt(c.problemas.length ? c.problemas.map(function (p) { return p.texto; }).join(" ") : "sem observação");
+        s[6] += c.va || 0; s[7] += c.w || 0; s[9] += c.R || 0; s[10] += c.S || 0; s[11] += c.T || 0;
+        corpo(row, N, er ? vermelhoBg : (c.problemas.length ? alertaBg : null));
+      });
+      var p1 = l - 1, tr = ws.getRow(l++), mt = { 6: Q.total.va, 7: Q.total.w, 9: Q.total.R, 10: Q.total.S, 11: Q.total.T };
+      tr.getCell(1).value = Q.nome; tr.getCell(3).value = "TOTAL " + Q.nome; tr.font = { bold: true };
+      /* a soma da planilha só vira fórmula se bate com o total do motor (arredondamentos por linha) */
+      [6, 7, 9, 10, 11].forEach(function (col) { var L = letra(col); if (Math.abs(s[col] - mt[col]) < 0.6) formula(ctx, tr, col, "SUM(" + L + p0 + ":" + L + p1 + ")", mt[col], NUM); else valor(tr, col, mt[col], NUM); });
+      tr.getCell(18).value = "desequilíbrio entre fases " + String(Q.desequilibrioPct).replace(".", ",") + " %";
+      corpo(tr, N, cinza); ctx.cargas[Q.nome] = { primeira: p0, ultima: p1, total: tr.number };
+      l++;
+    });
+    ws.views = [{ state: "frozen", ySplit: 4 }];
+    return ws;
+  }
+  function abaCircuitosQ(wb, A, opc, ctx) {
+    var ws = wb.addWorksheet("Circuitos"), T = TB(), N = 16, i2v = String(T.COORD.i2.valor).replace(".", ",");
+    larguras(ws, [8, 7, 34, 9, 8, 10, 8, 8, 12, 10, 10, 11, 11, 13, 12, 14]);
+    var l = cabecalho(ws, "Dimensionamento circuito a circuito — conferência do OrçaPRO (" + T.n5410(T.COORD.item) + ")", N, opc);
+    l = cabTab(ws, l, ["Quadro", "Circ.", "Descrição", "IB (A)", "In (A)", "Seção (mm²)", "Método", "Carreg.", "Iz tabela (A)", "FCA (QiBuilder)", "Iz (A)", "IB ≤ In", "In ≤ Iz", "I2 ≤ " + i2v + "·Iz", "ΔV parc. (%)", "ΔV ≤ limite"]);
+    var p0 = l;
+    A.quadros.forEach(function (Q) { Q.circuitos.forEach(function (c) {
+      var row = ws.getRow(l), cp = c.dim.cap, k = c.conf;
+      row.getCell(1).value = Q.nome; row.getCell(2).value = String(c.numero); row.getCell(3).value = txt(c.nome + (c.reserva ? " (reserva — sem carga definida, não conferido)" : ""));
+      valor(row, 4, c.dim.ib, NUM); valor(row, 5, c.dim.In, INT); valor(row, 6, c.dim.secao, "0.0"); row.getCell(7).value = cp ? cp.ref : (c.dim.metodo || "-"); valor(row, 8, cp ? cp.n : null, INT);
+      valor(row, 9, cp ? cp.izTabela : null, NUM); valor(row, 10, c.dim.fcaLido, NUM);
+      if (cp) { var iz = cp.izTabela * cp.fca * cp.paralelos; if (Math.abs(iz - cp.iz) < 0.06) formula(ctx, row, 11, "I" + l + "*J" + l + (cp.paralelos > 1 ? "*" + cp.paralelos : ""), cp.iz, NUM); else valor(row, 11, cp.iz, NUM); } else valor(row, 11, null);
+      row.getCell(12).value = simP(k.ibIn); row.getCell(13).value = simP(k.inIz); row.getCell(14).value = simP(k.i2); valor(row, 15, c.dim.dvParcial, NUM);
+      row.getCell(16).value = c.alimentador ? "alimentador: sem limite aplicado" : simP(k.dv);
+      var pior = c.reserva ? null : ([k.ibIn, k.inIz].concat(c.alimentador ? [] : [k.dv]).some(function (v) { return v === false; }) ? false : ([k.ibIn, k.inIz].some(function (v) { return v == null; }) ? null : true));
+      corpo(row, N, c.reserva ? null : fundoSit(pior)); l++;
+    }); });
+    ctx.circuitos = { primeira: p0, ultima: l - 1 };
+    l++; ws.mergeCells(l, 1, l, N);
+    var nota = ws.getCell(l, 1);
+    nota.value = txt("Iz = Iz(" + T.T36.item + " / " + T.T38.item + ") × FCA lido do QiBuilder × condutores em paralelo. " + T.COORD.texto + "; b) só conferida para disjuntor (" + T.COORD.i2.fonte + "). Limite de queda no circuito terminal: " + T.QUEDA.terminal_pct + " % (" + T.n5410(T.QUEDA.item) + "). \"não conferido\" = sem dado no arquivo ou sem valor conferido na tabela: não atesta nada.");
+    nota.font = { italic: true, size: 9, color: { argb: "FF64748B" } }; nota.alignment = { wrapText: true, vertical: "top" }; ws.getRow(l).height = 54;
+    ws.views = [{ state: "frozen", xSplit: 3, ySplit: 5 }];
+    return ws;
+  }
+  function abaDemandaQ(wb, A, opc, ctx) {
+    var ws = wb.addWorksheet("Demanda"), N = 5;
+    larguras(ws, [10, 52, 16, 10, 16]);
+    var l = cabecalho(ws, "Demanda — relatórios \"Cálculo da demanda\" do QiBuilder", N, opc);
+    ctx.demanda = {};
+    A.quadros.forEach(function (Q) {
+      titSub(ws, l++, N, Q.nome + (Q.demanda ? " — fonte: " + Q.demanda.fonte : " — demanda PENDENTE (o arquivo não trouxe o relatório; não se usa a conta da CEMIG para residência)"));
+      if (!Q.demanda) { var rp = ws.getRow(l++); rp.getCell(1).value = Q.nome; rp.getCell(2).value = "PENDENTE"; corpo(rp, N, vermelhoBg); l++; return; }
+      l = cabTab(ws, l, ["Quadro", "Tipo de carga", "Instalada (kVA)", "FD (%)", "Demanda (kVA)"]);
+      var p0 = l, soma = 0;
+      Q.demanda.linhas.forEach(function (x) { var row = ws.getRow(l); row.getCell(1).value = Q.nome; row.getCell(2).value = txt(x.tipo); valor(row, 3, x.instaladaKVA, NUM); valor(row, 4, x.fdPct, NUM);
+        /* a demanda da linha como fórmula só quando instalada × FD bate com o relatório (o QiBuilder arredonda) */
+        if (Math.abs(x.instaladaKVA * x.fdPct / 100 - x.demandaKVA) < 0.011) formula(ctx, row, 5, "ROUND(C" + l + "*D" + l + "/100,2)", x.demandaKVA, NUM); else valor(row, 5, x.demandaKVA, NUM);
+        soma += x.demandaKVA; corpo(row, N); l++; });
+      var tr = ws.getRow(l++); tr.getCell(1).value = Q.nome; tr.getCell(2).value = "TOTAL (relatório)"; tr.font = { bold: true };
+      if (Q.demanda.linhas.length && Math.abs(soma - Q.demanda.totalKVA) < 0.011) formula(ctx, tr, 5, "SUM(E" + p0 + ":E" + (l - 2) + ")", Q.demanda.totalKVA, NUM); else valor(tr, 5, Q.demanda.totalKVA, NUM);
+      corpo(tr, N, cinza); ctx.demanda[Q.nome] = Q.demanda.totalKVA; l++;
+    });
+    return ws;
+  }
+  function abaAlimQ(wb, A, opc, ctx) {
+    var ws = wb.addWorksheet("Alimentadores"), T = TB(), N = 15, i2v = String(T.COORD.i2.valor).replace(".", ",");
+    larguras(ws, [12, 16, 10, 11, 13, 20, 12, 10, 12, 10, 10, 12, 12, 13, 11]);
+    var l = cabecalho(ws, "Alimentadores dos quadros em cascata (conferidos pela demanda)", N, opc);
+    l = cabTab(ws, l, ["Quadro alimentado", "Sai de", "Esquema", "Seção (mm²)", "Comprimento (m)", "Disjuntor", "Demanda (kVA)", "IB (A)", "Método", "FCA (QiBuilder)", "Iz (A)", "IB ≤ In", "In ≤ Iz", "I2 ≤ " + i2v + "·Iz", "ΔV parc. (%)"]);
+    A.quadros.forEach(function (Q) {
+      var a = Q.alimentador; if (!a) return;
+      var row = ws.getRow(l++), cp = a.cap;
+      row.getCell(1).value = Q.nome; row.getCell(2).value = a.de; row.getCell(3).value = a.esquema; valor(row, 4, a.secao, "0.0"); valor(row, 5, a.comprimento, NUM); row.getCell(6).value = txt(a.disjuntor.nome || "-");
+      valor(row, 7, Q.demanda ? Q.demanda.totalKVA : "PENDENTE", NUM); valor(row, 8, a.ib, NUM); row.getCell(9).value = cp ? cp.ref + ", " + cp.n + " carreg." : "-"; valor(row, 10, a.fcaLido, NUM); valor(row, 11, cp ? cp.iz : null, NUM);
+      row.getCell(12).value = simP(a.conf.ibIn); row.getCell(13).value = simP(a.conf.inIz); row.getCell(14).value = simP(a.conf.i2); valor(row, 15, a.dvParcial, NUM);
+      corpo(row, N, fundoSit([a.conf.ibIn, a.conf.inIz].some(function (v) { return v === false; }) ? false : ([a.conf.ibIn, a.conf.inIz].some(function (v) { return v == null; }) ? null : true)));
+    });
+    return ws;
+  }
+  function abaCurtoQ(wb, A, opc, ctx) {
+    var ws = wb.addWorksheet("Curto-circuito"), N = 8, C = A.curto, T = TB();
+    larguras(ws, [22, 26, 14, 14, 16, 14, 14, 44]);
+    var l = cabecalho(ws, "Curto-circuito, capacidade de interrupção e seletividade", N, opc);
+    if (!C) { ws.getRow(l).getCell(1).value = "Curto-circuito não calculado (motor js/qibeletrica.js não carregou): NÃO CONFERIDO."; return ws; }
+    var r0 = ws.getRow(l++); r0.getCell(1).value = "Icc presumida no ponto de entrega (kA)"; ws.mergeCells(r0.number, 1, r0.number, 3); r0.getCell(1).font = { bold: true };
+    if (C.icc0kA == null) { r0.getCell(4).value = "NÃO INFORMADA — capacidade de interrupção NÃO CONFERIDA (sem valor padrão)"; ws.mergeCells(r0.number, 4, r0.number, N); corpo(r0, N, vermelhoBg); }
+    else { valor(r0, 4, C.icc0kA, NUM); r0.getCell(5).value = "VL = " + C.VL + " V; Zs = " + String(Math.round(C.Zs * 1e5) / 100).replace(".", ",") + " mΩ"; corpo(r0, 5); }
+    l++;
+    titSub(ws, l++, N, "Icc por quadro — Icc máx = c · VL / (√3 · √(Zs² + ΣR²)), c = " + (C.cMax || 1) + " (IEC 60909-0), reatância do cabo desprezada (lado seguro); r: " + T.FONTES.LAPP);
+    l = cabTab(ws, l, ["Quadro", "Alimentado por", "Seção (mm²)", "Comprimento (m)", "R20 trecho (mΩ)", "Icc máx (kA)", "Icc trifásica a 70 °C (informativa) (kA)", "Observação"]);
+    C.quadros.forEach(function (q) { var row = ws.getRow(l++); row.getCell(1).value = q.nome; row.getCell(2).value = q.pai; valor(row, 3, q.trecho.S || null, "0.0"); valor(row, 4, q.trecho.L || null, NUM); valor(row, 5, Math.round(q.trecho.Rmin * 1e6) / 1000, NUM3);
+      valor(row, 6, q.iccMaxKA == null ? "não calculada" : r2(q.iccMaxKA), NUM); valor(row, 7, q.iccTrif70KA == null ? "não calculada" : r2(q.iccTrif70KA), NUM); row.getCell(8).value = txt(q.trecho.nota || ""); corpo(row, N, q.iccMaxKA == null ? alertaBg : null); });
+    l++;
+    titSub(ws, l++, N, "Capacidade de interrupção (Icn ≥ Icc máx no ponto, " + T.n5410("5.3.5.5.1") + ")");
+    l = cabTab(ws, l, ["Onde", "Dispositivo", "In (A)", "Icn (kA)", "Icc máx (kA)", "Situação"]);
+    C.dispositivos.forEach(function (d) { var row = ws.getRow(l++); row.getCell(1).value = d.onde; row.getCell(2).value = d.o; valor(row, 3, d.In, INT); valor(row, 4, d.capKA, "0.0"); valor(row, 5, d.iccKA == null ? null : r2(d.iccKA), NUM); row.getCell(6).value = simP(d.ok); corpo(row, 6, fundoSit(d.ok)); });
+    l++;
+    titSub(ws, l++, N, "Seletividade amperimétrica básica (condição necessária, não suficiente; a completa pede as curvas do fabricante)");
+    l = cabTab(ws, l, ["Quadro", "Disjuntor de montante", "In montante (A)", "Maior a jusante", "In (A)", "Situação"]);
+    C.seletividade.forEach(function (x) { var row = ws.getRow(l++); row.getCell(1).value = x.quadro; row.getCell(2).value = txt(x.montante || "-"); valor(row, 3, x.inMontante, INT); row.getCell(4).value = x.maiorJusante.nome; valor(row, 5, x.maiorJusante.In, INT); row.getCell(6).value = simP(x.ok); corpo(row, 6, fundoSit(x.ok)); });
+    ctx.curto = { dispositivos: C.dispositivos.length, icc0: C.icc0kA };
+    return ws;
+  }
+  function abaFiacaoQ(wb, A, opc, ctx) {
+    var ws = wb.addWorksheet("Eletrodutos e fiação"), N = 6, O = A.ocupacao || {}, CB = A.cabos || {}, T = TB();
+    larguras(ws, [12, 10, 34, 16, 16, 16]);
+    var l = cabecalho(ws, "Eletrodutos (ocupação) e cabos", N, opc);
+    titSub(ws, l++, N, "Ocupação dos eletrodutos de PVC — DN mínimo pelo número de condutores: " + T.OCUPACAO.fonte);
+    [["Com fiação roteada", O.n], ["Atendem o DN mínimo", O.ok], ["Abaixo do mínimo", arr(O.ruim).length], ["Fora da ficha (não conferidos)", O.fora], ["Sem fiação roteada (não conferidos)", O.semFio]].forEach(function (x) {
+      var row = ws.getRow(l++); row.getCell(1).value = x[0]; ws.mergeCells(row.number, 1, row.number, 3); valor(row, 4, O.conferido ? x[1] : "não conferido", INT); corpo(row, 4); });
+    arr(O.ruim).forEach(function (t) { var row = ws.getRow(l++); row.getCell(1).value = txt(t); ws.mergeCells(row.number, 1, row.number, N); corpo(row, N, vermelhoBg); });
+    l++;
+    titSub(ws, l++, N, "Cabos por seção — medido nos condutos do projeto, ESTIMADO nos pontos sem eletroduto (critério RA), alimentadores pelo comprimento do QiBuilder");
+    l = cabTab(ws, l, ["Seção (mm²)", "Medido (m)", "Estimado (m)", "Alimentadores (m)", "Total (m)"]);
+    var p0 = l, ks = Object.keys(CB.porSecao || {}).map(Number).sort(function (a, b) { return a - b; });
+    ks.forEach(function (k) { var x = CB.porSecao[k], row = ws.getRow(l); valor(row, 1, k, "0.0"); valor(row, 2, r2(x.medido), NUM); valor(row, 3, r2(x.estimado), NUM); valor(row, 4, r2(x.alimentadores), NUM);
+      formula(ctx, row, 5, "B" + l + "+C" + l + "+D" + l, r2(x.medido) + r2(x.estimado) + r2(x.alimentadores), NUM); corpo(row, 5, x.estimado > 0 ? alertaBg : null); l++; });
+    var tt = ws.getRow(l++); tt.getCell(1).value = "TOTAL"; tt.font = { bold: true };
+    [2, 3, 4, 5].forEach(function (col) { var L = letra(col), s = 0; ks.forEach(function (k) { var x = CB.porSecao[k]; s += col === 2 ? r2(x.medido) : (col === 3 ? r2(x.estimado) : (col === 4 ? r2(x.alimentadores) : r2(x.medido) + r2(x.estimado) + r2(x.alimentadores))); }); formula(ctx, tt, col, "SUM(" + L + p0 + ":" + L + (l - 2) + ")", s, NUM); });
+    corpo(tt, 5, cinza); ctx.fiacao = { total: CB.medido + CB.estimado + CB.alimentadores };
+    l++;
+    titSub(ws, l++, N, "Cabo por circuito (terminais)");
+    l = cabTab(ws, l, ["Quadro", "Circ.", "Descrição", "Seção (mm²)", "Medido (m)", "Estimado (m)"]);
+    A.circuitos.forEach(function (c) { if (!c.cabo) return; var row = ws.getRow(l++); row.getCell(1).value = c.quadro; row.getCell(2).value = String(c.numero); row.getCell(3).value = txt(c.nome); valor(row, 4, c.dim.secao, "0.0"); valor(row, 5, c.cabo.medido, NUM); valor(row, 6, c.cabo.estimado, NUM); corpo(row, N, c.cabo.estimado > 0 ? alertaBg : null); });
+    return ws;
+  }
+  function abaQuantQ(wb, A, opc) {
+    var ws = wb.addWorksheet("Quantitativos"), N = 4, Q = A.quantitativos || {};
+    larguras(ws, [26, 70, 14, 10]);
+    var l = cabecalho(ws, "Quantitativos do projeto (medidos no traçado, sem perdas)", N, opc);
+    l = cabTab(ws, l, ["Grupo", "Item", "Quantidade", "Unidade"]);
+    var nomes = { luminarias: "Luminárias", tomadas: "Tomadas e força", comandos: "Interruptores e comandos", caixas: "Caixas de passagem", eletrodutos: "Eletrodutos", eletrocalhas: "Eletrocalhas", acessoriosEletrocalha: "Acessórios de eletrocalha" };
+    Object.keys(nomes).forEach(function (g) { var m = Q[g] || {}; Object.keys(m).sort().forEach(function (k) { var row = ws.getRow(l++); row.getCell(1).value = nomes[g]; row.getCell(2).value = txt(k); valor(row, 3, r2(m[k]), /^eletro(dutos|calhas)$/.test(g) ? NUM : INT); row.getCell(4).value = /^eletro(dutos|calhas)$/.test(g) ? "m" : "un"; corpo(row, N); }); });
+    l++; ws.mergeCells(l, 1, l, N); ws.getCell(l, 1).value = "Códigos SINAPI: no orçamento do modelo, depois de \"Colocar no modelo\" (nenhum código é atribuído aqui — nunca inventado). Cabos: aba \"Eletrodutos e fiação\".";
+    ws.getCell(l, 1).font = { italic: true, size: 9, color: { argb: "FF64748B" } };
+    return ws;
+  }
+  function gerarCascata(A, opc) {
+    if (!A || !A.ok || !arr(A.circuitos).length) return { ok: false, motivo: A && A.motivo ? A.motivo : "Sem circuitos no projeto importado.", workbook: null, abas: [], avisos: [], formulas: 0 };
+    var ExcelJS = opc.ExcelJS || xl(), M = EM();
+    if (!ExcelJS) return { ok: false, motivo: "Biblioteca ExcelJS indisponível.", workbook: null, abas: [], avisos: [], formulas: 0 };
+    var wb = new ExcelJS.Workbook(), ctx = { formulas: 0 }, avisos = [];
+    wb.creator = "OrçaPRO — ElePlanilhas"; wb.created = new Date();
+    var pend = M.pendencias(A, opc);
+    abaCargasQ(wb, A, opc, ctx); abaCircuitosQ(wb, A, opc, ctx); abaDemandaQ(wb, A, opc, ctx); abaAlimQ(wb, A, opc, ctx); abaCurtoQ(wb, A, opc, ctx); abaFiacaoQ(wb, A, opc, ctx); abaQuantQ(wb, A, opc); abaPendencias(wb, pend, opc);
+    return { ok: true, workbook: wb, abas: wb.worksheets.map(function (w) { return w.name; }), avisos: avisos, formulas: ctx.formulas, materiais: [], pendencias: pend, detalhes: ctx };
+  }
+
   /* ------------------------------------------------------------------ GERAR */
   function gerar(A, opc) {
     opc = opc || {};
+    /* ⚠ projeto importado do QiBuilder (quadros em cascata): as abas do modo cascata, a mesma análise do memorial */
+    if (A && A.cascata) return gerarCascata(A, opc);
     if (!A || !A.ok || !arr(A.circuitos).length) return { ok: false, motivo: A && A.motivo ? A.motivo : "Sem circuitos analisados: rode \"Circuitos e quadro\" antes das planilhas.", workbook: null, abas: [], avisos: [], formulas: 0 };
     var ExcelJS = opc.ExcelJS || xl(), M = EM();
     if (!ExcelJS) return { ok: false, motivo: "Biblioteca ExcelJS indisponível.", workbook: null, abas: [], avisos: [], formulas: 0 };
@@ -322,7 +497,7 @@
     return g.workbook.xlsx.writeBuffer();
   }
 
-  var ElePlanilhas = { VERSAO: 1, gerar: gerar, escrever: escrever, materiais: materiais };
+  var ElePlanilhas = { VERSAO: 1, gerar: gerar, escrever: escrever, materiais: materiais, _xl: xl };
   global.ElePlanilhas = ElePlanilhas;
   if (typeof module !== "undefined" && module.exports) module.exports = ElePlanilhas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -36,6 +36,7 @@
   function EA() { return dep("EleAuto", "./eleauto.js"); }
   function ESA() { return dep("EsqAuto", "./esqauto.js"); }
   function TR() { return dep("EleTracado", "./eletracado.js"); }
+  function CEST() { return dep("EleCaboEst", "./elecaboest.js"); }
   function EI() { return dep("EletIlum", "./eletilum.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
   function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
@@ -172,9 +173,23 @@
         h: q.h, tipoId: q.tipoId || "", caixa: q.caixa || null, caixaP: q.caixa && caixaPor[q.caixa] ? cxP(caixaPor[q.caixa]) : [q.p[0], num(q.y, 0) + num(q.h, 0), q.p[1]],
         circManual: circuitoManual(f, kind, regPorCmd), va: 0, w: 0, tensao: C.tensaoFN.valor, aquecimento: false, familia: !!f, auto: !!q.auto };
     }
+    /* ⚠ a LUMINÁRIA POSTA À MÃO, sem caixa (revisão das suítes elétricas, 12/2026): o ponto de chegada era a cota + altura de montagem
+       (2,60), mas o conector dela está 3 cm acima (o corpo do plafon) — os eletrodutos chegavam num nó sem caixa a 3 cm dele, a rede
+       só liga aparelho a nó de UM eletroduto ou a caixa, e a luminária ficava "sem ponto de luz" (cenário [7] do test-ele-n23-rev, ordem
+       circuitos → ligação). Agora o ponto de chegada é o CONECTOR, e o lancar põe a caixa octogonal nele (semCaixa). */
+    var BIi = dep("BimInst", "./biminst.js");
+    function conLuz(f) {
+      if (!f || !BIi || !BIi.conectoresDe) return null;
+      var k = null; try { k = BIi.conectoresDe(aval(f), f).filter(function (c) { return c.sistema === "eletrica"; })[0] || null; } catch (e) { k = null; }
+      return k && isFinite(Number(k.y)) ? [num(k.x, 0), num(k.y, 0), num(k.z, 0)] : null;
+    }
     /* luminárias e interruptores */
     L.pontos.forEach(function (q) {
-      if (q.kind === "luminaria") { var p = base(q, "luz"); p.potLamp = potLuminaria(aval(famPor[q.id] || {})); out.push(p); }
+      if (q.kind === "luminaria") {
+        var p = base(q, "luz"); p.potLamp = potLuminaria(aval(famPor[q.id] || {}));
+        if (!p.caixa) { var kc = conLuz(famPor[q.id]); if (kc) { p.caixaP = kc; p.semCaixa = true; } }
+        out.push(p);
+      }
       else if (q.kind === "interruptor") { var s = base(q, "interruptor"); s.paralelo = /^p/.test(q.tipoId || ""); out.push(s); }
     });
     /* a carga mínima de iluminação do ambiente (9.5.2.1.2) repartida pelas luminárias dele (ou a soma das lâmpadas, a maior) */
@@ -486,6 +501,43 @@
   }
 
   /* ------------------------------------------------------------------ ANALISAR */
+  /* ⚠ O PAVIMENTO DE CADA ELETRODUTO — fonte única das pranchas (js/elepranchas.js e js/eleprancharef.js), 12/2026. Antes cada
+     planta recortava os eletrodutos por uma janela de cota (ym < cota do pavimento de cima − 0,40): o eletroduto do FORRO ou do
+     teto (laje) do térreo, a 2,5–2,9 m, caía na folha de cima quando o pavimento de cima ficava abaixo de ~3,3 m (casa térrea real:
+     a planta do térreo do padrão de referência saiu sem eletroduto nenhum). Regra: o eletroduto de PISO é do pavimento em cujo piso
+     está (tolerância de 0,30 m, a de sempre); o resto (teto, forro, laje, parede) é do pavimento em que COMEÇA — o do teto/forro é do
+     pavimento de baixo, mesmo dentro da laje que é o piso do de cima.
+     ⚠ E o eletroduto sobre um AMBIENTE é do pavimento do ambiente: o forro do estar de pé-direito duplo da casa real está a 4,43 m,
+     acima da cota do caixote (4,40) — pela cota só, os 26 eletrodutos do forro do estar iam para a folha do caixote. */
+  function dentroPol(p, P) {
+    var c = false;
+    for (var i = 0, j = P.length - 1; i < P.length; j = i++) { var a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1] + 1e-15) + a[0]) c = !c; }
+    return c;
+  }
+  function pavDoTrecho(L, t) {
+    var ps = arr(L && L.pavimentos); if (!t || !t.p1 || !t.p2 || ps.length < 2) return 0;
+    var y1 = num(t.p1.y, 0), y2 = num(t.p2.y, 0), y0 = Math.min(y1, y2), k = 0, i;
+    if (t.aplicacao === "piso") { for (i = 0; i < ps.length; i++) if (Math.max(y1, y2) >= num(ps[i].cota, 0) - 0.3) k = i; return k; }
+    var m = [(num(t.p1.x, 0) + num(t.p2.x, 0)) / 2, (num(t.p1.z, 0) + num(t.p2.z, 0)) / 2], ym = (y1 + y2) / 2, cands = [], amb = null;
+    arr(L.ambientes).forEach(function (a) {
+      var b = num(a.base, 0), topo = b + num(a.pe, 2.6) + 0.6;
+      if (arr(a.pts).length && ym >= b - 0.3 && ym <= topo && dentroPol(m, a.pts)) cands.push(a);
+    });
+    /* dentro de um ambiente (meio do eletroduto a 0,25 m ou mais acima do piso dele): o mais alto deles */
+    cands.forEach(function (a) { if (ym >= num(a.base, 0) + 0.25 && (!amb || num(a.base, 0) > num(amb.base, 0))) amb = a; });
+    if (amb && amb.pav != null) return amb.pav;
+    /* fora de ambiente ou na faixa do piso de um pavimento (até 0,30 m acima dele, sem marca de piso): é o forro/a laje do de BAIXO */
+    for (i = 0; i < ps.length; i++) if (y0 >= num(ps[i].cota, 0) + 0.3) k = i;
+    return k;
+  }
+  /* os pavimentos que VIRAM FOLHA: só o que tem ponto ligado a circuito (v2.3) — pavimento sem elétrica nunca gera planta vazia.
+     → [{ k, nome, cota }] (k = índice em leitura.pavimentos). As duas pranchas leem daqui. */
+  function pavimentosComEletrica(Z) {
+    var L = (Z && Z.leitura) || {}, nomes = arr(L.pavimentos), ps = {}, noCirc = {};
+    arr(Z && Z.circuitos).forEach(function (ci) { arr(ci.pontos).forEach(function (id) { noCirc[id] = 1; }); });
+    arr(Z && Z.pontos).forEach(function (p) { if (noCirc[p.id]) ps[p.pav || 0] = 1; });
+    return Object.keys(ps).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return { k: k, nome: (nomes[k] && nomes[k].nome) || ("Pavimento " + (k + 1)), cota: num(nomes[k] && nomes[k].cota, 0) }; });
+  }
   function analisar(o) {
     o = o || {};
     var T = TB(), EAl = EA(), Tr = TR(), C = criterios(o.criterios), est = o.estado, aval = o.avaliarFam, avisos = [], pend = [];
@@ -510,6 +562,8 @@
     var nosPontos = pontos.map(function (p) { return { id: p.id, no: p.caixaP, caixa: p.caixa }; });
     var G = Tr.grafo(estG, qd && qd.p ? { id: qd.id || "QD", p: qd.p, raio: qd.raio, u: qd.u, dir: qd.dir, largura: qd.largura, altura: qd.altura } : null, nosPontos), rotas = {};
     Object.keys(atrib).forEach(function (t) { if (!G.trechos[t]) delete atrib[t]; });   /* eletroduto apagado sai do registro */
+    /* (mapa à parte: o trecho do grafo é o mesmo objeto do estado — não se escreve nele) */
+    var pavTrecho = {}; Object.keys(G.trechos || {}).forEach(function (t) { if (G.trechos[t]) pavTrecho[t] = pavDoTrecho(L, G.trechos[t]); });
     /* circuito que saiu do projeto (redividido) sai do registro; o eletroduto que fica sem circuito volta a servir a qualquer um */
     var idsC = {}; circs.forEach(function (c) { idsC[c.id] = 1; });
     Object.keys(atrib).forEach(function (t) { atrib[t] = atrib[t].filter(function (id) { return idsC[id]; }); if (!atrib[t].length) delete atrib[t]; });
@@ -647,8 +701,16 @@
       dps: dps.exigido ? { quantidade: dps.quantidade, uc_V: dps.uc_V, in_kA: dps.in_kA } : null,
       geral: { In: geral.In, polos: geral.polos }, alimentador: { secao: alim.secao, comprimento: alim.comprimento, informado: !alim.provisorio }, eletrodutos: atrib };
     circs.forEach(function (c) { if (c.dim.estimado) avisos.push(c.id + " (" + c.nome + "): " + c.semRota.length + " ponto(s) sem eletroduto até o quadro — comprimento e agrupamento ESTIMADOS (trace os eletrodutos)."); });
-    return { ok: true, leitura: L, pontos: pontos, existe: existe, circuitos: circs, quadro: qd, fornecimento: dem, demanda: dem, fases: fs, geral: geral, alimentador: alim, drs: drs, dps: dps,
-      quadroModelo: modelo, modulos: mod, reserva: res, eletrodutos: eletrodutos, atribuicao: atrib, porTrecho: porTrecho, rotas: rotas, grafo: G, projeto: projeto, projetoGravado: guardado, pendencias: pend, avisos: avisos, criterios: C };
+    var res0 = { ok: true, leitura: L, pontos: pontos, existe: existe, circuitos: circs, quadro: qd, fornecimento: dem, demanda: dem, fases: fs, geral: geral, alimentador: alim, drs: drs, dps: dps,
+      quadroModelo: modelo, modulos: mod, reserva: res, eletrodutos: eletrodutos, atribuicao: atrib, porTrecho: porTrecho, pavTrecho: pavTrecho, rotas: rotas, grafo: G, projeto: projeto, projetoGravado: guardado, pendencias: pend, avisos: avisos, criterios: C };
+    /* ⚠ CABO ESTIMADO NA PRÓPRIA ANÁLISE (revisão 18/12/2026, dinheiro): o EleCaboEst (árvore mínima dos pontos sem eletroduto)
+       era aplicado só no EleDocumentos — o memorial dizia um número e a lista de materiais (Pl.materiais → servicosOrc, que
+       analisa de novo) e o orçamento do BIM seguiam com um cabo do quadro até cada ponto. Aplicado AQUI, memorial, planilha,
+       lista de materiais, prancha e orçamento leem o mesmo metro. A queda de tensão já foi calculada acima com o comprimento até o
+       ponto mais distante (o lado seguro) e não muda. o.caboCru = true devolve a análise sem o ajuste (só para comparação). */
+    var CE = o.caboCru ? null : CEST();
+    if (CE && CE.ajustar) { try { res0 = CE.ajustar(res0).A; } catch (eCE) { avisos.push("cabos (estimativa pela árvore mínima): " + (eCE && eCE.message ? eCE.message : eCE) + " — ficou um cabo do quadro a cada ponto sem eletroduto"); } }
+    return res0;
   }
 
   /* ------------------------------------------------------------------ DERIVAÇÃO SEM CAIXA (6.2.11.1.9 a/b)
@@ -729,6 +791,17 @@
         pesos: pesos, K: C.circuitosPorEletroduto.valor, estado: estQ, grafoExistente: Gx, criterios: C });
       pend = pend.concat(tr.pendencias);
     }
+    /* 2b) a caixa octogonal do ponto de luz que não tem (luminária posta à mão — ver conLuz em lerPontos), no conector dela: é ali que o
+       traçado chega, e a caixa liga a luminária aos eletrodutos (o "Ligação da iluminação" depois ADOTA esta caixa, não põe outra) */
+    var forroDe = {}; arr(est.forros).forEach(function (fo) { if (fo && fo.ambienteId != null) forroDe[String(fo.ambienteId)] = 1; });
+    var usadosL = {}; arr(estQ.instalacoes && estQ.instalacoes.pecas).forEach(function (k0) { if (k0) usadosL[String(k0.id)] = 1; });
+    A0.pontos.forEach(function (p) {
+      if (p.kind !== "luz" || p.caixa || !p.semCaixa || !p.caixaP || !circDe[p.id]) return;
+      var idL = "elecl-" + p.id; if (usadosL[idL]) return; usadosL[idL] = 1;
+      var opL = { op: "peca", id: idL, peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(p.caixaP[0]), y: r4(p.caixaP[1]), z: r4(p.caixaP[2]), rotY: 0 };
+      if (forroDe[String(p.amb)]) opL.aplicacao = "forro";
+      tr.ops.push(opL);
+    });
     /* 3) de novo, com o quadro e os eletrodutos novos: as rotas reais (cada circuito no eletroduto dele), o agrupamento e o DN */
     var estN = est;
     if (ops.length || ligOps.length || tr.ops.length) estN = baseMaisOps(est, ops.concat(ligOps).concat(tr.ops));
@@ -975,7 +1048,7 @@
     cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
     CRITERIOS: CRITERIOS, CORES: CORES, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
     dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
-    condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
+    condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
   };
   global.EleCircuitos = EleCircuitos;
   if (typeof module !== "undefined" && module.exports) module.exports = EleCircuitos;

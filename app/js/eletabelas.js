@@ -76,6 +76,43 @@
     ],
     colunas: ["A1", "A2", "B1", "B2", "C", "D"]
   };
+  /* ⚠ ACIMA DE 95 mm² (17/12/2026), em tabela À PARTE: T36.secoes continua 1,5–95 porque o dimensionamento automático da casa percorre
+     essa lista com r70() (que só tem resistência até 95). O PDF da NBR não está na biblioteca, só o texto de consulta (OCR; linhas
+     ≥ 16 mm² não lidas na imagem). Cada célula só entrou quando o OCR da NBR 5410:2004 p. 101 BATE com a IEC 60364-5-52:2009, Tabelas
+     B.52.2 (2 cond.) e B.52.4 (3 cond.), lidas na imagem do catálogo Top Cable "Methods of installation and current-carrying capacities
+     based on IEC 60364-5-52 Ed.3", p. 11 e 13. Conferem A1, A2 e C de 120 a 300 mm² e B1/B2 em 120. B1 e B2 de 150 em diante DIVERGEM
+     (NBR 150 mm² B1 = 309/275; IEC Ed.3 = 300/262 — a NBR segue a edição anterior da IEC): nessas células entra o MENOR dos dois, que é
+     sempre o da IEC Ed.3 (conservador: Iz menor nunca aprova cabo que a NBR reprovaria). O D usa outra base (D1 da IEC ≠ D da NBR, que
+     já difere em 95 mm², conferido na imagem): fica null = "não conferido". Acima de 300 mm² a IEC não tabela A a D: fora. */
+  var T36X = {
+    fonte: "OCR da NBR 5410:2004 p. 101 = IEC 60364-5-52:2009 B.52.2/B.52.4 (catálogo Top Cable Ed.3, p. 11 e 13), célula por célula; B1/B2 ≥ 150 mm²: o menor dos dois (IEC)",
+    menorDosDois: { B1: [150, 185, 240, 300], B2: [150, 185, 240, 300] },
+    secoes: [120, 150, 185, 240, 300],
+    dados: [
+      [210, 188, 192, 172, 269, 239, 232, 206, 299, 259, null, null],
+      [240, 216, 219, 196, 300, 262, 258, 225, 344, 299, null, null],
+      [273, 245, 248, 223, 341, 296, 294, 255, 392, 341, null, null],
+      [321, 286, 291, 261, 400, 346, 344, 297, 461, 403, null, null],
+      [367, 328, 334, 298, 458, 394, 394, 339, 530, 464, null, null]
+    ]
+  };
+  /* Tabela 38 acima de 95 mm²: OCR da NBR p. 103 conferido célula por célula contra a IEC 60364-5-52:2009 Tabela B.52.10, lida na imagem
+     do catálogo Top Cable (Ed.3, p. 19) — todas batem. Método E acima de 300 mm² a IEC não tabela (o OCR da NBR traz, sem 2ª fonte):
+     null. 800 e 1000 mm² só no OCR: fora. */
+  var T38X = {
+    fonte: "OCR da NBR 5410:2004 p. 103 = IEC 60364-5-52:2009 Tabela B.52.10 (catálogo Top Cable Ed.3, p. 19), célula por célula",
+    secoes: [120, 150, 185, 240, 300, 400, 500, 630],
+    dados: [
+      [328, 276, 352, 308, 321, 396, 362],
+      [379, 319, 406, 356, 372, 456, 419],
+      [434, 364, 463, 409, 427, 521, 480],
+      [514, 430, 546, 485, 507, 615, 569],
+      [593, 497, 629, 561, 587, 709, 659],
+      [null, null, 754, 656, 689, 852, 795],
+      [null, null, 868, 749, 789, 982, 920],
+      [null, null, 1005, 855, 905, 1138, 1070]
+    ]
+  };
   /* ------------------------------------------------------------------ TABELA 38 — cobre, PVC 70 °C, 30 °C ar, métodos E, F e G (PDF p. 111)
      Entrou em 17/12/2026 para conferir o projeto importado do QiBuilder (cabos em eletrocalha = método F).
      ⚠ Só 0,5 a 95 mm²: é o trecho conferido na IMAGEM do PDF (correção registrada no texto de consulta em 21/10/2026). Acima de 95 mm² o
@@ -106,17 +143,19 @@
   /* E: multipolar. F com 3 carregados: o MENOR dos dois arranjos (trifólio ou no plano) — o arquivo não diz qual, e na dúvida a
      capacidade menor é a do lado seguro. G: a tabela só tem 3 condutores carregados; com 2 usa a mesma coluna (menos calor, a favor). */
   function izEFG(ref, nCarregados, secao) {
-    var i = T38.secoes.indexOf(Number(secao)), L = i >= 0 ? T38.dados[i] : null, tres = Number(nCarregados) === 3;
+    var i = T38.secoes.indexOf(Number(secao)), ix = T38X.secoes.indexOf(Number(secao)), L = i >= 0 ? T38.dados[i] : (ix >= 0 ? T38X.dados[ix] : null), tres = Number(nCarregados) === 3;
     if (!L) return null;
     if (ref === "E") return tres ? L[1] : L[0];
-    if (ref === "F") return tres ? Math.min(L[3], L[4]) : L[2];
+    if (ref === "F") return tres ? (L[3] == null || L[4] == null ? null : Math.min(L[3], L[4])) : L[2];
     if (ref === "G") return L[5];
     return null;
   }
   function iz(ref, nCarregados, secao) {
-    var i = T36.secoes.indexOf(Number(secao)), c = T36.colunas.indexOf(ref);
-    if (i < 0 || c < 0) return null;
-    return T36.dados[i][c * 2 + (Number(nCarregados) === 3 ? 1 : 0)];
+    var i = T36.secoes.indexOf(Number(secao)), ix = T36X.secoes.indexOf(Number(secao)), c = T36.colunas.indexOf(ref), k = c * 2 + (Number(nCarregados) === 3 ? 1 : 0);
+    if (c < 0) return null;
+    if (i >= 0) return T36.dados[i][k];
+    if (ix >= 0) { var v = T36X.dados[ix][k]; return v == null ? null : v; }
+    return null;
   }
 
   /* ------------------------------------------------------------------ TABELA 40 — temperatura ambiente ≠ 30 °C, PVC (PDF p. 114) */
@@ -230,13 +269,23 @@
     if (!L || !(k >= 1)) return null;
     return k > L.length ? null : L[k - 1];
   }
-  /* LAPP T11 — resistência máxima do condutor de cobre nu classe 5 a 20 °C (Ω/km), na imagem */
+  /* LAPP T11 — resistência máxima do condutor de cobre nu classe 5 a 20 °C (Ω/km). Até 95 mm² lida na imagem; 120 a 300 mm² (e a
+     coluna da classe 2) lidas em 18/12/2026 no texto do PDF da LAPP (t3.lappcdn.com/.../T11.pdf, "of bare copper wire": Class 2 |
+     Class 5 + 6), conferidas número a número. Acima de 300 a T11 não separa as classes: fica fora (sem valor = não calculado). */
   var RESISTENCIA = { fonte: FONTES.LAPP, url: "docs/eletrica/pesquisa (endereço público do documento; fora do pacote — test-privacidade)", nivel: "A",
-    r20: { 1.5: 13.3, 2.5: 7.98, 4: 4.95, 6: 3.30, 10: 1.91, 16: 1.21, 25: 0.780, 35: 0.554, 50: 0.386, 70: 0.272, 95: 0.206 },
+    r20: { 1.5: 13.3, 2.5: 7.98, 4: 4.95, 6: 3.30, 10: 1.91, 16: 1.21, 25: 0.780, 35: 0.554, 50: 0.386, 70: 0.272, 95: 0.206, 120: 0.161, 150: 0.129, 185: 0.106, 240: 0.0801, 300: 0.0641 },
+    /* classe 2 (cabo de fios encordoados, não flexível), mesma tabela */
+    r20c2: { 1.5: 12.1, 2.5: 7.41, 4: 4.61, 6: 3.08, 10: 1.83, 16: 1.15, 25: 0.727, 35: 0.524, 50: 0.387, 70: 0.268, 95: 0.193, 120: 0.153, 150: 0.124, 185: 0.0991, 240: 0.0754, 300: 0.0601 },
     alfa: { valor: 0.00393, nivel: "S", fonte: "cobre recozido: α20 = 0,00393 /°C (IEC 60228, Anexo B — fator 254,5/(234,5 + t)), lido em fonte secundária (mycableengineering.com, \"Conductor resistance\", 20/11/2026)" },
     tCondutor: 70 };
   /* resistência a 70 °C (temperatura máxima do PVC em regime, conservador) em Ω/km */
   function r70(S) { var r = RESISTENCIA.r20[Number(S)]; return r == null ? null : r * (1 + RESISTENCIA.alfa.valor * (RESISTENCIA.tCondutor - 20)); }
+  /* para curto-circuito (o arquivo não diz a classe do cabo): menor resistência = classe 2 ou 5 a 20 °C, a que der MENOR (Icc máxima,
+     a que o disjuntor tem de interromper); maior resistência = a maior das duas corrigida para 70 °C (Icc trifásica a 70 °C, só informativa). Ω/km */
+  function rCurto(S) {
+    var a = RESISTENCIA.r20[Number(S)], b = RESISTENCIA.r20c2[Number(S)]; if (a == null || b == null) return null;
+    return { min20: Math.min(a, b), max70: Math.max(a, b) * (1 + RESISTENCIA.alfa.valor * (RESISTENCIA.tCondutor - 20)) };
+  }
 
   /* ------------------------------------------------------------------ SINAPI MG 06/2026 (códigos conferidos na base) */
   var SINAPI = { fonte: FONTES.SINAPI,
@@ -316,8 +365,8 @@
     DIAMETRO_CABO: DIAMETRO_CABO, OCUPACAO: OCUPACAO, RESISTENCIA: RESISTENCIA, SINAPI: SINAPI, CEMIG: CEMIG,
     DISJUNTORES_A: DISJUNTORES_A, DR_A: DR_A, SECOES: SECOES, SECOES_PADRAO: SECOES_PADRAO, GERAL_A: GERAL_A, DISJ_MAIOR: DISJ_MAIOR, CABO_MAIOR: CABO_MAIOR,
     ELETRODUTO_ALIM: ELETRODUTO_ALIM, disjuntorCodigo: disjuntorCodigo,
-    iz: iz, izEFG: izEFG, T38: T38, fatorTemperatura: fatorTemperatura, fatorAgrupamento: fatorAgrupamento, secaoPE: secaoPE, reserva: reserva,
-    dnMinimo: dnMinimo, r70: r70, fdTabela10: fdTabela10, fdTabela12: fdTabela12, fdTabela13: fdTabela13, arr: arr
+    iz: iz, izEFG: izEFG, T38: T38, T36X: T36X, T38X: T38X, fatorTemperatura: fatorTemperatura, fatorAgrupamento: fatorAgrupamento, secaoPE: secaoPE, reserva: reserva,
+    dnMinimo: dnMinimo, r70: r70, rCurto: rCurto, fdTabela10: fdTabela10, fdTabela12: fdTabela12, fdTabela13: fdTabela13, arr: arr
   };
   global.EleTabelas = EleTabelas;
   if (typeof module !== "undefined" && module.exports) module.exports = EleTabelas;

@@ -216,6 +216,21 @@
     return { ok: true, x: r4(q.x), z: r4(q.z), n: e.n, aresta: e.i, parede: e.parede.id };
   }
   /* o interruptor ao lado do vão: do lado da maçaneta (lado = 1) ou do outro (lado = −1) */
+  /* a caixa 4×2 atrás do ponto de parede: a "<id>-cx" ou a caixa_4x2 a ≤ 6 cm da família */
+  /* ⚠ (revisão 18/12/2026) a caixa "do ponto" sem o id <ponto>-cx: mesmo prumo (6 cm em x/z) E mesma altura (|Δy| ≤ 0,10 m), e nunca a
+     caixa <outro>-cx de outro ponto. Antes bastava o prumo: o "mover" do interruptor a 1,10 m levava junto a caixa da tomada a 0,30 m
+     logo abaixo dele, e a tomada ficava sem caixa. */
+  function caixaDoPonto(estado, f, av) {
+    var pc = arr(estado && estado.instalacoes && estado.instalacoes.pecas), x = num(f.x, 0), z = num(f.z, 0), meu = String(f.id) + "-cx";
+    var va = (av && av.valores) || {}, yP = num(f.y, 0) + num(f.inst && f.inst.Altura_montagem, num(va.Altura_montagem, NaN));
+    var k = pc.filter(function (q) { return q && String(q.id) === meu; });
+    if (!k.length && isFinite(yP)) k = pc.filter(function (q) {
+      if (!q || !/caixa_4x2/.test(txt(q.peca)) || (/-cx$/.test(String(q.id)) && String(q.id) !== meu)) return false;
+      var yq = num(q.y, num(q.alturaPiso, NaN));
+      return Math.abs(num(q.x, 0) - x) <= 0.06 && Math.abs(num(q.z, 0) - z) <= 0.06 && isFinite(yq) && Math.abs(yq - yP) <= 0.10;
+    }).slice(0, 1);
+    return k;
+  }
   function pontoVao(ctx, v, lado, c) {
     var hs = v.dob === "fim" ? -1 : 1, s = hs * lado, dB = num((V("distBatente") || {}).valor, 0.10);
     var off = v.W / 2 + v.batente + dB + geo(c, "placa") / 2;
@@ -989,12 +1004,39 @@
     var regs = arr(estado && estado.instalacoes && estado.instalacoes.ligacoes), cmdList = comandos(estado, aval);
     var usados = {}; if (R) R.ligacoes.forEach(function (l) { if (l.famInst != null) usados[l.famInst] = 1; });
     /* 1) luminária sem ponto de luz (sem caixa/eletroduto chegando) */
+    /* ⚠ PONTO ACIMA DO TETO (revisão das suítes elétricas, 12/2026). Desde o 1514632ed a ligação deixa de fora a luminária cujo PONTO
+       passa do teto + 0,50 (era a do andar de cima entrando no térreo — luminariasDe). A luminária do PRÓPRIO ambiente com a cota (y)
+       já no forro e a altura de montagem padrão (2,60) somada por cima fica com o ponto a ~5,2 m: antes a ligação subia um eletroduto
+       de 2,6 m até lá, atravessando o telhado; agora não sobe, e o recado dizia só "nenhuma caixa chega" com o Corrigir "refazer a
+       ligação" — que não resolve (a ligação refeita a deixa de fora de novo). Aqui o recado diz a altura, e o Corrigir põe o ponto
+       no forro (ou no teto) do ambiente; depois disso o "refazer a ligação" passa a pegá-la. Mesmo critério de luminariasDe. */
+    function pontoAcimaDoTeto(f, av) {
+      var k = (B && B.conectoresDe ? B.conectoresDe(av, f) : []).filter(function (q) { return q.sistema === "eletrica"; })[0], y = num(f.y, 0), achado = null;
+      if (!k) return null;
+      /* ⚠ o ambiente DA luminária é o de piso mais alto abaixo dela (casa térrea real: o caixote a 4,40 fica em cima do estar de pé-direito
+         duplo, e a luminária do caixote era dada como "acima do teto do estar") */
+      var dono = null;
+      ambientes(estado).forEach(function (a) {
+        if (!dentro({ x: num(f.x, 0), z: num(f.z, 0) }, a.calc.contorno)) return;
+        var b = num(a.calc.base, 0); if (y < b - 0.5) return;
+        if (!dono || b > num(dono.calc.base, 0)) dono = a;
+      });
+      if (dono) {
+        var b0 = num(dono.calc.base, 0), t = tetoDe(estado, dono, b0, {});
+        if (y <= t.y + 0.5 && k.y > t.y + 0.5) { var fo = forroDe(estado, dono); achado = { amb: dono, nome: txt(dono.nome) || dono.id, teto: t.y, alvo: fo && fo.cota < t.y && fo.cota > b0 ? fo.cota : t.y, ponto: k.y }; }
+      }
+      return achado;
+    }
     arr(estado && estado.familias).forEach(function (f) {
       var av = avaliar(aval, f); if (!av || !av.mep) return;
       var th0 = num(f.rotY, 0), pIn = av.mep.peca === "luminaria" ? { x: num(f.x, 0), z: num(f.z, 0) } : { x: num(f.x, 0) + Math.sin(th0) * 0.05, z: num(f.z, 0) + Math.cos(th0) * 0.05 };   /* o interruptor fica NA face: 5 cm para dentro */
       var amb = ambienteEm(estado, pIn, num(f.y, 0) + 1);
       if (av.mep.peca === "luminaria") {
-        if (!usados[f.id]) add("luminaria_sem_ponto", "erro", "Luminária " + f.id + " sem ponto de luz: nenhuma caixa nem eletroduto chega nela — ela não acende.", [f.id], { x: f.x, y: num(f.y, 0) + 2.5, z: f.z }, amb ? [religar(amb.id)].filter(Boolean) : []);
+        var alto = !usados[f.id] ? pontoAcimaDoTeto(f, av) : null, yF = num(f.y, 0);
+        if (alto) add("luminaria_sem_ponto", "erro", "Luminária " + f.id + " sem ponto de luz: o ponto dela está a " + f2(alto.ponto) + " m, acima do teto do " + alto.nome + " (" + f2(alto.teto) + " m), e a ligação do ambiente não sobe até lá — ela não acende. " +
+          (yF < alto.alvo ? "A cota da família já é " + f2(yF) + " m e a altura de montagem soma por cima: use o Corrigir (ponto a " + f2(alto.alvo) + " m) e depois refaça a ligação." : "A cota dela (" + f2(yF) + " m) passa do teto: se ela é do pavimento de cima, crie o ambiente desse pavimento para a ligação dele a pegar."),
+          [f.id], { x: f.x, y: alto.ponto, z: f.z }, yF < alto.alvo ? [{ id: "altura-no-teto", texto: "Pôr o ponto da luminária a " + f2(alto.alvo) + " m (altura de montagem " + f2(alto.alvo - yF) + " m sobre a cota " + f2(yF) + " m)", ops: [{ op: "instancia", id: f.id, inst: { Altura_montagem: r4(alto.alvo - yF) } }] }] : []);
+        else if (!usados[f.id]) add("luminaria_sem_ponto", "erro", "Luminária " + f.id + " sem ponto de luz: nenhuma caixa nem eletroduto chega nela — ela não acende.", [f.id], { x: f.x, y: num(f.y, 0) + 2.5, z: f.z }, amb ? [religar(amb.id)].filter(Boolean) : []);
         else if (!txt(f.inst && (f.inst.Comando || f.inst.Circuito))) add("luminaria_sem_comando", "aviso", "Luminária " + f.id + " sem comando: nenhum interruptor a acende.", [f.id], { x: f.x, y: num(f.y, 0) + 2.5, z: f.z }, amb ? [religar(amb.id)].filter(Boolean) : []);
       }
       /* 2) interruptor atrás da porta: do lado da dobradiça, dentro do arco da folha que abre para o ambiente */
@@ -1005,9 +1047,20 @@
           if (dn > v.esp / 2 + 0.02 || dn < 0) return;
           if (dd * hs < 0 && Math.abs(dd) > v.W / 2 && Math.abs(dd) < v.W / 2 + v.W + 0.05) {
             var sols = [], rg = regs.filter(function (r) { return r.amb === amb.id; })[0];
-            if (rg) { var s0 = religar(amb.id); if (s0) { s0.texto = "Refazer a ligação (o interruptor volta para o lado da maçaneta)"; sols.push(s0); } }
+            /* ⚠ (18/12/2026) "Refazer a ligação" só move o interruptor que a LIGAÇÃO lançou (lig-…): o do lançador de pontos (elei-…) ela reaproveita
+               onde está — o Corrigir prometia e não resolvia (casa térrea real, porta de quarto) */
+            if (rg && /^lig-/.test(String(f.id))) { var s0 = religar(amb.id); if (s0) { s0.texto = "Refazer a ligação (o interruptor volta para o lado da maçaneta)"; sols.push(s0); } }
             var ctx0 = { arestas: arestas(amb, paredes(estado)), vaos: vaos(estado, aval, amb) }, q = pontoVao(ctx0, v, 1, null);
-            if (q.ok) sols.push({ id: "mover", texto: "Mover o interruptor para o lado da maçaneta", ops: [{ op: "mover", id: f.id, cx: q.x, cz: q.z }, { op: "instancia", id: f.id, rotY: r4(Math.atan2(q.n.x, q.n.z)) }] });
+            if (q.ok) {
+              /* ⚠ (18/12/2026) a CAIXA 4×2 vai junto (antes ficava no lugar velho: "interruptor sem caixa" + "caixa sem ponto" depois do Corrigir) */
+              var rYq = r4(Math.atan2(q.n.x, q.n.z)), opsM = [{ op: "mover", id: f.id, cx: q.x, cz: q.z }, { op: "instancia", id: f.id, rotY: rYq }];
+              caixaDoPonto(estado, f, av).forEach(function (k) {
+                var nk = {}; Object.keys(k).forEach(function (c0) { if (c0 !== "op") nk[c0] = k[c0]; });
+                nk.op = "peca"; nk.x = r4(q.x - q.n.x * 0.03); nk.z = r4(q.z - q.n.z * 0.03); nk.rotY = rYq;
+                opsM.push({ op: "apagar", id: k.id }); opsM.push(nk);
+              });
+              sols.push({ id: "mover", texto: "Mover o interruptor (e a caixa) para o lado da maçaneta — depois rode Circuitos e quadro de novo para o eletroduto chegar nele", ops: opsM });
+            }
             add("interruptor_atras_porta", "erro", "Interruptor " + f.id + " atrás da porta " + v.id + ": fica do lado da dobradiça, coberto pela folha aberta.", [f.id, v.id], { x: P0.x, y: num(f.y, 0) + 1.2, z: P0.z }, sols);
           }
         });

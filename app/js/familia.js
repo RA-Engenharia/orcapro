@@ -676,6 +676,10 @@
     if (fam.mep && typeof fam.mep === "object" && fam.mep.peca) saida.mep = { peca: txt(fam.mep.peca) };
     /* RALO/CAIXA SIFONADA (15/12/2026): a família declara que é embutida no piso — o BimEdit.furosDosRalos corta a laje, o contrapiso e o porcelanato sob ela */
     if (fam.cortaPiso === true) saida.cortaPiso = true;
+    /* CÓPIA DE OBRA (18/12/2026): a família do arquivo que embrulha uma da biblioteca guarda o id-base em `mob` (js/familiasmob.js, js/hidkit.js).
+       Quem reconhece a família pelo id (a elétrica: bancada, pia, cooktop) lê `famBase`; sem ela, a bancada copiada para a obra não era bancada
+       e o "Corrigir" das tomadas acima da pia não lançava nada (o auditor via a pia; o lançador não via a bancada). */
+    if (typeof fam.mob === "string" && fam.mob && fam.mob !== fam.id) saida.famBase = fam.mob;
     /* FAMIMPORT: família importada (js/familiamalha.js) — a geometria, o vão, os conectores e a luz vêm da malha do TIPO */
     if (fam.geometria === "malha") {
       var FM = global.FamiliaMalha || (typeof require === "function" ? (function () { try { return require("./familiamalha.js"); } catch (eR) { return null; } })() : null);

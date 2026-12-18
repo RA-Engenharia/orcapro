@@ -76,9 +76,9 @@
   function ptParede(w, t, s) { var u = eixoU(w.rotY), n = eixoN(w.rotY); return [w.cx + u[0] * t + n[0] * s, w.cz + u[1] * t + n[1] * s]; }
 
   /* ---------------------------------------------------------------- LEITURA do modelo */
-  function leitura(estado, avaliarFam) {
+  function leitura(estado, avaliarFam, opcoes) {
     var A = AM(), R = RG();
-    var M = A.extrair({ estado: estado, avaliarFam: avaliarFam }, {});
+    var M = A.extrair({ estado: estado, avaliarFam: avaliarFam }, { pavimentosPor: opcoes && opcoes.pavimentosPor, pontosEle: opcoes && opcoes.pontosEle });
     var paredes = M.paredes.filter(function (w) { return !w.muro && w.status !== "demolido" && !w.arco; });
     var ambs = M.ambientes.filter(function (a) { return a.status !== "demolido"; });
     var lajes = M.lajes.filter(function (l) { return l.piso && l.status !== "demolido"; });
@@ -96,7 +96,7 @@
     });
     var porPar = paredePorId(paredes);
     var out = { paredes: paredes, porParede: porPar, lajesTodas: M.lajes.filter(function (l) { return l.status !== "demolido"; }), ambientes: [], vaos: vaos, moveis: M.moveis.filter(function (m) { return m.status !== "demolido"; }), lajes: lajes,
-      divisa: M.terreno && M.terreno.divisa ? M.terreno.divisa.pts : null, pavimentos: M.pavimentos, avisos: M.avisos };
+      divisa: M.terreno && M.terreno.divisa ? M.terreno.divisa.pts : null, pavimentos: M.pavimentos, avisos: M.avisos, ambientesIgnorados: M.ambientesIgnorados || [] };
     ambs.forEach(function (a) {
       var cls = R.classificar(a.nome);
       out.ambientes.push({ id: a.id, nome: a.nome, area: a.area, pts: a.pts, pav: a.pav, base: a.base, pe: a.pe, cx: a.cx, cz: a.cz, tipo: cls, trechos: [] });
@@ -115,6 +115,9 @@
         var inw = dentro(add(mid, pp, 0.05), P) ? pp : [-pp[0], -pp[1]], achou = false;
         paredes.forEach(function (w) {
           if (w.pav !== a.pav) return;
+          /* ⚠ a parede que nasce acima da porta (platibanda, parede sobre viga a 3,00 m) não fecha o cômodo no piso: com o pavimento
+             tirado dos AMBIENTES (a elétrica) ela cai no térreo e fechava a passagem da cozinha para o estar — "sem porta", sem interruptor */
+          if (num(w.base, 0) > num(a.base, 0) + 2.1 || num(w.base, 0) + num(w.altura, 3) < num(a.base, 0) + 0.5) return;
           var u = eixoU(w.rotY), n = eixoN(w.rotY);
           if (Math.abs(d[0] * u[1] - d[1] * u[0]) > 0.02) return;
           var s = dot(sub(mid, [w.cx, w.cz]), n), h = w.espessura / 2;

@@ -65,7 +65,11 @@
   }
   function ehMuro(c) {
     if (c && c.muro === true) return true;
-    return /muro/i.test([c && c.tipoParede, c && c.nome, c && c.marca, c && c.comentarios, c && c.categoria].map(txt).join(" "));
+    /* ⚠ o COMENTÁRIO só vale quando começa dizendo o que a peça é ("muro do padrão de entrada…"): "parede própria ao lado do muro" é
+       parede, não muro (18/12/2026 — a parede externa de uma cozinha saía da planta e do lançador elétrico: a bancada encostada nela
+       ficava sem tomada e o auditor cobrava as 2 acima da pia sem o Corrigir ter onde pô-las) */
+    if (/^\s*mur(o|eta)\b/i.test(txt(c && c.comentarios))) return true;
+    return /muro/i.test([c && c.tipoParede, c && c.nome, c && c.marca, c && c.categoria].map(txt).join(" "));
   }
 
   /* o status do elemento na fase de agora (sem o motor de fases: tudo "novo") */
@@ -164,7 +168,7 @@
   }
   function extrair(modelo, opcoes) {
     var G = GEO(), est = (modelo && modelo.estado) || {}, aval = modelo && modelo.avaliarFam, op = opcoes || {}, avisos = [];
-    var S = statusFn(est, op), out = { lista: S.lista, fase: S.fase, faseado: S.faseado, avisos: avisos };
+    var S = statusFn(est, op), out = { lista: S.lista, fase: S.fase, faseado: S.faseado, avisos: avisos, ambientesIgnorados: [] };
     var VIVOS = { novo: 1, existente: 1, demolido: 1 };
     if (!S.faseado) avisos.push("O modelo não tem fases (existente / demolir / construir): tudo sai como A CONSTRUIR. Marque a fase das peças para a convenção de reforma.");
 
@@ -196,11 +200,82 @@
     var pavs = arr(op.pavimentos).filter(function (p) { return p && isFinite(+p.cota); }).map(function (p) { return { nome: txt(p.nome) || "Pavimento", cota: +p.cota }; });
     if (!pavs.length) {
       var bases = agruparBases(out.paredes.filter(function (w) { return !w.muro; }).map(function (w) { return w.base; }), TOL_PAV);
+      /* ⚠ opcoes.pavimentosPor = "ambientes" (a elétrica, 12/2026): pavimento é onde há AMBIENTE (cômodo delimitado), não onde há
+         base de parede. Roteiro do defeito (casa térrea real, 12/2026): platibandas, fechamentos do caixote e paredes sobre a laje
+         têm a base a 2,20 / 2,70 / 2,80 / 3,00 / 3,58 m e viravam "Pavimento 2", "NÍVEL LAJE EXISTENTE" e "Nível 10"; o pacote
+         elétrico saía com folhas quase vazias e o eletroduto do forro (2,5–2,8 m) caía no "pavimento" de cima — a planta do térreo
+         ficava sem eletroduto. A parede sem ambiente na sua cota fica no pavimento de baixo (pavDe). Sem ambiente nenhum, o de sempre. */
+      if (op.pavimentosPor === "ambientes") {
+        /* ⚠ ambiente SEM NOME e SEM PAREDE (o contorno desenhado solto, por cima da cobertura) não é cômodo: não vira pavimento nem recebe
+           elétrica. Roteiro (casa térrea real, 12/2026): um "Ambiente" de 13 m² no nível 4,40, sobre o estar, ganhou 2 luminárias, interruptor,
+           eletroduto a 7,20 m e uma folha só para ele. Fica em out.ambientesIgnorados, e o auditor elétrico diz por quê. */
+        var paredesV = out.paredes.filter(function (w) { return !w.muro; });
+        var soltos = {};
+        arr(est.ambientes).forEach(function (a) {
+          var c = a && a.calc; if (!c || c.estado !== "delimitado" || arr(c.contorno).length < 3 || S.de(a) === "demolido") return;
+          if (txt(a.nome) && !/^ambiente(\s*\d+)?$/i.test(txt(a.nome).trim())) return;
+          var b = num(c.base, 0), P = c.contorno.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; }), temParede = false;
+          for (var i = 0; i < P.length && !temParede; i++) {
+            var q = P[(i + 1) % P.length], m = [(P[i][0] + q[0]) / 2, (P[i][1] + q[1]) / 2];
+            temParede = paredesV.some(function (w) {
+              if (num(w.base, 0) > b + 2.1 || num(w.topo, 0) < b + 0.5) return false;
+              var ux = Math.cos(num(w.rotY, 0)), uz = -Math.sin(num(w.rotY, 0)), dx = m[0] - num(w.cx, 0), dz = m[1] - num(w.cz, 0);
+              return Math.abs(dx * ux + dz * uz) <= num(w.comprimento, 0) / 2 + 0.05 && Math.abs(-dx * uz + dz * ux) <= num(w.espessura, 0) / 2 + 0.06;
+            });
+          }
+          /* …ou desenhado DENTRO do pé-direito de outro cômodo (o contorno sobre o forro do estar de pé-direito duplo: as paredes que
+             ele "tem" são as do estar, que sobem até a platibanda). Cômodo de cima de verdade nasce acima do teto do de baixo. */
+          var cen = G.centroide(P), dono = null;
+          arr(est.ambientes).forEach(function (o2) {
+            var c2 = o2 && o2.calc; if (!c2 || o2 === a || c2.estado !== "delimitado" || arr(c2.contorno).length < 3) return;
+            var b2 = num(c2.base, 0); if (b2 >= b - 0.3) return;
+            var fc = null; arr(est.forros).forEach(function (f) { if (f && f.ambienteId === o2.id && isFinite(+f.cota)) fc = +f.cota; });
+            /* ⚠ só teto EXPLÍCITO (forro, limite superior noutro nível ou deslocamento do limite dado à mão) e ACIMA da base deste
+               (> b + 0,02). Roteiro (revisão 12/2026): com o teto padrão de 2,80 m e "teto >= b - 0,1", o "Ambiente 2" de um sobrado a
+               2,88 m caía "dentro do pé-direito" da sala de baixo e o 2º pavimento inteiro sumia da elétrica. */
+            var expl = (o2.limiteSuperior != null && o2.limiteSuperior !== "" && String(o2.limiteSuperior) !== String(o2.nivelId == null ? "" : o2.nivelId)) || (typeof o2.deslocLimite === "number" && isFinite(o2.deslocLimite));
+            var teto = fc != null ? fc : (expl && isFinite(+c2.topo) ? +c2.topo : null);
+            if (teto != null && teto > b + 0.02 && G.pontoEmPol(cen, c2.contorno.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; })) && (!dono || b2 > dono.b)) dono = { nome: txt(o2.nome) || "Ambiente", b: b2, teto: teto };
+          });
+          if (!temParede || dono) { soltos[String(a.id)] = 1; out.ambientesIgnorados.push({ id: String(a.id), nome: txt(a.nome) || "Ambiente", base: r4(b), area: r4(num(c.area, G.areaPol(P))),
+            motivo: !temParede ? "sem nome e sem parede em volta" : "sem nome, desenhado dentro do pé-direito do \"" + dono.nome + "\" (teto a " + dono.teto.toFixed(2).replace(".", ",") + " m)" }); }
+        });
+        var basesAmb = arr(est.ambientes).filter(function (a) { return a && a.calc && a.calc.estado === "delimitado" && arr(a.calc.contorno).length >= 3 && S.de(a) !== "demolido" && !soltos[String(a.id)]; }).map(function (a) { return num(a.calc.base, 0); });
+        /* ⚠ o andar AINDA SEM AMBIENTE (revisão 18/12/2026): num sobrado com o andar de cima só de paredes e pontos, o pavimento de
+           cima sumia — paredes e pontos caíam no térreo e a prancha sobrepunha os dois andares. Também vira pavimento a cota onde há
+           (a) PONTO ELÉTRICO (opcoes.pontosEle, a altura do piso da família) fora de ambiente ignorado e fora do pé-direito de um
+           cômodo de baixo, ou (b) 3 ou mais paredes de pé-direito inteiro (≥ 2,20 m). Platibanda, fechamento curto e a parede alta
+           solitária (caixote) continuam fora — o roteiro da casa térrea acima. */
+        if (basesAmb.length) {
+          var extras = [], ambsV = arr(est.ambientes).filter(function (a) { return a && a.calc && a.calc.estado === "delimitado" && arr(a.calc.contorno).length >= 3 && S.de(a) !== "demolido"; });
+          var perto = function (y) { return basesAmb.some(function (b) { return Math.abs(b - y) <= TOL_PAV; }); };
+          var polDe = function (a) { return a.calc.contorno.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; }); };
+          /* o ponto de parede fica NA parede, fora do contorno da face (o interruptor a 1,6 cm fora do ambiente ignorado): 0,30 m de folga */
+          var noPol = function (p, P) {
+            if (G.pontoEmPol(p, P)) return true;
+            for (var i = 0; i < P.length; i++) { var a0 = P[i], b0 = P[(i + 1) % P.length], ex = b0[0] - a0[0], ez = b0[1] - a0[1], l2 = ex * ex + ez * ez, k = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a0[0]) * ex + (p[1] - a0[1]) * ez) / l2)) : 0, dx = p[0] - a0[0] - ex * k, dz = p[1] - a0[1] - ez * k; if (dx * dx + dz * dz <= 0.09) return true; }
+            return false;
+          };
+          arr(op.pontosEle).forEach(function (pt) {
+            var y = num(pt && pt.y, NaN), p = [num(pt && pt.x, 0), num(pt && pt.z, 0)]; if (!isFinite(y) || perto(y)) return;
+            var cobre = ambsV.some(function (a) {
+              var b = num(a.calc.base, 0); if (!noPol(p, polDe(a))) return false;
+              if (soltos[String(a.id)]) return Math.abs(b - y) <= TOL_PAV;   /* o ponto do ambiente ignorado (sobra dele) não cria andar */
+              return b < y && y < b + num(a.calc.altura, 2.8) - 0.3;          /* dentro do pé-direito do cômodo de baixo: é dele */
+            });
+            if (!cobre) extras.push(y);
+          });
+          var altas = paredesV.filter(function (w) { return num(w.topo, 0) - num(w.base, 0) >= 2.2 && !perto(num(w.base, 0)); }).map(function (w) { return num(w.base, 0); });
+          agruparBases(altas, TOL_PAV).forEach(function (b) { if (altas.filter(function (y) { return Math.abs(y - b) <= TOL_PAV; }).length >= 3) extras.push(b); });
+          bases = agruparBases(basesAmb.concat(extras), TOL_PAV);
+        }
+      }
       if (!bases.length) bases = [0];
       /* o NOME é o do nível da obra naquela cota (a elétrica e o hidro escreviam "PAVIMENTO 2" no 1º pavimento da casa de referência); sem nível, o de sempre */
       var nivs = []; try { nivs = global.BimEdit && global.BimEdit.niveisAtuais ? arr(global.BimEdit.niveisAtuais()) : []; } catch (eNv) { nivs = []; }
       pavs = bases.map(function (b, i) {
-        var nv = nivs.filter(function (q) { return q && txt(q.nome) && isFinite(+q.elevacao) && Math.abs(+q.elevacao - b) <= TOL_PAV; })[0];
+        /* o nível MAIS PRÓXIMO da cota (a casa de referência tem "CAIXOTE" a 4,20 e "NÉVEL ESTRUTURA CAIXA DE ÁGUA" a 4,40 para o caixote a 4,40) */
+        var nv = nivs.filter(function (q) { return q && txt(q.nome) && isFinite(+q.elevacao) && Math.abs(+q.elevacao - b) <= TOL_PAV; }).sort(function (x, y) { return Math.abs(+x.elevacao - b) - Math.abs(+y.elevacao - b); })[0];
         return { nome: nv ? txt(nv.nome) : (i === 0 ? "Térreo" : "Pavimento " + (i + 1)), cota: r4(b) };
       });
     }
@@ -217,9 +292,11 @@
 
     /* ---- ambientes */
     out.ambientes = [];
+    var ignorados = {}; out.ambientesIgnorados.forEach(function (x) { ignorados[x.id] = 1; });
     arr(est.ambientes).forEach(function (a) {
       var c = a && a.calc;
       if (!c || c.estado !== "delimitado" || arr(c.contorno).length < 3) return;
+      if (ignorados[String(a.id)]) return;
       var pts = c.contorno.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; }), cen = G.centroide(pts), base = num(c.base, 0), st = null;
       if (a.faseCriada || a.faseDemolida) st = S.de(a);
       if (!st) {

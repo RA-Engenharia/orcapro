@@ -62,6 +62,12 @@
     var R = { ok: false, arquivos: [], memorial: null, planilha: null, pranchas: null, pendencias: [], avisos: [], naoGerados: [], situacao: null, resumo: [], leiame: "" };
     if (!A || !A.ok || !arr(A.circuitos).length) { R.motivo = A && A.motivo ? A.motivo : "Sem circuitos analisados: rode \"Circuitos e quadro\" antes de gerar os documentos."; return Promise.resolve(R); }
     if (!M || !Pl) { R.motivo = "Módulos não carregados (js/elememorial.js, js/eleplanilhas.js)."; return Promise.resolve(R); }
+    /* ⚠ CABO ESTIMADO (18/12/2026): o ponto sem eletroduto até o quadro entrava com um cabo PRÓPRIO do quadro até ele — no projeto do
+       QiBuilder colocado no modelo, 248 pontos sem caminho davam 18.704 m de cabo. O pacote inteiro (memorial, planilha, lista de
+       materiais e prancha) lê a MESMA cópia ajustada: árvore mínima a partir do quadro e dos pontos do circuito (js/elecaboest.js). */
+    var CE = dep("EleCaboEst", "./elecaboest.js");
+    if (CE && CE.ajustar) { try { var aj = CE.ajustar(A); A = aj.A; if (aj.pontos) R.avisos.push("cabos: " + aj.pontos + " ponto(s) sem eletroduto até o quadro — percurso ESTIMADO de " + String(Math.round(aj.depois * 10) / 10).replace(".", ",") + " m (seria " + String(Math.round(aj.antes * 10) / 10).replace(".", ",") + " m com um cabo do quadro a cada ponto); " + aj.criterio + ". Trace os eletrodutos para medir."); } catch (eCE) { R.avisos.push("cabos (estimativa): " + (eCE && eCE.message ? eCE.message : eCE)); } }
+    R.caboEstimado = A.caboEstimado || null;
     function usa(k) { return docs[k] !== false; }
     function nao(t) { R.naoGerados.push(t); R.avisos.push(t); }
     /* a lista de materiais é UMA só: o memorial e a planilha leem a mesma */
@@ -89,7 +95,19 @@
       else if (!A.projetoGravado) nao("pranchas: rode \"Circuitos e quadro\" antes (o projeto fica gravado no quadro) — as pranchas leem o projeto gravado");
       else {
         try {
-          var pr = Pr.gerar(A, o2); R.pranchas = pr;
+          /* ⚠ PRANCHA FUNDIDA (18/12/2026): a prancha no padrão da referência (js/eleprancharef.js) leva também todas as tabelas do motor
+             antigo (desenhadas pelas mesmas funções dele) e passa a ser A prancha do pacote: PDF e DXF saem dela. A antiga e a
+             "padrao-referencia" separadas não vão mais (eram duas versões do mesmo projeto, com tabelas diferentes em cada uma).
+             Só se a fundida falhar a antiga sai, com aviso. */
+          var PRF = dep("ElePranchaRef", "./eleprancharef.js"), pr = null;
+          if (PRF && PRF.gerar && PRF.deAnalise && fmt.fundida !== false) {
+            try { pr = PRF.gerar(PRF.deAnalise(A, { estado: opc.estado }), o2); if (pr && !pr.ok) { R.avisos.push("pranchas (fundida): " + arr(pr.avisos).join(" ") + " — saiu a prancha antiga"); pr = null; } }
+            catch (eF) { R.avisos.push("pranchas (fundida): " + (eF && eF.message ? eF.message : eF) + " — saiu a prancha antiga"); pr = null; }
+          }
+          /* ⚠ (revisão 18/12/2026) o módulo da fundida que não carregou também avisa: antes a prancha antiga saía calada */
+          else if (fmt.fundida !== false) R.avisos.push("pranchas (fundida): o módulo js/eleprancharef.js não carregou — saiu a prancha antiga, sem o padrão de referência. Recarregue a página e gere de novo.");
+          if (!pr) pr = Pr.gerar(A, o2);
+          R.pranchas = pr;
           if (!pr.ok) nao("pranchas: " + (arr(pr.avisos).join(" ") || "não geradas"));
           else {
             var pdf = Pr.exportar(pr, "pdf");
@@ -97,16 +115,6 @@
             if (fmt.dxf !== false) { var dxf = Pr.exportar(pr, "dxf"); if (dxf) R.arquivos.push({ nome: "projeto-" + base + ".dxf", dados: dxf, mime: MIME.dxf, tipo: "pranchas", formato: "dxf" }); else R.avisos.push("pranchas: o DXF não foi gerado (js/bimdxf.js)"); }
             arr(pr.avisos).forEach(function (t) { R.avisos.push("pranchas: " + t); });
             if (pr.verificacao && pr.verificacao.sobreposicoes) R.avisos.push("pranchas: " + pr.verificacao.sobreposicoes + " texto(s) sobreposto(s) — conferir antes de emitir");
-            /* a mesma prancha no padrão da referência (js/eleprancharef.js) vai como arquivo A MAIS: o PDF de
-               sempre não muda de forma (quem já emite por ele continua igual) */
-            var PRF = global.ElePranchaRef;
-            if (PRF && PRF.gerar && PRF.deAnalise && fmt.referencia !== false) {
-              try {
-                var rf = PRF.gerar(PRF.deAnalise(A, { estado: opc.estado }), o2), pdfR = rf && rf.ok ? Pr.exportar(rf, "pdf") : null;
-                if (pdfR) R.arquivos.push({ nome: "projeto-" + base + "-padrao-referencia.pdf", dados: pdfR, mime: MIME.pdf, tipo: "pranchas", formato: "pdf" });
-                else R.avisos.push("pranchas (padrão da referência): " + (rf ? arr(rf.avisos).join(" ") : "não gerada"));
-              } catch (eR) { R.avisos.push("pranchas (padrão da referência): " + (eR && eR.message ? eR.message : eR)); }
-            }
           }
         } catch (e3) { nao("pranchas: " + (e3 && e3.message ? e3.message : e3)); }
       }

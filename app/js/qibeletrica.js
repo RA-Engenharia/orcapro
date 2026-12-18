@@ -119,6 +119,9 @@
         secaoMm2: sec && sec.secaoFio != null ? SECOES[sec.secaoFio] || null : null,
         disjuntor: dj, reserva: !!c.eHCircuitoReserva, potenciaReservaW: num(c.potenciaCircuitoReserva),
         metodoQiBuilder: num(c.metodoInstalacao), condutoresPorFase: num(c.condutoresPorFase, 1),
+        /* comprimento do circuito (m) que o QiBuilder usa no curto-circuito; conferido pela própria queda de tensão do arquivo
+           (QD2: 50 mm², 22,87 m, ΔV 0,77 % → I ≈ 92 A, coerente com a carga). Ausente/0 = não lido (impedância do trecho desprezada). */
+        comprimentoCcM: c.comprimentoInterrupcaoCurtoCircuito != null && isFinite(+c.comprimentoInterrupcaoCurtoCircuito) && +c.comprimentoInterrupcaoCurtoCircuito > 0 ? Math.round(+c.comprimentoInterrupcaoCurtoCircuito * 100) / 100 : null,
         quedaParcialPct: dim ? r2(num(dim.quedaTensaoParcial)) : null, fca: dim && dim.fatorAgrupamento != null && dim.fatorAgrupamento !== "" && isFinite(+dim.fatorAgrupamento) ? +dim.fatorAgrupamento : null,   /* ⚠ sem o dado não vira 1: FCA não lido = capacidade não conferida */
         idTipoCarga: num(c.idTipoCarga), w: 0, va: 0, pontos: [], porPotencia: {}, quadro: null, alimentador: false
       };
@@ -318,11 +321,11 @@
     if (!T) return { ok: false, motivo: "as tabelas de capacidade (js/eletabelas.js) não carregaram", ref: m.ref };
     if (c.secaoMm2 == null) return { ok: false, motivo: "seção do condutor não lida", ref: m.ref };
     var n = carregados(c.esquema), base = /^[EFG]$/.test(m.ref) ? T.izEFG(m.ref, n, c.secaoMm2) : T.iz(m.ref, n, c.secaoMm2);
-    if (base == null) return { ok: false, ref: m.ref, motivo: String(c.secaoMm2).replace(".", ",") + " mm² fora do trecho conferido da " + (/^[EFG]$/.test(m.ref) ? "Tabela 38" : "Tabela 36") + " (até 95 mm²)" };
+    if (base == null) return { ok: false, ref: m.ref, motivo: String(c.secaoMm2).replace(".", ",") + " mm², método " + m.ref + ", " + n + " condutores carregados: sem valor conferido na " + (/^[EFG]$/.test(m.ref) ? "Tabela 38 (conferida até 630 mm²; método E até 300)" : "Tabela 36 (conferida até 95 mm²; acima, A1, A2, B1, B2 e C até 300 mm²; D não)") };
     /* ⚠ FCA ausente ou fora de (0, 1] NÃO vira 1: o memorial diria "atende" com um fator que o QiBuilder nunca calculou */
     if (!(c.fca > 0 && c.fca <= 1)) return { ok: false, ref: m.ref, motivo: "FCA não lido do arquivo" };
     var fca = c.fca, par = Math.max(1, c.condutoresPorFase || 1);
-    return { ok: true, ref: m.ref, desc: m.desc, n: n, izTabela: base, fca: fca, paralelos: par, iz: r1(base * fca * par), tabela: /^[EFG]$/.test(m.ref) ? "Tabela 38" : "Tabela 36" };
+    return { ok: true, ref: m.ref, desc: m.desc, n: n, izTabela: base, fca: fca, paralelos: par, iz: r1(base * fca * par), tabela: (/^[EFG]$/.test(m.ref) ? "Tabela 38" : "Tabela 36") + (c.secaoMm2 > 95 ? (/^[EFG]$/.test(m.ref) ? " = IEC B.52.10" : (n === 3 ? " = IEC B.52.4" : " = IEC B.52.2") + (/^B[12]$/.test(m.ref) && c.secaoMm2 >= 150 ? " (o menor: IEC Ed.3 < NBR)" : "")) : "") };
   }
   function corrente(c) {
     if (!c.va || !c.tensaoV) return 0;
@@ -525,7 +528,72 @@
       eletrodutos_m: r1(mEl), eletrocalhas_m: r1(mCal), avisos: M.avisos.length };
   }
 
-  var QibEletrica = { prefixoArquivo: prefixoArquivo, CLASSES: CLASSES, SECOES: SECOES, extrair: extrair, quadroDeCargas: quadroDeCargas, conferir: conferir, corrente: corrente,
+  /* ⚠ CURTO-CIRCUITO (18/12/2026). O arquivo traz a capacidade de interrupção de cada disjuntor ("18 kA"), não a rede: sem a Icc
+     presumida no ponto de entrega (dado da concessionária, informado na importação) NADA é conferido — não existe valor padrão.
+     Método (trifásico simétrico, o maior valor numa instalação de BT alimentada pela rede):
+       c = c_max = 1,05                          fator de tensão da IEC 60909-0 (Tabela 1) para a Icc MÁXIMA em BT com tolerância de
+                                                 +6 % (1,10 com +10 %; c_min = 0,95). Fonte conferida só em fonte secundária (revisão 18/12/2026)
+       Zs = c · VL / (√3 · Icc0)                 impedância da rede a montante, tirada da Icc no ponto de entrega (IEC 60909: ZQ = c·Un/(√3·I"kQ))
+       Rcabo = r(S) · L / (1000 · n)             r em Ω/km (LAPP T11 = IEC 60228 = NBR NM 280), L do arquivo, n condutores por fase
+       Icc máx = c · VL / (√3 · √(Zs² + ΣRmín20²)) Zs tomada toda reativa e reatância do cabo DESPREZADA: as duas hipóteses dão o
+                                                 menor |Z| possível, logo a maior Icc (lado seguro para a capacidade de interrupção)
+       Icc trif. 70 °C = VL / (√3 · (Zs1 + ΣRmáx70)), Zs1 = VL/(√3·Icc0) — trifásica com o cabo quente, só INFORMATIVA. ⚠ NÃO é a Icc
+                                                 mínima: a mínima é a fase-terra no fim do circuito (c_min, condutor de proteção) e fica PENDENTE
+     Trecho sem comprimento ou sem resistência na tabela entra com R = 0 na Icc máxima (conservador) e deixa a mínima sem valor.
+     Seletividade: só a amperimétrica básica (In do disjuntor de montante > In de cada disjuntor do quadro de jusante); a completa
+     pede as curvas tempo × corrente do fabricante e fica pendente. */
+  function curtoCircuito(M, qc, icc0kA) {
+    var T = ET(), porNome = {}, out = { icc0kA: fin0(icc0kA) ? +icc0kA : null, quadros: [], dispositivos: [], seletividade: [], avisos: [] };
+    function fin0(v) { return v != null && v !== "" && isFinite(+v) && +v > 0; }
+    M.quadros.forEach(function (q) { porNome[q.nome] = q; });
+    var raiz = M.quadros.filter(function (q) { return !q.alimentadoPor; }), VL = null;
+    M.quadros.forEach(function (q) { if (VL == null && q.alimentador && q.alimentador.tensaoLinha) VL = q.alimentador.tensaoLinha; });
+    if (VL == null) M.circuitos.forEach(function (c) { if (VL == null && c.tensaoLinha) VL = c.tensaoLinha; });
+    /* ⚠ c_max (revisão 18/12/2026): sem ele a Icc a jusante saía 5 % abaixo da IEC 60909 — o lado INSEGURO para a capacidade de interrupção */
+    var CMAX = 1.05, Zs = out.icc0kA && VL ? CMAX * VL / (Math.sqrt(3) * out.icc0kA * 1000) : null, Zs1 = Zs ? Zs / CMAX : null;
+    out.VL = VL; out.Zs = Zs; out.cMax = CMAX; out.fonteC = "IEC 60909-0, Tabela 1: c_max = 1,05 (BT, tolerância +6 %)";
+    out.pendenciaIccMin = "Icc mínima fase-terra no fim de cada circuito terminal (c_min = 0,95, impedância do condutor de proteção): não calculada — a atuação da proteção por curto mínimo não foi conferida.";
+    function trecho(a) {
+      if (!a) return { Rmin: 0, Rmax: null, nota: "sem circuito alimentador no arquivo" };
+      var r = T && a.secaoMm2 ? T.rCurto(a.secaoMm2) : null, L = a.comprimentoCcM, n = Math.max(1, a.condutoresPorFase || 1);
+      if (!L) return { Rmin: 0, Rmax: null, L: null, S: a.secaoMm2, n: n, nota: "comprimento não lido: impedância do trecho desprezada (conservador)" };
+      if (!r) return { Rmin: 0, Rmax: null, L: L, S: a.secaoMm2, n: n, nota: "seção " + a.secaoMm2 + " mm² sem resistência na tabela: impedância desprezada (conservador)" };
+      return { Rmin: r.min20 * L / (1000 * n), Rmax: r.max70 * L / (1000 * n), L: L, S: a.secaoMm2, n: n, r20: r.min20, r70: r.max70 };
+    }
+    function visita(Q, Rmin0, Rmax0, pai) {
+      if (out.quadros.some(function (x) { return x.nome === Q.nome; })) return;
+      var t = trecho(Q.alimentador), Rmin = Rmin0 + t.Rmin, Rmax = Rmax0 == null || t.Rmax == null ? null : Rmax0 + t.Rmax;
+      var iMax = Zs ? CMAX * VL / (Math.sqrt(3) * Math.sqrt(Zs * Zs + Rmin * Rmin)) / 1000 : null, iT70 = Zs1 && Rmax != null ? VL / (Math.sqrt(3) * (Zs1 + Rmax)) / 1000 : null;
+      /* iccMinKA fica como sinônimo de iccTrif70KA (quem já lia o campo); o nome certo é o novo */
+      var o = { nome: Q.nome, pai: pai || "ponto de entrega", trecho: t, RminTotal: Rmin, RmaxTotal: Rmax, iccMaxKA: iMax, iccTrif70KA: iT70, iccMinKA: iT70 };
+      out.quadros.push(o);
+      /* o disjuntor do alimentador fica no quadro de montante: vê a Icc de lá (no ponto de entrega para o quadro raiz) */
+      if (Q.alimentador) {
+        var dj = Q.alimentador.disjuntor || {}, iccM = pai ? (out.quadros.filter(function (x) { return x.nome === pai; })[0] || {}).iccMaxKA : (Zs ? out.icc0kA : null);
+        out.dispositivos.push(julga(pai || "ponto de entrega", "alimentador do " + Q.nome, dj, iccM));
+      }
+      Q.circuitos.forEach(function (c) { if (!c.alimentador) out.dispositivos.push(julga(Q.nome, "circuito " + c.numero, c.disjuntor || {}, iMax)); });
+      /* seletividade amperimétrica básica no quadro: o disjuntor que o alimenta × cada disjuntor dele */
+      var inM = Q.alimentador && Q.alimentador.disjuntor ? Q.alimentador.disjuntor.In : null, jus = [];
+      Q.circuitos.forEach(function (c) { if (!c.alimentador && c.disjuntor && c.disjuntor.In) jus.push({ nome: "circuito " + c.numero, In: c.disjuntor.In }); });
+      (Q.alimenta || []).forEach(function (n2) { var a2 = porNome[n2] && porNome[n2].alimentador; if (a2 && a2.disjuntor && a2.disjuntor.In) jus.push({ nome: "alimentador do " + n2, In: a2.disjuntor.In }); });
+      if (jus.length) {
+        var mx = jus.reduce(function (m, j) { return j.In > m.In ? j : m; }, jus[0]);
+        out.seletividade.push({ quadro: Q.nome, montante: Q.alimentador ? "alimentador do " + Q.nome + " (em " + (pai || "ponto de entrega") + ")" : null, inMontante: inM || null,
+          maiorJusante: mx, ok: inM ? inM > mx.In : null });
+      }
+      (Q.alimenta || []).forEach(function (n2) { if (porNome[n2]) visita(porNome[n2], Rmin, Rmax, Q.nome); });
+    }
+    function julga(onde, o, dj, iccKA) {
+      var cap = dj.icc_kA > 0 ? dj.icc_kA : null;
+      return { onde: onde, o: o, In: dj.In || null, capKA: cap, iccKA: iccKA != null ? iccKA : null, ok: cap == null || iccKA == null ? null : cap + 1e-9 >= iccKA };
+    }
+    raiz.forEach(function (Q) { visita(Q, 0, 0, null); });
+    if (!Zs) out.avisos.push(out.icc0kA ? "tensão de linha não lida: Icc não calculada" : "Icc presumida no ponto de entrega não informada: capacidade de interrupção não conferida");
+    return out;
+  }
+
+  var QibEletrica = { prefixoArquivo: prefixoArquivo, curtoCircuito: curtoCircuito, CLASSES: CLASSES, SECOES: SECOES, extrair: extrair, quadroDeCargas: quadroDeCargas, conferir: conferir, corrente: corrente,
     paraOps: paraOps, resumo: resumo, caminhoConduto: caminhoConduto, lerArquitetura: lerArquitetura, lerDemandaHtml: lerDemandaHtml, lerDisjuntor: lerDisjuntor, dnDe: dnDe };
   global.QibEletrica = QibEletrica;
   if (typeof module !== "undefined" && module.exports) module.exports = QibEletrica;

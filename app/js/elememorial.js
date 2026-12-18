@@ -204,6 +204,7 @@
 
   /* ------------------------------------------------------------------ PENDÊNCIAS E ITENS SEM FONTE */
   function pendencias(A, opc) {
+    if (A && A.cascata) return pendenciasCascata(A, opc);
     opc = opc || {}; var T = TB(), R = RG(), out = [], vistos = {};
     function add(nivel, texto, secao) { texto = txt(texto).trim(); if (!texto || vistos[nivel + texto]) return; vistos[nivel + texto] = 1; out.push({ nivel: nivel, texto: texto, secao: secao || "" }); }
     if (!A || !A.ok) return out;
@@ -354,7 +355,7 @@
     });
     s.tab("7.1 Corrente de projeto, método e fatores", ["Circ.", "Descrição", "VA", "Tensão / fases", "IB (A)", "Método (Tab. 33)", "FCT", "Circ. no eletroduto", "FCA"], L1, ["", "", "r", "", "r", "", "r", "r", "r"]);
     s.tab("7.2 Seção, proteção e queda de tensão", ["Circ.", "S capacidade", "S mínima", "S queda", "S adotada (mm²)", "PE (mm²)", "Iz tab. (A)", "Iz corrigida (A)", "Disjuntor", "DR", "L (m)", "Queda % (limite)", "Situação"], L2, ["", "r", "r", "r", "r", "r", "r", "r", "", "", "r", "r", ""]);
-    if (A.circuitos.some(function (c) { return c.dim.estimado; })) s.p("* comprimento ESTIMADO (ponto sem eletroduto traçado até o quadro).");
+    if (A.circuitos.some(function (c) { return c.dim.estimado; })) s.p("* comprimento ESTIMADO (ponto sem eletroduto traçado até o quadro)." + (A.caboEstimado && A.caboEstimado.pontos ? " Na lista de cabos, os " + A.caboEstimado.pontos + " ponto(s) sem eletroduto somam " + br(A.caboEstimado.depois, 1) + " m de percurso estimado (" + A.caboEstimado.criterio + ")." : ""));
     s.sub("7.3 Memória de cálculo");
     var ordem = A.circuitos.slice().sort(function (x, y) { return y.dim.ib - x.dim.ib; }), escolhidos = [];
     if (ordem[0]) escolhidos.push([ordem[0], "circuito mais carregado"]);
@@ -431,15 +432,254 @@
     pend.forEach(function (p) { s.blocos.push({ t: p.nivel === "vermelho" ? "alerta" : "li", x: (p.nivel === "vermelho" ? "[VERMELHO] " : "[AMARELO] ") + p.texto }); });
     return s;
   }
-  function situacao(pend) {
-    var v = pend.filter(function (p) { return p.nivel === "vermelho"; }).length, a = pend.length - v;
-    return { vermelhos: v, amarelos: a, ok: v === 0, texto: v ? "EMITIDO COM " + v + " ITEM(NS) EM VERMELHO — não atende para assinatura até o RT resolver as pendências da seção 13" : "Sem item em vermelho; conferir os " + a + " aviso(s) da seção 13" };
+  /* secPend: número da seção de pendências no documento (13 na casa; 14 no modo cascata do QiBuilder) */
+  function situacao(pend, secPend) {
+    var v = pend.filter(function (p) { return p.nivel === "vermelho"; }).length, a = pend.length - v, sp = secPend || "13";
+    return { vermelhos: v, amarelos: a, ok: v === 0, texto: v ? "EMITIDO COM " + v + " ITEM(NS) EM VERMELHO — não atende para assinatura até o RT resolver as pendências da seção " + sp : "Sem item em vermelho; conferir os " + a + " aviso(s) da seção " + sp };
   }
-  function sTermo(A, opc, pend) {
-    var s = new Sec("termo", "14. Termo do responsável técnico"), sit = situacao(pend), rt = txt(opc.responsavel), reg = txt(opc.registro), emp = opc.empresa, nomeEmp = emp && typeof emp === "object" ? txt(emp.nome) : txt(emp);
+  function sTermo(A, opc, pend, secPend) {
+    var s = new Sec("termo", "14. Termo do responsável técnico"), sit = situacao(pend, secPend), rt = txt(opc.responsavel), reg = txt(opc.registro), emp = opc.empresa, nomeEmp = emp && typeof emp === "object" ? txt(emp.nome) : txt(emp);
     s.p("O responsável técnico declara que o cálculo acima segue os métodos e as fontes indicados, com a ressalva da NBR 5410:2004 em cópia não licenciada e sem a Errata 1/2008 (seção 2). Situação nesta emissão: " + sit.texto + ".");
     s.blocos.push({ t: "assin", rt: rt || "[NOME DO RESPONSÁVEL TÉCNICO]", titulo: txt(opc.tituloProfissional) || "[TÍTULO]", reg: reg || "[Nº DO REGISTRO NO CREA/CAU]", empresa: nomeEmp || "RA Engenharia", contratante: txt(opc.contratante || opc.proprietario) || "[NOME DO CONTRATANTE]", local: txt(opc.local) || "[LOCAL]", data: txt(opc.data) || hoje() });
     return s;
+  }
+
+  /* ==================================================================== MODO CASCATA — projeto importado do QiBuilder (18/12/2026)
+   * A análise vem do adaptador js/qibdocs.js (QibDocs.analisar: A.cascata = true, A.quadros[] em cascata). O caminho da casa (acima)
+   * não passa aqui: gerar()/pendencias() desviam no começo e o resto é o mesmo código de saída (montarDoc).
+   * ⚠ O QUE ESTE MODO NÃO FAZ, DE PROPÓSITO:
+   *   - a demanda NUNCA sai da conta da CEMIG para residência (contaDemanda): é a dos relatórios do QiBuilder; sem relatório = PENDÊNCIA;
+   *   - nenhum "atende" sem conferência: valor ausente (FCA, tensão, In, Icc, Icn) sai "não conferido" e vira pendência vermelha;
+   *   - DR, DPS e aterramento não vêm no arquivo de fiação do QiBuilder: não se inventa, fica pendente.
+   * Os limites e as referências vêm de js/eletabelas.js (test-ele-memorial varre este arquivo atrás de valor de norma digitado). */
+  function simQ(v) { return v == null ? "não conferido" : (v ? "atende" : "NÃO atende"); }
+  function contaConf(lista) { var r = { ok: 0, nao: 0, nc: 0 }; lista.forEach(function (v) { if (v === true) r.ok++; else if (v === false) r.nao++; else r.nc++; }); return r; }
+  function pendenciasCascata(A, opc) {
+    opc = opc || {}; var T = TB(), out = [], vistos = {}, i2v = br(T.COORD.i2.valor, 2);
+    function add(nivel, texto, secao) { texto = txt(texto).trim(); if (!texto || vistos[nivel + texto]) return; vistos[nivel + texto] = 1; out.push({ nivel: nivel, texto: texto, secao: secao || "" }); }
+    if (!A || !A.ok) return out;
+    arr(A.quadros).forEach(function (Q) {
+      if (!Q.demanda) add("vermelho", "Demanda do " + Q.nome + ": o arquivo não trouxe o relatório \"Cálculo da demanda - " + Q.nome + "\" do QiBuilder — demanda PENDENTE (não se usa a conta da CEMIG para residência num projeto importado)" + (Q.alimentador ? "; o alimentador do " + Q.nome + " não foi conferido pela demanda" : "") + ".", "4");
+      Q.circuitos.forEach(function (c) {
+        c.problemas.forEach(function (p) { add(p.nivel === "aviso" ? "amarelo" : "vermelho", Q.nome + " circ. " + c.numero + ": " + p.texto, c.alimentador ? "7" : "6"); });
+        if (c.reserva) return;
+        if (c.conf.i2 == null && c.conf.inIz != null) add("vermelho", Q.nome + " circ. " + c.numero + ": I2 ≤ " + i2v + "·Iz não conferido — o dispositivo de proteção não é disjuntor (\"" + (c.dim.dispositivo || "tipo não lido") + "\") e o arquivo não traz o I2 dele.", "6");
+        if (c.conf.dv === false) add("vermelho", Q.nome + " circ. " + c.numero + ": queda de tensão parcial de " + br(c.dim.dvParcial, 2) + " % acima de " + br(T.QUEDA.terminal_pct, 0) + " % no circuito terminal (" + T.n5410(T.QUEDA.item) + ").", "6");
+      });
+      if (Q.alimentador && !Q.alimentador.noQuadroDeMontante) Q.alimentador.problemas.forEach(function (p) { if (!Q.demanda && /^Demanda do /.test(p.texto)) return; add(p.nivel === "aviso" ? "amarelo" : "vermelho", "Alimentador do " + Q.nome + ": " + p.texto, "7"); });
+    });
+    var C = A.curto;
+    if (!C || C.icc0kA == null) add("vermelho", "Icc presumida no ponto de entrega não informada: capacidade de interrupção dos disjuntores não conferida (não se adota valor padrão) — informe o valor da concessionária na importação.", "8");
+    else {
+      if (C.Zs == null) add("vermelho", "Icc não calculada: tensão de linha não lida do arquivo — capacidade de interrupção não conferida.", "8");
+      arr(C.dispositivos).forEach(function (d) { if (d.ok === false) add("vermelho", "Capacidade de interrupção: " + d.o + " em " + d.onde + " — Icn " + br(d.capKA, 1) + " kA < Icc máx " + br(d.iccKA, 2) + " kA (" + T.n5410("5.3.5.5.1") + "); só vale com proteção de retaguarda coordenada pelo fabricante, que o arquivo não traz.", "8"); });
+      var semIcn = arr(C.dispositivos).filter(function (d) { return d.ok == null; }).map(function (d) { return d.onde + " " + d.o; });
+      if (semIcn.length) add("vermelho", "Capacidade de interrupção não conferida em " + semIcn.length + " dispositivo(s) (Icn ou Icc do ponto não lida): " + semIcn.join("; ") + ".", "8");
+    }
+    if (C) arr(C.seletividade).forEach(function (s) {
+      if (s.ok === false) add("vermelho", "Seletividade no " + s.quadro + ": o disjuntor de montante (" + s.montante + ", " + s.inMontante + " A) não é maior que o " + s.maiorJusante.nome + " (" + s.maiorJusante.In + " A) — a condição amperimétrica básica falha.", "8");
+      else if (s.ok == null) add("amarelo", "Seletividade no " + s.quadro + ": sem disjuntor de montante lido no arquivo — não conferida.", "8");
+    });
+    add("amarelo", "Seletividade completa (curvas tempo × corrente do fabricante) e suportabilidade térmica do condutor ao curto (" + T.n5410("5.3.5.5.2") + "): não conferidas.", "8");
+    /* ⚠ a Icc mínima é pendência PRÓPRIA (revisão 18/12/2026): a coluna que se chamava "Icc mín" era a trifásica com o cabo a 70 °C */
+    add("amarelo", (C && C.pendenciaIccMin) || "Icc mínima fase-terra no fim de cada circuito terminal: não calculada — a atuação da proteção por curto mínimo não foi conferida.", "8");
+    var O = A.ocupacao || {};
+    if (!O.conferido) add("vermelho", "Ocupação dos eletrodutos não conferida: o roteamento da fiação ou a ficha do fabricante não carregou.", "9");
+    arr(O.ruim).forEach(function (t) { add("vermelho", "Eletroduto abaixo do DN mínimo do fabricante: " + t + ".", "9"); });
+    if (O.fora) add("amarelo", O.fora + " eletroduto(s) de PVC fora da ficha do fabricante (muitos condutores ou seção acima da ficha): ocupação não conferida.", "9");
+    if (O.semFio) add("amarelo", O.semFio + " eletroduto(s) de PVC sem fiação roteada pelo arquivo: ocupação não conferida.", "9");
+    var CB = A.cabos || {};
+    if (CB.pontosSem) add("amarelo", CB.pontosSem + " ponto(s) sem eletroduto até o quadro: cabo ESTIMADO de " + br(CB.estimado, 1) + " m (" + CB.criterio + "). Trace os eletrodutos no QiBuilder para o cabo sair medido.", "10");
+    arr(CB.alimSemComprimento).forEach(function (n) { add("amarelo", "Alimentador do " + n + ": o arquivo não traz o comprimento — cabo e impedância do trecho fora da conta.", "10"); });
+    add("vermelho", "DR e DPS: o arquivo de fiação do QiBuilder não traz os dispositivos de cada quadro nem os circuitos protegidos por DR — conferir contra a " + T.n5410(T.DR.item) + " e a " + T.n5410(T.DPS.item) + " antes de assinar.", "11");
+    add("amarelo", "Aterramento (eletrodo, condutor de aterramento e equipotencialização principal): não vem no arquivo de fiação do QiBuilder — detalhar no projeto do padrão de entrada conforme a concessionária.", "11");
+    add("amarelo", "Fator de agrupamento: é o que o QiBuilder calculou e gravou em cada circuito (o OrçaPRO não recontou os circuitos de cada eletroduto/eletrocalha).", "6");
+    add("amarelo", "Temperatura ambiente na referência da " + T.T40.item + " (" + T.T40.referencia_C + " °C): o arquivo não traz outra — conferir no local.", "6");
+    add("amarelo", "Queda de tensão TOTAL (do ponto de entrega ao ponto mais distante): o arquivo traz a parcial de cada circuito e alimentador; a soma pela cascata não foi refeita.", "7");
+    arr(A.pendenciasModelo).forEach(function (t) { add("amarelo", "Orçamento dos eletrodutos de aço: " + t, "13"); });
+    arr(A.avisos).forEach(function (t) { add("amarelo", "Leitura do arquivo: " + t, "3"); });
+    add("amarelo", "NBR 5410:2004 lida em cópia NÃO licenciada à RA e sem a Errata 1/2008: conferir cada valor no exemplar licenciado da edição vigente antes de assinar.", "2");
+    if (!txt(opc.responsavel)) add("vermelho", "Responsável técnico não informado: nome, título e registro no conselho (placeholders no memorial).", "1");
+    else if (!txt(opc.registro)) add("vermelho", "Registro do responsável técnico (CREA/CAU) não informado.", "1");
+    if (!txt(opc.obra)) add("vermelho", "Nome da obra não informado.", "1");
+    var ord = { vermelho: 0, amarelo: 1 };
+    return out.map(function (p, i) { p.i = i; return p; }).sort(function (a, b) { return ord[a.nivel] - ord[b.nivel] || a.i - b.i; }).map(function (p) { delete p.i; return p; });
+  }
+  function quadrosOrdem(A) { return arr(A.quadros).map(function (Q) { return Q.nome; }).join(" → "); }
+  function sIdentQ(A, opc) {
+    var s = new Sec("identificacao", "1. Identificação"), emp = opc.empresa, nomeEmp = emp && typeof emp === "object" ? txt(emp.nome) : txt(emp), rt = txt(opc.responsavel), reg = txt(opc.registro);
+    s.tab("Dados do projeto", ["Campo", "Informação"], [
+      ["Obra", txt(opc.obra) || "[OBRA]"], ["Local", txt(opc.local) || "[ENDEREÇO DA OBRA]"], ["Proprietário / contratante", txt(opc.proprietario || opc.contratante) || "[PROPRIETÁRIO]"],
+      ["Responsável técnico", rt ? rt + (txt(opc.tituloProfissional) ? " — " + txt(opc.tituloProfissional) : "") : "[NOME DO RESPONSÁVEL TÉCNICO]"],
+      ["Registro", reg || "[Nº DO REGISTRO NO CREA/CAU]"], ["Empresa", nomeEmp || "RA Engenharia"],
+      ["Documento", (txt(opc.numero) || "[Nº DO DOCUMENTO]") + " " + (txt(opc.revisao) || "R00")], ["Data", txt(opc.data) || hoje()],
+      ["Projeto de origem", "QiBuilder (AltoQi)" + (txt(opc.arquivo || A.arquivo) ? " — arquivo " + txt(opc.arquivo || A.arquivo) : "")]]);
+    var R = A.resumo || {}, nT = A.circuitos.filter(function (c) { return !c.alimentador; }).length;
+    s.p("Objeto: memorial descritivo e de cálculo da instalação elétrica de baixa tensão (" + (A.tensoes || "tensão não lida") + "), com " + A.quadros.length + " quadro(s) em cascata (" + quadrosOrdem(A) + ") e " + nT + " circuito(s) terminal(is)" + (R.pontos ? ", " + ((R.pontos.luz || 0) + (R.pontos.tomada || 0)) + " pontos de utilização" : "") + ". Projeto lançado no QiBuilder e importado no OrçaPRO, que refez as somas e conferiu o que está marcado em cada seção.");
+    return s;
+  }
+  function sNormasQ(A) {
+    var T = TB(), R = RG(), s = new Sec("normas", "2. Normas e referências"), niv = R && R.NIVEIS ? R.NIVEIS : {}, N = T.NORMA;
+    s.alerta(N.ressalva);
+    s.tab("Referências, situação e nível da fonte", ["Referência", "Uso neste projeto", "Situação da fonte", "Nível"], [
+      ["ABNT NBR 5410:2004 — Instalações elétricas de baixa tensão", "coordenação condutor × proteção, capacidade de condução, seção mínima, queda de tensão, curto-circuito, ocupação de eletroduto (itens citados um a um)",
+        "cópia de consulta NÃO licenciada à RA, edição original (" + N.edicaoLida + "); vigente: " + N.vigente + ". Só o valor com o item foi usado", "N"],
+      ["IEC 60364-5-52:2009 (Tabelas B.52.2, B.52.4 e B.52.10)", "capacidade de condução acima de 95 mm² (só a célula em que a NBR e a IEC conferem; onde divergem, o menor valor)", "lida em fonte secundária (catálogo de fabricante de cabos que a reproduz)", "A"],
+      ["Projeto do QiBuilder (arquivo .qibzip)", "pontos, potências, circuitos, fases, seções, disjuntores, método de instalação, FCA, quedas de tensão parciais, comprimento dos alimentadores e relatórios de demanda", "dado do projeto, lido do arquivo; o dimensionamento é o do QiBuilder e o OrçaPRO confere", "A"],
+      ["NR-10 — Segurança em instalações e serviços em eletricidade (texto de 2026, Portaria MTE 737/2026)", "itens do memorial (10.4.9 a–f)", "fonte primária lida; vigência do texto atual: 01/06/2027", "A"],
+      ["Fabricantes: " + [T.FONTES.SIL, T.FONTES.PLASTUBOS, T.FONTES.LAPP].join("; "), "diâmetro do cabo, DN mínimo do eletroduto pelo número de condutores, resistência do condutor no curto-circuito", "catálogos públicos lidos na imagem", "A"],
+      ["Critério RA", "comprimento estimado do cabo dos pontos sem eletroduto até o quadro", "decisão de projeto, a validar com o RT", "C"]]);
+    s.p("Níveis: N = " + (niv.N || "norma lida (cópia não licenciada)") + " · A = " + (niv.A || "fonte primária lida") + " · C = " + (niv.C || "critério RA") + " · X = " + (niv.X || "sem fonte lida — conferir") + ".");
+    s.p("Critérios de conferência: corrente de projeto IB = S / V (monofásico e bifásico) e IB = S / (√3 · V) (trifásico), S em VA; " + T.n5410(T.COORD.item) + ": " + T.COORD.texto + "; Iz = Iz(" + T.T36.item + " para os métodos A1 a D, " + T.T38.item + " para E, F e G; cobre, PVC 70 °C, " + T.T40.referencia_C + " °C) × FCA lido do QiBuilder × condutores em paralelo; seção mínima " + sec(T.T47.iluminacao) + " mm² iluminação e " + sec(T.T47.forca) + " mm² força (" + T.n5410(T.T47.item) + "); queda de tensão no circuito terminal ≤ " + br(T.QUEDA.terminal_pct, 0) + " % (" + T.n5410(T.QUEDA.item) + ").");
+    return s;
+  }
+  function sOrigemQ(A) {
+    var s = new Sec("origem", "3. Origem dos dados e resumo da instalação"), R = A.resumo || {}, p = R.pontos || {};
+    s.p("Projeto lançado no QiBuilder (AltoQi) e importado no OrçaPRO" + (A.arquivo ? " a partir do arquivo " + A.arquivo : "") + ". Pontos, potências, circuitos, fases, seções, disjuntores, métodos de instalação, fatores de agrupamento e quedas de tensão são os do projeto original; a demanda é a dos relatórios \"Cálculo da demanda\" do QiBuilder. O OrçaPRO refez as somas e conferiu o que cada seção diz; o que não conferiu está escrito como \"não conferido\" e na seção 14.");
+    s.tab("Quadros em cascata", ["Quadro", "Alimentado por", "Alimenta", "Circuitos", "Potência instalada (VA)", "Demanda (kVA)"], A.quadros.map(function (Q) {
+      return [Q.nome, Q.alimentadoPor || "ponto de entrega", Q.alimenta.join(", ") || "-", String(Q.circuitos.length), br(Q.total.va, 0), Q.demanda ? br(Q.demanda.totalKVA, 2) + " (QiBuilder)" : "PENDENTE"];
+    }), ["", "", "", "r", "r", "r"]);
+    s.p("Cadeia: " + (A.cadeia || quadrosOrdem(A)) + ". Pontos: " + (p.luz || 0) + " de iluminação, " + (p.tomada || 0) + " de tomada/força, " + (p.comando || 0) + " comandos. Eletrodutos: " + br(R.eletrodutos_m, 1) + " m; eletrocalhas: " + br(R.eletrocalhas_m, 1) + " m (medidos no traçado do projeto).");
+    return s;
+  }
+  function sDemandaQ(A) {
+    var s = new Sec("demanda", "4. Fornecimento e demanda");
+    s.p("Tensões de fornecimento lidas do arquivo: " + (A.tensoes || "não lidas") + ".");
+    s.p("Demanda: a dos relatórios \"Cálculo da demanda\" que o QiBuilder gera e que vêm no próprio arquivo, quadro a quadro. Quadro sem relatório fica com a demanda PENDENTE: o OrçaPRO não aplica a conta da CEMIG para residência a um projeto importado, nem inventa fator de demanda.");
+    A.quadros.forEach(function (Q) {
+      if (!Q.demanda) { s.alerta(Q.nome + ": demanda PENDENTE — o arquivo não trouxe o relatório \"Cálculo da demanda - " + Q.nome + "\"." + (Q.alimentador ? " O alimentador do " + Q.nome + " não foi conferido pela demanda." : "")); return; }
+      var d = Q.demanda;
+      if (d.linhas.length) s.tab(Q.nome + " — fonte: " + d.fonte, ["Tipo de carga", "Instalada (kVA)", "FD (%)", "Demanda (kVA)"], d.linhas.map(function (l) { return [txt(l.tipo), br(l.instaladaKVA, 2), br(l.fdPct, 2), br(l.demandaKVA, 2)]; }).concat([["TOTAL", "", "", br(d.totalKVA, 2)]]), ["", "r", "r", "r"]);
+      else s.p(Q.nome + ": demanda " + br(d.totalKVA, 2) + " kVA — fonte: " + d.fonte + " (só o total foi lido).");
+    });
+    s.p("Padrão de entrada (caixa de medição, poste, ramal): não vem no arquivo de fiação do QiBuilder — detalhar no projeto do padrão de entrada conforme a concessionária.");
+    return s;
+  }
+  function sCargasQ(A) {
+    var s = new Sec("cargas", "5. Quadros de cargas");
+    s.p("Potências por circuito e por fase somadas pelo OrçaPRO a partir dos pontos do projeto (o quadro alimentado em cascata entra como uma linha, com a carga instalada dele inteira). Fases R, S e T em W.");
+    A.quadros.forEach(function (Q) {
+      var al = Q.alimentador;
+      var lin = Q.circuitos.map(function (c) {
+        return [String(c.numero), c.nome + (c.reserva ? " (reserva)" : ""), c.esquema, String(c.tensaoV), br(c.va, 0), br(c.w, 0), c.fases || "-", c.R ? br(c.R, 0) : "", c.S ? br(c.S, 0) : "", c.T ? br(c.T, 0) : "",
+          c.dim.ib == null ? "-" : br(c.dim.ib, 1), sec(c.dim.secao), c.dim.In == null ? "-" : String(c.dim.In), c.dim.curva || "-", c.dim.icnKA == null ? "-" : br(c.dim.icnKA, 1), c.dim.dvParcial == null ? "-" : br(c.dim.dvParcial, 2),
+          c.problemas.length ? c.problemas.map(function (p) { return p.texto; }).join(" ") : "sem observação"];
+      });
+      lin.push(["TOTAL", "", "", "", br(Q.total.va, 0), br(Q.total.w, 0), "", br(Q.total.R, 0), br(Q.total.S, 0), br(Q.total.T, 0), "", "", "", "", "", "", "desequilíbrio entre fases " + br(Q.desequilibrioPct, 1) + " %"]);
+      s.tab("Quadro " + Q.nome + (Q.alimentadoPor ? " — alimentado pelo " + Q.alimentadoPor : " — raiz da cascata") + (al ? " · alimentador " + sec(al.secao) + " mm², disjuntor " + (al.disjuntor.nome || (al.disjuntor.In + " A")) : "") + (Q.demanda ? " · demanda " + br(Q.demanda.totalKVA, 2) + " kVA (QiBuilder)" : " · demanda PENDENTE"),
+        ["Circ.", "Descrição", "Esquema", "Tensão (V)", "Pot. (VA)", "Pot. (W)", "Fases", "R (W)", "S (W)", "T (W)", "IB (A)", "Seção (mm²)", "Disj. (A)", "Curva", "Icn (kA)", "ΔV parc. (%)", "Observação do OrçaPRO"],
+        lin, ["", "", "", "r", "r", "r", "", "r", "r", "r", "r", "r", "r", "", "r", "r", ""]);
+    });
+    return s;
+  }
+  function sDimQ(A) {
+    var T = TB(), s = new Sec("dimensionamento", "6. Dimensionamento circuito a circuito"), i2v = br(T.COORD.i2.valor, 2), tot = { ok: 0, nao: 0, nc: 0 }, nFca = 0, nC = 0;
+    s.p(T.n5410(T.COORD.item) + ": " + T.COORD.texto + ". Iz = Iz,tabela × FCA × condutores em paralelo. Premissa para b): disjuntor NBR NM 60898 (I2 = " + i2v + "·In — " + T.COORD.i2.fonte + "); com ela, b) equivale a In ≤ Iz. Dispositivo que não é disjuntor: b) fica \"não conferido\". " +
+      "Acima de 95 mm², as Tabelas 36 e 38 só usam células em que o texto da NBR 5410:2004 confere com a IEC 60364-5-52:2009; onde as duas divergem vale o menor valor; método D acima de 95 mm² fica não conferido. Circuitos de reserva não entram (sem carga definida). O limite de queda de tensão é do circuito terminal; no alimentador o valor só é mostrado.");
+    A.quadros.forEach(function (Q) {
+      var lin = [];
+      Q.circuitos.forEach(function (c) {
+        nC++; if (c.dim.fcaLido != null) nFca++;
+        if (c.reserva) return;
+        var k = c.conf, cp = c.dim.cap, ct = contaConf([k.ibIn, k.inIz].concat(c.alimentador ? [] : [k.dv]));
+        tot.ok += ct.ok; tot.nao += ct.nao; tot.nc += ct.nc;
+        lin.push([String(c.numero), c.nome, c.dim.ib == null ? "-" : br(c.dim.ib, 1), c.dim.In == null ? "-" : String(c.dim.In), sec(c.dim.secao), cp ? cp.ref : (c.dim.metodo || "-"), cp ? String(cp.n) : "-", cp ? br(cp.izTabela, 1) + " (" + cp.tabela + ")" : "-",
+          c.dim.fcaLido == null ? "não lido" : br(c.dim.fcaLido, 2), cp ? br(cp.iz, 1) : "-", simQ(k.ibIn), simQ(k.inIz), simQ(k.i2), c.dim.dvParcial == null ? "-" : br(c.dim.dvParcial, 2) + (c.alimentador ? " (alimentador: sem limite aplicado)" : " " + simQ(k.dv))]);
+      });
+      s.tab(Q.nome, ["Circ.", "Descrição", "IB (A)", "In (A)", "Seção (mm²)", "Mét.", "Carreg.", "Iz,tab (A)", "FCA (QiBuilder)", "Iz (A)", "IB ≤ In", "In ≤ Iz", "I2 ≤ " + i2v + "·Iz", "ΔV parc. (%)"], lin, ["", "", "r", "r", "r", "", "r", "r", "r", "r", "", "", "", "r"]);
+    });
+    A.quadros.forEach(function (Q) { if (Q.alimentador && !Q.alimentador.noQuadroDeMontante) { nC++; if (Q.alimentador.fcaLido != null) nFca++; } });
+    s.p("Resumo: " + tot.ok + " verificação(ões) atendida(s), " + tot.nao + " não atendida(s), " + tot.nc + " não conferida(s) (sem método/tabela ou sem dado no arquivo). FCA lido do QiBuilder em " + nFca + " de " + nC + " circuito(s) (terminais e alimentadores).");
+    return s;
+  }
+  function sAlimQ(A) {
+    var T = TB(), s = new Sec("alimentadores", "7. Alimentadores dos quadros em cascata"), i2v = br(T.COORD.i2.valor, 2);
+    s.p("Cada quadro tem o seu alimentador, conferido pela DEMANDA do quadro alimentado (a do relatório do QiBuilder), não pela carga instalada: IB = demanda / (√3 · V). Sem relatório de demanda o alimentador fica não conferido. O disjuntor do alimentador está no quadro de montante (o da raiz, no ponto de entrega).");
+    var lin = A.quadros.filter(function (Q) { return Q.alimentador; }).map(function (Q) {
+      var a = Q.alimentador, cp = a.cap;
+      return [Q.nome, a.de, a.esquema, sec(a.secao) + (a.paralelos > 1 ? " × " + a.paralelos : ""), a.comprimento == null ? "não lido" : br(a.comprimento, 2), (a.disjuntor.nome || "-"), Q.demanda ? br(Q.demanda.totalKVA, 2) : "PENDENTE",
+        a.ib == null ? "-" : br(a.ib, 1), cp ? cp.ref + ", " + cp.n + " carreg." : "-", a.fcaLido == null ? "não lido" : br(a.fcaLido, 2), cp ? br(cp.iz, 1) : "-", simQ(a.conf.ibIn), simQ(a.conf.inIz), simQ(a.conf.i2), a.dvParcial == null ? "-" : br(a.dvParcial, 2)];
+    });
+    if (lin.length) s.tab("Alimentadores", ["Quadro alimentado", "Sai de", "Esquema", "Seção (mm²)", "Comprimento (m)", "Disjuntor", "Demanda (kVA)", "IB (A)", "Método", "FCA (QiBuilder)", "Iz (A)", "IB ≤ In", "In ≤ Iz", "I2 ≤ " + i2v + "·Iz", "ΔV parc. (%)"], lin, ["", "", "", "r", "r", "", "r", "r", "", "r", "r", "", "", "", "r"]);
+    else s.p("Nenhum alimentador lido no arquivo (quadro único).");
+    A.quadros.forEach(function (Q) { var a = Q.alimentador; if (a && a.problemas.length) s.alerta("Alimentador do " + Q.nome + ": " + a.problemas.map(function (p) { return p.texto; }).join(" ")); });
+    s.p("Queda de tensão: o arquivo traz a parcial de cada alimentador e de cada circuito; a total (do ponto de entrega ao ponto mais distante, somando a cascata) não foi refeita — pendência na seção 14.");
+    return s;
+  }
+  function sCurtoQ(A) {
+    var T = TB(), s = new Sec("curto", "8. Curto-circuito, capacidade de interrupção e seletividade"), C = A.curto;
+    if (!C) { s.alerta("Curto-circuito não calculado: o motor (js/qibeletrica.js) não carregou — capacidade de interrupção e seletividade não conferidas."); return s; }
+    if (C.icc0kA == null) s.alerta("Icc presumida no ponto de entrega não informada: a capacidade de interrupção dos disjuntores fica NÃO CONFERIDA (não se adota valor padrão). Informe o valor da concessionária na importação.");
+    else s.p("Icc presumida no ponto de entrega: " + br(C.icc0kA, 2) + " kA (informada na importação); VL = " + br(C.VL, 0) + " V. Curto trifásico simétrico. Fator de tensão c = " + br(C.cMax || 1, 2) + " (" + (C.fonteC || "sem fator") + ") na Icc máxima. Zs = c · VL / (√3 · Icc0) = " + br(C.Zs * 1000, 2) + " mΩ. Resistência do cabo R = r · L / (1000 · n), r em Ω/km da " + T.FONTES.LAPP + ", cobre, a menor entre as classes 2 e 5 a 20 °C para a Icc máxima e a maior corrigida para " + T.RESISTENCIA.tCondutor + " °C para a trifásica informativa; L é o comprimento que o QiBuilder grava em cada alimentador. " +
+      "Icc máx = c · VL / (√3 · √(Zs² + ΣR²)): Zs tomada toda reativa e a reatância dos cabos desprezada (sem fonte para ela) — as duas hipóteses dão a maior corrente, o lado seguro para a capacidade de interrupção. Icc trifásica a 70 °C = VL / (√3 · (VL/(√3·Icc0) + ΣR70)), só informativa — NÃO é a Icc mínima: a mínima fase-terra no fim de cada circuito fica pendente (seção 14). Cada disjuntor é comparado com a Icc máx do quadro onde está instalado (o do alimentador, com a do quadro de montante).");
+    s.tab("Icc por quadro", ["Quadro", "Alimentado por", "Trecho (seção × comprimento)", "R20 trecho (mΩ)", "Icc máx (kA)", "Icc trifásica a 70 °C (informativa) (kA)", "Observação"], C.quadros.map(function (q) {
+      var t = q.trecho; return [q.nome, q.pai, (t.S ? sec(t.S) + " mm²" + (t.n > 1 ? " ×" + t.n : "") : "-") + " × " + (t.L ? br(t.L, 2) + " m" : "-"), br(t.Rmin * 1000, 3), q.iccMaxKA != null ? br(q.iccMaxKA, 2) : "não calculada", q.iccMinKA != null ? br(q.iccMinKA, 2) : "não calculada", txt(t.nota)];
+    }), ["", "", "", "r", "r", "r", ""]);
+    var ct = contaConf(arr(C.dispositivos).map(function (d) { return d.ok; }));
+    s.p("Capacidade de interrupção (Icn do disjuntor ≥ Icc máx no ponto, " + T.n5410("5.3.5.5.1") + "): " + ct.ok + " atende(m), " + ct.nao + " não atende(m), " + ct.nc + " não conferido(s) de " + arr(C.dispositivos).length + ". A norma admite Icn menor só com proteção de retaguarda a montante coordenada pelo fabricante: essa associação não vem no arquivo e não foi conferida — sem ela, o \"NÃO atende\" vale.");
+    var ruins = arr(C.dispositivos).filter(function (d) { return d.ok === false; });
+    if (ruins.length) s.tab("Dispositivos que não atendem", ["Onde", "Dispositivo", "In (A)", "Icn (kA)", "Icc máx (kA)", "Situação"], ruins.map(function (d) { return [d.onde, d.o, d.In == null ? "-" : String(d.In), br(d.capKA, 1), br(d.iccKA, 2), "NÃO atende"]; }), ["", "", "r", "r", "r", ""]);
+    s.p("Seletividade amperimétrica básica (In do disjuntor de montante maior que o de cada disjuntor do quadro alimentado). É condição necessária, não suficiente: a seletividade completa pede as curvas do fabricante e fica pendente.");
+    s.tab("Seletividade básica", ["Quadro", "Disjuntor de montante", "In montante (A)", "Maior a jusante", "In (A)", "Situação"], arr(C.seletividade).map(function (x) {
+      return [x.quadro, x.montante || "-", x.inMontante == null ? "-" : String(x.inMontante), x.maiorJusante.nome, String(x.maiorJusante.In), simQ(x.ok)];
+    }), ["", "", "r", "", "r", ""]);
+    return s;
+  }
+  function sOcupQ(A) {
+    var T = TB(), s = new Sec("eletrodutos", "9. Eletrodutos e ocupação"), O = A.ocupacao || {};
+    s.p(T.n5410(T.ELETRODUTO.item) + ": " + T.ELETRODUTO.texto + ". A ficha do fabricante (" + T.OCUPACAO.fonte + ") não dá o diâmetro interno: a conferência usa o DN mínimo que ela indica para o número de condutores (todos contados como a maior seção do trecho — " + T.OCUPACAO.regra + "). Só eletroduto de PVC; aço e eletrocalha ficam fora. A fiação de cada trecho é a do roteamento da prancha (do quadro ao ponto pelos condutos do arquivo).");
+    if (!O.conferido) { s.alerta("Ocupação NÃO conferida: o roteamento da fiação ou a ficha do fabricante não carregou."); return s; }
+    s.p("Eletrodutos de PVC com fiação roteada: " + O.n + " · atendem o DN mínimo: " + O.ok + " · abaixo do mínimo: " + O.ruim.length + " · fora da ficha (não conferidos): " + O.fora + (O.semFio ? " · sem fiação roteada (não conferidos): " + O.semFio : "") + ".");
+    O.ruim.slice(0, 40).forEach(function (t) { s.alerta("Abaixo do mínimo: " + t); });
+    if (O.ruim.length > 40) s.alerta("… e mais " + (O.ruim.length - 40) + " eletroduto(s) abaixo do mínimo.");
+    return s;
+  }
+  function sCabosQ(A) {
+    var s = new Sec("cabos", "10. Cabos"), CB = A.cabos || {}, ks = Object.keys(CB.porSecao || {}).map(Number).sort(function (a, b) { return a - b; });
+    s.p("Cabo dos circuitos terminais MEDIDO nos condutos do projeto: comprimento de cada trecho de eletroduto/eletrocalha por onde a fiação do circuito passa (do quadro a cada ponto e do interruptor à luminária) × o número de condutores (fases, neutro, proteção e retornos). Pontos sem eletroduto até o quadro: cabo ESTIMADO (" + txt(CB.criterio) + "). Alimentadores: o comprimento que o QiBuilder grava em cada um × condutores. Sem perdas nem sobras.");
+    s.tab("Metros de cabo por seção", ["Seção (mm²)", "Medido nos condutos (m)", "Estimado (m)", "Alimentadores (m)", "Total (m)"], ks.map(function (k) { var x = CB.porSecao[k]; return [sec(k), br(x.medido, 1), br(x.estimado, 1), br(x.alimentadores, 1), br(x.medido + x.estimado + x.alimentadores, 1)]; })
+      .concat([["TOTAL", br(CB.medido, 1), br(CB.estimado, 1), br(CB.alimentadores, 1), br(CB.medido + CB.estimado + CB.alimentadores, 1)]]), ["r", "r", "r", "r", "r"]);
+    if (CB.pontosSem) s.alerta(CB.pontosSem + " ponto(s) sem eletroduto até o quadro: " + br(CB.estimado, 1) + " m de cabo ESTIMADO (critério RA). Trace os eletrodutos no QiBuilder para o cabo sair medido.");
+    if (arr(CB.alimSemComprimento).length) s.alerta("Alimentador sem comprimento no arquivo (cabo fora da soma): " + CB.alimSemComprimento.join(", ") + ".");
+    return s;
+  }
+  function sProtecaoQ(A) {
+    var T = TB(), s = new Sec("protecao", "11. DR, DPS e aterramento");
+    s.alerta("DR e DPS NÃO conferidos: o arquivo de fiação do QiBuilder não traz os dispositivos de cada quadro nem a lista de circuitos protegidos por DR. Conferir contra a " + T.n5410(T.DR.item) + " (casos: " + ["a", "b", "c", "d"].map(function (k) { return k + ") " + T.DR.casos[k]; }).join("; ") + ") e a " + T.n5410(T.DPS.item) + " antes de assinar.");
+    s.p("Aterramento (eletrodo, condutor de aterramento, equipotencialização principal) e esquema de aterramento: não vêm no arquivo de fiação — detalhar no projeto do padrão de entrada conforme a concessionária. Circuitos com esquema \"+T\" no quadro de cargas levam condutor de proteção (lido do arquivo).");
+    return s;
+  }
+  function sNr10Q(A) {
+    var T = TB(), s = new Sec("nr10", "12. NR-10 — itens de segurança do memorial (10.4.9 a–f)"), nOk = A.circuitos.filter(function (c) { return !c.reserva && c.conf.ibIn === true && c.conf.inIz === true; }).length, nT = A.circuitos.filter(function (c) { return !c.reserva; }).length;
+    var conteudo = {
+      a: "condutor de proteção nos circuitos com esquema \"+T\" (lido do arquivo); DR e DPS não lidos do arquivo — a definir e conferir pelo RT (seção 11).",
+      b: "circuitos numerados por quadro (" + quadrosOrdem(A) + "), com descrição, no quadro de cargas (seção 5).",
+      c: "restrições de acesso aos quadros e sinalização de impedimento de reenergização: a definir pelo RT.",
+      d: "temperatura ambiente na referência da " + T.T40.item + " (" + T.T40.referencia_C + " °C) e fatores de agrupamento do QiBuilder; classificação das influências externas do local: a definir pelo RT.",
+      e: "disjuntores termomagnéticos (sobrecarga e curto-circuito) lidos do arquivo, com a corrente nominal e a capacidade de interrupção de cada um; DR e DPS: não lidos.",
+      f: "IB ≤ In ≤ Iz conferido em " + nOk + " de " + nT + " circuito(s) com carga (seção 6); capacidade de interrupção e seletividade na seção 8" + (A.curto && A.curto.icc0kA == null ? " (não conferida: falta a Icc do ponto de entrega)" : "") + "."
+    };
+    NR10.forEach(function (n) { s.li("NR-10 " + n[2] + " — " + n[1] + ": " + conteudo[n[0]]); });
+    return s;
+  }
+  function sQuantQ(A) {
+    var s = new Sec("materiais", "13. Quantitativos"), Q = A.quantitativos || {};
+    function tab(tit, m, un, dec) { var ks = Object.keys(m || {}).sort(); if (!ks.length) return; s.tab(tit, ["Item", "Quant. (" + un + ")"], ks.map(function (k) { return [k, br(m[k], dec || 0)]; }), ["", "r"]); }
+    tab("Luminárias / pontos de luz", Q.luminarias, "un"); tab("Tomadas e pontos de força", Q.tomadas, "un"); tab("Interruptores e comandos", Q.comandos, "un");
+    tab("Caixas e conduletes de passagem", Q.caixas, "un"); tab("Eletrodutos", Q.eletrodutos, "m", 1); tab("Eletrocalhas", Q.eletrocalhas, "m", 1); tab("Acessórios de eletrocalha", Q.acessoriosEletrocalha, "un");
+    s.p("Comprimentos medidos no traçado do projeto (eixo, com as descidas verticais até cada caixa), sem perdas nem sobras. Cabos: seção 10. Códigos SINAPI: no orçamento do modelo, depois de \"Colocar no modelo\" (nenhum código é atribuído aqui).");
+    return s;
+  }
+  function gerarCascata(A, opc) {
+    var titulo0 = "Memorial descritivo e de cálculo — instalações elétricas";
+    if (!A || !A.ok || !arr(A.circuitos).length) return { ok: false, motivo: A && A.motivo ? A.motivo : "Sem circuitos no projeto importado.", titulo: titulo0, secoes: [], html: "", texto: "", pendencias: [], indefinidos: 0 };
+    var pend = pendenciasCascata(A, opc);
+    var sp = sPendencias(pend); sp.titulo = "14. Pendências e itens sem fonte"; sp.blocos.forEach(function (b) { if (b.t === "p") b.x = b.x.replace("enquanto houver item vermelho", "para assinatura enquanto houver item vermelho"); });
+    var st = sTermo(A, opc, pend, "14"); st.titulo = "15. Termo do responsável técnico";
+    var secs = [sIdentQ(A, opc), sNormasQ(A), sOrigemQ(A), sDemandaQ(A), sCargasQ(A), sDimQ(A), sAlimQ(A), sCurtoQ(A), sOcupQ(A), sCabosQ(A), sProtecaoQ(A), sNr10Q(A), sQuantQ(A), sp, st];
+    var R = montarDoc(secs, pend, opc, titulo0, "14", true);
+    R.materiais = []; R.cascata = true;
+    return R;
   }
 
   /* ------------------------------------------------------------------ SAÍDA */
@@ -473,13 +713,22 @@
   }
   function gerar(A, opc) {
     opc = opc || {};
-    var T = TB(), titulo0 = "Memorial descritivo e de cálculo — instalações elétricas";
+    /* ⚠ projeto importado do QiBuilder (vários quadros em cascata, demanda dos relatórios dele): outro conjunto de seções, a mesma saída */
+    if (A && A.cascata) return gerarCascata(A, opc);
+    var titulo0 = "Memorial descritivo e de cálculo — instalações elétricas";
     if (!A || !A.ok || !arr(A.circuitos).length) return { ok: false, motivo: A && A.motivo ? A.motivo : "Sem circuitos analisados: rode \"Circuitos e quadro\" antes do memorial.", titulo: titulo0, secoes: [], html: "", texto: "", pendencias: [], indefinidos: 0 };
     var P = PL(), mats = opc.materiais || null;
     if (!mats && P && P.materiais) { try { mats = P.materiais(A, opc); } catch (e) { mats = null; } }
     var o2 = {}; Object.keys(opc).forEach(function (k) { o2[k] = opc[k]; }); o2.materiais = mats || [];
-    var pend = pendencias(A, o2), sit = situacao(pend), data = txt(opc.data) || hoje();
+    var pend = pendencias(A, o2);
     var secs = [sIdent(A, o2, pend), sNormas(A), sFornecimento(A), sCargas(A, o2), sDivisao(A), sDemanda(A), sDimensionamento(A), sEletrodutos(A), sQuadro(A), sAterramento(A, o2), sNr10(A), sMateriais(A, o2, mats), sPendencias(pend), sTermo(A, o2, pend)];
+    var R = montarDoc(secs, pend, opc, titulo0, "13", false);
+    R.materiais = mats || [];
+    return R;
+  }
+  /* a saída comum (capa, sumário, html, texto, limpeza de indefinidos) — a da casa sai byte a byte igual à de antes do modo cascata */
+  function montarDoc(secs, pend, opc, titulo0, secPend, capaCompleta) {
+    var T = TB(), sit = situacao(pend, secPend), data = txt(opc.data) || hoje();
     var titulo = titulo0 + (opc.obra ? " — " + txt(opc.obra) : "");
     var indef = 0;
     function limpa(s) { s = txt(s); if (RE_INDEF.test(s)) { indef++; return s.replace(/\b(undefined|NaN|null|Infinity)\b/g, "[valor indefinido]"); } return s; }
@@ -494,17 +743,18 @@
       s.itens = itensDe(s);
     });
     var cap = "<div class=\"capa\">" + (opc.logo ? "<img src=\"" + esc(opc.logo) + "\" alt=\"\" style=\"max-height:56px;float:right\">" : "") + "<h1>" + esc(titulo) + "</h1><div>" + esc((txt(opc.numero) ? opc.numero + " " : "") + (txt(opc.revisao) || "R00") + " — " + data) + "</div>" +
+      (capaCompleta ? "<p>" + [["Obra", txt(opc.obra) || "[OBRA]"], ["Local", txt(opc.local) || "[ENDEREÇO DA OBRA]"], ["Responsável técnico", (txt(opc.responsavel) || "[NOME DO RESPONSÁVEL TÉCNICO]") + (txt(opc.registro) ? " — " + txt(opc.registro) : "")]].map(function (x) { return "<b>" + esc(x[0]) + ":</b> " + esc(x[1]); }).join("<br>") + "</p>" : "") +
       "<p class=\"sit\" style=\"color:" + (sit.ok ? "#1b6e3c" : "#a3352b") + "\">" + esc(sit.texto) + "</p></div>";
-    var nav = "<nav><ol>" + secs.map(function (s) { return "<li><a href=\"#s-" + s.id + "\">" + esc(s.titulo.replace(/^\d+\.\s*/, "")) + "</a></li>"; }).join("") + "</ol></nav>";
+    var nav = (capaCompleta ? "<h2 id=\"s-sumario\">Sumário</h2>" : "") + "<nav><ol>" + secs.map(function (s) { return "<li><a href=\"#s-" + s.id + "\">" + esc(s.titulo.replace(/^\d+\.\s*/, "")) + "</a></li>"; }).join("") + "</ol></nav>";
     var corpo = secs.map(function (s) { return "<h2 id=\"s-" + s.id + "\">" + esc(s.titulo) + "</h2>" + s.blocos.map(htmlBloco).join(""); }).join("");
     var html = "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>" + esc(titulo) + "</title><style>" + CSS + "</style></head><body>" + cap +
       "<p class=\"aviso\">" + esc(T.NORMA.ressalva) + "</p>" + nav + corpo + "</body></html>";
     var texto = titulo + "\n" + (txt(opc.numero) ? opc.numero + " " : "") + (txt(opc.revisao) || "R00") + " — " + data + "\n" + sit.texto + "\n\n" + secs.map(function (s) { return s.titulo + "\n" + s.blocos.map(textoBloco).join("\n"); }).join("\n\n");
-    return { ok: true, titulo: titulo, secoes: secs.map(function (s) { return { id: s.id, titulo: s.titulo, itens: s.itens, blocos: s.blocos }; }), html: html, texto: texto, pendencias: pend, situacao: sit, indefinidos: indef, materiais: mats || [] };
+    return { ok: true, titulo: titulo, secoes: secs.map(function (s) { return { id: s.id, titulo: s.titulo, itens: s.itens, blocos: s.blocos }; }), html: html, texto: texto, pendencias: pend, situacao: sit, indefinidos: indef };
   }
 
   var EleMemorial = { VERSAO: 1, gerar: gerar, pendencias: pendencias, referencias: referencias, memoriaCircuito: memoriaCircuito, memoriaAlimentador: memoriaAlimentador, contaDemanda: contaDemanda,
-    quedaTerminal: quedaTerminal, secaoCapacidade: secaoCapacidade, secaoQueda: secaoQueda, situacao: situacao };
+    quedaTerminal: quedaTerminal, secaoCapacidade: secaoCapacidade, secaoQueda: secaoQueda, situacao: situacao, simQ: simQ };
   global.EleMemorial = EleMemorial;
   if (typeof module !== "undefined" && module.exports) module.exports = EleMemorial;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
