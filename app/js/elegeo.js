@@ -62,6 +62,7 @@
     elet_corrugado_ref:     { tipo: "corrugado", prefixo: "eletroduto_corrugado_laranja_", nome: "corrugado reforçado laranja" },
     elet_roscavel:          { tipo: "rigido", prefixo: "eletroduto_pvc_roscavel_", luva: "luva_roscavel_", bucha: "bucha_arruela_", nome: "PVC rígido roscável" },
     elet_soldavel:          { tipo: "rigido", prefixo: "eletroduto_pvc_soldavel_", nome: "PVC rígido soldável" },
+    elet_aco:               { tipo: "rigido", prefixo: "eletroduto_aco_galvanizado_", nome: "aço galvanizado" },   /* sem item no catálogo: o diâmetro sai do DN e fica "a conferir" */
     elet_flexivel_metalico: { tipo: "espiral", ids: { 20: "eletroduto_flex_metalico_1_2", 25: "eletroduto_flex_metalico_3_4", 32: "eletroduto_flex_metalico_1" }, nome: "flexível metálico (sealtubo)" }
   };
   /* ⚠ PROPORÇÕES DECLARADAS (o catálogo não traz): altura da onda do corrugado = fração da espessura DE−DI, raio da curva do corrugado, luva soldável */

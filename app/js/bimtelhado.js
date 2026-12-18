@@ -1050,6 +1050,15 @@
   function medirForma(f) {
     var T = TF(), A = T.areaDesenvolvida(f), Lw = num(f.fim, 0) - num(f.inicio, 0), tp = f.forma.tipo;
     if (A > 0) { f.area = r6(A); f.volume = r6(A * num(f.espessura, 0)); }
+    /* ⚠ as águas (facetas planas da curva) somavam MENOS que a área desenvolvida — o quantitativo por água (fibrocimento até/acima
+       de 10°, bimcobertura.quantitativo) e o IFC liam a soma das facetas, e a perna do calandrado nem entrava. Cada água recebe a
+       sua PARTE da área desenvolvida (proporcional à faceta); a área plana da faceta fica em areaFaceta. */
+    var S = 0; arr(f.aguasCalc).forEach(function (a) { S += num(a.area, 0); });
+    if (A > 0 && S > 0) {
+      var kA = A / S;
+      arr(f.aguasCalc).forEach(function (a) { a.areaFaceta = a.area; a.area = r6(a.area * kA); });
+      arr(f.aguasResumo).forEach(function (a) { a.area = r6(num(a.area, 0) * kA); });
+    }
     f.cumeeira = tp === "calandrado" || tp === "mansarda" || tp === "lanternim" ? r6(Lw) : 0;
     f.espigao = 0; f.rincao = 0; f.linhas = [];
     f.calhaCentral = tp === "borboleta" ? r6(Lw) : (tp === "ondulado" ? r6(Lw * Math.max(0, num(f.forma.ondas, 1) - 1)) : 0);

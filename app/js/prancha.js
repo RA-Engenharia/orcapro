@@ -72,8 +72,27 @@
   var MODELOS_CARIMBO = [{ id: 'RA', nome: 'RA (padrão do escritório)' }, { id: 'simples', nome: 'Simples' }];
   function r2(v) { return Math.round(v * 100) / 100; }
   function modeloCarimbo(pr) { return pr && pr.carimbo && pr.carimbo.modelo === 'RA' ? 'RA' : 'simples'; }
+  /* CARIMBO DA CONTA (17/12/2026): o escritório que trouxe o próprio carimbo
+     (importado da folha do QiBuilder pelo js/qibcarimbo.js) tem o modelo
+     gravado no cadastro da empresa. Com ele, toda folha de carimbo "RA" sai com
+     o desenho DELE, pelas mesmas primitivas — tela, PDF e DXF sem mudar.
+     ⚠ Sem modelo gravado (a conta da RA e todas as outras) nada aqui muda.
+     ⚠ Em RETRATO continua o RA: o modelo é uma coluna da altura da folha e não
+       cabe no pé. `usarCarimboConta(t)` fixa o modelo (testes); null = sem. */
+  var CARIMBO_CONTA_FIXO;
+  function QC() { return global.QibCarimbo || (typeof require === 'function' ? (function () { try { return require('./qibcarimbo.js'); } catch (e) { return null; } })() : null); }
+  function carimboConta() {
+    var q = QC(), t = null;
+    if (!q) return null;
+    if (CARIMBO_CONTA_FIXO !== undefined) t = CARIMBO_CONTA_FIXO;
+    else { try { t = global.Empresa && global.Empresa.carimboConta ? global.Empresa.carimboConta() : null; } catch (e) { t = null; } }
+    return t ? q.validar(t) : null;
+  }
+  function usarCarimboConta(t) { CARIMBO_CONTA_FIXO = t; }
   function geometriaRA(formato, orientacao) {
     var f = FORMATOS[formato] ? formato : 'A1', p = papel(f, orientacao), me = CARIMBO_RA.margens.esquerda, m = CARIMBO_RA.margens.demais;
+    var tc = orientacao !== 'retrato' ? carimboConta() : null;
+    if (tc) return QC().geometria(tc, p, me, m);
     var k = CARIMBO_RA.fator[f], W = r2(CARIMBO_RA.w * k), H = r2(CARIMBO_RA.h * k);
     var mold = { x: me, y: m, w: p.w - me - m, h: p.h - 2 * m }, car = { x: r2(p.w - m - W), y: r2(p.h - m - H), w: W, h: H, k: k };
     /* em pé não há coluna: o carimbo fica no pé, à direita, e a área de desenho é o que sobra acima dele */
@@ -561,6 +580,13 @@
   function carimboRA(pr, folha, projeto, empresa, geo, opts) {
     opts = opts || {};
     var g = geo || geometriaDe(pr, folha), car = g.carimbo, k = car.k || car.w / CARIMBO_RA.w, H0 = CARIMBO_RA.h, W0 = CARIMBO_RA.w;
+    var tc = g.modeloConta ? carimboConta() : null;
+    if (tc) {
+      var dc = dadosCarimbo(pr, folha, projeto, empresa), cc = (pr && pr.carimbo) || {};
+      dc.pavimento = txt(cc.pavimento || (folha && folha.pavimento) || '');
+      dc.projeto = txt(cc.projeto || (pr && pr.disciplina) || '');
+      return QC().desenhar(tc, dc, car);
+    }
     var d = dadosCarimbo(pr, folha, projeto, empresa), out = { x: car.x, y: car.y, w: car.w, h: car.h, k: k, retangulos: [], linhas: [], textos: [], logos: [], zonas: [], dados: d };
     function X(x) { return r2(x * k); }
     function Yt(y) { return r2((H0 - y) * k); }
@@ -988,7 +1014,7 @@
     CAMPOS_CARIMBO_FOLHA: CAMPOS_CARIMBO_FOLHA, CAMPOS_CARIMBO_CONJ: CAMPOS_CARIMBO_CONJ,
     listaFolhas: listaFolhas, listaVistas: listaVistas, tabelaRevisoes: tabelaRevisoes, blocoDeLista: blocoDeLista,
     /* modelo de carimbo RA e o Gerar pranchas (09/10/2026) */
-    CARIMBO_RA: CARIMBO_RA, MODELOS_CARIMBO: MODELOS_CARIMBO, CAMADAS_CARIMBO_RA: CAMADAS_CARIMBO_RA, ALT_MAIUSCULA: ALT_MAIUSCULA, ESCALAS_FOLHA: ESCALAS_FOLHA,
+    CARIMBO_RA: CARIMBO_RA, MODELOS_CARIMBO: MODELOS_CARIMBO, carimboConta: carimboConta, usarCarimboConta: usarCarimboConta, CAMADAS_CARIMBO_RA: CAMADAS_CARIMBO_RA, ALT_MAIUSCULA: ALT_MAIUSCULA, ESCALAS_FOLHA: ESCALAS_FOLHA,
     girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, autotexto: autotexto, chaveCampo: chaveCampo, camposLivres: camposLivres,
     lerCamposTexto: lerCamposTexto, camposTexto: camposTexto, carimboResolvido: carimboResolvido, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
     escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto };

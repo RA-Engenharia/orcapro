@@ -97,6 +97,16 @@
             if (fmt.dxf !== false) { var dxf = Pr.exportar(pr, "dxf"); if (dxf) R.arquivos.push({ nome: "projeto-" + base + ".dxf", dados: dxf, mime: MIME.dxf, tipo: "pranchas", formato: "dxf" }); else R.avisos.push("pranchas: o DXF não foi gerado (js/bimdxf.js)"); }
             arr(pr.avisos).forEach(function (t) { R.avisos.push("pranchas: " + t); });
             if (pr.verificacao && pr.verificacao.sobreposicoes) R.avisos.push("pranchas: " + pr.verificacao.sobreposicoes + " texto(s) sobreposto(s) — conferir antes de emitir");
+            /* a mesma prancha no padrão da referência (js/eleprancharef.js) vai como arquivo A MAIS: o PDF de
+               sempre não muda de forma (quem já emite por ele continua igual) */
+            var PRF = global.ElePranchaRef;
+            if (PRF && PRF.gerar && PRF.deAnalise && fmt.referencia !== false) {
+              try {
+                var rf = PRF.gerar(PRF.deAnalise(A, { estado: opc.estado }), o2), pdfR = rf && rf.ok ? Pr.exportar(rf, "pdf") : null;
+                if (pdfR) R.arquivos.push({ nome: "projeto-" + base + "-padrao-referencia.pdf", dados: pdfR, mime: MIME.pdf, tipo: "pranchas", formato: "pdf" });
+                else R.avisos.push("pranchas (padrão da referência): " + (rf ? arr(rf.avisos).join(" ") : "não gerada"));
+              } catch (eR) { R.avisos.push("pranchas (padrão da referência): " + (eR && eR.message ? eR.message : eR)); }
+            }
           }
         } catch (e3) { nao("pranchas: " + (e3 && e3.message ? e3.message : e3)); }
       }

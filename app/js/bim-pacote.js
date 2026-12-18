@@ -12165,6 +12165,49 @@ partes.push(w / 9);
 base.tris = w === T.length ? T : T.subarray(0, w); base.partes = partes;
 return base;
 };
+var IFCINST_TIPOS = { IFCFLOWSEGMENT: 1, IFCPIPESEGMENT: 1, IFCFLOWTERMINAL: 1, IFCFLOWCONTROLLER: 1, IFCFLOWFITTING: 1, IFCLIGHTFIXTURE: 1, IFCCABLESEGMENT: 1, IFCCABLECARRIERSEGMENT: 1 };
+var IFCINST_CODIGOS = { IFCRELDEFINESBYTYPE: 781010003, IFCRELDEFINESBYPROPERTIES: 4186316022, IFCRELASSIGNSTOGROUP: 1307041759, IFCPRESENTATIONLAYERASSIGNMENT: 2022622350 };
+S._ifcInstLista = function () {
+var out = [], rem = S._remEd || {};
+(S.modelos || []).forEach(function (mo) {
+if (typeof mo.mid !== 'number' || mo.sintetico || mo.editor || mo.visivel === false) return;
+mo.elementos.forEach(function (e) {
+var t = String(e.tipo).toUpperCase();
+if (IFCINST_TIPOS[t] && !rem[e.uid]) out.push({ uid: e.uid, id: e.id, mid: mo.mid, arq: mo.nome, classe: t, nome: e.nomeIfc || '' });
+});
+});
+return out;
+};
+S._ifcInstPeca = function (uid) {
+var mo = modeloDaPeca(uid), ms = malhasDaPeca(uid), el = null;
+if (!mo) return null;
+for (var q = 0; q < mo.elementos.length; q++) if (mo.elementos[q].uid === uid) { el = mo.elementos[q]; break; }
+if (!el) return null;
+var caixa = null;
+try {
+if (ms.length) {
+try { modelRoot.updateMatrixWorld(true); } catch (_) {}
+var bx = new THREE.Box3(), b1 = new THREE.Box3(), alguma = false;
+ms.forEach(function (m) { try { b1.setFromObject(m); if (isFinite(b1.min.x) && !b1.isEmpty()) { bx.union(b1); alguma = true; } } catch (_) {} });
+if (alguma) caixa = { min: [bx.min.x, bx.min.y, bx.min.z], max: [bx.max.x, bx.max.y, bx.max.z] };
+}
+} catch (_) {}
+return { uid: uid, id: el.id, mid: mo.mid, arq: mo.nome, classe: String(el.tipo).toUpperCase(), nome: el.nomeIfc || '', caixaMalha: caixa };
+};
+S._ifcInstAdapt = function (mid) {
+var api = S.api, esc = unidadePrefixoBase(mid, 'LENGTHUNIT'); if (esc == null) esc = 1;
+return {
+mid: mid, escala: esc,
+linha: function (id) { try { return api.GetLine(mid, id, false); } catch (_) { return null; } },
+nomeClasse: function (id) { try { return api.GetNameFromTypeCode(api.GetLineType(mid, id)); } catch (_) { return ''; } },
+idsDoTipo: function (nome) {
+var cod = IFCINST_CODIGOS[nome], out = [];
+if (cod == null) return out;
+try { var v = api.GetLineIDsWithType(mid, cod), n = v.size(); for (var i = 0; i < n; i++) out.push(v.get(i)); } catch (_) {}
+return out;
+}
+};
+};
 S._instCtx = function () {
 return { edit: edit, op: editOp, famAval: famAval, hint: function (t) { S._hint(t); }, marcar: marcarFechamento,
 inicio: function (p) {
@@ -17093,6 +17136,9 @@ editarBase: function () { return S && S.edit && isFinite(S.edit.base) ? S.edit.b
 pontoPlanoY: function (clientX, clientY, y) { return (S && S._pontoPlanoY) ? S._pontoPlanoY(clientX, clientY, y) : null; },
 ifcConvLista: function () { return (S && S._ifcConvLista) ? S._ifcConvLista() : []; },
 ifcConvPeca: function (uid) { return (S && S._ifcConvPeca) ? S._ifcConvPeca(uid) : null; },
+ifcInstLista: function () { return (S && S._ifcInstLista) ? S._ifcInstLista() : []; },
+ifcInstPeca: function (uid) { return (S && S._ifcInstPeca) ? S._ifcInstPeca(uid) : null; },
+ifcInstAdapt: function (mid) { return (S && S._ifcInstAdapt) ? S._ifcInstAdapt(mid) : null; },
 editarLote: function (lote) {
 if (!S || !S._editOpExterna || !lote || lote.op !== 'lote') return false;
 if (window.BimGrupos && BimGrupos.redirecionar && S.edit && S.edit.estado) lote = BimGrupos.redirecionar(lote, S.edit.estado);

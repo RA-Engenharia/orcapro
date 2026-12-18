@@ -54,7 +54,7 @@
     esgoto:      { nome: "Esgoto", abrev: "ES", cor: "#008000", grupo: "esgoto", gravidade: true, materiais: ["pvc_esgoto", "pvc_serie_r", "pvc_esgoto_enterrado"], material: "pvc_esgoto" },
     ventilacao:  { nome: "Ventilação", abrev: "VE", cor: "#808080", grupo: "ventilacao", gravidade: false, materiais: ["pvc_esgoto", "pvc_serie_r"], material: "pvc_esgoto" },
     pluvial:     { nome: "Pluvial", abrev: "AP", cor: "#8080C0", grupo: "pluvial", gravidade: true, materiais: ["pvc_serie_r", "pvc_esgoto", "pvc_esgoto_enterrado"], material: "pvc_serie_r" },   /* Casa 487 (F9): coletor pluvial enterrado acima do DN 150 da série R = PVC ocre NBR 7362 (DN 200) */
-    eletrica:    { nome: "Elétrica (eletroduto)", abrev: "EL", cor: "#F2B600", grupo: "eletrica", gravidade: false, materiais: ["elet_corrugado_ref", "elet_corrugado", "elet_roscavel", "elet_soldavel"], material: "elet_corrugado_ref" },
+    eletrica:    { nome: "Elétrica (eletroduto)", abrev: "EL", cor: "#F2B600", grupo: "eletrica", gravidade: false, materiais: ["elet_corrugado_ref", "elet_corrugado", "elet_roscavel", "elet_soldavel", "elet_aco"], material: "elet_corrugado_ref" },
     ar:          { nome: "Ar-condicionado (duto)", abrev: "AR", cor: "#7F95A8", grupo: "ar", gravidade: false, materiais: ["duto_chapa", "duto_flex"], material: "duto_chapa" },
     /* C1b climatização (17/10/2026, docs/hidro/PATCH-BIMINST-CLIMA.md): cobre frigorígeno e dreno de condensado.
        frigorigeno: as DUAS linhas (líquido e sucção) são trechos do MESMO sistema, com o campo "linha" ("liquido" | "succao");
@@ -143,6 +143,11 @@
     elet_corrugado:     { nome: "Eletroduto PVC flexível corrugado", norma: "ABNT NBR 15465", dns: [20, 25, 32], dn: 25, flexivel: true },
     elet_roscavel:      { nome: "Eletroduto PVC rígido roscável", norma: "ABNT NBR 15465", dns: [20, 25, 32, 40], dn: 25 },
     elet_soldavel:      { nome: "Eletroduto PVC rígido soldável (aparente)", norma: "ABNT NBR 15465", dns: [20, 25, 32], dn: 25 },
+    /* AÇO (17/12/2026, importação do QiBuilder): o projeto importado tinha ~140 m de eletroduto galvanizado e o BIM só tinha PVC — ia como
+       roscável de PVC, orçado errado. ⚠ O DN AQUI É O DA SINAPI DO AÇO: DN 20 = 3/4", 25 = 1", 32 = 1 1/4", 40 = 1 1/2", 50 = 2" (as curvas
+       "DN 20 MM (3/4'')" da própria SINAPI) — no PVC o DN 20 é 1/2". A SINAPI 06/2026 só tem o TIPO PESADO APARENTE, DN 20 a 40: o leve é
+       orçado com a do pesado (observação no item) e o DN 50 fica fora da lista (entra com aviso, pendente no orçamento). O diâmetro externo do desenho vem sem catálogo (a conferir). */
+    elet_aco:           { nome: "Eletroduto rígido de aço galvanizado", norma: "SINAPI 06/2026: tipo pesado, aparente, DN 20 a 40 (3/4\" a 1 1/2\"); norma do produto a conferir", dns: [20, 25, 32, 40], dn: 25 },   /* o 2" (DN 50) entra com aviso e pendente: a lista é o que tem preço */
     /* C1b: tubo de cobre recozido em rolo para refrigeração, medidas em POLEGADA convertidas a mm (catálogos Daikin, Springer Midea,
        Elgin e Gree: 1/4, 3/8, 1/2, 5/8, 3/4, 7/8). tolDn: o catálogo escreve 6,35/6,4 e 9,52/9,53/9,5 para a mesma bitola — o DN do trecho
        casa com a lista dentro de 0,1 mm. A linha frigorígena é SEMPRE isolada. Nunca a composição do "cobre" de água (NBR 13206, outro produto).

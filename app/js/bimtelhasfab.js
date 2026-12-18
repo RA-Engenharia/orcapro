@@ -64,7 +64,7 @@
        "nome": "Branco",
        "ral": "RAL 9003",
        "codigo": null,
-       "hex": "#ECECE7",
+       "hex": "#F4F4F4",
        "hexDeRal": true
       },
       {
@@ -78,21 +78,21 @@
        "nome": "Cinza Claro",
        "ral": "RAL 7035",
        "codigo": null,
-       "hex": "#CBD0CC",
+       "hex": "#D7D7D7",
        "hexDeRal": true
       },
       {
        "nome": "Cinza",
        "ral": "RAL 7040",
        "codigo": null,
-       "hex": "#9DA3A6",
+       "hex": "#9DA1AA",
        "hexDeRal": true
       },
       {
        "nome": "Azul",
        "ral": "RAL 5010",
        "codigo": null,
-       "hex": "#004F7C",
+       "hex": "#0E294B",
        "hexDeRal": true
       },
       {
@@ -193,7 +193,7 @@
        "nome": "Branco",
        "ral": "RAL 9003",
        "codigo": null,
-       "hex": "#ECECE7",
+       "hex": "#F4F4F4",
        "hexDeRal": true
       },
       {
@@ -207,21 +207,21 @@
        "nome": "Cinza Claro",
        "ral": "RAL 7035",
        "codigo": null,
-       "hex": "#CBD0CC",
+       "hex": "#D7D7D7",
        "hexDeRal": true
       },
       {
        "nome": "Cinza",
        "ral": "RAL 7040",
        "codigo": null,
-       "hex": "#9DA3A6",
+       "hex": "#9DA1AA",
        "hexDeRal": true
       },
       {
        "nome": "Azul",
        "ral": "RAL 5010",
        "codigo": null,
-       "hex": "#004F7C",
+       "hex": "#0E294B",
        "hexDeRal": true
       },
       {
@@ -321,7 +321,7 @@
        "nome": "Branco",
        "ral": "RAL 9003",
        "codigo": null,
-       "hex": "#ECECE7",
+       "hex": "#F4F4F4",
        "hexDeRal": true
       },
       {
@@ -335,21 +335,21 @@
        "nome": "Cinza Claro",
        "ral": "RAL 7035",
        "codigo": null,
-       "hex": "#CBD0CC",
+       "hex": "#D7D7D7",
        "hexDeRal": true
       },
       {
        "nome": "Cinza",
        "ral": "RAL 7040",
        "codigo": null,
-       "hex": "#9DA3A6",
+       "hex": "#9DA1AA",
        "hexDeRal": true
       },
       {
        "nome": "Azul",
        "ral": "RAL 5010",
        "codigo": null,
-       "hex": "#004F7C",
+       "hex": "#0E294B",
        "hexDeRal": true
       },
       {
@@ -629,14 +629,14 @@
        "nome": "RAL 7035",
        "ral": "RAL 7035",
        "codigo": null,
-       "hex": "#CBD0CC",
+       "hex": "#D7D7D7",
        "hexDeRal": true
       },
       {
        "nome": "RAL 9003",
        "ral": "RAL 9003",
        "codigo": null,
-       "hex": "#ECECE7",
+       "hex": "#F4F4F4",
        "hexDeRal": true
       },
       {
@@ -657,7 +657,7 @@
        "nome": "RAL 5010",
        "ral": "RAL 5010",
        "codigo": null,
-       "hex": "#004F7C",
+       "hex": "#0E294B",
        "hexDeRal": true
       }
      ],
@@ -733,14 +733,14 @@
        "nome": "RAL 7035",
        "ral": "RAL 7035",
        "codigo": null,
-       "hex": "#CBD0CC",
+       "hex": "#D7D7D7",
        "hexDeRal": true
       },
       {
        "nome": "RAL 9003",
        "ral": "RAL 9003",
        "codigo": null,
-       "hex": "#ECECE7",
+       "hex": "#F4F4F4",
        "hexDeRal": true
       },
       {
@@ -761,7 +761,7 @@
        "nome": "RAL 5010",
        "ral": "RAL 5010",
        "codigo": null,
-       "hex": "#004F7C",
+       "hex": "#0E294B",
        "hexDeRal": true
       }
      ],
@@ -4499,14 +4499,14 @@
       "nome": "RAL 9003",
       "ral": "RAL 9003",
       "codigo": null,
-      "hex": "#ECECE7",
+      "hex": "#F4F4F4",
       "hexDeRal": true
      },
      {
       "nome": "RAL 7035",
       "ral": "RAL 7035",
       "codigo": null,
-      "hex": "#CBD0CC",
+      "hex": "#D7D7D7",
       "hexDeRal": true
      },
      {
@@ -4520,14 +4520,14 @@
       "nome": "RAL 5010",
       "ral": "RAL 5010",
       "codigo": null,
-      "hex": "#004F7C",
+      "hex": "#0E294B",
       "hexDeRal": true
      },
      {
       "nome": "RAL 9006",
       "ral": "RAL 9006",
       "codigo": null,
-      "hex": "#A1A1A0",
+      "hex": "#A5A5A5",
       "hexDeRal": true
      },
      {

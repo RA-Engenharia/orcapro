@@ -81,6 +81,16 @@
     /* Logo em base64 (data URI) ou null. */
     logo: function () { return this._prefs().logo || null; },
 
+    /* Carimbo próprio do escritório (modelo do js/qibcarimbo.js, importado da
+       folha do QiBuilder) ou null. Fica no prefs da conta: é dado do cliente e
+       nunca vai para o código. Prancha.carimboRA desenha com ele quando existe. */
+    carimboConta: function () { var t = this._prefs().carimboConta; return t && typeof t === "object" ? t : null; },
+    salvarCarimboConta: function (modelo) {
+      var p = this._prefs();
+      if (modelo) p.carimboConta = modelo; else delete p.carimboConta;
+      Store.salvarPrefs(Auth.empresaId(), p);
+    },
+
     /* HTML do logo p/ documentos: <img> se houver, senão placeholder. */
     logoHTML: function (maxH) {
       var l = this.logo();

@@ -76,6 +76,43 @@
     ],
     colunas: ["A1", "A2", "B1", "B2", "C", "D"]
   };
+  /* ------------------------------------------------------------------ TABELA 38 — cobre, PVC 70 °C, 30 °C ar, métodos E, F e G (PDF p. 111)
+     Entrou em 17/12/2026 para conferir o projeto importado do QiBuilder (cabos em eletrocalha = método F).
+     ⚠ Só 0,5 a 95 mm²: é o trecho conferido na IMAGEM do PDF (correção registrada no texto de consulta em 21/10/2026). Acima de 95 mm² o
+     texto da cópia é só OCR, não conferido — izEFG devolve null e quem chama diz "não conferido", em vez de usar número não lido.
+     colunas: E multipolar 2 / 3 cond. carregados; F unipolares 2 cond. justapostos; F 3 cond. em trifólio; F 3 cond. justapostos no
+     mesmo plano; G espaçados horizontal; G espaçados vertical. */
+  var T38 = {
+    item: "Tabela 38", fonte: FONTES.NBR, conferido: "imagem PDF p. 111 (norma p. 103), cobre 0,5 a 95 mm²",
+    secoes: [0.5, 0.75, 1, 1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95],
+    dados: [
+      [11, 9, 11, 8, 9, 12, 10],
+      [14, 12, 14, 11, 11, 16, 13],
+      [17, 14, 17, 13, 14, 19, 16],
+      [22, 18.5, 22, 17, 18, 24, 21],
+      [30, 25, 31, 24, 25, 34, 29],
+      [40, 34, 41, 33, 34, 45, 39],
+      [51, 43, 53, 43, 45, 59, 51],
+      [70, 60, 73, 60, 63, 81, 71],
+      [94, 80, 99, 82, 85, 110, 97],
+      [119, 101, 131, 110, 114, 146, 130],
+      [148, 126, 162, 137, 143, 181, 162],
+      [180, 153, 196, 167, 174, 219, 197],
+      [232, 196, 251, 216, 225, 281, 254],
+      [282, 238, 304, 264, 275, 341, 311]
+    ],
+    colunas: ["E2", "E3", "F2", "F3trifolio", "F3plano", "Gh", "Gv"]
+  };
+  /* E: multipolar. F com 3 carregados: o MENOR dos dois arranjos (trifólio ou no plano) — o arquivo não diz qual, e na dúvida a
+     capacidade menor é a do lado seguro. G: a tabela só tem 3 condutores carregados; com 2 usa a mesma coluna (menos calor, a favor). */
+  function izEFG(ref, nCarregados, secao) {
+    var i = T38.secoes.indexOf(Number(secao)), L = i >= 0 ? T38.dados[i] : null, tres = Number(nCarregados) === 3;
+    if (!L) return null;
+    if (ref === "E") return tres ? L[1] : L[0];
+    if (ref === "F") return tres ? Math.min(L[3], L[4]) : L[2];
+    if (ref === "G") return L[5];
+    return null;
+  }
   function iz(ref, nCarregados, secao) {
     var i = T36.secoes.indexOf(Number(secao)), c = T36.colunas.indexOf(ref);
     if (i < 0 || c < 0) return null;
@@ -279,7 +316,7 @@
     DIAMETRO_CABO: DIAMETRO_CABO, OCUPACAO: OCUPACAO, RESISTENCIA: RESISTENCIA, SINAPI: SINAPI, CEMIG: CEMIG,
     DISJUNTORES_A: DISJUNTORES_A, DR_A: DR_A, SECOES: SECOES, SECOES_PADRAO: SECOES_PADRAO, GERAL_A: GERAL_A, DISJ_MAIOR: DISJ_MAIOR, CABO_MAIOR: CABO_MAIOR,
     ELETRODUTO_ALIM: ELETRODUTO_ALIM, disjuntorCodigo: disjuntorCodigo,
-    iz: iz, fatorTemperatura: fatorTemperatura, fatorAgrupamento: fatorAgrupamento, secaoPE: secaoPE, reserva: reserva,
+    iz: iz, izEFG: izEFG, T38: T38, fatorTemperatura: fatorTemperatura, fatorAgrupamento: fatorAgrupamento, secaoPE: secaoPE, reserva: reserva,
     dnMinimo: dnMinimo, r70: r70, fdTabela10: fdTabela10, fdTabela12: fdTabela12, fdTabela13: fdTabela13, arr: arr
   };
   global.EleTabelas = EleTabelas;

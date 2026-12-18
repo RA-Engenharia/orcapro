@@ -11076,6 +11076,10 @@
       try { if (window.EleDocumentosUI) EleDocumentosUI.registrar(reg, self); } catch (eEld) {}   // eletrica-v2
       /* PROJETO ELÉTRICO COMPLETO (eletrica-v2 L6): o clique único, a biblioteca filtrada, Mostrar fiação e Aparelho cria ponto (js/eleprojetoui.js) */
       try { if (window.EleProjetoUI) EleProjetoUI.registrar(reg, self); } catch (eElp) {}   // eletrica-v2
+      /* IMPORTAR QIBUILDER (17/12/2026): Instalações › Projeto elétrico › Importar QiBuilder — .qibzip vira modelo + memorial; .cad vira carimbo (js/qibimportui.js) */
+      try { if (window.QibImportUI) QibImportUI.registrar(reg, self); } catch (eQib) {}
+      /* INSTALAÇÕES DO IFC (17/12/2026): eletroduto, eletrocalha, caixa, luminária, quadro e tubo do IFC viram peça nativa (js/bimifcinstui.js) */
+      try { if (window.BimIfcInstUI) BimIfcInstUI.registrar(reg, self); } catch (eIfcInst) {}
       /* TRAÇAR AUTOMATICAMENTE (18/10/2026): Instalações › Projeto inteligente, a aba Modificar | Aparelhos e o atalho TA — js/hidkitui.js (ANTES da fita organizada) */
       try { if (window.HidKitUI && HidKitUI.registrar) HidKitUI.registrar(reg, window.BimRibbon); } catch (eHk) {}
       /* EMBREVE (09/10/2026): Igualar tipo, Plano de trabalho e Graute e armadura saem do "em breve" — js/bimembreveui.js (sem a prévia do modelador, sai na hora) */
