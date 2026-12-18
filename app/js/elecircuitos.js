@@ -604,6 +604,11 @@
       }
       Object.keys(c.cond).forEach(function (t) { (porTrecho[t] = porTrecho[t] || []).push(c.id); });
     });
+    /* ⚠ o registro do eletroduto por onde NENHUM circuito passa sai do projeto (ele volta a servir a qualquer um). Roteiro (revisão
+       adversarial de 18/12/2026): tirar a tomada do box deixava os eletrodutos que ficam (o feito à mão no caminho dela e os que o
+       ligam à rede) com o "C7" gravado sem fio nenhum do C7 passando — a fiação 3D desenhava o circuito do ponto apagado até a
+       caixa de passagem. (As rotas acima já respeitaram o registro; isto só muda o que vai gravado.) */
+    Object.keys(atrib).forEach(function (t) { if (!(porTrecho[t] && porTrecho[t].length)) delete atrib[t]; });
     var porAmb = {}; L.ambientes.forEach(function (a) { porAmb[a.id] = a; });
     function aplDe(t) { var tt = G.trechos[t]; return tt ? (tt.aplicacao || (Math.abs(num(tt.p1.y, 0) - num(tt.p2.y, 0)) > 0.3 ? "parede" : "laje")) : "laje"; }
     circs.forEach(function (c) {
@@ -787,7 +792,10 @@
     A0.circuitos.forEach(function (c) { c.pontos.forEach(function (id) { circDe[id] = c.id; }); pesos[c.id] = c.dim && c.dim.ib > C.pesadoIb.valor + 1e-9 ? C.circuitosPorEletroduto.valor : (c.tipo === "luz" ? C.pesoLuz.valor : 1); });
     if (o.tracar !== false) {
       var Gx = Tr.grafo(estQ, { id: qd.id, p: qd.p, raio: qd.raio, u: qd.u, dir: qd.dir, largura: qd.largura, altura: qd.altura }, A0.pontos.map(function (p) { return { id: p.id, no: p.caixaP, caixa: p.caixa }; }));
-      tr = Tr.tracar({ L: A0.leitura, quadro: qd, pontos: A0.pontos.map(function (p) { return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, luminaria: p.kind === "luz", circ: circDe[p.id] }; }),
+      /* (aparelhoDef: a coifa de ilha desce do teto; pendente: a luminária pendente declarada pode ter a caixa abaixo do teto — ver
+         js/eletracado.js, a descida de cada ponto) */
+      var lumPor = {}; arr(A0.leitura && A0.leitura.pontos).forEach(function (q0) { lumPor[q0.id] = q0; });
+      tr = Tr.tracar({ L: A0.leitura, quadro: qd, pontos: A0.pontos.map(function (p) { var q0 = lumPor[p.id] || {}; return { id: p.id, kind: p.kind, amb: p.amb, pav: p.pav, caixa: p.caixa, caixaP: p.caixaP, luminaria: p.kind === "luz", circ: circDe[p.id], aparelhoDef: p.aparelhoDef || null, pendente: p.kind === "luz" && /pendente|lustre/i.test(String(q0.famId || "") + " " + String(q0.tipoId || p.tipoId || "")) }; }),
         pesos: pesos, K: C.circuitosPorEletroduto.valor, estado: estQ, grafoExistente: Gx, criterios: C });
       pend = pend.concat(tr.pendencias);
     }
@@ -1044,8 +1052,80 @@
      ligação. Sem projeto, quem soma é o biminst (1,5 mm² da ligação). Antes os dois somavam o mesmo fio. */
   function cuidaDoCabo(estado, avaliarFam) { try { var q = quadroDe(estado, avaliarFam); return !!(q && q.projeto); } catch (e) { return false; } }
 
+  /* ⚠ OS ELETRODUTOS DE UM PONTO QUE SAI DO MODELO — uma regra só para o "Projeto elétrico completo" (relança sozinho) e para o
+     Corrigir do auditor dos pontos (relançar / só tirar). Roteiro do defeito (revisões adversariais de 18/12/2026): tirar a tomada do
+     box apagava o ponto e a caixa e deixava os eletrodutos dela com o circuito C7, sem caixa na ponta — pelo projeto completo e pelo
+     Corrigir manual também. A = analisar({ estado }).
+     → { ok, motivo, apagar: [eletrodutos do traçado (elec-) INTEIROS que só levam a ele], ficam: [{ id, porque }], caixaFica }
+       apagar: os pedaços da rota dele que nenhuma outra rota usa, de eletroduto que nenhum pedaço serve a outra rota (o toco dentro
+         da caixa do hub, que rota nenhuma usa, sai junto). Sem rota (ponto sem circuito): a corrente da caixa até a 1ª junção.
+       ficam: o eletroduto da ligação da iluminação ou feito à mão no caminho dele (não é do traçado: quem decide é a pessoa) e o que
+         segue em parte para outros pontos (meio eletroduto não se apaga), e o que liga um desses à rede (senão a ponta dele ficava
+         no ar).
+       caixaFica: algum eletroduto que fica chega na caixa dele (outra rota passa por ela, ou um que fica termina nela): sem a caixa a
+         ponta ficava no ar — ela fica, como caixa de passagem. O da ligação da iluminação (lig-) não conta: o religar o refaz.
+       ok: dá para tirar o ponto só com o apagar (nada fica): o projeto completo relança sozinho; senão o motivo vai ao aviso. */
+  function doPonto(A, pid) {
+    var G = A && A.grafo, out = { ok: true, motivo: "", apagar: [], ficam: [], caixaFica: false };
+    var n0 = G && G.noDePonto ? G.noDePonto[pid] : null; if (n0 == null || !G.adj[n0]) return out;
+    var PASS = "a caixa dele é passagem de outros eletrodutos", MAO = "já tem eletroduto da ligação da iluminação ou feito à mão", SEGUE = "o eletroduto dele continua para outros pontos";
+    function chave(t, a, b) { return t + "|" + Math.min(a, b) + "|" + Math.max(a, b); }
+    function falha(m) { out.ok = false; if (!out.motivo) out.motivo = m; }
+    var noCx = {}; noCx[n0] = 1; G.adj[n0].forEach(function (e) { if (!e.trecho) noCx[e.b] = 1; });   /* o ponto e a caixa dele */
+    var R = A.rotas && A.rotas[pid], dele = {}, outros = {}, pelaCaixa = false;
+    if (R) {
+      Object.keys(A.rotas).forEach(function (q) { if (q === pid) return; arr(A.rotas[q].passos).forEach(function (p) { if (p.trecho) outros[chave(p.trecho, p.de, p.para)] = 1; if (p.de === n0 || p.para === n0) pelaCaixa = true; }); });
+      arr(R.passos).forEach(function (p) { if (p.trecho && !outros[chave(p.trecho, p.de, p.para)]) dele[p.trecho] = 1; });
+    } else {
+      /* sem rota: a corrente da caixa até a primeira junção, caixa, ponto ou quadro (2+ eletrodutos saindo da caixa: passagem) */
+      var saidas = [], vis = {}; vis[n0] = 1;
+      Object.keys(noCx).forEach(function (k) { vis[k] = 1; G.adj[k].forEach(function (e) { if (e.trecho) saidas.push({ de: +k, e: e }); }); });
+      if (saidas.length > 1) pelaCaixa = true;
+      else if (saidas.length === 1) {
+        var cur = saidas[0].de, e = saidas[0].e;
+        for (var g = 0; g < 500; g++) {
+          dele[e.trecho] = 1; var nx = e.b; if (vis[nx]) break; vis[nx] = 1;
+          var ant = e, outras = G.adj[nx].filter(function (x) { return !(x.b === cur && x.trecho === ant.trecho); });
+          if (G.nos[nx].tipo !== "ponta" || outras.length !== 1 || !outras[0].trecho) break;
+          cur = nx; e = outras[0];
+        }
+        /* (o pedaço da corrente que segue além da junção é de outro: na corrente, "outros" = os pedaços fora dela) */
+        var naCorr = {}; arr(G.pedacos).forEach(function (p) { if (dele[p.trecho] && (vis[p.a] && vis[p.b])) naCorr[chave(p.trecho, p.a, p.b)] = 1; });
+        arr(G.pedacos).forEach(function (p) { if (dele[p.trecho] && !naCorr[chave(p.trecho, p.a, p.b)]) outros[chave(p.trecho, p.a, p.b)] = 1; });
+      }
+    }
+    if (pelaCaixa) falha(PASS);
+    Object.keys(dele).forEach(function (t) {
+      if (!/^elec-/.test(t)) { out.ficam.push({ id: t, porque: /^lig-/.test(t) ? "da ligação da iluminação" : "feito à mão" }); falha(MAO); return; }
+      if (arr(G.pedacos).some(function (p) { return p.trecho === t && outros[chave(t, p.a, p.b)]; })) { out.ficam.push({ id: t, porque: "segue para outros pontos" }); falha(SEGUE); return; }
+      out.apagar.push(t);
+    });
+    /* nenhum eletroduto que FICA pode ficar com a ponta no ar: a ponta (nó de eletroduto, não caixa/ponto/quadro) em que só um que
+       fica encontra os que saem devolve os que saem (eles ligam o que fica à caixa) — até parar. Roteiro: outro ponto ligado no meio
+       do eletroduto do teto do ponto (fica, "segue para outros pontos"); a descida depois dele saía, e a ponta do teto ficava solta */
+    var sai = {}; out.apagar.forEach(function (t) { sai[t] = 1; });
+    for (var it = 0; it < 50; it++) {
+      var volta = [];
+      G.nos.forEach(function (nd) {
+        if (nd.tipo !== "ponta" || noCx[nd.k] || G.adj[nd.k].some(function (e) { return !e.trecho; })) return;   /* (na caixa/ponto/quadro não fica no ar) */
+        var es = G.adj[nd.k].filter(function (e) { return e.trecho; }), fica = es.filter(function (e) { return !sai[e.trecho]; }), vai = es.filter(function (e) { return sai[e.trecho]; });
+        if (fica.length === 1 && vai.length) vai.forEach(function (e) { volta.push(e.trecho); });
+      });
+      if (!volta.length) break;
+      volta.forEach(function (t) { if (!sai[t]) return; delete sai[t]; out.ficam.push({ id: t, porque: "liga à rede um eletroduto que fica" }); falha(SEGUE); });
+    }
+    out.apagar = out.apagar.filter(function (t) { return sai[t]; });
+    /* ⚠ o eletroduto da LIGAÇÃO DA ILUMINAÇÃO (lig-) não segura a caixa (3ª revisão adversarial, 18/12/2026): o religar apaga e refaz
+       esses eletrodutos até o interruptor novo. Roteiro do defeito: interruptor atrás da porta, ligado pela "Ligação da iluminação" →
+       Corrigir (relançar): a descida lig- chegava na caixa, ela ficava como caixa de passagem (elecp-), o religar levava a descida
+       para o lugar novo e a elecp- ficava sem eletroduto nenhum — cobrada no orçamento (5 caixas 4×2 para 4 pontos) e sem aviso */
+    out.caixaFica = Object.keys(noCx).some(function (k) { return G.adj[k].some(function (e) { return e.trecho && !sai[e.trecho] && !/^lig-/.test(e.trecho); }); });
+    if (out.caixaFica) falha(PASS);
+    return out;
+  }
+
   var EleCircuitos = {
-    cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
+    doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
     CRITERIOS: CRITERIOS, CORES: CORES, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
     dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
     condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps

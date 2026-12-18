@@ -29,6 +29,7 @@
   function EAU() { return dep("EleAuditor", "./eleauditor.js"); }
   function ECA() { return dep("EleCircAuditor", "./elecircauditor.js"); }
   function EF() { return dep("EleFamilias", "./elefamilias.js"); }
+  function ETR() { return dep("EleTracado", "./eletracado.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
   function copia(o) { return JSON.parse(JSON.stringify(o)); }
   function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
@@ -36,6 +37,35 @@
   function achatar(ops) { var o = []; arr(ops).forEach(function (x) { if (x && x.op === "lote") arr(x.ops).forEach(function (y) { if (y) o.push(y); }); else if (x) o.push(x); }); return o; }
   /* "o estado mudou?" — pelo conteúdo do que as ops produzem (não pelo número de ops: o religar da iluminação devolve ops que refazem o igual) */
   function assinatura(st) { try { return JSON.stringify([st.familias, st.instalacoes, st.caixas, st.ambientes && st.ambientes.length]); } catch (e) { return String(Math.random()); } }
+  /* a rede elétrica do estado como o "Circuitos e quadro" a vê (o grafo do traçador, com os pontos e o quadro); null sem os motores */
+  function rede(est, aval, crit) {
+    var Ci = EC(), Tr = ETR(), Al = EA(); if (!Ci || !Tr || !Tr.grafo || !Al || !Al.leitura || !Ci.lerPontos) return null;
+    try {
+      var L = Al.leitura(est, aval), pts = Ci.lerPontos(est, aval, L, Ci.criterios(crit)), qd = Ci.quadroDe(est, aval);
+      return Tr.grafo(est, qd && qd.p ? { id: qd.id || "QD", p: qd.p, raio: qd.raio, u: qd.u, dir: qd.dir, largura: qd.largura, altura: qd.altura } : null, pts.map(function (p) { return { id: p.id, no: p.caixaP, caixa: p.caixa }; }));
+    } catch (e) { return null; }
+  }
+  /* as PONTAS SOLTAS da rede: ponta de eletroduto que não chega a outro eletroduto, a caixa, a ponto nem ao quadro (null sem a rede) */
+  function pontasSoltas(G) { if (!G) return null; var n = 0; G.nos.forEach(function (nd) { if (nd.tipo === "ponta" && G.adj[nd.k].length === 1 && G.adj[nd.k][0].trecho) n++; }); return n; }
+  /* (os eletrodutos que saem junto com o ponto: EleCircuitos.doPonto — a mesma regra do Corrigir do auditor dos pontos) */
+  /* o aviso do ponto em lugar proibido que NÃO foi relançado sozinho: o motivo, o que o Corrigir do auditor tira (os ids) e o que fica,
+     com o que fazer — q = o achado do auditor, cor = EleCircuitos.doPonto, s = a solução "relançar" dele (a caixa sai dela) */
+  function avisoNaoRelanca(q, id0, cor, s) {
+    var cx = arr(s && s.ops).filter(function (x) { return x && x.op === "apagar" && String(x.id) !== String(id0) && !/^(elec|lig)-/.test(String(x.id)); }).map(function (x) { return String(x.id); })[0];
+    /* (o id da caixa de passagem é o que o Corrigir põe: livre, "elecp-<caixa>" ou com -2, -3… se esse já existe no modelo) */
+    var cp = arr(s && s.ops).filter(function (x) { return x && x.op === "peca" && /^elecp-/.test(String(x.id)); }).map(function (x) { return String(x.id); })[0] || ("elecp-" + cx);
+    var SEG = "segue para outros pontos", LIGA = "liga à rede um eletroduto que fica";
+    function de(pq) { return arr(cor.ficam).filter(function (f) { return f.porque === pq; }).map(function (f) { return f.id; }); }
+    var mao = arr(cor.ficam).filter(function (f) { return f.porque !== SEG && f.porque !== LIGA; }), segue = de(SEG), liga = de(LIGA);
+    var t = q.titulo + ": " + cor.motivo + " — não foi relançado sozinho. Use o Corrigir (Tirar o ponto e relançar no lugar certo) no auditor dos pontos: ele tira o ponto";
+    t += arr(cor.apagar).length ? " e os eletrodutos só dele (" + cor.apagar.join(", ") + ")" : "";
+    t += cor.caixaFica && cx ? "; a caixa " + cx + " fica como caixa de passagem (" + cp + "), porque outros eletrodutos chegam nela" : "";
+    t += ".";
+    if (mao.length) t += " Ficam " + mao.map(function (f) { return f.id + " (" + f.porque + ")"; }).join(", ") + ": não são do traçado — apague ou ligue de novo à mão.";
+    if (segue.length) t += " Ficam " + segue.join(", ") + ": seguem para outros pontos.";
+    if (liga.length) t += " Ficam " + liga.join(", ") + ": ligam à rede um eletroduto que fica (sem eles a ponta dele ficava solta).";
+    return t + " Depois rode Circuitos e quadro.";
+  }
 
   /* ----------------------------------------------------------------- o relatório do que está no modelo */
   function relatorio(estado, avaliarFam, criterios) {
@@ -103,6 +133,93 @@
       out.pendencias.push(t);
     });
     passo("pontos", "Pontos elétricos (luz, TUG, TUE, interruptores)", ga.ops || (ga.lote ? ga.lote.ops : []));
+    /* (a2) o ponto que o SISTEMA deixou em lugar PROIBIDO — nos volumes 0, 1 e 2 do banheiro (ELE_BOX, NBR 5410 9.1.4.3.1) ou no vão
+       de porta/janela (ELE_EM_VAO) — é relançado sozinho, ANTES da ligação e dos circuitos (o eletroduto já nasce no lugar novo).
+       ⚠ Por que isto é seguro (18/12/2026) — não afrouxe nenhuma das quatro:
+         (1) só o ponto que o lançador pôs (elet-, elee-, elei-); o posto à mão foi decisão de quem projeta: fica o erro, com aviso e o
+             Corrigir manual;
+         (2) só a solução "relancar" do auditor, e ela só pode APAGAR o próprio ponto e a caixa dele (os ids da solução "apagar" do
+             mesmo achado) — conferido aqui, não suposto;
+         (3) fica só o que TIRA o erro daquele ponto E reduz os erros (pontos + ligação). O relançado que cai de novo em lugar proibido
+             é desfeito — num projeto de cliente o Corrigir do auditor relançou duas tomadas do banheiro para DENTRO do volume do box;
+         (4) auditor de novo a cada volta, na ordem dele: o mesmo modelo dá sempre o mesmo resultado; com limite de voltas, nunca
+             entra em laço.
+       Roteiro (projeto de cliente, 12/2026): o modelo saía com 3 tomadas no box e 4 no vão (o vão livre passou a contar como vão), o
+       projeto completo rodado de novo não mexia nelas e o Corrigir à mão resolvia uma por uma. */
+    /* ⚠ O PROJETO JÁ LIGADO (revisão adversarial, 18/12/2026). Roteiro do defeito: projeto pronto (rodado antes), tomada do lançador no
+       box; o relançamento apagava o ponto e a caixa, e os 3 eletrodutos que chegavam nela (3,3 m) ficavam no ar, ainda com o circuito
+       no projeto do quadro — 0 erro no auditor e "Corrigido sozinho" no resumo. Agora: a CORRENTE de eletrodutos que só serve àquele
+       ponto (da caixa até a primeira junção) sai junto e os circuitos são refeitos ANTES de julgar; o ponto cuja caixa é passagem,
+       ou cujo eletroduto é da ligação da iluminação, feito à mão ou continua para outros pontos, vai para o Corrigir manual, com
+       aviso. O julgamento (3) conta também os erros do auditor dos circuitos e exige que as pontas soltas da rede não aumentem. */
+    out.corrigidos = [];
+    var manuais = [], PROIBIDO = { ELE_BOX: 1, ELE_EM_VAO: 1 }, AuP = EAU();
+    var rl = null, voltas = 0, motivoC = "", nCirc = 0;   /* (do circuitos(), abaixo: o (a2) refaz os circuitos do projeto já ligado) */
+    function errosPontos() { try { return arr(AuP.auditar({ estado: estado, avaliarFam: aval, criterios: o.criterios }).problemas).filter(function (q) { return q.gravidade === "erro"; }); } catch (eP) { return null; } }
+    function nErrosLigP() { var I = EI(); try { return I && I.auditar ? arr(I.auditar(estado, aval, base.concat(acc)).itens).filter(function (q) { return q.gravidade === "erro"; }).length : 0; } catch (eL) { return 0; } }
+    function temRede() { return arr(estado.instalacoes && estado.instalacoes.trechos).some(function (t) { return t && t.sistema === "eletrica"; }); }
+    function nErrosCircP() { var A2 = ECA(); try { return A2 && temRede() ? arr(A2.auditar({ estado: estado, avaliarFam: aval, criterios: o.criterios }).problemas).filter(function (q) { return q.gravidade === "erro"; }).length : 0; } catch (eC) { return 0; } }
+    function soltasP() { return temRede() ? pontasSoltas(rede(estado, aval, o.criterios)) : 0; }
+    /* os eletrodutos do traçado (elec-) que rota NENHUMA usa no estado est — o lançamento dos circuitos só acrescenta: o que perdeu o
+       ponto ou o tê em que nascia fica no modelo, sem caixa na ponta ou em dobro com a rota nova. (Só a DIFERENÇA para antes da
+       tentativa é retirada: o modelo já pode ter eletroduto sem rota que não é desta correção — 2ª revisão adversarial, 18/12/2026:
+       um eletroduto alheio entre duas caixas e os 5 elec- sem rota da casa de teste sumiam em qualquer correção) */
+    function semRotaElec(est) {
+      var A3 = null; try { A3 = Ci.analisar({ estado: est, avaliarFam: aval, criterios: o.criterios }); } catch (eA) { A3 = null; }
+      if (!A3 || !A3.rotas) return null;
+      var usa = {}; Object.keys(A3.rotas).forEach(function (pid) { arr(A3.rotas[pid] && A3.rotas[pid].trechos).forEach(function (t) { usa[t] = 1; }); });
+      return arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && /^elec-/.test(String(t.id)) && !usa[t.id]; }).map(function (t) { return String(t.id); });
+    }
+    /* os eletrodutos da LIGAÇÃO da iluminação (lig-) com ponta solta no estado est → { id: ambiente } */
+    function ligSoltos(est) {
+      var G1 = rede(est, aval, o.criterios), m = {};
+      if (G1) G1.nos.forEach(function (nd) { var e0 = G1.adj[nd.k][0], m0 = nd.tipo === "ponta" && G1.adj[nd.k].length === 1 && e0.trecho ? /^lig-(.+?)-el-\d/.exec(e0.trecho) : null; if (m0) m[e0.trecho] = m0[1]; });
+      return m;
+    }
+    if (o.autoCorrigir !== false && AuP && AuP.auditar) {
+      /* ⚠ O auditor de pontos é CARO no modelo grande (ele monta o "relançar" de cada achado: ~3 s numa casa de 50 ambientes). Por isso
+         (medido 18/12/2026: 7 pontos, um por volta = +50 s no clique): uma auditoria por volta, e cada volta leva JUNTOS os pontos cujos
+         relançamentos não tocam um id em comum (ambientes diferentes). O lote fica só se TODOS saem do lugar proibido e os erros caem
+         pelo menos um por ponto; senão é desfeito e daí em diante vai um ponto por volta (o mesmo critério, sozinho). */
+      var tentP = {}, eP = errosPontos(), nLP = eP ? nErrosLigP() : 0, nCP = eP ? nErrosCircP() : 0, nSP = eP ? soltasP() : 0, sozinho = false;
+      for (var vp = 0; vp < 20 && eP; vp++) {
+        var alvos = [], usados = {}, A0 = null;
+        if (temRede()) { try { A0 = Ci.analisar({ estado: estado, avaliarFam: aval, criterios: o.criterios }); } catch (eA0) { A0 = null; } if (!A0 || !A0.ok || !A0.grafo) break; }   /* (sem a rede não se sabe que eletroduto sai junto: nada é relançado sozinho) */
+        eP.forEach(function (q) {
+          var id0 = String(arr(q.pecas)[0] || ""), k = q.codigo + "|" + id0;
+          if (!PROIBIDO[q.codigo] || !id0 || tentP[k] || (sozinho && alvos.length)) return;
+          if (!/^(elet|elee|elei)-/.test(id0)) { tentP[k] = 1; manuais.push(q.titulo + ": posto à mão, não foi relançado sozinho — use o Corrigir (Tirar o ponto e relançar no lugar certo) no auditor dos pontos."); return; }
+          var s = arr(q.solucoes).filter(function (x) { return x && x.id === "relancar"; })[0], sA = arr(q.solucoes).filter(function (x) { return x && x.id === "apagar"; })[0], pode = {};
+          arr(sA && sA.ops).forEach(function (x) { if (x && x.op === "apagar") pode[String(x.id)] = 1; });
+          if (!s || !arr(s.ops).length || !pode[id0] || arr(s.ops).some(function (x) { return x && x.op === "apagar" && !pode[String(x.id)]; })) { tentP[k] = 1; return; }
+          var cor = A0 && Ci.doPonto ? Ci.doPonto(A0, id0) : { ok: true, apagar: [], ficam: [] };
+          /* (2ª revisão adversarial, 18/12/2026: o aviso mandava "Corrigir + Circuitos e quadro" sem dizer o que sai e o que fica — e
+             o Corrigir deixava os eletrodutos do ponto com o circuito. Agora o Corrigir tira os mesmos eletrodutos (doPonto) e o aviso
+             lista os ids) */
+          if (!cor.ok) { tentP[k] = 1; manuais.push(avisoNaoRelanca(q, id0, cor, s)); return; }
+          var jaSai = {}; arr(s.ops).forEach(function (x) { if (x && x.op === "apagar") jaSai[String(x.id)] = 1; });
+          var opsA = arr(s.ops).concat(cor.apagar.filter(function (t) { return !jaSai[t]; }).map(function (t) { return { op: "apagar", id: t }; }));
+          var ids = opsA.map(function (x) { return String(x && x.id); });
+          if (ids.some(function (i) { return usados[i]; })) return;   /* mexe no mesmo que outro desta volta: fica para a próxima */
+          ids.forEach(function (i) { usados[i] = 1; });
+          alvos.push({ q: q, s: s, k: k, id: id0, ops: opsA, rede: cor.apagar.length > 0 });
+        });
+        if (!alvos.length) break;
+        var accP = acc.slice(), estP = estado, sigP = sig, nPaP = out.passos.length, nAvP = out.avisos.length, nPeP = out.pendencias.length, mCP = motivoC, voP = voltas, rlP = rl;
+        if (!passo("reposicionar" + vp, alvos.length > 1 ? "Relançados sozinhos: " + alvos.length + " pontos em lugar proibido" : "Relançado sozinho: " + alvos[0].q.titulo,
+          alvos.reduce(function (L, a) { return L.concat(a.ops); }, []))) { alvos.forEach(function (a) { tentP[a.k] = 1; }); continue; }
+        if (alvos.some(function (a) { return a.rede; })) circuitos();   /* o eletroduto do ponto saiu: os circuitos levam o novo até ele */
+        var eP1 = errosPontos(), nL1 = nErrosLigP(), nC1 = nErrosCircP(), nS1 = soltasP();
+        var ficouP = !eP1 || alvos.some(function (a) { return eP1.some(function (q) { return q.codigo === a.q.codigo && String(arr(q.pecas)[0]) === a.id; }); });
+        if (ficouP || motivoC || eP1.length + nL1 + nC1 > eP.length + nLP + nCP - alvos.length || nS1 == null || nS1 > nSP) {
+          acc = accP; estado = estP; sig = sigP; out.passos.length = nPaP; out.avisos.length = nAvP; out.pendencias.length = nPeP; motivoC = mCP; voltas = voP; rl = rlP;
+          if (alvos.length > 1) sozinho = true; else tentP[alvos[0].k] = 1;
+          continue;
+        }
+        eP = eP1; nLP = nL1; nCP = nC1; nSP = nS1;
+        alvos.forEach(function (a) { tentP[a.k] = 1; out.corrigidos.push({ tipo: a.q.codigo, texto: a.q.titulo, solucao: "Tirar o ponto e relançar no lugar certo", ops: a.ops.length }); });
+      }
+    }
     /* (b) ligação da iluminação, ambiente por ambiente (só onde há luminária) */
     var Il = EI();
     if (Il && Il.ligar) {
@@ -124,8 +241,7 @@
         arr(r.pendencias).forEach(function (q) { if (q && /^(interruptor|luminarias|teto)/.test(String(q.chave || ""))) out.pendencias.push("Ligação da iluminação de \"" + (a.nome || a.id) + "\": " + q.motivo); });
       });
     }
-    /* (c)+(d) circuitos, quadro, eletrodutos e o projeto gravado no quadro — até convergir */
-    var rl = null, voltas = 0, motivoC = "", nCirc = 0;
+    /* (c)+(d) circuitos, quadro, eletrodutos e o projeto gravado no quadro — até convergir (rl, voltas, motivoC e nCirc: no (a2)) */
     function circuitos() {
       for (var v = 0; v < 3; v++) {
         rl = Ci.lancar({ estado: estado, avaliarFam: aval, criterios: o.criterios, loteId: "ep" + nCirc, tracar: true });
@@ -142,8 +258,7 @@
        ligação do ambiente; um por volta, com o auditor de novo depois de cada um e os circuitos refeitos (o eletroduto chega no lugar novo).
        ⚠ Fica só o que REDUZ os erros (pontos + circuitos + ligação); o que não reduz é desfeito. Limite de voltas: nunca entra em laço.
        Roteiro (casa térrea real, 12/2026): o pacote saía com esses 2 erros na folha 3 e o Corrigir resolvia os dois no primeiro clique. */
-    out.corrigidos = [];
-    var SEGUROS = { interruptor_atras_porta: "mover", comando_sem_interruptor: "religar" }, tentados = {}, manuais = [];
+    var SEGUROS = { interruptor_atras_porta: "mover", comando_sem_interruptor: "religar" }, tentados = {};   /* out.corrigidos e manuais: passo (a2) */
     function errosLig() { var r0 = null; try { r0 = Il && Il.auditar ? Il.auditar(estado, aval, base.concat(acc)) : null; } catch (eA) { r0 = null; } return arr(r0 && r0.itens).filter(function (q) { return q.gravidade === "erro"; }); }
     /* ⚠ (revisão 18/12/2026) "reduziu" conta os erros de TODOS os auditores (pontos, circuitos e ligação): mover o interruptor pode
        resolver a ligação e criar erro de circuito (eletroduto, caixa) — aí a tentativa é desfeita */
@@ -169,24 +284,61 @@
           alvo = q; sol = s0; return true;
         });
         if (!alvo) break;
-        var acc0 = acc.slice(), est0 = estado, sig0 = sig, nPassos = out.passos.length, nAv = out.avisos.length, nPe = out.pendencias.length, tot0 = errosTodos();
+        var acc0 = acc.slice(), est0 = estado, sig0 = sig, nPassos = out.passos.length, nAv = out.avisos.length, nPe = out.pendencias.length, tot0 = errosTodos(), nS0 = soltasP();
         if (!passo("corrigir" + va, "Corrigido sozinho: " + alvo.texto, sol.ops)) continue;
         circuitos();
+        /* ⚠ PONTA SOLTA (18/12/2026, achada pela contagem nova no modelo real): o interruptor do lançador movido para o lado da maçaneta
+           deixava a descida da ligação da iluminação (lig-<amb>-el-N) no lugar velho, terminando no ar a 1,05 m. A ligação daquele
+           ambiente é refeita (ela reaproveita o interruptor onde ele está agora) e, se ainda sobrar ponta solta, a tentativa é desfeita. */
+        var nS1 = soltasP(), retirados = [];
+        if (nS0 != null && nS1 != null && nS1 > nS0) {
+          /* (só os ambientes com ponta solta NOVA da ligação — a que já estava solta antes da tentativa não é desta correção) */
+          var lig0 = ligSoltos(est0), lig1 = ligSoltos(estado), ambR = {};
+          Object.keys(lig1).forEach(function (t) { if (!lig0[t]) ambR[lig1[t]] = 1; });
+          Object.keys(ambR).forEach(function (am) { var rr = null; try { rr = Il.ligar({ ops: base.concat(acc), estado: estado, avaliarFam: aval, ambiente: am }); } catch (eR) { rr = null; } if (rr && rr.ok) passo("religar" + va + "-" + am, "Ligação da iluminação refeita: " + am, rr.ops); });
+          if (Object.keys(ambR).length) { circuitos(); nS1 = soltasP(); }
+          /* (a ligação refeita aproveita os eletrodutos que já existem e apaga os dela: a corrida dos circuitos que nascia num tê do
+             eletroduto apagado fica solta, e o lançamento refaz a rota por outro caminho, deixando a velha (e às vezes uma descida em
+             dobro) sem uso. Roteiro: quarto de teste, interruptor do sistema atrás da porta → mover → religar: 2 trechos soltos e 1
+             descida em dobro. Saem os elec- sem rota nenhuma; o julgamento abaixo desfaz tudo se piorar) */
+          var semUso = null;
+          if (nS1 != null && nS1 > nS0) { var sr0 = semRotaElec(est0), sr1 = semRotaElec(estado); if (sr0 && sr1) semUso = sr1.filter(function (id) { return sr0.indexOf(id) < 0; }); }
+          if (semUso && semUso.length && passo("limpar" + va, "Eletrodutos sem uso retirados: " + semUso.join(", "), semUso.map(function (id) { return { op: "apagar", id: id }; }))) { retirados = semUso; circuitos(); nS1 = soltasP(); }
+        }
         var depois = errosLig(), ficou = depois.some(function (q) { return q.tipo === alvo.tipo && arr(q.ids).join(",") === arr(alvo.ids).join(","); });
         /* desfeita: volta o modelo, os passos E os avisos/pendências que a tentativa deixou (o resumo não fala do que não ficou) */
-        if (ficou || errosTodos() >= tot0) { acc = acc0; estado = est0; sig = sig0; out.passos.length = nPassos; out.avisos.length = nAv; out.pendencias.length = nPe; motivoC = ""; continue; }
-        out.corrigidos.push({ tipo: alvo.tipo, texto: alvo.texto, solucao: String(sol.texto || sol.id).split(" — ")[0], ops: sol.ops.length });   /* os circuitos já foram refeitos aqui: o "depois rode…" do texto não vale */
+        if (ficou || errosTodos() >= tot0 || (nS0 != null && (nS1 == null || nS1 > nS0))) { acc = acc0; estado = est0; sig = sig0; out.passos.length = nPassos; out.avisos.length = nAv; out.pendencias.length = nPe; motivoC = ""; continue; }
+        out.corrigidos.push({ tipo: alvo.tipo, texto: alvo.texto, solucao: String(sol.texto || sol.id).split(" — ")[0], ops: sol.ops.length, retirados: retirados });   /* os circuitos já foram refeitos aqui: o "depois rode…" do texto não vale */
       }
-      out.corrigidos.forEach(function (c) { out.avisos.push("Corrigido sozinho: " + c.texto + " → " + c.solucao + "."); });
-      manuais.forEach(function (t) { if (out.avisos.indexOf(t) < 0) out.avisos.push(t); });
     }
+    /* (c3) a CAIXA DE PASSAGEM SEM ELETRODUTO sai sozinha (3ª revisão adversarial, 18/12/2026). Roteiro do defeito: o Corrigir de um
+       ponto deixava a caixa dele como passagem (elecp-) e o religar/os circuitos refaziam a rede por outro caminho — a elecp- ficava sem
+       eletroduto nenhum, cobrada no orçamento. O auditor dos pontos a dá como ELE_CAIXA_SOLTA; tirá-la é seguro: nenhum eletroduto chega
+       nela (a captura do auditor cobre a do grafo da rede), então nenhuma rota muda.
+       ⚠ Só a elecp- (caixa do sistema) e só a solução que apaga a própria caixa — conferido aqui. Uma passada, no fim, depois de tudo
+       que mexe na rede: sem volta, nunca entra em laço; rodado de novo não acha nada (idempotente). */
+    if (o.autoCorrigir !== false && !motivoC && AuP) {
+      /* (a auditoria daqui serve à (e) quando nada mudou: o auditor dos pontos é caro no modelo grande) */
+      var pCx = null, pCxEst = null; try { pCx = arr(AuP.auditar({ estado: estado, avaliarFam: aval, criterios: o.criterios }).problemas); pCxEst = estado; } catch (eCx) { pCx = null; }
+      var opsCx = [], cxs = [];
+      arr(pCx).forEach(function (q) {
+        var id0 = String(arr(q.pecas)[0] || ""), s = arr(q.solucoes).filter(function (x) { return x && x.id === "apagar"; })[0];
+        if (q.codigo !== "ELE_CAIXA_SOLTA" || !/^elecp-/.test(id0) || !s || !arr(s.ops).length || arr(s.ops).some(function (x) { return !x || x.op !== "apagar" || String(x.id) !== id0; })) return;
+        opsCx.push({ op: "apagar", id: id0 }); cxs.push(q);
+      });
+      if (opsCx.length && passo("caixas-soltas", "Caixas de passagem sem eletroduto retiradas: " + cxs.map(function (q) { return q.pecas[0]; }).join(", "), opsCx))
+        cxs.forEach(function (q) { out.corrigidos.push({ tipo: q.codigo, texto: q.titulo, solucao: "Tirar a caixa", ops: 1 }); });
+    }
+    /* fora do if: o (a2) dos pontos também corrige e avisa quando a ligação não roda */
+    out.corrigidos.forEach(function (c) { out.avisos.push("Corrigido sozinho: " + c.texto + " → " + c.solucao + "." + (arr(c.retirados).length ? " Eletrodutos retirados (ficaram sem uso depois da correção): " + c.retirados.join(", ") + "." : "")); });
+    manuais.forEach(function (t) { if (out.avisos.indexOf(t) < 0) out.avisos.push(t); });
     if (motivoC && !out.passos.some(function (p) { return /^circuitos/.test(p.id) && p.mudou; })) { out.motivo = motivoC; out.relatorio = { ok: false, motivo: motivoC, pendencias: out.pendencias.slice() }; return out; }
     if (motivoC) out.pendencias.push(motivoC);
     out.ops = acc.slice();
     out.lote = acc.length ? { op: "lote", id: "eleproj-" + (o.loteId || Date.now().toString(36)), origem: "eletrica-projeto", pedido: "Projeto elétrico completo", ops: acc.slice() } : null;
     /* (e) auditoria sobre o estado final */
     var Ad = EAU(), Ac = ECA(), aud = { pontos: [], circuitos: [] };
-    try { if (Ad) aud.pontos = Ad.auditar({ estado: estado, avaliarFam: aval, criterios: o.criterios }).problemas; } catch (e1) { aud.pontos = []; }
+    try { if (Ad) aud.pontos = pCx && pCxEst === estado ? pCx : Ad.auditar({ estado: estado, avaliarFam: aval, criterios: o.criterios }).problemas; } catch (e1) { aud.pontos = []; }
     try { if (Ac) aud.circuitos = Ac.auditar({ estado: estado, avaliarFam: aval, criterios: o.criterios }).problemas; } catch (e2) { aud.circuitos = []; }
     function cont(L, g) { return L.filter(function (p) { return g === "erro" ? p.gravidade === "erro" : p.gravidade !== "erro"; }).length; }
     out.auditoria = { pontos: { erros: cont(aud.pontos, "erro"), avisos: cont(aud.pontos, "aviso") }, circuitos: { erros: cont(aud.circuitos, "erro"), avisos: cont(aud.circuitos, "aviso") },

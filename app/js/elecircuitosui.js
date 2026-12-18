@@ -133,12 +133,19 @@
     try { var bl = new Blob([dados], { type: mime }), u = URL.createObjectURL(bl), a = d.createElement("a"); a.href = u; a.download = nome; d.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 5000); return true; } catch (e) { return false; }
   }
   function analiseAtual() { var st = estado(), EC = global.EleCircuitos; if (!st || !EC) return null; return EC.analisar({ estado: st, avaliarFam: avaliar(), criterios: lerCriterios() }); }
+  /* ⚠ UM GERADOR SÓ (18/12/2026): prancha e memorial destes botões saem do EleDocumentos — a mesma prancha fundida e o mesmo memorial do
+     "Gerar documentos elétricos" (antes: ElePranchas.gerar/memorial, outra planta e outro quadro) */
+  function prancha(A) {
+    var ED = global.EleDocumentos; if (!ED || !ED.pranchas) return { ok: false, folhas: [], avisos: ["o gerador dos documentos elétricos (js/eledocumentos.js) não carregou"] };
+    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar();
+    return ED.pranchas(A, c);
+  }
   function pranchas(formato) {
     if (trancou("Pranchas elétricas")) return;
     var A = analiseAtual(), P = global.ElePranchas; if (!A || !P) { status("O editor 3D não está aberto."); return; }
     if (!A.ok) { status(A.motivo); return; }
     if (!A.projetoGravado) { status("Rode \"Circuitos e quadro\" antes das pranchas (o projeto fica gravado no quadro)."); return; }
-    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); var r = P.gerar(A, c); if (!r.ok) { status(r.avisos.join(" ")); return r; }
+    var c = ctxCarimbo(), r = prancha(A); if (!r.ok) { status(arr(r.avisos).join(" ")); return r; }
     var dados = P.exportar(r, formato === "dxf" ? "dxf" : "pdf"), nome = "ELE " + (c.obra || "projeto") + (formato === "dxf" ? ".dxf" : ".pdf");
     var ok = dados && baixar(nome, dados, formato === "dxf" ? "application/dxf" : "application/pdf");
     status(ok ? "Pranchas elétricas: " + r.folhas.length + " folha(s) — " + nome + (r.avisos.length ? " · " + r.avisos.length + " aviso(s)" : "") : "Não consegui gerar o arquivo das pranchas.");
@@ -154,7 +161,7 @@
     var A = analiseAtual(); if (!A) return { ok: false, motivo: "O editor 3D não está aberto." };
     if (!A.ok) return { ok: false, motivo: A.motivo };
     if (!A.projetoGravado) return { ok: false, motivo: "Rode \"Circuitos e quadro\" antes das pranchas (o projeto fica gravado no quadro)." };
-    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); var r = P.gerar(A, c); if (!r.ok) return { ok: false, motivo: arr(r.avisos).join(" ") };
+    var r = prancha(A); if (!r.ok) return { ok: false, motivo: arr(r.avisos).join(" ") };
     var obra = String((global.Gestao && global.Gestao._bimSel) || ""), exist = arr(BF.registros()).filter(function (x) { return x && x.origem === "ele"; })[0] || null;
     var reg = { nome: "Pranchas da elétrica", origem: "ele", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, obraId: obra,
                 folhas: r.folhas.map(function (f, i) { return { id: "ele-" + f.id, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, n: i + 1, formato: f.formato }; }) };
@@ -172,15 +179,216 @@
     var A = analiseAtual(); if (!A) return { ok: false, motivo: "Abra o editor 3D da obra para refazer esta folha." };
     if (!A.ok) return { ok: false, motivo: A.motivo };
     if (!A.projetoGravado) return { ok: false, motivo: "Rode \"Circuitos e quadro\" antes (o projeto fica gravado no quadro)." };
-    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar(); var r = P.gerar(A, c); if (!r.ok) return { ok: false, motivo: arr(r.avisos).join(" ") };
+    var r = prancha(A); if (!r.ok) return { ok: false, motivo: arr(r.avisos).join(" ") };
     BF._imagensExternas = BF._imagensExternas || {};
-    r.folhas.forEach(function (f) { BF._imagensExternas["elesvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
-    return { ok: true, folhas: r.folhas.length };
+    var ids = {};
+    r.folhas.forEach(function (f) { ids[f.id] = 1; BF._imagensExternas["elesvg:" + f.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.svg); });
+    /* ⚠ FOLHAS ANTIGAS (2ª revisão, 18/12/2026): o registro gravado pelo gerador antigo numera "planta-" + k (0 = térreo) e tem "quadro-cargas" e
+       "unifilar"; o novo põe a 1ª planta e o quadro na "projeto-eletrico" e numera as outras "planta-" + (nº da folha). Um mapa fixo deixava o
+       sobrado com a planta do 2º pavimento e o unifilar órfãos, e no prédio a "planta-2" antiga (3º pavimento) mostrava o 2º sem aviso. O registro
+       é MIGRADO casando pelo NOME DO PAVIMENTO no título (como o "Gerar de novo" faria, mantendo o id de cada folha — a aba aberta continua) */
+    var avisos = [], BFr = BF.registros ? arr(BF.registros()) : [], reg = BFr.filter(function (x) { return x && x.origem === "ele"; })[0] || null;
+    if (reg && arr(reg.folhas).length) {
+      var mg = migrarFolhasEle(arr(reg.folhas), r.folhas, pavimento1(A));
+      avisos = mg.avisos;
+      if (mg.mudou && BF.salvarRegistro) { var r2 = {}; Object.keys(reg).forEach(function (k) { r2[k] = reg[k]; }); r2.folhas = mg.folhas; BF.salvarRegistro(r2, true); }
+      /* sem gravar (armazenamento cheio), o id antigo que o gerador novo NÃO produz mostra a folha casada — nunca por cima de um id que o novo usa */
+      mg.casadas.forEach(function (c) { if (!ids[c.de] && ids[c.para]) BF._imagensExternas["elesvg:" + c.de] = BF._imagensExternas["elesvg:" + c.para]; });
+    }
+    return { ok: true, folhas: r.folhas.length, avisos: avisos };
   }
+  /* o pavimento da 1ª planta (a que vai na folha "projeto-eletrico"): o 1º que tem ponto em circuito, como a prancha decide */
+  function pavimento1(A) {
+    try { var EC = global.EleCircuitos, l = EC && EC.pavimentosComEletrica ? EC.pavimentosComEletrica(A) : null; if (l && l.length) return l[0].nome; } catch (e) {}
+    var pv = arr(A && A.leitura && A.leitura.pavimentos)[0]; return pv ? pv.nome : null;
+  }
+  var RX_PLANTA = /PONTOS (?:E ELETRODUTOS|EL[EÉ]TRICOS) - (.+)$/i, RX_ANTIGA = /PONTOS E ELETRODUTOS - /i;
+  function nomePav(s) { return String(s == null ? "" : s).trim().toUpperCase().replace(/\s+/g, " "); }
+  /* as folhas do registro (velhas) → as do gerador de agora (novas): planta pelo nome do pavimento (a do título antigo só por ele; a do título novo,
+     pavimento renomeado, pelo id), quadro/unifilar → "projeto-eletrico", o resto pelo id. Folha sem par fica como está, com aviso (nunca o
+     pavimento errado em silêncio). Migrado o registro antigo, as folhas novas que nenhuma antiga leva (tabelas) entram no fim. Puro: devolve
+     { folhas, mudou, avisos, casadas: [{ de, para }] } sem mexer no que recebeu */
+  function migrarFolhasEle(velhas, novas, pav1) {
+    var porId = {}, porNome = {}, usados = {}, avisos = [], casadas = [], mudou = false, antigo = false;
+    arr(novas).forEach(function (f) { porId[f.id] = f; var m = RX_PLANTA.exec(String(f.titulo || "")); if (m) porNome[nomePav(m[1])] = f; });
+    if (pav1 != null && !porNome[nomePav(pav1)] && porId["projeto-eletrico"]) porNome[nomePav(pav1)] = porId["projeto-eletrico"];
+    var saida = arr(velhas).map(function (fo) {
+      var km = /^elesvg:(.+)$/.exec(String(fo && fo.imagemInteira || "")); if (!km) return fo;
+      var de = km[1], tit = String(fo.conteudo || ""), m = RX_PLANTA.exec(tit), alvo = null;
+      if (m) { alvo = porNome[nomePav(m[1])] || null; if (RX_ANTIGA.test(tit)) antigo = true; else if (!alvo) alvo = porId[de] || null; }
+      else {
+        if (de === "quadro-cargas" || de === "unifilar") antigo = true;
+        alvo = porId[de] || (/QUADRO DE CARGAS|UNIFILAR/i.test(tit) || de === "quadro-cargas" || de === "unifilar" ? porId["projeto-eletrico"] || null : null);
+      }
+      if (!alvo) { avisos.push("A folha \"" + tit + "\" não tem mais par no projeto elétrico de agora: use Gerar de novo."); return fo; }
+      usados[alvo.id] = 1; casadas.push({ de: de, para: alvo.id });
+      var cont = (alvo.numero ? alvo.numero + " - " : "") + alvo.titulo;
+      if (fo.imagemInteira === "elesvg:" + alvo.id && fo.conteudo === cont) return fo;
+      var f2 = {}; Object.keys(fo).forEach(function (k) { f2[k] = fo[k]; });
+      f2.imagemInteira = "elesvg:" + alvo.id; f2.conteudo = cont; if (alvo.escala) f2.escala = alvo.escala; if (alvo.formato) f2.formato = alvo.formato;
+      mudou = true; return f2;
+    });
+    if (antigo) {
+      var idsReg = {}, nMax = 0; saida.forEach(function (fo) { idsReg[fo.id] = 1; if (+fo.n > nMax) nMax = +fo.n; });
+      arr(novas).forEach(function (f) {
+        if (usados[f.id]) return;
+        var id = "ele-" + f.id, j = 2; while (idsReg[id]) id = "ele-" + f.id + "-" + (j++);
+        idsReg[id] = 1; saida.push({ id: id, conteudo: (f.numero ? f.numero + " - " : "") + f.titulo, escala: f.escala, blocos: [], imagemInteira: "elesvg:" + f.id, n: ++nMax, formato: f.formato }); mudou = true;
+      });
+    }
+    return { folhas: saida, mudou: mudou, avisos: avisos, casadas: casadas };
+  }
+  /* PLANTA ELÉTRICA NA VISTA DO BIM (18/12/2026, pedido do Rogério: a vista "Planta elétrica" mostrava só "C12·a" e "S a"): as MESMAS primitivas da
+     planta da prancha (ElePranchaRef.plantaPrimitivas — arcos, símbolos, marcas de fiação, rótulos, bloco do ambiente), em coordenadas do modelo.
+     ⚠ Guardadas pelo estado do modelo (nº de operações + a última, versão das famílias, critérios): a vista redesenha a cada zoom e a planta leva
+     segundos — refazer a cada desenho travaria a tela. Na vista vai o modo `rapido` (sem as buscas finas das chamadas, ~3 s na casa de referência
+     contra ~14 s da prancha): o desenho é o mesmo, e a ligação que não achou lugar na busca curta fica sem chamada (o aviso conta quantas).
+     cotaY = a cota do nível da vista (m); escala = a da vista (o tamanho do símbolo e do texto é de papel). Devolve null sem modelo aberto. */
+  var cachePrim = { ref: null, chave: null, A: null, st: null, porPav: {} };
+  /* ⚠ A VISTA NÃO TRAVA NA EDIÇÃO (18/12/2026, revisão adversarial): a vista elétrica chama esta função em CADA redesenho, e depois de uma edição o
+     estado muda — eram EC.analisar + plantaPrimitivas (~3 s na casa de referência) DENTRO do clique, e a tela congelava a cada ponto posto. Com
+     o.assincrono (a vista na tela): devolve já o desenho ANTERIOR desta vista (mesma obra), marcado `desenhando`, e calcula fora do redesenho — com
+     espera (PRIM_ESPERA_MS sem mudança nova) e em duas fatias (a análise, depois a planta), cada uma no ocioso do navegador. No fim chama o aoPronto
+     de cada vista que pediu (o redesenho dela, que já acha a planta guardada). Sem o.assincrono (folha, PDF, teste): calcula na hora, como antes.
+     A chave leva a OBRA aberta (H, 18/12/2026): duas obras com o mesmo nº de operações e a mesma última operação não trocam de planta.
+     ⚠ E o PROJETO aberto (2ª revisão, 18/12/2026): projeto sem obra gravava "" e dois projetos da mesma obra tinham a mesma identidade — a vista
+     do projeto B mostrava a planta inteira do A ("desenhando") até o cálculo acabar. Trocou a identidade, o desenho velho guardado é jogado fora.
+     Lê o _proj direto: o atual() chama o sujo(), que monta a assinatura do modelo inteiro (caro para um redesenho). */
+  /* ⚠ QUANDO A FATIA RODA (2ª revisão, 18/12/2026): a fatia da planta prende a tela (~1 s no modelo grande de referência em node, mais no navegador) — ela não pode
+     cair no meio do trabalho. (a) com ferramenta de modelar armada na planta NÃO roda (o "como no projeto" está suspenso, não há o que mostrar):
+     fica pendente e roda quando a ferramenta for desarmada (o redesenho da vista pede de novo); (b) espera 1,5 s sem edição nova (eram 600 ms:
+     editando, a tela travava a cada pausa) e edição nova antes de a fatia começar a cancela; (c) antes de cada fatia o aviso "Desenhando a planta
+     elétrica…" é pintado e o cálculo só começa no quadro seguinte (a pessoa vê por que a tela parou); (d) não roda com a aba do navegador
+     escondida (document.hidden) nem sem nenhuma vista elétrica aberta e visível (o `visivel` de cada vista que pediu) — fica pendente. */
+  var PRIM_ESPERA_MS = 1500, primAg = { h: null, ch: null, tok: 0, pedidos: {}, cbs: {}, com: {}, vis: {}, pendente: "" }, primVelho = {}, primIdent = null;
+  function obraAberta() {
+    var ob = "", pj = "";
+    try { ob = String((global.Gestao && global.Gestao._bimSel) || ""); } catch (e) {}
+    try { var PU = global.BimProjetosUI, p = PU && PU._proj; pj = p && p.id != null ? String(p.id) : ""; } catch (e1) {}
+    return ob + "|" + pj;
+  }
+  function primEstado() {
+    var B = global.BIM, PR = global.ElePranchaRef, EC = global.EleCircuitos; if (!B || !B.editarEstado || !PR || !PR.plantaPrimitivas || !EC) return null;
+    var ee = B.editarEstado(), st = ee && ee.estado; if (!st) return null;
+    var fv = B.familiaVersao ? String(B.familiaVersao()) : "", cr = JSON.stringify(lerCriterios() || {}), ob = obraAberta();
+    if (primIdent !== ob) { primVelho = {}; primIdent = ob; }   /* outra obra ou outro projeto: nada do desenho guardado do anterior */
+    /* o estado do editor é o MESMO objeto enquanto nada muda: a comparação por identidade é de graça; se o objeto mudou sem op nova (refeito), a chave das ops decide */
+    if (cachePrim.ref !== st || cachePrim.fv !== fv || cachePrim.cr !== cr || cachePrim.ob !== ob) {
+      var ops = B.editarOps ? B.editarOps() || [] : [], ult = ops.length ? ops[ops.length - 1] : null, ch;
+      try { ch = ob + "|" + ops.length + "|" + (ult ? JSON.stringify(ult) : ""); } catch (e0) { ch = ob + "|" + ops.length + "|" + Math.random(); }
+      if (cachePrim.chave !== ch || cachePrim.fv !== fv || cachePrim.cr !== cr || cachePrim.ob !== ob) cachePrim = { chave: ch, A: null, porPav: {} };
+      cachePrim.ref = st; cachePrim.fv = fv; cachePrim.cr = cr; cachePrim.ob = ob; cachePrim.st = st;
+    }
+    return { PR: PR, EC: EC };
+  }
+  function primAnalise(M) {
+    if (!cachePrim.A) { try { cachePrim.A = M.EC.analisar({ estado: cachePrim.st, avaliarFam: avaliar(), criterios: lerCriterios() }); } catch (e1) { cachePrim.A = { ok: false, motivo: String(e1 && e1.message || e1) }; } }
+    return cachePrim.A || { ok: false };
+  }
+  function primNaoDa(A) {
+    if (!A.ok) return { ok: false, motivo: A.motivo || "sem análise de circuitos", itens: [] };
+    if (!A.projetoGravado) return { ok: false, motivo: "Rode \"Circuitos e quadro\" para ver a planta como no projeto elétrico.", itens: [] };
+    return null;
+  }
+  function primChave(A, cotaY, esc) {
+    var pv = arr(A.leitura && A.leitura.pavimentos), pav = 0, y = Number(cotaY);
+    if (isFinite(y)) pv.forEach(function (q, i) { if (isFinite(+q.cota) && +q.cota <= y + 0.3 && +q.cota >= +pv[pav].cota - 1e-9) pav = i; });   /* o pavimento da vista: o mais alto que não passa do nível dela */
+    return { pav: pav, kk: pav + "@" + esc };
+  }
+  function primCalc(M, A, cotaY, esc) {
+    var c = primChave(A, cotaY, esc);
+    if (!cachePrim.porPav[c.kk]) {
+      var r; try { r = M.PR.plantaPrimitivas(A, { pav: c.pav, escala: esc, estado: cachePrim.st, rapido: true, camadas: { arquitetura: false } }); } catch (e2) { r = { ok: false, motivo: String(e2 && e2.message || e2), itens: [] }; }
+      cachePrim.porPav[c.kk] = r;
+    }
+    var rr = cachePrim.porPav[c.kk];
+    if (rr && rr.ok) primVelho[primKv(cotaY, esc)] = { r: rr, ob: cachePrim.ob };
+    return rr;
+  }
+  function primKv(cotaY, esc) { return Math.round((+cotaY || 0) * 1000) + "@" + esc; }
+  function ocioso(fn) {
+    if (typeof global.requestIdleCallback === "function") global.requestIdleCallback(fn, { timeout: 1500 }); else setTimeout(fn, 0);
+  }
+  /* por que a fatia não pode rodar agora ("" = pode) */
+  function primBloqueio() {
+    try { var PM = global.BimPlantaModelar; if (PM && PM.ocupado && PM.ocupado()) return "ferramenta"; } catch (e) {}
+    try { var doc = global.document; if (doc && doc.hidden) return "escondida"; } catch (e1) {}
+    var vs = Object.keys(primAg.vis);
+    if (vs.length && !vs.some(function (k) { try { return !!primAg.vis[k](); } catch (e2) { return true; } })) return "sem vista";
+    return "";
+  }
+  /* ganchos de teste (a e2e troca para o controle negativo): o bloqueio e a espera lidos pelo objeto exportado */
+  function bloqueio() { var U = global.EleCircuitosUI; return U && typeof U._primBloqueio === "function" ? String(U._primBloqueio() || "") : primBloqueio(); }
+  function esperaMs() { var U = global.EleCircuitosUI, v = U && U._primEsperaMs != null && U._primEsperaMs !== "" ? Number(U._primEsperaMs) : NaN; return isFinite(v) && v >= 0 ? v : PRIM_ESPERA_MS; }   /* ⚠ null não é 0 (Number(null) = 0) */
+  /* o aviso pintado ANTES da fatia: o requestAnimationFrame roda antes da pintura, o setTimeout dentro dele já depois — o cálculo fica no quadro seguinte */
+  function proxQuadro(fn) { var raf = global.requestAnimationFrame; if (typeof raf === "function") raf(function () { setTimeout(fn, 0); }); else setTimeout(fn, 0); }
+  var ouvindoVis = false;
+  function primPendurar(mot) {
+    primAg.pendente = mot; clearTimeout(primAg.h); primAg.h = null; primAg.ch = null; primAg.tok++;
+    var doc = global.document;   /* a aba volta a aparecer: retoma sozinha (a ferramenta desarmada e a vista aberta de novo voltam pelo redesenho da vista) */
+    if (!ouvindoVis && doc && doc.addEventListener) { ouvindoVis = true; doc.addEventListener("visibilitychange", function () { if (!doc.hidden && primAg.pendente) primRetomar(); }); }
+  }
+  function primRetomar() { primAg.pendente = ""; Object.keys(primAg.pedidos).forEach(function (k) { primAgendar(primAg.pedidos[k].y, primAg.pedidos[k].esc, null); }); }
+  function primAgendar(cotaY, esc, o) {
+    primAg.pedidos[primKv(cotaY, esc)] = { y: cotaY, esc: esc };
+    if (o) {
+      var q = String(o.quem || "vista");
+      if (typeof o.aoPronto === "function") primAg.cbs[q] = o.aoPronto;
+      if (typeof o.aoComecar === "function") primAg.com[q] = o.aoComecar;
+      if (typeof o.visivel === "function") primAg.vis[q] = o.visivel;
+    }
+    var mot = bloqueio(); if (mot) { primPendurar(mot); return; }
+    primAg.pendente = "";
+    if (primAg.h && primAg.ch === cachePrim.chave) return;   /* o mesmo estado já agendado: o redesenho do zoom não adia o cálculo */
+    clearTimeout(primAg.h); primAg.ch = cachePrim.chave;
+    var tok = ++primAg.tok;   /* edição nova = token novo: o que estava esperando (tempo, ocioso, quadro) desiste */
+    primAg.h = setTimeout(function () { if (tok !== primAg.tok) return; primAg.h = true; ocioso(function () { primFatia(tok, primPasso1); }); }, esperaMs());
+  }
+  /* antes de cada fatia: a edição nova cancela (recomeça a espera), o bloqueio pendura, o aviso é pintado e a conta começa no quadro seguinte */
+  function primFatia(tok, fn) {
+    function confere() {
+      if (tok !== primAg.tok) return null;
+      var mot = bloqueio(); if (mot) { primPendurar(mot); return null; }
+      var M = primEstado(); if (!M) { primAg.h = null; return null; }
+      if (primAg.ch !== cachePrim.chave) { primAg.h = null; primAg.ch = null; primRetomar(); return null; }   /* edição sem redesenho da vista */
+      return M;
+    }
+    if (!confere()) return;
+    Object.keys(primAg.com).forEach(function (k) { try { primAg.com[k](); } catch (e) {} });
+    proxQuadro(function () { var M = confere(); if (M) fn(M, tok); });
+  }
+  function primPasso1(M, tok) {
+    primAnalise(M);   /* 1ª fatia: a análise */
+    setTimeout(function () { if (tok === primAg.tok) ocioso(function () { primFatia(tok, primPasso2); }); }, 0);
+  }
+  function primPasso2(M) {
+    if (!cachePrim.A) { primAg.h = null; primAg.ch = null; primRetomar(); return; }   /* outra edição entre as fatias: recomeça */
+    var A = cachePrim.A, ped = primAg.pedidos, cbs = primAg.cbs; primAg.pedidos = {}; primAg.cbs = {}; primAg.com = {}; primAg.vis = {}; primAg.h = null; primAg.pendente = "";
+    if (!primNaoDa(A)) Object.keys(ped).forEach(function (k) { primCalc(M, A, ped[k].y, ped[k].esc); });   /* 2ª fatia: a planta de cada vista que pediu */
+    Object.keys(cbs).forEach(function (k) { try { cbs[k](); } catch (e3) {} });
+  }
+  function primitivasVista(cotaY, escala, o) {
+    o = o || {};
+    var M = primEstado(); if (!M) return null;
+    var esc = isFinite(+escala) && +escala > 0 ? +escala : 50;
+    if (cachePrim.A || !o.assincrono) {
+      var A = primAnalise(M), nd = primNaoDa(A); if (nd) return nd;
+      if (!o.assincrono || cachePrim.porPav[primChave(A, cotaY, esc).kk]) return primCalc(M, A, cotaY, esc);
+    }
+    primAgendar(cotaY, esc, o);
+    var v = primVelho[primKv(cotaY, esc)];
+    if (v && v.ob === cachePrim.ob) { var c = {}; Object.keys(v.r).forEach(function (k) { c[k] = v.r[k]; }); c.desenhando = true; return c; }
+    return { ok: false, desenhando: true, motivo: "Desenhando a planta do projeto elétrico…", itens: [] };
+  }
+  /* gancho de teste: há cálculo da planta da vista esperando? */
+  function primitivasPendentes() { return !!(primAg.h || Object.keys(primAg.pedidos).length); }
+  /* gancho de teste: por que está pendurada ("" = não está) */
+  function primitivasPendurada() { return primAg.pendente || ""; }
   function memorial() {
     if (trancou("Memorial elétrico")) return;
-    var A = analiseAtual(), P = global.ElePranchas; if (!A || !P || !A.ok) { status(A && A.motivo ? A.motivo : "O editor 3D não está aberto."); return; }
-    var c = ctxCarimbo(), m = P.memorial(A, c);
+    var A = analiseAtual(), ED = global.EleDocumentos; if (!A || !ED || !A.ok) { status(A && A.motivo ? A.motivo : (ED ? "O editor 3D não está aberto." : "O gerador dos documentos elétricos não carregou.")); return; }
+    var c = ctxCarimbo(); c.estado = estado(); c.avaliarFam = avaliar();
+    var m = ED.memorial(A, c); if (!m || !m.ok) { status("Memorial não gerado: " + (m && m.motivo ? m.motivo : "sem retorno")); return m; }
     var ok = baixar("Memorial elétrico " + (c.obra || "projeto") + ".html", m.html, "text/html");
     status(ok ? "Memorial elétrico gerado (" + m.secoes.length + " seções, com as citações e a ressalva da norma)." : "Não consegui gerar o memorial.");
     return m;
@@ -223,7 +431,9 @@
       reg["ele-circ-criterios"] = function () { criteriosTela(); return true; };
       return true;
     },
-    lancar: lancar, auditar: auditar, pranchas: pranchas, pranchasNasAbas: pranchasNasAbas, refazerImagens: refazerImagens, memorial: memorial, criterios: criteriosTela, liberada: liberada
+    lancar: lancar, auditar: auditar, pranchas: pranchas, pranchasNasAbas: pranchasNasAbas, refazerImagens: refazerImagens, memorial: memorial, criterios: criteriosTela, liberada: liberada,
+    primitivasVista: primitivasVista, primitivasPendentes: primitivasPendentes, primitivasPendurada: primitivasPendurada, _migrarFolhasEle: migrarFolhasEle,
+    _primBloqueio: null, _primEsperaMs: null
   };
   global.EleCircuitosUI = EleCircuitosUI;
   if (typeof module !== "undefined" && module.exports) module.exports = EleCircuitosUI;

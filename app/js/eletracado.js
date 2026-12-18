@@ -31,9 +31,199 @@
   function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
   function r4(v) { return Math.round(v * 10000) / 10000; }
   function d3(a, b) { var x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return Math.sqrt(x * x + y * y + z * z); }
+  /* distância do ponto p ao segmento s = [a, b] (3D) */
+  function dSeg3(p, s) { var a = s[0], w = [s[1][0] - a[0], s[1][1] - a[1], s[1][2] - a[2]], l2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], k = l2 > 1e-12 ? ((p[0] - a[0]) * w[0] + (p[1] - a[1]) * w[1] + (p[2] - a[2]) * w[2]) / l2 : 0; k = Math.max(0, Math.min(1, k)); return d3(p, [a[0] + w[0] * k, a[1] + w[1] * k, a[2] + w[2] * k]); }
   function pt(p) { return p ? [num(p.x, 0), num(p.y, 0), num(p.z, 0)] : null; }
   function obj(p) { return { x: r4(p[0]), y: r4(p[1]), z: r4(p[2]) }; }
   var TOL = 0.03, CAPT = 0.12, PAR = 0.04;   /* geometria: encontro de pontas, captura da caixa/ponto, afastamento de eletrodutos lado a lado */
+
+  /* ---------------------------------------------------------------- O TETO REAL (18/12/2026)
+     ⚠ Roteiro do defeito (prints de um projeto de cliente): o eletroduto de teto corria numa altura FIXA — a do pé-direito do ambiente
+     (a.pe, 2,60 m sem forro do mesmo ambiente) ou a da luminária do destino — e atravessava a casa nessa altura: 2,53 m pela
+     cozinha (forro a 2,55), 2,80 m na área gourmet sob um telhado de 3,20 a 3,49 m, 4,46 m e 7,20 m por cima do jantar. Na tela,
+     tubo boiando abaixo do teto, descida no ar no meio do estar e "U" junto das caixas. O teto de verdade em cada ponto é a
+     superfície MAIS BAIXA acima do piso: o forro (pelo contorno dele, não só pelo ambienteId), o fundo da laje ou a face de baixo
+     do telhado (o plano de cada água — inclinado). O eletroduto corre: sobre o forro (face de cima + 2 cm), dentro da laje (fundo
+     + 1,5 cm, como a ligação da iluminação) ou junto da face de baixo do telhado (− 2 cm); onde o teto muda, degrau vertical.
+     tetos(estado) → { em(x, z, piso) → { y, tipo: "forro"|"laje"|"telhado", id, esp } | null, corre(x, z, piso) → y do eixo | null,
+                       drapear([[x, z]…], piso, yFalta) → { P: [[x, y, z]…], sup: [superfície de cada segmento | null] } }
+     (em aceita um 4º argumento, filtro(S) → bool: o js/eletilum.js pede o teto ESTRUTURAL — laje ou telhado — sem o forro) */
+  var TUBO = { forro: 0.02, laje: 0.015, telhado: -0.02 };   /* eixo do eletroduto em relação à face (geometria, não norma) */
+  function xzDe(q) { return Array.isArray(q) ? [num(q[0], 0), num(q[1], 0)] : [num(q && q.x, 0), num(q && q.z, 0)]; }
+  function dentroP(p, P) { var c = false; for (var i = 0, j = P.length - 1; i < P.length; j = i++) { var a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1] + 1e-15) + a[0]) c = !c; } return c; }
+  function demolidoT(o) { return !!(o && o.faseDemolida && o.faseDemolida !== "Nenhum"); }
+  function tetos(estado) {
+    var sup = [];
+    function furosDe(F) { return arr(F).map(function (q) { return arr(q && q.contorno ? q.contorno : q).map(xzDe); }).filter(function (q) { return q.length >= 3; }); }
+    arr(estado && estado.forros).forEach(function (f) {
+      if (!f || f.ok === false || demolidoT(f) || arr(f.contorno).length < 3 || !isFinite(Number(f.cota))) return;
+      var th = num(f.inclinacao, 0) * Math.PI / 180, dr = num(f.dirInclinacao, 0) * Math.PI / 180, ux = Math.cos(dr), uz = Math.sin(dr), tg = Math.tan(th), c0 = num(f.cota, 0), pm = num(f.projMin, 0);
+      /* (a mesma conta do js/bimforro.js cotaEm: a face de baixo sobe na direção dirInclinacao) */
+      sup.push({ tipo: "forro", id: String(f.id), P: f.contorno.map(xzDe), F: furosDe(f.furos), esp: num(f.espessura, 0.0125), y: th > 0 ? function (x, z) { return c0 + (x * ux + z * uz - pm) * tg; } : function () { return c0; } });
+    });
+    arr(estado && estado.caixas).forEach(function (c) {
+      if (!c || c.tipo !== "laje" || demolidoT(c)) return;
+      var fundo = num(c.cy, 0) - num(c.altura, 0) / 2, pts = arr(c.contorno).map(xzDe);
+      if (pts.length < 3) {   /* a laje-caixa sem contorno: o retângulo girado (como no js/eletilum.js tetoDe) */
+        var cs = Math.cos(num(c.rotY, 0)), sn = Math.sin(num(c.rotY, 0)), h = num(c.comprimento, 0) / 2, w = num(c.espessura, 0) / 2;
+        pts = [[-h, -w], [h, -w], [h, w], [-h, w]].map(function (q) { return [num(c.cx, 0) + q[0] * cs + q[1] * sn, num(c.cz, 0) - q[0] * sn + q[1] * cs]; });
+      }
+      sup.push({ tipo: "laje", id: String(c.id), P: pts, F: furosDe(c.furos), y: function () { return fundo; } });
+    });
+    arr(estado && estado.telhados).forEach(function (t) {
+      if (!t || t.ok === false || demolidoT(t)) return;
+      arr(t.aguasCalc).forEach(function (a, ia) {
+        var pl = a && a.plano; if (!pl) return;
+        var A = num(pl.a, 0), bx = num(pl.bx, 0), bz = num(pl.bz, 0);
+        arr(a.pecas).forEach(function (pc) { var P = arr(pc && pc.pts).map(xzDe); if (P.length >= 3) sup.push({ tipo: "telhado", id: String(t.id) + "#" + ia, P: P, F: [], y: function (x, z) { return A + bx * x + bz * z; } }); });
+      });
+    });
+    function em(x, z, piso, filtro) {
+      var m = null, p = [x, z], pz = num(piso, -1e9);
+      sup.forEach(function (S) {
+        if ((filtro && !filtro(S)) || !dentroP(p, S.P) || S.F.some(function (F) { return dentroP(p, F); })) return;
+        var y = S.y(x, z); if (!(y > pz + 1.5)) return;
+        if (!m || y < m.y - 1e-9) m = { y: y, tipo: S.tipo, id: S.id, esp: S.esp || 0, S: S };
+      });
+      return m;
+    }
+    /* ⚠ o teto DOMINANTE do ambiente (18/12/2026): onde o modelo não tem superfície mas o ambiente tem teto em boa parte dele (o
+       telhado da área gourmet acaba 16 cm antes da parede; o da suíte cobre só parte dela), a superfície que cobre mais o ambiente
+       vale no resto dele (o plano dela estendido). Sem isso o eletroduto descia do telhado para o pé-direito do ambiente no meio
+       da sala — degrau no ar — e a luminária ficava no pé-direito, abaixo do telhado vizinho. Ambiente sem teto nenhum (jardim
+       descoberto): null — quem chama usa o pé-direito e avisa. amb = { id, pts: [[x, z]…] | [{ x, z }…] } */
+    var domCache = {};
+    function dominante(amb, piso) {
+      if (!amb) return null;
+      var k = String(amb.id) + "|" + Math.round(num(piso, 0) * 100); if (k in domCache) return domCache[k];
+      var P = arr(amb.pts).map(xzDe), cont = {}, porId = {}, best = null;
+      if (P.length >= 3) {
+        var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); });
+        for (var i = 0; i < 9; i++) for (var j = 0; j < 9; j++) {
+          var x = x0 + (x1 - x0) * (i + 0.5) / 9, z = z0 + (z1 - z0) * (j + 0.5) / 9; if (!dentroP([x, z], P)) continue;
+          var m = em(x, z, piso); if (!m) continue; cont[m.id] = (cont[m.id] || 0) + 1; porId[m.id] = m.S;
+        }
+        Object.keys(cont).forEach(function (id) { if (!best || cont[id] > cont[best]) best = id; });
+      }
+      return (domCache[k] = best ? porId[best] : null);
+    }
+    /* ⚠ ESTENDER COM LIMITE (revisão adversarial, 18/12/2026). Roteiro do defeito: telhado de 4 águas cobrindo metade de uma sala de
+       8 × 6 m; a água dominante, estendida sem limite pela outra metade, subia além do fim dela — luminária a 3,73 m e eletroduto a
+       4,63 m com a cumeeira a 3,28 m. A superfície dominante só vale até EXT (0,5 m) do contorno dela, e a altura fica entre a mais
+       baixa e a mais alta da própria superfície (nos vértices). Mais longe: null — quem chama usa o pé-direito e avisa "sem forro,
+       laje nem telhado". (No modelo real a suíte é coberta pela laje só em parte; o resto fica no pé-direito, que é a mesma cota.) */
+    var EXT = 0.5;
+    function dSegP(p, a, b) { var dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz, t = L > 1e-12 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.sqrt(Math.pow(a[0] + dx * t - p[0], 2) + Math.pow(a[1] + dz * t - p[1], 2)); }
+    function distP(p, P) { if (dentroP(p, P)) return 0; var m = Infinity; for (var i = 0; i < P.length; i++) m = Math.min(m, dSegP(p, P[i], P[(i + 1) % P.length])); return m; }
+    function faixaY(S) { if (!S.faixaY) { var ys = S.P.map(function (q) { return S.y(q[0], q[1]); }); S.faixaY = [Math.min.apply(null, ys), Math.max.apply(null, ys)]; } return S.faixaY; }
+    function limitada(S) {
+      if (!S.limitada) { var b = faixaY(S); S.limitada = { tipo: S.tipo, id: S.id, P: S.P, F: S.F, esp: S.esp, y: function (x, z) { return Math.max(b[0], Math.min(b[1], S.y(x, z))); } }; }
+      return S.limitada;
+    }
+    /* a superfície S estendida até (x, z): ela mesma (no plano dela) dentro da faixa de cotas, a limitada fora dela, null longe */
+    function estende(S, x, z) {
+      if (!S || !(distP([x, z], S.P) <= EXT)) return null;
+      var b = faixaY(S), y = S.y(x, z); return y >= b[0] - 1e-9 && y <= b[1] + 1e-9 ? S : limitada(S);
+    }
+    function emAmb(x, z, piso, amb) { var m = em(x, z, piso); if (m || !amb) return m; var S = estende(dominante(amb, piso), x, z); return S ? { y: S.y(x, z), tipo: S.tipo, id: S.id, esp: S.esp || 0, S: S, estendido: true } : null; }
+    function correAmb(x, z, piso, amb) { var m = emAmb(x, z, piso, amb); return m ? yTubo(m.S, x, z) : null; }
+    /* (a cota da face fica na faixa da própria superfície também na ponta absorvida pelo vizinho — o drapear avalia o plano um pouco
+       fora do contorno: sem o limite, o tubo passava 2 cm da cumeeira ou descia abaixo do beiral; dentro do contorno não muda nada,
+       o plano tem o máximo e o mínimo nos vértices) */
+    function yTubo(S, x, z) { var y = S.y(x, z); if (S.P && S.P.length >= 3) { var b = faixaY(S); y = Math.max(b[0], Math.min(b[1], y)); } return y + (S.tipo === "forro" ? (S.esp || 0) + TUBO.forro : (TUBO[S.tipo] || 0)); }
+    function corre(x, z, piso, filtro) { var m = em(x, z, piso, filtro); return m ? yTubo(m.S, x, z) : null; }
+    /* o caminho em planta "deitado" no teto: amostra a cada 5 cm, agrupa por superfície, acha a divisa (bissecção, 1 mm) e põe o
+       degrau vertical nela. ⚠ Pedaço curto (< 30 cm) entre dois iguais — atravessar a parede entre dois forros, com a laje por
+       cima da parede — é absorvido: sem isso o tubo subia e descia dentro da parede (um "U" de 15 cm). Nas pontas (< 20 cm), a
+       caixa na face da parede pega a superfície do outro lado da divisa: também absorvido pelo vizinho. */
+    /* opc: { fallback(x, z) → { id, y } | null (o teto de quem chama onde o modelo não tem superfície — o pé-direito do ambiente),
+              parede(x, z, y0, y1) → bool (o ponto está numa parede que cobre a altura) }
+       ⚠ O DEGRAU NA PAREDE: a divisa entre duas superfícies nem sempre cai numa parede (a laje da casa de teste passa 16 cm da parede
+       do closet; o telhado da suíte acaba 25 cm antes da parede do corredor) — o degrau ficava no ar. Fora de parede, ele anda até
+       60 cm pelo lado do teto MAIS BAIXO até achar uma parede: o trecho alto se estende por cima do teto baixo (fica dentro da
+       laje/sobre o forro), nunca o baixo por baixo do alto (seria tubo boiando). */
+    function drapear(P2, piso, yFalta, opc) {
+      opc = opc || {};
+      var am = [], dAc = 0, pseudo = {};
+      function cls(x, z) {
+        /* ⚠ DENTRO da parede o eletroduto não está "no teto": a amostra é neutra e segue o vizinho. Sem isso, o tubo que corre na
+           linha da parede (para descer nela) ou que a atravessa entre dois forros subia até a laje por cima da parede e descia de
+           novo — o "∩" junto da caixa (casa de teste: jantar → interruptor, 13 cm acima do forro e de volta) */
+        if (opc.neutro && opc.neutro(x, z)) return null;
+        var m = em(x, z, piso, opc.filtro); if (m) return m.S;
+        var fb = opc.fallback ? opc.fallback(x, z) : null; if (!fb) return null;
+        if (fb.S) return fb.S;   /* o teto dominante do ambiente, estendido */
+        var k = "amb:" + fb.id; if (!pseudo[k]) { var yf = fb.y; pseudo[k] = { tipo: "ambiente", id: k, P: [], F: [], y: function () { return yf; } }; }
+        return pseudo[k];
+      }
+      for (var i = 0; i + 1 < P2.length; i++) {
+        var a = P2[i], b = P2[i + 1], Ls = Math.sqrt(Math.pow(b[0] - a[0], 2) + Math.pow(b[1] - a[1], 2)), n = Math.max(1, Math.ceil(Ls / 0.05));
+        for (var k = (i === 0 ? 0 : 1); k <= n; k++) {
+          var x = a[0] + (b[0] - a[0]) * k / n, z = a[1] + (b[1] - a[1]) * k / n, q = { x: x, z: z, d: dAc + Ls * k / n, S: cls(x, z), seg: i }; if (k === n) q.vert = i + 1; am.push(q);
+        }
+        dAc += Ls;
+      }
+      if (!am.length) return { P: [], sup: [] };
+      /* os grupos (mesma superfície) */
+      var G = [];
+      am.forEach(function (q, j) { var g = G[G.length - 1]; if (g && g.S === q.S) g.j1 = j; else G.push({ S: q.S, j0: j, j1: j }); });
+      function comp(g) { return am[g.j1].d - am[g.j0].d; }
+      function yG(g, x, z) { return g.S ? yTubo(g.S, x, z) : null; }
+      var mudou = true;
+      while (mudou && G.length > 1) {
+        mudou = false;
+        for (var gi = 0; gi < G.length && !mudou; gi++) {
+          var g = G[gi], ant = G[gi - 1], dep2 = G[gi + 1], ponta = gi === 0 || gi === G.length - 1, curto = comp(g) < (ponta ? 0.20 : 0.30) - 1e-9;
+          var viz = null;
+          if (!g.S) viz = ant && ant.S ? ant : (dep2 && dep2.S ? dep2 : null);   /* sem teto (fora de qualquer superfície): segue o vizinho */
+          else if (curto) {
+            if (ant && dep2) { var xm = am[g.j0].x, zm = am[g.j0].z, ya = yG(ant, xm, zm), yd = yG(dep2, xm, zm); viz = ant.S === dep2.S ? ant : (ya == null ? dep2 : (yd == null ? ant : (ya <= yd ? ant : dep2))); }
+            else viz = ant || dep2;
+          }
+          if (viz && viz !== g) { g.S = viz.S; mudou = true; }
+          /* funde os vizinhos que ficaram iguais */
+          if (mudou) { var H = []; G.forEach(function (x) { var h = H[H.length - 1]; if (h && h.S === x.S) h.j1 = x.j1; else H.push(x); }); G = H; }
+        }
+      }
+      if (G.length === 1 && !G[0].S) {   /* nenhum teto no caminho todo: na altura de antes (pendência de quem chama) */
+        return { P: P2.map(function (p) { return [p[0], yFalta, p[1]]; }), sup: P2.slice(1).map(function () { return null; }), semTeto: true };
+      }
+      /* as divisas: a bissecção (1 mm) ou, fora de parede, a parede mais perto pelo lado do teto mais baixo */
+      for (var gb = 1; gb < G.length; gb++) {
+        var g0 = G[gb - 1], g1 = G[gb], A0 = am[g1.j0 - 1], B0 = am[g1.j0], lo = [A0.x, A0.z], hi = [B0.x, B0.z];
+        if (A0.seg === B0.seg) for (var it = 0; it < 10; it++) { var mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]; if (cls(mid[0], mid[1]) === g1.S) hi = mid; else lo = mid; }
+        var xb = (lo[0] + hi[0]) / 2, zb = (lo[1] + hi[1]) / 2, ya2 = yTubo(g0.S, xb, zb), yb2 = yTubo(g1.S, xb, zb);
+        g1.b = [xb, zb];
+        if (Math.abs(ya2 - yb2) < 0.02 || !opc.parede || opc.parede(xb, zb, Math.min(ya2, yb2), Math.max(ya2, yb2), 0.10)) continue;
+        var dB = (A0.d + B0.d) / 2, achou = null;
+        if (ya2 < yb2) { for (var j1 = g1.j0 - 1; j1 > g0.j0 && am[j1].d >= dB - 0.60 && achou == null; j1--) if (opc.parede(am[j1].x, am[j1].z, ya2, yb2, 0.02)) achou = j1; if (achou != null) { g0.j1 = achou - 1; g1.j0 = achou; g1.b = [am[achou].x, am[achou].z]; } }
+        else { for (var j2 = g1.j0; j2 < g1.j1 && am[j2].d <= dB + 0.60 && achou == null; j2++) if (opc.parede(am[j2].x, am[j2].z, yb2, ya2, 0.02)) achou = j2; if (achou != null) { g0.j1 = achou; g1.j0 = achou + 1; g1.b = [am[achou].x, am[achou].z]; } }
+      }
+      var out = [], sups = [];
+      function poe(p, S) { var u = out[out.length - 1]; if (u && Math.abs(u[0] - p[0]) < 1e-4 && Math.abs(u[1] - p[1]) < 1e-4 && Math.abs(u[2] - p[2]) < 1e-4) return; if (out.length) sups.push(S); out.push(p); }
+      function r(v) { return Math.round(v * 10000) / 10000; }
+      G.forEach(function (g, gi) {
+        var S = g.S;
+        if (gi === 0) poe([r(am[0].x), r(yTubo(S, am[0].x, am[0].z)), r(am[0].z)], S);
+        else {
+          var Sa = G[gi - 1].S, xb = g.b[0], zb = g.b[1], ya2 = yTubo(Sa, xb, zb), yb = yTubo(S, xb, zb);
+          if (Math.abs(ya2 - yb) < 0.02) poe([r(xb), r((ya2 + yb) / 2), r(zb)], S);   /* (menos de 2 cm: dobra, não degrau) */
+          else { poe([r(xb), r(ya2), r(zb)], Sa); poe([r(xb), r(yb), r(zb)], "degrau"); }
+        }
+        /* os cantos do caminho dentro do grupo, e o fim; e a dobra onde o plano estendido bate na cota máxima ou mínima da superfície
+           (yTubo limita: sem o ponto ali, a reta ia do teto alto direto ao fim, por dentro do telhado) */
+        var lado0 = null;
+        for (var j = g.j0; j <= g.j1; j++) {
+          var q = am[j], lado = null;
+          if (S.P && S.P.length >= 3) { var bq = faixaY(S), yq = S.y(q.x, q.z); lado = yq > bq[1] + 1e-9 ? 1 : (yq < bq[0] - 1e-9 ? -1 : 0); }
+          var dobra = j > g.j0 && lado0 != null && lado !== lado0; lado0 = lado;
+          if (q.vert != null || j === am.length - 1 || dobra) poe([r(q.x), r(yTubo(S, q.x, q.z)), r(q.z)], S);
+        }
+      });
+      return { P: out, sup: sups };
+    }
+    return { sup: sup, em: em, corre: corre, drapear: drapear, yTubo: yTubo, dominante: dominante, estende: estende, emAmb: emAmb, correAmb: correAmb };
+  }
 
   /* ---------------------------------------------------------------- GRAFO */
   /* quadro = { id, p: [x, y, z] (centro), raio } · pontos = [{ id, no: [x, y, z] (centro da caixa ou do ponto), caixa: id|null }] */
@@ -147,9 +337,26 @@
     arr(o.estado && o.estado.familias).forEach(function (f) { usados[String(f.id)] = 1; });
     function novoId(pref) { var id = pref, k = 1; while (usados[id]) id = pref + "-" + (++k); usados[id] = 1; return id; }
     var porAmb = {}; L.ambientes.forEach(function (a) { porAmb[a.id] = a; });
-    function tetoDe(a) { return a ? num(a.base, 0) + num(a.pe, 2.6) : (Q ? Q.p[1] + 1.3 : 2.6); }
+    /* ⚠ o TETO REAL em cada ponto (ver tetos(), no alto): o pé-direito do ambiente (a.pe) só vale onde o modelo não tem forro, laje
+       nem telhado por cima — e aí vira aviso, não silêncio */
+    var TT = o.estado ? tetos(o.estado) : null, semTetoAvisado = {};
+    function pisoDe(amb) { var a = porAmb[amb]; return a ? num(a.base, 0) : (Q ? Q.p[1] - 1.5 : 0); }
+    function tetoDe(a) {
+      var y = a && TT ? TT.correAmb(num(a.cx, 0), num(a.cz, 0), num(a.base, 0), a) : null;
+      if (y != null) return y;
+      avisaSemTeto(a, false);
+      return a ? num(a.base, 0) + num(a.pe, 2.6) : (Q ? Q.p[1] + 1.3 : 2.6);
+    }
+    /* o nó de teto acima de um ponto (a altura do eixo do eletroduto ali) */
+    function noTeto(p, amb) { var y = TT ? TT.correAmb(p[0], p[2], pisoDe(amb), porAmb[amb]) : null; return [p[0], y != null ? y : (porAmb[amb] ? tetoDe(porAmb[amb]) : p[1]), p[2]]; }
+    function avisaSemTeto(a, parte) {
+      if (a && !semTetoAvisado[a.id]) { semTetoAvisado[a.id] = 1; avisos.push("\"" + (a.nome || a.id) + "\": sem forro, laje nem telhado no modelo por cima" + (parte ? " de parte dele" : "") + " — o eletroduto de teto foi a " + (Math.round((num(a.base, 0) + num(a.pe, 2.6)) * 100) / 100) + " m (o pé-direito do ambiente)" + (parte ? " ali" : "") + "; modele o teto para ele acompanhar."); }
+    }
     function aplTeto(a) { return a && a.forro ? "forro" : "laje"; }
-    function mat(apl) { return apl === "laje" ? "elet_corrugado_ref" : "elet_corrugado"; }
+    /* a aplicação do trecho de teto pela superfície que ele acompanha: sob o telhado sem forro o eletroduto corre no espaço do
+       telhado — "forro" (espaço de construção, método B2 da Tabela 33: o de menor Iz dos dois, conservador) */
+    function aplSup(S, a) { return S === "degrau" ? "parede" : (S && S.tipo && S.tipo !== "ambiente" ? (S.tipo === "laje" ? "laje" : "forro") : aplTeto(a)); }
+    function mat(apl) { return apl === "laje" || apl === "piso" ? "elet_corrugado_ref" : "elet_corrugado"; }
     function peso(c) { return num(pesos[c], 1); }
     function pesoDe(S) { var t = 0; Object.keys(S).forEach(function (c) { t += peso(c); }); return t; }
     function uniao(a, b) { var o2 = {}; Object.keys(a).forEach(function (k) { o2[k] = 1; }); Object.keys(b).forEach(function (k) { o2[k] = 1; }); return o2; }
@@ -166,10 +373,10 @@
     function compDe(pid) { if (!GE) return null; var k = GE.noDePonto[pid]; return k == null ? null : raiz(k); }
     /* os HUBS por ambiente (a caixa octogonal das luminárias); ambiente sem luminária ganha caixa de passagem no teto */
     var hubs = [], hubDeAmb = {};
-    arr(o.pontos).forEach(function (q) { if (q.luminaria && q.caixaP) { var h = { id: q.id, caixa: q.caixa, p: q.caixaP, amb: q.amb, pav: q.pav, ligado: !!ligado[q.id], S: {} }; hubs.push(h); (hubDeAmb[q.amb] = hubDeAmb[q.amb] || []).push(h); } });
+    arr(o.pontos).forEach(function (q) { if (q.luminaria && q.caixaP) { var h = { id: q.id, caixa: q.caixa, p: q.caixaP, amb: q.amb, pav: q.pav, ligado: !!ligado[q.id], pendente: !!q.pendente, S: {} }; hubs.push(h); (hubDeAmb[q.amb] = hubDeAmb[q.amb] || []).push(h); } });
     arr(o.pontos).forEach(function (q) {
       if (q.luminaria || hubDeAmb[q.amb] || !porAmb[q.amb] || ligado[q.id]) return;
-      var a = porAmb[q.amb], c = [num(a.cx, 0), tetoDe(a), num(a.cz, 0)];
+      var a = porAmb[q.amb], c = [num(a.cx, 0), tetoDe(a), num(a.cz, 0)];   /* no teto real do centro do ambiente */
       var id = novoId("elecp-" + a.id);
       ops.push({ op: "peca", id: id, peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(c[0]), y: r4(c[1]), z: r4(c[2]), rotY: 0 });
       novosK.push({ id: id, motivo: "caixa de passagem no teto: o ambiente não tem luminária para servir de caixa de derivação (6.2.11.1.9 b)" });
@@ -250,14 +457,21 @@
       });
       if (!tiras.length) return [[a, b]];
       tiras.sort(function (x, y) { return x.lo - y.lo; });
-      var out = [], cur = 0;
+      var out = [], cur = 0, ultCabe = false, ultLig = null;
+      /* ⚠ o toco de até 2,5 cm só some se a ligação passa a MENOS da TOL do grafo da ponta que ele ligava (revisão adversarial,
+         18/12/2026): a ligação pode correr até 3 cm de lado (TOL) — o toco medido só AO LONGO do eixo deixava a ponta do canto até
+         √(2,5² + 3²) ≈ 3,9 cm da ligação, fora da TOL: o grafo não junta, a rota do ponto parte no canto e ele fica sem quadro */
+      var JUNTA = TOL - 0.002;
       function P(t) { return [a[0] + u[0] * t, a[1] + u[1] * t, a[2] + u[2] * t]; }
       /* a direção do desvio: horizontal, perpendicular ao eletroduto (na vertical, ao longo da parede do quadro) */
       var nH = Math.abs(u[1]) > 0.9 ? (Q && Q.u ? [Q.u[0], 0, Q.u[1]] : [1, 0, 0]) : [-u[2], 0, u[0]], ln = Math.sqrt(nH[0] * nH[0] + nH[2] * nH[2]) || 1; nH = [nH[0] / ln, 0, nH[2] / ln];
       tiras.forEach(function (ti) {
         if (ti.cabe) {
-          if (ti.lo - cur > 0.005) out.push([P(cur), P(ti.lo)]);
+          /* (o toco de menos de 2,5 cm (abaixo da TOL de 3 cm do grafo, que liga as pontas) entre a caixa e o começo da ligação fica dentro da caixa: não é eletroduto — era um segundo tubo
+             de 1,5 cm no mesmo eixo da ligação, saindo da mesma caixa) */
+          if (ti.lo - cur > (cur === 0 && dSeg3(a, ti.lig.s) <= JUNTA ? 0.025 : 0.005)) out.push([P(cur), P(ti.lo)]);
           if (!simular) ti.lig.S = uniao(ti.lig.S, circs || {});
+          if (ti.hi > cur) { ultCabe = true; ultLig = ti.lig; }
           cur = Math.max(cur, ti.hi); return;
         }
         if (ti.hi <= cur + 0.005) return;
@@ -272,9 +486,9 @@
         if (!esc) { var dl = PAR, q1b = P(A0 + sD), q2b = P(B0 - sD); esc = [[q1b[0] + nH[0] * dl, q1b[1], q1b[2] + nH[2] * dl], [q2b[0] + nH[0] * dl, q2b[1], q2b[2] + nH[2] * dl]]; }
         if (A0 - cur > 0.005) out.push([P(cur), P(A0)]);
         out.push([P(A0), esc[0]], [esc[0], esc[1]], [esc[1], P(B0)]);
-        cur = B0;
+        cur = B0; ultCabe = false;
       });
-      if (L0 - cur > 0.005) out.push([P(cur), b]);
+      if (L0 - cur > (ultCabe && dSeg3(b, ultLig.s) <= JUNTA ? 0.025 : 0.005)) out.push([P(cur), b]);   /* (idem no fim: a descida da ligação já chega à caixa) */
       return out;
     }
     /* um trecho do lançador (aplicação explícita: o método de instalação da Tabela 33 sai dela) */
@@ -322,30 +536,7 @@
         poe(a, b, apl);
       }
     }
-    /* L em planta entre dois pontos no MESMO nível (primeiro x, depois z); off = deslocamento do eletroduto paralelo */
-    function emL(a, b, y, off, ordem) {
-      off = off || 0;
-      var A = [a[0] + off, y, a[2] + off], B = [b[0], y, b[2]], L0;
-      if (Math.abs(A[0] - B[0]) < 0.01 || Math.abs(A[2] - B[2]) < 0.01) L0 = [A, B];
-      else if (ordem === "z") L0 = [A, [A[0], y, B[2]], B];
-      else L0 = [A, [B[0] + off, y, A[2]], [B[0] + off, y, B[2]], B];
-      return L0.filter(function (p, i) { return i === 0 || d3(p, L0[i - 1]) > 0.005; });
-    }
-    /* ⚠ das duas L (primeiro x ou primeiro z), a que NÃO corre no mesmo eixo de um eletroduto que já existe nem entra num da ligação
-       acima da capacidade (revisão adversarial n23, 23/10/2026). Roteiro do defeito: só havia "primeiro x"; com o quadro numa parede
-       ao longo de x, as subidas saíam lado a lado e as pernas deitadas caíam TODAS na mesma linha — na casa de teste, 68 pares de
-       eletrodutos um por cima do outro (66 m de 208 m), e o grafo lia cada encontro como derivação (tê sem caixa) e passava fio de um
-       tronco para o outro. Empate: primeiro x (o traçado de antes). */
-    function emLmelhor(a, b, y, circs, antes) {
-      var cs = [emL(a, b, y, 0, "x"), emL(a, b, y, 0, "z")], best = null;
-      var acima = LIG.filter(function (Lg) { return !cabeNoLig(Lg, circs); }).map(function (Lg) { return Lg.s; });
-      cs.forEach(function (Lc, i) {
-        var P0 = (antes || []).concat(Lc), sc = 0;
-        for (var k = 1; k < P0.length; k++) sc += sobreposto(P0[k - 1], P0[k], POSTOS, 0.02) + 10 * sobreposto(P0[k - 1], P0[k], acima, TOL);
-        if (!best || sc < best.sc - 1e-6) best = { sc: sc, L: Lc, i: i };
-      });
-      return best.L;
-    }
+    /* (a régua das duas L — primeiro x ou primeiro z — mora no pelaTeto, abaixo; o emL/emLmelhor antigos corriam numa altura só) */
     /* ---------- a árvore dos hubs, com CAPACIDADE: cada eletroduto leva no máximo K "pesos" de circuito (critério RA; o aparelho
        pesado vai sozinho) — sem isso o tronco junto do quadro levava todos os circuitos (fator de agrupamento de 10 circuitos, 0,50,
        e 30 condutores num DN 32) */
@@ -381,42 +572,270 @@
       }
       h.ligado = true; naArvore.push(h); fora.splice(fora.indexOf(h), 1);
     }
+    var PW = arr(L.paredes).filter(function (w) { return w && w.status !== "demolido"; }).map(function (w) {
+      var r = num(w.rotY, 0), y0 = num(w.base, 0);
+      return { w: w, c: [num(w.cx, 0), num(w.cz, 0)], u: [Math.cos(r), -Math.sin(r)], n: [Math.sin(r), Math.cos(r)], h: num(w.comprimento, 0) / 2, e: num(w.espessura, 0.15) / 2, y0: y0, y1: num(w.topo, y0 + num(w.altura, 2.8)) };
+    });
+    function sDe(W, x, z) { return (x - W.c[0]) * W.u[0] + (z - W.c[1]) * W.u[1]; }
+    function tDe(W, x, z) { return (x - W.c[0]) * W.n[0] + (z - W.c[1]) * W.n[1]; }
+    function dRet(W, x, z) { var ds = Math.max(0, Math.abs(sDe(W, x, z)) - W.h), dt = Math.max(0, Math.abs(tDe(W, x, z)) - W.e); return Math.sqrt(ds * ds + dt * dt); }
+    function ptW(W, s, t) { return [W.c[0] + W.u[0] * s + W.n[0] * t, W.c[1] + W.u[1] * s + W.n[1] * t]; }
+    /* a parede em que a caixa está: { W (a que chega ao teto — a descida vai nela), baixa (a mureta/parede baixa em que ela está, se
+       não há outra) }. ⚠ Revisão adversarial, 18/12/2026 — roteiro do defeito: tomada numa mureta de 1,00 m; a descida vinha do teto a
+       2,80 m até 0,33 m no prumo da caixa, 1,8 m pelo ar acima da mureta, e marcada "parede". A parede só serve à descida se chega ao
+       teto (até 15 cm abaixo dele); a mureta é ponto longe de parede: pelo piso. "Chega ao teto" é a coluna da caixa ao teto coberta
+       por paredes no prumo, somadas: no modelo real, a alvenaria que fecha a porta antiga (2,10 m) tem por cima a verga da parede
+       original até o teto. Os VÃOS não contam aqui (a tomada debaixo da janela é parede inteira: a descida vai ao lado do vão — vaoCruza
+       e aoLado, abaixo; tirar o vão daqui mandava esses pontos para o piso). */
+    /* até onde a coluna de paredes no prumo de cx sobe a partir de y0 (as paredes a ≤ 10 cm, somadas sem buraco de mais de 2 cm) */
+    function topoDaColuna(cx, y0) {
+      var iv = [];
+      PW.forEach(function (W) { if (dRet(W, cx[0], cx[2]) <= 0.10 + 1e-9) iv.push([W.y0, W.y1]); });
+      iv.sort(function (a, b) { return a[0] - b[0]; });
+      var at = y0;
+      for (var i = 0; i < iv.length; i++) { if (iv[i][0] > at + 0.02) break; at = Math.max(at, iv[i][1]); }
+      return at;
+    }
+    /* ⚠ PAREDE INTEIRA × MURETA (2ª revisão adversarial, 18/12/2026). Roteiro do defeito: casa de teste com telhado aparente (cumeeira
+       4,15 m) e paredes internas de 2,80 m; exigir a coluna até 15 cm do TETO tratava a parede inteira como mureta — 16 avisos falsos de
+       "não chega ao teto", +18 m de eletroduto de parede (+16 %): o ponto ia "pelo piso" e o paredePerto devolvia a própria parede (a
+       descida pelo ar até o topo dela, a parede inteira até o contrapiso, 2,5 cm de piso e a subida — um "U" de 2,1 m no interruptor).
+       A coluna precisa chegar ao MENOR entre (teto − 0,15) e (piso + 2,20) — o mesmo critério de parede inteira do paredePerto: só a
+       parede baixa (mureta, bancada) manda o ponto pelo piso. Parede inteira sob telhado alto: a descida vem do teto pelo prumo dela
+       (o pedaço acima do topo da parede, inevitável, sai com a aplicação do eletroduto sob o telhado — desceNaParede) */
+    function paredeDaCaixa(cx, yTeto, piso) {
+      var best = null;
+      PW.forEach(function (W) { if (cx[1] < W.y0 - 0.05 || cx[1] > W.y1 + 0.05) return; var d = dRet(W, cx[0], cx[2]); if (d <= 0.10 + 1e-9 && (!best || d < best.d)) best = { W: W, d: d }; });
+      if (!best) return { W: null, baixa: null };
+      var topo = topoDaColuna(cx, Math.max(best.W.y0, Math.min(cx[1], best.W.y1)));
+      return topo >= Math.min(yTeto - 0.15, piso + 2.20) - 1e-9 ? { W: best.W, baixa: null } : { W: null, baixa: best.W };
+    }
+    /* o vão da parede W que o prumo em s, de ya a yb, atravessa (com 5 cm de folga para o lado) */
+    function vaoCruza(W, s, ya, yb, folga) {
+      var lo = Math.min(ya, yb), hi = Math.max(ya, yb), f = folga == null ? 0.05 : folga;
+      return arr(L.vaos).filter(function (v) {
+        if (v.parede !== W.w.id) return false;
+        var v0 = W.y0 + num(v.peitoril, 0), v1 = v0 + num(v.altura, 0);
+        return Math.abs(s - num(v.t, 0)) < num(v.largura, 0) / 2 + f && hi > v0 + 0.01 && lo < v1 - 0.01;
+      })[0] || null;
+    }
+    /* ao lado do vão: o batente mais perto + 10 cm, dentro da parede e fora de outro vão no mesmo prumo */
+    function aoLado(W, s0, v, ya, yb) {
+      var c = [num(v.t, 0) - num(v.largura, 0) / 2 - 0.10, num(v.t, 0) + num(v.largura, 0) / 2 + 0.10].sort(function (x, y) { return Math.abs(x - s0) - Math.abs(y - s0); });
+      for (var i = 0; i < c.length; i++) if (Math.abs(c[i]) <= W.h - 0.05 && !vaoCruza(W, c[i], ya, yb, 0.02)) return c[i];
+      return null;
+    }
+    /* a parede mais perto do ponto solto, no pavimento dele (do piso até ao menos 2,20 m), fora de porta/vão que chega ao piso */
+    function paredePerto(cx, piso, fora) {
+      var best = null;
+      PW.forEach(function (W) {
+        if (W.y0 > piso + 0.10 || W.y1 < piso + 2.2) return;
+        if (fora && W.w.id === fora.w.id) return;   /* (a parede baixa da caixa não é por onde descer: o ponto foi pelo piso por causa dela) */
+        var s = Math.max(-W.h + 0.05, Math.min(W.h - 0.05, sDe(W, cx[0], cx[2]))), t = (tDe(W, cx[0], cx[2]) >= 0 ? 1 : -1) * W.e;
+        var v = vaoCruza(W, s, piso + 0.05, piso + 2.0, 0.02); if (v) { s = aoLado(W, s, v, piso + 0.05, piso + 2.0); if (s == null) return; }
+        var p = ptW(W, s, t), d = Math.sqrt(Math.pow(p[0] - cx[0], 2) + Math.pow(p[1] - cx[2], 2));
+        if (!best || d < best.d) best = { W: W, s: s, t: t, p: p, d: d };
+      });
+      return best;
+    }
+    /* o teto de quem não tem superfície no modelo: o pé-direito do ambiente onde o ponto cai (a mesma altura da luminária que o
+       lançador põe ali); fora de ambiente, nenhum (o drapear segue o vizinho) */
+    var EAx = dep("EsqAuto", "./esqauto.js"), fbAmb = arr(L.ambientes).filter(function (a) { return a && arr(a.pts).length >= 3; });
+    function fallbackTeto(piso) { return function (x, z) { for (var i = 0; i < fbAmb.length; i++) { var a = fbAmb[i]; if (Math.abs(num(a.base, 0) - piso) <= 0.3 && (EAx ? EAx.dentro([x, z], a.pts) : dentroP([x, z], a.pts))) { var Sd = TT.dominante(a, num(a.base, 0)), S0 = TT.estende(Sd, x, z); if (S0) return { S: S0 }; if (Sd) avisaSemTeto(a, true); return { id: a.id, y: num(a.base, 0) + num(a.pe, 2.6) }; } } return null; }; }
+    function dentroParede(piso) { return function (x, z) { return PW.some(function (W) { return W.y1 >= piso + 2.0 && W.y0 <= piso + 0.5 && dRet(W, x, z) <= 0.001; }); }; }
+    function naParede(x, z, y0, y1, tol) { return PW.some(function (W) { return Math.min(W.y1, y1) - Math.max(W.y0, y0) >= Math.min(0.05, (y1 - y0) / 2) && dRet(W, x, z) <= tol + 1e-9; }); }
+    /* ---------- o caminho PELO TETO REAL entre dois pontos: das duas L em planta (primeiro x ou primeiro z) a que não corre no mesmo
+       eixo de outro eletroduto, DEITADA no teto (tetos().drapear: acompanha o forro, a laje ou o telhado inclinado, com o degrau
+       vertical na divisa). Sem superfície no modelo, na altura yFalta (o pé-direito: aviso em tetoDe).
+       ⚠ A ESCOLHA DA L (revisão adversarial n23, 23/10/2026): só havia "primeiro x"; com o quadro numa parede ao longo de x, as subidas
+       saíam lado a lado e as pernas deitadas caíam TODAS na mesma linha — na casa de teste, 68 pares de eletrodutos um por cima do
+       outro (66 m de 208 m), e o grafo lia cada encontro como derivação (tê sem caixa) e passava fio de um tronco para o outro. A L
+       que entra num eletroduto da ligação ACIMA da capacidade pesa 10x. Empate: primeiro x. (tools/test-ele-n23-rev.js [3]) */
+    /* ⚠ LADO A LADO, NUNCA UM POR CIMA DO OUTRO (18/12/2026). Roteiro do defeito (o "U" que um cliente circulou junto das
+       caixas da área gourmet): dois eletrodutos saindo da mesma caixa para o mesmo lado (a tomada da ponta e a do meio da parede) ou
+       os ramais paralelos chegando ao mesmo hub corriam NO MESMO EIXO; com a ligação da iluminação 1,5 cm acima, o desenho emendava
+       as pontas com curva e virava um U pendurado abaixo do teto. Quando as duas L sobrepõem, a ponta que pode (a saída de um hub,
+       a chegada num hub — a caixa octogonal pega a ponta a até 12 cm) anda 4 ou 8 cm de lado e o eletroduto corre AO LADO.
+       mover = { ini: bool, fim: bool, jogIni: bool } (a descida de um ponto de parede não anda: ela fica no prumo da caixa).
+       jogIni: a ponta NÃO anda (a subida do quadro), mas a primeira perna corre 4 ou 8 cm ao lado, com um desvio curto logo na
+       saída — o tronco da casa de teste saía do quadro na mesma linha do ramo entre as luminárias do corredor (1 cm de diferença). */
+    function pelaTeto(a, b, piso, circs, antes, yFalta, mover) {
+      var best = null, acima = LIG.filter(function (Lg) { return !cabeNoLig(Lg, circs); }).map(function (Lg) { return Lg.s; });
+      var A0 = [a[0], a[2]], B0 = [b[0], b[2]], mv = mover || {};
+      var desl = [[0, 0]];
+      if (mv.ini) desl.push([1, 0], [-1, 0], [2, 0], [-2, 0]);
+      if (mv.fim) desl.push([0, 1], [0, -1], [0, 2], [0, -2]);
+      if (mv.ini && mv.fim) desl.push([1, 1], [-1, -1], [1, -1], [-1, 1]);
+      if (mv.jogIni) desl.push([0, 0, 1], [0, 0, -1], [0, 0, 2], [0, 0, -2]);
+      function perna(c2, i) { var p = c2[i], q = c2[i + 1], L0 = Math.sqrt(Math.pow(q[0] - p[0], 2) + Math.pow(q[1] - p[1], 2)) || 1; return [-(q[1] - p[1]) / L0, (q[0] - p[0]) / L0]; }
+      function emL2(A, B, ord) {
+        if (Math.abs(A[0] - B[0]) < 0.005 && Math.abs(A[1] - B[1]) < 0.005) return [A, A];
+        if (Math.abs(A[0] - B[0]) < 0.01 || Math.abs(A[1] - B[1]) < 0.01) return [A, B];
+        return ord === "z" ? [A, [A[0], B[1]], B] : [A, [B[0], A[1]], B];
+      }
+      ["x", "z"].forEach(function (ord) {
+        var base0 = emL2(A0, B0, ord);
+        desl.forEach(function (dd) {
+          var A = A0, B = B0;
+          if (dd[0]) { if (base0.length < 2 || d2xz(base0[0], base0[1]) < 0.3) return; var n0 = perna(base0, 0); A = [A0[0] + n0[0] * dd[0] * PAR, A0[1] + n0[1] * dd[0] * PAR]; }
+          if (dd[1]) { var m = base0.length; if (m < 2 || d2xz(base0[m - 2], base0[m - 1]) < 0.3) return; var n1 = perna(base0, m - 2); B = [B0[0] + n1[0] * dd[1] * PAR, B0[1] + n1[1] * dd[1] * PAR]; }
+          var c2 = dd[0] || dd[1] ? emL2(A, B, ord) : base0;
+          if (dd[2]) {   /* o desvio na saída: [A, A+n·δ, (o canto)+n·δ, B] — todas as pernas continuam nos eixos */
+            if (base0.length < 2 || d2xz(base0[0], base0[1]) < 0.3) return;
+            var nj = perna(base0, 0), dj = dd[2] * PAR, Aj = [A0[0] + nj[0] * dj, A0[1] + nj[1] * dj], Cj = [base0[1][0] + nj[0] * dj, base0[1][1] + nj[1] * dj];
+            c2 = base0.length === 2 ? [A0, Aj, Cj, base0[1]] : [A0, Aj, Cj].concat(base0.slice(2));
+          }
+          var D = TT ? TT.drapear(c2, piso, yFalta, { fallback: fallbackTeto(piso), parede: naParede, neutro: dentroParede(piso) }) : null;
+          if (!D || !D.P.length) D = { P: c2.map(function (p) { return [p[0], yFalta, p[1]]; }), sup: c2.slice(1).map(function () { return null; }) };
+          var P0 = (antes || []).concat(D.P), sc = 0.01 * (Math.abs(dd[0]) + Math.abs(dd[1])) + 0.015 * Math.abs(dd[2] || 0);   /* (sem sobreposição, o caminho reto do centro) */
+          var ov = 0;
+          for (var k = 1; k < P0.length; k++) { var o1 = sobreposto(P0[k - 1], P0[k], POSTOS, 0.02), o2 = sobreposto(P0[k - 1], P0[k], acima, TOL); sc += o1 + 10 * o2; ov += o1 + o2; }
+          if (!best || sc < best.sc - 1e-6) best = { sc: sc, D: D, so: ov };
+        });
+      });
+      best.D.sobre = best.so;
+      return best.D;
+    }
+    function d2xz(p, q) { return Math.sqrt(Math.pow(q[0] - p[0], 2) + Math.pow(q[1] - p[1], 2)); }
+    /* recado que não mente: quando a caixa já está cheia (todas as saídas a 4 e 8 cm ocupadas) e não há caminho sem correr junto de
+       outro eletroduto, o traçado diz onde e quanto — a casa de teste tem 11 eletrodutos na caixa da luminária da cozinha */
+    function avisoSobre(D, de, para) { if (D && D.sobre > 0.05) avisos.push("O eletroduto de " + de + " até " + para + " corre " + (Math.round(D.sobre * 100) / 100) + " m no mesmo eixo de outro (a caixa de saída está cheia): ponha uma caixa de passagem ou ajuste à mão."); }
+    /* a ponta que andou de lado continua dentro da caixa: não precisa de toco até o centro (a caixa pega a ponta a até 12 cm) */
+    function naCaixaDe(p, c) { return Math.sqrt(Math.pow(p[0] - c[0], 2) + Math.pow(p[2] - c[2], 2)) <= 2 * PAR + 0.005 && Math.abs(p[1] - c[1]) <= 0.02; }
+    /* o nó de teto de cada hub (h.t) e a DESCIDA até a caixa quando a caixa não está no teto (luminária pendente declarada; caixa
+       posta abaixo do teto vira pendência — ver abaixo) */
+    function topoHub(h) {
+      if (!h.t) {
+        h.t = noTeto(h.p, h.amb); h.desce = h.p[1] < h.t[1] - 0.05;
+        /* ⚠ a caixa ACIMA do teto do modelo (luminária com a altura de montagem somada duas vezes: a família em y = 2,60 com a altura de
+           montagem padrão foi a 5,23 m, acima do forro e do telhado). Sem a subida o tronco parava no forro e o circuito ficava sem rota
+           até o quadro; a subida liga, e a pendência diz o que conferir. */
+        h.sobe = h.p[1] > h.t[1] + 0.05;
+      }
+      return h.t;
+    }
+    /* a descida (ou a subida) do nó de teto até a caixa do hub: uma vez só, e a pendência só quando ela existe de fato */
+    /* ⚠ a pendência da caixa do hub fora do teto: UMA vez por hub, sempre que ele é usado nesta rodada (2ª revisão adversarial,
+       18/12/2026 — ela só saía quando a descida era criada: na rodada seguinte, com a descida já no modelo, sumia do resumo) */
+    function avisaHub(h) {
+      if (h.avisado || !(h.desce || h.sobe)) return;
+      h.avisado = true;
+      if (h.desce && !h.pendente) pend.push({ ponto: h.id, texto: "A caixa da luminária " + h.id + " está " + (Math.round((h.t[1] - h.p[1]) * 100) / 100) + " m abaixo do teto do modelo: o eletroduto desce do teto até ela no ar. Suba a luminária para o teto (ou declare pendente)." });
+      if (h.sobe) pend.push({ ponto: h.id, texto: "A caixa da luminária " + h.id + " está " + (Math.round((h.p[1] - h.t[1]) * 100) / 100) + " m ACIMA do teto do modelo (o eletroduto do teto corre a " + (Math.round(h.t[1] * 100) / 100) + " m e sobe até ela): confira a altura de montagem da luminária." });
+    }
+    /* ⚠ O HUB JÁ LIGADO numa rodada anterior (revisão adversarial, 18/12/2026). Roteiro do defeito: projeto feito com o traçado antigo
+       (luminária no pé-direito, 2,77 m, sob um telhado de 3,2 m); a tomada nova saía do nó de teto do hub (h.t, na face do telhado) e
+       nada ligava esse nó à caixa — o hub ligado não tem aresta nesta rodada, e só a aresta criava a descida: "sem rota" no circuito.
+       Quem sai do nó de teto (o ponto, o hub filho) garante a descida antes; se ela já existe no modelo (rodada feita com este
+       traçado), não põe outra. */
+    function marcaDescida(h) { h.desceu = true; avisaHub(h); }
+    function garanteDescida(h, circs) {
+      var ht = topoHub(h); if (!(h.desce || h.sobe)) return;
+      avisaHub(h); if (h.desceu) return;
+      if (sobreposto(ht, h.p, POSTOS, 0.02) >= d3(ht, h.p) - 0.01) { h.desceu = true; return; }
+      marcaDescida(h); corrida("elec-" + h.id + "-desce", [[ht[0], ht[1], ht[2]], [h.p[0], h.p[1], h.p[2]]], ["parede"], circs);
+    }
+    function apSup(D, a0) { return D.sup.map(function (S) { return aplSup(S, a0); }); }
+    /* a descida do teto até p, no prumo da parede: o pedaço ACIMA do topo da parede (telhado aparente alto) não está embutido em nada —
+       sai com a aplicação do eletroduto sob o telhado sem forro ("forro", B2: a de menor Iz, o mesmo corrugado); da parede para baixo,
+       "parede". O comprimento é o mesmo da descida reta (um ponto a mais no mesmo prumo, sem curva) */
+    function desceNaParede(R, p) {
+      var u = R.P[R.P.length - 1], yT = topoDaColuna(p, p[1]);
+      if (Math.abs(u[0] - p[0]) < 0.005 && Math.abs(u[2] - p[2]) < 0.005 && yT < u[1] - 0.05 && yT > p[1] + 0.05) { R.P.push([p[0], yT, p[2]]); R.ap.push("forro"); }
+      R.P.push(p); R.ap.push("parede");
+    }
+    /* fecha o caminho no hub de destino: no nó de teto dele e, se a caixa está abaixo (pendente), a descida até ela (uma vez só) */
+    function chegaHub(P, apls, h, primeira) {
+      var ht = topoHub(h), u = P[P.length - 1]; avisaHub(h);
+      if (d3(u, ht) > 0.005 && (h.desce || h.sobe || !naCaixaDe(u, ht))) { P.push([ht[0], ht[1], ht[2]]); apls.push(Math.abs(u[1] - ht[1]) > 0.02 ? "parede" : apls[apls.length - 1] || "laje"); }
+      if ((h.desce || h.sobe) && primeira && !h.desceu) { marcaDescida(h); P.push([h.p[0], h.p[1], h.p[2]]); apls.push("parede"); }
+    }
     /* ---------- a geometria das arestas da árvore */
     arestas.forEach(function (e) {
-      var h = e.filho, a0 = porAmb[h.amb], yT = h.p[1];
+      var h = e.filho, a0 = porAmb[h.amb], ht = topoHub(h), piso = pisoDe(h.amb);
       if (!e.pai) {
-        /* a SUBIDA do quadro (uma por ramal, lado a lado na parede) e o teto em L até o hub */
+        /* a SUBIDA do quadro (uma por ramal, lado a lado na parede) até o teto real em cima do quadro, e o teto até o hub */
         /* a subida: lado a lado ao longo da parede, dentro da largura do quadro + 25 cm; passou disso, uma segunda fileira junto da parede */
-        var u = Q.u || [1, 0], dq = Q.dir || [0, 1], porFila = Math.max(1, Math.floor((num(Q.largura, 0.4) / 2 + 0.25) / PAR) * 2 + 1), fila = Math.floor(ramais / porFila), kf = ramais % porFila;
-        var off = (kf % 2 ? 1 : -1) * Math.ceil(kf / 2) * PAR, base = [Q.topo[0] + u[0] * off - dq[0] * PAR * fila, Q.topo[1], Q.topo[2] + u[1] * off - dq[1] * PAR * fila];
-        var topoS = [base[0], yT, base[2]], P = [base, topoS].concat(emLmelhor(topoS, h.p, yT, e.S, [base]).slice(1)), apls = ["parede"];
-        for (var k = 2; k < P.length; k++) apls.push(aplTeto(a0));
+        /* ⚠ a vaga da subida que JÁ tem eletroduto (rodada anterior) é pulada: a contagem de ramais recomeça a cada traçado, e o ramal
+           novo de um projeto já ligado subia no mesmo eixo da subida que estava lá (modelo real, 18/12/2026: a ligação refeita de um
+           quarto ganhou ramal novo por cima do de outro quarto) */
+        var u = Q.u || [1, 0], dq = Q.dir || [0, 1], porFila = Math.max(1, Math.floor((num(Q.largura, 0.4) / 2 + 0.25) / PAR) * 2 + 1), base = null;
+        for (var vg = 0; vg < 60; vg++) {
+          var fila = Math.floor(ramais / porFila), kf = ramais % porFila, off = (kf % 2 ? 1 : -1) * Math.ceil(kf / 2) * PAR;
+          base = [Q.topo[0] + u[0] * off - dq[0] * PAR * fila, Q.topo[1], Q.topo[2] + u[1] * off - dq[1] * PAR * fila];
+          if (!(sobreposto(base, [base[0], base[1] + 0.30, base[2]], POSTOS, 0.02) > 0.05)) break;
+          ramais++;
+        }
+        var D = pelaTeto(base, ht, piso, e.S, [base], ht[1], { fim: true, jogIni: true }), P = [base].concat(D.P), apls = ["parede"].concat(apSup(D, a0));
+        avisoSobre(D, "o quadro", h.id);
+        chegaHub(P, apls, h, !e.paralelo);
         corrida("elec-QD-" + h.id, P, apls, e.S);
         ramais++;
       } else {
-        /* tetos de alturas diferentes (pé-direito de 2,60 num cômodo e 2,80 no vizinho): primeiro o degrau na vertical, na própria caixa */
-        var P2 = emLmelhor(e.pai.p, h.p, yT, e.S), ap2 = [];
-        if (Math.abs(e.pai.p[1] - yT) > 0.005) { P2.unshift([e.pai.p[0], e.pai.p[1], e.pai.p[2]]); ap2.push("parede"); }
-        for (var k2 = ap2.length + 1; k2 < P2.length; k2++) ap2.push(aplTeto(a0));
+        /* do nó de teto do hub pai ao do filho, pelo teto real (o degrau entre tetos de alturas diferentes fica na divisa, na parede) */
+        var pt = topoHub(e.pai); garanteDescida(e.pai, e.S);
+        var D2 = pelaTeto(pt, ht, piso, e.S, null, ht[1], { ini: true, fim: true }), P2 = D2.P.slice(), ap2 = apSup(D2, a0);
+        avisoSobre(D2, e.pai.id, h.id);
+        if (d3(P2[0], pt) > 0.005 && !naCaixaDe(P2[0], pt)) { P2.unshift([pt[0], pt[1], pt[2]]); ap2.unshift("parede"); }
+        chegaHub(P2, ap2, h, true);
         corrida("elec-" + e.pai.id + "-" + h.id, P2, ap2, e.S);
       }
     });
-    /* ---------- cada ponto de parede: do hub do ambiente, pelo teto, e a descida na parede (leva só o circuito dele) */
+    /* ---------- a DESCIDA de cada ponto de parede (18/12/2026). ⚠ Roteiro do defeito (prints de um projeto de cliente): a descida era
+       sempre vertical no prumo da caixa, onde a caixa estivesse — atravessava o vão livre da cozinha para a gourmet "na frente dos
+       armários" e desceria no ar até o ponto da ilha. Agora: a descida vai DENTRO da parede da caixa; se o prumo cruza um vão
+       (janela, porta, vão livre), ela desce ao lado do vão (10 cm além do batente) e corre na parede até a caixa; o ponto longe de
+       parede (ilha, bancada central) é alimentado PELO PISO a partir da parede mais perto. Só a coifa de ilha desce do teto (é a
+       instalação dela: a caixa fica junto da chaminé). */
+    var yPisoTubo = 0.03;   /* eixo no contrapiso, abaixo do piso acabado (o mesmo pisoTubo do js/eletilum.js) */
     arr(o.pontos).forEach(function (q) {
       if (q.luminaria || ligado[q.id] || servido[q.id] || !q.caixaP) return;
       var h0 = hubDoPonto[q.id];
       if (!h0) { pend.push({ ponto: q.id, texto: "O ponto " + q.id + " está fora de ambiente delimitado: ligue o eletroduto à mão." }); return; }
-      var a = porAmb[q.amb], yT = h0.p[1], S = {}; if (q.circ) S[q.circ] = 1;
-      var acima = [q.caixaP[0], yT, q.caixaP[2]], P = emLmelhor(h0.p, acima, yT, S), apls = [];
-      for (var k = 1; k < P.length; k++) apls.push(aplTeto(a));
-      var topoCx = [q.caixaP[0], q.caixaP[1] + 0.026, q.caixaP[2]];
-      if (q.caixaP[1] < yT - 0.05) { P.push(topoCx); apls.push("parede"); }
-      corrida("elec-" + h0.id + "-" + q.id, P, apls, S);
+      var a = porAmb[q.amb], S = {}, cx = q.caixaP, piso = pisoDe(q.amb), ht = topoHub(h0), pref = "elec-" + h0.id + "-" + q.id; if (q.circ) S[q.circ] = 1;
+      var topoCx = [cx[0], cx[1] + 0.026, cx[2]], yTetoCx = noTeto(cx, q.amb)[1], PdC = paredeDaCaixa(cx, yTetoCx, piso), W = PdC.W, semLado = null, coifa = /coifa/i.test(String(q.aparelhoDef || ""));
+      function doTeto(alvo) { garanteDescida(h0, S); var D = pelaTeto(ht, alvo, piso, S, null, ht[1], { ini: true }), P = D.P.slice(), ap = apSup(D, a); avisoSobre(D, h0.id, q.id); if (d3(P[0], ht) > 0.005 && !naCaixaDe(P[0], ht)) { P.unshift([ht[0], ht[1], ht[2]]); ap.unshift("parede"); } return { P: P, ap: ap }; }
+      var R0 = null;
+      if (W) {
+        var s0 = sDe(W, cx[0], cx[2]), t0 = tDe(W, cx[0], cx[2]), yTeto = yTetoCx, v = vaoCruza(W, s0, topoCx[1], yTeto);
+        var noVao = v && Math.abs(s0 - num(v.t, 0)) < num(v.largura, 0) / 2 && cx[1] > W.y0 + num(v.peitoril, 0) && cx[1] < W.y0 + num(v.peitoril, 0) + num(v.altura, 0);
+        if (noVao) pend.push({ ponto: q.id, texto: "O ponto " + q.id + " está DENTRO do vão " + v.id + " (sem parede atrás): mova-o para a parede. O eletroduto foi pelo piso até ele." });
+        else if (!v) { R0 = doTeto(cx); if (cx[1] < R0.P[R0.P.length - 1][1] - 0.05) desceNaParede(R0, topoCx); }
+        else {
+          var sJ = aoLado(W, s0, v, cx[1], yTeto);
+          if (sJ != null) {
+            var J = ptW(W, sJ, t0), J3 = [J[0], cx[1], J[1]], sg = sJ > s0 ? 1 : -1, lado = [cx[0] + W.u[0] * sg * 0.04, cx[1], cx[2] + W.u[1] * sg * 0.04];
+            R0 = doTeto(J3); desceNaParede(R0, J3); R0.P.push(lado); R0.ap.push("parede");
+            avisos.push("O ponto " + q.id + " fica no prumo do vão " + v.id + ": a descida foi ao lado do vão, na parede, e corre na parede até a caixa.");
+          } else semLado = v;
+        }
+      } else if (coifa || cx[1] - piso > 1.80) {
+        /* a coifa de ilha e o ponto ALTO longe de parede (acima de 1,80 m: o da coifa, do pendente, do projetor) descem do teto — pelo
+           piso seria um eletroduto de mais de 1,80 m subindo no ar pelo meio do ambiente */
+        R0 = doTeto(cx); if (cx[1] < R0.P[R0.P.length - 1][1] - 0.05) { R0.P.push(topoCx); R0.ap.push("parede"); }
+        if (!coifa) avisos.push("O ponto " + q.id + " está longe de parede e a " + (Math.round((cx[1] - piso) * 100) / 100) + " m do piso: o eletroduto desce do teto até ele (confira se é a coifa ou um pendente).");
+      }
+      if (!R0) {
+        /* PELO PISO: do hub ao alto da parede mais perto, a descida nela até o contrapiso, o piso em L até debaixo da caixa e a subida */
+        var Wp = paredePerto(cx, piso, PdC.baixa);
+        if (!Wp) { pend.push({ ponto: q.id, texto: "O ponto " + q.id + " está longe de parede e não achei parede para descer até o piso: ligue o eletroduto à mão." }); return; }
+        var yP = piso - yPisoTubo, Jt = [Wp.p[0], cx[1], Wp.p[1]];
+        R0 = doTeto(Jt); R0.P.push([Wp.p[0], yP, Wp.p[1]]); R0.ap.push("parede");
+        var c2 = Math.abs(Wp.p[0] - cx[0]) < 0.01 || Math.abs(Wp.p[1] - cx[2]) < 0.01 ? [] : [[cx[0], yP, Wp.p[1]]];
+        c2.concat([[cx[0], yP, cx[2]]]).forEach(function (p) { R0.P.push(p); R0.ap.push("piso"); });
+        R0.P.push([cx[0], cx[1] - 0.026, cx[2]]); R0.ap.push("parede");
+        /* (o recado diz POR QUE foi pelo piso: a mureta, o vão sem lugar ao lado — revisão adversarial, 18/12/2026: o ponto numa parede
+           no prumo de um vão largo recebia "longe de parede (ilha/bancada central)", que é falso) */
+        if (!noVao) avisos.push(PdC.baixa ? "O ponto " + q.id + " fica na parede " + PdC.baixa.w.id + ", que não chega ao teto (" + (Math.round((PdC.baixa.y1 - piso) * 100) / 100) + " m de altura): o eletroduto vai pelo piso a partir da parede " + Wp.W.w.id + "." :
+          (semLado ? "O ponto " + q.id + " fica no prumo do vão " + semLado.id + " e não há lugar ao lado dele na parede: o eletroduto vai pelo piso a partir da parede " + Wp.W.w.id + "." :
+          "O ponto " + q.id + " está longe de parede (ilha/bancada central): o eletroduto vai pelo piso a partir da parede " + Wp.W.w.id + "."));
+      }
+      corrida(pref, R0.P, R0.ap, S);
     });
     return { ops: ops, trechos: novosT, caixas: novosK, atribuicao: atrib, avisos: avisos, pendencias: pend };
   }
 
-  var EleTracado = { grafo: grafo, rotas: rotas, tracar: tracar, TOL: TOL, CAPT: CAPT, PAR: PAR };
+  var EleTracado = { grafo: grafo, rotas: rotas, tracar: tracar, tetos: tetos, TOL: TOL, CAPT: CAPT, PAR: PAR, TUBO: TUBO };
   global.EleTracado = EleTracado;
   if (typeof module !== "undefined" && module.exports) module.exports = EleTracado;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

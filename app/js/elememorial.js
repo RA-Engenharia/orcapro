@@ -141,7 +141,8 @@
     Object.keys(fs).forEach(function (f) { mx = Math.max(mx, fs[f]); });
     var k = A.demanda.cargaInstalada_kW > 0 ? Math.min(1, A.demanda.demanda_kVA / (A.pontos.reduce(function (s, p) { return s + (p.va || 0); }, 0) / 1000)) : 1;
     o.push("1) Corrente de projeto por fase (soma das IB dos circuitos de cada fase): " + cargaTxt);
-    o.push("2) Fator de demanda do conjunto: k = demanda da ND-5.1 / carga instalada = " + br(A.demanda.demanda_kVA, 2) + " kVA / " + br(A.pontos.reduce(function (s, p) { return s + (p.va || 0); }, 0) / 1000, 2) + " kVA = " + br(k, 2) + " (no máximo 1)");
+    /* o divisor é a POTÊNCIA instalada (soma dos pontos em VA, a do quadro de cargas) — não a "carga instalada" da ND-5.1, que é outra conta (18/12/2026: com o mesmo nome, 16,49 aqui e 16,08 na seção da demanda pareciam um erro) */
+    o.push("2) Fator de demanda do conjunto: k = demanda da ND-5.1 / potência instalada (soma dos pontos, em VA) = " + br(A.demanda.demanda_kVA, 2) + " kVA / " + br(A.pontos.reduce(function (s, p) { return s + (p.va || 0); }, 0) / 1000, 2) + " kVA = " + br(k, 2) + " (no máximo 1)");
     o.push("3) Corrente de demanda da fase mais carregada: Ig = " + br(mx, 2) + " A × " + br(k, 2) + " = " + br(mx * k, 2) + " A");
     var inG = null; T.GERAL_A.forEach(function (x) { if (inG == null && x >= mx * k - 1e-9) inG = x; });
     o.push("4) Disjuntor geral: menor valor da série (" + T.GERAL_A.join(", ") + " A) com In ≥ Ig = " + (inG != null ? inG + " A" : "acima da série") + ", " + g.polos + (g.polos === 1 ? " polo" : " polos") + (A.demanda.entrada ? "; limitado pelo disjuntor da entrada da ND-5.1 (" + A.demanda.entrada.disjuntor_A + " A, faixa " + A.demanda.entrada.faixa + ")" : ""));
@@ -310,6 +311,18 @@
         contas.push(a.nome + " — TUE " + p.aparelhoNome + (p.direta ? " (ligação direta)" : "") + ": " + p.vaRegra + (p.potPendente ? "" : " = " + br(p.va, 0) + " VA em " + p.tensao + " V") + (og ? "; Origem: " + og : "") + ".");
       });
     });
+    /* ⚠ PONTO FORA DOS AMBIENTES LIDOS (18/12/2026, pente fino da elétrica): o ponto cujo ambiente não foi lido (ambiente sem nome, ignorado
+       ou fora de todos) ficava fora desta tabela, mas entra no circuito — o TOTAL daqui saía menor que a potência instalada da prancha e do
+       LEIA-ME (200 VA a menos num projeto com um ambiente sem nome). Agora ele tem linha própria e o TOTAL é o mesmo do quadro de cargas. */
+    var idsAmb = {}; arr(A.leitura.ambientes).forEach(function (a) { idsAmb[a.id] = 1; });
+    var fora = A.pontos.filter(function (p) { return !idsAmb[p.amb] && (p.kind === "luz" || p.kind === "tug" || p.kind === "tue") && (p.va || 0) > 0; });
+    if (fora.length) {
+      var fL = 0, fT = 0, fE = 0, nT = 0, cF = [];
+      fora.forEach(function (p) { if (p.kind === "luz") fL += p.va; else if (p.kind === "tug") { fT += p.va; nT++; } else fE += p.va; });
+      A.circuitos.forEach(function (c) { if (c.pontos.some(function (id) { return fora.some(function (p) { return p.id === id; }); })) cF.push(c.id); });
+      linhas.push(["Fora dos ambientes lidos (" + fora.length + " ponto(s))", "-", br(fL, 0), String(nT), br(fT, 0), br(fE, 0), br(fL + fT + fE, 0), cF.join(", ")]); tot += fL + fT + fE;
+      contas.push("Fora dos ambientes lidos — " + fora.length + " ponto(s) cujo ambiente não foi lido no modelo (" + fora.map(function (p) { return p.id; }).slice(0, 8).join(", ") + (fora.length > 8 ? "…" : "") + "): a potência entra no total e no circuito; dê nome ao ambiente para a conta da " + T.n5410("9.5.2") + " sair por ambiente.");
+    }
     linhas.push(["TOTAL", "", "", "", "", "", br(tot, 0), ""]);
     s.tab("Cargas por ambiente (VA)", ["Ambiente", "Área (m²)", "Iluminação", "TUG (pontos)", "TUG", "TUE", "Total", "Circuitos"], linhas, ["", "r", "r", "r", "r", "r", "r", ""]);
     s.sub("A conta de cada ambiente");
@@ -391,7 +404,9 @@
       ["Disjuntores dos circuitos (Σ polos)", String(nC) + " circuito(s)", String(pol)], ["Dispositivos DR (2 módulos cada)", String(A.drs.length), String(A.drs.length * 2)],
       ["DPS", A.dps.exigido ? String(A.dps.quantidade) : "0", String(A.dps.exigido ? A.dps.quantidade : 0)], ["Disjuntor geral", A.geral.polos + " polo(s)", String(A.geral.polos)],
       ["Reserva (" + T.T59.item + ")", String(A.reserva), String(A.reserva)], ["TOTAL", "", String(mod)]], ["", "r", "r"]);
-    s.p(A.quadroModelo ? "Quadro escolhido: " + A.quadroModelo.espacos + " espaços, " + (A.quadroModelo.material === "pvc" ? "PVC" : "aço") + ", " + A.quadroModelo.instalacao + (A.quadroModelo.corrente ? ", barramento " + A.quadroModelo.corrente : "") + " (SINAPI " + A.quadroModelo.codigo + ")." : "Quadro: nenhum da SINAPI comporta " + mod + " espaços — dividir em dois quadros.");
+    s.p(A.quadroModelo ? "Quadro escolhido: " + A.quadroModelo.espacos + " espaços, " + (A.quadroModelo.material === "pvc" ? "PVC" : "aço") + ", " + A.quadroModelo.instalacao + (A.quadroModelo.corrente ? ", barramento " + A.quadroModelo.corrente : "") + " (SINAPI " + A.quadroModelo.codigo + ")." :
+      q && q.existente && isFinite(q.espacos) && q.espacos >= mod ? "Quadro: quadro do modelo com " + q.espacos + " espaços (comporta " + mod + " módulos com reserva de " + A.reserva + ")." :   /* o quadro já posto comporta: não manda dividir (como a análise) */
+      "Quadro: nenhum da SINAPI comporta " + mod + " espaços — dividir em dois quadros.");
     return s;
   }
   function sAterramento(A, opc) {

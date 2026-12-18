@@ -107,9 +107,23 @@
       return { id: c.id, p1: { x: c.cx - h * cs, z: c.cz + h * sn }, p2: { x: c.cx + h * cs, z: c.cz - h * sn }, esp: num(c.espessura, 0), base: c.cy - alt / 2, topo: c.cy + alt / 2 };
     });
   }
-  /* o teto do ambiente: o fundo da laje logo acima; sem laje, a altura do ambiente; sem nada, assumido (pendência) */
+  /* ⚠ o TETO REAL (18/12/2026, js/eletracado.js tetos): o teto estrutural mais baixo acima do piso no centro do ambiente — o fundo da
+     laje OU a face de baixo do TELHADO (antes o telhado era ignorado: a área gourmet sem laje ficava com o "teto" na altura do
+     ambiente, 2,80 m, sob um telhado de 3,20 a 3,49 m, e a ligação e as luminárias boiavam abaixo dele) */
+  var _tt = { est: null, chave: "", T: null };
+  function tetosDe(estado) {
+    var T = TRC(); if (!T || !T.tetos || !estado) return null;
+    var ch = arr(estado.forros).length + "|" + arr(estado.caixas).length + "|" + arr(estado.telhados).length;
+    if (_tt.est !== estado || _tt.chave !== ch) { _tt.est = estado; _tt.chave = ch; _tt.T = T.tetos(estado); }
+    return _tt.T;
+  }
+  function naoForro(S) { return S.tipo !== "forro"; }
+  /* o teto do ambiente: o fundo da laje (ou a face do telhado) logo acima; sem nenhum, a altura do ambiente; sem nada, assumido (pendência) */
   function tetoDe(estado, amb, base, c) {
-    var C = centro(amb.calc.contorno), melhor = null;
+    var C = centro(amb.calc.contorno), melhor = null, TT = tetosDe(estado), m = TT ? TT.em(C.x, C.z, base, naoForro) : null;
+    /* (o teto dominante só vale perto dele e na faixa de cotas dele — js/eletracado.js estende; sem limite, passava da cumeeira) */
+    if (TT && !m) { var Sd = TT.dominante({ id: amb.id, pts: amb.calc.contorno }, base), Se = Sd && Sd.tipo !== "forro" && TT.estende ? TT.estende(Sd, C.x, C.z) : null; if (Se) m = { y: Se.y(C.x, C.z), tipo: Se.tipo, id: Se.id }; }
+    if (m && m.y > base + 1.0) return m.tipo === "telhado" ? { y: r4(m.y), origem: "face de baixo do telhado " + m.id.split("#")[0], telhado: m.id } : { y: r4(m.y), origem: "fundo da laje " + m.id, laje: m.id };
     arr(estado && estado.caixas).forEach(function (cx) {
       if (!cx || cx.tipo !== "laje") return;
       var fundo = num(cx.cy, 0) - num(cx.altura, 0) / 2, pts = arr(cx.contorno);
@@ -126,6 +140,12 @@
   }
   function forroDe(estado, amb) {
     var f = arr(estado && estado.forros).filter(function (x) { return x && x.ok !== false && x.ambienteId === amb.id && isFinite(Number(x.cota)); })[0];
+    if (!f) {
+      /* o forro que COBRE o ambiente sem ser dele (o forro da cozinha que se estende sobre o jantar): pelo contorno — é o teto mais
+         baixo no centro do ambiente (18/12/2026; antes só o ambienteId valia e o eletroduto ia "pela laje", abaixo do forro) */
+      var TT = tetosDe(estado), C = centro(amb.calc.contorno), m = TT ? TT.em(C.x, C.z, num(amb.calc.base, 0)) : null;
+      if (m && m.tipo === "forro") f = arr(estado.forros).filter(function (x) { return x && String(x.id) === m.id; })[0] || null;
+    }
     return f ? { id: f.id, cota: r4(Number(f.cota)), esp: num(f.espessura, 0.0125) } : null;
   }
   /* as arestas (faces de parede) do ambiente, com a normal que ENTRA no ambiente e a parede atrás */
@@ -550,8 +570,23 @@
     if (caminho === "forro" && !forro) { modoTeto = "laje"; out.avisos.push("o ambiente " + ctx.nome + " não tem forro: o eletroduto foi pela laje"); }
     var modoAlim = caminho === "piso" ? "piso" : (caminho === "parede" ? "parede" : modoTeto);
     var aplTeto = modoTeto === "forro" ? "forro" : "laje";
-    var yRun = r4(modoTeto === "forro" ? forro.cota + forro.esp + geo(cfg, "forroTubo") : teto.y + geo(cfg, "lajeTubo"));
-    if (modoTeto === "parede") yRun = r4((forro ? forro.cota + forro.esp + geo(cfg, "forroTubo") : teto.y + geo(cfg, "lajeTubo")));
+    /* (sob o telhado o eixo fica 2 cm abaixo da face de baixo dele — preso na estrutura; na laje, dentro do concreto) */
+    var tuboTeto = teto.telhado ? -0.02 : geo(cfg, "lajeTubo");
+    var yRun = r4(modoTeto === "forro" ? forro.cota + forro.esp + geo(cfg, "forroTubo") : teto.y + tuboTeto);
+    if (modoTeto === "parede") yRun = r4((forro ? forro.cota + forro.esp + geo(cfg, "forroTubo") : teto.y + tuboTeto));
+    /* ⚠ o teto que VARIA dentro do ambiente (telhado inclinado, forro inclinado, duas superfícies): o eletroduto que corre no teto
+       acompanha a superfície ponto a ponto — o yRun é a altura no centro; na hora de pôr o trecho (trechos, abaixo) cada ponto no
+       yRun vai para a altura do teto ali, e o trecho deitado é "deitado" no teto (degrau na divisa). Teto plano: nada muda. */
+    var TTv = null;
+    /* ⚠ "pela laje" (escolhido, ou o ambiente sem forro): o eletroduto vai DENTRO da laje mesmo onde há forro por baixo — o forro não
+       conta como teto (sem isso, o banho com forro de gesso e o caminho "pela laje" corria a 2,53, em cima do forro) */
+    var filtroT = modoTeto === "laje" ? naoForro : null;
+    (function () {
+      var TT = tetosDe(estado); if (!TT || modoTeto === "parede") return;
+      var ys = amb.calc.contorno.map(function (q) { var c0 = ctx.c, x = q.x + (c0.x - q.x) * 0.1, z = q.z + (c0.z - q.z) * 0.1; return TT.corre(x, z, base, filtroT); }).concat([TT.corre(ctx.c.x, ctx.c.z, base, filtroT)]);
+      if (ys.some(function (y) { return y != null && Math.abs(y - yRun) > 0.01; })) TTv = TT;
+    })();
+    function noTetoLocal(q) { if (!TTv || Math.abs(q.y - yRun) > 1e-4) return q; var y = TTv.corre(q.x, q.z, base, filtroT); return y == null ? q : { x: q.x, y: r4(y), z: q.z }; }
     var vTopo = ctx.vaos.reduce(function (m, v) { return Math.max(m, v.topo); }, base + 2.1);
     var yParede = r4(Math.min(vTopo + geo(cfg, "paredeFolga"), (forro ? forro.cota : teto.y) - geo(cfg, "tetoFolga")));
     if (modoTeto === "parede" && yParede <= vTopo) out.avisos.push("pela parede: não há altura livre entre o topo dos vãos (" + f2(vTopo - base) + " m) e o teto — o eletroduto cruza a verga, confira");
@@ -639,11 +674,25 @@
     function trechos(pts, apl, aresta, extra) {
       for (var k = 1; k < pts.length; k++) {
         if (Math.sqrt(Math.pow(pts[k].x - pts[k - 1].x, 2) + Math.pow(pts[k].y - pts[k - 1].y, 2) + Math.pow(pts[k].z - pts[k - 1].z, 2)) < 0.006) continue;
-        var ap = typeof apl === "function" ? apl(pts[k - 1], pts[k]) : apl, pedacos = recortarLig(pts[k - 1], pts[k]);
+        var ap = typeof apl === "function" ? apl(pts[k - 1], pts[k]) : apl, pedacos;
+        if (TTv && Math.abs(pts[k - 1].y - yRun) < 1e-4 && Math.abs(pts[k].y - yRun) < 1e-4) {
+          /* deitado no teto que varia: os pedaços da superfície, com o degrau na divisa */
+          var Dv = TTv.drapear([[pts[k - 1].x, pts[k - 1].z], [pts[k].x, pts[k].z]], base, yRun, { filtro: filtroT }), apD = ap;
+          pedacos = [];
+          /* ⚠ a aplicação de cada pedaço pela SUPERFÍCIE em que ele corre (revisão adversarial, 18/12/2026). Roteiro do defeito: quarto
+             com forro só em parte e laje por cima; o pedaço deitado fora do forro corre DENTRO da laje (2,815 m), mas herdava "forro"
+             do caminho e saía em corrugado comum — 3,9 m orçados errado. Laje → "laje" (corrugado reforçado, como o aplSup do
+             js/eletracado.js); forro → "forro"; telhado e o resto seguem o caminho. */
+          var apDe = function (Sv) { return Sv === "degrau" ? "parede" : (Sv && Sv.tipo === "laje" ? "laje" : (Sv && Sv.tipo === "forro" ? "forro" : apD)); };
+          for (var iv = 1; iv < Dv.P.length; iv++) { var qa = { x: r4(Dv.P[iv - 1][0]), y: r4(Dv.P[iv - 1][1]), z: r4(Dv.P[iv - 1][2]) }, qb = { x: r4(Dv.P[iv][0]), y: r4(Dv.P[iv][1]), z: r4(Dv.P[iv][2]) }, apIv = apDe(Dv.sup[iv - 1]); pedacos = pedacos.concat(recortarLig(qa, qb).map(function (pq) { pq.ap = apIv; pq.drap = true; return pq; })); }
+          /* ⚠ as rotas desta ligação são escolhidas no plano do yRun: o "corre por cima" compara com a SOMBRA do trecho nesse plano
+             (o trecho deitado no teto inclinado tem outra altura e não seria visto — a segunda rota saía por cima da primeira) */
+          ctx.feitos.push({ p1: { x: pts[k - 1].x, y: yRun, z: pts[k - 1].z }, p2: { x: pts[k].x, y: yRun, z: pts[k].z }, sombra: true });
+        } else pedacos = recortarLig(noTetoLocal(pts[k - 1]), noTetoLocal(pts[k]));
         pedacos.forEach(function (pq, ip) {
           var id = P + "-el-" + (++nT);
-          var op = marca({ op: "trecho", id: id, sistema: "eletrica", material: materialPara(ap), dn: 20, p1: pq[0], p2: pq[1], aplicacao: ap }, "eletroduto");
-          ctx.feitos.push(op);
+          var apq = pq.ap || ap, op = marca({ op: "trecho", id: id, sistema: "eletrica", material: materialPara(apq), dn: 20, p1: pq[0], p2: pq[1], aplicacao: apq }, "eletroduto");
+          if (!pq.drap) ctx.feitos.push(op);
           if (extra && k === pts.length - 1 && ip === pedacos.length - 1 && extra.continua) op.continua = "p2";
           aresta.trechos.push(op);
         });
@@ -657,7 +706,11 @@
     lums.forEach(function (L, k) {
       var v = L.av.valores || {}, hm = num(v.Altura_montagem, 2.6), id = P + "-cx-l" + (k + 1);
       var con = L.con || { x: num(L.f.x, 0), y: num(L.f.y, 0) + hm, z: num(L.f.z, 0) }, off = con.y - (num(L.f.y, 0) + hm);
-      var naParede = con.y < (forro ? forro.cota : teto.y) - 0.30;
+      /* ⚠ (no teto que varia, a altura do teto NO ponto de luz — não a do centro do ambiente). Roteiro do defeito: sob o telhado de duas
+         águas do quarto da casa de teste, o centro do ambiente cai na cumeeira (3,68 m) e a luminária na face de baixo do telhado a
+         3,27 m ficava "30 cm abaixo do teto" — virava ARANDELA, ganhava caixa 4×2 e a luminária perdia o ponto de luz */
+      var tAqui = TTv && !forro ? TTv.em(con.x, con.z, base, naoForro) : null, tY = tAqui ? tAqui.y : teto.y;
+      var naParede = con.y < (forro ? forro.cota : tY) - 0.30;
       var inst = { Comando: null, Circuito: null, Circuito_quadro: null };
       L.no = "L" + (k + 1);
       /* a caixa que o ponto JÁ tem (a do "Lançar pontos elétricos" ou posta à mão) é a caixa da ligação: acertada no lugar, nunca
@@ -684,11 +737,12 @@
         nos[L.no] = { x: con.x, y: con.y, z: con.z, parede: true, caixa: idA, lum: L.f.id };
       } else {
         var embutir = /embutir/.test(semAcento(v.Instalacao).toLowerCase()) || /spot/.test(txt(v.Modelo));
-        var hNovo = forro ? (embutir ? forro.cota - base : forro.cota - base - off) : teto.y - base - off;
+        var yRunL = noTetoLocal({ x: con.x, y: yRun, z: con.z }).y;
+        var hNovo = forro ? (embutir ? forro.cota - base : forro.cota - base - off) : tY - base - off;
         if (isFinite(hNovo) && hNovo > 1.5 && Math.abs(hNovo - hm) > 0.001) inst.Altura_montagem = r4(hNovo);
-        var cy = num(L.f.y, 0) + (inst.Altura_montagem != null ? inst.Altura_montagem : hm) + off, yCx = Math.abs(cy - yRun) <= 0.04 ? r4((cy + yRun) / 2) : yRun;
+        var cy = num(L.f.y, 0) + (inst.Altura_montagem != null ? inst.Altura_montagem : hm) + off, yCx = Math.abs(cy - yRunL) <= 0.04 ? r4((cy + yRunL) / 2) : yRunL;
         amarradaEm = null;
-        var idO = poeCaixa({ op: "peca", id: id, peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(con.x), y: yCx, z: r4(con.z), aplicacao: forro && Math.abs(yCx - yRun) < 0.05 && modoTeto !== "laje" ? "forro" : "laje" }, "ponto_luz", ["caixa_octogonal"], yCx);
+        var idO = poeCaixa({ op: "peca", id: id, peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(con.x), y: yCx, z: r4(con.z), aplicacao: forro && Math.abs(yCx - yRunL) < 0.05 && modoTeto !== "laje" ? "forro" : "laje" }, "ponto_luz", ["caixa_octogonal"], yCx);
         nos[L.no] = { x: con.x, y: yRun, z: con.z, caixa: idO, lum: L.f.id };
         /* a caixa amarrada (ficou onde os eletrodutos dos circuitos chegam): a luminária é que acerta a altura para o conector
            cair NELA (sem a descida — a caixa já está no conector) */
@@ -696,7 +750,7 @@
           /* (só quando o conector cai FORA da caixa — meia altura dela, 2 cm; dentro, nada muda e o religar fica idempotente) */
           var hA = Math.abs(cy - num(amarradaEm.y, cy)) <= 0.015 ? (inst.Altura_montagem != null ? inst.Altura_montagem : hm) : r4(num(amarradaEm.y, cy) - off - num(L.f.y, 0));
           if (isFinite(hA) && hA > 1.5) { if (Math.abs(hA - hm) > 0.001) inst.Altura_montagem = hA; else delete inst.Altura_montagem; }
-        } else if (yCx === yRun && Math.abs(cy - yRun) > 0.04) { var aD = { a: L.no, b: L.no, trechos: [], tipo: "descida" }; trechos([{ x: r4(con.x), y: yRun, z: r4(con.z) }, { x: r4(con.x), y: r4(cy), z: r4(con.z) }], "forro", aD); }
+        } else if (yCx === yRunL && Math.abs(cy - yRunL) > 0.04) { var aD = { a: L.no, b: L.no, trechos: [], tipo: "descida" }; trechos([{ x: r4(con.x), y: yRun, z: r4(con.z) }, { x: r4(con.x), y: r4(cy), z: r4(con.z) }], "forro", aD); }
       }
       L.inst = inst;
     });

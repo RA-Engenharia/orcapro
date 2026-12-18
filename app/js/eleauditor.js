@@ -24,7 +24,7 @@
  *   ELE_INTERRUPTOR_LADO aviso · X  interruptor do lado da dobradiça
  *   ELE_TUG_ESPACO       aviso · C  sala/dormitório com trecho de perímetro > 5 m sem tomada
  *   ELE_SEM_CAIXA        aviso · C  dispositivo sem caixa elétrica (o orçamento fica sem a caixa)
- *   ELE_CAIXA_SOLTA      aviso · C  caixa elétrica sem dispositivo e sem aparelho perto
+ *   ELE_CAIXA_SOLTA      aviso · C  caixa elétrica sem dispositivo e sem aparelho perto; caixa de passagem (elecp-) sem eletroduto
  *   ELE_CHUVEIRO_INDEF   aviso · X  chuveiro que não diz se é elétrico
  *   ELE_TUE_ORFA         aviso · C  ponto de uso específico do lançador sem aparelho a ≤ 1,50 m (aparelho apagado/movido)
  *   ELE_NOME             aviso · C  nome do ambiente sem tipo conhecido
@@ -35,6 +35,8 @@
   function RG() { return dep("EleRegras", "./eleregras.js"); }
   function EL() { return dep("EleAuto", "./eleauto.js"); }
   function EA() { return dep("EsqAuto", "./esqauto.js"); }
+  function ECi() { return dep("EleCircuitos", "./elecircuitos.js"); }
+  function ETr() { return dep("EleTracado", "./eletracado.js"); }
   function arr(a) { return Array.isArray(a) ? a : []; }
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
   function r4(v) { return Math.round(v * 10000) / 10000; }
@@ -75,8 +77,36 @@
       var g = EAl.gerar({ estado: estX || est, avaliarFam: aval, ambientes: [ambId], criterios: o.criterios, loteId: "corr-" + ambId });
       return g.ok ? g.ops : [];
     }
+    /* ⚠ OS ELETRODUTOS DO PONTO saem com ele (2ª revisão adversarial, 18/12/2026). Roteiro do defeito: o Corrigir "Tirar o ponto e
+       relançar" apagava a tomada do box e a caixa e deixava os eletrodutos dela com o circuito C7, sem caixa na ponta (o mesmo do
+       projeto completo, que já tirava). A regra é uma só: EleCircuitos.doPonto (os elec- inteiros que só levam a ele saem; o feito à
+       mão, o da ligação e o que segue para outros pontos ficam; a caixa em que chega eletroduto que fica vira caixa de passagem).
+       As rotas: uma vez por auditoria, e só se o modelo tem eletroduto e há ponto a tirar (o "Circuitos e quadro" é caro). */
+    var Aele;
+    function eletrodutosDe(pid) {
+      var Ci = ECi(); if (!Ci || !Ci.doPonto || !Ci.analisar) return null;
+      if (Aele === undefined) {
+        Aele = null;
+        if (arr(est && est.instalacoes && est.instalacoes.trechos).some(function (t) { return t && t.sistema === "eletrica"; })) { try { Aele = Ci.analisar({ estado: est, avaliarFam: aval, criterios: o.criterios }); } catch (eA) { Aele = null; } }
+      }
+      return Aele && Aele.ok !== false && Aele.grafo ? Ci.doPonto(Aele, pid) : null;
+    }
+    /* ⚠ o id da caixa de passagem que fica é LIVRE (3ª revisão adversarial, 18/12/2026): a op "peca" com id que já existe SUBSTITUI a
+       peça (js/biminst.js) — com "elecp-<caixa>" fixo, uma elecp- que já estava no modelo com esse id era levada para o lugar desta.
+       Um id por caixa e por auditoria: as soluções do mesmo ponto falam da mesma caixa. */
+    var idsUsados = null, idCp = {};
+    function idPassagem(cx) {
+      cx = String(cx); if (idCp[cx]) return idCp[cx];
+      if (!idsUsados) { idsUsados = {}; [est && est.familias, est && est.instalacoes && est.instalacoes.pecas, est && est.instalacoes && est.instalacoes.trechos].forEach(function (L0) { arr(L0).forEach(function (x) { if (x && x.id != null) idsUsados[String(x.id)] = 1; }); }); }
+      var b = "elecp-" + cx, id = b, k = 1; while (idsUsados[id]) id = b + "-" + (++k);
+      idsUsados[id] = 1; idCp[cx] = id; return id;
+    }
     function relancar(pt, ambId) {
-      var ids = [pt.id].concat(pt.caixa ? [pt.caixa] : []);
+      var ids = [pt.id].concat(pt.caixa ? [pt.caixa] : []), D = eletrodutosDe(pt.id);
+      var tira = ids.map(function (i) { return { op: "apagar", id: i }; }).concat(D ? D.apagar.map(function (t) { return { op: "apagar", id: t }; }) : []);
+      var cxK = D && D.caixaFica && pt.caixa ? arr(est && est.instalacoes && est.instalacoes.pecas).filter(function (k) { return k && String(k.id) === String(pt.caixa); })[0] : null;
+      if (cxK) tira.push({ op: "peca", id: idPassagem(pt.caixa), peca: cxK.peca, sistema: cxK.sistema || "eletrica", material: cxK.material || "pvc", x: cxK.x, y: cxK.y, z: cxK.z, rotY: cxK.rotY || 0, alturaPiso: cxK.alturaPiso });
+      var mais = (D && D.apagar.length ? " e os " + D.apagar.length + " eletroduto(s) só dele" : "") + (cxK ? " (a caixa fica como caixa de passagem)" : "");
       var novos = ambId ? gerarPara(ambId, semPecas(est, ids)) : [];
       /* ⚠ (18/12/2026) o interruptor relançado herda a LIGAÇÃO do velho (comando, esquema, circuito): antes nascia sem o "Comandos" e o
          auditor da ligação trocava o aviso por "comando sem interruptor" (erro) — o Corrigir piorava o projeto */
@@ -86,8 +116,8 @@
         var mesmos = novos.filter(function (o) { return o.op === "familia" && o.famId === velho.famId; }), alvo = mesmos.filter(function (o) { return String(o.id) === String(pt.id); })[0] || (mesmos.length === 1 ? mesmos[0] : null);
         if (alvo) { alvo.inst = alvo.inst || {}; Object.keys(herda).forEach(function (k) { alvo.inst[k] = herda[k]; }); }
       }
-      return [{ id: "relancar", texto: "Tirar o ponto e relançar no lugar certo", ops: ids.map(function (i) { return { op: "apagar", id: i }; }).concat(novos) },
-              { id: "apagar", texto: "Só tirar o ponto", ops: ids.map(function (i) { return { op: "apagar", id: i }; }) }];
+      return [{ id: "relancar", texto: "Tirar o ponto e relançar no lugar certo" + mais, ops: tira.concat(novos) },
+              { id: "apagar", texto: "Só tirar o ponto" + mais, ops: tira.slice() }];
     }
 
     /* ---------------- a TUE de cada aparelho (refeita: a tomada/caixa mais perto a ≤ distTue; a do lançador tem o id dele) */
@@ -204,11 +234,39 @@
       p("ELE_SEM_CAIXA", "aviso", "C", "Luminária " + q.id + " sem caixa octogonal", "O ponto de luz tem caixa octogonal 4×4 no teto (SINAPI 91936 — " + R.rotuloNivel("A") + "); sem ela o orçamento fica sem a caixa.", [q.id],
         [{ id: "caixa", texto: "Pôr a caixa octogonal no teto", ops: [{ op: "peca", id: q.id + "-cx", peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(q.p[0]), y: r4(q.y + q.h), z: r4(q.p[1]), rotY: 0 }] }]);
     });
+    /* ⚠ …mas só a caixa de passagem em que CHEGA eletroduto (3ª revisão adversarial, 18/12/2026). Roteiro do defeito: o Corrigir de um
+       ponto deixava a caixa dele como passagem (elecp-) porque um eletroduto chegava nela; refeita a ligação ou apagado esse eletroduto
+       (o t900 feito à mão), a elecp- ficava sem eletroduto nenhum, contada no orçamento e sem aviso. "Chega" é a captura do grafo da
+       rede (js/eletracado.js): a ponta do eletroduto elétrico a ≤ 7 cm na horizontal e ≤ CAPT na altura da caixa de parede, ou a
+       ≤ CAPT das outras; e o eletroduto que passa pelo centro dela (≤ TOL) também conta. */
+    var Tr0 = ETr(), CAPT = (Tr0 && Tr0.CAPT) || 0.12, TOLc = (Tr0 && Tr0.TOL) || 0.03;
+    var tubosEle = arr(est && est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && t.p1 && t.p2; }).map(function (t) {
+      function P(q) { return [Number(q.x) || 0, Number(q.y) || 0, Number(q.z) || 0]; }
+      return [P(t.p1), P(t.p2)];
+    });
+    function d3(a, b) { return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2)); }
+    function dSeg(q, a, b) {
+      var w = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], s = l2 > 1e-12 ? ((q[0] - a[0]) * w[0] + (q[1] - a[1]) * w[1] + (q[2] - a[2]) * w[2]) / l2 : 0;
+      s = Math.max(0, Math.min(1, s)); return d3(q, [a[0] + w[0] * s, a[1] + w[1] * s, a[2] + w[2] * s]);
+    }
+    function chegaEletroduto(c) {
+      var q = [c.p[0], c.y, c.p[1]], parede = /^caixa_4x/.test(String(c.peca));
+      return tubosEle.some(function (t) {
+        return t.some(function (e) { return parede ? Math.sqrt(Math.pow(e[0] - q[0], 2) + Math.pow(e[2] - q[2], 2)) <= 0.07 + 1e-9 && Math.abs(e[1] - q[1]) <= CAPT + 1e-9 : d3(e, q) <= CAPT + 1e-9; }) ||
+          dSeg(q, t[0], t[1]) <= TOLc + 1e-9;
+      });
+    }
     L.caixas.forEach(function (c) {
       /* ⚠ 25/10/2026: a caixa de PASSAGEM/DERIVAÇÃO que o "Circuitos e quadro" põe no eletroduto (js/elecircuitos.js e js/eletracado.js,
          ids "elecp-…" — NBR 5410 6.2.11.1.9) não tem ponto junto por natureza: é do eletroduto. Antes cada uma saía "caixa sem ponto"
          com a sugestão de TIRAR a caixa que a norma pede */
-      if (c.dono || ehTue[c.id] || /^elecp-/.test(String(c.id))) return;
+      if (c.dono || ehTue[c.id]) return;
+      if (/^elecp-/.test(String(c.id))) {
+        if (chegaEletroduto(c)) return;
+        p("ELE_CAIXA_SOLTA", "aviso", "C", "Caixa de passagem " + c.id + " sem eletroduto", "Nenhum eletroduto chega nesta caixa de passagem: o ponto dela foi tirado ou relançado e a rede foi refeita por outro caminho, ou o eletroduto que chegava nela foi apagado (o orçamento conta a caixa).", [c.id],
+          [{ id: "apagar", texto: "Tirar a caixa", ops: [{ op: "apagar", id: c.id }] }]);
+        return;
+      }
       p("ELE_CAIXA_SOLTA", "aviso", "C", "Caixa elétrica " + c.id + " sem ponto", "A caixa não tem tomada, interruptor ou luminária junto (a ≤ 10 cm) nem aparelho a ≤ " + f2(C.distTue.valor) + " m: ponto movido sem a caixa, ou caixa sobrando (o orçamento conta a caixa).", [c.id],
         [{ id: "apagar", texto: "Tirar a caixa", ops: [{ op: "apagar", id: c.id }] }]);
     });

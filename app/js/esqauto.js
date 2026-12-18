@@ -80,6 +80,7 @@
     var A = AM(), R = RG();
     var M = A.extrair({ estado: estado, avaliarFam: avaliarFam }, { pavimentosPor: opcoes && opcoes.pavimentosPor, pontosEle: opcoes && opcoes.pontosEle });
     var paredes = M.paredes.filter(function (w) { return !w.muro && w.status !== "demolido" && !w.arco; });
+    function faseLayout(x) { return !!x && (!x.status || x.status === "existente" || x.status === "novo"); }
     var ambs = M.ambientes.filter(function (a) { return a.status !== "demolido"; });
     var lajes = M.lajes.filter(function (l) { return l.piso && l.status !== "demolido"; });
     var famPorId = {}; arr(estado && estado.familias).forEach(function (f) { if (f && f.id != null) famPorId[String(f.id)] = f; });
@@ -96,7 +97,11 @@
     });
     var porPar = paredePorId(paredes);
     var out = { paredes: paredes, porParede: porPar, lajesTodas: M.lajes.filter(function (l) { return l.status !== "demolido"; }), ambientes: [], vaos: vaos, moveis: M.moveis.filter(function (m) { return m.status !== "demolido"; }), lajes: lajes,
-      divisa: M.terreno && M.terreno.divisa ? M.terreno.divisa.pts : null, pavimentos: M.pavimentos, avisos: M.avisos, ambientesIgnorados: M.ambientesIgnorados || [] };
+      divisa: M.terreno && M.terreno.divisa ? M.terreno.divisa.pts : null, pavimentos: M.pavimentos, avisos: M.avisos, ambientesIgnorados: M.ambientesIgnorados || [],
+      /* PAREDES DA PLANTA (18/12/2026, pente fino da prancha elétrica): o que a planta de LAYOUT da arquitetura desenha (js/arqplantas.js
+         FASES_MODO.layout = existente + nova; demolida fora), COM os muros de divisa, as paredes em arco e os pilares. `paredes` (sem muro e
+         sem arco) segue sendo a régua das regras (tomada por perímetro, face da caixa): só o DESENHO da planta elétrica lê estas listas. */
+      paredesPlanta: M.paredes.filter(faseLayout), pilaresPlanta: arr(M.pilares).filter(faseLayout) };
     ambs.forEach(function (a) {
       var cls = R.classificar(a.nome);
       out.ambientes.push({ id: a.id, nome: a.nome, area: a.area, pts: a.pts, pav: a.pav, base: a.base, pe: a.pe, cx: a.cx, cz: a.cz, tipo: cls, trechos: [] });

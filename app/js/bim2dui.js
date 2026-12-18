@@ -115,6 +115,41 @@
     },
     /* HIDRO (F4 da noite de 01/12/2026, js/hidetiquetas.js): a SETA DE ESCOAMENTO (esgoto e pluvial) e a COTA DE FUNDO (CF) na planta da tela — ficam no estilo da vista,
        como "Mostrar marca de esquadrias": a seta liga sozinha (a prancha já a tem), a CF só quando a pessoa pede */
+    /* PLANTA ELÉTRICA "COMO NO PROJETO" (18/12/2026): a vista é de disciplina elétrica? (o kit "Planta elétrica" ou a disciplina Elétrica da vista) */
+    _vistaEletrica: function (d) {
+      if (!d || d.tipo !== "planta") return false;
+      try {
+        var M = global.BimModeloVista, F = global.BimFoco, v = M && M.estado ? M.estado().vistas[d.id] : null;
+        if (!v) return false;
+        if (v.modeloId === "ra-planta-eletrica") return true;
+        var ef = M.efetivo(v, M.estado());
+        return !!(ef && ef.disciplina && F && F.daVista && F.daVista(ef.disciplina) === "eletrica");
+      } catch (e) { return false; }
+    },
+    /* as opções da planta elétrica desta vista (null fora da vista elétrica). Sem escolha da pessoa, tudo ligado: a vista nasce como a prancha */
+    /* ⚠ QUEM MODELA VÊ O QUE MODELA (18/12/2026, revisão adversarial): com uma ferramenta de modelar armada NESTA planta (eletroduto, tomada,
+       parede…) o "como no projeto" fica SUSPENSO — a vista volta ao desenho do modelo, sem o desenho do projeto (e as máscaras brancas dele) por
+       cima do eletroduto que a pessoa está desenhando, e o clique pega a peça. Desarmada, o projeto volta (a escolha da pessoa não muda).
+       Só a TELA: a folha (folha = true) sai sempre como a escolha. */
+    _eleModelando: function (d) {
+      try { var PM = global.BimPlantaModelar; return !!(d && PM && PM.ocupado && PM.ocupado() && (!PM._vistaAtiva || PM._vistaAtiva() === d.id)); } catch (e) { return false; }
+    },
+    _eleRefCfg: function (d, folha) {
+      if (!this._vistaEletrica(d)) return null;
+      var e = this.estilo(d.id), escolha = e.eleComoProjeto !== false, mod = !folha && escolha && this._eleModelando(d);
+      return { como: escolha && !mod, escolha: escolha, suspenso: mod, eletrodutos: e.eleEletrodutos !== false, fiacao: e.eleFiacao !== false, textos: e.eleTextos !== false };
+    },
+    /* o armar/desarmar da ferramenta não redesenha a vista: o ponteiro sobre ela confere e redesenha só quando o estado mudou (barato: o projeto está guardado).
+       ⚠ compara o MESMO valor que o desenho guardou (cfg.suspenso = escolha && modelando), não o "modelando" puro (2ª revisão, 18/12/2026): com o "como
+       no projeto" desligado e a ferramenta armada, os dois nunca batiam e cada pointermove refazia a planta inteira, sem fim. Vista que deixou de ser
+       elétrica (ou sumiu) sai da conferência. */
+    _eleConfereModelar: function (id) {
+      var s = this._eleSusp; if (!s || !Object.prototype.hasOwnProperty.call(s, id)) return false;
+      var d = this.def(id), cf = d ? this._eleRefCfg(d) : null;
+      if (!cf) { delete s[id]; return false; }
+      if (!!cf.suspenso === s[id]) return false;
+      this.redesenhar(id, false); return true;
+    },
     _setaLigada: function (d) { var est = this.estilo(d.id); return typeof est.setaEscoamento === "boolean" ? est.setaEscoamento : true; },
     _cotaFundoLigada: function (d) { var est = this.estilo(d.id); return typeof est.cotaFundo === "boolean" ? est.cotaFundo : false; },
     /* o que a planta de instalações recebe a mais: o rótulo automático some do tubo que tem etiqueta posta NESTA vista (não duplica), a seta e a CF */
@@ -360,7 +395,9 @@
           if (!ok || t1 - t0 < 1e-6) return;
           sg = [sg[0] + dx * t0, sg[1] + dy * t0, sg[0] + dx * t1, sg[1] + dy * t1];
         }
-        tx.push({ t: t.t, x: (sg[0] + sg[2]) / 2, y: (sg[1] + sg[3]) / 2, rot: +t.rot || 0, cor: t.cor, seg: sg, id: sr.id });
+        /* ⚠ `sistema` segue junto (18/12/2026, revisão adversarial): sem ele o "ELE Ø25 · fiação" arrumado aqui perdia a marca "eletrica"
+           e o filtro da planta "como no projeto elétrico" (ficaE, mais abaixo) deixava o rótulo do trecho flutuando sobre o desenho do projeto */
+        tx.push({ t: t.t, x: (sg[0] + sg[2]) / 2, y: (sg[1] + sg[3]) / 2, rot: +t.rot || 0, cor: t.cor, seg: sg, id: sr.id, sistema: t.sistema });
       });
       /* CAIXA SIFONADA, RALO, CAIXA DE GORDURA/INSPEÇÃO: o rótulo VERMELHO com a sigla e o tamanho ("CS 150x185x75mm"), como
          na planta de referência do Rogério — só da peça desenhada nesta vista */
@@ -376,7 +413,9 @@
       ins.textos.forEach(function (t) {
         if (!t.livre) return;
         if (rec && !(t.x >= Math.min(rec.x0, rec.x1) && t.x <= Math.max(rec.x0, rec.x1) && t.y >= Math.min(rec.y0, rec.y1) && t.y <= Math.max(rec.y0, rec.y1))) return;
-        tx.push({ t: t.t, x: t.x, y: t.y, rot: 0, cor: t.cor, seg: [t.x, t.y, t.x, t.y], raio: 0.05, id: t.id, peca: true });
+        /* ⚠ `sistema` segue junto (18/12/2026): sem ele o "C12·a" arrumado aqui perdia a marca "eletrica" e a planta elétrica "como no projeto"
+           (js/bim2dui.js _anotarBase) não conseguia tirá-lo — o projeto e a camada de instalação saíam um por cima do outro */
+        tx.push({ t: t.t, x: t.x, y: t.y, rot: 0, cor: t.cor, seg: [t.x, t.y, t.x, t.y], raio: 0.05, id: t.id, peca: true, sistema: t.sistema });
       });
       /* AVISO: inclinação ABAIXO DA MÍNIMA (esgoto: 2 % até DN 75, 1 % acima — BimInst.inclinacaoMinima, a mesma regra do
          Verificar sistemas) não se esconde: o rótulo sai na cor de aviso. Mede a inclinação no próprio trecho do modelo
@@ -395,10 +434,10 @@
       });
       var pos = NV.rotular(tx, obst, { h: h, larg: 0.58 });
       /* a LINHA DE CHAMADA do rótulo que foi para longe do que ele marca (traço fino na cor do rótulo) */
-      pos.forEach(function (p) { if (p && p.chamada) (ins.linhas = ins.linhas || []).push({ seg: p.chamada, cor: p.cor || "#000000", chamada: true, id: p.id }); });
+      pos.forEach(function (p) { if (p && p.chamada) (ins.linhas = ins.linhas || []).push({ seg: p.chamada, cor: p.cor || "#000000", chamada: true, id: p.id, sistema: p.sistema }); });
       ins.textos = pos.filter(Boolean).map(function (p) {
         var a = (+p.rot || 0) * Math.PI / 180, cy = -0.35 * h;   /* o centro do texto no referencial dele (linha de base em 0) */
-        return { t: p.t, cor: p.cor, rot: p.rot, x: p.x + Math.sin(a) * cy, y: p.y - Math.cos(a) * cy + 0.6 * k, semLugar: p.semLugar, aviso: !!p.aviso, id: p.id };
+        return { t: p.t, cor: p.cor, rot: p.rot, x: p.x + Math.sin(a) * cy, y: p.y - Math.cos(a) * cy + 0.6 * k, semLugar: p.semLugar, aviso: !!p.aviso, id: p.id, sistema: p.sistema };
       }).concat(resto);
     },
     _anotarBase: function (d, dados, folha) {
@@ -450,6 +489,49 @@
             }
           }
         } catch (eI5) {}
+        /* ⚠ PLANTA ELÉTRICA "COMO NO PROJETO" (18/12/2026, pedido do Rogério: a vista "Planta elétrica" só mostrava "C12·a" e "S a"): o desenho da prancha
+           elétrica — o arco de cada ligação, os símbolos, as marcas de fiação horizontais, as chamadas, o rótulo do ponto e o bloco do ambiente — vem das MESMAS
+           primitivas da prancha (js/eleprancharef.js plantaPrimitivas, por js/elecircuitosui.js primitivasVista, guardadas por estado do modelo). Camadas nas
+           Propriedades da vista (Eletrodutos, Fiação, Textos). Com ele ligado, o traço, a caixa e os rótulos ELÉTRICOS da camada de instalação saem: o projeto
+           já diz o circuito e o comando, e os dois desenhos juntos se atropelam. Sem projeto gravado (ou fora da vista elétrica), a vista de sempre. */
+        try {
+          var cfE = this._eleRefCfg(d, folha), UIe = global.EleCircuitosUI;
+          if (!folha) { if (cfE) { this._eleSusp = this._eleSusp || {}; this._eleSusp[d.id] = !!cfE.suspenso; } else if (this._eleSusp) delete this._eleSusp[d.id]; }
+          if (cfE && cfE.como && UIe && UIe.primitivasVista) {
+            /* ⚠ NA TELA, O CÁLCULO SAI DO REDESENHO (18/12/2026, revisão adversarial): a planta do projeto leva segundos e a vista redesenha a cada
+               clique de edição — na tela vai o modo assíncrono (o desenho de antes + "Desenhando a planta elétrica…" até a nova ficar pronta, e aí
+               esta vista se redesenha sozinha). A FOLHA (PDF/impressão) não pode sair com o desenho velho: calcula na hora, como antes. */
+            var selfE = this, idE = d.id;
+            /* aoComecar: o aviso pintado antes da fatia pesada; visivel: a vista aberta, mostrando (não escondida), ainda elétrica e com o "como no
+               projeto" valendo — sem nenhuma assim, o cálculo fica pendente (2ª revisão, 18/12/2026) */
+            var prE = UIe.primitivasVista(d.nivel.y, this.estilo(d.id).escala, folha ? null : { assincrono: true, quem: idE,
+              aoPronto: function () { try { selfE.redesenhar(idE, false); } catch (eRp) {} },
+              aoComecar: function () { try { selfE._eleDes = selfE._eleDes || {}; selfE._eleDes[idE] = true; selfE._marcaDesenhando(idE); } catch (eAc) {} },
+              visivel: function () {
+                var cV = selfE._cache && selfE._cache[idE], dV = selfE.def(idE), cfV = dV ? selfE._eleRefCfg(dV) : null;
+                if (!cV || !cV.el || !cfV || !cfV.como) return false;
+                if (cV.el.isConnected === false) return false;
+                return !cV.el.getClientRects || cV.el.getClientRects().length > 0;
+              } });
+            if (!folha) { this._eleDes = this._eleDes || {}; this._eleDes[idE] = !!(prE && prE.desenhando); }
+            /* enquanto a planta do projeto é refeita depois de uma edição (o desenho na tela é o de antes), o traço e a caixa elétricos da camada de
+               instalação ficam POR BAIXO, em meio-tom (o `fundo` do js/desenho2d.js svgInst): a peça recém-posta não some até o projeto novo chegar */
+            var editandoE = !folha && !!(prE && prE.desenhando);
+            if (prE && prE.ok) {
+              var camE = { eletrodutos: cfE.eletrodutos, simbolos: true, fiacao: cfE.fiacao, textos: cfE.textos, ambientes: cfE.textos, arquitetura: false };
+              out.eleRef = { itens: (prE.itens || []).filter(function (it) { return camE[it.camada] !== false; }), avisos: prE.avisos || [], escala: prE.escala, pav: prE.pav };
+              if (out.inst) {
+                var ie = {}, ficaE = function (l) { return !l || l.legenda || l.sistema !== "eletrica"; };
+                var meioE = function (l) { if (ficaE(l)) return l; var o = {}; Object.keys(l).forEach(function (k) { o[k] = l[k]; }); o.fundo = true; return o; };
+                Object.keys(out.inst).forEach(function (k) { ie[k] = out.inst[k]; });
+                ie.linhas = editandoE ? (out.inst.linhas || []).filter(function (l) { return ficaE(l) || !l.chamada; }).map(meioE) : (out.inst.linhas || []).filter(ficaE);
+                ie.simbolos = editandoE ? (out.inst.simbolos || []).map(meioE) : (out.inst.simbolos || []).filter(ficaE);
+                ie.textos = (out.inst.textos || []).filter(ficaE);   /* os rótulos elétricos da instalação nunca: o projeto já escreve os dele */
+                out.inst = ie;
+              }
+            } else if (prE && prE.motivo) out.eleRefMotivo = prE.motivo;
+          } else if (!folha && this._eleDes) this._eleDes[d.id] = false;
+        } catch (eER) { /* sem a planta do projeto: a vista de sempre */ }
         /* PLANTA DE COBERTURA (19/11/2026): seta de caimento de cada água + % + tipo de telha, lidos do modelo (BimTelhado.caimentosPlanta). Opção "Mostrar caimento e telha":
            sem escolha da pessoa, liga sozinha nas vistas de cobertura/platibanda/telhado. */
         try {
@@ -801,10 +883,11 @@
     },
     _marcaDesenhando: function (id) {
       var c = this._cache[id], doc = global.document; if (!c || !c.el || !doc) return;
-      var sel = c.el.querySelector(".d2-desenhando");
-      if (!this._desenhandoDe(c.dados)) { if (sel) sel.parentNode.removeChild(sel); return; }
+      var sel = c.el.querySelector(".d2-desenhando"), inst = this._desenhandoDe(c.dados), ele = !!(this._eleDes && this._eleDes[id]);   /* ele: a planta do projeto elétrico sendo refeita (_anotar) */
+      if (!inst && !ele) { if (sel) sel.parentNode.removeChild(sel); return; }
       if (!sel) { sel = doc.createElement("div"); sel.className = "d2-desenhando"; sel.setAttribute("role", "status"); c.el.appendChild(sel); }
-      sel.textContent = "Desenhando as instalações…";
+      sel.setAttribute("data-d2-desenhando", inst ? "inst" : "ele");
+      sel.textContent = inst ? "Desenhando as instalações…" : "Desenhando a planta elétrica…";
       sel.title = "A planta das instalações está sendo desenhada em segundo plano: a tela continua livre e o desenho aparece aqui quando ficar pronto.";
     },
     /* refaz o SVG (e, com `recalcular`, extrai de novo do modelo) */
@@ -984,6 +1067,7 @@
         stt(pos ? "Peça do Acervo colocada. Arraste outra, ou use “Colocar no modelo” na ficha para pôr várias." : "Não consegui colocar a peça neste ponto da planta.");
       });
       v.addEventListener("pointerdown", function (ev) {
+        try { self._eleConfereModelar(id); } catch (eCm) {}   /* a vista elétrica: ferramenta armada/desarmada desde o último desenho */
         var c = self._cache[id]; if (!c || !c.vb) return;
         if (c._zs) c._zs.concluir();   /* ZOOM SUAVE: o botão apertado assenta o zoom (o ponto do clique é o que a pessoa vê) */
         if (self._pick && self._pick.id === id && ev.button === 0) { self._clicarPick(id, ev); return; }
@@ -1048,6 +1132,7 @@
       v.addEventListener("mousedown", function (ev) { if (ev.button === 1) ev.preventDefault(); });
       v.addEventListener("auxclick", function (ev) { if (ev.button === 1) ev.preventDefault(); });
       v.addEventListener("pointermove", function (ev) {
+        try { self._eleConfereModelar(id); } catch (eCm2) {}
         if (rot) {   /* arrastando um rótulo: o grupo acompanha o mouse; o desenho refeito vem ao soltar */
           if (!rot.moveu && Math.abs(ev.clientX - rot.x) + Math.abs(ev.clientY - rot.y) < 4) return;
           var pm = self._ptSvg(id, ev); if (!pm) return;
@@ -1482,6 +1567,19 @@
           { id: "corCotas-outra", rotulo: "Outra cor", tipo: "botao", rotuloBotao: "Escolher outra cor…", fn: function () { D.escolherCor(e.corCotas, function (cor) { self._mudar(id, "corCotas", cor); try { global.BimShell.pintarProps(self.props(id)); } catch (eP) {} }); } }
         ] }
       ];
+      /* PLANTA ELÉTRICA "COMO NO PROJETO" (18/12/2026): só na vista elétrica; as camadas valem quando o "como no projeto" está ligado */
+      var cfP = d.tipo === "planta" ? this._eleRefCfg(d) : null;
+      if (cfP) {
+        var pE = [{ id: "eleComoProjeto", rotulo: "Como no projeto elétrico", tipo: "sim-nao", valor: cfP.escolha }];
+        if (cfP.suspenso) pE.push({ id: "eleRefSusp", rotulo: "Planta do projeto", leitura: true, valor: "Suspensa enquanto uma ferramenta de modelar está armada nesta planta (volta ao desarmar)." });
+        if (cfP.escolha) pE.push({ id: "eleEletrodutos", rotulo: "Eletrodutos (ligações em arco)", tipo: "sim-nao", valor: cfP.eletrodutos },
+          { id: "eleFiacao", rotulo: "Fiação (marcas e chamadas)", tipo: "sim-nao", valor: cfP.fiacao },
+          { id: "eleTextos", rotulo: "Textos (rótulos e ambientes)", tipo: "sim-nao", valor: cfP.textos });
+        if (cfP.como) { try { var prP = global.EleCircuitosUI && global.EleCircuitosUI.primitivasVista ? global.EleCircuitosUI.primitivasVista(d.nivel.y, e.escala, { assincrono: true }) : null;   /* a mesma da vista (guardada); sem ela, NÃO calcula aqui (o painel não trava) */
+          if (prP && !prP.ok && prP.motivo) pE.push({ id: "eleRefInfo", rotulo: "Planta do projeto", leitura: true, valor: prP.motivo });
+          else if (prP && prP.ok && prP.avisos && prP.avisos.length) pE.push({ id: "eleRefInfo", rotulo: "Planta do projeto", leitura: true, valor: prP.avisos.join(" · ") }); } catch (ePP) {} }
+        secoes.splice(1, 0, { nome: "Planta elétrica", params: pE });
+      }
       /* NÍVEIS (16/11/2026): no corte/elevação, cada nível mostra/oculta nesta vista (tela, folha, PDF e DXF) */
       if (d.tipo !== "planta" && c.dados) {
         var NL = D.niveisDaVista(c.dados, e);
@@ -1613,8 +1711,11 @@
       if (pid === "caimentoTelha") est.caimentoTelha = valor === true || valor === "true" || valor === 1 || valor === "1";   /* a seta vem do modelo: refaz a extração */
       e.estilos[id] = D2().normEstilo(est);
       if (pid === "setaEscoamento" || pid === "cotaFundo") est[pid] = valor === true || valor === "true" || valor === 1 || valor === "1";   /* vem do modelo de instalações: refaz a extração */
+      var eleP = /^ele(ComoProjeto|Eletrodutos|Fiacao|Textos)$/.test(String(pid));
+      if (eleP) est[pid] = valor === true || valor === "true" || valor === 1 || valor === "1";   /* a planta elétrica do projeto entra na anotação: refaz */
       e.estilos[id] = D2().normEstilo(est);
-      this._gravar(); this.redesenhar(id, pid === "caimentoTelha" || pid === "marcaEsquadrias" || pid === "setaEscoamento" || pid === "cotaFundo" || pid === "convencao");
+      this._gravar(); this.redesenhar(id, eleP || pid === "caimentoTelha" || pid === "marcaEsquadrias" || pid === "setaEscoamento" || pid === "cotaFundo" || pid === "convencao");
+      if (pid === "eleComoProjeto") { try { global.BimShell.pintarProps(this.props(id)); } catch (eEP) {} }   /* as camadas aparecem/somem com o "como no projeto" */
       if (pid === "convencao") { try { if (global.BimFolhaUI && global.BimFolhaUI._esquecerDesenhos) global.BimFolhaUI._esquecerDesenhos(id); } catch (eCv) {} }   /* a convenção muda a EXTRAÇÃO (todas as fases na cena) */
     },
     /* NÍVEIS ocultos por vista (estilo.niveisOcultos, chave "nome|cota"): gravado no projeto com o estilo da vista */

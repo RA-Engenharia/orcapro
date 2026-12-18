@@ -149,6 +149,8 @@
     /* HIDRO (F4): seta de escoamento (padrão ligada) e cota de fundo (padrão desligada) da planta de instalações — só ficam gravadas quando a pessoa escolheu */
     if (e && (e.setaEscoamento === true || e.setaEscoamento === false)) o.setaEscoamento = e.setaEscoamento;
     if (e && (e.cotaFundo === true || e.cotaFundo === false)) o.cotaFundo = e.cotaFundo;
+    /* PLANTA ELÉTRICA "como no projeto" (18/12/2026) e as suas camadas: mesma regra — só gravadas quando a pessoa escolheu (sem escolha: tudo ligado na vista elétrica) */
+    ["eleComoProjeto", "eleEletrodutos", "eleFiacao", "eleTextos"].forEach(function (c) { if (e && (e[c] === true || e[c] === false)) o[c] = e[c]; });
     return o;
   }
 
@@ -735,6 +737,7 @@
        rótulo (sistema, DN, inclinação). Pena da vista; a cor é o que separa. */
     if (!p6 && d.instImagens) p.push(svgInstImagens(d.instImagens, d.instClip));   /* PARIDADE: a vista da cena (Alto) */
     if (d.inst) p.push(svgInst(d.inst, k, pena));
+    if (d.eleRef && d.eleRef.itens && d.eleRef.itens.length) p.push(svgEleRef(d.eleRef, k));   /* a planta elétrica como na prancha, por cima do modelo */
     if (A7) p.push(A7.svg(d.anotP7, e, pena, "fundo"));   /* P7: região preenchida e mascaramento, por cima do modelo */
     /* 3) anotação */
     if (d.tipo === "corte" && e.niveis) { var sNv = svgNiveis(d, cx, e, pena); if (sNv) p.push(sNv); }
@@ -1100,6 +1103,26 @@
     (ins.textos || []).forEach(function (t) {
       var h = 1.8 * k, sc = h / 100;
       s += '<text x="0" y="0" font-size="100" text-anchor="middle" fill="' + corOk(t.cor) + '" class="d2-inst-tx" transform="translate(' + n4(t.x) + " " + n4(t.y - 0.6 * k) + ") rotate(" + n4(+t.rot || 0) + ") scale(" + n4(sc) + ')">' + esc(t.t) + "</text>";
+    });
+    return s + "</g>";
+  }
+
+  /* PLANTA ELÉTRICA "COMO NO PROJETO" (18/12/2026, js/eleprancharef.js plantaPrimitivas): o desenho da prancha elétrica — o arco de cada ligação, os
+     símbolos, as marcas de fiação sempre horizontais, as chamadas e os rótulos — em coordenadas do modelo (x, z em metros, como a camada de instalação).
+     A pena vem em mm de papel e sai em px sem escalar com o zoom (NS); o texto em corpo 100 encolhido, como o das cotas. data-d2-eleref = a camada
+     (eletrodutos, simbolos, fiacao, textos, ambientes), data-d2-arco = a ligação em arco: é por eles que o e2e confere o que a vista mostra */
+  function svgEleRef(er, k) {
+    var s = '<g class="d2-eleref">';
+    function pts(l) { return (l || []).map(function (q) { return n4(q[0]) + "," + n4(q[1]); }).join(" "); }
+    (er.itens || []).forEach(function (it) {
+      var cam = ' data-d2-eleref="' + esc(it.camada || "") + '"', cor = corOk(it.cor), w = p6Px(+it.peso || 0.18);
+      if (it.tipo === "linha" || it.tipo === "arco") s += "<" + (it.fechado ? "polygon" : "polyline") + ' points="' + pts(it.pts) + '" fill="none" stroke="' + cor + '" stroke-width="' + w + '" ' + NS + (it.traco && it.traco.length ? tracoK(it.traco, k) : "") + (it.tipo === "arco" ? ' data-d2-arco="1"' : "") + cam + "/>";
+      else if (it.tipo === "poligono") s += '<polygon points="' + pts(it.pts) + '" fill="' + cor + '" stroke="none"' + cam + "/>";
+      else if (it.tipo === "circulo" && it.c) s += '<circle cx="' + n4(it.c[0]) + '" cy="' + n4(it.c[1]) + '" r="' + n4(+it.r || 0) + '" fill="' + (it.cheio ? cor : "none") + '" stroke="' + cor + '" stroke-width="' + w + '" ' + NS + cam + "/>";
+      else if (it.tipo === "texto") {
+        var an = it.al === "C" ? "middle" : (it.al === "D" ? "end" : "start");
+        s += '<text x="0" y="0" font-size="100" text-anchor="' + an + '" fill="' + cor + '" class="d2-eleref-tx"' + cam + ' transform="translate(' + n4(it.x) + " " + n4(it.z) + ")" + (it.rot ? " rotate(" + n4(+it.rot) + ")" : "") + " scale(" + n4((+it.altura || 0.1) / 100) + ')">' + esc(it.texto) + "</text>";
+      }
     });
     return s + "</g>";
   }
@@ -1663,7 +1686,7 @@
   var Desenho2D = {
     FASE_SVG: FASE_SVG, Acima: Acima, TRACO_PX_POR_MM: TRACO_PX_POR_MM, tracoPx: tracoPx, tracoAttr: tracoAttr, tracoK: tracoK,
     PENAS: PENAS, FATOR_PENA: FATOR_PENA, fatorPena: fatorPena, CONVENCOES: CONVENCOES, CONV_REFORMA: CONV_REFORMA, CONV_CD: CONV_CD, PREENCHIMENTOS: PREENCHIMENTOS, MARCAS_COTA: MARCAS_COTA, UNIDADES: UNIDADES, ESCALAS: ESCALAS, ESQUEMAS: ESQUEMAS,
-    estiloPadrao: estiloPadrao, normEstilo: normEstilo,
+    estiloPadrao: estiloPadrao, normEstilo: normEstilo, svgEleRef: svgEleRef,
     fmtNum: fmtNum, fmtMedida: fmtMedida, fmtCota: fmtCota, agrupar: agrupar,
     caixa: caixa, PALETA_COTA: PALETA_COTA, opcoesCor: opcoesCor, escolherCor: escolherCor, cotas: cotasDe, niveisDaVista: niveisDaVista, layoutNiveis: layoutNiveis, chaveNivel: chaveNivel, svg: svg, svgWoodFrame: svgWoodFrame, pontosPorta: pontosPorta, arcoPorta: arcoPorta, proximaLetra: proximaLetra, escalaQueCabe: escalaQueCabe, cotaAlinhada: svgCotaAlinhada,
     /* P6 */

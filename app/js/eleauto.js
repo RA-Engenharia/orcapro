@@ -78,6 +78,20 @@
       a._paredes = a.trechos.map(function (tr) { return L.porParede[tr.paredeId]; }).filter(Boolean);
       if (!(a.pe > 1.5)) a.pe = 2.6;
     });
+    /* ⚠ o VÃO que a leitura da arquitetura não reconhece (18/12/2026): família de projeto hospedada na parede, com abertura, cujo nome
+       não diz porta nem janela (o vão livre entre a cozinha e a área gourmet da casa de teste). Roteiro do defeito: fora da lista, o
+       perímetro corria por dentro do vão, três tomadas nasceram no ar dentro dele e as descidas cruzavam o vão "na frente dos
+       armários". Entra como tipo "vao" — não é porta nem janela (não ganha interruptor de porta nem conta como esquadria); só aqui. */
+    var jaVao = {}; arr(L.vaos).forEach(function (v) { jaVao[String(v.id)] = 1; });
+    arr(estado && estado.familias).forEach(function (f) {
+      if (!f || f.id == null || !f.host || jaVao[String(f.id)] || (f.faseDemolida && f.faseDemolida !== "Nenhum")) return;
+      var w = L.porParede[String(f.host.id)]; if (!w) return;
+      var av0 = null; try { av0 = typeof avaliarFam === "function" ? avaliarFam(f.famId, f.tipoId, f.inst) : null; } catch (eV) { av0 = null; }
+      var ab = av0 && av0.abertura; if (!(ab && num(ab.largura, 0) > 0.3 && num(ab.altura, 0) > 0.3)) return;
+      var lg = num(ab.largura, 0), al = num(ab.altura, 0), pt = num(ab.peitoril, 0);
+      L.vaos.push({ id: String(f.id), tipo: "vao", famId: txt(f.famId), tipoId: txt(f.tipoId), parede: String(f.host.id), t: num(f.host.t, 0), largura: r4(lg), altura: r4(al), peitoril: r4(pt), topo: r4(pt + al), folha: r4(lg),
+        abreFora: false, maoDireita: false, correr: false, pav: w.pav, auto: false, fixo: !!f.fixo, abre: 0, abreIncerto: true, abreInfo: "vão sem esquadria" });
+    });
     function ambDe(p, pav) { for (var i = 0; i < L.ambientes.length; i++) { var b = L.ambientes[i]; if (b.pav === pav && dentro(p, b.pts)) return b.id; } return null; }
     function pavDe(y) { var k = 0; arr(L.pavimentos).forEach(function (p, i) { if (y >= p.cota - 0.3) k = i; }); return k; }
     L.ambDe = ambDe; L.pavDe = pavDe;
@@ -217,7 +231,7 @@
     var ambC = L.ambDe ? L.ambDe(add(cand.P, cand.dir, 0.08), cand.pav) : null;
     for (i = 0; i < L.vaos.length; i++) {
       var v = L.vaos[i]; if (!w || v.parede !== w.id) continue;
-      if (Math.abs(cand.t - v.t) < v.largura / 2 + folga + 0.0375 && h >= v.peitoril - folga - 1e-6 && h <= v.peitoril + v.altura + folga + 1e-6) return "no vão " + (v.tipo === "porta" ? "da porta " : "da janela ") + v.id;
+      if (Math.abs(cand.t - v.t) < v.largura / 2 + folga + 0.0375 && h >= v.peitoril - folga - 1e-6 && h <= v.peitoril + v.altura + folga + 1e-6) return "no vão " + (v.tipo === "porta" ? "da porta " : (v.tipo === "vao" ? "livre " : "da janela ")) + v.id;
     }
     for (i = 0; i < L.vaos.length; i++) {
       var d = L.vaos[i]; if (d.tipo !== "porta" || d.correr || d.pav !== cand.pav) continue;
@@ -303,8 +317,14 @@
      dispositivo ou a tomada de corrente ≥ a que ele pede (lavadora de 11,8 A não fica na tomada de 10 A).
      Antes, qualquer tomada a ≤ 1,50 m virava "o ponto do aparelho": a tomada 10 A perto do chuveiro de 6.000 W passava, o
      chuveiro ficava sem a caixa de ligação direta e o auditor não via nem o volume 2 nela. */
+  /* ⚠ a CAIXA DE PASSAGEM (elecp-…, do eletroduto: a que o "Circuitos e quadro" põe e a que o Corrigir deixa no lugar de um ponto) não é
+     ponto de aparelho (3ª revisão adversarial, 18/12/2026). Roteiro: uma lavadora posta perto dela adotava a elecp-elet-BX-cx — e, sem
+     ela, a caixa de derivação do teto (elecp-d4, a 2,80 m) — como o "ponto" dela: o lançador não punha a tomada, o auditor não
+     acusava a falta e os circuitos levavam o circuito da lavadora até a caixa de passagem. Esta régua é a única: o lançador, o
+     auditor dos pontos, os circuitos e os aparelhos chamam serveTue. */
   function serveTue(Q, q) {
     if (!q) return false;
+    if (/^elecp-/.test(String(q.id))) return false;
     var ehCaixa = q.peca != null && q.kind == null;
     if (Q.tom.ligacao === "direta") return ehCaixa;
     if (ehCaixa) return true;
@@ -315,6 +335,7 @@
   function gerar(o) {
     o = o || {};
     var R = RG(), E = EA(), ESQ = ER(), est = o.estado, aval = o.avaliarFam, C = R.criterios(o.criterios), L = leitura(est, aval), dentro = E.dentro;
+    var TRc = dep("EleTracado", "./eletracado.js"), TTr = TRc && TRc.tetos && est ? TRc.tetos(est) : null, semTetoLum = {};   /* o teto real (a luminária no teto) */
     C.mobiliario = !(o.criterios && (o.criterios.mobiliario === false || o.criterios.mobiliario === 0));   /* eletrica-v2 L3: lançar também pelo mobiliário (de fábrica: sim) */
     var ops = [], itens = [], avisos = [], pend = [], porAmb = [], usados = {}, novos = [];
     arr(est && est.familias).forEach(function (f) { if (f) usados[String(f.id)] = 1; });
@@ -552,18 +573,24 @@
         var tipoL = a.forro ? "pq18e" : "pq24s";
         mundo.forEach(function (p) {
           var id = novoId("elel-" + a.id);
-          var opL = { op: "familia", id: id, famId: "ra-luminaria", tipoId: tipoL, x: r4(p[0]), y: r4(a.base), z: r4(p[1]), rotY: 0, inst: { Altura_montagem: r4(a.pe), Origem: "iluminação do ambiente 9.5.2.1.1" } };
+          /* ⚠ NO TETO REAL do ponto (18/12/2026): o forro por cima (pelo contorno), o fundo da laje ou a face de baixo do telhado. O
+             a.pe (pé-direito do ambiente: o forro com o mesmo ambienteId ou a altura do ambiente) deixava a luminária da área gourmet a
+             2,80 m sob um telhado de 3,20 a 3,49 m, boiando, e o eletroduto do teto ia para a altura dela (js/eletracado.js tetos) */
+          var tR = TTr ? TTr.emAmb(p[0], p[1], num(a.base, 0), a) : null, peL = tR && tR.y > num(a.base, 0) + 1.5 ? tR.y - num(a.base, 0) : a.pe;
+          /* (o teto do ambiente cobre só parte dele e a luminária ficou longe dele: no pé-direito, com aviso — js/eletracado.js estende) */
+          if (TTr && !tR && !semTetoLum[a.id] && TTr.dominante(a, num(a.base, 0))) { semTetoLum[a.id] = 1; avisos.push("\"" + a.nome + "\": sem forro, laje nem telhado no modelo por cima de parte dele — a luminária " + id + " ficou no pé-direito (" + f2(a.pe) + " m); modele o teto para ela acompanhar."); }
+          var opL = { op: "familia", id: id, famId: "ra-luminaria", tipoId: tipoL, x: r4(p[0]), y: r4(a.base), z: r4(p[1]), rotY: 0, inst: { Altura_montagem: r4(peL), Origem: "iluminação do ambiente 9.5.2.1.1" } };
           ops.push(opL);
           /* ⚠ a caixa NO CONECTOR elétrico da luminária (a canopla), não na face dela (revisão adversarial n23, 23/10/2026). Roteiro do
              defeito: no ambiente com forro o plafon de embutir tem o conector 3 cm acima da face; a caixa ficava na face, o
              "Circuitos e quadro" ligava os eletrodutos nela, e o conector ficava fora da caixa — "luminária sem ponto de luz" no
              auditor (C487, ordem pontos → circuitos → ligação). Só no FORRO (na laje a caixa fica no fundo da laje, a mesma regra
              da ligação da iluminação); sem o motor das instalações, a face (como antes). */
-          var yCxL = a.base + a.pe, BIm = dep("BimInst", "./biminst.js");
+          var yCxL = a.base + peL, BIm = dep("BimInst", "./biminst.js");
           try { var avL = typeof aval === "function" ? aval(opL.famId, opL.tipoId, opL.inst) : null, cL = avL && BIm && BIm.conectoresDe ? BIm.conectoresDe(avL, opL).filter(function (q) { return q.sistema === "eletrica"; })[0] : null; if (a.forro && cL && isFinite(Number(cL.y)) && Math.abs(Number(cL.y) - yCxL) <= 0.10) yCxL = Number(cL.y); } catch (eC) {}
           ops.push({ op: "peca", id: id + "-cx", peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(p[0]), y: r4(yCxL), z: r4(p[1]), rotY: 0 });
           res.luz.lancado++;
-          itens.push({ id: id, tipo: "luminaria", ambiente: a.id, ambienteNome: a.nome, tipoId: tipoL, altura: r4(a.pe), caixa: id + "-cx", origem: "iluminação do ambiente 9.5.2.1.1",
+          itens.push({ id: id, tipo: "luminaria", ambiente: a.id, ambienteNome: a.nome, tipoId: tipoL, altura: r4(peL), caixa: id + "-cx", origem: "iluminação do ambiente 9.5.2.1.1",
             regras: ["ao menos " + C.luzMinimo.valor + " ponto de luz no teto, comandado por interruptor (" + R.citar(C.luzMinimo) + ")",
                      "carga mínima de iluminação do ambiente: " + va + " VA para " + f2(a.area) + " m² (100 VA até 6 m² + 60 VA a cada 4 m² inteiros — " + R.citar(C.luzVaPasso) + "); é carga para o circuito, não a potência da lâmpada",
                      nLuz + " ponto(s) " + (a.alongado ? "ao longo do corredor (1 a cada " + f2(C.luzCorredorPasso.valor) + " m)" : (a.area <= C.luzAreaUmPonto.valor ? "central" : "em grade (1 a cada " + f2(C.luzAreaPorPonto.valor) + " m²)")) + " — " + R.rotuloNivel("C"),

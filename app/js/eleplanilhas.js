@@ -168,7 +168,11 @@
     [["Carga instalada (kW)", dm.cargaInstalada_kW, NUM], ["Demanda provável (kVA) — CEMIG ND-5.1", dm.demanda_kVA, NUM], ["Tipo de fornecimento / faixa", (dm.tipo || "?") + (dm.entrada ? " / " + dm.entrada.faixa : ""), null],
       ["Disjuntor geral (A) / polos", A.geral.In ? A.geral.In + " A / " + A.geral.polos + "P" : "não verificado", null], ["Alimentador (mm²) / comprimento (m)", A.alimentador.secao ? A.alimentador.secao + " mm² + PE " + A.alimentador.pe + " mm² / " + A.alimentador.comprimento + " m" + (A.alimentador.provisorio ? " (PROVISÓRIO)" : "") : "não verificado", null],
       ["DR (30 mA)", A.drs.map(function (g) { return g.id + " " + g.In + " A (" + g.circuitos.join("+") + ")"; }).join("; "), null], ["DPS", A.dps.exigido ? A.dps.quantidade + " × classe " + A.dps.classe + " " + A.dps.in_kA + " kA " + A.dps.uc_V + " V" : "não adotado", null],
-      ["Quadro", A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos com reserva de " + A.reserva + ")" : "não verificado", null]].forEach(function (r) {
+      /* ⚠ sem quadro da tabela que comporte, a linha dizia só "não verificado" e a planilha ficava sem os módulos que a prancha, o memorial e o
+         LEIA-ME escrevem (18/12/2026, pente fino). Os módulos são do cálculo; o que falta é o quadro — a mesma frase do memorial */
+      ["Quadro", A.quadroModelo ? A.quadroModelo.espacos + " espaços (" + A.modulos + " módulos com reserva de " + A.reserva + ")" :
+        A.quadro && A.quadro.existente && isFinite(A.quadro.espacos) && A.quadro.espacos >= A.modulos ? "quadro do modelo com " + A.quadro.espacos + " espaços (comporta " + A.modulos + " módulos com reserva de " + A.reserva + ")" :   /* o quadro já posto no modelo comporta: não manda dividir (a análise também não acusa) */
+        (isFinite(A.modulos) && A.modulos > 0 ? A.modulos + " módulos com reserva de " + A.reserva + " — nenhum quadro da SINAPI comporta " + A.modulos + " espaços: dividir em dois quadros" : "não verificado"), null]].forEach(function (r) {
       var row = ws.getRow(l++); row.getCell(1).value = r[0]; ws.mergeCells(row.number, 1, row.number, 3); row.getCell(1).font = { bold: true };
       var c = row.getCell(4); ws.mergeCells(row.number, 4, row.number, 9); if (r[2]) { c.value = r[1]; c.numFmt = r[2]; c.alignment = { horizontal: "left" }; } else c.value = txt(r[1]);
       for (var i = 1; i <= 9; i++) row.getCell(i).border = thin();
