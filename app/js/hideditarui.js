@@ -7,8 +7,8 @@
  * Todo comando abre a MESMA prévia do Traçar automaticamente (js/hidkitui.js): os tubos novos aparecem translúcidos, o cartão diz o que muda
  * e os avisos; Tab troca a opção (desvio: lado A / lado B / por cima / por baixo), Enter aplica num lote (UM Ctrl+Z desfaz), Esc cancela.
  * Seleção: Estender = o 1º tubo selecionado cresce até o 2º (Ctrl+clique); Alinhar cota = o ÚLTIMO selecionado é a referência.
- * UNIR À CONEXÃO (18/12/2026): 1º clique na caixa/ralo (fica estática), 2º no tubo — ele vem até a boca mantendo a inclinação (HidEditar.unirConexao).
- * Caixa com ligados: pergunta A (mover tudo junto) ou B (só o tubo). Esc cancela; a prévia mostra o resumo e um Ctrl+Z desfaz tudo.
+ * UNIR À CONEXÃO (18/12/2026): 1º clique no que fica ESTÁTICO (caixa, ralo, conexão ou aparelho), 2º no tubo — ele vem até a boca mantendo a inclinação (HidEditar.unirConexao).
+ * Com ligados (ou se A mexer na inclinação de algum tubo): pergunta A (mover tudo junto) ou B (só o tubo, que muda a inclinação dele). Esc cancela; a prévia mostra o resumo e um Ctrl+Z desfaz tudo.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -128,27 +128,37 @@
       return U._abrir(c, "Ponto de inspeção — " + id, function () { return E.inspecao(c.estado, id, onde, { avaliarFam: c.avaliarFam }); }, 1);
     },
     /* ---- UNIR À CONEXÃO: a seleção ao vivo (o clique da caixa e o do tubo são só mudanças de seleção, na planta e no 3D) ---- */
+    /* O 1º CLIQUE ACEITA TUDO que tem ponto de ligação: peça do traçado (caixa sifonada, ralo), caixa/ralo/aparelho de FAMÍLIA com conector hidráulico e a CONEXÃO
+       deduzida da rede (joelho, tê, junção, luva…; o uid dela é "edit:cx…"). Devolve os ids selecionados que servem. */
     _selPecas: function (c) {
       var b = dep("BIM"), uids = []; try { uids = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { uids = []; }
-      var pecas = arr(c && c.estado.instalacoes && c.estado.instalacoes.pecas).map(function (k) { return String(k.id); });
-      return uids.map(tirar).filter(function (id, i, a) { return a.indexOf(id) === i && pecas.indexOf(id) >= 0; });
+      var ins = (c && c.estado.instalacoes) || {}, pecas = arr(ins.pecas).map(function (k) { return String(k.id); }), fams = arr(c && c.estado.familias).map(function (f) { return String(f.id); });
+      var ids = uids.map(tirar).filter(function (id, i, a) { return a.indexOf(id) === i && !U._trechoDe(c, id); });
+      return ids.filter(function (id) {
+        if (pecas.indexOf(id) >= 0) return true;
+        if (fams.indexOf(id) >= 0) return U._conectoresDe(c, id).length > 0;
+        return /^cx/.test(id) && !!U._conexaoDe(c, id);
+      });
     },
-    /* a caixa/ralo que vem como FAMÍLIA (hid-caixa-gordura, hid-caixa-inspecao…) não tem boca de catálogo no motor: avisa NA HORA, não deixa esperando */
-    _famCaixaSel: function (c) {
-      var b = dep("BIM"), uids = []; try { uids = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { uids = []; }
-      var ids = uids.map(tirar);
-      return arr(c && c.estado.familias).filter(function (f) { return f && ids.indexOf(String(f.id)) >= 0 && /caixa|ralo/.test(String(f.famId)); }).map(function (f) { return String(f.id); });
+    /* os pontos de ligação hidráulicos (água/esgoto/pluvial/ventilação) da família */
+    _conectoresDe: function (c, id) {
+      var B = dep("BimInst"); if (!B || !B.conectoresDoEstado) return [];
+      var cs = []; try { cs = B.conectoresDoEstado(c.estado, c.avaliarFam) || []; } catch (e) { cs = []; }
+      return cs.filter(function (k) { return String(k.famInst) === String(id) && k.sistema && ((B.SISTEMAS || {})[k.sistema] || {}).grupo !== "eletrica"; });
     },
-    _avisoFamilia: function (ids) {
-      U._aviso("Unir à conexão: " + ids.join(", ") + " é caixa de família (gordura/inspeção do catálogo): esta ferramenta une só caixa sifonada e ralo do traçado. Use Ajustar caixa ao tubo (AJ): a caixa desce pelo prolongador até a boca ficar na cota do tubo.");
+    _conexaoDe: function (c, id) {
+      var UI = dep("BimInstUI"), B = dep("BimInst"), R = UI ? UI._ultimaRede : null;
+      if (!R && B && B.rede) { try { R = B.rede(c.estado, c.avaliarFam); } catch (e) { R = null; } }
+      return R ? arr(R.conexoes).filter(function (x) { return String(x.id) === String(id); })[0] || null : null;
     },
-    /* a peça do traçado que NÃO tem bocas de catálogo (caixa de inspeção 600/300, p.ex.): recusa no 1º clique, não no 2º */
+    /* o elemento que NÃO tem onde ligar tubo: recusa no 1º clique, não no 2º */
     _semBoca: function (c, idC) {
-      var HB = dep("HidBocas"), pk = arr(c && c.estado.instalacoes && c.estado.instalacoes.pecas).filter(function (k) { return String(k.id) === String(idC); })[0];
-      if (!pk || !HB || !HB.bocas) return false;
+      var HB = dep("HidBocas"), ins = (c && c.estado.instalacoes) || {}, pk = arr(ins.pecas).filter(function (k) { return String(k.id) === String(idC); })[0];
+      if (!pk) return false;   // família (já filtrada por ter conector) e conexão: sempre têm onde ligar
+      if (!HB || !HB.bocas) return false;
       var bs = []; try { bs = HB.bocas(c.estado, pk) || []; } catch (e) { bs = []; }
       if (bs.length) return false;
-      U._aviso("Unir à conexão: a peça " + idC + " não tem bocas de catálogo (só caixa sifonada e ralo têm). Ligue o tubo por Conectar a, ou use Ajustar caixa ao tubo (AJ) para a cota.");
+      U._aviso("Unir à conexão: a peça " + idC + " não tem bocas de catálogo (a caixa de inspeção 600/300 não tem). Para a cota dela use Ajustar caixa ao tubo (AJ).");
       return true;
     },
     _arm: null,
@@ -167,17 +177,16 @@
       a.passo = function () {
         var c = U._ctx(); if (!c) { U._desarmar("Unir à conexão: abra o BIM."); return; }
         if (Date.now() - a.t0 > 180000) { U._desarmar("Unir à conexão: tempo esgotado (3 min) — comece de novo."); return; }   // hid:ok 3 min: tempo-limite da espera pelo 2º clique
-        var fs = U._famCaixaSel(c); if (fs.length) { U._desarmar(); U._avisoFamilia(fs); return; }
         var ps = U._selPecas(c), ts = U._sel(c);
         if (!a.conexao) {
-          if (ps.length === 1 && !ts.length) { if (U._semBoca(c, ps[0])) { U._desarmar(); return; } a.conexao = ps[0]; status("Conexão " + a.conexao + " fixa (estática). Agora clique no TUBO que vem até ela. Esc cancela."); }
+          if (ps.length === 1 && !ts.length) { if (U._semBoca(c, ps[0])) { U._desarmar(); return; } a.conexao = ps[0]; status("Elemento " + a.conexao + " fixo (estático). Agora clique no TUBO que vem até ele. Esc cancela."); }
           return;
         }
         if (ts.length >= 1) { var idC2 = a.conexao, idT = ts[0]; U._desarmar(); U.unirConexao(idC2, idT); }
       };
       a.timer = setInterval(a.passo, 150);   // hid:ok 150 ms: a seleção não tem evento, lê-se ao vivo
       U._arm = a;
-      status(idC ? "Conexão " + idC + " fixa (estática). Agora clique no TUBO que vem até ela. Esc cancela." : "Unir à conexão: clique na CAIXA ou RALO (ela fica estática); depois no TUBO. Esc cancela.");
+      status(idC ? "Elemento " + idC + " fixo (estático). Agora clique no TUBO que vem até ele. Esc cancela." : "Unir à conexão: clique na caixa, ralo, conexão ou aparelho (fica estático); depois no TUBO. Esc cancela.");
       return a;
     },
     unirConexao: function (idC, idT) {
@@ -198,7 +207,6 @@
     },
     unirConexaoFita: function () {
       var c = U._ctx(); if (!c) { U._aviso("Unir à conexão: abra o BIM."); return true; }
-      var fs = U._famCaixaSel(c); if (fs.length) { U._avisoFamilia(fs); return true; }
       var ps = U._selPecas(c), ts = U._sel(c);
       if (ps.length === 1 && U._semBoca(c, ps[0])) return true;
       if (ps.length === 1 && ts.length === 1) { U.unirConexao(ps[0], ts[0]); return true; }

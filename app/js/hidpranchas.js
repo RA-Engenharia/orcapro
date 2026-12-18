@@ -54,7 +54,7 @@
     escalas: [20, 25, 50, 75, 100, 125, 150, 200, 250, 300], formatosAuto: ["A3", "A2", "A1", "A0"], escalaAlvo: 100, escalaPlantaMin: 100,   /* (prancha de referência aprovada, 16/12/2026: plantas 1:100, detalhes e cortes 1:50; a escala MAIOR só quando o usuário escolhe; menor só se não couber) */
     titulo: 22, folgaFolha: 6,   /* faixa do título de vista embaixo do desenho (mm): círculo de 13 mm + escala de 5,6 mm (era 16 com o título pequeno) */
     /* TÍTULO DE VISTA no padrão da prancha de referência (16/12/2026, medido no PDF): círculo de 13 mm, número e nome com 8,5 mm, escala "1 : n" com 5,6 mm, tudo Arial REGULAR, linha fina na altura do centro do círculo */
-    tituloVista: { kPapelMin: 0.55, r: 6.5, hNome: 8.5, hEsc: 5.6, folgaNome: 3.4, sobeNome: 1.3, desceEsc: 1.5, recuoEsc: 2.1, linhaMm: 0.09, kMin: 0.3, kCelula: 0.42 },
+    tituloVista: { kPapelMin: 0.55, r: 6.5, hNome: 8.5, hEsc: 5.6, folgaNome: 3.4, sobeNome: 1.3, desceEsc: 1.5, recuoEsc: 2.1, linhaMm: 0.09, kMin: 0.3, kCelula: 0.42, quebraNota: true, entrelinhaNota: 1.2 },
     chamadaFaixaM: 2.4,
     /* MARCA DA CHAMADA na planta (referência, 16/12/2026): limite de cantos arredondados em cinza #7F7F7F, INTERROMPIDO (traço longo + pontos = onde o detalhe é tirado),
        linha fina até o círculo de 12 mm com a divisória: nº do detalhe (4,25 mm) em cima, folha (2,86 mm) embaixo. mm de papel */
@@ -244,6 +244,34 @@
   /* ⚠ o título de 8,5 mm foi medido na A1 da referência: na A2/A3 ele ocupava metade da largura da planta e as plantas de água e de esgoto não
      cabiam lado a lado. O título acompanha o papel (largura / 841, mínimo K2.tituloVista.kPapelMin) e é o MESMO em todas as vistas da folha */
   function kTitPapel(g) { var w = g && g.papel && g.papel.w; return w > 0 ? Math.max(K2.tituloVista.kPapelMin, Math.min(1, w / 841)) : 1; }
+  /* largura da nota: a Helvetica do PDF (SvgPdf.largura, a mesma da edição) quando carregada; o larg (AcoPranchas, 28-42 % maior) só sem ela */
+  function larguraNota(s, h) { var P = null; try { P = PDF(); } catch (e) { P = null; } return P && P.largura ? P.largura(s, h) : larg(s, h); }
+  /* quebra o subtítulo/nota em linhas para caber em wMax mm (0 = sem limite: uma linha); o texto não muda (as linhas, unidas por espaço, dão o original).
+     Prefere quebrar depois de " - "; "(...)", a letra solta ("m") e as preposições (de/da/do/em/e/a) não se separam da palavra vizinha.
+     ⚠ NÃO há regra de última linha: hoje ela nunca fica com palavra curta sozinha só porque a última peça da nota é a citação "(NBR 8160, Tabelas 3 e 4)" inteira. */
+  function quebrarNota(t, h, wMax) {
+    if (!(wMax > 0) || larguraNota(t, h) <= wMax) return [t];
+    var at = [], pend = "";
+    (t.match(/\([^)]*\)\S*|\S+/g) || []).forEach(function (w) { if (at.length && w.length <= 1 && w !== "-" && !/^[ea]$/i.test(w)) at[at.length - 1] += " " + w; else at.push(w); });
+    at = at.reduce(function (o, w) { if (pend) { w = pend + " " + w; pend = ""; } if (/^(de|da|do|em|e|a)$/i.test(w)) pend = w; else o.push(w); return o; }, []).concat(pend ? [pend] : []);
+    var lin = [], cur = [];
+    function junta(v) { return v.join(" "); }
+    at.forEach(function (w) {
+      if (cur.length && larguraNota(junta(cur.concat([w])), h) > wMax) {
+        var j = cur.lastIndexOf("-");
+        if (j > 0 && j < cur.length - 1) { lin.push(junta(cur.slice(0, j + 1))); cur = cur.slice(j + 1); } else { lin.push(junta(cur)); cur = []; }
+      }
+      cur.push(w);
+    });
+    if (cur.length) lin.push(junta(cur));
+    return lin;
+  }
+  /* linhas EXTRAS que a nota ocupa abaixo da primeira (mm de papel), para quem reserva a faixa do título: mesma conta do tituloVistaRv */
+  function alturaExtraNota(D, sub, wReg) {
+    var KT = K2.tituloVista, e = escalaRv(sub); if (!e || KT.quebraNota === false || !(wReg > 0)) return 0;
+    var k = Math.max((D._tituloK || 1) * (D._kFolha || 1), KT.kMin), he = KT.hEsc * k, xe = 2 * KT.r * k + (KT.folgaNome + KT.recuoEsc) * k;
+    return (quebrarNota(e, he, wReg - xe).length - 1) * he * KT.entrelinhaNota;
+  }
   function tituloVistaRv(D, x, y, titulo, a5, a6) {
     var T = D.E.T, semBola = a5 === false, sub = semBola ? a6 : a5, numero = semBola ? null : a6;
     if (!semBola && numero == null) { D._nVistaRv = (D._nVistaRv || 0) + 1; numero = D._nVistaRv; }
@@ -256,10 +284,17 @@
     var r = KT.r * k, yc = y + Math.max(r, (KT.sobeNome + 0.76 * KT.hNome) * k) + 0.4, xx = semBola ? x : x + 2 * r + KT.folgaNome * k, ht = KT.hNome * k, he = KT.hEsc * k;
     if (!semBola) { D.circ(x + r, yc, r, "HID-TITULO-FINO"); D.texto(x + r, yc, String(numero), ht, { al: "C", meio: true, attr: ' data-detalhe="' + numero + '"' }); }
     D.texto(xx, yc - KT.sobeNome * k, titulo, ht, { attr: ' data-titulo="1"' });
-    var lw = Math.max(larg(titulo, ht), esc0 ? larg(esc0, he) : 0) + 4;
+    /* a nota quebra ANTES de a linha fina ser traçada: a linha acompanha a maior linha da nota (sem quebra, a conta de sempre) */
+    var xe = xx + KT.recuoEsc * k, linhasE = esc0 ? quebrarNota(esc0, he, KT.quebraNota !== false && D._escMaxW > 0 ? D._escMaxW - (xe - x) : 0) : [],
+      wNota = (linhasE.length > 1 || D._escMaxW > 0) ? Math.max.apply(null, linhasE.map(function (ln) { return larguraNota(ln, he); })) : (esc0 ? larg(esc0, he) : 0);   /* com limite de região, a medida é a mesma da quebra (Helvetica), mesmo em uma linha só */
+    var lw = Math.max(larg(titulo, ht), wNota) + 4;
     D.linha(semBola ? x : x + 2 * r, yc, xx + lw, yc, "HID-TITULO-FINO");
     /* ⚠ data-esc-titulo guarda o texto do gerador ("ESC 1:50 - AMPLIAÇÃO"): é ele que as conferências de escala leem; na folha sai só "1 : 50" */
-    if (esc0) D.texto(xx + KT.recuoEsc * k, yc + he + KT.desceEsc * k, esc0, he, { attr: ' data-esc-titulo="' + txt(sub).replace(/"/g, "") + '"' });
+    if (esc0) {
+      /* ⚠ D._escMaxW (mm, a largura da região do título): a nota comprida (ex.: "SEM ESCALA - níveis em m - UHC: ... (NBR 8160, Tabelas 3 e 4)") quebra em linhas na palavra, sem mudar o texto;
+         sem ela (todas as outras vistas) o subtítulo segue em uma linha só. Na folha esquema+quadro a nota corria por cima do subtítulo do QUADRO DE MATERIAIS (m28, 18/12/2026) */
+      linhasE.forEach(function (ln, i) { D.texto(xe, yc + he + KT.desceEsc * k + i * he * KT.entrelinhaNota, ln, he, i ? { attr: ' data-esc-linha="1"' } : { attr: ' data-esc-titulo="' + txt(sub).replace(/"/g, "") + '"' }); });
+    }
     return 2 * r + 2.2;
   }
   /* ⚠ MOLDURA DA PRANCHA DE REFERÊNCIA (17/12/2026): margem ESQUERDA de 25 mm (NBR 10068, a do arquivamento) — o Padrão RA do js/prancha.js usa 20 mm
@@ -3805,13 +3840,16 @@
     /* F8: as caixas d'água (as duas, interligadas), o barrilete e os registros entram no esquema: banda no topo da folha */
     var cxs = caixasReais(c.modelo), bandaH = cxs.length ? Math.min(a.h * K2.bandaRes, K2.bandaResMax) : 0;
     /* V10 (P13): o rótulo do UHC acumulado fica acima do balão do TQ: reserva a faixa para ele não cobrir o subtítulo */
-    var uhcH = arr(c.tubosQueda).length ? KI.hPeq * 3 : 0;   /* hid:ok faixa do rótulo UHC: 3 alturas de texto */
+    var subEsq = "SEM ESCALA - níveis em m" + (arr(c.tubosQueda).length ? " - UHC: unidades Hunter de contribuição acumuladas (NBR 8160, Tabelas 3 e 4)" : ""), notaH = c.tituloEsq ? alturaExtraNota(D, subEsq, a.w - 4) : 0;   /* a nota quebrada em linhas empurra o esquema para baixo */
+    var uhcH = (arr(c.tubosQueda).length ? KI.hPeq * 3 : 0) + notaH;   /* hid:ok faixa do rótulo UHC: 3 alturas de texto */
     var y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys), Hdisp = a.h - K2.titulo - 3 * KI.margem - bandaH - uhcH, kv = Math.min(Hdisp / Math.max(y1 - y0, 1e-6), Math.max.apply(null, KI.fatores));
     /* Casa 487 (F9): colunas demais para a largura: o espaçamento encolhe (mínimo K2.espacoColunaMin) para o esquema nunca invadir a coluna da legenda */
     var espCol = Math.max(K2.espacoColunaMin, Math.min(K2.espacoColuna, (a.w - KI.margem * 6) / Math.max(cols.length, 1)));
     var larguraTot = cols.length * espCol, x0 = a.x + Math.max(KI.margem * 3, (a.w - larguraTot) / 2) , yTopo = a.y + K2.titulo + KI.margem + bandaH + uhcH;
     function Y(y) { return yTopo + (y1 - y) * kv; }
-    tituloVistaRv(D, a.x + 4, a.y + 2, c.tituloEsq || ("ESQUEMA VERTICAL - " + (cxs.length ? "RESERVAÇÃO, BARRILETE, " : "") + "ÁGUA FRIA E ESGOTO"), "SEM ESCALA - níveis em m" + (arr(c.tubosQueda).length ? " - UHC: unidades Hunter de contribuição acumuladas (NBR 8160, Tabelas 3 e 4)" : ""));
+    D._escMaxW = c.tituloEsq ? a.w - 4 : 0;   /* só na região do esquema ao lado do quadro: a nota não invade a vizinha */
+    tituloVistaRv(D, a.x + 4, a.y + 2, c.tituloEsq || ("ESQUEMA VERTICAL - " + (cxs.length ? "RESERVAÇÃO, BARRILETE, " : "") + "ÁGUA FRIA E ESGOTO"), subEsq);
+    D._escMaxW = 0;
     var prim = { linhas: [], simbolos: [], textos: [], trechos: [] }, pend = [], seg = [], L = prim.linhas, S = prim.simbolos, T = prim.textos;
     /* níveis dos pavimentos */
     c.pavs.forEach(function (p) {

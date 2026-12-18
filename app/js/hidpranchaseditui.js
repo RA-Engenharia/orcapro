@@ -133,10 +133,7 @@
   function limparPainel() { if (ST.painel && ST.painel.parentNode) ST.painel.parentNode.removeChild(ST.painel); ST.painel = null; }
   function blocoDe(F, chave) { var b = null; arr(F && F.editaveis).forEach(function (e) { if (e.chave === chave) b = e; }); return b; }
   /* o retângulo da vista como está NA TELA (com a viewport ajustada) */
-  function retangulo(b, v) {
-    var vp = v && v.vp ? v.vp : { dx: 0, dy: 0, k: 1 };
-    return { x: b.x + vp.dx, y: b.y + vp.dy, w: b.w * vp.k, h: b.h * vp.k, k: vp.k };
-  }
+  function retangulo(b, v) { return EX().retanguloVista(b, v); }   /* vp + moldura: a moldura encolhe a caixa clicável sem mudar o k (escala) */
   function mmCss(v) { return r3(v) + "mm"; }
 
   function aoPintar(BF, tabId, a, t) {
@@ -162,11 +159,20 @@
         (ehSel ? "z-index:3;outline:0.7mm solid #1a6cb5;background:rgba(26,108,181,.07)" : (v ? "outline:0.4mm dashed rgba(200,120,0,.8)" : "outline:0.25mm dashed rgba(26,108,181,.35)"));
       d.title = "Vista: " + b.chave + (v ? " (ajustada à mão)" : " (automática)") + " — clique para editar";
       if (ehSel) {
+        if (ST.modo[tabId] === "mold") {
+          /* MOLDURA: 4 cantos + 4 lados; arrastar muda só a caixa recortada, nunca a escala */
+          [["nw", "0", "0"], ["n", "50", "0"], ["ne", "100", "0"], ["e", "100", "50"], ["se", "100", "100"], ["s", "50", "100"], ["sw", "0", "100"], ["w", "0", "50"]].forEach(function (h) {
+            var m = global.document.createElement("div"); m.setAttribute("data-hid-mold", h[0]);
+            m.style.cssText = "position:absolute;z-index:4;width:max(" + mmCss(K.alca) + ",14px);height:max(" + mmCss(K.alca) + ",14px);margin:min(" + mmCss(-K.alca / 2) + ",-7px) 0 0 min(" + mmCss(-K.alca / 2) + ",-7px);left:" + h[1] + "%;top:" + h[2] + "%;background:#d97706;border:0.3mm solid #fff;cursor:" + (h[0] === "n" || h[0] === "s" ? "ns" : (h[0] === "e" || h[0] === "w" ? "ew" : (h[0] === "nw" || h[0] === "se" ? "nwse" : "nesw"))) + "-resize";
+            m.title = "Puxe para ajustar só a moldura (a escala não muda)"; d.appendChild(m);
+          });
+        } else {
         var alca = global.document.createElement("div"); alca.setAttribute("data-hid-alca", "1");
         /* a alça nunca fica menor que 14 px na tela (folha inteira em zoom baixo = 4 mm viravam 5 px) e fica POR CIMA das vistas vizinhas */
         var tA = "max(" + mmCss(K.alca) + ",14px)", mA = "min(" + mmCss(-K.alca / 2) + ",-7px)";
         alca.style.cssText = "position:absolute;z-index:4;right:" + mA + ";bottom:" + mA + ";width:" + tA + ";height:" + tA + ";background:#1a6cb5;cursor:nwse-resize;border:0.3mm solid #fff";
         alca.title = "Puxe para redimensionar a viewport (a escala acompanha)"; d.appendChild(alca);
+        }
       }
       camada.appendChild(d);
     });
@@ -174,10 +180,18 @@
     if (sel && ST.modo[tabId] === "rot") {
       var bs = blocoDe(F, sel), vs = aj.vistas[sel] || {}, R0 = retangulo(bs, vs), rots = vs.rot || {};
       arr(bs.rotulos).forEach(function (rt) {
-        var o = rots[rt.id] || { dx: 0, dy: 0 }, px = R0.x + (rt.x + o.dx - bs.x) * R0.k, py = R0.y + (rt.y + o.dy - bs.y) * R0.k, p = global.document.createElement("div");
+        var o = rots[rt.id] || { dx: 0, dy: 0 }, px = R0.ox + (rt.x + o.dx - bs.x) * R0.k, py = R0.oy + (rt.y + o.dy - bs.y) * R0.k, p = global.document.createElement("div");
         p.setAttribute("data-hid-rot", rt.id);
         p.style.cssText = "position:absolute;z-index:5;pointer-events:auto;cursor:grab;border-radius:50%;background:" + (rots[rt.id] ? "#d97706" : "#1a6cb5") + ";opacity:.85;border:0.25mm solid #fff;width:" + mmCss(K.ponto * 2) + ";height:" + mmCss(K.ponto * 2) + ";left:" + mmCss(px - K.ponto) + ";top:" + mmCss(py - K.ponto);
         p.title = (rt.balao ? "Balão " : "Rótulo ") + "“" + rt.texto + "”: arraste"; camada.appendChild(p);
+      });
+    }
+    /* TÍTULO da vista arrastável como grupo inteiro (modo "Mover título"): o deslocamento fica gravado RELATIVO à âncora da moldura (parte `titulos`) */
+    if (sel && ST.modo[tabId] === "tit") {
+      arr(EX().titulosDoBloco(F.svgBase, aj, sel)).forEach(function (tt) {
+        var p = global.document.createElement("div"); p.setAttribute("data-hid-tit", tt.id);
+        p.style.cssText = "position:absolute;z-index:5;pointer-events:auto;cursor:grab;box-sizing:border-box;outline:0.4mm dashed #d97706;background:rgba(217,119,6,.15);left:" + mmCss(tt.x) + ";top:" + mmCss(tt.y) + ";width:" + mmCss(tt.w) + ";height:" + mmCss(tt.h);
+        p.title = "Título “" + tt.id.replace(/#\d+$/, "") + "”: arraste (fica preso à moldura)"; camada.appendChild(p);
       });
     }
     folhaEl.appendChild(camada);
@@ -198,7 +212,7 @@
     }
     camada.addEventListener("pointerdown", function (ev) {
       var alvo = ev.target, p = mm(ev); if (!p) return;
-      var el = alvo.closest ? alvo.closest("[data-hid-bloco],[data-hid-rot],[data-hid-alca]") : null; if (!el) return;
+      var el = alvo.closest ? alvo.closest("[data-hid-bloco],[data-hid-rot],[data-hid-alca],[data-hid-mold],[data-hid-tit]") : null; if (!el) return;
       ev.stopPropagation(); ev.preventDefault();
       var obra = obraDe(BF), aj = ajustes(obra);
       if (el.hasAttribute("data-hid-rot")) {
@@ -209,8 +223,30 @@
         });
         return;
       }
+      if (el.hasAttribute("data-hid-tit")) {
+        var idT = el.getAttribute("data-hid-tit"), chT = ST.sel[tabId], bT = blocoDe(F, chT), vT = aj.vistas[chT] || {}, oT = (vT.titulos && vT.titulos[idT]) || { dx: 0, dy: 0 }, kT = retangulo(bT, vT).k, lT = parseFloat(el.style.left), tT = parseFloat(el.style.top);
+        seguir(p, function (q) { el.style.left = mmCss(lT + q.x - p.x); el.style.top = mmCss(tT + q.y - p.y); }, function (q, g) {
+          if (!q || !g.moveu) return;
+          /* ⚠ P-4: o título não vai para fora do papel (o _mm da folha não limita): pelo menos METADE da caixa fica dentro da folha, senão o grupo some e o "Mover título" não o acha mais */
+          var vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(F.svgBase || ""), wT = parseFloat(el.style.width), hT = parseFloat(el.style.height), ddx = q.x - p.x, ddy = q.y - p.y;
+          if (vb) { ddx = Math.max(-lT - wT / 2, Math.min(+vb[1] - lT - wT / 2, ddx)); ddy = Math.max(-tT - hT / 2, Math.min(+vb[2] - tT - hT / 2, ddy)); }
+          mudar(BF, function (a2) { var tm = clone((a2.vistas[chT] && a2.vistas[chT].titulos) || {}); tm[idT] = { dx: oT.dx + ddx / kT, dy: oT.dy + ddy / kT }; return EX().definir(a2, chT, "titulos", tm); });
+        });
+        return;
+      }
+      if (el.hasAttribute("data-hid-mold")) {
+        var ch3 = ST.sel[tabId], b3 = blocoDe(F, ch3), v3 = aj.vistas[ch3] || {}, R3 = retangulo(b3, v3), borda = el.getAttribute("data-hid-mold"), pai3 = el.parentNode, novaM = null;
+        seguir(p, function (q) {
+          novaM = EX().moverBorda(b3, v3.moldura, borda, { dx: (q.x - p.x) / R3.k, dy: (q.y - p.y) / R3.k });
+          var pr = EX().retanguloVista(b3, { vp: v3.vp, moldura: novaM }); pai3.style.left = mmCss(pr.x); pai3.style.top = mmCss(pr.y); pai3.style.width = mmCss(pr.w); pai3.style.height = mmCss(pr.h);
+        }, function (q, g) {
+          if (!q || !g.moveu || !novaM) return;
+          mudar(BF, function (a2) { return EX().definir(a2, ch3, "moldura", EX().moldoEfetivo(b3, novaM) ? novaM : null); });
+        });
+        return;
+      }
       if (el.hasAttribute("data-hid-alca")) {
-        var ch2 = ST.sel[tabId], b2 = blocoDe(F, ch2), v2 = aj.vistas[ch2] || {}, vp2 = v2.vp || { dx: 0, dy: 0, k: 1 }, pai = el.parentNode, w0 = b2.w * vp2.k, h0 = b2.h * vp2.k;
+        var ch2 = ST.sel[tabId], b2 = blocoDe(F, ch2), v2 = aj.vistas[ch2] || {}, vp2 = v2.vp || { dx: 0, dy: 0, k: 1 }, pai = el.parentNode, R2 = retangulo(b2, v2), w0 = R2.w, h0 = R2.h;   /* ⚠ a caixa EFETIVA (com moldura): com o bloco inteiro a alça "pulava" no primeiro arrasto */
         seguir(p, function (q) { var f = Math.max(K.kMin, Math.max((w0 + q.x - p.x) / w0, (h0 + q.y - p.y) / h0)); pai.style.width = mmCss(w0 * f); pai.style.height = mmCss(h0 * f); }, function (q, g) {
           if (!q || !g.moveu) return;
           var f2 = Math.max((w0 + q.x - p.x) / w0, (h0 + q.y - p.y) / h0);
@@ -265,6 +301,13 @@
       '<div class="muted" style="font-size:11.5px">Arraste a vista na folha; a alça azul do canto muda o tamanho.</div>' +
       '<label>x <input data-hid-vp="dx" type="number" step="1" value="' + r2(vp.dx) + '" style="width:60px"></label> <label>y <input data-hid-vp="dy" type="number" step="1" value="' + r2(vp.dy) + '" style="width:60px"></label> ' +
       '<label>tamanho <input data-hid-vp="k" type="number" step="5" min="20" max="500" value="' + Math.round(vp.k * 100) + '" style="width:56px"> %</label>' + escalaHtml(b, vp) + "</fieldset>";
+    var temMold = !!v.moldura;
+    h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Moldura da vista</b></legend>' +
+      '<div class="muted" style="font-size:11.5px">Encurta só a caixa que a vista ocupa (corta o que sobra e libera a folha para selecionar as outras vistas). <b>A escala não muda' + (escalaBase(b) ? ": segue 1:" + Math.max(1, Math.round(escalaBase(b) / (vp.k || 1))) : "") + ".</b></div>" +
+      '<div style="display:flex;gap:6px;margin-top:4px"><button class="btn sm ' + (ST.modo[ST.tab] === "mold" ? "primary" : "ghost") + '" data-hid-p="mold" title="Mostra alças nos 4 cantos e 4 lados da moldura desta vista">Editar moldura</button>' +
+      '<button class="btn sm ' + (ST.modo[ST.tab] === "tit" ? "primary" : "ghost") + '" data-hid-p="tit" title="Mostra uma caixa sobre o título da vista (e, no mosaico, de cada vista): arraste. O título fica preso à moldura">Mover título</button>' +
+      '<button class="btn sm" data-hid-p="titauto" title="Devolve só os títulos ao lugar automático (moldura, viewport e rótulos ficam)"' + (v.titulos ? "" : " disabled") + ">Títulos ao automático</button>" +
+      '<button class="btn sm" data-hid-p="moldauto" title="Devolve a moldura ao tamanho automático (a escala não muda)"' + (temMold ? "" : " disabled") + ">Voltar moldura ao automático</button></div></fieldset>";
     if (vm) {
       var ang = E.anguloDe(cam), az = ang != null ? ang : (vm.vista && /^A/.test(vm.vista) ? +vm.vista.slice(1) : (E.anguloDe({ vista: vm.vista }) || 0)), vistaAtual = cam.vista || (cam.az != null ? "" : vm.vista);
       h += '<fieldset style="border:1px solid #ccd;border-radius:4px;padding:6px;margin:0 0 6px"><legend><b>Câmera do isométrico</b></legend><div>' +
@@ -324,9 +367,13 @@
       if (q) { mudar(BF, function (a2) { var c0 = parte(a2, "cam") || {}; return EX().definir(a2, ch, "cam", { vista: q, travada: c0.travada }); }); return; }
       if (a === "fechar") { delete ST.sel[tabId]; try { BF.pintar(tabId); } catch (e) { /* aba fechada */ } return; }
       if (a === "auto") {
-        mudar(BF, function (a2) { var c0 = parte(a2, "cam"); return EX().voltarAutomatico(a2, ch, c0 && c0.travada ? ["crop", "oculto", "vp", "rot"] : null); });
+        mudar(BF, function (a2) { var c0 = parte(a2, "cam"); return EX().voltarAutomatico(a2, ch, c0 && c0.travada ? ["crop", "oculto", "vp", "rot", "moldura", "titulos"] : null); });
         ST.msg = "Vista de volta ao automático."; atualizarPainel(BF); return;
       }
+      if (a === "mold") { ST.modo[tabId] = ST.modo[tabId] === "mold" ? null : "mold"; try { BF.pintar(tabId); } catch (e) { /* aba fechada */ } return; }
+      if (a === "tit") { ST.modo[tabId] = ST.modo[tabId] === "tit" ? null : "tit"; try { BF.pintar(tabId); } catch (e) { /* aba fechada */ } return; }
+      if (a === "titauto") { mudar(BF, function (a2) { return EX().voltarAutomatico(a2, ch, ["titulos"]); }); ST.msg = "Títulos de volta ao lugar automático."; atualizarPainel(BF); return; }
+      if (a === "moldauto") { mudar(BF, function (a2) { return EX().voltarAutomatico(a2, ch, ["moldura"]); }); ST.msg = "Moldura de volta ao automático (a escala não mudou)."; atualizarPainel(BF); return; }
       if (a === "rot") { ST.modo[tabId] = ST.modo[tabId] === "rot" ? null : "rot"; try { BF.pintar(tabId); } catch (e) { /* aba fechada */ } return; }
       if (a === "travarcam") { mudar(BF, function (a2) { var c0 = parte(a2, "cam"); if (!c0) return a2; c0.travada = !c0.travada; return EX().definir(a2, ch, "cam", c0); }); return; }
       if (a === "pegar3d") {

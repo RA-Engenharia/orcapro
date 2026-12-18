@@ -18,13 +18,22 @@
  *   oculto  { cats: [id BimFoco], discs: [id], camadas: [data-cam], uids: ["mid:expressID"] }  o que sai da vista
  *   vp      { dx, dy, k }  a viewport na folha: deslocamento em mm de papel e fator de tamanho (k=1 = como saiu)
  *   rot     { "<texto>#<n>": { dx, dy } }  rótulos e balões movidos (mm de papel)
+ *   moldura { rx0, ry0, rx1, ry1 }  a MOLDURA (caixa recortada) da vista, SEM mexer na escala (pedido do Rogério, 18/12/2026: a moldura azul de uma vista grande cobria a folha e
+ *           impedia selecionar as outras). Os limites são RELATIVOS à origem do bloco (rx0 = x0 − b.x…), em mm do espaço do desenho do bloco (o de data-x/y/w/h do SVG gerado,
+ *           ANTES do vp) — como o vp e os rótulos, sobrevive a regerar com o bloco em outro lugar da folha (⚠ revisão 18/12: gravada ABSOLUTA, cortar 20 mm da direita e regerar o bloco
+ *           30 mm adiante mostrava só 50 mm e sumia o lado esquerdo). Forma antiga (x0,y0,x1,y1 absolutos, nunca publicada) é descartada sem erro: a vista volta ao automático.
+ *           O vp (dx,dy,k) é aplicado em cima: a moldura anda e escala junto com o desenho, então "moldura + vp" compõem em qualquer ordem de edição.
+ *           A moldura RECORTA o conteúdo (clipPath) e encolhe a área de seleção; transform, escala, fontes e penas não mudam. Nunca maior que o bloco original nem menor que K.moldMin.
+ *           O TÍTULO da vista fica FORA do recorte, PRESO ao canto da moldura (como no Revit) — ver "TÍTULO PRESO À MOLDURA" abaixo; sem desvio automático nem aviso.
+ *   titulos { "<nome>#<n>": { dx, dy } }  o arrasto manual do título, relativo à âncora (mm do desenho do bloco, como rot).
+ *           DXF/DWG saem do desenho do gerador, não deste SVG ajustado: ignoram a moldura (como já ignoram o vp).
  *
  *   HidPranchasEdit.vazio() · normalizar(a) · ler(obra) · gravar(obra, aj) · ajusteDe(aj, chave)
  *   .definir(aj, chave, parte, valor)  → novo aj (valor null/neutro remove a parte)
  *   .voltarAutomatico(aj, chave, partes?)  → novo aj
  *   .aplicarSvg(svg, aj)  → svg com viewport, camadas ocultas e rótulos movidos  ·  .blocosDoSvg(svg) → vistas editáveis da folha
  *   .rasterMuda(ajV) → o ajuste exige refazer a FOTO do modelo?  ·  .azDeCamera(pos, alvo) → graus
- * Teste: node tools/test-hid-pranchas-editaveis.js
+ * Teste: node tools/test-hid-pranchas-editaveis.js · node tools/test-hid-pranchas-moldura.js
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -41,9 +50,9 @@
 
   var CHAVE = "orcapro:hid:pranchas:ajustes:";
   var VISTAS = ["SE", "SO", "NE", "NO"];
-  var PARTES = ["cam", "crop", "oculto", "vp", "rot"];
+  var PARTES = ["cam", "crop", "oculto", "vp", "rot", "moldura", "titulos"];
   /* ⚠ kMin/kMax 0,2–5 (eram 0,3–3) desde 17/12/2026: a ESCALA escolhida por vista vira o fator da viewport (1:50 → 1:25 = 200 %); 1:100 → 1:20 pede 500 % e 1:25 → 1:125 pede 20 % */
-  var K = { kMin: 0.2, kMax: 5, dMax: 2000, azMax: 360 };   /* limites do que a tela aceita (viewport 20 %–500 %, deslocamento até 2 m de papel) */
+  var K = { kMin: 0.2, kMax: 5, dMax: 2000, azMax: 360, moldMin: 10, minTinta: 3, minTraco: 15, minTextos: 2, margemCol: 5, tolCelula: 2, tolMold: 0.01, snap: 1.5, passo: 0.5 };   /* moldMin/snap/passo: mm de papel (lado mínimo da moldura, imã nas bordas do bloco, passo do arrasto) */   /* limites do que a tela aceita (viewport 20 %–500 %, deslocamento até 2 m de papel) */
 
   function vazio() { return { versao: 1, vistas: {} }; }
 
@@ -88,7 +97,15 @@
     });
     return n ? o : null;
   }
-  var NORM = { cam: normCam, crop: normCrop, oculto: normOculto, vp: normVp, rot: normRot };
+  function normMoldura(c) {
+    if (!c || typeof c !== "object") return null;
+    var o = { rx0: num(c.rx0, NaN), ry0: num(c.ry0, NaN), rx1: num(c.rx1, NaN), ry1: num(c.ry1, NaN) };   /* a forma antiga (x0…) não tem rx0: cai fora sem erro */
+    if (!fin(o.rx0) || !fin(o.ry0) || !fin(o.rx1) || !fin(o.ry1)) return null;
+    ["rx0", "ry0", "rx1", "ry1"].forEach(function (k) { o[k] = arred(o[k], 2); });
+    if (o.rx1 - o.rx0 < K.moldMin || o.ry1 - o.ry0 < K.moldMin) return null;
+    return o;
+  }
+  var NORM = { cam: normCam, crop: normCrop, oculto: normOculto, vp: normVp, rot: normRot, moldura: normMoldura, titulos: normRot };
   function normVista(v) {
     var o = {}, n = 0; if (!v || typeof v !== "object") return null;
     PARTES.forEach(function (p) { var x = NORM[p](v[p]); if (x) { o[p] = x; n++; } });
@@ -214,11 +231,168 @@
     var set = {}; cams.forEach(function (c) { set[c] = 1; });
     return corpo.replace(/(<[A-Za-z]+\b[^>]*?)(\sdata-cam="([^"]*)")/g, function (m0, a, b, c) { return set[c] ? a + b + ' display="none"' : m0; });
   }
+  /* o título da vista como o gerador o desenha: [linha HID-SIMBOLO] [círculo + número (data-detalhe)] <text data-titulo> [linha HID-TITULO-FINO] [text data-esc-titulo | texto da escala do isométrico].
+     Devolve { titulo: o trecho, corpo: o corpo sem ele, cx, cy: o centro aproximado do título } ou null se a vista não tem título reconhecível (então fica tudo dentro do recorte). */
+  /* ⚠ 8ª rodada: a nota da escala pode quebrar em várias linhas — a 1ª leva data-esc-titulo e as seguintes `data-esc-linha="1"`, coladas depois dela; sem pegar as linhas o grupo do título levava
+     só a 1ª, as outras eram cortadas pela moldura, contavam como tinta do desenho e não andavam no "Mover título". */
+  var RE_TIT = new RegExp("(?:<line\\b[^>]*data-cam=\"HID-SIMBOLO\"[^>]*/>\\s*)?(?:<circle\\b[^>]*/>\\s*<text\\b[^>]*data-detalhe=\"[^\"]*\"[^>]*>[^<]*</text>\\s*)?<text\\b[^>]*data-titulo=\"1\"[^>]*>[^<]*</text>(?:\\s*<line\\b[^>]*data-cam=\"HID-TITULO-FINO\"[^>]*/>)?(?:\\s*<text\\b[^>]*data-esc-titulo=\"[^\"]*\"[^>]*>[^<]*</text>(?:\\s*<text\\b[^>]*data-esc-linha=\"1\"[^>]*>[^<]*</text>)*)?");
+  function tirarTitulos(corpo) {
+    var itens = [], out = corpo, pos = 0;
+    for (;;) {
+      var re = new RegExp(RE_TIT.source), m = re.exec(out.slice(pos)); if (!m) break;
+      var ini = pos + m.index, t = m[0];
+      if (/^<line/.test(t)) { var mt = /^\s*<text\b(?![^>]*data-)[^>]*>[^<]*<\/text>/.exec(out.slice(ini + t.length)); if (mt) t += mt[0]; }   /* isométrico: "SEM ESCALA" vem depois do nome */
+      var at = atributos(/<text\b[^>]*data-titulo="1"[^>]*>/.exec(t)[0]);
+      itens.push({ titulo: t, cx: num(at.x, 0), cy: num(at.y, 0) });
+      out = out.slice(0, ini) + out.slice(ini + t.length); pos = ini;   /* um bloco pode ter vários títulos (vários isométricos na mesma vista) */
+    }
+    return itens.length ? { corpo: out, itens: itens } : null;
+  }
+  /* largura do texto: a real da Helvetica do PDF (SvgPdf.largura) quando o módulo está carregado; senão a estimativa n × corpo × 0,6 (a Helvetica em MAIÚSCULAS é mais larga: ~0,68) */
+  function larguraTxt(t, fs, negrito) {
+    var SP = global.SvgPdf; if (!SP && typeof require === "function") { try { SP = require("./svgpdf.js"); } catch (e) { SP = null; } }
+    var d = t.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+    return SP && SP.largura ? SP.largura(d, fs, !!negrito) : d.length * fs * 0.6;
+  }
+  function caixaTitulo(frag) {
+    var bx = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+    function add(x0, y0, x1, y1) { bx.x0 = Math.min(bx.x0, x0); bx.y0 = Math.min(bx.y0, y0); bx.x1 = Math.max(bx.x1, x1); bx.y1 = Math.max(bx.y1, y1); }
+    var re = /<(line|circle|text)\b([^>]*)>([^<]*)/g, m;
+    while ((m = re.exec(frag))) {
+      var a = atributos("<" + m[1] + " " + m[2] + ">");
+      if (m[1] === "line") add(Math.min(num(a.x1, 0), num(a.x2, 0)), Math.min(num(a.y1, 0), num(a.y2, 0)), Math.max(num(a.x1, 0), num(a.x2, 0)), Math.max(num(a.y1, 0), num(a.y2, 0)));
+      else if (m[1] === "circle") add(num(a.cx, 0) - num(a.r, 0), num(a.cy, 0) - num(a.r, 0), num(a.cx, 0) + num(a.r, 0), num(a.cy, 0) + num(a.r, 0));
+      else { var fs = num(a["font-size"], 2.5), w = larguraTxt(m[3], fs, /bold|[6-9]00/.test(a["font-weight"] || "")), x = num(a.x, 0), y = num(a.y, 0), an = a["text-anchor"], xa = an === "middle" ? x - w / 2 : (an === "end" ? x - w : x); add(xa, y - fs * 0.8, xa + w, y + fs * 0.2); }
+    }
+    return bx;
+  }
+  /* a CÉLULA de cada título num mosaico (3ª volta, M-B): a região da vista a que o título pertence — colunas pelo x dos títulos, linhas pela faixa até o título da linha seguinte
+     (títulos no ALTO da célula: a célula desce do título; títulos EMBAIXO da célula: sobe até o título anterior). Só quando a CÉLULA não toca a moldura a vista foi recortada. */
+  function celulasDosTitulos(caixas, b) {
+    function grupos(vals) { var u = []; vals.slice().sort(function (p, q) { return p - q; }).forEach(function (v) { if (!u.length || v - u[u.length - 1] > K.tolCelula) u.push(v); }); return u; }
+    var xs = grupos(caixas.map(function (t) { return t.x0; })), ys = grupos(caixas.map(function (t) { return t.y0; })), yf = grupos(caixas.map(function (t) { return t.y1; }));
+    var embaixo = (Math.min.apply(null, caixas.map(function (t) { return t.y0; })) - b.y) > (ys.length > 1 ? (ys[1] - ys[0]) / 2 : b.h / 2);
+    /* ⚠ 4ª volta (M-D): as LINHAS são POR COLUNA — só contam os títulos da própria coluna. Com colunas desiguais (col.1 com 2 vistas, col.2 com 1 tabela alta) a linha global cortava a célula da
+       tabela alta no meio e o título dela sumia com a vista à mostra. A última célula de cada coluna vai até o fim do bloco. */
+    var col = caixas.map(function (t) { var ci = 0; xs.forEach(function (x, i) { if (t.x0 - x > -K.tolCelula) ci = i; }); return ci; });
+    return caixas.map(function (t, i) {
+      var ci = col[i], cx0 = ci === 0 ? b.x : xs[ci] - K.margemCol, cx1 = ci + 1 < xs.length ? xs[ci + 1] - K.margemCol : b.x + b.w, cy0, cy1;   /* a tabela/desenho começa até ~5 mm ANTES do título da coluna: a borda entre colunas é x0 − margem (⚠ 6ª volta: com x0 puro a tabela do quadro invadia 4 mm a célula da vizinha e a vizinha, vazia, mantinha o título) */
+      var mesma = caixas.filter(function (u, j) { return col[j] === ci; }).sort(function (p, q) { return p.y0 - q.y0; }), li = mesma.indexOf(t);
+      if (!embaixo) { cy0 = li === 0 ? b.y : t.y0; cy1 = li + 1 < mesma.length ? mesma[li + 1].y0 : b.y + b.h; }
+      else { cy0 = li === 0 ? b.y : mesma[li - 1].y1; cy1 = t.y1; }
+      return { x0: cx0, y0: cy0, x1: cx1, y1: cy1 };
+    });
+  }
+  /* ---- TÍTULO PRESO À MOLDURA (decisão do Rogério depois de 6 voltas de revisão, 18/12/2026) ----
+     O título da vista (linha HID-SIMBOLO, círculo + número, nome, linha HID-TITULO-FINO e "1 : N"/"SEM ESCALA") anda como UM grupo, sempre FORA do clip, na mesma escala e fonte, e fica preso
+     ao canto da moldura como no Revit — NÃO há mais "procurar lugar livre": se encostar em algo, o usuário o arrasta (parte `titulos`).
+       bloco de UMA vista: título na metade de BAIXO do bloco → mantém o deslocamento em relação ao canto inferior-esquerdo (b.x, b.y+b.h), agora do canto (mo.x0, mo.y1);
+                           na metade de CIMA (isométricos) → idem pelo canto superior-esquerdo (b.x, b.y) → (mo.x0, mo.y0). Moldura = bloco inteiro → deslocamento zero.
+       mosaico (vários títulos): a mesma regra, cada título em relação à SUA célula recortada pela moldura (célula ∩ moldura). Título cuja célula não tem DESENHO dentro da moldura (menos de
+                           K.minTinta elementos com o centro lá — papel em branco não conta) some: a vista dele foi recortada.
+     titulos { "<nome>#<n>": { dx, dy } } = o arrasto manual, RELATIVO à âncora (mm do desenho do bloco, como rot): sobrevive a mudar a moldura, ao vp e a regerar. */
+  /* ⚠ 7ª volta (T-1): "tem desenho" não é só o CENTRO dos elementos — o centro de uma linha longa é o meio dela e o de um texto é a âncora da esquerda, então uma vista à mostra por um recorte
+     natural (miolo vertical, metade esquerda) perdia o título. Conta tinta de verdade na interseção célula ∩ moldura: o COMPRIMENTO do traço recortado ao retângulo, a caixa dos textos
+     (largura real da Helvetica) e os centros. Retângulo sem traço (fundo branco de tabela) e display:none não contam. */
+  function compRecortado(x0, y0, x1, y1, r) {   /* Liang–Barsky: comprimento do segmento dentro do retângulo r */
+    var dx = x1 - x0, dy = y1 - y0, t0 = 0, t1 = 1, p = [-dx, dx, -dy, dy], q = [x0 - r.x0, r.x1 - x0, y0 - r.y0, r.y1 - y0];
+    for (var i = 0; i < 4; i++) {
+      if (p[i] === 0) { if (q[i] < 0) return 0; } else { var t = q[i] / p[i]; if (p[i] < 0) { if (t > t1) return 0; if (t > t0) t0 = t; } else { if (t < t0) return 0; if (t < t1) t1 = t; } }
+    }
+    return (t1 - t0) * Math.sqrt(dx * dx + dy * dy);
+  }
+  function tintaNaCelula(corpo, r0) {
+    /* ⚠ traço e texto só contam se a célula ∩ moldura tiver as DUAS dimensões ≥ K.moldMin: a linha de moldura de um quadro que corre rente à borda de uma lasca de 2 mm somaria 500 mm
+       de "traço" e reabriria a lasca em branco com título. Os centros continuam valendo na célula inteira (critério antigo). */
+    var ri = r0, r = (r0.x1 - r0.x0 >= K.moldMin && r0.y1 - r0.y0 >= K.moldMin) ? r0 : { x0: 0, y0: 0, x1: -1, y1: -1 };
+    var re = /<g\b[^>]*>|<\/g>|<(line|text|circle|rect|polyline|polygon|path|ellipse)\b[^>]*>([^<]*)/g, m, pilha = [{ k: 1, tx: 0, ty: 0 }], out = { centros: 0, traco: 0, textos: 0 };
+    function dentro(x, y) { return x >= ri.x0 && x <= ri.x1 && y >= ri.y0 && y <= ri.y1; }
+    while ((m = re.exec(corpo))) {
+      var tag = m[0], P = pilha[pilha.length - 1];
+      if (tag.slice(0, 2) === "</") { if (pilha.length > 1) pilha.pop(); continue; }
+      if (tag.slice(0, 2) === "<g") {
+        if (/\/>$/.test(tag)) continue;
+        var M = { k: P.k, tx: P.tx, ty: P.ty }, tr = atributos(tag).transform || "", op, ro = /(translate|scale)\(([^)]*)\)/g;
+        while ((op = ro.exec(tr))) { var nn = op[2].split(/[\s,]+/).map(Number); if (op[1] === "translate") { M.tx += M.k * (nn[0] || 0); M.ty += M.k * (nn[1] || 0); } else M.k *= (nn[0] || 1); }
+        pilha.push(M); continue;
+      }
+      var a = atributos(tag), px = [], py = [], pts = [], X = function (v) { return P.tx + P.k * v; }, Y = function (v) { return P.ty + P.k * v; };
+      if (a.display === "none") continue;
+      var temTraco = a.stroke && a.stroke !== "none";
+      if (m[1] === "line") { px = [num(a.x1, 0), num(a.x2, 0)]; py = [num(a.y1, 0), num(a.y2, 0)]; pts = [[X(px[0]), Y(py[0])], [X(px[1]), Y(py[1])]]; }
+      else if (m[1] === "text") {
+        px = [num(a.x, 0)]; py = [num(a.y, 0)];
+        var fs = num(a["font-size"], 2.5) * P.k, w = larguraTxt(m[2] || "", fs, /bold|[6-9]00/.test(a["font-weight"] || "")), x = X(px[0]), y = Y(py[0]), an = a["text-anchor"], xa = an === "middle" ? x - w / 2 : (an === "end" ? x - w : x);
+        /* ⚠ 9ª rodada: só conta texto com a largura VISÍVEL em r ≥ min(½ da largura, 5 mm) — lasca de 1–3 mm de um rótulo na borda segurava o título de uma faixa vazia */
+        if (r.x1 > r.x0 && Math.min(xa + w, r.x1) - Math.max(xa, r.x0) >= Math.min(0.5 * w, 5) && y - fs * 0.8 < r.y1 && y + fs * 0.2 > r.y0) out.textos++;
+      }
+      else if (m[1] === "circle" || m[1] === "ellipse") { px = [num(a.cx, 0)]; py = [num(a.cy, 0)]; }
+      else if (m[1] === "rect") {
+        px = [num(a.x, 0), num(a.x, 0) + num(a.width, 0)]; py = [num(a.y, 0), num(a.y, 0) + num(a.height, 0)];
+        if (temTraco) pts = [[X(px[0]), Y(py[0])], [X(px[1]), Y(py[0])], [X(px[1]), Y(py[1])], [X(px[0]), Y(py[1])], [X(px[0]), Y(py[0])]];
+      } else {
+        var nums = (a.points || a.d || "").match(/-?\d+(?:\.\d+)?/g) || []; for (var q = 0; q + 1 < nums.length; q += 2) { px.push(+nums[q]); py.push(+nums[q + 1]); }
+        if (temTraco || !a.stroke) for (var q2 = 0; q2 < px.length; q2++) pts.push([X(px[q2]), Y(py[q2])]);
+      }
+      if (!px.length) continue;
+      if (dentro(X((Math.min.apply(null, px) + Math.max.apply(null, px)) / 2), Y((Math.min.apply(null, py) + Math.max.apply(null, py)) / 2))) out.centros++;
+      for (var si = 0; si + 1 < pts.length; si++) out.traco += (r.x1 > r.x0 ? compRecortado(pts[si][0], pts[si][1], pts[si + 1][0], pts[si + 1][1], r) : 0);
+    }
+    return out;
+  }
+  /* o deslocamento de cada título (sem o arrasto manual): [{ id, item, dx, dy, caixa }] — só os que ficam (os descartados não entram) */
+  function posicionarTitulos(b, mo, tm, tt) {
+    var M = mo || { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }, itens = tt.itens, caixas = itens.map(function (it) { return caixaTitulo(it.titulo); });
+    var celulas = itens.length > 1 ? celulasDosTitulos(caixas, b) : null, comTinta = celulas && mo, vistos = {}, out = [];
+    itens.forEach(function (it, ii) {
+      var nome = (/data-titulo="1"[^>]*>([^<]*)</.exec(it.titulo) || [])[1] || "", n = vistos[nome] = (vistos[nome] || 0) + 1, c, r, t = caixas[ii];
+      if (celulas) {
+        c = celulas[ii]; r = { x0: Math.max(c.x0, M.x0), y0: Math.max(c.y0, M.y0), x1: Math.min(c.x1, M.x1), y1: Math.min(c.y1, M.y1) };
+        if (!(r.x1 > r.x0 && r.y1 > r.y0)) return;
+        if (comTinta) { var tn = tintaNaCelula(tt.corpo, r); if (tn.centros < K.minTinta && tn.traco < K.minTraco && tn.textos < K.minTextos) return; }   /* sem desenho dentro da moldura: a vista foi recortada */
+      } else { c = { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }; r = M; }
+      var embaixo = (t.y0 + t.y1) / 2 > (c.y0 + c.y1) / 2, dx = r.x0 - c.x0, dy = embaixo ? r.y1 - c.y1 : r.y0 - c.y0, u = tm && tm[nome + "#" + n];
+      out.push({ id: nome + "#" + n, item: it, dx: dx + (u ? u.dx : 0), dy: dy + (u ? u.dy : 0), base: { dx: dx, dy: dy }, caixa: t });
+    });
+    return out;
+  }
+  function xmlTitulos(lista) {
+    return lista.map(function (p) { return '<g data-aj="titulo"' + (p.dx !== 0 || p.dy !== 0 ? ' transform="translate(' + arred(p.dx, 3) + " " + arred(p.dy, 3) + ')"' : "") + ">" + p.item.titulo + "</g>"; }).join("");
+  }
+  /* o corpo da vista com o vp k≠1 numa escala 1:N: texto da escala acompanha, fonte/pena/raio voltam ao tamanho de papel. Usado por aplicarSvg E por titulosDoBloco (a caixa do título tem de ser
+     medida no mesmo corpo que é desenhado — 7ª volta, T-2). */
+  function corpoDoVp(corpo, k) {
+    corpo = corpo.replace(/(<text\b[^>]*>)((?:ESC|ESCALA)\s+)1:(\d+)(<\/text>)/g, function (m0, a, p, n0, f) { return a + p + "1:" + Math.max(1, Math.round(+n0 / k)) + f; });
+    /* ⚠ 17/12/2026: o título da vista passou a "1 : 50" (com espaços, padrão Revit) e a troca acima não o pegava — a vista a 200 % seguia escrita 1:50 */
+    corpo = corpo.replace(/(<text\b[^>]*data-esc-titulo="[^"]*"[^>]*>)1 : (\d+)(<\/text>)/g, function (m0, a, n0, f) { return a.replace(/ESC 1:\d+/, "ESC 1:" + Math.max(1, Math.round(+n0 / k))) + "1 : " + Math.max(1, Math.round(+n0 / k)) + f; });
+    /* ANOTAÇÃO NO TAMANHO DO PAPEL (17/12/2026, pedido do Rogério: escolher a escala da vista): como no Revit, mudar a escala muda o DESENHO, não o texto nem a pena —
+       a fonte, a espessura do traço e o balão do título voltam ao tamanho de papel (divididos pelo fator). Sem isto 1:50 → 1:25 dobrava o texto e engrossava todas as penas. */
+    corpo = corpo.replace(/ font-size="([\d.]+)"/g, function (m0, v0) { return " font-size=\"" + arred(+v0 / k, 3) + "\""; })
+      .replace(/ stroke-width="([\d.]+)"/g, function (m0, v0) { return " stroke-width=\"" + arred(+v0 / k, 4) + "\""; })
+      .replace(/<circle\b([^>]*?) r="([\d.]+)"([^>]*data-cam="HID-TITULO-FINO"[^>]*)>/g, function (m0, a, r0, b) { return "<circle" + a + " r=\"" + arred(+r0 / k, 3) + "\"" + b + ">"; });
+    return corpo;
+  }
+  /* para a TELA: os títulos do bloco no lugar em que o ajuste os põe na folha (retângulo em mm de papel, vp aplicado): [{ id, x, y, w, h }] */
+  function titulosDoBloco(svg, aj, chave) {
+    var s = txt(svg), A = normalizar(aj), bl = acharBlocos(s).filter(function (q) { return q.chave === chave; })[0]; if (!bl) return [];
+    var v = A.vistas[chave] || {}, vp = v.vp || { dx: 0, dy: 0, k: 1 }, corpo = s.slice(bl.corpoIni, bl.corpoFim);
+    /* ⚠ T-2: aplicarSvg mede e posiciona o título no corpo JÁ compensado (fonte/pena/raio ÷ k e "1 : N" novo) e o grupo inteiro vai dentro do transform do vp (escala k). A caixa da tela sai
+       do mesmo corpo e escala por vp.k sempre — antes supunha título sem compensação e errava em toda vista 1:N com k≠1. */
+    if (v.vp && /^1:\d+$/.test(bl.escala) && vp.k !== 1) corpo = corpoDoVp(corpo, vp.k);
+    var tt = tirarTitulos(corpo); if (!tt) return [];
+    var esc = vp.k;
+    return posicionarTitulos(bl, moldoEfetivo(bl, v.moldura), v.titulos, tt).map(function (p) {
+      var cx0 = p.caixa;
+      return { id: p.id, x: bl.x + vp.dx + vp.k * (cx0.x0 + p.dx - bl.x), y: bl.y + vp.dy + vp.k * (cx0.y0 + p.dy - bl.y), w: (cx0.x1 - cx0.x0) * esc, h: (cx0.y1 - cx0.y0) * esc, k: vp.k };
+    });
+  }
   function aplicarSvg(svg, aj) {
     var s = txt(svg), A = normalizar(aj), blocos = acharBlocos(s), mudou = false;
     if (!Object.keys(A.vistas).length || !blocos.length) return s;
     for (var i = blocos.length - 1; i >= 0; i--) {
       var b = blocos[i], v = A.vistas[b.chave]; if (!v) continue;
+      /* moldura que não recorta nada (igual/maior que o bloco) e sem outra parte = vista automática: o SVG sai byte a byte igual */
+      if (Object.keys(v).length === 1 && v.moldura && !moldoEfetivo(b, v.moldura)) continue;
       var corpo = s.slice(b.corpoIni, b.corpoFim), abertura = b.abertura;
       if (v.rot) corpo = moverRotulos(corpo, v.rot).corpo;
       if (v.oculto && v.oculto.camadas.length) corpo = ocultarCamadas(corpo, v.oculto.camadas);
@@ -232,20 +406,54 @@
         if (me && k !== 1) {
           var novaE = Math.max(1, Math.round(+me[1] / k));
           abertura = abertura.replace(/data-escala="[^"]*"/, 'data-escala="1:' + novaE + '"');
-          corpo = corpo.replace(/(<text\b[^>]*>)((?:ESC|ESCALA)\s+)1:(\d+)(<\/text>)/g, function (m0, a, p, n0, f) { return a + p + "1:" + Math.max(1, Math.round(+n0 / k)) + f; });
-          /* ⚠ 17/12/2026: o título da vista passou a "1 : 50" (com espaços, padrão Revit) e a troca acima não o pegava — a vista a 200 % seguia escrita 1:50 */
-          corpo = corpo.replace(/(<text\b[^>]*data-esc-titulo="[^"]*"[^>]*>)1 : (\d+)(<\/text>)/g, function (m0, a, n0, f) { return a.replace(/ESC 1:\d+/, "ESC 1:" + Math.max(1, Math.round(+n0 / k))) + "1 : " + Math.max(1, Math.round(+n0 / k)) + f; });
-          /* ANOTAÇÃO NO TAMANHO DO PAPEL (17/12/2026, pedido do Rogério: escolher a escala da vista): como no Revit, mudar a escala muda o DESENHO, não o texto nem a pena —
-             a fonte, a espessura do traço e o balão do título voltam ao tamanho de papel (divididos pelo fator). Sem isto 1:50 → 1:25 dobrava o texto e engrossava todas as penas. */
-          corpo = corpo.replace(/ font-size="([\d.]+)"/g, function (m0, v0) { return " font-size=\"" + arred(+v0 / k, 3) + "\""; })
-            .replace(/ stroke-width="([\d.]+)"/g, function (m0, v0) { return " stroke-width=\"" + arred(+v0 / k, 4) + "\""; })
-            .replace(/<circle\b([^>]*?) r="([\d.]+)"([^>]*data-cam="HID-TITULO-FINO"[^>]*)>/g, function (m0, a, r0, b) { return "<circle" + a + " r=\"" + arred(+r0 / k, 3) + "\"" + b + ">"; });
+          corpo = corpoDoVp(corpo, k);
         }
+      }
+      var mo = moldoEfetivo(b, v.moldura);
+      if (mo || v.titulos) {
+        var kv = v.vp ? v.vp.k : 1, ox = b.x + (v.vp ? v.vp.dx : 0), oy = b.y + (v.vp ? v.vp.dy : 0), tituloG = "", tt = tirarTitulos(corpo);
+        if (tt) { corpo = tt.corpo; tituloG = xmlTitulos(posicionarTitulos(b, mo, v.titulos, tt)); }
+        if (mo) {
+          /* a moldura RECORTA o conteúdo no espaço do desenho (dentro do <g> do bloco, já com o transform do vp) e só encolhe data-x/y/w/h para a área de seleção: nada de escala/fonte/pena muda */
+          var cid = "hid-mold-" + (slug(b.chave) || "v") + "-" + i;
+          abertura = abertura.replace(/data-x="[^"]*"/, 'data-x="' + arred(ox + kv * (mo.x0 - b.x), 3) + '"').replace(/data-y="[^"]*"/, 'data-y="' + arred(oy + kv * (mo.y0 - b.y), 3) + '"')
+            .replace(/data-w="[^"]*"/, 'data-w="' + arred(kv * (mo.x1 - mo.x0), 3) + '"').replace(/data-h="[^"]*"/, 'data-h="' + arred(kv * (mo.y1 - mo.y0), 3) + '"');
+          corpo = '<clipPath id="' + cid + '"><rect x="' + arred(mo.x0, 3) + '" y="' + arred(mo.y0, 3) + '" width="' + arred(mo.x1 - mo.x0, 3) + '" height="' + arred(mo.y1 - mo.y0, 3) + '"/></clipPath><g clip-path="url(#' + cid + ')" data-aj="moldura">' + corpo + "</g>" + tituloG;
+        } else corpo += tituloG;
       }
       if (abertura.indexOf('data-aj="') < 0) abertura = abertura.replace(/>$/, ' data-aj="1">');
       s = s.slice(0, b.ini) + abertura + corpo + s.slice(b.corpoFim); mudou = true;
     }
     return mudou ? s : s;
+  }
+
+  /* ------------------------------------------------------------ MOLDURA (caixa recortada da vista, escala intacta) */
+  /* a moldura (relativa) limitada ao bloco original (b = {x,y,w,h}), devolvida em coordenadas ABSOLUTAS do desenho {x0,y0,x1,y1}; null = sem moldura efetiva (ausente, menor que o mínimo ou igual ao bloco inteiro → o SVG sai idêntico ao automático) */
+  function moldoEfetivo(b, m) {
+    if (!m || !b || !(b.w > 0 && b.h > 0)) return null;
+    var o = { x0: Math.max(b.x, b.x + m.rx0), y0: Math.max(b.y, b.y + m.ry0), x1: Math.min(b.x + b.w, b.x + m.rx1), y1: Math.min(b.y + b.h, b.y + m.ry1) }, mn = Math.min(K.moldMin, b.w, b.h);
+    if (o.x1 - o.x0 < mn - K.tolMold || o.y1 - o.y0 < mn - K.tolMold) return null;   /* ⚠ tolerância: 10,00 gravado e 9,999 efetivo (arredondamento) fazia a vista voltar inteira */
+    /* ⚠ P-1: bloco de largura com 3 casas (114,501) e moldura gravada em 114,5 = o bloco inteiro; sem a tolerância saía um clip de 0,001 mm e o SVG deixava de ser byte a byte o automático */
+    if (o.x0 <= b.x + K.tolMold && o.y0 <= b.y + K.tolMold && o.x1 >= b.x + b.w - K.tolMold && o.y1 >= b.y + b.h - K.tolMold) return null;
+    return o;
+  }
+  /* o retângulo da vista NA FOLHA (vp aplicado, moldura aplicada): { x, y, w, h, k, ox, oy, mold } — ox/oy = canto do bloco INTEIRO na folha (origem dos rótulos); mold = moldura efetiva ou null */
+  function retanguloVista(b, v) {
+    var vp = v && v.vp ? v.vp : { dx: 0, dy: 0, k: 1 }, k = vp.k, ox = b.x + vp.dx, oy = b.y + vp.dy, me = moldoEfetivo(b, v && v.moldura);
+    var m = me || { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h };
+    return { x: ox + k * (m.x0 - b.x), y: oy + k * (m.y0 - b.y), w: k * (m.x1 - m.x0), h: k * (m.y1 - m.y0), k: k, ox: ox, oy: oy, mold: me };
+  }
+  /* arrastar UMA borda da moldura (borda: "n","s","e","w", combináveis "ne"…) por d = { dx, dy } no espaço do desenho: devolve a moldura nova (RELATIVA: rx0…), sem passar do bloco nem do mínimo, com imã leve
+     nas bordas do bloco e passo de K.passo. A borda oposta fica parada. */
+  function moverBorda(b, m, borda, d) {
+    var cur = moldoEfetivo(b, m) || { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }, mn = Math.min(K.moldMin, b.w, b.h), o = { x0: cur.x0, y0: cur.y0, x1: cur.x1, y1: cur.y1 };
+    function passo(v, lo, hi) { var r = Math.round(v / K.passo) * K.passo; if (Math.abs(r - lo) <= K.snap) r = lo; else if (Math.abs(r - hi) <= K.snap) r = hi; return r; }
+    var bx0 = b.x, bx1 = b.x + b.w, by0 = b.y, by1 = b.y + b.h, dx = num(d && d.dx, 0), dy = num(d && d.dy, 0);
+    if (borda.indexOf("w") >= 0) o.x0 = Math.min(Math.max(bx0, passo(cur.x0 + dx, bx0, bx1)), cur.x1 - mn);
+    if (borda.indexOf("e") >= 0) o.x1 = Math.max(Math.min(bx1, passo(cur.x1 + dx, bx0, bx1)), cur.x0 + mn);
+    if (borda.indexOf("n") >= 0) o.y0 = Math.min(Math.max(by0, passo(cur.y0 + dy, by0, by1)), cur.y1 - mn);
+    if (borda.indexOf("s") >= 0) o.y1 = Math.max(Math.min(by1, passo(cur.y1 + dy, by0, by1)), cur.y0 + mn);
+    return { rx0: arred(o.x0 - b.x, 2), ry0: arred(o.y0 - b.y, 2), rx1: arred(o.x1 - b.x, 2), ry1: arred(o.y1 - b.y, 2) };
   }
 
   /* a chave de uma vista de modelo (a mesma no gerador e na tela): ambiente × grupo × pavimento */
@@ -258,8 +466,8 @@
 
   /* hid:geometria-fim */
   var HidPranchasEdit = { VERSAO: 1, K: K, PARTES: PARTES, VISTAS: VISTAS, vazio: vazio, normalizar: normalizar, ler: ler, gravar: gravar, chaveObra: chaveObra, ajusteDe: ajusteDe, definir: definir, voltarAutomatico: voltarAutomatico,
-    rasterMuda: rasterMuda, azDeCamera: azDeCamera, anguloDe: anguloDe, quadranteDe: quadranteDe, aplicarSvg: aplicarSvg, blocosDoSvg: blocosDoSvg, chaveVista: chaveVista, chaveIso: chaveIso, chaveBloco: chaveBloco, slug: slug,
-    _int: { acharBlocos: acharBlocos, textosDe: textosDe, camadasDe: camadasDe, moverRotulos: moverRotulos, ocultarCamadas: ocultarCamadas, atributos: atributos } };
+    rasterMuda: rasterMuda, moldoEfetivo: moldoEfetivo, retanguloVista: retanguloVista, moverBorda: moverBorda, titulosDoBloco: titulosDoBloco, azDeCamera: azDeCamera, anguloDe: anguloDe, quadranteDe: quadranteDe, aplicarSvg: aplicarSvg, blocosDoSvg: blocosDoSvg, chaveVista: chaveVista, chaveIso: chaveIso, chaveBloco: chaveBloco, slug: slug,
+    _int: { celulasDosTitulos: celulasDosTitulos, acharBlocos: acharBlocos, textosDe: textosDe, caixaTitulo: caixaTitulo, tintaNaCelula: tintaNaCelula, titulosDoBloco: titulosDoBloco, tirarTitulos: tirarTitulos, camadasDe: camadasDe, moverRotulos: moverRotulos, ocultarCamadas: ocultarCamadas, atributos: atributos } };
   global.HidPranchasEdit = HidPranchasEdit;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasEdit;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
