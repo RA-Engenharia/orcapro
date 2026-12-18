@@ -7,6 +7,8 @@
  * Todo comando abre a MESMA prévia do Traçar automaticamente (js/hidkitui.js): os tubos novos aparecem translúcidos, o cartão diz o que muda
  * e os avisos; Tab troca a opção (desvio: lado A / lado B / por cima / por baixo), Enter aplica num lote (UM Ctrl+Z desfaz), Esc cancela.
  * Seleção: Estender = o 1º tubo selecionado cresce até o 2º (Ctrl+clique); Alinhar cota = o ÚLTIMO selecionado é a referência.
+ * UNIR À CONEXÃO (18/12/2026): 1º clique na caixa/ralo (fica estática), 2º no tubo — ele vem até a boca mantendo a inclinação (HidEditar.unirConexao).
+ * Caixa com ligados: pergunta A (mover tudo junto) ou B (só o tubo). Esc cancela; a prévia mostra o resumo e um Ctrl+Z desfaz tudo.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -125,6 +127,83 @@
       var onde = ponto ? { ponto: ponto } : {};
       return U._abrir(c, "Ponto de inspeção — " + id, function () { return E.inspecao(c.estado, id, onde, { avaliarFam: c.avaliarFam }); }, 1);
     },
+    /* ---- UNIR À CONEXÃO: a seleção ao vivo (o clique da caixa e o do tubo são só mudanças de seleção, na planta e no 3D) ---- */
+    _selPecas: function (c) {
+      var b = dep("BIM"), uids = []; try { uids = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { uids = []; }
+      var pecas = arr(c && c.estado.instalacoes && c.estado.instalacoes.pecas).map(function (k) { return String(k.id); });
+      return uids.map(tirar).filter(function (id, i, a) { return a.indexOf(id) === i && pecas.indexOf(id) >= 0; });
+    },
+    /* a caixa/ralo que vem como FAMÍLIA (hid-caixa-gordura, hid-caixa-inspecao…) não tem boca de catálogo no motor: avisa NA HORA, não deixa esperando */
+    _famCaixaSel: function (c) {
+      var b = dep("BIM"), uids = []; try { uids = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { uids = []; }
+      var ids = uids.map(tirar);
+      return arr(c && c.estado.familias).filter(function (f) { return f && ids.indexOf(String(f.id)) >= 0 && /caixa|ralo/.test(String(f.famId)); }).map(function (f) { return String(f.id); });
+    },
+    _avisoFamilia: function (ids) {
+      U._aviso("Unir à conexão: " + ids.join(", ") + " é caixa de família (gordura/inspeção do catálogo): esta ferramenta une só caixa sifonada e ralo do traçado. Use Ajustar caixa ao tubo (AJ): a caixa desce pelo prolongador até a boca ficar na cota do tubo.");
+    },
+    /* a peça do traçado que NÃO tem bocas de catálogo (caixa de inspeção 600/300, p.ex.): recusa no 1º clique, não no 2º */
+    _semBoca: function (c, idC) {
+      var HB = dep("HidBocas"), pk = arr(c && c.estado.instalacoes && c.estado.instalacoes.pecas).filter(function (k) { return String(k.id) === String(idC); })[0];
+      if (!pk || !HB || !HB.bocas) return false;
+      var bs = []; try { bs = HB.bocas(c.estado, pk) || []; } catch (e) { bs = []; }
+      if (bs.length) return false;
+      U._aviso("Unir à conexão: a peça " + idC + " não tem bocas de catálogo (só caixa sifonada e ralo têm). Ligue o tubo por Conectar a, ou use Ajustar caixa ao tubo (AJ) para a cota.");
+      return true;
+    },
+    _arm: null,
+    _desarmar: function (msg) {
+      var a = U._arm; U._arm = null; if (!a) return;
+      try { clearInterval(a.timer); } catch (e) {}
+      try { if (a.doc) a.doc.removeEventListener("keydown", a.tecla, true); } catch (e2) {}
+      if (msg) status(msg);
+    },
+    _armar: function (idC) {
+      U._desarmar();
+      var a = { conexao: idC || null, doc: global.document || null };
+      a.t0 = Date.now();
+      a.tecla = function (ev) { if (ev && (ev.key === "Escape" || ev.keyCode === 27)) U._desarmar("Unir à conexão cancelado."); };   // hid:ok 27 = código da tecla Esc
+      try { if (a.doc) a.doc.addEventListener("keydown", a.tecla, true); } catch (e) {}
+      a.passo = function () {
+        var c = U._ctx(); if (!c) { U._desarmar("Unir à conexão: abra o BIM."); return; }
+        if (Date.now() - a.t0 > 180000) { U._desarmar("Unir à conexão: tempo esgotado (3 min) — comece de novo."); return; }   // hid:ok 3 min: tempo-limite da espera pelo 2º clique
+        var fs = U._famCaixaSel(c); if (fs.length) { U._desarmar(); U._avisoFamilia(fs); return; }
+        var ps = U._selPecas(c), ts = U._sel(c);
+        if (!a.conexao) {
+          if (ps.length === 1 && !ts.length) { if (U._semBoca(c, ps[0])) { U._desarmar(); return; } a.conexao = ps[0]; status("Conexão " + a.conexao + " fixa (estática). Agora clique no TUBO que vem até ela. Esc cancela."); }
+          return;
+        }
+        if (ts.length >= 1) { var idC2 = a.conexao, idT = ts[0]; U._desarmar(); U.unirConexao(idC2, idT); }
+      };
+      a.timer = setInterval(a.passo, 150);   // hid:ok 150 ms: a seleção não tem evento, lê-se ao vivo
+      U._arm = a;
+      status(idC ? "Conexão " + idC + " fixa (estática). Agora clique no TUBO que vem até ela. Esc cancela." : "Unir à conexão: clique na CAIXA ou RALO (ela fica estática); depois no TUBO. Esc cancela.");
+      return a;
+    },
+    unirConexao: function (idC, idT) {
+      var c = U._ctx(), E = dep("HidEditar"); if (!c || !E) { U._aviso("Unir à conexão: abra o BIM."); return null; }
+      idC = tirar(idC); idT = tirar(idT);
+      var ops = function (modo, boca) { return { modo: modo || "auto", boca: boca || null, avaliarFam: c.avaliarFam, ops: U._hist() }; };
+      var r0 = E.unirConexao(c.estado, idC, idT, ops("auto"));
+      var modo = "auto", boca = null;
+      if (r0 && r0.pergunta) {
+        boca = r0.boca;
+        var v = U._pedir(r0.mensagem + "\n\n" + r0.opcoes.map(function (o) { return o.texto; }).join("\n") + "\n\nDigite A (mover tudo junto) ou B (ajustar só o tubo). Cancelar não faz nada.", r0.opcoes[0].ok ? "A" : "B");
+        if (v == null) { status("Unir à conexão: cancelado."); return null; }
+        v = String(v).trim().toUpperCase().charAt(0);
+        if (v !== "A" && v !== "B") { U._aviso("Unir à conexão: responda A ou B."); return null; }
+        modo = v === "A" ? "tudo" : "tubo";
+      }
+      return U._abrir(c, "Unir à conexão " + idC, function () { return E.unirConexao(c.estado, idC, idT, ops(modo, boca)); }, 1);
+    },
+    unirConexaoFita: function () {
+      var c = U._ctx(); if (!c) { U._aviso("Unir à conexão: abra o BIM."); return true; }
+      var fs = U._famCaixaSel(c); if (fs.length) { U._avisoFamilia(fs); return true; }
+      var ps = U._selPecas(c), ts = U._sel(c);
+      if (ps.length === 1 && U._semBoca(c, ps[0])) return true;
+      if (ps.length === 1 && ts.length === 1) { U.unirConexao(ps[0], ts[0]); return true; }
+      U._armar(ps.length === 1 ? ps[0] : null); return true;
+    },
     /* a fita: o painel "Editar" da aba do tubo */
     fita: function (acao) {
       var c = U._ctx(); if (!c) return false;
@@ -132,6 +211,7 @@
       if (acao === "estender") { U.estender(); return true; }
       if (acao === "alinhar") { U.alinhar(); return true; }
       if (acao === "unir") { U.unir(null, null); return true; }
+      if (acao === "unirconexao") return U.unirConexaoFita();
       if (!sel.length) { U._aviso("Selecione um tubo antes (aba Tubo › Editar)."); return true; }
       if (acao === "dividir") U.dividir(sel[0]);
       else if (acao === "desvio") U.desvio(sel[0]);
@@ -151,6 +231,7 @@
       if (nSel >= 2 && sel.indexOf(id) === 0) it.push({ id: "hid-ed-estender", rotulo: "Estender até o outro tubo selecionado", fn: function () { U.estender(); } });
       if (!t.vertical) it.push({ id: "hid-ed-desvio", rotulo: "Desvio de 45°…", fn: function () { U.desvio(id, o.ponto || null); } });
       if (nSel >= 2) it.push({ id: "hid-ed-alinhar", rotulo: "Alinhar cota (referência: o último selecionado)", fn: function () { U.alinhar(); } });
+      var psSel = U._selPecas(c); if (psSel.length === 1 && !t.vertical) it.push({ id: "hid-ed-unirconexao", rotulo: "Unir à conexão " + psSel[0], fn: function () { U.unirConexao(psSel[0], id); } });
       if (t.sistema === "esgoto" && !t.vertical) it.push({ id: "hid-ed-inspecao", rotulo: "Ponto de inspeção (tê)", fn: function () { U.inspecao(id, o.ponto || null); } });
       return it;
     }

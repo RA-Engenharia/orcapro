@@ -167,6 +167,7 @@
     c("ctx-ed-estender", "Estender\naté", "eixo", "A ponta solta do 1º tubo selecionado cresce na própria direção até o eixo do 2º (Ctrl+clique) e liga: tê na água, junção de 45° no esgoto (com a declividade). Recusa dizendo a cota ou o ângulo que não fecha. Atalho: ET."),
     c("ctx-ed-desvio", "Desvio\n45°", "angulo", "No tubo deitado: 45° + reta paralela + 45° (4 joelhos de 45°). Lateral em qualquer sistema (o esgoto mantém a declividade pelo caminho mais longo); por cima ou por baixo só na água. Tab troca a opção. Atalho: DS."),
     c("ctx-ed-alinhar", "Alinhar\ncota", "camadas", "Põe os tubos de água selecionados na cota do ÚLTIMO selecionado (Ctrl+clique), pelo eixo, topo ou fundo (Tab). As verticais ligadas esticam ou encolhem. O esgoto fica de fora: a cota vem da declividade. Atalho: AT."),
+    c("ctx-ed-unirconexao", "Unir à\nconexão", "link", "Unir à conexão: clique na CAIXA SIFONADA ou RALO do traçado (ela fica estática; caixa de inspeção e de gordura não têm bocas aqui: use Ajustar caixa ao tubo) e depois no TUBO — ele vem até a boca livre mais perto, mantendo a inclinação que tinha. Caixa sem nada ligado baixa o necessário; com tubos ligados, pergunta: A mover tudo junto (cada trecho mantém a declividade) ou B ajustar só o tubo (recusa se a declividade cair abaixo da mínima do DN). Um Ctrl+Z desfaz tudo. Esc cancela. Atalho: UB."),
     c("ctx-ed-inspecao", "Ponto de\ninspeção", "buscar", "Põe o tê de inspeção do catálogo no tubo de esgoto deitado (NBR 8160) — só onde a peça existe (DN 75, 100 e 150). Entra no orçamento. Atalho: TS."),
     c("ctx-desconexoes", "Mostrar\ndesconexões", "alerta", "Mostra as pontas livres da rede (o mesmo de Instalações › Sistemas).", { grande: true, alias: "desconexoes" }),
     c("ctx-inspetor", "Inspetor de\nsistema", "buscar", "Confere o sistema da seleção: inclinação mínima, desconexões, diâmetros e o que falta (o mesmo de Instalações › Verificar sistemas).", { grande: true, alias: "verificar-sistemas" }),
@@ -530,11 +531,11 @@
     tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isolamento"] },
       { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
       { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
-      { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao"] },
+      { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao", "ctx-ed-unirconexao"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
     pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
       { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
-      { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-desconexoes"] },
+      { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-ed-unirconexao", "ctx-desconexoes"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
     geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
   };
@@ -954,7 +955,7 @@
       a["ctx-ajustar-caixa"] = function () { return self.ajustarCaixaTela(); };
       a["ctx-conectar-altura"] = function () { return self.conectarAlturaTela(); };
       /* EDITAR TUBO (js/hideditarui.js) */
-      ["dividir", "unir", "estender", "desvio", "alinhar", "inspecao"].forEach(function (k) { a["ctx-ed-" + k] = function () { var E = global.HidEditarUI; if (E && E.fita) return E.fita(k); self._aviso("Editar tubo: o módulo js/hideditarui.js não carregou."); return true; }; });
+      ["dividir", "unir", "estender", "desvio", "alinhar", "inspecao", "unirconexao"].forEach(function (k) { a["ctx-ed-" + k] = function () { var E = global.HidEditarUI; if (E && E.fita) return E.fita(k); self._aviso("Editar tubo: o módulo js/hideditarui.js não carregou."); return true; }; });
       /* os SUBMENUS da organização: o botão abre a lista das variantes (cada uma é um comando de verdade, com a ação e a
          disponibilidade dele) */
       this.grupos().forEach(function (g) { a[g.grupo] = function () { return self.menuGrupo(g.grupo); }; });

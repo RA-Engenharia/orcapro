@@ -22,7 +22,7 @@
   function toast(t, tipo) { try { if (global.UI && UI.toast) UI.toast(t, tipo || "info"); } catch (e) {} }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
-  var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"], ["AJ", "ctx-ajustar-caixa"]];   /* AJ: ajustar a caixa ao tubo (15/12/2026; J não é tecla de uma letra) */
+  var ATALHOS_EDITAR_TUBO = [["DV", "ctx-ed-dividir"], ["UN", "ctx-ed-unir"], ["ET", "ctx-ed-estender"], ["DS", "ctx-ed-desvio"], ["AT", "ctx-ed-alinhar"], ["TS", "ctx-ed-inspecao"], ["UB", "ctx-ed-unirconexao"], ["AJ", "ctx-ajustar-caixa"]];   /* AJ: ajustar a caixa ao tubo (15/12/2026; J não é tecla de uma letra) */
   var ROTULO_PARADA = { ramificacao: "tê/junção", peca: "caixa ou ralo", aparelho: "aparelho", acessorio: "registro ou acessório", ponta: "ponta solta" };
 
   var U = {
@@ -225,7 +225,7 @@
         /* PAINEL EDITAR (js/hideditarui.js; 02/12/2026): letras conferidas contra BimPrecisao.ATALHOS/ATALHOS_CMD, BimInstTipos.ATALHOS_PADRAO, BimFita.ATALHOS_FX
            e as teclas de UMA letra do BimMouse (F H I C M P 1-6, mais G e O): NENHUMA das duas letras pode ser uma delas, porque a tecla de uma letra age ANTES do par
            fechar (listener da janela, captura) — "RI" dispararia o Isolar (tecla I) junto com a inspeção, "CI" a caixa de corte. Achado na e2e de 02/12/2026.
-           DV dividir · UN unir · ET estender · DS desvio · AT alinhar a cota do tubo ("AL" já é Alinhar do editor) · TS tê de inSpeção */
+           UB unir à conexão (Unir à Boca; "UC" não: a tecla C sozinha é a caixa de corte) · DV dividir · UN unir · ET estender · DS desvio · AT alinhar a cota do tubo ("AL" já é Alinhar do editor) · TS tê de inSpeção */
         /* os atalhos PERSONALIZADOS do usuário (BimInstTipos.atalhos: os dele ou os padrão) também contam: se ele já usa o par, o novo NÃO se registra (revisão R2, achado 9) */
         var uso = {}; try { var IT = global.BimInstTipos; uso = IT && IT.atalhos ? IT.atalhos() || {} : {}; } catch (eIT) { uso = {}; }
         ATALHOS_EDITAR_TUBO.forEach(function (a) { if (!P.ATALHOS_CMD[a[0]] && !(P.ATALHOS && P.ATALHOS[a[0]]) && !uso[a[0]]) P.ATALHOS_CMD[a[0]] = a[1]; });
