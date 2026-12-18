@@ -322,7 +322,7 @@
      "motor": "perimetro",
      "pontos": [
       {
-       "o": "1 TUG (demais cômodos); ponto do portão (sem família: pendente)",
+       "o": "1 TUG (demais cômodos); o motor do portão (família ele-eq-motor-portao) pede o próprio ponto ao ser colocado; garagem descoberta: refletor na parede (iluminação externa, padrão RA)",
        "altura": "0,30 m",
        "regra": "NBR 5410 9.5.2.2.1 e)",
        "fonte": "NBR 5410",

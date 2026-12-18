@@ -359,6 +359,7 @@
   /* ============================================ COMANDOS E LUMINÁRIAS */
   function grupoPadrao(f, av) {
     var v = (av && av.valores) || {}, s = semAcento(txt(f.famId) + " " + txt(v.Modelo) + " " + txt(v.Tipo_luz) + " " + txt(f.tipoId)).toLowerCase();
+    if (txt(f.inst && f.inst.Ambiente_ligacao)) return "Externa";   /* a arandela da fachada que o lançador pôs do lado de fora da porta (js/eleauto.js) */
     if (/sanca|fita/.test(s)) return "Sanca";
     if (/ventilador/.test(s)) return "Ventilador";
     if (/arandela/.test(s)) return "Arandela";
@@ -371,7 +372,10 @@
     arr(estado && estado.familias).forEach(function (f) {
       if (!f || f.host) return;
       var av = avaliar(aval, f); if (!av || !av.mep || av.mep.peca !== "luminaria") return;
-      if (!dentro({ x: num(f.x, 0), z: num(f.z, 0) }, amb.calc.contorno)) return;
+      /* ⚠ a luminária de FORA ligada a este cômodo (Ambiente_ligacao — a arandela da porta que dá para fora, padrão RA de 18/12/2026): está
+         além da parede, fora do contorno, e sem isso ficava sem comando e sem circuito */
+      var lig0 = txt(f.inst && f.inst.Ambiente_ligacao);
+      if (lig0 ? lig0 !== String(amb.id) : !dentro({ x: num(f.x, 0), z: num(f.z, 0) }, amb.calc.contorno)) return;
       if (num(f.y, 0) < base - 0.5 || num(f.y, 0) > teto) return;
       var B = BI(), cs = B && B.conectoresDe ? B.conectoresDe(av, f) : [], k = cs.filter(function (q) { return q.sistema === "eletrica"; })[0];
       /* ⚠ casa de referência (12/2026): a luminária do ANDAR DE CIMA tem a base (o piso dela, 3,20) abaixo do teto + 0,50 desta sala e entrava na
@@ -732,9 +736,14 @@
         return ad.id;
       }
       if (naParede) {
-        /* ARANDELA: o ponto na parede — caixa 4×2 alta no conector */
-        var idA = poeCaixa({ op: "peca", id: id, peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: r4(con.x), y: r4(con.y), z: r4(con.z), rotY: r4(num(L.f.rotY, 0)), alturaPiso: r4(con.y - base) }, "ponto_luz", ["caixa_4x2", "caixa_4x4"], con.y);
-        nos[L.no] = { x: con.x, y: con.y, z: con.z, parede: true, caixa: idA, lum: L.f.id };
+        /* ARANDELA: o ponto na parede — caixa 4×2 alta ATRÁS do conector, embutida */
+        /* ⚠ 3 cm para dentro da parede, contra a frente da luminária (+Z local = (sen r, cos r)), como a caixa do interruptor e a que o
+           "Lançar pontos" põe (P − 0,025 com a família a P + 0,005). Roteiro do defeito (18/12/2026): a caixa ia ao conector, que fica
+           NA face; a ligação arrastava a caixa do lançador para fora da parede e a descida corria 5 mm do lado de fora do reboco — na
+           arandela da fachada, eletroduto aparente na parede externa (test-ele-teto-real [C]/[D]) */
+        var frA = [Math.sin(num(L.f.rotY, 0)), Math.cos(num(L.f.rotY, 0))], cA = { x: con.x - 0.03 * frA[0], y: con.y, z: con.z - 0.03 * frA[1] };
+        var idA = poeCaixa({ op: "peca", id: id, peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: r4(cA.x), y: r4(con.y), z: r4(cA.z), rotY: r4(num(L.f.rotY, 0)), alturaPiso: r4(con.y - base) }, "ponto_luz", ["caixa_4x2", "caixa_4x4"], con.y);
+        nos[L.no] = { x: cA.x, y: con.y, z: cA.z, parede: true, caixa: idA, lum: L.f.id };
       } else {
         var embutir = /embutir/.test(semAcento(v.Instalacao).toLowerCase()) || /spot/.test(txt(v.Modelo));
         var yRunL = noTetoLocal({ x: con.x, y: yRun, z: con.z }).y;
@@ -762,11 +771,22 @@
     function jaLigadas(a, b) { var A2 = compsDe(a), B2 = compsDe(b); return A2.some(function (x) { return B2.indexOf(x) >= 0; }); }
     /* árvore entre os pontos de luz (Prim, distância ortogonal) */
     function man(a, b) { return Math.abs((b.x - a.x) * ctx.eixos[0].x + (b.z - a.z) * ctx.eixos[0].z) + Math.abs((b.x - a.x) * ctx.eixos[1].x + (b.z - a.z) * ctx.eixos[1].z); }
-    var dentroArv = [lums[0].no], fora = lums.slice(1).map(function (L) { return L.no; });
+    /* ⚠ a ARANDELA DA FACHADA (a do "Lançar pontos", do lado de fora da porta, com Ambiente_ligacao) fica FORA da árvore do teto quando
+       o ambiente tem outra luminária: ela é ligada depois, pela caixa do interruptor da porta — como se faz na obra, o retorno da tecla
+       dela sai do interruptor e sobe por dentro da parede até a caixa dela (18/12/2026). Roteiro do defeito: na árvore, a descida dela
+       ocupava o caminho do hub até a parede da porta e o ramal do interruptor voltava pelo teto POR CIMA do eletroduto das luminárias
+       (test-ele-teto-real [C]: dois eletrodutos saindo do mesmo nó no mesmo eixo) */
+    var extL = lums.filter(function (L) { return nos[L.no].parede && txt(L.f.inst && L.f.inst.Ambiente_ligacao); });
+    if (extL.length === lums.length) extL = [];
+    var lumsArv = lums.filter(function (L) { return extL.indexOf(L) < 0; });
+    var dentroArv = [lumsArv[0].no], fora = lumsArv.slice(1).map(function (L) { return L.no; });
     while (fora.length) {
       var best = null;
       dentroArv.forEach(function (a) { fora.forEach(function (b) { var dd = jaLigadas(nos[a], nos[b]) ? 0 : man(nos[a], nos[b]);   /* já ligadas por eletroduto que existe: custo 0 (sem laço — revisão adversarial n23) */ if (!best || dd < best.d) best = { a: a, b: b, d: dd }; }); });
-      var ar = { a: best.a, b: best.b, trechos: [], tipo: "luz" }, A = nos[best.a], Bn = nos[best.b];
+      ligaLuz(best.a, best.b); dentroArv.push(best.b); fora.splice(fora.indexOf(best.b), 1);
+    }
+    function ligaLuz(a0, b0) {
+      var ar = { a: a0, b: b0, trechos: [], tipo: "luz" }, A = nos[a0], Bn = nos[b0];
       if (jaLigadas(A, Bn)) ar.existente = true;
       else if (A.parede || Bn.parede) {
         /* arandela: sobe na parede até o teto e segue */
@@ -775,7 +795,7 @@
         var rr = rotaOrto(ctx, pA[pA.length - 1], pB[0], yRun, cfg); conflito(rr, "entre os pontos de luz");
         trechos(pA.slice(0, -1).concat(rr.pts).concat(pB.slice(1)).map(function (p) { return { x: r4(p.x), y: r4(p.y), z: r4(p.z) }; }), vertOuDeitado(aplTeto), ar);
       } else { var r0 = rotaOrto(ctx, A, Bn, yRun, cfg); conflito(r0, "entre os pontos de luz"); trechos(r0.pts, aplTeto, ar); }
-      arestasN.push(ar); dentroArv.push(best.b); fora.splice(fora.indexOf(best.b), 1);
+      arestasN.push(ar);
     }
 
     /* ⚠ o hub na PAREDE (arandela): o tubo sobe da caixa dela até o teto antes de seguir (revisão adversarial n23: faltava a subida —
@@ -784,7 +804,10 @@
     /* interruptores: família + caixa 4×2 + descida; do ponto de luz-cubo (o mais perto dos interruptores) até cada um */
     var hInt = num((V("alturaInterruptor") || {}).valor, 1.00);
     var cgI = caixasInt.length ? { x: caixasInt.reduce(function (s, q) { return s + q.pt.x; }, 0) / caixasInt.length, z: caixasInt.reduce(function (s, q) { return s + q.pt.z; }, 0) / caixasInt.length } : ctx.c;
-    var hub = lums.map(function (L) { return L.no; }).sort(function (a, b) { return man(nos[a], cgI) - man(nos[b], cgI); })[0];
+    /* ⚠ o hub é a luminária DE TETO mais perto dos interruptores; a de parede só quando o ambiente não tem outra (18/12/2026: a arandela
+       da fachada, ao lado da porta, ficava mais perto do interruptor e virava o hub — o circuito do quadro chegava a ela por um trecho
+       deitado dentro da parede a 2,00 m e a subida dela saía em dobro, test-ele-teto-real [C]/[D]) */
+    var hub = lumsArv.map(function (L) { return L.no; }).sort(function (a, b) { return (nos[a].parede ? 1 : 0) - (nos[b].parede ? 1 : 0) || man(nos[a], cgI) - man(nos[b], cgI); })[0];
     var famInt = [];
     caixasInt.forEach(function (cx, k) {
       var p = cx.pt, n = p.n, th = Math.atan2(n.x, n.z), ids = cx.mods.map(function (m) { return m.cmd; }), esq = cx.mods.map(function (m) { return m.esquema; });
@@ -826,6 +849,33 @@
       }
       arestasN.push(ar);
     });
+    /* a arandela da fachada: pela caixa do interruptor que tem a tecla do comando dela (esquema simples, a até 1,5 m) — sai pela LATERAL
+       da caixa (a de cima é a do eletroduto que desce do teto: sair por ela seria um tubo por cima do outro), anda dentro da parede até
+       a prumada da arandela e sobe até a caixa dela. Sem esse interruptor, ou com a prumada sobre o vão da porta (a arandela acima da
+       porta), ela volta à árvore do teto (a regra de antes) */
+    /* ⚠ o trecho deitado (da lateral da caixa do interruptor até a prumada da arandela, na altura do interruptor) não pode atravessar o vão: com o
+       interruptor de um lado da porta e a arandela do outro ele passaria pela abertura a 1,0 m. Os pontos de dentro do trecho (as pontas ficam fora do vão) */
+    function cruzaVao(S0, N0) { for (var t = 0.15; t <= 0.851; t += 0.1) if (sobreVao(S0.x + (N0.x - S0.x) * t, S0.z + (N0.z - S0.z) * t)) return true; return false; }
+    function sobreVao(x, z) { return ctx.vaos.some(function (v) { var dd = (x - v.D.x) * v.ux.x + (z - v.D.z) * v.ux.z, dn = Math.abs((x - v.D.x) * v.nR.x + (z - v.D.z) * v.nR.z); return dn < v.esp + 0.05 && Math.abs(dd) < v.W / 2 + num(v.batente, 0) + 0.03; }); }
+    extL.forEach(function (L) {
+      var N = nos[L.no], cid = ordemCmd.filter(function (k) { return cmds[k].luminarias.indexOf(L) >= 0; })[0];
+      var sw = caixasInt.filter(function (cx) { return cx.no && cx.mods.some(function (m) { return m.cmd === cid && m.esquema === "simples"; }); })
+        .map(function (cx) { var S0 = nos[cx.no]; return { cx: cx, S: S0, d: Math.sqrt(Math.pow(S0.x - N.x, 2) + Math.pow(S0.z - N.z, 2)) }; })
+        .filter(function (q) { return q.d <= 1.5 && N.y > q.S.y + 0.15 && !sobreVao(N.x, N.z) && !cruzaVao(q.S, N); }).sort(function (a, b) { return a.d - b.d; })[0];
+      if (!sw) {
+        var bN = null; dentroArv.forEach(function (a) { var dd = jaLigadas(nos[a], N) ? 0 : man(nos[a], N); if (!bN || dd < bN.d) bN = { a: a, d: dd }; });
+        ligaLuz(bN.a, L.no); dentroArv.push(L.no); return;
+      }
+      L.viaInt = sw.cx.no;
+      var S = sw.S, ar = { a: sw.cx.no, b: L.no, trechos: [], tipo: "luz", viaInt: true };
+      if (jaLigadas(S, N)) ar.existente = true;
+      else {
+        var nS = S.n || { x: 0, z: 1 }, tg = { x: nS.z, z: -nS.x }, sg = (N.x - S.x) * tg.x + (N.z - S.z) * tg.z < 0 ? -1 : 1;
+        var lado = { x: S.x + sg * tg.x * 0.03, y: S.y, z: S.z + sg * tg.z * 0.03 };
+        trechos([lado, { x: N.x, y: S.y, z: N.z }, { x: N.x, y: N.y - 0.05, z: N.z }].map(function (q) { return { x: r4(q.x), y: r4(q.y), z: r4(q.z) }; }), "parede", ar);
+      }
+      arestasN.push(ar);
+    });
     /* a regra escolhida não usa um interruptor que o "Lançar pontos elétricos" tinha posto: ele sai (com a caixa), senão ficavam
        dois na porta e os dois no orçamento; o posto à mão não é tocado (aviso) */
     if (!regraExistentes) ctx.existentes.forEach(function (e) {
@@ -842,8 +892,8 @@
     quadrosDe(estado, aval, base).forEach(function (q) { fontes.push({ tipo: "quadro", id: q.f.id, p: { x: q.con.x, y: q.con.y, z: q.con.z } }); });
     if (modoAlim !== "piso") outros.forEach(function (r) { if (r.entrada && Math.abs(num(r.entrada.y, 0) - yRun) < 1.0 && r.circuito && (circProj ? r.circuito === circProj : (porCirc[r.circuito] || 0) + carga <= lim)) fontes.push({ tipo: "ligacao", id: r.id, circuito: r.circuito, nome: r.nomeAmb, p: r.entrada }); });
     var entradaNo = modoAlim === "piso" && caixasInt.length ? caixasInt[0].no : null, fonte = null;
-    fontes.forEach(function (F) { var de = entradaNo ? nos[entradaNo] : lums.map(function (L) { return nos[L.no]; }).sort(function (a, b) { return d2(a, F.p) - d2(b, F.p); })[0]; var dd = d2(de, F.p); if (!fonte || dd < fonte.d - 1e-6 || (Math.abs(dd - fonte.d) < 1e-6 && F.tipo === "ligacao")) fonte = { F: F, d: dd, de: de }; });
-    if (!entradaNo) entradaNo = fonte ? lums.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], fonte.F.p) - d2(nos[b], fonte.F.p); })[0] : (ctx.entrada ? lums.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], ctx.entrada.D) - d2(nos[b], ctx.entrada.D); })[0] : lums[0].no);
+    fontes.forEach(function (F) { var de = entradaNo ? nos[entradaNo] : lumsArv.map(function (L) { return nos[L.no]; }).sort(function (a, b) { return d2(a, F.p) - d2(b, F.p); })[0]; var dd = d2(de, F.p); if (!fonte || dd < fonte.d - 1e-6 || (Math.abs(dd - fonte.d) < 1e-6 && F.tipo === "ligacao")) fonte = { F: F, d: dd, de: de }; });
+    if (!entradaNo) entradaNo = fonte ? lumsArv.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], fonte.F.p) - d2(nos[b], fonte.F.p); })[0] : (ctx.entrada ? lumsArv.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], ctx.entrada.D) - d2(nos[b], ctx.entrada.D); })[0] : lums[0].no);
     var E = nos[entradaNo], arA = { a: entradaNo, b: "SRC", trechos: [], tipo: "alimentacao" };
     if (fonte && fonte.F.tipo === "ligacao") circuito = fonte.F.circuito;
     else { var livres = Object.keys(porCirc).filter(function (k) { return porCirc[k] + carga <= lim; }).sort(); circuito = livres[0] || ("C" + (Object.keys(porCirc).reduce(function (m, k) { return Math.max(m, num(k.replace(/\D/g, ""), 0)); }, 0) + 1)); }
@@ -895,13 +945,14 @@
     function poe(a, b, rot) { if (pai[a] === undefined || pai[b] === undefined) return; caminhoAr(a, b).forEach(function (i) { if (i != null && cond[i].indexOf(rot) < 0) cond[i].push(rot); }); }
     if (caixasInt.length) poe("SRC", hub, "F");
     lums.forEach(function (L) { poe("SRC", L.no, "N"); poe("SRC", L.no, "T"); });
-    ordemCmd.forEach(function (id, ci) { var K = cmds[id]; K.rot = "R" + (ci + 1); K.luminarias.forEach(function (L) { poe(hub, L.no, K.rot); }); });
+    ordemCmd.forEach(function (id, ci) { var K = cmds[id]; K.rot = "R" + (ci + 1); K.luminarias.forEach(function (L) { poe(L.viaInt || hub, L.no, K.rot); }); });
     caixasInt.forEach(function (cx) {
       var i = -1; arestasN.forEach(function (a, k) { if (a.tipo === "interruptor" && a.b === cx.no) i = k; }); if (i < 0) return;
       var precisaF = false;
       cx.mods.forEach(function (m) {
         var K = cmds[m.cmd], j = m.ordem;
-        if (m.esquema === "simples") { precisaF = true; cond[i].push(K.rot); }
+        /* (o retorno do comando cujas luminárias saem TODAS desta caixa — a arandela da fachada — não sobe ao hub) */
+        if (m.esquema === "simples") { precisaF = true; if (!K.luminarias.every(function (L) { return L.viaInt === cx.no; })) cond[i].push(K.rot); }
         else if (m.esquema === "paralelo" && j === 0) { precisaF = true; cond[i].push(K.rot + "a" + (j + 1), K.rot + "b" + (j + 1)); }
         else if (m.esquema === "paralelo") { cond[i].push(K.rot + "a" + j, K.rot + "b" + j, K.rot); }
         else { cond[i].push(K.rot + "a" + j, K.rot + "b" + j, K.rot + "a" + (j + 1), K.rot + "b" + (j + 1)); }

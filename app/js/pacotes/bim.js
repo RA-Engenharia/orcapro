@@ -122193,7 +122193,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrcModelo;
 try {
 (function (global) {
 "use strict";
-var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1071,
+var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1072,
 chaves: {
 "adaptador_caixa|pvc_soldavel|agua:reservacao|110x4": [["94715","UN","ADAPTADOR COM FLANGES LIVRES, PVC, SOLDÁVEL, DN 110 MM X 4\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "adaptador_caixa|pvc_soldavel|agua:reservacao|20x1/2": [["94783","UN","ADAPTADOR COM FLANGE E ANEL DE VEDAÇÃO, PVC, SOLDÁVEL, DN 20 MM X 1/2\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO.",{}]],
@@ -122800,6 +122800,7 @@ chaves: {
 "juncao|pvc_serie_r|pluvial:ramal|40": [["89561","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 40 MM, JUNTA SOLDÁVEL, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "juncao|pvc_serie_r|pluvial:ramal|50": [["89563","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "juncao|pvc_serie_r|pluvial:ramal|75": [["89565","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 X 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
+"luminaria|arandela_tartaruga|parede|6": [["97607","UN","LUMINÁRIA ARANDELA TIPO TARTARUGA, DE SOBREPOR, COM 1 LÂMPADA LED DE 6 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
 "luminaria|painel_60x60|embutir|-": [["105542","UN","LUMINÁRIA LED DE EMBUTIR - QUADRADA 60X60CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
 "luminaria|painel_60x60|sobrepor|-": [["105543","UN","LUMINÁRIA LED DE SOBREPOR - QUADRADA *60X60*CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
 "luminaria|plafon_circular|sobrepor|12/13": [["103782","UN","LUMINÁRIA TIPO PLAFON CIRCULAR, DE SOBREPOR, COM LED DE 12/13 W - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
@@ -126486,6 +126487,7 @@ return pts;
 }
 function grupoPadrao(f, av) {
 var v = (av && av.valores) || {}, s = semAcento(txt(f.famId) + " " + txt(v.Modelo) + " " + txt(v.Tipo_luz) + " " + txt(f.tipoId)).toLowerCase();
+if (txt(f.inst && f.inst.Ambiente_ligacao)) return "Externa";
 if (/sanca|fita/.test(s)) return "Sanca";
 if (/ventilador/.test(s)) return "Ventilador";
 if (/arandela/.test(s)) return "Arandela";
@@ -126498,7 +126500,8 @@ var out = [];
 arr(estado && estado.familias).forEach(function (f) {
 if (!f || f.host) return;
 var av = avaliar(aval, f); if (!av || !av.mep || av.mep.peca !== "luminaria") return;
-if (!dentro({ x: num(f.x, 0), z: num(f.z, 0) }, amb.calc.contorno)) return;
+var lig0 = txt(f.inst && f.inst.Ambiente_ligacao);
+if (lig0 ? lig0 !== String(amb.id) : !dentro({ x: num(f.x, 0), z: num(f.z, 0) }, amb.calc.contorno)) return;
 if (num(f.y, 0) < base - 0.5 || num(f.y, 0) > teto) return;
 var B = BI(), cs = B && B.conectoresDe ? B.conectoresDe(av, f) : [], k = cs.filter(function (q) { return q.sistema === "eletrica"; })[0];
 if (k && k.y > teto) return;
@@ -126787,8 +126790,9 @@ out.adotadas = (out.adotadas || []).concat([ad.id]);
 return ad.id;
 }
 if (naParede) {
-var idA = poeCaixa({ op: "peca", id: id, peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: r4(con.x), y: r4(con.y), z: r4(con.z), rotY: r4(num(L.f.rotY, 0)), alturaPiso: r4(con.y - base) }, "ponto_luz", ["caixa_4x2", "caixa_4x4"], con.y);
-nos[L.no] = { x: con.x, y: con.y, z: con.z, parede: true, caixa: idA, lum: L.f.id };
+var frA = [Math.sin(num(L.f.rotY, 0)), Math.cos(num(L.f.rotY, 0))], cA = { x: con.x - 0.03 * frA[0], y: con.y, z: con.z - 0.03 * frA[1] };
+var idA = poeCaixa({ op: "peca", id: id, peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: r4(cA.x), y: r4(con.y), z: r4(cA.z), rotY: r4(num(L.f.rotY, 0)), alturaPiso: r4(con.y - base) }, "ponto_luz", ["caixa_4x2", "caixa_4x4"], con.y);
+nos[L.no] = { x: cA.x, y: con.y, z: cA.z, parede: true, caixa: idA, lum: L.f.id };
 } else {
 var embutir = /embutir/.test(semAcento(v.Instalacao).toLowerCase()) || /spot/.test(txt(v.Modelo));
 var yRunL = noTetoLocal({ x: con.x, y: yRun, z: con.z }).y;
@@ -126808,11 +126812,17 @@ L.inst = inst;
 function compsDe(N) { if (!redeEx || !N) return []; var o2 = []; if (N.caixa != null) { var c0 = redeEx.deCaixa(N.caixa); if (c0 != null) o2.push(c0); } if (N.lum != null) { var c1 = redeEx.dePonto("L:" + N.lum); if (c1 != null) o2.push(c1); } return o2; }
 function jaLigadas(a, b) { var A2 = compsDe(a), B2 = compsDe(b); return A2.some(function (x) { return B2.indexOf(x) >= 0; }); }
 function man(a, b) { return Math.abs((b.x - a.x) * ctx.eixos[0].x + (b.z - a.z) * ctx.eixos[0].z) + Math.abs((b.x - a.x) * ctx.eixos[1].x + (b.z - a.z) * ctx.eixos[1].z); }
-var dentroArv = [lums[0].no], fora = lums.slice(1).map(function (L) { return L.no; });
+var extL = lums.filter(function (L) { return nos[L.no].parede && txt(L.f.inst && L.f.inst.Ambiente_ligacao); });
+if (extL.length === lums.length) extL = [];
+var lumsArv = lums.filter(function (L) { return extL.indexOf(L) < 0; });
+var dentroArv = [lumsArv[0].no], fora = lumsArv.slice(1).map(function (L) { return L.no; });
 while (fora.length) {
 var best = null;
 dentroArv.forEach(function (a) { fora.forEach(function (b) { var dd = jaLigadas(nos[a], nos[b]) ? 0 : man(nos[a], nos[b]); if (!best || dd < best.d) best = { a: a, b: b, d: dd }; }); });
-var ar = { a: best.a, b: best.b, trechos: [], tipo: "luz" }, A = nos[best.a], Bn = nos[best.b];
+ligaLuz(best.a, best.b); dentroArv.push(best.b); fora.splice(fora.indexOf(best.b), 1);
+}
+function ligaLuz(a0, b0) {
+var ar = { a: a0, b: b0, trechos: [], tipo: "luz" }, A = nos[a0], Bn = nos[b0];
 if (jaLigadas(A, Bn)) ar.existente = true;
 else if (A.parede || Bn.parede) {
 var pA = A.parede ? [{ x: A.x, y: A.y + 0.05, z: A.z }, { x: A.x, y: yRun, z: A.z }] : [{ x: A.x, y: yRun, z: A.z }];
@@ -126820,12 +126830,12 @@ var pB = Bn.parede ? [{ x: Bn.x, y: yRun, z: Bn.z }, { x: Bn.x, y: Bn.y + 0.05, 
 var rr = rotaOrto(ctx, pA[pA.length - 1], pB[0], yRun, cfg); conflito(rr, "entre os pontos de luz");
 trechos(pA.slice(0, -1).concat(rr.pts).concat(pB.slice(1)).map(function (p) { return { x: r4(p.x), y: r4(p.y), z: r4(p.z) }; }), vertOuDeitado(aplTeto), ar);
 } else { var r0 = rotaOrto(ctx, A, Bn, yRun, cfg); conflito(r0, "entre os pontos de luz"); trechos(r0.pts, aplTeto, ar); }
-arestasN.push(ar); dentroArv.push(best.b); fora.splice(fora.indexOf(best.b), 1);
+arestasN.push(ar);
 }
 function sobeHub(N) { return N && N.parede && N.y < yRun - 0.05 ? [{ x: r4(N.x), y: r4(N.y + 0.05), z: r4(N.z) }] : []; }
 var hInt = num((V("alturaInterruptor") || {}).valor, 1.00);
 var cgI = caixasInt.length ? { x: caixasInt.reduce(function (s, q) { return s + q.pt.x; }, 0) / caixasInt.length, z: caixasInt.reduce(function (s, q) { return s + q.pt.z; }, 0) / caixasInt.length } : ctx.c;
-var hub = lums.map(function (L) { return L.no; }).sort(function (a, b) { return man(nos[a], cgI) - man(nos[b], cgI); })[0];
+var hub = lumsArv.map(function (L) { return L.no; }).sort(function (a, b) { return (nos[a].parede ? 1 : 0) - (nos[b].parede ? 1 : 0) || man(nos[a], cgI) - man(nos[b], cgI); })[0];
 var famInt = [];
 caixasInt.forEach(function (cx, k) {
 var p = cx.pt, n = p.n, th = Math.atan2(n.x, n.z), ids = cx.mods.map(function (m) { return m.cmd; }), esq = cx.mods.map(function (m) { return m.esquema; });
@@ -126865,6 +126875,27 @@ trechos(sobeHub(H).concat(r1.pts).concat(desce.slice(1)), vertOuDeitado(aplTeto)
 }
 arestasN.push(ar);
 });
+function cruzaVao(S0, N0) { for (var t = 0.15; t <= 0.851; t += 0.1) if (sobreVao(S0.x + (N0.x - S0.x) * t, S0.z + (N0.z - S0.z) * t)) return true; return false; }
+function sobreVao(x, z) { return ctx.vaos.some(function (v) { var dd = (x - v.D.x) * v.ux.x + (z - v.D.z) * v.ux.z, dn = Math.abs((x - v.D.x) * v.nR.x + (z - v.D.z) * v.nR.z); return dn < v.esp + 0.05 && Math.abs(dd) < v.W / 2 + num(v.batente, 0) + 0.03; }); }
+extL.forEach(function (L) {
+var N = nos[L.no], cid = ordemCmd.filter(function (k) { return cmds[k].luminarias.indexOf(L) >= 0; })[0];
+var sw = caixasInt.filter(function (cx) { return cx.no && cx.mods.some(function (m) { return m.cmd === cid && m.esquema === "simples"; }); })
+.map(function (cx) { var S0 = nos[cx.no]; return { cx: cx, S: S0, d: Math.sqrt(Math.pow(S0.x - N.x, 2) + Math.pow(S0.z - N.z, 2)) }; })
+.filter(function (q) { return q.d <= 1.5 && N.y > q.S.y + 0.15 && !sobreVao(N.x, N.z) && !cruzaVao(q.S, N); }).sort(function (a, b) { return a.d - b.d; })[0];
+if (!sw) {
+var bN = null; dentroArv.forEach(function (a) { var dd = jaLigadas(nos[a], N) ? 0 : man(nos[a], N); if (!bN || dd < bN.d) bN = { a: a, d: dd }; });
+ligaLuz(bN.a, L.no); dentroArv.push(L.no); return;
+}
+L.viaInt = sw.cx.no;
+var S = sw.S, ar = { a: sw.cx.no, b: L.no, trechos: [], tipo: "luz", viaInt: true };
+if (jaLigadas(S, N)) ar.existente = true;
+else {
+var nS = S.n || { x: 0, z: 1 }, tg = { x: nS.z, z: -nS.x }, sg = (N.x - S.x) * tg.x + (N.z - S.z) * tg.z < 0 ? -1 : 1;
+var lado = { x: S.x + sg * tg.x * 0.03, y: S.y, z: S.z + sg * tg.z * 0.03 };
+trechos([lado, { x: N.x, y: S.y, z: N.z }, { x: N.x, y: N.y - 0.05, z: N.z }].map(function (q) { return { x: r4(q.x), y: r4(q.y), z: r4(q.z) }; }), "parede", ar);
+}
+arestasN.push(ar);
+});
 if (!regraExistentes) ctx.existentes.forEach(function (e) {
 if (adotados[e.id]) return;
 if (e.auto) {
@@ -126877,8 +126908,8 @@ var fontes = [], circuito = null;
 quadrosDe(estado, aval, base).forEach(function (q) { fontes.push({ tipo: "quadro", id: q.f.id, p: { x: q.con.x, y: q.con.y, z: q.con.z } }); });
 if (modoAlim !== "piso") outros.forEach(function (r) { if (r.entrada && Math.abs(num(r.entrada.y, 0) - yRun) < 1.0 && r.circuito && (circProj ? r.circuito === circProj : (porCirc[r.circuito] || 0) + carga <= lim)) fontes.push({ tipo: "ligacao", id: r.id, circuito: r.circuito, nome: r.nomeAmb, p: r.entrada }); });
 var entradaNo = modoAlim === "piso" && caixasInt.length ? caixasInt[0].no : null, fonte = null;
-fontes.forEach(function (F) { var de = entradaNo ? nos[entradaNo] : lums.map(function (L) { return nos[L.no]; }).sort(function (a, b) { return d2(a, F.p) - d2(b, F.p); })[0]; var dd = d2(de, F.p); if (!fonte || dd < fonte.d - 1e-6 || (Math.abs(dd - fonte.d) < 1e-6 && F.tipo === "ligacao")) fonte = { F: F, d: dd, de: de }; });
-if (!entradaNo) entradaNo = fonte ? lums.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], fonte.F.p) - d2(nos[b], fonte.F.p); })[0] : (ctx.entrada ? lums.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], ctx.entrada.D) - d2(nos[b], ctx.entrada.D); })[0] : lums[0].no);
+fontes.forEach(function (F) { var de = entradaNo ? nos[entradaNo] : lumsArv.map(function (L) { return nos[L.no]; }).sort(function (a, b) { return d2(a, F.p) - d2(b, F.p); })[0]; var dd = d2(de, F.p); if (!fonte || dd < fonte.d - 1e-6 || (Math.abs(dd - fonte.d) < 1e-6 && F.tipo === "ligacao")) fonte = { F: F, d: dd, de: de }; });
+if (!entradaNo) entradaNo = fonte ? lumsArv.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], fonte.F.p) - d2(nos[b], fonte.F.p); })[0] : (ctx.entrada ? lumsArv.map(function (L) { return L.no; }).sort(function (a, b) { return d2(nos[a], ctx.entrada.D) - d2(nos[b], ctx.entrada.D); })[0] : lums[0].no);
 var E = nos[entradaNo], arA = { a: entradaNo, b: "SRC", trechos: [], tipo: "alimentacao" };
 if (fonte && fonte.F.tipo === "ligacao") circuito = fonte.F.circuito;
 else { var livres = Object.keys(porCirc).filter(function (k) { return porCirc[k] + carga <= lim; }).sort(); circuito = livres[0] || ("C" + (Object.keys(porCirc).reduce(function (m, k) { return Math.max(m, num(k.replace(/\D/g, ""), 0)); }, 0) + 1)); }
@@ -126920,13 +126951,13 @@ var cond = arestasN.map(function () { return []; });
 function poe(a, b, rot) { if (pai[a] === undefined || pai[b] === undefined) return; caminhoAr(a, b).forEach(function (i) { if (i != null && cond[i].indexOf(rot) < 0) cond[i].push(rot); }); }
 if (caixasInt.length) poe("SRC", hub, "F");
 lums.forEach(function (L) { poe("SRC", L.no, "N"); poe("SRC", L.no, "T"); });
-ordemCmd.forEach(function (id, ci) { var K = cmds[id]; K.rot = "R" + (ci + 1); K.luminarias.forEach(function (L) { poe(hub, L.no, K.rot); }); });
+ordemCmd.forEach(function (id, ci) { var K = cmds[id]; K.rot = "R" + (ci + 1); K.luminarias.forEach(function (L) { poe(L.viaInt || hub, L.no, K.rot); }); });
 caixasInt.forEach(function (cx) {
 var i = -1; arestasN.forEach(function (a, k) { if (a.tipo === "interruptor" && a.b === cx.no) i = k; }); if (i < 0) return;
 var precisaF = false;
 cx.mods.forEach(function (m) {
 var K = cmds[m.cmd], j = m.ordem;
-if (m.esquema === "simples") { precisaF = true; cond[i].push(K.rot); }
+if (m.esquema === "simples") { precisaF = true; if (!K.luminarias.every(function (L) { return L.viaInt === cx.no; })) cond[i].push(K.rot); }
 else if (m.esquema === "paralelo" && j === 0) { precisaF = true; cond[i].push(K.rot + "a" + (j + 1), K.rot + "b" + (j + 1)); }
 else if (m.esquema === "paralelo") { cond[i].push(K.rot + "a" + j, K.rot + "b" + j, K.rot); }
 else { cond[i].push(K.rot + "a" + j, K.rot + "b" + j, K.rot + "a" + (j + 1), K.rot + "b" + (j + 1)); }
@@ -149568,7 +149599,7 @@ out.push({ id: c.id, ifc: ifcCx(c.sistema), malhas: [m], disciplina: discDe(c.si
 R.pecas.forEach(function (k) {
 var P = I.PECAS[k.peca], cor = P.sistemas[0] === "eletrica" ? I.COR_CAIXA_ELETRICA : I.SISTEMAS[k.sistema].cor, m;
 if (P.forma === "caixa") { m = new THREE.Mesh(new THREE.BoxGeometry(P.w, P.hh, P.d), self._mat(THREE, cor)); m.position.set(k.x, k.y, k.z); m.rotation.y = k.rotY || 0; }
-else { m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, P.h, 18), self._mat(THREE, cor)); m.position.set(k.x, k.y - P.h / 2, k.z); }
+else { m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, P.h, 18), self._mat(THREE, cor)); m.position.set(k.x, k.peca === "caixa_octogonal" ? k.y + P.h / 2 : k.y - P.h / 2, k.z); }
 out.push({ id: k.id, ifc: P.ifc, malhas: [m], disciplina: P.sistemas[0] === "eletrica" ? "eletrica" : "hidraulica", nome: (k.peca === "caixa_inspecao" && I.itemPeca ? (I.itemPeca(k).nome || P.nome) : P.nome + (k.dn && k.dn !== "-" ? " " + k.dn.replace(/x/g, "×") : "")) + " (" + k.id + ")", qto: { contagem: 1 } });
 });
 R.conectores.forEach(function (k) {
@@ -149691,7 +149722,7 @@ var FM = W && W.BimFamMalhas, fid = { caixa_4x2: "ele-caixa-4x2", caixa_4x4: "el
 if (!FM || !W.EleFamilias || typeof famAval !== "function" || !P) return null;
 try {
 var av = famAval(fid, k.material === "metalica" ? "metal" : "pvc", { Altura_montagem: 0 }), r = k.rotY || 0, d = P.forma === "caixa" ? P.d / 2 : 0;
-return av && av.solidos && av.solidos.length ? FM(av, { x: k.x + Math.sin(r) * d, y: P.forma === "caixa" ? k.y : k.y - P.h, z: k.z + Math.cos(r) * d, rotY: r, inst: {} }, null) : null;
+return av && av.solidos && av.solidos.length ? FM(av, { x: k.x + Math.sin(r) * d, y: k.y, z: k.z + Math.cos(r) * d, rotY: r, inst: {} }, null) : null;
 } catch (e) { return null; }
 },
 _mat: function (THREE, cor) {
@@ -149959,7 +149990,7 @@ else if (P.sistemas[0] === "eletrica" && (ms = self._caixaFam(k, famAval, THREE)
 else {
 var m;
 if (P.forma === "caixa") { m = new THREE.Mesh(new THREE.BoxGeometry(P.w, P.hh, P.d), self._mat(THREE, cor)); m.position.set(k.x, k.y, k.z); m.rotation.y = k.rotY || 0; }
-else { var hh = P.profVariavel && k.prof ? k.prof : P.h; m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, hh, 18), self._mat(THREE, cor)); m.position.set(k.x, k.y - hh / 2, k.z); }
+else { var hh = P.profVariavel && k.prof ? k.prof : P.h; m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, hh, 18), self._mat(THREE, cor)); m.position.set(k.x, k.peca === "caixa_octogonal" ? k.y + hh / 2 : k.y - hh / 2, k.z); }
 ms = [m];
 }
 out.push({ id: k.id, ifc: P.ifc, malhas: papel(ms, "peca"), disciplina: P.sistemas[0] === "eletrica" ? "eletrica" : "hidraulica", nome: P.nome + (k.dn && k.dn !== "-" ? " " + k.dn.replace(/x/g, "×") : "") + " (" + k.id + ")", qto: { contagem: 1 } });
@@ -207299,7 +207330,8 @@ try { tris = THREE.ShapeUtils.triangulateShape(O.map(V), [H.map(V)]); } catch (e
 var todos = O.concat(H);
 tris.forEach(function (t) { t.forEach(function (k) { pos.push(todos[k][0], s.cotaFaixa, todos[k][1]); }); });
 if (pos.length) addMesh(new THREE.Mesh(P3._geo(THREE, pos), m), s.id, "IFCCOVERING", m);
-if (s.luzEf) for (i = 0; i < n; i++) {
+var fitaFam = arr(st.familias).some(function (f) { return f && f.famId === "ra-ilum-fita" && f.inst && String(f.inst.Sanca) === String(s.id); });
+if (s.luzEf && !fitaFam) for (i = 0; i < n; i++) {
 var a = I[i], b = I[(i + 1) % n], dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz); if (!(L > 0.05)) continue;
 var nxx = -dz / L, nzz = dx / L, off = 0.035;
 var cx = (a.x + b.x) / 2 - nxx * off, cz = (a.z + b.z) / 2 - nzz * off, bx = new THREE.Mesh(new THREE.BoxGeometry(L, 0.012, 0.02), led);
@@ -262756,6 +262788,10 @@ alturaAlta: { valor: 2.10, nivel: "C", rotulo: "Tomada alta (m)", fonte: "padrã
 alturaInterruptor: { valor: 1.00, nivel: "A", item: "NBR 9050:2020 4.6.9, Figura 26", rotulo: "Interruptor (m do piso)", fonte: "ABNT NBR 9050:2020, 4.6.9 e Figura 26 (interruptor de 0,60 a 1,00 m; adotado o topo da faixa) — a NBR 5410:2004 não fixa altura. ⚠ UMA altura para o \"Lançar pontos\" e a \"Ligação da iluminação\" (integração n23, 23/10/2026: eram 1,20 m aqui e 1,00 m lá — dois interruptores na mesma porta em alturas diferentes)" },
 sobreBancada: { valor: 0.20, nivel: "C", rotulo: "Tomada sobre bancada: acima do tampo (m)", fonte: "decisão RA da pesquisa (0,15–0,25 m; faixa 1,10–1,30 m, orçada como média)" },
 alturaChuveiro: { valor: 2.20, nivel: "C", rotulo: "Chuveiro elétrico: caixa de ligação direta (m)", fonte: "decisão RA: logo acima do ponto d'água, faixa alta da pesquisa (2,00–2,25 m); ligação direta, sem tomada (NBR 5410 9.5.2.3); no volume, só a caixa do próprio aparelho (9.1.4.2.4)" },
+alturaArandelaExt: { valor: 2.00, nivel: "C", rotulo: "Iluminação externa: arandela da porta que dá para fora, do piso ao centro (m)", fonte: "padrão RA (18/12/2026): a altura de fábrica da arandela externa tartaruga da biblioteca (faixa usual 1,80–2,20 m), ao lado da porta, do lado da maçaneta" },
+afastArandela: { valor: 0.25, nivel: "C", rotulo: "Iluminação externa: do batente da porta ao centro da arandela (m)", fonte: "padrão RA (18/12/2026)" },
+alturaRefletor: { valor: 2.40, nivel: "C", rotulo: "Área externa aberta: refletor na parede, do piso ao centro (m)", fonte: "padrão RA (18/12/2026): a altura de fábrica do refletor LED da biblioteca" },
+luzExtAreaPorPonto: { valor: 30, nivel: "C", rotulo: "Área externa aberta: um refletor LED 50 W a cada (m²)", fonte: "padrão RA (18/12/2026), no mínimo 1 por área — confira com o cliente o nível de iluminação que ele quer" },
 afastBox: { valor: 0.60, nivel: "N", item: "NBR 5410 9.1.4.3.1 + 9.1.2.1 (Figuras 16 a 18)", rotulo: "Banheiro: tomada/interruptor fora dos volumes 0, 1 e 2 — o volume 2 vai 0,60 m além do box/banheira (m)", fonte: F_NBR + "; tomada só no volume 3, com DR ≤ 30 mA (9.1.4.3.2 c); 0,60 m da porta de cabine pré-fabricada (9.1.4.3.3)" },
 raioVolume1: { valor: 0.60, nivel: "N", item: "NBR 5410 9.1.2.1, Figura 18", rotulo: "Chuveiro sem box modelado: volume 1 = raio em volta da saída do chuveiro (m)", fonte: F_NBR },
 saidaChuveiro: { valor: 0.30, nivel: "C", rotulo: "Saída do chuveiro: afastamento da parede (m)", fonte: "critério RA (o crivo usual fica a 0,30 m da parede)" },
@@ -262836,7 +262872,7 @@ return null;
 }
 function sim(v) { return v === true || v === "true" || v === 1 || v === "1" || v === "sim"; }
 var APARELHOS = [
-{ id: "chuveiro_220", rotulo: "Chuveiro elétrico", fam: /^hid-chuveiro$/, quando: function (v, i) { return sim(v.Eletrico) || sim(i.Eletrico); }, potW: 6000, tensao: 220, altura: "chuveiro", cemig: "Tabela 8A", forcaDireta: true, noVolume: true },
+{ id: "chuveiro_220", rotulo: "Chuveiro elétrico", fam: /^(hid-chuveiro|hid-ducha-eletrica|ra-chuveiro)$/, quando: function (v, i) { return sim(v.Eletrico) || sim(i.Eletrico); }, potW: 6000, tensao: 220, altura: "chuveiro", cemig: "Tabela 8A", forcaDireta: true, noVolume: true },
 { id: "forno_embutir", rotulo: "Forno elétrico de embutir", fam: /^ra-coz-torre-quente$/, potW: 4500, tensao: 220, altura: "baixa", cemig: "Tabela 8A", lateral: -0.15 },
 { id: "micro_ondas", rotulo: "Micro-ondas", fam: /^ra-coz-torre-quente$/, quando: function (v, i) { return !(v.Com_micro === false || i.Com_micro === false); }, potW: 750, tensao: 127, altura: "alta", cemig: "Tabela 8A", lateral: 0.15, sufixo: "mo" },
 { id: "fogao_4_bocas", rotulo: "Cooktop elétrico (4 bocas)", fam: /^ra-coz-inferior$/, quando: function (v) { return sim(v.Com_cooktop) && num(v.Comprimento, 0) >= 1.8; }, potW: 4 * 1500, tensao: 220, altura: "baixa", cemig: "Tabela 8A (1.500 W por queimador × 4)", confirmar: "cooktop: confirme se é elétrico (indução) e a potência da placa — se for a gás, apague este ponto", posLocal: "cooktop" },
@@ -262846,7 +262882,9 @@ var APARELHOS = [
 { id: "ar_condicionado", rotulo: "Ar-condicionado", fam: /^ra-clim-(evap-[a-z]+|janela)$/, potW: "btu", tensao: 220, altura: "alta", cemig: "Tabela 9" },
 { id: "ar_condensadora", rotulo: "Ar-condicionado (condensadora)", fam: /^ra-clim-condensadora(-multi)?$/, potW: null, tensao: 220, altura: "media", cemig: "placa do fabricante", forcaDireta: true, confirmar: "condensadora: confirme no manual do modelo se a alimentação vem da condensadora ou da evaporadora" },
 { id: "hidromassagem", rotulo: "Banheira de hidromassagem (motor)", fam: /^ra-banho-hidromassagem$/, potW: null, tensao: 220, altura: "baixa", forcaDireta: true, noVolume: true },
-{ id: "bomba_dagua", rotulo: "Bomba d'água", fam: /^hid-bomba$/, potW: null, tensao: 220, altura: "baixa", forcaDireta: true }
+{ id: "bomba_dagua", rotulo: "Bomba d'água", fam: /^(hid-bomba|hid-motobomba-centrifuga|hid-bomba-submersivel)$/, potW: null, tensao: 220, altura: "baixa", forcaDireta: true },
+{ id: "boiler_eletrico", rotulo: "Aquecedor elétrico de acumulação (boiler)", fam: /^hid-boiler-eletrico$/, potW: null, tensao: 220, altura: "media", cemig: "placa do fabricante (Potencia_W do catálogo do Hidro)", forcaDireta: true, aquecimento: true },
+{ id: "bomba_dreno", rotulo: "Bomba de dreno do ar-condicionado", fam: /^ra-clim-bomba-dreno$/, potW: null, tensao: 220, altura: "alta", cemig: "placa do fabricante", confirmar: "bomba de dreno: em muitos modelos ela é alimentada pela própria evaporadora — confirme no manual e apague este ponto se for o caso" }
 ];
 var V2 = null, V2src = null, V2n = -1;
 function condicaoV2(c, v, i) {
@@ -262875,7 +262913,7 @@ var v = valores || {}, i = inst || {}, out = [];
 APARELHOS.concat(aparelhosV2()).forEach(function (a) { if (a.fam.test(String(famId || "")) && (!a.quando || a.quando(v, i))) out.push(a); });
 return out;
 }
-function chuveiroIndefinido(famId) { return /^ra-chuveiro$/.test(String(famId || "")); }
+function chuveiroIndefinido(famId, inst) { return /^ra-chuveiro$/.test(String(famId || "")) && !(inst && inst.Eletrico !== undefined && inst.Eletrico !== null && inst.Eletrico !== ""); }
 function tomadaPara(potW, tensaoV, C, forcaDireta) {
 C = C || CRITERIOS;
 if (forcaDireta) return { ligacao: "direta", tipoId: null, corrente: potW && tensaoV ? potW / tensaoV : null };
@@ -262893,6 +262931,17 @@ var tom = tomadaPara(potW, def.tensao, C, def.forcaDireta);
 var exclusivo = !potW || tom.ligacao === "direta" || (tom.corrente != null && tom.corrente > C.correnteExclusivo.valor + 1e-9);
 return { potW: potW, pAr: pAr, tom: tom, exclusivo: exclusivo };
 }
+function placaDe(def, inst, valores, irmaos) {
+var I = inst || {}, V = valores || {}, prim = !def.sufixo, so = (irmaos || 1) === 1;
+var wI = prim ? num(I.Potencia_W, 0) : 0, tI = prim ? num(I.Tensao_V, 0) : 0, wV = so ? num(V.Potencia_W, 0) : 0, tV = so ? num(V.Tensao_V, 0) : 0;
+var w = wI > 0 ? wI : wV, t = tI > 0 ? tI : tV;
+return { potW: w > 0 && w !== def.potW ? w : 0, tensao: t > 0 && t !== def.tensao ? t : 0 };
+}
+function comPlaca(def, inst, valores, irmaos) {
+var pl = placaDe(def, inst, valores, irmaos); if (!pl.potW && !pl.tensao) return def;
+var o = {}; Object.keys(def).forEach(function (k) { o[k] = def[k]; });
+if (pl.potW) o.potW = pl.potW; if (pl.tensao) o.tensao = pl.tensao; o.placa = pl; return o;
+}
 function alturaDe(chave, C) {
 C = C || CRITERIOS;
 if (typeof chave === "number" && isFinite(chave)) return chave;
@@ -262902,14 +262951,14 @@ var FIXO = /guarda-roupa|closet|^ra-coz-|armario|estante|^ra-banho-bancada|^ra-b
 var BANCADA = /^ra-coz-inferior$|^ra-bancada$|^ra-banho-bancada$|^ra-marm-bancada-|^hid-lavatorio|^hid-cuba-apoio$|^ra-lavatorio/;
 var LAVATORIO = /^hid-lavatorio|^hid-cuba-apoio$|^ra-lavatorio|^ra-banho-bancada$|^ra-marm-bancada-banho$/;
 var PIA = /^hid-pia-cozinha$|^ra-coz-inferior$|^ra-bancada$|^ra-marm-bancada-cozinha$/;
-var BOX = /^ra-banho-box$|^ra-banho-hidromassagem$/, CHUVEIRO = /^hid-chuveiro$|^ra-chuveiro$/;
+var BOX = /^ra-banho-box$|^ra-banho-hidromassagem$/, CHUVEIRO = /^hid-chuveiro$|^hid-ducha-eletrica$|^ra-chuveiro$/;
 var EleRegras = {
 NIVEIS: NIVEIS, CRITERIOS: CRITERIOS, GRUPO: GRUPO, ROT_GRUPO: ROT_GRUPO, APARELHOS: APARELHOS, AR_CONDICIONADO: AR_CONDICIONADO,
 FIXO: FIXO, BANCADA: BANCADA, LAVATORIO: LAVATORIO, PIA: PIA, BOX: BOX, CHUVEIRO: CHUVEIRO,
 NORMA: NORMA, FONTES: { NBR: F_NBR, PROCOBRE: F_PROCOBRE, TCC: F_TCC, SINAPI: F_SINAPI, CEMIG: F_CEMIG, ENG360: F_ENG360 },
 rotuloNivel: rotuloNivel, citar: citar, criterios: criterios, classificar: classificar,
 vaIluminacao: vaIluminacao, nLuminarias: nLuminarias, nTug: nTug, regraTug: regraTug, vaTug: vaTug,
-aparelhosDe: aparelhosDe, chuveiroIndefinido: chuveiroIndefinido, tomadaPara: tomadaPara, tueDe: tueDe, alturaDe: alturaDe, potenciaAr: potenciaAr, arr: arr
+aparelhosDe: aparelhosDe, chuveiroIndefinido: chuveiroIndefinido, placaDe: placaDe, comPlaca: comPlaca, tomadaPara: tomadaPara, tueDe: tueDe, alturaDe: alturaDe, potenciaAr: potenciaAr, arr: arr
 };
 global.EleRegras = EleRegras;
 if (typeof module !== "undefined" && module.exports) module.exports = EleRegras;
@@ -263011,11 +263060,12 @@ var zc = fid === "ra-coz-inferior" ? num(va.Profundidade, 0.6) / 2 : 0;
 L.pias.push({ id: id, p: local(f, xc, zc), pav: pav, estimada: fid !== "hid-pia-cozinha" });
 }
 if (R.LAVATORIO.test(fid)) L.lavatorios.push({ id: id, p: local(f, 0, cx && isFinite(cx.z0) && cx.z0 < -0.05 ? 0 : 0.2), costas: local(f, 0, cx && isFinite(cx.z0) ? cx.z0 : 0), pav: pav });
-R.aparelhosDe(fid, va, ins).forEach(function (d) {
+var apsF = R.aparelhosDe(fid, va, ins);
+apsF.forEach(function (d) {
 var ax = d.lateral || 0, pc = d.posLocal === "cooktop" ? local(f, num(va.Comprimento, 0) / 2 - Math.min(0.55, num(va.Comprimento, 0) * 0.25), 0) : local(f, ax, 0);
-L.aparelhos.push({ chave: id + (d.sufixo ? "-" + d.sufixo : ""), id: id, def: d, f: f, va: va, p: pc, dir: frente(f), pav: pav, amb: ambDe(add(pc, frente(f), 0.3), pav) || ambDe(pc, pav), pts: m ? m.pts : null });
+L.aparelhos.push({ chave: id + (d.sufixo ? "-" + d.sufixo : ""), id: id, def: d, irmaos: apsF.length, f: f, va: va, p: pc, dir: frente(f), pav: pav, amb: ambDe(add(pc, frente(f), 0.3), pav) || ambDe(pc, pav), pts: m ? m.pts : null });
 });
-if (R.chuveiroIndefinido(fid)) L.chuveirosIndef.push({ id: id, p: [num(f.x, 0), num(f.z, 0)], pav: pav, amb: ambDe(add([num(f.x, 0), num(f.z, 0)], frente(f), 0.3), pav) });
+if (R.chuveiroIndefinido(fid, ins)) L.chuveirosIndef.push({ id: id, p: [num(f.x, 0), num(f.z, 0)], pav: pav, amb: ambDe(add([num(f.x, 0), num(f.z, 0)], frente(f), 0.3), pav) });
 });
 L.pias.forEach(function (pp) { pp.semBancada = !L.bancadas.some(function (b) { return b.pav === pp.pav && dentro(pp.p, b.pts); }); });
 L.condensadorasSemPonto = [];
@@ -263170,6 +263220,24 @@ var R = RG(), E = EA(), ESQ = ER(), est = o.estado, aval = o.avaliarFam, C = R.c
 var TRc = dep("EleTracado", "./eletracado.js"), TTr = TRc && TRc.tetos && est ? TRc.tetos(est) : null, semTetoLum = {};
 C.mobiliario = !(o.criterios && (o.criterios.mobiliario === false || o.criterios.mobiliario === 0));
 var ops = [], itens = [], avisos = [], pend = [], porAmb = [], usados = {}, novos = [];
+var luzExt = !(o.criterios && (o.criterios.luzExterna === false || o.criterios.luzExterna === 0)), extFeita = {};
+var luzSanca = !(o.criterios && (o.criterios.fitaSanca === false || o.criterios.fitaSanca === 0)), sancaFeita = {};
+if (o.criterios && (o.criterios.chuveiroTodos === true || o.criterios.chuveiroTodos === 1)) {
+var defCh = R.APARELHOS.filter(function (d) { return d.id === "chuveiro_220"; })[0], jaAp = {};
+L.aparelhos.forEach(function (q) { jaAp[q.id] = 1; });
+L.chuveiros.forEach(function (ch) {
+if (jaAp[ch.id] || !defCh) return;
+ops.push({ op: "instancia", id: ch.id, inst: { Eletrico: true } });
+var pc = [num(ch.f.x, 0), num(ch.f.z, 0)];
+L.aparelhos.push({ chave: ch.id, id: ch.id, def: defCh, irmaos: 1, f: ch.f, va: {}, p: pc, dir: ch.dir, pav: ch.pav, amb: L.ambDe(add(pc, ch.dir, 0.3), ch.pav) || L.ambDe(pc, ch.pav), pts: null, porOpcao: true });
+});
+L.chuveirosIndef = L.chuveirosIndef.filter(function (q) { return !L.aparelhos.some(function (ap) { return ap.id === q.id; }); });
+L.boxes.forEach(function (bx) {
+if (L.chuveiros.some(function (ch) { return ch.pav === bx.pav && dentro(ch.p, bx.pts); })) return;
+var c0 = bx.pts.reduce(function (m, q) { return [m[0] + q[0] / bx.pts.length, m[1] + q[1] / bx.pts.length]; }, [0, 0]), aB = L.ambDe(c0, bx.pav);
+pend.push({ ambiente: aB, texto: "box " + bx.id + " sem chuveiro modelado: coloque o chuveiro do Hidro no box (com a opção \"todo chuveiro é elétrico\" ligada, o ponto sai sozinho na próxima rodada)." });
+});
+}
 arr(est && est.familias).forEach(function (f) { if (f) usados[String(f.id)] = 1; });
 arr(est && est.caixas).forEach(function (c) { if (c) usados[String(c.id)] = 1; });
 arr(est && est.instalacoes && est.instalacoes.pecas).forEach(function (k) { if (k) usados[String(k.id)] = 1; });
@@ -263182,11 +263250,13 @@ var porId = {}; L.ambientes.forEach(function (a) { porId[a.id] = a; });
 function lancar(kind, pref, a, cand, h, tipoId, extra) {
 var id = novoId(pref), base = a.base, pt = add(cand.P, cand.dir, 0.005), cx = add(cand.P, cand.dir, -0.025);
 var origem = extra && extra.origem ? extra.origem : null;
-if (kind !== "direta") ops.push({ op: "familia", id: id, famId: kind === "tomada" ? "ra-tomada" : "ra-interruptor", tipoId: tipoId, x: r4(pt[0]), y: r4(base), z: r4(pt[1]), rotY: cand.rotY, inst: origem ? { Altura_montagem: r4(h), Origem: origem } : { Altura_montagem: r4(h) } });
+var inst0 = origem ? { Altura_montagem: r4(h), Origem: origem } : { Altura_montagem: r4(h) };
+if (extra && extra.inst) Object.keys(extra.inst).forEach(function (k) { inst0[k] = extra.inst[k]; });
+if (kind !== "direta") ops.push({ op: "familia", id: id, famId: extra && extra.famId ? extra.famId : (kind === "tomada" ? "ra-tomada" : "ra-interruptor"), tipoId: tipoId, x: r4(pt[0]), y: r4(base), z: r4(pt[1]), rotY: cand.rotY, inst: inst0 });
 ops.push({ op: "peca", id: kind === "direta" ? id : id + "-cx", peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: r4(cx[0]), y: r4(base + h), z: r4(cx[1]), rotY: cand.rotY, alturaPiso: r4(h) });
 novos.push({ id: id, P: cand.P, y: h, pav: a.pav, kind: kind, t: cand.t, parede: cand.w.id, dir: cand.dir });
 var it = { id: id, tipo: kind, ambiente: a.id, ambienteNome: a.nome, tipoId: tipoId || null, altura: r4(h), parede: cand.w.id, caixa: kind === "direta" ? id : id + "-cx", regras: [] };
-Object.keys(extra || {}).forEach(function (k) { it[k] = extra[k]; });
+Object.keys(extra || {}).forEach(function (k) { if (k !== "inst") it[k] = extra[k]; });
 itens.push(it);
 return it;
 }
@@ -263200,7 +263270,7 @@ if (!cls.casou) avisos.push("\"" + a.nome + "\": nome sem tipo conhecido — use
 function livre(c, h, op) { return verificar(L, C, c, h, { exceto: op && op.exceto, semBox: op && op.semBox, novos: novos }); }
 var usadosTue = {};
 L.aparelhos.filter(function (ap) { return ap.amb === a.id; }).forEach(function (ap) {
-var d = ap.def, btu = num(ap.f.inst && ap.f.inst.Capacidade_BTUh, num(ap.va.Capacidade_BTUh, 0)), Q = R.tueDe(d, btu, C), potW = Q.potW, pAr = Q.pAr;
+var d = R.comPlaca ? R.comPlaca(ap.def, ap.f && ap.f.inst, ap.va, ap.irmaos) : ap.def, btu = num(ap.f.inst && ap.f.inst.Capacidade_BTUh, num(ap.va.Capacidade_BTUh, 0)), Q = R.tueDe(d, btu, C), potW = Q.potW, pAr = Q.pAr;
 var tom = Q.tom, pref = "elee-" + ap.chave, dMax = C.distTue.valor;
 var perto = function (q) { return (q.id === pref || !q.auto) && dist(q.p, ap.p) <= dMax + 1e-6; };
 L.pontos.concat(L.caixas).filter(function (q) { return q.id === pref && dist(q.p, ap.p) > dMax + 1e-6; }).slice(0, 1).forEach(function (q) {
@@ -263231,8 +263301,9 @@ ops.push({ op: "apagar", id: vid }); usados[vid] = 0;
 var it = lancar(tom.ligacao === "direta" ? "direta" : "tomada", pref, a, esc, h, tom.tipoId, { aparelho: ap.id, uso: "TUE", aparelhoNome: d.rotulo, origem: "aparelho " + d.rotulo.toLowerCase() });
 usadosTue[it.id] = 1; item.lancado = it.id;
 it.regras.push((Q.exclusivo ? "circuito independente do aparelho (acima de 10 A — " + R.citar(C.correnteExclusivo) + ")" : "ponto dedicado ao aparelho (" + R.rotuloNivel("C") + "; até 10 A a 9.5.3.1 não exige circuito independente)") + (tom.corrente ? "; I ≈ " + f2(tom.corrente) + " A" : ""));
-it.regras.push(potW ? "potência típica " + potW + " W em " + d.tensao + " V (" + R.FONTES.CEMIG + ", " + d.cemig + (pAr ? ", " + pAr.btuTabela + " BTU/h" : "") + " — " + R.rotuloNivel("A") + "; a placa do aparelho manda)" : "potência: a da placa do aparelho (pendente)");
-it.regras.push(tom.ligacao === "direta" ? "ligação direta (sem tomada" + (/^chuveiro/.test(d.id) ? ": aquecedor elétrico de água, NBR 5410 9.5.2.3 — " + R.rotuloNivel("N") : "") + "): caixa 4×2 " + rotAltura(h) : "tomada 2P+T " + (tom.tipoId === "t20" ? "20" : "10") + " A, " + rotAltura(h) + " (corte 10/20 A: " + R.rotuloNivel(C.correnteT20.nivel) + ")");
+it.regras.push(potW && d.placa && d.placa.potW ? "potência " + potW + " W em " + d.tensao + " V: a PLACA informada no parâmetro Potencia_W do aparelho" : potW ? "potência típica " + potW + " W em " + d.tensao + " V (" + R.FONTES.CEMIG + ", " + d.cemig + (pAr ? ", " + pAr.btuTabela + " BTU/h" : "") + " — " + R.rotuloNivel("A") + "; a placa do aparelho manda)" : "potência: a da placa do aparelho (pendente)");
+if (ap.porOpcao) it.regras.push("chuveiro marcado como elétrico pela opção \"todo chuveiro do projeto é elétrico\" (Critérios dos pontos elétricos) — " + R.rotuloNivel("C"));
+it.regras.push(tom.ligacao === "direta" ? "ligação direta (sem tomada" + (/^(chuveiro|boiler|aquecedor)/.test(d.id) ? ": aquecedor elétrico de água, NBR 5410 9.5.2.3 — " + R.rotuloNivel("N") : "") + "): caixa 4×2 " + rotAltura(h) : "tomada 2P+T " + (tom.tipoId === "t20" ? "20" : "10") + " A, " + rotAltura(h) + " (corte 10/20 A: " + R.rotuloNivel(C.correnteT20.nivel) + ")");
 it.regras.push("a ≤ " + f2(dMax) + " m do aparelho (" + R.citar(C.distTue) + "); potência atribuída = a nominal do aparelho (NBR 5410 4.2.1.2.3 c — " + R.rotuloNivel("N") + ")");
 if (d.confirmar) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": " + d.confirmar + " (" + it.id + ")." });
 if (!potW) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": " + d.rotulo + " (" + ap.id + ") sem potência conhecida — informe a da placa." + (d.potW === "btu" ? " (Capacidade em BTU/h não informada: rode o dimensionamento da climatização.)" : "") });
@@ -263363,7 +263434,27 @@ var ss = exist.map(function (p) { return perimetroDe(a.pts, p.p); }).concat(esco
 if (ss.length >= 2 && (g === "sala_dormitorio")) res.tug.maiorTrecho = r4(maiorTrecho(P, ss, abertosA));
 var luzEx = pontosDe(a, "luminaria"), nLuz = R.nLuminarias(a.area, a.alongado, a.comprimento, C), va = R.vaIluminacao(a.area, C);
 res.luz = { exigidoNorma: C.luzMinimo.valor, sugeridoRA: nLuz, existente: luzEx.length, lancado: 0, vaMinimo: va };
-if (!luzEx.length) {
+var nomeN = String(a.nome || "").toLowerCase().normalize ? String(a.nome || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") : String(a.nome || "").toLowerCase();
+var cEnt = dentro([a.cx, a.cz], a.pts) ? [a.cx, a.cz] : null;
+var abertoExt = luzExt && !luzEx.length && TTr && arr(TTr.sup).length && (g === "externa" || /descobert/.test(nomeN)) && !(cEnt && TTr.emAmb(cEnt[0], cEnt[1], num(a.base, 0), a));
+if (abertoExt) {
+var nR = Math.max(1, Math.ceil(num(a.area, 0) / C.luzExtAreaPorPonto.valor - 1e-9)), hR = C.alturaRefletor.valor, escR = [];
+var livresR = cands.filter(function (c) { return !livre(c, hR); });
+for (var kr = 0; kr < nR; kr++) {
+var alvoS = (kr + 0.5) * P / nR;
+var cR = livresR.filter(function (c) { return escR.every(function (q) { return dist(q.P, c.P) >= 2.0; }); }).sort(function (x, y) { return dCirc(x.s, alvoS) - dCirc(y.s, alvoS); })[0];
+if (cR) escR.push(cR);
+}
+escR.forEach(function (cR) {
+var itR = lancar("luminaria", "elel-" + a.id, a, cR, hR, "w50", { famId: "ele-lum-refletor", externa: true, origem: "iluminação externa (padrão RA)" });
+res.luz.lancado++;
+itR.regras.push("área externa sem teto no modelo: refletor LED 50 W na parede, virado para a área — " + R.rotuloNivel("C") + " (padrão RA: 1 a cada " + f2(C.luzExtAreaPorPonto.valor) + " m², espalhados pelo contorno, a " + f2(hR) + " m do piso)");
+itR.regras.push("carga mínima de iluminação: " + va + " VA para " + f2(a.area) + " m² (" + R.citar(C.luzVaPasso) + ")");
+});
+if (!escR.length) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": área externa sem teto e sem parede livre para o refletor — lance balizadores de piso ou postes (Infraestrutura › Iluminação) à mão." });
+else if (escR.length < nR) avisos.push("\"" + a.nome + "\": couberam " + escR.length + " de " + nR + " refletores nas paredes livres da área externa.");
+}
+if (!luzEx.length && !abertoExt) {
 var Q = a.quadro, Ls = Q.s1 - Q.s0, Lt = Q.t1 - Q.t0, pts = [];
 if (a.alongado) {
 var longoU = Ls >= Lt;
@@ -263393,6 +263484,35 @@ nLuz + " ponto(s) " + (a.alongado ? "ao longo do corredor (1 a cada " + f2(C.luz
 (a.forro ? "plafon LED 18 W de embutir (forro)" : "plafon LED 24 W de sobrepor (laje)") + " — tipo orçado pela SINAPI (" + R.rotuloNivel("A") + "); caixa octogonal no teto"] });
 });
 }
+if (luzSanca) arr(est && est.sancas).forEach(function (s) {
+if (!s || !s.ok || s.luzEf === false || sancaFeita[s.id]) return;
+var I = arr(s.interno); if (I.length < 3) return;
+var cS = I.reduce(function (m, p) { return [m[0] + num(p.x, 0) / I.length, m[1] + num(p.z, 0) / I.length]; }, [0, 0]);
+if (!dentro(cS, a.pts) || num(s.cota, 0) < num(a.base, 0) || num(s.cota, 0) > num(a.base, 0) + 8) return;
+sancaFeita[s.id] = 1;
+if (arr(est.familias).some(function (f) { return f && f.famId === "ra-ilum-fita" && f.inst && String(f.inst.Sanca) === String(s.id); })) return;
+var hF = r4(num(s.cotaFaixa, 0) - 0.015 - num(a.base, 0)), tipoF = "full19-3000", idsF = [], Lt = 0, x00 = null, z00 = null;
+for (var kf = 0; kf < I.length; kf++) {
+var p0 = I[kf], p1 = I[(kf + 1) % I.length], dx = num(p1.x, 0) - num(p0.x, 0), dz = num(p1.z, 0) - num(p0.z, 0), Lr = Math.sqrt(dx * dx + dz * dz);
+if (!(Lr > 0.05)) continue;
+var nx = -dz / Lr, nz = dx / Lr, xf = num(p0.x, 0) - nx * 0.035, zf = num(p0.z, 0) - nz * 0.035, idF = novoId("elef-" + s.id);
+ops.push({ op: "familia", id: idF, famId: "ra-ilum-fita", tipoId: tipoF, x: r4(xf), y: r4(a.base), z: r4(zf), rotY: r4(Math.atan2(-dz, dx)),
+inst: { Comprimento: r4(Lr), Altura_montagem: hF, Direcao: "cima", Sanca: String(s.id), Origem: "fita de LED da sanca " + s.id + " (padrão RA)" } });
+if (x00 === null) { x00 = xf; z00 = zf; }
+idsF.push(idF); Lt += Lr;
+}
+if (!idsF.length) return;
+var yDrv = r4(num(s.cotaFaixa, 0) + num(s.espessura, 0.0125));
+ops.push({ op: "peca", id: idsF[0] + "-cx", peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(x00), y: yDrv, z: r4(z00), rotY: 0 });
+var avF = null; try { avF = typeof aval === "function" ? aval("ra-ilum-fita", tipoF, { Comprimento: 1 }) : null; } catch (eF) { avF = null; }
+var wm = num(avF && avF.valores && avF.valores.Potencia_W_m, 0), pF = wm * Lt;
+res.luz.lancado++; res.sanca = { id: s.id, fitas: idsF.length, metros: r4(Lt), potenciaW: r4(pF) };
+itens.push({ id: idsF[0], tipo: "luminaria", ambiente: a.id, ambienteNome: a.nome, tipoId: tipoF, altura: hF, caixa: idsF[0] + "-cx", origem: "sanca " + s.id, fitas: idsF,
+regras: ["sanca " + s.id + " com luz indireta: fita de LED em " + idsF.length + " lado(s), " + f2(Lt) + " m, atrás da testeira e acendendo para a faixa de cima — " + R.rotuloNivel("C") + " (padrão RA: Stella Full LED PRO 3000 K)",
+wm ? "potência " + f2(wm) + " W/m × " + f2(Lt) + " m = " + f2(pF) + " W (catálogo do fabricante, na família); driver de no mínimo " + f2(pF * 1.2) + " W (folga de 20 % — " + R.rotuloNivel("C") + ")" : "potência: a da ficha da fita (W/m × comprimento, na família)",
+"o ponto do driver: caixa octogonal acima da faixa, no começo do 1º lado; a tensão do driver (12 ou 24 V) e o comprimento máximo por alimentação vêm da ficha da fita — confira antes de comprar",
+"comando próprio (\"Ligar a iluminação\" faz o comando Sanca: uma tecla a mais no interruptor do ambiente)"] });
+});
 var intEx = pontosDe(a, "interruptor");
 res.interruptores = { existente: intEx.length, lancado: 0 };
 if (!intEx.length) {
@@ -263468,6 +263588,32 @@ avisos.push("\"" + a.nome + "\": é passagem com " + portas.length + " portas, m
 }
 }
 }
+if (luzExt && g !== "externa") a.trechos.filter(E.externo).forEach(function (tr) {
+var w = L.porParede[tr.paredeId]; if (!w) return;
+L.vaos.filter(function (v) { return v.tipo === "porta" && v.parede === tr.paredeId && v.t >= tr.t0 - 0.02 && v.t <= tr.t1 + 0.02 && !extFeita[v.id]; }).forEach(function (dv) {
+extFeita[dv.id] = 1;
+var n = E.eixoN(w.rotY), dOut = [-n[0] * tr.lado, -n[1] * tr.lado], rOut = r4(Math.atan2(dOut[0], dOut[1])), sF = -tr.lado * w.espessura / 2, J = E.ptParede(w, dv.t, sF);
+var fora = function (p) { return dot(sub(p, J), dOut) >= -0.05; };
+var lumF = arr(est && est.familias).some(function (f) { return f && /^(ele-lum-|ra-luminaria|ra-ilum-)/.test(String(f.famId || "")) && Math.abs(num(f.y, 0) - num(a.base, 0)) < 1.5 && dist([num(f.x, 0), num(f.z, 0)], J) <= 1.5 && fora([num(f.x, 0), num(f.z, 0)]); });
+if (lumF || L.pontos.some(function (p) { return p.kind === "luminaria" && p.pav === a.pav && dist(p.p, J) <= 1.5 && fora(p.p); }) || novos.some(function (q) { return q.kind === "luminaria" && q.pav === a.pav && dist(q.P, J) <= 1.5 && fora(q.P); })) return;
+var hA = C.alturaArandelaExt.valor, sH = dv.maoDireita ? 1 : -1, off = dv.largura / 2 + C.afastArandela.valor, L2 = num(w.comprimento, 0) / 2 - 0.10, esc = null;
+var noVao = function (t, h) { return L.vaos.some(function (v2) { return v2.parede === dv.parede && Math.abs(v2.t - t) < v2.largura / 2 + 0.12 && h > v2.peitoril - 0.15 && h < v2.topo + 0.15; }); };
+[dv.t - sH * off, dv.t + sH * off].forEach(function (t, kl) { if (!esc && t >= -L2 && t <= L2 && !noVao(t, hA)) esc = { t: t, h: hA, lado: kl === 0 ? "do lado da maçaneta" : "do lado da dobradiça" }; });
+if (!esc && num(dv.topo, 2.1) + 0.30 + 0.12 < num(w.altura, 2.8)) esc = { t: dv.t, h: r4(num(dv.topo, 2.1) + 0.30), lado: "acima da porta" };
+if (!esc) { pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": a porta " + dv.id + " dá para fora, mas não há parede livre para a arandela externa ao lado nem acima dela — lance à mão." }); return; }
+var itA = lancar("luminaria", "elel-ext-" + a.id, a, { w: w, t: r4(esc.t), P: E.ptParede(w, esc.t, sF), dir: dOut, rotY: rOut, s: 0 }, esc.h, "led6",
+{ famId: "ele-lum-tartaruga", externa: true, porta: dv.id, origem: "iluminação externa da porta " + dv.id + " (padrão RA)", inst: { Ambiente_ligacao: String(a.id) } });
+res.externa = (res.externa || 0) + 1;
+itA.regras.push("porta " + dv.id + " dá para fora: arandela externa (tartaruga E27, LED 6 W — SINAPI 97607) do lado de fora, " + esc.lado + ", a " + f2(esc.h) + " m do piso — " + R.rotuloNivel("C") + " (padrão RA de iluminação externa)");
+itA.regras.push("comando: o interruptor do " + a.nome + " junto a esta porta, tecla própria (\"Ligar a iluminação\" faz o comando Externa)");
+var itI2 = itens.filter(function (x) { return x.tipo === "interruptor" && x.ambiente === a.id && x.porta === dv.id; })[0];
+if (itI2 && (itI2.tipoId === "s1" || itI2.tipoId === "s2")) {
+var novoT = itI2.tipoId === "s1" ? "s2" : "s3";
+ops.forEach(function (op) { if (op.op === "familia" && op.id === itI2.id) op.tipoId = novoT; });
+itI2.tipoId = novoT; itI2.regras.push("uma tecla a mais para a arandela externa " + itA.id + " (padrão RA)");
+}
+});
+});
 res.caixas = { retiradas: [], levadas: [] };
 L.caixas.filter(function (cx) { return cx.auto && !cx.dono && /-cx$/.test(cx.id) && cx.amb === a.id && !usadosTue[cx.id]; }).forEach(function (cx) {
 var dono = L.pontos.filter(function (p) { return p.id === cx.id.replace(/-cx$/, ""); })[0];
@@ -263538,7 +263684,8 @@ function p(cod, grav, nivel, titulo, texto, pecas, solucoes) {
 probs.push({ tipo: cod, codigo: cod, gravidade: grav, nivel: nivel, nivelRotulo: R.rotuloNivel(nivel), titulo: titulo, texto: texto, pecas: arr(pecas).map(String), solucoes: arr(solucoes) });
 }
 function gerarPara(ambId, estX) {
-var g = EAl.gerar({ estado: estX || est, avaliarFam: aval, ambientes: [ambId], criterios: o.criterios, loteId: "corr-" + ambId });
+var cr = {}; Object.keys(o.criterios || {}).forEach(function (k) { cr[k] = o.criterios[k]; }); cr.luzExterna = false; cr.fitaSanca = false; cr.chuveiroTodos = false;
+var g = EAl.gerar({ estado: estX || est, avaliarFam: aval, ambientes: [ambId], criterios: cr, loteId: "corr-" + ambId });
 return g.ok ? g.ops : [];
 }
 var Aele;
@@ -263765,7 +263912,7 @@ if (trancou("Lançar pontos elétricos")) return;
 var st = estado(), EL = global.EleAuto; if (!st || !EL) { status("O editor 3D não está aberto."); return; }
 var ids = null;
 if (modo === "sel") { ids = selecionados(st); if (!ids.length) { status("Selecione um ambiente (clique no ambiente na planta) ou use \"Em todos os ambientes\"."); return; } }
-var crit = lerCriterios(); if (global.EleAparelhos && global.EleAparelhos.cfg.mobiliario === false) crit.mobiliario = false;
+var crit = lerCriterios(); if (global.EleAparelhos && global.EleAparelhos.noCriterio) global.EleAparelhos.noCriterio(crit); else if (global.EleAparelhos && global.EleAparelhos.cfg.mobiliario === false) crit.mobiliario = false;
 var res = EL.gerar({ estado: st, avaliarFam: avaliar(), ambientes: ids, criterios: crit });
 if (!res.ok) { janela("Lançar pontos elétricos", "<p>" + esc(res.motivo) + "</p>"); status(res.motivo); return; }
 var aplicado = res.lote ? aplicar(res.lote) : false, z = res.resumo;
@@ -263819,7 +263966,10 @@ return "<tr><td>" + selo(c.nivel) + "</td><td>" + esc(c.rotulo) + (c.item ? " <s
 }).join("");
 var ov = janela("Critérios dos pontos elétricos", legenda() + '<table class="tbl" style="width:100%;border-collapse:collapse"><thead><tr><th></th><th>Critério</th><th>Valor</th><th>Fonte</th></tr></thead><tbody>' + linhas + "</tbody></table>" +
 '<p style="font-size:12px">Os números da NBR 5410 (N) e da SINAPI/CEMIG (A) não se editam aqui: mudam com a fonte. Os de critério RA (C) e sem fonte (X) valem neste aparelho.</p>' +
-(global.EleAparelhos ? '<p style="font-size:12px;margin:6px 0"><label><input type="checkbox" data-ele-pref="auto"' + (global.EleAparelhos.cfg.auto ? " checked" : "") + '> O aparelho (geladeira, chuveiro, split…) cria o próprio ponto ao ser colocado</label><br><label><input type="checkbox" data-ele-pref="mobiliario"' + (global.EleAparelhos.cfg.mobiliario ? " checked" : "") + '> Lançar também pelo mobiliário (cabeceira da cama, rack de TV, sofá, escrivaninha)</label></p>' : "") +
+(global.EleAparelhos ? '<p style="font-size:12px;margin:6px 0"><label><input type="checkbox" data-ele-pref="auto"' + (global.EleAparelhos.cfg.auto ? " checked" : "") + '> O aparelho (geladeira, chuveiro, split…) cria o próprio ponto ao ser colocado</label><br><label><input type="checkbox" data-ele-pref="mobiliario"' + (global.EleAparelhos.cfg.mobiliario ? " checked" : "") + '> Lançar também pelo mobiliário (cabeceira da cama, rack de TV, sofá, escrivaninha)</label>' +
+'<br><label><input type="checkbox" data-ele-pref="chuveiroTodos"' + (global.EleAparelhos.cfg.chuveiroTodos ? " checked" : "") + '> Todo chuveiro do projeto é elétrico (marca o chuveiro como elétrico e lança o ponto de ligação direta, 6.000 W / 220 V ou a placa)</label>' +
+'<br><label><input type="checkbox" data-ele-pref="luzExterna"' + (global.EleAparelhos.cfg.luzExterna !== false ? " checked" : "") + '> Iluminação externa (padrão RA): arandela em cada porta que dá para fora e refletores nas áreas externas sem teto</label>' +
+'<br><label><input type="checkbox" data-ele-pref="fitaSanca"' + (global.EleAparelhos.cfg.fitaSanca !== false ? " checked" : "") + '> Fita de LED nas sancas com luz (família da fita em cada lado + o ponto do driver)</label></p>' : "") +
 '<div style="display:flex;gap:8px"><button type="button" class="btn primary sm" data-ele-salvar>Salvar</button><button type="button" class="btn ghost sm" data-ele-padrao>Voltar ao padrão</button></div>');
 if (!ov) return;
 ov.addEventListener("click", function (e) {
@@ -264118,7 +264268,8 @@ var D = {
 "casar": {
 "fam": [
 "hid-chuveiro",
-"hid-ducha-eletrica"
+"hid-ducha-eletrica",
+"ra-chuveiro"
 ],
 "quando": [
 {
@@ -264283,7 +264434,9 @@ var D = {
 "rotulo": "Bomba d'água",
 "casar": {
 "fam": [
-"hid-bomba"
+"hid-bomba",
+"hid-motobomba-centrifuga",
+"hid-bomba-submersivel"
 ]
 },
 "potW": null,
@@ -264304,6 +264457,66 @@ var D = {
 },
 "circuito": "TUE-BOMBA",
 "dr": false
+},
+{
+"id": "boiler_eletrico",
+"grupoCemig": "b1",
+"aquecimento": true,
+"rotulo": "Aquecedor elétrico de acumulação (boiler)",
+"casar": {
+"fam": [
+"hid-boiler-eletrico"
+]
+},
+"potW": null,
+"potWFonte": "a placa do aparelho (Potencia_W do catálogo do Hidro; a tabela não duplica)",
+"potWNivel": "X",
+"tensaoV": 220,
+"fp": null,
+"tipoPonto": "LD",
+"forcaDireta": true,
+"altura_m": 1.2,
+"alturaNivel": "C",
+"alturaFonte": "padrão RA adotado pelo Rogério em 20/11/2026 (30/120/210 cm); ligação direta, como o aquecedor de passagem (18/12/2026)",
+"posicao": {
+"ref": "atras",
+"lateral_m": 0,
+"nivel": "C",
+"fonte": "decisão RA"
+},
+"circuito": "TUE-BOILER",
+"dr": false,
+"confirmar": "boiler: informe a potência e a tensão da placa (circuito exclusivo; ligação direta)"
+},
+{
+"id": "bomba_dreno",
+"grupoCemig": "d",
+"aquecimento": false,
+"rotulo": "Bomba de dreno do ar-condicionado",
+"casar": {
+"fam": [
+"ra-clim-bomba-dreno"
+]
+},
+"potW": null,
+"potWFonte": "a placa do aparelho",
+"potWNivel": "X",
+"tensaoV": 220,
+"fp": null,
+"tipoPonto": "TUE",
+"forcaDireta": false,
+"altura_m": 2.1,
+"alturaNivel": "C",
+"alturaFonte": "padrão RA adotado pelo Rogério em 20/11/2026 (tomada alta 210 cm, junto da evaporadora)",
+"posicao": {
+"ref": "atras",
+"lateral_m": 0,
+"nivel": "C",
+"fonte": "decisão RA"
+},
+"circuito": "TUE-DRENO",
+"dr": false,
+"confirmar": "bomba de dreno: em muitos modelos ela é alimentada pela própria evaporadora — confirme no manual e apague este ponto se for o caso"
 },
 {
 "id": "micro_ondas_bancada_20",
@@ -265119,7 +265332,7 @@ var D = {
 "motor": "perimetro",
 "pontos": [
 {
-"o": "1 TUG (demais cômodos); ponto do portão (sem família: pendente)",
+"o": "1 TUG (demais cômodos); o motor do portão (família ele-eq-motor-portao) pede o próprio ponto ao ser colocado; garagem descoberta: refletor na parede (iluminação externa, padrão RA)",
 "altura": "0,30 m",
 "regra": "NBR 5410 9.5.2.2.1 e)",
 "fonte": "NBR 5410",
@@ -265293,11 +265506,13 @@ function dist(a, b) { var x = a[0] - b[0], z = a[1] - b[1]; return Math.sqrt(x *
 function sim(v) { return v === true || v === "true" || v === 1 || v === "1" || v === "sim"; }
 function copia(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
 var CHAVE = "orcapro:eleaparelhos:cfg";
-var cfg = { auto: true, mobiliario: true };
-function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") { if (typeof c.auto === "boolean") cfg.auto = c.auto; if (typeof c.mobiliario === "boolean") cfg.mobiliario = c.mobiliario; } } catch (e) {} }
+var PREFS = ["auto", "mobiliario", "chuveiroTodos", "luzExterna", "fitaSanca"];
+var cfg = { auto: true, mobiliario: true, chuveiroTodos: false, luzExterna: true, fitaSanca: true };
+function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") PREFS.forEach(function (k) { if (typeof c[k] === "boolean") cfg[k] = c[k]; }); } catch (e) {} }
 function salvar() { try { global.localStorage.setItem(CHAVE, JSON.stringify(cfg)); } catch (e) {} }
 function ligado() { return !!cfg.auto; }
-function definir(k, v) { if (k === "auto" || k === "mobiliario") { cfg[k] = !!v; salvar(); } return cfg[k]; }
+function definir(k, v) { if (PREFS.indexOf(k) >= 0) { cfg[k] = !!v; salvar(); } return cfg[k]; }
+function noCriterio(o) { o = o || {}; if (cfg.mobiliario === false) o.mobiliario = false; if (cfg.chuveiroTodos) o.chuveiroTodos = true; if (cfg.luzExterna === false) o.luzExterna = false; if (cfg.fitaSanca === false) o.fitaSanca = false; return o; }
 function condicao(c, v) {
 var x = v[c.param];
 if (x === undefined) { return c.op === "!="; }
@@ -265499,7 +265714,7 @@ if (m.length) return " — " + m.join("; ") + " (Ctrl+Z desfaz tudo)";
 return r.pendencias.length ? " — sem ponto: " + r.pendencias[0].texto : "";
 }
 carregar();
-var EleAparelhos = { paraFamilia: paraFamilia, aumentar: aumentar, pontoPara: pontoPara, orfaos: orfaos, aoApagar: aoApagar, aoMover: aoMover, aoColocar: aoColocar, rotuloColocar: rotuloColocar, ligado: ligado, definir: definir, cfg: cfg, dados: DADOS };
+var EleAparelhos = { paraFamilia: paraFamilia, aumentar: aumentar, pontoPara: pontoPara, orfaos: orfaos, aoApagar: aoApagar, aoMover: aoMover, aoColocar: aoColocar, rotuloColocar: rotuloColocar, ligado: ligado, definir: definir, noCriterio: noCriterio, cfg: cfg, dados: DADOS };
 global.EleAparelhos = EleAparelhos;
 if (typeof module !== "undefined" && module.exports) module.exports = EleAparelhos;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -277413,7 +277628,7 @@ gerar: function (c, v) { G.balizador(c, { L: num(v.Largura, 0.14), H: num(v.Altu
 });
 defLum({
 id: "ele-lum-tartaruga", nome: "Arandela externa tipo tartaruga (E27)", ids: ["lum_arandela_tartaruga", "lum_bocal_e27_bulbo_9w"],
-descricao: "Arandela externa 'tartaruga': base oval, cúpula oval e grade de aletas horizontais, soquete E27 com lâmpada bulbo 9 W (a do catálogo L1: fluxo e potência vêm da lâmpada), IP54. Origem: na face da parede, frente em +Z; Altura de montagem = o centro. Conector `el` atrás da base.",
+descricao: "Arandela externa 'tartaruga': base oval, cúpula oval e grade de aletas horizontais, soquete E27, IP54. Dois tipos: 'e27' com bulbo 9 W (o do catálogo L1, o de sempre) e 'led6' com LED 6 W (o da composição SINAPI 97607, o que o Lançar pontos usa desde 18/12/2026). Origem: na face da parede, frente em +Z; Altura de montagem = o centro. Conector `el` atrás da base.",
 op: { modelo: "arandela_tartaruga", tipoLuz: "pendente", instalacao: "parede", altura: 2.0, alturaDesc: "Do piso ao centro da arandela (faixa usual externa 1,80-2,20 m)", lado: 0.15,
 extra: [Pf("Largura", "comprimento", 0.2, "Dimensões", "Largura — catálogo L1"), Pf("Altura_corpo", "comprimento", 0.12, "Dimensões", "Altura — catálogo L1"), Pf("Profundidade", "comprimento", 0.09, "Dimensões", "Saliência da parede — catálogo L1"),
 Pf("IP", "texto", "IP54", "Elétrica", "Grau de proteção — catálogo L1"), Pf("Bocal", "texto", "E27", "Elétrica", "Soquete — catálogo L1")] },
@@ -277424,6 +277639,12 @@ v.Fluxo_lm = elet("lum_bocal_e27_bulbo_9w", "fluxo_lm"); v.Potencia_W = elet("lu
 v.Pendente = "temperatura de cor (K); o fluxo é o da lâmpada bulbo 9 W do catálogo (lum_bocal_e27_bulbo_9w), a arandela não traz fluxo próprio";
 v.Fonte += " | lâmpada: " + fonteDe("lum_bocal_e27_bulbo_9w");
 return T("e27", "Arandela tartaruga E27 + bulbo 9 W", v, v.Fonte);
+})(), (function () {
+var v = valoresLum("lum_arandela_tartaruga", { Largura: cotaM("lum_arandela_tartaruga", "largura_mm"), Altura_corpo: cotaM("lum_arandela_tartaruga", "altura_mm"), Profundidade: cotaM("lum_arandela_tartaruga", "profundidade_mm"), Instalacao: "parede", IP: elet("lum_arandela_tartaruga", "IP"), Bocal: elet("lum_arandela_tartaruga", "bocal") });
+v.Potencia_W = 6; v.Fluxo_lm = 0;
+v.Pendente = "fluxo (lm) da lâmpada LED 6 W: conferir na ficha do fabricante; temperatura de cor (K)";
+v.Fonte += " | lâmpada: LED 6 W da composição SINAPI 97607, insumo 38193 (decisão RA 18/12/2026)";
+return T("led6", "Arandela tartaruga E27 + LED 6 W", v, v.Fonte);
 })()],
 gerar: function (c, v) { G.tartaruga(c, { W: num(v.Largura, 0.2), H: num(v.Altura_corpo, 0.12), P: num(v.Profundidade, 0.09), A: num(v.Altura_montagem, 2.0) }); }
 });
@@ -277847,15 +278068,26 @@ var Rb = RAIO_CURVA_FATOR * c.de * MM, tl = Rb * Math.tan(del / 2), lim = 0.45 *
 if (tl > lim) { tl = lim; Rb = tl / Math.tan(del / 2); }
 return { C: P, dleg: dleg, dn: dn, Rb: Rb, tl: tl, del: del };
 }
+var OCT_R = 0.0855 / 2, OCT_D = 0.0605;
+function recuoOct(De, E) {
+var k = caixaEm(E); if (!k || k.peca !== "caixa_octogonal") return 0;
+var cx = num(k.x, 0), cz = num(k.z, 0), yb = num(k.y, 0), yt = yb + OCT_D, d = nrmz(sub(De, E)), L = len(sub(De, E));
+var ex = E[0] - cx, ez = E[2] - cz, a = d[0] * d[0] + d[2] * d[2], b = 2 * (ex * d[0] + ez * d[2]), cc = ex * ex + ez * ez - OCT_R * OCT_R, t = Infinity;
+if (cc >= 0) return 0;
+if (a > 1e-9) { var disc = b * b - 4 * a * cc; if (disc >= 0) t = Math.min(t, (-b + Math.sqrt(disc)) / (2 * a)); }
+if (d[1] > 1e-6 && E[1] < yt) t = Math.min(t, (yt - E[1]) / d[1]);
+if (d[1] < -1e-6 && E[1] > yb) t = Math.min(t, (E[1] - yb) / -d[1]);
+return isFinite(t) && t > 0 ? Math.min(t, L * 0.45) : 0;
+}
 function caminho(t, o) {
 o = o || {};
 var c = cotas(t.material, t.dn); if (!c) return null;
 var P1 = pv(t.p1), P2 = pv(t.p2), d = nrmz(sub(P2, P1)), Ltot = len(sub(P2, P1));
 if (Ltot < 1e-6) return null;
-var r1 = Math.max(0, num(o.recuo1, 0)), r2 = Math.max(0, num(o.recuo2, 0));
+var r1 = Math.max(0, num(o.recuo1, 0), o.semRecuoCaixa ? 0 : recuoOct(P2, P1)), r2 = Math.max(0, num(o.recuo2, 0), o.semRecuoCaixa ? 0 : recuoOct(P1, P2));
 if (r1 + r2 > Ltot - 0.002) { var k = (Ltot - 0.002) / Math.max(1e-9, r1 + r2); r1 *= Math.max(0, k); r2 *= Math.max(0, k); }
 var A = add(P1, mul(d, r1)), B = sub(P2, mul(d, r2)), c1 = null, c2 = null;
-if (FLEX[t.material] && r1 === 0 && r2 === 0 && trechoNaRede(t)) { c1 = canto(t, 0, P1, d, Ltot, c); c2 = canto(t, 1, P2, d, Ltot, c); }
+if (FLEX[t.material] && trechoNaRede(t)) { c1 = r1 === 0 ? canto(t, 0, P1, d, Ltot, c) : null; c2 = r2 === 0 ? canto(t, 1, P2, d, Ltot, c) : null; }
 var cam = montarCaminho(A, B, c1, c2); cam.cotas = c; cam.A = A; cam.B = B; cam.P1 = P1; cam.P2 = P2;
 return cam;
 }
@@ -278617,12 +278849,13 @@ var luzDeAmb = {}; arr(o.pontos).forEach(function (q) { if (q.luminaria && q.cir
 var LIG = arr(o.estado && o.estado.instalacoes && o.estado.instalacoes.trechos).filter(function (t) { return t && t.sistema === "eletrica" && /^lig-/.test(String(t.id)) && t.p1 && t.p2; }).map(function (t) {
 var m = /^lig-(.+)-el-\d+$/.exec(String(t.id)); return { s: [pt(t.p1), pt(t.p2)], amb: m ? m[1] : null, S: uniao({}, (m && luzDeAmb[m[1]]) || {}) };
 });
-var porComp = {};
-hubs.forEach(function (h) { var c0 = compDe(h.id); if (c0 != null) (porComp[c0 + "|" + h.amb] = porComp[c0 + "|" + h.amb] || []).push(h); });
+var porComp = {}, ambDeComp = {};
+hubs.forEach(function (h) { var c0 = compDe(h.id); if (c0 != null && porAmb[h.amb] && ambDeComp[c0] == null) ambDeComp[c0] = h.amb; });
+hubs.forEach(function (h) { var c0 = compDe(h.id); if (c0 == null) return; var a0 = porAmb[h.amb] ? h.amb : (ambDeComp[c0] != null ? ambDeComp[c0] : h.amb); (porComp[c0 + "|" + a0] = porComp[c0 + "|" + a0] || []).push(h); });
 Object.keys(porComp).forEach(function (c0) {
 var Lh = porComp[c0]; if (Lh.length < 2) return;
 if (Lh.some(function (h) { return h.ligado; })) { Lh.forEach(function (h) { h.ligado = true; }); return; }
-Lh.sort(function (x, y) { return custoQD(x) - custoQD(y); });
+Lh.sort(function (x, y) { return (porAmb[x.amb] ? 0 : 1) - (porAmb[y.amb] ? 0 : 1) || custoQD(x) - custoQD(y); });
 Lh.slice(1).forEach(function (h) { Lh[0].S = uniao(Lh[0].S, h.S); h.S = {}; h.ligado = true; h.viaHub = Lh[0].id; });
 });
 var hubPorId = {}; hubs.forEach(function (h) { hubPorId[h.id] = h; });
@@ -278703,7 +278936,8 @@ ops.push({ op: "peca", id: idc, peca: apl === "parede" ? "caixa_4x4" : "caixa_oc
 novosK.push({ id: idc, motivo: motivo });
 }
 var pedaco = [], acc = 0, nSeg = 0;
-function poe(a, b, apl) { recortar(a, b, circs).forEach(function (s) { var t = trecho(pref + "-" + (nSeg++), s[0], s[1], apl, circs); if (t) { pedaco.push(t); acc += d3(s[0], s[1]); } }); }
+function soNaCaixa(s) { return d3(s[0], s[1]) < 0.08 && hubs.some(function (h) { return [s[0], s[1]].every(function (p) { return Math.sqrt(Math.pow(p[0] - h.p[0], 2) + Math.pow(p[2] - h.p[2], 2)) <= 0.06 && Math.abs(p[1] - h.p[1]) <= 0.07; }); }); }
+function poe(a, b, apl) { var rs = recortar(a, b, circs), cortou = rs.length !== 1 || rs[0][0] !== a || rs[0][1] !== b; rs.forEach(function (s) { if (cortou && soNaCaixa(s)) return; var t = trecho(pref + "-" + (nSeg++), s[0], s[1], apl, circs); if (t) { pedaco.push(t); acc += d3(s[0], s[1]); } }); }
 for (var i = 0; i + 1 < P.length; i++) {
 var a = P[i], b = P[i + 1], Ls = d3(a, b), apl = apls[i], c = pedaco.length;
 if (Ls < 0.005) continue;
@@ -279091,6 +279325,13 @@ L.ambientes.forEach(function (a) {
 var ls = out.filter(function (p) { return p.kind === "luz" && p.amb === a.id; }); if (!ls.length) return;
 var vaN = R.vaIluminacao(a.area), vaL = ls.reduce(function (s, p) { return s + p.potLamp / C.fpNaoAquecimento.valor; }, 0), va = Math.max(vaN, vaL);
 ls.forEach(function (p) { p.va = r2(va / ls.length); p.w = r2(p.va * C.fpNaoAquecimento.valor); p.vaRegra = vaN >= vaL ? "carga mínima de iluminação " + vaN + " VA do ambiente (NBR 5410 9.5.2.1.2)" : "soma das lâmpadas"; });
+});
+out.forEach(function (p) {
+if (p.kind !== "luz" || porAmb[p.amb]) return;
+var vaB = R.vaIluminacao(0), vaP = p.potLamp > 0 ? r2(p.potLamp / C.fpNaoAquecimento.valor) : 0;
+p.va = Math.max(vaB, vaP); p.w = r2(p.va * C.fpNaoAquecimento.valor);
+p.vaRegra = "ponto fora de ambiente: " + (p.potLamp > 0 ? "lâmpada " + p.potLamp + " W ÷ " + f2(C.fpNaoAquecimento.valor) + " = " + f2(vaP) + " VA; " : "sem potência na família; ") +
+(vaP > vaB ? "adotada a lâmpada" : "adotados " + vaB + " VA (critério RA para ponto fora de cômodo, nível C)");
 });
 var tugAmb = {};
 L.pontos.forEach(function (q) { if (q.kind === "tomada" && !ehTue[q.id]) (tugAmb[q.amb || "-"] = tugAmb[q.amb || "-"] || []).push(q); });
@@ -280653,7 +280894,7 @@ return { c: pc, r: r1, texto: tx1, tam: tam };
 if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.7, 1.0, 1.4, "ELE-PONTO"); lnL(D, f, bx + 1.0, 0, 2.3, 0, "ELE-PONTO"); } ciL(D, f, 3.8, 0, 1.45, "ELE-PONTO");
 if (tipo === "p") discoL(D, f, 3.8, 0, 1.45);
 if (letras.length > 1 && tipo !== "p") { if (letras.length === 2) lnL(D, f, 2.35, 0, 5.25, 0, "ELE-PONTO"); else { lnL(D, f, 3.8, 0, 3.8, -1.45, "ELE-PONTO"); lnL(D, f, 3.8, 0, 5.0, 0.7, "ELE-PONTO"); lnL(D, f, 3.8, 0, 2.6, 0.7, "ELE-PONTO"); } }
-var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -2.3 * fy]] : (n0 === 2 ? [[4.9, -2.1 * fy], [4.9, 2.4 * fy]] : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
+var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -2.3 * fy]] : (n0 === 2 ? (lopt && lopt.pos2 ? lopt.pos2 : [[4.9, -2.1 * fy], [4.9, 2.4 * fy]]) : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
 letras.forEach(function (l1, i) {
 var q = pos[Math.min(i, pos.length - 1)], tx = (pref ? pref : "") + l1;
 if (n0 === 1 && lopt) q = lopt.dentro ? [3.8, 0] : [lopt.x, q[1]];
@@ -280842,7 +281083,7 @@ var d = dPoly([px, pz], pl); if (d < bd - 0.03 || (Math.abs(d - bd) <= 0.03 && x
 });
 return found || (bd < 0.4 ? best : null);
 }
-function face(px, pz, am) {
+function face(px, pz, am, fora) {
 var best = null, bd = 1e9;
 arestas.forEach(function (e) {
 var dx = e[1][0] - e[0][0], dz = e[1][1] - e[0][1], L2 = dx * dx + dz * dz, Lm = Math.sqrt(L2), t = Math.max(0, Math.min(1, ((px - e[0][0]) * dx + (pz - e[0][1]) * dz) / L2));
@@ -280850,7 +281091,7 @@ var fx = e[0][0] + t * dx, fz = e[0][1] + t * dz, d = Math.sqrt(Math.pow(px - fx
 if (d >= bd) return;
 var nx = -dz / Lm, nz = dx / Lm, sg;
 if (am) { if (pip([fx + nx * 0.12, fz + nz * 0.12], am.pts)) sg = 1; else if (pip([fx - nx * 0.12, fz - nz * 0.12], am.pts)) sg = -1; else return; }
-else sg = (nx * (px - fx) + nz * (pz - fz)) >= 0 ? 1 : -1;
+else { sg = (nx * (px - fx) + nz * (pz - fz)) >= 0 ? 1 : -1; if (fora) sg = -sg; }
 bd = d; best = { fx: fx, fz: fz, nx: nx * sg, nz: nz * sg, ed: e, t: t * Lm };
 });
 return best && bd <= 0.25 ? best : null;
@@ -280881,7 +281122,9 @@ arr(Z.pontos).forEach(function (p) {
 if ((p.pav || 0) !== pav.k || !p.caixaP || !circDe[p.id]) return;
 var cid = circDe[p.id], px = p.caixaP[0], pz = p.caixaP[2], Pp = P(px, pz), am = ambDe(px, pz, p.amb), amb0 = ambs.filter(function (x0) { return x0.id === p.amb; })[0];
 var hh1 = fin(p.h) ? p.h - (fin(cota) ? cota : 0) : 0.3, parede = p.kind === "luz" && !!(amb0 && fin(amb0.pe) && fin(p.h) && hh1 < amb0.pe - 0.3) && !!face(px, pz, am);
-var sm = { p: p, cid: cid, am: am, ambE: p.amb || (am ? am.id : null), parede: parede, nrm: [1, 0], ang: 0, caixa: false, t: 0, edge: -1, real: Pp, piso: false };
+var extP = p.kind === "luz" && !amb0 && fin(p.h) && hh1 < 2.5 && walls.some(function (w) { return arr(w.pts).length >= 3 && pip([px, pz], w.pts); }) && !!face(px, pz, null, true);
+if (extP) parede = true;
+var sm = { p: p, cid: cid, am: am, ambE: p.amb || (am ? am.id : null), parede: parede, fora: !!extP, nrm: [1, 0], ang: 0, caixa: false, t: 0, edge: -1, real: Pp, piso: false };
 (porCirc[cid] = porCirc[cid] || { amb: {} }).amb[sm.ambE] = 1;
 if (p.kind === "luz" && !parede) {
 var dup = simbolos.filter(function (o) { return o.p.kind === "luz" && !o.parede && o.p.caixaP && Math.hypot(o.p.caixaP[0] - px, o.p.caixaP[2] - pz) < 0.03 && Math.abs(o.p.caixaP[1] - p.caixaP[1]) < 0.1; })[0];
@@ -280890,7 +281133,7 @@ for (var vz = 0; vz < 6 && simbolos.some(function (o) { return o.p.kind === "luz
 sm.q = Pp; sm.o = Pp; sm.cen = Pp; sm.forma = { t: "c", c: Pp, r: 4.2 };
 }
 else {
-var fc = face(px, pz, am), cs = p.kind === "interruptor" ? 3.0 : 2.8;
+var fc = extP ? face(px, pz, null, true) : face(px, pz, am), cs = p.kind === "interruptor" ? 3.0 : 2.8;
 if (fc) { sm.caixa = true; sm.q = P(fc.fx, fc.fz); sm.ang = Math.atan2(fc.nz, fc.nx); sm.nrm = [fc.nx, fc.nz]; sm.t = fc.t; sm.edge = arestas.indexOf(fc.ed); }
 else sm.q = [Pp[0] - cs, Pp[1]];
 sm.o = sm.caixa ? [sm.q[0] - sm.nrm[0] * 1.55, sm.q[1] - sm.nrm[1] * 1.55] : sm.q; sm.fim = sm.caixa ? [sm.q[0] - sm.nrm[0] * 0.4, sm.q[1] - sm.nrm[1] * 0.4] : null;
@@ -281159,13 +281402,17 @@ var livreLado = function (fl, lx) { var fy = fl ? -1 : 1, gx = q[0] + Math.cos(a
 var opcoesI = [[flipI, 4.9], [!flipI, 4.9], [flipI, 7.6], [!flipI, 7.6], [flipI, 10.4], [!flipI, 10.4]], achouI = false;
 opcoesI.forEach(function (o0) { if (!achouI && livreLado(o0[0], o0[1])) { achouI = true; flipI = o0[0]; loptI = { x: o0[1] }; } });
 if (!achouI) loptI = { x: 4.9 };
+} else if (nmI === 2 && it0.tipo !== "p") {
+var fy2 = flipI ? -1 : 1, livre2 = function (ps) { return ps.every(function (pq) { var gx = q[0] + Math.cos(ang) * pq[0] - Math.sin(ang) * pq[1], gy = q[1] + Math.sin(ang) * pq[0] + Math.cos(ang) * pq[1], bx2 = [gx - 1.4, gy - 0.9, gx + 1.4, gy + 0.9]; return !segsLig.some(function (sg0) { return segCaixa(sg0.a, sg0.b, bx2); }); }); };
+var op2 = [[[4.9, -2.1 * fy2], [4.9, 2.4 * fy2]], [[4.9, -2.85 * fy2], [4.9, 3.25 * fy2]], [[4.9, 2.4], [7.2, 2.4]], [[4.9, -2.4], [7.2, -2.4]], [[6.4, -2.1 * fy2], [6.4, 2.4 * fy2]]];
+for (var i2 = 0; i2 < op2.length && !loptI; i2++) if (livre2(op2[i2])) loptI = { pos2: op2[i2] };
 }
 var retI = simInt(D, q[0], q[1], letrasI, it0.tipo, ang, flipI, sc, prefI, emb, loptI);
 if (retI) diag.ints.push({ id: p.id, c: retI.c, r: retI.r, texto: retI.texto, tam: retI.tam });
 } else if (p.kind === "tue" && p.direta) { simPontoForca(D, q[0], q[1], true, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
 else if (p.kind === "tue") { simPontoForca(D, q[0], q[1], false, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
 else { var ca = classeAlt(fin(p.h) ? p.h - (fin(cota) ? cota : 0) : 0.3, C0); simTomada(D, q[0], q[1], ca.classe, ampDe(p), sm.piso, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
-diag.simbolos.push({ id: p.id, kind: p.kind, parede: sm.parede, caixa: sm.caixa, caixaC: sm.caixa ? [sm.q[0] - sm.nrm[0] * 0.55, sm.q[1] - sm.nrm[1] * 0.55] : null, forma: sm.forma, q: sm.q, nrm: sm.nrm, real: sm.real, amb: sm.am ? sm.am.id : p.amb });
+diag.simbolos.push({ id: p.id, kind: p.kind, parede: sm.parede, caixa: sm.caixa, caixaC: sm.caixa ? [sm.q[0] - sm.nrm[0] * 0.55, sm.q[1] - sm.nrm[1] * 0.55] : null, forma: sm.forma, q: sm.q, nrm: sm.nrm, real: sm.real, amb: sm.am ? sm.am.id : p.amb, fora: !!sm.fora });
 });
 if (qdPos) { var angQ = qdFace ? Math.atan2(qdFace.nz, qdFace.nx) : 0; simQuadro(D, qdPos[0], qdPos[1], angQ, 0.15 * k, 0.28 * k); uso.qd++; qdTexto = [qdPos[0] + (qdFace ? qdFace.nx : 0) * 8, qdPos[1] + (qdFace ? qdFace.nz : 0) * 8]; diag.simbolos.push({ id: "QD", kind: "qd", caixa: true, forma: nodes.QD.f, q: qdPos, nrm: qdFace ? [qdFace.nx, qdFace.nz] : [1, 0], real: qdPos, amb: Z.quadro.amb }); }
 var marcasBox = [], hN = 2.4, blocosPlan = [];
@@ -282158,7 +282405,7 @@ void T; return s;
 }
 function sCargas(A, opc) {
 var T = TB(), R = RG(), RC = R && R.criterios ? R.criterios() : null, s = new Sec("cargas", "4. Levantamento de cargas por ambiente"), linhas = [], tot = 0, contas = [];
-s.p("Iluminação: carga mínima pela " + T.n5410("9.5.2.1.2") + " (ou a soma das lâmpadas, se maior). Tomadas de uso geral (TUG): potência atribuída pela " + T.n5410("9.5.2.2.2") + ". Tomadas de uso específico (TUE) e ligações diretas: potência do aparelho (CEMIG ND-5.1, Tabelas 8A/8B e 9), kVA = kW / " + br(A.criterios.fpNaoAquecimento.valor, 2) + " nos que não são de aquecimento.");
+s.p("Iluminação dos cômodos: carga mínima por área pela " + T.n5410("9.5.2.1.2") + " (ou a soma das lâmpadas, se maior). Luminária fora de cômodo (fachada, quintal): a lâmpada ÷ fp, com piso de 100 VA por ponto — critério RA, nível C, não a norma. Tomadas de uso geral (TUG): potência atribuída pela " + T.n5410("9.5.2.2.2") + ". Tomadas de uso específico (TUE) e ligações diretas: potência do aparelho (CEMIG ND-5.1, Tabelas 8A/8B e 9), kVA = kW / " + br(A.criterios.fpNaoAquecimento.valor, 2) + " nos que não são de aquecimento.");
 arr(A.leitura.ambientes).forEach(function (a) {
 var ps = A.pontos.filter(function (p) { return p.amb === a.id; }), luz = ps.filter(function (p) { return p.kind === "luz"; }), tug = ps.filter(function (p) { return p.kind === "tug"; }), tue = ps.filter(function (p) { return p.kind === "tue"; });
 var vaL = luz.reduce(function (x, p) { return x + p.va; }, 0), vaT = tug.reduce(function (x, p) { return x + p.va; }, 0), vaE = tue.reduce(function (x, p) { return x + p.va; }, 0);
@@ -282185,7 +282432,8 @@ var fL = 0, fT = 0, fE = 0, nT = 0, cF = [];
 fora.forEach(function (p) { if (p.kind === "luz") fL += p.va; else if (p.kind === "tug") { fT += p.va; nT++; } else fE += p.va; });
 A.circuitos.forEach(function (c) { if (c.pontos.some(function (id) { return fora.some(function (p) { return p.id === id; }); })) cF.push(c.id); });
 linhas.push(["Fora dos ambientes lidos (" + fora.length + " ponto(s))", "-", br(fL, 0), String(nT), br(fT, 0), br(fE, 0), br(fL + fT + fE, 0), cF.join(", ")]); tot += fL + fT + fE;
-contas.push("Fora dos ambientes lidos — " + fora.length + " ponto(s) cujo ambiente não foi lido no modelo (" + fora.map(function (p) { return p.id; }).slice(0, 8).join(", ") + (fora.length > 8 ? "…" : "") + "): a potência entra no total e no circuito; dê nome ao ambiente para a conta da " + T.n5410("9.5.2") + " sair por ambiente.");
+contas.push("Fora dos ambientes lidos — " + fora.length + " ponto(s) cujo ambiente não foi lido no modelo (" + fora.map(function (p) { return p.id; }).slice(0, 8).join(", ") + (fora.length > 8 ? "…" : "") + "): a potência entra no total e no circuito. Ponto externo (fachada, quintal) fica aqui de propósito; ponto de dentro de um cômodo: dê nome ao ambiente para a conta da " + T.n5410("9.5.2") + " sair por ambiente.");
+fora.filter(function (p) { return p.kind === "luz" && p.vaRegra; }).forEach(function (p) { contas.push("Fora dos ambientes — luminária " + p.id + ": " + p.vaRegra + "."); });
 }
 linhas.push(["TOTAL", "", "", "", "", "", br(tot, 0), ""]);
 s.tab("Cargas por ambiente (VA)", ["Ambiente", "Área (m²)", "Iluminação", "TUG (pontos)", "TUG", "TUE", "Total", "Circuitos"], linhas, ["", "r", "r", "r", "r", "r", "r", ""]);
@@ -284042,7 +284290,7 @@ function status(t) { try { if (global.BimShell && global.BimShell.status) global
 var TRANCADA = "O projeto elétrico faz parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
 function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
 function lerChave(k) { try { var t = global.localStorage && global.localStorage.getItem(k); return t ? JSON.parse(t) || {} : {}; } catch (e) { return {}; } }
-function criterios() { var a = lerChave("raerp:bim:eletrica-criterios"), b = lerChave("raerp:bim:eletrica-circuitos-criterios"), o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; if (global.EleAparelhos && global.EleAparelhos.cfg && global.EleAparelhos.cfg.mobiliario === false) o.mobiliario = false; return o; }
+function criterios() { var a = lerChave("raerp:bim:eletrica-criterios"), b = lerChave("raerp:bim:eletrica-circuitos-criterios"), o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; if (global.EleAparelhos && global.EleAparelhos.noCriterio) global.EleAparelhos.noCriterio(o); else if (global.EleAparelhos && global.EleAparelhos.cfg && global.EleAparelhos.cfg.mobiliario === false) o.mobiliario = false; return o; }
 function avaliar() { var B = global.BIM; return B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null; }
 function janela(titulo, html) {
 if (!doc) return null;

@@ -290,7 +290,7 @@
   }
   function sCargas(A, opc) {
     var T = TB(), R = RG(), RC = R && R.criterios ? R.criterios() : null, s = new Sec("cargas", "4. Levantamento de cargas por ambiente"), linhas = [], tot = 0, contas = [];
-    s.p("Iluminação: carga mínima pela " + T.n5410("9.5.2.1.2") + " (ou a soma das lâmpadas, se maior). Tomadas de uso geral (TUG): potência atribuída pela " + T.n5410("9.5.2.2.2") + ". Tomadas de uso específico (TUE) e ligações diretas: potência do aparelho (CEMIG ND-5.1, Tabelas 8A/8B e 9), kVA = kW / " + br(A.criterios.fpNaoAquecimento.valor, 2) + " nos que não são de aquecimento.");
+    s.p("Iluminação dos cômodos: carga mínima por área pela " + T.n5410("9.5.2.1.2") + " (ou a soma das lâmpadas, se maior). Luminária fora de cômodo (fachada, quintal): a lâmpada ÷ fp, com piso de 100 VA por ponto — critério RA, nível C, não a norma. Tomadas de uso geral (TUG): potência atribuída pela " + T.n5410("9.5.2.2.2") + ". Tomadas de uso específico (TUE) e ligações diretas: potência do aparelho (CEMIG ND-5.1, Tabelas 8A/8B e 9), kVA = kW / " + br(A.criterios.fpNaoAquecimento.valor, 2) + " nos que não são de aquecimento.");
     arr(A.leitura.ambientes).forEach(function (a) {
       var ps = A.pontos.filter(function (p) { return p.amb === a.id; }), luz = ps.filter(function (p) { return p.kind === "luz"; }), tug = ps.filter(function (p) { return p.kind === "tug"; }), tue = ps.filter(function (p) { return p.kind === "tue"; });
       var vaL = luz.reduce(function (x, p) { return x + p.va; }, 0), vaT = tug.reduce(function (x, p) { return x + p.va; }, 0), vaE = tue.reduce(function (x, p) { return x + p.va; }, 0);
@@ -321,7 +321,11 @@
       fora.forEach(function (p) { if (p.kind === "luz") fL += p.va; else if (p.kind === "tug") { fT += p.va; nT++; } else fE += p.va; });
       A.circuitos.forEach(function (c) { if (c.pontos.some(function (id) { return fora.some(function (p) { return p.id === id; }); })) cF.push(c.id); });
       linhas.push(["Fora dos ambientes lidos (" + fora.length + " ponto(s))", "-", br(fL, 0), String(nT), br(fT, 0), br(fE, 0), br(fL + fT + fE, 0), cF.join(", ")]); tot += fL + fT + fE;
-      contas.push("Fora dos ambientes lidos — " + fora.length + " ponto(s) cujo ambiente não foi lido no modelo (" + fora.map(function (p) { return p.id; }).slice(0, 8).join(", ") + (fora.length > 8 ? "…" : "") + "): a potência entra no total e no circuito; dê nome ao ambiente para a conta da " + T.n5410("9.5.2") + " sair por ambiente.");
+      contas.push("Fora dos ambientes lidos — " + fora.length + " ponto(s) cujo ambiente não foi lido no modelo (" + fora.map(function (p) { return p.id; }).slice(0, 8).join(", ") + (fora.length > 8 ? "…" : "") + "): a potência entra no total e no circuito. Ponto externo (fachada, quintal) fica aqui de propósito; ponto de dentro de um cômodo: dê nome ao ambiente para a conta da " + T.n5410("9.5.2") + " sair por ambiente.");
+      /* a conta de cada luminária fora de cômodo, com a origem do valor (revisão Codex 18/12/2026: o piso de 100 VA é critério RA, não a norma) */
+      /* ⚠ sem corte: a lista resumida acima para em 8, mas a conta de cada luminária vai inteira (revisão Codex 18/12/2026, volta 2: com 9
+         arandelas o total somava 900 VA e o memorial mostrava a conta de 8) */
+      fora.filter(function (p) { return p.kind === "luz" && p.vaRegra; }).forEach(function (p) { contas.push("Fora dos ambientes — luminária " + p.id + ": " + p.vaRegra + "."); });
     }
     linhas.push(["TOTAL", "", "", "", "", "", br(tot, 0), ""]);
     s.tab("Cargas por ambiente (VA)", ["Ambiente", "Área (m²)", "Iluminação", "TUG (pontos)", "TUG", "TUE", "Total", "Circuitos"], linhas, ["", "r", "r", "r", "r", "r", "r", ""]);

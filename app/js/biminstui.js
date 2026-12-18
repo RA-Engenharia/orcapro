@@ -2636,7 +2636,7 @@
       R.pecas.forEach(function (k) {
         var P = I.PECAS[k.peca], cor = P.sistemas[0] === "eletrica" ? I.COR_CAIXA_ELETRICA : I.SISTEMAS[k.sistema].cor, m;
         if (P.forma === "caixa") { m = new THREE.Mesh(new THREE.BoxGeometry(P.w, P.hh, P.d), self._mat(THREE, cor)); m.position.set(k.x, k.y, k.z); m.rotation.y = k.rotY || 0; }
-        else { m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, P.h, 18), self._mat(THREE, cor)); m.position.set(k.x, k.y - P.h / 2, k.z); }
+        else { m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, P.h, 18), self._mat(THREE, cor)); m.position.set(k.x, k.peca === "caixa_octogonal" ? k.y + P.h / 2 : k.y - P.h / 2, k.z); }   /* octogonal: boca no y, corpo para cima (dentro da laje) */
         out.push({ id: k.id, ifc: P.ifc, malhas: [m], disciplina: P.sistemas[0] === "eletrica" ? "eletrica" : "hidraulica", nome: (k.peca === "caixa_inspecao" && I.itemPeca ? (I.itemPeca(k).nome || P.nome) : P.nome + (k.dn && k.dn !== "-" ? " " + k.dn.replace(/x/g, "×") : "")) + " (" + k.id + ")", qto: { contagem: 1 } });
       });
       /* o PONTO DE LIGAÇÃO dos aparelhos: bolinha na cor do sistema, que é parte da família (o clique seleciona a louça) */
@@ -2777,7 +2777,11 @@
       if (!FM || !W.EleFamilias || typeof famAval !== "function" || !P) return null;
       try {
         var av = famAval(fid, k.material === "metalica" ? "metal" : "pvc", { Altura_montagem: 0 }), r = k.rotY || 0, d = P.forma === "caixa" ? P.d / 2 : 0;
-        return av && av.solidos && av.solidos.length ? FM(av, { x: k.x + Math.sin(r) * d, y: P.forma === "caixa" ? k.y : k.y - P.h, z: k.z + Math.cos(r) * d, rotY: r, inst: {} }, null) : null;
+        /* ⚠ CAIXA DE LAJE (18/12/2026, Rogério: "a caixa da laje deve ficar como no real"): o y da peça é a BOCA, na face de baixo da laje/forro
+           (o EleAuto a põe no fundo da laje) e a família tem a origem na boca com o corpo SUBINDO (js/elefamiliasgeo.js, ORIGENS). Antes ela era
+           desenhada em y − 0,05 (a convenção do bloco antigo, com o topo em y): a caixa ficava pendurada 5 cm abaixo da laje e o eletroduto
+           da laje (a 1,5 cm da face) passava por cima da tampa, até o centro. */
+        return av && av.solidos && av.solidos.length ? FM(av, { x: k.x + Math.sin(r) * d, y: k.y, z: k.z + Math.cos(r) * d, rotY: r, inst: {} }, null) : null;
       } catch (e) { return null; }
     },
     _mat: function (THREE, cor) {
@@ -3114,7 +3118,7 @@
         else {
           var m;
           if (P.forma === "caixa") { m = new THREE.Mesh(new THREE.BoxGeometry(P.w, P.hh, P.d), self._mat(THREE, cor)); m.position.set(k.x, k.y, k.z); m.rotation.y = k.rotY || 0; }
-          else { var hh = P.profVariavel && k.prof ? k.prof : P.h; m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, hh, 18), self._mat(THREE, cor)); m.position.set(k.x, k.y - hh / 2, k.z); }   /* caixa de inspeção: o corpo até o fundo (prof da instância) */
+          else { var hh = P.profVariavel && k.prof ? k.prof : P.h; m = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, hh, 18), self._mat(THREE, cor)); m.position.set(k.x, k.peca === "caixa_octogonal" ? k.y + hh / 2 : k.y - hh / 2, k.z); }   /* octogonal: boca no y, corpo para cima (dentro da laje) */   /* caixa de inspeção: o corpo até o fundo (prof da instância) */
           ms = [m];
         }
         out.push({ id: k.id, ifc: P.ifc, malhas: papel(ms, "peca"), disciplina: P.sistemas[0] === "eletrica" ? "eletrica" : "hidraulica", nome: P.nome + (k.dn && k.dn !== "-" ? " " + k.dn.replace(/x/g, "×") : "") + " (" + k.id + ")", qto: { contagem: 1 } });

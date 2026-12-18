@@ -264,7 +264,8 @@
      "casar": {
       "fam": [
        "hid-chuveiro",
-       "hid-ducha-eletrica"
+       "hid-ducha-eletrica",
+       "ra-chuveiro"
       ],
       "quando": [
        {
@@ -429,7 +430,9 @@
      "rotulo": "Bomba d'água",
      "casar": {
       "fam": [
-       "hid-bomba"
+       "hid-bomba",
+       "hid-motobomba-centrifuga",
+       "hid-bomba-submersivel"
       ]
      },
      "potW": null,
@@ -450,6 +453,66 @@
      },
      "circuito": "TUE-BOMBA",
      "dr": false
+    },
+    {
+     "id": "boiler_eletrico",
+     "grupoCemig": "b1",
+     "aquecimento": true,
+     "rotulo": "Aquecedor elétrico de acumulação (boiler)",
+     "casar": {
+      "fam": [
+       "hid-boiler-eletrico"
+      ]
+     },
+     "potW": null,
+     "potWFonte": "a placa do aparelho (Potencia_W do catálogo do Hidro; a tabela não duplica)",
+     "potWNivel": "X",
+     "tensaoV": 220,
+     "fp": null,
+     "tipoPonto": "LD",
+     "forcaDireta": true,
+     "altura_m": 1.2,
+     "alturaNivel": "C",
+     "alturaFonte": "padrão RA adotado pelo Rogério em 20/11/2026 (30/120/210 cm); ligação direta, como o aquecedor de passagem (18/12/2026)",
+     "posicao": {
+      "ref": "atras",
+      "lateral_m": 0,
+      "nivel": "C",
+      "fonte": "decisão RA"
+     },
+     "circuito": "TUE-BOILER",
+     "dr": false,
+     "confirmar": "boiler: informe a potência e a tensão da placa (circuito exclusivo; ligação direta)"
+    },
+    {
+     "id": "bomba_dreno",
+     "grupoCemig": "d",
+     "aquecimento": false,
+     "rotulo": "Bomba de dreno do ar-condicionado",
+     "casar": {
+      "fam": [
+       "ra-clim-bomba-dreno"
+      ]
+     },
+     "potW": null,
+     "potWFonte": "a placa do aparelho",
+     "potWNivel": "X",
+     "tensaoV": 220,
+     "fp": null,
+     "tipoPonto": "TUE",
+     "forcaDireta": false,
+     "altura_m": 2.1,
+     "alturaNivel": "C",
+     "alturaFonte": "padrão RA adotado pelo Rogério em 20/11/2026 (tomada alta 210 cm, junto da evaporadora)",
+     "posicao": {
+      "ref": "atras",
+      "lateral_m": 0,
+      "nivel": "C",
+      "fonte": "decisão RA"
+     },
+     "circuito": "TUE-DRENO",
+     "dr": false,
+     "confirmar": "bomba de dreno: em muitos modelos ela é alimentada pela própria evaporadora — confirme no manual e apague este ponto se for o caso"
     },
     {
      "id": "micro_ondas_bancada_20",

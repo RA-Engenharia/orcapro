@@ -134,11 +134,12 @@
         L.pias.push({ id: id, p: local(f, xc, zc), pav: pav, estimada: fid !== "hid-pia-cozinha" });
       }
       if (R.LAVATORIO.test(fid)) L.lavatorios.push({ id: id, p: local(f, 0, cx && isFinite(cx.z0) && cx.z0 < -0.05 ? 0 : 0.2), costas: local(f, 0, cx && isFinite(cx.z0) ? cx.z0 : 0), pav: pav });
-      R.aparelhosDe(fid, va, ins).forEach(function (d) {
+      var apsF = R.aparelhosDe(fid, va, ins);
+      apsF.forEach(function (d) {
         var ax = d.lateral || 0, pc = d.posLocal === "cooktop" ? local(f, num(va.Comprimento, 0) / 2 - Math.min(0.55, num(va.Comprimento, 0) * 0.25), 0) : local(f, ax, 0);
-        L.aparelhos.push({ chave: id + (d.sufixo ? "-" + d.sufixo : ""), id: id, def: d, f: f, va: va, p: pc, dir: frente(f), pav: pav, amb: ambDe(add(pc, frente(f), 0.3), pav) || ambDe(pc, pav), pts: m ? m.pts : null });
+        L.aparelhos.push({ chave: id + (d.sufixo ? "-" + d.sufixo : ""), id: id, def: d, irmaos: apsF.length, f: f, va: va, p: pc, dir: frente(f), pav: pav, amb: ambDe(add(pc, frente(f), 0.3), pav) || ambDe(pc, pav), pts: m ? m.pts : null });
       });
-      if (R.chuveiroIndefinido(fid)) L.chuveirosIndef.push({ id: id, p: [num(f.x, 0), num(f.z, 0)], pav: pav, amb: ambDe(add([num(f.x, 0), num(f.z, 0)], frente(f), 0.3), pav) });
+      if (R.chuveiroIndefinido(fid, ins)) L.chuveirosIndef.push({ id: id, p: [num(f.x, 0), num(f.z, 0)], pav: pav, amb: ambDe(add([num(f.x, 0), num(f.z, 0)], frente(f), 0.3), pav) });
     });
     /* M4 (revisão 07/11/2026): split com evaporadora E condensadora modeladas = UM ponto por conjunto, na evaporadora (TUE alta; decisão RA em PADRAO-PROJETO-ELETRICO-RA.md);
        a condensadora com uma evaporadora no mesmo pavimento a até 15 m (o mesmo sistema ou o ambiente vizinho — a família não traz o vínculo) não pede ponto; sozinha, continua pedindo */
@@ -338,6 +339,29 @@
     var TRc = dep("EleTracado", "./eletracado.js"), TTr = TRc && TRc.tetos && est ? TRc.tetos(est) : null, semTetoLum = {};   /* o teto real (a luminária no teto) */
     C.mobiliario = !(o.criterios && (o.criterios.mobiliario === false || o.criterios.mobiliario === 0));   /* eletrica-v2 L3: lançar também pelo mobiliário (de fábrica: sim) */
     var ops = [], itens = [], avisos = [], pend = [], porAmb = [], usados = {}, novos = [];
+    var luzExt = !(o.criterios && (o.criterios.luzExterna === false || o.criterios.luzExterna === 0)), extFeita = {};   /* iluminação externa (padrão RA) */
+    var luzSanca = !(o.criterios && (o.criterios.fitaSanca === false || o.criterios.fitaSanca === 0)), sancaFeita = {};   /* fita de LED nas sancas (padrão RA) */
+    /* ⚠ OPÇÃO "todo chuveiro do projeto é elétrico" (pedido do Rogério, 18/12/2026: "opção de lançar pontos de chuveiro"): o chuveiro do Hidro
+       com Elétrico = não (ou o ra-chuveiro que não diz) ganha Eletrico = sim NA INSTÂNCIA, no mesmo lote, e o ponto sai pela régua do chuveiro
+       elétrico. Gravar no modelo (e não só lançar o ponto) é o que mantém o "Circuitos e quadro", o auditor e o memorial lendo a MESMA carga:
+       um ponto de chuveiro sem aparelho elétrico por trás sai do quadro com 0 W. */
+    if (o.criterios && (o.criterios.chuveiroTodos === true || o.criterios.chuveiroTodos === 1)) {
+      var defCh = R.APARELHOS.filter(function (d) { return d.id === "chuveiro_220"; })[0], jaAp = {};
+      L.aparelhos.forEach(function (q) { jaAp[q.id] = 1; });
+      L.chuveiros.forEach(function (ch) {
+        if (jaAp[ch.id] || !defCh) return;
+        ops.push({ op: "instancia", id: ch.id, inst: { Eletrico: true } });
+        var pc = [num(ch.f.x, 0), num(ch.f.z, 0)];
+        L.aparelhos.push({ chave: ch.id, id: ch.id, def: defCh, irmaos: 1, f: ch.f, va: {}, p: pc, dir: ch.dir, pav: ch.pav, amb: L.ambDe(add(pc, ch.dir, 0.3), ch.pav) || L.ambDe(pc, ch.pav), pts: null, porOpcao: true });
+      });
+      L.chuveirosIndef = L.chuveirosIndef.filter(function (q) { return !L.aparelhos.some(function (ap) { return ap.id === q.id; }); });
+      /* o box sem chuveiro modelado: o ponto precisa do chuveiro (a posição do ponto d'água manda) */
+      L.boxes.forEach(function (bx) {
+        if (L.chuveiros.some(function (ch) { return ch.pav === bx.pav && dentro(ch.p, bx.pts); })) return;
+        var c0 = bx.pts.reduce(function (m, q) { return [m[0] + q[0] / bx.pts.length, m[1] + q[1] / bx.pts.length]; }, [0, 0]), aB = L.ambDe(c0, bx.pav);
+        pend.push({ ambiente: aB, texto: "box " + bx.id + " sem chuveiro modelado: coloque o chuveiro do Hidro no box (com a opção \"todo chuveiro é elétrico\" ligada, o ponto sai sozinho na próxima rodada)." });
+      });
+    }
     arr(est && est.familias).forEach(function (f) { if (f) usados[String(f.id)] = 1; });
     arr(est && est.caixas).forEach(function (c) { if (c) usados[String(c.id)] = 1; });
     arr(est && est.instalacoes && est.instalacoes.pecas).forEach(function (k) { if (k) usados[String(k.id)] = 1; });
@@ -352,11 +376,14 @@
     function lancar(kind, pref, a, cand, h, tipoId, extra) {
       var id = novoId(pref), base = a.base, pt = add(cand.P, cand.dir, 0.005), cx = add(cand.P, cand.dir, -0.025);
       var origem = extra && extra.origem ? extra.origem : null;   /* eletrica-v2 L3: cada ponto diz DE ONDE veio (rastreabilidade) */
-      if (kind !== "direta") ops.push({ op: "familia", id: id, famId: kind === "tomada" ? "ra-tomada" : "ra-interruptor", tipoId: tipoId, x: r4(pt[0]), y: r4(base), z: r4(pt[1]), rotY: cand.rotY, inst: origem ? { Altura_montagem: r4(h), Origem: origem } : { Altura_montagem: r4(h) } });
+      var inst0 = origem ? { Altura_montagem: r4(h), Origem: origem } : { Altura_montagem: r4(h) };
+      if (extra && extra.inst) Object.keys(extra.inst).forEach(function (k) { inst0[k] = extra.inst[k]; });
+      /* (extra.famId: a luminária de PAREDE da iluminação externa — arandela/refletor — nasce pela mesma régua: família + caixa 4×2 atrás) */
+      if (kind !== "direta") ops.push({ op: "familia", id: id, famId: extra && extra.famId ? extra.famId : (kind === "tomada" ? "ra-tomada" : "ra-interruptor"), tipoId: tipoId, x: r4(pt[0]), y: r4(base), z: r4(pt[1]), rotY: cand.rotY, inst: inst0 });
       ops.push({ op: "peca", id: kind === "direta" ? id : id + "-cx", peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: r4(cx[0]), y: r4(base + h), z: r4(cx[1]), rotY: cand.rotY, alturaPiso: r4(h) });
       novos.push({ id: id, P: cand.P, y: h, pav: a.pav, kind: kind, t: cand.t, parede: cand.w.id, dir: cand.dir });
       var it = { id: id, tipo: kind, ambiente: a.id, ambienteNome: a.nome, tipoId: tipoId || null, altura: r4(h), parede: cand.w.id, caixa: kind === "direta" ? id : id + "-cx", regras: [] };
-      Object.keys(extra || {}).forEach(function (k) { it[k] = extra[k]; });
+      Object.keys(extra || {}).forEach(function (k) { if (k !== "inst") it[k] = extra[k]; });
       itens.push(it);
       return it;
     }
@@ -375,7 +402,8 @@
       /* ---------- TUE: os aparelhos do ambiente */
       var usadosTue = {};
       L.aparelhos.filter(function (ap) { return ap.amb === a.id; }).forEach(function (ap) {
-        var d = ap.def, btu = num(ap.f.inst && ap.f.inst.Capacidade_BTUh, num(ap.va.Capacidade_BTUh, 0)), Q = R.tueDe(d, btu, C), potW = Q.potW, pAr = Q.pAr;
+        /* a PLACA do aparelho manda (R.comPlaca: a mesma régua do "Circuitos e quadro") */
+        var d = R.comPlaca ? R.comPlaca(ap.def, ap.f && ap.f.inst, ap.va, ap.irmaos) : ap.def, btu = num(ap.f.inst && ap.f.inst.Capacidade_BTUh, num(ap.va.Capacidade_BTUh, 0)), Q = R.tueDe(d, btu, C), potW = Q.potW, pAr = Q.pAr;
         var tom = Q.tom, pref = "elee-" + ap.chave, dMax = C.distTue.valor;
         /* o ponto do próprio lançador (o id dele) também precisa estar a ≤ 1,50 m: aparelho movido para longe ganha ponto novo
            (revisão 21/10/2026 — antes o ponto velho, do outro lado da cozinha, "servia" para sempre: 4.2.1.2.3 d) */
@@ -409,8 +437,9 @@
         var it = lancar(tom.ligacao === "direta" ? "direta" : "tomada", pref, a, esc, h, tom.tipoId, { aparelho: ap.id, uso: "TUE", aparelhoNome: d.rotulo, origem: "aparelho " + d.rotulo.toLowerCase() });
         usadosTue[it.id] = 1; item.lancado = it.id;
         it.regras.push((Q.exclusivo ? "circuito independente do aparelho (acima de 10 A — " + R.citar(C.correnteExclusivo) + ")" : "ponto dedicado ao aparelho (" + R.rotuloNivel("C") + "; até 10 A a 9.5.3.1 não exige circuito independente)") + (tom.corrente ? "; I ≈ " + f2(tom.corrente) + " A" : ""));
-        it.regras.push(potW ? "potência típica " + potW + " W em " + d.tensao + " V (" + R.FONTES.CEMIG + ", " + d.cemig + (pAr ? ", " + pAr.btuTabela + " BTU/h" : "") + " — " + R.rotuloNivel("A") + "; a placa do aparelho manda)" : "potência: a da placa do aparelho (pendente)");
-        it.regras.push(tom.ligacao === "direta" ? "ligação direta (sem tomada" + (/^chuveiro/.test(d.id) ? ": aquecedor elétrico de água, NBR 5410 9.5.2.3 — " + R.rotuloNivel("N") : "") + "): caixa 4×2 " + rotAltura(h) : "tomada 2P+T " + (tom.tipoId === "t20" ? "20" : "10") + " A, " + rotAltura(h) + " (corte 10/20 A: " + R.rotuloNivel(C.correnteT20.nivel) + ")");
+        it.regras.push(potW && d.placa && d.placa.potW ? "potência " + potW + " W em " + d.tensao + " V: a PLACA informada no parâmetro Potencia_W do aparelho" : potW ? "potência típica " + potW + " W em " + d.tensao + " V (" + R.FONTES.CEMIG + ", " + d.cemig + (pAr ? ", " + pAr.btuTabela + " BTU/h" : "") + " — " + R.rotuloNivel("A") + "; a placa do aparelho manda)" : "potência: a da placa do aparelho (pendente)");
+        if (ap.porOpcao) it.regras.push("chuveiro marcado como elétrico pela opção \"todo chuveiro do projeto é elétrico\" (Critérios dos pontos elétricos) — " + R.rotuloNivel("C"));
+        it.regras.push(tom.ligacao === "direta" ? "ligação direta (sem tomada" + (/^(chuveiro|boiler|aquecedor)/.test(d.id) ? ": aquecedor elétrico de água, NBR 5410 9.5.2.3 — " + R.rotuloNivel("N") : "") + "): caixa 4×2 " + rotAltura(h) : "tomada 2P+T " + (tom.tipoId === "t20" ? "20" : "10") + " A, " + rotAltura(h) + " (corte 10/20 A: " + R.rotuloNivel(C.correnteT20.nivel) + ")");
         it.regras.push("a ≤ " + f2(dMax) + " m do aparelho (" + R.citar(C.distTue) + "); potência atribuída = a nominal do aparelho (NBR 5410 4.2.1.2.3 c — " + R.rotuloNivel("N") + ")");
         if (d.confirmar) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": " + d.confirmar + " (" + it.id + ")." });
         if (!potW) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": " + d.rotulo + " (" + ap.id + ") sem potência conhecida — informe a da placa." + (d.potW === "btu" ? " (Capacidade em BTU/h não informada: rode o dimensionamento da climatização.)" : "") });
@@ -558,7 +587,31 @@
       /* ---------- ILUMINAÇÃO */
       var luzEx = pontosDe(a, "luminaria"), nLuz = R.nLuminarias(a.area, a.alongado, a.comprimento, C), va = R.vaIluminacao(a.area, C);
       res.luz = { exigidoNorma: C.luzMinimo.valor, sugeridoRA: nLuz, existente: luzEx.length, lancado: 0, vaMinimo: va };
-      if (!luzEx.length) {
+      /* ⚠ ÁREA EXTERNA ABERTA (padrão RA, 18/12/2026): quintal, jardim, piscina, calçada, área externa — ou o ambiente "descoberto" — SEM teto no
+         modelo por cima não leva plafon: o plafon ficava boiando no pé-direito, sem laje nem telhado para segurar ("sem forro, laje nem telhado…").
+         Leva REFLETOR LED na parede que delimita a área, virado para ela, espalhado pelo contorno. Só quando o modelo TEM teto em algum lugar
+         (TTr.sup): a casa ainda sem laje nem telhado modelados não vira "tudo área externa". */
+      var nomeN = String(a.nome || "").toLowerCase().normalize ? String(a.nome || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") : String(a.nome || "").toLowerCase();
+      var cEnt = dentro([a.cx, a.cz], a.pts) ? [a.cx, a.cz] : null;
+      var abertoExt = luzExt && !luzEx.length && TTr && arr(TTr.sup).length && (g === "externa" || /descobert/.test(nomeN)) && !(cEnt && TTr.emAmb(cEnt[0], cEnt[1], num(a.base, 0), a));
+      if (abertoExt) {
+        var nR = Math.max(1, Math.ceil(num(a.area, 0) / C.luzExtAreaPorPonto.valor - 1e-9)), hR = C.alturaRefletor.valor, escR = [];
+        var livresR = cands.filter(function (c) { return !livre(c, hR); });
+        for (var kr = 0; kr < nR; kr++) {
+          var alvoS = (kr + 0.5) * P / nR;
+          var cR = livresR.filter(function (c) { return escR.every(function (q) { return dist(q.P, c.P) >= 2.0; }); }).sort(function (x, y) { return dCirc(x.s, alvoS) - dCirc(y.s, alvoS); })[0];
+          if (cR) escR.push(cR);
+        }
+        escR.forEach(function (cR) {
+          var itR = lancar("luminaria", "elel-" + a.id, a, cR, hR, "w50", { famId: "ele-lum-refletor", externa: true, origem: "iluminação externa (padrão RA)" });
+          res.luz.lancado++;
+          itR.regras.push("área externa sem teto no modelo: refletor LED 50 W na parede, virado para a área — " + R.rotuloNivel("C") + " (padrão RA: 1 a cada " + f2(C.luzExtAreaPorPonto.valor) + " m², espalhados pelo contorno, a " + f2(hR) + " m do piso)");
+          itR.regras.push("carga mínima de iluminação: " + va + " VA para " + f2(a.area) + " m² (" + R.citar(C.luzVaPasso) + ")");
+        });
+        if (!escR.length) pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": área externa sem teto e sem parede livre para o refletor — lance balizadores de piso ou postes (Infraestrutura › Iluminação) à mão." });
+        else if (escR.length < nR) avisos.push("\"" + a.nome + "\": couberam " + escR.length + " de " + nR + " refletores nas paredes livres da área externa.");
+      }
+      if (!luzEx.length && !abertoExt) {
         var Q = a.quadro, Ls = Q.s1 - Q.s0, Lt = Q.t1 - Q.t0, pts = [];
         if (a.alongado) {
           var longoU = Ls >= Lt;
@@ -597,6 +650,42 @@
                      (a.forro ? "plafon LED 18 W de embutir (forro)" : "plafon LED 24 W de sobrepor (laje)") + " — tipo orçado pela SINAPI (" + R.rotuloNivel("A") + "); caixa octogonal no teto"] });
         });
       }
+
+      /* ---------- SANCA: FITA DE LED (padrão RA, 18/12/2026 — pedido do Rogério: "lançamento paramétrico de iluminação em sancas com fitas de
+         LED"). A sanca (js/bimforrodrywall.js, op "sanca" com luz) só DESENHAVA uma faixa de LED: sem família, a fita não tinha ponto, driver,
+         carga no circuito nem linha no orçamento. Agora cada lado da linha do recuo ganha uma família ra-ilum-fita (o mesmo lugar do desenho:
+         3,5 cm para fora do recuo, logo abaixo da faixa de cima, acendendo para cima), com Sanca = o id dela, e UM ponto de luz (caixa
+         octogonal acima da faixa) para o driver, no começo do 1º lado. A potência sai da família (W/m × comprimento). Rodar de novo não
+         duplica (a fita com Sanca = id já serve). */
+      if (luzSanca) arr(est && est.sancas).forEach(function (s) {
+        if (!s || !s.ok || s.luzEf === false || sancaFeita[s.id]) return;
+        var I = arr(s.interno); if (I.length < 3) return;
+        var cS = I.reduce(function (m, p) { return [m[0] + num(p.x, 0) / I.length, m[1] + num(p.z, 0) / I.length]; }, [0, 0]);
+        if (!dentro(cS, a.pts) || num(s.cota, 0) < num(a.base, 0) || num(s.cota, 0) > num(a.base, 0) + 8) return;
+        sancaFeita[s.id] = 1;
+        if (arr(est.familias).some(function (f) { return f && f.famId === "ra-ilum-fita" && f.inst && String(f.inst.Sanca) === String(s.id); })) return;
+        var hF = r4(num(s.cotaFaixa, 0) - 0.015 - num(a.base, 0)), tipoF = "full19-3000", idsF = [], Lt = 0, x00 = null, z00 = null;
+        for (var kf = 0; kf < I.length; kf++) {
+          var p0 = I[kf], p1 = I[(kf + 1) % I.length], dx = num(p1.x, 0) - num(p0.x, 0), dz = num(p1.z, 0) - num(p0.z, 0), Lr = Math.sqrt(dx * dx + dz * dz);
+          if (!(Lr > 0.05)) continue;
+          var nx = -dz / Lr, nz = dx / Lr, xf = num(p0.x, 0) - nx * 0.035, zf = num(p0.z, 0) - nz * 0.035, idF = novoId("elef-" + s.id);
+          ops.push({ op: "familia", id: idF, famId: "ra-ilum-fita", tipoId: tipoF, x: r4(xf), y: r4(a.base), z: r4(zf), rotY: r4(Math.atan2(-dz, dx)),
+            inst: { Comprimento: r4(Lr), Altura_montagem: hF, Direcao: "cima", Sanca: String(s.id), Origem: "fita de LED da sanca " + s.id + " (padrão RA)" } });
+          if (x00 === null) { x00 = xf; z00 = zf; }
+          idsF.push(idF); Lt += Lr;
+        }
+        if (!idsF.length) return;
+        var yDrv = r4(num(s.cotaFaixa, 0) + num(s.espessura, 0.0125));
+        ops.push({ op: "peca", id: idsF[0] + "-cx", peca: "caixa_octogonal", sistema: "eletrica", material: "pvc", x: r4(x00), y: yDrv, z: r4(z00), rotY: 0 });
+        var avF = null; try { avF = typeof aval === "function" ? aval("ra-ilum-fita", tipoF, { Comprimento: 1 }) : null; } catch (eF) { avF = null; }
+        var wm = num(avF && avF.valores && avF.valores.Potencia_W_m, 0), pF = wm * Lt;
+        res.luz.lancado++; res.sanca = { id: s.id, fitas: idsF.length, metros: r4(Lt), potenciaW: r4(pF) };
+        itens.push({ id: idsF[0], tipo: "luminaria", ambiente: a.id, ambienteNome: a.nome, tipoId: tipoF, altura: hF, caixa: idsF[0] + "-cx", origem: "sanca " + s.id, fitas: idsF,
+          regras: ["sanca " + s.id + " com luz indireta: fita de LED em " + idsF.length + " lado(s), " + f2(Lt) + " m, atrás da testeira e acendendo para a faixa de cima — " + R.rotuloNivel("C") + " (padrão RA: Stella Full LED PRO 3000 K)",
+                   wm ? "potência " + f2(wm) + " W/m × " + f2(Lt) + " m = " + f2(pF) + " W (catálogo do fabricante, na família); driver de no mínimo " + f2(pF * 1.2) + " W (folga de 20 % — " + R.rotuloNivel("C") + ")" : "potência: a da ficha da fita (W/m × comprimento, na família)",
+                   "o ponto do driver: caixa octogonal acima da faixa, no começo do 1º lado; a tensão do driver (12 ou 24 V) e o comprimento máximo por alimentação vêm da ficha da fita — confira antes de comprar",
+                   "comando próprio (\"Ligar a iluminação\" faz o comando Sanca: uma tecla a mais no interruptor do ambiente)"] });
+      });
 
       /* ---------- INTERRUPTORES (junto à porta, do lado da maçaneta) */
       var intEx = pontosDe(a, "interruptor");
@@ -684,6 +773,40 @@
           }
         }
       }
+      /* ---------- ILUMINAÇÃO EXTERNA DA FACHADA (padrão RA, 18/12/2026 — "para não ficar escuro"): cada PORTA que dá para fora (o trecho do
+         contorno sem ambiente do outro lado) ganha uma arandela externa do lado de FORA, ao lado da porta, do lado da maçaneta (ou do outro lado,
+         ou acima dela). A arandela leva Ambiente_ligacao = este ambiente: o "Ligar a iluminação" (js/eletilum.js) a inclui como o comando
+         "Externa" do cômodo, e o interruptor da porta vira de 2 teclas. Porta para varanda/quintal modelados como ambiente NÃO entra (a área
+         externa tem a regra dela, acima). Rodar de novo não duplica: a luminária que já está do lado de fora perto da porta serve. */
+      if (luzExt && g !== "externa") a.trechos.filter(E.externo).forEach(function (tr) {
+        var w = L.porParede[tr.paredeId]; if (!w) return;
+        L.vaos.filter(function (v) { return v.tipo === "porta" && v.parede === tr.paredeId && v.t >= tr.t0 - 0.02 && v.t <= tr.t1 + 0.02 && !extFeita[v.id]; }).forEach(function (dv) {
+          extFeita[dv.id] = 1;
+          var n = E.eixoN(w.rotY), dOut = [-n[0] * tr.lado, -n[1] * tr.lado], rOut = r4(Math.atan2(dOut[0], dOut[1])), sF = -tr.lado * w.espessura / 2, J = E.ptParede(w, dv.t, sF);
+          var fora = function (p) { return dot(sub(p, J), dOut) >= -0.05; };
+          /* (a luminária do modelo pela FAMÍLIA, não só pelo L.pontos: a arandela de parede que o avaliador não conhece também conta — senão
+             rodar de novo lançava outra em cima) */
+          var lumF = arr(est && est.familias).some(function (f) { return f && /^(ele-lum-|ra-luminaria|ra-ilum-)/.test(String(f.famId || "")) && Math.abs(num(f.y, 0) - num(a.base, 0)) < 1.5 && dist([num(f.x, 0), num(f.z, 0)], J) <= 1.5 && fora([num(f.x, 0), num(f.z, 0)]); });
+          if (lumF || L.pontos.some(function (p) { return p.kind === "luminaria" && p.pav === a.pav && dist(p.p, J) <= 1.5 && fora(p.p); }) || novos.some(function (q) { return q.kind === "luminaria" && q.pav === a.pav && dist(q.P, J) <= 1.5 && fora(q.P); })) return;
+          var hA = C.alturaArandelaExt.valor, sH = dv.maoDireita ? 1 : -1, off = dv.largura / 2 + C.afastArandela.valor, L2 = num(w.comprimento, 0) / 2 - 0.10, esc = null;
+          var noVao = function (t, h) { return L.vaos.some(function (v2) { return v2.parede === dv.parede && Math.abs(v2.t - t) < v2.largura / 2 + 0.12 && h > v2.peitoril - 0.15 && h < v2.topo + 0.15; }); };
+          [dv.t - sH * off, dv.t + sH * off].forEach(function (t, kl) { if (!esc && t >= -L2 && t <= L2 && !noVao(t, hA)) esc = { t: t, h: hA, lado: kl === 0 ? "do lado da maçaneta" : "do lado da dobradiça" }; });
+          if (!esc && num(dv.topo, 2.1) + 0.30 + 0.12 < num(w.altura, 2.8)) esc = { t: dv.t, h: r4(num(dv.topo, 2.1) + 0.30), lado: "acima da porta" };
+          if (!esc) { pend.push({ ambiente: a.id, texto: "\"" + a.nome + "\": a porta " + dv.id + " dá para fora, mas não há parede livre para a arandela externa ao lado nem acima dela — lance à mão." }); return; }
+          var itA = lancar("luminaria", "elel-ext-" + a.id, a, { w: w, t: r4(esc.t), P: E.ptParede(w, esc.t, sF), dir: dOut, rotY: rOut, s: 0 }, esc.h, "led6",
+            { famId: "ele-lum-tartaruga", externa: true, porta: dv.id, origem: "iluminação externa da porta " + dv.id + " (padrão RA)", inst: { Ambiente_ligacao: String(a.id) } });
+          res.externa = (res.externa || 0) + 1;
+          itA.regras.push("porta " + dv.id + " dá para fora: arandela externa (tartaruga E27, LED 6 W — SINAPI 97607) do lado de fora, " + esc.lado + ", a " + f2(esc.h) + " m do piso — " + R.rotuloNivel("C") + " (padrão RA de iluminação externa)");
+          itA.regras.push("comando: o interruptor do " + a.nome + " junto a esta porta, tecla própria (\"Ligar a iluminação\" faz o comando Externa)");
+          /* o interruptor que o lançador acabou de pôr nesta porta ganha a 2ª tecla */
+          var itI2 = itens.filter(function (x) { return x.tipo === "interruptor" && x.ambiente === a.id && x.porta === dv.id; })[0];
+          if (itI2 && (itI2.tipoId === "s1" || itI2.tipoId === "s2")) {
+            var novoT = itI2.tipoId === "s1" ? "s2" : "s3";
+            ops.forEach(function (op) { if (op.op === "familia" && op.id === itI2.id) op.tipoId = novoT; });
+            itI2.tipoId = novoT; itI2.regras.push("uma tecla a mais para a arandela externa " + itA.id + " (padrão RA)");
+          }
+        });
+      });
       /* ---------- a CAIXA que o lançador pôs e ficou SEM o ponto (revisão 21/10/2026). Roteiro: o usuário apagava só a tomada
          (a caixa é outra peça) e rodava de novo — saía tomada nova com caixa nova e a velha ficava, cobrada no orçamento; ou
          arrastava a tomada e a caixa ficava para trás. Agora: ponto apagado → a caixa sai; ponto movido → a caixa vai para

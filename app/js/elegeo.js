@@ -312,16 +312,32 @@
     return { C: P, dleg: dleg, dn: dn, Rb: Rb, tl: tl, del: del };
   }
 
+  /* ⚠ ENTRADA NA CAIXA DE LAJE (18/12/2026): o eletroduto que termina numa caixa OCTOGONAL (ponta no eixo dela) para na PAREDE da caixa —
+     entra pela lateral quando chega deitado (dentro da laje) e pelo fundo móvel quando chega de cima — como na obra. Antes o tubo ia até o
+     eixo e, com a caixa desenhada 5 cm abaixo, passava por cima da tampa. A ponta do trecho (p1/p2, o grafo e o comprimento orçado) não muda:
+     é só o desenho (e a fiação, que sai da boca do tubo e faz o laço DENTRO da caixa). Corpo: Ø 85,5 mm × 60,5 mm (Tigre 4×4, js/elefamilias.js).
+     De = a outra ponta (de onde o tubo vem), E = a ponta na caixa; devolve quanto recuar E (m), 0 se E não está numa octogonal. */
+  var OCT_R = 0.0855 / 2, OCT_D = 0.0605;
+  function recuoOct(De, E) {
+    var k = caixaEm(E); if (!k || k.peca !== "caixa_octogonal") return 0;
+    var cx = num(k.x, 0), cz = num(k.z, 0), yb = num(k.y, 0), yt = yb + OCT_D, d = nrmz(sub(De, E)), L = len(sub(De, E));
+    var ex = E[0] - cx, ez = E[2] - cz, a = d[0] * d[0] + d[2] * d[2], b = 2 * (ex * d[0] + ez * d[2]), cc = ex * ex + ez * ez - OCT_R * OCT_R, t = Infinity;
+    if (cc >= 0) return 0;   /* a ponta já está fora do corpo (chega rente à parede) */
+    if (a > 1e-9) { var disc = b * b - 4 * a * cc; if (disc >= 0) t = Math.min(t, (-b + Math.sqrt(disc)) / (2 * a)); }
+    if (d[1] > 1e-6 && E[1] < yt) t = Math.min(t, (yt - E[1]) / d[1]);   /* vem de cima: sai pelo fundo móvel */
+    if (d[1] < -1e-6 && E[1] > yb) t = Math.min(t, (E[1] - yb) / -d[1]);  /* vem de baixo (raro): sai pela boca */
+    return isFinite(t) && t > 0 ? Math.min(t, L * 0.45) : 0;
+  }
   /* o eixo real de um trecho (m): reta ou reta com as curvas contínuas dos cantos (só os flexíveis) */
   function caminho(t, o) {
     o = o || {};
     var c = cotas(t.material, t.dn); if (!c) return null;
     var P1 = pv(t.p1), P2 = pv(t.p2), d = nrmz(sub(P2, P1)), Ltot = len(sub(P2, P1));
     if (Ltot < 1e-6) return null;
-    var r1 = Math.max(0, num(o.recuo1, 0)), r2 = Math.max(0, num(o.recuo2, 0));
+    var r1 = Math.max(0, num(o.recuo1, 0), o.semRecuoCaixa ? 0 : recuoOct(P2, P1)), r2 = Math.max(0, num(o.recuo2, 0), o.semRecuoCaixa ? 0 : recuoOct(P1, P2));
     if (r1 + r2 > Ltot - 0.002) { var k = (Ltot - 0.002) / Math.max(1e-9, r1 + r2); r1 *= Math.max(0, k); r2 *= Math.max(0, k); }
     var A = add(P1, mul(d, r1)), B = sub(P2, mul(d, r2)), c1 = null, c2 = null;
-    if (FLEX[t.material] && r1 === 0 && r2 === 0 && trechoNaRede(t)) { c1 = canto(t, 0, P1, d, Ltot, c); c2 = canto(t, 1, P2, d, Ltot, c); }
+    if (FLEX[t.material] && trechoNaRede(t)) { c1 = r1 === 0 ? canto(t, 0, P1, d, Ltot, c) : null; c2 = r2 === 0 ? canto(t, 1, P2, d, Ltot, c) : null; }
     var cam = montarCaminho(A, B, c1, c2); cam.cotas = c; cam.A = A; cam.B = B; cam.P1 = P1; cam.P2 = P2;
     return cam;
   }

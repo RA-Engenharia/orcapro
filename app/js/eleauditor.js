@@ -74,7 +74,10 @@
       probs.push({ tipo: cod, codigo: cod, gravidade: grav, nivel: nivel, nivelRotulo: R.rotuloNivel(nivel), titulo: titulo, texto: texto, pecas: arr(pecas).map(String), solucoes: arr(solucoes) });
     }
     function gerarPara(ambId, estX) {
-      var g = EAl.gerar({ estado: estX || est, avaliarFam: aval, ambientes: [ambId], criterios: o.criterios, loteId: "corr-" + ambId });
+      /* ⚠ o Corrigir de UM ponto relança só ele (18/12/2026): sem isto o relançar do interruptor punha junto a arandela da porta de fora, a
+         fita da sanca e o chuveiro da opção — peças que o problema não pedia (caixa 4×2 a mais no quantitativo). Esses saem pelo Lançar pontos */
+      var cr = {}; Object.keys(o.criterios || {}).forEach(function (k) { cr[k] = o.criterios[k]; }); cr.luzExterna = false; cr.fitaSanca = false; cr.chuveiroTodos = false;
+      var g = EAl.gerar({ estado: estX || est, avaliarFam: aval, ambientes: [ambId], criterios: cr, loteId: "corr-" + ambId });
       return g.ok ? g.ops : [];
     }
     /* ⚠ OS ELETRODUTOS DO PONTO saem com ele (2ª revisão adversarial, 18/12/2026). Roteiro do defeito: o Corrigir "Tirar o ponto e

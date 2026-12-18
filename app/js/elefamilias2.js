@@ -239,7 +239,7 @@
   /* ---------- 7. arandela externa tartaruga (bocal E27) */
   defLum({
     id: "ele-lum-tartaruga", nome: "Arandela externa tipo tartaruga (E27)", ids: ["lum_arandela_tartaruga", "lum_bocal_e27_bulbo_9w"],
-    descricao: "Arandela externa 'tartaruga': base oval, cúpula oval e grade de aletas horizontais, soquete E27 com lâmpada bulbo 9 W (a do catálogo L1: fluxo e potência vêm da lâmpada), IP54. Origem: na face da parede, frente em +Z; Altura de montagem = o centro. Conector `el` atrás da base.",
+    descricao: "Arandela externa 'tartaruga': base oval, cúpula oval e grade de aletas horizontais, soquete E27, IP54. Dois tipos: 'e27' com bulbo 9 W (o do catálogo L1, o de sempre) e 'led6' com LED 6 W (o da composição SINAPI 97607, o que o Lançar pontos usa desde 18/12/2026). Origem: na face da parede, frente em +Z; Altura de montagem = o centro. Conector `el` atrás da base.",
     op: { modelo: "arandela_tartaruga", tipoLuz: "pendente", instalacao: "parede", altura: 2.0, alturaDesc: "Do piso ao centro da arandela (faixa usual externa 1,80-2,20 m)", lado: 0.15,
       extra: [Pf("Largura", "comprimento", 0.2, "Dimensões", "Largura — catálogo L1"), Pf("Altura_corpo", "comprimento", 0.12, "Dimensões", "Altura — catálogo L1"), Pf("Profundidade", "comprimento", 0.09, "Dimensões", "Saliência da parede — catálogo L1"),
         Pf("IP", "texto", "IP54", "Elétrica", "Grau de proteção — catálogo L1"), Pf("Bocal", "texto", "E27", "Elétrica", "Soquete — catálogo L1")] },
@@ -250,6 +250,17 @@
       v.Pendente = "temperatura de cor (K); o fluxo é o da lâmpada bulbo 9 W do catálogo (lum_bocal_e27_bulbo_9w), a arandela não traz fluxo próprio";
       v.Fonte += " | lâmpada: " + fonteDe("lum_bocal_e27_bulbo_9w");
       return T("e27", "Arandela tartaruga E27 + bulbo 9 W", v, v.Fonte);
+    })(), (function () {
+      /* ⚠ LED 6 W (18/12/2026, decisão do Rogério): a SINAPI só tem a arandela tartaruga "COM 1 LÂMPADA LED DE 6 W" (97607; insumo da
+         lâmpada 38193). Com o bulbo de 9 W a peça não casava com composição nenhuma e ia ao memorial como pendência. TIPO NOVO, e não o
+         "e27" mudado: o modelo salvo grava só o tipoId, e trocar a potência do "e27" mudaria em silêncio a carga e o preço das arandelas
+         que já estão em obras salvas (revisão Codex 18/12/2026). Chave do mapa: luminaria|arandela_tartaruga|parede|6 (js/biminstsinapi.js).
+         O fluxo da lâmpada de 6 W não foi lido em catálogo: fica 0 = pendente (o render estima pela potência; não se copia o 806 lm do 9 W). */
+      var v = valoresLum("lum_arandela_tartaruga", { Largura: cotaM("lum_arandela_tartaruga", "largura_mm"), Altura_corpo: cotaM("lum_arandela_tartaruga", "altura_mm"), Profundidade: cotaM("lum_arandela_tartaruga", "profundidade_mm"), Instalacao: "parede", IP: elet("lum_arandela_tartaruga", "IP"), Bocal: elet("lum_arandela_tartaruga", "bocal") });
+      v.Potencia_W = 6; v.Fluxo_lm = 0;
+      v.Pendente = "fluxo (lm) da lâmpada LED 6 W: conferir na ficha do fabricante; temperatura de cor (K)";
+      v.Fonte += " | lâmpada: LED 6 W da composição SINAPI 97607, insumo 38193 (decisão RA 18/12/2026)";
+      return T("led6", "Arandela tartaruga E27 + LED 6 W", v, v.Fonte);
     })()],
     gerar: function (c, v) { G.tartaruga(c, { W: num(v.Largura, 0.2), H: num(v.Altura_corpo, 0.12), P: num(v.Profundidade, 0.09), A: num(v.Altura_montagem, 2.0) }); }
   });

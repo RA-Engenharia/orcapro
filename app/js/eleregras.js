@@ -82,6 +82,12 @@
     alturaInterruptor: { valor: 1.00, nivel: "A", item: "NBR 9050:2020 4.6.9, Figura 26", rotulo: "Interruptor (m do piso)", fonte: "ABNT NBR 9050:2020, 4.6.9 e Figura 26 (interruptor de 0,60 a 1,00 m; adotado o topo da faixa) — a NBR 5410:2004 não fixa altura. ⚠ UMA altura para o \"Lançar pontos\" e a \"Ligação da iluminação\" (integração n23, 23/10/2026: eram 1,20 m aqui e 1,00 m lá — dois interruptores na mesma porta em alturas diferentes)" },
     sobreBancada: { valor: 0.20, nivel: "C", rotulo: "Tomada sobre bancada: acima do tampo (m)", fonte: "decisão RA da pesquisa (0,15–0,25 m; faixa 1,10–1,30 m, orçada como média)" },
     alturaChuveiro: { valor: 2.20, nivel: "C", rotulo: "Chuveiro elétrico: caixa de ligação direta (m)", fonte: "decisão RA: logo acima do ponto d'água, faixa alta da pesquisa (2,00–2,25 m); ligação direta, sem tomada (NBR 5410 9.5.2.3); no volume, só a caixa do próprio aparelho (9.1.4.2.4)" },
+    /* ⚠ ILUMINAÇÃO EXTERNA — padrão RA (pedido do Rogério, 18/12/2026: "pontos de iluminação externas também para não ficar escuro, daí você vai
+       estabelecer um padrão"). A NBR 5410 não fixa ponto de luz fora da edificação: são critérios RA, editáveis aqui */
+    alturaArandelaExt: { valor: 2.00, nivel: "C", rotulo: "Iluminação externa: arandela da porta que dá para fora, do piso ao centro (m)", fonte: "padrão RA (18/12/2026): a altura de fábrica da arandela externa tartaruga da biblioteca (faixa usual 1,80–2,20 m), ao lado da porta, do lado da maçaneta" },
+    afastArandela: { valor: 0.25, nivel: "C", rotulo: "Iluminação externa: do batente da porta ao centro da arandela (m)", fonte: "padrão RA (18/12/2026)" },
+    alturaRefletor: { valor: 2.40, nivel: "C", rotulo: "Área externa aberta: refletor na parede, do piso ao centro (m)", fonte: "padrão RA (18/12/2026): a altura de fábrica do refletor LED da biblioteca" },
+    luzExtAreaPorPonto: { valor: 30, nivel: "C", rotulo: "Área externa aberta: um refletor LED 50 W a cada (m²)", fonte: "padrão RA (18/12/2026), no mínimo 1 por área — confira com o cliente o nível de iluminação que ele quer" },
     afastBox: { valor: 0.60, nivel: "N", item: "NBR 5410 9.1.4.3.1 + 9.1.2.1 (Figuras 16 a 18)", rotulo: "Banheiro: tomada/interruptor fora dos volumes 0, 1 e 2 — o volume 2 vai 0,60 m além do box/banheira (m)", fonte: F_NBR + "; tomada só no volume 3, com DR ≤ 30 mA (9.1.4.3.2 c); 0,60 m da porta de cabine pré-fabricada (9.1.4.3.3)" },
     raioVolume1: { valor: 0.60, nivel: "N", item: "NBR 5410 9.1.2.1, Figura 18", rotulo: "Chuveiro sem box modelado: volume 1 = raio em volta da saída do chuveiro (m)", fonte: F_NBR },
     saidaChuveiro: { valor: 0.30, nivel: "C", rotulo: "Saída do chuveiro: afastamento da parede (m)", fonte: "critério RA (o crivo usual fica a 0,30 m da parede)" },
@@ -174,7 +180,7 @@
   }
   function sim(v) { return v === true || v === "true" || v === 1 || v === "1" || v === "sim"; }
   var APARELHOS = [
-    { id: "chuveiro_220", rotulo: "Chuveiro elétrico", fam: /^hid-chuveiro$/, quando: function (v, i) { return sim(v.Eletrico) || sim(i.Eletrico); }, potW: 6000, tensao: 220, altura: "chuveiro", cemig: "Tabela 8A", forcaDireta: true, noVolume: true },
+    { id: "chuveiro_220", rotulo: "Chuveiro elétrico", fam: /^(hid-chuveiro|hid-ducha-eletrica|ra-chuveiro)$/, quando: function (v, i) { return sim(v.Eletrico) || sim(i.Eletrico); }, potW: 6000, tensao: 220, altura: "chuveiro", cemig: "Tabela 8A", forcaDireta: true, noVolume: true },
     { id: "forno_embutir", rotulo: "Forno elétrico de embutir", fam: /^ra-coz-torre-quente$/, potW: 4500, tensao: 220, altura: "baixa", cemig: "Tabela 8A", lateral: -0.15 },
     { id: "micro_ondas", rotulo: "Micro-ondas", fam: /^ra-coz-torre-quente$/, quando: function (v, i) { return !(v.Com_micro === false || i.Com_micro === false); }, potW: 750, tensao: 127, altura: "alta", cemig: "Tabela 8A", lateral: 0.15, sufixo: "mo" },
     { id: "fogao_4_bocas", rotulo: "Cooktop elétrico (4 bocas)", fam: /^ra-coz-inferior$/, quando: function (v) { return sim(v.Com_cooktop) && num(v.Comprimento, 0) >= 1.8; }, potW: 4 * 1500, tensao: 220, altura: "baixa", cemig: "Tabela 8A (1.500 W por queimador × 4)", confirmar: "cooktop: confirme se é elétrico (indução) e a potência da placa — se for a gás, apague este ponto", posLocal: "cooktop" },
@@ -184,7 +190,13 @@
     { id: "ar_condicionado", rotulo: "Ar-condicionado", fam: /^ra-clim-(evap-[a-z]+|janela)$/, potW: "btu", tensao: 220, altura: "alta", cemig: "Tabela 9" },
     { id: "ar_condensadora", rotulo: "Ar-condicionado (condensadora)", fam: /^ra-clim-condensadora(-multi)?$/, potW: null, tensao: 220, altura: "media", cemig: "placa do fabricante", forcaDireta: true, confirmar: "condensadora: confirme no manual do modelo se a alimentação vem da condensadora ou da evaporadora" },   /* eletrica-v2 L3 */
     { id: "hidromassagem", rotulo: "Banheira de hidromassagem (motor)", fam: /^ra-banho-hidromassagem$/, potW: null, tensao: 220, altura: "baixa", forcaDireta: true, noVolume: true },
-    { id: "bomba_dagua", rotulo: "Bomba d'água", fam: /^hid-bomba$/, potW: null, tensao: 220, altura: "baixa", forcaDireta: true }
+    { id: "bomba_dagua", rotulo: "Bomba d'água", fam: /^(hid-bomba|hid-motobomba-centrifuga|hid-bomba-submersivel)$/, potW: null, tensao: 220, altura: "baixa", forcaDireta: true },
+    /* ⚠ 18/12/2026 (pedido do Rogério: "os eletrodomésticos que estiverem no projeto ele identificar e colocar os pontos"): o boiler, as motobombas
+       do Hidro e a bomba de dreno do split ficavam sem ponto. A potência é a da PLACA (Potencia_W da família, que o catálogo do Hidro preenche):
+       sem ela o ponto sai e a potência fica pendente — não se inventa número. O boiler é aquecedor de água: ligação direta, sem tomada, como o
+       chuveiro (a mesma regra que o js/eleaparelhosdados.js aplica ao aquecedor de passagem). */
+    { id: "boiler_eletrico", rotulo: "Aquecedor elétrico de acumulação (boiler)", fam: /^hid-boiler-eletrico$/, potW: null, tensao: 220, altura: "media", cemig: "placa do fabricante (Potencia_W do catálogo do Hidro)", forcaDireta: true, aquecimento: true },
+    { id: "bomba_dreno", rotulo: "Bomba de dreno do ar-condicionado", fam: /^ra-clim-bomba-dreno$/, potW: null, tensao: 220, altura: "alta", cemig: "placa do fabricante", confirmar: "bomba de dreno: em muitos modelos ela é alimentada pela própria evaporadora — confirme no manual e apague este ponto se for o caso" }
   ];
   /* os aparelhos de uma instância de família (lista: a torre quente dá o forno e o micro-ondas) */
   /* ELÉTRICA V2 L2b (07/11/2026): os aparelhos das famílias ele-eq-* (e do hidro) vêm da tabela dos aparelhos (dados-fonte/eletrica/aparelhos.json → js/eleaparelhosdados.js,
@@ -217,7 +229,8 @@
     return out;
   }
   /* o chuveiro que não diz se é elétrico (a família antiga ra-chuveiro) */
-  function chuveiroIndefinido(famId) { return /^ra-chuveiro$/.test(String(famId || "")); }
+  /* (o ra-chuveiro com Eletrico gravado na instância — sim ou não — já está definido: a opção "todo chuveiro é elétrico" do lançador grava sim) */
+  function chuveiroIndefinido(famId, inst) { return /^ra-chuveiro$/.test(String(famId || "")) && !(inst && inst.Eletrico !== undefined && inst.Eletrico !== null && inst.Eletrico !== ""); }
   function tomadaPara(potW, tensaoV, C, forcaDireta) {
     C = C || CRITERIOS;
     if (forcaDireta) return { ligacao: "direta", tipoId: null, corrente: potW && tensaoV ? potW / tensaoV : null };
@@ -237,6 +250,20 @@
     var exclusivo = !potW || tom.ligacao === "direta" || (tom.corrente != null && tom.corrente > C.correnteExclusivo.valor + 1e-9);
     return { potW: potW, pAr: pAr, tom: tom, exclusivo: exclusivo };
   }
+  /* a PLACA do aparelho manda sobre a tabela (a mesma régua do js/elecircuitos.js placaDe/comPlaca): Potencia_W / Tensao_V > 0 na instância
+     (só o aparelho principal, sem sufixo) ou no tipo (só quando a família tem um aparelho). ⚠ 18/12/2026: o lançador usava só a tabela, e o
+     micro-ondas de placa 1.500 W em 127 V (11,8 A) saía com tomada de 10 A — o "Circuitos e quadro" já usava a placa e os dois discordavam. */
+  function placaDe(def, inst, valores, irmaos) {
+    var I = inst || {}, V = valores || {}, prim = !def.sufixo, so = (irmaos || 1) === 1;
+    var wI = prim ? num(I.Potencia_W, 0) : 0, tI = prim ? num(I.Tensao_V, 0) : 0, wV = so ? num(V.Potencia_W, 0) : 0, tV = so ? num(V.Tensao_V, 0) : 0;
+    var w = wI > 0 ? wI : wV, t = tI > 0 ? tI : tV;
+    return { potW: w > 0 && w !== def.potW ? w : 0, tensao: t > 0 && t !== def.tensao ? t : 0 };
+  }
+  function comPlaca(def, inst, valores, irmaos) {
+    var pl = placaDe(def, inst, valores, irmaos); if (!pl.potW && !pl.tensao) return def;
+    var o = {}; Object.keys(def).forEach(function (k) { o[k] = def[k]; });
+    if (pl.potW) o.potW = pl.potW; if (pl.tensao) o.tensao = pl.tensao; o.placa = pl; return o;
+  }
   function alturaDe(chave, C) {
     C = C || CRITERIOS;
     if (typeof chave === "number" && isFinite(chave)) return chave;   /* L2b: altura em metros vinda da tabela dos aparelhos (catálogo L1) */
@@ -252,7 +279,7 @@
   var BANCADA = /^ra-coz-inferior$|^ra-bancada$|^ra-banho-bancada$|^ra-marm-bancada-|^hid-lavatorio|^hid-cuba-apoio$|^ra-lavatorio/;
   var LAVATORIO = /^hid-lavatorio|^hid-cuba-apoio$|^ra-lavatorio|^ra-banho-bancada$|^ra-marm-bancada-banho$/;
   var PIA = /^hid-pia-cozinha$|^ra-coz-inferior$|^ra-bancada$|^ra-marm-bancada-cozinha$/;
-  var BOX = /^ra-banho-box$|^ra-banho-hidromassagem$/, CHUVEIRO = /^hid-chuveiro$|^ra-chuveiro$/;
+  var BOX = /^ra-banho-box$|^ra-banho-hidromassagem$/, CHUVEIRO = /^hid-chuveiro$|^hid-ducha-eletrica$|^ra-chuveiro$/;
 
   var EleRegras = {
     NIVEIS: NIVEIS, CRITERIOS: CRITERIOS, GRUPO: GRUPO, ROT_GRUPO: ROT_GRUPO, APARELHOS: APARELHOS, AR_CONDICIONADO: AR_CONDICIONADO,
@@ -260,7 +287,7 @@
     NORMA: NORMA, FONTES: { NBR: F_NBR, PROCOBRE: F_PROCOBRE, TCC: F_TCC, SINAPI: F_SINAPI, CEMIG: F_CEMIG, ENG360: F_ENG360 },
     rotuloNivel: rotuloNivel, citar: citar, criterios: criterios, classificar: classificar,
     vaIluminacao: vaIluminacao, nLuminarias: nLuminarias, nTug: nTug, regraTug: regraTug, vaTug: vaTug,
-    aparelhosDe: aparelhosDe, chuveiroIndefinido: chuveiroIndefinido, tomadaPara: tomadaPara, tueDe: tueDe, alturaDe: alturaDe, potenciaAr: potenciaAr, arr: arr
+    aparelhosDe: aparelhosDe, chuveiroIndefinido: chuveiroIndefinido, placaDe: placaDe, comPlaca: comPlaca, tomadaPara: tomadaPara, tueDe: tueDe, alturaDe: alturaDe, potenciaAr: potenciaAr, arr: arr
   };
   global.EleRegras = EleRegras;
   if (typeof module !== "undefined" && module.exports) module.exports = EleRegras;

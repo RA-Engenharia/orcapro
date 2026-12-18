@@ -404,12 +404,16 @@
     /* as luminárias já ligadas entre si: UMA leva o tronco (a mais perto do quadro), as outras chegam por ela */
     /* (por sala: o eletroduto de uma sala que encosta no da vizinha não faz das duas um hub só — senão o chuveiro do banheiro
        chegava pela luz do corredor, 13 m em vez de 7 m) */
-    var porComp = {};
-    hubs.forEach(function (h) { var c0 = compDe(h.id); if (c0 != null) (porComp[c0 + "|" + h.amb] = porComp[c0 + "|" + h.amb] || []).push(h); });
+    /* ⚠ a luminária FORA de todo ambiente (a arandela da fachada, ligada pela caixa do interruptor da porta) que está na rede de uma sala
+       entra no hub DESSA sala, e nunca é o representante dele (18/12/2026). Roteiro do defeito: sem ambiente ela formava um hub à parte,
+       o tronco do quadro descia pela parede até a caixa dela e a alimentação da sala inteira passava pela caixa da luz externa */
+    var porComp = {}, ambDeComp = {};
+    hubs.forEach(function (h) { var c0 = compDe(h.id); if (c0 != null && porAmb[h.amb] && ambDeComp[c0] == null) ambDeComp[c0] = h.amb; });
+    hubs.forEach(function (h) { var c0 = compDe(h.id); if (c0 == null) return; var a0 = porAmb[h.amb] ? h.amb : (ambDeComp[c0] != null ? ambDeComp[c0] : h.amb); (porComp[c0 + "|" + a0] = porComp[c0 + "|" + a0] || []).push(h); });
     Object.keys(porComp).forEach(function (c0) {
       var Lh = porComp[c0]; if (Lh.length < 2) return;
       if (Lh.some(function (h) { return h.ligado; })) { Lh.forEach(function (h) { h.ligado = true; }); return; }
-      Lh.sort(function (x, y) { return custoQD(x) - custoQD(y); });
+      Lh.sort(function (x, y) { return (porAmb[x.amb] ? 0 : 1) - (porAmb[y.amb] ? 0 : 1) || custoQD(x) - custoQD(y); });
       Lh.slice(1).forEach(function (h) { Lh[0].S = uniao(Lh[0].S, h.S); h.S = {}; h.ligado = true; h.viaHub = Lh[0].id; });
     });
     /* ⚠ CAPACIDADE do eletroduto da ligação ENTRE as luminárias (revisão adversarial n23, 23/10/2026): o ponto servido pela luminária
@@ -514,7 +518,10 @@
       /* ⚠ o pedaço que corre DENTRO de um eletroduto da ligação da iluminação (lig-) não é traçado de novo: o tronco usa o que já
          existe (o grafo liga as pontas pelo tê) — antes nascia outro tubo por baixo e o da ligação ficava sem circuito, cobrado e
          sem fio (revisão adversarial, integração n23) */
-      function poe(a, b, apl) { recortar(a, b, circs).forEach(function (s) { var t = trecho(pref + "-" + (nSeg++), s[0], s[1], apl, circs); if (t) { pedaco.push(t); acc += d3(s[0], s[1]); } }); }
+      /* ⚠ o RESTO do recorte que fica inteiro dentro de uma caixa (18/12/2026): a ligação da iluminação já chega na arandela de parede por
+         cima, e o recorte deixava um toco de 5 cm do topo ao centro da caixa — eletroduto que rota nenhuma usa, cobrado no orçamento */
+      function soNaCaixa(s) { return d3(s[0], s[1]) < 0.08 && hubs.some(function (h) { return [s[0], s[1]].every(function (p) { return Math.sqrt(Math.pow(p[0] - h.p[0], 2) + Math.pow(p[2] - h.p[2], 2)) <= 0.06 && Math.abs(p[1] - h.p[1]) <= 0.07; }); }); }
+      function poe(a, b, apl) { var rs = recortar(a, b, circs), cortou = rs.length !== 1 || rs[0][0] !== a || rs[0][1] !== b; rs.forEach(function (s) { if (cortou && soNaCaixa(s)) return; var t = trecho(pref + "-" + (nSeg++), s[0], s[1], apl, circs); if (t) { pedaco.push(t); acc += d3(s[0], s[1]); } }); }
       for (var i = 0; i + 1 < P.length; i++) {
         var a = P[i], b = P[i + 1], Ls = d3(a, b), apl = apls[i], c = pedaco.length;   /* juntar este segmento = mais uma curva */
         if (Ls < 0.005) continue;

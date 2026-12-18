@@ -438,7 +438,9 @@
         tris.forEach(function (t) { t.forEach(function (k) { pos.push(todos[k][0], s.cotaFaixa, todos[k][1]); }); });
         if (pos.length) addMesh(new THREE.Mesh(P3._geo(THREE, pos), m), s.id, "IFCCOVERING", m);
         /* a fita de LED: atrás da testeira, virada para a faixa de cima — luz indireta */
-        if (s.luzEf) for (i = 0; i < n; i++) {
+        /* (a fita lançada como FAMÍLIA pelo "Lançar pontos" — ra-ilum-fita com Sanca = este id — substitui o desenho: senão saíam duas) */
+        var fitaFam = arr(st.familias).some(function (f) { return f && f.famId === "ra-ilum-fita" && f.inst && String(f.inst.Sanca) === String(s.id); });
+        if (s.luzEf && !fitaFam) for (i = 0; i < n; i++) {
           var a = I[i], b = I[(i + 1) % n], dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz); if (!(L > 0.05)) continue;
           var nxx = -dz / L, nzz = dx / L, off = 0.035;   /* para fora do recuo (anti-horário: a esquerda é o dentro, então a direita é fora) */
           var cx = (a.x + b.x) / 2 - nxx * off, cz = (a.z + b.z) / 2 - nzz * off, bx = new THREE.Mesh(new THREE.BoxGeometry(L, 0.012, 0.02), led);

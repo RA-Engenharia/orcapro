@@ -35,11 +35,16 @@
 
   /* ---------------------------------------------------------------- preferências (só desta pessoa) */
   var CHAVE = "orcapro:eleaparelhos:cfg";
-  var cfg = { auto: true, mobiliario: true };
-  function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") { if (typeof c.auto === "boolean") cfg.auto = c.auto; if (typeof c.mobiliario === "boolean") cfg.mobiliario = c.mobiliario; } } catch (e) {} }
+  /* as preferências do lançador gravadas no aparelho; chuveiroTodos e luzExterna: pedido do Rogério, 18/12/2026 (chuveiro em todo chuveiro do
+     projeto; iluminação externa para não ficar escuro) */
+  var PREFS = ["auto", "mobiliario", "chuveiroTodos", "luzExterna", "fitaSanca"];
+  var cfg = { auto: true, mobiliario: true, chuveiroTodos: false, luzExterna: true, fitaSanca: true };
+  function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") PREFS.forEach(function (k) { if (typeof c[k] === "boolean") cfg[k] = c[k]; }); } catch (e) {} }
   function salvar() { try { global.localStorage.setItem(CHAVE, JSON.stringify(cfg)); } catch (e) {} }
   function ligado() { return !!cfg.auto; }
-  function definir(k, v) { if (k === "auto" || k === "mobiliario") { cfg[k] = !!v; salvar(); } return cfg[k]; }
+  function definir(k, v) { if (PREFS.indexOf(k) >= 0) { cfg[k] = !!v; salvar(); } return cfg[k]; }
+  /* as preferências que o lançador (js/eleauto.js gerar) lê nos critérios — a MESMA leitura no "Lançar pontos" e no "Projeto elétrico completo" */
+  function noCriterio(o) { o = o || {}; if (cfg.mobiliario === false) o.mobiliario = false; if (cfg.chuveiroTodos) o.chuveiroTodos = true; if (cfg.luzExterna === false) o.luzExterna = false; if (cfg.fitaSanca === false) o.fitaSanca = false; return o; }
 
   /* ---------------------------------------------------------------- a tabela */
   function condicao(c, v) {
@@ -269,7 +274,7 @@
   }
 
   carregar();
-  var EleAparelhos = { paraFamilia: paraFamilia, aumentar: aumentar, pontoPara: pontoPara, orfaos: orfaos, aoApagar: aoApagar, aoMover: aoMover, aoColocar: aoColocar, rotuloColocar: rotuloColocar, ligado: ligado, definir: definir, cfg: cfg, dados: DADOS };
+  var EleAparelhos = { paraFamilia: paraFamilia, aumentar: aumentar, pontoPara: pontoPara, orfaos: orfaos, aoApagar: aoApagar, aoMover: aoMover, aoColocar: aoColocar, rotuloColocar: rotuloColocar, ligado: ligado, definir: definir, noCriterio: noCriterio, cfg: cfg, dados: DADOS };
   global.EleAparelhos = EleAparelhos;
   if (typeof module !== "undefined" && module.exports) module.exports = EleAparelhos;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

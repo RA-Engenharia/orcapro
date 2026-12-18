@@ -66,7 +66,7 @@
     var st = estado(), EL = global.EleAuto; if (!st || !EL) { status("O editor 3D não está aberto."); return; }
     var ids = null;
     if (modo === "sel") { ids = selecionados(st); if (!ids.length) { status("Selecione um ambiente (clique no ambiente na planta) ou use \"Em todos os ambientes\"."); return; } }
-    var crit = lerCriterios(); if (global.EleAparelhos && global.EleAparelhos.cfg.mobiliario === false) crit.mobiliario = false;   /* eletrica-v2 L3 */
+    var crit = lerCriterios(); if (global.EleAparelhos && global.EleAparelhos.noCriterio) global.EleAparelhos.noCriterio(crit); else if (global.EleAparelhos && global.EleAparelhos.cfg.mobiliario === false) crit.mobiliario = false;   /* eletrica-v2 L3 */
     var res = EL.gerar({ estado: st, avaliarFam: avaliar(), ambientes: ids, criterios: crit });
     if (!res.ok) { janela("Lançar pontos elétricos", "<p>" + esc(res.motivo) + "</p>"); status(res.motivo); return; }
     var aplicado = res.lote ? aplicar(res.lote) : false, z = res.resumo;
@@ -120,7 +120,10 @@
     }).join("");
     var ov = janela("Critérios dos pontos elétricos", legenda() + '<table class="tbl" style="width:100%;border-collapse:collapse"><thead><tr><th></th><th>Critério</th><th>Valor</th><th>Fonte</th></tr></thead><tbody>' + linhas + "</tbody></table>" +
       '<p style="font-size:12px">Os números da NBR 5410 (N) e da SINAPI/CEMIG (A) não se editam aqui: mudam com a fonte. Os de critério RA (C) e sem fonte (X) valem neste aparelho.</p>' +
-      (global.EleAparelhos ? '<p style="font-size:12px;margin:6px 0"><label><input type="checkbox" data-ele-pref="auto"' + (global.EleAparelhos.cfg.auto ? " checked" : "") + '> O aparelho (geladeira, chuveiro, split…) cria o próprio ponto ao ser colocado</label><br><label><input type="checkbox" data-ele-pref="mobiliario"' + (global.EleAparelhos.cfg.mobiliario ? " checked" : "") + '> Lançar também pelo mobiliário (cabeceira da cama, rack de TV, sofá, escrivaninha)</label></p>' : "") +
+      (global.EleAparelhos ? '<p style="font-size:12px;margin:6px 0"><label><input type="checkbox" data-ele-pref="auto"' + (global.EleAparelhos.cfg.auto ? " checked" : "") + '> O aparelho (geladeira, chuveiro, split…) cria o próprio ponto ao ser colocado</label><br><label><input type="checkbox" data-ele-pref="mobiliario"' + (global.EleAparelhos.cfg.mobiliario ? " checked" : "") + '> Lançar também pelo mobiliário (cabeceira da cama, rack de TV, sofá, escrivaninha)</label>' +
+        '<br><label><input type="checkbox" data-ele-pref="chuveiroTodos"' + (global.EleAparelhos.cfg.chuveiroTodos ? " checked" : "") + '> Todo chuveiro do projeto é elétrico (marca o chuveiro como elétrico e lança o ponto de ligação direta, 6.000 W / 220 V ou a placa)</label>' +
+        '<br><label><input type="checkbox" data-ele-pref="luzExterna"' + (global.EleAparelhos.cfg.luzExterna !== false ? " checked" : "") + '> Iluminação externa (padrão RA): arandela em cada porta que dá para fora e refletores nas áreas externas sem teto</label>' +
+        '<br><label><input type="checkbox" data-ele-pref="fitaSanca"' + (global.EleAparelhos.cfg.fitaSanca !== false ? " checked" : "") + '> Fita de LED nas sancas com luz (família da fita em cada lado + o ponto do driver)</label></p>' : "") +
       '<div style="display:flex;gap:8px"><button type="button" class="btn primary sm" data-ele-salvar>Salvar</button><button type="button" class="btn ghost sm" data-ele-padrao>Voltar ao padrão</button></div>');
     if (!ov) return;
     ov.addEventListener("click", function (e) {

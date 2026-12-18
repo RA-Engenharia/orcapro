@@ -728,7 +728,7 @@
     if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.7, 1.0, 1.4, "ELE-PONTO"); lnL(D, f, bx + 1.0, 0, 2.3, 0, "ELE-PONTO"); } ciL(D, f, 3.8, 0, 1.45, "ELE-PONTO");
     if (tipo === "p") discoL(D, f, 3.8, 0, 1.45);
     if (letras.length > 1 && tipo !== "p") { if (letras.length === 2) lnL(D, f, 2.35, 0, 5.25, 0, "ELE-PONTO"); else { lnL(D, f, 3.8, 0, 3.8, -1.45, "ELE-PONTO"); lnL(D, f, 3.8, 0, 5.0, 0.7, "ELE-PONTO"); lnL(D, f, 3.8, 0, 2.6, 0.7, "ELE-PONTO"); } }
-    var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -2.3 * fy]] : (n0 === 2 ? [[4.9, -2.1 * fy], [4.9, 2.4 * fy]] : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
+    var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -2.3 * fy]] : (n0 === 2 ? (lopt && lopt.pos2 ? lopt.pos2 : [[4.9, -2.1 * fy], [4.9, 2.4 * fy]]) : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
     /* o modelo escreve o circuito colado à letra ("1K") dentro do círculo do interruptor simples; nos conjuntos e no paralelo, junto de cada módulo */
     letras.forEach(function (l1, i) {
       var q = pos[Math.min(i, pos.length - 1)], tx = (pref ? pref : "") + l1;
@@ -954,7 +954,7 @@
       return found || (bd < 0.4 ? best : null);
     }
     /* a FACE da parede do ponto: a aresta de parede mais perto cuja normal, para o lado do ambiente que contém o ponto, entra nesse ambiente; sem parede a 25 cm = null (ponto livre, sem caixinha) */
-    function face(px, pz, am) {
+    function face(px, pz, am, fora) {
       var best = null, bd = 1e9;
       arestas.forEach(function (e) {
         var dx = e[1][0] - e[0][0], dz = e[1][1] - e[0][1], L2 = dx * dx + dz * dz, Lm = Math.sqrt(L2), t = Math.max(0, Math.min(1, ((px - e[0][0]) * dx + (pz - e[0][1]) * dz) / L2));
@@ -962,7 +962,7 @@
         if (d >= bd) return;
         var nx = -dz / Lm, nz = dx / Lm, sg;
         if (am) { if (pip([fx + nx * 0.12, fz + nz * 0.12], am.pts)) sg = 1; else if (pip([fx - nx * 0.12, fz - nz * 0.12], am.pts)) sg = -1; else return; }
-        else sg = (nx * (px - fx) + nz * (pz - fz)) >= 0 ? 1 : -1;
+        else { sg = (nx * (px - fx) + nz * (pz - fz)) >= 0 ? 1 : -1; if (fora) sg = -sg; }   /* (fora: o ponto está NA espessura da parede — a frente é a face, não o miolo) */
         bd = d; best = { fx: fx, fz: fz, nx: nx * sg, nz: nz * sg, ed: e, t: t * Lm };
       });
       return best && bd <= 0.25 ? best : null;
@@ -1000,9 +1000,14 @@
          sem parede, desenhadas EM CIMA da luminária do forro baixo no mesmo X,Z, e as ligações delas, presas dentro do outro símbolo, saíam em
          zigue-zague. Longe de parede, luminária é sempre de teto (ou pendente) */
       var hh1 = fin(p.h) ? p.h - (fin(cota) ? cota : 0) : 0.3, parede = p.kind === "luz" && !!(amb0 && fin(amb0.pe) && fin(p.h) && hh1 < amb0.pe - 0.3) && !!face(px, pz, am);
+      /* ⚠ a arandela de FORA (a da fachada, sem ambiente no modelo — 18/12/2026): baixa (até 2,50 m do piso) e com a caixa DENTRO da espessura de uma
+         parede é luminária de parede, voltada para fora (a face mais perto da caixa, a externa). Antes saía como ponto de teto: um círculo de 4,2 mm por cima
+         do interruptor da porta, e a ligação da luminária da sala até o interruptor entrava nele (test-ele-pranchas, defeito 2) */
+      var extP = p.kind === "luz" && !amb0 && fin(p.h) && hh1 < 2.5 && walls.some(function (w) { return arr(w.pts).length >= 3 && pip([px, pz], w.pts); }) && !!face(px, pz, null, true);
+      if (extP) parede = true;   /* (sm.fora: o diagnóstico da planta confere que a frente dele NÃO cai em ambiente nenhum) */
       /* ⚠ ponto sem ambiente no modelo (amb vazio): vale o ambiente onde ele está desenhado. Antes ficava sem ligação nenhuma — no pé-direito
          duplo de uma reforma um interruptor e uma luminária do forro alto saíam soltos na planta */
-      var sm = { p: p, cid: cid, am: am, ambE: p.amb || (am ? am.id : null), parede: parede, nrm: [1, 0], ang: 0, caixa: false, t: 0, edge: -1, real: Pp, piso: false };
+      var sm = { p: p, cid: cid, am: am, ambE: p.amb || (am ? am.id : null), parede: parede, fora: !!extP, nrm: [1, 0], ang: 0, caixa: false, t: 0, edge: -1, real: Pp, piso: false };
       (porCirc[cid] = porCirc[cid] || { amb: {} }).amb[sm.ambE] = 1;
       if (p.kind === "luz" && !parede) {
         /* v2.3: duas luminárias no MESMO lugar (ambientes sobrepostos no modelo — o CLOSET em dobro da Reforma Casa 487) saem UMA vez na planta;
@@ -1014,7 +1019,7 @@
         sm.q = Pp; sm.o = Pp; sm.cen = Pp; sm.forma = { t: "c", c: Pp, r: 4.2 };
       }
       else {
-        var fc = face(px, pz, am), cs = p.kind === "interruptor" ? 3.0 : 2.8;
+        var fc = extP ? face(px, pz, null, true) : face(px, pz, am), cs = p.kind === "interruptor" ? 3.0 : 2.8;
         if (fc) { sm.caixa = true; sm.q = P(fc.fx, fc.fz); sm.ang = Math.atan2(fc.nz, fc.nx); sm.nrm = [fc.nx, fc.nz]; sm.t = fc.t; sm.edge = arestas.indexOf(fc.ed); }
         else sm.q = [Pp[0] - cs, Pp[1]];   /* ponto longe da parede: a posição real do modelo, sem a caixinha */
         /* a caixinha fica DENTRO da espessura da parede, encostada na face; o símbolo começa na face e projeta para o ambiente (origem de desenho recuada 1,55 mm) */
@@ -1319,13 +1324,20 @@
           var opcoesI = [[flipI, 4.9], [!flipI, 4.9], [flipI, 7.6], [!flipI, 7.6], [flipI, 10.4], [!flipI, 10.4]], achouI = false;
           opcoesI.forEach(function (o0) { if (!achouI && livreLado(o0[0], o0[1])) { achouI = true; flipI = o0[0]; loptI = { x: o0[1] }; } });
           if (!achouI) loptI = { x: 4.9 };
+        } else if (nmI === 2 && it0.tipo !== "p") {
+          /* ⚠ (18/12/2026) o conjunto de 2 módulos (o interruptor da porta com a arandela da fachada) tem uma letra de cada lado do eixo, em posição fixa: o
+             eletroduto que chega cruzava uma delas (test-ele-pranchas, "nenhum eletroduto cruza uma caixa de texto"). A 1ª posição com as DUAS livres */
+          /* (as opções: uma de cada lado, mais longe do eixo; senão as DUAS empilhadas no lado sem eletroduto) */
+          var fy2 = flipI ? -1 : 1, livre2 = function (ps) { return ps.every(function (pq) { var gx = q[0] + Math.cos(ang) * pq[0] - Math.sin(ang) * pq[1], gy = q[1] + Math.sin(ang) * pq[0] + Math.cos(ang) * pq[1], bx2 = [gx - 1.4, gy - 0.9, gx + 1.4, gy + 0.9]; return !segsLig.some(function (sg0) { return segCaixa(sg0.a, sg0.b, bx2); }); }); };
+          var op2 = [[[4.9, -2.1 * fy2], [4.9, 2.4 * fy2]], [[4.9, -2.85 * fy2], [4.9, 3.25 * fy2]], [[4.9, 2.4], [7.2, 2.4]], [[4.9, -2.4], [7.2, -2.4]], [[6.4, -2.1 * fy2], [6.4, 2.4 * fy2]]];
+          for (var i2 = 0; i2 < op2.length && !loptI; i2++) if (livre2(op2[i2])) loptI = { pos2: op2[i2] };
         }
         var retI = simInt(D, q[0], q[1], letrasI, it0.tipo, ang, flipI, sc, prefI, emb, loptI);
         if (retI) diag.ints.push({ id: p.id, c: retI.c, r: retI.r, texto: retI.texto, tam: retI.tam });
       } else if (p.kind === "tue" && p.direta) { simPontoForca(D, q[0], q[1], true, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
       else if (p.kind === "tue") { simPontoForca(D, q[0], q[1], false, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
       else { var ca = classeAlt(fin(p.h) ? p.h - (fin(cota) ? cota : 0) : 0.3, C0); simTomada(D, q[0], q[1], ca.classe, ampDe(p), sm.piso, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
-      diag.simbolos.push({ id: p.id, kind: p.kind, parede: sm.parede, caixa: sm.caixa, caixaC: sm.caixa ? [sm.q[0] - sm.nrm[0] * 0.55, sm.q[1] - sm.nrm[1] * 0.55] : null, forma: sm.forma, q: sm.q, nrm: sm.nrm, real: sm.real, amb: sm.am ? sm.am.id : p.amb });
+      diag.simbolos.push({ id: p.id, kind: p.kind, parede: sm.parede, caixa: sm.caixa, caixaC: sm.caixa ? [sm.q[0] - sm.nrm[0] * 0.55, sm.q[1] - sm.nrm[1] * 0.55] : null, forma: sm.forma, q: sm.q, nrm: sm.nrm, real: sm.real, amb: sm.am ? sm.am.id : p.amb, fora: !!sm.fora });
     });
     if (qdPos) { var angQ = qdFace ? Math.atan2(qdFace.nz, qdFace.nx) : 0; simQuadro(D, qdPos[0], qdPos[1], angQ, 0.15 * k, 0.28 * k); uso.qd++; qdTexto = [qdPos[0] + (qdFace ? qdFace.nx : 0) * 8, qdPos[1] + (qdFace ? qdFace.nz : 0) * 8]; diag.simbolos.push({ id: "QD", kind: "qd", caixa: true, forma: nodes.QD.f, q: qdPos, nrm: qdFace ? [qdFace.nx, qdFace.nz] : [1, 0], real: qdPos, amb: Z.quadro.amb }); }
     var marcasBox = [], hN = 2.4, blocosPlan = [];   /* blocos dos ambientes (nome, área...) PLANEJADOS: só são escritos depois das chamadas, e cedem lugar a elas */

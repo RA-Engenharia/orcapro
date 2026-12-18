@@ -204,6 +204,19 @@
       var vaN = R.vaIluminacao(a.area), vaL = ls.reduce(function (s, p) { return s + p.potLamp / C.fpNaoAquecimento.valor; }, 0), va = Math.max(vaN, vaL);
       ls.forEach(function (p) { p.va = r2(va / ls.length); p.w = r2(p.va * C.fpNaoAquecimento.valor); p.vaRegra = vaN >= vaL ? "carga mínima de iluminação " + vaN + " VA do ambiente (NBR 5410 9.5.2.1.2)" : "soma das lâmpadas"; });
     });
+    /* ⚠ a LUMINÁRIA FORA DE TODO AMBIENTE (18/12/2026): a carga acima é repartida POR AMBIENTE; a arandela da fachada (o lançador a põe do
+       lado de fora da porta) e a luminária posta à mão fora dos ambientes ficavam com 0 VA — o circuito ganhava o ponto e não a corrente
+       (casa de teste: Sala 4 → 5 pontos com IB 2,2 A nos dois; C487: a "LM" num circuito próprio, sem nome, de 0 A). Sem área não há o
+       mínimo por área da 9.5.2.1.2: vale a lâmpada (Potencia_W da família ÷ fp), com piso de 100 VA — a carga mínima de um ponto, a
+       mesma da área base (decisão RA, nível C: o ponto de luz externo conta pelo menos como um ponto de cômodo pequeno). */
+    out.forEach(function (p) {
+      if (p.kind !== "luz" || porAmb[p.amb]) return;
+      var vaB = R.vaIluminacao(0), vaP = p.potLamp > 0 ? r2(p.potLamp / C.fpNaoAquecimento.valor) : 0;
+      p.va = Math.max(vaB, vaP); p.w = r2(p.va * C.fpNaoAquecimento.valor);
+      /* a conta à vista e a origem certa (revisão Codex 18/12/2026): o piso é critério RA, não a 9.5.2.1.2, que é a conta por área de cômodo */
+      p.vaRegra = "ponto fora de ambiente: " + (p.potLamp > 0 ? "lâmpada " + p.potLamp + " W ÷ " + f2(C.fpNaoAquecimento.valor) + " = " + f2(vaP) + " VA; " : "sem potência na família; ") +
+        (vaP > vaB ? "adotada a lâmpada" : "adotados " + vaB + " VA (critério RA para ponto fora de cômodo, nível C)");
+    });
     /* tomadas de uso geral: 600 VA nas 3 primeiras de cozinha/serviço/banheiro, 100 VA nas demais (9.5.2.2.2) */
     var tugAmb = {};
     L.pontos.forEach(function (q) { if (q.kind === "tomada" && !ehTue[q.id]) (tugAmb[q.amb || "-"] = tugAmb[q.amb || "-"] || []).push(q); });
