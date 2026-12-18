@@ -342,7 +342,7 @@
     li.forEach(function (t) { s.li(t); });
     var fc = A.fases.carga, fases = A.fases.fases, soma = 0; fases.forEach(function (f) { soma += fc[f]; });
     s.p("Equilíbrio entre as fases (" + D.equilibrio.split(" — ")[0] + "): " + fases.map(function (f) { return "fase " + f + " = " + br(fc[f], 0) + " VA (" + br(soma > 0 ? fc[f] / soma * 100 : 0, 0) + " %)"; }).join("; ") + ".");
-    s.p("Circuito de duas fases: o dispositivo de proteção secciona todas as fases (" + D.multipolar.split(" — ")[0] + "). Cores: " + D.cores + " — fases e retorno: critério RA (preto, vermelho, branco; retorno cinza).");
+    s.p("Circuito de duas fases: o dispositivo de proteção secciona todas as fases (" + D.multipolar.split(" — ")[0] + "). Cores: " + D.cores + " — padrão RA: fase vermelho (A, B e C identificadas por anilha), neutro azul-claro, terra verde, retorno preto.");
     return s;
   }
   function sDemanda(A) {

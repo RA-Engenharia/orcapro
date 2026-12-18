@@ -548,7 +548,10 @@
     P0.texto = function (x, y, s0, h, o) { return D.texto(X(x), Y(y), s0, Math.max(h, TMIN) * k, o) / k; };
     return P0;
   }
-  var FUNC_QIB = { F: ["Fase", 0, "#ff6666"], N: ["Neutro", 1, "#b8d4ff"], T: ["Terra (PE)", 2, "#00cc44"], R: ["Retorno", 3, "#ffffff"] };
+  /* cabeçalho no tom da cor do condutor (padrão RA: fase vermelho, neutro azul-claro, terra verde, retorno preto — o retorno em cinza médio, que o texto preto ainda lê) */
+  var FUNC_QIB = { F: ["Fase", 0, "#ff6666"], N: ["Neutro", 1, "#b8d4ff"], T: ["Terra (PE)", 2, "#00cc44"], R: ["Retorno", 3, "#9a9a9a"] };
+  /* ⚠ as cores dos condutores da LEGENDA — as mesmas do 3D (js/elefiacao3d.js COR) e do js/elecircuitos.js CORES (18/12/2026) */
+  var COR_COND = { N: "#3d86d6", F: "#c0282d", T: "#2e9e3e", R: "#1c1c1e" };
   function blocosTabelas(PQ, opcoes, A0) {
     var B = [], K = EP() && EP()._blocos, Z = PQ._A, rh = TMIN * 1.75;
     function soma(ws) { return ws.reduce(function (s, v) { return s + v; }, 0); }
@@ -790,7 +793,7 @@
 
   /* NOTAS GERAIS (ao lado do unifilar, como a referência) */
   function notasGerais(PQ) {
-    return ["NA MEDIÇÃO E NO QUADRO É OBRIGATÓRIA A IDENTIFICAÇÃO DOS CONDUTORES POR CORES (NBR 5410 6.1.5.3): NEUTRO AZUL-CLARO; PROTEÇÃO (PE) VERDE-AMARELO OU VERDE; FASES PRETA, VERMELHA E BRANCA (CRITÉRIO RA); RETORNO CINZA (CRITÉRIO RA).",
+    return ["NA MEDIÇÃO E NO QUADRO É OBRIGATÓRIA A IDENTIFICAÇÃO DOS CONDUTORES POR CORES (NBR 5410 6.1.5.3): FASE VERMELHO (A, B E C IDENTIFICADAS POR ANILHA); NEUTRO AZUL-CLARO; TERRA (PE) VERDE; RETORNO PRETO (PADRÃO RA).",
       "OS CONDUTORES DAS DERIVAÇÕES DEVEM SER IDENTIFICADOS NAS CAIXAS DE PASSAGEM, A MONTANTE E A JUSANTE DO DISJUNTOR GERAL.",
       "CONDUTORES DE COBRE, ISOLAÇÃO PVC 70 °C, 450/750 V NOS CIRCUITOS TERMINAIS; 0,6/1 kV NO RAMAL ENTERRADO.",
       "CIRCUITOS COM DR 30 mA ONDE A NBR 5410 5.1.3.2.2 EXIGE (BANHEIRO, ÁREAS MOLHADAS, COZINHA, ÁREA DE SERVIÇO, EXTERNAS E TOMADAS EM ÁREA EXTERNA).",
@@ -943,7 +946,7 @@
     ["int-p", "INTERRUPTOR PARALELO 1 TECLA EM CX. 4x2 A 1,10 m DO PISO"], ["int-2", "INTERRUPTOR SIMPLES 2 TECLAS EM CX. 4x2 A 1,10 m DO PISO"],
     ["int-3", "INTERRUPTOR 3 TECLAS EM CX. 4x2 A 1,10 m DO PISO"], ["int-tom", "INTERRUPTOR SIMPLES + TOMADA EM CX. 4x2 A 1,10 m DO PISO"],
     ["luz", "PONTO DE LUZ NO TETO - CAIXA OCTOGONAL 3\" x 3\""], ["arandela", "PONTO DE LUZ NA PAREDE (ARANDELA) EM CX. 4x2 A 2,20 m"],
-    ["fiacao", "REPRESENTAÇÃO DE NEUTRO, FASE, TERRA E RETORNO"], ["cp", "CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm"],
+    ["fiacao", "CONDUTORES: NEUTRO AZUL-CLARO, FASE VERMELHO, TERRA VERDE E RETORNO PRETO"], ["cp", "CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm"],
     ["motor", "PONTO PARA MOTOR MONOFÁSICO EM CX. 4x2"], ["campainha", "PONTO PARA CAMPAINHA EM CX. 4x2 A 2,20 m"],
     ["inspecao", "CAIXA DE INSPEÇÃO DE ATERRAMENTO"], ["cordoalha", "CORDOALHA DE COBRE NU - 16 mm²"]];
   function simboloLeg(D, k, cx, cy) {
@@ -960,7 +963,12 @@
     if (k === "int-tom") return simInterruptor(D, cx - 3, cy - 1.5, 0, 1, false, true);
     if (k === "luz") return simLuz(D, cx, cy);
     if (k === "arandela") return simArandela(D, cx - 3, cy, 0);
-    if (k === "fiacao") { L(D, cx - 9, cy, cx + 9, cy, "REF-EL-TETO"); marca(D, cx - 4.5, cy, 1, 0, "N"); marca(D, cx - 1.5, cy, 1, 0, "F"); marca(D, cx + 1.5, cy, 1, 0, "T"); marca(D, cx + 4.5, cy, 1, 0, "R"); return; }
+    if (k === "fiacao") {
+      L(D, cx - 9, cy, cx + 9, cy, "REF-EL-TETO");
+      /* cada marca com um quadradinho da cor do condutor embaixo: a legenda diz a cor que o eletricista compra e que o 3D mostra */
+      [["N", -4.5], ["F", -1.5], ["T", 1.5], ["R", 4.5]].forEach(function (q) { var x0 = cx + q[1]; marca(D, x0, cy, 1, 0, q[0]); CH(D, [[x0 - 0.7, cy + 2.0], [x0 + 0.7, cy + 2.0], [x0 + 0.7, cy + 3.4], [x0 - 0.7, cy + 3.4]], COR_COND[q[0]]); });
+      return;
+    }
     if (k === "cp") return simCaixaPassagem(D, cx, cy);
     if (k === "motor") return simMotor(D, cx, cy);
     if (k === "campainha") return simCampainha(D, cx - 3, cy, 0);

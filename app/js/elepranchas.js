@@ -326,7 +326,8 @@
   /* ⚠ COR DA FASE (18/12/2026): a fase A era vermelho #ff6666 — o mesmo vermelho que marca PENDÊNCIA nas tabelas, e o resumo parecia cheio de
      erro. Fase A = marrom claro (o marrom da fase L1 da IEC 60445), B = cinza, C = amarelo claro; nenhuma é a cor do alerta. A planilha e o
      DXF leem daqui (ElePranchas.CORES_FASE): o DXF herda das células da prancha; o xlsx usa a constante exportada. */
-  var FUNC = { "preto": ["FASE A", "F", 0, KU.fillA], "vermelho": ["FASE B", "F", 1, KU.fillB], "branco": ["FASE C", "F", 2, KU.fillC], "azul-claro": ["Neutro", "N", 3, KU.fillN], "verde-amarelo": ["TERRA", "PE", 4, KU.fillT], "cinza": ["Retorno", "R", 5, KU.fillCab] };
+  /* ⚠ chave = a FUNÇÃO do condutor (EleCircuitos.cabos → c.funcao), não a cor: no padrão RA de 18/12/2026 as três fases são vermelhas */
+  var FUNC = { "A": ["FASE A", "F", 0, KU.fillA], "B": ["FASE B", "F", 1, KU.fillB], "C": ["FASE C", "F", 2, KU.fillC], "N": ["Neutro", "N", 3, KU.fillN], "PE": ["TERRA", "PE", 4, KU.fillT], "R": ["Retorno", "R", 5, KU.fillCab] };
   function cm(nm) { return ' data-cam="' + nm + '"'; }
   /* tabela do modelo: título DENTRO da tabela, cabeçalho em negrito, bordas; cab = [{ t, fill }] ou textos; linhas = [{ cel[], forte, fill[], pend[], peq, rotulo }] */
   function tab(D, A0, x, y, ws, cab, linhas, h, cam, al, opt) {
@@ -418,7 +419,7 @@
     try { lista = EC && EC.cabos ? EC.cabos(Z) : null; } catch (e) { lista = null; }
     var cols = {}, estim = 0, tot = 0;
     arr(lista).forEach(function (c) {
-      var f = FUNC[c.cor]; if (!f || !fin(c.metros) || !fin(c.secao)) return;
+      var f = FUNC[c.funcao]; if (!f || !fin(c.metros) || !fin(c.secao)) return;
       var k = f[2] + "|" + c.secao, o = cols[k] || (cols[k] = { nome: f[0], tipo: f[1], ordem: f[2], secao: c.secao, m: 0, fill: f[3] });
       o.m += c.metros; estim += c.estimado || 0;
     });
@@ -1941,7 +1942,7 @@
       "Condutores de cobre, isolação PVC 70 °C, 450/750 V. Capacidade pela Tabela 36 (2 condutores carregados — Tabela 46), fatores das Tabelas 40 e 42; coordenação IB ≤ In ≤ Iz (5.3.4.1); seção mínima pela Tabela 47; PE pela Tabela 58.",
       "Queda de tensão: até 4 % no circuito terminal e 5 % do ponto de entrega (6.2.7), cobre a 70 °C (" + Tb.RESISTENCIA.fonte + ").",
       "DR 30 mA onde a 5.1.3.2.2 exige; DPS no quadro (5.4.2.1.1; Uc pela Tabela 49).",
-      "Cores (6.1.5.3): neutro azul-claro, PE verde-amarelo; fases e retorno: critério RA (preto, vermelho, branco; retorno cinza).",
+      "Cores (6.1.5.3): neutro azul-claro, PE verde; fase vermelho (A, B e C identificadas por anilha) e retorno preto: padrão RA (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
       "Demanda e padrão de entrada: " + Tb.CEMIG.fonte + ".",
       "Eletrodutos: corrugado reforçado na laje, corrugado na parede e no forro; DN pelo número de condutores (" + Tb.OCUPACAO.fonte + "); caixa de passagem a cada 15 m menos 3 m por curva (6.2.11.1.6 b)."];
     var pend = arr(Z.pendencias).map(function (p) { return p.texto; }).concat(arr(Z.avisos).filter(function (s) { return /PROVISÓRIO|ESTIMADO/.test(s); })).concat(arr(extra));
@@ -2134,7 +2135,7 @@
       "Caixa de passagem a cada trecho contínuo de 15 m menos 3 m por curva de 90°, no máximo 3 curvas entre caixas (6.2.11.1.6 b e 6.2.11.1.7); emendas só dentro de caixa (6.2.11.1.11)."] });
     secoes.push({ titulo: "6. Condutores, cores e identificação", itens: [
       "Cobre flexível, isolação PVC 70 °C, 450/750 V, não propagante de chama (SINAPI 91924–91934).",
-      "Neutro azul-claro (6.1.5.3.1); proteção verde-amarelo (6.1.5.3.2); fases preto, vermelho e branco e retorno cinza (critério RA — a 6.1.5.3.4 admite qualquer cor, exceto só amarelo).",
+      "Padrão RA de cores: fase vermelho (A, B e C identificadas por anilha), neutro azul-claro (6.1.5.3.1), terra verde (6.1.5.3.2 admite verde ou verde-amarelo), retorno preto (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
       "Tomadas de 220 V marcadas com a tensão no espelho (" + Tb.n5410("6.5.3.2") + "). Quadro com a advertência da 6.5.4.10 e os circuitos identificados (6.5.4.9; NR-10 10.4.3.1)."] });
     var pend = arr(Z.pendencias).map(function (p) { return p.texto; }).concat(arr(Z.avisos));
     if (pend.length) secoes.push({ titulo: "7. Pendências e avisos", itens: pend });

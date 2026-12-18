@@ -265,7 +265,15 @@
             });
             if (!cobre) extras.push(y);
           });
-          var altas = paredesV.filter(function (w) { return num(w.topo, 0) - num(w.base, 0) >= 2.2 && !perto(num(w.base, 0)); }).map(function (w) { return num(w.base, 0); });
+          /* ⚠ a parede que ATRAVESSA o piso de um cômodo (base abaixo dele) e sobe ≥ 2 m acima dele é parede DESSE cômodo: modelada desde
+             a fundação ou o baldrame. Não cria pavimento. Roteiro (e2e-ele-pontos, 18/12/2026): a casa com as paredes a −0,60 e os
+             ambientes a 0 virava "Térreo" (só as paredes) + "Pavimento 2" (os ambientes); o cômodo ficava sem parede no próprio
+             pavimento e o "Lançar pontos" punha só as luminárias — 0 tomada, 0 interruptor, 0 ponto de aparelho. */
+          var doComodo = function (w) {
+            var b0 = num(w.base, 0), t0 = num(w.topo, 0), c0 = [num(w.cx, 0), num(w.cz, 0)];
+            return ambsV.some(function (a) { var b = num(a.calc.base, 0); return !soltos[String(a.id)] && b0 < b - TOL_PAV && t0 >= b + 2.0 && noPol(c0, polDe(a)); });
+          };
+          var altas = paredesV.filter(function (w) { return num(w.topo, 0) - num(w.base, 0) >= 2.2 && !perto(num(w.base, 0)) && !doComodo(w); }).map(function (w) { return num(w.base, 0); });
           agruparBases(altas, TOL_PAV).forEach(function (b) { if (altas.filter(function (y) { return Math.abs(y - b) <= TOL_PAV; }).length >= 3) extras.push(b); });
           bases = agruparBases(basesAmb.concat(extras), TOL_PAV);
         }

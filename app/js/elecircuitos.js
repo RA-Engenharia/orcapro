@@ -104,8 +104,14 @@
     });
     return out;
   }
-  var CORES = { A: "preto", B: "vermelho", C: "branco", N: "azul-claro", PE: "verde-amarelo", R: "cinza",
-    fonte: "6.1.5.3 (neutro azul-claro; PE verde-amarelo ou verde; fase qualquer outra cor) — as cores das fases e do retorno são critério RA" };
+  /* ⚠ PADRÃO RA DE CORES DOS CONDUTORES (18/12/2026, pedido do Rogério: "azul, preto, verde, vermelho" — uma cor por função, a mesma no 3D,
+     na prancha, na legenda, no memorial e na planilha). A NBR 5410 6.1.5.3 só fixa o neutro (azul-claro, 6.1.5.3.1) e o PE (verde-amarelo
+     ou verde, 6.1.5.3.2); fase e retorno podem ter qualquer outra cor, nunca só amarelo (nota da 6.1.5.3.4). Antes eram fases preto/vermelho/
+     branco, PE verde-amarelo e retorno cinza: no 3D o branco da fase C se confundia e a legenda não tinha um padrão. As fases A, B e C são
+     todas vermelhas e se distinguem pela anilha e pelo número do circuito no quadro. A conta dos cabos (cabos) separa por FUNÇÃO, não pela cor. */
+  var CORES = { A: "vermelho", B: "vermelho", C: "vermelho", N: "azul-claro", PE: "verde", R: "preto",
+    fonte: "6.1.5.3 (neutro azul-claro; PE verde-amarelo ou verde; fase qualquer outra cor, nunca só amarelo) — padrão RA: fase vermelho (A, B e C pela anilha), neutro azul-claro, terra verde, retorno preto" };
+  var FUNCAO_CABO = { A: ["fase A", 0], B: ["fase B", 1], C: ["fase C", 2], N: ["neutro", 3], PE: ["terra", 4], R: ["retorno", 5] };
 
   /* ------------------------------------------------------------------ O CIRCUITO GRAVADO NO PONTO
      ⚠ CONTRATO com a ligação da iluminação (docs/eletrica/CONTRATO-ILUMINACAO.md, integração n23 de 23/10/2026): na LUMINÁRIA o
@@ -956,38 +962,39 @@
   /* ------------------------------------------------------------------ CABOS (metros por seção e cor) de um projeto analisado */
   function cabos(A) {
     var C = A.criterios, porChave = {};
-    function soma(S, cor, m, circ, est) { var k = S + "|" + cor, o = porChave[k] || (porChave[k] = { secao: S, cor: cor, metros: 0, circuitos: [], estimado: 0 }); o.metros += m; if (est) o.estimado += m; if (circ && o.circuitos.indexOf(circ) < 0) o.circuitos.push(circ); }
+    /* fn = a função do condutor (A, B, C, N, PE, R); a cor sai do padrão (CORES). ⚠ a chave é a FUNÇÃO: com as três fases vermelhas, chavear pela cor juntava as fases */
+    function soma(S, fn, m, circ, est) { var k = S + "|" + fn, o = porChave[k] || (porChave[k] = { secao: S, funcao: fn, nome: FUNCAO_CABO[fn] ? FUNCAO_CABO[fn][0] : fn, cor: CORES[fn] || fn, metros: 0, circuitos: [], estimado: 0 }); o.metros += m; if (est) o.estimado += m; if (circ && o.circuitos.indexOf(circ) < 0) o.circuitos.push(circ); }
     var porPedaco = {}; arr(A.grafo && A.grafo.pedacos).forEach(function (p) { porPedaco[p.trecho] = (porPedaco[p.trecho] || 0) + p.L; });
     A.circuitos.forEach(function (c) {
       var S = c.dim.secao, PE = c.dim.pe, fasesC = (c.fases || "A").split("");
       Object.keys(c.cond).forEach(function (t) {
         var o = c.cond[t], L = porPedaco[t] || 0;
-        if (o.F) { if (o.F === 2) { soma(S, CORES[fasesC[0]], L, c.id); soma(S, CORES[fasesC[1] || "B"], L, c.id); } else soma(S, CORES[fasesC[0]], L * o.F, c.id); }
-        if (o.N) soma(S, CORES.N, L * o.N, c.id);
-        if (o.PE) soma(PE, CORES.PE, L * o.PE, c.id);
-        if (o.R) soma(S, CORES.R, L * o.R, c.id);
+        if (o.F) { if (o.F === 2) { soma(S, fasesC[0], L, c.id); soma(S, fasesC[1] || "B", L, c.id); } else soma(S, fasesC[0], L * o.F, c.id); }
+        if (o.N) soma(S, "N", L * o.N, c.id);
+        if (o.PE) soma(PE, "PE", L * o.PE, c.id);
+        if (o.R) soma(S, "R", L * o.R, c.id);
       });
       /* revisão 21/10/2026: o ponto SEM eletroduto até o quadro não tinha cabo nenhum no orçamento (só a sobra) — entra o
          comprimento ESTIMADO (o mesmo da queda de tensão: em L pelo teto), marcado estimado na linha */
       arr(c.semRota).forEach(function (pid) {
         var p = A.existe && A.existe[pid], Le = c.semRotaL && c.semRotaL[pid]; if (!p || !(Le > 0)) return;
         var dois = c.fases && c.fases.length === 2;
-        if (p.kind === "interruptor") { soma(S, CORES[fasesC[0]], Le, c.id, 1); soma(S, CORES.R, Le * (p.paralelo ? 2 : 1), c.id, 1); }
-        else { soma(S, CORES[fasesC[0]], Le, c.id, 1); if (dois) soma(S, CORES[fasesC[1] || "B"], Le, c.id, 1); else soma(S, CORES.N, Le, c.id, 1); soma(PE, CORES.PE, Le, c.id, 1); }
+        if (p.kind === "interruptor") { soma(S, fasesC[0], Le, c.id, 1); soma(S, "R", Le * (p.paralelo ? 2 : 1), c.id, 1); }
+        else { soma(S, fasesC[0], Le, c.id, 1); if (dois) soma(S, fasesC[1] || "B", Le, c.id, 1); else soma(S, "N", Le, c.id, 1); soma(PE, "PE", Le, c.id, 1); }
       });
       /* sobras: em cada ponto e no quadro, por condutor */
       var nP = c.pontos.length, nQ = c.fases && c.fases.length === 2 ? 3 : 3;
-      soma(S, CORES[fasesC[0]], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
-      if (!(c.fases && c.fases.length === 2)) soma(S, CORES.N, (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id); else soma(S, CORES[fasesC[1]], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
-      soma(PE, CORES.PE, (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
+      soma(S, fasesC[0], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
+      if (!(c.fases && c.fases.length === 2)) soma(S, "N", (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id); else soma(S, fasesC[1], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
+      soma(PE, "PE", (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
       void nQ;
     });
     var al = A.alimentador;
     if (al && al.secao) {
-      A.fases.fases.forEach(function (f) { soma(al.secao, CORES[f], al.comprimento, "alimentador"); });
-      soma(al.secao, CORES.N, al.comprimento, "alimentador"); soma(al.pe, CORES.PE, al.comprimento, "alimentador");
+      A.fases.fases.forEach(function (f) { soma(al.secao, f, al.comprimento, "alimentador"); });
+      soma(al.secao, "N", al.comprimento, "alimentador"); soma(al.pe, "PE", al.comprimento, "alimentador");
     }
-    return Object.keys(porChave).map(function (k) { var o = porChave[k]; o.metros = r2(o.metros); o.estimado = r2(o.estimado); return o; }).sort(function (x, y) { return x.secao - y.secao || (x.cor < y.cor ? -1 : 1); });
+    return Object.keys(porChave).map(function (k) { var o = porChave[k]; o.metros = r2(o.metros); o.estimado = r2(o.estimado); return o; }).sort(function (x, y) { return x.secao - y.secao || ((FUNCAO_CABO[x.funcao] || [0, 9])[1] - (FUNCAO_CABO[y.funcao] || [0, 9])[1]); });
   }
 
   /* ------------------------------------------------------------------ ORÇAMENTO (para o js/orcmodelo.js) — só o que ninguém mais orça */
@@ -1009,7 +1016,7 @@
     var DMAX = T.DISJ_MAIOR[T.DISJ_MAIOR.length - 1], RES_DISJ = [DMAX[1], DMAX[2]], RES_CABO = [T.CABO_MAIOR[95], "cabo de cobre 0,6/1 kV 95 mm²"], RES_ELD = [T.ELETRODUTO_ALIM[75], "eletroduto PVC DN 75 mm"], RES_DR = [T.SINAPI.dr[2][63], "DR bipolar 63 A 30 mA"];
     /* cabos por seção (a SINAPI não muda de código pela cor; a cor vai no rótulo) */
     var porS = {};
-    cabos(A).forEach(function (c) { var o = porS[c.secao] || (porS[c.secao] = { m: 0, cores: [], alim: 0, est: 0 }); o.m += c.metros; o.est += c.estimado || 0; o.cores.push(c.cor + " " + f1(c.metros) + " m"); if (c.circuitos.indexOf("alimentador") >= 0) o.alim = 1; });
+    cabos(A).forEach(function (c) { var o = porS[c.secao] || (porS[c.secao] = { m: 0, cores: [], alim: 0, est: 0 }); o.m += c.metros; o.est += c.estimado || 0; o.cores.push(c.nome + " " + c.cor + " " + f1(c.metros) + " m"); if (c.circuitos.indexOf("alimentador") >= 0) o.alim = 1; });
     Object.keys(porS).sort(function (a, b) { return a - b; }).forEach(function (S) {
       var o = porS[S], cod = T.SINAPI.cabo[S], codM = cod ? null : T.CABO_MAIOR[S], obs = [];
       if (o.alim && A.alimentador.provisorio) obs.push("inclui o alimentador com comprimento PROVISÓRIO (" + f2(A.alimentador.comprimento) + " m) — confira");
@@ -1126,7 +1133,7 @@
 
   var EleCircuitos = {
     doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
-    CRITERIOS: CRITERIOS, CORES: CORES, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
+    CRITERIOS: CRITERIOS, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
     dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
     condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
   };

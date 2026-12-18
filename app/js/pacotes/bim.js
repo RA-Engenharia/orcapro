@@ -261039,7 +261039,11 @@ return b < y && y < b + num(a.calc.altura, 2.8) - 0.3;
 });
 if (!cobre) extras.push(y);
 });
-var altas = paredesV.filter(function (w) { return num(w.topo, 0) - num(w.base, 0) >= 2.2 && !perto(num(w.base, 0)); }).map(function (w) { return num(w.base, 0); });
+var doComodo = function (w) {
+var b0 = num(w.base, 0), t0 = num(w.topo, 0), c0 = [num(w.cx, 0), num(w.cz, 0)];
+return ambsV.some(function (a) { var b = num(a.calc.base, 0); return !soltos[String(a.id)] && b0 < b - TOL_PAV && t0 >= b + 2.0 && noPol(c0, polDe(a)); });
+};
+var altas = paredesV.filter(function (w) { return num(w.topo, 0) - num(w.base, 0) >= 2.2 && !perto(num(w.base, 0)) && !doComodo(w); }).map(function (w) { return num(w.base, 0); });
 agruparBases(altas, TOL_PAV).forEach(function (b) { if (altas.filter(function (y) { return Math.abs(y - b) <= TOL_PAV; }).length >= 3) extras.push(b); });
 bases = agruparBases(basesAmb.concat(extras), TOL_PAV);
 }
@@ -278006,10 +278010,10 @@ function EG() { return dep("EleGeo", "./elegeo.js"); }
 function CAT() { return dep("EleCatalogoDados", "./elecatalogodados.js"); }
 function TB() { return dep("EleTabelas", "./eletabelas.js"); }
 var MATERIAL_PBR = {
-preto: "isolação preta", vermelho: "isolação vermelha", branco: "isolação branca", "azul-claro": "isolação azul", "verde-amarelo": "isolação verde-amarela", cinza: "isolação cinza", cobre: "cobre"
+preto: "isolação preta", vermelho: "isolação vermelha", branco: "isolação branca", "azul-claro": "isolação azul", verde: "isolação verde", "verde-amarelo": "isolação verde-amarela", cinza: "isolação cinza", cobre: "cobre"
 };
-var COR = { preto: "#1c1c1e", vermelho: "#c0282d", branco: "#eeeeea", "azul-claro": "#3d86d6", "verde-amarelo": "#4fa02a", "amarelo-pe": "#f2c400", cinza: "#8a8d90", cobre: "#b87333" };
-var FASE_COR = { A: "preto", B: "vermelho", C: "branco" };
+var COR = { preto: "#1c1c1e", vermelho: "#c0282d", branco: "#eeeeea", "azul-claro": "#3d86d6", verde: "#2e9e3e", "verde-amarelo": "#4fa02a", "amarelo-pe": "#f2c400", cinza: "#8a8d90", cobre: "#b87333" };
+var FASE_COR = { A: "vermelho", B: "vermelho", C: "vermelho" };
 var FUNCAO_NOME = { F: "fase", N: "neutro", PE: "proteção (PE)", R: "retorno" };
 var ORDEM = { F: 0, N: 1, PE: 2, R: 3 };
 function diametroCabo(secao) {
@@ -278023,8 +278027,8 @@ var out = [], fz = txt(fases) || "A", d = diametroCabo(secao).mm, i;
 function p(funcao, cor, k) { out.push({ circuito: txt(circuito), secao: num(secao, 1.5), funcao: funcao, cor: cor, d_mm: d, pe: funcao === "PE", ordem: ORDEM[funcao] * 10 + k }); }
 for (i = 0; i < num(cond && cond.F, 0); i++) p("F", FASE_COR[fz.charAt(Math.min(i, fz.length - 1))] || "preto", i);
 for (i = 0; i < num(cond && cond.N, 0); i++) p("N", "azul-claro", i);
-for (i = 0; i < num(cond && cond.PE, 0); i++) p("PE", "verde-amarelo", i);
-for (i = 0; i < num(cond && cond.R, 0); i++) p("R", "cinza", i);
+for (i = 0; i < num(cond && cond.PE, 0); i++) p("PE", "verde", i);
+for (i = 0; i < num(cond && cond.R, 0); i++) p("R", "preto", i);
 return out;
 }
 function fiacaoDeAnalise(A) {
@@ -278153,6 +278157,15 @@ for (j = 0; j < segs; j++) ids.push(m.v(R[j].p, nn, cc));
 for (j = 0; j < segs; j++) { var j3 = (j + 1) % segs; if (q[1] < 0) m.t(c0, ids[j3], ids[j]); else m.t(c0, ids[j], ids[j3]); }
 });
 }
+var FIOS_PONTA = 7;
+function pontaFlexivel(m, b, dir, r) {
+var u = perp(dir), v = cross(dir, u), rc = r * 0.3, rs = r * 0.17, k;
+for (k = 0; k < FIOS_PONTA; k++) {
+var ang = 2 * Math.PI * (k - 1) / Math.max(1, FIOS_PONTA - 1), off = k === 0 ? [0, 0, 0] : add(mul(u, Math.cos(ang)), mul(v, Math.sin(ang)));
+var p0 = add(add(b, mul(dir, -0.001)), mul(off, rc)), p1 = add(add(b, mul(dir, 0.010)), mul(off, rc + r * 0.55));
+varrerPontos(m, [p0, p1], rs, 3, null);
+}
+}
 function densificar(pts, passo) {
 var out = [pts[0]], i, k;
 for (i = 1; i < pts.length; i++) {
@@ -278188,7 +278201,7 @@ conds.forEach(function (w, i) {
 var pp = emp.pos[i], r = pp.r * MM, off2 = [pp.x * MM, pp.y * MM], pts = [], k;
 var f0 = cam.em(0), fL = cam.em(cam.L);
 cam.marcas.forEach(function (s) { var f = cam.em(s); pts.push(add(f.p, add(mul(f.u, off2[0]), mul(f.v, off2[1])))); });
-var m = new Malha(), pesca = w.pe;
+var m = new Malha(), pesca = w.cor === "verde-amarelo";
 var ini = null, fim = null;
 if (cx0) {
 var o0 = add(mul(f0.u, off2[0]), mul(f0.v, off2[1])), lc = laco(f0.p, mul(f0.t, -1), o0, f0.u, f0.v, i, sobra);
@@ -278200,12 +278213,12 @@ pts = pts.concat(lc1); lacos++; fim = lc1[lc1.length - 1];
 }
 if (pesca) pts = densificar(pts, 0.025);
 varrerPontos(m, pts, r, segs, pesca ? [COR["verde-amarelo"], COR["amarelo-pe"], 25] : null);
-var cor = pesca ? "verde-amarelo" : w.cor;
+var cor = w.cor;
 mal(cor).juntar(m);
 [[ini, 0], [fim, 1]].forEach(function (q) {
 if (!q[0]) return;
-var np = pts.length, a = q[1] ? pts[np - 2] : pts[1], b = q[1] ? pts[np - 1] : pts[0], dir = nrmz(sub(b, a)), mc = new Malha();
-varrerPontos(mc, [b, add(b, mul(dir, 0.007))], r * 0.55, 6, null); mal("cobre").juntar(mc);
+var np = pts.length, a = q[1] ? pts[np - 2] : pts[1], b = q[1] ? pts[np - 1] : pts[0], mc = new Malha();
+pontaFlexivel(mc, b, nrmz(sub(b, a)), r); mal("cobre").juntar(mc);
 });
 });
 var out = [];
@@ -278297,7 +278310,7 @@ return out;
 };
 emb._eleFiacao = true; U.malhas = emb; return true;
 }
-var EleFiacao3D = { VERSAO: 1, COR: COR, MATERIAL_PBR: MATERIAL_PBR, FASE_COR: FASE_COR, FUNCAO_NOME: FUNCAO_NOME, diametroCabo: diametroCabo, condutoresDe: condutoresDe, empacotar: empacotar, ocupacao: ocupacao,
+var EleFiacao3D = { VERSAO: 1, FIOS_PONTA: FIOS_PONTA, COR: COR, MATERIAL_PBR: MATERIAL_PBR, FASE_COR: FASE_COR, FUNCAO_NOME: FUNCAO_NOME, diametroCabo: diametroCabo, condutoresDe: condutoresDe, empacotar: empacotar, ocupacao: ocupacao,
 rotulo: rotulo, fiacaoDeAnalise: fiacaoDeAnalise, fiacaoDeEstado: fiacaoDeEstado, fiacaoDe: fiacaoDe, malhasTrecho: malhasTrecho, ligar: ligar, alternar: alternar, ligada: ligada, forcar: forcar,
 malhas: malhas, instalar: instalar, parcial: function () { return PARCIAL; }, SEGS_FIO: SEGS_FIO, TETO_TRIS: TETO_TRIS, Malha: Malha, _varrerPontos: varrerPontos };
 global.EleFiacao3D = EleFiacao3D;
@@ -279006,8 +279019,9 @@ if (Math.abs(v - out[k].valor) > 1e-9) { out[k].valor = v; out[k].nivelOriginal 
 });
 return out;
 }
-var CORES = { A: "preto", B: "vermelho", C: "branco", N: "azul-claro", PE: "verde-amarelo", R: "cinza",
-fonte: "6.1.5.3 (neutro azul-claro; PE verde-amarelo ou verde; fase qualquer outra cor) — as cores das fases e do retorno são critério RA" };
+var CORES = { A: "vermelho", B: "vermelho", C: "vermelho", N: "azul-claro", PE: "verde", R: "preto",
+fonte: "6.1.5.3 (neutro azul-claro; PE verde-amarelo ou verde; fase qualquer outra cor, nunca só amarelo) — padrão RA: fase vermelho (A, B e C pela anilha), neutro azul-claro, terra verde, retorno preto" };
+var FUNCAO_CABO = { A: ["fase A", 0], B: ["fase B", 1], C: ["fase C", 2], N: ["neutro", 3], PE: ["terra", 4], R: ["retorno", 5] };
 function campoCircuito(kind) { return kind === "luz" ? "Circuito_quadro" : "Circuito"; }
 function circuitoManual(f, kind, regPorCmd) {
 var I = (f && f.inst) || {};
@@ -279690,35 +279704,35 @@ return e;
 function qdFinal(estN, avaliarFam, qd) { var q = quadroDe(estN, avaliarFam); return q || qd; }
 function cabos(A) {
 var C = A.criterios, porChave = {};
-function soma(S, cor, m, circ, est) { var k = S + "|" + cor, o = porChave[k] || (porChave[k] = { secao: S, cor: cor, metros: 0, circuitos: [], estimado: 0 }); o.metros += m; if (est) o.estimado += m; if (circ && o.circuitos.indexOf(circ) < 0) o.circuitos.push(circ); }
+function soma(S, fn, m, circ, est) { var k = S + "|" + fn, o = porChave[k] || (porChave[k] = { secao: S, funcao: fn, nome: FUNCAO_CABO[fn] ? FUNCAO_CABO[fn][0] : fn, cor: CORES[fn] || fn, metros: 0, circuitos: [], estimado: 0 }); o.metros += m; if (est) o.estimado += m; if (circ && o.circuitos.indexOf(circ) < 0) o.circuitos.push(circ); }
 var porPedaco = {}; arr(A.grafo && A.grafo.pedacos).forEach(function (p) { porPedaco[p.trecho] = (porPedaco[p.trecho] || 0) + p.L; });
 A.circuitos.forEach(function (c) {
 var S = c.dim.secao, PE = c.dim.pe, fasesC = (c.fases || "A").split("");
 Object.keys(c.cond).forEach(function (t) {
 var o = c.cond[t], L = porPedaco[t] || 0;
-if (o.F) { if (o.F === 2) { soma(S, CORES[fasesC[0]], L, c.id); soma(S, CORES[fasesC[1] || "B"], L, c.id); } else soma(S, CORES[fasesC[0]], L * o.F, c.id); }
-if (o.N) soma(S, CORES.N, L * o.N, c.id);
-if (o.PE) soma(PE, CORES.PE, L * o.PE, c.id);
-if (o.R) soma(S, CORES.R, L * o.R, c.id);
+if (o.F) { if (o.F === 2) { soma(S, fasesC[0], L, c.id); soma(S, fasesC[1] || "B", L, c.id); } else soma(S, fasesC[0], L * o.F, c.id); }
+if (o.N) soma(S, "N", L * o.N, c.id);
+if (o.PE) soma(PE, "PE", L * o.PE, c.id);
+if (o.R) soma(S, "R", L * o.R, c.id);
 });
 arr(c.semRota).forEach(function (pid) {
 var p = A.existe && A.existe[pid], Le = c.semRotaL && c.semRotaL[pid]; if (!p || !(Le > 0)) return;
 var dois = c.fases && c.fases.length === 2;
-if (p.kind === "interruptor") { soma(S, CORES[fasesC[0]], Le, c.id, 1); soma(S, CORES.R, Le * (p.paralelo ? 2 : 1), c.id, 1); }
-else { soma(S, CORES[fasesC[0]], Le, c.id, 1); if (dois) soma(S, CORES[fasesC[1] || "B"], Le, c.id, 1); else soma(S, CORES.N, Le, c.id, 1); soma(PE, CORES.PE, Le, c.id, 1); }
+if (p.kind === "interruptor") { soma(S, fasesC[0], Le, c.id, 1); soma(S, "R", Le * (p.paralelo ? 2 : 1), c.id, 1); }
+else { soma(S, fasesC[0], Le, c.id, 1); if (dois) soma(S, fasesC[1] || "B", Le, c.id, 1); else soma(S, "N", Le, c.id, 1); soma(PE, "PE", Le, c.id, 1); }
 });
 var nP = c.pontos.length, nQ = c.fases && c.fases.length === 2 ? 3 : 3;
-soma(S, CORES[fasesC[0]], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
-if (!(c.fases && c.fases.length === 2)) soma(S, CORES.N, (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id); else soma(S, CORES[fasesC[1]], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
-soma(PE, CORES.PE, (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
+soma(S, fasesC[0], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
+if (!(c.fases && c.fases.length === 2)) soma(S, "N", (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id); else soma(S, fasesC[1], (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
+soma(PE, "PE", (C.sobraPonto.valor * nP + C.sobraQuadro.valor), c.id);
 void nQ;
 });
 var al = A.alimentador;
 if (al && al.secao) {
-A.fases.fases.forEach(function (f) { soma(al.secao, CORES[f], al.comprimento, "alimentador"); });
-soma(al.secao, CORES.N, al.comprimento, "alimentador"); soma(al.pe, CORES.PE, al.comprimento, "alimentador");
+A.fases.fases.forEach(function (f) { soma(al.secao, f, al.comprimento, "alimentador"); });
+soma(al.secao, "N", al.comprimento, "alimentador"); soma(al.pe, "PE", al.comprimento, "alimentador");
 }
-return Object.keys(porChave).map(function (k) { var o = porChave[k]; o.metros = r2(o.metros); o.estimado = r2(o.estimado); return o; }).sort(function (x, y) { return x.secao - y.secao || (x.cor < y.cor ? -1 : 1); });
+return Object.keys(porChave).map(function (k) { var o = porChave[k]; o.metros = r2(o.metros); o.estimado = r2(o.estimado); return o; }).sort(function (x, y) { return x.secao - y.secao || ((FUNCAO_CABO[x.funcao] || [0, 9])[1] - (FUNCAO_CABO[y.funcao] || [0, 9])[1]); });
 }
 function servicosOrc(estado, avaliarFam, opc) {
 var T = TB(), out = [];
@@ -279733,7 +279747,7 @@ out.push(l);
 }
 var DMAX = T.DISJ_MAIOR[T.DISJ_MAIOR.length - 1], RES_DISJ = [DMAX[1], DMAX[2]], RES_CABO = [T.CABO_MAIOR[95], "cabo de cobre 0,6/1 kV 95 mm²"], RES_ELD = [T.ELETRODUTO_ALIM[75], "eletroduto PVC DN 75 mm"], RES_DR = [T.SINAPI.dr[2][63], "DR bipolar 63 A 30 mA"];
 var porS = {};
-cabos(A).forEach(function (c) { var o = porS[c.secao] || (porS[c.secao] = { m: 0, cores: [], alim: 0, est: 0 }); o.m += c.metros; o.est += c.estimado || 0; o.cores.push(c.cor + " " + f1(c.metros) + " m"); if (c.circuitos.indexOf("alimentador") >= 0) o.alim = 1; });
+cabos(A).forEach(function (c) { var o = porS[c.secao] || (porS[c.secao] = { m: 0, cores: [], alim: 0, est: 0 }); o.m += c.metros; o.est += c.estimado || 0; o.cores.push(c.nome + " " + c.cor + " " + f1(c.metros) + " m"); if (c.circuitos.indexOf("alimentador") >= 0) o.alim = 1; });
 Object.keys(porS).sort(function (a, b) { return a - b; }).forEach(function (S) {
 var o = porS[S], cod = T.SINAPI.cabo[S], codM = cod ? null : T.CABO_MAIOR[S], obs = [];
 if (o.alim && A.alimentador.provisorio) obs.push("inclui o alimentador com comprimento PROVISÓRIO (" + f2(A.alimentador.comprimento) + " m) — confira");
@@ -279818,7 +279832,7 @@ return out;
 }
 var EleCircuitos = {
 doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
-CRITERIOS: CRITERIOS, CORES: CORES, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
+CRITERIOS: CRITERIOS, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
 dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
 condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
 };
@@ -280279,7 +280293,7 @@ var AZ = "#0000ff", VM = "#e00000", VD = "#00a000";
 var TMIN_PL = 0;
 function hPl(h) { return Math.max(h, TMIN_PL); }
 var KU = { h: 2.4, padX: 1.0, padY: 0.6, linhaH: 1.3, legW: 86, maxColuna: 13, fillA: "#d2b48c", fillB: "#bfbfbf", fillC: "#ffffb3", fillN: "#b8d4ff", fillT: "#00cc44", fillCab: "#ffffff" };
-var FUNC = { "preto": ["FASE A", "F", 0, KU.fillA], "vermelho": ["FASE B", "F", 1, KU.fillB], "branco": ["FASE C", "F", 2, KU.fillC], "azul-claro": ["Neutro", "N", 3, KU.fillN], "verde-amarelo": ["TERRA", "PE", 4, KU.fillT], "cinza": ["Retorno", "R", 5, KU.fillCab] };
+var FUNC = { "A": ["FASE A", "F", 0, KU.fillA], "B": ["FASE B", "F", 1, KU.fillB], "C": ["FASE C", "F", 2, KU.fillC], "N": ["Neutro", "N", 3, KU.fillN], "PE": ["TERRA", "PE", 4, KU.fillT], "R": ["Retorno", "R", 5, KU.fillCab] };
 function cm(nm) { return ' data-cam="' + nm + '"'; }
 function tab(D, A0, x, y, ws, cab, linhas, h, cam, al, opt) {
 opt = opt || {};
@@ -280360,7 +280374,7 @@ var EC = dep("EleCircuitos", "./elecircuitos.js"), lista = null;
 try { lista = EC && EC.cabos ? EC.cabos(Z) : null; } catch (e) { lista = null; }
 var cols = {}, estim = 0, tot = 0;
 arr(lista).forEach(function (c) {
-var f = FUNC[c.cor]; if (!f || !fin(c.metros) || !fin(c.secao)) return;
+var f = FUNC[c.funcao]; if (!f || !fin(c.metros) || !fin(c.secao)) return;
 var k = f[2] + "|" + c.secao, o = cols[k] || (cols[k] = { nome: f[0], tipo: f[1], ordem: f[2], secao: c.secao, m: 0, fill: f[3] });
 o.m += c.metros; estim += c.estimado || 0;
 });
@@ -281706,7 +281720,7 @@ var notas = [Tb.NORMA.ressalva,
 "Condutores de cobre, isolação PVC 70 °C, 450/750 V. Capacidade pela Tabela 36 (2 condutores carregados — Tabela 46), fatores das Tabelas 40 e 42; coordenação IB ≤ In ≤ Iz (5.3.4.1); seção mínima pela Tabela 47; PE pela Tabela 58.",
 "Queda de tensão: até 4 % no circuito terminal e 5 % do ponto de entrega (6.2.7), cobre a 70 °C (" + Tb.RESISTENCIA.fonte + ").",
 "DR 30 mA onde a 5.1.3.2.2 exige; DPS no quadro (5.4.2.1.1; Uc pela Tabela 49).",
-"Cores (6.1.5.3): neutro azul-claro, PE verde-amarelo; fases e retorno: critério RA (preto, vermelho, branco; retorno cinza).",
+"Cores (6.1.5.3): neutro azul-claro, PE verde; fase vermelho (A, B e C identificadas por anilha) e retorno preto: padrão RA (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
 "Demanda e padrão de entrada: " + Tb.CEMIG.fonte + ".",
 "Eletrodutos: corrugado reforçado na laje, corrugado na parede e no forro; DN pelo número de condutores (" + Tb.OCUPACAO.fonte + "); caixa de passagem a cada 15 m menos 3 m por curva (6.2.11.1.6 b)."];
 var pend = arr(Z.pendencias).map(function (p) { return p.texto; }).concat(arr(Z.avisos).filter(function (s) { return /PROVISÓRIO|ESTIMADO/.test(s); })).concat(arr(extra));
@@ -281884,7 +281898,7 @@ secoes.push({ titulo: "5. Eletrodutos e caixas", itens: [
 "Caixa de passagem a cada trecho contínuo de 15 m menos 3 m por curva de 90°, no máximo 3 curvas entre caixas (6.2.11.1.6 b e 6.2.11.1.7); emendas só dentro de caixa (6.2.11.1.11)."] });
 secoes.push({ titulo: "6. Condutores, cores e identificação", itens: [
 "Cobre flexível, isolação PVC 70 °C, 450/750 V, não propagante de chama (SINAPI 91924–91934).",
-"Neutro azul-claro (6.1.5.3.1); proteção verde-amarelo (6.1.5.3.2); fases preto, vermelho e branco e retorno cinza (critério RA — a 6.1.5.3.4 admite qualquer cor, exceto só amarelo).",
+"Padrão RA de cores: fase vermelho (A, B e C identificadas por anilha), neutro azul-claro (6.1.5.3.1), terra verde (6.1.5.3.2 admite verde ou verde-amarelo), retorno preto (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
 "Tomadas de 220 V marcadas com a tensão no espelho (" + Tb.n5410("6.5.3.2") + "). Quadro com a advertência da 6.5.4.10 e os circuitos identificados (6.5.4.9; NR-10 10.4.3.1)."] });
 var pend = arr(Z.pendencias).map(function (p) { return p.texto; }).concat(arr(Z.avisos));
 if (pend.length) secoes.push({ titulo: "7. Pendências e avisos", itens: pend });
@@ -282192,7 +282206,7 @@ return ci.id + " — " + ci.nome + ": " + br(d.va, 0) + " VA em " + ci.tensao + 
 li.forEach(function (t) { s.li(t); });
 var fc = A.fases.carga, fases = A.fases.fases, soma = 0; fases.forEach(function (f) { soma += fc[f]; });
 s.p("Equilíbrio entre as fases (" + D.equilibrio.split(" — ")[0] + "): " + fases.map(function (f) { return "fase " + f + " = " + br(fc[f], 0) + " VA (" + br(soma > 0 ? fc[f] / soma * 100 : 0, 0) + " %)"; }).join("; ") + ".");
-s.p("Circuito de duas fases: o dispositivo de proteção secciona todas as fases (" + D.multipolar.split(" — ")[0] + "). Cores: " + D.cores + " — fases e retorno: critério RA (preto, vermelho, branco; retorno cinza).");
+s.p("Circuito de duas fases: o dispositivo de proteção secciona todas as fases (" + D.multipolar.split(" — ")[0] + "). Cores: " + D.cores + " — padrão RA: fase vermelho (A, B e C identificadas por anilha), neutro azul-claro, terra verde, retorno preto.");
 return s;
 }
 function sDemanda(A) {
@@ -282844,7 +282858,7 @@ l++;
 titSub(ws, l++, N, "Fiação — metros por seção e cor (inclui sobras nos pontos e no quadro; cores: " + ECm.CORES.fonte + ")");
 var h3 = ws.getRow(l++); ["Seção (mm²)", "Cor", "Metros", "Dos quais estimados (m)", "Circuitos"].forEach(function (t, i) { h3.getCell(i + 1).value = t; }); cab(h3);
 var cabos = ECm.cabos(A), f0 = l;
-cabos.forEach(function (c) { var row = ws.getRow(l++); valor(row, 1, c.secao, "0.0"); row.getCell(2).value = c.cor; valor(row, 3, c.metros, NUM); valor(row, 4, c.estimado, NUM); row.getCell(5).value = c.circuitos.join(", "); corpo(row, 5, c.estimado > 0 ? alertaBg : null); });
+cabos.forEach(function (c) { var row = ws.getRow(l++); valor(row, 1, c.secao, "0.0"); row.getCell(2).value = c.nome ? c.nome + " — " + c.cor : c.cor; valor(row, 3, c.metros, NUM); valor(row, 4, c.estimado, NUM); row.getCell(5).value = c.circuitos.join(", "); corpo(row, 5, c.estimado > 0 ? alertaBg : null); });
 var f1 = l - 1, tc = ws.getRow(l++), totC = cabos.reduce(function (s, c) { return s + c.metros; }, 0);
 tc.getCell(1).value = "TOTAL"; formula(ctx, tc, 3, "SUM(C" + f0 + ":C" + f1 + ")", totC, NUM); tc.font = { bold: true }; corpo(tc, 5, cinza);
 ctx.fiacao = { primeira: f0, ultima: f1, total: totC };
@@ -285453,7 +285467,8 @@ P0.traco = function (l, f) { return D.traco(pts(l), f); };
 P0.texto = function (x, y, s0, h, o) { return D.texto(X(x), Y(y), s0, Math.max(h, TMIN) * k, o) / k; };
 return P0;
 }
-var FUNC_QIB = { F: ["Fase", 0, "#ff6666"], N: ["Neutro", 1, "#b8d4ff"], T: ["Terra (PE)", 2, "#00cc44"], R: ["Retorno", 3, "#ffffff"] };
+var FUNC_QIB = { F: ["Fase", 0, "#ff6666"], N: ["Neutro", 1, "#b8d4ff"], T: ["Terra (PE)", 2, "#00cc44"], R: ["Retorno", 3, "#9a9a9a"] };
+var COR_COND = { N: "#3d86d6", F: "#c0282d", T: "#2e9e3e", R: "#1c1c1e" };
 function blocosTabelas(PQ, opcoes, A0) {
 var B = [], K = EP() && EP()._blocos, Z = PQ._A, rh = TMIN * 1.75;
 function soma(ws) { return ws.reduce(function (s, v) { return s + v; }, 0); }
@@ -285675,7 +285690,7 @@ function ordemUnifilar(Q) { var sem = Q.circuitos.filter(function (c) { return !
 function condMarcas(esq) { var m = /^(\d)F/.exec(esq), o = [], nF = m ? +m[1] : 1, i; for (i = 0; i < nF; i++) o.push("F"); if (/N/.test(esq)) o.push("N"); if (/T/.test(esq)) o.push("T"); return o; }
 function sum(lst, k) { var s = 0, any = false; arr(lst).forEach(function (o) { if (fin(o[k])) { s += o[k]; any = true; } }); return any ? s : null; }
 function notasGerais(PQ) {
-return ["NA MEDIÇÃO E NO QUADRO É OBRIGATÓRIA A IDENTIFICAÇÃO DOS CONDUTORES POR CORES (NBR 5410 6.1.5.3): NEUTRO AZUL-CLARO; PROTEÇÃO (PE) VERDE-AMARELO OU VERDE; FASES PRETA, VERMELHA E BRANCA (CRITÉRIO RA); RETORNO CINZA (CRITÉRIO RA).",
+return ["NA MEDIÇÃO E NO QUADRO É OBRIGATÓRIA A IDENTIFICAÇÃO DOS CONDUTORES POR CORES (NBR 5410 6.1.5.3): FASE VERMELHO (A, B E C IDENTIFICADAS POR ANILHA); NEUTRO AZUL-CLARO; TERRA (PE) VERDE; RETORNO PRETO (PADRÃO RA).",
 "OS CONDUTORES DAS DERIVAÇÕES DEVEM SER IDENTIFICADOS NAS CAIXAS DE PASSAGEM, A MONTANTE E A JUSANTE DO DISJUNTOR GERAL.",
 "CONDUTORES DE COBRE, ISOLAÇÃO PVC 70 °C, 450/750 V NOS CIRCUITOS TERMINAIS; 0,6/1 kV NO RAMAL ENTERRADO.",
 "CIRCUITOS COM DR 30 mA ONDE A NBR 5410 5.1.3.2.2 EXIGE (BANHEIRO, ÁREAS MOLHADAS, COZINHA, ÁREA DE SERVIÇO, EXTERNAS E TOMADAS EM ÁREA EXTERNA).",
@@ -285800,7 +285815,7 @@ var ITENS_LEG = [
 ["int-p", "INTERRUPTOR PARALELO 1 TECLA EM CX. 4x2 A 1,10 m DO PISO"], ["int-2", "INTERRUPTOR SIMPLES 2 TECLAS EM CX. 4x2 A 1,10 m DO PISO"],
 ["int-3", "INTERRUPTOR 3 TECLAS EM CX. 4x2 A 1,10 m DO PISO"], ["int-tom", "INTERRUPTOR SIMPLES + TOMADA EM CX. 4x2 A 1,10 m DO PISO"],
 ["luz", "PONTO DE LUZ NO TETO - CAIXA OCTOGONAL 3\" x 3\""], ["arandela", "PONTO DE LUZ NA PAREDE (ARANDELA) EM CX. 4x2 A 2,20 m"],
-["fiacao", "REPRESENTAÇÃO DE NEUTRO, FASE, TERRA E RETORNO"], ["cp", "CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm"],
+["fiacao", "CONDUTORES: NEUTRO AZUL-CLARO, FASE VERMELHO, TERRA VERDE E RETORNO PRETO"], ["cp", "CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm"],
 ["motor", "PONTO PARA MOTOR MONOFÁSICO EM CX. 4x2"], ["campainha", "PONTO PARA CAMPAINHA EM CX. 4x2 A 2,20 m"],
 ["inspecao", "CAIXA DE INSPEÇÃO DE ATERRAMENTO"], ["cordoalha", "CORDOALHA DE COBRE NU - 16 mm²"]];
 function simboloLeg(D, k, cx, cy) {
@@ -285817,7 +285832,11 @@ if (k === "int-3") return simInterruptor(D, cx - 3, cy, 0, 3, false);
 if (k === "int-tom") return simInterruptor(D, cx - 3, cy - 1.5, 0, 1, false, true);
 if (k === "luz") return simLuz(D, cx, cy);
 if (k === "arandela") return simArandela(D, cx - 3, cy, 0);
-if (k === "fiacao") { L(D, cx - 9, cy, cx + 9, cy, "REF-EL-TETO"); marca(D, cx - 4.5, cy, 1, 0, "N"); marca(D, cx - 1.5, cy, 1, 0, "F"); marca(D, cx + 1.5, cy, 1, 0, "T"); marca(D, cx + 4.5, cy, 1, 0, "R"); return; }
+if (k === "fiacao") {
+L(D, cx - 9, cy, cx + 9, cy, "REF-EL-TETO");
+[["N", -4.5], ["F", -1.5], ["T", 1.5], ["R", 4.5]].forEach(function (q) { var x0 = cx + q[1]; marca(D, x0, cy, 1, 0, q[0]); CH(D, [[x0 - 0.7, cy + 2.0], [x0 + 0.7, cy + 2.0], [x0 + 0.7, cy + 3.4], [x0 - 0.7, cy + 3.4]], COR_COND[q[0]]); });
+return;
+}
 if (k === "cp") return simCaixaPassagem(D, cx, cy);
 if (k === "motor") return simMotor(D, cx, cy);
 if (k === "campainha") return simCampainha(D, cx - 3, cy, 0);

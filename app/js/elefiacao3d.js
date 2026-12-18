@@ -1,9 +1,9 @@
 /* =====================================================================
  * elefiacao3d.js (EleFiacao3D) — FIOS EM 3D DENTRO DO ELETRODUTO (Elétrica v2, lote L4, 07/11/2026)
  *
- * Cada condutor sai com o Ø externo REAL da seção (catálogo L1: js/elecatalogodados.js, cabo_750v_*) e a cor da função (NBR 5410 6.1.5.3: neutro
- * azul-claro, PE verde-amarelo — aqui LISTRADO —, fase qualquer outra cor: preto/vermelho/branco pela fase A/B/C e retorno cinza, como em
- * js/elecircuitos.js CORES). Os fios formam um FEIXE dentro do DI do eletroduto (empacotamento circular), seguem o eixo REAL do tubo (a curva
+ * Cada condutor sai com o Ø externo REAL da seção (catálogo L1: js/elecatalogodados.js, cabo_750v_*) e a cor da função (NBR 5410 6.1.5.3:
+ * neutro azul-claro, PE verde ou verde-amarelo, fase qualquer outra cor) no PADRÃO RA de 18/12/2026: fase vermelho, neutro azul-claro, terra
+ * verde, retorno preto, como em js/elecircuitos.js CORES. Os fios formam um FEIXE dentro do DI do eletroduto (empacotamento circular), seguem o eixo REAL do tubo (a curva
  * contínua do corrugado, EleGeo.caminho) e, onde o trecho entra numa CAIXA, saem com uma SOBRA em laço (espiral) de ~15 cm (critério RA, sem-fonte-
  * conferir: a RA orça 30 cm por condutor em js/elecircuitos.js sobraPonto; aqui o laço é só o desenho, dentro do volume da caixa) e a ponta de
  * cobre desencapada.
@@ -49,11 +49,14 @@
 
   /* ============================================================ AS CORES (nomes do js/elecircuitos.js CORES → material do FAM_PBR do js/bim.js) */
   var MATERIAL_PBR = {
-    preto: "isolação preta", vermelho: "isolação vermelha", branco: "isolação branca", "azul-claro": "isolação azul", "verde-amarelo": "isolação verde-amarela", cinza: "isolação cinza", cobre: "cobre"
+    preto: "isolação preta", vermelho: "isolação vermelha", branco: "isolação branca", "azul-claro": "isolação azul", verde: "isolação verde", "verde-amarelo": "isolação verde-amarela", cinza: "isolação cinza", cobre: "cobre"
   };
   /* o tom de cada cor (os mesmos hex do FAM_PBR; o neutro azul-claro um pouco mais claro que o "isolação azul" da caixa, como é o cabo azul-claro) */
-  var COR = { preto: "#1c1c1e", vermelho: "#c0282d", branco: "#eeeeea", "azul-claro": "#3d86d6", "verde-amarelo": "#4fa02a", "amarelo-pe": "#f2c400", cinza: "#8a8d90", cobre: "#b87333" };
-  var FASE_COR = { A: "preto", B: "vermelho", C: "branco" };
+  var COR = { preto: "#1c1c1e", vermelho: "#c0282d", branco: "#eeeeea", "azul-claro": "#3d86d6", verde: "#2e9e3e", "verde-amarelo": "#4fa02a", "amarelo-pe": "#f2c400", cinza: "#8a8d90", cobre: "#b87333" };
+  /* ⚠ PADRÃO RA (18/12/2026, js/elecircuitos.js CORES): fase vermelho (A, B e C — a fase se lê na anilha), neutro azul-claro, terra VERDE liso,
+     retorno preto. Antes: fases preto/vermelho/branco, PE verde-amarelo listrado e retorno cinza — no 3D o branco da fase C e o cinza do
+     retorno não batiam com nenhuma legenda. O listrado continua disponível para o fio que vier "verde-amarelo". */
+  var FASE_COR = { A: "vermelho", B: "vermelho", C: "vermelho" };
   var FUNCAO_NOME = { F: "fase", N: "neutro", PE: "proteção (PE)", R: "retorno" };
   var ORDEM = { F: 0, N: 1, PE: 2, R: 3 };
 
@@ -73,8 +76,8 @@
     function p(funcao, cor, k) { out.push({ circuito: txt(circuito), secao: num(secao, 1.5), funcao: funcao, cor: cor, d_mm: d, pe: funcao === "PE", ordem: ORDEM[funcao] * 10 + k }); }
     for (i = 0; i < num(cond && cond.F, 0); i++) p("F", FASE_COR[fz.charAt(Math.min(i, fz.length - 1))] || "preto", i);
     for (i = 0; i < num(cond && cond.N, 0); i++) p("N", "azul-claro", i);
-    for (i = 0; i < num(cond && cond.PE, 0); i++) p("PE", "verde-amarelo", i);
-    for (i = 0; i < num(cond && cond.R, 0); i++) p("R", "cinza", i);
+    for (i = 0; i < num(cond && cond.PE, 0); i++) p("PE", "verde", i);
+    for (i = 0; i < num(cond && cond.R, 0); i++) p("R", "preto", i);
     return out;
   }
 
@@ -221,6 +224,18 @@
     });
   }
 
+  /* ⚠ PONTA DO CABO FLEXÍVEL (18/12/2026, Rogério: "os fios não são mais rígidos, têm várias pernas"): era UM cilindro de cobre de 7 mm —
+     cara de fio rígido. Agora FIOS_PONTA fios finos (1 no centro + 6 em volta) de 10 mm que se abrem em leque a partir do fim da isolação.
+     Cada fio é um prisma de 3 lados (12 triângulos; 84 por ponta): o teto de triângulos da fiação (TETO_TRIS) continua valendo. */
+  var FIOS_PONTA = 7;
+  function pontaFlexivel(m, b, dir, r) {
+    var u = perp(dir), v = cross(dir, u), rc = r * 0.3, rs = r * 0.17, k;
+    for (k = 0; k < FIOS_PONTA; k++) {
+      var ang = 2 * Math.PI * (k - 1) / Math.max(1, FIOS_PONTA - 1), off = k === 0 ? [0, 0, 0] : add(mul(u, Math.cos(ang)), mul(v, Math.sin(ang)));
+      var p0 = add(add(b, mul(dir, -0.001)), mul(off, rc)), p1 = add(add(b, mul(dir, 0.010)), mul(off, rc + r * 0.55));
+      varrerPontos(m, [p0, p1], rs, 3, null);
+    }
+  }
   function densificar(pts, passo) {
     var out = [pts[0]], i, k;
     for (i = 1; i < pts.length; i++) {
@@ -262,7 +277,7 @@
       var pp = emp.pos[i], r = pp.r * MM, off2 = [pp.x * MM, pp.y * MM], pts = [], k;
       var f0 = cam.em(0), fL = cam.em(cam.L);
       cam.marcas.forEach(function (s) { var f = cam.em(s); pts.push(add(f.p, add(mul(f.u, off2[0]), mul(f.v, off2[1])))); });
-      var m = new Malha(), pesca = w.pe;
+      var m = new Malha(), pesca = w.cor === "verde-amarelo";   /* só o fio verde-amarelo é listrado; o PE do padrão RA é verde liso */
       var ini = null, fim = null;
       if (cx0) {
         var o0 = add(mul(f0.u, off2[0]), mul(f0.v, off2[1])), lc = laco(f0.p, mul(f0.t, -1), o0, f0.u, f0.v, i, sobra);
@@ -275,13 +290,13 @@
       /* sem laço, o fio avança 8 mm para fora da boca do tubo? não: termina rente (o vizinho continua dele) */
       if (pesca) pts = densificar(pts, 0.025);   /* o PE listrado precisa de anéis a cada faixa */
       varrerPontos(m, pts, r, segs, pesca ? [COR["verde-amarelo"], COR["amarelo-pe"], 25] : null);
-      var cor = pesca ? "verde-amarelo" : w.cor;
+      var cor = w.cor;
       mal(cor).juntar(m);
-      /* a ponta de cobre desencapada no fim do laço */
+      /* a ponta de cobre desencapada no fim do laço: o cabo é FLEXÍVEL (classe 5), então a ponta são vários fios finos abertos em leque */
       [[ini, 0], [fim, 1]].forEach(function (q) {
         if (!q[0]) return;
-        var np = pts.length, a = q[1] ? pts[np - 2] : pts[1], b = q[1] ? pts[np - 1] : pts[0], dir = nrmz(sub(b, a)), mc = new Malha();
-        varrerPontos(mc, [b, add(b, mul(dir, 0.007))], r * 0.55, 6, null); mal("cobre").juntar(mc);
+        var np = pts.length, a = q[1] ? pts[np - 2] : pts[1], b = q[1] ? pts[np - 1] : pts[0], mc = new Malha();
+        pontaFlexivel(mc, b, nrmz(sub(b, a)), r); mal("cobre").juntar(mc);
       });
     });
     var out = [];
@@ -383,7 +398,7 @@
     emb._eleFiacao = true; U.malhas = emb; return true;
   }
 
-  var EleFiacao3D = { VERSAO: 1, COR: COR, MATERIAL_PBR: MATERIAL_PBR, FASE_COR: FASE_COR, FUNCAO_NOME: FUNCAO_NOME, diametroCabo: diametroCabo, condutoresDe: condutoresDe, empacotar: empacotar, ocupacao: ocupacao,
+  var EleFiacao3D = { VERSAO: 1, FIOS_PONTA: FIOS_PONTA, COR: COR, MATERIAL_PBR: MATERIAL_PBR, FASE_COR: FASE_COR, FUNCAO_NOME: FUNCAO_NOME, diametroCabo: diametroCabo, condutoresDe: condutoresDe, empacotar: empacotar, ocupacao: ocupacao,
                       rotulo: rotulo, fiacaoDeAnalise: fiacaoDeAnalise, fiacaoDeEstado: fiacaoDeEstado, fiacaoDe: fiacaoDe, malhasTrecho: malhasTrecho, ligar: ligar, alternar: alternar, ligada: ligada, forcar: forcar,
                       malhas: malhas, instalar: instalar, parcial: function () { return PARCIAL; }, SEGS_FIO: SEGS_FIO, TETO_TRIS: TETO_TRIS, Malha: Malha, _varrerPontos: varrerPontos };
   global.EleFiacao3D = EleFiacao3D;
