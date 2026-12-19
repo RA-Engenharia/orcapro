@@ -1063,7 +1063,7 @@
       function noInicio(a) { return !!longe && Math.abs(a.x - longe.x) + Math.abs(a.z - longe.z) <= I.TOL + 1e-6 && (a.y == null || longe.y == null || Math.abs(a.y - longe.y) <= I.TOL + 1e-6); }
       var melhor = null, dm = raio;
       function ver(alvo, d, prio) { if (noInicio(alvo)) return; if (d <= dm + 1e-9 && (!melhor || prio < melhor.prio || (prio === melhor.prio && d < dm))) { melhor = alvo; melhor.prio = prio; dm = d; } }
-      I.conectoresDoEstado(estado, famAval).forEach(function (k) { if (k.sistema === sistema) ver({ tipo: "aparelho", x: k.x, y: k.y, z: k.z, dn: k.dn, nome: k.nome, famInst: k.famInst, parede: k.parede || null }, dPlan(k), 0); });   /* FAMIMPORT: famInst (o DN do conector importado) */
+      I.conectoresDoEstado(estado, famAval).forEach(function (k) { if (k.sistema === sistema) ver({ tipo: "aparelho", x: k.x, y: k.y, z: k.z, dn: k.dn, nome: k.nome, famInst: k.famInst, parede: k.parede || null, dirTubo: k.dirTubo || null, papel: k.papel || null, cabe: k.cabe === 1 && k.pecaCabe === 1 ? 1 : 0 }, dPlan(k), 0); });   /* FAMIMPORT: famInst (o DN do conector importado) */
       var inst = estado.instalacoes || { trechos: [], pecas: [] };
       /* os tubos que SAEM do ponto de partida não são alvo (nem a ponta nem o meio): ligar neles a poucos cm punha o tubo novo EM CIMA
          deles (nó de 4 trechos, dois tubos no mesmo lugar) — revisor, 05/11/2026 */
@@ -1271,7 +1271,19 @@
         /* desenhando A PARTIR do destino (tubo de queda, coluna, outro tubo): o esgoto SOBE para o aparelho */
         this._sobe = !!(alvo && S.gravidade && (alvo.tipo === "vertical" || alvo.tipo === "meio" || (alvo.tipo === "ponta" && this._pontaDeCima(est, alvo))));
         this._aplicarSentido(c, S);
-        var yT = r4(base + this.alturaTrabalho(this._sobe));
+        /* ⚠ BOCA LATERAL DE FAMÍLIA (18/12/2026, uso real: "sair com tubo" da boca de uma caixa saiu um tubo VERTICAL subindo rente ao corpo). A cota de trabalho
+           (piso − cobrimento) estava acima do conector, e a "perna do aparelho" ligava os dois com uma vertical no mesmo x,z. Conector de família que NÃO é de parede
+           e sai na HORIZONTAL (dirTubo.y pequeno) começa o traço NA COTA DELE: nenhuma vertical, o tubo segue a direção da boca, descendo para longe se SAÍDA
+           (declividade mínima do DN) e chegando descendo se ENTRADA (o traço vai para montante: _sobe). O conector vertical (vaso, ralo) segue como antes. */
+        /* ⚠ SÓ caixa/ralo (HidFamBocas.FAMILIAS) com o conector abaixo do piso: lavatório de coluna, cuba de apoio e extravasor do boiler (conector de aparelho, no ar) seguem com a descida
+           vertical de sempre — o D5 vazou para eles e a revisão pegou (18/12/2026). */
+        var famBL = null; if (alvo && alvo.tipo === "aparelho" && alvo.famInst != null) famBL = (est.familias || []).filter(function (q) { return String(q.id) === String(alvo.famInst); })[0] || null;
+        var ehCaixa = !!(famBL && global.BimInstCon && global.BimInstCon.ehCaixaRalo && global.BimInstCon.ehCaixaRalo(famBL.famId) && alvo.cabe === 1);   /* só a boca que CABE no corpo (peça toda): conector no piso/fora do corpo sai como na base */
+        var bocaLat = !!(ehCaixa && !alvo.parede && S.gravidade && alvo.dirTubo && Math.abs(alvo.dirTubo.y) < 0.5);
+        if (bocaLat) this._sobe = /^(entrada|succao)$/.test(String(alvo.papel || ""));
+        /* o aviso "fura o piso" (no fim do clique seguinte) só vale para o traço que SAIU da boca de uma caixa e começou com o topo do tubo ABAIXO do piso */
+        this._bocaCx = bocaLat ? { y: alvo.y } : null;
+        var yT = bocaLat ? r4(alvo.y) : r4(base + this.alturaTrabalho(this._sobe));
         /* ⚠ DEGRAU DE 2 CM NA ÁGUA (26/11/2026, bancada do desenho à mão): a altura de trabalho 0,60 m saindo do ponto do lavatório a 0,58 m punha dois
            joelhos a 2 cm um do outro. Diferença menor que HidMao.LIMIAR_DEGRAU: o traço corre na cota do PONTO (nenhuma vertical) */
         if (alvo && alvo.tipo === "aparelho" && !S.gravidade && global.HidMao) yT = r4(global.HidMao.nivelPonto(yT, alvo.y));
@@ -1310,7 +1322,7 @@
             q0 = { x: outra.x, y: outra.y, z: outra.z };
           }
         }
-        var saida0 = alvo && alvo.tipo === "aparelho" && (alvo.parede || Math.abs(alvo.y - yT) > I.TOL) ? this.pernaAparelho(alvo, yT, true) : null, nIni = 0;
+        var saida0 = alvo && alvo.tipo === "aparelho" && !bocaLat && (alvo.parede || Math.abs(alvo.y - yT) > I.TOL) ? this.pernaAparelho(alvo, yT, true) : null, nIni = 0;
         if (saida0) {
           var oi = [], ant0 = { x: alvo.x, y: alvo.y, z: alvo.z };
           saida0.forEach(function (q) { var o0 = this._opTrecho(ant0, q, ed.ops); if (I.normTrecho(o0)) { oi.push(o0); ed.ops.push(o0); } ant0 = q; }, this);
@@ -1603,6 +1615,22 @@
       if (rebaixoT) msg += " — a caixa desceu " + fmt(rebaixoT.dd * 100, 1) + " cm com o prolongador (a entrada fica acima do fecho hídrico; os tubos dela desceram junto)";
       else if (bocaT && !subiuBoca && Math.abs(bocaT.y - pts[pts.length - 1].y) < 1e-6 && global.HidMao) msg += ", entra na altura em que chega";
       if (avisoEntrada) msg += " ⚠ " + avisoEntrada;
+      /* ⚠ O RAMAL QUE SOBE FURA O PISO (revisão 18/12/2026): a entrada rasa da ficha (Entrada_prof 0,025) sai para MONTANTE subindo a declividade mínima; o topo do tubo passa do piso acabado menos o cobrimento
+         a poucos decímetros da caixa. Só AVISA (a geometria não muda): a pessoa decide descer a caixa ou começar o ramal mais baixo.
+         ⚠ O limite é o PISO ACABADO (o topo do tubo passando de base): a entrada padrão da ficha já põe o tubo a 5 mm do topo, DENTRO da faixa do cobrimento (COBRIMENTO 0,02 m, a mesma da altura de trabalho),
+         então medir contra "piso − cobrimento" avisaria "0 cm" em TODA caixa normal. O aviso pega o que de fato fura. */
+      if (S.gravidade && this._sobe && this._bocaCx && /^esgoto$|^pluvial$/.test(String(c.sistema)) && p1.y + num(c.dn, 100) / 2000 <= base + 1e-6) {
+        var limP = base, rP = num(c.dn, 100) / 2000, acP = 0, furoD = null, aP = p1;
+        pts.forEach(function (bP) {
+          if (furoD != null) return;
+          var dP = Math.sqrt(Math.pow(bP.x - aP.x, 2) + Math.pow(bP.z - aP.z, 2));
+          if (dP < 1e-3) { aP = bP; return; }   /* trecho vertical não conta: a passagem da louça/descida não é o ramal que fura */
+          if (aP.y + rP > limP + 1e-6) furoD = acP;
+          else if (bP.y + rP > limP + 1e-6 && Math.abs(bP.y - aP.y) > 1e-9) furoD = acP + dP * (limP - rP - aP.y) / (bP.y - aP.y);
+          acP += dP; aP = bP;
+        });
+        if (furoD != null) msg += " ⚠ o ramal sobe " + fmt(c.inclinacao, 1) + " % e fura o piso a " + Math.round(furoD * 100) + " cm da caixa: desça a caixa com o Prolongador ou comece o ramal mais baixo";
+      }
       /* ⚠ CRUZOU ALGUMA COISA (26/11/2026): o traço ponto a ponto não conferia nada — passava por dentro de outro tubo ou da louça calado. Agora avisa
          (não bloqueia: quem desenha à mão decide), com o nome do que cruzou. As famílias dos dois pontos e os tubos do próprio traço não contam. */
       if (global.HidMao && global.HidMao._int && global.HidMao._int.colide && !livre) {
@@ -1615,7 +1643,7 @@
       }
       /* o traço em curso guarda o que nasceu (o renivelar seguinte mexe nele inteiro); chegou num destino → acabou */
       if (this._traco) criados.forEach(function (o9) { if (self._traco.ids.indexOf(o9.id) < 0) self._traco.ids.push(o9.id); });
-      if (alvo) { this._traco = null; ctx.fim(); this._sobe = false; this._planoCota(); ctx.hint(msg + " — ligado em " + self._rotAlvo(alvo) + (self._cantoMsg || "") + ". Clique o início do próximo, ou Esc."); }
+      if (alvo) { this._traco = null; ctx.fim(); this._sobe = false; this._bocaCx = null; this._planoCota(); ctx.hint(msg + " — ligado em " + self._rotAlvo(alvo) + (self._cantoMsg || "") + ". Clique o início do próximo, ou Esc."); }
       else { ctx.inicio(fim); ctx.hint(msg + ". Continuando do fim — clique o próximo ponto, ou Esc."); }
       this._ultimaSaida = fim.y - base;
       ctx.marcar();

@@ -635,10 +635,16 @@
       if (k.opcional === true) o.opcional = true;
       if (k.bidirecional === true || k.bidirecional === false) o.bidirecional = k.bidirecional;
       if (k.aConferir) o.aConferir = txt(k.aConferir);
+      /* `cabe` (fórmula, 1 | 0): a bolsa dessa boca cabe INTEIRA no corpo na cota do conector (js/hidfamilias.js ligarBocas). Quem desenha (js/hidlouca.js) e o painel das bocas (js/hidfambocas.js) leem este mesmo número */
+      if (k.cabe != null) o.cabe = f(k.cabe, 1) > 0.5 ? 1 : 0;
       if (k.origemPos) o.origemPos = txt(k.origemPos);
       if (k.foraDoCorpo) o.foraDoCorpo = txt(k.foraDoCorpo);
       return o;
     });
+    /* `pecaCabe`: TODAS as bocas visíveis da peça cabem no corpo (a peça só é desenhada com as bolsas nos conectores nesse caso — js/hidlouca.js, tudo ou nada). O "sair com tubo" lateral da caixa
+       (js/biminstui.js) só liga quando a peça cabe: peça "fora" sai do jeito de antes */
+    var pcCabe = conectores.every(function (o) { return o.cabe !== 0; });
+    conectores.forEach(function (o) { if (o.cabe != null) o.pecaCabe = pcCabe ? 1 : 0; });
     var abertura = null;
     if (fam.hospedagem === "parede" && fam.abertura) {
       abertura = { largura: f(fam.abertura.largura, 0.8), altura: f(fam.abertura.altura, 2.1), peitoril: f(fam.abertura.peitoril, 0) };

@@ -31,7 +31,7 @@ var Produto = (function () {
   "use strict";
 
   var CHAVE_SESSAO = "orcapro:produto";
-  var CONTATO_WA = "https://wa.me/553492869383";
+  var CONTATO_WA = "https://wa.me/5534992869383";
 
   /* A TABELA. `orcapro` = o que o app já era (nada muda para quem não é órgão). */
   var TABELA = {

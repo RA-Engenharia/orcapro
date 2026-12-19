@@ -1692,6 +1692,8 @@
     o = o || {};
     var ct0 = cotasPeca(k); if (!ct0) return null;
     var aConf = ct0.aConf, fontes = ct0.fontes, alt = ct0.alt, diam = ct0.diam, topo = ct0.topo, dnS = ct0.dnS, dnE = ct0.dnE, nE = ct0.nE, hS = ct0.hS;
+    /* FAMÍLIA (18/12/2026, o.bocasFicha): o Ø do corpo é o PARÂMETRO da família (Diametro_corpo), não o da tabela — as bocas ficam no raio dele e o desenho segue o conector */
+    if (o.bocasFicha && o.bocasFicha.length && o.diam > 0) diam = o.diam;
     var mat = "pvc_esgoto", seg = o.lod === "longe" ? 12 : 24, C = [num(k.x, 0), num(k.y, 0), num(k.z, 0)], Y = [0, 1, 0];
     var m = new Malha(), mb = new Malha(), mg = new Malha(), mA = new Malha(), mF = new Malha(), mP = new Malha(), H = alt, rb = diam / 2, rf = Math.max(rb + 4, (topo || diam) / 2 + 2), hf = PORTA_GRELHA_MM;
     /* corpo: fundo levemente menor (a caixa é injetada com saída de molde) — na cota da tubulação (corpoPeca); o.semDescer = o
@@ -1723,10 +1725,14 @@
     var portas = [], usadas = [], bocasLig = [];
     var lig = (ligados || []).map(function (l) { return l; });
     var cs = cotasConexao(mat, "luva", dnS), ce = cotasConexao(mat, "luva", dnE);
-    function bocaRadial(dir, h, c, fechada) {
+    /* org = [x, z] do ponto da boca no mundo (o CONECTOR da família: boca fora do raio ou na diagonal) e livre = sem a trava de altura: o desenho da FAMÍLIA vai exatamente onde o conector está,
+       com qualquer valor dos parâmetros (18/12/2026: antes a boca era presa à faixa do corpo e ficava nas cotas fixas da tabela, longe do conector que o parâmetro movia). O eixo começa rb antes do ponto,
+       como se viesse do centro do corpo — assim o comprimento da bolsa é o mesmo da boca radial. */
+    function bocaRadial(dir, h, c, fechada, org, livre) {
       var dh = nrmz([dir[0], 0, dir[2]]); if (len(dh) < 0.5) return null;
-      var y0 = Math.max(c.od / 2 + 2, Math.min(H - hf - c.od / 2 - (fechada ? 2 : 0), h));   /* a boca LIGADA vai até a borda do corpo (a saída da ficha fica a meio diâmetro do topo) */
+      var y0 = livre ? h : Math.max(c.od / 2 + 2, Math.min(H - hf - c.od / 2 - (fechada ? 2 : 0), h));   /* a boca LIGADA vai até a borda do corpo (a saída da ficha fica a meio diâmetro do topo) */
       var C0 = add(base, [0, y0 * MM, 0]), Lb = rb + c.pb + 8;
+      if (org) C0 = [org[0] - dh[0] * rb * MM, C0[1], org[1] - dh[2] * rb * MM];
       var pf = [[0, 0], [0, raioCorpo(c)], [Lb - c.pb - transicao(c), raioCorpo(c)]], q = [];
       /* entrada LIVRE (rodada 3, 18/10/2026): tubinho liso e curto, ABERTO, com a borda na boca, como a peça de verdade;
          antes era um toco maciço de 10 lados que lia como octógono grande */
@@ -1760,9 +1766,17 @@
     for (var a = 0; a < nLivres; a++) angs.push(angS + 2 * Math.PI * (a + 1) / (nLivres + 1));
     /* FAMÍLIA DA FICHA (16/11/2026, print do Rogério: o tubo terminava no ar ao lado da boca): as entradas livres ficam onde o motor de bocas (js/hidbocas.js — a MESMA
        posição dos conectores da família) as põe — ângulo e altura —, não em passos iguais; o.entradasFicha = [{ dir:[x,0,z], y (m, relativo ao ponto da peça) }] */
-    if (o.entradasFicha && o.entradasFicha.length) o.entradasFicha.forEach(function (e) { bocaRadial(pv(e.dir), (num(k.y, 0) + e.y - base[1]) / MM, ce, true); });
-    else     angs.forEach(function (an) { bocaRadial([Math.cos(an), 0, Math.sin(an)], H - hf - ce.od / 2 - 6, ce, true); });
-    if (!temSaida && k.peca === "caixa_sifonada") bocaRadial([1, 0, 0], hS || H * 0.5, cs, true);
+    /* BOCAS DA FAMÍLIA (18/12/2026): a lista vem dos CONECTORES (posição, direção, DN): cada boca é desenhada no ponto e na direção do conector, na altura dele (sem a trava do corpo) e com o DN dele.
+       o.bocasFicha = [{ pos:[x,y,z] (m, relativo ao ponto da peça), dir:[x,0,z], dn }] */
+    /* ⚠ SÓ as bocas cuja bolsa cabe no corpo vêm em bocasFicha (js/hidlouca.js): as entradas que ficam de fora seguem o desenho de antes (entradasFicha / passos iguais) e a saída também */
+    var bFE = o.bocasFicha && o.bocasFicha.some(function (e) { return e.papel === "entrada"; }), bFS = o.bocasFicha && o.bocasFicha.some(function (e) { return e.papel === "saida"; });
+    if (o.bocasFicha) o.bocasFicha.forEach(function (e) {
+      var cb; try { cb = cotasConexao(mat, "luva", e.dn > 0 ? e.dn : dnE); } catch (eC) { cb = null; }
+      bocaRadial(pv(e.dir), (num(k.y, 0) + e.pos[1] - base[1]) / MM, cb || ce, true, [C[0] + e.pos[0], C[2] + e.pos[2]], true);
+    });
+    if (o.entradasFicha && o.entradasFicha.length) { if (!bFE) o.entradasFicha.forEach(function (e) { bocaRadial(pv(e.dir), (num(k.y, 0) + e.y - base[1]) / MM, ce, true); }); }
+    else if (!bFE) angs.forEach(function (an) { bocaRadial([Math.cos(an), 0, Math.sin(an)], H - hf - ce.od / 2 - 6, ce, true); });
+    if (!temSaida && k.peca === "caixa_sifonada" && !bFS) bocaRadial([1, 0, 0], hS || H * 0.5, cs, true);
     if (hS == null) aConf = true;
     var partesP = [cascaSaida(m), cascaSaida(mb), cascaSaida(mg, "grelha")]; if (mA.idx.length) partesP.push(cascaSaida(mA, "anel"));
     /* O SIFÃO POR DENTRO (14/11/2026 — o Rogério: "a sifonada tem um sifão dentro, tem que ter tudo"): o COPO do sifão pendurado sob a grelha,

@@ -25,6 +25,9 @@
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
   function dist(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2) + Math.pow(a.z - b.z, 2)); }
   function un(v) { var L = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
+  /* caixa/ralo do hidro (a mesma lista de js/hidfambocas.js FAMILIAS; sem o módulo carregado, a lista aqui) */
+  var CAIXA_RALO = { "hid-caixa-sifonada": 1, "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-gordura": 1, "hid-caixa-inspecao": 1, "hid-caixa-areia": 1 };
+  function ehCaixaRalo(famId) { var H = global.HidFamBocas; return !!((H && H.FAMILIAS ? H.FAMILIAS : CAIXA_RALO)[famId]); }
   var TOL = 0.03;   /* o mesmo do ponto de aparelho do biminst (TOL_CONECTOR) */
 
   /* ================================================================ PURO */
@@ -42,7 +45,8 @@
         var nome = String(k.id).split(":").pop(), grav = I.SISTEMAS[k.sistema] && I.SISTEMAS[k.sistema].gravidade;
         /* D5b (27/10/2026): o fluxo vem do PAPEL que a família declara (entrada | succao | saida | recalque | respiro); o nome do conector só vale para família sem papel */
         var fluxo = k.papel ? (/^(entrada|succao)$/.test(k.papel) ? "entrada" : "saida") : (/entrada|alim|succao/.test(nome) ? "entrada" : (/saida|recalque/.test(nome) ? "saida" : (grav ? "saida" : "entrada")));
-        var dir = k.parede ? { x: -k.parede.x, y: 0, z: -k.parede.z } : (grav && k.y <= fam.y + 0.02 ? { x: 0, y: -1, z: 0 } : { x: 0, y: 0, z: 1 });
+        /* ⚠ (18/12/2026) só a boca que CABE no corpo (cabe e a peça toda cabe: js/familia.js pecaCabe) — conector no piso ou fora do corpo sai como na base: vertical para baixo. A boca LATERAL da caixa/ralo (conector horizontal, fora de parede) leva a direção DELA — antes toda boca abaixo do piso virava "vertical para baixo" e o tubo saía rente ao corpo */
+        var dir = k.parede ? { x: -k.parede.x, y: 0, z: -k.parede.z } : (grav && k.dirTubo && Math.abs(k.dirTubo.y) < 0.5 && k.cabe === 1 && k.pecaCabe === 1 && ehCaixaRalo(fam.famId) ? { x: k.dirTubo.x, y: 0, z: k.dirTubo.z } : (grav && k.y <= fam.y + 0.02 ? { x: 0, y: -1, z: 0 } : { x: 0, y: 0, z: 1 }));
         out.push({ tipo: "conector", x: k.x, y: k.y, z: k.z, dir: dir, sistema: k.sistema, dn: k.dn, fluxo: fluxo, livre: !!livresCon[k.id] || (!!k.opcional && !ligadosCon[k.id]), nome: k.nome, famInst: k.famInst, parede: k.parede || null });
       });
       return out;
@@ -168,7 +172,7 @@
   function maisPerto(estado, avaliarFam, def, q, sistema) { return pickCorte(estado, avaliarFam, def, q, { sistema: sistema, tol: 1e9 }); }
 
   var BimInstCon = {
-    VERSAO: 1, pontos: pontos, noDesenho: noDesenho, doDesenho: doDesenho,
+    VERSAO: 1, ehCaixaRalo: ehCaixaRalo, pontos: pontos, noDesenho: noDesenho, doDesenho: doDesenho,
     quadro: quadro, profundidade: profundidade, noPlano: noPlano, naFaixa: naFaixa, pickCorte: pickCorte, maisPerto: maisPerto,
     _uid: null, _marcas: [], _laco: null, _el: null,
 
@@ -294,7 +298,8 @@
       /* SELEÇÃO (14/11/2026): o "+" de uma BOCA de catálogo começa o tubo EXATAMENTE na boca (antes ia ao centro da caixa) */
       if (m.boca) U.clique(ctx, { x: m.x, y: m.y, z: m.z }, { _doConector: true, _encaixe: true, _alvo: { tipo: "peca", x: m.x, y: m.y, z: m.z, id: m.id, peca: m.peca, boca: m.boca, dn: m.dn, hub: null } });
       else U.clique(ctx, { x: m.x, y: m.y, z: m.z }, { _doConector: true });
-      if (m.fluxo === "entrada" && I.SISTEMAS[m.sistema] && I.SISTEMAS[m.sistema].gravidade && m.tipo !== "conector") U._sobe = true;   /* da ENTRADA da caixa/ponta de montante: desenha para montante */
+      /* da ENTRADA da caixa/ponta de montante: desenha para montante. (A boca de FAMÍLIA decide o sentido no próprio clique do Tubo — biminstui bocaLat.) */
+      if (m.fluxo === "entrada" && I.SISTEMAS[m.sistema] && I.SISTEMAS[m.sistema].gravidade && m.tipo !== "conector") U._sobe = true;
       this._marcas = []; this.desenhar();
       return true;
     }

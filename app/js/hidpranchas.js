@@ -252,8 +252,9 @@
   function quebrarNota(t, h, wMax) {
     if (!(wMax > 0) || larguraNota(t, h) <= wMax) return [t];
     var at = [], pend = "";
-    (t.match(/\([^)]*\)\S*|\S+/g) || []).forEach(function (w) { if (at.length && w.length <= 1 && w !== "-" && !/^[ea]$/i.test(w)) at[at.length - 1] += " " + w; else at.push(w); });
-    at = at.reduce(function (o, w) { if (pend) { w = pend + " " + w; pend = ""; } if (/^(de|da|do|em|e|a)$/i.test(w)) pend = w; else o.push(w); return o; }, []).concat(pend ? [pend] : []);
+    (t.match(/\([^)]*\)\S*|\S+/g) || []).forEach(function (w) { if (at.length && w.length <= 1 && w !== "-" && !/^[ea]$/i.test(w) && at[at.length - 1] !== "-") at[at.length - 1] += " " + w; else at.push(w); });
+    /* ⚠ a cola de preposições vai a no MÁXIMO 2 seguidas ("e da"): uma cadeia só de preposições virava um átomo de 166 mm; com 3+ seguidas a 3ª abre outro átomo */
+    at = at.reduce(function (o, w) { if (pend) { if (pend.indexOf(" ") >= 0 && /^(de|da|do|em|e|a)$/i.test(w)) { o.push(pend); } else w = pend + " " + w; pend = ""; } if (/(^| )(de|da|do|em|e|a)$/i.test(w)) pend = w; else o.push(w); return o; }, []).concat(pend ? [pend] : []);
     var lin = [], cur = [];
     function junta(v) { return v.join(" "); }
     at.forEach(function (w) {
@@ -2158,29 +2159,57 @@
   }
 
   /* ------------------------------------------------------------ FOLHA DE NOTAS (o que não coube na coluna) */
-  function folhaNotas(c) {
-    var D = c.D, a = c.geo.area, T = D.E.T, h = T.nota, larg0 = Math.min(160, a.w), nc = Math.max(1, Math.floor(a.w / (larg0 + 10))), cw = (a.w - (nc - 1) * 10) / nc;   // hid:ok largura de coluna de texto (mm)
-    tituloVistaRv(D, a.x + 4, a.y + 2, c.titulo, false, "");
+  /* a folha de NOTAS em colunas: percorre os blocos (tabelas e listas) e devolve o índice da última coluna usada (0 = cabe em UMA coluna). `desenha` = D (desenha) ou null (só mede,
+     com a MESMA conta do desenho): quem decide a letra e quem decide quantas folhas de notas são precisas usam a medida, nunca uma estimativa */
+  function varrerNotas(blocos, a, T, AP0, cw, h, D) {
     var col = 0, y = a.y + K2.titulo + 2, yMax = a.y + a.h - 2;
     function prox() { col++; y = a.y + K2.titulo + 2; }
-    arr(c.blocosExtra).forEach(function (b) {
+    arr(blocos).forEach(function (b) {
       if (b.tabela) {
-        var hT = medirTabela(c.AP, b, h, cw, T.titulo * 0.8); if (y + hT > yMax) prox();
-        y = desenharTabela(D, c.AP, b, a.x + col * (cw + 10), y, cw, h, T.titulo * 0.8); return;
+        var hT = medirTabela(AP0, b, h, cw, T.titulo * 0.8); if (y + hT > yMax) prox();
+        if (D) y = desenharTabela(D, AP0, b, a.x + col * (cw + 10), y, cw, h, T.titulo * 0.8); else y += hT;
+        return;
       }
       if (y + h * 3 > yMax) prox();
       var x = a.x + col * (cw + 10);
-      D.texto(x, y + T.titulo * 0.76, b.titulo, T.titulo * 0.8, { peso: 0.26, cor: b.cor }); y += T.titulo * 1.4;
+      if (D) D.texto(x, y + T.titulo * 0.76, b.titulo, T.titulo * 0.8, { peso: 0.26, cor: b.cor });
+      y += T.titulo * 1.4;
       b.itens.forEach(function (it, i) {
-        var o = it && typeof it === "object" ? it : { t: txt(it) }, pre = b.numerar ? (i + 1) + "- " : "- ", ls = c.AP.quebrar(o.t, h, cw - larg(pre, h));
+        var o = it && typeof it === "object" ? it : { t: txt(it) }, pre = b.numerar ? (i + 1) + "- " : "- ", ls = AP0.quebrar(o.t, h, cw - larg(pre, h));
         if (y + ls.length * h * K2.notaLinha > yMax) { prox(); x = a.x + col * (cw + 10); }
-        D.texto(x, y + h * KI0(), pre, h, { cor: o.cor || b.cor });
-        ls.forEach(function (s) { D.texto(x + larg(pre, h), y + h * KI0(), s, h, { cor: o.cor || b.cor }); y += h * K2.notaLinha; });
+        if (D) D.texto(x, y + h * KI0(), pre, h, { cor: o.cor || b.cor });
+        ls.forEach(function (s) { if (D) D.texto(x + larg(pre, h), y + h * KI0(), s, h, { cor: o.cor || b.cor }); y += h * K2.notaLinha; });
         y += K2.notaEntre;
       });
       y += K2.blocoEntre;
     });
-    if (col >= nc) c.avisos.push("Folha " + dois(c.n) + ": as notas passaram da área da folha — usar folha maior.");
+    return col;
+  }
+  function geoNotas(a) { var larg0 = Math.min(160, a.w), nc = Math.max(1, Math.floor(a.w / (larg0 + 10))); return { nc: nc, cw: (a.w - (nc - 1) * 10) / nc }; }   // hid:ok largura de coluna de texto (mm)
+  /* ⚠ 18/12/2026 (pendência do revisor, A3 do banheiro/casa1b): na A3 só cabe UMA coluna e a última tabela (CORES × TIPOS DE SISTEMA) passava para uma 2ª coluna que cai FORA do papel (x até 514 mm numa
+     folha de 420) e por cima da coluna da legenda: 9 pares de texto se tocavam. A letra desce (a escada da coluna: nota, 92 %, 84 %, mínimo) até caber; se nem no mínimo cabe, os blocos que
+     sobram vão para uma folha de NOTAS seguinte (cada folha com a letra cheia), em vez de sair do papel. A folha que já cabia na letra de sempre sai igual. */
+  /* ⚠ no estilo padrão 0,84 × T.nota (2,5) = 2,1 = T.minimo: os dois últimos degraus COINCIDEM (a escada é a mesma da coluna, planejarColuna); o teste usa um estilo em que diferem.
+     Limite conhecido, de propósito: um bloco maior que uma folha inteira não é partido (a 2ª coluna/folha só recebe blocos inteiros); o aviso "usar folha maior" é honesto e os cenários não chegam lá. */
+  function escadaNotas(T) { return [T.nota, T.nota * 0.92, T.nota * 0.84, T.minimo]; }
+  function letraNotas(blocos, a, T, AP0) {
+    var g = geoNotas(a), esc = escadaNotas(T), k = 0;
+    while (k < esc.length && varrerNotas(blocos, a, T, AP0, g.cw, esc[k], null) >= g.nc) k++;
+    return k < esc.length ? esc[k] : null;
+  }
+  function paginarNotas(blocos, a, T, AP0) {
+    blocos = arr(blocos); if (!blocos.length || letraNotas(blocos, a, T, AP0) != null) return [blocos];
+    var g = geoNotas(a), pg = [], cur = [];
+    blocos.forEach(function (b) { if (cur.length && varrerNotas(cur.concat([b]), a, T, AP0, g.cw, T.nota, null) >= g.nc) { pg.push(cur); cur = []; } cur.push(b); });
+    if (cur.length) pg.push(cur);
+    return pg;
+  }
+  function folhaNotas(c) {
+    var D = c.D, a = c.geo.area, T = D.E.T, g = geoNotas(a);
+    tituloVistaRv(D, a.x + 4, a.y + 2, c.titulo, false, "");
+    var h = letraNotas(c.blocosExtra, a, T, c.AP); if (h == null) h = T.minimo;
+    var col = varrerNotas(c.blocosExtra, a, T, c.AP, g.cw, h, D);
+    if (col >= g.nc) c.avisos.push("Folha " + dois(c.n) + ": as notas passaram da área da folha — usar folha maior.");
     c.prims.push({ linhas: [], simbolos: [], textos: [], trechos: [] });
     return { escala: "-" };
   }
@@ -4257,6 +4286,24 @@
     o.saem = arr(plano.saem).concat(arr(plano.ficam).filter(function (b) { return COLUNA_SO_PRIMEIRA.indexOf(b.titulo) >= 0; }));
     return o;
   }
+  /* o título da remissão para as folhas citadas (ordem crescente): 2 -> "HID-08 E HID-09"; 3+ seguidas -> "HID-08 A HID-14"; o resto -> "HID-01, HID-08 E HID-09" */
+  function tituloRemissao(nfs) {
+    if (nfs.length < 2) return "VER FOLHA " + nfs[0];
+    var nn = nfs.map(function (q) { return +(/(\d+)$/.exec(q) || [0, -9])[1]; }), seguidas = nn.every(function (v, i) { return i === 0 || v === nn[i - 1] + 1; });
+    if (nfs.length >= 3 && seguidas) return "VER FOLHAS " + nfs[0] + " A " + nfs[nfs.length - 1];
+    return "VER FOLHAS " + nfs.slice(0, -1).join(", ") + " E " + nfs[nfs.length - 1];
+  }
+  /* ⚠ 18/12/2026 (revisor): com 2+ folhas de notas (A3) cada bloco é citado na folha ONDE ESTÁ (opc.mapaNotas: título -> número, montado das folhas de notas já feitas); o bloco que ficou na coluna da 1ª folha
+     (opc.titulosFicam = plano.ficam, só COLUNA_SO_PRIMEIRA) é citado na folha de referência. Com uma folha de notas só (mapaNotas nulo) o texto é o de sempre, byte a byte. */
+  function blocoRemissao(saem, opc) {
+    var mp = opc.mapaNotas, grupos = [], gi = {};
+    if (mp) saem.forEach(function (b) { var nf = mp[b.titulo] || (opc.titulosFicam && opc.titulosFicam.indexOf(b.titulo) >= 0 ? opc.folhaRef : opc.folhaNotas); if (gi[nf] == null) { gi[nf] = grupos.length; grupos.push({ nf: nf, ts: [] }); } grupos[gi[nf]].ts.push(b.titulo); });
+    grupos.sort(function (x, y) { return (+(/(\d+)$/.exec(x.nf) || [0, 0])[1]) - (+(/(\d+)$/.exec(y.nf) || [0, 0])[1]); });
+    var vermelho = saem.some(function (b) { return b.titulo === "ITENS A CONFIRMAR"; }) ? K2.vermelho : null;
+    if (mp && grupos.length > 1) return { titulo: tituloRemissao(grupos.map(function (g0) { return g0.nf; })), itens: [{ t: grupos.map(function (g0) { return g0.ts.join(", ") + ": na folha " + g0.nf; }).join("; ") + ".", cor: vermelho }] };
+    var nf1 = mp && grupos.length ? grupos[0].nf : opc.folhaNotas;
+    return { titulo: "VER FOLHA " + nf1, itens: [{ t: saem.map(function (b) { return b.titulo; }).join(", ") + ": na folha " + nf1 + ".", cor: vermelho }] };
+  }
   function colunaLegenda(D, g, plano, opc) {
     var col = g.coluna, car = g.carimbo, T = D.E.T, x0 = col.x + 4, wmax = col.w - 7, yMin = col.y + 4, yMax = car.y - 3 - (opc.qr ? K2.qr + K2.qrTexto * 2 + K2.blocoEntre : 0), AP0 = AP();
     D.linha(col.x, col.y, col.x, car.y, "HID-MOLDURA");
@@ -4270,7 +4317,7 @@
       return its.length ? { titulo: b0.titulo, itens: its, cor: b0.cor } : null;
     }).filter(Boolean);
     if (!opc.folhaNotas) opc.folhaNotas = opc.folhaRef;   /* sem folha de NOTAS: as notas ficam na 1ª folha (coluna enxuta) */
-    if (plano.saem.length) blocos.push({ titulo: "VER FOLHA " + opc.folhaNotas, itens: [{ t: plano.saem.map(function (b) { return b.titulo; }).join(", ") + ": na folha " + opc.folhaNotas + "." , cor: plano.saem.some(function (b) { return b.titulo === "ITENS A CONFIRMAR"; }) ? K2.vermelho : null }] });
+    if (plano.saem.length) blocos.push(blocoRemissao(plano.saem, opc));
     blocos.forEach(function (b) {
       if (b.tabela) { y = desenharTabela(D, AP0, b, x0, y, wmax, h, hLegTit); return; }
       D.texto(x0, y + hLegTit * KI0(), b.titulo, hLegTit, { peso: 0.26, cor: b.cor });
@@ -4924,7 +4971,10 @@
     blocos.splice(0, 0, { titulo: K2.coresSis.titulo, cab: K2.coresSis.cab, tabela: K2.coresSis.linhas.map(function (q) { return [q[0], "", q[1]]; }) });
     blocos.splice(0, 0, { titulo: "OBSERVAÇÕES", numerar: true, itens: K2.observacoes.slice() });
     var plano = planejarColuna(geo, blocos, resultado, !!qrTxt);
-    if (plano.saem.length) defs.push({ id: "notas", titulo: "NOTAS GERAIS, CONVENÇÕES E NORMAS", tipo: "notas", grupo: "notas" });
+    if (plano.saem.length) {
+      var pgN = paginarNotas(plano.saem, geo.area, AP().estilo().T, AP());
+      pgN.forEach(function (pg, ip) { defs.push({ id: ip ? "notas" + (ip + 1) : "notas", titulo: "NOTAS GERAIS, CONVENÇÕES E NORMAS" + (pgN.length > 1 ? " (" + (ip + 1) + "/" + pgN.length + ")" : ""), tipo: "notas", grupo: "notas", blocos: pgN.length > 1 ? pg : null }); });
+    }
     var feitas = [], offs = [];
     if (!qrTxt && defs.some(function (df) { return ambDaDef(df, ambientes); })) avisos.push(K2.avisoSemPortal);
     /* ⚠ GERAR EM PASSOS (16/12/2026, o Rogério: "tem que mostrar a porcentagem, senão o cliente acha que o sistema travou"). O laço das folhas virou
@@ -4934,7 +4984,7 @@
     function folhaDef(df, i) {
       var D = marcarCamadas(new A.Desenho(E, [])), chk = { tubos: [], cotas: [] };
       var geoF = df.geo || geo; D._kFolha = kTitPapel(geoF); var c = { D: D, geo: geoF, r: resultado, rede: rede, ix: ix, colunas: colunas, pavs: pavs, avisos: avisos, n: i + 1, AP: A, titulo: df.titulo, sis: df.sis, trs: df.trs, iso: df.iso, pv: df.pv, prims: prims, offs: offs,
-                cfg: cfg, modelo: modelo, ambientes: ambientes, nomeAp: nomeAp, chk: chk, cortes: df.cortes, parte: df.parte, quadroPagina: df.pagina, quadroItem0: df.item0, quadroNCol: df.nCol, quadroLinha: df.linha, quadroLarg: df.larg, blocosExtra: plano.saem, nosCriticos: nosCrit, tubosQueda: tqs, numeracaoQuadro: numFn, linhasPontos: df.linhas, redeExt: df.redeExt, redePag: df.redePag, estaticaMax: AN() ? AN().notaEstatica(resultado) : null }, res = {};
+                cfg: cfg, modelo: modelo, ambientes: ambientes, nomeAp: nomeAp, chk: chk, cortes: df.cortes, parte: df.parte, quadroPagina: df.pagina, quadroItem0: df.item0, quadroNCol: df.nCol, quadroLinha: df.linha, quadroLarg: df.larg, blocosExtra: df.blocos || plano.saem, nosCriticos: nosCrit, tubosQueda: tqs, numeracaoQuadro: numFn, linhasPontos: df.linhas, redeExt: df.redeExt, redePag: df.redePag, estaticaMax: AN() ? AN().notaEstatica(resultado) : null }, res = {};
       var nS0 = D.s.length; DEF_ATUAL = df;
       try {
         if (df.vistas) { c.vistas = df.vistas; res = folhaVistas(c); }
@@ -4985,7 +5035,9 @@
                  codigo: codigo, data: data, revisoes: arr(opcoes.revisoesAnteriores).map(function (q) { return [txt(q[0]), txt(q[1]), txt(q[2])]; }).concat([[revNum, descRev, data]]) },   /* R01: a linha da R00 fica no quadro de revisões */
       folhas: feitas.map(function (f, i) { return { id: f.def.id, n: i + 1, conteudo: f.def.titulo, escala: f.escala, numero: prefixo + "-" + f.rotulo }; }) });   /* R01: o código do desenho é HID-nn (a revisão vai na coluna REV do carimbo), não "HID R00" */
     var nPrinc = feitas.length, verif = { folhas: [], sobreposicoes: 0, rotuloTubo: 0, rotuloCota: 0 }, nNotas = null;
-    feitas.forEach(function (f) { if (f.def.tipo === "notas") nNotas = prefixo + "-" + f.rotulo; });
+    feitas.forEach(function (f) { if (f.def.tipo === "notas" && nNotas == null) nNotas = prefixo + "-" + f.rotulo; });
+    var mapaNotas = null;   /* só com 2+ folhas de notas: título do bloco -> folha onde ele está (ver colunaLegenda) */
+    feitas.forEach(function (f) { if (f.def.tipo === "notas" && f.def.blocos) { mapaNotas = mapaNotas || {}; f.def.blocos.forEach(function (b) { mapaNotas[b.titulo] = prefixo + "-" + f.rotulo; }); } });
     /* ETAPA 2: o contexto do auditor (a casa inteira, o nº de ambientes, a peça proibida do quadro) */
     var casaBB = (function () { var xs = [], zs = []; arr(rede.trechos).forEach(function (t) { if (t.sistema === "incendio") return; xs.push(t.p1.x, t.p2.x); zs.push(t.p1.z, t.p2.z); }); return xs.length ? { x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs) } : null; })();
     var ctxAud = { c0: ctx0, casa: casaBB, nAmb: arr(ambientes).length, pecaProibida: pecaProibidaQuadro }, audFolhas = [];
@@ -5000,7 +5052,7 @@
       var motivoNL = [temErroCalc ? K2.naoLiberado.erroCalc : "", f.naoLib ? K2.naoLiberado.semLigacao + f.naoLib : "", marcasAud.length ? K2.naoLiberado.semLigacao + "AUDITORIA: " + marcasAud.join("; ").toUpperCase() : ""].filter(Boolean).join("  |  ");   /* os dois motivos, se houver os dois */
       if (motivoNL) Fd.texto(M.x, M.y - K2.naoLiberado.subida, motivoNL, K2.naoLiberado.altura, { cor: K2.vermelho });
       var ambF = qrTxt ? ambDaDef(f.def, ambientes) : null, qrF = ambF ? linkAmbientes(qrTxt, ambF.ids) : qrTxt;
-      if (!colunaLegenda(Fd, gF, plF, { qr: qrF, qrAmb: ambF ? ambF.nomes : null, folhaNotas: nNotas, folhaRef: prefixo + "-" + feitas[0].rotulo, folhaDef: f.def, primeira: i === 0, r: resultado }) && i === 0) avisos.push("Legenda e notas não cabem na coluna com a letra mínima do padrão: conferir.");
+      if (!colunaLegenda(Fd, gF, plF, { qr: qrF, qrAmb: ambF ? ambF.nomes : null, folhaNotas: nNotas, mapaNotas: mapaNotas, titulosFicam: plano.ficam.map(function (b) { return b.titulo; }), folhaRef: prefixo + "-" + feitas[0].rotulo, folhaDef: f.def, primeira: i === 0, r: resultado }) && i === 0) avisos.push("Legenda e notas não cabem na coluna com a letra mínima do padrão: conferir.");
       A.carimbo(Fd, pr, fl, gF, empObj, opcoes.logo || null, f.rotulo + "/" + dois(nPrinc));
       var numero = prefixo + "-" + f.rotulo;
       /* ETAPA 3: o AJUSTE MANUAL (viewport, rótulos movidos, camadas escondidas) entra por cima do desenho automático; svgBase = a folha SEM ele (o "voltar ao automático" da tela e o que se guarda no projeto) */
@@ -5096,7 +5148,7 @@
   }
   /* F5: as convenções e o texto do balão da legenda para um projeto (a rede e o modelo), sem gerar folha — o teste confere os nomes de prumada */
   function convencoesTeste(rede, modelo, ix) { var a = EXISTE; EXISTE = existeDe(rede, modelo, ix || {}); try { return { convencoes: convencoesDe(), balao: textoBalao(), temBalao: legendaExiste("balao") }; } finally { EXISTE = a; } }
-  var _int = { tituloVistaRv: tituloVistaRv, escalaRv: escalaRv, simboloLoucaPlanta: simboloLoucaPlanta, envolventeLocal: envolventeLocal, linhasFamilia: linhasFamilia, legLinhas: legLinhas, siglaLeg: siglaLeg, medirLegenda: medirLegenda, contornoUniao: contornoUniao, recorteAmp: recorteAmp, convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
+  var _int = { quebrarNota: quebrarNota, blocoRemissao: blocoRemissao, tituloRemissao: tituloRemissao, letraNotas: letraNotas, paginarNotas: paginarNotas, escadaNotas: escadaNotas, tituloVistaRv: tituloVistaRv, escalaRv: escalaRv, simboloLoucaPlanta: simboloLoucaPlanta, envolventeLocal: envolventeLocal, linhasFamilia: linhasFamilia, legLinhas: legLinhas, siglaLeg: siglaLeg, medirLegenda: medirLegenda, contornoUniao: contornoUniao, recorteAmp: recorteAmp, convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
     bordasTubo: bordasTubo, obstaculosFormas: obstaculosFormas, deTubo: deTubo, listasArq: listasArq, fundoArquitetura: fundoArquitetura, trechosDoPav: trechosDoPav, poliCheio: poliCheio, br: br, larg: larg, n: n, dois: dois, esc: esc,
     CAMADA_SIS: CAMADA_SIS, NOME_SIS: NOME_SIS, NOME_SIS_Q: NOME_SIS_Q, ORD_SIS_P: ORD_SIS_P, notasDe: notasDe, legendaItens: legendaItens, simboloLeg: simboloLeg, nomeFamilia: nomeFamilia, rotuloPecaPlanta: rotuloPecaPlanta,
     paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };

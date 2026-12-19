@@ -1029,13 +1029,44 @@
   }
   /* FAMÍLIAS CAIXAS (14/11/2026): a caixa sifonada da FICHA (Amanco, "caixas sifonadas e ralos" p.8) desenhada pelo MESMO motor da peça do
      traçado (js/biminstgeo.js HidGeo.peca / cotasPeca) — uma fonte só para o corpo, o porta-grelha, a grelha e as bocas da família e da peça */
+  /* BOCAS DA FAMÍLIA = CONECTORES (18/12/2026, uso real do Rogério na 1.2.580): a família passa a CADA boca (entrada/saída) a conta DO CONECTOR dela — b<i>x/y/z (ponto), b<i>dx/dy/dz (direção),
+     b<i>n (DN), b<i>p (1 entrada, 2 saída) e b<i>v (1 = visível) — com as MESMAS fórmulas do conector (js/hidfamilias.js ligarBocas). O desenho põe a bolsa nesse ponto e nessa direção: o
+     parâmetro que move o conector (Entrada_prof, Prolongador, Saida_altura, Diametro_corpo, Entradas, DN…) move o desenho junto. ⚠ Não pôr cota fixa de boca aqui: foi o que deixou os anéis
+     0,40 m abaixo das bolsas (Entrada_prof 0,20 + Prolongador 0,20 numa caixa sifonada da ficha). */
+  function bocasDe(P, todas) {
+    var out = [], i;
+    for (i = 0; i < 12 && P["b" + i + "p"] != null; i++) {
+      if (!(P["b" + i + "v"] > 0.5)) continue;
+      /* ⚠ CABE (js/hidfamilias.js ligarBocas): só a boca cuja bolsa cabe INTEIRA no corpo na cota do conector é desenhada nele; a que cai fora (piso furado, bolsa pendurada abaixo do fundo)
+         NÃO entra na lista e o gerador desenha como antes (revisão 18/12/2026: nenhuma regressão visual em projeto de cliente). `todas` devolve também as que não cabem. */
+      var cabe = P["b" + i + "k"] == null ? true : P["b" + i + "k"] > 0.5;
+      out.push({ i: i, cabe: cabe, papel: P["b" + i + "p"] > 1.5 ? "saida" : "entrada", x: P["b" + i + "x"], y: P["b" + i + "y"], z: P["b" + i + "z"], dir: [P["b" + i + "dx"], P["b" + i + "dy"], P["b" + i + "dz"]], dn: P["b" + i + "n"] });
+    }
+    /* ⚠ TUDO OU NADA por peça: com UMA boca que não cabe no corpo a peça inteira é desenhada como antes (a mistura — bolsa nova numa boca e antiga na vizinha — é o que o revisor reprovou) */
+    if (!todas && out.some(function (b) { return !b.cabe; })) return [];
+    return out;
+  }
+  function bocaDoPapel(BS, papel) { return BS.filter(function (b) { return b.papel === papel; })[0] || null; }
+  /* o desenho SEM o prolongador (o prolongador desce depois, em bloco, com as bocas): as bocas sobem o quanto ele desce, para voltarem ao conector */
+  function semProlongador(P) {
+    var P0 = {}, i; Object.keys(P).forEach(function (k) { P0[k] = P[k]; });
+    for (i = 0; i < 12; i++) if (P0["b" + i + "y"] != null) P0["b" + i + "y"] = P["b" + i + "y"] + (P.Pl || 0);
+    P0.Pl = 0; return P0;
+  }
+  /* a bolsa simples (desenho sem a peça da ficha): o tubo e a bolsa terminam NO ponto do conector (a face da caixa — a envolvente da família não cresce) e entram 30 mm no corpo */
+  function bolsaNoConector(m, b, q) {
+    var h = Math.hypot(b.dir[0], b.dir[2]); if (h < 0.5) return;
+    var r = (b.dn > 0 ? b.dn : 40) / 2000 + 0.002;   // hid:ok meio-DN + 2 mm (desenho)
+    torno(m, [[r, -0.030], [r, -0.010], [r + 0.003, -0.008], [r + 0.003, 0]], q.n, { c: [b.x, b.y, b.z], eixo: [b.dir[0] / h, 0, b.dir[2] / h] });
+  }
   var PAPEL_PECA = { corpo: "Branco", grelha: "Metal cromado acetinado", fenda: ESCURO, sifao: "Branco" };   /* acetinado: a grelha plana com o cromado polido saía preta (js/bim.js FAM_PBR) */
-  function pecaFicha(peca, chave, q, rebaixo) {
+  function pecaFicha(peca, chave, q, rebaixo, bocas, diamCorpo, entradasNoConector) {
     var G = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
     if (!G || !G.peca) throw new Error("HidGeo.peca indisponível (js/biminstgeo.js)");
     var HB = global.HidBocas || (typeof require === "function" ? (function () { try { return require("./hidbocas.js"); } catch (e) { return null; } })() : null), ef = null;
-    if (HB && HB.bocas && peca === "caixa_sifonada") { try { ef = HB.bocas({ instalacoes: {} }, { peca: peca, dn: chave, x: 0, y: 0, z: 0, rotY: 0 }).filter(function (b) { return b.papel === "entrada"; }).map(function (b) { return { dir: [b.dir.x, 0, b.dir.z], y: b.y }; }); } catch (eB) { ef = null; } }
-    var r = G.peca({ peca: peca, dn: chave, x: 0, y: 0, z: 0, rebaixo: rebaixo > 0 ? rebaixo : undefined }, [], { lod: q && q.N <= 20 ? "longe" : "perto", entradasFicha: ef }); if (!r) throw new Error("sem cotas da ficha para " + peca + " " + chave);
+    if ((!bocas || !entradasNoConector) && HB && HB.bocas && peca === "caixa_sifonada") { try { ef = HB.bocas({ instalacoes: {} }, { peca: peca, dn: chave, x: 0, y: 0, z: 0, rotY: 0 }).filter(function (b) { return b.papel === "entrada"; }).map(function (b) { return { dir: [b.dir.x, 0, b.dir.z], y: b.y }; }); } catch (eB) { ef = null; } }
+    var r = G.peca({ peca: peca, dn: chave, x: 0, y: 0, z: 0, rebaixo: rebaixo > 0 ? rebaixo : undefined }, [], { lod: q && q.N <= 20 ? "longe" : "perto", entradasFicha: ef,
+      bocasFicha: bocas ? bocas.map(function (b) { return { pos: [b.x, b.y, b.z], dir: [b.dir[0], 0, b.dir[2]], dn: b.dn, papel: b.papel }; }) : undefined, diam: diamCorpo > 0 ? diamCorpo * 1000 : undefined }); if (!r) throw new Error("sem cotas da ficha para " + peca + " " + chave);
     return r.partes.filter(function (pt) { return pt.malha.idx.length; }).map(function (pt, i) {
       var p = parte(pt.papel + "-" + i, pt.papel, PAPEL_PECA[pt.papel] || PVC, false); p.m.v = pt.malha.pos.slice(); p.m.f = pt.malha.idx.slice(); return p;
     });
@@ -1043,13 +1074,18 @@
   function geoCaixaSifonada(P, q) {
     /* PROLONGADOR (15/12/2026): na peça da ficha o motor da peça já desce o corpo e desenha o prolongador (rebaixo, js/biminstgeo.js corpoPeca);
        no desenho simples, o corpo desce e o tubo do prolongador liga ao porta-grelha, que fica no piso */
-    if (P.pf > 0.5) return pecaFicha("caixa_sifonada", Math.round(P.W * 1000) + "x" + Math.round(P.H * 1000) + "x" + Math.round(P.dn), q, P.Pl || 0);
-    if (P.Pl > 0.001) { var P0 = {}; Object.keys(P).forEach(function (k) { P0[k] = P[k]; }); P0.Pl = 0; return comProlongador(geoCaixaSifonada(P0, q), P.Pl, 0, q, { fica: { grelha: 1, "porta-grelha": 1, fendas: 1 }, raio: Math.min(P.W, P.P) * 0.47, cor: PVC }); }
-    var W = P.W, Pp = P.P, H = P.H, lado = Math.min(W, Pp), partes = [], co = parte("corpo", "Corpo", PVC, false);
-    torno(co.m, [[lado * 0.42, -H], [lado * 0.46, -H + 0.01], [lado * 0.47, -0.02], [lado * 0.49, -0.006], [lado * 0.49, -0.004]], q.N, { c: [0, 0, 0] });
-    /* entrada lateral e saída embaixo (até os conectores) */
-    torno(co.m, [[0.021, 0], [0.021, lado * 0.06]], q.n, { c: [-lado / 2 + lado * 0.06, -0.026, 0], eixo: [-1, 0, 0] });
-    torno(co.m, [[0.027, 0], [0.027, lado * 0.14]], q.n, { c: [lado * 0.36, -H + 0.027, 0], eixo: [1, 0, 0] });
+    /* as bocas = os conectores (acima); as ENTRADAS vão juntas ao conector ou todas ficam como antes (o motor da peça as espalha em grupo); a SAÍDA decide sozinha; sem a lista, o desenho de antes */
+    var TD = bocasDe(P, true), E0 = TD.filter(function (b) { return b.papel === "entrada"; }), S0 = TD.filter(function (b) { return b.papel === "saida"; });
+    var tudo = TD.length > 0 && TD.every(function (b) { return b.cabe; }), okE = tudo && E0.length > 0, okS = tudo && S0.length > 0;
+    var BS = (okE ? E0 : []).concat(okS ? S0 : []);
+    if (P.pf > 0.5) return pecaFicha("caixa_sifonada", Math.round(P.W * 1000) + "x" + Math.round(P.H * 1000) + "x" + Math.round(P.dn), q, P.Pl || 0, BS.length ? BS : null, BS.length ? P.dc : 0, okE);
+    if (P.Pl > 0.001) return comProlongador(geoCaixaSifonada(semProlongador(P), q), P.Pl, 0, q, { fica: { grelha: 1, "porta-grelha": 1, fendas: 1 }, raio: Math.min(P.W, P.P) * 0.47, cor: PVC });
+    var W = P.W, Pp = P.P, H = P.H, lado = Math.min(W, Pp), partes = [], co = parte("corpo", "Corpo", PVC, false), kR = P.dc > 0 && BS.length ? P.dc / lado : 1;   /* kR: o Ø do corpo da ficha (Diametro_corpo), quando há, é o do desenho — as bocas ficam no raio dele */
+    torno(co.m, [[lado * 0.42 * kR, -H], [lado * 0.46 * kR, -H + 0.01], [lado * 0.47 * kR, -0.02], [lado * 0.49 * kR, -0.006], [lado * 0.49 * kR, -0.004]], q.N, { c: [0, 0, 0] });
+    BS.forEach(function (b) { bolsaNoConector(co.m, b, q); });
+    /* a entrada lateral e a saída embaixo de antes: sem a lista de conectores ou quando a bolsa do conector não cabe no corpo */
+    if (!okE) torno(co.m, [[0.021, 0], [0.021, lado * 0.06]], q.n, { c: [-lado / 2 + lado * 0.06, -0.026, 0], eixo: [-1, 0, 0] });
+    if (!okS) torno(co.m, [[0.027, 0], [0.027, lado * 0.14]], q.n, { c: [lado * 0.36, -H + 0.027, 0], eixo: [1, 0, 0] });
     partes.push(co);
     grelha(partes, lado, false, 0, q);
     return partes;
@@ -1198,8 +1234,25 @@
     pt.push(pr);
     return pt;
   }
+  /* o bocal Tigre no CONECTOR: o ponto do conector é a ponta da bolsa (ficha p.1); o tubo nasce a 0,9 do raio do corpo e vai até lá (nunca menor que 30 mm).
+     Sem conector na lista (chamada antiga) devolve false e o chamador desenha na cota de antes. */
+  function bocalTigreNoConector(bot, an, fu, b, dnPad, Rt, q) {
+    if (!b) return false;
+    var h = Math.hypot(b.dir[0], b.dir[2]); if (h < 0.5) return false;
+    var ax = [b.dir[0] / h, 0, b.dir[2] / h], s0 = b.x * ax[0] + b.z * ax[2], Lb = Math.max(0.03, s0 - 0.9 * Rt);
+    bocalTigre(bot, an, fu, [b.x - ax[0] * Lb, b.y, b.z - ax[2] * Lb], ax, b.dn > 0 ? b.dn : dnPad, Lb, q.N);
+    return true;
+  }
+  /* o bocal Amanco (liso) no CONECTOR (eixo X): o conector fica na parede do corpo; o tubo vai 40 mm para dentro e L para fora */
+  function bocalAmancoNoConector(m, b, L, dnPad, N, xPonta) {
+    if (!b || Math.abs(b.dir[0]) < 0.7) return false;
+    var sg = b.dir[0] > 0 ? 1 : -1, r = ((b.dn > 0 ? b.dn : dnPad) + 14) / 2000;
+    L = Math.max(L, xPonta - Math.abs(b.x));   /* a ponta da bolsa fica onde o desenho da ficha a põe (metade da largura nos bocais), mesmo com o conector da família um pouco para dentro */
+    bocalX(m, sg > 0 ? b.x - 0.04 : b.x - L, sg > 0 ? b.x + L : b.x + 0.04, b.y, b.z, r, N);
+    return true;
+  }
   function geoCaixaGordura(P, q) {
-    if (P.tg > 0.5) return comProlongador(geoCaixaGorduraTigre(P, q), P.Pl || 0, P.Gt, q);
+    if (P.tg > 0.5) return comProlongador(geoCaixaGorduraTigre(semProlongador(P), q), P.Pl || 0, P.Gt, q);   /* as bocas voltam ao conector depois de o prolongador descer o conjunto */
     return geoCaixaGorduraTigre(P, q);
   }
   function geoCaixaGorduraTigre(P, q) {
@@ -1209,10 +1262,12 @@
          POR DENTRO (o Rogério: "tem que ter tudo, a sifonada tem o sifão dentro"): o SIFÃO da saída (tubo DN 100 que desce do bocal até perto do
          fundo — a gordura fica em cima, a água sai por baixo) e o CESTO DE LIMPEZA perfurado pendurado sob a tampa, do lado da entrada. */
       var Rt = P.D / 2, Bt = P.H, Gtt = P.Gt, pt = [], cot = parte("corpo", "Corpo", CINZA_TIGRE), bot = parte("bocais", "Bocais", CINZA_TIGRE), ant = parte("aneis", "Anéis de borracha", ESCURO);
+      var BS = bocasDe(P), bSa = bocaDoPapel(BS, "saida"), bEn = bocaDoPapel(BS, "entrada");
       var yT = -Gtt, yB = -Gtt - Bt, yb = yT - (P.yb > 0 ? P.yb : 0.05), Lt = Math.max(0.03, (P.Cx - P.D) / 2), fu = parte("furos", "Bocas abertas", "Preto");
+      if (bSa) yb = bSa.y;   /* o sifão e as bocas ficam na cota do conector da saída */
       corpoNervurado(cot, Rt, yT, yB, q.N, KCX.nervuras);
-      bocalTigre(bot, ant, fu, [Rt * 0.9, yb, 0], [1, 0, 0], P.Dn, Lt + Rt * 0.1, q.N);          /* DN3 100: saída */
-      bocalTigre(bot, ant, fu, [-Rt * 0.9, yb, 0], [-1, 0, 0], 75, Lt + Rt * 0.1, q.N);          /* DN2 75: entrada */
+      if (!bocalTigreNoConector(bot, ant, fu, bSa, P.Dn, Rt, q)) bocalTigre(bot, ant, fu, [Rt * 0.9, yb, 0], [1, 0, 0], P.Dn, Lt + Rt * 0.1, q.N);          /* DN3 100: saída */
+      if (!bocalTigreNoConector(bot, ant, fu, bEn, 75, Rt, q)) bocalTigre(bot, ant, fu, [-Rt * 0.9, yb, 0], [-1, 0, 0], 75, Lt + Rt * 0.1, q.N);          /* DN2 75: entrada */
       bocalTigre(bot, ant, fu, [0, yT - 0.035, Rt * 0.9], [0, 0, 1], 50, Lt * 0.7 + Rt * 0.1, q.N);   /* DN1 50 */
       bocalTigre(bot, ant, fu, [0, yT - 0.035, -Rt * 0.9], [0, 0, -1], 50, Lt * 0.7 + Rt * 0.1, q.N);
       /* por dentro: o sifão da saída (tê descendo) e o cesto */
@@ -1242,24 +1297,27 @@
       return pt;
     }
     var R = P.D / 2, B = P.H, Gt = P.Gt, N = q.N, partes = [], co = parte("corpo", "Corpo", PVC), tp = parte("tampa", "Tampa", CLARO), bo = parte("bocais", "Bocais", PVC);
-    var yTop = -Gt, yBase = -Gt - B, rB = (P.Dn + 14) / 2000;   // bolsa = DN + 14 mm (bolsa de esgoto série normal)
+    var yTop = -Gt, yBase = -Gt - B, rB = (P.Dn + 14) / 2000, BS = bocasDe(P), bSa = bocaDoPapel(BS, "saida"), bEn = bocaDoPapel(BS, "entrada");   // bolsa = DN + 14 mm (bolsa de esgoto série normal)
     tamborCaixa(co, R, yTop, yBase, N, 4);
     tampaQuadrada(tp, P.Ft, Gt, q, true);
     var L = Math.max(0.03, (P.Cx - P.D) / 2), yE = yTop - B * 0.12, ySd = yTop - B * 0.42;
-    bocalX(bo.m, R * 0.96, R + L, ySd, 0, rB, N);                                                          // D1 DN100 — saída (+X)
-    bocalX(bo.m, -R - L, -R * 0.96, yE, -R * 0.2, (75 + 14) / 2000, N);                                    // D2 DN75 — entrada (−X)
-    if (P.n3 > 0.5) bocalX(bo.m, -R - L, -R * 0.96, yE, R * 0.28, (50 + 14) / 2000, N);                    // D3 DN50/40 — entrada (−X)
+    /* 18/12/2026: as bocas ficam NO CONECTOR da família (cota e posição dele); a 3ª entrada (DN50/40) não tem conector — vai ao lado da entrada, na mesma cota */
+    if (!bocalAmancoNoConector(bo.m, bSa, L, P.Dn, N, P.Cx / 2)) bocalX(bo.m, R * 0.96, R + L, ySd, 0, rB, N);                                                          // D1 DN100 — saída (+X)
+    if (!bocalAmancoNoConector(bo.m, bEn, L, 75, N, P.Cx / 2)) bocalX(bo.m, -R - L, -R * 0.96, yE, -R * 0.2, (75 + 14) / 2000, N);                                    // D2 DN75 — entrada (−X)
+    if (P.n3 > 0.5) { if (bEn) bocalX(bo.m, -R - L, -R * 0.96, bEn.y, bEn.z + R * 0.55, (50 + 14) / 2000, N); else bocalX(bo.m, -R - L, -R * 0.96, yE, R * 0.28, (50 + 14) / 2000, N); }                    // D3 DN50/40 — entrada (−X)
     partes.push(co, tp, bo);
     return partes;
   }
   function geoCaixaInspecao(P, q) {
-    if (P.tg > 0.5 && P.Pl > 0.001) { var P0 = {}; Object.keys(P).forEach(function (k) { P0[k] = P[k]; }); P0.Pl = 0; return comProlongador(geoCaixaInspecao(P0, q), P.Pl, P.Gt, q); }
+    if (P.tg > 0.5 && P.Pl > 0.001) return comProlongador(geoCaixaInspecao(semProlongador(P), q), P.Pl, P.Gt, q);   /* as bocas sobem o que o prolongador desce: voltam ao conector */
     if (P.tg > 0.5) {
       /* ⚠ CAIXA DE INSPEÇÃO TIGRE DN 100 (14/11/2026 — fotos e ficha do Rogério: A 388 porta-tampa, C 458 nos bocais, D 300 corpo, H 249, 4 × DN 100).
          Por fora (fotos): o corpo com os PAINÉIS recortados em arco entre os bocais e os pilares nos cantos, os 4 bocais com bolsa e anel de borracha,
          o porta-tampa com a saia e as aletas e a tampa reforçada. Por dentro: a CALHA (meia-cana) no fundo, de bocal a bocal, como no corte da ficha. */
       var Ri = P.D / 2, Bi = P.H, Gi = P.Gt, pi = [], coi = parte("corpo", "Tambor", CINZA_TIGRE), boi = parte("bocais", "Bocais", CINZA_TIGRE), ani = parte("aneis", "Anéis de borracha", ESCURO);
+      var BSi = bocasDe(P), bSi = bocaDoPapel(BSi, "saida"), bEi = bocaDoPapel(BSi, "entrada");
       var yTi = -Gi, yBi = -Gi - Bi, ybi = yTi - (P.yb > 0 ? P.yb : Bi * 0.5), Lx = Math.max(0.03, (P.Cx - P.D) / 2), Lz = Math.max(0.03, (P.Cz - P.D) / 2), fui = parte("furos", "Bocas abertas", "Preto");
+      if (bSi) ybi = bSi.y;   /* as 4 bocas e a calha na cota do conector (as duas de lado não têm conector: ficam na mesma cota) */
       torno(coi.m, [[Ri * 0.93, yBi], [Ri * 0.96, yBi + 0.01], [Ri * 0.96, yTi - 0.03], [Ri * 1.04, yTi - 0.02], [Ri * 1.04, yTi]], q.N, { c: [0, 0, 0] });   /* o tambor e o colarinho */
       for (var kp = 0; kp < 4; kp++) {   /* os pilares de canto (entre os bocais) — os painéis em arco da foto ficam entre eles */
         var ap = Math.PI / 4 + kp * Math.PI / 2, cpx = Math.cos(ap) * Ri * 0.98, cpz = Math.sin(ap) * Ri * 0.98;
@@ -1267,7 +1325,8 @@
         tubo(coi.m, [[Math.cos(ap - 0.35) * Ri * 0.97, ybi + 0.06, Math.sin(ap - 0.35) * Ri * 0.97], [Math.cos(ap) * Ri * 1.0, ybi + 0.075, Math.sin(ap) * Ri * 1.0], [Math.cos(ap + 0.35) * Ri * 0.97, ybi + 0.06, Math.sin(ap + 0.35) * Ri * 0.97]], 0.006, 6, { rc: 0.03, arco: 4 });   /* o arco do painel */
       }
       if (P.Pr > 0) torno(coi.m, [[0.1535 * 0.98, yBi - P.Pr], [0.1535, yBi - P.Pr + 0.008], [0.1535, yBi + 0.01], [Ri * 0.88, yBi + 0.01]], q.N, { c: [0, 0, 0] });   /* prolongador DN300 */
-      bocalTigre(boi, ani, fui, [Ri * 0.9, ybi, 0], [1, 0, 0], P.Dn, Lx + Ri * 0.1, q.N); bocalTigre(boi, ani, fui, [-Ri * 0.9, ybi, 0], [-1, 0, 0], P.Dn, Lx + Ri * 0.1, q.N);
+      if (!bocalTigreNoConector(boi, ani, fui, bSi, P.Dn, Ri, q)) bocalTigre(boi, ani, fui, [Ri * 0.9, ybi, 0], [1, 0, 0], P.Dn, Lx + Ri * 0.1, q.N);
+      if (!bocalTigreNoConector(boi, ani, fui, bEi, P.Dn, Ri, q)) bocalTigre(boi, ani, fui, [-Ri * 0.9, ybi, 0], [-1, 0, 0], P.Dn, Lx + Ri * 0.1, q.N);
       bocalTigre(boi, ani, fui, [0, ybi, Ri * 0.9], [0, 0, 1], P.Dn, Lz + Ri * 0.1, q.N); bocalTigre(boi, ani, fui, [0, ybi, -Ri * 0.9], [0, 0, -1], P.Dn, Lz + Ri * 0.1, q.N);
       var cal = parte("calha", "Calha (meia-cana) do fundo", CINZA_TIGRE), rCa = (P.Dn + 14) / 2000;
       caixaR(cal.m, { x0: -Ri * 0.9, x1: Ri * 0.9, y0: yBi + 0.004, y1: ybi - rCa * 0.15, z0: -rCa * 1.15, z1: rCa * 1.15, r: 0.004, rad: 0.01 }, q);   /* o leito da calha */
@@ -1290,7 +1349,7 @@
       return pi;
     }
     var R = P.D / 2, B = P.H, Gt = P.Gt, N = q.N, partes = [], co = parte("corpo", "Tambor", PVC), tp = parte("tampa", "Tampa", CLARO), bo = parte("bocais", "Bocais", PVC);
-    var yTop = -Gt, yBase = -Gt - B, rB = (P.Dn + 14) / 2000;
+    var yTop = -Gt, yBase = -Gt - B, rB = (P.Dn + 14) / 2000, BSa = bocasDe(P), bSa = bocaDoPapel(BSa, "saida"), bEa = bocaDoPapel(BSa, "entrada");
     tamborCaixa(co, R, yTop, yBase, N, 1);
     if (P.Pr > 0) {   // prolongador DN300: Ø externo 307, na vertical sob o tambor (pág. 10)
       var Rp = 0.307 / 2, pf = [[Rp * 0.98, yBase - P.Pr], [Rp, yBase - P.Pr + 0.008], [Rp, yBase + 0.01], [R * 0.97, yBase + 0.01]];
@@ -1298,8 +1357,10 @@
     }
     tampaQuadrada(tp, P.Ft, Gt, q, true);
     var y = yTop - B * 0.5, Lx = Math.max(0.02, (P.Cx - P.D) / 2), Lz = Math.max(0.02, (P.Cz - P.D) / 2);
-    bocalX(bo.m, R * 0.96, R + Lx, y, 0, rB, N);        // +X
-    bocalX(bo.m, -R - Lx, -R * 0.96, y, 0, rB, N);      // −X
+    /* 18/12/2026: as bocas de X ficam no CONECTOR (cada uma na cota dele); as de Z não têm conector e seguem a cota da saída */
+    if (!bocalAmancoNoConector(bo.m, bSa, Lx, P.Dn, N, P.Cx / 2)) bocalX(bo.m, R * 0.96, R + Lx, y, 0, rB, N);        // +X
+    if (!bocalAmancoNoConector(bo.m, bEa, Lx, P.Dn, N, P.Cx / 2)) bocalX(bo.m, -R - Lx, -R * 0.96, y, 0, rB, N);      // −X
+    if (bSa) y = bSa.y;
     bocalZ(bo.m, 0, y, R * 0.96, R + Lz, rB, N);        // +Z
     bocalZ(bo.m, 0, y, -R - Lz, -R * 0.96, rB, N);      // −Z
     partes.push(co, tp, bo);

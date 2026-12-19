@@ -8,7 +8,9 @@
  * e os avisos; Tab troca a opção (desvio: lado A / lado B / por cima / por baixo), Enter aplica num lote (UM Ctrl+Z desfaz), Esc cancela.
  * Seleção: Estender = o 1º tubo selecionado cresce até o 2º (Ctrl+clique); Alinhar cota = o ÚLTIMO selecionado é a referência.
  * UNIR À CONEXÃO (18/12/2026): 1º clique no que fica ESTÁTICO (caixa, ralo, conexão ou aparelho), 2º no tubo — ele vem até a boca mantendo a inclinação (HidEditar.unirConexao).
- * Com ligados (ou se A mexer na inclinação de algum tubo): pergunta A (mover tudo junto) ou B (só o tubo, que muda a inclinação dele). Esc cancela; a prévia mostra o resumo e um Ctrl+Z desfaz tudo.
+ * Com ligados (ou se A mexer na inclinação de algum tubo): pergunta A (mover tudo junto) ou B (só o tubo, que muda a inclinação dele) — num DIÁLOGO com um botão por opção
+ * (a impossível desabilitada, com o motivo) e Cancelar; Esc cancela, Enter não escolhe. Na descida com o tubo abaixo da mínima a pergunta é "manter" × "ir à mínima".
+ * Esc cancela; a prévia mostra o resumo e um Ctrl+Z desfaz tudo. Os testes respondem pelo gancho HidEditarUI.escolher(pergunta) → modo | null.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -22,6 +24,8 @@
   var U = {
     VERSAO: 1, afastCm: null, compCm: 30,   // hid:ok o padrão da parte deslocada (HidEditar.COMP_DESLOCADO)
     ultimo: null, perguntar: null,
+    /* GANCHO dos testes (Node, e2e sem clique): function (pergunta) → o modo escolhido ("tudo" | "tubo" | "manter" | "minima") ou null (cancela). Sem ele abre o diálogo com botões. */
+    escolher: null,
     /* só com a prévia hidro — o mesmo critério do Subir/descer trecho */
     _ativo: function () { var P = global.BimPrevia; if (!P || typeof P.hidro !== "function") return true; try { return !!P.hidro(); } catch (e) { return true; } },
     _ctx: function () { var K = dep("HidKitUI"); return K && K._ctx ? K._ctx() : null; },
@@ -189,21 +193,78 @@
       status(idC ? "Elemento " + idC + " fixo (estático). Agora clique no TUBO que vem até ele. Esc cancela." : "Unir à conexão: clique na caixa, ralo, conexão ou aparelho (fica estático); depois no TUBO. Esc cancela.");
       return a;
     },
+    /* A PERGUNTA A/B (UB, 19/12/2026): um DIÁLOGO com a mensagem (com os números), um botão por opção (a impossível fica desabilitada e mostra o motivo) e Cancelar.
+       Esc cancela; Enter NÃO escolhe (o foco nasce no corpo da janela, nunca num botão). A janela é a do gerenciador único (js/janflut.js): arrasta e redimensiona.
+       cb(modo | null) — com o gancho U.escolher (testes) responde na hora; com o diálogo, quando a pessoa clicar. */
+    _escolher: function (r0, cb) {
+      var ops = arr(r0.opcoes);
+      if (typeof U.escolher === "function") { var m = null; try { m = U.escolher(r0); } catch (e) { m = null; } cb(m == null ? null : String(m)); return; }
+      var d = global.document, JF = global.JanelasFlut;
+      if (!d || !JF || typeof JF.abrir !== "function") {   /* sem janela (ambiente sem tela): o texto A/B de antes */
+        var rots = ops.map(function (o) { return String(o.texto || "").split(" ")[0].toUpperCase(); });
+        var v = U._pedir(r0.mensagem + "\n\n" + ops.map(function (o) { return o.texto; }).join("\n") + "\n\nDigite " + rots.join(", ") + ". Cancelar não faz nada.", "");   /* U3: nenhuma resposta vem escrita: quem escolhe é a pessoa */
+        if (v == null) { cb(null); return; }
+        var i = rots.indexOf(String(v).trim().toUpperCase());
+        if (i < 0 || !ops[i] || !ops[i].ok) { U._aviso("Unir à conexão: responda " + rots.join(", ") + " (a opção que dá)."); cb(null); return; }
+        cb(ops[i].modo); return;
+      }
+      U._fecharDialogo();
+      var feito = false, el = null;
+      /* ⚠ Esc fecha ESTA janela mesmo que outra flutuante esteja por cima na lista do gerenciador (ele fecha só a do topo: a e2e viu o Esc cair noutra e a pergunta ficar aberta) */
+      var aoEsc = function (ev) { if (ev && (ev.key === "Escape" || ev.keyCode === 27)) { try { ev.stopPropagation(); } catch (eS) {} fim(null); } };   // hid:ok 27 = código da tecla Esc
+      function fim(modo) { if (feito) return; feito = true; try { global.removeEventListener("keydown", aoEsc, true); } catch (eR) {} var e2 = el; el = null; U._dlg = null; try { if (e2 && JF.fechar) JF.fechar("hid-unirconexao-escolha"); } catch (e0) {} cb(modo); }
+      function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]; }); }
+      if (!d.getElementById("hu-ab-css")) {
+        var st = d.createElement("style"); st.id = "hu-ab-css";
+        st.textContent = ".hu-ab{outline:none;padding:4px 2px}.hu-ab p{margin:0 0 10px}.hu-ab .hu-op{display:block;width:100%;text-align:left;white-space:normal;margin:0 0 8px;line-height:1.35}" +
+          ".hu-ab .hu-op[disabled]{opacity:.55;cursor:not-allowed}.hu-ab .hu-bt{display:flex;justify-content:flex-end;margin-top:4px}";
+        d.head.appendChild(st);
+      }
+      var html = '<div class="hu-ab" tabindex="-1" data-hu-ab><p>' + esc(r0.mensagem) + "</p>" +
+        ops.map(function (o) { return '<button type="button" class="btn hu-op" data-hu-modo="' + esc(o.modo) + '"' + (o.ok ? "" : ' disabled aria-disabled="true"') + ">" + esc(o.texto) + "</button>"; }).join("") +
+        '<div class="hu-bt"><button type="button" class="btn ghost" data-hu-cancelar>Cancelar</button></div></div>';
+      el = JF.abrir({ tipo: "hid-unirconexao-escolha", id: "hid-unirconexao-escolha", titulo: "Unir à conexão — escolha", html: html, largura: 540, destacavel: false, aoFechar: function () { fim(null); } });   // hid:ok 540 px: largura da janela
+      if (!el) { cb(null); return; }   /* a janela não abriu: nenhum ouvinte de Esc foi registrado (antes ele ficava preso na janela do navegador para sempre) */
+      global.addEventListener("keydown", aoEsc, true);   /* na JANELA (fase de captura): chega antes de qualquer atalho do BIM que trate o Esc; só DEPOIS de a janela abrir */
+      if (feito) { try { global.removeEventListener("keydown", aoEsc, true); } catch (eR2) {} return; }
+      U._dlg = el;
+      el.addEventListener("click", function (ev) {
+        var b = ev.target && ev.target.closest ? ev.target.closest("button") : null; if (!b || b.disabled) return;
+        if (b.hasAttribute("data-hu-cancelar")) { fim(null); return; }
+        var m = b.getAttribute("data-hu-modo"); if (m) fim(m);
+      });
+      /* Enter não escolhe sozinho (só o botão que a pessoa focou de propósito) e não vaza para a prévia/atalhos do BIM */
+      el.addEventListener("keydown", function (ev) {
+        if (ev.key !== "Enter" && ev.keyCode !== 13) return;   // hid:ok 13 = código da tecla Enter
+        var alvo = ev.target && ev.target.tagName ? String(ev.target.tagName).toLowerCase() : "";
+        if (alvo !== "button") ev.preventDefault();
+        ev.stopPropagation();
+      }, true);
+      var corpo = el.querySelector("[data-hu-ab]"); try { if (corpo && corpo.focus) corpo.focus(); } catch (eF) {}
+      status("Unir à conexão: escolha A ou B na janela. Esc cancela.");
+    },
+    _dlg: null,
+    _fecharDialogo: function () {
+      var e = U._dlg; if (!e) return;
+      try { if (global.JanelasFlut && global.JanelasFlut.fechar) global.JanelasFlut.fechar("hid-unirconexao-escolha"); } catch (e0) {}
+      U._dlg = null;
+    },
     unirConexao: function (idC, idT) {
       var c = U._ctx(), E = dep("HidEditar"); if (!c || !E) { U._aviso("Unir à conexão: abra o BIM."); return null; }
       idC = tirar(idC); idT = tirar(idT);
-      var ops = function (modo, boca) { return { modo: modo || "auto", boca: boca || null, avaliarFam: c.avaliarFam, ops: U._hist() }; };
-      var r0 = E.unirConexao(c.estado, idC, idT, ops("auto"));
-      var modo = "auto", boca = null;
-      if (r0 && r0.pergunta) {
-        boca = r0.boca;
-        var v = U._pedir(r0.mensagem + "\n\n" + r0.opcoes.map(function (o) { return o.texto; }).join("\n") + "\n\nDigite A (mover tudo junto) ou B (ajustar só o tubo). Cancelar não faz nada.", r0.opcoes[0].ok ? "A" : "B");
-        if (v == null) { status("Unir à conexão: cancelado."); return null; }
-        v = String(v).trim().toUpperCase().charAt(0);
-        if (v !== "A" && v !== "B") { U._aviso("Unir à conexão: responda A ou B."); return null; }
-        modo = v === "A" ? "tudo" : "tubo";
+      var ops = function (cx, modo, boca) { return { modo: modo || "auto", boca: boca || null, avaliarFam: cx.avaliarFam, ops: U._hist() }; };
+      function abrirPrevia(cx, modo, boca) {
+        return U._abrir(cx, "Unir à conexão " + idC, function () { return E.unirConexao(cx.estado, idC, idT, ops(cx, modo, boca)); }, 1);
       }
-      return U._abrir(c, "Unir à conexão " + idC, function () { return E.unirConexao(c.estado, idC, idT, ops(modo, boca)); }, 1);
+      var r0 = E.unirConexao(c.estado, idC, idT, ops(c, "auto"));
+      if (!(r0 && r0.pergunta)) return abrirPrevia(c, "auto", null);
+      var saida = null, boca = r0.boca;
+      U._escolher(r0, function (modo) {
+        if (modo == null) { status("Unir à conexão: cancelado."); return; }
+        var c2 = U._ctx(); if (!c2) { U._aviso("Unir à conexão: abra o BIM."); return; }   /* o modelo pode ter mudado enquanto a janela esteve aberta */
+        saida = abrirPrevia(c2, modo, boca);
+      });
+      return saida;
     },
     unirConexaoFita: function () {
       var c = U._ctx(); if (!c) { U._aviso("Unir à conexão: abra o BIM."); return true; }

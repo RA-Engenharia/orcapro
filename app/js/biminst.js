@@ -780,6 +780,7 @@
       if (k.opcional === true) o.opcional = true;
       if (k.bidirecional === true || k.bidirecional === false) o.bidirecional = k.bidirecional;
       if (k.rosca) o.rosca = txt(k.rosca);
+      if (k.cabe != null) { o.cabe = k.cabe ? 1 : 0; o.pecaCabe = k.pecaCabe === 0 ? 0 : 1; }   /* a bolsa da boca cabe no corpo (js/hidfamilias.js ligarBocas); pecaCabe: todas as bocas da peça cabem */
       if (k.dir && typeof k.dir === "object") { var dx0 = num(k.dir.x, 0), dy0 = num(k.dir.y, 0), dz0 = num(k.dir.z, 0); o.dirTubo = { x: r4(dx0 * c + dz0 * s), y: r4(dy0), z: r4(-dx0 * s + dz0 * c) }; }
       o.rotY = rot;
       out.push(o);

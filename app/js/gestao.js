@@ -28197,7 +28197,7 @@
           '<div id="ajuda-faq">' + this._ajudaFaqHtml(this._ajudaFiltro) + "</div>" });
       // suporte
       html += K.secao({ titulo: "Ainda precisa de ajuda?", sub: "Fale direto com o Eng. Rogério (CREA-MG 323736) no WhatsApp — resposta rápida em horário comercial.",
-        corpoHtml: '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn primary" href="https://wa.me/553492869383" target="_blank" rel="noopener">' + ic("mensagem") + "Falar no WhatsApp</a>" +
+        corpoHtml: '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn primary" href="https://wa.me/5534992869383" target="_blank" rel="noopener">' + ic("mensagem") + "Falar no WhatsApp</a>" +
           '<span class="muted" style="font-size:var(--t-micro)">' + ic("camera") + "Tutoriais em vídeo: em breve.</span></div>" });
       return html;
     },
@@ -39978,7 +39978,7 @@
       /* o pacote completo mantém a chave e ESTENDE a validade no servidor
          (renovação na mesma chave): um período completo a partir da contratação */
       var validade = s.expira ? new Date(s.expira).toLocaleDateString("pt-BR") : "";
-      var fone = String(s.whatsappRA || "").replace(/\D/g, "") || "553492869383";
+      var fone = String(s.whatsappRA || "").replace(/\D/g, "") || "5534992869383";
       var valor = (up && up.valor) ? Number(up.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
       var planoTxt = (up && valor) ? (Util.esc(up.nome || "") + ", R$ " + valor + Util.esc(up.periodo || "")) : "";
       /* a licença independente que JÁ cadastra usuários (o titular liberou) só

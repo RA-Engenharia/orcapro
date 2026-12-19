@@ -524,8 +524,11 @@
     if (e.id !== "hid-caixa-gordura" && e.id !== "hid-caixa-inspecao") return;
     e.conectores.forEach(function (k) {
       /* 15/12/2026 (pedido do Rogério): o PROLONGADOR Tigre desce o corpo e as bocas — a cota da ligação desce junto */
-      if (k.id === "entrada") { k.x = "se(Estilo_tigre; -Largura_bocais/2; -Diametro/2)"; k.y = "se(Estilo_tigre; -Altura - Prolongador; 0)"; }
-      if (k.id === "saida") { k.x = "se(Estilo_tigre; Largura_bocais/2; Diametro/2)"; k.y = "se(Estilo_tigre; -Altura - Prolongador; " + k.y + ")"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
+      /* ⚠ 18/12/2026: a cota do conector Tigre continua "-Altura - Prolongador" (a de antes). Uma versão do dia trocou por Tampa_esp + Bocas_abaixo_topo e deslocou 16 conectores de tipo editado
+         pelo "Editar tipo" (inst.$tipo), soltando tubo de cliente (revisão). O desenho NÃO precisa disso: a bolsa vai ao conector quando cabe no corpo (ligarBocas → cabe). */
+      var YB_TIGRE = "-Altura - Prolongador";
+      if (k.id === "entrada") { k.x = "se(Estilo_tigre; -Largura_bocais/2; -Diametro/2)"; k.y = "se(Estilo_tigre; " + YB_TIGRE + "; 0)"; }
+      if (k.id === "saida") { k.x = "se(Estilo_tigre; Largura_bocais/2; Diametro/2)"; k.y = "se(Estilo_tigre; " + YB_TIGRE + "; " + k.y + ")"; k.aConferir = "tipo Tigre da ficha: entrada e saída na MESMA cota, a Bocas_abaixo_topo do topo do corpo, na ponta das bolsas; demais tipos: " + k.aConferir; }
       if (k.id === "entrada") k.aConferir = "tipo Tigre da ficha: na cota das bocas (Bocas_abaixo_topo), na ponta da bolsa; demais tipos: " + k.aConferir;
     });
   });
@@ -1832,6 +1835,36 @@
     if (e.id === "hid-motobomba-centrifuga") e.geo.forEach(function (g) { if (g.nome === "Vazao_m3h" || g.nome === "Altura_manometrica_m") g.instancia = true; });
   });
   Object.keys(NOVAS).forEach(function (k) { GERADA[k] = NOVAS[k]; });
+  /* AS BOCAS DESENHADAS = OS CONECTORES (18/12/2026, uso real do Rogério na 1.2.580: Entrada_prof 0,20 + Prolongador 0,20 numa caixa sifonada da ficha — os anéis dos conectores ficaram 0,40 m
+     abaixo do piso e as bolsas desenhadas, na altura da ficha). A geometria da caixa/ralo recebe CADA conector como parâmetro (b<i>x/y/z = as MESMAS fórmulas do conector, direção, DN, papel e
+     visibilidade): o desenho (js/hidlouca.js bocasDe) põe a bolsa nesse ponto e nessa direção. Parâmetro que mexe numa boca mexe no desenho junto, com qualquer valor. */
+  var BOCAS_DESENHADAS = { "hid-caixa-sifonada": "Diametro_corpo", "hid-caixa-gordura": "", "hid-caixa-inspecao": "", "hid-caixa-areia": "" };
+  /* O FUNDO DO CORPO de cada família (fórmula, local; o Prolongador desce corpo e bocas juntos) e o RAIO da bolsa (meia DN + 8 mm: a luva da ficha, js/biminstgeo.js cotasConexao od).
+     ⚠ A bolsa só é desenhada NO CONECTOR quando cabe INTEIRA entre o piso (y = 0: o topo, ou o porta-grelha) e o fundo do corpo. Conector fora do corpo (tipo com y = 0 na fórmula, caixa
+     legada, dado gravado à mão como Entrada_prof 0,20 + Prolongador 0,20) fica com o desenho de antes — nenhuma boca nova furando o piso nem pendurada abaixo do corpo (revisão 18/12/2026). */
+  var FUNDO_CORPO = { "hid-caixa-sifonada": "-Altura - Prolongador", "hid-caixa-gordura": "-(Tampa_esp + Corpo_altura) - se(Estilo_tigre; Prolongador; 0)",
+    "hid-caixa-inspecao": "-max(Altura; Tampa_esp + Corpo_altura) - se(Estilo_tigre; Prolongador; 0)", "hid-caixa-areia": "-max(Altura + Bolsao; Tampa_esp + Corpo_altura)" };
+  /* O TOPO da ENTRADA segue a convenção que a ficha já grava: o TUBO (meia DN) fica 5 mm abaixo do topo — Entrada_prof padrão = meia DN + 5 mm (0,025 m no DN 40). É a cota que a ficha
+     põe nos conectores dos clientes; mudar o padrão do tipo moveria esses conectores. Por isso a parede da bolsa (meia DN + 8 mm) pode entrar até 3 mm na zona do porta-grelha (raio da
+     bolsa − meia DN − 5 mm); o que passa disso (conector acima de −(meia DN + 5 mm)) está fora. A saída e o fundo do corpo seguem a regra da bolsa inteira (raio). */
+  /* O TOPO do corpo (onde a zona do porta-grelha começa): o Prolongador desce o corpo e as bocas JUNTOS, então o topo de referência da entrada é −Prolongador, não o piso (revisão 18/12/2026: com
+     Prolongador 0,20 e Entrada_prof 0 a bolsa subia 22 mm para dentro do prolongador) */
+  var TOPO_CORPO = { "hid-caixa-sifonada": "-Prolongador", "hid-caixa-gordura": "-se(Estilo_tigre; Prolongador; 0)", "hid-caixa-inspecao": "-se(Estilo_tigre; Prolongador; 0)", "hid-caixa-areia": "0" };
+  function cabeDa(e, k) {
+    var y = "(" + String(k.y) + ")", dn = "se((" + String(k.dn || 0) + ") > 0; (" + String(k.dn || 0) + "); 100)", r = "((" + dn + " + 16)/2000)";   /* hid:ok meia DN + 8 mm (mm → m) */
+    var topo = k.papel === "saida" ? y + " + " + r + " <= 0.001" : y + " + " + dn + "/2000 + 0.005 <= (" + TOPO_CORPO[e.id] + ") + 0.001";   /* hid:ok meia DN + 5 mm da ficha (mm → m) */
+    return "se(" + topo + "; 1; 0) * se(" + y + " - " + r + " >= (" + FUNDO_CORPO[e.id] + ") - 0.001; 1; 0)";
+  }
+  function ligarBocas(e, d) {
+    arr(e.conectores).forEach(function (k, i) {
+      var n = "b" + i, dr = k.dir || { x: 0, y: 0, z: 0 };
+      k.cabe = cabeDa(e, k); d.p[n + "k"] = k.cabe;
+      d.p[n + "x"] = String(k.x); d.p[n + "y"] = String(k.y); d.p[n + "z"] = String(k.z);
+      d.p[n + "dx"] = String(dr.x || 0); d.p[n + "dy"] = String(dr.y || 0); d.p[n + "dz"] = String(dr.z || 0);
+      d.p[n + "n"] = String(k.dn || 0); d.p[n + "p"] = k.papel === "saida" ? "2" : "1"; d.p[n + "v"] = k.visivel ? "se(" + k.visivel + "; 1; 0)" : "1";
+    });
+    if (BOCAS_DESENHADAS[e.id]) d.p.dc = BOCAS_DESENHADAS[e.id];   /* o Ø do corpo da ficha (as bocas ficam no raio dele) */
+  }
   function solidoGerado(e, d) {
     return { id: "forma", nome: e.nome, forma: "gerada", gerador: d.g, x: "0", y: "0", z: "0", p: JSON.parse(JSON.stringify(d.p)), material: "Material",
       env: { x: d.env[0], y: d.env[1], z: d.env[2], dx: d.env[3], dy: d.env[4], dz: d.env[5] } };
@@ -1844,6 +1877,7 @@
     var d = Lou && GERADA[e.id];
     if (d && Lou.existe(d.g)) {
       d.x.forEach(function (p) { if (!e.geo.some(function (g) { return g.nome === p.nome; })) e.geo.push(p); });
+      if (BOCAS_DESENHADAS[e.id] != null) ligarBocas(e, d);
       e.solidos = [solidoGerado(e, d)];
       if (e.avisos.indexOf(AV_FORMA) < 0) e.avisos.push(AV_FORMA);
     } else if (GEO_FAM[e.id]) e.solidos = GEO_FAM[e.id]();

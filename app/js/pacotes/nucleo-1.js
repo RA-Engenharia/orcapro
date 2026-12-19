@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.582",
+versao: "1.2.583",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -584,7 +584,7 @@ try {
 var Produto = (function () {
 "use strict";
 var CHAVE_SESSAO = "orcapro:produto";
-var CONTATO_WA = "https://wa.me/553492869383";
+var CONTATO_WA = "https://wa.me/5534992869383";
 var TABELA = {
 orcapro: {
 id: "orcapro", nome: "OrçaPRO",

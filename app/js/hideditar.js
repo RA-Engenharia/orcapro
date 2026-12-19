@@ -30,6 +30,11 @@
   function hz(a, b) { var x = a.x - b.x, z = a.z - b.z; return Math.sqrt(x * x + z * z); }
   function cm(v) { return String(Math.round(Math.abs(v) * 1000) / 10).replace(".", ","); }   // hid:ok m → cm com 1 casa
   function pct(v) { return String(Math.round(v * 100) / 100).replace(".", ","); }            // hid:ok % com 2 casas
+  function listaIds(a) { return a.length > 1 ? a.slice(0, -1).join(", ") + " e " + a[a.length - 1] : String(a[0]); }
+  function pct3(v) { return String(Math.round(v * 1000) / 1000).replace(".", ","); }          // hid:ok % com 3 casas: "foi de 2% para 2%" não diz nada, então 2% → 2,004%
+  function pm(v, ref) { return pct(v) === pct(ref) ? pct3(v) : pct(v); }   // hid:ok "está com 2%, abaixo da mínima de 2%" não diz nada: com as 2 casas iguais, 3 casas
+  function setaPara(a, b) { var t = pct(a) === pct(b); return (t ? pct3(a) : pct(a)) + "% → " + (t ? pct3(b) : pct(b)) + "%"; }   // hid:ok mesma regra do dePara, em seta
+  function dePara(a, b) { var t = pct(a) === pct(b); return "de " + (t ? pct3(a) : pct(a)) + "% para " + (t ? pct3(b) : pct(b)) + "%"; }
 
   /* GEOMETRIA DE DESENHO (não é norma) */
   var MIN_DIVISAO = 0.05;        // hid:ok cada metade de um tubo dividido tem pelo menos 5 cm (o biminst recusa menos de 5 mm; a queda mínima genérica é a mesma)
@@ -416,7 +421,9 @@
    *   · "conexao"  nó da rede (joelho, tê, junção, luva — id "cx…"): fica parado; joelho→junção (esgoto, 45° a favor do escoamento) ou →tê (água) é aceito SÓ nesse nó
    *                (a rede deduz o tipo; qualquer outra mudança de tipo na rede recusa);
    *   · "aparelho" família com conector hidráulico que não é caixa/ralo: ponto FIXO — na A a OUTRA ponta do tubo e o que vem depois dela é que se reposicionam.
-   *   · esgoto/pluvial (gravidade), elemento SEM nada ligado: ele baixa/sobe o necessário para o tubo manter a declividade (A direto, se nenhum outro tubo muda de inclinação);
+   *   · ⚠ O ELEMENTO NUNCA SOBE (19/12/2026: o dono clicou Unir e a caixa sifonada subiu 16,5 cm; o tubo é que tinha de chegar até ela). Ele só BAIXA. Se manter a inclinação
+   *     exigiria a boca subir, ele fica parado e a A "traz o tubo": a outra ponta do tubo desce e a rede ligada nela vai junto (a cascata do aparelho, "ancora");
+   *   · esgoto/pluvial (gravidade), elemento SEM nada ligado: ele baixa o necessário para o tubo manter a declividade (A direto, se nenhum outro tubo muda de inclinação);
    *   · elemento COM tubos ligados, ou A que mexe na inclinação de algum tubo, ou A que não dá: modo "auto" devolve { ok:false, pergunta:true, opcoes }.
    *     ⚠ o "auto" NUNCA escolhe sozinho o que muda a inclinação de um tubo (pedido do Rogério: "não quero perder a inclinação de ambas as partes");
    *       "tudo"  A — mover tudo junto: todo tubo DEITADO que a cascata alcança anda INTEIRO (as duas pontas o mesmo tanto: a inclinação dele fica a MESMA, inclusive o que
@@ -448,12 +455,14 @@
     var conect = []; try { conect = B.conectoresDoEstado(estado, aval) || []; } catch (e0) { conect = []; }
     if (cfg.famProp != null) conect = conect.filter(function (q) { return String(q.famInst) !== String(cfg.famProp); });   /* os pontos da própria caixa de família que anda não são ponto fixo */
     function get(t) { if (!nova[t.id]) nova[t.id] = { t: t, p1: { x: t.p1.x, y: t.p1.y, z: t.p1.z }, p2: { x: t.p2.x, y: t.p2.y, z: t.p2.z } }; return nova[t.id]; }
+    var fixoAlvo = false;
     function falha(m) { if (!erro) erro = m; }
     function nomeS(t) { return nomeSis(t.sistema); }
     function jusEnd(t) { return t.p1.y < t.p2.y - 1e-6 ? "p1" : "p2"; }   /* a ponta de jusante: a mais baixa (empate: p2) */   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
     function fixoEm(P, t, k) {
       if (t.continua === k || t.continua === "ambos") return "a ponta do tubo " + t.id + " é uma espera (continua fora do modelo, cota fixa)";
       var c = conect.filter(function (q) { return d3(q, P) <= TOL + (B.TOL_CONECTOR || 0.03); })[0];   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
+      if (c && cfg.alvoFam != null && String(c.famInst) === String(cfg.alvoFam)) { fixoAlvo = true; return (cfg.alvoFem ? "a " : "o ") + cfg.alvoNome + " fica parad" + (cfg.alvoFem ? "a" : "o") + " e o tubo " + t.id + " chega " + (cfg.alvoFem ? "nela" : "nele"); }   /* o próprio elemento da união (ciclo: o tubo volta a ele por outra boca): é ELE, não "o ponto do aparelho" */
       if (c) return "o ponto do aparelho " + (c.famInst != null ? c.famInst : "") + " é fixo (o tubo " + t.id + " chegaria nele)";
       var pk2 = arr(ins.pecas).filter(function (q) { var h = q.hub; return String(q.id) !== String(idC) && h && hz(P, h) <= h.r + 0.01 && P.y <= h.yTop + 0.01 && P.y >= h.yBot - 0.01; })[0];   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
       if (pk2) return "a " + ((B.PECAS[pk2.peca] || {}).nome || "peça").toLowerCase() + " " + pk2.id + " fica no caminho (ela é fixa: o tubo " + t.id + " termina nela)";
@@ -519,7 +528,7 @@
       if (erro) return;
       var n = get(t); n[k].y = r6(t[k].y + dy); segue[t.id] = k; pivo[t.id] = fixo;
       var Lh = hz(t.p1, t.p2), jus = jusEnd(t), q0 = jus === "p2" ? t.p1.y - t.p2.y : t.p2.y - t.p1.y, q1 = jus === "p2" ? n.p1.y - n.p2.y : n.p2.y - n.p1.y;
-      if (q1 < q0 - 1e-6) falha("o tubo " + t.id + " (" + nomeS(t) + ") sai de um ponto fixo (" + fixo + ") e perderia inclinação (" + pct(Lh > 0 ? q0 / Lh * 100 : 0) + "% → " + pct(Lh > 0 ? q1 / Lh * 100 : 0) + "%)");   // hid:ok tolerância de cota (m) e % de declividade
+      if (q1 < q0 - 1e-6) falha(fixoAlvo && String(fixo).indexOf(" " + cfg.alvoNome + " fica") === 1 ? "o tubo " + t.id + " (" + nomeS(t) + ") chega " + (cfg.alvoFem ? "na " : "no ") + cfg.alvoNome + ", que fica parad" + (cfg.alvoFem ? "a" : "o") + ", e perderia inclinação (" + setaPara(Lh > 0 ? q0 / Lh * 100 : 0, Lh > 0 ? q1 / Lh * 100 : 0) + ")" : "o tubo " + t.id + " (" + nomeS(t) + ") sai de um ponto fixo (" + fixo + ") e perderia inclinação (" + setaPara(Lh > 0 ? q0 / Lh * 100 : 0, Lh > 0 ? q1 / Lh * 100 : 0) + ")");   // hid:ok tolerância de cota (m) e % de declividade
     }
     /* a ponta k do tubo t, num nó que vai dy: o tubo deitado ANDA INTEIRO (as duas pontas o mesmo tanto: a inclinação dele fica a mesma) */
     function ponta(t, k) {
@@ -537,6 +546,47 @@
     if (erro) return { erro: erro };
     var ids = Object.keys(nova);
     return { ok: true, nova: nova, mov: mov, segue: segue, pivo: pivo, ids: ids, nMov: Object.keys(mov).length, nSegue: Object.keys(segue).length };
+  }
+
+  /* uma distância curta em palavras: "menos de 1 mm", "6 mm" ou "2,5 cm" (nunca "0 cm") */
+  function dist(v) {
+    var a = Math.abs(v);
+    if (a < 0.0005) return "menos de 1 mm";   // hid:ok meio milímetro: abaixo disso o número em cm sai "0"
+    if (a < 0.01) return Math.round(a * 1000) + " mm";   // hid:ok 1 cm: abaixo disso o texto fala em mm
+    return cm(a) + " cm";
+  }
+  function mmTxt(v) { return String(Math.round(Math.abs(v) * 10000) / 10).replace(".", ",") + " mm"; }   // hid:ok m → mm com 1 casa
+  function distSeg(P, a, b) {
+    var ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, L2 = ux * ux + uy * uy + uz * uz;
+    var s = L2 > 0 ? ((P.x - a.x) * ux + (P.y - a.y) * uy + (P.z - a.z) * uz) / L2 : 0; s = Math.max(0, Math.min(1, s));
+    return d3(P, { x: a.x + ux * s, y: a.y + uy * s, z: a.z + uz * s });
+  }
+  /* o ramal que termina no MEIO do tubo t (dentro da tolerância da rede) e que ficaria no ar se o tubo passar de t para tn → o id do ramal ou null */
+  function ramalNoAr(T, t, tn, tol) {
+    var achado = null;
+    T.forEach(function (u) {
+      if (achado || String(u.id) === String(t.id) || u.sistema !== t.sistema) return;
+      ["p1", "p2"].forEach(function (k) {
+        if (achado) return;
+        var Pn = u[k]; if (d3(Pn, t.p1) <= tol || d3(Pn, t.p2) <= tol) return;
+        if (distSeg(Pn, t.p1, t.p2) > tol) return;   /* não estava no meio do tubo */
+        if (distSeg(Pn, tn.p1, tn.p2) > tol) achado = u.id;
+      });
+    });
+    return achado;
+  }
+  /* O MÍNIMO DA DESCIDA/SUBIDA vem da REDE, não de número do motor: o trecho vertical novo termina no joelho/curva do canto, e a mesma conta do 3D (HidGeo.no — a que a rede
+     usa para "nem a ponta direto na bolsa cabe") diz a que distância do vértice ficam o fundo da bolsa (recuo) e a boca dela (face). Descida menor que o fundo dá tubo de
+     comprimento negativo; menor que a boca deixa a bolsa da conexão acima da saída do aparelho. → { min, recuo, face, tipo } (ou null sem a conta). */
+  function minDescidaRede(R, cx, idV, lado, tol) {
+    var G = dep("HidGeo", "./biminstgeo.js"); if (!G || !G.no) G = dep("BimInstGeo", "./biminstgeo.js");
+    if (!G || !G.no) return null;
+    var porId = {}; arr(R.trechos).forEach(function (t) { porId[t.id] = t; });
+    var lista = arr(R.conexoes).filter(function (c) { return c.sistema === cx.sistema && d3(c, cx) <= tol; }), g = null;
+    try { g = G.no(lista, porId, { tol: tol }); } catch (e) { g = null; }
+    if (!g || !g.recuos) return null;
+    var k = idV + ":" + lado, rec = num(g.recuos[k], 0), fc = num(g.faces && g.faces[k], 0);
+    return { recuo: rec, face: fc, min: Math.max(MIN_DIVISAO, rec, fc), tipo: cx.tipo };
   }
 
   function unirConexao(estado, idConexao, idTubo, o) {
@@ -566,7 +616,7 @@
       var cs = []; try { cs = B.conectoresDoEstado(estado, o.avaliarFam) || []; } catch (eC) { cs = []; }
       bocas = cs.filter(function (c) { return String(c.famInst) === idC && c.sistema === t.sistema; }).map(function (c) {
         var d = c.dirTubo && Math.hypot(c.dirTubo.x, c.dirTubo.z) > 0.05 ? { x: c.dirTubo.x / Math.hypot(c.dirTubo.x, c.dirTubo.z), z: c.dirTubo.z / Math.hypot(c.dirTubo.x, c.dirTubo.z) } : null;   // hid:ok 5 cm/0,05: direção sem componente horizontal (geometria)
-        return { id: c.id, papel: c.papel || null, x: c.x, y: c.y, z: c.z, dir: d, vert: !!(c.dirTubo && !d && Math.abs(c.dirTubo.y) > 0.5), vy: c.dirTubo ? num(c.dirTubo.y, 0) : 0, dn: num(c.dn, 0), ocupada: !!ocupadas[String(c.id)] };   // hid:ok 0,5: componente vertical dominante do eixo da boca
+        return { id: c.id, nome: c.nome || null, papel: c.papel || null, x: c.x, y: c.y, z: c.z, dir: d, vert: !!(c.dirTubo && !d && Math.abs(c.dirTubo.y) > 0.5), vy: c.dirTubo ? num(c.dirTubo.y, 0) : 0, dn: num(c.dn, 0), ocupada: !!ocupadas[String(c.id)] };   // hid:ok 0,5: componente vertical dominante do eixo da boca
       });
     }
     var nomeCx0 = function () { return kind === "peca" ? (P ? P.nome.toLowerCase() : "peça") + " " + idC : kind === "familia" ? (/ralo/.test(String(fam.famId)) ? "ralo" : "caixa") + " " + idC : kind === "aparelho" ? "aparelho " + idC : "conexão " + idC + " (" + nomeTipo(cxN.tipo) + ")"; };
@@ -587,31 +637,59 @@
     var dnMax = 0; if (kind === "conexao") arr(cxN.ramos).forEach(function (r) { var tt = T0a.filter(function (x) { return String(x.id) === String(r); })[0]; if (tt) dnMax = Math.max(dnMax, num(tt.dn, 0)); });
     /* a ponta do tubo + a boca livre: no esgoto a de jusante entra numa ENTRADA e a de montante sai de uma SAÍDA; o tubo tem de chegar NO EIXO da boca
        (cos ≥ 0,92 ≈ 23°, o mesmo critério do HidBocas.ocupada); entre as que servem, a mais perto em planta */
-    var cand = [], motivos = [];
+    /* ⚠ (19/12/2026, caso real do dono: tubo plano ao lado da SAÍDA da caixa de inspeção recusava "a 180° do eixo"): a boca se escolhe pela GEOMETRIA (o eixo aponta para o tubo, ~23°);
+       o SENTIDO do escoamento vem do PAPEL dela — saída: o tubo sai da caixa e desce para longe; entrada: o tubo chega descendo. Tubo plano (0%) vai à mínima do DN no sentido do papel
+       (isso muda a inclinação: pergunta, nomeado); tubo inclinado ao contrário do papel NÃO se inverte sozinho: recusa dizendo a verdade. */
+    var cand = [], motivos = [], motivosPapel = [];
     livres.forEach(function (k) {
-      var papel = desce(k) ? "entrada" : "saida", Qk = t[outroLado(k)];
+      var Qk = t[outroLado(k)];
       bocas.forEach(function (b) {
         if (o.boca && String(b.id) !== String(o.boca)) return;
-        if (gr && b.papel && b.papel !== papel) return;
         if (b.ocupada) { motivos.push("a boca " + b.id + " já tem tubo"); return; }
         if (kind === "conexao") { if (gr && num(t.dn, 0) > dnMax + 0.5) { motivos.push("o tubo é DN " + t.dn + " e a conexão só tem tubos de até DN " + dnMax + " (no esgoto o diâmetro não diminui a jusante)"); return; } }   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
         else if (num(b.dn, 0) > 0 && Math.abs(num(b.dn, 0) - num(t.dn, 0)) > 0.5) {   /* DN 0 = o tipo não declara: aceita o do tubo (aparelho: sem aviso, como a rede; CAIXA/RALO: aceita COM aviso — ver dnZero) */ motivos.push("a boca " + b.id + " é DN " + b.dn + " e o tubo é DN " + t.dn + " (nenhuma redução é posta)"); return; }   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
         var vx = Qk.x - b.x, vz = Qk.z - b.z, vL = Math.sqrt(vx * vx + vz * vz), co = b.dir ? (vL > 1e-6 ? (vx * b.dir.x + vz * b.dir.z) / vL : 0) : 1;   /* boca VERTICAL (b.dir nulo): o tubo chega de qualquer lado e a união monta a descida */   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
-        if (co < 0.92) { motivos.push("o tubo chegaria na boca " + b.id + " a " + Math.round(Math.acos(Math.max(-1, Math.min(1, co))) * 180 / Math.PI) + "° do eixo dela (o máximo é ~23°)"); return; }   // hid:ok 0,92 = ~23° (HidBocas.ocupada)
-        cand.push({ k: k, b: b, d: Math.sqrt(Math.pow(t[k].x - b.x, 2) + Math.pow(t[k].z - b.z, 2)), co: co, pen: (b.vert && !gr && (t[k].y - b.y) * b.vy <= 0) ? 1 : 0, dnZero: (kind === "peca" || kind === "familia") && !(num(b.dn, 0) > 0) });
+        if (co < 0.92) { motivos.push(co < 0 ? "a boca " + b.id + " aponta para o lado oposto ao do tubo" : "o tubo chegaria na boca " + b.id + " a " + Math.round(Math.acos(Math.max(-1, Math.min(1, co))) * 180 / Math.PI) + "° do eixo dela (o máximo é ~23°)"); return; }   // hid:ok 0,92 = ~23° (HidBocas.ocupada)
+        /* só a ponta MAIS PERTO da boca liga nela: a outra atravessaria a boca (e, no esgoto, trocaria o sentido do fluxo em silêncio) */
+        if (gr && hz(t[k], b) > hz(Qk, b) + 1e-6) { motivos.push("a ponta " + k + " do tubo " + idT + " está mais longe da boca " + b.id + " que a outra ponta"); return; }   // hid:ok 1e-6 m: tolerância de geometria
+        var jusK = desce(k), inverte = false;
+        /* ⚠ boca VERTICAL (ralo, caixa) também: antes só conferia o papel em silêncio e deixava a ponta LONGE ir ao ralo — o tubo desenhado PARA o ralo girava 180° e perdia 2 m de comprimento (revisão, cen23/cen25) */
+        if (gr && b.papel) {
+          var querJus = b.papel === "entrada", plano = Math.abs(t.p1.y - t.p2.y) <= 1e-6;   // hid:ok 1e-6 m: tubo plano
+          if (plano) { inverte = querJus !== jusK; jusK = querJus; }
+          else if (querJus !== jusK) {
+            motivosPapel.push(querJus
+              ? "a boca " + b.id + " virada para o tubo " + idT + " é uma ENTRADA " + da_ + " " + nomeCx() + ", mas o tubo sai dela descendo para longe: não é uma entrada. Se ele é a saída, ligue na boca de saída; se é uma entrada, inverta o sentido dele"
+              : "a boca " + b.id + " virada para o tubo " + idT + " é a SAÍDA " + da_ + " " + nomeCx() + ", mas o tubo desce em direção a ela: ele chegaria contra o escoamento. Se ele é a saída, inverta o sentido dele; se é uma entrada, ligue na boca de entrada do outro lado");
+            return;
+          }
+        }
+        cand.push({ jus: jusK, inverte: inverte, k: k, b: b, d: Math.sqrt(Math.pow(t[k].x - b.x, 2) + Math.pow(t[k].z - b.z, 2)), co: co, pen: (b.vert && !gr && (t[k].y - b.y) * b.vy <= 0) ? 1 : 0, dnZero: (kind === "peca" || kind === "familia") && !(num(b.dn, 0) > 0) });
       });
     });
-    if (!cand.length) return recusa("O tubo " + idT + " não encontra boca livre " + na_ + " " + nomeCx() + (motivos.length ? ": " + motivos.filter(function (x, i, a) { return a.indexOf(x) === i; }).join("; ") : "") + ".");
+    if (!cand.length) { var msC = motivosPapel.length ? motivosPapel : motivos; return recusa(motivosPapel.length ? "O tubo " + idT + " não liga " + na_ + " " + nomeCx() + ": " + msC[0] + "." : "O tubo " + idT + " não encontra boca livre " + na_ + " " + nomeCx() + (msC.length ? ": " + msC.filter(function (x, i, a) { return a.indexOf(x) === i; }).join("; ") : "") + "."); }
     cand.sort(function (a, b) { return a.pen - b.pen || a.d - b.d || b.co - a.co; });
-    var K = cand[0].k, Bc = cand[0].b, Q = t[outroLado(K)], Lh = hz({ x: Q.x, z: Q.z }, { x: Bc.x, z: Bc.z }), dnZero = !!cand[0].dnZero, vertB = !!Bc.vert;
+    var K = cand[0].k, Bc = cand[0].b, Q = t[outroLado(K)], Lh = hz({ x: Q.x, z: Q.z }, { x: Bc.x, z: Bc.z }), dnZero = !!cand[0].dnZero, vertB = !!Bc.vert, inverte = !!cand[0].inverte;
     if (Lh < MN) return recusa("Entre a ponta do tubo " + idT + " e a boca " + Bc.id + " sobrariam " + cm(Lh) + " cm em planta (mínimo " + cm(MN) + " cm entre nós).");
     if (!gr && !vertB && Math.abs(t[K].y - Bc.y) > TOL) return recusa("O tubo " + idT + " (" + nomeSis(t.sistema) + ") está " + cm(t[K].y - Bc.y) + " cm " + (t[K].y > Bc.y ? "acima" : "abaixo") + " da boca " + Bc.id + ": água não vira diagonal. Ajuste a altura do tubo (Subir/descer trecho).");
     var imin = gr ? B.declMinDn(t.sistema, t.dn) : 0, Lh0 = hz(t.p1, t.p2);
-    var i0 = gr && Lh0 > 0.02 ? Math.abs(t.p1.y - t.p2.y) / Lh0 * 100 : 0, iT = vertB && i0 > 5e-4 ? i0 : Math.max(i0, imin), jus = desce(K);   // hid:ok 2 cm: tubo sem comprimento horizontal (geometria)
+    var i0 = gr && Lh0 > 0.02 ? Math.abs(t.p1.y - t.p2.y) / Lh0 * 100 : 0, jus = cand[0].jus;   // hid:ok 2 cm: tubo sem comprimento horizontal (geometria)
+    /* DESCIDA com o tubo ABAIXO da mínima do DN (19/12/2026, pedido do Rogério: "a inclinação só muda se eu escolher"): o motor não escolhe — pergunta
+       "manter" (o tubo fica como está, com aviso) ou "minima" (vai à mínima do DN; a descida muda de tamanho). Mesma regra da caixa. */
+    var abaixoV = gr && vertB && i0 > 5e-4 && i0 < imin - 1e-3;   // hid:ok 5e-4 %: tubo sem inclinação; 1e-3 %: tolerância de declividade
+    /* ⚠ REGRA DO DONO (19/12/2026): NENHUMA inclinação muda sem ele escolher. Tubo abaixo da mínima do DN (caso dele: 1,96% com mínima 2%) NÃO vai à mínima sozinho em nenhum elemento:
+       "tudo"/"manter" = trazer o tubo MANTENDO a inclinação; "tudomin"/"minima" = ir à mínima, nomeado. Só o tubo PLANO (sem inclinação nenhuma) vai à mínima: não há o que manter. */
+    var abaixoT = gr && !vertB && i0 > 5e-4 && i0 < imin - 1e-3;   // hid:ok 5e-4 %: tubo sem inclinação; 1e-3 %: tolerância de declividade
+    var quermin = o.modo === "minima" || o.modo === "tudomin";
+    var iT = i0 > 5e-4 && !((abaixoV || abaixoT) && quermin) ? i0 : Math.max(i0, imin);   // hid:ok 5e-4 %: tubo sem inclinação
     var yAlvo = gr ? (jus ? Q.y - iT / 100 * Lh : Q.y + iT / 100 * Lh) : Bc.y;   /* a cota que a ponta teria SEGUINDO a inclinação do tubo */
     var dd = r6(Bc.y - yAlvo);   /* > 0: a boca está ACIMA do que o tubo pede → o elemento tem de DESCER dd */
     /* APARELHO: ponto FIXO. A "Q" do tubo (a outra ponta) é que se reposiciona, seguindo a inclinação a partir da boca; o que vem depois dela acompanha */
-    var yQn = gr ? (jus ? Bc.y + iT / 100 * Lh : Bc.y - iT / 100 * Lh) : Q.y, dyO = kind === "aparelho" && gr ? r6(yQn - Q.y) : 0;
+    /* ⚠ (19/12/2026, dono: "a caixa sifonada SUBIU; o tubo é que tinha de chegar até ela"): o elemento clicado fica ESTÁTICO. Ele só BAIXA (caixa sem ligados, ou na escolha A); nunca sobe.
+       Se manter a inclinação exigiria a boca SUBIR (ela está abaixo de onde o tubo chega), o elemento não mexe e a opção A "traz o tubo": a OUTRA ponta do tubo desce e a rede ligada nela
+       vai junto (a mesma cascata do aparelho). O ponto "âncora" = aparelho, ou qualquer elemento cuja boca teria de subir. */
+    var ancora = gr && !vertB && (kind === "aparelho" || dd < -1e-4);   // hid:ok 1e-4 m: a grade de gravação (0,1 mm) — abaixo disso é zero; nenhuma tolerância de ALTURA para cima — a faixa de −0,5 mm a 0 subia a caixa 0,3 mm e mudava o tubo de 2% para 2,25% sem nomear (revisor, 19/12/2026)
+    var yQn = gr ? (jus ? Bc.y + iT / 100 * Lh : Bc.y - iT / 100 * Lh) : Q.y, dyO = ancora ? r6(yQn - Q.y) : 0;
     var boca = Bc.id;
     /* BOCA VERTICAL (ralo, bacia, válvula, ducha): o tubo deitado não chega nela — a união monta a DESCIDA/SUBIDA: um tubo vertical novo da boca até a cota que mantém a inclinação do tubo (esgoto)
        ou até a cota do tubo (água, no sentido do eixo da boca); a ponta do tubo vai ao pé/topo dele e a rede deduz o joelho/curva do canto (a ÚNICA conexão nova aceita). Nada mais anda. */
@@ -645,6 +723,16 @@
       var Pn = { x: Bc.x, y: r6(yE), z: Bc.z }, Qn = yQ == null ? Q : { x: Q.x, y: r6(yQ), z: Q.z }, op = opCompleta(t, K === "p1" ? Pn : Qn, K === "p2" ? Pn : Qn);
       CAMPOS_PONTA.forEach(function (c) { if (c === "continua") return; if (/Ini$/.test(c) === (K === "p1") && /(Ini|Fim)$/.test(c)) delete op[c]; });
       if (op.continua === K) delete op.continua; else if (op.continua === "ambos") op.continua = outroLado(K);
+      /* ⚠ (revisor, 19/12/2026: o tubo PLANO unido saía AO CONTRÁRIO — p1 mais baixo que p2 — e a rede acusava "o trecho SOBE no sentido do escoamento"): o sentido de um tubo plano é do desenho
+         e não do escoamento; quando o papel da boca manda o contrário, o mesmo tubo é gravado com p1 ↔ p2 trocados (e continua, junta, peça e marca de divisão junto), como o HidCriterios.corrigirInclinacao faz */
+      if (inverte && gr) {
+        var tmp = op.p1; op.p1 = op.p2; op.p2 = tmp;
+        if (op.continua === "p1") op.continua = "p2"; else if (op.continua === "p2") op.continua = "p1";
+        ["junta", "peca", "partido"].forEach(function (b) {
+          var a1 = op[b + "Ini"], a2 = op[b + "Fim"]; delete op[b + "Ini"]; delete op[b + "Fim"];
+          if (a2 !== undefined) op[b + "Ini"] = a2; if (a1 !== undefined) op[b + "Fim"] = a1;
+        });
+      }
       return op;
     }
     function opPeca(rb) { var q = { op: "peca" }; Object.keys(pk).forEach(function (k) { if (k !== "hub" && k !== "corpo" && pk[k] !== undefined) q[k] = cp(pk[k]); }); q.rebaixo = rb; return q; }
@@ -666,37 +754,36 @@
         yE = vFoot; vid = novoId(usadosDe(estado, o.ops), idT, estado);
         var pB = { x: Bc.x, y: r6(Bc.y), z: Bc.z }, pF = { x: Bc.x, y: r6(vFoot), z: Bc.z }, vo = limparPontas(opCompleta(t, gr && jus ? pF : pB, gr && jus ? pB : pF));
         vo.id = vid; ops.push(vo);
-        if (gr && i0 > 5e-4 && i0 < imin - 1e-3) avisos.push("o tubo " + idT + " já estava com " + pct(i0) + "%, abaixo da mínima de " + pct(imin) + "% do DN " + t.dn + ": mantive a inclinação dele, confira");   // hid:ok tolerância de declividade (%)
+        if (gr && i0 > 5e-4 && i0 < imin - 1e-3 && modo !== "minima") avisos.push("o tubo " + idT + " já estava com " + pm(i0, imin) + "%, abaixo da mínima de " + pm(imin, i0) + "% do DN " + t.dn + ": mantive a inclinação dele, confira");   // hid:ok tolerância de declividade (%)
       }
       else if (!gr) { yE = Bc.y; }
       else if (modo === "tubo") {
         yE = Bc.y;
         var queda = jus ? Q.y - yE : yE - Q.y, inc = queda / Lh * 100;
-        if (queda <= 1e-9) return recusa("Ajustando só o tubo " + idT + ", ele " + (jus ? "chegaria na boca " + Bc.id + " mais alto que a outra ponta (o esgoto subiria)" : "sairia da boca " + Bc.id + " mais baixo que a outra ponta (o esgoto subiria)") + ". Mova tudo junto" + (kind === "aparelho" ? " (o outro lado do tubo acompanha)." : " (a caixa ajusta a altura)."));   // hid:ok tolerância de geometria (m)
-        if (inc < imin - 1e-3) return recusa("Ajustando só o tubo " + idT + " a declividade ficaria " + pct(inc) + "% (mínimo " + pct(imin) + "% para o DN " + t.dn + "; ele tinha " + pct(i0) + "%). Mova tudo junto: " + (kind === "aparelho" ? "o outro lado do tubo acompanha" : a_ + " " + nomeCx() + " e o que está ligado acompanham") + " e cada trecho mantém a declividade.");   // hid:ok tolerância de declividade (%): a mínima vem do declMinDn
-        if (Math.abs(inc - i0) > 0.005) avisos.push("a declividade do tubo " + idT + " mudou de " + pct(i0) + "% para " + pct(inc) + "%");   // hid:ok 0,005%: só avisa mudança visível
-      } else if (kind === "aparelho") {
+        if (queda <= 1e-9) return recusa("Ajustando só o tubo " + idT + ", ele " + (jus ? "chegaria na boca " + Bc.id + " mais alto que a outra ponta (o esgoto subiria)" : "sairia da boca " + Bc.id + " mais baixo que a outra ponta (o esgoto subiria)") + ". Mova tudo junto" + (ancora ? " (o outro lado do tubo acompanha)." : " (a caixa ajusta a altura)."));   // hid:ok tolerância de geometria (m)
+        if (inc < imin - 1e-3) return recusa("Ajustando só o tubo " + idT + " a declividade ficaria " + pm(inc, imin) + "% (mínimo " + pm(imin, inc) + "% para o DN " + t.dn + "; ele tinha " + pm(i0, imin) + "%). Mova tudo junto: " + (ancora ? "o outro lado do tubo acompanha" : a_ + " " + nomeCx() + " e o que está ligado acompanham") + " e cada trecho mantém a declividade.");   // hid:ok tolerância de declividade (%): a mínima vem do declMinDn
+        if (Math.abs(inc - i0) > 0.005) avisos.push("a declividade do tubo " + idT + " mudou " + dePara(i0, inc));   // hid:ok 0,005%: só avisa mudança visível
+      } else if (ancora) {
         yE = Bc.y; yQ = yQn;
-        if (Math.abs(dyO) > 0.0005) {   // hid:ok meio milímetro: tolerância de cota
+        if (Math.abs(dyO) > 1e-4) {   // hid:ok 1e-4 m (grade de gravação): qualquer deslocamento da outra ponta leva a rede dela junto (a inclinação do tubo não pode mudar em silêncio)
           var fq = (t.continua === outroLado(K) || t.continua === "ambos") ? "a ponta do tubo " + idT + " é uma espera (continua fora do modelo, cota fixa)" : (function () { var cq = (B.conectoresDoEstado(estado, o.avaliarFam) || []).filter(function (q) { return String(q.famInst) !== idC && d3(q, Q) <= TOL + (B.TOL_CONECTOR || 0.03); })[0]; return cq ? "a outra ponta do tubo " + idT + " está no ponto do aparelho " + cq.famInst : null; })();   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
           if (fq) return recusa("Mover o outro lado do tubo não é possível: " + fq + ". Ajuste só o tubo.");
-          casc = cascataA(estado, null, idT, dyO, antes.R, o.avaliarFam, { inicio: { P: Q } });
+          casc = cascataA(estado, null, idT, dyO, antes.R, o.avaliarFam, { inicio: { P: Q }, alvoFam: (kind === "familia" || kind === "aparelho") ? idC : null, alvoNome: nomeCx(), alvoFem: fem });
           if (casc.erro) return recusa("Mover tudo junto não é possível: " + casc.erro + ". Ajuste só o tubo.");
           casc.ids.forEach(function (id) { var n = casc.nova[id]; ops.push(opCompleta(n.t, n.p1, n.p2)); });
           dMov = dyO;
         }
       } else {
         var rb = kind === "familia" ? pl0 : num(pk && pk.rebaixo, 0), lim = kind === "familia" ? 1e3 : (kind === "peca" ? num(HB.limiteRebaixo(pk), 0) : 0), achou = null;   // hid:ok 1e3: sem teto declarado (o Prolongador não tem máximo de catálogo no motor)
-        if (Math.abs(dd) <= 0.0005 && incEm(Bc.y) >= iT - 5e-4) achou = { y: Bc.y, op: null };   // hid:ok meio milímetro / 5e-4 %: tolerância de cota e de declividade
+        if (dd >= -1e-4 && dd <= 1e-4 && incEm(Bc.y) >= iT - 5e-4) achou = { y: Bc.y, op: null };   // hid:ok meio milímetro / 5e-4 %: tolerância de cota e de declividade
         if (!achou && kind === "conexao") achou = { y: r6(yAlvo), op: null, semOp: true };
         if (!achou && kind === "familia" && !temPl) return recusa(A_ + " " + nomeCx() + " não tem prolongador desenhado neste tipo (a boca não desce nem sobe): não dá para mover tudo junto. Ajuste só o tubo, ou use o tipo com prolongador.");
         if (!achou && rb + dd > lim + 1e-6) return recusa(A_ + " " + nomeCx() + " só desce mais " + cm(Math.max(0, lim - rb)) + " cm (prolongador do catálogo, limite " + cm(lim) + " cm) e o tubo " + idT + " pede " + cm(dd) + " cm para manter " + pct(iT) + "%. Ajuste só o tubo ou baixe o tubo " + idT + " na outra ponta.");   // hid:ok 1e-6: tolerância numérica
-        if (!achou && rb + dd < -1e-6) return recusa("O tubo " + idT + " pede a boca " + cm(-dd) + " cm mais ALTA e " + a_ + " " + nomeCx() + " não sobe acima do catálogo (" + (kind === "familia" ? "prolongador" : "rebaixo") + " atual " + cm(rb) + " cm; a grelha fica no piso). Ajuste só o tubo ou suba o tubo " + idT + " na outra ponta.");   // hid:ok 1e-6: tolerância numérica
         /* ⚠ o rebaixo é gravado em 0,1 mm e a boca também: arredonda A FAVOR da declividade (ponta de jusante: a boca desce; de montante: sobe) e confere a boca REAL
            — senão o trecho exatamente na mínima caía abaixo dela por 0,05 mm e era recusado (S11 do revisor) */
         for (var st = 0; st <= 4 && !achou; st++) {   // hid:ok até 4 passos de 0,1 mm
           var base = rb + dd, rbN = jus ? Math.ceil(base * 1e4 - 1e-7) / 1e4 : Math.floor(base * 1e4 + 1e-7) / 1e4;   // hid:ok 1e4 = 0,1 mm (a gravação do rebaixo)
-          rbN = r4(rbN + (jus ? 1 : -1) * st * 1e-4);   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma
+          rbN = r4(rbN + (jus ? 1 : -1) * st * 1e-4);   // hid:ok tolerância de geometria/desenho (m, graus ou cos), não é valor de norma. A cota da boca da família também é gravada em 0,1 mm (conectoresDe): o valor "exato" NÃO zera o resíduo, só a grade o faz
           if (rbN > lim + 1e-6 || rbN < -1e-6) break;   // hid:ok tolerância numérica
           if (kind === "familia") { var yF = yFam(rbN); if (yF != null && incEm(yF) >= iT - 5e-4) achou = { y: yF, op: { op: "instancia", id: fam.id, inst: { Prolongador: rbN } } }; continue; }   // hid:ok 5e-4 %: tolerância de declividade
           var opP = opPeca(rbN), s1 = estadoCom(estado, [opP]); if (!s1) break;
@@ -723,7 +810,21 @@
       }
       ops.push(opTubo(yE, yQ));
       var novo = estadoOps(ops); if (!novo) return recusa("O editor recusaria a união (geometria inválida).");
-      var depois = contar(novo, o.avaliarFam);
+      /* o ramal que chega no MEIO do tubo que vai mudar de lugar (gira para a boca) ficaria no ar: diz QUAL (a rede só contaria "ponta solta 3 → 3") */
+      var tNovo = porIdDe(novo)[idT], noAr = tNovo ? ramalNoAr(trechosDe(estado), t, tNovo, TOL) : null;
+      if (noAr) return recusa("O ramal " + noAr + " chega no meio do tubo " + idT + ", e o tubo " + idT + " muda de lugar para chegar na boca " + Bc.id + ": o ramal " + noAr + " ficaria no ar. Ligue o ramal " + noAr + " de novo depois da união.");
+      var depois = contar(novo, o.avaliarFam), trocaOutro = null;
+      /* a ÚNICA diferença de tipos aceita no B: a conexão do nó da outra ponta do tubo (luva → curva de 45°/90°). Devolve { antes, depois, outro } ou null */
+      function trocaDoOutroLado() {
+        var cA = conexoesEm(antes.R, Q, TOL * 1.5)[0], cD = conexoesEm(depois.R, Q, TOL * 1.5)[0];   // hid:ok 1,5 × a tolerância (o raio do estender)
+        if (!cA || !cD || cA.tipo === cD.tipo || !/^(joelho|curva)(45|90)$/.test(cD.tipo)) return null;   // hid:ok 45°/90°: os ângulos padrão da conexão (a faixa do conferidor de tipos)
+        var te = cp(antes.tipos); te[cA.tipo] = (te[cA.tipo] || 0) - 1; te[cD.tipo] = (te[cD.tipo] || 0) + 1;
+        Object.keys(te).forEach(function (k) { if (!te[k]) delete te[k]; });
+        if (tiposOrd(te) !== tiposOrd(depois.tipos)) return null;
+        var ou = arr(cD.ramos).map(String).filter(function (r) { return r !== idT; })[0];
+        return { antes: cA.tipo, depois: cD.tipo, outro: ou || null };
+      }
+      function nomeLig(k) { return /45/.test(k) ? "curva de 45°" : /90/.test(k) ? "curva de 90°" : nomeTipo(k); }   // hid:ok 45°/90°: só o nome da conexão para o texto
       if (gr && depois.livres > antes.livres - 1) return recusa("A união não ligou a ponta do tubo na boca (pontas soltas " + antes.livres + " → " + depois.livres + "): nada foi unido.");
       if (depois.livres > antes.livres) return recusa("A união deixaria ponta solta nova (" + antes.livres + " → " + depois.livres + "): nada foi unido.");
       if (depois.n > antes.n + (vertB ? 1 : 0)) return recusa("A união criaria conexão a mais (" + antes.n + " → " + depois.n + "): nada foi unido.");
@@ -763,7 +864,57 @@
         if (!cant) return recusa("A rede não deduziu joelho/curva de 90° no canto da " + (gr || !vSobe ? "descida" : "subida") + " de " + cm(vLen) + " cm (a perna da conexão pode ser maior que ela): nada foi unido. Ajuste a altura do tubo.");
         var teV = cp(antes.tipos); teV[cant.tipo] = (teV[cant.tipo] || 0) + 1;
         if (tiposOrd(teV) !== tiposOrd(depois.tipos)) return recusa("A união mexeria em outras ligações da rede: " + diffTipos(teV, depois.tipos) + ".");
+        /* ⚠ o mínimo da descida é o MAIOR entre 5 cm e o que a conexão do canto exige da rede (revisor, 18/12: bacia DN 100 com 5,5 cm dava tubo de −3 mm e com 8,5 cm a boca da bolsa ficava
+           2,5 cm acima da saída): lido do HidGeo.no, nunca de número do motor */
+        var mr = minDescidaRede(depois.R, cant, vid, gr && jus ? 0 : 1, TOL * 1.5);   // hid:ok 1,5 × a tolerância (o raio do estender); o lado do trecho vertical onde está o canto
+        if (mr && vLen < mr.min - 1e-4) return recusa("A " + (gr || !vSobe ? "descida" : "subida") + " da boca " + Bc.id + " até o tubo " + idT + " ficaria com " + mmTxt(vLen) + " (cota " + String(r4(Bc.y)).replace(".", ",") + " m → " + String(r4(vFoot)).replace(".", ",") + " m), e " + (/^curva/.test(mr.tipo) ? "a curva" : "o joelho") + " de 90° DN " + t.dn + " do canto precisa de pelo menos " + mmTxt(mr.min) + " (o fundo da bolsa fica a " + mmTxt(mr.recuo) + " do vértice e a boca dela a " + mmTxt(mr.face) + "): " + (vLen < mr.recuo ? "o pedaço de tubo sairia com comprimento negativo" : "a bolsa passaria da saída da boca") + ". Ajuste a altura do tubo.");   // hid:ok 1e-4 m: 0,1 mm de tolerância (a rede grava em 0,1 mm)
+      } else if (gr && modo === "tubo" && tiposOrd(depois.tipos) !== tiposOrd(antes.tipos) && (trocaOutro = trocaDoOutroLado())) {
+        /* B pode mudar a conexão da OUTRA ponta quando o ângulo novo cai num padrão (45°/90°, a mesma faixa do conferidor de tipos): a troca é NOMEADA (o caso do dono: a luva t272–t273 vira curva de 45°) */
       } else if (tiposOrd(depois.tipos) !== tiposOrd(antes.tipos)) return recusa("A união desfaria ligações da rede: " + diffTipos(antes.tipos, depois.tipos) + "." + (modo === "tubo" ? "" : " Ajuste só o tubo."));
+      /* ⚠ U2 (caso real do dono, 19/12/2026: "mudança de direção de 30°: fora de 45°/90° — conexão de 45° assumida" na prévia): o tubo que GIRA em planta para chegar na boca muda o ângulo da
+         conexão da outra ponta (um joelho de 45° vira 30°) sem trocar o TIPO dela — o conferidor de tipos não pega. Curva nova fora de 45°/90° recusa, com o ângulo; nunca só aviso. */
+      /* ⚠ POR NÓ (revisão, 2ª volta: contar avisos deixava um nó BOM virar ruim se, na mesma operação, outro nó ruim virasse bom): cada nó de depois com ângulo fora de 45°/90° precisa JÁ ser
+         um nó fora do padrão de antes (mesma posição em planta, ~5 cm — o caso do dono: 26° → 30°, que segue com o aviso visível); nó bom que vira ruim, ou nó novo ruim, recusa */
+      var reDir = /(?:mudança de direção de|sem dois alinhados \(o mais próximo desvia) \d+°/, reAng = /(?:de|desvia) (\d+)°/;   /* curva fora de 45°/90° (2 ramos) E tê/junção sem dois ramos alinhados (3 ramos, biminst "o mais próximo desvia N°"): o mesmo laço, nunca só aviso */
+      /* ⚠ a identidade do nó é o SISTEMA + os TRECHOS que se encontram nele (e não a posição): um nó fora do padrão no pavimento de cima, ou de outro sistema, no mesmo x,z, não desculpa o nó novo (cen27) */
+      var noDe = function (R, a) { var c = arr(R.conexoes).filter(function (q) { return d3(q, a) <= 0.01; })[0]; return { chave: c ? String(c.sistema) + "|" + arr(c.ramos).map(String).sort().join(",") : "pos|" + a.x + "|" + a.y + "|" + a.z, ramos: c ? arr(c.ramos).map(String).sort() : [] }; };   // hid:ok 1 cm: o aviso e a conexão nascem do mesmo ponto
+      var dirNos = function (R) { return arr(R.avisos).filter(function (a) { return reDir.test(String(a.texto || a)) && a.x != null && a.z != null; }).map(function (a) { var n = noDe(R, a); return { chave: n.chave, ramos: n.ramos, texto: String(a.texto || a) }; }); };
+      var dirAntesN = dirNos(antes.R), dirNova = [], dirMantida = [];
+      var dirDepoisN = dirNos(depois.R);
+      /* ângulo REAL do nó de 3 ramos (o par mais alinhado, a mesma medida do "o mais próximo desvia N°" do motor), sem o arredondamento do texto: 15,4987° → 15,507° é só o grau de texto que passou de 15 a 16 */
+      var chaveNo = function (q) { return String(q.sistema) + "|" + arr(q.ramos).map(String).sort().join(","); };
+      var desvioMin = function (R, Tm, chave, ids) {
+        var c = arr(R.conexoes).filter(function (q) { return chaveNo(q) === chave; })[0]; if (!c) return null;
+        var vs = ids.map(function (id) { var tt = Tm[id]; if (!tt) return null; var far = d3(tt.p1, c) <= d3(tt.p2, c) ? tt.p2 : tt.p1, L = d3(far, c); return L > 1e-6 ? { x: (far.x - c.x) / L, y: (far.y - c.y) / L, z: (far.z - c.z) / L } : null; }), melhor = null;   // hid:ok 1e-6 m: guarda de divisão por zero
+        for (var i = 0; i < vs.length; i++) for (var j = i + 1; j < vs.length; j++) { if (!vs[i] || !vs[j]) return null; var dv = 180 - Math.acos(Math.max(-1, Math.min(1, vs[i].x * vs[j].x + vs[i].y * vs[j].y + vs[i].z * vs[j].z))) * 180 / Math.PI; if (melhor == null || dv < melhor) melhor = dv; }   // hid:ok rad → graus; 180°: volta ao reto
+        return melhor;
+      };
+      /* a curva que ERA fora do padrão e VIRA padrão também é nomeada (cen35: o nó de 20° passa a ~48° na B); o tê/junção que ERA desalinhado e fica alinhado também ("que desviava 16°, fica alinhada") */
+      dirAntesN.forEach(function (a0) {
+        if (dirDepoisN.some(function (q) { return q.chave === a0.chave; })) return;
+        if (a0.ramos.length > 2) { var gT = reAng.exec(a0.texto); if (gT) dirMantida.push({ ramos: a0.ramos, de: gT[1], alinhada: true }); return; }   // hid:ok 2: curva; mais de 2 ramos: tê/junção
+        if (a0.ramos.length !== 2) return;   // hid:ok 2: o ângulo da curva só vale para 2 ramos
+        var cD0 = arr(depois.R.conexoes).filter(function (q) { return String(q.sistema) + "|" + arr(q.ramos).map(String).sort().join(",") === a0.chave; })[0], Tz = porIdDe(novo); if (!cD0) return;
+        var vs = a0.ramos.map(function (id) { var tt = Tz[id]; if (!tt) return null; var far = d3(tt.p1, cD0) <= d3(tt.p2, cD0) ? tt.p2 : tt.p1, L = d3(far, cD0); return L > 1e-6 ? { x: (far.x - cD0.x) / L, y: (far.y - cD0.y) / L, z: (far.z - cD0.z) / L } : null; });   // hid:ok 1e-6 m: guarda de divisão por zero
+        var gA = reAng.exec(a0.texto); if (!vs[0] || !vs[1] || !gA) return;
+        var dv = 180 - Math.acos(Math.max(-1, Math.min(1, vs[0].x * vs[1].x + vs[0].y * vs[1].y + vs[0].z * vs[1].z))) * 180 / Math.PI;   // hid:ok rad → graus; 180°: volta ao reto
+        dirMantida.push({ ramos: a0.ramos, de: gA[1], para: String(Math.round(dv)), padrao: true });
+      });
+      dirDepoisN.forEach(function (d) {
+        var a0 = dirAntesN.filter(function (q) { return q.chave === d.chave; })[0];
+        if (!a0) { dirNova.push(d); return; }
+        var ga = reAng.exec(a0.texto), gd = reAng.exec(d.texto);
+        if (d.ramos.length > 2 && ga && gd) {   /* tê/junção que PIORA o desalinhamento em 1° ou mais (ângulo REAL, não o do texto): recusa como o nó novo; abaixo disso só nomeia */   // hid:ok 2: mais de 2 ramos
+          var aReal = desvioMin(antes.R, porIdDe(estado), d.chave, d.ramos), dReal = desvioMin(depois.R, porIdDe(novo), d.chave, d.ramos);
+          if (aReal != null && dReal != null ? dReal - aReal >= 1 : +gd[1] - +ga[1] >= 1) { dirNova.push({ ramos: d.ramos, chave: d.chave, texto: d.texto, antesTxt: ga[1] }); return; }   // hid:ok 1°: piora que o projetista enxerga
+        }
+        if (ga && gd && ga[1] !== gd[1]) dirMantida.push({ ramos: d.ramos, de: ga[1], para: gd[1], desvia: d.ramos.length > 2 });   // hid:ok 2: tê/junção
+      });
+      if (gr && dirNova.length) {
+        var angN = reAng.exec(dirNova[0].texto), nTe = dirNova[0].ramos.length > 2, tN = tNovo || t, gR = Math.abs(Math.atan2(tN.p2.z - tN.p1.z, tN.p2.x - tN.p1.x) - Math.atan2((inverte ? t.p1 : t.p2).z - (inverte ? t.p2 : t.p1).z, (inverte ? t.p1 : t.p2).x - (inverte ? t.p2 : t.p1).x)) * 180 / Math.PI;   // hid:ok rad → graus
+        if (gR > 180) gR = 360 - gR;   // hid:ok graus: volta do círculo
+        return recusa("A união faria " + (nTe ? "a junção entre " + listaIds(dirNova[0].ramos) + (dirNova[0].antesTxt ? ", que já desviava " + dirNova[0].antesTxt + "°, passar a desviar " : " ficar com a linha principal desviando ") + (angN ? angN[1] : "?") + "° (tê/junção só em linha reta)" : (dirNova[0].ramos.indexOf(String(idT)) >= 0 ? "a outra ponta do tubo " + idT : "uma conexão da rede") + " ficar com uma curva de " + (angN ? angN[1] : "?") + "° (fora de 45°/90°)") + (dirNova.length > 1 ? " e mais " + (dirNova.length - 1) + " nó(s) assim" : "") + (gR > 2 ? ": o tubo giraria " + Math.round(gR) + "° em planta" : "") + (nTe ? ". Alinhe" : ". Só valem 45° e 90°. Alinhe") + " o tubo com a boca antes" + (modo === "tubo" ? "." : ", ou ajuste só o tubo."));   // hid:ok 2°: abaixo disso é arredondamento
+      }
       var T0 = porIdDe(estado), T1 = porIdDe(novo), tocados = [], mudaram = [];
       ops.forEach(function (q) { if (q.op === "trecho" && tocados.indexOf(q.id) < 0) tocados.push(q.id); });
       var nMov = casc ? casc.nMov : 0, nSegue = casc ? Object.keys(casc.segue).filter(function (id) { return !casc.mov[id]; }).length : 0;
@@ -773,8 +924,8 @@
           if (perdeu || id === idT) return;
           var a = T0[id], b = T1[id]; if (!a || !b || b.vertical || !(hz(b.p1, b.p2) > 0.02) || !gravidade(b.sistema)) return;   // hid:ok 2 cm: trecho sem comprimento horizontal (geometria)
           var ia = hz(a.p1, a.p2) > 0.02 ? (a.p1.y - a.p2.y) / hz(a.p1, a.p2) * 100 : 0, ib = (b.p1.y - b.p2.y) / hz(b.p1, b.p2) * 100, im = B.declMinDn(b.sistema, b.dn);   // hid:ok 2 cm: idem
-          if (ib < ia - 1e-3 || (ib < im - 1e-3 && ib < ia - 1e-6)) perdeu = "o trecho " + id + " perderia declividade (" + pct(ia) + "% → " + pct(ib) + "%)";   // hid:ok tolerância de declividade (%): a mínima vem do declMinDn
-          else if (Math.abs(ib - ia) > 0.005) { mudaram.push(id); avisos.push("o ramal " + id + (casc && casc.pivo[id] ? " sai de um ponto fixo (" + casc.pivo[id] + ") e" : "") + " ganhou queda: " + pct(ia) + "% → " + pct(ib) + "%"); }   // hid:ok 0,005%: só avisa mudança visível
+          if (ib < ia - 1e-3 || (ib < im - 1e-3 && ib < ia - 1e-6)) perdeu = "o trecho " + id + " perderia declividade (" + setaPara(ia, ib) + ")";   // hid:ok tolerância de declividade (%): a mínima vem do declMinDn
+          else if (Math.abs(ib - ia) > 0.005) { mudaram.push(id); avisos.push("o ramal " + id + (casc && casc.pivo[id] ? " sai de um ponto fixo (" + casc.pivo[id] + ") e" : "") + " ganhou queda: " + setaPara(ia, ib)); }   // hid:ok 0,005%: só avisa mudança visível
         });
         if (perdeu) return recusa("Mover tudo junto não manteve a declividade: " + perdeu + ". Ajuste só o tubo.");
       }
@@ -782,39 +933,84 @@
       var audit = auditar(estado, novo, tocados, o.avaliarFam, o);
       if (audit.falha) return recusa(audit.falha.charAt(0).toUpperCase() + audit.falha.slice(1) + " — a união cria esse PROIBIDO de projetista: nada foi aplicado.");
       var Tn = T1[idT], incN = gr && hz(Tn.p1, Tn.p2) > 0.02 ? Math.abs(Tn.p1.y - Tn.p2.y) / hz(Tn.p1, Tn.p2) * 100 : null;   // hid:ok 2 cm (geometria)
-      var giro = Math.abs(Math.atan2(Tn.p2.z - Tn.p1.z, Tn.p2.x - Tn.p1.x) - Math.atan2(t.p2.z - t.p1.z, t.p2.x - t.p1.x)) * 180 / Math.PI;   // hid:ok rad → graus
+      var giro = Math.abs(Math.atan2(Tn.p2.z - Tn.p1.z, Tn.p2.x - Tn.p1.x) - Math.atan2((inverte ? t.p1 : t.p2).z - (inverte ? t.p2 : t.p1).z, (inverte ? t.p1 : t.p2).x - (inverte ? t.p2 : t.p1).x)) * 180 / Math.PI;   // hid:ok rad → graus
       if (giro > 180) giro = 360 - giro;   // hid:ok graus: volta do círculo
       if (giro > 2) avisos.push("o tubo " + idT + " girou " + Math.round(giro) + "° em planta para chegar na boca: confira o ângulo");   // hid:ok 2°: abaixo disso é arredondamento
       var outros = tocados.filter(function (id) { return id !== idT && id !== vid; }).length;
       /* o tubo unido que estava ABAIXO da mínima do DN vai à mínima: isso é mudança de inclinação (entra na pergunta, nomeado) e o texto nunca diz "manteve" */
-      var mudouUnido = gr && !vertB && modo === "tudo" && i0 < imin - 1e-3;   // hid:ok tolerância de declividade (%)
-      if (mudouUnido) { mudaram.push(idT); avisos.push("o tubo " + idT + " estava com " + pct(i0) + "%, abaixo da mínima de " + pct(imin) + "% do DN " + t.dn + ": vai a " + pct(incN) + "%"); }
-      var mantTubo = mudouUnido ? "o tubo foi de " + pct(i0) + "% para " + pct(incN) + "% (estava abaixo da mínima do DN)" : "o tubo manteve " + pct(incN) + "%";
+      var mudouUnido = gr && (modo === "tudo" || (vertB && modo === "minima")) && i0 < imin - 1e-3 && (i0 <= 5e-4 || quermin);   // hid:ok tolerância de declividade (%); 5e-4 %: tubo plano
+      if (mudouUnido) { mudaram.push(idT); avisos.push("o tubo " + idT + " estava com " + pm(i0, imin) + "%, abaixo da mínima de " + pm(imin, i0) + "% do DN " + t.dn + ": vai a " + pct(incN) + "%"); }
+      /* ⚠ o que cabe na GRADE de gravação (até ~1 mm de cota na boca: 4 passos de 0,1 mm) NÃO é mudança de inclinação: 2% → 2,0075% num tubo de 30 cm é arredondamento, não pergunta nem "foi de…" (revisão, 2ª volta, cen30/cen31) */
+      var LhN = Tn && hz(Tn.p1, Tn.p2) > 0.02 ? hz(Tn.p1, Tn.p2) : 1, mudouIncl = gr && !vertB && !mudouUnido && modo === "tudo" && incN != null && Math.abs(incN - i0) / 100 * LhN > 1e-4 + 1e-6;   // hid:ok 0,005%: só nomeia mudança visível; 1e-3 m: a grade da gravação (até 4 passos de 0,1 mm + arredondamento)
+      if (gr && !vertB && abaixoT && !quermin && !mudouIncl && modo === "tudo") avisos.push("o tubo " + idT + " está com " + pm(i0, imin) + "%, abaixo da mínima de " + pm(imin, i0) + "% do DN " + t.dn + ": mantive a inclinação dele (escolha sua), confira");
+      if (mudouIncl) { mudaram.push(idT); avisos.push("o tubo " + idT + " foi " + dePara(i0, incN) + " para chegar na boca"); }
+      var mantTubo = mudouIncl ? "o tubo foi " + dePara(i0, incN) : mudouUnido ? "o tubo foi " + dePara(i0, incN) + " (estava abaixo da mínima do DN)" : (i0 > 5e-4 && pct(incN) !== pct(i0) ? "o tubo ficou com " + pct(incN) + "% (era " + pct(i0) + "%: a altura é gravada de 0,1 em 0,1 mm)" : "o tubo manteve " + pct(i0 > 5e-4 ? i0 : incN) + "%");   // hid:ok 5e-4 %: tubo sem inclinação
       var resumo = { descida: vid ? { id: vid, comprimento: vLen, sobe: !gr && vSobe } : null, dnSemDeclarar: dnZero, modo: gr ? modo : "agua", tipo: kind, boca: boca, conexao: idC, tubo: idT, deslocamento: dMov, trechosAcompanharam: nMov + nSegue, trechosTranslados: nMov, trechosSeguiram: nSegue, outros: outros, mudaram: mudaram, declividadeAntes: gr ? i0 : null, declividadeDepois: incN, cotaBoca: yE, ligados: ligados };
+      if (trocaOutro) avisos.push("a conexão da outra ponta do tubo " + idT + (trocaOutro.outro ? " (com " + trocaOutro.outro + ")" : "") + " mudou de " + nomeTipo(trocaOutro.antes) + " para " + nomeTipo(trocaOutro.depois) + ": confira");
       var txt = "Uniu o tubo " + idT + " à boca " + Bc.id + " " + da_ + " " + nomeCx() + " (cota " + String(r4(yE)).replace(".", ",") + " m)";
       if (vertB) txt += "; montei " + (gr || !vSobe ? "a descida " : "a subida ") + vid + " de " + cm(vLen) + " cm da boca até o tubo (joelho/curva de 90° no canto; " + (gr ? mantTubo : "água: nada mais foi mexido") + ")";
       else if (!gr) txt += "; água: nada mais foi mexido";
-      else if (modo === "tubo") txt += "; só o tubo se ajustou, " + (pct(i0) === pct(incN) ? "declividade mantida em " + pct(i0) + "%" : "declividade " + pct(i0) + "% → " + pct(incN) + "%");
-      else if (kind === "aparelho") txt += "; o aparelho ficou parado" + (Math.abs(dMov) > 0.0005 ? ", a outra ponta do tubo " + (dMov > 0 ? "subiu " : "baixou ") + cm(dMov) + " cm" + (outros ? " e " + outros + (outros === 1 ? " trecho foi junto" : " trechos foram juntos") : "") : "") + "; " + mantTubo;   // hid:ok meio milímetro
+      else if (modo === "tubo") txt += "; só o tubo se ajustou, " + (pct3(i0) === pct3(incN) ? "declividade mantida em " + pct(i0) + "%" : "declividade " + setaPara(i0, incN)) + (trocaOutro ? "; a " + nomeLig(trocaOutro.antes).replace(/^curva/, "conexão") + " " + (trocaOutro.outro ? "entre " + trocaOutro.outro + " e " + idT : "da outra ponta do tubo " + idT) + " vira " + nomeLig(trocaOutro.depois) : "");
+      else if (ancora) txt += "; " + a_ + " " + semId() + " ficou parad" + (fem ? "a" : "o") + (Math.abs(dMov) > 1e-6 ? ", a outra ponta do tubo " + (dMov > 0 ? "subiu " : "baixou ") + dist(dMov) + (outros ? " e " + outros + (outros === 1 ? " trecho foi junto" : " trechos foram juntos") : "") : "") + "; " + mantTubo;   // hid:ok meio milímetro
       else txt += (Math.abs(dMov) > 0.0005 || moveuElem) ? "; " + a_ + " " + semId() + " " + (Math.abs(dMov) <= 0.0005 ? "foi ajustad" + (fem ? "a" : "o") + " em menos de 1 mm" : (dMov > 0 ? "baixou " : "subiu ") + cm(dMov) + " cm") + (nMov ? " e " + nMov + (nMov === 1 ? " trecho foi junto, inteiro" : " trechos foram juntos, inteiros") : "") + (nSegue ? "; " + nSegue + (nSegue === 1 ? " ligação só acompanhou a ponta" : " ligações só acompanharam a ponta") : "") + "; " + mantTubo : "; sem mover " + (fem ? "a " : "o ") + semId() + ", " + mantTubo;   // hid:ok meio milímetro
+      /* o nó que JÁ era fora do padrão e muda de ângulo: segue (nomeado), nunca em silêncio (cen29) */
+      dirMantida.forEach(function (q) { var tx = q.alinhada ? "a junção entre " + listaIds(q.ramos) + ", que desviava " + q.de + "°, fica alinhada" : q.desvia ? "a junção entre " + listaIds(q.ramos) + ", que desviava " + q.de + "°, fica desviando " + q.para + "°" : "a curva entre " + q.ramos.join(" e ") + ", que " + (q.padrao ? "era" : "já era") + " de " + q.de + "° (fora do padrão), fica com " + q.para + "°"; avisos.push(tx); txt += "; " + tx; });
+      /* a boca escolhida de um aparelho de ÁGUA é a SAÍDA dele (a válvula com o tubo abaixo liga na "descarga", que leva à bacia): nada na tela dizia isso */
+      if (!gr && Bc.papel === "saida") {
+        var avSd = "a boca " + Bc.id + " é a SAÍDA (" + String(Bc.nome || Bc.id).toLowerCase() + ") " + da_ + " " + nomeCx() + ": confira se o tubo é o que sai dela, e não o de entrada de água";
+        avisos.push(avSd); txt += "; atenção: " + avSd;
+      }
       if (dnZero) { var avDn = "o tipo " + da_ + " " + nomeCx() + " não declara o DN da boca " + Bc.id + ": confira se o tubo DN " + t.dn + " cabe nela (nenhuma redução foi posta)"; avisos.push(avDn); txt += "; atenção: " + avDn; }
       if (gr && !vertB && modo === "tudo" && (outros || mudaram.length)) txt += mudaram.length ? "; inclinação mudou em: " + mudaram.join(", ") : "; todas as inclinações mantidas";
       return { ok: true, motivo: null, erro: null, ops: ops, avisos: audit.avisos.concat(avisos).concat(avisosNovos(antes.R, depois.R)), ids: tocados.concat([idT]).filter(function (x, i, a) { return a.indexOf(x) === i; }), apagados: [], estado: novo, resumo: resumo, boca: boca, mensagem: txt };
     }
+    /* DESCIDA com o tubo abaixo da mínima: o motor não escolhe a inclinação por ele (a mesma regra da caixa). A escolha explícita roda; sem ela PERGUNTA, com os números reais */
+    if (abaixoV) {
+      if (o.modo === "manter" || o.modo === "minima") return tentar(o.modo);
+      /* cada opção roda DE NOVO por inteiro (a inclinação-alvo, a cota do pé e o comprimento da descida dependem da escolha) */
+      var oAs = function (m) { var q = {}; Object.keys(o).forEach(function (k) { q[k] = o[k]; }); q.modo = m; return unirConexao(estado, idConexao, idTubo, q); };
+      var oM = oAs("manter"), oN = oAs("minima");
+      if (!oM.ok && !oN.ok) return recusa(oM.motivo === oN.motivo ? oM.motivo : "Mantendo " + pm(i0, imin) + "% a descida não dá: " + oM.motivo + " Indo a " + pm(imin, i0) + "% também não dá: " + oN.motivo);
+      var dDif = oM.ok && oN.ok ? oN.resumo.descida.comprimento - oM.resumo.descida.comprimento : 0, dEsc = "da boca " + Bc.id + " até o tubo " + idT;
+      return { ok: false, pergunta: true, motivo: "escolha", erro: "escolha", ops: [], avisos: [], ids: [], apagados: [], deslocamento: 0, ligados: ligados, boca: boca, descida: true,
+               mensagem: "O tubo " + idT + " está com " + pm(i0, imin) + "%, abaixo da mínima de " + pm(imin, i0) + "% do DN " + t.dn + ". O sistema não muda a inclinação sozinho: para a descida " + dEsc + ", manter " + pm(i0, imin) + "% ou ir a " + pm(imin, i0) + "%?",
+               opcoes: [{ modo: "manter", ok: oM.ok, texto: oM.ok ? "A — manter " + pm(i0, imin) + "% (abaixo da mínima de " + pm(imin, i0) + "% do DN " + t.dn + "): a descida fica com " + cm(oM.resumo.descida.comprimento) + " cm" : "A — manter " + pm(i0, imin) + "%: não dá (" + oM.motivo + ")" },
+                        { modo: "minima", ok: oN.ok, texto: oN.ok ? "B — ir a " + pm(imin, i0) + "% (a descida fica " + dist(dDif) + " " + (dDif < 0 ? "mais curta" : "mais longa") + ", com " + cm(oN.resumo.descida.comprimento) + " cm)" : "B — ir a " + pm(imin, i0) + "%: não dá (" + oN.motivo + ")" }] };
+    }
+    if (o.modo === "tudomin") return tentar("tudo");
+    /* TUBO ABAIXO DA MÍNIMA em caixa/conexão/família/aparelho: pergunta A (manter) × A2 (ir à mínima, nomeado) × B (só o tubo). Cada opção roda de novo por inteiro */
+    if (abaixoT && o.modo !== "tudo" && o.modo !== "tubo") {
+      var oAs2 = function (m) { var q = {}; Object.keys(o).forEach(function (k) { q[k] = o[k]; }); q.modo = m; return unirConexao(estado, idConexao, idTubo, q); };
+      var pA = oAs2("tudo"), pA2 = oAs2("tudomin"), pB = oAs2("tubo");
+      if (!pA.ok && !pA2.ok && !pB.ok) return recusa("Nenhuma das três opções dá: mantendo " + pct(i0) + "%: " + pA.motivo + " Indo à mínima: " + pA2.motivo + " Só o tubo: " + pB.motivo);
+      /* ⚠ com a caixa que ANDA o botão não pode dizer só "trazer o tubo": diz o quanto (a caixa baixa N); parada, é a outra ponta do tubo que anda */
+      var mvT = function (x) { var d = x.ok && x.resumo ? x.resumo.deslocamento : 0; if (!(Math.abs(d) > 1e-4)) return ""; return ancora ? "a outra ponta dele " + (d > 0 ? "sobe " : "baixa ") + dist(d) : a_ + " " + semId() + (d > 0 ? " baixa " : " sobe ") + dist(d); };   // hid:ok 1e-4 m: grade de gravação
+      var rtA = function (x, base, resto) { var m = mvT(x); return (ancora ? "A" + base + " — trazer o tubo " : "A" + base + " — Mover tudo junto, ") + resto + (m ? " [" + m + "]" : "") + ": "; };
+      var cl = function (x, rot, nome) { return { modo: nome, ok: x.ok, texto: x.ok ? rot + x.mensagem : rot.replace(/:.*$/, "") + ": não dá (" + x.motivo + ")" }; };
+      return { ok: false, pergunta: true, motivo: "escolha", erro: "escolha", ops: [], avisos: [], ids: [], apagados: [], deslocamento: ancora ? dyO : dd, ligados: ligados, boca: boca, abaixoMinima: true,
+               mensagem: "O tubo " + idT + " está com " + pm(i0, imin) + "%, abaixo da mínima de " + pm(imin, i0) + "% do DN " + t.dn + ". O sistema não muda a inclinação sozinho: para o tubo chegar na boca " + Bc.id + ", trazer o tubo mantendo " + pm(i0, imin) + "%, ir à mínima de " + pm(imin, i0) + "% ou ajustar só o tubo?",
+               opcoes: [cl(pA, rtA(pA, "", "mantendo " + pm(i0, imin) + "% (abaixo da mínima de " + pm(imin, i0) + "% do DN " + t.dn + ")"), "tudo"),
+                        cl(pA2, rtA(pA2, "2", "indo à mínima de " + pm(imin, i0) + "% (o tubo " + idT + " vai de " + pm(i0, imin) + "% para " + pm(imin, i0) + "%)"), "tudomin"),
+                        cl(pB, "B — ajustar só o tubo: ", "tubo")] };
+    }
     if (!gr || o.modo === "tudo" || o.modo === "tubo") return tentar(!gr ? "tudo" : o.modo);
+    /* boca vertical: A e B dão o MESMO resultado (o trecho vertical absorve a diferença): uma tentativa só, e a recusa diz o motivo UMA vez, em palavras de descida */
+    if (vertB) return tentar("tudo");
     /* auto: NUNCA escolhe sozinho o que muda a inclinação de algum tubo — pergunta */
     var oa = tentar("tudo");
     /* direto só quando NADA muda de inclinação além do arredondamento a favor e nada ligado se mexe (ou o elemento não tem ligados) */
-    var nadaMexe = oa.ok && !oa.resumo.mudaram.length && (kind === "aparelho" ? !oa.resumo.outros : (!ligados || Math.abs(oa.resumo.deslocamento) <= 0.0005));   // hid:ok meio milímetro
+    var nadaMexe = oa.ok && !oa.resumo.mudaram.length && (ancora ? !oa.resumo.outros : (!ligados || Math.abs(oa.resumo.deslocamento) <= 0.0005));   // hid:ok meio milímetro
     if (nadaMexe) return oa;
     var ob = tentar("tubo");
     /* as duas recusas: mostra os DOIS motivos SEM os conselhos de cada uma (um mandava fazer a outra, que também não dá) */
     if (!oa.ok && !ob.ok) { var lm = function (m) { return String(m).replace(/^Mover tudo junto não (é possível|manteve a declividade): ?/, "").replace(/[\s:;,]*\b(ajuste só o tubo|mova tudo junto)\b[^.]*\.?/ig, "").replace(/\s+$/, "").replace(/\.?$/, "."); }; return recusa("Mover tudo junto não dá: " + lm(oa.motivo) + " E ajustar só o tubo também não dá: " + lm(ob.motivo)); }
-    var pedido = kind === "aparelho" ? "o outro lado do tubo " + (dyO > 0 ? "subir " : "baixar ") + cm(dyO) + " cm (e o que está ligado ali acompanha)" : a_ + " " + semId() + " " + (dd > 0 ? "baixar " : "subir ") + cm(dd) + " cm";
-    var cab = kind === "aparelho" ? "O aparelho " + idC + " fica parado." : A_ + " " + nomeCx() + (ligados ? " já tem " + ligados + (ligados === 1 ? " ligação." : " ligações.") : " não tem nada ligado, mas mover tudo junto " + (oa.ok ? "muda a inclinação de outros tubos." : "não dá."));
-    return { ok: false, pergunta: true, motivo: "escolha", erro: "escolha", ops: [], avisos: [], ids: [], apagados: [], deslocamento: kind === "aparelho" ? dyO : dd, ligados: ligados, boca: boca,
-             mensagem: cab + " Para o tubo " + idT + " chegar na boca " + Bc.id + " mantendo " + pct(iT) + "%, precisaria " + pedido + ". Mover tudo junto, ou ajustar só o tubo (que muda a inclinação dele)?",
-             opcoes: [{ modo: "tudo", ok: oa.ok, texto: oa.ok ? "A — Mover tudo junto: " + oa.mensagem : "A — Mover tudo junto: não dá (" + oa.motivo + ")" },
+    var pedido = ancora ? "o outro lado do tubo " + (dyO > 0 ? "subir " : "baixar ") + dist(dyO) + " (e o que está ligado ali acompanha)" : a_ + " " + semId() + " " + (dd > 0 ? "baixar " : "subir ") + dist(dd);
+    var cab = ancora ? (kind === "aparelho" ? "O aparelho " + idC : A_ + " " + nomeCx()) + " fica parad" + (kind === "aparelho" || !fem ? "o" : "a") + "." : A_ + " " + nomeCx() + (ligados ? " já tem " + ligados + (ligados === 1 ? " ligação." : " ligações.") : " não tem nada ligado, mas mover tudo junto " + (oa.ok ? (oa.resumo.mudaram.some(function (id) { return id !== idT; }) ? "muda a inclinação de outros tubos." : "muda a inclinação do próprio tubo.") : "não dá."));
+    /* ⚠ com o elemento PARADO o botão não pode dizer "mover tudo junto" (nada do elemento se move: o tubo é que vem); com ele andando diz quanto */
+    var rotA = ancora ? "A — trazer o tubo (a outra ponta dele " + (dyO > 0 ? "sobe " : "baixa ") + dist(dyO) + "): " : "A — Mover tudo junto (" + a_ + " " + semId() + (dd > 0 ? " baixa " : " sobe ") + dist(dd) + "): ";
+    return { ok: false, pergunta: true, motivo: "escolha", erro: "escolha", ops: [], avisos: [], ids: [], apagados: [], deslocamento: ancora ? dyO : dd, ligados: ligados, boca: boca,
+             mensagem: cab + " Para o tubo " + idT + " chegar na boca " + Bc.id + (i0 <= 5e-4 ? " levando-o de " + pct(i0) + "% à mínima de " + pct(iT) + "%" : " mantendo " + pct(iT) + "%") + ", precisaria " + pedido + ". Mover tudo junto, ou ajustar só o tubo (que muda a inclinação dele)?",   // hid:ok 5e-4 %: tubo sem inclinação
+             opcoes: [{ modo: "tudo", ok: oa.ok, texto: oa.ok ? rotA + oa.mensagem : rotA.replace(/ \(.*$/, ": ").replace(/:\s*$/, "") + ": não dá (" + oa.motivo + ")" },
                       { modo: "tubo", ok: ob.ok, texto: ob.ok ? "B — Ajustar só o tubo: " + ob.mensagem : "B — Ajustar só o tubo: não dá (" + ob.motivo + ")" }] };
   }
 

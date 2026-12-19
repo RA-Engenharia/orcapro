@@ -147,7 +147,15 @@
       });
       var ops = Object.keys(opsMarcar).map(function (k) { return opsMarcar[k]; }).concat(Object.keys(opsAmb).map(function (k) { return opsAmb[k]; }));
       Object.keys(porTipo).forEach(function (k) {
-        var t = porTipo[k], r = BP.editarTipo(estado, t.cat, t.tipoId, t.valores, null, deps || {});
+        var t = porTipo[k];
+        /* parâmetro de TIPO de caixa/ralo (fam:*): a mesma faixa e a mesma mensagem do painel (js/hidfambocas.js) */
+        var HFBg = dep("HidFamBocas", "./hidfambocas.js"), fiG = null;
+        if (HFBg && HFBg.validarValoresTipo && deps && typeof deps.avaliarFam === "function") {
+          res.pecas.forEach(function (pc) { if (!fiG && pc.categoria === t.cat && String(pc.tipoId) === String(t.tipoId)) fiG = arr(estado.familias).filter(function (f) { return String(f.id) === String(pc.id); })[0] || null; });
+          var eG = fiG ? HFBg.validarValoresTipo(estado, deps.avaliarFam, fiG, t.valores) : null;
+          if (eG) { pulados.push({ id: t.tipoId, param: "tipo", motivo: eG }); return; }
+        }
+        var r = BP.editarTipo(estado, t.cat, t.tipoId, t.valores, null, deps || {});
         if (r.ok) ops.push(r.op); else pulados.push({ id: t.tipoId, param: "tipo", motivo: r.motivo });
       });
       var op = !ops.length ? null : (ops.length === 1 ? ops[0] : { op: "lote", id: (deps && typeof deps.novoId === "function" ? String(deps.novoId()) : "subst-" + Date.now().toString(36)), origem: "localizar", ops: ops });

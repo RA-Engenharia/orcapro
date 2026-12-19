@@ -370,6 +370,9 @@
           var p = ctx.res.porId[id]; if (!p) return;
           var k = p.categoria + "|" + p.tipoId; if (vistos[k]) return; vistos[k] = 1;
           var val = {}; val[m[1]] = valor;
+          /* BOCAS DAS FAMÍLIAS DE CAIXA/RALO (18/12/2026): Saida_altura, Entrada_prof e Bocas_abaixo_topo também são de TIPO — mesma faixa e mesma mensagem da instância (js/hidfambocas.js) */
+          var HFBt = global.HidFamBocas, fiT = elDe(ctx.estado, id);
+          if (HFBt && HFBt.validarValoresTipo && fiT && fiT.famId && ctx.deps && ctx.deps.avaliarFam) { var etT = HFBt.validarValoresTipo(ctx.estado, ctx.deps.avaliarFam, fiT, val); if (etT) { falha(etT); return; } }
           var r = BP.editarTipo(ctx.estado, p.categoria, p.tipoId, val, null, ctx.deps);
           if (r.ok) ops.push(r.op); else falha(r.motivo);
         });
@@ -518,6 +521,9 @@
         if (vg === undefined) return { ok: false, erro: "Valor que não vale para este parâmetro." };
         ids.forEach(function (id) { var cg = {}; cg[m[1]] = vg; ops.push({ op: "graute", id: id, campos: cg }); });
       } else if ((m = /^instancia\.inst\.(.+)$/.exec(e))) {
+        /* BOCAS DAS FAMÍLIAS DE CAIXA/RALO (18/12/2026): valor fora do que o corpo guarda NÃO é gravado — a mensagem traz os números (js/hidfambocas.js) */
+        var HFBv = global.HidFamBocas, avFb = ctx.deps && ctx.deps.avaliarFam;
+        if (HFBv && HFBv.validarEdicao && avFb && ctx.estado) { var vb = HFBv.validarEdicao(ctx.estado, avFb, ids, m[1], valor); if (!vb.ok) return { ok: false, erro: vb.erro }; }
         ids.forEach(function (id) { var o = {}; o[m[1]] = valor; ops.push({ op: "instancia", id: id, inst: o }); });
       } else if ((m = /^ajustarAmbiente\.(\w+)$/.exec(e))) {
         /* P2-D: Nome, Número, acabamentos, limite e deslocamentos do AMBIENTE (js/bimambiente.js);
@@ -698,6 +704,9 @@
       var ks = Object.keys(valores || {}).filter(function (k) { return k.indexOf("fam:") === 0; });
       if (!ks.length || !ctx.deps || typeof ctx.deps.avaliarFam !== "function") return null;
       var c = elDe(ctx.estado, mt.rep); if (!c || c.famId == null) return null;
+      /* BOCAS DAS FAMÍLIAS DE CAIXA/RALO (18/12/2026): o "Editar tipo" passa por aqui — mesma faixa e mesma mensagem da instância (js/hidfambocas.js) */
+      var HFBc = global.HidFamBocas;
+      if (HFBc && HFBc.validarValoresTipo) { var vFb = {}; ks.forEach(function (k) { vFb[k] = valores[k]; }); var eFb = HFBc.validarValoresTipo(ctx.estado, ctx.deps.avaliarFam, c, vFb); if (eFb) return eFb; }
       var inst = clone(c.inst || {}), tv = clone(inst.$tipo || {});
       ks.forEach(function (k) { tv[k.slice(4)] = valores[k]; });
       inst.$tipo = tv;
@@ -917,6 +926,8 @@
       try { var HKu = global.HidKitUI, sHk = HKu && HKu.secaoPaleta ? HKu.secaoPaleta(md.ids) : null; if (sHk) tb.appendChild(self._grupoExtra(doc, sHk, !!rec["extra:" + sHk.nome])); } catch (eHk) {}
       /* FAMÍLIAS CAIXAS (14/11/2026): a caixa sifonada LEGADA (projeto salvo) — "Atualizar para as medidas da ficha" (js/hidcaixaficha.js) */
       try { var HCf = global.HidCaixaFicha, sCf = HCf && HCf.secaoPaleta ? HCf.secaoPaleta(md.ids) : null; if (sCf) tb.appendChild(self._grupoExtra(doc, sCf, !!rec["extra:" + sCf.nome])); } catch (eCf) {}
+      /* BOCAS DA CAIXA (18/12/2026): o dado gravado fora da faixa (Entrada prof fundo demais) — aviso com os números e as duas correções (js/hidfambocas.js) */
+      try { var HFBu = global.HidFamBocas, sFb = HFBu && HFBu.secaoPaleta ? HFBu.secaoPaleta(md.ids) : null; if (sFb) tb.appendChild(self._grupoExtra(doc, sFb, !!rec["extra:" + sFb.nome])); } catch (eFb) {}
       if (md.ids.length === 1 && md.pecas[0].id === String(this._tela.uid).slice(5)) arr(typeof this._tela.extras === "function" ? this._tela.extras() : this._tela.extras).forEach(function (s) {   /* P2-C: extras pode ser função (fresca a cada pintura) */ tb.appendChild(self._grupoExtra(doc, s, !!rec["extra:" + s.nome])); });
       raiz.appendChild(tb);
       if (ctx.res.avisos && ctx.res.avisos.length) {

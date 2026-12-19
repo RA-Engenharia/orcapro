@@ -28487,7 +28487,7 @@ html += K.secao({ titulo: "Perguntas frequentes",
 corpoHtml: '<input id="ajuda-q" type="search" aria-label="Buscar na ajuda" placeholder="Buscar na ajuda (ex.: BDI, medição, portal)" value="' + Util.esc(this._ajudaFiltro) + '" style="width:100%;max-width:420px;margin-bottom:12px">' +
 '<div id="ajuda-faq">' + this._ajudaFaqHtml(this._ajudaFiltro) + "</div>" });
 html += K.secao({ titulo: "Ainda precisa de ajuda?", sub: "Fale direto com o Eng. Rogério (CREA-MG 323736) no WhatsApp — resposta rápida em horário comercial.",
-corpoHtml: '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn primary" href="https://wa.me/553492869383" target="_blank" rel="noopener">' + ic("mensagem") + "Falar no WhatsApp</a>" +
+corpoHtml: '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn primary" href="https://wa.me/5534992869383" target="_blank" rel="noopener">' + ic("mensagem") + "Falar no WhatsApp</a>" +
 '<span class="muted" style="font-size:var(--t-micro)">' + ic("camera") + "Tutoriais em vídeo: em breve.</span></div>" });
 return html;
 },
@@ -36384,7 +36384,7 @@ _avisoPlanoSemUsuarios: function () {
 var s = {}; try { s = (typeof Licenca !== "undefined" && Licenca.status) ? (Licenca.status() || {}) : {}; } catch (e) { s = {}; }
 var up = s.upgrade || null;
 var validade = s.expira ? new Date(s.expira).toLocaleDateString("pt-BR") : "";
-var fone = String(s.whatsappRA || "").replace(/\D/g, "") || "553492869383";
+var fone = String(s.whatsappRA || "").replace(/\D/g, "") || "5534992869383";
 var valor = (up && up.valor) ? Number(up.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
 var planoTxt = (up && valor) ? (Util.esc(up.nome || "") + ", R$ " + valor + Util.esc(up.periodo || "")) : "";
 var mxU = Math.max(0, Number(s.usuariosMax) || 0);
@@ -91228,5 +91228,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=b94ca2e211"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=239e840ab7","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=b6f5277b86"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=208dec0b12"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=239e840ab7","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=62f9ed9ffa"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map
