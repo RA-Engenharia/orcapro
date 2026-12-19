@@ -116489,8 +116489,8 @@ var CAT = {
 "lu-tb-glam6": { W: 240, lm: null, K: null, ab: null, mm: { d: 580, h: 540, cabo: 500 }, link: TB + "teto/lustre-slamp/lustre-de-cristal-taschibra-glam-transparente-6xe14/18879" },
 "lu-tb-imperio400": { W: 240, lm: null, K: null, ab: null, mm: { d: 400, h: 650, cabo: 1200 }, link: TB + "teto/pendente-slamp/pendente-taschibra-imperio-400-cristal-transparente-6xe14/18895" },
 "lu-tb-equilibrium6": { W: 240, lm: null, K: null, ab: null, mm: { d: 420, h: 230, cabo: 1100 }, link: TB + "teto/pendente-slamp/pendente-taschibra-equilibrium-6xe27-preta/14320" },
-"fi-st-full19": { W: 19, lm: 2100, K: [2700, 3000, 4000], ab: null, mm: {}, link: ST + "produtos/detalhes/fita-full-led-24v-pro-176" },
-"fi-st-alllight14": { W: 14, lm: 900, K: [4000], ab: null, mm: {}, link: ST + "produtos/detalhes/fita-all-light-24v-pro-387" },
+"fi-st-full19": { W: 19, lm: 2100, K: [2700, 3000, 4000], V: 24, ab: null, mm: {}, link: ST + "produtos/detalhes/fita-full-led-24v-pro-176" },
+"fi-st-alllight14": { W: 14, lm: 900, K: [4000], V: 24, ab: null, mm: {}, link: ST + "produtos/detalhes/fita-all-light-24v-pro-387" },
 "vt-ventisol-windlight": { W: 130, lm: null, K: null, ab: null, mm: { d: 960 }, link: "https://www.telhanorte.com.br/ventilador-de-teto-110v-com-3-pas-wind-light-preto-e-mogno-ventisol-1207105/p" },
 "vt-spirit-led": { W: 135, lm: 800, K: [6500], ab: null, mm: {}, link: "https://www.telhanorte.com.br/ventilador-de-teto-led-repelente-com-controle-3-pas-127v-135w-branco-spirit-1592351/p" },
 "vt-arno-ultimate": { W: 150, lm: null, K: null, ab: null, mm: { d: 1200 }, link: "https://www.buscape.com.br/ventilador-circulador/ventilador-de-teto-arno-ultimate-3-pas" }
@@ -116782,13 +116782,19 @@ descricao: "Fita de LED da sanca ou do perfil: a luz é um emissor linear do com
 parametros: comuns("fita", { tipoLuz: "painel", modelo: "fita_led", instalacao: "sanca", porMetro: true, altura: 2.45, alturaDesc: "Do piso até a fita (dentro da sanca)" }).concat([
 P("Comprimento", "comprimento", 1.0, "Dimensões", "Comprimento da fita", "instancia"),
 P("Direcao", "texto", "cima", "Restrições", "Para onde a fita acende: cima (sanca), frente (+Z) ou baixo", "instancia"),
-P("Largura_fita", "comprimento", 0.01, "Dimensões", "Largura da fita — " + MODEL)
+P("Largura_fita", "comprimento", 0.01, "Dimensões", "Largura da fita — " + MODEL),
+P("Tensao_V", "numero", 0, "Elétrica", "Tensão de alimentação da fita (V cc) — a do driver precisa ser a mesma; 0 = não informada")
 ]),
 tipos: [
 fitaT("full19-2700", "Stella Full LED PRO 19 W/m, 2700 K (IRC 97)", "fi-st-full19", 2700),
 fitaT("full19-3000", "Stella Full LED PRO 19 W/m, 3000 K (IRC 97)", "fi-st-full19", 3000),
 fitaT("full19-4000", "Stella Full LED PRO 19 W/m, 4000 K (IRC 97)", "fi-st-full19", 4000),
-fitaT("alllight14-4000", "Stella All Light COB 14 W/m, 4000 K (IRC 93)", "fi-st-alllight14", 4000)
+fitaT("alllight14-4000", "Stella All Light COB 14 W/m, 4000 K (IRC 93)", "fi-st-alllight14", 4000),
+{ id: "sinapi650-3000", nome: "Fita LED 3000 K, 650 lm/m, 12 V (SINAPI 105547)", fonte: "SINAPI caderno técnico Iluminação Predial e Monitoramento, composição 105547, p. 82",
+valores: { Produto: "", Fonte: "SINAPI caderno técnico Iluminação Predial e Monitoramento: composição 105547 (insumo 45192, p. 82) e driver 105549 (insumo 45219, 12 V, 6 A, 72 W, p. 86)",
+Pendente: "potência (W/m) da fita: a SINAPI não publica — informe a da ficha do fabricante (Potencia_W_m) para a carga e a quantidade de drivers; tensão 12 V é especificação do projeto RA (a do driver 105549 — o insumo da fita não diz): compre a fita de 12 V",
+Fluxo_lm_m: 650, Potencia_W_m: 0, Temperatura_K: 3000, Largura_fita: 0.01,
+Tensao_V: 12 } }
 ],
 conector: { id: "el", nome: "Driver (ponta da fita)", sistema: "eletrica", dn: 20, x: "0", y: "Altura_montagem", z: "0" },
 gerar: function (c, v) {
@@ -116804,7 +116810,7 @@ return [{ k: "painel", x: L / 2, y: A + 0.0012, z: 0, w: L, h: w, rotX: 90, lm: 
 });
 function fitaT(id, nome, prod, K) {
 var p = CAT[prod];
-return { id: id, nome: nome, fonte: p.link, valores: { Produto: prod, Fonte: p.link, Pendente: "", Fluxo_lm_m: p.lm, Potencia_W_m: p.W, Temperatura_K: K } };
+return { id: id, nome: nome, fonte: p.link, valores: { Produto: prod, Fonte: p.link, Pendente: "", Fluxo_lm_m: p.lm, Potencia_W_m: p.W, Temperatura_K: K, Tensao_V: p.V || 0 } };
 }
 defLuz({
 id: "ra-ilum-arandela", kind: "arandela", nome: "Arandela",
@@ -121476,6 +121482,11 @@ L.status = "unidade";
 L.avisos.push("a composição " + cod + " é em " + txt(c.unidade) + " e a quantidade do modelo é em " + (un || "(sem unidade)") + " — não converto: escolha outra composição ou outra medida");
 return L;
 }
+if (c._semPrecoUF && servico.semPrecoPendente) {
+L.status = "pendente"; L.semPrecoUF = true;
+L.avisos.push("a composição " + cod + " não tem preço publicado pela CAIXA nesta UF (o analítico só traz a mão de obra; o material sai com preço zero) — pendente: cote o fornecimento");
+return L;
+}
 if (!(q > 0)) L.avisos.push("quantidade zero: confira as medidas da peça");
 var mo = num(c.custoMO), mat = num(c.custoMAT), eq = num(c.custoEQ), cu = num(c.custoUnitario, mo + mat + eq);
 L.unitario = { mo: mo, mat: mat, eq: eq, total: cu };
@@ -121545,11 +121556,11 @@ linhasOk: nOk, problemas: prob.length };
 }
 function linhaMoAnaloga(s, base, opcoes) {
 var m = s.moDe, q = r4(num(s.quantidade, 0));
-var c = orcar({ id: s.id, codigo: m.codigo, unidade: "UN", quantidade: q, descricao: m.descricao, rotulo: s.rotulo }, base, opcoes);
+var c = orcar({ id: s.id, codigo: m.codigo, unidade: m.unidade || "UN", quantidade: q, descricao: m.descricao, rotulo: s.rotulo }, base, opcoes);
 if (c.status !== "ok" || !c.unitario) return { codigo: "", descricao: "Mão de obra de instalação — " + txt(s.rotulo), unidade: "", unidadeQto: s.unidade, quantidade: q, status: "pendente", horas: [], servico: s.id,
-avisos: ["instalação: a composição análoga " + m.codigo + " (" + txt(m.observacao) + ") não está na base carregada — só o material entra; confira a mão de obra"] };
+avisos: [(m.unidade ? "instalação: a mão de obra da composição " + m.codigo + " não saiu da base carregada (" + (c.status || "?") + ")" : "instalação: a composição análoga " + m.codigo + " (" + txt(m.observacao) + ") não está na base carregada") + " — só o material entra; confira a mão de obra"] };
 var mo = num(c.unitario.mo, 0);
-return { codigo: "MO-ANAL:" + m.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + m.codigo + " (peça análoga) — " + txt(c.descricao), unidade: "UN", unidadeQto: s.unidade, quantidade: q, status: "ok",
+return { codigo: "MO-ANAL:" + m.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + m.codigo + (m.unidade ? "" : " (peça análoga)") + " — " + txt(c.descricao), unidade: m.unidade || "UN", unidadeQto: s.unidade, quantidade: q, status: "ok",
 horas: c.horas, horasTotal: c.horasTotal, duracaoDias: c.duracaoDias, funcaoCritica: c.funcaoCritica, servico: s.id, unitario: { mo: mo, mat: 0, eq: 0, total: mo }, custo: { mo: mo * q, mat: 0, eq: 0, total: mo * q },
 codigoOrigem: "mo-analoga", moAnaloga: m, avisos: ["instalação de " + txt(s.rotulo) + ": só a mão de obra da composição " + m.codigo + " (" + txt(m.observacao) + "); o material está na linha da peça"] };
 }
@@ -122050,9 +122061,20 @@ var BI = dep("BimInst", "./biminst.js");
 if (BI && BI.servicosOrc && estado && estado.instalacoes) BI.servicosOrc(estado, avaliarFam).forEach(function (s) {
 var l;
 var linhasS = null;
-if (s.codigo) { l = arredLinha(orcar({ id: s.id, codigo: s.codigo, unidade: s.unidade, quantidade: s.quantidade, descricao: s.descricao, rotulo: s.rotulo }, base, opcoes)); l.codigoOrigem = "mapa";
+if (s.codigo) { l = arredLinha(orcar({ id: s.id, codigo: s.codigo, unidade: s.unidade, quantidade: s.quantidade, descricao: s.descricao, rotulo: s.rotulo, semPrecoPendente: !!s.mercadoSemPrecoId }, base, opcoes)); l.codigoOrigem = "mapa";
 if (s.moDe) { linhasS = [l].concat(linhasMoComInsumos(s, base, opcoes)); (l.avisos = l.avisos || []).push(s.observacao); }
-else if (s.moFalta) (l.avisos = l.avisos || []).push(s.moFalta); }
+else if (s.moFalta) (l.avisos = l.avisos || []).push(s.moFalta);
+if (l.semPrecoUF && s.mercadoSemPreco && num(s.mercadoSemPreco.valor) > 0) {
+var rmU = s.mercadoSemPreco, qU = r4(s.quantidade), vU = r2(num(rmU.valor) * qU);
+var lMat = { codigo: "REF-MERC:" + rmU.id, descricao: s.rotulo + " — material: " + rmU.texto, unidade: (rmU.unidade || "UN").toUpperCase(), unidadeQto: s.unidade, quantidade: qU, status: "ok", horas: [], servico: s.id,
+unitario: r2(num(rmU.valor)), custo: { mo: 0, mat: vU, eq: 0, total: vU }, codigoOrigem: "mercado", referenciaMercado: rmU,
+avisos: ["a composição SINAPI " + s.codigo + " não tem preço publicado nesta UF: o material pela " + rmU.texto + " — " + rmU.criterio + "; a mão de obra pela própria " + s.codigo + " (analítico)"] };
+lMat.provisorio = { motivo: rmU.provisorio && rmU.motivo ? rmU.motivo : "referência de mercado da fita/driver — conferir com o fornecedor" };
+if (!lMat.provisorio && num(rmU.nFontes, 0) === 1) lMat.provisorio = { motivo: "1 fonte — conferir" };
+linhasS = [lMat, arredLinha(linhaMoAnaloga({ id: s.id, rotulo: s.rotulo, unidade: s.unidade, quantidade: s.quantidade,
+moDe: { codigo: s.codigo, unidade: l.unidade, descricao: l.descricao, observacao: "a própria composição " + s.codigo + ", sem preço de material nesta UF" } }, base, opcoes))];
+}
+else if (l.semPrecoUF) { l.faltaMercado = true; l.avisos.push("a referência de mercado do material (" + s.mercadoSemPrecoId + ") não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"); } }
 else if (s.referenciaMercado && num(s.referenciaMercado.valor) > 0) {
 var rm = s.referenciaMercado, qm = r4(s.quantidade), vt = r2(num(rm.valor) * qm);
 l = { codigo: "REF-MERC:" + rm.id, descricao: s.rotulo + " — " + rm.texto, unidade: (rm.unidade || "UN").toUpperCase(), unidadeQto: s.unidade, quantidade: qm, status: "ok", horas: [], servico: s.id,
@@ -122146,6 +122168,9 @@ return { codigo: String(cod), descricao: ins.descricao, unidade: ins.unidade, cu
 _precoFonte: "insumo", _precoAviso: "insumo SINAPI " + cod + " (não é composição): só o fornecimento, pelo preço do insumo (" + ins.origem + ")" };
 }
 var s = sintetico && sintetico.obter ? sintetico.obter(cod) : null, cu = s ? num(s.custoUnitario, NaN) : NaN;
+if (!s && sintetico && typeof sintetico.obterSemPreco === "function" && sintetico.obterSemPreco(cod)) {
+var sp0 = {}; Object.keys(a).forEach(function (k) { sp0[k] = a[k]; }); sp0._semPrecoUF = true; return sp0;
+}
 if (!s || !isFinite(cu) || Math.abs(cu - num(a.custoUnitario)) < 0.005) return a;
 var t = num(a.custoMO) + num(a.custoMAT) + num(a.custoEQ), c = {};
 Object.keys(a).forEach(function (k) { c[k] = a[k]; });
@@ -122193,7 +122218,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrcModelo;
 try {
 (function (global) {
 "use strict";
-var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1072,
+var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1074,
 chaves: {
 "adaptador_caixa|pvc_soldavel|agua:reservacao|110x4": [["94715","UN","ADAPTADOR COM FLANGES LIVRES, PVC, SOLDÁVEL, DN 110 MM X 4\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "adaptador_caixa|pvc_soldavel|agua:reservacao|20x1/2": [["94783","UN","ADAPTADOR COM FLANGE E ANEL DE VEDAÇÃO, PVC, SOLDÁVEL, DN 20 MM X 1/2\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO.",{}]],
@@ -122408,6 +122433,7 @@ chaves: {
 "curva90|pvc_soldavel|agua:reservacao|60": [["94681","UN","CURVA 90 GRAUS, PVC, SOLDÁVEL, DN 60 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "curva90|pvc_soldavel|agua:reservacao|75": [["94683","UN","CURVA 90 GRAUS, PVC, SOLDÁVEL, DN 75 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
 "curva90|pvc_soldavel|agua:reservacao|85": [["94685","UN","CURVA 90 GRAUS, PVC, SOLDÁVEL, DN 85 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
+"driver_fita|slim|12v|72": [["105549","UN","DRIVER SLIM PARA FITA LED - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
 "interruptor|bipolar|10a|1": [["91980","UN","INTERRUPTOR BIPOLAR (1 MÓDULO), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91981","UN","INTERRUPTOR BIPOLAR (1 MÓDULO), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
 "interruptor|intermediario|10a|1": [["91978","UN","INTERRUPTOR INTERMEDIÁRIO (1 MÓDULO), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91979","UN","INTERRUPTOR INTERMEDIÁRIO (1 MÓDULO), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
 "interruptor|paralelo|10a|1": [["91954","UN","INTERRUPTOR PARALELO (1 MÓDULO), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91955","UN","INTERRUPTOR PARALELO (1 MÓDULO), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
@@ -122801,6 +122827,7 @@ chaves: {
 "juncao|pvc_serie_r|pluvial:ramal|50": [["89563","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "juncao|pvc_serie_r|pluvial:ramal|75": [["89565","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 X 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
 "luminaria|arandela_tartaruga|parede|6": [["97607","UN","LUMINÁRIA ARANDELA TIPO TARTARUGA, DE SOBREPOR, COM 1 LÂMPADA LED DE 6 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+"luminaria|fita_led|3000k_650lm|-": [["105547","M","FITA LED - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
 "luminaria|painel_60x60|embutir|-": [["105542","UN","LUMINÁRIA LED DE EMBUTIR - QUADRADA 60X60CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
 "luminaria|painel_60x60|sobrepor|-": [["105543","UN","LUMINÁRIA LED DE SOBREPOR - QUADRADA *60X60*CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
 "luminaria|plafon_circular|sobrepor|12/13": [["103782","UN","LUMINÁRIA TIPO PLAFON CIRCULAR, DE SOBREPOR, COM LED DE 12/13 W - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
@@ -125496,6 +125523,14 @@ if (!g) { g = acs[k] = { acessorio: a.acessorio, nome: ACESSORIOS[a.acessorio].n
 g.n++; g.ids.push(a.id); sis(a.sistema).pecas++;
 });
 dispositivosDo(estado, avaliarFam).forEach(function (d) {
+if (d.item.material === "fita_led" && d.item.composicoes) {
+d.item.composicoes.forEach(function (cp) {
+var kf = ["fita", cp.codigo || "", cp.status, cp.rotulo, cp.unidadeQto].join("|"), gf = dsp[kf];
+if (!gf) { gf = dsp[kf] = { peca: d.item.peca, nome: DISPOSITIVOS[d.item.peca].nome, material: d.item.material, aplicacao: d.item.aplicacao, dn: d.item.dn, n: 0, ids: [], quantidade: 0, unidade: cp.unidadeQto || "un", aDefinir: !!cp.aDefinir, sinapi: cp, rotulo: cp.rotulo }; ordD.push(kf); }
+gf.n++; gf.ids.push(d.id); if (cp.aDefinir || gf.quantidade === null) gf.quantidade = null; else gf.quantidade += cp.qtd != null ? cp.qtd : 1;
+});
+return;
+}
 var it = d.item, k = [it.peca, it.material, it.aplicacao, it.dn, it.placa || "", it.corrente || "", it.composicoes ? it.composicoes.map(function (c) { return c.codigo; }).join("+") : ""].join("|");
 var g = dsp[k];
 if (!g) { g = dsp[k] = { peca: it.peca, nome: DISPOSITIVOS[it.peca].nome, material: it.material, aplicacao: it.aplicacao, dn: it.dn, placa: it.placa, corrente: it.corrente, n: 0, ids: [], sinapi: it.composicoes ? it.composicoes[0] : sinapiDe(it), rotulo: rotuloP12(it) }; if (it.composicoes) g.composicoes = it.composicoes; ordD.push(k); }
@@ -125531,7 +125566,8 @@ var R = rede(estado, avaliarFam), out = [];
 function linha(id, it, q, un, sp) {
 var o = { id: id, rotulo: sp.rotulo || rotuloItem(it), unidade: un, quantidade: q };
 if (sp.status === "ok") { o.codigo = sp.codigo; o.descricao = sp.descricao; o.alternativas = sp.alternativas; if (sp.observacao) o.observacao = sp.observacao;
-if (sp.moDe) o.moDe = sp.moDe; if (sp.moFalta) o.moFalta = sp.observacao; }
+if (sp.moDe) o.moDe = sp.moDe; if (sp.moFalta) o.moFalta = sp.observacao;
+if (sp.mercadoSemPreco) { o.mercadoSemPrecoId = sp.mercadoSemPreco; var PMs = global.HidPrecoMercado || null, rmS = PMs && PMs.ref ? PMs.ref(sp.mercadoSemPreco) : null; if (rmS) o.mercadoSemPreco = rmS; } }
 else {
 o.codigo = ""; o.motivo = sp.motivo;
 var rm = refMercado(it); if (rm) { o.referenciaMercado = rm; var moL = moAnalogaDe(it); if (moL) { if (moL.falta) o.moFalta = moL.texto; else o.moDe = moL; } }
@@ -125563,7 +125599,7 @@ var pl = prolongadorDe(p); if (pl) linha(p.id, pl.item, pl.n, "un", pl.sinapi);
 });
 arr(R.acessorios).forEach(function (a) { var it = itemAcessorio(a); linha(a.id, it, 1, "un", sinapiDe(it)); });
 dispositivosDo(estado, avaliarFam).forEach(function (d) {
-if (d.item.composicoes) { d.item.composicoes.forEach(function (cp) { linha(d.id, d.item, cp.qtd != null ? cp.qtd : 1, "un", cp); }); return; }
+if (d.item.composicoes) { d.item.composicoes.forEach(function (cp) { linha(d.id, d.item, cp.qtd != null ? cp.qtd : 1, cp.unidadeQto || "un", cp); }); return; }
 linha(d.id, d.item, 1, "un", sinapiDe(d.item));
 });
 var trPorId = {}; R.trechos.forEach(function (t) { trPorId[t.id] = t; });
@@ -125843,7 +125879,35 @@ if (it && it.peca === "interruptor") { var cps = composInterruptor(it, f); if (c
 if (it && /^caixa_/.test(it.peca) && caixaJaTemPeca(estado, f, av)) return;
 if (it) out.push({ id: f.id, item: it, av: av, inst: f });
 });
+fitaSanca(out);
 return out;
+}
+var DRIVER_W = 72, FOLGA_DRIVER = 1.2, LARG_MAX_FITA = 0.010;
+function fitaSanca(lista) {
+var grupos = {}, ordem = [];
+lista.forEach(function (d) {
+var it = d.item, v = (d.av && d.av.valores) || {};
+if (!it || it.peca !== "luminaria" || it.material !== "fita_led") return;
+var L = Math.max(0, num(v.Comprimento, 0)), K = num(v.Temperatura_K, 0), lm = num(v.Fluxo_lm_m, 0), wm = num(v.Potencia_W_m, 0), lg = num(v.Largura_fita, NaN), V = num(v.Tensao_V, 0);
+var lgOk = isFinite(lg) && lg > 0 && lg <= LARG_MAX_FITA + 1e-9;
+var igual = K === 3000 && lm === 650 && lgOk, itF = { peca: "luminaria", material: "fita_led", aplicacao: "3000k_650lm", dn: "-" };
+var sF = igual ? sinapiDe(itF) : { status: "pendente", motivo: "a SINAPI só tem a fita LED 3000 K, 650 lm/m, até 10 mm de largura (105547, insumo 45192); esta fita (" + (K || "?") + " K, " + (lm || "?") + " lm/m, " + (isFinite(lg) && lg > 0 ? Math.round(lg * 1000) + " mm" : "largura não informada") + ") fica pendente — troque o tipo para a fita da SINAPI ou orce à parte (nunca a parecida)" };
+if (igual) sF.mercadoSemPreco = "fita_led|3000k_650lm";
+sF.rotulo = "Fita LED " + (K || "?") + " K, " + (lm || "?") + " lm/m (sanca)"; sF.qtd = L; sF.unidadeQto = "m";
+it.composicoes = [sF];
+var g0 = txt(d.inst && d.inst.inst && d.inst.inst.Sanca) || d.id;
+if (!grupos[g0]) { grupos[g0] = { primeiro: d, W: 0, semW: false, todas12: true, L: 0 }; ordem.push(g0); }
+var g = grupos[g0]; g.L += L; if (wm > 0) g.W += wm * L; else g.semW = true; if (V !== 12) g.todas12 = false;
+});
+ordem.forEach(function (k) {
+var g = grupos[k], itD = { peca: "driver_fita", material: "slim", aplicacao: "12v", dn: String(DRIVER_W) }, sD;
+if (!g.todas12) sD = { status: "pendente", aDefinir: true, motivo: "driver: a SINAPI só tem o driver slim de 12 V, 72 W (105549) — a fita desta sanca não é de 12 V (Tensao_V); orce o driver da tensão dela à parte" };
+else if (!(g.L > 0)) sD = { status: "pendente", aDefinir: true, motivo: "driver: a fita desta sanca está com comprimento zero" };
+else if (g.semW) sD = { status: "pendente", aDefinir: true, motivo: "quantidade de drivers A DEFINIR: a potência da fita (W/m) não está informada — a SINAPI não publica; informe Potencia_W_m na fita (ficha do fabricante) e o orçamento conta 1 driver 105549 a cada " + DRIVER_W + " W com folga de 20 %" };
+else { sD = sinapiDe(itD); sD.mercadoSemPreco = "driver_fita|12v_72w"; sD.qtd = Math.max(1, Math.ceil(FOLGA_DRIVER * g.W / DRIVER_W - 1e-9)); sD.observacao = "fita " + (Math.round(g.W * 100) / 100) + " W × 1,2 = " + (Math.round(FOLGA_DRIVER * g.W * 100) / 100) + " W ÷ " + DRIVER_W + " W por driver (folga de 20 %, critério RA nível C)"; }
+sD.rotulo = (g.todas12 ? "Driver slim para fita LED, 12 V, 72 W (sanca)" : "Driver para fita LED da tensão da fita (sanca)") + (sD.aDefinir ? " — quantidade a definir" : ""); if (sD.aDefinir) sD.qtd = null; sD.unidadeQto = "un";
+g.primeiro.item.composicoes.push(sD);
+});
 }
 var INT_COMBO = { "paralelo1+simples1": ["91957", "91956", "INTERRUPTOR SIMPLES (1 MÓDULO) COM INTERRUPTOR PARALELO (1 MÓDULO)"], "paralelo2+simples1": ["91963", "91962", "INTERRUPTOR SIMPLES (1 MÓDULO) COM INTERRUPTOR PARALELO (2 MÓDULOS)"],
 "paralelo1+simples2": ["91965", "91964", "INTERRUPTOR SIMPLES (2 MÓDULOS) COM INTERRUPTOR PARALELO (1 MÓDULO)"], "paralelo2+simples2": ["91973", "91972", "INTERRUPTOR SIMPLES (2 MÓDULOS) COM INTERRUPTOR PARALELO (2 MÓDULOS)"],
@@ -126099,7 +126163,16 @@ linhas.push({ id: k.id, categoria: P.sistemas[0] === "eletrica" ? "Dispositivos 
 comprimento: null, quantidade: 1, unidade: "un", codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
 });
 dispositivosDo(estado, avaliarFam).forEach(function (d) {
-var s0 = sit(d.id), D = DISPOSITIVOS[d.item.peca];
+var D = DISPOSITIVOS[d.item.peca];
+if (d.item.composicoes) {
+d.item.composicoes.forEach(function (cp) {
+var ok0 = cp.status === "ok", un = cp.unidadeQto || "un", q = cp.qtd != null ? cp.qtd : 1;
+linhas.push({ id: d.id, categoria: D.categoria, tipo: cp.rotulo || (d.av && d.av.tipo ? d.av.tipo.nome : D.nome), sistema: "Elétrica", nomeSistema: "", tamanho: d.item.dn,
+comprimento: un === "m" ? q : null, quantidade: cp.aDefinir ? null : q, unidade: un, codigo: ok0 ? cp.codigo : "", situacao: ok0 ? "ok" : "pendente", motivo: ok0 ? "" : (cp.motivo || "") });
+});
+return;
+}
+var s0 = sit(d.id);
 linhas.push({ id: d.id, categoria: D.categoria, tipo: (d.av && d.av.tipo ? d.av.tipo.nome : D.nome), sistema: "Elétrica", nomeSistema: "", tamanho: d.item.dn,
 comprimento: null, quantidade: 1, unidade: "un", codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
 });
@@ -147236,7 +147309,13 @@ return true;
 calcular: function () {
 var base = this.base(), est = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
 if (!base || !est || !global.OrcModelo) return null;
-return OrcModelo.doModelo(est.estado, BIM.familiaAvaliar, base, this.opcoes());
+var r = OrcModelo.doModelo(est.estado, BIM.familiaAvaliar, base, this.opcoes()), self = this;
+var K = global.Carregar, falta = r && (r.elementos || []).some(function (x) { return (x.linhas || []).some(function (l) { return l && l.faltaMercado; }); });
+if (falta && !global.HidPrecoMercado && !this._hidroPedido && K && K.grupo && K.temGrupo && K.temGrupo("hidro")) {
+this._hidroPedido = true;
+K.grupo("hidro").then(function () { self.aoMudarModelo(); }, function () { self._hidroPedido = false; });
+}
+return r;
 },
 aoMudarModelo: function () {
 var self = this; clearTimeout(this._t);
@@ -147897,7 +147976,7 @@ h += "</tbody></table>";
 }
 if (q.dispositivos && q.dispositivos.length) {
 h += '<b>Dispositivos elétricos, luminárias e quadros</b><table class="tbl" data-inst="dispositivos" style="font-size:12px;margin:4px 0 10px"><thead><tr><th>Item</th><th>Qtd</th><th>SINAPI</th></tr></thead><tbody>';
-q.dispositivos.forEach(function (g) { var cps = Array.isArray(g.composicoes) && g.composicoes.length ? g.composicoes : null; h += "<tr><td>" + esc(g.rotulo) + "</td><td>" + g.n + "</td><td>" + (cps ? cps.map(function (cp) { return spH(cp) + " × " + (g.n * (cp.qtd != null ? cp.qtd : 1)); }).join(" + ") : spH(g.sinapi)) + "</td></tr>"; });
+q.dispositivos.forEach(function (g) { var cps = Array.isArray(g.composicoes) && g.composicoes.length ? g.composicoes : null; h += "<tr><td>" + esc(g.rotulo) + "</td><td>" + (g.aDefinir ? "a definir" : g.quantidade != null ? fmt(g.quantidade, 2) + " " + esc(g.unidade || "un") : g.n) + "</td><td>" + (cps ? cps.map(function (cp) { return spH(cp) + " × " + (g.n * (cp.qtd != null ? cp.qtd : 1)); }).join(" + ") : spH(g.sinapi)) + "</td></tr>"; });
 h += "</tbody></table>";
 }
 var S = I.sistemas(est.estado, b.familiaAvaliar);
@@ -263491,7 +263570,7 @@ var cS = I.reduce(function (m, p) { return [m[0] + num(p.x, 0) / I.length, m[1] 
 if (!dentro(cS, a.pts) || num(s.cota, 0) < num(a.base, 0) || num(s.cota, 0) > num(a.base, 0) + 8) return;
 sancaFeita[s.id] = 1;
 if (arr(est.familias).some(function (f) { return f && f.famId === "ra-ilum-fita" && f.inst && String(f.inst.Sanca) === String(s.id); })) return;
-var hF = r4(num(s.cotaFaixa, 0) - 0.015 - num(a.base, 0)), tipoF = "full19-3000", idsF = [], Lt = 0, x00 = null, z00 = null;
+var hF = r4(num(s.cotaFaixa, 0) - 0.015 - num(a.base, 0)), tipoF = "sinapi650-3000", idsF = [], Lt = 0, x00 = null, z00 = null;
 for (var kf = 0; kf < I.length; kf++) {
 var p0 = I[kf], p1 = I[(kf + 1) % I.length], dx = num(p1.x, 0) - num(p0.x, 0), dz = num(p1.z, 0) - num(p0.z, 0), Lr = Math.sqrt(dx * dx + dz * dz);
 if (!(Lr > 0.05)) continue;
@@ -263508,9 +263587,9 @@ var avF = null; try { avF = typeof aval === "function" ? aval("ra-ilum-fita", ti
 var wm = num(avF && avF.valores && avF.valores.Potencia_W_m, 0), pF = wm * Lt;
 res.luz.lancado++; res.sanca = { id: s.id, fitas: idsF.length, metros: r4(Lt), potenciaW: r4(pF) };
 itens.push({ id: idsF[0], tipo: "luminaria", ambiente: a.id, ambienteNome: a.nome, tipoId: tipoF, altura: hF, caixa: idsF[0] + "-cx", origem: "sanca " + s.id, fitas: idsF,
-regras: ["sanca " + s.id + " com luz indireta: fita de LED em " + idsF.length + " lado(s), " + f2(Lt) + " m, atrás da testeira e acendendo para a faixa de cima — " + R.rotuloNivel("C") + " (padrão RA: Stella Full LED PRO 3000 K)",
-wm ? "potência " + f2(wm) + " W/m × " + f2(Lt) + " m = " + f2(pF) + " W (catálogo do fabricante, na família); driver de no mínimo " + f2(pF * 1.2) + " W (folga de 20 % — " + R.rotuloNivel("C") + ")" : "potência: a da ficha da fita (W/m × comprimento, na família)",
-"o ponto do driver: caixa octogonal acima da faixa, no começo do 1º lado; a tensão do driver (12 ou 24 V) e o comprimento máximo por alimentação vêm da ficha da fita — confira antes de comprar",
+regras: ["sanca " + s.id + " com luz indireta: fita de LED em " + idsF.length + " lado(s), " + f2(Lt) + " m, atrás da testeira e acendendo para a faixa de cima — " + R.rotuloNivel("C") + " (padrão RA: fita LED 3000 K, 650 lm/m, 12 V, a da SINAPI 105547)",
+wm ? "potência " + f2(wm) + " W/m × " + f2(Lt) + " m = " + f2(pF) + " W (na família); driver de no mínimo " + f2(pF * 1.2) + " W (folga de 20 % — " + R.rotuloNivel("C") + ")" : "potência (W/m): a SINAPI não publica — informe a da ficha na fita (Potencia_W_m) para contar os drivers 105549 (12 V, 72 W, um a cada 72 W com folga de 20 %)",
+"o ponto do driver: caixa octogonal acima da faixa, no começo do 1º lado; driver slim 12 V, 72 W (SINAPI 105549); o comprimento máximo por alimentação vem da ficha da fita — confira antes de comprar",
 "comando próprio (\"Ligar a iluminação\" faz o comando Sanca: uma tecla a mais no interruptor do ambiente)"] });
 });
 var intEx = pontosDe(a, "interruptor");
@@ -263629,6 +263708,16 @@ avisos.push("\"" + a.nome + "\": a caixa " + cx.id + " estava sem o ponto (apaga
 }
 });
 porAmb.push(res);
+});
+var usadosFora = {};
+L.aparelhos.filter(function (ap) { return !ap.amb; }).forEach(function (ap) {
+var d = R.comPlaca ? R.comPlaca(ap.def, ap.f && ap.f.inst, ap.va, ap.irmaos) : ap.def, Q = R.tueDe(d, num(ap.f.inst && ap.f.inst.Capacidade_BTUh, num(ap.va.Capacidade_BTUh, 0)), C), dMax = C.distTue.valor;
+var pref0 = "elee-" + ap.chave, perto0 = function (q) { return (q.id === pref0 || !q.auto) && q.pav === ap.pav && dist(q.p, ap.p) <= dMax + 1e-6; };
+var ja = L.pontos.filter(function (p) { return p.kind === "tomada" && !usadosFora[p.id] && perto0(p) && serveTue(Q, p); })[0] ||
+L.caixas.filter(function (c) { return !c.dono && !usadosFora[c.id] && perto0(c) && serveTue(Q, c); })[0];
+if (ja) { usadosFora[ja.id] = 1; return; }
+pend.push({ ambiente: null, aparelho: ap.id, texto: d.rotulo + " (" + ap.id + ") fica fora de todo ambiente do modelo (sobre a laje, no telhado ou na área externa sem ambiente): o lançador não põe ponto fora de cômodo — lance à mão " +
+(Q.tom && Q.tom.ligacao === "direta" ? "a ligação direta" : "a tomada de uso específico") + " a até " + f2(dMax) + " m dele" + (Q.potW ? " (" + f2(Q.potW) + " W)" : "") + "." });
 });
 var lote = ops.length ? { op: "lote", id: "ele-" + (o.loteId || Date.now().toString(36)), origem: "pontos-eletricos", pedido: "Lançar pontos elétricos", ops: ops } : null;
 var resumo = { luminarias: 0, tug: 0, tue: 0, interruptores: 0, ambientes: alvo.length };
@@ -282548,7 +282637,7 @@ return s;
 function sMateriais(A, opc, mats) {
 var s = new Sec("materiais", "12. Lista de materiais (resumo)"), P = PL();
 if (!mats || !mats.length) { s.p("Lista de materiais: veja a planilha (.xlsx) deste projeto."); return s; }
-s.tab("Materiais por item", ["Item", "Un.", "Quantidade", "Código SINAPI", "Situação"], mats.map(function (m) { return [m.item, m.unidade, br(m.quantidade, 2), m.codigo || "pendente", m.situacao]; }), ["", "", "r", "", ""]);
+s.tab("Materiais por item", ["Item", "Un.", "Quantidade", "Código SINAPI", "Situação"], mats.map(function (m) { return [m.item, m.unidade, m.quantidade === null ? "a definir" : br(m.quantidade, 2), m.codigo || "pendente", m.situacao]; }), ["", "", "r", "", ""]);
 s.p("Quantidades do cálculo (cabo por seção e cor, disjuntores, DR, DPS) e do modelo 3D (eletrodutos, caixas, dispositivos). Detalhe, origem e fonte do preço: planilha .xlsx, aba \"Lista de materiais\". Nada é cobrado duas vezes: o cabo é do projeto de circuitos; o eletroduto, a caixa e o quadro, do modelo.");
 void P; return s;
 }
@@ -282940,7 +283029,7 @@ opc = opc || {}; var out = [], T = TB(), ECm = EC();
 var fontePrecoBase = T ? T.FONTES.SINAPI : "SINAPI";
 function add(item, un, q, cod, sit, origem, obs, motivo) {
 var pr = typeof opc.preco === "function" && cod ? opc.preco(cod) : null;
-out.push({ item: txt(item), unidade: un, quantidade: fin(q) ? Math.round(q * 10000) / 10000 : 0, codigo: cod || "", situacao: sit, origem: origem,
+out.push({ item: txt(item), unidade: un, quantidade: fin(q) ? Math.round(q * 10000) / 10000 : (q === null ? null : 0), codigo: cod || "", situacao: sit, origem: origem,
 preco: pr && fin(pr.valor) ? pr.valor : null, fontePreco: pr && pr.fonte ? txt(pr.fonte) : (cod ? fontePrecoBase + " — composição " + cod + " (preço no Orçamento do modelo)" : "sem composição: sem preço"), observacao: txt(obs || ""), motivo: txt(motivo || "") });
 }
 var serv = opc.servicos;
@@ -282961,13 +283050,13 @@ var qto = opc.qto;
 if (!qto && opc.estado) { var BI = dep("BimInst", "./biminst.js"); if (BI && BI.qto) { try { qto = BI.qto(opc.estado, opc.avaliarFam); } catch (e3) { qto = null; } } }
 function linhaQto(g, un) {
 var s = g.sinapi || {}, cod = s.codigo || "", sit = cod && s.status === "ok" ? "ok" : "pendente";
-add(s.rotulo || g.rotulo || g.nome || g.peca, un, g.quantidade != null ? g.quantidade : g.n, cod, sit, "modelo 3D (BimInst.qto)", g.mercado ? "referência de mercado disponível" : "", cod ? "" : (s.motivo || s.descricao || "sem composição SINAPI"));
+add(s.rotulo || g.rotulo || g.nome || g.peca, un, g.aDefinir ? null : (g.quantidade != null ? g.quantidade : g.n), cod, sit, "modelo 3D (BimInst.qto)", g.mercado ? "referência de mercado disponível" : "", cod ? "" : (s.motivo || s.descricao || "sem composição SINAPI"));
 }
 var temQuadroQto = false;
 if (qto) {
 arr(qto.tubos).filter(function (g) { return g.sistema === "eletrica"; }).forEach(function (g) { linhaQto(g, "m"); });
 arr(qto.pecas).filter(function (g) { return g.sistema === "eletrica"; }).forEach(function (g) { linhaQto(g, "un"); });
-arr(qto.dispositivos).forEach(function (g) { if (g.peca === "quadro") temQuadroQto = true; linhaQto(g, "un"); });
+arr(qto.dispositivos).forEach(function (g) { if (g.peca === "quadro") temQuadroQto = true; linhaQto(g, g.unidade || "un"); });
 if (!qto.caboDoProjeto) arr(qto.cabos).forEach(function (g) { linhaQto(g, "m"); });
 }
 if (!temQuadroQto && A && A.ok && A.quadroModelo) add("Quadro de distribuição " + (A.quadroModelo.material === "pvc" ? "PVC" : "aço") + " de " + A.quadroModelo.instalacao + ", " + A.quadroModelo.espacos + " espaços", "un", 1, A.quadroModelo.codigo, "ok", "projeto de circuitos (quadro escolhido)", "o modelo 3D não trouxe o quadro: entra pelo projeto", "");
@@ -283124,7 +283213,7 @@ var l = cabecalho(ws, "Lista de materiais", N, opc);
 var h = ws.getRow(l++); ["Item", "Un.", "Quantidade", "Código SINAPI", "Situação", "Origem", "Preço unit. (R$)", "Total (R$)", "Fonte do preço", "Observação"].forEach(function (t, i) { h.getCell(i + 1).value = t; }); cab(h);
 var p0 = l, semCodigo = 0, comPreco = 0;
 mats.forEach(function (m) {
-var row = ws.getRow(l); row.getCell(1).value = txt(m.item); row.getCell(1).alignment = { wrapText: true, vertical: "top" }; row.getCell(2).value = m.unidade; valor(row, 3, m.quantidade, NUM);
+var row = ws.getRow(l); row.getCell(1).value = txt(m.item); row.getCell(1).alignment = { wrapText: true, vertical: "top" }; row.getCell(2).value = m.unidade; valor(row, 3, m.quantidade === null ? "a definir" : m.quantidade, NUM);
 row.getCell(4).value = m.codigo || "pendente"; row.getCell(5).value = m.situacao === "ok" ? "ok" : (m.situacao === "provisório" ? "provisório — cotar" : "PENDENTE"); row.getCell(6).value = txt(m.origem);
 if (fin(m.preco)) { valor(row, 7, m.preco, NUM); formula(ctx, row, 8, "C" + l + "*G" + l, m.quantidade * m.preco, NUM); comPreco++; } else { row.getCell(7).value = "-"; row.getCell(8).value = "-"; }
 row.getCell(9).value = txt(m.fontePreco); row.getCell(10).value = txt([m.observacao, m.motivo].filter(Boolean).join(" — ")); row.getCell(9).alignment = row.getCell(10).alignment = { wrapText: true, vertical: "top" };

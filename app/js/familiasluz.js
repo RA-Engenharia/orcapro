@@ -83,8 +83,8 @@
     "lu-tb-glam6": { W: 240, lm: null, K: null, ab: null, mm: { d: 580, h: 540, cabo: 500 }, link: TB + "teto/lustre-slamp/lustre-de-cristal-taschibra-glam-transparente-6xe14/18879" },
     "lu-tb-imperio400": { W: 240, lm: null, K: null, ab: null, mm: { d: 400, h: 650, cabo: 1200 }, link: TB + "teto/pendente-slamp/pendente-taschibra-imperio-400-cristal-transparente-6xe14/18895" },
     "lu-tb-equilibrium6": { W: 240, lm: null, K: null, ab: null, mm: { d: 420, h: 230, cabo: 1100 }, link: TB + "teto/pendente-slamp/pendente-taschibra-equilibrium-6xe27-preta/14320" },
-    "fi-st-full19": { W: 19, lm: 2100, K: [2700, 3000, 4000], ab: null, mm: {}, link: ST + "produtos/detalhes/fita-full-led-24v-pro-176" },
-    "fi-st-alllight14": { W: 14, lm: 900, K: [4000], ab: null, mm: {}, link: ST + "produtos/detalhes/fita-all-light-24v-pro-387" },
+    "fi-st-full19": { W: 19, lm: 2100, K: [2700, 3000, 4000], V: 24, ab: null, mm: {}, link: ST + "produtos/detalhes/fita-full-led-24v-pro-176" },
+    "fi-st-alllight14": { W: 14, lm: 900, K: [4000], V: 24, ab: null, mm: {}, link: ST + "produtos/detalhes/fita-all-light-24v-pro-387" },
     "vt-ventisol-windlight": { W: 130, lm: null, K: null, ab: null, mm: { d: 960 }, link: "https://www.telhanorte.com.br/ventilador-de-teto-110v-com-3-pas-wind-light-preto-e-mogno-ventisol-1207105/p" },
     "vt-spirit-led": { W: 135, lm: 800, K: [6500], ab: null, mm: {}, link: "https://www.telhanorte.com.br/ventilador-de-teto-led-repelente-com-controle-3-pas-127v-135w-branco-spirit-1592351/p" },
     "vt-arno-ultimate": { W: 150, lm: null, K: null, ab: null, mm: { d: 1200 }, link: "https://www.buscape.com.br/ventilador-circulador/ventilador-de-teto-arno-ultimate-3-pas" }
@@ -397,13 +397,24 @@
     parametros: comuns("fita", { tipoLuz: "painel", modelo: "fita_led", instalacao: "sanca", porMetro: true, altura: 2.45, alturaDesc: "Do piso até a fita (dentro da sanca)" }).concat([
       P("Comprimento", "comprimento", 1.0, "Dimensões", "Comprimento da fita", "instancia"),
       P("Direcao", "texto", "cima", "Restrições", "Para onde a fita acende: cima (sanca), frente (+Z) ou baixo", "instancia"),
-      P("Largura_fita", "comprimento", 0.01, "Dimensões", "Largura da fita — " + MODEL)
+      P("Largura_fita", "comprimento", 0.01, "Dimensões", "Largura da fita — " + MODEL),
+      P("Tensao_V", "numero", 0, "Elétrica", "Tensão de alimentação da fita (V cc) — a do driver precisa ser a mesma; 0 = não informada")
     ]),
     tipos: [
       fitaT("full19-2700", "Stella Full LED PRO 19 W/m, 2700 K (IRC 97)", "fi-st-full19", 2700),
       fitaT("full19-3000", "Stella Full LED PRO 19 W/m, 3000 K (IRC 97)", "fi-st-full19", 3000),
       fitaT("full19-4000", "Stella Full LED PRO 19 W/m, 4000 K (IRC 97)", "fi-st-full19", 4000),
-      fitaT("alllight14-4000", "Stella All Light COB 14 W/m, 4000 K (IRC 93)", "fi-st-alllight14", 4000)
+      fitaT("alllight14-4000", "Stella All Light COB 14 W/m, 4000 K (IRC 93)", "fi-st-alllight14", 4000),
+      /* ⚠ a fita da SINAPI (18/12/2026, decisão do Rogério: "fita igual à SINAPI"). As Stella acima são de 24 V e 2100/900 lm/m: nenhuma
+         casa com a 105547 (insumo 45192: 3000 K, 650 lm, até 10 mm, por metro) nem com o driver 105549 (12 V, 72 W). Esta é a fita que o
+         Lançar pontos põe na sanca e a que o orçamento liga à 105547 + drivers 105549 (js/biminst.js fitaSanca). A potência (W/m) a SINAPI
+         não publica: fica 0 = pendente — a carga do ponto sai do ambiente e a quantidade de drivers fica pendente até alguém informar. */
+      { id: "sinapi650-3000", nome: "Fita LED 3000 K, 650 lm/m, 12 V (SINAPI 105547)", fonte: "SINAPI caderno técnico Iluminação Predial e Monitoramento, composição 105547, p. 82",
+        valores: { Produto: "", Fonte: "SINAPI caderno técnico Iluminação Predial e Monitoramento: composição 105547 (insumo 45192, p. 82) e driver 105549 (insumo 45219, 12 V, 6 A, 72 W, p. 86)",
+          Pendente: "potência (W/m) da fita: a SINAPI não publica — informe a da ficha do fabricante (Potencia_W_m) para a carga e a quantidade de drivers; tensão 12 V é especificação do projeto RA (a do driver 105549 — o insumo da fita não diz): compre a fita de 12 V",
+          Fluxo_lm_m: 650, Potencia_W_m: 0, Temperatura_K: 3000, Largura_fita: 0.01,
+          /* 12 V: ESPECIFICAÇÃO DO PROJETO RA (para casar com o driver 105549, 12 V) — o insumo 45192 da fita não diz a tensão (revisão Codex) */
+          Tensao_V: 12 } }
     ],
     conector: { id: "el", nome: "Driver (ponta da fita)", sistema: "eletrica", dn: 20, x: "0", y: "Altura_montagem", z: "0" },
     gerar: function (c, v) {
@@ -419,7 +430,7 @@
   });
   function fitaT(id, nome, prod, K) {
     var p = CAT[prod];
-    return { id: id, nome: nome, fonte: p.link, valores: { Produto: prod, Fonte: p.link, Pendente: "", Fluxo_lm_m: p.lm, Potencia_W_m: p.W, Temperatura_K: K } };
+    return { id: id, nome: nome, fonte: p.link, valores: { Produto: prod, Fonte: p.link, Pendente: "", Fluxo_lm_m: p.lm, Potencia_W_m: p.W, Temperatura_K: K, Tensao_V: p.V || 0 } };
   }
 
   /* 7. ARANDELA (parede) */

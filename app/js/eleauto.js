@@ -664,7 +664,7 @@
         if (!dentro(cS, a.pts) || num(s.cota, 0) < num(a.base, 0) || num(s.cota, 0) > num(a.base, 0) + 8) return;
         sancaFeita[s.id] = 1;
         if (arr(est.familias).some(function (f) { return f && f.famId === "ra-ilum-fita" && f.inst && String(f.inst.Sanca) === String(s.id); })) return;
-        var hF = r4(num(s.cotaFaixa, 0) - 0.015 - num(a.base, 0)), tipoF = "full19-3000", idsF = [], Lt = 0, x00 = null, z00 = null;
+        var hF = r4(num(s.cotaFaixa, 0) - 0.015 - num(a.base, 0)), tipoF = "sinapi650-3000", idsF = [], Lt = 0, x00 = null, z00 = null;
         for (var kf = 0; kf < I.length; kf++) {
           var p0 = I[kf], p1 = I[(kf + 1) % I.length], dx = num(p1.x, 0) - num(p0.x, 0), dz = num(p1.z, 0) - num(p0.z, 0), Lr = Math.sqrt(dx * dx + dz * dz);
           if (!(Lr > 0.05)) continue;
@@ -681,9 +681,9 @@
         var wm = num(avF && avF.valores && avF.valores.Potencia_W_m, 0), pF = wm * Lt;
         res.luz.lancado++; res.sanca = { id: s.id, fitas: idsF.length, metros: r4(Lt), potenciaW: r4(pF) };
         itens.push({ id: idsF[0], tipo: "luminaria", ambiente: a.id, ambienteNome: a.nome, tipoId: tipoF, altura: hF, caixa: idsF[0] + "-cx", origem: "sanca " + s.id, fitas: idsF,
-          regras: ["sanca " + s.id + " com luz indireta: fita de LED em " + idsF.length + " lado(s), " + f2(Lt) + " m, atrás da testeira e acendendo para a faixa de cima — " + R.rotuloNivel("C") + " (padrão RA: Stella Full LED PRO 3000 K)",
-                   wm ? "potência " + f2(wm) + " W/m × " + f2(Lt) + " m = " + f2(pF) + " W (catálogo do fabricante, na família); driver de no mínimo " + f2(pF * 1.2) + " W (folga de 20 % — " + R.rotuloNivel("C") + ")" : "potência: a da ficha da fita (W/m × comprimento, na família)",
-                   "o ponto do driver: caixa octogonal acima da faixa, no começo do 1º lado; a tensão do driver (12 ou 24 V) e o comprimento máximo por alimentação vêm da ficha da fita — confira antes de comprar",
+          regras: ["sanca " + s.id + " com luz indireta: fita de LED em " + idsF.length + " lado(s), " + f2(Lt) + " m, atrás da testeira e acendendo para a faixa de cima — " + R.rotuloNivel("C") + " (padrão RA: fita LED 3000 K, 650 lm/m, 12 V, a da SINAPI 105547)",
+                   wm ? "potência " + f2(wm) + " W/m × " + f2(Lt) + " m = " + f2(pF) + " W (na família); driver de no mínimo " + f2(pF * 1.2) + " W (folga de 20 % — " + R.rotuloNivel("C") + ")" : "potência (W/m): a SINAPI não publica — informe a da ficha na fita (Potencia_W_m) para contar os drivers 105549 (12 V, 72 W, um a cada 72 W com folga de 20 %)",
+                   "o ponto do driver: caixa octogonal acima da faixa, no começo do 1º lado; driver slim 12 V, 72 W (SINAPI 105549); o comprimento máximo por alimentação vem da ficha da fita — confira antes de comprar",
                    "comando próprio (\"Ligar a iluminação\" faz o comando Sanca: uma tecla a mais no interruptor do ambiente)"] });
       });
 
@@ -826,6 +826,23 @@
         }
       });
       porAmb.push(res);
+    });
+    /* ⚠ o APARELHO FORA DE TODO AMBIENTE (18/12/2026): o boiler sobre a laje, na torre da caixa d'água, não cai em cômodo nenhum. O laço
+       acima é por ambiente, então ele ficava SEM ponto e SEM aviso — e o auditor acusava ELE_TUE_FALTA depois (achado na casa de
+       referência). O lançador não inventa parede fora de cômodo: diz o que falta e onde, com a potência da placa. */
+    /* ⚠ cada ponto/caixa atende UM aparelho fora de cômodo (revisão Codex volta 2: dois boilers lado a lado e uma caixa só apagavam
+       os dois avisos) — a mesma reserva que o laço dos ambientes faz com usadosTue */
+    var usadosFora = {};
+    L.aparelhos.filter(function (ap) { return !ap.amb; }).forEach(function (ap) {
+      var d = R.comPlaca ? R.comPlaca(ap.def, ap.f && ap.f.inst, ap.va, ap.irmaos) : ap.def, Q = R.tueDe(d, num(ap.f.inst && ap.f.inst.Capacidade_BTUh, num(ap.va.Capacidade_BTUh, 0)), C), dMax = C.distTue.valor;
+      /* os MESMOS filtros do laço dos ambientes (tomada que serve / caixa sem dono que serve, a ≤ 1,50 m): uma caixa de passagem ou uma
+         luminária perto não escondem a pendência (revisão Codex 18/12/2026) */
+      var pref0 = "elee-" + ap.chave, perto0 = function (q) { return (q.id === pref0 || !q.auto) && q.pav === ap.pav && dist(q.p, ap.p) <= dMax + 1e-6; };
+      var ja = L.pontos.filter(function (p) { return p.kind === "tomada" && !usadosFora[p.id] && perto0(p) && serveTue(Q, p); })[0] ||
+               L.caixas.filter(function (c) { return !c.dono && !usadosFora[c.id] && perto0(c) && serveTue(Q, c); })[0];
+      if (ja) { usadosFora[ja.id] = 1; return; }
+      pend.push({ ambiente: null, aparelho: ap.id, texto: d.rotulo + " (" + ap.id + ") fica fora de todo ambiente do modelo (sobre a laje, no telhado ou na área externa sem ambiente): o lançador não põe ponto fora de cômodo — lance à mão " +
+        (Q.tom && Q.tom.ligacao === "direta" ? "a ligação direta" : "a tomada de uso específico") + " a até " + f2(dMax) + " m dele" + (Q.potW ? " (" + f2(Q.potW) + " W)" : "") + "." });
     });
 
     var lote = ops.length ? { op: "lote", id: "ele-" + (o.loteId || Date.now().toString(36)), origem: "pontos-eletricos", pedido: "Lançar pontos elétricos", ops: ops } : null;

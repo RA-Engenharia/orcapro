@@ -95,7 +95,7 @@
     var fontePrecoBase = T ? T.FONTES.SINAPI : "SINAPI";
     function add(item, un, q, cod, sit, origem, obs, motivo) {
       var pr = typeof opc.preco === "function" && cod ? opc.preco(cod) : null;
-      out.push({ item: txt(item), unidade: un, quantidade: fin(q) ? Math.round(q * 10000) / 10000 : 0, codigo: cod || "", situacao: sit, origem: origem,
+      out.push({ item: txt(item), unidade: un, quantidade: fin(q) ? Math.round(q * 10000) / 10000 : (q === null ? null : 0), codigo: cod || "", situacao: sit, origem: origem,
         preco: pr && fin(pr.valor) ? pr.valor : null, fontePreco: pr && pr.fonte ? txt(pr.fonte) : (cod ? fontePrecoBase + " — composição " + cod + " (preço no Orçamento do modelo)" : "sem composição: sem preço"), observacao: txt(obs || ""), motivo: txt(motivo || "") });
     }
     /* 1) o que o projeto de circuitos orça: cabo por seção, disjuntores, DR, DPS, eletroduto do alimentador */
@@ -119,13 +119,13 @@
     if (!qto && opc.estado) { var BI = dep("BimInst", "./biminst.js"); if (BI && BI.qto) { try { qto = BI.qto(opc.estado, opc.avaliarFam); } catch (e3) { qto = null; } } }
     function linhaQto(g, un) {
       var s = g.sinapi || {}, cod = s.codigo || "", sit = cod && s.status === "ok" ? "ok" : "pendente";
-      add(s.rotulo || g.rotulo || g.nome || g.peca, un, g.quantidade != null ? g.quantidade : g.n, cod, sit, "modelo 3D (BimInst.qto)", g.mercado ? "referência de mercado disponível" : "", cod ? "" : (s.motivo || s.descricao || "sem composição SINAPI"));
+      add(s.rotulo || g.rotulo || g.nome || g.peca, un, g.aDefinir ? null : (g.quantidade != null ? g.quantidade : g.n), cod, sit, "modelo 3D (BimInst.qto)", g.mercado ? "referência de mercado disponível" : "", cod ? "" : (s.motivo || s.descricao || "sem composição SINAPI"));
     }
     var temQuadroQto = false;
     if (qto) {
       arr(qto.tubos).filter(function (g) { return g.sistema === "eletrica"; }).forEach(function (g) { linhaQto(g, "m"); });
       arr(qto.pecas).filter(function (g) { return g.sistema === "eletrica"; }).forEach(function (g) { linhaQto(g, "un"); });
-      arr(qto.dispositivos).forEach(function (g) { if (g.peca === "quadro") temQuadroQto = true; linhaQto(g, "un"); });
+      arr(qto.dispositivos).forEach(function (g) { if (g.peca === "quadro") temQuadroQto = true; linhaQto(g, g.unidade || "un"); });   /* a fita da sanca em metro */
       if (!qto.caboDoProjeto) arr(qto.cabos).forEach(function (g) { linhaQto(g, "m"); });
     }
     if (!temQuadroQto && A && A.ok && A.quadroModelo) add("Quadro de distribuição " + (A.quadroModelo.material === "pvc" ? "PVC" : "aço") + " de " + A.quadroModelo.instalacao + ", " + A.quadroModelo.espacos + " espaços", "un", 1, A.quadroModelo.codigo, "ok", "projeto de circuitos (quadro escolhido)", "o modelo 3D não trouxe o quadro: entra pelo projeto", "");
@@ -286,7 +286,7 @@
     var h = ws.getRow(l++); ["Item", "Un.", "Quantidade", "Código SINAPI", "Situação", "Origem", "Preço unit. (R$)", "Total (R$)", "Fonte do preço", "Observação"].forEach(function (t, i) { h.getCell(i + 1).value = t; }); cab(h);
     var p0 = l, semCodigo = 0, comPreco = 0;
     mats.forEach(function (m) {
-      var row = ws.getRow(l); row.getCell(1).value = txt(m.item); row.getCell(1).alignment = { wrapText: true, vertical: "top" }; row.getCell(2).value = m.unidade; valor(row, 3, m.quantidade, NUM);
+      var row = ws.getRow(l); row.getCell(1).value = txt(m.item); row.getCell(1).alignment = { wrapText: true, vertical: "top" }; row.getCell(2).value = m.unidade; valor(row, 3, m.quantidade === null ? "a definir" : m.quantidade, NUM);
       row.getCell(4).value = m.codigo || "pendente"; row.getCell(5).value = m.situacao === "ok" ? "ok" : (m.situacao === "provisório" ? "provisório — cotar" : "PENDENTE"); row.getCell(6).value = txt(m.origem);
       if (fin(m.preco)) { valor(row, 7, m.preco, NUM); formula(ctx, row, 8, "C" + l + "*G" + l, m.quantidade * m.preco, NUM); comPreco++; } else { row.getCell(7).value = "-"; row.getCell(8).value = "-"; }
       row.getCell(9).value = txt(m.fontePreco); row.getCell(10).value = txt([m.observacao, m.motivo].filter(Boolean).join(" — ")); row.getCell(9).alignment = row.getCell(10).alignment = { wrapText: true, vertical: "top" };

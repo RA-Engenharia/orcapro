@@ -9,7 +9,7 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
-  var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1072,
+  var T = { versao: 1, fonte: {"arquivo":"data/sinapi-MG-analitico.json","uf":"MG","mes":"06/2026"}, n: 1074,
   chaves: {
     "adaptador_caixa|pvc_soldavel|agua:reservacao|110x4": [["94715","UN","ADAPTADOR COM FLANGES LIVRES, PVC, SOLDÁVEL, DN 110 MM X 4\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
     "adaptador_caixa|pvc_soldavel|agua:reservacao|20x1/2": [["94783","UN","ADAPTADOR COM FLANGE E ANEL DE VEDAÇÃO, PVC, SOLDÁVEL, DN 20 MM X 1/2\", INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO.",{}]],
@@ -224,6 +224,7 @@
     "curva90|pvc_soldavel|agua:reservacao|60": [["94681","UN","CURVA 90 GRAUS, PVC, SOLDÁVEL, DN 60 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
     "curva90|pvc_soldavel|agua:reservacao|75": [["94683","UN","CURVA 90 GRAUS, PVC, SOLDÁVEL, DN 75 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
     "curva90|pvc_soldavel|agua:reservacao|85": [["94685","UN","CURVA 90 GRAUS, PVC, SOLDÁVEL, DN 85 MM, INSTALADO EM RESERVAÇÃO PREDIAL DE ÁGUA - FORNECIMENTO E INSTALAÇÃO. AF_04/2024",{}]],
+    "driver_fita|slim|12v|72": [["105549","UN","DRIVER SLIM PARA FITA LED - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
     "interruptor|bipolar|10a|1": [["91980","UN","INTERRUPTOR BIPOLAR (1 MÓDULO), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91981","UN","INTERRUPTOR BIPOLAR (1 MÓDULO), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
     "interruptor|intermediario|10a|1": [["91978","UN","INTERRUPTOR INTERMEDIÁRIO (1 MÓDULO), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91979","UN","INTERRUPTOR INTERMEDIÁRIO (1 MÓDULO), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
     "interruptor|paralelo|10a|1": [["91954","UN","INTERRUPTOR PARALELO (1 MÓDULO), 10A/250V, SEM SUPORTE E SEM PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"sem"}],["91955","UN","INTERRUPTOR PARALELO (1 MÓDULO), 10A/250V, INCLUINDO SUPORTE E PLACA - FORNECIMENTO E INSTALAÇÃO. AF_03/2023",{"placa":"com"}]],
@@ -617,6 +618,7 @@
     "juncao|pvc_serie_r|pluvial:ramal|50": [["89563","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 50 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
     "juncao|pvc_serie_r|pluvial:ramal|75": [["89565","UN","JUNÇÃO SIMPLES, PVC, SERIE R, ÁGUA PLUVIAL, DN 75 X 75 MM, JUNTA ELÁSTICA, FORNECIDO E INSTALADO EM RAMAL DE ENCAMINHAMENTO. AF_06/2022",{}]],
     "luminaria|arandela_tartaruga|parede|6": [["97607","UN","LUMINÁRIA ARANDELA TIPO TARTARUGA, DE SOBREPOR, COM 1 LÂMPADA LED DE 6 W, SEM REATOR - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
+    "luminaria|fita_led|3000k_650lm|-": [["105547","M","FITA LED - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
     "luminaria|painel_60x60|embutir|-": [["105542","UN","LUMINÁRIA LED DE EMBUTIR - QUADRADA 60X60CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
     "luminaria|painel_60x60|sobrepor|-": [["105543","UN","LUMINÁRIA LED DE SOBREPOR - QUADRADA *60X60*CM, INCLUSO DRIVER - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],
     "luminaria|plafon_circular|sobrepor|12/13": [["103782","UN","LUMINÁRIA TIPO PLAFON CIRCULAR, DE SOBREPOR, COM LED DE 12/13 W - FORNECIMENTO E INSTALAÇÃO. AF_09/2024",{}]],

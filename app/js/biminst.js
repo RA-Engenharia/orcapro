@@ -2210,6 +2210,16 @@
       g.n++; g.ids.push(a.id); sis(a.sistema).pecas++;
     });
     dispositivosDo(estado, avaliarFam).forEach(function (d) {
+      /* ⚠ a FITA da sanca (e o driver dela): uma linha por composição com a quantidade SOMADA e a unidade dela (m / un) — o resumo
+         multiplicava a quantidade da 1ª fita pelo número de fitas (2 + 2 × 3 = 8 m numa sanca de 10 m; revisão Codex 18/12/2026) */
+      if (d.item.material === "fita_led" && d.item.composicoes) {
+        d.item.composicoes.forEach(function (cp) {
+          var kf = ["fita", cp.codigo || "", cp.status, cp.rotulo, cp.unidadeQto].join("|"), gf = dsp[kf];
+          if (!gf) { gf = dsp[kf] = { peca: d.item.peca, nome: DISPOSITIVOS[d.item.peca].nome, material: d.item.material, aplicacao: d.item.aplicacao, dn: d.item.dn, n: 0, ids: [], quantidade: 0, unidade: cp.unidadeQto || "un", aDefinir: !!cp.aDefinir, sinapi: cp, rotulo: cp.rotulo }; ordD.push(kf); }
+          gf.n++; gf.ids.push(d.id); if (cp.aDefinir || gf.quantidade === null) gf.quantidade = null; else gf.quantidade += cp.qtd != null ? cp.qtd : 1;
+        });
+        return;
+      }
       var it = d.item, k = [it.peca, it.material, it.aplicacao, it.dn, it.placa || "", it.corrente || "", it.composicoes ? it.composicoes.map(function (c) { return c.codigo; }).join("+") : ""].join("|");
       var g = dsp[k];
       if (!g) { g = dsp[k] = { peca: it.peca, nome: DISPOSITIVOS[it.peca].nome, material: it.material, aplicacao: it.aplicacao, dn: it.dn, placa: it.placa, corrente: it.corrente, n: 0, ids: [], sinapi: it.composicoes ? it.composicoes[0] : sinapiDe(it), rotulo: rotuloP12(it) }; if (it.composicoes) g.composicoes = it.composicoes; ordD.push(k); }
@@ -2255,7 +2265,9 @@
     function linha(id, it, q, un, sp) {
       var o = { id: id, rotulo: sp.rotulo || rotuloItem(it), unidade: un, quantidade: q };
       if (sp.status === "ok") { o.codigo = sp.codigo; o.descricao = sp.descricao; o.alternativas = sp.alternativas; if (sp.observacao) o.observacao = sp.observacao;
-        if (sp.moDe) o.moDe = sp.moDe; if (sp.moFalta) o.moFalta = sp.observacao; }   /* FRENTE 1g: insumo + MO da composição análoga */
+        if (sp.moDe) o.moDe = sp.moDe; if (sp.moFalta) o.moFalta = sp.observacao;
+        /* a composição que a CAIXA publica SEM PREÇO na UF (a fita 105547 e o driver 105549): a referência de mercado do material vai junto */
+        if (sp.mercadoSemPreco) { o.mercadoSemPrecoId = sp.mercadoSemPreco; var PMs = global.HidPrecoMercado || null, rmS = PMs && PMs.ref ? PMs.ref(sp.mercadoSemPreco) : null; if (rmS) o.mercadoSemPreco = rmS; } }   /* FRENTE 1g: insumo + MO da composição análoga */
       else {
         o.codigo = ""; o.motivo = sp.motivo;
         var rm = refMercado(it); if (rm) { o.referenciaMercado = rm; var moL = moAnalogaDe(it); if (moL) { if (moL.falta) o.moFalta = moL.texto; else o.moDe = moL; } }   /* pendências finais: o preço de varejo levantado, nunca "a cotar"; 1g: + a MO análoga */
@@ -2291,7 +2303,7 @@
     /* P12: cada registro/válvula e cada dispositivo (tomada, interruptor, luminária, quadro) é 1 UN */
     arr(R.acessorios).forEach(function (a) { var it = itemAcessorio(a); linha(a.id, it, 1, "un", sinapiDe(it)); });
     dispositivosDo(estado, avaliarFam).forEach(function (d) {
-      if (d.item.composicoes) { d.item.composicoes.forEach(function (cp) { linha(d.id, d.item, cp.qtd != null ? cp.qtd : 1, "un", cp); }); return; }   /* a placa sem composição única (integração n23) */
+      if (d.item.composicoes) { d.item.composicoes.forEach(function (cp) { linha(d.id, d.item, cp.qtd != null ? cp.qtd : 1, cp.unidadeQto || "un", cp); }); return; }   /* a placa sem composição única (integração n23); a fita da sanca em metro */
       linha(d.id, d.item, 1, "un", sinapiDe(d.item));
     });
     /* LIGAÇÃO ELÉTRICA: o cabo de cada trecho de eletroduto da ligação (metros de cabo = comprimento × condutores) */
@@ -2668,8 +2680,52 @@
       if (it && /^caixa_/.test(it.peca) && caixaJaTemPeca(estado, f, av)) return;   // eletrica-v2 L6: já há a PEÇA caixa no mesmo ponto — uma caixa só
       if (it) out.push({ id: f.id, item: it, av: av, inst: f });
     });
+    fitaSanca(out);
     return out;
   }
+  /* ⚠ FITA DE LED E DRIVER (18/12/2026, decisão do Rogério: "fita igual à SINAPI"). A fita é por METRO (105547: "utilizar o comprimento
+     de fita LED presente no projeto", caderno p. 82) — antes ela saía como 1 UN de "luminária fita led" sem código. Só casa a fita com as
+     características do insumo 45192 (3000 K, 650 lm/m): outra fita (as Stella de 24 V) sai PENDENTE com o motivo, nunca a parecida.
+     O driver 105549 (12 V, 6 A, 72 W) entra na PRIMEIRA fita de cada sanca (o ponto do driver), na quantidade que a potência pede:
+     ⌈1,2 × Σ(W/m × m) ÷ 72⌉ — folga de 20 %, critério RA nível C. A SINAPI não publica o W/m da fita: sem ele a linha do driver sai
+     PENDENTE dizendo o que informar (contar 1 driver "de chute" seria preço inventado). */
+  var DRIVER_W = 72, FOLGA_DRIVER = 1.2, LARG_MAX_FITA = 0.010;
+  function fitaSanca(lista) {
+    var grupos = {}, ordem = [];
+    lista.forEach(function (d) {
+      var it = d.item, v = (d.av && d.av.valores) || {};
+      if (!it || it.peca !== "luminaria" || it.material !== "fita_led") return;
+      var L = Math.max(0, num(v.Comprimento, 0)), K = num(v.Temperatura_K, 0), lm = num(v.Fluxo_lm_m, 0), wm = num(v.Potencia_W_m, 0), lg = num(v.Largura_fita, NaN), V = num(v.Tensao_V, 0);
+      /* ⚠ a 105547 só para a fita do insumo 45192: 3000 K, 650 lm/m E largura INFORMADA até 10 mm (revisão Codex: a de 12 mm casava;
+         volta 2: largura ausente valia 10 mm e zero/negativa passava no "até 10 mm") */
+      var lgOk = isFinite(lg) && lg > 0 && lg <= LARG_MAX_FITA + 1e-9;
+      var igual = K === 3000 && lm === 650 && lgOk, itF = { peca: "luminaria", material: "fita_led", aplicacao: "3000k_650lm", dn: "-" };
+      var sF = igual ? sinapiDe(itF) : { status: "pendente", motivo: "a SINAPI só tem a fita LED 3000 K, 650 lm/m, até 10 mm de largura (105547, insumo 45192); esta fita (" + (K || "?") + " K, " + (lm || "?") + " lm/m, " + (isFinite(lg) && lg > 0 ? Math.round(lg * 1000) + " mm" : "largura não informada") + ") fica pendente — troque o tipo para a fita da SINAPI ou orce à parte (nunca a parecida)" };
+      /* a quantidade é o comprimento DO MODELO, sem arredondar lado a lado (revisão Codex: 6,001 m viravam 6,00 m) */
+      if (igual) sF.mercadoSemPreco = "fita_led|3000k_650lm";   /* referência de mercado do material (a 105547 sai sem preço nas 27 UFs) */
+      sF.rotulo = "Fita LED " + (K || "?") + " K, " + (lm || "?") + " lm/m (sanca)"; sF.qtd = L; sF.unidadeQto = "m";
+      it.composicoes = [sF];
+      var g0 = txt(d.inst && d.inst.inst && d.inst.inst.Sanca) || d.id;
+      if (!grupos[g0]) { grupos[g0] = { primeiro: d, W: 0, semW: false, todas12: true, L: 0 }; ordem.push(g0); }
+      var g = grupos[g0]; g.L += L; if (wm > 0) g.W += wm * L; else g.semW = true; if (V !== 12) g.todas12 = false;
+    });
+    ordem.forEach(function (k) {
+      var g = grupos[k], itD = { peca: "driver_fita", material: "slim", aplicacao: "12v", dn: String(DRIVER_W) }, sD;
+      /* o driver 105549 é de 12 V: só para fita de 12 V (revisão Codex: casava com qualquer fita que tivesse W/m) */
+      /* ⚠ toda linha PENDENTE do driver sai com a quantidade A DEFINIR (revisão Codex volta 2: comprimento zero ou fita de 24 V
+         mostravam "1 driver de 12 V" na tabela, na planilha e no memorial) */
+      if (!g.todas12) sD = { status: "pendente", aDefinir: true, motivo: "driver: a SINAPI só tem o driver slim de 12 V, 72 W (105549) — a fita desta sanca não é de 12 V (Tensao_V); orce o driver da tensão dela à parte" };
+      else if (!(g.L > 0)) sD = { status: "pendente", aDefinir: true, motivo: "driver: a fita desta sanca está com comprimento zero" };
+      else if (g.semW) sD = { status: "pendente", aDefinir: true, motivo: "quantidade de drivers A DEFINIR: a potência da fita (W/m) não está informada — a SINAPI não publica; informe Potencia_W_m na fita (ficha do fabricante) e o orçamento conta 1 driver 105549 a cada " + DRIVER_W + " W com folga de 20 %" };
+      else { sD = sinapiDe(itD); sD.mercadoSemPreco = "driver_fita|12v_72w"; sD.qtd = Math.max(1, Math.ceil(FOLGA_DRIVER * g.W / DRIVER_W - 1e-9)); sD.observacao = "fita " + (Math.round(g.W * 100) / 100) + " W × 1,2 = " + (Math.round(FOLGA_DRIVER * g.W * 100) / 100) + " W ÷ " + DRIVER_W + " W por driver (folga de 20 %, critério RA nível C)"; }
+      /* sem dado, a quantidade fica "a definir" no rótulo — a linha continua (1 un, sem código e sem preço) para a pendência aparecer no orçamento */
+      /* a linha continua no orçamento (servicosOrc põe 1 un, pendente, sem código e sem preço) para a pendência aparecer; o resumo,
+         a tabela, a planilha e o memorial mostram "a definir" (qtd null) */
+      sD.rotulo = (g.todas12 ? "Driver slim para fita LED, 12 V, 72 W (sanca)" : "Driver para fita LED da tensão da fita (sanca)") + (sD.aDefinir ? " — quantidade a definir" : ""); if (sD.aDefinir) sD.qtd = null; sD.unidadeQto = "un";
+      g.primeiro.item.composicoes.push(sD);
+    });
+  }
+
   /* ⚠ ORÇAMENTO 100 % (integração n23, 23/10/2026): a placa que a SINAPI MG 06/2026 não tem como composição ÚNICA — o
      intermediário de 2 ou 3 módulos (o four-way de vários comandos) e a placa MISTA (o geral em paralelo e os spots simples) —
      saía PENDENTE, R$ 0 no orçamento. Agora: a combinação exata quando ela existe na SINAPI (simples + paralelo, chave em ordem alfabética: 91957, 91963,
@@ -2979,7 +3035,18 @@
                     comprimento: null, quantidade: 1, unidade: "un", codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
     });
     dispositivosDo(estado, avaliarFam).forEach(function (d) {
-      var s0 = sit(d.id), D = DISPOSITIVOS[d.item.peca];
+      var D = DISPOSITIVOS[d.item.peca];
+      /* o dispositivo com MAIS de uma composição (a fita em metro + o driver; a placa por parcelas): uma linha por composição, cada uma com o
+         seu código, quantidade e unidade — pelo id só, a última sobrescrevia as outras (revisão Codex 18/12/2026) */
+      if (d.item.composicoes) {
+        d.item.composicoes.forEach(function (cp) {
+          var ok0 = cp.status === "ok", un = cp.unidadeQto || "un", q = cp.qtd != null ? cp.qtd : 1;
+          linhas.push({ id: d.id, categoria: D.categoria, tipo: cp.rotulo || (d.av && d.av.tipo ? d.av.tipo.nome : D.nome), sistema: "Elétrica", nomeSistema: "", tamanho: d.item.dn,
+                        comprimento: un === "m" ? q : null, quantidade: cp.aDefinir ? null : q, unidade: un, codigo: ok0 ? cp.codigo : "", situacao: ok0 ? "ok" : "pendente", motivo: ok0 ? "" : (cp.motivo || "") });
+        });
+        return;
+      }
+      var s0 = sit(d.id);
       linhas.push({ id: d.id, categoria: D.categoria, tipo: (d.av && d.av.tipo ? d.av.tipo.nome : D.nome), sistema: "Elétrica", nomeSistema: "", tamanho: d.item.dn,
                     comprimento: null, quantidade: 1, unidade: "un", codigo: s0.codigo, situacao: s0.situacao, motivo: s0.motivo });
     });

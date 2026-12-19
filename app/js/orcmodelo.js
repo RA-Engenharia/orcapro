@@ -190,6 +190,14 @@
       L.avisos.push("a composição " + cod + " é em " + txt(c.unidade) + " e a quantidade do modelo é em " + (un || "(sem unidade)") + " — não converto: escolha outra composição ou outra medida");
       return L;
     }
+    /* ⚠ SÓ quem pede (semPrecoPendente: a fita 105547 e o driver 105549 da sanca, que têm referência de mercado). As outras composições
+       sem preço na UF seguem pelo analítico como antes — revisão adversarial 18/12/2026: a trava valendo para TODAS tirava do total
+       o quadro de distribuição (101871-101874, 106021), curvas de CPVC, dutos e alvenaria estrutural de toda obra em MG */
+    if (c._semPrecoUF && servico.semPrecoPendente) {
+      L.status = "pendente"; L.semPrecoUF = true;
+      L.avisos.push("a composição " + cod + " não tem preço publicado pela CAIXA nesta UF (o analítico só traz a mão de obra; o material sai com preço zero) — pendente: cote o fornecimento");
+      return L;
+    }
     if (!(q > 0)) L.avisos.push("quantidade zero: confira as medidas da peça");
     var mo = num(c.custoMO), mat = num(c.custoMAT), eq = num(c.custoEQ), cu = num(c.custoUnitario, mo + mat + eq);
     L.unitario = { mo: mo, mat: mat, eq: eq, total: cu };
@@ -276,11 +284,12 @@
      fora da base carregada: pendente com o motivo (nunca se inventa MO). */
   function linhaMoAnaloga(s, base, opcoes) {
     var m = s.moDe, q = r4(num(s.quantidade, 0));
-    var c = orcar({ id: s.id, codigo: m.codigo, unidade: "UN", quantidade: q, descricao: m.descricao, rotulo: s.rotulo }, base, opcoes);
+    /* a composição SEM PREÇO na UF ainda tem a MÃO DE OBRA no analítico (só o material sai zerado) — aqui só a MO é usada */
+    var c = orcar({ id: s.id, codigo: m.codigo, unidade: m.unidade || "UN", quantidade: q, descricao: m.descricao, rotulo: s.rotulo }, base, opcoes);
     if (c.status !== "ok" || !c.unitario) return { codigo: "", descricao: "Mão de obra de instalação — " + txt(s.rotulo), unidade: "", unidadeQto: s.unidade, quantidade: q, status: "pendente", horas: [], servico: s.id,
-      avisos: ["instalação: a composição análoga " + m.codigo + " (" + txt(m.observacao) + ") não está na base carregada — só o material entra; confira a mão de obra"] };
+      avisos: [(m.unidade ? "instalação: a mão de obra da composição " + m.codigo + " não saiu da base carregada (" + (c.status || "?") + ")" : "instalação: a composição análoga " + m.codigo + " (" + txt(m.observacao) + ") não está na base carregada") + " — só o material entra; confira a mão de obra"] };
     var mo = num(c.unitario.mo, 0);
-    return { codigo: "MO-ANAL:" + m.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + m.codigo + " (peça análoga) — " + txt(c.descricao), unidade: "UN", unidadeQto: s.unidade, quantidade: q, status: "ok",
+    return { codigo: "MO-ANAL:" + m.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + m.codigo + (m.unidade ? "" : " (peça análoga)") + " — " + txt(c.descricao), unidade: m.unidade || "UN", unidadeQto: s.unidade, quantidade: q, status: "ok",
       horas: c.horas, horasTotal: c.horasTotal, duracaoDias: c.duracaoDias, funcaoCritica: c.funcaoCritica, servico: s.id, unitario: { mo: mo, mat: 0, eq: 0, total: mo }, custo: { mo: mo * q, mat: 0, eq: 0, total: mo * q },
       codigoOrigem: "mo-analoga", moAnaloga: m, avisos: ["instalação de " + txt(s.rotulo) + ": só a mão de obra da composição " + m.codigo + " (" + txt(m.observacao) + "); o material está na linha da peça"] };
   }
@@ -971,10 +980,26 @@
     if (BI && BI.servicosOrc && estado && estado.instalacoes) BI.servicosOrc(estado, avaliarFam).forEach(function (s) {
       var l;
       var linhasS = null;
-      if (s.codigo) { l = arredLinha(orcar({ id: s.id, codigo: s.codigo, unidade: s.unidade, quantidade: s.quantidade, descricao: s.descricao, rotulo: s.rotulo }, base, opcoes)); l.codigoOrigem = "mapa";
+      if (s.codigo) { l = arredLinha(orcar({ id: s.id, codigo: s.codigo, unidade: s.unidade, quantidade: s.quantidade, descricao: s.descricao, rotulo: s.rotulo, semPrecoPendente: !!s.mercadoSemPrecoId }, base, opcoes)); l.codigoOrigem = "mapa";
         /* FRENTE 1g: insumo SINAPI (só material) + a MO da composição análoga — o aviso diz as duas coisas; sem análoga, a pendência fica NA linha */
         if (s.moDe) { linhasS = [l].concat(linhasMoComInsumos(s, base, opcoes)); (l.avisos = l.avisos || []).push(s.observacao); }
-        else if (s.moFalta) (l.avisos = l.avisos || []).push(s.moFalta); }
+        else if (s.moFalta) (l.avisos = l.avisos || []).push(s.moFalta);
+        /* ⚠ FITA E DRIVER DA SANCA (18/12/2026, decisão do Rogério "usa referência de mercado"): a 105547 e a 105549 saem SEM PREÇO
+           nas 27 UFs da SINAPI 06/2026 (semPrecoUF). O MATERIAL entra pela referência de mercado (o maior de ≥ 3 lojas, com data e URL;
+           REF-MERC, nunca o código SINAPI com preço inventado) e a MÃO DE OBRA pela própria composição no analítico (linhaMoAnaloga) */
+        if (l.semPrecoUF && s.mercadoSemPreco && num(s.mercadoSemPreco.valor) > 0) {
+          var rmU = s.mercadoSemPreco, qU = r4(s.quantidade), vU = r2(num(rmU.valor) * qU);
+          var lMat = { codigo: "REF-MERC:" + rmU.id, descricao: s.rotulo + " — material: " + rmU.texto, unidade: (rmU.unidade || "UN").toUpperCase(), unidadeQto: s.unidade, quantidade: qU, status: "ok", horas: [], servico: s.id,
+                       unitario: r2(num(rmU.valor)), custo: { mo: 0, mat: vU, eq: 0, total: vU }, codigoOrigem: "mercado", referenciaMercado: rmU,
+                       avisos: ["a composição SINAPI " + s.codigo + " não tem preço publicado nesta UF: o material pela " + rmU.texto + " — " + rmU.criterio + "; a mão de obra pela própria " + s.codigo + " (analítico)"] };
+          /* a fonte é marcada PROVISÓRIA (iluminacao-fita-led.json: nenhuma loja confirma o perfil do insumo; preços lidos em busca) */
+          lMat.provisorio = { motivo: rmU.provisorio && rmU.motivo ? rmU.motivo : "referência de mercado da fita/driver — conferir com o fornecedor" };
+          if (!lMat.provisorio && num(rmU.nFontes, 0) === 1) lMat.provisorio = { motivo: "1 fonte — conferir" };
+          linhasS = [lMat, arredLinha(linhaMoAnaloga({ id: s.id, rotulo: s.rotulo, unidade: s.unidade, quantidade: s.quantidade,
+            moDe: { codigo: s.codigo, unidade: l.unidade, descricao: l.descricao, observacao: "a própria composição " + s.codigo + ", sem preço de material nesta UF" } }, base, opcoes))];
+        }
+        /* sem a tabela de mercado carregada (grupo "hidro" sob demanda): fica pendente e DIZ por quê — a tela do orçamento pede o grupo */
+        else if (l.semPrecoUF) { l.faltaMercado = true; l.avisos.push("a referência de mercado do material (" + s.mercadoSemPrecoId + ") não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"); } }
       else if (s.referenciaMercado && num(s.referenciaMercado.valor) > 0) {
         /* HIDRO (pendências finais, 18/10/2026 — só com o js/hidprecomercado.js, da prévia hidro): sem SINAPI, a REFERÊNCIA DE
            MERCADO — o maior preço público de varejo (regra RA: 100 % orçado, na incerteza o mais alto), com data e loja; nunca vira
@@ -1096,6 +1121,13 @@
                    _precoFonte: "insumo", _precoAviso: "insumo SINAPI " + cod + " (não é composição): só o fornecimento, pelo preço do insumo (" + ins.origem + ")" };
         }
         var s = sintetico && sintetico.obter ? sintetico.obter(cod) : null, cu = s ? num(s.custoUnitario, NaN) : NaN;
+        /* ⚠ 18/12/2026 (revisão Codex, fita 105547 / driver 105549): a CAIXA publica a composição SEM PREÇO na UF (semPrecoUF)
+           e os insumos dela vêm com preço zero no analítico — o analítico sozinho devolvia só a MÃO DE OBRA como se fosse o
+           fornecimento e instalação (10 m de fita + 2 drivers = R$ 151,30 com R$ 0,00 de material, MG 06/2026). Composição
+           sem preço na UF não se orça pelo analítico: a linha fica pendente para cotar o fornecimento (nunca R$ 0 de material). */
+        if (!s && sintetico && typeof sintetico.obterSemPreco === "function" && sintetico.obterSemPreco(cod)) {
+          var sp0 = {}; Object.keys(a).forEach(function (k) { sp0[k] = a[k]; }); sp0._semPrecoUF = true; return sp0;
+        }
         if (!s || !isFinite(cu) || Math.abs(cu - num(a.custoUnitario)) < 0.005) return a;
         var t = num(a.custoMO) + num(a.custoMAT) + num(a.custoEQ), c = {};
         Object.keys(a).forEach(function (k) { c[k] = a[k]; });

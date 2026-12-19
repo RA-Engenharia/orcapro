@@ -440,7 +440,7 @@
   function sMateriais(A, opc, mats) {
     var s = new Sec("materiais", "12. Lista de materiais (resumo)"), P = PL();
     if (!mats || !mats.length) { s.p("Lista de materiais: veja a planilha (.xlsx) deste projeto."); return s; }
-    s.tab("Materiais por item", ["Item", "Un.", "Quantidade", "Código SINAPI", "Situação"], mats.map(function (m) { return [m.item, m.unidade, br(m.quantidade, 2), m.codigo || "pendente", m.situacao]; }), ["", "", "r", "", ""]);
+    s.tab("Materiais por item", ["Item", "Un.", "Quantidade", "Código SINAPI", "Situação"], mats.map(function (m) { return [m.item, m.unidade, m.quantidade === null ? "a definir" : br(m.quantidade, 2), m.codigo || "pendente", m.situacao]; }), ["", "", "r", "", ""]);
     s.p("Quantidades do cálculo (cabo por seção e cor, disjuntores, DR, DPS) e do modelo 3D (eletrodutos, caixas, dispositivos). Detalhe, origem e fonte do preço: planilha .xlsx, aba \"Lista de materiais\". Nada é cobrado duas vezes: o cabo é do projeto de circuitos; o eletroduto, a caixa e o quadro, do modelo.");
     void P; return s;
   }

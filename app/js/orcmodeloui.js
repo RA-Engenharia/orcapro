@@ -394,7 +394,16 @@
     calcular: function () {
       var base = this.base(), est = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
       if (!base || !est || !global.OrcModelo) return null;
-      return OrcModelo.doModelo(est.estado, BIM.familiaAvaliar, base, this.opcoes());
+      var r = OrcModelo.doModelo(est.estado, BIM.familiaAvaliar, base, this.opcoes()), self = this;
+      /* ⚠ a fita e o driver da sanca (SINAPI sem preço na UF) levam o material pela referência de mercado (js/hidprecomercado.js), que mora
+         no grupo "hidro", sob demanda. Sem ele as linhas ficam pendentes (faltaMercado): carrega o grupo UMA vez e recalcula — sem isto o
+         mesmo modelo dava totais diferentes conforme a tela aberta antes (revisão adversarial 18/12/2026) */
+      var K = global.Carregar, falta = r && (r.elementos || []).some(function (x) { return (x.linhas || []).some(function (l) { return l && l.faltaMercado; }); });
+      if (falta && !global.HidPrecoMercado && !this._hidroPedido && K && K.grupo && K.temGrupo && K.temGrupo("hidro")) {
+        this._hidroPedido = true;
+        K.grupo("hidro").then(function () { self.aoMudarModelo(); }, function () { self._hidroPedido = false; });
+      }
+      return r;
     },
     aoMudarModelo: function () {
       var self = this; clearTimeout(this._t);

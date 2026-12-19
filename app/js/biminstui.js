@@ -553,7 +553,7 @@
       if (q.dispositivos && q.dispositivos.length) {
         h += '<b>Dispositivos elétricos, luminárias e quadros</b><table class="tbl" data-inst="dispositivos" style="font-size:12px;margin:4px 0 10px"><thead><tr><th>Item</th><th>Qtd</th><th>SINAPI</th></tr></thead><tbody>';
         /* a placa orçada por parcelas (mista / intermediário de vários módulos): todos os códigos, com a quantidade de cada um */
-        q.dispositivos.forEach(function (g) { var cps = Array.isArray(g.composicoes) && g.composicoes.length ? g.composicoes : null; h += "<tr><td>" + esc(g.rotulo) + "</td><td>" + g.n + "</td><td>" + (cps ? cps.map(function (cp) { return spH(cp) + " × " + (g.n * (cp.qtd != null ? cp.qtd : 1)); }).join(" + ") : spH(g.sinapi)) + "</td></tr>"; });
+        q.dispositivos.forEach(function (g) { var cps = Array.isArray(g.composicoes) && g.composicoes.length ? g.composicoes : null; h += "<tr><td>" + esc(g.rotulo) + "</td><td>" + (g.aDefinir ? "a definir" : g.quantidade != null ? fmt(g.quantidade, 2) + " " + esc(g.unidade || "un") : g.n) + "</td><td>" + (cps ? cps.map(function (cp) { return spH(cp) + " × " + (g.n * (cp.qtd != null ? cp.qtd : 1)); }).join(" + ") : spH(g.sinapi)) + "</td></tr>"; });
         h += "</tbody></table>";
       }
       var S = I.sistemas(est.estado, b.familiaAvaliar);
