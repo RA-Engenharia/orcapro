@@ -351,7 +351,8 @@
       return false;
     },
     _cache: function (id) { var P2 = D2(); return P2 && P2._cache ? P2._cache[id] : null; },
-    _escala: function (id) { var c = this._cache(id), m = c && c.svg && c.svg.getScreenCTM ? c.svg.getScreenCTM() : null; return m && m.a > 0 ? m.a : 100; },
+    /* RODADA 11: a escala (px por unidade) vem de Bim2D.escalaTela — sem getScreenCTM a cada chamada (cada uma forçava o layout da página); 100 se a vista não tem escala */
+    _escala: function (id) { var P2 = D2(), e = P2 && P2.escalaTela ? P2.escalaTela(id) : 0; return e > 0 ? e : 100; },
     /* a planta (não forro, não corte): a coordenada do desenho é a do mundo (x, z) — dá para mover e esticar */
     _ehPlanta: function (id) {
       var P2 = D2(), d = P2 && P2.def ? P2.def(id) : null;

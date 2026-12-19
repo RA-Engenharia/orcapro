@@ -13372,6 +13372,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function desenharQuadro(fundo) {
     if (!S || !S.alive || !renderer) return null;
     try { sincronizarAgregado(); } catch (_) {}   /* desenha fora do laço: o vigia pode estar de folga */
+    /* ⚠ A foto 3D da prancha (bimfolhaui capturar3d, gestao _prFotografarVistas) é tirada com a planta/corte NA FRENTE (S._principalOculta):
+       o tick não separa mais as cotas escondidas (rodada 11), então a separação com a câmera da vista tem de rodar AQUI, antes de
+       trocar tamanho ou câmera. Sem isto a foto sai com os rótulos da última câmera 3D (cotas sobrepostas ou sumidas).
+       Com o 3D na frente o tick já cuida (nada muda). window.__r11Mut === 'foto' é a CONTRAPROVA da e2e. */
+    if (S._principalOculta && window.__r11Mut !== 'foto') { try { var gsQ = cotasGruposCena(); if (gsQ.length) cotasSeparar(gsQ); } catch (eQ) {} }
     var prevBg = scene.background;
     var vLn = _selLn ? _selLn.visible : null;   /* o contorno de seleção é UI, não entrega */
     try {
@@ -13404,6 +13409,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     larg = Math.round(+larg || 0); alt = Math.round(+alt || 0);
     if (!S || !S.alive || !renderer || larg < 8 || alt < 8) return null;
     try { sincronizarAgregado(); } catch (_) {}   /* idem desenharQuadro */
+    /* ⚠ A foto 3D da prancha (bimfolhaui capturar3d, gestao _prFotografarVistas) é tirada com a planta/corte NA FRENTE (S._principalOculta):
+       o tick não separa mais as cotas escondidas (rodada 11), então a separação com a câmera da vista tem de rodar AQUI, antes de
+       trocar tamanho ou câmera. Sem isto a foto sai com os rótulos da última câmera 3D (cotas sobrepostas ou sumidas).
+       Com o 3D na frente o tick já cuida (nada muda). window.__r11Mut === 'foto' é a CONTRAPROVA da e2e. */
+    if (S._principalOculta && window.__r11Mut !== 'foto') { try { var gsQ = cotasGruposCena(); if (gsQ.length) cotasSeparar(gsQ); } catch (eQ) {} }
     var prevBg = scene.background, vLn = _selLn ? _selLn.visible : null;
     var vSolo = solo.grupo ? solo.grupo.visible : null;
     var prec = precisaoDaTela().map(function (g) { var v0 = g.visible; g.visible = false; return [g, v0]; });   /* a cota temporária e o contorno da seleção são só da tela */
@@ -20583,6 +20593,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   function cotasSeparar(gs) {
     var F = focoMotor(); if (!F || !F.separarRotulos) return;
+    S._nCotasSep = (S._nCotasSep || 0) + 1;
     var sps = cotasSpritesVisiveis(gs), cv = cvDesenho(), W = cv.clientWidth || cv.width, H = cv.clientHeight || cv.height;
     if (!W || !H) return;
     camera.updateMatrixWorld();
@@ -20630,7 +20641,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (tmp) { tmp.userData._cotasOc = 1; if (tmp.visible !== false) tmp.visible = false; }
       return;
     }
-    if (gs.length) cotasSeparar(gs); else if (COTAS3D.sprites.length) cotasSepLimpar();
+    /* ⚠ RODADA 11 (19/12/2026): com a PLANTA/CORTE na frente do 3D (S._principalOculta — o MESMO critério da assinaturaCena e do vigiaPula, rodadas 9/10)
+       a separação dos rótulos das cotas 3D não roda: ninguém vê o 3D e ela custava 633 ms só em 3 s de zoom na planta da Casa 487 (3,5 s no perfil:
+       montar a assinatura de todos os sprites a cada quadro). Quando o 3D volta, `_principalOculta` cai e a separação roda no 1º quadro: a assinatura
+       COTAS3D.sig (câmera, tamanho, sprites) decide se refaz. Só a separação fica de fora — o resto deste tick (cotas escondidas, grupos) continua.
+       S._nCotasSep conta as chamadas (e2e-bim-velocidade-r11); window.__r11Mut='cotas' é a CONTRAPROVA (deixa rodar escondida). */
+    if (gs.length) { if (!S._principalOculta || window.__r11Mut === 'cotas') cotasSeparar(gs); } else if (COTAS3D.sprites.length) cotasSepLimpar();
   });
   /* o que o teste e o painel leem: quantos rótulos a separação escondeu/empurrou, e se as cotas estão escondidas */
   S._cotas3dEstado = function () {

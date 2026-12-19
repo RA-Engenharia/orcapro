@@ -947,7 +947,8 @@
     _aplicarVb: function (id, vb) {
       var c = this._cache[id]; if (!c || !c.svg) return;
       c.vb = { x: vb.x, y: vb.y, w: vb.w, h: vb.h };
-      c.svg.setAttribute("viewBox", vb.x + " " + vb.y + " " + vb.w + " " + vb.h);
+      c._vbStr = vb.x + " " + vb.y + " " + vb.w + " " + vb.h;   /* o que escalaTela confere contra o atributo do SVG */
+      c.svg.setAttribute("viewBox", c._vbStr);
       this._penasZoom(id);
       if (global.InfMapaPlantaUI) { try { global.InfMapaPlantaUI.agendar(id); } catch (eMp) {} }   /* a nitidez da foto segue o zoom */
     },
@@ -959,8 +960,29 @@
       c._pzAg = true;
       f(function () {
         c._pzAg = false;
-        try { var e = self.estilo ? self.estilo(id) : null; if (c.svg) PZ.aplicar(c.svg, { escala: e && e.escala }); } catch (ePZ) {}
+        try { var e = self.estilo ? self.estilo(id) : null; if (c.svg) PZ.aplicar(c.svg, { escala: e && e.escala, escalaTela: self.escalaTela(id) }); } catch (ePZ) {}
       });
+    },
+    /* ESCALA DA TELA SEM LAYOUT FORÇADO (RODADA 11, 19/12/2026): px de tela por unidade do desenho (metro) = o `getScreenCTM().a` do SVG da vista.
+       O zoom só troca o viewBox (_aplicarVb) e o SVG ocupa 100% da vista com preserveAspectRatio padrão (xMidYMid meet): a escala é
+       min(largura/vb.w, altura/vb.h) — conta de dois números, sem tocar o layout. A LARGURA e a ALTURA vêm do ResizeObserver da vista
+       (c._sz, ligado em _ligarInteracao), nunca de clientWidth/getBoundingClientRect (que forçam layout).
+       ⚠ O que a conta não sabe (transform CSS num ancestral, SVG que não ocupa a vista toda) é absorvido por um fator de CALIBRAÇÃO k =
+       getScreenCTM().a / conta, tirado UMA vez por tamanho (e por SVG: o redesenho troca o elemento). Depois disso, zoom e arrasto não
+       tocam o layout. Sem tamanho ainda (o ResizeObserver não respondeu), sem viewBox, ou com o atributo do SVG diferente do c.vb
+       (alguém mexeu por fora): cai no getScreenCTM, o comportamento de antes. Devolve 0 se nem isso der (vista escondida).
+       Prova: tools/e2e-bim-velocidade-r11.js (= getScreenCTM().a com erro < 1e-6, em várias escalas, depois de redimensionar, planta e corte). */
+    escalaTela: function (id) {
+      var c = this._cache[id]; if (!c || !c.svg || !c.svg.getScreenCTM) return 0;
+      var sz = c._sz, vb = c.vb;
+      if (sz && sz.w > 0 && sz.h > 0 && vb && vb.w > 0 && vb.h > 0 && c.svg.getAttribute("viewBox") === c._vbStr) {
+        var conta = Math.min(sz.w / vb.w, sz.h / vb.h), k = c._k;
+        if (k && k.svg === c.svg && k.sz === sz) return conta * k.v;
+        var m0 = c.svg.getScreenCTM();
+        if (m0 && m0.a > 0) { c._k = { svg: c.svg, sz: sz, v: m0.a / conta }; return m0.a; }
+        return 0;
+      }
+      var m = c.svg.getScreenCTM(); return m && m.a > 0 ? m.a : 0;
     },
     ajustar: function (id) { var c = this._cache[id]; if (c && c.vbTotal) this._aplicarVb(id, c.vbTotal); },
     /* P2-D: o modelo mudou — refaz o desenho do modelo SEM perder o zoom (o
@@ -1024,7 +1046,8 @@
       var self = this, arr = null, rot = null;
       /* FLUIDEZ (17/10/2026): a vista marcada "suja" enquanto escondida (js/bimambienteui.js) se refaz quando aparece */
       /* FLUIDEZ (25/10/2026): refeita em segundo plano (escondida) → ao aparecer, só a camada de seleção/alças (camadaPend) */
-      try { if (global.ResizeObserver) new global.ResizeObserver(function () { var c0 = self._cache[id]; if (!c0 || !self.visivel(id)) return; if (c0.sujo) { c0.sujo = false; self._fundo = true; try { self.atualizar(id); } finally { self._fundo = false; } } else if (c0.camadaPend) { c0.camadaPend = false; self._camadas(id); } }).observe(v); } catch (eRO) {}
+      try { if (global.ResizeObserver) new global.ResizeObserver(function (ents) { var c0 = self._cache[id]; if (!c0) return; if (ents && ents.length) { var cr = ents[ents.length - 1].contentRect; c0._sz = { w: cr.width, h: cr.height }; }   /* RODADA 11: o tamanho da vista, para escalaTela (sem layout forçado) */
+        if (!self.visivel(id)) return; if (c0.sujo) { c0.sujo = false; self._fundo = true; try { self.atualizar(id); } finally { self._fundo = false; } } else if (c0.camadaPend) { c0.camadaPend = false; self._camadas(id); } }).observe(v); } catch (eRO) {}
       v.addEventListener("wheel", function (ev) {
         var c = self._cache[id]; if (!c || !c.vb) return;
         ev.preventDefault();

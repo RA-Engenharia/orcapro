@@ -1808,12 +1808,40 @@
     _compactarVb: function (d) {
       if (!d || d.__rvCompacto) return;
       d.__rvCompacto = true;
-      var agendado = false;
-      function medir() {
-        agendado = false;
-        if (!d.isConnected || !d.clientWidth) return;   /* escondida (tela inicial, modo foco): mede quando voltar */
+      var agendado = false, espera = null, desde = 0, sigAnt = null, dw = null, estrAnt = null, urgente = false;
+      /* RODADA 11 (19/12/2026): `medir` custava 3,1 s de CPU no zoom da planta (Casa 487). Ele roda a cada mutação da barra — inclusive o texto do rótulo
+         da escala, que muda a cada passo de zoom — e cada vez zera o degrau e relê scrollWidth até 4× (layout forçado). Agora: (a) o adiamento
+         REINICIA a cada mutação (120 ms parado; no máximo 600 ms de espera seguida, para a barra nunca ficar sem medir) em vez de 30 ms fixos;
+         (b) se NADA que muda a largura mudou desde a última medição, não mede: a assinatura vem do que o ResizeObserver já entregou (largura da
+         barra e de cada grupo) + nº de filhos + hidden/data-ctx de cada filho + tamanho do texto — nenhuma leitura que force layout.
+         O degrau final é o do algoritmo de antes (prova: tools/e2e-bim-velocidade-r11.js compara os dois em 1100, 1440 e 1920 px, na planta e no 3D).
+         `__rvVbN` (contadores) e `__rvVbMedirAntigo` são ganchos dessa prova; `__r11Mut === "barra"` é a contraprova (pula sempre). */
+      var CT = d.__rvVbN = { medir: 0, pula: 0 };
+      function algoritmo() {
         var n = 0; d.setAttribute("data-rv-vb-compacto", "0");
         while (n < 3 && d.scrollWidth > d.clientWidth + 1) { n++; d.setAttribute("data-rv-vb-compacto", String(n)); }
+        return n;
+      }
+      d.__rvVbMedirAntigo = function () { if (!d.isConnected || !d.clientWidth) return -1; return algoritmo(); };
+      function assinatura() {
+        var s = [dw, d.children.length, (d.textContent || "").length];
+        for (var i = 0; i < d.children.length; i++) { var c = d.children[i]; s.push((c.hidden ? 1 : 0) + ":" + (c.getAttribute("data-ctx") || "") + ":" + c.__rvW); }
+        return s.join("|");
+      }
+      /* a ESTRUTURA da barra (largura, nº de filhos, hidden/data-ctx de cada um) — o que muda na troca de aba e no redimensionar. Sem layout. */
+      function estrutura() {
+        var s = [dw, d.children.length];
+        for (var i = 0; i < d.children.length; i++) { var c = d.children[i]; s.push((c.hidden ? 1 : 0) + ":" + (c.getAttribute("data-ctx") || "")); }
+        return s.join("|");
+      }
+      function medir() {
+        agendado = false; espera = null; urgente = false; estrAnt = estrutura();
+        if (global.__r11Mut === "barra") return;
+        if (!d.isConnected || !(dw != null ? dw : d.clientWidth)) return;   /* escondida (tela inicial, modo foco): mede quando voltar */
+        var sg = assinatura();
+        if (sg === sigAnt) { CT.pula++; return; }
+        sigAnt = sg; CT.medir++;
+        algoritmo();
       }
       /* ⚠ o RO também vigia cada GRUPO da barra: a barra tem largura fixa e o que cresce é o conteúdo (um grupo que aparece por
          classe, a Precisão que ganha rótulo). Só com a barra vigiada, a planta a 1920 px ficou com 1639 de conteúdo em 1607 de
@@ -1822,8 +1850,27 @@
       function vigiarFilhos() { if (!ro) return; for (var i = 0; i < d.children.length; i++) { var c = d.children[i]; if (!c.__rvVbRo) { c.__rvVbRo = true; try { ro.observe(c); } catch (eO) {} } } }
       /* ⚠ setTimeout, não requestAnimationFrame: com o 3D pesado o quadro demora (medido: nenhum rAF em 500 ms a 1920 × 1080
          com a casa exemplo) e a barra ficava vazando até o próximo quadro sair */
-      function agendar() { vigiarFilhos(); if (agendado) return; agendado = true; setTimeout(medir, 30); }
-      try { if (global.ResizeObserver) { ro = new global.ResizeObserver(agendar); ro.observe(d); } } catch (eRo) {}
+      function agendar() {
+        vigiarFilhos();
+        /* ⚠ ESTRUTURA mudou (troca de aba, redimensionar, grupo que aparece): mede como antes, em 30 ms e SEM reinício — o degrau certo
+           sai na hora, a barra não fica vazando. O adiamento de 120 ms (máx. 600 ms) vale só para o resto (texto da escala no zoom, largura de grupo). */
+        if (estrutura() !== estrAnt && global.__r11Mut !== "barra2") {   /* "barra2": contraprova — trata a estrutura como o resto (120 ms) */
+          if (urgente) return;
+          urgente = true; agendado = true; desde = Date.now();
+          if (espera) clearTimeout(espera);
+          espera = setTimeout(medir, 30); return;
+        }
+        if (urgente) return;   /* a medição de 30 ms já está de pé */
+        var agora = Date.now();
+        if (!agendado) { agendado = true; desde = agora; }
+        else if (agora - desde >= 600) return;   /* já espera há 600 ms: deixa o pendente medir */
+        if (espera) clearTimeout(espera);
+        espera = setTimeout(medir, 120);
+      }
+      try { if (global.ResizeObserver) { ro = new global.ResizeObserver(function (ents) {
+        for (var i = 0; i < ents.length; i++) { var w0 = ents[i].contentRect.width; if (ents[i].target === d) dw = w0; else ents[i].target.__rvW = w0; }
+        agendar();
+      }); ro.observe(d); } } catch (eRo) {}
       try { if (global.MutationObserver) new global.MutationObserver(agendar).observe(d, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-ctx"] }); } catch (eMo) {}
       agendar();
     },

@@ -313,8 +313,12 @@
   function primBloqueio() {
     try { var PM = global.BimPlantaModelar; if (PM && PM.ocupado && PM.ocupado()) return "ferramenta"; } catch (e) {}
     try { var doc = global.document; if (doc && doc.hidden) return "escondida"; } catch (e1) {}
-    var vs = Object.keys(primAg.vis);
-    if (vs.length && !vs.some(function (k) { try { return !!primAg.vis[k](); } catch (e2) { return true; } })) return "sem vista";
+    /* ⚠ a UNIÃO dos avisos da fila (primAg.vis) com os da fatia EM CURSO (primAg.visCurso): primPasso2 zera a fila ao começar e o cálculo dura
+       segundos; uma vista elétrica ESCONDIDA que pede no meio (Bim2D._refazerFundo, HidSombra.aoPronto) enchia a fila só com ela, o bloqueio
+       dizia "sem vista", primPendurar trocava o token e cancelava a planta da vista VISÍVEL (ficava em "Desenhando…"). */
+    var fs = [];
+    [primAg.vis, global.__r11Mut === "vis" ? null : primAg.visCurso].forEach(function (o) { if (o) Object.keys(o).forEach(function (k) { fs.push(o[k]); }); });
+    if (fs.length && !fs.some(function (f) { try { return !!f(); } catch (e2) { return true; } })) return "sem vista";
     return "";
   }
   /* ganchos de teste (a e2e troca para o controle negativo): o bloqueio e a espera lidos pelo objeto exportado */
@@ -324,7 +328,7 @@
   function proxQuadro(fn) { var raf = global.requestAnimationFrame; if (typeof raf === "function") raf(function () { setTimeout(fn, 0); }); else setTimeout(fn, 0); }
   var ouvindoVis = false;
   function primPendurar(mot) {
-    primAg.pendente = mot; clearTimeout(primAg.h); primAg.h = null; primAg.ch = null; primAg.tok++;
+    primAg.pendente = mot; if (primAg.h && primAg.h !== true) clearTimeout(primAg.h); primAg.h = null;   /* ⚠ h === true é "calculando": clearTimeout(true) apagaria o timer nº 1 da página (não use typeof number: no Node o timer é objeto) */ primAg.ch = null; primAg.tok++;
     var doc = global.document;   /* a aba volta a aparecer: retoma sozinha (a ferramenta desarmada e a vista aberta de novo voltam pelo redesenho da vista) */
     if (!ouvindoVis && doc && doc.addEventListener) { ouvindoVis = true; doc.addEventListener("visibilitychange", function () { if (!doc.hidden && primAg.pendente) primRetomar(); }); }
   }
@@ -340,8 +344,8 @@
     var mot = bloqueio(); if (mot) { primPendurar(mot); return; }
     primAg.pendente = "";
     if (primAg.h && primAg.ch === cachePrim.chave) return;   /* o mesmo estado já agendado: o redesenho do zoom não adia o cálculo */
-    clearTimeout(primAg.h); primAg.ch = cachePrim.chave;
-    var tok = ++primAg.tok;   /* edição nova = token novo: o que estava esperando (tempo, ocioso, quadro) desiste */
+    if (primAg.h && primAg.h !== true) clearTimeout(primAg.h); primAg.ch = cachePrim.chave;   /* idem: h === true não é timer */
+    var tok = ++primAg.tok;   /* edição nova = token novo: o que estava esperando (tempo, ocioso, quadro) desiste (e a fatia em etapas, ver primPasso2) */
     primAg.h = setTimeout(function () { if (tok !== primAg.tok) return; primAg.h = true; ocioso(function () { primFatia(tok, primPasso1); }); }, esperaMs());
   }
   /* antes de cada fatia: a edição nova cancela (recomeça a espera), o bloqueio pendura, o aviso é pintado e a conta começa no quadro seguinte */
@@ -361,11 +365,71 @@
     primAnalise(M);   /* 1ª fatia: a análise */
     setTimeout(function () { if (tok === primAg.tok) ocioso(function () { primFatia(tok, primPasso2); }); }, 0);
   }
-  function primPasso2(M) {
+  /* ⚠ RODADA 11 (19/12/2026): a 2ª fatia era UMA tarefa de 816–992 ms (Casa 487) que travava a tela ~1,9 s depois de cada edição, com a planta
+     elétrica na frente. Agora a planta de cada vista é calculada em ETAPAS (plantaPrimitivas com `etapas`, js/eleprancharef.js): cada laço da planta
+     roda ~60 ms e cede o quadro (setTimeout 0). Edição nova no MEIO cancela a fatia em curso — nunca aplica resultado velho: a cada etapa `vivo()`
+     confere (a) o token (primAgendar de uma edição nova o troca) e (b) a identidade do cachePrim (primEstado o troca quando o estado do modelo
+     mudou, mesmo sem redesenho da vista). Cancelada, devolve os pedidos e os avisos às filas (para a fatia seguinte atender quem pediu) e, se ninguém
+     reagendou (edição sem redesenho), pede de novo (primRetomar). Enquanto calcula, `primAg.h` fica `true`: primitivasPendentes() continua dizendo
+     "há cálculo em curso". `global.__r11Mut === 'fatia'` é a CONTRAPROVA da e2e: não confere nada e grava o resultado velho no cache atual. */
+  var nEt = 0, nCanc = 0;   /* ganchos de teste: etapas executadas e fatias canceladas */
+  function cederMs() { var U = global.EleCircuitosUI, v = U && U._primCederMs != null && U._primCederMs !== "" ? Number(U._primCederMs) : NaN; return isFinite(v) && v > 0 ? v : 0; }   /* 0 em produção; a e2e alarga a janela para editar no meio */
+  function etapaMs() { var U = global.EleCircuitosUI, v = U && U._primEtapaMs != null && U._primEtapaMs !== "" ? Number(U._primEtapaMs) : NaN; return isFinite(v) && v > 0 ? v : 60; }
+  function primCalcEtapas(M, A, cotaY, esc, tok, cp0, aoFim, aoCancelar) {
+    var c = primChave(A, cotaY, esc), cancelado = false, jaFim = false, ET;
+    function vivo() {
+      if (cancelado) return false;
+      if (global.__r11Mut === "fatia") return true;
+      var ok = tok === primAg.tok;
+      if (ok) { try { primEstado(); } catch (eE) {} ok = cachePrim === cp0; }
+      if (!ok) { cancelado = true; aoCancelar(); }
+      return ok;
+    }
+    ET = { ms: etapaMs(), ceder: function (fn) { setTimeout(function () { nEt++; fn(); }, cederMs()); }, vivo: vivo,
+      fim: function (rr) {
+        if (jaFim) return;   /* ⚠ o fim chega UMA vez: o catch abaixo também chama ET.fim, e um erro depois do 1º fim (aoFim, redesenho) o chamaria de novo */
+        if (!vivo()) return;
+        jaFim = true;
+        var alvo = global.__r11Mut === "fatia" ? cachePrim : cp0;   /* a contraprova grava no cache de AGORA (o do estado novo) */
+        alvo.porPav[c.kk] = rr;
+        if (rr && rr.ok) primVelho[primKv(cotaY, esc)] = { r: rr, ob: alvo.ob };
+        setTimeout(aoFim, 0);   /* ⚠ fora do try/catch da etapa e fora do TMIN_PL do etapas.com: a próxima vista e os redesenhos rodam num quadro à parte */
+      } };
+    try { M.PR.plantaPrimitivas(A, { pav: c.pav, escala: esc, estado: cp0.st, rapido: true, camadas: { arquitetura: false }, etapas: ET }); }
+    catch (e2) { ET.fim({ ok: false, motivo: String(e2 && e2.message || e2), itens: [] }); }
+  }
+  function primPasso2(M, tok) {
     if (!cachePrim.A) { primAg.h = null; primAg.ch = null; primRetomar(); return; }   /* outra edição entre as fatias: recomeça */
-    var A = cachePrim.A, ped = primAg.pedidos, cbs = primAg.cbs; primAg.pedidos = {}; primAg.cbs = {}; primAg.com = {}; primAg.vis = {}; primAg.h = null; primAg.pendente = "";
-    if (!primNaoDa(A)) Object.keys(ped).forEach(function (k) { primCalc(M, A, ped[k].y, ped[k].esc); });   /* 2ª fatia: a planta de cada vista que pediu */
-    Object.keys(cbs).forEach(function (k) { try { cbs[k](); } catch (e3) {} });
+    var A = cachePrim.A, cp0 = cachePrim, ped = primAg.pedidos, cbs = primAg.cbs, com = primAg.com, vis = primAg.vis;
+    primAg.pedidos = {}; primAg.cbs = {}; primAg.com = {}; primAg.vis = {}; primAg.visCurso = vis; primAg.h = true; primAg.pendente = "";
+    function terminou() {
+      primAg.visCurso = null;
+      Object.keys(cbs).forEach(function (k) { try { cbs[k](); } catch (e3) {} });
+      /* alguma vista pediu enquanto calculava (primAgendar guarda o pedido sem agendar: o estado era o mesmo): atende já, o cálculo está no cache.
+         ⚠ só com o MESMO token: se uma edição o trocou, esta fatia é velha — não recursa nem deixa primAg.h preso em true (o cálculo já nem é o do estado atual) */
+      if (tok === primAg.tok) {
+        if (Object.keys(primAg.pedidos).length) { primPasso2(M, tok); return; }
+        primAg.h = null;
+      } else if (primAg.h === true) { primAg.h = null; primAg.ch = null; if (Object.keys(primAg.pedidos).length) primRetomar(); }
+    }
+    function cancelar() {
+      nCanc++;
+      Object.keys(ped).forEach(function (k) { if (!primAg.pedidos[k]) primAg.pedidos[k] = ped[k]; });
+      Object.keys(cbs).forEach(function (k) { if (!primAg.cbs[k]) primAg.cbs[k] = cbs[k]; });
+      Object.keys(com).forEach(function (k) { if (!primAg.com[k]) primAg.com[k] = com[k]; });
+      Object.keys(vis).forEach(function (k) { if (!primAg.vis[k]) primAg.vis[k] = vis[k]; });
+      primAg.visCurso = null;
+      if (tok === primAg.tok) { primAg.h = null; primAg.ch = null; primRetomar(); }   /* ninguém reagendou: edição sem redesenho da vista */
+    }
+    if (primNaoDa(A)) { terminou(); return; }
+    var ks = Object.keys(ped), i = 0;
+    function proxima() {
+      if (i >= ks.length) { terminou(); return; }
+      var q = ped[ks[i++]], c = primChave(A, q.y, q.esc), ja = cp0.porPav[c.kk];
+      if (ja) { if (ja.ok) primVelho[primKv(q.y, q.esc)] = { r: ja, ob: cp0.ob }; proxima(); return; }
+      primCalcEtapas(M, A, q.y, q.esc, tok, cp0, proxima, cancelar);   /* 2ª fatia: a planta de cada vista que pediu, em etapas */
+    }
+    proxima();
   }
   function primitivasVista(cotaY, escala, o) {
     o = o || {};
@@ -433,7 +497,11 @@
     },
     lancar: lancar, auditar: auditar, pranchas: pranchas, pranchasNasAbas: pranchasNasAbas, refazerImagens: refazerImagens, memorial: memorial, criterios: criteriosTela, liberada: liberada,
     primitivasVista: primitivasVista, primitivasPendentes: primitivasPendentes, primitivasPendurada: primitivasPendurada, _migrarFolhasEle: migrarFolhasEle,
-    _primBloqueio: null, _primEsperaMs: null
+    /* ganchos de teste (e2e-bim-velocidade-r11): o contexto da planta (a análise e o motor) e o estado do cache da fatia */
+    _primDiag: function () { return { etapas: nEt, canceladas: nCanc, curso: primAg.h === true }; },
+    _primContexto: function () { var M = primEstado(); if (!M) return null; var A = primAnalise(M); return { PR: M.PR, A: A, st: cachePrim.st, cp: cachePrim }; },
+    _primPorPav: function () { return cachePrim.porPav; },
+    _primBloqueio: null, _primEsperaMs: null, _primEtapaMs: null, _primCederMs: null
   };
   global.EleCircuitosUI = EleCircuitosUI;
   if (typeof module !== "undefined" && module.exports) module.exports = EleCircuitosUI;

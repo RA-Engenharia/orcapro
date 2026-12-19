@@ -10015,6 +10015,7 @@ S._rotuloElementos = rotuloElementos;
 function desenharQuadro(fundo) {
 if (!S || !S.alive || !renderer) return null;
 try { sincronizarAgregado(); } catch (_) {}
+if (S._principalOculta && window.__r11Mut !== 'foto') { try { var gsQ = cotasGruposCena(); if (gsQ.length) cotasSeparar(gsQ); } catch (eQ) {} }
 var prevBg = scene.background;
 var vLn = _selLn ? _selLn.visible : null;
 try {
@@ -10031,6 +10032,7 @@ opts = opts || {};
 larg = Math.round(+larg || 0); alt = Math.round(+alt || 0);
 if (!S || !S.alive || !renderer || larg < 8 || alt < 8) return null;
 try { sincronizarAgregado(); } catch (_) {}
+if (S._principalOculta && window.__r11Mut !== 'foto') { try { var gsQ = cotasGruposCena(); if (gsQ.length) cotasSeparar(gsQ); } catch (eQ) {} }
 var prevBg = scene.background, vLn = _selLn ? _selLn.visible : null;
 var vSolo = solo.grupo ? solo.grupo.visible : null;
 var prec = precisaoDaTela().map(function (g) { var v0 = g.visible; g.visible = false; return [g, v0]; });
@@ -15776,6 +15778,7 @@ COTAS3D.sprites = []; COTAS3D.sig = ''; COTAS3D.ocultos = 0; COTAS3D.empurrados 
 }
 function cotasSeparar(gs) {
 var F = focoMotor(); if (!F || !F.separarRotulos) return;
+S._nCotasSep = (S._nCotasSep || 0) + 1;
 var sps = cotasSpritesVisiveis(gs), cv = cvDesenho(), W = cv.clientWidth || cv.width, H = cv.clientHeight || cv.height;
 if (!W || !H) return;
 camera.updateMatrixWorld();
@@ -15821,7 +15824,7 @@ gs.forEach(function (g) { g.userData._cotasOc = 1; if (g.visible !== false) g.vi
 if (tmp) { tmp.userData._cotasOc = 1; if (tmp.visible !== false) tmp.visible = false; }
 return;
 }
-if (gs.length) cotasSeparar(gs); else if (COTAS3D.sprites.length) cotasSepLimpar();
+if (gs.length) { if (!S._principalOculta || window.__r11Mut === 'cotas') cotasSeparar(gs); } else if (COTAS3D.sprites.length) cotasSepLimpar();
 });
 S._cotas3dEstado = function () {
 var gs = cotasGruposCena(), n = 0, vis = 0;

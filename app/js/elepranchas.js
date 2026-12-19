@@ -885,6 +885,12 @@
   function plantaRef(D, Z, pav, o) {
     o = o || {};
     var ant = TMIN_PL; TMIN_PL = fin(o.tmin) ? o.tmin : 0;
+    /* RODADA 11 (19/12/2026): com `o.etapas` a planta é calculada em FATIAS (setTimeout 0 entre elas, ver plantaPrimitivas em js/eleprancharef.js) e entre
+       uma fatia e outra roda o resto do app. O TMIN_PL é deste módulo e vale só DURANTE o cálculo: cada fatia entra por `etapas.com`, que o põe e o devolve. */
+    if (o.etapas) {
+      var tmP = TMIN_PL;
+      o.etapas.com = function (fn) { var a1 = TMIN_PL; TMIN_PL = tmP; try { return fn(); } finally { TMIN_PL = a1; } };
+    }
     try { return plantaRefCorpo(D, Z, pav, o); } finally { TMIN_PL = ant; }
   }
   function plantaRefCorpo(D, Z, pav, o) {
@@ -1566,17 +1572,20 @@
       diag.chamadas.push({ k: it.k, a: it.a, b: it.b, ext: !!p0.ext, masc: !!p0.masc, amb: p0.am.id, base: [p0.linhas[0].x0, p0.linhas[0].y, p0.linhas[0].x1, p0.linhas[0].y], linhas: p0.linhas.map(function (r0) { return [r0.x0, r0.y, r0.x1, r0.y]; }), lider: [A, T], ponta: [T, Ab], box: p0.box, cids: cids });
     }
     /* resolve em conjunto: mais circuitos e trechos mais curtos primeiro; quem não cabe tenta de novo tirando uma chamada vizinha e recolocando-a depois */
-    function resolveChamadas(lista) {
+    /* RODADA 11: `depoisTudo` roda quando as chamadas acabam. As duas passadas (a 1ª de todos os trechos, a 2ª só dos que não couberam) são laços
+       sobre os trechos NA MESMA ORDEM de antes — a ordem importa (cada chamada vê as já postas) —, só que passam por `laco`, que sem `etapas` é o
+       forEach de sempre e com `etapas` cede o quadro entre uma iteração e outra. Resultado idêntico. */
+    function resolveChamadas(lista, depoisTudo) {
       indexaSg();
       segsLig.forEach(function (q) { donoSeg[q.a[0].toFixed(3) + "," + q.a[1].toFixed(3) + "," + q.b[0].toFixed(3) + "," + q.b[1].toFixed(3)] = q.k; });
       var ord = lista.slice().sort(function (a1, b1) { return (b1.cs.length - a1.cs.length) || (a1.L - b1.L); }), falhas = [];
-      ord.forEach(function (it) {
+      function passada1(it) {
         if (!it.cs.length) { diag.semMarca++; return; }
         var p0 = tentaPlano(it, it.cs);
         if (p0) { planos.push(p0); return; }
         falhas.push(it);
-      });
-      falhas.slice().forEach(function (it) {
+      }
+      function passada2(it) {
         var mid = ptS(it, it.L / 2), viz = planos.filter(function (o) { return o.vivo && Math.hypot(o.T[0] - mid[0], o.T[1] - mid[1]) < 55; }).sort(function (a1, b1) { return Math.hypot(a1.T[0] - mid[0], a1.T[1] - mid[1]) - Math.hypot(b1.T[0] - mid[0], b1.T[1] - mid[1]); }).slice(0, 7), feito = false, i, j;
         viz = viz.slice(0, 5);
         /* tira UMA chamada vizinha, coloca o trecho e recoloca a vizinha; depois, PARES de vizinhas */
@@ -1631,9 +1640,13 @@
           if (okM) feito = true; else unicosM.forEach(function (u0) { u0.vivo = false; });
         }
         if (!feito) { it.semChamada = true; diag.semMarca++; diag.semChamada.push(it.k); }
-      });
+      }
+      function desenhaFim() {
       var vistoPl = {};   /* a mesma chamada (mesmo lugar, mesmos circuitos) só uma vez: trechos repetidos no modelo davam o número empilhado */
       planos.filter(function (p0) { if (!p0.vivo) return false; var kp = p0.T[0].toFixed(1) + "," + p0.T[1].toFixed(1) + ":" + p0.linhas.map(function (r0) { return r0.gs.map(function (gp) { return gp.g.c.lab; }).join("+"); }).join("/"); if (vistoPl[kp]) return false; vistoPl[kp] = 1; return true; }).forEach(desenhaPlano);
+      depoisTudo();
+      }
+      laco(ord, passada1, function () { laco(falhas.slice(), passada2, desenhaFim); });
     }
     /* textos: blocos dos ambientes, depois os rótulos - cada um no lugar livre mais perto (nada sobreposto) */
     function janela(q, r) { return [Math.max(areaD[0], q[0] - r), Math.max(areaD[1], q[1] - r), Math.min(areaD[2], q[0] + r), Math.min(areaD[3], q[1] + r)]; }
@@ -1750,9 +1763,16 @@
       }
       return best;
     }
+    /* RODADA 11 (19/12/2026): do bloco dos ambientes até o fim, a planta é uma cadeia de LAÇOS (blocos, chamadas, rótulos) ligados por `laco`: sem
+       `o.etapas` é o forEach de sempre e tudo termina antes do return; com `o.etapas` cada laço cede o quadro entre as iterações e o resultado sai por
+       `etapas.fim` (a ordem das iterações e o desenho são os mesmos — a prova é tools/e2e-bim-velocidade-r11.js). ⚠ `fioN` fica declarado aqui: a
+       cruzaFiacao (acima) o lê, e dentro de um callback ele seria outra variável. */
+    var E = o.etapas || null, RES = null, fioN;
+    function laco(lista, fn, depois) { if (E) E.laco(lista, fn, depois); else { lista.forEach(function (x0) { fn(x0); }); depois(); } }
+    function termina(r) { if (E) E.fim(r); else RES = r; }
     indexaSg();
     var ambVisto = {};
-    ambs.forEach(function (x) {
+    function poeBlocoAmb(x) {
       var kA = txt(x.nome).toUpperCase() + "|" + (fin(x.area) ? x.area.toFixed(1) : "") + "|" + (fin(x.cx) ? x.cx.toFixed(1) : "") + "|" + (fin(x.cz) ? x.cz.toFixed(1) : ""); if (ambVisto[kA]) return; ambVisto[kA] = 1;   /* ambiente em dobro no modelo: um bloco só */
       var g0 = x.cls && x.cls.grupo || "demais", linhas = [txt(x.nome).toUpperCase(), "Área=" + br(x.area, 2) + " m²", "Perímetro=" + br(x.perimetro, 2) + " m",
         "Quant. mín. de TUGs=" + (ER0 && fin(x.area) && fin(x.perimetro) ? ER0.nTug(g0, x.area, x.perimetro, C0) : "-"), "Pot. de iluminação=" + (ER0 && fin(x.area) ? br(ER0.vaIluminacao(x.area, C0), 0) + " VA" : "-")];
@@ -1789,13 +1809,18 @@
       if (!cc) { cc = procuraMenosCruzes(pref, wB, hB, polyA, bl); if (cc) bl.mascara = true; }
       cc = cc || procuraFora(pref, wB, hB, janela(pref, 50), bl, 0.5, semTexto) || pref;
       bl.cc = cc; bl.box = [cc[0] - wB / 2, cc[1] - hB / 2, cc[0] + wB / 2, cc[1] + hB / 2]; blocosPlan.push(bl);
-    });
+    }
+    function aposBlocos() {
     marca("fiacao");
-    var fioN = D.sg.length;   /* daqui em diante, os traços são da fiação (linha de base, marcas de condutor, linha da chamada): máscara nenhuma os cobre */
-    resolveChamadas(rotLig);   /* as chamadas resolvem em conjunto com os blocos dos ambientes (que se movem dentro do ambiente se for preciso) */
+    fioN = D.sg.length;   /* daqui em diante, os traços são da fiação (linha de base, marcas de condutor, linha da chamada): máscara nenhuma os cobre */
+    resolveChamadas(rotLig, aposChamadas);   /* as chamadas resolvem em conjunto com os blocos dos ambientes (que se movem dentro do ambiente se for preciso) */
+    }
+    function aposChamadas() {
     marca("ambientes");
     diag.blocos = blocosPlan.map(function (bl) { return { amb: bl.amb, c: bl.cc.slice(), box: bl.box.slice(), mascara: !!bl.mascara, soNome: !!bl.soNome, nome: bl.linhas[0] }; });
     blocosPlan.forEach(function (bl) { if (bl.mascara) D.fundo(bl.box[0] - 0.35, bl.box[1] - 0.35, bl.box[2] - bl.box[0] + 0.7, bl.box[3] - bl.box[1] + 0.7, "#ffffff");   /* dentro da folga que as chamadas já respeitam (0,4 mm): a máscara nunca esconde uma chamada */ bl.linhas.forEach(function (l1, i3) { D.texto(bl.cc[0], bl.cc[1] - bl.hB / 2 + bl.hh * 0.95 + i3 * bl.hh * 1.4, l1, bl.hh, { al: "C", attr: cm("ELE-TEXTO") }); }); });
+    aposMascaras();
+    }
     /* a caixa [x0, y0, x1, y1] toca a forma de um símbolo (com folga inf)? */
     function caixaToca(box, f, inf) {
       var i, j, rF = (f.t === "c" ? f.r : f.hu + f.hv) + inf;
@@ -1842,12 +1867,17 @@
       linhasT.forEach(function (s, j) { D.texto(res.c[0], res.c[1] - res.h2 / 2 + res.hh * 0.95 + j * res.hh * 1.25, s, res.hh, { al: "C", attr: cm("ELE-TEXTO") }); });
       diag.numeros.push({ s: linhasT.join(" "), x: res.c[0], y: res.c[1], tipo: "pt", ref: sm.cen, w: res.w });
     }
+    function aposMascaras() {
     marca("textos");
     indexaSg();   /* ⚠ as chamadas desenharam traços depois do último índice: sem isto o livreG do rótulo não os veria */
-    rotPts.forEach(poeRot);
+    laco(rotPts, poeRot, function () {
     /* as marcas de condutor de CADA circuito da ligação, em grupos lado a lado ao longo da linha, com o número do circuito logo ACIMA de cada grupo, colado nele */
     if (qdTexto) poe(qdTexto, ["QD"], 2.8, [4, 8, 16]);
-    return { nLig: nLig, nTronco: nTronco, omitidos: omitidos, nSimb: simbolos.length, legUso: legUso, diag: diag, uso: uso, lc: lc };
+    termina({ nLig: nLig, nTronco: nTronco, omitidos: omitidos, nSimb: simbolos.length, legUso: legUso, diag: diag, uso: uso, lc: lc });
+    });
+    }
+    laco(ambs, poeBlocoAmb, aposBlocos);
+    return RES;
   }
 
   function unifilarRef(D, A0, x0, y, W, Z) {

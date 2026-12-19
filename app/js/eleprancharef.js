@@ -1130,19 +1130,55 @@
       return best && best !== padrao ? "Ø" + best : null;
     };
   }
+  /* RODADA 11 (19/12/2026): a planta elétrica da vista do BIM travava a tela ~1 s de uma vez depois de cada edição (uma tarefa de 816–992 ms na Casa 487).
+     Com `op.etapas` = { ceder(fn), vivo(), fim(resultado), ms } ela é calculada em FATIAS: cada laço da planta (blocos dos ambientes, as duas passadas das
+     chamadas, os rótulos — js/elepranchas.js `laco`) roda até `ms` (60 por padrão) e CEDE com `ceder` (setTimeout 0) antes de continuar. Entre as
+     fatias `vivo()` é perguntado: falso = edição nova, ninguém quer mais esta planta — para em silêncio (não chama `fim`). O resultado sai SEMPRE por
+     `fim(resultado)` (também o erro) e é o MESMO da versão sem etapas: as iterações e a ordem são as de antes (prova: tools/e2e-bim-velocidade-r11.js).
+     A função devolve undefined nesse modo. Sem `op.etapas` nada muda. */
   function plantaPrimitivas(Z, op) {
     op = op || {};
+    var ET = op.etapas;
+    if (!ET) return plantaPrimitivasCorpo(Z, op, null);
+    var r0;
+    try { r0 = plantaPrimitivasCorpo(Z, op, ET); } catch (e) { r0 = { ok: false, motivo: "a planta elétrica não fechou: " + (e && e.message ? e.message : e), itens: [] }; }
+    if (r0 !== undefined) ET.fim(r0);   /* acabou na hora (sem motor, sem paredes, erro na 1ª fatia) */
+  }
+  function plantaPrimitivasCorpo(Z, op, ET) {
     var EPx = EP(), A0 = AP();
     if (!Z || !Z.ok) return { ok: false, motivo: "sem análise de circuitos", itens: [] };
     if (!EPx || !EPx._plantaRef || !EPx._caixaPlanta || !A0) return { ok: false, motivo: "motor da planta elétrica não carregado (js/elepranchas.js)", itens: [] };
     var pk = fin(op.pav) ? op.pav : 0, esc = fin(op.escala) && op.escala > 0 ? op.escala : 50, k = 1000 / esc, mg = fin(op.margem) ? op.margem : 12;
     var bb = EPx._caixaPlanta(Z, { k: pk }, true); if (!bb) return { ok: false, motivo: "o pavimento não tem paredes nem ambientes", itens: [] };
     var ox = mg + 2, oy = mg + 2, W = (bb.x1 - bb.x0) * k, H = (bb.z1 - bb.z0) * k;
-    var G = gravador(A0, estilo(), k, ox, oy, bb.x0, bb.z0), pad = fin(op.dnPadrao) ? op.dnPadrao : dnPadraoZ(Z), r;
+    var G = gravador(A0, estilo(), k, ox, oy, bb.x0, bb.z0), pad = fin(op.dnPadrao) ? op.dnPadrao : dnPadraoZ(Z), r, etp = null;
+    if (ET) {
+      var orc = ET.ms > 0 ? +ET.ms : 60, agora = function () { return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now(); };
+      var falhou = function (e) { ET.fim({ ok: false, motivo: "a planta elétrica não fechou: " + (e && e.message ? e.message : e), itens: [] }); };
+      etp = {
+        com: function (fn) { return fn(); },   /* o plantaRef (js/elepranchas.js) põe o dele: o piso de texto vale só durante a fatia */
+        /* o laço NÃO começa na mesma tarefa em que o anterior acabou (cede antes): senão o fim de um laço e o começo do seguinte somariam numa fatia só */
+        laco: function (lista, fn, depois) {
+          var i = 0;
+          function passo() {
+            if (!ET.vivo()) return;
+            var t0 = agora();
+            try { etp.com(function () { while (i < lista.length) { fn(lista[i], i, lista); i++; if (i < lista.length && agora() - t0 >= orc) break; } }); } catch (e) { falhou(e); return; }
+            if (i < lista.length) { ET.ceder(passo); return; }
+            try { etp.com(depois); } catch (e2) { falhou(e2); }
+          }
+          ET.ceder(passo);
+        },
+        fim: function (rr) { var out; try { out = fecha(rr); } catch (e3) { out = { ok: false, motivo: "a planta elétrica não fechou: " + (e3 && e3.message ? e3.message : e3), itens: [] }; } ET.fim(out); }
+      };
+    }
     try {
       r = EPx._plantaRef(G.D, Z, { k: pk }, { k: k, x0: bb.x0, z0: bb.z0, ox: ox, oy: oy, areaD: [ox - mg, oy - mg, ox + W + mg, oy + H + mg], estado: op.estado,
-        paredesArq: true, rapido: !!op.rapido, tmin: fin(op.tmin) ? op.tmin : TMIN, dnDe: op.semDn ? null : dnLigacao(Z, pad), marca: G.secao });
+        paredesArq: true, rapido: !!op.rapido, tmin: fin(op.tmin) ? op.tmin : TMIN, dnDe: op.semDn ? null : dnLigacao(Z, pad), marca: G.secao, etapas: etp });
     } catch (e) { return { ok: false, motivo: "a planta elétrica não fechou: " + (e && e.message ? e.message : e), itens: [] }; }
+    if (ET) return undefined;
+    return fecha(r);
+    function fecha(r) {
     var cams = op.camadas || {}, itens = G.itens.filter(function (it) { return cams[it.camada] !== false; }), cont = {}, cx = [1e18, 1e18, -1e18, -1e18];
     function ex(p) { if (p[0] < cx[0]) cx[0] = p[0]; if (p[1] < cx[1]) cx[1] = p[1]; if (p[0] > cx[2]) cx[2] = p[0]; if (p[1] > cx[3]) cx[3] = p[1]; }
     itens.forEach(function (it) { cont[it.camada] = (cont[it.camada] || 0) + 1; if (it.pts) it.pts.forEach(ex); else if (it.c) ex(it.c); else ex([it.x, it.z]); });
@@ -1153,6 +1189,7 @@
     if (r.omitidos) avisos.push(r.omitidos + " rótulo(s) da planta " + (pk + 1) + " sem lugar livre");
     return { ok: true, versao: 1, unidade: "m", escala: esc, pav: pk, dnPadrao: pad, itens: itens, base: { x0: bb.x0, z0: bb.z0, x1: bb.x1, z1: bb.z1 },
       caixa: itens.length ? { x0: cx[0], z0: cx[1], x1: cx[2], z1: cx[3] } : null, contagem: cont, ligacoes: r.nLig, avisos: avisos, diag: op.diag ? r.diag : undefined };
+    }
   }
   /* desenha as primitivas na folha: Pp(x, z) → mm de papel, k = mm de papel por metro (o mesmo da escala com que foram feitas) */
   function desenhaPrimitivas(D, itens, Pp, k) {

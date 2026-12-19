@@ -109,8 +109,12 @@
   function aplicar(svg, opc) {
     if (!svg || !svg.getScreenCTM) return false;
     opc = opc || {};
-    var ctm = svg.getScreenCTM(); if (!ctm || !(ctm.a > 0)) return false;
-    var scr = ctm.a;   /* px por unidade do desenho (metro) */
+    /* RODADA 11 (19/12/2026): `opc.escalaTela` = px por unidade do desenho já calculada SEM layout (Bim2D.escalaTela: tamanho do SVG guardado
+       pelo ResizeObserver + viewBox). O getScreenCTM força o navegador a recalcular a página a cada chamada — era a nativa mais cara do perfil
+       do zoom (4,6 s na Casa 487). Sem ela (teste em Node, vista sem tamanho ainda) cai no getScreenCTM, como sempre foi. */
+    var scr;
+    if (opc.escalaTela > 0) scr = +opc.escalaTela;
+    else { var ctm = svg.getScreenCTM(); if (!ctm || !(ctm.a > 0)) return false; scr = ctm.a; }   /* px por unidade do desenho (metro) */
     var esc = escalaDaVista(svg, opc.escala); if (!(esc > 0)) return false;
     var pxMm = pxPorMmPapel(scr, esc);
     if (svg._pzUlt && Math.abs(svg._pzUlt - scr) / scr < 0.004 && !opc.forcar) return false;   /* arrastar não muda a escala */
