@@ -767,6 +767,17 @@
        a família do escritório e o ambiente saía com 0 tubo) */
     dispositivosFamilia(estado).forEach(function (q) { semVolume[q.id] = 1; });
     obst.familias = arr(obst.familias).filter(function (v) { return !semVolume[String(v.id)]; });
+    /* ADM-003 (19/12/2026, o Rogério: "desvia o ramal de água fria do banheiro de cima") — a coluna RESERVADA do barrilete (js/hidbarrilete.js,
+       reservas): o prumo Q onde a espera do térreo sobe pela parede e o trecho dela na parede do térreo entram como VOLUME PROIBIDO (o mesmo da
+       louça), com o raio da coluna + a folga livre. ⚠ Volume e não tubo: um tubo de água fria temporário seria lido como coluna existente
+       (destino do cômodo, linha 'cols') e o ramal ligaria nele — o anel que a folga existe para impedir */
+    arr(par.reservasBarrilete).forEach(function (rv, iR) {
+      if (!rv || !rv.Q || !rv.E || !(num(rv.y1, 0) > num(rv.y0, 0))) return;
+      var m = num(rv.r, 0) + num(rv.folga, 0), ex = rv.E.x - rv.Q.x, ez = rv.E.z - rv.Q.z, LE = Math.sqrt(ex * ex + ez * ez), id0 = "reserva-bar-" + (rv.espera || iR);
+      if (!(m > 0)) return;
+      obst.familias.push({ id: id0, famId: "reserva-barrilete", cx: rv.Q.x, cz: rv.Q.z, ux: 1, uz: 0, hl: m, hw: m, y0: rv.y0 - m, y1: rv.y1 });
+      if (LE > EPS) obst.familias.push({ id: id0 + "-h", famId: "reserva-barrilete", cx: (rv.Q.x + rv.E.x) / 2, cz: (rv.Q.z + rv.E.z) / 2, ux: ex / LE, uz: ez / LE, hl: LE / 2 + m, hw: m, y0: rv.y0 - m, y1: rv.y0 + m });
+    });
     /* ⚠ a VIGA BALDRAME não entra como obstáculo do traçado em planta (no térreo a faixa do esgoto vai até o fundo e a viga
        barrava qualquer saída do ambiente): ela é tratada depois — por baixo (o traçado desce) ou atravessando (furo marcado) */
     var LRb = dep("HidRede", "./hidrede.js"), idsBald = {};

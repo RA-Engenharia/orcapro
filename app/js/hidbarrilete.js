@@ -58,6 +58,15 @@
   function BI() { return dep("BimInst", "./biminst.js"); }
   function HK() { return dep("HidKit", "./hidkit.js"); }
   function HR() { return dep("HidRota", "./hidrota.js"); }
+  function HGEO() { return dep("HidGeo", "./biminstgeo.js"); }
+  /* a face do joelho 90° de água fria do DN (HidGeo.facesNo, a mesma conta do 3D e do auditor de encaixe), em m; null sem o catálogo */
+  var _faceJ = {};
+  function faceJoelho(dn) {
+    if (Object.prototype.hasOwnProperty.call(_faceJ, dn)) return _faceJ[dn];
+    var hG = HGEO(), f = null;
+    try { var fj = hG && hG.facesNo ? hG.facesNo({ tipo: "joelho90", material: "pvc_soldavel", dn: dn, sistema: "agua_fria" }, [{ d: [1, 0, 0], chega: true, dn: dn }, { d: [0, -1, 0], chega: false, dn: dn }]) : null; if (fj && typeof fj[0] === "number" && typeof fj[1] === "number" && isFinite(fj[0]) && isFinite(fj[1]) && fj[0] > 0 && fj[1] > 0) f = Math.max(fj[0], fj[1]); } catch (eJ) { f = null; }
+    _faceJ[dn] = f; return f;
+  }
   function NN() { return dep("HidNormas", "./hidnormas.js"); }
   function HAF() { return dep("HidAF", "./hidaf.js"); }
   function HPG() { return dep("HidPrograma", "./hidprograma.js"); }
@@ -79,6 +88,7 @@
   function f2(v) { return (Math.round(num(v, 0) * 100) / 100).toFixed(2).replace(".", ","); }   // hid:ok formatação
   var EPS = 1e-6;   // hid:ok tolerância numérica
   var FOLGA_LIMITE = 0.001;   // hid:ok 1 mm de sobra nas comparações de folga (o arredondamento a 4 casas — o mesmo do HidRota)
+  var PASSO_DESLOC = 0.05;   // hid:ok passo da sonda da coluna deslocada (m): menor que qualquer enchimento de rebaixo
   var PASSO_COLUNA = 0.25;   // hid:ok passo da sonda da coluna embutida (m): menor que a espessura de laje e o pé-direito
   var APOIO = 0.001;   // hid:ok o tubo APOIADO na laje: a geratriz de baixo 1 mm acima do topo (nada de tubo dentro da laje)
   function raio(dn) { return num(dn, 0) / 1000 / 2; }   /* DN (DE) em mm → raio em m */
@@ -94,6 +104,17 @@
     declividade: 0.005,     // hid:ok R-C10: 0,5 % é PRÁTICA de memorial (P-C5/P-C9), não está na NBR 5626:2020 (6.6.2 só pede evitar bolsa de ar)
     tocoMin: 0.30,          // hid:ok perna mínima entre duas conexões que o auditor aceita sem acusar toco (m)
     voltasCota: 5,          // hid:ok voltas da conta da cota mínima (revisão A3): a perda do tubo mais longo converge em 1–2
+    passoPasse: 0.10,       // hid:ok passo da amostragem da parede candidata ao prumo do passe na laje (ADM-003)
+    passeMin: 0.05,         // hid:ok o prumo do passe a menos que isto da espera não é passe (a espera já está nele)
+    deslocaMax: 2.00,       // hid:ok ADM-003 (19/12/2026): até quanto a espera do térreo anda pela parede dele até ficar sob uma parede livre do pavimento de cima (m) — critério RA
+    passeLivre: 0.05,       // hid:ok folga mínima (m) do passe/prumo do passe a qualquer tubo de água fria que já existe (não encostar = não fechar anel)
+    passeMax: 4,            // hid:ok alcance máximo (m) do passe na laje até a parede de cima: acima disso a espera segue fora, com a pendência
+    /* ⚠ ADM-003 (18/12/2026): o PASSE pelo enchimento do rebaixo e a coluna pelo enchimento ficam DESLIGADOS. A revisão cruzada (Codex, 2 voltas, BLOQUEAR —
+       RA-Equipe/orcapro/revisoes/2026-12-18-2303 e -2309) achou casos em que o tubo invade o concreto pela lateral (a sonda só varia a altura), laje dentro
+       da projeção da outra tomada como vizinha, a coluna conferida no prumo da espera e não no real, ciclo entre dois passes novos sem verificação, viga
+       procurada só no prumo da espera. E no sobrado de referência o passe não ligava nenhuma das esperas. Religar só depois de (1) o RT decidir se aceita o
+       passe como sugestão pendente de confirmação do enchimento e da cota do piso e (2) fechar esses 5 itens com teste. */
+    passeEnchimento: false,
     tocoSaida: 0.30,        // hid:ok saída da caixa até o tê da ventilação: o registro no meio, à mão, fora do corpo
     ventAcima: 0.15,        // hid:ok a ventilação do barrilete termina acima do TOPO da caixa (acima do nível máximo — Tigre p.72-73)
     saidaLivre: 0.30,       // hid:ok extravasor/limpeza: a ponta livre além da face externa da edificação
@@ -252,13 +273,48 @@
   }
   /* a caixa do prédio (paredes + lajes) em planta: para o lado de FORA do extravasor e da limpeza */
   /* F5: o ponto (x, z) a cota y DENTRO do corpo de uma parede (o eixo da espera pode estar no miolo da parede, não só na face que o paredeDe do HidKit mede) */
-  function naParedeCorpo(Ap, x, z, y) {
-    var tolP = 0.02;   // hid:ok 2 cm de tolerância do ponto contra a espessura (critério de projeto)
+  /* tolLat: a tolerância LATERAL contra a espessura. Sem ela, 2 cm (o EIXO da espera de fachada a 2 cm da face). ⚠ Quem confere o VOLUME do tubo
+     (amostras no raio externo) passa 0: com 2 cm a coluna deslocada saía 15 mm da face da parede (revisão Codex 19/12, r4 item 5) */
+  function naParedeCorpo(Ap, x, z, y, tolLat) {
+    var tolP = 0.02, tolL = tolLat == null ? tolP : tolLat;   // hid:ok 2 cm de tolerância do ponto contra a espessura (critério de projeto)
     return Ap.paredes.some(function (w) {
       if (y < w.base - tolP || y > w.topo + tolP) return false;
       var dx = w.p2.x - w.p1.x, dz = w.p2.z - w.p1.z, L2 = dx * dx + dz * dz, t = L2 > 0 ? ((x - w.p1.x) * dx + (z - w.p1.z) * dz) / L2 : 0; t = Math.max(0, Math.min(1, t));
-      return Math.sqrt(Math.pow(x - (w.p1.x + dx * t), 2) + Math.pow(z - (w.p1.z + dz * t), 2)) <= w.esp / 2 + tolP;
+      return Math.sqrt(Math.pow(x - (w.p1.x + dx * t), 2) + Math.pow(z - (w.p1.z + dz * t), 2)) <= w.esp / 2 + tolL + EPS;   /* + EPS: o eixo a 2 cm da face (0,09000x com parede de 14 cm) reprovava por arredondamento */
     });
+  }
+  /* ADM-003 (18/12/2026): o ponto (x, z) a cota y DENTRO de uma laje. A borda lateral tem a MESMA tolerância de 2 cm do corpo da parede: a espera de
+     fachada fica a 2 cm da face externa e a laje termina na face — antes a coluna "saía da laje" 2 cm e a espera do último pavimento ficava fora */
+  /* ADM-003 (3ª rodada, 18/12/2026) — O ENCHIMENTO DO REBAIXO. A laje rebaixada (banheiro/área molhada do pavimento de cima: topo 25 cm abaixo
+     das vizinhas) deixa, entre o topo dela e o piso do pavimento, o enchimento onde a obra passa a tubulação. A coluna que sobe da espera do
+     térreo atravessava esses 25 cm e o motor a dava "fora da parede" (no sobrado de teste, 3 esperas fora do barrilete por isso). O piso do
+     rebaixo é o topo da laje VIZINHA mais alta que encosta nela, se a diferença couber em REBAIXO_MAX; sem vizinha mais alta não há rebaixo. */
+  var REBAIXO_MAX = 0.40;   // hid:ok 40 cm: acima disso o desnível é outro pavimento/mezanino, não enchimento de rebaixo (geometria, não norma)
+  function pisoDoRebaixo(Ap, L) {
+    var tolP = 0.02, bordaMin = 0.10, p = null;   // hid:ok 2 cm de tolerância de encosto (a mesma de naLajeCorpo); 10 cm de BORDA comum no mínimo
+    Ap.lajes.forEach(function (M) {
+      if (M === L || M.x0 > L.x1 + tolP || M.x1 < L.x0 - tolP || M.z0 > L.z1 + tolP || M.z1 < L.z0 - tolP) return;
+      /* revisão Codex (18/12): duas lajes que só se tocam pelo CANTO não formam rebaixo — exige uma borda comum */
+      if (Math.min(M.x1, L.x1) - Math.max(M.x0, L.x0) < bordaMin && Math.min(M.z1, L.z1) - Math.max(M.z0, L.z0) < bordaMin) return;
+      /* revisão Codex (19/12, r4 item 4): a vizinha ENCOSTA pela borda (as duas se sobrepõem no máximo a tolerância numa direção). Uma laje mais alta
+         SOBRE a projeção da outra (plataforma, laje de outro nível) não é o piso de um rebaixo: aceitá-la dava "enchimento" onde não há */
+      if (Math.min(M.x1, L.x1) - Math.max(M.x0, L.x0) > 2 * tolP && Math.min(M.z1, L.z1) - Math.max(M.z0, L.z0) > 2 * tolP) return;
+      var d = M.topo - L.topo;
+      if (d > EPS && d <= REBAIXO_MAX + EPS) p = p == null ? M.topo : Math.max(p, M.topo);
+    });
+    return p;
+  }
+  function naRebaixo(Ap, x, z, y) {
+    var tolP = 0.02;   // hid:ok 2 cm de tolerância lateral (a mesma de naLajeCorpo)
+    return Ap.lajes.some(function (L) {
+      if (!(x >= L.x0 - tolP - EPS && x <= L.x1 + tolP + EPS && z >= L.z0 - tolP - EPS && z <= L.z1 + tolP + EPS) || y < L.topo - EPS) return false;
+      var piso = pisoDoRebaixo(Ap, L);
+      return piso != null && y <= piso + EPS;
+    });
+  }
+  function naLajeCorpo(Ap, x, z, y) {
+    var tolP = 0.02;   // hid:ok 2 cm de tolerância lateral (a mesma de naParedeCorpo)
+    return Ap.lajes.some(function (L) { return x >= L.x0 - tolP - EPS && x <= L.x1 + tolP + EPS && z >= L.z0 - tolP - EPS && z <= L.z1 + tolP + EPS && y <= L.topo + EPS && y >= L.topo - num(L.espessura, 0) - EPS; });
   }
   function contornoObra(Ap) {
     var bb = null;
@@ -296,7 +352,7 @@
   function montar(e) {
     e = e || {};
     var estado = e.estado || {}, avaliarFam = e.avaliarFam, par = e.parametros || {}, B = BI(), K = HK(), H = HR();
-    var out = { ops: [], avisos: [], pendencias: [], decisoes: [], ligadas: 0, caixas: [], esperasLigadas: [], respiros: [], oferta: null, pressao: [], barInfo: [] };
+    var out = { ops: [], avisos: [], pendencias: [], decisoes: [], ligadas: 0, caixas: [], esperasLigadas: [], respiros: [], oferta: null, pressao: [], barInfo: [], reservas: [] };
     function pend(chave, texto, els, acao) { out.pendencias.push({ chave: chave, texto: texto, motivo: texto, elementos: arr(els).map(String), acao: acao || null }); }
     function aviso(texto, els, acao) { out.avisos.push({ texto: texto, elementos: arr(els).map(String), acao: acao || null }); }
     if (!B || !K || !H) { pend("bar.motores", "Barrilete: motores não carregados (BimInst, HidKit, HidRota)", []); return out; }
@@ -403,6 +459,7 @@
         sec.pendencias.forEach(function (p) { out.pendencias.push(p); });
         sec.decisoes.forEach(function (d) { out.decisoes.push(d); });
         out.ligadas += sec.ligadas; out.esperasLigadas = out.esperasLigadas.concat(sec.esperasLigadas);
+        arr(sec.reservas).forEach(function (x) { out.reservas.push(x); });
       }
       R.ops.forEach(function (o) { out.ops.push(o); });
       R.avisos.forEach(function (a) { out.avisos.push(a); });
@@ -410,6 +467,7 @@
       R.decisoes.forEach(function (d) { out.decisoes.push(d); });
       R.respiros.forEach(function (x) { out.respiros.push(x); });
       out.ligadas += R.ligadas; out.esperasLigadas = out.esperasLigadas.concat(R.esperasLigadas);
+      arr(R.reservas).forEach(function (x) { out.reservas.push(x); });
       out.caixas.push({ id: cx.id, ok: R.ok, ligadas: R.ligadas, subir: R.subir || null });
       if (R.barInfo) out.barInfo.push(R.barInfo);
       /* os SATÉLITES do grupo: cada caixa com a SUA saída (toco, registro, tê da ventilação), extravasor, limpeza e boia — o coletor que as une
@@ -467,7 +525,7 @@
   function montarCaixa0(e, cx, lista, opsAch, opc) {
     opc = opc || {};
     var estado = e.estado || {}, avaliarFam = e.avaliarFam, par = e.parametros || {}, B = BI(), K = HK(), H = HR(), G = H.GEO;
-    var res = { ok: false, ops: [], avisos: [], pendencias: [], decisoes: [], ligadas: 0, esperasLigadas: [], respiros: [], subir: null, barInfo: null, satLigadas: [] };
+    var res = { ok: false, ops: [], avisos: [], pendencias: [], decisoes: [], ligadas: 0, esperasLigadas: [], respiros: [], subir: null, barInfo: null, satLigadas: [], reservas: [] };
     function pend(chave, texto, els, acao) { res.pendencias.push({ chave: chave, texto: texto, motivo: texto, elementos: arr(els).map(String), acao: acao || null }); }
     function aviso(texto, els, acao) { res.avisos.push({ texto: texto, elementos: arr(els).map(String), acao: acao || null }); }
     var nome = "Caixa d'água " + cx.id + (opc.secundaria ? " (2ª saída: coluna exclusiva da válvula de descarga)" : "");
@@ -581,7 +639,166 @@
     var pesoToco = pesoCx * 1.5;   // hid:ok peso de uma perna curta: um desvio e meio (com 2 a 2ª saída do [b] do test-hid-barrilete deixa de cair no fallback) (m equivalentes)
     /* a distância do centro da caixa que contorna o corpo (com a tampa) por fora, com o tubo e a folga, arredondada à grade */
     var contorno = Math.ceil((Math.max(cx.R, num(cx.av && cx.av.valores && cx.av.valores.Diametro, 0) / 2) + rS + folga) / passo + 1) * passo;
-    lista.forEach(function (s) { s.L = { x: s.x, z: s.z }; });
+    lista.forEach(function (s) { s.L = { x: s.x, z: s.z }; s.passe = null; s.passeAf = []; s.reserva = null; });   /* revisão Codex (18/12): as esperas são as mesmas entre as tentativas (1 ou 2 saídas): o passe de uma tentativa não vale na outra */
+    /* ADM-003 (18/12/2026) — COLUNA POR PAREDE + PASSE NA LAJE. A espera do térreo (embutida na parede dele) não tem parede do pavimento de cima sobre ela:
+       a coluna reta, do barrilete até a espera, atravessaria o cômodo (5 esperas do sobrado ficavam FORA do barrilete). Em vez de largar a espera, a
+       coluna desce EMBUTIDA numa parede do pavimento de cima (Q, o ponto mais perto da espera), entra na laje, corre na HORIZONTAL dentro dela até o
+       prumo da espera (cota yH, meio da laje) e DESCE até a ponta — só descendo, sem bolsa de ar (NBR 5626:2020 6.6.2). Cada ponto do caminho é conferido
+       com a MESMA regra da coluna reta (dentro de laje ou do corpo de parede). Sem Q que feche, a espera segue fora, com a pendência de sempre. */
+    function embutidoEm(x, z, y) { return naLajeCorpo(Ap, x, z, y) || (GEO_BAR.passeEnchimento && naRebaixo(Ap, x, z, y)) || !!K._int.paredeDe(estado, { x: x, z: z }, y) || naParedeCorpo(Ap, x, z, y); }
+    function foraDaParede(x, z, yDe, yAte) {
+      for (var ys = yDe + PASSO_COLUNA / 2; ys < yAte - EPS; ys += PASSO_COLUNA) if (!embutidoEm(x, z, ys)) return ys;
+      /* revisão Codex: a 1ª amostra ficava a meio passo da ponta — confere também 1 cm dentro de cada ponta (o trecho curto da descida do passe) */
+      var yA = yDe + 0.01, yB = yAte - 0.01;   // hid:ok 1 cm da ponta
+      if (yB > yA && !embutidoEm(x, z, yA)) return yA;
+      if (yB > yA && !embutidoEm(x, z, yB)) return yB;
+      return null;
+    }
+    function acharPasse(sp, yApoio) {
+      var E = { x: sp.x, z: sp.z }, cands = [], yHs = [], afNoCaminho = sp.passeAf = [];   /* os ramais de água fria que barraram o passe (para o recado da espera que fica fora) */
+      /* o passe corre de preferência no ENCHIMENTO do rebaixo (meio dele: sem furar concreto); depois no meio de uma laje (com o aviso do passante) */
+      /* ⚠ ADM-003 (3ª rodada): a DESCIDA do passe até a ponta da espera e o próprio passe horizontal levam um joelho em cada ponta. Mais curtos que
+         as duas faces do joelho do DN da coluna, as peças não cabem: na 2ª rodada a descida saía com 8 cm (o passe no meio da laje de 10 cm, a espera
+         logo abaixo dela) e o Traçar acusava "não comporta as duas conexões — faltam 38 mm" (DN 50: face do joelho 59,6 mm, HidGeo.facesNo).
+         Por isso o passe tenta primeiro a cota MAIS ALTA da zona (o tubo logo abaixo do piso / do topo da laje) e só aceita o que comporta as peças. */
+      var rP = raio(sp.dnCol), hG = HGEO(), fJ = null;
+      try { var fj = hG && hG.facesNo ? hG.facesNo({ tipo: "joelho90", material: "pvc_soldavel", dn: sp.dnCol, sistema: "agua_fria" }, [{ d: [1, 0, 0], chega: true, dn: sp.dnCol }, { d: [0, -1, 0], chega: false, dn: sp.dnCol }]) : null; if (fj && typeof fj[0] === "number" && typeof fj[1] === "number" && isFinite(fj[0]) && isFinite(fj[1]) && fj[0] > 0 && fj[1] > 0) fJ = Math.max(fj[0], fj[1]); } catch (eJ) {}
+      /* sem a dimensão do joelho no catálogo não há passe (a espera fica fora, com a pendência) — nunca mínimo zero. Medido em 18/12 (HidGeo): a peça de
+         BAIXO da descida (redução 50×25: 34 mm; luva 50: 32 mm) é menor que o joelho DN 50 (59,6 mm): duas faces do joelho cobrem as duas pontas */
+      if (fJ == null) return null;
+      var pernaMin = 2 * fJ, folgaTopo = 0.02;   // hid:ok 2 cm do tubo à face de cima da zona (piso do rebaixo / topo da laje): geometria, não norma
+      function addY(lst, y) { y = r4(y); if (y - sp.y >= pernaMin - EPS && y < yApoio && lst.indexOf(y) < 0) lst.push(y); }
+      var yRb = [];
+      Ap.lajes.forEach(function (L) { var pz = pisoDoRebaixo(Ap, L); if (pz == null) return; addY(yRb, pz - rP - folgaTopo); addY(yRb, (L.topo + pz) / 2); });
+      /* ⚠ revisão Codex (18/12, crítico): o passe horizontal NÃO corre dentro do concreto da laje — tubo dentro de laje só em passante/furo projetado
+         (docs/hidro/PADROES-PROJETO-RA.md R-E21; NBR 5626:2020 6.19.1). Sem enchimento de rebaixo, a espera fica fora com a pendência (shaft/deslocar). */
+      /* o passe corre ORTOGONAL (a espera e o prumo no mesmo x ou no mesmo z): o prumo é onde o eixo da parede cruza a reta x = Ex ou z = Ez */
+      Ap.paredes.forEach(function (w) {
+        var dx = w.p2.x - w.p1.x, dz = w.p2.z - w.p1.z;
+        [{ k: "x", v: E.x }, { k: "z", v: E.z }].forEach(function (rt) {
+          var dK = rt.k === "x" ? dx : dz, u = Math.abs(dK) > EPS ? (rt.v - (rt.k === "x" ? w.p1.x : w.p1.z)) / dK : null;
+          if (u == null || u < -EPS || u > 1 + EPS) return;
+          var q = { x: r4(w.p1.x + dx * u), z: r4(w.p1.z + dz * u) }, D = d2(q, E);
+          if (D > Math.max(GEO_BAR.passeMin, pernaMin - EPS) && D <= GEO_BAR.passeMax) cands.push({ x: q.x, z: q.z, D: D });
+        });
+      });
+      cands.sort(function (a, b) { return a.D - b.D; });
+      yHs.sort(function (a, b) { return a - b; });
+      yRb.sort(function (a, b) { return b - a; });   /* no enchimento, de cima para baixo (a descida mais folgada primeiro) */
+      yHs = yRb;
+      for (var ic = 0; ic < cands.length; ic++) {
+        var q = cands[ic];
+        for (var ih = 0; ih < yHs.length; ih++) {
+          var yH = yHs[ih];
+          if (foraDaParede(q.x, q.z, yH, yApoio) != null) continue;   /* a coluna de Q, do passe até o apoio */
+          if (foraDaParede(E.x, E.z, sp.y, yH) != null) continue;     /* a descida do passe até a ponta da espera */
+          var nSeg = Math.max(1, Math.ceil(q.D / 0.05)), ruim = false;   // hid:ok passo da sonda do passe (5 cm)
+          for (var iq = 0; iq <= nSeg && !ruim; iq++) {
+            var xq = q.x + (E.x - q.x) * iq / nSeg, zq = q.z + (E.z - q.z) * iq / nSeg;
+            [yH - rP, yH, yH + rP].forEach(function (yv) { if (!ruim && (naLajeCorpo(Ap, xq, zq, yv) || !naRebaixo(Ap, xq, zq, yv))) ruim = true; });   /* revisão Codex: o VOLUME do tubo, não só o eixo */
+          }
+          /* e sem esbarrar em tubo/equipamento/viga (o TQ do esgoto, p.ex.): o passe e a descida não dependem da cota do plano, a coluna de Q vale do apoio para baixo */
+          var rLq = raio(sp.dnCol), ignQ = function (Tq) { return Tq.id === sp.trecho; }, pQh = P3(q.x, yH, q.z), pEh = P3(E.x, yH, E.z);
+          /* e longe da rede de água fria que já existe (a coluna que encosta num ramal de ambiente o liga a ele e fecha um ANEL — a rede em malha não é calculada) */
+          if (!ruim) { var segsQ = [[P3(q.x, yApoio, q.z), pQh], [pQh, pEh], [pEh, P3(E.x, sp.y, E.z)]]; existentes.forEach(function (Tq) { if (ruim || Tq.sistema !== "agua_fria" || ignQ(Tq)) return; segsQ.forEach(function (sg) { if (!ruim && segSeg(sg[0], sg[1], Tq.a, Tq.b) < rLq + Tq.r + GEO_BAR.passeLivre) { ruim = true; if (afNoCaminho.indexOf(Tq.id) < 0) afNoCaminho.push(Tq.id); } }); }); }
+          if (!ruim && (conflito(pQh, pEh, rLq, ignQ) || conflito(pEh, P3(E.x, sp.y, E.z), rLq, ignQ) || conflito(P3(q.x, yApoio, q.z), pQh, rLq, ignQ))) ruim = true;
+          if (!ruim) {
+            /* no ENCHIMENTO do rebaixo quando o passe inteiro corre fora do concreto da laje (sem furo horizontal na laje) */
+            return { Q: { x: q.x, z: q.z }, yH: yH, D: q.D, rebaixo: true };
+          }
+        }
+      }
+      return null;
+    }
+    /* ⚠ ADM-003 (19/12/2026) — DESLOCAR A ESPERA PARA BAIXO DE UMA PAREDE LIVRE (decisão do Rogério, depois que o passe pelo enchimento ficou
+       desligado). A espera do térreo sem parede do pavimento de cima sobre ela: o tubo segue da ponta dela na HORIZONTAL, na MESMA cota, por dentro
+       da parede do térreo (embutido como a espera; nunca no concreto da laje — R-E21) até um ponto Q da mesma parede que tenha parede do pavimento de
+       cima em cima; a coluna sobe embutida de Q até o barrilete (só descendo para a água: nenhuma bolsa de ar, NBR 5626:2020 6.6.2). Conferido em Q:
+       o apoio real, a coluna inteira dentro de parede/laje, choque com tubo/viga/equipamento, a folga de 5 cm de QUALQUER água fria que já existe e
+       dos outros deslocamentos (encostar fecharia um anel — a rede em malha não é calculada) e o horizontal com as duas conexões. Sem Q: fica fora. */
+    function faceJoelho(dn) {
+      var hG = HGEO();
+      try { var fj = hG && hG.facesNo ? hG.facesNo({ tipo: "joelho90", material: "pvc_soldavel", dn: dn, sistema: "agua_fria" }, [{ d: [1, 0, 0], chega: true, dn: dn }, { d: [0, -1, 0], chega: false, dn: dn }]) : null; if (fj && typeof fj[0] === "number" && typeof fj[1] === "number" && isFinite(fj[0]) && isFinite(fj[1]) && fj[0] > 0 && fj[1] > 0) return Math.max(fj[0], fj[1]); } catch (eJ) {}
+      return null;
+    }
+    function foraDaParedeDesloc(x, z, yDe, yAte, rT) {
+      /* o VOLUME do tubo, não só o eixo (sobrado sintético, 19/12: a coluna parava 1,5 cm fora da face da parede de cima com o eixo conferido) */
+      var offs = [[0, 0], [rT, 0], [-rT, 0], [0, rT], [0, -rT]];
+      /* ⚠ só o CORPO de parede/laje (K._int.paredeDe acha a parede pela FACE, ±tolerância — serve para a espera rente à face, não para dizer que o tubo
+         está dentro: com ela a coluna ficava 1,5 cm fora da face) */
+      /* ADM-003 (19/12/2026): o ENCHIMENTO do rebaixo do pavimento de cima (entre a laje rebaixada e o piso acabado) conta para a coluna VERTICAL — ela o
+         atravessa no prumo, como atravessa a laje: as amostras acima e abaixo dele continuam exigindo o corpo de parede/laje, então só passa a coluna que
+         sai da parede de baixo e entra na parede de cima. ⚠ Só o vertical: o tubo HORIZONTAL no enchimento (o passe, GEO_BAR.passeEnchimento) segue desligado */
+      function ok(y) { return offs.every(function (o) { var xo = x + o[0], zo = z + o[1]; return naLajeCorpo(Ap, xo, zo, y) || naParedeCorpo(Ap, xo, zo, y, 0) || naRebaixo(Ap, xo, zo, y); }); }
+      /* ⚠ de 5 em 5 cm, não no PASSO_COLUNA (25 cm): com 25 cm a sonda pulava um enchimento de rebaixo de 25 cm inteiro (a amostra caía no topo da laje
+         e a seguinte já na tolerância da base da parede de cima) e a coluna passava "embutida" com um trecho no ar (suíte do desvio, 19/12/2026) */
+      for (var ys = yDe + PASSO_DESLOC / 2; ys < yAte - EPS; ys += PASSO_DESLOC) if (!ok(ys)) return ys;
+      var yA = yDe + 0.01, yB = yAte - 0.01;   // hid:ok 1 cm da ponta
+      if (yB > yA && !ok(yA)) return yA;
+      if (yB > yA && !ok(yB)) return yB;
+      return null;
+    }
+    var deslocAceitos = [];
+    function acharDesloc(sp) {
+      var E = { x: sp.x, z: sp.z }, rP = raio(sp.dnCol), fJ = faceJoelho(sp.dnCol), yH = sp.y, afNoCaminho = sp.passeAf = sp.passeAf || [];
+      if (fJ == null) return null;   /* sem a dimensão do joelho no catálogo, nenhum deslocamento (nunca mínimo zero) */
+      var wE = K._int.paredeDe(estado, E, yH - 0.05);   // hid:ok 5 cm abaixo da ponta: a parede do térreo que leva a espera
+      if (!wE) return null;
+      var dx = wE.p2.x - wE.p1.x, dz = wE.p2.z - wE.p1.z, Lw = Math.sqrt(dx * dx + dz * dz); if (Lw < EPS) return null;
+      /* até a PONTA do eixo da parede (o encontro com a parede perpendicular, onde a parede de cima costuma passar): o volume do tubo no corpo de parede é
+         conferido ponto a ponto no horizontal (abaixo) */
+      var u = { x: dx / Lw, z: dz / Lw }, tE = (E.x - wE.p1.x) * u.x + (E.z - wE.p1.z) * u.z, mg = 0, cands = [];
+      for (var D = Math.ceil((2 * fJ) / 0.05 - EPS) * 0.05; D <= GEO_BAR.deslocaMax + EPS; D = r4(D + 0.05)) [1, -1].forEach(function (sg) {   // hid:ok passo de 5 cm ao longo da parede
+        var t = tE + sg * D; if (t < mg || t > Lw - mg) return;
+        cands.push({ x: r4(E.x + sg * D * u.x), z: r4(E.z + sg * D * u.z), D: D });
+      });
+      var ign = function (Tq) { return Tq.id === sp.trecho; };
+      for (var ic = 0; ic < cands.length; ic++) {
+        var q = cands[ic], yAq = suporte(Ap, q, q, rP, teto);
+        if (!(yAq > -Infinity) || yAq <= yH + 2 * fJ) continue;
+        if (foraDaParedeDesloc(q.x, q.z, yH, yAq, rP) != null) continue;      /* a coluna de Q, da cota da espera até o apoio, embutida (ou vertical no enchimento sob a parede de cima) */
+        var nSeg = Math.max(1, Math.ceil(q.D / 0.05)), ruim = false;     // hid:ok sonda de 5 cm do horizontal
+        for (var iq = 0; iq <= nSeg && !ruim; iq++) {
+          var xq = q.x + (E.x - q.x) * iq / nSeg, zq = q.z + (E.z - q.z) * iq / nSeg;
+          [[0, yH - rP], [0, yH], [0, yH + rP], [rP, yH], [-rP, yH]].forEach(function (o) {   /* o VOLUME do tubo (em cima, embaixo e dos dois lados da espessura) dentro da parede do térreo, fora do concreto */
+            var xo = xq - u.z * o[0], zo = zq + u.x * o[0], yv = o[1];
+            if (!ruim && (naLajeCorpo(Ap, xo, zo, yv) || !naParedeCorpo(Ap, xo, zo, yv, 0))) ruim = true;
+          });
+        }
+        if (ruim) continue;
+        var pQa = P3(q.x, yAq, q.z), pQh = P3(q.x, yH, q.z), pEh = P3(E.x, yH, E.z), segs = [[pQa, pQh], [pQh, pEh]], afQ = [];
+        existentes.forEach(function (Tq) { if (Tq.sistema !== "agua_fria" || ign(Tq)) return; segs.forEach(function (sg) { if (afQ.indexOf(Tq.id) < 0 && segSeg(sg[0], sg[1], Tq.a, Tq.b) < rP + Tq.r + GEO_BAR.passeLivre) { afQ.push(Tq.id); if (afNoCaminho.indexOf(Tq.id) < 0) afNoCaminho.push(Tq.id); } }); });
+        deslocAceitos.forEach(function (A2) { segs.forEach(function (sg) { if (!ruim && segSeg(sg[0], sg[1], A2.a, A2.b) < rP + A2.r + GEO_BAR.passeLivre) ruim = true; }); });
+        /* ⚠ revisão Codex (19/12, r4 item 3): o caminho deslocado não LIGA em nada além da própria espera — o conflito() aceita ponta encostada como
+           tê/joelho, e uma ponta de água quente (ou esgoto) no prumo de Q passava. Aqui a folga é medida de verdade contra todo tubo dos outros sistemas */
+        existentes.forEach(function (Tq) {
+          if (ruim || !Tq.a || !Tq.b || Tq.volume || Tq.sistema === "agua_fria" || ign(Tq)) return;
+          var fq = (Tq.sistema === "esgoto" || Tq.sistema === "ventilacao") ? Math.max(folga, num(G.afastamento, 0.10)) : folga;   // hid:ok afastamento água × esgoto/ventilação (m), o mesmo do conflito()
+          segs.forEach(function (sg) { if (!ruim && segSeg(sg[0], sg[1], Tq.a, Tq.b) - rP - num(Tq.r, 0) < fq - FOLGA_LIMITE) ruim = true; });
+        });
+        if (ruim) continue;
+        /* ADM-003 (19/12/2026, o Rogério: "desvia o ramal de água fria do banheiro de cima") — a RESERVA: o 1º Q que só o ramal de água fria de
+           outro cômodo barra (o resto do caminho livre) fica guardado com os ramais que barram; o Traçar retraça esses cômodos com o prumo de Q
+           como volume proibido e monta o barrilete de novo (js/hidkitui.js, e3). Aqui nada muda: a espera continua fora nesta montagem */
+        if (afQ.length) {
+          var ignA = function (Tq) { return ign(Tq) || afQ.indexOf(Tq.id) >= 0; };
+          if (!sp.reserva && !conflito(pQa, pQh, rP, ignA) && !conflito(pQh, pEh, rP, ignA)) sp.reserva = { espera: sp.trecho, Q: { x: q.x, z: q.z }, E: { x: E.x, z: E.z }, y0: yH, y1: yAq, r: rP, folga: GEO_BAR.passeLivre, D: q.D, ramais: afQ.slice() };
+          continue;
+        }
+        if (conflito(pQa, pQh, rP, ign) || conflito(pQh, pEh, rP, ign)) continue;
+        segs.forEach(function (sg) { deslocAceitos.push({ a: sg[0], b: sg[1], r: rP }); });
+        return { Q: { x: q.x, z: q.z }, yH: yH, D: q.D, desloc: true };
+      }
+      return null;
+    }
+    lista.forEach(function (sp) {
+      if (sp.fonte || sp.predio) return;
+      var rLp = raio(sp.dnCol), yAp = suporte(Ap, sp.L, sp.L, rLp, teto);
+      if (!(yAp > -Infinity) || sp.y > teto - mNo - TOL) return;
+      if (foraDaParede(sp.x, sp.z, sp.y, yAp) == null) return;   /* a coluna reta já fica dentro de parede/laje */
+      var ps = (GEO_BAR.passeEnchimento ? acharPasse(sp, yAp) : null) || acharDesloc(sp);
+      if (ps) { sp.passe = ps; sp.L = { x: ps.Q.x, z: ps.Q.z }; }
+    });
     lista.sort(function (s1, s2) { return d2(s1.L, A) - d2(s2.L, A); });
 
     /* ---------- 2..4) o PLANO: a árvore em planta (Prim ortogonal; tê no máximo; desvios em "Z"; perna curta demais fora), as
@@ -686,7 +903,16 @@
       var sA = suporte(Ap, { x: S0.x, z: S0.z }, { x: A.x, z: A.z }, rS, teto); if (sA > -Infinity) yMin[iR] = Math.max(yMin[iR], sA + rS + APOIO);
       /* F5 (Casa 487): modoAsc = plano de distribuição SOBRE A LAJE. A espera que fica acima do plano (forro alto, pé-direito duplo) é alcançada por uma
          coluna que SOBE embutida na parede (l.sobe) — não pede altura sobre ela */
-      folhas.forEach(function (l) { l.sobe = !!(modoAsc && !l.fonte && l.y > teto - mNo - TOL); if (!l.fonte && !l.sobe) yMin[l.n] = Math.max(yMin[l.n], l.y + mNo); });   /* a fonte (saída de outra caixa) sobe até a caixa: não pede altura sobre a espera */
+      /* ⚠ ADM-003 (1.2.585, auditoria do PREDIO-3P-2C-CAIXA): com o barrilete BAIXO (forro abaixo da caixa) a coluna até a espera do prédio — que não
+         leva registro nesta conta (o do prédio está na coluna dele) — ficava só com a margem de nó (8 cm): a de DN 50 saiu com 8,2 cm entre o joelho do
+         barrilete e a peça da espera, sem as duas bolsas de 31 mm (ENCAIXE_SOBREPOSTO). Sobre a espera vai ao menos o que as duas peças pedem: duas
+         faces do joelho do DN da coluna (a mesma régua da descida do passe, acharPasse). Sem o catálogo do joelho, a margem de sempre. */
+      folhas.forEach(function (l) {
+        l.sobe = !!(modoAsc && !l.fonte && l.y > teto - mNo - TOL);
+        if (l.fonte || l.sobe) return;
+        var fJl = l.dnCol ? faceJoelho(l.dnCol) : null;
+        yMin[l.n] = Math.max(yMin[l.n], l.y + Math.max(mNo, fJl != null ? 2 * fJl : 0));
+      });   /* a fonte (saída de outra caixa) sobe até a caixa: não pede altura sobre a espera */
       /* N23: no barrilete BAIXO (apoiado, pela tomada vertical) a coluna é curta — sobre a espera fica ainda a altura do REGISTRO no início
          da coluna, acima do apoio (6.5.12.4 b; a mesma conta do registro mais abaixo), senão a coluna não tinha onde pôr o registro */
       if (regColuna) folhas.forEach(function (l) {
@@ -720,10 +946,11 @@
       Pl.cadeias = cadeias;
       novos = base0.slice().concat(cadeias.map(function (cd) { return { a: cd.p1, b: cd.p2, r: raio(cd.dn), sistema: "agua_fria", id: "barrilete" }; }));
       for (var il = 0; il < folhas.length; il++) {
-        var l = folhas[il], yT = Pl.yDe(l.n), p1 = P3(l.x, yT, l.z), p2 = P3(l.x, l.y, l.z), rL = raio(l.dnCol);
+        var l = folhas[il], yT = Pl.yDe(l.n), cq = l.passe ? l.passe.Q : { x: l.x, z: l.z }, p1 = P3(cq.x, yT, cq.z), p2 = l.passe ? P3(cq.x, l.passe.yH, cq.z) : P3(l.x, l.y, l.z), rL = raio(l.dnCol);
         l.desvio = null;   /* a folha é a mesma entre as tentativas de plano: o desvio de uma tentativa anterior não vale nesta */
         var ignE = function (Tq) { return Tq.id === l.trecho; }, cC = conflito(p1, p2, rL, ignE);
-        if (cC && !l.fonte && usarDesvio) {
+        if (!cC && l.passe) cC = conflito(p2, P3(l.x, l.passe.yH, l.z), rL, ignE) || conflito(P3(l.x, l.passe.yH, l.z), P3(l.x, l.y, l.z), rL, ignE);   /* ADM-003: o passe na laje e a descida até a espera */
+        if (cC && !l.fonte && usarDesvio && !l.passe) {   /* revisão Codex: o desvio parte do prumo da espera; com passe a coluna chega em Q — conflito com passe = falha, sem desvio */
           /* 17/11/2026 (o barrilete que ainda não ligava no banheiro): a coluna reta esbarra num tubo/viga/equipamento sobre a espera. Em vez de largar a espera,
              DESVIO EM 2 ETAPAS: do nó do barrilete segue na horizontal do plano até um ponto ao lado (Q), DESCE na vertical até uma cota yJ abaixo do obstáculo,
              volta na horizontal (sem subir) até o prumo da espera e DESCE a coluna de sempre até ela — só DESCENDO (sem bolsa de ar, NBR 5626:2020 6.6.2). */
@@ -745,14 +972,17 @@
         /* ⚠ abaixo do apoio do barrilete a coluna só desce DENTRO de parede ou laje (embutida, como a espera): no sobrado a espera do
            térreo sob um cômodo do pavimento de cima sem parede em cima dela faria a coluna atravessar o cômodo no meio */
         var yApoio = suporte(Ap, l.L, l.L, rL, yT), fora = null;
-        if (l.sobe) { /* a espera já é a prumada embutida do ambiente (será aparada no plano): nada a conferir */ }
+        if (l.sobe || l.passe) { /* a espera já é a prumada embutida do ambiente (será aparada no plano) / o passe na laje foi conferido ponto a ponto em acharPasse: nada a conferir */ }
         else if (yApoio > -Infinity) for (var ys = l.y + PASSO_COLUNA / 2; ys < yApoio - EPS && !fora; ys += PASSO_COLUNA) {
-          var naLaje = Ap.lajes.some(function (L) { return l.x >= L.x0 - EPS && l.x <= L.x1 + EPS && l.z >= L.z0 - EPS && l.z <= L.z1 + EPS && ys <= L.topo + EPS && ys >= L.topo - num(L.espessura, 0) - EPS; });
+          var naLaje = naLajeCorpo(Ap, l.x, l.z, ys) || (GEO_BAR.passeEnchimento && naRebaixo(Ap, l.x, l.z, ys));
           if (!naLaje && !K._int.paredeDe(estado, { x: l.x, z: l.z }, ys) && !naParedeCorpo(Ap, l.x, l.z, ys)) fora = ys;
         }
-        if (fora != null) { Pl.colunaFalha = { l: l, com: "um cômodo (a " + f2(fora) + " m a coluna sai da parede: o pavimento de cima não tem parede sobre a espera — use um shaft ou desloque a espera)" }; return Pl; }
+        /* ADM-003: quando o passe na laje foi barrado pelo ramal de água fria do pavimento de cima (ele corre nas paredes em volta), o recado diz qual
+           ramal e as saídas de projeto — a coluna encostada nele fecharia um anel na rede, que não é calculada */
+        if (fora != null) { Pl.colunaFalha = { l: l, com: "um cômodo (a " + f2(fora) + " m a coluna sai da parede: o pavimento de cima não tem parede sobre a espera" + (arr(l.passeAf).length ? "; as paredes de cima perto dela já levam o ramal de água fria " + arr(l.passeAf).slice(0, 3).join(", ") + " a menos de " + f2(GEO_BAR.passeLivre * 100).replace(",00", "") + " cm de folga da coluna (encostar nele ligaria as duas redes e fecharia um anel)" : "") + " — abra um shaft, desloque a espera para baixo de uma parede livre ou desvie o ramal de cima)" }; return Pl; }
         l.p1 = p1; l.p2 = p2;
         novos.push({ a: p1, b: p2, r: rL, sistema: "agua_fria", id: "coluna-" + l.trecho });
+        if (l.passe) novos.push({ a: p2, b: P3(l.x, l.passe.yH, l.z), r: rL, sistema: "agua_fria", id: "passe-" + l.trecho }, { a: P3(l.x, l.passe.yH, l.z), b: P3(l.x, l.y, l.z), r: rL, sistema: "agua_fria", id: "passe-" + l.trecho + "-d" });
       }
       return Pl;
     }
@@ -826,9 +1056,33 @@
       var cT = conflito(At, Ab, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; });
       if (!cT) {
         var nF = soCol(Pl.folhas), nSC = Pl.semCaminho.length, nCF = Pl.colunasFora.length;
-        var Pl2 = planejarCom(yAlvo, baseTopo.concat([{ a: At, b: Ab, r: rS, sistema: "agua_fria", id: "tomada" }]), true);
-        /* o plano baixo só vale se liga as MESMAS esperas (ou MAIS: sob a cobertura ele pode ligar as que o plano da saída perdeu), sem caminho perdido e na declividade cheia */
-        if (!Pl2.baixa && !Pl2.colunaFalha && soCol(Pl2.folhas) >= Math.max(nF, daPlanoR ? 0 : 1) && Pl2.semCaminho.length <= nSC && Pl2.colunasFora.length <= nCF && !(Pl2.faltaMax > 1 / CASAS)) { Pl = Pl2; tomada = { a: At, b: Ab }; }   /* N23: a falta medida em cotas arredondadas a 0,1 mm (r4): 0,000005 m não é falta */
+        /* ⚠ ADM-003 (19/12/2026, sobrado de referência; pedido do Rogério "baixa o barrilete para o forro abaixo da caixa"): a cota-alvo sai da
+           conta das colunas sem a declividade do tronco inteiro — o plano a 6,29 m ficava 2,9 cm BAIXO no fim do tronco (0,5 % ao longo dele),
+           a única tentativa era descartada e o barrilete voltava para a cota da saída (10,03 m, colado no fundo da caixa: −1,05 kPa < 5 kPa,
+           NBR 5626:2020 6.9.3) com 3,7 m de altura livre embaixo. Agora o plano SOBE o que faltou e tenta de novo (até 4 vezes), sempre abaixo da
+           saída (descidaMin) — nunca desce além da conta (a espera mais alta continua com o nó e o registro acima dela). */
+        var yTent = yAlvo, Pl2 = null, Ab2 = Ab;
+        var MAX_TENT = 10, plOk = null, abOk = null;   // hid:ok até 10 tentativas (o que faltou de altura, depois 2 cm por vez pela declividade cheia)
+        /* o plano baixo só serve se liga as MESMAS esperas (ou MAIS: sob a cobertura ele pode ligar as que o plano da saída perdeu), sem caminho perdido
+           nem coluna fora. ⚠ Revisão Codex (19/12, r4 item 8): conferido ANTES de guardar a tentativa — a mais alta (buscando a declividade cheia)
+           que perde uma espera não pode tomar o lugar da mais baixa que já atendia todas */
+        function serve(Px) { return Px && !Px.baixa && !Px.colunaFalha && soCol(Px.folhas) >= Math.max(nF, daPlanoR ? 0 : 1) && Px.semCaminho.length <= nSC && Px.colunasFora.length <= nCF && !(Px.faltaMax > 1 / CASAS); }
+        for (var iT = 0; iT < MAX_TENT && yTent < cx.S.y - GEO_BAR.descidaMin + EPS; iT++) {
+          Ab2 = P3(A.x, yTent, A.z);
+          if (iT > 0) novos = baseTopo.slice();   /* sem a árvore da tentativa anterior (ela mesma barrava a nova descida) */
+          if (iT > 0 && conflito(At, Ab2, rS, function (Tq) { return Tq.volume && Tq.id === cx.id; })) break;
+          Pl2 = planejarCom(yTent, baseTopo.concat([{ a: At, b: Ab2, r: rS, sistema: "agua_fria", id: "tomada" }]), true);
+          if (Pl2.baixa || Pl2.colunaFalha) break;
+          if (Pl2.faltaMax > 1 / CASAS) { yTent = r4(Math.ceil((yTent + Pl2.faltaMax) * 100 - EPS) / 100); continue; }   /* sobe o que faltou, arredondado ao cm de cima */
+          if (!serve(Pl2)) break;   /* fecha mas perde espera: fica a anterior (se houver) */
+          plOk = Pl2; abOk = Ab2;   /* fecha — com a declividade reduzida, se for o caso (o aviso de sempre); guarda e tenta a cheia 2 cm acima */
+          if (!(Pl2.decl < decl0 - EPS)) break;
+          yTent = r4(yTent + 0.02);   // hid:ok 2 cm por tentativa até a declividade cheia
+        }
+        /* a última que fechou vale (o plano guardado tem de ser o último calculado: refaz quando a última tentativa não foi a que fechou) */
+        if (plOk && Pl2 !== plOk) { novos = baseTopo.slice(); Ab2 = abOk; Pl2 = planejarCom(abOk.y, baseTopo.concat([{ a: At, b: Ab2, r: rS, sistema: "agua_fria", id: "tomada" }]), true); }
+        /* o plano baixo só vale se uma tentativa serviu (serve(), acima) */
+        if (plOk && serve(Pl2)) { Pl = Pl2; tomada = { a: At, b: Ab2 }; }   /* N23: a falta medida em cotas arredondadas a 0,1 mm (r4): 0,000005 m não é falta */
       } else aviso(nome + ": a descida do barrilete até a laje (tomada vertical na saída) esbarra em " + cT.com + " — o barrilete ficou na cota da saída (sem os 5 kPa da NBR 5626:2020 6.9.3); gire a caixa (a saída para o lado livre) e trace de novo", [cx.id, cT.com],
         { tipo: "ops", ops: [{ op: "instancia", id: cx.id, rotY: r4(cx.rot + Math.PI / 2) }], texto: "girar a caixa 90° (a saída para outro lado)" });   // hid:ok um quarto de volta
     }
@@ -916,6 +1170,7 @@
     var ASTAR_PESO_H = 2, ASTAR_FATOR = 2;   // hid:ok peso do h (A* ponderado: acha um caminho bom depressa; o exato custava ~600 ms) e a grade da busca em múltiplos do passo (10 cm; a 5 cm estourava os 300 ms)
     var ASTAR_MAX_NOS = 5000, ASTAR_MAX_MS = 300;   // hid:ok limites da busca (nós expandidos / tempo por espera) para não pesar no Traçar
     function buscaAstar3d(s, cadeias) {
+      if (s.passe) return null;   /* ADM-003: a folha com passe na laje tem o prumo em Q, não na espera — o A* mira a espera */
       var rL = raio(s.dnCol), t0 = Date.now(), goal = P3(s.x, s.y, s.z), yTopMin = r4(s.y + mNo + Lr + 3 * TOL);
       var ignE = function (Tq) { return Tq.id === s.trecho; };
       var fontes = [], PA = passo * ASTAR_FATOR;
@@ -1101,18 +1356,31 @@
       }
       tc = T("coluna", "agua_fria", l.dnCol, p1, p2, { aplicacao: "prumada", barEspera: l.trecho });
       ops.push(tc);
+      if (l.passe) {   /* ADM-003: o passe na laje (horizontal em yH) e a descida até a ponta da espera */
+        var pHq = P3(l.x, l.passe.yH, l.z);
+        ops.push(T("coluna", "agua_fria", l.dnCol, p2, pHq, { aplicacao: "prumada", barEspera: l.trecho, barPasse: true }));
+        if (Math.abs(l.passe.yH - l.y) > EPS) ops.push(T("coluna", "agua_fria", l.dnCol, pHq, P3(l.x, l.y, l.z), { aplicacao: "prumada", barEspera: l.trecho, barPasse: true }));
+        if (l.passe.desloc) {
+          res.decisoes.push({ id: "bar.desloc_" + l.trecho, texto: nome + ": o pavimento de cima não tem parede sobre a espera " + l.trecho + " — a espera foi levada " + f2(l.passe.D) + " m pela parede do térreo, na cota dela (" + f2(l.passe.yH) + " m, embutida, fora do concreto da laje), até baixo de uma parede livre do pavimento de cima; a coluna sobe embutida dali (a " + f2(GEO_BAR.passeLivre * 100).replace(",00", "") + " cm ou mais de qualquer outro tubo de água fria)" });
+          aviso(nome + ": a espera " + l.trecho + " andou " + f2(l.passe.D) + " m pela parede do térreo até (" + f2(l.passe.Q.x) + "; " + f2(l.passe.Q.z) + ") — confira o rasgo da parede e o furo vertical da laje nesse ponto", [l.trecho]);
+        } else res.decisoes.push({ id: "bar.passe_" + l.trecho, texto: nome + ": o pavimento de cima não tem parede sobre a espera " + l.trecho + " — a coluna desce embutida na parede do pavimento de cima (a " + f2(l.passe.D) + " m da espera), corre " + f2(l.passe.D) + " m na horizontal " + (l.passe.rebaixo ? "no ENCHIMENTO do rebaixo da laje (cota " + f2(l.passe.yH) + " m, sem furo horizontal no concreto)" : "DENTRO da laje (cota " + f2(l.passe.yH) + " m, meio da laje)") + " e desce até a ponta da espera (só descendo, sem bolsa de ar)" });
+        if (l.passe.desloc) { /* aviso acima */ }
+        else if (l.passe.rebaixo) aviso(nome + ": a coluna da espera " + l.trecho + " corre " + f2(l.passe.D) + " m no enchimento do rebaixo (cota " + f2(l.passe.yH) + " m) e desce pela laje rebaixada — confirme o furo vertical da laje com o projeto estrutural", [l.trecho]);
+        else aviso(nome + ": a coluna da espera " + l.trecho + " tem " + f2(l.passe.D) + " m embutidos na laje (cota " + f2(l.passe.yH) + " m) — confirme o passante com o projeto estrutural (ou leve a espera para baixo de uma parede do pavimento de cima)", [l.trecho]);
+      }
       res.ligadas++; res.esperasLigadas.push(l.trecho);
       /* a coluna que atravessa uma VIGA: o passante é do estrutural (o tubo não fura viga sem o projeto dele) */
       arr(obst.vigas).forEach(function (v) {
         if (v.topo < l.y || v.topo - v.altura > yT) return;
-        if (segSeg({ x: l.x, y: 0, z: l.z }, { x: l.x, y: 0, z: l.z }, { x: v.p1.x, y: 0, z: v.p1.z }, { x: v.p2.x, y: 0, z: v.p2.z }) <= num(v.largura, 0) / 2 + rL) aviso(nome + ": a coluna " + tc.id + " atravessa a viga " + v.id + " — preveja o passante com o projeto estrutural (ou desloque a espera)", [tc.id, v.id]);
+        var cqV = l.passe ? l.passe.Q : { x: l.x, z: l.z };   /* revisão Codex (volta 2): a viga no prumo REAL da coluna (Q, com passe/deslocamento), não no da espera */
+        if (segSeg({ x: cqV.x, y: 0, z: cqV.z }, { x: cqV.x, y: 0, z: cqV.z }, { x: v.p1.x, y: 0, z: v.p1.z }, { x: v.p2.x, y: 0, z: v.p2.z }) <= num(v.largura, 0) / 2 + rL) aviso(nome + ": a coluna " + tc.id + " atravessa a viga " + v.id + " — preveja o passante com o projeto estrutural (ou desloque a espera)", [tc.id, v.id]);
       });
       if (l.predio) return;   /* a espera do prédio já tem o registro da coluna (js/hidpredio.js) */
       var sup = suporte(Ap, l.L, l.L, rL, yT), yBaixo = sup > -Infinity ? sup + rL : l.y, uA = unit2(A.x - l.x, A.z - l.z) || { x: 1, z: 0 };
       var gV = BIC() && BIC().giroPara ? BIC().giroPara({ x: 0, y: -1, z: 0 }, { x: uA.x, y: 0, z: uA.z }) : 0;
       var yc = l.sobe ? r4(yT + mNo + Lr / 2) : r4(yT - mNo - Lr / 2);
       if (l.sobe ? (yc + Lr / 2 + TOL <= l.y - TOL) : (yc - Lr / 2 - TOL >= Math.max(yBaixo + folga, l.y + TOL))) {
-        var rgc = { op: "acessorio", id: novoId("rg-coluna"), famId: RG_FAM, tipoId: tipoRg, trecho: tc.id, novoId: tc.id + "b", x: l.x, y: yc, z: l.z, comprimento: Lr, bar: cx.id, barParte: "registro_coluna" };
+        var rgc = { op: "acessorio", id: novoId("rg-coluna"), famId: RG_FAM, tipoId: tipoRg, trecho: tc.id, novoId: tc.id + "b", x: l.passe ? l.passe.Q.x : l.x, y: yc, z: l.passe ? l.passe.Q.z : l.z, comprimento: Lr, bar: cx.id, barParte: "registro_coluna" };
         if (gV) rgc.giro = gV;
         ops.push(rgc); return;
       }
@@ -1413,6 +1681,7 @@
     res.barInfo = { id: cx.id, caixa: cx.id, colunas: nCol, esperas: res.esperasLigadas.slice(), predios: lista.filter(function (l) { return l.predio && res.esperasLigadas.indexOf(l.trecho) >= 0; }).map(function (l) { return l.predio; }), decisoes: res.decisoes.slice(), pendencias: res.pendencias.map(function (p) { return { chave: p.chave, motivo: p.texto }; }) };
     var o1 = ops.filter(function (o) { return o.op === "trecho"; })[0]; if (o1) o1.barInfo = res.barInfo;
     res.novos = novos;
+    res.reservas = lista.filter(function (l) { return l.reserva && !l.passe && res.esperasLigadas.indexOf(l.trecho) < 0; }).map(function (l) { return l.reserva; });
     return res;
   }
 
@@ -1690,7 +1959,7 @@
 
   var HidBarrilete = { VERSAO: 1, comBase: false, dnMinimoDe: dnMinimoDe, GEO_BAR: GEO_BAR, SINAPI_CAIXA: SINAPI_CAIXA, RESERVATORIOS: RESERVATORIOS, PREFIXO_ORC: PREFIXO_ORC,
     montar: montar, volumeExagerado: volumeExagerado, reservacaoDe: reservacaoDe, caixas: caixas, esperas: esperas, anteriores: anteriores, ofertar: ofertar, conferirPressao: conferirPressao, orcamentoCaixa: orcamentoCaixa,
-    _int: { CHAVE_COTA_MAX: CHAVE_COTA_MAX, suporte: suporte, apoios: apoios, respiroDoCatalogo: respiroDoCatalogo, respiroReserva: respiroReserva } };
+    _int: { CHAVE_COTA_MAX: CHAVE_COTA_MAX, suporte: suporte, apoios: apoios, respiroDoCatalogo: respiroDoCatalogo, respiroReserva: respiroReserva, naRebaixo: naRebaixo, pisoDoRebaixo: pisoDoRebaixo } };
   global.HidBarrilete = HidBarrilete;
   if (typeof module !== "undefined" && module.exports) module.exports = HidBarrilete;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

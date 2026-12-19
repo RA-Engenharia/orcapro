@@ -910,15 +910,70 @@
         /* a pergunta da edição à mão já foi feita no (a0), uma vez por cômodo: "manter" deixa o cômodo como está */
         if (LA.mantidos[M.id] || arr(M.fams).some(function (f) { return LA.mantidosAp[String(f.id)]; })) return;
         var R = A.ligar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, famInst: seed, parametros: par });
+        R._seed = seed;
         ambs.push(R);
         if (R.rota) { nOp = Math.max(nOp, R.rota.opcoes || 1); iOp = Math.max(iOp, R.rota.indice || 0); }
         if (R.caixaSifonada && R.caixaSifonada.existente) reaproveitadas.push({ id: R.caixaSifonada.id, papel: "caixa sifonada do ambiente " + R.ambiente.id });
-        R.pendencias.forEach(function (p) { pendencias.push({ chave: p.chave, texto: U._textoPend(p), elementos: arr(p.elementos) }); });
+        R._pend = R.pendencias.map(function (p) { var q = { chave: p.chave, texto: U._textoPend(p), elementos: arr(p.elementos) }; pendencias.push(q); return q; });
         /* ⚠ AMBIENTE QUE NÃO FECHOU NÃO GRAVA NADA (16/12/2026, sobrado de prova do Rogério): o ligar sem rota devolvia a LIMPEZA (apagar as esperas
            da bacia, das cubas, da ducha) e só a caixa sifonada — o banheiro saía PIOR que antes, sem esperas e com a caixa solta, e o caderno só
            com a água. Sem rota, o cômodo fica como estava (esperas dos kits de pé) e a pendência do cartão diz por que não fechou. */
         if (!R.ok && R.ops.length) { avisos.push({ texto: "Ambiente " + (R.ambiente ? R.ambiente.id : seed) + ": o traçado não fechou — o cômodo ficou como estava (as esperas dos aparelhos continuam); veja a pendência.", elementos: arr(R.ambiente && R.ambiente.aparelhos).slice(0, 1) }); return; }
         if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos); }
+      }
+      /* ADM-003 (19/12/2026, o Rogério: "desvia o ramal de água fria do banheiro de cima") — a espera do térreo que só ficaria fora do barrilete porque
+         o ramal de água fria de um cômodo DESTE Traçar passa no prumo da coluna dela (js/hidbarrilete.js, reservas): o cômodo é retraçado com a coluna
+         reservada como volume proibido (js/hidambiente.js, reservasBarrilete). ⚠ Logo depois dos cômodos e ANTES da rede externa, da água quente e do
+         barrilete (revisão Codex 19/12, r4 itens 1 e 2): refeito no fim do lote, o cômodo reescrevia a espera do esgoto que a rede já tinha levado até a
+         caixa de inspeção, e o ramal novo não enxergava a água quente. Só fica o desvio que MELHORA: o cômodo fecha sem pendência a mais e a montagem de
+         prova do barrilete liga mais esperas sem perder nenhuma (pelo serviço: a de consumo não vale pela da válvula). Senão nada muda. */
+      var desvios = [];   /* os desvios aceitos: o aviso é dado no (e3), com o barrilete final (a prova não vê a rede nem a água quente) */
+      function desviarAntes() {
+        if (!HBR) return;
+        function idsDe(L) { var m = {}; arr(L).forEach(function (o) { if (!o) return; if (o.id != null) m[String(o.id)] = 1; if (o.novoId != null) m[String(o.novoId)] = 1; }); return m; }   /* + a metade do trecho dividido por registro (r4 item 7) */
+        function cita(o, ids) { var achou = false; (function v(x) { if (achou || x == null) return; if (typeof x === "string") { if (ids[x]) achou = true; return; } if (typeof x === "object") Object.keys(x).forEach(function (k) { if (k !== "id") v(x[k]); }); })(o); return achou; }
+        function prova(L) { var T = c.ops.concat([{ op: "lote", id: "previa", ops: L.slice() }]); try { return HBR.montar({ estado: BE.aplicar(T), avaliarFam: c.avaliarFam, ops: T, parametros: par, pressao: false, oferta: false, programa: U._programa() }); } catch (eP) { return null; } }
+        var RB0 = prova(ops), rv = arr(RB0 && RB0.reservas); if (!rv.length) return;
+        var alvo = [];
+        ambs.forEach(function (R) {
+          if (!R || !R.ok || R._seed == null || !arr(R.ops).length) return;
+          var idsR = idsDe(R.ops), meus = rv.filter(function (x) { return arr(x.ramais).some(function (id) { return idsR[String(id)]; }); });
+          if (meus.length) alvo.push({ R: R, rv: meus });
+        });
+        if (!alvo.length) return;
+        var ops2 = ops.slice(), novosR = [];
+        for (var iA = 0; iA < alvo.length; iA++) {
+          var R0 = alvo[iA].R, idsR0 = idsDe(R0.ops);
+          if (ops2.some(function (o) { return R0.ops.indexOf(o) < 0 && cita(o, idsR0); })) return;   /* outra op cita o cômodo: trocá-lo quebraria a referência */
+          var pos = ops2.indexOf(R0.ops[0]), semR = ops2.filter(function (o) { return R0.ops.indexOf(o) < 0; });
+          var parD = {}; Object.keys(par).forEach(function (k) { parD[k] = par[k]; }); parD.reservasBarrilete = rv;
+          var todosD = c.ops.concat([{ op: "lote", id: "previa", ops: semR }]), R2 = null;
+          try { R2 = A.ligar({ estado: BE.aplicar(todosD), avaliarFam: c.avaliarFam, ops: todosD, famInst: R0._seed, parametros: parD }); } catch (eD) { return; }
+          if (!R2 || !R2.ok || !R2.ops.length || arr(R2.pendencias).length > arr(R0.pendencias).length) return;
+          R2._seed = R0._seed; U._marcar(R2);
+          ops2 = semR; Array.prototype.splice.apply(ops2, [pos < 0 ? ops2.length : Math.min(pos, ops2.length), 0].concat(R2.ops));   /* no lugar do traçado antigo */
+          novosR.push(R2);
+        }
+        var RB1 = prova(ops2); if (!RB1) return;
+        /* a espera do cômodo retraçado muda de nome (o traçado renumera): comparada pelo SERVIÇO (r4 item 6) */
+        function servicos(lst, Rx) {
+          var porId = {}; arr(Rx.ops).forEach(function (o) { if (o && o.id != null) porId[String(o.id)] = o; if (o && o.novoId != null) porId[String(o.novoId)] = o; });
+          return arr(lst).filter(function (id) { return porId[String(id)]; }).map(function (id) { var o = porId[String(id)]; return (o.valvula || /-afb$/.test(String(id))) ? "valvula" : "consumo"; });
+        }
+        function falta(s0, s1) { return s0.some(function (k) { return s1.filter(function (x) { return x === k; }).length < s0.filter(function (x) { return x === k; }).length; }); }
+        var dosAlvos = {}; alvo.forEach(function (a) { Object.keys(idsDe(a.R.ops)).forEach(function (k) { dosAlvos[k] = 1; }); });
+        var perde = arr(RB0.esperasLigadas).some(function (id) { return !dosAlvos[String(id)] && arr(RB1.esperasLigadas).indexOf(id) < 0; })
+          || alvo.some(function (a, i) { return falta(servicos(RB0.esperasLigadas, a.R), servicos(RB1.esperasLigadas, novosR[i])); });
+        if (!(RB1.ligadas > RB0.ligadas) || perde) return;
+        ops.length = 0; ops2.forEach(function (o) { ops.push(o); });
+        todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
+        alvo.forEach(function (a, i) {
+          ambs[ambs.indexOf(a.R)] = novosR[i];
+          pendencias = pendencias.filter(function (p) { return arr(a.R._pend).indexOf(p) < 0; });   /* as pendências do traçado trocado saem; entram as do novo */
+          novosR[i]._pend = novosR[i].pendencias.map(function (p) { var q = { chave: p.chave, texto: U._textoPend(p), elementos: arr(p.elementos) }; pendencias.push(q); return q; });
+          var ganhas = a.rv.filter(function (x) { return arr(RB1.esperasLigadas).indexOf(x.espera) >= 0 && arr(RB0.esperasLigadas).indexOf(x.espera) < 0; });   /* as que passaram a ligar na prova */
+          if (ganhas.length) desvios.push({ amb: novosR[i].ambiente ? novosR[i].ambiente.id : a.R._seed, ganhas: ganhas });   /* o aviso sai no (e3), conferido no barrilete FINAL */
+        });
       }
       function concluir() {
       /* (b9) o cômodo limpo no (a0) cujo traçado novo NÃO fechou: o traçado anterior volta (o "apagar" dele sai do lote) — refazer
@@ -930,6 +985,7 @@
         for (var iDv = ops.length - 1; iDv >= 0; iDv--) if (ops[iDv] && (ops[iDv].op === "apagar" || ops[iDv].op === "desanotar") && devolver[String(ops[iDv].id)] && LA.ids[String(ops[iDv].id)]) ops.splice(iDv, 1);
         todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
       }
+      desviarAntes();   /* depois do (b9): a prova do barrilete já vê o traçado devolvido dos cômodos que não fecharam (revisão Opus, volta 2) */
       /* (c2) o esgoto foi na caixa de inspeção do usuário: a linha "rede-auto" que o Traçar propôs antes (e já não serve) sai no mesmo lote */
       var velhas = ambs.some(function (R) { return R.caixaInspecaoUsuario; }) ? arr(est2.hidRedes).filter(function (r) { return /^rede-auto/.test(String(r.id)); }) : [];
       if (velhas.length) {
@@ -1007,6 +1063,14 @@
               RB = RB2; RB.avisos = [{ texto: txCx, elementos: [opCx.id] }].concat(RB2.avisos);
             }
           }
+          /* o aviso do desvio só afirma a ligação que o barrilete FINAL fez (revisão Opus, volta 2: a prova não vê a rede, a água quente nem o
+             traçado devolvido — a espera podia continuar fora e o aviso dizer "para a espera ligar") */
+          desvios.forEach(function (d) {
+            var lig = d.ganhas.filter(function (x) { return arr(RB.esperasLigadas).indexOf(x.espera) >= 0; }), nao = d.ganhas.filter(function (x) { return lig.indexOf(x) < 0; });
+            function onde(L) { return L.map(function (x) { return x.espera + " (" + x.Q.x.toFixed(2).replace(".", ",") + "; " + x.Q.z.toFixed(2).replace(".", ",") + ")"; }).join(", "); }
+            if (lig.length) avisos.push({ texto: "Ambiente " + d.amb + ": o ramal de água fria foi retraçado desviando da coluna da espera " + onde(lig) + ", que sobe pela parede nesse ponto e ficou ligada ao barrilete — confira o novo caminho do ramal.", elementos: arr(lig[0].ramais).slice(0, 1) });
+            if (nao.length) avisos.push({ texto: "Ambiente " + d.amb + ": o ramal de água fria foi retraçado para liberar a coluna da espera " + onde(nao) + ", mas o barrilete final não a ligou (veja a pendência dela) — confira o novo caminho do ramal ou trace o cômodo de novo.", elementos: arr(nao[0].ramais).slice(0, 1) });
+          });
           RB.ops.forEach(function (o) { ops.push(o); });
           RB.pendencias.forEach(function (p) { pendencias.push(p); });
           RB.avisos.forEach(function (a) { avisos.push(a); });

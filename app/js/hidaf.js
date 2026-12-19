@@ -59,6 +59,19 @@
      (ducha higiênica, torneira): null → o ponto fica PENDENTE, nunca com valor inventado. */
   var NORMA_DO_PROGRAMA = { bacia: "bacia_caixa_acoplada", lavatorio: "lavatorio", pia: "pia_cozinha", tanque: "tanque", mictorio: "mictorio", chuveiro: "chuveiro" };
   var NORMA_DA_FAMILIA = { "hid-bacia-convencional": "bacia_valvula" };
+  /* ⚠ PREMISSA RA (decisão do Rogério, 19/12/2026 — ADM-003): a DUCHA HIGIÊNICA não tem linha na tabela de pesos da
+     norma (tabela af.aparelhos; a edição mora na fonte, não no js) nem vazão no catálogo Docol (31 duchas com vazao_L_min null). Sem vazão/peso o ponto
+     derrubava o somatório a montante: no sobrado de referência 22 de 23 pontos ficavam com pressão PENDENTE por uma só
+     ducha. A RA adota a vazão e o peso da linha do CHUVEIRO (0,20 L/s; 0,4 — o Manual Tigre 2025, p.67, já dá peso 0,4
+     à ducha). O ponto continua se chamando ducha_higienica (NÃO vira "chuveiro": senão entraria na verificação 6.14.5
+     de queda da ducha de banho). Entra no memorial como critério do projetista. Prevalecem, nesta ordem:
+     entrada.aparelhos[famInst] e entrada.pontosExtraAF (ficha do fabricante declarada pelo RT). */
+  var ADOTADO_RA = { ducha_higienica: { tabela: "chuveiro", texto: "ducha higiênica: adotadas a vazão e o peso da linha do chuveiro da tabela de aparelhos da norma (a fonte vai junto, no ponto) — a tabela não tem a ducha e o fabricante não informa a vazão; decisão RA de 19/12/2026, substituir pela ficha do fabricante quando houver (entrada.pontosExtraAF)" } };
+  function adotadoRA(famId) {
+    var f = familiaHid(famId), prog = f && f.aparelhoPrograma;
+    if (!prog && famId === "hid-ducha-higienica") prog = "ducha_higienica";
+    return prog && ADOTADO_RA[prog] ? { nome: prog, tabela: ADOTADO_RA[prog].tabela, texto: ADOTADO_RA[prog].texto } : null;
+  }
   function familiaHid(famId) {
     var F = dep("HidFamilias", "./hidfamilias.js");
     try { return F && F.porId ? F.porId(famId) : null; } catch (e) { return null; }
@@ -293,9 +306,16 @@
       if (papel === "alimentacao" && G.nos[src].aparelho && CONECTOR_ALIMENTACAO[G.nos[src].aparelho.famId] && fontesInterligadas(G, [src, nid])) { aviso(out.avisos, SIS, "info", "a saída do reservatório " + a.famInst + " está ligada ao barrilete comum com " + G.nos[src].aparelho.famInst + " (mesmo nível d'água): fonte irmã, não é ponto de consumo", [a.famInst], null); return; }
       if (papel) { aviso(out.avisos, SIS, "aviso", "a " + (papel === "chegada" ? "entrada (boia)" : "saída") + " do reservatório " + a.famInst + " está no meio da rede alimentada por outro ponto: confira o esquema", [a.famInst], null); return; }
       var ap = aparelhosForcados[a.famInst] || aparelhoDaFamilia(a.famId);
-      var pt = { no: nid, famInst: a.famInst, famId: a.famId, conector: a.conector, aparelho: ap, cota: n.y, vazao_ls: null, peso: null, pressaoMinima_kpa: null, dnMin: null,
-                 pressaoDinamica_kpa: null, pressaoEstatica_kpa: null, ok: null, eta: null, status: "pendente", fontePmin: null };
       var ex = perfil.pontosExtra ? perfil.pontosExtra[a.famInst] : null;
+      /* premissa RA (ver ADOTADO_RA): só na água fria pela tabela (o perfil da água quente tem tabela própria), sem aparelho forçado nem ponto extra */
+      var adot = (!ap && !ex && !perfil.aparelho) ? adotadoRA(a.famId) : null;
+      if (adot) {
+        ap = adot.tabela;
+        if (!out.premissas.some(function (p) { return p.item === "Vazão e peso da ducha higiênica"; })) out.premissas.push({ item: "Vazão e peso da ducha higiênica", valor: adot.texto, origem: "criterio_projetista" });
+      }
+      var pt = { no: nid, famInst: a.famInst, famId: a.famId, conector: a.conector, aparelho: adot ? adot.nome : ap, cota: n.y, vazao_ls: null, peso: null, pressaoMinima_kpa: null, dnMin: null,
+                 pressaoDinamica_kpa: null, pressaoEstatica_kpa: null, ok: null, eta: null, status: "pendente", fontePmin: null };
+      if (adot) { pt.adotadoComo = adot.tabela; pt.premissa = adot.texto; }
       if (ex) { pt.aparelho = ap = ex.aparelho || ap || "ponto"; pt.extra = true; }
       if (!ap) ctx.pendencia("entrada.aparelhos[" + a.famInst + "]", "a família " + (a.famId || "?") + " não tem aparelho de norma associado (vazão e peso)", NOME);
       else {
@@ -308,14 +328,17 @@
         /* pressão mínima do ponto: a geral da norma e, se houver, a da peça (catálogo
            do fabricante) — vale a MAIOR (a 5626:2020: "a pressão requerida pelo
            fabricante prevalece se maior") */
+        /* ⚠ revisão Codex (19/12, r4 item 9): a premissa da ducha vale só para VAZÃO e PESO (a decisão do Rogério); pressão mínima e DN mínimo são
+           consultados pela própria ducha (apR) — a base tem o DN dela (af.aparelhos.dn_min, ducha_higienica) */
+        var apR = adot ? adot.nome : ap;
         var pg = ctx.consulta("af.pressao.dinamica_minima_ponto", null, "valor", "ponto " + a.famInst);
-        var pp = ex && num(ex.pressaoMin_kpa, null) != null ? { ok: true, valor: num(ex.pressaoMin_kpa, 0), fonte: ex.fontePressao || ex.fonte || null } : (perfil.aparelho ? null : opcional(ctx, "af.aparelhos", { aparelho: ap }, "pressao_min_kpa"));
+        var pp = ex && num(ex.pressaoMin_kpa, null) != null ? { ok: true, valor: num(ex.pressaoMin_kpa, 0), fonte: ex.fontePressao || ex.fonte || null } : (perfil.aparelho ? null : opcional(ctx, "af.aparelhos", { aparelho: apR }, "pressao_min_kpa"));
         var cands = [pg, pp].filter(function (c) { return c && c.ok; }).sort(function (x, y) { return num(y.valor, 0) - num(x.valor, 0); });
         if (cands.length) { pt.pminGeral = num(cands[0].valor, null); pt.fonteGeral = cands[0].fonte; pt.pressaoMinima_kpa = pt.pminGeral; pt.fontePmin = pt.fonteGeral; }
         /* a peça tem pressão de serviço tabelada por DN do sub-ramal (ex.: válvula de descarga,
            tabela do fabricante): decide-se depois do DN (pminPonto) — revisão F7 A1 */
-        pt.temPminPeca = !perfil.semPminPeca && NR().linhas("af.aparelhos.pressao_min", { aparelho: ap }).length > 0;
-        var dm = perfil.semDnMin ? null : (opcional(ctx, "af.aparelhos.dn_min", { aparelho: ap }, "dn_min") || opcional(ctx, "af.aparelhos", { aparelho: ap }, "dn_min"));
+        pt.temPminPeca = !perfil.semPminPeca && NR().linhas("af.aparelhos.pressao_min", { aparelho: apR }).length > 0;
+        var dm = perfil.semDnMin ? null : (opcional(ctx, "af.aparelhos.dn_min", { aparelho: apR }, "dn_min") || opcional(ctx, "af.aparelhos", { aparelho: apR }, "dn_min"));
         if (dm) pt.dnMin = num(dm.valor, null);
       }
       pontoDe[nid] = pt; out.pontos.push(pt);
@@ -843,7 +866,8 @@
     if (!rede) Object.keys(G.nos).forEach(function (nid) {
       var n = G.nos[nid]; if (visto[nid] || !n.aparelho) return;
       var a = n.aparelho, papel = CONECTOR_ALIMENTACAO[a.famId] && CONECTOR_ALIMENTACAO[a.famId][a.cid]; if (papel) return;
-      var ap = aparelhosForcados[a.famInst] || aparelhoDaFamilia(a.famId); if (!ap) return;
+      var adot0 = perfil.aparelho ? null : adotadoRA(a.famId);
+      var ap = aparelhosForcados[a.famInst] || aparelhoDaFamilia(a.famId) || (adot0 ? adot0.nome : null); if (!ap) return;   /* a pressão mínima pela própria ducha (a premissa é só vazão e peso) */
       var pg0 = ctx.consulta("af.pressao.dinamica_minima_ponto", null, "valor", "ponto " + a.famInst), pp0 = perfil.aparelho ? null : opcional(ctx, "af.aparelhos", { aparelho: ap }, "pressao_min_kpa");
       var cs0 = [pg0, pp0].filter(function (c) { return c && c.ok; }).sort(function (x, y) { return num(y.valor, 0) - num(x.valor, 0); });
       if (!cs0.length) return;
