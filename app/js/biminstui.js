@@ -1179,6 +1179,7 @@
       if (this.cfg && this.cfg.ferramenta === "linha-ref") { this.cliqueLinhaRef(ctx, p, ev); return; }   /* F3: a linha de referência (RP) */
       if (!this._previaHidro()) return this._cliqueMaster(ctx, p);   /* P8: sem a prévia hidro, o traço do master */
       var c = this.cfg, I = BI(); if (!c || !ctx || !I) return;
+      if (!(ev && ev._ensaio) && !this._ensaio) this.sugestaoLimpar();   /* o ÍMÃ: o clique muda o traço — a sugestão velha sai (a próxima vem no movimento) */
       if (!p) { ctx.hint("Não achei o ponto — clique no plano de trabalho ou no modelo."); return; }
       var ed = ctx.edit, est = ed.estado || { instalacoes: { trechos: [], pecas: [] }, familias: [] }, base = ed.base || 0;
       /* TRAVA DE DIREÇÃO NO 3D (29/11/2026, js/hidtrava.js): o js/bim.js já projetou o cursor na direção travada (X, Z, vertical ou plano horizontal)
@@ -1330,7 +1331,11 @@
         }
         /* LIGAR A → B: o ponto de partida fica guardado — se o próximo clique for outro ponto de ligação, o traçado
            liga os dois sozinho (js/hidligar.js). Um clique solto no meio do caminho volta ao desenho ponto a ponto. */
-        this._inicio = alvo ? { alvo: JSON.parse(JSON.stringify(alvo)), nIni: nIni, y: q0.y } : null;
+        /* ⚠ idsProv: QUAIS ops são as provisórias deste clique (revisão cruzada do Codex, 20/12/2026, item 1) — a confirmação tira estas, pela
+           identidade, e nunca "as últimas nIni" (com outra edição por cima, o pop() pela contagem apagava o tubo dela) */
+        /* ⚠ provs (volta 2, item 2): os PRÓPRIOS OBJETOS das provisórias, como ficaram na lista DEPOIS do ctx.op (o editor pode trocar a op por um lote
+           do "partir o tubo") — a confirmação as reconhece pela referência; o id se repete (o editor aceita outra op com o mesmo id) */
+        this._inicio = alvo ? { alvo: JSON.parse(JSON.stringify(alvo)), nIni: nIni, idsProv: nIni ? oi.map(function (o9) { return o9.id; }) : [], provs: nIni ? ed.ops.slice(ed.ops.length - nIni) : [], y: q0.y } : null;
         /* O TRAÇO EM CURSO (26/11/2026, js/hidmao.js renivelar): quais trechos ele já tem e quais pontos não andam. Começou num APARELHO (a vertical
            embutida estica) ou num ponto SOLTO → o traço inteiro pode subir/descer ao chegar no destino (nenhum degrau no fim). Começou num tubo, numa
            coluna ou numa caixa: a cota está presa nela. */
@@ -1372,7 +1377,7 @@
             ed.ops.push(dv[0]); ctx.op(dv[1]);
             /* ⚠ 26/11/2026: o Ligar A → B que nasce deste clique refaz a ligação no tubo INTEIRO — a divisão do 1º clique sai junto (senão sobrava um
                nó sem derivação no tubo, e a rota mirava a metade dele) */
-            if (this._inicio && tOrig) { this._inicio.nIni += dv.length; this._inicio.tOrig = JSON.parse(JSON.stringify(tOrig)); this._inicio.idsDiv = dv.map(function (o9) { return o9.id; }); }
+            if (this._inicio && tOrig) { this._inicio.nIni += dv.length; this._inicio.tOrig = JSON.parse(JSON.stringify(tOrig)); this._inicio.idsDiv = dv.map(function (o9) { return o9.id; }); this._inicio.idsProv = (this._inicio.idsProv || []).concat(this._inicio.idsDiv); this._inicio.provs = (this._inicio.provs || []).concat(ed.ops.slice(ed.ops.length - dv.length)); }
           }
         }
         /* TOMADA DA VENTILAÇÃO: o 1º trecho sai do esgoto marcado "continua" nessa ponta (a rede faz o tê/junção ou a emenda no topo do tubo de
@@ -1858,10 +1863,28 @@
       if (g.parentNode !== c.svg || c.svg.lastChild !== g) c.svg.appendChild(g);
       while (g.firstChild) g.removeChild(g.firstChild);
       var S = I.SISTEMAS[this.cfg.sistema] || {}, cor = S.cor || "#2d6a9c";
-      var ln = document.createElementNS(NS, "line");
-      ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", q.x); ln.setAttribute("y2", q.y);
-      ln.setAttribute("stroke", cor); ln.setAttribute("stroke-width", "2"); ln.setAttribute("stroke-dasharray", "6 4"); ln.setAttribute("vector-effect", "non-scaling-stroke");
-      g.appendChild(ln);
+      /* H1 (19/12/2026, o Rogério: "aparecer o TUBO e não linha"): no corte o traço em curso é a FAIXA do tubo — largura do DE do material
+         na escala do desenho (a mesma conta da planta, js/bimtuboprevia.js deTubo), cor do sistema — e não mais a linha tracejada de 2 px.
+         A escala sai do próprio corte: quanto 1 m de altura vale no desenho. Sem DE (sem motor), cai na linha de antes. */
+      var TPc = global.BimTuboPrevia, deC = null; try { deC = TPc && TPc.deTubo ? TPc.deTubo(this.cfg, global.HidGeo, I.MATERIAIS) : null; } catch (eDe) { deC = null; }
+      var uC = K.noDesenho(def, { x: ed.p1.x, y: ed.p1.y + 1, z: ed.p1.z }), escC = uC ? Math.sqrt(Math.pow(uC.x - a.x, 2) + Math.pow(uC.y - a.y, 2)) : 0;
+      var dqx = q.x - a.x, dqy = q.y - a.y, Lq = Math.sqrt(dqx * dqx + dqy * dqy), ln;
+      if (deC > 0 && escC > 0 && Lq > 1e-9) {
+        var hw = deC * escC / 2, nx = -dqy / Lq * hw, ny = dqx / Lq * hw;
+        ln = document.createElementNS(NS, "polygon");
+        ln.setAttribute("points", (a.x + nx) + "," + (a.y + ny) + " " + (q.x + nx) + "," + (q.y + ny) + " " + (q.x - nx) + "," + (q.y - ny) + " " + (a.x - nx) + "," + (a.y - ny));
+        ln.setAttribute("fill", cor); ln.setAttribute("fill-opacity", "0.55"); ln.setAttribute("stroke", cor); ln.setAttribute("stroke-width", "0.9"); ln.setAttribute("vector-effect", "non-scaling-stroke");
+        ln.setAttribute("class", "inst-corte-tubo"); ln.setAttribute("data-de", String(deC)); ln.setAttribute("data-largura", String(2 * hw));
+        g.appendChild(ln);
+        /* o encaixe de partida (onde o joelho/tê vai nascer): disco de ~1,25 × DE, como a planta */
+        var dsC = document.createElementNS(NS, "circle"); dsC.setAttribute("cx", a.x); dsC.setAttribute("cy", a.y); dsC.setAttribute("r", hw * 1.25);   // hid:ok 1,25 × DE: o mesmo símbolo de joelho da planta (bimtuboprevia)
+        dsC.setAttribute("fill", cor); dsC.setAttribute("fill-opacity", "0.9"); dsC.setAttribute("class", "inst-corte-encaixe"); g.appendChild(dsC);
+      } else {
+        ln = document.createElementNS(NS, "line");
+        ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", q.x); ln.setAttribute("y2", q.y);
+        ln.setAttribute("stroke", cor); ln.setAttribute("stroke-width", "2"); ln.setAttribute("stroke-dasharray", "6 4"); ln.setAttribute("vector-effect", "non-scaling-stroke");
+        g.appendChild(ln);
+      }
       if (tvC && this._travaGuiaCorte) this._travaGuiaCorte(g, NS, a, q, tvC, c.vb);   /* a LINHA-GUIA colorida da trava (js/hidtrava.js) */
       var dx = r.p.x - ed.p1.x, dy = r.p.y - ed.p1.y, dz = r.p.z - ed.p1.z, L = Math.sqrt(dx * dx + dy * dy + dz * dz);
       var vb = c.vb || { w: 10 }, tx = document.createElementNS(NS, "text");
@@ -1871,7 +1894,7 @@
       tx.textContent = (tvC ? "trava " : "") + ({ vertical: "vertical", horizontal: "horizontal", inclinado: "45°", livre: "livre", ligar: "liga em " + (pkH ? pkH.rotulo : "") }[r.tipo] || r.tipo) + " · " + fmt(L, 2) + " m" + (rotT ? " · " + rotT.texto : "");
       /* AVISO DE CONFLITO AO VIVO (F6): a linha e o texto ficam vermelhos, o clique segue livre */
       var cfC = null; try { cfC = this.conflitoTraco(ed.p1, r.p, { comY: true }); } catch (eCf) { cfC = null; }
-      if (cfC) { tx.textContent += " " + cfC.texto; tx.setAttribute("fill", "#c62828"); ln.setAttribute("stroke", "#c62828"); ln.setAttribute("data-conflito", cfC.tipos.join(",")); g.setAttribute("data-conflito", cfC.tipos.join(",")); }
+      if (cfC) { tx.textContent += " " + cfC.texto; tx.setAttribute("fill", "#c62828"); ln.setAttribute("stroke", "#c62828"); if (ln.tagName === "polygon") ln.setAttribute("fill", "#c62828"); ln.setAttribute("data-conflito", cfC.tipos.join(",")); g.setAttribute("data-conflito", cfC.tipos.join(",")); }
       g.appendChild(tx);
       /* SETA DA DESCIDA no corte: no meio da linha, apontando o ponto baixo (a jusante) */
       var sD = rotT && rotT.seta, sa = sD ? K.noDesenho(def, sD.de) : null, sb = sD ? K.noDesenho(def, sD.para) : null;
@@ -2146,9 +2169,23 @@
     },
     _trecho: function (id) { var b = B(), e = b && b.editarEstado ? b.editarEstado() : null; return e && e.estado && e.estado.instalacoes ? e.estado.instalacoes.trechos.filter(function (t) { return t.id === id; })[0] : null; },
     tentarLigacao: function (ctx, ini, alvo, base) {
-      var L = global.HidLigar, c = this.cfg, I = BI(), b = B(); if (!L || !b || !b.editarPreviaInst || !b.editarLote) return false;
       if (this._ensaio) return false;   /* F3: o ensaio do traço pela linha de referência não abre a prévia do Ligar A → B */
-      var A = this.pontoLigacao(ini.alvo, c), Bp = this.pontoLigacao(alvo, c); if (!A || !Bp) return false;
+      var r = this._opcoesLigacao(ctx, ini, alvo, base); if (!r) return false;
+      if (!r.ok) { ctx.hint(r.erro); this._inicio = null; return false; }
+      /* ⚠ A FOTO DO MODELO em que a prévia foi calculada (revisão cruzada do Codex, volta 2, 20/12/2026, item 1 — CRÍTICO): confirmarLigacao a
+         confere ANTES de mexer no histórico. Sem ela, mover o tubo de destino com a prévia aberta e confirmar gravava o lote velho por cima (o R100
+         movido de z 6,30 para 8,00 voltava a 6,30). tools/test-hid-ligar-revisao.js [1] */
+      this._ligacao = { opcoes: r.opcoes, i: 0, nIni: ini.nIni, idsProv: ini.idsProv || [], provs: ini.provs || [], ctx: ctx, foto: this._modeloFoto(ctx.edit) };
+      this._previaLigacao();
+      return true;
+    },
+    /* AS OPÇÕES DO LIGAR A → B, sem abrir a prévia (19/12/2026: separado do tentarLigacao para o ÍMÃ do traço à mão — js/hidsugestao.js —
+       calcular a MESMA rota até o destino provável e mostrá-la tracejada antes do clique). null = não é caso de Ligar A → B (segue ponto a
+       ponto, calado); { ok:false, erro } = tentou e não fechou (o texto que a tela mostra); { ok:true, opcoes } = as opções na ordem do Tab. */
+    _opcoesLigacao: function (ctx, ini, alvo, base, o5) {
+      o5 = o5 || {};
+      var L = global.HidLigar, c = this.cfg, I = BI(), b = B(); if (!L || !b || !b.editarPreviaInst || !b.editarLote) return null;
+      var A = this.pontoLigacao(ini.alvo, c), Bp = this.pontoLigacao(alvo, c); if (!A || !Bp) return null;
       var alvoA0 = ini.alvo, alvoB0 = alvo;   /* os ALVOS de A e de B (a troca de montante/jusante abaixo troca também estes) */
       /* esgoto: A é o lado de MONTANTE — clicou primeiro no destino (tubo de queda, meio de tubo)? troca */
       if ((A.tipo === "vertical" || A.tipo === "meio") && (Bp.tipo === "conector" || Bp.tipo === "peca" || Bp.tipo === "ponta")) { var tx = A; A = Bp; Bp = tx; var ta1 = alvoA0; alvoA0 = alvoB0; alvoB0 = ta1; }
@@ -2191,11 +2228,11 @@
             opTrecho: function (a, b) { var cf = selfD.cfg; selfD.cfg = cfgD; var o9 = selfD._opTrecho(a, b, []); selfD.cfg = cf; return o9; } });
         } catch (eD) { direta = { ok: false, erro: eD.message }; }
       }
-      if (A.tipo === "vertical" && !(direta && direta.ok) && !refOpc) return false;
+      if (A.tipo === "vertical" && !(direta && direta.ok) && !refOpc) return null;
       /* ÁGUA tubo a tubo (ponta/meio → ponta/meio/coluna): a ligação direta — corre na altura do 1º e sobe/desce no 2º —
          é o que se quer; o traçado automático levaria ao ramal da parede (1,20 m) */
       var tubo = { ponta: 1, meio: 1, vertical: 1 };
-      if (c.sistema === "agua_fria" && tubo[A.tipo] && tubo[Bp.tipo] && !refOpc) return false;
+      if (c.sistema === "agua_fria" && tubo[A.tipo] && tubo[Bp.tipo] && !refOpc) return null;
       var ops0 = (ctx.edit.ops || []).slice(0, (ctx.edit.ops || []).length - ini.nIni);
       var r = null;
       try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
@@ -2204,7 +2241,7 @@
         r = r && r.ok ? (function () { r.opcoes = [opD].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; })() : { ok: true, opcoes: [opD] };
       }
       if (refOpc) r = r && r.ok ? (function () { r.opcoes = [refOpc].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; })() : { ok: true, opcoes: [refOpc] };   /* F3: a linha de referência é a 1ª opção; o Tab passa pelas de sempre */
-      if (!r || !r.ok) { ctx.hint("Ligar A → B: " + (r ? r.erro : "sem rota") + (direta && direta.erro ? " (pela parede: " + direta.erro + ")" : "") + ". Seguindo ponto a ponto."); this._inicio = null; return false; }
+      if (!r || !r.ok) return { ok: false, erro: "Ligar A → B: " + (r ? r.erro : "sem rota") + (direta && direta.erro ? " (pela parede: " + direta.erro + ")" : "") + ". Seguindo ponto a ponto." };
       /* QUAL BOCA (14/11/2026 — o Rogério: "quando eu clicar numa caixa sifonada, qualquer peça com mais de uma entrada ou saída, pedir de qual eu
          quero sair, de qual lado, qual entrada"). As alternativas entram como OPÇÕES da prévia: Tab passa por elas (saída virada para cada lado
          livre da caixa de origem; cada entrada livre da caixa de destino), Enter confirma. Cada opção diz no nome qual boca é. */
@@ -2215,6 +2252,12 @@
         var r2 = null; try { r2 = L.ligar(est, ctx.famAval, A, Bp, o2); } catch (e2) { r2 = null; }
         if (r2 && r2.ok && r2.opcoes[0]) { var q = r2.opcoes[0]; q.nome = rotulo + " — " + q.nome; opcs.push(q); }
       }
+      /* ⚠ A METRAGEM DE TODA OPÇÃO pela geometria final (revisão cruzada do Codex, volta 2, item 7): a direta pela parede, a linha de referência, as
+         variantes de boca e as do HidLigar — um cálculo só (HidLigar.metragem), contra o modelo SEM as provisórias do 1º clique (elas saem na
+         confirmação; o ensaio da linha de referência refaz a saída e pode repetir o id delas). O prolongamento de tubo existente vem à parte. */
+      var exProv = []; (function ach(l) { (l || []).forEach(function (o) { if (o && o.op === "lote") ach(o.ops); else if (o && o.op === "trecho" && o.id != null) exProv.push(o.id); }); })(ini.provs || []);
+      if (L.medirOpcoes) L.medirOpcoes(est, opcs, exProv);
+      if (o5.soPrimeira) return { ok: true, opcoes: opcs.slice(0, 1) };   /* o ímã só desenha a 1ª: as variantes de boca (até 13 rotas) ficam para o Tab do Ligar A → B */
       if (r.ladosSaida && r.saidaRot != null) {
         if (opcs[0]) opcs[0].nome = "saída a " + Math.round(r.saidaRot * 180 / Math.PI) + "° — " + opcs[0].nome;
         r.ladosSaida.filter(function (q) { return Math.abs(q - r.saidaRot) > 0.01 && Math.abs(Math.abs(q - r.saidaRot) - 2 * Math.PI) > 0.01; }).slice(0, 7).forEach(function (q) { maisOpcoes({ saidaRot: q }, "saída a " + Math.round(q * 180 / Math.PI) + "°"); });
@@ -2223,31 +2266,220 @@
         r.entradasB.slice(1, 7).forEach(function (idE) { maisOpcoes({ entradaId: idE }, "entrada " + String(idE).replace("entrada", "")); });
       }
       void self;
-      this._ligacao = { opcoes: opcs, i: 0, nIni: ini.nIni, ctx: ctx };
-      this._previaLigacao();
-      return true;
+      return { ok: true, opcoes: opcs };
     },
     _previaLigacao: function () {
       var g = this._ligacao, b = B(); if (!g || !b) return;
       var o = g.opcoes[g.i];
       try { b.editarPreviaInst(o.ops); } catch (e) {}
       try { this._setasPrevia(o.ops); } catch (eS) {}
-      var t = "Ligar A → B: opção " + (g.i + 1) + " de " + g.opcoes.length + " — " + o.nome + (this._cantoMsg || "") + ", " + fmt(o.comprimento, 2) + " m" + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") +
+      var t = "Ligar A → B: opção " + (g.i + 1) + " de " + g.opcoes.length + " — " + o.nome + (this._cantoMsg || "") + ", " + fmt(o.comprimento, 2) + " m" + this._txtProlong(o) + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") +
         ". Clique ou Enter confirma" + (g.opcoes.length > 1 ? "; Tab troca de opção" : "") + "; Esc cancela.";
-      if (o.refLinha != null) t = o.nome + ", " + fmt(o.comprimento, 2) + " m" + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") + " — Tab: outras rotas (" + (g.opcoes.length - 1) + "), Enter: confirma, Esc cancela.";   /* F3 */
+      if (o.refLinha != null) t = o.nome + ", " + fmt(o.comprimento, 2) + " m" + this._txtProlong(o) + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") + " — Tab: outras rotas (" + (g.opcoes.length - 1) + "), Enter: confirma, Esc cancela.";   /* F3 */
       status(t); try { g.ctx.hint(t); } catch (eH) {}
     },
+    /* o prolongamento de tubo existente, à parte do tubo novo (volta 2, item 7) */
+    _txtProlong: function (o) { var p = o && o.comprimentoProlongamento; return p > 0.005 ? " de tubo novo + " + fmt(p, 2) + " m prolongando tubo existente" : ""; },   // hid:ok 5 mm: abaixo disso é arredondamento
     trocarLigacao: function () { var g = this._ligacao; if (!g) return false; g.i = (g.i + 1) % g.opcoes.length; this._previaLigacao(); return true; },
     cancelarLigacao: function () { var b = B(); this._ligacao = null; if (this._elSetas) { this._elSetas.innerHTML = ""; this._elSetas.style.display = "none"; } try { if (b && b.editarPreviaInst) b.editarPreviaInst(null); } catch (e) {} return true; },
+    /* ------------------------------------------------ O ÍMÃ DO TRAÇO À MÃO (pedido do Rogério, 19/12/2026, js/hidsugestao.js)
+     * "Quero linhas que vão mostrando traçados paramétricos inteligentes na hora que eu estiver criando traçados com tubos manualmente — no esgoto
+     * ele fica me mostrando o melhor caminho com linhas tracejadas, sempre em 45°" + "vai ter tipo um ÍMÃ que vai identificar as possibilidades…
+     * saindo da caixa sifonada para o tubo de 100 precisa sair a ventilação… tudo liso, sem travamento".
+     * Com o Tubo de ESGOTO e um traço aberto: a cada movimento o HidSugestao escolhe o destino provável (o cursor perto dele o puxa — o ímã); a
+     * ROTA até ele é a do Ligar A → B (_opcoesLigacao: HidLigar/HidRota, 45° em planta, declividade do DN, ventilação da caixa sifonada) e aparece
+     * TRACEJADA na planta e no 3D. Enter aceita a rota inteira (um lote, um Ctrl+Z); clicar segue o desenho à mão como sempre.
+     * ⚠ SEM TRAVAR: a rota (dezenas a centenas de ms) NUNCA roda no movimento. O movimento só escolhe o destino (O(peças + trechos)); a rota é
+     * calculada quando o cursor PARA (SUG_ESPERA ms) e fica no cache por destino até o modelo mudar. Medido: sugestaoTempos(). */
+    SUG_ESPERA: 90,   // hid:ok ms parado antes de calcular a rota (o cursor em movimento nunca dispara o HidRota)
+    _sug: null, _sugCache: null, _sugTimer: 0,
+    sugestaoTempos: function () { var T = this._sugT || { mover: [], calc: [] }; return { mover: T.mover.slice(), calc: T.calc.slice() }; },
+    _sugMedir: function (k, ms) { var T = this._sugT || (this._sugT = { mover: [], calc: [] }); T[k].push(ms); if (T[k].length > 400) T[k].shift(); },   // hid:ok janela de 400 medidas
+    _sugAgora: function () { return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now(); },
+    /* o ponto de PARTIDA do traço em curso: o alvo do 1º clique (o mesmo do Ligar A → B) ou, no meio do traço, a ponta do último trecho */
+    _sugPartida: function (ctx) {
+      var ed = ctx && ctx.edit, c = this.cfg, I = BI(); if (!ed || !ed.p1 || !c || !I) return null;
+      var est = ed.estado || {}, ins = est.instalacoes || {};
+      if (this._inicio && this._inicio.alvo) {
+        var a0 = this._inicio.alvo;
+        if (a0.tipo === "peca" && !a0.peca) { var k0 = (ins.pecas || []).filter(function (k) { return String(k.id) === String(a0.id); })[0]; if (k0) { a0 = JSON.parse(JSON.stringify(a0)); a0.peca = k0.peca; } }
+        return { ini: this._inicio, A: a0 };
+      }
+      var p1 = ed.p1, hit = null, n = 0;
+      (ins.trechos || []).forEach(function (t) { if (t.sistema !== c.sistema) return; ["p1", "p2"].forEach(function (k) { if (Math.abs(t[k].x - p1.x) + Math.abs(t[k].z - p1.z) + Math.abs(t[k].y - p1.y) <= 3 * I.TOL + 1e-6) { n++; hit = { t: t, k: k }; } }); });
+      if (n !== 1) return null;   /* ponto solto (nenhum trecho ainda) ou nó já com conexão: sem partida clara, sem sugestão */
+      var a = { tipo: "ponta", trecho: hit.t.id, x: hit.t[hit.k].x, y: hit.t[hit.k].y, z: hit.t[hit.k].z, dn: hit.t.dn };
+      return { ini: { alvo: a, nIni: 0, idsProv: [], provs: [] }, A: a };
+    },
+    sugestaoMover: function (cursor) {
+      var t0 = this._sugAgora(); try { return this._sugMover(cursor); } finally { this._sugMedir("mover", this._sugAgora() - t0); }
+    },
+    _sugMover: function (cursor) {
+      var HS = global.HidSugestao, c = this.cfg, ctx = this._ctx ? this._ctx() : null;
+      if (!HS || !c || c.ferramenta !== "tubo" || c.sistema !== "esgoto" || this.sugestaoDesligada || this._ligacao || this._ensaio || !this._previaHidro() || !ctx || !ctx.edit || !ctx.edit.p1) { this.sugestaoLimpar(); return null; }
+      var pa = this._sugPartida(ctx); if (!pa) { this.sugestaoLimpar(); return null; }
+      var ed = ctx.edit, ver = this._sugVer(ed);
+      if (!this._sugCache || this._sugCache.ver !== ver) this._sugCache = { ver: ver, rotas: {} };
+      var excl = {}; ((this._traco && this._traco.ids) || []).forEach(function (id) { excl[id] = 1; });
+      if (pa.A.trecho != null) excl[pa.A.trecho] = 1;
+      ((pa.ini && pa.ini.idsDiv) || []).forEach(function (id) { excl[id] = 1; });
+      var cur = cursor && isFinite(cursor.x) && isFinite(cursor.z) ? { x: cursor.x, z: cursor.z } : null;
+      var cands = HS.candidatos(ed.estado, pa.A, { sistema: c.sistema, dn: c.dn, excluir: excl, cursor: cur });
+      var esc = HS.escolher(cands, pa.A, cur); if (!esc) { this.sugestaoLimpar(); return null; }
+      var ch = HS.chave(pa.A, esc.alvo), sg = this._sug;
+      if (sg && sg.chave === ch && sg.ver === ver) return sg;
+      var pr = this._sugCache.rotas[ch];
+      if (pr && this._modeloMudou(ed, pr.foto)) { pr = null; this._sugCache = { ver: ver, rotas: {} }; }   /* a rota do cache foi feita sobre outro modelo (a chave coincidiu): recalcula — só na troca de destino, O(ops) */
+      this._sug = { chave: ch, ver: ver, ini: pa.ini, A: pa.A, alvo: esc.alvo, rot: esc.rot, P: esc.P, opcao: pr ? pr.opcao : null, segs: pr ? pr.segs : [], erro: pr ? pr.erro : null, foto: pr ? pr.foto : null, pendente: !pr };
+      if (!pr) this._sugAgendar(); else this._sugAvisar();
+      this._sugRedesenhar();
+      return this._sug;
+    },
+    _sugAgendar: function () {
+      var self = this; if (this._sugTimer) { try { clearTimeout(this._sugTimer); } catch (e) {} this._sugTimer = 0; }
+      if (this.SUG_SINCRONO || typeof setTimeout !== "function") { this.sugestaoCalcular(); return; }
+      this._sugTimer = setTimeout(function () { self._sugTimer = 0; self.sugestaoCalcular(); }, this.SUG_ESPERA);
+    },
+    /* a ROTA da sugestão em curso (a parte cara): o Ligar A → B só com a 1ª opção; vai ao cache do destino */
+    sugestaoCalcular: function () {
+      var s = this._sug, HS = global.HidSugestao, ctx = this._ctx ? this._ctx() : null; if (!s || !s.pendente || !HS || !ctx || !ctx.edit) return s;
+      var t0 = this._sugAgora(), ed = ctx.edit, base = this._baseTraco ? this._baseTraco.cota : (ed.base || 0), r = null, foto = this._modeloFoto(ed);   /* a foto do modelo SOBRE o qual a rota é calculada (volta 2, item 2) */
+      var quieto = {}; Object.keys(ctx).forEach(function (k) { quieto[k] = ctx[k]; }); quieto.hint = function () {};
+      try { r = this._opcoesLigacao(quieto, s.ini, s.alvo, base, { soPrimeira: true }); } catch (e) { r = { ok: false, erro: e && e.message ? e.message : String(e) }; }
+      if (this._sug !== s) return this._sug;   /* o traço mudou durante a conta (clique): esta rota não vale mais */
+      var pr = r && r.ok && r.opcoes && r.opcoes[0] ? { opcao: r.opcoes[0], segs: HS.segmentos(r.opcoes[0].ops), erro: null, foto: foto } : { opcao: null, segs: [], erro: r ? String(r.erro || "") : "não é caso de ligação automática", foto: foto };
+      if (this._sugCache && this._sugCache.ver === s.ver) this._sugCache.rotas[s.chave] = pr;
+      s.opcao = pr.opcao; s.segs = pr.segs; s.erro = pr.erro; s.foto = pr.foto; s.pendente = false;
+      this._sugMedir("calc", this._sugAgora() - t0);
+      this._sugAvisar(); this._sugRedesenhar();
+      return s;
+    },
+    _sugAvisar: function () {
+      var s = this._sug; if (!s || s.pendente || this._sugAvisado === s.chave) return; this._sugAvisado = s.chave;
+      var temVent = (s.segs || []).some(function (q) { return q.sistema === "ventilacao"; });
+      var t = s.opcao ? "Sugestão até " + s.rot + ": " + s.opcao.nome + ", " + fmt(s.opcao.comprimento, 2) + " m" + this._txtProlong(s.opcao) + " (tracejado)" + (temVent ? " — com a VENTILAÇÃO da caixa sifonada" + (s.opcao.comprimentoVentilacao > 0 ? " (+ " + fmt(s.opcao.comprimentoVentilacao, 2) + " m)" : "") + " (subida tracejada em verde)" : "") +
+        ". Enter aceita o caminho inteiro; clique para seguir à mão; leve o cursor a outro destino para trocar."
+        : "Sem caminho sugerido até " + s.rot + ": " + String(s.erro || "").replace(/^Ligar A → B: /, "").replace(/\. Seguindo ponto a ponto\.$/, "") + ". Siga à mão.";
+      status(t);
+    },
+    sugestaoSegs: function () { var s = this._sug; return s && !s.pendente && s.opcao ? s.segs : []; },
+    sugestao: function () { return this._sug; },
+    sugestaoLimpar: function () {
+      if (this._sugTimer) { try { clearTimeout(this._sugTimer); } catch (e) {} this._sugTimer = 0; }
+      if (!this._sug) return; this._sug = null; this._sugAvisado = null; this._sugRedesenhar();
+    },
+    /* a tela redesenha a sugestão: a planta (js/bimplantamodelar.js) e o 3D (js/bim.js sugestaoInst) — ganchos opcionais (Node não tem) */
+    _sugRedesenhar: function () {
+      var segs = this.sugestaoSegs(), b = B();
+      try { if (b && b.sugestaoInst) b.sugestaoInst(segs.length ? segs : null); } catch (e) {}
+      try { if (global.BimPlantaModelar && global.BimPlantaModelar.redesenharSugestao) global.BimPlantaModelar.redesenharSugestao(); } catch (e2) {}
+    },
+    /* Enter: a rota sugerida inteira vira o traço (o MESMO confirmar do Ligar A → B: a saída embutida do 1º clique sai, a rota traz a dela; um lote) */
+    /* a CHAVE DO CACHE das rotas do ímã: a revisão do editor (js/bim.js editRevAvancar: avança em toda mudança do histórico) + a contagem; editor sem
+       contador (a bancada antiga): a contagem + o id da última. ⚠ Só o cache usa isto — quem decide se grava é a FOTO (_modeloMudou), que confere
+       cada op pela referência (volta 2, item 2: a contagem + o último id passava com uma op trocada por outra de mesmo id). */
+    _sugVer: function (ed) { var ops = (ed && ed.ops) || []; if (ed && typeof ed.rev === "number") return "r" + ed.rev + "|" + ops.length; return ops.length + "|" + (ops.length ? String(ops[ops.length - 1] && ops[ops.length - 1].id) : ""); },
+    sugestaoAceitar: function () {
+      var s = this._sug, HS = global.HidSugestao, ctx = this._ctx ? this._ctx() : null;
+      this._sugMotivo = null;
+      if (!s || s.pendente || !s.opcao || !HS || !ctx || !ctx.edit || !ctx.edit.p1) return false;
+      var pa = this._sugPartida(ctx); if (!pa || HS.chave(pa.A, s.alvo) !== s.chave) return false;   /* o traço andou depois da conta: não aplica rota velha */
+      /* ⚠ O MODELO MUDOU depois da conta (revisão cruzada do Codex, 20/12/2026, item 1 — CRÍTICO): outra edição entrou por cima (o editor, outra
+         ferramenta, o Ctrl+Z). A rota foi calculada sobre o modelo de antes e o Enter a gravava assim mesmo — e o pop() pela contagem do 1º clique
+         apagava o tubo acrescentado. Recusa com o motivo e apaga o tracejado velho; o próximo movimento recalcula. tools/test-hid-sugestao.js [7] */
+      if (this._modeloMudou(ctx.edit, s.foto)) {
+        this._sugMotivo = "O modelo mudou depois que a sugestão foi calculada: ela não foi aplicada. Mova o cursor para recalcular a rota.";
+        this._sugCache = null;   /* o cache desta revisão pode ter rota velha (editor sem contador): o próximo movimento recalcula */
+        this.sugestaoLimpar(); status(this._sugMotivo); try { ctx.hint(this._sugMotivo); } catch (eH) {}
+        return false;
+      }
+      /* a foto da CONTA (não a de agora) segue para a confirmação: ela confere de novo antes de tocar no histórico */
+      this._ligacao = { opcoes: [s.opcao], i: 0, nIni: (s.ini && s.ini.nIni) || 0, idsProv: (s.ini && s.ini.idsProv) || [], provs: (s.ini && s.ini.provs) || [], ctx: ctx, foto: s.foto };
+      this.sugestaoLimpar();
+      var ok = this.confirmarLigacao();
+      if (!ok) this._sugMotivo = this._ligMotivo || "O editor recusou a ligação.";
+      return ok;
+    },
+    /* ⚠ AS OPS PROVISÓRIAS DO 1º CLIQUE, PELA IDENTIDADE (revisão cruzada do Codex, 20/12/2026, item 1; volta 2, item 2). Elas são as ÚLTIMAS da
+       lista e são os MESMOS OBJETOS guardados no clique (provs); qualquer outra coisa no fim da lista → null, nada sai. Antes era o pop() pela
+       contagem e depois a conferência pelo id — e o id se repete: desfeita a última provisória, o editor aceitava outra op com o mesmo id ("t2",
+       outra cota) e a confirmação apagava a op NOVA. tools/test-hid-ligar-revisao.js [2] */
+    _tirarProvisorias: function (ed, g) {
+      var n = g.nIni || 0, pv = g.provs || [], ops = (ed && ed.ops) || []; if (!n) return [];
+      if (pv.length !== n || ops.length < n) return null;
+      for (var i = 0; i < n; i++) { if (ops[ops.length - n + i] !== pv[i]) return null; }
+      return ops.splice(ops.length - n, n);
+    },
+    /* A FOTO DO MODELO (revisão cruzada do Codex, volta 2, 20/12/2026): a revisão do editor (quando ele a tem) e a LISTA das ops pela referência de
+       cada objeto. Qualquer op que entrou, saiu ou foi trocada (mesmo com o mesmo id) muda a foto. */
+    _modeloFoto: function (ed) { var ops = (ed && ed.ops) || []; return { rev: ed && typeof ed.rev === "number" ? ed.rev : null, ops: ops.slice() }; },
+    _modeloMudou: function (ed, foto) {
+      if (!foto || !foto.ops) return true;   /* sem foto não há como saber: trata como mudado (nunca grava às cegas) */
+      var ops = (ed && ed.ops) || [], rev = ed && typeof ed.rev === "number" ? ed.rev : null;
+      if (rev !== foto.rev || ops.length !== foto.ops.length) return true;
+      for (var i = 0; i < ops.length; i++) if (ops[i] !== foto.ops[i]) return true;
+      return false;
+    },
+    /* TODAS as ops do lote se aplicam? (volta 2, item 3) O saneamento não pode cortar nenhuma (a de dentro do lote que ele descarta sumiria calada) e o
+       BimEdit.aplicar da lista com o lote não pode ter op inválida a mais que a lista sem ele (o tubo de 3 mm: normTrecho recusa e o modelo o ignora).
+       → { ok } | { ok:false, erro } com a op culpada. Sem o BimEdit não há como conferir: recusa (nunca grava às cegas). */
+    _validarLote: function (ed, lote) {
+      var BE = global.BimEdit; if (!BE || !BE.sanear || !BE.aplicar) return { ok: false, erro: "não foi possível conferir as operações (editor não carregado)" };
+      function plano(l) { var out = []; (function ach(x) { (x || []).forEach(function (o) { if (o && o.op === "lote") ach(o.ops); else out.push(o); }); })(l); return out; }
+      var san = BE.sanear([lote])[0], n0 = plano(lote.ops).length, n1 = san ? plano(san.ops).length : 0;
+      if (!san || n1 !== n0) {
+        var vale = san ? plano(san.ops) : [], fora = plano(lote.ops).filter(function (o) { return vale.indexOf(o) < 0 && !vale.some(function (v) { return v && o && v.id === o.id && v.op === o.op; }); })[0];
+        return { ok: false, erro: (n0 - n1) + " de " + n0 + " operações inválidas" + (fora ? " (a 1ª: " + fora.op + " " + fora.id + ")" : "") };
+      }
+      var base = (ed.ops || []).slice(), i0 = BE.aplicar(base).invalidas || 0;
+      if ((BE.aplicar(base.concat([san])).invalidas || 0) === i0) return { ok: true };
+      /* quem não entrou: aplica uma a uma sobre a base (só no caso de erro; o caminho bom custa dois aplicar) */
+      var ac = base.slice(), inv = i0, culpada = null;
+      plano(san.ops).some(function (o) { ac.push(o); var k = BE.aplicar(ac).invalidas || 0; if (k > inv) { culpada = o; return true; } inv = k; return false; });
+      return { ok: false, erro: "uma operação do lote não se aplica ao modelo" + (culpada ? " (" + culpada.op + " " + culpada.id + ")" : "") };
+    },
+    /* devolve a lista de ops a EXATAMENTE `antes` (os mesmos objetos, no mesmo array que o editor usa), avança a revisão e refaz a cena */
+    _restaurarHistorico: function (ed, antes, b) {
+      var ops = ed.ops || [], igual = ops.length === antes.length && ops.every(function (o, i) { return o === antes[i]; });
+      if (igual) return;
+      if (Array.isArray(ed.ops)) { ed.ops.length = 0; Array.prototype.push.apply(ed.ops, antes); } else ed.ops = antes.slice();
+      if (typeof ed.rev === "number") ed.rev++;
+      try { if (b && b.editarReconstruir) b.editarReconstruir(); } catch (eR) { try { if (global.console) console.error("Ligar A → B: a cena não foi refeita depois de restaurar o histórico", eR); } catch (eC) {} }
+    },
     confirmarLigacao: function () {
       var g = this._ligacao, b = B(); if (!g || !b) return false;
       var o = g.opcoes[g.i], ctx = g.ctx, ed = ctx.edit;
-      this.cancelarLigacao();
-      /* a saída embutida que o 1º clique já criou sai: a rota traz a dela (um lote só, um Ctrl+Z) */
-      for (var k = 0; k < g.nIni; k++) ed.ops.pop();
-      var ok = b.editarLote({ op: "lote", id: "hid-ligar-" + Date.now(), origem: "hidligar", ops: JSON.parse(JSON.stringify(o.ops)) });
+      this.cancelarLigacao(); this._ligMotivo = null;
+      /* ⚠ O MODELO MUDOU DEPOIS DA PRÉVIA (item 1 da volta 2): recusa antes de tocar no histórico — clique e Enter passam por aqui */
+      if (this._modeloMudou(ed, g.foto)) {
+        var tF = "Ligar A → B não aplicado: o modelo mudou depois que a prévia foi calculada — nada foi gravado. Refaça a ligação.";
+        this._ligMotivo = tF; status(tF); try { ctx.hint(tF); } catch (eHF) {}
+        ctx.fim(); this._inicio = null; this._sobe = false; this._interligar = null; this._planoCota(); this.pintarProps();
+        return false;
+      }
+      /* a saída embutida que o 1º clique já criou sai: a rota traz a dela (um lote só, um Ctrl+Z) — pela IDENTIDADE, e só se o lote entrar */
+      /* ⚠ TUDO OU NADA (revisão cruzada do Codex, volta 2, 20/12/2026, item 3 — ALTO; o histórico é o projeto do cliente): `antes` é a lista
+         INTEIRA de agora (provisórias incluídas). O lote é conferido ANTES de o histórico mudar — toda op tem de se aplicar (um tubo de 3 mm
+         entrava no histórico e sumia do modelo: gravado pela metade). Se o editor recusar ou LANÇAR depois de inserir o lote (a reconstrução da
+         cena quebrou), a lista volta a ser exatamente `antes` e a cena é refeita: nunca sucesso parcial. tools/test-hid-ligar-revisao.js [3] */
+      var antes = (ed.ops || []).slice();
+      var tiradas = this._tirarProvisorias(ed, g);
+      if (!tiradas) {
+        var tM = "Ligar A → B não aplicado: o modelo mudou depois do 1º clique (outra edição entrou por cima) — nada foi apagado. Refaça o traço.";
+        this._ligMotivo = tM; status(tM); try { ctx.hint(tM); } catch (eH0) {}
+        return false;
+      }
+      var lote = { op: "lote", id: "hid-ligar-" + Date.now(), origem: "hidligar", ops: JSON.parse(JSON.stringify(o.ops)) };
+      var val = this._validarLote(ed, lote), ok = false, falha = null;
+      if (!val.ok) falha = "Ligar A → B não aplicado: " + val.erro + " — nada foi gravado.";
+      else {
+        try { ok = !!b.editarLote(lote); if (!ok) falha = "O editor recusou a ligação — nada foi gravado."; }
+        catch (eL) { ok = false; falha = "Ligar A → B falhou ao gravar (" + (eL && eL.message ? eL.message : String(eL)) + "): o modelo voltou a como estava — nada foi gravado."; }
+      }
+      if (!ok) this._restaurarHistorico(ed, antes, b);
       ctx.fim(); this._inicio = null; this._sobe = false; this._interligar = null; this._planoCota();
-      var t = ok ? "Ligado: " + o.nome + " (" + fmt(o.comprimento, 2) + " m, " + o.ops.length + " operações — um Ctrl+Z desfaz)" + (o.avisos.length ? ". " + o.avisos.join("; ") : ".") : "O editor recusou a ligação.";
+      var t = ok ? "Ligado: " + o.nome + " (" + fmt(o.comprimento, 2) + " m" + this._txtProlong(o) + ", " + o.ops.length + " operações — um Ctrl+Z desfaz)" + (o.avisos.length ? ". " + o.avisos.join("; ") : ".") : falha;
+      if (!ok) this._ligMotivo = falha;
       status(t); try { ctx.hint(t); } catch (eH) {}
       this.pintarProps();
       return ok;
@@ -2263,6 +2495,14 @@
       if (!BimInstUI._ligacao && BimInstUI._ref && BimInstUI.cfg && BimInstUI.cfg.ferramenta === "linha-ref" && !(ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName || ""))) {
         if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.fecharLinhaRef(); return; }
         if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.cancelarLinhaRef(); return; }
+      }
+      /* O ÍMÃ (19/12/2026): com a sugestão tracejada pronta e o foco fora de campo de texto, Enter aceita o caminho inteiro.
+         ⚠ (revisão cruzada, 20/12/2026, item 6) "fora de campo" = o evento E o foco fora de QUALQUER campo de digitação (vazio também;
+         contenteditable também) e nenhum diálogo aberto — HidSugestao.enterLivre. Antes, Enter num campo vazio gravava a rota.
+         Recusado com motivo (o modelo mudou): o Enter é consumido, o motivo fica na barra. */
+      var HSk = global.HidSugestao;
+      if (!BimInstUI._ligacao && ev.key === "Enter" && BimInstUI._sug && BimInstUI._sug.opcao && !ev.ctrlKey && !ev.altKey && HSk && HSk.enterLivre && HSk.enterLivre(ev, typeof document !== "undefined" ? document : (global.document || null))) {
+        if (BimInstUI.sugestaoAceitar() || BimInstUI._sugMotivo) { ev.preventDefault(); ev.stopPropagation(); return; }
       }
       if (!BimInstUI._ligacao) { if (ev.key === "Tab" && BimInstUI.trocarPlanoCorte && BimInstUI.trocarPlanoCorte()) { ev.preventDefault(); ev.stopPropagation(); } return; }
       if (ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.trocarLigacao(); }

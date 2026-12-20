@@ -14780,7 +14780,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        sob demanda) é tentada de novo assim que a biblioteca chega — o chamador (familiasDefinir) refaz a cena logo em seguida */
     if (S && S._famMigPend && edit.ops.length) {
       var rm = migrarFamiliasOps(edit.ops);
-      if (rm.mudou) { edit.ops = BimEdit.sanear(rm.ops); edit.redo = []; }   /* o refazer guardaria ops com o id antigo */
+      if (rm.mudou) { edit.ops = BimEdit.sanear(rm.ops); edit.redo = []; editRevAvancar(); }   /* o refazer guardaria ops com o id antigo */
     }
   }
   function famRegistrar(lista) {
@@ -15329,6 +15329,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG);   /* a prévia do tubo sai da cena (a geometria fica no cache para o próximo traço) */
     edit._conflito = null; editConflitoRotulo(null);
     editDist.style.display = 'none';
+    try { if (window.BimInstUI && window.BimInstUI.sugestaoLimpar) window.BimInstUI.sugestaoLimpar(); } catch (eSg) {}   /* o ÍMÃ: sem traço, sem sugestão */
   }
   /* PRÉVIA REAL DO TUBO NO 3D (16/11/2026, js/bimtuboprevia.js): UM cilindro unitário (raio 1, altura 1) criado uma vez e só
      reposicionado/escalado/girado a cada movimento; joelho (esfera) e tê (toco) vêm de um cache por tipo|DN|DE. Nada é gravado. */
@@ -15347,8 +15348,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     el.textContent = cf.texto; el.setAttribute('data-conflito', cf.tipos.join(','));
     if (sp && !sp.atras) { el.style.display = ''; el.style.left = (sp.x + 16) + 'px'; el.style.top = (sp.y + 14) + 'px'; } else el.style.display = 'none';
   }
+  /* O ÍMÃ DO TRAÇO À MÃO (19/12/2026, js/hidsugestao.js + BimInstUI.sugestaoMover): a ROTA sugerida até o destino provável, TRACEJADA no 3D
+     (linhas, não tubos: é proposta, não modelo). Um grupo só, refeito quando a sugestão muda (não a cada movimento). Ventilação em verde. */
+  var _sugG = null;
+  S._sugestaoInst = function (segs) {
+    if (_sugG) { scene.remove(_sugG); _sugG.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); _sugG = null; }
+    if (!segs || !segs.length) return true;
+    var I = window.BimInst, g = new THREE.Group(); g.name = 'inst-sugestao'; g.userData.sugestao = segs.length;
+    var porCor = {};
+    segs.forEach(function (q) { var cor = q.sistema === 'ventilacao' ? '#2e7d32' : ((I && I.SISTEMAS && I.SISTEMAS[q.sistema] && I.SISTEMAS[q.sistema].cor) || '#b0413e'); (porCor[cor] = porCor[cor] || []).push(q); });
+    Object.keys(porCor).forEach(function (cor) {
+      var pts = []; porCor[cor].forEach(function (q) { pts.push(new THREE.Vector3(q.a.x, q.a.y, q.a.z), new THREE.Vector3(q.b.x, q.b.y, q.b.z)); });
+      var geo = new THREE.BufferGeometry().setFromPoints(pts), ln = new THREE.LineSegments(geo, new THREE.LineDashedMaterial({ color: cor, dashSize: 0.08, gapSize: 0.05, depthTest: false, transparent: true, opacity: 0.95 }));
+      ln.computeLineDistances(); ln.renderOrder = 1000; g.add(ln);
+    });
+    _sugG = g; scene.add(g); return true;
+  };
   function editTuboPrev(p1, p) {
     var TP = window.BimTuboPrevia, U = window.BimInstUI, I = window.BimInst, cfg = U && U.cfg;
+    try { if (U && U.sugestaoMover) U.sugestaoMover({ x: p.x, z: p.z }); } catch (eSg) {}
     if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
     var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
     var y1 = p1.y, A = { x: p1.x, y: y1, z: p1.z }, Bp = { x: p.x, y: edit._prevComY && isFinite(p.y) ? p.y : y1, z: p.z };   /* _prevComY: a trava de direção (vertical, declividade) — js/hidtrava.js */
@@ -15397,11 +15415,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!edit.p1 || !p) { editPreviewLimpar(); return; }
     edit.pPrev = p.clone();
     if (edit.sub === 'inst') { edit._tuboN = (edit._tuboN || 0) + 1; try { editTuboPrev(edit.p1, p); } catch (eTP) { edit._tuboErr = String(eTP && eTP.message || eTP); } }
+    /* H1 (19/12/2026, o Rogério: "sempre que estiver criando traçados com os tubos aparecer o TUBO e não linha"): com a prévia real do tubo na cena,
+       a linha verde elástica (fina, por cima de tudo) sai — ela é que aparecia como "linha" sobre o tubo transparente */
+    var comTubo = edit.sub === 'inst' && edit._tuboG && edit._tuboG.parent === scene && edit._tuboG.children[0] && edit._tuboG.children[0].userData.comp > 1e-6;
+    if (edit.linhaProv) edit.linhaProv.visible = !comTubo;
     if (!edit.linhaProv) {
       if (!edit._linhaMat) edit._linhaMat = new THREE.LineBasicMaterial({ color: 0x2fbf71, depthTest: false }); // 1 material vivo (sem leak por segmento)
       var g3 = new THREE.BufferGeometry().setFromPoints([edit.p1, p]);
       edit.linhaProv = new THREE.Line(g3, edit._linhaMat);
-      edit.linhaProv.renderOrder = 999;
+      edit.linhaProv.renderOrder = 999; edit.linhaProv.visible = !comTubo;
       scene.add(edit.linhaProv);
     } else {
       edit.linhaProv.geometry.setFromPoints([edit.p1, p]);
@@ -15959,16 +15981,21 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return r;
   }
   S._instNivelRefazer = instNivelRefazer; S._instMedir = instMedir;
+  /* ⚠ A REVISÃO DO HISTÓRICO (revisão cruzada do Codex, volta 2, 20/12/2026, item 2 — CRÍTICO): um contador que avança em TODA mudança da lista
+     de ops — op nova, desfazer, refazer, o editor (editarAplicar), a migração de famílias, o reset. Quem calcula algo sobre o modelo (a prévia do
+     Ligar A → B, o ímã do traço — js/biminstui.js _modeloFoto) guarda o número e confere antes de gravar. Antes a "revisão" era a contagem + o
+     id da última op: desfazer a última e o editor pôr outra com o MESMO id passava, e a confirmação apagava a op nova. Nunca volta atrás. */
+  function editRevAvancar() { edit.rev = (typeof edit.rev === 'number' ? edit.rev : 0) + 1; }
   function editOp(o) {
     /* VISTAS (js/bimmodelovista.js): ajuste de vista não é "modelar" — não inicia o teste do Modela, não reconstrói a cena; entra na pilha do Ctrl+Z e é gravado */
-    if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editSoGravar(); return; }
+    if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editRevAvancar(); editSoGravar(); return; }
     /* NativBIM: a 1ª peça modelada começa o teste de 7 dias (js/modela.js; não faz nada se já começou ou se há direito) */
     try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
     try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}   // eletrica-v2 (revisão A3): aparelho movido leva o ponto, no mesmo lote
     /* PAVIMENTO DA PEÇA (rodada 3 do Hidro, 02/12/2026): tubo, peça e louça de instalação NOVOS criados com uma PLANTA ativa gravam o nivelId dela — este é o ponto único de entrada das
        ops novas (as ferramentas, os lotes e BIM.editarLote passam por aqui; o replay do projeto salvo NÃO). Nunca sobrescreve um nivelId já gravado; no 3D/corte não grava. */
     try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}
-    edit.ops.push(o); edit.redo = [];
+    edit.ops.push(o); edit.redo = []; editRevAvancar();
     /* PARTIR O TUBO NAS CONEXÕES (15/11/2026, js/biminstpartir.js): trecho ou família posta/ligada no MEIO de um tubo parte o tubo ali; a op e a
        divisão ficam em UM lote (Ctrl+Z desfaz junto). Parâmetro do modelo "Partir o tubo nas conexões" (padrão ligado); falha nunca impede a op. */
     try {
@@ -15982,7 +16009,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             var _ped = BimInstPartir.marcar ? BimInstPartir.marcar(edit.ops, _pr.ops) : _pr.ops, _lt = { op: 'lote', id: 'partir-' + Date.now() };
             if (o.op === 'lote') Object.keys(o).forEach(function (k) { if (k !== 'ops') _lt[k] = o[k]; });
             _lt.ops = (o.op === 'lote' && Array.isArray(o.ops) ? o.ops : [o]).concat(_ped);
-            edit.ops[edit.ops.length - 1] = _lt;
+            edit.ops[edit.ops.length - 1] = _lt; editRevAvancar();
           }
         }
       }
@@ -15997,10 +16024,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* desfazer/refazer da edição (Ctrl+Z / Ctrl+Y e a barra de título) */
   /* VISTAS (js/bimmodelovista.js, op vistaAjuste): a op só devolve/refaz o ESTADO DAS VISTAS — a geometria não muda, então a cena NÃO é reconstruída; só grava a lista de ops */
   function editSoGravar() { if (opts.onEdicao && !edit._replay) { try { opts.onEdicao(edit.ops.slice()); } catch (_) {} } }
-  S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {}   /* mover nível mantendo os elementos: a cota do nível volta junto */ if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
-  S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+  S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editRevAvancar(); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {}   /* mover nível mantendo os elementos: a cota do nível volta junto */ if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+  S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); editRevAvancar(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
   S._editReconstruir = function () { if (edit.ops.length) editRebuild(); };
   S._editOpExterna = function (o) { editOp(o); };
+  /* ⚠ O LOTE É TUDO OU NADA (revisão cruzada do Codex, volta 2, 20/12/2026, item 3): editOp põe o lote na lista ANTES de reconstruir a cena; se a
+     reconstrução (ou o partir do tubo) lançar, o lote ficava no histórico com a cena pela metade e quem chamou recebia a exceção. Aqui a lista e o
+     refazer voltam a ser os de antes (os mesmos objetos), a revisão avança, a cena é refeita e a resposta é false. Quem grava o projeto do cliente
+     pela lista (onEdicao) a recebe de novo na reconstrução. */
+  S._editLoteSeguro = function (l) {
+    var antes = edit.ops.slice(), redoAntes = edit.redo.slice();
+    try { editOp(l); return true; }
+    catch (eLt) {
+      edit.ops = antes; edit.redo = redoAntes; editRevAvancar();
+      try { console.error('editarLote: falhou ao aplicar o lote; o histórico voltou ao de antes', eLt); } catch (_c) {}
+      try { editRebuild(); } catch (eRb) { try { console.error('editarLote: a cena não foi refeita depois de restaurar o histórico', eRb); } catch (_c2) {} }
+      return false;
+    }
+  };
   /* CONVERTER O IFC GENÉRICO EM ELEMENTOS EDITÁVEIS (js/bimifcconvui.js, 23/10/2026). O motor (js/bimifcconv.js) classifica
      pela GEOMETRIA; daqui ele só recebe, peça a peça, a malha no mundo (metros, Y para cima — a mesma da cena) e a camada do
      IFC (o SketchUp guarda ali o nome que o desenhista deu: "00 - PEDRAS", "aa- deck"). Peça a peça (e não tudo de uma vez)
@@ -17082,7 +17123,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._editAplicar = function (ops) {
     if (!S || !S.alive) return; // viewer morto (ctx perdido): rebuild apagaria o aviso de recarregar
     var rmig = migrarFamiliasOps(ops); ops = rmig.ops;   // famílias antigas do Hidro -> equivalentes do catálogo (js/famhidmigra.js)
-    edit.ops = BimEdit.sanear(ops); if (rmig.mudou) edit.redo = [];
+    edit.ops = BimEdit.sanear(ops); if (rmig.mudou) edit.redo = []; editRevAvancar();
     var mx = 0;
     /* as ops de DENTRO dos lotes também (a escada e os guarda-corpos dela): senão o próximo id repetiria um deles */
     /* REVISÃO 1.2.486 (01/12/2026): os ids das CÓPIAS (copiar/matriz/espelhar guardam o id novo em `novos`/`novo`, não em `id`) também
@@ -17117,7 +17158,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   // 🗑 Limpar / remover o modelo "Criados no OrçaPRO": o editor zera JUNTO (persistido) —
   // senão pins ficam órfãos na cena e a próxima op ressuscitaria tudo do replay
   S._editReset = function () {
-    edit.ops = []; edit.seq = 0; edit.removidosAntes = []; edit.modelo = null; S._remEd = null;
+    edit.ops = []; edit.seq = 0; editRevAvancar(); edit.removidosAntes = []; edit.modelo = null; S._remEd = null;
     edit.sprites.forEach(function (sp) { scene.remove(sp); if (sp.material && sp.material.map) sp.material.map.dispose(); if (sp.material) sp.material.dispose(); });
     edit.sprites = [];
     if (S._b2Limpar3d) S._b2Limpar3d();
@@ -22496,6 +22537,9 @@ window.BIM = {
   precisao: function () { return (S && S._prec) ? S._prec.api : null; },
   /* B8 (modelagem por comando): a prévia é um grupo fantasma (nada gravado); o lote aplicado é UMA op na lista — desfaz de uma vez */
   editarPreviaInst: function (ops) { return (S && S._editPreviaInst) ? S._editPreviaInst(ops) : { ok: false, malhas: 0 }; },
+  /* O ÍMÃ DO TRAÇO À MÃO (19/12/2026): a rota sugerida tracejada no 3D (segs = HidSugestao.segmentos; null limpa) */
+  sugestaoInst: function (segs) { return (S && S._sugestaoInst) ? S._sugestaoInst(segs) : false; },
+  sugestaoInstEstado: function () { try { var g = S && S.scene ? S.scene.getObjectByName('inst-sugestao') : null, e = S && S.edit; return { segs: g ? g.userData.sugestao : 0, linhas: g ? g.children.length : 0, tubo: !!(e && e._tuboG && e._tuboG.parent), linhaVerde: !!(e && e.linhaProv && e.linhaProv.visible) }; } catch (eS) { return null; } },
   editarPrevia: function (ops) { return (S && S._editPrevia) ? S._editPrevia(ops) : { ok: false, malhas: 0 }; },
   editarBase: function () { return S && S.edit && isFinite(S.edit.base) ? S.edit.base : 0; },
   pontoPlanoY: function (clientX, clientY, y) { return (S && S._pontoPlanoY) ? S._pontoPlanoY(clientX, clientY, y) : null; },   // ARRASTAR O TUBO: cursor → plano y
@@ -22510,6 +22554,7 @@ window.BIM = {
     if (!S || !S._editOpExterna || !lote || lote.op !== 'lote') return false;
     if (window.BimGrupos && BimGrupos.redirecionar && S.edit && S.edit.estado) lote = BimGrupos.redirecionar(lote, S.edit.estado);   /* P10: edição nas cópias de grupo */
     var l = BimEdit.sanear([lote])[0]; if (!l) return false;
+    if (S._editLoteSeguro) return S._editLoteSeguro(l);   /* volta 2, item 3: exceção na reconstrução devolve o histórico inteiro e responde false */
     S._editOpExterna(l); return true;
   },
   /* ---- famílias e modelagem (07/10/2026) ---- */

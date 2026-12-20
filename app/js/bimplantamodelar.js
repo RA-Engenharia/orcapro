@@ -585,7 +585,10 @@
         if (!st.raf) st.raf = requestAnimationFrame(function () {
           st.raf = 0; var pd = st.pend; st.pend = null; if (!pd || !self.ferramenta()) return;
           var t0 = performance.now();
-          st.id = pd.id; st.cur = self._ponto(pd.id, pd.ev, pd.p, pd.sub); self._desenhar(pd.id);
+          st.id = pd.id; st.cur = self._ponto(pd.id, pd.ev, pd.p, pd.sub);
+          /* O ÍMÃ (js/hidsugestao.js): a sugestão segue o cursor — do cache é barato; a rota nova só sai com o mouse parado (BimInstUI.SUG_ESPERA) */
+          try { if (st.cur && st.cur.p && global.BimInstUI && global.BimInstUI.sugestaoMover) global.BimInstUI.sugestaoMover({ x: st.cur.p.x, z: st.cur.p.z }); } catch (eSg) {}
+          self._desenhar(pd.id);
           st.medidas = st.medidas || []; st.medidas.push(performance.now() - t0); if (st.medidas.length > 400) st.medidas.shift();
         });
         return;
@@ -603,6 +606,36 @@
     /* gancho de teste: a última prévia do tubo (largura, cor, conexões) e quantas vezes o nó SVG foi criado */
     tuboPrev: function () { return st.tuboPrev || null; },
     tempos: function () { return (st.medidas || []).slice(); },
+    /* O ÍMÃ: a BimInstUI pede o redesenho quando a sugestão muda (rota nova calculada com o mouse parado, ou limpa) */
+    /* ⚠ NUNCA DESENHAR A PLANTA DUAS VEZES NO MESMO QUADRO (20/12/2026, medido na e2e-hid-ima): o _desenhar refaz a camada inteira
+       (~37 ms na planta do banheiro com o PC carregado; 641 ms numa rodada) e o ímã pedia um a mais a cada troca de destino, por cima do
+       desenho do próprio movimento. Agora o pedido vai ao próximo quadro e CAI se, até lá, a planta já foi desenhada (o movimento
+       seguinte desenha a sugestão junto). Com o mouse parado (a rota que chegou pelo temporizador), desenha uma vez no próximo quadro. */
+    redesenharSugestao: function () {
+      if (!(st.id && this.ferramenta())) return;
+      if (this._sugRaf) return;
+      var self = this, pedido = this._nDesenho || 0;
+      var f = function () { self._sugRaf = 0; if ((self._nDesenho || 0) !== pedido) return; if (st.id && self.ferramenta()) self._desenhar(st.id); };
+      this._sugRaf = (typeof requestAnimationFrame === "function") ? requestAnimationFrame(f) : setTimeout(f, 16);
+    },
+    /* a rota sugerida TRACEJADA na planta: os trechos horizontais na cor do sistema, a ventilação em verde, as subidas/descidas como anel */
+    _sugestaoPlanta: function (g, u) {
+      var U = global.BimInstUI, segs = U && U.sugestaoSegs ? U.sugestaoSegs() : [], I = global.BimInst;
+      if (!segs || !segs.length) return 0;
+      var n = 0;
+      segs.forEach(function (q) {
+        var cor = q.sistema === "ventilacao" ? "#2e7d32" : ((I && I.SISTEMAS && I.SISTEMAS[q.sistema] && I.SISTEMAS[q.sistema].cor) || "#b0413e");
+        var e;
+        if (q.vertical) {
+          e = document.createElementNS(NS, "circle"); e.setAttribute("cx", r6(q.a.x)); e.setAttribute("cy", r6(q.a.z)); e.setAttribute("r", r6(5 * u));   // hid:ok 5 px: anel da subida
+        } else {
+          e = document.createElementNS(NS, "line"); e.setAttribute("x1", r6(q.a.x)); e.setAttribute("y1", r6(q.a.z)); e.setAttribute("x2", r6(q.b.x)); e.setAttribute("y2", r6(q.b.z));
+        }
+        e.setAttribute("class", "pm-sugestao"); e.setAttribute("data-sistema", q.sistema || ""); e.setAttribute("vector-effect", "non-scaling-stroke");
+        e.style.stroke = cor; g.appendChild(e); n++;
+      });
+      return n;
+    },
     _tuboLimpar: function (c) { var tg = c && c.svg ? c.svg.querySelector("g.pm-tubo-prev") : null; if (tg && tg.parentNode) tg.parentNode.removeChild(tg); },
     _tuboCfg: function () {
       var U = global.BimInstUI, cfg = U && U.cfg; if (!cfg || ["tubo", "eletroduto", "eletrocalha", "duto"].indexOf(cfg.ferramenta) < 0) return null;
@@ -613,7 +646,7 @@
       var b = B(), est = null; try { est = b.editarEstado().estado; } catch (e) { est = null; }
       var I = global.BimInst, trs = ((est && est.instalacoes && est.instalacoes.trechos) || []);
       var pr = TP.preparar(cfg, trs, { x: p1.x, z: p1.z }, { x: p2.x, z: p2.z }, global.HidGeo, I.MATERIAIS, I.SISTEMAS);
-      if (!(pr.faixa.L > 1e-6)) { this._tuboLimpar(c); return; }
+      if (!(pr.faixa.L > 1e-6)) { this._tuboLimpar(c); return false; }
       var tg = c.svg.querySelector("g.pm-tubo-prev"), u = 1 / this._escala(id), fresco = false;
       if (!tg) {
         fresco = true; tg = document.createElementNS(NS, "g"); tg.setAttribute("class", "pm-tubo-prev"); tg.setAttribute("pointer-events", "none"); tg.setAttribute("data-pm-tubo-prev", "1");
@@ -646,6 +679,7 @@
         } else bar2.style.display = "none";
       }
       st.tuboPrev = { de: pr.de, comp: pr.faixa.L, cor: cor, conexoes: pr.conexoes.map(function (x) { return { tipo: x.tipo, graus: x.graus }; }), criados: st.tuboCriados || 0, fresco: fresco };
+      return true;
     },
     _limparCamada: function (id) {
       var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null; if (!c) return;
@@ -657,6 +691,7 @@
 
     /* ------------------------------------------------ o desenho da prévia (SVG) */
     _desenhar: function (id) {
+      this._nDesenho = (this._nDesenho || 0) + 1;   /* o redesenharSugestao adiado confere: já desenhou neste meio-tempo → não repete */
       var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.svg) return;
       var sub = this.ferramenta(); if (!sub) { this._limparCamada(id); return; }
       var g = c.svg.querySelector("g.pm-cam");
@@ -685,8 +720,11 @@
           var w = t.b2 ? this._wLinhaLoc(t.esp) : 0, ro = Math.atan2(-dz, dx), ox = -w * Math.sin(ro), oz = -w * Math.cos(ro);
           caminho([P(t.p1.x + nx + ox, t.p1.z + nz + oz), P(r.p.x + nx + ox, r.p.z + nz + oz), P(r.p.x - nx + ox, r.p.z - nz + oz), P(t.p1.x - nx + ox, t.p1.z - nz + oz)], "pm-faixa", true);
         }
-        caminho([t.p1, r.p], "pm-elastico");
-        if (sub === "inst") this._tuboPlanta(id, c, g, t.p1, r.p);   /* PRÉVIA REAL DO TUBO (js/bimtuboprevia.js): largura do DE, cor do sistema, joelho/tê previstos */
+        /* H1 (19/12/2026, o Rogério: "aparecer o TUBO e não linha"): com a prévia real do tubo desenhada, a linha elástica fina sai —
+           ela ficava por cima da faixa do tubo e era o que se via. Sem prévia de tubo (outra ferramenta, comprimento zero), volta a linha. */
+        var comTubo = sub === "inst" ? this._tuboPlanta(id, c, g, t.p1, r.p) : false;   /* PRÉVIA REAL DO TUBO (js/bimtuboprevia.js): largura do DE, cor do sistema, joelho/tê previstos */
+        if (!comTubo) caminho([t.p1, r.p], "pm-elastico");
+        if (sub === "inst") this._sugestaoPlanta(g, u);
       }
       if (t && t.pts && t.pts.length && (CONTORNO[sub] || sub === "guarda")) {
         caminho(t.pts.concat(r ? [r.p] : []), "pm-elastico");

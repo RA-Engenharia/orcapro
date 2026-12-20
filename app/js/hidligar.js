@@ -33,14 +33,50 @@
   /* ⚠ A4 (revisão 13/11/2026): o último trecho da entrada a 45° (P → J) era empurrado DEPOIS da rota, sem passar por obstáculo — com o tubo de destino
      encostado na parede e A do lado da parede, o j45 atravessava a parede. Esta é a mesma conferência das pernas da rota: parede, pilar e outro tubo.
      Devolve o motivo da colisão, ou null se o trecho passa. */
-  function bate45(estado, obs, P, J, dn, idTb) {
-    var H = HR(), G = H && H._int; if (!G || !G.retSeg || !G.corta) return null;
+  /* ⚠ NÃO CONFERIDO NÃO É LIVRE (revisão cruzada do Codex, volta 2, 20/12/2026, item 5 — ALTO): sem a leitura dos obstáculos (obs nulo: a leitura
+     lançou) ou sem o motor geométrico, a conferência devolvia null — "passa" — e a perna entrava sem ninguém ter olhado parede nem pilar. Agora é um
+     motivo: a opção sai com ele. tools/test-hid-caixa-perna-lateral.js [6] */
+  var SEM_CONF = "não foi possível conferir os obstáculos";
+  /* ⚠ PASSAR SOB (OU SOBRE) UMA PAREDE — DECISÃO PENDENTE DO ROGÉRIO (revisão cruzada do Codex, volta 2, 20/12/2026, item 6 — ALTO). Antes, a
+     parede só contava se a faixa de cota do tubo cruzasse a dela: a perna 25 cm abaixo do piso passava "por baixo" da parede apoiada no piso. A
+     base da parede não diz se ali há baldrame, laje ou espaço livre — e o Codex perguntou qual informação de projeto autoriza isso. Até o
+     Rogério decidir, a regra é CONSERVADORA: toda parede cuja projeção em planta cruza a perna é obstáculo, e o motivo pede a conferência no
+     projeto. A regra antiga (livre fora da faixa da parede) fica atrás de opcB.liberarSobParedeNoPiso, DESLIGADO: ninguém o liga hoje.
+     tools/test-hid-caixa-perna-lateral.js [7] */
+  /* ⚠ BALDRAME LIBERA (20/12/2026, decisão do Rogério: "passagem sob parede pode liberar quando tiver baldrame"). A perna que passa SOB a parede
+     é liberada quando um baldrame corre sob ela no ponto da travessia: paralelo à parede (até ~6°), com o eixo da parede dentro da faixa do
+     baldrame (meia largura + meia espessura + 5 cm) e cortado pela própria perna. Sem baldrame, continua o motivo "confirmar no projeto".
+     tools/test-hid-caixa-perna-lateral.js [9] */
+  function temBaldrameSob(G, obs, w, P, J, r) {
+    var ax = w.p2.x - w.p1.x, az = w.p2.z - w.p1.z, La = Math.hypot(ax, az); if (La < EPS) return false;
+    return arr(obs && obs.baldrames).some(function (b) {
+      if (!b || !b.p1 || !b.p2) return false;
+      var bx = b.p2.x - b.p1.x, bz = b.p2.z - b.p1.z, Lb = Math.hypot(bx, bz); if (Lb < EPS) return false;
+      if (Math.abs(ax * bz - az * bx) / (La * Lb) > 0.1) return false;   // hid:ok ~6° de tolerância de paralelismo (geometria)
+      var tol = num(b.largura, 0) / 2 + num(w.espessura, 0) / 2 + 0.05;   // hid:ok folga de 5 cm de desenho (geometria)
+      function dl(q) { return Math.abs((q.x - b.p1.x) * bz - (q.z - b.p1.z) * bx) / Lb; }
+      if (dl(w.p1) > tol || dl(w.p2) > tol) return false;
+      var oB = G.retSeg(b.p1, b.p2, Math.max(num(b.largura, 0), num(w.espessura, 0)));
+      return !!(oB && G.corta(oB, P, J, r));
+    });
+  }
+  function bate45(estado, obs, P, J, dn, idTb, opcB) {
+    var H = HR(), G = H && H._int; if (!G || !G.retSeg || !G.corta) return SEM_CONF + " (o motor geométrico não carregou)";
+    if (!obs || typeof obs !== "object") return SEM_CONF + " (a leitura das paredes e pilares falhou)";
+    if (arr(obs.pilares).length && !G.retCentro) return SEM_CONF + " (o motor geométrico não confere pilar)";
+    if (arr(estado && estado.instalacoes && estado.instalacoes.trechos).length && !G.segSeg3) return SEM_CONF + " (o motor geométrico não confere tubo)";
     var r = num(dn, 50) / 2000, y0 = Math.min(P.y, J.y) - r, y1 = Math.max(P.y, J.y) + r;   // hid:ok raio = DN/2000 (mm → m) e DN de reserva (geometria)
     function faixa(b0, b1) { return y0 < b1 - EPS && y1 > b0 + EPS; }
     var m = null;
+    var livreFora = !!(opcB && opcB.liberarSobParedeNoPiso);
     arr(obs && obs.paredes).forEach(function (w) {
-      if (m) return; var o = G.retSeg(w.p1, w.p2, num(w.espessura, 0));
-      if (o && G.corta(o, P, J, r) && faixa(num(w.base, 0), num(w.base, 0) + num(w.altura, 0))) m = "atravessa a parede " + txt(w.id);
+      if (m) return; var o = G.retSeg(w.p1, w.p2, num(w.espessura, 0)), b0 = num(w.base, 0), b1 = b0 + num(w.altura, 0);
+      if (!o || !G.corta(o, P, J, r)) return;
+      if (faixa(b0, b1)) m = "atravessa a parede " + txt(w.id);
+      else if (!livreFora) {
+        if (y1 <= b0 + EPS && temBaldrameSob(G, obs, w, P, J, r)) return;   /* sob a parede COM baldrame: liberado (decisão do Rogério, 20/12) */
+        m = (y1 <= b0 + EPS ? "passa sob a parede " + txt(w.id) + " sem baldrame" : "passa sobre a parede " + txt(w.id)) + " — confirmar no projeto";
+      }
     });
     arr(obs && obs.pilares).forEach(function (q) {
       if (m || !G.retCentro) return; var o = G.retCentro(num(q.x, 0), num(q.z, 0), num(q.largura, 0), num(q.profundidade, 0), q.rotY);
@@ -49,6 +85,18 @@
     arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) {
       if (m || String(t.id) === String(idTb) || !t.p1 || !t.p2 || !G.segSeg3) return;
       if (G.segSeg3(P, J, t.p1, t.p2) < r + num(t.dn, 0) / 2000) m = "cruza o tubo " + txt(t.id);   // hid:ok raio = DN/2000 (mm → m) e DN de reserva (geometria)
+    });
+    return m;
+  }
+  /* a QUEDA do toco da caixa e das pernas laterais (revisão cruzada do Codex, 20/12/2026, item 4): cada trecho deitado desce ao menos a declividade
+     mínima do DN (iS, m/m) — senão o motivo, com os números. Puro (exportado como _quedaToco para o teste ver a conferência sozinha). */
+  /* rotulos (opcional): o nome de cada trecho no motivo (volta 2, item 4: "o 1º horizontal" do caminho "uma reta só") */
+  function quedaToco(segs, iS, dn, idCx, rotulos) {
+    var m = null;
+    arr(segs).forEach(function (x, iX) {
+      if (m || !x || !x.p1 || !x.p2) return;
+      var Lx = Math.hypot(x.p2.x - x.p1.x, x.p2.z - x.p1.z), qx = x.p1.y - x.p2.y;
+      if (Lx > 0.01 && qx < num(iS, 0) * Lx - 0.0002) m = (rotulos && rotulos[iX] ? rotulos[iX] : "a " + (iX === 0 ? "saída" : "perna lateral")) + " da caixa " + txt(idCx) + " ficaria " + (qx < 0 ? "SUBINDO " : "com queda de ") + (Math.abs(qx) * 1000).toFixed(1).replace(".", ",") + " mm em " + (Lx * 100).toFixed(0) + " cm (o mínimo do DN " + dn + " é " + (num(iS, 0) * 100).toFixed(1).replace(".", ",") + "%)";   // hid:ok 1 cm / 0,2 mm: tolerâncias de desenho e de arredondamento
     });
     return m;
   }
@@ -155,18 +203,47 @@
     }
     return null;
   }
+  /* ⚠ A METRAGEM DE UMA OPÇÃO PELA GEOMETRIA FINAL (revisão cruzada do Codex, volta 1 item 8 e volta 2 item 7, 20/12/2026). Cada opção media de um
+     jeito: a rota pela proposta do HidRota, "Seguir o tubo" pela projeção horizontal do prolongamento (como se fosse tubo novo), "Pela linha de
+     referência" somando por inteiro o tubo existente que aparecia nas ops. Aqui é um cálculo só: os tubos do modelo ANTES (excluir = ids que não
+     contam como existentes: as provisórias do 1º clique) e DEPOIS das ops (trecho = o tubo com aquele id passa a ser este; apagar tira), em 3D:
+       comprimento    = tubo NOVO de esgoto/água/pluvial = Δ total − prolongamento (o tubo dividido no meio não muda o total: não conta);
+       prolongamento  = o quanto os tubos que já existiam CRESCERAM (o "seguir o tubo" que estica a ponta) — informado à parte;
+       ventilacao     = Δ total da ventilação.
+     Puro; a tela (js/biminstui.js) passa toda opção por aqui. tools/test-hid-caixa-perna-lateral.js [8] */
+  function metragem(estado, ops, excluir) {
+    var ex = {}; arr(excluir).forEach(function (id) { ex[String(id)] = 1; });
+    function Lt(t) { return Math.hypot(num(t.p2.x, 0) - num(t.p1.x, 0), num(t.p2.y, 0) - num(t.p1.y, 0), num(t.p2.z, 0) - num(t.p1.z, 0)); }
+    var antes = {}, depois = {};
+    arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) { if (!t || !t.p1 || !t.p2 || ex[String(t.id)]) return; antes[String(t.id)] = { L: Lt(t), v: t.sistema === "ventilacao" }; });
+    Object.keys(antes).forEach(function (k) { depois[k] = antes[k]; });
+    (function ach(l) { arr(l).forEach(function (o) {
+      if (!o) return; if (o.op === "lote") { ach(o.ops); return; }
+      if (o.op === "trecho" && o.id != null && o.p1 && o.p2) depois[String(o.id)] = { L: Lt(o), v: o.sistema === "ventilacao" };
+      else if (o.op === "apagar" && o.id != null) delete depois[String(o.id)];
+    }); })(ops);
+    var dN = 0, dV = 0, pr = 0;
+    Object.keys(depois).forEach(function (k) { if (depois[k].v) dV += depois[k].L; else dN += depois[k].L; var a = antes[k]; if (a && !depois[k].v && depois[k].L > a.L) pr += depois[k].L - a.L; });
+    Object.keys(antes).forEach(function (k) { if (antes[k].v) dV -= antes[k].L; else dN -= antes[k].L; });
+    return { comprimento: r4(dN - pr), prolongamento: r4(pr), ventilacao: r4(dV) };
+  }
+  /* aplica a metragem a cada opção (mantém o número antigo da rota em comprimentoRota, quando ele existe) */
+  function medirOpcoes(estado, opcoes, excluir) {
+    arr(opcoes).forEach(function (o) { if (!o) return; var m = metragem(estado, o.ops, excluir); o.comprimento = m.comprimento; o.comprimentoProlongamento = m.prolongamento; o.comprimentoVentilacao = m.ventilacao; });
+    return opcoes;
+  }
   /* o Ligar A → B: SEGUIR O TUBO (quando se aplica) é a 1ª opção; as rotas do traçado vêm depois (Tab) */
   function ligar(estado, avaliarFam, A, B, opts) {
     opts = opts || {};
     var sg = null; try { sg = opts.semSeguir ? null : seguirTubo(estado, avaliarFam, A, B, opts); } catch (eS) { sg = null; }
     var r = ligarRota(estado, avaliarFam, A, B, opts);
-    if (!sg || !sg.opcao) { if (sg && sg.motivo && r && !r.ok) r.erro = r.erro + " (seguindo o tubo: " + sg.motivo + ")"; return r; }
-    if (r && r.ok) { r.opcoes = [sg.opcao].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; }
-    return { ok: true, opcoes: [sg.opcao], pendencias: r ? arr(r.pendencias) : [] };
+    if (!sg || !sg.opcao) { if (sg && sg.motivo && r && !r.ok) r.erro = r.erro + " (seguindo o tubo: " + sg.motivo + ")"; if (r && r.ok) medirOpcoes(estado, r.opcoes); return r; }
+    if (r && r.ok) { r.opcoes = [sg.opcao].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; medirOpcoes(estado, r.opcoes); return r; }
+    return { ok: true, opcoes: medirOpcoes(estado, [sg.opcao]), pendencias: r ? arr(r.pendencias) : [] };
   }
   function ligarRota(estado, avaliarFam, A, B, opts) {
     opts = opts || {};
-    var A0 = A ? JSON.parse(JSON.stringify(A)) : A, B0 = B ? JSON.parse(JSON.stringify(B)) : B;
+    var A0 = A ? JSON.parse(JSON.stringify(A)) : A, B0 = B ? JSON.parse(JSON.stringify(B)) : B, estado0 = estado;   /* estado0: o modelo como veio (a metragem compara com ele; abaixo `estado` pode virar a cópia com a caixa girada) */
     var H = HR(), I = BI(); if (!H || !I) return { ok: false, erro: "Motor do traçado não carregado.", opcoes: [] };
     if (!A || !B) return { ok: false, erro: "Clique o ponto de partida e o de chegada.", opcoes: [] };
     var sis = A.sistema || B.sistema;
@@ -268,8 +345,13 @@
       var vBx = B.x - q1.x, vBz = B.z - q1.z;
       if (vBx * dx + vBz * dz < 0) {
         var px = -dz, pz = dx; if (vBx * px + vBz * pz < 0) { px = -px; pz = -pz; }
-        var Ll = 0.2, q2 = { x: r4(q1.x + px * Ll), y: r4(q1.y - iS * Ll), z: r4(q1.z + pz * Ll) };   // hid:ok 20 cm: a perna lateral (bolsa + folga até a próxima conexão)
-        tocoLat = { op: "trecho", id: tocoA.id + "2", sistema: "esgoto", material: "pvc_esgoto", dn: dnS, p1: q1, p2: q2 };
+        /* ⚠ DUAS CURVAS DE 45°, NUNCA UM JOELHO 90° NA PLANTA (19/12/2026 — o Rogério: "sempre em ângulos de curvas com 45 graus para não fazer curvas em
+           90 graus na planta baixa"; nbr8160.json: mudança de direção horizontal de 45° no máximo). A perna lateral era UM trecho a 90° do toco; agora é
+           uma diagonal a 45° (meio caminho entre a saída e o lado de B) e depois o lado de B — dois joelhos de 45°. Achado pelo ímã do traço à mão. */
+        var Ld = 0.15, Ll = 0.15, ux = (dx + px) * Math.SQRT1_2, uz = (dz + pz) * Math.SQRT1_2;   // hid:ok 15 cm cada perna: bolsa + folga até a próxima conexão (geometria)
+        var qd = { x: r4(q1.x + ux * Ld), y: r4(q1.y - iS * Ld), z: r4(q1.z + uz * Ld) }, q2 = { x: r4(qd.x + px * Ll), y: r4(qd.y - iS * Ll), z: r4(qd.z + pz * Ll) };
+        tocoLat = [{ op: "trecho", id: tocoA.id + "2", sistema: "esgoto", material: "pvc_esgoto", dn: dnS, p1: q1, p2: qd },
+                   { op: "trecho", id: tocoA.id + "3", sistema: "esgoto", material: "pvc_esgoto", dn: dnS, p1: qd, p2: q2 }];
         A = { tipo: "ponta", x: q2.x, y: q2.y, z: q2.z, sistema: "esgoto", dn: dnS };
       }
     }
@@ -295,7 +377,7 @@
         if (Lu > 1e-6) {   // hid:ok tolerância de desenho / DN de reserva (geometria, não norma)
           ux /= Lu; uz /= Lu;
           var nx = -uz, nz = ux; if ((A.x - B.x) * nx + (A.z - B.z) * nz < 0) { nx = -nx; nz = -nz; }
-          var obs45 = H.obstaculosDoBim(estado, avaliarFam);
+          var obs45 = null; try { obs45 = H.obstaculosDoBim(estado, avaliarFam); } catch (eO45) { obs45 = null; }   /* falhou → bate45 dá o motivo (item 5) */
           var dnB = num(Tb.dn, 100), d45 = Math.max(0.15, (dnB + dnA) / 2000 + 0.10), iB = num(I.inclinacaoMinima ? I.inclinacaoMinima("esgoto", dnA || 40) : null, 2) / 100;   // hid:ok 15 cm mínimo / meio-DN + 10 cm: a derivação sai da bolsa da junção antes do joelho 45° (geometria)
           var J = { x: r4(B.x), y: r4(B.y), z: r4(B.z) }, Ld = d45 * Math.SQRT2, deslocJ = 0;
           /* A JUNÇÃO NUNCA A MONTANTE DE QUEM LIGA (15/11/2026, Casa 487: caixa sifonada em frente ao ponto clicado no DN 100): a junção a 45° é a favor do
@@ -314,7 +396,7 @@
             if (Pp) return;
             var Pc = { x: r4(J.x - ux * d45 + sg * nx * d45), y: 0, z: r4(J.z - uz * d45 + sg * nz * d45) };
             Pc.y = Math.ceil((J.y + iB * Math.hypot(Pc.x - J.x, Pc.z - J.z)) * 10000 - 1e-6) / 10000;   /* para CIMA no 0,1 mm: o arredondamento nunca deixa a junção abaixo da mínima */
-            var b45 = bate45(estado, obs45, Pc, J, dnA || 40, Tb.id);   // hid:ok raio = DN/2000 (mm → m) e DN de reserva (geometria)
+            var b45 = bate45(estado, obs45, Pc, J, dnA || 40, Tb.id, opts);   // hid:ok raio = DN/2000 (mm → m) e DN de reserva (geometria)
             if (b45) mot.push((sg > 0 ? "do lado de A " : "do outro lado ") + b45); else Pp = Pc;
           });
           if (!Pp) return { ok: false, erro: "a entrada a 45° no tubo " + txt(Tb.id) + " não cabe: " + mot.join("; ") + " — escolha outro ponto do tubo (mais longe da parede) ou ligue numa ponta/caixa", opcoes: [] };
@@ -412,7 +494,9 @@
         /* ou no 1º horizontal depois dele (ele começa mais alto, na cota do toco, e fica mais inclinado — até a máxima) */
         var hz1 = rem > 1e-4 && iMx > 0 ? arr(o.ops).filter(function (x) { return x.op === "trecho" && x !== vt && Math.abs(x.p1.x - vt.p2.x) + Math.abs(x.p1.z - vt.p2.z) + Math.abs(x.p1.y - vt.p2.y) < 1e-3; })[0] : null;   // hid:ok 1 mm
         var Lh1 = hz1 ? Math.hypot(hz1.p2.x - hz1.p1.x, hz1.p2.z - hz1.p1.z) : 0;
-        var mesmaDir = hz1 && Lto > 0 && Lh1 > 0 && Math.abs((hz1.p2.x - hz1.p1.x) / Lh1 - (o.toco.p2.x - o.toco.p1.x) / Lto) + Math.abs((hz1.p2.z - hz1.p1.z) / Lh1 - (o.toco.p2.z - o.toco.p1.z) / Lto) < 2e-3;   // hid:ok mesma direção (arredondamento)
+        /* ⚠ com a PERNA LATERAL (duas de 45°) entre o toco e o 1º horizontal eles não se tocam: "uma reta só" igualava a ponta do toco e o início
+           do horizontal à cota yJ, e a lateral voltava a SUBIR até yJ (revisão cruzada do Codex, 20/12/2026, item 4) — só sem a perna */
+        var mesmaDir = !tocoLat && hz1 && Lto > 0 && Lh1 > 0 && Math.abs((hz1.p2.x - hz1.p1.x) / Lh1 - (o.toco.p2.x - o.toco.p1.x) / Lto) + Math.abs((hz1.p2.z - hz1.p1.z) / Lh1 - (o.toco.p2.z - o.toco.p1.z) / Lto) < 2e-3;   // hid:ok mesma direção (arredondamento)
         if (mesmaDir && (o.toco.p1.y - hz1.p2.y) / (Lto + Lh1) <= iMx + 1e-9) {   /* na mesma direção: UMA reta da boca até o fim dele (vira um tubo só, sem luva) */
           var iU = (o.toco.p1.y - hz1.p2.y) / (Lto + Lh1), yJ = r4(o.toco.p1.y - iU * Lto); o.toco.p2.y = yJ; hz1.p1 = { x: hz1.p1.x, y: yJ, z: hz1.p1.z }; rem = 0;
         } else if (hz1 && Lh1 > 0.05 && (hz1.p1.y + rem - hz1.p2.y) / Lh1 <= iMx + 1e-9) { hz1.p1 = { x: hz1.p1.x, y: r4(hz1.p1.y + rem), z: hz1.p1.z }; rem = 0; }   // hid:ok 5 cm
@@ -420,11 +504,18 @@
         o.avisos.push("o corpo da caixa " + txt(PkA.id) + " desceu " + (dd * 100).toFixed(1).replace(".", ",") + " cm com o prolongador (grelha no piso acabado; o prolongador entra no orçamento); os tubos ligados nela desceram junto");
         return;
       }
-      if (y2 + dy < yF) { o.toco = JSON.parse(JSON.stringify(tocoA)); return; }
-      var tc = JSON.parse(JSON.stringify(tocoA)); tc.p1.y = r4(y2 + dy); tc.p2.y = r4(y2); o.toco = tc;
+      /* ⚠ A QUEDA DA PERNA LATERAL (revisão cruzada do Codex, 20/12/2026, item 4): a boca desce até a cota do 1º horizontal MAIS a queda das duas
+         pernas de 45° que ficam entre o toco e ele. Antes o toco terminava NA cota do horizontal: a diagonal descia dela e a lateral voltava a
+         SUBIR até lá (contra-declividade de 3 mm em 15 cm — medido: toco3 com queda −0,0030). tools/test-hid-caixa-perna-lateral.js [1] */
+      var dLat = tocoLat ? Math.max(0, tocoLat[0].p1.y - tocoLat[tocoLat.length - 1].p2.y) : 0;
+      if (y2 + dLat + dy < yF) { o.toco = JSON.parse(JSON.stringify(tocoA)); return; }
+      var tc = JSON.parse(JSON.stringify(tocoA)); tc.p1.y = r4(y2 + dLat + dy); tc.p2.y = r4(y2 + dLat); o.toco = tc;
       o.ops = o.ops.filter(function (x) { return x !== vt; });
     });
-    var div = B.tipo === "meio" ? null : null;
+    var div = B.tipo === "meio" ? null : null, obsLat = null;
+    /* ⚠ OS TUBOS EXISTENTES (revisão cruzada do Codex, 20/12/2026, item 8): o comprimento informado é o dos tubos NOVOS na geometria final — não o da
+       proposta do HidRota (que não via o toco, as pernas, a boca, a junção, a ventilação). Dividido ou deslocado não conta: já existia.
+       Desde a volta 2 (item 7) é a função metragem(), a mesma de toda opção; o crescimento de tubo existente sai em comprimentoProlongamento. */
     var opcoes = r.opcoes.map(function (o) {
       var ops = o.ops.filter(function (x) { return x.op === "trecho" || x.op === "acessorio"; }).filter(function (x) { return !(x.op === "acessorio"); });
       if (sis === "pluvial") ops.forEach(function (x) { if (x.op === "trecho") { x.sistema = "pluvial"; x.material = I.SISTEMAS.pluvial.material; } });
@@ -445,13 +536,37 @@
       if (tocoA) {
         var tocoO = o.toco || JSON.parse(JSON.stringify(tocoA)), vt0 = null;
         if (opts.ventilar !== false && /^caixa_sifonada/.test(String(PkA.peca))) { try { vt0 = ventilacaoDaCaixa(estado, avaliarFam, PkA, tocoO, par.prefixo, num(opts.piso, 0), ops); } catch (eV) { vt0 = null; if (typeof process !== "undefined" && process.env && process.env.HID_DEBUG) console.log("vent:", eV); } }
-        var lat = tocoLat ? JSON.parse(JSON.stringify(tocoLat)) : null;
+        var latL = tocoLat ? JSON.parse(JSON.stringify(tocoLat)) : null, lat0 = latL ? latL[0] : null, lat = latL ? latL[latL.length - 1] : null;
         if (lat) {   /* a perna lateral liga a ponta do toco ao 1º ponto da rota (a mesma cota: sem degrau de milímetros) */
-          lat.p1 = { x: tocoO.p2.x, y: tocoO.p2.y, z: tocoO.p2.z };
-          var r1o = ops.filter(function (x) { return x.op === "trecho" && Math.abs(x.p1.x - lat.p2.x) + Math.abs(x.p1.z - lat.p2.z) < 1e-3; })[0];
+          lat0.p1 = { x: tocoO.p2.x, y: tocoO.p2.y, z: tocoO.p2.z };
+          if (lat0 !== lat) { lat0.p2.y = r4(tocoO.p2.y - (tocoLat[0].p1.y - tocoLat[0].p2.y));   /* a diagonal mantém a sua queda, a partir da ponta do toco (que pode ter descido com a caixa) */ lat.p1 = { x: lat0.p2.x, y: lat0.p2.y, z: lat0.p2.z }; }
+          /* ⚠ (19/12/2026, achado pelo ímã do traço: caixa sifonada rebaixada → ramal DN 100 fundo) o 1º ponto da rota é a ponta que NENHUM outro trecho
+             da rota alcança — não a primeira por x,z: com a caixa rebaixada a rota começa por uma VERTICAL no mesmo x,z do 1º horizontal, e a perna
+             lateral ia direto ao pé dela (diagonal descendo) deixando a vertical solta (ponta solta + "joelho 90°" no horizontal). */
+          var r1s = ops.filter(function (x) { return x.op === "trecho" && Math.abs(x.p1.x - lat.p2.x) + Math.abs(x.p1.z - lat.p2.z) < 1e-3; });   // hid:ok 1 mm: tolerância de desenho
+          var r1o = r1s.filter(function (x) { return !ops.some(function (y) { return y !== x && y.op === "trecho" && Math.abs(y.p2.x - x.p1.x) + Math.abs(y.p2.z - x.p1.z) + Math.abs(y.p2.y - x.p1.y) < 1e-3; }); })[0] || r1s[0];   // hid:ok 1 mm
           if (r1o) lat.p2 = { x: r1o.p1.x, y: r1o.p1.y, z: r1o.p1.z };
+          /* ⚠ CONFERÊNCIA FINAL DO TOCO E DAS PERNAS, nas cotas e pontas DEPOIS de todos os encaixes (revisão cruzada do Codex, 20/12/2026, itens 4 e 5):
+             (4) cada um desce ao menos a declividade mínima do DN — a diagonal conservava a queda, mas a lateral podia voltar a subir até o 1º ponto
+                 da rota; (5) as pernas não atravessam parede, pilar nem outro tubo — a busca da rota (HidRota) começa DEPOIS delas e elas entravam
+                 no resultado sem a conferência que a chegada a 45° já tinha (bate45). Falhou → a opção sai, com o motivo (nunca oferecida torta). */
+          var errLat = quedaToco(lat0 === lat ? [tocoO, lat0] : [tocoO, lat0, lat], iS, dnS, txt(PkA.id));
+          if (!errLat) {
+            if (!obsLat) { try { obsLat = H.obstaculosDoBim(estado, avaliarFam); } catch (eO) { obsLat = null; } }   /* falhou → bate45 dá "não foi possível conferir" (item 5) */
+            [lat0, lat].forEach(function (x) { if (errLat || !x) return; var bx = bate45(estado, obsLat, x.p1, x.p2, dnS, null, opts); if (bx) errLat = "a perna lateral da caixa " + txt(PkA.id) + " (a saída de costas para o destino) " + bx; });
+          }
+          if (errLat) return { invalida: errLat };
         }
-        var pre = lat ? [tocoO, lat] : [tocoO];
+        /* ⚠ SEM A PERNA LATERAL (o caminho "uma reta só" do rebaixo e o toco que desce até o 1º horizontal) — revisão cruzada do Codex, volta 2,
+           20/12/2026, item 4: a conferência final só rodava com a perna. Aqui o toco e o 1º horizontal (o trecho da rota que começa na ponta dele),
+           nas cotas FINAIS, descem ao menos a mínima do DN; senão a opção sai com o motivo. tools/test-hid-caixa-perna-lateral.js [5] */
+        if (!latL) {
+          var hz1F = ops.filter(function (x) { return x.op === "trecho" && x.p1 && x.p2 && Math.abs(x.p1.x - tocoO.p2.x) + Math.abs(x.p1.z - tocoO.p2.z) + Math.abs(x.p1.y - tocoO.p2.y) < 1e-3 && Math.hypot(x.p2.x - x.p1.x, x.p2.z - x.p1.z) > 0.01; })[0];   // hid:ok 1 mm / 1 cm: tolerâncias de desenho
+          var iS0 = num(I.inclinacaoMinima ? I.inclinacaoMinima("esgoto", num(tocoO.dn, 50)) : null, 2) / 100;   // hid:ok DN de reserva (o valor vem da norma)
+          var errReta = quedaToco(hz1F ? [tocoO, hz1F] : [tocoO], iS0, num(tocoO.dn, 50), txt(PkA.id), ["a saída", "o 1º horizontal depois da saída"]);   // hid:ok DN de reserva
+          if (errReta) return { invalida: errReta };
+        }
+        var pre = latL ? [tocoO].concat(latL) : [tocoO];
         if (vt0) { ops = pre.concat(ops).concat(vt0.ops.slice(2)); avVent = vt0.aviso; noVent = vt0.no; } else ops = pre.concat(ops);
       }
       if (altSaida) { ops = [JSON.parse(JSON.stringify(altSaida))].concat(ops); o.avisos = arr(o.avisos); o.avisos.push("a saída da " + txt((I.PECAS[PkA.peca] || {}).nome).toLowerCase() + " " + PkA.id + " foi virada para o lado da ligação (a peça girou " + Math.round(PkA.rotY * 180 / Math.PI) + "°)"); }
@@ -482,8 +597,12 @@
       }
       var av = o.avisos.slice(); if (avisoBoca) av.push(avisoBoca); if (avVent) av.push(avVent); if (entra45 && entra45.deslocJ > 0.005) av.push("a junção no tubo " + txt(B.trecho) + " andou " + (entra45.deslocJ * 100).toFixed(0) + " cm a jusante do ponto clicado: a junção a 45° é a favor do fluxo, o ramal tem de chegar de montante dela"); if (bocaB) av.push("entra na " + bocaB.boca.id.replace("entrada", "entrada ") + " (DN " + bocaB.boca.dn + ") da caixa " + txt(PkB0.id)); if (bocaB && avisoDnEntrada) av.push(avisoDnEntrada);
       if (rebB) av.push("o corpo da caixa " + txt(PkB0.id) + " desceu " + (rebB.dd * 100).toFixed(1).replace(".", ",") + " cm com o prolongador para a entrada ficar acima do fecho hídrico; os tubos ligados nela desceram junto");
-      return { estrategia: o.estrategia, nome: o.nome, ops: arr(rebB && rebB.ops).concat(arr(o.rebaixoOps)).concat(antes.concat(ops)), rebaixoB: rebB ? rebB.dd : 0, comprimento: o.comprimento, avisos: av, boca: bocaB ? bocaB.boca : null, rebaixo: o.rebaixoOps ? true : false };
+      var opsF = arr(rebB && rebB.ops).concat(arr(o.rebaixoOps)).concat(antes.concat(ops)), mF = metragem(estado0, opsF);
+      return { estrategia: o.estrategia, nome: o.nome, ops: opsF, rebaixoB: rebB ? rebB.dd : 0, comprimento: mF.comprimento, comprimentoProlongamento: mF.prolongamento, comprimentoVentilacao: mF.ventilacao, comprimentoRota: o.comprimento, avisos: av, boca: bocaB ? bocaB.boca : null, rebaixo: o.rebaixoOps ? true : false };
     });
+    /* as opções que a conferência final do toco/pernas recusou saem; o motivo vai à frente das descartadas (é ele que a tela mostra se nada sobrar) */
+    var invLat = opcoes.filter(function (o) { return o && o.invalida; });
+    if (invLat.length) { opcoes = opcoes.filter(function (o) { return o && !o.invalida; }); r.descartadas = invLat.map(function (o) { return { motivo: o.invalida }; }).concat(arr(r.descartadas)); }
     if (!opcoes.length && tocoA && B.y != null && num(B.y, 0) > tocoA.p2.y - 0.005) return { ok: false, erro: "a saída da caixa " + txt(PkA.id) + " (cota " + tocoA.p2.y.toFixed(2).replace(".", ",") + " m) fica abaixo do ponto de chegada (cota " + num(B.y, 0).toFixed(2).replace(".", ",") + " m): o esgoto não sobe — ligue a caixa mais a jusante (onde o tubo está mais fundo) ou direto na caixa de inspeção", opcoes: [], descartadas: r.descartadas, pendencias: r.pendencias };   // hid:ok 5 mm: tolerância de desenho
     if (!opcoes.length) return { ok: false, erro: (r.descartadas[0] ? r.descartadas[0].motivo : (r.pendencias[0] ? r.pendencias[0].motivo : "nenhuma rota fechou")), opcoes: [], descartadas: r.descartadas, pendencias: r.pendencias };
     /* as escolhas que a tela pode oferecer (Tab): as entradas livres da caixa de destino e, na caixa de origem sem tubo, os lados da saída */
@@ -645,7 +764,7 @@
     out.sort(function (a, b) { return (temAmb ? (b.mesmoAmbiente ? 1 : 0) - (a.mesmoAmbiente ? 1 : 0) : 0) || (b.livre ? 1 : 0) - (a.livre ? 1 : 0) || a.dist - b.dist; });
     var m = out[0]; return { pk: m.pk, dist: r4(m.dist), mesmoAmbiente: m.mesmoAmbiente, livre: m.livre, candidatas: out.length };
   }
-  var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, bate45: bate45, unirColineares: unirColineares, ligar: ligar, seguirTubo: seguirTubo, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
+  var HidLigar = { VERSAO: 1, caixaMaisPerto: caixaMaisPerto, bate45: bate45, unirColineares: unirColineares, ligar: ligar, seguirTubo: seguirTubo, metragem: metragem, medirOpcoes: medirOpcoes, destino: destino, dividir: dividir, opsRebaixo: opsRebaixo, _quedaToco: quedaToco };   /* opsRebaixo: o traço à mão (js/biminstui.js) rebaixa a caixa como aqui */
   global.HidLigar = HidLigar;
   if (typeof module !== "undefined" && module.exports) module.exports = HidLigar;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

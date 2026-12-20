@@ -89,6 +89,14 @@
      passa na cinta — o vertical vai num SHAFT ao lado, no canto da parede (shaftNoCanto). A VIGA continua bloqueio (B2b: barrilete nunca fura
      viga); só a peça que o modelo marca como cinta (cinta:true, função/classe "cinta de amarração", ou a marca CI/CB) é passável. */
   var LIMITE_DN_CINTA_MM = 50;   // hid:ok padrão do projeto RA: até DN 50 embute na cinta (ajustável por parametros.limite_dn_embutir_cinta_mm)
+  /* viga de BALDRAME (fundação sob a parede): função/nome com "baldrame", ou a marca VB / VB1 / VB-2 */
+  function ehBaldrame(c) {
+    if (!c) return false;
+    if (c.baldrame === true) return true;
+    var f = [c.funcao, c.funcaoViga, c.tipoViga, c.classe, c.subtipo, c.categoria, c.uso, c.nome, c.rotulo].map(txt).join(" ");
+    if (/baldrame/i.test(f)) return true;
+    return [c.marca, c.rotulo, c.nome].some(function (q) { return /^\s*vb([-_ .]?\d+\w*)?\s*$/i.test(txt(q)); });
+  }
   function ehCinta(c) {
     if (!c) return false;
     if (c.cinta === true) return true;
@@ -2762,7 +2770,16 @@
      subia DENTRO da parede D-DEPF-C, que vira a viga VS; o hidpluvial e o hidgasrede já as tiravam */
   function demolida(c) { return !!(c && c.faseDemolida && String(c.faseDemolida) !== "Nenhum"); }
   function obstaculosDoBim(estado, avaliarFam, opc) {
-    var out = { paredes: [], aberturas: [], vigas: [], pilares: [], lajes: [], familias: [], ambientes: [], divisas: [], telhados: [] }, porId = {}, famPorId = {};
+    var out = { paredes: [], aberturas: [], vigas: [], pilares: [], lajes: [], familias: [], ambientes: [], divisas: [], telhados: [], baldrames: [] }, porId = {}, famPorId = {};
+    /* BALDRAME (20/12/2026, decisão do Rogério: "passagem sob parede pode liberar quando tiver baldrame"): a viga de fundação sob a parede.
+       Vem da fundação tipo baldrame (js/bimfundacao.js: x,z → x1,z1, largura) e da viga marcada como baldrame (função/nome/marca "baldrame" ou VB).
+       Só dados: quem usa é a conferência das pernas (js/hidligar.js bate45). */
+    arr(estado && estado.fundacoes).forEach(function (f) {
+      if (!f || f.tipoFundacao !== "baldrame" || f.ok === false || demolida(f)) return;
+      var x0 = Number(f.x), z0 = Number(f.z), x1 = Number(f.x1), z1 = Number(f.z1);
+      if (!isFinite(x0) || !isFinite(z0) || !isFinite(x1) || !isFinite(z1)) return;
+      out.baldrames.push({ id: String(f.id), p1: { x: x0, z: z0 }, p2: { x: x1, z: z1 }, largura: num(f.largura, 0) });
+    });
     /* 27/10/2026 (Casa 487): o TELHADO é obstáculo para o tubo horizontal (água, esgoto, ventilação): a horizontal corre ABAIXO da cobertura
        (sobre a laje sob o telhado, ou no entreforro), nunca por cima da telha nem atravessando-a — só o terminal da ventilação a atravessa.
        Aqui só os dados (a face de baixo de cada água do telhado: plano y = a + bx·x + bz·z sobre o polígono em planta); a conta é telhadoAbaixoDe. */
@@ -2782,7 +2799,8 @@
       var p1 = { x: c.cx - h * cs, z: c.cz + h * sn }, p2 = { x: c.cx + h * cs, z: c.cz - h * sn }, alt = num(c.altura, 0);
       if (c.tipo === "parede" && !c.shaft) {   /* N23: o fechamento do SHAFT (js/hidpredio.js) não é parede para o traçado: os tubos passam dentro dele */
        var w = { id: c.id, p1: p1, p2: p2, espessura: c.espessura, base: c.cy - alt / 2, altura: alt }; if (c.tipoParede) w.tipoParede = c.tipoParede; out.paredes.push(w); porId[c.id] = { c: c, cs: cs, sn: sn }; }
-      else if (c.tipo === "viga") { var vg = { id: c.id, p1: p1, p2: p2, largura: c.espessura, altura: alt, topo: c.cy + alt / 2 }; if (ehCinta(c)) vg.cinta = true; out.vigas.push(vg); }
+      else if (c.tipo === "viga") { var vg = { id: c.id, p1: p1, p2: p2, largura: c.espessura, altura: alt, topo: c.cy + alt / 2 }; if (ehCinta(c)) vg.cinta = true; out.vigas.push(vg);
+        if (ehBaldrame(c)) out.baldrames.push({ id: String(c.id), p1: p1, p2: p2, largura: num(c.espessura, 0) }); }
       else if (c.tipo === "pilar") out.pilares.push({ id: c.id, x: c.cx, z: c.cz, largura: c.comprimento, profundidade: c.espessura, rotY: c.rotY, base: c.cy - alt / 2, altura: alt });
       else if (c.tipo === "laje") {
         /* ⚠ laje girada: a projeção é a caixa ENVOLVENTE dos 4 cantos (antes cx ± comprimento/2 sem o giro) */

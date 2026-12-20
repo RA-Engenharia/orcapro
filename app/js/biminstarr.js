@@ -12,7 +12,8 @@
  *     d = {x, y, z} (m) — planta/3D: y = 0; corte: o deslocamento no plano do corte;
  *     opts.ponta = "p1"|"p2" (um trecho só): arrastar a PONTA estica/encurta só aquele trecho (no eixo dele);
  *     opts.inclinacao = "manter" (padrão) | "aceitar" (só a mínima do DN) | "mudarSaida" (a saída fixa desce junto);
- *     opts.confirmar = true aplica mesmo com tubo curto ou ligação desfeita (a tela pergunta antes).
+ *     opts.confirmar = true aplica mesmo com tubo curto ou ligação desfeita (a tela pergunta antes);
+ *     opts.manterAngulos = true (o arraste da TELA, 19/12/2026): a regra do Revit — ver "MANTER OS ÂNGULOS" abaixo.
  *   Regras (o padrão dos programas BIM de mercado):
  *     · o trecho arrastado anda PARALELO a si mesmo; a ponta presa (louça, caixa não selecionada, espera que continua
  *       fora do modelo) fica — o trecho gira em torno dela; a ponta no MEIO de outro tubo DESLIZA nele;
@@ -176,9 +177,122 @@
     var G = {}; TS.forEach(function (t) { G[t.id] = { t: t, p1: cp(t.p1), p2: cp(t.p2), mudou: false, transl: false }; });
     var MOV = [], pontes = [], PCH = {}, erros = [], rotacoes = [];
     function movEm(P, sis) { for (var i = 0; i < MOV.length; i++) if (MOV[i].sis === sis && dist(MOV[i].P0, P) <= TOL) return MOV[i]; return null; }
+    /* ⚠ MANTER OS ÂNGULOS — A REGRA DO REVIT (19/12/2026, o Rogério: "quando eu selecionar um tubo e arrastar para cima ou para os lados, SOMENTE
+       esse tubo vai estar paramétrico movendo, como é no Revit, onde ele vai diminuir ou aumentar de tamanho mas NUNCA vai tirar a outra tubulação
+       de angulação"). Antes, o vizinho de lado GIRAVA em torno da outra ponta (90° → 63,4°, um aviso de "conexão trocada"). Agora, com
+       opts.manterAngulos (o arraste da tela; um tubo só):
+         · cada ponta do tubo arrastado anda até o ponto que está, ao mesmo tempo, na RETA NOVA dele e na RETA DO VIZINHO
+           (d = t·uVizinho − s·uTubo, em planta): o vizinho só estica/encurta na direção dele e o tubo arrastado continua paralelo — só muda
+           de comprimento; nenhuma conexão troca de ângulo;
+         · vizinho ALINHADO com o tubo (colinear) ou dois vizinhos em direções diferentes no mesmo nó: não existe posição sem dobrar → RECUSA
+           com o motivo (a porta: Tab no arraste = o modo antigo, que gira o vizinho);
+         · ponta presa (louça, caixa, espera que continua fora) com o arraste de lado: recusa (girar em torno dela muda o ângulo) — ao longo do
+           eixo, a outra ponta anda e o tubo estica/encurta;
+         · vizinho VERTICAL (descida, tubo de queda) com o arraste de lado: ele fica de pé e ganha a perna horizontal — no ESGOTO a 45° do tubo
+           (nunca 90° na planta, nbr8160.json), na água a 90°;
+         · ÁGUA arrastada na vertical com vizinho deitado: o vizinho não inclina — nasce um trecho VERTICAL no nó (dois joelhos 90°);
+           o esgoto segue a regra de inclinação de sempre (a jusante desce, o conflito vai ao Corrigir). */
+    var MA = !!opts.manterAngulos && idsM.length === 1 && !nos.length && !Object.keys(MP).length && !Object.keys(MF).length;
+    function dirPlanta(a, b) { var L = hlen(a, b); return L > TOL ? { x: (b.x - a.x) / L, z: (b.z - a.z) / L } : null; }
+    function paralelos(u, v) { return Math.abs(u.x * v.z - u.z * v.x) <= 0.01; }   // hid:ok ~0,6°: tolerância de desenho para "mesma direção"
+    /* o deslocamento de UM nó do tubo t (ponta k ou ponto interno P) que mantém os ângulos: { D } | { erro } | { ponte } */
+    function dispManter(t, P, k, fora) {
+      var uB = dirPlanta(t.p1, t.p2), dH = { x: d.x, z: d.z }, dHl = Math.sqrt(d.x * d.x + d.z * d.z), grv = !!(I.SISTEMAS[t.sistema] && I.SISTEMAS[t.sistema].gravidade);
+      /* ⚠ A PONTA PRESA PRIMEIRO, também no tubo VERTICAL (revisão cruzada do Codex, 20/12/2026, item 2): o "vertical anda inteiro" saía daqui
+         antes de olhar a ponta — uma espera de água (continua "p1") andou 0,50 m de lado e o motor devolveu sucesso, sem quebra nenhuma.
+         No vertical, "de lado" é qualquer parte horizontal do arraste (incliná-lo em torno da ponta presa muda o ângulo); ao longo do eixo
+         (subir/descer) a ponta presa fica e o tubo estica/encurta. tools/test-hid-arrastar-angulos.js [8] */
+      if (k && !uB) {
+        var fxV = fixoPonta(t, k);
+        if (fxV) {
+          if (dHl > 1e-4) return { erro: "a ponta de " + t.id + " está presa (" + (fxV.tipo === "aparelho" ? "no aparelho" : (fxV.tipo === "continua" ? "na espera que continua fora do modelo" : "na " + fxV.tipo + " " + fxV.id)) + "): arrastar o tubo vertical de lado o inclinaria — arraste na vertical, ou use Tab para girar em torno da ponta presa" };
+          return { D: ZERO };
+        }
+      }
+      if (!uB) return { D: d };   /* o arrastado é vertical: anda inteiro (os vizinhos deitados esticam/encurtam ou giram pela regra de sempre) */
+      var perp = Math.abs(dH.x * uB.z - dH.z * uB.x);   /* a parte do arraste que é DE LADO (a ao longo do eixo não muda ângulo nenhum) */
+      var duros = [], moles = [], verticais = [];
+      if (k) {
+        var fx = fixoPonta(t, k);
+        if (fx) {
+          if (perp > 1e-4) return { erro: "a ponta de " + t.id + " está presa (" + (fx.tipo === "aparelho" ? "no aparelho" : (fx.tipo === "continua" ? "na espera que continua fora do modelo" : "na " + fx.tipo + " " + fx.id)) + "): arrastar de lado giraria o tubo e mudaria o ângulo — arraste ao longo do eixo, ou use Tab para girar em torno da ponta presa" };
+          if (Math.abs(d.y) > 1e-4) return { erro: "a ponta de " + t.id + " está presa: subir/descer o tubo mudaria o ângulo dele — use Tab para girar em torno da ponta presa" };
+          return { D: ZERO };
+        }
+        var h = hostEm(P, t.sistema, M); if (h) { var uh0 = dirPlanta(h.p1, h.p2); if (uh0) duros.push({ u: uh0, id: h.id, host: true }); }
+      }
+      TS.forEach(function (v) {
+        if (v.id === t.id || fora[v.id] || M[v.id] || v.sistema !== t.sistema) return;
+        var kv = dist(v.p1, P) <= TOL ? "p1" : (dist(v.p2, P) <= TOL ? "p2" : null); if (!kv) return;
+        var fv = kv === "p1" ? "p2" : "p1", uv = dirPlanta(v[kv], v[fv]);
+        if (livreEm(v, fv)) { moles.push(v); return; }   /* a outra ponta solta: ele anda inteiro junto (nenhum ângulo muda) */
+        if (!uv) { verticais.push(v); return; }
+        duros.push({ u: uv, id: v.id });
+      });
+      /* água subindo/descendo com vizinho deitado: a ponte vertical (o vizinho não inclina) */
+      if (Math.abs(d.y) > 1e-4 && !grv && duros.length) {
+        if (dHl > 1e-4) return { erro: "arraste num eixo de cada vez (de lado OU na vertical) para os ângulos ficarem" };
+        return { D: d, ponte: true };
+      }
+      if (dHl <= 1e-4) return { D: d };
+      if (!duros.length) {
+        if (verticais.length && grv && perp > 1e-4) {   /* a perna do vertical a 45° do tubo (esgoto): a ponta anda também ao longo do eixo, para DENTRO — a perna (do pé do vertical à ponta nova) segue o sentido do tubo a 45°; para fora ela voltaria por cima dele (135°) */
+          var sg = (dot(sub(P, k === "p1" ? t.p2 : t.p1), { x: uB.x, y: 0, z: uB.z }) >= 0 ? -1 : 1) * (k ? 1 : 0);
+          if (sg) return { D: { x: d.x + uB.x * sg * perp, y: d.y, z: d.z + uB.z * sg * perp }, perna45: true };
+        }
+        return { D: d };
+      }
+      var u0 = duros[0].u;
+      for (var i = 1; i < duros.length; i++) if (!paralelos(duros[i].u, u0)) return { erro: "o nó de " + t.id + " liga " + duros[0].id + " e " + duros[i].id + " em direções diferentes: não há posição que mantenha os dois ângulos — arraste um deles, ou use Tab para girar" };
+      if (paralelos(u0, uB)) {
+        if (perp > 1e-4) return { erro: "o tubo " + duros[0].id + " está ALINHADO com " + t.id + ": arrastar de lado exigiria dobrar a linha — selecione os dois para mover juntos, ou use Tab para girar" };
+        return { D: d };
+      }
+      /* d = tA·uA − s·uB (planta) → o nó novo = P + tA·uA */
+      var det = u0.x * (-uB.z) - u0.z * (-uB.x), tA = (d.x * (-uB.z) - d.z * (-uB.x)) / det;
+      return { D: { x: u0.x * tA, y: d.y, z: u0.z * tA }, solucao: true };
+    }
+    var ptsMA = [];
     /* trechos arrastados */
     idsM.forEach(function (id) {
       var g = G[id], t = g.t, disp = {};
+      if (MA) {
+        var mOk = true;
+        ["p1", "p2"].forEach(function (k) {
+          if (!mOk) return;
+          var rm = dispManter(t, t[k], k, {});
+          if (rm.erro) { erros.push(rm.erro); mOk = false; return; }
+          disp[k] = rm.D;
+          if (rm.ponte) ptsMA.push({ P0: cp(t[k]), P1: add(t[k], rm.D), base: t });
+          if (rm.perna45) avisos.push("a perna nova do vertical na ponta " + k + " de " + id + " saiu a 45° (nunca 90° na planta)");
+        });
+        if (!mOk) return;
+        if (dot(sub(add(t.p2, disp.p2), add(t.p1, disp.p1)), sub(t.p2, t.p1)) < 0.01 * len(sub(t.p2, t.p1))) { erros.push("o tubo " + id + " ficaria sem comprimento (o arraste de lado é maior do que ele comporta mantendo os ângulos)"); return; }   // hid:ok 1% do comprimento: o mínimo para não inverter
+        g.p1 = add(t.p1, disp.p1); g.p2 = add(t.p2, disp.p2); g.mudou = true; g.transl = igual(disp.p1, disp.p2);
+        if (!g.transl && !igual(disp.p1, disp.p2)) {
+          var dL = hlen(g.p1, g.p2) - hlen(t.p1, t.p2);
+          if (Math.abs(dL) > 1e-4) avisos.push("o tubo " + id + " " + (dL > 0 ? "esticou " : "encurtou ") + fmt(Math.abs(dL) * 100, 1) + " cm e manteve a direção (os vizinhos mantiveram os ângulos)");
+        }
+        ["p1", "p2"].forEach(function (k) {
+          if (len(disp[k]) <= 1e-6) return;
+          if (ptsMA.some(function (q) { return igual(q.P0, t[k]); })) return;   /* nó com ponte vertical: os vizinhos ficam */
+          MOV.push({ P0: cp(t[k]), disp: disp[k], sis: t.sistema });
+        });
+        /* o ramal no MEIO do tubo: o tê desliza nele para o ramal só esticar */
+        TS.forEach(function (v) {
+          if (M[v.id]) return;
+          var tomada = t.sistema === "esgoto" && v.sistema === "ventilacao" && !!v.continua;
+          if (v.sistema !== t.sistema && !tomada) return;
+          ["p1", "p2"].forEach(function (k) {
+            if (tomada && !(v.continua === "ambos" || v.continua === k)) return;
+            var s = interior(v[k], t.p1, t.p2, TOL); if (s == null) return;
+            var Dr = add(mul(disp.p1, 1 - s), mul(disp.p2, s));
+            if (!tomada) { var rr = dispManter(t, v[k], null, {}); if (rr.erro) { erros.push(rr.erro); return; } if (rr.solucao || rr.ponte) Dr = rr.D; }
+            MOV.push({ P0: cp(v[k]), disp: Dr, sis: v.sistema });
+          });
+        });
+        return;
+      }
       ["p1", "p2"].forEach(function (k) {
         var fx = fixoPonta(t, k), h;
         if (fx) { disp[k] = ZERO; avisos.push("a ponta de " + id + " está presa (" + (fx.tipo === "aparelho" ? "aparelho" : (fx.tipo === "continua" ? "espera que continua fora do modelo" : fx.tipo + " " + fx.id)) + "): o tubo gira em torno dela"); }
@@ -293,6 +407,12 @@
         }
       }
       g[k] = add(near, D); g.mudou = true; rotacoes.push(v.id);
+    });
+    /* MANTER OS ÂNGULOS: a ponte vertical da água (o nó subiu/desceu; o vizinho deitado ficou onde estava) */
+    ptsMA.forEach(function (q) {
+      var sobe = q.P1.y > q.P0.y;
+      pontes.push({ id: idPonte(q.base.id), base: q.base, p1: sobe ? q.P0 : q.P1, p2: sobe ? q.P1 : q.P0, nova: true });
+      avisos.push("nasceu um trecho vertical de " + fmt(Math.abs(q.P1.y - q.P0.y) * 100, 1) + " cm na ponta de " + q.base.id + " (o vizinho não inclina)");
     });
     if (erros.length) return falha(erros[0] + ".");
     /* --- ESGOTO/PLUVIAL: inclinação de cada trecho que mudou de forma; a jusante desce */
@@ -451,10 +571,14 @@
       if (conflitos.length === nC && dl > 1e-4) avisos.push((typeof it === "string" ? "trecho " + it : "a perna nova") + ": " + (modo === "aceitar" ? "na inclinação mínima do DN " + dn + " (" + fmt(imin, 1) + "%)" : "manteve " + fmt(alvo, 2) + "%") + " — a jusante desceu " + fmt(dl * 100, 1) + " cm");
     });
     /* --- o resultado: as ops e o estado novo (para conferir na rede) */
-    var ops = [], mudaram = [], tNovos = [];
+    /* ⚠ TODA op de trecho tem de ser válida para o editor (revisão cruzada do Codex, 20/12/2026, item 3). Antes: `normTrecho(o) || t` e
+       `if (n) tNovos.push(n)` — subir 3 mm um tubo de água preso nos vizinhos deitados devolvia SUCESSO com uma ponte vertical de 3 mm que o
+       normTrecho recusa (o tubo mínimo é de 5 mm). A op inválida ia no lote e ficava FORA da rede usada para conferi-lo (o editor a descartava
+       e o nó ficava aberto). Agora o arraste inteiro é recusado com o motivo. tools/test-hid-arrastar-angulos.js [9] */
+    var ops = [], mudaram = [], tNovos = [], invalidos = [];
     TS.forEach(function (t) {
       var g = G[t.id];
-      if (g.mudou && !(igual(g.p1, t.p1) && igual(g.p2, t.p2))) { var o = opTrecho(I, t, g.p1, g.p2); ops.push(o); mudaram.push(t.id); tNovos.push(I.normTrecho(o) || t); }
+      if (g.mudou && !(igual(g.p1, t.p1) && igual(g.p2, t.p2))) { var o = opTrecho(I, t, g.p1, g.p2), n0 = I.normTrecho(o); ops.push(o); mudaram.push(t.id); if (n0) tNovos.push(n0); else { invalidos.push("o tubo " + t.id + " ficaria com " + fmt(dist(g.p1, g.p2) * 100, 1) + " cm (menos que o mínimo de 0,5 cm)"); tNovos.push(t); } }
       else tNovos.push(t);
     });
     pontes.forEach(function (p) {
@@ -462,7 +586,9 @@
       ["pn", "classe", "serie", "iso"].forEach(function (k) { if (b[k] != null && b[k] !== "") o[k] = b[k]; });
       if (p.tomada) { o.continua = p.tomada; if (b.tomada) o.tomada = b.tomada; }
       ops.push(o); var n = I.normTrecho(o); if (n) tNovos.push(n);
+      else invalidos.push("o trecho " + (Math.abs(p.p1.x - p.p2.x) + Math.abs(p.p1.z - p.p2.z) <= TOL ? "vertical" : "novo") + " na ponta de " + b.id + " teria " + fmt(dist(p.p1, p.p2) * 100, 1) + " cm — não cabe (o tubo mínimo é de 0,5 cm); arraste mais, ou use Tab para o modo antigo");
     });
+    if (invalidos.length) return falha("Arraste recusado: " + invalidos[0] + ".");
     var pNovos = PS.map(function (p) {
       var ch = PCH[p.id]; if (!ch) return p;
       var o = opPeca(p, ch.y); o.x = r4(ch.x); o.z = r4(ch.z); ops.push(o);
@@ -1068,7 +1194,7 @@
         else { var P = this._ponto(a.ev); if (!P) return; r = this._desloc(P, a.ev.shiftKey || a.ev.altKey); }
         a.d = r.d; a.guia = r.guia; a.distParede = r.distParede;
         /* a prévia sem as opções do Corrigir (elas rodam o traçado automático: só no soltar) */
-        a.res = len(a.d) > 1e-4 ? arrastar(a.E, this._aval(), a.alvos, a.d, { ponta: a.ponta, _semCorrigir: true }) : null;
+        a.res = len(a.d) > 1e-4 ? arrastar(a.E, this._aval(), a.alvos, a.d, { ponta: a.ponta, _semCorrigir: true, manterAngulos: !a.livre }) : null;
         try { b.editarPreviaInst(a.res && a.res.ops.length ? a.res.ops : []); } catch (e) {}
         this._rotulo(a.ev, a);
       },
@@ -1083,8 +1209,8 @@
           status("Girando o joelho: " + tg + " (Esc cancela).");
           return;
         }
-        this._rot.setAttribute("data-modo", "deslocar");
-        var Ld = len(a.d), t = (a.dig ? "⌨ " + a.dig + " m" : "↔ " + fmt(Ld) + " m") + (a.distParede != null ? " · parede " + fmt(a.distParede * 100, 1) + " cm" : "") + (a.guia ? " · " + a.guia.texto : "");
+        this._rot.setAttribute("data-modo", "deslocar"); this._rot.setAttribute("data-manter", a.livre || a.ponta ? "0" : "1");
+        var Ld = len(a.d), t = (a.ponta ? "" : (a.livre ? "[girando vizinhos · Tab: manter ângulos] " : "[ângulos mantidos · Tab: girar vizinhos] ")) + (a.dig ? "⌨ " + a.dig + " m" : "↔ " + fmt(Ld) + " m") + (a.distParede != null ? " · parede " + fmt(a.distParede * 100, 1) + " cm" : "") + (a.guia ? " · " + a.guia.texto : "");
         if (a.res && !a.res.ok && a.res.erro) t += " · ⚠ " + a.res.erro;
         else if (a.res && a.res.trocas && a.res.trocas.length) t += " · ⚠ conexão trocada";
         this._rot.textContent = t; this._rot.style.left = (ev.clientX + 16) + "px"; this._rot.style.top = (ev.clientY + 14) + "px"; this._rot.style.display = "block";
@@ -1099,6 +1225,9 @@
           var a = self._a; if (!a) return;
           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); self.cancelar(); return; }
           if (e.key === "Tab" && a.giravel) { e.preventDefault(); e.stopPropagation(); a.modo = a.modo === "girar" ? "deslocar" : "girar"; a.dig = ""; self._calcular(); return; }
+          /* ⚠ A PORTA DA REGRA DO REVIT (19/12/2026): manter os ângulos é o padrão; Tab alterna para o modo antigo (o vizinho de lado GIRA em torno da
+             outra ponta, com aviso de conexão trocada) — quando a recusa ("vizinho alinhado", "ponta presa") não serve, a pessoa tem a saída */
+          if (e.key === "Tab" && !a.giravel && !a.ponta) { e.preventDefault(); e.stopPropagation(); a.livre = !a.livre; self._calcular(); return; }
           if (a.modo === "girar" && e.key !== "Enter") return;
           if (/^[0-9]$/.test(e.key) || e.key === "," || e.key === ".") { a.dig += e.key; }
           else if (e.key === "Backspace") a.dig = a.dig.slice(0, -1);
@@ -1131,7 +1260,8 @@
         if (len(a.d) < 1e-4) { status("Nada foi movido."); return true; }
         var info = { alvos: a.alvos, d: a.d, ponta: a.ponta, x: a.ev ? a.ev.clientX : 200, y: a.ev ? a.ev.clientY : 200 }, self = this;
         /* TUBO COM REGISTRO (27/10/2026): se o movimento afeta um trecho que tem registro, pergunta antes (junto / no lugar / cancelar) */
-        this._resolver(a.E, a.alvos, a.d, { ponta: a.ponta }, info, function (r) {
+        info.manterAngulos = !a.livre;
+        this._resolver(a.E, a.alvos, a.d, { ponta: a.ponta, manterAngulos: !a.livre }, info, function (r) {
           if (r.ok) { self.aplicar(r.ops, r.avisos, info); return; }
           if (r.conflitos && r.conflitos.length) { self.painel(r, info); return; }
           if (r.confirmar) { self.painel(r, info); return; }
@@ -1203,7 +1333,7 @@
         var u = this._ultimo, b = B(); if (!u || !(v > 0)) return false;
         var L = len(u.d); if (L < 1e-6) return false;
         if (!b.desfazer()) return false;
-        var E = this._est(), d = mul(u.d, v / L), r = arrastar(E, this._aval(), u.alvos, d, { ponta: u.ponta, confirmar: true });
+        var E = this._est(), d = mul(u.d, v / L), r = arrastar(E, this._aval(), u.alvos, d, { ponta: u.ponta, confirmar: true, manterAngulos: u.manterAngulos !== false && !u.ponta });
         this._fecharCota();
         if (!r.ok) { status("Arrastar " + fmt(v, 3) + " m: " + r.erro); this.painel(r, { alvos: u.alvos, d: d, ponta: u.ponta, x: u.x, y: u.y }); return false; }
         return this.aplicar(r.ops, r.avisos, { alvos: u.alvos, d: d, ponta: u.ponta, x: u.x, y: u.y });
@@ -1262,8 +1392,8 @@
             this._perguntarRegistro(regs, 200, 200, function (esc) { if (!esc) { status("Cancelado: nada mudou."); return; } self._regEscolha = { v: esc, t: Date.now() }; self.moverDelta(uids, d); });
             return { ok: false, erro: "o trecho tem registro: responda à pergunta na tela (mover junto, deixar no lugar ou cancelar)." };
           }
-          r = arrastarComRegistro(E, this._aval(), alvos, dd, { ponta: null, registro: v });
-        } else r = arrastar(E, this._aval(), alvos, dd, { ponta: null });
+          r = arrastarComRegistro(E, this._aval(), alvos, dd, { ponta: null, registro: v, manterAngulos: true });
+        } else r = arrastar(E, this._aval(), alvos, dd, { ponta: null, manterAngulos: true });   /* as setas também mantêm os ângulos (a regra do Revit) */
         if (!r.ok) return { ok: false, erro: (r.conflitos && r.conflitos.length) || r.confirmar ? "O tubo pede decisão (conflito ou ligação): use o arraste." : (r.erro || "Não deu para mover o tubo.") };
         if (!r.ops || !r.ops.length) return { ok: false, erro: "Nada mudou." };
         var ok = b.editarLote({ op: "lote", id: "hid-seta-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5), origem: "hidarrastar", ops: JSON.parse(JSON.stringify(r.ops)) });

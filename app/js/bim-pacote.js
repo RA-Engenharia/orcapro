@@ -11138,7 +11138,7 @@ function famDefinir(lista) {
 famRegistrar(lista);
 if (S && S._famMigPend && edit.ops.length) {
 var rm = migrarFamiliasOps(edit.ops);
-if (rm.mudou) { edit.ops = BimEdit.sanear(rm.ops); edit.redo = []; }
+if (rm.mudou) { edit.ops = BimEdit.sanear(rm.ops); edit.redo = []; editRevAvancar(); }
 }
 }
 function famRegistrar(lista) {
@@ -11583,6 +11583,7 @@ edit.pPrev = null;
 if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG);
 edit._conflito = null; editConflitoRotulo(null);
 editDist.style.display = 'none';
+try { if (window.BimInstUI && window.BimInstUI.sugestaoLimpar) window.BimInstUI.sugestaoLimpar(); } catch (eSg) {}
 }
 var _tuboC = { geoCil: null, geoEsf: null, mats: {}, cx: {} };
 function editConflitoRotulo(cf, P) {
@@ -11597,8 +11598,23 @@ var sp = S._telaDe && P ? S._telaDe(P.x, P.y, P.z) : null;
 el.textContent = cf.texto; el.setAttribute('data-conflito', cf.tipos.join(','));
 if (sp && !sp.atras) { el.style.display = ''; el.style.left = (sp.x + 16) + 'px'; el.style.top = (sp.y + 14) + 'px'; } else el.style.display = 'none';
 }
+var _sugG = null;
+S._sugestaoInst = function (segs) {
+if (_sugG) { scene.remove(_sugG); _sugG.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); _sugG = null; }
+if (!segs || !segs.length) return true;
+var I = window.BimInst, g = new THREE.Group(); g.name = 'inst-sugestao'; g.userData.sugestao = segs.length;
+var porCor = {};
+segs.forEach(function (q) { var cor = q.sistema === 'ventilacao' ? '#2e7d32' : ((I && I.SISTEMAS && I.SISTEMAS[q.sistema] && I.SISTEMAS[q.sistema].cor) || '#b0413e'); (porCor[cor] = porCor[cor] || []).push(q); });
+Object.keys(porCor).forEach(function (cor) {
+var pts = []; porCor[cor].forEach(function (q) { pts.push(new THREE.Vector3(q.a.x, q.a.y, q.a.z), new THREE.Vector3(q.b.x, q.b.y, q.b.z)); });
+var geo = new THREE.BufferGeometry().setFromPoints(pts), ln = new THREE.LineSegments(geo, new THREE.LineDashedMaterial({ color: cor, dashSize: 0.08, gapSize: 0.05, depthTest: false, transparent: true, opacity: 0.95 }));
+ln.computeLineDistances(); ln.renderOrder = 1000; g.add(ln);
+});
+_sugG = g; scene.add(g); return true;
+};
 function editTuboPrev(p1, p) {
 var TP = window.BimTuboPrevia, U = window.BimInstUI, I = window.BimInst, cfg = U && U.cfg;
+try { if (U && U.sugestaoMover) U.sugestaoMover({ x: p.x, z: p.z }); } catch (eSg) {}
 if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
 var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
 var y1 = p1.y, A = { x: p1.x, y: y1, z: p1.z }, Bp = { x: p.x, y: edit._prevComY && isFinite(p.y) ? p.y : y1, z: p.z };
@@ -11644,11 +11660,13 @@ function editPreview(p, clientX, clientY) {
 if (!edit.p1 || !p) { editPreviewLimpar(); return; }
 edit.pPrev = p.clone();
 if (edit.sub === 'inst') { edit._tuboN = (edit._tuboN || 0) + 1; try { editTuboPrev(edit.p1, p); } catch (eTP) { edit._tuboErr = String(eTP && eTP.message || eTP); } }
+var comTubo = edit.sub === 'inst' && edit._tuboG && edit._tuboG.parent === scene && edit._tuboG.children[0] && edit._tuboG.children[0].userData.comp > 1e-6;
+if (edit.linhaProv) edit.linhaProv.visible = !comTubo;
 if (!edit.linhaProv) {
 if (!edit._linhaMat) edit._linhaMat = new THREE.LineBasicMaterial({ color: 0x2fbf71, depthTest: false });
 var g3 = new THREE.BufferGeometry().setFromPoints([edit.p1, p]);
 edit.linhaProv = new THREE.Line(g3, edit._linhaMat);
-edit.linhaProv.renderOrder = 999;
+edit.linhaProv.renderOrder = 999; edit.linhaProv.visible = !comTubo;
 scene.add(edit.linhaProv);
 } else {
 edit.linhaProv.geometry.setFromPoints([edit.p1, p]);
@@ -12139,12 +12157,13 @@ r.malhas++; r.tri += t; r.porPapel[p] = (r.porPapel[p] || 0) + t;
 return r;
 }
 S._instNivelRefazer = instNivelRefazer; S._instMedir = instMedir;
+function editRevAvancar() { edit.rev = (typeof edit.rev === 'number' ? edit.rev : 0) + 1; }
 function editOp(o) {
-if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editSoGravar(); return; }
+if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editRevAvancar(); editSoGravar(); return; }
 try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
 try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}
 try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}
-edit.ops.push(o); edit.redo = [];
+edit.ops.push(o); edit.redo = []; editRevAvancar();
 try {
 if (window.BimInstPartir && opTocaTubo(o)) {
 var _st = BimEdit.aplicar(edit.ops);
@@ -12154,7 +12173,7 @@ if (_pr.ok && _pr.ops.length) {
 var _ped = BimInstPartir.marcar ? BimInstPartir.marcar(edit.ops, _pr.ops) : _pr.ops, _lt = { op: 'lote', id: 'partir-' + Date.now() };
 if (o.op === 'lote') Object.keys(o).forEach(function (k) { if (k !== 'ops') _lt[k] = o[k]; });
 _lt.ops = (o.op === 'lote' && Array.isArray(o.ops) ? o.ops : [o]).concat(_ped);
-edit.ops[edit.ops.length - 1] = _lt;
+edit.ops[edit.ops.length - 1] = _lt; editRevAvancar();
 }
 }
 }
@@ -12167,10 +12186,20 @@ if (o.op === 'lote') return Array.isArray(o.ops) && o.ops.some(opTocaTubo);
 return o.op === 'trecho' || o.op === 'familia';
 }
 function editSoGravar() { if (opts.onEdicao && !edit._replay) { try { opts.onEdicao(edit.ops.slice()); } catch (_) {} } }
-S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
-S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+S._editDesfazer = function () { if (!edit.ops.length) return false; var o = edit.ops.pop(); edit.redo.push(o); editRevAvancar(); editTirarProv(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'antes'); } catch (_eVa) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.antes); } catch (_eNm) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
+S._editRefazer = function () { if (!edit.redo.length) return false; var o = edit.redo.pop(); edit.ops.push(o); editRevAvancar(); if (o && o.op === 'vistaAjuste') { try { if (window.BimModeloVista) BimModeloVista.restaurar(o.muda, 'depois'); } catch (_eVb) {} editSoGravar(); return true; } try { if (o && o.nivelMover && window.BimNivelMoverUI) BimNivelMoverUI.restaurar(o.nivelMover.depois); } catch (_eNm2) {} if (!(opSoInst(o) && editRebuildInst())) editRebuild(); return true; };
 S._editReconstruir = function () { if (edit.ops.length) editRebuild(); };
 S._editOpExterna = function (o) { editOp(o); };
+S._editLoteSeguro = function (l) {
+var antes = edit.ops.slice(), redoAntes = edit.redo.slice();
+try { editOp(l); return true; }
+catch (eLt) {
+edit.ops = antes; edit.redo = redoAntes; editRevAvancar();
+try { console.error('editarLote: falhou ao aplicar o lote; o histórico voltou ao de antes', eLt); } catch (_c) {}
+try { editRebuild(); } catch (eRb) { try { console.error('editarLote: a cena não foi refeita depois de restaurar o histórico', eRb); } catch (_c2) {} }
+return false;
+}
+};
 function ifcConvCamadas(mid) {
 var porItem = {}, porRep = {}, porPds = {}, api = S.api;
 function linha(id) { try { return api.GetLine(mid, id, false); } catch (_) { return null; } }
@@ -13106,7 +13135,7 @@ try { return JSON.stringify(BimEdit.sanear(edit.ops)) === JSON.stringify(BimEdit
 S._editAplicar = function (ops) {
 if (!S || !S.alive) return;
 var rmig = migrarFamiliasOps(ops); ops = rmig.ops;
-edit.ops = BimEdit.sanear(ops); if (rmig.mudou) edit.redo = [];
+edit.ops = BimEdit.sanear(ops); if (rmig.mudou) edit.redo = []; editRevAvancar();
 var mx = 0;
 var maxIdEm = function (v, prof) {
 if (typeof v === 'string') { var m3 = /^[eaf](\d+)$/.exec(v); if (m3) mx = Math.max(mx, parseInt(m3[1], 10)); return; }
@@ -13130,7 +13159,7 @@ todasMalhas(function (m) { if (S._remEd[m.userData.mid + ':' + m.userData.expres
 edit.removidosAntes = Object.keys(S._remEd);
 };
 S._editReset = function () {
-edit.ops = []; edit.seq = 0; edit.removidosAntes = []; edit.modelo = null; S._remEd = null;
+edit.ops = []; edit.seq = 0; editRevAvancar(); edit.removidosAntes = []; edit.modelo = null; S._remEd = null;
 edit.sprites.forEach(function (sp) { scene.remove(sp); if (sp.material && sp.material.map) sp.material.map.dispose(); if (sp.material) sp.material.dispose(); });
 edit.sprites = [];
 if (S._b2Limpar3d) S._b2Limpar3d();
@@ -17208,6 +17237,8 @@ return true;
 },
 precisao: function () { return (S && S._prec) ? S._prec.api : null; },
 editarPreviaInst: function (ops) { return (S && S._editPreviaInst) ? S._editPreviaInst(ops) : { ok: false, malhas: 0 }; },
+sugestaoInst: function (segs) { return (S && S._sugestaoInst) ? S._sugestaoInst(segs) : false; },
+sugestaoInstEstado: function () { try { var g = S && S.scene ? S.scene.getObjectByName('inst-sugestao') : null, e = S && S.edit; return { segs: g ? g.userData.sugestao : 0, linhas: g ? g.children.length : 0, tubo: !!(e && e._tuboG && e._tuboG.parent), linhaVerde: !!(e && e.linhaProv && e.linhaProv.visible) }; } catch (eS) { return null; } },
 editarPrevia: function (ops) { return (S && S._editPrevia) ? S._editPrevia(ops) : { ok: false, malhas: 0 }; },
 editarBase: function () { return S && S.edit && isFinite(S.edit.base) ? S.edit.base : 0; },
 pontoPlanoY: function (clientX, clientY, y) { return (S && S._pontoPlanoY) ? S._pontoPlanoY(clientX, clientY, y) : null; },
@@ -17220,6 +17251,7 @@ editarLote: function (lote) {
 if (!S || !S._editOpExterna || !lote || lote.op !== 'lote') return false;
 if (window.BimGrupos && BimGrupos.redirecionar && S.edit && S.edit.estado) lote = BimGrupos.redirecionar(lote, S.edit.estado);
 var l = BimEdit.sanear([lote])[0]; if (!l) return false;
+if (S._editLoteSeguro) return S._editLoteSeguro(l);
 S._editOpExterna(l); return true;
 },
 familiasDefinir: function (lista, o) { if (S && S._famDefinir) { if (o && o.seMudou && S._famIgual && S._famIgual(lista)) { S._famPulou(); return true; } S._famDefinir(lista); if (S._editReconstruir) S._editReconstruir(); return true; } return false; },
