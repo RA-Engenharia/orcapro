@@ -26,6 +26,7 @@
   function TB() { return dep("EleTabelas", "./eletabelas.js"); }
   function RG() { return dep("EleRegras", "./eleregras.js"); }
   function PL() { return dep("ElePlanilhas", "./eleplanilhas.js"); }
+  function EPr() { return dep("ElePranchas", "./elepranchas.js"); }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function txt(v) { return v == null ? "" : String(v); }
   function fin(v) { return typeof v === "number" && isFinite(v); }
@@ -331,6 +332,15 @@
     s.tab("Cargas por ambiente (VA)", ["Ambiente", "Área (m²)", "Iluminação", "TUG (pontos)", "TUG", "TUE", "Total", "Circuitos"], linhas, ["", "r", "r", "r", "r", "r", "r", ""]);
     s.sub("A conta de cada ambiente");
     contas.forEach(function (t) { s.li(t); });
+    /* ILUMINAÇÃO como na prancha (19/12/2026): VA inteiro por ponto (maior resto — a soma do ambiente fecha) e as luminárias colocadas, com W e lm do cadastro */
+    var EPx = EPr(), IR = EPx && EPx.iluminacaoResumo ? EPx.iluminacaoResumo(A) : null;
+    if (IR && IR.ambientes.length) {
+      s.sub("Iluminação: carga de projeto por ponto (VA inteiro)");
+      s.p("A carga de cada ambiente é dividida entre os pontos em VA INTEIRO (o maior resto fica com o ponto de maior fração): a soma por ambiente fecha com a carga mínima da norma e é a mesma escrita na etiqueta da planta, no quadro de cargas, na planilha e no LEIA-ME.");
+      IR.ambientes.forEach(function (a) { s.li(a.texto); });
+      s.tab("Luminárias colocadas (tipo, potência e fluxo do cadastro da família; \"-\" = sem dado, nada foi inventado)", ["Tipo de luminária", "Qtd.", "Potência (W)", "Fluxo (lm)", "Carga de projeto (VA/ponto)", "SINAPI"],
+        IR.luminarias.map(function (o) { return [o.tipo, String(o.qtd), o.w ? br(o.w, o.w % 1 ? 1 : 0) : "-", o.lm ? String(o.lm) : "-", o.vmin == null ? "-" : (o.vmin === o.vmax ? String(o.vmin) : o.vmin + " a " + o.vmax), o.sinapi || "-"]; }).concat([["Total", String(IR.totalLuminarias), "", "", "", ""]]), ["", "r", "r", "r", "r", ""]);
+    }
     return s;
   }
   function sDivisao(A) {

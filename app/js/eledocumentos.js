@@ -46,6 +46,12 @@
     L.push(" - Potência instalada (soma dos circuitos, quadro de cargas): " + brN(va, 0) + " VA");
     if (fin(dm.cargaInstalada_kW)) L.push(" - Carga instalada (ND-5.1): " + brN(dm.cargaInstalada_kW, 2) + " kW");
     L.push(" - Demanda provável (CEMIG ND-5.1): " + (fin(dm.demanda_kVA) ? brN(dm.demanda_kVA, 2) + " kVA" : "não verificada"));
+    var IR = null; try { IR = Pr && Pr.iluminacaoResumo ? Pr.iluminacaoResumo(A) : null; } catch (eI) { IR = null; }
+    if (IR && IR.ambientes.length) {
+      L.push(" - Iluminação, carga de projeto por ponto em VA inteiro (a mesma da etiqueta da planta, do quadro de cargas, do memorial e da planilha):");
+      IR.ambientes.forEach(function (a) { L.push("     " + a.texto); });
+      L.push(" - Luminárias colocadas: " + IR.totalLuminarias + " ponto(s) em " + IR.luminarias.length + " tipo(s) (potência e fluxo no Quadro de Luminárias da prancha, no memorial e na planilha)");
+    }
     L.push(" - Circuitos: " + arr(A.circuitos).length + " · DR: " + arr(A.drs).length + " · DPS: " + (A.dps && fin(A.dps.quantidade) ? A.dps.quantidade : 0) +
       (A.geral && A.geral.In ? " · disjuntor geral " + A.geral.In + " A" : ""));
     if (fin(A.modulos)) L.push(" - Quadro: " + A.modulos + " módulos DIN" + (fin(A.reserva) ? " (" + (A.modulos - A.reserva) + " ocupados + " + A.reserva + " de reserva)" : "") +
@@ -100,7 +106,7 @@
     var PRF = dep("ElePranchaRef", "./eleprancharef.js");
     if (!PRF || !PRF.gerar || !PRF.deAnalise) return { ok: false, folhas: [], avisos: ["o motor da prancha (js/eleprancharef.js) não carregou — recarregue a página e gere de novo"] };
     var p = opc.o2 ? opc : preparar(A, opc), pr;
-    try { pr = PRF.gerar(PRF.deAnalise(p.A, { estado: p.o2.estado }), p.o2); }
+    try { pr = PRF.gerar(PRF.deAnalise(p.A, { estado: p.o2.estado, legendaCompleta: !!p.o2.legendaCompleta }), p.o2); }
     catch (eF) { return { ok: false, folhas: [], avisos: ["a prancha não fechou: " + (eF && eF.message ? eF.message : eF)] }; }
     if (pr && p.avisos && p.avisos.length && !opc.o2) pr.avisos = p.avisos.concat(arr(pr.avisos));
     return pr;

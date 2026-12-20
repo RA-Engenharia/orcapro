@@ -131,6 +131,8 @@
 
   /* ------------------------------------------------------------------ OS PONTOS COM CARGA */
   function potLuminaria(av) { var s = txt(av && av.valores && av.valores.Potencia_W), m = 0; s.split("/").forEach(function (q) { var n = parseFloat(String(q).replace(",", ".")); if (isFinite(n) && n > m) m = n; }); return m; }
+  /* fluxo luminoso (lm) da família avaliada: Fluxo_lm (para as de vários tubos/spots a família já soma); 0 ou sem valor = não informado */
+  function fluxoLuminaria(av) { var v = av && av.valores && Number(av.valores.Fluxo_lm); return isFinite(v) && v > 0 ? Math.round(v) : 0; }
   var AQUECIMENTO = /^(chuveiro|forno|fogao)/;
   /* C1 (revisão 07/11/2026): o grupo da demanda e o "aquecimento" (kVA = kW) de cada aparelho vêm da LINHA do aparelhos.json (grupoCemig / aquecimento),
      lidos de def.grupoCemig; este mapa só vale para os aparelhos antigos de eleregras.APARELHOS, que não têm o campo. */
@@ -192,7 +194,9 @@
     /* luminárias e interruptores */
     L.pontos.forEach(function (q) {
       if (q.kind === "luminaria") {
-        var p = base(q, "luz"); p.potLamp = potLuminaria(aval(famPor[q.id] || {}));
+        var p = base(q, "luz"), avL = aval(famPor[q.id] || {}); p.potLamp = potLuminaria(avL);
+        /* a luminária que FOI colocada (19/12/2026): potência (W) e fluxo (lm) da família; fluxo 0 / ausente = sem dado (nunca se inventa lm); o tipo e o código SINAPI só se a família trouxer */
+        p.fluxoLm = fluxoLuminaria(avL); p.lumTipo = txt(avL && avL.tipo && avL.tipo.nome); p.lumSinapi = txt(avL && avL.quantitativo && avL.quantitativo.codigo);
         if (!p.caixa) { var kc = conLuz(famPor[q.id]); if (kc) { p.caixaP = kc; p.semCaixa = true; } }
         out.push(p);
       }

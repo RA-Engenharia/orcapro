@@ -29,6 +29,7 @@
   function TB() { return dep("EleTabelas", "./eletabelas.js"); }
   function EC() { return dep("EleCircuitos", "./elecircuitos.js"); }
   function EM() { return dep("EleMemorial", "./elememorial.js"); }
+  function EPr() { return dep("ElePranchas", "./elepranchas.js"); }
   function xl() {
     if (global.ExcelJS) return global.ExcelJS;
     if (typeof require === "function") {
@@ -177,6 +178,20 @@
       var c = row.getCell(4); ws.mergeCells(row.number, 4, row.number, 9); if (r[2]) { c.value = r[1]; c.numFmt = r[2]; c.alignment = { horizontal: "left" }; } else c.value = txt(r[1]);
       for (var i = 1; i <= 9; i++) row.getCell(i).border = thin();
     });
+    /* ILUMINAÇÃO como na prancha (19/12/2026): VA inteiro por ponto e as luminárias colocadas (W, lm, SINAPI do cadastro; "-" = sem dado) */
+    var EPx = EPr(), IR = EPx && EPx.iluminacaoResumo ? EPx.iluminacaoResumo(A) : null;
+    if (IR && IR.ambientes.length) {
+      l++; titSub(ws, l++, N, "Iluminação: carga de projeto por ponto (VA inteiro, maior resto)");
+      IR.ambientes.forEach(function (a) { var row = ws.getRow(l++); row.getCell(2).value = a.nome; row.getCell(3).value = a.vas.join(" + "); ws.mergeCells(row.number, 3, row.number, 6); valor(row, 7, a.soma, INT); row.getCell(8).value = "VA"; corpo(row, N, null); });
+      l++; titSub(ws, l++, N, "Luminárias colocadas");
+      var hL = ws.getRow(l++);
+      ["Tipo de luminária", "Qtd.", "Potência (W)", "Fluxo (lm)", "VA/ponto", "SINAPI"].forEach(function (t, i) { var cc = hL.getCell(i === 0 ? 2 : i + 2); cc.value = t; cc.font = { bold: true }; cc.border = thin(); });
+      IR.luminarias.forEach(function (o) {
+        var row = ws.getRow(l++); row.getCell(2).value = o.tipo; valor(row, 3, o.qtd, INT); row.getCell(4).value = o.w ? o.w : "-"; row.getCell(5).value = o.lm ? o.lm : "-";
+        row.getCell(6).value = o.vmin == null ? "-" : (o.vmin === o.vmax ? String(o.vmin) : o.vmin + " a " + o.vmax); row.getCell(7).value = o.sinapi || "-"; corpo(row, N, null);
+      });
+      var rt = ws.getRow(l++); rt.getCell(2).value = "Total"; valor(rt, 3, IR.totalLuminarias, INT); rt.font = { bold: true }; corpo(rt, N, cinza);
+    }
     ws.views = [{ state: "frozen", ySplit: p0 - 1 }]; void T;
     return ws;
   }

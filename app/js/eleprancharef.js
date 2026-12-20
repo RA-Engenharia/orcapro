@@ -71,6 +71,8 @@
     "REF-TAB": [0.2, "#000"], "REF-TAB-F": [0.35, "#000"], "REF-UNI": [0.25, "#000"], "REF-BARRA": [0.5, COR.barra], "REF-QGBT": [0.25, COR.qgbt], "REF-REDE": [0.35, COR.rede],
     "REF-PE": [0.25, COR.pe], "REF-DET": [0.25, "#000"], "REF-DET-F": [0.13, "#555"], "REF-COTA": [0.13, "#1f3fe0"], "REF-HACH": [0.1, "#888"], "REF-DET-MAG": [0.25, "#b0128c"], "REF-DET-CIANO": [0.25, "#0aa59a"]
   };
+  /* ⚠ as penas vêm de UMA fonte (ElePranchas.PENAS, js/elepranchas.js): a tabela, a planta e a legenda leem a mesma cor e a mesma pena */
+  (function () { arr(EP() && EP().PENAS).forEach(function (q) { if (q.ref && CAM[q.ref]) { CAM[q.ref][0] = q.mm; CAM[q.ref][1] = q.cor; if (q.dash) CAM[q.ref][2] = q.dash; } }); })();
   function estilo() {
     var E = EP().estilo();
     Object.keys(CAM).forEach(function (k) { E.camadas[k] = { mm: CAM[k][0], cor: CAM[k][1], dash: CAM[k][2] || null }; });
@@ -191,13 +193,14 @@
     if (!Z || !Z.ok) return { ok: false, motivo: "sem análise de circuitos" };
     var Tb = TB(), byPt = {}; arr(Z.pontos).forEach(function (p) { byPt[p.id] = p; });
     var cf = {}; try { var EPx = EP(); cf = EPx && EPx._cargaFases ? EPx._cargaFases(Z) : {}; } catch (e) { cf = {}; }
+    var vaInt = {}; try { vaInt = EP() && EP().vaInteiro ? EP().vaInteiro(Z) : {}; } catch (e0) { vaInt = {}; }
     var dvAlim = Z.alimentador && fin(Z.alimentador.dv) ? Z.alimentador.dv : null;
     var drDe = {}; arr(Z.drs).forEach(function (g) { arr(g.circuitos).forEach(function (cid) { drDe[cid] = g.id; }); });
     var circs = arr(Z.circuitos).map(function (ci) {
       var d = ci.dim || {}, luz = {}, tom = {}, wTot = 0;
       arr(ci.pontos).forEach(function (pid) {
         var p = byPt[pid]; if (!p) return; var w = fin(p.w) ? Math.round(p.w) : (fin(p.va) ? Math.round(p.va) : 0);
-        if (p.kind === "luz") luz[p.potLamp || w] = (luz[p.potLamp || w] || 0) + 1; else if (p.kind === "tug" || p.kind === "tue") tom[w] = (tom[w] || 0) + 1;
+        if (p.kind === "luz") { var vk = vaInt[p.id] != null ? vaInt[p.id] : w; luz[vk] = (luz[vk] || 0) + 1; } else if (p.kind === "tug" || p.kind === "tue") tom[w] = (tom[w] || 0) + 1;
         wTot += fin(p.w) ? p.w : 0;
       });
       var va = fin(d.va) ? d.va : null, fp = va && wTot ? Math.min(1, wTot / va) : null, fa = fasesTxt(ci.fases), V = ci.tensao || d.V;
@@ -217,7 +220,7 @@
       modulos: fin(Z.modulos) ? Z.modulos : null, reserva: fin(Z.reserva) ? Z.reserva : null, espacos: Z.quadroModelo && fin(Z.quadroModelo.espacos) ? Z.quadroModelo.espacos : null,
       alimentador: Z.alimentador ? { secao: Z.alimentador.secao, pe: Z.alimentador.pe, comprimento: Z.alimentador.comprimento, provisorio: !!Z.alimentador.provisorio, dv: Z.alimentador.dv } : null,
       demandaVA: fin(dm.demanda_kVA) ? dm.demanda_kVA * 1000 : null };
-    var PQ = { ok: true, origem: "OrçaPRO", quadros: [Q], pavimentos: [], pendencias: arr(Z.pendencias).map(function (p) { return p.texto; }), norma: Tb ? Tb.NORMA : null, _A: Z, _estado: op.estado || null };
+    var PQ = { ok: true, origem: "OrçaPRO", quadros: [Q], pavimentos: [], pendencias: arr(Z.pendencias).map(function (p) { return p.texto; }), norma: Tb ? Tb.NORMA : null, _A: Z, _estado: op.estado || null, legendaCompleta: !!op.legendaCompleta };
     /* a planta: paredes (polígonos), vãos, ambientes, eletrodutos do grafo com a fiação por trecho, pontos com a direção da face */
     var LE = Z.leitura || {}, pavs = arr(LE.pavimentos).length ? arr(LE.pavimentos) : [{ nome: "Térreo", cota: 0 }];
     var lc = null; try { lc = EP() && EP()._letrasComando ? EP()._letrasComando(Z, op.estado) : null; } catch (e) { lc = null; }
@@ -258,7 +261,7 @@
         if ((p.pav || 0) !== k || !p.caixaP) return;
         var am = ambs.filter(function (a) { return a.id === p.amb; })[0] || {}, x = p.caixaP[0], z = p.caixaP[2], h = fin(p.h) ? p.h : p.caixaP[1];
         var ci = byCi[circDe[p.id] ? "C" + circDe[p.id] : ""] || null, cid = circDe[p.id] || "";
-        var o = { x: x, z: z, alt: h, circ: cid, cmd: letras[p.id] || "", w: fin(p.w) ? Math.round(p.w) : null, va: fin(p.va) ? Math.round(p.va) : null };
+        var o = { x: x, z: z, alt: h, circ: cid, cmd: letras[p.id] || "", w: fin(p.w) ? Math.round(p.w) : null, va: fin(p.va) ? (vaInt[p.id] != null ? vaInt[p.id] : Math.round(p.va)) : null };
         if (p.kind === "luz") { o.tipo = h < 2.3 && h > 1.2 ? "arandela" : "luz"; o.w = p.potLamp || o.w; }
         else if (p.kind === "interruptor") { var tt = txt(p.tipoId); o.tipo = "int"; o.teclas = Number(tt.replace(/\D/g, "")) || 1; o.paralelo = /^p/.test(tt) || !!p.paralelo; }
         else if (p.kind === "tue") { o.tipo = h >= 1.8 ? "forca" : "tomada"; o.classe = classe(h); o.tue = true; }
@@ -573,6 +576,7 @@
     if (Z && K) {
       var q = K.qtoDe(opcoes || {});
       B.push({ nome: "Lista de Materiais - Peças", w: 164, des: function (D, x, y, pd) { return K.pecas(D, A0, x, y, 164, Z, q, pd); } });
+      if (K.luminarias) B.push({ nome: "Quadro de Luminárias", w: 170, des: function (D, x, y, pd) { return K.luminarias(D, A0, x, y, 170, Z, pd); } });
       B.push({ nome: "Lista de Materiais - Eletrodutos", w: 170, des: function (D, x, y, pd) { return K.eletrodutos(D, A0, x, y, 170, q, pd); } });
       B.push({ nome: "Resumo dos Circuitos", w: 170, des: function (D, x, y, pd) { return K.resumo(D, A0, x, y, 170, Z, pd); } });
       B.push({ nome: "Quantitativo de cabos", w: 170, des: function (D, x, y, pd) { return K.cabos(D, A0, x, y, 170, Z, pd); } });
@@ -656,12 +660,12 @@
     var pc = potCols(Q), fs = Q.fases.slice(0, Math.max(2, Q.fases.length)), h = 2.0, wp = 6.6;
     var nL = pc.luz.cols.length + (pc.luz.outras ? 1 : 0), nT = pc.tom.cols.length + (pc.tom.outras ? 1 : 0);
     /* o grupo "Iluminação (W)"/"Tomadas (W)" precisa caber no cabeçalho mesmo com uma coluna só */
-    var wL = Math.max(wp, 22 / Math.max(1, nL)), wT = Math.max(wp, 20 / Math.max(1, nT));
-    var ws = [11, 66, 14, 13].concat(new Array(Math.max(1, nL)).join(",").split(",").map(function () { return wL; })).concat(new Array(Math.max(1, nT)).join(",").split(",").map(function () { return wT; }))
-      .concat([14, 14, 10]).concat(fs.map(function () { return 13; })).concat(fs.map(function () { return 10; })).concat([8, 10, 8, 10]);
+    var colW = function (lst, minGrupo) { var o = []; lst.cols.forEach(function (w0) { o.push(Math.max(wp, minGrupo / Math.max(1, lst.cols.length + (lst.outras ? 1 : 0)), String(w0).length >= 4 ? 7.6 : 0)); }); if (lst.outras || !lst.cols.length) o.push(Math.max(wp, minGrupo / Math.max(1, lst.cols.length + (lst.outras ? 1 : 0)))); return o; };   /* o número de 4 dígitos (1400) saía "14…" na coluna de 6,6 mm */
+    var wsL = colW(pc.luz, 22), wsT = colW(pc.tom, 20);
+    var ws = [11, 66, 14, 13].concat(wsL).concat(wsT).concat([14, 14, 10]).concat(fs.map(function () { return 13; })).concat(fs.map(function () { return 10; })).concat([8, 10, 8, 12]);
     var W = ws.reduce(function (s, v) { return s + v; }, 0);
     if (medir) return { w: W, h: (Q.circuitos.length + 4) * h * 1.75 + 6 };
-    var i0 = 4, iT = i0 + Math.max(1, nL), iP = iT + Math.max(1, nT), cab1 = [{ i: 0, t: "Circuito" }, { i: 1, t: "Descrição" }, { i: 2, t: "Esquema" }, { i: 3, t: "Tensão" }, { i: i0, span: Math.max(1, nL), t: "Iluminação (W)" }, { i: iT, span: Math.max(1, nT), t: "Tomadas (W)" },
+    var i0 = 4, iT = i0 + Math.max(1, nL), iP = iT + Math.max(1, nT), cab1 = [{ i: 0, t: "Circuito" }, { i: 1, t: "Descrição" }, { i: 2, t: "Esquema" }, { i: 3, t: "Tensão" }, { i: i0, span: Math.max(1, nL), t: "Iluminação (VA)" }, { i: iT, span: Math.max(1, nT), t: "Tomadas (W)" },
       { i: iP, t: "Pot. total" }, { i: iP + 1, t: "Pot. total" }, { i: iP + 2, t: "Fases" }];
     var k = iP + 3; fs.forEach(function (f) { cab1.push({ i: k++, t: "Pot. - " + f }); }); fs.forEach(function (f) { cab1.push({ i: k++, t: "In - " + f }); });
     cab1.push({ i: k, t: "FP" }, { i: k + 1, t: "Seção" }, { i: k + 2, t: "Disj" }, { i: k + 3, t: "dV total" });
@@ -896,40 +900,102 @@
     return { w: w, h: h + 8 };
   }
   /* DETALHE DA CAIXA DE PASSAGEM EM ALVENARIA — corte e planta com cotas (mm). Medidas = padrão adotado pela RA para a caixa de 30x30x40 cm
-     da legenda (não há norma ABNT para a caixa em alvenaria; a da concessionária, quando houver, manda). */
+     da legenda (não há norma ABNT para a caixa em alvenaria; a da concessionária, quando houver, manda).
+     ⚠ Acabamento de prancha técnica (19/12/2026, "o detalhe da caixa de passagem ficou muito feio"): o texto da prancha tem letra mínima de 2,0 mm
+     (TMIN) e o detalhe antigo, desenhado com letra de 1,4-1,6 mm, tinha o texto da tampa cortado pela cota 300, "CORTE" colado na cota, a nota do
+     concreto por cima do eletroduto, a tampa "flutuando" no terreno e a cota 450 em cima do desenho. Agora: textos sempre FORA do desenho, com chamada
+     (linha + seta); cotas com linha de chamada, traço oblíquo e o número ACIMA da linha; eletroduto entra pela parede; cabo em curva suave com a pena
+     "Fiação" e o eletroduto com a pena "Eletroduto no piso" (a mesma da tabela de penas); tampa assentada na alvenaria com o nível do terreno
+     coerente; hachura de parede e brita (pedrisco proporcional); fundo sem laje (dreno). O teste geométrico está em tools/test-ele-prancha-caixa-detalhe.js. */
   function detalheCaixaPassagem(D, A0, x, y, medir) {
-    var k = 0.13, w = 150, h = 78; if (medir) return { w: w, h: h + 10 };
-    var parede = 90, int = 300, prof = 400, brita = 100, tampa = 50, ext = int + 2 * parede;
-    var ox = x + 30, oy = y + 14, sx = function (mm) { return ox + mm * k; }, sy = function (mm) { return oy + mm * k; };
-    /* solo: linha do piso */
-    L(D, sx(-250), sy(0), sx(ext + 250), sy(0), "REF-DET"); for (var i = -240; i < ext + 240; i += 40) { if (i > -10 && i < ext + 10) continue; L(D, sx(i), sy(0), sx(i - 25), sy(30), "REF-HACH"); }
-    /* paredes de bloco (hachura) */
-    [[0, parede], [parede + int, ext]].forEach(function (pp) { R(D, sx(pp[0]), sy(0), (pp[1] - pp[0]) * k, prof * k, "REF-DET"); for (var j = 20; j < prof; j += 40) L(D, sx(pp[0]), sy(j), sx(pp[1]), sy(j + 30), "REF-HACH"); });
-    /* tampa de concreto com folga de 5 mm e alça */
-    R(D, sx(parede - 40), sy(-tampa), (int + 80) * k, tampa * k, "REF-DET"); L(D, sx(ext / 2 - 40), sy(-tampa), sx(ext / 2 - 40), sy(-tampa - 25), "REF-DET"); L(D, sx(ext / 2 + 40), sy(-tampa), sx(ext / 2 + 40), sy(-tampa - 25), "REF-DET"); L(D, sx(ext / 2 - 40), sy(-tampa - 25), sx(ext / 2 + 40), sy(-tampa - 25), "REF-DET");
-    /* brita no fundo (dreno) */
-    R(D, sx(parede), sy(prof - brita), int * k, brita * k, "REF-DET-F"); for (var b = 0; b < 14; b++) C(D, sx(parede + 15 + (b % 7) * 40), sy(prof - brita + 25 + Math.floor(b / 7) * 45), 0.7, "REF-DET-F");
-    /* eletrodutos entrando e saindo (a 150 mm do fundo) e a curva dos cabos */
-    var ye = prof - brita - 80;
-    L(D, sx(-250), sy(ye - 15), sx(parede + 30), sy(ye - 15), "REF-DET"); L(D, sx(-250), sy(ye + 15), sx(parede + 30), sy(ye + 15), "REF-DET");
-    L(D, sx(parede + int - 30), sy(ye - 15), sx(ext + 250), sy(ye - 15), "REF-DET"); L(D, sx(parede + int - 30), sy(ye + 15), sx(ext + 250), sy(ye + 15), "REF-DET");
-    var arc = []; for (var a = 0; a <= 16; a++) { var t = a / 16; arc.push([sx(parede + 30 + t * (int - 60)), sy(ye - Math.sin(t * Math.PI) * 120)]); } PL(D, arc, "REF-DET-MAG");
-    /* cotas (mm) */
-    function cotaH(x1, x2, yy, s) { L(D, sx(x1), sy(yy), sx(x2), sy(yy), "REF-COTA"); L(D, sx(x1), sy(yy - 20), sx(x1), sy(yy + 20), "REF-COTA"); L(D, sx(x2), sy(yy - 20), sx(x2), sy(yy + 20), "REF-COTA"); T(D, (sx(x1) + sx(x2)) / 2, sy(yy) - 0.8, s, 1.6, { al: "C", cor: COR.alta }); }
-    function cotaV(xx, y1, y2, s) { L(D, sx(xx), sy(y1), sx(xx), sy(y2), "REF-COTA"); L(D, sx(xx - 20), sy(y1), sx(xx + 20), sy(y1), "REF-COTA"); L(D, sx(xx - 20), sy(y2), sx(xx + 20), sy(y2), "REF-COTA"); T(D, sx(xx) - 0.8, (sy(y1) + sy(y2)) / 2, s, 1.6, { al: "C", rot: -90, cor: COR.alta }); }
-    cotaH(0, parede, -110, String(parede)); cotaH(parede, parede + int, -110, String(int)); cotaH(parede + int, ext, -110, String(parede));
-    cotaV(ext + 120, 0, prof - brita, String(prof - brita)); cotaV(ext + 120, prof - brita, prof, String(brita)); cotaV(ext + 220, -tampa, prof, String(prof + tampa));
-    /* chamadas */
-    T(D, sx(-250), sy(ye - 60), "CONCRETAR 50 cm NA ENTRADA E NA SAÍDA", 1.4); T(D, sx(-250), sy(ye - 60) + 2, "DOS ELETRODUTOS (EVITA FURTO DOS CABOS)", 1.4);
-    T(D, sx(-250), sy(prof - 40), "ALVENARIA DE BLOCO", 1.5); L(D, sx(-60), sy(prof - 50), sx(30), sy(prof - 50), "REF-DET-F");
-    T(D, sx(parede + 10), sy(prof + 70), "BRITA Nº 1 (DRENO) - 100 mm", 1.5); T(D, sx(parede - 40), sy(-tampa) - 1.6, "TAMPA DE CONCRETO 50 mm COM ALÇA", 1.5);
-    /* planta */
-    var px = x + 112, py = y + 10, kp = 0.075;
-    R(D, px, py, ext * kp, ext * kp, "REF-DET"); R(D, px + parede * kp, py + parede * kp, int * kp, int * kp, "REF-DET"); L(D, px + ext * kp / 2 - 1.5, py + ext * kp / 2, px + ext * kp / 2 + 1.5, py + ext * kp / 2, "REF-DET");
-    L(D, px, py + ext * kp + 3, px + ext * kp, py + ext * kp + 3, "REF-COTA"); T(D, px + ext * kp / 2, py + ext * kp + 2.4, String(ext), 1.5, { al: "C", cor: COR.alta });
-    L(D, px + ext * kp + 3, py, px + ext * kp + 3, py + ext * kp, "REF-COTA"); T(D, px + ext * kp + 2.2, py + ext * kp / 2, String(ext), 1.5, { al: "C", rot: -90, cor: COR.alta });
-    T(D, px + ext * kp / 2, py - 1.6, "PLANTA", 1.6, { al: "C" }); T(D, sx(ext / 2), sy(-tampa) - 6, "CORTE", 1.6, { al: "C" });
-    T(D, x, y + h + 2, "DETALHE - CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm", 2.8, { peso: 0.2 }); L(D, x, y + h + 3, x + w * 0.8, y + h + 3, "REF-DET");
+    var k = 0.105, kp = 0.07, w = 184, h = 88; if (medir) return { w: w, h: h + 10 };
+    var parede = 90, int = 300, prof = 400, brita = 100, tampa = 50, ext = int + 2 * parede, ye = 170, dTub = 15, solo = 230, ponta = 190, H = 2.0;
+    var ox = x + 44, oy = y + 14, sx = function (mm) { return ox + mm * k; }, sy = function (mm) { return oy + mm * k; };
+    var PRETO = "#000", COTAC = COR.alta;
+    function seta(px, py, ux, uy) { var t = 1.8, wd = 0.5, bx = px + ux * t, by = py + uy * t; CH(D, [[px, py], [bx - uy * wd, by + ux * wd], [bx + uy * wd, by - ux * wd]], PRETO, "REF-DET"); }
+    /* chamada: linha da nota até o ponto do desenho, com seta na ponta que toca o desenho */
+    function chamada(xa, ya, xb, yb) { L(D, xa, ya, xb, yb, "REF-DET-F"); var d = Math.sqrt((xb - xa) * (xb - xa) + (yb - ya) * (yb - ya)) || 1; seta(xb, yb, (xa - xb) / d, (ya - yb) / d); }
+    /* hachura a 45° dentro de um retângulo (papel), deixando de fora as faixas "vaos" */
+    function hachura(x0, y0, x1, y1, passo, cam, vaos) {
+      for (var c = x0 - y1; c < x1 - y0; c += passo) {
+        var xa = Math.max(x0, y0 + c), xb = Math.min(x1, y1 + c); if (xb - xa < 0.3) continue;
+        var pedacos = [[xa, xb]];
+        (vaos || []).forEach(function (v) {
+          var va = Math.max(v[0], v[1] + c), vb = Math.min(v[2], v[3] + c), nova = [];   /* x onde a reta está dentro da faixa vertical v[1]..v[3] */
+          pedacos.forEach(function (p) { if (vb <= p[0] || va >= p[1]) { nova.push(p); return; } if (va > p[0]) nova.push([p[0], va]); if (vb < p[1]) nova.push([vb, p[1]]); });
+          pedacos = nova;
+        });
+        pedacos.forEach(function (p) { if (p[1] - p[0] > 0.3) L(D, p[0], p[0] - c, p[1], p[1] - c, cam); });
+      }
+    }
+    /* grão de brita/pedrisco: polígono irregular de 6 pontos, tamanho 5-11 mm reais (brita nº 1 = 9,5 a 19 mm) */
+    var sem = 7; function rnd() { sem = (sem * 1103515245 + 12345) % 2147483648; return sem / 2147483648; }
+    function grao(cx, cy, r) { var p = [], a0 = rnd() * 6.28; for (var g = 0; g < 6; g++) { var a = a0 + g * Math.PI / 3, rr = r * (0.7 + 0.5 * rnd()); p.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a) * 0.8]); } PL(D, p, "REF-DET-F", true); }
+    /* cotas: linha com traço oblíquo nas pontas, linhas de chamada e o número ACIMA da linha (vertical: à esquerda, lido de baixo para cima) */
+    function cH(xa, xb, yd, yo, s) {
+      L(D, xa, yd, xb, yd, "REF-COTA"); [xa, xb].forEach(function (xx) { L(D, xx, yo + 0.8, xx, yd + 1.2, "REF-COTA"); L(D, xx - 0.7, yd + 0.7, xx + 0.7, yd - 0.7, "REF-COTA"); });
+      T(D, (xa + xb) / 2, yd - 0.9, s, H, { al: "C", cor: COTAC });
+    }
+    function cV(xd, ya, yb, xo, s) {
+      L(D, xd, ya, xd, yb, "REF-COTA"); [ya, yb].forEach(function (yy) { L(D, xo + (xd > xo ? 0.8 : -0.8), yy, xd + (xd > xo ? 1.2 : -1.2), yy, "REF-COTA"); L(D, xd - 0.7, yy + 0.7, xd + 0.7, yy - 0.7, "REF-COTA"); });
+      T(D, xd - 0.9, (ya + yb) / 2, s, H, { al: "C", rot: -90, cor: COTAC });
+    }
+    function titulo(cx, yb, s) { var wt = T(D, cx, yb, s, 2.6, { al: "C", peso: 0.2 }); L(D, cx - wt / 2, yb + 1.3, cx + wt / 2, yb + 1.3, "REF-DET"); }
+    var yBase = sy(prof), yDim = yBase + 19, vaoTub = [-1e5, sy(ye - dTub), 1e5, sy(ye + dTub)];
+    /* terreno: o nível do terreno é o topo da tampa (tampa faceando o piso); abaixo dele, o solo hachurado só junto ao nível */
+    L(D, sx(-solo), sy(-tampa), sx(parede - 40), sy(-tampa), "REF-DET"); L(D, sx(parede + int + 40), sy(-tampa), sx(ext + solo), sy(-tampa), "REF-DET");
+    for (var i = -solo + 12; i < ext + solo - 12; i += 40) { if (i > -20 && i < ext + 20) continue; L(D, sx(i), sy(-tampa), sx(i - 28), sy(-tampa + 34), "REF-HACH"); }
+    /* paredes de bloco: contorno interrompido onde o eletroduto atravessa + hachura a 45° */
+    [[0, parede], [parede + int, ext]].forEach(function (pp) {
+      var xa = sx(pp[0]), xb = sx(pp[1]), yt = sy(0), yf = sy(prof), ya = sy(ye - dTub), yb2 = sy(ye + dTub);
+      L(D, xa, yt, xb, yt, "REF-DET"); L(D, xa, yf, xb, yf, "REF-DET");
+      [xa, xb].forEach(function (xx) { L(D, xx, yt, xx, ya, "REF-DET"); L(D, xx, yb2, xx, yf, "REF-DET"); });
+      hachura(xa, yt, xb, yf, 2.2, "REF-HACH", [[xa, ya, xb, yb2]]);
+    });
+    /* tampa de concreto assentada nas duas paredes (apoio de 40 mm de cada lado), faceando o terreno; alça embutida (traço fino) */
+    R(D, sx(parede - 40), sy(-tampa), (int + 80) * k, tampa * k, "REF-DET");
+    PL(D, [[sx(ext / 2 - 50), sy(-tampa + 10)], [sx(ext / 2 - 50), sy(-14)], [sx(ext / 2 + 50), sy(-14)], [sx(ext / 2 + 50), sy(-tampa + 10)]], "REF-DET-F");
+    /* fundo em brita nº 1 (dreno): contorno + grãos de pedrisco em proporção */
+    R(D, sx(parede), sy(prof - brita), int * k, brita * k, "REF-DET-F");
+    for (var gy = 0; gy < 5; gy++) for (var gx = 0; gx < 15; gx++) grao(sx(parede + 10 + gx * 20 + rnd() * 8), sy(prof - brita + 12 + gy * 19 + rnd() * 5), (4.5 + rnd() * 4) * k);
+    /* eletrodutos (pena "Eletroduto no piso"): entram pela parede a 180 mm do fundo da brita; ponta com marca de interrupção */
+    function eletroduto(xa, xb, xbreak) {
+      L(D, sx(xa), sy(ye - dTub), sx(xb), sy(ye - dTub), "REF-EL-PISO"); L(D, sx(xa), sy(ye + dTub), sx(xb), sy(ye + dTub), "REF-EL-PISO");
+      PL(D, [[sx(xbreak), sy(ye - dTub - 8)], [sx(xbreak) + 0.9, sy(ye - 6)], [sx(xbreak) - 0.9, sy(ye + 6)], [sx(xbreak), sy(ye + dTub + 8)]], "REF-DET-F");
+    }
+    eletroduto(-ponta, parede + 30, -ponta); eletroduto(parede + int - 30, ext + ponta, ext + ponta);
+    /* cabo: curva suave (pena "Fiação"), com folga no vão da caixa */
+    var cab = []; for (var a = 0; a <= 44; a++) { var xm = -ponta + 20 + (ext + 2 * ponta - 40) * a / 44, tt = (xm - parede) / int, sag = (tt > 0 && tt < 1) ? 55 * Math.pow(Math.sin(Math.PI * tt), 2) : 0; cab.push([sx(xm), sy(ye + sag)]); }
+    PL(D, cab, "REF-FIO");
+    /* chamadas (texto FORA do desenho, linha + seta) */
+    var wt1 = T(D, x + 0.5, sy(-tampa) - 3.6, "TAMPA DE CONCRETO 50 mm COM ALÇA", H);
+    chamada(x + 0.5 + wt1 + 0.8, sy(-tampa) - 4.4, sx(parede + 25), sy(-tampa) + 0.2);
+    ["CONCRETAR 50 cm NA ENTRADA", "E NA SAÍDA DOS ELETRODUTOS", "(EVITA FURTO DOS CABOS)"].forEach(function (ln, q) { T(D, x + 0.5, sy(ye + dTub) + 10.5 + q * 2.8, ln, H); });
+    chamada(x + 27, sy(ye + dTub) + 8.6, x + 27, sy(ye + dTub) + 0.2);
+    var yAlv = sy(ye + dTub) + 10.5 + 2.8 * 3 + 0.4, wt3 = T(D, x + 0.5, yAlv, "ALVENARIA DE BLOCO", H);
+    chamada(x + 0.5 + wt3 + 0.8, yAlv - 0.8, sx(0) - 0.1, yAlv - 0.8);
+    [60, 150, 240].forEach(function (mm) { var xa = sx(parede + mm); L(D, xa, yBase + 0.8, xa, yBase + 5.2, "REF-DET-F"); seta(xa, yBase + 6.2, 0, -1); });
+    T(D, sx(ext / 2), yBase + 10.4, "BRITA Nº 1 - 100 mm", H, { al: "C" }); T(D, sx(ext / 2), yBase + 13.2, "FUNDO SEM LAJE (DRENO)", H, { al: "C" });
+    /* cotas do corte: parede | vão | parede embaixo; profundidade útil e brita; altura total (tampa + caixa) */
+    cH(sx(0), sx(parede), yDim, yBase, String(parede)); cH(sx(parede), sx(parede + int), yDim, yBase, String(int)); cH(sx(parede + int), sx(ext), yDim, yBase, String(parede));
+    cV(sx(ext + 240), sy(0), sy(prof - brita), sx(ext), String(prof - brita)); cV(sx(ext + 240), sy(prof - brita), sy(prof), sx(ext), String(brita));
+    cV(sx(ext + 330), sy(-tampa), sy(prof), sx(ext), String(prof + tampa));
+    titulo(sx(ext / 2), yDim + 7.6, "CORTE");
+    /* planta: parede em hachura, vão interno CENTRADO, eletrodutos entrando/saindo, cabo com folga e fundo de brita */
+    var pe = ext * kp, pp = parede * kp, pi = int * kp, py = yDim - 7 - pe, px = sx(ext + 330) + 16, yc = py + pe / 2, td = dTub * kp, st = 70 * kp;
+    function sqx(m) { return px + m * kp; } function sqy(m) { return py + m * kp; }
+    L(D, px, py, px + pe, py, "REF-DET"); L(D, px, py + pe, px + pe, py + pe, "REF-DET");
+    [px, px + pe, px + pp, px + pp + pi].forEach(function (xx) { L(D, xx, py + (xx === px || xx === px + pe ? 0 : pp), xx, yc - td, "REF-DET"); L(D, xx, yc + td, xx, py + pe - (xx === px || xx === px + pe ? 0 : pp), "REF-DET"); });
+    L(D, px + pp, py + pp, px + pp + pi, py + pp, "REF-DET"); L(D, px + pp, py + pp + pi, px + pp + pi, py + pp + pi, "REF-DET");
+    [[px, py, px + pe, py + pp], [px, py + pe - pp, px + pe, py + pe], [px, py + pp, px + pp, py + pe - pp], [px + pp + pi, py + pp, px + pe, py + pe - pp]].forEach(function (b) { hachura(b[0], b[1], b[2], b[3], 1.8, "REF-HACH", [[-1e5, yc - td, 1e5, yc + td]]); });
+    for (var q = 0; q < 26; q++) grao(px + pp + 1.6 + rnd() * (pi - 3.2), py + pp + 1.6 + rnd() * (pi - 3.2), (4.5 + rnd() * 4) * kp);
+    [[px - st, px + pp + 30 * kp], [px + pp + pi - 30 * kp, px + pe + st]].forEach(function (s0) { L(D, s0[0], yc - td, s0[1], yc - td, "REF-EL-PISO"); L(D, s0[0], yc + td, s0[1], yc + td, "REF-EL-PISO"); });
+    var cabp = []; for (var b2 = 0; b2 <= 36; b2++) { var xm2 = -70 + (ext + 140) * b2 / 36, t2 = (xm2 - parede) / int, off = (t2 > 0 && t2 < 1) ? 75 * Math.pow(Math.sin(Math.PI * t2), 2) : 0; cabp.push([sqx(xm2), yc + off * kp]); }
+    PL(D, cabp, "REF-FIO");
+    cH(sqx(0), sqx(parede), py + pe + 9, py + pe, String(parede)); cH(sqx(parede), sqx(parede + int), py + pe + 9, py + pe, String(int)); cH(sqx(parede + int), sqx(ext), py + pe + 9, py + pe, String(parede));
+    cV(px - 11, py, py + pe, px, String(ext));
+    titulo(px + pe / 2, yDim + 7.6, "PLANTA");
+    T(D, x, y + h + 2, "DETALHE - CAIXA DE PASSAGEM EM ALVENARIA 30x30x40 cm", 2.8, { peso: 0.2 }); L(D, x, y + h + 3, x + w * 0.55, y + h + 3, "REF-DET");
     T(D, x, y + h + 6.5, "SEM ESCALA · cotas em mm · medidas do padrão RA (sem norma ABNT para a caixa em alvenaria; a da concessionária, quando houver, prevalece)", 1.5);
     return { w: w, h: h + 10 };
   }
@@ -993,7 +1059,7 @@
   function notasDiversas(PQ) {
     return ["TUBULAÇÃO COTADA EM mm (DIÂMETRO NOMINAL); ENTRE PARÊNTESES, A BITOLA EM POLEGADAS.",
       "A TUBULAÇÃO EMBUTIDA NO PISO SERÁ INSTALADA A UMA PROFUNDIDADE MÍNIMA DE 0,50 m NAS ÁREAS EXTERNAS (CRITÉRIO RA; CONFERIR A NORMA DA CONCESSIONÁRIA NO RAMAL).",
-      "TODOS OS CIRCUITOS TÊM CONDUTOR DE PROTEÇÃO (PE) LIGADO AO ATERRAMENTO DO QUADRO; A RESISTÊNCIA DE ATERRAMENTO DEVE SER MEDIDA E REGISTRADA (CRITÉRIO RA: ATÉ 10 Ω).",
+      "TODOS OS CIRCUITOS TÊM CONDUTOR DE PROTEÇÃO (PE) LIGADO AO ATERRAMENTO DO QUADRO; A RESISTÊNCIA DE ATERRAMENTO DEVE SER MEDIDA E REGISTRADA (CRITÉRIO RA: ATÉ 10 OHMS).",
       "ELETRODUTOS NÃO COTADOS: " + textoPadrao(PQ) + ". FIOS NÃO COTADOS: " + br(PQ.secaoPadrao || 2.5, 1) + " mm², ISOLAÇÃO PVC 450/750 V ANTICHAMA.",
       "CABOS DIRETAMENTE NO SOLO OU EM ELETRODUTO ENTERRADO: ISOLAÇÃO 0,6/1 kV (NBR 5410 6.2.11.6). ELETRODUTO ENTERRADO DE PVC RÍGIDO OU PEAD.",
       "ALTURAS DOS PONTOS MEDIDAS DO PISO ACABADO AO CENTRO DA CAIXA."];
@@ -1186,9 +1252,14 @@
     G.textos.forEach(function (t) { if (cams[t.it.camada] === false) return; ex(t.a); ex(t.b); });
     var avisos = [];
     if (r.diag && r.diag.semMarca) avisos.push(r.diag.semMarca + " ligação(ões) da planta " + (pk + 1) + " sem lugar para a chamada da fiação (ver o quadro de cargas)");
+    var curtosI = r.diag && r.diag.semIdent ? r.diag.semIdent.filter(function (q) { return q.motivo === "curto"; }).length : 0;
+    if (curtosI) avisos.push(curtosI + " ligação(ões) da planta " + (pk + 1) + " curta(s) demais (menos de 12 mm no papel) para a chamada do circuito: o circuito está nas ligações vizinhas e no quadro de cargas");
+    if (r.diag && r.diag.dnSemLugar) avisos.push(r.diag.dnSemLugar + " diâmetro(s) de eletroduto fora da nota (Ø" + pad + ") sem lugar livre para a cota na planta " + (pk + 1) + " (ver a lista de eletrodutos)");
+    if (r.diag && r.diag.lumSemLugar) avisos.push(r.diag.lumSemLugar + " etiqueta(s) de potência/fluxo da luminária da planta " + (pk + 1) + " sem lugar livre (os dados estão no Quadro de Luminárias)");
+    if (r.diag && r.diag.altSemLugar) avisos.push(r.diag.altSemLugar + " cota(s) de altura (h=) da planta " + (pk + 1) + " sem lugar livre (a altura de cada ponto está na lista de materiais)");
     if (r.omitidos) avisos.push(r.omitidos + " rótulo(s) da planta " + (pk + 1) + " sem lugar livre");
     return { ok: true, versao: 1, unidade: "m", escala: esc, pav: pk, dnPadrao: pad, itens: itens, base: { x0: bb.x0, z0: bb.z0, x1: bb.x1, z1: bb.z1 },
-      caixa: itens.length ? { x0: cx[0], z0: cx[1], x1: cx[2], z1: cx[3] } : null, contagem: cont, ligacoes: r.nLig, avisos: avisos, diag: op.diag ? r.diag : undefined };
+      caixa: itens.length ? { x0: cx[0], z0: cx[1], x1: cx[2], z1: cx[3] } : null, contagem: cont, ligacoes: r.nLig, uso: r.legUso, avisos: avisos, diag: op.diag ? r.diag : undefined };
     }
   }
   /* desenha as primitivas na folha: Pp(x, z) → mm de papel, k = mm de papel por metro (o mesmo da escala com que foram feitas) */
@@ -1230,6 +1301,11 @@
       var yT = Math.min(oy + hh + Math.max(4, mg - 2) + 6, reg.y + reg.h - 7), xT = ox, wT0 = Math.max(A0.largTexto(op.titulo, 4.2), op.escTxt ? A0.largTexto(op.escTxt, 2.4) + 1 : 0);
       if (xT + wT0 > reg.x + reg.w) xT = Math.max(reg.x, reg.x + reg.w - wT0);
       tituloVista(D, xT, yT, op.titulo, op.escTxt); tit = { x: xT, y: yT, w: wT0 };
+      /* norte + escala gráfica na mesma linha do título, à direita dele; sem largura na região, vão abaixo do título; sem lugar nenhum, aviso (nunca sai da folha) */
+      var xNE = xT + wT0 + 8, wNE = 2 * 4.4 + 9 + Math.min(46, 50 * k) + 6;
+      if (xNE + wNE > reg.x + reg.w) xNE = reg.x + reg.w - wNE;
+      if (xNE >= reg.x) { tit.norteEscala = norteEscala(D, xNE, yT, k, anguloNorteDe(PQ._estado)); tit.norteEscala.xNE = xNE; if (xNE < xT + wT0 + 2) { pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " encostam no título (faixa estreita)."]); } }
+      else pr.avisos = (pr.avisos || []).concat(["Norte e escala gráfica da planta " + txt(P.nome) + " sem lugar na faixa."]);
     }
     var nTx = pr.itens.filter(function (it) { return it.tipo === "texto"; }).length, cxP = pr.caixa ? [ox + (pr.caixa.x0 - b.x0) * k, oy + (pr.caixa.z0 - b.z0) * k, ox + (pr.caixa.x1 - b.x0) * k, oy + (pr.caixa.z1 - b.z0) * k] : null;
     return { esc: es, rot: false, w: ww, h: hh, x: ox, y: oy, titulo: tit, avisos: pr.avisos, caixaPapel: cxP, regiao: [reg.x, reg.y, reg.x + reg.w, reg.y + reg.h], reescalada: reesc, simbolos: pr.contagem.simbolos || 0, rotulos: nTx, semFio: 0, agrupadas: 0, semDn: 0, semNome: 0, primitivas: pr.contagem };
@@ -1441,13 +1517,36 @@
 
   /* tabela de penas de plotagem (a "Cor / Plotar" da referência) */
   function tabelaPenas(D, A0, x, y, medir) {
-    var lin = [["Paredes (arquitetura)", "REF-ARQ"], ["Eletroduto no forro/laje", "REF-EL-TETO"], ["Eletroduto na parede", "REF-EL-DIRETA"], ["Eletroduto no piso", "REF-EL-PISO"], ["Tomadas / força", "REF-TOM"], ["Interruptores", "REF-INT"], ["Pontos de luz", "REF-LUM"], ["Fiação", "REF-FIO"], ["Barramento (unifilar)", "REF-BARRA"]];
+    var lin = arr(EP() && EP().PENAS).map(function (q) { return [q.rotulo, q.ref]; });
     var wP = 82, rP = 4.4;
     if (medir) return { w: wP, h: 7 + (lin.length + 1) * rP + 2 };
     T(D, x, y + 3, "PENAS DE PLOTAGEM", 2.5, { peso: 0.2 }); var yy = y + 5;
     R(D, x, yy, wP, rP, "REF-TAB"); T(D, x + 1, yy + 3.1, "Elemento", TMIN); T(D, x + 52, yy + 3.1, "Cor", TMIN); T(D, x + 64, yy + 3.1, "Pena (mm)", TMIN); yy += rP;
     lin.forEach(function (l0) { var c = CAM[l0[1]]; R(D, x, yy, wP, rP, "REF-TAB"); T(D, x + 1, yy + 3.1, l0[0], TMIN); CH(D, [[x + 52, yy + 1], [x + 60, yy + 1], [x + 60, yy + 3.4], [x + 52, yy + 3.4]], c[1]); T(D, x + 66, yy + 3.1, br(c[0], 2), TMIN); yy += rP; });
     return { w: wP, h: yy - y };
+  }
+  /* NORTE e ESCALA GRÁFICA da planta (19/12/2026): a geometria é a do ArqDesenho (norte: círculo + seta cheia + "N"; escala: barra em 5 trechos alternando preto e branco, números acima),
+     redesenhada com as penas desta prancha (o ArqDesenho usa a camada ARQ-SIMBOLO, que não existe aqui). O norte é o do MODELO (a planta não gira: o alto da folha). Devolve a largura usada. */
+  /* ângulo do norte: o MESMO dado que a arquitetura lê (estado.terreno.implantacao.anguloNorte, js/arqmodelo.js), com a mesma convenção de giro do ArqDesenho.norte.
+     Sem o dado (terreno sem implantação) não se afirma norte verdadeiro: a seta vai para cima e a folha diz "norte de projeto". */
+  function anguloNorteDe(estado) {
+    var imp = estado && estado.terreno && estado.terreno.implantacao;
+    return imp && imp.anguloNorte !== "" && imp.anguloNorte != null && isFinite(+imp.anguloNorte) ? +imp.anguloNorte : null;
+  }
+  function norteEscala(D, x, y, k, ang) {
+    var r0 = 4.4, cx = x + r0 + 0.5, cy = y - 1.2, nx0 = 0.38 * r0, sem = ang == null, a = (sem ? 0 : ang) * Math.PI / 180, ux = -Math.sin(a), uy = -Math.cos(a), nx = -uy, ny = ux;
+    C(D, cx, cy, r0, "REF-DET"); CH(D, [[cx + ux * r0 * 1.35, cy + uy * r0 * 1.35], [cx + nx * nx0, cy + ny * nx0], [cx - nx * nx0, cy - ny * nx0]], "#000", "REF-DET");
+    L(D, cx - ux * r0, cy - uy * r0, cx + ux * r0 * 0.2, cy + uy * r0 * 0.2, "REF-DET");
+    if (Math.abs(ux) < 0.09 && uy < 0) T(D, cx + r0 + 1.6, cy + 1.0, "N", 3.0, { peso: 0.2 });   /* norte para cima: o "N" fica ao lado do círculo (não invade a linha de cima) */
+    else T(D, cx + ux * (r0 * 1.35 + 1.0) + (ux >= 0 ? 0.6 : -0.6) - 0.9, cy + uy * (r0 * 1.35 + 1.0) + (uy < -0.5 ? -0.3 : 2.2), "N", 3.0, { peso: 0.2 });
+    var met = [1, 2, 5, 10, 20, 50].filter(function (m) { return m * k <= 46; }).pop() || 1, nseg = met <= 1 ? 2 : (met <= 5 ? met : 5), seg = met / nseg, xb = x + 2 * r0 + 9, yb = y - 0.2, h0 = 1.6;
+    for (var i = 0; i < nseg; i++) {
+      var x0 = xb + i * seg * k; R(D, x0, yb, seg * k, h0, "REF-DET"); if (i % 2 === 0) CH(D, [[x0, yb], [x0 + seg * k, yb], [x0 + seg * k, yb + h0], [x0, yb + h0]], "#000", "REF-DET");
+      if (seg * k >= 7 || i % 2 === 0) T(D, x0, yb - 0.9, String(Math.round(i * seg * 100) / 100).replace(".", ","), 2.0, { al: "C" });
+    }
+    var wB = met * k; T(D, xb + wB, yb - 0.9, String(met).replace(".", ",") + " m", 2.0, { al: "C" });
+    if (sem) T(D, xb, y + 4.6, "norte de projeto", 2.0);
+    return { w: (xb - x) + wB + 4, metros: met, segmentos: nseg, k: k, x: x, y: y, angulo: sem ? null : ang, norteDeProjeto: sem };
   }
   function tituloVista(D, x, y, s, esc) { T(D, x, y, s, 4.2, { peso: 0.25 }); var w = AP().largTexto(s, 4.2); L(D, x, y + 1.4, x + w, y + 1.4, "REF-TAB-F"); if (esc) T(D, x + 1, y + 5.4, esc, 2.4); }
 
@@ -1515,9 +1614,21 @@
     function legDe(nP, nA) { return nP > 0 ? (nA > 0 ? "ambas" : true) : false; }   /* true: a da planta nova; false: a antiga; "ambas": as duas (documento misto) */
     function legRefAgora() { return legDe(nPrim, nAntiga); }
     function legRefDe(f) { return f && (f.nPrim || f.nAnt) ? legDe(f.nPrim || 0, f.nAnt || 0) : legRefAgora(); }
+    /* ⚠ a legenda da planta mostra só os símbolos que a planta DESENHOU (19/12/2026): o uso vem das primitivas de cada pavimento (rápido, 1:50); a legenda
+       completa fica atrás de PQ.legendaCompleta / opcoes.legendaCompleta (desligado de fábrica) */
+    function usoLegenda() {
+      if (PQ._usoLeg !== undefined) return PQ._usoLeg;
+      var u = null;
+      if (usaPrim) arr(PQ.pavimentos).forEach(function (Pv0) {
+        if (!fin(Pv0.k)) return;
+        var pr0 = null; try { pr0 = plantaPrimitivas(PQ._A, { pav: Pv0.k, escala: 50, estado: PQ._estado, rapido: true, semDn: true, dnPadrao: PQ.dnPadrao }); } catch (eU) { pr0 = null; }
+        if (pr0 && pr0.ok && pr0.uso) { u = u || {}; Object.keys(pr0.uso).forEach(function (k0) { u[k0] = 1; }); }
+      });
+      PQ._usoLeg = u; return u;
+    }
     function conteudoColuna(D, x, y, W, yMax, legRef0) {
       var legRef = legRef0 === undefined ? legRefAgora() : legRef0;
-      y = (legRef ? EP()._legendaPlanta(D, x, y, W, PQ._A, TMIN) : legendaInstalacoes(D, A, x, y, W)) + 2;
+      y = (legRef ? EP()._legendaPlanta(D, x, y, W, PQ._A, TMIN, usoLegenda(), !!(PQ.legendaCompleta || (opcoes && opcoes.legendaCompleta))) : legendaInstalacoes(D, A, x, y, W)) + 2;
       CH(D, [[x, y], [x + W, y], [x + W, y + 6], [x, y + 6]], "#bdbdbd"); R(D, x, y, W, 6, "REF-TAB-F"); T(D, x + 2, y + 4.4, "NOTAS DIVERSAS", 2.6, { peso: 0.2 }); y += 7;
       var y0 = y; notasDiversas(PQ).forEach(function (s0) { A.quebrar(s0, TMIN, W - 6).forEach(function (q, j) { if (!j) T(D, x + 1.5, y + 2.0, "*", TMIN); T(D, x + 4.5, y + 2.0, q, TMIN); y += 2.9; }); y += 0.7; });
       R(D, x, y0 - 1, W, y - y0 + 1, "REF-TAB-F"); y += 2;
@@ -1694,6 +1805,15 @@
         if (fica.length === antes) { fica.forEach(function (it) { avisos.push("Tabela \"" + it.b.nome + "\" maior que a folha: não entrou."); }); break; }
         resto = fica;
       }
+      /* LISTA DE FOLHAS (19/12/2026): quando todas as folhas existem, a lista (número, título, escala) entra no 1º branco que couber — folha 1 primeiro. Sem lugar: aviso, nunca sobrepõe. */
+      (function () {
+        var KB = EP() && EP()._blocos, lista = feitas.map(function (fl, i0) { return [dois(i0 + 1) + "/" + dois(feitas.length), codigo + "-" + dois(i0 + 1), fl.titulo, fl.escala]; });
+        if (!KB || !KB.folhas) return;
+        var bF = { nome: "Lista de folhas", w: 150, des: function (Dd, x, y) { return KB.folhas(Dd, A, x, y, 150, lista); } }, hF, posF = null, folF = null;
+        try { hF = bF.des(comPiso(new A.Desenho(E, [])), 0, 0, []); } catch (eF) { avisos.push("Lista de folhas não gerada: " + (eF && eF.message ? eF.message : eF)); return; }
+        for (var kf = 0; kf < feitas.length && !posF; kf++) { posF = mapaDe(feitas[kf]).acha(bF.w, hF, FOLGA); if (posF) folF = feitas[kf]; }
+        if (posF) { poe(folF, bF, hF, posF, 1); medidas.listaFolhas = { folha: feitas.indexOf(folF) + 1, n: lista.length }; } else avisos.push("Lista de folhas: sem lugar livre nas folhas (a numeração está no carimbo de cada folha).");
+      })();
     })();
     if (!colCheia) feitas.forEach(colunaDireita);   /* a coluna de cada folha, agora que se sabe como as plantas saíram */
     /* carimbo e moldura */
@@ -1721,7 +1841,7 @@
     return { ok: true, folhas: folhas, avisos: avisos, verificacao: verif, modelo: "referencia", medidas: medidas };
   }
 
-  var ElePranchaRef = { VERSAO: 1, gerar: gerar, deAnalise: deAnalise, plantaPrimitivas: plantaPrimitivas, _desenhaPrimitivas: desenhaPrimitivas, _modulosQuadro: modulosQuadro, _contaModulos: contaModulos, _dnLigacao: dnLigacao, deQiBuilder: deQiBuilder, tipoConduto: tipoConduto, classe: classe, potCols: potCols, ITENS_LEG: ITENS_LEG, CAM: CAM, COR: COR, _escolheEscala: escolheEscala, _Grade: Grade, _alinhamentoArq: alinhamentoArq, _cabe: cabe, _padroes: padroes, _fogePadrao: fogePadrao, _cotaDn: cotaDn, _tensaoFase: tensaoFase, _linhasResumo: linhasResumo };
+  var ElePranchaRef = { VERSAO: 1, gerar: gerar, deAnalise: deAnalise, plantaPrimitivas: plantaPrimitivas, _desenhaPrimitivas: desenhaPrimitivas, _modulosQuadro: modulosQuadro, _detalheCaixa: detalheCaixaPassagem, _norteEscala: norteEscala, _anguloNorteDe: anguloNorteDe, _estilo: estilo, _contaModulos: contaModulos, _dnLigacao: dnLigacao, deQiBuilder: deQiBuilder, tipoConduto: tipoConduto, classe: classe, potCols: potCols, ITENS_LEG: ITENS_LEG, CAM: CAM, COR: COR, _escolheEscala: escolheEscala, _Grade: Grade, _alinhamentoArq: alinhamentoArq, _cabe: cabe, _padroes: padroes, _fogePadrao: fogePadrao, _cotaDn: cotaDn, _tensaoFase: tensaoFase, _linhasResumo: linhasResumo };
   global.ElePranchaRef = ElePranchaRef;
   if (typeof module !== "undefined" && module.exports) module.exports = ElePranchaRef;
 })(typeof window !== "undefined" ? window : this);

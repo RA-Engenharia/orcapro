@@ -249,7 +249,7 @@
   DP.ponto = function (cx, cy, r, cor) { this.s.push('<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(r) + '" fill="' + (cor || PRETO) + '" stroke="none"/>'); };
   /* texto: y = linha de base (o.meio: y = meio da maiúscula); al E/C/D; rot em graus (horário, papel) */
   /* a RomanS não tem travessão, ×, ·, ≥, ³ e seta: troca pelo equivalente que ela tem (senão o navegador põe outra letra) */
-  function letraRomanS(s) { return s.replace(/[—–]/g, "-").replace(/×/g, "x").replace(/·/g, ".").replace(/≥/g, ">=").replace(/→/g, "->").replace(/³/g, "3").replace(/⊥/g, "perp.").replace(/∥/g, "par.").replace(/[“”]/g, "\""); }
+  function letraRomanS(s) { return s.replace(/[—–]/g, "-").replace(/×/g, "x").replace(/·/g, ".").replace(/≥/g, ">=").replace(/≤/g, "<=").replace(/\s*Ω/g, " ohm").replace(/Δ/g, "d").replace(/→/g, "->").replace(/³/g, "3").replace(/⊥/g, "perp.").replace(/∥/g, "par.").replace(/[“”]/g, "\""); }
   /* cantos da caixa de um texto (como o DP.texto a desenha): al, meio, rot */
   function caixaTexto(x, y, s, h, o) {
     o = o || {};

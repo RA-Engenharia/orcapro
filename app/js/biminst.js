@@ -1884,7 +1884,10 @@
     var M = MATERIAIS[item.material], P = PECAS[item.peca];
     if (P && item.nome) return item.nome + (SISTEMAS[item.sistema] ? " — " + SISTEMAS[item.sistema].nome.toLowerCase() : "");   /* pendências finais: a caixa de inspeção pelo tipo */
     if (item.peca === "tubo") return (M ?(M.secao === "retangular" ? M.nome + " " + Math.round(item.larg * 100) + "×" + Math.round(item.alt * 100) + " cm" : M.nome + " DN " + item.dn) : item.material) + aplRot(item);
-    if (P) return P.nome + (item.dn && item.dn !== "-" ? " " + item.dn : "") + (item.material === "metalica" ? " metálica" : "") + (item.aplicacao && P.sistemas[0] === "eletrica" && item.peca !== "caixa_octogonal" ? " (" + item.aplicacao + ")" : "") + (P.sistemas[0] !== "eletrica" ? " — " + SISTEMAS[item.sistema].nome.toLowerCase() : "");
+    /* ⚠ 19/12/2026: a caixa octogonal do FORRO e a da LAJE tinham o MESMO texto ("Caixa octogonal 4x4 (laje)": 8 e 3 em duas linhas) — agora o texto diz onde ela está;
+       e a faixa da caixa de parede sai com acento ("média") */
+    if (P && item.peca === "caixa_octogonal") return P.nome.replace(" (laje)", "") + (item.material === "metalica" ? " metálica" : "") + " (" + (item.aplicacao === "forro" ? "sobre o forro" : "na laje") + ")";
+    if (P) return P.nome + (item.dn && item.dn !== "-" ? " " + item.dn : "") + (item.material === "metalica" ? " metálica" : "") + (item.aplicacao && P.sistemas[0] === "eletrica" ? " (" + ({ media: "média" }[item.aplicacao] || item.aplicacao) + ")" : "") + (P.sistemas[0] !== "eletrica" ? " — " + SISTEMAS[item.sistema].nome.toLowerCase() : "");
     return nomeConexao(item.peca, item.material) + " " + (M ? M.nome : item.material) + " DN " + item.dn + (item.dn2 ? " × " + item.dn2 : "") + aplRot(item);
   }
   function aplRot(item) {
@@ -2762,16 +2765,24 @@
     });
     return falta ? null : out;
   }
+  /* ⚠ a altura que o PROJETO usa (EleRegras.criterios: baixa 30 / média 120 / alta 210 cm, padrão RA) — antes o texto dizia a da faixa SINAPI (1,30 m), que não é a do
+     modelo; a composição SINAPI segue a faixa mais próxima. Sem as regras elétricas carregadas, os valores da faixa SINAPI. */
+  function alturaTomada(ap) {
+    var nm = { baixa: "baixa", media: "média", alta: "alta" }[ap]; if (!nm) return ap;
+    var R = dep("EleRegras", "./eleregras.js"), C = null; try { C = R && R.criterios ? R.criterios() : null; } catch (eR) { C = null; }
+    var ch = { baixa: "alturaBaixa", media: "alturaMedia", alta: "alturaAlta" }[ap], v = C && C[ch] && C[ch].valor, h = typeof v === "number" && isFinite(v) ? v : { baixa: 0.30, media: 1.30, alta: 2.00 }[ap];
+    return nm + " (" + h.toFixed(2).replace(".", ",") + " m)";
+  }
   function rotuloP12(it) {
     var A = ACESSORIOS[it.peca];
     if (A) {
       var V = A.variantes[it.variante] || {};
       return A.nome + " " + (V.rot || it.material) + " " + (V.rosca ? it.dn + (/^DN/.test(it.dn) ? "" : "\"") : "DN " + it.dn) + (it.aplicacao === "vertical" || it.aplicacao === "horizontal" ? " (" + it.aplicacao + ")" : "");
     }
-    if (it.peca === "tomada") return "Tomada 2P+T " + it.material.replace(/^2pt|a$/g, "") + " A, " + it.dn + (it.dn === "1" ? " módulo" : " módulos") + ", " + ({ baixa: "baixa (0,30 m)", media: "média (1,30 m)", alta: "alta (2,00 m)" }[it.aplicacao] || it.aplicacao) + (it.placa === "sem" ? ", sem placa" : ", com suporte e placa");
+    if (it.peca === "tomada") return "Tomada 2P+T " + it.material.replace(/^2pt|a$/g, "") + " A, " + it.dn + (it.dn === "1" ? " módulo" : " módulos") + ", " + alturaTomada(it.aplicacao) + (it.placa === "sem" ? ", sem placa" : ", com suporte e placa");
     if (it.peca === "interruptor") return "Interruptor " + it.material + ", " + it.dn + (it.dn === "1" ? " módulo" : " módulos") + (it.placa === "sem" ? ", sem placa" : ", com suporte e placa");
     if (it.peca === "luminaria") return "Luminária " + it.material.replace(/_/g, " ") + " de " + it.aplicacao + (it.dn && it.dn !== "-" ? ", " + it.dn + " W" : "");
-    if (it.peca === "quadro") return "Quadro de distribuição " + it.material.replace(/_/g, " ") + (it.aplicacao && it.aplicacao !== "qdl" ? " de " + it.aplicacao : "") + ", " + it.dn + " disjuntores" + (it.corrente ? " " + it.corrente : "");
+    if (it.peca === "quadro") return "Quadro de distribuição " + it.material.replace(/_/g, " ").replace(/\baco\b/g, "aço") + (it.aplicacao && it.aplicacao !== "qdl" ? " de " + it.aplicacao : "") + ", " + it.dn + " disjuntores" + (it.corrente ? " " + it.corrente : "");
     return it.peca;
   }
 

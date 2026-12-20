@@ -1,1 +1,8 @@
-{"versao":"1.2.587","tipo":"silenciosa","zip":"https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.587.zip","notas":"OrcaPRO 1.2.587\n- Hidro: o tracado mostra o tubo com o diametro real.\n- Hidro: ima do esgoto sugere o caminho com curvas de 45 graus e a ventilacao da caixa sifonada; Enter aceita.\n- Hidro: arrastar um tubo ligado mantem os angulos dos vizinhos (Tab volta ao modo antigo).\n- Hidro: passagem sob parede so com baldrame; metragem separa tubo novo, prolongamento e ventilacao.\n- Hidro: nada e gravado pela metade nem depois de o modelo mudar entre a previa e a confirmacao.","instalador":"https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.587/OrcaPRO-IA-Instalador-v1.2.587.exe","sha256":"91f8a4da61dbc37feeba12740fcc3c064a061f489e38fab92938ee9ff828f2d8"}
+{
+  "versao": "1.2.588",
+  "tipo": "silenciosa",
+  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.588.zip",
+  "notas": "OrcaPRO 1.2.588\n- Prancha eletrica: cores dos circuitos iguais as da tabela de penas.\n- Prancha eletrica: potencia de cada luminaria na planta e Quadro de Luminarias.\n- Prancha eletrica: detalhe da caixa de passagem redesenhado.\n- Prancha eletrica: legenda so com os simbolos usados, alturas (h=) nos pontos de parede, letras dos interruptores.\n- Prancha eletrica: norte, escala e lista de folhas; memorial e planilha coerentes com a prancha.",
+  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.588/OrcaPRO-IA-Instalador-v1.2.588.exe",
+  "sha256": "41e9c3ba8782a435551eefc9bc94579bbf1f33139071de81c14adc615d655f43"
+}
