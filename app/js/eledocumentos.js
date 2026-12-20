@@ -26,6 +26,8 @@
   function DX(o) { return (o && o.Docx) || dep("Docx", "./docx.js"); }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function txt(v) { return v == null ? "" : String(v); }
+  /* a data de emissão (dd/mm/aaaa, hoje) quando o usuário não pôs uma: o carimbo, o memorial, a planilha e o LEIA-ME nunca saem com a data vazia */
+  function hoje() { var d = new Date(), z = function (k) { return ("0" + k).slice(-2); }; return z(d.getDate()) + "/" + z(d.getMonth() + 1) + "/" + d.getFullYear(); }
   var MIME = { html: "text/html;charset=utf-8", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pdf: "application/pdf", dxf: "application/dxf", txt: "text/plain;charset=utf-8", zip: "application/zip" };
 
   /* nome de arquivo e âncora sem acento ("casa-terrea", não "casa-t-rrea") */
@@ -63,7 +65,7 @@
   function leiame(R, o, A) {
     var L = [], pend = R.pendencias, v = pend.filter(function (p) { return p.nivel === "vermelho"; }), a = pend.filter(function (p) { return p.nivel !== "vermelho"; });
     L.push("PROJETO ELÉTRICO DE BAIXA TENSÃO — " + (txt(o.obra) || "[OBRA]"));
-    L.push((txt(o.numero) ? txt(o.numero) + " " : "") + (txt(o.revisao) || "R00") + " — " + (txt(o.data) || ""));
+    L.push((txt(o.numero) ? txt(o.numero) + " " : "") + (txt(o.revisao) || "R00") + " — " + (txt(o.data).trim() || hoje()));
     L.push("");
     L.push("SITUAÇÃO: " + R.situacao.texto + ".");
     L.push("");
@@ -96,6 +98,7 @@
     if (CE && CE.ajustar && A && A.ok) { try { var aj = CE.ajustar(A); A = aj.A; if (aj.pontos) avisos.push("cabos: " + aj.pontos + " ponto(s) sem eletroduto até o quadro — percurso ESTIMADO de " + String(Math.round(aj.depois * 10) / 10).replace(".", ",") + " m (seria " + String(Math.round(aj.antes * 10) / 10).replace(".", ",") + " m com um cabo do quadro a cada ponto); " + aj.criterio + ". Trace os eletrodutos para medir."); } catch (eCE) { avisos.push("cabos (estimativa): " + (eCE && eCE.message ? eCE.message : eCE)); } }
     var mats = null; if (Pl && A && A.ok) { try { mats = Pl.materiais(A, opc); } catch (e0) { mats = null; avisos.push("lista de materiais: " + (e0 && e0.message ? e0.message : e0)); } }
     var o2 = {}; Object.keys(opc).forEach(function (k) { o2[k] = opc[k]; }); if (mats) o2.materiais = mats;
+    o2.data = txt(opc.data).trim() || hoje();
     return { A: A, mats: mats, o2: o2, avisos: avisos };
   }
   /* a prancha do projeto: SÓ a fundida. Devolve o resultado do ElePranchaRef.gerar (ok, folhas, avisos, verificacao) ou { ok: false, avisos } */

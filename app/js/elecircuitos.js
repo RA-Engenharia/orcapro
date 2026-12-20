@@ -96,12 +96,54 @@
     pesadoIb: { valor: 20, nivel: "C", rotulo: "Circuito acima desta corrente de projeto vai em eletroduto exclusivo (A)", fonte: "critério RA (chuveiro, forno: evita o fator de agrupamento no circuito mais carregado)" },
     quedaAlimentadorMax: { valor: 1, nivel: "C", rotulo: "Alimentador: parcela da queda de tensão reservada (%)", fonte: "critério RA (5 % do ponto de entrega − 4 % do terminal)" }
   };
+  /* número de um critério gravado: número finito, ou texto numérico ("12,5" com vírgula vale 12.5); o resto = null */
+  function numCrit(v) {
+    if (typeof v === "number") return isFinite(v) ? v : null;
+    if (typeof v === "string") { var s = v.trim().replace(",", "."); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; }
+    return null;
+  }
+  /* ⚠ CRITÉRIOS GRAVADOS NESTE APARELHO (chave dos circuitos). O comprimento CONFIRMADO do alimentador é DA OBRA: vai em `alimentadorPorObra[obraId]`
+     (nunca numa chave única, que valeria para todas as obras); `criteriosGravados(obraId)` devolve o objeto plano que o `criterios()` lê, com o comprimento e a
+     marca só da obra pedida. Salvar MESCLA com o que já estava gravado. */
+  var CHAVE_CIRC = "raerp:bim:eletrica-circuitos-criterios";
+  function lsLer() { try { var t = global.localStorage && global.localStorage.getItem(CHAVE_CIRC), o = t ? JSON.parse(t) : {}; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  function lsGravar(o) { try { if (global.localStorage) global.localStorage.setItem(CHAVE_CIRC, JSON.stringify(o || {})); } catch (e) {} }
+  function chaveObra(id) { return id == null || id === "" ? "_" : String(id); }
+  function criteriosGravados(obraId) {
+    var raw = lsLer(), o = {}, m = raw.alimentadorPorObra, v;
+    Object.keys(raw).forEach(function (k) { if (k !== "alimentadorPorObra" && k !== "alimentadorComprimentoInformado") o[k] = raw[k]; });
+    v = m && typeof m === "object" ? numCrit(m[chaveObra(obraId)]) : null;
+    if (v != null && v > 0) { o.alimentadorComprimento = v; o.alimentadorComprimentoInformado = true; }
+    return o;
+  }
+  /* novos = { chave: número } dos campos editados; alim = comprimento confirmado desta obra (número > 0), null = limpar a confirmação desta obra, undefined = não mexe */
+  function gravarCriteriosMesclando(obraId, novos, alim) {
+    var raw = lsLer(); Object.keys(novos || {}).forEach(function (k) { if (k !== "alimentadorComprimento" && k !== "alimentadorComprimentoInformado" && k !== "alimentadorPorObra" && isFinite(novos[k])) raw[k] = novos[k]; });
+    if (alim !== undefined) {
+      var m = raw.alimentadorPorObra && typeof raw.alimentadorPorObra === "object" ? raw.alimentadorPorObra : {};
+      delete raw.alimentadorComprimento; delete raw.alimentadorComprimentoInformado;   /* o valor solto de antes (de todas as obras) é substituído pelo da obra */
+      if (alim != null && alim > 0) m[chaveObra(obraId)] = alim; else delete m[chaveObra(obraId)];
+      raw.alimentadorPorObra = m;
+    }
+    lsGravar(raw); return raw;
+  }
+  function criteriosPadrao(obraId) { var raw = lsLer(), m = raw.alimentadorPorObra && typeof raw.alimentadorPorObra === "object" ? raw.alimentadorPorObra : {}, o = {}; delete m[chaveObra(obraId)]; if (Object.keys(m).length) o.alimentadorPorObra = m; lsGravar(o); return o; }
   function criterios(sobre) {
     var out = copia(CRITERIOS);
     Object.keys(sobre || {}).forEach(function (k) {
-      var v = Number(sobre[k]); if (!out[k] || !isFinite(v)) return;
+      if (!out[k] || sobre[k] == null || sobre[k] === "" || typeof sobre[k] === "boolean") return;   /* vazio/null/booleano não é número: Number(null) = 0 zerava o critério */
+      var v = k === "alimentadorComprimento" ? numCrit(sobre[k]) : Number(sobre[k]); if (v == null || !isFinite(v)) return;
+      if (k === "alimentadorComprimento" && !(v > 0)) return;   /* comprimento: só número finito > 0 */
       if (Math.abs(v - out[k].valor) > 1e-9) { out[k].valor = v; out[k].nivelOriginal = out[k].nivel; out[k].nivel = "C"; out[k].alterado = true; out[k].fonte = "alterado pelo usuário (era " + out[k].fonte + ")"; }
     });
+    /* ⚠ o comprimento REAL do alimentador informado vale como informado MESMO quando coincide com os 15 m do padrão provisório (antes só "valor diferente de 15"
+       tirava o PROVISÓRIO: quem digitava 15 de verdade seguia marcado provisório). A tela grava a marca `alimentadorComprimentoInformado` junto do valor:
+       critério gravado antes (com os 15 m do padrão salvos sem o usuário ter informado nada) NÃO tem a marca e segue provisório. Valor vazio/zero/negativo = não informado. */
+    var vAl = sobre ? numCrit(sobre.alimentadorComprimento) : null;
+    if (sobre && (sobre.alimentadorComprimentoInformado === true || sobre.alimentadorComprimentoInformado === 1) && vAl != null && vAl > 0) {   /* só true/1 confirma ("false" não) */
+      out.alimentadorComprimento.informado = true;
+      if (!out.alimentadorComprimento.alterado) out.alimentadorComprimento.fonte = "informado pelo usuário (comprimento real do alimentador medidor → quadro)";
+    }
     return out;
   }
   /* ⚠ PADRÃO RA DE CORES DOS CONDUTORES (18/12/2026, pedido do Rogério: "azul, preto, verde, vermelho" — uma cor por função, a mesma no 3D,
@@ -679,11 +721,11 @@
     var geral = { In: inG, polos: nF, ib: r2(iMax), fatorDemanda: r2(k), regra: "corrente de demanda da fase mais carregada = soma das correntes de projeto da fase × (demanda ND-5.1 ÷ carga instalada); o disjuntor geral não passa do disjuntor da entrada (critério RA, seletividade)" };
     if (inG == null) pend.push({ texto: "Disjuntor geral: " + f2(iMax) + " A por fase passa de 250 A — divida a instalação em mais de um quadro ou faça o projeto do quadro geral à parte." });
     if (dem.entrada && inG != null && inG > dem.entrada.disjuntor_A) pend.push({ texto: "Disjuntor geral de " + inG + " A acima do disjuntor da entrada CEMIG (" + dem.entrada.disjuntor_A + " A): reveja o fornecimento." });
-    var alim = { comprimento: C.alimentadorComprimento.valor, provisorio: !C.alimentadorComprimento.alterado, nCarr: nF === 1 ? 2 : 3, ref: "B1" }, secA = null;
+    var alim = { comprimento: C.alimentadorComprimento.valor, provisorio: !(C.alimentadorComprimento.alterado || C.alimentadorComprimento.informado), nCarr: nF === 1 ? 2 : 3, ref: "B1" }, secA = null;
     /* ⚠ 25/10/2026: o comprimento INFORMADO do alimentador vai gravado no projeto do quadro (informado: true) e vale nas contas
        seguintes que não passam critério — o Orçamento pelo modelo (servicosOrc) e o auditor sem a tela: antes o critério do
        usuário só vivia no aparelho (localStorage da tela dos circuitos) e o orçamento voltava aos 15 m PROVISÓRIOS (projeto exemplo) */
-    if (!C.alimentadorComprimento.alterado && guardado && guardado.alimentador && guardado.alimentador.informado && Number(guardado.alimentador.comprimento) > 0) {
+    if (!(C.alimentadorComprimento.alterado || C.alimentadorComprimento.informado) && guardado && guardado.alimentador && guardado.alimentador.informado && Number(guardado.alimentador.comprimento) > 0) {
       alim.comprimento = Number(guardado.alimentador.comprimento); alim.provisorio = false; alim.informadoNoProjeto = true;
     }
     /* ⚠ queda no alimentador (6.2.7), em % da tensão fase-neutro, na fase mais carregada: ΔV ≤ R·L·(I_fase + I_neutro), o neutro
@@ -1150,7 +1192,7 @@
 
   var EleCircuitos = {
     doPonto: doPonto, cuidaDoCabo: cuidaDoCabo, campoCircuito: campoCircuito, circuitoManual: circuitoManual,
-    CRITERIOS: CRITERIOS, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
+    CRITERIOS: CRITERIOS, CORES: CORES, FUNCAO_CABO: FUNCAO_CABO, FAM_QD: FAM_QD, FAM_QD_ANTIGO: FAM_QD_ANTIGO, FAMS_QD: FAMS_QD, ehQD: ehQD, tipoEleQuadro: tipoEleQuadro, instQuadroEle: instQuadroEle, criterios: criterios, criteriosGravados: criteriosGravados, gravarCriteriosMesclando: gravarCriteriosMesclando, criteriosPadrao: criteriosPadrao, lerPontos: lerPontos, quadroDe: quadroDe, proporQuadro: proporQuadro,
     dividir: dividir, demandaDe: demandaDe, distribuirFases: distribuirFases, dimensionar: dimensionar, exigeDR: exigeDR, agruparDR: agruparDR,
     condutoresPorTrecho: condutoresPorTrecho, nCond: nCond, derivacoesSemCaixa: derivacoesSemCaixa, analisar: analisar, lancar: lancar, pavDoTrecho: pavDoTrecho, pavimentosComEletrica: pavimentosComEletrica, cabos: cabos, servicosOrc: servicosOrc, _baseMaisOps: baseMaisOps
   };

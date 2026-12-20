@@ -54,11 +54,11 @@
 .pgm-acoes { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- a paginação na planta baixa ---------- */
-.bim-grade > .bim-tela.bim-tela-2d { --d2-pag-junta: #6b7682; --d2-pag-rec: #f4dcb4; --d2-pag-bol: #f0b3b3; --d2-pag-rev: #1a6cb5; --d2-pag-velha: #b42318; }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-pag-junta: #9aa5b1; --d2-pag-rec: #6b5532; --d2-pag-bol: #7a3636; --d2-pag-rev: #4a9fe0; --d2-pag-velha: #ff8a7a; }
+.bim-grade > .bim-tela.bim-tela-2d { --d2-pag-junta: #6b7682; --d2-pag-rev: #1a6cb5; --d2-pag-velha: #b42318; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-pag-junta: #9aa5b1; --d2-pag-rev: #4a9fe0; --d2-pag-velha: #ff8a7a; }
 .d2-pag-pc { stroke: var(--d2-pag-junta, #6b7682); stroke-linejoin: miter; }
-.d2-pag-rec { fill: var(--d2-pag-rec, #f4dcb4); stroke: none; }
-.d2-pag-bol { fill: var(--d2-pag-bol, #f0b3b3); stroke: none; }
+.d2-pag-rec { fill: none; stroke: none; }   /* sem cor no recorte: só a junta (pedido 20/12/2026) */
+.d2-pag-bol { fill: none; stroke: none; }
 .d2-pag-velha .d2-pag-pc, .d2-pag-velha .d2-pag-rev { stroke: var(--d2-pag-velha, #b42318); }
 .d2-pag-part circle, .d2-pag-part path { stroke: var(--d2-sel, #1a6cb5); }
 .d2-pag-rev { stroke: var(--d2-pag-rev, #1a6cb5); stroke-linecap: butt; }

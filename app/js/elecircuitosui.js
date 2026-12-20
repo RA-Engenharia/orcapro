@@ -13,7 +13,8 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
-  function arr(v) { return Array.isArray(v) ? v : []; }
+  /* aceita também NodeList (querySelectorAll): antes o "Salvar" percorria uma lista vazia e gravava {} por cima dos critérios */
+  function arr(v) { return Array.isArray(v) ? v : (v && typeof v !== "string" && typeof v.length === "number" ? Array.prototype.slice.call(v) : []); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function f2(v) { var x = Number(v); return isFinite(x) ? x.toFixed(2).replace(".", ",") : "—"; }
   function f0(v) { var x = Number(v); return isFinite(x) ? String(Math.round(x)) : "—"; }
@@ -27,7 +28,9 @@
   function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
   function trancou(titulo) { if (liberada()) return false; status(TRANCADA); janela(titulo, "<p>" + esc(TRANCADA) + "</p>"); return true; }
   function aplicar(lote) { var B = global.BIM; if (!liberada()) { status(TRANCADA); return false; } if (!B || !B.editarLote) { status("O editor 3D não está aberto."); return false; } return !!B.editarLote(lote); }
-  function lerCriterios() { try { var t = global.localStorage && global.localStorage.getItem(CHAVE); return t ? JSON.parse(t) || {} : {}; } catch (e) { return {}; } }
+  function obraAtual() { try { return String((global.Gestao && global.Gestao._bimSel) || ""); } catch (e) { return ""; } }
+  /* os critérios gravados, com o comprimento CONFIRMADO do alimentador só da obra aberta (js/elecircuitos.js criteriosGravados) */
+  function lerCriterios() { var EC = global.EleCircuitos; if (EC && EC.criteriosGravados) return EC.criteriosGravados(obraAtual()); try { var t = global.localStorage && global.localStorage.getItem(CHAVE); return t ? JSON.parse(t) || {} : {}; } catch (e) { return {}; } }
   function gravarCriterios(o) { try { if (global.localStorage) global.localStorage.setItem(CHAVE, JSON.stringify(o || {})); } catch (e) {} }
   function janela(titulo, html) {
     if (typeof document === "undefined") return null;
@@ -462,7 +465,7 @@
     var C = EC.criterios(lerCriterios());
     var linhas = Object.keys(C).map(function (k) {
       var c = C[k], ed = c.nivel === "C" || c.nivel === "X";
-      return "<tr><td>" + esc(c.nivel) + "</td><td>" + esc(c.rotulo) + '</td><td>' + (ed ? '<input data-elc-crit="' + esc(k) + '" type="number" step="0.01" value="' + (Math.round(c.valor * 10000) / 10000) + '" style="width:80px">' : esc(String(c.valor).replace(".", ","))) + '</td><td style="font-size:12px">' + esc(c.fonte) + "</td></tr>";
+      return "<tr><td>" + esc(c.nivel) + "</td><td>" + esc(c.rotulo) + '</td><td>' + (ed ? '<input data-elc-crit="' + esc(k) + '" type="number" step="0.01" value="' + (k === "alimentadorComprimento" && !(c.alterado || c.informado) ? "" : (Math.round(c.valor * 10000) / 10000)) + '"' + (k === "alimentadorComprimento" ? ' placeholder="vazio = medida do quadro" title="Informe a distância real do medidor ao quadro. Vazio: vale a medida do quadro no modelo; sem ela, 15 m provisórios"' : "") + ' style="width:80px">' : esc(String(c.valor).replace(".", ","))) + '</td><td style="font-size:12px">' + esc(c.fonte) + "</td></tr>";
     }).join("");
     var ov = janela("Critérios dos circuitos", avisoNorma() + (R ? '<p style="font-size:12px">' + ["N", "A", "C", "X"].map(function (k) { return "<b>" + k + "</b> " + esc(R.NIVEIS[k]); }).join(" · ") + "</p>" : "") +
       '<table class="tbl" style="width:100%;border-collapse:collapse"><thead><tr><th></th><th>Critério</th><th>Valor</th><th>Fonte</th></tr></thead><tbody>' + linhas + "</tbody></table>" +
@@ -470,8 +473,8 @@
     if (!ov) return;
     ov.addEventListener("click", function (e) {
       var t = e.target; if (!t || !t.hasAttribute) return;
-      if (t.hasAttribute("data-elc-salvar")) { var o = {}; arr(ov.querySelectorAll("[data-elc-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")); if (isFinite(v)) o[i.getAttribute("data-elc-crit")] = v; }); gravarCriterios(o); status("Critérios dos circuitos gravados neste aparelho."); criteriosTela(); }
-      if (t.hasAttribute("data-elc-padrao")) { gravarCriterios({}); status("Critérios dos circuitos: padrão."); criteriosTela(); }
+      if (t.hasAttribute("data-elc-salvar")) { var o = {}, alim = null; arr(ov.querySelectorAll("[data-elc-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")), k = i.getAttribute("data-elc-crit"); if (k === "alimentadorComprimento") { alim = isFinite(v) && v > 0 ? v : null; return; } if (isFinite(v)) o[k] = v; }); global.EleCircuitos.gravarCriteriosMesclando(obraAtual(), o, alim); status("Critérios dos circuitos gravados neste aparelho."); criteriosTela(); }
+      if (t.hasAttribute("data-elc-padrao")) { global.EleCircuitos.criteriosPadrao(obraAtual()); status("Critérios dos circuitos: padrão."); criteriosTela(); }
     });
   }
 

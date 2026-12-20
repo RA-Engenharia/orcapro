@@ -2228,7 +2228,9 @@
       var g = dsp[k];
       if (!g) { g = dsp[k] = { peca: it.peca, nome: DISPOSITIVOS[it.peca].nome, material: it.material, aplicacao: it.aplicacao, dn: it.dn, placa: it.placa, corrente: it.corrente, n: 0, ids: [], sinapi: it.composicoes ? it.composicoes[0] : sinapiDe(it), rotulo: rotuloP12(it) }; if (it.composicoes) g.composicoes = it.composicoes; ordD.push(k); }
       g.n++; g.ids.push(d.id);
+      if (it.peca === "tomada" && it.altura != null) { g.altMin = g.altMin == null ? it.altura : Math.min(g.altMin, it.altura); g.altMax = g.altMax == null ? it.altura : Math.max(g.altMax, it.altura); }
     });
+    ordD.forEach(function (k) { var g = dsp[k]; if (g.peca === "tomada" && g.altMin != null) { g.rotulo = rotuloP12(g); if (g.sinapi && g.sinapi.rotulo) { var sn = {}; Object.keys(g.sinapi).forEach(function (kk) { sn[kk] = g.sinapi[kk]; }); sn.rotulo = g.rotulo; g.sinapi = sn; } } });   /* a descrição com a altura real (ou a faixa, se o grupo tem pontos em alturas diferentes da mesma classe) */
     /* LIGAÇÃO ELÉTRICA (21/10/2026, js/eletilum.js): o CABO da fiação lógica, por seção, em metro (comprimento de AGORA dos trechos ×
        número de condutores do registro). Sem o motor da ligação ou sem registro: lista vazia (o resto fica igual) */
     /* ⚠ com o projeto dos circuitos no quadro, o cabo é DELE (js/elecircuitos.js cuidaDoCabo, integração n23): aqui fica vazio */
@@ -2653,7 +2655,9 @@
     var mp = av && av.mep, v = (av && av.valores) || {};
     if (!mp || !DISPOSITIVOS[mp.peca]) return null;
     var p = mp.peca, it = { peca: p, sistema: "eletrica", material: "", aplicacao: "", dn: "" };
-    if (p === "tomada") { it.material = "2pt" + inteiro(v.Corrente_A, 10) + "a"; it.aplicacao = alturaCaixa(num(v.Altura_montagem, 0.3)); it.dn = String(inteiro(v.Modulos, 1)); it.placa = v.Placa === false ? "sem" : "com"; }
+    if (p === "tomada") { it.material = "2pt" + inteiro(v.Corrente_A, 10) + "a"; it.aplicacao = alturaCaixa(num(v.Altura_montagem, 0.3)); it.dn = String(inteiro(v.Modulos, 1)); it.placa = v.Placa === false ? "sem" : "com";
+      /* a altura REAL do ponto (a que o lançamento gravou pelos critérios da obra): a descrição e a prancha (h=) dizem a mesma; sem ela, o padrão da classe */
+      it.altura = v.Altura_montagem != null && v.Altura_montagem !== "" && isFinite(Number(v.Altura_montagem)) ? Number(v.Altura_montagem) : null; }
     else if (p === "interruptor") { it.material = txt(v.Tipo_interruptor).toLowerCase(); it.aplicacao = "10a"; it.dn = String(inteiro(v.Modulos, 1)); it.placa = v.Placa === false ? "sem" : "com"; }
     else if (p === "luminaria") { it.material = txt(v.Modelo); it.aplicacao = txt(v.Instalacao); it.dn = txt(v.Potencia_W) || "-"; }
     else if (p === "quadro") { it.material = txt(v.Material_quadro); it.aplicacao = txt(v.Instalacao); it.dn = String(inteiro(v.Disjuntores, 0)); if (txt(v.Corrente)) it.corrente = txt(v.Corrente); }
@@ -2767,9 +2771,13 @@
   }
   /* ⚠ a altura que o PROJETO usa (EleRegras.criterios: baixa 30 / média 120 / alta 210 cm, padrão RA) — antes o texto dizia a da faixa SINAPI (1,30 m), que não é a do
      modelo; a composição SINAPI segue a faixa mais próxima. Sem as regras elétricas carregadas, os valores da faixa SINAPI. */
-  function alturaTomada(ap) {
+  function alturaTomada(ap, hMin, hMax) {
     var nm = { baixa: "baixa", media: "média", alta: "alta" }[ap]; if (!nm) return ap;
-    var R = dep("EleRegras", "./eleregras.js"), C = null; try { C = R && R.criterios ? R.criterios() : null; } catch (eR) { C = null; }
+    if (typeof hMin === "number" && isFinite(hMin)) {   /* a altura REAL do(s) ponto(s) do modelo vence o padrão da classe */
+      var f2 = function (x) { return x.toFixed(2).replace(".", ","); };
+      return nm + " (" + (typeof hMax === "number" && isFinite(hMax) && Math.abs(hMax - hMin) >= 0.005 ? f2(hMin) + " a " + f2(hMax) : f2(hMin)) + " m)";
+    }
+    var R = dep("EleRegras", "./eleregras.js"), C = null; try { C = R && R.criteriosObra ? R.criteriosObra() : (R && R.criterios ? R.criterios() : null); } catch (eR) { C = null; }
     var ch = { baixa: "alturaBaixa", media: "alturaMedia", alta: "alturaAlta" }[ap], v = C && C[ch] && C[ch].valor, h = typeof v === "number" && isFinite(v) ? v : { baixa: 0.30, media: 1.30, alta: 2.00 }[ap];
     return nm + " (" + h.toFixed(2).replace(".", ",") + " m)";
   }
@@ -2779,7 +2787,7 @@
       var V = A.variantes[it.variante] || {};
       return A.nome + " " + (V.rot || it.material) + " " + (V.rosca ? it.dn + (/^DN/.test(it.dn) ? "" : "\"") : "DN " + it.dn) + (it.aplicacao === "vertical" || it.aplicacao === "horizontal" ? " (" + it.aplicacao + ")" : "");
     }
-    if (it.peca === "tomada") return "Tomada 2P+T " + it.material.replace(/^2pt|a$/g, "") + " A, " + it.dn + (it.dn === "1" ? " módulo" : " módulos") + ", " + alturaTomada(it.aplicacao) + (it.placa === "sem" ? ", sem placa" : ", com suporte e placa");
+    if (it.peca === "tomada") return "Tomada 2P+T " + it.material.replace(/^2pt|a$/g, "") + " A, " + it.dn + (it.dn === "1" ? " módulo" : " módulos") + ", " + alturaTomada(it.aplicacao, it.altMin != null ? it.altMin : it.altura, it.altMax != null ? it.altMax : it.altura) + (it.placa === "sem" ? ", sem placa" : ", com suporte e placa");
     if (it.peca === "interruptor") return "Interruptor " + it.material + ", " + it.dn + (it.dn === "1" ? " módulo" : " módulos") + (it.placa === "sem" ? ", sem placa" : ", com suporte e placa");
     if (it.peca === "luminaria") return "Luminária " + it.material.replace(/_/g, " ") + " de " + it.aplicacao + (it.dn && it.dn !== "-" ? ", " + it.dn + " W" : "");
     if (it.peca === "quadro") return "Quadro de distribuição " + it.material.replace(/_/g, " ").replace(/\baco\b/g, "aço") + (it.aplicacao && it.aplicacao !== "qdl" ? " de " + it.aplicacao : "") + ", " + it.dn + " disjuntores" + (it.corrente ? " " + it.corrente : "");

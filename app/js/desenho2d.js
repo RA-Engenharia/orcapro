@@ -1005,8 +1005,8 @@
    * d.ambientes.paginacao = {
    *   pisos:   [{ id, pecas:[{pts:[[x,y]], t:"i"|"r"|"b"}], partida:[x,y], velha, aviso:[x,y] }],
    *   paredes: [{ id, a:[x,y], b:[x,y], marcas:[[x0,y0,x1,y1]], velha }] }
-   * (montado por js/bimpaginacaoui.js). Peça inteira: só a junta; recorte: o tom
-   * claro; recorte fino (bolacha): o tom de alerta. Desatualizada: junta tracejada
+   * (montado por js/bimpaginacaoui.js). Peça inteira, recorte e recorte fino
+   * (bolacha) saem só como junta, SEM preenchimento (os grupos d2-pag-rec/d2-pag-bol seguem no SVG, fill none). Desatualizada: junta tracejada
    * na cor de alerta e o recado no ambiente — nunca peça fora do contorno (as peças
    * já vêm recortadas pelo contorno de agora). */
   function svgPaginacao(pg, e, pena) {
@@ -1018,9 +1018,9 @@
         var dd = caminho(q.pts, true);
         if (q.t === "b") dB += dd; else if (q.t === "r") dR += dd; else dI += dd;
       });
-      var g = '<g class="d2-pag' + (P.velha ? " d2-pag-velha" : "") + '" data-d2-pag="' + esc(P.id) + '" data-d2-pag-n="' + (P.pecas || []).length + '">';
-      if (dR) g += '<path d="' + dR + '" class="d2-pag-rec"/>';
-      if (dB) g += '<path d="' + dB + '" class="d2-pag-bol"/>';
+      var g = '<g class="d2-pag' + (P.velha ? " d2-pag-velha" : "") + '" data-d2-pag="' + esc(P.id) + '" data-d2-pag-n="' + (P.pecas || []).length + '"><title>Duplo clique para alterar a paginação</title>';
+      if (dR) g += '<path d="' + dR + '" fill="none" class="d2-pag-rec"/>';
+      if (dB) g += '<path d="' + dB + '" fill="none" class="d2-pag-bol"/>';
       if (dI + dR + dB) g += '<path d="' + dI + dR + dB + '" fill="none" class="d2-pag-pc" stroke-width="' + lj + '" ' + NS + (P.velha ? tracoK([1.2, 0.8], k) : "") + "/>";
       if (P.partida && isFinite(P.partida[0]) && isFinite(P.partida[1])) {
         var x = P.partida[0], y = P.partida[1], r = 1.4 * k;

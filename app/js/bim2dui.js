@@ -1202,6 +1202,8 @@
         if (rD && self.rotuloRedefinir(id, rD.getAttribute("data-d2-rotulo"))) { self.redesenhar(id, false); status("Rótulo na posição automática."); return; }
         /* PLANTA: com a ferramenta de modelar armada o duplo clique é ponto, não "enquadrar" */
         if (global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) return;
+        /* PAGINAÇÃO desenhada na planta (piso/revestimento): duplo clique abre o modal para alterar */
+        try { var BPUd = global.BimPaginacaoUI, cd = self._cache[id]; if (BPUd && BPUd.duploDoDesenho && cd && cd.svg && BPUd.duploDoDesenho(cd.svg, ev, self._ptSvg(id, ev))) { ev.preventDefault(); return; } } catch (ePg) {}
         /* M5 (14/10/2026): duplo clique numa peça de PEÇA PRONTA abre o diálogo dela (js/metalcomponenteui.js) */
         try { var SLd = global.BimSelecao, Cd = global.MetalComponenteUI, ud = SLd && SLd.pecaEm && ev ? SLd.pecaEm(id, self._ptSvg(id, ev)) : null; if (ud && Cd && Cd.duplo && Cd.duplo(ud)) return; if (ud && global.MetalElementoUI && global.MetalElementoUI.duplo(ud)) return; } catch (eD) {}
         self.ajustar(id);

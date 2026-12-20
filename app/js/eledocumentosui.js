@@ -28,7 +28,11 @@
   function estado() { var B = global.BIM, E = global.BimEdit; if (!B || !B.editarOps || !E) return null; try { return E.aplicar(B.editarOps()); } catch (e) { return null; } }
   function avaliar() { var B = global.BIM; return B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null; }
   function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
-  function lerCriterios() { try { var t = global.localStorage && global.localStorage.getItem(CHAVE_CRIT); return t ? JSON.parse(t) || {} : {}; } catch (e) { return {}; } }
+  function lerCriterios() {
+    var EC = global.EleCircuitos, obra = ""; try { obra = String((global.Gestao && global.Gestao._bimSel) || ""); } catch (e0) {}
+    if (EC && EC.criteriosGravados) return EC.criteriosGravados(obra);   /* o comprimento confirmado do alimentador é da obra aberta */
+    try { var t = global.localStorage && global.localStorage.getItem(CHAVE_CRIT); return t ? JSON.parse(t) || {} : {}; } catch (e) { return {}; }
+  }
   function carimbo() {
     var em = {}, ob = {}, logo = null, G = global.Gestao;
     try { if (global.Empresa && global.Empresa.dados) em = global.Empresa.dados() || {}; if (global.Empresa && global.Empresa.logo) logo = global.Empresa.logo(); } catch (e1) {}

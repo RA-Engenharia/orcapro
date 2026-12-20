@@ -109,6 +109,22 @@
     },
     _invalidar: function () { this._memo = null; },
 
+    /* DUPLO CLIQUE na planta 2D sobre a paginação desenhada (js/bim2dui.js): abre o modal do
+     * piso daquele ambiente (g.d2-pag) ou do revestimento (g.d2-pag-par). O recorte não tem
+     * preenchimento, então o acerto no interior do piso é geométrico (isPointInFill ignora o fill). */
+    duploDoDesenho: function (svg, ev, p) {
+      if (!svg || !this.ativo()) return false;
+      var el = ev && ev.target && ev.target.closest ? ev.target : null, g, amb = null, par = null;
+      if (el) { g = el.closest("g.d2-pag-par"); if (g) par = String(g.getAttribute("data-d2-pag-par") || "").split("|")[0]; else { g = el.closest("g.d2-pag"); if (g) amb = g.getAttribute("data-d2-pag"); } }
+      if (amb == null && par == null && p && svg.createSVGPoint) {
+        var pt = svg.createSVGPoint(); pt.x = p[0]; pt.y = p[1];
+        var gs = svg.querySelectorAll("g.d2-pag"), i, pc;
+        for (i = 0; i < gs.length && amb == null; i++) { pc = gs[i].querySelector(".d2-pag-pc"); try { if (pc && pc.isPointInFill && pc.isPointInFill(pt)) amb = gs[i].getAttribute("data-d2-pag"); } catch (e) {} }
+      }
+      if (par != null) return this.abrirParede({ ambId: par });
+      if (amb != null) return this.abrirPiso(amb);
+      return false;
+    },
     /* ============================================================ PISO */
     abrirPiso: function (ambId) {
       if (!this.ativo() || !UIg()) return false;

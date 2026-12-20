@@ -21,7 +21,7 @@
   var TRANCADA = "O projeto elétrico faz parte do NativBIM Elétrica & Dados: a disciplina não está liberada nesta conta.";
   function liberada() { try { var D = global.BimDisciplinas; return !(D && typeof D.trancada === "function" && D.trancada("eletrica")); } catch (e) { return true; } }
   function lerChave(k) { try { var t = global.localStorage && global.localStorage.getItem(k); return t ? JSON.parse(t) || {} : {}; } catch (e) { return {}; } }
-  function criterios() { var a = lerChave("raerp:bim:eletrica-criterios"), b = lerChave("raerp:bim:eletrica-circuitos-criterios"), o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; if (global.EleAparelhos && global.EleAparelhos.noCriterio) global.EleAparelhos.noCriterio(o); else if (global.EleAparelhos && global.EleAparelhos.cfg && global.EleAparelhos.cfg.mobiliario === false) o.mobiliario = false; return o; }
+  function criterios() { var a = lerChave("raerp:bim:eletrica-criterios"), b = (function () { var EC = global.EleCircuitos, ob = ""; try { ob = String((global.Gestao && global.Gestao._bimSel) || ""); } catch (e0) {} return EC && EC.criteriosGravados ? EC.criteriosGravados(ob) : lerChave("raerp:bim:eletrica-circuitos-criterios"); })(), o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; if (global.EleAparelhos && global.EleAparelhos.noCriterio) global.EleAparelhos.noCriterio(o); else if (global.EleAparelhos && global.EleAparelhos.cfg && global.EleAparelhos.cfg.mobiliario === false) o.mobiliario = false; return o; }
   function avaliar() { var B = global.BIM; return B && B.familiaAvaliar ? function (f, t, i) { return B.familiaAvaliar(f, t, i); } : null; }
 
   function janela(titulo, html) {

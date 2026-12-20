@@ -11,7 +11,8 @@
  * ===================================================================== */
 (function (global) {
   "use strict";
-  function arr(v) { return Array.isArray(v) ? v : []; }
+  /* aceita também NodeList (querySelectorAll): antes o "Salvar" percorria uma lista vazia e gravava {} por cima dos critérios */
+  function arr(v) { return Array.isArray(v) ? v : (v && typeof v !== "string" && typeof v.length === "number" ? Array.prototype.slice.call(v) : []); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function f2(v) { var x = Number(v); return isFinite(x) ? x.toFixed(2).replace(".", ",") : "—"; }
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
@@ -128,7 +129,7 @@
     if (!ov) return;
     ov.addEventListener("click", function (e) {
       var t = e.target; if (!t || !t.hasAttribute) return;
-      if (t.hasAttribute("data-ele-salvar")) { var o = {}; arr(ov.querySelectorAll("[data-ele-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")); if (isFinite(v)) o[i.getAttribute("data-ele-crit")] = v; }); gravarCriterios(o); arr(ov.querySelectorAll("[data-ele-pref]")).forEach(function (i) { if (global.EleAparelhos) global.EleAparelhos.definir(i.getAttribute("data-ele-pref"), i.checked); }); status("Critérios dos pontos elétricos gravados neste aparelho."); criteriosTela(); }
+      if (t.hasAttribute("data-ele-salvar")) { var o = lerCriterios(); arr(ov.querySelectorAll("[data-ele-crit]")).forEach(function (i) { var v = parseFloat(String(i.value).replace(",", ".")); if (isFinite(v)) o[i.getAttribute("data-ele-crit")] = v; }); gravarCriterios(o);   /* MESCLA com o já gravado */ arr(ov.querySelectorAll("[data-ele-pref]")).forEach(function (i) { if (global.EleAparelhos) global.EleAparelhos.definir(i.getAttribute("data-ele-pref"), i.checked); }); status("Critérios dos pontos elétricos gravados neste aparelho."); criteriosTela(); }
       if (t.hasAttribute("data-ele-padrao")) { gravarCriterios({}); status("Critérios dos pontos elétricos: padrão."); criteriosTela(); }
     });
   }

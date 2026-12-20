@@ -113,6 +113,14 @@
     });
     return out;
   }
+  /* os critérios DA OBRA: os que o usuário editou em "Critérios dos pontos elétricos" (gravados neste aparelho, js/eleautoui.js) sobre o padrão. A prancha, a lista de
+     materiais e o memorial leem daqui (⚠ a chave é do APARELHO, não da obra: não existe armazenamento de critérios dos pontos por obra, e inventar um seria dado salvo novo sem migração — ver docs/ pendência; a leitura segue a do lançamento, js/eleautoui.js), para dizerem a mesma altura que o lançamento usou. Sem tela/armazenamento (Node, teste): o padrão. */
+  var CHAVE_PONTOS = "raerp:bim:eletrica-criterios";
+  function criteriosObra(sobre) {
+    var s = sobre;
+    if (s == null) { try { var ls = global.localStorage, t = ls && ls.getItem ? ls.getItem(CHAVE_PONTOS) : null; s = t ? JSON.parse(t) : {}; } catch (e) { s = {}; } }
+    return criterios(s && typeof s === "object" ? s : {});
+  }
   function citar(c) { return (c.item ? c.item + " — " : "") + rotuloNivel(c.nivel); }
 
   /* ------------------------------------------------------------------ CLASSIFICAÇÃO (o tipo do js/esqregras.js → o grupo) */
@@ -285,7 +293,7 @@
     NIVEIS: NIVEIS, CRITERIOS: CRITERIOS, GRUPO: GRUPO, ROT_GRUPO: ROT_GRUPO, APARELHOS: APARELHOS, AR_CONDICIONADO: AR_CONDICIONADO,
     FIXO: FIXO, BANCADA: BANCADA, LAVATORIO: LAVATORIO, PIA: PIA, BOX: BOX, CHUVEIRO: CHUVEIRO,
     NORMA: NORMA, FONTES: { NBR: F_NBR, PROCOBRE: F_PROCOBRE, TCC: F_TCC, SINAPI: F_SINAPI, CEMIG: F_CEMIG, ENG360: F_ENG360 },
-    rotuloNivel: rotuloNivel, citar: citar, criterios: criterios, classificar: classificar,
+    rotuloNivel: rotuloNivel, citar: citar, criterios: criterios, criteriosObra: criteriosObra, classificar: classificar,
     vaIluminacao: vaIluminacao, nLuminarias: nLuminarias, nTug: nTug, regraTug: regraTug, vaTug: vaTug,
     aparelhosDe: aparelhosDe, chuveiroIndefinido: chuveiroIndefinido, placaDe: placaDe, comPlaca: comPlaca, tomadaPara: tomadaPara, tueDe: tueDe, alturaDe: alturaDe, potenciaAr: potenciaAr, arr: arr
   };

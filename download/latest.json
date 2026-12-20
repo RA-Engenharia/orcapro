@@ -1,1 +1,8 @@
-{"versao":"1.2.589","tipo":"silenciosa","zip":"https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.589.zip","notas":"Gravacao segura da modelagem BIM: grava sem travar a cada clique; se o computador recusar, nada se perde e o quadro Modelagem nao gravada permite exportar; conflito com a nuvem com escolha e as duas versoes guardadas; abrir projeto nao apaga a ultima edicao.","instalador":"https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.589/OrcaPRO-IA-Instalador-v1.2.589.exe","sha256":"4775df86981d1999c98c4fcb8a43f7824b8098225239feebee9e1a67f3ff6419"}
+{
+  "versao": "1.2.590",
+  "tipo": "silenciosa",
+  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.590.zip",
+  "notas": "OrcaPRO 1.2.590\n- Prancha eletrica: altura das tomadas pela altura real de cada ponto e pelos criterios da obra.\n- Prancha eletrica: legenda com interruptor intermediario (S4w) e caixa de passagem quando usados.\n- Prancha eletrica: data do carimbo preenchida com a data de emissao; comprimento real do alimentador pode ser informado por obra.\n- Criterios dos circuitos e dos pontos: o botao Salvar passou a gravar os valores.\n- Paginacao de piso e revestimento: recortes sem cor na planta, prancha e PDF.\n- Paginacao: duplo clique na paginacao da planta abre a janela para alterar.",
+  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.590/OrcaPRO-IA-Instalador-v1.2.590.exe",
+  "sha256": "814ff87dee3828b8a2a6c15ad542f0d66e14b133cc164aef06cd2f03292204b9"
+}

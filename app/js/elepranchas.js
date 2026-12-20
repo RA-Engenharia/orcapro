@@ -764,6 +764,8 @@
     al.forEach(function (x) { var d = Math.abs(h - x[1].valor); if (d < bd) { bd = d; best = x; } });
     return { classe: best[0], alt: best[1].valor };
   }
+  /* os critérios DA OBRA (os da análise Z, que já levam o que o usuário editou em "Critérios dos pontos elétricos"); sem eles, o padrão do EleRegras */
+  function critObra(Z, ERc) { var Cz = Z && Z.criterios; return Cz && Cz.alturaMedia && Cz.alturaBaixa && Cz.alturaAlta ? Cz : (ERc && ERc.criteriosObra ? ERc.criteriosObra() : (ERc && ERc.criterios ? ERc.criterios() : {})); }
   function ampDe(p) { var m = /^t(\d+)$/.exec(txt(p.tipoId)); return m ? +m[1] : 10; }
   function condTrecho(Z, byId, t) {
     var o = { F: 0, N: 0, PE: 0, R: 0 }, any = false;
@@ -813,15 +815,17 @@
   /* interruptor: quadradinho + círculo menor; as letras (a em cima, b embaixo, c à direita) em corpo pequeno como o modelo; paralelo = círculo cheio */
   function simInt(D, cx, cy, letras, tipo, ang, flip, sc, pref, emb, lopt) {
     var f = xfm(cx, cy, ang);
+    /* o INTERMEDIÁRIO (S4w) leva um X dentro do círculo: sem isso ele era igual ao simples (planta e legenda) */
+    function xis(ccx, ccy, rr) { if (tipo !== "i") return; lnL(D, f, ccx - rr * 0.72, ccy - rr * 0.72, ccx + rr * 0.72, ccy + rr * 0.72, "ELE-PONTO-INT"); lnL(D, f, ccx - rr * 0.72, ccy + rr * 0.72, ccx + rr * 0.72, ccy - rr * 0.72, "ELE-PONTO-INT"); }
     if (letras.length === 1 && tipo !== "p" && lopt && lopt.lat) {
       /* o do modelo: caixinha na parede, um 'cotovelo' lateral e o círculo (r = 1,5 mm) deslocado ao lado do eixo do eletroduto, com o circuito e a letra DENTRO ("1K") */
       var sy = flip ? 1 : -1, bx1 = emb ? 0.45 : 0, tx1 = (pref ? pref : "") + letras[0], w1 = AP().largTexto(tx1, 1) || 1, t0 = Math.min(2.0, 2.6 / w1), tam = hPl(t0), r1 = tam > t0 + 1e-9 ? Math.max(1.5, w1 * tam / 2 + 0.3) : 1.5, cxl = 2.7 + r1, cyl = (1.0 + r1) * sy, pc = f(cxl, cyl);   /* ⚠ só com o piso de 2 mm (letra subiu) o círculo cresce para o "1K" caber dentro; sem piso, o r = 1,5 mm do modelo */
       if (!sc) { sqL(D, f, bx1, -0.7, 1.0, 1.4, "ELE-PONTO-INT"); lnL(D, f, bx1 + 1.0, 0, 1.8, 0, "ELE-PONTO-INT"); }
-      lnL(D, f, 1.8, 0, 1.8, cyl, "ELE-PONTO-INT"); lnL(D, f, 1.8, cyl, cxl - r1, cyl, "ELE-PONTO-INT"); ciL(D, f, cxl, cyl, r1, "ELE-PONTO-INT");
+      lnL(D, f, 1.8, 0, 1.8, cyl, "ELE-PONTO-INT"); lnL(D, f, 1.8, cyl, cxl - r1, cyl, "ELE-PONTO-INT"); ciL(D, f, cxl, cyl, r1, "ELE-PONTO-INT"); xis(cxl, cyl, r1);
       T(D, pc[0], pc[1], tx1, tam, { al: "C", meio: true });
       return { c: pc, r: r1, texto: tx1, tam: tam };
     }
-    if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.7, 1.0, 1.4, "ELE-PONTO-INT"); lnL(D, f, bx + 1.0, 0, 2.3, 0, "ELE-PONTO-INT"); } ciL(D, f, 3.8, 0, 1.45, "ELE-PONTO-INT");
+    if (!sc) { var bx = emb ? 0.45 : 0; sqL(D, f, bx, -0.7, 1.0, 1.4, "ELE-PONTO-INT"); lnL(D, f, bx + 1.0, 0, 2.3, 0, "ELE-PONTO-INT"); } ciL(D, f, 3.8, 0, 1.45, "ELE-PONTO-INT"); xis(3.8, 0, 1.45);
     if (tipo === "p") discoL(D, f, 3.8, 0, 1.45, C_INT, "ELE-PONTO-INT");
     if (letras.length > 1 && tipo !== "p") { if (letras.length === 2) lnL(D, f, 2.35, 0, 5.25, 0, "ELE-PONTO-INT"); else { lnL(D, f, 3.8, 0, 3.8, -1.45, "ELE-PONTO-INT"); lnL(D, f, 3.8, 0, 5.0, 0.7, "ELE-PONTO-INT"); lnL(D, f, 3.8, 0, 2.6, 0.7, "ELE-PONTO-INT"); } }
     var n0 = letras.length, fy = flip ? -1 : 1, pos = n0 === 1 ? [[4.9, -2.3 * fy]] : (n0 === 2 ? (lopt && lopt.pos2 ? lopt.pos2 : [[4.9, -2.1 * fy], [4.9, 2.4 * fy]]) : [[2.4, -2.4], [1.6, 2.2], [6.1, 0.2]]);
@@ -850,7 +854,7 @@
       else if (k === "int") simInt(D, cx - 3, cy, r.letras, r.tipo, 0);
       else if (k === "tue") simPontoForca(D, cx - 2.7, cy, false, 0);
       else if (k === "ld") { simPontoForca(D, cx - 2.7, cy, true, 0); T(D, cx - 4.5, cy + 3.4, "h=\"x\"m", hPl(1.5)); }
-      else if (k === "cp") R(D, cx - 3, cy - 1.5, 6, 3, "ELE-PONTO");
+      else if (k === "cp") R(D, cx - 1.1, cy - 1.1, 2.2, 2.2, "ELE-PONTO");   /* o mesmo quadrado vazado que a planta desenha na caixa de passagem */
       else if (k === "qd") { R(D, cx - 3.5, cy - 1.15, 7, 2.3, "ELE-PONTO"); D.cheio([[cx - 3.5, cy + 1.15], [cx + 3.5, cy - 1.15], [cx + 3.5, cy + 1.15]], C_QD, cm("ELE-PONTO")); L(D, cx - 6.5, cy, cx - 3.5, cy, "ELE-PONTO"); L(D, cx + 3.5, cy, cx + 6.5, cy, "ELE-PONTO"); }
       else if (k === "el") L(D, cx - 6, cy, cx + 6, cy, "ELE-ELETRODUTO");
       else if (k === "elw") L(D, cx - 6, cy, cx + 6, cy, "ELE-ELETRODUTO-PAR");
@@ -875,9 +879,11 @@
     it.push({ k: "tue", t: "Ponto de Força (tomada de uso específico), a \"x\" cm do piso acabado" }); it.push({ k: "ld", h2: 10.4, t: "Ponto de Força com saída de fio (ligação direta), a \"x\" cm do piso acabado" });
     it.push({ k: "int", tipo: "s", letras: ["a"], h2: 8, t: "Interruptor simples de uma seção" }); it.push({ k: "int", tipo: "s", letras: ["a", "b"], h2: 11, t: "Conjunto de 2 Interruptores simples" });
     it.push({ k: "int", tipo: "s", letras: ["a", "b", "c"], h2: 12, t: "Conjunto de 3 Interruptores simples" }); it.push({ k: "int", tipo: "p", letras: ["a"], h2: 8, t: "Interruptor paralelo (three-way)" });
+    it.push({ k: "int", tipo: "i", letras: ["a"], h2: 8, t: "Interruptor intermediário (four-way) - S4w" });
     it.push({ k: "cond", t: "Condutores Neutro, Fase, Terra e Retorno, respectivamente" });
     it.push({ k: "luz", h2: 12, t: "Ponto de luz embutido no teto" }); it.push({ k: "luzp", h2: 12, t: "Ponto de luz na parede, a \"x\" cm do piso acabado" });
     it.push({ k: "el", t: "Eletroduto corrugado flexível sobre o forro ou na laje (teto)" }); it.push({ k: "elw", t: "Eletroduto corrugado flexível embutido na parede" }); it.push({ k: "elp", t: "Eletroduto embutido no piso" });
+    it.push({ k: "cp", t: "Caixa de passagem" }); it.push({ k: "sb", t: "Subida / descida de eletroduto na parede" });
     it.push({ k: "qd", h2: 9, t: "Quadro de distribuição de luz e força embutido" }); it.push({ k: "med", t: "Caixa para medidor" });
     return it;
   }
@@ -888,7 +894,7 @@
     if (!uso) return itens;
     var chave = function (r) {
       if (r.k === "tug") return "tug:" + r.classe + ":" + r.amp + ":" + (r.piso ? 1 : 0);
-      if (r.k === "int") return "int:" + (r.tipo === "p" ? "p:1" : "s:" + r.letras.length);
+      if (r.k === "int") return "int:" + (r.tipo === "p" ? "p:1" : r.tipo === "i" ? "i:1" : "s:" + r.letras.length);
       return r.k;
     };
     var f = itens.filter(function (r) { return uso[chave(r)]; });
@@ -897,7 +903,7 @@
   /* a legenda da planta (os símbolos do modelo aprovado: só os usados, ou todos com `completa`) para a coluna da prancha fundida, com o piso de texto dela (2 mm) */
   function legendaPlantaRef(D, x, y, W, Z, tmin, uso, completa) {
     var ant = TMIN_PL; TMIN_PL = fin(tmin) ? tmin : 2.0;
-    try { var ERc = dep("EleRegras", "./eleregras.js"), C0 = ERc && ERc.criterios ? ERc.criterios() : {}; return legendaPlanta(D, AP(), x, y, W, completa ? itensLegendaCompleta(C0) : itensLegendaUsados(itensLegendaCompleta(C0), uso), Z); }
+    try { var ERc = dep("EleRegras", "./eleregras.js"), C0 = critObra(Z, ERc); return legendaPlanta(D, AP(), x, y, W, completa ? itensLegendaCompleta(C0) : itensLegendaUsados(itensLegendaCompleta(C0), uso), Z); }
     finally { TMIN_PL = ant; }
   }
   /* escala da planta que cabe na região (a maior das PL.escalasU); null = nem a 1:250 */
@@ -918,7 +924,7 @@
      (nº do circuito acima), símbolos azuis ENCOSTADOS na face da parede e voltados para dentro do ambiente, QD dentro da espessura da parede, rótulos empilhados.
      O traçado é só REPRESENTAÇÃO: os metros de eletroduto e de cabo das listas vêm do modelo 3D. */
   function folhaPlantaRef(c, pav, reg) {
-    var D = c.D, a = reg, A0 = AP(), Z = c.A, LE = Z.leitura || {}, ERc = dep("EleRegras", "./eleregras.js"), C0 = ERc && ERc.criterios ? ERc.criterios() : {}, ER0 = ERc;
+    var D = c.D, a = reg, A0 = AP(), Z = c.A, LE = Z.leitura || {}, ERc = dep("EleRegras", "./eleregras.js"), C0 = critObra(Z, ERc), ER0 = ERc;
     var bb = caixaPlanta(Z, pav); if (!bb) return { escala: "SEM ESCALA" };
     var x0 = bb.x0, x1 = bb.x1, z0 = bb.z0, z1 = bb.z1;
     var Wd = a.w - 16, Hd = a.h - 24, esc = PL.escalasU[PL.escalasU.length - 1];
@@ -1004,7 +1010,7 @@
     try { return plantaRefCorpo(D, Z, pav, o); } finally { TMIN_PL = ant; }
   }
   function plantaRefCorpo(D, Z, pav, o) {
-    var A0 = AP(), LE = Z.leitura || {}, ERc = dep("EleRegras", "./eleregras.js"), C0 = ERc && ERc.criterios ? ERc.criterios() : {}, ER0 = ERc;
+    var A0 = AP(), LE = Z.leitura || {}, ERc = dep("EleRegras", "./eleregras.js"), C0 = critObra(Z, ERc), ER0 = ERc;
     var walls = Object.keys(LE.porParede || {}).map(function (k) { return LE.porParede[k]; }).filter(function (w) { return (w.pav || 0) === pav.k && arr(w.pts).length >= 3; });
     var ambs = arr(LE.ambientes).filter(function (x) { return (x.pav || 0) === pav.k; });
     var k = o.k, x0 = o.x0, z0 = o.z0, ox = o.ox, oy = o.oy, areaD = o.areaD, marca = typeof o.marca === "function" ? o.marca : function () {}, rapidoPl = !!o.rapido;
@@ -1115,7 +1121,7 @@
          as luminárias do forro alto (altura contada do pavimento de cima, 2,77 m) caíam como "baixas" no meio da sala: viravam arandela
          sem parede, desenhadas EM CIMA da luminária do forro baixo no mesmo X,Z, e as ligações delas, presas dentro do outro símbolo, saíam em
          zigue-zague. Longe de parede, luminária é sempre de teto (ou pendente) */
-      var hh1 = fin(p.h) ? p.h - (fin(cota) ? cota : 0) : 0.3, parede = p.kind === "luz" && !!(amb0 && fin(amb0.pe) && fin(p.h) && hh1 < amb0.pe - 0.3) && !!face(px, pz, am);
+      var hh1 = fin(p.h) ? p.h : 0.3, parede = p.kind === "luz" && !!(amb0 && fin(amb0.pe) && fin(p.h) && hh1 < amb0.pe - 0.3) && !!face(px, pz, am);
       /* ⚠ a arandela de FORA (a da fachada, sem ambiente no modelo — 18/12/2026): baixa (até 2,50 m do piso) e com a caixa DENTRO da espessura de uma
          parede é luminária de parede, voltada para fora (a face mais perto da caixa, a externa). Antes saía como ponto de teto: um círculo de 4,2 mm por cima
          do interruptor da porta, e a ligação da luminária da sala até o interruptor entrava nele (test-ele-pranchas, defeito 2) */
@@ -1479,26 +1485,37 @@
           var op2 = [[[4.9, -2.1 * fy2], [4.9, 2.4 * fy2]], [[4.9, -2.85 * fy2], [4.9, 3.25 * fy2]], [[4.9, 2.4], [7.2, 2.4]], [[4.9, -2.4], [7.2, -2.4]], [[6.4, -2.1 * fy2], [6.4, 2.4 * fy2]]];
           for (var i2 = 0; i2 < op2.length && !loptI; i2++) if (livre2(op2[i2])) loptI = { pos2: op2[i2] };
         }
-        legUso["int:" + (it0.tipo === "p" ? "p:1" : "s:" + Math.min(nmI, 3))] = 1;
+        legUso["int:" + (it0.tipo === "p" ? "p:1" : it0.tipo === "i" ? "i:1" : "s:" + Math.min(nmI, 3))] = 1;
         var retI = simInt(D, q[0], q[1], letrasI, it0.tipo, ang, flipI, sc, prefI, emb, loptI);
         if (retI) diag.ints.push({ id: p.id, c: retI.c, r: retI.r, texto: retI.texto, tam: retI.tam });
       } else if (p.kind === "tue" && p.direta) { legUso.ld = 1; simPontoForca(D, q[0], q[1], true, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
       else if (p.kind === "tue") { legUso.tue = 1; simPontoForca(D, q[0], q[1], false, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
-      else { var ca = classeAlt(fin(p.h) ? p.h - (fin(cota) ? cota : 0) : 0.3, C0); legUso["tug:" + (sm.piso ? "baixa" : ca.classe) + ":" + (ampDe(p) === 20 ? 20 : 10) + ":" + (sm.piso ? 1 : 0)] = 1; simTomada(D, q[0], q[1], ca.classe, ampDe(p), sm.piso, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
+      else { var ca = classeAlt(fin(p.h) ? p.h : 0.3, C0); legUso["tug:" + (sm.piso ? "baixa" : ca.classe) + ":" + (ampDe(p) === 20 ? 20 : 10) + ":" + (sm.piso ? 1 : 0)] = 1; simTomada(D, q[0], q[1], ca.classe, ampDe(p), sm.piso, ang, sc, emb); rotPts.push({ sm: sm, l1: cid, l2: vaT }); }
       diag.simbolos.push({ id: p.id, kind: p.kind, parede: sm.parede, caixa: sm.caixa, caixaC: sm.caixa ? [sm.q[0] - sm.nrm[0] * 0.55, sm.q[1] - sm.nrm[1] * 0.55] : null, forma: sm.forma, q: sm.q, nrm: sm.nrm, real: sm.real, amb: sm.am ? sm.am.id : p.amb, fora: !!sm.fora });
     });
     /* ⚠ cota de altura "h=1,20 m" nos pontos de PAREDE (19/12/2026): arandela, tomada média e alta, ponto de força (a baixa é a do padrão, 30 cm, na legenda). É etiqueta COMPLEMENTAR:
-       mesma busca de lugar livre dos rótulos, sem máscara; sem lugar livre some e é contada (diag.altSemLugar) — nunca cobre traço nem texto. A altura é a do modelo (p.h menos a cota do pavimento) */
+       mesma busca de lugar livre dos rótulos, sem máscara; sem lugar livre some e é contada (diag.altSemLugar) — nunca cobre traço nem texto. A altura é a do modelo (p.h, já relativa ao pavimento) */
     diag.alturas = [];
     simbolos.forEach(function (sm) {
-      var p = sm.p, hP = fin(p.h) ? p.h - (fin(cota) ? cota : 0) : null, par = false;
+      var p = sm.p, hP = fin(p.h) ? p.h : null, par = false;   /* p.h já é relativo ao pavimento (não descontar a cota de novo) */
       if (hP == null || hP <= 0) return;
-      if (p.kind === "luz") par = !!sm.parede; else if (p.kind === "tue") par = true; else if (p.kind === "tomada" || p.kind === "tug" || (p.kind !== "interruptor" && p.kind !== "luz")) par = !sm.piso && classeAlt(hP, C0).classe !== "baixa";
+      if (p.kind === "luz") par = !!sm.parede; else if (p.kind === "tue") par = true; else if (p.kind === "tomada" || p.kind === "tug" || (p.kind !== "interruptor" && p.kind !== "luz")) par = !sm.piso && (classeAlt(hP, C0).classe !== "baixa" || (C0.alturaBaixa && fin(C0.alturaBaixa.valor) && Math.abs(hP - C0.alturaBaixa.valor) > 0.005));   /* a baixa fora do padrão da obra também leva a cota */
       if (!par) return;
       var tx = "h=" + br(hP, 2) + " m"; diag.alturas.push({ id: p.id, h: hP, texto: tx });
       rotPts.push({ sm: sm, l1: tx, l2: "", lum: true, alt: true });
     });
     if (qdPos) { var angQ = qdFace ? Math.atan2(qdFace.nz, qdFace.nx) : 0; simQuadro(D, qdPos[0], qdPos[1], angQ, 0.15 * k, 0.28 * k); uso.qd++; legUso.qd = 1; qdTexto = [qdPos[0] + (qdFace ? qdFace.nx : 0) * 8, qdPos[1] + (qdFace ? qdFace.nz : 0) * 8]; diag.simbolos.push({ id: "QD", kind: "qd", caixa: true, forma: nodes.QD.f, q: qdPos, nrm: qdFace ? [qdFace.nx, qdFace.nz] : [1, 0], real: qdPos, amb: Z.quadro.amb }); }
+    /* ⚠ CAIXA DE PASSAGEM (elecp-) no pavimento: quadrado vazado de 2,2 mm (o mesmo da legenda), na pena dos pontos; a legenda só a mostra quando ela está aqui */
+    /* cada caixa em UM pavimento só, pela MESMA regra do eletroduto (EleCircuitos pavDoTrecho): até 0,30 m acima do piso de um pavimento ainda é o forro/a laje do de BAIXO — assim a caixa de teto fica na mesma planta que os eletrodutos ligados a ela. O quadrado entra nos obstáculos dos rótulos */
+    var fixosCp = [];
+    function pavDeY(yv) { var kk = 0, bc = -1e18; arr(LE.pavimentos).forEach(function (pv0, i0) { var c0 = Number(pv0 && pv0.cota); if (fin(c0) && yv >= c0 + 0.3 - 1e-6 && c0 > bc) { bc = c0; kk = i0; } }); return kk; }
+    arr(G.nos).forEach(function (nd) {
+      if (!nd || nd.tipo !== "caixa" || !/^elecp-/.test(txt(nd.ref)) || !nd.p) return;
+      var yN = Number(nd.p[1]); if (!fin(yN) || pavDeY(yN) !== pav.k) return;
+      var qN = P(nd.p[0], nd.p[2]); R(D, qN[0] - 1.1, qN[1] - 1.1, 2.2, 2.2, "ELE-PONTO"); uso.cp++; legUso.cp = 1;
+      fixosCp.push({ t: "c", c: qN, r: 1.6 });
+    });
+    function tocaCp(bx, inf) { for (var ic = 0; ic < fixosCp.length; ic++) if (caixaToca(bx, fixosCp[ic], inf)) return true; return false; }
     var marcasBox = [], hN = 2.4, blocosPlan = [];   /* blocos dos ambientes (nome, área...) PLANEJADOS: só são escritos depois das chamadas, e cedem lugar a elas */
     var PM = 0.8, SM = 1.05;   /* passo e meia-altura das marcas de condutor (medidas no PDF do modelo: traço de 2,05 mm, passo de 0,75-0,8 mm) */
     function segSeg(a, b, c0, d0) {
@@ -1595,6 +1612,7 @@
       if (!caixaNoAmb(box, cd.am)) return false;
       if (!livreG(box, 0.25) && !(cd.masc && mascaraCabe(box))) return false;
       for (i = 0; i < simbolos.length; i++) if (caixaToca(box, simbolos[i].forma, 0.6)) return false;
+      if (tocaCp(box, 0.6)) return false;
       if (!cd.ext && (!pip(A, cd.am.pts) || !pip([(A[0] + T[0]) / 2, (A[1] + T[1]) / 2], cd.am.pts))) return false;   /* a chamada fica no mesmo ambiente, sem atravessar parede */
       /* a ponta encosta só no próprio trecho: a 2 mm ou mais de qualquer outro eletroduto (medido no começo, com pontaOk) */
       /* a linha de chamada não cruza traço (nenhum outro eletroduto, símbolo desenhado, parede), texto, símbolo nem outra chamada */
@@ -1859,6 +1877,7 @@
         for (i = 0; i < blocosPlan.length && ok; i++) if (blocosPlan[i] !== self && blocosPlan[i].box && boxToca(bx, blocosPlan[i].box, 0.5)) ok = false;
         if (!ok || tbToca(b[0], b[1], b[2], b[3])) continue;
         for (i = 0; i < simbolos.length && ok; i++) if (caixaToca(bx, simbolos[i].forma, 0.5)) ok = false;
+        if (ok && tocaCp(bx, 0.5)) ok = false;
         if (!ok) continue;
         var stp = ++carimboN, c0 = Math.floor(b[0] / CEL), c1 = Math.floor(b[2] / CEL), r0 = Math.floor(b[1] / CEL), r1 = Math.floor(b[3] / CEL);
         for (var cx = c0; cx <= c1 && ok; cx++) for (var cy = r0; cy <= r1 && ok; cy++) {
@@ -2004,6 +2023,7 @@
           if (box[0] < areaD[0] || box[2] > areaD[2] || box[1] < areaD[1] || box[3] > areaD[3]) continue;
           if (sm.caixa) for (var ic = 0; ic < 4 && ok; ic++) { var cxx = ic % 2 ? box[2] : box[0], cyy = ic < 2 ? box[1] : box[3]; if ((cxx - sm.q[0]) * sm.nrm[0] + (cyy - sm.q[1]) * sm.nrm[1] < 0.3) ok = false; }
           for (var is = 0; is < simbolos.length && ok; is++) if (caixaToca(box, simbolos[is].forma, 0.5)) ok = false;
+          if (ok && tocaCp(box, 0.5)) ok = false;
           if (ok && livreG(box, 0.2, true)) { bd = d2; best = [cx, cy]; }
         }
         if (best) res = { d2: bd, c: best, hh: hh, w: w, h2: h2 };
@@ -2018,6 +2038,7 @@
           if (bxM[0] < areaD[0] || bxM[2] > areaD[2] || bxM[1] < areaD[1] || bxM[3] > areaD[3]) continue;
           if (tbToca(bxM[0] - 0.3, bxM[1] - 0.3, bxM[2] + 0.3, bxM[3] + 0.3) || cruzaParede(bxM) || cruzaFiacao(bxM)) continue;
           for (var isM = 0; isM < simbolos.length && okM; isM++) if (caixaToca(bxM, simbolos[isM].forma, 0.5)) okM = false;
+          if (okM && tocaCp(bxM, 0.5)) okM = false;
           if (okM) { bdM = d2M; bM = [cxM, cyM]; }
         }
         if (bM) { res = { d2: bdM, c: bM, hh: hhM, w: wM, h2: hM }; D.fundo(bM[0] - wM / 2 - 0.3, bM[1] - hM / 2 - 0.3, wM + 0.6, hM + 0.6, "#ffffff"); diag.rotMascara = (diag.rotMascara || 0) + 1; }

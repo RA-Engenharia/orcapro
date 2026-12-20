@@ -107,7 +107,7 @@
     /* TARJA PRETA NO PDF (15/11/2026). Roteiro do defeito: o PDF em lote abre numa JANELA NOVA que só tem este <style>; as classes que o app pinta com o css/ da tela
        (paginação de piso: recorte e bolha; o aviso "REPAGINAR") ficavam SEM regra e o <path> sem fill sai PRETO no SVG — um bloco preto cobrindo o texto. Cada classe de
        forma sem fill do js/desenho2d.js precisa de regra aqui (tools/test-folha-sem-tarja.js confere), e o que escapar das classes d2-pag-* vira SEM preenchimento, nunca preto (a regra geral por tag foi tirada: apagava o preenchimento das setas e marcas de corte). */
-    '.pv-vp .d2-pag-rec{fill:#f4dcb4;stroke:none}.pv-vp .d2-pag-bol{fill:#f0b3b3;stroke:none}.pv-vp .d2-pag-pc{stroke:#6b7682;stroke-linejoin:miter;fill:none}.pv-vp .d2-pag-rev{stroke:#1a6cb5;fill:none}' +
+    '.pv-vp .d2-pag-rec{fill:none;stroke:none}.pv-vp .d2-pag-bol{fill:none;stroke:none}.pv-vp .d2-pag-pc{stroke:#6b7682;stroke-linejoin:miter;fill:none}.pv-vp .d2-pag-rev{stroke:#1a6cb5;fill:none}' +
     '.pv-vp .d2-pag-velha .d2-pag-pc,.pv-vp .d2-pag-velha .d2-pag-rev{stroke:#b42318}.pv-vp .d2-pag-aviso{fill:#b42318;font-family:Arial,Helvetica,sans-serif;font-weight:600}' +
     ':where(.pv-vp [class*="d2-pag-"]:not([fill])){fill:none}' +
     /* COTAS SEM LINHA DE CHAMADA NO PDF (16/11/2026). Roteiro do defeito: as cotas por referência (P7, js/bimanot.js: classes a7-l, a7-marca, a7-cheio, a7-tx…), os identificadores (d2-ident-*) e

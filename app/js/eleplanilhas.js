@@ -39,6 +39,7 @@
     return null;
   }
   function arr(v) { return Array.isArray(v) ? v : []; }
+  function hoje() { var d = new Date(), z = function (k) { return ("0" + k).slice(-2); }; return z(d.getDate()) + "/" + z(d.getMonth() + 1) + "/" + d.getFullYear(); }   /* data de emissão quando o usuário não pôs uma */
   function txt(v) { var s = v == null ? "" : String(v); return /\b(undefined|NaN|null|Infinity)\b/.test(s) ? s.replace(/\b(undefined|NaN|null|Infinity)\b/g, "[valor indefinido]") : s; }
   function fin(v) { return typeof v === "number" && isFinite(v); }
   function sec(S) { return fin(S) ? S : "-"; }
@@ -68,7 +69,7 @@
     var T = TB();
     ws.mergeCells(1, 1, 1, ate); var c1 = ws.getCell(1, 1); c1.value = "RA ENGENHARIA — " + titulo; c1.font = { bold: true, size: 14, color: { argb: branco } }; preenche(c1, navy); c1.alignment = { vertical: "middle" }; ws.getRow(1).height = 26;
     ws.mergeCells(2, 1, 2, ate); var c2 = ws.getCell(2, 1);
-    c2.value = txt([opc.obra || "[OBRA]", (opc.numero || "[Nº DO DOCUMENTO]") + " " + (opc.revisao || "R00"), opc.data || "", opc.responsavel ? "RT: " + opc.responsavel + (opc.registro ? " — " + opc.registro : "") : "RT: [RESPONSÁVEL TÉCNICO]"].filter(Boolean).join(" · "));
+    c2.value = txt([opc.obra || "[OBRA]", (opc.numero || "[Nº DO DOCUMENTO]") + " " + (opc.revisao || "R00"), txt(opc.data).trim() || hoje(), opc.responsavel ? "RT: " + opc.responsavel + (opc.registro ? " — " + opc.registro : "") : "RT: [RESPONSÁVEL TÉCNICO]"].filter(Boolean).join(" · "));
     c2.font = { bold: true, color: { argb: navy } }; preenche(c2, cinza);
     ws.mergeCells(3, 1, 3, ate); var c3 = ws.getCell(3, 1); c3.value = txt(T.NORMA.ressalva); c3.font = { italic: true, size: 9, color: { argb: "FF64748B" } }; c3.alignment = { wrapText: true, vertical: "top" }; ws.getRow(3).height = 40;
     return 5;
