@@ -9590,11 +9590,29 @@ instVet.cacheInst = rI && rI.info ? rI.info.cacheArq || null : null;
 if (rI && rI.ok) {
 var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 2, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 2 }; };
 (rI.cortes || []).forEach(function (c) { var es2 = estS(c.u); if (es2) c.inst = es2; if (!p6Tag) { delete c.t; delete c.u; } cortes.push(c); instVet.solidos++; });
+var porPeca = {}, ordPeca = [], simpl = (typeof window !== 'undefined' && window.BimFluidez) && window.BimFluidez.simplificarTracos;
 (rI.linhas || []).forEach(function (l, il) {
 var ud2 = (rI.linhasUd || [])[il] || {}, es3 = estS(ud2.u);
+if (simpl && es3 && es3.k === 'louca') {
+var kp = String(ud2.u == null ? '' : ud2.u);
+if (!porPeca[kp]) { porPeca[kp] = { l: [], i: [] }; ordPeca.push(kp); }
+porPeca[kp].l.push(l); porPeca[kp].i.push(il); return;
+}
 linhas.push(l); linhasIfc.push((rI.linhasIfc || [])[il] || ''); instVet.solidos++;
 if (p6Tag) linhasUd.push(es3 ? { t: ud2.t, u: ud2.u, inst: es3 } : ud2);
 });
+var lcAntes = 0, lcDepois = 0, lcT0 = performance.now();
+ordPeca.forEach(function (kp) {
+var g = porPeca[kp], rs; lcAntes += g.l.length;
+try { rs = simpl(g.l, 0.003); } catch (eSp) { rs = null; }
+if (!rs || !rs.linhas) rs = { linhas: g.l, origem: g.l.map(function (_, q) { return q; }) };
+rs.linhas.forEach(function (l, q) {
+var il = g.i[rs.origem[q]] != null ? g.i[rs.origem[q]] : g.i[0], ud2 = (rI.linhasUd || [])[il] || {};
+linhas.push(l); linhasIfc.push((rI.linhasIfc || [])[il] || ''); instVet.solidos++; lcDepois++;
+if (p6Tag) linhasUd.push({ t: ud2.t, u: ud2.u, inst: estS(ud2.u) });
+});
+});
+if (lcAntes) instVet.loucaTracos = { antes: lcAntes, depois: lcDepois, pecas: ordPeca.length, ms: Math.round(performance.now() - lcT0) };
 }
 }
 } catch (eI) { instVet.erro = String(eI && eI.message || eI); }
@@ -14973,7 +14991,12 @@ S._sigGeo = function () {
 var BF = window.BimFluidez; if (!BF || !BF.assinaturaCena || !S.modelRoot) return null;
 var cx0 = null; try { cx0 = S._cxMain ? S._cxMain.estado() : null; } catch (_) { cx0 = null; }
 var rem = S._remEd ? Object.keys(S._remEd).filter(function (k) { return S._remEd[k]; }).sort().join(',') : '';
-return BF.assinaturaCena(S.modelRoot, { extra: [S._partesVersao || 0, cx0 && cx0.on ? JSON.stringify([cx0.min, cx0.max]) : '-', rem, (S.modelos || []).length, (S.elementos || []).length] });
+var extra = [S._partesVersao || 0, cx0 && cx0.on ? JSON.stringify([cx0.min, cx0.max]) : '-', rem, (S.modelos || []).length, (S.elementos || []).length];
+var chv = JSON.stringify(extra), agora = performance.now(), mm = S._sigGeoMemo;
+if (mm && mm.chv === chv && mm.root === S.modelRoot && agora - mm.em < 250) return mm.sig;
+var sig = BF.assinaturaCena(S.modelRoot, { extra: extra });
+S._sigGeoMemo = { chv: chv, root: S.modelRoot, em: agora, sig: sig };
+return sig;
 };
 S._sigVis = function () {
 var BF = window.BimFluidez; if (!BF || !BF.assinaturaCena || !S.modelRoot) return null;

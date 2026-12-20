@@ -12804,11 +12804,33 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
                (chave "fundo": desenhada antes dos cortes — js/bimmodelovista.js classificar) */
             var estS = function (u) { if (sisDe[u]) return { k: 'p4acess', pena: 2, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 2 }; };
             (rI.cortes || []).forEach(function (c) { var es2 = estS(c.u); if (es2) c.inst = es2; if (!p6Tag) { delete c.t; delete c.u; } cortes.push(c); instVet.solidos++; });
+            /* ⚠ PESO DA LOUÇA (20/12/2026): os traços da louça (bacia, cuba, caixa sifonada…) saem da malha no detalhe
+               máximo — ~6 mil por vaso, e cada peça a mais pesava a planta inteira (SVG, cortes, o mouse sobre ela).
+               Por peça, viram poucas linhas (BimFluidez.simplificarTracos, 3 mm). O registro (contorno preto) fica como
+               veio. instVet.loucaTracos guarda antes/depois para a medição. */
+            var porPeca = {}, ordPeca = [], simpl = (typeof window !== 'undefined' && window.BimFluidez) && window.BimFluidez.simplificarTracos;
             (rI.linhas || []).forEach(function (l, il) {
               var ud2 = (rI.linhasUd || [])[il] || {}, es3 = estS(ud2.u);
+              if (simpl && es3 && es3.k === 'louca') {
+                var kp = String(ud2.u == null ? '' : ud2.u);
+                if (!porPeca[kp]) { porPeca[kp] = { l: [], i: [] }; ordPeca.push(kp); }
+                porPeca[kp].l.push(l); porPeca[kp].i.push(il); return;
+              }
               linhas.push(l); linhasIfc.push((rI.linhasIfc || [])[il] || ''); instVet.solidos++;
               if (p6Tag) linhasUd.push(es3 ? { t: ud2.t, u: ud2.u, inst: es3 } : ud2);
             });
+            var lcAntes = 0, lcDepois = 0, lcT0 = performance.now();
+            ordPeca.forEach(function (kp) {
+              var g = porPeca[kp], rs; lcAntes += g.l.length;
+              try { rs = simpl(g.l, 0.003); } catch (eSp) { rs = null; }
+              if (!rs || !rs.linhas) rs = { linhas: g.l, origem: g.l.map(function (_, q) { return q; }) };
+              rs.linhas.forEach(function (l, q) {
+                var il = g.i[rs.origem[q]] != null ? g.i[rs.origem[q]] : g.i[0], ud2 = (rI.linhasUd || [])[il] || {};
+                linhas.push(l); linhasIfc.push((rI.linhasIfc || [])[il] || ''); instVet.solidos++; lcDepois++;
+                if (p6Tag) linhasUd.push({ t: ud2.t, u: ud2.u, inst: estS(ud2.u) });
+              });
+            });
+            if (lcAntes) instVet.loucaTracos = { antes: lcAntes, depois: lcDepois, pecas: ordPeca.length, ms: Math.round(performance.now() - lcT0) };
           }
         }
       } catch (eI) { instVet.erro = String(eI && eI.message || eI); }
@@ -19560,7 +19582,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var BF = window.BimFluidez; if (!BF || !BF.assinaturaCena || !S.modelRoot) return null;
     var cx0 = null; try { cx0 = S._cxMain ? S._cxMain.estado() : null; } catch (_) { cx0 = null; }
     var rem = S._remEd ? Object.keys(S._remEd).filter(function (k) { return S._remEd[k]; }).sort().join(',') : '';
-    return BF.assinaturaCena(S.modelRoot, { extra: [S._partesVersao || 0, cx0 && cx0.on ? JSON.stringify([cx0.min, cx0.max]) : '-', rem, (S.modelos || []).length, (S.elementos || []).length] });
+    var extra = [S._partesVersao || 0, cx0 && cx0.on ? JSON.stringify([cx0.min, cx0.max]) : '-', rem, (S.modelos || []).length, (S.elementos || []).length];
+    /* ⚠ MOUSE NA PLANTA (20/12/2026): o passar do mouse na planta pede os níveis (Bim2D.def → niveis → pavimentos2d) a
+       CADA movimento, e esta assinatura percorre todas as malhas — 68 ms por movimento na casa de exemplo, 127 ms com a
+       bacia selecionada; com louças e caixas na planta o mouse arrastava. Mesma chave barata (versão do editor, corte,
+       removidos, contagens) dentro de 250 ms = a mesma assinatura. Qualquer edição troca a versão e a chave na hora;
+       o que não passa pelo editor (mover um IFC inteiro) aparece no máximo 250 ms depois. */
+    var chv = JSON.stringify(extra), agora = performance.now(), mm = S._sigGeoMemo;
+    if (mm && mm.chv === chv && mm.root === S.modelRoot && agora - mm.em < 250) return mm.sig;
+    var sig = BF.assinaturaCena(S.modelRoot, { extra: extra });
+    S._sigGeoMemo = { chv: chv, root: S.modelRoot, em: agora, sig: sig };
+    return sig;
   };
   /* a mesma, com a VISIBILIDADE e os MATERIAIS de cada malha (o que a vista 2D enxerga: ocultar, isolar, 4D, fase) — a
      chave do desenho de antemão das vistas 2D (js/bim2dui.js _chaveAntes) */

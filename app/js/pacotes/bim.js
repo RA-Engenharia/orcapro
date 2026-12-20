@@ -141542,7 +141542,89 @@ if (o.buffer && o.BYTES_PER_ELEMENT) return o.slice();
 var r = {}; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = copia(o[k], prof + 1);
 return r;
 }
-var BimFluidez = { Hash: Hash, assinaturaCena: assinaturaCena, Memo: Memo, Fila: Fila, Tempos: Tempos, copia: copia };
+function simplificarTracos(linhas, tol) {
+tol = tol > 0 ? tol : 0.003;
+var n = linhas ? linhas.length : 0, saida = [], origem = [];
+if (!n) return { linhas: saida, origem: origem };
+var eps = tol / 4, pts = [], chave = {}, adj = [], vistos = {}, segs = [];
+function no(x, y) {
+var k = Math.round(x / eps) + "," + Math.round(y / eps), i = chave[k];
+if (i == null) { i = chave[k] = pts.length; pts.push([x, y]); adj.push([]); }
+return i;
+}
+for (var i = 0; i < n; i++) {
+var l = linhas[i]; if (!l || !(isFinite(l[0]) && isFinite(l[1]) && isFinite(l[2]) && isFinite(l[3]))) continue;
+var a = no(l[0], l[1]), b = no(l[2], l[3]); if (a === b) continue;
+var ks = a < b ? a + "|" + b : b + "|" + a; if (vistos[ks]) continue; vistos[ks] = 1;
+var si = segs.length; segs.push({ a: a, b: b, src: i, usado: false });
+adj[a].push(si); adj[b].push(si);
+}
+var polis = [];
+function andar(ini, sIni) {
+var p = [ini], fonte = [], atual = ini, s = sIni;
+while (s != null && !segs[s].usado) {
+segs[s].usado = true; fonte.push(segs[s].src);
+atual = segs[s].a === atual ? segs[s].b : segs[s].a; p.push(atual);
+if (adj[atual].length !== 2) break;
+var prox = null; for (var j = 0; j < 2; j++) if (!segs[adj[atual][j]].usado) prox = adj[atual][j];
+s = prox;
+}
+polis.push({ p: p, f: fonte });
+}
+for (var v = 0; v < pts.length; v++) if (adj[v].length !== 2) for (var e = 0; e < adj[v].length; e++) if (!segs[adj[v][e]].usado) andar(v, adj[v][e]);
+for (var s2 = 0; s2 < segs.length; s2++) if (!segs[s2].usado) andar(segs[s2].a, s2);
+function distSeg(P, A, B) {
+var dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy, t = L2 > 0 ? ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / L2 : 0;
+t = t < 0 ? 0 : (t > 1 ? 1 : t); var qx = A[0] + t * dx - P[0], qy = A[1] + t * dy - P[1];
+return Math.sqrt(qx * qx + qy * qy);
+}
+var cand = [];
+polis.forEach(function (pl) {
+var P = pl.p, m = P.length, manter = new Array(m), pilha = [[0, m - 1]];
+manter[0] = manter[m - 1] = true;
+if (P[0] === P[m - 1] && m > 3) { manter[Math.floor(m / 2)] = true; pilha = [[0, Math.floor(m / 2)], [Math.floor(m / 2), m - 1]]; }
+while (pilha.length) {
+var r = pilha.pop(), i0 = r[0], i1 = r[1], dMax = -1, iMax = -1;
+for (var k = i0 + 1; k < i1; k++) { var d = distSeg(pts[P[k]], pts[P[i0]], pts[P[i1]]); if (d > dMax) { dMax = d; iMax = k; } }
+if (dMax > tol) { manter[iMax] = true; pilha.push([i0, iMax], [iMax, i1]); }
+}
+var ant = 0;
+for (var q = 1; q < m; q++) if (manter[q]) {
+var A = pts[P[ant]], B = pts[P[q]];
+cand.push({ l: [A[0], A[1], B[0], B[1]], src: pl.f[ant] != null ? pl.f[ant] : pl.f[0], len: Math.sqrt((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1])) });
+ant = q;
+}
+});
+cand.sort(function (x, y) { return y.len - x.len; });
+var cel = tol * 2, grade = {};
+function perto(x, y) {
+var cx = Math.floor(x / cel), cy = Math.floor(y / cel);
+for (var gx = cx - 1; gx <= cx + 1; gx++) for (var gy = cy - 1; gy <= cy + 1; gy++) {
+var lst = grade[gx + "," + gy]; if (!lst) continue;
+for (var z = 0; z < lst.length; z++) { var L = lst[z]; if (distSeg([x, y], [L[0], L[1]], [L[2], L[3]]) <= tol) return true; }
+}
+return false;
+}
+function guardar(L) {
+var len = Math.sqrt((L[2] - L[0]) * (L[2] - L[0]) + (L[3] - L[1]) * (L[3] - L[1])), passos = Math.max(1, Math.ceil(len / cel)), feito = {};
+for (var t = 0; t <= passos; t++) {
+var x = L[0] + (L[2] - L[0]) * t / passos, y = L[1] + (L[3] - L[1]) * t / passos, kk = Math.floor(x / cel) + "," + Math.floor(y / cel);
+if (feito[kk]) continue; feito[kk] = 1; (grade[kk] = grade[kk] || []).push(L);
+}
+}
+var CURTO = 0.05;
+cand.forEach(function (c) {
+var L = c.l;
+if (c.len > CURTO) { saida.push(L); origem.push(c.src); return; }
+var passos = Math.max(2, Math.ceil(c.len / tol)), coberto = true;
+for (var t = 0; t <= passos && coberto; t++) coberto = perto(L[0] + (L[2] - L[0]) * t / passos, L[1] + (L[3] - L[1]) * t / passos);
+if (coberto) return;
+guardar(L); saida.push(L); origem.push(c.src);
+});
+if (saida.length > n) return { linhas: linhas.slice(), origem: linhas.map(function (_, i) { return i; }) };
+return { linhas: saida, origem: origem };
+}
+var BimFluidez = { Hash: Hash, assinaturaCena: assinaturaCena, Memo: Memo, Fila: Fila, Tempos: Tempos, copia: copia, simplificarTracos: simplificarTracos };
 global.BimFluidez = BimFluidez;
 if (typeof module !== "undefined" && module.exports) module.exports = BimFluidez;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -238584,8 +238666,6 @@ function d(pts) { return arr(pts).map(function (q, i) { return (i ? "L" : "M") +
 var dI = "", dR = "", dB = "";
 arr(res.pecas).forEach(function (p) { var s = d(p.poli); if (p.bolacha) dB += s; else if (p.inteira) dI += s; else dR += s; });
 var s = '<svg viewBox="' + r4(x0 - m) + " " + r4(y0 - m) + " " + r4(w + 2 * m) + " " + r4(h + 2 * m) + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">';
-if (dR) s += '<path d="' + dR + '" fill="#f4dcb4"/>';
-if (dB) s += '<path d="' + dB + '" fill="#f0b3b3"/>';
 s += '<path d="' + dI + dR + dB + '" fill="none" stroke="#6b7682" stroke-width="0.6" vector-effect="non-scaling-stroke"/>';
 arr(res.vaos).forEach(function (v) { s += '<path d="' + d([[v.x, v.y], [v.x + v.l, v.y], [v.x + v.l, v.y + v.c], [v.x, v.y + v.c]]) + '" fill="#ffffff" stroke="#94a3b8" stroke-width="0.8" vector-effect="non-scaling-stroke"/>'; });
 arr(res.furos).forEach(function (f) { s += '<path d="' + d(f) + '" fill="#ffffff" stroke="#0f172a" stroke-width="1" vector-effect="non-scaling-stroke"/>'; });
@@ -239034,36 +239114,26 @@ g.children.slice().forEach(function (o) { g.remove(o); if (o.geometry) o.geometr
 if (!st || !this.ativo()) return;
 var D = this._dados(st);
 function addLinhas(pos, mat, ud) { if (!pos.length) return; var ge = new T.BufferGeometry(); ge.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); var l = semRaio(new T.LineSegments(ge, mat)); l.renderOrder = 993; l.userData = ud; g.add(l); }
-function addMalha(pos, mat, ud) { if (!pos.length) return; var ge = new T.BufferGeometry(); ge.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); var m = semRaio(new T.Mesh(ge, mat)); m.renderOrder = 992; m.userData = ud; g.add(m); }
-function tri2d(P) {
-try { return T.ShapeUtils.triangulateShape(P.map(function (q) { return new T.Vector2(q[0], q[1]); }), []); }
-catch (e) { var o = []; for (var i = 1; i + 1 < P.length; i++) o.push([0, i, i + 1]); return o; }
-}
 Object.keys(D.porAmb).forEach(function (id) {
 var x = D.porAmb[id], base = num(x.amb.calc.base, 0);
 if (x.piso) {
-var y = base + 0.006, lin = [], rec = [], bol = [];
+var y = base + 0.006, lin = [];
 x.piso.res.pecas.forEach(function (p) {
 var P = p.poli, n = P.length, i;
 for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; lin.push(a[0], y, a[1], b[0], y, b[1]); }
-if (p.inteira) return;
-var alvo = p.bolacha ? bol : rec;
-tri2d(P).forEach(function (t) { t.forEach(function (k) { alvo.push(P[k][0], y - 0.001, P[k][1]); }); });
 });
 var ud = { pagAmb: id, tipo: "piso", pecas: x.piso.res.pecas.length, estado: x.piso.estado };
-addLinhas(lin, self._mat(x.piso.estado === "ok" ? "junta" : "velha"), ud); addMalha(rec, self._mat("rec"), ud); addMalha(bol, self._mat("bol"), ud);
+addLinhas(lin, self._mat(x.piso.estado === "ok" ? "junta" : "velha"), ud);
 }
 x.paredes.forEach(function (w) {
-var f = w.face, off = 0.004, lin = [], rec = [];
+var f = w.face, off = 0.004, lin = [];
 function W(q) { return [f.F0[0] + q[0] * f.s[0] + f.n[0] * off, base + q[1], f.F0[1] + q[0] * f.s[1] + f.n[1] * off]; }
 w.res.pecas.forEach(function (p) {
 var P = p.poli.map(W), n = P.length, i;
 for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; lin.push(a[0], a[1], a[2], b[0], b[1], b[2]); }
-if (p.inteira) return;
-for (i = 1; i + 1 < n; i++) rec.push(P[0][0], P[0][1], P[0][2], P[i][0], P[i][1], P[i][2], P[i + 1][0], P[i + 1][1], P[i + 1][2]);
 });
 var ud = { pagAmb: id, tipo: "parede", chave: w.chave, pecas: w.res.pecas.length, estado: w.estado };
-addLinhas(lin, self._mat(w.estado === "ok" ? "junta" : "velha"), ud); addMalha(rec, self._mat("rec"), ud);
+addLinhas(lin, self._mat(w.estado === "ok" ? "junta" : "velha"), ud);
 });
 });
 },

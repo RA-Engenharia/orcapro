@@ -188,7 +188,105 @@
     return r;
   }
 
-  var BimFluidez = { Hash: Hash, assinaturaCena: assinaturaCena, Memo: Memo, Fila: Fila, Tempos: Tempos, copia: copia };
+  /* TRAÇOS DA LOUÇA NA PLANTA (20/12/2026): a bacia, a cuba e a caixa sifonada entram na planta Médio/Alto pela
+     extração das arestas da MALHA no detalhe máximo — cada anel da superfície curva vira dezenas de traços de 1 mm,
+     e um vaso sozinho dava ~6 mil traços (234 KB de SVG). O Rogério sentiu: "colocou um vaso, já começa a pesar".
+     Aqui os traços de UMA peça viram poucas linhas: (1) pontas a menos de tol/4 viram o mesmo ponto e o traço
+     repetido sai; (2) os pedaços se encadeiam pelas pontas comuns em polilinhas; (3) Douglas-Peucker tira o vértice
+     que não afasta a linha mais que tol; (4) o traço que corre inteiro a menos de tol de outro já guardado (os anéis
+     quase iguais da curva) sai. tol em metros (3 mm: abaixo da espessura da pena no papel em 1:50).
+     Entra [[x1,y1,x2,y2],...]; sai a lista nova e, por índice, de qual traço de entrada cada um veio (para a tela
+     manter a etiqueta da peça). Nunca devolve MAIS traços que recebeu. */
+  function simplificarTracos(linhas, tol) {
+    tol = tol > 0 ? tol : 0.003;
+    var n = linhas ? linhas.length : 0, saida = [], origem = [];
+    if (!n) return { linhas: saida, origem: origem };
+    var eps = tol / 4, pts = [], chave = {}, adj = [], vistos = {}, segs = [];
+    function no(x, y) {
+      var k = Math.round(x / eps) + "," + Math.round(y / eps), i = chave[k];
+      if (i == null) { i = chave[k] = pts.length; pts.push([x, y]); adj.push([]); }
+      return i;
+    }
+    for (var i = 0; i < n; i++) {
+      var l = linhas[i]; if (!l || !(isFinite(l[0]) && isFinite(l[1]) && isFinite(l[2]) && isFinite(l[3]))) continue;
+      var a = no(l[0], l[1]), b = no(l[2], l[3]); if (a === b) continue;
+      var ks = a < b ? a + "|" + b : b + "|" + a; if (vistos[ks]) continue; vistos[ks] = 1;
+      var si = segs.length; segs.push({ a: a, b: b, src: i, usado: false });
+      adj[a].push(si); adj[b].push(si);
+    }
+    /* encadear: começa nas pontas soltas e nas junções (grau ≠ 2), depois o que sobrou são anéis fechados */
+    var polis = [];
+    function andar(ini, sIni) {
+      var p = [ini], fonte = [], atual = ini, s = sIni;
+      while (s != null && !segs[s].usado) {
+        segs[s].usado = true; fonte.push(segs[s].src);
+        atual = segs[s].a === atual ? segs[s].b : segs[s].a; p.push(atual);
+        if (adj[atual].length !== 2) break;
+        var prox = null; for (var j = 0; j < 2; j++) if (!segs[adj[atual][j]].usado) prox = adj[atual][j];
+        s = prox;
+      }
+      polis.push({ p: p, f: fonte });
+    }
+    for (var v = 0; v < pts.length; v++) if (adj[v].length !== 2) for (var e = 0; e < adj[v].length; e++) if (!segs[adj[v][e]].usado) andar(v, adj[v][e]);
+    for (var s2 = 0; s2 < segs.length; s2++) if (!segs[s2].usado) andar(segs[s2].a, s2);
+    /* Douglas-Peucker em cada polilinha (iterativo: anel de milhares de pontos não estoura a pilha) */
+    function distSeg(P, A, B) {
+      var dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy, t = L2 > 0 ? ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / L2 : 0;
+      t = t < 0 ? 0 : (t > 1 ? 1 : t); var qx = A[0] + t * dx - P[0], qy = A[1] + t * dy - P[1];
+      return Math.sqrt(qx * qx + qy * qy);
+    }
+    var cand = [];
+    polis.forEach(function (pl) {
+      var P = pl.p, m = P.length, manter = new Array(m), pilha = [[0, m - 1]];
+      manter[0] = manter[m - 1] = true;
+      if (P[0] === P[m - 1] && m > 3) { manter[Math.floor(m / 2)] = true; pilha = [[0, Math.floor(m / 2)], [Math.floor(m / 2), m - 1]]; }   /* anel: as duas metades */
+      while (pilha.length) {
+        var r = pilha.pop(), i0 = r[0], i1 = r[1], dMax = -1, iMax = -1;
+        for (var k = i0 + 1; k < i1; k++) { var d = distSeg(pts[P[k]], pts[P[i0]], pts[P[i1]]); if (d > dMax) { dMax = d; iMax = k; } }
+        if (dMax > tol) { manter[iMax] = true; pilha.push([i0, iMax], [iMax, i1]); }
+      }
+      var ant = 0;
+      for (var q = 1; q < m; q++) if (manter[q]) {
+        var A = pts[P[ant]], B = pts[P[q]];
+        cand.push({ l: [A[0], A[1], B[0], B[1]], src: pl.f[ant] != null ? pl.f[ant] : pl.f[0], len: Math.sqrt((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1])) });
+        ant = q;
+      }
+    });
+    /* o traço que corre inteiro rente a outro (anéis quase iguais da curva) sai — os longos primeiro ficam */
+    cand.sort(function (x, y) { return y.len - x.len; });
+    var cel = tol * 2, grade = {};
+    function perto(x, y) {
+      var cx = Math.floor(x / cel), cy = Math.floor(y / cel);
+      for (var gx = cx - 1; gx <= cx + 1; gx++) for (var gy = cy - 1; gy <= cy + 1; gy++) {
+        var lst = grade[gx + "," + gy]; if (!lst) continue;
+        for (var z = 0; z < lst.length; z++) { var L = lst[z]; if (distSeg([x, y], [L[0], L[1]], [L[2], L[3]]) <= tol) return true; }
+      }
+      return false;
+    }
+    function guardar(L) {
+      var len = Math.sqrt((L[2] - L[0]) * (L[2] - L[0]) + (L[3] - L[1]) * (L[3] - L[1])), passos = Math.max(1, Math.ceil(len / cel)), feito = {};
+      for (var t = 0; t <= passos; t++) {
+        var x = L[0] + (L[2] - L[0]) * t / passos, y = L[1] + (L[3] - L[1]) * t / passos, kk = Math.floor(x / cel) + "," + Math.floor(y / cel);
+        if (feito[kk]) continue; feito[kk] = 1; (grade[kk] = grade[kk] || []).push(L);
+      }
+    }
+    /* ⚠ só o traço CURTO (≤ 5 cm) entra na conferência e na grade: os anéis da curva viram pedaços curtos depois do
+       Douglas-Peucker, e é ali que mora a repetição. Traço longo na grade de 6 mm ocupava ~170 casas por metro — 2 mil
+       traços de 1 m custavam 370 ms para não tirar nada (e2e-hid-sombra-worker: o extrair foi de 0,2 s a 2,8 s). */
+    var CURTO = 0.05;
+    cand.forEach(function (c) {
+      var L = c.l;
+      if (c.len > CURTO) { saida.push(L); origem.push(c.src); return; }
+      var passos = Math.max(2, Math.ceil(c.len / tol)), coberto = true;
+      for (var t = 0; t <= passos && coberto; t++) coberto = perto(L[0] + (L[2] - L[0]) * t / passos, L[1] + (L[3] - L[1]) * t / passos);
+      if (coberto) return;
+      guardar(L); saida.push(L); origem.push(c.src);
+    });
+    if (saida.length > n) return { linhas: linhas.slice(), origem: linhas.map(function (_, i) { return i; }) };
+    return { linhas: saida, origem: origem };
+  }
+
+  var BimFluidez = { Hash: Hash, assinaturaCena: assinaturaCena, Memo: Memo, Fila: Fila, Tempos: Tempos, copia: copia, simplificarTracos: simplificarTracos };
   global.BimFluidez = BimFluidez;
   if (typeof module !== "undefined" && module.exports) module.exports = BimFluidez;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

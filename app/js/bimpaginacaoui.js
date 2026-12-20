@@ -11,9 +11,9 @@
  *      junta, no assentamento, no sentido e na reserva, e vê as configurações
  *      LADO A LADO com os números (menor recorte, peças, perda, cortadas). A
  *      mais eficiente vem marcada; clica e aplica.
- *   3. A paginação aparece na PLANTA BAIXA (as juntas, os recortes em tom
- *      claro, a bolacha em alerta, o ponto de partida) e no 3D (as juntas e os
- *      recortes no piso). Fica gravada no ambiente; Ctrl+Z desfaz.
+ *   3. A paginação aparece na PLANTA BAIXA (as juntas e o ponto de partida) e
+ *      no 3D (as juntas) — SEM cor no recorte nem na bolacha, em lugar nenhum
+ *      (pedido do Rogério, 20/12/2026). Fica gravada no ambiente; Ctrl+Z desfaz.
  *   4. "Paginar revestimento": as paredes selecionadas (clique, Ctrl+clique,
  *      caixa) ou as do ambiente — cada face voltada para o cômodo. Com a MESMA
  *      peça e a MESMA junta do piso, a parede HERDA a grade do piso: a junta
@@ -55,8 +55,8 @@
   function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
   function semRaio(o) { o.raycast = function () {}; return o; }
 
-  /* a miniatura de uma opção: só as peças (o recorte em tom claro, a bolacha em
-     alerta), o contorno e as ilhas. yBaixo: o plano da planta (z desce) */
+  /* a miniatura de uma opção: só as juntas das peças, o contorno e as ilhas.
+     yBaixo: o plano da planta (z desce) */
   function svgMini(res, yBaixo) {
     var P = arr(res && res.ambiente); if (!P.length) return "";
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -67,8 +67,7 @@
     var dI = "", dR = "", dB = "";
     arr(res.pecas).forEach(function (p) { var s = d(p.poli); if (p.bolacha) dB += s; else if (p.inteira) dI += s; else dR += s; });
     var s = '<svg viewBox="' + r4(x0 - m) + " " + r4(y0 - m) + " " + r4(w + 2 * m) + " " + r4(h + 2 * m) + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">';
-    if (dR) s += '<path d="' + dR + '" fill="#f4dcb4"/>';
-    if (dB) s += '<path d="' + dB + '" fill="#f0b3b3"/>';
+    /* ⚠ sem cor no recorte nem na bolacha (pedido do Rogério, 20/12/2026): só a junta, como na planta, na prancha e no 3D */
     s += '<path d="' + dI + dR + dB + '" fill="none" stroke="#6b7682" stroke-width="0.6" vector-effect="non-scaling-stroke"/>';
     arr(res.vaos).forEach(function (v) { s += '<path d="' + d([[v.x, v.y], [v.x + v.l, v.y], [v.x + v.l, v.y + v.c], [v.x, v.y + v.c]]) + '" fill="#ffffff" stroke="#94a3b8" stroke-width="0.8" vector-effect="non-scaling-stroke"/>'; });
     arr(res.furos).forEach(function (f) { s += '<path d="' + d(f) + '" fill="#ffffff" stroke="#0f172a" stroke-width="1" vector-effect="non-scaling-stroke"/>'; });
@@ -552,36 +551,27 @@
       if (!st || !this.ativo()) return;
       var D = this._dados(st);
       function addLinhas(pos, mat, ud) { if (!pos.length) return; var ge = new T.BufferGeometry(); ge.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); var l = semRaio(new T.LineSegments(ge, mat)); l.renderOrder = 993; l.userData = ud; g.add(l); }
-      function addMalha(pos, mat, ud) { if (!pos.length) return; var ge = new T.BufferGeometry(); ge.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); var m = semRaio(new T.Mesh(ge, mat)); m.renderOrder = 992; m.userData = ud; g.add(m); }
-      function tri2d(P) {
-        try { return T.ShapeUtils.triangulateShape(P.map(function (q) { return new T.Vector2(q[0], q[1]); }), []); }
-        catch (e) { var o = []; for (var i = 1; i + 1 < P.length; i++) o.push([0, i, i + 1]); return o; }
-      }
       Object.keys(D.porAmb).forEach(function (id) {
         var x = D.porAmb[id], base = num(x.amb.calc.base, 0);
         if (x.piso) {
-          var y = base + 0.006, lin = [], rec = [], bol = [];
+          var y = base + 0.006, lin = [];
           x.piso.res.pecas.forEach(function (p) {
             var P = p.poli, n = P.length, i;
             for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; lin.push(a[0], y, a[1], b[0], y, b[1]); }
-            if (p.inteira) return;
-            var alvo = p.bolacha ? bol : rec;
-            tri2d(P).forEach(function (t) { t.forEach(function (k) { alvo.push(P[k][0], y - 0.001, P[k][1]); }); });
           });
           var ud = { pagAmb: id, tipo: "piso", pecas: x.piso.res.pecas.length, estado: x.piso.estado };
-          addLinhas(lin, self._mat(x.piso.estado === "ok" ? "junta" : "velha"), ud); addMalha(rec, self._mat("rec"), ud); addMalha(bol, self._mat("bol"), ud);
+          /* ⚠ sem malha colorida no recorte/bolacha (pedido do Rogério, 20/12/2026): no 3D só as juntas, como na planta */
+          addLinhas(lin, self._mat(x.piso.estado === "ok" ? "junta" : "velha"), ud);
         }
         x.paredes.forEach(function (w) {
-          var f = w.face, off = 0.004, lin = [], rec = [];
+          var f = w.face, off = 0.004, lin = [];
           function W(q) { return [f.F0[0] + q[0] * f.s[0] + f.n[0] * off, base + q[1], f.F0[1] + q[0] * f.s[1] + f.n[1] * off]; }
           w.res.pecas.forEach(function (p) {
             var P = p.poli.map(W), n = P.length, i;
             for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; lin.push(a[0], a[1], a[2], b[0], b[1], b[2]); }
-            if (p.inteira) return;
-            for (i = 1; i + 1 < n; i++) rec.push(P[0][0], P[0][1], P[0][2], P[i][0], P[i][1], P[i][2], P[i + 1][0], P[i + 1][1], P[i + 1][2]);
           });
           var ud = { pagAmb: id, tipo: "parede", chave: w.chave, pecas: w.res.pecas.length, estado: w.estado };
-          addLinhas(lin, self._mat(w.estado === "ok" ? "junta" : "velha"), ud); addMalha(rec, self._mat("rec"), ud);
+          addLinhas(lin, self._mat(w.estado === "ok" ? "junta" : "velha"), ud);
         });
       });
     },
