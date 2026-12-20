@@ -14496,6 +14496,7 @@
           var hj = this._b4Sim.hoje;
           if (!st4.data && hj >= this._b4Sim.inicio && hj < this._b4Sim.fim) st4.data = hj;
         }
+        this._b4RenderPend = false;
         this._b4Render();
         if (this._b4Sim) this._b4Ir(st4.data, { fixar: false });
         /* a gaveta cobre a direita do 3D: na 1ª abertura a obra é trazida
@@ -16004,6 +16005,8 @@
       if (this._bimPop && this._bimPop.w && !this._bimPop.w.closed) { this._bimPopDevolver(true); return; }
       var drawer = document.getElementById("bim-drawer"); if (drawer) drawer.style.display = "flex";
       this._bimPillEsconder();
+      /* ⚠ minimizado com edição no meio: o 4D pulou o redesenho (_b4RenderPend em _b4Montar) — ao voltar, desenha */
+      if (this._b4RenderPend && this._bimDocaChave === "4d") { this._b4RenderPend = false; this._b4Render(); }
     },
     _bimPopAbrir: function () {
       var self = this, chave = this._bimPainelVisivel();
@@ -24351,7 +24354,15 @@
         if (st.sel && !ids.hasOwnProperty(st.sel)) st.sel = "";
         if (st.etapas) { var m = {}; Object.keys(st.etapas).forEach(function (k) { if (ids.hasOwnProperty(k)) m[k] = true; }); st.etapas = m; }
       }
-      this._b4Render();
+      /* ⚠ PAINEL 4D FECHADO NÃO REDESENHA (19/12/2026, noite da velocidade): cada edição do modelo replaneja e o _b4Render refazia o
+         painel inteiro (~50 ms no modelo real) dentro de uma gaveta ESCONDIDA. Só se pula quando #bim-4d existe neste documento e está
+         display:none; fora do documento (painel em outra janela) ou na janela do 3D segue como antes. O _b4Ir (cores 4D no 3D) roda
+         sempre — ele só lê/pinta elementos com guarda de null. Quem MOSTRA o painel (_bimAbrirPainel, chave 4d) chama o _b4Render. */
+      var pan4 = document.getElementById("bim-4d");
+      var dr4 = document.getElementById("bim-drawer"), noPop4 = !(this._bimPop && this._bimPop.chave === "4d");
+      /* gaveta fechada/minimizada também conta (✕ e minimizar deixam o #bim-4d com display ""); o painel levado a outra janela NÃO (a gaveta fica none e ele está à vista) */
+      if (pan4 && !this._b4Janela3d && (pan4.style.display === "none" || (noPop4 && dr4 && dr4.style.display === "none"))) { this._b4RenderPend = true; }
+      else { this._b4RenderPend = false; this._b4Render(); }
       if (this._b4Sim) this._b4Ir(st.data, { fixar: false, aplicar: st.ativo, enviar: false });
       if (this._b4Janela3d) this._b4StatusJanela();
     },

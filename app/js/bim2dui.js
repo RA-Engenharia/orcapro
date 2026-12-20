@@ -978,8 +978,13 @@
       if (sz && sz.w > 0 && sz.h > 0 && vb && vb.w > 0 && vb.h > 0 && c.svg.getAttribute("viewBox") === c._vbStr) {
         var conta = Math.min(sz.w / vb.w, sz.h / vb.h), k = c._k;
         if (k && k.svg === c.svg && k.sz === sz) return conta * k.v;
+        /* ⚠ SVG TROCADO, MESMO TAMANHO E MESMO viewBox (19/12/2026, noite da velocidade): o redesenho (innerHTML) gera um <svg> novo do mesmo
+           tamanho e a calibração k era refeita com getScreenCTM — layout forçado (~35 ms) logo depois de mexer no DOM. O k é do ENCAIXE do svg
+           na vista (transform CSS do ancestral, margem), que o redesenho não muda: reaproveita o k do svg anterior SE o tamanho (o MESMO objeto
+           c._sz, só o ResizeObserver o troca) e o preserveAspectRatio forem os mesmos (o viewBox muda com o zoom e o k não depende dele). Qualquer outra coisa recalibra, como antes. */
+        if (k && k.sz === sz && k.id === (c.svg.getAttribute("preserveAspectRatio") || "")) { c._k = { svg: c.svg, sz: sz, v: k.v, id: k.id }; return conta * k.v; }
         var m0 = c.svg.getScreenCTM();
-        if (m0 && m0.a > 0) { c._k = { svg: c.svg, sz: sz, v: m0.a / conta }; return m0.a; }
+        if (m0 && m0.a > 0) { c._k = { svg: c.svg, sz: sz, v: m0.a / conta, id: c.svg.getAttribute("preserveAspectRatio") || "" }; return m0.a; }
         return 0;
       }
       var m = c.svg.getScreenCTM(); return m && m.a > 0 ? m.a : 0;

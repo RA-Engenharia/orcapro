@@ -770,7 +770,7 @@ return ok;
 function renderFrame(dt, forcar) {
 var zsQ = S._zoomSuave && S._zoomSuave(); if (zsQ && zsQ.ativo() && !fly.on && !S._xrWalk) { try { zsQ.passo(); } catch (_) {} }
 if (S._xrWalk) S._xrWalk(dt);
-else if (fly.on) flyStep(dt); else orbit.update();
+else if (fly.on) flyStep(dt); else { if (S._andarPasso) { try { S._andarPasso(dt); } catch (_) {} } orbit.update(); }
 for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](dt); } catch (_) {} }
 var desenhar = forcar ? (S._nDesenhos = (S._nDesenhos || 0) + 1, S._ultDesenho = performance.now(), true) : desenharEste(dt);
 if (!S._principalOculta && desenhar) {
@@ -1944,6 +1944,7 @@ bk.trocas.push([m, m.material]); m.material = nv;
 });
 try { sincronizarAgregado(); } catch (_) {}
 }
+try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}
 renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
 renderer.render(scene, cam);
 var c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
@@ -4810,6 +4811,18 @@ if (TEXR.on) texVestirAgreg(mo._agreg);
 _reaplicarAparencia(mo._agreg);
 return true;
 }
+function vistaExtraViva() {
+var ks = Object.keys(S.vistas || {});
+for (var i = 0; i < ks.length; i++) { var v = S.vistas[ks[i]]; if (v && v.renderer && v.visivel && v.cont && v.cont.isConnected) return true; }
+return false;
+}
+function agregarOuAdiar(mo) {
+if (!(AGREG.on && mo && S && S._principalOculta && window.BimAgreg) || vistaExtraViva()) return agregarModelo(mo);
+if (mo._agreg) desagregarModelo(mo);
+mo._agregSuspenso = 1; mo._agregAdiado = 1;
+for (var q = 0; q < mo.grupo.children.length; q++) { var cq = mo.grupo.children[q]; if (cq.isMesh) cq.layers.enable(1); }
+return true;
+}
 function desagregarModelo(mo) {
 if (!mo || !mo._agreg) return;
 try {
@@ -4839,17 +4852,18 @@ else if (Math.abs(porMat[base] - op) > 0.001) misto = true;
 }
 return { sig: sig, misto: misto };
 }
-function sincronizarAgregado(soPosicao) {
+function sincronizarAgregado(soPosicao, podeAdiar) {
 if (!AGREG.on || !S || !S.modelos) return;
 for (var i = 0; i < S.modelos.length; i++) {
 var mo = S.modelos[i];
+if (mo._agregAdiado && podeAdiar && S._principalOculta && !mo._agreg && !vistaExtraViva()) continue;
 if (soPosicao) { var ag0 = mo._agreg; if (ag0) { ag0.grupo.position.copy(modelRoot.position); ag0.grupo.quaternion.copy(modelRoot.quaternion); ag0.grupo.scale.copy(modelRoot.scale); ag0.grupo.visible = modelRoot.visible !== false && mo.grupo.visible !== false; } continue; }
 var est = _lerEstadoDoModelo(mo);
 if (est.misto) {
 if (mo._agreg) { desagregarModelo(mo); mo._agregSuspenso = 1; }
 continue;
 }
-if (mo._agregSuspenso) { mo._agregSuspenso = 0; agregarModelo(mo); }
+if (mo._agregSuspenso) { mo._agregSuspenso = 0; mo._agregAdiado = 0; agregarModelo(mo); }
 var ag = mo._agreg;
 if (!ag) continue;
 ag.grupo.position.copy(modelRoot.position);
@@ -4999,7 +5013,7 @@ S.modelos.forEach(function (mo) { desagregarModelo(mo); });
 }
 return AGREG.on;
 }
-S._agregar = agregarModelo; S._desagregar = desagregarModelo; S._ligarAgregacao = ligarAgregacao;
+S._agregarAdiavel = agregarOuAdiar; S._sincAgreg = sincronizarAgregado; S._agregar = agregarModelo; S._desagregar = desagregarModelo; S._ligarAgregacao = ligarAgregacao;
 S._agregEstado = function () {
 if (!AGREG.on) return { on: false };
 var malhas = 0, tri = 0;
@@ -5390,7 +5404,7 @@ return { x: t.x, y: t.y, atras: !!t.atras, centro: [c.x, c.y, c.z], min: [bb.min
 };
 S._texVestir = function (mat) { if (TEXR.on) texVestir(mat); };
 S._texAuto = texAuto; S._texEscolher = texEscolher; S._texEstado = texEstado; S._texLiberar = texLiberar; S._texAplicar = texAplicar; S._texGravarPref = texGravarPref;
-S._tickExtra.push(function () { sincronizarAgregado(vigiaPula('agreg', 120)); });
+S._tickExtra.push(function () { sincronizarAgregado(vigiaPula('agreg', 120), true); });
 try { if (S._explodirUI && S._explodirUI.tick) { var ixEx = S._tickExtra.indexOf(S._explodirUI.tick); if (ixEx !== -1) { S._tickExtra.splice(ixEx, 1); S._tickExtra.push(S._explodirUI.tick); } } } catch (_) {}
 S._tickExtra.push(function () { if (S._cristalTickEscala) S._cristalTickEscala(); });
 var EST = { modo: 'sombreado', fixo: false, ar: {}, luz: null, real: null, mat: null, ultimo: null, cont: false, matCont: null, contIdx: {} };
@@ -6102,6 +6116,63 @@ orbit.enableRotate = false;
 _giroP = { id: e.pointerId, P: P.clone ? P.clone() : new THREE.Vector3(P.x, P.y, P.z), x: e.clientX, y: e.clientY, t: performance.now(), vx: 0, vy: 0 };
 S._ultimoPivo = { x: P.x, y: P.y, z: P.z };
 }, true);
+var _panP = null, _vPan = new THREE.Vector3(), _plPan = new THREE.Plane(), _rayPan = new THREE.Raycaster(), _mPan = new THREE.Vector2();
+function raioPan(cx, cy) {
+var rc = canvasEl.getBoundingClientRect(); if (!rc.width || !rc.height) return null;
+_mPan.x = ((cx - rc.left) / rc.width) * 2 - 1; _mPan.y = -((cy - rc.top) / rc.height) * 2 + 1;
+camera.updateMatrixWorld(); _rayPan.setFromCamera(_mPan, camera); return _rayPan.ray;
+}
+function panIniciar(e) {
+var r = raioPan(e.clientX, e.clientY); if (!r) return false;
+var P = null; try { P = pontoSobCursor(e.clientX, e.clientY); } catch (_) {}
+if (!P) {
+var fw = new THREE.Vector3(); camera.getWorldDirection(fw);
+var dA = _vPan.subVectors(orbit.target, camera.position).dot(fw), dMin = Math.max(tamModelo() * 0.05, 0.5);
+P = r.at(Math.max(dA, dMin), new THREE.Vector3());
+}
+var n = new THREE.Vector3(); camera.getWorldDirection(n);
+_panP = { id: e.pointerId, P: P.clone(), n: n, enablePan: orbit.enablePan };
+if (S._cancelTween) S._cancelTween();
+try { if (S._pararInercia) S._pararInercia(); } catch (_) {}
+if (_giroInercia) { cancelAnimationFrame(_giroInercia); _giroInercia = 0; }
+orbit.enablePan = false;
+S._ultimoPan = { x: P.x, y: P.y, z: P.z };
+return true;
+}
+canvasEl.addEventListener('pointermove', function (e) {
+var p = _panP; if (!p || e.pointerId !== p.id) return;
+var r = raioPan(e.clientX, e.clientY); if (!r) return;
+_plPan.setFromNormalAndCoplanarPoint(p.n, p.P);
+var hit = r.intersectPlane(_plPan, _vPan); if (!hit) return;
+var dx = p.P.x - hit.x, dy = p.P.y - hit.y, dz = p.P.z - hit.z;
+camera.position.x += dx; camera.position.y += dy; camera.position.z += dz;
+orbit.target.x += dx; orbit.target.y += dy; orbit.target.z += dz;
+camera.updateMatrixWorld(); orbit.update();
+}, true);
+function soltarPanP(e) {
+var p = _panP; if (!p || (e && e.pointerId !== p.id)) return;
+_panP = null; orbit.enablePan = p.enablePan !== false;
+}
+canvasEl.addEventListener('pointerup', soltarPanP, true); canvasEl.addEventListener('pointercancel', soltarPanP, true);
+canvasEl.addEventListener('lostpointercapture', soltarPanP, true);
+S._panEstado = function () { return { movendo: !!_panP, enablePan: orbit.enablePan }; };
+var _andarRef = null, _andarO = new THREE.Vector3(), _andarU = new THREE.Vector3(), _andarR = new THREE.Vector3();
+S._andarPasso = function (dt) {
+var st = S._andarEstado ? S._andarEstado() : null, BMa = window.BimMouse;
+if (!st || !BMa || !orbit.enabled || planta.on) { _andarRef = null; return; }
+if (_andarRef == null) {
+var rc = canvasEl.getBoundingClientRect(), Pc = null;
+try { Pc = pontoSobCursor(rc.left + rc.width / 2, rc.top + rc.height / 2); } catch (_) {}
+_andarRef = Pc ? camera.position.distanceTo(Pc) : camera.position.distanceTo(orbit.target);
+}
+camera.getWorldDirection(_andarO); _andarU.set(0, 1, 0).applyQuaternion(camera.quaternion); _andarR.set(1, 0, 0).applyQuaternion(camera.quaternion);
+var d = BMa.deslocAndar({ olhar: [_andarO.x, _andarO.y, _andarO.z], cimaCam: [_andarU.x, _andarU.y, _andarU.z], direitaCam: [_andarR.x, _andarR.y, _andarR.z], eixos: st.eixos, vel: BMa.velAndar(_andarRef, tamModelo(), st.seg), dt: dt });
+if (!d[0] && !d[1] && !d[2]) return;
+if (S._cancelTween) S._cancelTween();
+camera.position.x += d[0]; camera.position.y += d[1]; camera.position.z += d[2];
+orbit.target.x += d[0]; orbit.target.y += d[1]; orbit.target.z += d[2];
+S._marcarAtividade();
+};
 function soltarPivo(e) {
 _pivo = null;
 var g = _giroP; if (!g) return;
@@ -6122,6 +6193,8 @@ if (!S || !S.alive) return;
 navBotoes(orbit, e);
 _pivo = null;
 try { var BMp = window.BimMouse; if (BMp && !visitante && e.pointerType === 'mouse' && !fly.on && !planta.on && !S._principalOculta && BMp.vaiGirar(e.button, orbit.mouseButtons, e)) _pivo = { id: e.pointerId, x: e.clientX, y: e.clientY }; } catch (_) {}
+if (_panP) soltarPanP(null);
+try { var BMq = window.BimMouse; if (BMq && BMq.vaiMover && e.pointerType === 'mouse' && orbit.enabled && orbit.enablePan !== false && !fly.on && !planta.on && !S._principalOculta && BMq.vaiMover(e.button, orbit.mouseButtons, e)) panIniciar(e); } catch (_) { _panP = null; }
 var SL = SLx();
 if (SL && e.pointerType !== 'touch' && (e.button === 1 || e.button === 2 || (e.button === 0 && SL.mao() && !visitante))) canvasEl.setAttribute('data-bim-pan', '1');
 }, true);
@@ -10090,6 +10163,7 @@ var vLn = _selLn ? _selLn.visible : null;
 try {
 scene.background = new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33));
 if (_selLn) _selLn.visible = false;
+try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}
 renderer.render(scene, camera);
 url = cvDesenho().toDataURL('image/png');
 } catch (_) { url = null; } finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
@@ -11876,7 +11950,7 @@ elx.aabb = { min: [bb.min.x, bb.min.y, bb.min.z], max: [bb.max.x, bb.max.y, bb.m
 } catch (_) {}
 S.modelos.push(mo);
 recarimbarIdentidade(); tR.c = performance.now(); if (mo.partes && S._partesIniciar) S._partesIniciar(mo);
-agregarModelo(mo);
+agregarOuAdiar(mo);
 tR.d = performance.now();
 carimbarConsulta();
 edit.modelo = mo;
@@ -12000,7 +12074,7 @@ elx.aabb = { min: [bb.min.x, bb.min.y, bb.min.z], max: [bb.max.x, bb.max.y, bb.m
 });
 } catch (_) {}
 recarimbarIdentidade(); tR.c = performance.now();
-agregarModelo(mo);
+agregarOuAdiar(mo);
 tR.d = performance.now();
 carimbarConsulta();
 editGanchos(st, tR);
@@ -17446,6 +17520,7 @@ _px: function (p) { if (!S) return null; var v = new THREE.Vector3(p[0], p[1], p
 _visiveis: function () { if (!S) return null; var v = 0, t = 0; S.modelRoot.children.forEach(function (g) { (g.children || []).forEach(function (m) { t++; if (m.visible) v++; }); }); return { visiveis: v, total: t }; },
 _telaDe: function (x, y, z) { return (S && S._telaDe) ? S._telaDe(x, y, z) : null; },
 _giroEstado: function () { return (S && S._giroEstado) ? S._giroEstado() : null; },
+_panEstado: function (zerar) { if (!S || !S._panEstado) return null; var r = S._panEstado(); r.ultimo = S._ultimoPan || null; if (zerar) S._ultimoPan = null; return r; },
 _mouseEstado: function (zerar) { if (!S) return null; var r = { ultimoPivo: S._ultimoPivo || null }; if (zerar) S._ultimoPivo = null; return r; },
 _cam: function () { if (!S) return null; var c = S.camera, t = S.orbit.target; return { p: [c.position.x, c.position.y, c.position.z], t: [t.x, t.y, t.z], near: c.near, far: c.far, rot: S.orbit.enableRotate }; },
 _selecionarPrimeiro: function () {
@@ -17567,7 +17642,7 @@ fundoSessao: function (o) { return (S && S._fundoSessao) ? S._fundoSessao(o) : n
 ortogonalAtivo: function () { return !!(S && S._ortoEstado && S._ortoEstado()); },
 camPlanos: function () { return (S && S._camPlanos) ? S._camPlanos() : null; },
 irParaInicio: function () { if (S && S._irInicio) { S._irInicio(); return true; } return false; },
-principalOculta: function (on) { if (S) { S._principalOculta = !!on; if (S._cxMain) S._cxMain.suspender(!!on); if (!on && S._resize) S._resize(); } },
+principalOculta: function (on) { if (S) { S._principalOculta = !!on; if (S._cxMain) S._cxMain.suspender(!!on); if (!on) { try { if (S._sincAgreg) S._sincAgreg(); } catch (eAg) {} } if (!on && S._resize) S._resize(); } },
 vistaNova: function (cont, nome) { return (S && S._novaVista && cont) ? S._novaVista(cont, nome) : null; },
 vistaFechar: function (id) { return !!(S && S._fecharVista && S._fecharVista(id)); },
 vistaMover: function (id, cont) { return !!(S && S._moverVista && S._moverVista(id, cont)); },

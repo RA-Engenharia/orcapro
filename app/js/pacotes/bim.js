@@ -141296,7 +141296,30 @@ if (mx > tol && im > 0) { dp(a, im, out); dp(im, b, out); } else out.push(A);
 var out = []; dp(ia, ib, out); dp(ib, n, out);
 return out.map(function (q) { return [n4(q[0]), n4(q[1])]; });
 }
+var _cobMemo = [], _cobMemoStat = { acertos: 0, erros: 0 };
+function cobChave(tris, u, fundo, topo) {
+var n = tris.length, h1 = 5381, h2 = 7919, i, r;
+for (i = 0; i < n; i++) {
+r = Math.round(tris[i] * 1e6) | 0;
+h1 = (h1 * 31 + r) | 0;
+h2 = (h2 * 1000003 + r + i) | 0;
+}
+return n + "|" + h1 + "|" + h2 + "|" + String(u) + "|" + (+fundo) + "|" + (+topo);
+}
+function trisIguais(a, b) {
+if (!a || !b || a.length !== b.length) return false;
+for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+return true;
+}
 function acimaCobertura(tris, u, fundo, topo) {
+var ch = cobChave(tris, u, fundo, topo), k;
+for (k = 0; k < _cobMemo.length; k++) if (_cobMemo[k].ch === ch && trisIguais(_cobMemo[k].t, tris)) { _cobMemoStat.acertos++; return _cobMemo[k].js === null ? null : JSON.parse(_cobMemo[k].js); }
+_cobMemoStat.erros++;
+var it = acimaCoberturaCalc(tris, u, fundo, topo);
+_cobMemo.push({ ch: ch, t: Array.prototype.slice.call(tris), js: it ? JSON.stringify(it) : null }); if (_cobMemo.length > 4) _cobMemo.shift();
+return it;
+}
+function acimaCoberturaCalc(tris, u, fundo, topo) {
 var lacos = contornoDeTriangulos(tris, { abrir: 0.10 }); if (!lacos.length) return null;
 var segs = [], pts = [];
 lacos.forEach(function (L) { for (var i = 0; i < L.length; i++) { var a = L[i], b = L[(i + 1) % L.length]; segs.push([a[0], a[1], b[0], b[1]]); pts.push(a); } });
@@ -141361,7 +141384,7 @@ return '<g class="d2-acima">' + s + (tx ? '<g class="d2-acima-rot" fill="' + ACI
 }
 var Acima = { TIPOS: ACIMA_TIPOS, MODOS: ACIMA_MODOS, ROTULOS: ACIMA_ROTULOS, TRACO_MM: ACIMA_TRACO_MM, TRACO_PX: ACIMA_TRACO_PX, TEXTO_MM: ACIMA_TEXTO_MM, PENA_RA: ACIMA_PENA_RA, COR: ACIMA_COR, PAPEL_MM: ACIMA_PAPEL_MM,
 PROJ: ACIMA_PROJ, PROJ_ESTILO: ACIMA_PROJ_ESTILO, projCat: acimaProjCat, topoCob: acimaTopoCob, projPresentes: acimaProjPresentes, svgLegenda: svgProjLegenda,
-cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, cobertura: acimaCobertura, contornoDeTriangulos: contornoDeTriangulos, texto: acimaTexto, svg: svgAcima };
+cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, cobertura: acimaCobertura, coberturaStat: function () { return _cobMemoStat; }, coberturaMemoLimpar: function () { _cobMemo.length = 0; _cobMemoStat.acertos = 0; _cobMemoStat.erros = 0; }, contornoDeTriangulos: contornoDeTriangulos, texto: acimaTexto, svg: svgAcima };
 var Desenho2D = {
 FASE_SVG: FASE_SVG, Acima: Acima, TRACO_PX_POR_MM: TRACO_PX_POR_MM, tracoPx: tracoPx, tracoAttr: tracoAttr, tracoK: tracoK,
 PENAS: PENAS, FATOR_PENA: FATOR_PENA, fatorPena: fatorPena, CONVENCOES: CONVENCOES, CONV_REFORMA: CONV_REFORMA, CONV_CD: CONV_CD, PREENCHIMENTOS: PREENCHIMENTOS, MARCAS_COTA: MARCAS_COTA, UNIDADES: UNIDADES, ESCALAS: ESCALAS, ESQUEMAS: ESQUEMAS,
@@ -142473,8 +142496,9 @@ var sz = c._sz, vb = c.vb;
 if (sz && sz.w > 0 && sz.h > 0 && vb && vb.w > 0 && vb.h > 0 && c.svg.getAttribute("viewBox") === c._vbStr) {
 var conta = Math.min(sz.w / vb.w, sz.h / vb.h), k = c._k;
 if (k && k.svg === c.svg && k.sz === sz) return conta * k.v;
+if (k && k.sz === sz && k.id === (c.svg.getAttribute("preserveAspectRatio") || "")) { c._k = { svg: c.svg, sz: sz, v: k.v, id: k.id }; return conta * k.v; }
 var m0 = c.svg.getScreenCTM();
-if (m0 && m0.a > 0) { c._k = { svg: c.svg, sz: sz, v: m0.a / conta }; return m0.a; }
+if (m0 && m0.a > 0) { c._k = { svg: c.svg, sz: sz, v: m0.a / conta, id: c.svg.getAttribute("preserveAspectRatio") || "" }; return m0.a; }
 return 0;
 }
 var m = c.svg.getScreenCTM(); return m && m.a > 0 ? m.a : 0;
@@ -247052,6 +247076,45 @@ if (acao === GIRAR) return !mod;
 if (acao === MOVER) return mod;
 return false;
 }
+function vaiMover(botao, mb, mods) {
+mb = mb || {}; mods = mods || {};
+var acao = botao === 0 ? mb.LEFT : (botao === 1 ? mb.MIDDLE : (botao === 2 ? mb.RIGHT : -1));
+var mod = !!(mods.ctrlKey || mods.metaKey || mods.shiftKey);
+if (acao === MOVER) return !mod;
+if (acao === GIRAR) return mod;
+return false;
+}
+var TECLAS_ANDAR = { KeyW: [1, 0, 0], KeyS: [-1, 0, 0], KeyD: [0, 1, 0], KeyA: [0, -1, 0], KeyE: [0, 0, 1], KeyQ: [0, 0, -1] };
+function ehTeclaAndar(ev, ctx) {
+ctx = ctx || {};
+if (!ev || ctx.campo || !ctx.naTela || ctx.voo || ctx.bloqueado) return false;
+if (!ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey) return false;
+return Object.prototype.hasOwnProperty.call(TECLAS_ANDAR, String(ev.code || ""));
+}
+function eixosAndar(teclas) {
+var r = [0, 0, 0]; teclas = teclas || {};
+for (var k in TECLAS_ANDAR) if (Object.prototype.hasOwnProperty.call(TECLAS_ANDAR, k) && teclas[k]) { var d = TECLAS_ANDAR[k]; r[0] += d[0]; r[1] += d[1]; r[2] += d[2]; }
+return r;
+}
+function velAndar(dRef, tam, seg) {
+var t = Math.max(num(tam), 5), v = Math.min(Math.max(num(dRef) * 0.4, 0.3), t * 0.5);
+return v * (1 + 1.5 * Math.min(Math.max(num(seg), 0) / 1.5, 1));
+}
+function deslocAndar(o) {
+o = o || {};
+var e = o.eixos || [0, 0, 0], d = num(o.vel) * Math.min(Math.max(num(o.dt), 0), 0.1);
+if (!d || (!e[0] && !e[1] && !e[2])) return [0, 0, 0];
+var f = o.olhar || [0, 0, -1], fx = num(f[0]), fz = num(f[2]), l = Math.sqrt(fx * fx + fz * fz);
+var vert = l < 0.15;
+if (vert) { var c = o.cimaCam || [0, 0, -1]; fx = num(c[0]); fz = num(c[2]); l = Math.sqrt(fx * fx + fz * fz); }
+if (l < 1e-9) { fx = 0; fz = -1; l = 1; }
+fx /= l; fz /= l;
+var rx = -fz, rz = fx;
+if (vert && o.direitaCam) { var dcx = num(o.direitaCam[0]), dcz = num(o.direitaCam[2]), ld = Math.sqrt(dcx * dcx + dcz * dcz); if (ld > 1e-9) { rx = dcx / ld; rz = dcz / ld; } }
+var n = Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) || 1;
+var a = e[0] / n * d, b = e[1] / n * d, u = e[2] / n * d;
+return [fx * a + rx * b, u, fz * a + rz * b];
+}
 function passouDoLimiar(x0, y0, x1, y1, lim) {
 var dx = num(x1) - num(x0), dy = num(y1) - num(y0), l = lim == null ? LIMIAR_PIVO : lim;
 return dx * dx + dy * dy > l * l;
@@ -247111,11 +247174,39 @@ function aoMouseUpAux(e) {
 if (!passoLateral(e.button) || !S.alive || S._visitante || !sobreOBim(e)) return;
 e.preventDefault();
 }
+var andar = {}, andarDesde = 0;
+function andarLimpar() { andar = {}; andarDesde = 0; }
+function podeAndar() { return !!(S.orbit && S.orbit.enabled !== false) && !(S.planta && S.planta.on); }
+function aoTeclaAndar(e) {
+if (!S.alive) return;
+var t = e.target || {};
+if (!ehTeclaAndar(e, { campo: campoDeTexto(t) || campoDeTexto(doc.activeElement), naTela: naTela() && !S._principalOculta && podeAndar(), voo: !!(S.fly && S.fly.on), bloqueado: bloqueado() })) return;
+e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else if (e.stopPropagation) e.stopPropagation();
+if (!andar[e.code]) { if (!andarDesde) andarDesde = Date.now(); andar[e.code] = true; }
+if (S._marcarAtividade) { try { S._marcarAtividade(); } catch (eA) {} }
+}
+function aoSoltarAndar(e) {
+if (e.key === "Shift") { andarLimpar(); return; }
+if (andar[e.code]) { delete andar[e.code]; var resta = false; for (var k in andar) if (andar[k]) resta = true; if (!resta) andarDesde = 0; }
+}
+S._andarEstado = function () {
+var vivo = false; for (var k in andar) if (andar[k]) vivo = true;
+if (!vivo) return null;
+if (!naTela() || S._principalOculta || (S.fly && S.fly.on) || bloqueado() || !podeAndar() || campoDeTexto(doc.activeElement)) { andarLimpar(); return null; }
+return { eixos: eixosAndar(andar), seg: (Date.now() - andarDesde) / 1000 };
+};
+win.addEventListener("keydown", aoTeclaAndar, true);
+win.addEventListener("keyup", aoSoltarAndar, true);
+win.addEventListener("blur", andarLimpar);
 win.addEventListener("keydown", aoTecla, true);
 win.addEventListener("mousedown", aoMouseDown, true);
 win.addEventListener("mouseup", aoMouseUpAux, true);
 win.addEventListener("auxclick", aoMouseUpAux, true);
 function dispor() {
+win.removeEventListener("keydown", aoTeclaAndar, true);
+win.removeEventListener("keyup", aoSoltarAndar, true);
+win.removeEventListener("blur", andarLimpar);
+if (S._andarEstado) S._andarEstado = null;
 win.removeEventListener("keydown", aoTecla, true);
 win.removeEventListener("mousedown", aoMouseDown, true);
 win.removeEventListener("mouseup", aoMouseUpAux, true);
@@ -247127,7 +247218,8 @@ return { dispor: dispor };
 }
 var BimMouse = {
 TECLAS: TECLAS, LIMIAR_PIVO: LIMIAR_PIVO,
-campoDeTexto: campoDeTexto, acaoDaTecla: acaoDaTecla, passoLateral: passoLateral, vaiGirar: vaiGirar,
+campoDeTexto: campoDeTexto, acaoDaTecla: acaoDaTecla, passoLateral: passoLateral, vaiGirar: vaiGirar, vaiMover: vaiMover,
+TECLAS_ANDAR: TECLAS_ANDAR, ehTeclaAndar: ehTeclaAndar, eixosAndar: eixosAndar, velAndar: velAndar, deslocAndar: deslocAndar,
 passouDoLimiar: passouDoLimiar, pisoZoom: pisoZoom, passoZoom: passoZoom, PASSO_RODA: PASSO_RODA,
 instalar: instalar
 };

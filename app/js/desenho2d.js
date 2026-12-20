@@ -1608,7 +1608,36 @@
     return out.map(function (q) { return [n4(q[0]), n4(q[1])]; });
   }
   /* a projeção da cobertura como UM item: os laços viram segmentos (o DXF e a tela já desenham `segs`) */
+  /* ⚠ MEMO DA COBERTURA (19/12/2026, noite da velocidade): a cada edição na planta o contorno do telhado era refeito (~60 ms no
+     modelo real) com os MESMOS triângulos — quase toda edição (mover um tubo, apagar uma parede) não toca o telhado. A chave leva o
+     comprimento, DOIS hashes 32-bit independentes de TODOS os valores (arredondados a 1e-6) + u/fundo/topo: um valor diferente em
+     qualquer posição recalcula. Devolve CÓPIA profunda (quem chama empurra o item para o desenho e pode mexer). Guarda só 4. */
+  var _cobMemo = [], _cobMemoStat = { acertos: 0, erros: 0 };
+  function cobChave(tris, u, fundo, topo) {
+    var n = tris.length, h1 = 5381, h2 = 7919, i, r;
+    for (i = 0; i < n; i++) {
+      r = Math.round(tris[i] * 1e6) | 0; /* |0 = módulo 2^32 (barato); 1e6 × metros cabe folgado */
+      h1 = (h1 * 31 + r) | 0;
+      h2 = (h2 * 1000003 + r + i) | 0;
+    }
+    return n + "|" + h1 + "|" + h2 + "|" + String(u) + "|" + (+fundo) + "|" + (+topo);
+  }
+  function trisIguais(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
   function acimaCobertura(tris, u, fundo, topo) {
+    var ch = cobChave(tris, u, fundo, topo), k;
+    /* ⚠ o hash é só o filtro rápido: a revisão cruzada (20/12/2026) reproduziu colisão — o |0 corta em 2^32, e o MESMO telhado deslocado
+       4.294,967296 m em X dava a mesma chave e o contorno saía no lugar antigo. Só se devolve o guardado se os valores forem IGUAIS, um a um. */
+    for (k = 0; k < _cobMemo.length; k++) if (_cobMemo[k].ch === ch && trisIguais(_cobMemo[k].t, tris)) { _cobMemoStat.acertos++; return _cobMemo[k].js === null ? null : JSON.parse(_cobMemo[k].js); }
+    _cobMemoStat.erros++;
+    var it = acimaCoberturaCalc(tris, u, fundo, topo);
+    _cobMemo.push({ ch: ch, t: Array.prototype.slice.call(tris), js: it ? JSON.stringify(it) : null }); if (_cobMemo.length > 4) _cobMemo.shift();
+    return it;
+  }
+  function acimaCoberturaCalc(tris, u, fundo, topo) {
     var lacos = contornoDeTriangulos(tris, { abrir: 0.10 }); if (!lacos.length) return null;
     var segs = [], pts = [];
     lacos.forEach(function (L) { for (var i = 0; i < L.length; i++) { var a = L[i], b = L[(i + 1) % L.length]; segs.push([a[0], a[1], b[0], b[1]]); pts.push(a); } });
@@ -1681,7 +1710,7 @@
   }
   var Acima = { TIPOS: ACIMA_TIPOS, MODOS: ACIMA_MODOS, ROTULOS: ACIMA_ROTULOS, TRACO_MM: ACIMA_TRACO_MM, TRACO_PX: ACIMA_TRACO_PX, TEXTO_MM: ACIMA_TEXTO_MM, PENA_RA: ACIMA_PENA_RA, COR: ACIMA_COR, PAPEL_MM: ACIMA_PAPEL_MM,
     PROJ: ACIMA_PROJ, PROJ_ESTILO: ACIMA_PROJ_ESTILO, projCat: acimaProjCat, topoCob: acimaTopoCob, projPresentes: acimaProjPresentes, svgLegenda: svgProjLegenda,
-    cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, cobertura: acimaCobertura, contornoDeTriangulos: contornoDeTriangulos, texto: acimaTexto, svg: svgAcima };
+    cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, cobertura: acimaCobertura, coberturaStat: function () { return _cobMemoStat; }, coberturaMemoLimpar: function () { _cobMemo.length = 0; _cobMemoStat.acertos = 0; _cobMemoStat.erros = 0; }, contornoDeTriangulos: contornoDeTriangulos, texto: acimaTexto, svg: svgAcima };
 
   var Desenho2D = {
     FASE_SVG: FASE_SVG, Acima: Acima, TRACO_PX_POR_MM: TRACO_PX_POR_MM, tracoPx: tracoPx, tracoAttr: tracoAttr, tracoK: tracoK,

@@ -1363,7 +1363,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        passo, somado ao "delay" que o Rogério sentiu. O quadro do animador continua pedido: chega logo depois, vê que o passo deste quadro já foi dado e não anda de novo. */
     var zsQ = S._zoomSuave && S._zoomSuave(); if (zsQ && zsQ.ativo() && !fly.on && !S._xrWalk) { try { zsQ.passo(); } catch (_) {} }
     if (S._xrWalk) S._xrWalk(dt);          // locomoção do imersivo (andar) — tem prioridade
-    else if (fly.on) flyStep(dt); else orbit.update();
+    else if (fly.on) flyStep(dt); else { if (S._andarPasso) { try { S._andarPasso(dt); } catch (_) {} } orbit.update(); }
     for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](dt); } catch (_) {} }
     /* ⚠ OCIOSO NÃO DESENHA 60×/s (14/11/2026, js/bimdesempenho.js): parado há 2 s e sem nada mudando, 5 quadros/s */
     var desenhar = forcar ? (S._nDesenhos = (S._nDesenhos || 0) + 1, S._ultDesenho = performance.now(), true) : desenharEste(dt);
@@ -2866,6 +2866,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         });
         try { sincronizarAgregado(); } catch (_) {}   /* ⚠ o AGREGADO (as peças mescladas) desenha a cor: sem espelhar, a foto saía com a cor antiga */
       }
+      /* ⚠ agregação ADIADA (edição com a planta na frente): sem foco/seleção/isolamento nenhuma chamada acima sincroniza, e a foto da prancha
+         sairia com o mesclado antigo (revisão cruzada 20/12/2026). Sincroniza SEMPRE antes de desenhar — sem adiar. */
+      try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}
       renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
       renderer.render(scene, cam);
       var c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
@@ -6473,6 +6476,26 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return true;
   }
 
+  /* ⚠ AGREGAÇÃO ADIADA COM A PLANTA/CORTE NA FRENTE (19/12/2026, noite da velocidade). Com a vista 3D principal escondida (S._principalOculta) a
+     edição refazia o mesclado (agregarModelo ~85 ms no modelo real: BimAgreg.construir + normais) para uma cena que NINGUÉM está vendo. Aqui
+     ele fica para depois: o modelo é marcado (_agregSuspenso + _agregAdiado) e as peças ficam na camada 0 (desenham por si) E na 1 — o raio do
+     clique e da trena olha SÓ a camada 1 quando a agregação está ligada (ray.layers.set(1)); sem a 1, o 2D deixaria de achar a peça (0 de N,
+     como no raio-X). Quem reagrega: o tick (sincronizarAgregado com podeAdiar), assim que a 3D volta — o 1º quadro paga, uma vez —, e QUALQUER
+     chamada direta (foto da prancha, vídeo, desenharQuadro...), que nunca adia. Devolve true se adiou. */
+  /* ⚠ A VISTA 3D EXTRA (lado a lado, S.vistas) DESENHA A MESMA CENA com a principal escondida (renderVistas): sem o mesclado ela sairia sem a cor
+     por categoria/disciplina (e2e-bim-cores-categoria, medido) — com ela viva NUNCA se adia. */
+  function vistaExtraViva() {
+    var ks = Object.keys(S.vistas || {});
+    for (var i = 0; i < ks.length; i++) { var v = S.vistas[ks[i]]; if (v && v.renderer && v.visivel && v.cont && v.cont.isConnected) return true; }
+    return false;
+  }
+  function agregarOuAdiar(mo) {
+    if (!(AGREG.on && mo && S && S._principalOculta && window.BimAgreg) || vistaExtraViva()) return agregarModelo(mo);
+    if (mo._agreg) desagregarModelo(mo);
+    mo._agregSuspenso = 1; mo._agregAdiado = 1;
+    for (var q = 0; q < mo.grupo.children.length; q++) { var cq = mo.grupo.children[q]; if (cq.isMesh) cq.layers.enable(1); }
+    return true;
+  }
   function desagregarModelo(mo) {
     if (!mo || !mo._agreg) return;
     try {
@@ -6531,10 +6554,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return { sig: sig, misto: misto };
   }
 
-  function sincronizarAgregado(soPosicao) {
+  function sincronizarAgregado(soPosicao, podeAdiar) {
     if (!AGREG.on || !S || !S.modelos) return;
     for (var i = 0; i < S.modelos.length; i++) {
       var mo = S.modelos[i];
+      /* adiado pela edição com a planta na frente (agregarOuAdiar): só o tick adia; a 3D de volta ou qualquer chamada direta agrega */
+      if (mo._agregAdiado && podeAdiar && S._principalOculta && !mo._agreg && !vistaExtraViva()) continue;
       /* quadro de folga do vigia (câmera andando / vista escondida): só acompanha o modelRoot, sem varrer as peças */
       if (soPosicao) { var ag0 = mo._agreg; if (ag0) { ag0.grupo.position.copy(modelRoot.position); ag0.grupo.quaternion.copy(modelRoot.quaternion); ag0.grupo.scale.copy(modelRoot.scale); ag0.grupo.visible = modelRoot.visible !== false && mo.grupo.visible !== false; } continue; }
       var est = _lerEstadoDoModelo(mo);
@@ -6544,7 +6569,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (mo._agreg) { desagregarModelo(mo); mo._agregSuspenso = 1; }
         continue;
       }
-      if (mo._agregSuspenso) { mo._agregSuspenso = 0; agregarModelo(mo); }
+      if (mo._agregSuspenso) { mo._agregSuspenso = 0; mo._agregAdiado = 0; agregarModelo(mo); }
 
       var ag = mo._agreg;
       if (!ag) continue;
@@ -6755,7 +6780,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     }
     return AGREG.on;
   }
-  S._agregar = agregarModelo; S._desagregar = desagregarModelo; S._ligarAgregacao = ligarAgregacao;
+  S._agregarAdiavel = agregarOuAdiar; S._sincAgreg = sincronizarAgregado; S._agregar = agregarModelo; S._desagregar = desagregarModelo; S._ligarAgregacao = ligarAgregacao;
   S._agregEstado = function () {
     if (!AGREG.on) return { on: false };
     var malhas = 0, tri = 0;
@@ -7258,7 +7283,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._texAuto = texAuto; S._texEscolher = texEscolher; S._texEstado = texEstado; S._texLiberar = texLiberar; S._texAplicar = texAplicar; S._texGravarPref = texGravarPref;
 
   /* o espelhamento anda com o quadro — e o mesmo gancho que a lupa e as cotas usam */
-  S._tickExtra.push(function () { sincronizarAgregado(vigiaPula('agreg', 120)); });
+  S._tickExtra.push(function () { sincronizarAgregado(vigiaPula('agreg', 120), true); });
   /* ⚠ o tick da vista explodida roda DEPOIS do sync do mesclado (03/11/2026, revisão): o sync refaz o buffer (raio-X que sai) na base, e com o tick antes um quadro era desenhado montado */
   try { if (S._explodirUI && S._explodirUI.tick) { var ixEx = S._tickExtra.indexOf(S._explodirUI.tick); if (ixEx !== -1) { S._tickExtra.splice(ixEx, 1); S._tickExtra.push(S._explodirUI.tick); } } } catch (_) {}
   S._tickExtra.push(function () { if (S._cristalTickEscala) S._cristalTickEscala(); });
@@ -8200,6 +8225,78 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     _giroP = { id: e.pointerId, P: P.clone ? P.clone() : new THREE.Vector3(P.x, P.y, P.z), x: e.clientX, y: e.clientY, t: performance.now(), vx: 0, vy: 0 };
     S._ultimoPivo = { x: P.x, y: P.y, z: P.z };
   }, true);
+  /* ⚠ PAN QUE SEGURA O PONTO (19/12/2026, o Rogério: "o pan no 3D está muito lento, quero mais rápido").
+     Antes era o pan do OrbitControls: (1) com amortecimento, cada quadro aplicava só 8% do que o mouse andou — a vista vinha
+     ATRÁS do cursor e terminava sozinha depois de soltar; (2) a escala era a distância da câmera ao ALVO da órbita, e desde o
+     giro sem tranco (16/12) o alvo não vai mais ao ponto clicado: com o alvo perto da câmera, arrastar a tela inteira movia uns
+     centímetros. Agora o ponto da peça sob o cursor no apertar fica PRESO ao cursor (como no Revit): a vista anda exatamente o
+     que a mão andou, no mesmo quadro, em qualquer zoom. No vazio, o ponto é tirado do raio na distância do alvo (com piso pelo
+     tamanho do modelo, para não voltar a ser lento). O OrbitControls fica com enablePan=false só durante este arrasto. */
+  var _panP = null, _vPan = new THREE.Vector3(), _plPan = new THREE.Plane(), _rayPan = new THREE.Raycaster(), _mPan = new THREE.Vector2();
+  function raioPan(cx, cy) {
+    var rc = canvasEl.getBoundingClientRect(); if (!rc.width || !rc.height) return null;
+    _mPan.x = ((cx - rc.left) / rc.width) * 2 - 1; _mPan.y = -((cy - rc.top) / rc.height) * 2 + 1;
+    camera.updateMatrixWorld(); _rayPan.setFromCamera(_mPan, camera); return _rayPan.ray;
+  }
+  function panIniciar(e) {
+    var r = raioPan(e.clientX, e.clientY); if (!r) return false;
+    var P = null; try { P = pontoSobCursor(e.clientX, e.clientY); } catch (_) {}
+    if (!P) {
+      var fw = new THREE.Vector3(); camera.getWorldDirection(fw);
+      var dA = _vPan.subVectors(orbit.target, camera.position).dot(fw), dMin = Math.max(tamModelo() * 0.05, 0.5);
+      P = r.at(Math.max(dA, dMin), new THREE.Vector3());
+    }
+    var n = new THREE.Vector3(); camera.getWorldDirection(n);
+    _panP = { id: e.pointerId, P: P.clone(), n: n, enablePan: orbit.enablePan };
+    if (S._cancelTween) S._cancelTween();
+    /* ⚠ DESCARTA o resto do amortecimento (um giro que ainda deslizava) SEM aplicá-lo: desligar o amortecimento e chamar update()
+       aplicava o resto de uma vez e a câmera saltava no apertar, depois de o ponto já ter sido escolhido (revisão cruzada 20/12/2026).
+       O pararInercia aplica e devolve a câmera e o alvo onde estavam. */
+    try { if (S._pararInercia) S._pararInercia(); } catch (_) {}
+    /* e a inércia do NOSSO giro em torno do ponto (_giroInercia, por quadro): sem isto o giro solto continuava por baixo do pan (e2e-bim-mouse [j]) */
+    if (_giroInercia) { cancelAnimationFrame(_giroInercia); _giroInercia = 0; }
+    orbit.enablePan = false;
+    S._ultimoPan = { x: P.x, y: P.y, z: P.z };
+    return true;
+  }
+  canvasEl.addEventListener('pointermove', function (e) {
+    var p = _panP; if (!p || e.pointerId !== p.id) return;
+    var r = raioPan(e.clientX, e.clientY); if (!r) return;
+    _plPan.setFromNormalAndCoplanarPoint(p.n, p.P);
+    var hit = r.intersectPlane(_plPan, _vPan); if (!hit) return;
+    var dx = p.P.x - hit.x, dy = p.P.y - hit.y, dz = p.P.z - hit.z;
+    camera.position.x += dx; camera.position.y += dy; camera.position.z += dz;
+    orbit.target.x += dx; orbit.target.y += dy; orbit.target.z += dz;
+    camera.updateMatrixWorld(); orbit.update();
+  }, true);
+  function soltarPanP(e) {
+    var p = _panP; if (!p || (e && e.pointerId !== p.id)) return;
+    _panP = null; orbit.enablePan = p.enablePan !== false;
+  }
+  canvasEl.addEventListener('pointerup', soltarPanP, true); canvasEl.addEventListener('pointercancel', soltarPanP, true);
+  /* ⚠ soltar perdido (fora da janela, captura tomada por outro): sem isto o enablePan ficava false e o pan morria até recarregar */
+  canvasEl.addEventListener('lostpointercapture', soltarPanP, true);
+  S._panEstado = function () { return { movendo: !!_panP, enablePan: orbit.enablePan }; };
+  /* ANDAR COM Shift + W/A/S/D/Q/E (19/12/2026): as teclas são do js/bimmouse.js (S._andarEstado); o passo de cada quadro é este,
+     chamado no renderFrame antes do orbit.update(). A velocidade vem da distância ao que está no centro da tela, medida UMA vez
+     por pressão (o raio custa em modelo grande): perto de uma conexão anda devagar, na fachada anda rápido. */
+  var _andarRef = null, _andarO = new THREE.Vector3(), _andarU = new THREE.Vector3(), _andarR = new THREE.Vector3();
+  S._andarPasso = function (dt) {
+    var st = S._andarEstado ? S._andarEstado() : null, BMa = window.BimMouse;
+    if (!st || !BMa || !orbit.enabled || planta.on) { _andarRef = null; return; }
+    if (_andarRef == null) {
+      var rc = canvasEl.getBoundingClientRect(), Pc = null;
+      try { Pc = pontoSobCursor(rc.left + rc.width / 2, rc.top + rc.height / 2); } catch (_) {}
+      _andarRef = Pc ? camera.position.distanceTo(Pc) : camera.position.distanceTo(orbit.target);
+    }
+    camera.getWorldDirection(_andarO); _andarU.set(0, 1, 0).applyQuaternion(camera.quaternion); _andarR.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    var d = BMa.deslocAndar({ olhar: [_andarO.x, _andarO.y, _andarO.z], cimaCam: [_andarU.x, _andarU.y, _andarU.z], direitaCam: [_andarR.x, _andarR.y, _andarR.z], eixos: st.eixos, vel: BMa.velAndar(_andarRef, tamModelo(), st.seg), dt: dt });
+    if (!d[0] && !d[1] && !d[2]) return;
+    if (S._cancelTween) S._cancelTween();
+    camera.position.x += d[0]; camera.position.y += d[1]; camera.position.z += d[2];
+    orbit.target.x += d[0]; orbit.target.y += d[1]; orbit.target.z += d[2];
+    S._marcarAtividade();
+  };
   function soltarPivo(e) {
     _pivo = null;
     var g = _giroP; if (!g) return;
@@ -8221,6 +8318,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* GIRAR EM TORNO DO PONTO SOB O CURSOR (16/10/2026, #56): se esta pressão vai girar, anota onde; o alvo troca no 1º movimento */
     _pivo = null;
     try { var BMp = window.BimMouse; if (BMp && !visitante && e.pointerType === 'mouse' && !fly.on && !planta.on && !S._principalOculta && BMp.vaiGirar(e.button, orbit.mouseButtons, e)) _pivo = { id: e.pointerId, x: e.clientX, y: e.clientY }; } catch (_) {}
+    /* PAN QUE SEGURA O PONTO: decidido aqui, ANTES do pointerdown do OrbitControls (que vê enablePan=false e não começa o dele) */
+    if (_panP) soltarPanP(null);   /* ⚠ não só zerar: devolve o enablePan que o arrasto anterior tirou */
+    try { var BMq = window.BimMouse; if (BMq && BMq.vaiMover && e.pointerType === 'mouse' && orbit.enabled && orbit.enablePan !== false && !fly.on && !planta.on && !S._principalOculta && BMq.vaiMover(e.button, orbit.mouseButtons, e)) panIniciar(e); } catch (_) { _panP = null; }
     var SL = SLx();
     if (SL && e.pointerType !== 'touch' && (e.button === 1 || e.button === 2 || (e.button === 0 && SL.mao() && !visitante))) canvasEl.setAttribute('data-bim-pan', '1');   /* a mão aparece SÓ durante o mover */
   }, true);
@@ -13473,6 +13573,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try {
       scene.background = new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33)); // fundo escolhido manda; estilo desenho: foto sai no branco
       if (_selLn) _selLn.visible = false;
+      try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}   /* ⚠ agregação adiada pela edição na planta: a foto nunca sai com o mesclado velho */
       renderer.render(scene, camera);
       url = cvDesenho().toDataURL('image/png');
     } catch (_) { url = null; } finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
@@ -15647,7 +15748,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       } catch (_) {}
       S.modelos.push(mo);
       recarimbarIdentidade(); tR.c = performance.now(); if (mo.partes && S._partesIniciar) S._partesIniciar(mo);   /* B0: criados no editor, GlobalId proprio (tR: medida do apagar em lote) · PARTES MÓVEIS: o estado salvo na instância (Aberto/Abertura) e o da sessão — na MESMA linha: o test-bimfiacao exige agregar logo depois de carimbar */
-      agregarModelo(mo);        /* B2 */
+      agregarOuAdiar(mo);       /* B2 (adiada com a planta na frente) */
       tR.d = performance.now();
       carimbarConsulta();     /* B3 */
       edit.modelo = mo;
@@ -15788,7 +15889,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       });
     } catch (_) {}
     recarimbarIdentidade(); tR.c = performance.now();
-    agregarModelo(mo);
+    agregarOuAdiar(mo);
     tR.d = performance.now();
     carimbarConsulta();
     editGanchos(st, tR);
@@ -22826,7 +22927,8 @@ window.BIM = {
   _px: function (p) { if (!S) return null; var v = new THREE.Vector3(p[0], p[1], p[2]).project(S.camera); var rc = S.renderer.domElement.getBoundingClientRect(); return { x: rc.left + (v.x + 1) / 2 * rc.width, y: rc.top + (1 - v.y) / 2 * rc.height }; }, // hook de teste: mundo -> px da tela
   _visiveis: function () { if (!S) return null; var v = 0, t = 0; S.modelRoot.children.forEach(function (g) { (g.children || []).forEach(function (m) { t++; if (m.visible) v++; }); }); return { visiveis: v, total: t }; }, // hook de teste: malhas visíveis
   _telaDe: function (x, y, z) { return (S && S._telaDe) ? S._telaDe(x, y, z) : null; },   // gancho de teste: ponto do mundo → px do cliente
-  _giroEstado: function () { return (S && S._giroEstado) ? S._giroEstado() : null; },   // gancho de teste: giro em torno do ponto (16/12/2026)
+  _giroEstado: function () { return (S && S._giroEstado) ? S._giroEstado() : null; },
+  _panEstado: function (zerar) { if (!S || !S._panEstado) return null; var r = S._panEstado(); r.ultimo = S._ultimoPan || null; if (zerar) S._ultimoPan = null; return r; },   // gancho de teste: pan que segura o ponto (19/12/2026)   // gancho de teste: giro em torno do ponto (16/12/2026)
   _mouseEstado: function (zerar) { if (!S) return null; var r = { ultimoPivo: S._ultimoPivo || null }; if (zerar) S._ultimoPivo = null; return r; },   // gancho de teste (#56): onde o último giro prendeu o alvo
   _cam: function () { if (!S) return null; var c = S.camera, t = S.orbit.target; return { p: [c.position.x, c.position.y, c.position.z], t: [t.x, t.y, t.z], near: c.near, far: c.far, rot: S.orbit.enableRotate }; }, // hook de teste: estado da câmera
   // ---- v1.1.89 render/navegação/raio-X: hooks de teste ----
@@ -22983,7 +23085,7 @@ window.BIM = {
      propósito: aquele é o que o ponto de vista GRAVA */
   camPlanos: function () { return (S && S._camPlanos) ? S._camPlanos() : null; },
   irParaInicio: function () { if (S && S._irInicio) { S._irInicio(); return true; } return false; },
-  principalOculta: function (on) { if (S) { S._principalOculta = !!on; if (S._cxMain) S._cxMain.suspender(!!on); if (!on && S._resize) S._resize(); } },
+  principalOculta: function (on) { if (S) { S._principalOculta = !!on; if (S._cxMain) S._cxMain.suspender(!!on); if (!on) { try { if (S._sincAgreg) S._sincAgreg(); } catch (eAg) {} } if (!on && S._resize) S._resize(); } },
   vistaNova: function (cont, nome) { return (S && S._novaVista && cont) ? S._novaVista(cont, nome) : null; },
   vistaFechar: function (id) { return !!(S && S._fecharVista && S._fecharVista(id)); },
   vistaMover: function (id, cont) { return !!(S && S._moverVista && S._moverVista(id, cont)); },
