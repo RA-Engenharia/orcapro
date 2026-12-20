@@ -11257,6 +11257,10 @@ apagados += Store.excluirVarios(e, par[0], par[1], par[0] !== "aditivos");
 } catch (er) {}
 });
 try { Store.excluir(e, "bim_edicoes", id); } catch (er) {}
+try {
+var Gx = (typeof Gestao !== "undefined") ? Gestao : null;
+if (Gx && Gx._bimEdDescartar) Gx._bimEdDescartar([id], e);
+} catch (eNg) {}
 } else {
 try {
 var idsCr = this._idsDaObraPara("crono_obra", id);
@@ -14398,7 +14402,8 @@ BimShell.status("Editor ligado. Escolha \"" + (e.comando.rotulo || "").replace(/
 return true;
 };
 reg["salvar-modelo"] = function () {
-try { self._bimEdFlush(); } catch (e) { UI.toast("Não consegui salvar as edições.", "erro"); return true; }
+var okFl = false; try { okFl = self._bimEdFlush(); } catch (e) { okFl = false; }
+if (!okFl) { UI.toast("Não consegui gravar as edições no disco (o armazenamento recusou) — elas continuam na tela. Faça o Backup e veja Tabelas › Saúde do armazenamento.", "erro", 12000); return true; }
 if (!self._bimSel) { UI.toast("Escolha a obra no alto da tela — o modelo pertence a ela. As edições foram salvas.", "aviso"); return true; }
 var abertos = [];
 try { abertos = (BIM.modelos || []).filter(function (m) { return !m.sintetico; }); } catch (e2) {}
@@ -16354,14 +16359,15 @@ if (BPU) { try { this._bimEdFlush(); } catch (eFl) {} }
 var fotoNp = BPU ? BPU.fotoObra(g.obra) : null;
 if (BPU) {
 var cfNp = BPU.conferirObra(g.obra);
-if (cfNp.tem && !cfNp.salva && !(opts && opts.guardada === g.obra)) {
+var guardadaNp = (opts && opts.guardada === g.obra && opts.guardadaAss === (BPU.assinaturaCopia ? BPU.assinaturaCopia(g.obra) : BPU.assinaturaObra(g.obra)));
+if (cfNp.tem && !cfNp.salva && !guardadaNp) {
 var nomeAnt = BPU.nomeAnterior(g.obra);
 if (!confirm(BPU._textoSubstituir(g.obra, cfNp, "Criar o projeto “" + arquivo + "”", nomeAnt))) return;
 this._npGuardando = true;
-var obraAnt = g.obra;
+var obraAnt = g.obra, assAnt = (BPU.assinaturaCopia ? BPU.assinaturaCopia(obraAnt) : BPU.assinaturaObra(obraAnt));
 BPU.guardarAnterior(obraAnt, nomeAnt).then(function (ga) {
 self._npGuardando = false;
-if (ga && ga.ok && self._npCfg === g && g.obra === obraAnt && document.querySelector("#modal-bg [data-np]")) self._npCriar({ guardada: obraAnt });
+if (ga && ga.ok && self._npCfg === g && g.obra === obraAnt && document.querySelector("#modal-bg [data-np]")) self._npCriar({ guardada: obraAnt, guardadaAss: assAnt });
 }, function () { self._npGuardando = false; });
 return;
 }
@@ -16383,7 +16389,8 @@ var esp = t && t.ok ? t.espessura / 1000 : 0.14;
 var ops = (g.contorno === "retangulo" && BP && window.BimEdit) ? BP.paredesRetangulo(g, esp, BimEdit) : [];
 BIM.editarAplicar(ops);
 this._bimCenaObra = g.obra;
-this._bimEdPend = { id: g.obra, ops: ops };
+var bNp = null; try { var rNp = Store.obter(eid(), "bim_edicoes", g.obra); bNp = rNp ? String(rNp.atualizadoEm || "") : null; } catch (eBn) { bNp = null; }
+this._bimEdPend = { id: g.obra, ops: ops, emp: eid(), base: bNp };
 this._bimEdFlush();
 var noTres = (BIM.editarOps ? BIM.editarOps() : []).length;
 if (ops.length && noTres !== ops.length) UI.toast("Os níveis foram criados, mas o 3D não recebeu as paredes — feche e abra o BIM e o contorno entra lá.", "aviso");
@@ -17511,7 +17518,7 @@ UI.modal("Abrir Projeto OrçaPRO (.opbim)", html, [
 });
 },
 _opbimAplicar: function (r) {
-var self = this, b = window.BIM, m = r.modelo || {}, obraId = this._bimSel || "geral";
+var self = this, b = window.BIM, m = r.modelo || {}, obraId = this._bimSel || "geral", empAbre = eid();
 this._bimTrazidos = null;
 this._famConfig();
 (r.familias || []).forEach(function (f) {
@@ -17528,6 +17535,10 @@ m.niveis.forEach(function (n) { Store.salvar(eid(), "bim_niveis", { id: n.id || 
 } catch (eN) {}
 }
 if (m.desenho2d && this._d2Config()) { try { Bim2D._est = m.desenho2d; Bim2D._cache = {}; Bim2D._cadMem = {}; Bim2D._cadPedido = {}; Bim2D._gravar(); } catch (eD) {} }
+var lerBase = function () { var rr = null; try { rr = Store.obter(empAbre, "bim_edicoes", obraId); } catch (eBa) { rr = null; } return rr ? String(rr.atualizadoEm || "") : null; };
+this._bimEdPend = { id: obraId, ops: m.edicao || [], emp: empAbre, base: lerBase() };
+try { this._bimEdFlush(); } catch (eFl0) {}
+var bDepois = lerBase();
 Object.keys(r.extras || {}).forEach(function (k) {
 var mc = /^cad-(.+)\.json$/.exec(k); if (!mc || !r.extras[k] || !Array.isArray(r.extras[k].s)) return;
 try { Bim2D._cadGuardar(mc[1], r.extras[k]); } catch (eC) { Bim2D._cadMem[mc[1]] = r.extras[k]; }
@@ -17552,9 +17563,10 @@ seq = seq.then(function () { return b && b.importarMalha ? b.importarMalha(x.nom
 });
 return seq.then(function () {
 if (b && b.parametrosExtras && r.extras) { try { b.parametrosExtras(r.extras); } catch (eX) {} }
+if (String(eid()) !== String(empAbre)) { try { UI.toast("A conta mudou enquanto o projeto abria: a modelagem dele ficou gravada na conta em que você o abriu, e NÃO entrou nesta. Abra o projeto de novo nesta conta, se quiser.", "erro", 12000); } catch (eTc) {} return; }
 if (b && b.editarAplicar) b.editarAplicar(m.edicao || []);
 self._bimCenaObra = obraId;
-self._bimEdPend = { id: obraId, ops: m.edicao || [] }; self._bimEdFlush();
+if (lerBase() !== bDepois) { self._bimEdPend = { id: obraId, ops: m.edicao || [], emp: empAbre, base: bDepois }; self._bimEdFlush(); }
 self._nivArvore();
 UI.toast("Projeto \"" + r.nome + "\" aberto: " + (m.edicao || []).length + " operação(ões), " + (r.familias || []).length + " família(s), " + (r.ifcs || []).length + " IFC" + ((r.malhas || []).length ? ", " + r.malhas.length + " malha(s)" : "") + ".", "ok", 7000);
 if (obraId !== "geral") { try { self._bimTrazerAusentes({ auto: true }); } catch (eTz) {} }
@@ -18674,7 +18686,7 @@ this._bimEdFlush();
 this._bimSemana = null;
 this._b4Resetar();
 if (!(opts && opts.semCena)) {
-var edN = Store.obter(eid(), "bim_edicoes", obraId || "geral");
+var edN = { ops: this._bimEdOpsDe(obraId || "geral") };
 this._bimCenaObra = obraId || "geral";
 if (window.BIM && BIM.editarAplicar) BIM.editarAplicar((edN && edN.ops) || []);
 }
@@ -24738,12 +24750,209 @@ try { self._b4StatusJanela(); } catch (eSj2) {}
 });
 });
 },
+BIM_ED_QUIETO_MS: 1200,
+BIM_ED_TETO_MS: 3000,
+BIM_ED_OCIOSO_MS: 1000,
+_bimEdChave: function (p) { return String(p.emp || "") + "|" + String(p.id); },
+_bimEdGravarUma: function (p) {
+if (p.base !== undefined) {
+var r0 = null; try { r0 = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eO) { r0 = null; }
+var agoraBase = r0 ? String(r0.atualizadoEm || "") : null;
+if (agoraBase !== p.base) return "conflito";
+}
+var ok = false;
+try { ok = !!Store.salvar(p.emp, "bim_edicoes", { id: p.id, ops: p.ops || [] }); } catch (eS) { ok = false; }
+return ok ? "ok" : "recusou";
+},
+_bimEdCancelaOcioso: function () {
+if (this._bimEdIdle != null) { try { if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(this._bimEdIdle); } catch (eCi) {} this._bimEdIdle = null; }
+},
 _bimEdFlush: function () {
-clearTimeout(this._bimEdSaveT);
+var self = this;
+clearTimeout(this._bimEdSaveT); this._bimEdSaveT = null;
+clearTimeout(this._bimEdTetoT); this._bimEdTetoT = null;
+this._bimEdCancelaOcioso();
+this._bimEdDesde = 0;
 var p = this._bimEdPend; this._bimEdPend = null;
-if (!p) return;
-if (this._b4Janela3d) return;
-try { Store.salvar(eid(), "bim_edicoes", p); } catch (eS) {}
+if (this._b4Janela3d) return true;
+if (p && p.emp == null) p.emp = eid();
+if (p && p.em == null) { try { p.em = Util.agoraISO(); } catch (eU) { p.em = new Date().toISOString(); } }
+if (p && p.base === undefined) { var rBs = null; try { rBs = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eBs) { rBs = null; } p.base = rBs ? String(rBs.atualizadoEm || "") : null; }
+var ng = this._bimEdNaoGravadas || (this._bimEdNaoGravadas = {});
+if (p) {
+var kp = this._bimEdChave(p), ant = ng[kp];
+if (ant) { p.base = ant.base; p.recusas = ant.recusas; p.conflito = ant.conflito; }
+if (p.conflito) ng[kp] = p;
+else {
+var rp = this._bimEdGravarUma(p);
+if (rp === "ok") delete ng[kp];
+else { p.recusas = (p.recusas || 0) + 1; if (rp === "conflito") p.conflito = true; ng[kp] = p; }
+}
+}
+Object.keys(ng).forEach(function (k) {
+var q = ng[k];
+if ((p && k === self._bimEdChave(p)) || q.conflito) return;
+var rq = self._bimEdGravarUma(q);
+if (rq === "ok") delete ng[k];
+else { q.recusas = (q.recusas || 0) + 1; if (rq === "conflito") q.conflito = true; }
+});
+var resta = Object.keys(ng);
+clearTimeout(this._bimEdRetentar); this._bimEdRetentar = null;
+try { if (this._bimEdQuadro) this._bimEdQuadro(); } catch (eQd) {}
+if (!resta.length) { this._bimEdAvisouConf = false; return true; }
+var tentaveis = resta.filter(function (k) { return !ng[k].conflito; });
+if (tentaveis.length) {
+var maxRec = 1; tentaveis.forEach(function (k) { maxRec = Math.max(maxRec, ng[k].recusas || 1); });
+this._bimEdRetentar = setTimeout(function () { self._bimEdRetentar = null; try { self._bimEdFlush(); } catch (eR) {} }, Math.min(60000, 5000 * Math.pow(2, maxRec - 1)));
+}
+var t = Date.now(), nConf = resta.length - tentaveis.length;
+if (!this._bimEdAvisouEm || t - this._bimEdAvisouEm > 60000 || (nConf && !this._bimEdAvisouConf)) {
+this._bimEdAvisouEm = t; if (nConf) this._bimEdAvisouConf = true;
+var adm = true; try { adm = !(window.Auth && Auth.ehAdmin && !Auth.ehAdmin()); } catch (eAd) { adm = true; }
+var porta = adm ? "use o botão Exportar no quadro “Modelagem não gravada” (canto de baixo da tela) ou faça o Backup agora (ele leva esta modelagem)."
+: "use o botão Exportar no quadro “Modelagem não gravada” (canto de baixo da tela) para baixar uma cópia, e avise o administrador da conta.";
+try {
+if (nConf) UI.toast("A modelagem BIM de " + nConf + " obra(s) mudou em outro aparelho (nuvem) enquanto a sua edição esperava o disco. NÃO gravei por cima da de lá: a sua versão continua só nesta tela. No quadro “Modelagem não gravada” (canto de baixo da tela) escolha qual fica na obra — a outra vira projeto, nada se perde.", "erro", 20000);
+else UI.toast("A modelagem BIM de " + resta.length + " obra(s) NÃO foi gravada no disco: o armazenamento recusou. Ela continua na memória e o OrçaPRO tenta de novo sozinho. Não feche o programa: " + porta, "erro", 15000);
+} catch (eT) {}
+}
+return false;
+},
+_bimEdOpsDe: function (obraId) {
+var id = String(obraId || "geral"), p = this._bimEdPend, ng = this._bimEdNaoGravadas || {}, e = eid();
+if (p && String(p.id) === id && String(p.emp == null ? e : p.emp) === String(e || "")) return p.ops || [];
+var q = ng[String(e || "") + "|" + id];
+if (q) return q.ops || [];
+var r = null;
+try { r = Store.obter(e, "bim_edicoes", id); } catch (eO) { r = null; }
+return (r && r.ops) || [];
+},
+_bimEdComPendentes: function (lista, empresa) {
+var l = (lista || []).slice(), sobre = {}, ng = this._bimEdNaoGravadas || {}, p = this._bimEdPend, e = String(empresa == null ? eid() : empresa);
+Object.keys(ng).forEach(function (k) { if (String(ng[k].emp || "") === e) sobre[String(ng[k].id)] = ng[k]; });
+if (p && !this._b4Janela3d && String(p.emp == null ? e : p.emp) === e) sobre[String(p.id)] = p;
+var ks = Object.keys(sobre);
+if (!ks.length) return l;
+ks.forEach(function (k) {
+var q = sobre[k], i;
+for (i = 0; i < l.length; i++) if (l[i] && String(l[i].id) === k) break;
+var c = {};
+if (i < l.length) for (var c1 in l[i]) if (Object.prototype.hasOwnProperty.call(l[i], c1)) c[c1] = l[i][c1];
+c.id = q.id; c.ops = q.ops || [];
+if (q.em) c.atualizadoEm = q.em;
+if (!c.criadoEm) c.criadoEm = c.atualizadoEm;
+if (i < l.length) l[i] = c; else l.push(c);
+});
+return l;
+},
+_bimEdDescartar: function (ids, empresa) {
+var e = String(empresa == null ? eid() : empresa), ng = this._bimEdNaoGravadas || {}, quer = null;
+if (ids) { quer = {}; ids.forEach(function (x) { quer[String(x)] = 1; }); }
+var p = this._bimEdPend;
+if (p && String(p.emp == null ? e : p.emp) === e && (!quer || quer[String(p.id)])) {
+clearTimeout(this._bimEdSaveT); this._bimEdSaveT = null; clearTimeout(this._bimEdTetoT); this._bimEdTetoT = null;
+this._bimEdCancelaOcioso(); this._bimEdPend = null; this._bimEdDesde = 0;
+}
+Object.keys(ng).forEach(function (k) { var q = ng[k]; if (String(q.emp || "") === e && (!quer || quer[String(q.id)])) delete ng[k]; });
+},
+_bimEdTemNaoGravado: function () {
+return !!(this._bimEdPend && !this._b4Janela3d) || Object.keys(this._bimEdNaoGravadas || {}).length > 0;
+},
+_bimEdNomeObra: function (id) {
+var s = String(id || "geral");
+if (s === "geral") return "sem obra";
+var o = null; try { o = Store.obter(eid(), "obras", s); } catch (e) { o = null; }
+return (o && (o.nome || o.titulo)) || s;
+},
+_bimEdQuadro: function () {
+if (typeof document === "undefined" || !document.body) return;
+var ng = this._bimEdNaoGravadas || {}, e = String(eid() || ""), ks = Object.keys(ng);
+var el = document.getElementById("bim-ed-quadro");
+if (!ks.length) { if (el) el.remove(); this._bimEdQuadroFechado = null; return; }
+var assin = ks.map(function (k) { return k + ":" + (ng[k].conflito ? "c" : "r"); }).sort().join(",");
+if (this._bimEdQuadroFechado === assin) { if (el) el.remove(); return; }
+if (el && el.getAttribute("data-assin") === assin) return;
+var self = this, esc = function (t) { return (window.Util && Util.esc) ? Util.esc(t) : String(t); };
+var linhas = ks.map(function (k) {
+var q = ng[k], nome = esc(self._bimEdNomeObra(q.id)), daqui = String(q.emp || "") === e;
+if (!daqui) return '<div class="bim-ed-l"><b>' + esc(String(q.id)) + '</b> — de outra conta (a que estava logada quando você editou). Entre de novo nela para gravar ou exportar.</div>';
+var bt = '<button class="btn sm" data-bimed="exp" data-k="' + esc(k) + '">Exportar .opbim</button>';
+if (q.conflito) return '<div class="bim-ed-l"><b>' + nome + '</b> — mudou em outro aparelho (nuvem) enquanto a sua edição esperava. Qual fica na obra? A outra vira projeto em Projetos recentes.' +
+'<div class="bim-ed-b"><button class="btn sm primary" data-bimed="minha" data-k="' + esc(k) + '">Usar a minha</button><button class="btn sm" data-bimed="nuvem" data-k="' + esc(k) + '">Usar a da nuvem</button>' + bt + "</div></div>";
+return '<div class="bim-ed-l"><b>' + nome + '</b> — o armazenamento recusou a gravação (' + (q.recusas || 1) + ' tentativa(s)). O OrçaPRO tenta de novo sozinho; não feche o programa.<div class="bim-ed-b">' + bt + "</div></div>";
+}).join("");
+if (!el) {
+el = document.createElement("div"); el.id = "bim-ed-quadro"; el.setAttribute("role", "alert");
+el.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:100000;max-width:440px;background:var(--card,#fff);color:var(--texto,#111);border:2px solid #dc2626;border-radius:12px;padding:12px 14px;box-shadow:0 8px 28px rgba(0,0,0,.3);font-size:13px;line-height:1.4";
+el.addEventListener("click", function (ev) {
+var t = ev.target && ev.target.closest ? ev.target.closest("[data-bimed]") : null; if (!t) return;
+var ac = t.getAttribute("data-bimed"), k = t.getAttribute("data-k");
+if (ac === "fechar") { self._bimEdQuadroFechado = el.getAttribute("data-assin"); el.remove(); return; }
+if (ac === "exp") self._bimEdExportar(k);
+else if (ac === "minha") self._bimEdResolver(k, "minha");
+else if (ac === "nuvem") self._bimEdResolver(k, "nuvem");
+});
+document.body.appendChild(el);
+}
+el.setAttribute("data-assin", assin);
+el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:start;margin-bottom:6px"><b style="color:#dc2626">Modelagem não gravada</b>' +
+'<button class="btn sm ghost" data-bimed="fechar" title="Esconder até mudar (a modelagem continua só na memória)">×</button></div>' +
+linhas.replace(/class="bim-ed-l"/g, 'class="bim-ed-l" style="padding:6px 0;border-top:1px solid var(--linha,#ddd)"').replace(/class="bim-ed-b"/g, 'class="bim-ed-b" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"');
+},
+_bimEdExportar: function (k) {
+var q = (this._bimEdNaoGravadas || {})[k];
+if (!q) { UI.toast("Esta modelagem já foi gravada na obra — não há mais o que exportar.", "ok"); return false; }
+if (String(q.emp || "") !== String(eid() || "")) { UI.toast("Esta modelagem é de outra conta: entre nela para exportar.", "erro", 9000); return false; }
+if (!window.OpFormato || !window.BimBcf) { UI.toast("Não consegui exportar: o formato .opbim não carregou. Abra o BIM e tente de novo; não feche o programa.", "erro", 12000); return false; }
+var BPU = window.BimProjetosUI, foto = null;
+try { foto = BPU && BPU.fotoObra ? BPU.fotoObra(q.id) : null; } catch (eF) { foto = null; }
+if (!foto) foto = { ops: q.ops || [], niveis: [], d2: null };
+var nomeObra = this._bimEdNomeObra(q.id), zip;
+try {
+var m = this._opbimMontar({ obraId: q.id, ops: foto.ops, niveis: foto.niveis, d2: foto.d2 });
+zip = OpFormato.projetoParaZip(m.proj, this._opMeta(), BimBcf.zipEscrever);
+} catch (eM) { UI.toast("Não consegui montar o arquivo: " + (eM && eM.message || eM) + ". A modelagem continua na memória; não feche o programa.", "erro", 12000); return false; }
+var base = (window.BimProjetos && BimProjetos.nomeAnterior) ? BimProjetos.nomeAnterior(nomeObra, new Date()).replace(/^Modelagem anterior/, "Modelagem não gravada") : "Modelagem não gravada — " + nomeObra;
+var arq = (window.BimProjetos && BimProjetos.nomeArquivo ? BimProjetos.nomeArquivo(base) : base) + ".opbim";
+if (!this._opBaixar(arq, zip, "application/zip")) return false;
+UI.toast("A modelagem de “" + nomeObra + "” (" + (foto.ops || []).length + " operação(ões)) foi baixada como " + arq + " (pasta Downloads). Para usar: PROJETOS BIM › Abrir projeto.", "ok", 12000);
+return true;
+},
+_bimEdResolver: function (k, qual) {
+var self = this, q = (this._bimEdNaoGravadas || {})[k], BPU = window.BimProjetosUI;
+if (!q || !q.conflito) { try { this._bimEdQuadro(); } catch (e0) {} return Promise.resolve(false); }
+if (String(q.emp || "") !== String(eid() || "")) { UI.toast("Esta modelagem é de outra conta: entre nela para decidir.", "erro", 9000); return Promise.resolve(false); }
+if (!BPU || !BPU.guardarAnterior || !BPU.fotoObra) { UI.toast("Não consegui guardar a cópia: a tela de projetos do BIM não carregou. Nada mudou; use Exportar .opbim.", "erro", 12000); return Promise.resolve(false); }
+if (this._bimEdResolvendo) return Promise.resolve(false);
+var id = String(q.id), nomeObra = this._bimEdNomeObra(id);
+var rD = null; try { rD = Store.obter(q.emp, "bim_edicoes", id); } catch (eD) { rD = null; }
+var opsNuvem = (rD && rD.ops) || [], baseNuvem = rD ? String(rD.atualizadoEm || "") : null;
+var fotoMinha = BPU.fotoObra(id);
+var fotoNuvem = { ops: opsNuvem, niveis: fotoMinha.niveis, d2: fotoMinha.d2 };
+var nome = BPU.nomeCopia(id, qual === "minha" ? "Versão da nuvem" : "Minha versão em conflito");
+this._bimEdResolvendo = true;
+return BPU.guardarAnterior(id, nome, qual === "minha" ? fotoNuvem : fotoMinha).then(function (ga) {
+self._bimEdResolvendo = false;
+if (!ga || !ga.ok) return false;
+var ng = self._bimEdNaoGravadas || {}, q2 = ng[k];
+if (qual === "minha") {
+if (!q2) return true;
+q2.conflito = false; q2.recusas = 0; q2.base = baseNuvem;
+var ok = self._bimEdFlush();
+if (ok || !(ng[k] && ng[k].conflito)) UI.toast("A sua versão ficou na obra “" + nomeObra + "”. A da nuvem foi guardada como o projeto “" + ga.nome + "” (Projetos recentes).", "ok", 12000);
+return !!ok;
+}
+self._bimEdDescartar([id], q.emp);
+try {
+if (!self._b4Janela3d && String(self._bimCenaObra) === id && window.BIM && BIM.editarAplicar) {
+var rN = null; try { rN = Store.obter(eid(), "bim_edicoes", id); } catch (eN) { rN = null; }
+BIM.editarAplicar((rN && rN.ops) || []);
+}
+} catch (eAp) {}
+try { self._bimEdQuadro(); } catch (eQ) {}
+UI.toast("A obra “" + nomeObra + "” ficou com a versão da nuvem. A sua foi guardada como o projeto “" + ga.nome + "” (Projetos recentes): para voltar a ela, abra esse projeto.", "ok", 12000);
+return true;
+}, function () { self._bimEdResolvendo = false; return false; });
 },
 bimExportarRevit: function () {
 var obra = this._bimSel ? Store.obter(eid(), "obras", this._bimSel) : null;
@@ -26518,7 +26727,7 @@ if (this._bimCenaMuda) return;
 var dono = this._bimCenaObra;
 if (dono == null) {
 var chave = this._bimSel || "geral", guardadas = [];
-try { var g0 = Store.obter(eid(), "bim_edicoes", chave); guardadas = (g0 && g0.ops) || []; } catch (eG) {}
+try { guardadas = this._bimEdOpsDe(chave); } catch (eG) {}
 if (guardadas.length && JSON.stringify((ops || []).slice(0, guardadas.length)) !== JSON.stringify(guardadas)) {
 if (!this._bimAvisouSemDono) { this._bimAvisouSemDono = 1; UI.toast("Esta obra já tem modelagem guardada que não estava aberta: o que foi feito agora NÃO foi gravado por cima dela. Abra a obra pela tela inicial do BIM e refaça.", "aviso", 9000); }
 return;
@@ -26527,8 +26736,7 @@ dono = this._bimCenaObra = chave;
 }
 var TMe = window.TesteModulo;
 if (TMe && TMe.travaEdicao && TMe.travaEdicao()) {
-var antesE = (this._bimEdPend && this._bimEdPend.id === dono) ? (this._bimEdPend.ops || []) : null;
-if (!antesE) { try { var gA = Store.obter(eid(), "bim_edicoes", dono); antesE = (gA && gA.ops) || []; } catch (eGa) { antesE = []; } }
+var antesE = []; try { antesE = this._bimEdOpsDe(dono); } catch (eGa) { antesE = []; }
 var opsE = ops || [], kE = 0;
 while (kE < antesE.length && kE < opsE.length && JSON.stringify(antesE[kE]) === JSON.stringify(opsE[kE])) kE++;
 var gE = null; try { gE = TMe.guardaEdicao(opsE.slice(kE)); } catch (eGe) { gE = null; }
@@ -26542,9 +26750,25 @@ try { if (window.BIM && BIM.editarAplicar) BIM.editarAplicar(antesE); } catch (e
 return;
 }
 }
-clearTimeout(this._bimEdSaveT);
-this._bimEdPend = { id: dono, ops: ops };
-this._bimEdSaveT = setTimeout(function () { self._bimEdFlush(); }, 400);
+clearTimeout(this._bimEdSaveT); this._bimEdSaveT = null;
+this._bimEdCancelaOcioso();
+var empEd = eid();
+if (this._bimEdPend && (String(this._bimEdPend.id) !== String(dono) || String(this._bimEdPend.emp == null ? empEd : this._bimEdPend.emp) !== String(empEd || ""))) { try { this._bimEdFlush(); } catch (eFo) {} }
+var agoraEd = Date.now(), pAnt = this._bimEdPend, baseEd;
+if (!this._bimEdDesde) this._bimEdDesde = agoraEd;
+if (pAnt && String(pAnt.id) === String(dono)) baseEd = pAnt.base;
+else { var rB = null; try { rB = Store.obter(empEd, "bim_edicoes", dono); } catch (eB) { rB = null; } baseEd = rB ? String(rB.atualizadoEm || "") : null; }
+var emEd = ""; try { emEd = Util.agoraISO(); } catch (eU) { emEd = new Date(agoraEd).toISOString(); }
+this._bimEdPend = { id: dono, ops: ops, emp: empEd, em: emEd, base: baseEd };
+this._bimEdSaveT = setTimeout(function () {
+self._bimEdSaveT = null;
+if (typeof window.requestIdleCallback === "function") self._bimEdIdle = window.requestIdleCallback(function () { self._bimEdIdle = null; self._bimEdFlush(); }, { timeout: self.BIM_ED_OCIOSO_MS });
+else self._bimEdFlush();
+}, this.BIM_ED_QUIETO_MS);
+if (!this._bimEdTetoT) {
+var restoTeto = Math.max(0, this.BIM_ED_TETO_MS - (agoraEd - this._bimEdDesde));
+this._bimEdTetoT = setTimeout(function () { self._bimEdTetoT = null; try { self._bimEdFlush(); } catch (eTt) {} }, restoTeto);
+}
 try { if (window.OrcModeloUI) OrcModeloUI.aoMudarModelo(); } catch (eOM) {}
 try { if (window.BimProjetosUI) BimProjetosUI.aoEditar(); } catch (eBp) {}
 },
@@ -28134,6 +28358,12 @@ var self = this, canvas = document.getElementById("bim-canvas"); if (!canvas) re
 if (!this._bimEdUnload) {
 this._bimEdUnload = true;
 window.addEventListener("pagehide", function () { try { self._bimEdFlush(); } catch (e) {} });
+document.addEventListener("visibilitychange", function () { try { if (document.visibilityState === "hidden") self._bimEdFlush(); } catch (e) {} });
+window.addEventListener("beforeunload", function (ev) {
+var ok = true; try { ok = self._bimEdFlush() !== false; } catch (e) { ok = false; }
+try { if (ok && window.Store && Store.temGravacaoPendente && Store.temGravacaoPendente()) ok = false; } catch (eP) {}
+if (!ok) { try { ev.preventDefault(); ev.returnValue = "Há dados ainda não gravados no disco. Espere alguns segundos ou faça o Backup antes de sair."; } catch (e2) {} return "Há dados ainda não gravados no disco."; }
+});
 }
 if (!this._bimPecaLigado) {
 this._bimPecaLigado = true;
@@ -28316,8 +28546,7 @@ if (!_bpMont) { try { self._bimRestaurar(); } catch (eB1r) {} }
 try {
 self._bimEdFlush();
 if (!_bpMont || _bpMont.antesDoReplay(self)) {
-var edSalva = Store.obter(eid(), "bim_edicoes", self._bimSel || "geral");
-var opsSalvas = (edSalva && edSalva.ops) || [];
+var opsSalvas = self._bimEdOpsDe(self._bimSel || "geral");
 var opsVivas = BIM.editarOps ? BIM.editarOps() : [];
 if (BIM.editarAplicar && (opsSalvas.length || opsVivas.length) &&
 JSON.stringify(opsVivas) !== JSON.stringify(opsSalvas) && !(BIM.editarMesmas && BIM.editarMesmas(opsSalvas))) BIM.editarAplicar(opsSalvas);
@@ -69506,7 +69735,13 @@ function aplicarAgora() {
 try { if (global.Gestao && Gestao._bimEdFlush) Gestao._bimEdFlush(); } catch (e) {}
 faixa('<span class="opr-sp"></span><div class="opr-tx"><b>Aplicando a versão ' + esc(versaoPronta) + '…</b></div>');
 var feito = false;
-function ir() { if (feito) return; feito = true; recarregarParaVersao(); }
+function ir() {
+if (feito) return; feito = true;
+var okBim = true, esp = null; try { if (global.Gestao && Gestao._bimEdFlush) okBim = Gestao._bimEdFlush() !== false; if (global.Store && Store.aguardarGravacoes) esp = Store.aguardarGravacoes(4000); } catch (eA) { esp = null; }
+var naoDeu = function () { feito = true; try { faixa('<div class="opr-tx"><b>Não troquei de versão agora:</b> há dados ainda não gravados no disco. Faça o Backup e feche/abra o OrçaPRO — a versão nova entra na abertura.</div>'); } catch (eF) {} };
+if (!okBim) { naoDeu(); return; }
+if (esp && esp.then) esp.then(function (ok) { if (ok === false) naoDeu(); else recarregarParaVersao(); }, naoDeu); else recarregarParaVersao();
+}
 setTimeout(ir, 8000);
 esperarSwNovo().then(function (reg) {
 if (reg && reg.waiting) {
@@ -75474,10 +75709,13 @@ _ENT_FORA_DO_BACKUP: ["orcamentos", "prefs", "_lapides"],
 _dumpGestao: function (eid) {
 var g = {}, fora = this._ENT_FORA_DO_BACKUP;
 var ents = (typeof Nuvem !== "undefined" && Nuvem.ENTIDADES) ? Nuvem.ENTIDADES : [];
+var G = (typeof Gestao !== "undefined") ? Gestao : null;
+try { if (G && G._bimEdFlush) G._bimEdFlush(); } catch (eFl) {}
 ents.forEach(function (ent) {
 if (fora.indexOf(ent) > -1) return;
 try {
 var v = Store.listar(eid, ent);
+if (ent === "bim_edicoes" && G && G._bimEdComPendentes) { try { v = G._bimEdComPendentes(v, eid); } catch (eP) {} }
 if (v && v.length) g[ent] = v;
 } catch (e) { }
 });
@@ -75701,9 +75939,14 @@ if (x && x.id != null) idx[String(x.id)] = String(x.atualizadoEm || "");
 });
 var vagasEquipe = (ent === "equipe" && typeof Gestao !== "undefined" && Gestao._vagasBackup) ? Gestao._vagasBackup() : null, puladosB = Object.create(null);
 var entram = [];
+var memBim = {};
+if (ent === "bim_edicoes" && typeof Gestao !== "undefined" && Gestao && Gestao._bimEdComPendentes) {
+try { Gestao._bimEdComPendentes([], eid).forEach(function (x) { memBim[String(x.id)] = String(x.atualizadoEm || ""); }); } catch (eMb) {}
+}
 lista.forEach(function (reg) {
 if (!reg || !reg.id) return;
 var k = String(reg.id);
+if (memBim[k] != null && memBim[k] >= String(reg.atualizadoEm || "")) return;
 if (idx[k] != null && idx[k] >= String(reg.atualizadoEm || "")) return;
 if (vagasEquipe !== null && idx[k] == null) {
 if (vagasEquipe <= 0) { if (!puladosB[k]) { puladosB[k] = 1; nPulados++; } return; }
@@ -75715,7 +75958,11 @@ entram.push(reg);
 try {
 Store.desenterrar(eid, ent, entram.map(function (x) { return x.id; }));
 } catch (eD) {}
-nGest += Store.salvarVarios(eid, ent, entram, true);
+var nEnt = Store.salvarVarios(eid, ent, entram, true);
+nGest += nEnt;
+if (ent === "bim_edicoes" && nEnt > 0 && entram.length && typeof Gestao !== "undefined" && Gestao && Gestao._bimEdDescartar) {
+try { Gestao._bimEdDescartar(entram.map(function (x) { return x.id; }), eid); } catch (eBimR) {}
+}
 if (ent === "crono_alt" && typeof CronoAlt !== "undefined" && CronoAlt.podar && Store.adapter && Store.adapter.gravar) {
 try { Store.adapter.gravar(eid, ent, CronoAlt.podar(Store.listar(eid, ent))); } catch (eAp) {}
 }
@@ -89458,7 +89705,7 @@ var tx = d.createElement("span"); tx.style.cssText = "flex:1 1 260px"; tx.textCo
 var b = d.createElement("button"); b.type = "button"; b.textContent = "Recarregar e voltar aqui"; b.style.cssText = "background:#fff;color:#0f2740;border:0;border-radius:6px;padding:7px 12px;font-weight:700;cursor:pointer";
 var x = d.createElement("button"); x.type = "button"; x.textContent = "Depois"; x.style.cssText = "background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:7px 12px;cursor:pointer";
 x.onclick = function () { if (f.parentNode) f.parentNode.removeChild(f); };
-b.onclick = function () { b.disabled = true; self._soltarPendente(); self.recarregar(); };
+b.onclick = function () { b.disabled = true; self._soltarPendente(); self._recarregarDepoisDoBanco(); };
 f.appendChild(tx); f.appendChild(b); f.appendChild(x); d.body.appendChild(f);
 } catch (e) { return false; }
 return true;
@@ -89486,8 +89733,20 @@ this._gravarRecarga(t);
 try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {}
 toast("A memória desta página chegou a " + m.usadoMB + " MB. O OrçaPRO vai salvar e recarregar em " + Math.round(this.ESPERA_RECARREGAR_MS / 1000) + " s para não cair e voltar nesta mesma tela. Seus dados ficam.");
 var self = this;
-(global.setTimeout || setTimeout)(function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} self.recarregar(); }, this.ESPERA_RECARREGAR_MS);
+(global.setTimeout || setTimeout)(function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} self._recarregarDepoisDoBanco(); }, this.ESPERA_RECARREGAR_MS);
 return "recarregando";
+},
+_recarregarDepoisDoBanco: function () {
+var self = this, esp = null, okBim = true;
+try { if (global.Gestao && global.Gestao._bimEdFlush) okBim = global.Gestao._bimEdFlush() !== false; } catch (eB) { okBim = false; }
+try { if (global.Store && global.Store.aguardarGravacoes) esp = global.Store.aguardarGravacoes(4000); } catch (e) { esp = null; }
+var naoDeu = function () {
+self._recarregando = false;
+try { if (global.UI && global.UI.toast) global.UI.toast("Não recarreguei a página: há dados ainda não gravados no disco. Faça o Backup (ou salve o projeto em arquivo) e então recarregue com F5.", "erro", 15000); } catch (e) {}
+};
+if (!okBim) { naoDeu(); return; }
+if (esp && esp.then) esp.then(function (ok) { if (ok === false) naoDeu(); else self.recarregar(); }, naoDeu);
+else this.recarregar();
 },
 recarregar: function () { try { if (global.Retomar) global.Retomar.marcarSaida("memoria"); } catch (eR) {} try { global.location.reload(); } catch (e) {} },
 iniciar: function () {
@@ -91233,5 +91492,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=94fcd054b7"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=9ce5a25671","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=189fec79c9"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=f1d9715a16"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=302a7077d3","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=189fec79c9"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

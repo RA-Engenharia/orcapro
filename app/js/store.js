@@ -2404,6 +2404,28 @@
     },
 
     // ----- Preferências/empresa -----
+    /* ⚠ ESPERAR O BANCO ANTES DE RECARREGAR (gravação segura, 20/12/2026). `gravar` atualiza o espelho em memória
+       na hora e manda ao IndexedDB depois (`_persistir`). Recarregar logo depois de gravar (troca de versão, vigia
+       de memória, "Recarregar a página") podia abortar a transação no meio: a última edição sumia. Devolve uma
+       Promise: true quando nada está em voo nem pendente; false se o `teto` (ms, padrão 4000) venceu antes. */
+    /* há gravação que ainda não chegou ao banco (em voo, na fila, ou recusada/banco fechado)? — síncrono, para o beforeunload */
+    temGravacaoPendente: function () {
+      var k;
+      for (k in _d.fila) if (Object.prototype.hasOwnProperty.call(_d.fila, k) && _d.fila[k] && (_d.fila[k].voo || _d.fila[k].pend)) return true;
+      for (k in _d.pendentes) if (Object.prototype.hasOwnProperty.call(_d.pendentes, k)) return true;
+      return false;
+    },
+    aguardarGravacoes: function (teto) {
+      var t0 = Date.now(), lim = teto > 0 ? teto : 4000, self = this;
+      function ocupado() { return self.temGravacaoPendente(); }
+      return new Promise(function (res) {
+        (function ver() {
+          if (!ocupado()) { res(true); return; }
+          if (Date.now() - t0 >= lim) { res(false); return; }
+          setTimeout(ver, 40);
+        })();
+      });
+    },
     /* quantas gravações houve fora do modelo BIM nesta sessão (js/bim.js cenaContexto: gravou cadastro, a cena se refaz na próxima vez) */
     gravacoes: function () { return _gravacoes; },
     lerPrefs: function (empresaId) { return this.adapter.ler(empresaId, "prefs", {}); },

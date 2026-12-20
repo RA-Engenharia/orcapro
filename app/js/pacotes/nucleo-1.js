@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.588",
+versao: "1.2.589",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -4103,6 +4103,23 @@ var ileg = ok ? null : this.ilegivel(empresaId, entidade);
 if (ileg && ileg.bloqueia) return false;
 this.lapidar(empresaId, entidade, id);
 return ok !== false;
+},
+temGravacaoPendente: function () {
+var k;
+for (k in _d.fila) if (Object.prototype.hasOwnProperty.call(_d.fila, k) && _d.fila[k] && (_d.fila[k].voo || _d.fila[k].pend)) return true;
+for (k in _d.pendentes) if (Object.prototype.hasOwnProperty.call(_d.pendentes, k)) return true;
+return false;
+},
+aguardarGravacoes: function (teto) {
+var t0 = Date.now(), lim = teto > 0 ? teto : 4000, self = this;
+function ocupado() { return self.temGravacaoPendente(); }
+return new Promise(function (res) {
+(function ver() {
+if (!ocupado()) { res(true); return; }
+if (Date.now() - t0 >= lim) { res(false); return; }
+setTimeout(ver, 40);
+})();
+});
 },
 gravacoes: function () { return _gravacoes; },
 lerPrefs: function (empresaId) { return this.adapter.ler(empresaId, "prefs", {}); },

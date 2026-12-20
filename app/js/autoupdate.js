@@ -224,7 +224,17 @@
     try { if (global.Gestao && Gestao._bimEdFlush) Gestao._bimEdFlush(); } catch (e) {}
     faixa('<span class="opr-sp"></span><div class="opr-tx"><b>Aplicando a versão ' + esc(versaoPronta) + '…</b></div>');
     var feito = false;
-    function ir() { if (feito) return; feito = true; recarregarParaVersao(); }
+    /* ⚠ o banco termina a gravação da última edição ANTES de recarregar (Store.aguardarGravacoes; teto 4 s) */
+    function ir() {
+      if (feito) return; feito = true;
+      /* ⚠ as DUAS confirmações (revisão Codex v2): o BIM gravou (o flush não deixou nada só na memória) e o banco terminou */
+      var okBim = true, esp = null; try { if (global.Gestao && Gestao._bimEdFlush) okBim = Gestao._bimEdFlush() !== false; if (global.Store && Store.aguardarGravacoes) esp = Store.aguardarGravacoes(4000); } catch (eA) { esp = null; }
+      /* ⚠ o banco NÃO confirmou em 4 s (revisão Codex v2): recarregar agora jogaria fora o que só está no espelho.
+         Não recarrega; diz o que fazer. A versão nova entra na próxima abertura. */
+      var naoDeu = function () { feito = true; /* não tenta de novo sozinho: o aviso fica e a versão entra na próxima abertura */ try { faixa('<div class="opr-tx"><b>Não troquei de versão agora:</b> há dados ainda não gravados no disco. Faça o Backup e feche/abra o OrçaPRO — a versão nova entra na abertura.</div>'); } catch (eF) {} };
+      if (!okBim) { naoDeu(); return; }
+      if (esp && esp.then) esp.then(function (ok) { if (ok === false) naoDeu(); else recarregarParaVersao(); }, naoDeu); else recarregarParaVersao();
+    }
     setTimeout(ir, 8000);   // o worker novo não respondeu: recarrega assim mesmo (network-first traz o novo)
     esperarSwNovo().then(function (reg) {
       if (reg && reg.waiting) {

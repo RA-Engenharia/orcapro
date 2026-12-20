@@ -5925,6 +5925,12 @@
         });
         // as anotações do BIM são guardadas com o id da obra como chave (não têm obraId)
         try { Store.excluir(e, "bim_edicoes", id); } catch (er) {}
+        /* ⚠ a edição que ainda esperava o ocioso (ou que o disco recusou) desta obra morre junto: senão a próxima
+           gravação a escreveria de volta e a modelagem da obra excluída ressuscitava (gravação segura, 20/12/2026) */
+        try {
+          var Gx = (typeof Gestao !== "undefined") ? Gestao : null;
+          if (Gx && Gx._bimEdDescartar) Gx._bimEdDescartar([id], e);
+        } catch (eNg) {}
       } else {
         /* ⚠ "EXCLUIR SÓ A OBRA" TAMBÉM LEVA O CRONOGRAMA DA OBRA (revisão 3 da
            Fase 3, lente sync). Linha de base e plano de execução só existem
@@ -10823,7 +10829,8 @@
          obra" — e o que rodava era só o flush de `bim_edicoes`. O modelo não
          era guardado em lugar nenhum, e o usuário ia embora achando que sim. */
       reg["salvar-modelo"] = function () {
-        try { self._bimEdFlush(); } catch (e) { UI.toast("Não consegui salvar as edições.", "erro"); return true; }
+        var okFl = false; try { okFl = self._bimEdFlush(); } catch (e) { okFl = false; }
+        if (!okFl) { UI.toast("Não consegui gravar as edições no disco (o armazenamento recusou) — elas continuam na tela. Faça o Backup e veja Tabelas › Saúde do armazenamento.", "erro", 12000); return true; }
         if (!self._bimSel) { UI.toast("Escolha a obra no alto da tela — o modelo pertence a ela. As edições foram salvas.", "aviso"); return true; }
         var abertos = [];
         try { abertos = (BIM.modelos || []).filter(function (m) { return !m.sintetico; }); } catch (e2) {}
@@ -13238,7 +13245,9 @@
          zero e a SUBSTITUI. Pergunta com os números — e não pergunta quando o que
          está lá já é um projeto salvo (ele continua no arquivo dele). Sem o motor
          de projetos, a pergunta de antes (só os níveis). */
-      if (BPU) { try { this._bimEdFlush(); } catch (eFl) {} }   /* o pendente vai para a obra dele ANTES de conferir */
+      /* o pendente vai para a obra dele ANTES de conferir. Se o disco recusar, ele fica em `_bimEdNaoGravadas` e a
+         conferência (fotoObra → `_bimEdOpsDe`) o enxerga: a "Modelagem anterior" sai com ele (gravação segura, 20/12/2026) */
+      if (BPU) { try { this._bimEdFlush(); } catch (eFl) {} }
       var fotoNp = BPU ? BPU.fotoObra(g.obra) : null;
       if (BPU) {
         var cfNp = BPU.conferirObra(g.obra);
@@ -13247,15 +13256,17 @@
            anterior — <obra> — <data hora>" (recentes, sistema e computador) — e,
            SEM essa cópia, nada é substituído: o diálogo fica aberto e o recado diz
            por quê. Gravada a cópia, volta aqui com `guardada` e segue. */
-        if (cfNp.tem && !cfNp.salva && !(opts && opts.guardada === g.obra)) {
+        /* ⚠ a cópia vale só para o que ela copiou (revisão Codex v2): editou durante a gravação dela → pergunta de novo */
+        var guardadaNp = (opts && opts.guardada === g.obra && opts.guardadaAss === (BPU.assinaturaCopia ? BPU.assinaturaCopia(g.obra) : BPU.assinaturaObra(g.obra)));
+        if (cfNp.tem && !cfNp.salva && !guardadaNp) {
           var nomeAnt = BPU.nomeAnterior(g.obra);
           if (!confirm(BPU._textoSubstituir(g.obra, cfNp, "Criar o projeto “" + arquivo + "”", nomeAnt))) return;
           this._npGuardando = true;
-          var obraAnt = g.obra;
+          var obraAnt = g.obra, assAnt = (BPU.assinaturaCopia ? BPU.assinaturaCopia(obraAnt) : BPU.assinaturaObra(obraAnt));
           BPU.guardarAnterior(obraAnt, nomeAnt).then(function (ga) {
             self._npGuardando = false;
             /* (fechou o diálogo ou trocou a obra enquanto gravava: a cópia fica, nada é substituído) */
-            if (ga && ga.ok && self._npCfg === g && g.obra === obraAnt && document.querySelector("#modal-bg [data-np]")) self._npCriar({ guardada: obraAnt });
+            if (ga && ga.ok && self._npCfg === g && g.obra === obraAnt && document.querySelector("#modal-bg [data-np]")) self._npCriar({ guardada: obraAnt, guardadaAss: assAnt });
           }, function () { self._npGuardando = false; });
           return;
         }
@@ -13287,7 +13298,8 @@
       var ops = (g.contorno === "retangulo" && BP && window.BimEdit) ? BP.paredesRetangulo(g, esp, BimEdit) : [];
       BIM.editarAplicar(ops);
       this._bimCenaObra = g.obra;
-      this._bimEdPend = { id: g.obra, ops: ops };
+      var bNp = null; try { var rNp = Store.obter(eid(), "bim_edicoes", g.obra); bNp = rNp ? String(rNp.atualizadoEm || "") : null; } catch (eBn) { bNp = null; }
+      this._bimEdPend = { id: g.obra, ops: ops, emp: eid(), base: bNp };
       this._bimEdFlush();
       var noTres = (BIM.editarOps ? BIM.editarOps() : []).length;
       if (ops.length && noTres !== ops.length) UI.toast("Os níveis foram criados, mas o 3D não recebeu as paredes — feche e abra o BIM e o contorno entra lá.", "aviso");
@@ -14745,7 +14757,7 @@
       });
     },
     _opbimAplicar: function (r) {
-      var self = this, b = window.BIM, m = r.modelo || {}, obraId = this._bimSel || "geral";
+      var self = this, b = window.BIM, m = r.modelo || {}, obraId = this._bimSel || "geral", empAbre = eid();
       this._bimTrazidos = null;   /* os modelos trazidos da obra contam a partir deste projeto */
       this._famConfig();
       (r.familias || []).forEach(function (f) {
@@ -14762,6 +14774,15 @@
         } catch (eN) {}
       }
       if (m.desenho2d && this._d2Config()) { try { Bim2D._est = m.desenho2d; Bim2D._cache = {}; Bim2D._cadMem = {}; Bim2D._cadPedido = {}; Bim2D._gravar(); } catch (eD) {} }
+      /* ⚠ A MODELAGEM DO PROJETO ENTRA NA OBRA JÁ, NO MESMO INSTANTE DA CONFERÊNCIA (revisão Codex v2, item 4, 20/12/2026).
+         Antes as operações só eram gravadas DEPOIS de carregar os IFC (segundos): a pergunta "a obra tem modelagem fora de
+         projeto?" (js/bimprojetosui.js `_aplicarJa`) valia para o instante do clique, e o que mudasse a obra nesse meio
+         (a nuvem, outra aba) era apagado em silêncio pela gravação do fim. Agora operações, níveis e vistas 2D vão juntos,
+         síncronos, na empresa do clique; o que mudar a obra durante a carga cai no CONFLITO no fim (base = esta gravação). */
+      var lerBase = function () { var rr = null; try { rr = Store.obter(empAbre, "bim_edicoes", obraId); } catch (eBa) { rr = null; } return rr ? String(rr.atualizadoEm || "") : null; };
+      this._bimEdPend = { id: obraId, ops: m.edicao || [], emp: empAbre, base: lerBase() };
+      try { this._bimEdFlush(); } catch (eFl0) {}
+      var bDepois = lerBase();
       /* linhas dos vínculos CAD que vieram no arquivo */
       Object.keys(r.extras || {}).forEach(function (k) {
         var mc = /^cad-(.+)\.json$/.exec(k); if (!mc || !r.extras[k] || !Array.isArray(r.extras[k].s)) return;
@@ -14790,9 +14811,15 @@
          "aberto e sem alteração" depois que os IFC e a modelagem entraram */
       return seq.then(function () {
         if (b && b.parametrosExtras && r.extras) { try { b.parametrosExtras(r.extras); } catch (eX) {} }
+        /* ⚠ A EMPRESA DA ABERTURA (revisão Codex v2, 20/12/2026): os IFC carregam assíncronos; trocar de conta no meio
+           punha a modelagem da empresa A na cena da B (e a 1ª edição da cena "sem dono" a gravava na B). A modelagem já
+           foi gravada na empresa do clique, lá em cima; mudou a sessão → a cena NÃO recebe nada. */
+        if (String(eid()) !== String(empAbre)) { try { UI.toast("A conta mudou enquanto o projeto abria: a modelagem dele ficou gravada na conta em que você o abriu, e NÃO entrou nesta. Abra o projeto de novo nesta conta, se quiser.", "erro", 12000); } catch (eTc) {} return; }
         if (b && b.editarAplicar) b.editarAplicar(m.edicao || []);
         self._bimCenaObra = obraId;   /* a cena agora é desta obra (ver _bimAoEditar) */
-        self._bimEdPend = { id: obraId, ops: m.edicao || [] }; self._bimEdFlush();
+        /* a obra mudou durante a carga dos IFC (a nuvem trouxe outra versão)? A do projeto, que está na cena, NÃO vai
+           por cima: com a base da gravação do início, ela cai no conflito, e o quadro da gravação segura pergunta. */
+        if (lerBase() !== bDepois) { self._bimEdPend = { id: obraId, ops: m.edicao || [], emp: empAbre, base: bDepois }; self._bimEdFlush(); }
         self._nivArvore();
         UI.toast("Projeto \"" + r.nome + "\" aberto: " + (m.edicao || []).length + " operação(ões), " + (r.familias || []).length + " família(s), " + (r.ifcs || []).length + " IFC" + ((r.malhas || []).length ? ", " + r.malhas.length + " malha(s)" : "") + ".", "ok", 7000);
         /* ⚠ O .opbim DA OBRA TRAZ OS MODELOS DA OBRA (06/11/2026). O .opbim leva
@@ -16133,7 +16160,7 @@
         this._bimSemana = null; // slider 4D da obra anterior não vale pra nova
         this._b4Resetar();      // nem a data, a fonte e o filtro da simulação 4D
         if (!(opts && opts.semCena)) {
-          var edN = Store.obter(eid(), "bim_edicoes", obraId || "geral");
+          var edN = { ops: this._bimEdOpsDe(obraId || "geral") };   /* o que o disco recusou também conta (gravação segura) */
           /* ⚠ o dono ANTES de montar: a montagem avisa o aoMudarCena, e com a cena "sem dono" ele juntava a
              modelagem guardada de novo por cima da que entrava aqui (laço da área de teste, 19/10/2026) */
           this._bimCenaObra = obraId || "geral";
@@ -23367,17 +23394,269 @@
       });
     },
 
-    // grava JÁ o save pendente do editor BIM (agendado pelo debounce do onEdicao) —
-    // usado na troca de obra; sem pendência é no-op
+    /* =====================================================================
+     * ⚠ GRAVAÇÃO SEGURA DA MODELAGEM (20/12/2026). A modelagem BIM da obra
+     * (Store "bim_edicoes") é o dado mais caro do cliente.
+     *
+     * Roteiro dos defeitos (revisão Codex de 20/12, `revisoes/...-v5-gravacao`):
+     *  1. O flush tirava a pendência ANTES de gravar e engolia a recusa do Store
+     *     (quarentena, banco ainda não lido, cota). Quem vinha depois (troca de
+     *     obra, abrir projeto, fechar a cena) seguia achando que estava gravado e
+     *     substituía a cena: a última edição sumia sem aviso.
+     *  2. Abrir um .opbim logo depois de editar decidia "precisa guardar a
+     *     modelagem anterior?" pelo que estava no disco, sem a pendência.
+     *  3. O backup automático podia sair sem a última operação.
+     * Agora: a pendência só sai da memória quando o Store ACEITA. O que ele
+     * recusa fica em `_bimEdNaoGravadas` (por obra), é tentado de novo a cada
+     * 5 s, entra no backup (`_bimEdComPendentes`) e quem lê a modelagem de uma
+     * obra lê por `_bimEdOpsDe` (pendência > não gravada > disco). O flush
+     * devolve false enquanto houver algo sem gravar — quem substitui a cena
+     * PARA aí. Fechar a página com algo sem gravar pede confirmação.
+     * ===================================================================== */
+    BIM_ED_QUIETO_MS: 1200,   /* grava depois de 1,2 s sem nova edição... */
+    BIM_ED_TETO_MS: 3000,     /* ...ou 3 s depois da PRIMEIRA edição pendente, o que vier antes */
+    BIM_ED_OCIOSO_MS: 1000,   /* e espera o navegador ocioso no máximo 1 s */
+    /* a chave da não gravada: EMPRESA + obra (revisão Codex v2, 20/12/2026: sair da conta sem recarregar e a
+       nova tentativa gravava a modelagem de uma empresa na outra — `eid()` é o da HORA da tentativa) */
+    _bimEdChave: function (p) { return String(p.emp || "") + "|" + String(p.id); },
+    /* grava UMA lista; devolve "ok" | "recusou" | "conflito" */
+    _bimEdGravarUma: function (p) {
+      /* ⚠ CONFLITO (revisão Codex v2): a não gravada é tentada de novo por minutos; nesse meio a nuvem pode ter
+         trazido OUTRA versão desta obra, ou a exclusão dela. Regravar a lista velha por cima apagaria a de lá.
+         Só a pendência que JÁ foi recusada confere: o registro no disco tem de ser o mesmo de quando ela nasceu. */
+      /* desde a PRIMEIRA gravação (revisão Codex v2): a nuvem pode trazer outra versão nos ~3 s da espera do ocioso */
+      if (p.base !== undefined) {
+        var r0 = null; try { r0 = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eO) { r0 = null; }
+        var agoraBase = r0 ? String(r0.atualizadoEm || "") : null;
+        if (agoraBase !== p.base) return "conflito";
+      }
+      var ok = false;
+      try { ok = !!Store.salvar(p.emp, "bim_edicoes", { id: p.id, ops: p.ops || [] }); } catch (eS) { ok = false; }
+      return ok ? "ok" : "recusou";
+    },
+    _bimEdCancelaOcioso: function () {
+      if (this._bimEdIdle != null) { try { if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(this._bimEdIdle); } catch (eCi) {} this._bimEdIdle = null; }
+    },
+    /* grava JÁ o pendente do editor BIM (e o que o disco recusou antes).
+       Devolve true quando NADA ficou só na memória; false = não substitua a cena. */
     _bimEdFlush: function () {
-      clearTimeout(this._bimEdSaveT);
+      var self = this;
+      clearTimeout(this._bimEdSaveT); this._bimEdSaveT = null;
+      clearTimeout(this._bimEdTetoT); this._bimEdTetoT = null;
+      this._bimEdCancelaOcioso();
+      this._bimEdDesde = 0;
       var p = this._bimEdPend; this._bimEdPend = null;
-      if (!p) return;
       /* ⚠ a janela do 3D nunca grava `bim_edicoes` (ver `_bimAoEditar`): a
          lista inteira de operações da obra seria substituída pela desta
          janela, apagando a edição feita na principal */
-      if (this._b4Janela3d) return;
-      try { Store.salvar(eid(), "bim_edicoes", p); } catch (eS) {}
+      if (this._b4Janela3d) return true;
+      /* ⚠ quem monta a pendência à mão (abrir projeto, projeto novo: `_bimEdPend = { id, ops }`) não diz a empresa:
+         é a logada AGORA (o mesmo instante em que a cena entrou). Sem isto o Store gravava em "undefined" e a abertura
+         do .opbim não chegava ao disco — pego pela e2e-retomar (20/12/2026). */
+      if (p && p.emp == null) p.emp = eid();
+      if (p && p.em == null) { try { p.em = Util.agoraISO(); } catch (eU) { p.em = new Date().toISOString(); } }
+      if (p && p.base === undefined) { var rBs = null; try { rBs = Store.obter(p.emp, "bim_edicoes", p.id); } catch (eBs) { rBs = null; } p.base = rBs ? String(rBs.atualizadoEm || "") : null; }
+      var ng = this._bimEdNaoGravadas || (this._bimEdNaoGravadas = {});
+      /* a pendência é a lista INTEIRA da obra: ela substitui a não gravada anterior da mesma obra (e herda a base e as recusas dela) */
+      if (p) {
+        var kp = this._bimEdChave(p), ant = ng[kp];
+        if (ant) { p.base = ant.base; p.recusas = ant.recusas; p.conflito = ant.conflito; }
+        if (p.conflito) ng[kp] = p;
+        else {
+          var rp = this._bimEdGravarUma(p);
+          if (rp === "ok") delete ng[kp];
+          else { p.recusas = (p.recusas || 0) + 1; if (rp === "conflito") p.conflito = true; ng[kp] = p; }
+        }
+      }
+      Object.keys(ng).forEach(function (k) {
+        var q = ng[k];
+        if ((p && k === self._bimEdChave(p)) || q.conflito) return;
+        var rq = self._bimEdGravarUma(q);
+        if (rq === "ok") delete ng[k];
+        else { q.recusas = (q.recusas || 0) + 1; if (rq === "conflito") q.conflito = true; }
+      });
+      var resta = Object.keys(ng);
+      clearTimeout(this._bimEdRetentar); this._bimEdRetentar = null;
+      try { if (this._bimEdQuadro) this._bimEdQuadro(); } catch (eQd) {}
+      if (!resta.length) { this._bimEdAvisouConf = false; return true; }
+      var tentaveis = resta.filter(function (k) { return !ng[k].conflito; });
+      if (tentaveis.length) {
+        /* 5 s, 10 s, 20 s… até 60 s: a recusa permanente (quarentena) não paga ~210 ms a cada 5 s para sempre */
+        var maxRec = 1; tentaveis.forEach(function (k) { maxRec = Math.max(maxRec, ng[k].recusas || 1); });
+        this._bimEdRetentar = setTimeout(function () { self._bimEdRetentar = null; try { self._bimEdFlush(); } catch (eR) {} }, Math.min(60000, 5000 * Math.pow(2, maxRec - 1)));
+      }
+      var t = Date.now(), nConf = resta.length - tentaveis.length;
+      if (!this._bimEdAvisouEm || t - this._bimEdAvisouEm > 60000 || (nConf && !this._bimEdAvisouConf)) {
+        this._bimEdAvisouEm = t; if (nConf) this._bimEdAvisouConf = true;
+        /* ⚠ o Backup é tela do ADMINISTRADOR (js/app.js): ao subusuário, a porta é salvar o projeto em arquivo */
+        var adm = true; try { adm = !(window.Auth && Auth.ehAdmin && !Auth.ehAdmin()); } catch (eAd) { adm = true; }
+        /* ⚠ a porta é o QUADRO "Modelagem não gravada" (revisão Codex v2, item 8): o "Salvar como" exige cena aberta, obra
+           no alto e nenhum projeto aberto — e a pendência pode ser de OUTRA obra. O quadro exporta a obra certa, pelo nome. */
+        var porta = adm ? "use o botão Exportar no quadro “Modelagem não gravada” (canto de baixo da tela) ou faça o Backup agora (ele leva esta modelagem)."
+                        : "use o botão Exportar no quadro “Modelagem não gravada” (canto de baixo da tela) para baixar uma cópia, e avise o administrador da conta.";
+        try {
+          if (nConf) UI.toast("A modelagem BIM de " + nConf + " obra(s) mudou em outro aparelho (nuvem) enquanto a sua edição esperava o disco. NÃO gravei por cima da de lá: a sua versão continua só nesta tela. No quadro “Modelagem não gravada” (canto de baixo da tela) escolha qual fica na obra — a outra vira projeto, nada se perde.", "erro", 20000);
+          else UI.toast("A modelagem BIM de " + resta.length + " obra(s) NÃO foi gravada no disco: o armazenamento recusou. Ela continua na memória e o OrçaPRO tenta de novo sozinho. Não feche o programa: " + porta, "erro", 15000);
+        } catch (eT) {}
+      }
+      return false;
+    },
+    /* as operações de uma obra como estão DE VERDADE: a pendência, o que o disco recusou, ou o disco (desta empresa) */
+    _bimEdOpsDe: function (obraId) {
+      var id = String(obraId || "geral"), p = this._bimEdPend, ng = this._bimEdNaoGravadas || {}, e = eid();
+      if (p && String(p.id) === id && String(p.emp == null ? e : p.emp) === String(e || "")) return p.ops || [];
+      var q = ng[String(e || "") + "|" + id];
+      if (q) return q.ops || [];
+      var r = null;
+      try { r = Store.obter(e, "bim_edicoes", id); } catch (eO) { r = null; }
+      return (r && r.ops) || [];
+    },
+    /* a lista do disco com a pendência e as não gravadas DA EMPRESA por cima (o backup leva o que está na tela).
+       ⚠ com a data da EDIÇÃO (revisão Codex v2): com a data velha do registro, a restauração achava "iguais" e pulava. */
+    _bimEdComPendentes: function (lista, empresa) {
+      var l = (lista || []).slice(), sobre = {}, ng = this._bimEdNaoGravadas || {}, p = this._bimEdPend, e = String(empresa == null ? eid() : empresa);
+      Object.keys(ng).forEach(function (k) { if (String(ng[k].emp || "") === e) sobre[String(ng[k].id)] = ng[k]; });
+      if (p && !this._b4Janela3d && String(p.emp == null ? e : p.emp) === e) sobre[String(p.id)] = p;
+      var ks = Object.keys(sobre);
+      if (!ks.length) return l;
+      ks.forEach(function (k) {
+        var q = sobre[k], i;
+        for (i = 0; i < l.length; i++) if (l[i] && String(l[i].id) === k) break;
+        var c = {};
+        if (i < l.length) for (var c1 in l[i]) if (Object.prototype.hasOwnProperty.call(l[i], c1)) c[c1] = l[i][c1];
+        c.id = q.id; c.ops = q.ops || [];
+        if (q.em) c.atualizadoEm = q.em;
+        if (!c.criadoEm) c.criadoEm = c.atualizadoEm;
+        if (i < l.length) l[i] = c; else l.push(c);
+      });
+      return l;
+    },
+    /* descarta da memória a pendência/não gravada de obras (restaurar backup, excluir obra, "Não salvar").
+       `ids` null = todas as desta empresa. */
+    _bimEdDescartar: function (ids, empresa) {
+      var e = String(empresa == null ? eid() : empresa), ng = this._bimEdNaoGravadas || {}, quer = null;
+      if (ids) { quer = {}; ids.forEach(function (x) { quer[String(x)] = 1; }); }
+      var p = this._bimEdPend;
+      if (p && String(p.emp == null ? e : p.emp) === e && (!quer || quer[String(p.id)])) {
+        clearTimeout(this._bimEdSaveT); this._bimEdSaveT = null; clearTimeout(this._bimEdTetoT); this._bimEdTetoT = null;
+        this._bimEdCancelaOcioso(); this._bimEdPend = null; this._bimEdDesde = 0;
+      }
+      Object.keys(ng).forEach(function (k) { var q = ng[k]; if (String(q.emp || "") === e && (!quer || quer[String(q.id)])) delete ng[k]; });
+    },
+    _bimEdTemNaoGravado: function () {
+      return !!(this._bimEdPend && !this._b4Janela3d) || Object.keys(this._bimEdNaoGravadas || {}).length > 0;
+    },
+    /* =====================================================================
+     * ⚠ O QUADRO "MODELAGEM NÃO GRAVADA" (revisão Codex v2, itens 6 e 8, 20/12/2026).
+     * O recado do canto vai para o sino (js/ui.js) e não tem botão: quem ficava com a modelagem só na memória não tinha
+     * o que FAZER. O quadro fica na tela enquanto houver obra sem gravar, uma linha por obra, com o NOME dela:
+     *  - Exportar .opbim (item 8): baixa a modelagem DAQUELA obra (não a do alto) — a porta do subusuário, que não tem
+     *    Backup, e de quem está com o disco recusando.
+     *  - CONFLITO com a nuvem (item 6): a outra versão chegou enquanto a sua esperava. A escolha é EXPLÍCITA e as DUAS
+     *    versões ficam: "Usar a da nuvem" guarda a SUA como projeto ("Minha versão em conflito — …") e põe a da nuvem
+     *    na tela; "Usar a minha" guarda a da NUVEM como projeto ("Versão da nuvem — …") e grava a sua na obra.
+     *    Se a cópia não grava, nada muda. Antes, o Backup era a única porta — e a restauração escolhia pela data,
+     *    pulando justamente a versão que a pessoa queria recuperar.
+     * ===================================================================== */
+    _bimEdNomeObra: function (id) {
+      var s = String(id || "geral");
+      if (s === "geral") return "sem obra";
+      var o = null; try { o = Store.obter(eid(), "obras", s); } catch (e) { o = null; }
+      return (o && (o.nome || o.titulo)) || s;
+    },
+    _bimEdQuadro: function () {
+      if (typeof document === "undefined" || !document.body) return;
+      var ng = this._bimEdNaoGravadas || {}, e = String(eid() || ""), ks = Object.keys(ng);
+      var el = document.getElementById("bim-ed-quadro");
+      if (!ks.length) { if (el) el.remove(); this._bimEdQuadroFechado = null; return; }
+      var assin = ks.map(function (k) { return k + ":" + (ng[k].conflito ? "c" : "r"); }).sort().join(",");
+      if (this._bimEdQuadroFechado === assin) { if (el) el.remove(); return; }   /* fechado no ×: volta quando a lista muda */
+      if (el && el.getAttribute("data-assin") === assin) return;
+      var self = this, esc = function (t) { return (window.Util && Util.esc) ? Util.esc(t) : String(t); };
+      var linhas = ks.map(function (k) {
+        var q = ng[k], nome = esc(self._bimEdNomeObra(q.id)), daqui = String(q.emp || "") === e;
+        if (!daqui) return '<div class="bim-ed-l"><b>' + esc(String(q.id)) + '</b> — de outra conta (a que estava logada quando você editou). Entre de novo nela para gravar ou exportar.</div>';
+        var bt = '<button class="btn sm" data-bimed="exp" data-k="' + esc(k) + '">Exportar .opbim</button>';
+        if (q.conflito) return '<div class="bim-ed-l"><b>' + nome + '</b> — mudou em outro aparelho (nuvem) enquanto a sua edição esperava. Qual fica na obra? A outra vira projeto em Projetos recentes.' +
+          '<div class="bim-ed-b"><button class="btn sm primary" data-bimed="minha" data-k="' + esc(k) + '">Usar a minha</button><button class="btn sm" data-bimed="nuvem" data-k="' + esc(k) + '">Usar a da nuvem</button>' + bt + "</div></div>";
+        return '<div class="bim-ed-l"><b>' + nome + '</b> — o armazenamento recusou a gravação (' + (q.recusas || 1) + ' tentativa(s)). O OrçaPRO tenta de novo sozinho; não feche o programa.<div class="bim-ed-b">' + bt + "</div></div>";
+      }).join("");
+      if (!el) {
+        el = document.createElement("div"); el.id = "bim-ed-quadro"; el.setAttribute("role", "alert");
+        el.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:100000;max-width:440px;background:var(--card,#fff);color:var(--texto,#111);border:2px solid #dc2626;border-radius:12px;padding:12px 14px;box-shadow:0 8px 28px rgba(0,0,0,.3);font-size:13px;line-height:1.4";
+        el.addEventListener("click", function (ev) {
+          var t = ev.target && ev.target.closest ? ev.target.closest("[data-bimed]") : null; if (!t) return;
+          var ac = t.getAttribute("data-bimed"), k = t.getAttribute("data-k");
+          if (ac === "fechar") { self._bimEdQuadroFechado = el.getAttribute("data-assin"); el.remove(); return; }
+          if (ac === "exp") self._bimEdExportar(k);
+          else if (ac === "minha") self._bimEdResolver(k, "minha");
+          else if (ac === "nuvem") self._bimEdResolver(k, "nuvem");
+        });
+        document.body.appendChild(el);
+      }
+      el.setAttribute("data-assin", assin);
+      el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:start;margin-bottom:6px"><b style="color:#dc2626">Modelagem não gravada</b>' +
+        '<button class="btn sm ghost" data-bimed="fechar" title="Esconder até mudar (a modelagem continua só na memória)">×</button></div>' +
+        linhas.replace(/class="bim-ed-l"/g, 'class="bim-ed-l" style="padding:6px 0;border-top:1px solid var(--linha,#ddd)"').replace(/class="bim-ed-b"/g, 'class="bim-ed-b" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"');
+    },
+    /* a modelagem pendente DE UMA obra (pelo quadro), como .opbim baixado — não precisa de cena aberta nem de projeto */
+    _bimEdExportar: function (k) {
+      var q = (this._bimEdNaoGravadas || {})[k];
+      if (!q) { UI.toast("Esta modelagem já foi gravada na obra — não há mais o que exportar.", "ok"); return false; }
+      if (String(q.emp || "") !== String(eid() || "")) { UI.toast("Esta modelagem é de outra conta: entre nela para exportar.", "erro", 9000); return false; }
+      if (!window.OpFormato || !window.BimBcf) { UI.toast("Não consegui exportar: o formato .opbim não carregou. Abra o BIM e tente de novo; não feche o programa.", "erro", 12000); return false; }
+      var BPU = window.BimProjetosUI, foto = null;
+      try { foto = BPU && BPU.fotoObra ? BPU.fotoObra(q.id) : null; } catch (eF) { foto = null; }
+      if (!foto) foto = { ops: q.ops || [], niveis: [], d2: null };
+      var nomeObra = this._bimEdNomeObra(q.id), zip;
+      try {
+        var m = this._opbimMontar({ obraId: q.id, ops: foto.ops, niveis: foto.niveis, d2: foto.d2 });
+        zip = OpFormato.projetoParaZip(m.proj, this._opMeta(), BimBcf.zipEscrever);
+      } catch (eM) { UI.toast("Não consegui montar o arquivo: " + (eM && eM.message || eM) + ". A modelagem continua na memória; não feche o programa.", "erro", 12000); return false; }
+      var base = (window.BimProjetos && BimProjetos.nomeAnterior) ? BimProjetos.nomeAnterior(nomeObra, new Date()).replace(/^Modelagem anterior/, "Modelagem não gravada") : "Modelagem não gravada — " + nomeObra;
+      var arq = (window.BimProjetos && BimProjetos.nomeArquivo ? BimProjetos.nomeArquivo(base) : base) + ".opbim";
+      if (!this._opBaixar(arq, zip, "application/zip")) return false;
+      UI.toast("A modelagem de “" + nomeObra + "” (" + (foto.ops || []).length + " operação(ões)) foi baixada como " + arq + " (pasta Downloads). Para usar: PROJETOS BIM › Abrir projeto.", "ok", 12000);
+      return true;
+    },
+    /* CONFLITO: "minha" = a da nuvem vira projeto e a minha vai para a obra; "nuvem" = a minha vira projeto e a da nuvem fica */
+    _bimEdResolver: function (k, qual) {
+      var self = this, q = (this._bimEdNaoGravadas || {})[k], BPU = window.BimProjetosUI;
+      if (!q || !q.conflito) { try { this._bimEdQuadro(); } catch (e0) {} return Promise.resolve(false); }
+      if (String(q.emp || "") !== String(eid() || "")) { UI.toast("Esta modelagem é de outra conta: entre nela para decidir.", "erro", 9000); return Promise.resolve(false); }
+      if (!BPU || !BPU.guardarAnterior || !BPU.fotoObra) { UI.toast("Não consegui guardar a cópia: a tela de projetos do BIM não carregou. Nada mudou; use Exportar .opbim.", "erro", 12000); return Promise.resolve(false); }
+      if (this._bimEdResolvendo) return Promise.resolve(false);
+      var id = String(q.id), nomeObra = this._bimEdNomeObra(id);
+      /* a versão da nuvem = o disco AGORA (com a data dele: se mudar de novo antes de gravar a minha, é conflito de novo) */
+      var rD = null; try { rD = Store.obter(q.emp, "bim_edicoes", id); } catch (eD) { rD = null; }
+      var opsNuvem = (rD && rD.ops) || [], baseNuvem = rD ? String(rD.atualizadoEm || "") : null;
+      var fotoMinha = BPU.fotoObra(id);   /* _bimEdOpsDe: a pendência/não gravada = a minha */
+      var fotoNuvem = { ops: opsNuvem, niveis: fotoMinha.niveis, d2: fotoMinha.d2 };
+      var nome = BPU.nomeCopia(id, qual === "minha" ? "Versão da nuvem" : "Minha versão em conflito");
+      this._bimEdResolvendo = true;
+      return BPU.guardarAnterior(id, nome, qual === "minha" ? fotoNuvem : fotoMinha).then(function (ga) {
+        self._bimEdResolvendo = false;
+        if (!ga || !ga.ok) return false;   /* o recado sai do guardarAnterior; nada mudou */
+        var ng = self._bimEdNaoGravadas || {}, q2 = ng[k];
+        if (qual === "minha") {
+          if (!q2) return true;
+          q2.conflito = false; q2.recusas = 0; q2.base = baseNuvem;   /* grava a minha só se a nuvem ainda é a que virou projeto */
+          var ok = self._bimEdFlush();
+          if (ok || !(ng[k] && ng[k].conflito)) UI.toast("A sua versão ficou na obra “" + nomeObra + "”. A da nuvem foi guardada como o projeto “" + ga.nome + "” (Projetos recentes).", "ok", 12000);
+          return !!ok;
+        }
+        /* "nuvem": a minha está guardada no projeto; a obra fica com a do disco e a tela passa a mostrá-la */
+        self._bimEdDescartar([id], q.emp);
+        try {
+          if (!self._b4Janela3d && String(self._bimCenaObra) === id && window.BIM && BIM.editarAplicar) {
+            var rN = null; try { rN = Store.obter(eid(), "bim_edicoes", id); } catch (eN) { rN = null; }
+            BIM.editarAplicar((rN && rN.ops) || []);
+          }
+        } catch (eAp) {}
+        try { self._bimEdQuadro(); } catch (eQ) {}
+        UI.toast("A obra “" + nomeObra + "” ficou com a versão da nuvem. A sua foi guardada como o projeto “" + ga.nome + "” (Projetos recentes): para voltar a ela, abra esse projeto.", "ok", 12000);
+        return true;
+      }, function () { self._bimEdResolvendo = false; return false; });
     },
     // Exporta a obra selecionada p/ o plugin do Revit (revit/obra-ativa.json):
     // BDI + etapas do orçamento vinculado + cronograma do Agente de Execução.
@@ -25677,7 +25956,7 @@
         /* cena sem dono (a tela inicial, vazia): a primeira edição define o dono
            — mas não grava por cima de modelagem guardada que nunca entrou na cena */
         var chave = this._bimSel || "geral", guardadas = [];
-        try { var g0 = Store.obter(eid(), "bim_edicoes", chave); guardadas = (g0 && g0.ops) || []; } catch (eG) {}
+        try { guardadas = this._bimEdOpsDe(chave); } catch (eG) {}
         if (guardadas.length && JSON.stringify((ops || []).slice(0, guardadas.length)) !== JSON.stringify(guardadas)) {
           if (!this._bimAvisouSemDono) { this._bimAvisouSemDono = 1; UI.toast("Esta obra já tem modelagem guardada que não estava aberta: o que foi feito agora NÃO foi gravado por cima dela. Abra a obra pela tela inicial do BIM e refaça.", "aviso", 9000); }
           return;
@@ -25690,8 +25969,7 @@
          nada vai para o disco. Fora do regime, `travaEdicao` é null e nada é comparado. */
       var TMe = window.TesteModulo;
       if (TMe && TMe.travaEdicao && TMe.travaEdicao()) {
-        var antesE = (this._bimEdPend && this._bimEdPend.id === dono) ? (this._bimEdPend.ops || []) : null;
-        if (!antesE) { try { var gA = Store.obter(eid(), "bim_edicoes", dono); antesE = (gA && gA.ops) || []; } catch (eGa) { antesE = []; } }
+        var antesE = []; try { antesE = this._bimEdOpsDe(dono); } catch (eGa) { antesE = []; }
         var opsE = ops || [], kE = 0;
         while (kE < antesE.length && kE < opsE.length && JSON.stringify(antesE[kE]) === JSON.stringify(opsE[kE])) kE++;
         var gE = null; try { gE = TMe.guardaEdicao(opsE.slice(kE)); } catch (eGe) { gE = null; }
@@ -25705,9 +25983,37 @@
           return;
         }
       }
-      clearTimeout(this._bimEdSaveT);
-      this._bimEdPend = { id: dono, ops: ops };
-      this._bimEdSaveT = setTimeout(function () { self._bimEdFlush(); }, 400);
+      /* ⚠ GRAVAÇÃO NO OCIOSO, COM TETO (20/12/2026). A gravação custa ~210 ms no modelo real (relê a lista,
+         monta ~17 MB e manda ao banco) e rodava 400 ms depois de CADA edição — no meio do redesenho da planta:
+         quem clica parede atrás de parede sentia o tranco a cada clique. Agora: espera 1200 ms sem nova edição e
+         grava no ocioso (requestIdleCallback, no máximo 1 s); e com TETO contado da PRIMEIRA edição pendente —
+         editar sem parar grava a cada ~3 s (revisão Codex: cancelar a cada edição deixava minutos sem gravar).
+         Pior caso de perda numa queda de energia: ~4 s de trabalho. Fechar/ocultar a página grava na hora
+         (`_bimWire`: pagehide, visibilitychange→hidden, beforeunload). */
+      clearTimeout(this._bimEdSaveT); this._bimEdSaveT = null;
+      this._bimEdCancelaOcioso();
+      /* pendência de OUTRA obra/empresa (não devia existir: quem troca a cena grava antes) — grava já, não se perde */
+      var empEd = eid();
+      if (this._bimEdPend && (String(this._bimEdPend.id) !== String(dono) || String(this._bimEdPend.emp == null ? empEd : this._bimEdPend.emp) !== String(empEd || ""))) { try { this._bimEdFlush(); } catch (eFo) {} }
+      var agoraEd = Date.now(), pAnt = this._bimEdPend, baseEd;
+      if (!this._bimEdDesde) this._bimEdDesde = agoraEd;
+      /* a BASE = o registro do disco quando a edição nasceu (a não gravada confere com ela antes de regravar) */
+      if (pAnt && String(pAnt.id) === String(dono)) baseEd = pAnt.base;
+      else { var rB = null; try { rB = Store.obter(empEd, "bim_edicoes", dono); } catch (eB) { rB = null; } baseEd = rB ? String(rB.atualizadoEm || "") : null; }
+      var emEd = ""; try { emEd = Util.agoraISO(); } catch (eU) { emEd = new Date(agoraEd).toISOString(); }
+      this._bimEdPend = { id: dono, ops: ops, emp: empEd, em: emEd, base: baseEd };
+      this._bimEdSaveT = setTimeout(function () {
+        self._bimEdSaveT = null;
+        if (typeof window.requestIdleCallback === "function") self._bimEdIdle = window.requestIdleCallback(function () { self._bimEdIdle = null; self._bimEdFlush(); }, { timeout: self.BIM_ED_OCIOSO_MS });
+        else self._bimEdFlush();
+      }, this.BIM_ED_QUIETO_MS);
+      /* ⚠ O TETO NÃO SE CANCELA (revisão Codex v2): o ocioso de cima é cancelado a cada edição — editando a cada
+         500 ms com o navegador ocupado, NENHUMA gravação em 12 s. Este timer nasce com a 1ª edição pendente e
+         as seguintes não o tocam: ele grava a lista MAIS RECENTE (a pendência) quando vence. */
+      if (!this._bimEdTetoT) {
+        var restoTeto = Math.max(0, this.BIM_ED_TETO_MS - (agoraEd - this._bimEdDesde));
+        this._bimEdTetoT = setTimeout(function () { self._bimEdTetoT = null; try { self._bimEdFlush(); } catch (eTt) {} }, restoTeto);
+      }
       try { if (window.OrcModeloUI) OrcModeloUI.aoMudarModelo(); } catch (eOM) {}
       try { if (window.BimProjetosUI) BimProjetosUI.aoEditar(); } catch (eBp) {}   /* o ● de "não salvo" no título */
     },
@@ -27715,6 +28021,16 @@
       if (!this._bimEdUnload) {
         this._bimEdUnload = true;
         window.addEventListener("pagehide", function () { try { self._bimEdFlush(); } catch (e) {} });
+        /* ⚠ a gravação agora espera o ocioso (até ~4 s): aba escondida (celular, troca de aba, minimizar — o
+           pagehide NÃO dispara aí) e o fechar gravam já. Sobrou algo que o disco recusou? O navegador pergunta
+           antes de fechar (gravação segura, 20/12/2026). */
+        document.addEventListener("visibilitychange", function () { try { if (document.visibilityState === "hidden") self._bimEdFlush(); } catch (e) {} });
+        window.addEventListener("beforeunload", function (ev) {
+          var ok = true; try { ok = self._bimEdFlush() !== false; } catch (e) { ok = false; }
+          /* e o banco: o Store aceitou no espelho mas o IndexedDB ainda não terminou (ou falhou) */
+          try { if (ok && window.Store && Store.temGravacaoPendente && Store.temGravacaoPendente()) ok = false; } catch (eP) {}
+          if (!ok) { try { ev.preventDefault(); ev.returnValue = "Há dados ainda não gravados no disco. Espere alguns segundos ou faça o Backup antes de sair."; } catch (e2) {} return "Há dados ainda não gravados no disco."; }
+        });
       }
       /* ⚠ UMA VEZ SÓ, e por isso a trava. `_bimWire` roda a cada render da
          aba BIM; sem ela, cada volta à aba pendura mais um ouvinte e um
@@ -27989,8 +28305,7 @@
           try {
             self._bimEdFlush();
             if (!_bpMont || _bpMont.antesDoReplay(self)) {
-              var edSalva = Store.obter(eid(), "bim_edicoes", self._bimSel || "geral");
-              var opsSalvas = (edSalva && edSalva.ops) || [];
+              var opsSalvas = self._bimEdOpsDe(self._bimSel || "geral");   /* inclui o que o disco recusou (gravação segura) */
               var opsVivas = BIM.editarOps ? BIM.editarOps() : [];
               /* a lista viva passou pelo sanear (ordem das chaves do lote); a gravada pode estar crua: iguais no conteúdo não remontam nem pulam a câmera (03/12/2026) */
               if (BIM.editarAplicar && (opsSalvas.length || opsVivas.length) &&

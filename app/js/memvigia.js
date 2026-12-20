@@ -231,7 +231,7 @@
         var b = d.createElement("button"); b.type = "button"; b.textContent = "Recarregar e voltar aqui"; b.style.cssText = "background:#fff;color:#0f2740;border:0;border-radius:6px;padding:7px 12px;font-weight:700;cursor:pointer";
         var x = d.createElement("button"); x.type = "button"; x.textContent = "Depois"; x.style.cssText = "background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:7px 12px;cursor:pointer";
         x.onclick = function () { if (f.parentNode) f.parentNode.removeChild(f); };
-        b.onclick = function () { b.disabled = true; self._soltarPendente(); self.recarregar(); };
+        b.onclick = function () { b.disabled = true; self._soltarPendente(); self._recarregarDepoisDoBanco(); };
         f.appendChild(tx); f.appendChild(b); f.appendChild(x); d.body.appendChild(f);
       } catch (e) { return false; }
       return true;
@@ -263,8 +263,23 @@
       try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {}
       toast("A memória desta página chegou a " + m.usadoMB + " MB. O OrçaPRO vai salvar e recarregar em " + Math.round(this.ESPERA_RECARREGAR_MS / 1000) + " s para não cair e voltar nesta mesma tela. Seus dados ficam.");
       var self = this;
-      (global.setTimeout || setTimeout)(function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} self.recarregar(); }, this.ESPERA_RECARREGAR_MS);
+      (global.setTimeout || setTimeout)(function () { try { if (global.Gestao && global.Gestao._bimEdFlush) global.Gestao._bimEdFlush(); } catch (e) {} self._recarregarDepoisDoBanco(); }, this.ESPERA_RECARREGAR_MS);
       return "recarregando";
+    },
+    /* ⚠ o banco termina a gravação da última edição ANTES de recarregar (gravação segura, 20/12/2026; teto 4 s) */
+    _recarregarDepoisDoBanco: function () {
+      var self = this, esp = null, okBim = true;
+      /* ⚠ as DUAS confirmações (revisão Codex v2): o BIM sem nada só na memória, e o banco terminado */
+      try { if (global.Gestao && global.Gestao._bimEdFlush) okBim = global.Gestao._bimEdFlush() !== false; } catch (eB) { okBim = false; }
+      try { if (global.Store && global.Store.aguardarGravacoes) esp = global.Store.aguardarGravacoes(4000); } catch (e) { esp = null; }
+      /* ⚠ o banco não confirmou (revisão Codex v2): recarregar perderia o que só está no espelho — não recarrega e avisa */
+      var naoDeu = function () {
+        self._recarregando = false;
+        try { if (global.UI && global.UI.toast) global.UI.toast("Não recarreguei a página: há dados ainda não gravados no disco. Faça o Backup (ou salve o projeto em arquivo) e então recarregue com F5.", "erro", 15000); } catch (e) {}
+      };
+      if (!okBim) { naoDeu(); return; }
+      if (esp && esp.then) esp.then(function (ok) { if (ok === false) naoDeu(); else self.recarregar(); }, naoDeu);
+      else this.recarregar();
     },
     recarregar: function () { try { if (global.Retomar) global.Retomar.marcarSaida("memoria"); } catch (eR) {} try { global.location.reload(); } catch (e) {} },
     iniciar: function () {

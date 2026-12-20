@@ -1,8 +1,1 @@
-{
-  "versao": "1.2.588",
-  "tipo": "silenciosa",
-  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.588.zip",
-  "notas": "OrcaPRO 1.2.588\n- Prancha eletrica: cores dos circuitos iguais as da tabela de penas.\n- Prancha eletrica: potencia de cada luminaria na planta e Quadro de Luminarias.\n- Prancha eletrica: detalhe da caixa de passagem redesenhado.\n- Prancha eletrica: legenda so com os simbolos usados, alturas (h=) nos pontos de parede, letras dos interruptores.\n- Prancha eletrica: norte, escala e lista de folhas; memorial e planilha coerentes com a prancha.",
-  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.588/OrcaPRO-IA-Instalador-v1.2.588.exe",
-  "sha256": "41e9c3ba8782a435551eefc9bc94579bbf1f33139071de81c14adc615d655f43"
-}
+{"versao":"1.2.589","tipo":"silenciosa","zip":"https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.589.zip","notas":"Gravacao segura da modelagem BIM: grava sem travar a cada clique; se o computador recusar, nada se perde e o quadro Modelagem nao gravada permite exportar; conflito com a nuvem com escolha e as duas versoes guardadas; abrir projeto nao apaga a ultima edicao.","instalador":"https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.589/OrcaPRO-IA-Instalador-v1.2.589.exe","sha256":"4775df86981d1999c98c4fcb8a43f7824b8098225239feebee9e1a67f3ff6419"}

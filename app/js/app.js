@@ -5273,10 +5273,17 @@
     _dumpGestao: function (eid) {
       var g = {}, fora = this._ENT_FORA_DO_BACKUP;
       var ents = (typeof Nuvem !== "undefined" && Nuvem.ENTIDADES) ? Nuvem.ENTIDADES : [];
+      /* ⚠ A MODELAGEM BIM QUE AINDA ESPERA O OCIOSO (gravação segura, 20/12/2026). A edição grava até ~4 s depois;
+         o backup que saísse nesse meio levava a lista sem a última operação — e, se o disco recusou, sem nenhuma
+         das operações não gravadas (justo o backup que o aviso manda fazer). Grava antes; o que o disco recusar entra
+         por cima da lista lida (`Gestao._bimEdComPendentes`). */
+      var G = (typeof Gestao !== "undefined") ? Gestao : null;
+      try { if (G && G._bimEdFlush) G._bimEdFlush(); } catch (eFl) {}
       ents.forEach(function (ent) {
         if (fora.indexOf(ent) > -1) return;
         try {
           var v = Store.listar(eid, ent);
+          if (ent === "bim_edicoes" && G && G._bimEdComPendentes) { try { v = G._bimEdComPendentes(v, eid); } catch (eP) {} }   /* só as pendências DESTA empresa */
           if (v && v.length) g[ent] = v;
         } catch (e) { /* entidade que ainda não existe não impede o backup do resto */ }
       });
@@ -5653,9 +5660,16 @@
                 });
                 var vagasEquipe = (ent === "equipe" && typeof Gestao !== "undefined" && Gestao._vagasBackup) ? Gestao._vagasBackup() : null, puladosB = Object.create(null);   // null = sem trava; cada id pulado conta uma vez
                 var entram = [];
+                /* ⚠ a modelagem BIM que só está na memória (pendente/recusada) conta como versão local (revisão Codex v2):
+                   comparar só com o disco deixava o backup do dia 19 passar por cima da edição do dia 20 ainda não gravada */
+                var memBim = {};
+                if (ent === "bim_edicoes" && typeof Gestao !== "undefined" && Gestao && Gestao._bimEdComPendentes) {
+                  try { Gestao._bimEdComPendentes([], eid).forEach(function (x) { memBim[String(x.id)] = String(x.atualizadoEm || ""); }); } catch (eMb) {}
+                }
                 lista.forEach(function (reg) {
                   if (!reg || !reg.id) return;
                   var k = String(reg.id);
+                  if (memBim[k] != null && memBim[k] >= String(reg.atualizadoEm || "")) return;
                   /* o mais novo vence — restaurar backup velho por cima de
                      trabalho recente seria trocar um dado bom por um velho */
                   if (idx[k] != null && idx[k] >= String(reg.atualizadoEm || "")) return;
@@ -5690,7 +5704,14 @@
                 try {
                   Store.desenterrar(eid, ent, entram.map(function (x) { return x.id; }));
                 } catch (eD) {}
-                nGest += Store.salvarVarios(eid, ent, entram, true);
+                var nEnt = Store.salvarVarios(eid, ent, entram, true);
+                nGest += nEnt;
+                /* ⚠ A MODELAGEM BIM QUE ESPERAVA O OCIOSO (ou que o disco recusou) NÃO GRAVA POR CIMA DO QUE O BACKUP
+                   ACABOU DE RESTAURAR (gravação segura, 20/12/2026; revisão Codex v2): só a das obras que ENTRARAM, e só
+                   se a gravação entrou. A obra que o arquivo não traz, ou que não foi restaurada, fica como estava. */
+                if (ent === "bim_edicoes" && nEnt > 0 && entram.length && typeof Gestao !== "undefined" && Gestao && Gestao._bimEdDescartar) {
+                  try { Gestao._bimEdDescartar(entram.map(function (x) { return x.id; }), eid); } catch (eBimR) {}
+                }
                 /* ⚠ (1C) O HISTÓRICO DO CRONOGRAMA É PODADO depois de restaurar: o
                    arquivo pode trazer mais que 60 sessões por cronograma (ou 800
                    na empresa), e o funil do Store acrescenta `criadoEm`, que o

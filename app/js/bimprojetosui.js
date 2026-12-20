@@ -137,22 +137,46 @@
        devolver no "Não salvar") */
     fotoObra: function (obraId) {
       var e = emp(), id = String(obraId || "geral"), ed = null, niv = [];
-      try { ed = global.Store.obter(e, "bim_edicoes", id); } catch (x) {}
+      /* ⚠ pela fonte VERDADEIRA (gravação segura, 20/12/2026): a edição que ainda espera o ocioso, ou que o disco
+         recusou, é modelagem da obra. Lendo só o disco, abrir um .opbim logo depois de editar achava a obra "vazia" ou
+         "já salva", pulava a cópia "Modelagem anterior" e o projeto entrava por cima da última alteração. */
+      var g0 = G();
+      if (g0 && g0._bimEdOpsDe) { try { ed = { ops: g0._bimEdOpsDe(id) }; } catch (x0) { ed = null; } }
+      else { try { ed = global.Store.obter(e, "bim_edicoes", id); } catch (x) {} }
       try { niv = (global.Store.listar(e, "bim_niveis") || []).filter(function (n) { return n && (n.obraId || "geral") === id; }); } catch (x2) {}
       return JSON.parse(JSON.stringify({ ops: (ed && ed.ops) || [], niveis: niv.map(camposNivel).sort(porId), d2: d2DaObra(id) }));
     },
     /* a MODELAGEM da obra (operações e níveis) — o que se perderia ao substituir
        a área de trabalho, e o que a pergunta cita com números */
     assinaturaObra: function (obraId) { var f = this.fotoObra(obraId); return P().assinatura({ ops: f.ops, niveis: f.niveis }); },
+    /* ⚠ a assinatura do que a cópia "Modelagem anterior" LEVA (revisão Codex v2, item 4): operações, níveis E as vistas 2D.
+       Só para conferir "a obra mudou desde a cópia?" — o índice continua marcando a obra por `assinaturaObra` (pôr o 2D lá
+       faria toda obra já salva parecer "não salva" depois da atualização). Sem isto, um desenho 2D feito enquanto a cópia
+       gravava passava na conferência e o projeto entrava por cima dele. */
+    assinaturaCopia: function (obraId) { var f = this.fotoObra(obraId); return P().assinatura({ ops: f.ops, niveis: f.niveis }) + "|2d:" + JSON.stringify(f.d2 || {}); },
     restaurarObra: function (obraId, foto) {
       if (!foto) return false;
       var e = emp(), id = String(obraId || "geral");
-      try { global.Store.salvar(e, "bim_edicoes", { id: id, ops: foto.ops || [] }); } catch (x) {}
+      /* ⚠ o retorno conta (revisão Codex v2, 20/12/2026): recusada a volta, o "Não salvar" não pode fechar dizendo que voltou */
+      var okEd = false;
+      try { okEd = !!global.Store.salvar(e, "bim_edicoes", { id: id, ops: foto.ops || [] }); } catch (x) { okEd = false; }
+      if (!okEd) return false;
+      /* os níveis também contam (revisão Codex v2): recusado o nível, a volta não está completa */
+      var okNiv = true;
       try {
         var atuais = (global.Store.listar(e, "bim_niveis") || []).filter(function (n) { return n && (n.obraId || "geral") === id; }).map(function (n) { return n.id; });
-        if (atuais.length && global.Store.excluirVarios) global.Store.excluirVarios(e, "bim_niveis", atuais);
-        (foto.niveis || []).forEach(function (n) { global.Store.salvar(e, "bim_niveis", n); });
-      } catch (x2) {}
+        var novos = (foto.niveis || []);
+        if (novos.length && global.Store.salvarVarios) {
+          var ids = {}; novos.forEach(function (n) { ids[String(n.id)] = 1; });
+          var sobra = atuais.filter(function (x) { return !ids[String(x)]; });
+          if (global.Store.salvarVarios(e, "bim_niveis", novos) !== novos.length) okNiv = false;
+          else if (sobra.length && global.Store.excluirVarios && global.Store.excluirVarios(e, "bim_niveis", sobra) === 0) okNiv = false;
+        } else {
+          if (atuais.length && global.Store.excluirVarios && global.Store.excluirVarios(e, "bim_niveis", atuais) === 0) okNiv = false;
+          novos.forEach(function (n) { if (!global.Store.salvar(e, "bim_niveis", n)) okNiv = false; });
+        }
+      } catch (x2) { okNiv = false; }
+      if (!okNiv) return false;
       try { global.localStorage.setItem("orcapro:bim:desenho2d:" + id, JSON.stringify(foto.d2 || {})); } catch (x3) {}
       try { var B2 = global.Bim2D; if (B2 && B2._cfg && B2._cfg.obraKey === id) { B2._est = null; B2._cache = {}; } } catch (x4) {}
       return true;
@@ -196,7 +220,14 @@
        erro sai daqui, com o motivo). A cópia só vale se os recentes a alcançam:
        no sistema, ou no arquivo da pasta do computador — o download da versão
        online sozinho não conta (ninguém garante que ele chegou). */
-    guardarAnterior: function (obraId, nome) {
+    /* o nome de uma cópia de CONFLITO ("Minha versão em conflito — <obra> — <data hora>"), livre no índice */
+    nomeCopia: function (obraId, rotulo) {
+      var id = String(obraId || "geral");
+      var base = P().nomeAnterior(obraNome(id) || (id === "geral" ? "" : id), new Date()).replace(/^Modelagem anterior/, String(rotulo || "Cópia"));
+      return P().nomeLivre(this._ix, base, id);
+    },
+    /* `fotoDada` (gravação segura, conflito com a nuvem): guarda ESTA foto, e não a da obra — a versão que está no disco */
+    guardarAnterior: function (obraId, nome, fotoDada) {
       var self = this, g = G(), id = String(obraId || "geral"), nObra = obraNome(id) || "";
       var falhou = function (motivo) {
         toast("Não guardei a modelagem que está na obra “" + (nObra || id) + "”: " + motivo + ". Por isso NADA foi substituído — ela continua na obra como estava.", "erro", 12000);
@@ -204,7 +235,7 @@
       };
       if (!g || !g._opbimMontar || !global.OpFormato || !global.BimBcf) return Promise.resolve(falhou("o formato .opbim não carregou"));
       try { g._bimEdFlush(); } catch (e0) {}
-      var foto = this.fotoObra(id), m;
+      var foto = fotoDada || this.fotoObra(id), m;
       var p = { id: uid(), nome: String(nome || this.nomeAnterior(id)), obraId: id, obraNome: nObra, criadoEm: agora() };
       try { m = g._opbimMontar({ obraId: id, ops: foto.ops, niveis: foto.niveis, d2: foto.d2 }); }
       catch (e1) { return Promise.resolve(falhou("não consegui montar o arquivo (" + (e1 && e1.message || e1) + ")")); }
@@ -339,7 +370,7 @@
       var g = G(), b = B();
       if (!g || g._bimCenaObra != null) return;
       var chave = g._bimSel || "geral", ops = [];
-      try { var ed = global.Store.obter(emp(), "bim_edicoes", chave); ops = (ed && ed.ops) || []; } catch (e) {}
+      try { ops = g._bimEdOpsDe ? g._bimEdOpsDe(chave) : (((global.Store.obter(emp(), "bim_edicoes", chave)) || {}).ops || []); } catch (e) {}
       try {
         var vivas = (b && b.editarOps) ? b.editarOps() : [];
         /* ⚠ JUNTA, não troca: quem chega aqui pelo aoMudarCena JÁ desenhou na cena (op que não passou pela fita:
@@ -444,7 +475,7 @@
       this._perguntarSalvar(this._proj, function (escolha) {
         if (escolha === "cancelar") return;
         var ir = function () { try { if (global.App && global.App._navegar) global.App._navegar(destino); } catch (e) {} };
-        if (escolha === "nao") { self.descartar(); self.fechar({ semInicio: true }); ir(); return; }
+        if (escolha === "nao") { if (self.descartar() === false) return; self.fechar({ semInicio: true }); ir(); return; }
         self.salvar().then(function (r) { if (r && r.ok) { self.fechar({ semInicio: true }); ir(); } });
       });
       return false;
@@ -470,7 +501,7 @@
       if (!this.sujo()) { this.fechar({ semInicio: true }); seguir(); return; }
       this._perguntarSalvar(p, function (escolha) {
         if (escolha === "cancelar") { if (desistiu) desistiu(); return; }
-        if (escolha === "nao") { self.descartar(); self.fechar({ semInicio: true }); seguir(); return; }
+        if (escolha === "nao") { if (self.descartar() === false) { if (desistiu) desistiu(); return; } self.fechar({ semInicio: true }); seguir(); return; }
         self.salvar().then(function (r) {
           if (r && r.ok) { self.fechar({ semInicio: true }); seguir(); } else if (desistiu) desistiu();
         });
@@ -482,9 +513,16 @@
        (ou ao que era antes do projeto novo) */
     descartar: function () {
       var p = this._proj;
-      if (!p || !p.salvo) return;
-      try { var g = G(); if (g) { clearTimeout(g._bimEdSaveT); g._bimEdPend = null; } } catch (e) {}
-      this.restaurarObra(p.obraId, p.salvo);
+      if (!p || !p.salvo) return true;
+      /* ⚠ ORDEM (revisão Codex v2, 20/12/2026): a obra volta ao salvo PRIMEIRO; só com a volta gravada a edição da
+         memória (pendência e o que o disco recusou) é descartada — senão `_bimEdOpsDe` a traria de volta. Recusada a
+         volta, nada é descartado e quem chamou NÃO fecha o projeto: a tela diz o que continua na obra. */
+      var g = G();
+      if (!this.restaurarObra(p.obraId, p.salvo)) {
+        toast("Não consegui voltar a obra ao que estava salvo em “" + p.nome + "”: o armazenamento recusou a gravação. NADA foi descartado: a modelagem da tela continua aberta e o OrçaPRO segue tentando gravá-la. Faça o Backup ou salve o projeto antes de sair.", "erro", 15000);
+        return false;
+      }
+      try { if (g && g._bimEdDescartar) g._bimEdDescartar([String(p.obraId || "geral")], emp()); } catch (e) {}
       if (p.salvoEm) {
         var ass = this.assinaturaObra(p.obraId);
         this._mexerIndice(function (ix) { return P().marcarObra(ix, p.obraId, ass); });
@@ -1376,15 +1414,21 @@
     /* `guardada`: a obra cuja modelagem já virou "Modelagem anterior" nesta abertura */
     _aplicarJa: function (r, info, origem, bytes, guardada) {
       var self = this, g = G();
+      try { if (g && g._bimEdFlush) g._bimEdFlush(); } catch (eFl) {}   /* a pendência vai ao disco ANTES de decidir (a conferência também a enxerga) */
       var conf = this.conferirObra(info.obraId);
-      if (conf.tem && !conf.salva && guardada !== info.obraId) {
+      /* ⚠ A CÓPIA "Modelagem anterior" É DE UM INSTANTE (revisão Codex v2, 20/12/2026): enquanto ela gravava
+         (assíncrono), uma edição nova podia entrar — e o projeto era aplicado por cima de A+B com a cópia só de A.
+         A cópia leva a assinatura do que copiou; se a obra mudou desde então, a cópia não vale e a pergunta volta. */
+      if (guardada && guardada.obra === info.obraId && guardada.ass !== this.assinaturaCopia(info.obraId)) guardada = null;
+      if (conf.tem && !conf.salva && !(guardada && guardada.obra === info.obraId)) {
         /* ⚠ a modelagem que está na obra vira "Modelagem anterior — …" ANTES de o
            projeto entrar por cima (ver `guardarAnterior`); sem a cópia, nada muda */
         var nomeAnt = this.nomeAnterior(info.obraId);
         if (!global.confirm(this._textoSubstituir(info.obraId, conf, "Abrir o projeto “" + info.nome + "”", nomeAnt))) { this._semNadaAberto(); return Promise.resolve(false); }
+        var assCopia = this.assinaturaCopia(info.obraId);   /* o que a cópia vai levar (fotoObra do mesmo instante) */
         return this.guardarAnterior(info.obraId, nomeAnt).then(function (ga) {
           if (!ga || !ga.ok) { self._semNadaAberto(); return false; }
-          return self._aplicarJa(r, info, origem, bytes, info.obraId);
+          return self._aplicarJa(r, info, origem, bytes, { obra: info.obraId, ass: assCopia });
         });
       }
       var de = info.obraOrigem || this._obraDosNiveis(r.modelo);
@@ -1481,7 +1525,7 @@
             return false;
           }
           if (r && bim && bim.parametrosExtras && r.extras) { try { bim.parametrosExtras(r.extras); } catch (eP) {} }
-          var ed = null; try { ed = global.Store.obter(emp(), "bim_edicoes", obraId); } catch (eS) {}
+          var ed = null; try { ed = g._bimEdOpsDe ? { ops: g._bimEdOpsDe(obraId) } : global.Store.obter(emp(), "bim_edicoes", obraId); } catch (eS) {}
           g._bimCenaObra = obraId;      /* o dono ANTES de montar (laço da área de teste, 19/10/2026) */
           if (bim && bim.editarAplicar) bim.editarAplicar((ed && ed.ops) || []);
           self._abrindo = false;
