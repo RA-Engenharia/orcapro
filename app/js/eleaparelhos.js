@@ -38,13 +38,16 @@
   /* as preferências do lançador gravadas no aparelho; chuveiroTodos e luzExterna: pedido do Rogério, 18/12/2026 (chuveiro em todo chuveiro do
      projeto; iluminação externa para não ficar escuro) */
   var PREFS = ["auto", "mobiliario", "chuveiroTodos", "luzExterna", "fitaSanca"];
-  var cfg = { auto: true, mobiliario: true, chuveiroTodos: false, luzExterna: true, fitaSanca: true };
-  function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") PREFS.forEach(function (k) { if (typeof c[k] === "boolean") cfg[k] = c[k]; }); } catch (e) {} }
-  function salvar() { try { global.localStorage.setItem(CHAVE, JSON.stringify(cfg)); } catch (e) {} }
+  var cfg = { auto: true, mobiliario: true, chuveiroTodos: true, luzExterna: true, fitaSanca: true };
+  /* ⚠ chuveiroTodos LIGADO DE FÁBRICA desde 21/12/2026 (CFG_VER 2). O salvar grava o cfg INTEIRO: quem mexeu em qualquer outra caixa antes
+     disso tem "chuveiroTodos: false" gravado só porque era o padrão antigo — gravação sem a versão não segura o chuveiro desligado. */
+  var CFG_VER = 2;
+  function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") PREFS.forEach(function (k) { if (k === "chuveiroTodos" && c._v !== CFG_VER) return; if (typeof c[k] === "boolean") cfg[k] = c[k]; }); } catch (e) {} }
+  function salvar() { try { var g = { _v: CFG_VER }; PREFS.forEach(function (k) { g[k] = cfg[k]; }); global.localStorage.setItem(CHAVE, JSON.stringify(g)); } catch (e) {} }
   function ligado() { return !!cfg.auto; }
   function definir(k, v) { if (PREFS.indexOf(k) >= 0) { cfg[k] = !!v; salvar(); } return cfg[k]; }
   /* as preferências que o lançador (js/eleauto.js gerar) lê nos critérios — a MESMA leitura no "Lançar pontos" e no "Projeto elétrico completo" */
-  function noCriterio(o) { o = o || {}; if (cfg.mobiliario === false) o.mobiliario = false; if (cfg.chuveiroTodos) o.chuveiroTodos = true; if (cfg.luzExterna === false) o.luzExterna = false; if (cfg.fitaSanca === false) o.fitaSanca = false; return o; }
+  function noCriterio(o) { o = o || {}; if (cfg.mobiliario === false) o.mobiliario = false; o.chuveiroTodos = cfg.chuveiroTodos !== false; if (cfg.luzExterna === false) o.luzExterna = false; if (cfg.fitaSanca === false) o.fitaSanca = false; return o; }
 
   /* ---------------------------------------------------------------- a tabela */
   function condicao(c, v) {

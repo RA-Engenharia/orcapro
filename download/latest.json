@@ -1,8 +1,1 @@
-{
-  "versao": "1.2.595",
-  "tipo": "silenciosa",
-  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.595.zip",
-  "notas": "Caderno executivo gerado do modelo real (pontos, alturas, loucas, vistas de banho 1:25); planta Arquitetonica e Projeto executivo sem instalacoes; linha de corte nao amplia no mouse; arrastar varios tubos no hidro.",
-  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.595/OrcaPRO-IA-Instalador-v1.2.595.exe",
-  "sha256": "a624534d15e10b2d2206e284aeb48c7e0ba321702016c01ee111f490ae8c841b"
-}
+{"versao":"1.2.596","tipo":"silenciosa","zip":"https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.596.zip","notas":"Eletrica: o lancamento automatico pega o chuveiro (ligacao direta e circuito proprio dimensionado no quadro); desmarque a opcao se o chuveiro for a gas ou solar.","instalador":"https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.596/OrcaPRO-IA-Instalador-v1.2.596.exe","sha256":"503d0a8cfc44d9667e2307974fc058eaa1d979cb5859374fa79efd7a13d2719e"}

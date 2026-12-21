@@ -266072,7 +266072,7 @@ C.mobiliario = !(o.criterios && (o.criterios.mobiliario === false || o.criterios
 var ops = [], itens = [], avisos = [], pend = [], porAmb = [], usados = {}, novos = [];
 var luzExt = !(o.criterios && (o.criterios.luzExterna === false || o.criterios.luzExterna === 0)), extFeita = {};
 var luzSanca = !(o.criterios && (o.criterios.fitaSanca === false || o.criterios.fitaSanca === 0)), sancaFeita = {};
-if (o.criterios && (o.criterios.chuveiroTodos === true || o.criterios.chuveiroTodos === 1)) {
+if (!(o.criterios && (o.criterios.chuveiroTodos === false || o.criterios.chuveiroTodos === 0))) {
 var defCh = R.APARELHOS.filter(function (d) { return d.id === "chuveiro_220"; })[0], jaAp = {};
 L.aparelhos.forEach(function (q) { jaAp[q.id] = 1; });
 L.chuveiros.forEach(function (ch) {
@@ -266827,7 +266827,7 @@ return "<tr><td>" + selo(c.nivel) + "</td><td>" + esc(c.rotulo) + (c.item ? " <s
 var ov = janela("Critérios dos pontos elétricos", legenda() + '<table class="tbl" style="width:100%;border-collapse:collapse"><thead><tr><th></th><th>Critério</th><th>Valor</th><th>Fonte</th></tr></thead><tbody>' + linhas + "</tbody></table>" +
 '<p style="font-size:12px">Os números da NBR 5410 (N) e da SINAPI/CEMIG (A) não se editam aqui: mudam com a fonte. Os de critério RA (C) e sem fonte (X) valem neste aparelho.</p>' +
 (global.EleAparelhos ? '<p style="font-size:12px;margin:6px 0"><label><input type="checkbox" data-ele-pref="auto"' + (global.EleAparelhos.cfg.auto ? " checked" : "") + '> O aparelho (geladeira, chuveiro, split…) cria o próprio ponto ao ser colocado</label><br><label><input type="checkbox" data-ele-pref="mobiliario"' + (global.EleAparelhos.cfg.mobiliario ? " checked" : "") + '> Lançar também pelo mobiliário (cabeceira da cama, rack de TV, sofá, escrivaninha)</label>' +
-'<br><label><input type="checkbox" data-ele-pref="chuveiroTodos"' + (global.EleAparelhos.cfg.chuveiroTodos ? " checked" : "") + '> Todo chuveiro do projeto é elétrico (marca o chuveiro como elétrico e lança o ponto de ligação direta, 6.000 W / 220 V ou a placa)</label>' +
+'<br><label><input type="checkbox" data-ele-pref="chuveiroTodos"' + (global.EleAparelhos.cfg.chuveiroTodos ? " checked" : "") + '> Todo chuveiro do projeto é elétrico (marca o chuveiro como elétrico e lança o ponto de ligação direta, 6.000 W / 220 V ou a placa; desmarque se o chuveiro for a gás ou solar)</label>' +
 '<br><label><input type="checkbox" data-ele-pref="luzExterna"' + (global.EleAparelhos.cfg.luzExterna !== false ? " checked" : "") + '> Iluminação externa (padrão RA): arandela em cada porta que dá para fora e refletores nas áreas externas sem teto</label>' +
 '<br><label><input type="checkbox" data-ele-pref="fitaSanca"' + (global.EleAparelhos.cfg.fitaSanca !== false ? " checked" : "") + '> Fita de LED nas sancas com luz (família da fita em cada lado + o ponto do driver)</label></p>' : "") +
 '<div style="display:flex;gap:8px"><button type="button" class="btn primary sm" data-ele-salvar>Salvar</button><button type="button" class="btn ghost sm" data-ele-padrao>Voltar ao padrão</button></div>');
@@ -268367,12 +268367,13 @@ function sim(v) { return v === true || v === "true" || v === 1 || v === "1" || v
 function copia(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
 var CHAVE = "orcapro:eleaparelhos:cfg";
 var PREFS = ["auto", "mobiliario", "chuveiroTodos", "luzExterna", "fitaSanca"];
-var cfg = { auto: true, mobiliario: true, chuveiroTodos: false, luzExterna: true, fitaSanca: true };
-function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") PREFS.forEach(function (k) { if (typeof c[k] === "boolean") cfg[k] = c[k]; }); } catch (e) {} }
-function salvar() { try { global.localStorage.setItem(CHAVE, JSON.stringify(cfg)); } catch (e) {} }
+var cfg = { auto: true, mobiliario: true, chuveiroTodos: true, luzExterna: true, fitaSanca: true };
+var CFG_VER = 2;
+function carregar() { try { var c = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (c && typeof c === "object") PREFS.forEach(function (k) { if (k === "chuveiroTodos" && c._v !== CFG_VER) return; if (typeof c[k] === "boolean") cfg[k] = c[k]; }); } catch (e) {} }
+function salvar() { try { var g = { _v: CFG_VER }; PREFS.forEach(function (k) { g[k] = cfg[k]; }); global.localStorage.setItem(CHAVE, JSON.stringify(g)); } catch (e) {} }
 function ligado() { return !!cfg.auto; }
 function definir(k, v) { if (PREFS.indexOf(k) >= 0) { cfg[k] = !!v; salvar(); } return cfg[k]; }
-function noCriterio(o) { o = o || {}; if (cfg.mobiliario === false) o.mobiliario = false; if (cfg.chuveiroTodos) o.chuveiroTodos = true; if (cfg.luzExterna === false) o.luzExterna = false; if (cfg.fitaSanca === false) o.fitaSanca = false; return o; }
+function noCriterio(o) { o = o || {}; if (cfg.mobiliario === false) o.mobiliario = false; o.chuveiroTodos = cfg.chuveiroTodos !== false; if (cfg.luzExterna === false) o.luzExterna = false; if (cfg.fitaSanca === false) o.fitaSanca = false; return o; }
 function condicao(c, v) {
 var x = v[c.param];
 if (x === undefined) { return c.op === "!="; }

@@ -345,7 +345,11 @@
        com Elétrico = não (ou o ra-chuveiro que não diz) ganha Eletrico = sim NA INSTÂNCIA, no mesmo lote, e o ponto sai pela régua do chuveiro
        elétrico. Gravar no modelo (e não só lançar o ponto) é o que mantém o "Circuitos e quadro", o auditor e o memorial lendo a MESMA carga:
        um ponto de chuveiro sem aparelho elétrico por trás sai do quadro com 0 W. */
-    if (o.criterios && (o.criterios.chuveiroTodos === true || o.criterios.chuveiroTodos === 1)) {
+    /* ⚠ LIGADA DE FÁBRICA (pedido do Rogério, 21/12/2026: "quando a gente estiver fazendo traçado automático da parte elétrica, ele pegar o
+       chuveiro… dimensionar ali, pegar e já ligar"): antes só valia com a caixa marcada, e o chuveiro ficava sem ponto e fora do quadro.
+       Agora só fica de fora quem desmarcar (chuveiro a gás ou solar): critérios.chuveiroTodos === false. O dimensionamento (circuito próprio,
+       disjuntor, seção, DR) é o do js/elecircuitos.js — o mesmo de todo chuveiro elétrico (tools/test-ele-circuitos.js [2]). */
+    if (!(o.criterios && (o.criterios.chuveiroTodos === false || o.criterios.chuveiroTodos === 0))) {
       var defCh = R.APARELHOS.filter(function (d) { return d.id === "chuveiro_220"; })[0], jaAp = {};
       L.aparelhos.forEach(function (q) { jaAp[q.id] = 1; });
       L.chuveiros.forEach(function (ch) {
