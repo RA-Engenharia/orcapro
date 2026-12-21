@@ -1,1 +1,8 @@
-{"versao":"1.2.596","tipo":"silenciosa","zip":"https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.596.zip","notas":"Eletrica: o lancamento automatico pega o chuveiro (ligacao direta e circuito proprio dimensionado no quadro); desmarque a opcao se o chuveiro for a gas ou solar.","instalador":"https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.596/OrcaPRO-IA-Instalador-v1.2.596.exe","sha256":"503d0a8cfc44d9667e2307974fc058eaa1d979cb5859374fa79efd7a13d2719e"}
+{
+  "versao": "1.2.597",
+  "tipo": "silenciosa",
+  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.597.zip",
+  "notas": "Caderno executivo: a folha de cada esquadria informa o sentido de abertura e a mao das portas conforme gravados no modelo.",
+  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.597/OrcaPRO-IA-Instalador-v1.2.597.exe",
+  "sha256": "1d4bc58c5c2d8454332fc954d8daf33161dbc4f1d5e46c539438892cd71f4a85"
+}

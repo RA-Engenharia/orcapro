@@ -300959,6 +300959,19 @@ function tituloParede(g, espDifere) {
 if (espDifere) return g.temEsp ? " (PAREDE " + Math.round(g.esp * 100) + " cm)" : " (PAREDE: informe)";
 return g.temAlt ? " (PAREDE H = " + Math.round(g.altReal * 100) + " cm)" : " (PAREDE: informe)";
 }
+function maoSentido(dados, q, tp) {
+if (q.tipo !== "porta" || /correr/i.test(String(tp || "") + " " + txt(q.famId) + " " + txt(q.nome))) return { txt: "", falta: !tp };
+var n = 0, fora = 0, dir = 0;
+arr(dados && dados.vaos).forEach(function (v) {
+if (v.status === "demolido" || arr(q.ids).indexOf(v.id) < 0) return;
+n++; if (v.abreFora) fora++; if (v.maoDireita) dir++;
+});
+if (!n) return { txt: "; mão e sentido: informe", falta: true };
+var den = n - fora, esq = n - dir, verbo = n === 1 ? "ABRE" : "ABREM";
+var sent = !fora ? verbo + " PARA DENTRO" : (!den ? verbo + " PARA FORA" : den + " PARA DENTRO E " + fora + " PARA FORA");
+var maos = !dir ? "MÃO ESQUERDA" : (!esq ? "MÃO DIREITA" : esq + " MÃO ESQUERDA E " + dir + " MÃO DIREITA");
+return { txt: "; NO MODELO, " + (n === 1 ? "O VÃO " : "OS " + n + " VÃOS ") + sent + ", " + maos + " (A MÃO DE CADA VÃO ESTÁ NA PLANTA)", falta: false };
+}
 function desenhar(c, D, q, H) {
 var A = c.A, d = DS(), T = D.E.T, avisos = c.avisos, num0 = c.def && c.def.numero, par = H.paredeDoVao(c.dados, q), tp = H.tipoAbertura(q);
 var t = par ? num(par.espessura, 0.15) : 0.15, pe = q.tipo === "janela" ? num(q.peitoril, 0) : 0, alt = num(q.altura, 2.1), L = num(q.largura, 0.8), grupos = gruposDeParede(c.dados, q, par), nC = grupos.length;
@@ -300995,8 +301008,8 @@ D.texto(cxP, yIn, "INTERNO", T.nota, { al: "C" });
 var xA = cxP + L * k / 2 + 14;
 D.linha(xA, y0p - 7, xA, y0p + tw + 7, "ARQ-FINA");
 D.texto(xA, y0p - 8, "A", T.nota, { al: "C", negrito: true }); D.texto(xA, y0p + tw + 11, "A", T.nota, { al: "C", negrito: true });
-var APq = dep("AcoPranchas", "./acopranchas.js"), fraseAb = "SENTIDO DE ABERTURA: " + (tp ? tp.toUpperCase() + " (símbolo)" : "informe") + ", o lado não vem do modelo", lnsAb = APq && APq.quebrar ? APq.quebrar(fraseAb, T.nota * 0.9, Math.max(30, xs[1] - xs[0] - 6)) : [fraseAb];
-lnsAb.forEach(function (ln, jj) { D.texto(xs[0] + 2, yIn + 9 + jj * T.nota * 1.4, ln, T.nota * 0.9, { cor: VERMELHO }); });
+var mao = maoSentido(c.dados, q, tp), APq = dep("AcoPranchas", "./acopranchas.js"), fraseAb = "SENTIDO DE ABERTURA: " + (tp ? tp.toUpperCase() + " (símbolo típico)" : "informe") + mao.txt, lnsAb = APq && APq.quebrar ? APq.quebrar(fraseAb, T.nota * 0.9, Math.max(30, xs[1] - xs[0] - 6)) : [fraseAb];
+lnsAb.forEach(function (ln, jj) { D.texto(xs[0] + 2, yIn + 9 + jj * T.nota * 1.4, ln, T.nota * 0.9, mao.falta ? { cor: VERMELHO } : {}); });
 var pocheCor = H.pocheCor || "#8a8a8a", yHead = yb - (pe + alt) * k, ySill = yb - pe * k;
 grupos.forEach(function (g, gi) {
 var cxC = xs[1 + gi] + cols[1] / 2 - 8, twc = Math.max(4, g.t * k), xw = cxC - twc / 2, yTopW = yb - g.hDes * k, wallH = g.wallH, extGraf = g.extGraf, temAltParede = g.temAlt;
@@ -301028,7 +301041,7 @@ var yN = yb + 22;
 D.texto(x0, yN, "NOTAS", T.tabelaCab, { peso: 0.2 });
 ["1- Medidas do vão em centímetros, nas cotas (sem unidade) e no quadro; conferir no local antes de pedir a esquadria.",
 "2- Ferragem, vidro e acabamento: o modelo não traz; informar antes de emitir (em vermelho).",
-"3- A planta mostra o símbolo da abertura; o lado de abrir não vem do modelo: conferir."].concat(nC > 1 ? ["4- Esta sigla está em paredes de " + (altDifere ? "alturas" + (espDifere ? " e espessuras" : "") : "espessuras") + " diferentes: um corte para cada " + (altDifere ? "altura" + (espDifere ? " e espessura" : "") : "espessura") + ". " + grupos.map(function (g) { return g.temAlt ? "Parede " + br2(g.altReal) + " m" + (espDifere ? ", esp. " + (g.temEsp ? br2(g.esp) + " m" : "informe") : "") + ": " + br2(Math.max(0, g.wallH - pe - alt)) + " m acima do vão (" + g.n + " un)" : "Parede sem altura no modelo: informe (" + g.n + " un)"; }).join("; ") + "."] : []).forEach(function (ln, j) { D.texto(x0, yN + 5 + j * T.nota * 1.5, ln, T.nota); });
+"3- A planta desta folha mostra o símbolo típico; a mão e o sentido de cada vão estão na planta do pavimento."].concat(nC > 1 ? ["4- Esta sigla está em paredes de " + (altDifere ? "alturas" + (espDifere ? " e espessuras" : "") : "espessuras") + " diferentes: um corte para cada " + (altDifere ? "altura" + (espDifere ? " e espessura" : "") : "espessura") + ". " + grupos.map(function (g) { return g.temAlt ? "Parede " + br2(g.altReal) + " m" + (espDifere ? ", esp. " + (g.temEsp ? br2(g.esp) + " m" : "informe") : "") + ": " + br2(Math.max(0, g.wallH - pe - alt)) + " m acima do vão (" + g.n + " un)" : "Parede sem altura no modelo: informe (" + g.n + " un)"; }).join("; ") + "."] : []).forEach(function (ln, j) { D.texto(x0, yN + 5 + j * T.nota * 1.5, ln, T.nota); });
 return { escala: escTxt };
 }
 var ArqCadEsquadrias = { VERSAO: 1, K: K, itens: itens, linhaQuadro: linhaQuadro, desenhar: desenhar, qtdDe: qtdDe, tituloParede: tituloParede, gruposDeParede: gruposDeParede };
