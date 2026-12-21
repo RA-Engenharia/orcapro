@@ -202,6 +202,7 @@
         if (c.arco || c.curva) avisos.push("Parede " + c.id + " é curva: desenhada pela corda.");
         out.paredes.push({ id: String(c.id), pts: G.retCaixa(num(c.cx, 0), num(c.cz, 0), c.comprimento, c.espessura, num(c.rotY, 0)), cx: num(c.cx, 0), cz: num(c.cz, 0), comprimento: c.comprimento, espessura: c.espessura,
           rotY: num(c.rotY, 0), base: r4(base), topo: r4(base + num(c.altura, 0)), altura: num(c.altura, 0), status: st, muro: ehMuro(c), marca: txt(c.marca), tipoParede: txt(c.tipoParede),
+          camadas: c.tipoParede && typeof c.tipoParede === "object" && !c.tipoParede.wf ? arr(c.tipoParede.camadas).map(function (k) { return { face: txt(k && k.face), e: num(k && k.e, 0) }; }) : [], invFaces: !!c.inverterFaces,   /* as camadas (face + espessura) para a planta do caderno traçar as linhas de camada; sem tipo, sem camada */
           tipoRotulo: c.tipoParede && typeof c.tipoParede === "object" ? txt(c.tipoParede.rotulo) : "", seco: !!(c.tipoParede && typeof c.tipoParede === "object" && c.tipoParede.seco), nucleo: c.tipoParede && typeof c.tipoParede === "object" ? txt((arr(c.tipoParede.camadas).filter(function (k) { return k && k.face === "nucleo"; })[0] || {}).material) : "" });   /* tipoRotulo/seco/nucleo: a parede por TIPO (js/bimarq.js tipoParede) — a folha de construir e demolir separa drywall e tijolo maciço por eles */
       } else if (c.tipo === "pilar") {
         out.pilares.push({ id: String(c.id), pts: G.retCaixa(num(c.cx, 0), num(c.cz, 0), num(c.comprimento, 0.2), num(c.espessura, 0.2), num(c.rotY, 0)), base: r4(base), topo: r4(base + num(c.altura, 0)), status: st });
@@ -336,7 +337,7 @@
       var forroCota = null;
       arr(est.forros).forEach(function (f) { if (f && f.ambienteId === a.id && isFinite(+f.cota)) forroCota = +f.cota; });
       var pe = forroCota != null ? forroCota - base : num(c.altura, num(c.topo, base) - base);
-      out.ambientes.push({ id: String(a.id), nome: txt(a.nome) || "Ambiente", numero: txt(a.numero || c.numeroAuto), pts: pts, area: num(c.area, G.areaPol(pts)), perimetro: num(c.perimetro, G.perimetro(pts)), cx: cen[0], cz: cen[1],
+      out.ambientes.push({ id: String(a.id), nome: txt(a.nome) || "Ambiente", numero: txt(a.numero || c.numeroAuto), numeroManual: !!txt(a.numero), pts: pts, area: num(c.area, G.areaPol(pts)), perimetro: num(c.perimetro, G.perimetro(pts)), cx: cen[0], cz: cen[1],
         base: base, pe: r4(pe), piso: txt(a.acabPiso), parede: txt(a.acabParede), forro: txt(a.acabForro), rodape: txt(a.acabBase), params: a.params || {}, status: st, pav: pavDe(pavs, base), bbox: G.bbox(pts) });
     });
 

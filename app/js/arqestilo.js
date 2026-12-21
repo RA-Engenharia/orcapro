@@ -128,6 +128,9 @@
   ES.numeroCota = function (vm) {
     if (typeof vm !== "number" || !isFinite(vm)) return "-";
     var neg = vm < -0.0049, a = Math.abs(Math.round(vm * 100) / 100), s = a.toFixed(2);
+    /* ⚠ CADERNO EXECUTIVO (21/12/2026): as cotas das plantas, vistas, esquadrias e marmoraria saem em CENTÍMETROS inteiros SEM unidade ("270", "80", "5"), como na referência.
+       ES.cotaCm só fica ligado durante a geração do caderno (js/arqcaderno.js gerar); as outras pranchas seguem em metros. */
+    if (ES.cotaCm) return (neg ? "-" : "") + String(Math.round(a * 100));
     if (ES.formatoNumero === "virgula") return (neg ? "-" : "") + s.replace(".", ",");
     if (a < 1) s = s.replace(/^0/, "");
     return (neg ? "-" : "") + s;
@@ -202,7 +205,13 @@
 
   /* ------------------------------------------------------------ AS PEÇAS DE DESENHO (sobre um Desenho D) */
   /* a marca da cota: ponto cheio ø 0,64 + cruz fina de 2,0 mm (cabelo). A cruz não entra nos obstáculos (D.sg): é só tinta. */
-  ES.marca = function (D, x, y) {
+  ES.marca = function (D, x, y, ux, uy) {
+    /* ⚠ CADERNO EXECUTIVO: tique de TRAÇO INCLINADO a 45° da linha de cota (nada de ponto + cruz), na pena da cota (vermelha 0,13 no caderno). Só com ES.tiqueInclinado. */
+    if (ES.tiqueInclinado) {
+      var ax = ux == null ? 1 : ux, ay = uy == null ? 0 : uy, tx = (ax - ay) / Math.SQRT2, ty = (ay + ax) / Math.SQRT2, Lq = 1.0;
+      D.add('<line x1="' + n(x - tx * Lq) + '" y1="' + n(y - ty * Lq) + '" x2="' + n(x + tx * Lq) + '" y2="' + n(y + ty * Lq) + '"' + D.estilo("MET-COTA") + ' data-marca="1"/>');
+      return;
+    }
     var r = ES.COTA.marca_ponto_diametro / 2, b = ES.COTA.marca_cruz / 2, at = D.estilo("MET-COTA");
     D.add('<line x1="' + n(x - b) + '" y1="' + n(y) + '" x2="' + n(x + b) + '" y2="' + n(y) + '"' + at + "/>");
     D.add('<line x1="' + n(x) + '" y1="' + n(y - b) + '" x2="' + n(x) + '" y2="' + n(y + b) + '"' + at + "/>");
@@ -229,7 +238,7 @@
       return w;
     };
 
-    D.tique = function (x, y) { ES.marca(this, x, y); };
+    D.tique = function (x, y, ux, uy) { ES.marca(this, x, y, ux, uy); };
 
     /* CADEIA DE COTAS (a do js/acopranchas.js, com a marca, o texto e as folgas do padrão). P = pontos colineares; off (mm) + = à esquerda do
        sentido p0→pn; valores[i] = texto do trecho i; o = { attrs, semExt, desde (folga da linha de chamada ao objeto, por ponto; false = sem linha), h, offs } */
@@ -328,6 +337,10 @@
     var T = ES.TEXTOS, K = ES.TITULO, num = typeof numero === "number" ? ("0" + numero).slice(-2) : txt(numero || "01"), nm = ES.maiusc(nome);
     var yB = y + T.titulo_numero * ES.ALTURA_MAIUSCULA + 0.2, yU = yB - K.escala_abaixo_do_sublinhado, wn = ES.largTexto(num, T.titulo_numero);
     var xn = x + wn + K.folga_numero_nome, wNome = ES.largTexto(nm, T.titulo_nome);
+    /* ⚠ CADERNO EXECUTIVO: o título da vista vai EMBAIXO do desenho (sem o número grande). Quem desenha a vista chama ES.titulo no topo, como sempre; com D._capturaTitulo
+       (ligado só pelo gerador do caderno) a chamada só ANOTA o título e devolve a MESMA altura (o desenho não muda de lugar); o gerador o escreve depois, embaixo,
+       com ES.tituloEmbaixo. Sem a anotação sairia duas vezes ou no lugar errado. */
+    if (D._capturaTitulo && D._titulos) { D._titulos.push({ x: x, y: y, numero: numero, nome: nome, escala: escala }); return (yB + 0.9 - y) + 1.0; }
     D.texto(x, yB, num, T.titulo_numero, { attr: ' data-titulo-numero="1"' });
     D.texto(xn, yU - K.nome_acima_do_sublinhado, nm, T.titulo_nome, { attr: ' data-titulo="1"' });
     D.linha(xn, yU, xn + wNome, yU, "MET-TITULO");
@@ -336,6 +349,20 @@
     else { D.texto(xn, yB, "ESCALA", T.titulo_escala); D.texto(xn + wNome, yB, ES.escalaComEspaco ? esc0.replace("/", " : ") : esc0, T.titulo_escala, { al: "D" }); }   /* o caderno executivo escreve "1 : 25" (ES.escalaComEspaco ligado só durante a geração dele) */
     return (yB + 0.9 - y) + 1.0;
   };
+
+  /* TÍTULO DA VISTA DO CADERNO (a referência): "PLANTA BAIXA - CONSTRUTIVA" em ~3,5 mm normal, alinhado à esquerda, e na linha de baixo "ESCALA 1 : 20" em ~2 mm.
+     (x, yTopo) = canto de cima e da esquerda; devolve { w, h } (a caixa que ocupa). Escala não numérica ("SEM ESCALA", "INDICADA") sai como veio, em caixa alta. */
+  ES.TITULO_CADERNO = { nome: 3.5, escala: 2.0, entre: 1.6 };
+  ES.tituloEmbaixo = function (D, x, yTopo, nome, escala) {
+    var K = ES.TITULO_CADERNO, nm = ES.maiusc(nome), esc0 = ES.escalaTxt(escala), num = /^1\//.test(esc0), te = num ? "ESCALA " + esc0.replace("/", " : ") : ES.maiusc(esc0);
+    D.texto(x, yTopo + K.nome * 0.76, nm, K.nome, { attr: ' data-titulo="1"' });
+    var w = ES.largTexto(nm, K.nome), h = K.nome * 0.94;
+    if (te) { D.texto(x, yTopo + h + K.entre + K.escala * 0.76, te, K.escala); w = Math.max(w, ES.largTexto(te, K.escala)); h += K.entre + K.escala * 0.94; }
+    return { w: w, h: h };
+  };
+  /* a altura da cota no caderno: ~1,9 mm (a referência mede 1,8), qualquer que seja a escala */
+  var alturaCota0 = ES.alturaCota;
+  ES.alturaCota = function (den) { return ES.cotaCm ? 1.9 : alturaCota0(den); };
 
   /* ------------------------------------------------------------ MARCADOR DE VISTA (A) E DE CORTE (B) — chave `marcador_de_vista` (fase 2)
    * (x, y) = o meio da base do triângulo; o ápice aponta para onde se olha (ang em graus: 0 = para cima no papel, horário). A letra fica

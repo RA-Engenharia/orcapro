@@ -63,6 +63,11 @@
     G.sort(function (a, b) { return ((a.alt || 1e9) - (b.alt || 1e9)) || ((a.esp || 1e9) - (b.esp || 1e9)); });   /* as conhecidas da menor para a maior; "informe" por último */
     return G;
   }
+  /* o título do corte de uma sigla em paredes diferentes: a ESPESSURA quando é ela que distingue (mesma altura), senão a ALTURA — em cm, como a referência */
+  function tituloParede(g, espDifere) {
+    if (espDifere) return g.temEsp ? " (PAREDE " + Math.round(g.esp * 100) + " cm)" : " (PAREDE: informe)";
+    return g.temAlt ? " (PAREDE H = " + Math.round(g.altReal * 100) + " cm)" : " (PAREDE: informe)";
+  }
   function desenhar(c, D, q, H) {
     var A = c.A, d = DS(), T = D.E.T, avisos = c.avisos, num0 = c.def && c.def.numero, par = H.paredeDoVao(c.dados, q), tp = H.tipoAbertura(q);
     var t = par ? num(par.espessura, 0.15) : 0.15, pe = q.tipo === "janela" ? num(q.peitoril, 0) : 0, alt = num(q.altura, 2.1), L = num(q.largura, 0.8), grupos = gruposDeParede(c.dados, q, par), nC = grupos.length;
@@ -88,12 +93,14 @@
     }
     if (!cols) { k = 1000 / esc; cols = [Math.max(K.colPlanta, L * k + 30), Math.max(K.colCorte, tMax * k + 44), Math.max(K.colVista, L * k + 62)]; avisos.push("Página " + num0 + " (" + q.cod + "): a esquadria não cabe em 1:25 nem em 1:50 nesta folha."); }
         var xs = [x0], hT = 0, escTxt = "1:" + esc, nomes = ["PLANTA - " + q.cod];
-    grupos.forEach(function (g, gi) { xs.push(x0 + cols[0] + K.passoCol + gi * (cols[1] + K.passoCol)); nomes.push("CORTE AA - " + q.cod + (nC > 1 && !espDifere ? (g.temAlt ? " (parede " + br2(g.altReal) + ")" : " (parede: informe)") : "")); });   /* com espessura distinta o título fica "CORTE AA - J01" (cabe na coluna de 60 mm) e a identificação da parede vai numa linha logo abaixo */
+    grupos.forEach(function (g, gi) { xs.push(x0 + cols[0] + K.passoCol + gi * (cols[1] + K.passoCol)); nomes.push("CORTE AA - " + q.cod); });   /* ⚠ cada corte leva a parede no PRÓPRIO título: "CORTE AA - P01 (PAREDE 18 cm)" e "(PAREDE 20 cm)" — antes as folhas 02 e 03 saíam com o mesmo "CORTE AA - P01" (espessuras diferentes) */
     xs.push(x0 + cols[0] + nC * cols[1] + (nC + 1) * K.passoCol); nomes.push("VISTA - " + q.cod);
     var xV = xs[xs.length - 1];
     nomes.forEach(function (nm, j) { hT = Math.max(hT, d.titulo(D, xs[j] + 2, y, nm, escTxt, j + 1)); });
-    if (espDifere) grupos.forEach(function (g, gi) { D.texto(xs[1 + gi] + 2, y + hT + 3.4, "PAREDE " + (g.temAlt ? br2(g.altReal) : "informe") + " X ESP. " + (g.temEsp ? br2(g.esp) : "informe"), T.nota * 0.9, g.temAlt && g.temEsp ? {} : { cor: VERMELHO }); });
-    var yTop = y + hT + (espDifere ? 9 : 6), yb = yTop + 12 + hDes * k + 6;   /* o piso (cota 0) das duas vistas verticais */
+    /* a parede de cada corte vai numa linha logo abaixo do título ("(PAREDE 18 cm)" / "(PAREDE 20 cm)"): o título "CORTE AA - P01" é o mesmo e a linha o distingue; na coluna de 60 mm um título com o parêntese já encavalava no vizinho */
+    if (nC > 1) grupos.forEach(function (g, gi) { D.texto(xs[1 + gi] + 2, y + hT + 3.4, tituloParede(g, espDifere).replace(/^ /, ""), T.nota * 1.15, { peso: 0.2 }); });
+    if (espDifere && altDifere) grupos.forEach(function (g, gi) { D.texto(xs[1 + gi] + 2, y + hT + 7.6, g.temAlt ? "PAREDE H = " + cm(g.altReal) + " cm" : "ALTURA DA PAREDE: informe", T.nota * 0.9, g.temAlt ? {} : { cor: VERMELHO }); });
+    var yTop = y + hT + (espDifere && altDifere ? 13 : (nC > 1 ? 9 : 6)), yb = yTop + 12 + hDes * k + 6;   /* o piso (cota 0) das duas vistas verticais */
     /* PLANTA: o vão na parede, o arco/folha, a linha do corte AA, EXTERNO acima e INTERNO abaixo */
     var cxP = xs[0] + cols[0] / 2, y0p = yTop + 22, tw = Math.max(2.4, t * k);
     H.simboloPlanta(D, q, cxP, y0p, t, k);
@@ -136,13 +143,13 @@
     chamada(D, xr - 2.5, yv0 - 3, xr + 12, yv0 + 4, "FERRAGEM: informe", VERMELHO);
     var yN = yb + 22;
     D.texto(x0, yN, "NOTAS", T.tabelaCab, { peso: 0.2 });
-    ["1- Medidas do vão em metros nas cotas e em centímetros no quadro; conferir no local antes de pedir a esquadria.",
+    ["1- Medidas do vão em centímetros, nas cotas (sem unidade) e no quadro; conferir no local antes de pedir a esquadria.",
      "2- Ferragem, vidro e acabamento: o modelo não traz; informar antes de emitir (em vermelho).",
      "3- A planta mostra o símbolo da abertura; o lado de abrir não vem do modelo: conferir."].concat(nC > 1 ? ["4- Esta sigla está em paredes de " + (altDifere ? "alturas" + (espDifere ? " e espessuras" : "") : "espessuras") + " diferentes: um corte para cada " + (altDifere ? "altura" + (espDifere ? " e espessura" : "") : "espessura") + ". " + grupos.map(function (g) { return g.temAlt ? "Parede " + br2(g.altReal) + " m" + (espDifere ? ", esp. " + (g.temEsp ? br2(g.esp) + " m" : "informe") : "") + ": " + br2(Math.max(0, g.wallH - pe - alt)) + " m acima do vão (" + g.n + " un)" : "Parede sem altura no modelo: informe (" + g.n + " un)"; }).join("; ") + "."] : []).forEach(function (ln, j) { D.texto(x0, yN + 5 + j * T.nota * 1.5, ln, T.nota); });
     return { escala: escTxt };
   }
 
-  var ArqCadEsquadrias = { VERSAO: 1, K: K, itens: itens, linhaQuadro: linhaQuadro, desenhar: desenhar, qtdDe: qtdDe };
+  var ArqCadEsquadrias = { VERSAO: 1, K: K, itens: itens, linhaQuadro: linhaQuadro, desenhar: desenhar, qtdDe: qtdDe, tituloParede: tituloParede, gruposDeParede: gruposDeParede };
   global.ArqCadEsquadrias = ArqCadEsquadrias;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqCadEsquadrias;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

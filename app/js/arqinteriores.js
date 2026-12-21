@@ -229,7 +229,7 @@
         if (dp < -0.05 || dp > t + 0.05 || u < -0.01 || u > ed.L + 0.01) return;
         var a0 = Math.max(0, u - v.largura / 2), a1 = Math.min(ed.L, u + v.largura / 2);
         if (a1 - a0 < 0.05) return;
-        vaos.push({ u0: a0, u1: a1, y0: v.peitoril, y1: v.peitoril + v.altura, tipo: v.tipo, cod: v.cod });
+        vaos.push({ u0: a0, u1: a1, y0: v.peitoril, y1: v.peitoril + v.altura, tipo: v.tipo, cod: v.cod, nome: v.nome, famId: v.famId });
       });
       return { ed: ed, L: ed.L, itens: itens, pontos: pontos, vaos: vaos, base: amb.base, H: P.v, tEsq: espessuraLado(c, ed, 0), tDir: espessuraLado(c, ed, 1), tFundo: espessuraAtras(c, ed), rodape: rodapeAltura(amb), ang: Math.atan2(ed.d[0], -ed.d[1]), modo: modo };
     }
@@ -315,7 +315,12 @@
   function blocoNota(n) { var N = ES().NOTA_MATERIAL; return { cima: N.baseline_acima_da_linha_mm + (n - 1) * N.entrelinha_mm + 0.727 * ES().TEXTOS.nota_de_material + 0.4, baixo: 0.5 }; }
   function colocarNotas(v, k) {
     var S = ES(), h = S.TEXTOS.nota_de_material, itens = v.itens.slice().sort(function (a, b) { return (a.u0 + a.u1) - (b.u0 + b.u1); }), H = v.H * k, mid = v.L * k / 2;
-    var cols = { E: [], D: [] }, notas = [], semLugar = [];
+    var cols = { E: [], D: [] }, notas = [], semLugar = [], rod = null;
+    /* vista humanizada: a chamada do RODAPÉ ("RODAPÉ ... H = 15 cm") ocupa a coluna da direita na altura dele; as notas dos móveis desviam */
+    if (v.humano && v.humano.rodapeTxt && v.rodape > 0.01 && v.rodape < v.H) {
+      var tRod = S.maiusc(v.humano.rodapeTxt); rod = { t: tRod, y: v.rodape * k / 2, w: S.largTexto(tRod, h) };
+      cols.D.push({ y: rod.y, cima: h * 0.8 + 0.6, baixo: 0.6 });
+    }
     itens.forEach(function (it) {
       var ls = quebrarNota(linhasNota(it.m), h), w = 0, bl = blocoNota(ls.length);
       ls.forEach(function (l) { w = Math.max(w, S.largTexto(l.t, h)); });
@@ -341,15 +346,18 @@
       if (feito) notas.push(feito); else semLugar.push(it.m.nome);
     });
     var wE = 0, wD = 0; notas.forEach(function (n) { if (n.lado === "E") wE = Math.max(wE, n.w); else wD = Math.max(wD, n.w); });
-    return { notas: notas, semLugar: semLugar, wE: wE ? wE + 3 : 0, wD: wD ? wD + 3 : 0 };
+    if (rod) wD = Math.max(wD, rod.w);
+    return { notas: notas, semLugar: semLugar, wE: wE ? wE + 3 : 0, wD: wD ? wD + 3 : 0, rodape: rod };
   }
 
   /* ------------------------------------------------------------ TAMANHO DE UMA VISTA NA FOLHA (mm) */
   function medirVista(v, k) {
     var S = ES(), tE = (v.tEsq || 0) * k, tD = (v.tDir || 0) * k, nt = v.modo === "ele" ? { notas: [], semLugar: [], wE: 0, wD: 0 } : colocarNotas(v, k), entre = S.entreCadeias(Math.round(1000 / k));
     var cotaW = tE + S.afastamento1() + entre + 5;
-    var w = nt.wE + cotaW + v.L * k + tD + 4 + nt.wD + 2, h = 14 + v.H * k + 2 + S.afastamento1() + entre + 5;
-    return { w: w, h: h, k: k, nt: nt, tE: tE, tD: tD, cotaW: cotaW, entre: entre };
+    /* caderno executivo (referência p13): título EMBAIXO do desenho (v.tituloEmbaixo) e, na vista humanizada (v.humano), a cadeia de alturas também no lado direito + a coluna das chamadas com ponto */
+    var topo = v.tituloEmbaixo ? 3 : 14, baixo = v.tituloEmbaixo ? 12 : 0, wR = v.humano ? tD + S.afastamento1() + 7 : 0, wCh = v.humano ? (v.humano.wChamada || 0) : 0;
+    var w = nt.wE + cotaW + v.L * k + tD + 4 + nt.wD + 2 + wR + wCh, h = topo + v.H * k + 2 + S.afastamento1() + entre + 5 + baixo;
+    return { w: w, h: h, k: k, nt: nt, tE: tE, tD: tD, cotaW: cotaW, entre: entre, topo: topo, baixo: baixo, wR: wR, wCh: wCh };
   }
 
   /* ------------------------------------------------------------ DESENHO DA VISTA */
@@ -382,19 +390,85 @@
   }
   function varianteAltura(an, alt) { if (alt == null) return 0; var i = an.alturasEle.indexOf(Math.round(alt * 100) / 100); return i < 0 ? 0 : i % 4; }
 
+  /* ------------------------------------------------------------ VISTA HUMANIZADA (caderno executivo, referência p13): cor, material, louça, porta com sentido, janela com caixilho
+     Tudo sai do modelo: a COR da tinta só se o texto do acabamento a nomeia (sem nome: cinza-claro e "informe" na legenda); o preenchimento das peças vem do material da família. */
+  var COR_NOMES = [[/cinza\s*(chumbo|grafite|escuro)|grafite|chumbo/, "#8f8f8f"], [/cinza/, "#c9c9c9"], [/branc|gelo|neve/, "#f4f4f1"], [/bege|areia|palha|creme/, "#e7dcc0"], [/amarel/, "#f1e29b"], [/azul/, "#bcd3e8"], [/verde|oliva/, "#c4dcbc"],
+    [/\bros(a|ada|ado)\b|\bsalm/, "#edc8cc"], [/\bmarsala\b|\bvinho\b|\bbordo\b/, "#b86a6a"], [/\bterracota\b|\bterra\b|\bbarro\b|\btelha/, "#cf9373"], [/preto/, "#4a4a4a"], [/madeira|amadeirad|freij|carvalho|nogueira|ipe|cumaru/, "#c9a071"], [/laranja/, "#f0b27a"], [/lil|roxo|violet/, "#cdbde0"]];
+  function semAc(t) { var s2 = txt(t); return (s2.normalize ? s2.normalize("NFD").replace(/[̀-ͯ]/g, "") : s2).toLowerCase(); }
+  function corDeTexto(t) {
+    var s2 = semAc(t), i; if (!s2) return null;
+    for (i = 0; i < COR_NOMES.length; i++) if (COR_NOMES[i][0].test(s2)) return COR_NOMES[i][1];
+    return null;
+  }
+  var MAT_COR = [[/vidro|espelho|cristal/, "#dbe9f4"], [/quartz|granit|marmor|pedra|silestone|dekton|tampo/, "#c3c3c3"], [/inox|aco|alumin|metal|cromad|latao/, "#c3c9cd"], [/preto|black|grafite/, "#5d5d5d"], [/madeira|mdf|freij|carvalho|nogueira|amadeir|compensad|laminad|ipe|cumaru|rustic/, "#cfa77a"],
+    [/branc|laca|porcelan|louca|ceram/, "#f7f7f5"], [/cinza/, "#d2d2d2"], [/tecido|estofad|couro|linho/, "#d9cfc3"]];
+  function corMat(mat) {
+    var s2 = semAc(mat), i; if (!s2) return null;
+    for (i = 0; i < MAT_COR.length; i++) if (MAT_COR[i][0].test(s2)) return MAT_COR[i][1];
+    return null;
+  }
+  /* chamada do caderno executivo: traço fino com PONTO preto no objeto (não seta) e o texto alinhado ao fim da linha */
+  function notaPonto(D, px, py, xt, linhas, h) {
+    var S = ES(), N = S.NOTA_MATERIAL, esq = xt < px, ls = arr(linhas).map(function (l) { return (l && typeof l === "object") ? { t: S.maiusc(l.t), cor: l.cor } : { t: S.maiusc(l) }; }).filter(function (l) { return !!l.t; });
+    h = h || S.TEXTOS.nota_de_material; if (!ls.length) return null;
+    D.linha(xt, py, px, py, "ARQ-LIDER");
+    D.add('<circle cx="' + r3(px) + '" cy="' + r3(py) + '" r="0.55" fill="#000" stroke="none" data-cam="ARQ-SIMBOLO"/>');
+    var y = py - N.baseline_acima_da_linha_mm;
+    for (var i = ls.length - 1; i >= 0; i--) { D.texto(xt, y, ls[i].t, h, { al: esq ? "E" : "D", cor: ls[i].cor }); y -= N.entrelinha_mm; }
+    return { h: ls.length * N.entrelinha_mm };
+  }
+  /* título EMBAIXO, alinhado à esquerda, normal (não negrito): "VISTA 01 - BANHO SOCIAL" e, na linha de baixo, "ESCALA 1 : 25" menor (referência p13, p09) */
+  function tituloAbaixo(D, x, yBase, nome, escala) {
+    var S = ES(), tN = 3.5, tE = 1.9;
+    D.texto(x, yBase + tN * 0.8, S.maiusc(nome), tN);
+    if (escala) D.texto(x, yBase + tN * 0.8 + tE * 1.5 + 0.8, escala === "SEM ESCALA" ? "SEM ESCALA" : "ESCALA " + String(escala).replace(/^1:\s*/, "1 : "), tE);
+    return tN * 0.8 + tE * 1.5 + 2.6;
+  }
+  function simboloLouca(D, it, XP, YP, k) {
+    var t = semAc(txt(it.m.famId) + " " + txt(it.m.nome)), x0 = XP(it.u0), x1 = XP(it.u1), yb = YP(it.y0), yt = YP(Math.min(it.y1, it.y1)), w = x1 - x0, h = yb - yt, E = D.estilo("ARQ-FINA");
+    if (w < 3 || h < 3) return;
+    if (/bacia|vaso/.test(t)) {          /* caixa acoplada atrás (retângulo alto) + tampa/assento à frente */
+      D.ret(x0 + w * 0.18, yt + h * 0.02, w * 0.64, h * 0.42, "ARQ-FINA");
+      D.add('<path d="M ' + r3(x0 + w * 0.12) + "," + r3(yt + h * 0.52) + " L " + r3(x1 - w * 0.12) + "," + r3(yt + h * 0.52) + " Q " + r3(x1 - w * 0.12) + "," + r3(yb - h * 0.04) + " " + r3(x0 + w * 0.5) + "," + r3(yb - h * 0.04) + " Q " + r3(x0 + w * 0.12) + "," + r3(yb - h * 0.04) + " " + r3(x0 + w * 0.12) + "," + r3(yt + h * 0.52) + ' Z" fill="none"' + E + "/>");
+    } else if (/lavat|cuba|pia\b/.test(t) && !/bancada/.test(t)) {   /* bojo em arco e coluna */
+      D.add('<path d="M ' + r3(x0) + "," + r3(yt + h * 0.3) + " Q " + r3(x0 + w * 0.5) + "," + r3(yb - h * 0.2) + " " + r3(x1) + "," + r3(yt + h * 0.3) + '" fill="none"' + E + "/>");
+      D.linha(x0, yt + h * 0.3, x1, yt + h * 0.3, "ARQ-FINA");
+    } else if (/chuveiro|ducha/.test(t)) {   /* haste e cabeça */
+      D.linha(x0 + w * 0.5, yt + h * 0.05, x0 + w * 0.5, yt + h * 0.55, "ARQ-FINA"); D.circ(x0 + w * 0.5, yt + h * 0.62, Math.min(w, h) * 0.28, "ARQ-FINA");
+    }
+  }
+  /* a porta de giro em elevação: o V tracejado (o vértice é a dobradiça; o modelo NÃO traz o lado, então o vértice vai à esquerda e a folha pede conferência) */
+  function simboloPorta(D, P, o) {
+    var ins = Math.min(0.9, (P[1][0] - P[0][0]) / 7), x0 = P[0][0] + ins, x1 = P[1][0] - ins, yt = P[0][1] + ins, yb = P[3][1] - ins;
+    if (x1 - x0 < 2 || yb - yt < 4) return;
+    D.ret(x0, yt, x1 - x0, yb - yt, "ARQ-FINA");
+    if (/correr/.test(semAc(txt(o.famId) + " " + txt(o.nome)))) { var xm = (x0 + x1) / 2; D.linha(xm, yt, xm, yb, "ARQ-FINA"); return; }
+    D.linha(x0, (yt + yb) / 2, x1, yt, "ARQ-OCULTA"); D.linha(x0, (yt + yb) / 2, x1, yb, "ARQ-OCULTA");
+    D.linha(x1 - 2.4, (yt + yb) / 2 - 1.5, x1 - 2.4, (yt + yb) / 2 + 1.5, "ARQ-BATENTE");   /* a maçaneta, do lado oposto à dobradiça */
+  }
+  function simboloJanela(D, P, o) {
+    var ins = Math.min(0.9, (P[1][0] - P[0][0]) / 8, (P[3][1] - P[0][1]) / 8), x0 = P[0][0] + ins, x1 = P[1][0] - ins, yt = P[0][1] + ins, yb = P[3][1] - ins;
+    if (x1 - x0 < 1.5 || yb - yt < 1.5) return;
+    D.ret(x0, yt, x1 - x0, yb - yt, "ARQ-FINA");
+    var t = semAc(txt(o.famId) + " " + txt(o.nome));
+    if (/correr/.test(t)) D.linha((x0 + x1) / 2, yt, (x0 + x1) / 2, yb, "ARQ-FINA"); else D.linha(x0, (yt + yb) / 2, x1, (yt + yb) / 2, "ARQ-FINA");
+  }
+
   /* ------------------------------------------------------------ DESENHO DA VISTA (modo "mov": móveis e notas; modo "ele": pontos elétricos e alturas) */
   function desenharVista(c, v, X0, Y0, med, num2, an) {
-    var D = c.D, d = DS(), S = ES(), G = GEO(), k = med.k, den = Math.round(1000 / k), ele = v.modo === "ele";
+    var D = c.D, d = DS(), S = ES(), G = GEO(), k = med.k, den = Math.round(1000 / k), ele = v.modo === "ele", hum = v.humano || null, topo = med.topo != null ? med.topo : 14;
     d.escalaCota(D, den);
-    var Ypiso = Y0 + 14 + v.H * k, Ytop = Ypiso - v.H * k, L = v.L;
+    var Ypiso = Y0 + topo + v.H * k, Ytop = Ypiso - v.H * k, L = v.L;
     function XP(u) { return X0 + u * k; }
     function YP(y) { return Ypiso - y * k; }
-    S.titulo(D, X0 - med.cotaW - med.nt.wE, Y0, num2, (v.prefixoTitulo ? v.prefixoTitulo + " - " : "") + (ele ? "ELÉTRICO - VISTA " : "VISTA ") + v.letra + (v.sufixoTitulo ? " " + v.sufixoTitulo : ""), "1:" + den);   /* prefixoTitulo: o caderno executivo põe o nome do ambiente no título */
+    if (!v.tituloEmbaixo) S.titulo(D, X0 - med.cotaW - med.nt.wE, Y0, num2, (v.prefixoTitulo ? v.prefixoTitulo + " - " : "") + (ele ? "ELÉTRICO - VISTA " : "VISTA ") + v.letra + (v.sufixoTitulo ? " " + v.sufixoTitulo : ""), "1:" + den);   /* prefixoTitulo: o caderno executivo põe o nome do ambiente no título */
     function parede(xa, xb) {
       var P = [[xa, Ytop], [xb, Ytop], [xb, Ypiso], [xa, Ypiso]];
       d.fundoPol(D, P, "#bdbdbd"); G.hachuraLinhas(P, 1.6, 45).forEach(function (s) { D.linha(s[0], s[1], s[2], s[3], "ARQ-HACHURA"); });
       D.poli(P, "ARQ-PAREDE", true);
     }
+    /* a face da parede com a COR da tinta (humanizada) por baixo de tudo */
+    if (hum && !ele) d.fundoPol(D, [[XP(0), Ytop], [XP(L), Ytop], [XP(L), Ypiso], [XP(0), Ypiso]], hum.corParede || "#ececec");
     if (v.tEsq) parede(X0 - med.tE, X0);
     if (v.tDir) parede(XP(L), XP(L) + med.tD);
     var xa = X0 - med.tE, xb = XP(L) + med.tD;
@@ -403,12 +477,16 @@
     if (!v.tDir) D.linha(XP(L), Ytop, XP(L), Ypiso, "ARQ-PAREDE");
     v.vaos.forEach(function (o) {
       var P = [[XP(o.u0), YP(Math.min(o.y1, v.H))], [XP(o.u1), YP(Math.min(o.y1, v.H))], [XP(o.u1), YP(Math.max(o.y0, 0))], [XP(o.u0), YP(Math.max(o.y0, 0))]];
-      d.fundoPol(D, P, "#fff"); D.poli(P, "ARQ-VAO", true);
-      if (o.tipo === "janela") D.linha(P[0][0], (P[0][1] + P[3][1]) / 2, P[1][0], (P[0][1] + P[3][1]) / 2, "ARQ-ARCO");
+      d.fundoPol(D, P, hum && !ele ? (o.tipo === "janela" ? "#e4eef6" : "#f7f5f0") : "#fff"); D.poli(P, "ARQ-VAO", true);
+      if (hum && !ele) { if (o.tipo === "janela") simboloJanela(D, P, o); else if (o.tipo === "porta") simboloPorta(D, P, o); }
+      else if (o.tipo === "janela") D.linha(P[0][0], (P[0][1] + P[3][1]) / 2, P[1][0], (P[0][1] + P[3][1]) / 2, "ARQ-ARCO");
     });
     if (v.rodape > 0.01 && v.rodape < v.H) {
       var cortes = [0]; v.vaos.filter(function (o) { return o.tipo === "porta" && o.y0 < 0.02; }).sort(function (a, b) { return a.u0 - b.u0; }).forEach(function (o) { cortes.push(o.u0, o.u1); }); cortes.push(L);
-      for (var ic = 0; ic + 1 < cortes.length; ic += 2) if (cortes[ic + 1] - cortes[ic] > 0.01) D.linha(XP(cortes[ic]), YP(v.rodape), XP(cortes[ic + 1]), YP(v.rodape), "ARQ-FINA");
+      for (var ic = 0; ic + 1 < cortes.length; ic += 2) if (cortes[ic + 1] - cortes[ic] > 0.01) {
+        if (hum && !ele) d.fundoPol(D, [[XP(cortes[ic]), YP(v.rodape)], [XP(cortes[ic + 1]), YP(v.rodape)], [XP(cortes[ic + 1]), YP(0)], [XP(cortes[ic]), YP(0)]], "#d6d6d6");
+        D.linha(XP(cortes[ic]), YP(v.rodape), XP(cortes[ic + 1]), YP(v.rodape), "ARQ-FINA");
+      }
     }
     var todas = [];
     v.itens.forEach(function (it) { it.pecas.forEach(function (q) { todas.push(q); }); });
@@ -418,8 +496,9 @@
       if (u1 <= u0 || y1 <= y0) return;
       if ((u1 - u0) * k < 0.35 && (y1 - y0) * k < 0.35) return;
       var P = [[XP(u0), YP(y1)], [XP(u1), YP(y1)], [XP(u1), YP(y0)], [XP(u0), YP(y0)]];
-      d.fundoPol(D, P, "#fff"); D.poli(P, ele ? "ARQ-CONTEXTO" : (q.tampo ? "ARQ-BATENTE" : "ARQ-FINA"), true);
+      d.fundoPol(D, P, hum && !ele ? (corMat(q.mat) || (q.tampo ? "#c3c3c3" : "#f3f1ec")) : "#fff"); D.poli(P, ele ? "ARQ-CONTEXTO" : (q.tampo ? "ARQ-BATENTE" : "ARQ-FINA"), true);
     });
+    if (hum && !ele) v.itens.forEach(function (it) { simboloLouca(D, it, XP, YP, k); });
     /* elétrico: o ponto na altura certa (centro da caixa), com o guia até a régua de alturas */
     var semAlt = [];
     if (ele) v.pontos.forEach(function (p) {
@@ -433,16 +512,34 @@
       var Pv = ny.map(function (y) { return [X0, YP(y)]; }), vv = []; for (var i = 0; i + 1 < ny.length; i++) vv.push(d.cotaTxt(ny[i + 1] - ny[i]));
       D.cadeia(Pv, off1, vv, { offs: [off1 + 3, off1 + 6] });
       if (ny.length > 2) D.cadeia([[X0, YP(0)], [X0, YP(v.H)]], off1 + med.entre, [d.cotaTxt(v.H)], { semExt: true, offs: [off1 + med.entre + 3] });
+      /* humanizada: a mesma cadeia de alturas também à DIREITA (referência p13: cotas de altura dos dois lados) */
+      if (hum) {
+        var offR = -(med.tD + a1), PvR = ny.map(function (y) { return [XP(L), YP(y)]; });
+        D.cadeia(PvR, offR, vv, { offs: [offR - 3, offR - 6] });
+      }
     }
+    /* cota horizontal: com UM trecho só (a parcial é igual à total) sai só a total — antes saía duas vezes o mesmo número */
     var nu = ele ? niveisEleH(v, k) : niveisHorizontais(v, k);
     if (nu.length >= 2) {
-      var Ph = nu.map(function (u) { return [XP(u), Ypiso]; }), vh = []; for (var j = 0; j + 1 < nu.length; j++) vh.push(d.cotaTxt(nu[j + 1] - nu[j]));
       var ofh = -a1;
-      D.cadeia(Ph, ofh, vh, { offs: [ofh - 3, ofh - 6] });
-      D.cadeia([[XP(0), Ypiso], [XP(L), Ypiso]], ofh - med.entre, [d.cotaTxt(L)], { semExt: true, offs: [ofh - med.entre - 3] });
+      if (nu.length === 2) D.cadeia([[XP(0), Ypiso], [XP(L), Ypiso]], ofh, [d.cotaTxt(L)], { semExt: true, offs: [ofh - 3] });
+      else {
+        var Ph = nu.map(function (u) { return [XP(u), Ypiso]; }), vh = []; for (var j = 0; j + 1 < nu.length; j++) vh.push(d.cotaTxt(nu[j + 1] - nu[j]));
+        D.cadeia(Ph, ofh, vh, { offs: [ofh - 3, ofh - 6] });
+        D.cadeia([[XP(0), Ypiso], [XP(L), Ypiso]], ofh - med.entre, [d.cotaTxt(L)], { semExt: true, offs: [ofh - med.entre - 3] });
+      }
     }
-    var xtE = X0 - med.cotaW - med.nt.wE, xtD = XP(L) + med.tD + 4 + med.nt.wD;
-    med.nt.notas.forEach(function (n) { S.notaMaterial(D, X0 + n.px, Ypiso - n.y, n.lado === "E" ? xtE : xtD, n.ls); });
+    var xtE = X0 - med.cotaW - med.nt.wE, xtD = XP(L) + med.tD + 4 + (med.wR || 0) + med.nt.wD;
+    med.nt.notas.forEach(function (n) {
+      if (hum && !ele) notaPonto(D, X0 + n.px, Ypiso - n.y, n.lado === "E" ? xtE : xtD, n.ls);
+      else S.notaMaterial(D, X0 + n.px, Ypiso - n.y, n.lado === "E" ? xtE : xtD, n.ls);
+    });
+    /* a chamada do rodapé: ponto na faixa do rodapé, texto na coluna da direita */
+    if (hum && !ele && med.nt.rodape) notaPonto(D, XP(L) - 1.6, Ypiso - med.nt.rodape.y, xtD, [med.nt.rodape.t]);
+    if (v.tituloEmbaixo) {
+      var yT = Ypiso + 2 + a1 + med.entre + 5, xT = X0 - med.tE;
+      tituloAbaixo(D, xT, yT, (v.tituloVista || "VISTA " + v.letra), "1:" + den);
+    }
     return { Ypiso: Ypiso, semLugar: med.nt.semLugar, semAlt: semAlt };
   }
   function niveisEleV(v, k) {
@@ -492,7 +589,8 @@
     if (es.estourou) avisos.push("o ambiente não cabe em 1:75 na folha A3: usei 1:100");
     var ox = A.x + 8 + (opt.esq || 0) + (A.w - 16 - (opt.esq || 0) - (W[2] - W[0]) * k) / 2, oy = A.y + 18 + (opt.topo || 0), M = d.mapa(W, ox, oy, k);
     d.escalaCota(D, es.escala);
-    S.titulo(D, A.x + 4, A.y + 2, opt.numero || "01", opt.nome, "1:" + es.escala);
+    /* caderno executivo (c.tituloPlanta): "PLANTA BAIXA - NOME / ESCALA 1 : 25" EMBAIXO do desenho, à esquerda, sem o número grande */
+    if (c.tituloPlanta) tituloAbaixo(D, A.x + 4, Math.min(A.y + A.h - 11, oy + (W[3] - W[1]) * k + 34), c.tituloPlanta, "1:" + es.escala); else S.titulo(D, A.x + 4, A.y + 2, opt.numero || "01", opt.nome, "1:" + es.escala);
     var inter = function (pts) { var b = G.bbox(pts); return !(b[2] < W[0] || b[0] > W[2] || b[3] < W[1] || b[1] > W[3]); };
     var paredes = [], pilares = [], porId = {};
     arr(dados.paredes).forEach(function (w) {
@@ -962,7 +1060,7 @@
   function I() { return ArqInteriores._int; }
   var ArqInteriores = { VERSAO: 2, listarAmbientes: listarAmbientes, montar: montar, montarBlocos: montarBlocos, analisar: analisar, linhasNota: linhasNota, ehMarcenaria: ehMarcenaria, GANCHOS: GANCHOS, FOLHAS_PADRAO: FOLHAS_PADRAO, flagsDe: flagsDe,
     _int: { arestas: arestas, limpar: limpar, recortarRet: recortarRet, colocarNotas: colocarNotas, medirVista: medirVista, empacotar: empacotar, quebrarNota: quebrarNota, rodapeAltura: rodapeAltura, niveisVerticais: niveisVerticais, niveisHorizontais: niveisHorizontais,
-      desenharVista: desenharVista, desenharPlanta: desenharPlanta, marcadorA: marcadorA, baseDaPlanta: baseDaPlanta, cadeiaParede: cadeiaParede, simboloPonto: simboloPonto, varianteAltura: varianteAltura, quadOrient: quadOrient, RE_TAMPO: RE_TAMPO, ehNotaPedra: null, movelNoAmbiente: movelNoAmbiente,
+      desenharVista: desenharVista, corDeTexto: corDeTexto, corMat: corMat, notaPonto: notaPonto, tituloAbaixo: tituloAbaixo, desenharPlanta: desenharPlanta, marcadorA: marcadorA, baseDaPlanta: baseDaPlanta, cadeiaParede: cadeiaParede, simboloPonto: simboloPonto, varianteAltura: varianteAltura, quadOrient: quadOrient, RE_TAMPO: RE_TAMPO, ehNotaPedra: null, movelNoAmbiente: movelNoAmbiente,
       Ue: Ue, Dep: Dep, JANELA_M: JANELA_M, VERMELHO: VERMELHO, VIVO: VIVO, dentro: dentro, dois: dois, r3: r3, txt: txt, arr: arr, num: num, hip: hip } };
   global.ArqInteriores = ArqInteriores;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqInteriores;

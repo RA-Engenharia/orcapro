@@ -136,38 +136,116 @@
     return yy - y + 2;
   }
 
+  function CPL() { return dep("ArqCadPlantas", "./arqcadplantas.js"); }
+  /* ⚠ COTAS DE EIXO ATÉ A ALVENARIA (a referência): em cada ambiente com pontos, UMA cadeia horizontal e UMA vertical — da face interna da alvenaria, passando pelo eixo de cada ponto,
+     até a face oposta. A linha de referência passa pelo ponto mais ao topo (horizontal) e mais à esquerda (vertical); as faces vêm do contorno do ambiente (recortarSeg). Valores em cm
+     (ES.numeroCota, que respeita a chave do caderno). A cadeia tenta vários afastamentos (offs) e fica no primeiro com texto livre; com mais de maxPts eixos DISTINTOS num sentido
+     a cadeia é omitida e o aviso diz qual (cota ilegível é pior que cota ausente avisada). pts = [{x, z}] em metros do modelo. */
+  function cotasEixo(c, D, M, pav, pts, maxPts, nomeFolha) {
+    var CP = CPL(), S = DS().S, porAmb = {}, total = 0;
+    arr(pts).forEach(function (q) { var a = ambienteDe(c, q.x, q.z, pav); if (!a) return; (porAmb[a.id] || (porAmb[a.id] = { a: a, p: [] })).p.push(q); });
+    function distintos(v) { var o = [], s0 = v.slice().sort(function (p, q) { return p - q; }); s0.forEach(function (x) { if (!o.length || x - o[o.length - 1] > 0.02) o.push(x); }); return o; }
+    Object.keys(porAmb).forEach(function (k) {
+      var A = porAmb[k].a, P = porAmb[k].p, g;
+      [0, 1].forEach(function (eixo) {
+        var vs = distintos(P.map(function (q) { return eixo ? q.z : q.x; })), ref;
+        if (vs.length > maxPts) { c.avisos.push("Folha " + nomeFolha + ": cotas de eixo do ambiente " + txt(A.nome) + " omitidas (" + vs.length + " eixos " + (eixo ? "verticais" : "horizontais") + " em " + maxPts + " possíveis); informe."); return; }
+        /* a linha de referência passa pelo ponto mais ao topo (z mínimo) / mais à esquerda (x mínimo) */
+        var q0 = P.slice().sort(function (p, q) { return eixo ? p.x - q.x : p.z - q.z; })[0], seg;
+        if (eixo) seg = CP.recortarSeg(A.pts, q0.x, q0.z - 1000, q0.x, q0.z + 1000); else seg = CP.recortarSeg(A.pts, q0.x - 1000, q0.z, q0.x + 1000, q0.z);
+        seg = seg.filter(function (t) { var a0 = eixo ? t[1] : t[0], a1 = eixo ? t[3] : t[2], v0 = eixo ? q0.z : q0.x; return v0 >= Math.min(a0, a1) - 1e-6 && v0 <= Math.max(a0, a1) + 1e-6; })[0];
+        if (!seg) return;
+        var lo = eixo ? Math.min(seg[1], seg[3]) : Math.min(seg[0], seg[2]), hi = eixo ? Math.max(seg[1], seg[3]) : Math.max(seg[0], seg[2]), arr1 = [lo], pontos = [], val = [], j;
+        vs.forEach(function (v) { if (v > lo + 0.02 && v < hi - 0.02) arr1.push(v); }); arr1.push(hi);
+        for (j = 0; j < arr1.length; j++) pontos.push(eixo ? M.P(q0.x, arr1[j]) : M.P(arr1[j], q0.z));
+        for (j = 0; j + 1 < arr1.length; j++) val.push(S.numeroCota(arr1[j + 1] - arr1[j]));
+        if (arr1.length < 3) return;   /* eixo colado na parede: nada a cotar além da própria face */
+        /* o sentido p0→pn e o lado: horizontal vai para cima (off +), vertical vai para a esquerda; os demais afastamentos entram como alternativa */
+        /* ⚠ o afastamento é escolhido AQUI, pela faixa inteira (linha + texto, ±3 mm) livre de texto e de linha do desenho: a cadeia do estilo só confere o texto e a linha atravessava a
+           etiqueta do ambiente ("GOURMET × MET-COTA"). Sem faixa livre: omite e avisa (não se escreve cota por cima de outra coisa). */
+        var p0 = pontos[0], pn = pontos[pontos.length - 1], nx = (pn[1] - p0[1]) / Math.max(1e-9, Math.sqrt(Math.pow(pn[0] - p0[0], 2) + Math.pow(pn[1] - p0[1], 2))), ny = -(pn[0] - p0[0]) / Math.max(1e-9, Math.sqrt(Math.pow(pn[0] - p0[0], 2) + Math.pow(pn[1] - p0[1], 2))), escolhido = null, oi, cand = [5, -5, 9, -9, 13, -13, 18, -18, 24, -24];
+        for (oi = 0; oi < cand.length && escolhido == null; oi++) {
+          var ox = nx * cand[oi], oy = ny * cand[oi], bx = [Math.min(p0[0], pn[0]) + ox - 3, Math.min(p0[1], pn[1]) + oy - 3, Math.max(p0[0], pn[0]) + ox + 3, Math.max(p0[1], pn[1]) + oy + 3];
+          if (!D.tb.some(function (t) { return t[0] < bx[2] && t[2] > bx[0] && t[1] < bx[3] && t[3] > bx[1]; })) escolhido = cand[oi];   /* só TEXTO barra a faixa: a linha da cota sobre o mobiliário claro é a convenção */
+        }
+        if (escolhido == null) { c.avisos.push("Folha " + nomeFolha + ": sem lugar livre para a cota de eixo " + (eixo ? "vertical" : "horizontal") + " do ambiente " + txt(A.nome) + "; informe."); return; }
+        D.cadeia(pontos, escolhido, val, { desde: pontos.map(function () { return false; }) }); total++;
+      });
+      void g;
+    });
+    return total;
+  }
+
   /* ---------------------------------------------------------------- luminotécnico */
   var RE_FITA = /fita|led linear|perfil/i;
+  /* ⚠ RÓTULO LEGÍVEL DO COMANDO. O modelo guarda o comando como "cmd-<idDoAmbiente>-<slug>" (ex.: "cmd-amb3-spots"): ilegível na planta. O que o caderno mostra é o NÚMERO DO AMBIENTE
+     do caderno (de 1, mesma numeração das etiquetas) + uma LETRA por comando dentro do ambiente, em ordem alfabética do comando ("1A", "1B"), e a legenda traduz: "1A = SALA / SPOTS".
+     Quem já tem circuito de quadro (circuitoQuadro) mostra ESSE — é o dado de projeto; o l.circuito legado do render NÃO vale como circuito. Comando que não se acha ambiente (id que não bate
+     e luminária fora de ambiente) mostra o slug em maiúsculas, sem inventar letra. */
+  function mapaComandos(c, pav, listas) {
+    var amb = arr(c.depois && c.depois.ambientes), cmds = {}, out = {}, legenda = {};
+    function ambDoComando(cm, x, z) {
+      var i, a, pre; for (i = 0; i < amb.length; i++) { a = amb[i]; pre = "cmd-" + txt(a.id) + "-"; if (cm.indexOf(pre) === 0) return { a: a, slug: cm.slice(pre.length) }; }
+      var ap = x != null ? ambienteDe(c, x, z, pav) : null; return { a: ap, slug: cm.replace(/^cmd-[^-]*-/, "") };
+    }
+    listas.forEach(function (l) { txt(l.cm).split(/[,;]\s*/).forEach(function (cm) { cm = cm.trim(); if (!cm || cmds[cm]) return; var r = ambDoComando(cm, l.x, l.z); cmds[cm] = r; }); });
+    var porAmb = {}; Object.keys(cmds).sort().forEach(function (cm) { var r = cmds[cm], id = r.a ? r.a.id : "?"; (porAmb[id] || (porAmb[id] = [])).push(cm); });
+    Object.keys(porAmb).forEach(function (id) {
+      porAmb[id].forEach(function (cm, i) {
+        var r = cmds[cm], slug = txt(r.slug).replace(/[-_]+/g, " ").toUpperCase();
+        if (r.a && txt(r.a.numero) && i < 26) { out[cm] = txt(r.a.numero) + String.fromCharCode(65 + i); legenda[out[cm]] = txt(r.a.nome).toUpperCase() + " / " + slug; }
+        else out[cm] = slug || cm;
+      });
+    });
+    return { rotulo: function (cm) { return out[txt(cm).trim()] || txt(cm); }, legenda: legenda };
+  }
   function folhaLumino(c, D, p, K) {
     return mobiliarioClaro(c, function () {
       var b = K.plantaBase(c, D, p, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true }), res = b.res, prep = b.prep, M = res.M, Ls = vivos(c.dados.luminarias, p.pav), Es = vivos(c.dados.eletricos, p.pav).filter(function (e) { return e.tipo === "interruptor"; });
-      var tipos = {}, semCirc = 0, T = D.E.T;
+      var tipos = {}, semCirc = 0, T = D.E.T, cmdMap = mapaComandos(c, p.pav, Ls.map(function (l) { return { cm: l.comando, x: l.x, z: l.z }; }).concat(Es.map(function (e) { return { cm: arr(e.comandos).length ? arr(e.comandos).join(",") : e.comandos, x: e.x, z: e.z }; }))), usadosCm = {}, pontosEixo = [], cortes = 0;
       try {
         Ls.forEach(function (l) {
           var q = M.P(l.x, l.z), fita = RE_FITA.test(txt(l.kind) + " " + txt(l.nomeFam) + " " + txt(l.nomeTipo)) && l.comprimento > 0, chave = (fita ? "fita|" : "") + txt(l.nomeFam || l.nome) + "|" + txt(l.nomeTipo);
           if (fita) {
-            var a = num(l.rotY, 0), hl = l.comprimento * M.k / 2, ux = Math.cos(a), uy = -Math.sin(a);
-            D.add('<line x1="' + n(q[0] - ux * hl) + '" y1="' + n(q[1] - uy * hl) + '" x2="' + n(q[0] + ux * hl) + '" y2="' + n(q[1] + uy * hl) + '" stroke="' + K.COR.fitaLed + '" stroke-width="0.8" data-cam="ARQ-LUMINARIA"/>');
-            D.sg.push([q[0] - ux * hl, q[1] - uy * hl, q[0] + ux * hl, q[1] + uy * hl]); D.sgc.push("ARQ-LUMINARIA");
+            /* ⚠ A FITA DE LED FICA DENTRO DO AMBIENTE (ou da sanca): o trecho que passa da face da alvenaria é recortado (antes saía da casa). Sem ambiente sob o centro: não se desenha por chute — aviso. */
+            var a = num(l.rotY, 0), hlm = l.comprimento / 2, uxm = Math.cos(a), uzm = -Math.sin(a), ambF = ambienteDe(c, l.x, l.z, p.pav), trechos = ambF ? CPL().recortarSeg(ambF.pts, l.x - uxm * hlm, l.z - uzm * hlm, l.x + uxm * hlm, l.z + uzm * hlm) : [], somaT = 0;
+            if (!ambF) c.avisos.push("Folha " + p.numero + ": a fita de LED " + txt(l.id) + " não está dentro de nenhum ambiente do modelo: não foi desenhada; informe.");
+            trechos.forEach(function (t) {
+              var A1 = M.P(t[0], t[1]), B1 = M.P(t[2], t[3]); somaT += Math.sqrt((t[2] - t[0]) * (t[2] - t[0]) + (t[3] - t[1]) * (t[3] - t[1]));
+              D.add('<line x1="' + n(A1[0]) + '" y1="' + n(A1[1]) + '" x2="' + n(B1[0]) + '" y2="' + n(B1[1]) + '" stroke="' + K.COR.fitaLed + '" stroke-width="0.8" data-cam="ARQ-LUMINARIA"/>');
+              D.sg.push([A1[0], A1[1], B1[0], B1[1]]); D.sgc.push("ARQ-LUMINARIA");
+            });
+            if (ambF && somaT < l.comprimento - 0.02) { cortes++; if (trechos.length) q = M.P((trechos[0][0] + trechos[0][2]) / 2, (trechos[0][1] + trechos[0][3]) / 2); }
           } else {
             var r = /plafon|embutido_quadrado|painel/.test(txt(l.kind)) ? 2.2 : 1.4;
             D.circ(q[0], q[1], r, "ARQ-LUMINARIA"); D.linha(q[0] - r, q[1], q[0] + r, q[1], "ARQ-LUMINARIA"); D.linha(q[0], q[1] - r, q[0], q[1] + r, "ARQ-LUMINARIA");
           }
-          var rot = txt(l.circuito) || txt(l.comando);
-          if (rot) rotuloLivre(D, q[0], q[1], rot, 1.9, K.COR.luz); else semCirc++;
+          /* ⚠ COMANDO E CIRCUITO SEPARADOS (revisão Codex 21/12, item 6): "1A · C3", ou só o que existir. O circuito é SÓ o `Circuito_quadro` (js/elecircuitos.js campoCircuito: o `Circuito` da luminária é o
+             legado do render = o comando "cmd-…"); um comando não esconde a falta do circuito: sem `Circuito_quadro` a luminária vai para o check-list. */
+          var cmdL = txt(l.comando) ? cmdMap.rotulo(l.comando) : "", circQ = txt(l.circuitoQuadro), rot = [cmdL, circQ].filter(function (z) { return !!z; }).join(" · ");
+          if (rot) rotuloLivre(D, q[0], q[1], rot, 1.9, K.COR.luz);
+          if (cmdL) usadosCm[cmdL] = (usadosCm[cmdL] || 0) + 1;
+          if (!circQ) semCirc++;
+          if (!fita) pontosEixo.push({ x: l.x, z: l.z });
           var t0 = tipos[chave] || (tipos[chave] = { fita: fita, nome: txt(l.nomeFam || l.nome) + (l.nomeTipo ? " - " + l.nomeTipo : ""), q: 0 }); t0.q++;
         });
         Es.forEach(function (e) {
           var fe = naFace(c, p.pav, e.x, e.z, 1.8 / M.k), q = M.P(fe[0], fe[1]); D.circ(q[0], q[1], 1.6, "ARQ-SIMBOLO"); D.texto(q[0], q[1], "S", 1.9, { al: "C", meio: true, cor: K.COR.chave, semCaixa: true });
-          if (txt(e.comandos)) rotuloLivre(D, q[0], q[1], txt(e.comandos), 1.9, K.COR.chave);
+          var cmE = arr(e.comandos).length ? arr(e.comandos).join(",") : txt(e.comandos);
+          if (cmE) { var rE = cmE.split(/[,;]\s*/).map(function (z) { return cmdMap.rotulo(z); }); rotuloLivre(D, q[0], q[1], rE.join(" "), 1.9, K.COR.chave); rE.forEach(function (z) { usadosCm[z] = usadosCm[z] || 0; }); }
         });
         K.rotulosDepois(c, D, M, p.pav);
+        cotasEixo(c, D, M, p.pav, pontosEixo, 6, p.numero);
+        if (cortes) c.avisos.push("Folha " + p.numero + ": " + cortes + " fita(s) de LED passavam da face da alvenaria e foram recortadas ao ambiente; confira o comprimento no modelo.");
         var x = prep.xQ, y = prep.yQ, wq = prep.wQ, L = [];
         Object.keys(tipos).forEach(function (k) { var t = tipos[k]; L.push({ amostra: function (xx, yy) { if (t.fita) D.add('<line x1="' + n(xx - 3) + '" y1="' + n(yy) + '" x2="' + n(xx + 3) + '" y2="' + n(yy) + '" stroke="' + K.COR.fitaLed + '" stroke-width="0.8"/>'); else { D.circ(xx, yy, 1.8, "ARQ-LUMINARIA"); D.linha(xx - 1.8, yy, xx + 1.8, yy, "ARQ-LUMINARIA"); D.linha(xx, yy - 1.8, xx, yy + 1.8, "ARQ-LUMINARIA"); } }, t: maiusc(t.nome), q: t.q }); });
-        if (Es.length) L.push({ amostra: function (xx, yy) { D.circ(xx, yy, 1.8, "ARQ-SIMBOLO"); D.texto(xx, yy, "S", 1.9, { al: "C", meio: true, cor: K.COR.chave, semCaixa: true }); }, t: "INTERRUPTOR (letra = circuito que aciona)", q: Es.length });
+        if (Es.length) L.push({ amostra: function (xx, yy) { D.circ(xx, yy, 1.8, "ARQ-SIMBOLO"); D.texto(xx, yy, "S", 1.9, { al: "C", meio: true, cor: K.COR.chave, semCaixa: true }); }, t: "INTERRUPTOR (ao lado: comandos que aciona)", q: Es.length });
+        Object.keys(usadosCm).sort().forEach(function (k) { if (cmdMap.legenda[k]) L.push({ t: k + " = " + cmdMap.legenda[k] }); });
+        if (L.length) L.push({ t: "Rótulo ao lado do ponto: comando · circuito do quadro" });
         var h = legenda(D, null, x, y, wq, "LEGENDA LUMINOTÉCNICO", L, "o modelo não traz luminária neste pavimento");
-        var yy = y + h + 2, notas = ["Letra e número junto do ponto: circuito (ou comando) que a luminária traz no modelo."];
-        if (semCirc) { notas.push(semCirc + " luminária(s) sem circuito no modelo: informe o circuito antes de emitir."); c.avisos.push("Folha " + p.numero + ": " + semCirc + " luminária(s) sem circuito: informe."); }
+        var yy = y + h + 2, notas = ["Junto do ponto: comando da luminária (a legenda diz qual) e, separado por ponto, o circuito do quadro (ex.: 1A · C3); o interruptor S traz os comandos que aciona. Cotas de eixo em cm, da face da alvenaria."];
+        /* ⚠ a falta de Circuito_quadro vai SÓ para o check-list (c.avisos); a planta não imprime pendência (revisão Codex 21/12, volta 2, item 6) */
+        if (semCirc) c.avisos.push("Folha " + p.numero + ": " + semCirc + " luminária(s) sem circuito de quadro (Circuito_quadro): informe.");
         K.notaAbaixo(c, D, x, yy, wq - 2, notas);
         void T;
       } finally { prep.restaurar(); }
@@ -185,18 +263,19 @@
           if (e.tipo === "interruptor") { D.circ(q[0], q[1], 1.6, "ARQ-SIMBOLO"); D.texto(q[0], q[1], "S", 1.9, { al: "C", meio: true, cor: cor, semCaixa: true }); }
           else if (e.tipo === "tomada") { D.cheio([[q[0] - 1.7, q[1] + 1.4], [q[0] + 1.7, q[1] + 1.4], [q[0], q[1] - 1.7]], cor); }
           else { D.ret(q[0] - 1.4, q[1] - 1.4, 2.8, 2.8, "ARQ-SIMBOLO"); }
-          if (alt != null && !padrao) rotuloLivre(D, q[0], q[1], "h=" + br(alt, 2) + " m", 1.8, "#444"); else if (alt == null) semAlt++;
+          if (alt != null && !padrao) rotuloLivre(D, q[0], q[1], "h=" + Math.round(alt * 100), 1.8, "#444"); else if (alt == null) semAlt++;
           ch = e.tipo + "|" + (alt == null ? "?" : Math.round(alt * 100)) + "|" + txt(e.nome) + "|" + txt(e.sub);
           var g = grupos[ch] || (grupos[ch] = { tipo: e.tipo, alt: alt, nome: nomeSub(e.nome, e.sub), q: 0 }); g.q++;
         });
         K.rotulosDepois(c, D, M, p.pav);
+        cotasEixo(c, D, M, p.pav, Es.map(function (e) { return { x: e.x, z: e.z }; }), 8, p.numero);
         var x = prep.xQ, y = prep.yQ, wq = prep.wQ, L = [];
         Object.keys(grupos).sort().forEach(function (k) {
           var g = grupos[k];
           L.push({ amostra: function (xx, yy) { if (g.tipo === "interruptor") { D.circ(xx, yy, 1.8, "ARQ-SIMBOLO"); D.texto(xx, yy, "S", 1.9, { al: "C", meio: true, cor: K.COR.chave, semCaixa: true }); } else if (g.tipo === "tomada") D.cheio([[xx - 1.8, yy + 1.5], [xx + 1.8, yy + 1.5], [xx, yy - 1.8]], K.COR.chave); else D.ret(xx - 1.5, yy - 1.5, 3, 3, "ARQ-SIMBOLO"); },
-            t: maiusc(g.nome) + (g.alt != null ? "  h=" + br(g.alt, 2) + " m" : "  h=informe"), q: g.q, cor: g.alt == null ? VERMELHO : null });
+            t: maiusc(g.nome) + (g.alt != null ? "  h=" + Math.round(g.alt * 100) + (Math.abs(g.alt - ALT_PADRAO.baixa) < 0.011 ? " (BAIXA)" : (Math.abs(g.alt - ALT_PADRAO.media) < 0.011 ? " (MÉDIA)" : "")) : "  h=informe"), q: g.q, cor: g.alt == null ? VERMELHO : null });
         });
-        var h = legenda(D, null, x, y, wq, "LEGENDA PONTOS ELÉTRICOS", L, "o modelo não traz ponto elétrico neste pavimento"), yy = y + h + 2, notas = ["Altura (h) em metros, do piso ao centro da caixa; só aparece ao lado do ponto quando foge de h=0,40 m (tomada baixa) e h=1,20 m (média)."];
+        var h = legenda(D, null, x, y, wq, "LEGENDA PONTOS ELÉTRICOS", L, "o modelo não traz ponto elétrico neste pavimento"), yy = y + h + 2, notas = ["Altura (h) em centímetros, do piso ao centro da caixa: tomada baixa h=40 e média h=120 (padrão, só na legenda); ao lado do ponto só aparece quando foge do padrão. Cotas de eixo em cm, da face da alvenaria."];
         if (semAlt) { notas.push(semAlt + " ponto(s) sem altura de montagem no modelo: informe antes de emitir."); c.avisos.push("Folha " + p.numero + ": " + semAlt + " ponto(s) elétrico(s) sem altura: informe."); }
         K.notaAbaixo(c, D, x, yy, wq - 2, notas);
       } finally { prep.restaurar(); }
@@ -205,38 +284,78 @@
   }
 
   /* ---------------------------------------------------------------- mapa hidráulico */
-  var COR_SIS = { agua_fria: "af", agua_quente: "aq", esgoto: "esgoto" };
+  var COR_SIS = { agua_fria: "af", agua_quente: "aq", esgoto: "esgoto" }, NOME_SIS = { agua_fria: "ÁGUA FRIA", agua_quente: "ÁGUA QUENTE", esgoto: "ESGOTO" };
+  /* os conectores das louças (os mesmos que o ímã do traço à mão usa: js/hidsugestao.js candidatosAgua lê BimInst.conectoresDoEstado). Sem o motor do BIM carregado ou sem avaliador de
+     família: lista vazia, e a folha cai no "informe" — nunca se inventa ponto. */
+  function conectoresLouca(c) {
+    /* ⚠ o motor se registra como `BimInst` (js/biminst.js); `BIMInst` nunca existiu: no navegador a busca falhava e a lista voltava vazia sem aviso (revisão Codex 21/12, item 1). Aceita os dois nomes. */
+    var I = null; try { I = dep("BimInst", "./biminst.js") || dep("BIMInst", "./biminst.js"); } catch (e) { I = null; }
+    if (!I || !I.conectoresDoEstado || !c.estadoDepois || typeof c.avaliarFam !== "function") return [];
+    try { return I.conectoresDoEstado(c.estadoDepois, c.avaliarFam) || []; } catch (e2) { return []; }
+  }
   function folhaHidro(c, D, p, K) {
     return mobiliarioClaro(c, function () {
       var b = K.plantaBase(c, D, p, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true }), res = b.res, prep = b.prep, M = res.M, louças = vivos(c.dados.moveis, p.pav).filter(function (m) { return RE_HID.test(txt(m.famId) + " " + txt(m.nome)); });
-      var pecas = arr(c.estadoDepois && c.estadoDepois.instalacoes && c.estadoDepois.instalacoes.pecas).filter(function (pc) { return pc && pc.fase !== "demolido" && pc.sistema !== "eletrica"; }), G = GEO(), tipos = {}, nPec = 0, semAltHid = 0;
+      var pecas = arr(c.estadoDepois && c.estadoDepois.instalacoes && c.estadoDepois.instalacoes.pecas).filter(function (pc) { return pc && pc.fase !== "demolido" && pc.sistema !== "eletrica"; }), G = GEO(), tipos = {}, nPec = 0, semAltHid = 0, pontosH = [];
       try {
         louças.forEach(function (m) {
           var P = arr(m.pts).map(function (q) { return M.Pp(q); }); if (P.length >= 3) D.poli(P, "ARQ-LOUCA", true);
           var t0 = tipos[m.nome] || (tipos[m.nome] = { q: 0 }); t0.q++;
-          var q = M.P(m.x, m.z); rotuloLivre(D, q[0], q[1], maiusc(m.nome).slice(0, 22), 1.7, "#444");
         });
         pecas.forEach(function (pc) {
           var pp = pavDaPeca(c.dados.pavimentos, pc); if (!pp || pp.pav !== p.pav) return;   /* só a peça DESTE pavimento */
           if (pc.x == null || pc.z == null || !isFinite(Number(pc.x)) || !isFinite(Number(pc.z))) return;   /* sem posição não há o que desenhar */
           var ptM = [num(pc.x, 0), num(pc.z, 0)];   /* peça fora de ambiente delimitado, com posição conhecida, também se desenha (a folha de pontos a conta) */
-          var q = M.P(ptM[0], ptM[1]), cor = K.COR[COR_SIS[pc.sistema] || "esgoto"];
-          D.add('<circle cx="' + n(q[0]) + '" cy="' + n(q[1]) + '" r="1.5" fill="' + cor + '" stroke="#111" stroke-width="0.1" data-cam="ARQ-SIMBOLO"/>'); D.sg.push([q[0] - 1.5, q[1] - 1.5, q[0] + 1.5, q[1] + 1.5]); D.sgc.push("ARQ-SIMBOLO");
-          var alt = pp.alt;   /* a partir do piso do pavimento da peça, nunca a cota absoluta */
-          if (alt == null) { rotuloLivre(D, q[0], q[1], "h=informe", 1.7, VERMELHO); semAltHid++; }
-          else if (alt > 0.01) rotuloLivre(D, q[0], q[1], "h=" + br(alt, 2) + " m", 1.7, "#444");
-          var k = txt(pc.peca) + "|" + txt(pc.sistema), t1 = tipos["peça:" + k] || (tipos["peça:" + k] = { q: 0, peca: txt(pc.peca).replace(/_/g, " "), sistema: txt(pc.sistema), cor: cor }); t1.q++; nPec++;
+          var cor = K.COR[COR_SIS[pc.sistema] || "esgoto"];
+          /* a altura é a do piso do pavimento da peça, nunca a cota absoluta */
+          pontosH.push({ x: ptM[0], z: ptM[1], sis: txt(pc.sistema), nome: txt(pc.peca).replace(/_/g, " ").toUpperCase(), alt: pp.alt, cor: cor, caixa: txt(pc.peca) === "caixa_inspecao", lancada: true, y: pc.y != null && pc.y !== "" && isFinite(Number(pc.y)) ? Number(pc.y) : NaN, fam: pc.famInst != null ? String(pc.famInst) : null, con: pc.conector != null && pc.conector !== "" ? String(pc.conector) : (pc.conectorId != null && pc.conectorId !== "" ? String(pc.conectorId) : null) });
+          nPec++;
+        });
+        /* ⚠ OS PONTOS DAS LOUÇAS vêm dos CONECTORES da família (água fria, quente e esgoto), os mesmos do ímã do traço. O PAVIMENTO do conector é o da FAMÍLIA DONA (famInst → estado.familias:
+           nivelId/pav/cota y dela), nunca só a cota absoluta do conector; a altura é a do piso desse pavimento (revisão Codex 21/12, item 3). A DEDUPLICAÇÃO junta o conector SÓ com a peça lançada que nomeia O MESMO conector: mesmo famInst E mesmo id/índice de conector (campo `conector`/`conectorId`, o id inteiro "fam:con" ou só o sufixo);
+           cada peça lançada absorve UM conector. Pertencer à mesma família, ou estar perto e na mesma altura, NÃO basta: um ralo a 10 cm da saída de esgoto da bacia são dois pontos (revisão Codex 21/12, volta 2, item 1).
+           Conectores entre si nunca se juntam por posição. Sem peça e sem conector: o aviso "informe" de baixo. */
+        var famPorId = {}; arr(c.estadoDepois && c.estadoDepois.familias).forEach(function (f0) { if (f0 && f0.id != null) famPorId[String(f0.id)] = f0; });
+        var idsCon = {};
+        conectoresLouca(c).forEach(function (k) {
+          if (!COR_SIS[k.sistema] || k.papel === "respiro" || !isFinite(k.x) || !isFinite(k.z)) return;
+          if (k.id != null && idsCon[String(k.id)]) return;   /* o MESMO conector listado duas vezes */
+          if (k.id != null) idsCon[String(k.id)] = 1;
+          var fd = k.famInst != null ? famPorId[String(k.famInst)] : null, cota = null;
+          var pk = fd ? pavDaPeca(c.dados.pavimentos, { y: fd.y, nivelId: fd.nivelId, pav: typeof fd.pav === "number" ? fd.pav : undefined, alturaPiso: null }) : pavDaPeca(c.dados.pavimentos, { y: k.y });
+          if (!pk || pk.pav !== p.pav) return;
+          cota = num(((c.dados.pavimentos || [])[pk.pav] || {}).cota, 0);
+          var altK = isFinite(Number(k.y)) ? Number(k.y) - cota : pk.alt;
+          var mesma = null, cidK = txt(k.id).split(":").slice(1).join(":");
+          pontosH.forEach(function (o) {
+            if (mesma || !o.lancada || o.usada || o.fam == null || o.con == null || k.famInst == null) return;
+            if (o.fam === String(k.famInst) && (o.con === txt(k.id) || (cidK !== "" && o.con === cidK))) mesma = o;   /* MESMO conector: mesma família E mesmo id de conector; posição e altura nunca bastam */
+          });
+          if (mesma) { mesma.usada = true; return; }
+          pontosH.push({ x: k.x, z: k.z, sis: k.sistema, nome: maiusc(txt(k.nome) || "PONTO DA LOUÇA"), alt: altK, cor: K.COR[COR_SIS[k.sistema]], caixa: false }); nPec++;
+        });
+        /* altura PADRÃO de cada tipo de ponto = a mais comum entre os pontos do mesmo tipo e sistema (do modelo, não inventada); ao lado do ponto só quando foge dela */
+        var modaH = {};
+        pontosH.forEach(function (o) { if (o.alt == null) return; var kk = o.sis + "|" + o.nome, cc = Math.round(o.alt * 100); (modaH[kk] || (modaH[kk] = {}))[cc] = (modaH[kk][cc] || 0) + 1; });
+        Object.keys(modaH).forEach(function (kk) { var best = null; Object.keys(modaH[kk]).forEach(function (cc) { if (best == null || modaH[kk][cc] > modaH[kk][best]) best = cc; }); modaH[kk] = +best; });
+        pontosH.forEach(function (o) {
+          var q = M.P(o.x, o.z), cm = o.alt == null ? null : Math.round(o.alt * 100), kk = o.sis + "|" + o.nome;
+          if (o.caixa) { D.add('<rect x="' + n(q[0] - 2) + '" y="' + n(q[1] - 2) + '" width="4" height="4" fill="' + o.cor + '" stroke="#111" stroke-width="0.15" data-cam="ARQ-SIMBOLO"/>'); D.sg.push([q[0] - 2, q[1] - 2, q[0] + 2, q[1] + 2]); D.sgc.push("ARQ-SIMBOLO"); }
+          else { D.add('<circle cx="' + n(q[0]) + '" cy="' + n(q[1]) + '" r="1.5" fill="' + o.cor + '" stroke="#111" stroke-width="0.1" data-cam="ARQ-SIMBOLO"/>'); D.sg.push([q[0] - 1.5, q[1] - 1.5, q[0] + 1.5, q[1] + 1.5]); D.sgc.push("ARQ-SIMBOLO"); }
+          if (cm == null) { rotuloLivre(D, q[0], q[1], "h=informe", 1.7, VERMELHO); semAltHid++; }
+          else if (cm !== modaH[kk]) rotuloLivre(D, q[0], q[1], "h=" + cm, 1.7, "#444");
+          var k = kk, t1 = tipos["peça:" + k] || (tipos["peça:" + k] = { q: 0, peca: o.nome, sistema: o.sis, cor: o.cor, caixa: o.caixa, h: modaH[kk] }); t1.q++;
         });
         void G; K.rotulosDepois(c, D, M, p.pav);
         var x = prep.xQ, y = prep.yQ, wq = prep.wQ, L = [];
         Object.keys(tipos).forEach(function (k) {
           var t = tipos[k];
-          if (/^peça:/.test(k)) L.push({ amostra: function (xx, yy) { D.add('<circle cx="' + n(xx) + '" cy="' + n(yy) + '" r="1.5" fill="' + t.cor + '" stroke="#111" stroke-width="0.1"/>'); }, t: maiusc(t.peca) + " (" + t.sistema.replace(/_/g, " ").toUpperCase() + ")", q: t.q });
+          if (/^peça:/.test(k)) L.push({ amostra: function (xx, yy) { if (t.caixa) D.add('<rect x="' + n(xx - 1.8) + '" y="' + n(yy - 1.8) + '" width="3.6" height="3.6" fill="' + t.cor + '" stroke="#111" stroke-width="0.1"/>'); else D.add('<circle cx="' + n(xx) + '" cy="' + n(yy) + '" r="1.5" fill="' + t.cor + '" stroke="#111" stroke-width="0.1"/>'); }, t: maiusc(t.peca) + (maiusc(t.peca).indexOf(NOME_SIS[t.sistema] || "\u0000") >= 0 ? "" : " (" + (NOME_SIS[t.sistema] || t.sistema.toUpperCase()) + ")") + (t.h != null ? "  h=" + t.h : ""), q: t.q });
           else L.push({ amostra: function (xx, yy) { D.fundo(xx - 2, yy - 1.5, 4, 3, "#e4e4e4"); D.ret(xx - 2, yy - 1.5, 4, 3, "ARQ-FINA"); }, t: maiusc(k), q: t.q });
         });
         var h = legenda(D, null, x, y, wq, "LEGENDA PONTOS HIDRÁULICOS", L, "o modelo não traz ponto hidráulico neste pavimento"), yy = y + h + 2;
-        var notas = ["Cores: água fria azul, água quente vermelha, esgoto cinza. Altura (h) em metros, do piso ao centro, escrita ao lado do ponto quando o modelo a traz.",
-          "OBS.: os pontos de água fria, água quente e esgoto de cada louça (e as alturas padrão) o modelo não traz: informe antes de emitir. Aparecem só as peças lançadas nas instalações."];
+        var notas = ["Cores: água fria azul, água quente vermelha, esgoto cinza; caixa de inspeção em quadrado. Altura (h) em centímetros, do piso ao centro: a padrão de cada ponto está na legenda; ao lado do ponto só quando foge dela.",
+          "Pontos das louças: os conectores da própria família; peças lançadas nas instalações entram junto. Ponto que o modelo não traz: informe antes de emitir."];
         if (semAltHid) c.avisos.push("Folha " + p.numero + ": " + semAltHid + " peça(s) hidráulica(s) sem altura e sem cota no modelo: informe.");
         if (louças.length && !nPec) c.avisos.push("Folha " + p.numero + ": há louças e nenhuma peça hidráulica lançada nas instalações: informe os pontos de água e esgoto.");
         K.notaAbaixo(c, D, x, yy, wq - 2, notas, null);

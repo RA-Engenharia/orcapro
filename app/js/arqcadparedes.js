@@ -229,11 +229,19 @@
     D.linha(xc, yTop, xc, yBot, "MET-COTA");
     D.linha(sx0 - 0.6, yTop, xc - 1.8, yTop, "MET-COTA"); tique(D, xc, yTop);
     cam.forEach(function (q, i) {
+      /* PELÍCULA (0 mm, a pintura) NÃO tem cota: o e-book de referência só a nomeia na chamada; "0" na cadeia de cotas mentia que a camada tinha medida de projeto */
+      if (!(num(q.k.e, 0) > 0)) return;
       D.linha(sx0 - 0.6, q.y1, xc - 1.8, q.y1, "MET-COTA"); tique(D, xc, q.y1);
-      var v = num(q.k.e, 0) > 0 ? br(q.k.e * 100, 1).replace(/,0$/, "") : "0";
+      var v = br(q.k.e * 100, 1).replace(/,0$/, "");
       D.linha(xc, (q.y0 + q.y1) / 2, xtx + 1.2, yc[i], "MET-COTA");
       D.texto(xtx, yc[i] + T.nota * 0.36, v, T.nota, { al: "D", cor: VERMELHO_COTA });
     });
+    /* o LOSANGO do tipo (W1/W2...) ao lado do título do bloco: é o mesmo losango que a planta traz na parede, então quem lê a planta acha o detalhe */
+    (function () {
+      var lh = 3.1, lx = x + 24 + (t.codigo + " - " + nomeTipo(t)).length * 3.5 + 12, ly = y + lh + 0.6;   /* logo depois do texto do título (≈2,75 mm por letra no corpo do título) */
+      D.add('<polygon points="' + n(lx) + "," + n(ly - lh) + " " + n(lx + lh) + "," + n(ly) + " " + n(lx) + "," + n(ly + lh) + " " + n(lx - lh) + "," + n(ly) + '" fill="#fff"' + DS().atr(D, "ARQ-SIMBOLO", 1) + "/>");
+      D.texto(lx, ly, t.codigo, 1.9, { al: "C", meio: true });
+    })();
     D.linha(xt1, yTop, xt1, yBot, "MET-COTA"); tique(D, xt1, yTop); tique(D, xt1, yBot);
     var vt = br(t.espessura * 100, 1).replace(/,0$/, ""), fr = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9], yv = null, jf, hh = yBot - yTop;
     for (jf = 0; jf < fr.length && yv === null; jf++) {
@@ -269,11 +277,14 @@
     lista.forEach(function (t) {
       var info = alturaBloco(t), r = bloco(c, D, x, y, A.w - 8, t, info, nBloco++); y += info.h; if (r.inflou) inflou = true; esc["1:" + r.escala] = 1;
     });
-    var yQ = Math.max(y + 4, A.y + A.h - alturaQuadro(D, lista, wQ) - 1);
-    var yf = quadro(c, D, x, yQ, wQ, lista), yN = yf + 3;
     var notas = ["Cada corte é um trecho de parede visto em planta: a camada de fora em cima, a de dentro embaixo. Hachura pelo material da camada. Cotas em centímetros.",
       inflou ? "Camadas mais finas que 1 mm de papel na escala são desenhadas com 1 mm para poderem ser vistas: a cota e a chamada dizem a espessura REAL." : "",
       "Película (0 mm) é a pintura: sem espessura de projeto. O traço da argamassa não é informado pelo modelo: conferir na especificação."].filter(Boolean);
+    /* ⚠ o quadro sobe o que as notas e o TÍTULO da folha (escrito embaixo pelo gerador, ~7 mm + folga) precisam: antes o quadro ia colado no pé da folha, as notas saíam pela metade e o título
+       caía em cima das linhas do quadro (sobreposição texto × texto nas folhas de paredes com um tipo só). */
+    var hNotas = 0; notas.forEach(function (t0) { hNotas += AP().quebrar(t0, T.nota, A.w - 12).length * T.nota * 1.4; });
+    var yQ = Math.max(y + 4, A.y + A.h - alturaQuadro(D, lista, wQ) - hNotas - 3 - 12);
+    var yf = quadro(c, D, x, yQ, wQ, lista), yN = yf + 3;
     notas.forEach(function (t0) { AP().quebrar(t0, T.nota, A.w - 12).forEach(function (ln) { if (yN < A.y + A.h - 0.5) { D.texto(x, yN + T.nota * 0.8, ln, T.nota); yN += T.nota * 1.4; } }); });
     void parte; void partes;
     return { escala: Object.keys(esc).sort().join(" / ").replace(/1:/g, "1:"), y: yN };

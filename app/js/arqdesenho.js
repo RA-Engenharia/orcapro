@@ -49,7 +49,7 @@
             /* sem papel no padrão de interiores: pena da casa */
             divisa: 0.35, tabela: 0.25, telhado: 0.25, cumeeira: 0.5 },
     hLetra: { rotulo: S.TEXTOS.legenda, rotuloMenor: 2.2, vao: S.TEXTOS.legenda, nota: S.TEXTOS.nota_de_material },
-    passoHachura: 1.6, margemCotas: 44 /* R01: 28 → 44 mm: cabem as cadeias até as divisas (recuos e lote inteiro) */,
+    passoHachura: 1.6, topoPlanta: 16 /* mm reservados no alto da planta para o título (o caderno ligado a leva para 4: o título vai embaixo) */, margemCotas: 44 /* R01: 28 → 44 mm: cabem as cadeias até as divisas (recuos e lote inteiro) */,
     cinzaLouca: S.CORES.preto, cinzaMovel: S.CORES.preto, pocheEscuro: HX(PA.parede_cortada.poche) /* R01: o manual de referência (pág. GRAFICAÇÃO): parede cinza escuro RGB 138 com contorno preto 0,35 */, pocheCinza: "#bdbdbd",
     tracoEixo: PA.chamada.traco, tracoOculta: S.TRACEJADO
   };
@@ -298,7 +298,46 @@
     });
     return out;
   }
+  /* ⚠ PAREDE DO CADERNO EXECUTIVO (a referência, 21/12/2026): preenchimento BRANCO; só o CONTORNO e as LINHAS DAS CAMADAS. Núcleo (bloco/tijolo): contorno preto grosso de 0,50; cada
+     camada de acabamento: linha preta fina de 0,13, paralela à face; hachura diagonal #E9E9E9 a 45° SÓ na parede existente; parede nova sem hachura. Só vale com S.paredeCaderno
+     (ligado só durante a geração do caderno) e nos modos "layout"/"existente": o modo "demolir" segue COLORIDO (construir vermelho, demolir amarelo tracejado, existente cinza).
+     Como sai: 1) um halo preto sob a união das peças (polígono com traço de 2 x a pena: o contorno externo da UNIÃO, sem a linha de encontro entre duas peças); 2) as peças
+     em branco por cima; 3) a hachura da existente; 4) as linhas das camadas (interfaces entre camadas, paralelas ao eixo; o núcleo grosso). Parede SEM camadas no modelo: o halo é a pena
+     do núcleo (0,50) — nada de camada é inventado. */
+  var PENA_NUCLEO = 0.5, PENA_CAMADA = 0.13, COR_HACH_CAD = "#E9E9E9";
+  function paredesPlantaCaderno(D, M, paredes, vaos) {
+    var G = GEO(), L = emendarParedes(paredes), halos = [], brancos = [], hach = [], linhas = [];
+    if (vaos && ArqDesenho.cortarVaos !== false) { D._vaosCortados = D._vaosCortados || []; L = cortarParedesNosVaos(L, vaos, D._vaosCortados); }
+    L.forEach(function (w) {
+      var P = polyPapel(M, w.pts), cam = arr(w.camadas), tem = cam.length >= 2, ptsS = pts(P);
+      D._cam = "ARQ-PAREDE"; D.traco(P, true); D._cam = null;
+      halos.push('<polygon points="' + ptsS + '" fill="#000" stroke="#000" stroke-width="' + n2((tem ? PENA_CAMADA : PENA_NUCLEO) * 2) + '" stroke-linejoin="miter" data-w="' + esc(w.id) + '"/>');
+      brancos.push('<polygon points="' + ptsS + '" fill="#fff" stroke="none"/>');
+      if (w.status === "existente" || w.status == null) hach.push(P);
+      if (tem) {
+        /* as interfaces entre camadas, de w = -T/2 (face "fora") a +T/2 ("dentro"), escaladas à espessura REAL da peça; o núcleo (face "nucleo") fecha com a pena grossa */
+        var soma = 0, i, acum = 0, ws = [], nuc = [], u = [Math.cos(num(w.rotY, 0)), -Math.sin(num(w.rotY, 0))], nv = [Math.sin(num(w.rotY, 0)), Math.cos(num(w.rotY, 0))], sg = w.invFaces ? -1 : 1;
+        cam.forEach(function (k) { soma += Math.max(0, num(k.e, 0)); });
+        if (soma > 0.001) {
+          var T = num(w.espessura, soma), c0 = [0, 0], ext = [1e9, -1e9];
+          w.pts.forEach(function (q) { c0[0] += q[0] / w.pts.length; c0[1] += q[1] / w.pts.length; });
+          w.pts.forEach(function (q) { var s = (q[0] - c0[0]) * u[0] + (q[1] - c0[1]) * u[1]; ext[0] = Math.min(ext[0], s); ext[1] = Math.max(ext[1], s); });
+          for (i = 0; i + 1 < cam.length; i++) { acum += Math.max(0, num(cam[i].e, 0)); ws.push({ w: (-soma / 2 + acum) / soma * T * sg, grosso: cam[i].face === "nucleo" || cam[i + 1].face === "nucleo" }); }
+          ws.forEach(function (it) {
+            var a = M.P(c0[0] + u[0] * ext[0] + nv[0] * it.w, c0[1] + u[1] * ext[0] + nv[1] * it.w), b = M.P(c0[0] + u[0] * ext[1] + nv[0] * it.w, c0[1] + u[1] * ext[1] + nv[1] * it.w);
+            linhas.push({ a: a, b: b, mm: it.grosso ? PENA_NUCLEO : PENA_CAMADA });
+          });
+        }
+      }
+    });
+    halos.forEach(function (s) { D.add(s); });
+    brancos.forEach(function (s) { D.add(s); });
+    hach.forEach(function (P) { G.hachuraLinhas(P, K.passoHachura, 45).forEach(function (s) { D.linha(s[0], s[1], s[2], s[3], "ARQ-HACHURA-CAD"); }); });
+    linhas.forEach(function (q) { D.add('<line x1="' + n2(q.a[0]) + '" y1="' + n2(q.a[1]) + '" x2="' + n2(q.b[0]) + '" y2="' + n2(q.b[1]) + '" stroke="#000" stroke-width="' + n2(q.mm) + '" data-cam="ARQ-PAREDE"/>'); });
+  }
+  function n2(v) { return String(Math.round(v * 1000) / 1000); }
   function paredesPlanta(D, M, paredes, modo, vaos) {
+    if (S.paredeCaderno && (modo === "layout" || modo === "existente")) return paredesPlantaCaderno(D, M, paredes, vaos);
     var grupos = {};
     paredes = emendarParedes(paredes);
     if (vaos && ArqDesenho.cortarVaos !== false) { D._vaosCortados = D._vaosCortados || []; paredes = cortarParedesNosVaos(paredes, vaos, D._vaosCortados); }   /* a lista é POR VÃO: parede oblíqua/recortada (≠ 4 pontos) não é cortada e o vão dela mantém a máscara */

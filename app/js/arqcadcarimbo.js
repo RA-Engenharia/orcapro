@@ -3,7 +3,7 @@
  *
  * Uma FAIXA única no rodapé, com toda a largura da folha (a convenção de desenho do caderno de referência; nada de logo, nome, autor ou
  * dado de lá). Rótulo pequeno cinza #404040 em caixa alta (~1,6 mm) e o valor em NEGRITO preto embaixo (~2,2 mm), traço fino acima.
- * Campos, na ordem: NOME DO PROJETO · CLIENTE · AUTOR DO PROJETO · ENDEREÇO DO PROJETO · PRANCHA (nº/total) · TÍTULO · ÁREA_ETAPA ·
+ * Campos, na ordem: NOME DO PROJETO · CLIENTE · AUTOR DO PROJETO · ENDEREÇO DO PROJETO · PRANCHA (o número da série: 000, 102…; sem série, nº/total) · TÍTULO · ÁREA_ETAPA ·
  * DATA DE EMISSÃO · [logo da empresa] · contatos. A folha leva ainda um traço vertical fino à esquerda (margem de encadernação).
  *
  * DE ONDE VEM CADA CAMPO (tudo do que o app já tem; nada inventado — campo vazio sai "informe" em VERMELHO):
@@ -60,7 +60,7 @@
     var autor = trim(op.responsavel); if (autor && trim(op.registro)) autor += " - " + trim(op.registro);
     var v = {
       projeto: trim(op.obra), cliente: trim(op.proprietario || op.contratante), autor: autor, endereco: trim(op.local),
-      prancha: dois(ctx.pagina) + "/" + dois(ctx.total), titulo: trim(ctx.titulo), etapa: trim(op.areaEtapa) || "ARQ_PE", data: trim(op.data) || hoje()
+      prancha: trim(ctx.prancha) || (dois(ctx.pagina) + "/" + dois(ctx.total)), titulo: trim(ctx.titulo), etapa: trim(op.areaEtapa) || "ARQ_PE", data: trim(op.data) || hoje()
     };
     return CAMPOS.map(function (c) { var val = v[c.id]; return { id: c.id, rot: c.rot, w: c.w, val: val, vazio: !val }; });
   }
@@ -77,7 +77,7 @@
     var y0 = H - K.altura, x = K.margem, cs = campos(ctx), op = ctx.op || {}, logo = trim(op.logo), ct = contatos(op);
     function linha(x1, y1, x2, y2, mm, cor) { D.add('<line x1="' + n(x1) + '" y1="' + n(y1) + '" x2="' + n(x2) + '" y2="' + n(y2) + '" stroke="' + cor + '" stroke-width="' + n(mm) + '" data-carimbo="1"/>'); }
     linha(K.margem, y0, W - K.margem, y0, K.tracoMm * 2, "#000");   /* o traço fino acima da faixa */
-    linha(K.margemEnc, 15, K.margemEnc, H, K.tracoMm, "#000");   /* a margem de encadernação */
+    linha(K.margemEnc, 8, K.margemEnc, H, K.tracoMm, "#000");   /* a margem de encadernação */
     cs.forEach(function (c) {
       var wi = c.w - 3, r = ajustar(c.rot, K.hRot, wi), vv = c.vazio ? "informe" : c.val, a = ajustar(vv, K.hVal, wi);
       D.texto(x, y0 + 3.9, r.t, r.h, { cor: CINZA });

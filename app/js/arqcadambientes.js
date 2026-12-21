@@ -63,21 +63,33 @@
     var AIm = AI(); if (!AIm) return null;
     var cI = {}; Object.keys(c).forEach(function (k) { cI[k] = c[k]; });
     var a2 = {}; Object.keys(amb).forEach(function (k) { a2[k] = amb[k]; }); a2.todasParedes = true;
-    return AIm.analisar(cI, a2);
+    var an = AIm.analisar(cI, a2), AIx = AIm._int;
+    /* vista do caderno executivo (referência p13): título EMBAIXO e humanizada (cor da tinta pelo TEXTO do acabamento, material das peças, louça, porta com sentido, caixilho, cotas de altura dos dois lados) */
+    var rAlt = AIx.rodapeAltura(amb), rTxt = txt(amb.rodape).trim().replace(/^rodap[eé]\s*/i, "").replace(/\s*h\s*=?\s*\d+(?:[.,]\d+)?\s*cm/i, "").trim();
+    arr(an && an.vistas).forEach(function (v) {
+      v.tituloEmbaixo = true;
+      v.humano = { corParede: AIx.corDeTexto(amb.parede), rodapeTxt: rAlt > 0.01 ? "RODAPÉ" + (rTxt ? " " + rTxt : "") + " H = " + Math.round(rAlt * 100) + " cm" : "" };
+    });
+    return an;
   }
   /* a grade da página: 1:25 em 2 x 2 se as 4 paredes couberem; senão 1:25 em UMA coluna (2 vistas por página); senão a menor escala (2 x 2) em que cabem */
-  function celula(A, cols, nv) { var rows = Math.ceil(nv / cols); return { cols: cols, rows: rows, cw: (A.w - 8) / cols, ch: (A.h - K.hCabecalho - 6) / rows }; }
+  function celula(A, cols, rows, hCab) { return { cols: cols, rows: rows, cw: (A.w - 8) / cols, ch: (A.h - (hCab || K.hCabecalho) - 6) / rows }; }
   function cabe(vistas, den, cel) {
     var AIm = AI()._int, k = 1000 / den, j;
     for (j = 0; j < vistas.length; j++) { var md = AIm.medirVista(vistas[j], k); if (md.w > cel.cw - 2 || md.h > cel.ch - 3) return false; }
     return true;
   }
-  function modoDoAmbiente(vistas, A) {
-    if (cabe(vistas, 25, celula(A, 2, Math.min(4, vistas.length)))) return { cols: 2, por: 4, den: 25 };
-    if (cabe(vistas, 25, celula(A, 1, 2))) return { cols: 1, por: 2, den: 25 };
-    var cel = celula(A, 2, Math.min(4, vistas.length)), i;
-    for (i = 0; i < K.escalas.length; i++) if (cabe(vistas, K.escalas[i], cel)) return { cols: 2, por: 4, den: K.escalas[i] };
-    return { cols: 2, por: 4, den: K.escalas[K.escalas.length - 1] };
+  /* a MAIOR escala em que as vistas cabem com 2 ou mais por folha (4 = 2 x 2; 2 = lado a lado ou uma sobre a outra); só se nem 2 por folha couber em escala nenhuma, vai UMA vista por folha.
+     Em cada escala, tenta o arranjo de mais vistas por folha primeiro. (Referência p13/p31: 1:25; o pé-direito de 2,80 m a 1:25 não deixa duas fileiras no A3, daí o lado a lado.) */
+  var MODOS = [[2, 2], [2, 1], [1, 2]];
+  function modoDoAmbiente(vistas, A, hCab) {
+    var i, j;
+    for (i = 0; i < K.escalas.length; i++) for (j = 0; j < MODOS.length; j++) {
+      var m = MODOS[j];
+      if (cabe(vistas, K.escalas[i], celula(A, m[0], m[1], hCab))) return { cols: m[0], rows: m[1], por: m[0] * m[1], den: K.escalas[i] };
+    }
+    for (i = 0; i < K.escalas.length; i++) if (cabe(vistas, K.escalas[i], celula(A, 1, 1, hCab))) return { cols: 1, rows: 1, por: 1, den: K.escalas[i] };
+    return { cols: 2, rows: 2, por: 4, den: K.escalas[K.escalas.length - 1] };
   }
   function planejarVistas(c, A0) {
     var pgs = [], A = A0 || c.A;
@@ -85,8 +97,10 @@
       if (amb.status === "demolido" || arr(amb.pts).length < 3) return;
       var an = analiseDe(c, amb);
       if (!an || !an.vistas.length) return;
-      var vs = an.vistas, md = modoDoAmbiente(vs, A), partes = Math.ceil(vs.length / md.por), i;
-      for (i = 0; i < partes; i++) pgs.push({ id: "vistas-int-" + amb.id + (partes > 1 ? "-" + (i + 1) : ""), amb: amb, nome: maiusc(amb.nome), an: an, vistas: vs.slice(i * md.por, (i + 1) * md.por), parte: i + 1, partes: partes, cols: md.cols, den: md.den });
+      /* ÁREA MOLHADA: a folha das vistas leva o DET. INSTALAÇÕES (pontos AF/AQ/ES e a altura de cada louça, dos conectores da família) — só na 1ª parte */
+      var det = ehMolhada(c, amb) ? detInstalacoes(c, amb) : null, hCab = det && det.linhas.length ? Math.max(K.hCabecalho, det.h + 8) : K.hCabecalho;
+      var vs = an.vistas, md = modoDoAmbiente(vs, A, hCab), partes = Math.ceil(vs.length / md.por), i;
+      for (i = 0; i < partes; i++) pgs.push({ id: "vistas-int-" + amb.id + (partes > 1 ? "-" + (i + 1) : ""), amb: amb, nome: maiusc(amb.nome), an: an, vistas: vs.slice(i * md.por, (i + 1) * md.por), parte: i + 1, partes: partes, cols: md.cols, rows: md.rows, den: md.den, por: md.por, hCab: hCab, det: i === 0 ? det : null, molhada: !!det });
     });
     return pgs;
   }
@@ -100,7 +114,7 @@
     var yb = y + T.tabelaCab * 1.2 + 2.2, cp = cod.de(amb.piso) || "-", ct = cod.de(amb.forro) || "-";
     D.ret(x, yb, w, h * 2 + 1.2, "ARQ-TABELA"); D.linha(x + w / 2, yb, x + w / 2, yb + h, "ARQ-TABELA"); D.linha(x, yb + h, x + w, yb + h, "ARQ-TABELA");
     D.texto(x + w / 4, yb + h * 0.74, cp, T.tabela, { al: "C" }); D.texto(x + 3 * w / 4, yb + h * 0.74, ct, T.tabela, { al: "C" });
-    D.texto(x + w / 2, yb + h + h * 0.78 + 0.4, "H = " + Math.round(num(amb.pe, 0) * 100) + "cm   A = " + br(num(amb.area, 0), 1).replace(",0", "") + " m²", T.tabela, { al: "C" });
+    D.texto(x + w / 2, yb + h + h * 0.78 + 0.4, "H = " + Math.round(num(amb.pe, 0) * 100) + "cm   A = " + br(num(amb.area, 0), 2) + " m²", T.tabela, { al: "C" });
     /* nível acabado em planta: círculo com os quadrantes pretos e o valor */
     var yc = yb + h * 2 + 1.2 + 5.6, r = 2.2;
     D.circ(x + w / 2 - 6, yc, r, "ARQ-SIMBOLO");
@@ -161,39 +175,69 @@
     }
     return K.escalas[K.escalas.length - 1];
   }
+  /* a etiqueta do ambiente DENTRO da vista (referência p13): nome e "A = 5,05 m²" num canto livre da parede, em cima do piso */
+  function colocarEtiquetaVista(D, X0, Ypiso, Lmm, amb, Hmm) {
+    var T = D.E.T, d = DS(), nome = maiusc(amb.nome), ar = "A = " + br(num(amb.area, 0), 2) + " m²", w = Math.max(d.largTexto(nome, T.nota * 1.1), d.largTexto(ar, T.nota)) + 2, h = T.nota * 1.1 + T.nota * 1.4 + 1.4;
+    var fr = [0.5, 0.3, 0.7, 0.15, 0.85, 0.4, 0.6, 0.22, 0.78], ys = [5.2, 9, 14, 20, 28, 38], i, j;
+    for (j = 0; j < ys.length; j++) for (i = 0; i < fr.length; i++) {
+      var xc = X0 + Lmm * fr[i], x = xc - w / 2, yb = Ypiso - ys[j];
+      if (x < X0 + 1 || x + w > X0 + Lmm - 1 || yb - h < Ypiso - Hmm + 4) continue;
+      if (D.livre([x - 0.4, yb - h - 0.4, x + w + 0.4, yb + 0.6], 0.2)) {
+        D.linha(x, yb - h, x + w, yb - h, "ARQ-FINA");
+        D.texto(xc, yb - T.nota * 1.5 - 0.2, nome, T.nota * 1.1, { al: "C" }); D.texto(xc, yb - 0.2, ar, T.nota, { al: "C" });
+        return true;
+      }
+    }
+    return false;
+  }
+  function desenharDet(D, x, y, w, det) {
+    var T = D.E.T, QDm = QD();
+    var linhas = det.linhas.map(function (L) { return [L.nome, L.af, L.aq, L.es]; });
+    return QDm.tabela(D, x, y, w, "DET. INSTALAÇÕES", [{ t: "LOUÇA / PONTO", f: 3.2, al: "E" }, { t: ["ÁGUA FRIA", "AF (cm)"], f: 1, al: "C" }, { t: ["ÁGUA QUENTE", "AQ (cm)"], f: 1, al: "C" }, { t: ["ESGOTO", "ES (cm)"], f: 1, al: "C" }], linhas);
+  }
   function desenharVistas(c, D, p) {
     var A = c.A, T = D.E.T, AIm = AI()._int, d = DS(), cod = codigosDe(c.dados), amb = p.amb;
     var et = etiqueta(D, A.x + 4, A.y + 2, amb, cod), xL = A.x + 4 + Math.max(et.w, 46) + 14, yL = A.y + 2, wL = A.x + A.w - xL - 4;
     /* a legenda de pintura (amostra de cor) e o quadro de revestimentos */
     var tw = Math.min(wL, 150), tx = xL;
     D.texto(tx, yL + T.tabelaCab * 0.8, (p.pag ? "LEGENDA REVESTIMENTO PAREDE" : "LEGENDA PINTURA PAREDE"), T.tabelaCab, { peso: 0.2 });
-    var yy = yL + T.tabelaCab * 1.5 + 1.4, esp = amb.parede ? maiusc(amb.parede) : "", cd = cod.de(amb.parede), pag = p.pag || null;
-    D.fundo(tx, yy, 9, 5, "#f2f2f2"); D.ret(tx, yy, 9, 5, "ARQ-TABELA"); D.linha(tx, yy + 5, tx + 9, yy, "ARQ-FINA");
+    var yy = yL + T.tabelaCab * 1.5 + 1.4, esp = amb.parede ? maiusc(amb.parede) : "", cd = cod.de(amb.parede), pag = p.pag || null, corTinta = AIm.corDeTexto(amb.parede);
+    /* a amostra leva a cor da tinta (do TEXTO do acabamento); sem cor nomeada, cinza-claro e "informe" */
+    D.fundo(tx, yy, 9, 5, corTinta || "#f2f2f2"); D.ret(tx, yy, 9, 5, "ARQ-TABELA"); if (!corTinta) D.linha(tx, yy + 5, tx + 9, yy, "ARQ-FINA");
     if (pag) {
       D.texto(tx + 11, yy + 2, cd + "  " + esp + "  -  PEÇA " + pag.a + " x " + pag.b + " cm", T.tabela);
       D.texto(tx + 11, yy + 5.2, "JUNTA / COR / MARCA / REF.: informe (o modelo só traz o texto do acabamento)", T.tabela * 0.9, { cor: VERMELHO });
     } else if (esp) {
       D.texto(tx + 11, yy + 2, cd + "  " + esp, T.tabela);
-      D.texto(tx + 11, yy + 5.2, "COR / MARCA / REF.: informe (o modelo só traz o texto do acabamento)", T.tabela * 0.9, { cor: VERMELHO });
+      D.texto(tx + 11, yy + 5.2, (corTinta ? "" : "COR / ") + "MARCA / REF.: informe (o modelo só traz o texto do acabamento)", T.tabela * 0.9, { cor: VERMELHO });
     } else D.texto(tx + 11, yy + 3.4, "ACABAMENTO DE PAREDE: informe", T.tabela, { cor: VERMELHO });
     /* o quadro de revestimentos: o código, a especificação e a área líquida das faces desta página */
-    var area = 0; p.vistas.forEach(function (v) { area += areaFace(v); });
+    /* ⚠ o quadro é do AMBIENTE (é o que se compra): a área líquida de TODAS as faces, repetida em cada folha em que o ambiente se divide — somar só as faces da folha dava 2 quadros de 63 peças para 125 */
+    var area = 0; arr(p.an && p.an.vistas ? p.an.vistas : p.vistas).forEach(function (v) { area += areaFace(v); });
     var Lq = esp ? [[cd, esp, br(area, 2)]] : [[{ t: "informe", cor: VERMELHO }, "", br(area, 2)]];
     if (pag) QD().tabela(D, tx, yy + 12.5, Math.min(tw, 150), "QUADRO DE PAGINAÇÃO DE PAREDE", [{ t: "CÓDIGO", f: 0.9, al: "E" }, { t: "ESPECIFICAÇÃO", f: 3, al: "E" }, { t: ["PEÇA", "cm"], f: 1, al: "C" }, { t: ["ÁREA", "m²"], f: 0.9, al: "D" }, { t: ["PEÇAS", "(sem perda)"], f: 1.2, al: "D" }], [[cd, esp, pag.a + " x " + pag.b, br(area, 2), String(Math.ceil(area / (pag.a * pag.b / 10000) - 1e-9))]]);
     if (pag) AP().quebrar("OBS.: ADICIONAR PERCENTUAL DE PERDA NA SOMA DA COMPRA DE MATERIAL. PAGINAÇÃO COM JUNTAS AMARRADAS EM 1/2 PEÇA, LADO MAIOR NA HORIZONTAL, 1ª PEÇA INTEIRA NO PISO, NO CANTO ESQUERDO DA VISTA: CONFERIR NA OBRA.", T.nota, Math.max(40, A.x + A.w - tx - 158)).forEach(function (ln, j) { D.texto(tx + 156, yy + 18 + j * T.nota * 1.4, ln, T.nota); });
     else QD().tabela(D, tx, yy + 12.5, Math.min(tw, 130), "QUADRO DE REVESTIMENTOS", [{ t: "CÓDIGO", f: 1, al: "E" }, { t: "ESPECIFICAÇÃO", f: 3.4, al: "E" }, { t: ["ÁREA", "m²"], f: 1, al: "D" }], Lq);
+    /* DET. INSTALAÇÕES (área molhada): à direita do quadro de revestimentos */
+    if (p.det && p.det.linhas.length) {
+      var xDet = tx + Math.min(tw, 150) + 12, wDet = Math.min(150, A.x + A.w - xDet - 4);
+      if (wDet >= 80) desenharDet(D, xDet, yL, wDet, p.det); else c.avisos.push("Página " + (c.def && c.def.numero) + " (" + p.nome + "): sem largura para o DET. INSTALAÇÕES.");
+    }
     /* a grade das vistas, na MESMA escala */
-    var top = A.y + K.hCabecalho + 6, cols = Math.min(p.cols || 2, p.vistas.length), rows = Math.ceil(p.vistas.length / cols), cw = (A.w - 8) / cols, ch = (A.y + A.h - top) / rows, den = p.den || escolherEscala(p.vistas, cw - 2, ch - 3), k = 1000 / den;
-    var semTri = 0;
+    var top = A.y + (p.hCab || K.hCabecalho) + 6, cols = Math.min(p.cols || 2, p.vistas.length), rows = Math.max(p.rows || 1, Math.ceil(p.vistas.length / cols)), cw = (A.w - 8) / cols, ch = (A.y + A.h - top) / rows, den = p.den || escolherEscala(p.vistas, cw - 2, ch - 3), k = 1000 / den;
+    var semTri = 0, porPg = p.por || p.vistas.length;
     p.vistas.forEach(function (v, i) {
       v.prefixoTitulo = p.nome; if (pag) v.sufixoTitulo = "PAGINAÇÃO";
+      v.tituloVista = "VISTA " + (i + 1 + ((p.parte || 1) - 1) * porPg < 10 ? "0" : "") + (i + 1 + ((p.parte || 1) - 1) * porPg) + " - " + p.nome + (pag ? " - PAGINAÇÃO" : "");
       var iVista0 = D.s.length;   /* onde a vista começa no desenho: a malha de peças entra ANTES, por baixo dos vãos e dos móveis */
       var col = i % cols, lin = Math.floor(i / cols), md = AIm.medirVista(v, k), xc = A.x + 4 + col * cw, yc = top + lin * ch;
       var X0 = xc + md.nt.wE + md.cotaW, res = AIm.desenharVista(c, v, X0, yc, md, i + 1, p.an), Ytop = res.Ypiso - v.H * k;
       colocarNivel(D, X0, res.Ypiso, v.L * k, amb);
+      colocarEtiquetaVista(D, X0, res.Ypiso, v.L * k, amb, v.H * k);
       if (pag) paginarFace(D, X0, Ytop, res.Ypiso, v, k, pag, iVista0);
       if (cd && !colocarTriangulo(D, X0, Ytop, res.Ypiso, v.L * k, cd)) { semTri++; c.avisos.push("Página " + (c.def && c.def.numero) + ": sem lugar livre para o triângulo de revestimento da vista " + v.letra + " de " + p.nome + "."); }
     });
+    if (p.vistas.some(function (v) { return v.vaos.some(function (o) { return o.tipo === "porta" && !/correr/i.test(txt(o.famId) + " " + txt(o.nome)); }); })) c.avisos.push("Página " + (c.def && c.def.numero) + " (" + p.nome + "): o sentido de abertura das portas (V tracejado) está com a dobradiça à esquerda: o modelo não traz o lado, conferir.");
     void d; void semTri; void GEO;
     return { escala: "1:" + den, den: den, etiqueta: et, codigos: cod.lista, quadro: { codigo: cd, area: area } };
   }
@@ -217,7 +261,7 @@
       var tx = txt(pv.amb.parede); if (!RE_CERAMICA.test(semAcento(tx))) return;
       var pc = pecaDe(tx);
       if (!pc) { c.avisos.push("Paginação de parede de " + pv.nome + ": o modelo não traz a medida da peça (\"" + tx + "\"): informe (ex.: 30x60)."); return; }
-      pgs.push({ id: "pag-parede-" + pv.id.replace(/^vistas-int-/, ""), amb: pv.amb, nome: pv.nome, an: pv.an, vistas: pv.vistas, parte: pv.parte, partes: pv.partes, cols: pv.cols, den: pv.den, pag: pc });
+      pgs.push({ id: "pag-parede-" + pv.id.replace(/^vistas-int-/, ""), amb: pv.amb, nome: pv.nome, an: pv.an, vistas: pv.vistas, parte: pv.parte, partes: pv.partes, cols: pv.cols, rows: pv.rows, den: pv.den, por: pv.por, hCab: pv.hCab, pag: pc });
     });
     return pgs;
   }
@@ -252,7 +296,52 @@
    * a imagem esquemática 3D (a foto da cena 3D do BIM, a mesma do caderno: sem o 3D aberto a folha diz isso e NÃO desenha por fora), os quadros LOUÇAS, METAIS, RALOS,
    * MARMORARIA, VIDROS E ESPELHOS e ELETRODOMÉSTICOS lidos das famílias e das peças de instalação do modelo, e as notas. As 4 vistas internas ficam na folha de vistas
    * do mesmo ambiente (a nota diz qual). O que a família não traz sai "informe" em vermelho. */
-  var RE_MOLHADA = /banheir|\bwc\b|lavabo|su[ií]te|cozinha|lavander|[áa]rea de servi[cç]o|a\.? ?servi[cç]o/i;
+  /* ⚠ "Banho social" não casava ("banheir" não está em "banho"): o BANHO SOCIAL tinha louças e não gerava folha (caderno da 1.2.592). Além do nome, vale a LOUÇA no ambiente. */
+  /* ⚠ revisão Codex 21/12, item 5: (a) "BWC" (a sigla de banheiro com suíte) não casava `\bwc\b` e o ambiente sem mobiliário era descartado; (b) "Suíte master" sem louça virava área molhada;
+     (c) `\bbox\b` na lista de louças aceitava a CAMA BOX como indício de banheiro. Agora: o nome INEQUÍVOCO (BWC, WC, lavabo, banheiro, banho, sanitário/toalete, lavanderia, cozinha,
+     área de serviço) basta; o nome AMBÍGUO (suíte, copa, tanque) e o ambiente sem nome de banheiro só contam com LOUÇA SANITÁRIA dentro: a categoria da família (bacia, lavatório, chuveiro, box de
+     banho…) ou um CONECTOR HIDRÁULICO dela (água fria/quente ou esgoto, pelos conectores da família, o mesmo que o mapa hidráulico lê; pia e bebedouro não valem). */
+  var RE_MOLHADA = /banheir|banho|\bb?wc\b|lavabo|sanit[aá]rio|toalete|cozinha|lavander|[áa]rea de servi[cç]o|a\.? ?servi[cç]o/i;
+  var RE_LOUCA_FAM = /bacia|vaso.?sanit[aá]ri|sanit[aá]rio|lavat[oó]rio|chuveiro|ducha|ra-banho-box|box.?(de )?(vidro|banho|chuveiro)|mict[oó]rio|bid[eê]/i;   /* "vaso" sozinho NÃO (vaso de flores); tanque e cuba só com conector hidráulico da família (volta 2, item 5) */
+  var RE_NAO_SANIT = /\bpia\b|cozinha|bebedouro/i;
+  var RE_PONTO_AGUA = /bacia|vaso|lavat[oó]rio|chuveiro|ducha|mict[oó]rio|bid[eê]|tanque|torneira|\bpia\b|cuba|bancada|lavadora|m[aá]quina de lavar/i;
+  var RE_MAQ_LAVAR = /lavadora|m[aá]quina de lavar|lava.?(e )?seca/i;   /* eletrodoméstico: tem conector, mas não faz do ambiente (garagem, depósito) uma área molhada */
+  /* a família do móvel tem conector de água ou esgoto? (lista de conectores da família; sem o motor ou sem avaliador de família: não afirma) */
+  function temConectorHidr(c, m) {
+    var M = c.modelo, BI = dep("BimInst", "./biminst.js") || dep("BIMInst", "./biminst.js");
+    if (!M || !BI || !BI.conectoresDe || typeof M.avaliarFam !== "function") return false;
+    var fi = arr(M.estado && M.estado.familias).filter(function (f) { return String(f.id) === String(m.id); })[0];
+    if (!fi) return false;
+    try { var av = M.avaliarFam(fi.famId, fi.tipoId, fi.inst); return arr(av ? BI.conectoresDe(av, fi) : []).some(function (k) { return k && (k.sistema === "agua_fria" || k.sistema === "agua_quente" || k.sistema === "esgoto"); }); } catch (e) { return false; }
+  }
+  function ehMolhada(c, amb) {
+    if (RE_MOLHADA.test(txt(amb.nome))) return true;
+    var AIm = AI() && AI()._int; if (!AIm) return false;
+    return arr(c.dados.moveis).some(function (m) {
+      if (m.status === "demolido" || !AIm.movelNoAmbiente(m, amb)) return false;
+      var t = semAcento(txt(m.famId) + " " + txt(m.nome));
+      return RE_LOUCA_FAM.test(t) || (!RE_NAO_SANIT.test(t) && RE_PONTO_AGUA.test(t) && !RE_MAQ_LAVAR.test(t) && temConectorHidr(c, m));
+    });
+  }
+  /* DET. INSTALAÇÕES: para cada louça do ambiente, a altura (cm, do piso acabado) dos pontos de ÁGUA FRIA, ÁGUA QUENTE e ESGOTO que a FAMÍLIA declara em seus conectores
+     (js/biminst.js conectoresDe, o mesmo que o traçado hidráulico lê). Família sem conector do sistema: "-" (não tem ponto); louça sem NENHUM conector: "informe" em vermelho. Nada é inventado. */
+  function detInstalacoes(c, amb) {
+    var M = c.modelo, BI = dep("BimInst", "./biminst.js"), AIm = AI() && AI()._int, out = { linhas: [], h: 0, ok: false };
+    if (!M || !BI || !BI.conectoresDe || typeof M.avaliarFam !== "function" || !AIm) return out;
+    var fams = arr(M.estado && M.estado.familias), porId = {}; fams.forEach(function (f) { porId[String(f.id)] = f; });
+    arr(c.dados.moveis).forEach(function (m) {
+      if (m.status === "demolido" || !AIm.movelNoAmbiente(m, amb) || !RE_PONTO_AGUA.test(semAcento(txt(m.famId) + " " + txt(m.nome))) || /marm|marmoraria/.test(semAcento(txt(m.famId)))) return;
+      var fi = porId[String(m.id)], av = null, cs = [];
+      try { av = fi ? M.avaliarFam(fi.famId, fi.tipoId, fi.inst) : null; cs = av ? BI.conectoresDe(av, fi) : []; } catch (e) { cs = []; }
+      var h = { agua_fria: null, agua_quente: null, esgoto: null };
+      cs.forEach(function (k) { if (k.sistema in h && isFinite(k.y)) { var v = Math.round((k.y - num(amb.base, 0)) * 100); if (h[k.sistema] == null) h[k.sistema] = v; } });
+      var inf = { t: "informe", cor: VERMELHO }, sem = !cs.length;
+      function cel(v) { return sem ? inf : (v == null ? "-" : String(v)); }
+      out.linhas.push({ nome: maiusc(m.nome), af: cel(h.agua_fria), aq: cel(h.agua_quente), es: cel(h.esgoto) });
+    });
+    if (out.linhas.length) { out.ok = true; out.h = 6 + 8 + out.linhas.length * 4.6; }
+    return out;
+  }
   var GRUPOS = [["LOUÇAS", "LC"], ["METAIS", "MT"], ["RALOS", "RL"], ["MARMORARIA", "MM"], ["VIDROS E ESPELHOS", "VD"], ["ELETRODOMÉSTICOS", "ED"]];
   function cmTxt(m) { return m == null || !isFinite(m) ? "" : String(Math.round(m * 1000) / 10).replace(".", ","); }
   function val(m, k) { var v = m.valores ? m.valores[k] : null; return v == null || v === "" ? null : v; }
@@ -261,7 +350,7 @@
   function linhasDoMovel(m) {
     var t = semAcento(txt(m.famId) + " " + txt(m.nome)).toLowerCase(), L = [], inf = { t: "informe", cor: VERMELHO }, nome = maiusc(m.nome);
     function mat(k) { var v = val(m, k); return v == null ? "" : maiusc(v); }
-    if (/bancada|tampo/.test(t) && !/espelho$/.test(t)) {
+    if (/bancada|tampo/.test(t)) {
       var tm = mat("Material_tampo") || mat("Tampo"), dm = dimTxt(m, "Comprimento", "Profundidade");
       L.push({ g: "MARMORARIA", nome: "BANCADA", espec: tm ? ("TAMPO " + tm + (dm ? ", " + dm : "")) : inf, qtd: 1 });
       var cubas = val(m, "Cubas"); if (typeof cubas === "number" ? cubas > 0 : val(m, "Com_cuba") === true) L.push({ g: "LOUÇAS", nome: "CUBA", espec: (mat("Cuba") ? mat("Cuba") + " - " : "") + (typeof cubas === "number" ? "DE APOIO" : "EMBUTIDA NA BANCADA"), qtd: typeof cubas === "number" ? cubas : 1 });
@@ -317,9 +406,9 @@
   function planejarMolhadas(c, pontos) {
     var pgs = [];
     arr(c.dados.ambientes).forEach(function (amb) {
-      if (amb.status === "demolido" || arr(amb.pts).length < 3 || !RE_MOLHADA.test(txt(amb.nome))) return;
+      if (amb.status === "demolido" || arr(amb.pts).length < 3 || !ehMolhada(c, amb)) return;
       var an = analiseDe(c, amb); if (!an || !an.vistas.length) return;
-      pgs.push({ id: "molhada-" + amb.id, amb: amb, nome: maiusc(amb.nome), an: an, quadros: quadrosDoAmbiente(c, amb, pontos) });
+      pgs.push({ id: "molhada-" + amb.id, amb: amb, nome: maiusc(amb.nome), an: an, quadros: quadrosDoAmbiente(c, amb, pontos), tituloPag: "DETALHE - " + maiusc(amb.nome) + " - PLANTA E ESPECIFICAÇÕES" });
     });
     return pgs;
   }
@@ -332,33 +421,29 @@
     var bbA = amb.bbox || GEO().bbox(amb.pts), jan = AIm.JANELA_M || 0.5, w20 = (bbA[2] - bbA[0] + 2 * jan) * 50 + 16, h20 = (bbA[3] - bbA[1] + 2 * jan) * 50 + 16 + 18 + 22, esc0 = c.escForcada;
     var w25 = (bbA[2] - bbA[0] + 2 * jan) * 40 + 16, h25 = (bbA[3] - bbA[1] + 2 * jan) * 40 + 16 + 18 + 22;
     if (w20 <= c.A.w && h20 <= c.A.h) c.escForcada = 20; else if (w25 <= c.A.w && h25 <= c.A.h) c.escForcada = 25;
-    c.metrosBarra = 2;
-    try { res = AIm.desenharPlanta(c, p.an, function () { return pagVistas ? (String(pagVistas).length < 2 ? "0" + pagVistas : String(pagVistas)) : "--"; }, function () { return "--"; }); } finally { c.A = A0; c.escForcada = esc0; c.metrosBarra = 0; }
+    c.metrosBarra = 2; c.tituloPlanta = "PLANTA BAIXA - " + p.nome;
+    try { res = AIm.desenharPlanta(c, p.an, function () { return pagVistas ? (String(pagVistas).length < 2 ? "0" + pagVistas : String(pagVistas)) : "--"; }, function () { return "--"; }); } finally { c.A = A0; c.escForcada = esc0; c.metrosBarra = 0; c.tituloPlanta = null; }
     (res.avisos || []).forEach(function (a) { avisos.push("Página " + (c.def && c.def.numero) + " (" + p.nome + "): " + a); });
-    /* IMAGEM ESQUEMÁTICA 3D (direita, em cima) */
-    var xR = A.x + wL + 4, wR = A.w - wL - 8, yI = A.y + 2, hI = Math.round(A.h * 0.36);
-    var hT = d.titulo(D, xR, yI, "IMAGEM ESQUEMÁTICA - " + p.nome, "SEM ESCALA", 2), yi = yI + hT + 2, hF = hI - hT - 2, foto = null;
+    /* IMAGEM ESQUEMÁTICA 3D (direita, em cima): só sai com a foto da cena 3D do BIM; sem ela NÃO se desenha caixa vermelha na folha (a pendência vai ao check-list pelos avisos) e os quadros sobem */
+    var xR = A.x + wL + 4, wR = A.w - wL - 8, yI = A.y + 2, hI = Math.round(A.h * 0.36), foto = null, y = yI;
     if (F && F.temFoto) {
       var bb = amb.bbox || GEO().bbox(amb.pts), b = { x0: bb[0] - 0.3, z0: bb[1] - 0.3, x1: bb[2] + 0.3, z1: bb[3] + 0.3, y0: amb.base - 0.05, y1: amb.base + num(amb.pe, 2.6) };
       foto = F.fotoDe("molhada-" + amb.id, F.argsIso(b, 45));
     }
     if (foto) {
-      var wm = Math.min(wR, hF * foto.w / foto.h), hm = wm * foto.h / foto.w;
-      D.add('<image data-im="' + foto.key + '" x="' + n(xR) + '" y="' + n(yi) + '" width="' + n(wm) + '" height="' + n(hm) + '" preserveAspectRatio="none" href="' + foto.href + '"/>'); D.ret(xR, yi, wm, hm, "ARQ-FINA");
-    } else {
-      D.ret(xR, yi, wR, hF, "ARQ-FINA");
-      D.texto(xR + wR / 2, yi + hF / 2 - 1, "IMAGEM 3D DO AMBIENTE: ABRA O MODELO NO BIM PARA GERAR", T.nota, { al: "C", cor: VERMELHO });
-      D.texto(xR + wR / 2, yi + hF / 2 + 3, "(A FOTO SAI DA PRÓPRIA CENA 3D; NADA É DESENHADO POR FORA)", T.nota * 0.9, { al: "C", cor: VERMELHO });
-      avisos.push("Página " + (c.def && c.def.numero) + " (" + p.nome + "): a imagem esquemática 3D não saiu — o 3D do BIM não está aberto.");
-    }
-    /* QUADROS (direita, embaixo): só os que têm item; o grupo sem item não ganha quadro */
-    var y = yI + hI + 4, QDm = QD(), tot = 0;
+      var hF = hI - 12, wm = Math.min(wR, hF * foto.w / foto.h), hm = wm * foto.h / foto.w;
+      D.add('<image data-im="' + foto.key + '" x="' + n(xR) + '" y="' + n(yI) + '" width="' + n(wm) + '" height="' + n(hm) + '" preserveAspectRatio="none" href="' + foto.href + '"/>'); D.ret(xR, yI, wm, hm, "ARQ-FINA");
+      tituloAbaixoComum(D, xR, yI + hm + 2, "IMAGEM ESQUEMÁTICA - " + p.nome, "SEM ESCALA");
+      y = yI + hm + 2 + 12;
+    } else avisos.push("Página " + (c.def && c.def.numero) + " (" + p.nome + "): a imagem esquemática 3D não saiu — o 3D do BIM não está aberto.");
+    /* QUADROS (direita): só os que têm item; o grupo sem item não ganha quadro */
+    var QDm = QD(), tot = 0;
     GRUPOS.forEach(function (g) {
       var it = p.quadros[g[0]]; if (!it.length) return; tot += it.length;
       var linhas = it.map(function (q) { var base = q.nome + (typeof q.espec === "string" && q.espec ? " - " + q.espec : ""); return [q.item, (q.qtd < 10 ? "0" : "") + q.qtd, typeof q.espec === "string" ? base : { t: q.nome + " - informe", cor: VERMELHO }, maiusc(amb.nome)]; });
       y = quadroQuebra(D, xR, y, wR, g[0], linhas) + 3;
     });
-    if (!tot) { D.texto(xR, y + T.nota, "O modelo não traz louças, metais, ralos, marmoraria, vidros ou eletrodomésticos neste ambiente.", T.nota, { cor: VERMELHO }); y += T.nota * 2; }
+    if (!tot) avisos.push("Página " + (c.def && c.def.numero) + " (" + p.nome + "): o modelo não traz louças, metais, ralos, marmoraria, vidros ou eletrodomésticos neste ambiente.");
     if (y > A.y + A.h) avisos.push("Página " + (c.def && c.def.numero) + " (" + p.nome + "): os quadros passam da folha.");
     /* NOTAS (esquerda, embaixo) */
     var xN = A.x + 4, yN = A.y + Math.round(A.h * 0.77) + 6, notas = ["VISTAS INTERNAS A, B, C E D: " + (pagVistas ? "FOLHA " + (String(pagVistas).length < 2 ? "0" + pagVistas : String(pagVistas)) + " DO CADERNO" : "ver a folha de vistas internas") + " (cada marcador da planta leva o número da folha).",
@@ -370,7 +455,9 @@
     return { escala: res.escala || "1:25", itens: tot };
   }
 
-  var ArqCadAmbientes = { VERSAO: 1, K: K, planejarVistas: planejarVistas, desenharVistas: desenharVistas, codigosDe: codigosDe, etiqueta: etiqueta, areaFace: areaFace, analiseDe: analiseDe, escolherEscala: escolherEscala, nivelTxt: nivelTxt, planejarPaginacao: planejarPaginacao, pecaDe: pecaDe, paginarFace: paginarFace, planejarMolhadas: planejarMolhadas, desenharMolhada: desenharMolhada, quadrosDoAmbiente: quadrosDoAmbiente, linhasDoMovel: linhasDoMovel, RE_MOLHADA: RE_MOLHADA, GRUPOS: GRUPOS };
+  /* o título embaixo, comum às folhas do caderno executivo (vistas, cortes, fachadas, esquadrias, marmoraria, marcenaria): mesmo desenho da vista humanizada */
+  function tituloAbaixoComum(D, x, yBase, nome, escala) { var AIm = AI(); return AIm && AIm._int && AIm._int.tituloAbaixo ? AIm._int.tituloAbaixo(D, x, yBase, nome, escala) : 0; }
+  var ArqCadAmbientes = { VERSAO: 1, K: K, planejarVistas: planejarVistas, desenharVistas: desenharVistas, codigosDe: codigosDe, etiqueta: etiqueta, areaFace: areaFace, analiseDe: analiseDe, escolherEscala: escolherEscala, nivelTxt: nivelTxt, planejarPaginacao: planejarPaginacao, pecaDe: pecaDe, paginarFace: paginarFace, planejarMolhadas: planejarMolhadas, ehMolhada: ehMolhada, detInstalacoes: detInstalacoes, tituloAbaixo: tituloAbaixoComum, desenharMolhada: desenharMolhada, quadrosDoAmbiente: quadrosDoAmbiente, linhasDoMovel: linhasDoMovel, RE_MOLHADA: RE_MOLHADA, GRUPOS: GRUPOS };
   global.ArqCadAmbientes = ArqCadAmbientes;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqCadAmbientes;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

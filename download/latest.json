@@ -1,8 +1,8 @@
 {
-  "versao": "1.2.592",
+  "versao": "1.2.593",
   "tipo": "silenciosa",
-  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.592.zip",
-  "notas": "OrcaPRO 1.2.592\n- Selo da versao em todos os modulos; a atualizacao fica silenciosa e o simbolo de atualizar no selo aplica quando voce quiser\n- BIM: estilo da vista na barra de baixo (planta piso, caderno executivo, projeto executivo, construir/demolir, hidro, eletrica, corte executivo)\n- Caderno executivo de arquitetura: plantas com carimbo, paredes, ambientes, areas molhadas, esquadrias, marmoraria e marcenaria\n- Blocok: topo inclinado, pecas de fabrica F/E, manual e orcamento, calculo com altura variavel\n- Hidrossanitario: ima da agua fria e quente no traco a mao",
-  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.592/OrcaPRO-IA-Instalador-v1.2.592.exe",
-  "sha256": "04f798e08698dc5949d3d3ccb35b0424a6faa5ddf8b433e764978c84b4d40083"
+  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.593.zip",
+  "notas": "Caderno executivo de arquitetura refeito no padrao de referencia: titulo embaixo do desenho, cotas em centimetros, paredes com camadas, numeracao por serie, pendencias no check-list, tabela de pontos completa e detalhes de areas molhadas.",
+  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.593/OrcaPRO-IA-Instalador-v1.2.593.exe",
+  "sha256": "c0511ea0af2f9f67bac00460b16bf47a273dd854abff6478408a2caa391b0dae"
 }

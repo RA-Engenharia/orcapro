@@ -174,7 +174,7 @@
     var Qd = QD(), yT = yI + hI + 6, informe = { t: "informe", cor: VERMELHO };
     var matCaixa = "", matFundo = "", matRodape = "";
     arr(mj.pecas).forEach(function (p) { if (p.grupo === "caixa" && !matCaixa) matCaixa = txt(p.material); else if (p.grupo === "fundo" && !matFundo) matFundo = txt(p.material); else if (p.grupo === "rodape" && !matRodape) matRodape = txt(p.material); });
-    var t1 = Qd.tabela(D, xR, yT, wR, "MARCENARIA", [{ t: "CÓD", f: 0.8, al: "C" }, { t: "LEGENDA", f: 2.6, al: "E" }, { t: "QTD", f: 0.7, al: "C" }, { t: "L x A x P (M)", f: 2, al: "C" }, { t: "AMBIENTE", f: 1.6, al: "E" }],
+    var t1 = Qd.tabela(D, xR, yT, wR, "MARCENARIA", [{ t: "CÓD", f: 0.8, al: "C" }, { t: "LEGENDA", f: 2.6, al: "E" }, { t: "QTD", f: 0.7, al: "C" }, { t: "L x A x P (CM)", f: 2, al: "C" }, { t: "AMBIENTE", f: 1.6, al: "E" }],
       [[b.rotulo, txt(b.nome).toUpperCase(), "01", d.cotaTxt(Lm) + " x " + d.cotaTxt(Hm) + " x " + d.cotaTxt(Pm), b.ambiente || informe]]);
     var leg = [["A", "CAIXA", matCaixa ? matCaixa.toUpperCase() : informe, informe]];
     if (matFrente && temFrente) leg.push(["B", "FRENTES", matFrente.toUpperCase(), informe]);
@@ -184,10 +184,11 @@
     var fer = arr(pj.ferragens).map(function (f) { return [txt(f.nome).toUpperCase(), { t: String(f.quantidade).replace(".", ","), al: "C" }, txt(f.unidade)]; });
     var t3 = Qd.tabela(D, xR, yT + t1.h + 5 + t2.h + 5, wR, "FERRAGENS", [{ t: "DESCRIÇÃO", f: 5.2, al: "E" }, { t: "QTD", f: 0.8, al: "C" }, { t: "UN", f: 0.5, al: "C" }], fer.length ? fer : [[informe, "", ""]]);
     var yq = yT + t1.h + 5 + t2.h + 5 + t3.h + T.nota * 2.4;
-    ["Cotas em metros. Conferir os vãos e as instalações na obra antes de cortar.", "Laca/cor e brilho: o modelo não os carrega; informar antes de liberar a produção.", "Tampo, fundo e peças serradas conforme a lista de corte da marcenaria."].forEach(function (nt) {
+    ["Cotas em centímetros, sem unidade. Conferir os vãos e as instalações na obra antes de cortar.", "Laca/cor e brilho: o modelo não os carrega; informar antes de liberar a produção.", "Tampo, fundo e peças serradas conforme a lista de corte da marcenaria."].forEach(function (nt) {
       AP().quebrar(nt, T.nota * 0.9, wR).forEach(function (ln) { if (yq < A.y + A.h - 1) { D.texto(xR, yq, ln, T.nota * 0.9); yq += T.nota * 1.4; } });
     });
-    arr(pj.avisos).slice(0, 2).forEach(function (s) { AP().quebrar("PENDÊNCIA: " + txt(s), T.nota * 0.9, wR).forEach(function (ln) { if (yq < A.y + A.h - 1) { D.texto(xR, yq, ln, T.nota * 0.9, { cor: VERMELHO }); yq += T.nota * 1.4; } }); });
+    /* pendência do projeto vai ao check-list (999), nunca impressa na folha */
+    arr(pj.avisos).forEach(function (s) { avisos.push("Página " + num0 + " (" + b.rotulo + "): " + txt(s)); });
     avisos.push("Página " + num0 + " (" + b.rotulo + "): laca/cor das peças, local exato do puxador e sentido de abertura não vêm do modelo: ficam como 'informe' ou nota.");
     return { escala: escTxt, niveis: nv.length };
   }

@@ -52,7 +52,7 @@
 
   /* ================================================================ PLANTAS (02, 03, 04) */
   function planta(c, o) {
-    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + 16 + d.K.margemCotas, pl.k), modo = o.modo, Lc = listas(c, modo, o.pav);
+    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + d.K.topoPlanta + d.K.margemCotas, pl.k), modo = o.modo, Lc = listas(c, modo, o.pav);
     var hT = titulo(c, A.x + 4, A.y + 2, o.titulo, "ESC 1:" + pl.escala), semLugar = [];
     /* R01: os MUROS DE DIVISA aparecem na planta (antes saíam só na situação e nas fachadas: a planta não mostrava o limite do terreno), em cada fase, com o rótulo "MURO H=x,xx m" como no manual */
     d.paredesPlanta(D, M, Lc.paredes.concat(o.semMuros ? [] : Lc.muros), modo === "layout" ? "layout" : modo, Lc.vaos);   /* com os vãos: a parede é recortada neles (sem máscara branca) */
@@ -94,7 +94,7 @@
       });
     }
     semLugar = semLugar.concat(d.etiquetasVaos(D, M, Lc.vaos, porId(Lc.paredes), { medidas: !!o.esquadrias || modo === "layout" }));
-    if (!o.esquadrias) semLugar = semLugar.concat(d.rotulosAmbientes(D, M, Lc.ambientes, { completo: !!o.completo }));
+    if (!o.esquadrias && !(pl && pl.semRotulosAmbiente)) semLugar = semLugar.concat(d.rotulosAmbientes(D, M, Lc.ambientes, { completo: !!o.completo }));
     if (!o.semMuros) d.rotulosMuros(D, M, Lc.muros);   /* por último: o rótulo do muro só entra onde sobrou lugar livre */
     if (beirais.length) {   /* o rótulo do beiral, num trecho livre da linha tracejada */
       var tb0 = "PROJEÇÃO DO BEIRAL", wb = DS().largTexto(tb0, 2.1), pb = beirais[0], okb = false;
@@ -106,7 +106,7 @@
         for (var sg = -1; sg <= 1 && !okb; sg += 2) { var bxb = [cb[0] - wb / 2, cb[1] + (sg > 0 ? 0.6 : -2.9), cb[0] + wb / 2, cb[1] + (sg > 0 ? 3.0 : -0.6)]; if (D.livre(bxb, 0.2)) { D.texto(cb[0], bxb[3] - (sg > 0 ? 0.7 : 0.7), tb0, 2.1, { al: "C" }); okb = true; } }
       }
     }
-    if (modo === "layout" && !o.esquadrias) d.niveisAmbientes(D, M, Lc.ambientes, {});   /* o nível do piso é complemento: sem lugar livre, não entra (sem aviso) */
+    if (modo === "layout" && !o.esquadrias && !(pl && pl.semRotulosAmbiente)) d.niveisAmbientes(D, M, Lc.ambientes, {});   /* o nível do piso é complemento: sem lugar livre, não entra (sem aviso) */
     if (semLugar.length) c.avisos.push("Folha " + o.titulo + ": sem lugar livre para " + semLugar.join(", ") + ".");
     return { escala: "1:" + pl.escala, M: M, cotas: nCotas, semLugar: semLugar, y: yb, hTitulo: hT };
   }
@@ -192,7 +192,7 @@
 
   /* ================================================================ ARQ-05 COBERTURA */
   function cobertura(c) {
-    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + 16 + d.K.margemCotas, pl.k), Lc = listas(c, "fantasma", null), g = G();
+    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + d.K.topoPlanta + d.K.margemCotas, pl.k), Lc = listas(c, "fantasma", null), g = G();
     titulo(c, A.x + 4, A.y + 2, "PLANTA DE COBERTURA", "ESC 1:" + pl.escala); d.escalaCota(D, pl.escala);
     d.paredesPlanta(D, M, Lc.paredes.concat(Lc.muros), "fantasma");
     d.rotulosMuros(D, M, Lc.muros);
@@ -283,7 +283,7 @@
   }
   /* opc.porPavimento (só o caderno pede): desenha e devolve só os forros e luminárias DO pavimento opc.pav; sem a opção, as pranchas comuns seguem desenhando tudo, como sempre */
   function forro(c, opc) {
-    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + 16 + d.K.margemCotas, pl.k), Lc = listas(c, "fantasma", pavDef(c)), g = G(), cH = c.depois;
+    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + d.K.topoPlanta + d.K.margemCotas, pl.k), Lc = listas(c, "fantasma", pavDef(c)), g = G(), cH = c.depois;
     titulo(c, A.x + 4, A.y + 2, "PLANTA DE FORRO", "ESC 1:" + pl.escala);
     d.paredesPlanta(D, M, Lc.paredes, "fantasma", Lc.vaos);
     d.vaosPlanta(D, M, Lc.vaos, porId(Lc.paredes), "fantasma");
@@ -335,7 +335,7 @@
     } catch (e) { return null; }
   }
   function paginacao(c) {
-    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + 16 + d.K.margemCotas, pl.k), Lc = listas(c, "fantasma", pavDef(c)), est = c.estadoDepois, sem = [], linhas = [];
+    var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + d.K.topoPlanta + d.K.margemCotas, pl.k), Lc = listas(c, "fantasma", pavDef(c)), est = c.estadoDepois, sem = [], linhas = [];
     titulo(c, A.x + 4, A.y + 2, "PAGINAÇÃO DE PISO", "ESC 1:" + pl.escala);
     d.paredesPlanta(D, M, Lc.paredes, "fantasma", Lc.vaos);
     d.vaosPlanta(D, M, Lc.vaos, porId(Lc.paredes), "fantasma");

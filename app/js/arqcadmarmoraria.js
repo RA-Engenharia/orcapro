@@ -118,8 +118,8 @@
     ["Cotas em milímetros, a partir da borda esquerda e da frente da peça. Conferir o gabarito da cuba e da torneira na obra.", "Acrescentar o percentual de perda na soma da compra do material."].forEach(function (nt) {
       AP().quebrar(nt, T.nota * 0.9, wR).forEach(function (ln) { D.texto(xR, yq, ln, T.nota * 0.9); yq += T.nota * 1.4; });
     });
-    var yp = yq + T.nota * 0.8;
-    arr(def.avisos).concat(arr(def.pendencias)).slice(0, 3).forEach(function (s) { AP().quebrar("PENDÊNCIA: " + txt(s), T.nota * 0.9, wR).forEach(function (ln) { if (yp < A.y + A.h - 1) { D.texto(xR, yp, ln, T.nota * 0.9, { cor: VERMELHO }); yp += T.nota * 1.4; } }); });
+    /* pendência da bancada vai ao check-list (999), nunca impressa na folha */
+    arr(def.avisos).concat(arr(def.pendencias)).forEach(function (s) { avisos.push("Página " + num0 + " (" + b.rotulo + "): " + txt(s)); });
     avisos.push("Página " + num0 + " (" + b.rotulo + "): a vista lateral da bancada não existe no motor de marmoraria (planta, vista frontal e detalhe da borda sim): informe se a obra pede.");
     /* o desenho embutido (planta, vista, borda) vai à folha com as cotas em vermelho; a sobreposição dele é conferida à parte */
     var sob = BP.sobreposicoes({ caixasTexto: D0.cx, segmentosCota: D0.cs });

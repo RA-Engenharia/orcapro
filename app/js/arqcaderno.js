@@ -66,8 +66,9 @@
   var VERMELHO = "#c00000";
   var K = {
     corCota: "#C50606",
-    A3: [420, 297], margem: 10, cabecalho: 15, rodape: 12, folgaV: 4,
-    colNotas: 86,                       /* coluna de notas e legendas à direita (a mesma do padrão das pranchas, mais estreita) */
+    A3: [420, 297], margem: 10, margemEsq: 12 /* o traço de encadernação fica em x=6 (js/arqcadcarimbo.js); o desenho começa 6 mm depois */, topo: 8, rodape: 12, folgaV: 4,
+    /* ⚠ SEM barra de topo, SEM "USO INTERNO" nas folhas (só o check-list é interno) e SEM coluna lateral de legenda/símbolos/notas gerais/pendências (a referência não tem; 21/12/2026):
+       o desenho usa a LARGURA TODA; o quadro (revestimentos, legendas) fica à direita do desenho, dentro da área. As pendências vão para o CHECK-LIST. */
     /* a paleta padrão da casa — só vale quando a obra não cadastrou a dela */
     paletaPadrao: { primaria: "#2E4050", secundaria: "#D4C3A0", fundo: "#F1EDE4" },
     /* penas e cores de GRAFICAÇÃO do caderno (pedido do Rogério, 15/11/2026): RGB e espessura em mm */
@@ -106,9 +107,9 @@
 
   /* ------------------------------------------------------------ a geometria que o motor das pranchas desenha: a ÁREA DA PÁGINA DO CADERNO */
   function geometria() {
-    var W = K.A3[0], H = K.A3[1], x0 = K.margem, y0 = K.cabecalho + K.folgaV, y1 = H - K.rodape - K.folgaV, xCol = W - K.margem - K.colNotas;
-    return { papel: { w: W, h: H }, moldura: { x: x0, y: y0, w: W - 2 * x0, h: y1 - y0 }, area: { x: x0, y: y0, w: xCol - 4 - x0, h: y1 - y0 },
-      coluna: { x: xCol, y: y0, w: K.colNotas, h: y1 - y0 }, carimbo: { x: xCol, y: y1, w: K.colNotas, h: 0 } };
+    var W = K.A3[0], H = K.A3[1], x0 = K.margemEsq, y0 = K.topo, y1 = H - K.rodape - K.folgaV, xDir = W - K.margem;
+    return { papel: { w: W, h: H }, moldura: { x: x0, y: y0, w: xDir - x0, h: y1 - y0 }, area: { x: x0, y: y0, w: xDir - x0, h: y1 - y0 },
+      coluna: { x: xDir, y: y0, w: 0, h: y1 - y0 }, carimbo: { x: x0, y: y1, w: xDir - x0, h: 0 }, semColuna: true };
   }
 
   /* ------------------------------------------------------------ nome do arquivo: PE_<CLIENTE>_<CONTEÚDO>_R<nn> */
@@ -116,6 +117,27 @@
   function nomeArquivo(op, conteudo) {
     var o = op || {}, rev = txt(o.revisao).trim().toUpperCase() || "R00", m = /(\d+)/.exec(rev), nn = m ? dois(+m[1]) : "00";
     return "PE_" + slug(o.proprietario || o.contratante, "CLIENTE") + "_" + slug(conteudo || "CADERNO EXECUTIVO ARQUITETURA", "CADERNO") + "_R" + nn;
+  }
+
+  /* ------------------------------------------------------------ a SÉRIE DAS PRANCHAS (a numeração da referência; 21/12/2026)
+     000 capa · 002 índice · 100 layout · 101 perspectivas ou construir/demolir · 102 construtiva · 103 paginação de piso · 104 luminotécnico · 105 elétrico/forro · 106-107 vistas ·
+     108 hidráulico · 109 ar-condicionado · 200 vistas e pintura · 400 áreas molhadas (402.. banheiro, 410 cozinha, 412 paginação de parede, 413 lavanderia) · 500 marcenaria · 600 marmoraria ·
+     700 esquadrias. O que a referência não tem e o OrçaPRO tem: 010 situação, 300 cortes, 310 fachadas. O carimbo mostra esse número em PRANCHA e o índice da 002 também.
+     CONTRATO COM A OUTRA FRENTE: planejar({ id, tipo, titulo, serie: 402 }) manda a série; sem `serie`, vale a base do TIPO (tabela abaixo; tipo novo → 900). Número já usado SOBE
+     até o próximo livre (nunca repete: a prancha é achada pelo número). */
+  var SERIE = { capa: 0, "cp-inicio": 2, situacao: 10, planta: 100, renders: 101, "cp-cd": 101, "cp-construtiva": 102, "cp-piso": 103, "cp-lumino": 104, "cp-eletrico": 105, forro: 105, "cp-forro": 105,
+    "cp-hidro": 108, "cp-clima": 109, pontos: 110, "vistas-int": 200, cortes: 300, fachadas: 310, "fachadas-det": 311, "paredes-det": 320, escada: 330, guarda: 331, sacada: 332, gas: 333, lareira: 334, churrasqueira: 335,
+    molhada: 402, "pag-parede": 412, marcenaria: 500, marmoraria: 600, esquadrias: 700, "mapa-portas": 701, "mapa-janelas": 702, "esq-item": 710, checklist: 999 };
+  function serieDe(p, usadas) {
+    var base = p.serie != null && isFinite(+p.serie) ? +p.serie : (SERIE[p.tipo] != null ? SERIE[p.tipo] : 900), k = base;
+    while (usadas[k]) k++;
+    usadas[k] = 1; return k;
+  }
+  function serieTxt(k) { var s = String(k); while (s.length < 3) s = "0" + s; return s; }
+  /* PAVIMENTO VAZIO NÃO GERA FOLHA (revisão do dono, 21/12/2026: o NÍVEL 3 com 0 m² saiu em planta e esquadria em branco; o NÍVEL 4 só com um quadrado solto):
+     sem parede (fora o muro), sem ambiente e sem esquadria no pavimento → não entra. */
+  function pavVazio(d, i) {
+    return !(arr(d.paredes).some(function (w) { return w.pav === i && !w.muro && w.status !== "demolido"; }) || arr(d.ambientes).some(function (a) { return a.pav === i && a.status !== "demolido"; }) || arr(d.vaos).some(function (v) { return v.pav === i && v.status !== "demolido"; }));
   }
 
   /* ------------------------------------------------------------ o que o modelo tem (decide as páginas CONDICIONAIS) */
@@ -180,22 +202,19 @@
   }
   function estiloCaderno(op) {
     var E = DS().estilo(op.padrao), P = K.pena;
-    var cc0 = E.camadas["MET-COTA"] || {}; E.camadas["MET-COTA"] = { mm: cc0.mm, dash: cc0.dash || null, cor: K.corCota };   /* cotas vermelhas no caderno (spec: plantas, vistas, marcenaria, marmoraria, esquadrias) */
+    var cc0 = E.camadas["MET-COTA"] || {}; E.camadas["MET-COTA"] = { mm: 0.13, dash: null, cor: K.corCota };   /* cotas vermelhas no caderno, linha fina de 0,13 mm (spec: plantas, vistas, marcenaria, marmoraria, esquadrias) */
+    E.camadas["ARQ-HACHURA-CAD"] = { mm: 0.13, dash: null, cor: "#E9E9E9" };   /* a hachura da parede EXISTENTE: cinza-clara a 45° (js/arqdesenho.js paredesPlantaCaderno) */
     E.camadas["CAD-CHAMADA"] = { mm: P.chamadaMm, dash: P.chamadaTraco, cor: P.chamada };
     E.camadas["CAD-FORRO"] = { mm: P.forroMm, dash: null, cor: P.forro };
     E.camadas["CAD-VISTA"] = { mm: P.vista, dash: null, cor: "#000" };
     return E;
   }
 
-  /* ---- cabeçalho e rodapé (D de página inteira, conferido à parte) */
-  function faixas(D, W, H, pal, ctx, titulo, pag, tot, capa) {
-    D.add('<rect x="0" y="0" width="' + n(W) + '" height="' + n(K.cabecalho) + '" fill="' + pal.primaria + '" stroke="none"/>');
-    D.texto(K.margem, K.cabecalho / 2, titulo, 5, { meio: true, cor: pal.sobreFaixa, peso: 0.3 });
-    D.texto(W - K.margem, K.cabecalho / 2, "ARQUITETURA - CADERNO EXECUTIVO", 3, { meio: true, al: "D", cor: pal.acento, peso: 0.2 });
-    /* o rodapé é o CARIMBO em faixa (js/arqcadcarimbo.js): título, número e total da prancha, obra, cliente, autor, endereço, data, logo e contatos */
+  /* ---- rodapé: SÓ o carimbo em faixa (js/arqcadcarimbo.js). A barra escura de topo e o "USO INTERNO" saíram (a referência não tem; só o check-list é interno e diz isso no próprio título).
+     ctx.prancha = o número da prancha na série (000, 102…), que o carimbo mostra em PRANCHA. */
+  function faixas(D, W, H, pal, ctx, titulo, pag, tot, capa, prancha) {
     var CC = dep("ArqCadCarimbo", "./arqcadcarimbo.js");
-    if (CC) CC.desenhar(D, W, H, { op: ctx.op, pagina: pag, total: tot, titulo: titulo });
-    if (ctx.interno) D.texto(W / 2 + 8, K.cabecalho / 2, "USO INTERNO", 2.8, { meio: true, cor: pal.acento, peso: 0.2 });
+    if (CC) CC.desenhar(D, W, H, { op: ctx.op, pagina: pag, total: tot, titulo: titulo, prancha: prancha });
   }
   /* QR opcional no rodapé (o mesmo desenhador do hidro, quando o app o oferece) */
   function qrRodape(D, W, H, op) {
@@ -209,40 +228,28 @@
   }
 
   /* ================================================================ PÁGINAS QUE SÓ O CADERNO TEM */
-  /* ---- capa e índice */
+  /* ---- capa (prancha 000): folha BRANCA no padrão da folha (a referência não tem capa de escritório desenhada: nada de bloco colorido). O índice NÃO fica aqui: está só na 002.
+     Título "CADERNO EXECUTIVO DE ARQUITETURA", obra, proprietário, revisão e data; o carimbo em faixa vem depois (finalPag). */
+  var AVISO_CAPA_EMPRESA = "Capa: empresa não cadastrada: informe o nome da empresa.";
   function desenharCapa(D, W, H, pal, ctx, indice, T) {
-    D.add('<rect x="0" y="0" width="' + n(W) + '" height="' + n(H) + '" fill="' + pal.fundo + '" stroke="none"/>');
-    var wP = 150;
-    D.add('<rect x="0" y="0" width="' + n(wP) + '" height="' + n(H) + '" fill="' + pal.primaria + '" stroke="none"/>');
-    D.add('<polygon points="0,' + n(H * 0.7) + " " + n(wP) + "," + n(H * 0.7) + " " + n(wP) + "," + n(H * 0.7 + 18) + " 0," + n(H * 0.7 + 40) + '" fill="' + pal.acento + '" stroke="none"/>');
-    var x0 = K.margem + 4, tx = pal.sobreFaixa;
-    /* ⚠ ACHADO 6 da revisão adversarial 3 (20/12/2026): sem empresa cadastrada a capa imprimia "RA ENGENHARIA ESPECIAL LTDA" — nome de empresa inventado no documento de outro cliente. Agora: "EMPRESA: informe" em vermelho. */
-    if (ctx.empresa) D.texto(x0, 30, ctx.empresa, 4.6, { cor: pal.acento, peso: 0.2 });
-    else { D.texto(x0, 30, "EMPRESA: informe", 4.6, { cor: VERMELHO, peso: 0.2 }); if (ctx.avisos) ctx.avisos.push("Capa: empresa não cadastrada: informe o nome da empresa."); }
-    D.texto(x0, 78, "CADERNO EXECUTIVO", 12, { cor: tx, peso: 0.5 });
-    D.texto(x0, 94, "DE ARQUITETURA", 12, { cor: tx, peso: 0.5 });
-    D.texto(x0, 112, "Projeto executivo - uma página por assunto", 3.6, { cor: pal.acento, peso: 0.15 });
-    var y = H * 0.7 + 52;
-    function campo(rot, val, cor) { D.texto(x0, y, rot, 2.4, { cor: pal.acento }); D.texto(x0, y + 5.2, val || "informe", 3.8, { cor: val ? tx : "#ff9a9a", peso: 0.15 }); y += 13; }
-    y = H * 0.7 + 50;
-    campo("OBRA", ctx.obra && ctx.obra !== "Obra" ? ctx.obra : "", tx);
-    campo("PROPRIETÁRIO", ctx.proprietario, tx);
-    campo("REVISÃO / DATA", ctx.rev + " - " + ctx.data, tx);
-    /* índice */
-    var xi = wP + 14, yi = K.margem + 8, wi = W - xi - K.margem;
-    D.texto(xi, yi + 5, "ÍNDICE", 7, { cor: pal.primaria, peso: 0.4 });
-    D.add('<line x1="' + n(xi) + '" y1="' + n(yi + 9) + '" x2="' + n(xi + wi) + '" y2="' + n(yi + 9) + '" stroke="' + pal.primaria + '" stroke-width="0.35"/>');
-    var nCol = Math.max(1, Math.ceil(indice.length / K.linhasIndiceMax)), wCol = (wi - (nCol - 1) * 8) / nCol, passo = Math.min(8.6, (H - yi - 30 - K.margem) / Math.min(K.linhasIndiceMax, indice.length || 1)), yL = yi + 20;
-    indice.forEach(function (it, i) {
-      var col = Math.floor(i / K.linhasIndiceMax), lin = i % K.linhasIndiceMax, xx = xi + col * (wCol + 8), yy = yL + lin * passo;
-      D.texto(xx, yy, dois(it.pagina), 3.4, { cor: pal.primaria, peso: 0.3 });
-      D.texto(xx + 9, yy, it.titulo, 3.1, { cor: "#1a1a1a" });
-      D.add('<line x1="' + n(xx) + '" y1="' + n(yy + 2) + '" x2="' + n(xx + wCol) + '" y2="' + n(yy + 2) + '" stroke="#cfcfcf" stroke-width="0.12"/>');
-    });
-    var yE = H - K.margem - 14;
-    D.texto(xi, yE, "Responsável técnico: " + (ctx.responsavel ? ctx.responsavel + (ctx.registro ? " - " + ctx.registro : "") : "informe"), 3, { cor: ctx.responsavel ? "#1a1a1a" : VERMELHO });
-    if (ctx.local) D.texto(xi, yE + 6, ctx.local, 2.8, { cor: "#444" });
-    void T;
+    var x0 = K.margemEsq + 14, y = 70, ES0 = ES();
+    /* ⚠ sem empresa cadastrada a capa NÃO inventa nome (revisão adversarial 3, 20/12/2026): "EMPRESA: informe" em vermelho. */
+    if (ctx.empresa) D.texto(x0, 34, ctx.empresa.toUpperCase(), 4, { cor: "#404040" });
+    else { D.texto(x0, 34, "EMPRESA: informe", 4, { cor: VERMELHO }); if (ctx.avisos && ctx.avisos.indexOf(AVISO_CAPA_EMPRESA) < 0) ctx.avisos.push(AVISO_CAPA_EMPRESA); }
+    D.texto(x0, y, "CADERNO EXECUTIVO", 12, { negrito: true });
+    D.texto(x0, y + 15, "DE ARQUITETURA", 12, { negrito: true });
+    D.add('<line x1="' + n(x0) + '" y1="' + n(y + 21) + '" x2="' + n(x0 + 150) + '" y2="' + n(y + 21) + '" stroke="#000" stroke-width="0.35"/>');
+    D.texto(x0, y + 30, "PROJETO EXECUTIVO", 4, { cor: "#404040" });
+    var yy = y + 62;
+    function campo(rot, val) { D.texto(x0, yy, rot, 2.2, { cor: "#404040" }); D.texto(x0, yy + 6.2, val || "informe", 4.2, { negrito: true, cor: val ? "#000" : VERMELHO }); yy += 17; }
+    campo("OBRA", ctx.obra && ctx.obra !== "Obra" ? ctx.obra.toUpperCase() : "");
+    campo("PROPRIETÁRIO", ctx.proprietario ? ctx.proprietario.toUpperCase() : "");
+    campo("REVISÃO", ctx.rev);
+    campo("DATA", ctx.data);
+    var yE = H - K.rodape - K.folgaV - 14;
+    D.texto(x0, yE, "RESPONSÁVEL TÉCNICO: " + (ctx.responsavel ? (ctx.responsavel + (ctx.registro ? " - " + ctx.registro : "")).toUpperCase() : "informe"), 2.8, { cor: ctx.responsavel ? "#000" : VERMELHO });
+    if (ctx.local) D.texto(x0, yE + 6, ctx.local.toUpperCase(), 2.6, { cor: "#404040" });
+    void indice; void T; void ES0; void pal;
   }
 
   /* ---- mapas de portas e janelas: uma linha por SIGLA (tipo = família + tipo + tamanho) */
@@ -265,10 +272,13 @@
     var w = null; arr(dados.paredes).forEach(function (p) { if (v && !w && p.id === v.parede) w = p; });
     return w;
   }
-  function simboloPlanta(D, q, cx, y0, wParede, k) {
-    var L = num(q.largura, 0.8) * k, t = Math.max(2.4, wParede * k), xa = cx - L / 2 - 9, xb = cx + L / 2, pocheCor = K.pena.paredeHachuraEsq;
+  /* wMax (mm): a largura da célula do mapa; o símbolo (vão + os dois trechos de parede) é ESCALADO para caber nela — o J04 de 3 m vazava sobre a coluna vizinha (21/12/2026) */
+  function simboloPlanta(D, q, cx, y0, wParede, k, wMax) {
+    var f = 1, bw = 9, L0 = num(q.largura, 0.8) * k;
+    if (wMax && L0 + 2 * bw > wMax) f = Math.max(0.15, wMax / (L0 + 2 * bw));
+    var L = L0 * f, t = Math.max(2.4 * f, wParede * k * f), xa = cx - L / 2 - bw * f, xb = cx + L / 2, pocheCor = K.pena.paredeHachuraEsq;
     function bloco(x, w) { D.fundo(x, y0, w, t, pocheCor); D.ret(x, y0, w, t, "ARQ-PAREDE"); }
-    bloco(xa, 9); bloco(xb, 9);
+    bloco(xa, bw * f); bloco(xb, bw * f);
     if (q.tipo === "porta") {
       var corre = /correr/i.test(txt(q.famId) + " " + txt(q.nome));
       if (corre) { D.ret(cx - L / 2, y0 + 0.2, L * 0.55, 0.9, "ARQ-BATENTE"); D.ret(cx - L * 0.05, y0 + t - 1.1, L * 0.55, 0.9, "ARQ-BATENTE"); }
@@ -315,7 +325,7 @@
       celTxt("TIPO DE ABERTURA", tp || "informe", tp ? null : VERMELHO);
       celTxt("MATERIAL", txt(q.material) || "informe", txt(q.material) ? null : VERMELHO);
       celTxt("ACAB. INT.", "informe", VERMELHO); celTxt("ACAB. EXT.", "informe", VERMELHO);
-      var yb = y + hl - 11 - 0; simboloPlanta(D, q, ctr("SÍMBOLO EM PLANTA"), y + 6, par ? par.espessura : 0.15, k);
+      var yb = y + hl - 11 - 0; simboloPlanta(D, q, ctr("SÍMBOLO EM PLANTA"), y + 6, par ? par.espessura : 0.15, k, cel["SÍMBOLO EM PLANTA"].w - 4);
       elevacao(D, q, ctr("VISTA FRONTAL (1:50)"), yb, k);
       if (q.dimPadrao) D.texto(x0 + cel["L x A (cm)"].x + cel["L x A (cm)"].w / 2, y + hl / 2 + 4.6, "conferir medida", T.tabela * 0.8, { al: "C", cor: VERMELHO });
       D.linha(x0, y + hl, x0 + w, y + hl, "ARQ-TABELA"); y += hl; tot++;
@@ -382,27 +392,90 @@
     });
     it("11 Pontos", "Pontos elétricos e hidráulicos do modelo", tem("pontos"), "o modelo não traz pontos: a página não sai");
     it("12 Renders", "Fotos do 3D", tem("renders"), "3D fechado: abra o modelo para gerar as imagens");
-    it("Conferência", "Nenhum texto sobreposto em nenhuma página", st.verificacaoTotal === 0, st.verificacaoTotal + " ocorrência(s)");
+    /* ⚠ revisão Codex 21/12, item 8: o item só é marcado depois de conferir TODAS as páginas (capa, índice, folhas, carimbos e o próprio check-list). Antes de conferir a última, a marca não sai e a
+       observação diz quais páginas já foram conferidas; com ocorrência, diz quais páginas. st.paginasConferidas = números já conferidos; st.paginasTotal = quantas páginas o caderno tem. */
+    var conf0 = arr(st.paginasConferidas), tot0 = st.paginasTotal || 0, todasConf = tot0 > 0 && conf0.length >= tot0, oc0 = arr(st.paginasOcorrencia);
+    it("Conferência", "Nenhum texto sobreposto em nenhuma página", todasConf && st.verificacaoTotal === 0,
+       !todasConf ? "conferência incompleta: só as páginas " + (conf0.join(", ") || "(nenhuma)") + " foram conferidas" : st.verificacaoTotal + " ocorrência(s)" + (oc0.length ? " nas páginas " + oc0.join(", ") : ""));
     return L;
   }
-  function desenharChecklist(c, D, itens) {
-    var A = c.A, d = DS(), T = D.E.T, hT = d.titulo(D, A.x + 4, A.y + 2, "CHECK-LIST DE ENTREGA - USO INTERNO", "SEM ESCALA", 1), x = A.x + 4, y = A.y + 2 + hT + 6, passo = Math.min(5.6, (A.h - hT - 14) / Math.max(1, itens.length + 3)), wTxt = A.w - 80;
-    var feitos = itens.filter(function (i) { return i.ok; }).length;
-    D.texto(x, y, feitos + " de " + itens.length + " itens conferidos pelo modelo. Marca automática: onde o modelo comprova; o resto é pendência.", T.tabela, {}); y += passo * 1.4;
-    var gAnt = "";
-    itens.forEach(function (i) {
-      if (i.grupo !== gAnt) { D.texto(x, y, i.grupo.toUpperCase(), T.tabelaCab, { peso: 0.25 }); gAnt = i.grupo; y += passo; }
-      D.ret(x + 2, y - 3, 3.4, 3.4, "ARQ-TABELA");
-      if (i.ok) { D.linha(x + 2.5, y - 1.3, x + 3.5, y - 0.2, "ARQ-FINA"); D.linha(x + 3.5, y - 0.2, x + 5.1, y - 2.8, "ARQ-FINA"); }
-      D.texto(x + 8, y, i.rotulo, T.tabela, { cor: i.ok ? null : "#000" });
-      if (!i.ok && i.obs) D.texto(x + 8 + wTxt * 0.55, y, "PENDENTE: " + i.obs, T.tabela * 0.9, { cor: VERMELHO });
-      y += passo;
+  /* ---- PENDÊNCIAS que saíram das folhas (o texto vermelho "sem lugar", "o modelo não traz"…) → o check-list, agrupadas por prancha. O que falta de dado continua "informe"
+     em vermelho no próprio campo da folha; aqui fica o que a pessoa tem de resolver antes de emitir. */
+  function pendenciasPorPrancha(final, porId) {
+    var out = [];
+    final.forEach(function (p) {
+      var f = porId[p.id]; if (!f) return;
+      var L = arr(f.avisos).map(function (t) { return txt(t).replace(/^(Folha|Página)\s+[^:(]*(\([^)]*\))?:\s*/, ""); });
+      arr(f.res && f.res.pendencias).forEach(function (q) { if (q && q.texto) L.push(txt(q.texto)); });
+      var vistos = {}; L = L.filter(function (t) { if (!t || vistos[t]) return false; vistos[t] = 1; return true; });
+      if (L.length) out.push({ numero: p.numero, titulo: p.titulo, itens: L });
     });
-    return { escala: "SEM ESCALA", feitos: feitos, total: itens.length };
+    return out;
+  }
+  /* ⚠ revisão Codex 21/12, item 9: o aviso que não pertence a nenhuma folha gerada (ponto sem pavimento descartado da tabela, página que não saiu, aviso do modelo) ficava só na lista geral e
+     nunca chegava ao check-list impresso. Aqui sobra o que NÃO está nos avisos das folhas que entraram no caderno; vai para a seção GERAL do check-list. */
+  function avisosGerais(avisos, final, porId) {
+    var nas = {}, out = [], vistos = {};
+    final.forEach(function (p) { var f = porId[p.id]; if (f) arr(f.avisos).forEach(function (t) { nas[t] = (nas[t] || 0) + 1; }); });
+    arr(avisos).forEach(function (t) {
+      if (nas[t] > 0) { nas[t]--; return; }
+      var s0 = txt(t).trim(); if (!s0 || vistos[s0]) return; vistos[s0] = 1; out.push(s0);
+    });
+    return out;
+  }
+  var CK = { h: 2.3, passo: 4.6, topo: 26 };
+  function linhasChecklist(c, itens, pend, aw, gerais) {
+    var colW = (aw - 14) / 2, linhas = [], gAnt = "", feitos = itens.filter(function (i) { return i.ok; }).length, AP0 = AP();
+    itens.forEach(function (i) {
+      if (i.grupo !== gAnt) { linhas.push({ k: "grupo", t: i.grupo.toUpperCase() }); gAnt = i.grupo; }
+      linhas.push({ k: "item", ok: i.ok, t: i.rotulo, obs: !i.ok && i.obs ? i.obs : "" });
+    });
+    if (pend.length) {
+      linhas.push({ k: "grupo", t: "PENDÊNCIAS QUE SAÍRAM DAS FOLHAS (POR PRANCHA)" });
+      pend.forEach(function (q) {
+        linhas.push({ k: "grupo2", t: "PRANCHA " + q.numero + " - " + q.titulo });
+        q.itens.forEach(function (t0) { AP0.quebrar("- " + t0, CK.h, colW - 8).forEach(function (ln, j) { linhas.push({ k: "pend", t: j ? "  " + ln : ln }); }); });
+      });
+    }
+    if (arr(gerais).length) {
+      linhas.push({ k: "grupo", t: "GERAL (AVISOS DO CADERNO QUE NÃO SÃO DE UMA FOLHA)" });
+      gerais.forEach(function (t0) { AP0.quebrar("- " + t0, CK.h, colW - 8).forEach(function (ln, j) { linhas.push({ k: "pend", t: j ? "  " + ln : ln }); }); });
+    }
+    return { linhas: linhas, feitos: feitos, total: itens.length, itens: itens, pendencias: pend, gerais: arr(gerais) };
+  }
+  function paginarChecklist(linhas, ah) {
+    var col = Math.max(8, Math.floor((ah - CK.topo - 6) / CK.passo)), cap = col * 2, pgs = [], i;
+    for (i = 0; i < linhas.length; i += cap) pgs.push(linhas.slice(i, i + cap));
+    if (!pgs.length) pgs.push([]);
+    pgs.col = col; return pgs;
+  }
+  function desenharChecklist(c, D, linhasPag, k, nPag, ck) {
+    var A = c.A, x0 = A.x + 6, y0 = A.y + 8, colW = (A.w - 14) / 2, col = Math.max(8, Math.floor((A.h - CK.topo - 6) / CK.passo));
+    D.texto(x0, y0 + 4, "CHECK-LIST DE ENTREGA - USO INTERNO" + (nPag > 1 ? " (" + (k + 1) + "/" + nPag + ")" : ""), 5, { negrito: true });
+    D.add('<line x1="' + n(x0) + '" y1="' + n(y0 + 6.2) + '" x2="' + n(x0 + 150) + '" y2="' + n(y0 + 6.2) + '" stroke="#000" stroke-width="0.13"/>');
+    D.texto(x0, y0 + 11, ck.feitos + " de " + ck.total + " itens conferidos pelo modelo. Marca automática: onde o modelo comprova; o resto é pendência. As pendências das folhas estão no fim, por prancha.", 2.4, {});
+    linhasPag.forEach(function (ln, i) {
+      var cc = Math.floor(i / col), r = i % col, x = x0 + cc * (colW + 8), y = A.y + CK.topo + 6 + r * CK.passo;
+      if (ln.k === "grupo") D.texto(x, y, ln.t, 2.6, { negrito: true });
+      else if (ln.k === "grupo2") D.texto(x + 2, y, ln.t, 2.4, { negrito: true, cor: "#404040" });
+      else if (ln.k === "pend") D.texto(x + 6, y, ln.t, CK.h, { cor: VERMELHO });
+      else {
+        D.ret(x + 2, y - 2.8, 3.2, 3.2, "ARQ-TABELA");
+        if (ln.ok) { D.linha(x + 2.5, y - 1.2, x + 3.4, y - 0.1, "ARQ-FINA"); D.linha(x + 3.4, y - 0.1, x + 4.9, y - 2.6, "ARQ-FINA"); }
+        var hh = CK.h, tt = ln.t, tw = DS().largTexto(tt, hh);
+        D.texto(x + 8, y, tt, hh, {});
+        if (ln.obs) { var ho = Math.min(2.1, hh), xo = x + 8 + tw + 4, t2 = "PENDENTE: " + ln.obs; while (ho > 1.4 && xo + DS().largTexto(t2, ho) > x + colW) ho -= 0.1; D.texto(xo, y, t2, ho, { cor: VERMELHO }); }
+      }
+    });
+    return { escala: "SEM ESCALA", feitos: ck.feitos, total: ck.total };
   }
 
   /* ================================================================ O GERADOR */
+  /* ⚠ PADRÃO DE EXECUÇÃO DA EMPRESA, NÃO LEITURA DO MODELO (revisão Codex 21/12, item 7): as três frases são o padrão da RA e ficam; o cabeçalho diz que é padrão a conferir no projeto
+     hidrossanitário. Quando o modelo traz a peça de registro (valvula_bloqueio) com altura, a altura LIDA é impressa abaixo (registrosLidos). */
   var QDTS = { notaRegistro: [
+    "PADRÃO DE EXECUÇÃO (conferir no projeto hidrossanitário):",
+    "Padrão de execução da empresa; não foi lido do modelo.",
     "Registros de água: dentro do box nos banheiros.",
     "Lavabos: o registro fica na parede contrária à da bacia e à da cuba.",
     "Cozinha e gourmet: o registro fica a 2,10 m de altura, sobre a geladeira."] };
@@ -412,17 +485,45 @@
     if (!AQm || !AQm._cad) return { ok: false, paginas: [], avisos: ["js/arqpranchas.js não carregou: o caderno executivo precisa dos desenhos das pranchas."] };
     if (!DS() || !AP() || !PL() || !CT() || !QD()) return { ok: false, paginas: [], avisos: ["Os motores de desenho de arquitetura não carregaram (js/arq*.js)."] };
     var geo = geometria(), pal = paletaDe(op), completa = op.versao !== "cliente" && op.completa !== false;
-    var ESm = ES(), esc0 = ESm && ESm.escalaComEspaco, cor0 = ESm && ESm.corCota, r;
-    if (ESm) { ESm.escalaComEspaco = true; ESm.corCota = K.corCota; }   /* só durante a geração do caderno: as outras pranchas seguem com 1/50 e cota preta */
-    try { r = AQm._cad(modelo, op, geo, function (c, F) { return montar(modelo, op, geo, pal, completa, c, F); }); }
-    finally { if (ESm) { ESm.escalaComEspaco = esc0; ESm.corCota = cor0; } }
+    var ESm = ES(), esc0 = ESm && ESm.escalaComEspaco, cor0 = ESm && ESm.corCota, cm0 = ESm && ESm.cotaCm, tq0 = ESm && ESm.tiqueInclinado, pr0 = ESm && ESm.paredeCaderno, DSm = DS(), tp0 = DSm && DSm.K.topoPlanta, r;
+    /* ⚠ SÓ durante a geração do caderno (as outras pranchas seguem com 1/50, cota preta em metros, tique com ponto e cruz, parede com poché, título no alto): cota vermelha em
+       CENTÍMETROS sem unidade com tique inclinado, parede branca com linha de camada e a planta sem os 16 mm reservados ao título (o título vai embaixo). Restaurado no finally. */
+    if (ESm) { ESm.escalaComEspaco = true; ESm.corCota = K.corCota; ESm.cotaCm = true; ESm.tiqueInclinado = true; ESm.paredeCaderno = true; }
+    if (DSm) DSm.K.topoPlanta = 4;
+    try {
+      /* ⚠ a tabela de pontos tem as páginas que as linhas EFETIVAMENTE impressas pedem (revisão Codex 21/12, volta 2, itens 2 e 3): o plano nasce antes do desenho, então, se a última
+         página planejada não deu conta, o caderno é refeito com mais continuações (op._pontosPartes) até todos os pontos terem uma linha. Só cresce; no máximo 12 refeitas. */
+      var hint = {}, volta, mudou, op1;
+      for (volta = 0; volta < 13; volta++) {
+        op1 = op; if (volta) { op1 = {}; Object.keys(op).forEach(function (k0) { op1[k0] = op[k0]; }); op1._pontosPartes = hint; }
+        r = AQm._cad(modelo, op1, geo, function (c, F) { return montar(modelo, op1, geo, pal, completa, c, F); });
+        mudou = false;
+        if (r && r.ok !== false && r.pontosRel) Object.keys(r.pontosRel).forEach(function (pv) {
+          var rl = r.pontosRel[pv], ult = rl.pgs[rl.partes - 1], falta = ult ? rl.total - ult.fim : 0, cap = rl.partes > 1 && ult ? ult.fim - ult.ini : PONTOS_LN;
+          if (ult && falta > 0) { hint[pv] = rl.partes + Math.max(1, Math.ceil(falta / Math.max(1, Math.min(PONTOS_LN, cap)))); mudou = true; }
+        });
+        if (!mudou) break;
+      }
+    }
+    finally { if (ESm) { ESm.escalaComEspaco = esc0; ESm.corCota = cor0; ESm.cotaCm = cm0; ESm.tiqueInclinado = tq0; ESm.paredeCaderno = pr0; } if (DSm) DSm.K.topoPlanta = tp0; }
     if (!r || r.ok === false) return { ok: false, paginas: [], avisos: arr(r && r.avisos) };
     return r;
   }
 
   function montar(modelo, op, geo, pal, completa, c, F) {
     var E = estiloCaderno(op), d = c.dados, avisos = c.avisos, A = geo.area, W = geo.papel.w, H = geo.papel.h, janela = [A.x - 1, A.y - 1, A.x + A.w + 1, A.y + A.h + 1];
-    c.E = E; c.emBlocos = true;   /* o quadro de esquadrias tem páginas próprias (mapas) */
+    /* ⚠ NUMERAÇÃO DOS AMBIENTES DO CADERNO: de 1, na ordem da planta (pavimento, depois a ordem do modelo). O número automático do BIM herda a contagem de todos os ambientes do projeto
+       e saía 2..5 (o 1 era um ambiente que não está nesta lista). Número digitado pelo autor (numeroManual) NÃO se mexe, e o automático pula os que ele já ocupou. A planta, o quadro de áreas e as
+       vistas leem o mesmo c.depois/c.antes: um só número por ambiente em todo o caderno. */
+    (function () {
+      var amb = arr(c.depois && c.depois.ambientes), usados = {}, mapa = {}, prox = 1;
+      amb.forEach(function (a) { if (a.numeroManual && txt(a.numero)) usados[txt(a.numero)] = 1; });
+      amb.slice().sort(function (a, b) { return (a.pav || 0) - (b.pav || 0) || amb.indexOf(a) - amb.indexOf(b); }).forEach(function (a) {
+        if (a.numeroManual) return; while (usados[String(prox)]) prox++; mapa[a.id] = String(prox); usados[String(prox)] = 1; prox++;
+      });
+      [c.depois, c.antes].forEach(function (S) { arr(S && S.ambientes).forEach(function (a) { if (!a.numeroManual && mapa[a.id] != null) a.numero = mapa[a.id]; }); });
+    })();
+    c.E = E; c.emBlocos = true; c.avaliarFam = modelo && modelo.avaliarFam; c.modelo = modelo; c.tituloEmbaixo = true;   /* cortes, fachadas e esquadrias: título EMBAIXO (padrão do e-book); c.modelo: o DET. INSTALAÇÕES das áreas molhadas lê os conectores das famílias */   /* a folha hidráulica lê os conectores das louças (BIMInst.conectoresDoEstado) */   /* o quadro de esquadrias tem páginas próprias (mapas) */
     var fonte = "Arial, Helvetica, 'Liberation Sans', sans-serif";   /* o caderno é em Arial (spec); as larguras medidas em Verdana sobram, nunca faltam */
     var emp = op.empresa, empNome = emp && typeof emp === "object" ? txt(emp.nome) : txt(emp);
     var ctx = { empresa: empNome, obra: txt(op.obra) || "Obra", proprietario: txt(op.proprietario), local: txt(op.local), rev: txt(c.cfg.revisao) || "R00", data: txt(op.data).trim() || hoje(), responsavel: txt(op.responsavel), registro: txt(op.registro), interno: completa, op: op, avisos: avisos };
@@ -431,10 +532,10 @@
     function planejar(o) { plano.push(o); return o; }
 
     /* ---- 1) o PLANO das páginas (o índice e os números dependem dele, por isso vem antes do desenho) */
-    planejar({ id: "capa", tipo: "capa", titulo: "CAPA E ÍNDICE" });
+    planejar({ id: "capa", tipo: "capa", titulo: "CAPA" });
     if (CPl()) CPl().planejarInicio(planejar);
     planejar({ id: "situacao", tipo: "situacao", titulo: "SITUAÇÃO E LOCALIZAÇÃO - QUADRO DE ÁREAS" });
-    pavs.forEach(function (pv, i) { planejar({ id: "planta-" + i, tipo: "planta", pav: i, titulo: "PLANTA-BAIXA" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
+    pavs.forEach(function (pv, i) { if (pavVazio(d, i)) return; planejar({ id: "planta-" + i, tipo: "planta", pav: i, titulo: "PLANTA-BAIXA" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
     if (CPl()) CPl().planejar(planejar, d, pavs, modelo && modelo.estado);   /* construir e demolir, construtiva, piso, luminotécnico, elétrico, forro, hidráulico e ar-condicionado */
     arr(c.cortes).forEach(function (ct, i) { planejar({ id: "cortes-" + i, tipo: "cortes", ct: ct, titulo: "CORTE " + ct.letra + ct.letra }); });   /* um corte por página: ganha escala */
     planejar({ id: "fachadas", tipo: "fachadas", titulo: "FACHADAS" });
@@ -450,7 +551,7 @@
     var nSemCam = CPAR() ? CPAR().semCamadas(modelo, d) : 0;
     if (nSemCam) avisos.push("Detalhamento de paredes: " + nSemCam + " parede(s) sem tipo com camadas no modelo não entram (nada é inventado).");
     var esq = arr(d.esquadrias), portas = esq.filter(function (q) { return q.tipo === "porta"; }), janelas = esq.filter(function (q) { return q.tipo === "janela"; });
-    if (esq.length) pavs.forEach(function (pv, i) { planejar({ id: "esquadrias-" + i, tipo: "esquadrias", pav: i, titulo: "PLANTA-BAIXA DE ESQUADRIAS" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
+    if (esq.length) pavs.forEach(function (pv, i) { if (pavVazio(d, i)) return; planejar({ id: "esquadrias-" + i, tipo: "esquadrias", pav: i, titulo: "PLANTA-BAIXA DE ESQUADRIAS" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
     var hMapa = A.h - 40;
     [["mapa-portas", "MAPA DE PORTAS", portas, false], ["mapa-janelas", "MAPA DE JANELAS", janelas, true]].forEach(function (m) {
       if (!m[2].length) return;
@@ -461,10 +562,10 @@
     if (CESQ()) CESQ().itens(d).forEach(function (q) { planejar({ id: "esq-item-" + q.cod, tipo: "esq-item", titulo: "DETALHAMENTO DE ESQUADRIA - " + q.cod, q: q }); });
     /* VISTAS INTERNAS POR AMBIENTE (js/arqcadambientes.js, sobre o motor de elevação interna de js/arqinteriores.js): as paredes de cada ambiente com pé-direito */
     var molhadas = CAMB() ? CAMB().planejarMolhadas(c, pontosDoModelo(modelo, d, pavs)) : [];
-    molhadas.forEach(function (mo) { planejar({ id: mo.id, tipo: "molhada", titulo: "ÁREA MOLHADA - " + mo.nome, mo: mo }); });
+    molhadas.forEach(function (mo) { planejar({ id: mo.id, tipo: "molhada", titulo: mo.tituloPag || ("ÁREA MOLHADA - " + mo.nome), mo: mo }); });
     var pagParede = CAMB() ? CAMB().planejarPaginacao(c, A) : [];
     var vistasInt = CAMB() ? CAMB().planejarVistas(c, A) : [];
-    vistasInt.forEach(function (pv) { planejar({ id: pv.id, tipo: "vistas-int", titulo: "VISTAS INTERNAS - " + pv.nome + (pv.partes > 1 ? " (" + pv.parte + "/" + pv.partes + ")" : ""), pv: pv }); });
+    vistasInt.forEach(function (pv) { planejar({ id: pv.id, tipo: "vistas-int", titulo: (pv.molhada ? "DETALHE - " + pv.nome + " - VISTAS INTERNAS" : "VISTAS INTERNAS - " + pv.nome) + (pv.partes > 1 ? " (" + pv.parte + "/" + pv.partes + ")" : ""), pv: pv }); });
     if (CMARM()) CMARM().bancadas(d).forEach(function (b) { planejar({ id: b.id, tipo: "marmoraria", titulo: "MARMORARIA - " + b.rotulo + " - " + b.nome, b: b }); });
     if (CMARC()) CMARC().moveis(d).forEach(function (b) { planejar({ id: b.id, tipo: "marcenaria", titulo: "MARCENARIA - " + b.rotulo + " - " + b.nome, b: b }); });
     pagParede.forEach(function (pv) { planejar({ id: pv.id, tipo: "pag-parede", titulo: "PAGINAÇÃO DE PAREDE - " + pv.nome + (pv.partes > 1 ? " (" + pv.parte + "/" + pv.partes + ")" : ""), pv: pv }); });
@@ -480,21 +581,56 @@
     var pavsForro = {}; cond.forro.forEach(function (f) { pavsForro[f.pav] = 1; });
     Object.keys(pavsForro).sort().forEach(function (k) { var i = +k; planejar({ id: "forro-" + i, tipo: "forro", pav: i, titulo: "FORRO DE GESSO" + (pavs.length > 1 ? " - " + txt((pavs[i] || {}).nome).toUpperCase() : "") }); });
     var pontos = pontosDoModelo(modelo, d, pavs, avisos);
-    pavs.forEach(function (pv, i) { if (pontos.filter(function (p) { return p.pav === i; }).length) planejar({ id: "pontos-" + i, tipo: "pontos", pav: i, titulo: "PONTOS ELÉTRICOS E HIDRÁULICOS" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
+    /* ⚠ A TABELA LISTA TODOS OS PONTOS (a planta numerava 81 e a tabela mostrava 5 — a "limitada por maxL" que cortava o resto). A 1ª página leva a planta + as primeiras PONTOS_L1 linhas; as
+       seguintes só a tabela, PONTOS_LN linhas cada ("(1/3)", "(2/3)"…). Os números são fixos e conservadores de propósito: o plano é feito ANTES do desenho (a série e o índice dependem dele). */
+    pavs.forEach(function (pv, i) {
+      var nP = pontos.filter(function (p) { return p.pav === i; }).length;
+      if (!nP) return;
+      var nPag = 1 + (nP > PONTOS_L1 ? Math.ceil((nP - PONTOS_L1) / PONTOS_LN) : 0), q, hintP = op._pontosPartes && op._pontosPartes[i];
+      if (hintP != null && hintP > nPag) nPag = hintP;   /* o número de páginas sai das linhas EFETIVAMENTE impressas: gerar() refaz o plano com as continuações que faltaram (revisão Codex 21/12, volta 2, itens 2 e 3) */
+      for (q = 0; q < nPag; q++) planejar({ id: "pontos-" + i + (q ? "-" + (q + 1) : ""), tipo: "pontos", pav: i, parte: q, partes: nPag, titulo: "PONTOS ELÉTRICOS E HIDRÁULICOS" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") + (nPag > 1 ? " (" + (q + 1) + "/" + nPag + ")" : "") });
+    });
     if (F.temFoto) planejar({ id: "renders", tipo: "renders", titulo: "RENDERS" });
     else avisos.push("Página RENDERS: não gerada — " + F.MOTIVO_SEM_FOTO);
     if (completa) planejar({ id: "checklist", tipo: "checklist", titulo: "CHECK-LIST DE ENTREGA (USO INTERNO)" });
 
-    /* os números de página, e os "(folha CAD-nn)" que as notas das pranchas citam */
-    plano.forEach(function (p, i) { p.pagina = i + 1; p.numero = "CAD-" + dois(i + 1); });
+    /* os números das pranchas (a SÉRIE da referência: 000, 002, 100, 102…) e os "(folha nnn)" que as notas citam */
+    var usadas = {};
+    function numerar(p) { p.serie = serieDe(p, usadas); p.numero = serieTxt(p.serie); }
+    plano.forEach(function (p, i) { p.ordem0 = i; numerar(p); });
+    /* o caderno sai na ORDEM DA SÉRIE (000, 002, 010, 100, 101…), como o índice da referência; empate: a ordem do plano */
+    plano.sort(function (a, b) { return a.serie - b.serie || a.ordem0 - b.ordem0; });
+    plano.forEach(function (p, i) { p.pagina = i + 1; });
     plano.forEach(function (p) { if (!F.numMap[p.tipo === "planta" ? "layout" : p.tipo]) F.numMap[p.tipo === "planta" ? "layout" : p.tipo] = p.numero; });
     F.numMap.quadros = F.numMap["mapa-portas"] || F.numMap["mapa-janelas"] || F.numMap.esquadrias || "(não gerada)";
     plano.forEach(function (p) { F.numMap["id:" + p.id] = p.numero; });   /* por id: a planta liga o indicador de vista à folha das vistas internas do ambiente */
     c.total = plano.length;
 
     /* ---- 2) o desenho de cada página */
-    var feitas = [], H0 = AP();
-    function novaD() { return DS().novo(E, true); }
+    var feitas = [], H0 = AP(), relPontos = {};
+    /* D com a CAPTURA DE TÍTULO ligada: ES.titulo só anota (js/arqestilo.js) e fecharTitulos escreve o título EMBAIXO, no estilo da referência */
+    function novaD() { var D0 = DS().novo(E, true); D0._capturaTitulo = true; D0._titulos = []; return D0; }
+    /* o limite de baixo do que está desenhado na faixa esquerda onde o título vai (x entre A.x e A.x + zona) */
+    function fundoDoDesenho(D, A, zona) {
+      var yMax = A.y, y1 = A.y + A.h + 1;
+      D.sg.forEach(function (q) { var xa = Math.min(q[0], q[2]), xb = Math.max(q[0], q[2]), ya = Math.max(q[1], q[3]); if (xa < A.x + zona && xb > A.x && ya <= y1 && ya > yMax) yMax = ya; });
+      D.tb.forEach(function (q) { if (q[0] < A.x + zona && q[2] > A.x && q[3] <= y1 && q[3] > yMax) yMax = q[3]; });
+      return yMax;
+    }
+    /* TÍTULO EMBAIXO (a referência): "PLANTA BAIXA - CONSTRUTIVA" e, na linha de baixo, "ESCALA 1 : 20" menor, alinhados à esquerda do desenho. Uma vista só na folha → logo abaixo do que
+       está desenhado na faixa da esquerda; várias vistas (cada uma com o seu título, ex. "VISTA 01 - ESCRITÓRIO") → cada título embaixo do ponto onde a vista o pediu. */
+    function fecharTitulos(D, A) {
+      var L = D._titulos || [], E0 = ES(); D._titulos = []; D._capturaTitulo = false;
+      if (!L.length || !E0 || !E0.tituloEmbaixo) return;
+      if (L.length === 1) {
+        var t = L[0], nm = E0.maiusc(t.nome), wT = Math.max(E0.largTexto(nm, E0.TITULO_CADERNO.nome), 60), hT = E0.TITULO_CADERNO.nome * 0.94 + E0.TITULO_CADERNO.entre + E0.TITULO_CADERNO.escala * 0.94;
+        var x = A.x + 6, y = fundoDoDesenho(D, A, wT + 8) + 4, yMaxT = A.y + A.h - hT - 0.5, tries = 0;
+        if (y > yMaxT) y = yMaxT;
+        while (tries++ < 40 && !D.livre([x - 0.3, y - 0.3, x + wT + 0.3, y + hT + 0.3], 0.2) && y < yMaxT) y += 1;
+        E0.tituloEmbaixo(D, x, y, t.nome, t.escala); return;
+      }
+      L.forEach(function (t) { E0.tituloEmbaixo(D, t.x, t.y, t.nome, t.escala); });
+    }
     /* desenha a página; se a conferência achar sobreposição, refaz com a área encolhida (o desenho escolhe uma escala menor)(largura ×1,05 e ×1,1 antes: o desenho ganha uma escala maior; depois 88 %, 76 %, 64 %) — fica a melhor */
     function paginaDesenho(p, desenhar, tipoNotas, fatores) {
       var def = { id: p.id, tipo: tipoNotas || p.tipo, sub: p.tipo, pav: p.pav, titulo: p.titulo, numero: p.numero }, melhor = null, fat = fatores || [[1, 1], [1.05, 1], [1.1, 1], [0.88, 0.88], [0.76, 0.76], [0.64, 0.64]], ia;
@@ -504,6 +640,7 @@
         try { res = desenhar(D, def, ia) || {}; }
         catch (e) { avisos.push("Página " + p.numero + " (" + p.titulo + "): " + (e && e.message ? e.message : String(e))); D.texto(A.x + 10, A.y + 20, "ERRO AO DESENHAR ESTA PÁGINA - ver avisos", D.E.T.titulo, { cor: VERMELHO }); }
         c.A = A;
+        fecharTitulos(D, { x: A.x, y: A.y, w: A.w * fat[ia][0], h: A.h * fat[ia][1] });
         var conf = DS().conferir(D, [janela[0], janela[1], A.x + A.w * fat[ia][0] + 1, janela[3]]), novos = avisos.splice(nAv);
         if (!melhor || conf.total < melhor.conf.total) melhor = { D: D, res: res, conf: conf, avisos: novos, fat: fat[ia][0] };
         if (op.depurarTentativas) avisos.push("tent " + p.id + " " + fat[ia][0] + " " + res.escala + " " + conf.total + " " + JSON.stringify((conf.detalhe || []).map(function (q) { return [q.t, q.cam]; })) + JSON.stringify(conf.textoTexto));
@@ -512,11 +649,9 @@
       melhor.avisos.forEach(function (a0) { avisos.push(a0); });
       var D2 = melhor.D, res2 = melhor.res, conf2 = melhor.conf;
       c.avisosFolha[def.id] = melhor.avisos.map(function (a0) { return a0.replace(/ARQ-\d\d/g, p.numero); });
-      var Fr = DS().novo(E, false), coube = true;
-      try { coube = DS().colunaNotas(Fr, geo, F.blocosNotas(c, def)); } catch (e2) { coube = true; avisos.push("Página " + p.numero + ": notas: " + (e2 && e2.message ? e2.message : String(e2))); }
-      if (!coube) avisos.push("Página " + p.numero + " (" + p.titulo + "): as notas não cabem na coluna com a letra mínima do padrão: conferir.");
+      /* ⚠ SEM coluna de notas (legenda dos elementos, símbolos, notas gerais, pendências): a referência não tem. As pendências desta folha vão para o CHECK-LIST (feitas[].avisos). */
       st.ids[p.tipo] = (st.ids[p.tipo] || 0) + 1;
-      feitas.push({ p: p, D: D2, Fr: Fr, conf: conf2, escala: txt(res2.escala) || "INDICADA", res: res2 });
+      feitas.push({ p: p, D: D2, conf: conf2, escala: txt(res2.escala) || "INDICADA", res: res2, avisos: melhor.avisos.slice() });
     }
     plano.forEach(function (p) {
       if (p.tipo === "capa" || p.tipo === "checklist" || p.tipo === "cp-inicio") return;
@@ -540,58 +675,78 @@
       else if (p.tipo === "marcenaria") paginaDesenho(p, function (D) { return CMARC().desenhar(c, D, p.b, F); }, "layout");
       else if (p.tipo === "esq-item") paginaDesenho(p, function (D) { return CESQ().desenhar(c, D, p.q, { simboloPlanta: simboloPlanta, elevacao: elevacao, paredeDoVao: paredeDoVao, tipoAbertura: tipoAbertura, pocheCor: K.pena.paredeHachuraEsq }); }, "layout");
       else if (p.tipo === "paredes-det") paginaDesenho(p, function (D) { return CPAR().desenhar(c, D, p.lista, p.parte, p.partes); }, "paredes");
-      else if (p.tipo === "molhada") paginaDesenho(p, function (D) { var pvg = plano.filter(function (q) { return q.tipo === "vistas-int" && q.pv.amb.id === p.mo.amb.id; })[0]; return CAMB().desenharMolhada(c, D, p.mo, F, pvg && pvg.pagina); }, "int-planta");
+      else if (p.tipo === "molhada") paginaDesenho(p, function (D) { var pvg = plano.filter(function (q) { return q.tipo === "vistas-int" && q.pv.amb.id === p.mo.amb.id; })[0]; return CAMB().desenharMolhada(c, D, p.mo, F, pvg && (pvg.numero || pvg.pagina)); }   /* ⚠ o NÚMERO DA PRANCHA (série 205...), não a ordem da folha no PDF (18): a nota e os marcadores da planta apontam a folha pelo número que o carimbo mostra */, "int-planta");
       else if (p.tipo === "pag-parede") paginaDesenho(p, function (D) { return CAMB().desenharVistas(c, D, p.pv); }, "int-vistas");
       else if (p.tipo === "vistas-int") paginaDesenho(p, function (D) { return CAMB().desenharVistas(c, D, p.pv); }, "int-vistas");
       else if (p.tipo === "esquadrias") paginaDesenho(p, function (D) { return desenharEsquadrias(c, D, p); }, "layout");
       else if (p.tipo === "mapa-portas" || p.tipo === "mapa-janelas") paginaDesenho(p, function (D) { return desenharMapa(c, D, p.ehJanela, p.lista, p.parte, p.partes); }, "mapa");
       else if (CPl() && CPl().ehMeu(p.tipo)) paginaDesenho(p, function (D) { return CPl().desenhar(c, D, p, F); }, CPl().tipoNotas(p.tipo));
       else if (p.tipo === "forro") paginaDesenho(p, function (D, def) { return F.desenharDef({ id: def.id, tipo: "forro", pav: p.pav, titulo: p.titulo, numero: p.numero, porPavimento: true }); }, "forro");
-      else if (p.tipo === "pontos") paginaDesenho(p, function (D) { return desenharPontos(c, D, p, pontos); }, "pontos");
+      else if (p.tipo === "pontos") {
+        paginaDesenho(p, function (D) { return desenharPontos(c, D, p, pontos); }, "pontos");
+        /* ⚠ o último ponto impresso é o da tentativa de desenho ESCOLHIDA (res da feita), não o da última tentativa: só aqui vira ponto de partida da próxima página */
+        var fPt = feitas[feitas.length - 1], rPt = fPt && fPt.p === p ? fPt.res : null;
+        if (rPt && rPt.ptsFim != null) {
+          ((c._ptsOk = c._ptsOk || {})[p.pav] = c._ptsOk[p.pav] || {})[p.parte || 0] = rPt.ptsFim;
+          var rel = (relPontos[p.pav] = relPontos[p.pav] || { total: rPt.ptsTotal, partes: p.partes || 1, pgs: [] });
+          rel.pgs[p.parte || 0] = { ini: rPt.ptsIni, fim: rPt.ptsFim };
+        }
+      }
       else if (p.tipo === "renders") paginaDesenho(p, function (D) { return desenharRenders(c, D, F); }, "renders");
       else paginaDesenho(p, function (D) { return desenharCondicional(c, D, p, cond, modelo); }, "cond");
     });
     /* páginas que falharam por inteiro (ex.: renders sem foto) saem do plano */
     var feitasPorId = {}; feitas.forEach(function (f) { feitasPorId[f.p.id] = f; });
 
-    /* ---- 3) capa, check-list, cabeçalhos e rodapés */
+    /* ---- 3) capa, índice, check-list e carimbo (a faixa do rodapé: nada de barra de topo, nada de coluna de notas) */
     var final = plano.filter(function (p) { return p.tipo === "capa" || p.tipo === "checklist" || p.tipo === "cp-inicio" || feitasPorId[p.id]; });
-    final.forEach(function (p, i) { p.pagina = i + 1; p.numero = "CAD-" + dois(i + 1); });
-    var tot = final.length, verificacao = { total: 0, textoTexto: 0, textoLinha: 0, foraJanela: 0, porPagina: [] };
-    feitas.forEach(function (f) { verificacao.total += f.conf.total; });
+    var verificacao = { total: 0, textoTexto: 0, textoLinha: 0, foraJanela: 0, porPagina: [] };
+    feitas.forEach(function (f0) { verificacao.total += f0.conf.total; });
     st.verificacaoTotal = verificacao.total;
+    /* o CHECK-LIST recebe as pendências que saíram das folhas, agrupadas por prancha; é a ÚNICA folha interna (e só na versão completa). Pode ocupar mais de uma folha: as extras
+       levam a série logo abaixo (998, 997…), a última é sempre 999. */
+    var ckLinhas = null, ckPags = [];
+    /* ⚠ o aviso da capa sem empresa nasce no desenho da capa (depois deste ponto): entra ANTES do 1º linhasChecklist, senão ckPags nasce sem a linha e o check-list final perde a última (sem duplicar: desenharCapa só empilha se ainda não houver) */
+    if (completa && !ctx.empresa && final.some(function (q) { return q.tipo === "capa"; }) && avisos.indexOf(AVISO_CAPA_EMPRESA) < 0) avisos.push(AVISO_CAPA_EMPRESA);
+    if (completa) {
+      var pendCk = pendenciasPorPrancha(final, feitasPorId), geraisCk = avisosGerais(avisos, final, feitasPorId);
+      ckLinhas = linhasChecklist(c, itensChecklist(c, st), pendCk, A.w, geraisCk);
+      ckPags = paginarChecklist(ckLinhas.linhas, A.h);
+      var iCk = -1; final.forEach(function (p, i) { if (p.tipo === "checklist") iCk = i; });
+      if (iCk >= 0) {
+        var base = final[iCk], extras = [], kk;
+        for (kk = 0; kk < ckPags.length; kk++) extras.push({ id: "checklist" + (kk ? "-" + (kk + 1) : ""), tipo: "checklist", titulo: "CHECK-LIST DE ENTREGA (USO INTERNO)" + (ckPags.length > 1 ? " (" + (kk + 1) + "/" + ckPags.length + ")" : ""), serie: 999 - (ckPags.length - 1 - kk), numero: serieTxt(999 - (ckPags.length - 1 - kk)), ck: kk });
+        final.splice.apply(final, [iCk, 1].concat(extras)); void base;
+      }
+    }
+    final.forEach(function (p, i) { p.pagina = i + 1; });   /* a série NÃO muda quando uma folha cai: a prancha é achada pelo número */
+    var tot = final.length;
     var indice = final.map(function (p) { return { pagina: p.pagina, numero: p.numero, titulo: p.titulo, tipo: p.tipo }; });
-    var paginas = final.map(function (p) {
-      var Hd = DS().novo(E, true), corpo = "", escalaTxt = "SEM ESCALA", conf = null, extra = "";
+    var diferidos = [];
+    var paginas = final.map(function (p, ip) {
+      var Hd = DS().novo(E, true), corpo = "", escalaTxt = "SEM ESCALA", conf = null;
+      faixas(Hd, W, H, pal, ctx, p.titulo, p.pagina, tot, false, p.numero);
       if (p.tipo === "capa") {
-        var Dc = DS().novo(E, true); desenharCapa(Dc, W, H, pal, ctx, indice, Dc.E.T); corpo = '<g data-corpo="1">' + Dc.svg() + "</g>"; conf = DS().conferir(Dc, [0, 0, W, H]);
+        var Dc = DS().novo(E, true); desenharCapa(Dc, W, H, pal, ctx, indice, Dc.E.T); conf = DS().conferir(Dc, [0, 0, W, H]);
+        var cfc = DS().conferir(Hd, [0, 0, W, H]); verificacao.total += cfc.total;
+        corpo = '<g data-corpo="1">' + Dc.svg() + "</g>" + '<g data-cabecalho="1">' + Hd.svg() + "</g>";
         return montarPagina(p, corpo, conf, null);
       }
-      if (p.tipo === "cp-inicio") {   /* a página inicial: índice, observações e legenda (js/arqcadplantas.js), página inteira como o check-list */
+      if (p.tipo === "cp-inicio") {   /* o ÍNDICE (002): índice · observações · legenda e símbolos (js/arqcadplantas.js), página inteira */
         var Di = DS().novo(E, true), ri = CPl().desenharInicio(c, Di, indice, ctx);
-        faixas(Hd, W, H, pal, ctx, p.titulo, p.pagina, tot, false);
         conf = DS().conferir(Di, janela); verificacao.total += conf.total; escalaTxt = ri.escala;
         corpo = '<g data-corpo="1">' + Di.svg() + "</g>" + '<g data-cabecalho="1">' + Hd.svg() + "</g>";
         var cf3 = DS().conferir(Hd, [0, 0, W, H]); verificacao.total += cf3.total;
         verificacao.porPagina.push({ numero: p.numero, titulo: p.titulo, textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, cabecalho: cf3.total });
         return finalPag(p, corpo, escalaTxt);
       }
-      if (p.tipo === "checklist") {
-        var Dk = DS().novo(E, true), itens = itensChecklist(c, st), rk = desenharChecklist(c, Dk, itens);
-        faixas(Hd, W, H, pal, ctx, p.titulo, p.pagina, tot, false);
-        conf = DS().conferir(Dk, janela); verificacao.total += conf.total; escalaTxt = rk.escala;
-        corpo = '<g data-corpo="1">' + Dk.svg() + "</g>" + '<g data-cabecalho="1">' + Hd.svg() + "</g>";
-        var cf2 = DS().conferir(Hd, [0, 0, W, H]); verificacao.total += cf2.total;
-        verificacao.porPagina.push({ numero: p.numero, titulo: p.titulo, textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, cabecalho: cf2.total, checklist: { feitos: rk.feitos, total: rk.total, itens: itens } });
-        return finalPag(p, corpo, escalaTxt);
-      }
+      if (p.tipo === "checklist") { diferidos.push({ i: ip, p: p, Hd: Hd }); return null; }   /* desenhada DEPOIS das outras: o item "nenhum texto sobreposto" precisa das conferências de todas */
       var f = feitasPorId[p.id];
-      faixas(Hd, W, H, pal, ctx, p.titulo, p.pagina, tot, false);
-      if (p.pagina === tot || true) qrRodape(Hd, W, H, op);
+      qrRodape(Hd, W, H, op);
       var cf = DS().conferir(Hd, [0, 0, W, H]); verificacao.total += cf.total;
       verificacao.textoTexto += f.conf.textoTexto.length; verificacao.textoLinha += f.conf.textoLinha.length; verificacao.foraJanela += f.conf.foraJanela.length;
       verificacao.porPagina.push({ numero: p.numero, titulo: p.titulo, textoTexto: f.conf.textoTexto, textoLinha: f.conf.textoLinha, foraJanela: f.conf.foraJanela, cabecalho: cf.total });
-      corpo = '<g data-corpo="1">' + f.D.svg() + "</g><g data-notas=\"1\">" + f.Fr.svg() + "</g><g data-cabecalho=\"1\">" + Hd.svg() + "</g>";
+      corpo = '<g data-corpo="1">' + f.D.svg() + "</g><g data-cabecalho=\"1\">" + Hd.svg() + "</g>";
       return finalPag(p, corpo, f.escala);
       function montarPagina(pp, cb, cc) {
         verificacao.textoTexto += cc.textoTexto.length; verificacao.textoLinha += cc.textoLinha.length; verificacao.foraJanela += cc.foraJanela.length; verificacao.total += cc.total;
@@ -599,6 +754,41 @@
         return finalPag(pp, cb, "SEM ESCALA");
       }
     });
+    /* ---- o CHECK-LIST por último (revisão Codex 21/12, item 8): com todas as outras páginas conferidas, o item de sobreposição sabe o total; depois de desenhar o check-list ele mesmo é conferido,
+       e se tiver ocorrência o item sai desmarcado e a folha é refeita com o número certo. As páginas conferidas ficam em st.paginasConferidas. */
+    if (diferidos.length) {
+      var numsOutras = verificacao.porPagina.map(function (q) { return q.numero; }), ocOutras = verificacao.porPagina.filter(function (q) { return arr(q.textoTexto).length + arr(q.textoLinha).length + arr(q.foraJanela).length + (q.cabecalho || 0) > 0; }).map(function (q) { return q.numero; });
+      var capaConf = final.filter(function (q) { return q.tipo === "capa"; }).map(function (q) { return q.numero; });
+      numsOutras = numsOutras.concat(capaConf.filter(function (q) { return numsOutras.indexOf(q) < 0; }));
+      var pendCk2 = pendenciasPorPrancha(final, feitasPorId), geraisCk2 = avisosGerais(avisos, final, feitasPorId);
+      var desenharCks = function () {
+        ckLinhas = linhasChecklist(c, itensChecklist(c, st), pendCk2, A.w, geraisCk2);
+        /* ⚠ REPAGINA com as linhas FINAIS (revisão Codex 21/12, volta 2, item 4): as linhas da paginação do plano nasceram antes da conferência ("conferência incompleta: só as páginas (nenhuma)") e eram
+           reaproveitadas no desenho; o texto e a marca impressos têm de ser os do resultado da conferência. As linhas mudam de texto, não de quantidade (a observação vai na mesma linha do item). */
+        var pgsFin = paginarChecklist(ckLinhas.linhas, A.h);
+        if (pgsFin.length !== ckPags.length) avisos.push("Check-list: o número de folhas mudou depois da conferência (" + ckPags.length + " → " + pgsFin.length + "); revise a série.");
+        return diferidos.map(function (dq) {
+          var Dk = DS().novo(E, true), rk = desenharChecklist(c, Dk, pgsFin[dq.p.ck || 0] || [], dq.p.ck || 0, ckPags.length, ckLinhas), cfk = DS().conferir(Dk, janela), cfh = DS().conferir(dq.Hd, [0, 0, W, H]);
+          return { dq: dq, Dk: Dk, rk: rk, conf: cfk, cab: cfh };
+        });
+      };
+      /* 1ª rodada: desenha o check-list COM a marca "todas conferidas" e mede; só vale se a medida do próprio check-list der zero (senão a rodada 2 refaz com as ocorrências) */
+      st.paginasTotal = final.length; st.verificacaoTotal = verificacao.total; st.paginasOcorrencia = ocOutras;
+      st.paginasConferidas = numsOutras.concat(diferidos.map(function (q) { return q.p.numero; }));
+      var rodada = desenharCks(), totCk = 0;
+      rodada.forEach(function (q) { totCk += q.conf.total + q.cab.total; });
+      if (totCk) {
+        st.verificacaoTotal = verificacao.total + totCk;
+        st.paginasOcorrencia = ocOutras.concat(rodada.filter(function (q) { return q.conf.total + q.cab.total > 0; }).map(function (q) { return q.dq.p.numero; }));
+        rodada = desenharCks();   /* refaz com a observação das ocorrências (o texto muda de tamanho, nunca o número de linhas) */
+      }
+      rodada.forEach(function (q) {
+        var pk = q.dq.p;
+        verificacao.total += q.conf.total + q.cab.total;
+        verificacao.porPagina.push({ numero: pk.numero, titulo: pk.titulo, textoTexto: q.conf.textoTexto, textoLinha: q.conf.textoLinha, foraJanela: q.conf.foraJanela, cabecalho: q.cab.total, checklist: { feitos: ckLinhas.feitos, total: ckLinhas.total, itens: ckLinhas.itens } });
+        paginas[q.dq.i] = finalPag(pk, '<g data-corpo="1">' + q.Dk.svg() + "</g>" + '<g data-cabecalho="1">' + q.dq.Hd.svg() + "</g>", q.rk.escala);
+      });
+    }
     function finalPag(p, corpo, escala) {
       var tit = p.numero + " - " + p.titulo + " - " + ctx.rev, svg = svgPagina(W, H, fonte, tit, pal, corpo, txt(op.qrUrl));
       if (/NaN|undefined/.test(svg)) avisos.push("Página " + p.numero + ": há valor inválido (NaN/undefined) no desenho.");
@@ -606,7 +796,7 @@
     }
     var nomeArq = nomeArquivo({ proprietario: ctx.proprietario, revisao: ctx.rev });
     var pendDet = []; feitas.forEach(function (f) { if (feitasPorId[f.p.id] === f && f.res && f.res.pendencias) f.res.pendencias.forEach(function (q) { var o = {}; Object.keys(q).forEach(function (kq) { o[kq] = q[kq]; }); o.pagina = f.p.numero; pendDet.push(o); }); });   /* as pendências dos detalhes (sacada, gás, lareira, churrasqueira): o que o modelo ou o BIM não traz */
-    return { ok: true, pendenciasDetalhes: pendDet, paginas: paginas, indice: indice, verificacao: verificacao, rev: ctx.rev, paleta: pal, completa: completa, nomeArquivo: nomeArq, quadroAreas: c._quadro || null, total: tot, formato: "A3", escalaPlanta: c.plano.escala, indices: c.idx, checklist: completa ? itensChecklist(c, st) : null, ctx: ctx };
+    return { ok: true, pendenciasDetalhes: pendDet, paginas: paginas, indice: indice, verificacao: verificacao, rev: ctx.rev, paleta: pal, completa: completa, nomeArquivo: nomeArq, quadroAreas: c._quadro || null, pontosRel: relPontos, total: tot, formato: "A3", escalaPlanta: c.plano.escala, indices: c.idx, checklist: completa ? itensChecklist(c, st) : null, ctx: ctx };
   }
 
   /* ---- planta de esquadrias (só paredes e aberturas; siglas por TIPO; nota de aferição) */
@@ -661,7 +851,8 @@
   }
 
   /* ---- pontos elétricos e hidráulicos do modelo */
-  var HID_FAM = /bacia|lavatorio|chuveiro|tanque|pia|torneira|ducha|vaso|mictorio|bide/i;
+  var PONTOS_L1 = 4, PONTOS_LN = 30;
+  var HID_FAM = /bacia|lavatorio|chuveiro|tanque|pia|torneira|ducha|vaso[ _-]?sanit|mictorio|bide/i;
   function pontosDoModelo(modelo, dados, pavs, avisos) {
     var est = (modelo && modelo.estado) || {}, out = [];
     arr(dados.eletricos).forEach(function (e) { if (e.status === "demolido") return; out.push({ id: e.id, x: e.x, z: e.z, pav: e.pav != null ? e.pav : 0, sistema: "Elétrica", rotulo: e.tipo === "interruptor" ? "Interruptor" : (e.tipo === "tomada" ? "Tomada" : "Dispositivo"), altura: e.alt, origem: "familia", detalhe: txt(e.sub), daPeca: e.origem === "instalacao" }); });
@@ -672,10 +863,18 @@
       /* ⚠ MESMA resolução do mapa hidráulico (ArqCadPlantasInst.pavDaPeca): pavimento = maior piso <= y + 0,1 m; altura = y menos o piso. Antes esta folha usava pavDeY (folga de 0,3 m)
          e max(0, ...): a peça a 2,80 m do térreo (piso do superior em 3,0) ia para o superior com altura 0,00 enquanto o mapa a punha no térreo a 2,80. Sem y e sem pavimento: não se chuta. */
       var rp = CPIns() && CPIns().pavDaPeca ? CPIns().pavDaPeca(pavs, pc) : null, ele = pc.sistema === "eletrica";
+      /* ⚠ A CAIXA OCTOGONAL É DE TETO: está na laje, na cota do piso de cima (ex.: 3,00 m). Com a folga de 0,1 m ela caía no pavimento DE CIMA com altura 0,00 (a lista mostrava "altura errada").
+         Lê-se o pavimento por 0,15 m abaixo da cota (o teto pertence ao pavimento que cobre) e a altura é a do piso desse pavimento até a cota real. Só vale sem pavimento/nível explícitos E sem a altura de montagem gravada (alturaPiso): com ela a base (y - alturaPiso) já diz o pavimento (piso 0 e 3,00; cota 3,10 e altura 3,10 = térreo; revisão Codex 21/12, item 2). */
+      if (pc.peca === "caixa_octogonal" && CPIns() && CPIns().pavDaPeca && typeof pc.pav !== "number" && (pc.nivelId == null || pc.nivelId === "") && !(pc.alturaPiso != null && pc.alturaPiso !== "" && isFinite(Number(pc.alturaPiso))) && pc.y != null && pc.y !== "" && isFinite(Number(pc.y))) {
+        var pcT = {}, kT; for (kT in pc) if (Object.prototype.hasOwnProperty.call(pc, kT)) pcT[kT] = pc[kT];
+        pcT.y = Number(pc.y) - 0.15; pcT.alturaPiso = null;
+        var rT = CPIns().pavDaPeca(pavs, pcT);
+        if (rT) rp = { pav: rT.pav, alt: Number(pc.y) - num(((pavs || [])[rT.pav] || {}).cota, 0) };
+      }
       if (!rp) { if (avisos) avisos.push("Ponto " + txt(pc.id) + " (" + txt(pc.peca).replace(/_/g, " ") + "): sem cota e sem pavimento no modelo; não entra nas folhas de pontos nem no mapa. Atribua o pavimento."); return; }
       var pav = rp.pav;
       var nomes = { caixa_4x2: "Caixa 4x2", caixa_4x4: "Caixa 4x4", caixa_octogonal: "Caixa octogonal (luz)", ralo_sifonado: "Ralo sifonado", ralo_seco: "Ralo seco", caixa_sifonada: "Caixa sifonada", espera_maquina: "Espera da máquina de lavar roupa", terminal_ventilacao: "Terminal de ventilação", valvula_bloqueio: "Registro / válvula", caixa_inspecao: "Caixa de inspeção" };
-      out.push({ id: pc.id, x: pc.x, z: pc.z, pav: pav, sistema: ele ? "Elétrica" : "Hidráulica", rotulo: nomes[pc.peca] || txt(pc.peca).replace(/_/g, " "), altura: rp.alt != null ? Math.max(0, rp.alt) : null, origem: "instalacao", detalhe: txt(pc.dn) ? "DN " + txt(pc.dn) : "" });
+      out.push({ id: pc.id, x: pc.x, z: pc.z, pav: pav, sistema: ele ? "Elétrica" : "Hidráulica", rotulo: nomes[pc.peca] || txt(pc.peca).replace(/_/g, " "), peca: txt(pc.peca), altura: rp.alt != null ? Math.max(0, rp.alt) : null, origem: "instalacao", detalhe: !ele && /\d/.test(txt(pc.dn)) ? "DN " + txt(pc.dn) : "" });
     });
     /* ⚠ ACHADO 5 da revisão adversarial 3 (20/12/2026): a caixa 4x2/4x4 do registro de instalação entra em dados.eletricos (js/arqmodelo.js, origem "instalacao", MESMO id da peça) e o laço acima
        a conta de novo → a folha de pontos listava a mesma caixa duas vezes. Conta-se UMA vez: sai o item de dados.eletricos que veio do registro (daPeca) quando o laço das peças já
@@ -685,24 +884,54 @@
     return out.filter(function (q) { return !(q.daPeca && idsPeca[String(q.id)]); });
   }
   function desenharPontos(c, D, p, pontos) {
-    var Pl = PL(), A = c.A, T = D.E.T, G = GEO(), res = Pl.planta(c, { modo: "layout", pav: p.pav, titulo: p.titulo, cotas: false, cotasInt: false, completo: false, esquadrias: true }), M = res.M;
+    var Pl = PL(), A = c.A, T = D.E.T, G = GEO(), parte = p.parte || 0, res = null, M = null;
+    /* a planta (com as chamadas) só na 1ª página; as de continuação levam só a tabela */
+    if (!parte) { var A00 = c.A; c.A = { x: A00.x, y: A00.y, w: A00.w, h: A00.h - 22 }; try { res = Pl.planta(c, { modo: "layout", pav: p.pav, titulo: p.titulo, cotas: false, cotasInt: false, completo: false, esquadrias: true }); } finally { c.A = A00; } M = res.M; }
     var meus = pontos.filter(function (q) { return q.pav === p.pav; }), L = [], k = 0;
     meus.forEach(function (q) {
-      k++; var xy = M.Pp([q.x, q.z]), cor = q.sistema === "Elétrica" ? "#c00000" : "#1a5fb4";
-      D.add('<circle cx="' + n(xy[0]) + '" cy="' + n(xy[1]) + '" r="1.3" fill="' + cor + '" stroke="none"/>');
-      var wN = DS().largTexto(String(k), T.nota) + 0.6, hN = T.nota * 1.2, cand = [[2.2, -1.2], [-2.2 - wN, -1.2], [2.2, 3.6], [-2.2 - wN, 3.6], [-0.5, -4], [-0.5, 5.5]], pN = null, jN;
-      for (jN = 0; jN < cand.length && !pN; jN++) { var bxN = [xy[0] + cand[jN][0], xy[1] + cand[jN][1] - hN * 0.8, xy[0] + cand[jN][0] + wN, xy[1] + cand[jN][1] + hN * 0.3]; if (D.livre(bxN, 0.25)) pN = cand[jN]; }
-      if (pN) D.texto(xy[0] + pN[0], xy[1] + pN[1], String(k), T.nota, { cor: cor, peso: 0.2 });
-      else c.avisos.push("Página " + p.numero + ": sem lugar livre para a chamada do ponto " + k + " (ver a tabela).");
+      k++; var cor = q.sistema === "Elétrica" ? "#c00000" : "#1a5fb4";
+      if (M) {
+        var xy = M.Pp([q.x, q.z]);
+        D.add('<circle cx="' + n(xy[0]) + '" cy="' + n(xy[1]) + '" r="1.3" fill="' + cor + '" stroke="none"/>');
+        var wN = DS().largTexto(String(k), T.nota) + 0.6, hN = T.nota * 1.2, pN = null, jN, tN;
+        /* ⚠ sem lugar junto do ponto: DESLOCA a chamada (aros de 6, 9 e 12 mm, oito direções) e liga ao ponto com uma LINHA DE CHAMADA; antes só avisava e o ponto ficava sem número na planta */
+        var cand = [[2.2, -1.2, 0], [-2.2 - wN, -1.2, 0], [2.2, 3.6, 0], [-2.2 - wN, 3.6, 0], [-0.5, -4, 0], [-0.5, 5.5, 0]], rr, aa;
+        for (rr = 6; rr <= 12; rr += 3) for (aa = 0; aa < 8; aa++) cand.push([Math.cos(aa * Math.PI / 4) * rr - wN / 2, Math.sin(aa * Math.PI / 4) * rr + hN * 0.3, 1]);
+        for (jN = 0; jN < cand.length && !pN; jN++) { var bxN = [xy[0] + cand[jN][0], xy[1] + cand[jN][1] - hN * 0.8, xy[0] + cand[jN][0] + wN, xy[1] + cand[jN][1] + hN * 0.3]; if (D.livre(bxN, 0.25)) { pN = cand[jN]; tN = bxN; } }
+        if (pN) {
+          D.texto(xy[0] + pN[0], xy[1] + pN[1], String(k), T.nota, { cor: cor, peso: 0.2 });
+          if (pN[2]) D.linha(xy[0], xy[1], Math.max(tN[0], Math.min(tN[2], xy[0])), Math.max(tN[1], Math.min(tN[3], xy[1])), "ARQ-FINA");
+        } else c.avisos.push("Página " + p.numero + ": sem lugar livre para a chamada do ponto " + k + " (ver a tabela).");
+      }
       var am = ambienteDe(c.dados, q.x, q.z, p.pav);
       L.push([String(k), q.sistema.toUpperCase(), txt(q.rotulo).toUpperCase(), am ? txt(am.nome).toUpperCase() : "", q.altura != null && isFinite(q.altura) ? br(q.altura, 2) : { t: "informe", cor: VERMELHO }, txt(q.detalhe)]);
     });
     void G;
-    var x = A.x + 4, y = Math.min(res.y + 18, A.y + A.h - 40), wT = A.w - 8, maxL = Math.max(1, Math.floor((A.y + A.h - y - 30) / 4.6)), linhas = L.slice(0, maxL);
-    var ts = QD().tabela(D, x, y, Math.min(wT, 300), "PONTOS DO MODELO (chamada nº, altura do piso ao centro)", [{ t: "Nº", f: 0.6 }, { t: "SISTEMA", f: 1.4, al: "E" }, { t: "PONTO", f: 3, al: "E" }, { t: "AMBIENTE", f: 2.4, al: "E" }, { t: ["ALTURA", "(m)"], f: 1.2, al: "D" }, { t: "OBS", f: 1.6, al: "E" }], linhas);
-    if (L.length > linhas.length) c.avisos.push("Página " + p.numero + ": a tabela de pontos não cabe em " + L.length + " linhas; mostrei " + linhas.length + ". Divida por pavimento/ambiente.");
-    var yN = y + ts.h + 4; QDTS.notaRegistro.forEach(function (t0) { AP().quebrar(t0, T.nota, A.w - 12).forEach(function (ln) { if (yN < A.y + A.h - 2) { D.texto(x, yN + T.nota * 0.8, ln, T.nota); yN += T.nota * 1.45; } }); });
-    return { escala: res.escala, y: yN };
+    /* o trecho desta página: a 1ª leva PONTOS_L1 linhas, cada continuação PONTOS_LN */
+    /* ⚠ CADA CONTINUAÇÃO COMEÇA NO PRIMEIRO PONTO AINDA NÃO IMPRESSO (revisão Codex 21/12, item 4): a 1ª página reserva PONTOS_L1 linhas mas o espaço livre pode dar menos (maxL); antes a continuação
+       partia de PONTOS_L1 fixo e os pontos que não coubéram na 1ª ficavam SEM linha. Agora cada página guarda até onde imprimiu (c._ptsOk[pav][parte], gravado pelo gerador para a tentativa de desenho ESCOLHIDA) e a seguinte parte dali; a última leva TUDO o que
+       sobrar (limitada só pelo espaço, com aviso se ainda assim sobrar). Guardar por página torna o redesenho da mesma página idempotente. */
+    var impr = (c._ptsOk = c._ptsOk || {}), imp1 = (impr[p.pav] = impr[p.pav] || {}), ult = parte === (p.partes || 1) - 1;
+    var ini = parte ? (imp1[parte - 1] != null ? imp1[parte - 1] : PONTOS_L1 + (parte - 1) * PONTOS_LN) : 0, fim = ult ? L.length : (parte ? ini + PONTOS_LN : PONTOS_L1), mostra = L.slice(ini, fim);
+    var x = A.x + 4, wT = A.w - 8, y = res ? Math.min(res.y + 18, A.y + A.h - 40) : A.y + 6, maxL = Math.max(1, Math.floor((A.y + A.h - y - 30) / 4.6)), linhas = mostra.slice(0, maxL);
+    var wTab = Math.min(wT, 230), ts = QD().tabela(D, x, y, wTab, "PONTOS DO MODELO (chamada nº, altura do piso ao centro)" + (p.partes > 1 ? " - " + (parte + 1) + "/" + p.partes : ""), [{ t: "Nº", f: 0.6 }, { t: "SISTEMA", f: 1.4, al: "E" }, { t: "PONTO", f: 3, al: "E" }, { t: "AMBIENTE", f: 2.4, al: "E" }, { t: ["ALTURA", "(m)"], f: 1.2, al: "D" }, { t: "OBS", f: 1.6, al: "E" }], linhas);
+    var ptsFim = ini + linhas.length;   /* NÃO se grava aqui: cada tentativa de desenho passaria por esta linha; o gerador grava o da tentativa escolhida (res.ptsFim) */
+    if (ult && mostra.length > linhas.length) c.avisos.push("Página " + p.numero + ": a tabela de pontos não coube: " + (mostra.length - linhas.length) + " linha(s) ficaram de fora desta página.");
+    var yN = y + ts.h + 4;
+    /* ⚠ as notas de registro vão AO LADO da tabela (230 mm de tabela + o resto da folha, cada nota numa linha) e a planta cede 22 mm de altura: embaixo as notas e o TÍTULO do desenho
+       disputavam o pé da folha ("texto × texto" na conferência). Sem 120 mm ao lado, voltam para baixo e param 16 mm antes do pé. */
+    if (parte === (p.partes || 1) - 1) {
+      var xN = x + wTab + 8, wN = x + wT - xN, lado = wN >= 120, xx = lado ? xN : x, ww = lado ? wN : A.w - 12, yy = lado ? y : yN;
+      /* o registro que o MODELO traz (peça com altura): a altura lida, em centímetros, com o ambiente */
+      var lidos = pontos.filter(function (q) { return q.pav === p.pav && q.peca === "valvula_bloqueio" && q.altura != null && isFinite(q.altura); }).map(function (q) {
+        var am = ambienteDe(c.dados, q.x, q.z, p.pav);
+        return "Registro lido do modelo" + (am ? " (" + txt(am.nome) + ")" : "") + ": h=" + Math.round(q.altura * 100) + " cm do piso.";
+      });
+      if (lidos.length > 4) lidos = lidos.slice(0, 4).concat(["...e mais " + (lidos.length - 4) + " registro(s) lido(s) do modelo (ver a tabela)."]);
+      QDTS.notaRegistro.concat(lidos).forEach(function (t0) { AP().quebrar(t0, T.nota, ww).forEach(function (ln) { if (yy < A.y + A.h - 16) { D.texto(xx, yy + T.nota * 0.8, ln, T.nota); yy += T.nota * 1.45; } }); });
+      if (!lado) yN = yy;
+    }
+    return { escala: res ? res.escala : "SEM ESCALA", y: yN, ptsIni: ini, ptsFim: ptsFim, ptsTotal: L.length, ptsMaxL: maxL };
   }
 
   /* ---- detalhamentos condicionais: ficha com os dados do modelo (e o desenho paramétrico quando o modelo calcula) + a planta do pavimento com o elemento circulado em marsala */
@@ -744,7 +973,8 @@
     var wL = 108, yL = yTop + Math.max(det.alt, 40) + 4, wR = A.w - 8 - det.larg - 8, aoLado = wR >= 96;
     var tb = QDm.tabela(D, A.x + 4, yL, wL, "FICHA DO ELEMENTO (dados do modelo)", [{ t: "ITEM", f: 3, al: "E" }, { t: "VALOR", f: 2, al: "D" }], det.ficha); yL += tb.h + 4;
     det.pendencias.forEach(function (t0) {
-      AP().quebrar("PENDÊNCIA: " + t0, T.nota * 0.95, wL).forEach(function (ln) { if (yL + T.nota * 1.4 < A.y + A.h - 1) { D.texto(A.x + 4, yL + T.nota * 0.8, ln, T.nota * 0.95, { cor: VERMELHO }); yL += T.nota * 1.4; } });
+      /* ⚠ a pendência NÃO é escrita na folha (decisão do e-book de referência, 21/12/2026: pendência só no CHECK-LIST). Ela segue em c.avisos e em `pendencias` abaixo, de onde
+         pendenciasPorPrancha a leva para a folha 999; o que falta de dado aparece "informe" em vermelho na própria ficha. */
       c.avisos.push("Página " + p.numero + " (" + p.titulo + "): " + t0);
     });
     /* a posição na planta: ao lado do desenho quando sobra largura; senão embaixo, à direita da ficha */
@@ -807,7 +1037,7 @@
     return null;
   }
 
-  var ArqCaderno = { VERSAO: 1, K: K, gerar: gerar, exportar: exportar, nomeArquivo: nomeArquivo, paletaDe: paletaDe, elementosCondicionais: elementosCondicionais, pontosDoModelo: pontosDoModelo, ROTULO_PAG: ROTULO_PAG, geometria: geometria, tipoAbertura: tipoAbertura, paredeDoVao: paredeDoVao };
+  var ArqCaderno = { VERSAO: 1, K: K, gerar: gerar, exportar: exportar, nomeArquivo: nomeArquivo, paletaDe: paletaDe, elementosCondicionais: elementosCondicionais, pontosDoModelo: pontosDoModelo, itensChecklist: itensChecklist, ROTULO_PAG: ROTULO_PAG, geometria: geometria, tipoAbertura: tipoAbertura, paredeDoVao: paredeDoVao, simboloPlanta: simboloPlanta };
   global.ArqCaderno = ArqCaderno;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqCaderno;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

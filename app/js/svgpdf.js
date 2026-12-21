@@ -151,7 +151,28 @@
       ops.push(fl && st ? (fechado ? "b" + eo : "B" + eo) : (fl ? "f" + eo : (st ? (fechado ? "s" : "S") : "n")));
       nTraco++;
     }
-    /* <path d="…">: M L H V C Q A Z (maiúsculas e minúsculas); o arco vira reta até o ponto final. Várias partes (M) = um só caminho (fill-rule evenodd respeitado) */
+    /* arco SVG (endpoint) → segmentos de Bézier cúbica [c1x, c1y, c2x, c2y, ex, ey]; semieixos e flags como no SVG (apêndice F.6). Arco degenerado (raio 0 ou pontos iguais) = reta. */
+    function arcoBezier(x1, y1, rx, ry, rotDeg, fa, fs, x2, y2) {
+      rx = Math.abs(rx); ry = Math.abs(ry);
+      if (!isFinite(x2) || !isFinite(y2) || !isFinite(x1) || !isFinite(y1)) return [];   /* ponto final (ou inicial) não numérico: nada é gravado (antes saía NaN no PDF) */
+      if (!isFinite(rx) || !isFinite(ry) || !rx || !ry || (x1 === x2 && y1 === y2)) return [[x1, y1, x2, y2, x2, y2]];
+      var phi = (rotDeg || 0) * Math.PI / 180, cp = Math.cos(phi), sp = Math.sin(phi), dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = cp * dx + sp * dy, yp = -sp * dx + cp * dy;
+      var lam = xp * xp / (rx * rx) + yp * yp / (ry * ry); if (lam > 1) { var sq = Math.sqrt(lam); rx *= sq; ry *= sq; }
+      var num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp, co = (fa === fs ? -1 : 1) * Math.sqrt(Math.max(0, num / den));
+      var cxp = co * rx * yp / ry, cyp = -co * ry * xp / rx, cx = cp * cxp - sp * cyp + (x1 + x2) / 2, cy = sp * cxp + cp * cyp + (y1 + y2) / 2;
+      function ang(ux, uy, vx, vy) { var a0 = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); return a0; }
+      var th1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry), dth = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+      if (!fs && dth > 0) dth -= 2 * Math.PI; else if (fs && dth < 0) dth += 2 * Math.PI;
+      function mp(ux, uy) { return [cp * rx * ux - sp * ry * uy + cx, sp * rx * ux + cp * ry * uy + cy]; }
+      var n = Math.max(1, Math.ceil(Math.abs(dth) / (Math.PI / 2) - 1e-9)), out = [], d = dth / n, t = 4 / 3 * Math.tan(d / 4), k;
+      for (k = 0; k < n; k++) {
+        var a1 = th1 + k * d, a2 = a1 + d, c1 = Math.cos(a1), s1 = Math.sin(a1), c2 = Math.cos(a2), s2 = Math.sin(a2);
+        var p1 = mp(c1 - t * s1, s1 + t * c1), p2 = mp(c2 + t * s2, s2 - t * c2), pe = mp(c2, s2);
+        out.push([p1[0], p1[1], p2[0], p2[1], pe[0], pe[1]]);
+      }
+      return out;
+    }
+    /* <path d="…">: M L H V C Q A Z (maiúsculas e minúsculas); o arco vira Bézier. Várias partes (M) = um só caminho (fill-rule evenodd respeitado) */
     function caminhoD(d, g, bb) {
       var tk = txt(d).match(/[a-zA-Z]|-?\d*\.?\d+(?:e-?\d+)?/g) || [], i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0, tem = false, fechou = false;
       function nx() { return parseFloat(tk[i++]); }
@@ -171,7 +192,12 @@
         else if (C === "V") { b = nx() + oy; ops.push(P(x, b) + " l"); y = b; }
         else if (C === "C") { c1 = [nx() + ox, nx() + oy]; c2 = [nx() + ox, nx() + oy]; e = [nx() + ox, nx() + oy]; ops.push(P(c1[0], c1[1]) + " " + P(c2[0], c2[1]) + " " + P(e[0], e[1]) + " c"); x = e[0]; y = e[1]; }
         else if (C === "Q") { c1 = [nx() + ox, nx() + oy]; e = [nx() + ox, nx() + oy]; ops.push(P(x + 2 / 3 * (c1[0] - x), y + 2 / 3 * (c1[1] - y)) + " " + P(e[0] + 2 / 3 * (c1[0] - e[0]), e[1] + 2 / 3 * (c1[1] - e[1])) + " " + P(e[0], e[1]) + " c"); x = e[0]; y = e[1]; }
-        else if (C === "A") { i += 5; a = nx() + ox; b = nx() + oy; ops.push(P(a, b) + " l"); x = a; y = b; }
+        else if (C === "A") {   /* ⚠ o arco vira curvas de Bézier (antes era uma RETA até o ponto final: o arco de giro da porta saía como uma diagonal no PDF do caderno, 21/12/2026) */
+          var rx = nx(), ry = nx(), rot = nx(), fa = nx(), fs = nx(); a = nx() + ox; b = nx() + oy;
+          arcoBezier(x, y, rx, ry, rot, fa, fs, a, b).forEach(function (sg) { ops.push(P(sg[0], sg[1]) + " " + P(sg[2], sg[3]) + " " + P(sg[4], sg[5]) + " c"); });
+          if (!isFinite(a) || !isFinite(b)) { a = x; b = y; }
+          x = a; y = b;
+        }
         else { i++; }   /* comando desconhecido: pula o token (nunca trava) */
         h = 0;
       }
