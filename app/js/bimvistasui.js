@@ -27,6 +27,7 @@
   function MT() { return global.BimVistasMotor; }
   function P2() { return global.Bim2D; }
   function SI() { return global.BimSelInst || null; }
+  var PLANTAS_VG = { planta: 1, forro: 1, estrutural: 1 };
   function GG() { var m = MV(); return (m && m._G) || global.Gestao || null; }
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
@@ -148,6 +149,8 @@
         titulo: "Visibilidade/Sobreposição de gráficos — " + d.nome,
         nota: "Vale <b>só para esta vista</b> (" + esc(d.nome) + "). Cada linha mostra o valor que vale; “Redefinir” volta ao estilo de objeto (Padrão RA ou do projeto).",
         vg: ef.vg, filtros: ef.filtros, anot: ef.anot, objProj: ef.objProj,
+        /* PAGINAÇÃO DE PISO: a opção visível em cada planta (padrão do estilo; a vista sobrepõe) — "polui o projeto" */
+        pag: global.BimEstiloVista && PLANTAS_VG[v.tipo] ? { valor: global.BimEstiloVista.paginacaoVisivel(ef) } : null,
         trav: { vg: T.vg || "", anot: T.anot || "", filtros: T.filtros || "" },
         onAplicar: function (res) {
           M.mutar("V/G da vista", [{ a: "vistas", k: id }], function () {
@@ -286,7 +289,7 @@
         '<button type="button" class="btn btn-sm" data-vg-tab="cat" aria-pressed="true">Categorias do modelo</button>' +
         '<button type="button" class="btn btn-sm" data-vg-tab="anot" aria-pressed="false">Anotação</button>' +
         '<button type="button" class="btn btn-sm" data-vg-tab="filtros" aria-pressed="false">Filtros</button></div>' +
-        '<div data-vg-aba="cat"><p class="muted" style="margin:0 0 6px;font-size:11.5px">Pena: 1 a 16 (mm por escala; entre parênteses a do estilo de objeto). Cor, preenchimento do corte e da superfície só mudam quando você escolhe.' + aviso("vg") + "</p>" +
+        '<div data-vg-aba="cat">' + (cfg.pag ? '<label style="display:flex;gap:8px;align-items:center;padding:4px 0 8px;font-size:12.5px"><input type="checkbox" data-vg-pag' + (cfg.pag.valor ? " checked" : "") + dis("vg") + '> <b>Paginação de piso</b> <span class="muted">(só aparece por padrão nos estilos Arquitetônica, Paginação de piso e Caderno executivo)</span></label>' : "") + '<p class="muted" style="margin:0 0 6px;font-size:11.5px">Pena: 1 a 16 (mm por escala; entre parênteses a do estilo de objeto). Cor, preenchimento do corte e da superfície só mudam quando você escolhe.' + aviso("vg") + "</p>" +
         '<div style="max-height:44vh;overflow:auto"><table class="tbl" data-vg-tabela="categorias" style="width:100%;font-size:12px"><thead><tr><th>Categoria do modelo</th><th>Visível</th><th>Meio-tom</th><th>Pena projeção</th><th>Pena corte</th><th>Linha: cor</th><th>Linha: padrão</th><th>Preench. do corte</th><th>Preench. da superfície</th><th>Transp.</th><th></th></tr></thead><tbody>' + linhas + "</tbody></table></div>" +
         '<div style="display:flex;gap:12px;align-items:center;margin:6px 0 4px"><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" data-vg-todas' + (todas ? " checked" : "") + "> Mostrar todas as categorias (" + Object.keys(obj(D.estilos.categorias)).length + ')</label>' +
         '<button type="button" class="btn btn-sm" data-vg-redef-tudo' + dis("vg") + ">Redefinir tudo</button></div></div>" +
@@ -343,6 +346,8 @@
         if (+o.transp > 0) ov.transp = Math.min(100, Math.round(+o.transp));
         var n = M.normOv(ov); if (n) vg[c] = n; else delete vg[c];
       });
+      var cp = box.querySelector("[data-vg-pag]");
+      if (cp && !cp.disabled && global.BimEstiloVista) vg[global.BimEstiloVista.CHAVE_PAG] = { visivel: !!cp.checked };   /* a escolha fica na vista (V/G); mexer no estilo depois volta ao padrão dele */
       var filtros = JSON.parse(JSON.stringify(obj(cfg.filtros))), fl = {};
       [].forEach.call(box.querySelectorAll("[data-vg-filtro]"), function (el) {
         var f = el.getAttribute("data-vg-filtro"), k = el.getAttribute("data-vg"), o = fl[f] || (fl[f] = {});
@@ -731,7 +736,31 @@
     },
     aoAtivarVista: function () { this.atualizar(); },
     /* repinta a barra: rótulo, o que aparece e o estado dos controles */
+    /* ESTILO DA VISTA (20/12/2026): o seletor da barra de status (js/bimshell.js _status). Aparece com planta/corte 2D na frente; enche a lista do
+       tipo da vista e marca o estilo que ela é agora. Trocar = BimModeloVista.mudarEstilo (uma op, Ctrl+Z). */
+    /* ⚠ "SEM ESTILO ESCOLHIDO" (revisão 20/12/2026, volta 2): a planta sem estilo gravado volta ao desenho anterior, mas estiloDe() a lê como "arq" — o seletor mostrava
+       "Arquitetônica" já selecionado e, como a troca só dispara com MUDANÇA de opção, a pessoa precisava escolher outro estilo antes de poder aplicar a Arquitetônica. Enquanto a vista
+       não tem estilo gravado (nem modelo de vista dela), o seletor mostra a opção vazia "Sem estilo escolhido" e nenhum estilo vem marcado. ef = a vista efetiva (a dependente herda da mãe). */
+    _opcoesEstilo: function (ef, L, atual) {
+      var semEstilo = !ef.estilo && !ef.modeloId;
+      return (atual && !semEstilo ? "" : '<option value="" selected>' + (semEstilo ? "Sem estilo escolhido" : "(outro modelo de vista)") + "</option>") +
+        L.map(function (o) { return '<option value="' + esc(o.id) + '"' + (o.id === atual && !semEstilo ? " selected" : "") + ">" + esc(o.rotulo) + "</option>"; }).join("");
+    },
+    _pintarEstilo: function () {
+      var cx = typeof document !== "undefined" ? document.querySelector("[data-rv-estilo-caixa]") : null, sel = cx ? cx.querySelector("[data-rv-estilo]") : null; if (!cx || !sel) return;
+      var M = MV(), E = global.BimEstiloVista, a = this._vista2d(), P = P2(), dd = a && P ? P.def(a) : null, v = dd && M ? M.vistaObj(a, dd) : null, L = E && v ? E.opcoes(v) : [];
+      if (!L.length || dd.p6 === "chamada") { cx.hidden = true; return; }
+      var ef = M.efetivo(v, M.estado()), atual = E.estiloDe(ef), T = ef.travados || {};
+      sel.innerHTML = this._opcoesEstilo(ef, L, atual);
+      sel.disabled = !!v.depId; sel.title = v.depId ? "Vista dependente: segue o estilo da vista-mãe" : "Estilo da vista: troca o modelo de vista, a disciplina, o V/G e o desenho desta vista na hora (Ctrl+Z desfaz)";
+      cx.hidden = false;
+    },
+    mudarEstilo: function (valor) {
+      var M = MV(), a = this._vista2d(); if (!M || !a || !valor) { this._pintarEstilo(); return false; }
+      var ok = M.mudarEstilo(a, valor); this._pintarEstilo(); return ok;
+    },
     atualizar: function () {
+      try { this._pintarEstilo(); } catch (eEs) {}
       var d = typeof document !== "undefined" ? document.querySelector(".rv-vistabar") : null; if (!d) return false;
       var M = MV(), self = this, ctx = this.contexto(); this._ctx = ctx;
       d.setAttribute("data-ctx", ctx);

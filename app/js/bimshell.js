@@ -1881,6 +1881,17 @@
       d.appendChild(el("div", "rv-status-sel", "Pronto"));
       var dir = el("div", "rv-status-dir");
       dir.innerHTML = '<span>Elementos: <b data-rv-st="n">0</b></span><span>Selecionado: <b data-rv-st="sel">—</b></span>';
+      /* ⚠ SELO DA VERSÃO NO BIM (20/12/2026, pedido do Rogério: a versão aparece em QUALQUER módulo). O BIM tem casca própria em tela
+         cheia (e na janela do programa NativBIM a barra de cima nem existe), então a versão mora aqui, no canto direito da barra de
+         status, perto de "Elementos". É o MESMO selo da barra de cima (AutoUpdate.seloHtml): "v1.2.591" e, com versão nova pronta, o ↻.
+         Clique = AutoUpdate.clicarSelo (aplica pelo caminho seguro, que espera a gravação do BIM; ou busca atualização). */
+      try {
+        if (global.AutoUpdate && AutoUpdate.seloHtml) {
+          var holder = global.document.createElement("span"); holder.innerHTML = AutoUpdate.seloHtml("rv-selo");
+          var selo = holder.firstChild; selo.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); AutoUpdate.clicarSelo(); };
+          dir.appendChild(selo);
+        }
+      } catch (eSv) {}
       d.appendChild(dir);
       /* BARRA DE AJUSTES DO HIDRO (15/12/2026, pedido do Rogério: "o ícone lá embaixo, fácil de achar"): os ajustes de caixa e
          tubo ficavam só na aba contextual, que some sem seleção. Aqui ficam sempre à vista; cada um confere a seleção e diz o que falta. */
@@ -1894,6 +1905,16 @@
         aj.appendChild(bt);
       });
       d.insertBefore(aj, dir);
+      /* ESTILO DA VISTA (20/12/2026, requisito de uso): abrir a planta baixa e, no filtro da barra de status, escolher o estilo — planta piso, caderno
+         executivo, construir e demolir, hidro, elétrica… e a vista muda na hora. Só aparece com uma planta/corte 2D na frente; o js/bimvistasui.js
+         (atualizar) enche a lista e liga o onchange (BimModeloVista.mudarEstilo: UMA op, Ctrl+Z volta). O selo da versão ao lado não se mexe. */
+      var es = el("span", "rv-status-estilo"); es.hidden = true; es.setAttribute("data-rv-estilo-caixa", "1");
+      es.style.cssText = "display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;margin:0 10px;align-self:center;height:20px;overflow:visible";
+      var esl = el("span", "rv-status-estilo-rot", "Estilo da vista"); esl.style.cssText = "font-size:11px;opacity:.8";
+      var ess = el("select", "rv-status-estilo-sel"); ess.setAttribute("data-rv-estilo", "1"); ess.setAttribute("aria-label", "Estilo da vista"); ess.title = "Estilo da vista: troca o modelo de vista, a disciplina, o V/G e o desenho desta vista na hora (Ctrl+Z desfaz)";
+      ess.style.cssText = "height:18px;min-height:0;line-height:14px;padding:0 2px;margin:0;font-size:11px;min-width:165px;max-width:200px;box-sizing:border-box";
+      ess.onchange = function () { try { if (global.BimVistasUI && global.BimVistasUI.mudarEstilo) global.BimVistasUI.mudarEstilo(ess.value); } catch (eEs) {} };
+      es.appendChild(esl); es.appendChild(ess); d.insertBefore(es, dir);
       return d;
     },
     /* texto da esquerda: o que está sob o cursor, em formato de caminho
@@ -2071,6 +2092,8 @@
         return true;
       }
       this._raiz.setAttribute("data-rv-foco", novo ? "1" : "0");
+      /* o modo foco esconde a barra de status (onde mora o selo da versão): o selo flutuante entra/sai conforme o caso (js/autoupdate.js) */
+      try { if (global.AutoUpdate && AutoUpdate.garantirSeloFlutuante) AutoUpdate.garantirSeloFlutuante(); } catch (eSvF) {}
       if (novo && !this._btnSairFoco) {
         var self = this;
         var b = el("button", "rv-foco-sair");

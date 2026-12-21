@@ -54,6 +54,7 @@
   function MOT() { return dep("BimVistasMotor", "./bimvistasmotor.js"); }
   function V3() { return dep("BimVG3D", "./bimvg3d.js"); }
   function VD() { return dep("BimVistasDisc", "./bimvistasdisc.js"); }   /* PLANTAS POR DISCIPLINA (02/12/2026) */
+  function EV() { return dep("BimEstiloVista", "./bimestilovista.js"); }   /* ESTILO DA VISTA (20/12/2026) */
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
   function escH(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -134,6 +135,8 @@
 
   /* os modelos das PLANTAS POR DISCIPLINA (js/bimvistasdisc.js) */
   (function () { var D = VD(); if (!D) return; var m = D.modelos(); Object.keys(m).forEach(function (k) { MODELOS_RA[k] = m[k]; }); })();
+  /* os modelos dos ESTILOS DA VISTA que não são kit (caderno, projeto executivo e os cortes por disciplina) — js/bimestilovista.js */
+  (function () { var E = EV(); if (!E) return; var m = E.modelos(); Object.keys(m).forEach(function (k) { if (!MODELOS_RA[k]) MODELOS_RA[k] = m[k]; }); })();
 
   /* --------------------------------------------- dados RA (JSON) */
   var DADOS = { estilos: null, penas: null, carregando: false, erro: "" };
@@ -217,6 +220,7 @@
       if (v.depId) o.depId = txt(v.depId);   /* DEPENDENTE (C1): segue a vista-mãe (V/G, escala, recorte, anotações) */
       if (v.subj && v.subj.nivelId != null && v.subj.nivelId !== "") o.subj = { nivelId: txt(v.subj.nivelId) };   /* SUBJACENTE (C7) */
       o.modeloId = v.modeloId ? txt(v.modeloId) : null;
+      if (/^[a-z][a-z-]{1,23}$/.test(txt(v.estilo))) o.estilo = txt(v.estilo);   /* ESTILO DA VISTA (js/bimestilovista.js) */
       if (v.linha) { var l = obj(v.linha); o.linha = { ax: num(l.ax, 0), az: num(l.az, 0), bx: num(l.bx, 1), bz: num(l.bz, 0), inv: !!l.inv, prof: Math.max(0, num(l.prof, 0)) }; }
       if (v.marca) o.marca = txt(v.marca).slice(0, 8);
       if (v.interior) o.interior = true;
@@ -306,6 +310,12 @@
             o[c] = clone(ep[c]); trav[c] = "Dependente de " + txt(pai.nome);
           });
           o.depDe = txt(pai.nome);
+          /* ⚠ o ESTILO DA VISTA também vem da mãe (revisão 20/12/2026): o seletor da barra de status troca o estilo da mãe e anuncia a troca; a dependente não podia continuar
+             com o desenho anterior. Mãe sem estilo gravado → a dependente também fica sem (desenho anterior). */
+          if (ep.estilo) { o.estilo = ep.estilo; o.modeloId = ep.modeloId; } else delete o.estilo;
+          /* ⚠ o PLANO de desenho também vem da mãe (revisão 20/12/2026, volta 2): trocar o estilo da mãe de planta para FORRO ou ESTRUTURAL muda o tipo dela (BimEstiloVista.aplicar);
+             a dependente (tipo "planta") ficava com o tipo antigo e a leitura do estilo devolvia null. Só entre vistas de planta (planta, forro, estrutural); corte e elevação não mudam de tipo. */
+          if (PLANTAS[o.tipo] && PLANTAS[ep.tipo] && o.tipo !== ep.tipo) o.tipo = ep.tipo;
         }
       }
       o.objProj = obj(estado && estado.estilosObj);   /* os ESTILOS DE OBJETO do projeto (C5), por categoria e subcategoria */
@@ -517,7 +527,12 @@
       if (!out) return out;
       var v = null; try { v = this.estado().vistas[id]; } catch (e) { v = null; }
       if (!v) return out;
-      var an = obj(this.efetivo(v, this.estado()).anot);
+      var efA = this.efetivo(v, this.estado()), an = obj(efA.anot), Ev = EV(), comEstilo = !!(Ev && txt(efA.estilo));
+      /* ⚠ ESTILO DA VISTA SÓ QUANDO A PESSOA ESCOLHEU (revisão 20/12/2026): vista sem estilo gravado desenha como sempre (sem paginação filtrada, sem triângulo de acabamento) —
+         o estilo "padrão" que o BimEstiloVista.estiloDe devolve para a planta (arq) mudava o desenho de projetos antigos ao abrir. */
+      /* ⚠ A PAGINAÇÃO DE PISO só aparece onde o estilo da vista (ou o V/G dela) manda: Arquitetônica, Paginação de piso e Caderno executivo; no resto "polui o projeto" */
+      if (comEstilo && out.ambientes && out.ambientes.paginacao && !Ev.paginacaoVisivel(efA)) delete out.ambientes.paginacao;
+      if (comEstilo && out.ambientes && out.ambientes.acab && !Ev.paraDesenho(efA)) delete out.ambientes.acab;
       if (an.eixos === false) out.eixos = [];
       if (an.etiquetas === false) out.anotacao = null;
       if (an.cotas === false) out.cotasModelo = [];
@@ -928,9 +943,13 @@
     },
     /* Bim2D.estilo: escala da vista (ou do modelo ligado) manda no desenho */
     sobreporEstilo: function (id, e) {
-      var v = this.estado().vistas[id]; if (!v) return e;
+      var v = this.estado().vistas[id], Ev = EV();
+      /* ⚠ a planta nativa que ninguém abriu como objeto (e a vista sem estilo gravado) mantém o desenho ANTERIOR, sem camadas e sem a etiqueta nova, até a pessoa escolher um
+         estilo no seletor da barra de status (revisão 20/12/2026: antes recebia "arq" na hora e o desenho de projetos antigos mudava). */
+      if (!v) return e;
       var ef = this.efetivo(v, this.estado());
       e.escala = ef.escala;
+      if (Ev) { var sv = txt(ef.estilo) ? Ev.paraDesenho(ef) : ""; if (sv) e.estiloVista = sv; else delete e.estiloVista; }   /* ESTILO DA VISTA: cota vermelha, parede só com linha de camada, etiqueta do ambiente, paginação em cinza (js/desenho2d.js ESTILOS_VISTA) */
       if (ef.convencao && PLANTAS[v.tipo]) { e.convencao = ef.convencao; delete e.corCotas; /* cota vermelha em cima de parede a construir (vermelha) não se lê: a cota volta à tinta da vista */ }   /* CONSTRUIR E DEMOLIR: a convenção da vista (ou do modelo ligado) */
       if (v.tipo === "desenho") { e.cotas = false; e.niveis = false; e.marcasCorte = false; }
       if (obj(ef.anot).cotas === false) e.cotas = false;
@@ -1944,6 +1963,19 @@
     _redesenhar: function (id, recalcular) { var P = P2(); if (!P || !P._cache[id]) return; try { if (recalcular) P.atualizar(id); else P.redesenhar(id, false); } catch (e) {} },
     _redesenharAbertas: function (recalcular) { var P = P2(), self = this; if (!P) return; Object.keys(P._cache || {}).forEach(function (k) { self._redesenhar(k, recalcular); }); },
     _redesenharPlantas: function () { var P = P2(); if (!P) return; Object.keys(P._cache || {}).forEach(function (k) { var d = P.def(k); if (d && d.tipo === "planta") { try { P.redesenhar(k, false); } catch (e) {} } }); },
+    /* ESTILO DA VISTA (20/12/2026): troca modelo de vista, disciplina, V/G e o jeito de desenhar da vista ABERTA, num passo, com redesenho
+       imediato. Grava na vista (UMA op "vistaAjuste": Ctrl+Z volta). Devolve true quando a vista mudou. */
+    mudarEstilo: function (id, estiloId) {
+      var E = EV(), P = P2(), d = P && P.def ? P.def(id) : null; if (!E || !d) return false;
+      var v = this.vistaObj(id, d); if (!v || !E.estilo(estiloId)) return false;
+      var mudou = false, self = this;
+      this.mutar("Estilo da vista", [{ a: "vistas", k: id }], function () { mudou = E.aplicar(v, estiloId, { faixaPadrao: FAIXA_PADRAO }); if (!mudou) return false; });
+      if (!mudou) return false;
+      this._redesenhar(id, true); this._arvore(); this._repintarProps();
+      try { if (global.BimVistasUI && global.BimVistasUI.aoMudar) global.BimVistasUI.aoMudar(); } catch (eU) {}
+      status("Estilo da vista: " + E.estilo(estiloId).rotulo + ". Ctrl+Z desfaz.");
+      return true;
+    },
     _arvore: function () { try { if (this._G && this._G._nivArvore) this._G._nivArvore(); } catch (e) {} },
     _repintarProps: function () { try { if (global.BimShell && global.BimShell.repintarVista) global.BimShell.repintarVista(); } catch (e) {} },
     _renomearAba: function (id, nome) {

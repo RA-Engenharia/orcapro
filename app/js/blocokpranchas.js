@@ -29,9 +29,9 @@
  *   sem dado (responsável técnico, contratante...) também sai como placeholder vermelho, nunca em branco.
  * ===================================================================== */
 (function (root, factory) {
-  if (typeof module !== "undefined" && module.exports) module.exports = factory(require("./prancha.js"), require("./blocokexec.js"));
-  else root.BlocokPranchas = factory(root.Prancha, root.BlocokExec);
-})(typeof self !== "undefined" ? self : this, function (Prancha, BlocokExec) {
+  if (typeof module !== "undefined" && module.exports) module.exports = factory(require("./prancha.js"), require("./blocokexec.js"), require("./blocokfabrica.js"), require("./blocokmarca.js"));
+  else root.BlocokPranchas = factory(root.Prancha, root.BlocokExec, root.BlocokFabrica, root.BlocokMarca);
+})(typeof self !== "undefined" ? self : this, function (Prancha, BlocokExec, BlocokFabrica, BlocokMarca) {
   "use strict";
 
   /* ================================================================ PADRÃO
@@ -75,7 +75,23 @@
       "BLK-MARCA-MARINHO": { aci: 158, pena: 0.50, lt: null, marca: "marinho", uso: "CRIADO: modelo Blocok — faixa da coluna" },
       "BLK-MARCA-AZUL":    { aci: 161, pena: 0.35, lt: null, marca: "azul",    uso: "CRIADO: modelo Blocok — faixa de título e cabeçalho das tabelas" },
       "BLK-MARCA-DOURADO": { aci: 43,  pena: 0.35, lt: null, marca: "dourado", uso: "CRIADO: modelo Blocok — filete sob as faixas" },
-      "BLK-MARCA-TEXTO":   { aci: 7,   pena: 0.25, lt: null, uso: "CRIADO: modelo Blocok — texto branco sobre a faixa" }
+      "BLK-MARCA-TEXTO":   { aci: 7,   pena: 0.25, lt: null, uso: "CRIADO: modelo Blocok — texto branco sobre a faixa" },
+      /* PEÇAS DE FÁBRICA (20/12/2026, js/blocokfabrica.js): preenchimento por tipo na elevação colorida; hex = cor da legenda (SVG/PDF),
+         aci = a mais próxima para o DXF. `forte` = a faixa do recorte; o contorno segue a pena do padrão. */
+      "BLK-FAB-COMUM": { aci: 9,   pena: 0.13, lt: null, hex: "#F1F3F5", uso: "CRIADO: peça comum (legenda de fabricação)" },
+      "BLK-FAB-REC":   { aci: 51,  pena: 0.13, lt: null, hex: "#FFF1B8", uso: "CRIADO: peça recortada no tamanho" },
+      "BLK-FAB-PIL":   { aci: 82,  pena: 0.13, lt: null, hex: "#C3E6C3", uso: "CRIADO: peça F de pilarete" },
+      "BLK-FAB-VER":   { aci: 32,  pena: 0.13, lt: null, hex: "#FBD5A8", uso: "CRIADO: peça F de verga" },
+      "BLK-FAB-CVE":   { aci: 221, pena: 0.13, lt: null, hex: "#F7C6DE", uso: "CRIADO: peça F de contraverga" },
+      "BLK-FAB-CIN":   { aci: 202, pena: 0.13, lt: null, hex: "#D8CCF4", uso: "CRIADO: peça F de cinta" },
+      "BLK-FAB-ENC":   { aci: 132, pena: 0.13, lt: null, hex: "#BDE9E9", uso: "CRIADO: peça F de enchimento" },
+      "BLK-FAB-ELE":   { aci: 150, pena: 0.13, lt: null, hex: "#BCD8F8", uso: "CRIADO: peça E elétrica" },
+      "BLK-FAB-JAN-PIL": { aci: 82,  pena: 0.13, lt: null, hex: "#2F9E44", uso: "CRIADO: recorte do pilarete (faixa forte)" },
+      "BLK-FAB-JAN-VER": { aci: 30,  pena: 0.13, lt: null, hex: "#E8590C", uso: "CRIADO: recorte da verga" },
+      "BLK-FAB-JAN-CVE": { aci: 220, pena: 0.13, lt: null, hex: "#C2255C", uso: "CRIADO: recorte da contraverga" },
+      "BLK-FAB-JAN-CIN": { aci: 200, pena: 0.13, lt: null, hex: "#6741D9", uso: "CRIADO: recorte da cinta" },
+      "BLK-FAB-JAN-ENC": { aci: 130, pena: 0.13, lt: null, hex: "#0C8599", uso: "CRIADO: recorte do enchimento" },
+      "BLK-FAB-ELE-LIN": { aci: 150, pena: 0.35, lt: null, hex: "#1971C2", uso: "CRIADO: eletroduto e caixa embutidos" }
     },
     /* alturas de texto (CORPO da fonte, mm de papel) — JSON textos.alturas_plotadas_mm */
     textos: {
@@ -195,6 +211,9 @@
   DP.hachRet = function (x, y, w, h, esp) { if (w > 0.2 && h > 0.2) this.hach([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], "EST-HACHURA", esp); };
   /* retângulo cheio (faixa e cabeçalho do modelo Blocok): no DXF vira hachura sólida na camada */
   DP.fundo = function (x, y, w, h, cam) { this.add({ t: "F", c: cam, x: r2(x), y: r2(y), w: r2(w), h: r2(h) }); };
+  /* polígono cheio (elevação colorida de fabricação) e imagem (logo; só no SVG — o DXF não leva imagem) */
+  DP.fundoPoli = function (pts, cam) { this.add({ t: "FP", c: cam, pts: pts.map(function (p) { return [r2(p[0]), r2(p[1])]; }) }); };
+  DP.imagem = function (href, x, y, w, h, op) { this.add({ t: "I", c: "EST-TEXTO", href: href, x: r2(x), y: r2(y), w: r2(w), h: r2(h), op: op == null ? 1 : op }); };
   function caixaTexto(x, y, s, h, al, ang) {
     var w = larg(s, h);
     if (!ang) { var x0 = al === "C" ? x - w / 2 : (al === "D" ? x - w : x); return { x0: x0, x1: x0 + w, y0: y - 0.8 * h, y1: y + 0.25 * h }; }
@@ -281,9 +300,9 @@
     function pt(x, y) { if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y; }
     this.e.forEach(function (o) {
       if (o.t === "L") { pt(o.p[0], o.p[1]); pt(o.p[2], o.p[3]); }
-      else if (o.t === "P" || o.t === "H") o.pts.forEach(function (p) { pt(p[0], p[1]); });
+      else if (o.t === "P" || o.t === "H" || o.t === "FP") o.pts.forEach(function (p) { pt(p[0], p[1]); });
       else if (o.t === "C") { pt(o.x - o.r, o.y - o.r); pt(o.x + o.r, o.y + o.r); }
-      else if (o.t === "F") { pt(o.x, o.y); pt(o.x + o.w, o.y + o.h); }
+      else if (o.t === "F" || o.t === "I") { pt(o.x, o.y); pt(o.x + o.w, o.y + o.h); }
     });
     this.cx.forEach(function (c) { pt(c.x0, c.y0); pt(c.x1, c.y1); });
     if (!isFinite(b.x0)) return { x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 };
@@ -296,7 +315,7 @@
     o.e.forEach(function (e) {
       var c = {}; for (var k in e) if (Object.prototype.hasOwnProperty.call(e, k)) c[k] = e[k];
       if (c.t === "L") c.p = [r2(e.p[0] + dx), r2(e.p[1] + dy), r2(e.p[2] + dx), r2(e.p[3] + dy)];
-      else if (c.t === "P" || c.t === "H") c.pts = e.pts.map(function (p) { return [r2(p[0] + dx), r2(p[1] + dy)]; });
+      else if (c.t === "P" || c.t === "H" || c.t === "FP") c.pts = e.pts.map(function (p) { return [r2(p[0] + dx), r2(p[1] + dy)]; });
       else { c.x = r2(e.x + dx); c.y = r2(e.y + dy); }
       self.e.push(c);
     });
@@ -344,20 +363,28 @@
   }
 
   /* ---- SVG ---- */
+  var hCont = 0;   /* ⚠ contador GLOBAL dos clipPath da hachura: todas as folhas vão inline no mesmo HTML e o id tem de ser único nele */
   var DASH = { TRACEJADO: "3 1.5", "TRACO-PONTO": "9.6 1.6 0.2 1.6" };
   DP.svg = function () {
     var out = [], pats = {}, defs = [], M = this.modelo;
-    function corCam(c) { var L = layer(c); if (L.marca) return (M.cores && M.cores[L.marca]) || PRETO; return L.aci === 8 ? "#777" : (L.aci === 9 ? "#888" : (L.aci === 1 && c === "BLK-PENDENTE" ? VERMELHO : PRETO)); }
+    function corCam(c) { var L = layer(c); if (L.hex) return L.hex; if (L.marca) return (M.cores && M.cores[L.marca]) || PRETO; return L.aci === 8 ? "#777" : (L.aci === 9 ? "#888" : (L.aci === 1 && c === "BLK-PENDENTE" ? VERMELHO : PRETO)); }
     function traco(c, lt) { var L = layer(c), d = lt || L.lt; return 'stroke="' + corCam(c) + '" stroke-width="' + L.pena + '" fill="none"' + (d && DASH[d] ? ' stroke-dasharray="' + DASH[d] + '"' : ""); }
     this.e.forEach(function (o) {
       if (o.t === "L") out.push('<line x1="' + o.p[0] + '" y1="' + o.p[1] + '" x2="' + o.p[2] + '" y2="' + o.p[3] + '" ' + traco(o.c, o.lt) + "/>");
       else if (o.t === "P") out.push('<polyline points="' + o.pts.map(function (p) { return p[0] + "," + p[1]; }).join(" ") + (o.f ? " " + o.pts[0][0] + "," + o.pts[0][1] : "") + '" ' + traco(o.c, o.lt) + "/>");
       else if (o.t === "C") out.push('<circle cx="' + o.x + '" cy="' + o.y + '" r="' + o.r + '" ' + (o.cheio ? 'fill="' + corCam(o.c) + '" stroke="none"' : traco(o.c)) + "/>");
       else if (o.t === "F") out.push('<rect x="' + o.x + '" y="' + o.y + '" width="' + o.w + '" height="' + o.h + '" fill="' + corCam(o.c) + '" stroke="none"/>');
+      else if (o.t === "FP") out.push('<polygon points="' + o.pts.map(function (p) { return p[0] + "," + p[1]; }).join(" ") + '" fill="' + corCam(o.c) + '" stroke="none"/>');
+      else if (o.t === "I") out.push('<image href="' + esc(o.href) + '" x="' + o.x + '" y="' + o.y + '" width="' + o.w + '" height="' + o.h + '" preserveAspectRatio="xMidYMid meet"' + (o.op < 1 ? ' opacity="' + o.op + '"' : "") + "/>");
       else if (o.t === "H") {
-        var id = "h" + String(o.esp).replace(".", "_");
-        if (!pats[id]) { pats[id] = 1; defs.push('<pattern id="' + id + '" patternUnits="userSpaceOnUse" width="' + o.esp + '" height="' + o.esp + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + o.esp + '" stroke="#555" stroke-width="' + layer("EST-HACHURA").pena + '"/></pattern>'); }
-        out.push('<polygon points="' + o.pts.map(function (p) { return p[0] + "," + p[1]; }).join(" ") + '" fill="url(#' + id + ')" stroke="none"/>');
+        /* ⚠ HACHURA EM VETOR (clipPath + linhas a 45°), NÃO <pattern>: o Chrome rasteriza CADA polígono com
+           <pattern> ao gerar o PDF — 210 hachuras viravam 1324 imagens de 1219 x 861 px e as pranchas passavam de
+           14 MB. As linhas são as mesmas do <pattern> antigo (rotate(45), passo esp, traço #555). */
+        var hx0 = Infinity, hx1 = -Infinity, hs0 = Infinity, hs1 = -Infinity, esp = +o.esp || 1, pn = layer("EST-HACHURA").pena, kk;
+        o.pts.forEach(function (p) { hx0 = Math.min(hx0, p[0]); hx1 = Math.max(hx1, p[0]); hs0 = Math.min(hs0, p[0] + p[1]); hs1 = Math.max(hs1, p[0] + p[1]); });
+        var cid = "hc" + (++hCont), pd = "";
+        for (kk = Math.floor(hs0 / (esp * Math.SQRT2)); kk <= Math.ceil(hs1 / (esp * Math.SQRT2)); kk++) { var cc = kk * esp * Math.SQRT2; pd += "M" + r2(hx0) + " " + r2(cc - hx0) + "L" + r2(hx1) + " " + r2(cc - hx1); }
+        out.push('<clipPath id="' + cid + '"><polygon points="' + o.pts.map(function (p) { return p[0] + "," + p[1]; }).join(" ") + '"/></clipPath><path d="' + pd + '" clip-path="url(#' + cid + ')" stroke="#555" stroke-width="' + pn + '" fill="none"/>');
       } else if (o.t === "T") {
         /* texto PRETO (o padrão imprime em preto; pendência em vermelho), com o contorno que dá a pena à RomanS */
         var cor = o.cor || PRETO, peso = o.peso != null ? o.peso : Math.round(0.022 * o.h * 1000) / 1000;
@@ -563,11 +590,38 @@
     if (a.y + a.h - y1 > 1e-9) out.push({ x: x0, y: y1, w: x1 - x0, h: a.y + a.h - y1 });
     return out;
   }
-  function livresDaPeca(p, bloq) {
-    var lista = [{ x: p.x, y: p.y, w: p.w, h: p.h }];
+  /* TOPO INCLINADO — altura do perfil (m, a partir da base) no ponto x; fora dos trechos vale a ponta mais próxima */
+  function hPerfilPr(pf, x) {
+    var prev = null;
+    for (var i = 0; i < pf.length; i++) {
+      var s = pf[i];
+      if (x < s.x0 - 1e-9) return prev ? prev.y1 : s.y0;
+      if (x <= s.x1 + 1e-9) return s.x1 - s.x0 > 1e-12 ? s.y0 + (s.y1 - s.y0) * (x - s.x0) / (s.x1 - s.x0) : s.y0;
+      prev = s;
+    }
+    return prev ? prev.y1 : 0;
+  }
+  /* o menor valor do perfil em [xa, xb] (linear por trechos: basta olhar as pontas e as quebras) */
+  function minPerfilPr(pf, xa, xb) {
+    var m = Math.min(hPerfilPr(pf, xa), hPerfilPr(pf, xb));
+    pf.forEach(function (s) { if (s.x0 > xa && s.x0 < xb) m = Math.min(m, s.y0); if (s.x1 > xa && s.x1 < xb) m = Math.min(m, s.y1); });
+    return m;
+  }
+  /* retângulo que cabe DENTRO da peça de corte inclinado (para o rótulo não cair fora do polígono): a faixa de baixo
+     até a menor altura; se a ponta é fina demais, a metade do lado alto */
+  function retInscrito(p) {
+    var hE = p.corteTopo.hEsq, hD = p.corteTopo.hDir, hm = Math.min(hE, hD);
+    if (hm >= 0.04) return { x: p.x, y: p.y, w: p.w, h: hm * 0.98 };
+    var hMed = (hE + hD) / 2 * 0.98;
+    return hD > hE ? { x: p.x + p.w / 2, y: p.y, w: p.w / 2, h: hMed } : { x: p.x, y: p.y, w: p.w / 2, h: hMed };
+  }
+  function livresDaPeca(p, bloq, lim) {
+    var lista = [p.corteTopo ? retInscrito(p) : { x: p.x, y: p.y, w: p.w, h: p.h }];
     arr(p.furos).concat(bloq).forEach(function (b) {
       var nova = []; lista.forEach(function (f) { nova = nova.concat(subRect(f, b)); }); lista = nova;
     });
+    /* cinta inclinada: o rótulo fica abaixo dela (lim = topo − espessura, no menor ponto do trecho) */
+    if (lim) lista = lista.map(function (f) { var t = lim(f.x, f.x + f.w) - f.y; return t < f.h ? { x: f.x, y: f.y, w: f.w, h: t } : f; }).filter(function (f) { return f.h > 1e-6; });
     return lista;
   }
   /* contorno da peça: retângulo ou "L" (furo em um canto) */
@@ -576,6 +630,7 @@
       var x0 = Math.max(p.x, f.x), y0 = Math.max(p.y, f.y), x1 = Math.min(p.x + p.w, f.x + f.w), y1 = Math.min(p.y + p.h, f.y + f.h);
       return (x1 - x0 > 1e-6 && y1 - y0 > 1e-6) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
     }).filter(Boolean), e = 1e-6, X0 = p.x, X1 = p.x + p.w, Y0 = p.y, Y1 = p.y + p.h;
+    if (p.pts && p.pts.length >= 3) return { poly: p.pts.map(function (q) { return [q[0], q[1]]; }), extras: fs };   /* topo inclinado: o polígono da peça */
     if (fs.length === 1) {
       var f = fs[0], l = Math.abs(f.x - X0) < e, r = Math.abs(f.x + f.w - X1) < e, b = Math.abs(f.y - Y0) < e, t = Math.abs(f.y + f.h - Y1) < e;
       if ((l || r) && (b || t) && !(l && r) && !(b && t)) {
@@ -593,16 +648,17 @@
   var CAB_PECAS = ["CÓDIGO", "FIADA", "DIMENSÕES (cm)", "TIPO", "PESO (kg)", "REFORÇO"], AL_PECAS = ["E", "C", "C", "E", "D", "E"];
   var CAB_TOT = ["PEÇAS", "PLACAS A COMPRAR", "ÁREA (m²)", "PESO DAS PEÇAS (kg)", "CONCRETO (m³)", "AÇO (kg)"];
   function subtituloParede(pag, esc0) {
-    return "ESCALA 1:" + esc0 + "  |  e = " + cmTxt(pag.espessura / 100) + " cm  |  " + mTxt(pag.comprimento) + " x " + mTxt(pag.altura) + " m  |  extremidades: início " + txt(pag.ini && pag.ini.tipo) + ", fim " + txt(pag.fim && pag.fim.tipo);
+    var incl = pag.perfil && pag.perfil.length ? "  |  topo inclinado " + mTxt(hPerfilPr(pag.perfil, 0)) + " a " + mTxt(hPerfilPr(pag.perfil, pag.comprimento)) + " m" : "";
+    return "ESCALA 1:" + esc0 + "  |  e = " + cmTxt(pag.espessura / 100) + " cm  |  " + mTxt(pag.comprimento) + " x " + mTxt(pag.altura) + " m" + incl + "  |  extremidades: início " + txt(pag.ini && pag.ini.tipo) + ", fim " + txt(pag.fim && pag.fim.tipo);
   }
   function medirParede(w, esc0) {
     var T = PADRAO.textos, s = 1000 / esc0, pag = w.pag, xs = [];
     pag.pecas.forEach(function (p) { xs.push(p.x, p.x + p.w); });
     var R = pag.reforcos; [].concat(R.pilaretes, R.vergas, R.contravergas, R.cintas).forEach(function (r) { xs.push(r.x, r.x + r.w); });
     var xmin = Math.min.apply(null, xs), xmax = Math.max.apply(null, xs);
-    var LM = 34, RM = 12, Wmm = (xmax - xmin) * s, Hmm = pag.altura * s, gap = 8;
+    var LM = 34, RM = (pag.perfil && pag.perfil.length ? 28 : 12), Wmm = (xmax - xmin) * s, Hmm = pag.altura * s, gap = 8;   // topo inclinado: a cota da altura da ponta direita precisa de margem
     var linhas = pag.pecas.map(function (p) {
-      var dims = cmTxt(p.w) + " x " + cmTxt(p.h) + (p.tipo === "recorte-L" ? " (L)" : "");
+      var dims = cmTxt(p.w) + " x " + (p.corteTopo ? cmTxt(p.corteTopo.hEsq) + "/" + cmTxt(p.corteTopo.hDir) : cmTxt(p.h)) + (p.tipo === "recorte-L" ? " (L)" : "") + (p.corteTopo ? " (topo inclinado)" : "");
       return [p.cod, String(p.fiada), dims, nomeTipoPeca(p.tipo), br(p.peso, 1), arr(p.reforcos).join(", ") || "-"];
     });
     var q = pag.quant, tot = [[String(q.pecas), String(q.placasCompra), br(q.areaPecas, 2), br(q.pesoPecasKg, 1), br(q.concretoM3, 3), br(q.acoKg, 1)]];
@@ -619,7 +675,7 @@
       yTop: yTop, yBase: yBase, yTabT: yTabT, yTab: yTab, yTotT: yTotT, yTot: yTot };
   }
 
-  function desenharParede(D, w, m, ox, oy, avisos) {
+  function desenharParede(D, w, m, ox, oy, avisos, fab) {
     var T = PADRAO.textos, pag = w.pag, s = m.s, R = pag.reforcos;
     var xw0 = ox + Math.max(0, (m.w - m.wElev) / 2) + m.LM;   /* elevação centrada no bloco */
     var yTop = oy + m.yTop, yBase = oy + m.yBase;
@@ -631,10 +687,24 @@
     /* faixas de reforço (retângulos em m) */
     var bandas = [];
     [["pilarete", R.pilaretes], ["verga", R.vergas], ["contraverga", R.contravergas], ["cinta", R.cintas]].forEach(function (par) {
-      arr(par[1]).forEach(function (r) { bandas.push({ tipo: par[0], id: r.id, x: r.x, y: r.y, w: r.w, h: r.h, horiz: r.w > r.h }); });
+      arr(par[1]).forEach(function (r) { bandas.push({ tipo: par[0], id: r.id, x: r.x, y: r.y, w: r.w, h: r.h, horiz: r.w > r.h, pts: r.pts || null, inclinada: !!r.inclinada }); });
     });
+    var cintaIncl = null; bandas.forEach(function (b) { if (b.inclinada && b.tipo === "cinta") cintaIncl = b; });
+    var pfU = pag.perfilUtil && pag.perfilUtil.length ? pag.perfilUtil : null;
+    var limCinta = (cintaIncl && pfU) ? function (xa, xb) { return minPerfilPr(pfU, xa, xb) - cintaIncl.h; } : null;
     /* peças */
     var semLugar = [];
+    /* ELEVAÇÃO DE FABRICAÇÃO (fab = as peças F/E de js/blocokfabrica.js desta parede): cada peça é pintada com a cor do
+       tipo (legenda da folha) e o recorte do EPS leva a cor forte do tipo; o número em destaque é o código de fábrica */
+    function camPeca(inf) { return !inf ? "BLK-FAB-COMUM" : (inf.categoria === "E" ? "BLK-FAB-ELE" : (inf.categoria === "F" ? "BLK-FAB-" + inf.tipo.slice(2) : (inf.tipo === "recortada" ? "BLK-FAB-REC" : "BLK-FAB-COMUM"))); }
+    function rotPeca(p) { var inf = fab && fab.mapa[p.cod]; return inf && inf.codigo ? inf.codigo : p.cod; }
+    if (fab) {
+      pag.pecas.forEach(function (p) { var c0 = contornoPeca(p); D.fundoPoli(c0.poly.map(function (q) { return [X(q[0]), Y(q[1])]; }), camPeca(fab.mapa[p.cod])); });
+      fab.pecas.forEach(function (inf) {
+        inf.janelas.forEach(function (j) { D.fundoPoli(j.pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), "BLK-FAB-JAN-" + j.tipo.slice(2)); });
+        if (inf.semPeca) { var pe = inf.janelas[0].pts.map(function (q) { return [X(q[0]), Y(q[1])]; }); D.fundoPoli(pe, "BLK-FAB-ENC"); D.poli(pe, "EST-FORMA-VISTA", true); }
+      });
+    }
     pag.pecas.forEach(function (p) {
       var c = contornoPeca(p), pts = c.poly.map(function (q) { return [X(q[0]), Y(q[1])]; });
       D.poli(pts, "EST-FORMA-VISTA", true);
@@ -649,12 +719,12 @@
       colocarLinhas(D, { x: x, y: y, w: W, h: H }, ls, "BLK-NUM", { avisos: avisos, ctx: "vão " + v.id });
     });
     /* rótulos das peças (no maior retângulo livre da peça, fora das faixas de reforço) */
-    var bloq = bandas.map(function (b) { return { x: b.x, y: b.y, w: b.w, h: b.h }; });
+    var bloq = bandas.filter(function (b) { return !b.inclinada; }).map(function (b) { return { x: b.x, y: b.y, w: b.w, h: b.h }; });
     pag.pecas.forEach(function (p) {
-      var frees = livresDaPeca(p, bloq).map(function (f) { return { x: X(f.x), y: Y(f.y + f.h), w: f.w * s, h: f.h * s }; });
+      var frees = livresDaPeca(p, bloq, limCinta).map(function (f) { return { x: X(f.x), y: Y(f.y + f.h), w: f.w * s, h: f.h * s }; });
       frees.sort(function (a, b) { return b.w * b.h - a.w * a.h; });
       var tp = codTipo(p.tipo), l2 = p.tipo === "inteira" ? "" : cmTxt(p.w) + "x" + cmTxt(p.h) + (tp ? " " + tp : "");
-      var ls = [{ s: p.cod, h: T.notacao }]; if (l2) ls.push({ s: l2, h: T.trecho });
+      var infP = fab && fab.mapa[p.cod], ls = infP && infP.codigo ? [{ s: infP.codigo, h: T.notacao }, { s: p.cod, h: T.trecho }] : [{ s: p.cod, h: T.notacao }]; if (l2) ls.push({ s: l2, h: T.trecho });
       var feito = false;
       for (var i = 0; i < frees.length && !feito; i++) feito = colocarLinhas(D, frees[i], ls, "BLK-NUM", { silencioso: true });
       if (!feito) for (i = 0; i < frees.length && !feito; i++) feito = colocarLinhas(D, frees[i], ls.slice(0, 1), "BLK-NUM", { silencioso: true });
@@ -664,21 +734,48 @@
        peças que ficam inteiramente atrás de uma faixa vertical (só a face aparece) */
     var restam = semLugar.slice(); semLugar = [];
     bandas.forEach(function (b) {
+      /* CINTA/PILARETE INCLINADO: contorno e hachura pelo polígono; o rótulo vai no meio, sobre a linha do centro */
+      if (b.pts) {
+        var pp = b.pts.map(function (q) { return [X(q[0]), Y(q[1])]; });
+        D.poli(pp, "EST-FORMA-CORTE", true); D.hach(pp, "EST-HACHURA");
+        if (b.inclinada) {
+          /* ⚠ o rótulo andava só pelo centro e batia no número da peça do canto (P2-10 x PL1) em parede de topo inclinado: agora desce/sobe até um ponto livre */
+          var xm = b.x + b.w / 2, hc = hPerfilPr(pfU || [], xm) - b.h / 2, lwi = larg(b.id, T.nota) + 2, fri = [0, 0.14, -0.14, 0.26, -0.26, 0.36, -0.36, 0.44, -0.44], ki, yI = Y(hc) + 0.35 * T.nota;
+          for (ki = 0; ki < fri.length; ki++) {
+            var yq = Y(hc + b.h * fri[ki]) + 0.35 * T.nota, cbi = { x0: X(xm) - lwi / 2, x1: X(xm) + lwi / 2, y0: yq - T.nota, y1: yq + 0.3 * T.nota }, lv = true;
+            D.cx.forEach(function (cxb) { if (boxBox(cbi, cxb, 0.2)) lv = false; });
+            if (lv) { yI = yq; break; }
+          }
+          D.texto(X(xm), yI, b.id, T.nota, "EST-ARM-TEXTO", { al: "C" });
+        }
+        else {
+          /* ⚠ pilarete em parede de topo inclinado: o rótulo ia sempre no meio da altura e batia no número da peça (P2-10 x PL1);
+             agora anda pela altura até um ponto que não encosta em texto já colocado */
+          var xp = b.x + b.w / 2, lwp = larg(b.id, T.nota) + 3, fr = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9, 0.42, 0.58, 0.28, 0.72, 0.15, 0.85], ky, yL = Y(b.h / 2);
+          for (ky = 0; ky < fr.length; ky++) {
+            var yy = Y(b.h * fr[ky]), cb = { x0: X(xp) - T.nota * 0.7, x1: X(xp) + T.nota * 0.7, y0: yy - lwp / 2, y1: yy + lwp / 2 }, livre = true;
+            D.cx.forEach(function (cxb) { if (boxBox(cb, cxb, 0.2)) livre = false; });
+            if (livre) { yL = yy; break; }
+          }
+          D.texto(X(xp) + 0.35 * T.nota, yL, b.id, T.nota, "EST-ARM-TEXTO", { al: "C", ang: 90 });
+        }
+        return;
+      }
       var x = X(b.x), y = Y(b.y + b.h), W = b.w * s, H = b.h * s, h = T.nota, lw = larg(b.id, h) + 3, gaps = [];
       D.ret(x, y, W, H, "EST-FORMA-CORTE");
       if (!b.horiz) {
         restam = restam.filter(function (p) {
           var cxp = p.x + p.w / 2;
           if (!(cxp >= b.x - 1e-6 && cxp <= b.x + b.w + 1e-6)) return true;
-          var wt = larg(p.cod, T.notacao) + 3, cyp = Y(p.y + p.h / 2);
+          var wt = larg(rotPeca(p), T.notacao) + 3, cyp = Y(p.y + p.h / 2);
           if (wt > p.h * s - 1 || T.notacao * 1.2 > W) return true;
-          D.texto(x + W / 2 + 0.35 * T.notacao, cyp, p.cod, T.notacao, "BLK-NUM", { al: "C", ang: 90 });
+          D.texto(x + W / 2 + 0.35 * T.notacao, cyp, rotPeca(p), T.notacao, "BLK-NUM", { al: "C", ang: 90 });
           gaps.push([cyp - wt / 2, cyp + wt / 2]);
           return false;
         });
       }
       /* posição do rótulo da faixa: a primeira que não encosta em outra faixa nem em outro texto */
-      var comp = b.horiz ? W : H, ok = false, pos = 0, tries = [0.5, 0.3, 0.7, 0.15, 0.85, 0.4, 0.6, 0.22, 0.78, 0.05, 0.95], k;
+      var comp = b.horiz ? W : H, ok = false, pos = 0, tries = [0.5, 0.3, 0.7, 0.15, 0.85, 0.4, 0.6, 0.22, 0.78, 0.05, 0.95, 0.1, 0.9, 0.35, 0.65, 0.25, 0.75, 0.2, 0.8, 0.45, 0.55], k;
       for (k = 0; k < tries.length && !ok; k++) {
         pos = tries[k];
         var ctr = b.horiz ? { x0: x + comp * pos - lw / 2, x1: x + comp * pos + lw / 2, y0: y, y1: y + H } : { x0: x, x1: x + W, y0: y + comp * pos - lw / 2, y1: y + comp * pos + lw / 2 };
@@ -716,7 +813,14 @@
       D.linha(xl - 1, Y(v), xc1 - 1.5, Y(v), "EST-COTA"); D.seg(xl - 1, Y(v), xc1 - 1.5, Y(v), g1); D.ponto(xc1, Y(v));
       if (v > 0) { var tt = cmTxt(v), g = D.novoGrupo("ta"); D.texto(xc1 - 0.8, Y(v) + 1.2 + larg(tt, T.cota), tt, T.cota, "EST-COTA", { al: "E", ang: 90, g: g }); }
     });
-    D.cotaV(Y(pag.altura), yBase, xc2, xl, cmTxt(pag.altura), null);
+    if (pag.perfil && pag.perfil.length) {
+      /* TOPO INCLINADO: contorno do telhado e a altura nas DUAS pontas (a cota da esquerda já é a de uma ponta) */
+      var hE = hPerfilPr(pag.perfil, 0), hDr = hPerfilPr(pag.perfil, pag.comprimento), pf0 = pag.perfil, pt0 = [[0, hE]];
+      pf0.forEach(function (sg) { pt0.push([sg.x1, sg.y1]); });
+      for (var iq = 0; iq + 1 < pt0.length; iq++) D.linha(X(pt0[iq][0]), Y(pt0[iq][1]), X(pt0[iq + 1][0]), Y(pt0[iq + 1][1]), "EST-FORMA-CORTE");
+      D.cotaV(Y(hE), yBase, xc2, xl, cmTxt(hE), null);
+      D.cotaV(Y(hDr), yBase, X(pag.comprimento) + 20, X(pag.comprimento), cmTxt(hDr), null);
+    } else D.cotaV(Y(pag.altura), yBase, xc2, xl, cmTxt(pag.altura), null);
     /* cotas horizontais embaixo: vãos a partir do eixo inicial; total */
     var pts = [0], i0;
     arr(pag.vaos).slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (v) { pts.push(v.x, v.x + v.w); });
@@ -728,6 +832,34 @@
     var cs = arr(R.pilaretes).map(function (p) { return p.x + p.w / 2; }).sort(function (a, b) { return a - b; }), ycT = yTop - 9;
     for (i0 = 0; i0 + 1 < cs.length; i0++) D.cotaH(X(cs[i0]), X(cs[i0 + 1]), ycT, yTop, cmTxt(cs[i0 + 1] - cs[i0]), null);
     if (cs.length) D.texto(ox, ycT - 4.5, "eixos dos pilaretes (cm)", T.nota, "EST-TEXTO", { al: "E" });
+    if (fab) {
+      /* enchimentos (ponta sem peça): o código dentro, ou chamada ao lado */
+      fab.pecas.forEach(function (inf) {
+        if (!inf.semPeca) return;
+        var rr = { x: X(inf.x), y: Y(inf.y + inf.h), w: inf.w * s, h: inf.h * s };
+        if (!colocarLinhas(D, rr, [{ s: inf.codigo, h: T.trecho }], "BLK-NUM", { silencioso: true })) D.rotulo(rr.x + rr.w / 2, rr.y + rr.h / 2, inf.codigo, T.trecho, "BLK-NUM", { angs: [-90, 90, -45, 45], silencioso: true });
+      });
+      /* ELÉTRICA EMBUTIDA: eletroduto (linha), caixa (retângulo no tamanho nominal), macho (ponto cheio) e fêmea (círculo vazio) */
+      fab.pecas.forEach(function (inf) {
+        if (!inf.eletrica) return;
+        inf.eletrica.eletrodutos.forEach(function (e) {
+          D.linha(X(e.x0), Y(e.y0), X(e.x1), Y(e.y1), "BLK-FAB-ELE-LIN");
+          [[e.ponta0, e.x0, e.y0], [e.ponta1, e.x1, e.y1]].forEach(function (a) {
+            if (a[0] === "macho") D.circ(X(a[1]), Y(a[2]), 1.0, "BLK-FAB-ELE-LIN", true);
+            else if (a[0] === "fêmea") D.circ(X(a[1]), Y(a[2]), 1.0, "BLK-FAB-ELE-LIN", false);
+          });
+        });
+        inf.eletrica.caixas.forEach(function (cx) { var nw = (cx.nicho ? cx.nicho.w : 0.0508) * s, nh = (cx.nicho ? cx.nicho.h : 0.1016) * s; D.ret(X(cx.x) - nw / 2, Y(cx.y) - nh / 2, nw, nh, "BLK-FAB-ELE-LIN"); });
+      });
+      /* cotas dos vãos (peitoril, altura, do vão ao topo), uma corrente por par de alturas distintas */
+      arr(m.cad).forEach(function (cd, k) {
+        var xc = X(m.xmax) + 18 + 14 * k, xr = X(m.xmax) + 1, tp = pfU ? hPerfilPr(pfU, cd.xc) : pag.altura;
+        if (cd.y0 > 0.005) D.cotaV(Y(0), Y(cd.y0), xc, xr, cmTxt(cd.y0), null);
+        D.cotaV(Y(cd.y0), Y(cd.y1), xc, xr, cmTxt(cd.y1 - cd.y0), null);
+        if (tp - cd.y1 > 0.005) D.cotaV(Y(cd.y1), Y(tp), xc, xr, cmTxt(tp - cd.y1), null);
+      });
+    }
+    if (!fab) {
     /* tabela de peças em blocos de colunas (mesmas larguras: as colunas ficam alinhadas) */
     D.texto(ox, oy + m.yTabT + T.cabecalho * 0.8, "PEÇAS DA PAREDE " + pag.id, T.cabecalho, "EST-TITULO", { al: "E", peso: 0.12 });
     var xt = ox, k;
@@ -739,12 +871,13 @@
     /* totais */
     D.texto(ox, oy + m.yTotT + T.cabecalho * 0.8, "TOTAIS DA PAREDE " + pag.id, T.cabecalho, "EST-TITULO", { al: "E", peso: 0.12 });
     tabela(D, ox, oy + m.yTot, CAB_TOT, m.tot, { al: ["C", "C", "C", "C", "C", "C"] });
+    }
     /* peças atrás de faixa de reforço (só a face aparece): número fora da parede, com chamada */
     if (semLugar.length) {
       var kp = { x0: X(m.xmin) - 1, x1: X(m.xmax) + 1, y0: yTop - 1, y1: yBase + 1 };
       D.keep.push(kp);
       semLugar.forEach(function (p) {
-        var cxp = X(p.x + p.w / 2), cyp = Y(p.y + p.h / 2), ok = D.rotulo(cxp, cyp, p.cod, T.notacao, "BLK-NUM", { angs: p.fiada <= 1 ? [90, 60, 120] : [-90, -60, -120] });
+        var cxp = X(p.x + p.w / 2), cyp = Y(p.y + p.h / 2), ok = D.rotulo(cxp, cyp, rotPeca(p), T.notacao, "BLK-NUM", { angs: p.fiada <= 1 ? [90, 60, 120] : [-90, -60, -120] });
         if (!ok) aviso(avisos, "Parede " + pag.id + ": peça " + p.cod + " sem lugar livre para o número.");
       });
       D.keep.pop();
@@ -812,21 +945,21 @@
   }
 
   /* ================================================================ FOLHAS DE PAGINAÇÃO */
-  function planoPaginacao(r, op, avisos, notasPag, M) {
+  function planoPaginacao(r, op, avisos, notasPag, M, medir) {
     var blocos = [], fmts = formatosDe(op, false), fmtsA0 = formatosDe(op, true), maior = fmts[fmts.length - 1];
     r.paredes.forEach(function (w) {
       if (!w.pag || !w.pag.pecas || !w.pag.pecas.length) { aviso(avisos, "Parede " + (w.id || "?") + " sem peças paginadas: sem folha de paginação."); return; }
       var m = null, fmtMin = null, i, j;
       function tenta(escs, lista) {
         for (i = 0; i < escs.length && !m; i++) {
-          var t = medirParede(w, escs[i]);
+          var t = (medir || medirParede)(w, escs[i]);
           for (j = 0; j < lista.length; j++) { var a = geoDe(lista[j]).area; if (t.w <= a.w && t.h <= a.h) { m = t; fmtMin = lista[j]; break; } }
         }
       }
       tenta(PADRAO.escalas.paginacao, fmts);
       if (!m && fmtsA0.length > fmts.length) { tenta(PADRAO.escalas.paginacao, ["A0"]); if (m) aviso(avisos, "Parede " + w.pag.id + ": em 1:" + m.esc + " só cabe no A0 (" + mTxt(w.pag.comprimento) + " m)."); }
       if (!m) { tenta(PADRAO.escalas.paginacaoReserva, fmtsA0); if (m) aviso(avisos, "Parede " + w.pag.id + ": escala 1:" + m.esc + " (fora do 1:20/1:25 do padrão) porque o comprimento não cabe na folha."); }
-      if (!m) { m = medirParede(w, 50); fmtMin = fmtsA0[fmtsA0.length - 1]; aviso(avisos, "Parede " + w.pag.id + " não cabe nem em 1:50 no " + fmtMin + ": conferir."); }
+      if (!m) { m = (medir || medirParede)(w, 50); fmtMin = fmtsA0[fmtsA0.length - 1]; aviso(avisos, "Parede " + w.pag.id + " não cabe nem em 1:50 no " + fmtMin + ": conferir."); }
       blocos.push({ w: w, m: m, fmtMin: fmtMin, iw: m.w, ih: m.h });
     });
     /* agrupa em ordem: a folha recebe a parede seguinte enquanto couber num formato até o maior permitido */
@@ -1196,9 +1329,9 @@
     function (D, c, r, pags) { detJunta(D, c, pags); }, function (D, c, r, pags) { detEncunha(D, c, pags); }
   ];
   /* os 8 detalhes desenhados na origem (cada um no seu desenho) */
-  function componentesDetalhes(r, avisos, M) {
+  function componentesDetalhes(r, avisos, M, lista) {
     var pags = distintas(r);
-    return DETALHES.map(function (fn, i) {
+    return (lista || DETALHES).map(function (fn, i) {
       var D = new Desenho(M), c = { x: 0, y: 0, w: 300, h: 140, meta: { n: i + 1, titulo: "DETALHE " + (i + 1), escala: "" }, nota: "" };
       D.limite = { x0: -2, x1: c.w + 2, y0: 0, y1: c.h + 4 };
       try { fn(D, c, r, pags); } catch (e) { aviso(avisos, "Detalhe " + (i + 1) + ": " + (e && e.message ? e.message : e)); }
@@ -1210,8 +1343,8 @@
      nota abaixo do desenho, quebrada na largura da célula (nunca passa para a célula vizinha nem para a coluna) */
   var GX = 12, GY = 12;
   function linhasNota(nota, w) { var out = []; (Array.isArray(nota) ? nota : (nota ? [nota] : [])).forEach(function (p) { var pend = placeholder(p); quebrar(p, PADRAO.textos.nota, w).forEach(function (l) { out.push({ s: l, pend: pend }); }); }); return out; }
-  function planoDetalhes(r, op, avisos, notas, M) {
-    var comps = componentesDetalhes(r, avisos, M), T = PADRAO.textos, fmts = formatosDe(op, true), melhor = null;
+  function planoDetalhes(r, op, avisos, notas, M, lista) {
+    var comps = componentesDetalhes(r, avisos, M, lista), T = PADRAO.textos, fmts = formatosDe(op, true), melhor = null;
     function grade(a, cols) {
       var rows = Math.ceil(comps.length / cols), cw = (a.w - (cols - 1) * GX) / cols, hs = [], i;
       for (i = 0; i < comps.length; i++) if (comps[i].w > cw) return null;
@@ -1349,12 +1482,13 @@
 
   /* ================================================================ CARIMBO (o RA de js/prancha.js, INTOCADO) */
   function carimboSvg(pr, folha, geo, empObj, logo, rotuloFolha, M) {
-    var L = Prancha.carimboRA(pr, folha, null, empObj || null, geo, { logos: logo ? 1 : 0 }), cam = Prancha.CAMADAS_CARIMBO_RA, A = Prancha.ALT_MAIUSCULA, k = geo.carimbo, s = [];
+    var lg = (Array.isArray(logo) ? logo : (logo ? [logo] : [])).filter(Boolean);   /* logo da RA e logo da Blocok, lado a lado no carimbo */
+    var L = Prancha.carimboRA(pr, folha, null, empObj || null, geo, { logos: lg.length }), cam = Prancha.CAMADAS_CARIMBO_RA, A = Prancha.ALT_MAIUSCULA, k = geo.carimbo, s = [];
     var COR_CAMADA = { "RA-CARIMBO-ROTULO": M.rotulo, "RA-CARIMBO-DESTAQUE": M.destaque }, caixas = [], linhas = [];
     function pena(c0) { return r2((cam[c0] || [0, 0.18])[1]); }
     s.push('<g transform="translate(' + r2(k.x) + " " + r2(k.y) + ')" font-family="Arial,Helvetica,sans-serif" data-carimbo="RA" data-modelo="' + M.id + '" style="white-space:pre">');
     s.push('<rect x="0" y="0" width="' + r2(L.w) + '" height="' + r2(L.h) + '" fill="#fff"/>');
-    if (logo) L.logos.forEach(function (b) { s.push('<image href="' + esc(logo) + '" x="' + r2(b.x) + '" y="' + r2(b.y) + '" width="' + r2(b.w) + '" height="' + r2(b.h) + '" preserveAspectRatio="xMidYMid meet"/>'); });
+    L.logos.forEach(function (b, i) { if (lg[i]) s.push('<image href="' + esc(lg[i]) + '" x="' + r2(b.x) + '" y="' + r2(b.y) + '" width="' + r2(b.w) + '" height="' + r2(b.h) + '" preserveAspectRatio="xMidYMid meet"/>'); });
     L.retangulos.forEach(function (q) {
       s.push('<rect x="' + r2(q.x) + '" y="' + r2(q.y) + '" width="' + r2(q.w) + '" height="' + r2(q.h) + '" fill="none" stroke="#111" stroke-width="' + pena(q.camada) + '"/>');
       [[q.x, q.y, q.x + q.w, q.y], [q.x + q.w, q.y, q.x + q.w, q.y + q.h], [q.x, q.y + q.h, q.x + q.w, q.y + q.h], [q.x, q.y, q.x, q.y + q.h]].forEach(function (p) { linhas.push({ x1: k.x + p[0], y1: k.y + p[1], x2: k.x + p[2], y2: k.y + p[3] }); });
@@ -1425,6 +1559,255 @@
       (o.imprimir ? "<script>setTimeout(function(){print()},500)<\/script>" : "") + "</body></html>";
   }
 
+  /* ================================================================ FABRICAÇÃO — PEÇAS F E E (20/12/2026)
+     Elevação colorida por tipo de peça, quadro de fabricação (F e E), detalhes da fôrma removível e do encaixe macho/fêmea
+     e a CAPA com o índice de folhas. Os dados vêm de js/blocokfabrica.js; aqui só se desenha. */
+  function cadeiasVao(pag) {
+    var vistos = {}, out = [];
+    arr(pag.vaos).forEach(function (v) { var k = Math.round(v.y * 100) + "-" + Math.round((v.y + v.h) * 100); if (vistos[k]) return; vistos[k] = 1; out.push({ y0: v.y, y1: v.y + v.h, xc: v.x + v.w / 2 }); });
+    return out.slice(0, 3);
+  }
+  function medirParedeFab(w, esc0) {
+    var m = medirParede(w, esc0), pag = w.pag, T = PADRAO.textos;
+    m.fab = true; m.cad = cadeiasVao(pag); m.titulo = "FABRICAÇÃO - " + m.titulo;
+    m.RM = (pag.perfil && pag.perfil.length ? 28 : 12) + 20 + 14 * m.cad.length;
+    m.wElev = m.LM + m.Wmm + m.RM; m.w = Math.max(m.wElev, larg(m.titulo, T.titulo), larg(m.sub, T.escala));
+    m.h = m.yBase + 26;
+    return m;
+  }
+  var LEG_FAB = [["BLK-FAB-COMUM", "Comum (inteira 90 x 90)"], ["BLK-FAB-REC", "Recortada no tamanho (M, R, L)"], ["BLK-FAB-PIL", "F pilarete: EPS fora, fôrma removível"], ["BLK-FAB-VER", "F verga: EPS fora, fôrma removível"],
+    ["BLK-FAB-CVE", "F contraverga: EPS fora, fôrma removível"], ["BLK-FAB-CIN", "F cinta: EPS fora, fôrma removível"], ["BLK-FAB-ENC", "F enchimento (ponta sem peça)"], ["BLK-FAB-ELE", "E elétrica: caixa e eletroduto embutidos"]];
+  function exemplosFab(D, x, y, h) {
+    var rh = Math.max(h * 1.9, 5), n = LEG_FAB.length + 4;
+    if (!D) return n * rh + 2;
+    LEG_FAB.forEach(function (it, i) { var yy = y + i * rh + 1; D.fundo(x, yy, 12, rh - 1.6, it[0]); D.ret(x, yy, 12, rh - 1.6, "EST-FORMA-VISTA"); D.texto(x + 15, yy + (rh - 1.6) / 2 + 0.35 * h, it[1], h, "EST-TEXTO", { al: "E" }); });
+    var y1 = y + LEG_FAB.length * rh + 1, hb = rh - 1.6;
+    D.fundo(x, y1, 12, hb, "BLK-FAB-JAN-PIL"); D.hachRet(x, y1, 12, hb, 2); D.ret(x, y1, 12, hb, "EST-FORMA-CORTE"); D.texto(x + 15, y1 + hb / 2 + 0.35 * h, "Faixa forte hachurada: recorte do EPS", h, "EST-TEXTO", { al: "E" });
+    var y2 = y1 + rh; D.ret(x + 3.5, y2 + 0.4, 5, hb - 0.8, "BLK-FAB-ELE-LIN"); D.linha(x + 8.5, y2 + hb / 2, x + 12, y2 + hb / 2, "BLK-FAB-ELE-LIN"); D.texto(x + 15, y2 + hb / 2 + 0.35 * h, "Caixa 4x2 / 4x4 e eletroduto embutidos", h, "EST-TEXTO", { al: "E" });
+    var y3 = y2 + rh; D.circ(x + 6, y3 + hb / 2, 1.0, "BLK-FAB-ELE-LIN", true); D.texto(x + 15, y3 + hb / 2 + 0.35 * h, "Macho: borda de cima ou da direita", h, "EST-TEXTO", { al: "E" });
+    var y4 = y3 + rh; D.circ(x + 6, y4 + hb / 2, 1.0, "BLK-FAB-ELE-LIN", false); D.texto(x + 15, y4 + hb / 2 + 0.35 * h, "Fêmea: borda de baixo ou da esquerda", h, "EST-TEXTO", { al: "E" });
+    return n * rh + 2;
+  }
+  function notasFabrica(fab) {
+    var el = fab && fab.eletrica ? fab.eletrica.mensagem : "";
+    return [
+      { titulo: "LEGENDA DE CORES", exemplos: exemplosFab, itens: [
+        "Cor da peça = tipo. Número em destaque: código de fábrica (F = com fôrma removível, E = elétrica), único na obra. Abaixo dele, o número da paginação (parede-ordem)." ] },
+      { titulo: "NOTAS DE FABRICAÇÃO", numerar: true, itens: [
+        "Peça F: o recorte do EPS e a fôrma removível, com desmoldante, saem de fábrica; na obra não se retira EPS com maçarico nem soprador. Material da fôrma e do desmoldante: a definir pela fábrica.",
+        "Na obra: sacar a fôrma da peça já assentada, verificar a limpeza, posicionar a armadura e concretar; as duas faces de microconcreto são a fôrma do concreto.",
+        "O recorte atravessa o núcleo de EPS de face a face. Dimensões, posição na peça e volume de EPS de cada recorte: QUADRO DE FABRICAÇÃO.",
+        "Peça E: caixa 4x2/4x4 e eletroduto embutidos de fábrica. Montagem de baixo para cima e da esquerda para a direita: MACHO na borda de cima ou da direita da peça já assentada, FÊMEA na borda de baixo ou da esquerda da peça que chega.",
+        el,
+        "Numeração F e E única por obra e estável: entrar o projeto elétrico não renumera as peças F."
+      ].filter(Boolean) }
+    ];
+  }
+
+  /* ---- quadros de fabricação */
+  var QF_CAB = ["Nº", "PAREDE", "PEÇA", "FIADA", "TIPO (REFORÇO)", "PEÇA (cm)", "RECORTE (cm)", ["POSIÇÃO NA PEÇA", "x ; y (cm)"], ["PROF.", "(cm)"], ["EPS", "(L)"], "FÔRMA (cm)", "ELÉT."];
+  var QF_AL = ["C", "C", "C", "C", "E", "C", "C", "C", "C", "D", "C", "C"];
+  function dimsPeca(inf) { return inf.semPeca ? "sem peça" : cmTxt(inf.w) + " x " + (inf.corteTopo ? cmTxt(inf.corteTopo.hEsq) + "/" + cmTxt(inf.corteTopo.hDir) : cmTxt(inf.h)); }
+  function linhasQuadroF(fab) {
+    var rows = [];
+    fab.pecas.forEach(function (inf) {
+      inf.janelas.forEach(function (j, i) {
+        rows.push([i ? "" : inf.codigo, i ? "" : inf.parede, i ? "" : (inf.cod || "-"), i ? "" : String(inf.fiada), j.tipo + " (" + j.ref + ")", i ? "" : dimsPeca(inf), cmTxt(j.w) + " x " + cmTxt(j.h),
+          cmTxt(j.x - inf.x) + " ; " + cmTxt(j.y - inf.y), cmTxt(j.profundidade), br(j.volumeEpsM3 * 1000, 1), cmTxt(j.forma.largura) + " x " + cmTxt(j.forma.altura) + " x " + cmTxt(j.forma.profundidade), i ? "" : (inf.eletrica ? "sim" : "")]);
+      });
+    });
+    return rows;
+  }
+  var QE_CAB = ["Nº", "PAREDE", "PEÇA", "FIADA", "PEÇA (cm)", "ITEM", ["POSIÇÃO NA PEÇA", "x ; y (cm)"], ["DN", "(mm)"], ["COMPR.", "(cm)"], "PONTA INÍCIO", "PONTA FIM"];
+  var QE_AL = ["C", "C", "C", "C", "C", "E", "C", "C", "D", "E", "E"];
+  function pontaTxt(t, borda) {
+    if (t === "macho") return "macho (borda " + (borda === "topo" ? "de cima" : "da direita") + ")";
+    if (t === "fêmea") return "fêmea (borda " + (borda === "base" ? "de baixo" : "da esquerda") + ")";
+    if (t === "caixa") return "caixa";
+    return "espera (ponta livre)";
+  }
+  function linhasQuadroE(fab) {
+    var rows = [];
+    fab.todas.forEach(function (inf) {
+      if (!inf.eletrica) return;
+      var primeiro = true;
+      function ini() { var a = primeiro ? [inf.codigo, inf.parede, inf.cod || "-", String(inf.fiada), dimsPeca(inf)] : ["", "", "", "", ""]; primeiro = false; return a; }
+      inf.eletrica.caixas.forEach(function (cx) { rows.push(ini().concat(["caixa " + cx.tipo + " (" + cx.id + ")", cmTxt(cx.lx) + " ; " + cmTxt(cx.ly), "", "", "", ""])); });
+      inf.eletrica.eletrodutos.forEach(function (e) {
+        rows.push(ini().concat(["eletroduto " + e.id, cmTxt(e.lx0) + " ; " + cmTxt(e.ly0) + "  a  " + cmTxt(e.lx1) + " ; " + cmTxt(e.ly1), e.dn != null ? String(e.dn) : "[a definir]", cmTxt(e.comprimento), pontaTxt(e.ponta0, e.borda0), pontaTxt(e.ponta1, e.borda1)]));
+      });
+    });
+    return rows;
+  }
+  /* tabela longa em folhas: o menor formato em que tudo cabe numa folha; senão o maior, com várias folhas e colunas de tabela lado a lado */
+  function planoTabelas(cab, linhas, op, avisos, notas, M, reserva) {
+    var fmts = formatosDe(op, false), mq = medirTabela(cab, linhas, {}), hl = mq.hl, fx = null, i;
+    function cap(g) { var a = g.area, k = Math.floor((a.w + RESPIRO) / (mq.w + RESPIRO)), rows = Math.floor((a.h - TITULO_H - mq.hCab - 6) / hl) - (reserva || 0); return { k: k, rows: rows, n: k * rows }; }
+    for (i = 0; i < fmts.length && !fx; i++) { var g = geoDe(fmts[i]), c = cap(g); if (c.k >= 1 && c.rows >= 1 && c.n >= linhas.length && medirColuna(g, notas, M).cabe) fx = { g: g, c: c }; }
+    if (!fx) {
+      var gU = geoDe(fmts[fmts.length - 1]), cU = cap(gU);
+      if (cU.k < 1) { aviso(avisos, "Quadro de fabricação mais largo que a folha " + gU.formato + ": conferir."); cU.k = 1; }
+      cU.rows = Math.max(1, cU.rows); cU.n = cU.k * cU.rows; fx = { g: gU, c: cU };
+    }
+    var folhas = [], n = Math.max(1, Math.ceil(linhas.length / fx.c.n)), s;
+    for (s = 0; s < n; s++) folhas.push(linhas.slice(s * fx.c.n, (s + 1) * fx.c.n));
+    return { geo: fx.g, c: fx.c, folhas: folhas, mq: mq, cab: cab };
+  }
+  function desenharQuadro(D, P, idx, titulo, al) {
+    var a = P.geo.area, linhas = P.folhas[idx], k = Math.min(P.c.k, Math.max(1, Math.ceil(linhas.length / P.c.rows))), per = Math.ceil(linhas.length / k), x = a.x + 2, y = a.y + 2, q;
+    tituloDesenho(D, x, y, titulo + (P.folhas.length > 1 ? " - " + (idx + 1) + "/" + P.folhas.length : ""), "");
+    for (q = 0; q < k; q++) {
+      var parte = linhas.slice(q * per, (q + 1) * per); if (!parte.length) break;
+      tabela(D, x + q * (P.mq.w + RESPIRO), y + TITULO_H, P.cab, parte, { al: al, larguras: P.mq.cw });
+    }
+    return { escala: "INDICADA" };
+  }
+  /* seção das peças E no pé da última folha do quadro F quando ainda não há projeto elétrico (a mensagem é a do sistema) */
+  function desenharAguardandoE(D, geo, msg, y) {
+    var a = geo.area, T = PADRAO.textos, x = a.x + 2;
+    D.texto(x, y + T.cabecalho * 0.8, "QUADRO DE FABRICAÇÃO - PEÇAS E (ELÉTRICA EMBUTIDA)", T.cabecalho, "EST-TITULO", { al: "E", peso: 0.12 });
+    var ls = quebrar(msg, T.nota * 1.2, Math.min(a.w - 20, 220)), w0 = ls.reduce(function (m, l) { return Math.max(m, larg(l, T.nota * 1.2)); }, 0) + 10;
+    D.ret(x, y + 6, w0, ls.length * T.nota * 1.2 * 1.5 + 6, "EST-FORMA-CORTE");
+    ls.forEach(function (l, i) { D.texto(x + 5, y + 6 + 5.5 + i * T.nota * 1.2 * 1.5, l, T.nota * 1.2, "EST-TEXTO", { al: "E", peso: 0.06 }); });
+  }
+
+  /* ---- detalhes de fabricação (continuam a numeração dos 8 detalhes típicos) */
+  function detFabForma(D, c, r, pags) {
+    var T = PADRAO.textos, k = 100, pg = pags[pags.length - 1], b = (pg.cfg.pilarete && pg.cfg.pilarete.largura) || 0.2, x = c.x + 22, y = c.y + 30, P = 0.9;
+    tituloDet(c, 9, "PEÇA F - RECORTE DO EPS E FÔRMA REMOVÍVEL (VISTA)", "1:10");
+    var W = P * k, Hh = P * k, xw = x + (P - b) / 2 * k;
+    D.fundoPoli([[x, y], [x + W, y], [x + W, y + Hh], [x, y + Hh]], "BLK-FAB-PIL");
+    D.fundoPoli([[xw, y], [xw + b * k, y], [xw + b * k, y + Hh], [xw, y + Hh]], "BLK-FAB-JAN-PIL");
+    D.ret(x, y, W, Hh, "EST-FORMA-VISTA");
+    D.ret(xw, y, b * k, Hh, "EST-FORMA-CORTE"); D.hachRet(xw, y, b * k, Hh, 1.6);
+    D.ret(xw + b * k / 2 - 4, y - 6, 8, 6, "EST-FORMA-CORTE");                                    /* puxador */
+    D.keep.push({ x0: x - 1, x1: x + W + 1, y0: y - 7, y1: y + Hh + 1 });
+    D.cotaH(x, x + W, y + Hh + 9, y + Hh, cmTxt(P), null);
+    D.cotaH(xw, xw + b * k, y - 13, y - 6, cmTxt(b), null);
+    D.cotaV(y, y + Hh, x - 10, x, cmTxt(P), null);
+    D.rotulo(xw + b * k / 2, y + Hh * 0.55, "fôrma removível", T.nota, "EST-TEXTO", { angs: [0, 180, -45, 45] });
+    D.rotulo(x + 6, y + Hh * 0.3, "face e EPS da peça", T.nota, "EST-TEXTO", { angs: [180, -135, 135, 0] });
+    D.rotulo(xw + b * k / 2, y - 3, "puxador", T.nota, "EST-TEXTO", { angs: [-45, 45, 0, 180] });
+    c.nota = "Peça 90 x 90 cm saindo da fábrica com o recorte do EPS (faixa de " + cmTxt(b) + " cm, exemplo de pilarete) ocupado pela fôrma removível, com desmoldante. O puxador da fôrma fica no topo da peça.";
+  }
+  function detFabCorte(D, c, r, pags) {
+    var T = PADRAO.textos, k = 500, pg = pags[pags.length - 1], e = pg.espessura / 100, fs = pg.cfg.face, nuc = e - 2 * fs, H = 0.16, x = c.x + 22, y0 = c.y + 40, hh = H * k, i, xb = x + e * k + 62;
+    tituloDet(c, 10, "CORTE DA PEÇA F: COM A FÔRMA E DEPOIS DE SACAR A FÔRMA", "1:2");
+    faceSecao(D, x, y0, fs * k, hh); D.ret(x + fs * k, y0, nuc * k, hh, "EST-FORMA-CORTE");
+    D.linha(x + fs * k, y0, x + (fs + nuc) * k, y0 + hh, "EST-LINHA-FINA"); D.linha(x + fs * k, y0 + hh, x + (fs + nuc) * k, y0, "EST-LINHA-FINA");
+    faceSecao(D, x + (fs + nuc) * k, y0, fs * k, hh);
+    D.linha(x + fs * k + 0.6, y0, x + fs * k + 0.6, y0 + hh, "BLK-TRATAMENTO"); D.linha(x + (fs + nuc) * k - 0.6, y0, x + (fs + nuc) * k - 0.6, y0 + hh, "BLK-TRATAMENTO");
+    faceSecao(D, xb, y0, fs * k, hh); faceSecao(D, xb + (fs + nuc) * k, y0, fs * k, hh);
+    D.ret(xb + fs * k, y0, nuc * k, hh, "EST-FORMA-CORTE"); D.hachRet(xb + fs * k, y0, nuc * k, hh, 2.4);
+    var bx = [xb + fs * k + 0.35 * nuc * k, xb + fs * k + 0.65 * nuc * k];
+    for (i = 0; i < 2; i++) { D.circ(bx[i], y0 + hh * 0.3, 1.1, "EST-ARM-SECAO", true); D.circ(bx[i], y0 + hh * 0.7, 1.1, "EST-ARM-SECAO", true); }
+    D.keep.push({ x0: x - 1, x1: xb + e * k + 1, y0: y0 - 1, y1: y0 + hh + 1 });
+    D.cotaH(x, x + fs * k, y0 - 8, y0, cmTxt(fs), null, {}); D.cotaH(x + fs * k, x + (fs + nuc) * k, y0 - 8, y0, cmTxt(nuc), null, { semExt: true }); D.cotaH(x + (fs + nuc) * k, x + e * k, y0 - 8, y0, cmTxt(fs), null, { semExt: true });
+    D.cotaH(xb + fs * k, xb + (fs + nuc) * k, y0 - 8, y0, cmTxt(nuc), null, {});
+    D.texto(x, y0 - 22, "COM A FÔRMA", T.letraCorte, "EST-TITULO", { al: "E", peso: 0.12 }); D.texto(xb, y0 - 22, "FÔRMA SACADA: CONCRETO", T.letraCorte, "EST-TITULO", { al: "E", peso: 0.12 });
+    D.rotulo(x + (fs + nuc / 2) * k, y0 + hh * 0.5, "fôrma removível", T.nota, "EST-TEXTO", { angs: [90, 0, 180] });
+    D.rotulo(x + (fs + nuc) * k - 0.6, y0 + hh * 0.85, "desmoldante", T.nota, "EST-TEXTO", { angs: [45, -45, 0, 180] });
+    D.rotulo(x + fs * k / 2, y0 + hh * 0.2, "face", T.nota, "EST-TEXTO", { angs: [-135, 135, 180] });
+    D.rotulo(bx[1], y0 + hh * 0.3, "armadura", T.nota, "EST-TEXTO", { angs: [0, -45, 45] });
+    D.rotulo(xb + (fs + nuc / 2) * k, y0 + hh * 0.5, "concreto", T.nota, "EST-TEXTO", { angs: [90, 0, 180] });
+    c.nota = "A fôrma ocupa todo o núcleo de EPS (" + cmTxt(nuc) + " cm) entre as faces de " + cmTxt(fs) + " cm; o desmoldante nas duas interfaces solta a fôrma sem arrancar a face. Sacada a fôrma, a armadura entra e o concreto é lançado contra as próprias faces.";
+  }
+  /* chamada com texto em posição FIXA (o rótulo automático achava lugar, mas as linhas se cruzavam — 20/12/2026):
+     texto ancorado em (tx, ty) com al "E" (começa à direita) ou "D" (termina à esquerda); a linha sai do ponto (ax, ay) até a borda do texto */
+  function chamadaFixa(D, ax, ay, tx, ty, s, h, al) {
+    var g = D.novoGrupo("r"), yb = ty + 0.35 * h, px = al === "E" ? tx - 1.2 : tx + 1.2;
+    D.texto(tx, yb, s, h, "EST-TEXTO", { al: al, g: g });
+    D.linha(ax, ay, px, ty, "EST-ARM-CHAMADA"); D.seg(ax, ay, px, ty, g); D.circ(ax, ay, 0.5, "EST-ARM-CHAMADA", true);
+  }
+  function detFabSacar(D, c, r, pags) {
+    var T = PADRAO.textos, k = 100, pg = pags[pags.length - 1], b = (pg.cfg.pilarete && pg.cfg.pilarete.largura) || 0.2, x = c.x + 52, y = c.y + 56, P = 0.9, W = P * k, Hh = P * k, xw = x + (P - b) / 2 * k, d = 40;
+    tituloDet(c, 11, "COMO SACAR A FÔRMA NA OBRA", "1:10");
+    D.ret(x, y, W, Hh, "EST-FORMA-VISTA"); D.ret(xw, y, b * k, Hh, "EST-OCULTA");
+    D.ret(xw, y - d, b * k, Hh, "EST-FORMA-CORTE"); D.hachRet(xw, y - d, b * k, Hh, 1.6);
+    D.keep.push({ x0: x - 1, x1: x + W + 1, y0: y - d - 1, y1: y + Hh + 1 });
+    var xa = xw + b * k + 10;
+    D.linha(xa, y + 20, xa, y - d - 8, "EST-ARM-LONG"); D.linha(xa, y - d - 8, xa - 2.5, y - d - 3, "EST-ARM-LONG"); D.linha(xa, y - d - 8, xa + 2.5, y - d - 3, "EST-ARM-LONG");
+    /* cota à direita e rótulos à esquerda; a seta fica entre eles e o texto dela sai do lado, nunca por cima da linha */
+    D.cotaV(y - d, y, x + W + 10, x + W, cmTxt(d / k), null);
+    chamadaFixa(D, xw + b * k / 2, y - d + 30, x - 8, y - d + 30, "fôrma saindo", T.nota, "D");
+    chamadaFixa(D, xw + b * k / 2, y + Hh * 0.85, x - 8, y + Hh * 0.85, "vazio do recorte", T.nota, "D");
+    D.texto(xa + 4, y - d / 2 + 0.35 * T.nota, "puxar para cima", T.nota, "EST-TEXTO", { al: "E" });
+    c.nota = ["1 - Peça F assentada e nivelada; soltar o puxador.", "2 - Sacar a fôrma para cima, sem bater na face; limpar o desmoldante que ficou.", "3 - Posicionar armadura e espaçadores; escorar o fundo da verga quando houver.", "4 - Concretar em camadas e adensar; as faces são a fôrma."];
+  }
+  function detFabE(D, c, r, pags) {
+    var T = PADRAO.textos, k = 100, x = c.x + 22, y0 = c.y + 22, P = 90, j = 1.5, xc = x + 30, yB = y0, yA = y0 + P + j, dn = 2.2, i;
+    tituloDet(c, 12, "PEÇA E - ELETRODUTO E CAIXA EMBUTIDOS, PONTAS MACHO E FÊMEA", "1:10");
+    D.fundoPoli([[x, yB], [x + P, yB], [x + P, yB + P], [x, yB + P]], "BLK-FAB-ELE"); D.fundoPoli([[x, yA], [x + P, yA], [x + P, yA + P], [x, yA + P]], "BLK-FAB-ELE");
+    D.ret(x, yB, P, P, "EST-FORMA-VISTA"); D.ret(x, yA, P, P, "EST-FORMA-VISTA");
+    D.keep.push({ x0: x - 1, x1: x + P + 1, y0: yB - 1, y1: yA + P + 1 });
+    var cw = 0.0508 * k, ch = 0.1016 * k, yc = yB + 28;
+    D.ret(xc - cw / 2, yc - ch / 2, cw, ch, "BLK-FAB-ELE-LIN");                                    /* caixa 4x2 */
+    for (i = -1; i <= 1; i += 2) { D.linha(xc + i * dn / 2, yc + ch / 2, xc + i * dn / 2, yB + P + 8, "BLK-FAB-ELE-LIN"); D.linha(xc + i * dn / 2, yB + P - 8, xc + i * dn / 2, yA + 14, "BLK-FAB-ELE-LIN"); }
+    D.ret(xc - 4.5, yB + P - 12, 9, 12, "EST-OCULTA");                                              /* fêmea: o encaixe na borda de baixo da peça de cima */
+    D.circ(xc, yA - 1, 1.0, "BLK-FAB-ELE-LIN", true);                                              /* macho: a ponta que sai da borda de cima da peça de baixo */
+    /* cotas à esquerda e chamadas à direita, em posição fixa: a FÊMEA sobe, o MACHO desce e a caixa sai na horizontal —
+       as linhas não se cruzam (antes o rótulo automático cruzava a chamada do macho com a da peça de baixo) */
+    D.cotaV(yB, yB + P, x - 10, x, cmTxt(0.9), null); D.cotaV(yA, yA + P, x - 10, x, cmTxt(0.9), null);
+    var xl = x + P + 14;
+    chamadaFixa(D, xc + 4.5, yB + P - 6, xl, yB + P - 22, "FÊMEA: borda de baixo da peça que chega", T.nota, "E");
+    chamadaFixa(D, xc, yA - 1, xl, yA + 16, "MACHO: borda de cima da peça já assentada", T.nota, "E");
+    chamadaFixa(D, xc + cw / 2, yc, xl, yc, "caixa 4x2 no nicho da peça", T.nota, "E");
+    D.texto(x + 4, yB + 8, "PEÇA E DE CIMA (chega)", T.nota, "EST-TEXTO", { al: "E" });
+    D.texto(x + 4, yA + P - 8, "PEÇA E DE BAIXO (assentada)", T.nota, "EST-TEXTO", { al: "E" });
+    D.keep.push({ x0: x + P + 1, x1: xl + 90, y0: yB - 1, y1: yA + P + 1 });
+    c.nota = "O eletroduto já vem embutido na peça; a ponta MACHO da peça de baixo entra na FÊMEA da peça de cima e o mesmo vale para peças lado a lado (macho na borda da direita, fêmea na da esquerda). Caixa 4x2/4x4 no tamanho nominal em polegadas; consultar o fabricante da caixa.";
+  }
+  var DETALHES_FAB = [function (D, c, r, pags) { detFabForma(D, c, r, pags); }, function (D, c, r, pags) { detFabCorte(D, c, r, pags); }, function (D, c, r, pags) { detFabSacar(D, c, r, pags); }, function (D, c, r, pags) { detFabE(D, c, r, pags); }];
+
+  /* ---- CAPA E ÍNDICE DE FOLHAS */
+  function planoCapa(r, fab, op, avisos, notas, M, defs, car) {
+    var T = PADRAO.textos, fmts = formatosDe(op, false), logo = BlocokMarca && BlocokMarca.logoPreto, razao = (BlocokMarca && BlocokMarca.razao) || 2.3;
+    function aqui(v, nome) { return v ? v : "[a definir]"; }
+    var dados = [["OBRA", txt(op.obra) || "[a definir]"], ["LOCAL", txt(op.local) || "[a definir]"], ["CONTRATANTE", txt(op.contratante || op.cliente || op.proprietario) || "[a definir]"],
+      ["DOCUMENTO", (txt(op.codigo) || "BLK") + " - revisão " + (txt(op.revisao) || "R00") + " - " + dataBR(op.data)], ["SISTEMA", "Blocok Paredes Prontas - painel 90 x 90 cm, núcleo de EPS e duas faces de microconcreto"]];
+    var idx = defs.map(function (d, i) { return [dois(i + 1), (txt(op.codigo) || "BLK") + "-" + dois(i + 1), d.titulo, d.geo.formato, d.escala || "INDICADA"]; });
+    var rs = fab ? fab.resumo : null, resumo = [];
+    if (rs) {
+      resumo = [["Peças da obra", String(rs.pecasTotal), ""], ["Comuns (inteiras)", String(rs.comuns), ""], ["Recortadas no tamanho", String(rs.recortadas), ""],
+        ["F pilarete", String(rs.F["F-PIL"]), ""], ["F verga", String(rs.F["F-VER"]), ""], ["F contraverga", String(rs.F["F-CVE"]), ""], ["F cinta", String(rs.F["F-CIN"]), ""], ["F enchimento", String(rs.F["F-ENC"]), ""],
+        ["Peças F no total (fôrma removível)", String(rs.totalF), br(rs.volumeEpsM3 * 1000, 0) + " L de EPS retirado"], ["Peças E (elétrica)", String(rs.totalE), fab.eletrica.estado === "projetada" ? br(rs.eletrodutoM, 1) + " m de eletroduto, " + rs.caixas + " caixa(s)" : "aguardando projeto elétrico"]];
+    }
+    var par = r.paredes.filter(function (w) { return w.pag && w.pag.pecas && w.pag.pecas.length; }).map(function (w, i) {
+      var inf = fab && fab.porParede[String(w.pag.id)], nF = inf ? inf.pecas.filter(function (x) { return x.categoria === "F"; }).length : 0, nE = inf ? inf.pecas.filter(function (x) { return x.categoria === "E"; }).length : 0;
+      return [String(i + 1), String(w.pag.id), txt(w.nome || w.pag.nome), br(w.pag.comprimento, 2), br(w.pag.altura, 2), String(w.pag.espessura), String(w.pag.pecas.length), String(nF), String(nE)];
+    });
+    var cI = ["Nº", "CÓDIGO", "FOLHA", "FORMATO", "ESCALA"], cR = ["ITEM", "QUANT.", "OBSERVAÇÃO"], cP = ["Nº", "PAREDE", "NOME", "COMPR. (m)", "ALT. (m)", "ESP. (cm)", "PEÇAS", "F", "E"], cD = ["DADO", "INFORMAÇÃO"];
+    var mI = medirTabela(cI, idx, {}), mR = medirTabela(cR, resumo, {}), mP = medirTabela(cP, par, {}), mD = medirTabela(cD, dados, {});
+    var cabH = 46 + RESPIRO;   /* faixa do logo e do título */
+    function arranjos(a) {
+      var out = [], wE = Math.max(mI.w, mD.w), wD = Math.max(mR.w, mP.w);
+      var hE = TITULO_H + mD.h + RESPIRO + TITULO_H + mI.h, hD = (resumo.length ? TITULO_H + mR.h + RESPIRO : 0) + TITULO_H + mP.h;
+      if (wE + RESPIRO + wD <= a.w && cabH + Math.max(hE, hD) <= a.h) out.push({ tipo: "lado", wE: wE, wD: wD, hE: hE, hD: hD, uso: Math.min((wE + wD) / a.w, (cabH + Math.max(hE, hD)) / a.h) });
+      if (Math.max(wE, wD) <= a.w && cabH + hE + RESPIRO + hD <= a.h) out.push({ tipo: "pilha", wE: wE, wD: wD, hE: hE, hD: hD, uso: Math.min(Math.max(wE, wD) / a.w, (cabH + hE + RESPIRO + hD) / a.h) });
+      out.sort(function (p, q) { return q.uso - p.uso; }); return out[0] || null;
+    }
+    var fx = null, i;
+    for (i = 0; i < fmts.length && !fx; i++) { var g = geoDe(fmts[i]), arj = arranjos(g.area); if (arj && medirColuna(g, notas, M).cabe) fx = { g: g, arj: arj }; }
+    if (!fx) { var gU = geoDe(fmts[fmts.length - 1]); aviso(avisos, "Capa e índice não cabem juntos no " + gU.formato + ": conferir."); fx = { g: gU, arj: { tipo: "pilha", wE: Math.max(mI.w, mD.w), wD: Math.max(mR.w, mP.w) } }; }
+    return { geo: fx.g, arj: fx.arj, tab: { dados: dados, idx: idx, resumo: resumo, par: par }, med: { mI: mI, mR: mR, mP: mP, mD: mD }, cab: { cI: cI, cR: cR, cP: cP, cD: cD }, logo: logo, razao: razao, car: car };
+  }
+  function desenharCapa(D, P) {
+    var a = P.geo.area, T = PADRAO.textos, x0 = a.x + 2, y0 = a.y + 2, A = P.arj, t = P.tab, m = P.med;
+    var lw = 62;
+    if (P.logo) D.imagem(P.logo, x0, y0, lw, lw / P.razao, 1);
+    var xt = x0 + (P.logo ? lw + 10 : 0);
+    D.texto(xt, y0 + T.titulo * 1.2, "PROJETO EXECUTIVO DE ALVENARIA", T.titulo * 1.4, "EST-TITULO", { al: "E", peso: 0.2 });
+    D.texto(xt, y0 + T.titulo * 1.2 + 9, "Blocok Paredes Prontas - pranchas de paginação, fabricação e detalhes", T.nota * 1.2, "EST-TEXTO", { al: "E" });
+    D.texto(xt, y0 + T.titulo * 1.2 + 16, "Capa e índice de folhas", T.nota * 1.2, "EST-TEXTO", { al: "E" });
+    var y = y0 + 46 + RESPIRO, xL = x0, xR = A.tipo === "lado" ? x0 + A.wE + RESPIRO : x0, yR = A.tipo === "lado" ? y : null;
+    tituloDesenho(D, xL, y, "DADOS DA OBRA", ""); tabela(D, xL, y + TITULO_H, P.cab.cD, t.dados, { al: ["E", "E"], larguras: m.mD.cw }); y += TITULO_H + m.mD.h + RESPIRO;
+    tituloDesenho(D, xL, y, "ÍNDICE DE FOLHAS", ""); tabela(D, xL, y + TITULO_H, P.cab.cI, t.idx, { al: ["C", "C", "E", "C", "C"], larguras: m.mI.cw }); y += TITULO_H + m.mI.h + RESPIRO;
+    if (A.tipo === "pilha") { yR = y; } 
+    if (t.resumo.length) { tituloDesenho(D, xR, yR, "RESUMO DE FABRICAÇÃO", ""); tabela(D, xR, yR + TITULO_H, P.cab.cR, t.resumo, { al: ["E", "C", "E"], larguras: m.mR.cw }); yR += TITULO_H + m.mR.h + RESPIRO; }
+    tituloDesenho(D, xR, yR, "ÍNDICE DAS PAREDES", ""); tabela(D, xR, yR + TITULO_H, P.cab.cP, t.par, { al: ["C", "C", "E", "D", "D", "C", "C", "C", "C"], larguras: m.mP.cw });
+    return { escala: "-" };
+  }
+
   /* ================================================================ GERAR */
   function gerar(r, op) {
     op = op || {};
@@ -1437,19 +1820,51 @@
     var codigo = txt(op.codigo).trim() || "BLK", rev = (txt(op.revisao).trim() || "R00").toUpperCase(), data = dataBR(op.data);
     var emp = op.empresa, empObj = emp && typeof emp === "object" ? emp : null, revNum = rev.replace(/^R/i, "") || "00";
     var aco = montarAco(r), notasPag = blocosColuna(r, "pag"), notas = blocosColuna(r, "geral");
+    /* PEÇAS DE FÁBRICA (F/E) e MARCA: o motor de fabricação, a lista elétrica do modelador (op.eletrica) e o logo da Blocok */
+    var fab = null;
+    if (BlocokFabrica && op.fabricacao !== false) { try { fab = BlocokFabrica.gerar(r, { eletrica: op.eletrica }); arr(fab.avisos).forEach(function (s) { aviso(avisos, s); }); } catch (ef) { aviso(avisos, "Peças de fábrica: " + (ef && ef.message ? ef.message : ef)); fab = null; } }
+    var notasFab = fab ? notasFabrica(fab) : null;
+    var logoBlocok = op.logoBlocok === false ? null : (op.logoBlocok || (BlocokMarca && BlocokMarca.logoPreto) || null);
+    var marcaDagua = op.marcaDagua === false ? null : (op.marcaDagua || logoBlocok);
     /* lista de folhas: cada uma com o seu formato e a função que desenha */
     var defs = [], pl = planoLocacao(r, op, avisos, notas, M);
-    defs.push({ id: "locacao", titulo: "LOCAÇÃO E QUADRO DOS REFORÇOS", tipo: "loc", geo: pl.geo, fn: function (D) { return desenharLocacao(D, pl); } });
+    defs.push({ id: "locacao", titulo: "LOCAÇÃO E QUADRO DOS REFORÇOS", tipo: "loc", geo: pl.geo, escala: pl.planta ? "1:" + pl.planta.esc : "INDICADA", fn: function (D) { return desenharLocacao(D, pl); } });
     planoPaginacao(r, op, avisos, notasPag, M).forEach(function (fp, i) {
       var ids = fp.lista.map(function (b) { return b.w.pag.id; }), escs = fp.lista.map(function (b) { return b.m.esc; }), igual = escs.every(function (e0) { return e0 === escs[0]; });
       var nomeIds = ids.length > 1 ? ids.slice(0, -1).join(", ") + " E " + ids[ids.length - 1] : ids[0];
       defs.push({ id: "paginacao-" + (i + 1), titulo: "PAGINAÇÃO - " + (ids.length > 1 ? "PAREDES " : "PAREDE ") + nomeIds, tipo: "pag", geo: fp.geo, escala: igual ? "1:" + escs[0] : "INDICADA",
         fn: function (D) { posicionar(fp.pl, fp.geo.area).forEach(function (p) { desenharParede(D, p.it.b.w, p.it.b.m, p.x, p.y, avisos); }); return { escala: igual ? "1:" + escs[0] : "INDICADA" }; } });
     });
+    if (fab) {
+      /* elevação colorida de cada parede (as mesmas peças da paginação, agora por tipo de peça de fábrica) */
+      planoPaginacao(r, op, avisos, notasFab, M, medirParedeFab).forEach(function (fp, i) {
+        var ids = fp.lista.map(function (b) { return b.w.pag.id; }), escs = fp.lista.map(function (b) { return b.m.esc; }), igual = escs.every(function (e0) { return e0 === escs[0]; });
+        var nomeIds = ids.length > 1 ? ids.slice(0, -1).join(", ") + " E " + ids[ids.length - 1] : ids[0];
+        defs.push({ id: "fabricacao-" + (i + 1), titulo: "FABRICAÇÃO - ELEVAÇÕES POR TIPO DE PEÇA - " + (ids.length > 1 ? "PAREDES " : "PAREDE ") + nomeIds, tipo: "fab", geo: fp.geo, escala: igual ? "1:" + escs[0] : "INDICADA", notas: notasFab,
+          fn: function (D) { posicionar(fp.pl, fp.geo.area).forEach(function (p) { desenharParede(D, p.it.b.w, p.it.b.m, p.x, p.y, avisos, fab.porParede[String(p.it.b.w.pag.id)]); }); return { escala: igual ? "1:" + escs[0] : "INDICADA" }; } });
+      });
+      var linE = linhasQuadroE(fab), qF = planoTabelas(QF_CAB, linhasQuadroF(fab), op, avisos, notasFab, M, linE.length ? 0 : 10);
+      qF.folhas.forEach(function (_, i) { defs.push({ id: "quadro-f-" + (i + 1), titulo: "QUADRO DE FABRICAÇÃO - PEÇAS F" + (qF.folhas.length > 1 ? " - " + (i + 1) + "/" + qF.folhas.length : ""), tipo: "fab", geo: qF.geo, notas: notasFab, fn: function (D) { var rr = desenharQuadro(D, qF, i, "QUADRO DE FABRICAÇÃO - PEÇAS F (FÔRMA REMOVÍVEL)", QF_AL); if (i === qF.folhas.length - 1 && !linE.length) desenharAguardandoE(D, qF.geo, fab.eletrica.mensagem, qF.geo.area.y + qF.geo.area.h - 34); return rr; } }); });
+      if (linE.length) {
+        var qE = planoTabelas(QE_CAB, linE, op, avisos, notasFab, M);
+        qE.folhas.forEach(function (_, i) { defs.push({ id: "quadro-e-" + (i + 1), titulo: "QUADRO DE FABRICAÇÃO - PEÇAS E" + (qE.folhas.length > 1 ? " - " + (i + 1) + "/" + qE.folhas.length : ""), tipo: "fab", geo: qE.geo, notas: notasFab, fn: function (D) { return desenharQuadro(D, qE, i, "QUADRO DE FABRICAÇÃO - PEÇAS E (ELÉTRICA EMBUTIDA)", QE_AL); } }); });
+      }
+    }
     var pd = planoDetalhes(r, op, avisos, notas, M);
     defs.push({ id: "detalhes", titulo: "DETALHES TÍPICOS", tipo: "det", geo: pd.geo, fn: function (D) { return desenharDetalhes(D, pd); } });
+    if (fab) {
+      var pdF = planoDetalhes(r, op, avisos, notasFab, M, DETALHES_FAB);
+      defs.push({ id: "detalhes-fabricacao", titulo: "DETALHES DE FABRICAÇÃO - FÔRMA REMOVÍVEL E ENCAIXE MACHO/FÊMEA", tipo: "det", geo: pdF.geo, notas: notasFab, fn: function (D) { return desenharDetalhes(D, pdF); } });
+    }
     var pa = planoAco(aco, op, avisos, notas, M);
     pa.forEach(function (p) { defs.push({ id: "aco-" + p.n, titulo: "TABELA DE AÇO" + (p.total > 1 ? " - " + p.n + "/" + p.total : ""), tipo: "aco", geo: p.geo, fn: function (D) { return desenharAco(D, p); } }); });
+    /* CAPA E ÍNDICE DE FOLHAS: a primeira folha; o índice lê as outras (o título, o formato e a escala de cada uma) */
+    var notasCapa = notasFab || notas;
+    if (fab) {
+      var pc = planoCapa(r, fab, op, avisos, notasCapa, M, [{ titulo: "CAPA E ÍNDICE DE FOLHAS", geo: { formato: "-" }, escala: "-" }].concat(defs.slice()), null);
+      defs.unshift({ id: "capa", titulo: "CAPA E ÍNDICE DE FOLHAS", tipo: "fab", geo: pc.geo, escala: "-", notas: notasCapa, fn: function (D) { return desenharCapa(D, pc); } });
+      pc.tab.idx[0][3] = pc.geo.formato;
+    }
     var nTot = defs.length;
     /* carimbo: empresa e responsável do cadastro (ou das opções), cliente da obra; faltou = placeholder vermelho */
     var E = empObj || {}, tituloProf = txt(op.tituloProfissional) || txt(E.titulo);
@@ -1475,15 +1890,19 @@
       if (D.avisos) D.avisos.forEach(function (s) { aviso(avisos, "Folha " + rotulo + ": " + s); });
       /* modelo Blocok: faixa de título da marca no topo da moldura (na folga de 3 mm entre a moldura e a área) */
       if (M.sistema) { D.fundo(Mo.x, Mo.y, geo.coluna.x - Mo.x, 1.6, "BLK-MARCA-AZUL"); D.linha(Mo.x, Mo.y + 2.2, geo.coluna.x, Mo.y + 2.2, "BLK-MARCA-DOURADO"); }
-      colunaNotas(D, geo, def.tipo === "pag" ? notasPag : notas, avisos, rotulo);
+      colunaNotas(D, geo, def.notas || (def.tipo === "pag" ? notasPag : notas), avisos, rotulo);
       var fl = pr.folhas[i], escala = (res.escala || def.escala || "INDICADA").toUpperCase();
       fl.escala = escala;
       var numero = codigo + "-" + rotulo, rotuloFolha = rotulo + "/" + dois(nTot);
-      var cs = carimboSvg(pr, fl, geo, empCar, op.logo || null, rotuloFolha, M);
+      var cs = carimboSvg(pr, fl, geo, empCar, [op.logo || null, logoBlocok].filter(Boolean), rotuloFolha, M);
+      /* MARCA D'ÁGUA: o logo da Blocok (preto, 7 %) centrado na área de desenho, sob o desenho (não entra no DXF) */
+      var wmk = "";
+      if (marcaDagua) { var ar = geo.area, ww = Math.min(ar.w * 0.6, ar.h * 0.6 * ((BlocokMarca && BlocokMarca.razao) || 2.3)), hw = ww / ((BlocokMarca && BlocokMarca.razao) || 2.3);
+        wmk = '<image data-marca="blocok" href="' + esc(marcaDagua) + '" x="' + r2(ar.x + (ar.w - ww) / 2) + '" y="' + r2(ar.y + (ar.h - hw) / 2) + '" width="' + r2(ww) + '" height="' + r2(hw) + '" opacity="0.06" preserveAspectRatio="xMidYMid meet"/>'; }
       var frame = '<rect x="' + Mo.x + '" y="' + Mo.y + '" width="' + Mo.w + '" height="' + Mo.h + '" fill="none" stroke="' + M.moldura + '" stroke-width="0.5"/>' +
         '<line x1="' + geo.coluna.x + '" y1="' + geo.coluna.y + '" x2="' + geo.coluna.x + '" y2="' + geo.carimbo.y + '" stroke="' + M.moldura + '" stroke-width="0.5"/>';
       var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + " " + H + '" font-family="' + PADRAO.fonte + '" text-rendering="geometricPrecision" data-folha="' + def.id + '" data-numero="' + esc(numero) + '" data-formato="' + geo.formato + '" data-modelo="' + M.id + '">' +
-        "<title>" + esc(numero + " - " + def.titulo + " - " + rev) + "</title>" + '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fff"/>' +
+        "<title>" + esc(numero + " - " + def.titulo + " - " + rev) + "</title>" + '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fff"/>' + wmk +
         '<g data-corpo="1">' + D.svg() + "</g>" + frame + cs.svg + "</svg>";
       var f = { id: def.id, rotulo: rotulo, numero: numero, titulo: def.titulo, formato: geo.formato, modelo: M.id, escala: escala, svg: svg,
         entidades: D.e, caixasTexto: D.cx, segmentosCota: D.cs, caixasCarimbo: cs.caixas, linhasCarimbo: cs.linhas, _pr: pr, _folhaPr: fl, _geo: geo };

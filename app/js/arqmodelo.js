@@ -150,6 +150,26 @@
     for (var i = 0; i < pavs.length; i++) if (cota >= pavs[i].cota - TOL_PAV) k = i;
     return k;
   }
+  /* ⚠ PAVIMENTO DA LUMINÁRIA (revisão adversarial 3, 20/12/2026): a luminária fica NO TETO do pavimento de baixo (y = 2,60 m com o piso de cima em 2,88 m) e pavDe, com a folga
+     de 0,3 m, a punha no pavimento de CIMA — o luminotécnico do térreo saía sem as luminárias. O pavimento dela é o da sua BASE: y menos a altura de montagem da família
+     (Altura_montagem); sem altura, o do AMBIENTE onde ela está em planta cujo intervalo [piso, forro] contém y, pelo intervalo ESTRITO [piso, próximo piso) da cota do forro dele
+     (sem a folga de 0,3 m); sem nada disso, pavDe (o comportamento de antes). Só o pavimento da luminária muda; móvel, tomada e o resto seguem em pavDe. */
+  function pavEstrito(pavs, cota) {
+    var k = 0;
+    for (var i = 0; i < pavs.length; i++) if (cota >= pavs[i].cota - 1e-6) k = i;
+    return k;
+  }
+  function pavDaLuminaria(pavs, ambs, x, z, y, alt) {
+    if (alt != null && isFinite(alt)) return pavDe(pavs, y - alt);
+    var G = GEO(), melhor = null;
+    arr(ambs).forEach(function (a) {
+      if (!a || !a.pts || !G.pontoEmPol([x, z], a.pts)) return;
+      var teto = num(a.base, 0) + num(a.pe, 0);
+      if (y < num(a.base, 0) - 0.05 || y > teto + 0.05) return;
+      if (!melhor || Math.abs(teto - y) < Math.abs(melhor.teto - y)) melhor = { teto: teto };
+    });
+    return melhor ? pavEstrito(pavs, melhor.teto - 0.01) : pavDe(pavs, y);
+  }
 
   /* PINGADEIRA DO PEITORIL (folha executiva de cortes): a família da janela traz a peça "pi" (Pingadeira) e o parâmetro Com_pingadeira; sem a peça, ou com o parâmetro desligado,
      não há pingadeira (nada é inventado): devolve { comprimento, material } ou null. */
@@ -181,7 +201,8 @@
       if (c.tipo === "parede" && num(c.comprimento, 0) > 0 && num(c.espessura, 0) > 0) {
         if (c.arco || c.curva) avisos.push("Parede " + c.id + " é curva: desenhada pela corda.");
         out.paredes.push({ id: String(c.id), pts: G.retCaixa(num(c.cx, 0), num(c.cz, 0), c.comprimento, c.espessura, num(c.rotY, 0)), cx: num(c.cx, 0), cz: num(c.cz, 0), comprimento: c.comprimento, espessura: c.espessura,
-          rotY: num(c.rotY, 0), base: r4(base), topo: r4(base + num(c.altura, 0)), altura: num(c.altura, 0), status: st, muro: ehMuro(c), marca: txt(c.marca), tipoParede: txt(c.tipoParede) });
+          rotY: num(c.rotY, 0), base: r4(base), topo: r4(base + num(c.altura, 0)), altura: num(c.altura, 0), status: st, muro: ehMuro(c), marca: txt(c.marca), tipoParede: txt(c.tipoParede),
+          tipoRotulo: c.tipoParede && typeof c.tipoParede === "object" ? txt(c.tipoParede.rotulo) : "", seco: !!(c.tipoParede && typeof c.tipoParede === "object" && c.tipoParede.seco), nucleo: c.tipoParede && typeof c.tipoParede === "object" ? txt((arr(c.tipoParede.camadas).filter(function (k) { return k && k.face === "nucleo"; })[0] || {}).material) : "" });   /* tipoRotulo/seco/nucleo: a parede por TIPO (js/bimarq.js tipoParede) — a folha de construir e demolir separa drywall e tijolo maciço por eles */
       } else if (c.tipo === "pilar") {
         out.pilares.push({ id: String(c.id), pts: G.retCaixa(num(c.cx, 0), num(c.cz, 0), num(c.comprimento, 0.2), num(c.espessura, 0.2), num(c.rotY, 0)), base: r4(base), topo: r4(base + num(c.altura, 0)), status: st });
       } else if (c.tipo === "viga") {
@@ -344,7 +365,7 @@
         /* INTERIORES (luminotécnico): a família, o tipo, o tipo de luz e o circuito/comando que a instância traz */
         var regL = null; try { regL = FR() && FR().obter ? FR().obter(f.famId) : null; } catch (eL) { regL = null; }
         var vl = (av && av.valores) || {}, tpL = null; arr(regL && regL.tipos).forEach(function (tq) { if (tq && tq.id === f.tipoId) tpL = tq; });
-        out.luminarias.push({ id: String(f.id), x: num(f.x, 0), z: num(f.z, 0), y: num(f.y, 0), nome: txt(f.famId), status: st, pav: pavDe(pavs, num(f.y, 0)), famId: f.famId, tipoId: txt(f.tipoId), nomeFam: nomeFam(f.famId, av), nomeTipo: tpL ? txt(tpL.nome) : "",
+        out.luminarias.push({ id: String(f.id), x: num(f.x, 0), z: num(f.z, 0), y: num(f.y, 0), nome: txt(f.famId), status: st, pav: pavDaLuminaria(pavs, out.ambientes, num(f.x, 0), num(f.z, 0), num(f.y, 0), isFinite(+vl.Altura_montagem) ? +vl.Altura_montagem : null), famId: f.famId, tipoId: txt(f.tipoId), nomeFam: nomeFam(f.famId, av), nomeTipo: tpL ? txt(tpL.nome) : "",
           kind: txt(regL && regL.luz) || (/^ra-ilum-/.test(txt(f.famId)) ? txt(f.famId).replace(/^ra-ilum-/, "").replace(/-/g, "_") : (/spot/.test(txt(vl.Modelo)) ? "spot_embutir" : "plafon")), modelo: txt(vl.Modelo), rotY: num(f.rotY, 0), alt: isFinite(+vl.Altura_montagem) ? +vl.Altura_montagem : null, comando: txt(vl.Comando), circuito: txt(vl.Circuito), circuitoQuadro: txt(vl.Circuito_quadro),
           comprimento: isFinite(+vl.Comprimento) ? +vl.Comprimento : null, largura: isFinite(+vl.Largura) ? +vl.Largura : (isFinite(+vl.Lado) ? +vl.Lado : null) });
         return;

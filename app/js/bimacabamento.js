@@ -200,7 +200,14 @@
             if (!(du > 1e-6)) return;
             var y0 = f.y0 + num(v.y0, 0), y1 = f.y0 + num(v.y1, 0), dy = sobre(base, topo, y0, y1);
             var noPiso = y0 <= base + TOL_PISO && y1 > base + TOL_PISO;
-            lado.vaos.push({ id: v.id, largura: r4(du), altura: r4(dy), area: r4(du * dy), piso: noPiso });
+            var vo = { id: v.id, largura: r4(du), altura: r4(dy), area: r4(du * dy), piso: noPiso };
+            /* ONDE o vão cai na face (parede reta): os dois pontos no plano, para o desenho abrir o rodapé na soleira (js/desenho2d.js caminhoRodape) */
+            if (noPiso && !rhoF && ub > ua) {
+              var o0 = Math.max(ua, v.x0), o1 = Math.min(ub, v.x1), fa = (o0 - ua) / (ub - ua), fb = (o1 - ua) / (ub - ua);
+              if (u0 > u1) { fa = 1 - fa; fb = 1 - fb; }
+              vo.p0 = [r4(lado.x0 + (lado.x1 - lado.x0) * fa), r4(lado.z0 + (lado.z1 - lado.z0) * fa)]; vo.p1 = [r4(lado.x0 + (lado.x1 - lado.x0) * fb), r4(lado.z0 + (lado.z1 - lado.z0) * fb)];
+            }
+            lado.vaos.push(vo);
             vaoA += du * dy;
             if (noPiso) { portaL += du; Q.portas.push({ id: v.id, parede: lado.id, largura: r4(du) }); }
           });

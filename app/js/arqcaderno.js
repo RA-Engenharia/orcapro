@@ -43,10 +43,19 @@
   function ES() { return dep("ArqEstilo", "./arqestilo.js"); }
   function HP() { return dep("HidPranchas", "./hidpranchas.js"); }
   function DET() { return dep("ArqDetalhes", "./arqdetalhes.js"); }
+  function CPIns() { return dep("ArqCadPlantasInst", "./arqcadplantasinst.js"); }   /* a resolução de pavimento e altura das peças de instalação (uma só, para todas as folhas) */
+  function CPl() { return dep("ArqCadPlantas", "./arqcadplantas.js"); }   /* as folhas de planta e a página inicial (Fase 2A) */
+  function CMARM() { return dep("ArqCadMarmoraria", "./arqcadmarmoraria.js"); }
+  function CMARC() { return dep("ArqCadMarcenaria", "./arqcadmarcenaria.js"); }
+  function CESQ() { return dep("ArqCadEsquadrias", "./arqcadesquadrias.js"); }
+  function CPAR() { return dep("ArqCadParedes", "./arqcadparedes.js"); }
+  function CAMB() { return dep("ArqCadAmbientes", "./arqcadambientes.js"); }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function txt(v) { return v == null ? "" : String(v); }
   function num(v, d) { var x = Number(v); return v != null && v !== "" && isFinite(x) ? x : d; }
-  function dois(k) { return ("0" + k).slice(-2); }
+  /* ⚠ número com zero à esquerda só até 2 dígitos e SEM cortar os maiores (revisão 20/12/2026): ("0" + k).slice(-2) guardava só os dois últimos dígitos — com 100 folhas a
+     primeira saía "01/00" e a folha 100 virava "00". */
+  function dois(k) { var s = String(k); return s.length < 2 ? "0" + s : s; }
   function hoje() { var dt = new Date(); return dois(dt.getDate()) + "/" + dois(dt.getMonth() + 1) + "/" + dt.getFullYear(); }
   function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function n(v) { return (typeof v === "number" && isFinite(v)) ? String(Math.round(v * 1000) / 1000) : "NaN"; }
@@ -56,9 +65,10 @@
   /* ------------------------------------------------------------ geometria da página e penas do caderno (mm de papel) */
   var VERMELHO = "#c00000";
   var K = {
+    corCota: "#C50606",
     A3: [420, 297], margem: 10, cabecalho: 15, rodape: 12, folgaV: 4,
     colNotas: 86,                       /* coluna de notas e legendas à direita (a mesma do padrão das pranchas, mais estreita) */
-    /* a paleta padrão da casa (08_cores\paleta_casa487_R00.html) — só vale quando a obra não cadastrou a dela */
+    /* a paleta padrão da casa — só vale quando a obra não cadastrou a dela */
     paletaPadrao: { primaria: "#2E4050", secundaria: "#D4C3A0", fundo: "#F1EDE4" },
     /* penas e cores de GRAFICAÇÃO do caderno (pedido do Rogério, 15/11/2026): RGB e espessura em mm */
     pena: {
@@ -70,7 +80,7 @@
     linhasIndiceMax: 26                 /* linhas do índice por coluna na capa */
   };
   var ROTULO_PAG = {
-    capa: "CAPA E ÍNDICE", situacao: "SITUAÇÃO E LOCALIZAÇÃO - QUADRO DE ÁREAS", planta: "PLANTA-BAIXA", cortes: "CORTES", fachadas: "FACHADAS", "fachadas-det": "DETALHAMENTO DE FACHADAS",
+    capa: "CAPA E ÍNDICE", situacao: "SITUAÇÃO E LOCALIZAÇÃO - QUADRO DE ÁREAS", planta: "PLANTA-BAIXA", cortes: "CORTES", fachadas: "FACHADAS", "fachadas-det": "DETALHAMENTO DE FACHADAS", "paredes-det": "DETALHAMENTO DE PAREDES", "vistas-int": "VISTAS INTERNAS", molhada: "ÁREA MOLHADA", "esq-item": "DETALHAMENTO DE ESQUADRIAS", "pag-parede": "PAGINAÇÃO DE PAREDE", marmoraria: "MARMORARIA", marcenaria: "MARCENARIA",
     esquadrias: "PLANTA-BAIXA DE ESQUADRIAS", "mapa-portas": "MAPA DE PORTAS", "mapa-janelas": "MAPA DE JANELAS", escada: "ESCADA", guarda: "GUARDA-CORPO", sacada: "SACADA",
     gas: "CASA DO GÁS", lareira: "LAREIRA", churrasqueira: "CHURRASQUEIRA E FOGÃO A LENHA", forro: "FORRO DE GESSO", pontos: "PONTOS ELÉTRICOS E HIDRÁULICOS", renders: "RENDERS", checklist: "CHECK-LIST DE ENTREGA"
   };
@@ -170,6 +180,7 @@
   }
   function estiloCaderno(op) {
     var E = DS().estilo(op.padrao), P = K.pena;
+    var cc0 = E.camadas["MET-COTA"] || {}; E.camadas["MET-COTA"] = { mm: cc0.mm, dash: cc0.dash || null, cor: K.corCota };   /* cotas vermelhas no caderno (spec: plantas, vistas, marcenaria, marmoraria, esquadrias) */
     E.camadas["CAD-CHAMADA"] = { mm: P.chamadaMm, dash: P.chamadaTraco, cor: P.chamada };
     E.camadas["CAD-FORRO"] = { mm: P.forroMm, dash: null, cor: P.forro };
     E.camadas["CAD-VISTA"] = { mm: P.vista, dash: null, cor: "#000" };
@@ -181,16 +192,16 @@
     D.add('<rect x="0" y="0" width="' + n(W) + '" height="' + n(K.cabecalho) + '" fill="' + pal.primaria + '" stroke="none"/>');
     D.texto(K.margem, K.cabecalho / 2, titulo, 5, { meio: true, cor: pal.sobreFaixa, peso: 0.3 });
     D.texto(W - K.margem, K.cabecalho / 2, "ARQUITETURA - CADERNO EXECUTIVO", 3, { meio: true, al: "D", cor: pal.acento, peso: 0.2 });
-    D.add('<rect x="0" y="' + n(H - K.rodape) + '" width="' + n(W) + '" height="' + n(K.rodape) + '" fill="' + pal.primaria + '" stroke="none"/>');
-    D.texto(K.margem, H - K.rodape / 2, ctx.empresa + " - " + ctx.obra + " - " + ctx.rev, 2.6, { meio: true, cor: pal.sobreFaixa });
-    D.texto(W - K.margem, H - K.rodape / 2, "Página " + pag + " de " + tot, 2.8, { meio: true, al: "D", cor: pal.sobreFaixa, peso: 0.18 });
-    if (ctx.interno) D.texto(W / 2, H - K.rodape / 2, "USO INTERNO", 2.8, { meio: true, al: "C", cor: pal.acento, peso: 0.2 });
+    /* o rodapé é o CARIMBO em faixa (js/arqcadcarimbo.js): título, número e total da prancha, obra, cliente, autor, endereço, data, logo e contatos */
+    var CC = dep("ArqCadCarimbo", "./arqcadcarimbo.js");
+    if (CC) CC.desenhar(D, W, H, { op: ctx.op, pagina: pag, total: tot, titulo: titulo });
+    if (ctx.interno) D.texto(W / 2 + 8, K.cabecalho / 2, "USO INTERNO", 2.8, { meio: true, cor: pal.acento, peso: 0.2 });
   }
   /* QR opcional no rodapé (o mesmo desenhador do hidro, quando o app o oferece) */
   function qrRodape(D, W, H, op) {
     var H2 = HP(), I = H2 && H2._int ? H2._int : null, url = txt(op.qrUrl);
     if (!url || !I || !I.desenharQr) return;
-    var q = 9; try { I.desenharQr(D, url, W / 2 + 40, H - K.rodape + (K.rodape - q) / 2, q); } catch (e) { /* sem QR */ }
+    var q = 9; try { D.add('<rect x="' + n(W / 2 + 40 - 0.8) + '" y="' + n((K.cabecalho - q) / 2 - 0.8) + '" width="' + n(q + 1.6) + '" height="' + n(q + 1.6) + '" fill="#fff" stroke="none"/>'); I.desenharQr(D, url, W / 2 + 40, (K.cabecalho - q) / 2, q); } catch (e) { /* sem QR */ }
   }
   function svgPagina(W, H, fonte, titulo, pal, partes, qr) {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(H) + 'mm" viewBox="0 0 ' + n(W) + " " + n(H) + '" font-family="' + esc(fonte) + '"' + (qr ? ' data-qr="' + esc(qr) + '"' : "") + "><title>" + esc(titulo) + "</title>" +
@@ -205,7 +216,9 @@
     D.add('<rect x="0" y="0" width="' + n(wP) + '" height="' + n(H) + '" fill="' + pal.primaria + '" stroke="none"/>');
     D.add('<polygon points="0,' + n(H * 0.7) + " " + n(wP) + "," + n(H * 0.7) + " " + n(wP) + "," + n(H * 0.7 + 18) + " 0," + n(H * 0.7 + 40) + '" fill="' + pal.acento + '" stroke="none"/>');
     var x0 = K.margem + 4, tx = pal.sobreFaixa;
-    D.texto(x0, 30, ctx.empresa, 4.6, { cor: pal.acento, peso: 0.2 });
+    /* ⚠ ACHADO 6 da revisão adversarial 3 (20/12/2026): sem empresa cadastrada a capa imprimia "RA ENGENHARIA ESPECIAL LTDA" — nome de empresa inventado no documento de outro cliente. Agora: "EMPRESA: informe" em vermelho. */
+    if (ctx.empresa) D.texto(x0, 30, ctx.empresa, 4.6, { cor: pal.acento, peso: 0.2 });
+    else { D.texto(x0, 30, "EMPRESA: informe", 4.6, { cor: VERMELHO, peso: 0.2 }); if (ctx.avisos) ctx.avisos.push("Capa: empresa não cadastrada: informe o nome da empresa."); }
     D.texto(x0, 78, "CADERNO EXECUTIVO", 12, { cor: tx, peso: 0.5 });
     D.texto(x0, 94, "DE ARQUITETURA", 12, { cor: tx, peso: 0.5 });
     D.texto(x0, 112, "Projeto executivo - uma página por assunto", 3.6, { cor: pal.acento, peso: 0.15 });
@@ -246,7 +259,9 @@
     return pgs;
   }
   function paredeDoVao(dados, q) {
-    var v = null; arr(dados.vaos).forEach(function (x) { if (!v && arr(q.ids).indexOf(x.id) >= 0) v = x; });
+    /* ⚠ só os vãos MANTIDOS ou NOVOS da sigla (q.ids traz também os demolidos): a parede de um vão demolido não representa a sigla (revisão 20/12/2026) */
+    var v = null; arr(dados.vaos).forEach(function (x) { if (!v && x.status !== "demolido" && arr(q.ids).indexOf(x.id) >= 0) v = x; });
+    if (!v) arr(dados.vaos).forEach(function (x) { if (!v && arr(q.ids).indexOf(x.id) >= 0) v = x; });
     var w = null; arr(dados.paredes).forEach(function (p) { if (v && !w && p.id === v.parede) w = p; });
     return w;
   }
@@ -397,7 +412,10 @@
     if (!AQm || !AQm._cad) return { ok: false, paginas: [], avisos: ["js/arqpranchas.js não carregou: o caderno executivo precisa dos desenhos das pranchas."] };
     if (!DS() || !AP() || !PL() || !CT() || !QD()) return { ok: false, paginas: [], avisos: ["Os motores de desenho de arquitetura não carregaram (js/arq*.js)."] };
     var geo = geometria(), pal = paletaDe(op), completa = op.versao !== "cliente" && op.completa !== false;
-    var r = AQm._cad(modelo, op, geo, function (c, F) { return montar(modelo, op, geo, pal, completa, c, F); });
+    var ESm = ES(), esc0 = ESm && ESm.escalaComEspaco, cor0 = ESm && ESm.corCota, r;
+    if (ESm) { ESm.escalaComEspaco = true; ESm.corCota = K.corCota; }   /* só durante a geração do caderno: as outras pranchas seguem com 1/50 e cota preta */
+    try { r = AQm._cad(modelo, op, geo, function (c, F) { return montar(modelo, op, geo, pal, completa, c, F); }); }
+    finally { if (ESm) { ESm.escalaComEspaco = esc0; ESm.corCota = cor0; } }
     if (!r || r.ok === false) return { ok: false, paginas: [], avisos: arr(r && r.avisos) };
     return r;
   }
@@ -405,20 +423,32 @@
   function montar(modelo, op, geo, pal, completa, c, F) {
     var E = estiloCaderno(op), d = c.dados, avisos = c.avisos, A = geo.area, W = geo.papel.w, H = geo.papel.h, janela = [A.x - 1, A.y - 1, A.x + A.w + 1, A.y + A.h + 1];
     c.E = E; c.emBlocos = true;   /* o quadro de esquadrias tem páginas próprias (mapas) */
-    var fonte = ES() ? ES().FONTE.css : "Verdana, Arial, sans-serif";
+    var fonte = "Arial, Helvetica, 'Liberation Sans', sans-serif";   /* o caderno é em Arial (spec); as larguras medidas em Verdana sobram, nunca faltam */
     var emp = op.empresa, empNome = emp && typeof emp === "object" ? txt(emp.nome) : txt(emp);
-    var ctx = { empresa: empNome || "RA ENGENHARIA ESPECIAL LTDA", obra: txt(op.obra) || "Obra", proprietario: txt(op.proprietario), local: txt(op.local), rev: txt(c.cfg.revisao) || "R00", data: txt(op.data).trim() || hoje(), responsavel: txt(op.responsavel), registro: txt(op.registro), interno: completa };
+    var ctx = { empresa: empNome, obra: txt(op.obra) || "Obra", proprietario: txt(op.proprietario), local: txt(op.local), rev: txt(c.cfg.revisao) || "R00", data: txt(op.data).trim() || hoje(), responsavel: txt(op.responsavel), registro: txt(op.registro), interno: completa, op: op, avisos: avisos };
     var pavs = arr(d.pavimentos), cond = elementosCondicionais(modelo, d), st = { op: op, ids: {}, cond: cond, verificacaoTotal: 0 };
     var plano = [];   /* as páginas planejadas: { id, tipo, titulo, pav, … } */
     function planejar(o) { plano.push(o); return o; }
 
     /* ---- 1) o PLANO das páginas (o índice e os números dependem dele, por isso vem antes do desenho) */
     planejar({ id: "capa", tipo: "capa", titulo: "CAPA E ÍNDICE" });
+    if (CPl()) CPl().planejarInicio(planejar);
     planejar({ id: "situacao", tipo: "situacao", titulo: "SITUAÇÃO E LOCALIZAÇÃO - QUADRO DE ÁREAS" });
     pavs.forEach(function (pv, i) { planejar({ id: "planta-" + i, tipo: "planta", pav: i, titulo: "PLANTA-BAIXA" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
+    if (CPl()) CPl().planejar(planejar, d, pavs, modelo && modelo.estado);   /* construir e demolir, construtiva, piso, luminotécnico, elétrico, forro, hidráulico e ar-condicionado */
     arr(c.cortes).forEach(function (ct, i) { planejar({ id: "cortes-" + i, tipo: "cortes", ct: ct, titulo: "CORTE " + ct.letra + ct.letra }); });   /* um corte por página: ganha escala */
     planejar({ id: "fachadas", tipo: "fachadas", titulo: "FACHADAS" });
     planejar({ id: "fachadas-det", tipo: "fachadas-det", titulo: "DETALHAMENTO DE FACHADAS" });
+    /* DETALHAMENTO DE PAREDES (js/arqcadparedes.js): um bloco por TIPO de parede com camadas no modelo; sem parede tipada a página não sai */
+    var tiposPar = CPAR() ? CPAR().tipos(modelo, d) : [];
+    if (tiposPar.length) {
+      var pgsPar = CPAR().planejar(tiposPar, A.h - 4);
+      pgsPar.forEach(function (lst, i) { planejar({ id: "paredes-det-" + i, tipo: "paredes-det", titulo: "DETALHAMENTO DE PAREDES" + (pgsPar.length > 1 ? " (" + (i + 1) + "/" + pgsPar.length + ")" : ""), lista: lst, parte: i + 1, partes: pgsPar.length }); });
+    }
+    /* ⚠ o aviso de parede sem camada é calculado FORA da condição (revisão 20/12/2026): dentro dela, o modelo com UMA parede sem camada (nenhuma tipada) não gerava a
+       página de detalhamento e também não avisava — a pessoa não sabia por que a folha não existia. */
+    var nSemCam = CPAR() ? CPAR().semCamadas(modelo, d) : 0;
+    if (nSemCam) avisos.push("Detalhamento de paredes: " + nSemCam + " parede(s) sem tipo com camadas no modelo não entram (nada é inventado).");
     var esq = arr(d.esquadrias), portas = esq.filter(function (q) { return q.tipo === "porta"; }), janelas = esq.filter(function (q) { return q.tipo === "janela"; });
     if (esq.length) pavs.forEach(function (pv, i) { planejar({ id: "esquadrias-" + i, tipo: "esquadrias", pav: i, titulo: "PLANTA-BAIXA DE ESQUADRIAS" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
     var hMapa = A.h - 40;
@@ -427,6 +457,17 @@
       var pgs = paginarMapa(m[2], hMapa);
       pgs.forEach(function (lst, i) { planejar({ id: m[0] + "-" + i, tipo: m[0], titulo: m[1] + (pgs.length > 1 ? " (" + (i + 1) + "/" + pgs.length + ")" : ""), lista: lst, parte: i + 1, partes: pgs.length, ehJanela: m[3] }); });
     });
+    /* DETALHAMENTO DE ESQUADRIAS POR ITEM (js/arqcadesquadrias.js): uma folha por sigla P01, J01… do modelo */
+    if (CESQ()) CESQ().itens(d).forEach(function (q) { planejar({ id: "esq-item-" + q.cod, tipo: "esq-item", titulo: "DETALHAMENTO DE ESQUADRIA - " + q.cod, q: q }); });
+    /* VISTAS INTERNAS POR AMBIENTE (js/arqcadambientes.js, sobre o motor de elevação interna de js/arqinteriores.js): as paredes de cada ambiente com pé-direito */
+    var molhadas = CAMB() ? CAMB().planejarMolhadas(c, pontosDoModelo(modelo, d, pavs)) : [];
+    molhadas.forEach(function (mo) { planejar({ id: mo.id, tipo: "molhada", titulo: "ÁREA MOLHADA - " + mo.nome, mo: mo }); });
+    var pagParede = CAMB() ? CAMB().planejarPaginacao(c, A) : [];
+    var vistasInt = CAMB() ? CAMB().planejarVistas(c, A) : [];
+    vistasInt.forEach(function (pv) { planejar({ id: pv.id, tipo: "vistas-int", titulo: "VISTAS INTERNAS - " + pv.nome + (pv.partes > 1 ? " (" + pv.parte + "/" + pv.partes + ")" : ""), pv: pv }); });
+    if (CMARM()) CMARM().bancadas(d).forEach(function (b) { planejar({ id: b.id, tipo: "marmoraria", titulo: "MARMORARIA - " + b.rotulo + " - " + b.nome, b: b }); });
+    if (CMARC()) CMARC().moveis(d).forEach(function (b) { planejar({ id: b.id, tipo: "marcenaria", titulo: "MARCENARIA - " + b.rotulo + " - " + b.nome, b: b }); });
+    pagParede.forEach(function (pv) { planejar({ id: pv.id, tipo: "pag-parede", titulo: "PAGINAÇÃO DE PAREDE - " + pv.nome + (pv.partes > 1 ? " (" + pv.parte + "/" + pv.partes + ")" : ""), pv: pv }); });
     /* condicionais: só com o elemento */
     cond.escada.forEach(function (e, i) { planejar({ id: "escada-" + i, tipo: "escada", titulo: "ESCADA" + (cond.escada.length > 1 ? " " + (i + 1) : ""), el: e }); });
     if (cond.guarda.length) planejar({ id: "guarda", tipo: "guarda", titulo: "GUARDA-CORPO", els: cond.guarda });
@@ -438,7 +479,7 @@
     });
     var pavsForro = {}; cond.forro.forEach(function (f) { pavsForro[f.pav] = 1; });
     Object.keys(pavsForro).sort().forEach(function (k) { var i = +k; planejar({ id: "forro-" + i, tipo: "forro", pav: i, titulo: "FORRO DE GESSO" + (pavs.length > 1 ? " - " + txt((pavs[i] || {}).nome).toUpperCase() : "") }); });
-    var pontos = pontosDoModelo(modelo, d, pavs);
+    var pontos = pontosDoModelo(modelo, d, pavs, avisos);
     pavs.forEach(function (pv, i) { if (pontos.filter(function (p) { return p.pav === i; }).length) planejar({ id: "pontos-" + i, tipo: "pontos", pav: i, titulo: "PONTOS ELÉTRICOS E HIDRÁULICOS" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") }); });
     if (F.temFoto) planejar({ id: "renders", tipo: "renders", titulo: "RENDERS" });
     else avisos.push("Página RENDERS: não gerada — " + F.MOTIVO_SEM_FOTO);
@@ -448,6 +489,7 @@
     plano.forEach(function (p, i) { p.pagina = i + 1; p.numero = "CAD-" + dois(i + 1); });
     plano.forEach(function (p) { if (!F.numMap[p.tipo === "planta" ? "layout" : p.tipo]) F.numMap[p.tipo === "planta" ? "layout" : p.tipo] = p.numero; });
     F.numMap.quadros = F.numMap["mapa-portas"] || F.numMap["mapa-janelas"] || F.numMap.esquadrias || "(não gerada)";
+    plano.forEach(function (p) { F.numMap["id:" + p.id] = p.numero; });   /* por id: a planta liga o indicador de vista à folha das vistas internas do ambiente */
     c.total = plano.length;
 
     /* ---- 2) o desenho de cada página */
@@ -477,7 +519,7 @@
       feitas.push({ p: p, D: D2, Fr: Fr, conf: conf2, escala: txt(res2.escala) || "INDICADA", res: res2 });
     }
     plano.forEach(function (p) {
-      if (p.tipo === "capa" || p.tipo === "checklist") return;
+      if (p.tipo === "capa" || p.tipo === "checklist" || p.tipo === "cp-inicio") return;
       var escSit0 = c.escalaSit;
       if (p.tipo === "situacao") paginaDesenho(p, function (D, def, tent) {
         var cand = [escSit0, 150, 175, 200, 225, 250, 300, 350, 400, 500].filter(function (e0, i0) { return i0 === 0 || e0 > escSit0; }); c.escalaSit = cand[Math.min(tent || 0, cand.length - 1)];
@@ -485,13 +527,26 @@
         quadrosAreas(c, D, Ac.x + Ac.w - wQ - 2, Ac.y + 14, wQ - 2);
         void def; return res;
       }, "situacao", [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]]);
-      else if (p.tipo === "planta") paginaDesenho(p, function (D, def) { return F.desenharDef({ id: def.id, tipo: "layout", pav: p.pav, titulo: p.titulo, numero: p.numero }); }, "layout");
+      else if (p.tipo === "planta") paginaDesenho(p, function (D, def) {
+        var info = { id: def.id, pav: p.pav, titulo: p.titulo, numero: p.numero };
+        function losangos(rl) { if (CPAR() && rl && rl.M) { var ls = CPAR().losangos(D, rl.M, modelo, c.dados, p.pav || 0); if (ls.semLugar.length) avisos.push("Página " + p.numero + ": sem lugar livre para o losango de parede " + ls.semLugar.join(", ") + " (o tipo está no detalhamento de paredes)."); } }
+        if (CPl()) return CPl().layout(c, D, info, F, losangos);
+        var rl = F.desenharDef({ id: info.id, tipo: "layout", pav: p.pav, titulo: p.titulo, numero: p.numero }); losangos(rl); return rl;
+      }, "layout");
       else if (p.tipo === "cortes") paginaDesenho(p, function () { var todos = c.cortes; c.cortes = [p.ct]; try { return CT().cortes(c); } finally { c.cortes = todos; } });
       else if (p.tipo === "fachadas") paginaDesenho(p, function () { return CT().fachadas(c); });
       else if (p.tipo === "fachadas-det") paginaDesenho(p, function (D) { return desenharFachadasDet(c, D, op); }, "fachadas");
+      else if (p.tipo === "marmoraria") paginaDesenho(p, function (D) { return CMARM().desenhar(c, D, p.b, F); }, "layout");
+      else if (p.tipo === "marcenaria") paginaDesenho(p, function (D) { return CMARC().desenhar(c, D, p.b, F); }, "layout");
+      else if (p.tipo === "esq-item") paginaDesenho(p, function (D) { return CESQ().desenhar(c, D, p.q, { simboloPlanta: simboloPlanta, elevacao: elevacao, paredeDoVao: paredeDoVao, tipoAbertura: tipoAbertura, pocheCor: K.pena.paredeHachuraEsq }); }, "layout");
+      else if (p.tipo === "paredes-det") paginaDesenho(p, function (D) { return CPAR().desenhar(c, D, p.lista, p.parte, p.partes); }, "paredes");
+      else if (p.tipo === "molhada") paginaDesenho(p, function (D) { var pvg = plano.filter(function (q) { return q.tipo === "vistas-int" && q.pv.amb.id === p.mo.amb.id; })[0]; return CAMB().desenharMolhada(c, D, p.mo, F, pvg && pvg.pagina); }, "int-planta");
+      else if (p.tipo === "pag-parede") paginaDesenho(p, function (D) { return CAMB().desenharVistas(c, D, p.pv); }, "int-vistas");
+      else if (p.tipo === "vistas-int") paginaDesenho(p, function (D) { return CAMB().desenharVistas(c, D, p.pv); }, "int-vistas");
       else if (p.tipo === "esquadrias") paginaDesenho(p, function (D) { return desenharEsquadrias(c, D, p); }, "layout");
       else if (p.tipo === "mapa-portas" || p.tipo === "mapa-janelas") paginaDesenho(p, function (D) { return desenharMapa(c, D, p.ehJanela, p.lista, p.parte, p.partes); }, "mapa");
-      else if (p.tipo === "forro") paginaDesenho(p, function (D, def) { return F.desenharDef({ id: def.id, tipo: "forro", pav: p.pav, titulo: p.titulo, numero: p.numero }); }, "forro");
+      else if (CPl() && CPl().ehMeu(p.tipo)) paginaDesenho(p, function (D) { return CPl().desenhar(c, D, p, F); }, CPl().tipoNotas(p.tipo));
+      else if (p.tipo === "forro") paginaDesenho(p, function (D, def) { return F.desenharDef({ id: def.id, tipo: "forro", pav: p.pav, titulo: p.titulo, numero: p.numero, porPavimento: true }); }, "forro");
       else if (p.tipo === "pontos") paginaDesenho(p, function (D) { return desenharPontos(c, D, p, pontos); }, "pontos");
       else if (p.tipo === "renders") paginaDesenho(p, function (D) { return desenharRenders(c, D, F); }, "renders");
       else paginaDesenho(p, function (D) { return desenharCondicional(c, D, p, cond, modelo); }, "cond");
@@ -500,7 +555,7 @@
     var feitasPorId = {}; feitas.forEach(function (f) { feitasPorId[f.p.id] = f; });
 
     /* ---- 3) capa, check-list, cabeçalhos e rodapés */
-    var final = plano.filter(function (p) { return p.tipo === "capa" || p.tipo === "checklist" || feitasPorId[p.id]; });
+    var final = plano.filter(function (p) { return p.tipo === "capa" || p.tipo === "checklist" || p.tipo === "cp-inicio" || feitasPorId[p.id]; });
     final.forEach(function (p, i) { p.pagina = i + 1; p.numero = "CAD-" + dois(i + 1); });
     var tot = final.length, verificacao = { total: 0, textoTexto: 0, textoLinha: 0, foraJanela: 0, porPagina: [] };
     feitas.forEach(function (f) { verificacao.total += f.conf.total; });
@@ -511,6 +566,15 @@
       if (p.tipo === "capa") {
         var Dc = DS().novo(E, true); desenharCapa(Dc, W, H, pal, ctx, indice, Dc.E.T); corpo = '<g data-corpo="1">' + Dc.svg() + "</g>"; conf = DS().conferir(Dc, [0, 0, W, H]);
         return montarPagina(p, corpo, conf, null);
+      }
+      if (p.tipo === "cp-inicio") {   /* a página inicial: índice, observações e legenda (js/arqcadplantas.js), página inteira como o check-list */
+        var Di = DS().novo(E, true), ri = CPl().desenharInicio(c, Di, indice, ctx);
+        faixas(Hd, W, H, pal, ctx, p.titulo, p.pagina, tot, false);
+        conf = DS().conferir(Di, janela); verificacao.total += conf.total; escalaTxt = ri.escala;
+        corpo = '<g data-corpo="1">' + Di.svg() + "</g>" + '<g data-cabecalho="1">' + Hd.svg() + "</g>";
+        var cf3 = DS().conferir(Hd, [0, 0, W, H]); verificacao.total += cf3.total;
+        verificacao.porPagina.push({ numero: p.numero, titulo: p.titulo, textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, cabecalho: cf3.total });
+        return finalPag(p, corpo, escalaTxt);
       }
       if (p.tipo === "checklist") {
         var Dk = DS().novo(E, true), itens = itensChecklist(c, st), rk = desenharChecklist(c, Dk, itens);
@@ -598,20 +662,27 @@
 
   /* ---- pontos elétricos e hidráulicos do modelo */
   var HID_FAM = /bacia|lavatorio|chuveiro|tanque|pia|torneira|ducha|vaso|mictorio|bide/i;
-  function pontosDoModelo(modelo, dados, pavs) {
+  function pontosDoModelo(modelo, dados, pavs, avisos) {
     var est = (modelo && modelo.estado) || {}, out = [];
-    function pavDe(y) { return pavDeY(pavs, y); }
-    function alturaDe(y, pav) { var cota = num((pavs[pav] || {}).cota, 0); return Math.max(0, y - cota); }
-    arr(dados.eletricos).forEach(function (e) { if (e.status === "demolido") return; out.push({ id: e.id, x: e.x, z: e.z, pav: e.pav != null ? e.pav : 0, sistema: "Elétrica", rotulo: e.tipo === "interruptor" ? "Interruptor" : (e.tipo === "tomada" ? "Tomada" : "Dispositivo"), altura: e.alt, origem: "familia", detalhe: txt(e.sub) }); });
+    arr(dados.eletricos).forEach(function (e) { if (e.status === "demolido") return; out.push({ id: e.id, x: e.x, z: e.z, pav: e.pav != null ? e.pav : 0, sistema: "Elétrica", rotulo: e.tipo === "interruptor" ? "Interruptor" : (e.tipo === "tomada" ? "Tomada" : "Dispositivo"), altura: e.alt, origem: "familia", detalhe: txt(e.sub), daPeca: e.origem === "instalacao" }); });
     arr(dados.luminarias).forEach(function (l) { if (l.status === "demolido") return; out.push({ id: l.id, x: l.x, z: l.z, pav: l.pav != null ? l.pav : 0, sistema: "Elétrica", rotulo: "Ponto de luz", altura: l.alt != null ? l.alt : null, origem: "familia", detalhe: txt(l.circuito) }); });
     arr(dados.moveis).forEach(function (m) { if (m.status === "demolido") return; if (HID_FAM.test(txt(m.famId) + " " + txt(m.nome))) out.push({ id: m.id, x: m.x, z: m.z, pav: m.pav != null ? m.pav : 0, sistema: "Hidráulica", rotulo: txt(m.nome || m.famId), altura: null, origem: "familia", detalhe: "" }); });
     arr(est.instalacoes && est.instalacoes.pecas).forEach(function (pc) {
       if (!pc || pc.fase === "demolido") return;
-      var pav = pavDe(num(pc.y, 0)), ele = pc.sistema === "eletrica";
+      /* ⚠ MESMA resolução do mapa hidráulico (ArqCadPlantasInst.pavDaPeca): pavimento = maior piso <= y + 0,1 m; altura = y menos o piso. Antes esta folha usava pavDeY (folga de 0,3 m)
+         e max(0, ...): a peça a 2,80 m do térreo (piso do superior em 3,0) ia para o superior com altura 0,00 enquanto o mapa a punha no térreo a 2,80. Sem y e sem pavimento: não se chuta. */
+      var rp = CPIns() && CPIns().pavDaPeca ? CPIns().pavDaPeca(pavs, pc) : null, ele = pc.sistema === "eletrica";
+      if (!rp) { if (avisos) avisos.push("Ponto " + txt(pc.id) + " (" + txt(pc.peca).replace(/_/g, " ") + "): sem cota e sem pavimento no modelo; não entra nas folhas de pontos nem no mapa. Atribua o pavimento."); return; }
+      var pav = rp.pav;
       var nomes = { caixa_4x2: "Caixa 4x2", caixa_4x4: "Caixa 4x4", caixa_octogonal: "Caixa octogonal (luz)", ralo_sifonado: "Ralo sifonado", ralo_seco: "Ralo seco", caixa_sifonada: "Caixa sifonada", espera_maquina: "Espera da máquina de lavar roupa", terminal_ventilacao: "Terminal de ventilação", valvula_bloqueio: "Registro / válvula", caixa_inspecao: "Caixa de inspeção" };
-      out.push({ id: pc.id, x: pc.x, z: pc.z, pav: pav, sistema: ele ? "Elétrica" : "Hidráulica", rotulo: nomes[pc.peca] || txt(pc.peca).replace(/_/g, " "), altura: ele && pc.alturaPiso != null ? pc.alturaPiso : alturaDe(num(pc.y, 0), pav), origem: "instalacao", detalhe: txt(pc.dn) ? "DN " + txt(pc.dn) : "" });
+      out.push({ id: pc.id, x: pc.x, z: pc.z, pav: pav, sistema: ele ? "Elétrica" : "Hidráulica", rotulo: nomes[pc.peca] || txt(pc.peca).replace(/_/g, " "), altura: rp.alt != null ? Math.max(0, rp.alt) : null, origem: "instalacao", detalhe: txt(pc.dn) ? "DN " + txt(pc.dn) : "" });
     });
-    return out;
+    /* ⚠ ACHADO 5 da revisão adversarial 3 (20/12/2026): a caixa 4x2/4x4 do registro de instalação entra em dados.eletricos (js/arqmodelo.js, origem "instalacao", MESMO id da peça) e o laço acima
+       a conta de novo → a folha de pontos listava a mesma caixa duas vezes. Conta-se UMA vez: sai o item de dados.eletricos que veio do registro (daPeca) quando o laço das peças já
+       emitiu a peça com o MESMO id. Só id + a marca de origem do próprio modelo: nunca por semelhança de nome ou de posição (uma família de interruptor ao lado da caixa continua sendo dois pontos). */
+    var idsPeca = {};
+    out.forEach(function (q) { if (q.origem === "instalacao" && q.sistema === "Elétrica") idsPeca[String(q.id)] = 1; });
+    return out.filter(function (q) { return !(q.daPeca && idsPeca[String(q.id)]); });
   }
   function desenharPontos(c, D, p, pontos) {
     var Pl = PL(), A = c.A, T = D.E.T, G = GEO(), res = Pl.planta(c, { modo: "layout", pav: p.pav, titulo: p.titulo, cotas: false, cotasInt: false, completo: false, esquadrias: true }), M = res.M;
@@ -736,7 +807,7 @@
     return null;
   }
 
-  var ArqCaderno = { VERSAO: 1, K: K, gerar: gerar, exportar: exportar, nomeArquivo: nomeArquivo, paletaDe: paletaDe, elementosCondicionais: elementosCondicionais, pontosDoModelo: pontosDoModelo, ROTULO_PAG: ROTULO_PAG, geometria: geometria, tipoAbertura: tipoAbertura };
+  var ArqCaderno = { VERSAO: 1, K: K, gerar: gerar, exportar: exportar, nomeArquivo: nomeArquivo, paletaDe: paletaDe, elementosCondicionais: elementosCondicionais, pontosDoModelo: pontosDoModelo, ROTULO_PAG: ROTULO_PAG, geometria: geometria, tipoAbertura: tipoAbertura, paredeDoVao: paredeDoVao };
   global.ArqCaderno = ArqCaderno;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqCaderno;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

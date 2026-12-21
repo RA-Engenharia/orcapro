@@ -50,12 +50,30 @@
     return '<button type="button" class="btn' + (o.sm ? " sm" : "") + (o.pri ? " primary" : "") + '" data-bkx="' + acao + '"' + (o.v != null ? ' data-bkx-v="' + esc(o.v) + '"' : "") +
       (o.dis ? " disabled" : "") + (o.dica ? ' title="' + esc(o.dica) + '"' : "") + ">" + (o.ico ? ico(o.ico, 15) + " " : "") + esc(texto) + "</button>";
   }
+  /* Acerto da altura quando a última fiada sai menor que o recorte mínimo (BlocokExec cfg.fiadaAcerto). O padrão
+     "dividir" é o comportamento de sempre — o parâmetro só muda o que a pessoa escolher. */
+  var ACERTOS = {
+    dividir: "Dividir as duas últimas fiadas (padrão): a sobra é repartida por igual entre as duas últimas — 2,80 m sai 90 / 90 / ≈49 / ≈49 cm.",
+    cinta: "Fiadas inteiras + sobra na cinta: só fiadas de 90 cm; a sobra menor que o recorte mínimo é concretada na cinta de respaldo, que cresce até ela.",
+    topo: "Uma só fiada recortada no topo: fiadas inteiras e uma fiada no topo com o recorte mínimo (15 cm); a fiada de baixo dela cede o que falta."
+  };
   function ler() { try { return JSON.parse(global.localStorage.getItem(KEY) || "null") || padraoParam(); } catch (e) { return padraoParam(); } }
   function salvar() { try { global.localStorage.setItem(KEY, JSON.stringify(UI.param)); } catch (e) {} }
   function padraoParam() {
     return { laje: { tipo: "macica", espessura: 0.10, revestimento: 1.0, uso: "residencial", vao: 4.0 },
       cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2 }, solo: { tensaoAdm: "" },
-      painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "" };
+      painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "", fiadaAcerto: "dividir",
+      condicoes: { validadeDias: "", formaPagamento: "", medicao: "", prazoPagamentoDias: "", bdiPct: "", frete: "", reajuste: "", garantia: "", observacoes: "" },
+      precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" } };
+  }
+  /* CONDIÇÕES COMERCIAIS e PREÇOS DE FÁBRICA do orçamento (BlocokOrcDoc): campo vazio = "a definir"/"a informar" no documento —
+     o sistema não preenche prazo, pagamento nem preço por conta própria (regra do js/blocokorcdoc.js). Só o que foi digitado vai. */
+  function comercial() {
+    var c = UI.param.condicoes || {}, pf = UI.param.precosFabrica || {}, cond = {}, pre = {};
+    ["validadeDias", "prazoPagamentoDias", "bdiPct"].forEach(function (k) { if (String(c[k] == null ? "" : c[k]).trim() !== "") cond[k] = num(c[k], 0); });
+    ["formaPagamento", "medicao", "frete", "reajuste", "garantia", "observacoes"].forEach(function (k) { if (String(c[k] || "").trim()) cond[k] = String(c[k]).trim(); });
+    ["forma", "desmoldante", "eletroduto", "caixa4x2", "caixa4x4"].forEach(function (k) { if (String(pf[k] == null ? "" : pf[k]).trim() !== "") pre[k] = num(pf[k], 0); });
+    return { condicoes: cond, precosFabrica: pre };
   }
 
   /* --------------------------------------------------------- liberação */
@@ -114,7 +132,11 @@
     return (st.caixas || []).filter(function (c) { return c.tipo === "parede" && ehBlocok(c); }).map(function (c) {
       var f = A.frameDe(c), p1 = A.aMundo(f, -f.L / 2, 0), p2 = A.aMundo(f, f.L / 2, 0);
       var vr = vaosMap[c.id] || {}, ac = vr.aceitos || [];
-      return { id: String(c.id), nome: c.nome || ("Parede " + c.id), p1: p1, p2: p2, t: f.t, H: f.H, y0: f.y0, esp: espCmDe(c), fonte: "modelo",
+      /* TOPO INCLINADO (parede sob telhado): o topo do modelador (c.topo) vira o perfil que o motor recorta; H = o
+         máximo dele. Sem c.topo, nada muda (topo horizontal em f.H). ⚠ Mesmo x dos vãos: u + L/2. */
+      var perfil = global.BlocokModelo && BlocokModelo.perfilDoTopo ? BlocokModelo.perfilDoTopo(c.topo, f) : null, Hp = f.H;
+      if (perfil) { Hp = 0; perfil.forEach(function (s) { Hp = Math.max(Hp, s.y0, s.y1); }); }
+      return { id: String(c.id), nome: c.nome || ("Parede " + c.id), p1: p1, p2: p2, t: f.t, H: Hp, topoPerfil: perfil || undefined, y0: f.y0, esp: espCmDe(c), fonte: "modelo",
         vaos: ac.map(function (v) { return { id: v.id, tipo: num(v.y0) < 0.05 ? "porta" : "janela", x0: num(v.x0) + f.L / 2, x1: num(v.x1) + f.L / 2, y0: num(v.y0), y1: num(v.y1) }; }) };
     });
   }
@@ -135,6 +157,7 @@
       vento: { v0: p.vento.v0 === "" ? null : num(p.vento.v0), categoria: p.vento.categoria, grupoS3: num(p.vento.grupoS3, 2) },
       solo: { tensaoAdm: p.solo.tensaoAdm === "" ? null : num(p.solo.tensaoAdm) },
       painel: (p.painel.MRdX !== "" && p.painel.MRdY !== "") ? { MRdX: num(p.painel.MRdX), MRdY: num(p.painel.MRdY), fonte: p.painel.fonte || "fabricante" } : {},
+      fiadaAcerto: ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir",
       apoiaLaje: p.apoia || {}
     };
     return o;
@@ -173,9 +196,9 @@
     if (!UI.pecas3d || !API3 || !API3.THREE) return;
     if (!UI.obra && !lerObra()) return;
     var T = API3.THREE, S = API3.S;
-    var resParedes = UI.res ? UI.res.paredes.map(function (p) { return p.pag; }) : UI.obra.paredes.map(function (w) { return BlocokExec.paginar(w); });
+    var resParedes = UI.res ? UI.res.paredes.map(function (p) { return p.pag; }) : UI.obra.paredes.map(function (w) { return BlocokExec.paginar(w, w.cfg); });
     var cores = { face: 0xc9c5bc, eps: 0xf3efe2, concreto: 0x9a5b4f, junta: 0x6f6f6f };
-    var lista = { face: [], eps: [], concreto: [], junta: [] };
+    var lista = { face: [], eps: [], concreto: [], junta: [] }, prismas = [];
     var base = {}; (UI.mapaParedes || []).forEach(function (p) { base[p.id] = p; });
     resParedes.forEach(function (pag) {
       var w = UI.obra.paredes.filter(function (z) { return z.id === pag.id; })[0]; if (!w || !w.planta) return;
@@ -184,6 +207,9 @@
       var y0 = base[pag.id] ? num(base[pag.id].y0) : 0;
       var mw = new T.Matrix4().makeRotationY(th); mw.setPosition(p1[0], y0, p1[1]);
       BlocokExec.geometria3d(pag, { juntas: true }).forEach(function (cx) {
+        /* TOPO INCLINADO: a caixa que o telhado corta vem com o polígono (cx.pts) — vira prisma, não instância de caixa.
+           Sem ExtrudeGeometry no three embutido, cai na caixa que a contém (nunca deixa vão, só perde o corte). */
+        if (cx.pts && cx.pts.length >= 3 && T.Shape && T.ExtrudeGeometry) { prismas.push({ cx: cx, mw: mw }); return; }
         var ml = new T.Matrix4().compose(new T.Vector3(cx.x + cx.w / 2, cx.y + cx.h / 2, cx.z + cx.d / 2), new T.Quaternion(), new T.Vector3(Math.max(cx.w, 1e-4), Math.max(cx.h, 1e-4), Math.max(cx.d, 1e-4)));
         (lista[cx.tipo] || lista.face).push(new T.Matrix4().multiplyMatrices(mw, ml));
       });
@@ -197,6 +223,18 @@
     });
     grupo3 = new T.Group(); grupo3.name = "blocok-pecas"; grupo3.renderOrder = 2;
     var geo = new T.BoxGeometry(1, 1, 1);
+    var matPr = {};
+    prismas.forEach(function (pr) {
+      var cx = pr.cx, sh = new T.Shape();
+      cx.pts.forEach(function (p, i) { if (i === 0) sh.moveTo(p[0], p[1]); else sh.lineTo(p[0], p[1]); });
+      sh.closePath();
+      var g = new T.ExtrudeGeometry(sh, { depth: Math.max(cx.d, 1e-4), bevelEnabled: false });
+      g.applyMatrix4(new T.Matrix4().multiplyMatrices(pr.mw, new T.Matrix4().makeTranslation(0, 0, cx.z)));
+      var k = cx.tipo;
+      if (!matPr[k]) matPr[k] = new T.MeshStandardMaterial({ color: cores[k], roughness: k === "eps" ? 0.95 : 0.85, metalness: 0, side: T.DoubleSide });
+      var me = new T.Mesh(g, matPr[k]); me.userData = { blocok: k }; me.raycast = function () {};
+      grupo3.add(me);
+    });
     Object.keys(lista).forEach(function (k) {
       var arr = lista[k]; if (!arr.length) return;
       var mat = new T.MeshStandardMaterial({ color: cores[k], roughness: k === "eps" ? 0.95 : 0.85, metalness: 0 });
@@ -273,6 +311,8 @@
   function parametro(caminho, valor) {
     var p = UI.param, k = caminho.split(".");
     if (caminho === "modeloFolha") { p.modeloFolha = valor === "blocok" ? "blocok" : "ra"; salvar(); return render(); }   /* só muda a cara das pranchas: não recalcula */
+    /* condições comerciais e preços de fábrica só mudam o ORÇAMENTO-DOCUMENTO: não recalculam a estrutura */
+    if (k[0] === "condicoes" || k[0] === "precosFabrica") { p[k[0]] = p[k[0]] || {}; p[k[0]][k[1]] = valor; salvar(); return; }
     if (k[0] === "apoia") { p.apoia = p.apoia || {}; p.apoia[k[1]] = !!valor; }
     else { var o = p; for (var i = 0; i < k.length - 1; i++) { o[k[i]] = o[k[i]] || {}; o = o[k[i]]; } o[k[k.length - 1]] = valor; }
     salvar();
@@ -340,15 +380,26 @@
     function X(x) { return 10 + (x + 0.2) * s; } function Y(y) { return H - 10 - y * s; }
     var o = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W.toFixed(0) + " " + H.toFixed(0) + '" width="' + W.toFixed(0) + '" font-family="sans-serif" font-size="10">';
     var rf = pag.reforcos, cor = { pilarete: "#e57373", verga: "#ba68c8", contraverga: "#ba68c8", cinta: "#ffb74d" };
+    /* TOPO INCLINADO: faixa/peça que o telhado corta traz o polígono em `pts` (x, y locais da parede) */
+    function poli(pts) { return pts.map(function (q) { return X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1); }).join(" "); }
     [].concat(rf.pilaretes, rf.vergas, rf.contravergas, rf.cintas).forEach(function (f) {
+      if (f.pts) { o += '<polygon points="' + poli(f.pts) + '" fill="' + (cor[f.tipo] || "#ccc") + '" opacity=".45"><title>' + esc(f.id) + "</title></polygon>"; return; }
       o += '<rect x="' + X(f.x).toFixed(1) + '" y="' + Y(f.y + f.h).toFixed(1) + '" width="' + (f.w * s).toFixed(1) + '" height="' + (f.h * s).toFixed(1) + '" fill="' + (cor[f.tipo] || "#ccc") + '" opacity=".45"><title>' + esc(f.id) + "</title></rect>";
     });
+    (pag.enchimentos || []).forEach(function (en) { o += '<polygon points="' + poli(en.pts) + '" fill="' + cor.cinta + '" opacity=".45"><title>enchimento da cinta</title></polygon>'; });
     pag.pecas.forEach(function (p) {
-      o += '<rect x="' + X(p.x).toFixed(1) + '" y="' + Y(p.y + p.h).toFixed(1) + '" width="' + (p.w * s).toFixed(1) + '" height="' + (p.h * s).toFixed(1) + '" fill="none" stroke="#1d2b3a" stroke-width="1.2"><title>' + esc(p.cod + " · " + p.tipo + " · " + fmt(p.w, 2) + "×" + fmt(p.h, 2) + " m · " + fmt(p.peso, 1) + " kg") + "</title></rect>";
+      if (p.pts) o += '<polygon points="' + poli(p.pts) + '" fill="none" stroke="#1d2b3a" stroke-width="1.2"><title>' + esc(p.cod + " · corte inclinado " + fmt(p.corteTopo.hEsq, 2) + " → " + fmt(p.corteTopo.hDir, 2) + " m · " + fmt(p.peso, 1) + " kg") + "</title></polygon>";
+      else o += '<rect x="' + X(p.x).toFixed(1) + '" y="' + Y(p.y + p.h).toFixed(1) + '" width="' + (p.w * s).toFixed(1) + '" height="' + (p.h * s).toFixed(1) + '" fill="none" stroke="#1d2b3a" stroke-width="1.2"><title>' + esc(p.cod + " · " + p.tipo + " · " + fmt(p.w, 2) + "×" + fmt(p.h, 2) + " m · " + fmt(p.peso, 1) + " kg") + "</title></rect>";
       (p.furos || []).forEach(function (f) { o += '<rect x="' + X(f.x).toFixed(1) + '" y="' + Y(f.y + f.h).toFixed(1) + '" width="' + (f.w * s).toFixed(1) + '" height="' + (f.h * s).toFixed(1) + '" fill="white" stroke="#1d2b3a" stroke-width="1.2"/>'; });
       if (p.w * s > 22 && p.h * s > 14) o += '<text x="' + X(p.x + p.w / 2).toFixed(1) + '" y="' + (Y(p.y + p.h / 2) + 3).toFixed(1) + '" text-anchor="middle" fill="#1d2b3a">' + p.n + "</text>";
     });
     (pag.vaos || []).forEach(function (v) { o += '<rect x="' + X(v.x).toFixed(1) + '" y="' + Y(v.y + v.h).toFixed(1) + '" width="' + (v.w * s).toFixed(1) + '" height="' + (v.h * s).toFixed(1) + '" fill="none" stroke="#1565c0" stroke-dasharray="5 3"/>'; });
+    if (pag.perfil && pag.perfil.length) {   // contorno do telhado e as alturas nas duas pontas
+      var pf = pag.perfil, pts0 = [[pf[0].x0, pf[0].y0]]; pf.forEach(function (sg) { pts0.push([sg.x1, sg.y1]); });
+      o += '<polyline points="' + poli(pts0) + '" fill="none" stroke="#c62828" stroke-width="1.5" stroke-dasharray="6 3"><title>topo da parede (telhado)</title></polyline>';
+      o += '<text x="' + X(0).toFixed(1) + '" y="' + (Y(pts0[0][1]) - 4).toFixed(1) + '" fill="#c62828">' + fmt(pts0[0][1], 2) + " m</text>";
+      o += '<text x="' + X(pf[pf.length - 1].x1).toFixed(1) + '" y="' + (Y(pts0[pts0.length - 1][1]) - 4).toFixed(1) + '" text-anchor="end" fill="#c62828">' + fmt(pts0[pts0.length - 1][1], 2) + " m</text>";
+    }
     return o + "</svg>";
   }
 
@@ -357,7 +408,7 @@
     var r = UI.res, linhas = UI.obra.paredes.map(function (w, i) {
       var pr = r ? r.paredes[i] : null, pg = pr ? pr.pag : null;
       var st = !pr ? "" : (pr.erros.length ? pil("Não atende", "neg") : (pr.painel && pr.painel.status === "pendente" ? pil("Pendente", "alerta") : pil("Atende", "pos")));
-      return "<tr><td><b>" + esc(w.id) + "</b>" + (w.nome ? '<br><span class="bkx-fraco">' + esc(w.nome) + "</span>" : "") + "</td><td>" + w.espessura + " cm</td><td>" + fmt(w.comprimento) + " × " + fmt(w.altura) + "</td>" +
+      return "<tr><td><b>" + esc(w.id) + "</b>" + (w.nome ? '<br><span class="bkx-fraco">' + esc(w.nome) + "</span>" : "") + "</td><td>" + w.espessura + " cm</td><td>" + fmt(w.comprimento) + " × " + (pg && pg.perfil ? fmt(pg.alturaMin) + " a " + fmt(pg.altura) + " (topo inclinado)" : fmt(w.altura)) + "</td>" +
         "<td>" + encTxt(w.ini) + "<br>" + encTxt(w.fim) + "</td><td>" + (w.externa ? "fachada" : "interna") + "</td>" +
         '<td><label><input type="checkbox" data-bkx-p="apoia.' + esc(w.id) + '"' + (w.apoiaLaje ? " checked" : "") + "> recebe laje</label></td>" +
         "<td>" + (w.vaos.length || "—") + "</td><td>" + (pg ? pg.quant.pecas + " / " + pg.quant.placasCompra : "—") + "</td><td>" + (pg && pg.validacao.menorTranspasse != null ? fmt(pg.validacao.menorTranspasse * 100, 0) + " cm" : "—") + "</td><td>" + st + "</td>" +
@@ -393,10 +444,21 @@
       campo("Categoria do terreno", "vento.categoria", p.vento.categoria, null, [["I", "I"], ["II", "II"], ["III", "III"], ["IV", "IV — cidade, subúrbio"], ["V", "V — centro de cidade grande"]]) +
       campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, [["1", "1"], ["2", "2 — residência"], ["3", "3"], ["4", "4"], ["5", "5"]]) + "</div>";
     var g5 = '<div class="bkx-grade">' + campo("Tensão admissível do solo (kPa)", "solo.tensaoAdm", p.solo.tensaoAdm, "number", null, "da sondagem SPT") + "</div>";
+    var cd = p.condicoes || {}, pf = p.precosFabrica || {};
+    var g8 = '<div class="bkx-grade">' + campo("Validade da proposta (dias)", "condicoes.validadeDias", cd.validadeDias, "number") + campo("Forma de pagamento", "condicoes.formaPagamento", cd.formaPagamento, null, null, "ex.: 30 % na assinatura, saldo em medições") +
+      campo("Medição", "condicoes.medicao", cd.medicao, null, null, "ex.: mensal, até o dia 10") + campo("Prazo de pagamento da medição (dias)", "condicoes.prazoPagamentoDias", cd.prazoPagamentoDias, "number") +
+      campo("BDI incluindo impostos (%)", "condicoes.bdiPct", cd.bdiPct, "number", null, "vazio = sem BDI no documento") + campo("Frete e descarga dos painéis", "condicoes.frete", cd.frete, null, null, "quem paga e quem descarrega") +
+      campo("Reajuste", "condicoes.reajuste", cd.reajuste, null, null, "índice e periodicidade") + campo("Garantia", "condicoes.garantia", cd.garantia, null, null, "prazo e o que cobre") + campo("Observações", "condicoes.observacoes", cd.observacoes) + "</div>";
+    var g9 = '<div class="bkx-grade">' + campo("Fôrma removível (R$/m², já com a vida útil)", "precosFabrica.forma", pf.forma, "number", null, "referência editável") + campo("Desmoldante (R$/m² de fôrma)", "precosFabrica.desmoldante", pf.desmoldante, "number", null, "referência editável") +
+      campo("Eletroduto embutido (R$/m)", "precosFabrica.eletroduto", pf.eletroduto, "number", null, "referência editável") + campo("Caixa 4x2 (R$/un)", "precosFabrica.caixa4x2", pf.caixa4x2, "number", null, "referência editável") + campo("Caixa 4x4 (R$/un)", "precosFabrica.caixa4x4", pf.caixa4x4, "number", null, "referência editável") + "</div>";
     var g6 = '<div class="bkx-grade">' + campo("M resistente horizontal (kN·m/m)", "painel.MRdX", p.painel.MRdX, "number", null, "vazio = ensaio simulado") + campo("M resistente vertical (kN·m/m)", "painel.MRdY", p.painel.MRdY, "number", null, "vazio = ensaio simulado") + campo("Fonte (laudo do fabricante)", "painel.fonte", p.painel.fonte) + "</div>";
-    return secao("Obra e materiais", "", g1) + secao("Laje", "As paredes marcadas \"recebe laje\" levam a reação (g + q)·vão/2. Só a peça de 20 cm aceita pilar estrutural (NBR 6118 13.2.3).", g2) +
+    var g7 = '<div class="bkx-grade">' + campo("Acerto da altura (última fiada menor que o recorte mínimo)", "fiadaAcerto", (ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"), null, [["dividir", "Dividir as duas últimas fiadas (padrão)"], ["cinta", "Fiadas inteiras + sobra na cinta"], ["topo", "Uma só fiada recortada no topo"]]) + "</div>" +
+      '<p class="bkx-fraco">' + esc(ACERTOS[ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"]) + "</p>";
+    return secao("Obra e materiais", "", g1) + secao("Altura das fiadas", "Vale quando a altura da parede não fecha em fiadas de 90 cm e a última sairia menor que o recorte mínimo. Muda só a paginação e a cinta; o padrão continua sendo dividir as duas últimas.", g7) + secao("Laje", "As paredes marcadas \"recebe laje\" levam a reação (g + q)·vão/2. Só a peça de 20 cm aceita pilar estrutural (NBR 6118 13.2.3).", g2) +
       secao("Cobertura (telhado)", "", g3) + secao("Vento (NBR 6123)", "Sem V0, o vento fica pendente.", g4) + secao("Solo", "Sem a sondagem, a fundação fica pendente.", g5) +
-      secao("Resistência do painel — valores do fabricante (opcional)", "Sem preencher, vale o ENSAIO SIMULADO do sistema: o painel calculado como sanduíche pelos materiais (faces de microconcreto, núcleo de EPS e junta de argamassa) — flexão, cisalhamento, compressão e deslocamento. Com o laudo do fabricante, os valores dele passam a valer.", g6);
+      secao("Resistência do painel — valores do fabricante (opcional)", "Sem preencher, vale o ENSAIO SIMULADO do sistema: o painel calculado como sanduíche pelos materiais (faces de microconcreto, núcleo de EPS e junta de argamassa) — flexão, cisalhamento, compressão e deslocamento. Com o laudo do fabricante, os valores dele passam a valer.", g6) +
+      secao("Condições comerciais do orçamento", "Saem no documento de orçamento. Campo vazio aparece como a definir, em vermelho, — o sistema não preenche prazo, pagamento nem validade por conta própria.", g8) +
+      secao("Preços de fábrica (peças F e E) — referência editável", "Fôrma removível, desmoldante, eletroduto e caixas não têm preço publicado. Informe o seu preço; vazio = a informar, e o total do orçamento sai marcado como parcial.", g9);
   }
   function tabela(cab, linhas) { return '<div class="bkx-tab-rola"><table class="tbl bkx-t"><thead><tr>' + cab.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>" + linhas.join("") + "</tbody></table></div>"; }
   function corpoResultado() {
@@ -525,6 +587,7 @@
       card("Pranchas executivas", "Paginação de cada parede com peças numeradas e peso, locação dos reforços, detalhes típicos e tabela de aço.", "pranchas", "BlocokPranchas") +
       card("DXF das pranchas", "Para abrir no AutoCAD (salvar como DWG lá).", "dxf", "BlocokDxf") +
       card("Manual de montagem", "Uma etapa por página para a equipe: marcação, fiadas, cantos, vergas, pilaretes, juntas.", "manual", "BlocokManual") +
+      card("Orçamento (documento)", "Capa, resumo por etapa, composições, peças F e E, curva ABC, prazo e condições comerciais.", "orcamento", "BlocokOrcDoc") +
       card("Planilha (.xlsx)", "Romaneio de peças, compra, reforços, aço, composições, orçamento e cronograma.", "xlsx", "BlocokExecXLS") +
       "</div>");
   }
@@ -551,10 +614,19 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
   function nomeBase() { return "Blocok - " + ((UI.param.nome || "obra").replace(/[\\/:*?"<>|]/g, "-")); }
+  /* ⚠ 20/12/2026: a elétrica embutida do modelo (caixas e eletrodutos dentro das paredes Blocok) vira peça E. Só com o
+     modelo como fonte; sem projeto elétrico a lista fica vazia e os documentos dizem "Aguardando projeto elétrico". */
+  function eletricaDoModelo() {
+    try { if (UI.fonte === "modelo" && UI.obra && global.BlocokFabrica && BlocokFabrica.eletricaDoModelo) return BlocokFabrica.eletricaDoModelo(estado(), UI.obra.paredes); } catch (e) {}
+    return null;
+  }
   function opDocs() {
+    var o = opDocsBase(); var el = eletricaDoModelo(); if (el) o.eletrica = el; return o;
+  }
+  function opDocsBase() {
     var planta = UI.obra ? { paredes: UI.obra.paredes.filter(function (w) { return w.planta; }).map(function (w) { return { id: w.id, x1: w.planta.p1[0], y1: w.planta.p1[1], x2: w.planta.p2[0], y2: w.planta.p2[1] }; }) } : null;
-    if (UI.fonte === "referencia" && UI.obra) return { obra: UI.obra.nome, cliente: UI.obra.cliente || "", local: UI.obra.local || "", data: new Date().toISOString().slice(0, 10), planta: planta };
-    return { obra: UI.param.nome, cliente: "", local: UI.param.local, data: new Date().toISOString().slice(0, 10), planta: planta };
+    if (UI.fonte === "referencia" && UI.obra) return Object.assign({ obra: UI.obra.nome, cliente: UI.obra.cliente || "", local: UI.obra.local || "", data: new Date().toISOString().slice(0, 10), planta: planta }, comercial());
+    return Object.assign({ obra: UI.param.nome, cliente: "", local: UI.param.local, data: new Date().toISOString().slice(0, 10), planta: planta }, comercial());
   }
   function hojeBR() { var d = new Date(); function z(n) { return (n < 10 ? "0" : "") + n; } return z(d.getDate()) + "/" + z(d.getMonth() + 1) + "/" + d.getFullYear(); }
   /* o cadastro da conta (Empresa.dados: nome, CNPJ, responsável, título, CREA…) e o logo — como nas pranchas da metálica */
@@ -568,9 +640,17 @@
     o.data = hojeBR(); o.codigo = "BLK"; o.revisao = "R00"; o.formato = "auto"; o.modelo = UI.param.modeloFolha === "blocok" ? "blocok" : "ra";
     return o;
   }
+  /* memorial, manual e orçamento leem opcoes.obra como OBJETO { nome, cliente, local }; opDocs() guarda o nome em texto
+     (as pranchas leem texto). Sem isto o nome da obra saía "[OBRA]" nesses três documentos. */
+  function opDocsObra() { var o = opDocs(); o.obra = { nome: o.obra || "", cliente: o.cliente || "", local: o.local || "" }; return o; }
   var DOC = {
-    memorial: function () { var w = janela("Memorial"); var g = BlocokMemorial.gerar(UI.res, opDocs()); mostrar(w, g.html, nomeBase() + " - memorial.html"); },
-    manual: function () { var w = janela("Manual"); var g = BlocokManual.gerar(UI.res, opDocs()); mostrar(w, g.html, nomeBase() + " - manual de montagem.html"); },
+    memorial: function () { var w = janela("Memorial"); var g = BlocokMemorial.gerar(UI.res, opDocsObra()); mostrar(w, g.html, nomeBase() + " - memorial.html"); },
+    manual: function () { var w = janela("Manual"); var g = BlocokManual.gerar(UI.res, opDocsObra()); mostrar(w, g.html, nomeBase() + " - manual de montagem.html"); },
+    orcamento: function () {
+      var w = janela("Orçamento"), g = BlocokOrcDoc.gerar(UI.res, opDocsObra());
+      mostrar(w, g.html, nomeBase() + " - orcamento.html");
+      if (g.avisos && g.avisos.length) toast(g.avisos[0], "alerta", 8000);
+    },
     pranchas: function () {
       var w = janela("Pranchas"), g = BlocokPranchas.gerar(UI.res, opPranchas());
       /* cada folha na página do tamanho dela, em mm (o "@page A1" de antes era ignorado e a A1 saía encolhida na Carta) */
@@ -584,7 +664,7 @@
       toast("DXF gerado. Para DWG: abra no AutoCAD e salve como DWG.", "ok");
     },
     xlsx: function () {
-      BlocokExecXLS.gerar({ resultado: UI.res, orcamento: UI.orc, cronograma: UI.crono, obra: UI.obra, nome: UI.param.nome }, { nome: nomeBase(), ok: function () { toast("Planilha baixada.", "ok"); }, erro: function (e) { toast("Planilha: " + (e && e.message || e), "erro"); } });
+      BlocokExecXLS.gerar({ resultado: UI.res, orcamento: UI.orc, cronograma: UI.crono, obra: UI.obra, nome: UI.param.nome, eletrica: eletricaDoModelo(), condicoes: comercial().condicoes, precosFabrica: comercial().precosFabrica }, { nome: nomeBase(), ok: function () { toast("Planilha baixada.", "ok"); }, erro: function (e) { toast("Planilha: " + (e && e.message || e), "erro"); } });
     }
   };
 
@@ -674,6 +754,9 @@
     registrar: registrar, abrir: abrir, fechar: fechar, montar3d: montar3d, liberado: liberado, alternar3d: alternar3d, exemplo: exemplo, referencia: function () { referencia(true); },
     /* para as e2e */
     estado: function () { return { aba: UI.aba, fonte: UI.fonte, paredes: UI.obra ? UI.obra.paredes.length : 0, ok: UI.res ? UI.res.ok : null, erros: UI.res ? UI.res.erros.length : 0, pendencias: UI.res ? UI.res.pendencias.length : 0, pecas3d: UI.pecas3d, instancias: grupo3 ? grupo3.children.reduce(function (s, m) { return s + (m.count || 0); }, 0) : 0,
+      prismas: grupo3 ? grupo3.children.filter(function (m) { return m.isMesh && !m.isInstancedMesh; }).length : 0,   /* topo inclinado: peças cortadas pelo telhado */
+      topoW1: (function () { var p = UI.res && UI.res.paredes.filter(function (q) { return q.id === "W1"; })[0]; return p ? { altura: p.pag.altura, alturaMin: p.pag.alturaMin, cintaInclinada: !!(p.pag.reforcos.cintas[0] && p.pag.reforcos.cintas[0].inclinada) } : null; })(),
+      erro: UI.erro,
       ref: UI.ref ? { versao: UI.obra && UI.obra.referencia ? UI.obra.referencia.versao : null, bruta: UI.ref.area.bruta, liquida: UI.ref.area.liquida, brutaComBancada: UI.ref.area.brutaComBancada, diasBlocok: UI.ref.crono.blocok.total.diasUteis, diasConvencional: UI.ref.crono.convencional.total.diasUteis, m2Dia: UI.ref.crono.parametros.blocok.m2Dia } : null }; },
     _paredesDoModelo: paredesDoModelo,
     _suspensa: suspensa,

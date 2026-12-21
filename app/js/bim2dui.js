@@ -572,12 +572,14 @@
             var WQc = global.WoodFrameQuadro, vzC = WQc && WQc.vaosDasParedes ? WQc.vaosDasParedes(epc.estado, {}) : {};
             var hC = dados.yCorte != null ? dados.yCorte : d.nivel.y + d.altura, porIdC = {}, lsC = [];
             epc.estado.caixas.forEach(function (c) { if (c && c.tipo === "parede") porIdC[c.id] = c; });
+            var fsC = null; try { var M6c = global.BimModeloVista, v6c = M6c && M6c.ativo && M6c.ativo() ? M6c.estado().vistas[d.id] : null; fsC = v6c ? M6c._faseDe(M6c.efetivo(v6c, M6c.estado())) : null; } catch (eFc) { fsC = null; }
             epc.estado.caixas.forEach(function (c) {
               if (!PCm.ehCamadas(c)) return;
               var ac = vzC[c.id] ? vzC[c.id].aceitos : [], pr = BA.pecasParede(c, ac);
               var pl = pr && pr.pecas ? PCm.planta(c, pr.pecas, hC, porIdC) : null;
               /* PAREDE SECA (js/paredeseca.js): os perfis de aço cortados pelo plano (o "C" do montante, a ombreira) — saem no detalhe Alto */
               if (pl && global.ParedeSeca && ParedeSeca.ehSeca(c)) { var rq = ParedeSeca.paraParede(c, ac); if (rq && rq.ok) pl.itens = pl.itens.concat(ParedeSeca.plantaPerfis(rq, hC)); }
+              if (pl && fsC && fsC("edit:" + c.id) && fsC("edit:" + c.id).status === "existente") pl.existente = true;   /* ESTILO DO CADERNO: só a parede existente leva a hachura cinza-clara */
               if (pl) lsC.push(pl);
             });
             if (lsC.length) out.wf = (out.wf || []).concat(lsC);

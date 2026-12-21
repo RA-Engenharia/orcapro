@@ -387,7 +387,7 @@
       if (fa.e < MIN_PLANTA) return;
       var yTop = Math.max.apply(null, fa.ytopo);
       if (!(h > fa.y0 + 1e-6 && h < yTop - 1e-6)) return;
-      itens.push({ k: "camada", hach: fa.hach, camada: fa.camada, rotulo: fa.rotulo, e: fa.e, pts: fa.pts });
+      itens.push({ k: "camada", hach: fa.hach, camada: fa.camada, rotulo: fa.rotulo, e: fa.e, face: fa.face, pts: fa.pts });   /* face: "fora" | "nucleo" | "dentro" — o desenho do caderno traça o núcleo mais grosso que as camadas (js/desenho2d.js) */
     });
     if (!itens.length) return null;
     var f = frameDe(c), sg = c.inverterFaces ? -1 : 1;

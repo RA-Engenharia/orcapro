@@ -311,5 +311,6 @@
     arr(res && res.folhas).forEach(function (f) { var doc = BD.folhaParaDxf(f, op || {}); arquivos.push({ nome: f.numero.replace(/[^A-Za-z0-9_-]+/g, "_") + "-" + f.id + ".dxf", texto: BX.escrever(doc), folha: f.numero }); });
     return { ok: arquivos.length > 0, arquivos: arquivos, avisos: ["DWG: abrir o DXF no AutoCAD e Salvar como DWG (o sistema não gera DWG nativo)."] };
   }
-  return { gerar: gerar, dxf: dxf, htmlImpressao: BP.htmlImpressao };
+  /* os desenhos soltos (planta, vista frontal, detalhe da borda, lista) para o caderno executivo da arquitetura (js/arqcadmarmoraria.js): o MESMO desenho da folha de marmoraria */
+  return { gerar: gerar, dxf: dxf, htmlImpressao: BP.htmlImpressao, desenhos: { planta: planta, frontal: frontal, detalheBorda: detalheBorda, lista: lista, BP: BP } };
 });

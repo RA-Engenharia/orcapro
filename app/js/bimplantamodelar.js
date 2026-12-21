@@ -611,11 +611,15 @@
        (~37 ms na planta do banheiro com o PC carregado; 641 ms numa rodada) e o ímã pedia um a mais a cada troca de destino, por cima do
        desenho do próprio movimento. Agora o pedido vai ao próximo quadro e CAI se, até lá, a planta já foi desenhada (o movimento
        seguinte desenha a sugestão junto). Com o mouse parado (a rota que chegou pelo temporizador), desenha uma vez no próximo quadro. */
+    /* ⚠ O PEDIDO MAIS NOVO VALE (20/12/2026, e2e-hid-ima [h], água): o quadro já agendado guardava o nº do desenho da hora em que FOI agendado e o
+       pedido seguinte voltava cedo ("já tem quadro"). Roteiro medido: pedido (n=284) → o movimento desenha (n=285, ainda sem a rota) → a rota chega
+       pelo temporizador e pede de novo → caía por já haver quadro → o quadro vê 284 ≠ 285 e não desenha → a rota calculada NUNCA aparecia. */
     redesenharSugestao: function () {
       if (!(st.id && this.ferramenta())) return;
+      this._sugPedido = this._nDesenho || 0;
       if (this._sugRaf) return;
-      var self = this, pedido = this._nDesenho || 0;
-      var f = function () { self._sugRaf = 0; if ((self._nDesenho || 0) !== pedido) return; if (st.id && self.ferramenta()) self._desenhar(st.id); };
+      var self = this;
+      var f = function () { self._sugRaf = 0; if ((self._nDesenho || 0) !== self._sugPedido) return; if (st.id && self.ferramenta()) self._desenhar(st.id); };
       this._sugRaf = (typeof requestAnimationFrame === "function") ? requestAnimationFrame(f) : setTimeout(f, 16);
     },
     /* a rota sugerida TRACEJADA na planta: os trechos horizontais na cor do sistema, a ventilação em verde, as subidas/descidas como anel */

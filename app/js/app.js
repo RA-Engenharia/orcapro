@@ -2887,6 +2887,8 @@
         /* botão sol/lua do topo (js/ui.js botaoTemaHtml): 1 clique, sem abrir o quadro. O ícone e o aria-pressed são refeitos por aplicarTema → UI.sincronizarTema */
         case "tema-alternar": this.alternarTema(); break;
         case "minha-foto": this.abrirMinhaFoto(); break;
+        /* selo "v1.2.591" da barra de cima (js/autoupdate.js): com ↻ aplica a versão pronta; sem ↻ busca atualização */
+        case "versao-selo": if (typeof AutoUpdate !== "undefined" && AutoUpdate.clicarSelo) AutoUpdate.clicarSelo(); break;
         case "atualizar": if (typeof AutoUpdate !== "undefined" && AutoUpdate.forcar) AutoUpdate.forcar(); break; // botão manual: puxa a versão nova limpando o cache (essencial no celular, que não tem Ctrl+Shift+R)
         /* dois eixos, dois despachos: iluminação e letra são escolhas
            independentes — trocar uma não pode zerar a outra */

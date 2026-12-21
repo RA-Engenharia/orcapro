@@ -1065,6 +1065,7 @@
   <script src="js/bimvg3d.js"></script>   <!-- V/G NA VISTA 3D (02/12/2026): o motor puro (categoria do V/G de uma peça, tabela de equivalência com o 3D, cor/meio-tom/opacidade finais); aplicado em js/bim.js, guardado em js/bimmodelovista.js, tela em js/bimvistasui.js -->
   <script src="js/bimvistasmotor.js"></script>   <!-- frente C (01/12/2026): o motor puro da gerência de vistas (duplicar em 3 modos, excluir com regras, modelos, estilos de objeto, fase por vista) -->
   <script src="js/bimvistasdisc.js"></script>   <!-- PLANTAS POR DISCIPLINA (02/12/2026): os presets de cada nível e a folha Construir e Demolir (motor puro; antes do bimmodelovista) -->
+  <script src="js/bimestilovista.js"></script>   <!-- ESTILO DA VISTA (20/12/2026): o seletor da barra de baixo — modelo de vista, disciplina, V/G e o jeito de desenhar (caderno executivo); motor puro, antes do bimmodelovista -->
   <script src="js/bimmodelovista.js"></script>
   <script src="js/bimvistasui.js"></script>   <!-- frente C: a tela — menu do Navegador, V/G completo, editor de modelos de vista, estilos de objeto e a barra de baixo sensível à vista -->
   <script src="js/familiaui.js"></script>
@@ -1348,7 +1349,10 @@
   <script src="js/blocokensaio.js"></script>
   <script src="js/blocokcalc.js"></script>
   <script src="js/blocokmodelo.js"></script>
+  <script src="js/blocokmarca.js"></script>   <!-- 20/12/2026: logos da franquia Blocok (marca d'água e carimbo) -->
+  <script src="js/blocokfabrica.js"></script>   <!-- peças F (fôrma removível) e E (elétrica embutida) -->
   <script src="js/blocokorc.js"></script>
+  <script src="js/blocokorcdoc.js"></script>   <!-- documento do orçamento (resumo por etapa, ABC, F/E, prazo, condições) -->
   <script src="js/blocokref.js"></script>
   <script src="js/blocokexecxls.js"></script>
   <script src="js/blocokmemorial.js"></script>
@@ -1361,6 +1365,9 @@
   <script src="js/bimambienteui.js"></script>
   <!-- PAGINAÇÃO NO MODELO: a tela (Paginar piso / revestimento pelo ambiente, planta baixa, 3D, botão direito, pranchas) -->
   <script src="js/bimpaginacaoui.js"></script>
+  <script src="js/bimcodacab.js"></script>   <!-- CÓDIGO DE ACABAMENTO por especificação (20/12/2026): PT1, RV1, PS1, FG1… — motor puro; o quadro de revestimentos da prancha usa o mesmo -->
+  <script src="js/bimcodacabui.js"></script>   <!-- a fiação: etiqueta do ambiente (piso | teto) e o triângulo de revestimento na planta -->
+
   <!-- P7: anotação nas vistas 2D (cotas por referência, texto, nuvem de revisão, linhas e regiões) — só com a prévia do modelador -->
   <script src="js/bimanot2dui.js"></script>
   <!-- COTAS (13/10/2026): cotar fácil — a cota no 3D, na planta e no corte (encaixe, valor antes do clique, Tab face/eixo), Cotar seleção, Cotar a vista, coordenada, nível TOS/TOL, inclinação, furação de chapa; cotas associativas (órfã em vermelho) — só com a prévia do modelador -->
@@ -1542,6 +1549,14 @@
   <script src="js/arqdiagrama.js"></script>   <!-- … o motor de diagramação: blocos em folhas (menos folhas, menos branco) -->
   <script src="js/arqpranchas.js"></script>   <!-- … o gerador da série ARQ-01…11 (PDF/DXF) -->
   <script src="js/arqdetalhes.js"></script>   <!-- … planta e corte de sacada, casa do gás, lareira e churrasqueira (geometria do modelo) -->
+  <script src="js/arqcadcarimbo.js"></script>   <!-- … o CARIMBO em faixa do caderno executivo (rodapé de toda folha) -->
+  <script src="js/arqcadplantas.js"></script>   <!-- … as folhas de PLANTA do caderno executivo (construtiva, construir e demolir, piso, instalações) e a página inicial -->
+  <script src="js/arqcadplantasinst.js"></script>   <!-- … … luminotécnico, elétrico, hidráulico, ar-condicionado e forro do caderno -->
+  <script src="js/arqcadambientes.js"></script>   <!-- … as vistas internas por ambiente e as áreas molhadas do caderno (sobre o motor de elevação interna) -->
+  <script src="js/arqcadesquadrias.js"></script>   <!-- … o detalhamento de esquadrias por item (quadro, planta, corte AA e vista 1:25) -->
+  <script src="js/arqcadmarmoraria.js"></script>   <!-- … a folha de marmoraria por peça do caderno (3D, planta, vista, borda, quadro) -->
+  <script src="js/arqcadmarcenaria.js"></script>   <!-- … a folha de marcenaria por móvel do caderno (vistas, corte, planta, quadros) -->
+  <script src="js/arqcadparedes.js"></script>   <!-- … o detalhamento de paredes do caderno (corte por camada, hachura, cotas, quadro de tipos) -->
   <script src="js/arqcaderno.js"></script>   <!-- … o CADERNO EXECUTIVO de arquitetura (A3, uma página por assunto) sobre os mesmos desenhos -->
   <script src="js/folhaseditor.js"></script>   <!-- … EDITOR DE FOLHAS (motor puro): formato por folha, mover bloco, validar; serve a todas as disciplinas -->
   <script src="js/folhaseditorui.js"></script>   <!-- … a tela do editor de folhas (folha grande, miniaturas, arrastar) -->

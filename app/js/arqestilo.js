@@ -300,7 +300,7 @@
             if (self.livreQ(ES.caixaTexto(xx, yy, t[2], h, { al: "C", rot: ang }), 0.2)) { t[0] = xx; t[1] = yy; break; }
           }
         }
-        self.texto(t[0], t[1], t[2], h, { al: "C", rot: ang, attr: t[3] });
+        self.texto(t[0], t[1], t[2], h, { al: "C", rot: ang, attr: t[3], cor: self.corCota || ES.corCota });
       });
       this.grupoCota("cadeia", P, pl.of, pl.txs.map(function (t) { return t[4]; }), gIni, P.map(function (p, i) {
         if (o.semExt || (o.desde && o.desde[i] === false)) return "x";
@@ -333,7 +333,7 @@
     D.linha(xn, yU, xn + wNome, yU, "MET-TITULO");
     var esc0 = ES.escalaTxt(escala), semNum = !/^1\//.test(esc0);
     if (semNum) { if (txt(esc0)) D.texto(xn, yB, ES.maiusc(esc0), T.titulo_escala); }
-    else { D.texto(xn, yB, "ESCALA", T.titulo_escala); D.texto(xn + wNome, yB, esc0, T.titulo_escala, { al: "D" }); }
+    else { D.texto(xn, yB, "ESCALA", T.titulo_escala); D.texto(xn + wNome, yB, ES.escalaComEspaco ? esc0.replace("/", " : ") : esc0, T.titulo_escala, { al: "D" }); }   /* o caderno executivo escreve "1 : 25" (ES.escalaComEspaco ligado só durante a geração dele) */
     return (yB + 0.9 - y) + 1.0;
   };
 

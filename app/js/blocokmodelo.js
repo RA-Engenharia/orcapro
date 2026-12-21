@@ -7,6 +7,7 @@
  *
  *   BlocokModelo.obra(paredes, opcoes) → { obra, avisos }
  *     paredes = [{ id, nome, p1:[x,z], p2:[x,z], t (m), H (m), y0 (m), esp (cm),
+ *                  topoPerfil?: [{x0,x1,y0,y1}]  (topo inclinado: x a partir de p1, y a partir da base; H = o máximo),
  *                  vaos:[{ id, tipo:'porta'|'janela', x0, x1, y0, y1 }]  (x a partir de p1) }]
  *     opcoes  = { laje:{tipo,g,q,vao}, cobertura:{...}, vento:{...}, solo:{...}, apoiaLaje:{id:bool} }
  *
@@ -27,6 +28,36 @@
   function dot(a, b) { return a[0] * b[0] + a[1] * b[1]; }
   function len(a) { return Math.sqrt(dot(a, a)); }
 
+  /* TOPO INCLINADO — do `c.topo` da parede do modelador ({u0, u1, a, b}: y ABSOLUTO = a + b·u, u local de −L/2 a
+     +L/2, js/bimarq.js) para o perfil que o motor executivo lê: [{x0, x1, y0, y1}] com x de 0 a L a partir do eixo
+     inicial e y a partir da BASE (y − y0). Sem c.topo (ou sem trecho dentro da parede) → null: topo horizontal, como
+     antes. f = { L, y0 } (o frame da parede). ⚠ Mesmo referencial dos vãos (x = u + L/2); se um dia um mudar, o outro muda. */
+  function perfilDoTopo(topo, f) {
+    if (!topo || !topo.length || !f) return null;
+    var L = num(f.L), y0 = num(f.y0), out = [];
+    topo.forEach(function (sg) {
+      if (!sg) return;
+      var a = num(sg.a), b = num(sg.b), u0 = Math.max(num(sg.u0, -1e9), -L / 2), u1 = Math.min(num(sg.u1, 1e9), L / 2);
+      if (u1 - u0 < 1e-6) return;
+      out.push({ x0: r3(u0 + L / 2), x1: r3(u1 + L / 2), y0: Math.max(0, a + b * u0 - y0), y1: Math.max(0, a + b * u1 - y0) });
+    });
+    out.sort(function (p, q) { return p.x0 - q.x0; });
+    return out.length ? out : null;
+  }
+  function alturaDoPerfil(pf) { var m = 0; (pf || []).forEach(function (s) { m = Math.max(m, num(s.y0), num(s.y1)); }); return m; }
+  /* o plano do telhado continua além das pontas (canto levado ao cruzamento dos eixos): prolonga o 1º e o último
+     trecho pela mesma inclinação até 0 e L */
+  function estenderPerfil(pf, L) {
+    var o = pf.map(function (s) { return { x0: num(s.x0), x1: num(s.x1), y0: num(s.y0), y1: num(s.y1) }; });
+    o.sort(function (p, q) { return p.x0 - q.x0; });
+    if (!o.length) return o;
+    var a = o[0], b = o[o.length - 1];
+    function ev(s, x) { var d = s.x1 - s.x0; return d > 1e-9 ? s.y0 + (s.y1 - s.y0) * (x - s.x0) / d : s.y0; }
+    if (a.x0 > 1e-6) { a.y0 = Math.max(0, ev(a, 0)); a.x0 = 0; }
+    if (b.x1 < L - 1e-6) { b.y1 = Math.max(0, ev(b, L)); b.x1 = L; }
+    return o;
+  }
+
   function eixo(p) {
     var d = sub(p.p2, p.p1), L = len(d) || 1e-9;
     return { L: L, u: [d[0] / L, d[1] / L] };
@@ -46,7 +77,12 @@
        ±espOutro/2 nos cantos. Sem levar cada ponta ao cruzamento dos eixos, a
        fiada que atravessa o canto passaria meia espessura além da parede real.
        Os vãos andam junto (x é medido a partir de p1). */
-    P = P.map(function (p) { var q = {}; for (var k in p) q[k] = p[k]; q.p1 = p.p1.slice(); q.p2 = p.p2.slice(); q.vaos = (p.vaos || []).map(function (v) { var o = {}; for (var kk in v) o[kk] = v[kk]; return o; }); return q; });
+    P = P.map(function (p) {
+      var q = {}; for (var k in p) q[k] = p[k]; q.p1 = p.p1.slice(); q.p2 = p.p2.slice();
+      q.vaos = (p.vaos || []).map(function (v) { var o = {}; for (var kk in v) o[kk] = v[kk]; return o; });
+      if (p.topoPerfil && p.topoPerfil.length) q.topoPerfil = p.topoPerfil.map(function (s) { return { x0: s.x0, x1: s.x1, y0: s.y0, y1: s.y1 }; });
+      return q;
+    });
     function cruzamento(A, B) {
       var a = eixo(A), b = eixo(B), den = a.u[0] * b.u[1] - a.u[1] * b.u[0];
       if (Math.abs(den) < 1e-6) return null;
@@ -67,7 +103,10 @@
         if (melhor && dMin > 1e-4) {
           var u0 = eixo(A).u, desl = dot(sub(melhor, E), u0);
           A[k] = melhor;
-          if (k === "p1") A.vaos.forEach(function (v) { v.x0 = num(v.x0) - desl; v.x1 = num(v.x1) - desl; });
+          if (k === "p1") {
+            A.vaos.forEach(function (v) { v.x0 = num(v.x0) - desl; v.x1 = num(v.x1) - desl; });
+            if (A.topoPerfil) A.topoPerfil.forEach(function (s) { s.x0 = num(s.x0) - desl; s.x1 = num(s.x1) - desl; });   // o topo anda junto com os vãos
+          }
         }
       });
     });
@@ -110,14 +149,19 @@
     var H = 0;
     var obraP = P.map(function (p) {
       var e = eixo(p), externa = fachada(p);
-      H = Math.max(H, num(p.H));
+      /* topo inclinado: a altura da parede é a MAIOR do perfil (já com o prolongamento até as pontas novas) */
+      var perfilP = p.topoPerfil && p.topoPerfil.length ? estenderPerfil(p.topoPerfil, e.L) : null;
+      var alturaP = perfilP ? alturaDoPerfil(perfilP) : num(p.H);
+      H = Math.max(H, alturaP);
       var apoia = op.apoiaLaje && op.apoiaLaje[p.id] != null ? !!op.apoiaLaje[p.id] : (temLaje && externa);
       var apoiaCob = op.apoiaCobertura && op.apoiaCobertura[p.id] != null ? !!op.apoiaCobertura[p.id] : (!temLaje && externa);
       var vaos = (p.vaos || []).map(function (v) {
         return { id: v.id, tipo: v.tipo === "porta" ? "porta" : "janela", x: r3(num(v.x0)), y: r3(num(v.y0)), w: r3(num(v.x1) - num(v.x0)), h: r3(num(v.y1) - num(v.y0)) };
       });
       return {
-        id: String(p.id), nome: p.nome || "", comprimento: r3(e.L), altura: r3(num(p.H)), espessura: num(p.esp, 15),
+        id: String(p.id), nome: p.nome || "", comprimento: r3(e.L), altura: r3(alturaP), espessura: num(p.esp, 15),
+        topoPerfil: perfilP ? perfilP.map(function (s) { return { x0: r3(s.x0), x1: r3(s.x1), y0: r3(s.y0), y1: r3(s.y1) }; }) : undefined,
+        cfg: op.fiadaAcerto ? { fiadaAcerto: String(op.fiadaAcerto) } : undefined,
         externa: externa, face: externa ? "maior" : "interna", apoiaLaje: !!apoia, apoiaCobertura: !!apoiaCob,
         ini: ext.ini[p.id], fim: ext.fim[p.id], tees: tees[p.id].sort(function (a, b) { return a - b; }), vaos: vaos,
         /* parede que não recebe laje nem telhado, debaixo de laje, sobe depois da estrutura e é
@@ -149,5 +193,5 @@
     return { obra: ob, avisos: avisos };
   }
 
-  return { obra: obra, _projetar: projetar };
+  return { obra: obra, perfilDoTopo: perfilDoTopo, _projetar: projetar };
 });

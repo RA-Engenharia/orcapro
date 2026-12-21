@@ -11,7 +11,7 @@
  * lugar nenhum. Passo manual em release é passo que uma hora não acontece:
  * agora o packer REPROVA o pacote se os dois números divergirem
  * (tools/check-versao.js, chamado no empacotar-cliente.ps1). */
-var CACHE = 'orcapro-app-v1.2.591';
+var CACHE = 'orcapro-app-v1.2.592';
 
 /* ⚠ SEM skipWaiting NO INSTALL, E PRÉ-CACHE CONFERIDO (21/11/2026).
  * Roteiro do defeito (1.2.308 → 1.2.410, notebook do Rogério): o worker novo
@@ -121,6 +121,9 @@ self.addEventListener('fetch', function (e) {
      guarda o que precisa com validade própria; aqui o .ifc (até 80 MB) ficaria
      guardado DUAS vezes no celular */
   if (url.pathname.indexOf('/rv/') === 0) return;
+  /* ⚠ /__update/* é a pergunta "qual versão está no disco / há versão nova?": resposta guardada mente. Sem rede, o catch abaixo
+     devolvia a consulta ANTIGA do cache e o selo podia dizer "você está na versão mais nova" (revisão Codex v2, 20/12/2026). */
+  if (url.pathname.indexOf('/__update/') === 0) return;
   /* PACOTE COM CARIMBO DE CONTEÚDO (js/pacotes/bim.js?v=<hash>, gerado na
      publicação): o endereço muda quando o conteúdo muda, então o que está
      guardado nunca fica velho — sai do cache sem ir à rede. É o que deixa a

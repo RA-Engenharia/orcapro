@@ -162,14 +162,24 @@
          o carregamento normal. Recarga que não aconteceu em 20 s vira a tela
          de "Tentar de novo", nunca espera infinita. */
       var AU = global.AutoUpdate;
-      var recarregando = false;
+      var recarregando = false, cancelou = null, avisoCanc = null, rejeitar = null;
+      /* ⚠ A TROCA CANCELADA REJEITA NA HORA (revisão adversarial, 20/12/2026, achado C): gravação pendente ou PWA sem o worker novo
+         cancelam a troca — antes a tela esperava 20 s às cegas, duas vezes. O aviso é registrado ANTES (o cancelamento pode ser síncrono). */
+      try { if (AU && AU.aoCancelarAplicacao) avisoCanc = AU.aoCancelarAplicacao(function (msg) { cancelou = String(msg || ""); if (rejeitar) rejeitar(); }); } catch (eAc) {}
       try { recarregando = !!(AU && AU.antesDoGrupo && AU.antesDoGrupo(nome)); } catch (eAu) {}
       if (recarregando) {
         st.promessa = new Promise(function (ok, falha) {
-          setTimeout(function () { st.erro = ["(a troca para a versão nova não terminou)"]; falha(new Error("recarga para a versão nova")); }, 20000);
+          var feito = false;
+          rejeitar = function () {
+            if (feito) return; feito = true;
+            st.erro = ["(não troquei de versão agora: " + cancelou + ")"]; falha(new Error("troca de versão cancelada"));
+          };
+          if (cancelou !== null) { rejeitar(); return; }
+          setTimeout(function () { if (feito) return; feito = true; try { if (AU && AU.cancelarAviso) AU.cancelarAviso(avisoCanc); } catch (eCa) {} st.erro = ["(a troca para a versão nova não terminou)"]; falha(new Error("recarga para a versão nova")); }, 20000);
         });
         return st.promessa;
       }
+      try { if (AU && AU.cancelarAviso) AU.cancelarAviso(avisoCanc); } catch (eCa2) {}
       var t0 = Date.now();
       var classicos = lista.filter(function (x) { return !x.modulo; });
       var modulos = lista.filter(function (x) { return x.modulo; });

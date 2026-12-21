@@ -326,8 +326,8 @@
     var vg = 0, pl = 0;
     pags.forEach(function (p) {
       var rf = p.reforcos || {};
-      (rf.vergas || []).concat(rf.contravergas || [], rf.cintas || []).forEach(function (e) { vg += num(e.w); });
-      (rf.pilaretes || []).forEach(function (e) { pl += num(e.h); });
+      (rf.vergas || []).concat(rf.contravergas || [], rf.cintas || []).forEach(function (e) { vg += num(e.compReal || e.w); });   // cinta inclinada: o comprimento ao longo do telhado
+      (rf.pilaretes || []).forEach(function (e) { pl += num(e.hMed || e.h); });   // topo inclinado: altura média do pilarete
     });
     return { verga: vg, pilarete: pl };
   }

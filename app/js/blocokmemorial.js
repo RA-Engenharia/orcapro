@@ -31,9 +31,9 @@
  * Teste: node tools/test-blocokmemorial.js
  * ===================================================================== */
 (function (root, factory) {
-  if (typeof module !== "undefined" && module.exports) module.exports = factory((function () { try { return require("./blocokexec.js"); } catch (e) { return null; } })(), (function () { try { return require("./blocokensaio.js"); } catch (e) { return null; } })());
-  else root.BlocokMemorial = factory(root.BlocokExec || null, root.BlocokEnsaio || null);
-})(typeof self !== "undefined" ? self : this, function (BlocokExec, BlocokEnsaio) {
+  if (typeof module !== "undefined" && module.exports) module.exports = factory((function () { try { return require("./blocokexec.js"); } catch (e) { return null; } })(), (function () { try { return require("./blocokensaio.js"); } catch (e) { return null; } })(), (function () { try { return require("./blocokmarca.js"); } catch (e) { return null; } })());
+  else root.BlocokMemorial = factory(root.BlocokExec || null, root.BlocokEnsaio || null, root.BlocokMarca || null);
+})(typeof self !== "undefined" ? self : this, function (BlocokExec, BlocokEnsaio, BlocokMarca) {
   "use strict";
 
   var NB = String.fromCharCode(160), MENOS = "−";
@@ -95,6 +95,8 @@
       " @bottom-right { content: \"Página \" counter(page) \" de \" counter(pages); " + mb + " vertical-align: top; padding-top: 3mm; } }" +
       "@page :first { @top-left { content: none; border: none; } @top-right { content: none; border: none; } @bottom-left { content: none; } @bottom-right { content: none; } }" +
       "html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }" +
+      ".wmk { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background-repeat: no-repeat; background-position: center; background-size: 140mm; opacity: .07; z-index: -1; pointer-events: none; }" +
+      ".capa .logos { display: flex; align-items: center; gap: 8mm; margin: 0 0 4mm; } .capa .logos img { height: 16mm; }" +
       "body { font: 9.2pt/1.42 'Segoe UI', Helvetica, Arial, sans-serif; color: #1d2733; background: #ffffff; margin: 0; }" +
       "@media screen { body { max-width: 182mm; margin: 10mm auto; padding: 0 10mm; } .sec { border-top: 1px dashed #c9d2dc; margin-top: 8mm; padding-top: 5mm; } }" +
       "h1 { font-size: 20pt; font-weight: 600; margin: 2mm 0 2mm; color: " + A + "; letter-spacing: -0.01em; }" +
@@ -216,6 +218,14 @@
 
     /* ======================= 4 Modelo estrutural e hipóteses */
     function s4() {
+      /* ALTURA VARIÁVEL (topo inclinado): só aparece quando há parede com perfil de telhado */
+      var comPerfil = paredes.filter(function (w) { return obj(w.pag).perfilUtil; }).map(nomeParede);
+      var altVar = comPerfil.length ? "<li><b>Altura variável (topo inclinado — " + comPerfil.join(", ") + ").</b> O cálculo não usa a altura máxima da parede em tudo, e sim a altura <b>local</b> do telhado: " +
+        "(i) <b>pilarete</b> — vento, flambagem e 2ª ordem com a altura do topo na posição dele (altura média na largura do pilarete); " +
+        "(ii) <b>painel</b> — cada campo entre pilaretes consecutivos (ou borda) é verificado como placa de Navier com a <b>maior</b> altura do perfil naquele trecho, descontada a cinta; o deslocamento limita-se a h/350 com a altura do próprio campo; " +
+        "(iii) <b>cinta inclinada</b> — viga com vão igual à projeção horizontal entre pilaretes para a carga gravitacional e a flecha (ℓ/500 e 10 mm), altura útil tomada perpendicular ao eixo (h·cos α; acima de 20% de declividade o cálculo avisa) e comprimento real ao longo do telhado para o aço; " +
+        "(iv) <b>fundação</b> — carga linear por trecho pela altura média local, relatando o máximo (limitado ao da mesma parede com topo reto na altura máxima, que é o caso antigo); " +
+        "(v) o resultado nunca excede o de uma parede reta na altura máxima. Parede sem perfil é calculada como sempre.</li>" : "";
       var dia = P.diafragma == null ? "automático (laje maciça, pré-moldada ou treliçada trava o topo)" : (P.diafragma ? "sim, informado" : "não, informado");
       return subt("4.1", "Modelo") +
         "<ol>" +
@@ -234,6 +244,7 @@
         "<li>Verga ou cinta que não passa na altura de 15 cm tem a altura elevada em passos de 5 cm (verga até 45 cm, cinta até 60 cm); a parede é então paginada de novo com essa altura e todos os resultados deste memorial já são os da segunda passada.</li>" +
         "<li>O painel não é considerado elemento resistente à carga vertical. A cinta é concretada sobre ele e transmite parte da carga por contato; essa parcela é limitada pela rigidez da cinta. A verificação do painel à compressão por contato considera, por segurança, a carga inteira do topo.</li>" +
         "<li>Rigidez do painel para o deslocamento: sanduíche de composição total com faces de f<sub>ck</sub> = " + N(P.fckFace, 0, "MPa") + " (declarado pelo fabricante, sem laudo; atribuído só ao microconcreto da face) — abaixo do escopo da NBR 6118 (C20); a rigidez EI vem do ensaio simulado e é substituída pela do fabricante, quando informada.</li>" +
+        altVar +
         "<li>Fundação: pré-dimensionamento por carga linear característica, com 10 % a mais para o peso da própria fundação. O projeto de fundação é específico (NBR 6122).</li>" +
         "</ul>";
     }
@@ -527,13 +538,17 @@
     var rt = (rtO.nome || rtO.crea) ? ((rtO.abrev ? rtO.abrev + " " : "") + (rtO.nome || "")).trim() + (rtO.crea ? " — " + (rtO.conselho || "CREA") + " " + rtO.crea : "") : "[RESPONSÁVEL TÉCNICO — CREA]";
     var c = { topoE: obraNome + " — Alvenaria Blocok", topoD: "Memorial de cálculo" + (docO.numero ? " " + docO.numero : "") + (docO.revisao ? " " + docO.revisao : ""), rodE: (rtO.empresa || "RA Engenharia") + " · Resp. técnico: " + rt };
     var sit = r.ok ? "" : '<div class="caixa erro"><div class="cx-t">Cálculo com erros</div>O cálculo tem itens não atendidos; este memorial não libera a execução.</div>';
-    var capa = '<div class="capa"><div class="capa-faixa"><span class="f1"></span><span class="f2"></span><span class="f3"></span></div>' +
+    /* marca da franquia Blocok: marca d'água em todas as páginas (div fixa repete na impressão) e o logo na capa */
+    var logoK = BlocokMarca ? BlocokMarca.logoPreto : null;
+    var marcaDagua = logoK ? '<div class="wmk" data-marca="blocok" style="background-image:url(' + logoK + ')"></div>' : "";
+    var logosCapa = logoK ? '<div class="logos"><b style="color:#00406A;font-size:11pt">' + esc(rtO.empresa || "RA Engenharia") + '</b><img src="' + logoK + '" alt="Blocok Paredes Prontas"></div>' : "";
+    var capa = '<div class="capa">' + logosCapa + '<div class="capa-faixa"><span class="f1"></span><span class="f2"></span><span class="f3"></span></div>' +
       '<div class="sobre">Memorial de cálculo</div><h1>Edificação em painéis Blocok</h1><div class="sub">' + T(obraO.nome) + " — " + paredes.length + " paredes, pilaretes, vergas e cintas de concreto armado" + "</div>" + sit +
       '<div class="sumario"><h3>Sumário</h3><ol class="sum">' + SECOES.map(function (s, i) { return '<li><a href="#sec-' + s.id + '"><span class="sn">' + (i + 1) + "</span>" + esc(s.titulo) + "</a></li>"; }).join("") + "</ol></div></div>";
     var fecho = '<div class="assin-grade"><div class="assin"><div class="assin-linha"></div><div>' + (rtO.nome ? esc(rt) : '<span class="ph">[RESPONSÁVEL TÉCNICO — CREA]</span>') + '</div><div class="ref">Responsável técnico</div></div>' +
       '<div class="assin"><div class="assin-linha"></div><div>' + T(obraO.cliente) + '</div><div class="ref">Contratante</div></div></div>';
 
-    var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="OrçaPRO — BlocokMemorial"><title>' + esc("Memorial de cálculo — " + obraNome) + "</title><style>" + css(c) + "</style></head><body>" + capa + corpo + fecho + "</body></html>";
+    var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="OrçaPRO — BlocokMemorial"><title>' + esc("Memorial de cálculo — " + obraNome) + "</title><style>" + css(c) + "</style></head><body>" + marcaDagua + capa + corpo + fecho + "</body></html>";
 
     // varredura: texto de motor com undefined/NaN/null
     var texto = html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ");

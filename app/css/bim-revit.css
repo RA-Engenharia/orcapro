@@ -404,6 +404,13 @@
 .rv-status-sel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-status-dir { display: flex; align-items: center; gap: 10px; color: var(--rv-tx-fraco); white-space: nowrap; }
 .rv-status-dir b { color: var(--rv-painel-tx); font-variant-numeric: tabular-nums; }
+/* SELO DA VERSÃO no canto direito da barra de status (js/bimshell.js _status; estilo base em css/app.css .selo-versao): na cor da barra,
+   e o ↻ (versão nova pronta) na cor de foco do tema do BIM — `--rv-foco` existe nos temas claro e escuro. Sem animação. */
+.rv-status .selo-versao { min-height: 20px; padding: 1px 7px; font-size: var(--t-mini); color: var(--rv-tx-fraco); opacity: 1; }
+.rv-status .selo-versao:hover, .rv-status .selo-versao:focus-visible { color: var(--rv-painel-tx); }
+.rv-status .selo-versao[data-pronta] { color: var(--rv-painel-tx); border-color: var(--rv-foco); }
+.rv-status .selo-versao[data-pronta] .sv-ic { color: var(--rv-foco); }
+.bim-revit[data-rv-tema="escuro"] .rv-status .selo-versao[data-pronta] .sv-ic { color: var(--rv-ativo-borda); }   /* o foco azul-escuro some em #383838 */
 
 /* --------------------------------------------------------------- MOBILE */
 /* No celular a fita vira uma folha que sobe pelo botão Ferramentas, e as

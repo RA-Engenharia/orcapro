@@ -78,7 +78,7 @@
     if (semCota.length) c.avisos.push("Folha " + o.titulo + ": sem lugar livre para a cota interna de " + semCota.join(", ") + ".");
     if (cruzaCota.length) c.avisos.push("Folha " + o.titulo + ": a cota interna de " + cruzaCota.join(", ") + " passa por cima de móvel (não havia linha livre).");
     /* rodapé do desenho: norte e escala gráfica (R02: ANTES das marcas de corte, para o círculo do corte desviar do N) */
-    var yb = M.oy + M.alt + d.K.margemCotas + 4, xN = A.x + 82;
+    var yb = M.oy + M.alt + d.K.margemCotas + 4, xN = xNorte(d, A, pl);   /* ⚠ o norte depois da escala gráfica só vale quando o CADERNO pede (d.K.norteAposEscala); as pranchas comuns ficam em A.x + 82 como sempre */
     if (o.cortes && c.cortes) {   /* a linha do corte que desce até o rodapé não pode cair em cima do norte: escolhe a linha antes e afasta o N */
       c.cortes.forEach(function (ct) { ct.coord = d.escolherLinhaCorte(D, M, ct, 27 / pl.k); if (ct.eixo !== "x") { var px = M.P(ct.coord, 0)[0]; if (Math.abs(px - xN) < 24) xN = px + 30; } });
     }
@@ -266,19 +266,30 @@
     if (preMad.length) { D.texto(A.x + 4, A.y + 11, "PRELIMINAR — ESTRUTURA DE MADEIRA DA COBERTURA SEM VERIFICAÇÃO COMPLETA (PROJETO DO RT)", 2.6, { cor: "#c00000" }); c.avisos.push("ARQ-05: estrutura de madeira da cobertura PRELIMINAR (" + preMad.map(function (t) { return t.id; }).join(", ") + ")."); }
     var yb = M.oy + M.alt + d.K.margemCotas + 4;
     d.escalaGrafica(D, A.x + 6, yb + 4, pl.k, pl.k * 5 >= 12 ? 5 : 10);
-    d.norte(D, A.x + 82, yb + 2, c.dados.terreno.norte, 7);
+    d.norte(D, xNorte(d, A, pl), yb + 2, c.dados.terreno.norte, 7);
     if (!Tl.length) { D.texto(A.x + 10, A.y + 30, "SEM TELHADO NO MODELO: modele o telhado (op telhado) para esta folha.", 3.2, { cor: "#c00000" }); c.avisos.push("ARQ-05: o modelo não tem telhado."); }
     if (sem) c.avisos.push("ARQ-05: " + sem + " seta(s) de caimento sem lugar livre para o %.");
     return { escala: "1:" + pl.escala, telhados: Tl, M: M };
   }
 
   /* ================================================================ ARQ-06 FORRO */
-  function forro(c) {
+  /* ⚠ PAVIMENTO DO FORRO (revisão 20/12/2026): o ArqModelo entrega o forro com ambienteId e SEM pav. Ordem: pav gravado → pavimento do AMBIENTE do forro → térreo (0), como antes.
+     É a única regra: a folha "Forro de Gesso" e a "Planta de Forro" do caderno (ArqCadPlantasInst.pavDoForro delega para cá) usam a mesma. */
+  function pavDoForro(f, ambientes) {
+    if (f && typeof f.pav === "number") return f.pav;
+    var id = f && f.ambienteId != null ? txt(f.ambienteId) : "", r = null;
+    if (id) arr(ambientes).forEach(function (a) { if (r === null && txt(a.id) === id && typeof a.pav === "number") r = a.pav; });
+    return r === null ? 0 : r;
+  }
+  /* opc.porPavimento (só o caderno pede): desenha e devolve só os forros e luminárias DO pavimento opc.pav; sem a opção, as pranchas comuns seguem desenhando tudo, como sempre */
+  function forro(c, opc) {
     var D = c.D, d = DS(), A = c.A, pl = c.plano, M = d.mapa(pl.caixa, A.x + 4 + d.K.margemCotas, A.y + 16 + d.K.margemCotas, pl.k), Lc = listas(c, "fantasma", pavDef(c)), g = G(), cH = c.depois;
     titulo(c, A.x + 4, A.y + 2, "PLANTA DE FORRO", "ESC 1:" + pl.escala);
     d.paredesPlanta(D, M, Lc.paredes, "fantasma", Lc.vaos);
     d.vaosPlanta(D, M, Lc.vaos, porId(Lc.paredes), "fantasma");
-    var Fs = arr(cH.forros).filter(function (f) { return f.status !== "demolido"; }), ambPorId = {};
+    var porPav = !!(opc && opc.porPavimento), pavF = opc && opc.pav != null ? opc.pav : pavDef(c);
+    var Fs = arr(cH.forros).filter(function (f) { return f.status !== "demolido" && (!porPav || pavDoForro(f, cH.ambientes) === pavF); }), ambPorId = {};
+    var Ls = arr(c.dados.luminarias).filter(function (l) { return l.status !== "demolido" && (!porPav || l.pav == null || l.pav === pavF); });
     arr(cH.ambientes).forEach(function (a) { ambPorId[a.id] = a; });
     Fs.forEach(function (f) {
       var P = f.pts.map(function (p) { return M.Pp(p); });
@@ -291,8 +302,7 @@
         if (b[2] - b[0] > 2 * r + 2 && b[3] - b[1] > 2 * r + 2) D.poli([[b[0] + r, b[1] + r], [b[2] - r, b[1] + r], [b[2] - r, b[3] - r], [b[0] + r, b[3] - r]], "ARQ-SANCA", true);
       }
     });
-    arr(c.dados.luminarias).forEach(function (l) {
-      if (l.status === "demolido") return;
+    Ls.forEach(function (l) {
       var p = M.P(l.x, l.z);
       D.circ(p[0], p[1], 1.6, "ARQ-LUMINARIA"); D.linha(p[0] - 2.4, p[1], p[0] + 2.4, p[1], "ARQ-LUMINARIA"); D.linha(p[0], p[1] - 2.4, p[0], p[1] + 2.4, "ARQ-LUMINARIA");
     });
@@ -305,10 +315,10 @@
     });
     var yb = M.oy + M.alt + d.K.margemCotas + 4;
     d.escalaGrafica(D, A.x + 6, yb + 4, pl.k, pl.k * 5 >= 12 ? 5 : 10);
-    d.norte(D, A.x + 82, yb + 2, c.dados.terreno.norte, 7);
+    d.norte(D, xNorte(d, A, pl), yb + 2, c.dados.terreno.norte, 7);
     if (!Fs.length) { D.texto(A.x + 10, A.y + 30, "SEM FORRO NO MODELO: modele o forro (op forro) para esta folha.", 3.2, { cor: "#c00000" }); c.avisos.push("ARQ-06: o modelo não tem forro."); }
     if (sem.length) c.avisos.push("ARQ-06: sem lugar livre para o rótulo de " + sem.join(", ") + ".");
-    return { escala: "1:" + pl.escala, forros: Fs, M: M };
+    return { escala: "1:" + pl.escala, forros: Fs, luminarias: Ls, M: M };
   }
 
   /* ================================================================ ARQ-09 PAGINAÇÃO DE PISO */
@@ -353,7 +363,7 @@
     });
     var yb = M.oy + M.alt + d.K.margemCotas + 4;
     d.escalaGrafica(D, A.x + 6, yb + 4, pl.k, pl.k * 5 >= 12 ? 5 : 10);
-    d.norte(D, A.x + 82, yb + 2, c.dados.terreno.norte, 7);
+    d.norte(D, xNorte(d, A, pl), yb + 2, c.dados.terreno.norte, 7);
     if (!linhas.length) { D.texto(A.x + 10, A.y + 30, "SEM AMBIENTE PAGINÁVEL NO MODELO.", 3.2, { cor: "#c00000" }); c.avisos.push("ARQ-09: nenhum ambiente delimitado para paginar."); }
     if (sem.length) c.avisos.push("ARQ-09: sem paginação / sem lugar para o rótulo: " + sem.join(", ") + ".");
     return { escala: "1:" + pl.escala, linhas: linhas, M: M };
@@ -590,7 +600,9 @@
     return { escala: "1:" + pl.escala, M: M };
   }
 
-  var ArqPlantas = { planta: planta, situacao: situacao, cobertura: cobertura, forro: forro, paginacao: paginacao, humanizada: humanizada, desenharTelhado: desenharTelhado, setasCaimento: setasCaimento,
+  /* o X do norte no rodapé do desenho: o padrão antigo A.x + 82 (pranchas comuns); com d.K.norteAposEscala (ligado só durante o caderno executivo, js/arqcadplantas.js) o N vai depois da barra da escala gráfica */
+  function xNorte(d, A, pl) { return d && d.K && d.K.norteAposEscala ? A.x + Math.max(82, 18 + pl.k * (pl.k * 5 >= 12 ? 5 : 10)) : A.x + 82; }
+  var ArqPlantas = { pavDoForro: pavDoForro, xNorte: xNorte, planta: planta, situacao: situacao, cobertura: cobertura, forro: forro, paginacao: paginacao, humanizada: humanizada, desenharTelhado: desenharTelhado, setasCaimento: setasCaimento,
     listas: listas, corPiso: corPiso, PALETA: PALETA, FASES_MODO: FASES_MODO, porId: porId };
   global.ArqPlantas = ArqPlantas;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqPlantas;

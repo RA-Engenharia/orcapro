@@ -46,6 +46,10 @@
   var KITS = [
     { id: "arquitetura", grupo: "Plantas de arquitetura", nome: "Planta de arquitetura", tipo: "planta", modelo: "ra-planta-arquitetura", disc: "civil", discVista: "arquitetura", icone: "planta", raiz: true,
       vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO) },
+    /* PAGINAÇÃO DE PISO (20/12/2026, caderno executivo): a planta de piso do nível com as peças em cinza, o rodapé laranja e as setas de início.
+       Só ela, a Arquitetônica e o Caderno mostram a paginação (js/bimestilovista.js); mobiliário e instalações saem para o piso aparecer. */
+    { id: "piso", grupo: "Plantas de paginação de piso", nome: "Planta de paginação de piso", tipo: "planta", modelo: "ra-planta-piso", disc: "civil", discVista: "arquitetura", icone: "planta", raiz: true,
+      vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, OCULTO, EQUIP, OCULTO) },
     { id: "cd", grupo: "Plantas de construir e demolir", nome: "Planta de construir e demolir", tipo: "planta", modelo: "ra-planta-construir-demolir", disc: "civil", discVista: "arquitetura", icone: "construirDemolir", raiz: true,
       vg: vg(HIDRO, OCULTO, ELETR, OCULTO, CLIMA, OCULTO, MOVEIS, MEIO, EQUIP, MEIO) },
     { id: "forro", grupo: "Plantas de forro", nome: "Planta de forro", tipo: "forro", modelo: "ra-planta-forro", disc: "civil", discVista: "arquitetura", icone: "planta" },

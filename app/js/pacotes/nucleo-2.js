@@ -1,422 +1,4 @@
 /* OrcaPRO-pacote:nucleo-2 — gerado por tools/construir-pacotes-js.js a partir do index.html. NÃO EDITE: o fonte é cada arquivo de js/ (veja o mapa de origem). */
-/* ==== js/projler.js ==== */
-try {
-(function (global) {
-"use strict";
-function mod(g, c) { if (global[g]) return global[g]; if (typeof require === "function") { try { return require(c); } catch (e) { return null; } } return null; }
-var P3 = mod("Planta3D", "./planta3d.js"), PC = mod("ProjClass", "./projclass.js"), Ler = mod("MorIfcLer", "./mor/ifcler.js");
-function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return t.toLowerCase(); }
-function r2(x) { return Math.round(x * 100) / 100; }
-function r3(x) { return Math.round(x * 1000) / 1000; }
-function len(s) { var dx = s.x2 - s.x1, dy = s.y2 - s.y1; return Math.sqrt(dx * dx + dy * dy); }
-function fmt(v) { return String(r2(v)).replace(".", ","); }
-function num(t) { var m = /([+-]?\d+(?:[.,]\d+)?)/.exec(String(t || "")); return m ? parseFloat(m[1].replace(",", ".")) : NaN; }
-function mediana(a) { if (!a.length) return NaN; var b = a.slice().sort(function (x, y) { return x - y; }); var k = b.length >> 1; return b.length % 2 ? b[k] : (b[k - 1] + b[k]) / 2; }
-var PE_DIREITO_PADRAO = 2.80, H_PORTA = 2.10, H_JANELA = 1.20, VAO_MIN = 0.50, VAO_MAX = 2.60, CEL = 0.05;
-var RE_AMB = /\b(sala|quarto|dormit|suite|banh|wc|bwc|lavabo|sanit|vestiar|cozinha|copa|refeit|lavand|servico|area|varanda|sacada|terraco|garagem|abrigo|hall|circula|corredor|recep|espera|escrit|consult|atend|deposito|dep\.|dml|almox|despensa|closet|estar|jantar|living|gourmet|churras|piscina|academia|brinquedo|auditor|biblio|laborat|enfermar|fisio|hidrot|terapia|administr|diretor|secretar|arquivo|reuni|lixo|gas|casa de|guarita|portaria|escada|elevador|shaft|loja|salao|oficina|galpao|vaga|estacion|jardim|quintal|plataforma|ginasio|multiuso|ludoteca|triagem|cpd|rack|sala\b)/;
-var RE_NAO_AMB = /^(i ?=|calha|telha|laje|projecao|borda|piso|passeio|calcada|banco|antiderrap|e nao|cobertura|platibanda|rufo|beiral|caixa d|reservat|muro|grade|portao|rampa|nivel|n\.?a\.?|n\.?o\.?)\b/;
-var RE_PLANTA = /planta|pavimento|\bpav\b|terreo|superior|inferior|subsolo|mezanino/;
-var RE_NAO_PLANTA = /cobertura|telhado|locacao|situacao|implanta|forro|layout|paginac|corte|fachada|detalhe|elevacao|vista|isometric|esquema/;
-function conferirEscala(dx) {
-var razoes = [];
-(dx.cotas || []).forEach(function (c) {
-var L = Math.sqrt(Math.pow(c.x2 - c.x1, 2) + Math.pow(c.y2 - c.y1, 2)); if (!(L > 0.05)) return;
-var t = String(c.texto || "").replace(/<>/g, "").trim(); if (!/^\d+(?:[.,]\d+)?$/.test(t)) return;
-var v = parseFloat(t.replace(",", ".")), u = /[.,]/.test(t) ? 1 : 100;
-if (v > 0) razoes.push((v / u) / L);
-});
-if (razoes.length < 3) return { ok: true, n: razoes.length, nota: razoes.length ? "poucas cotas com texto numérico (" + razoes.length + "): unidade do arquivo mantida" : "", corrige: 1 };
-var m = mediana(razoes);
-var concordam = razoes.filter(function (r) { return Math.abs(r / m - 1) < 0.03; }).length;
-if (Math.abs(Math.log(m)) < Math.log(1.03)) return { ok: true, n: razoes.length, concordam: concordam, mediana: m, nota: concordam + " de " + razoes.length + " cotas conferem a medida do desenho", corrige: 1 };
-if (concordam < Math.max(3, razoes.length / 2) || Math.abs(Math.log(m)) > Math.log(200)) return { ok: false, n: razoes.length, mediana: m, nota: "as cotas não concordam entre si (mediana " + r3(m) + "): unidade do arquivo mantida", corrige: 1 };
-return { ok: true, n: razoes.length, concordam: concordam, mediana: m, corrige: m, nota: "a unidade do arquivo NÃO confere com as cotas (" + concordam + " de " + razoes.length + " concordam): usado o fator das cotas (×" + r3(m) + ")" };
-}
-function escalar(dx, k) {
-if (k === 1) return;
-(dx.segmentos || []).forEach(function (s) { s.x1 *= k; s.y1 *= k; s.x2 *= k; s.y2 *= k; });
-(dx.textos || []).forEach(function (t) { t.x *= k; t.y *= k; });
-(dx.inserts || []).forEach(function (r) { r.x *= k; r.y *= k; if (r.cx != null) { r.cx *= k; r.cy *= k; r.w *= k; r.h *= k; } });
-(dx.hachuras || []).forEach(function (h) { h.contornos.forEach(function (c) { c.forEach(function (p) { p[0] *= k; p[1] *= k; }); }); h.area *= k * k; });
-}
-function agrupar(segs, cel) {
-var mapa = {}, pais = [], ids = [];
-function chave(x, y) { return Math.floor(x / cel) + "," + Math.floor(y / cel); }
-function achar(i) { while (pais[i] !== i) { pais[i] = pais[pais[i]]; i = pais[i]; } return i; }
-function unir(a, b) { a = achar(a); b = achar(b); if (a !== b) pais[b] = a; }
-function marca(x, y) { var k = chave(x, y); if (!(k in mapa)) { mapa[k] = pais.length; pais.push(pais.length); ids.push(k); } return mapa[k]; }
-segs.forEach(function (s) {
-var L = len(s), n = Math.max(1, Math.ceil(L / cel)), prev = -1;
-for (var i = 0; i <= n; i++) { var c = marca(s.x1 + (s.x2 - s.x1) * i / n, s.y1 + (s.y2 - s.y1) * i / n); if (prev >= 0) unir(prev, c); prev = c; }
-});
-ids.forEach(function (k, i) { var p = k.split(","), x = +p[0], y = +p[1]; for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) { var k2 = (x + dx) + "," + (y + dy); if (k2 in mapa) unir(i, mapa[k2]); } });
-var grupos = {};
-segs.forEach(function (s) { var g = achar(mapa[chave(s.x1, s.y1)]); (grupos[g] = grupos[g] || []).push(s); });
-return Object.keys(grupos).map(function (g) {
-var ss = grupos[g], b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-ss.forEach(function (s) { b.x0 = Math.min(b.x0, s.x1, s.x2); b.y0 = Math.min(b.y0, s.y1, s.y2); b.x1 = Math.max(b.x1, s.x1, s.x2); b.y1 = Math.max(b.y1, s.y1, s.y2); });
-return { segs: ss, bbox: b };
-}).sort(function (a, b) { return a.bbox.x0 - b.bbox.x0 || a.bbox.y0 - b.bbox.y0; });
-}
-function titulosDe(dx, cls) {
-var out = [];
-(dx.inserts || []).forEach(function (i) {
-var c = PC.deInsert(cls, i); if (c.classe !== "titulo") return;
-var tit = "", esc = "";
-Object.keys(i.atribs || {}).forEach(function (k) { var kk = sa(k); if (/^titulo$|^title$/.test(kk)) tit = i.atribs[k]; else if (/^esc$|^escala$/.test(kk) && /\d/.test(i.atribs[k])) esc = i.atribs[k]; });
-if (tit) out.push({ titulo: tit, escala: esc, x: i.x, y: i.y, fonte: "bloco «" + i.nome + "»" });
-});
-return out;
-}
-function dentro(b, x, y, folga) { folga = folga || 0; return x >= b.x0 - folga && x <= b.x1 + folga && y >= b.y0 - folga && y <= b.y1 + folga; }
-function vaos(paredes, cand) {
-var out = [], i, j, usada = {};
-function eixo(p) { var a = Math.atan2(p.y2 - p.y1, p.x2 - p.x1); return { ux: Math.cos(a), uy: Math.sin(a) }; }
-var mudou = true;
-while (mudou) {
-mudou = false;
-for (i = 0; i < paredes.length && !mudou; i++) {
-var P = paredes[i], e = eixo(P), nx = -e.uy, ny = e.ux;
-for (j = 0; j < paredes.length && !mudou; j++) {
-if (i === j) continue;
-var Q = paredes[j];
-if (Math.abs(P.espessura - Q.espessura) > 0.03) continue;
-var aQ = eixo(Q), dA = Math.abs(Math.atan2(e.ux * aQ.uy - e.uy * aQ.ux, e.ux * aQ.ux + e.uy * aQ.uy)); if (dA > Math.PI / 2) dA = Math.PI - dA;
-if (dA > 0.05) continue;
-if (Math.abs((Q.x1 - P.x1) * nx + (Q.y1 - P.y1) * ny) > 0.04) continue;
-var tp = [P.x1 * e.ux + P.y1 * e.uy, P.x2 * e.ux + P.y2 * e.uy], tq = [Q.x1 * e.ux + Q.y1 * e.uy, Q.x2 * e.ux + Q.y2 * e.uy];
-var pLo = Math.min(tp[0], tp[1]), pHi = Math.max(tp[0], tp[1]), qLo = Math.min(tq[0], tq[1]), qHi = Math.max(tq[0], tq[1]);
-if (qLo < pHi) continue;
-var gap = qLo - pHi; if (gap < VAO_MIN || gap > VAO_MAX) continue;
-var off = P.x1 * nx + P.y1 * ny;
-var g0 = { x: e.ux * pHi + nx * off, y: e.uy * pHi + ny * off }, g1 = { x: e.ux * qLo + nx * off, y: e.uy * qLo + ny * off };
-var vao = { x1: g0.x, y1: g0.y, x2: g1.x, y2: g1.y, largura: gap, espessura: P.espessura, ux: e.ux, uy: e.uy, nx: nx, ny: ny };
-P.x1 = e.ux * pLo + nx * off; P.y1 = e.uy * pLo + ny * off; P.x2 = e.ux * qHi + nx * off; P.y2 = e.uy * qHi + ny * off;
-P.comprimento = qHi - pLo; P.vaos = (P.vaos || []).concat(Q.vaos || [], [vao]); P.trechos = (P.trechos || 1) + (Q.trechos || 1);
-paredes.splice(j, 1); out.push(vao); mudou = true;
-}
-}
-}
-out.forEach(function (v) {
-var cx = (v.x1 + v.x2) / 2, cy = (v.y1 + v.y2) / 2, r = v.largura / 2 + 0.05;
-var nArco = 0, nPar = 0, porCam = "", blocoP = null, blocoJ = null, angs = [];
-cand.segs.forEach(function (s) {
-var mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
-var ax = (mx - cx) * v.ux + (my - cy) * v.uy, an = (mx - cx) * v.nx + (my - cy) * v.ny;
-if (Math.abs(ax) > r + v.largura * 0.5) return;
-var Ls = len(s);
-if ((s.curva || Ls < 0.35) && Math.abs(an) <= v.largura + 0.1) {
-var ehArco = false;
-var e2 = v.espessura / 2;
-[[v.x1 + v.nx * e2, v.y1 + v.ny * e2], [v.x1 - v.nx * e2, v.y1 - v.ny * e2], [v.x2 + v.nx * e2, v.y2 + v.ny * e2], [v.x2 - v.nx * e2, v.y2 - v.ny * e2], [v.x1, v.y1], [v.x2, v.y2]].forEach(function (h, hi) {
-var d1 = Math.sqrt(Math.pow(s.x1 - h[0], 2) + Math.pow(s.y1 - h[1], 2)), d2 = Math.sqrt(Math.pow(s.x2 - h[0], 2) + Math.pow(s.y2 - h[1], 2));
-if (Math.abs(d1 - v.largura) <= 0.08 * v.largura && Math.abs(d2 - v.largura) <= 0.08 * v.largura) {
-ehArco = true;
-(angs[hi] = angs[hi] || []).push(Math.atan2(s.y1 - h[1], s.x1 - h[0]), Math.atan2(s.y2 - h[1], s.x2 - h[0]));
-}
-});
-if (ehArco) return;
-if (s.curva) return;
-}
-if (Math.abs(an) > v.espessura / 2 + 0.02) return;
-var sx = (s.x2 - s.x1), sy = (s.y2 - s.y1), L = Math.sqrt(sx * sx + sy * sy); if (L < 0.2) return;
-var par = Math.abs((sx * v.ux + sy * v.uy) / L) > 0.98;
-if (s.classe === "porta") porCam = porCam || s.layer;
-if (par && s.classe !== "parede") nPar++;
-});
-angs.forEach(function (lista) {
-if (!lista || lista.length < 6) return;
-var ref = lista[0], rel = lista.map(function (a) { var d = a - ref; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }).sort(function (a, b) { return a - b; });
-var buraco = 0; for (var q = 1; q < rel.length; q++) buraco = Math.max(buraco, rel[q] - rel[q - 1]);
-if (rel[rel.length - 1] - rel[0] >= Math.PI / 3 && buraco <= Math.PI / 9) nArco = Math.max(nArco, rel.length / 2);
-});
-cand.insercoes.forEach(function (it) {
-var x = it.ins.cx != null ? it.ins.cx : it.ins.x, y = it.ins.cy != null ? it.ins.cy : it.ins.y;
-var ax = (x - cx) * v.ux + (y - cy) * v.uy, an = (x - cx) * v.nx + (y - cy) * v.ny;
-if (Math.abs(ax) > r + 0.3 || Math.abs(an) > v.largura + 0.3) return;
-if (it.c.classe === "porta" && it.c.sub !== "etiqueta") blocoP = blocoP || it;
-if (it.c.classe === "janela") blocoJ = blocoJ || it;
-});
-if (blocoP || nArco >= 2 || porCam) { v.tipo = "porta"; v.porque = blocoP ? "bloco de porta «" + blocoP.ins.nome + "» no vão" : (nArco >= 2 ? "arco de abertura no vão" : "traço da camada de porta «" + porCam + "» no vão"); if (blocoP) blocoP.usado = true; }
-else if (blocoJ || nPar >= 2) { v.tipo = "janela"; v.porque = blocoJ ? "bloco de janela «" + blocoJ.ins.nome + "» no vão" : nPar + " traços finos paralelos à parede dentro do vão (caixilho)"; if (blocoJ) blocoJ.usado = true; }
-else { v.tipo = "passagem"; v.porque = "vão sem arco, bloco nem caixilho: passagem livre"; }
-});
-return out;
-}
-function Grade(bbox, ang) {
-var co = Math.cos(-ang), si = Math.sin(-ang);
-this.co = co; this.si = si;
-var pts = [[bbox.x0, bbox.y0], [bbox.x1, bbox.y0], [bbox.x0, bbox.y1], [bbox.x1, bbox.y1]].map(function (p) { return [p[0] * co - p[1] * si, p[0] * si + p[1] * co]; });
-this.x0 = Math.min.apply(null, pts.map(function (p) { return p[0]; })) - 1; this.y0 = Math.min.apply(null, pts.map(function (p) { return p[1]; })) - 1;
-var x1 = Math.max.apply(null, pts.map(function (p) { return p[0]; })) + 1, y1 = Math.max.apply(null, pts.map(function (p) { return p[1]; })) + 1;
-this.nx = Math.ceil((x1 - this.x0) / CEL); this.ny = Math.ceil((y1 - this.y0) / CEL);
-this.g = new Int32Array(this.nx * this.ny);
-}
-Grade.prototype.rot = function (x, y) { return [x * this.co - y * this.si, x * this.si + y * this.co]; };
-Grade.prototype.cel = function (x, y) { var p = this.rot(x, y), i = Math.floor((p[0] - this.x0) / CEL), j = Math.floor((p[1] - this.y0) / CEL); return (i < 0 || j < 0 || i >= this.nx || j >= this.ny) ? -1 : j * this.nx + i; };
-Grade.prototype.parede = function (p) {
-var a = this.rot(p.x1, p.y1), b = this.rot(p.x2, p.y2), dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy); if (!(L > 0)) return;
-var ux = dx / L, uy = dy / L, h = p.espessura / 2 + CEL * 0.25, ext = p.espessura / 2 + CEL * 0.25;
-var xs = [a[0] - ux * ext, b[0] + ux * ext], ys = [a[1] - uy * ext, b[1] + uy * ext];
-var i0 = Math.max(0, Math.floor((Math.min(xs[0], xs[1]) - h - this.x0) / CEL)), i1 = Math.min(this.nx - 1, Math.ceil((Math.max(xs[0], xs[1]) + h - this.x0) / CEL));
-var j0 = Math.max(0, Math.floor((Math.min(ys[0], ys[1]) - h - this.y0) / CEL)), j1 = Math.min(this.ny - 1, Math.ceil((Math.max(ys[0], ys[1]) + h - this.y0) / CEL));
-for (var j = j0; j <= j1; j++) for (var i = i0; i <= i1; i++) {
-var cx = this.x0 + (i + 0.5) * CEL - a[0], cy = this.y0 + (j + 0.5) * CEL - a[1];
-var t = cx * ux + cy * uy, n = Math.abs(-cx * uy + cy * ux);
-if (t >= -ext && t <= L + ext && n <= h) this.g[j * this.nx + i] = -1;
-}
-};
-Grade.prototype.encher = function (ini, val, limite) {
-var g = this.g, nx = this.nx, ny = this.ny, pilha = [ini], n = 0, borda = false;
-if (g[ini] !== 0) return { n: 0 };
-g[ini] = val;
-while (pilha.length) {
-var c = pilha.pop(); n++;
-var i = c % nx, j = (c - i) / nx;
-if (i === 0 || j === 0 || i === nx - 1 || j === ny - 1) borda = true;
-if (limite && n > limite) { borda = true; }
-if (i > 0 && g[c - 1] === 0) { g[c - 1] = val; pilha.push(c - 1); }
-if (i < nx - 1 && g[c + 1] === 0) { g[c + 1] = val; pilha.push(c + 1); }
-if (j > 0 && g[c - nx] === 0) { g[c - nx] = val; pilha.push(c - nx); }
-if (j < ny - 1 && g[c + nx] === 0) { g[c + nx] = val; pilha.push(c + nx); }
-}
-return { n: n, borda: borda };
-};
-Grade.prototype.perimetro = function (val) {
-var g = this.g, nx = this.nx, e = 0;
-for (var c = 0; c < g.length; c++) if (g[c] === val) { var i = c % nx; if (i === 0 || g[c - 1] !== val) e++; if (i === nx - 1 || g[c + 1] !== val) e++; if (c < nx || g[c - nx] !== val) e++; if (c + nx >= g.length || g[c + nx] !== val) e++; }
-return e * CEL;
-};
-Grade.prototype.livreProximo = function (x, y) {
-var c = this.cel(x, y); if (c < 0) return -1;
-if (this.g[c] !== -1) return c;
-var nx = this.nx, i0 = c % nx, j0 = (c - i0) / nx;
-for (var r = 1; r <= 10; r++) for (var dj = -r; dj <= r; dj++) for (var di = -r; di <= r; di++) {
-var i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= nx || j >= this.ny) continue;
-if (this.g[j * nx + i] !== -1) return j * nx + i;
-}
-return -1;
-};
-function anguloDominante(paredes) {
-var h = {}, best = 0, bestK = 0;
-paredes.forEach(function (p) { var a = Math.atan2(p.y2 - p.y1, p.x2 - p.x1); a = ((a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2); var k = Math.round(a * 180 / Math.PI) % 90; h[k] = (h[k] || 0) + p.comprimento; if (h[k] > best) { best = h[k]; bestK = k; } });
-return bestK * Math.PI / 180;
-}
-function rotulos(dx, cls, bbox) {
-var out = [];
-(dx.inserts || []).forEach(function (i) {
-var c = PC.deInsert(cls, i); if (c.classe !== "ambiente-rotulo") return;
-var nome = "", nivel = "";
-Object.keys(i.atribs || {}).forEach(function (k) { var kk = sa(k); if (/ambiente|room|^nome/.test(kk)) nome = nome || String(i.atribs[k]).trim(); else if (/elevacao|nivel/.test(kk)) nivel = i.atribs[k]; });
-if (nome && dentro(bbox, i.x, i.y)) out.push({ nome: nome, x: i.x, y: i.y, fonte: "atributo AMBIENTE do bloco «" + i.nome + "»", nivel: nivel });
-});
-(dx.textos || []).forEach(function (t) {
-var c = cls.camadas[t.layer]; if (!c || c.classe !== "ambiente-rotulo" || !dentro(bbox, t.x, t.y)) return;
-var s = sa(t.txt).trim(); if (!s || RE_NAO_AMB.test(s) || !RE_AMB.test(s) || /^\d/.test(s)) return;
-out.push({ nome: String(t.txt).trim(), x: t.x, y: t.y, fonte: "texto da camada «" + t.layer + "»" });
-});
-return out;
-}
-function niveisDe(dx, cls, bbox) {
-var vs = [];
-(dx.inserts || []).forEach(function (i) {
-if (!dentro(bbox, i.x, i.y)) return;
-var c = PC.deInsert(cls, i); if (c.classe !== "nivel" && c.classe !== "ambiente-rotulo") return;
-Object.keys(i.atribs || {}).forEach(function (k) { if (/^elevacao$|^nivel$/.test(sa(k))) { var v = num(i.atribs[k]); if (isFinite(v)) vs.push(Math.round(v * 100) / 100); } });
-});
-if (!vs.length) return null;
-var cont = {}, best = null; vs.forEach(function (v) { cont[v] = (cont[v] || 0) + 1; if (best === null || cont[v] > cont[best]) best = v; });
-return { cota: best, n: vs.length };
-}
-function peDireitoTexto(dx, bbox) {
-var achado = null;
-(dx.textos || []).forEach(function (t) {
-if (achado || !dentro(bbox, t.x, t.y, 2)) return;
-var m = /(?:p[eé][ .-]?direito|\bp\.?d\.?)\s*[:=]?\s*(\d+[.,]\d+)/i.exec(t.txt);
-if (m) { var v = parseFloat(m[1].replace(",", ".")); if (v >= 2.2 && v <= 6) achado = { v: v, txt: t.txt }; }
-});
-return achado;
-}
-function ler(dx, cls, opts) {
-opts = opts || {};
-if (!dx || !dx.segmentos) return { ok: false, erro: "DXF não lido." };
-P3 = P3 || mod("Planta3D", "./planta3d.js"); PC = PC || mod("ProjClass", "./projclass.js"); Ler = Ler || mod("MorIfcLer", "./mor/ifcler.js");
-if (!P3 || !PC) return { ok: false, erro: "Motores de planta/classificação não carregaram." };
-cls = cls || PC.classificar(dx, { mem: opts.mem });
-var avisos = [], esc = conferirEscala(dx);
-if (esc.corrige !== 1) { escalar(dx, esc.corrige); }
-if (esc.nota) avisos.push(esc.nota);
-var segParede = [], segsTodos = [];
-dx.segmentos.forEach(function (s) {
-var c = cls.camadas[s.layer]; s.classe = c ? c.classe : "";
-if (s.classe !== "mobiliario" && s.classe !== "carimbo" && s.classe !== "vegetacao" && s.classe !== "cota") segsTodos.push(s);
-if ((s.classe === "parede" || s.classe === "") && len(s) < 40) segParede.push(s);
-});
-var grupos = agrupar(segParede, opts.celVista || 1.5).filter(function (g) { return g.segs.length >= 8; });
-var tits = titulosDe(dx, cls);
-grupos.forEach(function (g) {
-var melhor = null, dMin = Infinity;
-tits.forEach(function (t) {
-if (t.x < g.bbox.x0 - 3 || t.x > g.bbox.x1 + 3) return;
-var d = t.y <= g.bbox.y0 ? g.bbox.y0 - t.y : (t.y <= g.bbox.y1 ? 0 : Infinity);
-if (d <= 12 && d < dMin) { dMin = d; melhor = t; }
-});
-g.titulo = melhor;
-});
-var temTitulo = grupos.some(function (g) { return !!g.titulo; });
-var vistas = grupos.map(function (g, ix) {
-var t = g.titulo ? sa(g.titulo.titulo) : "";
-var planta = g.titulo ? (RE_PLANTA.test(t) && !RE_NAO_PLANTA.test(t)) : (!temTitulo);
-return { id: "v" + (ix + 1), titulo: g.titulo ? g.titulo.titulo : "", escala: g.titulo ? g.titulo.escala : "", bbox: g.bbox, nSegs: g.segs.length, planta: planta, segs: g.segs, porque: g.titulo ? "título «" + g.titulo.titulo + "» (" + g.titulo.fonte + ")" + (planta ? ": planta de pavimento" : ": não é planta de pavimento") : (temTitulo ? "grupo de traços sem título por perto: fora" : "arquivo sem títulos: o grupo é uma planta") };
-});
-var plantas = vistas.filter(function (v) { return v.planta; });
-if (!plantas.length) avisos.push("nenhuma PLANTA de pavimento reconhecida no arquivo (" + vistas.length + " grupo(s) de paredes; títulos: " + vistas.map(function (v) { return v.titulo || "—"; }).join(", ") + ")");
-plantas.forEach(function (v, i) { v.nivel = niveisDe(dx, cls, v.bbox); v.nome = v.titulo || ("Pavimento " + (i + 1)); });
-var ordem = plantas.slice().sort(function (a, b) { return (a.nivel ? a.nivel.cota : 0) - (b.nivel ? b.nivel.cota : 0); });
-plantas.forEach(function (v) {
-var alt = opts.alturas && opts.alturas[v.nome];
-if (alt > 0) { v.altura = alt; v.alturaFonte = "projeto"; v.alturaPorque = "altura informada: " + fmt(alt) + " m"; return; }
-var pd = peDireitoTexto(dx, v.bbox);
-if (pd) { v.altura = pd.v; v.alturaFonte = "projeto"; v.alturaPorque = "texto do projeto «" + pd.txt + "»"; return; }
-var k = ordem.indexOf(v), prox = ordem[k + 1];
-if (v.nivel && prox && prox.nivel && prox.nivel.cota - v.nivel.cota >= 2.2 && prox.nivel.cota - v.nivel.cota <= 6) {
-v.altura = r2(prox.nivel.cota - v.nivel.cota); v.alturaFonte = "deduzido";
-v.alturaPorque = "diferença de níveis entre «" + v.nome + "» (" + fmt(v.nivel.cota) + ") e «" + prox.nome + "» (" + fmt(prox.nivel.cota) + "): altura PISO A PISO — desconte a laje se a alvenaria parar nela"; return;
-}
-v.altura = opts.peDireitoPadrao > 0 ? opts.peDireitoPadrao : PE_DIREITO_PADRAO; v.alturaFonte = "deduzido";
-v.alturaPorque = "o projeto não diz o pé-direito: padrão " + fmt(v.altura) + " m (DEDUZIDO — corrija se for outro)";
-});
-function camParede(L) { var c = cls.camadas[L]; return !!(c && c.classe === "parede"); }
-var elementos = [], espacos = [], naoUsados = { portaSemVao: 0, insercoesForaDePlanta: 0 }, plantaOut = [], seq = 0;
-var porInsert = (dx.inserts || []).map(function (ins) { return { ins: ins, c: PC.deInsert(cls, ins) }; });
-plantas.forEach(function (v) {
-var bb = v.bbox, fol = 0.5;
-var segV = segsTodos.filter(function (s) { return dentro(bb, s.x1, s.y1, fol) && dentro(bb, s.x2, s.y2, fol); });
-var paredeSegs = v.segs.filter(function (s) { return !s.curva; });
-var ff = P3.filtrarFamilias(paredeSegs, {});
-var det = P3.detectarParedes(ff.segmentos, { espMin: 0.06, espMax: 0.40 });
-var paredes = det.paredes.filter(function (p) { return p.ligada !== false; }).map(function (p) { return { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2, comprimento: p.comprimento, espessura: p.espessura, layer: p.layer, confianca: p.confianca }; });
-var nPilares = det.paredes.length - paredes.length;
-var insV = porInsert.filter(function (it) { var x = it.ins.cx != null ? it.ins.cx : it.ins.x, y = it.ins.cy != null ? it.ins.cy : it.ins.y; return dentro(bb, x, y, fol); });
-var vs = vaos(paredes, { segs: segV, insercoes: insV });
-var ang = anguloDominante(paredes), G = new Grade(bb, ang);
-paredes.forEach(function (p) { G.parede(p); });
-for (var bi = 0; bi < G.nx; bi++) { G.encher(bi, -2); G.encher((G.ny - 1) * G.nx + bi, -2); }
-for (var bj = 0; bj < G.ny; bj++) { G.encher(bj * G.nx, -2); G.encher(bj * G.nx + G.nx - 1, -2); }
-var rots = rotulos(dx, cls, bb), ambs = [];
-rots.forEach(function (rt) {
-var c = G.livreProximo(rt.x, rt.y), id = "amb" + (++seq);
-var amb = { id: id, nome: rt.nome, pavimento: v.nome, x: rt.x, y: rt.y, categoria: Ler && Ler.ambienteCat ? Ler.ambienteCat(rt.nome) || "seco" : "seco", fonteRotulo: rt.fonte, altura: v.altura };
-if (c < 0) { amb.pendente = "o rótulo caiu fora da grade da planta"; ambs.push(amb); return; }
-var val = G.g[c];
-if (val === -2) { amb.pendente = "o contorno das paredes não fecha em volta do rótulo (vazou para fora): falta parede reconhecida ou há vão maior que " + fmt(VAO_MAX) + " m"; ambs.push(amb); return; }
-if (val > 0) { var outro = ambs.filter(function (a) { return a.val === val; })[0]; if (outro) { outro.nome = outro.nome + " / " + rt.nome; outro.porqueNome = "dois rótulos no mesmo recinto"; } return; }
-amb.val = ambs.length + 1;
-var r = G.encher(c, amb.val);
-amb.areaPiso = r3(r.n * CEL * CEL); amb.perimetroPiso = r2(G.perimetro(amb.val));
-amb.porque = "recinto reconstruído pelo contorno das paredes (grade de " + Math.round(CEL * 100) + " cm): " + fmt(amb.areaPiso) + " m², perímetro " + fmt(amb.perimetroPiso) + " m; rótulo: " + rt.fonte;
-ambs.push(amb);
-});
-if (opts.recintosSemNome !== false) {
-var nSem = 0;
-for (var cc = 0; cc < G.g.length; cc++) {
-if (G.g[cc] !== 0) continue;
-var vv2 = ambs.length + 1, rr = G.encher(cc, vv2), area2 = rr.n * CEL * CEL;
-if (rr.borda || area2 < 2) { continue; }
-nSem++;
-ambs.push({ id: "amb" + (++seq), nome: "Ambiente sem nome " + nSem, pavimento: v.nome, x: null, y: null, categoria: "seco", altura: v.altura, val: vv2, semNome: true,
-areaPiso: r3(area2), perimetroPiso: r2(G.perimetro(vv2)),
-porque: "recinto fechado pelas paredes SEM rótulo de ambiente no desenho: " + fmt(area2) + " m² (nome e uso DEDUZIDOS como seco — confira)" });
-}
-}
-ambs.forEach(function (a) {
-var e = { id: a.id, nome: a.nome, categoria: a.categoria, pavimento: a.pavimento, altura: a.altura, fonte: a.pendente ? "pendente" : "estimado", semNome: !!a.semNome, porque: a.pendente || a.porque, x: a.x, y: a.y };
-if (!a.pendente) { e.areaPiso = a.areaPiso; e.perimetroPiso = a.perimetroPiso; }
-else e.pendente = a.pendente;
-if (a.val) e._val = a.val;
-espacos.push(e);
-});
-function ambEm(x, y) {
-var c = G.cel(x, y); if (c < 0) return null; var val = G.g[c];
-if (val === -2) return "ext"; if (val <= 0) return null;
-for (var i = 0; i < ambs.length; i++) if (ambs[i].val === val) return ambs[i]; return null;
-}
-paredes.forEach(function (p) {
-var id = "par" + (++seq), dxp = p.x2 - p.x1, dyp = p.y2 - p.y1, L = Math.sqrt(dxp * dxp + dyp * dyp), nx = -dyp / L, ny = dxp / L, d = p.espessura / 2 + 0.12;
-var faces = [], ext = false, ambsP = [];
-[0.25, 0.5, 0.75].forEach(function (f) {
-var px = p.x1 + dxp * f, py = p.y1 + dyp * f;
-[1, -1].forEach(function (sg) { var a = ambEm(px + nx * d * sg, py + ny * d * sg); if (a === "ext") ext = true; else if (a && ambsP.indexOf(a) < 0) ambsP.push(a); });
-});
-var vaosE = (p.vaos || []).filter(function (vv) { return vv.tipo !== "passagem"; }).map(function (vv) { var h = vv.tipo === "porta" ? H_PORTA : H_JANELA; return { area: r3(vv.largura * h), largura: r3(vv.largura), classe: vv.tipo === "porta" ? "IFCDOOR" : "IFCWINDOW", altura: h }; });
-var passagens = (p.vaos || []).filter(function (vv) { return vv.tipo === "passagem"; });
-var Lliq = p.comprimento - passagens.reduce(function (s, vv) { return s + vv.largura; }, 0);
-elementos.push({
-id: id, classe: "DXF-PAREDE", nome: "Parede " + Math.round(p.espessura * 100) + " cm", tipoNome: "", papel: "parede-alvenaria", disciplina: "arquitetura", sub: "", regra: "pares paralelos na camada «" + p.layer + "»",
-qto: { comprimento: r3(Lliq), largura: r3(p.espessura), altura: v.altura }, qtoFonte: { comprimento: camParede(p.layer) ? "dxf" : "estimado", largura: camParede(p.layer) ? "dxf" : "estimado", altura: v.alturaFonte === "projeto" ? "dxf" : "estimado" },
-vaos: vaosE, ambientes: ambsP.map(function (a) { return a.id; }), ambientesCat: ambsP.map(function (a) { return a.categoria; }), externo: ext ? true : (ambsP.length >= 2 ? false : null),
-camadas: [], materiais: [], psets: {}, pavimento: v.nome, geo: { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 },
-porque: (camParede(p.layer) ? "" : "DEDUZIDA (a camada «" + p.layer + "» não é de alvenaria pelo nome; pode ser mobiliário/escada — confira) · ") + "parede: duas faces paralelas a " + Math.round(p.espessura * 100) + " cm na camada «" + p.layer + "», " + fmt(Lliq) + " m" + (passagens.length ? " (descontadas " + passagens.length + " passagem(ns) livre(s))" : "") + "; altura " + fmt(v.altura) + " m — " + v.alturaPorque + (vaosE.length ? "; " + vaosE.length + " vão(s) dentro" : "")
-});
-(p.vaos || []).forEach(function (vv) {
-if (vv.tipo === "passagem") return;
-var cx = (vv.x1 + vv.x2) / 2, cy = (vv.y1 + vv.y2) / 2, as = [];
-[1, -1].forEach(function (sg) { var a = ambEm(cx + vv.nx * d * sg, cy + vv.ny * d * sg); if (a && a !== "ext" && as.indexOf(a) < 0) as.push(a); });
-var extV = [1, -1].some(function (sg) { return ambEm(cx + vv.nx * d * sg, cy + vv.ny * d * sg) === "ext"; });
-var tag = null, dt = 2;
-insV.forEach(function (it) { if (it.c.classe === vv.tipo && it.c.sub === "etiqueta") { var dd = Math.sqrt(Math.pow(it.ins.x - cx, 2) + Math.pow(it.ins.y - cy, 2)); if (dd < dt) { dt = dd; tag = it; } } });
-var nomeT = tag ? (tag.ins.atribs[Object.keys(tag.ins.atribs)[0]] || "") : "";
-elementos.push({
-id: (vv.tipo === "porta" ? "por" : "jan") + (++seq), classe: vv.tipo === "porta" ? "IFCDOOR" : "IFCWINDOW", nome: (vv.tipo === "porta" ? "Porta " : "Janela ") + Math.round(vv.largura * 100) + (nomeT ? " (" + nomeT + ")" : ""), tipoNome: nomeT, papel: vv.tipo, disciplina: "arquitetura", sub: "",
-qto: { largura: r3(vv.largura), altura: vv.tipo === "porta" ? H_PORTA : H_JANELA }, qtoFonte: { largura: "dxf", altura: "estimado" },
-ambientes: as.map(function (a) { return a.id; }), ambientesCat: as.map(function (a) { return a.categoria; }).concat(extV ? ["externo"] : []), externo: extV,
-camadas: [], materiais: [], psets: {}, pavimento: v.nome, hospedeiro: id, geo: { x1: vv.x1, y1: vv.y1, x2: vv.x2, y2: vv.y2 },
-porque: vv.tipo + ": vão de " + fmt(vv.largura) + " m entre dois trechos de parede (" + vv.porque + "); altura " + fmt(vv.tipo === "porta" ? H_PORTA : H_JANELA) + " m PADRÃO (deduzida)" + (nomeT ? "; etiqueta «" + nomeT + "»" : "")
-});
-});
-});
-var vistos = {};
-insV.forEach(function (it) {
-var c = it.c, sub = c.sub || "", papel = "";
-if (c.classe === "louca" || c.classe === "metal") papel = sub ? "louca" : "";
-else if (c.classe === "eletrica" && /^(tomada|interruptor|luminaria|quadro)$/.test(sub)) papel = sub === "quadro" ? "quadro-eletrico" : sub;
-else if (c.classe === "porta" && sub !== "etiqueta" && !it.usado) { naoUsados.portaSemVao++; return; }
-if (!papel) return;
-var x = it.ins.cx != null ? it.ins.cx : it.ins.x, y = it.ins.cy != null ? it.ins.cy : it.ins.y;
-var k = papel + sub + "|" + Math.round(x * 20) + "|" + Math.round(y * 20); if (vistos[k]) return; vistos[k] = 1;
-var a = ambEm(x, y), amb = a && a !== "ext" ? a : null;
-elementos.push({
-id: "ins" + (++seq), classe: "DXF-BLOCO", nome: it.ins.nome, tipoNome: it.ins.nome, papel: papel, disciplina: papel === "louca" ? "hidro" : "eletrica", sub: papel === "tomada" ? "10A" : sub,
-qto: {}, qtoFonte: {}, ambientes: amb ? [amb.id] : [], ambientesCat: amb ? [amb.categoria] : [], externo: a === "ext" ? true : null,
-camadas: [], materiais: [], psets: {}, pavimento: v.nome, geo: { x: x, y: y, rot: it.ins.rot, w: it.ins.w, h: it.ins.h, bloco: it.ins.nome, layer: it.ins.layer },
-porque: (papel === "louca" ? (c.classe === "metal" ? "metal" : "louça") + " (" + sub + ")" : papel) + ": " + c.regra + (amb ? "; no ambiente «" + amb.nome + "»" : "")
-});
-});
-plantaOut.push({ vista: v.id, nome: v.nome, titulo: v.titulo, escala: v.escala, altura: v.altura, alturaFonte: v.alturaFonte, alturaPorque: v.alturaPorque, bbox: bb, nivel: v.nivel, paredes: paredes.map(function (p) { return { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2, espessura: p.espessura }; }), vaos: vs, pilaresProvaveis: nPilares, escadaDescartada: ff.removidos || 0, stats: det.stats });
-});
-naoUsados.insercoesForaDePlanta = porInsert.filter(function (it) { return (it.c.classe === "louca" || it.c.classe === "metal") && !plantas.some(function (v) { return dentro(v.bbox, it.ins.x, it.ins.y, 0.5); }); }).length;
-if (naoUsados.insercoesForaDePlanta) avisos.push(naoUsados.insercoesForaDePlanta + " louça(s)/metal(is) fora das plantas de pavimento (cortes, detalhes, fachadas): não contados");
-if (naoUsados.portaSemVao) avisos.push(naoUsados.portaSemVao + " bloco(s) de porta sem vão de parede reconhecido: não contados como porta (confira)");
-var Lp = 0, LpCam = 0; elementos.forEach(function (e) { if (e.papel === "parede-alvenaria") { Lp += e.qto.comprimento; if (e.qtoFonte.comprimento === "dxf") LpCam += e.qto.comprimento; } });
-if (Lp > 0 && LpCam < 0.2 * Lp) avisos.push("só " + Math.round(LpCam) + " de " + Math.round(Lp) + " m de parede vieram de camada de ALVENARIA; o resto saiu de pares paralelos em camadas sem nome (mobiliário, escada, bancada podem ter entrado): paredes DEDUZIDAS, confira — o arquivo pode não ter as paredes desenhadas");
-if (plantas.length && !Lp) avisos.push("nenhuma parede reconhecida nas plantas: o arquivo não traz as paredes como linhas (referência externa não vinculada?)");
-var pend = espacos.filter(function (e) { return e.pendente; }).length;
-if (pend) avisos.push(pend + " ambiente(s) com recinto pendente (contorno não fecha)");
-espacos.forEach(function (e) { delete e._val; });
-return {
-ok: true, fonte: "dxf", elementos: elementos, espacos: espacos,
-modelo: { pavimentos: plantas.map(function (v) { return { nome: v.nome, cota: v.nivel ? v.nivel.cota : null, altura: v.altura, alturaFonte: v.alturaFonte }; }) },
-vistas: vistas.map(function (v) { return { id: v.id, titulo: v.titulo, escala: v.escala, planta: v.planta, nSegs: v.nSegs, bbox: v.bbox, porque: v.porque }; }),
-plantas: plantaOut, escala: esc, avisos: avisos, naoUsados: naoUsados,
-naoReconhecidos: cls.naoReconhecidos, classificacao: cls.resumo,
-cobertura: { fonte: "dxf", elementos: elementos.length, ambientes: espacos.length }
-};
-}
-var ProjLer = { ler: ler, conferirEscala: conferirEscala, _agrupar: agrupar, _vaos: vaos, PE_DIREITO_PADRAO: PE_DIREITO_PADRAO };
-global.ProjLer = ProjLer;
-if (typeof module !== "undefined" && module.exports) module.exports = ProjLer;
-})(typeof window !== "undefined" ? window : globalThis);
-} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/projpdf.js ==== */
 try {
 (function (global) {
@@ -69618,26 +69200,14 @@ document.addEventListener("pointerdown", function () { ultimaInteracao = Date.no
 function injetarEstilos() {
 if (estilosInjetados) return; estilosInjetados = true;
 var css =
-"#opr-upd{position:fixed;left:0;right:0;bottom:0;z-index:99999;display:flex;align-items:center;gap:12px;" +
-"padding:9px 16px calc(9px + env(safe-area-inset-bottom,0px));background:linear-gradient(90deg,#0f2740,#1c4b73);color:#fff;" +
-"}body:has(#opr-upd) .toasts{bottom:64px}#opr-upd{" +
-"font-family:'Segoe UI',system-ui,Arial,sans-serif;box-shadow:0 -3px 14px rgba(0,0,0,.25);animation:oprUpdIn .35s ease}" +
-"@keyframes oprUpdIn{from{transform:translateY(100%)}to{transform:translateY(0)}}" +
-"#opr-upd .opr-ic{font-size:17px;flex:none}" +
-"#opr-upd .opr-tx{flex:1;min-width:0;font-size:13px;line-height:1.3}" +
-"#opr-upd .opr-tx b{font-weight:800}" +
-"#opr-upd .opr-tx small{display:block;color:#bcd4e8;font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-"#opr-upd .opr-sp{width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:oprSpin .8s linear infinite;flex:none}" +
-"@keyframes oprSpin{to{transform:rotate(360deg)}}";
+".opr-sp{width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:oprSpin .8s linear infinite;flex:none}" +
+"@keyframes oprSpin{to{transform:rotate(360deg)}}" +
+"@media (prefers-reduced-motion:reduce){.opr-sp{animation-duration:2.4s}}";
 var s = document.createElement("style"); s.id = "opr-upd-style"; s.textContent = css;
 document.head.appendChild(s);
 }
-function fechar() { var b = document.getElementById("opr-upd"); if (b) b.parentNode.removeChild(b); }
-function faixa(html) {
-injetarEstilos();
-var bar = document.getElementById("opr-upd");
-if (!bar) { bar = document.createElement("div"); bar.id = "opr-upd"; document.body.appendChild(bar); }
-bar.innerHTML = html;
+function avisar(msg, tipo, ms) {
+try { if (typeof UI !== "undefined" && UI.toast) UI.toast(msg, tipo || "", ms || 5000); } catch (e) {}
 }
 function seguroRecarregar() {
 try {
@@ -69694,8 +69264,16 @@ Promise.all(tarefas).then(go, go);
 setTimeout(go, 15000);
 }
 var CHAVE_RECARGAS = "orcapro:update:recargas";
-var CHAVE_DEPOIS = "orcapro:update:ao-reabrir";
 var versaoPronta = "";
+var prontoVisivel = false;
+var buscandoSelo = false;
+var ctrlBoot = null;
+try { ctrlBoot = (global.navigator && navigator.serviceWorker && navigator.serviceWorker.controller) || null; } catch (eCb) { ctrlBoot = null; }
+function trocouController() {
+try { var c = navigator.serviceWorker && navigator.serviceWorker.controller; return !!c && c !== ctrlBoot; } catch (eTc) { return false; }
+}
+var aoCancelar = [];
+var origemPronta = "disco";
 function podeRecarregarSozinho() {
 var agora = Date.now(), lista = [];
 try { lista = JSON.parse(sessionStorage.getItem(CHAVE_RECARGAS) || "[]") || []; } catch (e) { lista = []; }
@@ -69707,88 +69285,137 @@ return true;
 }
 function esperarSwNovo() {
 try {
-if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return Promise.resolve(null);
+if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return Promise.resolve({ estado: "sem-sw", reg: null });
 return navigator.serviceWorker.getRegistration().then(function (reg) {
-if (!reg) return null;
-var p = reg.update ? reg.update().catch(function () {}) : Promise.resolve();
-return p.then(function () {
+if (!reg) return { estado: "sem-sw", reg: null };
+var p = reg.update ? reg.update().then(function () { return true; }, function () { return false; }) : Promise.resolve(true);
+return p.then(function (atualizou) {
+if (!atualizou) return { estado: "update-falhou", reg: reg };
 var w = reg.installing;
-if (!w) return reg;
-return new Promise(function (ok, falha) {
-var fim = setTimeout(function () { ok(reg); }, 120000);
+if (!w) return { estado: reg.waiting ? "pronto" : "nada-novo", reg: reg };
+return new Promise(function (ok) {
+var fim = setTimeout(function () { ok({ estado: "tempo", reg: reg }); }, 120000);
 w.addEventListener("statechange", function () {
-if (w.state === "installed" || w.state === "activated") { clearTimeout(fim); ok(reg); }
-else if (w.state === "redundant") { clearTimeout(fim); falha(new Error("sw recusado")); }
+if (w.state === "installed" || w.state === "activated") { clearTimeout(fim); ok({ estado: "pronto", reg: reg }); }
+else if (w.state === "redundant") { clearTimeout(fim); ok({ estado: "recusado", reg: reg }); }
 });
 });
 });
-}).catch(function (e) { if (e && e.message === "sw recusado") throw e; return null; });
-} catch (e) { return Promise.resolve(null); }
+}).catch(function () { return { estado: "update-falhou", reg: null }; });
+} catch (e) { return Promise.resolve({ estado: "sem-sw", reg: null }); }
 }
 function recarregarParaVersao() {
+try {
+if (versaoPronta) {
+alvosTentados[versaoPronta] = 1;
+try { sessionStorage.setItem(CHAVE_ALVO, versaoPronta); } catch (eS) {}
+}
+} catch (eM) {}
 try { if (global.Retomar) global.Retomar.marcarSaida("versao"); } catch (eRt) {}
 var s = location.search.replace(/[?&]_upd=\d+/g, "").replace(/^&/, "?");
 var sep = s ? "&" : "?";
 location.replace(location.pathname + s + sep + "_upd=" + Date.now() + location.hash);
 }
+var aplicandoAgora = false, tentativaSeq = 0;
+var MSG_NAO_GRAVOU = "Não deu para gravar antes de atualizar — salve e tente de novo.";
 function aplicarAgora() {
-try { if (global.Gestao && Gestao._bimEdFlush) Gestao._bimEdFlush(); } catch (e) {}
-faixa('<span class="opr-sp"></span><div class="opr-tx"><b>Aplicando a versão ' + esc(versaoPronta) + '…</b></div>');
-var feito = false;
+if (aplicandoAgora) return false;
+aplicandoAgora = true;
+var feito = false, swPronto = false, trocouSw = false, ret = 0, ouvinte = null;
+var minha = ++tentativaSeq;
+function viva() { return !feito && minha === tentativaSeq; }
+function soltarOuvinte() { try { if (ouvinte && navigator.serviceWorker) navigator.serviceWorker.removeEventListener("controllerchange", ouvinte); } catch (eO) {} ouvinte = null; }
+function liberar() { soltarOuvinte(); if (minha === tentativaSeq) { aplicandoAgora = false; sincronizarSelos(false); } }
+function cancelar(msg, ms) {
+if (feito) return; feito = true; liberar(); avisar(msg, "erro", ms || 12000);
+var l = aoCancelar; aoCancelar = []; l.forEach(function (f) { try { f(msg); } catch (eF) {} });
+}
+var ok0 = true;
+try { if (global.Gestao && Gestao._bimEdFlush) ok0 = Gestao._bimEdFlush() !== false; } catch (e0) { ok0 = false; }
+if (!ok0) { cancelar(MSG_NAO_GRAVOU); return true; }
+avisar("Aplicando a versão " + versaoPronta + "…", "", 3500);
+sincronizarSelos(true);
+var emCurso = false;
 function ir() {
-if (feito) return; feito = true;
-var okBim = true, esp = null; try { if (global.Gestao && Gestao._bimEdFlush) okBim = Gestao._bimEdFlush() !== false; if (global.Store && Store.aguardarGravacoes) esp = Store.aguardarGravacoes(4000); } catch (eA) { esp = null; }
-var naoDeu = function () { feito = true; try { faixa('<div class="opr-tx"><b>Não troquei de versão agora:</b> há dados ainda não gravados no disco. Faça o Backup e feche/abra o OrçaPRO — a versão nova entra na abertura.</div>'); } catch (eF) {} };
-if (!okBim) { naoDeu(); return; }
-if (esp && esp.then) esp.then(function (ok) { if (ok === false) naoDeu(); else recarregarParaVersao(); }, naoDeu); else recarregarParaVersao();
+if (!viva() || emCurso) return;
+if (origemPronta === "pwa" && !trocouSw && !trocouController()) { cancelar("A versão nova ainda não terminou de chegar a este aparelho. Tente de novo em instantes.", 8000); return; }
+emCurso = true; soltarOuvinte();
+var okBim = true, esp = null;
+try {
+if (global.Gestao && Gestao._bimEdFlush) okBim = Gestao._bimEdFlush() !== false;
+if (global.Store && Store.aguardarGravacoes) esp = Store.aguardarGravacoes(4000);
+} catch (eA) { cancelar(MSG_NAO_GRAVOU); return; }
+var naoDeu = function () { cancelar("Não troquei de versão agora: há dados ainda não gravados no disco. Faça o Backup e feche/abra o OrçaPRO — a versão nova entra na abertura."); };
+var rodadas = 0;
+var seguir = function () {
+if (feito) return;
+var limpo = true;
+try {
+if (global.Gestao && Gestao._bimEdFlush && Gestao._bimEdFlush() === false) limpo = false;
+if (limpo && global.Store && Store.temGravacaoPendente && Store.temGravacaoPendente()) limpo = false;
+} catch (eL) { naoDeu(); return; }
+if (!limpo) {
+if (++rodadas > 3 || !(global.Store && Store.aguardarGravacoes)) { naoDeu(); return; }
+Store.aguardarGravacoes(4000).then(function () { seguir(); }, function () { naoDeu(); });
+return;
+}
+feito = true;
+try { recarregarParaVersao(); } catch (eR) { feito = false; cancelar(MSG_NAO_GRAVOU); return; }
+ret = setTimeout(liberar, 20000);
+};
+if (!okBim || esp === false) { naoDeu(); return; }
+if (esp && esp.then) esp.then(function (ok) { if (ok === false) naoDeu(); else seguir(); }, function () { cancelar(MSG_NAO_GRAVOU); });
+else seguir();
 }
 setTimeout(ir, 8000);
-esperarSwNovo().then(function (reg) {
-if (reg && reg.waiting) {
-navigator.serviceWorker.addEventListener("controllerchange", ir);
+esperarSwNovo().then(function (r) {
+if (!viva() || emCurso) return;
+var reg = r && r.reg;
+swPronto = !!r && (r.estado === "pronto" || r.estado === "sem-sw" || r.estado === "nada-novo");
+if (r && (r.estado === "sem-sw" || (r.estado === "nada-novo" && trocouController()))) { trocouSw = true; renovarShell().then(ir, ir); return; }
+if (r && r.estado === "pronto" && reg && reg.waiting) {
+ouvinte = function () { trocouSw = true; ir(); };
+navigator.serviceWorker.addEventListener("controllerchange", ouvinte);
 reg.waiting.postMessage({ tipo: "orcapro:aplicar" });
+} else if (origemPronta === "pwa") {
+if (!(r && r.estado === "pronto")) { prontoVisivel = false; recarregarPendente = false; versaoPronta = ""; }
+cancelar("A versão nova ainda não está pronta neste aparelho. Tente de novo em instantes.", 8000);
 } else { renovarShell().then(ir, ir); }
-}, function () { renovarShell().then(ir, ir); });
+});
+return true;
 }
-function faixaPronta(versao) {
-var ic = typeof Icones !== "undefined" ? Icones.get("check", 15) : "";
-faixa('<span class="opr-ic">' + ic + '</span><div class="opr-tx"><b>Nova versão ' + esc(versao) + ' pronta.</b>' +
-'<small>Pode continuar trabalhando: ela entra quando você quiser.</small></div>' +
-'<button type="button" id="opr-upd-agora" style="flex:none;background:#fff;color:#0f2740;border:0;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer">Aplicar agora</button>' +
-'<button type="button" id="opr-upd-depois" style="flex:none;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:6px 12px;cursor:pointer">Ao reabrir</button>');
-var a = document.getElementById("opr-upd-agora"), d = document.getElementById("opr-upd-depois");
-if (a) a.onclick = function () { aplicarAgora(); };
-if (d) d.onclick = function () { try { sessionStorage.setItem(CHAVE_DEPOIS, versao); } catch (e) {} fechar(); };
-}
-function agendarRecarga(versao) {
+function agendarRecarga(versao, origem, aoFalhar) {
 if (recarregarPendente) return;
 recarregarPendente = true;
-versaoPronta = String(versao || "");
-esperarSwNovo().then(function () {
-var adiada = ""; try { adiada = sessionStorage.getItem(CHAVE_DEPOIS) || ""; } catch (e) {}
-if (adiada === versaoPronta) { fechar(); return; }
-faixaPronta(versaoPronta);
-}, function () {
-recarregarPendente = false; versaoPronta = ""; fechar();
-});
+var alvo = String(versao || "");
+origemPronta = origem === "pwa" ? "pwa" : "disco";
+if (origemPronta === "disco") versaoPronta = alvo;
+function falhar(estado) {
+recarregarPendente = false; versaoPronta = ""; prontoVisivel = false; sincronizarSelos(false);
+try { if (aoFalhar) aoFalhar(estado); } catch (eF) {}
+}
+esperarSwNovo().then(function (r) {
+var e = r && r.estado;
+var bom = e === "pronto" || e === "sem-sw" || (e === "nada-novo" && (origemPronta === "disco" || trocouController()));
+if (!bom) { falhar(e); return; }
+versaoPronta = alvo; prontoVisivel = true; sincronizarSelos(false);
+}, function () { falhar("erro"); });
 }
 function antesDoGrupo() {
 if (!versaoPronta) return false;
 var rodando = String((typeof CONFIG !== "undefined" && CONFIG.versao) || "").trim();
 if (rodando === versaoPronta) return false;
+if (aplicandoAgora) return true;
 if (!seguroRecarregar() || !podeRecarregarSozinho()) return false;
-aplicarAgora();
-return true;
+return aplicarAgora();
 }
 var CHAVE_ALVO = "orcapro:recarga-alvo";
 var alvosTentados = {};
-function pedirRecarga(alvo) {
+function pedirRecarga(alvo, origem) {
 var v = String(alvo || "").trim();
-if (!v || alvosTentados[v]) return false;
+if (!v || alvosTentados[v] || recarregarPendente) return false;
 try { if (sessionStorage.getItem(CHAVE_ALVO) === v) { alvosTentados[v] = 1; return false; } } catch (e) {}
-alvosTentados[v] = 1;
-try { sessionStorage.setItem(CHAVE_ALVO, v); } catch (e) {}
-agendarRecarga(v);
+agendarRecarga(v, origem);
 return true;
 }
 function conferirDescompasso(d) {
@@ -69816,34 +69443,59 @@ if (!noServidor || noServidor === rodando) return;
 try {
 if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
 navigator.serviceWorker.getRegistration()
-.then(function (reg) { if (reg && reg.update) reg.update(); })
+.then(function (reg) { if (reg && reg.update) reg.update().catch(function () {}); })
 .catch(function () {});
 }
 } catch (e) {}
-pedirRecarga(noServidor);
+pedirRecarga(noServidor, "pwa");
+});
+}
+function versaoNoDisco() {
+return fetch("/__update/check", { method: "GET" })
+.then(function (r) { return r.ok ? r.json() : null; })
+.then(function (d) { return d ? String(d.instalada || "").trim() : ""; })
+.catch(function () { return ""; });
+}
+function versaoMaiorOuIgual(a, b) {
+var pa = String(a).split("."), pb = String(b).split(".");
+for (var i = 0; i < 3; i++) { var x = parseInt(pa[i] || 0, 10), y = parseInt(pb[i] || 0, 10); if (x > y) return true; if (x < y) return false; }
+return true;
+}
+function confirmarNoDisco(alvo, tentativas) {
+return versaoNoDisco().then(function (inst) {
+if (inst && alvo && versaoMaiorOuIgual(inst, alvo)) return inst;
+if (tentativas <= 1) return "";
+return new Promise(function (ok) { setTimeout(function () { ok(confirmarNoDisco(alvo, tentativas - 1)); }, 3000); });
 });
 }
 function aplicarSilencioso(d) {
 if (aplicando || recarregarPendente) return;
 aplicando = true;
-faixa('<span class="opr-sp"></span><div class="opr-tx"><b>Atualizando o OrçaPRO para a versão ' + esc(d.disponivel) + '… aguarde um pouquinho.</b>' +
-'<small>Não precisa baixar nem instalar nada: é automático. Pode continuar usando — seus dados não são tocados.</small></div>');
+var alvo = String((d && d.disponivel) || "").trim();
+var MSG_FALHOU = "Não consegui atualizar agora. Verifique a internet — o app tenta de novo sozinho.";
+function conferir(aposApply, tentativas) {
+setTimeout(function () {
+confirmarNoDisco(aposApply, tentativas).then(function (inst) {
+aplicando = false;
+if (inst && inst === versaoRodando()) { recarregarPendente = false; return; }
+if (inst) {
+agendarRecarga(inst, "disco", function () { if (d && d.pediuUsuario) avisar("A versão " + inst + " foi instalada, mas ainda não ficou pronta para trocar. O app tenta de novo sozinho.", "erro", 9000); });
+} else if (d && d.pediuUsuario) avisar(MSG_FALHOU, "erro", 9000);
+});
+}, 4000);
+}
 fetch("/__update/apply", { method: "POST" })
 .then(function (r) {
-if (r.status === 409) { aplicando = false; setTimeout(function () { agendarRecarga(d.disponivel); }, 4000); return null; }
+if (r.status === 409) { conferir(alvo, 3); return null; }
 return r.json().catch(function () { return { ok: false }; });
 })
 .then(function (res) {
 if (res === null) return;
+if (res && res.ok) { conferir(String(res.versao || alvo).trim(), 4); return; }
 aplicando = false;
-if (res && res.ok) { setTimeout(function () { agendarRecarga(res.versao || d.disponivel); }, 4000); }
-else if (d && d.pediuUsuario) {
-faixa('<span class="opr-ic">' + (typeof Icones !== 'undefined' ? Icones.get('alerta', 15) : '') + '</span><div class="opr-tx"><b>Não consegui atualizar agora.</b>' +
-'<small>Verifique a internet — o app tenta de novo sozinho. Você pode continuar trabalhando normalmente.</small></div>');
-setTimeout(fechar, 12000);
-} else { fechar(); }
+if (d && d.pediuUsuario) avisar(MSG_FALHOU, "erro", 9000);
 })
-.catch(function () { aplicando = false; fechar(); });
+.catch(function () { aplicando = false; if (d && d.pediuUsuario) avisar(MSG_FALHOU, "erro", 9000); });
 }
 function esc(s) {
 return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -69851,7 +69503,7 @@ return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").r
 function forcarAtualizacao() {
 injetarEstilos();
 if (aplicando) {
-faixa('<span class="opr-sp"></span><div class="opr-tx"><b>A atualização já está sendo instalada…</b><small>O app recarrega sozinho em instantes.</small></div>');
+avisar("A atualização já está sendo instalada… quando terminar, o selo da versão mostra o ↻.", "", 6000);
 return;
 }
 if (!document.getElementById("opr-upd-forcar")) {
@@ -69886,16 +69538,122 @@ if (agora - ultimaConferencia < 60000) return;
 ultimaConferencia = agora;
 umaRodada();
 }
+var TXT_PRONTA = "Versão {v} pronta — clique para atualizar agora. Se preferir, ela entra sozinha quando você abrir o programa de novo.";
+function versaoRodando() { return String((typeof CONFIG !== "undefined" && CONFIG.versao) || "").trim(); }
+function estadoSelo() {
+var rodando = versaoRodando();
+var pronta = (prontoVisivel && versaoPronta && versaoPronta !== rodando) ? versaoPronta : "";
+return {
+versao: rodando, pronta: pronta,
+title: pronta ? TXT_PRONTA.replace("{v}", pronta) : "Versão " + rodando + " — clique para buscar atualização. Quando sai versão nova ela entra sozinha; você não precisa fazer nada."
+};
+}
+function seloHtml(extra) {
+var e = estadoSelo();
+return '<button type="button" class="selo-versao' + (extra ? " " + esc(extra) : "") + '" data-acao="versao-selo"' +
+(e.pronta ? ' data-pronta="' + esc(e.pronta) + '"' : "") + ' title="' + esc(e.title) + '" aria-label="' + esc(e.title) + '">' +
+'<span class="sv-v">v' + esc(e.versao) + '</span><span class="sv-ic" aria-hidden="true">\u21bb</span></button>';
+}
+function sincronizarSelos(ocupado) {
+try {
+var e = estadoSelo(), ss = document.querySelectorAll ? document.querySelectorAll(".selo-versao") : [];
+for (var i = 0; i < ss.length; i++) {
+var s = ss[i];
+if (e.pronta) s.setAttribute("data-pronta", e.pronta); else s.removeAttribute("data-pronta");
+if (typeof ocupado === "boolean") { if (ocupado) s.setAttribute("data-ocupado", "1"); else s.removeAttribute("data-ocupado"); }
+s.setAttribute("title", e.title); s.setAttribute("aria-label", e.title);
+var v = s.querySelector ? s.querySelector(".sv-v") : null; if (v) v.textContent = "v" + e.versao;
+}
+} catch (eS) {}
+garantirSeloFlutuante();
+}
+function buscarDoSelo() {
+if (buscandoSelo) return;
+if (aplicando) { avisar("A atualização já está sendo instalada… quando terminar, o selo mostra o ↻.", "", 6000); return; }
+buscandoSelo = true; sincronizarSelos(true);
+var rodando = versaoRodando();
+var checkFalhou = false;
+var pCheck = fetch("/__update/check", { method: "GET" }).then(function (r) { if (r.ok) return r.json(); if (r.status !== 404) checkFalhou = true; return null; }).catch(function () { checkFalhou = true; return null; });
+Promise.all([pCheck, versaoDoServidor()]).then(function (rs) {
+buscandoSelo = false; sincronizarSelos(false);
+var d = rs[0], srv = rs[1];
+if (d && d.temAtualizacao && d.disponivel) {
+d.pediuUsuario = true;
+avisar("Baixando a versão " + d.disponivel + "… o selo mostra o ↻ quando ela estiver pronta.", "", 6000);
+aplicarSilencioso(d); return;
+}
+var doDisco = (d && d.instalada && String(d.instalada).trim() !== rodando) ? String(d.instalada).trim() : "";
+var doSrv = (srv && srv !== rodando) ? srv : "";
+var alvo = doDisco || doSrv;
+if (alvo) {
+try { if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(function (reg) { if (reg && reg.update) reg.update().catch(function () {}); }).catch(function () {}); } catch (eSw) {}
+agendarRecarga(alvo, doDisco ? "disco" : "pwa", function () { avisar("A versão " + alvo + " ainda não ficou pronta para trocar. O app tenta de novo sozinho.", "erro", 8000); });
+avisar("A versão " + alvo + " está sendo preparada — o selo mostra o ↻ quando estiver pronta.", "", 6000);
+return;
+}
+var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(String(location.hostname || ""));
+var confirmou = d ? !!(d.disponivel && !d.offline && !d.erro) : (!local && !checkFalhou && !!srv);
+if (!confirmou) { avisar("Não consegui verificar agora. Tente de novo em instantes.", "erro", 5000); return; }
+avisar("Você está na versão mais nova.", "ok", 3500);
+}).catch(function () { buscandoSelo = false; sincronizarSelos(false); avisar("Não consegui verificar agora. Tente de novo em instantes.", "erro", 5000); });
+}
+function clicarSelo() {
+var e = estadoSelo();
+if (e.pronta) { aplicarAgora(); return; }
+buscarDoSelo();
+}
+function seloFixoVisivel() {
+try {
+var ss = document.querySelectorAll ? document.querySelectorAll(".selo-versao") : [];
+for (var i = 0; i < ss.length; i++) {
+var s = ss[i];
+if (s.className && String(s.className).indexOf("selo-flutuante") > -1) continue;
+var vis = (s.getClientRects ? s.getClientRects().length > 0 : true) && (s.offsetParent !== null || (s.getClientRects && s.getClientRects().length > 0));
+if (vis) return true;
+}
+} catch (e) {}
+return false;
+}
+function precisaSeloFlutuante() {
+try {
+var cl = document.body && document.body.classList;
+if (!cl) return false;
+var semBarra = cl.contains("modo-janela") || cl.contains("modo-bim3d");
+var foco = !!(document.querySelector && document.querySelector('.bim-revit[data-rv-foco="1"]'));
+if (!semBarra && !foco) return false;
+return !seloFixoVisivel();
+} catch (e) { return false; }
+}
+var garantindoFlut = false;
+function garantirSeloFlutuante() {
+if (garantindoFlut) return; garantindoFlut = true;
+try {
+var atual = document.querySelector(".selo-versao.selo-flutuante");
+var precisa = precisaSeloFlutuante();
+if (!precisa) { if (atual && atual.parentNode && atual.parentNode.removeChild) atual.parentNode.removeChild(atual); return; }
+if (atual) return;
+var w = document.createElement("div"); w.innerHTML = seloHtml("selo-flutuante");
+var b = w.firstChild; b.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); clicarSelo(); }; document.body.appendChild(b);
+} catch (e) {} finally { garantindoFlut = false; }
+}
 var AutoUpdate = {
+seloHtml: seloHtml,
+clicarSelo: clicarSelo,
+sincronizarSelos: sincronizarSelos,
+estadoSelo: estadoSelo,
+garantirSeloFlutuante: garantirSeloFlutuante,
 forcar: forcarAtualizacao,
 aplicarAgora: aplicarAgora,
 antesDoGrupo: antesDoGrupo,
+aoCancelarAplicacao: function (f) { if (typeof f === "function") aoCancelar.push(f); return f; },
+cancelarAviso: function (f) { aoCancelar = aoCancelar.filter(function (g) { return g !== f; }); },
 pronta: function () { return versaoPronta; },
 _podeRecarregarSozinho: podeRecarregarSozinho,
 _esperarSwNovo: esperarSwNovo,
 _urlsDoShell: urlsDoShell,
 _renovarShell: renovarShell,
 verificar: function () {
+garantirSeloFlutuante();
 ultimaConferencia = Date.now();
 umaRodada();
 if (AutoUpdate._timer) return;
@@ -74128,6 +73886,7 @@ if (typeof Nuvem !== "undefined") Nuvem.sair(); Auth.logout(); this.tela = "logi
 case "tema": this.abrirTema(); break;
 case "tema-alternar": this.alternarTema(); break;
 case "minha-foto": this.abrirMinhaFoto(); break;
+case "versao-selo": if (typeof AutoUpdate !== "undefined" && AutoUpdate.clicarSelo) AutoUpdate.clicarSelo(); break;
 case "atualizar": if (typeof AutoUpdate !== "undefined" && AutoUpdate.forcar) AutoUpdate.forcar(); break;
 case "tema-op": this.aplicarTema(t.dataset.temaVal, null); break;
 case "tema-fonte": this.aplicarTema(document.documentElement.getAttribute("data-tema"), t.dataset.fonteVal); break;
@@ -91492,5 +91251,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=bf8f047087"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=ad8915e1d5","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=189fec79c9"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=89878dd82c"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=ad8915e1d5","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=0876f823a1"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

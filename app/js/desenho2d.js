@@ -104,6 +104,16 @@
     legenda: false, pisoHachura: "#333333"
   };
 
+  /* ESTILO DA VISTA (20/12/2026, js/bimestilovista.js) — o que cada estilo muda no DESENHO (padrão "caderno executivo", medido de um e-book de referência):
+       cam  = parede só com o contorno do núcleo (0,50 mm) e as linhas das camadas (0,13 mm), preenchimento branco, hachura cinza-clara só na existente;
+       etq  = etiqueta do ambiente (NOME, caixa piso|teto, H, A, nível) e triângulo do revestimento em cada face de parede;
+       cota = cota vermelha #C50606, linha fina, tique inclinado, texto em cm acima da linha;
+       piso = paginação de piso: peças inteiras em cinza, rodapé laranja grosso, setas de início. */
+  var ESTILOS_VISTA = { arq: { cam: 1, etq: 1 }, caderno: { cam: 1, etq: 1, cota: 1 }, exec: { cam: 1, etq: 1, cota: 1 }, piso: { piso: 1 }, "corte-exec": { cota: 1 } };
+  var COR_COTA_CAD = "#c50606", CINZAS_PISO = ["#d7d7d7", "#9a9a9a", "#555555"], COR_RODAPE = "#ff8000", COR_HACH_EX = "#e9e9e9";
+  var PX_MM = 3.7795, PX_FINA = 0.13 * PX_MM, PX_NUCLEO = 0.5 * PX_MM;   /* 0,13 mm e 0,50 mm de papel em px de tela */
+  function evDe(e) { return (e && ESTILOS_VISTA[e.estiloVista]) || {}; }
+
   var RE_CONSTROI = /^(IFC(WALL|COLUMN|BEAM|SLAB|ROOF|STAIR|RAMP|RAILING|FOOTING|PILE|MEMBER|PLATE|CURTAINWALL|DOOR|WINDOW|COVERING|BUILDINGELEMENTPART)|PAREDE|PILAR|VIGA|LAJE)/i;
   function estiloPadrao() {
     return { escala: 50, pena: "media", preenchimento: "hachura", cotas: true, marcaCota: "obliquo",
@@ -143,6 +153,7 @@
     o.corCotas = /^#[0-9a-fA-F]{6}$/.test(String(o.corCotas || "")) ? String(o.corCotas).toLowerCase() : ""; if (!o.corCotas) delete o.corCotas;
     o.niveisOcultos = Array.isArray(o.niveisOcultos) ? o.niveisOcultos.filter(function (q) { return typeof q === "string" && q; }).slice(0, 400) : []; if (!o.niveisOcultos.length) delete o.niveisOcultos;
     /* CAIMENTO E TELHA (19/11/2026): só fica gravado quando a pessoa escolheu (true/false); sem escolha vale o automático das vistas de cobertura (js/bim2dui.js) */
+    if (e && ESTILOS_VISTA[e.estiloVista]) o.estiloVista = e.estiloVista;   /* ESTILO DA VISTA: só fica gravado quando a vista tem um estilo de desenho */
     if (e && (e.caimentoTelha === true || e.caimentoTelha === false)) o.caimentoTelha = e.caimentoTelha;
     /* MARCA DE ESQUADRIAS (19/11/2026): mesma regra — só grava quando a pessoa escolheu; sem escolha: ligada nas plantas baixas, desligada nas de cobertura e de forro (js/bim2dui.js) */
     if (e && (e.marcaEsquadrias === true || e.marcaEsquadrias === false)) o.marcaEsquadrias = e.marcaEsquadrias;
@@ -594,7 +605,11 @@
 
   /* desenho → SVG. `extra.titulo` = nome da vista. Devolve { svg, caixa, cotas } */
   function svg(d, est, extra) {
-    var e = normEstilo(est), pena = PENAS[e.pena], k = e.escala / 1000;
+    var e = normEstilo(est), pena = PENAS[e.pena], k = e.escala / 1000, EVs = evDe(e);
+    if (EVs.cota) {   /* COTAS DO CADERNO: vermelho, linha fina, tique inclinado, texto em cm (sem unidade) acima da linha */
+      e.corCotas = COR_COTA_CAD; e.unidade = "cm"; e.casas = 0; e.textoCota = 1.8; e.marcaCota = "obliquo";
+      pena = { rotulo: pena.rotulo, corte: pena.corte, vista: pena.vista, cota: PX_FINA, marca: PX_FINA };
+    }
     /* d.area: a folha em branco do projeto que ainda não tem peça (js/bim2dui.js `_vazio`, 20/10/2026) */
     var cx = caixa(d) || (d.area && d.area.x1 > d.area.x0 && d.area.y1 > d.area.y0 ? { x0: d.area.x0, y0: d.area.y0, x1: d.area.x1, y1: d.area.y1 } : null) || { x0: 0, y0: 0, x1: 1, y1: 1 };
     var cotas = cotasDe(d, e);
@@ -661,6 +676,7 @@
     p.push("<defs>" +
       '<pattern id="d2-hach" patternUnits="userSpaceOnUse" width="' + n4(1.6 * k) + '" height="' + n4(1.6 * k) + '" patternTransform="rotate(45)">' +
       '<line x1="0" y1="0" x2="0" y2="' + n4(1.6 * k) + '" stroke="#1a1a1a" stroke-width="' + n4(0.18 * k) + '"/></pattern>' +
+      (EVs.cam ? '<pattern id="d2-hach-ex" patternUnits="userSpaceOnUse" width="' + n4(1.6 * k) + '" height="' + n4(1.6 * k) + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + n4(1.6 * k) + '" stroke="' + COR_HACH_EX + '" stroke-width="' + n4(0.25 * k) + '"/></pattern>' : "") +
       (conv && conv.pisoHachura ? '<pattern id="d2-hach-piso" patternUnits="userSpaceOnUse" width="' + n4(2 * k) + '" height="' + n4(2 * k) + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + n4(2 * k) + '" stroke="' + conv.pisoHachura + '" stroke-width="' + n4(0.25 * k) + '"/></pattern>' : "") +
       (conv && conv.novo.hachura ? '<pattern id="d2-hach-n" patternUnits="userSpaceOnUse" width="' + n4(1.6 * k) + '" height="' + n4(1.6 * k) + '" patternTransform="rotate(45)"><rect width="' + n4(1.6 * k) + '" height="' + n4(1.6 * k) + '" fill="' + conv.novo.fill + '"/><line x1="0" y1="0" x2="0" y2="' + n4(1.6 * k) + '" stroke="' + conv.novo.hachura + '" stroke-width="' + n4(0.22 * k) + '"/></pattern>' : "") +
       (e.preenchimento === "cruzada" || e.preenchimento === "concreto" || e.preenchimento === "tijolo" ? defPreenchimento(e.preenchimento, k) : "") +
@@ -759,7 +775,9 @@
     svgCotas.forEach(function (s) { p.push(s); });
     if (d.tipo === "planta" && e.cotas) (d.cotasModelo || []).forEach(function (c) { p.push(svgCotaAlinhada(c, e, pena)); });
     /* P2-D: identificador de ambiente (nome; número · área) e a legenda do esquema de cores */
+    obstEsq = EVs.etq && d.tipo === "planta" && e.marcaEsquadrias !== false ? (d.esquadrias || []) : [];   /* as marcas de porta/janela (P01, J01…) também são obstáculo da etiqueta do caderno */
     if (amb) p.push(svgAmbTags(amb, e, pena));
+    if (amb && EVs.etq && amb.acab && amb.acab.length) p.push(svgAcabTri(amb.acab, e, pena));   /* triângulo do revestimento em cada face de parede */
     if (leg) p.push(svgAmbLegenda(leg, legX, cx.y0, k, pena));
     if (projL.length) p.push(svgProjLegenda(projL, projX, projY, k, pena));
     if (A7) p.push(A7.svg(d.anotP7, e, pena, "frente"));   /* P7: cotas, textos, símbolos, nuvens, linhas, componentes, legenda */
@@ -815,7 +833,7 @@
   }
   function svgWoodFrame(lista, e, pena, nivel) {
     if (!lista || !lista.length || nivel === "baixo") return "";
-    var k = e.escala / 1000, alto = nivel !== "medio", s = '<g class="d2-wf" data-wf-nivel="' + (alto ? "alto" : "medio") + '">' + defsWoodFrame(k);
+    var k = e.escala / 1000, alto = nivel !== "medio", cad = !!evDe(e).cam, s = '<g class="d2-wf' + (cad ? " d2-wf-cad" : "") + '" data-wf-nivel="' + (alto ? "alto" : "medio") + '">' + defsWoodFrame(k);
     var PADROES = { osb: 1, la: 1, gesso: 1, cimenticia: 1, ripa: 1, madeira: 1, alvenaria: 1, bloco: 1, concreto: 1, argamassa: 1, eps: 1, celular: 1 };
     var CHEIOS = { imper: "#222", aco: "#111", ceramica: "#8a8a8a", solido: "#e6e6e6", vazio: "#fff" };   /* vazio = a cavidade de ar do drywall/steel frame sem lã */
     lista.forEach(function (w) {
@@ -824,6 +842,11 @@
         if (it.k === "camada") {
           if (it.hach === "fino") return;   /* pintura, massa corrida: não têm espessura de desenho */
           var fill = PADROES[it.hach] ? "url(#d2-wf-" + it.hach + ")" : (CHEIOS[it.hach] || "#e6e6e6");
+          if (cad) {   /* CADERNO: só linha — núcleo 0,50 mm, camadas 0,13 mm, branco; hachura cinza-clara só no núcleo da parede existente; sem cor por camada */
+            var nuc = it.face === "nucleo";
+            g += '<path d="' + caminho(it.pts, true) + '" fill="' + (nuc && w.existente ? "url(#d2-hach-ex)" : "#ffffff") + '" class="d2-wf-camada d2-wf-linha-camada" data-camada="' + esc(it.camada) + '" data-hach="' + esc(it.hach) + '" data-face="' + esc(it.face || "") + '" data-mm="' + (nuc ? "0.5" : "0.13") + '" stroke-width="' + n4(nuc ? PX_NUCLEO : PX_FINA) + '" ' + NS + ' style="stroke:#000000;fill:' + (nuc && w.existente ? "url(#d2-hach-ex)" : "#ffffff") + '"/>';
+            return;
+          }
           g += '<path d="' + caminho(it.pts, true) + '" fill="' + fill + '" class="d2-wf-camada" data-camada="' + esc(it.camada) + '" data-hach="' + esc(it.hach) + '" stroke="#1a1a1a" stroke-width="' + pena.vista + '" ' + NS + "/>";
         } else if (it.k === "linha") {
           var dash = it.hach === "vapor" ? tracoK([0.35, 0.7], k) : tracoK([1.4, 0.8], k);   /* membrana: traço; barreira de vapor: ponto */
@@ -981,8 +1004,11 @@
   /* o identificador de ambiente: o NOME em cima e "número · área" embaixo, no
      ponto do ambiente; ambiente não delimitado/redundante leva o aviso no
      lugar da área. O retângulo transparente é o alvo do clique (seleciona). */
+  /* caixas ocupadas pelas etiquetas de ambiente do caderno NESTE desenho: o triângulo de acabamento (svgAcabTri) desvia delas — texto nenhum pode ficar por cima de outro */
+  var etqCaixas = [], obstEsq = [];
   function svgAmbTags(amb, e, pena) {
     var k = e.escala / 1000, s = "", sp = "";
+    etqCaixas = [];
     /* as linhas de separação de ambiente: finas */
     (amb.separadores || []).forEach(function (l) { sp += "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); });
     if (sp) s += '<path d="' + sp + '" class="d2-amb-sep" fill="none" stroke-width="' + pena.vista + '" ' + NS + "/>";
@@ -990,6 +1016,7 @@
       if (it.sel && it.pts && it.pts.length >= 3)
         s += '<path d="' + caminhoAmb(it) + '" fill="none" class="d2-amb-sel-l" stroke-width="' + n4(pena.marca * 1.6) + '" ' + NS + tracoK([3, 1.5], k) + "/>";
       if (!e.identAmbiente || !isFinite(it.x) || !isFinite(it.y)) return;
+      if (evDe(e).etq && it.cod) { s += svgEtiquetaCad(it, e, pena); return; }   /* ETIQUETA DO CADERNO: nome com traço em cima, caixa piso|teto, H, A e o nível */
       var h1 = 3 * k, h2 = 2.5 * k, l1 = String(it.linha1 || ""), l2 = String(it.linha2 || "");
       var w = Math.max(l1.length * h1 * 0.6, l2.length * h2 * 0.58, 8 * k);
       var of = offRot(it.off), ax = it.x + of.dx, ay = it.y + of.dz;   /* IDENTIFICADOR ARRASTADO: posição + deslocamento da vista */
@@ -1000,6 +1027,108 @@
         txt(ax, ay + h2 + 0.6 * k, h2, esc(l2), "d2-amb-tx d2-amb-num" + (it.aviso ? " d2-amb-av" : ""), "middle") + "</g>";
     });
     return s ? '<g class="d2-ambientes">' + s + "</g>" : "";
+  }
+  /* ETIQUETA DO AMBIENTE NO PADRÃO DO CADERNO (planta): NOME EM CAIXA ALTA com um traço por cima; embaixo a caixa [código do PISO | código do TETO],
+     "H = 250cm" (pé-direito) e "A = 8 m²"; depois o símbolo do nível acabado (círculo em quadrantes pretos) com "0.00". it.cod = { piso, teto, h, a, nivel }
+     (js/bimcodacab.js: os códigos saem das MESMAS especificações do orçamento). O retângulo transparente continua sendo o alvo do clique e do arrasto. */
+  function svgEtiquetaCad(it, e, pena) {
+    var k = e.escala / 1000, c = it.cod, of = offRot(it.off), ax = it.x + of.dx, ay = it.y + of.dz;
+    var nome = String(it.linha1 || "").toUpperCase(), h1 = 2.0 * k, h2 = 1.8 * k, rh = 2.6 * k, tf = 'style="fill:#111111"';
+    var tH = "H = " + c.h + "cm", tA = "A = " + c.a + " m\u00b2";
+    var wb = Math.max(12 * k, tH.length * h2 * 0.6 + 3 * k, tA.length * h2 * 0.6 + 3 * k), wn = nome.length * h1 * 0.62, lw = n4(PX_FINA);
+    /* O BLOCO (nome + caixa + nível) tem ~2 m de altura a 1:125: centra no ponto do ambiente (antes o nome ficava no ponto e o resto descia
+       por cima da parede) e, se cair em cima da marca de uma porta/janela ou de outra etiqueta, procura lugar livre ao redor (até ~1 m). */
+    var bl = Math.min(-wb / 2, -wn / 2, -4 * k - 1.3 * k) - 0.4 * k, br = Math.max(wb / 2, wn / 2, -4 * k + 1.3 * k * 1.6 + 11 * k) + 0.4 * k, bt = -h1 - 0.6 * k, bb = 1.0 * k + 3 * rh + 2.4 * k + 1.2 * k + 0.5 * k;
+    function bloco(dx, dy) { return [ax + dx + bl, ay + dy + bt, ax + dx + br, ay + dy + bb]; }
+    function batePt(b, cx0, cy0, rr) { var qx = Math.max(b[0], Math.min(cx0, b[2])), qy = Math.max(b[1], Math.min(cy0, b[3])); return (cx0 - qx) * (cx0 - qx) + (cy0 - qy) * (cy0 - qy) < rr * rr; }
+    function bateCaixa(b, o) { return b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]; }
+    function livreBl(dx, dy) {
+      var b = bloco(dx, dy), i;
+      for (i = 0; i < etqCaixas.length; i++) if (bateCaixa(b, etqCaixas[i])) return false;
+      for (i = 0; i < obstEsq.length; i++) {
+        var q = obstEsq[i]; if (!q || !q.centro) continue;
+        var nx0 = q.normal ? q.normal.x : 0, nz0 = q.normal ? q.normal.z : 1, d1 = (q.esp || 0.15) / 2 + 3.6 * k, px0 = q.centro.x + nx0 * d1, py0 = q.centro.z + nz0 * d1;
+        if (batePt(b, px0, py0, 3.4 * k)) return false;
+        if (q.texto && bateCaixa(b, [px0 - 5 * k, py0 - 3.6 * k, px0 + 5 * k, py0 + 6.6 * k])) return false;
+      }
+      return true;
+    }
+    var sy = -(bt + bb) / 2, sx = 0, ach = livreBl(0, sy);
+    if (!ach) {
+      var cand = [], g;
+      for (var iy = -16; iy <= 16; iy++) for (var ix = -16; ix <= 16; ix++) cand.push([ix * 0.5 * k, sy + iy * 0.5 * k]);
+      cand.sort(function (a, b) { return (a[0] * a[0] + (a[1] - sy) * (a[1] - sy)) - (b[0] * b[0] + (b[1] - sy) * (b[1] - sy)); });
+      for (g = 0; g < cand.length; g++) if (livreBl(cand[g][0], cand[g][1])) { sx = cand[g][0]; sy = cand[g][1]; ach = true; break; }
+    }
+    ax += sx; ay += sy;
+    var x0 = ax - wb / 2, ytop = ay + 1.0 * k;
+    function ln(x1, y1, x2, y2) { return '<line x1="' + n4(x1) + '" y1="' + n4(y1) + '" x2="' + n4(x2) + '" y2="' + n4(y2) + '" stroke-width="' + lw + '" ' + NS + ' style="stroke:#111111"/>'; }
+    var g = '<g class="d2-amb-tag d2-rotulo d2-amb-cad' + (it.sel ? " d2-amb-sel" : "") + (it.aviso ? " d2-amb-aviso" : "") + '" data-d2-amb="' + esc(it.id) + '" data-d2-rotulo="amb:' + esc(it.id) + '">' +
+      '<rect x="' + n4(Math.min(x0, ax - wn / 2) - k) + '" y="' + n4(ay - h1 - 1.4 * k) + '" width="' + n4(Math.max(wb, wn) + 2 * k) + '" height="' + n4(h1 + 1.4 * k + 3 * rh + 10 * k) + '" class="d2-amb-alvo"/>';
+    g += txt(ax, ay, h1, esc(nome), "d2-amb-tx d2-amb-nome", "middle", 0, tf) + ln(ax - wn / 2, ay - h1 * 0.98, ax + wn / 2, ay - h1 * 0.98);
+    g += '<rect x="' + n4(x0) + '" y="' + n4(ytop) + '" width="' + n4(wb) + '" height="' + n4(3 * rh) + '" fill="none" stroke-width="' + lw + '" ' + NS + ' style="stroke:#111111"/>' +
+      ln(x0, ytop + rh, x0 + wb, ytop + rh) + ln(x0, ytop + 2 * rh, x0 + wb, ytop + 2 * rh) + ln(ax, ytop, ax, ytop + rh);
+    g += txt(ax - wb / 4, ytop + rh * 0.72, h2, esc(c.piso || "\u2014"), "d2-amb-tx", "middle", 0, tf) + txt(ax + wb / 4, ytop + rh * 0.72, h2, esc(c.teto || "\u2014"), "d2-amb-tx", "middle", 0, tf) +
+         txt(ax, ytop + rh * 1.72, h2, esc(tH), "d2-amb-tx", "middle", 0, tf) + txt(ax, ytop + rh * 2.72, h2, esc(tA), "d2-amb-tx", "middle", 0, tf);
+    var ny = ytop + 3 * rh + 2.4 * k, r = 1.2 * k, nx = ax - 4 * k;
+    etqCaixas.push(bloco(0, 0));   /* o símbolo do nível acabado: círculo com os quadrantes opostos pretos + traço + cota */
+    g += '<g class="d2-amb-nivel"><circle cx="' + n4(nx) + '" cy="' + n4(ny) + '" r="' + n4(r) + '" fill="#ffffff" stroke-width="' + lw + '" ' + NS + ' style="stroke:#111111"/>' +
+      '<path d="M' + n4(nx) + " " + n4(ny) + "L" + n4(nx + r) + " " + n4(ny) + "A" + n4(r) + " " + n4(r) + " 0 0 0 " + n4(nx) + " " + n4(ny - r) + "ZM" + n4(nx) + " " + n4(ny) + "L" + n4(nx - r) + " " + n4(ny) + "A" + n4(r) + " " + n4(r) + " 0 0 0 " + n4(nx) + " " + n4(ny + r) + 'Z" style="fill:#111111;stroke:none"/>' +
+      ln(nx + r * 1.2, ny + r * 0.1, nx + r * 1.2 + 11 * k, ny + r * 0.1) + txt(nx + r * 1.6, ny - 0.4 * k, 1.4 * k, esc(c.nivel || "0.00"), "d2-amb-tx", "start", 0, tf) + "</g>";
+    return g + "</g>";
+  }
+  /* TRIÂNGULO DO REVESTIMENTO (símbolo de acabamento de parede): ponta para BAIXO com o código dentro, encostado na face da parede, dentro do ambiente,
+     girado para a parede (a base chata fica na parede, a ponta aponta para o ambiente). a = { x, y, ang (graus), cod } */
+  function svgAcabTri(lista, e, pena) {
+    var k = e.escala / 1000, s = "", w = 5 * k, h = 4.4 * k, rr = Math.max(w, h) / 2 + 0.5 * k, postos = [];
+    /* DESVIO: o triângulo nasce no meio da face, mas se cair em cima da etiqueta do ambiente (ou de outro triângulo) desliza ao longo da parede,
+       para um lado e para o outro, até achar lugar livre — sem sair da face (len). Sem lugar livre, fica onde nasceu. */
+    function livre(px, py) {
+      var i;
+      for (i = 0; i < etqCaixas.length; i++) { var b = etqCaixas[i], cx = Math.max(b[0], Math.min(px, b[2])), cy = Math.max(b[1], Math.min(py, b[3])); if ((px - cx) * (px - cx) + (py - cy) * (py - cy) < rr * rr) return false; }
+      for (i = 0; i < postos.length; i++) if (Math.pow(px - postos[i][0], 2) + Math.pow(py - postos[i][1], 2) < 4 * rr * rr) return false;
+      return true;
+    }
+    lista.forEach(function (a) {
+      if (!a || !isFinite(a.x) || !isFinite(a.y)) return;
+      var ang = +a.ang || 0, vira = Math.abs(ang) > 90 ? 180 : 0, of = h / 2 + 0.8 * k, nx = +a.nx || 0, ny = +a.ny || 0, px = a.x + nx * of, py = a.y + ny * of;   /* encostado na face: a base chata na parede, a ponta para o ambiente */
+      if (!livre(px, py)) {
+        var lim = isFinite(a.len) ? Math.max(0, a.len / 2 - w / 2) : 0, passo = 0.75 * k, ok = false;
+        for (var q = 1; q * passo <= lim && !ok; q++) [1, -1].some(function (sg) {
+          var qx = a.x + nx * of - ny * sg * q * passo, qy = a.y + ny * of + nx * sg * q * passo;
+          if (livre(qx, qy)) { px = qx; py = qy; ok = true; return true; } return false;
+        });
+      }
+      postos.push([px, py]);
+      s += '<g class="d2-acab-tri" data-cod="' + esc(a.cod) + '" transform="translate(' + n4(px) + " " + n4(py) + ") rotate(" + n4(ang) + ')">' +
+        '<path d="M' + n4(-w / 2) + " " + n4(-h / 2) + "L" + n4(w / 2) + " " + n4(-h / 2) + "L0 " + n4(h / 2) + 'Z" fill="#ffffff" stroke-width="' + n4(PX_FINA) + '" ' + NS + ' style="stroke:#111111"/>' +
+        txt(0, -h * 0.12, 1.6 * k, esc(a.cod), "d2-amb-tx", "middle", vira, 'style="fill:#111111"') + "</g>";
+    });
+    return s ? '<g class="d2-acab">' + s + "</g>" : "";
+  }
+  /* RODAPÉ DO ESTILO PISO: o contorno do ambiente menos o vão de cada porta (portas = [[x0,y0,x1,y1]] sobre a face; o rodapé não passa pela soleira).
+     Cada aresta é cortada nos intervalos das portas que caem sobre ela (colineares a 2 cm). Sem portas: o contorno fechado de sempre. */
+  function caminhoRodape(cont, portas) {
+    var d = "", n = cont.length, area = 0, i0;
+    for (i0 = 0; i0 < n; i0++) { var q0 = cont[i0], q1 = cont[(i0 + 1) % n]; area += q0[0] * q1[1] - q1[0] * q0[1]; }
+    var sgn = area >= 0 ? 1 : -1, DENTRO = 0.045;   /* a parede cortada é desenhada por cima da face: o rodapé corre 4,5 cm para DENTRO do ambiente para aparecer ao lado dela */
+    for (var i = 0; i < n; i++) {
+      var a = cont[i], b = cont[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy); if (!(L > 1e-6)) continue;
+      var ux = dx / L, uy = dy / L, cortes = [], ox = -uy * sgn * DENTRO, oy = ux * sgn * DENTRO;
+      (portas || []).forEach(function (p) {
+        var s0 = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy, s1 = (p[2] - a[0]) * ux + (p[3] - a[1]) * uy;
+        var d0 = Math.abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux), d1 = Math.abs((p[2] - a[0]) * uy - (p[3] - a[1]) * ux);
+        if (d0 > 0.02 || d1 > 0.02) return;
+        var lo = Math.max(0, Math.min(s0, s1)), hi = Math.min(L, Math.max(s0, s1)); if (hi - lo > 1e-4) cortes.push([lo, hi]);
+      });
+      cortes.sort(function (x, y) { return x[0] - y[0]; });
+      var cur = 0;
+      cortes.concat([[L, L]]).forEach(function (c) {
+        if (c[0] - cur > 1e-4) d += "M" + n4(a[0] + ox + ux * cur) + " " + n4(a[1] + oy + uy * cur) + "L" + n4(a[0] + ox + ux * c[0]) + " " + n4(a[1] + oy + uy * c[0]);
+        cur = Math.max(cur, c[1]);
+      });
+    }
+    return d;
   }
   /* ---------------------------------------------------- PAGINAÇÃO (no ambiente)
    * d.ambientes.paginacao = {
@@ -1019,11 +1148,25 @@
         if (q.t === "b") dB += dd; else if (q.t === "r") dR += dd; else dI += dd;
       });
       var g = '<g class="d2-pag' + (P.velha ? " d2-pag-velha" : "") + '" data-d2-pag="' + esc(P.id) + '" data-d2-pag-n="' + (P.pecas || []).length + '"><title>Duplo clique para alterar a paginação</title>';
+      /* PLANTA DE PISO (estilo "Paginação de piso", caderno executivo): as peças INTEIRAS em três cinzas (#D7D7D7 · #9A9A9A · #555555, alternados),
+         o rodapé em linha grossa laranja pelo contorno do ambiente e as duas setas ortogonais com o ponto de início. ⚠ Recorte e bolacha seguem SEM cor. */
+      if (evDe(e).piso) {
+        var ii = 0, fl = "";
+        (P.pecas || []).forEach(function (q) { if (!q || !q.pts || q.pts.length < 3 || q.t === "r" || q.t === "b") return; fl += '<path d="' + caminho(q.pts, true) + '" fill="' + CINZAS_PISO[(ii * 7 + (ii >> 2) * 5) % 3] + '" stroke="none" class="d2-pag-cinza"/>'; ii++; });
+        g += fl;
+        if (P.contorno && P.contorno.length >= 3) g += '<path d="' + caminhoRodape(P.contorno, P.portas) + '" fill="none" class="d2-pag-rodape" data-mm="1.1" stroke-width="4.2" ' + NS + ' style="stroke:' + COR_RODAPE + '"/>';
+      }
       if (dR) g += '<path d="' + dR + '" fill="none" class="d2-pag-rec"/>';
       if (dB) g += '<path d="' + dB + '" fill="none" class="d2-pag-bol"/>';
       if (dI + dR + dB) g += '<path d="' + dI + dR + dB + '" fill="none" class="d2-pag-pc" stroke-width="' + lj + '" ' + NS + (P.velha ? tracoK([1.2, 0.8], k) : "") + "/>";
       if (P.partida && isFinite(P.partida[0]) && isFinite(P.partida[1])) {
         var x = P.partida[0], y = P.partida[1], r = 1.4 * k;
+        if (evDe(e).piso) {   /* as duas setas ortogonais (direita e abaixo) e o ponto */
+          var La = 8 * k, ah = 1.6 * k;
+          g += '<g class="d2-pag-setas"><path d="M' + n4(x) + " " + n4(y) + "L" + n4(x + La) + " " + n4(y) + "M" + n4(x + La - ah) + " " + n4(y - ah * 0.6) + "L" + n4(x + La) + " " + n4(y) + "L" + n4(x + La - ah) + " " + n4(y + ah * 0.6) +
+               "M" + n4(x) + " " + n4(y) + "L" + n4(x) + " " + n4(y + La) + "M" + n4(x - ah * 0.6) + " " + n4(y + La - ah) + "L" + n4(x) + " " + n4(y + La) + "L" + n4(x + ah * 0.6) + " " + n4(y + La - ah) +
+               '" fill="none" stroke-width="' + n4(PX_NUCLEO) + '" ' + NS + ' style="stroke:#111111"/><circle cx="' + n4(x) + '" cy="' + n4(y) + '" r="' + n4(0.7 * k) + '" style="fill:#111111;stroke:none"/></g>';
+        }
         g += '<g class="d2-pag-part" data-d2-pag-part="1"><circle cx="' + n4(x) + '" cy="' + n4(y) + '" r="' + n4(r) + '" fill="none" stroke-width="' + n4(pena.marca || pena.vista) + '" ' + NS + "/>" +
              '<path d="M' + n4(x - 2 * r) + " " + n4(y) + "L" + n4(x + 2 * r) + " " + n4(y) + "M" + n4(x) + " " + n4(y - 2 * r) + "L" + n4(x) + " " + n4(y + 2 * r) + '" fill="none" stroke-width="' + n4(pena.vista) + '" ' + NS + "/></g>";
       }
@@ -1252,8 +1395,10 @@
           fill = "url(#d2p6-" + esc(pid) + ")";
         }
       }
+      /* PAREDE DO CADERNO: o corte da parede é branco (as camadas desenham as linhas por cima); só a parede EXISTENTE (chave "|fmt", meio-tom da fase) leva a hachura cinza-clara */
+      if (evDe(e).cam && /wall|parede/i.test(key)) fill = /\|fmt/.test(key) ? "url(#d2-hach-ex)" : "#ffffff";
       /* PREENCHIMENTO DO CORTE escolhido na vista: vale para a parede cortada (as outras categorias seguem o estilo de objeto) */
-      if (e.corteForcado && /wall|parede/i.test(key)) {
+      if (e.corteForcado && !evDe(e).cam && /wall|parede/i.test(key)) {
         fill = fillCorte(e.preenchimento);
         if (PREENCH_PADROES[e.preenchimento] && e.preenchimento !== "hachura" && !usados["_corte"]) { usados["_corte"] = 1; defs += defPreenchimento(e.preenchimento, k); }
       }
@@ -1713,7 +1858,7 @@
     cfg: acimaCfg, topo: acimaTopo, classificar: acimaClassificar, elegivel: acimaElegivel, tipoPode: acimaTipoPode, casco: casco, area: areaPol, retMin: retMin, peca: acimaPeca, cobertura: acimaCobertura, coberturaStat: function () { return _cobMemoStat; }, coberturaMemoLimpar: function () { _cobMemo.length = 0; _cobMemoStat.acertos = 0; _cobMemoStat.erros = 0; }, contornoDeTriangulos: contornoDeTriangulos, texto: acimaTexto, svg: svgAcima };
 
   var Desenho2D = {
-    FASE_SVG: FASE_SVG, Acima: Acima, TRACO_PX_POR_MM: TRACO_PX_POR_MM, tracoPx: tracoPx, tracoAttr: tracoAttr, tracoK: tracoK,
+    ESTILOS_VISTA: ESTILOS_VISTA, FASE_SVG: FASE_SVG, Acima: Acima, TRACO_PX_POR_MM: TRACO_PX_POR_MM, tracoPx: tracoPx, tracoAttr: tracoAttr, tracoK: tracoK,
     PENAS: PENAS, FATOR_PENA: FATOR_PENA, fatorPena: fatorPena, CONVENCOES: CONVENCOES, CONV_REFORMA: CONV_REFORMA, CONV_CD: CONV_CD, PREENCHIMENTOS: PREENCHIMENTOS, MARCAS_COTA: MARCAS_COTA, UNIDADES: UNIDADES, ESCALAS: ESCALAS, ESQUEMAS: ESQUEMAS,
     estiloPadrao: estiloPadrao, normEstilo: normEstilo, svgEleRef: svgEleRef,
     fmtNum: fmtNum, fmtMedida: fmtMedida, fmtCota: fmtCota, agrupar: agrupar,

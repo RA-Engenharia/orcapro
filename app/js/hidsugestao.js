@@ -48,7 +48,9 @@
     pesoPrio: 0.6,        // hid:ok m equivalentes por nível de prioridade da regra
     pesoA: 0.3,           // hid:ok peso da distância da partida (o mais perto ganha quando o cursor está parado na partida)
     raioIma: 0.35,        // hid:ok m: cursor a menos disto de um destino → ele ganha (o ímã "puxa")
-    vertical: 0.02        // hid:ok m: projeção horizontal abaixo disto = tubo vertical (tubo de queda)
+    vertical: 0.02,       // hid:ok m: projeção horizontal abaixo disto = tubo vertical (tubo de queda)
+    descidaPonto: 0.15,   // hid:ok m: tubo em pé a menos disto (em planta e na cota) de um ponto de louça é a descida dele, não coluna
+    pontoLigado: 0.03     // hid:ok m: ponta de tubo a menos disto (soma |dx|+|dy|+|dz|) do ponto da louça = o ponto já está ligado
   };
 
   function ehCaixaSif(peca) { return /^caixa_sifonada/.test(txt(peca)); }
@@ -64,10 +66,65 @@
     return m;
   }
 
-  /* A = { tipo, x, y, z, dn, peca?, id?, trecho? } (o ponto de partida do traço); o = { sistema, dn, excluir: {idTrecho:1}, cursor:{x,z} } */
+  /* ÍMÃ DA ÁGUA FRIA E DA QUENTE (20/12/2026, requisito de uso: ímã da água fria e da quente). Na água a curva de 90° é a de
+     sempre e a água não tem declividade: o que muda é QUEM liga em quem.
+       · saindo do PONTO DA LOUÇA (aparelho) ou de uma peça → o tubo do MESMO sistema: deitado (o ramal — entra com tê, 1º lugar) ou em pé (a
+         coluna, 2º lugar). A rota é a do Ligar A → B da água (js/biminstui.js _opcoesLigacao → HidMao.ligarParede: embutida pela parede).
+       · saindo da PONTA de um tubo → os PONTOS DAS LOUÇAS ainda livres do mesmo sistema (o sub-ramal que vai a cada aparelho). Tubo → tubo
+         não: na água a tela liga tubo a tubo à mão (a rota automática levaria à faixa do ramal da parede).
+     Os pontos das louças vêm de fora (o = { conectores: BimInst.conectoresDoEstado(...) }): o motor não avalia família. Ponto "livre" = sem
+     ponta de tubo do mesmo sistema a menos de G.pontoLigado dele. */
+  var SIS_AGUA = { agua_fria: 1, agua_quente: 1 };
+  function ehAgua(sis) { return SIS_AGUA[txt(sis)] === 1; }
+  function pontoLigado(ins, c, sis) {
+    return arr(ins.trechos).some(function (t) {
+      if (!t || t.sistema !== sis || !t.p1 || !t.p2) return false;
+      return [t.p1, t.p2].some(function (p) { return Math.abs(p.x - c.x) + Math.abs(p.y - c.y) + Math.abs(p.z - c.z) <= G.pontoLigado; });
+    });
+  }
+  function candidatosAgua(estado, A, o, sis) {
+    var out = [], ins = (estado && estado.instalacoes) || {}, excl = o.excluir || {}, cur = o.cursor || null;
+    var deTubo = A.tipo === "ponta" || A.tipo === "meio" || A.tipo === "vertical";
+    if (deTubo) {
+      /* da ponta do tubo → os pontos livres das louças do mesmo sistema */
+      arr(o.conectores).forEach(function (c) {
+        if (!c || c.sistema !== sis || c.famInst == null || !isFinite(c.x) || !isFinite(c.z)) return;
+        if (c.papel === "saida" || c.papel === "respiro") return;   /* a água ENTRA no aparelho: a saída (dreno, ladrão) não é destino */
+        if (pontoLigado(ins, c, sis)) return;
+        out.push({ alvo: { tipo: "aparelho", famInst: c.famInst, x: c.x, y: c.y, z: c.z, dn: c.dn, parede: c.parede || null, sistema: c.sistema, nome: c.nome },
+                   P: { x: c.x, y: num(c.y, 0), z: c.z }, prio: 0, rot: "ponto " + txt(c.nome || "do aparelho") + " (" + txt(c.famInst) + ")" });
+      });
+      return out;
+    }
+    /* do ponto da louça (ou de uma peça) → o ramal (tê no corpo) e a coluna do mesmo sistema */
+    arr(ins.trechos).forEach(function (t) {
+      if (!t || t.sistema !== sis || excl[t.id] || !t.p1 || !t.p2) return;
+      var dnTb = num(t.dn, 0), dx = t.p2.x - t.p1.x, dz = t.p2.z - t.p1.z, Lh = hyp(dx, dz);
+      if (Lh <= G.vertical) {   /* COLUNA (tubo em pé) — um toco curto (a descida embutida de outro ponto) não é coluna */
+        if (Math.abs(t.p2.y - t.p1.y) < 0.5) return;   // hid:ok 0,5 m: toco vertical de ponto não é coluna
+        var yB = Math.min(t.p1.y, t.p2.y), yT = Math.max(t.p1.y, t.p2.y), yP = Math.max(yB, Math.min(yT, num(A.y, yB)));
+        /* a DESCIDA EMBUTIDA de um ponto (o tê no ramal desce pela parede até a louça) não é coluna: ela termina num ponto de louça —
+           achado na suíte: a descida de 62 cm do lavatório recém-ligado virava "coluna" para o chuveiro */
+        var desce = arr(o.conectores).some(function (c) { return c && c.sistema === sis && hyp(c.x - t.p1.x, c.z - t.p1.z) <= G.descidaPonto && num(c.y, 0) >= yB - G.descidaPonto && num(c.y, 0) <= yT + G.descidaPonto; });
+        if (desce) return;
+        out.push({ alvo: { tipo: "vertical", trecho: t.id, x: t.p1.x, y: yP, z: t.p1.z, dn: dnTb }, P: { x: t.p1.x, y: yP, z: t.p1.z }, prio: 1, rot: "coluna " + t.id + " (DN " + dnTb + ")", yBase: yB });
+        return;
+      }
+      if (Lh < 2 * G.margemPonta + G.passoMeio) return;
+      var ux = dx / Lh, uz = dz / Lh, ref = cur || A, s = (ref.x - t.p1.x) * ux + (ref.z - t.p1.z) * uz;
+      s = Math.max(G.margemPonta, Math.min(Lh - G.margemPonta, s)); s = Math.round(s / G.passoMeio) * G.passoMeio;
+      s = Math.max(G.margemPonta, Math.min(Lh - G.margemPonta, s));
+      var f = s / Lh, P = { x: r4(t.p1.x + dx * f), y: r4(t.p1.y + (t.p2.y - t.p1.y) * f), z: r4(t.p1.z + dz * f) };
+      out.push({ alvo: { tipo: "meio", trecho: t.id, x: P.x, y: P.y, z: P.z, dn: dnTb }, P: P, prio: 0, rot: "ramal " + t.id + " (DN " + dnTb + ")" });
+    });
+    return out;
+  }
+
+  /* A = { tipo, x, y, z, dn, peca?, id?, trecho? } (o ponto de partida do traço); o = { sistema, dn, excluir: {idTrecho:1}, cursor:{x,z}, conectores? } */
   function candidatos(estado, A, o) {
     o = o || {}; var out = [], sis = txt(o.sistema || "esgoto"), ins = (estado && estado.instalacoes) || {}, H = HB();
-    if (!A || sis !== "esgoto") return out;   /* esgoto primeiro (o pedido); água e pluvial ficam no traço de sempre */
+    if (A && ehAgua(sis)) return candidatosAgua(estado, A, o, sis);
+    if (!A || sis !== "esgoto") return out;   /* pluvial fica no traço de sempre */
     var dnT = num(o.dn, num(A.dn, 0)), saiDaCaixa = A.tipo === "peca" && (ehCaixaSif(A.peca) || ehRaloSif(A.peca));
     var dnCx = dnEntradaCaixa(estado), ramalDescarga = !saiDaCaixa && dnT > 0 && dnCx != null && dnT <= dnCx;
     var excl = o.excluir || {}, yA = num(A.y, 0), cur = o.cursor || null;
@@ -175,7 +232,7 @@
     return true;
   }
 
-  var HidSugestao = { G: G, candidatos: candidatos, escolher: escolher, chave: chave, segmentos: segmentos, angulosPlanta: angulosPlanta, dnEntradaCaixa: dnEntradaCaixa, enterLivre: enterLivre };
+  var HidSugestao = { G: G, SIS_AGUA: SIS_AGUA, candidatos: candidatos, escolher: escolher, chave: chave, segmentos: segmentos, angulosPlanta: angulosPlanta, dnEntradaCaixa: dnEntradaCaixa, enterLivre: enterLivre };
   global.HidSugestao = HidSugestao;
   if (typeof module !== "undefined" && module.exports) module.exports = HidSugestao;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

@@ -100,6 +100,14 @@
       transpasse: 0.50,         // fração desejada (meia peça = 50 %)
       transpasseMin: DIRETRIZ.transpasseMin,
       recorteMin: 0.15,         // m — peça mais estreita/baixa aceitável (PARÂMETRO RA)
+      /* O QUE FAZER QUANDO A ALTURA NÃO FECHA EM FIADAS DE 90 cm e a última sai menor que recorteMin:
+         "dividir" (padrão, o comportamento de sempre): as duas últimas fiadas dividem a soma por igual
+            (2,80 m sai 90 / 90 / ≈49 / ≈49);
+         "cinta": só fiadas inteiras; a sobra menor que recorteMin vai para a cinta de respaldo moldada
+            (a cinta cresce até a sobra);
+         "topo": fiadas inteiras e uma só fiada recortada no topo, com no mínimo recorteMin (a fiada de
+            baixo dela cede o que falta — não existe jeito de ter uma só recortada e fechar a altura). */
+      fiadaAcerto: "dividir",
       distJuntaCantoVao: 0.15,  // m — junta afastada do canto do vão (PARÂMETRO RA)
       serra: 0.005,             // m perdidos por corte (disco)
       pilarete: { largura: 0.20, espMax: DIRETRIZ.espacamentoEstruturaMax, portaSempre: true, janelaMin: 1.20, esperaFundacao: 0.50 },
@@ -192,6 +200,147 @@
   }
 
   /* ------------------------------------------------------------------
+   * TOPO INCLINADO (parede sob telhado de uma água ou duas águas).
+   * perfil = [{x0, x1, y0, y1}] — x local de 0 a L (a partir do eixo inicial),
+   * y a partir da BASE da parede. Segmentos contíguos; fora deles vale o valor
+   * da ponta mais próxima. Parede sem perfil = topo horizontal (tudo como antes).
+   * ------------------------------------------------------------------ */
+  function interpSeg(s, x) { var d = s.x1 - s.x0; return d > 1e-12 ? s.y0 + (s.y1 - s.y0) * (x - s.x0) / d : s.y0; }
+  function lerPerfil(pf, L) {
+    if (!Array.isArray(pf) || !pf.length) return null;
+    var seg = [];
+    pf.forEach(function (s) {
+      if (!s) return;
+      var x0 = +s.x0, x1 = +s.x1, y0 = +s.y0, y1 = +s.y1;
+      if (!isFinite(x0) || !isFinite(x1) || !isFinite(y0) || !isFinite(y1) || x1 <= x0) return;
+      var o = { x0: x0, x1: x1, y0: y0, y1: y1 }, a = Math.max(0, x0), b = Math.min(L, x1);
+      if (b - a < 1e-6) return;
+      seg.push({ x0: a, x1: b, y0: Math.max(0, interpSeg(o, a)), y1: Math.max(0, interpSeg(o, b)) });
+    });
+    seg.sort(function (p, q) { return p.x0 - q.x0; });
+    var out = [], fim = 0;
+    seg.forEach(function (s, i) {
+      if (i > 0 && s.x0 < fim - 1e-9) { var cut = { x0: s.x0, x1: s.x1, y0: s.y0, y1: s.y1 }; s = { x0: fim, x1: s.x1, y0: Math.max(0, interpSeg(cut, fim)), y1: s.y1 }; }
+      if (s.x1 - s.x0 < 1e-6) return;
+      out.push(s); fim = s.x1;
+    });
+    return out.length ? out : null;
+  }
+  function perfilMaxMin(pf) {
+    var mx = -Infinity, mn = Infinity;
+    pf.forEach(function (s) { mx = Math.max(mx, s.y0, s.y1); mn = Math.min(mn, s.y0, s.y1); });
+    return { max: mx, min: mn };
+  }
+  function deslocarPerfil(pf, d) { return pf.map(function (s) { return { x0: s.x0, x1: s.x1, y0: Math.max(0, s.y0 - d), y1: Math.max(0, s.y1 - d) }; }); }
+  function hPerfil(pf, x) {
+    var prev = null;
+    for (var i = 0; i < pf.length; i++) {
+      var s = pf[i];
+      if (x < s.x0 - 1e-9) return prev ? prev.y1 : s.y0;
+      if (x <= s.x1 + 1e-9) return interpSeg(s, x);
+      prev = s;
+    }
+    return prev ? prev.y1 : 0;
+  }
+  /* trechos contíguos que cobrem EXATAMENTE [xa, xb] (buraco e pontas ficam com o valor vizinho) */
+  function segsEm(pf, xa, xb) {
+    var out = [], cur = xa, ult = null;
+    function ate(x, f) { if (x > cur + 1e-9) { out.push({ a: cur, b: x, fa: f, fb: f }); cur = x; } }
+    for (var i = 0; i < pf.length && cur < xb - 1e-9; i++) {
+      var s = pf[i]; if (s.x1 <= cur + 1e-9) { ult = s; continue; }
+      if (s.x0 > cur + 1e-9) ate(Math.min(s.x0, xb), ult ? ult.y1 : s.y0);
+      if (cur >= xb - 1e-9) break;
+      var a = Math.max(cur, s.x0), b = Math.min(xb, s.x1);
+      if (b > a + 1e-9) { out.push({ a: a, b: b, fa: interpSeg(s, a), fb: interpSeg(s, b) }); cur = b; }
+      ult = s;
+    }
+    if (cur < xb - 1e-9) ate(xb, ult ? ult.y1 : (pf.length ? pf[pf.length - 1].y1 : 0));
+    return out;
+  }
+  function limpaPoly(p) {
+    var a = p.filter(function (q, i) { var u = p[(i + p.length - 1) % p.length]; return Math.abs(q[0] - u[0]) > 1e-9 || Math.abs(q[1] - u[1]) > 1e-9; }), mudou = true;
+    while (mudou && a.length > 3) {
+      mudou = false;
+      for (var i = 0; i < a.length; i++) {
+        var u = a[(i + a.length - 1) % a.length], q = a[i], v = a[(i + 1) % a.length];
+        if (Math.abs((q[0] - u[0]) * (v[1] - u[1]) - (q[1] - u[1]) * (v[0] - u[0])) < 1e-10) { a.splice(i, 1); mudou = true; break; }
+      }
+    }
+    return a;
+  }
+  function areaPoly(p) { var s = 0; for (var i = 0; i < p.length; i++) { var q = p[(i + 1) % p.length]; s += p[i][0] * q[1] - q[0] * p[i][1]; } return Math.abs(s) / 2; }
+  /* O retângulo r ({x,y,w,h}) cortado pelo perfil (só fica o que está ABAIXO dele; `desc` baixa o perfil).
+     tipo: "inteiro" (o perfil passa por cima), "fora" (o perfil passa por baixo), "corte" (polígono em pts,
+     hEsq/hDir = altura nas duas pontas do retângulo, hMax = a maior altura que sobra). */
+  function recortarPerfil(r, pf, desc) {
+    desc = desc || 0;
+    var xa = r.x, xb = r.x + r.w, yb = r.y, yt = r.y + r.h, ch = [], sg = segsEm(pf, xa, xb);
+    function put(x, y) { y = Math.min(yt, Math.max(yb, y)); var u = ch[ch.length - 1]; if (u && Math.abs(u[0] - x) < 1e-9 && Math.abs(u[1] - y) < 1e-9) return; ch.push([x, y]); }
+    sg.forEach(function (s) {
+      var fa = s.fa - desc, fb = s.fb - desc, ts = [];
+      put(s.a, fa);
+      [yb, yt].forEach(function (lv) { if ((fa - lv) * (fb - lv) < 0) ts.push((lv - fa) / (fb - fa)); });
+      ts.sort(function (p, q) { return p - q; });
+      ts.forEach(function (t) { put(s.a + t * (s.b - s.a), fa + t * (fb - fa)); });
+      put(s.b, fb);
+    });
+    var hMax = 0, todos = true;
+    ch.forEach(function (p) { hMax = Math.max(hMax, p[1] - yb); if (p[1] < yt - 1e-6) todos = false; });
+    if (!ch.length || hMax <= 1e-6) return { tipo: "fora", hMax: 0 };
+    var hE = ch[0][1] - yb, hD = ch[ch.length - 1][1] - yb;
+    if (todos) return { tipo: "inteiro", hMax: r.h, hEsq: r.h, hDir: r.h };
+    var pts = limpaPoly(ch.concat([[xb, yb], [xa, yb]])), x0c = Infinity, x1c = -Infinity;
+    ch.forEach(function (p) { if (p[1] > yb + 1e-6) { x0c = Math.min(x0c, p[0]); x1c = Math.max(x1c, p[0]); } });
+    return { tipo: "corte", pts: pts, area: areaPoly(pts), hMax: hMax, hEsq: hE, hDir: hD, chain: ch, x0c: isFinite(x0c) ? x0c : xa, x1c: isFinite(x1c) ? x1c : xb };
+  }
+  function integMin(h1, h2, dx, cap) {
+    if (h1 <= cap && h2 <= cap) return (h1 + h2) / 2 * dx;
+    if (h1 >= cap && h2 >= cap) return cap * dx;
+    var xc = (cap - h1) / (h2 - h1) * dx;
+    return h1 < cap ? (h1 + cap) / 2 * xc + cap * (dx - xc) : cap * xc + (cap + h2) / 2 * (dx - xc);
+  }
+  /* ∫ min(altura, cap) dx ao longo de uma cadeia [[x, y]...] com base yb */
+  function areaAteCap(ch, yb, cap) { var a = 0; for (var i = 0; i < ch.length - 1; i++) { var dx = ch[i + 1][0] - ch[i][0]; if (dx > 0) a += integMin(ch[i][1] - yb, ch[i + 1][1] - yb, dx, cap); } return a; }
+  function areaPerfil(pf, xa, xb) { var a = 0; segsEm(pf, xa, xb).forEach(function (s) { a += (s.fa + s.fb) / 2 * (s.b - s.a); }); return a; }
+  function compPerfil(pf, xa, xb) { var c = 0; segsEm(pf, xa, xb).forEach(function (s) { c += Math.sqrt(Math.pow(s.b - s.a, 2) + Math.pow(s.fb - s.fa, 2)); }); return c; }
+  function minPerfil(pf, xa, xb) { var m = Infinity; segsEm(pf, xa, xb).forEach(function (s) { m = Math.min(m, s.fa, s.fb); }); return m; }
+  /* comprimento de [xa, xb] onde o perfil fica acima de `lim` */
+  function medidaAcima(pf, xa, xb, lim) {
+    var m = 0;
+    segsEm(pf, xa, xb).forEach(function (s) {
+      var d = s.b - s.a, u = s.fa - lim, v = s.fb - lim;
+      if (u >= 0 && v >= 0) m += d; else if (u > 0 && v < 0) m += d * u / (u - v); else if (u < 0 && v > 0) m += d * v / (v - u);
+    });
+    return m;
+  }
+  /* área da UNIÃO de formas {x0, x1, lo(x), hi(x)} (faixas de reforço sob perfil): varredura em faixas
+     verticais; dentro de cada faixa o comprimento da união é linear por trechos, e a regra do ponto médio
+     com 12 subfaixas o integra com erro desprezível. */
+  function areaUniaoFormas(formas, pf) {
+    if (!formas.length) return 0;
+    var xs = [];
+    formas.forEach(function (f) { xs.push(f.x0, f.x1); });
+    pf.forEach(function (s) { xs.push(s.x0, s.x1); });
+    xs.sort(function (a, b) { return a - b; });
+    var area = 0;
+    for (var i = 0; i < xs.length - 1; i++) {
+      var xa = xs[i], xb = xs[i + 1]; if (xb - xa <= 1e-9) continue;
+      var N = 12, dx = (xb - xa) / N;
+      for (var k = 0; k < N; k++) {
+        var xm = xa + (k + 0.5) * dx, iv = [];
+        formas.forEach(function (f) { if (xm > f.x0 && xm < f.x1) { var lo = f.lo(xm), hi = f.hi(xm); if (hi > lo) iv.push([lo, hi]); } });
+        iv.sort(function (a, b) { return a[0] - b[0]; });
+        var tot = 0, cs = -Infinity, ce = -Infinity;
+        iv.forEach(function (v) { if (v[0] > ce) { if (ce > cs) tot += ce - cs; cs = v[0]; ce = v[1]; } else if (v[1] > ce) ce = v[1]; });
+        if (ce > cs) tot += ce - cs;
+        area += tot * dx;
+      }
+    }
+    return area;
+  }
+  function pt4(p) { return [r4(p[0]), r4(p[1])]; }
+
+  /* ------------------------------------------------------------------
    * Normaliza a parede.
    *  parede = { id, nome, comprimento (eixo a eixo), altura, espessura (cm ou m),
    *    vaos: [{ id, tipo:'porta'|'janela', x, y, w, h }]   (x a partir do eixo inicial)
@@ -225,7 +374,16 @@
     var L = Math.max(0, num(p.comprimento));
     var H = Math.max(0, num(p.altura));
     var topo = p.topo === "encunhamento" ? "encunhamento" : "cinta";
-    var Hutil = topo === "encunhamento" ? Math.max(0, H - Math.max(cfg.encunhamento, DIRETRIZ.encunhamentoMin)) : H;
+    /* TOPO INCLINADO: com perfil, a altura da parede é o MÁXIMO dele (as fiadas sobem até lá e o resto é
+       recortado); perfil horizontal (diferença < 5 mm) não é perfil — vale a altura e o comportamento de sempre. */
+    var perfilNom = lerPerfil(p.topoPerfil, L), perfilUtil = null, areaNom = null, enc = Math.max(cfg.encunhamento, DIRETRIZ.encunhamentoMin);
+    if (perfilNom) {
+      var mm = perfilMaxMin(perfilNom);
+      if (mm.max - mm.min < 0.005) perfilNom = null;
+      else { H = mm.max; areaNom = areaPerfil(perfilNom, 0, L); }
+    }
+    var Hutil = topo === "encunhamento" ? Math.max(0, H - enc) : H;
+    if (perfilNom) { perfilUtil = topo === "encunhamento" ? deslocarPerfil(perfilNom, enc) : perfilNom; Hutil = perfilMaxMin(perfilUtil).max; }
     var vaos = (p.vaos || []).map(function (v, i) {
       var tipo = String(v.tipo || "").toLowerCase().indexOf("port") === 0 ? "porta" : "janela";
       var y = Math.max(0, num(v.y)); if (tipo === "porta") y = 0;
@@ -235,7 +393,9 @@
       id: p.id != null ? String(p.id) : "PAR", nome: p.nome || "", comprimento: L, altura: H, Hutil: Hutil, esp: esp,
       cat: CATALOGO[esp], vaos: vaos, ini: lerExtremidade(p.ini, "ini"), fim: lerExtremidade(p.fim, "fim"),
       tees: (p.tees || []).map(function (x) { return num(x); }).filter(function (x) { return x > 0 && x < L; }),
-      topo: topo, externa: !!p.externa
+      topo: topo, externa: !!p.externa,
+      perfilNom: perfilNom, perfil: perfilUtil, areaNom: areaNom,
+      acerto: ["dividir", "cinta", "topo"].indexOf(cfg.fiadaAcerto) >= 0 ? cfg.fiadaAcerto : "dividir"
     };
   }
 
@@ -255,7 +415,10 @@
    * retirado, concretadas com as faces como fôrma).
    * ------------------------------------------------------------------ */
   function planejarReforcos(P, cfg) {
-    var avisos = [], b = cfg.pilarete.largura, L = P.comprimento, H = P.Hutil;
+    var avisos = [], b = cfg.pilarete.largura, L = P.comprimento, H = P.Hutil, perf = P.perfil || null;
+    /* altura do topo no ponto x (topo inclinado) e espessura VERTICAL da cinta de respaldo (o modo "cinta" de
+       fiadaAcerto a faz crescer até a sobra de altura) */
+    var hT = function (x) { return perf ? hPerfil(perf, x) : H; }, hCinta = P.cintaAlt || cfg.cinta.altura;
     var centros = [];   // {c, motivo, fixo}
     function add(c, motivo, dono) {
       for (var i = 0; i < centros.length; i++) if (Math.abs(centros[i].c - c) < b - TOL) { if (centros[i].motivo.indexOf(motivo) < 0) centros[i].motivo += " + " + motivo; return; }
@@ -310,7 +473,15 @@
     centros.sort(function (a, b2) { return a.c - b2.c; });
     var pilaretes = centros.map(function (p, i) {
       var x0 = Math.max(-P.ini.espOutro / 2, p.c - b / 2), x1 = Math.min(L + P.fim.espOutro / 2, p.c + b / 2);
-      return { id: "PL" + (i + 1), tipo: "pilarete", x: r4(x0), y: 0, w: r4(x1 - x0), h: r4(H), motivo: p.motivo, dono: p.dono };
+      var pl = { id: "PL" + (i + 1), tipo: "pilarete", x: r4(x0), y: 0, w: r4(x1 - x0), h: r4(H), motivo: p.motivo, dono: p.dono };
+      /* o pilarete sobe até o topo: com o telhado inclinado o topo dele é inclinado (hMed = altura média, a do aço) */
+      if (perf) {
+        var cr = recortarPerfil({ x: pl.x, y: 0, w: pl.w, h: H }, perf);
+        if (cr.tipo === "corte") { pl.h = r4(cr.hMax); pl.hMed = r4(cr.area / Math.max(pl.w, 1e-9)); pl.hEsq = r4(cr.hEsq); pl.hDir = r4(cr.hDir); pl.pts = cr.pts.map(pt4); pl.inclinada = true; }
+        else if (cr.tipo === "inteiro") pl.hMed = pl.h;
+        else { pl.hMed = 0; pl.h = 0; }
+      }
+      return pl;
     });
     if (P.cat.concreto < 0.10 - 1e-9 && pilaretes.length) avisos.push("A peça de " + P.esp + " cm não aceita pilar embutido (núcleo de " + Math.round(P.cat.nucleo * 100) + " cm, abaixo dos 10 cm da NBR 6118). Use 13 cm ou mais, ou estrutura externa à parede.");
 
@@ -318,10 +489,10 @@
     var vergas = [], contravergas = [], xmin = -P.ini.espOutro / 2, xmax = L + P.fim.espOutro / 2;
     P.vaos.forEach(function (v) {
       var ap = Math.max(cfg.verga.apoioMin, cfg.verga.apoioFrac * v.w);
-      var y0 = v.y + v.h, hv = cfg.verga.altura;
+      var y0 = v.y + v.h, hv = cfg.verga.altura, Hloc = hT(v.x + v.w / 2);
       var item = { id: "V-" + v.id, tipo: "verga", vao: v.id, vaoW: r3(v.w), apoio: r3(ap), x: r4(Math.max(xmin, v.x - ap)), y: r4(y0), h: r4(hv) };
       item.w = r4(Math.min(xmax, v.x + v.w + ap) - item.x);
-      if (y0 + hv > H - cfg.cinta.altura + TOL) { item.naCinta = true; item.nota = "Topo do vão encosta na cinta de respaldo: a verga é a própria cinta (armadura somada no cálculo)."; }
+      if (y0 + hv > Hloc - hCinta + TOL) { item.naCinta = true; item.nota = "Topo do vão encosta na cinta de respaldo: a verga é a própria cinta (armadura somada no cálculo)."; }
       if (v.w > cfg.verga.vaoMaxVerga + TOL) { item.viga = true; item.nota = (item.nota ? item.nota + " " : "") + "Vão de " + v.w.toFixed(2).replace(".", ",") + " m passa de " + cfg.verga.vaoMaxVerga.toFixed(2).replace(".", ",") + " m: dimensionar como VIGA."; }
       if (v.x - ap < xmin - TOL || v.x + v.w + ap > xmax + TOL) avisos.push("Verga do " + v.id + " sem apoio completo de um dos lados (vão perto da ponta) — ancorar no pilarete.");
       vergas.push(item);
@@ -348,9 +519,23 @@
     vergas = fundir(vergas); contravergas = fundir(contravergas);
 
     var cintas = [];
-    if (P.topo === "cinta") cintas.push({ id: "CR", tipo: "cinta", nome: "cinta de respaldo", x: r4(xmin), y: r4(H - cfg.cinta.altura), w: r4(xmax - xmin), h: r4(cfg.cinta.altura) });
+    if (P.topo === "cinta") {
+      var cr0 = { id: "CR", tipo: "cinta", nome: "cinta de respaldo", x: r4(xmin), y: r4(H - hCinta), w: r4(xmax - xmin), h: r4(hCinta) };
+      if (perf) {
+        /* CINTA INCLINADA: acompanha o telhado — faixa de espessura vertical hCinta logo abaixo do topo.
+           y = o ponto mais baixo da face de baixo; h = a espessura vertical; pts = o polígono; compReal = o
+           comprimento ao longo da inclinação (o aço corre por ela). */
+        var topoCh = [];
+        segsEm(perf, xmin, xmax).forEach(function (s) { if (!topoCh.length || Math.abs(topoCh[topoCh.length - 1][0] - s.a) > 1e-9 || Math.abs(topoCh[topoCh.length - 1][1] - s.fa) > 1e-9) topoCh.push([s.a, s.fa]); topoCh.push([s.b, s.fb]); });
+        var baixoCh = topoCh.map(function (p) { return [p[0], Math.max(0, p[1] - hCinta)]; }).reverse(), polyC = limpaPoly(topoCh.concat(baixoCh));
+        var yMinC = Infinity, yMaxC = 0; topoCh.forEach(function (p) { yMinC = Math.min(yMinC, Math.max(0, p[1] - hCinta)); yMaxC = Math.max(yMaxC, p[1]); });
+        cr0.y = r4(yMinC); cr0.yTopo = r4(yMaxC); cr0.pts = polyC.map(pt4); cr0.area = r4(areaPoly(polyC)); cr0.compReal = r4(compPerfil(perf, xmin, xmax));
+        cr0.hEsq = r4(hT(xmin)); cr0.hDir = r4(hT(xmax)); cr0.inclinada = true;
+      }
+      cintas.push(cr0);
+    }
     (cfg.cinta.intermediarias || []).forEach(function (y, i) {
-      y = num(y); if (y > 0.3 && y < H - cfg.cinta.altura - 0.3) cintas.push({ id: "CI" + (i + 1), tipo: "cinta", nome: "cinta intermediária", x: r4(xmin), y: r4(y), w: r4(xmax - xmin), h: r4(cfg.cinta.altura) });
+      y = num(y); if (y > 0.3 && y < H - hCinta - 0.3) cintas.push({ id: "CI" + (i + 1), tipo: "cinta", nome: "cinta intermediária", x: r4(xmin), y: r4(y), w: r4(xmax - xmin), h: r4(cfg.cinta.altura) });
     });
     // grampos de ligação (SiNAT 019: a cada fiada, ancorados ≥ 15 cm)
     var ligacoes = [];
@@ -454,19 +639,35 @@
     var P = lerParede(parede, cfg);
     var avisos = [];
     if (P.comprimento < 0.05 || P.Hutil < 0.05) return vazio(P, cfg);
-    var ref = planejarReforcos(P, cfg);
-    avisos = avisos.concat(ref.avisos);
 
-    // fiadas (alturas)
+    // fiadas (alturas) — até a altura MÁXIMA do topo; o que passar do telhado é recortado depois
     var fiadasY = [], y = 0;
     while (y < P.Hutil - 0.005) { var h = Math.min(P0, P.Hutil - y); fiadasY.push({ y: y, h: h }); y += h + j; }
-    var ult = fiadasY[fiadasY.length - 1];
+    var ult = fiadasY[fiadasY.length - 1], acertoAplicado = null, avisosAcerto = [];   // o aviso do acerto entra DEPOIS dos dos reforços (a ordem de sempre)
     if (ult && ult.h < cfg.recorteMin - TOL && fiadasY.length > 1) {
-      // última fiada fina demais: divide a sobra entre as duas últimas (as duas recortadas, iguais)
-      var pen = fiadasY[fiadasY.length - 2], soma = pen.h + ult.h;
-      pen.h = r4(soma / 2); ult.y = r4(pen.y + pen.h + j); ult.h = r4(soma / 2);
-      avisos.push("Altura útil de " + P.Hutil.toFixed(3).replace(".", ",") + " m não fecha em fiadas inteiras: as duas últimas fiadas saem com " + Math.round(soma / 2 * 100) + " cm (para nenhuma ficar com menos de " + Math.round(cfg.recorteMin * 100) + " cm). Altura modular mais próxima: " + (Math.round(P.Hutil / Mv) * Mv - j).toFixed(3).replace(".", ",") + " m.");
+      var pen = fiadasY[fiadasY.length - 2], soma = pen.h + ult.h, txtH = P.Hutil.toFixed(3).replace(".", ",");
+      var modular = (Math.round(P.Hutil / Mv) * Mv - j).toFixed(3).replace(".", ","), minCm = Math.round(cfg.recorteMin * 100);
+      if (P.acerto === "cinta") {
+        /* só fiadas inteiras: a sobra (a junta mais a fiada fina) vai para a cinta de respaldo moldada, que cresce */
+        var sobra = r4(P.Hutil - (pen.y + pen.h));
+        fiadasY.pop();
+        P.cintaAlt = Math.max(cfg.cinta.altura, sobra);
+        acertoAplicado = "cinta";
+        avisosAcerto.push("Altura útil de " + txtH + " m não fecha em fiadas inteiras: ficam só fiadas inteiras e a sobra de " + Math.round(sobra * 100) + " cm vai para a cinta de respaldo moldada (" + Math.round(P.cintaAlt * 100) + " cm de altura). Altura modular mais próxima: " + modular + " m.");
+      } else if (P.acerto === "topo") {
+        /* uma só fiada recortada no topo, com o mínimo: a de baixo dela cede o que falta */
+        pen.h = r4(soma - cfg.recorteMin); ult.y = r4(pen.y + pen.h + j); ult.h = r4(cfg.recorteMin);
+        acertoAplicado = "topo";
+        avisosAcerto.push("Altura útil de " + txtH + " m não fecha em fiadas inteiras: a fiada do topo sai com " + minCm + " cm (o mínimo) e a de baixo com " + Math.round(pen.h * 100) + " cm. Altura modular mais próxima: " + modular + " m.");
+      } else {
+        // última fiada fina demais: divide a sobra entre as duas últimas (as duas recortadas, iguais)
+        pen.h = r4(soma / 2); ult.y = r4(pen.y + pen.h + j); ult.h = r4(soma / 2);
+        acertoAplicado = "dividir";
+        avisosAcerto.push("Altura útil de " + txtH + " m não fecha em fiadas inteiras: as duas últimas fiadas saem com " + Math.round(soma / 2 * 100) + " cm (para nenhuma ficar com menos de " + minCm + " cm). Altura modular mais próxima: " + modular + " m.");
+      }
     }
+    var ref = planejarReforcos(P, cfg);
+    avisos = avisos.concat(ref.avisos, avisosAcerto);
 
     /* Uma fiada inteira: trechos entre vãos, cada um pela programação
        dinâmica. Devolve as peças, as juntas (para a fiada de cima), o custo
@@ -571,26 +772,61 @@
       }
       sol[r] = cur;
     }
-    var pecas = [], fiadas = [], nId = 0;
+    /* TOPO INCLINADO — depois de paginar cada fiada em retângulos (as juntas e o transpasse já estão resolvidos),
+       o perfil do telhado recorta: peça inteira acima dele SAI; a que ele corta vira peça de corte inclinado
+       (polígono em `pts`, área/peso proporcionais); a ponta com menos de recorteMin de altura não é peça — é
+       ENCHIMENTO da cinta de respaldo (concreto). ⚠ As juntas ficam onde estavam: recortar depois mantém a
+       amarração de 33 % que a programação já garantiu. */
+    var pecas = [], fiadas = [], nId = 0, enchimentos = [], nFora = 0, nCorte = 0, hCintaQ = P.cintaAlt || cfg.cinta.altura, enchExtra = 0;
     sol.forEach(function (s) {
-      s.pecas.forEach(function (pc) { nId++; pc.n = nId; pc.cod = P.id + "-" + nId; pecas.push(pc); });
+      var mantidas = 0;
+      s.pecas.forEach(function (pc) {
+        if (P.perfil) {
+          var cr = recortarPerfil({ x: pc.x, y: pc.y, w: pc.w, h: pc.h }, P.perfil);
+          if (cr.tipo === "fora") { nFora++; return; }
+          if (cr.tipo === "corte") {
+            if (cr.hMax < cfg.recorteMin - TOL && P.topo === "cinta") {
+              var arE = cr.area - (pc.furos || []).reduce(function (a, f) { return a + f.w * f.h; }, 0);
+              enchimentos.push({ fiada: pc.fiada, x: r4(pc.x), y: r4(pc.y), w: r4(pc.w), hMax: r4(cr.hMax), pts: cr.pts.map(pt4), area: r4(arE) });
+              enchExtra += Math.max(0, cr.area - areaAteCap(cr.chain, pc.y, hCintaQ));   // a parte que a cinta não cobre
+              return;
+            }
+            var furosA = (pc.furos || []).reduce(function (a, f) { return a + f.w * f.h; }, 0);
+            nCorte++;
+            pc.corteTopo = { hEsq: r4(cr.hEsq), hDir: r4(cr.hDir), x0: r4(cr.x0c), x1: r4(cr.x1c), hRet: pc.h };
+            pc.pts = cr.pts.map(pt4); pc.h = r4(cr.hMax);
+            pc.tipo = pc.furos && pc.furos.length ? "recorte-L" : "recorte";
+            pc.area = r4(cr.area - furosA); pc.peso = r3(P.cat.peso * pc.area / (P0 * P0));
+          }
+        }
+        nId++; pc.n = nId; pc.cod = P.id + "-" + nId; pecas.push(pc); mantidas++;
+      });
+      s.fiada.pecas = mantidas;
       fiadas.push(s.fiada);
     });
+    // fiadas de cima que ficaram sem peça (só enchimento ou acima do telhado) não existem
+    while (fiadas.length > 1 && !fiadas[fiadas.length - 1].pecas) fiadas.pop();
+    if (P.perfil && (nFora || nCorte || enchimentos.length)) avisos.push("Topo inclinado: " + nCorte + " peça(s) com corte inclinado" + (nFora ? ", " + nFora + " peça(s) acima do telhado dispensada(s)" : "") + (enchimentos.length ? ", " + enchimentos.length + " ponta(s) com menos de " + Math.round(cfg.recorteMin * 100) + " cm virou enchimento da cinta" : "") + ".");
 
     // EPS retirado (reforços) por peça
     var faixas = [].concat(ref.pilaretes, ref.vergas, ref.contravergas, ref.cintas);
     pecas.forEach(function (pc) {
       var ret = { x: pc.x, y: pc.y, w: pc.w, h: pc.h }, rf = [];
-      faixas.forEach(function (f) { if (inter(ret, f)) rf.push(f.id); });
+      faixas.forEach(function (f) {
+        if (f.inclinada && f.tipo === "cinta") { if (ret.y + ret.h > minPerfil(P.perfil, ret.x, ret.x + ret.w) - f.h + 0.001) rf.push(f.id); }
+        else if (inter(ret, f)) rf.push(f.id);
+      });
       if (rf.length) pc.reforcos = rf;
     });
 
     var validacao = validar(pecas, fiadas, P, cfg, ref);
     avisos = avisos.concat(validacao.avisos);
-    var q = quantitativos(P, cfg, pecas, fiadas, ref);
+    var q = quantitativos(P, cfg, pecas, fiadas, ref, { enchimentoArea: enchExtra, enchimentos: enchimentos });
     return {
       ok: true, id: P.id, nome: P.nome, espessura: P.esp, catalogo: P.cat, comprimento: r3(P.comprimento), altura: r3(P.altura),
       alturaUtil: r3(P.Hutil), topo: P.topo, externa: P.externa, ini: P.ini, fim: P.fim, vaos: P.vaos,
+      perfil: P.perfilNom, perfilUtil: P.perfil, alturaMin: P.perfilNom ? r3(perfilMaxMin(P.perfilNom).min) : r3(P.altura), enchimentos: enchimentos,
+      acerto: { modo: P.acerto, aplicado: acertoAplicado, cintaAlt: r3(P.cintaAlt || cfg.cinta.altura) },
       fiadas: fiadas, pecas: pecas, reforcos: ref, validacao: validacao, quant: q, avisos: avisos,
       modulacao: { moduloH: r4(P0 + j), moduloV: r4(Mv), topoFiadas: fiadas.map(function (f) { return r3(f.y + f.h); }), alturaPaginada: fiadas.length ? r3(fiadas[fiadas.length - 1].y + fiadas[fiadas.length - 1].h) : 0 },
       cfg: cfg, fontes: FONTES
@@ -714,7 +950,8 @@
    * QUANTITATIVOS DA PAREDE
    * ------------------------------------------------------------------ */
   var MASSA = { 5: 0.154, 6.3: 0.245, 8: 0.395, 10: 0.617, 12.5: 0.963, 16: 1.578, 20: 2.466 };   // kg/m (NBR 7480)
-  function quantitativos(P, cfg, pecas, fiadas, ref) {
+  function quantitativos(P, cfg, pecas, fiadas, ref, extra) {
+    extra = extra || {};
     var P0 = cfg.placa, j = cfg.junta, espT = P.cat.esp, cw = P.cat.concreto;
     var tipos = { inteira: 0, meia: 0, recorte: 0, "recorte-L": 0 };
     var area = 0, peso = 0;
@@ -723,10 +960,15 @@
     // juntas: vertical (entre peças da mesma fiada) + horizontal (entre fiadas, sobre a peça de baixo)
     var jv = 0, jh = 0, porF = {};
     pecas.forEach(function (p) { (porF[p.fiada] = porF[p.fiada] || []).push(p); });
+    /* altura da peça junto à junta: a peça de corte inclinado tem alturas diferentes nas duas pontas */
+    function hDir(p) { return p.corteTopo ? p.corteTopo.hDir : p.h; }
+    function hEsq(p) { return p.corteTopo ? p.corteTopo.hEsq : p.h; }
     Object.keys(porF).forEach(function (f) {
       var l = porF[f].sort(function (a, b) { return a.x - b.x; });
-      for (var i = 0; i < l.length - 1; i++) { var g = l[i + 1].x - (l[i].x + l[i].w); if (g < j * 1.6) jv += Math.min(l[i].h, l[i + 1].h); }
-      if (+f < fiadas.length) l.forEach(function (p) { jh += p.w; });
+      for (var i = 0; i < l.length - 1; i++) { var g = l[i + 1].x - (l[i].x + l[i].w); if (g < j * 1.6) jv += Math.min(hDir(l[i]), hEsq(l[i + 1])); }
+      /* junta horizontal: sobre a peça de baixo, só onde ainda há parede em cima (com o topo inclinado a peça de
+         corte não tem nada acima, e a inteira perto do telhado só tem até onde o telhado alcança) */
+      if (+f < fiadas.length) l.forEach(function (p) { jh += P.perfil ? (p.corteTopo ? 0 : medidaAcima(P.perfil, p.x, p.x + p.w, p.y + p.h + j + 0.002)) : p.w; });
     });
     var argAssent = (jv + jh) * j * espT;
     var compBase = fiadas.length ? (fiadas[0].x1 - fiadas[0].x0) : 0;
@@ -738,10 +980,26 @@
     var vaosR = P.vaos.map(function (v) { return { x: v.x, y: v.y, w: v.w, h: v.h }; });
     var faixasDono = [].concat(ref.pilaretes.filter(function (p) { return p.dono !== false; }), ref.vergas, ref.contravergas, ref.cintas)
       .map(function (f) { return { x: f.x, y: f.y, w: f.w, h: f.h }; });
-    var semVao = subtrairTodos(faixasDono, vaosR);
-    var areaFaixas = areaUniao(semVao);
-    var concreto = areaFaixas * cw;
-    var epsRetirado = areaUniao(subtrairTodos([].concat(ref.pilaretes, ref.vergas, ref.contravergas, ref.cintas).map(function (f) { return { x: f.x, y: f.y, w: f.w, h: f.h }; }), vaosR)) * cw;
+    var concreto, epsRetirado;
+    if (P.perfil) {
+      /* TOPO INCLINADO: o pilarete e a cinta acompanham o telhado — a união é feita por varredura em faixas */
+      var formasDe = function (lista) {
+        var fs = [];
+        lista.forEach(function (f) {
+          if (f.inclinada && f.tipo === "cinta") fs.push({ x0: f.x, x1: f.x + f.w, lo: function (x) { return Math.max(0, hPerfil(P.perfil, x) - f.h); }, hi: function (x) { return hPerfil(P.perfil, x); } });
+          else if (f.tipo === "pilarete") fs.push({ x0: f.x, x1: f.x + f.w, lo: function () { return f.y; }, hi: function (x) { return Math.min(f.y + f.h, hPerfil(P.perfil, x)); } });
+          else subtrairTodos([{ x: f.x, y: f.y, w: f.w, h: f.h }], vaosR).forEach(function (r) { fs.push({ x0: r.x, x1: r.x + r.w, lo: function () { return r.y; }, hi: function () { return r.y + r.h; } }); });
+        });
+        return fs;
+      };
+      concreto = areaUniaoFormas(formasDe([].concat(ref.pilaretes.filter(function (p) { return p.dono !== false; }), ref.vergas, ref.contravergas, ref.cintas)), P.perfil) * cw + num(extra.enchimentoArea) * cw;
+      epsRetirado = areaUniaoFormas(formasDe([].concat(ref.pilaretes, ref.vergas, ref.contravergas, ref.cintas)), P.perfil) * cw;
+    } else {
+      var semVao = subtrairTodos(faixasDono, vaosR);
+      var areaFaixas = areaUniao(semVao);
+      concreto = areaFaixas * cw;
+      epsRetirado = areaUniao(subtrairTodos([].concat(ref.pilaretes, ref.vergas, ref.contravergas, ref.cintas).map(function (f) { return { x: f.x, y: f.y, w: f.w, h: f.h }; }), vaosR)) * cw;
+    }
     // aço construtivo
     var A = cfg.aco, aco = [], kg = 0;
     function barra(elem, n, bit, comp, qtd) {
@@ -749,30 +1007,35 @@
       aco.push({ elemento: elem, barras: n * qtd, bitola: bit, comprimento: r3(comp), metros: r3(m), kg: r3(k2) }); kg += k2;
     }
     ref.pilaretes.filter(function (p) { return p.dono !== false; }).forEach(function (p) {
-      barra("pilarete " + p.id, A.pilarete.barras, A.pilarete.bitola, p.h + cfg.pilarete.esperaFundacao, 1);
-      var nEst = Math.ceil(p.h / A.pilarete.estriboEsp) + 1;
+      var hP = p.hMed || p.h;   // topo inclinado: o aço vai até o topo médio do pilarete
+      barra("pilarete " + p.id, A.pilarete.barras, A.pilarete.bitola, hP + cfg.pilarete.esperaFundacao, 1);
+      var nEst = Math.ceil(hP / A.pilarete.estriboEsp) + 1;
       var perim = 2 * (Math.max(0.03, cw - 0.03) + Math.max(0.03, p.w - 0.03)) + 0.10;
       barra("estribos " + p.id, nEst, A.pilarete.estriboBitola, perim, 1);
     });
     ref.vergas.forEach(function (v) { barra((v.viga ? "viga " : "verga ") + v.id, A.verga.barras, A.verga.bitola, v.w, 1); });
     ref.contravergas.forEach(function (v) { barra("contraverga " + v.id, A.contraverga.barras, A.contraverga.bitola, v.w, 1); });
-    ref.cintas.forEach(function (c) { barra(c.nome + " " + c.id, A.cinta.barras, A.cinta.bitola, c.w + 2 * A.ancoragem, 1); });
+    ref.cintas.forEach(function (c) { barra(c.nome + " " + c.id, A.cinta.barras, A.cinta.bitola, (c.compReal || c.w) + 2 * A.ancoragem, 1); });
     var grampos = ref.ligacoes.length * fiadas.length;
-    var areaBruta = Math.max(0, (fiadas.length ? (fiadas[0].x1 - fiadas[0].x0) : P.comprimento) * P.altura);
+    /* topo inclinado: a área da parede é a área sob o telhado, não comprimento × altura máxima */
+    var areaParede = P.areaNom != null ? P.areaNom : P.comprimento * P.altura;
+    var areaBruta = Math.max(0, P.areaNom != null ? (fiadas.length ? (fiadas[0].x1 - fiadas[0].x0) : P.comprimento) / Math.max(P.comprimento, 1e-9) * P.areaNom : (fiadas.length ? (fiadas[0].x1 - fiadas[0].x0) : P.comprimento) * P.altura);
     var areaVaos = P.vaos.reduce(function (s, v) { return s + v.w * v.h; }, 0);
-    var areaLiquida = P.comprimento * P.altura - areaVaos;
+    var areaLiquida = areaParede - areaVaos;
     var pesoConcreto = concreto * 2500;  // kg (concreto armado 25 kN/m³, NBR 6120)
-    return {
+    var out = {
       pecas: pecas.length, porTipo: tipos, placasCompra: corte.placasCompra, corte: corte,
-      areaPecas: r3(area), areaParedeEixo: r3(P.comprimento * P.altura), areaVaos: r3(areaVaos), areaLiquida: r3(areaLiquida),
+      areaPecas: r3(area), areaParedeEixo: r3(areaParede), areaVaos: r3(areaVaos), areaLiquida: r3(areaLiquida),
       pesoPecasKg: r3(peso), concretoM3: r4(concreto), epsRetiradoM3: r4(epsRetirado), pesoConcretoKg: r3(pesoConcreto),
       pesoTotalKg: r3(peso + pesoConcreto + argTotal * 1900), cargaLinearKNm: P.comprimento > 0 ? r3((peso + pesoConcreto + argTotal * 1900) * 0.00981 / P.comprimento) : 0,
       juntaVerticalM: r3(jv), juntaHorizontalM: r3(jh), argamassaM3: r4(argTotal), argamassaEstimado: true,
       tratamento: { juntaPorFaceM: r3(juntaFace), faces: nf, telaM: r3(juntaFace * nf), acIIIkg: r3(juntaFace * nf * cfg.tratamento.acIIIkgPorM), seladorL: r3(juntaFace * nf * cfg.tratamento.seladorLPorM), estimado: true },
       aco: aco, acoKg: r3(kg), acoConstrutivo: true, grampos: grampos,
-      escoramentoVergas: ref.vergas.length, encunhamentoM: P.topo === "encunhamento" ? r3(P.comprimento) : 0,
+      escoramentoVergas: ref.vergas.length, encunhamentoM: P.topo === "encunhamento" ? r3(P.perfil ? compPerfil(P.perfil, 0, P.comprimento) : P.comprimento) : 0,
       areaBrutaFiada: r3(areaBruta)
     };
+    if (P.perfil) out.enchimentoCintaM2 = r4((extra.enchimentos || []).reduce(function (s, e) { return s + e.area; }, 0));
+    return out;
   }
 
   /* ------------------------------------------------------------------
@@ -817,37 +1080,53 @@
     var z0 = -e / 2, caixas = [];
     var faixas = [].concat(res.reforcos.pilaretes, res.reforcos.vergas, res.reforcos.contravergas, res.reforcos.cintas);
     var vaosR = (res.vaos || []).map(function (v) { return { x: v.x, y: v.y, w: v.w, h: v.h }; });
-    function caixa(tipo, r, z, d, ref) { caixas.push({ tipo: tipo, peca: ref || null, x: r4(r.x), y: r4(r.y), z: r4(z), w: r4(r.w), h: r4(r.h), d: r4(d) }); }
+    /* TOPO INCLINADO: com perfil, tudo que toca o telhado sai como PRISMA DE POLÍGONO (caixa.pts = [[x, y]...] em
+       coordenadas locais da parede; x/y/w/h seguem sendo a caixa que o contém). A cinta inclinada é desenhada pelo
+       próprio polígono e, por isso, o EPS é recortado por um perfil rebaixado da espessura dela — e fica fora do
+       subtrair de retângulos. */
+    var perf = res.perfilUtil || null;
+    var cintaIncl = null; res.reforcos.cintas.forEach(function (c) { if (c.inclinada) cintaIncl = c; });
+    var descEps = cintaIncl ? cintaIncl.h : 0;
+    var faixasRet = faixas.filter(function (fx) { return !(fx.inclinada && fx.tipo === "cinta"); });
+    function caixa(tipo, r, z, d, ref, pts) { caixas.push({ tipo: tipo, peca: ref || null, x: r4(r.x), y: r4(r.y), z: r4(z), w: r4(r.w), h: r4(r.h), d: r4(d), pts: pts || null }); }
+    function caixaPerfil(tipo, r, z, d, ref, desc) {
+      if (!perf) { caixa(tipo, r, z, d, ref); return; }
+      var cr = recortarPerfil(r, perf, desc || 0);
+      if (cr.tipo === "fora") return;
+      if (cr.tipo === "inteiro") { caixa(tipo, r, z, d, ref); return; }
+      caixa(tipo, { x: r.x, y: r.y, w: r.w, h: cr.hMax }, z, d, ref, cr.pts.map(pt4));
+    }
     res.pecas.forEach(function (p) {
       var partes = subtrairTodos([{ x: p.x, y: p.y, w: p.w, h: p.h }], p.furos || []);
       partes.forEach(function (rr) {
-        caixa("face", rr, z0, f, p.cod);
-        caixa("face", rr, e / 2 - f, f, p.cod);
-        var nucleo = subtrairTodos([rr], faixas);
-        nucleo.forEach(function (n) { caixa("eps", n, z0 + f, e - 2 * f, p.cod); });
+        caixaPerfil("face", rr, z0, f, p.cod);
+        caixaPerfil("face", rr, e / 2 - f, f, p.cod);
+        var nucleo = subtrairTodos([rr], faixasRet);
+        nucleo.forEach(function (n) { caixaPerfil("eps", n, z0 + f, e - 2 * f, p.cod, descEps); });
         // dentro das faixas: EPS remanescente nas laterais (núcleo > largura de concreto)
         var lat = (e - 2 * f - cw) / 2;
-        if (cw > 0 && lat > 0.001) faixas.forEach(function (fx) { var i2 = inter(rr, fx); if (i2) { caixa("eps", i2, z0 + f, lat, p.cod); caixa("eps", i2, e / 2 - f - lat, lat, p.cod); } });
+        if (cw > 0 && lat > 0.001) faixasRet.forEach(function (fx) { var i2 = inter(rr, fx); if (i2) { caixaPerfil("eps", i2, z0 + f, lat, p.cod, descEps); caixaPerfil("eps", i2, e / 2 - f - lat, lat, p.cod, descEps); } });
       });
     });
     if (cw > 0) {
-      var conc = subtrairTodos(faixas.map(function (fx) { return { x: fx.x, y: fx.y, w: fx.w, h: fx.h, id: fx.id }; }), vaosR);
       // sem sobreposição: cada faixa perde o que as anteriores já ocupam
       var feitos = [];
       faixas.forEach(function (fx) {
+        if (fx.inclinada && fx.tipo === "cinta") { caixa("concreto", { x: fx.x, y: fx.y, w: fx.w, h: fx.yTopo - fx.y }, -cw / 2, cw, fx.id, fx.pts); return; }
         var pedacos = subtrairTodos(subtrairTodos([{ x: fx.x, y: fx.y, w: fx.w, h: fx.h }], vaosR), feitos);
-        pedacos.forEach(function (pp) { caixa("concreto", pp, -cw / 2, cw, fx.id); });
+        pedacos.forEach(function (pp) { caixaPerfil("concreto", pp, -cw / 2, cw, fx.id); });
         feitos.push({ x: fx.x, y: fx.y, w: fx.w, h: fx.h });
       });
-      conc = null;
+      // pontas com menos de recorteMin: enchimento da cinta (concreto)
+      (res.enchimentos || []).forEach(function (en) { caixa("concreto", { x: en.x, y: en.y, w: en.w, h: en.hMax }, -cw / 2, cw, "enchimento", en.pts); });
     }
     if (opts.juntas) {
       var j = cfg.junta, porF = {};
       res.pecas.forEach(function (p) { (porF[p.fiada] = porF[p.fiada] || []).push(p); });
       Object.keys(porF).forEach(function (fk) {
         var l = porF[fk].sort(function (a, b) { return a.x - b.x; });
-        for (var i = 0; i < l.length - 1; i++) { var g = l[i + 1].x - (l[i].x + l[i].w); if (g < j * 1.6 && g > 0.001) caixa("junta", { x: l[i].x + l[i].w, y: l[i].y, w: g, h: Math.min(l[i].h, l[i + 1].h) }, z0, e, null); }
-        if (+fk < res.fiadas.length) l.forEach(function (p) { caixa("junta", { x: p.x, y: p.y + p.h, w: p.w, h: j }, z0, e, null); });
+        for (var i = 0; i < l.length - 1; i++) { var g = l[i + 1].x - (l[i].x + l[i].w); if (g < j * 1.6 && g > 0.001) caixaPerfil("junta", { x: l[i].x + l[i].w, y: l[i].y, w: g, h: Math.min(l[i].h, l[i + 1].h) }, z0, e, null); }
+        if (+fk < res.fiadas.length) l.forEach(function (p) { if (!p.corteTopo) caixaPerfil("junta", { x: p.x, y: p.y + p.h, w: p.w, h: j }, z0, e, null); });
       });
     }
     return caixas;
@@ -877,6 +1156,9 @@
   return {
     CATALOGO: CATALOGO, DIRETRIZ: DIRETRIZ, FONTES: FONTES, MASSA: MASSA,
     cfgPadrao: cfgPadrao, espCm: espCm, catalogo: catalogo,
+    /* altura do topo da parede paginada no ponto x (m, a partir da base): o perfil quando há topo inclinado */
+    hTopo: function (res, x) { return res && res.perfilUtil ? hPerfil(res.perfilUtil, x) : num(res && res.alturaUtil); },
+    recortarPerfil: recortarPerfil,
     paginar: paginar, planejarReforcos: function (p, c) { var cfg = lerCfg(c); return planejarReforcos(lerParede(p, cfg), cfg); },
     otimizarCorte: otimizarCorte, consolidar: consolidar, geometria3d: geometria3d, montagem: montagem,
     _ret: { inter: inter, subtrair: subtrair, subtrairTodos: subtrairTodos, areaUniao: areaUniao }

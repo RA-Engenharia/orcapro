@@ -505,12 +505,13 @@
     anotarPlanta: function (r, st, d) {
       if (!r || !this.ativo()) return;
       var ids = {}; arr(r.itens).forEach(function (it) { ids[String(it.id)] = 1; });
-      var D = this._dados(st), pisos = [], paredes = [], self = this;
+      var D = this._dados(st), pisos = [], paredes = [], self = this, CU = global.BimCodAcabUI, soleiras = {};
+      try { soleiras = CU && CU.portasDosAmbientes ? CU.portasDosAmbientes(st) : {}; } catch (eSo) { soleiras = {}; }   /* o estilo Piso abre o rodapé nas portas */
       Object.keys(D.porAmb).forEach(function (id) {
         if (!ids[id]) return;
         var x = D.porAmb[id], a = x.amb;
         if (x.piso) pisos.push({ id: id, pecas: x.piso.res.pecas.map(function (p) { return { pts: p.poli, t: p.bolacha ? "b" : (p.inteira ? "i" : "r") }; }),
-          partida: x.piso.partida, velha: x.piso.estado !== "ok", aviso: a.ponto ? [num(a.ponto.x, NaN), num(a.ponto.z, NaN)] : null });
+          partida: x.piso.partida, contorno: arr(a.calc && a.calc.contorno).map(function (q) { return [q.x, q.z]; }), portas: soleiras[id] || [], velha: x.piso.estado !== "ok", aviso: a.ponto ? [num(a.ponto.x, NaN), num(a.ponto.z, NaN)] : null });
         x.paredes.forEach(function (w) {
           var f = w.face, off = 0.04;
           function P(s, o) { return [f.F0[0] + s * f.s[0] + f.n[0] * o, f.F0[1] + s * f.s[1] + f.n[1] * o]; }

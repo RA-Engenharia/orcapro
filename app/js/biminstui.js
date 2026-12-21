@@ -2232,10 +2232,15 @@
       /* ÁGUA tubo a tubo (ponta/meio → ponta/meio/coluna): a ligação direta — corre na altura do 1º e sobe/desce no 2º —
          é o que se quer; o traçado automático levaria ao ramal da parede (1,20 m) */
       var tubo = { ponta: 1, meio: 1, vertical: 1 };
-      if (c.sistema === "agua_fria" && tubo[A.tipo] && tubo[Bp.tipo] && !refOpc) return null;
+      /* ⚠ fria E quente (20/12/2026): com só a fria aqui, a quente tubo a tubo caía no HidLigar, que recusa a quente — o ímã da água quente
+         mostraria "Sem caminho sugerido" em vez de seguir à mão em silêncio */
+      if (/^agua_/.test(String(c.sistema)) && tubo[A.tipo] && tubo[Bp.tipo] && !refOpc) return null;
       var ops0 = (ctx.edit.ops || []).slice(0, (ctx.edit.ops || []).length - ini.nIni);
       var r = null;
-      try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
+      /* ⚠ O ÍMÃ SÓ DESENHA A 1ª OPÇÃO (o5.soPrimeira): com a linha de referência ou a rota direta pela parede já na mão, ela É a 1ª — o traçado
+         automático inteiro (HidLigar → HidRota, a conta cara) não muda nada e travava o mouse parado na água (20/12/2026, ímã da água). */
+      if (o5.soPrimeira && (refOpc || (direta && direta.ok))) r = { ok: false, erro: "" };
+      else try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
       if (direta && direta.ok) {
         var opD = { nome: direta.nome, ops: direta.ops, comprimento: direta.comprimento, avisos: direta.avisos || [] };
         r = r && r.ok ? (function () { r.opcoes = [opD].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; })() : { ok: true, opcoes: [opD] };
@@ -2316,7 +2321,9 @@
     },
     _sugMover: function (cursor) {
       var HS = global.HidSugestao, c = this.cfg, ctx = this._ctx ? this._ctx() : null;
-      if (!HS || !c || c.ferramenta !== "tubo" || c.sistema !== "esgoto" || this.sugestaoDesligada || this._ligacao || this._ensaio || !this._previaHidro() || !ctx || !ctx.edit || !ctx.edit.p1) { this.sugestaoLimpar(); return null; }
+      /* esgoto (19/12) e ÁGUA FRIA/QUENTE (20/12/2026 — js/hidsugestao.js candidatosAgua) */
+      var sisIma = c && (c.sistema === "esgoto" || (HS && HS.SIS_AGUA && HS.SIS_AGUA[c.sistema] === 1));
+      if (!HS || !c || c.ferramenta !== "tubo" || !sisIma || this.sugestaoDesligada || this._ligacao || this._ensaio || !this._previaHidro() || !ctx || !ctx.edit || !ctx.edit.p1) { this.sugestaoLimpar(); return null; }
       var pa = this._sugPartida(ctx); if (!pa) { this.sugestaoLimpar(); return null; }
       var ed = ctx.edit, ver = this._sugVer(ed);
       if (!this._sugCache || this._sugCache.ver !== ver) this._sugCache = { ver: ver, rotas: {} };
@@ -2324,7 +2331,13 @@
       if (pa.A.trecho != null) excl[pa.A.trecho] = 1;
       ((pa.ini && pa.ini.idsDiv) || []).forEach(function (id) { excl[id] = 1; });
       var cur = cursor && isFinite(cursor.x) && isFinite(cursor.z) ? { x: cursor.x, z: cursor.z } : null;
-      var cands = HS.candidatos(ed.estado, pa.A, { sistema: c.sistema, dn: c.dn, excluir: excl, cursor: cur });
+      /* ÁGUA: os pontos das louças (avaliar família custa) — uma vez por versão do modelo, junto do cache das rotas; o movimento só lê a lista */
+      var conAg = null;
+      if (c.sistema !== "esgoto") {
+        if (!this._sugCache.conectores) { var Ic = BI(), lc = []; try { lc = Ic && Ic.conectoresDoEstado ? Ic.conectoresDoEstado(ed.estado, ctx.famAval || ctx.avaliarFam) : []; } catch (eC) { lc = []; } this._sugCache.conectores = lc || []; }
+        conAg = this._sugCache.conectores;
+      }
+      var cands = HS.candidatos(ed.estado, pa.A, { sistema: c.sistema, dn: c.dn, excluir: excl, cursor: cur, conectores: conAg });
       var esc = HS.escolher(cands, pa.A, cur); if (!esc) { this.sugestaoLimpar(); return null; }
       var ch = HS.chave(pa.A, esc.alvo), sg = this._sug;
       if (sg && sg.chave === ch && sg.ver === ver) return sg;

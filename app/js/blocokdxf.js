@@ -42,6 +42,7 @@
         doc.circulo(cam, o.x, Y(o.y), o.r);
         if (o.cheio) { if (o.r >= 0.7) doc.hachura(cam, [polCirculo(o.x, Y(o.y), o.r, 12)], Math.max(0.12, o.r / 4)); else doc.circulo(cam, o.x, Y(o.y), o.r / 2); }
       } else if (o.t === "H") doc.hachura(cam, [o.pts.map(function (p) { return [p[0], Y(p[1])]; })], o.esp);
+      else if (o.t === "FP") doc.hachura(cam, [o.pts.map(function (p) { return [p[0], Y(p[1])]; })], 0, true);   /* elevação colorida de fabricação: preenchimento na camada da cor */
       else if (o.t === "F") doc.hachura(cam, [[[o.x, Y(o.y)], [o.x + o.w, Y(o.y)], [o.x + o.w, Y(o.y + o.h)], [o.x, Y(o.y + o.h)]]], 0, true);   /* faixa e cabeçalho do modelo Blocok: hachura sólida na camada da cor */
       else if (o.t === "T") {
         var w = o.w != null ? o.w : larg(o.s, o.h), x = o.x, y = o.y, centro = o.al === "C";

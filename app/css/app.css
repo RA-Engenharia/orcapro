@@ -5933,3 +5933,30 @@ html table.tbl.tbl-nt tr.nt-lanc > td { padding: 0; background: var(--surface-2)
   .lr-desc { white-space: normal; }
   .lr-qtd { width: 76px; }
 }
+
+/* =====================================================================
+ * SELO DA VERSÃO (20/12/2026, pedido do Rogério) — "v1.2.591" sempre à vista, em todos os módulos.
+ * Mora na barra de cima (js/ui.js renderTopbar), na barra de status do BIM (js/bimshell.js _status, cores em css/bim-revit.css)
+ * e, na janela destacada (sem barra), flutuando no canto. Estado e clique: js/autoupdate.js (AutoUpdate.seloHtml).
+ *   · discreto: texto pequeno, sem moldura, na cor do texto da barra com opacidade — contrasta no claro e no escuro porque
+ *     herda a cor da própria barra (navy com texto branco; cara nova com --texto);
+ *   · com versão nova pronta (data-pronta) o ↻ aparece na cor de destaque da marca, com uma moldura fina — SEM animação;
+ *   · ⚠ não usar `display:none` no selo em tela estreita: "sempre visível" é o pedido. Só encolhe.
+ * ===================================================================== */
+.selo-versao { display: inline-flex; align-items: center; gap: 5px; flex: none; margin: 0; padding: 3px 8px; min-height: 28px; border: 1px solid transparent; border-radius: 99px; background: transparent; color: inherit; font: inherit; font-size: var(--t-peq, 12px); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; cursor: pointer; opacity: .78; }
+.selo-versao:hover, .selo-versao:focus-visible { opacity: 1; border-color: currentColor; }
+.selo-versao:focus-visible { outline: 2px solid var(--aco-claro, #5b9bd5); outline-offset: 2px; }
+.selo-versao .sv-ic { display: none; font-size: 1.25em; font-weight: 700; line-height: 1; }
+.selo-versao[data-pronta] { opacity: 1; border-color: currentColor; }
+.selo-versao[data-pronta] .sv-ic { display: inline; color: var(--aco-claro, #7db4e6); }
+.selo-versao[data-ocupado] { cursor: progress; opacity: .6; }
+html[data-visual="nova"] .selo-versao[data-pronta] .sv-ic { color: var(--aco, #2d6a9c); }
+html[data-visual="nova"][data-tema="dark"] .selo-versao[data-pronta] .sv-ic { color: var(--aco-claro, #7db4e6); }
+html[data-visual="nova"] .app:has(.ov-cena) > .topbar .selo-versao { color: #fff; }
+html[data-visual="nova"] .app:has(.ov-cena) > .topbar .selo-versao[data-pronta] .sv-ic { color: #9fd0ff; }
+/* janela destacada (body.modo-janela esconde a barra de cima): o selo flutua no canto, bem quieto */
+.selo-versao.selo-flutuante { position: fixed; right: 8px; bottom: 6px; z-index: 90; min-height: 24px; padding: 2px 8px; color: var(--texto, #334155); background: var(--surface, #fff); border-color: var(--linha, #cbd5e1); opacity: .7; }
+.selo-versao.selo-flutuante:hover, .selo-versao.selo-flutuante[data-pronta] { opacity: 1; }
+/* sem duplicar: se a barra de status do BIM (fora do foco) ou a barra de cima aparecer depois, o flutuante se esconde (js/autoupdate.js também o retira) */
+body:has(.bim-revit:not([data-rv-foco="1"]) .rv-status .selo-versao) .selo-versao.selo-flutuante, body:has(#topbar .selo-versao):not(.modo-janela):not(.modo-bim3d) .selo-versao.selo-flutuante { display: none; }
+@media (max-width: 420px) { .topbar .selo-versao { padding: 3px 5px; font-size: 11px; } }

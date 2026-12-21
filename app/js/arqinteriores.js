@@ -251,9 +251,11 @@
     /* ⚠ AMBIENTE SEM MOBILIÁRIO (ou sem móvel encostado em parede): o caderno NUNCA sai mudo. Gera a planta e a vista de TODAS as paredes (vãos, pé-direito,
        cotas), sem peça, e AVISA. Antes saía só a planta, e quando a lista do usuário (checkbox marcado) tinha ambiente sem móvel parecia que o caderno não gerava. */
     var semMobiliario = false;
-    if (!vistas.length && P.v) {
+    /* amb.todasParedes (caderno executivo, js/arqcadambientes.js): as vistas internas por ambiente pedem TODAS as paredes, com ou sem móvel encostado */
+    if ((!vistas.length || amb.todasParedes) && P.v) {
+      var tinhaVista = vistas.length; vistas = [];
       E.forEach(function (ed, i) { vistas.push(montaVista(ed, i, "mov")); });
-      semMobiliario = vistas.length > 0;
+      semMobiliario = !tinhaVista && vistas.length > 0;
       if (semMobiliario) avisos.push(moveis.some(movelGatilho) ? "nenhum móvel está encostado em parede (a 10 cm do plano): as vistas das paredes saíram só com vãos e cotas, sem mobiliário" : "sem mobiliário no modelo neste ambiente: a planta e as vistas das paredes saíram só com vãos e cotas (modele o mobiliário para detalhar)");
     }
     ordenar(vistas); ordenar(vistasEle);
@@ -387,7 +389,7 @@
     var Ypiso = Y0 + 14 + v.H * k, Ytop = Ypiso - v.H * k, L = v.L;
     function XP(u) { return X0 + u * k; }
     function YP(y) { return Ypiso - y * k; }
-    S.titulo(D, X0 - med.cotaW - med.nt.wE, Y0, num2, (ele ? "ELÉTRICO - VISTA " : "VISTA ") + v.letra, "1:" + den);
+    S.titulo(D, X0 - med.cotaW - med.nt.wE, Y0, num2, (v.prefixoTitulo ? v.prefixoTitulo + " - " : "") + (ele ? "ELÉTRICO - VISTA " : "VISTA ") + v.letra + (v.sufixoTitulo ? " " + v.sufixoTitulo : ""), "1:" + den);   /* prefixoTitulo: o caderno executivo põe o nome do ambiente no título */
     function parede(xa, xb) {
       var P = [[xa, Ytop], [xb, Ytop], [xb, Ypiso], [xa, Ypiso]];
       d.fundoPol(D, P, "#bdbdbd"); G.hachuraLinhas(P, 1.6, 45).forEach(function (s) { D.linha(s[0], s[1], s[2], s[3], "ARQ-HACHURA"); });
@@ -637,8 +639,8 @@
     var sl = d.rotulosAmbientes(D, M, [amb], { completo: false });
     if (sl.length) avisos.push("sem lugar livre para o rótulo de " + sl.join(", "));
     var yb = Math.max(M.oy + M.alt + 10, baixoDaTinta(D) + 5);   /* a escala gráfica e o norte ficam abaixo de tudo (as cotas da marcenaria descem além da planta) */
-    d.escalaGrafica(D, c.A.x + 6, yb + 4, k, k * 5 >= 12 ? 5 : 10);
-    d.norte(D, c.A.x + 82, yb + 2, c.dados.terreno ? c.dados.terreno.norte : 0, 6);
+    d.escalaGrafica(D, c.A.x + 6, yb + 4, k, c.metrosBarra || (k * 5 >= 12 ? 5 : 10));
+    d.norte(D, c.A.x + (c.metrosBarra ? 6 + c.metrosBarra * k + 14 : 82), yb + 2, c.dados.terreno ? c.dados.terreno.norte : 0, 6);
     return { escala: "1:" + ctx.es.escala, avisos: avisos, M: M };
   }
 

@@ -8265,7 +8265,9 @@ folgaCota: 0.02,
 pesoPrio: 0.6,
 pesoA: 0.3,
 raioIma: 0.35,
-vertical: 0.02
+vertical: 0.02,
+descidaPonto: 0.15,
+pontoLigado: 0.03
 };
 function ehCaixaSif(peca) { return /^caixa_sifonada/.test(txt(peca)); }
 function ehRaloSif(peca) { return /^ralo_sifonado/.test(txt(peca)); }
@@ -8277,8 +8279,50 @@ try { H.bocas(estado, k).forEach(function (b) { if (b.papel !== "saida" && num(b
 });
 return m;
 }
+var SIS_AGUA = { agua_fria: 1, agua_quente: 1 };
+function ehAgua(sis) { return SIS_AGUA[txt(sis)] === 1; }
+function pontoLigado(ins, c, sis) {
+return arr(ins.trechos).some(function (t) {
+if (!t || t.sistema !== sis || !t.p1 || !t.p2) return false;
+return [t.p1, t.p2].some(function (p) { return Math.abs(p.x - c.x) + Math.abs(p.y - c.y) + Math.abs(p.z - c.z) <= G.pontoLigado; });
+});
+}
+function candidatosAgua(estado, A, o, sis) {
+var out = [], ins = (estado && estado.instalacoes) || {}, excl = o.excluir || {}, cur = o.cursor || null;
+var deTubo = A.tipo === "ponta" || A.tipo === "meio" || A.tipo === "vertical";
+if (deTubo) {
+arr(o.conectores).forEach(function (c) {
+if (!c || c.sistema !== sis || c.famInst == null || !isFinite(c.x) || !isFinite(c.z)) return;
+if (c.papel === "saida" || c.papel === "respiro") return;
+if (pontoLigado(ins, c, sis)) return;
+out.push({ alvo: { tipo: "aparelho", famInst: c.famInst, x: c.x, y: c.y, z: c.z, dn: c.dn, parede: c.parede || null, sistema: c.sistema, nome: c.nome },
+P: { x: c.x, y: num(c.y, 0), z: c.z }, prio: 0, rot: "ponto " + txt(c.nome || "do aparelho") + " (" + txt(c.famInst) + ")" });
+});
+return out;
+}
+arr(ins.trechos).forEach(function (t) {
+if (!t || t.sistema !== sis || excl[t.id] || !t.p1 || !t.p2) return;
+var dnTb = num(t.dn, 0), dx = t.p2.x - t.p1.x, dz = t.p2.z - t.p1.z, Lh = hyp(dx, dz);
+if (Lh <= G.vertical) {
+if (Math.abs(t.p2.y - t.p1.y) < 0.5) return;
+var yB = Math.min(t.p1.y, t.p2.y), yT = Math.max(t.p1.y, t.p2.y), yP = Math.max(yB, Math.min(yT, num(A.y, yB)));
+var desce = arr(o.conectores).some(function (c) { return c && c.sistema === sis && hyp(c.x - t.p1.x, c.z - t.p1.z) <= G.descidaPonto && num(c.y, 0) >= yB - G.descidaPonto && num(c.y, 0) <= yT + G.descidaPonto; });
+if (desce) return;
+out.push({ alvo: { tipo: "vertical", trecho: t.id, x: t.p1.x, y: yP, z: t.p1.z, dn: dnTb }, P: { x: t.p1.x, y: yP, z: t.p1.z }, prio: 1, rot: "coluna " + t.id + " (DN " + dnTb + ")", yBase: yB });
+return;
+}
+if (Lh < 2 * G.margemPonta + G.passoMeio) return;
+var ux = dx / Lh, uz = dz / Lh, ref = cur || A, s = (ref.x - t.p1.x) * ux + (ref.z - t.p1.z) * uz;
+s = Math.max(G.margemPonta, Math.min(Lh - G.margemPonta, s)); s = Math.round(s / G.passoMeio) * G.passoMeio;
+s = Math.max(G.margemPonta, Math.min(Lh - G.margemPonta, s));
+var f = s / Lh, P = { x: r4(t.p1.x + dx * f), y: r4(t.p1.y + (t.p2.y - t.p1.y) * f), z: r4(t.p1.z + dz * f) };
+out.push({ alvo: { tipo: "meio", trecho: t.id, x: P.x, y: P.y, z: P.z, dn: dnTb }, P: P, prio: 0, rot: "ramal " + t.id + " (DN " + dnTb + ")" });
+});
+return out;
+}
 function candidatos(estado, A, o) {
 o = o || {}; var out = [], sis = txt(o.sistema || "esgoto"), ins = (estado && estado.instalacoes) || {}, H = HB();
+if (A && ehAgua(sis)) return candidatosAgua(estado, A, o, sis);
 if (!A || sis !== "esgoto") return out;
 var dnT = num(o.dn, num(A.dn, 0)), saiDaCaixa = A.tipo === "peca" && (ehCaixaSif(A.peca) || ehRaloSif(A.peca));
 var dnCx = dnEntradaCaixa(estado), ramalDescarga = !saiDaCaixa && dnT > 0 && dnCx != null && dnT <= dnCx;
@@ -8367,7 +8411,7 @@ try { if (doc.querySelectorAll && arr([].slice.call(doc.querySelectorAll('dialog
 }
 return true;
 }
-var HidSugestao = { G: G, candidatos: candidatos, escolher: escolher, chave: chave, segmentos: segmentos, angulosPlanta: angulosPlanta, dnEntradaCaixa: dnEntradaCaixa, enterLivre: enterLivre };
+var HidSugestao = { G: G, SIS_AGUA: SIS_AGUA, candidatos: candidatos, escolher: escolher, chave: chave, segmentos: segmentos, angulosPlanta: angulosPlanta, dnEntradaCaixa: dnEntradaCaixa, enterLivre: enterLivre };
 global.HidSugestao = HidSugestao;
 if (typeof module !== "undefined" && module.exports) module.exports = HidSugestao;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

@@ -42,9 +42,9 @@
  * Teste: node tools/test-blocokmanual.js
  * ===================================================================== */
 (function (root, factory) {
-  if (typeof module !== "undefined" && module.exports) module.exports = factory(require("./blocokexec.js"));
-  else root.BlocokManual = factory(root.BlocokExec);
-})(typeof self !== "undefined" ? self : this, function (BlocokExec) {
+  if (typeof module !== "undefined" && module.exports) module.exports = factory(require("./blocokexec.js"), require("./blocokfabrica.js"), require("./blocokmarca.js"));
+  else root.BlocokManual = factory(root.BlocokExec, root.BlocokFabrica, root.BlocokMarca);
+})(typeof self !== "undefined" ? self : this, function (BlocokExec, BlocokFabrica, BlocokMarca) {
   "use strict";
 
   var NB = String.fromCharCode(160);
@@ -117,8 +117,9 @@
     ".capa .hero { position: absolute; left: 134mm; top: 92mm; width: 270mm; height: 130mm }",
     ".capa .t3 { position: absolute; left: 140mm; top: 228mm; width: 262mm; font-size: 9pt; color: #3d4b55; line-height: 1.5; border-top: .4mm solid " + AREIA + "; padding-top: 3mm }",
     ".capa .rv { position: absolute; left: 140mm; bottom: 12mm; display: flex; gap: 4mm } .capa .rv div { border: .35mm solid " + A + "; padding: 1.8mm 4mm; font-size: 8.3pt; color: " + A + " } .capa .rv b { display: block; font-size: 12.5pt }",
+    ".sum { column-count: 2; column-gap: 12mm } .sum .s { break-after: avoid }",   /* 31 páginas no sumário: em uma coluna passava do rodapé */
     ".sum .s { font-size: 12pt; color: " + A + "; font-weight: 700; margin: 4mm 0 1.5mm 0 }",
-    ".sum .i { display: flex; align-items: center; font-size: 11.5pt; line-height: 1.7 } .sum .i span { flex: 1; border-bottom: .2mm dotted #9aa; margin: 0 2mm 1.4mm 0 } .sum .i b { color: " + A + "; min-width: 9mm; text-align: right }",
+    ".sum .i { break-inside: avoid; display: flex; align-items: center; font-size: 11.5pt; line-height: 1.7 } .sum .i span { flex: 1; border-bottom: .2mm dotted #9aa; margin: 0 2mm 1.4mm 0 } .sum .i b { color: " + A + "; min-width: 9mm; text-align: right }",
     ".chip { display: inline-block; background: " + A + "; color: #fff; font-weight: 700; font-size: 8pt; padding: .4mm 1.6mm; border-radius: 1mm; margin: 0 1mm .5mm 0 }",
     "svg text { font-family: 'Segoe UI', Arial, sans-serif }",
     ".pc { stroke-width: .8 } .pc.fut { fill: #fff; stroke: #c3ccd2; stroke-dasharray: 4 3 } .pc.feito { fill: #dde1e4; stroke: #aeb7bd } .pc.alvo { fill: #bcd9ee; stroke: " + A + "; stroke-width: 1.2 }",
@@ -132,6 +133,12 @@
     ".marca { stroke: " + A + "; stroke-width: 1.6 } .marcaP { stroke: " + VERDE + "; stroke-width: 2 } .eixo { stroke: " + A + "; stroke-width: 1; stroke-dasharray: 10 3 2 3 }",
     ".esc { stroke: #55616a; stroke-width: 1.4; stroke-dasharray: 3 2 } .grampo { stroke: " + LARANJA + "; stroke-width: 2.4 }",
     ".tl { font-size: 11px; fill: #3d4b55 } .tl.b { font-weight: 700; fill: " + A + " } .tl.s { font-size: 9px } .tl.v { fill: " + VERDE + "; font-weight: 700 }",
+    ".elv svg { width: 100%; height: 100%; display: block }",
+    ".chipc { display: inline-block; width: 8mm; height: 4.4mm; border: .3mm solid #666; vertical-align: middle }",
+    ".pcz { display: inline-block; border: .3mm solid #666; border-radius: .8mm; font-size: 8.2pt; padding: .3mm 1.6mm; margin: 0 .8mm .8mm 0; line-height: 1.2 } .pcz b { margin-left: 1.4mm; font-size: 7.4pt }",
+    ".wm { position: absolute; left: 60mm; top: 56mm; width: 300mm; height: 180mm; background-repeat: no-repeat; background-position: center; background-size: contain; opacity: .07; pointer-events: none }",
+    ".rod .lg img { height: 7mm; margin-top: 1mm; display: block }",
+    ".capa .faixa .l1 img { width: 70mm; display: block; margin: 3mm auto 0 }",
     ".sec-face { fill: #cdb98d; stroke: #6F5F48; stroke-width: .6 } .sec-eps { fill: #f4f4f4; stroke: #8b969d; stroke-width: .6 } .sec-tubo { fill: #fff; stroke: " + A + "; stroke-width: 1.2 }"
   ].join("\n");
 
@@ -335,9 +342,60 @@
     var vgs = arr(W.vergas), pilsC = arr(W.pilaretes), cintaC = W.cinta;
     function armPil() { var p = pilsC[0]; return p && p.armadura ? p.armadura : null; }
     function estr(c) { return c && c.cisalhamento && c.cisalhamento.ok ? "φ" + br(c.cisalhamento.phi, 1) + " c/ " + br(c.cisalhamento.s * 100, 0) + NB + "cm" : null; }
-    function linhas(rows) { return "<table><tr><th>Item</th><th class='n'>Quantidade</th></tr>" + rows.map(function (l) { return "<tr><td>" + l[0] + "</td><td class='n'>" + l[1] + "</td></tr>"; }).join("") + "</table>"; }
+    /* ⚠ colunas fixas (46 % / resto): sem isto o valor comprido da etapa 7 ("Armadura da cinta") espremia o nome do item e a tabela passava do rodapé */
+    function linhas(rows) { return "<table style='table-layout:fixed'><col style='width:46%'><col><tr><th>Item</th><th class='n'>Quantidade</th></tr>" + rows.map(function (l) { return "<tr><td>" + l[0] + "</td><td class='n' style='white-space:normal'>" + l[1] + "</td></tr>"; }).join("") + "</table>"; }
     var estim = ' <span class="est">(estimado)</span>';
     var dlbl = { 1: "ini", 2: "fim" };
+    /* ---------- PEÇAS DE FÁBRICA (F e E) e MARCA — 20/12/2026 */
+    var fab = null;
+    try { fab = BlocokFabrica ? BlocokFabrica.gerar(r, { eletrica: opcoes.eletrica }) : null; } catch (ef) { avisos.push("Peças de fábrica não calculadas: " + (ef && ef.message ? ef.message : ef)); }
+    var TIPOS = BlocokFabrica ? BlocokFabrica.TIPOS : [], logoK = BlocokMarca ? BlocokMarca.logoPreto : null, seloK = BlocokMarca ? BlocokMarca.selo : null;
+    function tipoCor(id) { for (var i = 0; i < TIPOS.length; i++) if (TIPOS[i].id === id) return TIPOS[i]; return TIPOS[0] || { cor: "#eee", forte: "#999", nome: id, curto: id }; }
+    function chip(id) { var t = tipoCor(id); return '<i class="chipc" style="background:' + t.cor + ";border-color:" + t.forte + '"></i>'; }
+    function corInfo(i0) { return i0 ? tipoCor(i0.tipo) : tipoCor("comum"); }
+    /* elevação colorida pelos MESMOS tipos e cores das pranchas de fabricação */
+    function elevFab(w) {
+      var pgw = w.pag, camw = mkCam(pgw), inf = fab && fab.porParede[String(pgw.id)], s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + f1(camw.W) + " " + f1(camw.Hh) + '" preserveAspectRatio="xMidYMid meet">';
+      arr(pgw.pecas).forEach(function (pc) {
+        var i0 = inf && inf.mapa[pc.cod], t = corInfo(i0), x = camw.sx(pc.x), y = camw.sy(pc.y + pc.h), d = "M" + f1(x) + " " + f1(y) + "h" + f1(pc.w * 100) + "v" + f1(pc.h * 100) + "h" + f1(-pc.w * 100) + "z";
+        arr(pc.furos).forEach(function (f) { d += "M" + f1(camw.sx(f.x)) + " " + f1(camw.sy(f.y + f.h)) + "h" + f1(f.w * 100) + "v" + f1(f.h * 100) + "h" + f1(-f.w * 100) + "z"; });
+        s += '<path fill-rule="evenodd" d="' + d + '" style="fill:' + t.cor + ";stroke:#555;stroke-width:.8" + '"/>';
+      });
+      if (inf) inf.pecas.forEach(function (i0) { i0.janelas.forEach(function (j) { s += '<polygon points="' + j.pts.map(function (q) { return f1(camw.sx(q[0])) + "," + f1(camw.sy(q[1])); }).join(" ") + '" style="fill:' + tipoCor(j.tipo).forte + ';opacity:.85;stroke:#222;stroke-width:.6"/>'; }); });
+      arr(pgw.vaos).forEach(function (v) { s += retR(camw, v.x, v.y, v.w, v.h, "vao") + '<text class="vaoT" text-anchor="middle" x="' + f1(camw.sx(v.x + v.w / 2)) + '" y="' + f1(camw.sy(v.y + v.h / 2)) + '" dominant-baseline="central">' + esc(v.id) + "</text>"; });
+      arr(pgw.pecas).forEach(function (pc) {
+        var i0 = inf && inf.mapa[pc.cod], pt = pontoNumero(pc), fs = pc.w < 0.3 ? 7 : 10;
+        s += '<text class="nr" style="fill:#111" font-size="' + fs + '" x="' + f1(camw.sx(pt[0])) + '" y="' + f1(camw.sy(pt[1])) + '">' + esc(i0 && i0.codigo ? i0.codigo : pc.n) + "</text>";
+      });
+      arr(pgw.fiadas).forEach(function (fi) { s += '<text class="tl s" text-anchor="end" x="' + f1(camw.sx(camw.x0 - 0.06)) + '" y="' + f1(camw.sy(fi.y + fi.h / 2)) + '" dominant-baseline="central">' + fi.n + "ª</text>"; });
+      return s + "</svg>";
+    }
+    function chipPeca(w, pc) {
+      var inf = fab && fab.porParede[String(w.pag.id)], i0 = inf && inf.mapa[pc.cod], t = corInfo(i0);
+      return '<span class="pcz" style="background:' + t.cor + ";border-color:" + t.forte + '">' + esc(pc.n) + (i0 && i0.codigo ? '<b>' + esc(i0.codigo) + "</b>" : "") + "</span>";
+    }
+    function chunks(l, n) { var o = []; for (var i = 0; i < l.length; i += n) o.push(l.slice(i, i + n)); return o.length ? o : [[]]; }
+    var RES = fab ? fab.resumo : null, TXTRES = RES ? { F: RES.totalF, E: RES.totalE } : { F: 0, E: 0 };
+    /* ---------- páginas novas: preparação, sequência por parede, peças F e E, topo inclinado, ensaios */
+    var PG_PREP1 = pag("Preparação", "Materiais, ferramentas e EPI", "livre", { corpo: function () {
+      var sx = function (v, c, u) { return N(v, c, u); };
+      var mat = linhas([["Painéis Blocok 90 × 90 cm (placas para compra)", sx(TOT.placasCompra, 0, "un")], ["Peso das peças (maior peso do catálogo)", sx(TOT.pesoPecasKg, 0, "kg")], ["Concreto de preenchimento (pilaretes, vergas, cintas)", sx(TOT.concretoM3, 2, "m³")],
+        ["Aço CA-50 / CA-60", sx(TOT.acoKg, 1, "kg")], ["Grampos de ligação", sx(TOT.grampos, 0, "un")], ["Tela de fibra de vidro" + estim, sx(TOT.telaM, 1, "m")], ["Argamassa AC-III" + estim, sx(TOT.acIIIkg, 1, "kg")], ["Selador" + estim, sx(TOT.seladorL, 1, "L")],
+        ["Peças F com fôrma removível (vêm de fábrica)", sx(TXTRES.F, 0, "un")], ["Peças E com eletroduto e caixa (vêm de fábrica)", fab && fab.eletrica.estado === "projetada" ? sx(TXTRES.E, 0, "un") : "aguardando projeto elétrico"]]);
+      return '<div class="cont"><h1><small>Preparação</small>Materiais, ferramentas e EPI</h1><div style="display:flex;gap:10mm"><div style="width:180mm"><h2>Materiais da obra (quantidades do cálculo)</h2>' + mat +
+        '<div class="box">Argamassa de assentamento: o fabricante não publicou o produto nem o consumo; vale o parâmetro editável marcado <i>estimado</i>. Fôrma removível e desmoldante das peças F saem da fábrica: <b>não há retirada de EPS com maçarico ou soprador na obra.</b></div></div>' +
+        '<div style="width:100mm"><h2>Ferramentas e equipamentos ' + REC + '</h2><ul><li>Linha de náilon, nível de bolha e prumo; nível a laser (ou mangueira) para alinhar as fiadas</li><li>Misturador de argamassa</li><li>Serra/maquita com disco diamantado, para os cortes de ajuste</li><li>Vibrador de imersão de agulha fina, para o concreto das faixas</li><li>Escoras e gabarito de madeira para o fundo das vergas</li><li>Desempenadeira dentada, colher e espátula; carrinho para as peças</li><li>Esquadro e trena; giz ou lápis de carpinteiro para marcar</li></ul></div>' +
+        '<div style="width:90mm"><h2>EPI ' + REC + '</h2><ul><li>Capacete e botina de segurança</li><li>Óculos de proteção</li><li>Luvas</li><li>Protetor auricular</li><li>Máscara PFF2 no corte com disco</li></ul><div class="aten"><b>Atenção.</b> O EPS não deve ser queimado na obra: solta fumaça. Peça com EPS a retirar chega de fábrica já recortada (peça F).</div></div></div></div>';
+    } });
+    var PG_PREP2 = pag("Preparação", "Recebimento e conferência das peças", "livre", { corpo: function () {
+      var cont = fab ? fab.resumo : null;
+      var qtd = { comum: cont ? cont.comuns : 0, recortada: cont ? cont.recortadas : 0, "F-PIL": cont ? cont.F["F-PIL"] : 0, "F-VER": cont ? cont.F["F-VER"] : 0, "F-CVE": cont ? cont.F["F-CVE"] : 0, "F-CIN": cont ? cont.F["F-CIN"] : 0, "F-ENC": cont ? cont.F["F-ENC"] : 0, E: cont ? cont.totalE : 0 };
+      var leg = '<table><tr><th style="width:12mm">Cor</th><th>Tipo de peça (a mesma legenda das pranchas de fabricação)</th><th class="n">Quant.</th></tr>' + TIPOS.map(function (t) { return "<tr><td>" + chip(t.id) + "</td><td>" + esc(t.nome) + "</td><td class='n'>" + qtd[t.id] + "</td></tr>"; }).join("") + "</table>";
+      return '<div class="cont"><h1><small>Preparação</small>Recebimento e conferência das peças</h1><div style="display:flex;gap:12mm"><div style="width:200mm"><h2>Cores e números</h2>' + leg +
+        '<p style="margin-top:2mm">Cada peça chega com o <b>número da paginação</b> (parede-ordem) e, se for especial, o <b>código de fábrica</b> (F001… peça com fôrma removível; E001… peça elétrica). A cor da etiqueta é a da tabela acima.</p></div>' +
+        '<div style="width:170mm"><h2>O que conferir no descarregamento</h2><ol><li>Contar as peças por tipo e cor e comparar com a tabela ao lado e com a tabela resumida (última página).</li><li>Conferir, em cada peça, o número gravado contra a prancha de paginação.</li><li>Nas peças F, ver se a fôrma removível está no lugar, com o puxador para o topo, e sem folga no recorte.</li><li>Nas peças E, ver as pontas macho e fêmea do eletroduto e a caixa no nicho; tampar as pontas até a montagem.</li><li>Rejeitar peça com face lascada, EPS exposto fora do recorte ou número ilegível; fotografar e avisar a fábrica.</li><li>Armazenar as peças apoiadas em piso nivelado, protegidas da chuva e de choques, perto de onde serão assentadas ' + REC + '.</li></ol>' +
+        '<div class="box">Peso de referência por peça cheia: ' + Object.keys(CAT).sort(function (a, b) { return a - b; }).map(function (k) { return CAT[k].peso + NB + "kg (" + k + NB + "cm)"; }).join(", ") + ' — tabela de franqueado; confirmar com a fábrica.</div></div></div></div>';
+    } });
 
     var ET = [
       { n: 1, titulo: "Fundação e esperas", sub: "A base nivelada e as barras dos pilaretes no lugar",
@@ -411,6 +469,86 @@
     ];
 
     ET.forEach(function (e) { e.pagina = pag("Etapas de montagem", "Etapa " + e.n + " — " + e.titulo, "etapa", { etapa: e.n }); });
+    /* sequência de montagem fiada a fiada, uma página por parede (lista gerada da paginação) */
+    paredes.forEach(function (w) {
+      var pgw = w.pag, d = BlocokExec.montagem(pgw).diasAssentamento;
+      pag("Sequência por parede", "Parede " + pgw.id + (w.nome ? " — " + w.nome : "") + ": fiada a fiada", "livre", { corpo: function () {
+        var nf = arr(pgw.fiadas).length, rows = arr(pgw.fiadas).map(function (fi) {
+          var l = arr(pgw.pecas).filter(function (p) { return p.fiada === fi.n; }).sort(function (a, b) { return a.x - b.x; });
+          return "<tr><td class='n' style='width:20mm'><b>" + fi.n + "ª</b></td><td class='n' style='width:22mm'>" + N(fi.y + fi.h, 2, "m") + "</td><td>" + l.map(function (p) { return chipPeca(w, p); }).join(" ") + "</td><td class='n' style='width:14mm'>" + l.length + "</td></tr>";
+        }).join("");
+        return '<div class="cont"><h1><small>Sequência por parede</small>Parede ' + esc(pgw.id) + (w.nome ? " — " + esc(w.nome) : "") + '</h1>' +
+          (nf <= 12 ? '<div class="elv" style="height:120mm;border:.25mm solid #d5dde3;border-radius:1.5mm;padding:1mm;margin-bottom:3mm">' + elevFab(w) + "</div>" : "") +
+          "<table><tr><th>Fiada</th><th class='n'>Topo (m)</th><th>Peças, da esquerda para a direita (nº da paginação; em destaque o código de fábrica)</th><th class='n'>Peças</th></tr>" + rows + "</table>" +
+          '<p style="margin-top:2mm;font-size:9.5pt">Assentar de baixo para cima e da esquerda para a direita, com junta de ' + N(cfg.junta * 1000, 0, "mm") + ' cheia e a amarração indicada na prancha (a junta nunca fica alinhada com a da fiada de baixo). Estimativa: ' + N(nf, 0) + " fiadas, " + N(d, 0) + " " + (d === 1 ? "dia" : "dias") + " de assentamento" + estim + ".</p></div>";
+      } });
+    });
+    /* peças F: como sacar a forma, armar e concretar + a lista numerada */
+    pag("Peças de fábrica F", "Peças F: sacar a fôrma, armar e concretar", "livre", { corpo: function () {
+      var pgF = pg, bF = obj(cfg.pilarete).largura || 0.2, wW = 120, hW = 120, x0 = 20, y0 = 30, xw = x0 + (wW - bF * 100 * 1.3) / 2, wF = bF * 100 * 1.3;
+      var ilus = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 210" preserveAspectRatio="xMidYMid meet"><g font-family="Segoe UI,Arial" font-size="9">' +
+        '<text x="20" y="14" class="tl b">1  Peça F assentada</text><rect x="20" y="30" width="120" height="120" style="fill:' + tipoCor("F-PIL").cor + ';stroke:#555"/><rect x="' + xw + '" y="30" width="' + wF + '" height="120" style="fill:' + tipoCor("F-PIL").forte + ';stroke:#222"/><rect x="' + (xw + wF / 2 - 6) + '" y="24" width="12" height="6" style="fill:#fff;stroke:#222"/>' +
+        '<text x="190" y="14" class="tl b">2  Sacar a fôrma para cima</text><rect x="190" y="60" width="120" height="120" style="fill:' + tipoCor("F-PIL").cor + ';stroke:#555"/><rect x="' + (190 + xw - 20) + '" y="60" width="' + wF + '" height="120" style="fill:#fff;stroke:#555;stroke-dasharray:4 3"/><rect x="' + (190 + xw - 20) + '" y="14" width="' + wF + '" height="120" style="fill:' + tipoCor("F-PIL").forte + ';opacity:.85;stroke:#222"/><line x1="' + (190 + xw - 20 + wF + 14) + '" y1="110" x2="' + (190 + xw - 20 + wF + 14) + '" y2="20" style="stroke:#c8761a;stroke-width:2.4"/><polygon points="' + (190 + xw - 20 + wF + 14) + ",14 " + (190 + xw - 20 + wF + 9) + ",24 " + (190 + xw - 20 + wF + 19) + ',24" style="fill:#c8761a"/>' +
+        '<text x="360" y="14" class="tl b">3  Armar e concretar</text><rect x="360" y="30" width="120" height="120" style="fill:' + tipoCor("F-PIL").cor + ';stroke:#555"/><rect x="' + (360 + xw - 20) + '" y="30" width="' + wF + '" height="120" style="fill:#c9c9c9;stroke:#222"/>' + [0.3, 0.7].map(function (k) { return '<circle cx="' + (360 + xw - 20 + wF * k) + '" cy="60" r="3" style="fill:#111"/><circle cx="' + (360 + xw - 20 + wF * k) + '" cy="120" r="3" style="fill:#111"/>'; }).join("") + '</g></svg>';
+      var passos = ["Conferir o prumo e o nível da peça F já assentada; soltar o puxador no topo.", "Sacar a fôrma para cima, sem bater nas faces. O desmoldante aplicado de fábrica solta a fôrma sem arrancar a face.", "Limpar o recorte; retirar resíduo de desmoldante que ficou nas faces.",
+        "Escorar o fundo da verga (peças F-VER) antes de concretar.", "Posicionar a armadura e os espaçadores de cobrimento conforme a prancha de aço; nos pilaretes, amarrar nas esperas da fundação.", "Concretar em camadas e adensar com vibrador de agulha fina; as duas faces de microconcreto são a fôrma do concreto.", "Guardar a fôrma limpa para devolver à fábrica " + REC + "."];
+      return '<div class="cont"><h1><small>Peças de fábrica F</small>Sacar a fôrma, armar e concretar</h1><div class="ilus" style="position:relative;left:0;top:0;width:380mm;height:80mm;margin-bottom:3mm">' + ilus + '</div><div style="display:flex;gap:10mm"><div style="width:230mm"><ol>' + passos.map(function (t) { return "<li>" + t + "</li>"; }).join("") + "</ol></div>" +
+        '<div style="width:140mm"><div class="aten"><b>Atenção.</b> Na obra <b>não se retira EPS</b> nas peças F: o recorte e a fôrma vêm de fábrica. Material da fôrma e do desmoldante: a definir pela fábrica ' + PH + '. Peça F é numerada (F001…) e tem a cor do reforço na prancha de fabricação.</div><div class="box">Esta obra: <b>' + N(TXTRES.F, 0) + " peças F</b>" + (RES ? " (" + N(RES.F["F-PIL"], 0) + " pilarete, " + N(RES.F["F-VER"], 0) + " verga, " + N(RES.F["F-CVE"], 0) + " contraverga, " + N(RES.F["F-CIN"], 0) + " cinta, " + N(RES.F["F-ENC"], 0) + " enchimento)" : "") + " e " + N(RES ? RES.volumeEpsM3 * 1000 : null, 0, "L") + " de EPS que deixa de ser retirado na obra.</div></div></div></div>";
+    } });
+    var listaF = fab ? fab.pecas : [];
+    chunks(listaF, 56).forEach(function (ch, ci, all) {
+      pag("Peças de fábrica F", "Lista de peças F" + (all.length > 1 ? " (" + (ci + 1) + "/" + all.length + ")" : ""), "livre", { corpo: function () {
+        function tab(parte) {
+          return "<table style='white-space:nowrap'><tr><th>Nº</th><th>Parede</th><th>Peça</th><th class='n'>Fiada</th><th>Reforço</th><th class='n'>Recorte (cm)</th><th class='n'>EPS (L)</th></tr>" + parte.map(function (i0) {
+            return "<tr><td><span class='pcz' style='background:" + tipoCor(i0.tipo).cor + ";border-color:" + tipoCor(i0.tipo).forte + "'><b style='margin:0'>" + esc(i0.codigo) + "</b></span></td><td>" + esc(i0.parede) + "</td><td>" + esc(i0.cod || "—") + "</td><td class='n'>" + i0.fiada + "</td><td>" + i0.janelas.map(function (j) { return esc(j.ref); }).join(" + ") + "</td><td class='n'>" + i0.janelas.map(function (j) { return br(j.w * 100, 0) + "×" + br(j.h * 100, 0); }).join(" + ") + "</td><td class='n'>" + br(i0.volumeEpsM3 * 1000, 1) + "</td></tr>";
+          }).join("") + "</table>";
+        }
+        var meio = Math.ceil(ch.length / 2);
+        return '<div class="cont"><h1><small>Peças de fábrica F</small>Lista de peças F ' + (all.length > 1 ? "(" + (ci + 1) + "/" + all.length + ")" : "") + '</h1><div style="display:flex;gap:8mm"><div style="width:186mm">' + tab(ch.slice(0, meio)) + '</div><div style="width:186mm">' + tab(ch.slice(meio)) + "</div></div></div>";
+      } });
+    });
+    /* peças E: encaixe macho/fêmea e caixinha */
+    pag("Peças de fábrica E", "Peças E: eletroduto, caixa e encaixe macho/fêmea", "livre", { corpo: function () {
+      var el = fab ? fab.eletrica : { estado: "aguardando", mensagem: "Aguardando projeto elétrico." }, cor = tipoCor("E");
+      /* ILUSTRAÇÃO DA PEÇA E (maior e numerada, 20/12/2026): duas peças empilhadas, caixa, eletroduto, fêmea e macho com chamadas
+         numeradas 1-4 que não se cruzam (de cima para baixo na ordem em que aparecem). viewBox 560 x 340 em 215 x 130 mm. */
+      var COR = cor.cor, AZ = "#1971C2";
+      function bola(n, x, y) { return '<circle cx="' + x + '" cy="' + y + '" r="11" style="fill:#fff;stroke:' + AZ + ';stroke-width:2"/><text x="' + x + '" y="' + (y + 5) + '" text-anchor="middle" style="font-size:14px;font-weight:700;fill:' + AZ + '">' + n + "</text>"; }
+      function chamada(n, ay, ax, ty, t1, t2) { return '<line x1="' + ax + '" y1="' + ay + '" x2="187" y2="' + ty + '" style="stroke:#444;stroke-width:1.2"/><circle cx="' + ax + '" cy="' + ay + '" r="2.5" style="fill:#444"/>' + bola(n, 198, ty) + '<text x="218" y="' + (ty - 2) + '" style="font-size:14px;font-weight:700;fill:#222">' + t1 + '</text><text x="218" y="' + (ty + 15) + '" style="font-size:12.5px;fill:#444">' + t2 + "</text>"; }
+      var ilus = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 354" preserveAspectRatio="xMidYMid meet"><g font-family="Segoe UI,Arial">' +
+        '<rect x="20" y="10" width="140" height="150" style="fill:' + COR + ';stroke:#444;stroke-width:1.5"/><rect x="20" y="164" width="140" height="150" style="fill:' + COR + ';stroke:#444;stroke-width:1.5"/>' +
+        '<text x="30" y="28" style="font-size:12px;font-weight:700;fill:#333">PEÇA QUE CHEGA</text><text x="182" y="34" style="font-size:12px;font-weight:700;fill:#444">desce</text><text x="30" y="304" style="font-size:12px;font-weight:700;fill:#333">PEÇA JÁ ASSENTADA</text>' +
+        '<rect x="80" y="44" width="16" height="30" style="fill:#fff;stroke:' + AZ + ';stroke-width:2"/><line x1="88" y1="74" x2="88" y2="158" style="stroke:' + AZ + ';stroke-width:3"/><line x1="88" y1="170" x2="88" y2="262" style="stroke:' + AZ + ';stroke-width:3"/>' +
+        '<rect x="80" y="130" width="16" height="30" style="fill:none;stroke:' + AZ + ';stroke-width:2;stroke-dasharray:5 3"/><circle cx="88" cy="166" r="6" style="fill:' + AZ + '"/>' +
+        '<path d="M172 12 L172 52 M164 44 L172 54 L180 44" style="fill:none;stroke:#444;stroke-width:2"/>' +
+        chamada(1, 58, 98, 58, "Caixa 4x2 ou 4x4", "já no nicho da peça; não se rasga a peça na obra") +
+        chamada(2, 108, 90, 118, "Eletroduto embutido", "sai de fábrica dentro da peça, de ponta a ponta") +
+        chamada(3, 148, 98, 178, "FÊMEA (borda de baixo)", "da peça que chega: o encaixe aberto") +
+        chamada(4, 166, 94, 238, "MACHO (borda de cima)", "da peça já assentada: a ponta que sobe") +
+        '<text x="20" y="332" style="font-size:12.5px;fill:#444">Lado a lado: macho na borda da DIREITA, fêmea na borda da ESQUERDA.</text><text x="20" y="348" style="font-size:12.5px;fill:#444">A montagem é sempre de baixo para cima.</text></g></svg>';
+      var corpo = el.estado === "projetada" ? (function () {
+        var rows = []; fab.todas.forEach(function (i0) { if (!i0.eletrica) return; rows.push("<tr><td><b>" + esc(i0.codigo) + "</b></td><td>" + esc(i0.parede) + "</td><td>" + esc(i0.cod || "—") + "</td><td class='n'>" + i0.fiada + "</td><td>" + i0.eletrica.caixas.map(function (c) { return esc(c.tipo) + " em " + br(c.lx * 100, 1) + ";" + br(c.ly * 100, 1) + NB + "cm"; }).join(" · ") + "</td><td>" + i0.eletrica.eletrodutos.map(function (e) { return esc(e.id) + ": " + pTxt(e.ponta0, e.borda0) + " → " + pTxt(e.ponta1, e.borda1); }).join("<br>") + "</td></tr>"); });
+        return "<table><tr><th>Nº</th><th>Parede</th><th>Peça</th><th class='n'>Fiada</th><th>Caixas (posição na peça x;y)</th><th>Eletrodutos (ponta início → ponta fim)</th></tr>" + rows.slice(0, 22).join("") + "</table>" + (rows.length > 22 ? '<p class="est">Mais ' + (rows.length - 22) + " peça(s): ver o quadro de fabricação das pranchas.</p>" : "");
+      })() : '<div class="aten"><b>' + esc(el.mensagem) + "</b></div>";
+      function pTxt(t, b) { return t === "macho" ? "macho (" + (b === "topo" ? "cima" : "direita") + ")" : (t === "fêmea" ? "fêmea (" + (b === "base" ? "baixo" : "esquerda") + ")" : (t === "caixa" ? "caixa" : "espera")); }
+      return '<div class="cont"><h1><small>Peças de fábrica E</small>Eletroduto e caixa já embutidos</h1><div style="display:flex;gap:10mm"><div style="width:215mm;height:136mm"><div class="ilus" style="position:relative;left:0;top:0;width:215mm;height:132mm">' + ilus + '</div></div><div style="width:155mm"><ol>' +
+        "<li>A peça E chega com a caixa 4x2/4x4 no nicho e o eletroduto embutido; não se rasga a peça na obra.</li><li>Montagem de baixo para cima e da esquerda para a direita: o <b>macho</b> fica na borda de cima ou da direita da peça já assentada e a <b>fêmea</b> na borda de baixo ou da esquerda da peça que chega.</li><li>Encaixar a fêmea sobre o macho ao descer a peça; conferir a continuidade passando um fio-guia antes de concretar.</li><li>Fechar a junta sem deixar argamassa entrar no eletroduto; tampar as pontas até a montagem.</li><li>Nunca cortar o eletroduto: se a caixa estiver fora de lugar, avisar a fábrica e o projetista elétrico.</li></ol>" +
+        '<div class="box">Caixa 4x2: nominal 4 × 2 pol (cerca de 10,2 × 5,1 cm), 4x4: 4 × 4 pol; conferir no catálogo do fabricante da caixa. O projeto elétrico define a posição de cada caixa e o diâmetro dos eletrodutos.</div></div></div><h2>Peças E desta obra</h2>' + corpo + "</div>";
+    } });
+    /* topo inclinado e cinta de respaldo */
+    pag("Cobertura e respaldo", "Topo inclinado e cinta de respaldo", "livre", { corpo: function () {
+      var incl = paredes.filter(function (w) { return arr(w.pag.perfil).length; });
+      var acertoTxt = { dividir: "as duas últimas fiadas dividem a sobra por igual (nenhuma fica abaixo do mínimo de recorte)", cinta: "só fiadas inteiras; a sobra de altura vai para a cinta de respaldo, que cresce", topo: "uma só fiada recortada no topo, com o mínimo de recorte; a de baixo cede o que falta" }[(cfg.fiadaAcerto || (pg.acerto) || "dividir")] || "";
+      var ilus = incl.length ? '<div class="ilus" style="position:relative;left:0;top:0;width:380mm;height:88mm;margin-bottom:3mm">' + elevFab(incl[0]) + "</div>" : "";
+      return '<div class="cont"><h1><small>Cobertura e respaldo</small>Topo inclinado e cinta de respaldo</h1>' + ilus + '<div style="display:flex;gap:10mm"><div style="width:190mm"><h2>Cinta de respaldo</h2><p>A cinta de respaldo é o topo da parede: o EPS é retirado na faixa de ' + N(obj(cfg.cinta).altura * 100, 0, "cm") + ' (peças F-CIN, já recortadas de fábrica), armada e concretada com a parede no topo. Ela amarra as paredes, recebe a laje ou o telhado e fecha o respaldo.</p><p>Quando a altura da parede não fecha em fiadas de 90 cm, o motor aplica o acerto escolhido para esta obra: ' + esc(acertoTxt) + ".</p></div>" +
+        '<div style="width:180mm"><h2>Topo inclinado (parede sob telhado)</h2>' + (incl.length ? "<p>Paredes com topo inclinado nesta obra: <b>" + incl.map(function (w) { return esc(w.pag.id); }).join(", ") + "</b>. As fiadas sobem até a altura máxima; as peças que passam do telhado são cortadas na inclinação (peças recortadas, numeradas na prancha) e a cinta acompanha a inclinação do telhado. Ponta menor que o recorte mínimo vira <b>enchimento</b> (F-ENC) moldado junto com a cinta.</p>" : "<p>Nenhuma parede desta obra tem topo inclinado; a cinta de respaldo é horizontal. Em paredes sob telhado de uma água ou duas águas, as peças do topo chegam cortadas na inclinação do telhado e a cinta acompanha essa inclinação.</p>") + "</div></div></div>";
+    } });
+    /* ensaios declarados pelo fabricante */
+    pag("Referências", "Ensaios declarados pelo fabricante", "livre", { corpo: function () {
+      return '<div class="cont"><h1><small>Referências</small>Ensaios declarados pelo fabricante</h1><div style="display:flex;gap:12mm"><div style="width:250mm"><p>Segundo o site oficial da franquia Blocok, o sistema foi ensaiado no <b>LAEES/DEES, Escola de Engenharia da UFMG</b>, com interveniência da Fundação Christiano Ottoni (FCO), com referência às <b>NBR 15575, NBR 11675 e NBR 16868</b> (“dentre outras”). Ensaios declarados:</p><ul style="columns:2">' +
+        ["corpo mole", "corpo duro", "fechamento brusco", "ações de portas", "assentamento de cerâmica", "peças suspensas", "compressão excêntrica", "calor e choque térmico", "estanqueidade"].map(function (t) { return "<li>" + t + "</li>"; }).join("") + '</ul><div class="aten"><b>Atenção.</b> São ensaios <b>declarados pelo fabricante</b>. O site não publica resultados numéricos nem o número do laudo; por isso nenhum valor de ensaio entra neste manual nem nos cálculos. O painel é tratado como <b>vedação</b>: a estrutura são os pilaretes, vergas e cintas de concreto armado.</div><p>Franquia Blocok — fonte: franquiablocok.com.br, consultado em 20/12/2026.</p></div>' +
+        (seloK ? '<div style="width:90mm;text-align:center"><img src="' + seloK + '" style="width:80mm;height:80mm"></div>' : "") + "</div></div>";
+    } });
     pag("Fecho", "Tabela resumida da obra", "tabela");
     var NPAG = paginas.length;
 
@@ -421,17 +559,17 @@
       return '<div class="' + cls + '">' + it.map(function (x) { return '<div><i style="background:' + x[0] + ";border-color:" + x[1] + '"></i>' + x[2] + "</div>"; }).join("") + "</div>";
     }
     function moldura(p, corpo, comLeg) {
-      var rod = '<div class="rod"><div class="lg">RA ENGENHARIA<br>ESPECIAL</div><div class="tt"><div class="obra">' + esc(tituloObra) + '</div><div class="tit">' + esc(p.titulo) + "</div></div>" +
+      var rod = '<div class="rod"><div class="lg">RA ENGENHARIA ESPECIAL' + (logoK ? '<img src="' + logoK + '" alt="Blocok Paredes Prontas">' : "") + '</div><div class="tt"><div class="obra">' + esc(tituloObra) + '</div><div class="tit">' + esc(p.titulo) + "</div></div>" +
         '<div class="sec"><b>' + esc(p.secao) + "</b><br>Mesma vista em todas as páginas</div>" +
         '<div class="doc">' + esc(docO.numero || "") + (docO.revisao ? " · Revisão " + esc(docO.revisao) : "") + (docO.data ? " · " + esc(docO.data) : "") + "<br>RT " + (rt ? esc(rt) : '<span class="ph">[RESPONSÁVEL TÉCNICO — CREA]</span>') + "</div>" +
         '<div class="np"><b>' + p.n + "</b><small>de " + NPAG + "</small></div></div>";
-      return '<div class="pg" id="p' + p.n + '" data-tipo="' + p.tipo + '">' + corpo + (comLeg ? legendaHtml("legenda-fixa") : "") + '<div class="mold"></div>' + rod + "</div>";
+      return '<div class="pg" id="p' + p.n + '" data-tipo="' + p.tipo + '">' + (logoK ? '<div class="wm" data-marca="blocok" style="background-image:url(' + logoK + ')"></div>' : "") + corpo + (comLeg ? legendaHtml("legenda-fixa") : "") + '<div class="mold"></div>' + rod + "</div>";
     }
 
     /* ---------- abertura */
     function capa(p) {
       var obraTxt = [obraO.nome, obraO.local].filter(Boolean).map(function (x) { return T(x); }).join(" — ") || PH;
-      var c = '<div class="capa"><div class="faixa"><div class="l1">' + (rtO.empresa ? esc(rtO.empresa) : "RA ENGENHARIA ESPECIAL") + '<br><span style="font-size:9pt;font-weight:400">[LOGO]</span></div><div class="rod2">Manual de montagem para a equipe de obra<br>Alvenaria de painéis Blocok</div></div>' +
+      var c = '<div class="capa"><div class="faixa"><div class="l1">' + (rtO.empresa ? esc(rtO.empresa) : "RA ENGENHARIA ESPECIAL") + '' + (logoK ? '<img src="' + logoK + '" alt="Blocok Paredes Prontas"><span style="font-size:8pt;font-weight:400;display:block;margin-top:1mm">Blocok Paredes Prontas</span>' : "") + '</div><div class="rod2">Manual de montagem para a equipe de obra<br>Alvenaria de painéis Blocok</div></div>' +
         '<div class="lin"></div><div class="lin2"></div>' +
         '<div class="tx"><div class="sup">Manual de montagem</div><div class="t1">Alvenaria Blocok<br>' + T(obraO.nome) + '</div><div class="t2">' + ET.length + " etapas, da fundação ao acabamento, para a equipe que assenta os painéis" + "</div>" + (r.ok === false ? '<div style="margin-top:4mm;font-size:10pt;font-weight:600;color:#a3352b;border:.5mm solid #a3352b;padding:2mm 3mm">Atenção: o cálculo desta revisão tem itens não atendidos (ver o memorial). Manual não liberado para a obra.</div>' : "") + "</div>" +
         '<div class="hero">' + elevacao(cam, pg, 99, { estado: function (pc) { return pc.tipo === "recorte-L" ? "alvoL" : "alvo"; } }) + "</div>" +
@@ -488,6 +626,7 @@
       if (p.tipo === "capa") html += capa(p);
       else if (p.tipo === "sumario") html += sumario(p);
       else if (p.tipo === "como_ler") html += comoLer(p);
+      else if (p.tipo === "livre") html += moldura(p, p.corpo(p), false);
       else if (p.tipo === "etapa") html += etapaPg(ET[p.etapa - 1]);
       else html += tabelaFinal(p);
     });
