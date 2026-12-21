@@ -62,6 +62,13 @@
     return dentro(a.pts, GEO().centroide(m.pts));
   }
   function movelGatilho(m) { return !!CATS_GATILHO[txt(m.categoria)]; }
+  /* louça e metal das famílias hidráulicas do RA ("hid-…", categoria "generico", menos a caixa d'água da cobertura): entram nas VISTAS das paredes (silhueta na posição e altura do modelo). Ficam de fora da
+     planta e do gatilho do caderno de interiores: não mudam as folhas que já existiam (21/12/2026: as paredes do banho saíam vazias). */
+  function louçaHid(m, a) {
+    if (!m || !VIVO[m.status] || !/^hid-/.test(txt(m.famId)) || txt(m.famId) === "hid-caixa-dagua" || arr(m.pts).length < 3) return false;
+    if (m.pav != null && a.pav != null && m.pav !== a.pav) return false;
+    return dentro(a.pts, GEO().centroide(m.pts));
+  }
 
   function listarAmbientes(dados, depois) {
     var base = arr((depois || dados).ambientes);
@@ -188,6 +195,7 @@
   }
   function analisar(c, amb) {
     var d = c.dados, moveis = arr(d.moveis).filter(function (m) { return movelNoAmbiente(m, amb); }), avisos = [];
+    var moveisV = moveis.concat(arr(d.moveis).filter(function (m) { return louçaHid(m, amb) && moveis.indexOf(m) < 0; }));   /* só as vistas leem esta lista */
     var P = pe(c, amb);
     if (!P.v) avisos.push("sem pé-direito conhecido (ambiente sem forro e parede sem altura): vistas não geradas");
     var E = ligar(arestas(amb.pts)).filter(function (x) { return x.L >= LADO_VAZIO_M; });
@@ -205,9 +213,30 @@
       });
       if (melhor) arestaDe[e.id] = melhor.i;
     });
+    /* PONTOS HIDRÁULICOS DA LOUÇA (caderno executivo): os conectores (água fria, água quente, esgoto) das louças do ambiente, na altura do modelo, para a elevação da parede onde estão */
+    var hidrosAmb = [];
+    if (amb.todasParedes) {
+      var Iconx = null; try { Iconx = dep("BimInst", "./biminst.js") || dep("BIMInst", "./biminst.js"); } catch (eI) { Iconx = null; }
+      var idsLouca = {}; arr(d.moveis).forEach(function (m) { if (movelNoAmbiente(m, amb) || louçaHid(m, amb)) idsLouca[String(m.id)] = 1; });   /* móvel/louça com conector de água ou esgoto */
+      if (Iconx && Iconx.conectoresDoEstado && c.estadoDepois && typeof c.avaliarFam === "function" && Object.keys(idsLouca).length) {
+        var consH = []; try { consH = Iconx.conectoresDoEstado(c.estadoDepois, c.avaliarFam) || []; } catch (eC) { consH = []; }
+        consH.forEach(function (k) { if (idsLouca[String(k.famInst)] && /^(agua_fria|agua_quente|esgoto)$/.test(txt(k.sistema)) && isFinite(k.x) && isFinite(k.z) && isFinite(k.y)) hidrosAmb.push({ sis: k.sistema, x: k.x, z: k.z, alt: k.y - amb.base, id: k.id }); });
+      }
+    }
+    var arestaHid = {};
+    hidrosAmb.forEach(function (h) {
+      var melhor = null;
+      E.forEach(function (ed, i) {
+        var dp = Dep(ed, [h.x, h.z]), u = Ue(ed, [h.x, h.z]);
+        if (dp < -0.06 || dp > 0.45 || u < -0.05 || u > ed.L + 0.05) return;
+        var dist = Math.abs(Math.max(0, dp));
+        if (!melhor || dist < melhor.dist) melhor = { i: i, dist: dist };
+      });
+      if (melhor) arestaHid[h.id] = melhor.i;
+    });
     function montaVista(ed, i, modo) {
       var itens = [];
-      moveis.forEach(function (m) {
+      moveisV.forEach(function (m) {
         var ds = m.pts.map(function (p) { return (p[0] - ed.A[0]) * ed.nIn[0] + (p[1] - ed.A[1]) * ed.nIn[1]; });
         var perto = ds.filter(function (v) { return v <= ENCOSTA_M; }).length;
         if (perto < 2 || Math.min.apply(null, ds) < -0.2) return;
@@ -216,7 +245,7 @@
         var pecas = pecasEmVista(m, ed, amb.base).map(function (q) { q.u0 = Math.max(0, q.u0); q.u1 = Math.min(ed.L, q.u1); return q; }).filter(function (q) { return q.u1 - q.u0 > 0.004 && q.y1 - q.y0 > 0.004; });
         if (!pecas.length) return;
         var y0 = Math.min.apply(null, pecas.map(function (q) { return q.y0; })), y1 = Math.max.apply(null, pecas.map(function (q) { return q.y1; }));
-        itens.push({ m: m, u0: u0, u1: u1, y0: Math.max(0, y0), y1: y1, pecas: pecas, marc: ehMarcenaria(m), gatilho: movelGatilho(m), prof: Math.max.apply(null, ds) });   /* a frente do móvel: até onde ele avança no ambiente */
+        itens.push({ m: m, u0: u0, u1: u1, y0: Math.max(0, y0), y1: y1, pecas: pecas, marc: ehMarcenaria(m), gatilho: movelGatilho(m), louca: moveis.indexOf(m) < 0, prof: Math.max.apply(null, ds) });   /* a frente do móvel: até onde ele avança no ambiente */
       });
       var pontos = [];
       ele.forEach(function (e) { if (arestaDe[e.id] === i) pontos.push({ e: e, u: Math.max(0, Math.min(ed.L, Ue(ed, [e.x, e.z]))), alt: e.alt }); });
@@ -231,7 +260,8 @@
         if (a1 - a0 < 0.05) return;
         vaos.push({ u0: a0, u1: a1, y0: v.peitoril, y1: v.peitoril + v.altura, tipo: v.tipo, cod: v.cod, nome: v.nome, famId: v.famId });
       });
-      return { ed: ed, L: ed.L, itens: itens, pontos: pontos, vaos: vaos, base: amb.base, H: P.v, tEsq: espessuraLado(c, ed, 0), tDir: espessuraLado(c, ed, 1), tFundo: espessuraAtras(c, ed), rodape: rodapeAltura(amb), ang: Math.atan2(ed.d[0], -ed.d[1]), modo: modo };
+      var hidros = []; hidrosAmb.forEach(function (h) { if (arestaHid[h.id] === i) hidros.push({ sis: h.sis, u: Math.max(0, Math.min(ed.L, Ue(ed, [h.x, h.z]))), alt: h.alt }); });
+      return { ed: ed, L: ed.L, itens: itens, pontos: pontos, hidros: hidros, comPontos: !!amb.todasParedes && modo === "mov", vaos: vaos, base: amb.base, H: P.v, tEsq: espessuraLado(c, ed, 0), tDir: espessuraLado(c, ed, 1), tFundo: espessuraAtras(c, ed), rodape: rodapeAltura(amb), ang: Math.atan2(ed.d[0], -ed.d[1]), modo: modo };
     }
     function ordenar(lista) {
       lista.forEach(function (v) { var a = v.ang < -1e-9 ? v.ang + 2 * Math.PI : v.ang; v.ordem = a; });
@@ -279,7 +309,7 @@
     var alts = [], semAlt = false;
     ele.forEach(function (e) { if (e.alt == null) semAlt = true; else if (alts.indexOf(Math.round(e.alt * 100) / 100) < 0) alts.push(Math.round(e.alt * 100) / 100); });
     alts.sort(function (a, b) { return a - b; });
-    return { amb: amb, semMobiliario: semMobiliario, moveis: moveis, vistas: P.v ? vistas : [], vistasEle: P.v ? vistasEle : [], cortes: P.v ? cortes : [], eletricos: ele, luzes: luzes, alturasEle: alts, semAltura: semAlt, pe: P, avisos: avisos };
+    return { amb: amb, semMobiliario: semMobiliario, moveis: moveis, loucas: moveisV.filter(function (m) { return moveis.indexOf(m) < 0; }), vistas: P.v ? vistas : [], vistasEle: P.v ? vistasEle : [], cortes: P.v ? cortes : [], eletricos: ele, luzes: luzes, alturasEle: alts, semAltura: semAlt, pe: P, avisos: avisos };
   }
 
   var CAMPOS_OUTROS = { fabricante: /^(fabricante|marca)$/i, ferragem: /^(ferragem|dobradica|dobradiça|corredica|corrediça|puxador)$/i, cor: /^cor$/i };
@@ -387,6 +417,36 @@
     else D.poli(P, cam || "ARQ-SIMBOLO", true);
     if (variante === 2) D.circ(x, y + t * 0.1, 0.35, cam || "ARQ-SIMBOLO");
     if (variante === 3) D.linha(x - t * 0.55, y + t * 0.1, x + t * 0.55, y + t * 0.1, cam || "ARQ-SIMBOLO");
+  }
+  var COR_HID = { agua_fria: "#1F6FD0", agua_quente: "#D61B0A", esgoto: "#8A8A8A" }, SIGLA_HID = { agua_fria: "AF", agua_quente: "AQ", esgoto: "ES" };
+  function pontosDaParede(c, D, v, XP, YP) {
+    var d = DS(), lista = [], semLugar = 0;
+    arr(v.pontos).forEach(function (p) {
+      if (p.alt == null || !isFinite(p.alt) || p.alt > v.H) return;
+      simboloPonto(D, XP(p.u), YP(p.alt), 0, "ARQ-SIMBOLO", 1.4);
+      lista.push({ x: XP(p.u), y: YP(p.alt), t: (p.e.tipo === "interruptor" ? "INT " : (p.e.tipo === "tomada" ? "TOM " : "PTO ")) + Math.round(p.alt * 100) });
+    });
+    var foraArea = 0;
+    arr(v.hidros).forEach(function (h) {
+      if (!isFinite(h.alt)) return;
+      /* ⚠ volta 2 do Codex, item 6: a altura do conector é a do MODELO, com sinal (esgoto abaixo do piso = "ES -12", não "ES 0"). Ponto fora da área desenhada (abaixo do piso ou acima do pé-direito)
+         não some nem vira 0: o símbolo fica na borda mais próxima, o rótulo diz "(FORA)" e a pendência vai ao check-list. */
+      var fora = h.alt < -0.005 || h.alt > v.H + 0.01;
+      if (fora) foraArea++;
+      var x = XP(h.u), y = YP(Math.min(v.H, Math.max(0, h.alt)));
+      D.circ(x, y, 1.2, "ARQ-SIMBOLO"); D.ponto(x, y, 0.6, COR_HID[h.sis]);
+      lista.push({ x: x, y: y, t: SIGLA_HID[h.sis] + " " + Math.round(h.alt * 100) + (fora ? " (FORA)" : "") });
+    });
+    if (foraArea && c.avisos) c.avisos.push("Página " + (c.def && c.def.numero) + ": " + foraArea + " ponto(s) de água/esgoto fora da área desenhada da vista (abaixo do piso ou acima do pé-direito); o rótulo traz a altura real do modelo com sinal.");
+    lista.forEach(function (q) {
+      var w = d.largTexto(q.t, 1.7) + 0.6, hh = 1.7 * 1.2, cands = [[2.2, 0.6], [-2.2 - w, 0.6], [2.2, -2.6], [-2.2 - w, -2.6], [-w / 2, -3.4], [-w / 2, 5.2], [2.2, 3.4], [-2.2 - w, 3.4]], i, ok = false;
+      for (i = 0; i < cands.length && !ok; i++) {
+        var bx = [q.x + cands[i][0], q.y + cands[i][1] - hh * 0.8, q.x + cands[i][0] + w, q.y + cands[i][1] + hh * 0.3];
+        if (D.livre(bx, 0.25)) { D.texto(q.x + cands[i][0], q.y + cands[i][1], q.t, 1.7, { cor: "#333" }); ok = true; }
+      }
+      if (!ok) semLugar++;
+    });
+    if (semLugar && c.avisos) c.avisos.push("Página " + (c.def && c.def.numero) + ": " + semLugar + " ponto(s) da parede sem lugar livre para o rótulo (altura em cm do piso).");
   }
   function varianteAltura(an, alt) { if (alt == null) return 0; var i = an.alturasEle.indexOf(Math.round(alt * 100) / 100); return i < 0 ? 0 : i % 4; }
 
@@ -506,6 +566,7 @@
       D.linha(X0, YP(p.alt), XP(p.u), YP(p.alt), "ARQ-HACHURA");
       simboloPonto(D, XP(p.u), YP(p.alt), varianteAltura(an, p.alt), "ARQ-SIMBOLO", 1.6);
     });
+    /* PONTOS NA PAREDE (caderno executivo): tomada e interruptor (do modelo elétrico) e os pontos de água fria, água quente e esgoto das louças, na posição e na altura do modelo, cada um com rótulo curto */
     /* cotas verticais */
     var ny = ele ? niveisEleV(v, k) : niveisVerticais(v, k), a1 = S.afastamento1(), off1 = med.tE + a1;
     if (ny.length >= 2) {
@@ -529,6 +590,8 @@
         D.cadeia([[XP(0), Ypiso], [XP(L), Ypiso]], ofh - med.entre, [d.cotaTxt(L)], { semExt: true, offs: [ofh - med.entre - 3] });
       }
     }
+    /* ⚠ os pontos entram DEPOIS das cotas: o rótulo do ponto no piso ("ES 0") caía em cima da cota horizontal, que só existia depois (a conferência acusava texto × MET-COTA) */
+    if (!ele && v.comPontos) pontosDaParede(c, D, v, XP, YP);
     var xtE = X0 - med.cotaW - med.nt.wE, xtD = XP(L) + med.tD + 4 + (med.wR || 0) + med.nt.wD;
     med.nt.notas.forEach(function (n) {
       if (hum && !ele) notaPonto(D, X0 + n.px, Ypiso - n.y, n.lado === "E" ? xtE : xtD, n.ls);
@@ -653,12 +716,13 @@
   }
   function marcadorA(c, ctx, v, pr, avisos) {
     var D = c.D, S = ES(), amb = ctx.amb, M = ctx.M, k = ctx.k, ed = v.ed;
-    var us = (v.itens.length ? v.itens.map(function (it) { return (it.u0 + it.u1) / 2; }) : v.pontos.map(function (p) { return p.u; })), umid = us.length ? us.reduce(function (a, b) { return a + b; }, 0) / us.length : v.L / 2;   /* ⚠ vista sem peça nem ponto (ambiente sem mobiliário): o meio da parede; antes 0/0 = NaN no desenho */
+    var itMov = v.itens.filter(function (it) { return !it.louca; });   /* a louça hidráulica só aparece na vista: o marcador da planta segue a regra de antes (a planta não a desenha) */
+    var us = (itMov.length ? itMov.map(function (it) { return (it.u0 + it.u1) / 2; }) : v.pontos.map(function (p) { return p.u; })), umid = us.length ? us.reduce(function (a, b) { return a + b; }, 0) / us.length : v.L / 2;   /* ⚠ vista sem peça nem ponto (ambiente sem mobiliário): o meio da parede; antes 0/0 = NaN no desenho */
     var ang = (Math.atan2(ed.d[0], -ed.d[1]) * 180) / Math.PI, achou = null, med = null;
     /* 1ª rodada: a caixa livre é a do marcador inteiro (a barra tem 22 mm, com o PR nn abaixo); 2ª: só o corpo (15 mm) quando o ambiente é apertado */
     [{ hu: 11.5 / k, ap: 8.5 / k, tr: 9 / k }, { hu: 7.5 / k, ap: 7.9 / k, tr: 7.2 / k }, { hu: 7.5 / k, ap: 7.9 / k, tr: 7.2 / k, solto: true }].forEach(function (md) { if (achou) return; med = md; busca(); });
     function busca() {
-    var profA = Math.max.apply(null, [0].concat(v.itens.map(function (it) { return it.prof; }))) * k;
+    var profA = Math.max.apply(null, [0].concat(itMov.map(function (it) { return it.prof; }))) * k;
     for (var s = Math.max(11, profA + 10); s <= profA + 120 && !achou; s += 2) {
       for (var dl = 0; dl <= (v.L * k) / 2 && !achou; dl += 3) {
         [1, -1].forEach(function (sg2) {
@@ -719,6 +783,9 @@
       var P = d.polyPapel(M, m.pts), aereo = (m.h0 - amb.base) >= 1.2, cam = aereo ? "ARQ-OCULTA" : (ehMarcenaria(m) ? "ARQ-FINA" : (m.categoria === "loucas" ? "ARQ-LOUCA" : "ARQ-MOVEL"));
       D.poli(P, cam, true);
     });
+    /* ⚠ a louça e o metal das famílias hid- (bacia, lavatório, chuveiro, ducha) só entram na planta da folha de ÁREA MOLHADA do caderno executivo (c.loucasNaPlanta, 402): a planta do detalhe do banho saía
+       só com as paredes (21/12/2026). Nas outras séries a planta segue como era. */
+    if (c.loucasNaPlanta) arr(an.loucas).forEach(function (m) { D.poli(d.polyPapel(M, m.pts), "ARQ-FINA", true); });
     /* ordem: marcadores de corte (precisam do lugar livre), cotas de posição da marcenaria (mais afastadas onde há corte), marcadores de vista, cotas internas
        (a linha delas não cruza texto) e o rótulo do ambiente */
     var semLugar = [], cruza = [];
@@ -731,14 +798,19 @@
       var smax = Math.max.apply(null, itens.map(function (it) { return it.prof; })), temCorte = cortesFolha.some(function (ct) { return ct.v === v; });
       cadeiaParede(c, M, k, v, us, smax * k + (temCorte ? 17 : S.afastamento1()));
     });
-    an.vistas.forEach(function (v) { marcadorA(c, ctx, v, numPR(v), avisos); });
+    /* ⚠ c.marcadoresDepois (402): os marcadores PR nn das vistas entram DEPOIS das cotas internas e do nome do ambiente. Antes eles escolhiam o lugar livre primeiro e as cotas e o nome, que não olham
+       o marcador, passavam por cima ("PR 200" encavalado na cota e no nome do banho). Depois, o marcador procura o lugar livre já com as cotas e o nome desenhados. */
+    if (!c.marcadoresDepois) an.vistas.forEach(function (v) { marcadorA(c, ctx, v, numPR(v), avisos); });
     d.cotasInternas(D, M, [amb], { moveis: an.moveis.filter(function (m) { return (m.h0 - amb.base) < 1.2; }), semLugar: semLugar, cruza: cruza });
     if (semLugar.length) avisos.push("sem lugar livre para a cota interna de " + semLugar.join(", "));
     var sl = d.rotulosAmbientes(D, M, [amb], { completo: false });
     if (sl.length) avisos.push("sem lugar livre para o rótulo de " + sl.join(", "));
+    if (c.marcadoresDepois) an.vistas.forEach(function (v) { marcadorA(c, ctx, v, numPR(v), avisos); });
     var yb = Math.max(M.oy + M.alt + 10, baixoDaTinta(D) + 5);   /* a escala gráfica e o norte ficam abaixo de tudo (as cotas da marcenaria descem além da planta) */
     d.escalaGrafica(D, c.A.x + 6, yb + 4, k, c.metrosBarra || (k * 5 >= 12 ? 5 : 10));
-    d.norte(D, c.A.x + (c.metrosBarra ? 6 + c.metrosBarra * k + 14 : 82), yb + 2, c.dados.terreno ? c.dados.terreno.norte : 0, 6);
+    var xNorte = c.A.x + (c.metrosBarra ? 6 + c.metrosBarra * k + 14 : 82);
+    if (c.tituloPlanta) xNorte = Math.max(xNorte, c.A.x + 4 + DS().largTexto(ES().maiusc(c.tituloPlanta), 3.5) + 4 + 6);   /* o norte não cai em cima do título "PLANTA BAIXA - NOME" (folha 402) */
+    d.norte(D, xNorte, yb + 2, c.dados.terreno ? c.dados.terreno.norte : 0, 6);
     return { escala: "1:" + ctx.es.escala, avisos: avisos, M: M };
   }
 

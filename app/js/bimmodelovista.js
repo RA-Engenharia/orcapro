@@ -318,6 +318,8 @@
           if (PLANTAS[o.tipo] && PLANTAS[ep.tipo] && o.tipo !== ep.tipo) o.tipo = ep.tipo;
         }
       }
+      /* ARQUITETURA PURA (21/12/2026): Arquitetônica, Paginação de piso, Caderno e Construir/demolir não mostram hidro, elétrica nem clima (o V/G gravado não decide) */
+      try { var EvA = EV(), vgA = EvA && EvA.vgSoArquitetura ? EvA.vgSoArquitetura(o) : null; if (vgA) o.vg = assign({}, obj(o.vg), vgA); } catch (eVa) { /* sem o filtro: o desenho de sempre */ }
       o.objProj = obj(estado && estado.estilosObj);   /* os ESTILOS DE OBJETO do projeto (C5), por categoria e subcategoria */
       o.travados = trav;
       return o;
@@ -533,6 +535,8 @@
       /* ⚠ A PAGINAÇÃO DE PISO só aparece onde o estilo da vista (ou o V/G dela) manda: Arquitetônica, Paginação de piso e Caderno executivo; no resto "polui o projeto" */
       if (comEstilo && out.ambientes && out.ambientes.paginacao && !Ev.paginacaoVisivel(efA)) delete out.ambientes.paginacao;
       if (comEstilo && out.ambientes && out.ambientes.acab && !Ev.paraDesenho(efA)) delete out.ambientes.acab;
+      /* ARQUITETURA PURA (21/12/2026): sem instalação (seta de escoamento, CF, ø, TQ), sem projeto elétrico e sem a imagem das peças de instalação */
+      if (comEstilo && Ev.soArquitetura && Ev.soArquitetura(efA)) { delete out.inst; delete out.eleRef; delete out.instImagens; }
       if (an.eixos === false) out.eixos = [];
       if (an.etiquetas === false) out.anotacao = null;
       if (an.cotas === false) out.cotasModelo = [];
@@ -949,7 +953,7 @@
       if (!v) return e;
       var ef = this.efetivo(v, this.estado());
       e.escala = ef.escala;
-      if (Ev) { var sv = txt(ef.estilo) ? Ev.paraDesenho(ef) : ""; if (sv) e.estiloVista = sv; else delete e.estiloVista; }   /* ESTILO DA VISTA: cota vermelha, parede só com linha de camada, etiqueta do ambiente, paginação em cinza (js/desenho2d.js ESTILOS_VISTA) */
+      if (Ev) { var sv = txt(ef.estilo) ? Ev.paraDesenho(ef) : ""; if (sv) e.estiloVista = sv; else delete e.estiloVista; if (txt(ef.estilo)) e.estiloEscolhido = true; else delete e.estiloEscolhido; }   /* ESTILO DA VISTA: cota vermelha, parede só com linha de camada, etiqueta do ambiente, paginação em cinza (js/desenho2d.js ESTILOS_VISTA) */
       if (ef.convencao && PLANTAS[v.tipo]) { e.convencao = ef.convencao; delete e.corCotas; /* cota vermelha em cima de parede a construir (vermelha) não se lê: a cota volta à tinta da vista */ }   /* CONSTRUIR E DEMOLIR: a convenção da vista (ou do modelo ligado) */
       if (v.tipo === "desenho") { e.cotas = false; e.niveis = false; e.marcasCorte = false; }
       if (obj(ef.anot).cotas === false) e.cotas = false;

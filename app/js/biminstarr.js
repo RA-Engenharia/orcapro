@@ -108,7 +108,7 @@
     d = { x: num(d && d.x, 0), y: num(d && d.y, 0), z: num(d && d.z, 0) };
     function falha(e) { return { ok: false, erro: e, ops: [], avisos: [], conflitos: [], corrigir: [], curtos: [], quebras: [], trocas: [], mudaram: [], pontes: [] }; }
     if (len(d) < 1e-4) return falha("Arraste sem deslocamento.");
-    var R0 = I.rede(estado, avaliarFam), porT = {}, porP = {}, M = {}, MP = {}, nos = [], avisos = [];
+    var R0 = I.rede(estado, avaliarFam), porT = {}, porP = {}, M = {}, MP = {}, nos = [], avisos = [], deConexao = false;
     /* ⚠ A CAIXA QUE É FAMÍLIA (16/12/2026, pedido do Rogério: "caixa de gordura, de extensão, sifonada… movimentar a caixa, o tubo aumenta e a
        caixa vai descendo de acordo com a inclinação do tubo"). A caixa de gordura do catálogo Tigre é FAMÍLIA (hid-caixa-*), não peça do grafo:
        o arraste comum da família não levava os tubos presos nos conectores. Aqui ela anda como a caixa-peça: os tubos ligados nos conectores
@@ -132,7 +132,7 @@
             else { var ux0 = (t.p2.x - t.p1.x) / Lh0, uz0 = (t.p2.z - t.p1.z) / Lh0; par = Math.abs(d.x * uz0 - d.z * ux0) <= 0.01 * Dh0 + 1e-5; }
             if (!par) deLado.push(t.id);
           });
-          if (deLado.length) deLado.forEach(function (id) { M[id] = 1; });
+          if (deLado.length) { deLado.forEach(function (id) { M[id] = 1; }); deConexao = true; }
           else nos.push({ x: c.x, y: c.y, z: c.z, sistema: c.sistema, id: c.id });
         }
         else if (arr(ins.acessorios).some(function (x) { return x.id === a; })) avisos.push("o registro " + a + " anda com o tubo dele (arraste o tubo)");
@@ -192,7 +192,16 @@
            (nunca 90° na planta, nbr8160.json), na água a 90°;
          · ÁGUA arrastada na vertical com vizinho deitado: o vizinho não inclina — nasce um trecho VERTICAL no nó (dois joelhos 90°);
            o esgoto segue a regra de inclinação de sempre (a jusante desce, o conflito vai ao Corrigir). */
-    var MA = !!opts.manterAngulos && idsM.length === 1 && !nos.length && !Object.keys(MP).length && !Object.keys(MF).length;
+    /* ⚠ VÁRIOS TUBOS SELECIONADOS (21/12/2026, backlog da noite 19→20/12: "arrastar vários tubos"): a mesma regra, com a seleção andando
+       como um bloco. O nó ENTRE dois selecionados anda o arraste inteiro (o dispManter devolve d quando não há vizinho de fora); o nó da
+       BORDA (selecionado × tubo de fora, ponta presa, tê no meio de outro) usa a solução de sempre — o selecionado estica na direção dele
+       e o de fora na dele. Dois selecionados que pedem posições DIFERENTES para o mesmo nó (direções diferentes e um tubo de fora ali)
+       não têm posição sem dobrar um deles → RECUSA com o motivo (Tab gira, como no tubo único). Antes, com 2+ tubos, o MA desligava e o
+       motor GIRAVA os vizinhos enquanto a cota da tela dizia "[ângulos mantidos]".
+       O arraste da CONEXÃO (que vira os tubos "de lado" por dentro, deConexao) segue a regra dele, sem mudança. tools/test-hid-arrastar-angulos.js [11] */
+    var MA = !!opts.manterAngulos && idsM.length >= 1 && !(deConexao && idsM.length > 1) && !nos.length && !Object.keys(MP).length && !Object.keys(MF).length;
+    var noMA = [];   /* os nós já resolvidos { P, sis, D, id }: vários tubos no mesmo nó (dentro da TOL) têm de pedir o mesmo deslocamento */
+    function noMAEm(P, sis) { for (var i = 0; i < noMA.length; i++) if (noMA[i].sis === sis && dist(noMA[i].P, P) <= TOL) return noMA[i]; return null; }
     function dirPlanta(a, b) { var L = hlen(a, b); return L > TOL ? { x: (b.x - a.x) / L, z: (b.z - a.z) / L } : null; }
     function paralelos(u, v) { return Math.abs(u.x * v.z - u.z * v.x) <= 0.01; }   // hid:ok ~0,6°: tolerância de desenho para "mesma direção"
     /* o deslocamento de UM nó do tubo t (ponta k ou ponto interno P) que mantém os ângulos: { D } | { erro } | { ponte } */
@@ -262,8 +271,11 @@
           if (!mOk) return;
           var rm = dispManter(t, t[k], k, {});
           if (rm.erro) { erros.push(rm.erro); mOk = false; return; }
+          var ja = noMAEm(t[k], t.sistema);
+          if (ja && !igual(ja.D, rm.D)) { erros.push("o nó entre " + ja.id + " e " + id + " (selecionados) teria de ir a dois lugares para os ângulos ficarem: os dois seguem direções diferentes e há um tubo de fora ali — selecione também esse tubo, arraste um de cada vez, ou use Tab para girar"); mOk = false; return; }
           disp[k] = rm.D;
-          if (rm.ponte) ptsMA.push({ P0: cp(t[k]), P1: add(t[k], rm.D), base: t });
+          if (!ja) noMA.push({ P: cp(t[k]), sis: t.sistema, D: rm.D, id: id });
+          if (rm.ponte && !ptsMA.some(function (q) { return igual(q.P0, t[k]); })) ptsMA.push({ P0: cp(t[k]), P1: add(t[k], rm.D), base: t });
           if (rm.perna45) avisos.push("a perna nova do vertical na ponta " + k + " de " + id + " saiu a 45° (nunca 90° na planta)");
         });
         if (!mOk) return;

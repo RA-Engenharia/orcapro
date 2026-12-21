@@ -52,7 +52,7 @@
   /* PLANTA: `kit` = o kit de js/bimvistasdisc.js (modelo, disciplina e V/G vêm dele); sem kit, o estilo define os seus.
      `pag` = a paginação de piso aparece por padrão neste estilo. */
   var PLANTA = [
-    { id: "arq", rotulo: "Arquitetônica", kit: "arquitetura", pag: true },
+    { id: "arq", rotulo: "Arquitetônica", kit: "arquitetura", pag: false },   /* 21/12/2026: a Arquitetônica é só arquitetura — a paginação vive na "Paginação de piso" (e no Caderno) */
     { id: "piso", rotulo: "Paginação de piso", kit: "piso", pag: true },
     { id: "caderno", rotulo: "Caderno executivo", tipo: "planta", modelo: "ra-planta-caderno", nome: "Planta do caderno executivo RA", disc: "arquitetura", vg: VG_ARQ, pag: true },
     { id: "exec", rotulo: "Projeto executivo", tipo: "planta", modelo: "ra-planta-executivo", nome: "Planta do projeto executivo RA", disc: "arquitetura", vg: VG_ARQ, pag: false },
@@ -71,6 +71,11 @@
     { id: "corte-eletrica", rotulo: "Elétrica", tipo: "corte", modelo: "ra-corte-eletrica", nome: "Corte elétrico RA", disc: "eletrica", vg: vgDe([[HIDRO, OCULTO], [CLIMA, OCULTO], [MOVEIS, MEIO]]) },
     { id: "corte-estrutural", rotulo: "Estrutural", tipo: "corte", modelo: "ra-corte-estrutural", nome: "Corte estrutural RA", disc: "estrutural", vg: vgDe([[HIDRO, OCULTO], [ELETR, OCULTO], [CLIMA, OCULTO], [MOVEIS, OCULTO], [["OST_Doors", "OST_Windows"], OCULTO], [["OST_Walls"], MEIO]]) }
   ];
+  /* ⚠ ARQUITETURA PURA (21/12/2026): nestes estilos a planta NÃO mostra hidrossanitário, elétrica nem climatização — nem o tubo, nem a seta de
+     escoamento, o "CF +0,33", o "ø100 i=1,0%", o "TQ-1", nem a luminária e o ponto de forro. O dado fica no modelo; só não se desenha. O V/G gravado na vista NÃO
+     basta (vista antiga guarda o kit antigo, e a seta/os rótulos de instalação não passam por ele): o filtro vale pelo estilo, a cada desenho. */
+  var SO_ARQ = { arq: 1, piso: 1, caderno: 1, cd: 1, exec: 1 };   /* exec (21/12/2026): o projeto executivo de arquitetura também sai sem instalações */
+  var VG_NAO_ARQ = vgDe([[HIDRO.concat(ELETR, CLIMA, ["OST_LightingFixtures", "OST_LightingDevices"]), OCULTO]]);
   var TODOS = PLANTA.concat(CORTE), POR_ID = {};
   TODOS.forEach(function (s) { POR_ID[s.id] = s; });
   var PLANTAS_T = { planta: 1, forro: 1, estrutural: 1 }, CORTES_T = { corte: 1, elevacao: 1 };
@@ -144,6 +149,10 @@
       delete v.convencao;   /* a de construir e demolir vem do modelo de vista do kit (travada); os outros estilos não têm convenção */
       return JSON.stringify([v.estilo, v.modeloId, v.disciplina, v.vg, v.tipo, v.convencao, v.faixa]) !== antes;
     },
+    /* a vista (com estilo gravado) é de arquitetura pura? Então instalações, elétrica e clima não se desenham */
+    soArquitetura: function (v) { v = obj(v); if (!txt(v.estilo)) return false; var id = this.estiloDe(v); return !!(id && SO_ARQ[id]); },
+    /* as categorias que somem do V/G nesses estilos (null = não se aplica) */
+    vgSoArquitetura: function (v) { return this.soArquitetura(v) ? clone(VG_NAO_ARQ) : null; },
     /* o que o desenho precisa saber do estilo: o nome que o js/desenho2d.js entende (ESTILOS_VISTA) */
     paraDesenho: function (v) {
       var id = this.estiloDe(v), D = D2();

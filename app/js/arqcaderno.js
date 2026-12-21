@@ -493,14 +493,18 @@
     try {
       /* ⚠ a tabela de pontos tem as páginas que as linhas EFETIVAMENTE impressas pedem (revisão Codex 21/12, volta 2, itens 2 e 3): o plano nasce antes do desenho, então, se a última
          página planejada não deu conta, o caderno é refeito com mais continuações (op._pontosPartes) até todos os pontos terem uma linha. Só cresce; no máximo 12 refeitas. */
-      var hint = {}, volta, mudou, op1;
+      var hint = {}, falhou = {}, volta, mudou, op1;
       for (volta = 0; volta < 13; volta++) {
         op1 = op; if (volta) { op1 = {}; Object.keys(op).forEach(function (k0) { op1[k0] = op[k0]; }); op1._pontosPartes = hint; }
         r = AQm._cad(modelo, op1, geo, function (c, F) { return montar(modelo, op1, geo, pal, completa, c, F); });
         mudou = false;
         if (r && r.ok !== false && r.pontosRel) Object.keys(r.pontosRel).forEach(function (pv) {
-          var rl = r.pontosRel[pv], ult = rl.pgs[rl.partes - 1], falta = ult ? rl.total - ult.fim : 0, cap = rl.partes > 1 && ult ? ult.fim - ult.ini : PONTOS_LN;
-          if (ult && falta > 0) { hint[pv] = rl.partes + Math.max(1, Math.ceil(falta / Math.max(1, Math.min(PONTOS_LN, cap)))); mudou = true; }
+          var rl = r.pontosRel[pv], ult = rl.pgs[rl.partes - 1], falta = ult ? rl.total - ult.fim : 0, cap = rl.partes > 1 && ult && ult.fim > ult.ini ? ult.fim - ult.ini : PONTOS_LN, vazias = 0, qv;
+          if (ult && falta > 0) { (falhou[pv] = falhou[pv] || {})[rl.partes] = 1; hint[pv] = rl.partes + Math.max(1, Math.ceil(falta / Math.max(1, Math.min(PONTOS_LN, cap)))); mudou = true; }
+          else {   /* páginas de continuação que sobraram sem linha nenhuma saem do plano (a tabela cabia antes), salvo se esse número de páginas já faltou antes */
+            for (qv = rl.pgs.length - 1; qv > 0 && rl.pgs[qv] && rl.pgs[qv].fim <= rl.pgs[qv].ini; qv--) vazias++;
+            if (vazias > 0 && !(falhou[pv] && falhou[pv][rl.partes - vazias])) { hint[pv] = rl.partes - vazias; mudou = true; }
+          }
         });
         if (!mudou) break;
       }
@@ -539,7 +543,10 @@
     if (CPl()) CPl().planejar(planejar, d, pavs, modelo && modelo.estado);   /* construir e demolir, construtiva, piso, luminotécnico, elétrico, forro, hidráulico e ar-condicionado */
     arr(c.cortes).forEach(function (ct, i) { planejar({ id: "cortes-" + i, tipo: "cortes", ct: ct, titulo: "CORTE " + ct.letra + ct.letra }); });   /* um corte por página: ganha escala */
     planejar({ id: "fachadas", tipo: "fachadas", titulo: "FACHADAS" });
-    planejar({ id: "fachadas-det", tipo: "fachadas-det", titulo: "DETALHAMENTO DE FACHADAS" });
+    /* ⚠ SEM TINTA/REVESTIMENTO INFORMADO a 311 repetia as 4 fachadas da 310 só para o quadro de quantidades (21/12/2026): o quadro vai na 310 e a 311 não é gerada
+       (a numeração e o índice acompanham, porque a página nem entra no plano). Com as cores informadas a 311 segue, com as chamadas de tinta. */
+    var coresF = op && op.coresFachada && typeof op.coresFachada === "object" ? op.coresFachada : null;
+    if (coresF && (coresF.novo || coresF.existente || coresF.muro)) planejar({ id: "fachadas-det", tipo: "fachadas-det", titulo: "DETALHAMENTO DE FACHADAS" });
     /* DETALHAMENTO DE PAREDES (js/arqcadparedes.js): um bloco por TIPO de parede com camadas no modelo; sem parede tipada a página não sai */
     var tiposPar = CPAR() ? CPAR().tipos(modelo, d) : [];
     if (tiposPar.length) {
@@ -561,7 +568,7 @@
     /* DETALHAMENTO DE ESQUADRIAS POR ITEM (js/arqcadesquadrias.js): uma folha por sigla P01, J01… do modelo */
     if (CESQ()) CESQ().itens(d).forEach(function (q) { planejar({ id: "esq-item-" + q.cod, tipo: "esq-item", titulo: "DETALHAMENTO DE ESQUADRIA - " + q.cod, q: q }); });
     /* VISTAS INTERNAS POR AMBIENTE (js/arqcadambientes.js, sobre o motor de elevação interna de js/arqinteriores.js): as paredes de cada ambiente com pé-direito */
-    var molhadas = CAMB() ? CAMB().planejarMolhadas(c, pontosDoModelo(modelo, d, pavs)) : [];
+    var molhadas = CAMB() ? CAMB().planejarMolhadas(c, pontosDoModelo(modelo, d, pavs, null, c)) : [];
     molhadas.forEach(function (mo) { planejar({ id: mo.id, tipo: "molhada", titulo: mo.tituloPag || ("ÁREA MOLHADA - " + mo.nome), mo: mo }); });
     var pagParede = CAMB() ? CAMB().planejarPaginacao(c, A) : [];
     var vistasInt = CAMB() ? CAMB().planejarVistas(c, A) : [];
@@ -580,14 +587,16 @@
     });
     var pavsForro = {}; cond.forro.forEach(function (f) { pavsForro[f.pav] = 1; });
     Object.keys(pavsForro).sort().forEach(function (k) { var i = +k; planejar({ id: "forro-" + i, tipo: "forro", pav: i, titulo: "FORRO DE GESSO" + (pavs.length > 1 ? " - " + txt((pavs[i] || {}).nome).toUpperCase() : "") }); });
-    var pontos = pontosDoModelo(modelo, d, pavs, avisos);
+    var pontos = pontosDoModelo(modelo, d, pavs, avisos, c);
     /* ⚠ A TABELA LISTA TODOS OS PONTOS (a planta numerava 81 e a tabela mostrava 5 — a "limitada por maxL" que cortava o resto). A 1ª página leva a planta + as primeiras PONTOS_L1 linhas; as
        seguintes só a tabela, PONTOS_LN linhas cada ("(1/3)", "(2/3)"…). Os números são fixos e conservadores de propósito: o plano é feito ANTES do desenho (a série e o índice dependem dele). */
     pavs.forEach(function (pv, i) {
       var nP = pontos.filter(function (p) { return p.pav === i; }).length;
       if (!nP) return;
-      var nPag = 1 + (nP > PONTOS_L1 ? Math.ceil((nP - PONTOS_L1) / PONTOS_LN) : 0), q, hintP = op._pontosPartes && op._pontosPartes[i];
-      if (hintP != null && hintP > nPag) nPag = hintP;   /* o número de páginas sai das linhas EFETIVAMENTE impressas: gerar() refaz o plano com as continuações que faltaram (revisão Codex 21/12, volta 2, itens 2 e 3) */
+      /* estimativa pela capacidade de cada página (capPontos: a mesma conta do desenho); a última reserva ~9 linhas para as notas de registro */
+      var cap1 = capPontos(A, 0), capN = capPontos(A, 1), resN = 9, nPag = 1, q, hintP = op._pontosPartes && op._pontosPartes[i], resto = nP - cap1;
+      if (nP > cap1 - resN) { nPag = 2; while (resto > capN - resN) { resto -= capN; nPag++; } }
+      if (hintP != null) nPag = hintP;   /* o número de páginas sai das linhas EFETIVAMENTE impressas: gerar() refaz o plano com as continuações que faltaram (e sem as que sobraram) (revisão Codex 21/12, volta 2, itens 2 e 3) */
       for (q = 0; q < nPag; q++) planejar({ id: "pontos-" + i + (q ? "-" + (q + 1) : ""), tipo: "pontos", pav: i, parte: q, partes: nPag, titulo: "PONTOS ELÉTRICOS E HIDRÁULICOS" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") + (nPag > 1 ? " (" + (q + 1) + "/" + nPag + ")" : "") });
     });
     if (F.temFoto) planejar({ id: "renders", tipo: "renders", titulo: "RENDERS" });
@@ -658,6 +667,7 @@
       var escSit0 = c.escalaSit;
       if (p.tipo === "situacao") paginaDesenho(p, function (D, def, tent) {
         var cand = [escSit0, 150, 175, 200, 225, 250, 300, 350, 400, 500].filter(function (e0, i0) { return i0 === 0 || e0 > escSit0; }); c.escalaSit = cand[Math.min(tent || 0, cand.length - 1)];
+        c.implantacaoSemDivisa = true;   /* sem divisa o caderno desenha a implantação da edificação (arqplantas.situacao) */
         var Pl = PL(), Ac = c.A, res = Pl.situacao(c), wQ = Math.min(176, Math.max(140, Ac.w * 0.34));
         quadrosAreas(c, D, Ac.x + Ac.w - wQ - 2, Ac.y + 14, wQ - 2);
         void def; return res;
@@ -669,13 +679,17 @@
         var rl = F.desenharDef({ id: info.id, tipo: "layout", pav: p.pav, titulo: p.titulo, numero: p.numero }); losangos(rl); return rl;
       }, "layout");
       else if (p.tipo === "cortes") paginaDesenho(p, function () { var todos = c.cortes; c.cortes = [p.ct]; try { return CT().cortes(c); } finally { c.cortes = todos; } });
-      else if (p.tipo === "fachadas") paginaDesenho(p, function () { return CT().fachadas(c); });
+      else if (p.tipo === "fachadas") paginaDesenho(p, function (D) {
+        var cfx = op && op.coresFachada && typeof op.coresFachada === "object" ? op.coresFachada : null;
+        return cfx && (cfx.novo || cfx.existente || cfx.muro) ? CT().fachadas(c) : desenharFachadasDet(c, D, op);   /* sem cores: o quadro de acabamentos e quantidades vai na própria 310 */
+      }, "fachadas");
       else if (p.tipo === "fachadas-det") paginaDesenho(p, function (D) { return desenharFachadasDet(c, D, op); }, "fachadas");
       else if (p.tipo === "marmoraria") paginaDesenho(p, function (D) { return CMARM().desenhar(c, D, p.b, F); }, "layout");
       else if (p.tipo === "marcenaria") paginaDesenho(p, function (D) { return CMARC().desenhar(c, D, p.b, F); }, "layout");
       else if (p.tipo === "esq-item") paginaDesenho(p, function (D) { return CESQ().desenhar(c, D, p.q, { simboloPlanta: simboloPlanta, elevacao: elevacao, paredeDoVao: paredeDoVao, tipoAbertura: tipoAbertura, pocheCor: K.pena.paredeHachuraEsq }); }, "layout");
       else if (p.tipo === "paredes-det") paginaDesenho(p, function (D) { return CPAR().desenhar(c, D, p.lista, p.parte, p.partes); }, "paredes");
-      else if (p.tipo === "molhada") paginaDesenho(p, function (D) { var pvg = plano.filter(function (q) { return q.tipo === "vistas-int" && q.pv.amb.id === p.mo.amb.id; })[0]; return CAMB().desenharMolhada(c, D, p.mo, F, pvg && (pvg.numero || pvg.pagina)); }   /* ⚠ o NÚMERO DA PRANCHA (série 205...), não a ordem da folha no PDF (18): a nota e os marcadores da planta apontam a folha pelo número que o carimbo mostra */, "int-planta");
+      else if (p.tipo === "molhada") paginaDesenho(p, function (D, def, ia) { c.molhadaAntes = (ia % 2) === 1; var mapaF = {}; plano.forEach(function (q) { if (q.tipo === "vistas-int" && q.pv.amb.id === p.mo.amb.id && (q.numero || q.pagina)) arr(q.pv.vistas).forEach(function (v) { mapaF[v.letra] = q.numero || q.pagina; }); }); return CAMB().desenharMolhada(c, D, p.mo, F, Object.keys(mapaF).length ? mapaF : null); }   /* ⚠ o NÚMERO DA PRANCHA (série 205...), não a ordem da folha no PDF (18): a nota e os marcadores da planta apontam a folha pelo número que o carimbo mostra */
+      , "int-planta", [[1, 1], [1, 1], [1.05, 1], [1.05, 1], [1.1, 1], [1.1, 1], [0.88, 0.88], [0.88, 0.88], [0.76, 0.76], [0.76, 0.76], [0.64, 0.64], [0.64, 0.64]]);
       else if (p.tipo === "pag-parede") paginaDesenho(p, function (D) { return CAMB().desenharVistas(c, D, p.pv); }, "int-vistas");
       else if (p.tipo === "vistas-int") paginaDesenho(p, function (D) { return CAMB().desenharVistas(c, D, p.pv); }, "int-vistas");
       else if (p.tipo === "esquadrias") paginaDesenho(p, function (D) { return desenharEsquadrias(c, D, p); }, "layout");
@@ -689,7 +703,8 @@
         if (rPt && rPt.ptsFim != null) {
           ((c._ptsOk = c._ptsOk || {})[p.pav] = c._ptsOk[p.pav] || {})[p.parte || 0] = rPt.ptsFim;
           var rel = (relPontos[p.pav] = relPontos[p.pav] || { total: rPt.ptsTotal, partes: p.partes || 1, pgs: [] });
-          rel.pgs[p.parte || 0] = { ini: rPt.ptsIni, fim: rPt.ptsFim };
+          rel.pgs[p.parte || 0] = { ini: rPt.ptsIni, fim: rPt.ptsFim, nums: rPt.ptsNums || [], contSemNum: rPt.ptsContSemNum || 0 };
+          if (rPt.ptsCorteNoPonto != null) { var avC = "Página " + p.numero + ": o ponto " + rPt.ptsCorteNoPonto + " tem texto maior que a área da tabela de pontos e continua na folha seguinte (linha marcada \"(cont.)\"). Reduza a descrição da peça."; if (avisos.indexOf(avC) < 0) avisos.push(avC); }
         }
       }
       else if (p.tipo === "renders") paginaDesenho(p, function (D) { return desenharRenders(c, D, F); }, "renders");
@@ -697,6 +712,15 @@
     });
     /* páginas que falharam por inteiro (ex.: renders sem foto) saem do plano */
     var feitasPorId = {}; feitas.forEach(function (f) { feitasPorId[f.p.id] = f; });
+    /* ⚠ CONFERÊNCIA DA TABELA DE PONTOS (revisão Codex 21/12, item 3): todo ponto numerado da planta tem de aparecer EXATAMENTE UMA vez na tabela do pavimento (somando as folhas); senão o aviso vai ao check-list */
+    Object.keys(relPontos).forEach(function (pv) {
+      var rl = relPontos[pv], vistos = {}, dup = [], falta = [], n = pontos.filter(function (q) { return q.pav === +pv; }).length, i0;
+      var contSem = 0;
+      rl.pgs.forEach(function (g) { contSem += g ? (g.contSemNum || 0) : 0; arr(g && g.nums).forEach(function (t0) { if (/ \(cont\.\)$/.test(t0)) return; if (vistos[t0]) dup.push(t0); vistos[t0] = 1; }); });
+      if (contSem) avisos.push("Tabela de pontos de " + txt((pavs[+pv] || {}).nome) + ": " + contSem + " linha(s) de continuação SEM o número do ponto. Gere de novo.");
+      for (i0 = 1; i0 <= n; i0++) if (!vistos[String(i0)]) falta.push(i0);
+      if (falta.length || dup.length) avisos.push("Tabela de pontos de " + txt((pavs[+pv] || {}).nome) + ": " + (falta.length ? "ponto(s) " + falta.slice(0, 12).join(", ") + (falta.length > 12 ? "…" : "") + " numerado(s) na planta SEM linha na tabela" : "") + (falta.length && dup.length ? "; " : "") + (dup.length ? "ponto(s) " + dup.slice(0, 12).join(", ") + " repetido(s) na tabela" : "") + ". Gere de novo ou reduza o texto das peças.");
+    });
 
     /* ---- 3) capa, índice, check-list e carimbo (a faixa do rodapé: nada de barra de topo, nada de coluna de notas) */
     var final = plano.filter(function (p) { return p.tipo === "capa" || p.tipo === "checklist" || p.tipo === "cp-inicio" || feitasPorId[p.id]; });
@@ -791,7 +815,8 @@
     }
     function finalPag(p, corpo, escala) {
       var tit = p.numero + " - " + p.titulo + " - " + ctx.rev, svg = svgPagina(W, H, fonte, tit, pal, corpo, txt(op.qrUrl));
-      if (/NaN|undefined/.test(svg)) avisos.push("Página " + p.numero + ": há valor inválido (NaN/undefined) no desenho.");
+      /* ⚠ o teste de NaN/undefined NÃO lê a foto embutida: o base64 da imagem do 3D (href="data:…") contém "NaN" por acaso (3 letras em ~200 mil caracteres) e a folha de RENDERS e a do banho saíam acusadas sem defeito (21/12/2026: páginas 101 e 402) */
+      if (/NaN|undefined/.test(svg.replace(/(?:xlink:)?href="data:[^"]*"/g, ""))) avisos.push("Página " + p.numero + ": há valor inválido (NaN/undefined) no desenho.");
       return { numero: p.numero, pagina: p.pagina, titulo: p.titulo, tipo: p.tipo, id: p.id, formato: "A3", escala: escala, svg: svg };
     }
     var nomeArq = nomeArquivo({ proprietario: ctx.proprietario, revisao: ctx.rev });
@@ -850,14 +875,154 @@
     return { escala: "SEM ESCALA" };
   }
 
+  /* ⚠ PAVIMENTO E AMBIENTE DE CADA PONTO (21/12/2026). Antes cada tipo de ponto escolhia o pavimento por uma regra (cota absoluta, folga…): a caixa octogonal de TETO do térreo
+     (exemplo sintético: y = 3,20 m, laje a 3,00 m) caía no pavimento de cima (piso a 3,00 m) com altura 0,20 m e saía uma folha de pontos de um pavimento que não existe de fato. A regra agora é UMA, para todos:
+       1) o ambiente que contém o ponto em planta (polígono; na parede, o ambiente mais próximo até a espessura da parede + 5 cm) manda no pavimento — o teto é do pavimento de baixo;
+       2) sem ambiente: o pavimento cuja FAIXA [cota do piso, cota do piso + pé-direito + laje] contém a cota; fora de todas, a mais próxima.
+     O pé-direito vem dos ambientes do pavimento (a laje, da laje do modelo; sem ela 0,20 m só para a faixa, nunca impresso). O ponto de TETO (luminária, caixa octogonal) com cota do modelo acima do
+     pé-direito sai com a altura = pé-direito (e o aviso diz quantos). */
+  var ESP_LAJE_PADRAO = 0.2;
+  function distAoAmb(a, x, z) {
+    var G = GEO(), P = arr(a.pts), d = Infinity, i;
+    for (i = 0; i < P.length; i++) d = Math.min(d, G.distPontoSeg([x, z], P[i], P[(i + 1) % P.length]));
+    return d;
+  }
+  function faixasPav(dados, pavs) {
+    return arr(pavs).map(function (pv, i) {
+      var cota = num(pv.cota, 0), pe = 0, esp = 0, prox = null;
+      arr(dados.ambientes).forEach(function (a) { if (a.pav === i && num(a.pe, 0) > pe) pe = num(a.pe, 0); });
+      arr(pavs).forEach(function (q) { var cq = num(q.cota, 0); if (cq > cota + 0.01 && (prox === null || cq < prox)) prox = cq; });
+      arr(dados.lajes).forEach(function (l) { var t = num(l.topo, NaN); if (isFinite(t) && Math.abs(t - (cota + pe)) <= 0.6 && num(l.espessura, 0) > esp) esp = num(l.espessura, 0); });
+      var pdAmb = pe || null;   /* o pé-direito que se IMPRIME vem só dos ambientes; sem ambiente a faixa usa a distância até o próximo piso, só para decidir o pavimento */
+      if (!pe && prox !== null) pe = Math.max(0, prox - cota - (esp || ESP_LAJE_PADRAO));
+      return { cota: cota, pd: pdAmb, topo: pe ? cota + pe + (esp || ESP_LAJE_PADRAO) : Infinity };
+    });
+  }
+  /* ⚠ ESPESSURA DA PAREDE LOCAL (revisão Codex 21/12, item 4): a tolerância "ponto na parede" usava a parede mais espessa do modelo inteiro; agora é a da parede MAIS PRÓXIMA do ponto. */
+  function espessuraLocal(dados, x, z, pav) {
+    /* ⚠ volta 2 do Codex, item 4: só as paredes do MESMO pavimento (faixa vertical) e PERTO da posição (até 50 cm); a parede grossa de outro andar ou de longe não alarga a tolerância */
+    var G = GEO(), best = null;
+    arr(dados.paredes).forEach(function (w) {
+      var P = arr(w.pts); if (P.length < 3 || w.status === "demolido") return;
+      if (w.pav != null && pav != null && w.pav !== pav) return;
+      var d = G.pontoEmPol([x, z], P) ? 0 : distAoAmb({ pts: P }, x, z);
+      if (!best || d < best.d) best = { d: d, e: num(w.espessura, 0) };
+    });
+    return best && best.d <= 0.5 ? best.e : 0;
+  }
+  /* os ambientes candidatos do ponto: { lista, empate }. pavFixo restringe ao pavimento conhecido da peça; fy = { fx, y } só aceita ambiente cujo pavimento tem a cota do ponto a até 0,5 m da faixa.
+     Dentro de um contorno: ele (ou eles). Fora: os que estão a até (espessura da parede local + 5 cm); dois lados da parede a menos de 2 cm de diferença = EMPATE (nenhum vence). */
+  function ambientesDoPonto(dados, x, z, pavFixo, fy) {
+    var G = GEO(), dentro = [], perto = [];
+    var amb = arr(dados.ambientes).filter(function (a) {
+      if (arr(a.pts).length < 3) return false;
+      if (pavFixo != null && a.pav !== pavFixo) return false;
+      if (fy && isFinite(fy.y)) { var f = fy.fx[a.pav]; if (!f || distFaixa(f, fy.y) > 0.5) return false; }
+      return true;
+    });
+    amb.forEach(function (a) { if (G.pontoEmPol([x, z], a.pts)) dentro.push(a); });
+    if (dentro.length) return { lista: dentro, empate: false };
+    amb.forEach(function (a) { var d = distAoAmb(a, x, z), tol = 0.05 + espessuraLocal(dados, x, z, a.pav); if (d <= tol) perto.push({ a: a, d: d }); });
+    perto.sort(function (p1, p2) { return p1.d - p2.d; });
+    if (!perto.length) return { lista: [], empate: false };
+    if (perto.length > 1 && perto[1].d - perto[0].d < 0.02) return { lista: perto.map(function (q) { return q.a; }), empate: true };
+    return { lista: [perto[0].a], empate: false };
+  }
+  /* ⚠ ATRIBUIÇÃO AMBÍGUA (rodada de acabamento 21/12/2026): se o contorno da sala contém a SEMENTE de um ambiente sem contorno (redundante: um QUARTO sem polígono dentro do contorno da SALA; a região é da sala),
+     o ponto que está mais perto dessa semente do que da semente da própria sala pode ser do outro ambiente. A sala vizinha NÃO é impressa nesse caso: sai "informe" em vermelho e a pendência vai
+     para o check-list. A conta só DECIDE a ambiguidade, nunca atribui o ambiente (nenhuma divisão de região é inventada). */
+  function ambiguoSemContorno(dados, a, x, z) {
+    var sc = arr(dados.ambientesSemContorno), G = GEO(), own = a.ponto && isFinite(a.ponto[0]) ? a.ponto : [a.cx, a.cz], dOwn = Math.sqrt(Math.pow(x - own[0], 2) + Math.pow(z - own[1], 2)), i;
+    for (i = 0; i < sc.length; i++) {
+      var s = sc[i]; if (s.pav !== a.pav || !G.pontoEmPol([s.x, s.z], a.pts)) continue;
+      if (Math.sqrt(Math.pow(x - s.x, 2) + Math.pow(z - s.z, 2)) < dOwn) return s;
+    }
+    return null;
+  }
+  function distFaixa(f, y) { return y < f.cota ? f.cota - y : (y > f.topo ? y - f.topo : 0); }
+  /* { pav, amb, confirmado, motivo, cota } do ponto; y = cota absoluta do centro (NaN = só a posição); pavFixo = pavimento JÁ conhecido da peça (nunca é trocado; o ambiente é procurado só nele);
+     null quando não há como decidir. ⚠ revisão Codex 21/12, itens 1 e 4: peça com pavimento conhecido não é sobrescrita pelo 1º contorno que a posição acha (tomada do superior saía no térreo);
+     peça sem pavimento resolve primeiro a FAIXA DE COTA (cota NaN não entra) e só então o ambiente, nesse pavimento; sem cota, só a posição, e se ela cai em ambientes de pavimentos diferentes não se decide.
+     confirmado = um ambiente único, sem ambiguidade; senão motivo diz por quê (a tabela imprime "informe"). */
+  function pavDoPonto(dados, fx, x, z, y, pavFixo, teto) {
+    var i, k = -1, dm = Infinity, r, ambs;
+    function res(pav, a, empate, amb0, motivo) {
+      var conf = !!a && !empate && !amb0;
+      return { pav: pav, amb: a || null, ambiguo: amb0 ? { de: a, com: amb0 } : null, confirmado: conf, motivo: conf ? "" : (motivo || (empate ? "ponto entre dois ambientes" : (amb0 ? amb0.nome : "fora de qualquer ambiente"))), cota: fx[pav] ? fx[pav].cota : 0 };
+    }
+    function daLista(rr, pav) {
+      if (!rr.lista.length) return res(pav, null, false, null, "fora de qualquer ambiente");
+      if (rr.empate || rr.lista.length > 1) return res(pav, rr.lista[0], true, null, "ponto entre dois ambientes");
+      return res(pav, rr.lista[0], false, ambiguoSemContorno(dados, rr.lista[0], x, z), "");
+    }
+    if (pavFixo != null) return daLista(ambientesDoPonto(dados, x, z, pavFixo, null), pavFixo);
+    if (isFinite(y) && fx.length) {
+      /* ⚠ revisão Opus 21/12, item 1: as faixas de pavimentos vizinhos podem SE SOBREPOR (sala de pé-direito duplo no térreo, superior a 3,00 m em outra parte da planta): TODAS as faixas que contêm a cota
+         procuram ambiente na posição; se só uma o tem, vale ela; "informe" só se nenhuma ou mais de uma tem (nunca a escolha da última faixa). */
+      var faixasY = [];
+      for (i = 0; i < fx.length; i++) { if (distFaixa(fx[i], y) <= 1e-6) { faixasY.push(i); k = i; } }
+      if (k < 0) for (i = 0; i < fx.length; i++) { var d1 = distFaixa(fx[i], y); if (d1 < dm) { dm = d1; k = i; } }
+      if (!faixasY.length) faixasY.push(k);
+      var comAmb = [];
+      faixasY.forEach(function (fi) { var rf = ambientesDoPonto(dados, x, z, fi, null); if (rf.lista.length) comAmb.push({ fi: fi, rf: rf }); });
+      if (comAmb.length === 1) return daLista(comAmb[0].rf, comAmb[0].fi);
+      if (comAmb.length > 1) return res(k, null, false, null, "posição em mais de um pavimento (faixas de cota sobrepostas)");
+      r = { lista: [] };
+      /* ⚠ volta 2 do Codex, item 1: a faixa da cota manda no pavimento e NÃO aceita contorno de outro andar (o ponto fica no pavimento da faixa com ambiente "informe").
+         A única exceção é a peça identificada como de TETO (caixa octogonal na laje, cota acima do pé-direito do térreo): vale o ambiente da posição se a cota está a até 0,5 m da faixa dele */
+      if (!teto) return res(k, null, false, null, "sem ambiente neste pavimento");
+      r = ambientesDoPonto(dados, x, z, null, { fx: fx, y: y });
+      if (r.lista.length) { var pvs = {}; r.lista.forEach(function (a) { pvs[a.pav] = 1; }); if (Object.keys(pvs).length === 1) return daLista(r, r.lista[0].pav); }
+      return res(k, null, false, null, "fora de qualquer ambiente");
+    }
+    ambs = ambientesDoPonto(dados, x, z, null, null);
+    var pvs2 = {}; ambs.lista.forEach(function (a) { pvs2[a.pav] = 1; });
+    if (!ambs.lista.length || Object.keys(pvs2).length !== 1) return null;
+    return daLista(ambs, ambs.lista[0].pav);
+  }
+
   /* ---- pontos elétricos e hidráulicos do modelo */
   var PONTOS_L1 = 4, PONTOS_LN = 30;
   var HID_FAM = /bacia|lavatorio|chuveiro|tanque|pia|torneira|ducha|vaso[ _-]?sanit|mictorio|bide/i;
-  function pontosDoModelo(modelo, dados, pavs, avisos) {
-    var est = (modelo && modelo.estado) || {}, out = [];
-    arr(dados.eletricos).forEach(function (e) { if (e.status === "demolido") return; out.push({ id: e.id, x: e.x, z: e.z, pav: e.pav != null ? e.pav : 0, sistema: "Elétrica", rotulo: e.tipo === "interruptor" ? "Interruptor" : (e.tipo === "tomada" ? "Tomada" : "Dispositivo"), altura: e.alt, origem: "familia", detalhe: txt(e.sub), daPeca: e.origem === "instalacao" }); });
-    arr(dados.luminarias).forEach(function (l) { if (l.status === "demolido") return; out.push({ id: l.id, x: l.x, z: l.z, pav: l.pav != null ? l.pav : 0, sistema: "Elétrica", rotulo: "Ponto de luz", altura: l.alt != null ? l.alt : null, origem: "familia", detalhe: txt(l.circuito) }); });
-    arr(dados.moveis).forEach(function (m) { if (m.status === "demolido") return; if (HID_FAM.test(txt(m.famId) + " " + txt(m.nome))) out.push({ id: m.id, x: m.x, z: m.z, pav: m.pav != null ? m.pav : 0, sistema: "Hidráulica", rotulo: txt(m.nome || m.famId), altura: null, origem: "familia", detalhe: "" }); });
+  var NOME_SIS_HID = { agua_fria: "ÁGUA FRIA", agua_quente: "ÁGUA QUENTE", esgoto: "ESGOTO" };
+  function pontosDoModelo(modelo, dados, pavs, avisos, ctxc) {
+    var est = (modelo && modelo.estado) || {}, out = [], fx = faixasPav(dados, pavs), teto = {};
+    /* ⚠ SÓ O PÉ-DIREITO DO AMBIENTE CONFIRMADO limita a altura (revisão Codex 21/12, item 5): sem ambiente confirmado a altura do modelo sai como está e, se passa do pé-direito do pavimento, vira pendência. */
+    function fixaTeto(q, pd) {
+      if (pd == null || !(q.altura != null && isFinite(q.altura)) || q.altura <= pd + 0.02) return;
+      teto[q.pav] = teto[q.pav] || { n: 0, pd: pd }; teto[q.pav].n++; q.altModelo = q.altura; q.altura = pd;
+    }
+    function resolver(q, y, fixo, teto) {
+      var r = pavDoPonto(dados, fx, q.x, q.z, y, fixo, teto);
+      if (r) { if (fixo == null) q.pav = r.pav; q.ambiente = r.confirmado ? txt(r.amb.nome) : ""; if (!r.confirmado) q.ambInforme = r.motivo; q.pdAmb = r.confirmado && num(r.amb.pe, 0) ? num(r.amb.pe, 0) : null; q.semPd = !!(r.confirmado && !q.pdAmb); }
+      else { q.ambiente = ""; q.ambInforme = "posição sem ambiente e sem pavimento definidos"; q.pdAmb = null; }
+      return r;
+    }
+    arr(dados.eletricos).forEach(function (e) {
+      if (e.status === "demolido") return;
+      var q = { id: e.id, x: e.x, z: e.z, pav: e.pav != null ? e.pav : 0, sistema: "Elétrica", rotulo: e.tipo === "interruptor" ? "Interruptor" : (e.tipo === "tomada" ? "Tomada" : "Dispositivo"), altura: e.alt, origem: "familia", detalhe: txt(e.sub), daPeca: e.origem === "instalacao" };
+      resolver(q, NaN, e.pav != null ? e.pav : null); out.push(q);
+    });
+    arr(dados.luminarias).forEach(function (l) {
+      if (l.status === "demolido") return;
+      var q = { id: l.id, x: l.x, z: l.z, pav: l.pav != null ? l.pav : 0, sistema: "Elétrica", rotulo: "Ponto de luz", altura: l.alt != null ? l.alt : null, origem: "familia", detalhe: "", comando: txt(l.comando), teto: true };
+      resolver(q, NaN, l.pav != null ? l.pav : null); fixaTeto(q, q.pdAmb); out.push(q);
+    });
+    /* as louças: o ponto é o CONECTOR da família (água fria, quente, esgoto), com a altura dele; a louça em si não é ponto. Sem conector no modelo, uma linha da louça com altura "informe". */
+    /* os conectores vêm do MODELO (estado + avaliador de família), o mesmo que a folha do mapa hidráulico lê; o contexto do desenho só entra quando já existe */
+    var conL = [], CP = CPIns(), ctxCon = ctxc && ctxc.estadoDepois && typeof ctxc.avaliarFam === "function" ? ctxc : { estadoDepois: est, avaliarFam: modelo && modelo.avaliarFam }, moveisH = arr(dados.moveis).filter(function (m) { return m.status !== "demolido" && HID_FAM.test(txt(m.famId) + " " + txt(m.nome)); }), porFam = {};
+    try { conL = CP && CP.conectoresLouca ? CP.conectoresLouca(ctxCon) : []; } catch (eC) { conL = []; }
+    arr(conL).forEach(function (k) { if (k && k.famInst != null && NOME_SIS_HID[k.sistema] && k.papel !== "respiro" && isFinite(k.x) && isFinite(k.z)) (porFam[String(k.famInst)] = porFam[String(k.famInst)] || []).push(k); });
+    moveisH.forEach(function (m) {
+      var ks = porFam[String(m.id)] || [], q0 = { x: m.x, z: m.z, pav: m.pav != null ? m.pav : 0 }, rm = resolver(q0, NaN, m.pav != null ? m.pav : null), pvM = q0.pav, cotaM = fx[pvM] ? fx[pvM].cota : 0, vistos = {};
+      if (!ks.length) { out.push({ id: m.id, x: m.x, z: m.z, pav: pvM, sistema: "Hidráulica", rotulo: txt(m.nome || m.famId), altura: null, origem: "familia", detalhe: "", ambiente: q0.ambiente, ambInforme: q0.ambInforme }); return; }
+      ks.forEach(function (k) {
+        if (k.id != null && vistos[String(k.id)]) return; if (k.id != null) vistos[String(k.id)] = 1;
+        var alt = isFinite(Number(k.y)) ? Number(k.y) - cotaM : null;
+        out.push({ id: txt(k.id || m.id), x: k.x, z: k.z, pav: pvM, sistema: "Hidráulica", rotulo: txt(m.nome || m.famId), peca: "conector", altura: alt, origem: "familia", detalhe: NOME_SIS_HID[k.sistema] + (num(k.dn, 0) > 0 ? " \u00b7 DN " + txt(k.dn) : ""), ambiente: q0.ambiente, ambInforme: q0.ambInforme });
+      });
+      void rm;
+    });
     arr(est.instalacoes && est.instalacoes.pecas).forEach(function (pc) {
       if (!pc || pc.fase === "demolido") return;
       /* ⚠ MESMA resolução do mapa hidráulico (ArqCadPlantasInst.pavDaPeca): pavimento = maior piso <= y + 0,1 m; altura = y menos o piso. Antes esta folha usava pavDeY (folga de 0,3 m)
@@ -872,22 +1037,128 @@
         if (rT) rp = { pav: rT.pav, alt: Number(pc.y) - num(((pavs || [])[rT.pav] || {}).cota, 0) };
       }
       if (!rp) { if (avisos) avisos.push("Ponto " + txt(pc.id) + " (" + txt(pc.peca).replace(/_/g, " ") + "): sem cota e sem pavimento no modelo; não entra nas folhas de pontos nem no mapa. Atribua o pavimento."); return; }
-      var pav = rp.pav;
+      var rAmbG = null, pav = rp.pav, altRp = rp.alt, ambPt = "", pdA = fx[pav] ? fx[pav].pd : null, yAbsP = pc.y != null && pc.y !== "" && isFinite(Number(pc.y)) ? Number(pc.y) : NaN, apP = pc.alturaPiso != null && pc.alturaPiso !== "" && isFinite(Number(pc.alturaPiso)) ? Number(pc.alturaPiso) : null;
+      /* ⚠ O AMBIENTE QUE CONTÉM O PONTO EM PLANTA MANDA NO PAVIMENTO (sem marca explícita de pavimento/nível na peça): a caixa de teto do térreo a 3,20 m (laje a 3,00 m) caía no pavimento de cima com h = 0,20 m. A altura passa a
+         ser a do piso do pavimento do ambiente (alturaPiso gravada, senão a cota menos o piso). Sem ambiente em planta, vale a resolução acima (pavDaPeca + a regra de teto). */
+      var explicito = typeof pc.pav === "number" || (pc.nivelId != null && pc.nivelId !== ""), pxP = Number(pc.x), pzP = Number(pc.z);
+      if (isFinite(pxP) && isFinite(pzP)) {
+        /* ⚠ revisão Codex 21/12 (itens 1 e 5): pavimento explícito da peça NUNCA é trocado (o ambiente é procurado só nele); só o ambiente CONFIRMADO dá o pé-direito que limita a altura */
+        var rAmb = pavDoPonto(dados, fx, pxP, pzP, isFinite(yAbsP) ? (apP != null ? yAbsP - apP : yAbsP) : NaN, explicito ? rp.pav : null, pc.peca === "caixa_octogonal"); rAmbG = rAmb;
+        pdA = null;
+        if (rAmb && rAmb.amb) {
+          if (rAmb.confirmado) { ambPt = txt(rAmb.amb.nome); pdA = num(rAmb.amb.pe, 0) || null; }   /* ⚠ volta 2, item 5: SÓ o pé-direito do PRÓPRIO ambiente; sem ele a altura do modelo fica e vira pendência */
+          if (!explicito) { pav = rAmb.pav; altRp = apP != null ? apP : (isFinite(yAbsP) ? yAbsP - rAmb.cota : rp.alt); }
+        }
+      }
       var nomes = { caixa_4x2: "Caixa 4x2", caixa_4x4: "Caixa 4x4", caixa_octogonal: "Caixa octogonal (luz)", ralo_sifonado: "Ralo sifonado", ralo_seco: "Ralo seco", caixa_sifonada: "Caixa sifonada", espera_maquina: "Espera da máquina de lavar roupa", terminal_ventilacao: "Terminal de ventilação", valvula_bloqueio: "Registro / válvula", caixa_inspecao: "Caixa de inspeção" };
-      out.push({ id: pc.id, x: pc.x, z: pc.z, pav: pav, sistema: ele ? "Elétrica" : "Hidráulica", rotulo: nomes[pc.peca] || txt(pc.peca).replace(/_/g, " "), peca: txt(pc.peca), altura: rp.alt != null ? Math.max(0, rp.alt) : null, origem: "instalacao", detalhe: !ele && /\d/.test(txt(pc.dn)) ? "DN " + txt(pc.dn) : "" });
+      var q = { id: pc.id, x: pc.x, z: pc.z, pav: pav, sistema: ele ? "Elétrica" : "Hidráulica", rotulo: nomes[pc.peca] || txt(pc.peca).replace(/_/g, " "), peca: txt(pc.peca), altura: altRp != null && isFinite(altRp) ? altRp : null, origem: "instalacao", detalhe: !ele && /\d/.test(txt(pc.dn)) ? "DN " + txt(pc.dn) : "", ambiente: ambPt, teto: pc.peca === "caixa_octogonal" };
+      if (rAmbG && rAmbG.confirmado && !pdA) q.semPd = true;
+      if (rAmbG && !rAmbG.confirmado) q.ambInforme = rAmbG.motivo;
+      else if (!rAmbG) q.ambInforme = "posição sem ambiente";
+      if (q.teto && ambPt) fixaTeto(q, pdA);   /* o teto só limita onde o PÉ-DIREITO é do modelo (ambiente CONFIRMADO que contém o ponto) */
+      out.push(q);
     });
     /* ⚠ ACHADO 5 da revisão adversarial 3 (20/12/2026): a caixa 4x2/4x4 do registro de instalação entra em dados.eletricos (js/arqmodelo.js, origem "instalacao", MESMO id da peça) e o laço acima
        a conta de novo → a folha de pontos listava a mesma caixa duas vezes. Conta-se UMA vez: sai o item de dados.eletricos que veio do registro (daPeca) quando o laço das peças já
-       emitiu a peça com o MESMO id. Só id + a marca de origem do próprio modelo: nunca por semelhança de nome ou de posição (uma família de interruptor ao lado da caixa continua sendo dois pontos). */
+       emitiu a peça com o MESMO id. */
     var idsPeca = {};
     out.forEach(function (q) { if (q.origem === "instalacao" && q.sistema === "Elétrica") idsPeca[String(q.id)] = 1; });
+    /* ⚠ UM PONTO POR POSIÇÃO (21/12/2026): a luminária e a caixa octogonal dela são o MESMO ponto no mesmo lugar, e a tabela listava as duas. A caixa OCTOGONAL lançada
+       nas instalações que está a até 6 cm (em planta) de um ponto de FAMÍLIA elétrico do mesmo pavimento deixa de ser linha: o ponto de família fica (ele traz o comando, o circuito e a altura
+       de montagem). A caixa 4x2/4x4 e a octogonal SOLTA (derivação, passagem, sem ponto de família junto) seguem como linha. */
+    /* ⚠ revisão Codex 21/12, item 2: só o PAR luminária ↔ caixa octogonal funde (nunca tomada, interruptor ou 4x2); mesmo pavimento, mesmo XY (6 cm) E altura ORIGINAL compatível (15 cm) ou vínculo
+       confirmado pelo id (a caixa da luminária nasce com id "elecl-" + id da luminária); cada luminária funde no máximo UMA caixa e cada caixa no máximo UMA luminária; na dúvida (duas luminárias
+       candidatas sem vínculo), ficam as duas linhas. */
+    /* ⚠ volta 2 do Codex, itens 2 e 3: o resultado NÃO depende da ordem. 1º os vínculos explícitos (id "elecl-<luz>"); depois a proximidade, só quando o par é ÚNICO nos dois sentidos
+       (a caixa tem uma só luz candidata e a luz tem uma só caixa candidata entre as que sobraram). Distância em PLANTA (hipotenusa) até 6 cm. */
+    var lums = out.filter(function (q) { return q.origem === "familia" && q.sistema === "Elétrica" && q.teto; }), luzUsada = {}, caixaFunde = {};
+    function altOrig(q) { var h = q.altModelo != null ? q.altModelo : q.altura; return h != null && isFinite(h) ? h : null; }
+    function chaveCx(q) { return String(q.id) + "|" + q.x + "|" + q.z; }
+    var caixas = out.filter(function (q) { return q.origem === "instalacao" && q.sistema === "Elétrica" && q.peca === "caixa_octogonal"; });
+    caixas.forEach(function (q) {
+      lums.forEach(function (o) { if (!luzUsada[String(o.id)] && o.pav === q.pav && String(q.id) === "elecl-" + String(o.id) && Math.sqrt(Math.pow(o.x - q.x, 2) + Math.pow(o.z - q.z, 2)) <= 0.06) { luzUsada[String(o.id)] = 1; caixaFunde[chaveCx(q)] = 1; } });
+    });
+    function candidatas(q) {
+      return lums.filter(function (o) {
+        if (luzUsada[String(o.id)] || o.pav !== q.pav || Math.sqrt(Math.pow(o.x - q.x, 2) + Math.pow(o.z - q.z, 2)) > 0.06) return false;
+        var h1 = altOrig(o), h2 = altOrig(q); return h1 != null && h2 != null && Math.abs(h1 - h2) <= 0.15;
+      });
+    }
+    var livres = caixas.filter(function (q) { return !caixaFunde[chaveCx(q)]; }), pares = [];
+    livres.forEach(function (q) {
+      var cl = candidatas(q);
+      if (cl.length !== 1) return;
+      var cx = livres.filter(function (q2) { return candidatas(q2).some(function (o) { return o === cl[0]; }); });
+      if (cx.length === 1) pares.push([q, cl[0]]);
+    });
+    pares.forEach(function (pr) { luzUsada[String(pr[1].id)] = 1; caixaFunde[chaveCx(pr[0])] = 1; });
+    /* ⚠ revisão Opus 21/12, item 2: o vínculo "elecl-<luz>" também exige a distância em planta (6 cm); vinculada e longe NÃO funde (fica como linha) e o caso vai ao check-list */
+    caixas.forEach(function (q) {
+      if (caixaFunde[chaveCx(q)] || !/^elecl-/.test(String(q.id))) return;
+      var lz = lums.filter(function (o) { return String(q.id) === "elecl-" + String(o.id) && o.pav === q.pav; })[0];
+      if (lz && avisos) avisos.push("Caixa octogonal " + txt(q.id) + " vinculada à luminária " + txt(lz.id) + " está a " + Math.round(Math.sqrt(Math.pow(lz.x - q.x, 2) + Math.pow(lz.z - q.z, 2)) * 100) + " cm dela: não foi fundida (duas linhas na tabela). Confira a posição.");
+    });
+    out = out.filter(function (q) { return !(q.origem === "instalacao" && caixaFunde[chaveCx(q)]); });
+    Object.keys(teto).forEach(function (k) {
+      var t = teto[k]; if (avisos) avisos.push("Pontos de teto de " + txt((pavs[+k] || {}).nome) + ": " + t.n + " ponto(s) com a cota do modelo acima do pé-direito (" + br(t.pd, 2) + " m); a tabela mostra o pé-direito. Confira a cota da laje ou da luminária no modelo.");
+    });
+    /* ⚠ ALTURA SEM AMBIENTE CONFIRMADO NÃO É LIMITADA (revisão Codex 21/12, item 5): fica a do modelo, e se passa do pé-direito do pavimento ou é negativa (abaixo do piso) vira pendência; a tabela imprime o sinal */
+    var nAcima = 0, nNeg = 0, nSemPd = 0;
+    out.forEach(function (q) {
+      if (q.altura == null || !isFinite(q.altura)) return;
+      if (q.altura < -0.005) nNeg++;
+      else if (!q.ambiente && q.altModelo == null && fx[q.pav] && fx[q.pav].pd != null && q.altura > fx[q.pav].pd + 0.02) nAcima++;
+      if (q.teto && q.semPd) nSemPd++;
+    });
+    if (avisos && nSemPd) avisos.push(nSemPd + " ponto(s) de teto em ambiente SEM pé-direito informado: a tabela mostra a altura do modelo, sem limitar. Informe o pé-direito do ambiente.");
+    if (avisos && nAcima) avisos.push(nAcima + " ponto(s) sem ambiente confirmado com altura do modelo acima do pé-direito do pavimento; a tabela mostra a altura do modelo sem limitar. Confira a cota do ponto ou delimite o ambiente.");
+    if (avisos && nNeg) avisos.push(nNeg + " ponto(s) com altura NEGATIVA (abaixo do piso do pavimento) no modelo; a tabela mostra o valor com sinal. Confira a cota do ponto.");
+    /* ⚠ pontos sem ambiente definido (ambiguidade com ambiente SEM contorno): o aviso vai para o check-list; a tabela imprime "informe" em vermelho */
+    var amb2 = {}, nInf = 0; out.forEach(function (q) { if (q.ambInforme && !q.ambiente) { nInf++; amb2[q.ambInforme] = 1; } });
+    if (nInf && avisos) avisos.push(nInf + " ponto(s) da tabela de pontos ficaram com o AMBIENTE \"informe\" (motivo: " + Object.keys(amb2).join("; ") + "): a posição do ponto não permite dizer em qual ambiente ele está (entre dois ambientes, fora de qualquer contorno ou com ambiente sem contorno por perto). Delimite o ambiente (ou separe as paredes) e gere de novo.");
     return out.filter(function (q) { return !(q.daPeca && idsPeca[String(q.id)]); });
   }
+  /* ⚠ A TABELA DE PONTOS NA COLUNA LIVRE (21/12/2026): a 1ª página guardava 22 mm embaixo da planta e a tabela saía com 2 linhas, com o lado direito da folha VAZIO (110 → 4 folhas de tabela).
+     Agora a planta usa a escala que cabe SEM a coluna da direita (ArqCadPlantas.plantaBase, a mesma coluna dos quadros das outras folhas) e a tabela ocupa essa coluna de cima a baixo: a 1ª página leva
+     o máximo de linhas que cabe. As continuações seguem só com a tabela. Capacidades (linhas) por página, a mesma conta do plano e do desenho: capPontos. */
+  var ALT_LINHA_PT = 4.65, W_TAB_PT1 = 142, RESERVA_TAB_PT = 30;
+  function capPontos(A, parte) { return Math.max(4, Math.floor((A.h - (parte ? 6 : 2) - RESERVA_TAB_PT) / ALT_LINHA_PT)); }
+  /* ⚠ NADA DE "…" NA TABELA DE PONTOS (rodada de acabamento, 21/12/2026): a coluna PONTO levava 43% da largura e o AMBIENTE/OBS ficavam apertados, então "BANHO SOCIAL" e "1A · BANHO SOCIAL / GERAL"
+     saíam cortados com reticências (a 1ª solução cortava o texto). Agora a largura de cada coluna parte do MAIOR TEXTO que ela tem (mesma régua do conferidor, DS().largTexto, mais a folga do traço da
+     célula) e o que sobra da coluna da tabela é repartido na proporção; só se nem assim couber, a própria ArqQuadros.tabela reduz a letra da célula (sem cortar). */
+  function largurasPontos(L, cab, fcols, wTab, hFs, hFc) {
+    var Lt = DS().largTexto, need = cab.map(function (t, j) { return Lt(t, hFc) + 2.6; }), tot = 0, j, fix = [0, 1, 4];
+    L.forEach(function (ln) { for (j = 0; j < ln.length; j++) { var v = ln[j], t = v && typeof v === "object" ? txt(v.t) : txt(v); if (t) need[j] = Math.max(need[j], Lt(t, hFs) + 2.6); } });
+    need.forEach(function (v) { tot += v; });
+    if (tot >= wTab) {   /* não cabe nem assim: só as colunas mais LARGAS encolhem (teto C) e a letra dessas células diminui um pouco; nenhum texto é cortado */
+      var lo = 0, hi = Math.max.apply(null, need), C = hi, it;
+      for (it = 0; it < 40; it++) { C = (lo + hi) / 2; var sm = 0; need.forEach(function (v) { sm += Math.min(v, C); }); if (sm > wTab) hi = C; else lo = C; }
+      return need.map(function (v) { return Math.min(v, lo); });
+    }
+    return need.map(function (v) { return v + (wTab - tot) * v / tot; });
+  }
   function desenharPontos(c, D, p, pontos) {
-    var Pl = PL(), A = c.A, T = D.E.T, G = GEO(), parte = p.parte || 0, res = null, M = null;
+    var A = c.A, T = D.E.T, G = GEO(), parte = p.parte || 0, res = null, M = null, prep = null, CP = CPl(), ult = parte === (p.partes || 1) - 1;
+    var meus = pontos.filter(function (q) { return q.pav === p.pav; }), L = [], k = 0, cmdMap = null;
     /* a planta (com as chamadas) só na 1ª página; as de continuação levam só a tabela */
-    if (!parte) { var A00 = c.A; c.A = { x: A00.x, y: A00.y, w: A00.w, h: A00.h - 22 }; try { res = Pl.planta(c, { modo: "layout", pav: p.pav, titulo: p.titulo, cotas: false, cotasInt: false, completo: false, esquadrias: true }); } finally { c.A = A00; } M = res.M; }
-    var meus = pontos.filter(function (q) { return q.pav === p.pav; }), L = [], k = 0;
+    if (!parte) {
+      /* sem cotas nem marcas de corte nesta planta: a margem de 40 mm de cada lado (reservada para elas) só tirava escala; 14 mm bastam para as chamadas dos pontos */
+      var K0 = DS().K, mc0 = K0.margemCotas;
+      K0.margemCotas = 14;
+      try { var b0 = CP.plantaBase(c, D, p, { modo: "layout", esquadrias: true, cotas: false, semEtiquetasVaos: true, wQ: W_TAB_PT1 + 4 }); res = b0.res; prep = b0.prep; M = res.M; }
+      finally { K0.margemCotas = mc0; }
+    }
+    try {
+    try { cmdMap = CPIns() && CPIns().mapaComandosDoPav ? CPIns().mapaComandosDoPav(c, p.pav) : null; } catch (eM) { cmdMap = null; }
+    /* o comando como na legenda do luminotécnico: "2B · SALA / SPOTS" (código da planta + a tradução); nunca o id cru "cmd-…" do modelo */
+    function obsDe(q) {
+      if (q.comando) {
+        var rot = cmdMap ? cmdMap.rotulo(q.comando) : "", leg = cmdMap && cmdMap.legenda ? cmdMap.legenda[rot] : "";
+        if (rot && !/^cmd-/i.test(rot)) return leg ? rot + " · " + leg : rot;
+        return "";
+      }
+      return txt(q.detalhe).replace(/^cmd-[^\s]*/i, "");
+    }
     meus.forEach(function (q) {
       k++; var cor = q.sistema === "Elétrica" ? "#c00000" : "#1a5fb4";
       if (M) {
@@ -903,35 +1174,62 @@
           if (pN[2]) D.linha(xy[0], xy[1], Math.max(tN[0], Math.min(tN[2], xy[0])), Math.max(tN[1], Math.min(tN[3], xy[1])), "ARQ-FINA");
         } else c.avisos.push("Página " + p.numero + ": sem lugar livre para a chamada do ponto " + k + " (ver a tabela).");
       }
-      var am = ambienteDe(c.dados, q.x, q.z, p.pav);
-      L.push([String(k), q.sistema.toUpperCase(), txt(q.rotulo).toUpperCase(), am ? txt(am.nome).toUpperCase() : "", q.altura != null && isFinite(q.altura) ? br(q.altura, 2) : { t: "informe", cor: VERMELHO }, txt(q.detalhe)]);
+      L.push([String(k), q.sistema.toUpperCase(), txt(q.rotulo).toUpperCase(), (!q.ambiente ? { t: "informe", cor: VERMELHO } : txt(q.ambiente).toUpperCase()), q.altura != null && isFinite(q.altura) ? br(q.altura, 2) : { t: "informe", cor: VERMELHO }, obsDe(q)]);
     });
-    void G;
-    /* o trecho desta página: a 1ª leva PONTOS_L1 linhas, cada continuação PONTOS_LN */
-    /* ⚠ CADA CONTINUAÇÃO COMEÇA NO PRIMEIRO PONTO AINDA NÃO IMPRESSO (revisão Codex 21/12, item 4): a 1ª página reserva PONTOS_L1 linhas mas o espaço livre pode dar menos (maxL); antes a continuação
-       partia de PONTOS_L1 fixo e os pontos que não coubéram na 1ª ficavam SEM linha. Agora cada página guarda até onde imprimiu (c._ptsOk[pav][parte], gravado pelo gerador para a tentativa de desenho ESCOLHIDA) e a seguinte parte dali; a última leva TUDO o que
-       sobrar (limitada só pelo espaço, com aviso se ainda assim sobrar). Guardar por página torna o redesenho da mesma página idempotente. */
-    var impr = (c._ptsOk = c._ptsOk || {}), imp1 = (impr[p.pav] = impr[p.pav] || {}), ult = parte === (p.partes || 1) - 1;
-    var ini = parte ? (imp1[parte - 1] != null ? imp1[parte - 1] : PONTOS_L1 + (parte - 1) * PONTOS_LN) : 0, fim = ult ? L.length : (parte ? ini + PONTOS_LN : PONTOS_L1), mostra = L.slice(ini, fim);
-    var x = A.x + 4, wT = A.w - 8, y = res ? Math.min(res.y + 18, A.y + A.h - 40) : A.y + 6, maxL = Math.max(1, Math.floor((A.y + A.h - y - 30) / 4.6)), linhas = mostra.slice(0, maxL);
-    var wTab = Math.min(wT, 230), ts = QD().tabela(D, x, y, wTab, "PONTOS DO MODELO (chamada nº, altura do piso ao centro)" + (p.partes > 1 ? " - " + (parte + 1) + "/" + p.partes : ""), [{ t: "Nº", f: 0.6 }, { t: "SISTEMA", f: 1.4, al: "E" }, { t: "PONTO", f: 3, al: "E" }, { t: "AMBIENTE", f: 2.4, al: "E" }, { t: ["ALTURA", "(m)"], f: 1.2, al: "D" }, { t: "OBS", f: 1.6, al: "E" }], linhas);
-    var ptsFim = ini + linhas.length;   /* NÃO se grava aqui: cada tentativa de desenho passaria por esta linha; o gerador grava o da tentativa escolhida (res.ptsFim) */
-    if (ult && mostra.length > linhas.length) c.avisos.push("Página " + p.numero + ": a tabela de pontos não coube: " + (mostra.length - linhas.length) + " linha(s) ficaram de fora desta página.");
-    var yN = y + ts.h + 4;
-    /* ⚠ as notas de registro vão AO LADO da tabela (230 mm de tabela + o resto da folha, cada nota numa linha) e a planta cede 22 mm de altura: embaixo as notas e o TÍTULO do desenho
-       disputavam o pé da folha ("texto × texto" na conferência). Sem 120 mm ao lado, voltam para baixo e param 16 mm antes do pé. */
-    if (parte === (p.partes || 1) - 1) {
-      var xN = x + wTab + 8, wN = x + wT - xN, lado = wN >= 120, xx = lado ? xN : x, ww = lado ? wN : A.w - 12, yy = lado ? y : yN;
-      /* o registro que o MODELO traz (peça com altura): a altura lida, em centímetros, com o ambiente */
-      var lidos = pontos.filter(function (q) { return q.pav === p.pav && q.peca === "valvula_bloqueio" && q.altura != null && isFinite(q.altura); }).map(function (q) {
-        var am = ambienteDe(c.dados, q.x, q.z, p.pav);
-        return "Registro lido do modelo" + (am ? " (" + txt(am.nome) + ")" : "") + ": h=" + Math.round(q.altura * 100) + " cm do piso.";
+    /* as larguras das colunas saem do maior texto de cada uma (largurasPontos): nada é cortado com reticências */
+    /* ⚠ LARGURA CANÔNICA DA TABELA (revisão Codex 21/12, item 3): a quebra de texto em linhas depende da largura da coluna; a 1ª página usava a coluna da planta (144 mm) e as continuações outra (até 230 mm), então o
+       índice de LINHA da 1ª folha não valia nas seguintes (ids sumiam e sobravam folhas de pontos sem linha). Todas as páginas usam a MESMA largura e as MESMAS larguras de coluna: as linhas são idênticas em toda chamada. */
+    var wTabX = W_TAB_PT1 + 2, CAB_PT = ["Nº", "SISTEMA", "PONTO", "AMBIENTE", "ALTURA", "OBS"], fcolsPt = largurasPontos(L, CAB_PT, [0.45, 1.1, 4.4, 1.5, 0.85, 1.9], wTabX, T.tabela, T.tabelaCab * 0.85), grupoIni = [], meta = [];
+    /* ⚠ texto que nem encolhendo a letra cabe (mais de 20% acima da coluna) QUEBRA em 2 ou mais linhas: a continuação é uma linha da tabela só com aquela célula (Nº, sistema e altura em branco). Nada é cortado. */
+    (function () {
+      var Lt = DS().largTexto, Lw = [];
+      L.forEach(function (ln) {
+        var quebra = {}, nl2 = 1;
+        [2, 3, 5].forEach(function (jc) { var v = ln[jc], t = v && typeof v === "object" ? txt(v.t) : txt(v); if (t && Lt(t, T.tabela) > (fcolsPt[jc] - 2.6) * 1.2) { var qb = AP().quebrar(t, T.tabela, fcolsPt[jc] - 2.6); if (qb.length > 1) { quebra[jc] = qb; nl2 = Math.max(nl2, qb.length); } } });
+        grupoIni.push(Lw.length);   /* onde começa cada ponto (a página não termina no meio das linhas de um mesmo ponto) */
+        if (nl2 === 1) { Lw.push(ln); meta.push({ k: String(ln[0]), cont: false }); return; }
+        for (var rr = 0; rr < nl2; rr++) meta.push({ k: String(ln[0]), cont: rr > 0 });
+        for (var rr = 0; rr < nl2; rr++) Lw.push(ln.map(function (v, jc) { if (!quebra[jc]) return rr === 0 ? v : ""; return quebra[jc][rr] || ""; }));
       });
-      if (lidos.length > 4) lidos = lidos.slice(0, 4).concat(["...e mais " + (lidos.length - 4) + " registro(s) lido(s) do modelo (ver a tabela)."]);
-      QDTS.notaRegistro.concat(lidos).forEach(function (t0) { AP().quebrar(t0, T.nota, ww).forEach(function (ln) { if (yy < A.y + A.h - 16) { D.texto(xx, yy + T.nota * 0.8, ln, T.nota); yy += T.nota * 1.45; } }); });
+      L = Lw;
+    })();
+    /* o trecho desta página: cada página imprime até onde cabe; a seguinte parte dali. */
+    /* ⚠ CADA CONTINUAÇÃO COMEÇA NO PRIMEIRO PONTO AINDA NÃO IMPRESSO (revisão Codex 21/12, item 4): antes a continuação partia de uma contagem fixa e os pontos que não coubéram ficavam SEM linha.
+       Cada página guarda até onde imprimiu (c._ptsOk[pav][parte], gravado pelo gerador para a tentativa de desenho ESCOLHIDA) e a seguinte parte dali; a última leva TUDO o que
+       sobrar (limitada só pelo espaço, com aviso se ainda assim sobrar). Guardar por página torna o redesenho da mesma página idempotente. */
+    var impr = (c._ptsOk = c._ptsOk || {}), imp1 = (impr[p.pav] = impr[p.pav] || {});
+    var ini = parte ? (imp1[parte - 1] != null ? imp1[parte - 1] : capPontos(A, 0) + (parte - 1) * capPontos(A, 1)) : 0;
+    var x = prep ? prep.xQ : A.x + 4, wT = prep ? prep.wQ : A.w - 8, y = prep ? prep.yQ : A.y + 6, wTab = W_TAB_PT1 + 2;   /* a mesma largura em toda página (ver wTabX) */
+    /* as notas de registro: na 1ª página (ou numa página só) ficam ABAIXO da tabela, na coluna; nas continuações, ao lado quando há 120 mm, senão abaixo */
+    var lido = pontos.filter(function (q) { return q.pav === p.pav && q.peca === "valvula_bloqueio" && q.altura != null && isFinite(q.altura); }).map(function (q) {
+      return "Registro lido do modelo" + (q.ambiente ? " (" + txt(q.ambiente) + ")" : "") + ": h=" + Math.round(q.altura * 100) + " cm do piso.";
+    });
+    if (lido.length > 4) lido = lido.slice(0, 4).concat(["Mais " + (lido.length - 4) + " registro(s) lido(s) do modelo (ver a tabela)."]);
+    var notasT = QDTS.notaRegistro.concat(lido), lado = !prep && (A.x + A.w - 4) - (x + wTab + 8) >= 120, wNota = prep ? wTab : (lado ? (A.x + A.w - 4) - (x + wTab + 8) : A.w - 12), nLin = 0;
+    if (ult) notasT.forEach(function (t0) { nLin += AP().quebrar(t0, T.nota, wNota).length; });
+    var resNotas = ult && !lado ? Math.ceil((nLin * T.nota * 1.45 + 6) / ALT_LINHA_PT) : 0;
+    var corteNoPonto = null, maxL = Math.max(1, Math.floor((A.y + A.h - y - RESERVA_TAB_PT) / ALT_LINHA_PT) - resNotas), fim = ult ? L.length : Math.min(L.length, ini + maxL);
+    if (!ult && fim < L.length && fim > ini) {   /* a página termina onde começa um ponto: as linhas de continuação de um mesmo ponto não se separam dele */
+      var fg = fim; while (fg > ini && grupoIni.indexOf(fg) < 0) fg--;
+      if (fg > ini) fim = fg;
+      else corteNoPonto = meta[Math.min(fim, L.length) - 1] ? meta[Math.min(fim, L.length) - 1].k : null;   /* ⚠ volta 2, item 7: um só ponto maior que a área da tabela: o corte é inevitável e vai identificado (cont.) */
+    }
+    var linhas = L.slice(ini, Math.min(fim, ini + maxL)), contSemNum = 0;
+    /* ⚠ volta 2 do Codex, item 7: a linha de continuação que abre a página repete o NÚMERO do ponto ("13 (cont.)"); a conferência exige que toda continuação o carregue */
+    if (linhas.length && meta[ini] && meta[ini].cont) { linhas[0] = linhas[0].slice(); linhas[0][0] = meta[ini].k + " (cont.)"; if (!linhas[0][0] || linhas[0][0] === " (cont.)") contSemNum++; }
+    var ts = QD().tabela(D, x, y, wTab, "PONTOS DO MODELO (chamada nº, altura do piso ao centro)" + (p.partes > 1 ? " - " + (parte + 1) + "/" + p.partes : ""),
+      [{ t: "Nº", f: fcolsPt[0] }, { t: "SISTEMA", f: fcolsPt[1], al: "E" }, { t: "PONTO", f: fcolsPt[2], al: "E" }, { t: "AMBIENTE", f: fcolsPt[3], al: "E" }, { t: ["ALTURA", "(m)"], f: fcolsPt[4], al: "D" }, { t: "OBS", f: fcolsPt[5], al: "E" }], linhas);
+    var ptsFim = ini + linhas.length;   /* NÃO se grava aqui: cada tentativa de desenho passaria por esta linha; o gerador grava o da tentativa escolhida (res.ptsFim) */
+    if (ult && L.length - ini > linhas.length) c.avisos.push("Página " + p.numero + ": a tabela de pontos não coube: " + (L.length - ini - linhas.length) + " linha(s) ficaram de fora desta página.");
+    var yN = y + ts.h + 4;
+    if (ult) {
+      var xx = prep ? x : (lado ? x + wTab + 8 : x), yy = prep ? yN : (lado ? y : yN);
+      notasT.forEach(function (t0) { AP().quebrar(t0, T.nota, wNota).forEach(function (ln) { if (yy < A.y + A.h - 16) { D.texto(xx, yy + T.nota * 0.8, ln, T.nota); yy += T.nota * 1.45; } }); });
       if (!lado) yN = yy;
     }
-    return { escala: res ? res.escala : "SEM ESCALA", y: yN, ptsIni: ini, ptsFim: ptsFim, ptsTotal: L.length, ptsMaxL: maxL };
+    var nums = []; linhas.forEach(function (ln) { var v0 = ln[0]; if (v0 != null && v0 !== "") nums.push(String(v0)); });
+    return { escala: res ? res.escala : "SEM ESCALA", y: yN, ptsIni: ini, ptsFim: ptsFim, ptsTotal: L.length, ptsMaxL: maxL, ptsNums: nums, ptsCorteNoPonto: corteNoPonto, ptsContSemNum: contSemNum };
+    } finally { if (prep) prep.restaurar(); }
   }
 
   /* ---- detalhamentos condicionais: ficha com os dados do modelo (e o desenho paramétrico quando o modelo calcula) + a planta do pavimento com o elemento circulado em marsala */

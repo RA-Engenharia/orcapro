@@ -154,6 +154,8 @@
     o.niveisOcultos = Array.isArray(o.niveisOcultos) ? o.niveisOcultos.filter(function (q) { return typeof q === "string" && q; }).slice(0, 400) : []; if (!o.niveisOcultos.length) delete o.niveisOcultos;
     /* CAIMENTO E TELHA (19/11/2026): só fica gravado quando a pessoa escolheu (true/false); sem escolha vale o automático das vistas de cobertura (js/bim2dui.js) */
     if (e && ESTILOS_VISTA[e.estiloVista]) o.estiloVista = e.estiloVista;   /* ESTILO DA VISTA: só fica gravado quando a vista tem um estilo de desenho */
+    /* ⚠ estiloEscolhido (revisão Codex 21/12/2026): a vista TEM estilo gravado, mesmo que ele não mude o desenho (hidro, forro, estrutural…). Sem a marca, "sem estilo" (vista legada) e "estilo que não pinta nada" eram a mesma coisa e o aviso REPAGINAR voltava nas plantas de estilo escolhido. */
+    if (e && e.estiloEscolhido === true) o.estiloEscolhido = true;
     if (e && (e.caimentoTelha === true || e.caimentoTelha === false)) o.caimentoTelha = e.caimentoTelha;
     /* MARCA DE ESQUADRIAS (19/11/2026): mesma regra — só grava quando a pessoa escolheu; sem escolha: ligada nas plantas baixas, desligada nas de cobertura e de forro (js/bim2dui.js) */
     if (e && (e.marcaEsquadrias === true || e.marcaEsquadrias === false)) o.marcaEsquadrias = e.marcaEsquadrias;
@@ -1171,7 +1173,9 @@
              '<path d="M' + n4(x - 2 * r) + " " + n4(y) + "L" + n4(x + 2 * r) + " " + n4(y) + "M" + n4(x) + " " + n4(y - 2 * r) + "L" + n4(x) + " " + n4(y + 2 * r) + '" fill="none" stroke-width="' + n4(pena.vista) + '" ' + NS + "/></g>";
       }
       /* em duas linhas: numa só o recado passava por cima da parede no cômodo estreito */
-      if (P.velha && P.aviso && isFinite(P.aviso[0]) && isFinite(P.aviso[1]))
+      /* ⚠ 21/12/2026: o aviso "PAGINAÇÃO DESATUALIZADA" é da planta de PAGINAÇÃO DE PISO; nos outros estilos com estilo escolhido (Arquitetônica, Caderno…) não aparece
+         (vista LEGADA, sem estilo gravado, segue o desenho de sempre; com estilo explícito — mesmo hidro/forro/estrutural, que não pintam nada — só a Paginação de piso leva o aviso) */
+      if (P.velha && P.aviso && isFinite(P.aviso[0]) && isFinite(P.aviso[1]) && ((!e.estiloVista && !e.estiloEscolhido) || evDe(e).piso))
         g += txt(P.aviso[0], P.aviso[1] + 7.5 * k, 2.2 * k, esc("PAGINAÇÃO DESATUALIZADA"), "d2-pag-aviso", "middle") +
              txt(P.aviso[0], P.aviso[1] + 10.5 * k, 2.2 * k, esc("— REPAGINAR"), "d2-pag-aviso", "middle");
       s += g + "</g>";

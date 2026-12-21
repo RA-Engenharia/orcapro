@@ -275,7 +275,7 @@
     c.def = c.def || {}; c.D = D;
     /* o.rotulosDepois: a folha põe os SEUS símbolos antes dos nomes dos ambientes (o nome é que desvia deles, não o contrário) */
     if (o.rotulosDepois) { var cp = {}; Object.keys(dep0).forEach(function (k) { cp[k] = dep0[k]; }); cp.ambientes = []; c.depois = cp; }
-    try { res = PL().planta(c, { modo: o.modo || "layout", pav: p.pav, titulo: p.titulo, cotas: o.cotas !== false, cotasInt: false, completo: false, esquadrias: !!o.esquadrias }); }
+    try { res = PL().planta(c, { modo: o.modo || "layout", pav: p.pav, titulo: p.titulo, cotas: o.cotas !== false, cotasInt: false, completo: false, esquadrias: !!o.esquadrias, loucas: !!o.loucas, semEtiquetasVaos: !!o.semEtiquetasVaos }); }
     catch (e) { c.depois = dep0; prep.restaurar(); throw e; }
     c.depois = dep0;
     return { res: res, prep: prep };
@@ -286,7 +286,7 @@
     if (sem.length) c.avisos.push("Folha " + (c.def && c.def.numero) + ": sem lugar livre para o nome de: " + sem.join(", ") + ".");
   }
   function folhaConstrutiva(c, D, p) {
-    var b = plantaBase(c, D, p, { modo: "layout", esquadrias: true }), res = b.res, prep = b.prep;
+    var b = plantaBase(c, D, p, { modo: "layout", esquadrias: true, loucas: true }), res = b.res, prep = b.prep;
     try {
       marcarAmbientes(c, D, res.M, p.pav);
       var q = quadroPav(c, p.pav), t = quadroRevestimentos(D, prep.xQ, prep.yQ, prep.wQ, q), y = prep.yQ + t.h + 4;
@@ -620,7 +620,7 @@
     void ctx; return { escala: "SEM ESCALA" };
   }
 
-  var ArqCadPlantas = { TIPOS: TIPOS, TITULO: TITULO, COR: COR, OBSERVACOES: OBSERVACOES, ehMeu: ehMeu, tipoNotas: tipoNotas, planejarInicio: planejarInicio, planejar: planejar, layout: layout, indicadoresVista: indicadoresVista, numVistas: numVistas, desenhar: desenhar, desenharInicio: desenharInicio,
+  var ArqCadPlantas = { plantaBase: plantaBase, TIPOS: TIPOS, TITULO: TITULO, COR: COR, OBSERVACOES: OBSERVACOES, ehMeu: ehMeu, tipoNotas: tipoNotas, planejarInicio: planejarInicio, planejar: planejar, layout: layout, indicadoresVista: indicadoresVista, numVistas: numVistas, desenhar: desenhar, desenharInicio: desenharInicio,
     codigos: codigos, quadroPav: quadroPav, adaptar: adaptar, escalaQueCabe: escalaQueCabe, catParede: catParede, hachuraCat: hachuraCat, recortarSeg: recortarSeg, rodapeSegmentos: rodapeSegmentos, etiquetaAmbiente: etiquetaAmbiente, trianguloAcab: trianguloAcab, simboloVista: simboloVista, simboloNivel: simboloNivel, simboloNivelCorte: simboloNivelCorte, marcarAmbientes: marcarAmbientes };
   global.ArqCadPlantas = ArqCadPlantas;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqCadPlantas;

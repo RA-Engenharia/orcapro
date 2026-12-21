@@ -771,7 +771,10 @@
 .d2-cota-pt, .d2-marca-seta, .d2-nivel-tri { fill: var(--d2-tinta); }
 .d2-marca-circ { fill: var(--d2-papel); stroke: var(--d2-tinta); }
 .d2-marca { cursor: pointer; }
-.d2-marca:hover .d2-marca-circ, .d2-marca:hover .d2-marca-seta { stroke: var(--d2-sel); fill: var(--d2-sel); }
+/* ⚠ 21/12/2026: a seta é um <path> SEM stroke-width: o "stroke" do hover pegava o padrão de 1 unidade do desenho (= 1 METRO na planta) e o triângulo virava um monstro azul.
+   Hover só REALÇA (cor); o tamanho não muda. */
+.d2-marca:hover .d2-marca-circ { stroke: var(--d2-sel); fill: var(--d2-sel); }
+.d2-marca:hover .d2-marca-seta { fill: var(--d2-sel); stroke: none; }
 .d2-marca:hover .d2-marca-tx { fill: #fff; }
 .d2-svg pattern line { stroke: var(--d2-tinta); }
 /* ACIMA DO CORTE (js/desenho2d.js Acima, 14/10/2026): a projeção tracejada da peça acima do plano, em cinza */
@@ -785,7 +788,8 @@
 .d2-p6-l { fill: none; stroke-linecap: round; }
 .d2-p6-chamada-l, .d2-p6-recorte { stroke: var(--d2-tinta); fill: none; }
 .d2-p6-elev, .d2-p6-chamada { cursor: pointer; }
-.d2-p6-elev:hover .d2-marca-circ, .d2-p6-elev:hover .d2-marca-seta, .d2-p6-chamada:hover .d2-marca-circ { stroke: var(--d2-sel); fill: var(--d2-sel); }
+.d2-p6-elev:hover .d2-marca-circ, .d2-p6-chamada:hover .d2-marca-circ { stroke: var(--d2-sel); fill: var(--d2-sel); }
+.d2-p6-elev:hover .d2-marca-seta { fill: var(--d2-sel); stroke: none; }
 .d2-p6-elev:hover .d2-marca-tx, .d2-p6-chamada:hover .d2-marca-tx { fill: #fff; }
 .d2-p6-chamada:hover .d2-p6-chamada-l { stroke: var(--d2-sel); }
 .d2-pick { stroke: var(--d2-sel); stroke-width: 2; stroke-dasharray: 6 4; }

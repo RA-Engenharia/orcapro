@@ -58,10 +58,29 @@
     if (/luminaria|lumin/.test(id)) return "luminaria";
     return "generico";
   }
+  /* ⚠ NOME LEGÍVEL DA FAMÍLIA (21/12/2026): o registro da casa (FamiliasRA) não traz as famílias do hidro, e o nome caía no CÓDIGO ("HID-CHUVEIRO",
+     "HID-BACIA-CAIXA-ACOPLADA") na legenda do mapa hidráulico e na tabela de pontos. Ordem: nome do registro da casa → nome da família na avaliação → nome da biblioteca do hidro
+     (HidFamilias, quando carregada) → tabela abaixo → o código sem o prefixo, com espaços (nunca o código cru). */
+  var NOMES_FAM = {
+    "hid-chuveiro": "Chuveiro", "hid-bacia-caixa-acoplada": "Bacia com caixa acoplada", "hid-bacia-convencional": "Bacia convencional", "hid-ducha-higienica": "Ducha higiênica",
+    "hid-lavatorio-suspenso": "Lavatório suspenso", "hid-lavatorio-coluna": "Lavatório com coluna", "hid-cuba-apoio": "Cuba de apoio", "hid-mictorio": "Mictório", "hid-tanque-lavar": "Tanque de lavar",
+    "hid-caixa-sifonada": "Caixa sifonada", "hid-caixa-inspecao": "Caixa de inspeção", "hid-caixa-gordura": "Caixa de gordura", "hid-ralo-linear": "Ralo linear", "hid-registro-gaveta": "Registro de gaveta",
+    "hid-registro-esfera": "Registro de esfera", "hid-caixa-dagua": "Caixa d'água", "hid-pia-cozinha": "Pia de cozinha", "hid-torneira": "Torneira", "hid-ralo-seco": "Ralo seco", "hid-ralo-sifonado": "Ralo sifonado"
+  };
+  function parecId(s) { return /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(String(s || "").trim()); }
+  function nomeLegivelFam(famId) {
+    var id = txt(famId).trim().toLowerCase(), H = null, i, L;
+    if (NOMES_FAM[id]) return NOMES_FAM[id];
+    try { H = global.HidFamilias && global.HidFamilias.todas ? global.HidFamilias.todas() : null; } catch (e) { H = null; }
+    if (H) for (i = 0; i < H.length; i++) if (H[i] && H[i].id === id && H[i].nome && !parecId(H[i].nome)) return txt(H[i].nome);
+    L = id.replace(/^(hid|ele|ra)-/, "").replace(/-/g, " ");
+    return L ? L.charAt(0).toUpperCase() + L.slice(1) : txt(famId);
+  }
   function nomeFam(famId, av) {
-    var f = null, reg = FR();
+    var f = null, reg = FR(), nm;
     try { f = reg && reg.obter ? reg.obter(famId) : null; } catch (e) { f = null; }
-    return f && f.nome ? txt(f.nome) : (av && av.nome ? txt(av.nome) : txt(famId));
+    nm = f && f.nome ? txt(f.nome) : (av && av.nome ? txt(av.nome) : txt(famId));
+    return !nm || nm === txt(famId) || parecId(nm) ? nomeLegivelFam(famId) : nm;
   }
   function ehMuro(c) {
     if (c && c.muro === true) return true;
@@ -321,10 +340,14 @@
     });
 
     /* ---- ambientes */
-    out.ambientes = [];
+    out.ambientes = []; out.ambientesSemContorno = [];
     var ignorados = {}; out.ambientesIgnorados.forEach(function (x) { ignorados[x.id] = 1; });
     arr(est.ambientes).forEach(function (a) {
       var c = a && a.calc;
+      /* ⚠ ambiente SEM contorno (redundante: a região já é de outro ambiente; ou não delimitado) não vira polígono, mas a SEMENTE dele (o ponto onde foi lançado) fica guardada: a folha de pontos
+         usa para NÃO atribuir à sala vizinha um ponto que pode ser do QUARTO/HALL (21/12/2026: tomadas do quarto saíam como "SALA"). */
+      if (c && (c.estado === "redundante" || c.estado === "naoDelimitado") && a.ponto && isFinite(+a.ponto.x) && isFinite(+a.ponto.z) && S.de(a) !== "demolido" && !ignorados[String(a.id)])
+        out.ambientesSemContorno.push({ id: String(a.id), nome: txt(a.nome) || "Ambiente", estado: c.estado, x: +a.ponto.x, z: +a.ponto.z, pav: pavDe(pavs, num(c.base, 0)) });
       if (!c || c.estado !== "delimitado" || arr(c.contorno).length < 3) return;
       if (ignorados[String(a.id)]) return;
       var pts = c.contorno.map(function (q) { return [num(q.x, 0), num(q.z, 0)]; }), cen = G.centroide(pts), base = num(c.base, 0), st = null;
@@ -337,7 +360,7 @@
       var forroCota = null;
       arr(est.forros).forEach(function (f) { if (f && f.ambienteId === a.id && isFinite(+f.cota)) forroCota = +f.cota; });
       var pe = forroCota != null ? forroCota - base : num(c.altura, num(c.topo, base) - base);
-      out.ambientes.push({ id: String(a.id), nome: txt(a.nome) || "Ambiente", numero: txt(a.numero || c.numeroAuto), numeroManual: !!txt(a.numero), pts: pts, area: num(c.area, G.areaPol(pts)), perimetro: num(c.perimetro, G.perimetro(pts)), cx: cen[0], cz: cen[1],
+      out.ambientes.push({ id: String(a.id), ponto: a.ponto && isFinite(+a.ponto.x) && isFinite(+a.ponto.z) ? [+a.ponto.x, +a.ponto.z] : null, nome: txt(a.nome) || "Ambiente", numero: txt(a.numero || c.numeroAuto), numeroManual: !!txt(a.numero), pts: pts, area: num(c.area, G.areaPol(pts)), perimetro: num(c.perimetro, G.perimetro(pts)), cx: cen[0], cz: cen[1],
         base: base, pe: r4(pe), piso: txt(a.acabPiso), parede: txt(a.acabParede), forro: txt(a.acabForro), rodape: txt(a.acabBase), params: a.params || {}, status: st, pav: pavDe(pavs, base), bbox: G.bbox(pts) });
     });
 
@@ -493,7 +516,7 @@
     return out;
   }
 
-  var ArqModelo = { extrair: extrair, caixaSolido: caixaSolido, categoriaFam: categoriaFam, ehMuro: ehMuro, pegadaFamilia: pegadaFamilia, DIM_PADRAO: DIM_PADRAO, TOL_PAV: TOL_PAV, TOL_TERREO: TOL_TERREO };
+  var ArqModelo = { extrair: extrair, caixaSolido: caixaSolido, categoriaFam: categoriaFam, ehMuro: ehMuro, nomeFam: nomeFam, nomeLegivelFam: nomeLegivelFam, pegadaFamilia: pegadaFamilia, DIM_PADRAO: DIM_PADRAO, TOL_PAV: TOL_PAV, TOL_TERREO: TOL_TERREO };
   global.ArqModelo = ArqModelo;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqModelo;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

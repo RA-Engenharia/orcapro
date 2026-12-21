@@ -111,7 +111,9 @@
     var xA = cxP + L * k / 2 + 14;
     D.linha(xA, y0p - 7, xA, y0p + tw + 7, "ARQ-FINA");
     D.texto(xA, y0p - 8, "A", T.nota, { al: "C", negrito: true }); D.texto(xA, y0p + tw + 11, "A", T.nota, { al: "C", negrito: true });
-    D.texto(xs[0] + 2, yIn + 9, "SENTIDO DE ABERTURA: " + (tp ? tp.toUpperCase() + " (símbolo)" : "informe") + ", o lado não vem do modelo", T.nota * 0.9, { cor: VERMELHO });
+    /* a frase quebra na largura da coluna da planta (numa linha só ela passava por baixo do CORTE AA: 712 e 713 do modelo real) */
+    var APq = dep("AcoPranchas", "./acopranchas.js"), fraseAb = "SENTIDO DE ABERTURA: " + (tp ? tp.toUpperCase() + " (símbolo)" : "informe") + ", o lado não vem do modelo", lnsAb = APq && APq.quebrar ? APq.quebrar(fraseAb, T.nota * 0.9, Math.max(30, xs[1] - xs[0] - 6)) : [fraseAb];
+    lnsAb.forEach(function (ln, jj) { D.texto(xs[0] + 2, yIn + 9 + jj * T.nota * 1.4, ln, T.nota * 0.9, { cor: VERMELHO }); });
     /* CORTE AA: a parede (poché) acima do vão e, na janela, abaixo do peitoril; o vão com a folha; cotas vermelhas */
     var pocheCor = H.pocheCor || "#8a8a8a", yHead = yb - (pe + alt) * k, ySill = yb - pe * k;
     grupos.forEach(function (g, gi) {

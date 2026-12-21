@@ -131,7 +131,16 @@
     arr(d.cobertura && d.cobertura.platibandas).forEach(function (p) { if (VIVO[p.status]) arr(p.segs).forEach(function (sg) { cortar(sg.quad, p.base, p.topo, "alv", p.status, { plat: p.id, rufoCapa: p.rufoCapa || null, material: p.material }); }); });
     arr(d.moveis).forEach(function (m) {
       if (!VIVO[m.status] || !(m.h1 > m.h0)) return;
-      if (m.famId === "hid-caixa-dagua") cortar(m.pts, m.h0, m.h1, "agua", m.status, { caixaDagua: true, id: m.id, capacidadeL: isFinite(+(m.valores && m.valores.Volume_L)) && +m.valores.Volume_L > 0 ? +m.valores.Volume_L : null });
+      if (m.famId === "hid-caixa-dagua") {
+        var exCx = { caixaDagua: true, id: m.id, capacidadeL: isFinite(+(m.valores && m.valores.Volume_L)) && +m.valores.Volume_L > 0 ? +m.valores.Volume_L : null };
+        /* ⚠ DIMENSÕES REAIS DA FAMÍLIA (modelo real, 21/12/2026): o plano do corte raspava o canto do contorno girado da caixa e ela saía como um retângulo fino. Passando o plano pelo contorno, a caixa é
+           desenhada com a LARGURA da família (diâmetro ou largura do catálogo) centrada no eixo dela, e a ALTURA (h0 a h1) na cota do modelo; sem a medida na família, vale o recorte do contorno. */
+        var vCx = m.valores || {}, wCx = +vCx.Diametro > 0 ? +vCx.Diametro : (+vCx.Largura > 0 ? +vCx.Largura : 0), ucCx = ct.eixo === "x" ? +m.x : +m.z;
+        if (wCx > 0 && isFinite(ucCx) && interv(ct, m.pts).length) {
+          var pcCx = { u0: ucCx - wCx / 2, u1: ucCx + wCx / 2, y0: m.h0, y1: m.h1, cls: "agua", status: m.status || "novo" }; Object.keys(exCx).forEach(function (kx) { pcCx[kx] = exCx[kx]; });
+          out.pecas.push(pcCx); alarga(m.h0, m.h1);
+        } else cortar(m.pts, m.h0, m.h1, "agua", m.status, exCx);
+      }
       else if (m.famId === "ra-pais-deck") cortar(m.pts, m.h0, m.h1, "madeira", m.status);
     });
     /* MÓVEIS (caderno executivo): o que o plano de corte ATRAVESSA sai em linha cheia (poché claro); o que está além do plano, do lado para onde o corte olha, sai em linha FINA — nada tracejado

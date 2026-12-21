@@ -58,6 +58,9 @@
     d.paredesPlanta(D, M, Lc.paredes.concat(o.semMuros ? [] : Lc.muros), modo === "layout" ? "layout" : modo, Lc.vaos);   /* com os vãos: a parede é recortada neles (sem máscara branca) */
     d.pilaresPlanta(D, M, Lc.pilares, modo);
     if (modo === "layout" && !o.esquadrias) d.moveisPlanta(D, M, Lc.moveis);
+    /* ⚠ planta CONSTRUTIVA (esquadrias:true) não leva mobiliário, mas leva a LOUÇA e o METAL das famílias hid- (bacia, lavatório, chuveiro, ducha: o ponto onde a obra assenta o aparelho): o banho saía só com
+       as paredes (21/12/2026). Só a pegada, em traço fino; a caixa d'água da cobertura fica fora. */
+    else if (modo === "layout" && o.loucas) arr(Lc.moveis).forEach(function (m) { if (/^hid-/.test(String(m.famId || "")) && m.famId !== "hid-caixa-dagua" && arr(m.pts).length >= 3) D.poli(d.polyPapel(M, m.pts), "ARQ-FINA", true); });
     d.vaosPlanta(D, M, Lc.vaos, porId(Lc.paredes), modo);
     /* R02 — PROJEÇÃO DO BEIRAL / do pavimento superior, TRACEJADA (manual p.9–10: "projeção dos pavimentos superiores"); só na planta proposta */
     var beirais = [];
@@ -93,7 +96,8 @@
         d.marcaCorte(D, a, b, ct.letra, -1);
       });
     }
-    semLugar = semLugar.concat(d.etiquetasVaos(D, M, Lc.vaos, porId(Lc.paredes), { medidas: !!o.esquadrias || modo === "layout" }));
+    /* o.semEtiquetasVaos: as folhas de INSTALAÇÃO (luminotécnico, elétrica, hidráulica, pontos) não imprimem "J04 2,00x1,20/0,90" (as etiquetas encavalavam nos pontos; as medidas estão na planta de esquadrias) */
+    if (!o.semEtiquetasVaos) semLugar = semLugar.concat(d.etiquetasVaos(D, M, Lc.vaos, porId(Lc.paredes), { medidas: !!o.esquadrias || modo === "layout" }));
     if (!o.esquadrias && !(pl && pl.semRotulosAmbiente)) semLugar = semLugar.concat(d.rotulosAmbientes(D, M, Lc.ambientes, { completo: !!o.completo }));
     if (!o.semMuros) d.rotulosMuros(D, M, Lc.muros);   /* por último: o rótulo do muro só entra onde sobrou lugar livre */
     if (beirais.length) {   /* o rótulo do beiral, num trecho livre da linha tracejada */
@@ -372,13 +376,51 @@
 
   /* ================================================================ ARQ-01 SITUAÇÃO E IMPLANTAÇÃO */
   function dentroDe(P, pt) { return G().pontoEmPol(pt, P); }
+  /* a geometria da edificação (paredes, pilares, lajes e beiral) e a escala que cabe na coluna do desenho; a escala escolhida vale também para o título da folha */
+  function geometriaSemDivisa(c, g, A, wDes) {
+    var Le = listas(c, "fantasma", null), tels = arr(c.dados.telhados), pts = [];
+    Le.paredes.forEach(function (w) { arr(w.pts).forEach(function (q) { pts.push(q); }); });
+    Le.pilares.forEach(function (w) { arr(w.pts).forEach(function (q) { pts.push(q); }); });
+    arr(Le.lajes).forEach(function (l) { arr(l.pts).forEach(function (q) { pts.push(q); }); });
+    var wallBox = pts.length ? g.bbox(pts) : null;
+    tels.forEach(function (t) { var R = resumoGancho(t), be = R && arr(R.beiral).length >= 3 ? R.beiral : t.pBeiral; arr(be).forEach(function (q) { pts.push(q); }); if (!arr(be).length) arr(t.aguas).forEach(function (ag) { arr(ag.pecas).forEach(function (pc) { arr(pc.pts).forEach(function (q) { pts.push([q.x, q.z]); }); }); }); });
+    if (!pts.length || !wallBox) return { vazio: true };
+    var bb = g.bbox(pts), esc = [50, 75, 100, 125, 150, 200, 250, 300, 400, 500], aw = wDes - 26 - 24, ah = A.h - 16 - 26 - 34, i, e = c.escalaSit;
+    if (!(c.escalaSit > 200)) { e = esc[esc.length - 1]; for (i = 0; i < esc.length; i++) if ((bb[2] - bb[0]) * 1000 / esc[i] <= aw && (bb[3] - bb[1]) * 1000 / esc[i] <= ah) { e = esc[i]; break; } }
+    return { Le: Le, tels: tels, wallBox: wallBox, bb: bb, esc: e };
+  }
+  function implantacaoSemDivisa(c, D, d, g, T, A, wDes, geo) {
+    if (geo.vazio) { D.texto(A.x + 10, A.y + 30, "SEM EDIFICAÇÃO NO MODELO PARA A IMPLANTAÇÃO.", 3.2, { cor: "#c00000" }); return; }
+    var Le = geo.Le, tels = geo.tels, wallBox = geo.wallBox, bb = geo.bb, e = geo.esc;
+    var k = 1000 / e, ox = A.x + 4 + 26, oy = A.y + 16 + 26, M = d.mapa(bb, ox, oy, k);
+    Le.paredes.forEach(function (w) { D.poli(w.pts.map(function (p) { return M.Pp(p); }), "ARQ-PAREDE", true); });
+    Le.pilares.forEach(function (w) { D.poli(w.pts.map(function (p) { return M.Pp(p); }), "ARQ-PAREDE", true); });
+    tels.forEach(function (t) { var r = desenharTelhado(D, M, t, {}); setasCaimento(D, M, r.aguas); });
+    /* cotas gerais: largura e profundidade da edificação (paredes), fora do desenho */
+    var bw = wallBox, p0 = M.Pp([bw[0], bw[1]]), p1 = M.Pp([bw[2], bw[1]]), p2 = M.Pp([bw[2], bw[3]]), of9 = d.S.afastamento1() * 1.8;
+    /* o desvio positivo vai para cima (cota da largura, na borda de cima) e para a direita (cota da profundidade): fora do beiral, que é a maior linha do desenho */
+    var dTop = (bw[1] - bb[1]) * k + of9 * 1.6, dDir = (bb[2] - bw[2]) * k + of9 * 1.6;
+    D.cota(p0[0], p0[1], p1[0], p1[1], dTop, d.cotaTxt(bw[2] - bw[0]), { desde: [1.0, 1.0], offs: [dTop, dTop + of9, dTop + of9 * 2] });
+    D.cota(p1[0], p1[1], p2[0], p2[1], dDir, d.cotaTxt(bw[3] - bw[1]), { desde: [1.0, 1.0], offs: [dDir, dDir + of9, dDir + of9 * 2] });
+    d.norte(D, A.x + wDes - 12, A.y + 30, T.norte, 7);
+    d.escalaGrafica(D, A.x + 8, M.oy + M.alt + 16, k, k * 10 >= 14 ? 10 : 20);
+    D.texto(A.x + 8, M.oy + M.alt + 26, "LINHA TRACEJADA: PROJEÇÃO DO BEIRAL DA COBERTURA.", 2.0);
+    c._sitM = M; c._sitDes = { wDes: wDes };
+  }
   function situacao(c) {
     var D = c.D, d = DS(), A = c.A, g = G(), idx = c.idx, T = c.dados.terreno, lote = idx.terreno.contorno || (T.divisa && T.divisa.pts) || null, sem = [];
     var wQuadro = Math.min(176, Math.max(140, A.w * 0.34)), wDes = A.w - wQuadro - 8;
+    var geoSD = !lote && c.implantacaoSemDivisa ? geometriaSemDivisa(c, g, A, wDes) : null;   /* só o caderno executivo (as pranchas ARQ avisam em vermelho, como antes) */
+    if (geoSD && !geoSD.vazio) c.escalaSit = geoSD.esc;
     titulo(c, A.x + 4, A.y + 2, "SITUAÇÃO E IMPLANTAÇÃO", "ESC 1:" + c.escalaSit); d.escalaCota(D, c.escalaSit);
-    if (!lote) {
+    if (!lote && !geoSD) {
       D.texto(A.x + 10, A.y + 30, "SEM DIVISA DO LOTE NO MODELO: modele a divisa (linha de propriedade) ou informe o contorno do lote.", 3.2, { cor: "#c00000" });
       c.avisos.push("ARQ-01: sem a divisa do lote — a folha sai sem a implantação.");
+    } else if (!lote) {
+      /* ⚠ SEM DIVISA (21/12/2026): a folha saía quase vazia, só com o aviso em vermelho. Agora sai a IMPLANTAÇÃO DA EDIFICAÇÃO — contorno das paredes, projeção do beiral, norte e as cotas
+         gerais —; a pendência da divisa (recuos, testada, rua, permeabilidade) segue SÓ no check-list pelo aviso abaixo. */
+      c.avisos.push("ARQ-01: sem a divisa do lote — a folha sai só com a implantação da edificação (sem recuos, testada e rua).");
+      implantacaoSemDivisa(c, D, d, g, T, A, wDes, geoSD);
     } else {
       var bl = g.bbox(lote), k = 1000 / c.escalaSit, ox = A.x + 4 + 26, oy = A.y + 16 + 26;
       var M = d.mapa(bl, ox, oy, k), P = lote.map(function (p) { return M.Pp(p); });
