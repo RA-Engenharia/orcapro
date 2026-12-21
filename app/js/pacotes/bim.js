@@ -233448,6 +233448,7 @@ return (v < 0 && +s !== 0 ? "-" : "") + t;
 var PH = '<span class="ph">[a definir]</span>', INF = '<span class="ph">a informar</span>';
 function N(v, c, u) { var s = br(v, c); return s == null ? PH : s + (u ? NB + u : ""); }
 function R(v) { var s = br(v, 2); return s == null ? PH : "R$" + NB + s; }
+function RP(v) { if (!fin(v)) return PH; var c = Math.abs(v * 100 - Math.round(v * 100)) < 1e-9 ? 2 : (Math.abs(v) < 1 ? 4 : 3); return "R$" + NB + br(v, c); }
 function pct(v, c) { return fin(v) ? br(v, c == null ? 1 : c) + NB + "%" : PH; }
 var ETAPAS = [
 { id: "fundacao", nome: "Fundação e esperas", foraEscopo: true, nota: "Fora do escopo Blocok: valor a definir pelo projeto de fundação." },
@@ -233458,19 +233459,98 @@ var ETAPAS = [
 { id: "montagem", nome: "Montagem (assentamento, escoramento, ligações, encunhamento)", cods: /^BLK-0[2578]$/ },
 { id: "juntas", nome: "Tratamento de juntas e acabamento", cods: /^BLK-06$/, nota: "Massa corrida e pintura finais são fora do escopo Blocok (a definir)." }
 ];
-function itensFabrica(fab, pf) {
+var REUTILIZACOES_FORMA = 10, CONSUMO_DESMOLDANTE_PADRAO_RA = 0.1;
+var UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
+var PRECOS_FABRICA_REF = {
+forma: { insumo: "1345", composicao: "92268", reutilizacoes: REUTILIZACOES_FORMA, unidade: "m²", nome: "chapa de compensado plastificado" },
+desmoldante: { insumo: "2692", composicao: "92524", coefPadraoRA: CONSUMO_DESMOLDANTE_PADRAO_RA, unidade: "m²", nome: "desmoldante para fôrma de madeira" },
+eletroduto: { insumo: "2688", unidade: "m", nome: "eletroduto PVC flexível corrugado 25 mm (3/4\")" },
+caixa4x2: { insumo: "1872", unidade: "un", nome: "caixa PVC 4x2" },
+caixa4x4: { insumo: "1873", unidade: "un", nome: "caixa PVC 4x4" }
+};
+function r5(n) { return Math.round(n * 100000) / 100000; }
+function normComp(c) { c = String(c || ""); var m = /^(\d{4})-(\d{2})$/.exec(c); return m ? m[2] + "/" + m[1] : c; }
+function ufDoLocal(txt) {
+var m = /(?:^|[\s\/,\-–(])([A-Za-z]{2})\s*\)?\s*$/.exec(String(txt || "").trim()), u = m ? m[1].toUpperCase() : "";
+return UFS.indexOf(u) >= 0 ? u : null;
+}
+function criarBase(j, desonerado) {
+var comps = {}, ins = null, mes = normComp(j && j.mes), uf = String(j && j.uf || "").toUpperCase();
+arr(j && j.dados).forEach(function (c) { comps[String(c.codigo)] = c; });
+function indice() { if (ins) return ins; ins = {}; Object.keys(comps).forEach(function (k) { arr(comps[k].insumos).forEach(function (i) { var c = String(i.codigo); if (!ins[c]) ins[c] = i; }); }); return ins; }
+return {
+uf: uf, competencia: mes, desonerado: !!desonerado,
+rotulo: "SINAPI " + uf + " " + mes + ", " + (desonerado ? "desonerado" : "não desonerado"),
+insumo: function (cod) { var i = indice()[String(cod)]; return i && fin(i.custoUnitario) ? { codigo: String(i.codigo), descricao: i.descricao, unidade: i.unidade, preco: i.custoUnitario } : null; },
+coef: function (comp, cod) { var c = comps[String(comp)], f = null; if (c) arr(c.insumos).forEach(function (i) { if (String(i.codigo) === String(cod) && fin(i.coeficiente)) f = i.coeficiente; }); return f; }
+};
+}
+var _cacheBase = {};
+function baseDeArquivo(uf, desonerado, dir) {
+uf = String(uf || "").toUpperCase();
+if (UFS.indexOf(uf) < 0 || typeof module === "undefined" || !module.exports) return null;
+var k = uf + "|" + (desonerado ? "d" : "o") + "|" + (dir || "");
+if (Object.prototype.hasOwnProperty.call(_cacheBase, k)) return _cacheBase[k];
+var fs = require("fs"), pa = require("path"), zl = require("zlib"), d = dir || pa.join(__dirname, "..", "data"), j = null;
+var arqs = desonerado ? ["sinapi-" + uf + "-desonerada-analitico.json.gz", "sinapi-" + uf + "-desonerada-analitico.json"] : ["sinapi-" + uf + "-analitico.json", "sinapi-" + uf + "-analitico.json.gz"];
+for (var i = 0; i < arqs.length && !j; i++) {
+var f = pa.join(d, arqs[i]);
+try { if (fs.existsSync(f)) { var b = fs.readFileSync(f); j = JSON.parse((/\.gz$/.test(f) ? zl.gunzipSync(b) : b).toString("utf8")); } } catch (e) { j = null; }
+}
+return (_cacheBase[k] = j ? criarBase(j, desonerado) : null);
+}
+function fonteRef(r) { return r ? "SINAPI " + r.codigo + " · " + r.uf + " " + r.competencia + (r.desonerado ? " desonerado" : " não desonerado") + " — " + r.conta : ""; }
+function referencia(chave, base) {
+var s = PRECOS_FABRICA_REF[chave];
+if (!s) return { ok: false, aviso: "item sem referência" };
+if (!base) return { ok: false, aviso: "base SINAPI da UF não carregada: preço de referência indisponível" };
+var rot = base.rotulo, i = base.insumo(s.insumo);
+if (!i) return { ok: false, aviso: "código SINAPI " + s.insumo + " (" + s.nome + ") não existe na base " + rot + " — preencha o preço" };
+var r = { ok: true, codigo: s.insumo, descricao: i.descricao, unidadeBase: i.unidade, valorBase: i.preco, uf: base.uf, competencia: base.competencia, desonerado: base.desonerado, rotulo: rot, unidade: s.unidade, nome: s.nome };
+function brs(v, c) { return br(v, c); }
+if (chave === "forma") {
+var perda = base.coef(s.composicao, s.insumo);
+if (!fin(perda)) return { ok: false, aviso: "composição SINAPI " + s.composicao + " (perda da chapa) não existe na base " + rot + " — preencha o preço da fôrma" };
+r.perda = perda; r.preco = r5(i.preco * perda / s.reutilizacoes);
+r.conta = "R$ " + brs(i.preco, 2) + "/m² (insumo " + s.insumo + ") × perda " + brs(perda, 3) + " (coeficiente na composição SINAPI " + s.composicao + ") ÷ " + s.reutilizacoes + " reutilizações (premissa RA, editável) = R$ " + brs(r.preco, 4) + "/m² de fôrma por uso";
+r.nota = "A SINAPI não tem insumo de 18 mm: o " + s.insumo + " é o que a SINAPI usa nas composições de fôrma plastificada de 18 mm (" + s.composicao + ").";
+} else if (chave === "desmoldante") {
+var cf = base.coef(s.composicao, s.insumo), ra = !fin(cf); if (ra) cf = s.coefPadraoRA;
+r.coef = cf; r.preco = r5(i.preco * cf);
+r.conta = "R$ " + brs(i.preco, 2) + "/L × " + brs(cf, 3) + " L/m² (" + (ra ? "premissa RA, editável: a composição " + s.composicao + " não traz o consumo nesta base" : "consumo na composição SINAPI " + s.composicao) + ") = R$ " + brs(r.preco, 5) + "/m² de fôrma por uso";
+r.nota = ra ? "Consumo de 0,1 L/m² é premissa RA (a SINAPI da UF não traz)." : "Consumo lido da composição SINAPI " + s.composicao + " da UF.";
+} else {
+r.preco = i.preco; r.conta = "Preço direto do insumo (R$ " + brs(i.preco, 2) + "/" + i.unidade.toLowerCase() + "); sem perda e sem mão de obra";
+r.nota = chave === "eletroduto" ? "Corrugado de 3/4\" (25 mm), o mais usado em embutido; só o material (a instalação já está na fabricação da peça E)." : "Caixa de luz PVC (insumo de embutir para eletroduto corrugado).";
+}
+return r;
+}
+function baseDe(op, obraLocal) {
+if (op.baseSinapi) return op.baseSinapi;
+var uf = (op.uf && String(op.uf).toUpperCase()) || ufDoLocal(obraLocal) || "MG";
+return baseDeArquivo(uf, !!op.desonerado);
+}
+function precoDe(chave, pf, base) {
+var ref = referencia(chave, base), tem = Object.prototype.hasOwnProperty.call(pf, chave), v = pf[chave];
+if (tem && v === null) return { preco: null, origem: "sem preço", ref: ref.ok ? ref : null, aviso: null };
+if (fin(v)) return { preco: v, origem: "informado", ref: ref.ok ? ref : null, aviso: null };
+if (ref.ok) return { preco: ref.preco, origem: "referência", ref: ref, aviso: null };
+return { preco: null, origem: "sem preço", ref: null, aviso: ref.aviso };
+}
+function itensFabrica(fab, pf, base) {
 pf = obj(pf);
 var rs = fab && fab.ok ? fab.resumo : null, cx = rs ? rs.caixas : 0, el = fab ? fab.eletrica : null;
 var cx42 = 0, cx44 = 0;
 if (fab && fab.ok) fab.todas.forEach(function (i0) { if (i0.eletrica) i0.eletrica.caixas.forEach(function (c) { if (c.tipo === "4x4") cx44++; else cx42++; }); });
 function it(id, etapa, desc, un, qtd, chave, nota) {
-var p = fin(pf[chave]) ? pf[chave] : null;
-return { id: id, etapa: etapa, descricao: desc, unidade: un, quantidade: fin(qtd) ? Math.round(qtd * 1000) / 1000 : 0, chave: chave, preco: p, valor: p == null ? null : r2(qtd * p), nota: nota };
+var pd = precoDe(chave, pf, base), p = pd.preco;
+return { id: id, etapa: etapa, descricao: desc, unidade: un, quantidade: fin(qtd) ? Math.round(qtd * 1000) / 1000 : 0, chave: chave, preco: p, valor: p == null ? null : r2(qtd * p), nota: nota,
+origem: pd.origem, ref: pd.ref, aviso: pd.aviso, fonte: pd.origem === "referência" ? fonteRef(pd.ref) + " (referência — editável)" : pd.origem === "informado" ? "preço informado pelo usuário" + (pd.ref ? " (referência: " + fonteRef(pd.ref) + ")" : "") : (pd.aviso || "sem preço") };
 }
 return [
-it("FAB-01", "F", "Fôrma removível das peças F (superfície de fôrma, reutilizável: informar o custo por m² já com a vida útil)", "m²", rs ? rs.areaFormaM2 : 0, "forma", "Material e vida útil a definir pela fábrica; o preço entra em opcoes.precosFabrica.forma."),
-it("FAB-02", "F", "Desmoldante para a fôrma (por m² de superfície de fôrma)", "m²", rs ? rs.areaFormaM2 : 0, "desmoldante", "Produto e consumo a definir pela fábrica."),
-it("FAB-03", "E", "Eletroduto embutido nas peças E, com pontas macho e fêmea", "m", rs ? rs.eletrodutoM : 0, "eletroduto", el && el.estado === "aguardando" ? "Aguardando projeto elétrico: a quantidade aparece quando o projeto elétrico for feito no sistema." : "Diâmetro conforme o projeto elétrico."),
+it("FAB-01", "F", "Fôrma removível das peças F (superfície de fôrma, reutilizável: custo por m² por uso, já com a vida útil)", "m²", rs ? rs.areaFormaM2 : 0, "forma", "Preço de referência; para trocar, informe opcoes.precosFabrica.forma (R$/m² já com a vida útil)."),
+it("FAB-02", "F", "Desmoldante para a fôrma (por m² de superfície de fôrma)", "m²", rs ? rs.areaFormaM2 : 0, "desmoldante", "Preço de referência; para trocar, informe opcoes.precosFabrica.desmoldante (R$/m² de fôrma)."),
+it("FAB-03", "E", "Eletroduto embutido nas peças E, com pontas macho e fêmea", "m", rs ? rs.eletrodutoM : 0, "eletroduto", el && el.estado === "aguardando" ? "Aguardando projeto elétrico: a quantidade aparece quando o projeto elétrico for feito no sistema." : "Preço do corrugado de 3/4\"; confira o diâmetro no projeto elétrico."),
 it("FAB-04", "E", "Caixa de embutir 4x2", "un", cx42, "caixa4x2", "Quantidade do projeto elétrico."),
 it("FAB-05", "E", "Caixa de embutir 4x4", "un", cx44, "caixa4x4", "Quantidade do projeto elétrico.")
 ];
@@ -233493,7 +233573,9 @@ if (!res || !arr(res.paredes).length) return { ok: false, avisos: ["Orçamento n
 var orc = BlocokOrc.orcar(res, cfg), crono = BlocokOrc.cronograma(res, cfg), fab = null;
 try { fab = BlocokFabrica.gerar(res, { eletrica: op.eletrica }); } catch (e) { avisos.push("Peças de fábrica não calculadas: " + (e && e.message ? e.message : e)); }
 var linhas = arr(orc.linhas), totD = obj(orc.totais), area = num(totD.areaParedeM2);
-var itensF = itensFabrica(fab, op.precosFabrica);
+var baseF = baseDe(op, op.local || (op.obra && op.obra.local)), itensF = itensFabrica(fab, op.precosFabrica, baseF);
+var avisosF = []; itensF.forEach(function (i) { if (i.aviso && avisosF.indexOf(i.aviso) < 0) avisosF.push(i.aviso); });
+avisosF.forEach(function (t) { avisos.push(t); });
 var usadas = {};
 var etapas = ETAPAS.map(function (e) {
 var ls = e.cods ? linhas.filter(function (l) { if (e.cods.test(l.codigo)) { usadas[l.codigo] = true; return true; } return false; }) : [];
@@ -233544,7 +233626,7 @@ var condicoes = [
 ["Garantia", cond.garantia || null],
 ["Observações", cond.observacoes || null]
 ];
-return { ok: true, orc: orc, crono: crono, fab: fab, etapas: etapas, abcServicos: abc(serv, "custo"), abcInsumos: abc(insL, "custo"), fabrica: { itens: itensF, total: fabTotal, itensSemPreco: fabSem },
+return { ok: true, orc: orc, crono: crono, fab: fab, etapas: etapas, abcServicos: abc(serv, "custo"), abcInsumos: abc(insL, "custo"), fabrica: { itens: itensF, total: fabTotal, itensSemPreco: fabSem, avisos: avisosF, base: baseF ? { uf: baseF.uf, competencia: baseF.competencia, desonerado: baseF.desonerado, rotulo: baseF.rotulo } : null },
 totais: { custoDireto: custoDireto, fabrica: fabTotal, totalComFabrica: totalComFab, parcial: parcial, areaM2: area, custoPorM2: area > 0 ? r2(totalComFab / area) : null, custoPorM2Orc: totD.custoPorM2, bdiPct: bdi, venda: venda, vendaPorM2: venda != null && area > 0 ? r2(venda / area) : null, mercado: orc.mercado },
 prazo: prazo, condicoes: condicoes, avisos: avisos };
 }
@@ -233587,16 +233669,16 @@ var capa = '<div class="capa"><div class="logos"><b>' + esc(rtO.empresa || "RA E
 '<div class="faixa"><span style="flex:6;background:' + AZUL + '"></span><span style="flex:2;background:' + VERDE + '"></span><span style="flex:1;background:' + AREIA + '"></span></div>' +
 '<div class="kpis"><div class="kpi"><b>' + R(T.totalComFabrica) + "</b><small>Custo direto" + (T.fabrica ? " + fabricação F/E" : "") + " (sem BDI)</small></div><div class=\"kpi\"><b>" + (T.custoPorM2 == null ? PH : R(T.custoPorM2)) + "</b><small>por m² de parede (" + N(T.areaM2, 1, "m²") + ")</small></div><div class=\"kpi\"><b>" +
 (a.prazo.dias == null ? PH : a.prazo.dias + NB + "dias") + "</b><small>prazo de execução do escopo Blocok (úteis)</small></div></div>" +
-(T.parcial ? '<div class="aten"><b>Total parcial.</b> ' + (a.fabrica.itensSemPreco ? "O preço da fôrma, do desmoldante, do eletroduto e das caixas ainda não foi informado: ficam como item de referência, sem valor, e não entram no total. " : "") + "O orçamento só deixa de ser parcial quando todos os preços forem informados.</div>" : "") +
+(T.parcial ? '<div class="aten"><b>Total parcial.</b> ' + (a.fabrica.itensSemPreco ? "Há item de fabricação (fôrma, desmoldante, eletroduto ou caixa) sem preço: fica sem valor e não entra no total. " : "") + "O orçamento só deixa de ser parcial quando todos os preços forem informados.</div>" : "") +
 '<div style="margin-top:8mm;font-size:9pt;color:#3d4b55"><b>Obra:</b> ' + esc(obraO.nome || "[OBRA]") + (obraO.local ? " — " + esc(obraO.local) : "") + (obraO.cliente ? " · <b>Cliente:</b> " + esc(obraO.cliente) : "") + "<br><b>Responsável técnico:</b> " + (rt ? esc(rt) : '<span class="ph">[RESPONSÁVEL TÉCNICO — CREA]</span>') +
 "<br><b>Documento:</b> " + (docO.numero ? esc(docO.numero) : PH) + (docO.revisao ? " · Revisão " + esc(docO.revisao) : "") + " · <b>Data:</b> " + (dataTxt ? esc(dataTxt) : PH) + " · <b>Data-base dos preços:</b> " + esc(orc.dataBasePrecos || "") + "</div></div>";
 var linhasR = a.etapas.map(function (e) {
 return { n: e.nome + (e.nota ? '<br><span class="est">' + esc(e.nota) + "</span>" : "") + (e.itensSemPreco ? '<br><span class="ph">' + e.itensSemPreco + " item(ns) de referência sem preço</span>" : ""),
-MO: e.aDefinir ? "—" : R(e.MO), MAT: e.aDefinir ? "—" : R(e.MAT), EQ: e.aDefinir ? "—" : R(e.EQ), custo: e.aDefinir ? PH : (e.custoFabrica || e.custoOrc || !e.itensFabrica.length ? R(e.custo) : INF),
+MO: e.aDefinir ? "—" : R(e.MO), MAT: e.aDefinir ? "—" : R(e.MAT), EQ: e.aDefinir ? "—" : R(e.EQ), custo: e.aDefinir ? PH : (e.itensFabrica.length && e.itensSemPreco === e.itensFabrica.length && !e.custoOrc ? INF : R(e.custo)),
 pct: e.aDefinir ? "—" : pct(e.pct), m2: e.aDefinir || e.porM2 == null ? "—" : R(e.porM2),
 barra: e.aDefinir ? "" : '<span class="barra" style="width:' + Math.max(0.5, e.pct * 0.9) + 'mm"></span>' };
 });
-linhasR.push({ _tot: true, n: "Custo direto total" + (T.fabrica ? " (com fabricação F/E informada)" : ""), MO: R(orc.totais.MO), MAT: R(orc.totais.MAT), EQ: R(orc.totais.EQ), custo: R(T.totalComFabrica) + parcialTxt, pct: "100,0" + NB + "%", m2: T.custoPorM2 == null ? "—" : R(T.custoPorM2), barra: "" });
+linhasR.push({ _tot: true, n: "Custo direto total" + (T.fabrica ? " (com fabricação F/E)" : ""), MO: R(orc.totais.MO), MAT: R(orc.totais.MAT), EQ: R(orc.totais.EQ), custo: R(T.totalComFabrica) + parcialTxt, pct: "100,0" + NB + "%", m2: T.custoPorM2 == null ? "—" : R(T.custoPorM2), barra: "" });
 var s1 = '<section class="sem"><h1><small>1</small>Resumo por etapa</h1>' + tab([{ h: "Etapa", k: "n", w: "62mm" }, { h: "MO", k: "MO", n: 1 }, { h: "Material", k: "MAT", n: 1 }, { h: "Equip.", k: "EQ", n: 1 }, { h: "Custo", k: "custo", n: 1 }, { h: "%", k: "pct", n: 1 }, { h: "R$/m²", k: "m2", n: 1 }, { h: "", k: "barra", w: "22mm" }], linhasR, true) +
 '<div class="box">Custo direto: <b>sem BDI nem impostos</b>' + (T.bdiPct == null ? ". BDI " + PH + "." : "; com BDI de " + pct(T.bdiPct, 2) + " o preço de venda é <b>" + R(T.venda) + "</b> (" + R(T.vendaPorM2) + "/m²).") +
 " Fundação, laje e acabamento final ficam fora do escopo Blocok e aparecem como \"a definir\".</div>" +
@@ -233630,9 +233712,10 @@ s4 += "<p>As peças com reforço (pilarete, verga, contraverga, cinta) vêm de f
 '<table><tr><th>Cor</th><th>Tipo de peça</th><th class="n">Quantidade</th></tr>' + leg + "</table>" +
 "<p>Volume de EPS que sai de fábrica: <b>" + N(rs.volumeEpsM3 * 1000, 0, "L") + "</b> (" + N(rs.volumeEpsM3, 2, "m³") + "); superfície de fôrma: <b>" + N(rs.areaFormaM2, 2, "m²") + "</b>.</p>";
 }
-s4 += "<h2>Itens de referência de fabricação (preço editável)</h2>" + tab([{ h: "Item", k: "id" }, { h: "Descrição", k: "d" }, { h: "Un.", k: "un" }, { h: "Quant.", k: "q", n: 1 }, { h: "Preço unit.", k: "p", n: 1 }, { h: "Valor", k: "v", n: 1 }, { h: "Observação", k: "o" }],
-a.fabrica.itens.map(function (i) { return { id: i.id, d: esc(i.descricao), un: i.unidade, q: N(i.quantidade, 2), p: i.preco == null ? INF : R(i.preco), v: i.valor == null ? INF : R(i.valor), o: esc(i.nota) }; })) +
-'<div class="aten">Estes itens <b>não têm preço de referência</b>: a RA não publicou valor e nenhum foi inventado. Informe o preço em <i>precosFabrica</i> (forma, desmoldante, eletroduto, caixa4x2, caixa4x4); enquanto vazio, o item não soma no total e o orçamento sai marcado como parcial.' +
+s4 += "<h2>Itens de referência de fabricação (preço editável)</h2>" + tab([{ h: "Item", k: "id" }, { h: "Descrição", k: "d" }, { h: "Un.", k: "un" }, { h: "Quant.", k: "q", n: 1 }, { h: "Preço unit.", k: "p", n: 1 }, { h: "Valor", k: "v", n: 1 }, { h: "Fonte do preço", k: "o" }],
+a.fabrica.itens.map(function (i) { return { id: i.id, d: esc(i.descricao), un: i.unidade, q: N(i.quantidade, 2), p: i.preco == null ? INF : RP(i.preco), v: i.valor == null ? INF : R(i.valor), o: esc(i.fonte) + (i.ref ? '<br><span class="est">' + esc(i.ref.descricao) + "</span>" : "") }; })) +
+'<div class="aten">Preços de <b>referência</b> da ' + (a.fabrica.base ? esc(a.fabrica.base.rotulo) : "SINAPI (base da UF não carregada)") + ' (código, UF, competência e regime na coluna da fonte). Fôrma = chapa × perda ÷ ' + REUTILIZACOES_FORMA + ' reutilizações e desmoldante = consumo SINAPI × preço: contas de referência da RA, <b>editáveis</b> (informe em <i>precosFabrica</i>: forma, desmoldante, eletroduto, caixa4x2, caixa4x4). Item apagado ou sem insumo na UF fica sem preço, não soma e deixa o orçamento parcial; confira com o seu fornecedor.' +
+(a.fabrica.avisos.length ? "<br><b>Atenção:</b> " + a.fabrica.avisos.map(esc).join(" · ") : "") +
 (fab && fab.eletrica && fab.eletrica.estado === "aguardando" ? " <b>Aguardando projeto elétrico</b>: as peças E serão geradas automaticamente quando o projeto elétrico for feito no sistema." : "") + "</div></section>";
 function linhasAbc(l, ins) { return l.map(function (i) { return { o: i.ordem, c: ins ? esc(i.chave) : esc(i.codigo), d: esc(i.descricao), v: R(i.custo), p: pct(i.pct, 2), ac: pct(i.pctAcum, 2), cl: "<b>" + i.classe + "</b>", b: '<span class="barra ' + (i.classe === "A" ? "" : i.classe === "B" ? "b" : "c") + '" style="width:' + Math.max(0.5, i.pct * 0.6) + 'mm"></span>' }; }); }
 var colsAbc = function (ins) { return [{ h: "#", k: "o", n: 1 }, { h: ins ? "Insumo (chave)" : "Código", k: "c" }, { h: "Descrição", k: "d" }, { h: "Valor", k: "v", n: 1 }, { h: "%", k: "p", n: 1 }, { h: "% acum.", k: "ac", n: 1 }, { h: "Classe", k: "cl" }, { h: "", k: "b", w: "34mm" }]; };
@@ -233667,7 +233750,8 @@ html = html.replace(/(>[^<]*?)\b(undefined|NaN|null|Infinity)\b/g, function (m0,
 if (T.parcial) avisos.push("Total parcial: há item de referência sem preço (fabricação F/E) ou linha sem preço no orçamento.");
 return { ok: true, html: html, analise: a, avisos: avisos };
 }
-return { analisar: analisar, gerar: gerar, ETAPAS: ETAPAS, _abc: abc, _itensFabrica: itensFabrica };
+return { analisar: analisar, gerar: gerar, ETAPAS: ETAPAS, _abc: abc, _itensFabrica: itensFabrica, PRECOS_FABRICA_REF: PRECOS_FABRICA_REF, REUTILIZACOES_FORMA: REUTILIZACOES_FORMA, CONSUMO_DESMOLDANTE_PADRAO_RA: CONSUMO_DESMOLDANTE_PADRAO_RA, UFS: UFS,
+referencia: referencia, criarBase: criarBase, baseDeArquivo: baseDeArquivo, ufDoLocal: ufDoLocal };
 });
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/blocokref.js ==== */
@@ -234474,11 +234558,11 @@ var lH = Object.keys(hist.porFuncao || {}).map(function (f) { return { f: f, h: 
 tabela(a.ws, rH, colsHs, lH, { totais: { f: "TOTAL", h: hist.totalHoras } });
 var DOC = dep("BlocokOrcDoc", "./blocokorcdoc.js");
 if (DOC) {
-var an = DOC.analisar(res, { cfg: cfg, eletrica: pacote.eletrica, precosFabrica: pacote.precosFabrica, condicoes: pacote.condicoes }), MKX = dep("BlocokMarca", "./blocokmarca.js");
+var an = DOC.analisar(res, { cfg: cfg, eletrica: pacote.eletrica, precosFabrica: pacote.precosFabrica, condicoes: pacote.condicoes, uf: pacote.uf, desonerado: pacote.desonerado, baseSinapi: pacote.baseSinapi, local: pacote.local }), MKX = dep("BlocokMarca", "./blocokmarca.js");
 if (an.ok) {
 var T2 = an.totais, rm = function (v) { return v == null ? "a definir" : v; };
 var wsCapa = abaKV(wb, "Capa", "Orçamento executivo — Alvenaria Blocok — " + obra, [
-{ titulo: "Documento", itens: [["Obra", obra, data], ["Custo direto" + (T2.fabrica ? " + fabricação F/E" : "") + " (sem BDI) — R$", T2.totalComFabrica, T2.parcial ? "PARCIAL: há item de referência sem preço (fabricação F/E)" : "Todos os preços informados", NUM, T2.parcial ? "conf" : null],
+{ titulo: "Documento", itens: [["Obra", obra, data], ["Custo direto" + (T2.fabrica ? " + fabricação F/E" : "") + " (sem BDI) — R$", T2.totalComFabrica, T2.parcial ? "PARCIAL: há item de fabricação F/E sem preço" : "Todos os itens F/E com preço (referência SINAPI ou informado)", NUM, T2.parcial ? "conf" : null],
 ["Custo por m² de parede — R$", rm(T2.custoPorM2), "Área líquida " + (Math.round(T2.areaM2 * 100) / 100) + " m²", NUM], ["Prazo do escopo Blocok (dias úteis)", rm(an.prazo.dias), "Fundação, laje e acabamento: a definir", INT],
 ["Data-base dos preços", orc.dataBasePrecos || "", "Preço de referência RA, editável"]] }
 ]);
@@ -234489,7 +234573,7 @@ var colsEt = [{ h: "Etapa", k: "n", w: 62, al: "left", wrap: true }, { h: "MO (R
 { h: "Custo (R$)", k: "c", w: 16, fmt: MOEDA }, { h: "% do total", k: "p", w: 11, fmt: NUM }, { h: "R$/m²", k: "m2", w: 12, fmt: MOEDA }, { h: "Observação", k: "o", w: 54, al: "left", wrap: true }];
 a = novaAba(wb, "Resumo por etapa", colsEt, "Resumo por etapa — " + obra, "Custo direto, sem BDI · fundação, laje e acabamento final fora do escopo Blocok");
 tabela(a.ws, a.r, colsEt, an.etapas.map(function (e) {
-return { n: e.nome, mo: e.aDefinir ? "a definir" : e.MO, mat: e.aDefinir ? "a definir" : e.MAT, eq: e.aDefinir ? "a definir" : e.EQ, c: e.aDefinir ? "a definir" : (e.itensFabrica.length && !e.custoFabrica ? "a informar" : e.custo), p: e.aDefinir ? "" : e.pct, m2: e.aDefinir || e.porM2 == null ? "" : e.porM2,
+return { n: e.nome, mo: e.aDefinir ? "a definir" : e.MO, mat: e.aDefinir ? "a definir" : e.MAT, eq: e.aDefinir ? "a definir" : e.EQ, c: e.aDefinir ? "a definir" : (e.itensFabrica.length && e.itensSemPreco === e.itensFabrica.length && !e.custoOrc ? "a informar" : e.custo), p: e.aDefinir ? "" : e.pct, m2: e.aDefinir || e.porM2 == null ? "" : e.porM2,
 o: e.nota || (e.itensSemPreco ? e.itensSemPreco + " item(ns) de referência sem preço (ver aba Peças F e E)" : ""), _est: e.aDefinir || !!e.itensSemPreco };
 }), { totais: { n: "TOTAL (custo direto" + (T2.fabrica ? " + fabricação informada" : "") + ")", mo: orc.totais.MO, mat: orc.totais.MAT, eq: orc.totais.EQ, c: T2.totalComFabrica, p: 100, m2: T2.custoPorM2 } });
 var colsAb = [{ h: "#", k: "o", w: 6, fmt: INT }, { h: "Código", k: "c", w: 22, al: "left" }, { h: "Descrição", k: "d", w: 70, al: "left", wrap: true }, { h: "Valor (R$)", k: "v", w: 16, fmt: MOEDA }, { h: "%", k: "p", w: 9, fmt: NUM }, { h: "% acumulado", k: "a", w: 12, fmt: NUM }, { h: "Classe", k: "cl", w: 8, al: "center" }];
@@ -234498,9 +234582,9 @@ var rAb = subtitulo(a.ws, a.r, colsAb.length, "Serviços");
 var tAb = tabela(a.ws, rAb, colsAb, an.abcServicos.map(function (i) { return { o: i.ordem, c: i.codigo, d: i.descricao, v: i.custo, p: i.pct, a: i.pctAcum, cl: i.classe }; }), {});
 var rAb2 = subtitulo(a.ws, tAb.proxima + 1, colsAb.length, "Insumos (somados em todas as composições)");
 tabela(a.ws, rAb2, colsAb, an.abcInsumos.map(function (i) { return { o: i.ordem, c: i.chave, d: i.descricao, v: i.custo, p: i.pct, a: i.pctAcum, cl: i.classe }; }), {});
-var colsFE = [{ h: "Item", k: "id", w: 10, al: "left" }, { h: "Descrição", k: "d", w: 74, al: "left", wrap: true }, { h: "Un.", k: "u", w: 7, al: "center" }, { h: "Quantidade", k: "q", w: 14, fmt: NUM }, { h: "Preço unit. (R$) — editável", k: "p", w: 22, fmt: MOEDA }, { h: "Valor (R$)", k: "v", w: 16, fmt: MOEDA }, { h: "Observação", k: "o", w: 60, al: "left", wrap: true }];
-a = novaAba(wb, "Peças F e E", colsFE, "Peças de fábrica F (fôrma removível) e E (elétrica embutida) — " + obra, "Preço sem referência: informe em precosFabrica; item sem preço não soma no total (nada foi inventado)");
-var tFE = tabela(a.ws, a.r, colsFE, an.fabrica.itens.map(function (i) { return { id: i.id, d: i.descricao, u: i.unidade, q: i.quantidade, p: i.preco == null ? "a informar" : i.preco, v: i.valor == null ? "a informar" : i.valor, o: i.nota, _est: i.preco == null }; }), {});
+var colsFE = [{ h: "Item", k: "id", w: 10, al: "left" }, { h: "Descrição", k: "d", w: 74, al: "left", wrap: true }, { h: "Un.", k: "u", w: 7, al: "center" }, { h: "Quantidade", k: "q", w: 14, fmt: NUM }, { h: "Preço unit. (R$) — editável", k: "p", w: 22, fmt: MOEDA }, { h: "Valor (R$)", k: "v", w: 16, fmt: MOEDA }, { h: "Fonte do preço", k: "f", w: 70, al: "left", wrap: true }, { h: "Observação", k: "o", w: 60, al: "left", wrap: true }];
+a = novaAba(wb, "Peças F e E", colsFE, "Peças de fábrica F (fôrma removível) e E (elétrica embutida) — " + obra, "Preço de referência SINAPI (código, UF e competência na coluna Fonte), editável em precosFabrica; item apagado não soma no total (nada foi inventado)");
+var tFE = tabela(a.ws, a.r, colsFE, an.fabrica.itens.map(function (i) { return { id: i.id, d: i.descricao, u: i.unidade, q: i.quantidade, p: i.preco == null ? "a informar" : i.preco, v: i.valor == null ? "a informar" : i.valor, f: i.fonte + (i.ref ? " — " + i.ref.descricao : ""), o: i.nota, _est: i.preco == null }; }), {});
 if (an.fab && an.fab.ok) {
 var rsF = an.fab.resumo, colsTp = [{ h: "Tipo de peça", k: "t", w: 10 }, { h: "Descrição", k: "d", w: 74, al: "left" }, { h: "Quantidade", k: "q", w: 14, fmt: INT }];
 var rTp = subtitulo(a.ws, tFE.proxima + 1, 3, "Peças por tipo (mesma legenda e numeração das pranchas)");
@@ -237322,14 +237406,39 @@ return { laje: { tipo: "macica", espessura: 0.10, revestimento: 1.0, uso: "resid
 cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2 }, solo: { tensaoAdm: "" },
 painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "", fiadaAcerto: "dividir",
 condicoes: { validadeDias: "", formaPagamento: "", medicao: "", prazoPagamentoDias: "", bdiPct: "", frete: "", reajuste: "", garantia: "", observacoes: "" },
-precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" } };
+precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" }, refUf: "", refDeso: "" };
 }
 function comercial() {
 var c = UI.param.condicoes || {}, pf = UI.param.precosFabrica || {}, cond = {}, pre = {};
 ["validadeDias", "prazoPagamentoDias", "bdiPct"].forEach(function (k) { if (String(c[k] == null ? "" : c[k]).trim() !== "") cond[k] = num(c[k], 0); });
 ["formaPagamento", "medicao", "frete", "reajuste", "garantia", "observacoes"].forEach(function (k) { if (String(c[k] || "").trim()) cond[k] = String(c[k]).trim(); });
 ["forma", "desmoldante", "eletroduto", "caixa4x2", "caixa4x4"].forEach(function (k) { if (String(pf[k] == null ? "" : pf[k]).trim() !== "") pre[k] = num(pf[k], 0); });
-return { condicoes: cond, precosFabrica: pre };
+var b = baseFabAtual();
+return { condicoes: cond, precosFabrica: pre, uf: ufRef(), desonerado: desoRef(), baseSinapi: b || undefined };
+}
+function ufRef() {
+var D = global.BlocokOrcDoc, u = String(UI.param.refUf || "").toUpperCase();
+if (D && D.UFS.indexOf(u) >= 0) return u;
+var local = UI.fonte === "referencia" && UI.obra ? UI.obra.local : UI.param.local, a = D && D.ufDoLocal ? D.ufDoLocal(local) : null;
+if (a) return a;
+try { var b = String((global.App && App._baseUf) || (global.Sinapi && Sinapi.uf) || (global.CONFIG && CONFIG.ufPadrao) || "").toUpperCase(); if (D && D.UFS.indexOf(b) >= 0) return b; } catch (e) {}
+return "MG";
+}
+function desoRef() { return UI.param.refDeso === "sim"; }
+var BASEFAB = {};
+function chaveBase() { return ufRef() + "|" + (desoRef() ? "d" : "o"); }
+function baseFabAtual() { var b = BASEFAB[chaveBase()]; return b || null; }
+function garantirBaseFab(cb) {
+var k = chaveBase(), uf = ufRef(), deso = desoRef(), D = global.BlocokOrcDoc;
+if (Object.prototype.hasOwnProperty.call(BASEFAB, k) || BASEFAB[k + "!"]) return cb && cb();
+BASEFAB[k + "!"] = true;
+var nome = global.App && App._nomeAnalitico ? App._nomeAnalitico(uf, null, deso) : "sinapi-" + uf + (deso ? "-desonerada" : "") + "-analitico.json";
+var p = global.Analitico && Analitico._fetchJson ? Analitico._fetchJson(["data/" + nome]) : Promise.reject(new Error("Analitico indisponível"));
+p.then(function (j) { BASEFAB[k] = D.criarBase(j, deso); }, function () { BASEFAB[k] = null; }).then(function () { delete BASEFAB[k + "!"]; if (cb) cb(); });
+}
+function precarregarBaseFab() {
+var k = chaveBase(); if (Object.prototype.hasOwnProperty.call(BASEFAB, k) || BASEFAB[k + "!"]) return;
+garantirBaseFab(function () { if (raiz()) render(); });
 }
 function emailsDaSessao() {
 var r = [];
@@ -237541,6 +237650,7 @@ function fechar() { var v = raiz(); if (v) v.remove(); }
 function parametro(caminho, valor) {
 var p = UI.param, k = caminho.split(".");
 if (caminho === "modeloFolha") { p.modeloFolha = valor === "blocok" ? "blocok" : "ra"; salvar(); return render(); }
+if (caminho === "refUf" || caminho === "refDeso") { p[caminho] = caminho === "refDeso" ? (valor === "sim" ? "sim" : "nao") : String(valor || ""); salvar(); return garantirBaseFab(function () { render(); }); }
 if (k[0] === "condicoes" || k[0] === "precosFabrica") { p[k[0]] = p[k[0]] || {}; p[k[0]][k[1]] = valor; salvar(); return; }
 if (k[0] === "apoia") { p.apoia = p.apoia || {}; p.apoia[k[1]] = !!valor; }
 else { var o = p; for (var i = 0; i < k.length - 1; i++) { o[k[i]] = o[k[i]] || {}; o = o[k[i]]; } o[k[k.length - 1]] = valor; }
@@ -237650,10 +237760,10 @@ h += secao("Paginação — " + sel.id, "Peças numeradas de baixo para cima; em
 }
 return h;
 }
-function campo(rot, cam, val, tipo, opcoes, dica) {
+function campo(rot, cam, val, tipo, opcoes, dica, titulo) {
 var inp = opcoes ? '<select data-bkx-p="' + cam + '">' + opcoes.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(val) === String(o[0]) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>"
 : '<input type="' + (tipo || "text") + '" data-bkx-p="' + cam + '" value="' + esc(val) + '"' + (dica ? ' placeholder="' + esc(dica) + '"' : "") + ">";
-return '<label class="bkx-campo">' + esc(rot) + inp + "</label>";
+return '<label class="bkx-campo"' + (titulo ? ' title="' + esc(titulo) + '"' : "") + ">" + esc(rot) + inp + "</label>";
 }
 function corpoPremissas() {
 var p = UI.param;
@@ -237673,8 +237783,20 @@ var g8 = '<div class="bkx-grade">' + campo("Validade da proposta (dias)", "condi
 campo("Medição", "condicoes.medicao", cd.medicao, null, null, "ex.: mensal, até o dia 10") + campo("Prazo de pagamento da medição (dias)", "condicoes.prazoPagamentoDias", cd.prazoPagamentoDias, "number") +
 campo("BDI incluindo impostos (%)", "condicoes.bdiPct", cd.bdiPct, "number", null, "vazio = sem BDI no documento") + campo("Frete e descarga dos painéis", "condicoes.frete", cd.frete, null, null, "quem paga e quem descarrega") +
 campo("Reajuste", "condicoes.reajuste", cd.reajuste, null, null, "índice e periodicidade") + campo("Garantia", "condicoes.garantia", cd.garantia, null, null, "prazo e o que cobre") + campo("Observações", "condicoes.observacoes", cd.observacoes) + "</div>";
-var g9 = '<div class="bkx-grade">' + campo("Fôrma removível (R$/m², já com a vida útil)", "precosFabrica.forma", pf.forma, "number", null, "referência editável") + campo("Desmoldante (R$/m² de fôrma)", "precosFabrica.desmoldante", pf.desmoldante, "number", null, "referência editável") +
-campo("Eletroduto embutido (R$/m)", "precosFabrica.eletroduto", pf.eletroduto, "number", null, "referência editável") + campo("Caixa 4x2 (R$/un)", "precosFabrica.caixa4x2", pf.caixa4x2, "number", null, "referência editável") + campo("Caixa 4x4 (R$/un)", "precosFabrica.caixa4x4", pf.caixa4x4, "number", null, "referência editável") + "</div>";
+var BD = global.BlocokOrcDoc, bFab = baseFabAtual(), ufSel = ufRef();
+function campoPf(rot, k) {
+var r = BD && BD.referencia ? BD.referencia(k, bFab) : { ok: false, aviso: "" };
+var v = (pf[k] === "" || pf[k] == null) ? (r.ok ? r.preco : "") : pf[k];
+var dica = r.ok ? "Referência SINAPI " + r.codigo + " (" + r.uf + " " + r.competencia + (r.desonerado ? ", desonerado" : ", não desonerado") + "): " + r.descricao + ". " + r.conta + ". Referência — editável; apagar o campo volta à referência."
+: (r.aviso || "Carregando a base da UF…");
+return campo(rot, "precosFabrica." + k, v, "number", null, r.ok ? "referência editável" : "a informar", dica);
+}
+var optUf = [["", "Automática (do local da obra): " + ufSel]].concat((BD ? BD.UFS : []).map(function (u) { return [u, u]; }));
+var gUf = '<div class="bkx-grade">' + campo("UF da referência de preços (SINAPI)", "refUf", UI.param.refUf || "", null, optUf) +
+campo("Regime da referência", "refDeso", UI.param.refDeso === "sim" ? "sim" : "nao", null, [["nao", "Não desonerado"], ["sim", "Desonerado"]]) + "</div>";
+var g9 = gUf + '<div class="bkx-grade">' + campoPf("Fôrma removível (R$/m², já com a vida útil)", "forma") + campoPf("Desmoldante (R$/m² de fôrma)", "desmoldante") +
+campoPf("Eletroduto embutido (R$/m)", "eletroduto") + campoPf("Caixa 4x2 (R$/un)", "caixa4x2") + campoPf("Caixa 4x4 (R$/un)", "caixa4x4") + "</div>" +
+(bFab ? '<p class="bkx-fraco">Preços de referência da ' + esc(bFab.rotulo) + " (passe o mouse no campo para ver código e conta). Fôrma = chapa compensada plastificada × perda ÷ 10 reutilizações; desmoldante = consumo da SINAPI × preço. Edite para usar o preço do seu fornecedor; item sem insumo na UF fica \"a informar\".</p>" : '<p class="bkx-fraco">Base SINAPI de ' + esc(ufSel) + " indisponível ou ainda carregando: os preços de referência ficam “a informar” até carregar.</p>");
 var g6 = '<div class="bkx-grade">' + campo("M resistente horizontal (kN·m/m)", "painel.MRdX", p.painel.MRdX, "number", null, "vazio = ensaio simulado") + campo("M resistente vertical (kN·m/m)", "painel.MRdY", p.painel.MRdY, "number", null, "vazio = ensaio simulado") + campo("Fonte (laudo do fabricante)", "painel.fonte", p.painel.fonte) + "</div>";
 var g7 = '<div class="bkx-grade">' + campo("Acerto da altura (última fiada menor que o recorte mínimo)", "fiadaAcerto", (ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"), null, [["dividir", "Dividir as duas últimas fiadas (padrão)"], ["cinta", "Fiadas inteiras + sobra na cinta"], ["topo", "Uma só fiada recortada no topo"]]) + "</div>" +
 '<p class="bkx-fraco">' + esc(ACERTOS[ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"]) + "</p>";
@@ -237809,6 +237931,7 @@ card("Planilha (.xlsx)", "Romaneio de peças, compra, reforços, aço, composiç
 "</div>");
 }
 function render() {
+if (UI.aba === "premissas" || UI.aba === "orcamento" || UI.aba === "documentos") precarregarBaseFab();
 var v = garantir(), jan = v.querySelector(".bkx-jan"), top = jan.scrollTop;
 var corpo = UI.aba === "premissas" ? corpoPremissas() : UI.aba === "resultado" ? corpoResultado() : UI.aba === "orcamento" ? corpoOrcamento() : UI.aba === "documentos" ? corpoDocumentos() : UI.aba === "referencia" ? corpoReferencia() : corpoParedes();
 jan.innerHTML = '<button type="button" class="btn sm bkx-fechar" data-bkx="fechar" title="Fechar (Esc)">' + (ico("fechar", 15) || "×") + '</button><div class="bkx-in">' + cabecalho() + avisoTopo() + kpis() + abas() + corpo + "</div>";
@@ -237854,9 +237977,12 @@ var DOC = {
 memorial: function () { var w = janela("Memorial"); var g = BlocokMemorial.gerar(UI.res, opDocsObra()); mostrar(w, g.html, nomeBase() + " - memorial.html"); },
 manual: function () { var w = janela("Manual"); var g = BlocokManual.gerar(UI.res, opDocsObra()); mostrar(w, g.html, nomeBase() + " - manual de montagem.html"); },
 orcamento: function () {
-var w = janela("Orçamento"), g = BlocokOrcDoc.gerar(UI.res, opDocsObra());
+var w = janela("Orçamento");
+garantirBaseFab(function () {
+var g = BlocokOrcDoc.gerar(UI.res, opDocsObra());
 mostrar(w, g.html, nomeBase() + " - orcamento.html");
 if (g.avisos && g.avisos.length) toast(g.avisos[0], "alerta", 8000);
+});
 },
 pranchas: function () {
 var w = janela("Pranchas"), g = BlocokPranchas.gerar(UI.res, opPranchas());
@@ -237870,7 +237996,7 @@ else arqs.forEach(function (a) { baixar(a.nome, a.texto, "application/dxf"); });
 toast("DXF gerado. Para DWG: abra no AutoCAD e salve como DWG.", "ok");
 },
 xlsx: function () {
-BlocokExecXLS.gerar({ resultado: UI.res, orcamento: UI.orc, cronograma: UI.crono, obra: UI.obra, nome: UI.param.nome, eletrica: eletricaDoModelo(), condicoes: comercial().condicoes, precosFabrica: comercial().precosFabrica }, { nome: nomeBase(), ok: function () { toast("Planilha baixada.", "ok"); }, erro: function (e) { toast("Planilha: " + (e && e.message || e), "erro"); } });
+garantirBaseFab(function () { BlocokExecXLS.gerar({ resultado: UI.res, orcamento: UI.orc, cronograma: UI.crono, obra: UI.obra, nome: UI.param.nome, eletrica: eletricaDoModelo(), condicoes: comercial().condicoes, precosFabrica: comercial().precosFabrica, uf: ufRef(), desonerado: desoRef(), local: UI.param.local, baseSinapi: baseFabAtual() || undefined }, { nome: nomeBase(), ok: function () { toast("Planilha baixada.", "ok"); }, erro: function (e) { toast("Planilha: " + (e && e.message || e), "erro"); } }); });
 }
 };
 function suspensa() {
@@ -237958,6 +238084,7 @@ _resultado: function () { return UI.res; },
 desatualizado: function () { return velho(); },
 _desatualizadoDe: desatualizadoDe,
 _opDocs: function () { return opDocs(); },
+_baseFab: function (cb) { garantirBaseFab(cb); }, _ufRef: function () { return ufRef(); }, _parametro: function (c, v) { return parametro(c, v); },
 _opPranchas: function () { return opPranchas(); }
 };
 })(typeof window !== "undefined" ? window : this);

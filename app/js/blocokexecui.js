@@ -64,16 +64,45 @@
       cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2 }, solo: { tensaoAdm: "" },
       painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "", fiadaAcerto: "dividir",
       condicoes: { validadeDias: "", formaPagamento: "", medicao: "", prazoPagamentoDias: "", bdiPct: "", frete: "", reajuste: "", garantia: "", observacoes: "" },
-      precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" } };
+      precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" }, refUf: "", refDeso: "" };
   }
-  /* CONDIÇÕES COMERCIAIS e PREÇOS DE FÁBRICA do orçamento (BlocokOrcDoc): campo vazio = "a definir"/"a informar" no documento —
-     o sistema não preenche prazo, pagamento nem preço por conta própria (regra do js/blocokorcdoc.js). Só o que foi digitado vai. */
+  /* CONDIÇÕES COMERCIAIS e PREÇOS DE FÁBRICA do orçamento (BlocokOrcDoc): condição vazia = "a definir" no documento —
+     o sistema não preenche prazo nem pagamento por conta própria. Preço de fábrica vazio = preço de REFERÊNCIA (SINAPI, com código e
+     competência, PRECOS_FABRICA_REF do js/blocokorcdoc.js); digitado = sobrescreve. Só o que foi digitado vai no pacote. */
   function comercial() {
     var c = UI.param.condicoes || {}, pf = UI.param.precosFabrica || {}, cond = {}, pre = {};
     ["validadeDias", "prazoPagamentoDias", "bdiPct"].forEach(function (k) { if (String(c[k] == null ? "" : c[k]).trim() !== "") cond[k] = num(c[k], 0); });
     ["formaPagamento", "medicao", "frete", "reajuste", "garantia", "observacoes"].forEach(function (k) { if (String(c[k] || "").trim()) cond[k] = String(c[k]).trim(); });
     ["forma", "desmoldante", "eletroduto", "caixa4x2", "caixa4x4"].forEach(function (k) { if (String(pf[k] == null ? "" : pf[k]).trim() !== "") pre[k] = num(pf[k], 0); });
-    return { condicoes: cond, precosFabrica: pre };
+    var b = baseFabAtual();
+    return { condicoes: cond, precosFabrica: pre, uf: ufRef(), desonerado: desoRef(), baseSinapi: b || undefined };
+  }
+  /* ---- UF e regime da REFERÊNCIA DE PREÇOS (SINAPI) — paramétrico: o usuário escolhe; vazio = automático ----
+     automático = UF do "Local (cidade/UF)" da obra; sem UF reconhecível = a UF da base que o app já usa (App._baseUf / Sinapi.uf /
+     CONFIG.ufPadrao). A competência é a da base instalada da UF (a mais recente). O valor sai da base da UF, nunca de outra. */
+  function ufRef() {
+    var D = global.BlocokOrcDoc, u = String(UI.param.refUf || "").toUpperCase();
+    if (D && D.UFS.indexOf(u) >= 0) return u;
+    var local = UI.fonte === "referencia" && UI.obra ? UI.obra.local : UI.param.local, a = D && D.ufDoLocal ? D.ufDoLocal(local) : null;
+    if (a) return a;
+    try { var b = String((global.App && App._baseUf) || (global.Sinapi && Sinapi.uf) || (global.CONFIG && CONFIG.ufPadrao) || "").toUpperCase(); if (D && D.UFS.indexOf(b) >= 0) return b; } catch (e) {}
+    return "MG";
+  }
+  function desoRef() { return UI.param.refDeso === "sim"; }
+  var BASEFAB = {};   /* "UF|o" ou "UF|d" → base criarBase | null (falhou) ; ausente = ainda não pedida */
+  function chaveBase() { return ufRef() + "|" + (desoRef() ? "d" : "o"); }
+  function baseFabAtual() { var b = BASEFAB[chaveBase()]; return b || null; }
+  function garantirBaseFab(cb) {
+    var k = chaveBase(), uf = ufRef(), deso = desoRef(), D = global.BlocokOrcDoc;
+    if (Object.prototype.hasOwnProperty.call(BASEFAB, k) || BASEFAB[k + "!"]) return cb && cb();
+    BASEFAB[k + "!"] = true;
+    var nome = global.App && App._nomeAnalitico ? App._nomeAnalitico(uf, null, deso) : "sinapi-" + uf + (deso ? "-desonerada" : "") + "-analitico.json";
+    var p = global.Analitico && Analitico._fetchJson ? Analitico._fetchJson(["data/" + nome]) : Promise.reject(new Error("Analitico indisponível"));
+    p.then(function (j) { BASEFAB[k] = D.criarBase(j, deso); }, function () { BASEFAB[k] = null; }).then(function () { delete BASEFAB[k + "!"]; if (cb) cb(); });
+  }
+  function precarregarBaseFab() {
+    var k = chaveBase(); if (Object.prototype.hasOwnProperty.call(BASEFAB, k) || BASEFAB[k + "!"]) return;
+    garantirBaseFab(function () { if (raiz()) render(); });
   }
 
   /* --------------------------------------------------------- liberação */
@@ -312,6 +341,7 @@
     var p = UI.param, k = caminho.split(".");
     if (caminho === "modeloFolha") { p.modeloFolha = valor === "blocok" ? "blocok" : "ra"; salvar(); return render(); }   /* só muda a cara das pranchas: não recalcula */
     /* condições comerciais e preços de fábrica só mudam o ORÇAMENTO-DOCUMENTO: não recalculam a estrutura */
+    if (caminho === "refUf" || caminho === "refDeso") { p[caminho] = caminho === "refDeso" ? (valor === "sim" ? "sim" : "nao") : String(valor || ""); salvar(); return garantirBaseFab(function () { render(); }); }
     if (k[0] === "condicoes" || k[0] === "precosFabrica") { p[k[0]] = p[k[0]] || {}; p[k[0]][k[1]] = valor; salvar(); return; }
     if (k[0] === "apoia") { p.apoia = p.apoia || {}; p.apoia[k[1]] = !!valor; }
     else { var o = p; for (var i = 0; i < k.length - 1; i++) { o[k[i]] = o[k[i]] || {}; o = o[k[i]]; } o[k[k.length - 1]] = valor; }
@@ -426,10 +456,10 @@
     }
     return h;
   }
-  function campo(rot, cam, val, tipo, opcoes, dica) {
+  function campo(rot, cam, val, tipo, opcoes, dica, titulo) {
     var inp = opcoes ? '<select data-bkx-p="' + cam + '">' + opcoes.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(val) === String(o[0]) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>"
       : '<input type="' + (tipo || "text") + '" data-bkx-p="' + cam + '" value="' + esc(val) + '"' + (dica ? ' placeholder="' + esc(dica) + '"' : "") + ">";
-    return '<label class="bkx-campo">' + esc(rot) + inp + "</label>";
+    return '<label class="bkx-campo"' + (titulo ? ' title="' + esc(titulo) + '"' : "") + ">" + esc(rot) + inp + "</label>";
   }
   function corpoPremissas() {
     var p = UI.param;
@@ -449,8 +479,20 @@
       campo("Medição", "condicoes.medicao", cd.medicao, null, null, "ex.: mensal, até o dia 10") + campo("Prazo de pagamento da medição (dias)", "condicoes.prazoPagamentoDias", cd.prazoPagamentoDias, "number") +
       campo("BDI incluindo impostos (%)", "condicoes.bdiPct", cd.bdiPct, "number", null, "vazio = sem BDI no documento") + campo("Frete e descarga dos painéis", "condicoes.frete", cd.frete, null, null, "quem paga e quem descarrega") +
       campo("Reajuste", "condicoes.reajuste", cd.reajuste, null, null, "índice e periodicidade") + campo("Garantia", "condicoes.garantia", cd.garantia, null, null, "prazo e o que cobre") + campo("Observações", "condicoes.observacoes", cd.observacoes) + "</div>";
-    var g9 = '<div class="bkx-grade">' + campo("Fôrma removível (R$/m², já com a vida útil)", "precosFabrica.forma", pf.forma, "number", null, "referência editável") + campo("Desmoldante (R$/m² de fôrma)", "precosFabrica.desmoldante", pf.desmoldante, "number", null, "referência editável") +
-      campo("Eletroduto embutido (R$/m)", "precosFabrica.eletroduto", pf.eletroduto, "number", null, "referência editável") + campo("Caixa 4x2 (R$/un)", "precosFabrica.caixa4x2", pf.caixa4x2, "number", null, "referência editável") + campo("Caixa 4x4 (R$/un)", "precosFabrica.caixa4x4", pf.caixa4x4, "number", null, "referência editável") + "</div>";
+    var BD = global.BlocokOrcDoc, bFab = baseFabAtual(), ufSel = ufRef();
+    function campoPf(rot, k) {
+      var r = BD && BD.referencia ? BD.referencia(k, bFab) : { ok: false, aviso: "" };
+      var v = (pf[k] === "" || pf[k] == null) ? (r.ok ? r.preco : "") : pf[k];   /* vazio mostra o preço de referência da UF */
+      var dica = r.ok ? "Referência SINAPI " + r.codigo + " (" + r.uf + " " + r.competencia + (r.desonerado ? ", desonerado" : ", não desonerado") + "): " + r.descricao + ". " + r.conta + ". Referência — editável; apagar o campo volta à referência."
+        : (r.aviso || "Carregando a base da UF…");
+      return campo(rot, "precosFabrica." + k, v, "number", null, r.ok ? "referência editável" : "a informar", dica);
+    }
+    var optUf = [["", "Automática (do local da obra): " + ufSel]].concat((BD ? BD.UFS : []).map(function (u) { return [u, u]; }));
+    var gUf = '<div class="bkx-grade">' + campo("UF da referência de preços (SINAPI)", "refUf", UI.param.refUf || "", null, optUf) +
+      campo("Regime da referência", "refDeso", UI.param.refDeso === "sim" ? "sim" : "nao", null, [["nao", "Não desonerado"], ["sim", "Desonerado"]]) + "</div>";
+    var g9 = gUf + '<div class="bkx-grade">' + campoPf("Fôrma removível (R$/m², já com a vida útil)", "forma") + campoPf("Desmoldante (R$/m² de fôrma)", "desmoldante") +
+      campoPf("Eletroduto embutido (R$/m)", "eletroduto") + campoPf("Caixa 4x2 (R$/un)", "caixa4x2") + campoPf("Caixa 4x4 (R$/un)", "caixa4x4") + "</div>" +
+      (bFab ? '<p class="bkx-fraco">Preços de referência da ' + esc(bFab.rotulo) + " (passe o mouse no campo para ver código e conta). Fôrma = chapa compensada plastificada × perda ÷ 10 reutilizações; desmoldante = consumo da SINAPI × preço. Edite para usar o preço do seu fornecedor; item sem insumo na UF fica \"a informar\".</p>" : '<p class="bkx-fraco">Base SINAPI de ' + esc(ufSel) + " indisponível ou ainda carregando: os preços de referência ficam “a informar” até carregar.</p>");
     var g6 = '<div class="bkx-grade">' + campo("M resistente horizontal (kN·m/m)", "painel.MRdX", p.painel.MRdX, "number", null, "vazio = ensaio simulado") + campo("M resistente vertical (kN·m/m)", "painel.MRdY", p.painel.MRdY, "number", null, "vazio = ensaio simulado") + campo("Fonte (laudo do fabricante)", "painel.fonte", p.painel.fonte) + "</div>";
     var g7 = '<div class="bkx-grade">' + campo("Acerto da altura (última fiada menor que o recorte mínimo)", "fiadaAcerto", (ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"), null, [["dividir", "Dividir as duas últimas fiadas (padrão)"], ["cinta", "Fiadas inteiras + sobra na cinta"], ["topo", "Uma só fiada recortada no topo"]]) + "</div>" +
       '<p class="bkx-fraco">' + esc(ACERTOS[ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir"]) + "</p>";
@@ -592,6 +634,7 @@
       "</div>");
   }
   function render() {
+    if (UI.aba === "premissas" || UI.aba === "orcamento" || UI.aba === "documentos") precarregarBaseFab();
     var v = garantir(), jan = v.querySelector(".bkx-jan"), top = jan.scrollTop;
     var corpo = UI.aba === "premissas" ? corpoPremissas() : UI.aba === "resultado" ? corpoResultado() : UI.aba === "orcamento" ? corpoOrcamento() : UI.aba === "documentos" ? corpoDocumentos() : UI.aba === "referencia" ? corpoReferencia() : corpoParedes();
     jan.innerHTML = '<button type="button" class="btn sm bkx-fechar" data-bkx="fechar" title="Fechar (Esc)">' + (ico("fechar", 15) || "×") + '</button><div class="bkx-in">' + cabecalho() + avisoTopo() + kpis() + abas() + corpo + "</div>";
@@ -647,9 +690,12 @@
     memorial: function () { var w = janela("Memorial"); var g = BlocokMemorial.gerar(UI.res, opDocsObra()); mostrar(w, g.html, nomeBase() + " - memorial.html"); },
     manual: function () { var w = janela("Manual"); var g = BlocokManual.gerar(UI.res, opDocsObra()); mostrar(w, g.html, nomeBase() + " - manual de montagem.html"); },
     orcamento: function () {
-      var w = janela("Orçamento"), g = BlocokOrcDoc.gerar(UI.res, opDocsObra());
-      mostrar(w, g.html, nomeBase() + " - orcamento.html");
-      if (g.avisos && g.avisos.length) toast(g.avisos[0], "alerta", 8000);
+      var w = janela("Orçamento");
+      garantirBaseFab(function () {   /* a base da UF escolhida precisa estar carregada antes de montar o documento */
+        var g = BlocokOrcDoc.gerar(UI.res, opDocsObra());
+        mostrar(w, g.html, nomeBase() + " - orcamento.html");
+        if (g.avisos && g.avisos.length) toast(g.avisos[0], "alerta", 8000);
+      });
     },
     pranchas: function () {
       var w = janela("Pranchas"), g = BlocokPranchas.gerar(UI.res, opPranchas());
@@ -664,7 +710,7 @@
       toast("DXF gerado. Para DWG: abra no AutoCAD e salve como DWG.", "ok");
     },
     xlsx: function () {
-      BlocokExecXLS.gerar({ resultado: UI.res, orcamento: UI.orc, cronograma: UI.crono, obra: UI.obra, nome: UI.param.nome, eletrica: eletricaDoModelo(), condicoes: comercial().condicoes, precosFabrica: comercial().precosFabrica }, { nome: nomeBase(), ok: function () { toast("Planilha baixada.", "ok"); }, erro: function (e) { toast("Planilha: " + (e && e.message || e), "erro"); } });
+      garantirBaseFab(function () { BlocokExecXLS.gerar({ resultado: UI.res, orcamento: UI.orc, cronograma: UI.crono, obra: UI.obra, nome: UI.param.nome, eletrica: eletricaDoModelo(), condicoes: comercial().condicoes, precosFabrica: comercial().precosFabrica, uf: ufRef(), desonerado: desoRef(), local: UI.param.local, baseSinapi: baseFabAtual() || undefined }, { nome: nomeBase(), ok: function () { toast("Planilha baixada.", "ok"); }, erro: function (e) { toast("Planilha: " + (e && e.message || e), "erro"); } }); });
     }
   };
 
@@ -764,6 +810,7 @@
     desatualizado: function () { return velho(); },
     _desatualizadoDe: desatualizadoDe,
     _opDocs: function () { return opDocs(); },
+    _baseFab: function (cb) { garantirBaseFab(cb); }, _ufRef: function () { return ufRef(); }, _parametro: function (c, v) { return parametro(c, v); },
     _opPranchas: function () { return opPranchas(); }
   };
 })(typeof window !== "undefined" ? window : this);

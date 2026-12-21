@@ -379,11 +379,11 @@
     // ===== 20/12/2026: CAPA, RESUMO POR ETAPA, CURVA ABC, PEÇAS F E E, CONDIÇÕES (BlocokOrcDoc) =====
     var DOC = dep("BlocokOrcDoc", "./blocokorcdoc.js");
     if (DOC) {
-      var an = DOC.analisar(res, { cfg: cfg, eletrica: pacote.eletrica, precosFabrica: pacote.precosFabrica, condicoes: pacote.condicoes }), MKX = dep("BlocokMarca", "./blocokmarca.js");
+      var an = DOC.analisar(res, { cfg: cfg, eletrica: pacote.eletrica, precosFabrica: pacote.precosFabrica, condicoes: pacote.condicoes, uf: pacote.uf, desonerado: pacote.desonerado, baseSinapi: pacote.baseSinapi, local: pacote.local }), MKX = dep("BlocokMarca", "./blocokmarca.js");
       if (an.ok) {
         var T2 = an.totais, rm = function (v) { return v == null ? "a definir" : v; };
         var wsCapa = abaKV(wb, "Capa", "Orçamento executivo — Alvenaria Blocok — " + obra, [
-          { titulo: "Documento", itens: [["Obra", obra, data], ["Custo direto" + (T2.fabrica ? " + fabricação F/E" : "") + " (sem BDI) — R$", T2.totalComFabrica, T2.parcial ? "PARCIAL: há item de referência sem preço (fabricação F/E)" : "Todos os preços informados", NUM, T2.parcial ? "conf" : null],
+          { titulo: "Documento", itens: [["Obra", obra, data], ["Custo direto" + (T2.fabrica ? " + fabricação F/E" : "") + " (sem BDI) — R$", T2.totalComFabrica, T2.parcial ? "PARCIAL: há item de fabricação F/E sem preço" : "Todos os itens F/E com preço (referência SINAPI ou informado)", NUM, T2.parcial ? "conf" : null],
             ["Custo por m² de parede — R$", rm(T2.custoPorM2), "Área líquida " + (Math.round(T2.areaM2 * 100) / 100) + " m²", NUM], ["Prazo do escopo Blocok (dias úteis)", rm(an.prazo.dias), "Fundação, laje e acabamento: a definir", INT],
             ["Data-base dos preços", orc.dataBasePrecos || "", "Preço de referência RA, editável"]] }
         ]);
@@ -395,7 +395,7 @@
           { h: "Custo (R$)", k: "c", w: 16, fmt: MOEDA }, { h: "% do total", k: "p", w: 11, fmt: NUM }, { h: "R$/m²", k: "m2", w: 12, fmt: MOEDA }, { h: "Observação", k: "o", w: 54, al: "left", wrap: true }];
         a = novaAba(wb, "Resumo por etapa", colsEt, "Resumo por etapa — " + obra, "Custo direto, sem BDI · fundação, laje e acabamento final fora do escopo Blocok");
         tabela(a.ws, a.r, colsEt, an.etapas.map(function (e) {
-          return { n: e.nome, mo: e.aDefinir ? "a definir" : e.MO, mat: e.aDefinir ? "a definir" : e.MAT, eq: e.aDefinir ? "a definir" : e.EQ, c: e.aDefinir ? "a definir" : (e.itensFabrica.length && !e.custoFabrica ? "a informar" : e.custo), p: e.aDefinir ? "" : e.pct, m2: e.aDefinir || e.porM2 == null ? "" : e.porM2,
+          return { n: e.nome, mo: e.aDefinir ? "a definir" : e.MO, mat: e.aDefinir ? "a definir" : e.MAT, eq: e.aDefinir ? "a definir" : e.EQ, c: e.aDefinir ? "a definir" : (e.itensFabrica.length && e.itensSemPreco === e.itensFabrica.length && !e.custoOrc ? "a informar" : e.custo), p: e.aDefinir ? "" : e.pct, m2: e.aDefinir || e.porM2 == null ? "" : e.porM2,
             o: e.nota || (e.itensSemPreco ? e.itensSemPreco + " item(ns) de referência sem preço (ver aba Peças F e E)" : ""), _est: e.aDefinir || !!e.itensSemPreco };
         }), { totais: { n: "TOTAL (custo direto" + (T2.fabrica ? " + fabricação informada" : "") + ")", mo: orc.totais.MO, mat: orc.totais.MAT, eq: orc.totais.EQ, c: T2.totalComFabrica, p: 100, m2: T2.custoPorM2 } });
         var colsAb = [{ h: "#", k: "o", w: 6, fmt: INT }, { h: "Código", k: "c", w: 22, al: "left" }, { h: "Descrição", k: "d", w: 70, al: "left", wrap: true }, { h: "Valor (R$)", k: "v", w: 16, fmt: MOEDA }, { h: "%", k: "p", w: 9, fmt: NUM }, { h: "% acumulado", k: "a", w: 12, fmt: NUM }, { h: "Classe", k: "cl", w: 8, al: "center" }];
@@ -404,9 +404,9 @@
         var tAb = tabela(a.ws, rAb, colsAb, an.abcServicos.map(function (i) { return { o: i.ordem, c: i.codigo, d: i.descricao, v: i.custo, p: i.pct, a: i.pctAcum, cl: i.classe }; }), {});
         var rAb2 = subtitulo(a.ws, tAb.proxima + 1, colsAb.length, "Insumos (somados em todas as composições)");
         tabela(a.ws, rAb2, colsAb, an.abcInsumos.map(function (i) { return { o: i.ordem, c: i.chave, d: i.descricao, v: i.custo, p: i.pct, a: i.pctAcum, cl: i.classe }; }), {});
-        var colsFE = [{ h: "Item", k: "id", w: 10, al: "left" }, { h: "Descrição", k: "d", w: 74, al: "left", wrap: true }, { h: "Un.", k: "u", w: 7, al: "center" }, { h: "Quantidade", k: "q", w: 14, fmt: NUM }, { h: "Preço unit. (R$) — editável", k: "p", w: 22, fmt: MOEDA }, { h: "Valor (R$)", k: "v", w: 16, fmt: MOEDA }, { h: "Observação", k: "o", w: 60, al: "left", wrap: true }];
-        a = novaAba(wb, "Peças F e E", colsFE, "Peças de fábrica F (fôrma removível) e E (elétrica embutida) — " + obra, "Preço sem referência: informe em precosFabrica; item sem preço não soma no total (nada foi inventado)");
-        var tFE = tabela(a.ws, a.r, colsFE, an.fabrica.itens.map(function (i) { return { id: i.id, d: i.descricao, u: i.unidade, q: i.quantidade, p: i.preco == null ? "a informar" : i.preco, v: i.valor == null ? "a informar" : i.valor, o: i.nota, _est: i.preco == null }; }), {});
+        var colsFE = [{ h: "Item", k: "id", w: 10, al: "left" }, { h: "Descrição", k: "d", w: 74, al: "left", wrap: true }, { h: "Un.", k: "u", w: 7, al: "center" }, { h: "Quantidade", k: "q", w: 14, fmt: NUM }, { h: "Preço unit. (R$) — editável", k: "p", w: 22, fmt: MOEDA }, { h: "Valor (R$)", k: "v", w: 16, fmt: MOEDA }, { h: "Fonte do preço", k: "f", w: 70, al: "left", wrap: true }, { h: "Observação", k: "o", w: 60, al: "left", wrap: true }];
+        a = novaAba(wb, "Peças F e E", colsFE, "Peças de fábrica F (fôrma removível) e E (elétrica embutida) — " + obra, "Preço de referência SINAPI (código, UF e competência na coluna Fonte), editável em precosFabrica; item apagado não soma no total (nada foi inventado)");
+        var tFE = tabela(a.ws, a.r, colsFE, an.fabrica.itens.map(function (i) { return { id: i.id, d: i.descricao, u: i.unidade, q: i.quantidade, p: i.preco == null ? "a informar" : i.preco, v: i.valor == null ? "a informar" : i.valor, f: i.fonte + (i.ref ? " — " + i.ref.descricao : ""), o: i.nota, _est: i.preco == null }; }), {});
         if (an.fab && an.fab.ok) {
           var rsF = an.fab.resumo, colsTp = [{ h: "Tipo de peça", k: "t", w: 10 }, { h: "Descrição", k: "d", w: 74, al: "left" }, { h: "Quantidade", k: "q", w: 14, fmt: INT }];
           var rTp = subtitulo(a.ws, tFE.proxima + 1, 3, "Peças por tipo (mesma legenda e numeração das pranchas)");

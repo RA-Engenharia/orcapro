@@ -1,8 +1,8 @@
 {
-  "versao": "1.2.593",
+  "versao": "1.2.594",
   "tipo": "silenciosa",
-  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.593.zip",
-  "notas": "Caderno executivo de arquitetura refeito no padrao de referencia: titulo embaixo do desenho, cotas em centimetros, paredes com camadas, numeracao por serie, pendencias no check-list, tabela de pontos completa e detalhes de areas molhadas.",
-  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.593/OrcaPRO-IA-Instalador-v1.2.593.exe",
-  "sha256": "c0511ea0af2f9f67bac00460b16bf47a273dd854abff6478408a2caa391b0dae"
+  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.594.zip",
+  "notas": "Blocok: precos de fabrica (forma removivel com perda, desmoldante, eletroduto e caixas) pela SINAPI da UF escolhida, com regime desonerado ou nao; o orcamento deixa de sair parcial.",
+  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.594/OrcaPRO-IA-Instalador-v1.2.594.exe",
+  "sha256": "30d183fc3106dda58e5a1cb08dbadae959a7db0c2924154fe2fc325ef400bdd6"
 }
