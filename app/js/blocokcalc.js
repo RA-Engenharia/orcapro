@@ -261,11 +261,27 @@
       geometria: { a: Math.max(a, b), b: Math.min(a, b), h: h, hCumeeira: h + Math.min(a, b) / 2 * Math.tan(inc * Math.PI / 180), inclinacaoGraus: inc, cobertura: "duas-aguas" },
       faces: { frente: { vedacao: "misto" }, fundo: { vedacao: "misto" }, esquerda: { vedacao: "misto" }, direita: { vedacao: "misto" } }
     };
+    /* 21/12/2026: o acovento passou (Metálica A1, 20/11) a supor "portão aberto" (6.3.2.1-c, cpi até +0,8) em toda edificação
+       fechada sem abertura dominante informada. Isso é do galpão; o Blocok herdou sem decisão e a variante RA de referência deixou
+       de passar. Casa de placas fica no 6.3.2.1-b (faces permeáveis, decidido na revisão de 14/10); quem tiver porta de enrolar
+       ou vão grande que possa ficar aberto liga parametros.vento.aberturaDominante = true e volta o cenário do portão. */
+    var portao = V.aberturaDominante === true, confirmada = V.aberturaDominante === true || V.aberturaDominante === false;
+    if (!portao) ent.semAberturasDominantes = true;
     var r;
     try { r = AV().calcular(ent, { isopletas: (typeof self !== "undefined" && self.AcoIsopletas) || null, todasDirecoes: true }); } catch (e) { r = { ok: false, erros: [String(e && e.message || e)] }; }
     if (!r || !r.ok) { avisos.push("Vento não calculado: " + ((r && r.erros && r.erros.join("; ")) || "falta V0 ou a localização da obra") + "."); return out; }
     /* só os avisos que dizem respeito às PAREDES (os de beiral/telhado/galpão são do telhado) */
-    (r.avisos || []).forEach(function (x) { if (!/beiral|Tabela 5|Tabela 6|cobertura|telhado|galp/i.test(String(x))) avisos.push("Vento: " + semNotaInterna(x)); });
+    (r.avisos || []).forEach(function (x) { if (!/beiral|Tabela 5|Tabela 6|cobertura|telhado|galp|sem aberturas dominantes/i.test(String(x))) avisos.push("Vento: " + semNotaInterna(x)); });
+    /* revisão Codex 21/12: a hipótese vai ao memorial com as condições; sem escolha na obra ela fica PENDENTE (não é declaração) */
+    var COND = "cobertura impermeável, as quatro faces igualmente permeáveis, portas e janelas comuns, nenhuma com área igual ou maior que a soma das demais aberturas (incluídas as da cobertura quando o forro é permeável ou não existe), mantidas fechadas e resistentes ao vento de projeto num temporal";
+    if (portao) {
+      avisos.push("Vento: considerada abertura dominante (porta de enrolar ou vão grande aberto em temporal, NBR 6123:2023 6.3.2.1-c), coeficiente de pressão interna cpi até +0,8.");
+      memoria.push({ passo: "Vento — pressão interna (hipótese)", formula: "abertura dominante em cada face, uma de cada vez (NBR 6123:2023 6.3.2.1-c)", resultado: "cpi até +0,8", referencia: "NBR 6123:2023, 6.3.2.1-c" });
+    } else {
+      memoria.push({ passo: "Vento — pressão interna (hipótese)", formula: "faces igualmente permeáveis, sem abertura dominante (NBR 6123:2023 6.3.2.1-b): " + COND, resultado: "cpi −0,3 ou 0 (o mais desfavorável)" + (confirmada ? "" : " — hipótese a confirmar"), referencia: "NBR 6123:2023, 6.3.1 e 6.3.2.1-b" });
+      if (!confirmada) avisos.push("Vento: adotada casa sem abertura dominante (cpi −0,3 ou 0). Confirme na obra: " + COND + ". Com porta de enrolar ou vão grande, marque \"abertura dominante\" — a pressão nas paredes sobe.");
+    }
+    out.aberturaDominante = portao; out.hipoteseConfirmada = confirmada; out.condicoesHipotese = portao ? "" : COND;
     var qv = r.qVedacao != null ? r.qVedacao : r.q;
     var maxF = { frente: 0, fundo: 0, esquerda: 0, direita: 0 }, cpis = [];
     (r.casos || []).forEach(function (c) {
@@ -781,6 +797,7 @@
     if (temLaje0 && Lap === 0) avisos.push("Há laje, mas nenhuma parede está marcada como apoio dela — marque as paredes que recebem a laje (aba Paredes).");
     var V = vento(obra, P, memoria, avisos);
     if (!V.ok) { V.porFace = { frente: 0, fundo: 0, esquerda: 0, direita: 0 }; V.interna = 0; pend.push({ chave: "vento", texto: "Localização da obra (ou V0) para calcular o vento pela NBR 6123." }); }
+    else if (!V.aberturaDominante && !V.hipoteseConfirmada) pend.push({ chave: "vento-abertura", texto: "Confirmar que a casa não tem abertura dominante (NBR 6123:2023 6.3.2.1): " + V.condicoesHipotese + ". Com porta de enrolar ou vão grande, marcar \"abertura dominante\" e recalcular." });
     /* 2ª passada: se o cálculo pediu verga ou cinta mais alta, a paginação é
        refeita com essa altura — a faixa de EPS retirado, o concreto, o aço e
        a prancha têm de sair com a peça que vai ser executada. */

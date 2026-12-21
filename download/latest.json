@@ -1,8 +1,1 @@
-{
-  "versao": "1.2.597",
-  "tipo": "silenciosa",
-  "zip": "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.597.zip",
-  "notas": "Caderno executivo: a folha de cada esquadria informa o sentido de abertura e a mao das portas conforme gravados no modelo.",
-  "instalador": "https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.597/OrcaPRO-IA-Instalador-v1.2.597.exe",
-  "sha256": "1d4bc58c5c2d8454332fc954d8daf33161dbc4f1d5e46c539438892cd71f4a85"
-}
+{"versao":"1.2.598","tipo":"silenciosa","zip":"https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/OrcaPRO-IA-update-v1.2.598.zip","notas":"Blocok: escolha da abertura dominante do vento por obra (NBR 6123:2023), com pendencia ate confirmar; memorial mostra a hipotese. Hidro: agua quente no Ligar A -> B.","instalador":"https://github.com/RA-Engenharia/orcapro/releases/download/v1.2.598/OrcaPRO-IA-Instalador-v1.2.598.exe","sha256":"607ff5d49a0d7bc8d6f9bf8abe6b7cc86e0d8f2fa52bf1cad3dd6fe32ad60f95"}

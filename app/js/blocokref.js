@@ -250,7 +250,7 @@
       nome: NOME, cliente: "[CLIENTE]", local: LOCAL.nome, lat: LOCAL.lat, lon: LOCAL.lon,
       laje: { tipo: "nenhuma" },
       cobertura: { g: 0.5, q: 0.25, vao: 6.6 },
-      vento: { v0: vt.v0, categoria: "III", grupoS3: 2 },
+      vento: { v0: vt.v0, categoria: "III", grupoS3: 2, aberturaDominante: prm.aberturaDominante === true ? true : (prm.aberturaDominante === false ? false : null) },
       solo: {}, painel: prm.painel || {}
     });
     if (prm.fck) r.obra.parametros.fck = num(prm.fck, 25);

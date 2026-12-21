@@ -57,11 +57,18 @@
     cinta: "Fiadas inteiras + sobra na cinta: só fiadas de 90 cm; a sobra menor que o recorte mínimo é concretada na cinta de respaldo, que cresce até ela.",
     topo: "Uma só fiada recortada no topo: fiadas inteiras e uma fiada no topo com o recorte mínimo (15 cm); a fiada de baixo dela cede o que falta."
   };
-  function ler() { try { return JSON.parse(global.localStorage.getItem(KEY) || "null") || padraoParam(); } catch (e) { return padraoParam(); } }
-  function salvar() { try { global.localStorage.setItem(KEY, JSON.stringify(UI.param)); } catch (e) {} }
+  function ler() { var p; try { p = JSON.parse(global.localStorage.getItem(KEY) || "null") || padraoParam(); } catch (e) { p = padraoParam(); } if (p.vento) delete p.vento.aberturaDominante; return p; }
+  function salvar() { try { var c = JSON.parse(JSON.stringify(UI.param)); if (c.vento) delete c.vento.aberturaDominante; global.localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
+  /* ABERTURA DOMINANTE (revisão Codex 21/12, volta 2): a escolha é DA OBRA, nunca do navegador. Fica num mapa em memória pela
+     assinatura da obra (paredes do modelo, exemplo ou versão da referência); obra nova ou reaberta começa em "a confirmar". */
+  var AB = {};
+  function assinatura(ps) { var s = (ps || []).map(function (w) { return [w.id, (w.p1 || []).join(","), (w.p2 || []).join(","), w.esp].join(":"); }).join("|"), h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return "m" + h; }
+  function chaveAb() { return UI.fonte === "referencia" ? "ref:" + (refParam().versao || "construida") : UI.fonte === "exemplo" ? "exemplo" : (UI.chaveAb || ""); }
+  function aberturaObra() { var v = AB[chaveAb()]; return v === "sim" || v === "nao" ? v : ""; }
+  function aberturaBool() { var v = aberturaObra(); return v === "sim" ? true : (v === "nao" ? false : null); }
   function padraoParam() {
     return { laje: { tipo: "macica", espessura: 0.10, revestimento: 1.0, uso: "residencial", vao: 4.0 },
-      cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2 }, solo: { tensaoAdm: "" },
+      cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2, aberturaDominante: "" }, solo: { tensaoAdm: "" },
       painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "", fiadaAcerto: "dividir",
       condicoes: { validadeDias: "", formaPagamento: "", medicao: "", prazoPagamentoDias: "", bdiPct: "", frete: "", reajuste: "", garantia: "", observacoes: "" },
       precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" }, refUf: "", refDeso: "" };
@@ -183,7 +190,8 @@
       nome: p.nome || "", local: p.local || "",
       laje: { tipo: lj.tipo, g: g, q: lj.tipo === "nenhuma" ? 0 : q, vao: num(lj.vao, 4) },
       cobertura: { g: num(p.cobertura.g, 0.5), q: num(p.cobertura.q, 0.25), vao: num(p.cobertura.vao, 4) },
-      vento: { v0: p.vento.v0 === "" ? null : num(p.vento.v0), categoria: p.vento.categoria, grupoS3: num(p.vento.grupoS3, 2) },
+      vento: { v0: p.vento.v0 === "" ? null : num(p.vento.v0), categoria: p.vento.categoria, grupoS3: num(p.vento.grupoS3, 2),
+        aberturaDominante: aberturaBool() },
       solo: { tensaoAdm: p.solo.tensaoAdm === "" ? null : num(p.solo.tensaoAdm) },
       painel: (p.painel.MRdX !== "" && p.painel.MRdY !== "") ? { MRdX: num(p.painel.MRdX), MRdY: num(p.painel.MRdY), fonte: p.painel.fonte || "fabricante" } : {},
       fiadaAcerto: ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir",
@@ -196,6 +204,7 @@
     if (!ps.length) { ps = paredesDoIfc(); fonte = "ifc"; }
     UI.fonte = ps.length ? fonte : "";
     if (!ps.length) { UI.obra = null; UI.res = null; return false; }
+    if (ps.length) UI.chaveAb = assinatura(ps);
     var r = BlocokModelo.obra(ps, opcoesDaObra());
     r.obra.parametros.fck = num(UI.param.fck, 25); r.obra.parametros.caa = UI.param.caa;
     UI.obra = r.obra; UI.avisos = r.avisos; UI.mapaParedes = ps;
@@ -339,6 +348,7 @@
   function fechar() { var v = raiz(); if (v) v.remove(); }
   function parametro(caminho, valor) {
     var p = UI.param, k = caminho.split(".");
+    if (caminho === "vento.aberturaDominante") { AB[chaveAb()] = valor === "sim" || valor === "nao" ? valor : ""; if (UI.fonte === "exemplo") return exemplo(); if (UI.fonte === "referencia") return referencia(false); UI.obra = null; return calcular(); }
     if (caminho === "modeloFolha") { p.modeloFolha = valor === "blocok" ? "blocok" : "ra"; salvar(); return render(); }   /* só muda a cara das pranchas: não recalcula */
     /* condições comerciais e preços de fábrica só mudam o ORÇAMENTO-DOCUMENTO: não recalculam a estrutura */
     if (caminho === "refUf" || caminho === "refDeso") { p[caminho] = caminho === "refDeso" ? (valor === "sim" ? "sim" : "nao") : String(valor || ""); salvar(); return garantirBaseFab(function () { render(); }); }
@@ -472,7 +482,8 @@
     var g3 = '<div class="bkx-grade">' + campo("Telhado: peso (kN/m²)", "cobertura.g", p.cobertura.g, "number") + campo("Telhado: sobrecarga (kN/m²)", "cobertura.q", p.cobertura.q, "number", null, "NBR 6120 6.4: 0,25 a 0,50") + campo("Telhado: vão (m)", "cobertura.vao", p.cobertura.vao, "number") + "</div>";
     var g4 = '<div class="bkx-grade">' + campo("V0 — velocidade básica (m/s)", "vento.v0", p.vento.v0, "number", null, "isopletas da NBR 6123") +
       campo("Categoria do terreno", "vento.categoria", p.vento.categoria, null, [["I", "I"], ["II", "II"], ["III", "III"], ["IV", "IV — cidade, subúrbio"], ["V", "V — centro de cidade grande"]]) +
-      campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, [["1", "1"], ["2", "2 — residência"], ["3", "3"], ["4", "4"], ["5", "5"]]) + "</div>";
+      campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, [["1", "1"], ["2", "2 — residência"], ["3", "3"], ["4", "4"], ["5", "5"]]) +
+      campo("Abertura dominante (NBR 6123 6.3.2.1) — desta obra", "vento.aberturaDominante", aberturaObra(), null, [["", "A confirmar — calcula sem, com pendência"], ["nao", "Não — cobertura impermeável, 4 faces igualmente permeáveis, esquadrias comuns fechadas e resistentes"], ["sim", "Sim — porta de enrolar ou vão grande que pode ficar aberto"]], "com abertura dominante a pressão interna sobe (cpi até +0,8)") + "</div>";
     var g5 = '<div class="bkx-grade">' + campo("Tensão admissível do solo (kPa)", "solo.tensaoAdm", p.solo.tensaoAdm, "number", null, "da sondagem SPT") + "</div>";
     var cd = p.condicoes || {}, pf = p.precosFabrica || {};
     var g8 = '<div class="bkx-grade">' + campo("Validade da proposta (dias)", "condicoes.validadeDias", cd.validadeDias, "number") + campo("Forma de pagamento", "condicoes.formaPagamento", cd.formaPagamento, null, null, "ex.: 30 % na assinatura, saldo em medições") +
@@ -604,7 +615,8 @@
     var rp = refParam();
     UI.erro = "";
     try {
-      var o = Rf.obra({ versao: rp.versao || "construida", bancadaComoParede: !!rp.bancada, param: { fck: num(UI.param.fck, 25), caa: UI.param.caa } });
+      UI.fonte = "referencia";
+      var o = Rf.obra({ versao: rp.versao || "construida", bancadaComoParede: !!rp.bancada, param: { fck: num(UI.param.fck, 25), caa: UI.param.caa, aberturaDominante: aberturaBool() } });
       UI.obra = o.obra; UI.avisos = o.avisos; UI.fonte = "referencia"; UI.refObra = o; UI.mapaParedes = o.paredesModelo; UI.parede = null;
       UI.res = BlocokCalc.calcular(UI.obra);
       try { if (global.BlocokOrc) { UI.orc = BlocokOrc.orcar(UI.res, {}); UI.crono = BlocokOrc.cronograma(UI.res, {}); } } catch (eo) { UI.orc = null; UI.crono = null; }
@@ -755,6 +767,7 @@
     if (!UI.param.vento.v0) UI.param.vento.v0 = 35;
     if (UI.param.solo.tensaoAdm === "") UI.param.solo.tensaoAdm = 120;
     if (!UI.param.nome) UI.param.nome = "Residência exemplo";
+    UI.fonte = "exemplo";
     var r = BlocokModelo.obra(ps, opcoesDaObra());
     UI.obra = r.obra; UI.mapaParedes = ps; UI.fonte = "exemplo"; UI.avisos = r.avisos; UI.assin = null;
     try { UI.res = BlocokCalc.calcular(UI.obra); if (global.BlocokOrc) { UI.orc = BlocokOrc.orcar(UI.res, {}); UI.crono = BlocokOrc.cronograma(UI.res, {}); } } catch (e) { UI.erro = String(e && e.message || e); }
@@ -810,6 +823,8 @@
     desatualizado: function () { return velho(); },
     _desatualizadoDe: desatualizadoDe,
     _opDocs: function () { return opDocs(); },
+    _opcoesDaObra: function () { return opcoesDaObra(); },
+    _aberturaObra: function () { return { chave: chaveAb(), valor: aberturaObra() }; },
     _baseFab: function (cb) { garantirBaseFab(cb); }, _ufRef: function () { return ufRef(); }, _parametro: function (c, v) { return parametro(c, v); },
     _opPranchas: function () { return opPranchas(); }
   };

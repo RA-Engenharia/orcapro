@@ -2240,7 +2240,7 @@
       /* ⚠ O ÍMÃ SÓ DESENHA A 1ª OPÇÃO (o5.soPrimeira): com a linha de referência ou a rota direta pela parede já na mão, ela É a 1ª — o traçado
          automático inteiro (HidLigar → HidRota, a conta cara) não muda nada e travava o mouse parado na água (20/12/2026, ímã da água). */
       if (o5.soPrimeira && (refOpc || (direta && direta.ok))) r = { ok: false, erro: "" };
-      else try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
+      else try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, material: c.material /* a água quente sai no material escolhido na ferramenta (js/hidligar.js) */, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
       if (direta && direta.ok) {
         var opD = { nome: direta.nome, ops: direta.ops, comprimento: direta.comprimento, avisos: direta.avisos || [] };
         r = r && r.ok ? (function () { r.opcoes = [opD].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; })() : { ok: true, opcoes: [opD] };
@@ -2252,7 +2252,7 @@
          livre da caixa de origem; cada entrada livre da caixa de destino), Enter confirma. Cada opção diz no nome qual boca é. */
       var opcs = r.opcoes.slice(), self = this;
       function maisOpcoes(extra, rotulo) {
-        var o2 = { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" };
+        var o2 = { piso: base, material: c.material, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" };
         Object.keys(extra).forEach(function (k) { o2[k] = extra[k]; });
         var r2 = null; try { r2 = L.ligar(est, ctx.famAval, A, Bp, o2); } catch (e2) { r2 = null; }
         if (r2 && r2.ok && r2.opcoes[0]) { var q = r2.opcoes[0]; q.nome = rotulo + " — " + q.nome; opcs.push(q); }

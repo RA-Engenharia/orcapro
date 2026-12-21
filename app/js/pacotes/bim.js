@@ -149853,7 +149853,7 @@ if (/^agua_/.test(String(c.sistema)) && tubo[A.tipo] && tubo[Bp.tipo] && !refOpc
 var ops0 = (ctx.edit.ops || []).slice(0, (ctx.edit.ops || []).length - ini.nIni);
 var r = null;
 if (o5.soPrimeira && (refOpc || (direta && direta.ok))) r = { ok: false, erro: "" };
-else try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
+else try { r = L.ligar(est, ctx.famAval, A, Bp, { piso: base, material: c.material , opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" }); } catch (e) { r = { ok: false, erro: e.message }; }
 if (direta && direta.ok) {
 var opD = { nome: direta.nome, ops: direta.ops, comprimento: direta.comprimento, avisos: direta.avisos || [] };
 r = r && r.ok ? (function () { r.opcoes = [opD].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; return r; })() : { ok: true, opcoes: [opD] };
@@ -149862,7 +149862,7 @@ if (refOpc) r = r && r.ok ? (function () { r.opcoes = [refOpc].concat(r.opcoes);
 if (!r || !r.ok) return { ok: false, erro: "Ligar A → B: " + (r ? r.erro : "sem rota") + (direta && direta.erro ? " (pela parede: " + direta.erro + ")" : "") + ". Seguindo ponto a ponto." };
 var opcs = r.opcoes.slice(), self = this;
 function maisOpcoes(extra, rotulo) {
-var o2 = { piso: base, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" };
+var o2 = { piso: base, material: c.material, opsModelo: ops0.filter(function (o) { return I.ehOp ? I.ehOp(o.op) : (o.op === "trecho" || o.op === "peca"); }), seq: String(Date.now() % 100000) + "-" };
 Object.keys(extra).forEach(function (k) { o2[k] = extra[k]; });
 var r2 = null; try { r2 = L.ligar(est, ctx.famAval, A, Bp, o2); } catch (e2) { r2 = null; }
 if (r2 && r2.ok && r2.opcoes[0]) { var q = r2.opcoes[0]; q.nome = rotulo + " — " + q.nome; opcs.push(q); }
@@ -231860,10 +231860,21 @@ local: { v0: V.v0, lat: ed.lat, lon: ed.lon, descricao: ed.local || "" }, s1: V.
 geometria: { a: Math.max(a, b), b: Math.min(a, b), h: h, hCumeeira: h + Math.min(a, b) / 2 * Math.tan(inc * Math.PI / 180), inclinacaoGraus: inc, cobertura: "duas-aguas" },
 faces: { frente: { vedacao: "misto" }, fundo: { vedacao: "misto" }, esquerda: { vedacao: "misto" }, direita: { vedacao: "misto" } }
 };
+var portao = V.aberturaDominante === true, confirmada = V.aberturaDominante === true || V.aberturaDominante === false;
+if (!portao) ent.semAberturasDominantes = true;
 var r;
 try { r = AV().calcular(ent, { isopletas: (typeof self !== "undefined" && self.AcoIsopletas) || null, todasDirecoes: true }); } catch (e) { r = { ok: false, erros: [String(e && e.message || e)] }; }
 if (!r || !r.ok) { avisos.push("Vento não calculado: " + ((r && r.erros && r.erros.join("; ")) || "falta V0 ou a localização da obra") + "."); return out; }
-(r.avisos || []).forEach(function (x) { if (!/beiral|Tabela 5|Tabela 6|cobertura|telhado|galp/i.test(String(x))) avisos.push("Vento: " + semNotaInterna(x)); });
+(r.avisos || []).forEach(function (x) { if (!/beiral|Tabela 5|Tabela 6|cobertura|telhado|galp|sem aberturas dominantes/i.test(String(x))) avisos.push("Vento: " + semNotaInterna(x)); });
+var COND = "cobertura impermeável, as quatro faces igualmente permeáveis, portas e janelas comuns, nenhuma com área igual ou maior que a soma das demais aberturas (incluídas as da cobertura quando o forro é permeável ou não existe), mantidas fechadas e resistentes ao vento de projeto num temporal";
+if (portao) {
+avisos.push("Vento: considerada abertura dominante (porta de enrolar ou vão grande aberto em temporal, NBR 6123:2023 6.3.2.1-c), coeficiente de pressão interna cpi até +0,8.");
+memoria.push({ passo: "Vento — pressão interna (hipótese)", formula: "abertura dominante em cada face, uma de cada vez (NBR 6123:2023 6.3.2.1-c)", resultado: "cpi até +0,8", referencia: "NBR 6123:2023, 6.3.2.1-c" });
+} else {
+memoria.push({ passo: "Vento — pressão interna (hipótese)", formula: "faces igualmente permeáveis, sem abertura dominante (NBR 6123:2023 6.3.2.1-b): " + COND, resultado: "cpi −0,3 ou 0 (o mais desfavorável)" + (confirmada ? "" : " — hipótese a confirmar"), referencia: "NBR 6123:2023, 6.3.1 e 6.3.2.1-b" });
+if (!confirmada) avisos.push("Vento: adotada casa sem abertura dominante (cpi −0,3 ou 0). Confirme na obra: " + COND + ". Com porta de enrolar ou vão grande, marque \"abertura dominante\" — a pressão nas paredes sobe.");
+}
+out.aberturaDominante = portao; out.hipoteseConfirmada = confirmada; out.condicoesHipotese = portao ? "" : COND;
 var qv = r.qVedacao != null ? r.qVedacao : r.q;
 var maxF = { frente: 0, fundo: 0, esquerda: 0, direita: 0 }, cpis = [];
 (r.casos || []).forEach(function (c) {
@@ -232283,6 +232294,7 @@ if (num(P.cobertura.vao) > 0) memoria.push({ passo: "Cargas da cobertura", formu
 if (temLaje0 && Lap === 0) avisos.push("Há laje, mas nenhuma parede está marcada como apoio dela — marque as paredes que recebem a laje (aba Paredes).");
 var V = vento(obra, P, memoria, avisos);
 if (!V.ok) { V.porFace = { frente: 0, fundo: 0, esquerda: 0, direita: 0 }; V.interna = 0; pend.push({ chave: "vento", texto: "Localização da obra (ou V0) para calcular o vento pela NBR 6123." }); }
+else if (!V.aberturaDominante && !V.hipoteseConfirmada) pend.push({ chave: "vento-abertura", texto: "Confirmar que a casa não tem abertura dominante (NBR 6123:2023 6.3.2.1): " + V.condicoesHipotese + ". Com porta de enrolar ou vão grande, marcar \"abertura dominante\" e recalcular." });
 function calcularComAjuste(w0) {
 var r = calcularParede(w0, obra, P, V, memoria, pend, ctx);
 if (!r.painel || r.painel.status !== "nao-atende") return r;
@@ -233930,7 +233942,7 @@ var r = M.obra(ps, {
 nome: NOME, cliente: "[CLIENTE]", local: LOCAL.nome, lat: LOCAL.lat, lon: LOCAL.lon,
 laje: { tipo: "nenhuma" },
 cobertura: { g: 0.5, q: 0.25, vao: 6.6 },
-vento: { v0: vt.v0, categoria: "III", grupoS3: 2 },
+vento: { v0: vt.v0, categoria: "III", grupoS3: 2, aberturaDominante: prm.aberturaDominante === true ? true : (prm.aberturaDominante === false ? false : null) },
 solo: {}, painel: prm.painel || {}
 });
 if (prm.fck) r.obra.parametros.fck = num(prm.fck, 25);
@@ -234873,7 +234885,9 @@ if (fin(V.bordaLocal)) lv.push(["faixa de borda (cpe médio, informativa)", "—
 lv.push(["parede interna", "—", N(V.interna, 3), N(1.4 * V.interna, 3)]);
 s += "<p>V<sub>0</sub> = " + (fin(V.v0) ? N(V.v0, 1, "m/s") : PH) + " · V<sub>k</sub> = " + (fin(V.vk) ? N(V.vk, 2, "m/s") : PH) + " · categoria " + T(obj(P.vento).categoria) + " · grupo S3 " + T(obj(P.vento).grupoS3) + " · q da vedação = " + N(V.qVed, 3, "kN/m²") + " · vento nas 4 direções, com faces permeáveis (NBR 6123, 6.2.5) e faixas de borda" + (fin(V.dcpi) ? " · Δc<sub>pi</sub> = " + N(V.dcpi, 2) : "") + ".</p>" +
 tab("Pressão de vento de projeto por face da vedação", ["Face", "Coeficiente máx. |c<sub>pe</sub> − c<sub>pi</sub>|", "p<sub>k</sub> (kN/m²)", "p<sub>d</sub> = 1,4·p<sub>k</sub> (kN/m²)"], lv, { num: [1, 2, 3] }) +
-'<p class="ref">' + esc(V.fonte || "") + ". As quatro direções do vento foram verificadas e a pior face governa toda a fachada. Parede interna: q·Δc<sub>pi</sub>.</p>";
+'<p class="ref">' + esc(V.fonte || "") + ". As quatro direções do vento foram verificadas e a pior face governa toda a fachada. Parede interna: q·Δc<sub>pi</sub>.</p>" +
+(V.aberturaDominante ? '<p><b>Hipótese de pressão interna:</b> abertura dominante (porta de enrolar ou vão grande aberto num temporal), em cada face, uma de cada vez — NBR 6123:2023, 6.3.2.1-c; coeficiente de pressão interna c<sub>pi</sub> até +0,8.</p>'
+: '<p><b>Hipótese de pressão interna:</b> faces igualmente permeáveis, sem abertura dominante — NBR 6123:2023, 6.3.2.1-b (c<sub>pi</sub> = −0,3 ou 0, o mais desfavorável). Vale com ' + esc(V.condicoesHipotese || "") + '. ' + (V.hipoteseConfirmada ? "Hipótese confirmada para esta obra." : "<b>Hipótese a confirmar</b> (ver pendências).") + '</p>');
 } else {
 s += caixa("erro", "Vento não calculado", [], "Sem V<sub>0</sub> ou sem a localização da obra o motor não calcula o vento; as pressões entram como zero e as verificações ao vento <b>não valem</b> até a pendência ser resolvida (seção 14).");
 }
@@ -237411,11 +237425,16 @@ dividir: "Dividir as duas últimas fiadas (padrão): a sobra é repartida por ig
 cinta: "Fiadas inteiras + sobra na cinta: só fiadas de 90 cm; a sobra menor que o recorte mínimo é concretada na cinta de respaldo, que cresce até ela.",
 topo: "Uma só fiada recortada no topo: fiadas inteiras e uma fiada no topo com o recorte mínimo (15 cm); a fiada de baixo dela cede o que falta."
 };
-function ler() { try { return JSON.parse(global.localStorage.getItem(KEY) || "null") || padraoParam(); } catch (e) { return padraoParam(); } }
-function salvar() { try { global.localStorage.setItem(KEY, JSON.stringify(UI.param)); } catch (e) {} }
+function ler() { var p; try { p = JSON.parse(global.localStorage.getItem(KEY) || "null") || padraoParam(); } catch (e) { p = padraoParam(); } if (p.vento) delete p.vento.aberturaDominante; return p; }
+function salvar() { try { var c = JSON.parse(JSON.stringify(UI.param)); if (c.vento) delete c.vento.aberturaDominante; global.localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
+var AB = {};
+function assinatura(ps) { var s = (ps || []).map(function (w) { return [w.id, (w.p1 || []).join(","), (w.p2 || []).join(","), w.esp].join(":"); }).join("|"), h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return "m" + h; }
+function chaveAb() { return UI.fonte === "referencia" ? "ref:" + (refParam().versao || "construida") : UI.fonte === "exemplo" ? "exemplo" : (UI.chaveAb || ""); }
+function aberturaObra() { var v = AB[chaveAb()]; return v === "sim" || v === "nao" ? v : ""; }
+function aberturaBool() { var v = aberturaObra(); return v === "sim" ? true : (v === "nao" ? false : null); }
 function padraoParam() {
 return { laje: { tipo: "macica", espessura: 0.10, revestimento: 1.0, uso: "residencial", vao: 4.0 },
-cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2 }, solo: { tensaoAdm: "" },
+cobertura: { g: 0.5, q: 0.25, vao: 4.0 }, vento: { v0: "", categoria: "IV", grupoS3: 2, aberturaDominante: "" }, solo: { tensaoAdm: "" },
 painel: { MRdX: "", MRdY: "", fonte: "" }, fck: 25, caa: "II", apoia: {}, nome: "", local: "", fiadaAcerto: "dividir",
 condicoes: { validadeDias: "", formaPagamento: "", medicao: "", prazoPagamentoDias: "", bdiPct: "", frete: "", reajuste: "", garantia: "", observacoes: "" },
 precosFabrica: { forma: "", desmoldante: "", eletroduto: "", caixa4x2: "", caixa4x4: "" }, refUf: "", refDeso: "" };
@@ -237512,7 +237531,8 @@ var o = {
 nome: p.nome || "", local: p.local || "",
 laje: { tipo: lj.tipo, g: g, q: lj.tipo === "nenhuma" ? 0 : q, vao: num(lj.vao, 4) },
 cobertura: { g: num(p.cobertura.g, 0.5), q: num(p.cobertura.q, 0.25), vao: num(p.cobertura.vao, 4) },
-vento: { v0: p.vento.v0 === "" ? null : num(p.vento.v0), categoria: p.vento.categoria, grupoS3: num(p.vento.grupoS3, 2) },
+vento: { v0: p.vento.v0 === "" ? null : num(p.vento.v0), categoria: p.vento.categoria, grupoS3: num(p.vento.grupoS3, 2),
+aberturaDominante: aberturaBool() },
 solo: { tensaoAdm: p.solo.tensaoAdm === "" ? null : num(p.solo.tensaoAdm) },
 painel: (p.painel.MRdX !== "" && p.painel.MRdY !== "") ? { MRdX: num(p.painel.MRdX), MRdY: num(p.painel.MRdY), fonte: p.painel.fonte || "fabricante" } : {},
 fiadaAcerto: ACERTOS[p.fiadaAcerto] ? p.fiadaAcerto : "dividir",
@@ -237525,6 +237545,7 @@ var ps = paredesDoModelo(), fonte = "modelo";
 if (!ps.length) { ps = paredesDoIfc(); fonte = "ifc"; }
 UI.fonte = ps.length ? fonte : "";
 if (!ps.length) { UI.obra = null; UI.res = null; return false; }
+if (ps.length) UI.chaveAb = assinatura(ps);
 var r = BlocokModelo.obra(ps, opcoesDaObra());
 r.obra.parametros.fck = num(UI.param.fck, 25); r.obra.parametros.caa = UI.param.caa;
 UI.obra = r.obra; UI.avisos = r.avisos; UI.mapaParedes = ps;
@@ -237661,6 +237682,7 @@ return v;
 function fechar() { var v = raiz(); if (v) v.remove(); }
 function parametro(caminho, valor) {
 var p = UI.param, k = caminho.split(".");
+if (caminho === "vento.aberturaDominante") { AB[chaveAb()] = valor === "sim" || valor === "nao" ? valor : ""; if (UI.fonte === "exemplo") return exemplo(); if (UI.fonte === "referencia") return referencia(false); UI.obra = null; return calcular(); }
 if (caminho === "modeloFolha") { p.modeloFolha = valor === "blocok" ? "blocok" : "ra"; salvar(); return render(); }
 if (caminho === "refUf" || caminho === "refDeso") { p[caminho] = caminho === "refDeso" ? (valor === "sim" ? "sim" : "nao") : String(valor || ""); salvar(); return garantirBaseFab(function () { render(); }); }
 if (k[0] === "condicoes" || k[0] === "precosFabrica") { p[k[0]] = p[k[0]] || {}; p[k[0]][k[1]] = valor; salvar(); return; }
@@ -237788,7 +237810,8 @@ campo("Vão da laje entre apoios (m)", "laje.vao", p.laje.vao, "number") + "</di
 var g3 = '<div class="bkx-grade">' + campo("Telhado: peso (kN/m²)", "cobertura.g", p.cobertura.g, "number") + campo("Telhado: sobrecarga (kN/m²)", "cobertura.q", p.cobertura.q, "number", null, "NBR 6120 6.4: 0,25 a 0,50") + campo("Telhado: vão (m)", "cobertura.vao", p.cobertura.vao, "number") + "</div>";
 var g4 = '<div class="bkx-grade">' + campo("V0 — velocidade básica (m/s)", "vento.v0", p.vento.v0, "number", null, "isopletas da NBR 6123") +
 campo("Categoria do terreno", "vento.categoria", p.vento.categoria, null, [["I", "I"], ["II", "II"], ["III", "III"], ["IV", "IV — cidade, subúrbio"], ["V", "V — centro de cidade grande"]]) +
-campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, [["1", "1"], ["2", "2 — residência"], ["3", "3"], ["4", "4"], ["5", "5"]]) + "</div>";
+campo("Grupo do fator S3", "vento.grupoS3", p.vento.grupoS3, null, [["1", "1"], ["2", "2 — residência"], ["3", "3"], ["4", "4"], ["5", "5"]]) +
+campo("Abertura dominante (NBR 6123 6.3.2.1) — desta obra", "vento.aberturaDominante", aberturaObra(), null, [["", "A confirmar — calcula sem, com pendência"], ["nao", "Não — cobertura impermeável, 4 faces igualmente permeáveis, esquadrias comuns fechadas e resistentes"], ["sim", "Sim — porta de enrolar ou vão grande que pode ficar aberto"]], "com abertura dominante a pressão interna sobe (cpi até +0,8)") + "</div>";
 var g5 = '<div class="bkx-grade">' + campo("Tensão admissível do solo (kPa)", "solo.tensaoAdm", p.solo.tensaoAdm, "number", null, "da sondagem SPT") + "</div>";
 var cd = p.condicoes || {}, pf = p.precosFabrica || {};
 var g8 = '<div class="bkx-grade">' + campo("Validade da proposta (dias)", "condicoes.validadeDias", cd.validadeDias, "number") + campo("Forma de pagamento", "condicoes.formaPagamento", cd.formaPagamento, null, null, "ex.: 30 % na assinatura, saldo em medições") +
@@ -237913,7 +237936,8 @@ if (!Rf) { toast("Obra de referência indisponível nesta versão.", "alerta"); 
 var rp = refParam();
 UI.erro = "";
 try {
-var o = Rf.obra({ versao: rp.versao || "construida", bancadaComoParede: !!rp.bancada, param: { fck: num(UI.param.fck, 25), caa: UI.param.caa } });
+UI.fonte = "referencia";
+var o = Rf.obra({ versao: rp.versao || "construida", bancadaComoParede: !!rp.bancada, param: { fck: num(UI.param.fck, 25), caa: UI.param.caa, aberturaDominante: aberturaBool() } });
 UI.obra = o.obra; UI.avisos = o.avisos; UI.fonte = "referencia"; UI.refObra = o; UI.mapaParedes = o.paredesModelo; UI.parede = null;
 UI.res = BlocokCalc.calcular(UI.obra);
 try { if (global.BlocokOrc) { UI.orc = BlocokOrc.orcar(UI.res, {}); UI.crono = BlocokOrc.cronograma(UI.res, {}); } } catch (eo) { UI.orc = null; UI.crono = null; }
@@ -238046,6 +238070,7 @@ var ps = [
 if (!UI.param.vento.v0) UI.param.vento.v0 = 35;
 if (UI.param.solo.tensaoAdm === "") UI.param.solo.tensaoAdm = 120;
 if (!UI.param.nome) UI.param.nome = "Residência exemplo";
+UI.fonte = "exemplo";
 var r = BlocokModelo.obra(ps, opcoesDaObra());
 UI.obra = r.obra; UI.mapaParedes = ps; UI.fonte = "exemplo"; UI.avisos = r.avisos; UI.assin = null;
 try { UI.res = BlocokCalc.calcular(UI.obra); if (global.BlocokOrc) { UI.orc = BlocokOrc.orcar(UI.res, {}); UI.crono = BlocokOrc.cronograma(UI.res, {}); } } catch (e) { UI.erro = String(e && e.message || e); }
@@ -238096,6 +238121,8 @@ _resultado: function () { return UI.res; },
 desatualizado: function () { return velho(); },
 _desatualizadoDe: desatualizadoDe,
 _opDocs: function () { return opDocs(); },
+_opcoesDaObra: function () { return opcoesDaObra(); },
+_aberturaObra: function () { return { chave: chaveAb(), valor: aberturaObra() }; },
 _baseFab: function (cb) { garantirBaseFab(cb); }, _ufRef: function () { return ufRef(); }, _parametro: function (c, v) { return parametro(c, v); },
 _opPranchas: function () { return opPranchas(); }
 };

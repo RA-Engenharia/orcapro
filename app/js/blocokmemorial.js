@@ -289,7 +289,9 @@
         lv.push(["parede interna", "—", N(V.interna, 3), N(1.4 * V.interna, 3)]);
         s += "<p>V<sub>0</sub> = " + (fin(V.v0) ? N(V.v0, 1, "m/s") : PH) + " · V<sub>k</sub> = " + (fin(V.vk) ? N(V.vk, 2, "m/s") : PH) + " · categoria " + T(obj(P.vento).categoria) + " · grupo S3 " + T(obj(P.vento).grupoS3) + " · q da vedação = " + N(V.qVed, 3, "kN/m²") + " · vento nas 4 direções, com faces permeáveis (NBR 6123, 6.2.5) e faixas de borda" + (fin(V.dcpi) ? " · Δc<sub>pi</sub> = " + N(V.dcpi, 2) : "") + ".</p>" +
           tab("Pressão de vento de projeto por face da vedação", ["Face", "Coeficiente máx. |c<sub>pe</sub> − c<sub>pi</sub>|", "p<sub>k</sub> (kN/m²)", "p<sub>d</sub> = 1,4·p<sub>k</sub> (kN/m²)"], lv, { num: [1, 2, 3] }) +
-          '<p class="ref">' + esc(V.fonte || "") + ". As quatro direções do vento foram verificadas e a pior face governa toda a fachada. Parede interna: q·Δc<sub>pi</sub>.</p>";
+          '<p class="ref">' + esc(V.fonte || "") + ". As quatro direções do vento foram verificadas e a pior face governa toda a fachada. Parede interna: q·Δc<sub>pi</sub>.</p>" +
+          (V.aberturaDominante ? '<p><b>Hipótese de pressão interna:</b> abertura dominante (porta de enrolar ou vão grande aberto num temporal), em cada face, uma de cada vez — NBR 6123:2023, 6.3.2.1-c; coeficiente de pressão interna c<sub>pi</sub> até +0,8.</p>'
+            : '<p><b>Hipótese de pressão interna:</b> faces igualmente permeáveis, sem abertura dominante — NBR 6123:2023, 6.3.2.1-b (c<sub>pi</sub> = −0,3 ou 0, o mais desfavorável). Vale com ' + esc(V.condicoesHipotese || "") + '. ' + (V.hipoteseConfirmada ? "Hipótese confirmada para esta obra." : "<b>Hipótese a confirmar</b> (ver pendências).") + '</p>');
       } else {
         s += caixa("erro", "Vento não calculado", [], "Sem V<sub>0</sub> ou sem a localização da obra o motor não calcula o vento; as pressões entram como zero e as verificações ao vento <b>não valem</b> até a pendência ser resolvida (seção 14).");
       }

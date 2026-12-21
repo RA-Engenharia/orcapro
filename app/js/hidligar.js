@@ -241,14 +241,51 @@
     if (r && r.ok) { r.opcoes = [sg.opcao].concat(r.opcoes); r.ladosSaida = null; r.entradasB = null; medirOpcoes(estado, r.opcoes); return r; }
     return { ok: true, opcoes: medirOpcoes(estado, [sg.opcao]), pendencias: r ? arr(r.pendencias) : [] };
   }
+  /* ⚠ ÁGUA QUENTE NO LIGAR A → B (21/12/2026, pedido do Rogério "segue com a água quente no HidLigar"). O motor do traçado (js/hidrota.js)
+     só tem a rota de ÁGUA FRIA; a quente caía em "o sistema agua_quente ainda não" e o Tab da ligação pela parede (js/hidmao.js) ficava
+     sem a 2ª opção. A rota de pressão é a MESMA (ortogonal, embutida, sem declividade): a quente é traçada como fria e VOLTA quente —
+     sistema, material da quente (ppr/cpvc/cobre, nunca o PVC soldável da fria) e o DN comercial desse material.
+     ⚠ Os tubos de água quente que JÁ ESTÃO no modelo entram no motor como "água fria" (é a água que o motor desvia como obstáculo:
+     js/hidrota.js tubosAgua) — sem isso a quente nova atravessava a quente existente. Tubo que já existia e volta na proposta
+     (dividido/esticado) fica com o sistema e o material dele: só o tubo NOVO vira quente. */
   function ligarRota(estado, avaliarFam, A, B, opts) {
+    opts = opts || {};
+    var sisQ = (A && A.sistema) || (B && B.sistema), I = BI();
+    if (sisQ !== "agua_quente" || !I || !I.SISTEMAS || !I.SISTEMAS.agua_quente || (A && B && A.sistema && B.sistema && A.sistema !== B.sistema)) return ligarRota0(estado, avaliarFam, A, B, opts);
+    var SQ = I.SISTEMAS.agua_quente, mat = opts.material && arr(SQ.materiais).indexOf(opts.material) >= 0 ? opts.material : SQ.material;
+    var dns = arr(I.MATERIAIS && I.MATERIAIS[mat] && I.MATERIAIS[mat].dns);
+    function dnQ(d) { d = num(d, 0); if (!dns.length || dns.indexOf(d) >= 0) return d; var m = dns.filter(function (x) { return x >= d; })[0]; return m != null ? m : dns[dns.length - 1]; }
+    function comoFria(P) { if (!P) return P; var o = JSON.parse(JSON.stringify(P)); if (o.sistema === "agua_quente") o.sistema = "agua_fria"; return o; }
+    var o2 = {}; Object.keys(opts).forEach(function (k) { o2[k] = opts[k]; });
+    o2.opsModelo = (function rec(L) { return arr(L).map(function (op) { if (!op) return op; if (op.op === "lote") { var l = {}; Object.keys(op).forEach(function (k) { l[k] = op[k]; }); l.ops = rec(op.ops); return l; } return op.op === "trecho" && op.sistema === "agua_quente" ? comoFria(op) : op; }); })(opts.opsModelo);
+    var orig = {}; arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) { if (t && t.id != null) orig[String(t.id)] = t; });
+    var r = ligarRota0(estado, avaliarFam, comoFria(A), comoFria(B), o2);
+    function txtQ(v) { return typeof v === "string" ? v.replace(/água fria/g, "água quente").replace(/Água fria/g, "Água quente") : v; }
+    if (r) {
+      if (r.erro) r.erro = txtQ(r.erro);
+      arr(r.opcoes).forEach(function (o) {
+        (function rec(L) { arr(L).forEach(function (x) {
+          if (!x) return; if (x.op === "lote") { rec(x.ops); return; }
+          if (x.op !== "trecho" || x.sistema !== "agua_fria") return;
+          var t0 = x.id != null ? orig[String(x.id)] : null;
+          if (t0) { x.sistema = t0.sistema; if (t0.material) x.material = t0.material; return; }
+          x.sistema = "agua_quente"; x.material = mat; x.dn = dnQ(x.dn);
+        }); })(o.ops);
+        if (o.nome) o.nome = txtQ(o.nome);
+        o.avisos = arr(o.avisos).map(function (a) { if (a && typeof a === "object") { a.texto = txtQ(a.texto); return a; } return txtQ(a); });
+      });
+      r.pendencias = arr(r.pendencias).map(function (q) { if (q && typeof q === "object") { if (q.texto) q.texto = txtQ(q.texto); if (q.motivo) q.motivo = txtQ(q.motivo); return q; } return txtQ(q); });
+    }
+    return r;
+  }
+  function ligarRota0(estado, avaliarFam, A, B, opts) {
     opts = opts || {};
     var A0 = A ? JSON.parse(JSON.stringify(A)) : A, B0 = B ? JSON.parse(JSON.stringify(B)) : B, estado0 = estado;   /* estado0: o modelo como veio (a metragem compara com ele; abaixo `estado` pode virar a cópia com a caixa girada) */
     var H = HR(), I = BI(); if (!H || !I) return { ok: false, erro: "Motor do traçado não carregado.", opcoes: [] };
     if (!A || !B) return { ok: false, erro: "Clique o ponto de partida e o de chegada.", opcoes: [] };
     var sis = A.sistema || B.sistema;
     if (A.sistema && B.sistema && A.sistema !== B.sistema) return { ok: false, erro: "Sistemas diferentes (" + I.SISTEMAS[A.sistema].nome + " × " + I.SISTEMAS[B.sistema].nome + "): não se ligam.", opcoes: [] };
-    if (!I.SISTEMAS[sis] || (sis !== "esgoto" && sis !== "agua_fria" && sis !== "pluvial")) return { ok: false, erro: "Ligar A → B: esgoto e água fria (o sistema " + txt(sis) + " ainda não).", opcoes: [] };
+    if (!I.SISTEMAS[sis] || (sis !== "esgoto" && sis !== "agua_fria" && sis !== "pluvial")) return { ok: false, erro: "Ligar A → B: esgoto, pluvial, água fria e água quente (o sistema " + txt(sis) + " ainda não).", opcoes: [] };
     var sisRota = sis === "pluvial" ? "esgoto" : sis;
     /* LIGAR POR CLIQUE (13/11/2026): o aparelho do ponto A pela família (js/hidkit.js) — o DN do ramal de descarga sai da norma pelo aparelho
        (lavatório DN 40, bacia DN 100…), nunca o DN da ferramenta. O ponto do aparelho sem DN próprio não herda o DN do destino (a caixa) */
@@ -288,7 +325,7 @@
           var Ls = Math.hypot(tS.p2.x - tS.p1.x, tS.p2.z - tS.p1.z), fr = Math.min(0.5, Math.max(0.2, (Ls - 0.3) / Ls));   // hid:ok o ponto da junção no tubo de saída (longe das bolsas)
           var Bm = { tipo: "meio", trecho: tS.id, x: r4(tS.p1.x + (tS.p2.x - tS.p1.x) * fr), y: r4(tS.p1.y + (tS.p2.y - tS.p1.y) * fr), z: r4(tS.p1.z + (tS.p2.z - tS.p1.z) * fr), sistema: B.sistema || "esgoto", dn: tS.dn };
           var o2 = {}; Object.keys(opts).forEach(function (k) { o2[k] = opts[k]; }); o2._semDesvioDn = true;
-          var rD = ligarRota(estado, avaliarFam, A0, Bm, o2);
+          var rD = ligarRota0(estado, avaliarFam, A0, Bm, o2);
           if (rD.ok) { rD.opcoes.forEach(function (o) { o.avisos.unshift(eB.erro + ": pela NBR 8160 o ramal DN " + dnChega + " entra no tubo de saída " + tS.id + " da caixa por junção — o aparelho precisa de SIFÃO próprio DN " + dnChega + " (desconector; orce à parte)"); o.desvioDn = tS.id; }); return rD; }
           return { ok: false, erro: eB.erro + "; pelo tubo de saída " + tS.id + " também não fecha: " + rD.erro, opcoes: [] };
         }
