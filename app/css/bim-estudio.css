@@ -79,7 +79,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val input:not([type="checkbox"]):not([type="radio"]):not([readonly]),
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val select {
   border: 1px solid var(--rv-campo, var(--rv-linha-forte)); border-radius: 4px; min-height: 24px;
-  background: var(--rv-tela, #fff); color: var(--rv-painel-tx);
+  background-color: var(--rv-tela, #fff); color: var(--rv-painel-tx);
 }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val input:focus,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-lateral .rv-p-val select:focus { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
@@ -124,7 +124,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[dat
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-busca input,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-busca input[type="search"],
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val input:not([type="checkbox"]):not([type="radio"]):not([readonly]),
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val select { background: var(--rv-tela-2, #1d2024); color: var(--rv-painel-tx); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val select { background-color: var(--rv-tela-2, #1d2024); color: var(--rv-painel-tx); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-doc[aria-selected="true"] { background: var(--rv-painel-cab); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) input::placeholder,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) textarea::placeholder { color: var(--rv-tx-off); opacity: 1; }

@@ -296,10 +296,11 @@
 .rv-params td.rv-p-val input[type="number"],
 .rv-params td.rv-p-val select {
   width: 100%; max-width: 100%; box-sizing: border-box; font-size: var(--t-mini); padding: 1px 3px;
-  background: var(--rv-tela); color: var(--rv-painel-tx);
+  background-color: var(--rv-tela); color: var(--rv-painel-tx);   /* ⚠ nunca o atalho `background`: zera a seta do select (ver bimbarraopcoes.css) */
   border: 1px solid transparent; border-radius: 0;
   font-family: inherit;
 }
+.rv-params td.rv-p-val select { padding-right: 22px; }   /* espaço da seta desenhada (app.css select:not(.cell)) */
 .rv-params td.rv-p-val input:hover, .rv-params td.rv-p-val select:hover { border-color: var(--rv-linha-forte); }
 .rv-params td.rv-p-val input:focus, .rv-params td.rv-p-val select:focus {
   border-color: var(--rv-foco); outline: none;
@@ -848,7 +849,7 @@
 .fe-mini img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
 .fe-b-pendente { background: #b45309; color: #fff; }
 .fe-ed label { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-mini); color: var(--rv-tx-fraco); }
-.fe-ed input, .fe-ed select, .fe-ed textarea { font-size: var(--t-micro); padding: 3px 6px; border: 1px solid var(--rv-linha); border-radius: 5px; background: var(--rv-painel-bg); color: var(--rv-painel-tx); min-width: 0; }
+.fe-ed input, .fe-ed select, .fe-ed textarea { font-size: var(--t-micro); padding: 3px 6px; border: 1px solid var(--rv-linha); border-radius: 5px; background-color: var(--rv-painel-bg); color: var(--rv-painel-tx); min-width: 0; }
 .fe-ed textarea { font-family: var(--fonte-num); }
 .fe-form { font-family: var(--fonte-num); }
 .fe-prev { position: relative; border: 1px solid var(--rv-linha); border-radius: 8px; overflow: hidden; margin-bottom: 8px; background: var(--rv-tela-2); }

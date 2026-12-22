@@ -497,7 +497,7 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-disc-menu { border-
 /* campos dentro do BIM escuro (busca do Navegador, valores de Propriedades) */
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) input:not([type="checkbox"]):not([type="radio"]),
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) select {
-  background: rgba(255,255,255,.06); color: #eaf0f7; border-color: rgba(255,255,255,.16);
+  background-color: rgba(255,255,255,.06);   /* ⚠ nunca o atalho `background`: zera a seta do select (ver bimbarraopcoes.css) */ color: #eaf0f7; border-color: rgba(255,255,255,.16);
 }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) select option { background: #0d1626; color: #eaf0f7; }
 

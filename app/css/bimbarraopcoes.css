@@ -27,10 +27,12 @@
 .bbo-campo { display: inline-flex; align-items: center; gap: 4px; color: var(--rv-tx-fraco); }
 .bbo-campo input, .bbo-campo select {
   height: 24px; padding: 0 4px; border: 1px solid var(--rv-linha-forte); border-radius: 3px;
-  background: var(--rv-tela); color: var(--rv-fita-tx); font-size: var(--t-micro); font-variant-numeric: tabular-nums;
+  /* ⚠ `background-color`, NUNCA o atalho `background` (22/12/2026): o atalho zerava a seta do select
+     (`select:not(.cell)` do app.css) e o repeat voltava a `repeat` — zigue-zague sobre o texto. */
+  background-color: var(--rv-tela); color: var(--rv-fita-tx); font-size: var(--t-micro); font-variant-numeric: tabular-nums;
 }
 .bbo-campo input { width: 4.5em; }
-.bbo-campo select { max-width: 8em; text-overflow: ellipsis; }
+.bbo-campo select { max-width: 8em; text-overflow: ellipsis; padding-right: 22px; }   /* espaço da seta (12px a 9px da borda) */
 .bbo-campo input:focus-visible, .bbo-campo select:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 0; }
 
 /* liga/desliga (Ortogonal, Snaps, Grade, Encadear) e os botões de forma */
