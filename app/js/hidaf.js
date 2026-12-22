@@ -232,6 +232,14 @@
     var Hsrc, alAviso = null;
     if (rede && num(al.carga_m, null) != null) Hsrc = num(al.carga_m, 0);   /* carga já calculada por outro motor (cota + p/ρg) */
     else if (rede) {
+      /* ⚠ 21/12/2026 (HID-R00 do Rogério: "pressão disponível da rede pública não informada" travava o cálculo): sem a pressão informada, quem chama
+         pode mandar uma PREMISSA declarada (al.pressaoPremissa_kpa + al.pressaoPremissaFonte) — o cálculo roda com ela e o aviso diz que é premissa a
+         confirmar com a concessionária. Sem premissa, a pendência de sempre. */
+      if (num(al.pressao_kpa, null) == null && num(al.pressaoPremissa_kpa, null) != null) {
+        al = JSON.parse(JSON.stringify(al)); al.pressao_kpa = num(al.pressaoPremissa_kpa, 0);
+        aviso(out.avisos, SIS, "aviso", "pressão da rede pública não informada: adotada a premissa de " + f2(al.pressao_kpa) + " kPa (" + (al.pressaoPremissaFonte || "premissa de projeto") + ") — confirmar com a concessionária", [], { texto: "informar a pressão disponível fornecida pela concessionária" });
+        if (typeof premissa === "function") premissa("pressão disponível da rede pública", f2(al.pressao_kpa) + " kPa — " + (al.pressaoPremissaFonte || "premissa de projeto") + "; confirmar com a concessionária");
+      }
       if (num(al.pressao_kpa, null) == null) { ctx.pendencia(al.chavePressao || "entrada.alimentacao.pressao_kpa", al.motivoSemPressao || "pressão disponível da rede pública não informada", NOME); out.status = "pendente"; return out; }
       Hsrc = nS.y + H.kpaParaM(num(al.pressao_kpa, 0), fluido.rho);
     } else if (num(al.nivelAgua, null) != null) Hsrc = num(al.nivelAgua, 0);

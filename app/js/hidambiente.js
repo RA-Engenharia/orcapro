@@ -246,6 +246,17 @@
      HidRede.gerar põe a 1ª caixa de inspeção) anda mais de 2 × a distância em linha reta e mais de 1,5 m além dela. Medido no traçado FINAL, depois do ajuste de
      encaixe (a medida antes do ajuste saía 0,2 m menor, e na caixa do 1º candidato — antes da troca por uma alternativa —: 1,24 m contra os 4,5 m do auditor).
      Refaz o ambiente UMA vez com par._lavDireto = os lavatórios que voltam; fica o refeito se ele liga, não ganha pendência e não deixa lavatório voltando */
+  /* o religar não pode deixar a edificação sem o tubo ventilador primário (js/hidventprimario.js refazer, revisão 22/12/2026) */
+  function ligarComTvp(e) {
+    var r = ligar(e);
+    if (!r || !r.ok || !Array.isArray(r.ops) || !e) return r;
+    var HVP = typeof global !== "undefined" && global.HidVentPrimario ? global.HidVentPrimario : (typeof require === "function" ? (function () { try { return require("./hidventprimario.js"); } catch (eV) { return null; } })() : null);
+    if (!HVP || !HVP.refazer) return r;
+    var x = null; try { x = HVP.refazer({ ops: e.ops, novas: r.ops, avaliarFam: e.avaliarFam, parametros: e.parametros }); } catch (eR) { x = { ops: [], pendencia: "ventilador primário: não consegui refazer depois do religar (" + (eR && eR.message ? eR.message : eR) + ")" }; }
+    if (x.ops.length) r.ops = r.ops.concat(x.ops);
+    if (x.texto || x.pendencia) { r.avisos = Array.isArray(r.avisos) ? r.avisos : []; r.avisos.push({ texto: x.pendencia || x.texto, chave: x.pendencia ? "vent.primario" : "vent.primario.refeito" }); }
+    return r;
+  }
   function ligar(e) {
     var r = ligarBase(e), par = (e && e.parametros) || {};
     /* o TQ AUTOMÁTICO no 1º lugar do shaft pode não deixar o ramal chegar (a caixa sifonada sem caminho livre até ele): como a sonda do
@@ -300,6 +311,9 @@
     if (aindaVolta) return ficaVolta("ligado direto, o caminho ainda dá a volta");
     /* M7: sem nenhuma caixa no ambiente, o aviso diz que o piso ficou sem ponto de lavagem */
     var semCx = !r2.caixaSifonada && !arr(r2.ops).some(function x(o) { return o && (o.op === "lote" ? arr(o.ops).some(x) : (o.op === "peca" && /^(caixa_sifonada|ralo_)/.test(String(o.peca)))); });
+    /* ⚠ REGRA DO RT (21/12/2026, HID-R00): área molhada com bacia SEMPRE com caixa sifonada. Ligar o lavatório direto tirava a caixa do cômodo
+       (o M7 só avisava): agora, se o refeito fica sem caixa, vale o traçado com a caixa (o lavatório vai até ela, com o aviso da volta). */
+    if (semCx && par.exigirCaixaSifonada !== false && (r.caixaSifonada || m.caixa)) return ficaVolta("ligado direto, o cômodo ficaria sem caixa sifonada — regra do projeto: área molhada sempre com caixa sifonada");
     /* a descida perto do fim do ramal: a junção de 45° a favor do fluxo não cabe ali e o tubo anda para trás antes de entrar. É melhor que a volta de antes, e fica dito */
     var giroD = m.lavs.filter(function (c) { if (ids.indexOf(c.id) < 0) return false; var oG = {}; caminhoPlantaEs(r2.ops, c, m.Pd, null, true, oG); return oG.giro > GIRO_VOLTA; }).map(function (c) { return c.id; });
     /* N1 da revisão 09/11/2026 (volta 2): a derivação andando para trás entra no ramal contra o fluxo (NBR 8160 4.2.5.5). Fica a volta de antes, com o motivo */
@@ -2586,6 +2600,9 @@
            terminal (lado seguro, com a redução no pé) — nunca um terminal inventado */
         var dnsT = arr(B.PECAS.terminal_ventilacao && B.PECAS.terminal_ventilacao.dns).map(Number).sort(function (a, b) { return a - b; }), dnTerm = dnsT.filter(function (d) { return d >= dnCol - EPS; })[0];
         if (dnTerm != null && dnTerm > dnCol + EPS) { dnCol = dnTerm; subiuTerm = true; }
+        /* ⚠ 21/12/2026 (decisão técnica, opção a): o tubo ventilador PRIMÁRIO DN 100 da edificação térrea NÃO sobe nesta coluna — DN 100 embutido na
+           parede de 15 cm não cabia e ficava a 8 cm da água fria. Ele nasce no coletor/subcoletor do lado de fora (NBR 8160 4.3.11) e sobe encostado à
+           fachada: js/hidventprimario.js, chamado no fim do Traçar (js/hidkitui.js). Esta coluna segue no DN da Tabela 2. */
         /* a coluna só sobe no DN do terminal porque o catálogo não tem terminal menor: dentro da parede ela segue no DN do ramal e a redução fica acima do teto. No DN 50 ela ficava rente à face, a 9,8 cm da água, e o dimensionamento já pedia DN 40 (revisão 09/11/2026) */
         var cortaCol = subiuTerm && cortarNoTeto(melhor);
         var colT = emitir(melhor, dnV, "ventilacao", dnCol), colB = null;
@@ -2921,7 +2938,7 @@
     return { y: teto.y, origem: teto.origem, continua: true, pend: { chave: "amb.cobertura", motivo: "o modelo não tem cobertura/telhado sobre o ambiente: o ventilador parou no teto (" + f2(teto.y) + " m) — prolongue até acima da cobertura (NBR 8160, 4.3.6)" } };
   }
 
-  var HidAmbiente = { VERSAO: 1, GEO_AMB: GEO_AMB, garantirAcliveVent: garantirAcliveVent, ligar: ligar, membros: membros, duplicados: duplicados, tipoDisp: tipoDisp, dispositivosFamilia: dispositivosFamilia, _int: { arvoreEsgoto: arvoreEsgoto, garantirArvore: garantirArvore, pendenciaBarraDireto: pendenciaBarraDireto, vivas: vivas, localCaixa: localCaixa, pecaCaixa: pecaCaixa, esperaFora: esperaFora, esperaDepoisDosAparelhos: esperaDepoisDosAparelhos, grafoEs: grafoEs, projParede: projParede, limpeza: limpeza, noPavimento: noPavimento, topoVentilacao: topoVentilacao, verticais: verticais } };
+  var HidAmbiente = { VERSAO: 1, GEO_AMB: GEO_AMB, garantirAcliveVent: garantirAcliveVent, ligar: ligarComTvp, membros: membros, duplicados: duplicados, tipoDisp: tipoDisp, dispositivosFamilia: dispositivosFamilia, _int: { arvoreEsgoto: arvoreEsgoto, garantirArvore: garantirArvore, pendenciaBarraDireto: pendenciaBarraDireto, vivas: vivas, localCaixa: localCaixa, pecaCaixa: pecaCaixa, esperaFora: esperaFora, esperaDepoisDosAparelhos: esperaDepoisDosAparelhos, grafoEs: grafoEs, projParede: projParede, limpeza: limpeza, noPavimento: noPavimento, topoVentilacao: topoVentilacao, verticais: verticais } };
   global.HidAmbiente = HidAmbiente;
   if (typeof module !== "undefined" && module.exports) module.exports = HidAmbiente;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

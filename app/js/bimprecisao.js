@@ -286,6 +286,21 @@
     if (fin(el.x) && fin(el.z)) { c = P(el.x, el.z); return { id: id, tipo: el.tipo || "ponto", centro: c, rotY: 0, cantos: [c], segs: [], pontos: [{ p: c, tipo: "no", id: id }], circs: circs }; }
     return null;
   }
+  /* ⚠ A PROJEÇÃO DO APARELHO NÃO TRAVA O GIRO DO TUBO (21/12/2026, o Rogério: "passando a tubulação em cima da projeção da pia, ele não deixa
+     eu virar o tubo no 45 — só viro depois que saio da projeção"). O ponto de snap "forte" (classe ≤ 1: canto, meio, perpendicular, interseção
+     da caixa da família) desligava a trava de ângulo no js/bimplantamodelar.js _ponto: em cima do desenho da louça sempre havia um desses a menos
+     de 12 px, e o tubo grudava na aresta da caixa em vez de seguir o 45°/90°. No TUBO (sub "inst"), o snap que vem da pegada de uma FAMÍLIA não
+     manda na direção: a trava vale; o snap continua só se cair na direção travada (o ponto de ligação do aparelho vem pelo conector, não daqui).
+     forteParaTrava(sub, sn, els, classe) → true = o snap manda (desliga a trava). */
+  function forteParaTrava(sub, sn, els, classe) {
+    if (!sn) return false;
+    var cl = (classe || CLASSE)[sn.sub || sn.tipo], forte = cl <= 1 || sn.tipo === "paralelo" || sn.tipo === "rastreamento";
+    /* o ponto de INSERÇÃO da família (centro da caixa sifonada, da caixa de inspeção, do ralo) continua forte: é onde o tubo deve chegar
+       (revisão item 6); só canto/meio/perpendicular/interseção da CAIXA da louça deixam de mandar */
+    if (!forte || sub !== "inst" || sn.id == null || sn.tipo === "insercao" || sn.tipo === "conector") return forte;
+    var daFamilia = (els || []).some(function (el) { return el && el.id === sn.id && el.tipo === "familia"; });
+    return !daFamilia;
+  }
   function media(pts) { var x = 0, z = 0; pts.forEach(function (p) { x += p.x; z += p.z; }); return pts.length ? P(x / pts.length, z / pts.length) : P(0, 0); }
 
   /* chaves do estado que NÃO são objetos com geometria (ou que já têm ramo próprio) */
@@ -1390,7 +1405,7 @@
   var ATALHOS_CMD = { EL: "elevar" };
 
   var BimPrecisao = {
-    TIPOS: TIPOS, CLASSE: CLASSE, ORDEM: ORDEM, EMPATE: EMPATE, ROTULO: ROTULO, GLIFO: GLIFO, FITA: FITA, ATALHOS: ATALHOS, ATALHOS_CMD: ATALHOS_CMD,
+    TIPOS: TIPOS, CLASSE: CLASSE, forteParaTrava: forteParaTrava, ORDEM: ORDEM, EMPATE: EMPATE, ROTULO: ROTULO, GLIFO: GLIFO, FITA: FITA, ATALHOS: ATALHOS, ATALHOS_CMD: ATALHOS_CMD,
     /* SNAPS COMPLETOS (14/10/2026) */
     GRUPOS: GRUPOS, PADRAO_TIPOS: PADRAO_TIPOS, tangentes: tangentes, quadrantes: quadrantes, centroide: centroide, circ3: circ3, meio2p: meio2p,
     naArco: naArco, direcoesPolares: direcoesPolares, geoDeLinhas: geoDeLinhas, dentroPoli: dentroPoli, CENTRO_SUB: { fundacao: 1, pilar: 1, "met-pilar": 1 },

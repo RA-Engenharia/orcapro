@@ -253,7 +253,8 @@
   var TEL_SUPORTE = [];
   function suporte(Ap, a, b, r, teto, comParapeito) {
     var s = -Infinity, x0 = Math.min(a.x, b.x) - r, x1 = Math.max(a.x, b.x) + r, z0 = Math.min(a.z, b.z) - r, z1 = Math.max(a.z, b.z) + r;
-    Ap.lajes.forEach(function (L) { if (L.topo <= teto + EPS && x1 >= L.x0 && x0 <= L.x1 && z1 >= L.z0 && z0 <= L.z1) s = Math.max(s, L.topo); });
+    var eLaje = 0;
+    Ap.lajes.forEach(function (L) { if (L.topo <= teto + EPS && x1 >= L.x0 && x0 <= L.x1 && z1 >= L.z0 && z0 <= L.z1) { if (L.topo > s) eLaje = num(L.espessura, 0); s = Math.max(s, L.topo); } });
     var sLaje = s;
     /* ⚠ N23 (25/10/2026) — PLATIBANDA NÃO É APOIO. A parede que NASCE sobre a laje do trecho e sobe acima dela (platibanda, mureta, peitoril
        da área técnica) é atravessada com passante, como o barrilete já fazia quando a caixa ficava abaixo do topo dela. Antes, com a caixa
@@ -264,7 +265,7 @@
     /* 27/10/2026 (nada sobre o telhado): a parede cujo topo passa da face de baixo do telhado naquele ponto FURA a cobertura (platibanda, oitão): o
        barrilete não corre em cima dela — passa por baixo da telha, atravessando a parede com passante (avisado) */
     var tMeio = TEL_SUPORTE.length && HR().telhadoAbaixoDe ? HR().telhadoAbaixoDe(TEL_SUPORTE, (a.x + b.x) / 2, (a.z + b.z) / 2) : null;
-    Ap.paredes.forEach(function (w) { if (w.topo > teto + EPS) return; if (tMeio && w.topo > tMeio.y - GEO_BAR.folgaTelhado) return; if (!comParapeito && sLaje > -Infinity && w.base >= sLaje - TOL_PAR && w.topo > sLaje + TOL_PAR) return;
+    Ap.paredes.forEach(function (w) { if (w.topo > teto + EPS) return; if (tMeio && w.topo > tMeio.y - GEO_BAR.folgaTelhado) return; if (!comParapeito && sLaje > -Infinity && w.base >= sLaje - eLaje - TOL_PAR && w.topo > sLaje + TOL_PAR) return;   /* ⚠ 21/12: a platibanda que nasce no TOPO DA PAREDE (base na face de baixo da laje apoiada nela) também — antes só a que nascia sobre a laje */
       if (segSeg({ x: a.x, y: 0, z: a.z }, { x: b.x, y: 0, z: b.z }, { x: w.p1.x, y: 0, z: w.p1.z }, { x: w.p2.x, y: 0, z: w.p2.z }) <= w.esp / 2 + r) s = Math.max(s, w.topo); });
     /* idem a peça ACIMA da laje (terça, pontalete, viga da estrutura do telhado, com a face de baixo acima do topo da laje): o barrilete
        passa POR BAIXO dela, apoiado na laje — antes ela virava o apoio quando a caixa elevada punha o teto acima dela */
@@ -1462,13 +1463,24 @@
       }
       return topoMax < P2.y - FOLGA_LIMITE ? { id: id0, topo: topoMax } : null;
     }
+    /* 22/12/2026: a saída livre não passa por cima da PONTA de outro tubo (o toco da saída/2ª saída nasce na face da caixa): o conflito() trata a
+       ponta no meio do segmento como tê ("ligado") e deixava a limpeza correr sobre a saída — a saída ficava sem ligação e o Traçar era recusado */
+    function cruzaPonta(a, b, r, ign) {
+      var todos = existentes.concat(novos);
+      for (var i = 0; i < todos.length; i++) {
+        var Tq = todos[i]; if (Tq.volume || (ign && ign(Tq))) continue;
+        for (var k = 0; k < 2; k++) { var q = k ? Tq.b : Tq.a; if (d3(q, a) > TOL && d3(q, b) > TOL && segSeg(q, q, a, b) < r + num(Tq.r, 0)) return true; }
+      }
+      return false;
+    }
+    function conflitoLivre(a, b, r, ign) { return conflito(a, b, r, ign, true) || cruzaPonta(a, b, r, ign); }
     function saidaLivre(parte, y0s, r, dn, rotulo, decl1, minLh) {
       var escolha = null;
       var dirsT = TEL.length ? dirs0() : cand;
       /* B3 (06/11/2026): com a espera no prumo do ponto a 2ª saída muda de lado e tirava a fachada da rua das direções (longeDe u2): o telhado
          só dessa face ficava sem receber a limpeza. As direções de perto do tubo da 2ª saída/entrada entram DEPOIS, só se as outras não acham
          telhado (o conflito() abaixo ainda barra o que esbarra no tubo) — antes escolhe-se como sempre. */
-      var restoT = TEL.length ? dirs.filter(function (d) { return dirsT.indexOf(d) < 0; }) : [];
+      var restoT = TEL.length ? dirs.filter(function (d) { return dirsT.indexOf(d) < 0 && longeDe(d, u); }) : [];
       for (var pass = 0; pass < 2; pass++) {
       if (pass === 1) { if (escolha || !restoT.length) break; dirsT = restoT; }
       for (var ic = 0; ic < dirsT.length; ic++) {
@@ -1476,7 +1488,7 @@
         var d = dirsT[ic], Rf = Rface + r, Pc = P3(cx.c.x + d.x * Rf, y0s, cx.c.z + d.z * Rf), Lh0 = Math.max(GEO_BAR.saidaLivre, distFace(d) - Rf + GEO_BAR.saidaLivre);
         if (!TEL.length) {
           var P1 = P3(Pc.x + d.x * Lh0, y0s - decl1 * Lh0, Pc.z + d.z * Lh0), P2 = P3(P1.x, P1.y - GEO_BAR.quedaLivre, P1.z);
-          if (conflito(Pc, P1, r, ignCaixa, true) || conflito(P1, P2, r, null, true)) continue;
+          if (conflitoLivre(Pc, P1, r, ignCaixa) || conflito(P1, P2, r, null, true)) continue;
           escolha = { d: d, Pc: Pc, P1: P1, P2: P2, tel: null };
           break;
         }
@@ -1489,7 +1501,7 @@
           for (var Lh = rm.M ? GEO_BAR.saidaLivre : Math.max(GEO_BAR.saidaLivre, minLh || 0); Lh <= GEO_BAR.alcanceDescarga + EPS; Lh += GEO_BAR.passoDescarga) {
             var Q1 = P3(base.x + dF.x * Lh, y0s - desc0 - decl1 * Lh, base.z + dF.z * Lh), Q2 = P3(Q1.x, Q1.y - GEO_BAR.quedaLivre, Q1.z), pz = pouso(Q2);
             if (!pz) continue;
-            var cfD = (rm.M ? conflito(Pc, rm.M, r, ignCaixa, true) : false) || conflito(rm.M || Pc, Q1, r, rm.M ? null : ignCaixa, true) || conflito(Q1, Q2, r, null, true);
+            var cfD = (rm.M ? conflitoLivre(Pc, rm.M, r, ignCaixa) : false) || conflitoLivre(rm.M || Pc, Q1, r, rm.M ? null : ignCaixa) || conflito(Q1, Q2, r, null, true);
             if (cfD) break;   /* esbarrou antes de chegar a um telhado: este ramo não serve */
             var cd = { d: d, dF: dF, Pc: Pc, M: rm.M, P1: Q1, P2: Q2, tel: pz, rua: daRua(dF), L: Lh + (rm.M ? GEO_BAR.afastaL : 0) };
             if (!escolha || (escolha.rua && !cd.rua) || (escolha.rua === cd.rua && cd.L < escolha.L - EPS)) escolha = cd;
@@ -1503,7 +1515,7 @@
         for (var ic2 = 0; ic2 < cand.length && !escolha; ic2++) {
           var d2c = cand[ic2], Rf2 = Rface + r, Pc2 = P3(cx.c.x + d2c.x * Rf2, y0s, cx.c.z + d2c.z * Rf2), Lh2 = Math.max(GEO_BAR.saidaLivre, distFace(d2c) - Rf2 + GEO_BAR.saidaLivre);
           var R1 = P3(Pc2.x + d2c.x * Lh2, y0s - decl1 * Lh2, Pc2.z + d2c.z * Lh2), R2 = P3(R1.x, R1.y - GEO_BAR.quedaLivre, R1.z);
-          if (!(conflito(Pc2, R1, r, ignCaixa, true) || conflito(R1, R2, r, null, true))) escolha = { d: d2c, dF: d2c, Pc: Pc2, M: null, P1: R1, P2: R2, tel: null, semTelhado: true };
+          if (!(conflitoLivre(Pc2, R1, r, ignCaixa) || conflito(R1, R2, r, null, true))) escolha = { d: d2c, dF: d2c, Pc: Pc2, M: null, P1: R1, P2: R2, tel: null, semTelhado: true };
         }
       }
       if (!escolha) return null;
@@ -1514,7 +1526,9 @@
       if (tm) novos.push({ a: escolha.M, b: escolha.P1, r: r, sistema: "agua_fria", id: tm.id });
       return { t1: t1, tm: tm, t2: t2, d: escolha.d, fim: escolha.P2, telhado: escolha.tel, daRua: !!escolha.rua, semTelhado: !!escolha.semTelhado };
     }
-    function dirs0() { return dirs.filter(function (d) { return longeDe(d, ue) && longeDe(d, u2); }); }
+    /* 22/12/2026: nunca na direção da SAÍDA de consumo (u): a linha da limpeza corria por cima do toco da saída (a ponta dele no meio da limpeza
+       passava por "tê" no conflito()) e a saída da caixa ficava sem ligação — o Traçar era recusado (água fria sem caixa) */
+    function dirs0() { return dirs.filter(function (d) { return longeDe(d, u) && longeDe(d, ue) && longeDe(d, u2); }); }
     var yX = cx.E && sep != null ? r4(cx.E.y - sep - rE - rX) : r4(cx.yb + cx.H * 0.8);   // hid:ok sem a entrada/a tabela: 80 % da altura (com a pendência abaixo)
     if (!cx.E || sep == null) pend("bar.extravasor_cota", nome + ": a cota do extravasor saiu de 80 % da altura (sem o ponto de entrada da família ou sem a Tabela 1 da separação atmosférica, NBR 5626:2020 6.15) — confira com o fabricante", [cx.id]);
     /* N23 (26/10/2026, referências Fortlev/Tigre do Rogério): o EXTRAVASOR (ladrão) sai pelo mesmo lado da limpeza, desce e entra num tê

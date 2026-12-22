@@ -240,7 +240,7 @@
         return { id: p.id, nome: txt(p.nome) || txt(p.id), x: p.x, z: p.z, s: v ? v.s : 0, tampa: tampa, prof: prof, fundo: prof == null ? null : tampa - prof };
       }).sort(function (a, b) { return a.s - b.s; });
       var ultimo = col[col.length - 1], ponta = { x: ultimo.p2.x, z: ultimo.p2.z, y: ultimo.p2.y, s: s };
-      out.push({ id: L.id, nome: txt(L.nome), cotaTerreno: L.cotaTerreno, caixas: caixas, trechos: trechos, vertices: vert, comprimento_m: s, ligacao: { x: ponta.x, z: ponta.z, y: ponta.y, s: s, livre: ultimo.continua === "p2", cotaPublica: null } });
+      out.push({ id: L.id, nome: txt(L.nome), cotaTerreno: L.cotaTerreno, caixas: caixas, trechos: trechos, vertices: vert, comprimento_m: s, ligacao: { x: ponta.x, z: ponta.z, y: ponta.y, s: s, livre: ultimo.continua === "p2", dn: fin(ultimo.dn) ? ultimo.dn : null, cotaPublica: fin(L.cotaRedePublica) ? L.cotaRedePublica : null } });
     });
     return out.length ? out : null;
   }
@@ -345,10 +345,24 @@
     else if (lT.length) tabela(D, x + tC.w + h * 3, y, CAB_TRECHOS, lT, ap, { dir: function (i) { return i > 0; }, vermelho: vermelhoTrecho });
     void a;
   }
+  /* PREMISSA DA COTA DA REDE PÚBLICA (21/12/2026): escrita na folha, com o número que o modelo dá. Sem a cota informada (op hidRede
+     cotaRedePublica), a premissa é a que o projeto adota: a rede recebe o ramal predial ABAIXO da geratriz inferior da espera da saída
+     — nunca uma cota inventada; o ponto e a cota reais ficam a confirmar com a concessionária. Informada e ACIMA da espera: aviso. */
+  /* ligacao.y = p2.y do último trecho = cota do EIXO do tubo (convenção do BimInst: p1/p2 são o eixo); a geratriz inferior = eixo − DN/2
+     (o mesmo critério do teste da rede, fundo da caixa ≤ geratriz — tools/test-hid-rede-barrilete.js [4]) */
+  function notaLigacao(R) {
+    var lg = (R && R.ligacao) || {}, g = fin(lg.y) && fin(lg.dn) ? lg.y - lg.dn / 2000 : null, f = function (v) { return br(v, 2); };
+    if (g == null) return "Cota e ponto da rede pública: não constam do modelo - confirmar com a concessionária antes da execução.";
+    if (fin(lg.cotaPublica)) {
+      if (lg.cotaPublica > g - 1e-4) return "ATENÇÃO: rede pública informada na cota " + f(lg.cotaPublica) + " m, acima da geratriz inferior da saída (" + f(g) + " m) - o ramal predial não escoa por gravidade; rever com a concessionária.";
+      return "Premissa: rede pública com geratriz inferior na cota " + f(lg.cotaPublica) + " m (informada); saída do coletor com geratriz inferior em " + f(g) + " m. Confirmar com a concessionária antes da execução.";
+    }
+    return "Premissa adotada: a rede pública recebe o ramal predial abaixo da cota " + f(g) + " m (geratriz inferior da saída do coletor), descontada a declividade do ramal até ela. Cota e ponto reais não constam do modelo - confirmar com a concessionária antes da execução.";
+  }
   /* c.redeExt: a linha da rede (redeExterna()); c.redePag: { k, n, ini, fim } */
   function folhaRedeExterna(c, api) {
     var D = c.D, a = c.geo.area, R = c.redeExt, h = K.letra, pg = c.redePag || { k: 0, n: 1, ini: 0, fim: 1e9 }, L = layoutRede(R, a, api.titulo, api), P = L.P;
-    var nota = "Cota e ponto da rede pública: não constam do modelo - confirmar com a concessionária antes da execução.";
+    var nota = notaLigacao(R);
     if (pg.k > 0) {
       c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Continuação dos quadros da rede externa - cotas em m");
       quadrosRede(D, c, api, L, a.x + 4, L.yTop + h * 1.2, pg, a);
@@ -423,7 +437,7 @@
     nosCriticos: nosCriticos, textoNo: textoNo, rotulosDosNos: rotulosDosNos,
     tubosQueda: tubosQueda, uhcPorParte: uhcPorParte, textoTQ: textoTQ, textoUhc: textoUhc,
     numeracaoConexoes: numeracaoConexoes,
-    redeExterna: redeExterna,
+    redeExterna: redeExterna, notaLigacao: notaLigacao,
     folhaPontos: folhaPontos, folhaRedeExterna: folhaRedeExterna, _dep: dep
   };
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasAnalista;

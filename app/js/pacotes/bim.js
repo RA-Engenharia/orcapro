@@ -16233,7 +16233,7 @@ var MODOS = { por_baixo: 1, atravessar: 1 };
 function valida(o) {
 if (!o || o.op !== "hidRede") return undefined;
 return o.id != null && Array.isArray(o.pontos) && o.pontos.length >= 2 && o.pontos.length <= 200 && o.pontos.every(function (p) { return p && fin(p.x) && fin(p.z); }) &&
-(o.baldrame == null || !!MODOS[o.baldrame]) && (o.cotaTerreno == null || fin(o.cotaTerreno));
+(o.baldrame == null || !!MODOS[o.baldrame]) && (o.cotaTerreno == null || fin(o.cotaTerreno)) && (o.cotaRedePublica == null || fin(o.cotaRedePublica));
 }
 var Ext = {
 nome: "hidRede",
@@ -16244,6 +16244,7 @@ if (o.op === "hidRede") {
 if (!valida(o)) return false;
 M.porId[o.id] = { id: o.id, pontos: o.pontos.map(function (p) { return { x: num(p.x, 0), z: num(p.z, 0) }; }), baldrame: o.baldrame || "por_baixo",
 cotaTerreno: o.cotaTerreno == null ? null : num(o.cotaTerreno, 0), nome: o.nome ? String(o.nome).slice(0, 60) : "" };
+if (fin(o.cotaRedePublica)) M.porId[o.id].cotaRedePublica = o.cotaRedePublica;
 if (typeof o.autoSig === "string") M.porId[o.id].autoSig = o.autoSig.slice(0, 24);
 if (o.lateral === true) M.porId[o.id].lateral = true;
 if (M.ordem.indexOf(o.id) < 0) M.ordem.push(o.id);
@@ -16509,6 +16510,13 @@ return { id: id, tipo: el.tipo || "poligono", centro: c, rotY: num(el.rotY, 0), 
 }
 if (fin(el.x) && fin(el.z)) { c = P(el.x, el.z); return { id: id, tipo: el.tipo || "ponto", centro: c, rotY: 0, cantos: [c], segs: [], pontos: [{ p: c, tipo: "no", id: id }], circs: circs }; }
 return null;
+}
+function forteParaTrava(sub, sn, els, classe) {
+if (!sn) return false;
+var cl = (classe || CLASSE)[sn.sub || sn.tipo], forte = cl <= 1 || sn.tipo === "paralelo" || sn.tipo === "rastreamento";
+if (!forte || sub !== "inst" || sn.id == null || sn.tipo === "insercao" || sn.tipo === "conector") return forte;
+var daFamilia = (els || []).some(function (el) { return el && el.id === sn.id && el.tipo === "familia"; });
+return !daFamilia;
 }
 function media(pts) { var x = 0, z = 0; pts.forEach(function (p) { x += p.x; z += p.z; }); return pts.length ? P(x / pts.length, z / pts.length) : P(0, 0); }
 var CHAVES_FORA = { removidosIfc: 1, removidosIfcInfo: 1, invalidas: 1, orfas: 1, cotas: 1, anotacoes: 1 };
@@ -17397,7 +17405,7 @@ var ATALHOS = { MV: "mover", CO: "copiar", MM: "espelhar", RO: "girar", AR: "mat
 AL: "alinhar", OF: "deslocar", TR: "aparar", SL: "dividir", PN: "fixar", UP: "desafixar", CS: "similar", MA: "corresp-tipo", RE: "escala", PT: "pintar" };
 var ATALHOS_CMD = { EL: "elevar" };
 var BimPrecisao = {
-TIPOS: TIPOS, CLASSE: CLASSE, ORDEM: ORDEM, EMPATE: EMPATE, ROTULO: ROTULO, GLIFO: GLIFO, FITA: FITA, ATALHOS: ATALHOS, ATALHOS_CMD: ATALHOS_CMD,
+TIPOS: TIPOS, CLASSE: CLASSE, forteParaTrava: forteParaTrava, ORDEM: ORDEM, EMPATE: EMPATE, ROTULO: ROTULO, GLIFO: GLIFO, FITA: FITA, ATALHOS: ATALHOS, ATALHOS_CMD: ATALHOS_CMD,
 GRUPOS: GRUPOS, PADRAO_TIPOS: PADRAO_TIPOS, tangentes: tangentes, quadrantes: quadrantes, centroide: centroide, circ3: circ3, meio2p: meio2p,
 naArco: naArco, direcoesPolares: direcoesPolares, geoDeLinhas: geoDeLinhas, dentroPoli: dentroPoli, CENTRO_SUB: { fundacao: 1, pilar: 1, "met-pilar": 1 },
 projReta: projReta, distPontoSeg: distPontoSeg, intersecaoSegs: intersecaoSegs, intersecaoRetas: intersecaoRetas, raioSeg: raioSeg,
@@ -245262,7 +245270,7 @@ lista = R.snapTodos(cur, this._geo(id), { tol: tol, tipos: T, ref: base.snap, gr
 cic = R.escolherCiclo(st.ciclo, lista, ev && isFinite(ev.clientX) ? { x: ev.clientX, y: ev.clientY } : null, false);
 sn = cic.sn;
 }
-var q = sn ? P(sn.p.x, sn.p.z) : cur, forte = !!(sn && R && (R.CLASSE[sn.sub || sn.tipo] <= 1 || sn.tipo === "paralelo" || sn.tipo === "rastreamento")), aj = null;
+var q = sn ? P(sn.p.x, sn.p.z) : cur, forte = !!(sn && R && (R.forteParaTrava ? R.forteParaTrava(sub, sn, (this._geo(id) || {}).els, R.CLASSE) : (R.CLASSE[sn.sub || sn.tipo] <= 1 || sn.tipo === "paralelo" || sn.tipo === "rastreamento"))), aj = null;
 if (base.ang && Bo && !forte) {
 var daGrade = !sn || sn.tipo === "grade";
 aj = Bo.ajustarPontoCom(base.ang, daGrade ? cur : q, cfg, !!(ev && ev.shiftKey));

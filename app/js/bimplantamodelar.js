@@ -390,7 +390,7 @@
         cic = R.escolherCiclo(st.ciclo, lista, ev && isFinite(ev.clientX) ? { x: ev.clientX, y: ev.clientY } : null, false);
         sn = cic.sn;
       }
-      var q = sn ? P(sn.p.x, sn.p.z) : cur, forte = !!(sn && R && (R.CLASSE[sn.sub || sn.tipo] <= 1 || sn.tipo === "paralelo" || sn.tipo === "rastreamento")), aj = null;   /* o paralelo e a guia do rastreamento mandam na direção (não a trava) */
+      var q = sn ? P(sn.p.x, sn.p.z) : cur, forte = !!(sn && R && (R.forteParaTrava ? R.forteParaTrava(sub, sn, (this._geo(id) || {}).els, R.CLASSE) : (R.CLASSE[sn.sub || sn.tipo] <= 1 || sn.tipo === "paralelo" || sn.tipo === "rastreamento"))), aj = null;   /* ⚠ no TUBO a projeção da louça não trava o giro (bimprecisao forteParaTrava) */   /* o paralelo e a guia do rastreamento mandam na direção (não a trava) */
       if (base.ang && Bo && !forte) {
         /* o ponto da GRADE não entra na trava: projetar o nó da grade na direção travada dá um
            comprimento quebrado (2,97 m). Trava o CURSOR e o comprimento anda no passo da grade.

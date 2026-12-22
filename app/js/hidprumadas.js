@@ -81,7 +81,11 @@
   function colunasAF(trechosAF, minimo, KK) {
     KK = KK || K;
     var tol = num(KK.tolNo_m, K.tolNo_m), real = num(KK.colunaRealMin_m, K.colunaRealMin_m), eps = num(KK.eps, K.eps);
-    var vert = arr(trechosAF).filter(function (t) { return t.vertical; });
+    /* ⚠ (21/12/2026, HID-R00 do RT: "3 colunas DN 50 para 2 aparelhos") as peças da CAIXA — tomada, respiro (ventilação do barrilete), extravasor,
+       limpeza e alimentação da boia (js/hidbarrilete.js: bar-<caixa>-<parte>-n) — não são coluna nem sub-ramal: o respiro vertical de 1,09 m virava
+       "SR-n DN 50" e, mais longo, "AF-n" na prancha */
+    var AUX_CAIXA = /^bar-.+-(tomada|ventilacao|extravasor|limpeza|alimentacao|saida)-\d+b?$/;
+    var vert = arr(trechosAF).filter(function (t) { return t.vertical && !AUX_CAIXA.test(String(t.id)); });
     var lista = cadeias(vert, tol, KK).filter(function (c) { return c.L >= minimo - eps; });
     lista.sort(porXZ);
     var out = {}, nC = 0, nS = 0, yTopo = -Infinity;

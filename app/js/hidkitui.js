@@ -837,6 +837,11 @@
          traçados sem ele (a coluna dele não vira "coluna de água fria" do ambiente) e no fim (e3) ele é refeito: Traçar de novo = o mesmo */
       var HBR = dep("HidBarrilete"); if (!HBR && typeof require === "function") { try { HBR = require("./hidbarrilete.js"); } catch (eRb) { HBR = null; } }   /* Node (testes): o motor pelo require */
       if (HBR) HBR.anteriores(K.achatar(c.ops)).forEach(function (idB) { ops.push({ op: "apagar", id: idB }); });
+      /* ⚠ o TVP anterior (js/hidventprimario.js) também sai no COMEÇO: se ficasse, os cômodos e a rede eram traçados desviando dele e o
+         Traçar de novo mudava a rede (test-hid-ta-refazer [9]: 112 → 113 tubos). O lugar dele vai como PREFERIDO para a proposta do fim:
+         valendo ainda, o TVP volta no mesmo lugar e com o mesmo id (revisão 21/12, item C) */
+      var vpAnteriores = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && (t.ventPrimario || /^vprim-/.test(String(t.id))); });
+      vpAnteriores.forEach(function (t) { ops.push({ op: "apagar", id: t.id }); arr(est.instalacoes.pecas).forEach(function (p) { if (String(p.id) === String(t.id) + "-terminal") ops.push({ op: "apagar", id: p.id }); }); });
       /* o aparelho fora de um ambiente (o modelo TEM ambientes): liga pelos vizinhos à vista, mas avisa */
       if (arr(est.ambientes).some(function (a) { return a && a.calc && arr(a.calc.contorno).length >= 3; }))   // hid:ok polígono tem 3+ vértices
         esc0.aparelhos.forEach(function (id) { var f = porId[id]; if (f && !K._int.ambienteDe(est, f)) avisos.push({ texto: "O " + U._nomeAp(f) + " está fora de um ambiente: liguei com os aparelhos vizinhos à vista. Desenhe o ambiente (Arquitetura › Ambiente) para garantir o cômodo.", elementos: [id] }); });
@@ -1173,6 +1178,7 @@
       }
       /* DESENHO = CÁLCULO (#87, 11/12/2026): o dn dos trechos do lote sai igual ao calculado (U._igualarDn); sem isto o orçamento saía com o DN do desenho */
       var rDn = U._igualarDn(c, ops);
+      try { var CUa = dep("HidCalcUI"), avA = CUa && CUa.avisoAlimentacao ? CUa.avisoAlimentacao() : null; if (avA) avisos.push({ texto: avA, elementos: [] }); } catch (eAa) {}   /* a migração da origem da água é dita (revisão item 5) */
       if (rDn && rDn.ok) { resumo.dnAjustados = rDn.alterados.length; if (rDn.alterados.length) { try { resumo.dns = U._resumo(c, ops).dns; } catch (eRs) {} } }   /* o cartão mostra os DN finais */
       else if (rDn) pendencias.push({ chave: "ta.dn_coerente", texto: rDn.motivo + " Rode o Dimensionar e use Aplicar diâmetros antes de emitir o memorial.", elementos: [] });
       if (rDn && rDn.ok && rDn.afMotivo) pendencias.push({ chave: "ta.dn_agua_fria", texto: "Diâmetros de água fria não dimensionados: " + rDn.afMotivo + " — os tubos de água fria ficam com o DN do desenho até o cálculo rodar (informe a alimentação e use Dimensionar › Aplicar diâmetros).", elementos: [] });
@@ -1200,6 +1206,40 @@
       } catch (eHB) { pendencias.push({ chave: "ta.hidromassagem", texto: "Hidromassagem: não consegui conferir a banheira (" + (eHB && eHB.message ? eHB.message : eHB) + ") — confira à mão", elementos: [] }); }
       /* o aclive mínimo da ventilação horizontal garantido sobre as ops FINAIS (js/hidambiente.js garantirAcliveVent) */
       try { var HAv = dep("HidAmbiente"); if (HAv && HAv.garantirAcliveVent) { var pAv = []; HAv.garantirAcliveVent(K.achatar(ops), null, { estado: c.estado, pendencias: pAv }); pAv.forEach(function (p) { pendencias.push(p); }); } } catch (eAv) { /* sem a garantia o traçado segue como estava */ }
+      /* ⚠ INVARIANTES DO TRAÇADO (21/12/2026, HID-R00 do Rogério — js/hidtracoinv.js): área molhada sem caixa sifonada, sem ventilação, esgoto que se
+         divide ou fecha anel, trecho sem declividade, ponto de água fria sem ligação até a caixa d'água → o Traçar RECUSA com o motivo nomeado. Antes o
+         cômodo que não fechava ficava "como estava" e o plano saía ok: a prévia aplicava um projeto incompleto como se estivesse pronto. */
+      /* ⚠ TUBO VENTILADOR PRIMÁRIO DN 100 (21/12/2026, decisão do RT, NBR 8160 4.3.11): em térrea com bacia ele nasce no subcoletor do lado de FORA
+         e sobe encostado à fachada — não dentro da parede hidráulica de 15 cm, onde o DN 100 ficava a 8 cm da água fria. Sem lugar → pendência nomeada
+         e o validador (I6) recusa o traçado. */
+      try {
+        var HVP = dep("HidVentPrimario"); if (!HVP && typeof require === "function") { try { HVP = require("./hidventprimario.js"); } catch (eVp0) { HVP = null; } }
+        var HTIb = dep("HidTracoInv") || (typeof require === "function" ? (function () { try { return require("./hidtracoinv.js"); } catch (eX) { return null; } })() : null);
+        var umPav = HTIb && HTIb.terreoComBacia ? HTIb.terreoComBacia(BE.aplicar(c.ops), esc0.aparelhos) : false;
+        /* ventiladorPrimario:false existe só para o controle negativo do teste: sem o primário o I6 recusa o traçado do mesmo jeito */
+        var parVp = U.parametros() || {};
+        if (HVP && umPav && parVp.ventiladorPrimario !== false) {
+          var rVp = HVP.propor({ estado: BE.aplicar(c.ops.concat([{ op: "lote", id: "previa-vp", ops: ops }])), avaliarFam: c.avaliarFam, parametros: parVp, anteriores: vpAnteriores, esperas: (function () { var m = {}; K.achatar(c.ops.concat(ops)).forEach(function (o) { if (o && o.op === "trecho" && o.id != null) { if (o.esperaOriginal) m[String(o.id)] = o.esperaOriginal; else delete m[String(o.id)]; } }); return m; })() });
+          if (rVp.ok && rVp.ops.length) {
+            /* ⚠ a MARCA do cômodo (amb) do subcoletor vem das OPS — o estado não guarda o amb do trecho. Sem ela, o Alinhar/Religar do cômodo
+               refazia o subcoletor e deixava o TVP com o pé fora dele (ponta solta; test-bim-alinhar-inst [3], 21/12) */
+            var opTom = {}; K.achatar(c.ops.concat(ops)).forEach(function (o) { if (o && o.op === "trecho" && o.id != null) opTom[String(o.id)] = o; });
+            rVp.ops.forEach(function (o) { var tm = o.op === "trecho" ? o.tomada : null, base = tm != null ? opTom[String(tm)] : null; if (o.op === "peca" && rVp.trecho) { var tr = rVp.ops.filter(function (x) { return x.op === "trecho" && x.id === rVp.trecho; })[0]; base = tr && tr.tomada != null ? opTom[String(tr.tomada)] : null; }
+              if (base && base.amb != null && o.op !== "apagar") { o.amb = base.amb; o.ambParte = "ventilacao_primaria"; } });
+            rVp.ops.forEach(function (o) { ops.push(o); }); avisos.push({ texto: rVp.texto, elementos: [rVp.trecho], acao: null }); if (rVp.pendencia) pendencias.push({ chave: "vent.primario.terminal", texto: rVp.pendencia, elementos: [rVp.trecho] }); }
+          else if (!rVp.ok && rVp.pendencia) { rVp.ops.forEach(function (o) { ops.push(o); }); pendencias.push({ chave: "vent.primario", texto: rVp.pendencia, elementos: [] }); }
+        }
+      } catch (eVp) { pendencias.push({ chave: "vent.primario", texto: "ventilador primário: não consegui propor (" + (eVp && eVp.message ? eVp.message : eVp) + ")", elementos: [] }); }
+      var HTI = dep("HidTracoInv"); if (!HTI && typeof require === "function") { try { HTI = require("./hidtracoinv.js"); } catch (eTi) { HTI = null; } }
+      if (!HTI) return { ok: false, erro: "Traçado recusado: o validador do traçado (hidtracoinv.js) não carregou — sem ele o sistema não garante caixa sifonada, ventilação e água fria ligada.", escopo: esc0, pendencias: pendencias, avisos: avisos };
+      var inv = HTI.validar({ estado: BE.aplicar(c.ops.concat([{ op: "lote", id: "previa-inv", ops: ops }])), avaliarFam: c.avaliarFam, ambientes: ambs, aparelhos: esc0.aparelhos, novos: (function () { var m = {}; (function v(L) { arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") v(o.ops); else if (o.op === "trecho" && o.id != null) { m[String(o.id)] = 1; m[String(o.id) + "b"] = 1; } }); })(ops); return m; })() });
+      if (!inv.ok && typeof process !== "undefined" && process.env && process.env.HID_INV_LOG) console.error("INV-RECUSA: " + inv.falhas.map(function (f) { return f.texto; }).join(" | "));
+      /* a porta dos TESTES DE MOTOR que medem a geometria intermediária (barrilete com espera fora, etc.): U._aceitarIncompleto devolve o plano marcado
+         `incompleto` com as faltas. A tela NUNCA liga isto — no produto o projeto incompleto é recusado */
+      /* a porta só existe em Node (testes): no navegador nunca há "aceitar incompleto" (revisão item 7) */
+      var portaTeste = typeof window === "undefined" && !!(U._aceitarIncompleto || global.__hidAceitarIncompleto);
+      if (!inv.ok && portaTeste) pendencias.push({ chave: "inv.incompleto", texto: "PROJETO INCOMPLETO (teste): " + inv.falhas.map(function (f) { return f.texto; }).join(" · "), elementos: [] });
+      if (!inv.ok && !portaTeste) return { ok: false, recusado: true, invariantes: inv.falhas, erro: "Traçado recusado (projeto incompleto não é entregue): " + inv.falhas.slice(0, 4).map(function (f) { return f.texto; }).join(" · ") + (inv.falhas.length > 4 ? " · e mais " + (inv.falhas.length - 4) : "") + ". Corrija o que está nomeado (mova o aparelho, abra espaço para a caixa sifonada/ventilação, ligue a caixa d'água) e trace de novo.", escopo: esc0, pendencias: pendencias, avisos: avisos, ambientes: ambs };   // hid:ok até 4 motivos no texto
       return { ok: true, ops: ops, resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c) };
       }
       if (opcoes._passos) return { passos: true, n: esc0.aparelhos.length, passo: function (k) { passoSeed(esc0.aparelhos[k]); }, concluir: concluir };

@@ -15327,6 +15327,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   }
   // ---- v1.1.82: desenho com orto e ângulo predefinido ----
   // ajusta o 2º ponto pela trava orto (botão OU Shift) e pelos ângulos predefinidos
+  /* ⚠ 21/12/2026 (o Rogério: "em cima da projeção da pia o tubo não vira no 45"): no TUBO, o snap que vem da caixa de uma FAMÍLIA (louça)
+     não ganha da trava de ângulo — a mesma regra da planta (js/bimprecisao.js forteParaTrava) */
+  function snapDaLoucaNoTubo(uB) {
+    if (edit.sub !== 'inst' || !uB || uB.id == null || !window.BimPrecisao || !BimPrecisao.forteParaTrava) return false;
+    var est = null; try { est = window.BIM && window.BIM.editarEstado ? window.BIM.editarEstado().estado : null; } catch (e) { est = null; }
+    var els = ((est && est.familias) || []).map(function (f) { return { id: f.id, tipo: 'familia' }; });
+    return !BimPrecisao.forteParaTrava('inst', uB, els);
+  }
   function editAjustarPonto(p, ev) {
     if (!edit.p1 || !p || (edit.sub !== 'parede' && edit.sub !== 'viga' && edit.sub !== 'inst' && !(edit.b2 && /^(eixo|laje|furo|guarda|escada)$/.test(edit.sub)))) return p;
     /* PLANTA (js/bimbarraopcoes.js): o ponto que já chega ajustado (clique na planta, comprimento
@@ -15341,7 +15349,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       /* o snap de PONTO (fim, interseção, meio, centro, perpendicular) ganha da trava:
          senão fechar a sala no 1º ponto por um lado fora dos incrementos puxava a ponta para longe dele */
       var uB = (S._prec && S._prec.api && S._prec.api.estado) ? S._prec.api.estado().ultimo : null;
-      if (uB && uB.tipo && /^(fim|intersecao|meio|centro|perpendicular|centroide|quadrante|insercao|no|tangente|aparente|paralelo|rastreamento)$/.test(uB.tipo) && uB.p && Math.abs(uB.p.x - p.x) < 1e-6 && Math.abs(uB.p.z - p.z) < 1e-6) return p;
+      if (uB && uB.tipo && /^(fim|intersecao|meio|centro|perpendicular|centroide|quadrante|insercao|no|tangente|aparente|paralelo|rastreamento)$/.test(uB.tipo) && uB.p && Math.abs(uB.p.x - p.x) < 1e-6 && Math.abs(uB.p.z - p.z) < 1e-6 && !snapDaLoucaNoTubo(uB)) return p;
       var rB = BimBarraOpcoes.ajustarPonto(edit.sub, { x: edit.p1.x, z: edit.p1.z }, { x: p.x, z: p.z }, !!(ev && ev.shiftKey), { grade: !uB || !uB.tipo || uB.tipo === 'grade' });
       var qB = p.clone(); qB.x = rB.p.x; qB.z = rB.p.z; qB.y = edit.p1.y; return qB;
     }

@@ -148,7 +148,12 @@
     var us = usos();
     if (!E.uso || us.indexOf(E.uso) < 0) E.uso = us.indexOf("residencial_unifamiliar") >= 0 ? "residencial_unifamiliar" : (us[0] || null);
     if (E.valores.pavimentos == null || E.valores.pavimentos === "") { var pv = pavimentos().length; E.valores.pavimentos = pv > 0 ? pv : INICIAL.pavimentos; }
-    if (!E.alim.tipo) E.alim.tipo = reservatorios(m).length ? "reservatorio" : "rede_publica";
+    /* ⚠ HID-R00 (21/12/2026): o tipo escolhido SOZINHO (sem caixa no modelo → rede pública) ficava grudado depois que a caixa d'água entrou no modelo —
+       o cálculo seguia pedindo "pressão disponível da rede pública" com a caixa ali. O automático acompanha o modelo; o que a pessoa escolheu, fica. */
+    /* migração (revisão item 5): alimentação gravada ANTES desta regra (sem tipoAuto) como "rede_publica" com caixa d'água no modelo — era o tipo
+       automático grudado; segue o modelo e o aviso diz o que mudou (a pessoa volta para rede pública no painel, e aí fica) */
+    if (E.alim.tipoAuto === undefined && E.alim.tipo === "rede_publica" && reservatorios(m).length) { E.alim.tipoAuto = true; E.alim.avisoMigracao = "Origem da água: estava \"rede pública\" (gravada antes da caixa d'água entrar no modelo); com a caixa no modelo passou a ser o reservatório. Se a água vem mesmo direto da rede, escolha \"Rede pública\" no painel."; }
+    if (!E.alim.tipo || E.alim.tipoAuto) { E.alim.tipo = reservatorios(m).length ? "reservatorio" : "rede_publica"; E.alim.tipoAuto = true; }
     padroesSistemas();
   }
 
@@ -190,10 +195,14 @@
       '<p class="muted" style="font-size:11.5px;margin:2px 0">' + (nM ? "Padrão: não (as máquinas comuns descarregam água fria). Marcado, o ramal de esgoto da espera (" + nM + " no modelo) é conferido para descarga quente (série reforçada, NBR 5688)." : "Nenhuma espera de máquina de lavar no modelo.") + "</p></div>";
     return h;
   }
+  var PRESSAO_REDE_PREMISSA_KPA = 100;   // hid:ok ABNT NBR 12218:2017 5.3.1 — pressão dinâmica mínima na rede pública (premissa nomeada, conferida no PDF da biblioteca da RA)
   function entrada(m) {
     var al = { tipo: E.alim.tipo === "rede_publica" ? "rede_publica" : "reservatorio" };
     if (al.tipo === "rede_publica") {
       al.pressao_kpa = num(E.alim.pressao_kpa, null);
+      /* sem a pressão informada o cálculo não trava: roda com a premissa NOMEADA (NBR 12218:2017 5.3.1, pressão dinâmica mínima na rede de
+         distribuição) e o memorial/aviso diz que é premissa a confirmar com a concessionária (HID-R00, 21/12/2026) */
+      if (al.pressao_kpa == null && !E.alim.tipoAuto) { al.pressaoPremissa_kpa = PRESSAO_REDE_PREMISSA_KPA; al.pressaoPremissaFonte = "pressão dinâmica mínima da rede de distribuição, ABNT NBR 12218:2017 5.3.1"; }
       var pt = pontasAF(m).filter(function (x) { return x.rot === E.alim.ponto; })[0] || pontasAF(m)[0];
       if (pt) al.ponto = pt.ponto;
     } else {
@@ -492,7 +501,7 @@
   function motivoAguaFria(m) {
     var rs = reservatorios(m).length;
     if (!rs && !E.alim.tipo) return "sem caixa d'água nem rede pública informada";
-    if (!rs && E.alim.tipo === "rede_publica" && num(E.alim.pressao_kpa, null) == null) return "pressão disponível da rede pública não informada";
+
     var A = E.resultado && E.resultado.sistemas && E.resultado.sistemas.agua_fria, p0 = arr(A && A.pendencias)[0];
     return p0 ? String(p0.motivo || p0.texto || p0.chave || "").slice(0, 160) : "o cálculo da água fria não rodou (confira a alimentação)";   // hid:ok corte de texto da mensagem (160 caracteres), formatação
   }
@@ -1830,7 +1839,7 @@
       if (n === "uso") E.uso = v;
       else if (n === "populacao") E.populacao = v;
       else if (n.indexOf("v:") === 0) E.valores[n.slice(2)] = v;
-      else if (n.indexOf("alim:") === 0) E.alim[n.split(":")[1]] = v;
+      else if (n.indexOf("alim:") === 0) { E.alim[n.split(":")[1]] = v; if (n === "alim:tipo") E.alim.tipoAuto = false; }   /* a escolha da pessoa deixa de seguir o modelo */
       else if (n.indexOf("rec:") === 0) E.rec[n.split(":")[1]] = v;
       else if (n.indexOf("af:") === 0) E.opcAF[n.split(":")[1]] = v;
       else if (n === "tpl:id") { E.tpl.id = v; salvarLS(); redesenhar(); return; }
@@ -1864,7 +1873,7 @@
       E._autoChave = null; E._autoQuieto = 0; E._autoFeito = null; iniciarAuto();
       return true;
     },
-    travaDn: travaDn, confirmarAguaFriaSemCalculo: confirmarAguaFriaSemCalculo, comRessalva: comRessalva, ressalvaAF: ressalvaAF, semAlimentacaoUltima: function () { return semAlimUlt; }, conferenciaDn: conferenciaDn, modeloMudou: modeloMudou, recalcularEAplicar: recalcularEAplicar,
+    travaDn: travaDn, confirmarAguaFriaSemCalculo: confirmarAguaFriaSemCalculo, comRessalva: comRessalva, ressalvaAF: ressalvaAF, semAlimentacaoUltima: function () { return semAlimUlt; }, avisoAlimentacao: function () { return E.alim.avisoMigracao || null; }, conferenciaDn: conferenciaDn, modeloMudou: modeloMudou, recalcularEAplicar: recalcularEAplicar,
     dimensionar: dimensionar, vivo: function () { return E.vivo; }, autoTick: function () { return autoTick(); }, aplicar: aplicar, memorial: memorial, planilhas: planilhas, pranchas: pranchas, redesenhar: redesenhar,
     /* a tela "Gerar documentos" (js/hiddocumentosui.js) monta a entrada com o que esta tela já sabe */
     dadosEmpresa: dadosEmpresa, pavimentos: pavimentos, materiaisProjeto: materiaisDoModelo, modeloAtual: function () { return modelo(); },
