@@ -124,6 +124,11 @@
     var r = null;
     try { r = U.regerar(); } catch (e) { r = null; }
     ST.ocupado = false;
+    if (r && r.bloqueado) {   /* DN ainda não aceito: as folhas ficam como estão; a janela da trava abre e, resolvido, refaz */
+      ST.msg = "Ajuste guardado. As folhas não foram refeitas: " + r.texto; atualizarPainel(BF);
+      var HC = global.HidCalcUI; if (HC && HC.porta) HC.porta(function () { refazerFoto(BF); }, "refazer as folhas");
+      return null;
+    }
     if (!r || !r.ok) { ST.msg = "Ajuste guardado. Para refazer a foto do 3D, dimensione de novo (Instalações › Dimensionar): ele entra na próxima geração."; atualizarPainel(BF); return null; }
     ST.msg = "Foto do 3D refeita com o seu ajuste."; repintar(BF);
     return r;

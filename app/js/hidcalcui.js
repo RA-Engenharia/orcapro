@@ -89,6 +89,7 @@
     } catch (e) {}
   }
   var lido = false;
+  function carregarPrefs() { if (!lido) { lido = true; lerLS(); lerAuto(); } }   /* só leitura: as preferências salvas, sem escolher padrão nenhum */
 
   /* ------------------------------------------------------------------ o modelo do BIM */
   function modelo() {
@@ -280,6 +281,14 @@
               a: arr(est.ambientes).map(function (a) { return [a.id, a.calc && a.calc.area, a.calc && a.calc.base, a.calc && a.calc.contorno]; }), t: est.telhados, c: est.coberturas };
     try { return hashTxt(JSON.stringify(o)); } catch (e) { return String(m.ops); }
   }
+  /* a VERSÃO do que se calcula (22/12/2026, revisão do Codex): o modelo, a obra aberta e as entradas do cálculo (alimentação, pressão, programa…).
+     É ela que amarra o resultado, o aceite "gerar com os diâmetros do desenho" e a confirmação da água fria */
+  function chaveCalculo(m) {
+    m = m || modelo(); if (!m) return "";
+    var ent = "";
+    try { var en = entrada(m), o = {}; Object.keys(en).forEach(function (k) { if (k !== "modelo") o[k] = en[k]; }); ent = hashTxt(JSON.stringify(o)); } catch (e) { ent = "?"; }
+    return assinatura(m) + "|" + String((global.Gestao && global.Gestao._bimSel) || "") + "|" + ent;
+  }
   function modeloMudou() { var m = modelo(); return !!(E.resultado && m && E.opsNoCalculo != null && assinatura(m) !== E.opsNoCalculo); }
   function bloqueadoPorModelo() {
     if (!modeloMudou()) return false;
@@ -329,18 +338,20 @@
     E._pintouPressao = true; return true;
   }
   function dimensionar(auto) {
-    auto = auto === true;   /* chamado pelo vigia do "Calcular sozinho": não mexe no projeto (memorial, mensagem) */
+    var leitura = auto === "leitura";   /* emissão de documento: só calcula — não marca o projeto, não grava preferência, não troca a mensagem */
+    auto = auto === true || leitura;   /* chamado pelo vigia do "Calcular sozinho": não mexe no projeto (memorial, mensagem) */
     var m = modelo(), HD = dep("HidDimensionar");
     if (!HD) { if (!auto) { E.msg = { k: "erro", t: "Dimensionamento: módulo não carregado (js/hiddimensionar.js)." }; redesenhar(); } return null; }
     if (!m) { if (!auto) { E.msg = { k: "erro", t: "Abra o BIM para dimensionar." }; redesenhar(); } return null; }
     var R = null;
+    if (leitura) carregarPrefs();
     if (!auto) { try { var HBd = dep("HidBiblioteca"); if (HBd && HBd.marcarDimensionado) HBd.marcarDimensionado(); } catch (eM) {} }   /* o projeto passa a "ter dimensionamento": o memorial liga por padrão */
     try { R = HD.calcular(entrada(m)); } catch (e) { E.msg = { k: "erro", t: "O cálculo falhou: " + (e && e.message ? e.message : e) }; redesenhar(); return null; }
-    E.resultado = R; E.opsNoCalculo = assinatura(m); if (!auto) E.msg = null; E.memorialHtml = null;
+    E.resultado = R; E.conf = null; E.opsNoCalculo = assinatura(m); E.chave = chaveCalculo(m); if (!auto) E.msg = null; E.memorialHtml = null;
     E.vivo = analisarVivo(R, m);
     var st = aplicarCores(R);
     pintarPressao(st);
-    salvarLS();
+    if (!leitura) salvarLS();
     redesenhar();
     return R;
   }
@@ -383,13 +394,26 @@
   function pararAuto() { if (E._autoTimer && typeof global.clearInterval === "function") global.clearInterval(E._autoTimer); E._autoTimer = null; }
 
   var semAlimUlt = false;   /* a última entradaDoEstado decidiu a alimentação sem caixa nem escolha do usuário */
-  function aplicarOps(ops, rotuloMsg, soDn) {
+  /* TROCAR DN DE TUBO JÁ DESENHADO SÓ COM O SIM DE QUEM DESENHOU (22/12/2026, regra do Rogério — ver a CONFERÊNCIA abaixo): quantos e quais mudam */
+  function trocasDeDn(ops) {
+    var m = modelo(), porId = {}, out = [];
+    ["pecas", "acessorios", "trechos"].forEach(function (k) { arr(m && m.estado && m.estado.instalacoes && m.estado.instalacoes[k]).forEach(function (t) { if (t && t.id != null) porId[String(t.id)] = t; }); });
+    arr(ops).forEach(function (o) { var t = o && o.op === "instAlterar" && o.dn != null ? porId[String(o.id)] : null; if (t && Number(t.dn) !== Number(o.dn)) out.push({ id: String(o.id), de: Number(t.dn), para: Number(o.dn) }); });
+    return out;
+  }
+  function confirmarTrocas(l, quem) {
+    if (!l.length) return true;
+    var txtL = l.slice(0, 15).map(function (x) { return x.id + ": DN " + x.de + " para DN " + x.para; }).join("\n");   // hid:ok quantas linhas cabem na confirmação (formatação)
+    return !!HidCalcUI.perguntar(quem + " vai trocar o DN de " + l.length + " trecho(s) já desenhado(s):\n\n" + txtL + (l.length > 15 ? "\n… (+" + (l.length - 15) + ")" : "") + "\n\nContinuar? (Ctrl+Z desfaz)");   // hid:ok idem
+  }
+  function aplicarOps(ops, rotuloMsg, soDn, jaConfirmado) {
     var b = B();
     if (!b || !b.editarLote) { E.msg = { k: "erro", t: "O editor do BIM não está disponível para aplicar." }; redesenhar(); return false; }
     if (bloqueadoPorModelo()) return false;
     /* tela do hidro: diâmetros + as peças do incêndio (hidrantes, extintores, chuveiros). Fluxo da TRAVA (soDn): SÓ instAlterar com dn — peças e troca de material ficam para o Aplicar da tela do hidro */
     ops = arr(ops).filter(function (o) { return o && o.id != null && (soDn ? (o.op === "instAlterar" && o.dn != null) : (o.op === "instAlterar" || o.op === "peca")); });
     if (!ops.length) { E.msg = { k: "info", t: "Nada a aplicar: os diâmetros do modelo já são os calculados." }; redesenhar(); return false; }
+    if (!jaConfirmado && !confirmarTrocas(trocasDeDn(ops), rotuloMsg || "Aplicar diâmetros")) { E.msg = { k: "info", t: "Nada foi alterado no desenho." }; redesenhar(); return false; }
     var ok = b.editarLote({ op: "lote", id: "hid-dn-" + String(new Date().getTime()), origem: "hidrossanitario", ops: JSON.parse(JSON.stringify(ops)) });   // um lote = uma entrada de desfazer
     if (!ok) { E.msg = { k: "erro", t: "O editor recusou as alterações." }; redesenhar(); return false; }
     E.msg = { k: "ok", t: (rotuloMsg || "Diâmetros aplicados") + ": " + ops.length + " operação(ões). Ctrl+Z desfaz tudo de uma vez." };
@@ -397,7 +421,6 @@
     return true;
   }
   function aplicar() { return aplicarOps(E.resultado ? E.resultado.ops : [], "Diâmetros aplicados no modelo"); }
-  function aplicarSoDn() { return aplicarOps(E.resultado ? E.resultado.ops : [], "Diâmetros aplicados no modelo", true); }
   /* F2 (Casa 487, 27/10/2026) — PLUVIAL ATÉ A RUA e NOMES DAS CAIXAS. O pluvial parte das descidas que o "Rufos, calhas e descidas" deixou
      (condutores do modelo): embute na parede ou faz shaft de drywall por fora, põe caixas CP e ralos, leva à rua e dimensiona depois pelo
      "Dimensionar"/"Corrigir sozinho". As caixas do esgoto/gordura/pluvial recebem CI-01…, CG-01…, CP-01… de montante para jusante. Um lote cada. */
@@ -442,12 +465,15 @@
   function autoCorrigir() {
     var AC = dep("HidAutoCorrigir"), b = B();
     if (!AC || !b || !b.editarLote) { E.msg = { k: "erro", t: "A autocorreção não está disponível (motor ou editor do BIM não carregou)." }; redesenhar(); return null; }
-    var n = 0;
+    var n = 0, aprovado = {};
     function ctxCorr() { var m = modelo(); return m ? { estado: m.estado, avaliarFam: m.avaliarFam, ops: m.ops } : null; }
     var io = {
       calcular: function () { return dimensionar(); },
       aplicarOps: function (ops, rot) {
         if (!arr(ops).length) return false;
+        var novas = trocasDeDn(ops).filter(function (x) { return !aprovado[x.id + ":" + x.para]; });
+        if (!confirmarTrocas(novas, "Corrigir sozinho")) return false;
+        novas.forEach(function (x) { aprovado[x.id + ":" + x.para] = 1; });
         var ok = b.editarLote({ op: "lote", id: "hid-auto-" + String(new Date().getTime()) + "-" + (++n), origem: "hidrossanitario", ops: JSON.parse(JSON.stringify(ops)) });
         return !!ok;
       },
@@ -476,26 +502,73 @@
     try { var g = global.Gestao; if (g && g._bimSel && global.Store && global.Auth) o = Store.obter(Auth.empresaId(), "obras", g._bimSel); } catch (e2) {}
     return { d: d, logo: logo, obra: o || {} };
   }
-  /* TRAVA DE COERÊNCIA (#87, 11/12/2026): o resultado pede DN diferente do que está no modelo e o "Aplicar" ainda não foi dado → memorial, planilhas,
-     pranchas/caderno, manual e o "Enviar ao orçamento" recusam (o documento diria DN 60 ao lado de um quantitativo de DN 50). A saída é o botão Aplicar diâmetros. */
-  /* o modelo tem hidrossanitário? (tubo de água, esgoto ou ventilação) — a trava só vale para quem tem */
-  function temHidro(estado) { return arr(estado && estado.instalacoes && estado.instalacoes.trechos).some(function (t) { return t && (t.sistema === "agua_fria" || t.sistema === "agua_quente" || t.sistema === "esgoto" || t.sistema === "ventilacao"); }); }
-  /* motivo: "semResultado" (nunca dimensionou), "modeloMudou" (mexeu depois do cálculo), "pendentes" (o cálculo pede DN que o modelo não tem) */
+  /* GERAR DOCUMENTO NUNCA ALTERA O DESENHO (22/12/2026, regra do Rogério: "os diâmetros e o traçado foi feito manual e o sistema está alterando,
+     não se faz isso"). Roteiro do defeito (1.2.602): banheiro desenhado à mão; o "Gerar pranchas" abriu "Recalcular e aplicar diâmetros e gerar" e o
+     clique trocou o ramal do chuveiro de DN 40 para 100, um dos lavatórios de 40 para 100 e a saída da caixa sifonada de 50 para 100.
+     Regra: falta cálculo ou o modelo mudou → o sistema calcula SOZINHO em CONFERÊNCIA (todo trecho e acessório travado no DN do desenho: nenhuma
+     op no modelo, e memorial = prancha = quantitativo). Trecho abaixo do exigido → a lista aparece e a pessoa escolhe; "Gerar com os diâmetros do
+     desenho" registra "DN adotado pelo projetista" nos documentos. Substitui a trava #87 que só liberava aplicando o cálculo no desenho. */
+  /* o modelo tem rede com diâmetro que sai nos documentos? (água, esgoto, ventilação, pluvial, industrial ou incêndio) — a trava só vale para quem tem */
+  function temHidro(estado) { return arr(estado && estado.instalacoes && estado.instalacoes.trechos).some(function (t) { return t && (t.sistema === "agua_fria" || t.sistema === "agua_quente" || t.sistema === "esgoto" || t.sistema === "ventilacao" || t.sistema === "pluvial" || t.sistema === "industrial" || t.sistema === "incendio"); }); }
+  /* motivo: "semCalculo" (o cálculo não rodou), "abaixoDoExigido" (DN do desenho menor que o exigido e ainda não aceito), "aguaFriaSemCalculo" */
   function travaDn() {
     var HD = dep("HidDnCoerente"), m = modelo(), vazio = { bloqueia: false, pendentes: [], texto: "", motivo: null };
-    if (!HD || !m || !temHidro(m.estado)) return vazio;
-    if (!E.resultado) return { bloqueia: true, pendentes: [], motivo: "semResultado", texto: "Este projeto tem hidrossanitário e ainda não foi dimensionado: o documento sairia com o DN do desenho, sem cálculo. Recalcule e aplique os diâmetros." };
-    if (modeloMudou()) return { bloqueia: true, pendentes: [], motivo: "modeloMudou", texto: "O modelo mudou desde o último cálculo: o documento sairia com DN que ninguém conferiu. Recalcule e aplique os diâmetros." };
-    var p = HD.pendentes(E.resultado, m.estado);
-    if (p.length) return { bloqueia: true, pendentes: p, motivo: "pendentes", texto: HD.textoTrava(p) };
+    if (!m || !temHidro(m.estado)) return vazio;
+    if (!HD || !dep("HidDimensionar")) return { bloqueia: true, pendentes: [], motivo: "semCalculo", texto: "A conferência dos diâmetros não está carregada: nada foi emitido. Recarregue a página e tente de novo." };
+    var R = resultadoDocumentos();
+    if (!R) return { bloqueia: true, pendentes: [], motivo: "semCalculo", texto: (E.msg && E.msg.t) || "O cálculo do hidrossanitário não rodou: abra Instalações › Hidro e use Dimensionar." };
+    var p = arr(R.dnAdotado);
+    if (p.length && !(E.dnAceito != null && E.dnAceito === chaveAceite(p))) return { bloqueia: true, pendentes: p, motivo: "abaixoDoExigido", texto: HD.textoAbaixo(p) };
     /* ÁGUA FRIA SEM CÁLCULO (sem caixa nem rede pública informada…): o DN é o do desenho; sai só com a confirmação explícita do RT, e o documento leva a ressalva */
-    var sem = HD.afSemCalculo(E.resultado, m.estado, travadosDoModelo());
+    var sem = HD.afSemCalculo(R, m.estado, travadosDoModelo());
     if (sem.length) {
-      if (E.afConfirmado != null && E.afConfirmado === E.opsNoCalculo) return { bloqueia: false, pendentes: [], motivo: null, texto: "", ressalva: RESSALVA_AF, afSemCalculo: sem.length };
-      return { bloqueia: true, pendentes: [], motivo: "aguaFriaSemCalculo", afSemCalculo: sem.length, confirmavel: true, texto: "A água fria não foi dimensionada (" + sem.length + " trecho(s) sem cálculo): " + motivoAguaFria(m) + ". Os documentos e o orçamento sairiam com o DN do desenho, sem cálculo. Informe a alimentação na tela do hidrossanitário e dimensione, ou confirme a emissão por conta do RT." };
+      if (E.afConfirmado != null && E.afConfirmado === E.chave) return { bloqueia: false, pendentes: p, motivo: null, texto: "", ressalva: RESSALVA_AF, afSemCalculo: sem.length };
+      return { bloqueia: true, pendentes: p, motivo: "aguaFriaSemCalculo", afSemCalculo: sem.length, confirmavel: true, texto: "A água fria não foi dimensionada (" + sem.length + " trecho(s) sem cálculo): " + motivoAguaFria(m) + ". Os documentos e o orçamento sairiam com o DN do desenho, sem cálculo. Informe a alimentação na tela do hidrossanitário e dimensione, ou confirme a emissão por conta do RT." };
     }
-    return vazio;
+    return { bloqueia: false, pendentes: p, texto: "", motivo: null };
   }
+  /* o resultado que os DOCUMENTOS usam: o cálculo com o DN do desenho (conferência). E.resultado (a tela e o "Aplicar") continua o cálculo livre. */
+  function resultadoDocumentos() {
+    var m = modelo(); if (!m || !dep("HidDimensionar")) return E.resultado || null;
+    carregarPrefs();   /* as preferências salvas (uso, alimentação…) valem na emissão mesmo sem o painel ter sido aberto */
+    if (!E.resultado || modeloMudou() || (E.chave != null && E.chave !== chaveCalculo(m))) { var msg = E.msg; if (!dimensionar("leitura")) return null; E.msg = msg; }
+    if (!temHidro(m.estado)) return E.resultado;   /* nada de hidro desenhado: não há DN a preservar */
+    if (!E.conf) E.conf = conferir(m);
+    return E.conf;
+  }
+  function conferir(m) {
+    var HD = dep("HidDimensionar"), DC = dep("HidDnCoerente"), trav = {}, doKit = {}, R;
+    travadosDoModelo().forEach(function (id) { doKit[String(id)] = 1; });
+    ["trechos", "acessorios", "pecas"].forEach(function (k) { arr(m.estado.instalacoes && m.estado.instalacoes[k]).forEach(function (t) { if (t && t.id != null) trav[String(t.id)] = 1; }); });
+    function travarRede(cfg) { if (cfg && cfg.rede && arr(cfg.rede.trechos).length) cfg.rede.trechos = cfg.rede.trechos.map(function (t) { var o = {}; Object.keys(t).forEach(function (k) { o[k] = t[k]; }); o.travado = true; return o; }); }
+    try {
+      var en = entrada(m);
+      en.opcoes = en.opcoes || {};
+      en.opcoes.travados = arr(en.opcoes.travados).concat(Object.keys(trav));
+      en.opcoes.conferencia = true;
+      travarRede(en.industrial); travarRede(en.incendio);
+      R = HD.calcular(en);
+    } catch (e) { E.msg = { k: "erro", t: "O cálculo falhou: " + (e && e.message ? e.message : e) }; return null; }
+    R.conferencia = true;
+    R.dnAdotado = DC && DC.abaixo ? DC.abaixo(E.resultado, R, m.estado) : [];
+    R.dnAdotadoTexto = R.dnAdotado.map(textoAdotado);   /* vai às NOTAS GERAIS das pranchas */
+    /* o "travado" da conferência é interno: o documento só chama de travado o que o kit travou */
+    Object.keys(R.sistemas || {}).forEach(function (s) {
+      var S = R.sistemas[s]; if (!S) return;
+      arr(S.trechos).concat(arr(S.ventilacao)).forEach(function (t) { if (t && t.travado && !doKit[String(t.id)]) t.travado = false; });
+    });
+    /* a divergência vai escrita, sem o jargão do motor ("trecho travado … destravar") */
+    var ids = {}; R.dnAdotado.forEach(function (x) { ids[x.id] = 1; });
+    R.avisos = arr(R.avisos).filter(function (a) { return !(/travado/.test(String(a.texto)) && arr(a.elementos).some(function (i) { return ids[String(i)]; })); })
+      .concat(R.dnAdotado.map(function (x, i) { return { id: "dn-adotado-" + i, sistema: x.sistema, gravidade: "erro", texto: textoAdotado(x), elementos: [x.id], corrigir: null }; }));
+    return R;
+  }
+  function textoAdotado(x) { return "DN adotado pelo projetista: trecho " + x.id + " (" + x.sistemaNome + ") com DN " + x.desenhado + ", menor que o DN " + x.exigido + " exigido pelo cálculo (" + x.motivo + ")."; }
+  /* o aceite vale para ESTA versão do cálculo E ESTA lista (trecho, DN desenhado, DN exigido): mudou qualquer um, a lista volta */
+  function chaveAceite(l) { return chaveCalculo() + "|" + JSON.stringify(arr(l).map(function (x) { return [x.id, x.desenhado, x.exigido]; })); }
+  function listaAtual() { var R = resultadoDocumentos(); return arr(R && R.dnAdotado); }
+  function aceitarDn(visto) { if (!resultadoDocumentos()) return false; var k = chaveAceite(listaAtual()); if (visto != null && visto !== k) return false; E.dnAceito = k; return true; }
+  function notasDn() { return arr(E.conf && E.conf.dnAdotado).map(textoAdotado); }
   var RESSALVA_AF = "Água fria: diâmetros adotados pelo RT, sem dimensionamento.";
   function travadosDoModelo() { var HK = dep("HidKit"); try { var b = B(); return HK && b && b.editarOps ? HK.travados(b.editarOps()) : []; } catch (e) { return []; } }
   function motivoAguaFria(m) {
@@ -506,27 +579,20 @@
     return p0 ? String(p0.motivo || p0.texto || p0.chave || "").slice(0, 160) : "o cálculo da água fria não rodou (confira a alimentação)";   // hid:ok corte de texto da mensagem (160 caracteres), formatação
   }
   /* a confirmação do RT vale para o cálculo atual; mexeu no modelo e recalculou → pede de novo */
-  function confirmarAguaFriaSemCalculo() { if (!E.resultado) return false; E.afConfirmado = E.opsNoCalculo; return true; }
-  /* a ressalva visível nos documentos (memorial, descritivo, manual) quando a emissão saiu com água fria sem cálculo */
+  function confirmarAguaFriaSemCalculo() { if (!E.resultado) return false; E.afConfirmado = E.chave; return true; }
+  /* a ressalva visível nos documentos (memorial, descritivo, manual): água fria sem cálculo emitida pelo RT e DN adotado menor que o exigido */
   function comRessalva(html) {
-    var tv = travaDn(); if (!tv.ressalva || typeof html !== "string") return html;
-    var caixa = '<div data-hid="ressalva-af" style="border:2px solid #b45309;background:#fff7ed;color:#7c2d12;padding:8px 12px;margin:10px 0;font:600 13px sans-serif">RESSALVA: ' + tv.ressalva + " Emissão confirmada pelo responsável técnico; " + tv.afSemCalculo + " trecho(s) de água fria sem dimensionamento.</div>";
+    var tv = travaDn(), dn = notasDn(); if ((!tv.ressalva && !dn.length) || typeof html !== "string") return html;
+    var caixa = "";
+    if (tv.ressalva) caixa += '<div data-hid="ressalva-af" style="border:2px solid #b45309;background:#fff7ed;color:#7c2d12;padding:8px 12px;margin:10px 0;font:600 13px sans-serif">RESSALVA: ' + tv.ressalva + " Emissão confirmada pelo responsável técnico; " + tv.afSemCalculo + " trecho(s) de água fria sem dimensionamento.</div>";
+    if (dn.length) caixa += '<div data-hid="ressalva-dn" style="border:2px solid #b45309;background:#fff7ed;color:#7c2d12;padding:8px 12px;margin:10px 0;font:600 13px sans-serif">DN ADOTADO PELO PROJETISTA (menor que o exigido pelo cálculo):<ul>' + dn.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div>";
     return /<body[^>]*>/i.test(html) ? html.replace(/<body[^>]*>/i, function (x) { return x + caixa; }) : caixa + html;
   }
-  function ressalvaAF() { var tv = travaDn(); return tv.ressalva ? tv.ressalva + " Emissão confirmada pelo RT (" + tv.afSemCalculo + " trecho(s) sem dimensionamento)." : null; }
-  /* RECALCULAR E APLICAR numa ação só (até 3 voltas, como o Corrigir tudo): devolve { ok, texto } — o botão do modal nunca falha calado */
-  function recalcularEAplicar() {
-    var v, R;
-    for (v = 0; v < 3; v++) {   // hid:ok três tentativas de laço, não é valor de norma
-      R = dimensionar();
-      if (!R) return { ok: false, texto: (E.msg && E.msg.t) || "O cálculo não rodou: abra o hidrossanitário e use Dimensionar." };
-      var tv = travaDn();
-      if (tv.motivo === "aguaFriaSemCalculo") return { ok: false, texto: tv.texto, confirmavel: true };
-      if (!tv.bloqueia) return { ok: true, texto: v ? "Diâmetros recalculados e aplicados (" + v + " volta(s))." : "Os diâmetros já estavam coerentes com o cálculo." };
-      if (!aplicarSoDn()) return { ok: false, texto: (E.msg && E.msg.t) || "Não consegui aplicar os diâmetros." };
-    }
-    var t2 = travaDn();
-    return t2.bloqueia ? { ok: false, texto: t2.motivo === "aguaFriaSemCalculo" ? t2.texto : "Depois de 3 voltas ainda há troca de DN pendente: " + t2.texto, confirmavel: t2.motivo === "aguaFriaSemCalculo" } : { ok: true, texto: "Diâmetros recalculados e aplicados." };
+  function ressalvaAF() {
+    var tv = travaDn(), dn = notasDn(), out = [];
+    if (tv.ressalva) out.push(tv.ressalva + " Emissão confirmada pelo RT (" + tv.afSemCalculo + " trecho(s) sem dimensionamento).");
+    if (dn.length) out.push(dn.join(" "));
+    return out.length ? out.join(" ") : null;
   }
   /* a coluna "DN desenhado = DN calculado" da planilha de quantitativo (js/hiddncoerente.js): Sim só com linha de cálculo; Não / Não calculado / Travado */
   function conferenciaDn(m) {
@@ -535,10 +601,9 @@
     try { return HD && E.resultado && m ? HD.conferenciaPorGrupo(E.resultado, m.estado, tv) : null; } catch (e) { return null; }
   }
   function exigeResultado() {
-    if (!E.resultado) { E.msg = { k: "aviso", t: "Dimensione primeiro: sem resultado não há o que apresentar." }; redesenhar(); return false; }
-    if (bloqueadoPorModelo()) return false;
-    var tv = travaDn();
-    if (tv.bloqueia) { E.msg = { k: "aviso", t: tv.texto, aplicarDn: tv.motivo !== "aguaFriaSemCalculo", confirmarAf: tv.motivo === "aguaFriaSemCalculo" }; redesenhar(); return false; }
+    var tv = travaDn();   /* sem cálculo ou com o modelo mexido, o travaDn calcula em conferência (nada muda no desenho) */
+    if (tv.bloqueia) { E.msg = { k: "aviso", t: tv.texto, aceitarDn: tv.motivo === "abaixoDoExigido", confirmarAf: tv.motivo === "aguaFriaSemCalculo", chave: tv.motivo === "abaixoDoExigido" ? chaveAceite(tv.pendentes) : chaveCalculo() }; redesenhar(); return false; }
+    if (!resultadoDocumentos()) { E.msg = { k: "aviso", t: "Dimensione primeiro: sem resultado não há o que apresentar." }; redesenhar(); return false; }
     return true;
   }
   /* ---------------------------------------------------------------- LISTA DE MATERIAL (frente PEÇA COMPLETA, 17/10/2026)
@@ -601,7 +666,7 @@
     var M = dep("HidMemorial");
     if (!M || !M.gerar) { E.msg = { k: "erro", t: "Memorial: módulo não carregado (js/hidmemorial.js)." }; redesenhar(); return null; }
     var em = dadosEmpresa(), g;
-    try { g = M.gerar(E.resultado, { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cliente: em.obra.clienteNome || "" }, responsavel: { nome: em.d.responsavel || "", titulo: em.d.titulo || "", crea: em.d.crea || "" },
+    try { g = M.gerar(resultadoDocumentos(), { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cliente: em.obra.clienteNome || "" }, responsavel: { nome: em.d.responsavel || "", titulo: em.d.titulo || "", crea: em.d.crea || "" },
                                     empresa: { nome: em.d.nome || "", cnpj: em.d.cnpj || "", logoDataUrl: em.logo || "" }, documento: { revisao: "R00", data: new Date() },
                                     materiais: listaMaterialDoModelo(modelo()) || [], icones: dep("HidPecas") ? HidPecas.iconesEmCache(ICONE_DOC) : {}, criterios: criteriosDoModelo() }); }
     catch (e) { E.msg = { k: "erro", t: "O memorial falhou: " + (e && e.message ? e.message : e) }; redesenhar(); return null; }
@@ -623,46 +688,72 @@
     var P = dep("HidPlanilhas"), X = typeof ExcelOrc !== "undefined" ? ExcelOrc : dep("ExcelOrc"), m = modelo(), BI = dep("BimInst");   /* o global do gerador de planilhas é ExcelOrc (js/excel.js) */
     if (!P || !P.escrever) { E.msg = { k: "erro", t: "Planilhas: módulo não carregado (js/hidplanilhas.js)." }; redesenhar(); return false; }
     if (!X || !X.ensureExcelJS) { E.msg = { k: "erro", t: "O gerador de planilha (ExcelJS) não está disponível." }; redesenhar(); return false; }
-    var qto = null; try { qto = m && BI ? BI.qto(m.estado, m.avaliarFam) : null; } catch (e) { qto = null; }
     X.ensureExcelJS(function () {
-      var PCx = dep("HidPecas");
-      P.escrever(E.resultado, qto, { conferenciaDn: conferenciaDn(m), ressalva: ressalvaAF(), ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PCx ? PCx.iconesEmCache(PCx.TAMANHOS[0]) : {} }).then(function (buf) {
+      /* UMA versão por arquivo: o modelo, o cálculo e o quantitativo são lidos juntos, depois da espera (e a trava confere de novo) */
+      if (!exigeResultado()) { portaDaTrava(planilhas, "gerar as planilhas"); return; }
+      var PCx = dep("HidPecas"), qto = null; m = modelo();
+      try { qto = m && BI ? BI.qto(m.estado, m.avaliarFam) : null; } catch (e) { qto = null; }
+      P.escrever(resultadoDocumentos(), qto, { conferenciaDn: conferenciaDn(m), ressalva: ressalvaAF(), ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PCx ? PCx.iconesEmCache(PCx.TAMANHOS[0]) : {} }).then(function (buf) {
         baixar("dimensionamento-hidrossanitario.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         E.msg = { k: "ok", t: "Planilhas geradas (dimensionamento-hidrossanitario.xlsx)." }; redesenhar();
       }, function (er) { E.msg = { k: "erro", t: "As planilhas falharam: " + (er && er.message ? er.message : er) }; redesenhar(); });
     });
     return true;
   }
-  /* ⚠ TODA TRAVA PRECISA DE PORTA (14/12/2026). Roteiro do defeito: a trava de coerência do #87 (1.2.527) passou a recusar o "Gerar pranchas"
-     quando o modelo tinha DN diferente do cálculo, quando o modelo mudou depois do Dimensionar ou com água fria sem cálculo. Só que a recusa
-     virava uma linha de aviso no painel do hidro (e um toast quando vinha do "Gerar pranchas" da fita do BIM): a janela das pranchas não abria
-     e o Rogério leu "o BIM não gera as pranchas hidrossanitárias". O Enviar ao orçamento já tinha a porta (js/orcmodeloui.js): esta é a mesma,
-     e ao confirmar SEGUE para a tela das pranchas. A trava continua inteira: nada sai com tubo diferente do cálculo sem a ação explícita. */
+  /* ⚠ TODA TRAVA PRECISA DE PORTA (14/12/2026): os avisos da tela moram no painel do hidro, que pode nem estar aberto — a porta é uma janela.
+     22/12/2026: a janela NÃO recalcula nem aplica nada sozinha. Lista o que está abaixo do exigido; o principal gera com o desenho como está;
+     "Trocar para os calculados" só troca o que a pessoa MARCAR (tudo desmarcado), num lote só (um Ctrl+Z). → false sem janela */
   function portaDaTrava(seguir, oQue) {
     var U = global.UI, tv = travaDn();
     if (!tv.bloqueia || !U || !U.modal) return false;
-    var bts = [{ texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); } }];
-    if (tv.confirmavel) bts.push({ texto: "Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT", classe: "ghost", onClick: function () {
-      U.fecharModal();
-      /* ⚠ a ressalva da água fria vai no memorial, no manual e nas planilhas (comRessalva); as FOLHAS não a leem — o recado não pode prometer o contrário */
-      if (confirmarAguaFriaSemCalculo()) { toast("Emissão confirmada pelo RT: a água fria sai com o DN do desenho, sem dimensionamento. A ressalva vai no memorial, no manual e nas planilhas.", "aviso"); seguir(); }
-    } });
-    if (tv.motivo !== "aguaFriaSemCalculo") bts.push({ texto: "Recalcular e aplicar diâmetros e gerar", classe: "primary", onClick: function () {
-      U.fecharModal();
-      var r = recalcularEAplicar();
-      if (!r.ok) {
-        /* aplicou o DN e caiu na água fria sem cálculo: a mesma janela volta, agora com o botão do RT (pela fita o painel do hidro pode nem estar à vista) */
-        if (r.confirmavel && portaDaTrava(seguir, oQue)) { toast("Os diâmetros calculados foram aplicados (Ctrl+Z desfaz), mas a água fria ainda não tem cálculo.", "aviso"); return; }
-        E.msg = { k: "aviso", t: "Não foi possível " + oQue + ": " + r.texto, confirmarAf: !!r.confirmavel }; redesenhar(); toast(E.msg.t, "erro"); return;
-      }
-      toast(r.texto + (/aplicad/i.test(r.texto) ? " Ctrl+Z desfaz." : ""), "ok"); seguir();
-    } });
-    var dica = tv.motivo === "aguaFriaSemCalculo"
-      ? "Informe a alimentação (caixa d'água ou rede pública com a pressão) no painel do hidrossanitário e dimensione, ou confirme a emissão por conta do RT."
-      : "Para " + oQue + " o desenho precisa estar igual ao cálculo.";
-    U.modal("Diâmetros do hidrossanitário", '<p style="font-size:13px" data-hid="trava-dn">' + esc(tv.texto) + "</p>" +
-      '<p style="font-size:12.5px;color:var(--text-dim,#666)">' + esc(dica) + "</p>", bts);
+    var bts = [{ texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); } }], h;
+    function segue() { if (!portaDaTrava(seguir, oQue)) seguir(); }
+    /* o que a pessoa VIU: o clique só vale para isto; se o modelo, a obra ou uma entrada mudaram com a janela aberta, a janela volta atualizada */
+    var visto = tv.motivo === "abaixoDoExigido" ? chaveAceite(tv.pendentes) : chaveCalculo();
+    function mudou() { toast("O cálculo mudou com a janela aberta: confira a lista de novo.", "aviso"); segue(); }
+    if (tv.motivo === "abaixoDoExigido") {
+      bts.push({ texto: "Trocar para os calculados", classe: "ghost", onClick: function () { U.fecharModal(); portaDeTroca(tv.pendentes, seguir, oQue, visto); } });
+      bts.push({ texto: "Gerar com os diâmetros do desenho", classe: "primary", onClick: function () { U.fecharModal(); if (aceitarDn(visto)) segue(); else mudou(); } });
+      h = '<p style="font-size:13px" data-hid="trava-dn">' + esc(tv.texto) + "</p>" + tabelaDn(tv.pendentes, false) +
+        '<p style="font-size:12.5px;color:var(--text-dim,#666)">Gerando com o desenho, o documento registra "DN adotado pelo projetista" e a diferença.</p>';
+    } else {
+      if (tv.confirmavel) bts.push({ texto: "Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT", classe: "ghost", onClick: function () {
+        U.fecharModal();
+        if (visto !== chaveCalculo()) { mudou(); return; }
+        /* ⚠ a ressalva da água fria vai no memorial, no manual e nas planilhas (comRessalva); as FOLHAS não a leem — o recado não pode prometer o contrário */
+        if (confirmarAguaFriaSemCalculo()) { toast("Emissão confirmada pelo RT: a água fria sai com o DN do desenho, sem dimensionamento. A ressalva vai no memorial, no manual e nas planilhas.", "aviso"); segue(); }
+      } });
+      h = '<p style="font-size:13px" data-hid="trava-dn">' + esc(tv.texto) + "</p>" +
+        '<p style="font-size:12.5px;color:var(--text-dim,#666)">' + esc(tv.confirmavel ? "Informe a alimentação (caixa d'água ou rede pública com a pressão) no painel do hidrossanitário e dimensione, ou confirme a emissão por conta do RT." : "Para " + oQue + " é preciso o cálculo.") + "</p>";
+    }
+    U.modal("Diâmetros do hidrossanitário", h, bts);
     return true;
+  }
+  function tabelaDn(l, marcar) {
+    return '<div style="max-height:320px;overflow:auto"><table class="tbl" data-hid="dn-lista" style="font-size:12px"><thead><tr>' + (marcar ? "<th></th>" : "") + "<th>Trecho</th><th>Sistema</th><th>DN do desenho</th><th>DN exigido</th><th>Motivo do cálculo</th></tr></thead><tbody>" +
+      l.map(function (x) { return "<tr>" + (marcar ? '<td><input type="checkbox" data-hid-troca="' + esc(x.id) + '"></td>' : "") + "<td>" + esc(x.id) + "</td><td>" + esc(x.sistemaNome) + "</td><td>" + x.desenhado + "</td><td><b>" + x.exigido + "</b></td><td>" + esc(x.motivo) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+  }
+  /* troca SÓ os marcados, num lote (um Ctrl+Z desfaz) */
+  function trocarMarcados(ids) {
+    var R = resultadoDocumentos(), q = {}; arr(ids).forEach(function (i) { q[String(i)] = 1; });
+    var ops = arr(R && R.dnAdotado).filter(function (x) { return q[x.id]; }).map(function (x) { return { op: "instAlterar", id: x.id, dn: x.exigido }; });
+    return ops.length ? aplicarOps(ops, "Diâmetros trocados", true, true) : false;
+  }
+  function portaDeTroca(lista, seguir, oQue, visto) {
+    var U = global.UI;
+    if (visto == null || visto !== chaveAceite(listaAtual())) { toast("O cálculo mudou com a janela aberta: confira a lista de novo.", "aviso"); if (!portaDaTrava(seguir, oQue)) seguir(); return; }
+    U.modal("Trocar para os calculados", '<p style="font-size:13px">Marque os trechos que você quer trocar. Os não marcados ficam como foram desenhados.</p>' + tabelaDn(lista, true), [
+      { texto: "Voltar", classe: "ghost", onClick: function () { U.fecharModal(); portaDaTrava(seguir, oQue); } },
+      { texto: "Trocar os marcados", classe: "primary", onClick: function () {
+        var ids = [], els = doc && doc.querySelectorAll ? doc.querySelectorAll("[data-hid-troca]") : [], i;
+        for (i = 0; i < els.length; i++) if (els[i].checked) ids.push(els[i].getAttribute("data-hid-troca"));
+        U.fecharModal();
+        if (visto !== chaveAceite(listaAtual())) { toast("O cálculo mudou com a janela aberta: nada foi trocado. Confira a lista de novo.", "aviso"); if (!portaDaTrava(seguir, oQue)) seguir(); return; }
+        if (!trocarMarcados(ids)) { toast(ids.length ? ((E.msg && E.msg.t) || "Não consegui trocar os diâmetros.") : "Nenhum trecho marcado: nada mudou.", "aviso"); portaDaTrava(seguir, oQue); return; }
+        toast("Diâmetros trocados em " + ids.length + " trecho(s). Ctrl+Z desfaz.", "ok");
+        if (!portaDaTrava(seguir, oQue)) seguir();
+      } }
+    ]);
   }
   function pranchas() {
     E.portaTrava = false;
@@ -671,14 +762,14 @@
     var HPU = dep("HidPranchasUI");
     if (HPU && HPU.abrir && global.UI && global.UI.modal) {
       var emU = dadosEmpresa(), mU = modelo();
-      return HPU.abrir({ resultado: E.resultado, modelo: { estado: mU.estado, avaliarFam: mU.avaliarFam }, pavimentos: pavimentos(), empresa: emU.d || {}, obra: emU.obra || {}, logo: emU.logo || null,
+      return HPU.abrir({ resultado: resultadoDocumentos(), modelo: { estado: mU.estado, avaliarFam: mU.avaliarFam }, pavimentos: pavimentos(), empresa: emU.d || {}, obra: emU.obra || {}, logo: emU.logo || null,
                          obraKey: String((global.Gestao && global.Gestao._bimSel) || "geral"), obraId: String((global.Gestao && global.Gestao._bimSel) || "") });
     }
     var P = dep("HidPranchas"), m = modelo();
     if (!P || !P.gerar) { E.msg = { k: "erro", t: "Pranchas: módulo não carregado (js/hidpranchas.js)." }; redesenhar(); return false; }
     var em = dadosEmpresa(), r, pdf;
     try {
-      r = P.gerar(E.resultado, { estado: m.estado, avaliarFam: m.avaliarFam }, { pavimentos: pavimentos(), empresa: em.d && em.d.nome ? em.d : "", responsavel: em.d.responsavel || "", registro: em.d.crea || "", tituloProfissional: em.d.titulo || "",
+      r = P.gerar(resultadoDocumentos(), { estado: m.estado, avaliarFam: m.avaliarFam }, { pavimentos: pavimentos(), empresa: em.d && em.d.nome ? em.d : "", responsavel: em.d.responsavel || "", registro: em.d.crea || "", tituloProfissional: em.d.titulo || "",
                                                                                     obra: em.obra.nome || "", proprietario: em.obra.clienteNome || "", contratante: em.obra.clienteNome || "", local: em.obra.local || "", logo: em.logo || null });
       pdf = r && r.ok ? P.exportar(r, "pdf") : null;
     } catch (e) { E.msg = { k: "erro", t: "As pranchas falharam: " + (e && e.message ? e.message : e) }; redesenhar(); return false; }
@@ -1416,7 +1507,7 @@
     var M = dep("HidManual");
     if (!M || !M.gerar) { E.msg = { k: "erro", t: "Manual: módulo não carregado (js/hidmanual.js)." }; redesenhar(); return null; }
     var em = dadosEmpresa(), g, comClima = !!(global.ClimCalcUI && ClimCalcUI.estado && ClimCalcUI.estado.resultado);
-    try { g = M.gerar(E.resultado, { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cidade: em.obra.cidade || "" }, documento: { revisao: "R00", data: new Date() },
+    try { g = M.gerar(resultadoDocumentos(), { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cidade: em.obra.cidade || "" }, documento: { revisao: "R00", data: new Date() },
                                      responsavel: { nome: em.d.responsavel || "", crea: em.d.crea || "" }, materiais: materiaisDoModelo(), clima: comClima,
                                      pecas: listaMaterialDoModelo(modelo()) || [], icones: dep("HidPecas") ? HidPecas.iconesEmCache(ICONE_DOC) : {} }); }
     catch (e) { E.msg = { k: "erro", t: "O manual falhou: " + (e && e.message ? e.message : e) }; redesenhar(); return null; }
@@ -1720,7 +1811,7 @@
     if (dep("HidKitUI") && dep("HidKitUI").htmlTopo) h += dep("HidKitUI").htmlTopo();   /* TRAÇAR AUTOMATICAMENTE: o botão principal, no topo */
     h += htmlMemorial(m);
     h += htmlVivo(m);   /* o resultado do cálculo: situação, ponto crítico, peças soltas, onde perde, soluções */
-    if (E.msg) h += '<div data-hid="msg" data-k="' + esc(E.msg.k) + '" style="border:1px solid ' + (E.msg.k === "erro" ? CORES.falha : (E.msg.k === "aviso" ? CORES.aviso : CORES.ok)) + ';border-radius:8px;padding:6px 10px;margin:8px 0;font-size:12px">' + esc(E.msg.t) + (E.msg.aplicarDn ? ' <button type="button" class="btn sm primary" data-hid="aplicar-dn">Aplicar diâmetros</button>' : "") + (E.msg.confirmarAf ? ' <button type="button" class="btn sm" data-hid="confirmar-af">Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT</button>' : "") + "</div>";
+    if (E.msg) h += '<div data-hid="msg" data-k="' + esc(E.msg.k) + '" style="border:1px solid ' + (E.msg.k === "erro" ? CORES.falha : (E.msg.k === "aviso" ? CORES.aviso : CORES.ok)) + ';border-radius:8px;padding:6px 10px;margin:8px 0;font-size:12px">' + esc(E.msg.t) + (E.msg.aceitarDn ? ' <button type="button" class="btn sm primary" data-hid="aceitar-dn">Gerar com os diâmetros do desenho</button> <button type="button" class="btn sm" data-hid="ver-dn">Ver os trechos</button>' : "") + (E.msg.confirmarAf ? ' <button type="button" class="btn sm" data-hid="confirmar-af">Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT</button>' : "") + "</div>";
     var tem = !!E.resultado, nops = tem ? arr(E.resultado.ops).length : 0;
     /* grupo principal: o que se usa o tempo todo. O resto (o que é de vez em quando) fica em "Mais ações". */
     h += '<div data-hid="acoes-principais" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn sm primary" data-hid="dimensionar" title="Calcula agora (o cálculo também roda sozinho quando o modelo muda)">Dimensionar</button>' +
@@ -1783,6 +1874,8 @@
       });
     }
   }
+  /* o clique vale para a lista EXIBIDA: mudou o modelo, a obra ou uma entrada → mostra a lista de agora */
+  function listaMudou() { toast("O cálculo mudou desde que a lista apareceu: confira de novo.", "aviso"); if (exigeResultado()) { E.msg = null; redesenhar(); } }
   function ligar(raiz) {
     raiz.onclick = function (ev) {
       var bt = ev.target && ev.target.closest ? ev.target.closest("[data-hid]") : null; if (!bt || bt.disabled) return;
@@ -1795,8 +1888,9 @@
       else if (a === "nomear-caixas") nomearCaixas();
       else if (a === "ligar-caixas") ligarCaixas();
       else if (a === "aplicar") aplicar();
-      else if (a === "aplicar-dn") aplicarSoDn();
-      else if (a === "confirmar-af") { if (confirmarAguaFriaSemCalculo()) { E.msg = { k: "aviso", t: "Emissão com água fria sem dimensionamento confirmada pelo RT: os documentos levam a ressalva. Gere de novo." }; redesenhar(); } }
+      else if (a === "aceitar-dn") { if (!E.msg || E.msg.chave == null || !aceitarDn(E.msg.chave)) listaMudou(); else { E.msg = { k: "aviso", t: "Aceito: os documentos saem com o DN do desenho e registram \"DN adotado pelo projetista\". Gere de novo." }; redesenhar(); } }
+      else if (a === "ver-dn") portaDaTrava(function () {}, "gerar o documento");
+      else if (a === "confirmar-af") { if (!E.msg || E.msg.chave !== chaveCalculo()) listaMudou(); else if (confirmarAguaFriaSemCalculo()) { E.msg = { k: "aviso", t: "Emissão com água fria sem dimensionamento confirmada pelo RT: os documentos levam a ressalva. Gere de novo." }; redesenhar(); } }
       else if (a === "tr-aplicar") aplicarTratamento();
       else if (a === "tr-trocar") trocarTipo(bt.getAttribute("data-para"));
       else if (a === "inc-risco-conf") { var rk = E.resultado && E.resultado.sistemas.incendio && E.resultado.sistemas.incendio.chuveiros; if (rk && rk.risco) { E.inc.ch.risco = rk.risco; salvarLS(); E.msg = { k: "ok", t: "Risco confirmado: " + rotulo(rk.risco) + ". Dimensione de novo." }; redesenhar(); } }
@@ -1873,7 +1967,8 @@
       E._autoChave = null; E._autoQuieto = 0; E._autoFeito = null; iniciarAuto();
       return true;
     },
-    travaDn: travaDn, confirmarAguaFriaSemCalculo: confirmarAguaFriaSemCalculo, comRessalva: comRessalva, ressalvaAF: ressalvaAF, semAlimentacaoUltima: function () { return semAlimUlt; }, avisoAlimentacao: function () { return E.alim.avisoMigracao || null; }, conferenciaDn: conferenciaDn, modeloMudou: modeloMudou, recalcularEAplicar: recalcularEAplicar,
+    travaDn: travaDn, resultadoDocumentos: resultadoDocumentos, chaveCalculo: chaveCalculo, aceitarDn: aceitarDn, trocarMarcados: trocarMarcados, porta: portaDaTrava, notasDn: notasDn,
+    perguntar: function (t) { return typeof global.confirm === "function" ? global.confirm(t) : true; }, confirmarAguaFriaSemCalculo: confirmarAguaFriaSemCalculo, comRessalva: comRessalva, ressalvaAF: ressalvaAF, semAlimentacaoUltima: function () { return semAlimUlt; }, avisoAlimentacao: function () { return E.alim.avisoMigracao || null; }, conferenciaDn: conferenciaDn, modeloMudou: modeloMudou,
     dimensionar: dimensionar, vivo: function () { return E.vivo; }, autoTick: function () { return autoTick(); }, aplicar: aplicar, memorial: memorial, planilhas: planilhas, pranchas: pranchas, redesenhar: redesenhar,
     /* a tela "Gerar documentos" (js/hiddocumentosui.js) monta a entrada com o que esta tela já sabe */
     dadosEmpresa: dadosEmpresa, pavimentos: pavimentos, materiaisProjeto: materiaisDoModelo, modeloAtual: function () { return modelo(); },

@@ -24,7 +24,7 @@
 
   function chave() { var C = dep("HidCalcUI"), em = C && C.dadosEmpresa ? C.dadosEmpresa() : { obra: {} }; return "orcapro:hid:docs:" + String(em.obra.id || em.obra.nome || "obra"); }
   function lerHist() { try { var o = JSON.parse(global.localStorage.getItem(chave()) || "null"); return o && typeof o === "object" ? o : { revisoes: [], portal: "" }; } catch (e) { return { revisoes: [], portal: "" }; } }
-  function gravarHist(h) { try { global.localStorage.setItem(chave(), JSON.stringify(h)); } catch (e) {} }
+  function gravarHist(h, k) { try { global.localStorage.setItem(k || chave(), JSON.stringify(h)); } catch (e) {} }
 
   function baixar(nome, dados, mime) {
     /* teste de 1 hora (js/testemodulo.js): entregável em teste sai com a marca; módulo vencido não sai */
@@ -46,13 +46,14 @@
   /* --------------------------------------------------------------- a entrada a partir do modelo e do cálculo atual */
   function montarEntrada(cfg) {
     var C = dep("HidCalcUI"), E = C ? C.estado : null;
-    if (!C || !E || !E.resultado) return { erro: "Dimensione primeiro: sem resultado não há documento a gerar." };
-    if (C.travaDn) { var tvD = C.travaDn(); if (tvD.bloqueia) return { erro: tvD.texto, trava: true }; }   /* #87: DN do modelo ≠ calculado → nada sai até o Aplicar diâmetros */
+    if (C && C.travaDn) { var tvD = C.travaDn(); if (tvD.bloqueia) return { erro: tvD.texto, trava: true }; }   /* DN abaixo do exigido ainda não aceito / água fria sem cálculo (sem cálculo, o travaDn calcula sem tocar no desenho) */
+    var R = C && C.resultadoDocumentos ? C.resultadoDocumentos() : (E && E.resultado);
+    if (!R) return { erro: "Dimensione primeiro: sem resultado não há documento a gerar." };
     if (C.modeloMudou && C.modeloMudou()) return { erro: "O modelo mudou desde o cálculo — clique em Dimensionar de novo antes de gerar os documentos." };
     var em = C.dadosEmpresa ? C.dadosEmpresa() : { d: {}, obra: {}, logo: null }, CC = dep("ClimCalcUI");
     var clima = CC && CC.estado && CC.estado.resultado && Array.isArray(CC.estado.resultado.ambientes) ? CC.estado.resultado : null;
     var PC = dep("HidPecas");
-    var en = { resultado: E.resultado, clima: clima, pecas: C.listaMaterial() || [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {}, pranchas: [], arquivoPranchas: "projeto-hidrossanitario.pdf", portal: { url: cfg.portal } };
+    var en = { resultado: R, clima: clima, pecas: C.listaMaterial() || [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {}, pranchas: [], arquivoPranchas: "projeto-hidrossanitario.pdf", portal: { url: cfg.portal } };
     var hist = lerHist(), revs = arr(hist.revisoes).filter(function (r) { return r.rev !== cfg.rev; }).concat([{ rev: cfg.rev, data: cfg.data, descricao: cfg.descricao || "Emissão", por: em.d.responsavel || "" }]);
     var op = { obra: { nome: em.obra.nome || "", endereco: em.obra.local || "", cidade: em.obra.cidade || "", proprietario: em.obra.clienteNome || "", contratante: em.obra.clienteNome || "" },
                responsavel: { nome: em.d.responsavel || "", titulo: em.d.titulo || "", crea: em.d.crea || "", empresa: em.d.nome || "", cnpj: em.d.cnpj || "" },
@@ -69,7 +70,13 @@
     var ent = montarEntrada(cfg);
     if (ent.erro) return Promise.reject(new Error(ent.erro));
     var C = dep("HidCalcUI"), PC = dep("HidPecas"), arquivos = [], avisos = [];
+    var versao = null, chaveHist = null, refeito = false, tentativa = cfg._tentativa || 0;
     return new Promise(function (ok) { if (C.comIcones) C.comIcones(PC && PC.TAMANHOS ? PC.TAMANHOS[0] : null, ok); else ok(); }).then(function () {
+      /* a espera dos ícones pode ter deixado o modelo mudar: a entrada (cálculo + lista) é lida DE NOVO, numa versão só */
+      ent = montarEntrada(cfg);
+      if (ent.erro) throw new Error(ent.erro);
+      versao = C.chaveCalculo ? C.chaveCalculo() : null;
+      chaveHist = chave();   /* o histórico é o da obra EMITIDA */
       if (PC) ent.en.icones = PC.iconesEmCache(PC.TAMANHOS[0]);
       /* pranchas: o manual aponta para as folhas do PDF que vai junto */
       var HP = dep("HidPranchas");
@@ -79,9 +86,9 @@
           /* UMA fonte só (15/11/2026): as mesmas opções do botão de pranchas do BIM (foto do modelo, ícones, configuração da obra) */
           if (m && HPU && HPU.montar) {
             var G = global.Gestao, obraSel = String((G && G._bimSel) || "");
-            pr = HPU.montar({ resultado: C.estado.resultado, modelo: { estado: m.estado, avaliarFam: m.avaliarFam }, pavimentos: C.pavimentos ? C.pavimentos() : [], empresa: em.d || {}, obra: em.obra || {}, logo: em.logo || null,
+            pr = HPU.montar({ resultado: ent.en.resultado, modelo: { estado: m.estado, avaliarFam: m.avaliarFam }, pavimentos: C.pavimentos ? C.pavimentos() : [], empresa: em.d || {}, obra: em.obra || {}, logo: em.logo || null,
                               obraKey: obraSel || "geral", obraId: obraSel }, { revisao: cfg.rev });
-          } else if (m) pr = HP.gerar(C.estado.resultado, { estado: m.estado, avaliarFam: m.avaliarFam }, { pavimentos: C.pavimentos ? C.pavimentos() : [], empresa: em.d && em.d.nome ? em.d : "", responsavel: em.d.responsavel || "", registro: em.d.crea || "", tituloProfissional: em.d.titulo || "", obra: em.obra.nome || "", proprietario: em.obra.clienteNome || "", contratante: em.obra.clienteNome || "", local: em.obra.local || "", logo: em.logo || null, revisao: cfg.rev });
+          } else if (m) pr = HP.gerar(ent.en.resultado, { estado: m.estado, avaliarFam: m.avaliarFam }, { pavimentos: C.pavimentos ? C.pavimentos() : [], empresa: em.d && em.d.nome ? em.d : "", responsavel: em.d.responsavel || "", registro: em.d.crea || "", tituloProfissional: em.d.titulo || "", obra: em.obra.nome || "", proprietario: em.obra.clienteNome || "", contratante: em.obra.clienteNome || "", local: em.obra.local || "", logo: em.logo || null, revisao: cfg.rev });
           if (pr && pr.ok) {
             ent.en.pranchas = pr.folhas.map(function (f) { return { id: f.id, numero: f.numero, titulo: f.titulo }; });
             var pdf = HP.exportar(pr, "pdf");
@@ -107,17 +114,22 @@
       /* planilhas (ExcelJS sob demanda) */
       var P = dep("HidPlanilhas"), XO = typeof global.ExcelOrc !== "undefined" ? global.ExcelOrc : null;
       if (cfg.planilhas === false || !P || !P.escrever || !XO || !XO.ensureExcelJS) { if (cfg.planilhas !== false) avisos.push("planilhas: gerador de planilha não disponível"); return U.ultimo; }
-      return new Promise(function (ok) {
+      return new Promise(function (ok, falha) {
         XO.ensureExcelJS(function () {
+          /* o modelo (ou uma entrada do cálculo) mudou enquanto a planilha carregava: refaz TUDO, para os arquivos saírem da mesma versão */
+          if (C.chaveCalculo && C.chaveCalculo() !== versao) {
+            if (tentativa >= 2) { U.ultimo = null; falha(new Error("o modelo está mudando durante a geração: nada foi baixado. Gere de novo")); return; }
+            var c2 = {}; Object.keys(cfg).forEach(function (k) { c2[k] = cfg[k]; }); c2._tentativa = tentativa + 1; refeito = true; ok(gerar(c2)); return;
+          }
           var m = C.modeloAtual ? C.modeloAtual() : null, BI = dep("BimInst"), qto = null;
           try { qto = m && BI ? BI.qto(m.estado, m.avaliarFam) : null; } catch (e3) { qto = null; }
-          P.escrever(C.estado.resultado, qto, { conferenciaDn: C.conferenciaDn && m ? C.conferenciaDn(m) : null, ressalva: C.ressalvaAF ? C.ressalvaAF() : null, ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {} }).then(function (buf) {
+          P.escrever(C.resultadoDocumentos ? C.resultadoDocumentos() : C.estado.resultado, qto, { conferenciaDn: C.conferenciaDn && m ? C.conferenciaDn(m) : null, ressalva: C.ressalvaAF ? C.ressalvaAF() : null, ExcelJS: global.ExcelJS, familias: m ? arr(m.estado.familias) : [], icones: PC ? PC.iconesEmCache(PC.TAMANHOS[0]) : {} }).then(function (buf) {
             arquivos.push({ nome: "planilhas-hidrossanitario-" + cfg.rev + ".xlsx", dados: new Uint8Array(buf), mime: MIME.xlsx, tipo: "planilhas", formato: "xlsx" }); ok(U.ultimo);
           }, function (er) { avisos.push("planilhas: " + (er && er.message ? er.message : er)); ok(U.ultimo); });
         });
       });
     }).then(function (u) {
-      gravarHist({ revisoes: ent.revs, portal: cfg.portal || "" });
+      if (!refeito) gravarHist({ revisoes: ent.revs, portal: cfg.portal || "" }, chaveHist);   /* refeito: quem grava é a geração que emitiu */
       return u;
     });
   }

@@ -4226,7 +4226,7 @@
       "Declividade do esgoto indicada em cada trecho (i); nunca executar com declividade menor que a indicada. Onde aparece \"i ≥ X% (modelo Y%: corrigir)\", vale a mínima X%.",
       "Onde aparece \"DN a confirmar\", o diâmetro ainda não está definido: não executar o trecho antes da confirmação do responsável técnico.",
       "Detalhes típicos são esquemáticos: a dimensão vale a do fabricante escolhido (letras da ficha na tabela)."
-    ].concat(arr(c.cfg && c.cfg.notasExtra)) });
+    ].concat(arr(r && r.dnAdotadoTexto), arr(c.cfg && c.cfg.notasExtra)) });
     /* Casa 487 (F9): uma linha por norma (as edições e os tipos de fonte juntos), sem a observação interna da tabela entre parênteses e sem o fluido industrial (o projeto não tem) */
     var gN = {}, ordN = [];
     arr(r && r.normas).forEach(function (q) {

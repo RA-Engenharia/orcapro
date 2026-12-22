@@ -33,7 +33,8 @@
     if (!ctx.modelo) return { erro: "Abra o BIM com o modelo: a vista sai da rede modelada." };
     var cfg = HPU()._int.lerMemoria(ctx.obraKey), op = HPU()._int.opcoesDe(ctx, cfg), c = null;
     try { c = HP()._int.ctxBase(ctx.resultado, ctx.modelo, op, "A3"); } catch (e) { return { erro: "Não montei o contexto das pranchas: " + (e && e.message ? e.message : e) }; }
-    return { ctx: ctx, cfg: cfg, op: op, c: c, pv: c.pavs[0] };
+    var HCU = global.HidCalcUI;
+    return { ctx: ctx, cfg: cfg, op: op, c: c, pv: c.pavs[0], chave: HCU && HCU.chaveCalculo ? HCU.chaveCalculo() : null };
   }
   /* o ambiente do BIM (cômodo desenhado) → o ambiente do caderno (o que tem a rede dentro) */
   function ambCaderno(cx, ambBim) {
@@ -136,9 +137,13 @@
 
   /* ------------------------------------------------------------ a folha do ambiente: a prancha só ORGANIZA (viewport da vista) */
   /* #87: o caderno e a folha levam o DN do modelo — com troca de DN do cálculo ainda não aplicada (ou sem cálculo) nada sai */
-  function travaHidro() { var C = global.HidCalcUI, t = C && C.travaDn ? C.travaDn() : null; if (t && t.bloqueia) { toast(t.texto, "aviso"); return true; } return false; }
+  /* seguir = a emissão pedida: depois do "Gerar com os diâmetros do desenho" (ou da troca) ela CONTINUA, com o contexto lido de novo */
+  function travaHidro(seguir) { var C = global.HidCalcUI, t = C && C.travaDn ? C.travaDn() : null; if (t && t.bloqueia) { if (!(C.porta && C.porta(seguir || function () {}, "gerar a vista"))) toast(t.texto, "aviso"); return true; } return false; }
   function folha(vista, cx, am) {
-    if (travaHidro()) return null;
+    if (travaHidro(function () { folha(vista); })) return null;
+    /* o contexto guardado pela tela é de OUTRA versão do modelo/cálculo: refaz (a folha sai de uma versão só) */
+    var HCU = global.HidCalcUI;
+    if (cx && cx.chave && HCU && HCU.chaveCalculo && cx.chave !== HCU.chaveCalculo()) { cx = null; am = null; }
     cx = cx || contexto(); if (cx.erro) { toast(cx.erro, "aviso"); return null; }
     am = am || ambCaderno(cx, { nome: vista.hidIso.ambiente.nome });
     var rz = rasterizar(vista, cx, am); if (!rz || rz.erro) { toast("Sem render da vista para a folha.", "aviso"); return null; }
@@ -174,7 +179,7 @@
   }
   function caderno(o) {
     o = o || {};
-    if (travaHidro()) return null;
+    if (travaHidro(function () { caderno(o); })) return null;
     var cx = contexto(); if (cx.erro) { toast(cx.erro, "aviso"); return null; }
     var obra = String(cx.ctx.obraId != null ? cx.ctx.obraId : ""), ambs = HC().ambientesDoModelo(cx.c, cx.pv), rs = {}, vs = {}, vsP = {}, faltam = [], n = 0;
     function up(s) { return txt(s).toUpperCase(); }

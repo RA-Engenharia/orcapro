@@ -2347,11 +2347,11 @@
     pranchasHidro: function () {
       var H = global.HidCalcUI; if (!H || !H.pranchas) { toast("O módulo hidrossanitário não está carregado.", "erro"); return false; }
       if (!(H.estado && H.estado.resultado)) {
-        var R = H.dimensionar ? H.dimensionar() : null;
+        var R = H.dimensionar ? H.dimensionar("leitura") : null;
         if (!R) { toast((H.estado && H.estado.msg && H.estado.msg.t) || "Não consegui dimensionar o hidrossanitário: abra Instalações › Hidro e confira.", "erro"); return false; }
       }
       var ok = H.pranchas();
-      /* trava de diâmetros: o pranchas() já abriu a janela "Recalcular e aplicar diâmetros e gerar" (14/12/2026) — o toast repetiria o texto por baixo dela */
+      /* trava de diâmetros: o pranchas() já abriu a janela "Diâmetros do hidrossanitário" (14/12/2026) — o toast repetiria o texto por baixo dela */
       var abriuPorta = !ok && !!(H.estado && H.estado.portaTrava);   /* o próprio pranchas() diz se a janela abriu: sem janela, o toast é a única notícia */
       if (!ok && !abriuPorta && H.estado && H.estado.msg) toast(H.estado.msg.t, H.estado.msg.k === "erro" ? "erro" : "aviso");
       return ok;

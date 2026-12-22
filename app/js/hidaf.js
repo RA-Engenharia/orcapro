@@ -370,7 +370,7 @@
     var E = {};    /* estado de cálculo por aresta */
     ordem.forEach(function (nid) {
       filhos[nid].forEach(function (eid) {
-        var e = G.arestas[eid], c = acc[e.para], r = { e: e, q: null, passosQ: [], pend: [], dn: e.tipo === "acessorio" ? null : e.dn, travado: !!(e.trecho != null && (travados[e.trecho] || (HPZ && HPZ.travado && HPZ.travado(e.trecho)))) };
+        var e = G.arestas[eid], c = acc[e.para], r = { e: e, q: null, passosQ: [], pend: [], dn: e.tipo === "acessorio" ? null : e.dn, travado: !!(e.trecho != null && (travados[e.trecho] || (HPZ && HPZ.travado && HPZ.travado(e.trecho)))) || !!(opc.conferencia && e.acessorio != null && travados[e.acessorio]) };
         if (c.nPontos === 0) { r.q = 0; r.passosQ.push("sem aparelho a jusante: Q = 0"); }
         else if (c.pend) { r.pend.push("vazão/peso de aparelho a jusante"); r.passosQ.push("pendente: falta vazão ou peso de aparelho a jusante"); }
         else { var m = metodo(c, ctx, "trecho " + (e.trecho || e.acessorio)); if (m.ok) r.q = m.q; else r.pend.push("método de vazão"); r.passosQ = m.passos; }

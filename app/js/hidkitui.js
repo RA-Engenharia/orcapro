@@ -210,6 +210,7 @@
       });
       if (res.length || temRede) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
       if (!ops.length) return null;
+      if (!U._confirmarDn(c, ops, "O piso mudou de nível e refazer as ligações")) { status("Nível automático: ligações NÃO refeitas (os diâmetros desenhados ficam como estão)."); return false; }
       U._ocupado = true; var ok = false;
       try { ok = c.b.editarLote({ op: "lote", id: "hidnivel-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(ops)) }); } finally { U._ocupado = false; }
       var c2 = U._ctx(); if (ok && c2) { U._len = nOpsDe(c2); U._vistos = arr(c2.estado.familias).map(function (f) { return String(f.id); }); U._lote = { len: U._len, encadear: true }; U._nivelBase(c2.estado); }
@@ -264,6 +265,19 @@
       var K = dep("HidKit"), lista = K.achatar(ops), ids = {}, ultimo = -1;
       lista.forEach(function (o, i) { if (o.amb === ambId && o.op !== "apagar" && o.id != null) { ids[o.id] = 1; ultimo = i; } });
       return lista.some(function (o, i) { return i > ultimo && o.kit == null && o.amb == null && ((o.id != null && ids[o.id]) || (o.trecho != null && ids[o.trecho])) && ["instAlterar", "mover", "apagar", "acessorio", "trecho"].indexOf(o.op) >= 0; });   /* N23: "trecho" = o tubo refeito à mão (Corrigir) */
+    },
+    /* GERAR/AJUSTAR NUNCA TROCA DN CALADO (22/12/2026): os trechos já desenhados que sairiam com outro DN depois destas ops → confirma; "Não" = nada muda */
+    _trocasDn: function (c, ops) {
+      var BE = dep("BimEdit"); if (!ops.length) return []; if (!BE) return null;   /* null = não deu para comparar (≠ nenhuma troca) */
+      var antes = arr(c.estado && c.estado.instalacoes && c.estado.instalacoes.trechos), depois = {}, est;
+      try { est = BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: JSON.parse(JSON.stringify(ops)) }])); arr(est.instalacoes.trechos).forEach(function (t) { depois[String(t.id)] = t; }); } catch (e) { return null; }
+      return antes.filter(function (t) { var d = depois[String(t.id)]; return d && Number(d.dn) !== Number(t.dn); }).map(function (t) { return { id: String(t.id), de: t.dn, para: depois[String(t.id)].dn }; });
+    },
+    _confirmarDn: function (c, ops, quem) {
+      var l = U._trocasDn(c, ops);
+      if (l === null) { var mf = quem + ": não consegui comparar os diâmetros com o desenho — nada foi gravado."; status(mf); try { if (global.UI && UI.toast) UI.toast(mf, "aviso"); } catch (eT) {} return false; }
+      if (!l.length) return true;
+      return U._confirmar(quem + " vai trocar o DN de " + l.length + " trecho(s) já desenhado(s):\n\n" + l.slice(0, 15).map(function (x) { return x.id + ": DN " + x.de + " para DN " + x.para; }).join("\n") + (l.length > 15 ? "\n… (+" + (l.length - 15) + ")" : "") + "\n\nContinuar? (Ctrl+Z desfaz)");   // hid:ok quantas linhas cabem na confirmação (formatação)
     },
     _redesenhar: function () { try { var H = dep("HidCalcUI"); if (H && H.redesenhar) H.redesenhar(); } catch (e) {} },
 
@@ -798,7 +812,8 @@
        Nunca derruba o Traçar: falhou → devolve { ok: false, motivo } e o lote segue como estava (a trava dos documentos pega o resto) */
     _igualarDn: function (c, ops) {
       var DNC = dep("HidDnCoerente"); if (!DNC || !c) return null;
-      try { return U._semAlim(DNC.passada(ops, function (opsL) { return U._entradaCalculo(c, opsL); }, { existentes: ["trechos", "acessorios", "pecas"].reduce(function (l, k) { return l.concat(arr(c.estado && c.estado.instalacoes && c.estado.instalacoes[k]).map(function (t) { return t.id; })); }, []) })); }
+      try { return U._semAlim(DNC.passada(ops, function (opsL) { return U._entradaCalculo(c, opsL); }, { existentes: ["trechos", "acessorios", "pecas"].reduce(function (l, k) { return l.concat(arr(c.estado && c.estado.instalacoes && c.estado.instalacoes[k]).map(function (t) { return t.id; })); }, []),
+          dnExistente: arr(c.estado && c.estado.instalacoes && c.estado.instalacoes.trechos).reduce(function (o, t) { o[String(t.id)] = t.dn; return o; }, {}) })); }
       catch (e) { return { ok: false, motivo: "Não consegui igualar o DN do desenho ao calculado (" + (e && e.message ? e.message : e) + ").", alterados: [] }; }
     },
     /* água fria sem cálculo porque o modelo não tem caixa d'água nem rede pública informada: o aviso diz isso (não "pressão da rede") */
@@ -1562,6 +1577,7 @@
       if (Qd && !U._confirmar("A prévia tem " + Qd + " PROIBIDO(s) de projetista:\n\n" + P.criterios.apontamentos.filter(function (a) { return a.gravidade === "dura"; }).slice(0, 4).map(function (a) { return "• " + a.titulo + ": " + a.texto; }).join("\n") +   // hid:ok até 4 itens no texto da pergunta
         "\n\nCorrija o modelo (mova o aparelho, a janela/porta ou use outra opção com Tab) e trace de novo.\n\nAplicar mesmo assim? (decisão do RT)")) { status("Traçado NÃO aplicado: há " + Qd + " proibido(s) de projetista na prévia."); return null; }
       if (nOpsDe(c) !== P.opsNaProposta) { U.cancelarTracado(); status("O modelo mudou depois da prévia: clique Traçar automaticamente de novo."); return null; }
+      if (P.escopo && P.escopo.tipo === "corrigir" && !U._confirmarDn(c, P.ops, P.titulo || "Corrigir")) { status("Correção NÃO aplicada: os diâmetros desenhados ficam como estão."); return null; }
       U._previa(null); U._cardFechar();
       var ok = U._gravar(c, P.ops, P.prefixo || "hidtracar");
       U._plano = null;

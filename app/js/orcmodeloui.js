@@ -511,25 +511,15 @@
 
     /* ------------------------------------------------ ENVIAR AO ORÇAMENTO */
     enviar: function () {
-      /* #87: modelo com hidrossanitário sem cálculo, com o modelo mexido depois do cálculo ou com troca de DN não aplicada → o orçamento sairia com o
-         tubo do desenho. A saída é UMA ação: recalcular e aplicar os diâmetros (e, se não der, a mensagem diz por quê) */
-      var tvD = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;
+      /* #87 + 22/12/2026: o orçamento sai do DESENHO e nunca o altera. Trecho com DN abaixo do exigido (ou água fria sem cálculo) → a mesma janela
+         dos documentos (HidCalcUI.porta): lista, "Gerar com os diâmetros do desenho" ou troca só do que a pessoa marcar */
+      var IU = global.BimInstUI, selfE = this, estE = null;
+      try { estE = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null; } catch (e0) { estE = null; }
+      if (IU && IU.esperaConferencia && IU.esperaConferencia(estE && estE.estado, function () { selfE.enviar(); })) return;
+      var HC = global.HidCalcUI, tvD = HC && HC.travaDn ? HC.travaDn() : null;
       if (tvD && tvD.bloqueia) {
         var selfT = this;
-        var btsT = [{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } }];
-        /* água fria sem cálculo: o RT pode emitir mesmo assim, só por confirmação explícita (a ressalva vai nos documentos) */
-        if (tvD.confirmavel) btsT.push({ texto: "Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT", classe: "ghost", onClick: function () {
-          UI.fecharModal();
-          if (global.HidCalcUI.confirmarAguaFriaSemCalculo && global.HidCalcUI.confirmarAguaFriaSemCalculo()) { toast("Emissão confirmada pelo RT: água fria sem dimensionamento.", "aviso"); selfT.enviar(); }
-        } });
-        if (global.UI && UI.modal) UI.modal("Diâmetros do hidrossanitário", '<p style="font-size:13px" data-om="trava-dn">' + esc(tvD.texto) + "</p>", btsT.concat([
-          { texto: "Recalcular e aplicar diâmetros", classe: "primary", onClick: function () {
-            UI.fecharModal();
-            var r = global.HidCalcUI.recalcularEAplicar ? global.HidCalcUI.recalcularEAplicar() : { ok: false, texto: "A tela do hidrossanitário não carregou." };
-            if (!r.ok) { toast("Não foi possível liberar o orçamento: " + r.texto, "erro"); return; }
-            toast(r.texto, "ok"); selfT.enviar();
-          } }]));
-        else toast(tvD.texto, "aviso");
+        if (!HC.porta || !HC.porta(function () { selfT.enviar(); }, "enviar ao orçamento")) toast(tvD.texto, "aviso");
         return;
       }
       var self = this, mod = this.calcular();

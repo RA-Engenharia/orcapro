@@ -36,12 +36,14 @@
   function arr(a) { return Array.isArray(a) ? a : []; }
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
   function txt(v) { return v == null ? "" : String(v); }
+  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { return null; } } return null; }
 
   var K = {
     tolNo_m: 0.05,            /* hid:ok tolerância x,z entre trechos da mesma prumada: a MESMA do isométrico */
     colunaRealMin_m: 1.5,     /* hid:ok coluna de verdade desce ≥ isto; o resto é sub-ramal (SR-n) */
     colunaMin_m: 1.0,         /* hid:ok cadeia vertical abaixo disto não é prumada */
     topo_m: 0.05,             /* hid:ok a cadeia parte do nível mais alto da rede / do barrilete dentro desta folga */
+    quedaMin_m: 2.0,          /* hid:ok PREMISSA DECLARADA (não é norma): só o vertical com 2 m ou mais de desnível passa de um pavimento a outro; abaixo disto é a descida de um aparelho/ramal */
     eps: 1e-9
   };
   var PREFIXO = { agua_fria: "AF", agua_quente: "AQ", esgoto: "TQ", ventilacao: "TV", pluvial: "AP" };
@@ -76,6 +78,81 @@
     return ordem.map(function (r) { return cad[r]; });
   }
   function porXZ(a, b) { return a.x - b.x || a.z - b.z; }
+
+  /* TUBO DE QUEDA DO ESGOTO (22/12/2026). Roteiro do defeito (relato do Rogério, 1.2.602): banheiro desenhado à mão — a descida de um lavatório
+     que não encostava na boca do aparelho (e a do ralo linear) virava "tubo de queda" só por ser vertical: a planta rotulava TQ-1 junto do
+     lavatório, tudo a jusante virava subcoletor com DN mínimo 100 (NBR 8160:1999, 5.1.4.1) e o "gerar pranchas" trocava o DN 40 e o DN 50 dele
+     por 100. A NBR 8160:1999, 3.41, diz o que ele É (recebe subcoletores, ramais de esgoto e ramais de descarga); não há critério de altura na
+     norma. A régua é da REDE (revisão do Codex, 22/12): TODA vertical é tubo de queda, menos a DESCIDA SOLTA — nenhum outro tubo chega nela
+     acima do pé (nada a montante), a extensão contínua LIGADA é menor que K.quedaMin_m, não há ventilação subindo do topo e a pessoa não a
+     marcou como "Tubo de queda (prumada)". A extensão é medida por tubo ligado: duas descidas no mesmo eixo não somam o vazio entre elas. */
+  var MEMO_G = { R: null, G: null };
+  function grafoEsgoto(estado, avaliarFam) {
+    var BI = dep("BimInst", "./biminst.js"), HG = dep("HidGrafo", "./hidgrafo.js");
+    if (!BI || !BI.rede || !HG || !HG.montar) return null;
+    var HC = global.HidCalcUI, m = !avaliarFam && HC && HC.modeloAtual ? HC.modeloAtual() : null;
+    var aval = avaliarFam || (m && m.avaliarFam) || null;
+    /* VELOCIDADE: na tela, a rede vem da memória do desenho (BimInst.redeDesenho) e o grafo é guardado enquanto ela for a MESMA: a planta chama
+       nomear() uma vez por etiqueta de prumada */
+    var b = global.BIM, memo = !avaliarFam && BI.redeDesenho && b && b.familiaAvaliar && b.familiaVersao, R;
+    try {
+      R = memo ? BI.redeDesenho(estado, b.familiaAvaliar, b.familiaVersao()) : BI.rede(estado, aval);
+      if (memo && MEMO_G.R === R) return MEMO_G.G;
+      var g = HG.montar(R, estado, ["esgoto"]);
+      if (memo) { MEMO_G.R = R; MEMO_G.G = g; }
+      return g;
+    } catch (e) { return null; }
+  }
+  /* as descidas do grafo do esgoto: eids = arestas verticais candidatas. → [{ eids, ids, ymin, ymax, topo, queda, motivo }] */
+  function descidas(G, eids, trechos) {
+    var porId = {}, cand = {}, pai = {}, noNo = {};
+    arr(trechos).forEach(function (t) { if (t) porId[String(t.id)] = t; });
+    arr(eids).forEach(function (e) { cand[e] = 1; pai[e] = e; });
+    arr(G.ordemA).forEach(function (eid) { var e = G.arestas[eid]; [e.a, e.b].forEach(function (n) { (noNo[n] = noNo[n] || []).push(eid); }); });
+    function f(a) { while (pai[a] !== a) { pai[a] = pai[pai[a]]; a = pai[a]; } return a; }
+    Object.keys(noNo).forEach(function (n) { var l = noNo[n].filter(function (e) { return cand[e]; }); for (var i = 1; i < l.length; i++) pai[f(l[i])] = f(l[0]); });
+    var comp = {}, ordem = [];
+    arr(eids).forEach(function (e) { var r = f(e); if (!comp[r]) { comp[r] = []; ordem.push(r); } comp[r].push(e); });
+    return ordem.map(function (r) {
+      var es = comp[r], dentro = {}, nos = {}, ymin = Infinity, ymax = -Infinity, topo = null, pe = null;
+      es.forEach(function (eid) { var e = G.arestas[eid]; dentro[eid] = 1; [e.a, e.b].forEach(function (n) { nos[n] = 1; var y = G.nos[n].y; if (y < ymin) { ymin = y; pe = n; } if (y > ymax) { ymax = y; topo = n; } }); });
+      var ids = es.map(function (eid) { return G.arestas[eid].trecho; });
+      var marcado = ids.some(function (id) { var t = porId[String(id)]; return !!t && t.aplicacaoAuto === false && t.aplicacao === "prumada"; });
+      /* o "pé" é o NÓ mais baixo do componente ligado: tubo que chega em QUALQUER outro nó é recebido (sem tolerância de altura: o ramal 4 cm acima do pé conta) */
+      var recebe = Object.keys(nos).some(function (n) { return n !== String(pe) && arr(noNo[n]).some(function (eid) { return !dentro[eid]; }); });
+      var T = G.nos[topo];
+      var ventilado = arr(trechos).some(function (t) {
+        if (!t || t.sistema !== "ventilacao" || !t.p1 || !t.p2) return false;
+        return [[t.p1, t.p2], [t.p2, t.p1]].some(function (p) {
+          return Math.abs(p[0].x - T.x) < K.tolNo_m && Math.abs(p[0].z - T.z) < K.tolNo_m && Math.abs(p[0].y - ymax) < K.tolNo_m && p[1].y - p[0].y > K.tolNo_m && Math.abs(p[1].x - p[0].x) < K.tolNo_m && Math.abs(p[1].z - p[0].z) < K.tolNo_m;
+        });
+      });
+      var alta = ymax - ymin >= K.quedaMin_m - K.eps;
+      return { eids: es, ids: ids, ymin: ymin, ymax: ymax, topo: topo, queda: marcado || alta || ventilado || recebe };
+    });
+  }
+  /* a cadeia nomeada (ids de trechos) é tubo de queda? vale a mesma régua do cálculo. Sem o grafo (módulo ausente) fica o critério antigo: vertical = queda */
+  function descidasDaCadeia(c, trechos, G) {
+    var set = {}; arr(c.ids).forEach(function (id) { set[String(id)] = 1; });
+    var eids = arr(G.ordemA).filter(function (eid) { var e = G.arestas[eid]; return e.vertical && e.aplicacao !== "ramal" && set[String(e.trecho)]; });
+    return descidas(G, eids, trechos);
+  }
+  function ehTuboQueda(c, trechos, G) {
+    if (!G) return true;
+    return descidasDaCadeia(c, trechos, G).some(function (d) { return d.queda; });
+  }
+  /* a cadeia vertical (mesmo eixo) pode juntar componentes SOLTOS entre si: a etiqueta TQ vai por componente ligado que o cálculo classificou */
+  function partesQueda(c, trechos, G, minimo) {
+    if (!G) return [c];
+    var comps = descidasDaCadeia(c, trechos, G);
+    if (comps.length === 1) return comps[0].queda ? [c] : [];
+    return comps.filter(function (d) { return d.queda; }).map(function (d) {
+      var set = {}; d.ids.forEach(function (id) { set[String(id)] = 1; });
+      var s = { ids: c.ids.filter(function (id) { return set[String(id)]; }), x: c.x, z: c.z, ymin: Infinity, ymax: -Infinity, L: 0, dn: 0, trechos: c.trechos.filter(function (t) { return set[String(t.id)]; }) };
+      s.trechos.forEach(function (t) { s.L += Math.abs(t.p2.y - t.p1.y); s.ymin = Math.min(s.ymin, t.p1.y, t.p2.y); s.ymax = Math.max(s.ymax, t.p1.y, t.p2.y); if (num(t.dn, 0) > s.dn) s.dn = num(t.dn, 0); });
+      return s;
+    }).filter(function (s) { return s.L >= minimo - K.eps; });
+  }
 
   /* água fria: a regra do isométrico (coluna × sub-ramal). Mesmo resultado que o hidisometrico.colunasAF sempre deu. */
   function colunasAF(trechosAF, minimo, KK) {
@@ -118,7 +195,8 @@
 
   function nomear(estado, avaliarFam, o) {
     o = o || {};
-    void avaliarFam;
+    var G = null, montouG = false;
+    function grafo() { if (!montouG) { montouG = true; G = grafoEsgoto(estado, o.avaliarFam || avaliarFam); } return G; }
     var inst = (estado && estado.instalacoes) || {};
     var trechos = arr(o.trechos || inst.trechos), minimo = num(o.minimo, K.colunaMin_m), usu = o.nomes || inst.nomesPrumada || {}, usuIds = o.nomesIds || inst.nomesPrumadaIds || {};
     var lista = [], porTrecho = {};
@@ -137,7 +215,9 @@
         return;
       }
       var cs = cadeias(trs.filter(function (t) { return t.vertical; }), K.tolNo_m).filter(function (c) { return c.L >= minimo - K.eps; });
-      cs.sort(porXZ);
+      /* esgoto: a mesma régua do cálculo (ehTuboQueda) — a descida de um aparelho não ganha TQ-n; o nome que o usuário deu fica */
+      if (sis === "esgoto") { var partes = []; cs.forEach(function (c) { partes = partes.concat(nomeDaCadeia(usu, usuIds, c.ids) ? [c] : partesQueda(c, inst.trechos ? inst.trechos : trechos, grafo(), minimo)); }); cs = partes; }
+      cs.sort(function (a, b) { return porXZ(a, b) || a.ymin - b.ymin; });
       cs.forEach(function (c, i) { guarda(c, sis, PREFIXO[sis], PREFIXO[sis] + "-" + (i + 1), true); });
     });
     return { lista: lista, porTrecho: porTrecho, nomeDe: function (id) { return porTrecho[id] ? porTrecho[id].nome : null; }, de: function (id) { return porTrecho[id] || null; } };
@@ -175,7 +255,7 @@
   }
 
   /* hid:geometria-fim */
-  var HidPrumadas = { VERSAO: 2, nomeDaCadeia: nomeDaCadeia, K: K, PREFIXO: PREFIXO, NOME_PREFIXO: NOME_PREFIXO, nomear: nomear, colunasAF: colunasAF, aplicarNomes: aplicarNomes, cadeias: cadeias, opNome: opNome };
+  var HidPrumadas = { VERSAO: 2, ehTuboQueda: ehTuboQueda, descidas: descidas, nomeDaCadeia: nomeDaCadeia, K: K, PREFIXO: PREFIXO, NOME_PREFIXO: NOME_PREFIXO, nomear: nomear, colunasAF: colunasAF, aplicarNomes: aplicarNomes, cadeias: cadeias, opNome: opNome };
   global.HidPrumadas = HidPrumadas;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPrumadas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

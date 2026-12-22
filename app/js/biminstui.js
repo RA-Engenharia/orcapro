@@ -516,12 +516,31 @@
       if (on) status("Legenda de tubulação ligada nas plantas baixas (por sistema e DN).");
     };
     U.tabela = function () { var b = B(), est = b && b.editarEstado ? b.editarEstado() : null; return est && BI() ? BI().tabelaPecas(est.estado, b.familiaAvaliar) : null; };
+    /* a conferência do DN mora no grupo "hidro", carregado sob demanda: com rede no modelo, carrega ANTES de emitir. Sem rede, nada trava.
+       → true = parei aqui (vou chamar `seguir` depois de carregar, ou aviso a falha e a emissão fica pendente) */
+    U.esperaConferencia = function (est, seguir) {
+      var tem = ((est && est.instalacoes && est.instalacoes.trechos) || []).some(function (t) { return t && /^(agua_fria|agua_quente|esgoto|ventilacao|pluvial|industrial|incendio)$/.test(String(t.sistema)); });
+      function pronto() { return !!(global.HidCalcUI && global.HidCalcUI.travaDn && global.HidDimensionar && global.HidDnCoerente); }
+      if (!tem || pronto()) return false;
+      function falhou() { toast("Não consegui carregar a conferência dos diâmetros: nada foi emitido. Recarregue a página e tente de novo.", "erro"); }
+      var Cg = global.Carregar; if (!Cg || !Cg.grupo) { falhou(); return true; }
+      Cg.grupo("hidro").then(function () { if (pronto()) seguir(); else falhou(); }, falhou);
+      return true;
+    };
     U.baixarXlsx = function () {
+      var b0 = B(), e0 = b0 && b0.editarEstado ? b0.editarEstado() : null;
+      if (U.esperaConferencia(e0 && e0.estado, function () { U.baixarXlsx(); })) return false;
       var tvH = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;   /* #87: a tabela leva o DN do modelo; só trava quando há hidro */
-      if (tvH && tvH.bloqueia) { toast(tvH.texto, "aviso"); return false; }
+      if (tvH && tvH.bloqueia) { if (!(global.HidCalcUI.porta && global.HidCalcUI.porta(function () { U.baixarXlsx(); }, "baixar a tabela de peças"))) toast(tvH.texto, "aviso"); return false; }
       var T = U.tabela(); if (!T || !T.linhas.length) { toast("Nada modelado nas instalações.", "aviso"); return false; }
       var X = global.ExcelOrc; if (!X || !X.ensureExcelJS) { toast("O gerador de planilha não carregou.", "erro"); return false; }
       X.ensureExcelJS(function () {
+        /* a tabela é lida DEPOIS da espera, com a trava conferida de novo: uma versão só */
+        var e1 = b0 && b0.editarEstado ? b0.editarEstado() : null;
+        if (U.esperaConferencia(e1 && e1.estado, function () { U.baixarXlsx(); })) return;   /* a rede pode ter entrado durante a espera */
+        var tv2 = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;
+        if (tv2 && tv2.bloqueia) { U.baixarXlsx(); return; }
+        T = U.tabela(); if (!T || !T.linhas.length) return;
         var wb = new global.ExcelJS.Workbook(), ws = wb.addWorksheet("Peças MEP");
         ws.addRow(["Tabela de peças das instalações — OrçaPRO (modelo)"]); ws.getRow(1).font = { bold: true, size: 13 };
         var cab = ws.addRow(T.colunas);

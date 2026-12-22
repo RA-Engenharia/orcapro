@@ -217,6 +217,19 @@
     Object.keys(ambs).forEach(function (k) { if (!ambDe[k]) ambDe[k] = String(ambs[k]); });
     var porAmb = {}, semAmb = {}, algumAmb = false;
     var E = {};
+    /* o que é TUBO DE QUEDA (22/12/2026): a régua da REDE do HidPrumadas.descidas (a mesma da etiqueta TQ-n): só a descida SOLTA e curta deixa
+       de ser. Sem o HidPrumadas, o critério antigo (todo vertical) */
+    var HPr = dep("HidPrumadas", "./hidprumadas.js"), quedaDe = {};
+    if (HPr && HPr.descidas) {
+      var trsInst = arr(est.instalacoes && est.instalacoes.trechos);
+      var verts = G.ordemA.filter(function (eid) { var e = G.arestas[eid]; return e.vertical && e.aplicacao !== "ramal"; });
+      HPr.descidas(G, verts, trsInst).forEach(function (c) {
+        c.eids.forEach(function (eid) { quedaDe[eid] = c.queda; });
+        if (c.queda) return;
+        premissa("descida vertical " + c.ids.join(", "), "descida de " + f2(c.ymax - c.ymin) + " m sem nenhum tubo chegando nela, abaixo de " + f2(HPr.K.quedaMin_m) + " m e sem ventilação no topo: tratada como ramal (descida de aparelho), não como tubo de queda — premissa do motor; se for tubo de queda, marque o trecho como \"Tubo de queda (prumada)\"");
+        if (!proprio[c.topo] && !G.nos[c.topo].aparelho) aviso(out.avisos, "aviso", "descida sem aparelho ligado no topo: a vazão dela não entra no cálculo; ligue ao aparelho (trecho " + c.ids.join(", ") + ")", c.ids.slice(), { texto: "ligar a ponta de cima da descida ao aparelho e dimensionar de novo" });
+      });
+    }
     topo.forEach(function (id) {
       var p0 = proprio[id];
       uhc[id] = p0 && p0.uhc != null ? p0.uhc : 0;
@@ -238,7 +251,7 @@
       sai[id].forEach(function (eid) {
         var e = G.arestas[eid], classe;
         if (descarga[id]) classe = "ramal_descarga";
-        else if (e.vertical && e.aplicacao !== "ramal") classe = "tubo_queda";   /* vertical marcada como ramal: a descida do par de cubas (js/hidrota.js), não é tubo de queda */
+        else if (e.vertical && e.aplicacao !== "ramal" && (quedaDe[eid] !== false || temTQ[id])) classe = "tubo_queda";   /* vertical marcada como ramal: a descida do par de cubas (js/hidrota.js), não é tubo de queda */
         else if (temTQ[id] || e.aplicacao === "subcoletor") classe = "subcoletor";
         else classe = "ramal_esgoto";
         E[eid] = { porAmb: porAmb[id], semAmb: semAmb[id], e: e, uhc: uhc[id], pend: pend[id], dnMinAc: dnMinAc[id], temBacia: temBacia[id], temTQ: temTQ[id], classe: classe, descargaDe: descarga[id] || null,
@@ -459,7 +472,7 @@
         ctx.pendencia("es.trecho[" + e.trecho + "]", r.pendencias.join("; "), "trecho " + e.trecho + " (" + r.classe.replace("_", " ") + ")");
         verif(e.trecho, "DN (" + r.classe.replace("_", " ") + ")", r.dn, r.dnReq == null ? null : r.dnReq, "mm", null, null, r.passos.concat(["pendente: " + r.pendencias.join("; ")]), null);
       }
-      out.trechos.push({ id: e.trecho, aresta: eid, parte: e.parte, de: e.de, para: e.para, classe: r.classe, material: e.material, dnModelo: e.dn, dn: r.dn,
+      out.trechos.push({ id: e.trecho, aresta: eid, parte: e.parte, de: e.de, para: e.para, classe: r.classe, material: e.material, dnModelo: e.dn, dn: r.dn, dnReq: r.dnReq == null ? null : r.dnReq,
                          uhc: r.pend ? null : r.uhc, declividade_pct: e.vertical ? null : e.inclinacao, declividadeMin_pct: r.declMin == null ? null : r.declMin,
                          tuboQueda: cadeia[eid] || null, travado: r.travado, status: r.status, passos: r.passos, pendencias: r.pendencias });
     });

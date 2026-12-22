@@ -148026,22 +148026,13 @@ self.gravarPrefs(); self.renderPainel(); self._repintarProps();
 };
 },
 enviar: function () {
-var tvD = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;
+var IU = global.BimInstUI, selfE = this, estE = null;
+try { estE = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null; } catch (e0) { estE = null; }
+if (IU && IU.esperaConferencia && IU.esperaConferencia(estE && estE.estado, function () { selfE.enviar(); })) return;
+var HC = global.HidCalcUI, tvD = HC && HC.travaDn ? HC.travaDn() : null;
 if (tvD && tvD.bloqueia) {
 var selfT = this;
-var btsT = [{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } }];
-if (tvD.confirmavel) btsT.push({ texto: "Emitir com diâmetros de água fria NÃO calculados — responsabilidade do RT", classe: "ghost", onClick: function () {
-UI.fecharModal();
-if (global.HidCalcUI.confirmarAguaFriaSemCalculo && global.HidCalcUI.confirmarAguaFriaSemCalculo()) { toast("Emissão confirmada pelo RT: água fria sem dimensionamento.", "aviso"); selfT.enviar(); }
-} });
-if (global.UI && UI.modal) UI.modal("Diâmetros do hidrossanitário", '<p style="font-size:13px" data-om="trava-dn">' + esc(tvD.texto) + "</p>", btsT.concat([
-{ texto: "Recalcular e aplicar diâmetros", classe: "primary", onClick: function () {
-UI.fecharModal();
-var r = global.HidCalcUI.recalcularEAplicar ? global.HidCalcUI.recalcularEAplicar() : { ok: false, texto: "A tela do hidrossanitário não carregou." };
-if (!r.ok) { toast("Não foi possível liberar o orçamento: " + r.texto, "erro"); return; }
-toast(r.texto, "ok"); selfT.enviar();
-} }]));
-else toast(tvD.texto, "aviso");
+if (!HC.porta || !HC.porta(function () { selfT.enviar(); }, "enviar ao orçamento")) toast(tvD.texto, "aviso");
 return;
 }
 var self = this, mod = this.calcular();
@@ -148552,12 +148543,28 @@ try { var D = global.Bim2D; if (D && D.plantasAbertas) D.plantasAbertas().forEac
 if (on) status("Legenda de tubulação ligada nas plantas baixas (por sistema e DN).");
 };
 U.tabela = function () { var b = B(), est = b && b.editarEstado ? b.editarEstado() : null; return est && BI() ? BI().tabelaPecas(est.estado, b.familiaAvaliar) : null; };
+U.esperaConferencia = function (est, seguir) {
+var tem = ((est && est.instalacoes && est.instalacoes.trechos) || []).some(function (t) { return t && /^(agua_fria|agua_quente|esgoto|ventilacao|pluvial|industrial|incendio)$/.test(String(t.sistema)); });
+function pronto() { return !!(global.HidCalcUI && global.HidCalcUI.travaDn && global.HidDimensionar && global.HidDnCoerente); }
+if (!tem || pronto()) return false;
+function falhou() { toast("Não consegui carregar a conferência dos diâmetros: nada foi emitido. Recarregue a página e tente de novo.", "erro"); }
+var Cg = global.Carregar; if (!Cg || !Cg.grupo) { falhou(); return true; }
+Cg.grupo("hidro").then(function () { if (pronto()) seguir(); else falhou(); }, falhou);
+return true;
+};
 U.baixarXlsx = function () {
+var b0 = B(), e0 = b0 && b0.editarEstado ? b0.editarEstado() : null;
+if (U.esperaConferencia(e0 && e0.estado, function () { U.baixarXlsx(); })) return false;
 var tvH = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;
-if (tvH && tvH.bloqueia) { toast(tvH.texto, "aviso"); return false; }
+if (tvH && tvH.bloqueia) { if (!(global.HidCalcUI.porta && global.HidCalcUI.porta(function () { U.baixarXlsx(); }, "baixar a tabela de peças"))) toast(tvH.texto, "aviso"); return false; }
 var T = U.tabela(); if (!T || !T.linhas.length) { toast("Nada modelado nas instalações.", "aviso"); return false; }
 var X = global.ExcelOrc; if (!X || !X.ensureExcelJS) { toast("O gerador de planilha não carregou.", "erro"); return false; }
 X.ensureExcelJS(function () {
+var e1 = b0 && b0.editarEstado ? b0.editarEstado() : null;
+if (U.esperaConferencia(e1 && e1.estado, function () { U.baixarXlsx(); })) return;
+var tv2 = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;
+if (tv2 && tv2.bloqueia) { U.baixarXlsx(); return; }
+T = U.tabela(); if (!T || !T.linhas.length) return;
 var wb = new global.ExcelJS.Workbook(), ws = wb.addWorksheet("Peças MEP");
 ws.addRow(["Tabela de peças das instalações — OrçaPRO (modelo)"]); ws.getRow(1).font = { bold: true, size: 13 };
 var cab = ws.addRow(T.colunas);
@@ -260942,7 +260949,7 @@ try { var m = H.modeloAtual && H.modeloAtual(); var ins = m && m.estado && m.est
 pranchasHidro: function () {
 var H = global.HidCalcUI; if (!H || !H.pranchas) { toast("O módulo hidrossanitário não está carregado.", "erro"); return false; }
 if (!(H.estado && H.estado.resultado)) {
-var R = H.dimensionar ? H.dimensionar() : null;
+var R = H.dimensionar ? H.dimensionar("leitura") : null;
 if (!R) { toast((H.estado && H.estado.msg && H.estado.msg.t) || "Não consegui dimensionar o hidrossanitário: abra Instalações › Hidro e confira.", "erro"); return false; }
 }
 var ok = H.pranchas();

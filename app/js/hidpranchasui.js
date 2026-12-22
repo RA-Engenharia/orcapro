@@ -303,6 +303,10 @@
     if ((!ctx || !ctx.resultado) && ctx && ctx.modelo && global.HidCalcUI && global.HidCalcUI.dimensionar) { try { if (global.HidCalcUI.dimensionar(true)) ctx = ctxAtual(); } catch (eD) { /* segue sem */ } }
     if (!ctx || !ctx.resultado || !ctx.modelo) ctx = ULTIMO.ctx;
     if (!ctx || !ctx.resultado || !ctx.modelo) return null;
+    if (obraMudou(ctx)) return null;   /* a geração guardada é de outra obra */
+    /* a folha leva a nota do DN e substitui as que estavam: passa pela mesma trava/aceite da emissão; sem aceite, nada é gravado */
+    var CU = global.HidCalcUI, tv = CU && CU.travaDn ? CU.travaDn() : null;
+    if (tv && tv.bloqueia) return { ok: false, bloqueado: true, texto: tv.texto, avisos: [tv.texto] };
     var r = null; try { r = gerar(ctx, lerMemoria(ctx.obraKey), { pdf: false, dxf: false, abas: true, manterCache: true, registro: { semAbrir: true } }); } catch (e2) { r = null; }
     return r && r.ok ? r : null;
   }
@@ -365,15 +369,38 @@
     try { if (G && G._bimSel && global.Store && global.Auth) ob = global.Store.obter(global.Auth.empresaId(), "obras", G._bimSel) || {}; } catch (e2) {}
     try { arr(global.BimEdit && global.BimEdit.niveisAtuais ? global.BimEdit.niveisAtuais() : []).forEach(function (n) { if (n && isFinite(n.elevacao) && !/terreno|funda|sondag|cobertura|telhado/i.test(n.nome || "")) pavs.push({ nome: n.nome || "Nível", cota: n.elevacao }); }); } catch (e3) {}
     var R = global.HidCalcUI && global.HidCalcUI.estado ? global.HidCalcUI.estado.resultado : null;
+    if (R && global.HidCalcUI.resultadoDocumentos) R = global.HidCalcUI.resultadoDocumentos();   /* a folha leva o DN do desenho (conferência), nunca o calculado */
     return { resultado: R, modelo: st ? { estado: st.estado, avaliarFam: B.familiaAvaliar } : null, pavimentos: pavs, empresa: em, obra: ob, logo: logo,
              obraKey: String((G && G._bimSel) || "geral"), obraId: String((G && G._bimSel) || "") };
+  }
+  /* o contexto guardado (tela aberta, 3D do ambiente) → o mesmo com o cálculo e o modelo DE AGORA: cada arquivo sai de uma versão só */
+  function obraMudou(ctx) { var G = global.Gestao; return String((ctx && ctx.obraId) || "") !== String((G && G._bimSel) || ""); }
+  var MSG_OBRA = "A obra aberta mudou desde o pedido: pedido cancelado, nada foi salvo. Abra a obra certa e peça de novo.";
+  /* mesma obra: o contexto INTEIRO é lido de novo (pavimentos, obra, carimbo, cálculo e modelo). Obra trocada → null */
+  function ctxFresco(ctx) {
+    var C = global.HidCalcUI;
+    if (!ctx) return ctx;
+    if (obraMudou(ctx)) { toast(MSG_OBRA, "aviso"); return null; }
+    if (!C || !C.resultadoDocumentos || !C.estado || !C.estado.resultado) return ctx;
+    var agora = ctxAtual();
+    if (!agora.resultado) return ctx;
+    var cx = {}, k; for (k in ctx) if (Object.prototype.hasOwnProperty.call(ctx, k)) cx[k] = ctx[k];
+    for (k in agora) if (Object.prototype.hasOwnProperty.call(agora, k) && (k !== "modelo" || agora.modelo)) cx[k] = agora[k];
+    return cx;
   }
   /* "Para a prancha": a perspectiva SÓ deste ambiente, numa folha do registro "Perspectivas do hidrossanitário" */
   function paraPrancha(amb, ctx) {
     ctx = ctx || ctxAtual();
+    if (obraMudou(ctx)) { toast(MSG_OBRA, "aviso"); return null; }
     if (!ctx.resultado) { toast("Dimensione primeiro (Instalações › Dimensionar): a perspectiva leva os DN do cálculo.", "aviso"); return null; }
     var tvH = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;   /* #87: DN do modelo ≠ calculado → nada sai */
-    if (tvH && tvH.bloqueia) { toast(tvH.texto, "aviso"); return null; }
+    if (tvH && tvH.bloqueia) { if (!(global.HidCalcUI.porta && global.HidCalcUI.porta(function () { paraPrancha(amb, ctx); }, "levar a perspectiva para a prancha"))) toast(tvH.texto, "aviso"); return null; }
+    ctx = ctxFresco(ctx);
+    if (amb.ambienteBim && global.BIM && global.BIM.editarEstado) {   /* o ambiente é reachado pelo id: nome e contorno de agora */
+      var ambAgora = ambienteBim(amb.ambienteBim);
+      if (!ambAgora) { toast("O ambiente " + amb.nome + " não existe mais no modelo: nada foi salvo.", "aviso"); return null; }
+      amb = ambAgora;
+    }
     var c = lerMemoria(ctx.obraKey), cj = {};
     HP().CONJUNTOS.forEach(function (k) { cj[k] = k === "perspectivas"; });
     c.conjuntos = cj; c.perspectiva = { vista: c.perspectiva.vista, ambientes: [amb.nome] };
@@ -411,12 +438,17 @@
         var raiz = global.document.querySelector('[data-hpr="tela"]').parentNode, c = configDaTela(raiz, cfg), msg = raiz.querySelector('[data-hpr="msg"]');
         var sa = {}; Array.prototype.forEach.call(raiz.querySelectorAll("[data-hpr-out]"), function (e) { sa[e.getAttribute("data-hpr-out")] = !!e.checked; });
         var BCU = global.BimCadUI, qCad = BCU && BCU.lerQ ? BCU.lerQ(raiz) : null, r0 = ULTIMO ? ULTIMO.r : null;   /* opções do CAD/DWG lidas ANTES + a geração anterior (nunca reaproveitada) */
+        /* o modelo pode ter mudado desde que a tela abriu: a trava confere de novo e a geração lê o cálculo de agora */
+        if (obraMudou(ctx)) { U.fecharModal(); toast(MSG_OBRA, "aviso"); return; }
+        var CU = global.HidCalcUI, tvG = CU && CU.travaDn ? CU.travaDn() : null;
+        if (tvG && tvG.bloqueia) { U.fecharModal(); if (!(CU.porta && CU.porta(function () { var cxP = ctxFresco(ctx); if (cxP) abrir(cxP); }, "gerar as pranchas"))) toast(tvG.texto, "aviso"); return; }
+        var ctxG = ctxFresco(ctx);
         if (EM_CURSO) return;   /* o clique duplo não começa uma segunda geração por cima da primeira (o estado do motor é um só) */
         EM_CURSO = true;
         var bar = null; try { if (U.progresso && msg) bar = U.progresso(msg, { titulo: "Gerando as pranchas", etapas: [{ id: "g", peso: 1, rotulo: "Pranchas" }] }); } catch (eB) { bar = null; }
         var pr = function (f, t) { if (bar) bar.etapa("g", f, t); else if (msg) msg.textContent = t + " · " + Math.round(f * 100) + "%"; };
         var fimErro = function (e) { EM_CURSO = false; var t = "Não gerou: " + (e && e.message ? e.message : String(e)); if (bar) bar.erro(t); else if (msg) msg.textContent = t; };
-        return gerarComBarra(ctx, c, sa, pr).then(function (r) { EM_CURSO = false; if (bar) bar.fim(); depois(r); }, fimErro);
+        return gerarComBarra(ctxG, c, sa, pr).then(function (r) { EM_CURSO = false; if (bar) bar.fim(); depois(r); }, fimErro);
         function depois(r) {
         if (qCad && (qCad.cad || qCad.dwg)) { try { BCU.aposGerarHidro(qCad, r0, HidPranchasUI); } catch (eCad) { toast("O CAD não saiu: " + (eCad && eCad.message || eCad), "aviso"); } }
         if (!r || !r.ok) { if (msg) msg.textContent = "Não gerou: " + arr(r && r.avisos).join(" "); return; }
