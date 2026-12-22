@@ -667,6 +667,7 @@
     return isFinite(b.x0) && b.x1 - b.x0 > 1e-3 && b.z1 - b.z0 > 1e-3 ? b : null;
   }
   function simboloLoucaPlanta(fi, av) {
+    if (txt(fi.famId) === "hid-hidrometro") { var HMs = dep("HidHidrometro", "./hidhidrometro.js"); return HMs && HMs.simboloPlanta ? HMs.simboloPlanta(fi, av) : null; }   /* HIDRÔMETRO: círculo com a letra H (js/hidhidrometro.js) */
     var id = txt(fi.famId), tp = /bacia|bide/.test(id) ? "bacia" : /mictorio/.test(id) ? "mictorio" : /pia/.test(id) ? "pia" : /tanque/.test(id) ? "tanque" : /chuveiro|ducha/.test(id) ? "chuveiro" : /banheira/.test(id) ? "banheira" : /lavatorio|cuba|bebedouro/.test(id) ? "lavatorio" : /torneira|misturador/.test(id) ? "torneira" : null;
     if (!tp || K2.loucaSimbolica === false) return null;
     var b = envolventeLocal(av); if (!b) return null;
@@ -726,7 +727,7 @@
       var av = null; try { av = aval(fi.famId, fi.tipoId, fi.inst || {}); } catch (e) { av = null; }
       if (!av || !av.ok) return;
       if (semEsgoto && arr(av.solidos).some(solidoSoEsgoto)) { var a2 = {}; for (var ka in av) if (Object.prototype.hasOwnProperty.call(av, ka)) a2[ka] = av[ka]; a2.solidos = arr(av.solidos).filter(function (s) { return !solidoSoEsgoto(s); }); av = a2; }
-      var vTopo = viewer && Math.abs(viewer[0]) < 1e-9 && Math.abs(viewer[2]) < 1e-9 && viewer[1] > 0, simb = vTopo && APARELHO_RE.test(txt(fi.famId)) ? simboloLoucaPlanta(fi, av) : null;
+      var vTopo = viewer && Math.abs(viewer[0]) < 1e-9 && Math.abs(viewer[2]) < 1e-9 && viewer[1] > 0, simb = vTopo && (APARELHO_RE.test(txt(fi.famId)) || txt(fi.famId) === "hid-hidrometro") ? simboloLoucaPlanta(fi, av) : null;
       (simb && simb.length ? simb : linhasFamilia(fi, av, viewer)).forEach(function (sg) { out.push(sg); });
     });
     return out;
@@ -1951,6 +1952,67 @@
     it.push({ p: [x + w * 0.3, yb], t: "BARRILETE (DN no esquema vertical)" });
     return it;
   }
+  /* ⚠ HIDRÔMETRO NA PRANCHA (21/12/2026, pedido do Rogério: "o hidrômetro vai sozinho para a prancha, com detalhamento — não desenho à mão, igual ao da peça").
+     Mesmo caminho da caixa de inspeção e da de gordura: o painel só entra quando o projeto TEM a família hid-hidrometro, e o desenho é a GEOMETRIA DA PEÇA colocada
+     (js/hidhidrometro.js vistas(): elevação do abrigo na parede, planta com o símbolo e corte pelo eixo, todas do mesmo modelo avaliado), com a altura do topo do abrigo,
+     a do eixo, o vão e o peitoril cotados. Nada aqui é cota de norma: tudo sai do que a família colocada diz. */
+  var COR_HM = { parede: "#d9d9d9", corpo: "#e9c46a", relojoaria: "#cfe8f3", volante: "#e53935", metal: "#d4b04a", concreto: "#eeeeee", tampa: "#cfd8dc" };
+  function hidrometrosDoModelo(modelo) {
+    var out = [], est = modelo && modelo.estado, aval = modelo && modelo.avaliarFam;
+    arr(est && est.familias).forEach(function (f) {
+      if (txt(f.famId) !== "hid-hidrometro" || typeof aval !== "function") return;
+      var av = null; try { av = aval(f.famId, f.tipoId, f.inst || {}); } catch (e) { av = null; }
+      if (av && av.ok) { var i = out.length + 1; out.push({ id: txt(f.id), nome: txt(f.inst && f.inst.Nome) || ("HM-" + (i < 10 ? "0" : "") + i), tipoId: txt(f.tipoId), av: av }); }
+    });
+    return out;
+  }
+  function pnHidrometro(D, g, hm, h) {
+    var HM = dep("HidHidrometro", "./hidhidrometro.js"), it = [], V = HM ? HM.vistas(hm.av) : null; if (!V) return it;
+    var v = hm.av.valores || {}, reg = [["elevacao", g.x, g.y, g.w, g.h * 0.52], ["planta", g.x, g.y + g.h * 0.54, g.w * 0.62, g.h * 0.46], ["corte", g.x + g.w * 0.64, g.y + g.h * 0.54, g.w * 0.36, g.h * 0.46]], kL = { elevacao: Infinity, planta: Infinity, corte: Infinity }, M = {};
+    reg.forEach(function (r) {
+      var vw = V[r[0]], b = { x0: vw.caixa.x0, x1: vw.caixa.x1, y0: vw.caixa.y0, y1: vw.caixa.y1 };
+      V.cotas.forEach(function (c) { if (c.vista !== r[0]) return; if (c.t === "v") { b.x0 = Math.min(b.x0, c.pos); b.x1 = Math.max(b.x1, c.pos); } else { b.y0 = Math.min(b.y0, c.pos); b.y1 = Math.max(b.y1, c.pos); } });
+      r.push(b); kL[r[0]] = Math.min((r[3] - 2) / (b.x1 - b.x0), (r[4] - h * 2.2) / (b.y1 - b.y0));
+    });
+    kL.planta = kL.corte = Math.min(kL.planta, kL.corte);   /* planta e corte na MESMA escala (lado a lado); a elevação, que é maior, tem a dela */
+    reg.forEach(function (r) {
+      var k = kL[r[0]], vw = V[r[0]], b = r[5], bw = (b.x1 - b.x0) * k, bh = (b.y1 - b.y0) * k, ox = r[1] + (r[3] - bw) / 2, oy = r[2] + h * 1.6 + (r[4] - h * 1.6 - bh) / 2;
+      var X = function (x) { return ox + (x - b.x0) * k; }, Y = function (y) { return vw.sobe ? oy + (b.y1 - y) * k : oy + (y - b.y0) * k; };
+      M[r[0]] = { X: X, Y: Y };
+      D.texto(r[1], r[2] + h, vw.titulo, h * 0.9, { peso: 0.16 });
+      vw.prims.forEach(function (q) {
+        var P, cor = COR_HM[q.cor] || "#ddd";
+        if (q.k === "ret") { P = [[X(q.x0), Y(q.y0)], [X(q.x1), Y(q.y0)], [X(q.x1), Y(q.y1)], [X(q.x0), Y(q.y1)]]; poliCheio(D, P, cor, "#333", 0.18); if (q.hach) hachura(D, P, KD.passo); }
+        else if (q.k === "circ") { P = []; for (var a = 0; a < 24; a++) P.push([X(q.x + q.r * Math.cos(a * Math.PI / 12)), Y(q.y + q.r * Math.sin(a * Math.PI / 12))]); poliCheio(D, P, cor, "#333", 0.18); }   // hid:ok 24 lados do círculo (desenho)
+        else if (q.k === "simbolo") {
+          D.circ(X(q.x), Y(q.y), q.r * k, "HID-SIMBOLO");
+          dep("HidHidrometro", "./hidhidrometro.js").glifoH(0, 0, q.r).forEach(function (g) { D.linha(X(q.x + g[0]), Y(q.y + g[1]), X(q.x + g[2]), Y(q.y + g[3]), "HID-SIMBOLO"); });   /* a letra H dentro do círculo (padrão de legenda: js/hidhidrometro.js SIMBOLO) */
+        }
+      });
+      V.cotas.forEach(function (c) {
+        if (c.vista !== r[0]) return;
+        var t = 0.8, pa, pb, am, mid = (c.a + c.b) / 2;   // hid:ok tamanho do traço de extremidade (mm de papel)
+        if (c.t === "v") { pa = [X(c.pos), Y(c.a)]; pb = [X(c.pos), Y(c.b)]; D.linha(pa[0], pa[1], pb[0], pb[1], "HID-COTA"); D.linha(pa[0] - t, pa[1], pa[0] + t, pa[1], "HID-COTA"); D.linha(pb[0] - t, pb[1], pb[0] + t, pb[1], "HID-COTA"); am = [X(c.pos), Y(mid)]; }
+        else { pa = [X(c.a), Y(c.pos)]; pb = [X(c.b), Y(c.pos)]; D.linha(pa[0], pa[1], pb[0], pb[1], "HID-COTA"); D.linha(pa[0], pa[1] - t, pa[0], pa[1] + t, "HID-COTA"); D.linha(pb[0], pb[1] - t, pb[0], pb[1] + t, "HID-COTA"); am = [X(mid), Y(c.pos)]; }
+        it.push({ p: am, t: c.txt });
+      });
+    });
+    var Kc = num0(v.Kit_comprimento), dnA = num0(v.DN_agua), Yp = M.planta;
+    if (Yp) { it.push({ p: [Yp.X(-Kc / 2), Yp.Y(0)], t: "ENTRADA DN" + dnA + " (alimentação)" }); it.push({ p: [Yp.X(Kc / 2), Yp.Y(0)], t: "SAÍDA DN" + dnA + " (distribuição)" }); }
+    it.fonte = "Vistas geradas da peça colocada (" + hm.nome + "), sem desenho à mão. Cotas em m do piso; símbolo de planta: círculo com H (hidrômetro).";
+    return it;
+  }
+  function num0(x) { var q = Number(x); return isFinite(q) ? q : 0; }
+  function tabelaHidrometros(D, c, x, y, w, yMax, hms) {
+    var h0 = D.E.T.minimo, KI = HI().K, yy = y + h0 * (1 + KI.caixaAlt * K2.notaLinha);
+    D.texto(x, y + h0, "HIDRÔMETROS DO PROJETO (valores da família colocada)", h0, { peso: 0.16 });
+    hms.forEach(function (q) {
+      var v = q.av.valores || {}, tx = q.nome + " - " + txt(v.Fabricante) + " " + txt(v.Principio) + " DN " + txt(v.DN_nominal) + " | Qn " + br(num0(v.Vazao_nominal_m3h), 2) + " m³/h | topo do abrigo " + br(num0(v.Altura_topo_abrigo), 2) + " m (" + dep("HidHidrometro", "./hidhidrometro.js").rotuloConcessionaria(v) + ") | eixo " + br(num0(v.Y_eixo), 2) + " m | vão " + br(num0(v.Nicho_largura), 2) + " x " + br(num0(v.Nicho_altura), 2) + " m";
+      c.AP.quebrar(tx, h0, w).forEach(function (ln) { if (yy + h0 <= yMax) D.texto(x, yy + h0, ln, h0, {}); yy += h0 * K2.notaLinha; });
+      if (txt(v.Conferir)) c.AP.quebrar("A CONFERIR: " + txt(v.Conferir), h0, w).slice(0, 3).forEach(function (ln) { if (yy + h0 <= yMax) D.texto(x, yy + h0, ln, h0, { cor: K2.vermelho }); yy += h0 * K2.notaLinha; });   // hid:ok no máximo 3 linhas de pendência no painel
+      yy += K2.notaEntre;
+    });
+  }
   var PAINEIS = [
     { id: "kit", titulo: "KIT DA BACIA COM VÁLVULA (vista)", cat: ["valvula_descarga"] },
     { id: "cs", titulo: "CAIXA SIFONADA (corte)", cat: ["caixa_sifonada"] },
@@ -1958,7 +2020,8 @@
     { id: "cg", titulo: "CAIXA DE GORDURA (corte)", cat: ["caixa_gordura"] },
     { id: "bar", titulo: "BARRILETE (esquema)", cat: [] },
     { id: "res", titulo: "RESERVATÓRIO (corte)", cat: ["reservatorio_caixa_dagua"] },
-    { id: "calha", titulo: "CALHA EMBUTIDA E LADRÃO (corte)", cat: [] }
+    { id: "calha", titulo: "CALHA EMBUTIDA E LADRÃO (corte)", cat: [] },
+    { id: "hm", titulo: "HIDRÔMETRO E ABRIGO (vistas da peça)", cat: [] }
   ];
   /* os painéis que o PROJETO tem (F8, M9): o detalhe da válvula de descarga só entra se houver ponto com válvula; o reservatório usa a caixa real */
   function paineisDe(r) {
@@ -1967,6 +2030,7 @@
     var E = EXISTE, temFam = function (re) { return !!E && Object.keys(E.fam).some(function (k) { return re.test(k); }); };
     return PAINEIS.filter(function (pn) {
       if (pn.id === "kit" && !temVD) return false; if (pn.id === "calha" && !temCalha) return false;
+      if (pn.id === "hm") return !!E && temFam(/^hid-hidrometro$/);   /* só com hidrômetro no projeto (chamada avulsa, sem o que existe, não ganha o painel) */
       if (!E) return true;   /* sem o que existe (chamada avulsa): painéis como antes */
       if (pn.id === "cs") return !!E.pecas.caixa_sifonada || temFam(/caixa-sifonada/); if (pn.id === "ci") return !!E.pecas.caixa_inspecao || temFam(/caixa-inspecao/);
       if (pn.id === "cg") return !!E.pecas.caixa_gordura || temFam(/caixa-gordura/);
@@ -1989,8 +2053,10 @@
       /* a PEÇA MODELADA (a imagem da família, a mesma geometria do 3D) no canto do painel */
       var ICD = { cs: "fam-caixa-sifonada", ci: "fam-caixa-inspecao", cg: "fam-caixa-gordura", res: "fam-caixa-dagua", bar: "fam-caixa-dagua" }, ladoI = Math.min(ch * 0.34, cw * 0.32), yI = py + ch - ladoI - h * 2.5;   /* embaixo, à direita: a área livre do painel (a tabela do catálogo fica em cima) */
       if (ICD[pn.id] && iconeImagem(D, ICD[pn.id], px + cw - ladoI - 3, yI, ladoI)) D.texto(px + cw - ladoI / 2 - 3, yI + ladoI + h * 1.2, "PEÇA MODELADA (família do sistema, 3D)", h * 0.9, { al: "C", cor: "#6b7280" });
+      if (pn.id === "hm") { gw = cw * 0.6; gh = ch * 0.62; }   /* o painel do hidrômetro leva três vistas: a área dele é maior */
       var g = { x: gx, y: gy, w: gw, h: gh }, it;
-      if (pn.id === "kit") it = pnKitBacia(D, g);
+      if (pn.id === "hm") it = pnHidrometro(D, g, hidrometrosDoModelo(c.modelo)[0] || { nome: "HM-01", av: { valores: {}, solidos: [] } }, h);
+      else if (pn.id === "kit") it = pnKitBacia(D, g);
       else if (pn.id === "cs") it = pnCaixaSif(D, g);
       else if (pn.id === "ci") {
         /* a caixa de inspeção do MODELO: de PVC (Tigre/Amanco, a família) ou de alvenaria (o padrão quando não há a de catálogo) */
@@ -2011,7 +2077,8 @@
       var yFim = chamadas(D, it, gx + gw + cw * 0.06, gy, gy + gh, h, px + cw - 3);
       var yT = Math.max(gy + gh, yFim) + T.nota * 2;
       if (it.fonte) { c.AP.quebrar(it.fonte, h, cw - 6).forEach(function (ln, q) { D.texto(px + 2, yT + q * h * K2.notaLinha, ln, h, {}); }); yT += h * K2.notaLinha * 2 + K2.notaEntre; }
-      if (pn.id === "res" && cxsReais.length) tabelaCaixasReais(D, c, px + 2, yT, cw - 6, py + ch - 2, cxsReais);
+      if (pn.id === "hm") tabelaHidrometros(D, c, px + 2, yT, cw - 6, py + ch - 2, hidrometrosDoModelo(c.modelo));
+      else if (pn.id === "res" && cxsReais.length) tabelaCaixasReais(D, c, px + 2, yT, cw - 6, py + ch - 2, cxsReais);
       else if (pn.id === "ci" && ciAlvenaria(c).length) tabelaCiAlvenaria(D, c, px + 2, yT, cw - 6, py + ch - 2, ciAlvenaria(c));
       else if (pn.cat.length) tabelaCatalogo(D, c, px + 2, yT, cw - 6, pn.cat, py + ch - 2);
       else if (pn.id === "calha") D.texto(px + 2, yT + h, "Bocal, lâmina e ladrão de cada telhado: memorial de cálculo.", h, {});
@@ -2731,6 +2798,7 @@
       case "linhaVE": return !!e.sis.ventilacao;
       case "rg": return !!e.acess.registro_gaveta; case "rp": return !!e.acess.registro_pressao;
       case "registro": return !!(e.acess.registro_esfera || e.acess.valvula_retencao);
+      case "hm": return !!e.fam["hid-hidrometro"];
       case "cx:joelho90": return cx("joelho90", "joelho45"); case "cx:curva90": return cx("curva90", "curva45");
       case "cx:te": return cx("te", "te_reducao", "te_inspecao"); case "cx:juncao": return cx("juncao", "juncao_reducao");
       case "cx:luva": return cx("luva", "uniao"); case "cx:reducao": return cx("reducao", "juncao_reducao", "te_reducao");
@@ -4001,7 +4069,7 @@
       var linhas = PD.legenda(pres).map(function (it) { return ["sis:" + it.sistema, it.texto]; });
       if (S0.gas) linhas.push(["linhaGAS", "Gás GLP (GAS) - cobre embutido, tubulação amarela"]);   /* F3: o padrão de apresentação não conhece o sistema gas */
       if (S0.incendio) linhas.push(["hidrante", "Hidrante / mangotinho"], ["extintor", "Extintor portátil"], ["cobertura", "Raio de cobertura do hidrante (alcance da mangueira)"], ["chuveiro", "Chuveiro automático (NBR 10897)"]);
-      return filtraLeg(linhas.concat([["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"],
+      return filtraLeg(linhas.concat([["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"], ["hm", "Hidrômetro (H)"],
             ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:curva_transposicao", "Curva de transposição (" + K2.simbCx.sigla + ")"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (cm)"]]));
     }
     if (S0.agua_quente) extra.push(["linhaAQ", "Água quente (AQ)"]);
@@ -4009,7 +4077,7 @@
     if (S0.industrial) extra.push(["linhaIND", "Fluido industrial (IND) - tubulação marrom"]);
     if (S0.gas) extra.push(["linhaGAS", "Gás GLP (GAS) - cobre embutido, tubulação amarela"]);
     if (S0.incendio) extra.push(["linhaIN", "Incêndio (IN) - tubulação vermelha"], ["hidrante", "Hidrante / mangotinho"], ["extintor", "Extintor portátil"], ["cobertura", "Raio de cobertura do hidrante (alcance da mangueira)"], ["chuveiro", "Chuveiro automático (NBR 10897)"]);
-    return filtraLeg(extra.concat([["linhaAF", "Água fria (AF)"], ["linhaES", "Esgoto (ES) - seta = sentido do escoamento"], ["linhaVE", "Ventilação (VE)"], ["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"],
+    return filtraLeg(extra.concat([["linhaAF", "Água fria (AF)"], ["linhaES", "Esgoto (ES) - seta = sentido do escoamento"], ["linhaVE", "Ventilação (VE)"], ["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"], ["hm", "Hidrômetro (H)"],
             ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (cm)"]]));
   }
   /* ⚠ LEGENDA EM QUADRO (16/12/2026, o Rogério: "essa legenda está muito amadora, tem que ser padrão do Revit, padrão hidrossanitário").
@@ -4018,7 +4086,7 @@
      A sigla sai do parêntese do texto (a MESMA dos rótulos da folha). medirLegenda e desenharLegenda usam as MESMAS linhas (legLinhas):
      se uma medisse e a outra desenhasse diferente, a coluna planejaria uma altura e desenharia outra, e a legenda invadiria o carimbo. */
   var LEG_GRUPOS = [["tubo", "TUBULAÇÕES"], ["reg", "REGISTROS E VÁLVULAS"], ["cx", "CONEXÕES"], ["outro", "DEMAIS SÍMBOLOS"]];
-  function grupoLeg(k) { return /^sis:|^linha/.test(k) ? "tubo" : /^(rg|rp|registro)$/.test(k) ? "reg" : /^cx:/.test(k) ? "cx" : "outro"; }
+  function grupoLeg(k) { return /^sis:|^linha/.test(k) ? "tubo" : /^(rg|rp|registro|hm)$/.test(k) ? "reg" : /^cx:/.test(k) ? "cx" : "outro"; }
   function siglaLeg(t) {
     var sg = [], d = txt(t).replace(/\s*\(([A-Z0-9ÇÃÕ]{1,5})\)/g, function (m0, x) { sg.push(x); return ""; }).replace(/\s+/g, " ").replace(/\s+([,/-])/g, " $1").trim();
     return { d: d, s: sg.join("/") };
@@ -4100,6 +4168,11 @@
     if (tipo === "linhaAF") D.linha(x - 2.5, y, x + 2.5, y, "HID-AF-TUBO");
     else if (tipo === "linhaES") { D.linha(x - 2.5, y, x + 2.5, y, "HID-ES-TUBO"); D.cheio([[x + 1.2, y], [x - 0.8, y + 0.8], [x - 0.8, y - 0.8]], "#000"); }
     else if (tipo === "linhaVE") D.linha(x - 2.5, y, x + 2.5, y, "HID-VE-TUBO");
+    else if (tipo === "hm") {   /* HIDRÔMETRO: círculo com a letra H e os tocos do tubo (o MESMO símbolo da planta — HidHidrometro.glifoH) */
+      var rh = KI.regC * 0.9;
+      D.linha(x - 2.5, y, x - rh, y, "HID-AF-TUBO"); D.linha(x + rh, y, x + 2.5, y, "HID-AF-TUBO"); D.circ(x, y, rh, "HID-SIMBOLO");
+      dep("HidHidrometro", "./hidhidrometro.js").glifoH(0, 0, rh).forEach(function (g) { D.linha(x + g[0], y + g[1], x + g[2], y + g[3], "HID-SIMBOLO"); });
+    }
     else if (tipo === "registro") { D.linha(x - 1.2, y - 0.8, x + 1.2, y + 0.8, "HID-SIMBOLO"); D.linha(x - 1.2, y + 0.8, x + 1.2, y - 0.8, "HID-SIMBOLO"); D.linha(x - 1.2, y - 0.8, x - 1.2, y + 0.8, "HID-SIMBOLO"); D.linha(x + 1.2, y - 0.8, x + 1.2, y + 0.8, "HID-SIMBOLO"); }
     else if (tipo === "te") D.ponto(x, y, KI.rTe, "#000");
     else if (tipo === "joelho") D.circ(x, y, KI.rJoelho, "HID-SIMBOLO");

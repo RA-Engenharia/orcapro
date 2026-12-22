@@ -95,6 +95,9 @@
   regra("gas13103", { gravidade: "alerta", custo: 0, motor: false, titulo: "Aparelho a gás (NBR 13103)",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
     porque: "Local proibido, volume e ventilação permanente do ambiente, exaustão (cobertura, trechos, terminal na fachada), posição do aquecedor, registros e os pontos de gás e de força — os valores da ABNT NBR 13103:2024, com o item em cada achado.",
     fonte: "ABNT NBR 13103:2024 — valores com o item (exemplar não licenciado à RA; 6ª ed. = 2020 + Emenda 1, lida e conferida)", corrigir: "Conforme o achado: trocar o tipo, ajustar a altura, lançar a tomada — ou mudar o aparelho de lugar" });
+  regra("hid.nicho", { gravidade: "alerta", custo: 0, motor: false, titulo: "Abrigo do hidrômetro: parede fina para o nicho",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
+    porque: "A concessionária pede nicho com profundidade mínima; parede mais fina não comporta o abrigo e o vão atravessa a parede (sem fundo).",
+    fonte: "padrão da concessionária escolhida na família (COPASA: cartilha v6 out/2022, p. 5 — nicho de no mínimo 12 cm); DMAE e SABESP sem profundidade mínima lida", corrigir: "Engrossar a parede (ou mudar o hidrômetro de lugar) até caber o nicho" });
   regra("caixa.laje", { gravidade: "dura", custo: 0, motor: false, titulo: "Corpo da caixa/ralo dentro da laje",   // hid:ok custo da regra em metros equivalentes (critério de projeto)
     porque: "O corpo da caixa sifonada (ou do ralo) desce até a cota da tubulação e o prolongador enche até o piso; com o rebaixo raso o fundo do corpo entra na laje estrutural — na obra não cabe sem quebrar a laje.",
     fonte: "critério de projeto (prioridade de 21/10/2026: corpo na cota da tubulação, prolongador até o piso; 16/11/2026: só vale para radier e laje estrutural — térreo em contrapiso sobre solo deixa a caixa descer)", corrigir: "Aumentar o rebaixo da laje (estrutural), subir o ramal ou, se o piso é contrapiso sobre solo, marcar a laje como \"Contrapiso sobre solo\"; com caixa de saída mais baixa no corpo, trocar a caixa" });
@@ -464,8 +467,14 @@
     }
 
     /* ---------- ABERTURAS (todo sistema que corre na parede/no ar; o que corre no piso abaixo da porta é a soleira) */
+    /* ABRIGO DO HIDRÔMETRO (a.hidrometro = id da instância): é obstáculo como qualquer vão, EXCETO para o trecho que LIGA na entrada/saída daquele kit (uma ponta do tubo
+       sobre uma boca dele) — esse entra pelo abrigo de propósito. Tubo que só atravessa o abrigo sem ligar no kit segue acusado. */
+    /* ⚠ 21/12/2026 (Codex, rodada 2): a exceção vale só para o sistema da BOCA (água fria): um tubo de água QUENTE (ou outro) que termina a 2 cm da boca do hidrômetro
+       não é ligação nenhuma — só passa pelo abrigo — e antes saía sem acusar. */
+    function ligadoAoKit(t, idHm) { return arr(pontosDe[String(idHm)]).some(function (q) { if (!q || q.sistema !== t.sistema) return false; var Q = { x: num(q.x, 0), y: num(q.y, 0), z: num(q.z, 0) }; return d3(Q, t.p1) <= G.tolNo * 3 || d3(Q, t.p2) <= G.tolNo * 3; }); }
     T.forEach(function (t) {
       aberturas.forEach(function (A) {
+        if (A.a.hidrometro != null && ligadoAoKit(t, A.a.hidrometro)) return;
         var a = A.a, porta = txt(a.tipo) !== "janela", nome = (porta ? "porta " : "janela ") + (a.id != null ? a.id : "");
         var achou = false;
         A.zonas.forEach(function (z) {
@@ -1035,6 +1044,9 @@
         { obstaculo: sob.id, corrigir: k.troca ? { tipo: "ops", ids: [k.id], ops: [{ op: "instAlterar", id: k.id, dn: k.troca.dn }], texto: "trocar pela " + k.troca.rotulo } : { tipo: "rt", ids: [k.id], texto: R["caixa.laje"].corrigir } });
     });
 
+    /* ---------- NICHO DO HIDRÔMETRO (a parede comporta a profundidade mínima da concessionária?) */
+    arr(E.nichos).forEach(function (n) { add("hid.nicho", [n.id], n.ponto, n.texto, { corrigir: { tipo: "rt", ids: [String(n.id)], texto: R["hid.nicho"].corrigir } }); });
+
     /* ---------- NOTA */
     var cont = { dura: 0, alerta: 0, sugestao: 0 }, custo = 0, custoMotor = 0;
     out.forEach(function (a) { cont[a.gravidade]++; var c = R[a.regra].custo || 0; custo += c; if (R[a.regra].motor !== false) custoMotor += c; });
@@ -1092,7 +1104,13 @@
     /* N23 EMBUTIDO: os trechos no AR dentro do cômodo (js/biminstembutido.js — a mesma classificação do traçado e do Corrigir) */
     var HEd = dep("HidEmbutido", "./biminstembutido.js"), aparentesE = [];
     if (HEd && HEd.aparentes && typeof avaliarFam === "function") { try { aparentesE = HEd.aparentes(estado, avaliarFam); } catch (eA) { aparentesE = []; } }
-    return { trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE };
+    /* NICHO do hidrômetro: parede fina para a profundidade mínima da concessionária (HidHidrometro.validarNicho) */
+    var nichos = [], HHm = dep("HidHidrometro", "./hidhidrometro.js");
+    if (HHm && HHm.validarNicho && typeof avaliarFam === "function") arr(estado && estado.familias).forEach(function (f) {
+      if (!f || f.famId !== HHm.FAM_ID) return;
+      try { var avN = avaliarFam(f.famId, f.tipoId, f.inst), msgN = avN && avN.ok ? HHm.validarNicho(avN) : null; if (msgN) nichos.push({ id: f.id, ponto: { x: num(f.x, 0), y: num(f.y, 0), z: num(f.z, 0) }, texto: "Hidrômetro " + f.id + ": " + msgN }); } catch (eNi) {}
+    });
+    return { trechos: trechos, acessorios: acessorios, pecas: pecas, caixas: caixas, aparelhos: aparelhos, obstaculos: obst, ambientes: obst.ambientes || [], escopo: extra.escopo || null, parametros: extra.parametros || {}, piso: extra.piso, gas: gas, corpos: corpos, aparentes: aparentesE, nichos: nichos };
   }
 
   /* texto curto para o memorial / painel */

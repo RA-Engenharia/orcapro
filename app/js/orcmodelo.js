@@ -647,10 +647,22 @@
     if (BOp && BOp.filtrar && estado && estado.opcoes) estado = BOp.filtrar(estado, opcoes && opcoes.escolhaOpcoes);
     var FX = BFa && BFa.paraOrcamento ? BFa.paraOrcamento(estado, opcoes) : null, estTodo = estado;
     if (FX) estado = FX.estado;
-    var vaos = (BE && BE.vaosDasParedes) ? BE.vaosDasParedes(estTodo, avaliarFam) : {};
+    /* ⚠ 21/12/2026 (Codex, rodada 2): os vãos e as medidas das paredes saem do que está FISICAMENTE na fase orçada. Antes valia o
+       modelo todo (estTodo): um hidrômetro da Fase B já abria o nicho na parede da Fase A, e o orçamento da A saía com 1,6688 m³ em vez
+       de 1,6800. Fica de fora só o que a classificação põe como "futuro"/"passado"; o existente e o demolido seguem (a peça existe na
+       fase, e as aberturas que já estavam lá continuam descontando). */
+    var estMed = estTodo;
+    if (FX && FX.fora && FX.fora.length && Array.isArray(estTodo.familias)) {
+      var idsFora = {};
+      FX.fora.forEach(function (p) { idsFora[String(p.id)] = true; });
+      estMed = {};
+      Object.keys(estTodo).forEach(function (k) { estMed[k] = estTodo[k]; });
+      estMed.familias = estTodo.familias.filter(function (f) { return !f || f.id == null || !idsFora[String(f.id)]; });
+    }
+    var vaos = (BE && BE.vaosDasParedes) ? BE.vaosDasParedes(estMed, avaliarFam) : {};
     /* P1-D: o registro resolve o modelo UMA vez (o mesmo resolver da tela de Propriedades e do IFC) */
     var BP = dep("BimParam", "./bimparam.js"), reg = null;
-    if (BP && BP.resolver) reg = BP.resolver(estTodo, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, categoriaFam: opcoes && opcoes.categoriaFam, niveis: opcoes && opcoes.niveis });
+    if (BP && BP.resolver) reg = BP.resolver(estMed, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, categoriaFam: opcoes && opcoes.categoriaFam, niveis: opcoes && opcoes.niveis });
     function pecaDe(id) { return reg && reg.porId ? reg.porId[String(id)] || null : null; }
     var elementos = [], todas = [], porCod = {}, ordem = [], pesoKg = 0, comPeso = 0, semPeso = 0;
     function somar(elId, rotulo, r) {
@@ -966,7 +978,7 @@
     var BA = dep("BimAcabamento", "./bimacabamento.js"), ambs = arr(estado && estado.ambientes);
     if (BA && ambs.length) {
       /* P10: o acabamento do ambiente mede as paredes de TODAS as fases (pintar a parede existente é serviço de reforma) */
-      var QA = BA.quantidades(estTodo, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, vaos: vaos, forroDe: opcoes && opcoes.forroDe, niveis: opcoes && opcoes.niveis });
+      var QA = BA.quantidades(estMed, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, vaos: vaos, forroDe: opcoes && opcoes.forroDe, niveis: opcoes && opcoes.niveis });
       ambs.forEach(function (a) {
         if (!a || a.id == null) return;
         var r = daAmbiente(a, QA.porId[String(a.id)], base, opcoes, pecaDe(a.id));

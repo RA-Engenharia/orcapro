@@ -1546,8 +1546,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       for (var j = 0; j < ms.length; j++) {
         var m = ms[j]; if (!m.visible) continue;
         r.vis++;
-        /* o que não dá para medir barato (instanciado, sem recorte de tela, linha) conta como desenhado: na dúvida, o aviso fica quieto */
-        if (!m.isMesh || m.isInstancedMesh || m.frustumCulled === false || !m.geometry) { r.desenha = true; return r; }
+        /* o que não dá para medir barato (instanciado, sem recorte de tela) conta como desenhado: na dúvida, o aviso fica quieto */
+        /* ⚠ linha e ponto têm esfera na geometria como a malha (o three r150 recorta os três do mesmo jeito): MEDEM. Contá-los como
+           "desenha" calava o "fora" VERDADEIRO no modelo que tem linha, agora que desenha=true silencia o aviso (motivoVazio).
+           A instanciada continua sem medida: no r150 ela não tem esfera própria (só a da peça-base) e medir bloco a bloco custa. */
+        if (!(m.isMesh || m.isLine || m.isPoints) || m.isInstancedMesh || m.frustumCulled === false || !m.geometry) { r.desenha = true; return r; }
         var gg = m.geometry;
         if (!gg.boundingSphere) { try { gg.computeBoundingSphere(); } catch (_) {} }
         if (!gg.boundingSphere || !isFinite(gg.boundingSphere.radius)) continue;
@@ -1577,6 +1580,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (fl && fl !== 'tudo') { var nmF = fl; try { nmF = window.BimFases ? BimFases.filtro(fl).nome : fl; } catch (_) {} return { cod: 'fase', texto: 'O filtro de fase da vista ("' + nmF + '") não mostra nenhuma peça.', rotulo: 'Mostrar todas as fases', acao: function () { BimP10UI.definirVista({ filtro: 'tudo' }); } }; }
       return { cod: 'oculto', texto: 'Nenhuma peça está visível: tudo foi ocultado ou isolado.', rotulo: 'Mostrar tudo', acao: function () { recuperarVista3d({ origem: 'aviso' }); } };
     }
+    /* ⚠ PEÇA DESENHADA NÃO É VISTA VAZIA (21/12/2026). O oQueSeVe PARA de contar na primeira peça que não dá para medir barato
+       (instanciada, linha, sem recorte de tela) e devolve desenha=true com quadro=0 — e este motivo olhava só o quadro=0. Com as
+       peças comuns fora da tela e as de perto instanciadas, o aviso dizia "Nada aparece no 3D — fora do enquadramento" com o
+       modelo NA FRENTE: medido na e2e-bim-selecionar (paredes novas em alvenaria assentada a 40 m do exemplo; {desenha:true,
+       quadro:0} no instante do aviso, 25 s aceso). Acontece de verdade ao chegar perto de parede com os blocos à mostra. */
+    if (r.desenha) return null;
     /* no voo/passeio, olhar o céu é escolha de quem anda (revisão de 23/10/2026: o aviso saía em 3 s e o "Enquadrar tudo" tirava a pessoa do passeio) */
     if (!r.quadro && fly.on) return null;
     if (!r.quadro) return { cod: 'fora', texto: 'O modelo está fora do enquadramento da câmera.', rotulo: 'Enquadrar tudo', acao: function () { enquadrar(); } };
@@ -15168,6 +15177,19 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       malhas.forEach(function (mm) { if (mm.userData.famSolido != null && fids[mm.userData.famSolido]) mm.userData.portaFolha = true; });
     } catch (eSp) { /* sem símbolo: a planta continua com o corte da malha */ }
   }
+  /* HIDRÔMETRO (21/12/2026): a planta 2D mostra o SÍMBOLO (círculo com a letra H + tocos do tubo — js/hidhidrometro.js linhasPlanta), não o corte da malha do corpo,
+     como as linhas de planta da família importada (FAMIMPORT): linhas locais planas, giradas pela instância, penduradas na 1ª malha; as malhas saem do corte da planta. */
+  function hidrometroNativo(fam, av, fi, malhas) {
+    var HM = window.HidHidrometro;
+    if (!HM || !HM.linhasPlanta || !fam || fam.id !== HM.FAM_ID || !av || !av.solidos || !av.solidos.length || !malhas.length) return;
+    try {
+      var lp = HM.linhasPlanta(av); if (!lp || !lp.length) return;
+      var cR = Math.cos(fi.rotY || 0), sR = Math.sin(fi.rotY || 0), w = [];
+      for (var iL = 0; iL + 3 < lp.length; iL += 4) w.push(fi.x + lp[iL] * cR + lp[iL + 1] * sR, fi.z - lp[iL] * sR + lp[iL + 1] * cR, fi.x + lp[iL + 2] * cR + lp[iL + 3] * sR, fi.z - lp[iL + 2] * sR + lp[iL + 3] * cR);
+      var yF = av.caixa && isFinite(av.caixa.y0) ? [fi.y + av.caixa.y0, fi.y + av.caixa.y1] : [fi.y, fi.y + 2];
+      malhas.forEach(function (mm, iM) { mm.userData.fimpSem2d = true; if (!iM) { mm.userData.fimpPlanta = w; mm.userData.fimpFaixaY = yF; } });
+    } catch (eHm) { /* sem símbolo: a planta continua com o corte da malha */ }
+  }
   /* FAMIMPORT: o material da família importada tem a COR e a transparência do arquivo (não a do nome) */
   var famMatsCor = {};
   /* FAMÍLIAS R2 (14/11/2026): material da GRAVAÇÃO do fabricante na família (js/hidlouca.js decal) — o mesmo desenho de letra da marcação
@@ -15712,6 +15734,15 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           m.position.set(c.cx, c.cy, c.cz); m.rotation.y = c.rotY;
           addMesh(m, c.id, c.ifc, mat);
         }
+        /* NICHO (aceitos[i].nicho, js/bimedit.js): o vão da parede segue furado de lado a lado; o FUNDO do nicho é a laje que fica no lado oposto à
+           abertura (espessura = fundo), do material da parede — sai no corte da planta e nas vistas junto com a parede (mesma peça, mesmo ifc) */
+        if (c.tipo === 'parede' && vz && vz.nichos && !c.arco) vz.nichos.forEach(function (nc) {
+          var xn = (nc.x0 + nc.x1) / 2, yn = (nc.y0 + nc.y1) / 2 - c.altura / 2, zn = -(c.espessura / 2 - nc.fundo / 2);
+          var mN = new THREE.Mesh(new THREE.BoxGeometry(nc.x1 - nc.x0, nc.y1 - nc.y0, nc.fundo), mat);
+          /* a abertura é a FRENTE da família (+Z local da parede, sempre); o fundo fica no −Z, qualquer que seja o nome da face (fora/dentro) */
+          mN.position.set(c.cx + xn * Math.cos(c.rotY) + zn * Math.sin(c.rotY), c.cy + yn, c.cz - xn * Math.sin(c.rotY) + zn * Math.cos(c.rotY)); mN.rotation.y = c.rotY;
+          addMesh(mN, c.id, c.ifc, mat);
+        });
         mo.tipos[c.ifc] = (mo.tipos[c.ifc] || 0) + 1;
         var areaL = vz ? vz.areaLiquida : c.area;
         mo.qto[c.id] = b2r ? b2r.qto : { comprimento: c.tipo === 'pilar' ? (c.comprimentoPilar || c.altura) : c.comprimento, area: areaL, volume: vz ? Math.round(areaL * c.espessura * 10000) / 10000 : c.volume, contagem: 1, areaVaos: vz ? vz.areaVaos : 0 };
@@ -15748,6 +15779,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         }
         malhas.forEach(function (mf) { addMesh(mf, fi.id, ifc, mf.material); });
         portaNativa(fam, av, fi, malhas);   /* PORTA: a folha aberta e o arco do giro na planta 2D */
+        hidrometroNativo(fam, av, fi, malhas);   /* HIDRÔMETRO: o símbolo (círculo com H) na planta 2D */
         if (av && av.partesMoveis && av.partesMoveis.length) (mo.partes = mo.partes || []).push({ id: fi.id, famId: fi.famId, nome: fam ? fam.nome : fi.famId, categoria: fam ? fam.categoria : '',
           inst: { x: fi.x, y: fi.y, z: fi.z, rotY: fi.rotY || 0 }, partes: av.partesMoveis, fracao: av.estadoPartes ? av.estadoPartes.fracao : 0 });   /* PARTES MÓVEIS: abrem no clique */
         mo.tipos[ifc] = (mo.tipos[ifc] || 0) + 1;

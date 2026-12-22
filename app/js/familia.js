@@ -11,7 +11,9 @@
  *   parametros: [{ nome, tipoDado, escopo:'tipo'|'instancia', valor, formula, grupo, descricao }],
  *   tipos:      [{ id, nome, valores: { <param>: valor } }],
  *   solidos:    [{ id, nome, forma, ...medidas em FÓRMULA, material, visivel }],
- *   abertura:   { largura, altura, peitoril }      (fórmulas; só hospedada)
+ *   abertura:   { largura, altura, peitoril, profundidade? }      (fórmulas; só hospedada).
+ *               `profundidade` (opcional) = NICHO: o vão só entra essa distância a partir da face da FRENTE (+Z da família); o resto da
+ *               espessura fica de fundo. Sem ela (ou >= espessura da parede) o vão atravessa, como sempre.
  *   partesMoveis: [{ id, nome, tipo: giro|basculante|pivotante|correr|gaveta, solidos: [ids],
  *                    eixo:{x,y,z}, dir:{x,y,z}, angulo, sentido      (rotação; fórmulas, sistema local)
  *                    vetor:{x,y,z}, curso                            (translação; fórmulas) }]   (js/partesmoveis.js)
@@ -648,6 +650,7 @@
     var abertura = null;
     if (fam.hospedagem === "parede" && fam.abertura) {
       abertura = { largura: f(fam.abertura.largura, 0.8), altura: f(fam.abertura.altura, 2.1), peitoril: f(fam.abertura.peitoril, 0) };
+      if (fam.abertura.profundidade != null && fam.abertura.profundidade !== "") { var pfN = f(fam.abertura.profundidade, 0); if (pfN > 0) abertura.profundidade = pfN; }   /* NICHO: só vai se > 0 (família antiga: sem o campo) */
       if (!(abertura.largura > 0) || !(abertura.altura > 0)) erros.push("o vão ficou sem tamanho");
     }
     var q = fam.quantitativo || {};

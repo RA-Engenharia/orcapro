@@ -93,7 +93,21 @@
   var VOL_IFC = { generico: "IFCBUILDINGELEMENTPROXY", parede: "IFCWALL", laje: "IFCSLAB", pilar: "IFCCOLUMN", viga: "IFCBEAM", cobertura: "IFCROOF" };
   var VOL_NOME = { generico: "Genérico", parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", cobertura: "Cobertura" };
 
+  /* NICHO — o carimbo de uma parede. Vale quando o areaVaos pedido é EXATAMENTE o que o mesmo cálculo entregou (av guardado junto).
+     ⚠ 21/12/2026 (Codex, rodada 2): a cópia por JSON (bimedit duplicar/espelhar, bimarq) perde a propriedade não enumerável e a parede com
+     nicho passava a ser medida só pelo areaVaos equivalente (DN20: 11,1256 nas duas faces; o certo é 11,2000 na fechada e 11,3495 na aberta).
+     Por isso, além da propriedade, cada vaosDasParedes guarda o carimbo por id de parede, com a geometria (comprimento × altura × espessura):
+     a cópia com o mesmo id e a mesma geometria acha o carimbo; parede editada depois (outra geometria) ou areaVaos de outra origem não casa. */
+  var NICHO_REG = {};
+  function geoNicho(c) { return [num(c.comprimento, 0), num(c.altura, 0), num(c.espessura, 0)].join("|"); }
+  function nichoDe(el, av) {
+    if (!el) return null;
+    var z = el._nichos;
+    if (!z && el.id != null) { var rg = NICHO_REG[String(el.id)]; if (rg && rg.geo === geoNicho(el)) z = rg.z; }
+    return z && Math.abs(num(av, 0) - z.av) < 1e-9 ? z : null;
+  }
   var BimEdit = {
+    nichoDe: nichoDe,
 
     // ---------------- geometria das primitivas (cliques em MUNDO x/z) ----
 
@@ -253,8 +267,10 @@
       var BCv = parede && parede.arco ? depCurva() : null; if (BCv) return BCv.vaosNaParede(parede, vaos);   /* CURVA: o vão reto na parede curva */
       var L = parede.comprimento, H = parede.altura, h2 = L / 2, ok = [], conflitos = [];
       (vaos || []).map(function (v) {
-        return { id: v.id, x0: Math.max(-h2, v.t - v.largura / 2), x1: Math.min(h2, v.t + v.largura / 2),
+        var o = { id: v.id, x0: Math.max(-h2, v.t - v.largura / 2), x1: Math.min(h2, v.t + v.largura / 2),
                  y0: Math.max(0, num(v.peitoril, 0)), y1: Math.min(H, num(v.peitoril, 0) + v.altura) };
+        if (v.prof != null) o.prof = v.prof;   /* NICHO: a profundidade que a família pediu (resolvida abaixo, contra a espessura da parede) */
+        return o;
       }).filter(function (v) { return v.x1 - v.x0 > 0.01 && v.y1 - v.y0 > 0.01; })
         .sort(function (a, b) { return a.x0 - b.x0; })
         .forEach(function (v) {
@@ -262,18 +278,47 @@
           if (ult && v.x0 < ult.x1 - 1e-6) { conflitos.push(v.id); return; }
           ok.push(v);
         });
-      var pedacos = [], cursor = -h2, areaVaos = 0;
+      var pedacos = [], cursor = -h2, areaVaos = 0, nichos = [], eqNicho = 0, latNicho = 0, E = num(parede.espessura, 0);
       ok.forEach(function (v) {
         if (v.x0 - cursor > 1e-6) pedacos.push({ x0: r4(cursor), x1: r4(v.x0), y0: 0, y1: r4(H) });
         if (v.y0 > 1e-6) pedacos.push({ x0: r4(v.x0), x1: r4(v.x1), y0: 0, y1: r4(v.y0) });
         if (H - v.y1 > 1e-6) pedacos.push({ x0: r4(v.x0), x1: r4(v.x1), y0: r4(v.y1), y1: r4(H) });
-        areaVaos += (v.x1 - v.x0) * (v.y1 - v.y0);
+        var aV = (v.x1 - v.x0) * (v.y1 - v.y0);
+        /* NICHO (parcial): só vale com fundo >= FUNDO_MIN_NICHO; senão o vão atravessa como sempre. A GEOMETRIA segue furada de lado a lado
+           (pedaços, aceitos: todo o resto do motor continua igual) e o fundo é uma peça à parte (aceitos[i].nicho → bim.js desenha a laje do
+           fundo). A QUANTIDADE sai pela fração da espessura que o vão realmente tira: área equivalente = A × prof / espessura, de modo que
+           volume = (área − vãos) × espessura perde exatamente A × prof (m³). Regra e fonte: ver REGRA_NICHO abaixo. */
+        /* o fundo se compara pela DIFERENÇA REAL, só com tolerância de erro numérico (0,09 − 0,085 dá 0,00499999… em ponto flutuante). ⚠ 21/12/2026 (Codex, rodada 2):
+           antes cada medida era arredondada ao mm ANTES da subtração, e 90,0 − 85,4 = 4,6 mm virava 5 mm e passava como nicho; agora 85,4 em 90 é passante. */
+        if (v.prof != null && E > 0 && v.prof > 0 && E - v.prof >= BimEdit.FUNDO_MIN_NICHO - 1e-9) {
+          var pfN = v.prof, eq = aV * pfN / E, perN = 2 * (v.y1 - v.y0) + (v.y1 < H - 1e-6 ? v.x1 - v.x0 : 0) + (v.y0 > 1e-6 ? v.x1 - v.x0 : 0);
+          v.nicho = { prof: r4(pfN), fundo: r4(E - pfN), face: parede.inverterFaces ? "fora" : "dentro" };   /* a abertura é a FRENTE (+Z) da família; o clique em +Z devolve "dentro" (bimpintar.faceDoPonto), "fora" com Inverter faces */
+          nichos.push({ id: v.id, x0: v.x0, x1: v.x1, y0: v.y0, y1: v.y1, prof: v.nicho.prof, fundo: v.nicho.fundo, face: v.nicho.face, area: r4(aV), perimetro: r4(perN) });
+          eqNicho += eq; latNicho += perN * pfN; areaVaos += eq;
+        } else areaVaos += aV;
+        delete v.prof;
         cursor = v.x1;
       });
       if (h2 - cursor > 1e-6) pedacos.push({ x0: r4(cursor), x1: r4(h2), y0: 0, y1: r4(H) });
       /* aceitos: os vãos que valeram (local) — o modelador B2 (js/bimarq.js) fatia a parede unida por eles */
-      return { pedacos: pedacos, areaVaos: r4(areaVaos), areaLiquida: r4(L * H - areaVaos), conflitos: conflitos, aceitos: ok };
+      var res = { pedacos: pedacos, areaVaos: r4(areaVaos), areaLiquida: r4(L * H - areaVaos), conflitos: conflitos, aceitos: ok };
+      /* só quando há nicho: o resultado de quem não tem fica byte a byte o de antes. `eq` = a parte do areaVaos que é nicho (área equivalente);
+         `faceAberta` / `faceFechada` = o que somar às faces (m²) depois de descontar areaVaos: a fechada recupera `eq`; a aberta recupera `eq` e
+         ganha as laterais do nicho (perímetro × profundidade); o fundo da face aberta ocupa o lugar do vão (por isso volta inteiro). */
+      if (nichos.length) {
+        res.nichos = nichos;
+        res.nichoEq = r4(eqNicho);
+        /* `av` = o areaVaos deste MESMO resultado (arredondado): quem mede casa o carimbo pelo valor exato que este cálculo entregou, nunca por "maior que" */
+        res.nichoFaces = { eq: eqNicho, lat: latNicho, aberta: eqNicho + latNicho, fechada: eqNicho, faceAberta: nichos[0].face, av: res.areaVaos, passantes: areaVaos - eqNicho };
+      }
+      return res;
     },
+    /* REGRA_NICHO — medição do nicho parcial (regra da casa aprovada pelo Rogério em 21/12/2026; nenhuma norma/SINAPI/TCPO lida a prescreve): a parede é um sólido
+       de espessura E; o nicho de profundidade p tira o prisma A × p. Logo: VOLUME = (área bruta − vãos passantes) × E − Σ A × p (exato, é a
+       geometria); ÁREA DO EIXO (alvenaria em m²) cai a fração p/E de A (área equivalente, a mesma que dá o volume certo); FACE FECHADA (a oposta
+       à abertura) não perde nada; FACE ABERTA troca o vão pelo fundo (mesma área) e ganha as quatro laterais (perímetro × p). O vão passante
+       (sem profundidade, ou fundo < FUNDO_MIN_NICHO) segue desconto cheio nas duas faces, como sempre. */
+    FUNDO_MIN_NICHO: 0.005,
 
     // ---------------- operações (serializáveis; replay determinístico) --
 
@@ -504,6 +549,8 @@
           var ps = BimEdit.posicaoHospedada(par, f.host.t);
           f.x = ps.x; f.y = ps.y; f.z = ps.z; f.rotY = ps.rotY;
           f.inst.Espessura_parede = par.espessura;
+          /* NICHO: o motor não faz nicho em parede CURVA (o vão sai passante) — a família sabe e não desenha fundo nem pede profundidade. Só quando a parede é curva: o projeto antigo não ganha o campo */
+          if (par.arco) f.inst.Parede_curva = 1;
         }
         familias.push(f);
       });
@@ -566,10 +613,17 @@
         var av = avaliarFam(f.famId, f.tipoId, f.inst);
         if (!av || !av.abertura) return;
         /* FAMIMPORT (js/familiamalha.js): vão fora do centro da família (deslocX, medido no recorte real da família importada) */
-        (porParede[f.host.id] = porParede[f.host.id] || []).push({ id: f.id, t: f.host.t + (Number(av.abertura.deslocX) || 0), largura: av.abertura.largura, altura: av.abertura.altura, peitoril: av.abertura.peitoril });
+        (porParede[f.host.id] = porParede[f.host.id] || []).push({ id: f.id, t: f.host.t + (Number(av.abertura.deslocX) || 0), largura: av.abertura.largura, altura: av.abertura.altura, peitoril: av.abertura.peitoril, prof: av.abertura.profundidade });
       });
       ((estado && estado.caixas) || []).forEach(function (c) {
         if (c.tipo === "parede" && porParede[c.id]) out[c.id] = BimEdit.vaosNaParede(c, porParede[c.id]);
+        /* NICHO: o que medidasDe / camadasDe precisam para as FACES (a área do eixo e o volume já vêm no areaVaos). Propriedade NÃO enumerável
+           (como _exato): não entra em op, JSON nem nuvem, e é reposta a cada chamada — a última chamada manda. */
+        if (c.tipo === "parede") {
+          var nf = out[c.id] && out[c.id].nichoFaces ? out[c.id].nichoFaces : null;
+          if (c.id != null) { if (nf) NICHO_REG[String(c.id)] = { z: nf, geo: geoNicho(c) }; else delete NICHO_REG[String(c.id)]; }
+          if (nf || c._nichos) { try { Object.defineProperty(c, "_nichos", { value: nf, writable: true, configurable: true, enumerable: false }); } catch (eN) {} }
+        }
       });
       return out;
     },
@@ -686,6 +740,8 @@
        op, JSON nem nuvem; quem clona a peça perde e cai no item 3);
        (2) a fórmula da caixa, quando o número gravado é ela com 4 casas;
        (3) o número gravado. */
+    /* o carimbo do nicho (_nichos, posto por vaosDasParedes) VALE para este areaVaos? Sim só se o número é o que o MESMO cálculo entregou (av guardado
+       junto): peça clonada por JSON perde o carimbo (então mede só pelo areaVaos equivalente, o volume continua certo) e areaVaos de outra origem não casa */
     medidasDe: function (el, areaVaos, exato) {
       var m = {}, av = num(areaVaos, 0), R = exato ? function (v) { return v; } : r4;
       if (!el) return m;
@@ -737,11 +793,17 @@
       if (el.tipo === "parede") {
         m.areaBruta = R(src("area", L * H)); m.area = R(m.areaBruta - av); m.volume = R(m.area * E);
         m.comprimento = R(el.comprimentoLiq != null ? src("comprimentoLiq", L) : L); m.areaForma = R(2 * m.area);   /* parede de concreto: as duas faces */
+        /* NICHO: as duas faces expostas são 2 × (bruta − vãos passantes) e a fôrma ganha as laterais do nicho (perímetro × profundidade) — não 2 × a área equivalente do eixo */
+        var nzF2 = nichoDe(el, av);
+        /* só arredonda no FIM (Codex, rodada 2): 2 × (bruta − passantes) + laterais, tudo sem arredondar antes (22,54946 → 22,5495; com m.area já em 4 casas dava 22,5496) */
+        if (nzF2) m.areaForma = R(2 * (src("area", L * H) - nzF2.passantes) + nzF2.lat);
         if (el.faces) {
           var fx = X && X.faces ? X.faces : el.faces;
           /* CURVA: na parede curva cada face perde o arco DELA na faixa do vão (js/bimcurva.js) */
           var vc = el.arco && el._vaosCurva && Math.abs(el._vaosCurva.areaVaos - av) < 1e-9 ? el._vaosCurva : null;
-          m.areaFora = R(Math.max(0, num(fx.fora, 0) - (vc ? vc.fora : av))); m.areaDentro = R(Math.max(0, num(fx.dentro, 0) - (vc ? vc.dentro : av)));
+          /* NICHO (_nichos, posto por vaosDasParedes): a face fechada não perde o nicho; a aberta ganha também as laterais */
+          var nz = nichoDe(el, av), nzF = nz ? (nz.faceAberta === "fora" ? nz.aberta : nz.fechada) : 0, nzD = nz ? (nz.faceAberta === "dentro" ? nz.aberta : nz.fechada) : 0;
+          m.areaFora = R(Math.max(0, num(fx.fora, 0) - (vc ? vc.fora : av) + nzF)); m.areaDentro = R(Math.max(0, num(fx.dentro, 0) - (vc ? vc.dentro : av) + nzD));
         }
       } else if (el.tipo === "laje") {
         m.area = R(src("area", L * E)); m.areaBruta = m.area; m.volume = R(src("volume", L * E * H));

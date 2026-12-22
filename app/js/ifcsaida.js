@@ -1727,7 +1727,15 @@
         if (x1 - x0 <= 0.01 || y1 - y0 <= 0.01) return;
         var plA = placement(pw.pl, [(x0 + x1) / 2, 0, y0]);
         /* 4 cm mais grossa que a parede: o furo atravessa sem deixar película */
-        var sA = extrudado(retangulo(x1 - x0, c.espessura + 0.04), w("IFCAXIS2PLACEMENT3D", [ref(origem3), "$", "$"]), y1 - y0);
+        var profAb = c.espessura, sA;
+        /* NICHO (aceitos[i].nicho do BimEdit.vaosNaParede): o recorte só entra a profundidade do nicho a partir da face aberta (a frente da família é o −y local do IFC:
+           as camadas vão de +Y, fora, para −Y, dentro) e passa 2 cm para fora dela; o fundo (espessura − profundidade) fica de pé — o mesmo volume que o orçamento
+           desconta (A × p). Parede curva e vão passante: 4 cm mais grossa que a parede, o furo atravessa sem deixar película. */
+        var nzI = null; arr(vaos[c.id] && vaos[c.id].aceitos).forEach(function (q) { if (String(q.id) === String(f.id) && q.nicho) nzI = q.nicho; });
+        if (nzI && !(pw.W && pw.W.arco)) {
+          profAb = nzI.prof;
+          sA = extrudado(retangulo(x1 - x0, nzI.prof + 0.02), w("IFCAXIS2PLACEMENT3D", [ref(pt3([0, -(c.espessura / 2 - nzI.prof / 2 + 0.01), 0])), "$", "$"]), y1 - y0);
+        } else sA = extrudado(retangulo(x1 - x0, c.espessura + 0.04), w("IFCAXIS2PLACEMENT3D", [ref(origem3), "$", "$"]), y1 - y0);
         /* CURVA: na parede curva o vão é a caixa RETA na tangente do ponto da porta, funda o bastante
            para passar a face de dentro (a flecha da corda) — corta a faixa ∩ o anel, como o motor mede */
         if (pw.W && pw.W.arco) {
@@ -1738,8 +1746,8 @@
           plA = placement(pw.pl, [lp[0], lp[1], y0], [0, 0, 1], [lq[0] - lp[0], lq[1] - lp[1], 0]);
           sA = extrudado(retangulo(lg, c.espessura + 2 * flecha + 0.04), w("IFCAXIS2PLACEMENT3D", [ref(origem3), "$", "$"]), y1 - y0);
         }
-        var abr = peca(f.id + "-vao", "IFCOPENINGELEMENT", "Vão de " + el.nome, "Vão", plA, forma([sA], "SweptSolid"), [E("OPENING")], 0, pw.nivel);
-        qto(abr, "Qto_OpeningElementBaseQuantities", [["Width", "L", x1 - x0], ["Height", "L", y1 - y0], ["Depth", "L", c.espessura]]);
+        var abr = peca(f.id + "-vao", "IFCOPENINGELEMENT", "Vão de " + el.nome, "Vão", plA, forma([sA], "SweptSolid"), [E(nzI && !(pw.W && pw.W.arco) ? "RECESS" : "OPENING")], 0, pw.nivel);   /* Codex, rodada 2: o nicho é RECESS (IfcOpeningElementTypeEnum: o rebaixo que não atravessa); o passante segue OPENING */
+        qto(abr, "Qto_OpeningElementBaseQuantities", [["Width", "L", x1 - x0], ["Height", "L", y1 - y0], ["Depth", "L", profAb]]);
         w("IFCRELVOIDSELEMENT", [G("void:" + f.id), OH, "$", "$", ref(pw.el.ent), ref(abr.ent)]);
         w("IFCRELFILLSELEMENT", [G("fill:" + f.id), OH, "$", "$", ref(abr.ent), ref(el.ent)]);
         el.hospedeiro = c.id;

@@ -2833,6 +2833,9 @@
         var ref = porId[pid]; if (!ref) return;
         var c = ref.c, base = c.cy - num(c.altura, 0) / 2;
         arr(vaos[pid].aceitos).forEach(function (v) {
+          /* HIDRÔMETRO (21/12/2026): o vão do abrigo é DO PRÓPRIO kit — o tubo que liga na entrada/saída entra por ele. Tratado como janela, o auditor reprovava toda ligação
+             ("tubo no vão da janela hm1") e o Unir à conexão recusava (e2e-hid-hidrometro-unir). O vão continua descontado da parede (BimEdit.vaosDasParedes). */
+          var ehHm = !!(famPorId[String(v.id)] && famPorId[String(v.id)].famId === "hid-hidrometro");
           var ab = { id: v.id, tipo: v.y0 <= EPS ? "porta" : "janela", espessura: c.espessura,
                      p1: { x: c.cx + v.x0 * ref.cs, z: c.cz - v.x0 * ref.sn }, p2: { x: c.cx + v.x1 * ref.cs, z: c.cz - v.x1 * ref.sn }, y0: base + v.y0, y1: base + v.y1 };
           /* CRITÉRIO DE PROJETISTA (registro atrás da porta): a dobradiça e o lado do giro, da própria família (a maçaneta fica
@@ -2847,6 +2850,7 @@
               ab.folha = { x: r4(-lx.x), z: r4(-lx.z) }; ab.lado = { x: r4(lz.x * lado), z: r4(lz.z * lado) };
             }
           }
+          if (ehHm) ab.hidrometro = String(v.id);   /* o abrigo CONTINUA obstáculo para todo tubo; só o trecho ligado à entrada/saída DESTA instância passa (hidcriterios.auditar) */
           out.aberturas.push(ab);
         });
       });

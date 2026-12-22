@@ -15296,7 +15296,16 @@ return null;
 var P3_OPS = { telhado: "t", borda: "t", fundacao: "f" };
 var VOL_IFC = { generico: "IFCBUILDINGELEMENTPROXY", parede: "IFCWALL", laje: "IFCSLAB", pilar: "IFCCOLUMN", viga: "IFCBEAM", cobertura: "IFCROOF" };
 var VOL_NOME = { generico: "Genérico", parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", cobertura: "Cobertura" };
+var NICHO_REG = {};
+function geoNicho(c) { return [num(c.comprimento, 0), num(c.altura, 0), num(c.espessura, 0)].join("|"); }
+function nichoDe(el, av) {
+if (!el) return null;
+var z = el._nichos;
+if (!z && el.id != null) { var rg = NICHO_REG[String(el.id)]; if (rg && rg.geo === geoNicho(el)) z = rg.z; }
+return z && Math.abs(num(av, 0) - z.av) < 1e-9 ? z : null;
+}
 var BimEdit = {
+nichoDe: nichoDe,
 parede: function (p1, p2, espessura, altura, base) {
 var dx = p2.x - p1.x, dz = p2.z - p1.z;
 var L = Math.sqrt(dx * dx + dz * dz);
@@ -15410,8 +15419,10 @@ vaosNaParede: function (parede, vaos) {
 var BCv = parede && parede.arco ? depCurva() : null; if (BCv) return BCv.vaosNaParede(parede, vaos);
 var L = parede.comprimento, H = parede.altura, h2 = L / 2, ok = [], conflitos = [];
 (vaos || []).map(function (v) {
-return { id: v.id, x0: Math.max(-h2, v.t - v.largura / 2), x1: Math.min(h2, v.t + v.largura / 2),
+var o = { id: v.id, x0: Math.max(-h2, v.t - v.largura / 2), x1: Math.min(h2, v.t + v.largura / 2),
 y0: Math.max(0, num(v.peitoril, 0)), y1: Math.min(H, num(v.peitoril, 0) + v.altura) };
+if (v.prof != null) o.prof = v.prof;
+return o;
 }).filter(function (v) { return v.x1 - v.x0 > 0.01 && v.y1 - v.y0 > 0.01; })
 .sort(function (a, b) { return a.x0 - b.x0; })
 .forEach(function (v) {
@@ -15419,17 +15430,31 @@ var ult = ok[ok.length - 1];
 if (ult && v.x0 < ult.x1 - 1e-6) { conflitos.push(v.id); return; }
 ok.push(v);
 });
-var pedacos = [], cursor = -h2, areaVaos = 0;
+var pedacos = [], cursor = -h2, areaVaos = 0, nichos = [], eqNicho = 0, latNicho = 0, E = num(parede.espessura, 0);
 ok.forEach(function (v) {
 if (v.x0 - cursor > 1e-6) pedacos.push({ x0: r4(cursor), x1: r4(v.x0), y0: 0, y1: r4(H) });
 if (v.y0 > 1e-6) pedacos.push({ x0: r4(v.x0), x1: r4(v.x1), y0: 0, y1: r4(v.y0) });
 if (H - v.y1 > 1e-6) pedacos.push({ x0: r4(v.x0), x1: r4(v.x1), y0: r4(v.y1), y1: r4(H) });
-areaVaos += (v.x1 - v.x0) * (v.y1 - v.y0);
+var aV = (v.x1 - v.x0) * (v.y1 - v.y0);
+if (v.prof != null && E > 0 && v.prof > 0 && E - v.prof >= BimEdit.FUNDO_MIN_NICHO - 1e-9) {
+var pfN = v.prof, eq = aV * pfN / E, perN = 2 * (v.y1 - v.y0) + (v.y1 < H - 1e-6 ? v.x1 - v.x0 : 0) + (v.y0 > 1e-6 ? v.x1 - v.x0 : 0);
+v.nicho = { prof: r4(pfN), fundo: r4(E - pfN), face: parede.inverterFaces ? "fora" : "dentro" };
+nichos.push({ id: v.id, x0: v.x0, x1: v.x1, y0: v.y0, y1: v.y1, prof: v.nicho.prof, fundo: v.nicho.fundo, face: v.nicho.face, area: r4(aV), perimetro: r4(perN) });
+eqNicho += eq; latNicho += perN * pfN; areaVaos += eq;
+} else areaVaos += aV;
+delete v.prof;
 cursor = v.x1;
 });
 if (h2 - cursor > 1e-6) pedacos.push({ x0: r4(cursor), x1: r4(h2), y0: 0, y1: r4(H) });
-return { pedacos: pedacos, areaVaos: r4(areaVaos), areaLiquida: r4(L * H - areaVaos), conflitos: conflitos, aceitos: ok };
+var res = { pedacos: pedacos, areaVaos: r4(areaVaos), areaLiquida: r4(L * H - areaVaos), conflitos: conflitos, aceitos: ok };
+if (nichos.length) {
+res.nichos = nichos;
+res.nichoEq = r4(eqNicho);
+res.nichoFaces = { eq: eqNicho, lat: latNicho, aberta: eqNicho + latNicho, fechada: eqNicho, faceAberta: nichos[0].face, av: res.areaVaos, passantes: areaVaos - eqNicho };
+}
+return res;
 },
+FUNDO_MIN_NICHO: 0.005,
 _ext: [],
 estender: function (x) {
 if (!x || !x.nome) return false;
@@ -15575,6 +15600,7 @@ if (!par || par.tipo !== "parede") { orfas++; return; }
 var ps = BimEdit.posicaoHospedada(par, f.host.t);
 f.x = ps.x; f.y = ps.y; f.z = ps.z; f.rotY = ps.rotY;
 f.inst.Espessura_parede = par.espessura;
+if (par.arco) f.inst.Parede_curva = 1;
 }
 familias.push(f);
 });
@@ -15615,10 +15641,15 @@ if (!f.host) return;
 if (BOp && f.opcaoProjeto && !BOp.visivel(f, estado, escOp)) return;
 var av = avaliarFam(f.famId, f.tipoId, f.inst);
 if (!av || !av.abertura) return;
-(porParede[f.host.id] = porParede[f.host.id] || []).push({ id: f.id, t: f.host.t + (Number(av.abertura.deslocX) || 0), largura: av.abertura.largura, altura: av.abertura.altura, peitoril: av.abertura.peitoril });
+(porParede[f.host.id] = porParede[f.host.id] || []).push({ id: f.id, t: f.host.t + (Number(av.abertura.deslocX) || 0), largura: av.abertura.largura, altura: av.abertura.altura, peitoril: av.abertura.peitoril, prof: av.abertura.profundidade });
 });
 ((estado && estado.caixas) || []).forEach(function (c) {
 if (c.tipo === "parede" && porParede[c.id]) out[c.id] = BimEdit.vaosNaParede(c, porParede[c.id]);
+if (c.tipo === "parede") {
+var nf = out[c.id] && out[c.id].nichoFaces ? out[c.id].nichoFaces : null;
+if (c.id != null) { if (nf) NICHO_REG[String(c.id)] = { z: nf, geo: geoNicho(c) }; else delete NICHO_REG[String(c.id)]; }
+if (nf || c._nichos) { try { Object.defineProperty(c, "_nichos", { value: nf, writable: true, configurable: true, enumerable: false }); } catch (eN) {} }
+}
 });
 return out;
 },
@@ -15738,10 +15769,13 @@ m.un = 1;
 if (el.tipo === "parede") {
 m.areaBruta = R(src("area", L * H)); m.area = R(m.areaBruta - av); m.volume = R(m.area * E);
 m.comprimento = R(el.comprimentoLiq != null ? src("comprimentoLiq", L) : L); m.areaForma = R(2 * m.area);
+var nzF2 = nichoDe(el, av);
+if (nzF2) m.areaForma = R(2 * (src("area", L * H) - nzF2.passantes) + nzF2.lat);
 if (el.faces) {
 var fx = X && X.faces ? X.faces : el.faces;
 var vc = el.arco && el._vaosCurva && Math.abs(el._vaosCurva.areaVaos - av) < 1e-9 ? el._vaosCurva : null;
-m.areaFora = R(Math.max(0, num(fx.fora, 0) - (vc ? vc.fora : av))); m.areaDentro = R(Math.max(0, num(fx.dentro, 0) - (vc ? vc.dentro : av)));
+var nz = nichoDe(el, av), nzF = nz ? (nz.faceAberta === "fora" ? nz.aberta : nz.fechada) : 0, nzD = nz ? (nz.faceAberta === "dentro" ? nz.aberta : nz.fechada) : 0;
+m.areaFora = R(Math.max(0, num(fx.fora, 0) - (vc ? vc.fora : av) + nzF)); m.areaDentro = R(Math.max(0, num(fx.dentro, 0) - (vc ? vc.dentro : av) + nzD));
 }
 } else if (el.tipo === "laje") {
 m.area = R(src("area", L * E)); m.areaBruta = m.area; m.volume = R(src("volume", L * E * H));
@@ -19140,7 +19174,13 @@ arr(ct.trechos).forEach(function (q) { if (q.face !== face) return; tot -= Ar._i
 });
 arr(aceitos).forEach(function (v) {
 var v0 = f.y0 + num(v.y0, 0), v1 = f.y0 + num(v.y1, 0), h = Math.min(v1, yb) - Math.max(v0, ya);
-if (h > 0) tot -= (num(v.x1, 0) - num(v.x0, 0)) * h;
+if (h > 0 && v.nicho) {
+if (v.nicho.face === face) {
+var wN = num(v.x1, 0) - num(v.x0, 0), pN = num(v.nicho.prof, 0);
+var temTeto = num(v.y1, 0) < num(c.altura, 0) - 1e-6 && v1 <= yb + 1e-9, temPiso = num(v.y0, 0) > 1e-6 && v0 >= ya - 1e-9;
+tot += 2 * h * pN + (temTeto ? wN * pN : 0) + (temPiso ? wN * pN : 0);
+}
+} else if (h > 0) tot -= (num(v.x1, 0) - num(v.x0, 0)) * h;
 });
 return Math.max(0, tot);
 }
@@ -19284,6 +19324,7 @@ qs.sort(function (a, b) { return a - b; });
 var topo = qs.map(function (u) { return [u, Math.max(ylo, Math.min(Ar.topoEm(c, u), fx[1]))]; });
 var poli = [[u0, ylo], [u1, ylo]].concat(topo.slice().reverse());
 var furos = arr(aceitos).map(function (v) {
+if (v.nicho && v.nicho.face !== face) return null;
 var a = Math.max(f.y0 + num(v.y0, 0), ylo), b = Math.min(f.y0 + num(v.y1, 0), fx[1]);
 return b - a > 1e-6 ? [[num(v.x0, 0), a], [num(v.x1, 0), a], [num(v.x1, 0), b], [num(v.x0, 0), b]] : null;
 }).filter(Boolean);
@@ -19320,6 +19361,7 @@ if (fi && fin(Number(fi.x)) && fin(Number(fi.z))) wc = Math.max(-t / 2, Math.min
 var yA = f.y0 + num(v.y0, 0), yB = f.y0 + num(v.y1, 0), x0 = num(v.x0, 0), x1 = num(v.x1, 0);
 if (!(yB - yA > 1e-3) || !(x1 - x0 > 1e-3)) return;
 [["dentro", wc, sD * t / 2], ["fora", wc, -sD * t / 2]].forEach(function (L) {
+if (v.nicho) { if (L[0] !== v.nicho.face) return; L = [L[0], L[2] - (L[2] < 0 ? -1 : 1) * num(v.nicho.prof, 0), L[2]]; }
 var face = L[0], wa = Math.min(L[1], L[2]), wb = Math.max(L[1], L[2]);
 if (wb - wa < 0.002 || !faceOk(c, face)) return;
 function poe(parte, yRef, quad) {
@@ -19338,7 +19380,7 @@ var ym = (ys[i] + ys[i + 1]) / 2;
 poe("ombreira-esq", ym, Q(x0 + e, wa, ys[i], x0 + e, wb, ys[i + 1]));
 poe("ombreira-dir", ym, Q(x1 - e, wa, ys[i], x1 - e, wb, ys[i + 1]));
 }
-poe("verga", yB, Q(x0, wa, yB - e, x1, wb, yB - e));
+if (!(v.nicho && num(v.y1, 0) >= num(c.altura, 0) - 1e-6)) poe("verga", yB, Q(x0, wa, yB - e, x1, wb, yB - e));
 if (num(v.y0, 0) > 1e-6) poe("peitoril", yA, Q(x0, wa, yA + e, x1, wb, yA + e));
 });
 });
@@ -21380,7 +21422,12 @@ var h2 = c.comprimento / 2, x0 = Math.max(-h2, tA - av.abertura.largura / 2), x1
 var y0 = Math.max(0, num(av.abertura.peitoril, 0)), y1 = Math.min(c.altura, num(av.abertura.peitoril, 0) + av.abertura.altura);
 if (x1 - x0 <= 0.01 || y1 - y0 <= 0.01) return;
 var plA = placement(pw.pl, [(x0 + x1) / 2, 0, y0]);
-var sA = extrudado(retangulo(x1 - x0, c.espessura + 0.04), w("IFCAXIS2PLACEMENT3D", [ref(origem3), "$", "$"]), y1 - y0);
+var profAb = c.espessura, sA;
+var nzI = null; arr(vaos[c.id] && vaos[c.id].aceitos).forEach(function (q) { if (String(q.id) === String(f.id) && q.nicho) nzI = q.nicho; });
+if (nzI && !(pw.W && pw.W.arco)) {
+profAb = nzI.prof;
+sA = extrudado(retangulo(x1 - x0, nzI.prof + 0.02), w("IFCAXIS2PLACEMENT3D", [ref(pt3([0, -(c.espessura / 2 - nzI.prof / 2 + 0.01), 0])), "$", "$"]), y1 - y0);
+} else sA = extrudado(retangulo(x1 - x0, c.espessura + 0.04), w("IFCAXIS2PLACEMENT3D", [ref(origem3), "$", "$"]), y1 - y0);
 if (pw.W && pw.W.arco) {
 var Wc = pw.W, lg = av.abertura.largura, pm = Wc.pt(num(f.host.t, 0), 0), Tg = Wc.tan(num(f.host.t, 0)), yb2 = BA.frameDe(c).y0;
 var lp = pw.loc(W2I([pm[0], yb2, pm[1]], pw.nivel)), lq = pw.loc(W2I([pm[0] + Tg[0], yb2, pm[1] + Tg[1]], pw.nivel));
@@ -21389,8 +21436,8 @@ x0 = -lg / 2; x1 = lg / 2;
 plA = placement(pw.pl, [lp[0], lp[1], y0], [0, 0, 1], [lq[0] - lp[0], lq[1] - lp[1], 0]);
 sA = extrudado(retangulo(lg, c.espessura + 2 * flecha + 0.04), w("IFCAXIS2PLACEMENT3D", [ref(origem3), "$", "$"]), y1 - y0);
 }
-var abr = peca(f.id + "-vao", "IFCOPENINGELEMENT", "Vão de " + el.nome, "Vão", plA, forma([sA], "SweptSolid"), [E("OPENING")], 0, pw.nivel);
-qto(abr, "Qto_OpeningElementBaseQuantities", [["Width", "L", x1 - x0], ["Height", "L", y1 - y0], ["Depth", "L", c.espessura]]);
+var abr = peca(f.id + "-vao", "IFCOPENINGELEMENT", "Vão de " + el.nome, "Vão", plA, forma([sA], "SweptSolid"), [E(nzI && !(pw.W && pw.W.arco) ? "RECESS" : "OPENING")], 0, pw.nivel);
+qto(abr, "Qto_OpeningElementBaseQuantities", [["Width", "L", x1 - x0], ["Height", "L", y1 - y0], ["Depth", "L", profAb]]);
 w("IFCRELVOIDSELEMENT", [G("void:" + f.id), OH, "$", "$", ref(pw.el.ent), ref(abr.ent)]);
 w("IFCRELFILLSELEMENT", [G("fill:" + f.id), OH, "$", "$", ref(abr.ent), ref(el.ent)]);
 el.hospedeiro = c.id;
@@ -30543,10 +30590,11 @@ return estado;
 camadasDe: function (c, areaVaos, aceitos) {
 if (!c || !c.tipoParede) return [];
 var av = num(areaVaos, 0), fc = c.faces || {}, aEixo = num(c.area, 0) - av;
-var vr = c.virar ? this.areasVirada(c, aceitos) : null;
+var vr = c.virar ? this.areasVirada(c, aceitos) : null, nz = (function () { var BE = global.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (e) { return null; } })() : null); return BE && BE.nichoDe ? BE.nichoDe(c, av) : null; })();
 var vc = c.arco && c._vaosCurva && Math.abs(c._vaosCurva.areaVaos - av) < 1e-9 ? c._vaosCurva : null;
 return arr(c.tipoParede.camadas).map(function (k) {
 var A = k.face === "nucleo" ? aEixo : (num(fc[k.face], aEixo + av) - (vc ? vc[k.face] : av));
+if (nz && (k.face === "fora" || k.face === "dentro")) A += (nz.faceAberta === k.face ? nz.aberta : nz.fechada);
 A = Math.max(0, A);
 if (vr && (k.face === "fora" || k.face === "dentro")) A += vr[k.face];
 return { id: k.id, rotulo: k.rotulo, face: k.face, servico: k.servico, e: k.e, area: r4(A), volume: r6(A * num(k.e, 0)) };
@@ -30567,6 +30615,7 @@ out[v.ext] += a; out.extremidades += a;
 });
 }
 if (v.ins) arr(aceitos).forEach(function (q) {
+if (q.nicho) return;
 var x0 = num(q.x0, 0), x1 = num(q.x1, 0), y0 = num(q.y0, 0), y1 = num(q.y1, 0), w = q.largura != null ? num(q.largura, x1 - x0) : x1 - x0, hv = y1 - y0;
 if (!(w > 0 && hv > 0)) return;
 var per = 2 * hv + (y1 < f.H - 1e-6 ? w : 0) + (y0 > 1e-6 ? w : 0);
@@ -65317,6 +65366,7 @@ conectores.forEach(function (o) { if (o.cabe != null) o.pecaCabe = pcCabe ? 1 : 
 var abertura = null;
 if (fam.hospedagem === "parede" && fam.abertura) {
 abertura = { largura: f(fam.abertura.largura, 0.8), altura: f(fam.abertura.altura, 2.1), peitoril: f(fam.abertura.peitoril, 0) };
+if (fam.abertura.profundidade != null && fam.abertura.profundidade !== "") { var pfN = f(fam.abertura.profundidade, 0); if (pfN > 0) abertura.profundidade = pfN; }
 if (!(abertura.largura > 0) || !(abertura.altura > 0)) erros.push("o vão ficou sem tamanho");
 }
 var q = fam.quantitativo || {};
@@ -99543,6 +99593,17 @@ var o0 = Math.max(ua, v.x0), o1 = Math.min(ub, v.x1), fa = (o0 - ua) / (ub - ua)
 if (u0 > u1) { fa = 1 - fa; fb = 1 - fb; }
 vo.p0 = [r4(lado.x0 + (lado.x1 - lado.x0) * fa), r4(lado.z0 + (lado.z1 - lado.z0) * fa)]; vo.p1 = [r4(lado.x0 + (lado.x1 - lado.x0) * fb), r4(lado.z0 + (lado.z1 - lado.z0) * fb)];
 }
+if (v.nicho) {
+if (v.nicho.face !== lado.face) return;
+var pN = num(v.nicho.prof, 0), topoFis = f.y0 + num(c.altura, 0);
+var fimU = num(c.comprimento, 0) / 2, bordaNo = function (e) { return e >= ua - 1e-6 && (e < ub - 1e-6 || (ub >= fimU - 1e-6 && e <= ub + 1e-6)) ? 1 : 0; };
+var nBordas = bordaNo(num(v.x0, 0)) + bordaNo(num(v.x1, 0));
+var latN = nBordas * dy * pN + du * pN * ((y1 < topoFis - 1e-6 && y1 <= topo + 1e-9 ? 1 : 0) + (num(v.y0, 0) > 1e-6 && y0 >= base - 1e-9 ? 1 : 0));
+vo.area = r4(-latN); vo.nicho = true; vaoA -= latN;
+if (noPiso) portaL += du;
+lado.vaos.push(vo);
+return;
+}
 lado.vaos.push(vo);
 vaoA += du * dy;
 if (noPiso) { portaL += du; Q.portas.push({ id: v.id, parede: lado.id, largura: r4(du) }); }
@@ -99823,7 +99884,10 @@ var runs = [[sb.u0, sb.u1]];
 runs = subtrair(runs, arr(un.abut).filter(function (ab) { return (ab.lado > 0 ? 1 : -1) === s && num(ab.base, f.y0) < yb + alt && num(ab.topo, f.y1) > yb; })
 .map(function (ab) { return [Math.min(ab.u0, ab.u1), Math.max(ab.u0, ab.u1)]; }));
 var vs = vaos[c.id] && arr(vaos[c.id].aceitos) ? vaos[c.id].aceitos : [];
-runs = subtrair(runs, vs.filter(function (v) { var v0 = f.y0 + num(v.y0, 0), v1 = f.y0 + num(v.y1, 0); return v0 <= yb + TOL_PORTA && v1 > yb + TOL_PORTA; })
+runs = subtrair(runs, vs.filter(function (v) {
+if (v.nicho && v.nicho.face !== face) return false;
+var v0 = f.y0 + num(v.y0, 0), v1 = f.y0 + num(v.y1, 0); return v0 <= yb + TOL_PORTA && v1 > yb + TOL_PORTA;
+})
 .map(function (v) { return [num(v.x0, 0), num(v.x1, 0)]; }));
 runs.forEach(function (rn) {
 if (rn[1] - rn[0] < MIN_TRECHO) return;
@@ -121838,9 +121902,17 @@ var BOp = dep("BimOpcoes", "./bimopcoes.js"), BFa = dep("BimFases", "./bimfases.
 if (BOp && BOp.filtrar && estado && estado.opcoes) estado = BOp.filtrar(estado, opcoes && opcoes.escolhaOpcoes);
 var FX = BFa && BFa.paraOrcamento ? BFa.paraOrcamento(estado, opcoes) : null, estTodo = estado;
 if (FX) estado = FX.estado;
-var vaos = (BE && BE.vaosDasParedes) ? BE.vaosDasParedes(estTodo, avaliarFam) : {};
+var estMed = estTodo;
+if (FX && FX.fora && FX.fora.length && Array.isArray(estTodo.familias)) {
+var idsFora = {};
+FX.fora.forEach(function (p) { idsFora[String(p.id)] = true; });
+estMed = {};
+Object.keys(estTodo).forEach(function (k) { estMed[k] = estTodo[k]; });
+estMed.familias = estTodo.familias.filter(function (f) { return !f || f.id == null || !idsFora[String(f.id)]; });
+}
+var vaos = (BE && BE.vaosDasParedes) ? BE.vaosDasParedes(estMed, avaliarFam) : {};
 var BP = dep("BimParam", "./bimparam.js"), reg = null;
-if (BP && BP.resolver) reg = BP.resolver(estTodo, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, categoriaFam: opcoes && opcoes.categoriaFam, niveis: opcoes && opcoes.niveis });
+if (BP && BP.resolver) reg = BP.resolver(estMed, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, categoriaFam: opcoes && opcoes.categoriaFam, niveis: opcoes && opcoes.niveis });
 function pecaDe(id) { return reg && reg.porId ? reg.porId[String(id)] || null : null; }
 var elementos = [], todas = [], porCod = {}, ordem = [], pesoKg = 0, comPeso = 0, semPeso = 0;
 function somar(elId, rotulo, r) {
@@ -122091,7 +122163,7 @@ somar(f.id, (av.quantitativo && av.quantitativo.descricao) || f.famId, daFamilia
 });
 var BA = dep("BimAcabamento", "./bimacabamento.js"), ambs = arr(estado && estado.ambientes);
 if (BA && ambs.length) {
-var QA = BA.quantidades(estTodo, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, vaos: vaos, forroDe: opcoes && opcoes.forroDe, niveis: opcoes && opcoes.niveis });
+var QA = BA.quantidades(estMed, { avaliarFam: typeof avaliarFam === "function" ? avaliarFam : null, vaos: vaos, forroDe: opcoes && opcoes.forroDe, niveis: opcoes && opcoes.niveis });
 ambs.forEach(function (a) {
 if (!a || a.id == null) return;
 var r = daAmbiente(a, QA.porId[String(a.id)], base, opcoes, pecaDe(a.id));

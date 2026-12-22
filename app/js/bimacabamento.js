@@ -201,11 +201,27 @@
             var y0 = f.y0 + num(v.y0, 0), y1 = f.y0 + num(v.y1, 0), dy = sobre(base, topo, y0, y1);
             var noPiso = y0 <= base + TOL_PISO && y1 > base + TOL_PISO;
             var vo = { id: v.id, largura: r4(du), altura: r4(dy), area: r4(du * dy), piso: noPiso };
-            /* ONDE o vão cai na face (parede reta): os dois pontos no plano, para o desenho abrir o rodapé na soleira (js/desenho2d.js caminhoRodape) */
+            /* ONDE o vão cai (o nicho também: na face ABERTA o desenho interrompe o rodapé na largura dele; na fechada o `return` abaixo o deixa corrido) na face (parede reta): os dois pontos no plano, para o desenho abrir o rodapé na soleira (js/desenho2d.js caminhoRodape) */
             if (noPiso && !rhoF && ub > ua) {
               var o0 = Math.max(ua, v.x0), o1 = Math.min(ub, v.x1), fa = (o0 - ua) / (ub - ua), fb = (o1 - ua) / (ub - ua);
               if (u0 > u1) { fa = 1 - fa; fb = 1 - fb; }
               vo.p0 = [r4(lado.x0 + (lado.x1 - lado.x0) * fa), r4(lado.z0 + (lado.z1 - lado.z0) * fa)]; vo.p1 = [r4(lado.x0 + (lado.x1 - lado.x0) * fb), r4(lado.z0 + (lado.z1 - lado.z0) * fb)];
+            }
+            /* NICHO (aceitos[i].nicho): a face FECHADA do nicho é parede inteira (nada a descontar, rodapé corrido). Na face ABERTA o fundo ocupa o lugar do
+               vão (área devolvida) e o ambiente GANHA as laterais do nicho (perímetro × profundidade); o rodapé só abre onde o nicho chega ao piso. */
+            if (v.nicho) {
+              if (v.nicho.face !== lado.face) return;
+              var pN = num(v.nicho.prof, 0), topoFis = f.y0 + num(c.altura, 0);
+              /* ⚠ 21/12/2026 (Codex, rodada 2): cada lateral VERTICAL conta no trecho que contém a SUA borda física (antes só contava se um único trecho cobrisse
+                 a largura inteira, e dividir o lado ao meio no centro do nicho tirava 2 × 0,50 × 0,12 = 0,120 m²). A borda que cai na fronteira entre dois
+                 trechos vai para o seguinte (intervalo [ua, ub)); a que cai no fim da parede fica no último. */
+              var fimU = num(c.comprimento, 0) / 2, bordaNo = function (e) { return e >= ua - 1e-6 && (e < ub - 1e-6 || (ub >= fimU - 1e-6 && e <= ub + 1e-6)) ? 1 : 0; };
+              var nBordas = bordaNo(num(v.x0, 0)) + bordaNo(num(v.x1, 0));
+              var latN = nBordas * dy * pN + du * pN * ((y1 < topoFis - 1e-6 && y1 <= topo + 1e-9 ? 1 : 0) + (num(v.y0, 0) > 1e-6 && y0 >= base - 1e-9 ? 1 : 0));
+              vo.area = r4(-latN); vo.nicho = true; vaoA -= latN;
+              if (noPiso) portaL += du;
+              lado.vaos.push(vo);
+              return;
             }
             lado.vaos.push(vo);
             vaoA += du * dy;

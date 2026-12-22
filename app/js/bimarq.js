@@ -1906,11 +1906,14 @@
     camadasDe: function (c, areaVaos, aceitos) {
       if (!c || !c.tipoParede) return [];
       var av = num(areaVaos, 0), fc = c.faces || {}, aEixo = num(c.area, 0) - av;
-      var vr = c.virar ? this.areasVirada(c, aceitos) : null;
+      var vr = c.virar ? this.areasVirada(c, aceitos) : null, nz = (function () { var BE = global.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (e) { return null; } })() : null); return BE && BE.nichoDe ? BE.nichoDe(c, av) : null; })();   /* NICHO: o carimbo só vale para o areaVaos que o mesmo cálculo entregou */
       /* CURVA: na parede curva cada face perde o arco DELA na faixa do vão (js/bimcurva.js) */
       var vc = c.arco && c._vaosCurva && Math.abs(c._vaosCurva.areaVaos - av) < 1e-9 ? c._vaosCurva : null;
       return arr(c.tipoParede.camadas).map(function (k) {
         var A = k.face === "nucleo" ? aEixo : (num(fc[k.face], aEixo + av) - (vc ? vc[k.face] : av));
+        /* NICHO (c._nichos, de BimEdit.vaosDasParedes): o areaVaos já traz a área EQUIVALENTE do nicho (certa para o núcleo e o volume); as faces
+           recuperam o que o nicho não tira — a fechada, tudo; a aberta, tudo e mais as laterais */
+        if (nz && (k.face === "fora" || k.face === "dentro")) A += (nz.faceAberta === k.face ? nz.aberta : nz.fechada);
         A = Math.max(0, A);
         if (vr && (k.face === "fora" || k.face === "dentro")) A += vr[k.face];
         return { id: k.id, rotulo: k.rotulo, face: k.face, servico: k.servico, e: k.e, area: r4(A), volume: r6(A * num(k.e, 0)) };
@@ -1938,6 +1941,7 @@
         });
       }
       if (v.ins) arr(aceitos).forEach(function (q) {
+        if (q.nicho) return;   /* NICHO: as laterais já entram em camadasDe (perímetro × profundidade, só na face aberta); requadro de vão PASSANTE não vale aqui */
         var x0 = num(q.x0, 0), x1 = num(q.x1, 0), y0 = num(q.y0, 0), y1 = num(q.y1, 0), w = q.largura != null ? num(q.largura, x1 - x0) : x1 - x0, hv = y1 - y0;   /* CURVA: o vão reto da parede curva tem a largura da abertura */
         if (!(w > 0 && hv > 0)) return;
         var per = 2 * hv + (y1 < f.H - 1e-6 ? w : 0) + (y0 > 1e-6 ? w : 0);

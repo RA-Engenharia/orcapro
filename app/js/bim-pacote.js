@@ -885,7 +885,7 @@ if (gs[i].visible === false) continue;
 for (var j = 0; j < ms.length; j++) {
 var m = ms[j]; if (!m.visible) continue;
 r.vis++;
-if (!m.isMesh || m.isInstancedMesh || m.frustumCulled === false || !m.geometry) { r.desenha = true; return r; }
+if (!(m.isMesh || m.isLine || m.isPoints) || m.isInstancedMesh || m.frustumCulled === false || !m.geometry) { r.desenha = true; return r; }
 var gg = m.geometry;
 if (!gg.boundingSphere) { try { gg.computeBoundingSphere(); } catch (_) {} }
 if (!gg.boundingSphere || !isFinite(gg.boundingSphere.radius)) continue;
@@ -914,6 +914,7 @@ var fl = null; try { fl = (window.BimP10UI && BimP10UI.vista) ? BimP10UI.vista()
 if (fl && fl !== 'tudo') { var nmF = fl; try { nmF = window.BimFases ? BimFases.filtro(fl).nome : fl; } catch (_) {} return { cod: 'fase', texto: 'O filtro de fase da vista ("' + nmF + '") não mostra nenhuma peça.', rotulo: 'Mostrar todas as fases', acao: function () { BimP10UI.definirVista({ filtro: 'tudo' }); } }; }
 return { cod: 'oculto', texto: 'Nenhuma peça está visível: tudo foi ocultado ou isolado.', rotulo: 'Mostrar tudo', acao: function () { recuperarVista3d({ origem: 'aviso' }); } };
 }
+if (r.desenha) return null;
 if (!r.quadro && fly.on) return null;
 if (!r.quadro) return { cod: 'fora', texto: 'O modelo está fora do enquadramento da câmera.', rotulo: 'Enquadrar tudo', acao: function () { enquadrar(); } };
 if (r.cortado >= r.quadro) {
@@ -11449,6 +11450,17 @@ var fids = {}; pf.folhaIds.forEach(function (x) { fids[x] = 1; });
 malhas.forEach(function (mm) { if (mm.userData.famSolido != null && fids[mm.userData.famSolido]) mm.userData.portaFolha = true; });
 } catch (eSp) { }
 }
+function hidrometroNativo(fam, av, fi, malhas) {
+var HM = window.HidHidrometro;
+if (!HM || !HM.linhasPlanta || !fam || fam.id !== HM.FAM_ID || !av || !av.solidos || !av.solidos.length || !malhas.length) return;
+try {
+var lp = HM.linhasPlanta(av); if (!lp || !lp.length) return;
+var cR = Math.cos(fi.rotY || 0), sR = Math.sin(fi.rotY || 0), w = [];
+for (var iL = 0; iL + 3 < lp.length; iL += 4) w.push(fi.x + lp[iL] * cR + lp[iL + 1] * sR, fi.z - lp[iL] * sR + lp[iL + 1] * cR, fi.x + lp[iL + 2] * cR + lp[iL + 3] * sR, fi.z - lp[iL + 2] * sR + lp[iL + 3] * cR);
+var yF = av.caixa && isFinite(av.caixa.y0) ? [fi.y + av.caixa.y0, fi.y + av.caixa.y1] : [fi.y, fi.y + 2];
+malhas.forEach(function (mm, iM) { mm.userData.fimpSem2d = true; if (!iM) { mm.userData.fimpPlanta = w; mm.userData.fimpFaixaY = yF; } });
+} catch (eHm) { }
+}
 var famMatsCor = {};
 var famMarcas = {};
 function famMatMarca(mc) {
@@ -11910,6 +11922,12 @@ var m = new THREE.Mesh(new THREE.BoxGeometry(c.comprimento, c.altura, c.espessur
 m.position.set(c.cx, c.cy, c.cz); m.rotation.y = c.rotY;
 addMesh(m, c.id, c.ifc, mat);
 }
+if (c.tipo === 'parede' && vz && vz.nichos && !c.arco) vz.nichos.forEach(function (nc) {
+var xn = (nc.x0 + nc.x1) / 2, yn = (nc.y0 + nc.y1) / 2 - c.altura / 2, zn = -(c.espessura / 2 - nc.fundo / 2);
+var mN = new THREE.Mesh(new THREE.BoxGeometry(nc.x1 - nc.x0, nc.y1 - nc.y0, nc.fundo), mat);
+mN.position.set(c.cx + xn * Math.cos(c.rotY) + zn * Math.sin(c.rotY), c.cy + yn, c.cz - xn * Math.sin(c.rotY) + zn * Math.cos(c.rotY)); mN.rotation.y = c.rotY;
+addMesh(mN, c.id, c.ifc, mat);
+});
 mo.tipos[c.ifc] = (mo.tipos[c.ifc] || 0) + 1;
 var areaL = vz ? vz.areaLiquida : c.area;
 mo.qto[c.id] = b2r ? b2r.qto : { comprimento: c.tipo === 'pilar' ? (c.comprimentoPilar || c.altura) : c.comprimento, area: areaL, volume: vz ? Math.round(areaL * c.espessura * 10000) / 10000 : c.volume, contagem: 1, areaVaos: vz ? vz.areaVaos : 0 };
@@ -11945,6 +11963,7 @@ mx.position.set(fi.x, fi.y + 0.2, fi.z); malhas = [mx];
 }
 malhas.forEach(function (mf) { addMesh(mf, fi.id, ifc, mf.material); });
 portaNativa(fam, av, fi, malhas);
+hidrometroNativo(fam, av, fi, malhas);
 if (av && av.partesMoveis && av.partesMoveis.length) (mo.partes = mo.partes || []).push({ id: fi.id, famId: fi.famId, nome: fam ? fam.nome : fi.famId, categoria: fam ? fam.categoria : '',
 inst: { x: fi.x, y: fi.y, z: fi.z, rotY: fi.rotY || 0 }, partes: av.partesMoveis, fracao: av.estadoPartes ? av.estadoPartes.fracao : 0 });
 mo.tipos[ifc] = (mo.tipos[ifc] || 0) + 1;

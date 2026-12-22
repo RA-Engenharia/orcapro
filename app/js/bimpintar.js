@@ -182,7 +182,15 @@
     });
     arr(aceitos).forEach(function (v) {
       var v0 = f.y0 + num(v.y0, 0), v1 = f.y0 + num(v.y1, 0), h = Math.min(v1, yb) - Math.max(v0, ya);
-      if (h > 0) tot -= (num(v.x1, 0) - num(v.x0, 0)) * h;
+      if (h > 0 && v.nicho) {
+        /* NICHO (aceitos[i].nicho): a face FECHADA não perde nada; a ABERTA troca o vão pelo fundo (mesma área) e ganha as laterais */
+        if (v.nicho.face === face) {
+          var wN = num(v.x1, 0) - num(v.x0, 0), pN = num(v.nicho.prof, 0);
+          /* as laterais são as do nicho FÍSICO: o teto só existe se o nicho não chega ao topo da parede (o motor corta o vão em H e não há verga), o piso só se ele tem peitoril */
+          var temTeto = num(v.y1, 0) < num(c.altura, 0) - 1e-6 && v1 <= yb + 1e-9, temPiso = num(v.y0, 0) > 1e-6 && v0 >= ya - 1e-9;
+          tot += 2 * h * pN + (temTeto ? wN * pN : 0) + (temPiso ? wN * pN : 0);
+        }
+      } else if (h > 0) tot -= (num(v.x1, 0) - num(v.x0, 0)) * h;
     });
     return Math.max(0, tot);
   }
@@ -341,6 +349,7 @@
     var topo = qs.map(function (u) { return [u, Math.max(ylo, Math.min(Ar.topoEm(c, u), fx[1]))]; });
     var poli = [[u0, ylo], [u1, ylo]].concat(topo.slice().reverse());
     var furos = arr(aceitos).map(function (v) {
+      if (v.nicho && v.nicho.face !== face) return null;   /* NICHO: a face FECHADA não tem furo (o fundo cobre o vão) */
       var a = Math.max(f.y0 + num(v.y0, 0), ylo), b = Math.min(f.y0 + num(v.y1, 0), fx[1]);
       return b - a > 1e-6 ? [[num(v.x0, 0), a], [num(v.x1, 0), a], [num(v.x1, 0), b], [num(v.x0, 0), b]] : null;
     }).filter(Boolean);
@@ -390,6 +399,8 @@
       if (!(yB - yA > 1e-3) || !(x1 - x0 > 1e-3)) return;
       /* os dois lados da espessura: "dentro" (w do sD) e "fora" (o oposto), cada um do caixilho até a face da parede */
       [["dentro", wc, sD * t / 2], ["fora", wc, -sD * t / 2]].forEach(function (L) {
+        /* NICHO: o requadro é só o da face ABERTA, da face até o plano do fundo (profundidade); a fechada não tem */
+        if (v.nicho) { if (L[0] !== v.nicho.face) return; L = [L[0], L[2] - (L[2] < 0 ? -1 : 1) * num(v.nicho.prof, 0), L[2]]; }
         var face = L[0], wa = Math.min(L[1], L[2]), wb = Math.max(L[1], L[2]);
         if (wb - wa < 0.002 || !faceOk(c, face)) return;
         function poe(parte, yRef, quad) {
@@ -408,7 +419,7 @@
           poe("ombreira-esq", ym, Q(x0 + e, wa, ys[i], x0 + e, wb, ys[i + 1]));
           poe("ombreira-dir", ym, Q(x1 - e, wa, ys[i], x1 - e, wb, ys[i + 1]));
         }
-        poe("verga", yB, Q(x0, wa, yB - e, x1, wb, yB - e));
+        if (!(v.nicho && num(v.y1, 0) >= num(c.altura, 0) - 1e-6)) poe("verga", yB, Q(x0, wa, yB - e, x1, wb, yB - e));   /* nicho até o topo: sem verga (o motor não a deixa) */
         if (num(v.y0, 0) > 1e-6) poe("peitoril", yA, Q(x0, wa, yA + e, x1, wb, yA + e));
       });
     });

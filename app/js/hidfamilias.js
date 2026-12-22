@@ -2339,6 +2339,9 @@
     /* PRESSURIZAÇÃO (js/hidpressao.js): as famílias de cada pressurizador do catálogo (volumetria da ficha), base, união e ponto de força */
     var HPZ = carregar("HidPressao", "hidpressao.js");
     try { if (HPZ && HPZ.familias) HPZ.familias().forEach(function (f) { CACHE.push(JSON.parse(JSON.stringify(f))); }); } catch (eP) {}
+    /* HIDRÔMETRO (21/12/2026, pedido do Rogério): a família paramétrica hospedada na parede, com o kit do cavalete e os modelos mais usados (js/hidhidrometro.js) */
+    var HHM = carregar("HidHidrometro", "hidhidrometro.js");
+    try { if (HHM && HHM.familia) CACHE.push(HHM.familia()); } catch (eH) {}
     return CACHE;
   }
   function porId(id) { var t = todas(), i; for (i = 0; i < t.length; i++) if (t[i].id === id) return t[i]; return null; }

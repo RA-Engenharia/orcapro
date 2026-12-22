@@ -267,7 +267,11 @@
                 .map(function (ab) { return [Math.min(ab.u0, ab.u1), Math.max(ab.u0, ab.u1)]; }));
               /* portas que chegam ao piso */
               var vs = vaos[c.id] && arr(vaos[c.id].aceitos) ? vaos[c.id].aceitos : [];
-              runs = subtrair(runs, vs.filter(function (v) { var v0 = f.y0 + num(v.y0, 0), v1 = f.y0 + num(v.y1, 0); return v0 <= yb + TOL_PORTA && v1 > yb + TOL_PORTA; })
+              runs = subtrair(runs, vs.filter(function (v) {
+                  /* NICHO (Codex, rodada 2): o rodapé corre inteiro na face FECHADA (o nicho é só um buraco do outro lado); só a face aberta interrompe */
+                  if (v.nicho && v.nicho.face !== face) return false;
+                  var v0 = f.y0 + num(v.y0, 0), v1 = f.y0 + num(v.y1, 0); return v0 <= yb + TOL_PORTA && v1 > yb + TOL_PORTA;
+                })
                 .map(function (v) { return [num(v.x0, 0), num(v.x1, 0)]; }));
               runs.forEach(function (rn) {
                 if (rn[1] - rn[0] < MIN_TRECHO) return;
