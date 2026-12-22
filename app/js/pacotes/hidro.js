@@ -14472,8 +14472,8 @@ function r4(v) { return Math.round(v * 10000) / 10000; }
 function copia(o) { return JSON.parse(JSON.stringify(o)); }
 var FAM_ID = "hid-hidrometro", GRUPO = "RA_Hidro";
 var CONCESSIONARIAS = [
-{ id: 1, nome: "DMAE Uberlândia", oficial: false, topo: 0.8, nichoMinL: 0, nichoMinA: 0, nichoMinP: 0,
-fonte: "DMAE Uberlândia — pendente de confirmação: 80 cm acima do piso acabado (fontes secundárias: TCC UFU 2019, R. A. da Silva, p. 5-6, citando DMAE Padrão Classe I dez/2009; cópia no Scribd 'Instalação de Hidrômetro e Cavalete': 'caixa a 80cm do chão'; PDF oficial 18423 e a página do DMAE bloqueiam o acesso automático e não há cópia arquivada)" },
+{ id: 1, nome: "DMAE Uberlândia", oficial: false, base: 0.8, nichoMinL: 0, nichoMinA: 0, nichoMinP: 0,
+fonte: "DMAE Uberlândia — pendente de confirmação (fontes secundárias): 80 cm do piso acabado ATÉ A BASE do abrigo/caixa, topo = base + altura do abrigo (apostila do concurso DMAE-MG Agente Comercial, OP-091JL-26: 'altura de referência de 80 cm até a base do conjunto'; Scribd 'Cavalete Padrão DMAE Classe II e III', scribd.com/document/423111352: caixa a 80 cm do piso acabado, base de concreto 12 cm, vão livre 4 cm entre o fundo da caixa e o hidrômetro; TCC UFU 2019 p. 5-6 citando DMAE Classe I dez/2009). PDF oficial 18423 'página não encontrada'" },
 { id: 2, nome: "SABESP", oficial: true, escopo: { dn: [20], qn: [1.5, 3] }, escopoTxt: "NTS 165 cobre só o DN 20 com hidrômetro de 1,5 e 3,0 m³/h", topo: 0.9, nichoMinL: 0, nichoMinA: 0, nichoMinP: 0,
 fonte: "SABESP NTS 165 rev. 05 (jan/2015), item 7.1, p. 7: piso até a face superior da caixa = 0,90 m (1,00 m com caixas sobrepostas, item 7.1.2.1)" },
 { id: 3, nome: "COPASA", oficial: true, base: 0.5, topo: 1, nichoMinL: 0.6, nichoMinA: 0.5, nichoMinP: 0.12,
@@ -14482,7 +14482,7 @@ fonte: "COPASA cartilha 'Água — Como obter a ligação' v6 out/2022, p. 3 (al
 var ALTURA = {
 concessionariaPadrao: 1, folgaVertical: 0.05, folgaLateral: 0.05, espessuraParedePadrao: 0.15, min: 0.1, max: 1.2,
 fonte: "Padrão de CONCESSIONÁRIA (NBR 5626 não fixa a altura): " + CONCESSIONARIAS.map(function (c) { return c.nome + " — " + c.fonte; }).join(" | "),
-pendencia: "Altura vem da concessionária (parâmetro Concessionaria): DMAE Uberlândia — pendente de confirmação (PDF oficial inacessível; 0,80 m é fonte secundária); COPASA: confirmar o comprimento da peça 3 da região; SABESP é oficial (NTS 165 rev. 05)."
+pendencia: "Altura vem da concessionária (parâmetro Concessionaria): DMAE Uberlândia — pendente de confirmação (fontes secundárias; o PDF oficial não existe mais: 0,80 m é a BASE do abrigo; base de concreto 12 cm e vão livre 4 cm do fundo ficam fora do modelo); COPASA: confirmar o comprimento da peça 3 da região; SABESP é oficial (NTS 165 rev. 05)."
 };
 function oficialPara(c, v) {
 if (!c || !c.oficial) return false;
@@ -14547,7 +14547,8 @@ P("Comprimento", "comprimento", 0.19, T, "Comprimento do corpo sem conexões (m)
 P("Altura_acima_eixo", "comprimento", 0.07, T, "Do eixo do tubo ao topo da relojoaria (m)"), P("Altura_tampa_aberta", "comprimento", 0, T, "Altura total com a tampa da relojoaria aberta (m; 0 = sem dado)"),
 P("Comprimento_com_conexoes", "comprimento", 0, T, "Comprimento com as conexões do fabricante (m; 0 = sem dado)"), P("Diametro_tubete", "comprimento", 0.025, T, "Diâmetro do tubete (m)"),
 P("Concessionaria", "inteiro", ALTURA.concessionariaPadrao, I, "CONCESSIONÁRIA que define a altura e o nicho: 1 = DMAE Uberlândia (pendente de confirmação), 2 = SABESP (NTS 165 rev. 05), 3 = COPASA (cartilha v6 out/2022)", "instancia"),
-P("Altura_DMAE", "comprimento", CONCESSIONARIAS[0].topo, I, "DMAE Uberlândia — pendente de confirmação: topo do abrigo sobre o piso (m). Fonte secundária (TCC UFU 2019 citando DMAE Classe I); PDF oficial inacessível", "instancia"),
+P("Base_abrigo_DMAE", "comprimento", CONCESSIONARIAS[0].base, I, "DMAE Uberlândia — pendente de confirmação (fontes secundárias): altura do piso acabado até a BASE do abrigo/caixa (m); o topo é a base + a altura do abrigo. Apostila DMAE-MG (OP-091JL-26) e Scribd 'Cavalete Padrão DMAE Classe II e III'", "instancia"),
+P("Altura_DMAE", "comprimento", 0, I, "LEGADO (1.2.599/1.2.600): na versão antiga era o TOPO do abrigo DMAE. 0 = não existe no dado salvo. Se vier diferente de 0,80 (valor digitado), o topo escolhido é mantido; 0,80 (o padrão antigo) segue a nova regra de base 0,80. O campo antigo nunca é apagado do dado salvo", "instancia"),
 P("Altura_SABESP", "comprimento", CONCESSIONARIAS[1].topo, I, "SABESP: piso até a face superior da caixa (m) — NTS 165 rev. 05 (jan/2015), item 7.1, p. 7", "instancia"),
 P("Base_nicho_COPASA", "comprimento", CONCESSIONARIAS[2].base, I, "COPASA: altura entre o piso e a BASE do nicho (m): 0,50 (peça 3 de 100 cm), 0,25 (75 cm) ou 0,10 (60 cm) — cartilha v6 out/2022, p. 3; confirme a peça da região", "instancia"),
 P("Altura_manual", "comprimento", 0, I, "Altura do topo do abrigo digitada por você (m); 0 = usar a da concessionária escolhida", "instancia"),
@@ -14576,7 +14577,7 @@ P("X_hid", "comprimento", 0, C, "Início do hidrômetro (x)", "instancia", "X0 +
 P("X_tub2", "comprimento", 0, C, "Início do 2º tubete (x)", "instancia", "X_hid + Comprimento"),
 P("X_ret", "comprimento", 0, C, "Início da retenção (x)", "instancia", "X_tub2 + A_tub"),
 P("X_reg_s", "comprimento", 0, C, "Início do registro de saída (x)", "instancia", "X_ret + A_ret"),
-P("Altura_concessionaria", "comprimento", 0, C, "Topo do abrigo pela concessionária escolhida", "instancia", "se(Concessionaria = 2; Altura_SABESP; se(Concessionaria = 3; Base_nicho_COPASA + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; " + CONCESSIONARIAS[2].nichoMinA + "); Altura_DMAE))"),
+P("Altura_concessionaria", "comprimento", 0, C, "Topo do abrigo pela concessionária escolhida (DMAE: base + altura do abrigo; SABESP: face superior; COPASA: base + nicho)", "instancia", "se(Concessionaria = 2; Altura_SABESP; se(Concessionaria = 3; Base_nicho_COPASA + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; " + CONCESSIONARIAS[2].nichoMinA + "); se(Altura_DMAE > 0; se(Altura_DMAE = 0.8; Base_abrigo_DMAE + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; Nicho_min_altura); Altura_DMAE); Base_abrigo_DMAE + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; Nicho_min_altura))))"),
 P("Altura_topo_abrigo", "comprimento", 0, C, "ALTURA DO TOPO DO ABRIGO sobre o piso/calçada (m): a digitada em Altura_manual, ou a da concessionária", "instancia", "se(Altura_manual > 0; Altura_manual; Altura_concessionaria)"),
 P("Nicho_min_largura", "comprimento", 0, C, "Largura mínima do nicho da concessionária (COPASA 0,60 m)", "instancia", "se(Concessionaria = 3; " + CONCESSIONARIAS[2].nichoMinL + "; 0)"),
 P("Nicho_min_altura", "comprimento", 0, C, "Altura mínima do nicho da concessionária (COPASA 0,50 m)", "instancia", "se(Concessionaria = 3; " + CONCESSIONARIAS[2].nichoMinA + "; 0)"),
@@ -14656,7 +14657,8 @@ var n = Number(h); if (!isFinite(n) || n <= 0) return "Altura do topo do abrigo 
 var v = av && av.valores || {}, nicho = num(v.Nicho_altura, 0);
 if (nicho > 0 && n < nicho - 1e-9) return "O abrigo (" + nicho.toFixed(2).replace(".", ",") + " m de altura) não cabe com o topo a " + n.toFixed(2).replace(".", ",") + " m do piso: suba o topo ou reduza a folga.";
 var c = concessionaria(Math.round(num(v.Concessionaria, ALTURA.concessionariaPadrao)));
-if (c && !oficialPara(c, v) && Math.abs(n - c.topo) < 1e-9) return c.nome + " — " + (c.oficial ? "fora do escopo documentado (" + c.escopoTxt + "), pendente de confirmação: " : "pendente de confirmação: ") + c.fonte;
+var topoRef = c ? (c.topo != null ? c.topo : (c.base != null ? c.base + nicho : null)) : null;
+if (c && topoRef != null && !oficialPara(c, v) && Math.abs(n - topoRef) < 1e-9) return c.nome + " — " + (c.oficial ? "fora do escopo documentado (" + c.escopoTxt + "), pendente de confirmação: " : "pendente de confirmação: ") + c.fonte;
 if (n < ALTURA.min - 1e-9 || n > ALTURA.max + 1e-9) return "Topo do abrigo a " + n.toFixed(2).replace(".", ",") + " m: fora do que o padrão de concessionária prevê; confirme na sua concessionária.";
 return null;
 }
@@ -14676,7 +14678,7 @@ return null;
 function rotuloConcessionaria(v) {
 var c = concessionaria(Math.round(num(v && v.Concessionaria, ALTURA.concessionariaPadrao)));
 if (!c) return "";
-return oficialPara(c, v) ? c.nome : c.nome + (c.oficial ? " — fora do escopo documentado (" + c.escopoTxt + "): pendente de confirmação" : " — pendente de confirmação");
+return oficialPara(c, v) ? c.nome : c.nome + (c.oficial ? " — fora do escopo documentado (" + c.escopoTxt + "): pendente de confirmação" : (c.base != null && c.topo == null ? " — pendente de confirmação (fontes secundárias: apostila DMAE-MG OP-091JL-26 e Scribd Cavalete Padrão DMAE Classe II e III; " + br(c.base) + " m do piso até a BASE do abrigo)" : " — pendente de confirmação"));
 }
 function projeta(av, plano) {
 var out = [];
