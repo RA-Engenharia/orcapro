@@ -196,7 +196,7 @@
   function conectores(avaliarFam, fi, pose) {
     var av = avaliar(avaliarFam, fi); if (!av) return [];
     var p = pose || fi;
-    return BI().conectoresDe(av, { id: fi.id, x: p.x, y: p.y, z: p.z, rotY: p.rotY }).map(function (k) { k.cid = String(k.id).split(":").slice(1).join(":"); return k; });
+    return BI().conectoresDe(av, { id: fi.id, x: p.x, y: p.y, z: p.z, rotY: p.rotY }).map(function (k) { k.cid = BI().cidDoPonto(k.id); return k; });
   }
   function porCid(cs, cid) { return cs.filter(function (k) { return k.cid === cid; })[0] || null; }
   function porSis(cs, s) { return cs.filter(function (k) { return k.sistema === s; })[0] || null; }

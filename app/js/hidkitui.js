@@ -210,6 +210,8 @@
       });
       if (res.length || temRede) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
       if (!ops.length) return null;
+      var recN = U._conferirReligar(c, ops, res);
+      if (recN) { U.ultimo = { ok: false, recusado: true, erro: recN.texto, pendencias: [{ chave: "inv.religar", texto: recN.texto }], invariantes: recN.falhas, quando: new Date().getTime() }; status(recN.texto); U._redesenhar(); return false; }
       if (!U._confirmarDn(c, ops, "O piso mudou de nível e refazer as ligações")) { status("Nível automático: ligações NÃO refeitas (os diâmetros desenhados ficam como estão)."); return false; }
       U._ocupado = true; var ok = false;
       try { ok = c.b.editarLote({ op: "lote", id: "hidnivel-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(ops)) }); } finally { U._ocupado = false; }
@@ -244,6 +246,8 @@
       /* a LINHA DA REDE refaz junto: o ambiente que mudou entra nela no mesmo lote */
       if (est2 && resumo.ambientes.length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); resumo.redes = RR.resultados; }
       if (!ops.length) return null;
+      var recA = resumo.ambientes.length ? U._conferirReligar(c, ops, resumo.ambientes) : null;
+      if (recA) { U.ultimo = { ok: false, recusado: true, erro: recA.texto, resumo: resumo, pendencias: [{ chave: "inv.religar", texto: recA.texto }], invariantes: recA.falhas, quando: new Date().getTime() }; status(recA.texto); U._redesenhar(); return U.ultimo; }
       U._ocupado = true;
       var ok = false;
       try { ok = c.b.editarLote({ op: "lote", id: "hidkit-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(ops)) }); } finally { U._ocupado = false; }
@@ -254,6 +258,14 @@
         (amb ? " Ambiente ligado: " + (amb.caixaSifonada ? "caixa sifonada, " : "") + (amb.ventilacao ? "ventilação DN " + amb.ventilacao.dn + ", " : "") + (amb.rota ? amb.rota.nome.toLowerCase() : "sem traçado") + (amb.pendencias.length ? " — " + amb.pendencias.length + " pendência(s)" : "") + "." : "") + " Ctrl+Z desfaz." : "O editor recusou o kit hidráulico.");
       U._redesenhar();
       return U.ultimo;
+    },
+    /* PACOTE 2 (22/12/2026): o lote do religar (nível automático, ações da prévia, Ligar agora, mover/alinhar) passa pelo validador do Traçar
+       antes de gravar (HidAmbiente.conferirLote, só as falhas NOVAS). Falha → o lote NÃO grava; devolve { texto, falhas } para o painel. */
+    _conferirReligar: function (c, ops, Rs) {
+      var A = dep("HidAmbiente"); if (!A || !A.conferirLote || !c) return null;
+      var aps = {}; arr(Rs).forEach(function (R) { if (!R) return; if (R._seed != null) aps[String(R._seed)] = 1; arr(R.ambiente && R.ambiente.aparelhos).forEach(function (a) { aps[String(a && a.id != null ? a.id : a)] = 1; }); });
+      var x = A.conferirLote({ estado: c.estado, ops: c.ops, novas: ops, avaliarFam: c.avaliarFam, aparelhos: Object.keys(aps), ambientes: arr(Rs).filter(function (R) { return R && R.ambiente; }) });
+      return x && !x.ok ? x : null;
     },
     /* as decisões e pendências do ambiente vão na 1ª op do lote dele (o sanear guarda o campo da op): o memorial lê */
     _marcar: function (R) {
@@ -296,6 +308,8 @@
       U._marcar(R);
       var opsL = R.ops.slice(), BEl = dep("BimEdit"), RRl = BEl ? U._redes(c.ops, BEl.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: opsL }])), c.avaliarFam, opsL) : { ops: [], resultados: [] };
       RRl.ops.forEach(function (o) { opsL.push(o); });
+      var recL = U._conferirReligar(c, opsL, [R]);
+      if (recL) { U.ultimo = { ok: false, recusado: true, erro: recL.texto, resumo: { kits: [], removidos: [], ambientes: [R] }, pendencias: [{ chave: "inv.religar", texto: recL.texto }], invariantes: recL.falhas, quando: new Date().getTime() }; status(recL.texto); U._redesenhar(); return U.ultimo; }
       U._ocupado = true; var ok = false;
       try { ok = c.b.editarLote({ op: "lote", id: "hidamb-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(opsL)) }); } finally { U._ocupado = false; }
       var c2 = U._ctx(); if (c2) { U._len = nOpsDe(c2); U._vistos = arr(c2.estado.familias).map(function (f) { return String(f.id); }); U._lote = { len: U._len, encadear: false }; }
@@ -333,6 +347,10 @@
         res.push(R);
       });
       var RR = U._redes(c.ops, est, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
+      /* PACOTE 2: o religar de TUDO (linha da rede, modo do baldrame, refazer a rede) passa pelo validador do lote com a mesma regra (só a falha
+         NOVA). Falha → nada grava (ops vazias; o _gravar não grava lote vazio) e a recusa nomeada vai para U.ultimo nos três chamadores */
+      var recT = res.length ? U._conferirReligar(c, ops, res) : null;
+      if (recT) { status(recT.texto); return { ops: [], ambientes: res, redes: RR.resultados, recusa: recT }; }
       return { ops: ops, ambientes: res, redes: RR.resultados };
     },
     /* LINHA DA REDE: os pontos dados (de montante para a saída) — ou o traço de esgoto selecionado no 3D/planta */
@@ -342,7 +360,8 @@
       var id = opcoes.id || ("rede" + (arr(c.estado.hidRedes).length + 1)), op = { op: "hidRede", id: id, pontos: pontos.map(function (p) { return { x: Math.round(p.x * 10000) / 10000, z: Math.round(p.z * 10000) / 10000 }; }), baldrame: U.modoBaldrame };   // hid:ok arredondamento de 4 casas (0,1 mm)
       var ops = arr(opcoes.antes).concat([op]), r = U._religarTudo(c, ops);
       var ok = U._gravar(c, r.ops, "hidrede");
-      U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, quando: new Date().getTime() };
+      U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, quando: new Date().getTime(), recusado: !!r.recusa, erro: r.recusa ? r.recusa.texto : undefined, pendencias: r.recusa ? [{ chave: "inv.religar", texto: r.recusa.texto }] : undefined };
+      if (r.recusa) { U._redesenhar(); return U.ultimo; }
       var Rr = r.redes.filter(function (x) { return x.ok; })[0];
       status(ok ? "Linha da rede: " + (Rr ? Rr.caixas.length + " caixa(s) de inspeção, " + Rr.ramais.length + " ramal(is), coletor DN " + ((Rr.coletor[0] || {}).dn || "-") + (Rr.interferencias.length ? ", " + Rr.interferencias.length + " furo(s) em viga" : "") : "sem esperas") + ". Ctrl+Z desfaz." : "O editor recusou a linha da rede.");
       U._redesenhar();
@@ -401,14 +420,15 @@
       U._redesenhar();
       return U.ultimo;
     },
-    refazerRede: function () { var c = U._ctx(); if (!c) return null; var r = U._religarTudo(c, []), ok = U._gravar(c, r.ops, "hidrede"); U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes } }; U._redesenhar(); return U.ultimo; },
+    refazerRede: function () { var c = U._ctx(); if (!c) return null; var r = U._religarTudo(c, []), ok = U._gravar(c, r.ops, "hidrede"); U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, recusado: !!r.recusa, erro: r.recusa ? r.recusa.texto : undefined, pendencias: r.recusa ? [{ chave: "inv.religar", texto: r.recusa.texto }] : undefined }; U._redesenhar(); return U.ultimo; },
     definirBaldrame: function (modo) {
       if (modo !== "por_baixo" && modo !== "atravessar") return null;
-      U.modoBaldrame = modo; lsGravar(LSB, modo);
+      var modo0 = U.modoBaldrame; U.modoBaldrame = modo; lsGravar(LSB, modo);
       var c = U._ctx(); if (!c) return null;
       var ops = arr(c.estado.hidRedes).map(function (r) { var o = { op: "hidRede", id: r.id, pontos: r.pontos, baldrame: modo }; if (r.cotaTerreno != null) o.cotaTerreno = r.cotaTerreno; return o; });
       var r = U._religarTudo(c, ops), ok = U._gravar(c, r.ops, "hidbald");
-      U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes } };
+      U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, recusado: !!r.recusa, erro: r.recusa ? r.recusa.texto : undefined, pendencias: r.recusa ? [{ chave: "inv.religar", texto: r.recusa.texto }] : undefined };
+      if (r.recusa) { U.modoBaldrame = modo0; lsGravar(LSB, modo0); U._redesenhar(); return U.ultimo; }   /* recusado: o modo volta ao de antes */
       status("Viga baldrame: " + (modo === "por_baixo" ? "o tubo passa por baixo (padrão)" : "o tubo atravessa com tubo-camisa; furos marcados para o estrutural") + ".");
       U._redesenhar();
       return U.ultimo;
@@ -1254,7 +1274,9 @@
       /* a porta só existe em Node (testes): no navegador nunca há "aceitar incompleto" (revisão item 7) */
       var portaTeste = typeof window === "undefined" && !!(U._aceitarIncompleto || global.__hidAceitarIncompleto);
       if (!inv.ok && portaTeste) pendencias.push({ chave: "inv.incompleto", texto: "PROJETO INCOMPLETO (teste): " + inv.falhas.map(function (f) { return f.texto; }).join(" · "), elementos: [] });
-      if (!inv.ok && !portaTeste) return { ok: false, recusado: true, invariantes: inv.falhas, erro: "Traçado recusado (projeto incompleto não é entregue): " + inv.falhas.slice(0, 4).map(function (f) { return f.texto; }).join(" · ") + (inv.falhas.length > 4 ? " · e mais " + (inv.falhas.length - 4) : "") + ". Corrija o que está nomeado (mova o aparelho, abra espaço para a caixa sifonada/ventilação, ligue a caixa d'água) e trace de novo.", escopo: esc0, pendencias: pendencias, avisos: avisos, ambientes: ambs };   // hid:ok até 4 motivos no texto
+      /* PACOTE 2: o plano RECUSADO devolve a PRÉVIA (previa = as ops propostas, NUNCA aplicadas — a tela não grava plano recusado): os testes
+         conferem a geometria do que foi proposto e a recusa nomeada, sem a porta de teste */
+      if (!inv.ok && !portaTeste) return { ok: false, recusado: true, invariantes: inv.falhas, previa: ops, erro: "Traçado recusado (projeto incompleto não é entregue): " + inv.falhas.slice(0, 4).map(function (f) { return f.texto; }).join(" · ") + (inv.falhas.length > 4 ? " · e mais " + (inv.falhas.length - 4) : "") + ". Corrija o que está nomeado (mova o aparelho, abra espaço para a caixa sifonada/ventilação, ligue a caixa d'água) e trace de novo.", escopo: esc0, pendencias: pendencias, avisos: avisos, ambientes: ambs };   // hid:ok até 4 motivos no texto
       return { ok: true, ops: ops, resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c) };
       }
       if (opcoes._passos) return { passos: true, n: esc0.aparelhos.length, passo: function (k) { passoSeed(esc0.aparelhos[k]); }, concluir: concluir };
@@ -1930,17 +1952,22 @@
         if (a.famInst !== id || a.acao !== "atualizar") return;
         a.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
       });
-      var falhou = false;
+      var falhou = false, resD = [];
       Object.keys(ambs).forEach(function (aid) {
         var seed = arr(ambs[aid].aparelhos).filter(function (x) { return arr(est2.familias).some(function (f) { return String(f.id) === x; }); })[0]; if (!seed || falhou) return;
         var R = A.ligar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, famInst: seed, parametros: U.parametros() });
         /* ⚠ o traçado NÃO fecha com a peça no lugar novo (a caixa encostada na parede, sem saída): não refaz — o religar já teria
            tirado o traçado velho e o ambiente ficaria sem tubo. Volta null e quem chamou usa o arraste (os tubos acompanham) */
         if (!R.ok || !R.rota) { falhou = true; return; }
+        resD.push(R);
         if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos); }
       });
       if (falhou) return null;
       if (arr(est2.hidRedes).length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
+      /* mover/alinhar: aqui a falha NOVA vira PENDÊNCIA visível (não recusa) — recusar cairia no arraste, que no Alinhar da caixa recusa o movimento
+         inteiro (o tubo a 45° escorregaria além da conexão); o usuário vê o motivo no painel e refaz o traçado */
+      var recD = resD.length ? U._conferirReligar(c, ops, resD) : null;
+      if (recD) { U.ultimo = { ok: true, pendencias: [{ chave: "inv.religar", texto: recD.texto.replace(/^Religar recusado/, "Religar com pendência").replace(/ O modelo ficou como estava — corrija e religue\.$/, " Refaça o traçado do cômodo.") }], invariantes: recD.falhas, quando: new Date().getTime() }; status(U.ultimo.pendencias[0].texto); }
       return ops;
     },
     /* o grupo hidro carrega SOB DEMANDA, depois da casca do BIM ter registrado a fita (js/gestao.js _bimCascaAcoes): sem

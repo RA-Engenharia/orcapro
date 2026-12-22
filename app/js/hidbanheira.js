@@ -35,7 +35,7 @@
     arr(estado.familias).filter(function (f) { return f.famId === FAM; }).forEach(function (f) {
       var id = String(f.id), av = null; try { av = aval ? aval(f.famId, f.tipoId, f.inst || {}) : null; } catch (x) { av = null; }
       var cs = av && B && B.conectoresDe ? B.conectoresDe(av, { id: f.id, x: f.x, y: f.y, z: f.z, rotY: f.rotY }) : [];
-      function pt(c) { return cs.filter(function (k) { return String(k.id).split(":").slice(1).join(":") === c; })[0] || null; }
+      function pt(c) { return cs.filter(function (k) { return B.cidDoPonto(k.id) === c; })[0] || null; }
       var tem = { af: !!pt("af"), aq: !!pt("aq"), esgoto: !!pt("esgoto"), el: !!pt("el") };
       out.banheiras.push({ id: id, aquecedor: fonte, conectores: tem });
       if (!tem.af || !tem.esgoto) out.pendencias.push({ chave: "hidromassagem.conectores", texto: "Hidromassagem " + id + ": a família não tem os pontos de água fria e/ou esgoto — o Traçar não liga.", elementos: [id] });

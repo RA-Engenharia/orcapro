@@ -362,7 +362,9 @@
   /* c.redeExt: a linha da rede (redeExterna()); c.redePag: { k, n, ini, fim } */
   function folhaRedeExterna(c, api) {
     var D = c.D, a = c.geo.area, R = c.redeExt, h = K.letra, pg = c.redePag || { k: 0, n: 1, ini: 0, fim: 1e9 }, L = layoutRede(R, a, api.titulo, api), P = L.P;
-    var nota = notaLigacao(R);
+    /* recobrimento mínimo do coletor enterrado: a NBR 7367 (assentamento do tubo de PVC enterrado) não está na biblioteca de normas da RA — fica
+       escrito "a confirmar", nunca um número inventado (pacote 2, 22/12/2026) */
+    var nota = notaLigacao(R) + " Recobrimento mínimo do coletor enterrado: a confirmar (NBR 7367 / NBR 17015).";
     if (pg.k > 0) {
       c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Continuação dos quadros da rede externa - cotas em m");
       quadrosRede(D, c, api, L, a.x + 4, L.yTop + h * 1.2, pg, a);
@@ -437,7 +439,7 @@
     nosCriticos: nosCriticos, textoNo: textoNo, rotulosDosNos: rotulosDosNos,
     tubosQueda: tubosQueda, uhcPorParte: uhcPorParte, textoTQ: textoTQ, textoUhc: textoUhc,
     numeracaoConexoes: numeracaoConexoes,
-    redeExterna: redeExterna, notaLigacao: notaLigacao,
+    redeExterna: redeExterna, notaLigacao: notaLigacao, NOTA_RECOBRIMENTO: "Recobrimento mínimo do coletor enterrado: a confirmar (NBR 7367 / NBR 17015).",
     folhaPontos: folhaPontos, folhaRedeExterna: folhaRedeExterna, _dep: dep
   };
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasAnalista;

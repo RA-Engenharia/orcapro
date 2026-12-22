@@ -158,7 +158,7 @@
     /* os PONTOS do ambiente: aparelhos (ligações), caixas/ralos e registros — o que põe a instalação "dentro" do cômodo */
     var pts = [], pecasAmb = [], famPorId = {}, estado = c.modelo && c.modelo.estado;
     arr(estado && estado.familias).forEach(function (f) { famPorId[f.id] = f; });
-    function ehReserv(id) { var f = famPorId[String(id).split(":")[0]]; return !!(f && /caixa-dagua|reservatorio/.test(txt(f.famId))); }
+    function ehReserv(id) { var f = famPorId[famDoPonto(id)]; return !!(f && /caixa-dagua|reservatorio/.test(txt(f.famId))); }
     /* o ambiente é o cômodo que tem APARELHO (louça, pia, tanque, máquina, hidromassagem…): reservatório, caixa de inspeção e terminal de ventilação não fazem ambiente */
     arr(rede.ligacoes).forEach(function (l) { if (l.tipo === "aparelho" && l.y >= b0 - 0.05 && l.y < b1 && !ehReserv(l.alvo) && !/^bar-/.test(txt(l.alvo))) pts.push({ x: l.x, z: l.z, y: l.y, tipo: l.tipo, id: l.alvo }); });
     arr(rede.pecas).forEach(function (k) { if (k.y >= b0 - 0.05 && k.y < b1 && k.sistema === "esgoto" && /^(ralo|caixa_sifonada)/.test(txt(k.peca))) pecasAmb.push({ x: k.x, z: k.z, y: k.y, tipo: "peca", id: k.id }); });
@@ -390,8 +390,10 @@
   function blocoV(D, tipo, esc0, r, fn, chave) { var II = I(); return D && D.s && II && II.blocoVista ? II.blocoVista(D, tipo, esc0, r, fn, chave) : fn(); }
   /* ETAPA 3: a chave ESTÁVEL da vista do ambiente (ambiente × grupo × pavimento): o ajuste manual a acha de novo depois de regerar */
   function chaveAmb(pref, am, c, pv, extra) { var X = dep("HidPranchasEdit", "./hidpranchasedit.js"); return X ? X.chaveVista(am, c && c.grupo, pv, pref + (extra || "")) : ""; }
+  /* a família do ponto (o "::" do ambiente vindo do DWG faz parte do id — js/biminst.js famDoPonto) */
+  function famDoPonto(id) { return /^(?:[^:]|::)*/.exec(txt(id))[0]; }
   function nomePonto(c, id) {
-    var II = I(), base = txt(id).split(":")[0], f = null, nm = c.nomeAp(id);
+    var II = I(), base = famDoPonto(id), f = null, nm = c.nomeAp(id);
     arr(c.modelo && c.modelo.estado && c.modelo.estado.familias).forEach(function (q) { if (q.id === base) f = q; });
     if (nm && txt(nm) !== txt(id) && txt(nm) !== base) return txt(nm);
     var nf = f ? II.nomeFamilia(f.famId) : ""; if (nf) return nf.toUpperCase();
@@ -403,7 +405,7 @@
     var soAps = am && am.chamada && arr(am.aparelhos).length ? am.aparelhos : null;
     d.ligs.forEach(function (l) {
       if (l.tipo !== "aparelho") return;
-      if (soAps) { var bse = txt(l.famInst || l.alvo).split(":")[0]; if (!soAps.some(function (q) { return txt(q).split(":")[0] === bse; })) return; }   /* alvo e lista vêm "f176:af": compara a FAMÍLIA (antes dos dois-pontos) */
+      if (soAps) { var bse = famDoPonto(l.famInst || l.alvo); if (!soAps.some(function (q) { return famDoPonto(q) === bse; })) return; }   /* alvo e lista vêm "f176:af": compara a FAMÍLIA (antes dos dois-pontos) */
       var t = d.trPorId[l.trecho], sis = t ? t.sistema : "";
       var nm = nomePonto(c, l.famInst || l.alvo), ch = nm + "|" + sis + "|" + Math.round(l.y * 100);
       if (vistos[ch]) return; vistos[ch] = 1;

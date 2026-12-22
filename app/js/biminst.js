@@ -749,6 +749,11 @@
    * sólidos) e devolve em `avaliado.conectores`, no sistema LOCAL. Aqui vão ao
    * mundo pelo mesmo giro do viewer (three: x' = x·cosθ + z·sinθ;
    * z' = −x·sinθ + z·cosθ) — o teste confere contra a matriz do three. */
+  /* O id do ponto é "<id da família>:<ponto>". 22/12/2026 (e2e-cad-ambientes): o ambiente que vem do DWG tem "::" no id
+     ("cadamb-geral::terreo-a2"), e as peças propostas nele herdam o prefixo. Cortar no 1º ":" devolvia o pedaço errado: a caixa de
+     gordura ficava sem o ponto "entrada" e o traçado do cômodo caía. O separador é o ":" SOZINHO; o "::" é do id da família. */
+  function famDoPonto(id) { return /^(?:[^:]|::)*/.exec(txt(id))[0]; }
+  function cidDoPonto(id) { return txt(id).slice(famDoPonto(id).length + 1); }
   function conectoresDe(av, inst) {
     var out = [];
     if (!av) return out;
@@ -1578,7 +1583,7 @@
         var cxs = decidir(ramos, s, con, av);
         /* D1 / D3 (27/10/2026, frente 1b-ii): o ponto de água do aparelho e o adaptador com flange do reservatório — só na contagem; o 3D lê ligCon.pontoAgua */
         if (con && ramos.length === 1 && con.origem !== "acessorio" && /^agua_/.test(s)) {
-          var fiC = arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(con.famInst); })[0], cidC = txt(con.id).split(":").slice(1).join(":");
+          var fiC = arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(con.famInst); })[0], cidC = cidDoPonto(con.id);
           var baseC = { sistema: s, material: ramos[0].material, aplicacao: ramos[0].aplicacao, dn: ramos[0].dn }, exC = { id: "pa:" + con.id, ramos: [ramos[0].trecho], x: r4(P.x), y: r4(P.y), z: r4(P.z) };
           if (fiC && RESERV_FAM.test(fiC.famId)) {
             if (ramos[0].material === "pvc_soldavel" && !/^(entrada|alimentacao)/.test(cidC) && con.porta !== "alimentacao") {
@@ -3127,7 +3132,7 @@
     COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
     conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
     normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
-    conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
+    conectoresDe: conectoresDe, famDoPonto: famDoPonto, cidDoPonto: cidDoPonto, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
     ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
     quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
     /* P12 */

@@ -257,6 +257,39 @@
     if (x.texto || x.pendencia) { r.avisos = Array.isArray(r.avisos) ? r.avisos : []; r.avisos.push({ texto: x.pendencia || x.texto, chave: x.pendencia ? "vent.primario" : "vent.primario.refeito" }); }
     return r;
   }
+  /* PACOTE 2 (22/12/2026): o cômodo refeito SOZINHO (nível automático, ações da prévia, Ligar agora, religar tudo, mover/alinhar, conferência do
+     Equipar — quem chama passa e.validar) passa pelo MESMO validador do Traçar (js/hidtracoinv.js). Só conta a falha NOVA (a que não existia antes
+     do religar): a casa que já tinha defeito antigo não fica travada. Falha nova → RECUSA: as ops saem vazias (o modelo fica como estava), com a
+     pendência "inv.religar" nomeada para o painel. */
+  /* conferirLote: o validador do Traçar sobre o modelo DEPOIS de um lote do religar (e = { estado e ops de ANTES, novas = as ops do lote, avaliarFam,
+     aparelhos = os do(s) cômodo(s) refeito(s), ambientes = os resultados do ligar }). Devolve { ok, falhas (só as NOVAS), texto }. Rodar no lote
+     INTEIRO (depois do _redes): no meio do lote a rede ainda aponta para o traçado velho e o esgoto parece dividir/fechar ciclo. */
+  function conferirLote(e) {
+    var HTI = typeof global !== "undefined" && global.HidTracoInv ? global.HidTracoInv : (typeof require === "function" ? (function () { try { return require("./hidtracoinv.js"); } catch (eT) { return null; } })() : null);
+    var BEx = typeof global !== "undefined" && global.BimEdit ? global.BimEdit : null, K = HK();
+    if (!HTI || !HTI.validar || !BEx || !K || !e || !e.estado) return { ok: true, falhas: [], texto: null };
+    var aps = arr(e.aparelhos).map(String);
+    var novos = {}; K.achatar(arr(e.novas)).forEach(function (o) { if (o && o.op === "trecho" && o.id != null) { novos[String(o.id)] = 1; novos[String(o.id) + "b"] = 1; } });
+    function chave(f) { return f.chave + "|" + f.texto; }
+    /* o que só o Traçar completo faz (o barrilete liga a água fria à caixa; o TVP nasce no Traçar) não é cobrado do cômodo NOVO: a falha de caixa
+       conta só para o aparelho que JÁ estava ligado antes, e a do TVP só se havia DN 100 de ventilação antes (o religar o tirou) */
+    var antes = {}, depois = null, erroV = null, semCaixaAntes = {}, existia = {}, tvpAntes = arr(e.estado.instalacoes && e.estado.instalacoes.trechos).some(function (t) { return t.sistema === "ventilacao" && +t.dn >= 100; });
+    arr(e.estado.familias).forEach(function (f) { existia[String(f.id)] = 1; });
+    try { HTI.validar({ estado: e.estado, avaliarFam: e.avaliarFam, ambientes: [], aparelhos: aps }).falhas.forEach(function (f) { antes[chave(f)] = 1; if (f.chave === "inv.af_sem_caixa" || f.chave === "inv.af_ponto_sem_tubo") arr(f.elementos).forEach(function (id) { semCaixaAntes[id] = 1; }); }); } catch (eA) { antes = {}; }
+    function conta(f) {
+      if (antes[chave(f)]) return false;
+      if (f.chave === "inv.af_sem_caixa") return arr(f.elementos).some(function (id) { return existia[id] && !semCaixaAntes[id]; });
+      if (f.chave === "inv.ventilador_primario") return tvpAntes;
+      return true;
+    }
+    try { depois = HTI.validar({ estado: BEx.aplicar(arr(e.ops).concat([{ op: "lote", id: "previa-religar-inv", ops: arr(e.novas) }])), avaliarFam: e.avaliarFam, ambientes: arr(e.ambientes), aparelhos: aps, novos: novos }); } catch (eD) { erroV = eD && eD.message ? eD.message : String(eD); }
+    /* a conferência que QUEBROU não é aprovação: recusa com o motivo (antes o lote passava calado) */
+    if (!depois) return { ok: false, falhas: [{ chave: "inv.erro", texto: "a conferência do traçado falhou (" + (erroV || "sem resultado") + ")", elementos: aps }], texto: "Religar recusado: não consegui conferir o traçado (" + (erroV || "sem resultado") + "). O modelo ficou como estava — use Traçar no cômodo." };   // hid:
+    var novas = arr(depois.falhas).filter(conta);
+    if (novas.length && typeof process !== "undefined" && process.env && process.env.HID_INV_LOG) console.error("RELIGAR-RECUSA: " + novas.map(function (f) { return f.chave + " " + f.texto; }).join(" | "));
+    if (!novas.length) return { ok: true, falhas: [], texto: null };
+    return { ok: false, falhas: novas, texto: "Religar recusado (o cômodo ficaria incompleto): " + novas.slice(0, 3).map(function (f) { return f.texto; }).join(" · ") + (novas.length > 3 ? " · e mais " + (novas.length - 3) : "") + ". O modelo ficou como estava — corrija e religue." };   // hid:ok até 3 motivos no texto
+  }
   function ligar(e) {
     var r = ligarBase(e), par = (e && e.parametros) || {};
     /* o TQ AUTOMÁTICO no 1º lugar do shaft pode não deixar o ramal chegar (a caixa sifonada sem caminho livre até ele): como a sonda do
@@ -547,10 +580,22 @@
   /* ---------------------------------------------------------- DESTINOS */
   /* prumadas que existem no modelo. ⚠ As peças geradas por kit/ambiente NÃO são prumada (a espera do tanque virava
      "tubo de queda" da cozinha e o tubo do chuveiro da suíte virava "coluna" da área de serviço) */
+  /* PACOTE 2 (22/12/2026): as peças da CAIXA D'ÁGUA (tomada, respiro, extravasor, limpeza, alimentação, toco da saída — js/hidbarrilete.js) não são
+     coluna de água fria: o "Ligar agora" do cômodo achava o extravasor como coluna, não chegava à cota do ramal e apagava a água fria do cômodo */
+  var AUX_CAIXA = /^bar-.+-(tomada|ventilacao|extravasor|limpeza|alimentacao|saida)-\d+b?$/;
   function verticais(estado, sistema, gerados) {
-    return arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === sistema && t.vertical && !(gerados && gerados[String(t.id).replace(/b$/, "")]) && !(gerados && gerados[t.id]); })
-      .map(function (t) { return { id: t.id, x: t.p1.x, z: t.p1.z, yBase: Math.min(t.p1.y, t.p2.y), yTopo: Math.max(t.p1.y, t.p2.y) }; });
+    return arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === sistema && t.vertical && !AUX_CAIXA.test(String(t.id)) && !(gerados && gerados[String(t.id).replace(/b$/, "")]) && !(gerados && gerados[t.id]); })
+      .map(function (t) { return { id: t.id, x: t.p1.x, z: t.p1.z, yBase: Math.min(t.p1.y, t.p2.y), yTopo: Math.max(t.p1.y, t.p2.y) }; })
+      .sort(function (a, b) { return a.yBase - b.yBase; })
+      /* PACOTE 2: os pedaços da MESMA coluna (cortada pelo registro: "-7" e "-7b", com o vão do corpo do registro) viram uma só — o pé dela é o do
+         pedaço mais baixo (o ramal que liga pelo pé não pode cair no meio, em cima do registro) */
+      .reduce(function (out, v) {
+        var m = out.filter(function (u) { return Math.abs(u.x - v.x) < 1e-3 && Math.abs(u.z - v.z) < 1e-3 && v.yBase <= u.yTopo + VAO_REGISTRO; })[0];
+        if (m) { m.yTopo = Math.max(m.yTopo, v.yTopo); } else out.push(v);
+        return out;
+      }, []);
   }
+  var VAO_REGISTRO = 0.10;   // hid:ok o vão entre os dois pedaços da coluna cortada pelo registro (corpo do registro ~6 cm) + folga
   /* o limite da obra (caixa envolvente das paredes) e o lado mais perto do ponto: a espera do esgoto sai por ali */
   function esperaFora(paredes, p, par, redes, estado, pCaixa) {
     if (!paredes.length) return null;
@@ -1736,6 +1781,22 @@
             var ocup = []; op.ops.concat(novas).concat(arr(estado.instalacoes && estado.instalacoes.trechos).map(function (t) { return { op: "trecho", sistema: t.sistema, p1: t.p1, p2: t.p2 }; })).forEach(function (o) { if (o.op === "trecho" && o.sistema === "esgoto" && d2(o.p2, ciG) <= B.PECAS.caixa_inspecao.captura + EPS) { var ux = o.p2.x - o.p1.x, uz = o.p2.z - o.p1.z, Lu = Math.sqrt(ux * ux + uz * uz); if (Lu > EPS) ocup.push({ x: ux / Lu, z: uz / Lu }); } });
             var cam = HI() ? HI().caminhoExterno(estado, a0, ciG, { parametros: par, ocupadas: ocup }) : null;
             if (!cam) { var dxg = ciG.x - a0.x, dzg = ciG.z - a0.z; cam = [a0, Math.abs(dxg) >= Math.abs(dzg) ? { x: ciG.x, z: a0.z } : { x: a0.x, z: ciG.z }, ciG]; }
+            /* PACOTE 2 (22/12/2026, test-hid-af-louca n21): com a caixa de inspeção ATRÁS da caixa de gordura (do lado da entrada), o caminho reto
+               da saída voltava por cima da própria caixa e do ramal da pia que entra nela — tubo dentro de tubo, e o esgoto "se dividia" no
+               validador. Aí a saída sai reta pelo lado dela, desvia para o lado onde não chega tubo do cômodo e só então vai para a caixa */
+            var entG = cg.entrada || cg.cs.filter(function (c) { return c !== sai; })[0] || null;
+            var cruzaEnt = function (P) { if (!entG) return false; for (var kq = 1; kq < P.length; kq++) { var A0 = P[kq - 1], A1 = P[kq], ex = A1.x - A0.x, ez = A1.z - A0.z, L2 = ex * ex + ez * ez; if (!(L2 > 0)) continue; var u = ((entG.x - A0.x) * ex + (entG.z - A0.z) * ez) / L2; if (u > 0 && u < 1 && Math.hypot(entG.x - A0.x - ex * u, entG.z - A0.z - ez * u) < raio(dnS) + raio(num(entG.dn, dnS)) + geo(par, "folga")) return true; } return false; };
+            if (cruzaEnt(cam)) {
+              var ux0 = vx / Lv, uz0 = vz / Lv, mS = Math.max(geo(par, "margemNo") * 2, raio(dnS) * 4), dC = Math.hypot(sai.x - num(cg.f.x, 0), sai.z - num(cg.f.z, 0)) + raio(dnS) + geo(par, "folga");
+              var tubosCom = op.ops.concat(novas).filter(function (o) { return o.op === "trecho" && o.sistema === "esgoto" && o.p1 && o.p2; });
+              var lados = [1, -1].map(function (sg) {
+                var a1 = { x: r4(a0.x + ux0 * mS), z: r4(a0.z + uz0 * mS) }, a2 = { x: r4(a1.x - uz0 * sg * dC), z: r4(a1.z + ux0 * sg * dC) };
+                var a3 = Math.abs(ux0) > Math.abs(uz0) ? { x: r4(ciG.x), z: a2.z } : { x: a2.x, z: r4(ciG.z) };
+                var Pc = [a0, a1, a2, a3, ciG], perto = tubosCom.filter(function (t) { return [t.p1, t.p2].some(function (q) { return (q.x - a0.x) * (-uz0 * sg) + (q.z - a0.z) * (ux0 * sg) > EPS && Math.hypot(q.x - a0.x, q.z - a0.z) < dC * 3; }); }).length;
+                return { P: Pc, ruim: cruzaEnt(Pc) ? 1 : 0, perto: perto };
+              }).sort(function (l1, l2) { return l1.ruim - l2.ruim || l1.perto - l2.perto; });
+              if (!lados[0].ruim) { cam = lados[0].P.filter(function (q, i, L) { return i === 0 || d2(q, L[i - 1]) > 0.01; }); decide("amb.caixa_gordura", "A saída da caixa de gordura " + (cg.f.id || "") + " contorna a própria caixa (a caixa de inspeção fica do lado da entrada): sai reta, desvia " + f2(dC) + " m e segue para a caixa " + ciG.id + "."); }   // hid:ok 1 cm
+            }
             var yC = a0.y, prev = a0, nS = 0;
             for (var kc = 1; kc < cam.length; kc++) {
               var Lc = d2(prev, cam[kc]); if (!(Lc > geo(par, "margemNo"))) continue;
@@ -2938,7 +2999,7 @@
     return { y: teto.y, origem: teto.origem, continua: true, pend: { chave: "amb.cobertura", motivo: "o modelo não tem cobertura/telhado sobre o ambiente: o ventilador parou no teto (" + f2(teto.y) + " m) — prolongue até acima da cobertura (NBR 8160, 4.3.6)" } };
   }
 
-  var HidAmbiente = { VERSAO: 1, GEO_AMB: GEO_AMB, garantirAcliveVent: garantirAcliveVent, ligar: ligarComTvp, membros: membros, duplicados: duplicados, tipoDisp: tipoDisp, dispositivosFamilia: dispositivosFamilia, _int: { arvoreEsgoto: arvoreEsgoto, garantirArvore: garantirArvore, pendenciaBarraDireto: pendenciaBarraDireto, vivas: vivas, localCaixa: localCaixa, pecaCaixa: pecaCaixa, esperaFora: esperaFora, esperaDepoisDosAparelhos: esperaDepoisDosAparelhos, grafoEs: grafoEs, projParede: projParede, limpeza: limpeza, noPavimento: noPavimento, topoVentilacao: topoVentilacao, verticais: verticais } };
+  var HidAmbiente = { VERSAO: 1, GEO_AMB: GEO_AMB, garantirAcliveVent: garantirAcliveVent, ligar: ligarComTvp, conferirLote: conferirLote, membros: membros, duplicados: duplicados, tipoDisp: tipoDisp, dispositivosFamilia: dispositivosFamilia, _int: { arvoreEsgoto: arvoreEsgoto, garantirArvore: garantirArvore, pendenciaBarraDireto: pendenciaBarraDireto, vivas: vivas, localCaixa: localCaixa, pecaCaixa: pecaCaixa, esperaFora: esperaFora, esperaDepoisDosAparelhos: esperaDepoisDosAparelhos, grafoEs: grafoEs, projParede: projParede, limpeza: limpeza, noPavimento: noPavimento, topoVentilacao: topoVentilacao, verticais: verticais } };
   global.HidAmbiente = HidAmbiente;
   if (typeof module !== "undefined" && module.exports) module.exports = HidAmbiente;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1792,6 +1792,10 @@
       }
     }
     if (C.desce && !W.P.terreo && cota - rMax < g.piso - P.alturaEnchimento - EPS) return falha("água fria no enchimento: não cabe (cota " + f2(cota) + " m abaixo do fundo do enchimento)", [], { tipo: "parametro", campo: "alturaEnchimento", sugerido: r4(P.alturaEnchimento + cmAcima(g.piso - P.alturaEnchimento - (cota - rMax))) });
+    /* PACOTE 2 (22/12/2026): a COLUNA do barrilete que termina ACIMA do ramal (a coluna desce até a espera do cômodo, a ~2,8 m) é ligada pelo PÉ
+       dela, como uma espera: o ramal sobe até ali (o mesmo desenho do Traçar). Antes o religar do cômodo dizia "a coluna não chega à cota do
+       ramal" e apagava a água fria do cômodo inteiro */
+    if (raizD.vertical && cota < raizD.yBase + P.margemNo) raizD = { id: raizD.id, x: raizD.x, z: raizD.z, y: raizD.yBase, vertical: false, peDeColuna: true };
     if (raizD.vertical && (cota < raizD.yBase + P.margemNo || cota > raizD.yTopo - P.margemNo)) return falha("a coluna de água fria " + (raizD.id || "") + " não chega à cota do ramal (" + f2(cota) + " m)", [raizD.id || pt3(raizD.x, null, raizD.z)], { tipo: "moverDestino", sistema: "agua_fria", id: raizD.id, yBase: r4(Math.min(raizD.yBase, cota - P.margemNo * 2)), yTopo: r4(Math.max(raizD.yTopo, cota + P.margemNo * 2)) });
     /* B3 (06/11/2026): a água fria que já está no modelo (W.tubosAgua: o ramal exclusivo da válvula que desce da coluna, a subida do
        chuveiro) é obstáculo do ramal; quando o ramal TEM de passar por ela na mesma parede, a grade ganha as linhas a uma folga de cada
@@ -2520,7 +2524,7 @@
     var Fm = dep("Familia", "./familia.js"), HF = dep("HidFamilias", "./hidfamilias.js"), spec = HF && HF.porId ? HF.porId(op.famId) : null;
     if (!Fm || !spec) return [];
     var av = null; try { av = Fm.avaliar(spec, op.tipoId, op.inst || {}); } catch (e) { av = null; }
-    return av ? BI().conectoresDe(av, { id: op.id, x: op.x, y: op.y, z: op.z, rotY: op.rotY }).map(function (k) { return { id: String(k.id).split(":").slice(1).join(":"), sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z }; }) : [];
+    return av ? BI().conectoresDe(av, { id: op.id, x: op.x, y: op.y, z: op.z, rotY: op.rotY }).map(function (k) { return { id: BI().cidDoPonto(k.id), sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z }; }) : [];
   }
   function familias(entrada, opsFam) {
     var fams = [], con = {};
@@ -2864,7 +2868,7 @@
     var B = BI(), AF = dep("HidAF", "./hidaf.js"), porFam = {}, ordem = [];
     B.conectoresDoEstado(estado, avaliarFam).forEach(function (k) {
       if (!porFam[k.famInst]) { porFam[k.famInst] = []; ordem.push(k.famInst); }
-      porFam[k.famInst].push({ id: String(k.id).split(":").slice(1).join(":") || k.sistema, sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z, parede: k.parede || null });
+      porFam[k.famInst].push({ id: B.cidDoPonto(k.id) || k.sistema, sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z, parede: k.parede || null });
     });
     var famDe = {}, instDe = {}; arr(estado && estado.familias).forEach(function (f) { famDe[f.id] = f.famId; instDe[f.id] = f.inst; });
     var forcado = extra.aparelhos || {}, grupoDe = extra.grupoDe || {}, ESm = dep("HidES", "./hides.js");

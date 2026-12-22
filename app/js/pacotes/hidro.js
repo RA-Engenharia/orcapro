@@ -4308,6 +4308,7 @@ if (baixo - rMax >= g.piso + hMin - EPS) { cota = baixo; C = { cota: C.cota, mod
 }
 }
 if (C.desce && !W.P.terreo && cota - rMax < g.piso - P.alturaEnchimento - EPS) return falha("água fria no enchimento: não cabe (cota " + f2(cota) + " m abaixo do fundo do enchimento)", [], { tipo: "parametro", campo: "alturaEnchimento", sugerido: r4(P.alturaEnchimento + cmAcima(g.piso - P.alturaEnchimento - (cota - rMax))) });
+if (raizD.vertical && cota < raizD.yBase + P.margemNo) raizD = { id: raizD.id, x: raizD.x, z: raizD.z, y: raizD.yBase, vertical: false, peDeColuna: true };
 if (raizD.vertical && (cota < raizD.yBase + P.margemNo || cota > raizD.yTopo - P.margemNo)) return falha("a coluna de água fria " + (raizD.id || "") + " não chega à cota do ramal (" + f2(cota) + " m)", [raizD.id || pt3(raizD.x, null, raizD.z)], { tipo: "moverDestino", sistema: "agua_fria", id: raizD.id, yBase: r4(Math.min(raizD.yBase, cota - P.margemNo * 2)), yTopo: r4(Math.max(raizD.yTopo, cota + P.margemNo * 2)) });
 var pts0 = folhas.concat([raizD]), bx0 = Math.min.apply(null, pts0.map(function (q) { return q.x; })) - P.margem, bx1 = Math.max.apply(null, pts0.map(function (q) { return q.x; })) + P.margem;
 var bz0 = Math.min.apply(null, pts0.map(function (q) { return q.z; })) - P.margem, bz1 = Math.max.apply(null, pts0.map(function (q) { return q.z; })) + P.margem, extraG = [];
@@ -4885,7 +4886,7 @@ function conectoresFamilia(op) {
 var Fm = dep("Familia", "./familia.js"), HF = dep("HidFamilias", "./hidfamilias.js"), spec = HF && HF.porId ? HF.porId(op.famId) : null;
 if (!Fm || !spec) return [];
 var av = null; try { av = Fm.avaliar(spec, op.tipoId, op.inst || {}); } catch (e) { av = null; }
-return av ? BI().conectoresDe(av, { id: op.id, x: op.x, y: op.y, z: op.z, rotY: op.rotY }).map(function (k) { return { id: String(k.id).split(":").slice(1).join(":"), sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z }; }) : [];
+return av ? BI().conectoresDe(av, { id: op.id, x: op.x, y: op.y, z: op.z, rotY: op.rotY }).map(function (k) { return { id: BI().cidDoPonto(k.id), sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z }; }) : [];
 }
 function familias(entrada, opsFam) {
 var fams = [], con = {};
@@ -5173,7 +5174,7 @@ extra = extra || {};
 var B = BI(), AF = dep("HidAF", "./hidaf.js"), porFam = {}, ordem = [];
 B.conectoresDoEstado(estado, avaliarFam).forEach(function (k) {
 if (!porFam[k.famInst]) { porFam[k.famInst] = []; ordem.push(k.famInst); }
-porFam[k.famInst].push({ id: String(k.id).split(":").slice(1).join(":") || k.sistema, sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z, parede: k.parede || null });
+porFam[k.famInst].push({ id: B.cidDoPonto(k.id) || k.sistema, sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z, parede: k.parede || null });
 });
 var famDe = {}, instDe = {}; arr(estado && estado.familias).forEach(function (f) { famDe[f.id] = f.famId; instDe[f.id] = f.inst; });
 var forcado = extra.aparelhos || {}, grupoDe = extra.grupoDe || {}, ESm = dep("HidES", "./hides.js");
@@ -8689,7 +8690,7 @@ return (AVC.m[k] = avaliarFam(fi.famId, fi.tipoId, fi.inst));
 function conectores(avaliarFam, fi, pose) {
 var av = avaliar(avaliarFam, fi); if (!av) return [];
 var p = pose || fi;
-return BI().conectoresDe(av, { id: fi.id, x: p.x, y: p.y, z: p.z, rotY: p.rotY }).map(function (k) { k.cid = String(k.id).split(":").slice(1).join(":"); return k; });
+return BI().conectoresDe(av, { id: fi.id, x: p.x, y: p.y, z: p.z, rotY: p.rotY }).map(function (k) { k.cid = BI().cidDoPonto(k.id); return k; });
 }
 function porCid(cs, cid) { return cs.filter(function (k) { return k.cid === cid; })[0] || null; }
 function porSis(cs, s) { return cs.filter(function (k) { return k.sistema === s; })[0] || null; }
@@ -9505,6 +9506,29 @@ if (x.ops.length) r.ops = r.ops.concat(x.ops);
 if (x.texto || x.pendencia) { r.avisos = Array.isArray(r.avisos) ? r.avisos : []; r.avisos.push({ texto: x.pendencia || x.texto, chave: x.pendencia ? "vent.primario" : "vent.primario.refeito" }); }
 return r;
 }
+function conferirLote(e) {
+var HTI = typeof global !== "undefined" && global.HidTracoInv ? global.HidTracoInv : (typeof require === "function" ? (function () { try { return require("./hidtracoinv.js"); } catch (eT) { return null; } })() : null);
+var BEx = typeof global !== "undefined" && global.BimEdit ? global.BimEdit : null, K = HK();
+if (!HTI || !HTI.validar || !BEx || !K || !e || !e.estado) return { ok: true, falhas: [], texto: null };
+var aps = arr(e.aparelhos).map(String);
+var novos = {}; K.achatar(arr(e.novas)).forEach(function (o) { if (o && o.op === "trecho" && o.id != null) { novos[String(o.id)] = 1; novos[String(o.id) + "b"] = 1; } });
+function chave(f) { return f.chave + "|" + f.texto; }
+var antes = {}, depois = null, erroV = null, semCaixaAntes = {}, existia = {}, tvpAntes = arr(e.estado.instalacoes && e.estado.instalacoes.trechos).some(function (t) { return t.sistema === "ventilacao" && +t.dn >= 100; });
+arr(e.estado.familias).forEach(function (f) { existia[String(f.id)] = 1; });
+try { HTI.validar({ estado: e.estado, avaliarFam: e.avaliarFam, ambientes: [], aparelhos: aps }).falhas.forEach(function (f) { antes[chave(f)] = 1; if (f.chave === "inv.af_sem_caixa" || f.chave === "inv.af_ponto_sem_tubo") arr(f.elementos).forEach(function (id) { semCaixaAntes[id] = 1; }); }); } catch (eA) { antes = {}; }
+function conta(f) {
+if (antes[chave(f)]) return false;
+if (f.chave === "inv.af_sem_caixa") return arr(f.elementos).some(function (id) { return existia[id] && !semCaixaAntes[id]; });
+if (f.chave === "inv.ventilador_primario") return tvpAntes;
+return true;
+}
+try { depois = HTI.validar({ estado: BEx.aplicar(arr(e.ops).concat([{ op: "lote", id: "previa-religar-inv", ops: arr(e.novas) }])), avaliarFam: e.avaliarFam, ambientes: arr(e.ambientes), aparelhos: aps, novos: novos }); } catch (eD) { erroV = eD && eD.message ? eD.message : String(eD); }
+if (!depois) return { ok: false, falhas: [{ chave: "inv.erro", texto: "a conferência do traçado falhou (" + (erroV || "sem resultado") + ")", elementos: aps }], texto: "Religar recusado: não consegui conferir o traçado (" + (erroV || "sem resultado") + "). O modelo ficou como estava — use Traçar no cômodo." };
+var novas = arr(depois.falhas).filter(conta);
+if (novas.length && typeof process !== "undefined" && process.env && process.env.HID_INV_LOG) console.error("RELIGAR-RECUSA: " + novas.map(function (f) { return f.chave + " " + f.texto; }).join(" | "));
+if (!novas.length) return { ok: true, falhas: [], texto: null };
+return { ok: false, falhas: novas, texto: "Religar recusado (o cômodo ficaria incompleto): " + novas.slice(0, 3).map(function (f) { return f.texto; }).join(" · ") + (novas.length > 3 ? " · e mais " + (novas.length - 3) : "") + ". O modelo ficou como estava — corrija e religue." };
+}
 function ligar(e) {
 var r = ligarBase(e), par = (e && e.parametros) || {};
 if (r && !r.ok && r.tqAuto && par._tqLugar == null) {
@@ -9732,10 +9756,18 @@ return melhor;
 }
 function distSeg(p, a, b) { var dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 > 0 ? ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2 : 0; t = Math.max(0, Math.min(1, t)); var qx = a.x + dx * t, qz = a.z + dz * t; return Math.sqrt((p.x - qx) * (p.x - qx) + (p.z - qz) * (p.z - qz)); }
 function dentroRet(v, p, inf) { var dx = p.x - v.cx, dz = p.z - v.cz, u = dx * v.ux + dz * v.uz, w = -dx * v.uz + dz * v.ux; return Math.abs(u) <= v.hl + inf && Math.abs(w) <= v.hw + inf; }
+var AUX_CAIXA = /^bar-.+-(tomada|ventilacao|extravasor|limpeza|alimentacao|saida)-\d+b?$/;
 function verticais(estado, sistema, gerados) {
-return arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === sistema && t.vertical && !(gerados && gerados[String(t.id).replace(/b$/, "")]) && !(gerados && gerados[t.id]); })
-.map(function (t) { return { id: t.id, x: t.p1.x, z: t.p1.z, yBase: Math.min(t.p1.y, t.p2.y), yTopo: Math.max(t.p1.y, t.p2.y) }; });
+return arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === sistema && t.vertical && !AUX_CAIXA.test(String(t.id)) && !(gerados && gerados[String(t.id).replace(/b$/, "")]) && !(gerados && gerados[t.id]); })
+.map(function (t) { return { id: t.id, x: t.p1.x, z: t.p1.z, yBase: Math.min(t.p1.y, t.p2.y), yTopo: Math.max(t.p1.y, t.p2.y) }; })
+.sort(function (a, b) { return a.yBase - b.yBase; })
+.reduce(function (out, v) {
+var m = out.filter(function (u) { return Math.abs(u.x - v.x) < 1e-3 && Math.abs(u.z - v.z) < 1e-3 && v.yBase <= u.yTopo + VAO_REGISTRO; })[0];
+if (m) { m.yTopo = Math.max(m.yTopo, v.yTopo); } else out.push(v);
+return out;
+}, []);
 }
+var VAO_REGISTRO = 0.10;
 function esperaFora(paredes, p, par, redes, estado, pCaixa) {
 if (!paredes.length) return null;
 var HIe = HI(), LRe = dep("HidRede", "./hidrede.js");
@@ -10639,6 +10671,19 @@ var a0 = { x: r4(sai.x), y: r4(sai.y), z: r4(sai.z) };
 var ocup = []; op.ops.concat(novas).concat(arr(estado.instalacoes && estado.instalacoes.trechos).map(function (t) { return { op: "trecho", sistema: t.sistema, p1: t.p1, p2: t.p2 }; })).forEach(function (o) { if (o.op === "trecho" && o.sistema === "esgoto" && d2(o.p2, ciG) <= B.PECAS.caixa_inspecao.captura + EPS) { var ux = o.p2.x - o.p1.x, uz = o.p2.z - o.p1.z, Lu = Math.sqrt(ux * ux + uz * uz); if (Lu > EPS) ocup.push({ x: ux / Lu, z: uz / Lu }); } });
 var cam = HI() ? HI().caminhoExterno(estado, a0, ciG, { parametros: par, ocupadas: ocup }) : null;
 if (!cam) { var dxg = ciG.x - a0.x, dzg = ciG.z - a0.z; cam = [a0, Math.abs(dxg) >= Math.abs(dzg) ? { x: ciG.x, z: a0.z } : { x: a0.x, z: ciG.z }, ciG]; }
+var entG = cg.entrada || cg.cs.filter(function (c) { return c !== sai; })[0] || null;
+var cruzaEnt = function (P) { if (!entG) return false; for (var kq = 1; kq < P.length; kq++) { var A0 = P[kq - 1], A1 = P[kq], ex = A1.x - A0.x, ez = A1.z - A0.z, L2 = ex * ex + ez * ez; if (!(L2 > 0)) continue; var u = ((entG.x - A0.x) * ex + (entG.z - A0.z) * ez) / L2; if (u > 0 && u < 1 && Math.hypot(entG.x - A0.x - ex * u, entG.z - A0.z - ez * u) < raio(dnS) + raio(num(entG.dn, dnS)) + geo(par, "folga")) return true; } return false; };
+if (cruzaEnt(cam)) {
+var ux0 = vx / Lv, uz0 = vz / Lv, mS = Math.max(geo(par, "margemNo") * 2, raio(dnS) * 4), dC = Math.hypot(sai.x - num(cg.f.x, 0), sai.z - num(cg.f.z, 0)) + raio(dnS) + geo(par, "folga");
+var tubosCom = op.ops.concat(novas).filter(function (o) { return o.op === "trecho" && o.sistema === "esgoto" && o.p1 && o.p2; });
+var lados = [1, -1].map(function (sg) {
+var a1 = { x: r4(a0.x + ux0 * mS), z: r4(a0.z + uz0 * mS) }, a2 = { x: r4(a1.x - uz0 * sg * dC), z: r4(a1.z + ux0 * sg * dC) };
+var a3 = Math.abs(ux0) > Math.abs(uz0) ? { x: r4(ciG.x), z: a2.z } : { x: a2.x, z: r4(ciG.z) };
+var Pc = [a0, a1, a2, a3, ciG], perto = tubosCom.filter(function (t) { return [t.p1, t.p2].some(function (q) { return (q.x - a0.x) * (-uz0 * sg) + (q.z - a0.z) * (ux0 * sg) > EPS && Math.hypot(q.x - a0.x, q.z - a0.z) < dC * 3; }); }).length;
+return { P: Pc, ruim: cruzaEnt(Pc) ? 1 : 0, perto: perto };
+}).sort(function (l1, l2) { return l1.ruim - l2.ruim || l1.perto - l2.perto; });
+if (!lados[0].ruim) { cam = lados[0].P.filter(function (q, i, L) { return i === 0 || d2(q, L[i - 1]) > 0.01; }); decide("amb.caixa_gordura", "A saída da caixa de gordura " + (cg.f.id || "") + " contorna a própria caixa (a caixa de inspeção fica do lado da entrada): sai reta, desvia " + f2(dC) + " m e segue para a caixa " + ciG.id + "."); }
+}
 var yC = a0.y, prev = a0, nS = 0;
 for (var kc = 1; kc < cam.length; kc++) {
 var Lc = d2(prev, cam[kc]); if (!(Lc > geo(par, "margemNo"))) continue;
@@ -11552,7 +11597,7 @@ return { y: r4(yMax + ac2), origem: "topo da parede/laje mais alta (" + f2(yMax)
 }
 return { y: teto.y, origem: teto.origem, continua: true, pend: { chave: "amb.cobertura", motivo: "o modelo não tem cobertura/telhado sobre o ambiente: o ventilador parou no teto (" + f2(teto.y) + " m) — prolongue até acima da cobertura (NBR 8160, 4.3.6)" } };
 }
-var HidAmbiente = { VERSAO: 1, GEO_AMB: GEO_AMB, garantirAcliveVent: garantirAcliveVent, ligar: ligarComTvp, membros: membros, duplicados: duplicados, tipoDisp: tipoDisp, dispositivosFamilia: dispositivosFamilia, _int: { arvoreEsgoto: arvoreEsgoto, garantirArvore: garantirArvore, pendenciaBarraDireto: pendenciaBarraDireto, vivas: vivas, localCaixa: localCaixa, pecaCaixa: pecaCaixa, esperaFora: esperaFora, esperaDepoisDosAparelhos: esperaDepoisDosAparelhos, grafoEs: grafoEs, projParede: projParede, limpeza: limpeza, noPavimento: noPavimento, topoVentilacao: topoVentilacao, verticais: verticais } };
+var HidAmbiente = { VERSAO: 1, GEO_AMB: GEO_AMB, garantirAcliveVent: garantirAcliveVent, ligar: ligarComTvp, conferirLote: conferirLote, membros: membros, duplicados: duplicados, tipoDisp: tipoDisp, dispositivosFamilia: dispositivosFamilia, _int: { arvoreEsgoto: arvoreEsgoto, garantirArvore: garantirArvore, pendenciaBarraDireto: pendenciaBarraDireto, vivas: vivas, localCaixa: localCaixa, pecaCaixa: pecaCaixa, esperaFora: esperaFora, esperaDepoisDosAparelhos: esperaDepoisDosAparelhos, grafoEs: grafoEs, projParede: projParede, limpeza: limpeza, noPavimento: noPavimento, topoVentilacao: topoVentilacao, verticais: verticais } };
 global.HidAmbiente = HidAmbiente;
 if (typeof module !== "undefined" && module.exports) module.exports = HidAmbiente;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
@@ -31549,7 +31594,7 @@ return "Premissa adotada: a rede pública recebe o ramal predial abaixo da cota 
 }
 function folhaRedeExterna(c, api) {
 var D = c.D, a = c.geo.area, R = c.redeExt, h = K.letra, pg = c.redePag || { k: 0, n: 1, ini: 0, fim: 1e9 }, L = layoutRede(R, a, api.titulo, api), P = L.P;
-var nota = notaLigacao(R);
+var nota = notaLigacao(R) + " Recobrimento mínimo do coletor enterrado: a confirmar (NBR 7367 / NBR 17015).";
 if (pg.k > 0) {
 c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Continuação dos quadros da rede externa - cotas em m");
 quadrosRede(D, c, api, L, a.x + 4, L.yTop + h * 1.2, pg, a);
@@ -31616,7 +31661,7 @@ pontosUtilizacao: pontosUtilizacao, textoPonto: textoPonto, notaEstatica: notaEs
 nosCriticos: nosCriticos, textoNo: textoNo, rotulosDosNos: rotulosDosNos,
 tubosQueda: tubosQueda, uhcPorParte: uhcPorParte, textoTQ: textoTQ, textoUhc: textoUhc,
 numeracaoConexoes: numeracaoConexoes,
-redeExterna: redeExterna, notaLigacao: notaLigacao,
+redeExterna: redeExterna, notaLigacao: notaLigacao, NOTA_RECOBRIMENTO: "Recobrimento mínimo do coletor enterrado: a confirmar (NBR 7367 / NBR 17015).",
 folhaPontos: folhaPontos, folhaRedeExterna: folhaRedeExterna, _dep: dep
 };
 if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasAnalista;
@@ -37226,7 +37271,7 @@ var rede = c.rede, b0 = pv.base != null ? pv.base : pv.cota - 0.6, b1 = pv.sup !
 var trPorId = {}; arr(rede.trechos).forEach(function (t) { trPorId[t.id] = t; });
 var pts = [], pecasAmb = [], famPorId = {}, estado = c.modelo && c.modelo.estado;
 arr(estado && estado.familias).forEach(function (f) { famPorId[f.id] = f; });
-function ehReserv(id) { var f = famPorId[String(id).split(":")[0]]; return !!(f && /caixa-dagua|reservatorio/.test(txt(f.famId))); }
+function ehReserv(id) { var f = famPorId[famDoPonto(id)]; return !!(f && /caixa-dagua|reservatorio/.test(txt(f.famId))); }
 arr(rede.ligacoes).forEach(function (l) { if (l.tipo === "aparelho" && l.y >= b0 - 0.05 && l.y < b1 && !ehReserv(l.alvo) && !/^bar-/.test(txt(l.alvo))) pts.push({ x: l.x, z: l.z, y: l.y, tipo: l.tipo, id: l.alvo }); });
 arr(rede.pecas).forEach(function (k) { if (k.y >= b0 - 0.05 && k.y < b1 && k.sistema === "esgoto" && /^(ralo|caixa_sifonada)/.test(txt(k.peca))) pecasAmb.push({ x: k.x, z: k.z, y: k.y, tipo: "peca", id: k.id }); });
 var chs = arr(c.ambientes).filter(function (a) { return a && a.chamada; });
@@ -37419,8 +37464,9 @@ return yy - y + h * 0.5;
 }
 function blocoV(D, tipo, esc0, r, fn, chave) { var II = I(); return D && D.s && II && II.blocoVista ? II.blocoVista(D, tipo, esc0, r, fn, chave) : fn(); }
 function chaveAmb(pref, am, c, pv, extra) { var X = dep("HidPranchasEdit", "./hidpranchasedit.js"); return X ? X.chaveVista(am, c && c.grupo, pv, pref + (extra || "")) : ""; }
+function famDoPonto(id) { return /^(?:[^:]|::)*/.exec(txt(id))[0]; }
 function nomePonto(c, id) {
-var II = I(), base = txt(id).split(":")[0], f = null, nm = c.nomeAp(id);
+var II = I(), base = famDoPonto(id), f = null, nm = c.nomeAp(id);
 arr(c.modelo && c.modelo.estado && c.modelo.estado.familias).forEach(function (q) { if (q.id === base) f = q; });
 if (nm && txt(nm) !== txt(id) && txt(nm) !== base) return txt(nm);
 var nf = f ? II.nomeFamilia(f.famId) : ""; if (nf) return nf.toUpperCase();
@@ -37431,7 +37477,7 @@ var out = [], vistos = {};
 var soAps = am && am.chamada && arr(am.aparelhos).length ? am.aparelhos : null;
 d.ligs.forEach(function (l) {
 if (l.tipo !== "aparelho") return;
-if (soAps) { var bse = txt(l.famInst || l.alvo).split(":")[0]; if (!soAps.some(function (q) { return txt(q).split(":")[0] === bse; })) return; }
+if (soAps) { var bse = famDoPonto(l.famInst || l.alvo); if (!soAps.some(function (q) { return famDoPonto(q) === bse; })) return; }
 var t = d.trPorId[l.trecho], sis = t ? t.sistema : "";
 var nm = nomePonto(c, l.famInst || l.alvo), ch = nm + "|" + sis + "|" + Math.round(l.y * 100);
 if (vistos[ch]) return; vistos[ch] = 1;
@@ -41217,7 +41263,7 @@ var fonte = temFonteAQ(estado);
 arr(estado.familias).filter(function (f) { return f.famId === FAM; }).forEach(function (f) {
 var id = String(f.id), av = null; try { av = aval ? aval(f.famId, f.tipoId, f.inst || {}) : null; } catch (x) { av = null; }
 var cs = av && B && B.conectoresDe ? B.conectoresDe(av, { id: f.id, x: f.x, y: f.y, z: f.z, rotY: f.rotY }) : [];
-function pt(c) { return cs.filter(function (k) { return String(k.id).split(":").slice(1).join(":") === c; })[0] || null; }
+function pt(c) { return cs.filter(function (k) { return B.cidDoPonto(k.id) === c; })[0] || null; }
 var tem = { af: !!pt("af"), aq: !!pt("aq"), esgoto: !!pt("esgoto"), el: !!pt("el") };
 out.banheiras.push({ id: id, aquecedor: fonte, conectores: tem });
 if (!tem.af || !tem.esgoto) out.pendencias.push({ chave: "hidromassagem.conectores", texto: "Hidromassagem " + id + ": a família não tem os pontos de água fria e/ou esgoto — o Traçar não liga.", elementos: [id] });
@@ -43526,6 +43572,28 @@ return { Q: { x: q.x, z: q.z }, yH: yH, D: q.D, desloc: true };
 }
 return null;
 }
+function acharTeDesloc(sp) {
+var rP = raio(sp.dnCol), E = P3(sp.x, sp.y, sp.z), melhor = null;
+lista.forEach(function (m) {
+if (m === sp || !m.passe || !m.passe.desloc || Math.abs(m.y - sp.y) > TOL) return;
+var alvos = [P3(m.x, m.y, m.z)];
+if (m.opOrig && m.opOrig.p1 && m.opOrig.p2) { var oo = m.ponta === "p2" ? m.opOrig.p1 : m.opOrig.p2; if (Math.abs(oo.y - sp.y) <= TOL) alvos.push(P3(oo.x, oo.y, oo.z)); }
+alvos.forEach(function (T0) {
+var dx = T0.x - E.x, dz = T0.z - E.z, L = Math.sqrt(dx * dx + dz * dz);
+if (!(L > 2 * TOL) || L > GEO_BAR.deslocaMax + EPS || (Math.abs(dx) > TOL && Math.abs(dz) > TOL)) return;
+var n = Math.max(1, Math.ceil(L / 0.05)), ruim = false;
+for (var i = 0; i <= n && !ruim; i++) {
+var xq = E.x + dx * i / n, zq = E.z + dz * i / n, ux = dx / L, uz = dz / L;
+[[0, -rP], [0, 0], [0, rP], [rP, 0], [-rP, 0]].forEach(function (o) { var xo = xq - uz * o[0], zo = zq + ux * o[0], yv = sp.y + o[1]; if (!ruim && (naLajeCorpo(Ap, xo, zo, yv) || !naParedeCorpo(Ap, xo, zo, yv, 0))) ruim = true; });
+}
+if (ruim) return;
+var ign = function (Tq) { return Tq.id === sp.trecho || Tq.id === m.trecho; };
+if (conflito(E, T0, rP, ign)) return;
+if (!melhor || L < melhor.L) melhor = { T: T0, L: L, mae: m.trecho, dn: m.dnCol };
+});
+});
+return melhor;
+}
 lista.forEach(function (sp) {
 if (sp.fonte || sp.predio) return;
 var rLp = raio(sp.dnCol), yAp = suporte(Ap, sp.L, sp.L, rLp, teto);
@@ -43533,7 +43601,11 @@ if (!(yAp > -Infinity) || sp.y > teto - mNo - TOL) return;
 if (foraDaParede(sp.x, sp.z, sp.y, yAp) == null) return;
 var ps = (GEO_BAR.passeEnchimento ? acharPasse(sp, yAp) : null) || acharDesloc(sp);
 if (ps) { sp.passe = ps; sp.L = { x: ps.Q.x, z: ps.Q.z }; }
+else sp._semQ = true;
 });
+lista.forEach(function (sp) { if (sp._semQ) { var te = acharTeDesloc(sp); if (te) sp.teDesloc = te; } });
+var teLista = lista.filter(function (sp) { return sp.teDesloc; });
+lista = lista.filter(function (sp) { return !sp.teDesloc; });
 lista.sort(function (s1, s2) { return d2(s1.L, A) - d2(s2.L, A); });
 function desvioColuna(l, yT, rL, ignE) {
 var yMinJ = l.y + 2 * mNo + TOL, dirs4 = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }], dd = [0.15, 0.25, 0.35, 0.5];
@@ -44044,6 +44116,12 @@ var rgA = { op: "acessorio", id: novoId("rg-coluna"), famId: RG_FAM, tipoId: tip
 if (gVa) rgA.giro = gVa;
 ops.push(rgA);
 } else pend("bar.registro_coluna", nome + ": sem espaço para o registro no início da coluna da espera " + l.trecho + " (NBR 5626:2020 6.5.12.4 b) — ponha o registro à mão", [tcA.id]);
+});
+if (!minima) teLista.forEach(function (sp) {
+var te = sp.teDesloc; if (res.esperasLigadas.indexOf(te.mae) < 0) { pend("bar.coluna", nome + ": a espera " + sp.trecho + " ligaria por tê na espera " + te.mae + ", que ficou fora do barrilete — desça à mão", [sp.trecho]); return; }
+ops.push(T("coluna", "agua_fria", Math.max(sp.dnCol, te.dn || 0), P3(sp.x, sp.y, sp.z), te.T, { aplicacao: "prumada", barEspera: sp.trecho, barTe: te.mae }));
+res.ligadas++; res.esperasLigadas.push(sp.trecho);
+res.decisoes.push({ id: "bar.te_desloc_" + sp.trecho, texto: nome + ": a espera " + sp.trecho + " liga por tê na espera vizinha " + te.mae + " (já levada pela parede do térreo), " + f2(te.L) + " m na horizontal, embutida na mesma parede e na mesma cota — um ramo, sem anel" });
 });
 if (!res.ligadas && !opc.satelite && !minima) return res;
 res.ok = !minima; res.minima = minima;
@@ -45194,6 +45272,8 @@ res.push(R);
 });
 if (res.length || temRede) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
 if (!ops.length) return null;
+var recN = U._conferirReligar(c, ops, res);
+if (recN) { U.ultimo = { ok: false, recusado: true, erro: recN.texto, pendencias: [{ chave: "inv.religar", texto: recN.texto }], invariantes: recN.falhas, quando: new Date().getTime() }; status(recN.texto); U._redesenhar(); return false; }
 if (!U._confirmarDn(c, ops, "O piso mudou de nível e refazer as ligações")) { status("Nível automático: ligações NÃO refeitas (os diâmetros desenhados ficam como estão)."); return false; }
 U._ocupado = true; var ok = false;
 try { ok = c.b.editarLote({ op: "lote", id: "hidnivel-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(ops)) }); } finally { U._ocupado = false; }
@@ -45225,6 +45305,8 @@ resumo.ambientes.push(R);
 });
 if (est2 && resumo.ambientes.length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); resumo.redes = RR.resultados; }
 if (!ops.length) return null;
+var recA = resumo.ambientes.length ? U._conferirReligar(c, ops, resumo.ambientes) : null;
+if (recA) { U.ultimo = { ok: false, recusado: true, erro: recA.texto, resumo: resumo, pendencias: [{ chave: "inv.religar", texto: recA.texto }], invariantes: recA.falhas, quando: new Date().getTime() }; status(recA.texto); U._redesenhar(); return U.ultimo; }
 U._ocupado = true;
 var ok = false;
 try { ok = c.b.editarLote({ op: "lote", id: "hidkit-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(ops)) }); } finally { U._ocupado = false; }
@@ -45235,6 +45317,12 @@ status(ok ? (nK ? "Kit hidráulico: " + resumo.kits.map(function (k) { return k.
 (amb ? " Ambiente ligado: " + (amb.caixaSifonada ? "caixa sifonada, " : "") + (amb.ventilacao ? "ventilação DN " + amb.ventilacao.dn + ", " : "") + (amb.rota ? amb.rota.nome.toLowerCase() : "sem traçado") + (amb.pendencias.length ? " — " + amb.pendencias.length + " pendência(s)" : "") + "." : "") + " Ctrl+Z desfaz." : "O editor recusou o kit hidráulico.");
 U._redesenhar();
 return U.ultimo;
+},
+_conferirReligar: function (c, ops, Rs) {
+var A = dep("HidAmbiente"); if (!A || !A.conferirLote || !c) return null;
+var aps = {}; arr(Rs).forEach(function (R) { if (!R) return; if (R._seed != null) aps[String(R._seed)] = 1; arr(R.ambiente && R.ambiente.aparelhos).forEach(function (a) { aps[String(a && a.id != null ? a.id : a)] = 1; }); });
+var x = A.conferirLote({ estado: c.estado, ops: c.ops, novas: ops, avaliarFam: c.avaliarFam, aparelhos: Object.keys(aps), ambientes: arr(Rs).filter(function (R) { return R && R.ambiente; }) });
+return x && !x.ok ? x : null;
 },
 _marcar: function (R) {
 var o = R.ops.filter(function (x) { return x.op !== "apagar"; })[0]; if (!o) return;
@@ -45272,6 +45360,8 @@ if (!R.ops.length) { U.ultimo = { ok: false, resumo: { kits: [], removidos: [], 
 U._marcar(R);
 var opsL = R.ops.slice(), BEl = dep("BimEdit"), RRl = BEl ? U._redes(c.ops, BEl.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: opsL }])), c.avaliarFam, opsL) : { ops: [], resultados: [] };
 RRl.ops.forEach(function (o) { opsL.push(o); });
+var recL = U._conferirReligar(c, opsL, [R]);
+if (recL) { U.ultimo = { ok: false, recusado: true, erro: recL.texto, resumo: { kits: [], removidos: [], ambientes: [R] }, pendencias: [{ chave: "inv.religar", texto: recL.texto }], invariantes: recL.falhas, quando: new Date().getTime() }; status(recL.texto); U._redesenhar(); return U.ultimo; }
 U._ocupado = true; var ok = false;
 try { ok = c.b.editarLote({ op: "lote", id: "hidamb-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(opsL)) }); } finally { U._ocupado = false; }
 var c2 = U._ctx(); if (c2) { U._len = nOpsDe(c2); U._vistos = arr(c2.estado.familias).map(function (f) { return String(f.id); }); U._lote = { len: U._len, encadear: false }; }
@@ -45306,6 +45396,8 @@ if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); 
 res.push(R);
 });
 var RR = U._redes(c.ops, est, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
+var recT = res.length ? U._conferirReligar(c, ops, res) : null;
+if (recT) { status(recT.texto); return { ops: [], ambientes: res, redes: RR.resultados, recusa: recT }; }
 return { ops: ops, ambientes: res, redes: RR.resultados };
 },
 criarRede: function (pontos, opcoes) {
@@ -45314,7 +45406,8 @@ opcoes = opcoes || {};
 var id = opcoes.id || ("rede" + (arr(c.estado.hidRedes).length + 1)), op = { op: "hidRede", id: id, pontos: pontos.map(function (p) { return { x: Math.round(p.x * 10000) / 10000, z: Math.round(p.z * 10000) / 10000 }; }), baldrame: U.modoBaldrame };
 var ops = arr(opcoes.antes).concat([op]), r = U._religarTudo(c, ops);
 var ok = U._gravar(c, r.ops, "hidrede");
-U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, quando: new Date().getTime() };
+U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, quando: new Date().getTime(), recusado: !!r.recusa, erro: r.recusa ? r.recusa.texto : undefined, pendencias: r.recusa ? [{ chave: "inv.religar", texto: r.recusa.texto }] : undefined };
+if (r.recusa) { U._redesenhar(); return U.ultimo; }
 var Rr = r.redes.filter(function (x) { return x.ok; })[0];
 status(ok ? "Linha da rede: " + (Rr ? Rr.caixas.length + " caixa(s) de inspeção, " + Rr.ramais.length + " ramal(is), coletor DN " + ((Rr.coletor[0] || {}).dn || "-") + (Rr.interferencias.length ? ", " + Rr.interferencias.length + " furo(s) em viga" : "") : "sem esperas") + ". Ctrl+Z desfaz." : "O editor recusou a linha da rede.");
 U._redesenhar();
@@ -45367,14 +45460,15 @@ status(ok ? "Unidade replicada: " + (R.unidades.length - 1) + " unidade(s) nova(
 U._redesenhar();
 return U.ultimo;
 },
-refazerRede: function () { var c = U._ctx(); if (!c) return null; var r = U._religarTudo(c, []), ok = U._gravar(c, r.ops, "hidrede"); U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes } }; U._redesenhar(); return U.ultimo; },
+refazerRede: function () { var c = U._ctx(); if (!c) return null; var r = U._religarTudo(c, []), ok = U._gravar(c, r.ops, "hidrede"); U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, recusado: !!r.recusa, erro: r.recusa ? r.recusa.texto : undefined, pendencias: r.recusa ? [{ chave: "inv.religar", texto: r.recusa.texto }] : undefined }; U._redesenhar(); return U.ultimo; },
 definirBaldrame: function (modo) {
 if (modo !== "por_baixo" && modo !== "atravessar") return null;
-U.modoBaldrame = modo; lsGravar(LSB, modo);
+var modo0 = U.modoBaldrame; U.modoBaldrame = modo; lsGravar(LSB, modo);
 var c = U._ctx(); if (!c) return null;
 var ops = arr(c.estado.hidRedes).map(function (r) { var o = { op: "hidRede", id: r.id, pontos: r.pontos, baldrame: modo }; if (r.cotaTerreno != null) o.cotaTerreno = r.cotaTerreno; return o; });
 var r = U._religarTudo(c, ops), ok = U._gravar(c, r.ops, "hidbald");
-U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes } };
+U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: r.ambientes, redes: r.redes }, recusado: !!r.recusa, erro: r.recusa ? r.recusa.texto : undefined, pendencias: r.recusa ? [{ chave: "inv.religar", texto: r.recusa.texto }] : undefined };
+if (r.recusa) { U.modoBaldrame = modo0; lsGravar(LSB, modo0); U._redesenhar(); return U.ultimo; }
 status("Viga baldrame: " + (modo === "por_baixo" ? "o tubo passa por baixo (padrão)" : "o tubo atravessa com tubo-camisa; furos marcados para o estrutural") + ".");
 U._redesenhar();
 return U.ultimo;
@@ -46017,7 +46111,7 @@ var inv = HTI.validar({ estado: BE.aplicar(c.ops.concat([{ op: "lote", id: "prev
 if (!inv.ok && typeof process !== "undefined" && process.env && process.env.HID_INV_LOG) console.error("INV-RECUSA: " + inv.falhas.map(function (f) { return f.texto; }).join(" | "));
 var portaTeste = typeof window === "undefined" && !!(U._aceitarIncompleto || global.__hidAceitarIncompleto);
 if (!inv.ok && portaTeste) pendencias.push({ chave: "inv.incompleto", texto: "PROJETO INCOMPLETO (teste): " + inv.falhas.map(function (f) { return f.texto; }).join(" · "), elementos: [] });
-if (!inv.ok && !portaTeste) return { ok: false, recusado: true, invariantes: inv.falhas, erro: "Traçado recusado (projeto incompleto não é entregue): " + inv.falhas.slice(0, 4).map(function (f) { return f.texto; }).join(" · ") + (inv.falhas.length > 4 ? " · e mais " + (inv.falhas.length - 4) : "") + ". Corrija o que está nomeado (mova o aparelho, abra espaço para a caixa sifonada/ventilação, ligue a caixa d'água) e trace de novo.", escopo: esc0, pendencias: pendencias, avisos: avisos, ambientes: ambs };
+if (!inv.ok && !portaTeste) return { ok: false, recusado: true, invariantes: inv.falhas, previa: ops, erro: "Traçado recusado (projeto incompleto não é entregue): " + inv.falhas.slice(0, 4).map(function (f) { return f.texto; }).join(" · ") + (inv.falhas.length > 4 ? " · e mais " + (inv.falhas.length - 4) : "") + ". Corrija o que está nomeado (mova o aparelho, abra espaço para a caixa sifonada/ventilação, ligue a caixa d'água) e trace de novo.", escopo: esc0, pendencias: pendencias, avisos: avisos, ambientes: ambs };
 return { ok: true, ops: ops, resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c) };
 }
 if (opcoes._passos) return { passos: true, n: esc0.aparelhos.length, passo: function (k) { passoSeed(esc0.aparelhos[k]); }, concluir: concluir };
@@ -46605,15 +46699,18 @@ if (temKit) K.reconciliar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, 
 if (a.famInst !== id || a.acao !== "atualizar") return;
 a.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
 });
-var falhou = false;
+var falhou = false, resD = [];
 Object.keys(ambs).forEach(function (aid) {
 var seed = arr(ambs[aid].aparelhos).filter(function (x) { return arr(est2.familias).some(function (f) { return String(f.id) === x; }); })[0]; if (!seed || falhou) return;
 var R = A.ligar({ estado: est2, avaliarFam: c.avaliarFam, ops: todos, famInst: seed, parametros: U.parametros() });
 if (!R.ok || !R.rota) { falhou = true; return; }
+resD.push(R);
 if (R.ops.length) { U._marcar(R); R.ops.forEach(function (o) { ops.push(o); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos); }
 });
 if (falhou) return null;
 if (arr(est2.hidRedes).length) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); }
+var recD = resD.length ? U._conferirReligar(c, ops, resD) : null;
+if (recD) { U.ultimo = { ok: true, pendencias: [{ chave: "inv.religar", texto: recD.texto.replace(/^Religar recusado/, "Religar com pendência").replace(/ O modelo ficou como estava — corrija e religue\.$/, " Refaça o traçado do cômodo.") }], invariantes: recD.falhas, quando: new Date().getTime() }; status(U.ultimo.pendencias[0].texto); }
 return ops;
 },
 _registrarTarde: function () {

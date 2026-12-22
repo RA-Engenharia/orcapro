@@ -124527,6 +124527,8 @@ if (o.op === "ligEletrica") return o.id != null && typeof o.amb === "string" && 
 if (o.op === "instRef") return o.id != null && Array.isArray(o.pts) && o.pts.length >= 2 && o.pts.length <= 500 && o.pts.every(p3);
 return false;
 }
+function famDoPonto(id) { return /^(?:[^:]|::)*/.exec(txt(id))[0]; }
+function cidDoPonto(id) { return txt(id).slice(famDoPonto(id).length + 1); }
 function conectoresDe(av, inst) {
 var out = [];
 if (!av) return out;
@@ -125173,7 +125175,7 @@ var ligCon = null;
 if (con) { usadosCon[con.id] = 1; ligCon = { trecho: ramos[0].trecho, alvo: con.id, famInst: con.famInst, tipo: con.origem === "acessorio" ? "acessorio" : "aparelho", x: con.x, y: con.y, z: con.z }; ligacoes.push(ligCon); }
 var cxs = decidir(ramos, s, con, av);
 if (con && ramos.length === 1 && con.origem !== "acessorio" && /^agua_/.test(s)) {
-var fiC = arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(con.famInst); })[0], cidC = txt(con.id).split(":").slice(1).join(":");
+var fiC = arr(estado && estado.familias).filter(function (f) { return String(f.id) === String(con.famInst); })[0], cidC = cidDoPonto(con.id);
 var baseC = { sistema: s, material: ramos[0].material, aplicacao: ramos[0].aplicacao, dn: ramos[0].dn }, exC = { id: "pa:" + con.id, ramos: [ramos[0].trecho], x: r4(P.x), y: r4(P.y), z: r4(P.z) };
 if (fiC && RESERV_FAM.test(fiC.famId)) {
 if (ramos[0].material === "pvc_soldavel" && !/^(entrada|alimentacao)/.test(cidC) && con.porta !== "alimentacao") {
@@ -126361,7 +126363,7 @@ SISTEMAS: SISTEMAS, MATERIAIS: MATERIAIS, APLICACOES: APLICACOES, PECAS: PECAS, 
 COR_CAIXA_ELETRICA: COR_CAIXA_ELETRICA, NOMES_CONEXAO: NOMES_CONEXAO, TOL: TOL, TOL_CONECTOR: TOL_CONECTOR, PERTO_ESPERA: PERTO_ESPERA,
 conexaoNoCatalogo: conexaoNoCatalogo, joelhoOrcado: joelhoOrcado, inclinacaoMinima: inclinacaoMinima, abaixoDaMinima: abaixoDaMinima, CASAS_INCLINACAO: CASAS_INCLINACAO, geometria: geometria, tracar: tracar, aplicacaoAuto: aplicacaoAuto, alturaCaixa: alturaCaixa,
 normTrecho: normTrecho, normPeca: normPeca, JUNTAS: JUNTAS, juntasDaPonta: juntasDaPonta, novoEstado: novoEstado, aplicarOp: aplicarOp, fechar: fechar, opValida: opValida,
-conectoresDe: conectoresDe, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
+conectoresDe: conectoresDe, famDoPonto: famDoPonto, cidDoPonto: cidDoPonto, conectoresDoEstado: conectoresDoEstado, idLivre: idLivre, idsCitados: idsCitados, volumesFamilias: volumesFamilias, cortaVolume: cortaVolume, trocarDn: trocarDn, declMinDn: declMinDn, opDoTrecho: opDoTrecho, moverCota: moverCota, dividirTrecho: dividirTrecho, tuboEmVolume: tuboEmVolume, FACE_TOL: FACE_TOL, rede: rede, redeDesenho: redeDesenho, _redeMemo: REDE_MEMO, _caixa: CAIXA, decidir: decidir, desvio: desvio, conferirPortas: conferirPortas, conexaoNoCatalogo: conexaoNoCatalogo,
 ajustarViradas: ajustarViradas, limiteRebaixo: limiteRebaixo, prolongadorDe: prolongadorDe, partesConexao: partesConexao, chaveSinapi: chaveSinapi, chaveMat: chaveMat, moAnalogaDe: moAnalogaDe, sinapiDe: sinapiDe, idMercadoCurvaDe: idMercadoCurva, rotuloItem: rotuloItem, nomeConexao: nomeConexao,
 quantidadeTrecho: quantidadeTrecho, qto: qto, servicosOrc: servicosOrc, planta: planta,
 ACESSORIOS: ACESSORIOS, ACESSORIO_DA_FAM: ACESSORIO_DA_FAM, DISPOSITIVOS: DISPOSITIVOS, BITOLA_REF: BITOLA_REF, TIPOS_VERIF: TIPOS_VERIF,

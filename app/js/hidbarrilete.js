@@ -792,6 +792,31 @@
       }
       return null;
     }
+    /* PACOTE 2 (22/12/2026, ADM-003 desloca [d]): a 2ª espera da MESMA parede, na MESMA cota, que não acha Q próprio liga por TÊ no tubo da espera
+       vizinha que já foi deslocada (a ponta da espera-mãe ou o horizontal do deslocamento) — um ramo da árvore, nunca anel: a espera nova não tem coluna
+       própria (a rede do cômodo dela só recebe água por este tê). O horizontal corre embutido na parede do térreo, fora do concreto, sem esbarrar */
+    function acharTeDesloc(sp) {
+      var rP = raio(sp.dnCol), E = P3(sp.x, sp.y, sp.z), melhor = null;
+      lista.forEach(function (m) {
+        if (m === sp || !m.passe || !m.passe.desloc || Math.abs(m.y - sp.y) > TOL) return;
+        var alvos = [P3(m.x, m.y, m.z)];
+        if (m.opOrig && m.opOrig.p1 && m.opOrig.p2) { var oo = m.ponta === "p2" ? m.opOrig.p1 : m.opOrig.p2; if (Math.abs(oo.y - sp.y) <= TOL) alvos.push(P3(oo.x, oo.y, oo.z)); }
+        alvos.forEach(function (T0) {
+          var dx = T0.x - E.x, dz = T0.z - E.z, L = Math.sqrt(dx * dx + dz * dz);
+          if (!(L > 2 * TOL) || L > GEO_BAR.deslocaMax + EPS || (Math.abs(dx) > TOL && Math.abs(dz) > TOL)) return;   /* reto, na linha da parede */
+          var n = Math.max(1, Math.ceil(L / 0.05)), ruim = false;   // hid:ok sonda de 5 cm, como o deslocamento
+          for (var i = 0; i <= n && !ruim; i++) {
+            var xq = E.x + dx * i / n, zq = E.z + dz * i / n, ux = dx / L, uz = dz / L;
+            [[0, -rP], [0, 0], [0, rP], [rP, 0], [-rP, 0]].forEach(function (o) { var xo = xq - uz * o[0], zo = zq + ux * o[0], yv = sp.y + o[1]; if (!ruim && (naLajeCorpo(Ap, xo, zo, yv) || !naParedeCorpo(Ap, xo, zo, yv, 0))) ruim = true; });
+          }
+          if (ruim) return;
+          var ign = function (Tq) { return Tq.id === sp.trecho || Tq.id === m.trecho; };
+          if (conflito(E, T0, rP, ign)) return;
+          if (!melhor || L < melhor.L) melhor = { T: T0, L: L, mae: m.trecho, dn: m.dnCol };
+        });
+      });
+      return melhor;
+    }
     lista.forEach(function (sp) {
       if (sp.fonte || sp.predio) return;
       var rLp = raio(sp.dnCol), yAp = suporte(Ap, sp.L, sp.L, rLp, teto);
@@ -799,7 +824,13 @@
       if (foraDaParede(sp.x, sp.z, sp.y, yAp) == null) return;   /* a coluna reta já fica dentro de parede/laje */
       var ps = (GEO_BAR.passeEnchimento ? acharPasse(sp, yAp) : null) || acharDesloc(sp);
       if (ps) { sp.passe = ps; sp.L = { x: ps.Q.x, z: ps.Q.z }; }
+      else sp._semQ = true;
     });
+    lista.forEach(function (sp) { if (sp._semQ) { var te = acharTeDesloc(sp); if (te) sp.teDesloc = te; } });
+    /* a espera que liga por tê no caminho deslocado de outra não entra na árvore (não tem coluna própria): sai em teLista e o tubo dela é posto
+       depois das colunas, só se a espera-mãe ficou ligada */
+    var teLista = lista.filter(function (sp) { return sp.teDesloc; });
+    lista = lista.filter(function (sp) { return !sp.teDesloc; });
     lista.sort(function (s1, s2) { return d2(s1.L, A) - d2(s2.L, A); });
 
     /* ---------- 2..4) o PLANO: a árvore em planta (Prim ortogonal; tê no máximo; desvios em "Z"; perna curta demais fora), as
@@ -1415,6 +1446,12 @@
         if (gVa) rgA.giro = gVa;
         ops.push(rgA);
       } else pend("bar.registro_coluna", nome + ": sem espaço para o registro no início da coluna da espera " + l.trecho + " (NBR 5626:2020 6.5.12.4 b) — ponha o registro à mão", [tcA.id]);
+    });
+    if (!minima) teLista.forEach(function (sp) {
+      var te = sp.teDesloc; if (res.esperasLigadas.indexOf(te.mae) < 0) { pend("bar.coluna", nome + ": a espera " + sp.trecho + " ligaria por tê na espera " + te.mae + ", que ficou fora do barrilete — desça à mão", [sp.trecho]); return; }
+      ops.push(T("coluna", "agua_fria", Math.max(sp.dnCol, te.dn || 0), P3(sp.x, sp.y, sp.z), te.T, { aplicacao: "prumada", barEspera: sp.trecho, barTe: te.mae }));
+      res.ligadas++; res.esperasLigadas.push(sp.trecho);
+      res.decisoes.push({ id: "bar.te_desloc_" + sp.trecho, texto: nome + ": a espera " + sp.trecho + " liga por tê na espera vizinha " + te.mae + " (já levada pela parede do térreo), " + f2(te.L) + " m na horizontal, embutida na mesma parede e na mesma cota — um ramo, sem anel" });
     });
     if (!res.ligadas && !opc.satelite && !minima) return res;
     res.ok = !minima; res.minima = minima;
