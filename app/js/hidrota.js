@@ -2220,7 +2220,7 @@
       if (cgs.length) {
         /* cotaLivre (18/10/2026): a caixa que o usuário pôs na superfície — a entrada fica na cota que o traçado pede e quem chama
            (js/hidambiente.js) leva a caixa até ela (a caixa é enterrada; o usuário só marca o lugar) */
-        var cg = cgs[0], m0 = salvar(), r0 = emitirEsgoto(subgrupo(cg.cotaLivre ? { tipo: "ponto", id: cg.id, conector: { x: cg.entrada.x, y: g.piso, z: cg.entrada.z, dn: cg.entrada.dn }, cotaLivre: true } : { tipo: "ponto", id: cg.id, conector: cg.entrada }), gi);
+        var cg = cgs[0], m0 = salvar(), r0 = emitirEsgoto(subgrupo(cg.cotaLivre ? { tipo: "ponto", id: cg.id, conector: { x: cg.entrada.x, y: g.piso, z: cg.entrada.z, dn: cg.entrada.dn }, cotaLivre: true, entradaMax: entrada.entradaMaxCG } : { tipo: "ponto", id: cg.id, conector: cg.entrada }), gi);
         /* ⚠ a caixa existe e esta estratégia não chega nela: a ESTRATÉGIA não serve (antes a opção
            seguia sem a pia e saía a mais barata — o forro da cozinha térrea "ganhava" sem ligar a pia) */
         if (r0.erro) { voltar(m0); return falha("pia → caixa de gordura " + cg.id + ": " + r0.erro, refs.concat([cg.id]), r0.acao || { tipo: "ajustar", ids: [cg.id] }); }
@@ -2262,9 +2262,15 @@
         giros.forEach(function (rt) { op.rotY = rt; var e1 = conectoresFamilia(op).filter(function (c) { return c.id === "entrada"; })[0]; if (e1 && (!melhorG || d2(e1, p0) < melhorG.d - EPS)) melhorG = { rt: rt, d: d2(e1, p0), e: e1 }; });
         op.rotY = r4(melhorG.rt);
         var en = melhorG.e, dy = en.y - op.y, m1 = salvar();
-        var r1 = emitirEsgoto(subgrupo({ tipo: "ponto", id: op.id, conector: { x: en.x, y: g.piso, z: en.z, dn: en.dn }, cotaLivre: true }), gi);
+        var r1 = emitirEsgoto(subgrupo({ tipo: "ponto", id: op.id, conector: { x: en.x, y: g.piso, z: en.z, dn: en.dn }, cotaLivre: true, entradaMax: entrada.entradaMaxCG }), gi);
         if (r1.erro) { voltar(m1); erroRota = r1; continue; }
         var R = r1.arv.Y[r1.arv.raiz]; op.y = r4(R - dy);
+        /* 23/12/2026: a caixa que tem PROLONGADOR fica com a tampa no piso e o corpo desce pelo prolongador. Descer (ou subir) a caixa inteira enterrava a tampa ou a deixava acima do piso. */
+        if (op.y < g.piso - EPS) {
+          var opP = copia(op), sob = r4(g.piso - op.y); opP.y = g.piso; opP.inst = copia(op.inst || {}); opP.inst.Prolongador = sob;
+          var enP = conectoresFamilia(opP).filter(function (c) { return c.id === "entrada"; })[0];
+          if (enP && Math.abs(enP.y - R) <= 0.001) { op.y = g.piso; op.inst = opP.inst; }   // hid:ok 1 mm de arredondamento: a boca tem de ficar na ponta do tubo
+        }
         saida.familias.push(op);
         saida.justificativa.push("caixa de gordura PROPOSTA " + op.id + " fora da edificação em " + fxz(op.x, op.z) + " (" + spec.nome + "), " + refs.join(", ") + " ligados nela; pia nunca no ramal do esgoto primário (decisão do RT)");
         saida.avisos.push(prob("caixa de gordura proposta " + op.id + ": a entrada ficou na cota " + f2(R) + " m (" + fcm(g.piso - R) + " cm abaixo do piso) — confira a tampa no terreno e a posição na área externa", [op.id, pt3(op.x, R, op.z)], { tipo: "ajustar", ids: [op.id] }));

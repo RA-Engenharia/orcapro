@@ -265,10 +265,11 @@
       var ok = false;
       try { ok = c.b.editarLote({ op: "lote", id: "hidkit-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(ops)) }); } finally { U._ocupado = false; }
       if (ok) { var c2 = U._ctx(); if (c2) { U._len = nOpsDe(c2); U._vistos = arr(c2.estado.familias).map(function (f) { return String(f.id); }); U._lote = { len: U._len, encadear: !!encadear }; } }
-      U.ultimo = { ok: ok, resumo: resumo, quando: new Date().getTime() };
+      var nF = ok ? U._marcarFaltas(resumo.ambientes) : 0;
+      U.ultimo = { ok: ok, incompleto: nF > 0, resumo: resumo, quando: new Date().getTime() };
       var nK = resumo.kits.length, amb = resumo.ambientes[0];
       status(ok ? (nK ? "Kit hidráulico: " + resumo.kits.map(function (k) { return k.famInst + " (" + ((k.kit && dep("HidKit").kits()[k.kit.tipo]) || {}).nome + ")"; }).join(", ") + "." : "") + (resumo.removidos.length ? " Kit removido: " + resumo.removidos.map(function (k) { return k.famInst; }).join(", ") + "." : "") +
-        (amb ? " Ambiente ligado: " + (amb.caixaSifonada ? "caixa sifonada, " : "") + (amb.ventilacao ? "ventilação DN " + amb.ventilacao.dn + ", " : "") + (amb.rota ? amb.rota.nome.toLowerCase() : "sem traçado") + (amb.pendencias.length ? " — " + amb.pendencias.length + " pendência(s)" : "") + "." : "") + " Ctrl+Z desfaz." : "O editor recusou o kit hidráulico.");
+        (amb ? " Ambiente ligado: " + (amb.caixaSifonada ? "caixa sifonada, " : "") + (amb.ventilacao ? "ventilação DN " + amb.ventilacao.dn + ", " : "") + (amb.rota ? amb.rota.nome.toLowerCase() : "sem traçado") + (amb.pendencias.length ? " — " + amb.pendencias.length + " pendência(s)" : "") + "." : "") + (nF ? U._txtFaltas(nF) : "") + " Ctrl+Z desfaz." : "O editor recusou o kit hidráulico.");
       U._redesenhar();
       return U.ultimo;
     },
@@ -278,8 +279,25 @@
       var A = dep("HidAmbiente"); if (!A || !A.conferirLote || !c) return null;
       var aps = {}; arr(Rs).forEach(function (R) { if (!R) return; if (R._seed != null) aps[String(R._seed)] = 1; arr(R.ambiente && R.ambiente.aparelhos).forEach(function (a) { aps[String(a && a.id != null ? a.id : a)] = 1; }); });
       var x = A.conferirLote({ estado: c.estado, ops: c.ops, novas: ops, avaliarFam: c.avaliarFam, aparelhos: Object.keys(aps), ambientes: arr(Rs).filter(function (R) { return R && R.ambiente; }) });
+      U._faltamLote = arr(x && x.ok && x.faltam);
       return x && !x.ok ? x : null;
     },
+    /* o que falta no cômodo que ACABOU de ser ligado (HidAmbiente.conferirLote `faltam`) vira pendência nomeada, com o como corrigir; devolve quantas (23/12/2026) */
+    _marcarFaltas: function (R) {
+      var l = arr(U._faltamLote), Rs = (Array.isArray(R) ? R : [R]).filter(Boolean); U._faltamLote = []; if (!Rs.length || !l.length) return 0;
+      /* lote com vários cômodos: cada falta no cartão do cômodo do elemento dela; sem dono, no primeiro */
+      function dono(f) {
+        var el = arr(f.elementos).map(String);
+        return Rs.filter(function (x) { var ids = {}; arr(x.ambiente && x.ambiente.aparelhos).forEach(function (a) { ids[String(a && a.id != null ? a.id : a)] = 1; }); arr(x.ops).forEach(function (o) { if (o && o.id != null) ids[String(o.id)] = 1; }); return el.some(function (e) { return ids[e]; }); })[0] || Rs[0];
+      }
+      Rs.forEach(function (x) {
+        var m = l.filter(function (f) { return dono(f) === x; }); if (!m.length) return;
+        x.pendencias = m.map(function (f) { return { chave: f.chave, motivo: "A corrigir: " + f.texto + ". Como: " + U._comoCorrigir(f.chave), elementos: arr(f.elementos) }; }).concat(arr(x.pendencias));
+        x.incompleto = m.length;
+      });
+      return l.length;
+    },
+    _txtFaltas: function (n) { return " INCOMPLETO: " + (n === 1 ? "falta 1 item" : "faltam " + n + " itens") + " (veja o cartão do ambiente; \"Traçar este ambiente\" completa)."; },
     /* as decisões e pendências do ambiente vão na 1ª op do lote dele (o sanear guarda o campo da op): o memorial lê */
     _marcar: function (R) {
       var o = R.ops.filter(function (x) { return x.op !== "apagar"; })[0]; if (!o) return;
@@ -326,8 +344,9 @@
       U._ocupado = true; var ok = false;
       try { ok = c.b.editarLote({ op: "lote", id: "hidamb-" + String(new Date().getTime()), origem: "hidkit", ops: JSON.parse(JSON.stringify(opsL)) }); } finally { U._ocupado = false; }
       var c2 = U._ctx(); if (c2) { U._len = nOpsDe(c2); U._vistos = arr(c2.estado.familias).map(function (f) { return String(f.id); }); U._lote = { len: U._len, encadear: false }; }
-      U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: [R], redes: RRl.resultados }, quando: new Date().getTime() };
-      status(ok ? "Ambiente ligado (" + R.ambiente.aparelhos.length + " aparelhos)" + (R.pendencias.length ? " — " + R.pendencias.length + " pendência(s)" : "") + ". Ctrl+Z desfaz." : "O editor recusou a ligação do ambiente.");
+      var nFl = ok ? U._marcarFaltas(R) : 0;
+      U.ultimo = { ok: ok, incompleto: nFl > 0, resumo: { kits: [], removidos: [], ambientes: [R], redes: RRl.resultados }, quando: new Date().getTime() };
+      status(ok ? "Ambiente ligado (" + R.ambiente.aparelhos.length + " aparelhos)" + (R.pendencias.length ? " — " + R.pendencias.length + " pendência(s)" : "") + "." + (nFl ? U._txtFaltas(nFl) : "") + " Ctrl+Z desfaz." : "O editor recusou a ligação do ambiente.");
       U._redesenhar();
       return U.ultimo;
     },
@@ -427,6 +446,7 @@
       var ops = R.ops.slice(), est2 = BE.aplicar(c.ops.concat([{ op: "lote", id: "previa", ops: ops }]));
       var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); });
       U._igualarDn(c, ops);   /* #87: o DN do desenho = o calculado, no mesmo lote */
+      try { if (U._unirAlinhados(c, ops)) U._igualarDn(c, ops); /* sem a luva a perda de carga muda: o DN no limite é refeito */ } catch (eUn) { status("Replicar unidade: não consegui unir os tubos alinhados (" + (eUn && eUn.message ? eUn.message : eUn) + "); confira as luvas."); }
       var ok = U._gravar(c, ops, "hidpredio");
       U.ultimo = { ok: ok, resumo: { kits: [], removidos: [], ambientes: [], redes: RR.resultados, predio: R }, quando: new Date().getTime() };
       status(ok ? "Unidade replicada: " + (R.unidades.length - 1) + " unidade(s) nova(s), " + R.prumadas.length + " shaft(s) com tubo de queda, coluna de ventilação e coluna de água fria. Ctrl+Z desfaz." : "O editor recusou a replicação.");
@@ -855,6 +875,12 @@
        sem ela (Node, painel nunca aberto) o mínimo que o cálculo lê do kit */
     /* DESENHO = CÁLCULO (#87): uma passada do Dimensionar sobre o modelo COM o lote; reescreve o dn dos trechos do lote (js/hiddncoerente.js).
        Nunca derruba o Traçar: falhou → devolve { ok: false, motivo } e o lote segue como estava (a trava dos documentos pega o resto) */
+    /* a luva à toa entre dois tubos alinhados do lote some (js/hidencaixe.js fundirAlinhados); devolve quantos tubos foram unidos */
+    _unirAlinhados: function (c, ops) {
+      var HEn = dep("HidEncaixe"), BE = dep("BimEdit"), BI = global.BimInst; if (!HEn && typeof require === "function") { try { HEn = require("./hidencaixe.js"); } catch (eH) { HEn = null; } }
+      if (!HEn || !HEn.fundirAlinhados || !BE || !BI) return 0;
+      return HEn.fundirAlinhados(ops, BI.rede(BE.aplicar(c.ops.concat([{ op: "lote", id: "previa-unir", ops: ops }])), c.avaliarFam).conexoes).length;
+    },
     _igualarDn: function (c, ops) {
       var DNC = dep("HidDnCoerente"); if (!DNC || !c) return null;
       try { return U._semAlim(DNC.passada(ops, function (opsL) { return U._entradaCalculo(c, opsL); }, { existentes: ["trechos", "acessorios", "pecas"].reduce(function (l, k) { return l.concat(arr(c.estado && c.estado.instalacoes && c.estado.instalacoes[k]).map(function (t) { return t.id; })); }, []),
@@ -1270,7 +1296,10 @@
          avisa, com Mostrar no 3D e Corrigir (= substituir: apaga o tubo à mão e refaz a prévia); manter = aplicar como está */
       try { U._conflitosManuais(c, ops, resumo).forEach(function (a) { avisos.push(a); }); } catch (eMn) {}
       resumo.caixasNovas = ambs.filter(function (R) { return R.caixaSifonada && !R.caixaSifonada.existente; }).map(function (R) { return R.caixaSifonada.id; });
-      var faltam = ambs.filter(function (R) { return R.caixaSifonada && !R.caixaSifonada.existente; }).map(function (R) { var am = arr(est.ambientes).filter(function (a) { return String(a.id) === String(R.ambiente && R.ambiente.id); })[0]; return { ambienteId: R.ambiente && R.ambiente.id, ambiente: (am && am.nome) || String(R.ambiente && R.ambiente.id), caixa: R.caixaSifonada.id }; });
+      /* ⚠ NÃO PERGUNTA DUAS VEZES (23/12/2026): ao traçar de novo, a caixa que o próprio Traçar criou (mesmo id, já no modelo) contava como "falta" e o cartão "Faltam pontos" voltava a cada
+         vez — escondia o aviso de pressão baixa e, aberto, impedia a prévia do barrilete de abrir (e2e-hid-barrilete [c2] e [f]). */
+      var csNoModelo = {}; arr(est.instalacoes && est.instalacoes.pecas).forEach(function (k) { if (/^(caixa_sifonada|ralo_sifonado)/.test(String(k.peca))) csNoModelo[String(k.id)] = 1; });
+      var faltam = ambs.filter(function (R) { return R.caixaSifonada && !R.caixaSifonada.existente && !csNoModelo[String(R.caixaSifonada.id)]; }).map(function (R) { var am = arr(est.ambientes).filter(function (a) { return String(a.id) === String(R.ambiente && R.ambiente.id); })[0]; return { ambienteId: R.ambiente && R.ambiente.id, ambiente: (am && am.nome) || String(R.ambiente && R.ambiente.id), caixa: R.caixaSifonada.id }; });
       resumo.pontasNovas.forEach(function (t) { avisos.push({ texto: "Ponta solta: " + t, elementos: [] }); });
       /* CRITÉRIO DE PROJETISTA (js/hidcriterios.js): o auditor sobre a prévia — só o que é do lote novo (escopo) */
       var HCr = global.HidCriterios, crit = null;
@@ -1285,6 +1314,8 @@
       }
       /* DESENHO = CÁLCULO (#87, 11/12/2026): o dn dos trechos do lote sai igual ao calculado (U._igualarDn); sem isto o orçamento saía com o DN do desenho */
       var rDn = U._igualarDn(c, ops);
+      /* 23/12/2026: dois trechos alinhados que tinham DN diferente (redução) e ficaram iguais com o DN calculado passam a ter uma luva à toa: viram um tubo */
+      if (rDn && rDn.ok && rDn.alterados.length) { try { if (U._unirAlinhados(c, ops)) { var rDn2 = U._igualarDn(c, ops); if (rDn2) { if (rDn2.ok) rDn2.alterados = rDn.alterados.concat(rDn2.alterados.filter(function (x) { return !rDn.alterados.some(function (y) { return String(y.id) === String(x.id); }); })); rDn = rDn2; } } } catch (eFu3) { encFalhou("tubos alinhados", eFu3); } }
       try { var CUa = dep("HidCalcUI"), avA = CUa && CUa.avisoAlimentacao ? CUa.avisoAlimentacao() : null; if (avA) avisos.push({ texto: avA, elementos: [] }); } catch (eAa) {}   /* a migração da origem da água é dita (revisão item 5) */
       if (rDn && rDn.ok) { resumo.dnAjustados = rDn.alterados.length; if (rDn.alterados.length) { try { resumo.dns = U._resumo(c, ops).dns; } catch (eRs) {} } }   /* o cartão mostra os DN finais */
       else if (rDn) pendencias.push({ chave: "ta.dn_coerente", texto: rDn.motivo + " Rode o Dimensionar e use Aplicar diâmetros antes de emitir o memorial.", elementos: [] });
@@ -2291,7 +2322,8 @@
               Rr.decisoes.map(function (d) { return "<li>" + esc(d.texto) + "</li>"; }).join("") + Rr.pendencias.map(function (p) { return '<li class="hid-pend">pendente: ' + esc(p.motivo) + "</li>"; }).join("") + Rr.avisos.slice(0, U.MAX_AVISOS).map(function (a) { return '<li class="muted">aviso: ' + esc(a.texto) + "</li>"; }).join("") + "</ul></details>";
           });
           if (R) {
-            h += '<details open data-hid="kit-ambiente"><summary>Ambiente ' + esc(R.ambiente ? R.ambiente.id : "") + (R.rota ? " — " + esc(R.rota.nome) : "") + (R.pendencias.length ? ' <span class="hid-pend">' + R.pendencias.length + " pendência(s)</span>" : "") + "</summary><ul>" +
+            h += '<details open data-hid="kit-ambiente"><summary>Ambiente ' + esc(R.ambiente ? R.ambiente.id : "") + (R.rota ? " — " + esc(R.rota.nome) : "") + (R.pendencias.length ? ' <span class="hid-pend">' + R.pendencias.length + " pendência(s)</span>" : "") + "</summary>" +
+              (R.incompleto ? '<p class="hidtr-erro" data-hid="kit-incompleto">Ambiente INCOMPLETO: ' + R.incompleto + ' item(ns) a corrigir. <button type="button" class="btn sm" data-hid="kit-tracar-amb">Corrigir com o Traçar</button></p>' : "") + "<ul>" +
               R.decisoes.map(function (d) { return "<li>" + esc(d.texto) + "</li>"; }).join("") + R.pendencias.map(function (p) { return '<li class="hid-pend">pendente: ' + esc(p.motivo) + "</li>"; }).join("") +
               R.avisos.slice(0, U.MAX_AVISOS).map(function (a) { return '<li class="muted">aviso: ' + esc(a.texto) + "</li>"; }).join("") + "</ul></details>";
           }

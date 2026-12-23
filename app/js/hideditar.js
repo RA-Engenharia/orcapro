@@ -34,6 +34,8 @@
   function pct3(v) { return String(Math.round(v * 1000) / 1000).replace(".", ","); }          // hid:ok % com 3 casas: "foi de 2% para 2%" não diz nada, então 2% → 2,004%
   function pm(v, ref) { return pct(v) === pct(ref) ? pct3(v) : pct(v); }   // hid:ok "está com 2%, abaixo da mínima de 2%" não diz nada: com as 2 casas iguais, 3 casas
   function setaPara(a, b) { var t = pct(a) === pct(b); return (t ? pct3(a) : pct(a)) + "% → " + (t ? pct3(b) : pct(b)) + "%"; }   // hid:ok mesma regra do dePara, em seta
+  /* a queda perdida em mm quando nem as 3 casas mostram a diferença (tubo comprido: "0,5% → 0,5%" não diz o que se perde) */
+  function perdaMm(L, a, b) { return L > 0 && pct3(a / L * 100) === pct3(b / L * 100) ? ": " + String(Math.max(0.1, Math.round((a - b) * 1e4) / 10)).replace(".", ",") + " mm de queda a menos" : ""; }   // hid:ok % · m → mm com 1 casa
   function dePara(a, b) { var t = pct(a) === pct(b); return "de " + (t ? pct3(a) : pct(a)) + "% para " + (t ? pct3(b) : pct(b)) + "%"; }
 
   /* GEOMETRIA DE DESENHO (não é norma) */
@@ -528,7 +530,7 @@
       if (erro) return;
       var n = get(t); n[k].y = r6(t[k].y + dy); segue[t.id] = k; pivo[t.id] = fixo;
       var Lh = hz(t.p1, t.p2), jus = jusEnd(t), q0 = jus === "p2" ? t.p1.y - t.p2.y : t.p2.y - t.p1.y, q1 = jus === "p2" ? n.p1.y - n.p2.y : n.p2.y - n.p1.y;
-      if (q1 < q0 - 1e-6) falha(fixoAlvo && String(fixo).indexOf(" " + cfg.alvoNome + " fica") === 1 ? "o tubo " + t.id + " (" + nomeS(t) + ") chega " + (cfg.alvoFem ? "na " : "no ") + cfg.alvoNome + ", que fica parad" + (cfg.alvoFem ? "a" : "o") + ", e perderia inclinação (" + setaPara(Lh > 0 ? q0 / Lh * 100 : 0, Lh > 0 ? q1 / Lh * 100 : 0) + ")" : "o tubo " + t.id + " (" + nomeS(t) + ") sai de um ponto fixo (" + fixo + ") e perderia inclinação (" + setaPara(Lh > 0 ? q0 / Lh * 100 : 0, Lh > 0 ? q1 / Lh * 100 : 0) + ")");   // hid:ok tolerância de cota (m) e % de declividade
+      if (q1 < q0 - 1e-6) falha(fixoAlvo && String(fixo).indexOf(" " + cfg.alvoNome + " fica") === 1 ? "o tubo " + t.id + " (" + nomeS(t) + ") chega " + (cfg.alvoFem ? "na " : "no ") + cfg.alvoNome + ", que fica parad" + (cfg.alvoFem ? "a" : "o") + ", e perderia inclinação (" + setaPara(Lh > 0 ? q0 / Lh * 100 : 0, Lh > 0 ? q1 / Lh * 100 : 0) + perdaMm(Lh, q0, q1) + ")" : "o tubo " + t.id + " (" + nomeS(t) + ") sai de um ponto fixo (" + fixo + ") e perderia inclinação (" + setaPara(Lh > 0 ? q0 / Lh * 100 : 0, Lh > 0 ? q1 / Lh * 100 : 0) + perdaMm(Lh, q0, q1) + ")");   // hid:ok tolerância de cota (m) e % de declividade
     }
     /* a ponta k do tubo t, num nó que vai dy: o tubo deitado ANDA INTEIRO (as duas pontas o mesmo tanto: a inclinação dele fica a mesma) */
     function ponta(t, k) {
@@ -950,7 +952,7 @@
       var txt = "Uniu o tubo " + idT + " à boca " + Bc.id + " " + da_ + " " + nomeCx() + " (cota " + String(r4(yE)).replace(".", ",") + " m)";
       if (vertB) txt += "; montei " + (gr || !vSobe ? "a descida " : "a subida ") + vid + " de " + cm(vLen) + " cm da boca até o tubo (joelho/curva de 90° no canto; " + (gr ? mantTubo : "água: nada mais foi mexido") + ")";
       else if (!gr) txt += "; água: nada mais foi mexido";
-      else if (modo === "tubo") txt += "; só o tubo se ajustou, " + (pct3(i0) === pct3(incN) ? "declividade mantida em " + pct(i0) + "%" : "declividade " + setaPara(i0, incN)) + (trocaOutro ? "; a " + nomeLig(trocaOutro.antes).replace(/^curva/, "conexão") + " " + (trocaOutro.outro ? "entre " + trocaOutro.outro + " e " + idT : "da outra ponta do tubo " + idT) + " vira " + nomeLig(trocaOutro.depois) : "");
+      else if (modo === "tubo") txt += "; só o tubo se ajustou, " + (pct3(i0) === pct3(incN) && pct(i0) === pct(incN) ? "declividade mantida em " + pct(i0) + "%" : "declividade " + setaPara(i0, incN)) + (trocaOutro ? "; a " + nomeLig(trocaOutro.antes).replace(/^curva/, "conexão") + " " + (trocaOutro.outro ? "entre " + trocaOutro.outro + " e " + idT : "da outra ponta do tubo " + idT) + " vira " + nomeLig(trocaOutro.depois) : "");
       else if (ancora) txt += "; " + a_ + " " + semId() + " ficou parad" + (fem ? "a" : "o") + (Math.abs(dMov) > 1e-6 ? ", a outra ponta do tubo " + (dMov > 0 ? "subiu " : "baixou ") + dist(dMov) + (outros ? " e " + outros + (outros === 1 ? " trecho foi junto" : " trechos foram juntos") : "") : "") + "; " + mantTubo;   // hid:ok meio milímetro
       else txt += (Math.abs(dMov) > 0.0005 || moveuElem) ? "; " + a_ + " " + semId() + " " + (Math.abs(dMov) <= 0.0005 ? "foi ajustad" + (fem ? "a" : "o") + " em menos de 1 mm" : (dMov > 0 ? "baixou " : "subiu ") + cm(dMov) + " cm") + (nMov ? " e " + nMov + (nMov === 1 ? " trecho foi junto, inteiro" : " trechos foram juntos, inteiros") : "") + (nSegue ? "; " + nSegue + (nSegue === 1 ? " ligação só acompanhou a ponta" : " ligações só acompanharam a ponta") : "") + "; " + mantTubo : "; sem mover " + (fem ? "a " : "o ") + semId() + ", " + mantTubo;   // hid:ok meio milímetro
       /* o nó que JÁ era fora do padrão e muda de ângulo: segue (nomeado), nunca em silêncio (cen29) */

@@ -53,6 +53,8 @@
     fundoCaixa: 0.10,        // hid:ok do tubo mais baixo ao fundo da caixa (calha/assentamento)
     esperaSaida: 0.60,       // hid:ok o toco de espera da saída predial depois da última caixa (o ramal até a rede pública continua dali)
     folgaTampa: 0.10,        // hid:ok da bolsa do tubo que entra até a laje da tampa: a boca no corpo da parede, longe da tampa (desenho)
+    aprofundaMax: 0.10,      // hid:ok quanto a queda na espera pode crescer sozinha para as duas conexões caberem; acima disso a cota fica e sai o aviso
+    folgaTubo: 0.03,         // hid:ok folga livre entre o ramal da rede e o tubo que ele cruza por baixo
     tolPiso: 0.10            // hid:ok espera "no piso": a ponta a até 10 cm acima do terreno
   };
   function geo(par, k) { return par && par[k] != null && isFinite(Number(par[k])) ? Number(par[k]) : GEO_REDE[k]; }
@@ -173,6 +175,40 @@
      e material de esgoto, mesmo rumo em planta, nada ligado no meio dele e a declividade final ≥ a mínima do DN (nunca menor que a
      do ramal: a espera já descia). → a op (redeParte "espera") ou null */
   var COS_EMENDA = Math.cos(10 * Math.PI / 180);   // hid:ok 10° — o limite da luva no js/biminst.js decidirBase (desvio < 10°)
+  /* ⚠ O RAMAL DA REDE NÃO ATRAVESSA OUTRO TUBO (23/12/2026). Da espera à caixa ele ia reto sem olhar quem estava no caminho: o ramal do tanque passava DENTRO da saída da caixa
+     de gordura. Cruzando na mesma faixa de altura, ele desce na espera e passa por baixo. Devolve quanto descer (0 = livre) e por causa de quais tubos. Só o cruzamento em planta
+     longe das duas pontas (ali é ligação, não cruzamento); tubo em pé fica fora: descer não resolve. */
+  function desceDosTubos(segs, w, c, dn, estado, redeId, folga) {
+    var out = { desce: 0, ids: [] };
+    arr(segs).forEach(function (g) {
+      var L = d2(g.p1, g.p2); if (!(L > EPS)) return;
+      var rx = g.p2.x - g.p1.x, rz = g.p2.z - g.p1.z;
+      arr(estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) {
+        if (!t.p1 || !t.p2 || t.id === w.trecho || t.rede === redeId || t.sistema === "eletrica") return;
+        var sx = t.p2.x - t.p1.x, sz = t.p2.z - t.p1.z, Lt = d2(t.p1, t.p2), den = rx * sz - rz * sx; if (Lt < EPS || Math.abs(t.p2.y - t.p1.y) > Lt) return;
+        if (Math.abs(den) < 0.17 * L * Lt) return;   // hid:ok seno de 10°: quase paralelo não é cruzamento
+        var rs = raio(dn) + raio(num(t.dn, dn)), qx = t.p1.x - g.p1.x, qz = t.p1.z - g.p1.z, u = (qx * sz - qz * sx) / den, v = (qx * rz - qz * rx) / den;
+        if (u * L < -rs || (u - 1) * L > rs || v * Lt < -rs || (v - 1) * Lt > rs) return;
+        var X = { x: g.p1.x + rx * u, z: g.p1.z + rz * u }; if (d2(X, w) < rs || d2(X, c) < rs) return;   /* nas pontas do ramal é ligação */
+        var yT = t.p1.y + (t.p2.y - t.p1.y) * Math.max(0, Math.min(1, v)), yR = g.p1.y + (g.p2.y - g.p1.y) * Math.max(0, Math.min(1, u)), mg = rs + folga;
+        if (yR >= yT + mg - EPS || yR <= yT - mg + EPS) return;
+        if (out.ids.indexOf(t.id) < 0) out.ids.push(t.id);
+        out.desce = Math.max(out.desce, yR - (yT - mg));
+      });
+    });
+    return out;
+  }
+  /* ⚠ A QUEDA NA ESPERA TEM DE CABER ENTRE OS DOIS JOELHOS (23/12/2026). O ramal descia só o que faltava para entrar no corpo da caixa de inspeção: com 14,7 cm, os dois
+     joelhos DN 100 ficavam um dentro do outro (as bolsas pedem 18 cm). Devolve quanto a queda precisa AUMENTAR, na mesma régua do auditor de encaixe (HidEncaixe.deficits). */
+  function faltaNaQueda(w, c, y0, desce, i, L, dn, estado) {
+    var HE = dep("HidEncaixe", "./hidencaixe.js"), G = dep("HidGeo", "./biminstgeo.js"); if (!HE || !HE.deficits || !G || !(L > EPS)) return 0;
+    var t = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (x) { return x.id === w.trecho; })[0], W = { x: w.x, y: y0, z: w.z }, B1 = { x: w.x, y: y0 - desce, z: w.z };
+    var A = t ? (w.ponta === "p1" ? t.p2 : t.p1) : null; if (!A || d2(A, w) < EPS) return 0;   /* a espera que já desce reta não tem o joelho de cima */
+    function T(id, p, q) { return { op: "trecho", id: id, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: p.x, y: p.y, z: p.z }, p2: { x: q.x, y: q.y, z: q.z } }; }
+    var u = { x: (A.x - w.x) / d2(A, w), z: (A.z - w.z) / d2(A, w) }, d = null;
+    try { d = HE.deficits([T("a", { x: w.x + u.x, y: y0 + i, z: w.z + u.z }, W), T("v", W, B1), T("b", B1, { x: c.x, y: B1.y - i * L, z: c.z })], { BimInst: BI(), HidGeo: G }); } catch (e) { d = null; }
+    return d && d.v > 0 ? d.v + 0.002 : 0;   // hid:ok 2 mm de arredondamento
+  }
   function emendaEspera(w, c, yFim, dn, estado, ops, redeId) {
     var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
     if (!t || t.sistema !== "esgoto" || Number(t.dn) !== Number(dn) || (t.material && t.material !== "pvc_esgoto")) return null;
@@ -206,7 +242,7 @@
     var A = w.ponta === "p1" ? t.p2 : t.p1, W = w.ponta === "p1" ? t.p1 : t.p2, La = d2(A, W), Lb = d2(W, c);
     if (!(La > EPS) || !(Lb > EPS) || Math.abs(A.y - W.y) >= La) return null;   /* a espera vertical (o pé da descida) já é o 90° que vale */
     var ux = (W.x - A.x) / La, uz = (W.z - A.z) / La, vx = (c.x - W.x) / Lb, vz = (c.z - W.z) / Lb;
-    if (Math.abs(ux * vx + uz * vz) > 0.1) return null;   // hid:ok só o canto perpendicular (cos ~ 0)
+    var c90 = ux * vx + uz * vz; if (Math.abs(c90) > 0.1 && !(c90 < 0 && -c90 * Lb <= rCx)) return null;   // hid:ok só o canto perpendicular (cos ~ 0), ou a espera que passou do eixo da caixa menos que o raio dela
     var HG = dep("HidGeo", "./biminstgeo.js"), need = 0;
     try { need = HG && HG.faceProduto ? (HG.faceProduto("pvc_esgoto", "joelho45", dn, "luva", 45) || 0) + (HG.faceProduto("pvc_esgoto", "joelho45", dn, "bolsa", 45) || 0) + 0.005 : 0; } catch (eF) { need = 0; }   // hid:ok 5 mm de corte
     /* O RAMAL SAI NO RUMO CERTO (30/11/2026): a caixa quase de lado (até ~6°) da ponta da espera — na casa térrea a espera da caixa de gordura acaba em
@@ -220,9 +256,12 @@
     else {
       var lat = (c.x - W.x) * (-uz) + (c.z - W.z) * ux, sg = lat < 0 ? -1 : 1, off = (c.x - W.x) * ux + (c.z - W.z) * uz;
       var rTubo = num(dn, 100) / 2000 * 1.15 + 0.02;   // hid:ok raio externo com folga (≈ DN/2 + 15 %) + 2 cm de parede da caixa
+      /* 23/12/2026: a espera que PASSA do eixo da caixa (a saída da caixa de gordura na linha da rede) encurta até o ramal caber na parede dela; sem isso ficava um joelho de 90° deitado */
+      var sobra = Math.abs(off) + rTubo - rCx, sobraMin = SOBRA_ESPERA;
+      if (rCx > 0 && off < 0 && sobra > 0 && La - sobra > SOBRA_ESPERA) { try { sobraMin = Math.min(SOBRA_ESPERA, HG.faceProduto("pvc_esgoto", "joelho45", dn, "bolsa", 45) + 0.005); } catch (eS) { sobraMin = SOBRA_ESPERA; } sobra += 0.001; W = { x: W.x - ux * sobra, y: W.y + (A.y - W.y) * sobra / La, z: W.z - uz * sobra }; La -= sobra; off += sobra; }   // hid:ok 1 mm de arredondamento
       if (!(rCx > 0) || Math.abs(off) < 1e-3 || Math.abs(off) + rTubo > rCx) return null;
       vx = -uz * sg; vz = ux * sg; Lb = Math.abs(lat); cF = { x: r4(W.x + vx * Lb), z: r4(W.z + vz * Lb) };
-      d = Math.min(CHANFRO_ESPERA, La - SOBRA_ESPERA, Lb / 2); if (!(d * Math.SQRT2 >= need) || d <= 0) return null;
+      d = Math.min(CHANFRO_ESPERA, La - sobraMin, Lb / 2); if (!(d * Math.SQRT2 >= need) || d <= 0) return null;
     }
     /* nada do esgoto/ventilação deriva no pedaço da espera que sai (os últimos d + 5 cm, na mesma altura) */
     var meio = trs.some(function (u) { return u.id !== t.id && (u.sistema === "esgoto" || u.sistema === "ventilacao") && [u.p1, u.p2].some(function (q) { var s2 = ((q.x - A.x) * ux + (q.z - A.z) * uz); return s2 > La - d - 0.05 && s2 < Math.max(La, Le) - 0.01 && Math.abs((q.x - A.x) * uz - (q.z - A.z) * ux) < 0.05 && Math.abs(q.y - (A.y + (W.y - A.y) * s2 / La)) < 0.1; }); });   // hid:ok 1 cm / 5 cm / 10 cm
@@ -240,7 +279,7 @@
             { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: cF.x, y: yFim, z: cF.z }, rede: redeId, redeParte: "ramal" }];
   }
   /* DESVIO DE 45° PARA A CAIXA FORA DO EIXO (F8, 29/11/2026): a espera do ambiente tem rumo certo (0°/45°/90°) mas a entrada da caixa fica ao lado do prolongamento dela (a casa térrea: espera em z 7,60, entrada da caixa em z 7,25). A reta emendada saía a 3,4°-4,4° dos eixos; agora a espera segue como o ambiente a deixou, na ponta dela um desvio de 45° (dois joelhos de 45°, o mínimo para deslocar) leva o tubo ao eixo da caixa e dali um trecho reto paralelo à espera entra na caixa. Devolve [desvio, ramal] (novas, apagadas no limpar) com .yFim (a cota na caixa baixa o que o caminho mais longo pede para manter a declividade mínima), ou null. */
-  function desvioEspera(w, c, yFim, dn, estado, redeId, idR) {
+  function desvioEspera(w, c, yFim, dn, estado, redeId, idR, desce) {   /* desce: a queda na espera antes do desvio (0 = sem queda) */
     var trs = arr(estado.instalacoes && estado.instalacoes.trechos), t = trs.filter(function (x) { return x.id === w.trecho; })[0];
     if (!t || t.sistema !== "esgoto" || Number(t.dn) !== Number(dn) || (t.material && t.material !== "pvc_esgoto")) return null;
     var A = w.ponta === "p1" ? t.p2 : t.p1, W = w.ponta === "p1" ? t.p1 : t.p2, La = d2(A, W);
@@ -251,8 +290,8 @@
     if (s < 0.01 || along < s + 0.15) return null;   // hid:ok desvio menor que 1 cm não existe; 15 cm de reta antes da caixa
     var i = BI().declMinDn("esgoto", dn) / 100, nx = -uz * sg, nz = ux * sg;
     var Q = { x: r4(W.x + ux * s + nx * s), z: r4(W.z + uz * s + nz * s) }, hip = s * Math.SQRT2, rest = d2(Q, c);
-    var yQ = chao4(W.y - i * hip), yF = Math.min(yFim, chao4(yQ - i * rest));
-    var d = { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: W.x, y: W.y, z: W.z }, p2: { x: Q.x, y: yQ, z: Q.z }, rede: redeId, redeParte: "ramal" };
+    var yW = desce > EPS ? chao4(W.y - desce) : W.y, yQ = chao4(yW - i * hip), yF = Math.min(yFim, chao4(yQ - i * rest));
+    var d = { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: W.x, y: yW, z: W.z }, p2: { x: Q.x, y: yQ, z: Q.z }, rede: redeId, redeParte: "ramal" };
     var r = { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: yQ, z: Q.z }, p2: { x: c.x, y: yF, z: c.z }, rede: redeId, redeParte: "ramal" };
     var out = [d, r]; out.yFim = yF; return out;
   }
@@ -355,6 +394,17 @@
     var tipoCx = CIr && CIr.TIPOS && CIr.TIPOS[par.tipoCaixa || L0.tipoCaixa] ? (par.tipoCaixa || L0.tipoCaixa) : "alvenaria", tampaCx = (par.tampa || L0.tampa) === "ferro" ? "ferro" : "concreto", ehPvc = tipoCx === "pvc300";
     var escCx = !ehPvc && CIr && CIr.escolher ? CIr.escolher(tipoCx, 0, tampaCx) : null, lajeCx = escCx && escCx.desenho ? num(escCx.desenho.tampa_m, 0) : 0;
     function yMaxCaixa(dn, yT) { return yMaxEntrada(par, dn, yT, L0); }
+    /* a queda que as duas conexões pedem. Queda de ~35 a 65 cm: o motor põe CURVA LONGA nas duas pontas (perna de 34 cm em DN 100) e elas pediriam até 25 cm a mais de vala — aí não aprofunda, avisa */
+    var avisouQueda = {};
+    function caber(w, c, y0, desce, i, L, dn) {
+      var falta = faltaNaQueda(w, c, y0, desce, i, L, dn, estado); if (!(falta > 0)) return desce;
+      if (falta > geo(par, "aprofundaMax") + EPS) {
+        if (!avisouQueda[w.trecho]) aviso("a queda de " + f2(desce) + " m na espera " + w.trecho + " não comporta as duas curvas longas DN " + dn + " (faltam " + f2(falta) + " m): troque por joelho 90° ou aprofunde o ramal", [w.trecho], { tipo: "ajustar", ids: [w.trecho] });
+        avisouQueda[w.trecho] = 1; return desce;
+      }
+      decide("rede.caixas.cota", "A queda do ramal da espera " + w.trecho + " foi de " + f2(desce) + " para " + f2(desce + falta) + " m para caber entre os dois joelhos DN " + dn + ".");
+      return desce + falta;
+    }
     cx.forEach(function (c, ci) {
       c.id = redeId + "-ci" + (ci + 1);
       c.esperas.forEach(function (w) {
@@ -362,10 +412,10 @@
         var cr = cruzamentos({ x: w.x, y: y0, z: w.z }, { x: c.x, y: y0 - i * L, z: c.z }, rr(dn), BL.lista);
         var desce = 0;
         cr.forEach(function (q) { var yq = y0 - i * L * q.t; if (modo === "por_baixo" && yq > req(q, dn) + EPS) desce = Math.max(desce, yq - req(q, dn)); });
-        var yMx = yMaxCaixa(dn, c.yT), descCx = chao4(y0 - desce - i * L) > yMx + EPS ? chao4(y0 - desce - i * L) - yMx : 0;
+        var descViga = desce, yMx = yMaxCaixa(dn, c.yT), descCx = chao4(y0 - desce - i * L) > yMx + EPS ? chao4(y0 - desce - i * L) - yMx : 0;
         if (descCx > EPS) { desce += descCx; decide("rede.caixas.cota", "Ramal da espera " + w.trecho + " desce " + f2(descCx) + " m na espera para entrar no CORPO da caixa de inspeção " + c.id + " (a caixa do fabricante não fica mais rasa que corpo + tampa)."); }
+        if (desce > EPS) desce = caber(w, c, y0, desce, i, L, dn);
         var idR = redeId + "-r" + (++nR), yIni = chao4(y0 - desce), yFim = chao4(yIni - i * L);
-        if (desce > EPS) novas.push({ op: "trecho", id: idR + "v", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: y0, z: w.z }, p2: { x: w.x, y: yIni, z: w.z }, rede: redeId, redeParte: "ramal" });
         /* ⚠ SEM LUVA NA ESPERA (05/11/2026, pedido do Rogério "nenhuma conexão a mais"; critério economia.luva; PADROES-PROJETO-RA R-A1:
            declividade constante; R-E12: no enterrado, emenda só em caixa): a espera do ambiente que já aponta para a caixa (mesmo rumo,
            mesmo DN, sem descida) não ganha um 2º tubo emendado nela — o MESMO tubo segue até a caixa (um trecho, da origem da espera) */
@@ -374,13 +424,28 @@
            chega perpendicular ao ramal (a saída da caixa de gordura, o pé do tubo de queda, a espera do tanque) vira 2 × 45° — a espera encurta
            d (devolvida no limpar, como a emenda) e um desvio de 45° liga a espera ao ramal */
         var chf = !emenda && desce <= EPS ? (chanfroEspera(w, c, yFim, dn, estado, ops, redeId, idR, ehPvc ? 0.15 : 0.30) || desvioEspera(w, c, yFim, dn, estado, redeId, idR)) : null;
+        /* o ramal como vai ficar (emenda, desvio ou reta) contra os outros tubos; cruzou → desce na espera e o desvio de 45° sai já na cota de baixo. Repete: por baixo pode haver outro */
+        for (var vz = 0; vz < 4; vz++) {   // hid:ok no máximo 4 tubos empilhados no caminho
+          var ct = desceDosTubos(emenda ? [{ p1: { x: w.x, y: y0, z: w.z }, p2: emenda.p2 }] : chf ? chf : [{ p1: { x: w.x, y: yIni, z: w.z }, p2: { x: c.x, y: yFim, z: c.z } }], w, c, dn, estado, redeId, geo(par, "folgaTubo")); if (!(ct.desce > EPS)) break;
+          desce = caber(w, c, y0, desce + ct.desce, i, L, dn); yIni = chao4(y0 - desce); yFim = chao4(yIni - i * L);
+          emenda = null; chf = desvioEspera(w, c, yFim, dn, estado, redeId, idR, desce);
+          decide("rede.ramal.cruzamento", "Ramal da espera " + w.trecho + " desce " + f2(desce) + " m na espera para passar por baixo de " + ct.ids.join(", ") + ".");
+        }
+        /* ⚠ A QUEDA CURTA NA ESPERA É RAMAL (23/12/2026): sem a marca, o vertical virava "tubo de queda" no cálculo (a espera chega no topo dele) e saía o erro falso
+           "tubo de queda sem ventilação primária no topo" numa descida de 11 cm enterrada. Da altura de tubo de queda para cima (HidPrumadas.K) segue a régua de sempre. */
+        var HPq = dep("HidPrumadas", "./hidprumadas.js"), qMin = num(HPq && HPq.K && HPq.K.quedaMin_m, 0);
+        if (desce > EPS) {
+          var tv = { op: "trecho", id: idR + "v", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: y0, z: w.z }, p2: { x: w.x, y: yIni, z: w.z }, rede: redeId, redeParte: "ramal" };
+          if (desce < qMin - EPS) tv.aplicacao = "ramal";
+          novas.push(tv);
+        }
         if (emenda) { idR = emenda.id; novas.push(emenda); }
         else if (chf) { chf.forEach(function (o) { novas.push(o); }); if (chf.yFim != null) yFim = chf.yFim; }
         else novas.push({ op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: w.x, y: yIni, z: w.z }, p2: { x: c.x, y: yFim, z: c.z }, rede: redeId, redeParte: "ramal" });
         if (modo === "atravessar") cr.forEach(function (q) { interf(q, idR, dn); });
         cotaCaixa[ci].entradas.push(yFim);
-        out.ramais.push({ id: idR, espera: w.trecho, caixa: c.id, dn: dn, comprimento: r4(L), descida: r4(desce), descidaCaixa: r4(descCx), cruza: cr.map(function (q) { return q.b.id; }) });
-        if (desce > EPS) decide("rede.baldrame.por_baixo", "Ramal " + idR + " (espera " + w.trecho + ") desce " + f2(desce) + " m na espera para passar " + f2(geo(par, "folgaBaldrame")) + " m abaixo da viga " + cr.map(function (q) { return q.b.id; }).join(", ") + ".");
+        out.ramais.push({ id: idR, espera: w.trecho, caixa: c.id, dn: dn, comprimento: r4(L), descida: r4(desce), descidaCaixa: r4(descCx), descidaViga: r4(descViga), cruza: cr.map(function (q) { return q.b.id; }) });
+        if (desce > EPS && cr.length) decide("rede.baldrame.por_baixo", "Ramal " + idR + " (espera " + w.trecho + ") desce " + f2(desce) + " m na espera para passar " + f2(geo(par, "folgaBaldrame")) + " m abaixo da viga " + cr.map(function (q) { return q.b.id; }).join(", ") + ".");
       });
     });
     var dnCol = Math.max.apply(null, [dnMin || 0].concat(esperas.map(function (w) { return num(w.dn, 0); })));
@@ -483,7 +548,7 @@
     return out;
   }
 
-  var HidRede = { VERSAO: 1, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera,  linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
+  var HidRede = { VERSAO: 1, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera, desceDosTubos: desceDosTubos, faltaNaQueda: faltaNaQueda,  linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
   global.HidRede = HidRede;
   if (typeof module !== "undefined" && module.exports) module.exports = HidRede;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

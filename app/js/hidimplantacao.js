@@ -33,7 +33,7 @@
 
   /* ⚠ GEOMETRIA / CRITÉRIO DE PROJETO (não é norma) — trocável em parametros */
   var GEO_IMP = {
-    afastamentoCaixaGordura: 0.35,   // hid:ok a caixa de gordura junto à parede da cozinha: eixo a 0,35 m da face (a de inspeção, no eixo do corredor, fica mais longe — a saída da gordura chega nela fora da parede dela)
+    afastamentoCaixaGordura: 0.45,   // hid:ok (23/12/2026: era 0,35, medido para a caixa de 300 mm; a da ficha Tigre tem 392 mm nos bocais e o ramal da pia ficava com 13 mm para duas bolsas de 20) a caixa de gordura junto à parede da cozinha: eixo a 0,45 m da face (a de inspeção, no eixo do corredor, fica mais longe — a saída da gordura chega nela fora da parede dela)
     afastamentoCaixa: 1.0,   // hid:ok Rogério/coordenação (18/10/2026): sem lote, a caixa fica 1,0 m para fora da face da parede externa (eixo da caixa); editável
     margemLote: 0.30,        // hid:ok com lote: a borda da caixa fica a pelo menos isto da divisa
     folgaParede: 0.10,       // hid:ok a borda da caixa a pelo menos isto da face da parede (fundação/baldrame não comprometida — confirmar com o estrutural)

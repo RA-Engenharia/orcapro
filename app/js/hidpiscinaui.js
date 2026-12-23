@@ -305,20 +305,28 @@
       HD.gerar._piscina = true;
     }
     var HPr = global.HidPranchas;
+    /* as folhas PIS entram no fim do conjunto, qualquer que seja o caminho que gerou as outras */
+    function juntarPis(out, modelo, opcoes) {
+      try {
+        var R = U._rede(), D = dep("HidPiscinaDoc");
+        if (out && out.ok && out.folhas && R && D && modelo && modelo.estado) {
+          var o = opcoes || {}, r = D.pranchas(modelo.estado, R, { obra: o.obra, responsavel: o.responsavel, registro: o.registro, empresa: o.empresa, logo: o.logo, avaliarFam: modelo.avaliarFam, revisao: out.revisao, formato: out.folhas[0] && out.folhas[0].formato });
+          if (r.ok) { out.folhas = out.folhas.concat(r.folhas); out.avisos = arr(out.avisos).concat(r.avisos); }
+        }
+      } catch (e) { if (out && out.avisos) out.avisos.push("piscina: " + (e && e.message ? e.message : e)); }
+      return out;
+    }
     if (HPr && HPr.gerar && !HPr.gerar._piscina) {
       var p0 = HPr.gerar;
-      HPr.gerar = function (resultado, modelo, opcoes) {
-        var out = p0.apply(this, arguments);
-        try {
-          var R = U._rede(), D = dep("HidPiscinaDoc");
-          if (out && out.ok && R && D && modelo && modelo.estado) {
-            var o = opcoes || {}, r = D.pranchas(modelo.estado, R, { obra: o.obra, responsavel: o.responsavel, registro: o.registro, empresa: o.empresa, logo: o.logo, avaliarFam: modelo.avaliarFam, revisao: out.revisao, formato: out.folhas[0] && out.folhas[0].formato });
-            if (r.ok) { out.folhas = out.folhas.concat(r.folhas); out.avisos = arr(out.avisos).concat(r.avisos); }
-          }
-        } catch (e) { if (out && out.avisos) out.avisos.push("piscina: " + (e && e.message ? e.message : e)); }
-        return out;
-      };
+      HPr.gerar = function (resultado, modelo, opcoes) { return juntarPis(p0.apply(this, arguments), modelo, opcoes); };
       HPr.gerar._piscina = true;
+    }
+    /* ⚠ 23/12/2026 — O BOTÃO "GERAR PRANCHAS" PERDIA A PISCINA. Desde a barra de porcentagem (16/12) a tela chama gerarPassos, que usa o gerar INTERNO
+       do módulo e não passava por este gancho: o conjunto saía sem nenhuma folha PIS e sem aviso. Os dois caminhos têm de passar por aqui. */
+    if (HPr && HPr.gerarPassos && !HPr.gerarPassos._piscina) {
+      var pp0 = HPr.gerarPassos;
+      HPr.gerarPassos = function (resultado, modelo, opcoes) { return pp0.apply(this, arguments).then(function (out) { return juntarPis(out, modelo, opcoes); }); };
+      HPr.gerarPassos._piscina = true;
     }
   }
   ganchos();

@@ -20,7 +20,7 @@
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
   function r4(v) { return Math.round(v * 10000) / 10000; }   // hid:ok 4 casas do biminst
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }   // hid:ok formatação
-  var GEO = { afastamentoAgua: 0.10, encostoFachada: 0.02, passoBusca: 0.15, tentativas: 200, alturaSaida: 3.50, alcanceContorno: 200, frenteVao: 2 };   // hid:ok geometria de desenho (m): 10 cm livres da água/peças (o mesmo critério do auditor), 2 cm da face, passos de 15 cm, até 200 posições por subcoletor, saída a 3,50 m (GEO_AMB.alturaSaidaVentilacao), semirreta de 200 m para o contorno
+  var GEO = { afastamentoAgua: 0.10, encostoFachada: 0.02, passoBusca: 0.15, tentativas: 200, alturaSaida: 3.50, alcanceContorno: 200, frenteVao: 2, livreOutraVent: 0.03, entreTes: 0.30 };   // hid:ok 3 cm livres de outra ventilação; 30 cm entre dois tês DN 100 (faces + bolsas); geometria de desenho (m): 10 cm livres da água/peças (o mesmo critério do auditor), 2 cm da face, passos de 15 cm, até 200 posições por subcoletor, saída a 3,50 m (GEO_AMB.alturaSaidaVentilacao), semirreta de 200 m para o contorno
 
   function regraDn100() {
     var NN = dep("HidNormas", "./hidnormas.js"); if (!NN || !NN.consulta) return null;
@@ -148,11 +148,29 @@
       if (t.sistema !== "ventilacao" || !t.p1) return false;
       var sub = es.filter(function (o) { var L = d2(o.p1, o.p2); if (!(L > 0)) return false; var s = ((t.p1.x - o.p1.x) * (o.p2.x - o.p1.x) + (t.p1.z - o.p1.z) * (o.p2.z - o.p1.z)) / L; if (s <= TOL || s >= L - TOL) return false; var q = sobre(o, s); return d2(q, t.p1) <= TOL && Math.abs(q.y - t.p1.y) <= TOL; })[0];
       if (!sub) return false;
-      var a = avaliar(sub, { x: t.p1.x, y: t.p1.y, z: t.p1.z }); if (!a.ok || a.frente) return false;   /* na frente da janela: procura outro lugar (não havendo, a busca devolve o mesmo) */
+      var a = avaliar(sub, { x: t.p1.x, y: t.p1.y, z: t.p1.z }); if (!a.ok || a.frente || !teCabe(a)) return false;   /* na frente da janela: procura outro lugar (não havendo, a busca devolve o mesmo) */
       mantido = { velho: t, a: a }; return true;
     });
 
-    var melhor = null, motivos = {}, candidatos = 0;
+    /* ⚠ O TÊ TEM DE CABER ENTRE AS CONEXÕES DO SUBCOLETOR (23/12/2026): na casa completa o pé caiu a 7 cm da junção da ponta do ramal, que pede 27 cm, e as peças ficavam uma dentro
+       da outra. Mesma régua do auditor (HidEncaixe.passantes). Sem o motor, não reprova ninguém. */
+    var HE = dep("HidEncaixe", "./hidencaixe.js"), HGe = dep("HidGeo", "./biminstgeo.js");
+    function teCabe(a) {
+      if (!HE || !HE.passantes || !HGe || d2(a.P, a.t.p2) <= 3 * TOL) return true;   // hid:ok na boca da caixa não há tê
+      /* outra ventilação: nem o tubo dela no caminho, nem a tomada dela encostada nesta (dois tês no mesmo ponto passavam na régua, um dentro do outro) */
+      if (Tsem.some(function (o) {
+        if (o.sistema !== "ventilacao" || !o.p1 || !o.p2) return false;
+        if (String(o.tomada) === String(a.t.id) && Math.min(d2(o.p1, a.P), d2(o.p2, a.P)) < GEO.entreTes) return true;
+        return distSegSeg(a.P, a.topo, o.p1, o.p2) < raio100 + num(o.dn, 0) / 2000 + GEO.livreOutraVent;   // hid:ok DN mm → raio m
+      })) return false;
+      function junto(p, o) { return [o.p1, o.p2].some(function (q) { return d2(p, q) <= TOL && Math.abs(num(p.y, 0) - num(q.y, 0)) <= TOL; }); }
+      function op(o) { var n = {}; Object.keys(o).forEach(function (k) { n[k] = o[k]; }); n.op = "trecho"; return n; }
+      var perto = Tsem.filter(function (o) { return o === a.t || ((o.sistema === "esgoto" || o.sistema === "ventilacao") && o.p1 && o.p2 && (junto(a.t.p1, o) || junto(a.t.p2, o) || String(o.tomada) === String(a.t.id))); }).map(op);
+      perto.push({ op: "trecho", id: "vprim-teste", sistema: "ventilacao", material: "pvc_esgoto", dn: dn100, p1: a.P, p2: a.topo, tomada: a.t.id, continua: "p1" });
+      var P = null; try { P = HE.passantes(perto, { BimInst: BI, HidGeo: HGe, avaliarFam: e.avaliarFam }); } catch (eP) { P = null; }
+      return !P || !P.some(function (q) { return q.trecho === String(a.t.id) && Math.hypot(q.no.x - a.P.x, q.no.z - a.P.z) <= TOL && q.folga < -1e-6; });   // hid:ok tolerância numérica
+    }
+    var melhor = null, motivos = {}, candidatos = 0, aceitos = [];
     if (mantido) melhor = mantido.a;
     else es.forEach(function (t) {
       /* ⚠ (revisão 21/12, item A) TODAS as posições de TODOS os subcoletores DN 100 (antes: só a ponta de jusante, 8 passos, a primeira que servisse) */
@@ -176,11 +194,26 @@
         candidatos++;
         var a = avaliar(t, sobre(t, s));
         if (!a.ok) { motivos[a.motivo.replace(/[\d,]+ cm/, "").replace(/ \S+$/, "")] = a.motivo; return; }
+        aceitos.push(a);
+      });
+    });
+    function escolher(lista) {
+      var melhor = null;
+      lista.forEach(function (a) {
         /* a melhor: a mais encostada na fachada (o tubo corre junto da parede), depois a de maior folga */
         if (melhor && !!a.frente !== !!melhor.frente) { if (!a.frente) melhor = a; return; }
         if (!melhor || a.encosto < melhor.encosto - TOL || (Math.abs(a.encosto - melhor.encosto) <= TOL && a.folga > melhor.folga)) melhor = a;
       });
-    });
+      return melhor;
+    }
+    if (!mantido && aceitos.length) {
+      /* da melhor para a pior, a primeira em que o tê cabe; nenhuma cabe → a melhor de antes, com o recado */
+      var resta = aceitos.slice(), cand;
+      while (!melhor && (cand = escolher(resta))) { if (teCabe(cand)) melhor = cand; else resta.splice(resta.indexOf(cand), 1); }
+      if (melhor && melhor.frente) { var semVao = escolher(aceitos); if (!semVao.frente) melhor = semVao; }
+      if (!melhor) melhor = escolher(aceitos);
+      if (!teCabe(melhor)) melhor.aperto = true;
+    }
     if (!melhor) {
       velhos.forEach(apagarVelho);
       var mv = Object.keys(motivos).map(function (k) { return motivos[k]; });
@@ -205,6 +238,7 @@
     out.ok = true; out.mantido = !!mantido;
     out.texto = "TVP — tubo ventilador primário DN " + dn100 + " (NBR 8160 4.3.11): " + (mantido ? "mantido no lugar anterior, " : "") + (naCaixa ? "nasce na caixa de inspeção, na boca do subcoletor DN " + num(melhor.t.dn, dn100) + ", em (" : "nasce no subcoletor DN " + num(melhor.t.dn, dn100) + " do lado de fora em (") + f2(melhor.P.x) + "; " + f2(melhor.P.z) + "), sobe encostado à fachada até o terminal a " + f2(melhor.topo.y) + " m; " + f2(melhor.folga * 100) + " cm livres da água e das peças. " + (tv ? "Terminal a " + f2(topoTerm) + " m: " + tv.origem + "." : "Terminal na saída da ventilação; a altura acima da cobertura não foi conferida.");
     var pend = [];
+    if (melhor.aperto) pend.push("TVP: o tê do tubo ventilador não cabe entre as conexões do subcoletor " + melhor.t.id + " em nenhum lugar livre — alongue o subcoletor ou afaste a caixa de inspeção");
     if (melhor.frente) pend.push("TVP: o tubo sobe na frente da janela ou porta " + melhor.frente + ", porque nenhum outro ponto do subcoletor serve — mude a saída do esgoto de lugar ou confirme");
     if (!tv) pend.push("TVP: não consegui conferir a altura do terminal acima da cobertura (NBR 8160 4.3.6) — confira à mão");
     else if (tv.pend) pend.push("TVP: " + tv.pend.motivo);

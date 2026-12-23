@@ -149955,6 +149955,14 @@ direta = global.HidMao.ligarParede(est, ctx.famAval, A, Bp, { sistema: c.sistema
 opTrecho: function (a, b) { var cf = selfD.cfg; selfD.cfg = cfgD; var o9 = selfD._opTrecho(a, b, []); selfD.cfg = cf; return o9; } });
 } catch (eD) { direta = { ok: false, erro: eD.message }; }
 }
+var TB = { ponta: 1, meio: 1, vertical: 1 };
+if (o5.soPrimeira && !refOpc && global.HidMao && global.HidMao.ligarTubos && /^agua_/.test(String(c.sistema)) && TB[A.tipo] && TB[Bp.tipo] && String(A.trecho) !== String(Bp.trecho)) {
+var selfT = this, rT = null;
+try { rT = global.HidMao.ligarTubos(est, ctx.famAval, A, Bp, { sistema: c.sistema, material: c.material, dn: c.dn, prefixo: "lt" + (Date.now() % 100000) + "-", opTrecho: function (a, b) { return selfT._opTrecho(a, b, []); } }); } catch (eT) { rT = { ok: false, erro: eT.message }; }
+if (!rT.ok) return { ok: false, erro: rT.erro };
+if (L.medirOpcoes) L.medirOpcoes(est, [rT], []);
+return { ok: true, opcoes: [rT] };
+}
 if (A.tipo === "vertical" && !(direta && direta.ok) && !refOpc) return null;
 var tubo = { ponta: 1, meio: 1, vertical: 1 };
 if (/^agua_/.test(String(c.sistema)) && tubo[A.tipo] && tubo[Bp.tipo] && !refOpc) return null;
@@ -149994,8 +150002,8 @@ var o = g.opcoes[g.i];
 try { b.editarPreviaInst(o.ops); } catch (e) {}
 try { this._setasPrevia(o.ops); } catch (eS) {}
 var t = "Ligar A → B: opção " + (g.i + 1) + " de " + g.opcoes.length + " — " + o.nome + (this._cantoMsg || "") + ", " + fmt(o.comprimento, 2) + " m" + this._txtProlong(o) + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") +
-". Clique ou Enter confirma" + (g.opcoes.length > 1 ? "; Tab troca de opção" : "") + "; Esc cancela.";
-if (o.refLinha != null) t = o.nome + ", " + fmt(o.comprimento, 2) + " m" + this._txtProlong(o) + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") + " — Tab: outras rotas (" + (g.opcoes.length - 1) + "), Enter: confirma, Esc cancela.";
+". Clique, Espaço ou Enter confirma" + (g.opcoes.length > 1 ? "; Tab troca de opção" : "") + "; Esc cancela.";
+if (o.refLinha != null) t = o.nome + ", " + fmt(o.comprimento, 2) + " m" + this._txtProlong(o) + (o.avisos.length ? " (" + o.avisos.length + " aviso(s): " + o.avisos.join("; ") + ")" : "") + " — Tab: outras rotas (" + (g.opcoes.length - 1) + "), Espaço ou Enter: confirma, Esc cancela.";
 status(t); try { g.ctx.hint(t); } catch (eH) {}
 },
 _txtProlong: function (o) { var p = o && o.comprimentoProlongamento; return p > 0.005 ? " de tubo novo + " + fmt(p, 2) + " m prolongando tubo existente" : ""; },
@@ -150039,7 +150047,7 @@ if (c.sistema !== "esgoto") {
 if (!this._sugCache.conectores) { var Ic = BI(), lc = []; try { lc = Ic && Ic.conectoresDoEstado ? Ic.conectoresDoEstado(ed.estado, ctx.famAval || ctx.avaliarFam) : []; } catch (eC) { lc = []; } this._sugCache.conectores = lc || []; }
 conAg = this._sugCache.conectores;
 }
-var cands = HS.candidatos(ed.estado, pa.A, { sistema: c.sistema, dn: c.dn, excluir: excl, cursor: cur, conectores: conAg });
+var cands = HS.candidatos(ed.estado, pa.A, { sistema: c.sistema, dn: c.dn, excluir: excl, cursor: cur, conectores: conAg, cache: this._sugCache });
 var esc = HS.escolher(cands, pa.A, cur); if (!esc) { this.sugestaoLimpar(); return null; }
 var ch = HS.chave(pa.A, esc.alvo), sg = this._sug;
 if (sg && sg.chave === ch && sg.ver === ver) return sg;
@@ -150072,7 +150080,7 @@ _sugAvisar: function () {
 var s = this._sug; if (!s || s.pendente || this._sugAvisado === s.chave) return; this._sugAvisado = s.chave;
 var temVent = (s.segs || []).some(function (q) { return q.sistema === "ventilacao"; });
 var t = s.opcao ? "Sugestão até " + s.rot + ": " + s.opcao.nome + ", " + fmt(s.opcao.comprimento, 2) + " m" + this._txtProlong(s.opcao) + " (tracejado)" + (temVent ? " — com a VENTILAÇÃO da caixa sifonada" + (s.opcao.comprimentoVentilacao > 0 ? " (+ " + fmt(s.opcao.comprimentoVentilacao, 2) + " m)" : "") + " (subida tracejada em verde)" : "") +
-". Enter aceita o caminho inteiro; clique para seguir à mão; leve o cursor a outro destino para trocar."
+". Espaço ou Enter aceita o caminho inteiro; clique para seguir à mão; leve o cursor a outro destino para trocar."
 : "Sem caminho sugerido até " + s.rot + ": " + String(s.erro || "").replace(/^Ligar A → B: /, "").replace(/\. Seguindo ponto a ponto\.$/, "") + ". Siga à mão.";
 status(t);
 },
@@ -150180,6 +150188,16 @@ if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.f
 if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); BimInstUI.cancelarLinhaRef(); return; }
 }
 var HSk = global.HidSugestao;
+var esp = (ev.key === " " || ev.code === "Space") && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey;
+if (esp && (BimInstUI._sug || BimInstUI._ligacao)) {
+if (!HSk || !HSk.enterLivre || !HSk.enterLivre(ev, typeof document !== "undefined" ? document : (global.document || null), true)) return;
+ev.preventDefault(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); else ev.stopPropagation();
+if (ev.repeat) return;
+if (BimInstUI._ligacao) { BimInstUI.confirmarLigacao(); return; }
+if (BimInstUI._sug.pendente) { if (BimInstUI._sugTimer) { try { clearTimeout(BimInstUI._sugTimer); } catch (eT) {} BimInstUI._sugTimer = 0; } BimInstUI.sugestaoCalcular(); }
+if (!BimInstUI.sugestaoAceitar() && !BimInstUI._sugMotivo && BimInstUI._sug) { BimInstUI._sugAvisado = null; BimInstUI._sugAvisar(); }
+return;
+}
 if (!BimInstUI._ligacao && ev.key === "Enter" && BimInstUI._sug && BimInstUI._sug.opcao && !ev.ctrlKey && !ev.altKey && HSk && HSk.enterLivre && HSk.enterLivre(ev, typeof document !== "undefined" ? document : (global.document || null))) {
 if (BimInstUI.sugestaoAceitar() || BimInstUI._sugMotivo) { ev.preventDefault(); ev.stopPropagation(); return; }
 }
@@ -150535,7 +150553,7 @@ out.push({ id: k.famInst, malhas: [m], marcador: true });
 try { this._malhasP12Master(R, famAval, THREE).forEach(function (x) { out.push(x); }); } catch (eP12) {}
 var PAP = { IFCVALVE: "acessorio" };
 var sisId = {}; ["trechos", "conexoes", "pecas", "acessorios"].forEach(function (g) { (R && R[g] || []).forEach(function (x) { if (x && x.id != null && x.sistema) sisId[String(x.id)] = x.sistema; }); });
-out.forEach(function (el) { if (el.marcador) return; var pp = PAP[el.ifc] || (/SEGMENT$/.test(el.ifc || "") ? "tubo" : (/FITTING$/.test(el.ifc || "") ? "conexao" : "peca")), ss = sisId[String(el.id)] || null; el.malhas.forEach(function (mm) { mm.userData.instPapel = pp; if (ss) mm.userData.instSis = ss; }); });
+out.forEach(function (el) { if (el.marcador) return; var pp = PAP[el.ifc] || (/SEGMENT$/.test(el.ifc || "") ? "tubo" : (/FITTING$/.test(el.ifc || "") ? "conexao" : "peca")), ss = sisId[String(el.id)] || null; el.malhas.forEach(function (mm) { mm.userData.instPapel = pp; mm.userData.instTr = String(el.id); if (ss) mm.userData.instSis = ss; }); });
 try { this._malhasReferencia(st, THREE).forEach(function (x) { out.push(x); }); } catch (eRf) {}
 this._ultimaRede = R;
 return out;
@@ -150937,7 +150955,7 @@ try { this._malhasReferencia(st, THREE).forEach(function (x) { out.push(x); }); 
 try {
 var sisIdP = {}; ["trechos", "conexoes", "pecas", "acessorios"].forEach(function (g) { (R && R[g] || []).forEach(function (x) { if (x && x.id != null && x.sistema) sisIdP[String(x.id)] = x.sistema; }); });
 out.forEach(function (el) { if (!el || el.marcador) return; var id = String(el.id), ss = sisIdP[id]; if (!ss && id.lastIndexOf("-") > 0) ss = sisIdP[id.slice(0, id.lastIndexOf("-"))];
-if (ss) (el.malhas || []).forEach(function (mm) { if (mm && mm.userData && !mm.userData.instSis) mm.userData.instSis = ss; }); });
+if (ss) (el.malhas || []).forEach(function (mm) { if (mm && mm.userData) { if (!mm.userData.instSis) mm.userData.instSis = ss; mm.userData.instTr = sisIdP[id] ? id : id.slice(0, id.lastIndexOf("-")); } }); });
 } catch (eSis) {}
 this._ultimaRede = R;
 if (nivel === "alto") { try { this._avisoPeso(out); } catch (eAv) {} }

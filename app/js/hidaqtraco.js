@@ -133,6 +133,10 @@
     function ptsDe(id) { if (ptsCache[id]) return ptsCache[id]; var f = famPorId[String(id)]; ptsCache[id] = f ? K._int.conectores(avaliarFam, f).map(function (c) { return { x: c.x, y: c.y, z: c.z }; }) : []; return ptsCache[id]; }   /* {a, b, r, sistema, id} dos trechos que este traçado já pôs */
 
     /* ---------- conferências (a folga física entre geratrizes; o tubo não entra em louça/equipamento) */
+    /* ⚠ A LIGAÇÃO DO AQUECEDOR QUE SÓ CRUZA O ESGOTO (23/12/2026, boiler sobre a espera da máquina de lavar): o afastamento de tubos em paralelo valia também no cruzamento, a
+       alimentação passava a 9 cm da espera e era recusada — a casa inteira ficava sem água quente. Só quando nenhum lugar atende o afastamento, uma 2ª passada aceita o cruzamento
+       em ângulo com a folga física (baseAquecedor), e o traçado avisa. */
+    var cruzaFolga = false;
     function conflito(a, b, r, mesmoAp) {
       var todos = existentes.concat(novos);
       for (var i = 0; i < todos.length; i++) {
@@ -154,7 +158,7 @@
         if (Math.min(a.x, b.x) - r - T.r - afast > Math.max(T.a.x, T.b.x) || Math.max(a.x, b.x) + r + T.r + afast < Math.min(T.a.x, T.b.x) || Math.min(a.z, b.z) - r - T.r - afast > Math.max(T.a.z, T.b.z) || Math.max(a.z, b.z) + r + T.r + afast < Math.min(T.a.z, T.b.z) || Math.min(a.y, b.y) - r - T.r - afast > Math.max(T.a.y, T.b.y) || Math.max(a.y, b.y) + r + T.r + afast < Math.min(T.a.y, T.b.y)) continue;
         /* água quente × esgoto/ventilação: o afastamento (livre), salvo as ligações do MESMO aparelho — a louça manda (como no HidRota) */
         /* a ventilação (ar) que CRUZA (não corre junto) só pede a folga física: o afastamento é de tubos em paralelo */
-        if (OUTROS_LIQ[T.sistema] && !(mesmoAp && mesmoAp(T)) && !(T.sistema === "ventilacao" && !paralelos(a, b, T.a, T.b))) req = afast;
+        if (OUTROS_LIQ[T.sistema] && !(mesmoAp && mesmoAp(T)) && !((cruzaFolga || T.sistema === "ventilacao") && !paralelos(a, b, T.a, T.b))) req = afast;
         if (segSeg(a, b, T.a, T.b) - r - T.r < req - FOLGA_LIMITE) return { com: T.id, sistema: T.sistema };
       }
       for (var j = 0; j < vols.length; j++) {
@@ -285,8 +289,11 @@
          além do corpo); (2) sem esse vão (a bancada logo embaixo), no toco da saída no entreforro, logo acima do aquecedor — o toco cresce o
          registro + duas margens e a raiz da distribuição vai junto */
       var modoRg = 1, Lst = Math.ceil(dQ / G.passo) * G.passo;
-      for (var tent = 0; tent < 2 && !eLat; tent++) {
-      if (tent === 1) { modoRg = 2; dQ = 0; raiz = { x: r4(eAQ.x - nA.x * (embutir + dL + Lst)), z: r4(eAQ.z - nA.z * (embutir + dL + Lst)) }; s4.p2.x = raiz.x; s4.p2.z = raiz.z; }
+      var raiz0 = { x: raiz.x, z: raiz.z }, dQ0 = dQ;
+      for (var tent = 0; tent < 4 && !eLat; tent++) {   // hid:ok os dois modos do registro, com o afastamento cheio e depois com o cruzamento na folga
+      cruzaFolga = tent >= 2;
+      if (tent === 2) { modoRg = 1; dQ = dQ0; raiz = raiz0; s4.p2.x = raiz.x; s4.p2.z = raiz.z; }
+      if (tent % 2 === 1) { modoRg = 2; dQ = 0; raiz = { x: r4(eAQ.x - nA.x * (embutir + dL + Lst)), z: r4(eAQ.z - nA.z * (embutir + dL + Lst)) }; s4.p2.x = raiz.x; s4.p2.z = raiz.z; }
       for (var kL = 0; kL < camA.length * (NLAT * 2 + 2) && !eLat; kL++) {
         var kk = kL % (NLAT * 2 + 2), prof = camA[Math.floor(kL / (NLAT * 2 + 2))], lado = kk % 2 === 0 ? ladoAF : -ladoAF, off = meiaL + afast + rAF + Math.floor(kk / 2) * G.passo;
         var cP = eixoA({ x: num(fA.x, 0), z: num(fA.z, 0) }, prof), cand = { x: r4(cP.x + tgA.x * lado * off), z: r4(cP.z + tgA.z * lado * off) };
@@ -311,6 +318,8 @@
         }
       }
       }
+      var cruzou = cruzaFolga && !!eLat; cruzaFolga = false;
+      if (cruzou) out.avisos.push({ texto: "Água quente: a ligação do aquecedor " + fA.id + " cruza um tubo de esgoto a menos de " + Math.round(afast * 100) + " cm (cruzamento em ângulo, sem encostar): não havia outro lugar na parede — confira na obra ou afaste o aquecedor", elementos: [String(fA.id)] });
       if (!eLat) { pend("a alimentação de água fria / a saída de água quente do aquecedor " + fA.id + " não acha caminho livre na parede (esbarra em " + (cfA ? cfA.com : "outra parede") + ") — trace à mão", [fA.id].concat(cfA ? [cfA.com] : [])); return null; }
       var yRg = aRG.ok ? r4(pisoDe(fA, A.af) + aRG.valor) : r4((yEsp + yLig) / 2);
       if (yRg - Lr / 2 - mNo < Math.min(yLig, yEsp) || yRg + Lr / 2 + mNo > Math.max(yLig, yEsp)) yRg = r4((yEsp + yLig) / 2);

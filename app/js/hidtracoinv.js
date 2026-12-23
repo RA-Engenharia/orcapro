@@ -1,7 +1,7 @@
 /* =====================================================================
  * hidtracoinv.js — INVARIANTES DO TRAÇADO AUTOMÁTICO (21/12/2026). Motor PURO, ES5, Node-testável.
  *
- * Pedido do Rogério (RT), depois do HID-R00 de 21/12/2026 (banheiro térreo com lavatório + bacia de caixa acoplada e caixa
+ * Pedido de 21/12/2026, depois do HID-R00 de 21/12/2026 (banheiro térreo com lavatório + bacia de caixa acoplada e caixa
  * d'água de 1000 L): "rodou o traçado automático num ambiente com área molhada → OBRIGATORIAMENTE sai com caixa sifonada,
  * ventilação e esgoto em árvore; com caixa d'água, a água fria SEMPRE sai ligada até cada ponto. Se não conseguir, RECUSA
  * com motivo claro — nunca entrega projeto incompleto como se estivesse pronto".

@@ -998,6 +998,8 @@
   };
 
   /* teto de triângulos por família (ver tools/test-hid-geometria.js, que mede e reprova passando disso) */
+  /* o hidrômetro (corpo, relojoaria, porcas, dois registros e o cavalete, tudo em revolução) é peça de 1 por ligação: teto próprio, como o do pressurizador */
+  var TETO_HIDROMETRO = 3200;   // hid:ok teto de desenho 3D do conjunto do hidrômetro
   var TETO_TRIANGULOS = 2000;                                                                                       /* hid:ok teto de desenho 3D por família */
 
   /* geometria de reserva dos metais: cotas do volume envolvente que a forma preenche (a conferir, como antes) */
@@ -2363,7 +2365,7 @@
   function resumo() { return todas().map(function (f) { return { id: f.id, nome: f.nome, tipos: f.tipos.length, aConferir: f.tipos.filter(function (t) { return t.conferir.length; }).length }; }); }
 
   function tiposAtivos(id) { var f = porId(id); return f ? f.tipos.filter(function (t) { return !t.oculta; }) : []; }
-  var HidFamilias = { todas: todas, porId: porId, tiposAtivos: tiposAtivos, ids: ids, paraOpfam: paraOpfam, avisosDoTipo: avisosDoTipo, problemas: problemas, resumo: resumo, TETO_TRIANGULOS: TETO_TRIANGULOS, TETO_CONEXAO_SN: 4800, PSET: PSET, validar: function (id) { return Fam.validar(porId(id)); } };
+  var HidFamilias = { todas: todas, porId: porId, tiposAtivos: tiposAtivos, ids: ids, paraOpfam: paraOpfam, avisosDoTipo: avisosDoTipo, problemas: problemas, resumo: resumo, TETO_HIDROMETRO: TETO_HIDROMETRO, TETO_TRIANGULOS: TETO_TRIANGULOS, TETO_CONEXAO_SN: 4800, PSET: PSET, validar: function (id) { return Fam.validar(porId(id)); } };
   global.HidFamilias = HidFamilias;
   if (typeof module !== "undefined" && module.exports) module.exports = HidFamilias;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

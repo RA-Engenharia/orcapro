@@ -369,12 +369,13 @@
     }
     return "Premissa adotada: a rede pública recebe o ramal predial abaixo da cota " + f(g) + " m (geratriz inferior da saída do coletor), descontada a declividade do ramal até ela. Cota e ponto reais não constam do modelo - confirmar com a concessionária antes da execução.";
   }
+  /* RECOBRIMENTO DO COLETOR ENTERRADO (23/12/2026): os valores são da Tabela B.4 da NBR 17015:2023 (esgoto e drenagem), que vale para a vala no passeio e na via.
+     Dentro do lote a NBR 8160 não dá número: a nota diz isso, em vez de estender a tabela da rua para o quintal. */
+  var NOTA_RECOBRIMENTO = "Recobrimento mínimo do tubo enterrado (NBR 17015:2023, Tabela B.4): 0,80 m sob passeio; 1,00 m sob via pavimentada; 1,20 m sob via de terra. Dentro do lote a NBR 8160 não fixa valor: seguir o fabricante do tubo.";
   /* c.redeExt: a linha da rede (redeExterna()); c.redePag: { k, n, ini, fim } */
   function folhaRedeExterna(c, api) {
     var D = c.D, a = c.geo.area, R = c.redeExt, h = K.letra, pg = c.redePag || { k: 0, n: 1, ini: 0, fim: 1e9 }, L = layoutRede(R, a, api.titulo, api), P = L.P;
-    /* recobrimento mínimo do coletor enterrado: a NBR 7367 (assentamento do tubo de PVC enterrado) não está na biblioteca de normas da RA — fica
-       escrito "a confirmar", nunca um número inventado (pacote 2, 22/12/2026) */
-    var nota = notaLigacao(R) + " Recobrimento mínimo do coletor enterrado: a confirmar (NBR 7367 / NBR 17015).";
+    var nota = notaLigacao(R) + " " + NOTA_RECOBRIMENTO;
     if (pg.k > 0) {
       c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "Continuação dos quadros da rede externa - cotas em m");
       quadrosRede(D, c, api, L, a.x + 4, L.yTop + h * 1.2, pg, a);
@@ -449,7 +450,7 @@
     nosCriticos: nosCriticos, textoNo: textoNo, rotulosDosNos: rotulosDosNos,
     tubosQueda: tubosQueda, uhcPorParte: uhcPorParte, textoTQ: textoTQ, textoUhc: textoUhc,
     numeracaoConexoes: numeracaoConexoes,
-    redeExterna: redeExterna, notaLigacao: notaLigacao, NOTA_RECOBRIMENTO: "Recobrimento mínimo do coletor enterrado: a confirmar (NBR 7367 / NBR 17015).",
+    redeExterna: redeExterna, notaLigacao: notaLigacao, NOTA_RECOBRIMENTO: NOTA_RECOBRIMENTO,
     folhaPontos: folhaPontos, folhaRedeExterna: folhaRedeExterna, _dep: dep
   };
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasAnalista;

@@ -70,10 +70,12 @@
      sempre e a água não tem declividade: o que muda é QUEM liga em quem.
        · saindo do PONTO DA LOUÇA (aparelho) ou de uma peça → o tubo do MESMO sistema: deitado (o ramal — entra com tê, 1º lugar) ou em pé (a
          coluna, 2º lugar). A rota é a do Ligar A → B da água (js/biminstui.js _opcoesLigacao → HidMao.ligarParede: embutida pela parede).
-       · saindo da PONTA de um tubo → os PONTOS DAS LOUÇAS ainda livres do mesmo sistema (o sub-ramal que vai a cada aparelho). Tubo → tubo
-         não: na água a tela liga tubo a tubo à mão (a rota automática levaria à faixa do ramal da parede).
+       · saindo da PONTA de um tubo → os PONTOS DAS LOUÇAS ainda livres do mesmo sistema (o sub-ramal que vai a cada aparelho). E os outros
+         tubos do sistema (abaixo).
      Os pontos das louças vêm de fora (o = { conectores: BimInst.conectoresDoEstado(...) }): o motor não avalia família. Ponto "livre" = sem
-     ponta de tubo do mesmo sistema a menos de G.pontoLigado dele. */
+     ponta de tubo do mesmo sistema a menos de G.pontoLigado dele.
+     23/12/2026 — TUBO → TUBO também: a ponta aberta de outro tubo, o ramal (tê) e a coluna do mesmo sistema, fora da rede em que a partida já está
+     (ligar nela fecharia um anel). A rota é a do HidMao.ligarTubos. */
   var SIS_AGUA = { agua_fria: 1, agua_quente: 1 };
   function ehAgua(sis) { return SIS_AGUA[txt(sis)] === 1; }
   function pontoLigado(ins, c, sis) {
@@ -81,6 +83,23 @@
       if (!t || t.sistema !== sis || !t.p1 || !t.p2) return false;
       return [t.p1, t.p2].some(function (p) { return Math.abs(p.x - c.x) + Math.abs(p.y - c.y) + Math.abs(p.z - c.z) <= G.pontoLigado; });
     });
+  }
+  /* os tubos já ligados ao tubo `id` (ponta com ponta, ponta no corpo do outro ou pelas duas faces do mesmo registro): { idTrecho: 1 }
+     ⚠ O REGISTRO CONTINUA A REDE (revisão de 23/12/2026): ele ocupa o vão entre as duas metades do tubo. Sem unir pelas faces, a rede "acabava"
+     nele e o tracejado oferecia ligar do outro lado: um anel que contorna o registro, e ele deixa de isolar o trecho. */
+  function redeDe(trs, id, sis, acs) {
+    var l = trs.filter(function (t) { return t && t.sistema === sis && t.p1 && t.p2; }), em = {}, fila = l.filter(function (t) { return String(t.id) === String(id); }), T = G.pontoLigado;
+    fila.forEach(function (t) { em[t.id] = 1; });
+    function noTubo(q, t) {
+      var dx = t.p2.x - t.p1.x, dy = t.p2.y - t.p1.y, dz = t.p2.z - t.p1.z, L2 = dx * dx + dy * dy + dz * dz; if (!(L2 > 0)) return false;
+      var s = Math.max(0, Math.min(1, ((q.x - t.p1.x) * dx + (q.y - t.p1.y) * dy + (q.z - t.p1.z) * dz) / L2));
+      return Math.abs(t.p1.x + dx * s - q.x) + Math.abs(t.p1.y + dy * s - q.y) + Math.abs(t.p1.z + dz * s - q.z) <= T;
+    }
+    acs = arr(acs).filter(function (k) { return k && k.sistema === sis && k.a && k.b; });
+    while (fila.length) { var a = fila.pop();
+      acs.forEach(function (k) { if (noTubo(k.a, a) || noTubo(k.b, a)) l.forEach(function (t) { if (!em[t.id] && (noTubo(k.a, t) || noTubo(k.b, t))) { em[t.id] = 1; fila.push(t); } }); });
+       l.forEach(function (t) { if (em[t.id] || !(noTubo(a.p1, t) || noTubo(a.p2, t) || noTubo(t.p1, a) || noTubo(t.p2, a))) return; em[t.id] = 1; fila.push(t); }); }
+    return em;
   }
   function candidatosAgua(estado, A, o, sis) {
     var out = [], ins = (estado && estado.instalacoes) || {}, excl = o.excluir || {}, cur = o.cursor || null;
@@ -94,12 +113,27 @@
         out.push({ alvo: { tipo: "aparelho", famInst: c.famInst, x: c.x, y: c.y, z: c.z, dn: c.dn, parede: c.parede || null, sistema: c.sistema, nome: c.nome },
                    P: { x: c.x, y: num(c.y, 0), z: c.z }, prio: 0, rot: "ponto " + txt(c.nome || "do aparelho") + " (" + txt(c.famInst) + ")" });
       });
-      return out;
+    }
+    /* de tubo: a rede de onde o traço sai não é destino — uma conta por versão do modelo (o.cache), nunca por movimento */
+    var rede = {}, chR = "rede|" + sis + "|" + txt(A.trecho);
+    if (deTubo) { rede = (o.cache && o.cache[chR]) || redeDe(arr(ins.trechos), A.trecho, sis, ins.acessorios); if (o.cache) o.cache[chR] = rede; }
+    /* ponta sem outro tubo, ponto de louça, peça (caixa) nem FACE DE ACESSÓRIO. ⚠ o registro não está em ins.pecas, está em ins.acessorios: a face dele
+       contava como ponta aberta, e o Espaço punha um joelho ali: a rede ficava cortada no registro e a barra dizia "Ligado" (revisão de 23/12/2026) */
+    function aberta(t, q) {
+      function perto(p, d) { return p && Math.abs(p.x - q.x) + Math.abs(num(p.y, q.y) - q.y) + Math.abs(p.z - q.z) <= d; }
+      return !arr(ins.trechos).some(function (x) { return x && x !== t && x.sistema === sis && (perto(x.p1, G.pontoLigado) || perto(x.p2, G.pontoLigado)); }) &&
+        !arr(o.conectores).some(function (c) { return c && c.sistema === sis && perto(c, G.pontoLigado); }) && !arr(ins.pecas).some(function (k) { return perto(k, G.raioIma); }) &&
+        !arr(ins.acessorios).some(function (k) { return k && k.sistema === sis && (perto(k.a, G.pontoLigado) || perto(k.b, G.pontoLigado)); });
     }
     /* do ponto da louça (ou de uma peça) → o ramal (tê no corpo) e a coluna do mesmo sistema */
     arr(ins.trechos).forEach(function (t) {
       if (!t || t.sistema !== sis || excl[t.id] || !t.p1 || !t.p2) return;
+      if (rede[t.id]) return;
       var dnTb = num(t.dn, 0), dx = t.p2.x - t.p1.x, dz = t.p2.z - t.p1.z, Lh = hyp(dx, dz);
+      if (deTubo) [t.p1, t.p2].forEach(function (q) {   /* a ponta aberta: emenda — só quando o cursor está nela (longe, o tê no corpo é que vale) */
+        if (hyp(q.x - (cur || A).x, q.z - (cur || A).z) > G.raioIma || !aberta(t, q)) return;
+        out.push({ alvo: { tipo: "ponta", trecho: t.id, x: q.x, y: q.y, z: q.z, dn: dnTb }, P: { x: q.x, y: q.y, z: q.z }, prio: 0, ponta: true, rot: "ponta do tubo " + t.id + " (DN " + dnTb + ")" });
+      });
       if (Lh <= G.vertical) {   /* COLUNA (tubo em pé) — um toco curto (a descida embutida de outro ponto) não é coluna */
         if (Math.abs(t.p2.y - t.p1.y) < 0.5) return;   // hid:ok 0,5 m: toco vertical de ponto não é coluna
         var yB = Math.min(t.p1.y, t.p2.y), yT = Math.max(t.p1.y, t.p2.y), yP = Math.max(yB, Math.min(yT, num(A.y, yB)));
@@ -114,6 +148,7 @@
       var ux = dx / Lh, uz = dz / Lh, ref = cur || A, s = (ref.x - t.p1.x) * ux + (ref.z - t.p1.z) * uz;
       s = Math.max(G.margemPonta, Math.min(Lh - G.margemPonta, s)); s = Math.round(s / G.passoMeio) * G.passoMeio;
       s = Math.max(G.margemPonta, Math.min(Lh - G.margemPonta, s));
+      if (deTubo) { var sA = (A.x - t.p1.x) * ux + (A.z - t.p1.z) * uz; if (Math.abs(sA - s) <= G.raioIma && sA >= G.margemPonta && sA <= Lh - G.margemPonta) s = sA; }   /* em frente à partida: o tê alinha com ela (ligação reta) */
       var f = s / Lh, P = { x: r4(t.p1.x + dx * f), y: r4(t.p1.y + (t.p2.y - t.p1.y) * f), z: r4(t.p1.z + dz * f) };
       out.push({ alvo: { tipo: "meio", trecho: t.id, x: P.x, y: P.y, z: P.z, dn: dnTb }, P: P, prio: 0, rot: "ramal " + t.id + " (DN " + dnTb + ")" });
     });
@@ -174,7 +209,7 @@
     var c = cursor && isFinite(cursor.x) && isFinite(cursor.z) ? cursor : { x: A.x, z: A.z }, melhor = null, ms = Infinity;
     arr(cands).forEach(function (k) {
       var dc = hyp(k.P.x - c.x, k.P.z - c.z), da = hyp(k.P.x - A.x, k.P.z - A.z);
-      var sc = dc <= G.raioIma ? dc - 100 : dc + G.pesoA * da + G.pesoPrio * k.prio;   // hid:ok −100: dentro do raio do ímã ganha de qualquer outro
+      var sc = dc <= G.raioIma ? dc - (k.ponta ? 200 : 100) : dc + G.pesoA * da + G.pesoPrio * k.prio;   // hid:ok −100: dentro do raio do ímã ganha de qualquer outro; a ponta aberta (−200) ganha do corpo do mesmo tubo
       if (sc < ms - EPS) { ms = sc; melhor = k; }
     });
     return melhor;
@@ -222,10 +257,14 @@
     return el.isContentEditable === true || txt(el.contentEditable) === "true" || txt(el.contentEditable) === "plaintext-only";
   }
   function visivel(el) { try { return !el.getClientRects || el.getClientRects().length > 0; } catch (e) { return true; } }
-  function enterLivre(ev, doc) {
-    if (!ev || campoDigitacao(ev.target)) return false;
+  /* ESPAÇO (pedido de 23/12/2026: "se o usuário clicar no espaço, ele já vai jogar o tubo na sugestão"): `espaco` = a mesma guarda, mas a LISTA
+     (o DN escolhido nas Propriedades deixa o foco nela) e a caixa de marcar não são campo de digitar — sem isto o Espaço abria a lista em vez de ligar. */
+  function semTexto(el) { return !!el && (/^SELECT$/i.test(txt(el.tagName)) || (/^INPUT$/i.test(txt(el.tagName)) && /^(checkbox|radio|range|button)$/i.test(txt(el.type)))); }
+  function enterLivre(ev, doc, espaco) {
+    function campo(el) { return campoDigitacao(el) && !(espaco && semTexto(el)); }
+    if (!ev || campo(ev.target)) return false;
     if (doc) {
-      if (campoDigitacao(doc.activeElement)) return false;
+      if (campo(doc.activeElement)) return false;
       try { if (doc.getElementById && doc.getElementById("modal-bg")) return false; } catch (e1) {}
       try { if (doc.querySelectorAll && arr([].slice.call(doc.querySelectorAll('dialog[open], [aria-modal="true"]') || [])).some(visivel)) return false; } catch (e2) {}
     }

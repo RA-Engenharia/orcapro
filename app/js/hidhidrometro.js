@@ -1,5 +1,5 @@
 /* =====================================================================
- * hidhidrometro.js — FAMÍLIA HIDRÔMETRO PARAMÉTRICA (pedido do Rogério, 21/12/2026: "todos os hidrômetros mais utilizados, paramétricos, bem
+ * hidhidrometro.js — FAMÍLIA HIDRÔMETRO PARAMÉTRICA (pedido de 21/12/2026: "todos os hidrômetros mais utilizados, paramétricos, bem
  * modelados; hospedados na parede, o recorte e o triângulo certinhos, entrada e saída para ligar sozinho, altura já definida; vai para a prancha").
  * Motor PURO (ES5, Node-testável). A tela só pede `familia()` (js/hidfamilias.js junta ao catálogo, como o js/hidpressao.js) e as vistas/símbolo
  * (js/hidpranchas.js desenha — o detalhe da prancha sai DESTA peça, nada à mão).
@@ -39,6 +39,10 @@
  *       0,80 (o padrão antigo) vale a nova regra de base 0,80. O campo antigo não é apagado.
  *       A base de concreto e o vão livre NÃO entram no modelo (a família não tem esses parâmetros; a folga do fundo é a premissa Folga_vertical, 5 cm): pendência a confirmar com o documento oficial.
  *     Fora da lista, só como contexto (NÃO usado): Cagece NIT-0069 rev. 10 item 5.6 (0,60 a 0,90 m). ⚠ NBR 5626 NÃO fixa altura de hidrômetro: é padrão de CONCESSIONÁRIA.
+ *   · 23/12/2026 — ABNT Projeto NBR 8194 (nov/2004): Tabela 2 (comprimento c, rosca), Tabela 3 (flange do DN 50), Tabela 4 (porca: chave S, comprimento t) e Tabela 5 (tubete: comprimento c, d2);
+ *     FAE Tecnologia, catálogo "delta mtf" (08/2005), p. 3: L, L1, H, H1, h, B. As duas fontes FECHAM: L1 = L + 2 x tubete (165 + 2 x 39 = 243; 190 + 2 x 47 = 284 mm).
+ *     A cópia lida da NBR 8194 é o texto do PROJETO de 2004: conferir a edição vigente antes de citar em memorial.
+ *   · Carvalho Júnior, "Instalações hidráulicas e o projeto de arquitetura", 14ª ed., p. 31-34: cavalete (Figura 1.2), abrigo (Tabela 1.1), até 1,50 m do alinhamento e visor virado para o passeio.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -56,7 +60,9 @@
     { id: 2, nome: "SABESP", oficial: true, escopo: { dn: [20], qn: [1.5, 3] }, escopoTxt: "NTS 165 cobre só o DN 20 com hidrômetro de 1,5 e 3,0 m³/h", topo: 0.9, nichoMinL: 0, nichoMinA: 0, nichoMinP: 0,
       fonte: "SABESP NTS 165 rev. 05 (jan/2015), item 7.1, p. 7: piso até a face superior da caixa = 0,90 m (1,00 m com caixas sobrepostas, item 7.1.2.1)" },
     { id: 3, nome: "COPASA", oficial: true, base: 0.5, topo: 1, nichoMinL: 0.6, nichoMinA: 0.5, nichoMinP: 0.12,
-      fonte: "COPASA cartilha 'Água — Como obter a ligação' v6 out/2022, p. 3 (altura H da base do nicho: 50/25/10 cm conforme a peça 3 de 100/75/60 cm) e p. 5 (nicho mín. 60 x 50 x 12 cm); topo = base + 50 cm. Comprimento da peça da região: conferir com a Copasa" }
+      fonte: "COPASA cartilha 'Água — Como obter a ligação' v6 out/2022, p. 3 (altura H da base do nicho: 50/25/10 cm conforme a peça 3 de 100/75/60 cm) e p. 5 (nicho mín. 60 x 50 x 12 cm); topo = base + 50 cm. Comprimento da peça da região: conferir com a Copasa" },
+    { id: 4, nome: "Abrigo de cavalete (Tabela 1.1)", oficial: false, base: 0, nichoMinL: 0.65, nichoMinA: 0.85, nichoMinP: 0.3, grande: { dn: 50, L: 0.9, A: 2, P: 0.4 },
+      fonte: "Carvalho Júnior, Instalações hidráulicas e o projeto de arquitetura, 14ª ed., Tabela 1.1, p. 33: abrigo de 0,85 x 0,65 x 0,30 m (altura x largura x profundidade; cavalete de 25 a 40 mm) e 2,00 x 0,90 x 0,40 m (cavalete de 50 mm). A tabela não dá a altura da base: 0 = no piso, editável em Base_abrigo_tabela" }
   ];
   var ALTURA = {
     concessionariaPadrao: 1, folgaVertical: 0.05, folgaLateral: 0.05, espessuraParedePadrao: 0.15, min: 0.1, max: 1.2,
@@ -71,7 +77,12 @@
   }
   function concessionaria(id) { for (var i = 0; i < CONCESSIONARIAS.length; i++) if (CONCESSIONARIAS[i].id === id) return CONCESSIONARIAS[i]; return null; }
   /* peças do kit do cavalete: comprimento de RESERVA (a ficha da Saneago cita as peças mas não cota o comprimento de cada uma) */
-  var KIT = { registro: 0.06, tubete: 0.04, retencao: 0.07, volante: 0.03 };
+  /* NBR 8194 (projeto nov/2004) por DN: rosca = diâmetro externo da rosca G do hidrômetro (G 3/4, 1, 1 1/4, 1 1/2, 2: ISO 228-1), roscaC = "a" da Tabela 2, chave = S e porca = t da Tabela 4 (DN 40 é oitavada),
+     tubete = c e tubeteD = d2 da Tabela 5. DN 50 é flangeado (Tabela 3: flange 165 x 24,5 mm, 4 furos). */
+  var NBR = { "15": { rosca: 0.0264, roscaC: 0.01, chave: 0.032, porca: 0.018, tubete: 0.039, tubeteD: 0.021 }, "20": { rosca: 0.0332, roscaC: 0.012, chave: 0.038, porca: 0.023, tubete: 0.047, tubeteD: 0.0264 },
+    "25": { rosca: 0.0419, roscaC: 0.012, chave: 0.049, porca: 0.024, tubete: 0.057, tubeteD: 0.0333 }, "40": { rosca: 0.0596, roscaC: 0.012, chave: 0.07, porca: 0.027, tubete: 0.067, tubeteD: 0.0481 },
+    "50": { rosca: 0.062, roscaC: 0.0245, chave: 0, porca: 0, tubete: 0, tubeteD: 0.06, flange: 0.165, flangeE: 0.0245 } };
+  var KIT = { registro: 0.06, tubete: 0.04, retencao: 0.07, volante: 0.03, joelho: 0.032 };
   /* Dimensões em METROS. L = comprimento (B da LAO), G = largura, I = altura do eixo ao topo da relojoaria, H = altura com tampa aberta, C = comprimento com conexões.
      DN_agua = DN do tubo soldável que liga (correspondência polegada da rosca → DN soldável: 3/4" = 25, 1" = 32, 1 1/2" = 50, 2" = 60). */
   var LAO_FONTE = "LAO Indústria, Hidrômetro Multijato Magnético DN25 DN40 DN50 Classe B (cat. 4509010, rev. 2015), tabela Dimensões e Peso";
@@ -81,7 +92,16 @@
   var DISMED_LINK = "https://www.dismedmedidores.com.br/imagens/main/produtos/unijato-magnetico-classe-b.pdf", DISMED_ED = "Dismed, unijato magnético classe B (sem data de edição na ficha)";
   var CONF_DISMED = ["H (altura com tampa aberta) vem em coluna única (124 mm): aplicada a DN 15 e DN 20", "Letras A a I seguem o desenho da ficha: I = do eixo ao topo da relojoaria (conferido no desenho da LAO, mesmo formato de ficha)"];
   var CONF_LAO = ["DN_agua: correspondência rosca → DN soldável (1\" = 32 mm, 1 1/2\" = 50 mm, 2\" = 60 mm)"];
+  var FAE_FONTE = "FAE Tecnologia, catálogo Hidrômetro multijato delta mtf (08/2005), p. 3, Características Físicas: L 165/190, L1 243/284, H 77, H1 127,5, h 31, B 85 mm; rosca e tubete conforme NBR 8194";
+  var CONF_FAE = ["Catálogo de 08/2005: conferir se o modelo comprado mantém as cotas", "Comprimento do joelho do cavalete: reserva (o catálogo não traz)"];
+  function fae(id, dn, qn) {
+    var g = dn === 20;
+    return { id: id, nome: "FAE delta mtf multijato DN " + dn + " (" + (g ? "3/4" : "1/2") + "\") Qn " + String(qn).replace(".", ",") + " m³/h (Qmáx " + String(qn * 2).replace(".", ",") + ") — " + (g ? 190 : 165) + " mm, com cavalete", dn: dn, dnAgua: g ? 25 : 20, qn: qn, qmax: qn * 2, principio: "multijato",
+      fab: "FAE Tecnologia", codigo: "delta mtf " + String(qn * 2).replace(".", ",") + (g ? "x3/4\"x190" : "x1/2\"x165"), L: g ? 0.19 : 0.165, G: 0.085, acima: 0.077, abaixo: 0.031, tampa: 0.1275, C: g ? 0.284 : 0.243, dTubete: g ? 0.019 : 0.013,
+      cavalete: true, tubeteFicha: NBR[String(dn)].tubete, fonte: FAE_FONTE, link: "", edicao: "delta mtf, 08/2005", pag: 3, conferir: CONF_FAE };
+  }
   var MODELOS = [
+    fae("fae-dn20-qn15-multijato", 20, 1.5), fae("fae-dn20-qn25-multijato", 20, 2.5), fae("fae-dn20-qn075-multijato", 20, 0.75), fae("fae-dn15-qn15-multijato", 15, 1.5), fae("fae-dn15-qn075-multijato", 15, 0.75),
     { id: "dn15-qn075-unijato", nome: "Unijato DN 15 (1/2\") Qn 0,75 m³/h (Qmáx 1,5) — 115 mm, classe B", dn: 15, dnAgua: 20, qn: 0.75, qmax: 1.5, principio: "unijato", fab: "Dismed Medidores", codigo: "UJB0",
       L: 0.115, G: 0.075, acima: 0.063, tampa: 0.124, C: 0.196, dTubete: 0.013, fonte: DISMED_FONTE, link: DISMED_LINK, edicao: DISMED_ED, pag: 3, conferir: CONF_DISMED },
     { id: "dn20-qn15-unijato", nome: "Unijato DN 20 (3/4\") Qn 1,5 m³/h (Qmáx 3,0) — 190 mm, classe B", dn: 20, dnAgua: 25, qn: 1.5, qmax: 3, principio: "unijato", fab: "Dismed Medidores", codigo: "UJB1",
@@ -122,6 +142,7 @@
     if (formula) { p.formula = formula; p.escopo = "instancia"; }
     return p;
   }
+  function minNicho(c, g) { var q = CONCESSIONARIAS[3]; return "se(Concessionaria = 3; " + CONCESSIONARIAS[2][c] + "; se(Concessionaria = 4; se(DN_nominal >= " + q.grande.dn + "; " + q.grande[g] + "; " + q[c] + "); 0))"; }
   function parametros() {
     var T = "Dimensões do modelo", I = "Instalação", K = "Kit do cavalete", C = "Calculado (não editar)";
     return [
@@ -135,7 +156,15 @@
       P("Comprimento", "comprimento", 0.19, T, "Comprimento do corpo sem conexões (m)"), P("Largura", "comprimento", 0.08, T, "Largura (diâmetro) do corpo (m)"),
       P("Altura_acima_eixo", "comprimento", 0.07, T, "Do eixo do tubo ao topo da relojoaria (m)"), P("Altura_tampa_aberta", "comprimento", 0, T, "Altura total com a tampa da relojoaria aberta (m; 0 = sem dado)"),
       P("Comprimento_com_conexoes", "comprimento", 0, T, "Comprimento com as conexões do fabricante (m; 0 = sem dado)"), P("Diametro_tubete", "comprimento", 0.025, T, "Diâmetro do tubete (m)"),
-      P("Concessionaria", "inteiro", ALTURA.concessionariaPadrao, I, "CONCESSIONÁRIA que define a altura e o nicho: 1 = DMAE Uberlândia (pendente de confirmação), 2 = SABESP (NTS 165 rev. 05), 3 = COPASA (cartilha v6 out/2022)", "instancia"),
+      P("Altura_abaixo_eixo", "comprimento", 0, T, "Do eixo do tubo ao fundo do corpo (m; 0 = metade da largura)"), P("Tubete_ficha", "comprimento", 0, T, "Comprimento do tubete pela NBR 8194, Tabela 5 (m; 0 = usa Comprimento_tubete)"),
+      P("Rosca_diametro", "comprimento", 0.0332, T, "Diâmetro externo da rosca do hidrômetro (m)"), P("Rosca_comprimento", "comprimento", 0.012, T, "Comprimento da rosca (m) — NBR 8194, Tabela 2"),
+      P("Porca_chave", "comprimento", 0.038, T, "Porca: medida entre faces S (m) — NBR 8194, Tabela 4"), P("Porca_comprimento", "comprimento", 0.023, T, "Porca: comprimento t (m) — NBR 8194, Tabela 4"),
+      P("Tubete_diametro_ext", "comprimento", 0.0264, T, "Tubete: diâmetro externo d2 (m) — NBR 8194, Tabela 5"), P("Flange_diametro", "comprimento", 0, T, "Flange (m; 0 = extremidade roscada) — NBR 8194, Tabela 3"), P("Flange_espessura", "comprimento", 0.0245, T, "Espessura do flange (m) — NBR 8194, Tabela 3"),
+      P("Com_cavalete", "simnao", false, K, "CAVALETE: a entrada sobe do piso e a saída desce ao piso, com um joelho em cada ponta (as bocas ficam no piso, viradas para baixo). Desligado = bocas na horizontal, nas pontas do kit", "instancia"),
+      P("Comprimento_joelho", "comprimento", KIT.joelho, K, "Do eixo da descida até a face do joelho (m) — reserva", "instancia"),
+      P("Tampa_relojoaria_aberta", "simnao", false, K, "Mostra a tampa da relojoaria aberta (leitura)", "instancia"),
+      P("Base_abrigo_tabela", "comprimento", 0, I, "Abrigo da Tabela 1.1: altura do piso até a BASE (m). A tabela não dá este valor: 0 = no piso", "instancia"),
+      P("Concessionaria", "inteiro", ALTURA.concessionariaPadrao, I, "CONCESSIONÁRIA que define a altura e o nicho: 1 = DMAE Uberlândia (pendente de confirmação), 2 = SABESP (NTS 165 rev. 05), 3 = COPASA (cartilha v6 out/2022), 4 = abrigo de cavalete da Tabela 1.1 (Carvalho Júnior, 14ª ed.)", "instancia"),
       P("Base_abrigo_DMAE", "comprimento", CONCESSIONARIAS[0].base, I, "DMAE Uberlândia — pendente de confirmação (fontes secundárias): altura do piso acabado até a BASE do abrigo/caixa (m); o topo é a base + a altura do abrigo. Apostila DMAE-MG (OP-091JL-26) e Scribd 'Cavalete Padrão DMAE Classe II e III'", "instancia"),
       P("Altura_DMAE", "comprimento", 0, I, "LEGADO (1.2.599/1.2.600): na versão antiga era o TOPO do abrigo DMAE. 0 = não existe no dado salvo. Se vier diferente de 0,80 (valor digitado), o topo escolhido é mantido; 0,80 (o padrão antigo) segue a nova regra de base 0,80. O campo antigo nunca é apagado do dado salvo", "instancia"),
       P("Altura_SABESP", "comprimento", CONCESSIONARIAS[1].topo, I, "SABESP: piso até a face superior da caixa (m) — NTS 165 rev. 05 (jan/2015), item 7.1, p. 7", "instancia"),
@@ -157,23 +186,26 @@
       P("Comprimento_tubete", "comprimento", KIT.tubete, K, "Comprimento do conjunto tubete + porca (m) — reserva", "instancia"),
       P("Comprimento_retencao", "comprimento", KIT.retencao, K, "Comprimento da válvula de retenção (m) — reserva", "instancia"),
       P("A_reg_e", "comprimento", 0, C, "Trecho do registro de entrada", "instancia", "se(Com_registro_entrada; Comprimento_registro; 0)"),
-      P("A_tub", "comprimento", 0, C, "Trecho de cada tubete", "instancia", "se(Com_tubete; Comprimento_tubete; 0)"),
+      P("A_tub", "comprimento", 0, C, "Trecho de cada tubete", "instancia", "se(Com_tubete; se(Tubete_ficha > 0; Tubete_ficha; Comprimento_tubete); 0)"),
       P("A_ret", "comprimento", 0, C, "Trecho da retenção", "instancia", "se(Com_retencao; Comprimento_retencao; 0)"),
       P("A_reg_s", "comprimento", 0, C, "Trecho do registro de saída", "instancia", "se(Com_registro_saida; Comprimento_registro; 0)"),
-      P("Kit_comprimento", "comprimento", 0, C, "Comprimento total do kit (de boca a boca)", "instancia", "A_reg_e + A_tub + Comprimento + A_tub + A_ret + A_reg_s"),
+      P("A_joe", "comprimento", 0, C, "Trecho do joelho de cada ponta do cavalete", "instancia", "se(Com_cavalete; Comprimento_joelho; 0)"),
+      P("Abaixo", "comprimento", 0, C, "Do eixo ao fundo do corpo", "instancia", "se(Altura_abaixo_eixo > 0; Altura_abaixo_eixo; Largura/2)"),
+      P("Xc", "comprimento", 0, C, "Meio do hidrômetro (x)", "instancia", "X_hid + Comprimento/2"),
+      P("Kit_comprimento", "comprimento", 0, C, "Comprimento total do kit (de boca a boca)", "instancia", "A_joe + A_reg_e + A_tub + Comprimento + A_tub + A_ret + A_reg_s + A_joe"),
       P("X0", "comprimento", 0, C, "Início do kit (x)", "instancia", "-Kit_comprimento/2"),
-      P("X_hid", "comprimento", 0, C, "Início do hidrômetro (x)", "instancia", "X0 + A_reg_e + A_tub"),
+      P("X_hid", "comprimento", 0, C, "Início do hidrômetro (x)", "instancia", "X0 + A_joe + A_reg_e + A_tub"),
       P("X_tub2", "comprimento", 0, C, "Início do 2º tubete (x)", "instancia", "X_hid + Comprimento"),
       P("X_ret", "comprimento", 0, C, "Início da retenção (x)", "instancia", "X_tub2 + A_tub"),
       P("X_reg_s", "comprimento", 0, C, "Início do registro de saída (x)", "instancia", "X_ret + A_ret"),
-      P("Altura_concessionaria", "comprimento", 0, C, "Topo do abrigo pela concessionária escolhida (DMAE: base + altura do abrigo; SABESP: face superior; COPASA: base + nicho)", "instancia", "se(Concessionaria = 2; Altura_SABESP; se(Concessionaria = 3; Base_nicho_COPASA + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; " + CONCESSIONARIAS[2].nichoMinA + "); se(Altura_DMAE > 0; se(Altura_DMAE = 0.8; Base_abrigo_DMAE + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; Nicho_min_altura); Altura_DMAE); Base_abrigo_DMAE + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; Nicho_min_altura))))"),
+      P("Altura_concessionaria", "comprimento", 0, C, "Topo do abrigo pela concessionária escolhida (DMAE: base + altura do abrigo; SABESP: face superior; COPASA: base + nicho)", "instancia", "se(Concessionaria = 4; Base_abrigo_tabela + Nicho_altura; se(Concessionaria = 2; Altura_SABESP; se(Concessionaria = 3; Base_nicho_COPASA + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; " + CONCESSIONARIAS[2].nichoMinA + "); se(Altura_DMAE > 0; se(Altura_DMAE = 0.8; Base_abrigo_DMAE + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; Nicho_min_altura); Altura_DMAE); Base_abrigo_DMAE + max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; Nicho_min_altura)))))"),
       P("Altura_topo_abrigo", "comprimento", 0, C, "ALTURA DO TOPO DO ABRIGO sobre o piso/calçada (m): a digitada em Altura_manual, ou a da concessionária", "instancia", "se(Altura_manual > 0; Altura_manual; Altura_concessionaria)"),
-      P("Nicho_min_largura", "comprimento", 0, C, "Largura mínima do nicho da concessionária (COPASA 0,60 m)", "instancia", "se(Concessionaria = 3; " + CONCESSIONARIAS[2].nichoMinL + "; 0)"),
-      P("Nicho_min_altura", "comprimento", 0, C, "Altura mínima do nicho da concessionária (COPASA 0,50 m)", "instancia", "se(Concessionaria = 3; " + CONCESSIONARIAS[2].nichoMinA + "; 0)"),
+      P("Nicho_min_largura", "comprimento", 0, C, "Largura mínima do nicho da concessionária (COPASA 0,60 m)", "instancia", minNicho("nichoMinL", "L")),
+      P("Nicho_min_altura", "comprimento", 0, C, "Altura mínima do nicho da concessionária (COPASA 0,50 m)", "instancia", minNicho("nichoMinA", "A")),
       P("Nicho_largura", "comprimento", 0, C, "Largura do vão (nicho/abrigo) cortado na parede", "instancia", "max(Kit_comprimento + 2*Folga_lateral; Nicho_min_largura)"),
       P("Nicho_altura", "comprimento", 0, C, "Altura do vão", "instancia", "max(Altura_acima_eixo + Largura/2 + 2*Folga_vertical; Nicho_min_altura)"),
       P("Peitoril", "comprimento", 0, C, "Cota da base do vão sobre o piso", "instancia", "Altura_topo_abrigo - Nicho_altura"),
-      P("Nicho_min_profundidade", "comprimento", 0, C, "Profundidade mínima do nicho da concessionária (COPASA 0,12 m)", "instancia", "se(Concessionaria = 3; " + CONCESSIONARIAS[2].nichoMinP + "; 0)"),
+      P("Nicho_min_profundidade", "comprimento", 0, C, "Profundidade mínima do nicho da concessionária (COPASA 0,12 m)", "instancia", minNicho("nichoMinP", "P")),
       P("Prof_calc", "comprimento", 0, C, "Profundidade do nicho que o corpo pede (limitada à parede)", "instancia", "min(Espessura_parede; max(Nicho_min_profundidade; Largura + 2*Folga_profundidade))"),
       P("Fundo", "comprimento", 0, C, "Espessura de parede que FICA atrás do nicho (0 = o abrigo atravessa a parede)", "instancia", "se(Parede_curva; 0; se(Espessura_parede - Prof_calc < Fundo_min; 0; Espessura_parede - Prof_calc))"),
       P("Profundidade_nicho", "comprimento", 0, C, "Profundidade do nicho a partir da face da frente", "instancia", "Espessura_parede - Fundo"),
@@ -187,26 +219,59 @@
     var s = { id: id, nome: nome, forma: "cilindro", eixo: eixo, x: x, y: y, z: z, raio: raio, altura: altura, material: mat || "Material" };
     if (vis) s.visivel = vis; return s;
   }
-  function solidos() {
+  /* sólido de REVOLUÇÃO (perfil [[raio, altura]…] em fórmula, girado no eixo): o corpo em fuso, o copo, o anel e a porca do hidrômetro de verdade */
+  function rev(id, nome, eixo, x, y, z, perfil, mat, vis, seg) {
+    var s = { id: id, nome: nome, forma: "revolucao", eixo: eixo, x: x, y: y, z: z, perfil: perfil, material: mat || "Material", segmentos: seg || 16 };
+    if (vis) s.visivel = vis; return s;
+  }
+  /* registro de gaveta: corpo, castelo, haste e volante */
+  function registro(lado, nome, x0, comp, vis) {
+    var xm = x0 + " + " + comp + "/2", y1 = "Y_eixo + R_tubo*1.5";
     return [
-      cil("tubo_hid", "Pontas roscadas do hidrômetro", "x", "X_hid", "Y_eixo", "Z_eixo", "R_tubo*1.15", "Comprimento"),
-      cil("corpo", "Corpo do hidrômetro", "x", "X_hid + Comprimento*0.18", "Y_eixo", "Z_eixo", "Largura/2", "Comprimento*0.64"),
-      cil("relojoaria", "Relojoaria (mostrador)", "y", "X_hid + Comprimento/2", "Y_eixo + Largura*0.3", "Z_eixo", "Largura*0.42", "Altura_acima_eixo - Largura*0.3", "Vidro"),
-      cil("tubete_e", "Tubete + porca (entrada)", "x", "X_hid - A_tub", "Y_eixo", "Z_eixo", "R_tubo*1.35", "A_tub", "Material", "se(Com_tubete; 1; 0)"),
-      cil("tubete_s", "Tubete + porca (saída)", "x", "X_tub2", "Y_eixo", "Z_eixo", "R_tubo*1.35", "A_tub", "Material", "se(Com_tubete; 1; 0)"),
-      cil("registro_e", "Registro (entrada)", "x", "X0", "Y_eixo", "Z_eixo", "R_tubo*1.6", "A_reg_e", "Metal cromado", "se(Com_registro_entrada; 1; 0)"),
-      cil("volante_e", "Volante do registro (entrada)", "y", "X0 + A_reg_e/2", "Y_eixo + R_tubo*1.6", "Z_eixo", "R_tubo*1.3", "0.03", "Vermelho", "se(Com_registro_entrada; 1; 0)"),
-      cil("retencao", "Válvula de retenção", "x", "X_ret", "Y_eixo", "Z_eixo", "R_tubo*1.5", "A_ret", "Metal cromado", "se(Com_retencao; 1; 0)"),
-      cil("registro_s", "Registro (saída)", "x", "X_reg_s", "Y_eixo", "Z_eixo", "R_tubo*1.6", "A_reg_s", "Metal cromado", "se(Com_registro_saida; 1; 0)"),
-      cil("volante_s", "Volante do registro (saída)", "y", "X_reg_s + A_reg_s/2", "Y_eixo + R_tubo*1.6", "Z_eixo", "R_tubo*1.3", "0.03", "Vermelho", "se(Com_registro_saida; 1; 0)"),
+      rev("registro_" + lado, "Registro (" + nome + ")", "x", x0, "Y_eixo", "Z_eixo", [["R_tubo*1.45", "0"], ["R_tubo*1.45", comp + "*0.25"], ["R_tubo*1.15", comp + "*0.27"], ["R_tubo*1.15", comp + "*0.73"], ["R_tubo*1.45", comp + "*0.75"], ["R_tubo*1.45", comp]], "Latão", vis, 12),
+      cil("castelo_" + lado, "Castelo do registro (" + nome + ")", "y", xm, "Y_eixo", "Z_eixo", "R_tubo*0.95", "R_tubo*1.5 + 0.008", "Latão", vis),
+      cil("haste_" + lado, "Haste do registro (" + nome + ")", "y", xm, y1 + " + 0.008", "Z_eixo", "0.004", "0.012", "Metal cromado", vis),
+      rev("volante_" + lado, "Volante do registro (" + nome + ")", "y", xm, y1 + " + 0.016", "Z_eixo", [["R_tubo*1.1", "0"], ["R_tubo*1.7", "0.002"], ["R_tubo*1.7", "0.008"], ["R_tubo*0.6", "0.01"]], "Vermelho", vis, 12)
+    ];
+  }
+  function porca(id, nome, x, seg, vis) { var c = String(r4(1 / Math.cos(Math.PI / seg))), r = "Porca_chave/2*" + c; return rev(id, nome, "x", x, "Y_eixo", "Z_eixo", [[r + "*0.93", "0"], [r, "Porca_comprimento*0.12"], [r, "Porca_comprimento*0.88"], [r + "*0.93", "Porca_comprimento"]], "Latão", vis, seg); }
+  function solidos() {
+    var RO = "se(Com_tubete; se(Flange_diametro > 0; 0; 1); 0)", SEX = "se(Com_tubete; se(Flange_diametro > 0; 0; se(DN_nominal = 40; 0; 1)); 0)", OIT = "se(Com_tubete; se(Flange_diametro > 0; 0; se(DN_nominal = 40; 1; 0)); 0)";
+    var CAV = "se(Com_cavalete; 1; 0)", FL = "se(Flange_diametro > 0; 1; 0)", ABE = "se(Tampa_relojoaria_aberta; 1; 0)", FEC = "se(Tampa_relojoaria_aberta; 0; 1)", xPe = "X_hid - Porca_comprimento + Rosca_comprimento", xPs = "X_tub2 - Rosca_comprimento", H = "Altura_acima_eixo";
+    /* a curva do joelho: meia-volta girada, para a ponta não sair cortada reta */
+    function curva(id, nome, x) {
+      var P0 = [], n = 6, i, a;
+      for (i = 0; i <= n; i++) { a = Math.PI * i / n; P0.push(["R_tubo*1.3*" + r4(Math.max(0.02, Math.sin(a))), "R_tubo*1.3*" + r4(1 - Math.cos(a))]); }
+      return rev(id, nome, "y", x, "Y_eixo - R_tubo*1.3", "Z_eixo", P0, "PVC", CAV, 12);
+    }
+    function parede(o) { o.naParede = true; return o; }   /* a prumada do cavalete é embutida: fica fora do volume de obstáculo do traçado */
+    return [
+      rev("tubo_hid", "Carcaça do hidrômetro (pontas roscadas e fuso)", "x", "X_hid", "Y_eixo", "Z_eixo", [["Rosca_diametro/2", "0"], ["Rosca_diametro/2", "Rosca_comprimento"], ["Rosca_diametro/2*0.86", "Rosca_comprimento + 0.002"], ["max(Abaixo*0.86; Rosca_diametro/2*0.9)", "Comprimento/2"],
+        ["Rosca_diametro/2*0.86", "Comprimento - Rosca_comprimento - 0.002"], ["Rosca_diametro/2", "Comprimento - Rosca_comprimento"], ["Rosca_diametro/2", "Comprimento"]], "Material"),
+      rev("corpo", "Copo da carcaça (câmara de medição)", "y", "Xc", "Y_eixo - Abaixo", "Z_eixo", [["Largura*0.2", "0"], ["Largura*0.33", "Abaixo*0.12"], ["Largura*0.41", "Abaixo*0.55"], ["Largura*0.44", "Abaixo"], ["Largura*0.45", "Abaixo + " + H + "*0.28"]], "Material"),
+      rev("anel", "Proteção lateral (anel preto)", "y", "Xc", "Y_eixo + " + H + "*0.24", "Z_eixo", [["Largura/2", "0"], ["Largura/2", H + "*0.14"], ["Largura*0.47", H + "*0.16"], ["Largura*0.47", H + "*0.3"], ["Largura*0.42", H + "*0.33"], ["Largura*0.42", H + "*0.5"]], "Preto"),
+      cil("relojoaria", "Relojoaria (mostrador)", "y", "Xc", "Y_eixo + " + H + "*0.7", "Z_eixo", "Largura*0.38", H + "*0.12", "Branco"),
+      rev("tampa_rel", "Tampa da relojoaria (fechada)", "y", "Xc", "Y_eixo + " + H + "*0.82", "Z_eixo", [["Largura*0.42", "0"], ["Largura*0.42", H + "*0.13"], ["Largura*0.38", H + "*0.18"]], "Preto", FEC),
+      cil("tampa_rel_ab", "Tampa da relojoaria (aberta)", "z", "Xc", "Y_eixo + max(" + H + "; se(Altura_tampa_aberta > " + H + " + Abaixo; Altura_tampa_aberta; " + H + " + Largura*0.6)) - Largura*0.42", "Z_eixo - Largura*0.42", "Largura*0.42", "0.006", "Preto", ABE),
+      { id: "seta", nome: "Seta do sentido do fluxo (na carcaça)", forma: "extrusao", plano: "frente", x: "Xc", y: "Y_eixo", z: "Z_eixo + Largura*0.44", altura: "0.0015", material: "Preto",
+        contorno: [["-Largura*0.16", "-Largura*0.025"], ["Largura*0.04", "-Largura*0.025"], ["Largura*0.04", "-Largura*0.07"], ["Largura*0.17", "0"], ["Largura*0.04", "Largura*0.07"], ["Largura*0.04", "Largura*0.025"], ["-Largura*0.16", "Largura*0.025"]] },
+      cil("flange_e", "Flange (entrada)", "x", "X_hid", "Y_eixo", "Z_eixo", "max(Flange_diametro; 0.01)/2", "Flange_espessura", "Material", FL), cil("flange_s", "Flange (saída)", "x", "X_tub2 - Flange_espessura", "Y_eixo", "Z_eixo", "max(Flange_diametro; 0.01)/2", "Flange_espessura", "Material", FL),
+      cil("tubete_e", "Tubete (entrada)", "x", "X_hid - A_tub", "Y_eixo", "Z_eixo", "Tubete_diametro_ext/2", "A_tub", "Latão", "se(Com_tubete; 1; 0)"), cil("tubete_s", "Tubete (saída)", "x", "X_tub2", "Y_eixo", "Z_eixo", "Tubete_diametro_ext/2", "A_tub", "Latão", "se(Com_tubete; 1; 0)"),
+      porca("porca_e", "Porca sextavada (entrada)", xPe, 6, SEX), porca("porca_s", "Porca sextavada (saída)", xPs, 6, SEX), porca("porca8_e", "Porca oitavada (entrada)", xPe, 8, OIT), porca("porca8_s", "Porca oitavada (saída)", xPs, 8, OIT)
+    ].concat(registro("e", "entrada", "X0 + A_joe", "A_reg_e", "se(Com_registro_entrada; 1; 0)"), [
+      rev("retencao", "Válvula de retenção", "x", "X_ret", "Y_eixo", "Z_eixo", [["R_tubo*1.4", "0"], ["R_tubo*1.4", "A_ret*0.22"], ["R_tubo*1.7", "A_ret*0.35"], ["R_tubo*1.7", "A_ret*0.65"], ["R_tubo*1.4", "A_ret*0.78"], ["R_tubo*1.4", "A_ret"]], "Latão", "se(Com_retencao; 1; 0)", 24)
+    ], registro("s", "saída", "X_reg_s", "A_reg_s", "se(Com_registro_saida; 1; 0)"), [
+      cil("joelho_e", "Joelho 90° (entrada)", "x", "X0", "Y_eixo", "Z_eixo", "R_tubo*1.3", "Comprimento_joelho", "PVC", CAV), curva("joelhoc_e", "Joelho 90° (entrada, curva)", "X0"), parede(cil("joelhov_e", "Joelho 90° (entrada, bolsa de baixo)", "y", "X0", "Y_eixo - Comprimento_joelho", "Z_eixo", "R_tubo*1.3", "Comprimento_joelho", "PVC", CAV)),
+      cil("joelho_s", "Joelho 90° (saída)", "x", "-X0 - Comprimento_joelho", "Y_eixo", "Z_eixo", "R_tubo*1.3", "Comprimento_joelho", "PVC", CAV), curva("joelhoc_s", "Joelho 90° (saída, curva)", "-X0"), parede(cil("joelhov_s", "Joelho 90° (saída, bolsa de baixo)", "y", "-X0", "Y_eixo - Comprimento_joelho", "Z_eixo", "R_tubo*1.3", "Comprimento_joelho", "PVC", CAV)),
+      parede(cil("prumada_e", "Prumada do cavalete (entrada, sobe do piso)", "y", "X0", "0", "Z_eixo", "R_tubo", "Y_eixo", "PVC", CAV)), parede(cil("prumada_s", "Prumada do cavalete (saída, desce ao piso)", "y", "-X0", "0", "Z_eixo", "R_tubo", "Y_eixo", "PVC", CAV)),
       { id: "soleira", nome: "Soleira do abrigo", forma: "caixa", x: "0", y: "Peitoril", z: "Z_eixo", dx: "Nicho_largura", dy: "0.02", dz: "Profundidade_nicho", material: "Concreto" },
       { id: "tampa", nome: "Tampa do abrigo", forma: "caixa", x: "0", y: "Peitoril", z: "Espessura_parede/2 - 0.01", dx: "Nicho_largura", dy: "Nicho_altura", dz: "0.004", material: "Inox", visivel: "se(Com_tampa; 1; 0)" }
-    ];
+    ]);
   }
   function conectores() {
     return [
-      { id: "entrada", nome: "Entrada (alimentação)", sistema: "agua_fria", dn: "DN_agua", x: "X0", y: "Y_eixo", z: "Z_eixo", papel: "entrada", dir: { x: -1, y: 0, z: 0 }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" },
-      { id: "saida", nome: "Saída (distribuição)", sistema: "agua_fria", dn: "DN_agua", x: "-X0", y: "Y_eixo", z: "Z_eixo", papel: "saida", dir: { x: 1, y: 0, z: 0 }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" }
+      { id: "entrada", nome: "Entrada (alimentação)", sistema: "agua_fria", dn: "DN_agua", x: "X0", y: "se(Com_cavalete; 0; Y_eixo)", z: "Z_eixo", papel: "entrada", dir: { x: -1, y: 0, z: 0 }, dirf: { x: "se(Com_cavalete; 0; -1)", y: "se(Com_cavalete; -1; 0)", z: "0" }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" },
+      { id: "saida", nome: "Saída (distribuição)", sistema: "agua_fria", dn: "DN_agua", x: "-X0", y: "se(Com_cavalete; 0; Y_eixo)", z: "Z_eixo", papel: "saida", dir: { x: 1, y: 0, z: 0 }, dirf: { x: "se(Com_cavalete; 0; 1)", y: "se(Com_cavalete; -1; 0)", z: "0" }, origemPos: "desenho", aConferir: "boca na ponta do kit; a posição vem do desenho, não de cota de ficha" }
     ];
   }
   function tipos() {
@@ -217,6 +282,10 @@
         Principio: m.principio, DN_nominal: m.dn, DN_agua: m.dnAgua, Vazao_nominal_m3h: m.qn, Vazao_maxima_m3h: m.qmax, Comprimento: m.L, Largura: m.G, Altura_acima_eixo: m.acima,
         Altura_tampa_aberta: m.tampa, Comprimento_com_conexoes: m.C, Diametro_tubete: m.dTubete, Sistemas_RA: "agua_fria", A_conferir: conf.length > 0, Conferir: conf.join("; ")
       };
+      var nb = NBR[String(m.dn)];
+      v.Rosca_diametro = nb.rosca; v.Rosca_comprimento = nb.roscaC; v.Porca_chave = nb.chave; v.Porca_comprimento = nb.porca; v.Tubete_diametro_ext = nb.tubeteD; v.Flange_diametro = nb.flange || 0; if (nb.flangeE) v.Flange_espessura = nb.flangeE;
+      /* ⚠ só os modelos NOVOS (FAE) usam o tubete da norma e o cavalete: nos antigos isso mudaria o lugar das bocas e soltaria o tubo de projeto já feito */
+      v.Altura_abaixo_eixo = m.abaixo || 0; v.Tubete_ficha = m.tubeteFicha || 0; v.Com_cavalete = !!m.cavalete;
       return { id: "t-" + m.id, nome: m.nome, valores: v, fonte: m.fonte, avisos: [], conferir: conf };
     });
   }
@@ -228,7 +297,7 @@
       id: FAM_ID, nome: "Hidrômetro com abrigo (cavalete)", categoria: "equipamento", hospedagem: "parede", pset: GRUPO, origem: "HidHidrometro", aparelhoPrograma: null,
       descricao: "Hidrômetro residencial/predial (unijato, multijato ou volumétrico) com o kit do cavalete (registro antes, tubete e porca, retenção e registro depois, ligáveis e desligáveis) e o abrigo. " +
         "HOSPEDADO NA PAREDE: ao colocar, o vão do abrigo é aberto e descontado da parede (NICHO PARCIAL: o motor de paredes mantém o fundo atrás do vão e desconta só a profundidade do nicho). Origem = meio do vão, no eixo da parede, no piso; X ao longo da parede (entrada em −X, saída em +X). " +
-        "A altura do topo do abrigo (Altura_topo_abrigo) tem padrão de concessionária. [Gerada por HidHidrometro — não editar à mão.]",
+        "Instalação: hidrômetro na horizontal, seta no sentido do fluxo, visor virado para o passeio, até 1,50 m do alinhamento (Carvalho Júnior, 14ª ed., p. 33). A altura do topo do abrigo (Altura_topo_abrigo) tem padrão de concessionária. [Gerada por HidHidrometro — não editar à mão.]",
       avisos: ["Dimensão sem ficha de fabricante lida está no Conferir de cada tipo: " + pendencias().slice(0, 1)[0], ALTURA.fonte],
       sistemas: ["agua_fria"], parametros: parametros(), tipos: tipos(), solidos: solidos(), conectores: conectores(),
       abertura: { largura: "Nicho_largura", altura: "Nicho_altura", peitoril: "Peitoril", profundidade: "Profundidade_nicho" },   /* NICHO do motor de paredes (BimEdit.vaosNaParede): o fundo e o desconto parcial são dele */
@@ -237,6 +306,7 @@
         qtd("registro_entrada", "Registro do cavalete (antes do hidrômetro)", "un", "se(Com_registro_entrada; 1; 0)"), qtd("tubete_porca", "Conjunto tubete + porca (união do hidrômetro)", "un", "se(Com_tubete; 2; 0)"),
         qtd("retencao", "Válvula de retenção (depois do hidrômetro)", "un", "se(Com_retencao; 1; 0)"), qtd("registro_saida", "Registro de uso (depois do hidrômetro)", "un", "se(Com_registro_saida; 1; 0)"),
         qtd("abrigo", "Abrigo/caixa do hidrômetro (nicho na parede)", "un", "1"),
+        qtd("joelho_cavalete", "Joelho 90° do cavalete", "un", "se(Com_cavalete; 2; 0)"), qtd("tubo_cavalete", "Tubo do cavalete (prumadas de entrada e saída, do piso ao joelho)", "m", "se(Com_cavalete; 2*(Y_eixo - Comprimento_joelho); 0)")
       ]
     };
     return copia(CACHE);
@@ -278,14 +348,31 @@
   function rotuloConcessionaria(v) {
     var c = concessionaria(Math.round(num(v && v.Concessionaria, ALTURA.concessionariaPadrao)));
     if (!c) return "";
+    if (c.id === 4) return c.nome + " — Carvalho Júnior, 14ª ed., p. 33; altura da base a confirmar na concessionária";
     return oficialPara(c, v) ? c.nome : c.nome + (c.oficial ? " — fora do escopo documentado (" + c.escopoTxt + "): pendente de confirmação" : (c.base != null && c.topo == null ? " — pendente de confirmação (fontes secundárias: apostila DMAE-MG OP-091JL-26 e Scribd Cavalete Padrão DMAE Classe II e III; " + br(c.base) + " m do piso até a BASE do abrigo)" : " — pendente de confirmação"));
   }
 
   /* ----------------------------------------------------------------- VISTAS (do modelo avaliado; metros, y PARA CIMA nas vistas verticais) */
+  /* contorno de uma peça de revolução: na vista de LADO, a maior meia-largura de cada nível do eixo (o degrau do anel e o fuso aparecem; o casco convexo os apagava); vista de TOPO = casco convexo */
+  function silhueta(pts, plano, id) {
+    var eixoX = id === "tubo_hid" || /^(porca|registro|retencao)/.test(id), lado = plano === "xy" || (plano === "xz" && eixoX) || (plano === "zy" && !eixoX);
+    if (!lado) return casco(pts);
+    var ie = eixoX ? 0 : 1, ir = 1 - ie, niv = {}, ord = [];
+    pts.forEach(function (p) { var k = String(r4(p[ie])); if (!niv[k]) { niv[k] = { e: p[ie], a: Infinity, b: -Infinity }; ord.push(niv[k]); } niv[k].a = Math.min(niv[k].a, p[ir]); niv[k].b = Math.max(niv[k].b, p[ir]); });
+    ord.sort(function (p, q) { return p.e - q.e; });
+    function pt(e, r) { return ie === 0 ? [e, r] : [r, e]; }
+    return ord.map(function (n) { return pt(n.e, n.b); }).concat(ord.slice().reverse().map(function (n) { return pt(n.e, n.a); }));
+  }
+  function casco(pts) {
+    var p = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    function cr(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+    function meia(l) { var h = []; l.forEach(function (q) { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], q) <= 1e-12) h.pop(); h.push(q); }); h.pop(); return h; }
+    return meia(p).concat(meia(p.slice().reverse()));
+  }
   function projeta(av, plano) {   /* sólidos → retângulos/círculos num plano: "xy" (elevação), "xz" (planta), "zy" (corte) */
     var out = [];
     arr(av && av.solidos).forEach(function (s) {
-      var id = txt(s.id || s.nome), vidro = /relojoaria/.test(id), cor = /volante/.test(id) ? "volante" : /soleira|fundo/.test(id) ? "concreto" : /tampa/.test(id) ? "tampa" : vidro ? "relojoaria" : /corpo/.test(id) ? "corpo" : "metal";
+      var id = txt(s.id || s.nome), vidro = /relojoaria/.test(id), cor = /volante/.test(id) ? "volante" : /soleira|fundo/.test(id) ? "concreto" : /anel|tampa_rel/.test(id) ? "preto" : /tampa/.test(id) ? "tampa" : vidro ? "relojoaria" : /corpo|tubo_hid/.test(id) ? "corpo" : /joelho|prumada/.test(id) ? "tubo" : "metal";
       var x0, x1, y0, y1, z0, z1;
       if (s.forma === "cilindro") {
         var r = num(s.raio, 0), h = num(s.altura, 0);
@@ -294,6 +381,10 @@
         else { x0 = s.x - r; x1 = s.x + r; y0 = s.y; y1 = s.y + h; z0 = s.z - r; z1 = s.z + r; }
         if (plano === "xz" && s.eixo === "y") { out.push({ k: "circ", x: s.x, y: s.z, r: r, cor: cor, id: id }); return; }
         if (plano === "zy" && s.eixo === "x") { out.push({ k: "circ", x: s.z, y: s.y, r: r, cor: cor, id: id, x0: x0, x1: x1 }); return; }
+      } else if (s.forma === "malha") {   /* peça de revolução: o contorno (silhueta) dela na vista */
+        var pts = [], xa = Infinity, xb = -Infinity, iv;
+        for (iv = 0; iv + 2 < s.v.length; iv += 3) { var px = s.x + s.v[iv], py = s.y + s.v[iv + 1], pz = s.z + s.v[iv + 2]; xa = Math.min(xa, px); xb = Math.max(xb, px); pts.push(plano === "xy" ? [px, py] : plano === "xz" ? [px, pz] : [pz, py]); }
+        out.push({ k: "poli", pts: silhueta(pts, plano, id), x0: xa, x1: xb, cor: cor, id: id }); return;
       } else if (s.forma === "caixa") {
         x0 = s.x - s.dx / 2; x1 = s.x + s.dx / 2; y0 = s.y; y1 = s.y + s.dy; z0 = s.z - s.dz / 2; z1 = s.z + s.dz / 2;
       } else return;
@@ -319,14 +410,14 @@
     /* corte transversal pelo eixo do hidrômetro: a parede com o vão (de z = −E/2 a E/2), o piso, o corpo em círculo, a relojoaria */
     co.push({ k: "ret", x0: -E / 2, y0: 0, x1: E / 2, y1: Pe, cor: "parede", hach: true }, { k: "ret", x0: -E / 2, y0: Pe + Na, x1: E / 2, y1: Wt, cor: "parede", hach: true });
     if (Fu > 0) co.push({ k: "ret", x0: -E / 2, y0: Pe, x1: -E / 2 + Fu, y1: Pe + Na, cor: "parede", hach: true });   /* nicho parcial: o fundo fecha o vão atrás */
-    projeta(av, "zy").forEach(function (q) { if (q.k === "circ" && q.x0 != null && !(q.x0 <= Xh + Lh / 2 && q.x1 >= Xh + Lh / 2)) return; co.push(q); });
+    projeta(av, "zy").forEach(function (q) { if ((q.k === "circ" || q.k === "poli") && q.x0 != null && !(q.x0 <= Xh + Lh / 2 && q.x1 >= Xh + Lh / 2)) return; co.push(q); });
     var cotas = [
       { vista: "elevacao", t: "v", a: 0, b: Ht, pos: -Xm - 0.05, txt: "TOPO DO ABRIGO " + br(Ht) + " m" }, { vista: "elevacao", t: "v", a: 0, b: Ye, pos: Xm + 0.05, txt: "EIXO " + br(Ye) + " m" },
       { vista: "elevacao", t: "h", a: -Nl / 2, b: Nl / 2, pos: Wt + 0.05, txt: "VÃO " + br(Nl) + " m" }, { vista: "elevacao", t: "v", a: Pe, b: Pe + Na, pos: Nl / 2 + 0.04, txt: "ALT. VÃO " + br(Na) + " m" },
       { vista: "planta", t: "h", a: -Kc / 2, b: Kc / 2, pos: -E / 2 - 0.05, txt: "KIT " + br(Kc) + " m" }, { vista: "corte", t: "v", a: 0, b: Pe, pos: -E / 2 - 0.05, txt: "PEITORIL " + br(Pe) + " m" },
       { vista: "corte", t: "h", a: -E / 2, b: E / 2, pos: Wt + 0.05, txt: "PAREDE " + br(E) + " m" }
     ];
-    function bb(l) { var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; l.forEach(function (q) { var r = q.k === "circ" || q.k === "simbolo" ? [q.x - q.r, q.y - q.r, q.x + q.r, q.y + q.r] : [q.x0, q.y0, q.x1, q.y1]; b.x0 = Math.min(b.x0, r[0]); b.y0 = Math.min(b.y0, r[1]); b.x1 = Math.max(b.x1, r[2]); b.y1 = Math.max(b.y1, r[3]); }); return b; }
+    function bb(l) { var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; l.forEach(function (q) { if (q.k === "poli") { q.pts.forEach(function (p) { b.x0 = Math.min(b.x0, p[0]); b.y0 = Math.min(b.y0, p[1]); b.x1 = Math.max(b.x1, p[0]); b.y1 = Math.max(b.y1, p[1]); }); return; } var r = q.k === "circ" || q.k === "simbolo" ? [q.x - q.r, q.y - q.r, q.x + q.r, q.y + q.r] : [q.x0, q.y0, q.x1, q.y1]; b.x0 = Math.min(b.x0, r[0]); b.y0 = Math.min(b.y0, r[1]); b.x1 = Math.max(b.x1, r[2]); b.y1 = Math.max(b.y1, r[3]); }); return b; }
     return { elevacao: { prims: el, caixa: bb(el), sobe: true, titulo: "ELEVAÇÃO (abrigo na parede)" }, planta: { prims: pl, caixa: bb(pl), sobe: false, titulo: "PLANTA" }, corte: { prims: co, caixa: bb(co), sobe: true, titulo: "CORTE (pelo eixo)" },
       cotas: cotas, resumo: { modelo: txt(v.Descricao_ficha), dn: v.DN_nominal, qn: v.Vazao_nominal_m3h, topo: Ht, eixo: Ye, vao: [Nl, Na], peitoril: Pe, kit: Kc } };
   }

@@ -250,15 +250,20 @@
     var feitos = [], donos = [];
     (function achar(L) { (L || []).forEach(function (o) { if (!o) return; if (o.op === "lote") achar(o.ops); else if (o.op === "trecho") donos.push({ op: o, lista: L }); }); })(ops);
     function de(id) { var l = donos.filter(function (d) { return String(d.op.id) === String(id); }); return l.length ? l[l.length - 1] : null; }   /* o último de cada id vale (o BimEdit aplica em ordem) */
-    var citados = {};
-    (function cit(L) { (L || []).forEach(function (o) { if (!o) return; if (o.op === "lote") cit(o.ops); else if (o.op !== "trecho" && o.trecho != null) citados[String(o.trecho)] = 1; }); })(ops);
+    var citados = {}, metade = {}, outrasOps = {};   /* metade: o trecho que o registro partiu — a 2ª metade (novoId) não tem op própria, mora na op do trecho inteiro */
+    (function cit(L) { (L || []).forEach(function (o) { if (!o) return; if (o.op === "lote") cit(o.ops); else if (o.op !== "trecho") { if (o.id != null && o.op !== "instAlterar" && o.op !== "apagar") outrasOps[String(o.id)] = 1; if (o.trecho != null) { citados[String(o.trecho)] = 1; if (o.novoId != null) metade[String(o.novoId)] = String(o.trecho); } } }); })(ops);
     (luvas || []).forEach(function (c) {
       if (!c || c.tipo !== "luva" || c.juntaDe != null || c.forcada || !c.ramos || c.ramos.length !== 2) return;
-      var A = de(c.ramos[0]), B = de(c.ramos[1]); if (!A || !B) return;
+      var A = de(c.ramos[0]), B = de(c.ramos[1]);
+      /* ⚠ 23/12/2026 (PREDIO-2P-1C-MAQ): a luva entre a 2ª metade do tubo do REGISTRO e o tubo seguinte ficava, porque a metade não tem op própria. O tubo do
+         registro é que segue (o registro cita ele): estende-se até o fim do seguinte, que some. */
+      var meio = !A && metade[c.ramos[0]] ? 0 : (!B && metade[c.ramos[1]] ? 1 : -1);
+      if (meio >= 0) { var inteiro = de(metade[c.ramos[meio]]); if (meio === 0) { A = inteiro; } else { B = A; A = inteiro; } if (A && B && A.op === B.op) return; if (A && B && !igual(A.op.p2, { x: num(c.x, 0), y: num(c.y, 0), z: num(c.z, 0) })) return; }
+      if (!A || !B) return;
       var N = { x: num(c.x, 0), y: num(c.y, 0), z: num(c.z, 0) }, a = A.op, b = B.op;
       if (igual(a.p1, N) && igual(b.p2, N)) { var t = a; a = b; b = t; var T2 = A; A = B; B = T2; }   /* a chega no nó, b sai dele */
-      if (!igual(a.p2, N) || !igual(b.p1, N) || a.material !== b.material || Math.abs(num(a.dn, 0) - num(b.dn, 0)) > 0.5 || a.sistema !== b.sistema) return;   // hid:ok meio milímetro de DN (o mesmo do BimInst)
-      if (citados[String(a.id)] || a.pecaIni || a.pecaFim || b.pecaIni) return;
+      if (!igual(a.p2, N) || !igual(b.p1, N) || a.material !== b.material || (meio < 0 && Math.abs(num(a.dn, 0) - num(b.dn, 0)) > 0.5) || a.sistema !== b.sistema) return;   // hid:ok meio milímetro de DN (o mesmo do BimInst)
+      if (meio >= 0 ? (a !== A.op || citados[String(b.id)] || outrasOps[String(b.id)] || a.pecaFim || b.pecaIni) : (citados[String(a.id)] || a.pecaIni || a.pecaFim || b.pecaIni)) return;
       /* revisão 08/11/2026: o trecho da REDE (rede-auto-*, refeito/apagado pelo "refazer a rede") nunca absorve o do ambiente — o refazer levaria o
          tubo do ambiente junto. A luva entre os dois fica */
       if ((a.rede != null) !== (b.rede != null) || (a.rede != null && String(a.rede) !== String(b.rede))) return;
@@ -273,6 +278,14 @@
       /* fica o trecho de JUSANTE (o da rede: os ids rede-auto-* seguem valendo) e ele começa onde o de montante começava. A ESPERA do ambiente no
          nó ("continua" p2 de a) é justamente o encontro com a rede: some junto com o nó; as das pontas que ficam seguem */
       var c1 = a.continua === "p1" || a.continua === "ambos", c2 = b.continua === "p2" || b.continua === "ambos";
+      if (meio >= 0) {   /* o tubo do registro fica com o id e vai até o fim do seguinte */
+        a.p2 = { x: b.p2.x, y: b.p2.y, z: b.p2.z }; if (b.pecaFim) a.pecaFim = b.pecaFim; if (b.ap != null && a.ap == null) a.ap = b.ap;
+        if (c1 && c2) a.continua = "ambos"; else if (c1) a.continua = "p1"; else if (c2) a.continua = "p2"; else delete a.continua;
+        var ib = B.lista.indexOf(b); if (ib >= 0) B.lista.splice(ib, 1);
+        /* o DN aplicado ao tubo que sumiu sai junto (a luva só existe entre dois DN iguais: a metade que se estende já tem o dela) */
+        (function tiraDn(L) { for (var k = L.length - 1; k >= 0; k--) { if (!L[k]) continue; if (L[k].op === "lote") tiraDn(L[k].ops || []); else if (L[k].op === "instAlterar" && String(L[k].id) === String(b.id)) L.splice(k, 1); } })(ops);
+        donos = donos.filter(function (d) { return d.op !== b; }); feitos.push({ fica: String(a.id), saiu: String(b.id), x: N.x, y: N.y, z: N.z }); return;
+      }
       b.p1 = { x: a.p1.x, y: a.p1.y, z: a.p1.z };
       if (c1 && c2) b.continua = "ambos"; else if (c1) b.continua = "p1"; else if (c2) b.continua = "p2"; else delete b.continua;
       if (a.ap != null && b.ap == null) b.ap = a.ap;
@@ -418,6 +431,8 @@
     function cop(p) { return { x: p.x, y: p.y, z: p.z }; }
     function g4(v) { return Math.round(v * 10000) / 10000; }   // hid:ok grade de 0,1 mm
     function mesmo(a, b) { return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= 0.005; }   // hid:ok 5 mm: a mesma ponta
+    /* o ponto cai no meio do tubo (longe das duas pontas)? */
+    function noInterior(E, W) { var vx = W.p2.x - W.p1.x, vy = W.p2.y - W.p1.y, vz = W.p2.z - W.p1.z, L2 = vx * vx + vy * vy + vz * vz; if (!(L2 > 0) || mesmo(E, W.p1) || mesmo(E, W.p2)) return false; var k = ((E.x - W.p1.x) * vx + (E.y - W.p1.y) * vy + (E.z - W.p1.z) * vz) / L2; return k > 0 && k < 1 && Math.hypot(E.x - W.p1.x - vx * k, E.y - W.p1.y - vy * k, E.z - W.p1.z - vz * k) <= 0.005; }   // hid:ok 5 mm, como mesmo()
     for (var rod = 0; rod < 4; rod++) {   // hid:ok rodadas (mover um tê pode pedir a vizinha)
       var P = passantes(trs, ctx); if (!P) break;
       var ruim = P.filter(function (p) { return p.folga < -1e-6; })[0]; if (!ruim) break;   // hid:ok tolerância numérica
@@ -443,7 +458,20 @@
       if (espera && Math.hypot(fim.x + (outro.x - fim.x) * s - N.x, fim.z + (outro.z - fim.z) * s - N.z) > DESLOC_ESPERA) break;   /* mais que isso a espera sai do prumo da coluna: fica, e o auditor avisa */
       var Q = { x: g4(fim.x + (outro.x - fim.x) * s), y: g4(fim.y + (outro.y - fim.y) * s), z: g4(fim.z + (outro.z - fim.z) * s) }, dx = Q.x - N.x, dz = Q.z - N.z;
       var velhos = bloco.map(function (U) { return { U: U, p1: cop(U.p1), p2: cop(U.p2) }; });
-      bloco.forEach(function (U) {
+      /* ⚠ O BLOCO LIGADO NO MEIO DE UM TUBO DE FORA (23/12/2026): a ventilação do lavatório entra no meio da coluna do ambiente. O bloco andava inteiro e a ponta parava a 8,8 cm da
+         coluna (PONTA_SOLTA, ventilação sem terminal). Ali só andam o pé e a ponta de cá do trecho deitado que corre na direção do deslocamento; sem esse trecho, nada anda. */
+      var noMeio = bloco.some(function (U) { return [U.p1, U.p2].some(function (E) { if (U === V && E === U.p1) return false; return trs.some(function (W) { return W !== T && bloco.indexOf(W) < 0 && W.sistema === "ventilacao" && noInterior(E, W); }); }); });
+      /* e o inverso (23/12/2026, banheiro com janela): o ramal do lavatório, de FORA do bloco, termina no meio da coluna que está NO bloco. A coluna andava 2,6 cm e o ramal ficava solto */
+      if (!noMeio) noMeio = trs.some(function (W) { return W !== T && bloco.indexOf(W) < 0 && W.sistema === "ventilacao" && [W.p1, W.p2].some(function (E) { return bloco.some(function (U) { return U !== V && noInterior(E, U); }); }); });
+      if (noMeio) {
+        var H1 = bloco.filter(function (U) { return U !== V && (mesmo(U.p1, V.p2) || mesmo(U.p2, V.p2)); }), Hz = H1.length === 1 ? H1[0] : null; if (!Hz) break;
+        var inv = !mesmo(Hz.p1, V.p2), perto = inv ? Hz.p2 : Hz.p1, longe = inv ? Hz.p1 : Hz.p2, hx = longe.x - perto.x, hz = longe.z - perto.z, Lh = Math.hypot(hx, hz), Ld = Math.hypot(dx, dz);
+        if (!(Lh > 0.2) || Math.abs(hx * dz - hz * dx) > 0.02 * Lh * Ld) break;   // hid:ok 20 cm de trecho deitado; seno de ~1°: na direção dele
+        var Ln = Math.hypot(hx - dx, hz - dz); if (Ln < 0.2 || hx * (hx - dx) + hz * (hz - dz) <= 0) break;   // hid:ok 20 cm: as duas conexões do trecho
+        /* o aclive do trecho fica o de antes: a ponta de cá sobe ou desce com o comprimento novo */
+        var np = { x: g4(perto.x + dx), y: g4(longe.y - (longe.y - perto.y) * Ln / Lh), z: g4(perto.z + dz) };
+        V.p1 = cop(Q); V.p2 = cop(np); if (inv) Hz.p2 = cop(np); else Hz.p1 = cop(np);
+      } else bloco.forEach(function (U) {
         if (U === V) { U.p1 = cop(Q); U.p2 = { x: g4(U.p2.x + dx), y: U.p2.y, z: g4(U.p2.z + dz) }; }
         else { U.p1 = { x: g4(U.p1.x + dx), y: U.p1.y, z: g4(U.p1.z + dz) }; U.p2 = { x: g4(U.p2.x + dx), y: U.p2.y, z: g4(U.p2.z + dz) }; }
       });

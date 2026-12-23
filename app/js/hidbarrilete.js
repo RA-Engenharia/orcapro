@@ -931,8 +931,12 @@
          ainda a queda mínima da coluna (um nó de margem) */
       var yMin = {};
       ordem.forEach(function (n) { yMin[n] = -Infinity; });
-      arestas.forEach(function (Ed) { var a = nos[Ed.a], b = nos[Ed.b], r = raio(Math.max(dnNo[Ed.a] || 0, dnNo[Ed.b] || 0) || dnSaida), s = suporte(Ap, a, b, r, teto); if (s > -Infinity) { yMin[Ed.a] = Math.max(yMin[Ed.a], s + r + APOIO); yMin[Ed.b] = Math.max(yMin[Ed.b], s + r + APOIO); } });
-      var sA = suporte(Ap, { x: S0.x, z: S0.z }, { x: A.x, z: A.z }, rS, teto); if (sA > -Infinity) yMin[iR] = Math.max(yMin[iR], sA + rS + APOIO);
+      /* ⚠ 23/12/2026 — A CAIXA NO FORRO COM BARRILETE DN 60. A saída da caixa fica 3 cm acima da laje e o raio do DN 60 é 3 cm: o tubo sai da caixa
+         JÁ deitado na laje. Como o apoio pedia 1 mm (APOIO) além do contato, faltava 1 mm, o plano era "caixa baixa" e NENHUMA espera ligava. APOIO é
+         margem de conta, não folga de obra: quando a própria saída cai entre o contato e a margem, vale o contato. Tubo que ENTRA na laje segue recusado. */
+      function apoiado(yS, rT) { var yC = yS + rT; return teto >= yC - EPS && teto < yC + APOIO ? teto : yC + APOIO; }
+      arestas.forEach(function (Ed) { var a = nos[Ed.a], b = nos[Ed.b], r = raio(Math.max(dnNo[Ed.a] || 0, dnNo[Ed.b] || 0) || dnSaida), s = suporte(Ap, a, b, r, teto); if (s > -Infinity) { var yA = apoiado(s, r); yMin[Ed.a] = Math.max(yMin[Ed.a], yA); yMin[Ed.b] = Math.max(yMin[Ed.b], yA); } });
+      var sA = suporte(Ap, { x: S0.x, z: S0.z }, { x: A.x, z: A.z }, rS, teto); if (sA > -Infinity) yMin[iR] = Math.max(yMin[iR], apoiado(sA, rS));
       /* F5 (Casa 487): modoAsc = plano de distribuição SOBRE A LAJE. A espera que fica acima do plano (forro alto, pé-direito duplo) é alcançada por uma
          coluna que SOBE embutida na parede (l.sobe) — não pede altura sobre ela */
       /* ⚠ ADM-003 (1.2.585, auditoria do PREDIO-3P-2C-CAIXA): com o barrilete BAIXO (forro abaixo da caixa) a coluna até a espera do prédio — que não

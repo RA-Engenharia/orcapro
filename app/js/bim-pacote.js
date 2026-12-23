@@ -1813,6 +1813,33 @@ if (r && iso) { var c = b.getCenter(_V3(0, 0, 0)), d = b.getSize(_V3(0, 0, 0)).l
 return r;
 };
 var EDGES_FOTO = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+var ESTILO_VOL = { parede: [0xfdfaf5, 0.35, 0xe6c9a3], borda: [0xfaeddc, 0.32, 0xe6c9a3], piso: [0xfdfaf5, 0.2, 0xefdfc8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.55, 0x6f757b], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
+function desenharVolumes(vols, cam, W) {
+var px = (cam.right - cam.left) / (W || 2200), eR = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(px), eU = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(px);
+var sc = new THREE.Scene(), lixo = [], ac = renderer.autoClear, pl = renderer.clippingPlanes;
+sc.add(new THREE.HemisphereLight(0xffffff, 0xcfcfcf, 0.75));
+var dl = new THREE.DirectionalLight(0xffffff, 0.45); dl.position.set(4, 9, 2); sc.add(dl);
+vols.forEach(function (v) {
+var e = ESTILO_VOL[v.tipo] || ESTILO_VOL.louca, chapa = v.tipo === 'piso' || v.tipo === 'parede' || v.tipo === 'borda', ord = v.tipo === 'piso' ? 0 : chapa ? 1 : 2;
+if (v.idx && v.idx.length) {
+var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v.pos), 3)); g.setIndex(v.idx); g.computeVertexNormals();
+var m0 = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }), m1 = new THREE[chapa ? 'MeshBasicMaterial' : 'MeshLambertMaterial']({ color: e[0], transparent: true, opacity: e[1], depthWrite: false, depthFunc: THREE.LessEqualDepth, side: THREE.DoubleSide });
+if (chapa) m1.toneMapped = false;
+var a = new THREE.Mesh(g, m1); a.renderOrder = ord * 10 + 1; a.frustumCulled = false;
+if (ord === 2) { var b = new THREE.Mesh(g, m0); b.renderOrder = ord * 10; b.frustumCulled = false; sc.add(b); m1.polygonOffset = true; m1.polygonOffsetFactor = -1; m1.polygonOffsetUnits = -1; }
+sc.add(a); lixo.push(g, m0, m1);
+}
+if (v.linhas && v.linhas.length) {
+var gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v.linhas), 3));
+var ml = new THREE.LineBasicMaterial({ color: e[2], transparent: true, opacity: chapa ? 1 : 0.8, depthWrite: false, depthFunc: THREE.LessEqualDepth }), l = new THREE.LineSegments(gl, ml);
+ml.toneMapped = false;
+if (v.tipo === 'parede') [eR, eU].forEach(function (d) { var l2 = new THREE.LineSegments(gl, ml); l2.position.copy(d); l2.renderOrder = ord * 10 + 2; l2.frustumCulled = false; sc.add(l2); });
+l.renderOrder = ord * 10 + 2; l.frustumCulled = false; sc.add(l); lixo.push(gl, ml);
+}
+});
+try { sc.background = new THREE.Color(0xffffff); renderer.autoClear = true; renderer.clippingPlanes = []; renderer.render(sc, cam); }
+finally { renderer.autoClear = ac; renderer.clippingPlanes = pl; lixo.forEach(function (q) { q.dispose(); }); }
+}
 S._fotoIso = function (o) {
 var W = Math.max(400, Math.min(4096, Math.round(+o.largura || 2200))), du = o.u1 - o.u0, dv = o.v1 - o.v0;
 if (!(du > 0 && dv > 0)) return { ok: false, erro: 'recorte vazio' };
@@ -1858,10 +1885,11 @@ renderer.localClippingEnabled = false;
 if (o.foco && o.foco.length) {
 try { construirSisIdx(); } catch (_) {}
 var focA = o.foco.indexOf('agua') >= 0, focE = o.foco.indexOf('esgoto') >= 0;
-var mF = function (c, op, solida, semBrilho) { return new THREE.MeshStandardMaterial({ color: c, emissive: ((op < 1 && !solida) || semBrilho) ? 0x000000 : c, emissiveIntensity: 0.45, roughness: 0.85, metalness: 0, envMapIntensity: 0.15, transparent: op < 1, opacity: op, depthWrite: (op >= 1 || !!solida), side: THREE.DoubleSide }); };
+var mF = function (c, op, solida, semBrilho) { return new THREE.MeshStandardMaterial({ color: c, emissive: ((op < 1 && !solida) || semBrilho) ? 0x000000 : c, emissiveIntensity: o.volumes ? 0.16 : 0.45, roughness: 0.85, metalness: 0, envMapIntensity: 0.15, transparent: op < 1, opacity: op, depthWrite: (op >= 1 || !!solida), side: THREE.DoubleSide }); };
 var PECA_OP = (o.pecaOp != null && +o.pecaOp >= 0.5 && +o.pecaOp <= 1) ? +o.pecaOp : 0.8;
 var corLeg = function (sig, pad) { var v = o.cores && o.cores[sig]; return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? parseInt(v.slice(1), 16) : pad; };
 var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };
+if (o.corConexao) { var cC = parseInt(String(o.corConexao).slice(1), 16); ['cx', 'cxE', 'cxV', 'cxQ'].forEach(function (k0) { MAT[k0].dispose(); MAT[k0] = mF(cC, 1, true, true); }); }
 MAT.vazio = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
 MAT.linha = new THREE.LineBasicMaterial({ color: 0xc8ccd1, depthTest: false, depthWrite: false });
 var soLinha = function (m) {
@@ -1946,16 +1974,22 @@ if (esg && focA && !focE && o.soLinhas) { soLinha(m); return; }
 if (esg && focA && !focE) { if (!MAT.esgFraco) MAT.esgFraco = new THREE.MeshBasicMaterial({ color: 0xd9dde2, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }); bk.trocas.push([m, m.material]); m.material = MAT.esgFraco; return; }
 if (o.soLinhas && !((agua && focA) || (esg && focE))) { soLinha(m); return; }
 var nv = (agua && focA) ? (k === 'agua_quente' ? MAT.aq : MAT.af) : (esg && focE) ? (k === 'ventilacao' ? MAT.ve : k === 'pluvial' && o.sistemas ? MAT.ap : MAT.es) : MAT.meio;
+var cE = pp === 'tubo' && nv !== MAT.meio && o.linhas ? o.linhas[m.userData.instTr] : null;
+if (/^#[0-9a-f]{6}$/i.test(String(cE || ''))) { if (!MAT['ln' + cE]) MAT['ln' + cE] = mF(parseInt(cE.slice(1), 16), 1); nv = MAT['ln' + cE]; }
 bk.trocas.push([m, m.material]); m.material = nv;
 });
 try { sincronizarAgregado(); } catch (_) {}
 }
 try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}
 renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
-renderer.render(scene, cam);
+if (o.volumes && o.volumes.length) {
+desenharVolumes(o.volumes, cam, W);
+var ac0 = renderer.autoClear, bg0 = scene.background;
+try { renderer.autoClear = false; scene.background = null; renderer.clearDepth(); renderer.render(scene, cam); } finally { renderer.autoClear = ac0; scene.background = bg0; }
+} else renderer.render(scene, cam);
 var c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
 var x2 = c2.getContext('2d'); x2.fillStyle = '#ffffff'; x2.fillRect(0, 0, W, H); x2.drawImage(cv, 0, 0, W, H, 0, 0, W, H);
-out = { ok: true, url: c2.toDataURL('image/jpeg', 0.92), w: W, h: H, nFoco: bk.trocas ? bk.trocas.length : 0 };
+out = { ok: true, volumes: (o.volumes || []).length, url: c2.toDataURL('image/jpeg', 0.92), w: W, h: H, nFoco: bk.trocas ? bk.trocas.length : 0 };
 if (o.diagMalhas) {
 out.topo = scene.children.map(function (g) { var nm = 0; g.traverse(function (q) { if (q.isMesh) nm++; }); return { t: g.type, n: g.name || null, vis: g.visible, filhos: g.children.length, malhas: nm }; });
 out.cena = [];

@@ -1,6 +1,17 @@
 ﻿POLÍTICA DE PRIVACIDADE — OrçaPRO IA
-Versão 1.18 — vigente a partir de 04/11/2026
+Versão 1.19 — vigente a partir de 23/12/2026
 Elaborada conforme a Lei nº 13.709/2018 (LGPD)
+
+O que mudou na 1.19: entraram dois itens que descrevem consultas e envios que o
+programa já fazia e que faltavam aqui.
+1) O item 4.18 descreve as CONSULTAS A SERVIÇOS PÚBLICOS: o endereço pelo CEP
+(ViaCEP), a lista de cidades do estado (IBGE) e os índices de reajuste (Banco
+Central). Vão só o CEP, a sigla do estado ou o índice com o período.
+2) O item 4.19 descreve a LIGAÇÃO COM O CERTAMEPRO, o sistema de licitações da
+própria RA Engenharia: o orçamento que volta para o certame, a fila automática
+(desligada até você ligar), a pesquisa de preços públicos e, no CPLPRO, a
+análise dos documentos de habilitação, que não ficam guardados no servidor.
+Os quatro serviços entraram no item 8, e o que fica guardado, no item 6.
 
 O que mudou na 1.18: o TESTE GRÁTIS passou a ter controle contra uso repetido
 (item 3.2). Para começar o teste é preciso informar nome, telefone e e-mail e
@@ -914,6 +925,93 @@ como em qualquer download.
 
 Base legal: seu consentimento, manifestado pelo uso do recurso.
 
+4.18 CEP, CIDADES E ÍNDICES DE REAJUSTE (consultas a serviços públicos)
+Três consultas saem DIRETO do seu navegador para serviços públicos, sem passar
+pelo nosso servidor. Nenhuma acontece só por abrir a tela:
+
+  · CEP: quando você termina de digitar os 8 números do CEP no cadastro de
+    cliente ou de obra, o programa pergunta o endereço ao ViaCEP
+    (viacep.com.br). Vai SÓ O CEP. Voltam a rua, o bairro, a cidade, o estado e
+    o código do município.
+  · CIDADES: quando você entra no campo Cidade com o estado já escolhido, o
+    programa pede ao IBGE a lista de municípios. Vai SÓ A SIGLA DO ESTADO.
+  · ÍNDICES: quando você busca o IPCA, o INCC-M ou o IGP-M para um reajuste, o
+    programa pede a série ao Banco Central. Vão SÓ O ÍNDICE E O PERÍODO.
+
+Não vão: o nome do cliente ou da obra, o número do endereço, CPF, CNPJ, valores
+nem a sua licença. Como em qualquer acesso à internet, o serviço consultado
+recebe o seu endereço IP e o identificador do navegador.
+
+A resposta fica guardada no seu computador para não repetir a consulta: 30 dias
+para CEP e cidades, 12 horas para os índices. Sem internet, ou se você preferir
+não consultar, o endereço pode ser preenchido à mão: basta deixar o CEP em
+branco.
+
+Base legal: execução do contrato (art. 7º, V) — a consulta preenche o cadastro
+que você está fazendo.
+
+4.19 LIGAÇÃO COM O CERTAMEPRO (licitações)
+O CertamePRO (app.certamepro.com.br) é o sistema de licitações da própria RA
+ENGENHARIA ESPECIAL LTDA, a mesma controladora desta política (item 1). Quem não
+usa os recursos abaixo não envia nada para lá.
+
+a) DEVOLVER O ORÇAMENTO AO CERTAME
+Quando o orçamento nasceu de um certame do CertamePRO, ele pode voltar para lá:
+no clique em "Devolver ao CertamePRO", ao final do "Orçar sozinho" ou pela fila
+do item b.
+
+  · O que vai: a planilha completa do orçamento (.xlsx), com itens, quantidades,
+    CUSTOS, PREÇOS, BDI, os dados do cliente e da obra, os dados da empresa e do
+    responsável técnico, quem criou ou alterou o orçamento e as SUAS
+    COMPOSIÇÕES PRÓPRIAS usadas nele; e a proposta em PDF, com e sem a
+    identificação da empresa.
+  · Quem vê: os usuários com acesso àquele certame no CertamePRO.
+  · Se o certame veio de outro endereço que não o CertamePRO oficial ou este
+    computador, nada é devolvido sozinho: o programa mostra o endereço e
+    pergunta antes.
+
+b) FILA AUTOMÁTICA
+Vem DESLIGADA. Só funciona depois de você ligar este computador à sua conta do
+CertamePRO, conferindo a conta e as empresas na tela, E marcar "Orçar a fila do
+CertamePRO sozinho".
+
+  · Ligada, e enquanto o OrçaPRO estiver aberto, o programa pergunta ao
+    CertamePRO, cerca de uma vez por minuto, se há certame esperando; pega um
+    por vez, monta o orçamento e devolve SEM NOVO CLIQUE, com o conteúdo do
+    item a. Quando não consegue orçar, envia o motivo.
+  · Vão também um número aleatório que identifica este computador e o código de
+    acesso da ligação, que fica guardado só neste computador.
+  · COMO DESLIGAR: no menu da conta, em "Fila do CertamePRO", desmarque a opção
+    ou use "Desligar este aparelho". Para cancelar o acesso também no servidor,
+    use "Meu perfil" no CertamePRO.
+
+c) PESQUISA DE PREÇOS PÚBLICOS
+Quando você pesquisa um preço, vão o texto da pesquisa e os filtros (estado,
+datas e tipo). Voltam preços de atas e contratos de órgãos públicos, com a
+fonte. Não escreva dado pessoal na pesquisa. O resultado fica guardado no seu
+computador por 1 hora.
+
+d) ANÁLISE DE HABILITAÇÃO (CPLPRO, para órgãos públicos)
+No clique em "Analisar habilitação", vão ao CertamePRO o CNPJ e a razão social
+do licitante, a data da sessão, as exigências do edital e OS ARQUIVOS que o
+servidor público escolher.
+
+  · Esses arquivos podem trazer DADOS PESSOAIS de sócios e profissionais. O
+    órgão público é o controlador desses dados e a RA Engenharia atua como
+    operadora, só para fazer a análise pedida.
+  · A leitura é feita no nosso servidor, SEM provedor de inteligência artificial
+    de terceiro.
+  · Os arquivos ficam numa pasta temporária e são APAGADOS ao fim da análise,
+    mesmo quando ela dá erro. Os trechos que voltam como prova saem com CPF, RG,
+    CEP, e-mail e telefone mascarados.
+  · Fica só o registro de que a análise foi feita: quem pediu, em qual aparelho,
+    a data, o tempo, a quantidade de arquivos, exigências e resultados e o CNPJ
+    mascarado. O conteúdo dos documentos não entra nesse registro.
+  · O resultado é um apoio: quem decide é o servidor público.
+
+Base legal: execução do contrato (art. 7º, V). Na análise de habilitação, a base
+legal é a do órgão público, que é o controlador.
+
 
 5. O QUE NUNCA FAZEMOS
 
@@ -1000,6 +1098,13 @@ Base legal: seu consentimento, manifestado pelo uso do recurso.
     endereço buscado por 30 dias e relevo por 1 ano; a imagem de satélite só
     na memória, por 1 hora. Nenhuma dessas cópias leva nome de obra, cliente,
     licença ou usuário.
+  · CEP, cidades e índices (item 4.18): nada é guardado por nós. A resposta
+    fica no seu computador: 30 dias para CEP e cidades, 12 horas para índices.
+  · CertamePRO (item 4.19): o orçamento e a proposta devolvidos ficam no
+    certame enquanto a conta do CertamePRO estiver ativa, conforme a política
+    de privacidade dele; antes disso, a pedido. Os arquivos da análise de
+    habilitação são apagados ao fim de cada análise; fica só o registro
+    descrito no item 4.19.
   · Licença e faturamento: pelo prazo legal aplicável (fiscal e prescricional).
   · Carteira de créditos de IA e registro dos usos pagos (item 4.17): saldo,
     extrato e registro pelo prazo legal aplicável (fiscal e prescricional),
@@ -1070,6 +1175,15 @@ Boa parte disso você resolve sozinho e na hora, dentro do programa — exportan
     treinamento do site (item 4.14), embutidos pelo endereço
     youtube-nocookie.com. Recebe o seu IP e o que o navegador manda a
     qualquer site; não recebe a sua licença nem o seu nome.
+  · ViaCEP (viacep.com.br, Brasil) — recebe, direto do seu navegador, o CEP que
+    você digita no cadastro de cliente ou de obra, e o seu IP (item 4.18).
+  · IBGE (servicodados.ibge.gov.br) — recebe, direto do seu navegador, a sigla
+    do estado para devolver a lista de cidades, e o seu IP (item 4.18).
+  · Banco Central do Brasil (api.bcb.gov.br) — recebe, direto do seu navegador,
+    o índice e o período do reajuste, e o seu IP (item 4.18).
+  · CertamePRO (app.certamepro.com.br) — NÃO é um terceiro: é outro sistema da
+    RA Engenharia. Está aqui para a lista ficar completa. Recebe o que está no
+    item 4.19, só quando você usa esses recursos.
   · consultaca.com — site público aberto por você para consultar o CA do EPI
     (item 4.6); nenhum dado seu acompanha, só o número do CA.
   · Asaas Gestão Financeira S.A. — processa o PAGAMENTO quando você compra o

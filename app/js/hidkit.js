@@ -264,6 +264,9 @@
      cômodos empilhados, o contorno em planta não basta. Entre os que contêm o ponto, vale o do pavimento da peça — a maior base de ambiente que
      não passa da altura dela (o chuveiro a 5,62 m é do nível 3,42, não do 0,30). Ponto sem altura, ou nenhum com base abaixo: o primeiro, como antes. */
   var TOL_BASE_AMB = 0.05;   // hid:ok 5 cm: a origem da louça de piso fica na cota do piso (geometria, não norma)
+  /* ⚠ O EPS NA COMPARAÇÃO NÃO É ENFEITE (23/12/2026): na casa com o piso 60 cm abaixo do nível do ambiente, a louça vem a -0,6000000000000002 e
+     caía "fora" do cômodo por 2e-16, enquanto o chuveiro (que o kit sobe a 1,60 m) ficava "dentro": o cômodo se partia em dois e o Traçar de novo
+     deixava o chuveiro sem água fria e o ralo sem ramal, sem acusar nada. */
   var TOL_ABAIXO_AMB = 0.6;  // hid:ok 60 cm abaixo do piso: ralo, caixa sifonada e tubo de esgoto sob o piso são do cômodo (a mesma faixa de corte do piso das pranchas)
   function ambienteNoPonto(estado, p) {
     var L = arr(estado && estado.ambientes).filter(function (a) { return a && a.calc && arr(a.calc.contorno).length >= 3 && dentroPoli(p, a.calc.contorno); });   // hid:ok polígono tem 3+ vértices
@@ -273,7 +276,7 @@
     var y = +p.y, best = null;
     L.forEach(function (a) {
       var b = num(a.calc.base, 0), t = num(a.calc.topo, Infinity);
-      if (y < b - TOL_ABAIXO_AMB || y >= t + TOL_BASE_AMB) return;
+      if (y < b - TOL_ABAIXO_AMB - EPS || y >= t + TOL_BASE_AMB) return;
       if (!best || b > num(best.calc.base, 0)) best = a;
     });
     return best;
@@ -298,7 +301,7 @@
     var y = p && p.y != null && isFinite(+p.y) ? +p.y : null, best = null, bd = Infinity;
     arr(estado && estado.ambientes).forEach(function (a) {
       var C = a && a.calc ? arr(a.calc.contorno) : []; if (C.length < 3) return;   // hid:ok polígono tem 3+ vértices
-      if (y != null) { var b = num(a.calc.base, 0), t = num(a.calc.topo, Infinity); if (y < b - TOL_ABAIXO_AMB || y >= t + TOL_BASE_AMB) return; }
+      if (y != null) { var b = num(a.calc.base, 0), t = num(a.calc.topo, Infinity); if (y < b - TOL_ABAIXO_AMB - EPS || y >= t + TOL_BASE_AMB) return; }
       for (var i = 0; i < C.length; i++) { var d = distSegXZ(p, C[i], C[(i + 1) % C.length]); if (d < bd) { bd = d; best = a; } }
     });
     return bd <= tol ? best : null;
