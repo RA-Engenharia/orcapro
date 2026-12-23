@@ -190,6 +190,12 @@
      local nº 50. Fora da lista de propósito: "a", "v", "t", "g", "l" — letra
      solta ambígua demais para vetar um local por causa dela. */
   var RE_UNIDADE = /^\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|un|und|pol|kw|kva|cv|min|hh|h)(?![a-z0-9])/;
+  /* 23/12/2026, achados nos nomes reais: "VÃO 3 A 7m" é faixa de medida, "BLOCO 16 FACES" é a peça do piso intertravado
+     e "1 PAVIMENTO P/ALOJAMENTO" é "para" (idem "BLOCO C/ GRAUTE" e "S/"), não o pavimento P nem o bloco C. */
+  /* sem o hífen: "Casa 1 - 60 m²" é o local e a área dele */
+  var RE_FAIXA = /^\s*(a|ate)\s*[0-9]+([.,][0-9]+)?\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|pol)(?![a-z0-9])/;
+  var RE_CONTAGEM = /^\s*(faces?|furos?)(?![a-z0-9])/;
+  var RE_ABREV = /^\/\s*[a-z0-9]/;
   var ALT = PALAVRAS.join("|");
   /* T2/T3 embutidas: `(?![a-z])` depois da palavra mata o plural ("pavimentos")
      e a palavra maior ("pavto"); o ordinal é `[0-9]{1,3}`, romano ou UMA letra
@@ -236,9 +242,14 @@
           // "Trecho 1,5" e "Lote 3/4" passariam — número partido não é local
           if (/^\s*[\/,.]\s*[0-9]/.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "parece medida ou fração, não um local" }); continue; }
           if (RE_UNIDADE.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "seguido de unidade — é medida, não local" }); continue; }
+          if (RE_FAIXA.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "faixa de medida, não local" }); continue; }
+          if (RE_CONTAGEM.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "número de faces ou furos da peça, não local" }); continue; }
         } else if (!RE_DEPOIS_OK.test(depois)) {
           // T4 — o roteiro do "ARMAÇÃO DE BLOCO E SAPATA"
           vetados.push({ trecho: trecho(ini, fim), motivo: "letra seguida de mais palavras — é texto, não um local" });
+          continue;
+        } else if (/^[pcs]$/.test(ord) && RE_ABREV.test(depois) && !(alinhado && /^\/[A-ZÀ-Ý][a-zà-ÿ]/.test(orig.slice(fim)))) {   /* "Bloco C/Fundação" (inicial maiúscula colada) é o bloco C */
+          vetados.push({ trecho: trecho(ini, fim), motivo: "\"" + ord + "/\" é abreviação (para, com, sem), não um local" });
           continue;
         }
         if (!familiasDe(ord).length) { vetados.push({ trecho: trecho(ini, fim), motivo: "\"" + ord + "\" não é número, romano nem letra" }); continue; }

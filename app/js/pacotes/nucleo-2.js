@@ -17454,8 +17454,8 @@ feitos.forEach(function (f) { try { Bim2D.redesenhar(f.pid, false); } catch (e) 
 this._d2Abrir(ref.pid, (Bim2D.def(ref.pid) || {}).nome || "Planta baixa");
 try { Bim2D.redesenhar(ref.pid, false); BimShell.repintarVista(); } catch (eR) {}
 var msg = feitos.length + (feitos.length === 1 ? " desenho vinculado: " : " desenhos separados, um sobre o outro: ") + feitos.map(function (f) { return f.nivel + " (" + f.n + " linhas" + (f.cortado ? ", limitado" : "") + ")"; }).join(", ") + ".";
-if (semCasar.length) msg += " ⚠ Não consegui casar sozinho: " + semCasar.join(", ") + " — abra a planta dele, Propriedades › Vínculos CAD › desligue \"Mover junto\" e use \"Alinhar por ponto\".";
-if (feitos.some(function (f) { return !f.gravou; })) msg += " ⚠ O aparelho ficou sem espaço para guardar tudo: parte fica só até fechar o OrçaPRO.";
+if (semCasar.length) msg += " Atenção: não consegui casar sozinho: " + semCasar.join(", ") + " — abra a planta dele, Propriedades › Vínculos CAD › desligue \"Mover junto\" e use \"Alinhar por ponto\".";
+if (feitos.some(function (f) { return !f.gravou; })) msg += " Atenção: o aparelho ficou sem espaço para guardar tudo: parte fica só até fechar o OrçaPRO.";
 if (falhas.length) msg += " Ficou de fora: " + falhas.join("; ") + ".";
 UI.toast(msg, semCasar.length || falhas.length ? "aviso" : "ok", 12000);
 BimShell.status("Desenho separado por pavimento. Abra a planta de cada nível: o lançamento passa a nascer no nível da planta aberta. Para o traçado do hidro e os ambientes com nome: Propriedades › Vínculos CAD › \"Paredes, ambientes e louças do desenho…\".");
@@ -24822,7 +24822,7 @@ var motivoDe = {};
 if (ult) (ult.faltam || []).forEach(function (f) { if (f.modeloId) motivoDe[String(f.modeloId)] = f.motivo; });
 var linhas = ausentes.map(function (r) {
 var onde = window.BimFed && BimFed.naNuvem && BimFed.naNuvem(r)
-? '<span style="font-size:11px;color:#15803d;font-weight:700">☁ guardado na obra</span>'
+? '<span style="font-size:11px;color:#15803d;font-weight:700">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 11) : '') + ' guardado na obra</span>'
 : '<span class="muted" style="font-size:11px">só no aparelho onde foi aberto</span>';
 var mot = motivoDe[String(r.modeloId)];
 return '<div style="padding:4px 0;border-bottom:1px dashed var(--linha)"><div class="flex" style="gap:8px;align-items:baseline">'
@@ -24838,7 +24838,7 @@ return '<div class="card" style="padding:9px;margin-bottom:8px;border-left:3px s
 + '<span style="flex:1"></span>'
 + '<button class="btn sm primary" data-bimobra="trazer" title="Abre o que este aparelho guardou e baixa da nuvem da obra o que foi guardado lá">Abrir todos os modelos da obra</button></div>'
 + '<p class="muted" style="font-size:11.5px;margin:4px 0 6px">A lista da obra sincroniza, mas o desenho convertido não — são centenas de MB e ele é derivado do arquivo. '
-+ "O arquivo IFC chega a outro aparelho quando foi <b>☁ guardado na obra</b> (nuvem de arquivos da empresa); o botão abre o que este aparelho guardou e baixa o que está lá. "
++ "O arquivo IFC chega a outro aparelho quando foi <b>guardado na obra</b> (nuvem de arquivos da empresa); o botão abre o que este aparelho guardou e baixa o que está lá. "
 + "Os que não estiverem em lugar nenhum? Arraste-os no visualizador para reabrir — "
 + "<b>tudo o que a equipe montou em cima continua guardado</b>: conjuntos de seleção, conflitos com histórico e responsável, tarefas do cronograma 4D e os elos com o orçamento. "
 + "Eles voltam a apontar para as peças assim que o arquivo abrir.</p>"
@@ -24859,7 +24859,7 @@ return '<div class="card" style="padding:9px;margin-bottom:8px;border-left:3px s
 + '<div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:12.5px">'
 + (p.guardar.length ? p.guardar.length + " arquivo(s) abertos só neste aparelho" : "Arquivo grande demais para a nuvem") + "</b>"
 + '<span style="flex:1"></span>'
-+ (p.guardar.length ? '<button class="btn sm" data-bimobra="guardar" title="Sobe o IFC para a nuvem de arquivos da obra">☁ Guardar na obra (' + Util.fmtNum(mb / 1048576, 1) + " MB)</button>" : "") + "</div>"
++ (p.guardar.length ? '<button class="btn sm" data-bimobra="guardar" title="Sobe o IFC para a nuvem de arquivos da obra">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 13) : '') + ' Guardar na obra (' + Util.fmtNum(mb / 1048576, 1) + " MB)</button>" : "") + "</div>"
 + '<p class="muted" style="font-size:11.5px;margin:4px 0 0">'
 + (p.guardar.length ? Util.esc(p.guardar.map(function (g) { return g.nome; }).join(", ")) + ". Guardando, os outros aparelhos da empresa abrem estes modelos sozinhos com a obra. Usa o espaço de arquivos do plano. " : "")
 + (on ? "" : "<b>Agora a nuvem de arquivos não responde</b> (precisa da licença ativa e de internet). ")
@@ -25048,7 +25048,7 @@ var discOpts = self._BIM_DISCS.map(function (d) { return '<option value="' + d[0
 linha.innerHTML =
 '<b style="min-width:180px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + Util.esc(mo.nome) + '">' + Util.esc(mo.nome) + '</b>' +
 '<span class="muted" style="font-size:11.5px">' + (mo.n || 0).toLocaleString("pt-BR") + ' elem.</span>' +
-(window.BimFed && BimFed.naNuvem && BimFed.naNuvem(regPorMid[String(mo.modeloId || "")]) ? '<span style="font-size:11px;color:#15803d;font-weight:700" title="Os outros aparelhos da empresa abrem este arquivo com a obra">☁ na obra</span>' : "") +
+(window.BimFed && BimFed.naNuvem && BimFed.naNuvem(regPorMid[String(mo.modeloId || "")]) ? '<span style="font-size:11px;color:#15803d;font-weight:700" title="Os outros aparelhos da empresa abrem este arquivo com a obra">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 11) : '') + ' na obra</span>' : "") +
 '<select data-m="disc" class="btn sm" style="padding:4px 8px">' + discOpts + "</select>" +
 '<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--texto-fraco)">Transparência <input data-m="alpha" type="range" min="10" max="100" value="' + Math.round((mo.alpha || 1) * 100) + '" style="width:130px"><b data-m="alphapct" style="min-width:38px">' + Math.round((mo.alpha || 1) * 100) + "%</b></label>" +
 '<span style="flex:1"></span>' +
@@ -72657,8 +72657,8 @@ if (typeof Proposta === "undefined" || !Proposta.estadoComercial || !orc || !orc
 var est = Proposta.estadoComercial(orc);
 var v = Proposta.validade(orc, Util.agoraISO());
 var selo = "";
-if (est === "aceita") selo = '<span class="g-pill" style="background:#16a34a22;color:#16a34a;font-weight:700">Cliente aceitou</span>';
-else if (est === "recusada") selo = '<span class="g-pill" style="background:#dc262622;color:#dc2626;font-weight:700">Cliente recusou</span>';
+if (est === "aceita") selo = '<span class="g-pill" style="background:#16a34a22;--gp-t:#0f7234;--gp-td:#1ac258;font-weight:700">Cliente aceitou</span>';
+else if (est === "recusada") selo = '<span class="g-pill" style="background:#dc262622;--gp-t:#bb1e1e;--gp-td:#ea7e7e;font-weight:700">Cliente recusou</span>';
 else if (est === "enviada") {
 selo = '<span class="g-pill" style="background:' + (v.vencida ? "#dc262622;color:#dc2626" : "#0f274022;color:#0f2740") + ';font-weight:700">'
 + "Enviada " + Util.esc(Proposta.dataBR(orc.propostaEm))
@@ -81244,9 +81244,9 @@ var a0 = r.atual;
 if (a0) h += '<tr style="font-weight:600"><td>Preço atual</td><td style="text-align:right">' + Util.esc(Util.fmtMoeda(a0.total)) + '</td>' +
 '<td style="text-align:right">' + (a0.pctDoEstimado == null ? "—" : Util.esc(Util.fmtNum(a0.pctDoEstimado, 2)) + "%") + '</td>' +
 '<td style="text-align:right">' + (a0.margemSobreCusto == null ? "—" : Util.esc(Util.fmtNum(a0.margemSobreCusto, 2)) + "%") + '</td>' +
-'<td>' + (a0.exequivel ? "✓" : "⚠ inferior a 75% do orçado (art. 59, § 4º)") + '</td><td></td></tr>';
+'<td>' + (a0.exequivel ? "✓" : (typeof Icones !== "undefined" ? Icones.get("alerta", 12) : "") + " inferior a 75% do orçado (art. 59, § 4º)") + '</td><td></td></tr>';
 r.linhas.forEach(function (c) {
-var exeq = c.exequivel ? "✓" : '<span title="' + Util.esc(c.avisos.map(function (a) { return a.texto; }).join(" ")) + '">⚠ inferior a 75% do orçado (art. 59, § 4º)</span>';
+var exeq = c.exequivel ? "✓" : '<span title="' + Util.esc(c.avisos.map(function (a) { return a.texto; }).join(" ")) + '">' + (typeof Icones !== 'undefined' ? Icones.get('alerta', 12) : '') + ' inferior a 75% do orçado (art. 59, § 4º)</span>';
 h += '<tr><td>' + Util.esc(Util.fmtNum(c.pct, 2)) + '%</td><td style="text-align:right">' + Util.esc(Util.fmtMoeda(c.total)) + '</td>' +
 '<td style="text-align:right">' + (c.pctDoEstimado == null ? "—" : Util.esc(Util.fmtNum(c.pctDoEstimado, 2)) + "%") + '</td>' +
 '<td style="text-align:right">' + (c.margemSobreCusto == null ? "—" : Util.esc(Util.fmtNum(c.margemSobreCusto, 2)) + "%") + '</td>' +
@@ -91251,5 +91251,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=a3ea41d1bf"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=f9cb70ba9b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=29644fde83"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=b43164cf7f"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=f9cb70ba9b","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=29644fde83"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

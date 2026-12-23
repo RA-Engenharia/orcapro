@@ -133,10 +133,11 @@
       var rMax = 0, yMn = Infinity, yMx = -Infinity;
       for (var iv = 0; iv + 2 < s.v.length; iv += 3) { rMax = Math.max(rMax, Math.sqrt(s.v[iv] * s.v[iv] + s.v[iv + 2] * s.v[iv + 2])); yMn = Math.min(yMn, s.v[iv + 1]); yMx = Math.max(yMx, s.v[iv + 1]); }
       o = { tipo: "cilindro", base: ponto(s.x, s.y + yMn, s.z), eixo: [0, 0, 1], raio: r1(rMax * 1000), comp: r1((yMx - yMn) * 1000) };
-    } else if (s.forma === "malha" && s.origemForma === "gerada") {
-      /* forma GERADA (js/hidlouca.js, QUALIDADE VISUAL 3): o .rfa leva a CAIXA que envolve a parte (aproximação; a malha fica no OrçaPRO) */
+    } else if (s.forma === "malha" && (s.origemForma === "gerada" || s.origemForma === "piscina")) {
+      /* forma GERADA (js/hidlouca.js, QUALIDADE VISUAL 3; piscina e casa de máquinas, js/familiaspiscina.js): o .rfa leva a CAIXA que envolve a parte (aproximação; a malha fica no OrçaPRO) */
       var bx = [Infinity, Infinity, Infinity], bX = [-Infinity, -Infinity, -Infinity];
       for (var ig = 0; ig + 2 < s.v.length; ig += 3) for (var kg = 0; kg < 3; kg++) { bx[kg] = Math.min(bx[kg], s.v[ig + kg]); bX[kg] = Math.max(bX[kg], s.v[ig + kg]); }
+      if (bX[1] - bx[1] < 0.001) bx[1] = bX[1] - 0.001;   /* lâmina d'água: superfície sem espessura; o Revit exige e0 < e1 (1 mm para baixo) */
       var cxg = s.x + (bx[0] + bX[0]) / 2, czg = s.z + (bx[2] + bX[2]) / 2, hxg = (bX[0] - bx[0]) * 500, hzg = (bX[2] - bx[2]) * 500;
       o = { tipo: "prisma", origem: ponto(cxg, s.y + bx[1], czg), u: dirX(0), v: dirMenosZ(0), poly: [[r1(-hxg), r1(-hzg)], [r1(hxg), r1(-hzg)], [r1(hxg), r1(hzg)], [r1(-hxg), r1(hzg)]], e0: 0, e1: r1((bX[1] - bx[1]) * 1000) };
     } else if (s.forma === "cilindro") {
@@ -234,12 +235,13 @@
     if (!F) return { ok: false, erros: ["sem o motor de família (js/familia.js)"] };
     var v = F.validar(fam);
     if (!v.ok) return { ok: false, erros: v.erros };
-    var limpa = semPrecoFam(fam), erros = [], avisos = [], materiais = {}, porTipo = {}, tipos = [];
+    var limpa = semPrecoFam(fam), erros = [], avisos = [], materiais = {}, porTipo = {}, tipos = [], temCaixa = false;
     var tiposFam = arr(fam.tipos).length ? arr(fam.tipos) : [{ id: "padrao", nome: "Padrão", valores: {} }];
     tiposFam.forEach(function (t) {
       var av = F.avaliar(fam, t.id, {});
       if (!av.ok) { erros.push("tipo \"" + t.nome + "\": " + av.erros.join("; ")); return; }
       var prims = av.solidos.map(primitivaDe);
+      if (av.solidos.some(function (s) { return s.origemForma === "piscina"; })) temCaixa = true;
       prims.forEach(function (p) { if (!materiais[p.mat]) materiais[p.mat] = { rgb: corDe(p.mat, null), brilho: /vidro|inox|alum|metal/i.test(p.mat) ? 70 : 30, classe: classeDe(p.mat), obs: "material da família OrçaPRO \"" + txt(fam.nome) + "\"" }; });
       porTipo[t.nome] = prims;
       var valores = {}; Object.keys(av.valores).forEach(function (k) { var x = av.valores[k]; valores[k] = typeof x === "number" ? r6(x) : x; });
@@ -249,6 +251,7 @@
       tipos.push(tp);
     });
     if (erros.length) return { ok: false, erros: erros };
+    if (temCaixa) avisos.push("no Revit a forma vai simplificada: cada parte vira o bloco que a envolve, nas medidas certas por fora (a cavidade da piscina não vai); a forma completa fica no OrçaPRO");
     var parametros = arr(fam.parametros).map(function (p) {
       var o = { nome: p.nome, tipoDado: p.tipoDado || "numero", revit: TIPO_REVIT[p.tipoDado] || "Number", escopo: p.escopo === "instancia" ? "instancia" : "tipo", grupo: txt(p.grupo) };
       if (UNID[p.tipoDado]) o.unidade = UNID[p.tipoDado];

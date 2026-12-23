@@ -533,11 +533,11 @@
       { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
       { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao", "ctx-ed-unirconexao"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
-    pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
+    pecas: [{ nome: "Andaime", ids: ["ctx-andaime-pranchas"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
       { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
       { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-ed-unirconexao", "ctx-desconexoes"] },
       { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
-    geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
+    geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Andaime", ids: ["ctx-andaime-pranchas"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
   };
 
   /* barra de acesso rápido: o padrão (o pedido do Rogério, nesta ordem) */
@@ -738,6 +738,10 @@
         m.paineis.forEach(function (p, i) { if (p.nome === "Modificar") ins = i + 1; });
         if (ins < 0) ins = m.paineis.length;
         (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
+          if (p.nome === "Andaime") {   /* só com UMA peça de andaime selecionada (o botão existia sem painel: nunca aparecia) */
+            var alvoA = null; try { alvoA = global.MetalProntasUI && MetalProntasUI.prontaSelecionada ? MetalProntasUI.prontaSelecionada() : null; } catch (eA) { alvoA = null; }
+            if (!alvoA || alvoA.tipo !== "andaime") return;
+          }
           if (p.nome === "Posição" && !(global.BimGirar90 && BimGirar90.pode())) return;
           /* AJ (ajustar caixa ao tubo, 15/12/2026): a seleção mista caixa + tubo cai na "geral", que é também a das paredes — o painel só aparece com 2 elementos e 1 deles tubo */
           if (p.nome === "Caixa" && !(self._selecao().length === 2 && self._trechosSel().length === 1)) return;
@@ -932,6 +936,14 @@
       a["ctx-girar90"] = function () {
         if (global.BimGirar90 && BimGirar90.girar(90)) return true;
         var t = "Selecione uma peça solta para girar (a porta e a janela seguem a parede)."; status(t); toast(t, "aviso"); return true;
+      };
+      /* a ação mora AQUI (como as outras ctx-*): a que o js/andaimeui.js punha no registro caía fora — a aba contextual só existe com seleção e o
+         BimCmd recusa id que não está na fita —, e o botão respondia "ainda não está disponível nesta versão" (visto na tela em 23/12/2026) */
+      a["ctx-andaime-pranchas"] = function () {
+        var AU = global.AndaimeUI;
+        if (!AU || !AU.pranchasExecutivas) { var tA = "Pranchas do andaime: o módulo não carregou."; status(tA); toast(tA, "erro"); return true; }
+        try { AU.pranchasExecutivas(); } catch (eAP) { toast("Andaime: " + (eAP && eAP.message ? eAP.message : eAP), "erro", 8000); }
+        return true;
       };
       a["ctx-sel-tipo"] = function () { return self._selPor("tipo"); };
       a["ctx-sel-cat"] = function () { return self._selPor("cat"); };
@@ -1773,6 +1785,7 @@
         var D = global.BimDisciplinas;
         if (D && D.declarar) {
           D.declarar(FX.concat(CTX).map(function (cm) { return cm.id; }), D.COMUM || "comum");
+          D.declarar(["ctx-andaime-pranchas"], "metalica");   /* o par dele na fita (met-andaime-pranchas) é da Metálica: a mesma licença */
           /* o submenu é da disciplina das variantes que moram nele */
           this.grupos().forEach(function (g) { D.declarar([g.grupo], g.disc || D.COMUM || "comum"); });
         }

@@ -144,6 +144,21 @@
     /* Gerenciar: biblioteca, materiais, colaborar */
     "familias-param", "editor-familia", "familia-ia", "familias", "templates", "materiais-proj", "reuniao", "compartilhar"
   ]);
+  /* 23/12/2026: comandos que entraram na fita SEM disciplina. Já apareciam em todas as áreas e continuam (só a
+     marmoraria, que é enxuta por decisão de 21/10/2026, deixa de mostrar — vazavam para lá por falta de declaração): restringir um deles tira da tela, e pela trava da licença recusa, o que o cliente já usava (o de só Metálica ou só Hidráulica com
+     telhado de madeira calculado perderia "Ver o resultado" e "Migrar"). Mudar é decisão comercial, não arrumação. */
+  var SEMPRE = [
+    "componentes", "gerar-ambientes", "editar-contorno", "apoiar", "chamada-circular", "padrao-cotas-projeto",
+    "p7-nivel-cota", "p7-estilos-linha", "p7-padroes-linha", "gerenc-estilos-linha", "gerenc-padroes-linha",
+    "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem",
+    "exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
+    "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe",
+    /* madeiramento da cobertura (tesouras, terças, apoios) */
+    "mad-cob", "mad-cob-calc", "mad-cob-ver", "mad-cob-ap-auto", "mad-cob-ap-laje", "mad-cob-ap-paredes", "mad-cob-ap-pilares",
+    "mad-cob-fech-fechado", "mad-cob-fech-aberto", "mad-cob-tes-auto", "mad-cob-tes-pratt", "mad-cob-tes-howe", "mad-cob-tes-fink", "mad-cob-aparente", "mad-cob-oculta",
+    "mad-cob-saidas", "mad-cob-modulo", "mad-cob-migrar", "mad-cob-manter", "mad-cob-limpar"
+  ];
+  def(COMUM, SEMPRE);
 
   /* ARQUITETURA & CIVIL */
   def("civil", [

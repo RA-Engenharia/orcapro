@@ -15179,8 +15179,8 @@
       this._d2Abrir(ref.pid, (Bim2D.def(ref.pid) || {}).nome || "Planta baixa");
       try { Bim2D.redesenhar(ref.pid, false); BimShell.repintarVista(); } catch (eR) {}
       var msg = feitos.length + (feitos.length === 1 ? " desenho vinculado: " : " desenhos separados, um sobre o outro: ") + feitos.map(function (f) { return f.nivel + " (" + f.n + " linhas" + (f.cortado ? ", limitado" : "") + ")"; }).join(", ") + ".";
-      if (semCasar.length) msg += " ⚠ Não consegui casar sozinho: " + semCasar.join(", ") + " — abra a planta dele, Propriedades › Vínculos CAD › desligue \"Mover junto\" e use \"Alinhar por ponto\".";
-      if (feitos.some(function (f) { return !f.gravou; })) msg += " ⚠ O aparelho ficou sem espaço para guardar tudo: parte fica só até fechar o OrçaPRO.";
+      if (semCasar.length) msg += " Atenção: não consegui casar sozinho: " + semCasar.join(", ") + " — abra a planta dele, Propriedades › Vínculos CAD › desligue \"Mover junto\" e use \"Alinhar por ponto\".";
+      if (feitos.some(function (f) { return !f.gravou; })) msg += " Atenção: o aparelho ficou sem espaço para guardar tudo: parte fica só até fechar o OrçaPRO.";
       if (falhas.length) msg += " Ficou de fora: " + falhas.join("; ") + ".";
       UI.toast(msg, semCasar.length || falhas.length ? "aviso" : "ok", 12000);
       BimShell.status("Desenho separado por pavimento. Abra a planta de cada nível: o lançamento passa a nascer no nível da planta aberta. Para o traçado do hidro e os ambientes com nome: Propriedades › Vínculos CAD › \"Paredes, ambientes e louças do desenho…\".");
@@ -24014,7 +24014,7 @@
       if (ult) (ult.faltam || []).forEach(function (f) { if (f.modeloId) motivoDe[String(f.modeloId)] = f.motivo; });
       var linhas = ausentes.map(function (r) {
         var onde = window.BimFed && BimFed.naNuvem && BimFed.naNuvem(r)
-          ? '<span style="font-size:11px;color:#15803d;font-weight:700">☁ guardado na obra</span>'
+          ? '<span style="font-size:11px;color:#15803d;font-weight:700">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 11) : '') + ' guardado na obra</span>'
           : '<span class="muted" style="font-size:11px">só no aparelho onde foi aberto</span>';
         var mot = motivoDe[String(r.modeloId)];
         return '<div style="padding:4px 0;border-bottom:1px dashed var(--linha)"><div class="flex" style="gap:8px;align-items:baseline">'
@@ -24035,7 +24035,7 @@
         + '<span style="flex:1"></span>'
         + '<button class="btn sm primary" data-bimobra="trazer" title="Abre o que este aparelho guardou e baixa da nuvem da obra o que foi guardado lá">Abrir todos os modelos da obra</button></div>'
         + '<p class="muted" style="font-size:11.5px;margin:4px 0 6px">A lista da obra sincroniza, mas o desenho convertido não — são centenas de MB e ele é derivado do arquivo. '
-        + "O arquivo IFC chega a outro aparelho quando foi <b>☁ guardado na obra</b> (nuvem de arquivos da empresa); o botão abre o que este aparelho guardou e baixa o que está lá. "
+        + "O arquivo IFC chega a outro aparelho quando foi <b>guardado na obra</b> (nuvem de arquivos da empresa); o botão abre o que este aparelho guardou e baixa o que está lá. "
         + "Os que não estiverem em lugar nenhum? Arraste-os no visualizador para reabrir — "
         + "<b>tudo o que a equipe montou em cima continua guardado</b>: conjuntos de seleção, conflitos com histórico e responsável, tarefas do cronograma 4D e os elos com o orçamento. "
         + "Eles voltam a apontar para as peças assim que o arquivo abrir.</p>"
@@ -24059,7 +24059,7 @@
         + '<div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:12.5px">'
         + (p.guardar.length ? p.guardar.length + " arquivo(s) abertos só neste aparelho" : "Arquivo grande demais para a nuvem") + "</b>"
         + '<span style="flex:1"></span>'
-        + (p.guardar.length ? '<button class="btn sm" data-bimobra="guardar" title="Sobe o IFC para a nuvem de arquivos da obra">☁ Guardar na obra (' + Util.fmtNum(mb / 1048576, 1) + " MB)</button>" : "") + "</div>"
+        + (p.guardar.length ? '<button class="btn sm" data-bimobra="guardar" title="Sobe o IFC para a nuvem de arquivos da obra">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 13) : '') + ' Guardar na obra (' + Util.fmtNum(mb / 1048576, 1) + " MB)</button>" : "") + "</div>"
         + '<p class="muted" style="font-size:11.5px;margin:4px 0 0">'
         + (p.guardar.length ? Util.esc(p.guardar.map(function (g) { return g.nome; }).join(", ")) + ". Guardando, os outros aparelhos da empresa abrem estes modelos sozinhos com a obra. Usa o espaço de arquivos do plano. " : "")
         + (on ? "" : "<b>Agora a nuvem de arquivos não responde</b> (precisa da licença ativa e de internet). ")
@@ -24306,7 +24306,7 @@
         linha.innerHTML =
           '<b style="min-width:180px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + Util.esc(mo.nome) + '">' + Util.esc(mo.nome) + '</b>' +
           '<span class="muted" style="font-size:11.5px">' + (mo.n || 0).toLocaleString("pt-BR") + ' elem.</span>' +
-          (window.BimFed && BimFed.naNuvem && BimFed.naNuvem(regPorMid[String(mo.modeloId || "")]) ? '<span style="font-size:11px;color:#15803d;font-weight:700" title="Os outros aparelhos da empresa abrem este arquivo com a obra">☁ na obra</span>' : "") +
+          (window.BimFed && BimFed.naNuvem && BimFed.naNuvem(regPorMid[String(mo.modeloId || "")]) ? '<span style="font-size:11px;color:#15803d;font-weight:700" title="Os outros aparelhos da empresa abrem este arquivo com a obra">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 11) : '') + ' na obra</span>' : "") +
           '<select data-m="disc" class="btn sm" style="padding:4px 8px">' + discOpts + "</select>" +
           '<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--texto-fraco)">Transparência <input data-m="alpha" type="range" min="10" max="100" value="' + Math.round((mo.alpha || 1) * 100) + '" style="width:130px"><b data-m="alphapct" style="min-width:38px">' + Math.round((mo.alpha || 1) * 100) + "%</b></label>" +
           '<span style="flex:1"></span>' +

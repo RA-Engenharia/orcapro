@@ -107248,7 +107248,7 @@ saida.solidos = r.grupos.map(function (g, i) {
 for (var k = 0; k + 2 < g.v.length; k += 3) { x0 = Math.min(x0, g.v[k]); x1 = Math.max(x1, g.v[k]); y0 = Math.min(y0, g.v[k + 1]); y1 = Math.max(y1, g.v[k + 1]); z0 = Math.min(z0, g.v[k + 2]); z1 = Math.max(z1, g.v[k + 2]); }
 var c = CORES_GEO[g.material] || ["#999999", 0];
 var nomeMat = g.material === "Agua da piscina RA" ? "Água da piscina" : g.material;
-return { id: "g" + (i + 1), nome: nomeMat, forma: "malha", suave: true, x: 0, y: 0, z: 0, rot: 0, v: g.v, f: g.f, material: nomeMat, cor: c[0], transparencia: c[1], volume: null };
+return { id: "g" + (i + 1), nome: nomeMat, forma: "malha", origemForma: "piscina", suave: true, x: 0, y: 0, z: 0, rot: 0, v: g.v, f: g.f, material: nomeMat, cor: c[0], transparencia: c[1], volume: null };
 });
 saida.caixa = { x0: x0, y0: y0, z0: z0, x1: x1, y1: y1, z1: z1 };
 if (r.avisos && r.avisos.length) saida.avisos = (saida.avisos || []).concat(r.avisos);
@@ -120593,9 +120593,10 @@ e0: 0, e1: r1(s.dy * 1000) };
 var rMax = 0, yMn = Infinity, yMx = -Infinity;
 for (var iv = 0; iv + 2 < s.v.length; iv += 3) { rMax = Math.max(rMax, Math.sqrt(s.v[iv] * s.v[iv] + s.v[iv + 2] * s.v[iv + 2])); yMn = Math.min(yMn, s.v[iv + 1]); yMx = Math.max(yMx, s.v[iv + 1]); }
 o = { tipo: "cilindro", base: ponto(s.x, s.y + yMn, s.z), eixo: [0, 0, 1], raio: r1(rMax * 1000), comp: r1((yMx - yMn) * 1000) };
-} else if (s.forma === "malha" && s.origemForma === "gerada") {
+} else if (s.forma === "malha" && (s.origemForma === "gerada" || s.origemForma === "piscina")) {
 var bx = [Infinity, Infinity, Infinity], bX = [-Infinity, -Infinity, -Infinity];
 for (var ig = 0; ig + 2 < s.v.length; ig += 3) for (var kg = 0; kg < 3; kg++) { bx[kg] = Math.min(bx[kg], s.v[ig + kg]); bX[kg] = Math.max(bX[kg], s.v[ig + kg]); }
+if (bX[1] - bx[1] < 0.001) bx[1] = bX[1] - 0.001;
 var cxg = s.x + (bx[0] + bX[0]) / 2, czg = s.z + (bx[2] + bX[2]) / 2, hxg = (bX[0] - bx[0]) * 500, hzg = (bX[2] - bx[2]) * 500;
 o = { tipo: "prisma", origem: ponto(cxg, s.y + bx[1], czg), u: dirX(0), v: dirMenosZ(0), poly: [[r1(-hxg), r1(-hzg)], [r1(hxg), r1(-hzg)], [r1(hxg), r1(hzg)], [r1(-hxg), r1(hzg)]], e0: 0, e1: r1((bX[1] - bx[1]) * 1000) };
 } else if (s.forma === "cilindro") {
@@ -120682,12 +120683,13 @@ var F = opts.Familia || global.Familia;
 if (!F) return { ok: false, erros: ["sem o motor de família (js/familia.js)"] };
 var v = F.validar(fam);
 if (!v.ok) return { ok: false, erros: v.erros };
-var limpa = semPrecoFam(fam), erros = [], avisos = [], materiais = {}, porTipo = {}, tipos = [];
+var limpa = semPrecoFam(fam), erros = [], avisos = [], materiais = {}, porTipo = {}, tipos = [], temCaixa = false;
 var tiposFam = arr(fam.tipos).length ? arr(fam.tipos) : [{ id: "padrao", nome: "Padrão", valores: {} }];
 tiposFam.forEach(function (t) {
 var av = F.avaliar(fam, t.id, {});
 if (!av.ok) { erros.push("tipo \"" + t.nome + "\": " + av.erros.join("; ")); return; }
 var prims = av.solidos.map(primitivaDe);
+if (av.solidos.some(function (s) { return s.origemForma === "piscina"; })) temCaixa = true;
 prims.forEach(function (p) { if (!materiais[p.mat]) materiais[p.mat] = { rgb: corDe(p.mat, null), brilho: /vidro|inox|alum|metal/i.test(p.mat) ? 70 : 30, classe: classeDe(p.mat), obs: "material da família OrçaPRO \"" + txt(fam.nome) + "\"" }; });
 porTipo[t.nome] = prims;
 var valores = {}; Object.keys(av.valores).forEach(function (k) { var x = av.valores[k]; valores[k] = typeof x === "number" ? r6(x) : x; });
@@ -120697,6 +120699,7 @@ if (av.quantitativo.codigo) tp.codigoOrcamento = av.quantitativo.codigo;
 tipos.push(tp);
 });
 if (erros.length) return { ok: false, erros: erros };
+if (temCaixa) avisos.push("no Revit a forma vai simplificada: cada parte vira o bloco que a envolve, nas medidas certas por fora (a cavidade da piscina não vai); a forma completa fica no OrçaPRO");
 var parametros = arr(fam.parametros).map(function (p) {
 var o = { nome: p.nome, tipoDado: p.tipoDado || "numero", revit: TIPO_REVIT[p.tipoDado] || "Number", escopo: p.escopo === "instancia" ? "instancia" : "tipo", grupo: txt(p.grupo) };
 if (UNID[p.tipoDado]) o.unidade = UNID[p.tipoDado];
@@ -134820,6 +134823,17 @@ def(COMUM, [
 "explodir", "explodir-geral", "explodir-paineis", "explodir-niveis", "explodir-coberturas", "explodir-montar", "cotas-vivas",
 "familias-param", "editor-familia", "familia-ia", "familias", "templates", "materiais-proj", "reuniao", "compartilhar"
 ]);
+var SEMPRE = [
+"componentes", "gerar-ambientes", "editar-contorno", "apoiar", "chamada-circular", "padrao-cotas-projeto",
+"p7-nivel-cota", "p7-estilos-linha", "p7-padroes-linha", "gerenc-estilos-linha", "gerenc-padroes-linha",
+"folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem",
+"exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
+"ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe",
+"mad-cob", "mad-cob-calc", "mad-cob-ver", "mad-cob-ap-auto", "mad-cob-ap-laje", "mad-cob-ap-paredes", "mad-cob-ap-pilares",
+"mad-cob-fech-fechado", "mad-cob-fech-aberto", "mad-cob-tes-auto", "mad-cob-tes-pratt", "mad-cob-tes-howe", "mad-cob-tes-fink", "mad-cob-aparente", "mad-cob-oculta",
+"mad-cob-saidas", "mad-cob-modulo", "mad-cob-migrar", "mad-cob-manter", "mad-cob-limpar"
+];
+def(COMUM, SEMPRE);
 def("civil", [
 "parede", "porta", "janela", "cobertura", "tipos-parede", "modelar-ia", "forro", "escada", "escada-u", "rampa",
 "telhado-borda", "telhado-unir", "juntas-parede", "fechar-cantos",
@@ -190155,7 +190169,7 @@ var ux = (pn[0] - p0[0]) / L, uy = (pn[1] - p0[1]) / L, nx = uy, ny = -ux;
 var ang = Math.atan2(uy, ux) * 180 / Math.PI, rx = ux, ry = uy;
 if (ang > 90.01 || ang < -90.01) { ang = ang > 0 ? ang - 180 : ang + 180; rx = -ux; ry = -uy; }
 var tnx = ry, tny = -rx, nseg = P.length - 1;
-var LqT = self.E && self.E.tique && self.E.tique.L ? self.E.tique.L / Math.SQRT2 : 0, fCabe = LqT ? 2 * LqT + 0.4 : 1.0, dFora = LqT ? Math.max(1.6, LqT + 0.6) : 1.6;
+var LqT = self.E && self.E.tique && self.E.tique.L ? self.E.tique.L / Math.SQRT2 : 0, fCabe = LqT ? 2 * LqT + 0.4 : 1.6, dFora = LqT ? Math.max(1.6, LqT + 0.6) : 1.6;
 function plano(of) {
 var Q = P.map(function (p) { return [p[0] + nx * of, p[1] + ny * of]; }), alt = 0, ext0 = 1.2, ext1 = 1.2, txs = [];
 function compr(j) { return j < 0 || j >= nseg ? 0 : hip(Q[j + 1][0] - Q[j][0], Q[j + 1][1] - Q[j][1]); }
@@ -201805,6 +201819,11 @@ if (fin(o.ri) && o.ri > 0) extra.push("raio interno " + br(o.ri) + " mm");
 ch("h", o.b, "b"); ch("v", o.a, "a");
 esp.push({ alvo: [L + (o.t / 1000) / 2, 0], valor: o.t, rot: "t" });
 if (fin(o.r) && o.r > 0) extra.push("r = " + br(o.r) + " mm");
+} else if (f === "2L") {
+cotas.push({ eixo: "h", de: L, ate: L + o.b / 1000, valor: o.b, rot: "b" }); ch("v", o.a, "a");
+esp.push({ alvo: [R - o.b / 2000, T - o.t / 2000], valor: o.t, rot: "t" });
+esp.push({ alvo: [0, 0], valor: o.e, rot: "e" });
+extra.push("e = folga entre as abas");
 } else if (f === "tubo-ret") {
 ch("h", o.b, "B"); ch("v", o.h, "H");
 esp.push({ alvo: [R - (o.t / 1000) / 2, 0], valor: o.t, rot: "t" });
@@ -250478,11 +250497,11 @@ tubos: [{ nome: "Tubo", ids: ["ctx-tipo", "ctx-dn", "ctx-inclinacao", "ctx-isola
 { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-conectar", "ctx-conectar-altura", "ctx-desconexoes"] },
 { nome: "Editar", ids: ["ctx-ed-dividir", "ctx-ed-unir", "ctx-ed-estender", "ctx-ed-desvio", "ctx-ed-alinhar", "ctx-ed-inspecao", "ctx-ed-unirconexao"] },
 { nome: "Sistema", ids: ["ctx-inspetor", "ctx-cotar-tubo", "ctx-sel-tipo", "ctx-sel-trecho", "ctx-sel-sistema", "ctx-sel-dn", "ctx-isolar-sistema", "ctx-trocar-sistema", "ctx-nome-prumada"] }],
-pecas: [{ nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
+pecas: [{ nome: "Andaime", ids: ["ctx-andaime-pranchas"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Peça", ids: ["ctx-tipo", "ctx-dn"] },
 { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] },
 { nome: "Conexões", ids: ["ctx-ajustar-caixa", "ctx-ed-unirconexao", "ctx-desconexoes"] },
 { nome: "Sistema", ids: ["ctx-inspetor", "ctx-sel-tipo", "ctx-sel-cat", "ctx-sel-sistema"] }],
-geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
+geral: [{ nome: "Tipo", ids: ["ctx-tipo"] }, { nome: "Andaime", ids: ["ctx-andaime-pranchas"] }, { nome: "Posição", ids: ["ctx-girar90"] }, { nome: "Caixa", ids: ["ctx-ajustar-caixa"] }, { nome: "Copiar", ids: ["ctx-hid-pavimentos", "ctx-hid-atribuir-pav"] }, { nome: "Seleção", ids: ["ctx-sel-tipo", "ctx-sel-cat"] }]
 };
 var CHAVE_QA = "orcapro:bim:acesso-rapido:v1";
 var QA_PADRAO = ["salvar-modelo", "fx-modificar", "desfazer", "refazer", "medir", "p7-cota-alinhada", "identificar-categoria", "p7-texto",
@@ -250641,6 +250660,10 @@ var ins = -1;
 m.paineis.forEach(function (p, i) { if (p.nome === "Modificar") ins = i + 1; });
 if (ins < 0) ins = m.paineis.length;
 (CTX_PAINEIS[cat.k] || CTX_PAINEIS.geral).forEach(function (p) {
+if (p.nome === "Andaime") {
+var alvoA = null; try { alvoA = global.MetalProntasUI && MetalProntasUI.prontaSelecionada ? MetalProntasUI.prontaSelecionada() : null; } catch (eA) { alvoA = null; }
+if (!alvoA || alvoA.tipo !== "andaime") return;
+}
 if (p.nome === "Posição" && !(global.BimGirar90 && BimGirar90.pode())) return;
 if (p.nome === "Caixa" && !(self._selecao().length === 2 && self._trechosSel().length === 1)) return;
 if (p.nome === "Copiar" && cat.k === "geral" && !(global.HidPavimentosUI && HidPavimentosUI.pode && HidPavimentosUI.pode())) return;
@@ -250822,6 +250845,12 @@ var t = "Este elemento não tem diâmetro para trocar."; status(t); toast(t, "av
 a["ctx-girar90"] = function () {
 if (global.BimGirar90 && BimGirar90.girar(90)) return true;
 var t = "Selecione uma peça solta para girar (a porta e a janela seguem a parede)."; status(t); toast(t, "aviso"); return true;
+};
+a["ctx-andaime-pranchas"] = function () {
+var AU = global.AndaimeUI;
+if (!AU || !AU.pranchasExecutivas) { var tA = "Pranchas do andaime: o módulo não carregou."; status(tA); toast(tA, "erro"); return true; }
+try { AU.pranchasExecutivas(); } catch (eAP) { toast("Andaime: " + (eAP && eAP.message ? eAP.message : eAP), "erro", 8000); }
+return true;
 };
 a["ctx-sel-tipo"] = function () { return self._selPor("tipo"); };
 a["ctx-sel-cat"] = function () { return self._selPor("cat"); };
@@ -251589,6 +251618,7 @@ try {
 var D = global.BimDisciplinas;
 if (D && D.declarar) {
 D.declarar(FX.concat(CTX).map(function (cm) { return cm.id; }), D.COMUM || "comum");
+D.declarar(["ctx-andaime-pranchas"], "metalica");
 this.grupos().forEach(function (g) { D.declarar([g.grupo], g.disc || D.COMUM || "comum"); });
 }
 } catch (eD) {}
@@ -256749,7 +256779,7 @@ return { q: [[xa, yb], [xb, yb], [xa, ya], [xb, ya]], rgb: r.rgb };
 }
 var ACI = "000000ff0000ffff0000ff0000ffff0000ffff00ffffffff808080c0c0c0ff0000ff7f7fa50000a552527f00007f3f3f4c00004c2626260000261313ff3f00ff9f7fa52900a567527f1f007f4f3f4c13004c2f26260900261713ff7f00ffbf7fa55200a57c527f3f007f5f3f4c26004c3926261300261c13ffbf00ffdf7fa57c00a591527f5f007f6f3f4c39004c4226261c00262113ffff00ffff7fa5a500a5a5527f7f007f7f3f4c4c004c4c26262600262613bfff00dfff7f7ca50091a5525f7f006f7f3f394c00424c261c26002126137fff00bfff7f52a5007ca5523f7f005f7f3f264c00394c261326001c26133fff009fff7f29a50067a5521f7f004f7f3f134c002f4c2609260017261300ff007fff7f00a50052a552007f003f7f3f004c00264c2600260013261300ff3f7fff9f00a52952a567007f1f3f7f4f004c13264c2f00260913581700ff7f7fffbf00a55252a57c007f3f3f7f5f004c26264c3900261313581c00ffbf7fffdf00a57c52a591007f5f3f7f6f004c39264c4200261c13585800ffff7fffff00a5a552a5a5007f7f3f7f7f004c4c264c4c00262613585800bfff7fdfff007ca55291a5005f7f3f6f7f00394c26427e001c26135858007fff7fbfff0052a5527ca5003f7f3f5f7f00264c26397e001326131c58003fff7f9fff0029a55267a5001f7f3f4f7f00134c262f7e0009261317580000ff7f7fff0000a55252a500007f3f3f7f00004c26267e0000261313583f00ff9f7fff2900a56752a51f007f4f3f7f13004c2f267e0900261713587f00ffbf7fff5200a57c52a53f007f5f3f7f26004c39267e1300261c1358bf00ffdf7fff7c00a59152a55f007f6f3f7f39004c42264c1c0026581358ff00ffff7fffa500a5a552a57f007f7f3f7f4c004c4c264c260026581358ff00bfff7fdfa5007ca552917f005f7f3f6f4c00394c264226001c581358ff007fff7fbfa50052a5527c7f003f7f3f5f4c00264c263926001358131cff003fff7f9fa50029a552677f001f7f3f4f4c00134c262f260009581317333333505050696969828282bebebeffffff";
 var ACI_GEMEAS = [10, 50, 90, 130, 170, 210], POOL_PRETA = [30, 40, 60, 70, 80, 100, 110, 120, 140, 150, 160, 180, 190, 200, 220, 230, 240, 20, 25, 35, 45, 55];
-var PENAS_PERFIS = [12, 13, 14, 15, 20, 22, 23, 24, 25, 32, 33, 34, 35, 40, 41, 42, 52, 83, 85, 91, 93, 95, 103, 105, 112, 120, 121, 122, 123, 129, 132, 133, 134, 136, 137, 139, 140, 141, 142, 143, 146, 150, 151, 152, 153, 154, 157, 160, 161, 162, 163, 171, 232, 234, 240, 242, 243, 244, 245, 249];
+var PENAS_PERFIS = [12, 13, 14, 15, 20, 22, 23, 24, 25, 32, 33, 34, 35, 40, 41, 42, 52, 74, 83, 84, 85, 91, 92, 93, 94, 95, 103, 104, 105, 109, 112, 120, 121, 122, 123, 129, 132, 133, 134, 136, 137, 139, 140, 141, 142, 143, 146, 150, 151, 152, 153, 154, 157, 160, 161, 162, 163, 171, 181, 183, 193, 203, 213, 232, 234, 240, 242, 243, 244, 245, 249];
 var _faixa = null;
 function faixaLogo(k) {
 if (!_faixa) {

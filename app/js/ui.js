@@ -2288,12 +2288,12 @@
                 ' <span class="vaga-acoes">' + (_linkVaga ? '<button class="btn sm" data-acao="vaga-pdf" data-item="' + e.id + '|' + it.id + '" title="Abre o PDF do edital na página onde este item está">Abrir no PDF' + (it.vagaPdf && it.vagaPdf.pagina ? ' (p. ' + Util.esc(String(it.vagaPdf.pagina)) + ')' : '') + '</button> ' : '') +
                 '<button class="btn sm primary" data-acao="vaga-preencher" data-item="' + e.id + '|' + it.id + '" title="Busca o item na base e ocupa esta vaga, no mesmo lugar e com o mesmo número">Preencher</button></span></div>' : '') +
               (it.modoCusto && it.modoCusto !== "total" && Orcamento.MODOS_CUSTO[it.modoCusto]
-                ? ' <span class="g-pill" style="background:#2e6f9e22;color:#2e6f9e;font-weight:700;font-size:10px" title="' +
+                ? ' <span class="g-pill" style="background:#2e6f9e22;--gp-t:#29648e;--gp-td:#71abd6;font-weight:700;font-size:10px" title="' +
                   Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].ajuda) + '">' +
                   Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") +
               /* marcador discreto: este item usa o BDI DIFERENCIADO (fornecimento). Só aparece quando o motor o aplicou de fato (L.bdiDiferenciado);
                  marcado com a incidência no preço final, o motor o ignora e o selo diz isso em vez de prometer um preço que não existe. */
-              (L.bdiDiferenciado ? ' <span class="g-pill" style="background:#0f766e22;color:#0f766e;font-weight:700;font-size:10px" title="Este item usa o BDI diferenciado de fornecimento (' + Util.esc(Util.fmtNum(L.bdiPct, 2)) + '%), não o BDI geral.">BDI dif.</span>'
+              (L.bdiDiferenciado ? ' <span class="g-pill" style="background:#0f766e22;--gp-t:#0d6a63;--gp-td:#5eead4;font-weight:700;font-size:10px" title="Este item usa o BDI diferenciado de fornecimento (' + Util.esc(Util.fmtNum(L.bdiPct, 2)) + '%), não o BDI geral.">BDI dif.</span>'
                 : (it.bdiDiferenciado === true ? ' <span class="g-pill" style="background:#b4530922;color:#b45309;font-weight:700;font-size:10px" title="Item marcado com BDI diferenciado, mas o BDI incide sobre o preço final (ou o percentual diferenciado está vazio): o diferenciado NÃO está sendo aplicado.">BDI dif. inativo</span>' : "")) + '</td>' +
             '<td>' + Util.esc(Util.unidadeDe(it.unidade, orc)) + '</td>' +
             /* QUANTIDADE PENDENTE (v1.1.226): item trazido de propósito sem

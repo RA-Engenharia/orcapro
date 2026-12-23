@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.607",
+versao: "1.2.608",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -21019,10 +21019,10 @@ var out = '<tr class="lin' + (recLinha ? ' oculta' : '') + (_abcFora ? ' abc-for
 ' <span class="vaga-acoes">' + (_linkVaga ? '<button class="btn sm" data-acao="vaga-pdf" data-item="' + e.id + '|' + it.id + '" title="Abre o PDF do edital na página onde este item está">Abrir no PDF' + (it.vagaPdf && it.vagaPdf.pagina ? ' (p. ' + Util.esc(String(it.vagaPdf.pagina)) + ')' : '') + '</button> ' : '') +
 '<button class="btn sm primary" data-acao="vaga-preencher" data-item="' + e.id + '|' + it.id + '" title="Busca o item na base e ocupa esta vaga, no mesmo lugar e com o mesmo número">Preencher</button></span></div>' : '') +
 (it.modoCusto && it.modoCusto !== "total" && Orcamento.MODOS_CUSTO[it.modoCusto]
-? ' <span class="g-pill" style="background:#2e6f9e22;color:#2e6f9e;font-weight:700;font-size:10px" title="' +
+? ' <span class="g-pill" style="background:#2e6f9e22;--gp-t:#29648e;--gp-td:#71abd6;font-weight:700;font-size:10px" title="' +
 Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].ajuda) + '">' +
 Util.esc(Orcamento.MODOS_CUSTO[it.modoCusto].curto) + '</span>' : "") +
-(L.bdiDiferenciado ? ' <span class="g-pill" style="background:#0f766e22;color:#0f766e;font-weight:700;font-size:10px" title="Este item usa o BDI diferenciado de fornecimento (' + Util.esc(Util.fmtNum(L.bdiPct, 2)) + '%), não o BDI geral.">BDI dif.</span>'
+(L.bdiDiferenciado ? ' <span class="g-pill" style="background:#0f766e22;--gp-t:#0d6a63;--gp-td:#5eead4;font-weight:700;font-size:10px" title="Este item usa o BDI diferenciado de fornecimento (' + Util.esc(Util.fmtNum(L.bdiPct, 2)) + '%), não o BDI geral.">BDI dif.</span>'
 : (it.bdiDiferenciado === true ? ' <span class="g-pill" style="background:#b4530922;color:#b45309;font-weight:700;font-size:10px" title="Item marcado com BDI diferenciado, mas o BDI incide sobre o preço final (ou o percentual diferenciado está vazio): o diferenciado NÃO está sendo aplicado.">BDI dif. inativo</span>' : "")) + '</td>' +
 '<td>' + Util.esc(Util.unidadeDe(it.unidade, orc)) + '</td>' +
 '<td class="num"><input class="cell' + (it.qtdPendente ? ' cell-erro' : '') + '" data-edit="quantidade" data-eta="' + e.id + '" data-itm="' + it.id + '" value="' + (it.qtdPendente ? '' : Util.fmtNum(it.quantidade, 2)) + '"' +
@@ -59984,6 +59984,9 @@ var PALAVRAS = ["pavimento", "pav", "subsolo", "andar", "nivel", "casa", "torre"
 "ala", "setor", "estaca", "eixo", "vao", "km", "loja", "sala", "quarto", "suite",
 "banheiro", "predio", "edificio"];
 var RE_UNIDADE = /^\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|un|und|pol|kw|kva|cv|min|hh|h)(?![a-z0-9])/;
+var RE_FAIXA = /^\s*(a|ate)\s*[0-9]+([.,][0-9]+)?\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|pol)(?![a-z0-9])/;
+var RE_CONTAGEM = /^\s*(faces?|furos?)(?![a-z0-9])/;
+var RE_ABREV = /^\/\s*[a-z0-9]/;
 var ALT = PALAVRAS.join("|");
 var RE_POS = new RegExp("(^|[^a-z0-9])(" + ALT + ")(?![a-z])[\\s:.\\-\\u2013\\u2014]*([0-9]{1,3}|[ivxlcdm]{1,7}|[a-z])(?![a-z0-9])", "g");
 var RE_PRE = new RegExp("(^|[^a-z0-9])([0-9]{1,3})\\s*[\\u00ba\\u00b0\\u00aa]\\s*(" + ALT + ")(?![a-z])", "g");
@@ -60006,8 +60009,13 @@ depois = f.slice(fim);
 if (/^[0-9]+$/.test(ord)) {
 if (/^\s*[\/,.]\s*[0-9]/.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "parece medida ou fração, não um local" }); continue; }
 if (RE_UNIDADE.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "seguido de unidade — é medida, não local" }); continue; }
+if (RE_FAIXA.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "faixa de medida, não local" }); continue; }
+if (RE_CONTAGEM.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "número de faces ou furos da peça, não local" }); continue; }
 } else if (!RE_DEPOIS_OK.test(depois)) {
 vetados.push({ trecho: trecho(ini, fim), motivo: "letra seguida de mais palavras — é texto, não um local" });
+continue;
+} else if (/^[pcs]$/.test(ord) && RE_ABREV.test(depois) && !(alinhado && /^\/[A-ZÀ-Ý][a-zà-ÿ]/.test(orig.slice(fim)))) {
+vetados.push({ trecho: trecho(ini, fim), motivo: "\"" + ord + "/\" é abreviação (para, com, sem), não um local" });
 continue;
 }
 if (!familiasDe(ord).length) { vetados.push({ trecho: trecho(ini, fim), motivo: "\"" + ord + "\" não é número, romano nem letra" }); continue; }

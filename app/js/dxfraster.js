@@ -162,7 +162,9 @@
      POOL_PRETA e as ACIs que os perfis FIXOS (hidro, geral) usam como pena; mais os cinzas 250–254 (pena cinza nos perfis, cinza da própria ACI onde não há).
      O teste (tools/test-dxf-folha-imagem.js) confere esta lista contra os perfis de verdade: se um perfil novo pegar uma ACI da faixa, ele reprova. */
   var ACI_GEMEAS = [10, 50, 90, 130, 170, 210], POOL_PRETA = [30, 40, 60, 70, 80, 100, 110, 120, 140, 150, 160, 180, 190, 200, 220, 230, 240, 20, 25, 35, 45, 55];
-  var PENAS_PERFIS = [12, 13, 14, 15, 20, 22, 23, 24, 25, 32, 33, 34, 35, 40, 41, 42, 52, 83, 85, 91, 93, 95, 103, 105, 112, 120, 121, 122, 123, 129, 132, 133, 134, 136, 137, 139, 140, 141, 142, 143, 146, 150, 151, 152, 153, 154, 157, 160, 161, 162, 163, 171, 232, 234, 240, 242, 243, 244, 245, 249];
+  var PENAS_PERFIS = [12, 13, 14, 15, 20, 22, 23, 24, 25, 32, 33, 34, 35, 40, 41, 42, 52, 74, 83, 84, 85, 91, 92, 93, 94, 95, 103, 104, 105, 109, 112, 120, 121, 122, 123, 129, 132, 133, 134, 136, 137, 139, 140, 141, 142, 143, 146, 150, 151, 152, 153, 154, 157, 160, 161, 162, 163, 171, 181, 183, 193, 203, 213, 232, 234, 240, 242, 243, 244, 245, 249];
+  /* a 239 É pena do hidro ("cheio-pendencia", imprime #C00000) e fica na faixa DE PROPÓSITO: é o único vermelho; sem ela o vermelho do logo virava a 224 (roxo).
+     Nos outros perfis ela imprime na cor própria (#58131c). O teste confere que a pena dela continua vermelha. */
   var _faixa = null;
   function faixaLogo(k) {
     if (!_faixa) {

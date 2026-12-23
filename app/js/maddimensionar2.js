@@ -510,7 +510,8 @@
       balV.forEach(function (o) {
         var f = faixa(o.id, o.ref, QY, camNo(c, o)), e = etaFaixa(f, o.Lb, LIM_BAL);
         if (e > etaIp[o.ip]) etaIp[o.ip] = e;
-        if (!tips[o.ip] || o.Lb > tips[o.ip].Lb) tips[o.ip] = { ponta: o.ip === 1 ? "A" : "B", Lb: o.Lb, cima_mm: Math.round(f.cima * 100000) / 100, baixo_mm: Math.round(f.baixo * 100000) / 100, limite_mm: Math.round(o.Lb / LIM_BAL * 100000) / 100, eta: e };
+        /* balanços iguais nas vigas V: a ponta mostra a PIOR delas (23/12/2026: ficava a primeira, e o memorial dizia η menor que o que governa) */
+        if (!tips[o.ip] || o.Lb > tips[o.ip].Lb + 1e-9 || (Math.abs(o.Lb - tips[o.ip].Lb) <= 1e-9 && e > tips[o.ip].eta)) tips[o.ip] = { ponta: o.ip === 1 ? "A" : "B", Lb: o.Lb, cima_mm: Math.round(f.cima * 100000) / 100, baixo_mm: Math.round(f.baixo * 100000) / 100, limite_mm: Math.round(o.Lb / LIM_BAL * 100000) / 100, eta: e };
         if (!gov || e > eta + 1e-12) { eta = e; gov = { ip: o.ip, iv: o.iv, id: o.id, Lb: o.Lb, cima_mm: f.cima * 1000, baixo_mm: f.baixo * 1000, g_mm: f.g * 1000, lim_mm: o.Lb / LIM_BAL * 1000 }; }
       });
       if (gov) { gov.mecanismo = gov.cima_mm >= -gov.baixo_mm ? "sobe" : "desce"; gov.desloc_mm = gov.mecanismo === "sobe" ? gov.cima_mm : gov.baixo_mm; }

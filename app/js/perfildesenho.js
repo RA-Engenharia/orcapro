@@ -97,6 +97,12 @@
       ch("h", o.b, "b"); ch("v", o.a, "a");
       esp.push({ alvo: [L + (o.t / 1000) / 2, 0], valor: o.t, rot: "t" });
       if (fin(o.r) && o.r > 0) extra.push("r = " + br(o.r) + " mm");
+    } else if (f === "2L") {
+      /* dupla cantoneira costas com costas: b é a aba de cada cantoneira (a cota pega a da esquerda) e e, a folga entre elas (= chapa de nó) */
+      cotas.push({ eixo: "h", de: L, ate: L + o.b / 1000, valor: o.b, rot: "b" }); ch("v", o.a, "a");
+      esp.push({ alvo: [R - o.b / 2000, T - o.t / 2000], valor: o.t, rot: "t" });
+      esp.push({ alvo: [0, 0], valor: o.e, rot: "e" });
+      extra.push("e = folga entre as abas");
     } else if (f === "tubo-ret") {
       ch("h", o.b, "B"); ch("v", o.h, "H");
       esp.push({ alvo: [R - (o.t / 1000) / 2, 0], valor: o.t, rot: "t" });

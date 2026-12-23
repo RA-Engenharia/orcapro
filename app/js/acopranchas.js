@@ -322,8 +322,9 @@
     var tnx = ry, tny = -rx, nseg = P.length - 1;
     /* ⚠ TIQUE GRANDE (17/12/2026): o hidro usa o tique de 4,2 mm da prancha de referência (E.tique.L = 2,1 de meia diagonal, ~1,5 mm para cada lado do
        ponto ao longo da cota). A regra "cabe se w + 1,0 <= trecho" era do tique de 1,1 mm: com a cota em metro ("0,38", o dobro da largura do "38" em cm)
-       o número ficava dentro do trecho encostando no tique vizinho (rótulo × cota 2 na elevação da casa de teste). Sem E.tique (aço, concreto) nada muda. */
-    var LqT = self.E && self.E.tique && self.E.tique.L ? self.E.tique.L / Math.SQRT2 : 0, fCabe = LqT ? 2 * LqT + 0.4 : 1.0, dFora = LqT ? Math.max(1.6, LqT + 0.6) : 1.6;
+       o número ficava dentro do trecho encostando no tique vizinho (rótulo × cota 2 na elevação da casa de teste). Sem E.tique (aço, concreto) o tique de 1,1 mm ocupa 2 × 0,78 mm
+       do trecho: a folga é 1,6 (era 1,0 e o "46" encostava no tique na EST-MET-06, 23/12/2026). */
+    var LqT = self.E && self.E.tique && self.E.tique.L ? self.E.tique.L / Math.SQRT2 : 0, fCabe = LqT ? 2 * LqT + 0.4 : 1.6, dFora = LqT ? Math.max(1.6, LqT + 0.6) : 1.6;
     /* onde ficam a linha de cota e os textos para um afastamento "of" */
     function plano(of) {
       var Q = P.map(function (p) { return [p[0] + nx * of, p[1] + ny * of]; }), alt = 0, ext0 = 1.2, ext1 = 1.2, txs = [];

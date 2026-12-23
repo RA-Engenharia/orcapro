@@ -492,7 +492,7 @@
       var c = CORES_GEO[g.material] || ["#999999", 0];
       /* "Água da piscina" é o nome que o desenho 2D reconhece: fora da planta, a lâmina não tampa os degraus nem o banco (js/bim.js, sem2d) */
       var nomeMat = g.material === "Agua da piscina RA" ? "Água da piscina" : g.material;
-      return { id: "g" + (i + 1), nome: nomeMat, forma: "malha", suave: true, x: 0, y: 0, z: 0, rot: 0, v: g.v, f: g.f, material: nomeMat, cor: c[0], transparencia: c[1], volume: null };
+      return { id: "g" + (i + 1), nome: nomeMat, forma: "malha", origemForma: "piscina", suave: true, x: 0, y: 0, z: 0, rot: 0, v: g.v, f: g.f, material: nomeMat, cor: c[0], transparencia: c[1], volume: null };
     });
     saida.caixa = { x0: x0, y0: y0, z0: z0, x1: x1, y1: y1, z1: z1 };
     if (r.avisos && r.avisos.length) saida.avisos = (saida.avisos || []).concat(r.avisos);

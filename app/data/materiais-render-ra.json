@@ -337,7 +337,7 @@
       "clearcoat": 1, "clearcoat_rugosidade": 0.02, "relevo": 0.05, "textura": { "tipo": "cc0", "slug": "louca_porcelana" },
       "fontes": { "otica": "IOR-DIELETRICO", "superficie": "BRILHO-ISO2813", "cor": "CAL-RA", "textura": "CC0-TEXTURA" } },
     { "id": "tecido", "nome": "Tecido (estofado, cortina)", "categoria": "tecido",
-      "termos": ["tecido", "estofado", "sofa", "cortina", "almofada", "linho", "veludo", "fabric", "textil", "carpete", "tapete", "roupa de cama", "manta", "colchao", "travesseiro"],
+      "termos": ["tecido", "estofado", "sofa", "cortina", "almofada", "linho", "veludo", "fabric", "textil", "carpete", "tapete", "roupa de cama", "manta", "colchao", "travesseiro", "palha natural", "palhinha", "sisal"],
       "cor": "#8b8378", "corDoModelo": "se_definida", "rugosidade": 1, "metalicidade": 0, "ior": 1.5, "transmissao": 0,
       "clearcoat": 0, "clearcoat_rugosidade": 0, "sheen": 1, "sheen_cor": "#ffffff", "sheen_rugosidade": 0.5, "relevo": 0.5, "textura": { "tipo": "cc0", "slug": "tecido_estofado" },
       "fontes": { "otica": "IOR-DIELETRICO", "superficie": "SHEEN-TECIDO", "cor": "CAL-RA", "textura": "CC0-TEXTURA" } },

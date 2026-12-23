@@ -1196,8 +1196,8 @@
       var est = Proposta.estadoComercial(orc);
       var v = Proposta.validade(orc, Util.agoraISO());
       var selo = "";
-      if (est === "aceita") selo = '<span class="g-pill" style="background:#16a34a22;color:#16a34a;font-weight:700">Cliente aceitou</span>';
-      else if (est === "recusada") selo = '<span class="g-pill" style="background:#dc262622;color:#dc2626;font-weight:700">Cliente recusou</span>';
+      if (est === "aceita") selo = '<span class="g-pill" style="background:#16a34a22;--gp-t:#0f7234;--gp-td:#1ac258;font-weight:700">Cliente aceitou</span>';
+      else if (est === "recusada") selo = '<span class="g-pill" style="background:#dc262622;--gp-t:#bb1e1e;--gp-td:#ea7e7e;font-weight:700">Cliente recusou</span>';
       else if (est === "enviada") {
         selo = '<span class="g-pill" style="background:' + (v.vencida ? "#dc262622;color:#dc2626" : "#0f274022;color:#0f2740") + ';font-weight:700">'
           + "Enviada " + Util.esc(Proposta.dataBR(orc.propostaEm))
@@ -13658,9 +13658,9 @@
         if (a0) h += '<tr style="font-weight:600"><td>Preço atual</td><td style="text-align:right">' + Util.esc(Util.fmtMoeda(a0.total)) + '</td>' +
           '<td style="text-align:right">' + (a0.pctDoEstimado == null ? "—" : Util.esc(Util.fmtNum(a0.pctDoEstimado, 2)) + "%") + '</td>' +
           '<td style="text-align:right">' + (a0.margemSobreCusto == null ? "—" : Util.esc(Util.fmtNum(a0.margemSobreCusto, 2)) + "%") + '</td>' +
-          '<td>' + (a0.exequivel ? "✓" : "⚠ inferior a 75% do orçado (art. 59, § 4º)") + '</td><td></td></tr>';
+          '<td>' + (a0.exequivel ? "✓" : (typeof Icones !== "undefined" ? Icones.get("alerta", 12) : "") + " inferior a 75% do orçado (art. 59, § 4º)") + '</td><td></td></tr>';
         r.linhas.forEach(function (c) {
-          var exeq = c.exequivel ? "✓" : '<span title="' + Util.esc(c.avisos.map(function (a) { return a.texto; }).join(" ")) + '">⚠ inferior a 75% do orçado (art. 59, § 4º)</span>';
+          var exeq = c.exequivel ? "✓" : '<span title="' + Util.esc(c.avisos.map(function (a) { return a.texto; }).join(" ")) + '">' + (typeof Icones !== 'undefined' ? Icones.get('alerta', 12) : '') + ' inferior a 75% do orçado (art. 59, § 4º)</span>';
           h += '<tr><td>' + Util.esc(Util.fmtNum(c.pct, 2)) + '%</td><td style="text-align:right">' + Util.esc(Util.fmtMoeda(c.total)) + '</td>' +
             '<td style="text-align:right">' + (c.pctDoEstimado == null ? "—" : Util.esc(Util.fmtNum(c.pctDoEstimado, 2)) + "%") + '</td>' +
             '<td style="text-align:right">' + (c.margemSobreCusto == null ? "—" : Util.esc(Util.fmtNum(c.margemSobreCusto, 2)) + "%") + '</td>' +
