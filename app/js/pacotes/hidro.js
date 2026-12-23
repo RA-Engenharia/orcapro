@@ -31365,10 +31365,19 @@ while (n != null && chega[n] && guarda-- > 0) { var t = chega[n]; if (fin(t.perd
 if (info) info.fim = n;
 return tem ? perda : null;
 }
-function topoDaColuna(ids, partes) {
+function profundidades(af) {
+var sai = {}, prof = {}, fila = [], ini = af && af.alimentacao && af.alimentacao.no;
+arr(af && af.trechos).forEach(function (t) { (sai[t.de] = sai[t.de] || []).push(t.para); });
+if (ini == null) return prof;
+prof[ini] = 0; fila.push(ini);
+while (fila.length) { var n = fila.shift(); arr(sai[n]).forEach(function (m) { if (prof[m] == null) { prof[m] = prof[n] + 1; fila.push(m); } }); }
+return prof;
+}
+function topoDaColuna(ids, partes, prof) {
 var rows = []; ids.forEach(function (id) { arr(partes[id]).forEach(function (t) { rows.push(t); }); });
 var para = {}; rows.forEach(function (t) { para[t.para] = 1; });
 var cand = rows.filter(function (t) { return !para[t.de]; });
+if (prof && cand.length > 1) { var P = function (t) { return prof[t.de] == null ? Infinity : prof[t.de]; }; cand = cand.slice().sort(function (a, b) { return P(a) - P(b); }); }
 return cand.length ? cand[0] : null;
 }
 function noDeTrecho(t, tipo, rotulo, extra) {
@@ -31408,8 +31417,8 @@ if (sai) poe(noDeTrecho(sai, al.tipo === "reservatorio" ? "saida_reservatorio" :
 }
 var porCol = {}, ordem = [];
 Object.keys(o.colunas || {}).forEach(function (id) { var nm = txt(o.colunas[id] && o.colunas[id].nome); if (!nm || !tr[id]) return; if (!porCol[nm]) { porCol[nm] = []; ordem.push(nm); } porCol[nm].push(id); });
-var partes = partesPorId(res);
-ordem.sort().forEach(function (nm) { var topo = topoDaColuna(porCol[nm], partes); if (topo) poe(noDeTrecho(topo, "derivacao_coluna", nm)); });
+var partes = partesPorId(res), profAF = profundidades(af);
+ordem.sort().forEach(function (nm) { var topo = topoDaColuna(porCol[nm], partes, profAF); if (topo) poe(noDeTrecho(topo, "derivacao_coluna", nm)); });
 return out;
 }
 function textoNo(n) {
