@@ -1200,7 +1200,7 @@
        vigas, pilares) com o afastamento de 10 cm de esgoto/ventilação como EXIGÊNCIA (modoAfasta). Pesos: o comprimento + pesoCx a cada joelho
        (+ pesoToco se a perna que acaba é mais curta que tocoMin); perna menor que um nó (mNo) não vira. Limite: nós e tempo (≤ 300 ms por espera). */
     var ASTAR_PESO_H = 2, ASTAR_FATOR = 2;   // hid:ok peso do h (A* ponderado: acha um caminho bom depressa; o exato custava ~600 ms) e a grade da busca em múltiplos do passo (10 cm; a 5 cm estourava os 300 ms)
-    var ASTAR_MAX_NOS = 5000, ASTAR_MAX_MS = 300;   // hid:ok limites da busca (nós expandidos / tempo por espera) para não pesar no Traçar
+    var ASTAR_MAX_NOS = 5000, ASTAR_MAX_MS = 5000;   // hid:ok limites da busca: quem manda são os NÓS (resultado igual em qualquer PC); o tempo é só a rede de segurança — com 300 ms o PC ocupado desistia e a água ficava sem ligar à caixa (22/12/2026)
     function buscaAstar3d(s, cadeias) {
       if (s.passe) return null;   /* ADM-003: a folha com passe na laje tem o prumo em Q, não na espera — o A* mira a espera */
       var rL = raio(s.dnCol), t0 = Date.now(), goal = P3(s.x, s.y, s.z), yTopMin = r4(s.y + mNo + Lr + 3 * TOL);

@@ -54,6 +54,7 @@
     folgaTelhado: 0.40,    // hid:ok 27/10/2026: o teto de um ponto coberto só por TELHADO fica 40 cm abaixo da face de baixo dele — cabe a espera (margem de topo), o nó, o registro da coluna e o barrilete correndo sobre ela SEM encostar na telha (critério RA, "nada sobre o telhado")
     afastPeMaquina: 0.20,  // hid:ok 11/12/2026: o pé da espera da máquina a 20 cm da parede — a distância em que o Ligar ambiente põe a caixa sifonada da área: o ramal DN 50 vai reto até ela (a 15 cm saía um joelho de 45° colado na boca da caixa)
     afastRaloParede: 0.15, // hid:ok ralo do box nunca encostado na parede (porta-grelha + rodapé)
+    raioRaloLigado: 1.20,    // hid:ok ralo que o usuário já ligou até a caixa: até 1,20 m do crivo (o comprimento de um box)
     raioRaloExistente: 0.60, // hid:ok ralo/caixa que o usuário já pôs a até 60 cm do ponto do ralo do box = o ralo do box (a área de um box)
     alcanceParedeCuba: 1.20, // hid:ok FRENTE H7: a parede atrás da cuba de bancada é procurada até 1,20 m do eixo (bancada de ilha não tem parede)
     tolParedeCuba: 0.005,    // hid:ok FRENTE H7: 5 mm — abaixo disto a distância medida é a que já está no parâmetro
@@ -757,7 +758,12 @@
       /* a caixa/o ralo posto como FAMÍLIA (do OrçaPRO ou da biblioteca do escritório) também vale (HidAmbiente.tipoDisp) */
       var HAk = dep("HidAmbiente", "./hidambiente.js");
       if (!jaTem && HAk && HAk.dispositivosFamilia) jaTem = HAk.dispositivosFamilia(estado).filter(function (q) {
-        return RALOS_BOX[q.tipo] && !gerados[q.id] && d2(q.f, pr) <= geo(par, "raioRaloExistente") && Math.abs(num(q.f.y, 0) - pr.y) <= geo(par, "margemNo") * 2;
+        /* o ralo que o usuário já LIGOU (js/hidjaligado.js) vale até mais longe: o ralo linear no fundo do box fica a 67 cm do crivo, e o kit
+           punha um 2º ralo no mesmo box, sem destino */
+        var rMax = par && par.ralosLigados && par.ralosLigados[q.id] ? geo(par, "raioRaloLigado") : geo(par, "raioRaloExistente");
+        /* o raio maior é só do RALO ligado; a caixa sifonada, ligada ou não, vale no raio de sempre */
+        if (q.tipo === "caixa_sifonada") rMax = geo(par, "raioRaloExistente");
+        return RALOS_BOX[q.tipo] && !gerados[q.id] && d2(q.f, pr) <= rMax && Math.abs(num(q.f.y, 0) - pr.y) <= geo(par, "margemNo") * 2;
       }).map(function (q) { return { id: q.id, peca: q.tipo, x: num(q.f.x, 0), y: num(q.f.y, 0), z: num(q.f.z, 0) }; }).sort(function (a, b) { return d2(a, pr) - d2(b, pr); })[0];
       if (jaTem) { out.raloExistente = String(jaTem.id); decide("kit.ralo.existente", "Aproveita " + ((BI().PECAS[jaTem.peca] || {}).nome || jaTem.peca).toLowerCase() + " " + jaTem.id + " já colocado (a " + f2(d2(jaTem, pr)) + " m do ponto do ralo): nenhum ralo novo."); }
       else {

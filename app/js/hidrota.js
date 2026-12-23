@@ -2566,10 +2566,14 @@
     var B = BI(), est = B.novoEstado(), recusadas = [], motivos = [];
     /* op "familia" é do BimEdit (a caixa de gordura proposta): vira família com os pontos dela */
     var opsFam = arr(ops).filter(function (o) { return o && o.op === "familia"; });
-    modeloBase(entrada).concat(arr(ops).filter(function (o) { return !(o && o.op === "familia"); })).forEach(function (o) { if (!B.aplicarOp(est, o)) { var m0 = null; try { m0 = motivoRecusa(est, o); } catch (eM) { m0 = null; } recusadas.push(o.id); motivos.push(m0); } });
+    /* 22/12/2026 (print do Rogério: "o modelador recusou … lig-amb3-el-12"): a operação que JÁ ESTAVA no modelo e o modelador não aceita (eletroduto da iluminação com menos de 5 mm, peça
+       velha com dado inválido) não é do traçado: não existe para o cálculo e não derruba a estratégia. Só a operação do PRÓPRIO plano recusa. */
+    var recusadasDoModelo = [];
+    modeloBase(entrada).forEach(function (o) { if (!B.aplicarOp(est, o)) recusadasDoModelo.push(o && o.id); });
+    arr(ops).filter(function (o) { return !(o && o.op === "familia"); }).forEach(function (o) { if (!B.aplicarOp(est, o)) { var m0 = null; try { m0 = motivoRecusa(est, o); } catch (eM) { m0 = null; } recusadas.push(o.id); motivos.push(m0); } });
     opsFam.forEach(function (o) { if (!conectoresFamilia(o).length) { recusadas.push(o.id); motivos.push("a família " + o.famId + " não tem ponto de ligação reconhecido"); } });
     var F = familias(entrada, opsFam), estado = { instalacoes: B.fechar(est), familias: F.estado };
-    return { recusadas: recusadas, motivos: motivos, verificacao: B.verificar(estado, F.avaliar), estado: estado, avaliarFam: F.avaliar };
+    return { recusadas: recusadas, recusadasDoModelo: recusadasDoModelo, motivos: motivos, verificacao: B.verificar(estado, F.avaliar), estado: estado, avaliarFam: F.avaliar };
   }
 
   /* ===================================================== PROPOR */

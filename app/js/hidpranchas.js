@@ -98,7 +98,7 @@
     /* ⚠ CORES DA REFERÊNCIA (17/12/2026 — o Rogério no HID-R00 (13): "as cores que estão saindo plotadas estão erradas"): a seta de fluxo é triângulo PRETO
        cheio, cota preta, arquitetura em linha #AAAAAA (PADRAO-PRANCHA-HID §5, §7, §10). Eram azul-marinho/vinho na seta, grafite na cota e #c8ccd1 na parede.
        A cor do SISTEMA fica só no tubo (K2.cor = legenda). tools/test-hid-pranchas-referencia2.js [10] reprova a volta. */
-    isoRef: { minSeta: 6, seta: 1.3, corAF: "#000000", corAQ: "#000000", alemAmb: 0.6, corParede: "#aaaaaa", penaParede: 0.18, tolPrumo: 0.01, minVert: 0.15, abaixoPiso: 0.05, minIntervalo: 0.05, afasta: 4.5, tique: 1.8, corCota: "#000000", penaCota: 0.2, texto: 2.2 },
+    isoRef: { minSeta: 6, seta: 1.3, corAF: "#000000", corAQ: "#000000", alemAmb: 0.6, corParede: "#aaaaaa", penaParede: 0.18, corL: "#6f757c", penaL: 0.25, tolPrumo: 0.01, minVert: 0.15, abaixoPiso: 0.05, minIntervalo: 0.05, mesmaAltura: 0.01, afasta: 4.5, tique: 1.8, corCota: "#000000", penaCota: 0.2, texto: 2.2, folgaNumero: 1.2, vizinhaM: 0.7, lados: [1, -1.9, 2, -2.9, 3, -3.9, 4, 5] },
     pecaOp: 0.8,    /* 16/11/2026: UMA constante — opacidade do CORPO de conexão/registro/válvula na foto (0,75–0,85; contorno sempre sólido, tubo visível por baixo); a arquitetura segue translúcida */
     pisoOp: 0.08,   /* 15/11/2026: o piso da foto (planta e isométrico) quase branco e translúcido: nunca por cima da peça */
     fotoPlanta: { abaixo: 0.8, acima: 0.15, teto: 2.6, pxMm: 12 },
@@ -135,10 +135,10 @@
     limpeza: { tuboMinM: 0.5, plantaTuboMinM: 1.0, tolLadoParede: 0.02 },
     /* ETAPA 2 (17/11/2026): câmera automática, mosaico, auditor de folha como GATE. ocupMin = fração do papel (área útil) abaixo da qual a folha é "quase vazia" e vira mosaico;
        ocultoMax = fração do tubo do isométrico que pode ficar oculto (recorte da frente, outro tubo na frente, louça na frente); critério de apresentação RA, não é norma */
-    auto: { ocupMin: 0.25, ocupJunta: 0.6, ocupVazia: 0.05, mosaicoMax: 6, ocultoMax: 0.30, passo: 0.1, maxAmostras: 40, noRaio: 0.15, pesoLouca: 0.5, empate: 0.005, ordem: ["SE", "SO", "NE", "NO"], recorteCasaMax: 0.65, gap: 8, tituloCel: 7, kCelulaMin: 14, kParMin: 9, quadroLinhaMin: 5.5 },   /* 17/11/2026: folha só sai com conteúdo (m de tubo); o corte da parede é POR LADO */
+    auto: { ocupMin: 0.25, ocupJunta: 0.6, ocupVazia: 0.05, mosaicoMax: 6, ocultoMax: 0.30, passo: 0.1, maxAmostras: 40, noRaio: 0.15, pesoLouca: 0.5, faixaParede: 0.35, acimaPiso: 0.05, pesoFrente: 2, empate: 0.005, ordem: ["SE", "SO", "NE", "NO"], recorteCasaMax: 0.65, gap: 8, tituloCel: 7, kCelulaMin: 14, kParMin: 9, quadroLinhaMin: 5.5 },   /* 17/11/2026: folha só sai com conteúdo (m de tubo); o corte da parede é POR LADO */
     naoLiberado: { erroCalc: "NÃO LIBERADO - ERRO DE CÁLCULO PENDENTE - NÃO USAR EM OBRA", semLigacao: "NÃO LIBERADO - ", altura: 4.2, subida: 2.2 },
     /* perspectiva isométrica por ambiente: folgas (m), faixa da legenda, margens e limites (mm de papel) */
-    perspFundo: 0.3, perspTopo: 0.25, perspOd: 1.3, perspFrente: 0.001, perspPeca: 0.06, perspLegenda: 30, perspMargem: 6, perspKMax: 90,
+    perspFundo: 0.3, perspTopo: 0.25, perspTerminal: 1.5, perspBuscaParede: 3, perspBuscaDentro: 0.4, perspCobreParede: 0.3, perspAlturaMinParede: 1.5, perspOd: 1.3, perspFrente: 0.001, perspPeca: 0.06, perspLegenda: 30, perspMargem: 6, perspKMax: 90,
     cfTolInc: 0.25, cfDedup: 1.0,   /* hid:ok CF na prancha: só muda de declividade acima de 0,25 ponto percentual; a mesma cota a menos de 1 m de outra não se repete (desenho da anotação) */
     escalaTela: 50,   /* hid:ok escala (1:N) da vista da tela quando ela não diz (o mesmo padrão do js/bimanot.js) */
     tolVista: 0.05,   /* hid:ok tolerância (m) entre a cota do pavimento e a do nível da tela */
@@ -483,7 +483,8 @@
       var PDr = PAD(), dn = inf && inf.dn != null ? inf.dn : t.dn, partes = [dnRotulo(t, inf, true)];
       void semCalc; void PDr; void dn;
       if ((t.sistema === "esgoto" || t.sistema === "pluvial") && !t.vertical && inf && inf.declividade_pct != null) {
-        if (inf.declividadeMin_pct != null && inf.declividadeMin_pct > inf.declividade_pct) partes.push("i ≥ " + br(inf.declividadeMin_pct, 1) + "% (modelo " + br(inf.declividade_pct, 1) + "%: corrigir)");
+        /* ⚠ só pede correção quando a diferença APARECE no número escrito: 1,97 % (a cota arredondada ao décimo de milímetro) saía "i ≥ 2,0% (modelo 2,0%: corrigir)" */
+        if (inf.declividadeMin_pct != null && inf.declividadeMin_pct > inf.declividade_pct && br(inf.declividadeMin_pct, 1) !== br(inf.declividade_pct, 1)) partes.push("i ≥ " + br(inf.declividadeMin_pct, 1) + "% (modelo " + br(inf.declividade_pct, 1) + "%: corrigir)");
         else partes.push("i=" + br(inf.declividade_pct, 1) + "%");
       }
       if (!inf) avisos.push("Trecho " + t.id + ": sem resultado de cálculo; DN do modelo na planta.");
@@ -717,6 +718,12 @@
       var rT = Math.max(KL.raloMin, m / 2); elipse(cx, b.z0 + rT, rT, rT); poli([[cx, b.z0 + rT], [cx, b.z1]], false);
     }
     return out;
+  }
+  /* 22/12/2026: a LOUÇA da folha = família hidráulica pelo id OU qualquer família com ponto de água/esgoto na rede (bancada com cuba, gabinete do tanque, ilha). Luminária, tomada,
+     porta, janela e móvel sem ponto não entram: sujavam o isométrico. */
+  function ehLoucaDe(rede) {
+    var com = {}; arr(rede && rede.ligacoes).forEach(function (l) { if (l && l.tipo === "aparelho" && l.alvo != null) com[BI().famDoPonto(l.alvo)] = 1; });
+    return function (fi) { return APARELHO_RE.test(txt(fi.famId)) || /^hid-/.test(txt(fi.famId)) || !!com[String(fi.id)]; };
   }
   function linhasLoucas(estado, aval, viewer, filtro, grupo) {
     var out = [];
@@ -953,7 +960,10 @@
     }
     if (!o.semCotaV) [[d.cotaYsE, -ph.cotaV], [d.cotaYsD, d.w + ph.cotaV]].forEach(function (lado) {
       var ys = arr(lado[0]).slice().sort(function (p0, q0) { return q0 - p0; });   /* papel: de baixo para cima */
-      var ysF = [d.yPiso].concat(ys.filter(function (v, i2, A) { return Math.abs(v - (i2 === 0 ? d.yPiso : A[i2 - 1])) >= E0.minTrecho && Math.abs(v - d.yPiso) >= E0.minTrecho; }));
+      /* ⚠ o ponto ABAIXO do piso (saída a −0,35) entra na ordem (22/12/2026): a cadeia começava no piso, descia até ele e subia de volta — saíam "-0,35" e
+         "0,55" um sobre o outro, cota negativa e a altura do ponto seguinte medida a partir do fundo. O piso é sempre um dos pontos da cadeia. */
+      ys = ys.filter(function (v) { return Math.abs(v - d.yPiso) >= E0.minTrecho; }).concat([d.yPiso]).sort(function (p0, q0) { return q0 - p0; });
+      var ysF = []; ys.forEach(function (v) { if (!ysF.length || Math.abs(v - ysF[ysF.length - 1]) >= E0.minTrecho) ysF.push(v); else if (v === d.yPiso) ysF[ysF.length - 1] = v; });
       if (ysF.length < 2) return;
       var PV = ysF.map(function (v) { return [lado[1] + ox, v + oy]; }), vv = [];
       for (var r = 0; r + 1 < ysF.length; r++) vv.push(cm(ysF[r], ysF[r + 1]));
@@ -972,7 +982,7 @@
     ph.escala = esc || K2.escalasCorte[K2.escalasCorte.length - 1];
     ph.cotaV = K2.elev.cotaV;
     var d = desenhoCorte(c, ph, 1000 / ph.escala), bb = bbox(d), KI = HI().K, mV = K2.elev.margemV + K2.elev.cotaV;
-    var tit = K2.elev.titulo + " - " + txt(ph.nome).toUpperCase(), wEl = Math.max(bb.x1 - bb.x0 + 2 * mV, largTitRv(tit, c.geo) * K2.elev.tituloK);   /* ⚠ TODAS as elevações com o MESMO título (62 % do da planta, ~5,3 mm): no tamanho cheio o nome longo alargava o bloco e as elevações não cabiam junto das plantas */
+    var tit = K2.elev.titulo + " - " + nomeElevacao(ph.nome, ph.letra), wEl = Math.max(bb.x1 - bb.x0 + 2 * mV, largTitRv(tit, c.geo) * K2.elev.tituloK);   /* ⚠ TODAS as elevações com o MESMO título (62 % do da planta, ~5,3 mm): no tamanho cheio o nome longo alargava o bloco e as elevações não cabiam junto das plantas */
     return { tipo: "corte", ph: ph, titulo: tit, escala: ph.escala, w: wEl + K2.folgaVista * 2, h: Math.max(bb.y1, d.yFundo) - bb.y0 + K2.folgaCorte / 2 + K2.elev.folgaTit * 2 + K2.elev.alturaTit + K2.folgaVista * 2,
       desenhar: function (D, x, y, chk) {
         var ox = x + K2.folgaVista - bb.x0 + mV, oy = y + K2.folgaVista - bb.y0;
@@ -1073,7 +1083,8 @@
       var ps = La.edif.concat(La.pilares), px = [], pz = [];
       ps.forEach(function (w) { arr(w.pts).forEach(function (q) { px.push(q[0]); pz.push(q[1]); }); });
       var loucas0 = [];
-      try { loucas0 = linhasLoucas(c.modelo.estado, c.modelo.avaliarFam, [0, 1, 0], function (fi) { return APARELHO_RE.test(txt(fi.famId)) && fi.y >= pv0.cota - HI().K.tolPiso_m - K2.cortePiso && fi.y < pv0.topo; }); } catch (e0) { loucas0 = []; }
+      var ehL0 = ehLoucaDe(c.redeTotal || c.rede);
+      try { loucas0 = linhasLoucas(c.modelo.estado, c.modelo.avaliarFam, [0, 1, 0], function (fi) { return ehL0(fi) && fi.y >= pv0.cota - HI().K.tolPiso_m - K2.cortePiso && fi.y < pv0.topo; }); } catch (e0) { loucas0 = []; }
       return { paredes: [{ pts: [[Math.min.apply(null, px), Math.min.apply(null, pz)], [Math.max.apply(null, px), Math.max.apply(null, pz)]] }], loucas: loucas0, arq: La, c: c };
     }
     var est = c.modelo && c.modelo.estado, pv = c.pv || c.pavs[0], m = K2.ambFolga;
@@ -1393,6 +1404,17 @@
   }
   /* os pavimentos de verdade: o que tem AMBIENTE, ou REDE própria (>= K2.limpeza.plantaTuboMinM de tubo horizontal ou alguma peça, pelo piso em que o item está). A faixa de cada pavimento é
      refeita só com eles: o Térreo vai até o próximo pavimento de verdade, e o ramal do chuveiro a 2,2 m não vira planta do nível "Laje" a 2,8 m. Um nível só: devolve como veio. */
+  /* 22/12/2026: a prancha do HIDRO só lê os sistemas do hidro. A rede do modelo traz também eletroduto, eletrocalha, duto, frigorígeno e dreno de ar-condicionado:
+     quarto e sala ganhavam "ISOMÉTRICO POR AMBIENTE" só com eletroduto e as caixas 4x2 amarelas apareciam nos banheiros. */
+  var SIS_FORA_HIDRO = { eletrica: 1, bandeja: 1, ar: 1, frigorigeno: 1, dreno: 1 };
+  function redeDoHidro(rede) {
+    if (!rede || !arr(rede.trechos).some(function (t) { return SIS_FORA_HIDRO[t.sistema]; })) return rede;
+    var r = {}, sisT = {}, k; for (k in rede) if (Object.prototype.hasOwnProperty.call(rede, k)) r[k] = rede[k];
+    arr(rede.trechos).forEach(function (t) { sisT[t.id] = t.sistema; });
+    function fica(q) { return !SIS_FORA_HIDRO[q.sistema] && !(q.trecho && SIS_FORA_HIDRO[sisT[q.trecho]]); }
+    ["trechos", "conexoes", "pecas", "acessorios", "ligacoes", "conectores"].forEach(function (k0) { if (Array.isArray(rede[k0])) r[k0] = rede[k0].filter(fica); });
+    return r;
+  }
   function pavsEfetivos(estado, rede, ambientes, pavs) {
     if (arr(pavs).length < 2) return pavs;
     var tol = HI().K.tolPiso_m, dono = {}, comp = {};
@@ -1600,11 +1622,28 @@
   }
 
   /* ------------------------------------------------------------ CORTES DAS PAREDES HIDRÁULICAS (vista da parede) */
+  /* ⚠ CADA ELEVAÇÃO COM O SEU NOME (22/12/2026, pedido do Rogério: 'o nome "Área de Serviço 1" repetido nas elevações'): as elevações das paredes do mesmo cômodo
+     saíam todas "ELEVAÇÃO HID - ÁREA DE SERVIÇO 1". Agora cada parede tem uma letra ("- PAREDE A", "- PAREDE B"), dada pela ARQUITETURA (todas as
+     paredes do cômodo, na volta: fundo, direita, frente, esquerda), não pelo que tem tubo: a mesma parede leva a mesma letra na folha de água, na de esgoto e
+     no isométrico por ambiente. */
+  function nomeElevacao(nome, letra) { var s0 = txt(nome).toUpperCase(); return letra ? (s0 === "PAREDE" ? "PAREDE " + letra : s0 + " - PAREDE " + letra) : s0; }
+  function letraParede(k) { var s0 = ""; k = k + 1; while (k > 0) { s0 = String.fromCharCode(65 + (k - 1) % 26) + s0; k = Math.floor((k - 1) / 26); } return s0; }   /* A … Z, AA */
+  function nomeDoLado(amb, w, lado) { var nm = null, cx = w.c[0] + w.n[0] * lado * (w.esp / 2 + K2.faixaParede), cz = w.c[1] + w.n[1] * lado * (w.esp / 2 + K2.faixaParede); amb.forEach(function (a) { if (!nm && cx >= a.x0 && cx <= a.x1 && cz >= a.z0 && cz <= a.z1) nm = a.nome; }); return nm || "PAREDE"; }
+  function letrasDasParedes(ws, amb) {
+    var G = {}, out = {};
+    ws.forEach(function (w, i) { [1, -1].forEach(function (lado) {
+      var nm = nomeDoLado(amb, w, lado), nx = w.n[0] * lado, nz = w.n[1] * lado, giro = Math.round(Math.atan2(-nx, nz) * 1000) / 1000;   /* fundo (olhando para -z) = 0 */
+      if (giro < -0.001) giro += Math.PI * 2;
+      (G[nm] = G[nm] || []).push({ k: i + "|" + lado, giro: giro, s: w.c[0] * nz - w.c[1] * nx });
+    }); });
+    Object.keys(G).forEach(function (nm) { G[nm].sort(function (a, b) { return a.giro - b.giro || a.s - b.s; }).forEach(function (q, j) { out[q.k] = letraParede(j); }); });
+    return out;
+  }
   function paredesHidraulicas(c, pv) {
     var est = c.modelo && c.modelo.estado, ws = paredesDoPav(est, pv), tol = HI().K.tolPiso_m, out = [];
     var sisOk = { agua_fria: 1, agua_quente: 1, esgoto: 1, ventilacao: 1, pluvial: 1 };
-    var amb = arr(c.ambientes);
-    ws.forEach(function (w) {
+    var amb = arr(c.ambientes), letras = letrasDasParedes(ws, amb);
+    ws.forEach(function (w, iw) {
       var banda = w.esp / 2 + K2.faixaParede;
       function loc(p) { var dx = p.x - w.c[0], dz = p.z - w.c[1]; return { s: dx * w.u[0] + dz * w.u[1], d: dx * w.n[0] + dz * w.n[1] }; }
       function dentro(p) { var q = loc(p); return Math.abs(q.d) <= banda && Math.abs(q.s) <= w.L / 2 + tol && p.y >= pv.cota - K2.cortePiso && p.y <= Math.min(pv.topo, w.y1 + K2.corteTopo); }
@@ -1619,7 +1658,7 @@
       var trs = trsT.filter(function (t) { return loc({ x: (t.p1.x + t.p2.x) / 2, z: (t.p1.z + t.p2.z) / 2 }).d * lado >= -tolL; }), pts = ptsT.filter(function (l) { return loc(l).d * lado >= -tolL; });
       if (!trs.length || pts.filter(function (l) { return l.tipo === "aparelho"; }).length < K2.corteMinPontos) return;
       var vd = [-w.n[0] * lado, -w.n[1] * lado], dir = [-vd[1], vd[0]], inv = dir[0] * w.u[0] + dir[1] * w.u[1] < 0;
-      var nome = null; amb.forEach(function (a) { var cx = w.c[0] + w.n[0] * lado * (w.esp / 2 + K2.faixaParede), cz = w.c[1] + w.n[1] * lado * (w.esp / 2 + K2.faixaParede); if (!nome && cx >= a.x0 && cx <= a.x1 && cz >= a.z0 && cz <= a.z1) nome = a.nome; });
+      var nome = nomeDoLado(amb, w, lado);
       /* 15/11/2026: a ELEVAÇÃO enquadra só a FAIXA da parede que tem ponto/tubo/acessório (com margem), não a parede inteira: a vista saía quase vazia
          (parede de 8 m com um ponto) e a escala caía para 1:50/1:75. A parede da vista é uma cópia com L = a faixa; loc() mede a partir do centro da faixa. */
       var acessF = arr(c.rede.acessorios).filter(function (a) { return a.centro && dentro(a.centro); }), ss = [];
@@ -1628,7 +1667,7 @@
       if (s1 - s0 < K2.corteFaixaMin) { var cm = (s0 + s1) / 2; s0 = cm - K2.corteFaixaMin / 2; s1 = cm + K2.corteFaixaMin / 2; if (s0 < -w.L / 2) { s1 += -w.L / 2 - s0; s0 = -w.L / 2; } if (s1 > w.L / 2) { s0 -= s1 - w.L / 2; s1 = w.L / 2; } s0 = Math.max(s0, -w.L / 2); }
       var wv = {}; for (var kw in w) if (Object.prototype.hasOwnProperty.call(w, kw)) wv[kw] = w[kw]; wv.L = s1 - s0;
       var sc = (s0 + s1) / 2, locV = function (p) { var q = loc(p); return { s: q.s - sc, d: q.d }; };
-      out.push({ w: wv, trs: trs, pts: pts, inv: inv, lado: lado, nome: nome || "PAREDE", loc: locV, faixa: [s0, s1], parede: w,
+      out.push({ w: wv, trs: trs, pts: pts, inv: inv, lado: lado, nome: nome, letra: letras[iw + "|" + lado], loc: locV, faixa: [s0, s1], parede: w,
                  acess: acessF });
       });
     });
@@ -2100,6 +2139,8 @@
     L = soHidro(L);
     var por = {}, ordem = [], SO = ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial", "incendio", "industrial", "gas", ""];
     L.forEach(function (x) {
+      var fD = /^hid-[a-z0-9-]+$/.test(txt(x.descricao)) && dep("HidFamilias", "./hidfamilias.js"), fF = fD && fD.porId ? fD.porId(txt(x.descricao)) : null;
+      if (fF && fF.nome) { var x2 = {}; for (var kx in x) if (Object.prototype.hasOwnProperty.call(x, kx)) x2[kx] = x[kx]; x2.descricao = fF.nome; x = x2; }   /* o quadro diz "Ralo linear", nunca o código interno da família (22/12/2026) */
       var k = txt(x.sistema) + "|" + txt(x.descricao) + "|" + txt(x.unidade);
       if (!por[k]) { por[k] = { sistema: txt(x.sistema), descricao: txt(x.descricao), unidade: txt(x.unidade) || "un", icone: txt(x.icone) || (/transposi/i.test(txt(x.descricao)) ? "cx-curva-transposicao" : ""), quantidade: 0 }; ordem.push(k); }
       if (typeof x.quantidade === "number") por[k].quantidade += x.quantidade;
@@ -2617,11 +2658,14 @@
       try { linhasFamilia(fi, av, P.viewer).forEach(function (sg) { [sg[0], sg[1]].forEach(function (q) { var pq = P({ x: q[0], y: q[1], z: q[2] }); pts.push([pq.u, pq.v]); dm += pq.d; nd++; }); }); } catch (e2) { pts = []; }
       if (pts.length >= 3 && nd) cascos.push({ h: cascoConvexo(pts), d: dm / nd });
     });
-    var tot = 0, fora = 0, sob = 0, lou = 0;
+    /* 22/12/2026 (o Rogério: "não tem que ter parede na frente, só no fundo, onde está a parede com as conexões, os tubos, a pia, o vaso"): FRENTE = o tubo acima do piso que corre
+       junto dos dois lados de quem olha e não junto dos do fundo — a parede dele seria a oculta. Entra na nota com peso maior que o resto: a parede hidráulica vai para o fundo. */
+    var tot = 0, fora = 0, sob = 0, lou = 0, frente = 0, acima = 0, xF = V[0] > 0 ? b.x1 : b.x0, xB = V[0] > 0 ? b.x0 : b.x1, zF = V[2] > 0 ? b.z1 : b.z0, zB = V[2] > 0 ? b.z0 : b.z1, fx = KA.faixaParede;
     segs.forEach(function (s, i) {
       var N = Math.min(KA.maxAmostras, Math.max(2, Math.ceil(s.L / KA.passo))), w = s.L / N;
       for (var kk = 0; kk < N; kk++) {
         var f = (kk + 0.5) / N, q = { x: s.a.x + (s.b.x - s.a.x) * f, y: s.a.y + (s.b.y - s.a.y) * f, z: s.a.z + (s.b.z - s.a.z) * f }, pq = P(q); tot += w;
+        if (q.y > pv.cota + KA.acimaPiso) { acima += w; if ((Math.abs(q.x - xF) < fx || Math.abs(q.z - zF) < fx) && Math.abs(q.x - xB) >= fx && Math.abs(q.z - zB) >= fx) frente += w; }
         if (q.x < cx0 || q.x > cx1 || q.z < cz0 || q.z > cz1) { fora += w; continue; }
         var cob = false;
         for (var j = 0; j < segs.length && !cob; j++) {
@@ -2638,7 +2682,7 @@
         for (var h = 0; h < cascos.length; h++) if (pq.d < cascos[h].d && pontoNoCasco([pq.u, pq.v], cascos[h].h)) { lou += w * KA.pesoLouca; break; }
       }
     });
-    return { oculto: tot > 0 ? Math.min(1, (fora + sob + lou) / tot) : 0, fora: tot > 0 ? fora / tot : 0, tubo: tot > 0 ? sob / tot : 0, louca: tot > 0 ? lou / tot : 0, comprimento: tot };
+    return { nota: (acima > 0 ? KA.pesoFrente * frente / acima : 0) + (tot > 0 ? Math.min(1, (fora + sob + lou) / tot) : 0), frente: acima > 0 ? frente / acima : 0, oculto: tot > 0 ? Math.min(1, (fora + sob + lou) / tot) : 0, fora: tot > 0 ? fora / tot : 0, tubo: tot > 0 ? sob / tot : 0, louca: tot > 0 ? lou / tot : 0, comprimento: tot };
   }
   /* o melhor dos 4 quadrantes para o ambiente (desempate pela ordem SE, SO, NE, NO); o resultado fica guardado por (ambiente, pavimento, trechos) */
   function vistaAuto(c, amb, pv) {
@@ -2646,9 +2690,9 @@
     if (VISTAS_AUTO[chave]) return VISTAS_AUTO[chave];
     var pontos = {}, melhor = null;
     K2.auto.ordem.forEach(function (v) {
-      var o = trs.length ? oclusaoVista(c, amb, pv, v, trs) : { oculto: 0, comprimento: 0 };
+      var o = trs.length ? oclusaoVista(c, amb, pv, v, trs) : { nota: 0, oculto: 0, comprimento: 0 };
       pontos[v] = Math.round(o.oculto * 1000) / 1000;
-      if (!melhor || o.oculto < melhor.o.oculto - K2.auto.empate) melhor = { v: v, o: o };
+      if (!melhor || o.nota < melhor.o.nota - K2.auto.empate) melhor = { v: v, o: o };
     });
     return (VISTAS_AUTO[chave] = { vista: melhor.v, oculto: melhor.o.oculto, comprimento: melhor.o.comprimento, pontos: pontos });
   }
@@ -2669,10 +2713,16 @@
     var yB = Math.min(pv.cota - K2.perspFundo, Math.min.apply(null, ys)), yT = Math.max.apply(null, ys);
     /* o teto do recorte: a parede mais alta do ambiente (o ventilador que sobe à cobertura sai INTERROMPIDO nele) */
     var yTeto = pv.cota + K2.perspAltura; paredesDoPav(est, pv).forEach(function (w) { if (recortaEixo(w, b)) yTeto = Math.max(yTeto, Math.min(w.y1, pv.cota + K2.perspAlturaMax)); });
+    if (isFinite(pv.topo)) yTeto = Math.min(yTeto, Math.max(pv.topo - K2.perspTopo, pv.cota + K2.perspAltura));   /* 22/12/2026: sobrado — a parede da fachada (dois andares) para no piso de cima */
+    /* ⚠ O TERMINAL DA VENTILAÇÃO NÃO FICA SOLTO (22/12/2026, "nenhum tubo sumido"): o tubo era cortado no topo da parede (2,80) e o terminal, a 3,50, saía com o balão
+       apontando para o vazio. O terminal que fica até 1,5 m acima da parede leva o recorte até ele: o tubo sai inteiro. O detalhe com corte próprio (cortaY) segue interrompido. */
+    var yCom = yTeto;   /* o teto dos OUTROS sistemas: só a ventilação sobe até o terminal — o barrilete do forro não é do cômodo (test-hid-pranchas-gerar) */
+    if (!c.cortaY) arr(c.rede.pecas).forEach(function (k) { if (/terminal/.test(txt(k.peca)) && dentro(k) && k.y >= b0 && k.y < b1 && k.y > yTeto && k.y <= yTeto + K2.perspTerminal) yTeto = k.y; });
     yT = Math.min(yT, yTeto);
     if (c.cortaY) yT = Math.min(yT, pv.cota + c.cortaY);   /* HIDRO-3D: detalhe por grupo - o prumo (ventilação) sai INTERROMPIDO acima desta altura do piso, como a folha da Tânia */
     caixaAuto.y0 = yB; caixaAuto.y1 = yT;
     if (ajV && ajV.crop) { if (ajV.crop.y0 != null) yB = ajV.crop.y0; if (ajV.crop.y1 != null) yT = ajV.crop.y1; }   /* ETAPA 3: a PROFUNDIDADE (de baixo e de cima) escolhida à mão */
+    function tetoDe(sis) { return sis === "ventilacao" || (ajV && ajV.crop && ajV.crop.y1 != null) ? yT : Math.min(yT, yCom); }
     if (chaveV) VISTAS_GER[chaveV] = { chave: chaveV, vista: vista, caixaAuto: caixaAuto, caixa: { x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1, y0: yB, y1: yT }, ajustada: !!ajV, pav: txt(pv && pv.nome) };   /* a tela do ajuste lê daqui o recorte automático e o atual */
     var paredesIso = [], par3d = [], faces = [], itens = [], cBox = P({ x: (b.x0 + b.x1) / 2, y: 0, z: (b.z0 + b.z1) / 2 }).d;
     /* os dois lados do FUNDO do cômodo (os de menor profundidade para quem olha) e a parede que está NELES: devolve o nome do lado ('x0','x1','z0','z1'),
@@ -2694,6 +2744,7 @@
     /* arquitetura: piso e paredes recortadas pela caixa (até a altura do tubo mais alto + folga) */
     paredesDoPav(est, pv).forEach(function (w) {
       var r = recortaEixo(w, { x0: b.x0 - w.esp, x1: b.x1 + w.esp, z0: b.z0 - w.esp, z1: b.z1 + w.esp }); if (!r) return;
+      if (Math.max(w.y0, pv.cota) >= Math.min(w.y1, yT + K2.perspTopo) - 0.1) return;   /* 22/12/2026: parede que começa acima do corte (a do andar de cima) saía virada para baixo */
       /* só as paredes do FUNDO (as da frente cortadas, como na perspectiva de banheiro das pranchas de projeto) */
       if (P({ x: (r.a[0] + r.b[0]) / 2, y: 0, z: (r.a[1] + r.b[1]) / 2 }).d > cBox + K2.perspFrente) return;
       /* 15/11/2026 (o Rogério): SÓ DUAS paredes — as duas faces do fundo do cômodo (a dos tubos e a lateral ao lado); pedaço de parede de outro cômodo que cruza o recorte não entra */
@@ -2704,11 +2755,31 @@
       prisma(pl, Math.max(w.y0, pv.cota), Math.min(w.y1, yT + K2.perspTopo), P).forEach(function (f) { faces.push(f); });
       par3d.push({ pl: pl, y0: Math.max(w.y0, pv.cota), y1: Math.min(w.y1, yT + K2.perspTopo) });   /* HIDRO-3D: a mesma parede em 3D para o render */
     });
-    var piso = [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]].map(function (q) { return P({ x: q[0], y: pv.cota, z: q[1] }); });
+    /* 22/12/2026: o "L" COMPLETO. A caixa do ambiente é recortada a 1,1 m dos aparelhos: em cômodo grande (cozinha, circulação, lavabo comprido) a borda dela não encosta na
+       parede e o lado do fundo saía sem parede. O lado que ficou sem procura a parede paralela mais perto (até perspBuscaParede) e o piso cresce até ela. */
+    var bP = { x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 };
+    if (!(ajV && ajV.crop)) ladosFundo.forEach(function (l) {
+      if (paredesIso.indexOf(l.k) >= 0) return;
+      var eX = l.ax === "x", sg = l.k.charAt(1) === "0" ? -1 : 1, a0 = eX ? b.z0 : b.x0, a1 = eX ? b.z1 : b.x1, melhor = null;
+      paredesDoPav(est, pv).forEach(function (w) {
+        if (Math.abs(eX ? w.u[0] : w.u[1]) > 0.02 || Math.max(w.y0, pv.cota) >= Math.min(w.y1, yT + K2.perspTopo) - 0.1 || w.y1 < pv.cota + K2.perspAlturaMinParede) return;   /* paralela ao lado e com altura de parede (mureta não) */
+        var cN = eX ? w.c[0] : w.c[1], cL = eX ? w.c[1] : w.c[0], dist = (cN - l.v) * sg, i0 = Math.max(a0, cL - w.L / 2), i1 = Math.min(a1, cL + w.L / 2);
+        if (dist < -K2.perspBuscaDentro || dist > K2.perspBuscaParede || i1 - i0 < (a1 - a0) * K2.perspCobreParede) return;
+        var nota = Math.abs(dist) - (i1 - i0) / (a1 - a0) * 0.3;   // hid:ok desempate: a parede que cobre mais o lado
+        if (!melhor || nota < melhor.nota) melhor = { w: w, i0: i0, i1: i1, cN: cN, nota: nota };
+      });
+      if (!melhor) return;
+      var w1 = melhor.w, h1 = w1.esp / 2, n0 = melhor.cN - h1, n1 = melhor.cN + h1, i0b = melhor.i0, i1b = melhor.i1;
+      var pl1 = eX ? [[n0, i0b], [n1, i0b], [n1, i1b], [n0, i1b]] : [[i0b, n0], [i1b, n0], [i1b, n1], [i0b, n1]], yA = Math.max(w1.y0, pv.cota), yZ = Math.min(w1.y1, yT + K2.perspTopo);
+      prisma(pl1, yA, yZ, P).forEach(function (f) { faces.push(f); });
+      par3d.push({ pl: pl1, y0: yA, y1: yZ }); paredesIso.push(l.k); bP[l.k] = melhor.cN;
+    });
+    var piso = [[bP.x0, bP.z0], [bP.x1, bP.z0], [bP.x1, bP.z1], [bP.x0, bP.z1]].map(function (q) { return P({ x: q[0], y: pv.cota, z: q[1] }); });
     /* louças, metais e equipamentos: as LINHAS da malha real (silhueta e vincos vistos desta direção), em meio-tom — a louça
        é transparente e o esgoto que passa atrás dela aparece inteiro */
     var loucas = [];
-    try { loucas = linhasLoucas(est, c.modelo.avaliarFam, P.viewer, function (fi) { return dentro(fi) && fi.y >= b0 - KI.tolPiso_m && fi.y < b1 && !famForaDoGrupo(fi.famId, c.grupo); }, c.grupo); } catch (e) { loucas = []; }
+    var ehLouca = ehLoucaDe(c.redeTotal || c.rede);
+    try { loucas = linhasLoucas(est, c.modelo.avaliarFam, P.viewer, function (fi) { return ehLouca(fi) && dentro(fi) && fi.y >= b0 - KI.tolPiso_m && fi.y < b1 && !famForaDoGrupo(fi.famId, c.grupo); }, c.grupo); } catch (e) { loucas = []; }
     /* HIDRO-3D: no caderno por grupo a louça/móvel acima do recorte (chaminé da churrasqueira, armário alto) sai do enquadramento: o isométrico mostra o que está na altura da instalação */
     if (c.grupo) loucas = loucas.filter(function (sg) { return sg[0][1] <= yT + 0.5 && sg[1][1] <= yT + 0.5; });
     /* tubos com o DE real, conexões brancas, caixas */
@@ -2720,13 +2791,13 @@
       if (tb - ta < 1e-6) return;
       function em(f) { return { x: t.p1.x + dx * f, y: t.p1.y + (t.p2.y - t.p1.y) * f, z: t.p1.z + dz * f }; }
       var c1 = em(ta), c2 = em(tb);
-      if (Math.min(c1.y, c2.y) > yT + KI.tolPiso_m) return;   /* o trecho INTEIRO acima do corte do ambiente (o barrilete no forro) não é do cômodo: só o que cruza o corte sai interrompido */
-      var q1 = { x: c1.x, y: Math.min(c1.y, yT), z: c1.z }, q2 = { x: c2.x, y: Math.min(c2.y, yT), z: c2.z }, cortado = c1.y > yT + KI.tolPiso_m || c2.y > yT + KI.tolPiso_m;
+      var yL = tetoDe(t.sistema); if (Math.min(c1.y, c2.y) > yL + KI.tolPiso_m) return;   /* o trecho INTEIRO acima do corte do ambiente (o barrilete no forro) não é do cômodo: só o que cruza o corte sai interrompido */
+      var q1 = { x: c1.x, y: Math.min(c1.y, yL), z: c1.z }, q2 = { x: c2.x, y: Math.min(c2.y, yL), z: c2.z }, cortado = c1.y > yL + KI.tolPiso_m || c2.y > yL + KI.tolPiso_m;
       var a = P(q1), bb = P(q2);
       itens.push({ tipo: "tubo", t: t, a: a, b: bb, q1: q1, q2: q2, ta: ta, tb: tb, cortado: cortado, de: (k && k.de > 0 ? k.de : +t.dn || 20) / 1000, d: (a.d + bb.d) / 2 });   // hid:ok mm → m
     });
     arr(c.rede.conexoes).forEach(function (cx) {
-      if (!dentro(cx) || cx.y < b0 || cx.y >= b1 || cx.y > yT + KI.tolPiso_m || cx.sistema === "incendio") return;
+      if (!dentro(cx) || cx.y < b0 || cx.y >= b1 || cx.y > tetoDe(cx.sistema) + KI.tolPiso_m || cx.sistema === "incendio") return;
       var k = null; try { k = G ? G.cotasConexao(cx.material, cx.tipo, cx.dn) : null; } catch (e) { k = null; }
       var p = P(cx); itens.push({ tipo: "conexao", p: p, cx: cx, r: (k && k.od > 0 ? k.od : (+cx.dn || 20) * K2.perspOd) / 2000, d: p.d + K2.perspFrente });   // hid:ok mm → m (raio)
     });
@@ -2819,13 +2890,19 @@
     return b;
   }
   /* a foto de CIMA do modelo para a planta: u = x·s, v = z·s (o mesmo papel do vetor), recorte do piso até acima do tubo mais alto */
+  /* os sistemas que a folha mostra em cor (22/12/2026): só os dos trechos dela; o esgoto leva a ventilação. A planta pluvial pintava também o esgoto e a água. */
+  function sistemasDaFoto(trs) { var o = {}; arr(trs).forEach(function (t) { o[t.sistema] = 1; }); if (o.esgoto) o.ventilacao = 1; return Object.keys(o).sort(); }
   function fotoPlanta(c, sis, trs, pv, bb, s2, opc) {
     if (!FOTO3D || !trs || !trs.length) return null;
     var ys = []; trs.forEach(function (t) { ys.push(t.p1.y, t.p2.y); });
-    var yMin = Math.min(pv.cota, Math.min.apply(null, ys)) - K2.fotoPlanta.abaixo, yMax = Math.min(Math.max.apply(null, ys) + K2.fotoPlanta.acima, pv.cota + K2.fotoPlanta.teto);
+    var yMin = Math.min(pv.cota, Math.min.apply(null, ys)) - K2.fotoPlanta.abaixo;
+    /* 22/12/2026: a foto NÃO desce abaixo da faixa do pavimento. O tubo de queda vai até o térreo e levava o recorte junto: a planta do 1º pavimento mostrava os móveis,
+       o forro ripado e as caixas do térreo por baixo (o piso saía cinza e embaçado). No térreo base = -Infinity: tudo o que é enterrado segue aparecendo. */
+    if (pv.base != null && isFinite(pv.base)) yMin = Math.max(yMin, pv.base);
+    var yMax = Math.min(Math.max.apply(null, ys) + K2.fotoPlanta.acima, pv.cota + K2.fotoPlanta.teto);
     var x0 = bb.x0 / s2, x1 = bb.x1 / s2, z0 = bb.y0 / s2, z1 = bb.y1 / s2, tc = { x: (x0 + x1) / 2, y: (yMin + yMax) / 2, z: (z0 + z1) / 2 };
     var foco = /^agua/.test(String(sis)) ? ["agua"] : sis === "esgoto" || sis === "ventilacao" ? ["esgoto"] : ["agua", "esgoto"];
-    var r = null; try { r = FOTO3D({ cores: K2.cor, foco: foco, soSistema: !!c.grupo, loucasTransl: true, reservTransl: !!(opc && opc.reservTransl), pisoOp: K2.pisoOp, pecaOp: K2.pecaOp, R: [s2, 0, 0], U: [0, 0, -s2], V: [0, 1, 0], T: [tc.x, tc.y, tc.z], uT: tc.x * s2, vT: tc.z * s2, u0: bb.x0, u1: bb.x1, v0: bb.y0, v1: bb.y1,
+    var r = null; try { r = FOTO3D({ cores: K2.cor, foco: foco, soSistema: !!c.grupo, soInstalacao: !(opc && opc.reservTransl), sistemas: sistemasDaFoto(trs), loucasTransl: true, reservTransl: !!(opc && opc.reservTransl), pisoOp: K2.pisoOp, pecaOp: K2.pecaOp, R: [s2, 0, 0], U: [0, 0, -s2], V: [0, 1, 0], T: [tc.x, tc.y, tc.z], uT: tc.x * s2, vT: tc.z * s2, u0: bb.x0, u1: bb.x1, v0: bb.y0, v1: bb.y1,
       largura: Math.min(4096, Math.round((bb.x1 - bb.x0) * K2.fotoPlanta.pxMm)), min: [x0 - 0.05, yMin, z0 - 0.05], max: [x1 + 0.05, yMax, z1 + 0.05] }); } catch (e) { r = null; }
     if (!r || !r.ok || !r.url) return null;
     var b64 = String(r.url).replace(/^data:image\/jpeg;base64,/, ""), bin = typeof atob === "function" ? atob(b64) : (typeof Buffer !== "undefined" ? Buffer.from(b64, "base64").toString("binary") : null);
@@ -2873,11 +2950,11 @@
     var foco = []; arr(pz.trs).forEach(function (t) { var g = /^agua/.test(t.sistema) ? "agua" : "esgoto"; if (foco.indexOf(g) < 0) foco.push(g); });
     var ocV = pz.ajuste && pz.ajuste.oculto ? pz.ajuste.oculto : null;   /* ETAPA 3: categorias, disciplinas e peças que o usuário escondeu nesta vista */
     /* 27/11/2026 (o Rogério, caderno HID-R00): na folha de UM grupo (água OU esgoto) o outro sistema não aparece nem em meio-tom — soSistema */
-    var r = null; try { r = FOTO3D({ cores: K2.cor, foco: foco.length ? foco : ["agua", "esgoto"], soSistema: !!pz.grupo, semArquitetura: true, loucasTransl: true, reservTransl: true, pisoOp: K2.pisoOp, pecaOp: K2.pecaOp, R: R, U: U, V: V, T: [tc.x, tc.y, tc.z], uT: pt.u, vT: pt.v, u0: lim.u0, u1: lim.u1, v0: lim.v0, v1: lim.v1,
+    var r = null; try { r = FOTO3D({ cores: K2.cor, foco: foco.length ? foco : ["agua", "esgoto"], soSistema: !!pz.grupo, soInstalacao: true, sistemas: sistemasDaFoto(pz.trs), semArquitetura: true, loucasTransl: true, reservTransl: true, pisoOp: K2.pisoOp, pecaOp: K2.pecaOp, R: R, U: U, V: V, T: [tc.x, tc.y, tc.z], uT: pt.u, vT: pt.v, u0: lim.u0, u1: lim.u1, v0: lim.v0, v1: lim.v1,
       ocultar: ocV && (ocV.cats.length || ocV.discs.length || ocV.uids.length) ? { cats: ocV.cats, discs: ocV.discs, uids: ocV.uids } : undefined,
       /* a parede da FRENTE (do lado de quem olha) fica fora do recorte e a do FUNDO entra: o fundo aparece limpo (o Rogério: "a parede na frente você oculta") */
-      min: [V[0] > 0 ? b.x0 - fo : b.x0 + K2.recuoFrente, pz.yB - 0.05, V[2] > 0 ? b.z0 - fo : b.z0 + K2.recuoFrente],
-      max: [V[0] > 0 ? b.x1 - K2.recuoFrente : b.x1 + fo, pz.yT + K2.perspTopo, V[2] > 0 ? b.z1 - K2.recuoFrente : b.z1 + fo] }); } catch (e) { r = null; }
+      /* 22/12/2026: a foto já não leva parede nenhuma (soInstalacao): o recorte da frente só cortava o TUBO embutido nela (a coluna de ventilação sumia). Folga igual nos quatro lados. */
+      min: [b.x0 - fo, pz.yB - 0.05, b.z0 - fo], max: [b.x1 + fo, pz.yT + K2.perspTopo, b.z1 + fo] }); } catch (e) { r = null; }
     if (!r || !r.ok || !r.url) return null;
     var b64 = String(r.url).replace(/^data:image\/jpeg;base64,/, ""), bin = typeof atob === "function" ? atob(b64) : (typeof Buffer !== "undefined" ? Buffer.from(b64, "base64").toString("binary") : null);
     if (!bin) return null;
@@ -3353,7 +3430,7 @@
   function isoReferencia(c, D, pz, X) {
     var KR = K2.isoRef, P = pz.P, pv = pz.pv, b = pz.b, yC = pv.cota;
     /* 1) as paredes chapadas no piso (contorno, recortadas um pouco além do ambiente) */
-    var La = null; try { La = listasArq(c, pv); } catch (e) { La = null; }
+    var La = null; if (!arr(pz.faces).length) { try { La = listasArq(c, pv); } catch (e) { La = null; } }   /* 22/12/2026: com o "L" desenhado, o contorno das demais paredes no piso (vizinhas) fica oculto */
     if (La) {
       var cx = { x0: b.x0 - KR.alemAmb, x1: b.x1 + KR.alemAmb, z0: b.z0 - KR.alemAmb, z1: b.z1 + KR.alemAmb };
       La.paredes.concat(La.pilares).forEach(function (w) {
@@ -3364,7 +3441,9 @@
     }
     /* 1a) o "L" das paredes do FUNDO e o piso (3ª referência do Rogério: "não preciso mostrar três faces de parede; as outras ficam ocultas;
        mostra o piso") — as faces de trás do cômodo e o piso em contorno cinza fino, sem preenchimento (a foto já não tem a arquitetura) */
-    arr(pz.faces).forEach(function (f) { if (f.topo) return; D.add('<polygon points="' + f.pts.map(function (q) { var s0 = X(q); return n(s0[0]) + "," + n(s0[1]); }).join(" ") + '" fill="none" stroke="' + KR.corParede + '" stroke-width="' + n(KR.penaParede * 0.7) + '" stroke-linejoin="round" data-cam="HID-CONTEXTO"/>'); });
+    arr(pz.faces).forEach(function (f) { if (f.topo) return; D.add('<polygon points="' + f.pts.map(function (q) { var s0 = X(q); return n(s0[0]) + "," + n(s0[1]); }).join(" ") + '" fill="none" stroke="' + KR.corL + '" stroke-width="' + n(KR.penaL) + '" stroke-linejoin="round" data-cam="HID-CONTEXTO"/>'); });
+    /* a louça em contorno: na foto só entra a instalação (22/12/2026) */
+    arr(pz.loucas).forEach(function (sg) { var A0 = X(P({ x: sg[0][0], y: sg[0][1], z: sg[0][2] })), B0 = X(P({ x: sg[1][0], y: sg[1][1], z: sg[1][2] })); D.linha(A0[0], A0[1], B0[0], B0[1], "HID-LOUCA"); });
     if (arr(pz.piso).length) D.add('<polygon points="' + pz.piso.map(function (q) { var s0 = X(q); return n(s0[0]) + "," + n(s0[1]); }).join(" ") + '" fill="none" stroke="' + KR.corParede + '" stroke-width="' + n(KR.penaParede) + '" data-cam="HID-CONTEXTO"/>');
     /* 1b) o SENTIDO DA ÁGUA (2ª referência do Rogério: "o fluxo está aí na água, certinho — bom pro encanador entender"): a rede do ambiente é
        uma árvore; as pontas que são PONTOS DE UTILIZAÇÃO são as saídas, as outras pontas (a coluna, o corte do recorte) são a entrada. Uma busca
@@ -3395,20 +3474,49 @@
       var kx = Math.round(t.p1.x / KR.tolPrumo) + "|" + Math.round(t.p1.z / KR.tolPrumo), g = grupos[kx] = grupos[kx] || { x: t.p1.x, z: t.p1.z, ys: [yC] };
       [t.p1.y, t.p2.y].forEach(function (y) { if (y > yC - KR.abaixoPiso) g.ys.push(Math.min(y, pz.yT)); });
     });
-    Object.keys(grupos).forEach(function (kx) {
+    /* ⚠ AS CADEIAS DE ALTURA ENTRAM NO ANTICOLISÃO (22/12/2026, pedido do Rogério: "corrija os textos amontoados nos isométricos"). Roteiro do defeito:
+       cada cadeia ia sempre 4,5 mm à direita do seu tubo, sem olhar nada, e fora da lista de textos da folha. No chuveiro, com quatro tubos verticais
+       juntos, saíam quatro cadeias uma em cima da outra ("1,34" sobre "1,20", "0,16" sobre "F1 x4"), os balões e rótulos pousavam em cima delas e a
+       conferência da folha dizia "0 sobreposições". Agora: (1) a cadeia que só repete as alturas de outra vizinha não sai; (2) o intervalo em que o
+       número não cabe fica fora da cadeia (a altura está no rótulo do ponto); (3) a cadeia escolhe o lugar livre em volta do tubo; (4) a caixa dela
+       vira obstáculo dos rótulos e entra na conferência. */
+    var segT = arr(pz.trs).map(function (t) { var A1 = X(P(t.p1)), B1 = X(P(t.p2)); return [A1[0], A1[1], B1[0], B1[1]]; }), pcs = [], postas = [], caixas = [];
+    arr(pz.itens).forEach(function (it) { if (it.tipo === "conexao" && it.p) pcs.push(X(it.p)); }); arr(pz.pontos).forEach(function (l) { pcs.push(X(P(l))); });
+    function bate(a0, b0) { return a0[0] < b0[2] && b0[0] < a0[2] && a0[1] < b0[3] && b0[1] < a0[3]; }
+    var cads = Object.keys(grupos).map(function (kx) {
       var g = grupos[kx], ys = g.ys.sort(function (p0, q0) { return p0 - q0; }).filter(function (y, i, A) { return i === 0 || y - A[i - 1] > KR.minIntervalo; });
-      if (ys.length < 2) return;
-      var pts = ys.map(function (y) { return X(P({ x: g.x, y: y, z: g.z })); }), dx = KR.afasta;
-      var A0 = [pts[0][0] + dx, pts[0][1]], A1 = [pts[pts.length - 1][0] + dx, pts[pts.length - 1][1]];
+      function papel(y) { return X(P({ x: g.x, y: y, z: g.z }))[1]; }
+      var cabe = larg("0,00", KR.texto) + KR.folgaNumero, fica = [];
+      ys.forEach(function (y) { if (!fica.length || Math.abs(papel(y) - papel(fica[fica.length - 1])) >= cabe) fica.push(y); });
+      /* a altura do TOPO não se perde: se ela não coube, sai a penúltima */
+      var topo = ys[ys.length - 1]; if (fica.length > 1 && fica[fica.length - 1] !== topo) fica[fica.length - 1] = topo;
+      return { g: g, ys: fica, alt: fica[fica.length - 1] - fica[0] };
+    }).filter(function (q) { return q.ys.length > 1; }).sort(function (p0, q0) { return q0.ys.length - p0.ys.length || q0.alt - p0.alt; });
+    cads.forEach(function (q) {
+      var g = q.g;
+      if (postas.some(function (o) { return Math.hypot(o.g.x - g.x, o.g.z - g.z) <= KR.vizinhaM && q.ys.every(function (y) { return o.ys.some(function (y1) { return Math.abs(y1 - y) <= KR.mesmaAltura; }); }); })) return;
+      var pts = q.ys.map(function (y) { return X(P({ x: g.x, y: y, z: g.z })); }), melhor = null, lt = KR.texto * 1.4;
+      KR.lados.forEach(function (m, im) {
+        var dx = KR.afasta * m, x0 = pts[0][0] + dx, bx = [x0 - KR.tique - 0.4, pts[pts.length - 1][1] - KR.tique, x0 + Math.max(KR.tique, lt) + 0.4, pts[0][1] + KR.tique], custo = im * 0.5;
+        if (X.lim && (bx[0] < X.lim.x0 || bx[2] > X.lim.x1)) custo += 40;
+        caixas.forEach(function (o) { if (bate(o, bx)) custo += 20; });
+        segT.forEach(function (sg) { if (segQuad(sg, [[bx[0], bx[1]], [bx[2], bx[1]], [bx[2], bx[3]], [bx[0], bx[3]]], 0)) custo += 3; });
+        pcs.forEach(function (p0) { if (p0[0] > bx[0] - 1 && p0[0] < bx[2] + 1 && p0[1] > bx[1] && p0[1] < bx[3]) custo += 2; });
+        if (!melhor || custo < melhor.custo) melhor = { custo: custo, dx: dx, bx: bx };
+      });
+      postas.push(q); caixas.push(melhor.bx);
+      var dx = melhor.dx, A0 = [pts[0][0] + dx, pts[0][1]], A1 = [pts[pts.length - 1][0] + dx, pts[pts.length - 1][1]];
       D.add('<line x1="' + n(A0[0]) + '" y1="' + n(A0[1]) + '" x2="' + n(A1[0]) + '" y2="' + n(A1[1]) + '" stroke="' + KR.corCota + '" stroke-width="' + n(KR.penaCota) + '" data-cam="HID-COTA"/>');
+      if (c.chk) c.chk.cotas.push([A0[0], A0[1], A1[0], A1[1]]);
       pts.forEach(function (p0, i) {
         var tx = p0[0] + dx, ty = p0[1];
-        D.add('<line x1="' + n(tx - KR.tique) + '" y1="' + n(ty + KR.tique * 0.6) + '" x2="' + n(tx + KR.tique) + '" y2="' + n(ty - KR.tique * 0.6) + '" stroke="' + KR.corCota + '" stroke-width="' + n(K2.tiqueCota.mm) + '" data-cam="HID-COTA"/>');   /* tique da referência: 0,47 mm, ~4,2 mm na diagonal (tique 1,8 × 2,33) — 17/12/2026, era 0,9 fino */
+        D.add('<line x1="' + n(tx - KR.tique) + '" y1="' + n(ty + KR.tique * 0.6) + '" x2="' + n(tx + KR.tique) + '" y2="' + n(ty - KR.tique * 0.6) + '" stroke="' + KR.corCota + '" stroke-width="' + n(K2.tiqueCota.mm) + '" data-cam="HID-COTA"/>');   /* tique da referência: 0,47 mm, ~4,2 mm na diagonal — 17/12/2026 */
         if (i === 0) return;
-        var cm = br(ys[i] - ys[i - 1], 2), my = (ty + pts[i - 1][1]) / 2;
-        D.texto(tx + KR.texto * 0.9, my, String(cm), KR.texto, { al: "C", rot: -90, cor: KR.corCota, semCaixa: true });
+        var cm = br(q.ys[i] - q.ys[i - 1], 2), my = (ty + pts[i - 1][1]) / 2;
+        D.texto(tx + KR.texto * 1.2, my, String(cm), KR.texto, { al: "C", rot: -90, cor: KR.corCota, attr: ' data-cota-iso="1"' });
       });
     });
+    return caixas;
   }
   /* ⚠ O NOME DO PRODUTO do acessório (registro) vem da FICHA da peça (comercial.fabricante[0]: descrição do catálogo do fabricante + o fabricante,
      "Registro Esfera VS Soldável 25 mm - TIGRE"). Sem a ficha ou sem fabricante a chamada NÃO sai: nome de produto nunca é inventado. O "mm" só
@@ -3444,13 +3552,14 @@
     var k = Math.min((a.w - 2 * mg) / Math.max(u1 - u0, 1e-6), (a.h - hTit - hLeg - 2 * mg) / Math.max(v1 - v0, 1e-6), kMax);
     var ox = a.x + (a.w - (u1 - u0) * k) / 2 - u0 * k, oy = a.y + hTit + mg + (a.h - hTit - hLeg - 2 * mg - (v1 - v0) * k) / 2 - v0 * k;
     function X(p) { return [p.u * k + ox, p.v * k + oy]; }
+    var cxCotas = [];   /* as caixas das cadeias de altura já desenhadas: os rótulos e balões desviam delas */
     /* 1) arquitetura translúcida (atrás de tudo) */
     if (RA) {
       var pI = X({ u: u0, v: v0 }), pF = X({ u: u1, v: v1 });
       D.add('<rect x="' + n(pI[0]) + '" y="' + n(pI[1]) + '" width="' + n(pF[0] - pI[0]) + '" height="' + n(pF[1] - pI[1]) + '" fill="#ffffff" stroke="none"/>');
       D.add('<image data-im="' + RA.key + '" x="' + n(pI[0]) + '" y="' + n(pI[1]) + '" width="' + n(pF[0] - pI[0]) + '" height="' + n(pF[1] - pI[1]) + '" preserveAspectRatio="none" href="' + RA.href + '"/>');
       if (c.chk) c.chk.raster = (c.chk.raster || 0) + 1;
-      isoReferencia(c, D, pz, X);
+      X.lim = { x0: a.x, x1: a.x + a.w }; cxCotas = isoReferencia(c, D, pz, X) || [];
     } else {
     D.add('<polygon points="' + pz.piso.map(function (p) { var q = X(p); return n(q[0]) + "," + n(q[1]); }).join(" ") + '" fill="none" stroke="' + K2.isoRef.corParede + '" stroke-width="' + n(K2.isoRef.penaParede) + '" data-cam="HID-CONTEXTO"/>');
     pz.faces.sort(function (p, q) { return p.d - q.d; }).forEach(function (f) {
@@ -3465,6 +3574,7 @@
     function corDe(sis) { var cam = D.E.camadas["HID-" + (CAMADA_SIS[sis] || "AF") + "-TUBO"]; return cam ? cam.cor : "#000"; }
     /* caixa, ralo e conexão viram OBSTÁCULO dos rótulos (o texto não pousa em cima da peça) */
     function obst(pts) { var xs0 = pts.map(function (q) { return q[0]; }), ys0 = pts.map(function (q) { return q[1]; }); S.push({ tipo: "obst", x: 0, y: 0, r: 0, camada: "HID-SIMBOLO", box: [Math.min.apply(null, xs0), Math.min.apply(null, ys0), Math.max.apply(null, xs0), Math.max.apply(null, ys0)], id: "obst" + S.length, desenhado: true }); }
+    cxCotas.forEach(function (b0) { obst([[b0[0], b0[1]], [b0[2], b0[3]]]); });
     pz.itens.sort(function (p, q) { return p.d - q.d; }).forEach(function (it) {
       if (it.tipo === "louca") { D.add('<polygon points="' + it.pts.map(function (p) { var q = X(p); return n(q[0]) + "," + n(q[1]); }).join(" ") + '" fill="#ffffff" fill-opacity="' + K2.perspAlfaLouca + '" stroke="' + K2.arq.louca + '" stroke-width="' + n(K2.contornoTubo * 1.4) + '" data-cam="HID-CONTEXTO"/>'); return; }
       if (it.tipo === "peca") { var pp2 = it.pts.map(X); if (!RA) { poliCheio(D, pp2, "#ffffff", "#444444", K2.contornoTubo * 1.4, "HID-CONEXAO"); arr(it.grade).forEach(function (gl) { var g0 = X(gl[0]), g1 = X(gl[1]); D.linha(g0[0], g0[1], g1[0], g1[1], "HID-CONEXAO"); }); } obst(pp2);
@@ -4787,7 +4897,7 @@
     if (FOTO3D && cfg.contexto !== "translucido") { var foto0 = FOTO3D; FOTO3D = function (o) { var o2 = {}; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) o2[k] = o[k]; o2.soLinhas = true; return foto0(o2); }; }
     /* ETAPA 3: a foto do 3D é a parte cara da geração; com o cache da sessão (opcoes.cacheFotos) regerar só refaz a foto da vista cujo ajuste mudou */
     if (FOTO3D && opcoes.cacheFotos && typeof opcoes.cacheFotos === "object") { var foto1 = FOTO3D, cacheF = opcoes.cacheFotos; FOTO3D = function (o) { var kf = JSON.stringify(o); if (cacheF[kf]) return cacheF[kf]; var rf = foto1(o); if (rf && rf.ok) cacheF[kf] = rf; return rf; }; }
-    var rede = B.rede(modelo.estado, modelo.avaliarFam), ix = H.indicesResultado(resultado), E = estilo();
+    var rede = redeDoHidro(B.rede(modelo.estado, modelo.avaliarFam)), ix = H.indicesResultado(resultado), E = estilo();
     EXISTE = existeDe(rede, modelo, ix);
     var pavs = arr(opcoes.pavimentos).filter(function (p) { return p && isFinite(+p.cota); }).map(function (p) { return { nome: txt(p.nome), cota: +p.cota }; }).sort(function (a, b) { return a.cota - b.cota; });
     if (!pavs.length) { pavs = [{ nome: "PISO", cota: 0 }]; avisos.push("Pavimentos não informados: um pavimento único na cota 0 do modelo."); }
@@ -5148,7 +5258,7 @@
                naoLiberado: motivoNL, qr: qrF || "", qrAmbientes: ambF ? ambF.ids : [], vistas: arr(f.def.vistas).map(function (it) { return it.titulo; }), ocupacao: f.def.ocupacao == null ? null : Math.round(f.def.ocupacao * 100) / 100,
                svgBase: svgBase, editaveis: EDX ? EDX.blocosDoSvg(corpoBase) : [], ajustada: svg !== svgBase };
     });
-    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg)) avisos.push("Folha " + f.numero + ": há valor inválido (NaN/undefined) no desenho."); });
+    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg.replace(/data:image\/[^"']+/g, ""))) avisos.push("Folha " + f.numero + ": há valor inválido (NaN/undefined) no desenho."); });
     var auditoria = (function () {
       var oc = audFolhas.filter(function (q) { return q.ocupacao != null; }), ov = audFolhas.filter(function (q) { return q.oculto != null; });
       return { folhas: audFolhas, nFolhas: audFolhas.length, ocupacaoMedia: oc.length ? oc.reduce(function (a0, q) { return a0 + q.ocupacao; }, 0) / oc.length : null, ocultoMedio: ov.length ? ov.reduce(function (a0, q) { return a0 + q.oculto; }, 0) / ov.length : null,
@@ -5209,7 +5319,7 @@
   function ctxBase(resultado, modelo, opcoes, formato) {
     opcoes = opcoes || {};
     var P = PR(), A = AP(), H = HI(), B = BI(), cfg = normalizarConfig(opcoes);
-    var rede = B.rede(modelo.estado, modelo.avaliarFam), ix = H.indicesResultado(resultado), avisos = [];
+    var rede = redeDoHidro(B.rede(modelo.estado, modelo.avaliarFam)), ix = H.indicesResultado(resultado), avisos = [];
     var pavs = arr(opcoes.pavimentos).filter(function (p) { return p && isFinite(+p.cota); }).map(function (p) { return { nome: txt(p.nome), cota: +p.cota }; }).sort(function (a, b) { return a.cota - b.cota; });
     if (!pavs.length) pavs = [{ nome: "PISO", cota: 0 }];
     pavs.forEach(function (p, i) { p.topo = i + 1 < pavs.length ? pavs[i + 1].cota : Infinity; p.base = i ? p.cota - K2.cortePiso : -Infinity; p.sup = i + 1 < pavs.length ? pavs[i + 1].cota - K2.cortePiso : Infinity; });
@@ -5224,7 +5334,7 @@
   var _int = { quebrarNota: quebrarNota, blocoRemissao: blocoRemissao, tituloRemissao: tituloRemissao, letraNotas: letraNotas, paginarNotas: paginarNotas, escadaNotas: escadaNotas, tituloVistaRv: tituloVistaRv, escalaRv: escalaRv, simboloLoucaPlanta: simboloLoucaPlanta, envolventeLocal: envolventeLocal, linhasFamilia: linhasFamilia, legLinhas: legLinhas, siglaLeg: siglaLeg, medirLegenda: medirLegenda, contornoUniao: contornoUniao, recorteAmp: recorteAmp, convencoesTeste: convencoesTeste, etiquetasDoPav: etiquetasDoPav, cotasFundoDoPav: cotasFundoDoPav, vistasDoPav: vistasDoPav, paginarQuadro: paginarQuadro, largurasQuadro: largurasQuadro, juntarEsquemaQuadro: juntarEsquemaQuadro, letraQuadro: letraQuadro, auditarFolha: auditarFolha, ocupacaoSvg: ocupacaoSvg, caixaDoSvg: caixaDoSvg, gradeMosaico: gradeMosaico, escalaCelula: escalaCelula, montarMosaicos: montarMosaicos, juntarPoucoOcupadas: juntarPoucoOcupadas, tirarDuplicadas: tirarDuplicadas, ocultoDaVista: ocultoDaVista, setFoto3d: function (f) { FOTO3D = typeof f === "function" ? f : null; }, oclusaoVista: oclusaoVista, vistaAuto: vistaAuto, trechosDaVista: trechosDaVista, pavsEfetivos: pavsEfetivos, pavsDosAmbientes: pavsDosAmbientes, pavDoAmbiente: pavDoAmbiente, ambienteMolhado: ambienteMolhado, ambienteDoPav: ambienteDoPav, perspVazia: perspVazia, plantaComConteudo: plantaComConteudo, assinaturaCorte: assinaturaCorte, PROIBIDA_QUADRO: PROIBIDA_QUADRO, clipSegCaixa: clipSegCaixa, produtoDoAcessorio: produtoDoAcessorio, setPosicionador: function (v) { POS_ATIVO = !!v; }, posicionador: posicionador, caixaLivre: caixaLivre, blocoVista: blocoVista, soHidro: soHidro, linhasQuadro: linhasQuadro, K2: K2, nomeAparelhoFn: nomeAparelhoFn, linhasLegendaPontos: linhasLegendaPontos, medirTabela: medirTabela, desenharQr: desenharQr, portalDe: portalDe, linkAmbientes: linkAmbientes, rotuloQrAmb: rotuloQrAmb, rasterDe: rasterDe, fotoPlanta: fotoPlanta, paredesDoPav: paredesDoPav, ctxBase: ctxBase, estilo: estilo, marcarCamadas: marcarCamadas, perspectivaDe: perspectivaDe, folhaPerspectiva: folhaPerspectiva, formasDe: formasDe, formasPlanta: formasPlanta, plantaPrim: plantaPrim, desenhar: desenhar,
     bordasTubo: bordasTubo, obstaculosFormas: obstaculosFormas, deTubo: deTubo, listasArq: listasArq, fundoArquitetura: fundoArquitetura, trechosDoPav: trechosDoPav, poliCheio: poliCheio, br: br, larg: larg, n: n, dois: dois, esc: esc,
     CAMADA_SIS: CAMADA_SIS, NOME_SIS: NOME_SIS, NOME_SIS_Q: NOME_SIS_Q, ORD_SIS_P: ORD_SIS_P, notasDe: notasDe, legendaItens: legendaItens, simboloLeg: simboloLeg, nomeFamilia: nomeFamilia, rotuloPecaPlanta: rotuloPecaPlanta,
-    paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };
+    paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, ehLoucaDe: ehLoucaDe, redeDoHidro: redeDoHidro, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };
   var HidPranchas = { gerarPassos: gerarPassos, folhaPiscina: folhaPiscina, temPiscina: temPiscina, PSC: PSC, _int: _int, VERSAO: 2, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, trechosDoPav: trechosDoPav,
     configPadrao: configPadrao, normalizarConfig: normalizarConfig, ambientesAuto: ambientesAuto, ambientesDeChamadas: ambientesDeChamadas, ambienteQuer: ambienteQuer, paraDxf: paraDxf, conferirFolha: conferirFolha, rotearChamada: rotearChamada,
     CONJUNTOS: CONJUNTOS, ROTULO_CONJUNTO: ROTULO_CONJUNTO, SISTEMAS_FOLHA: SISTEMAS_FOLHA, FORMATOS: FORMATOS_OK, _segQuad: segQuad, _aciDe: aciDe, _linhasQuadro: linhasQuadro };

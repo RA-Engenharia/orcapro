@@ -603,8 +603,10 @@
       D.add(fa.svg); if (D.caixas) fa.textos.forEach(function (b) { D.caixas.push(b); }); }
     }
     /* louças e metais hidráulicos pelo contorno real (a silhueta da malha vista de cima), só os do recorte */
-    if (!fotoP) try {
-      II.linhasLoucas(c.modelo.estado, c.modelo.avaliarFam, [0, 1, 0], function (fi) { return II.APARELHO_RE.test(txt(fi.famId)) && fi.x >= box.x0 && fi.x <= box.x1 && fi.z >= box.z0 && fi.z <= box.z1 && fi.y >= pv.cota - 0.7 && fi.y < pv.topo; })
+    /* 22/12/2026: também com a foto — ela agora leva só a instalação (o piso e o móvel deixavam o fundo cinza) */
+    var ehL = II.ehLoucaDe ? II.ehLoucaDe(c.redeTotal || c.rede) : function (fi) { return II.APARELHO_RE.test(txt(fi.famId)); };
+    try {
+      II.linhasLoucas(c.modelo.estado, c.modelo.avaliarFam, [0, 1, 0], function (fi) { return ehL(fi) && fi.x >= box.x0 && fi.x <= box.x1 && fi.z >= box.z0 && fi.z <= box.z1 && fi.y >= pv.cota - 0.7 && fi.y < pv.topo; })
         .forEach(function (sg) { var qx = [sg[0][0], sg[1][0]], qz = [sg[0][2], sg[1][2]]; if (qx[0] < box.x0 || qx[0] > box.x1 || qx[1] < box.x0 || qx[1] > box.x1 || qz[0] < box.z0 || qz[0] > box.z1 || qz[1] < box.z0 || qz[1] > box.z1) return; D.linha(sg[0][0] * s + ox, sg[0][2] * s + oy, sg[1][0] * s + ox, sg[1][2] * s + oy, "HID-LOUCA"); });
     } catch (eL) { c.avisos.push("Ambiente " + am.nome + ": louças pelo contorno real falharam (" + (eL && eL.message) + ")."); }
     D.add("</g>");   /* fim do recorte */
@@ -782,7 +784,8 @@
         var yTitE = d.yFundo + oy + EL.folgaH + EL.folgaTit * 2; if (cdE && isFinite(cdE.yMax)) yTitE = Math.max(yTitE, cdE.yMax + EL.folgaTit / 2);   /* o nome do título sobe ~0,3 mm acima do y: meia folga basta e não empurra o rodapé do bloco */
         /* ⚠ e não passa da COLUNA: o título longo ("... - ESGOTO E VENTILAÇÃO") começava no meio da coluna e entrava na do isométrico, por baixo do rótulo "ES ø50 UHC(4)" */
         /*   O título só encolhe até o mínimo legível (kMin); se nem assim cabe a partir do desenho, o começo recua para a esquerda, dentro da coluna. */
-        var nomeTE = EL.titulo + " - " + txt(am.nome).toUpperCase(), KTv = II.K2.tituloVista, kTv = Math.max(K.tituloK * (D._kFolha || 1), KTv.kMin);
+        var nomeTE = EL.titulo + " - " + txt(am.nome).toUpperCase() + (ph.letra ? " - PAREDE " + ph.letra : ""),   /* a letra é a da arquitetura: a mesma da elevação da planta */
+           KTv = II.K2.tituloVista, kTv = Math.max(K.tituloK * (D._kFolha || 1), KTv.kMin);
         var wTE = (2 * KTv.r + KTv.folgaNome) * kTv + II.larg(nomeTE, KTv.hNome * kTv) + 4, xTitE = Math.max(R.x + 1, Math.min(ox + bb.x0, R.x + R.w - 1 - wTE)), mw0 = D._tituloMaxW;
         D._tituloMaxW = R.x + R.w - xTitE - 1;
         try { titV(c, D, xTitE, yTitE, nomeTE, "ESC 1:" + den + " - cotas em m"); } finally { D._tituloMaxW = mw0; }
@@ -1026,13 +1029,19 @@
       yP = fimV + 4;
     }
     else c.avisos.push("Ambiente " + am.nome + ": sem parede hidráulica com ponto para a vista cotada.");
-    D.texto(R1.x + 1, yP + 2.4, "PONTOS E ALTURAS (m do piso acabado)", 2.4, { peso: 0.2, cor: K.cor.tinta }); yP += 5.2;
-    var hP = 2.1, maxP = Math.floor((R1.y + R1.h - yP) / (hP * 1.55));
-    pontos.slice(0, Math.max(0, maxP)).forEach(function (p, i) {
-      var t = (SIGLA[p.sistema === "ventilacao" ? "esgoto" : p.sistema] || "") + "  " + p.nome + "  " + (p.alt >= 0 ? "+" : "") + br(p.alt, 2);
-      D.texto(R1.x + 1, yP + hP, t, hP, {}); yP += hP * 1.55;
-    });
-    if (pontos.length > maxP) c.avisos.push("Ambiente " + am.nome + ": " + (pontos.length - maxP) + " ponto(s) a mais que a lista cabe (ver planta).");
+    /* a lista PONTOS E ALTURAS: embaixo da vista, em quantas colunas precisar. ⚠ (22/12/2026) na folha pequena a vista cotada ocupa a altura toda:
+       o lavatório era cortado, ou saía o título sem nenhuma linha. O que não cabe ali vai inteiro para a coluna das tabelas, antes das notas. */
+    var hP = 2.1, linP = pontos.map(function (p) { return (SIGLA[p.sistema === "ventilacao" ? "esgoto" : p.sistema] || "") + "  " + p.nome + "  " + (p.alt >= 0 ? "+" : "") + br(p.alt, 2); });
+    var wP = linP.reduce(function (m, t) { return Math.max(m, t.length * hP * 0.62 + 4); }, 1);
+    function cabeLista(R, y) { var n = Math.max(0, Math.floor((R.y + R.h - y - 5.2) / (hP * 1.55))), q = Math.max(1, Math.floor((R.w - 1) / wP)); return { n: n, total: n * q }; }
+    function listaPontos(R, y) {
+      var k = cabeLista(R, y); if (!k.n) return y;
+      D.texto(R.x + 1, y + 2.4, "PONTOS E ALTURAS (m do piso acabado)", 2.4, { peso: 0.2, cor: K.cor.tinta }); y += 5.2;
+      linP.slice(0, k.total).forEach(function (t, i) { D.texto(R.x + 1 + Math.floor(i / k.n) * wP, y + hP * 1.55 * (i % k.n) + hP, t, hP, {}); });
+      return y + hP * 1.55 * Math.min(k.n, linP.length) + 3;
+    }
+    var listaAqui = cabeLista(R1, yP).total >= linP.length;
+    if (listaAqui) listaPontos(R1, yP);
     /* coluna 2: o isométrico 30° com o balão de código */
     blocoV(D, "iso", "sem", R2, function () { isoAmbiente(c, D, R2, am, pv, tb, chk, DT); }, chaveAmb("persp", am, c, pv));
     /* coluna 3: tabelas e notas */
@@ -1040,6 +1049,10 @@
     yy += tabelaCaderno(c, D, R3.x, yy, R3.w, "TUBOS - " + (am.nomeBase || am.nome), ["Descrição", "Abrev.", "DN (mm)", "Compr. (m)"], d.trs.length ? tb.linhasTb : [], [0.52, 0.12, 0.16, 0.20], { al: ["E", "C", "C", "C"], fs: 1.9 }) + 3;
     yy += tabelaCaderno(c, D, R3.x, yy, R3.w, "CONEXÕES E PEÇAS - " + (am.nomeBase || am.nome), ["Qtd.", "Descrição", "Código"], tb.linhasCx, [0.12, 0.69, 0.19], { al: ["C", "E", "C"] }) + 3;
     /* notas do ambiente (só o que o modelo e o cálculo dizem) */
+    if (!listaAqui) {
+      var kL = cabeLista(R3, yy).total; if (kL < linP.length) c.avisos.push("Ambiente " + am.nome + ": " + (linP.length - kL) + " ponto(s) a mais que a lista cabe (ver planta).");
+      yy = listaPontos(R3, yy);
+    }
     var yN = yy, hN = K.notaH, resto = R3.y + R3.h - yN;
     if (resto > 14) {
       D.texto(R3.x + 1, yN + 2.4, "NOTAS DE EXECUÇÃO", 2.4, { peso: 0.2, cor: K.cor.tinta }); yN += 4.4;

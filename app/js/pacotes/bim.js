@@ -126958,7 +126958,9 @@ tiras.forEach(function (ti) { if (ti[0] - cur > 0.005) out2.push([cur ? Pp(cur) 
 if (L0 - cur > 0.005) out2.push([cur ? Pp(cur) : a, b]);
 return out2;
 }
+function compPed(q) { return Math.sqrt(Math.pow(q[1].x - q[0].x, 2) + Math.pow(q[1].y - q[0].y, 2) + Math.pow(q[1].z - q[0].z, 2)); }
 function trechos(pts, apl, aresta, extra) {
+var ult = null;
 for (var k = 1; k < pts.length; k++) {
 if (Math.sqrt(Math.pow(pts[k].x - pts[k - 1].x, 2) + Math.pow(pts[k].y - pts[k - 1].y, 2) + Math.pow(pts[k].z - pts[k - 1].z, 2)) < 0.006) continue;
 var ap = typeof apl === "function" ? apl(pts[k - 1], pts[k]) : apl, pedacos;
@@ -126969,12 +126971,15 @@ var apDe = function (Sv) { return Sv === "degrau" ? "parede" : (Sv && Sv.tipo ==
 for (var iv = 1; iv < Dv.P.length; iv++) { var qa = { x: r4(Dv.P[iv - 1][0]), y: r4(Dv.P[iv - 1][1]), z: r4(Dv.P[iv - 1][2]) }, qb = { x: r4(Dv.P[iv][0]), y: r4(Dv.P[iv][1]), z: r4(Dv.P[iv][2]) }, apIv = apDe(Dv.sup[iv - 1]); pedacos = pedacos.concat(recortarLig(qa, qb).map(function (pq) { pq.ap = apIv; pq.drap = true; return pq; })); }
 ctx.feitos.push({ p1: { x: pts[k - 1].x, y: yRun, z: pts[k - 1].z }, p2: { x: pts[k].x, y: yRun, z: pts[k].z }, sombra: true });
 } else pedacos = recortarLig(noTetoLocal(pts[k - 1]), noTetoLocal(pts[k]));
+var tinha = pedacos.length;
+pedacos = pedacos.filter(function (pq) { return compPed(pq) >= 0.006; });
+if (tinha && !pedacos.length && ult && extra && extra.continua && k === pts.length - 1) ult.continua = "p2";
 pedacos.forEach(function (pq, ip) {
 var id = P + "-el-" + (++nT);
 var apq = pq.ap || ap, op = marca({ op: "trecho", id: id, sistema: "eletrica", material: materialPara(apq), dn: 20, p1: pq[0], p2: pq[1], aplicacao: apq }, "eletroduto");
 if (!pq.drap) ctx.feitos.push(op);
 if (extra && k === pts.length - 1 && ip === pedacos.length - 1 && extra.continua) op.continua = "p2";
-aresta.trechos.push(op);
+aresta.trechos.push(op); ult = op;
 });
 }
 }

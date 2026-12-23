@@ -20,7 +20,7 @@
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
   function r4(v) { return Math.round(v * 10000) / 10000; }   // hid:ok 4 casas do biminst
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }   // hid:ok formatação
-  var GEO = { afastamentoAgua: 0.10, encostoFachada: 0.02, passoBusca: 0.15, tentativas: 200, alturaSaida: 3.50, alcanceContorno: 200 };   // hid:ok geometria de desenho (m): 10 cm livres da água/peças (o mesmo critério do auditor), 2 cm da face, passos de 15 cm, até 200 posições por subcoletor, saída a 3,50 m (GEO_AMB.alturaSaidaVentilacao), semirreta de 200 m para o contorno
+  var GEO = { afastamentoAgua: 0.10, encostoFachada: 0.02, passoBusca: 0.15, tentativas: 200, alturaSaida: 3.50, alcanceContorno: 200, frenteVao: 2 };   // hid:ok geometria de desenho (m): 10 cm livres da água/peças (o mesmo critério do auditor), 2 cm da face, passos de 15 cm, até 200 posições por subcoletor, saída a 3,50 m (GEO_AMB.alturaSaidaVentilacao), semirreta de 200 m para o contorno
 
   function regraDn100() {
     var NN = dep("HidNormas", "./hidnormas.js"); if (!NN || !NN.consulta) return null;
@@ -103,6 +103,7 @@
       tv = HA && HA._int && HA._int.topoVentilacao ? HA._int.topoVentilacao(est, 0, { y: topoTerm, origem: "saída da ventilação a " + f2(topoTerm) + " m" }, NRv) : null;
     } catch (eTv) { tv = null; }
     if (tv && isFinite(tv.y) && tv.y > topoTerm) topoTerm = tv.y;
+    var HRv = dep("HidRota", "./hidrota.js"), vaos = []; try { vaos = arr(HRv && HRv.obstaculosDoBim(est, e.avaliarFam).aberturas).filter(function (b) { return b && b.p1 && b.p2 && !b.hidrometro; }); } catch (eVo) { vaos = []; }
     var raio100 = dn100 / 2000, alcance = GEO.alcanceContorno;   // hid:ok DN mm → raio m
 
     /* ⚠ (revisão 21/12, item A) um lugar SÓ vale se: o pé está fora do corpo das paredes E fora do contorno da edificação; a vertical do pé ao
@@ -130,7 +131,13 @@
       })));
       if (fPc < GEO.afastamentoAgua) return { motivo: "a " + f2(fPc * 100) + " cm de uma peça" };
       var encosto = Math.min.apply(null, [Infinity].concat(volsParede.map(function (v) { var dx = P.x - v.cx, dz = P.z - v.cz, u = Math.abs(dx * v.ux + dz * v.uz) - v.hl, w = Math.abs(-dx * v.uz + dz * v.ux) - v.hw; return Math.sqrt(Math.pow(Math.max(u, 0), 2) + Math.pow(Math.max(w, 0), 2)); })));
-      return { ok: true, t: t, P: P, topo: topo, folga: Math.min(fAF, fPc), encosto: encosto };
+      /* ⚠ NA FRENTE DA JANELA OU DA PORTA (22/12/2026): o TVP subia no meio do vão, sem aviso. Lugar assim só fica se não houver outro, e aí o cartão diz (out.pendencia) */
+      var fr = vaos.filter(function (b) {
+        var bx = b.p2.x - b.p1.x, bz = b.p2.z - b.p1.z, Lb = Math.sqrt(bx * bx + bz * bz); if (!(Lb > 0) || b.y1 <= P.y || b.y0 >= topo.y) return false;
+        var s = ((P.x - b.p1.x) * bx + (P.z - b.p1.z) * bz) / Lb, w = Math.abs((P.z - b.p1.z) * bx - (P.x - b.p1.x) * bz) / Lb;
+        return s > -raio100 && s < Lb + raio100 && w <= GEO.frenteVao;
+      })[0];
+      return { ok: true, frente: fr ? fr.id : null, t: t, P: P, topo: topo, folga: Math.min(fAF, fPc), encosto: encosto };
     }
     function sobre(t, s) { var L = d2(t.p1, t.p2); return { x: r4(t.p1.x + (t.p2.x - t.p1.x) * s / L), z: r4(t.p1.z + (t.p2.z - t.p1.z) * s / L), y: r4(t.p1.y + (t.p2.y - t.p1.y) * s / L) }; }
 
@@ -141,7 +148,7 @@
       if (t.sistema !== "ventilacao" || !t.p1) return false;
       var sub = es.filter(function (o) { var L = d2(o.p1, o.p2); if (!(L > 0)) return false; var s = ((t.p1.x - o.p1.x) * (o.p2.x - o.p1.x) + (t.p1.z - o.p1.z) * (o.p2.z - o.p1.z)) / L; if (s <= TOL || s >= L - TOL) return false; var q = sobre(o, s); return d2(q, t.p1) <= TOL && Math.abs(q.y - t.p1.y) <= TOL; })[0];
       if (!sub) return false;
-      var a = avaliar(sub, { x: t.p1.x, y: t.p1.y, z: t.p1.z }); if (!a.ok) return false;
+      var a = avaliar(sub, { x: t.p1.x, y: t.p1.y, z: t.p1.z }); if (!a.ok || a.frente) return false;   /* na frente da janela: procura outro lugar (não havendo, a busca devolve o mesmo) */
       mantido = { velho: t, a: a }; return true;
     });
 
@@ -170,6 +177,7 @@
         var a = avaliar(t, sobre(t, s));
         if (!a.ok) { motivos[a.motivo.replace(/[\d,]+ cm/, "").replace(/ \S+$/, "")] = a.motivo; return; }
         /* a melhor: a mais encostada na fachada (o tubo corre junto da parede), depois a de maior folga */
+        if (melhor && !!a.frente !== !!melhor.frente) { if (!a.frente) melhor = a; return; }
         if (!melhor || a.encosto < melhor.encosto - TOL || (Math.abs(a.encosto - melhor.encosto) <= TOL && a.folga > melhor.folga)) melhor = a;
       });
     });
@@ -197,6 +205,7 @@
     out.ok = true; out.mantido = !!mantido;
     out.texto = "TVP — tubo ventilador primário DN " + dn100 + " (NBR 8160 4.3.11): " + (mantido ? "mantido no lugar anterior, " : "") + (naCaixa ? "nasce na caixa de inspeção, na boca do subcoletor DN " + num(melhor.t.dn, dn100) + ", em (" : "nasce no subcoletor DN " + num(melhor.t.dn, dn100) + " do lado de fora em (") + f2(melhor.P.x) + "; " + f2(melhor.P.z) + "), sobe encostado à fachada até o terminal a " + f2(melhor.topo.y) + " m; " + f2(melhor.folga * 100) + " cm livres da água e das peças. " + (tv ? "Terminal a " + f2(topoTerm) + " m: " + tv.origem + "." : "Terminal na saída da ventilação; a altura acima da cobertura não foi conferida.");
     var pend = [];
+    if (melhor.frente) pend.push("TVP: o tubo sobe na frente da janela ou porta " + melhor.frente + ", porque nenhum outro ponto do subcoletor serve — mude a saída do esgoto de lugar ou confirme");
     if (!tv) pend.push("TVP: não consegui conferir a altura do terminal acima da cobertura (NBR 8160 4.3.6) — confira à mão");
     else if (tv.pend) pend.push("TVP: " + tv.pend.motivo);
     /* o terminal abaixo do topo da caixa d'água: pendência NOMEADA (o RT decide subir o tubo ou afastar) */

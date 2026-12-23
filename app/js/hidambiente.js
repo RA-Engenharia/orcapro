@@ -802,11 +802,20 @@
        com o mesmo id (o traçado liga tubo em peça pelo cilindro de captura; a família só pelo ponto exato de cada conector).
        ⚠ ambParte "reaproveitada": o religar não a apaga (é do usuário) */
     var poli0 = M.bim && M.bim.calc ? M.bim.calc.contorno : null, reaproveitadas = [];
+    /* 1a) O ESGOTO QUE O USUÁRIO JÁ LIGOU (js/hidjaligado.js, 22/12/2026): os aparelhos prontos não entram na rota do esgoto, e a caixa em que chega
+       tubo dele NÃO vira peça — a peça genérica tem as bocas em outro lugar e soltava os tubos (t464, t486 e t454 no banheiro do Rogério) */
+    var JL = par.esgotoLigado || null, jaAp = (JL && JL.aparelhos) || {}, jaPc = (JL && JL.pecas) || {}, caixaPronta = null, baciaPronta = null, caixaMovel = null;
     dispositivosFamilia(estado0).forEach(function (q) {
       if (q.tipo !== "caixa_sifonada" && q.tipo !== "ralo_sifonado" && q.tipo !== "ralo_seco") return;
       var f = q.f, dentro = poli0 ? K._int.ambienteDe({ ambientes: [{ calc: { contorno: poli0 } }] }, f) : M.fams.some(function (a) { return d2(a, f) <= geo(par, "raioAmbiente") && M.enxerga(a, f); });
       if (!dentro || Math.abs(num(f.y, 0) - piso) > geo(par, "margemNo") * 2) return;
+      if (jaPc[q.id]) {
+        if (q.tipo !== "ralo_seco" && !caixaPronta) caixaPronta = { id: q.id, peca: q.tipo, sistema: "esgoto", dn: dnPecaDe(f, q.tipo), x: r4(num(f.x, 0)), y: r4(num(f.y, 0)), z: r4(num(f.z, 0)), f: f };
+        return;
+      }
       limpar.push({ op: "apagar", id: q.id, amb: ambId, ambParte: "reaproveitada" });
+      /* a tentativa "caixa sifonada em outro lugar" (js/hidkitui.js TENTATIVAS): a caixa do usuário sem tubo nenhum dele sai daqui e a busca do melhor ponto a repõe com o mesmo id */
+      if (par.moverCaixaSifonada && q.tipo === "caixa_sifonada" && !caixaMovel) { caixaMovel = { id: q.id, x: r4(num(f.x, 0)), z: r4(num(f.z, 0)) }; return; }
       limpar.push({ op: "peca", id: q.id, peca: q.tipo, sistema: "esgoto", dn: dnPecaDe(f, q.tipo), x: r4(num(f.x, 0)), y: r4(num(f.y, 0)), z: r4(num(f.z, 0)), amb: ambId, ambParte: "reaproveitada", deFamilia: { famId: f.famId, tipoId: f.tipoId } });
       reaproveitadas.push({ id: q.id, tipo: q.tipo });
     });
@@ -935,6 +944,10 @@
     M.fams.forEach(function (f) {
       var tipo = K.tipoDaFamilia(f.famId, f.tipoId); if (K.aparelhoDoElemento) { var uso = K.aparelhoDoElemento(f, tipo, M.bim && M.bim.nome); tipo = uso.aparelho; if (uso.origem !== "kit" && uso.origem !== "manual") aviso("Uso do aparelho " + f.id + ": TANQUE (" + uso.origem + ") — não vai à caixa de gordura (NBR 8160: só pia de cozinha); o campo Uso do aparelho troca", [String(f.id)]); } else if (K.aparelhoNorma) tipo = K.aparelhoNorma(tipo); tipos[f.id] = tipo;   /* bancada de pedra = pia de cozinha / lavatório da norma (js/hidkit.js aparelhoNorma) */
       var cs = K._int.conectores(avaliarFam, f).filter(function (c) { return c.sistema === "esgoto" || c.sistema === "agua_fria"; });
+      if (jaAp[f.id]) {
+        if (/^bacia_/.test(tipo) && !baciaPronta) { var cB = cs.filter(function (c) { return c.sistema === "esgoto"; })[0]; if (cB) baciaPronta = { x: cB.x, y: cB.y, z: cB.z, id: f.id }; }
+        cs = cs.filter(function (c) { return c.sistema !== "esgoto"; });
+      } else if (caixaPronta && tipo === "lavatorio" && H.SIFAO_PROPRIO && H.SIFAO_PROPRIO[tipo]) lavDiretos[String(f.id)] = 1;   /* a caixa é do usuário e está ligada: o lavatório que falta vai à boca livre dela ou ao ramal */
       var con = [], apar = HEm && HEm.aparente ? HEm.aparente(f) : false;
       if (apar) decide("amb.aparente", "O " + f.id + " está com Instalação aparente (área técnica/reforma): os tubos dele não se embutem e não entram no achado \"tubo aparente sem motivo\".");
       cs.forEach(function (c) {
@@ -975,11 +988,14 @@
     /* ⚠ a caixa de INSPEÇÃO nunca é peça do cômodo (é da rede externa; a que estava dentro vai para fora) — antes ela entrava
        no traçado como um ralo e saía um ramal DN 150 solto (print 21) */
     var pecas = arr(estado.instalacoes && estado.instalacoes.pecas).filter(function (k) { return k.sistema === "esgoto" && k.peca !== "caixa_inspecao" && (doKit[k.id] || (!outrosKits[k.id] && noAmb(k))) && (Math.abs(k.y - piso) <= geo(par, "margemNo") || (k.peca === "espera_maquina" && Math.abs(k.y - (piso - geo(par, "alturaEnchimento") / 2)) <= geo(par, "margemNo"))); });
+    /* ⚠ a caixa/ralo posta como PEÇA e já ligada pelo usuário também está pronta (22/12/2026): ficando na lista, o traçado puxava dela uma 2ª saída até a caixa
+       de inspeção e o esgoto se dividia (tools/test-hid-ja-ligado.js [1]) */
+    pecas = pecas.filter(function (k) { if (!jaPc[String(k.id)]) return true; if (k.peca !== "ralo_seco" && !caixaPronta) caixaPronta = { id: k.id, peca: k.peca, sistema: "esgoto", dn: k.dn, x: k.x, y: k.y, z: k.z, f: null }; return false; });
     pecas.forEach(function (k) { if (k.peca === "ralo_seco") recept.push({ x: k.x, z: k.z, peso: 1, ref: k.id, aparelho: "ralo_seco" }); else if (k.peca === "espera_maquina") recept.push({ x: k.x, z: k.z, peso: 1, ref: k.id, aparelho: "maquina_lavar_roupa" }); });   /* 11/12/2026: o pé da espera da máquina é a máquina (3 UHC), não ralo seco */
     var caixa = pecas.filter(function (k) { return k.peca === "caixa_sifonada" || k.peca === "ralo_sifonado"; })[0] || null;
 
     /* 3) CAIXA SIFONADA no melhor ponto */
-    if (!caixa && recept.length) {
+    if (!caixa && recept.length && !caixaPronta) {
       var uhc = 0; recept.forEach(function (r) { var u = r.aparelho === "ralo_seco" ? NR.uhcDn(num(String(B.PECAS.ralo_seco.dn).split("x").pop(), 0), "caixa sifonada") : NR.uhc(r.aparelho, "caixa sifonada"); uhc += u == null ? 0 : u; });
       var corpo = NR.corpoCaixa(uhc, "caixa sifonada"), pc = pecaCaixa(corpo), rC = B.PECAS.caixa_sifonada.r;
       var lim = NR.distVent(pc.saida, "caixa sifonada: distância ao ponto ventilado");
@@ -995,13 +1011,23 @@
       else {
         /* NÍVEL AUTOMÁTICO (js/hidnivel.js): a grelha da caixa no piso ACABADO naquele ponto (o rebaixo do box leva a caixa junto) */
         var HNa = dep("HidNivel", "./hidnivel.js"), yCs = HNa ? HNa.em(estado, L, piso, par).y : r4(piso);
-        var cop = { op: "peca", id: ambId + "-cs", peca: "caixa_sifonada", sistema: "esgoto", dn: pc.dn, x: L.x, y: yCs, z: L.z, amb: ambId, ambParte: "caixa_sifonada" };
+        var cop = { op: "peca", id: caixaMovel ? caixaMovel.id : ambId + "-cs", peca: "caixa_sifonada", sistema: "esgoto", dn: pc.dn, x: L.x, y: yCs, z: L.z, amb: ambId, ambParte: caixaMovel ? "reaproveitada" : "caixa_sifonada" };   /* ⚠ a caixa MOVIDA continua sendo do usuário: com a marca do gerador, o Traçar seguinte a apagava como coisa dele (2ª revisão, 22/12/2026) */
         novas.push(cop); caixa = B.normPeca(cop);
         out.caixaSifonada = { id: cop.id, x: L.x, z: L.z, dn: pc.dn, corpo: corpo, uhc: uhc, dBacia: L.dBacia, limite: lim ? lim.v : null, candidatos: L.candidatos, receptores: recept.map(function (r) { return r.ref; }) };
+        if (caixaMovel) aviso("caixa sifonada " + cop.id + " movida " + f2(d2(caixaMovel, L)) + " m para o traçado fechar — confira o lugar no piso", [cop.id], null);
         if (L.fora) aviso("caixa sifonada " + cop.id + " a " + f2(L.dBacia) + " m da bacia: mais que a distância máxima ao ponto ventilado (" + f2(lim.v) + " m, DN " + pc.saida + ") — a ventilação precisará de ramal próprio", [cop.id], { tipo: "ajustar", ids: [cop.id] });
         decide("amb.caixa_sifonada", "Caixa " + pc.dn + " em (" + f2(L.x) + "; " + f2(L.z) + "), " + f2(L.dBacia) + " m da saída da bacia" + (lim ? " (máximo ao ponto ventilado " + f2(lim.v) + " m, DN " + pc.saida + ")" : "") + "; recebe " + recept.map(function (r) { return r.ref; }).join(", ") + " (" + uhc + " UHC, corpo ≥ " + (corpo == null ? "pendente" : corpo) + ").");
       }
     }
+    /* ⚠ A TENTATIVA NUNCA CUSTA A CAIXA DO USUÁRIO (revisão de 22/12/2026): a caixa dele saía do modelo e, sem ponto livre (ou só com a bacia no cômodo, que não vai à
+       caixa), nada a repunha — o plano "melhorava" porque a caixa tinha sumido. Sem lugar novo, vale o plano com a caixa onde ela está. */
+    if (caixaMovel && !(caixa && String(caixa.id) === caixaMovel.id)) {
+      var e2 = {}, p2 = {}; Object.keys(e).forEach(function (k) { e2[k] = e[k]; }); Object.keys(par).forEach(function (k) { p2[k] = par[k]; }); p2.moverCaixaSifonada = false; e2.parametros = p2;
+      return ligar0(e2);
+    }
+    if (!caixa && caixaPronta) out.caixaSifonada = { id: caixaPronta.id, x: caixaPronta.x, z: caixaPronta.z, dn: caixaPronta.dn, existente: true, doUsuario: true };
+    function ehCs(o) { return o.ambParte === "caixa_sifonada" || !!(caixaMovel && o.op === "peca" && String(o.id) === caixaMovel.id); }
+    var temEsgoto = pecas.length > 0 || novas.some(ehCs) || aparelhos.some(function (a) { return a.conectores.some(function (c) { return c.sistema === "esgoto"; }); });
     if (caixa) out.caixaSifonada = out.caixaSifonada || { id: caixa.id, x: caixa.x, z: caixa.z, dn: caixa.dn, existente: true };
 
     /* 4) DESTINOS */
@@ -1015,7 +1041,10 @@
     /* ⚠ PRÉDIO: no TÉRREO, o tubo de queda que desce dos andares de cima NÃO recebe o térreo (a base do TQ é zona de
        sobrepressão — critério do projetista, declarado): o térreo sai pela espera própria até a rede */
     var tqPredio = false;
+    var descidasJL = (JL && JL.descidas) || {};
     var tqs = verticais(estado, "esgoto", gerados).filter(function (v) {
+      /* ⚠ a DESCIDA do lavatório (0,79 m, da parede ao piso) não é tubo de queda: tomada como TQ, ganhava "ventilação primária" DN 40 subindo por dentro do vão da janela */
+      if (descidasJL[String(v.id)]) return false;
       if (!(d2(v, ancora) <= geo(par, "raioAmbiente") && v.yBase < piso - EPS && v.yTopo > piso + EPS)) return false;
       if (terreo && v.yTopo > tetoA.y + geo(par, "margemVent")) { tqPredio = true; return false; }
       return true;
@@ -1069,7 +1098,7 @@
       /* ⚠ PADRÃO (docs/hidro/PADRAO-IMPLANTACAO-ESGOTO.md, correção do Rogério 18/10/2026): caixa de inspeção é da ÁREA
          EXTERNA — a que está DENTRO de um ambiente (print 21: a CI 600 no banheiro) vai para fora, junto à parede externa
          mais perto do ambiente, no mesmo lote do traçado (Ctrl+Z desfaz) */
-      if (c0 && I && !par.caixaInspecaoDentroOk) {   /* par.caixaInspecaoDentroOk: lote sem faixa externa — o projetista autoriza a CI dentro da edificação (tampa reforçada; premissa declarada no projeto) */
+      if (c0 && I && !par.caixaInspecaoDentroOk && !jaPc[c0.id]) { /* a caixa com tubo do usuário ligado não anda: soltaria os tubos dele */   /* par.caixaInspecaoDentroOk: lote sem faixa externa — o projetista autoriza a CI dentro da edificação (tampa reforçada; premissa declarada no projeto) */
         var dIn = I.dentro(est, c0, { parametros: par });
         if (dIn.dentro) {
           /* o lugar da caixa de GORDURA (fora da parede da cozinha, atrás da pia) fica reservado: ela é que precisa estar ali */
@@ -1138,7 +1167,23 @@
       decide("amb.tq_auto", "Tubo de queda " + id + " DN " + dnTQ + " posto pelo traçado no shaft (" + S.onde + "): " + uhc + " UHC, Tabela 6 da NBR 8160; desce até " + f2(yPe) + " m e o pé sai a " + f2(iPe * 100) + " % até a espera fora da obra, onde a rede põe a caixa de inspeção." + (FS && FS.ops.length ? " Shaft fechado em drywall de face simples (SINAPI " + FS.sinapi[0] + ") em " + (FS.ops.length / 2) + " pavimento(s): o tubo não fica aparente." : ""));
       return { id: id, x: r4(P0.x), z: r4(P0.z), yBase: yPe, yTopo: yTq, auto: true };
     }
-    if (tqs.length) {
+    /* a boca LIVRE da caixa sifonada do usuário mais perto do que falta ligar */
+    var bocaLivre = null;
+    if (temEsgoto && caixaPronta && !baciaEs && !pecas.length) {
+      var ligB = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === "esgoto"; });
+      /* a caixa-peça não tem ficha de bocas: recebe em qualquer lado — vale a cota do ramal do usuário que já entra nela */
+      var chega = caixaPronta.f ? [] : arr(JL.trechos).filter(function (t) { return d2(t.p2, caixaPronta) <= B.PECAS[caixaPronta.peca].captura && Math.abs(t.p2.y - caixaPronta.y) <= geo(par, "peDireito") / 2 && d2(t.p1, caixaPronta) > d2(t.p2, caixaPronta); });   /* a altura: a caixa do andar de cima, no mesmo prumo, não é esta */
+      /* sem ramal chegando ainda (só a saída ligada): a cota de chegada é a da saída que a pessoa desenhou */
+      if (!caixaPronta.f && !chega.length) chega = arr(JL.trechos).filter(function (t) { return d2(t.p1, caixaPronta) <= B.PECAS[caixaPronta.peca].captura && Math.abs(t.p1.y - caixaPronta.y) <= geo(par, "peDireito") / 2; }).map(function (t) { return { p2: t.p1, dn: 40 }; });   // hid:ok DN 40 = o ramal de descarga do lavatório (NBR 8160, Tabela 3)
+      bocaLivre = !caixaPronta.f ? (chega.length ? { x: chega[0].p2.x, y: chega[0].p2.y, z: chega[0].p2.z, dn: chega[0].dn } : null) : K._int.conectores(avaliarFam, caixaPronta.f).filter(function (k) { return k.sistema === "esgoto" && !/^saida/.test(String(k.cid)) && !ligB.some(function (t) { return d3(t.p1, k) <= B.TOL_CONECTOR || d3(t.p2, k) <= B.TOL_CONECTOR; }); })
+        .sort(function (a, b) { return d2(a, ancora) - d2(b, ancora); })[0] || null;
+    }
+    if (!temEsgoto) {
+      if (Object.keys(jaAp).length) decide("amb.esgoto_ligado", "O esgoto dos aparelhos deste cômodo é o que você desenhou: ficou como está.");
+    } else if (bocaLivre) {
+      destinos.esgoto = { tipo: "ponto", id: caixaPronta.id, conector: { x: bocaLivre.x, y: bocaLivre.y, z: bocaLivre.z, dn: num(bocaLivre.dn, 40) } };   // hid:ok DN da boca da ficha; 40 só se a família não informar
+      decide("amb.boca_livre", "O esgoto que faltava vai à boca livre da caixa sifonada " + caixaPronta.id + ".");
+    } else if (tqs.length) {
       destinos.esgoto = { tipo: "tubo_queda", id: tqs[0].id, x: tqs[0].x, z: tqs[0].z, yBase: tqs[0].yBase, yTopo: tqs[0].yTopo, existente: true,
         ventilado: verticais(estado, "ventilacao", gerados).some(function (v) { return d2(v, tqs[0]) <= B.TOL && v.yBase <= tqs[0].yTopo + B.TOL; }) };
       /* 15/11/2026 (auditoria do PDF real: "TQ sem ventilação primária no topo"): o tubo de queda que o usuário pôs e ninguém ventilou ganha o PROLONGAMENTO acima do topo — um trecho
@@ -1193,6 +1238,18 @@
       if (!HFa || !HFa.porId) return 0;
       return arr(estado.familias).some(function (f) { var F = HFa.porId(f.famId); return !!F && F.categoria === "equipamento" && arr(F.sistemas).indexOf("agua_quente") >= 0; }) ? geo(par, "passo") : 0;
     })();
+    /* ⚠ A ESPERA PARA ABAIXO DA VIGA (22/12/2026). Roteiro do defeito: banheiro com viga no topo das quatro paredes (fundo a 2,50 m, teto a 2,80 m) — a
+       espera nascia sob o teto, DENTRO da altura da viga; todas as rotas da água caíam em "furo em viga" e o cômodo saía sem ramal. O barrilete já
+       passa pela frente da viga e entra na parede por baixo dela (js/hidbarrilete.js): a espera só precisa estar lá. A cinta não conta (o tubo passa nela). */
+    function yEsperaAF(P, yTeto) {
+      var rE = raio(B.MATERIAIS.pvc_soldavel.dn), y = yTeto;
+      arr(obst.vigas).forEach(function (v) {
+        if (!v || v.cinta || !v.p1 || !v.p2) return;
+        var fundo = num(v.topo, 0) - num(v.altura, 0);
+        if (fundo < y && num(v.topo, 0) > piso + geo(par, "peDireito") / 2 && fundo - geo(par, "folga") - rE > piso + 1.9 && distSeg(P, v.p1, v.p2) <= num(v.largura, 0) / 2 + rE + EPS) y = r4(fundo - geo(par, "folga") - rE);   // hid:ok 1,90 m: acima das louças, do registro e da saída da ducha não cabe mais nada
+      });
+      return y;
+    }
     var juntar = null, temAF = aparelhos.some(function (a) { return a.conectores.some(function (c) { return c.sistema === "agua_fria"; }); }), aRG = K.altura("RG"), esperaAF = null;
     if (temAF) {
       /* o kit da válvula já sobe uma prumada própria: a espera do ambiente fica ao lado dela, na ponta da parede molhada
@@ -1201,7 +1258,10 @@
       if (cols.length && !(colKit && cols[0].id === colKit.id)) destinos.agua_fria = { tipo: "coluna", id: cols[0].id, x: cols[0].x, z: cols[0].z, yBase: cols[0].yBase, yTopo: cols[0].yTopo, existente: true };
       else {
         var base = colKit ? { x: colKit.p1.x, z: colKit.p1.z } : null, nW = null, baseEixo = null;
-        if (!base) { var a0 = aparelhos.filter(function (a) { return a.conectores.some(function (c) { return c.sistema === "agua_fria" && c.parede; }); })[0]; var c0 = a0 ? a0.conectores.filter(function (c) { return c.sistema === "agua_fria" && c.parede; })[0] : null; if (c0) { nW = c0.parede; var eW = geo(par, "embutir") + xAF + Math.max(0, num(c0.parede.d, 0)); base = { x: r4(c0.x + c0.parede.x * eW), z: r4(c0.z + c0.parede.z * eW) };
+        if (!base) { var comPar = aparelhos.filter(function (a) { return a.conectores.some(function (c) { return c.sistema === "agua_fria" && c.parede; }); }), a0 = comPar[0];
+          /* a tentativa "subida da água por outra parede": a referência passa ao 1º aparelho preso em parede de outra direção */
+          if (par.trocarParedeAgua && a0) { var pr0 = a0.conectores.filter(function (c) { return c.sistema === "agua_fria" && c.parede; })[0].parede; a0 = comPar.filter(function (a) { var q0 = a.conectores.filter(function (c) { return c.sistema === "agua_fria" && c.parede; })[0].parede; return Math.abs(q0.x - pr0.x) + Math.abs(q0.z - pr0.z) > 0.5; })[0] || a0; }   // hid:ok normais de paredes diferentes
+          var c0 = a0 ? a0.conectores.filter(function (c) { return c.sistema === "agua_fria" && c.parede; })[0] : null; if (c0) { nW = c0.parede; var eW = geo(par, "embutir") + xAF + Math.max(0, num(c0.parede.d, 0)); base = { x: r4(c0.x + c0.parede.x * eW), z: r4(c0.z + c0.parede.z * eW) };
           /* o EIXO da parede atrás do ponto (a alternativa da espera desce nele: FRENTE H1, ver abaixo) — a busca da parede pela FACE */
           var dF0 = Math.max(0, num(c0.parede.d, 0)), wF0 = K._int.paredeDe(estado, { x: c0.x + c0.parede.x * dF0, z: c0.z + c0.parede.z * dF0 }, null);
           if (wF0) { var eA0 = dF0 + wF0.esp / 2; baseEixo = { x: r4(c0.x + c0.parede.x * eA0), z: r4(c0.z + c0.parede.z * eA0) }; } } }   /* o mesmo eixo embutido do HidRota (normEntrada: embutir + d) — com a louça longe da parede, a parede DE VERDADE */
@@ -1254,7 +1314,7 @@
             if (!naPonta) aviso("a espera de água do ambiente não coube na ponta da fileira de pontos: ficou ao lado da referência — confira o traçado", ids, { tipo: "destino", sistema: "agua_fria" });
           }
           var pE0 = { x: r4(base.x + tg.x * tE0), z: r4(base.z + tg.z * tE0) }, tE = K._int.tetoDe(estado, { x: r4(pE0.x - nW.x * geo(par, "embutir")), z: r4(pE0.z - nW.z * geo(par, "embutir")) }, piso);
-          esperaAF = { x: pE0.x, y: colKit ? r4(Math.max(colKit.p1.y, colKit.p2.y)) : r4(tE.y - geo(par, "folga")), z: pE0.z };
+          esperaAF = { x: pE0.x, y: colKit ? r4(Math.max(colKit.p1.y, colKit.p2.y)) : yEsperaAF(pE0, r4(tE.y - geo(par, "folga"))), z: pE0.z };
           /* a prumada exclusiva da válvula (6.14.5) termina em espera PRÓPRIA, separada da do consumo do banheiro
              (N23, 26/10/2026: antes se juntavam num tê — ver o "-afb" mais abaixo) */
           if (colKit) juntar = { de: { x: colKit.p1.x, y: esperaAF.y, z: colKit.p1.z }, tg: tg, dn: Math.max(num(colKit.dn, 0), B.MATERIAIS.pvc_soldavel.dn) };
@@ -1450,7 +1510,7 @@
       return { x: r4(fim.x), z: r4(fim.z) };
     }
     function notaAF(Rx) { return !Rx || !Rx.opcoes.length ? 2 : (autoCruzaAF(Rx.opcoes[0].ops) ? 1 : 0); }
-    var csOp = novas.filter(function (o) { return o.ambParte === "caixa_sifonada"; })[0] || null;
+    var csOp = novas.filter(ehCs)[0] || null;
     if (caixa && csOp) caixa._op = csOp;
     /* a CAIXA DE GORDURA que o usuário pôs (família do OrçaPRO ou do escritório; dentro ou fora da casa — fora é o normal): a pia
        liga NELA (o HidRota não propõe outra). A entrada é o conector dela mais perto da pia. */
@@ -1677,12 +1737,23 @@
       parR.tracadoParcial = true; var Rp = rotearCom(caixa, destinos); delete parR.tracadoParcial;
       if (Rp && Rp.opcoes.length) { R = Rp; aviso("traçado PARCIAL do ambiente: " + arr(Rp.pendencias).filter(function (p) { return /^rota\.parcial\./.test(p.chave); }).map(function (p) { return p.motivo; }).join(" · "), ids, null); }
     }
+    /* ⚠ A CAIXA DO USUÁRIO JÁ LIGADA e a pendência "sem caixa sifonada" (22/12/2026). Se o que faltava foi à boca livre dela, a frase é falsa e sai. Se NÃO foi (a bacia
+       também estava por ligar e o cômodo tem um destino só), o lavatório caiu direto no ramal da bacia: isso não é pronto — vai nomeado, como coisa a corrigir. */
+    function foraDaCaixa(p) {
+      if (!caixaPronta || p.chave !== "rota.caixa_sifonada") return false;
+      if (!bocaLivre) semACaixa(arr(p.elementos));
+      return true;
+    }
+    function semACaixa(quais) {
+      pend("amb.caixa_sifonada", "o esgoto de " + (quais.join(", ") || "um aparelho") + " foi direto ao ramal da bacia, e não à sua caixa sifonada " + caixaPronta.id + ". Ligue esse aparelho à caixa com o Tubo de esgoto e trace de novo", quais.concat([caixaPronta.id]), null);
+    }
     if (R) {
+      if (R.opcoes.length && caixaPronta && !bocaLivre && Object.keys(lavDiretos).length) semACaixa(Object.keys(lavDiretos));
       out.normas = R.normas || [];
       out.descartadas = R.descartadas || [];
       if (!R.opcoes.length) {
         R.descartadas.forEach(function (d) { pend("amb.rota." + d.estrategia, d.nome + ": " + d.motivo, d.elementos, d.acao); });
-        if (!R.descartadas.length) R.pendencias.forEach(function (p) { pend(p.chave, p.motivo || p.texto, p.elementos, p.acao); });
+        if (!R.descartadas.length) R.pendencias.forEach(function (p) { if (!foraDaCaixa(p)) pend(p.chave, p.motivo || p.texto, p.elementos, p.acao); });
       } else {
         /* "Traçar automaticamente" (18/10/2026): o Tab da prévia troca a opção do traçado (parametros.opcaoRota; a 1ª = a mais barata) */
         var iOp = Math.max(0, Math.min(R.opcoes.length - 1, Math.floor(num(par.opcaoRota, 0)))), op = R.opcoes[iOp];
@@ -1817,7 +1888,7 @@
           if (!w) return;
           novas.forEach(function (o) { if (o.op !== "trecho" || o.sistema !== w.s) return; ["p1", "p2"].forEach(function (k) { if (d2(o[k], w.p) <= B.TOL && (w.s !== "agua_fria" || Math.abs(o[k].y - w.p.y) <= B.TOL)) o.continua = o.continua && o.continua !== k ? "ambos" : k; }); });
         });
-        op.pendencias.forEach(function (p) { if (p.chave !== "rota.coluna_ventilacao") pend(p.chave, p.motivo || p.texto, p.elementos, p.acao); });
+        op.pendencias.forEach(function (p) { if (foraDaCaixa(p)) return; if (p.chave !== "rota.coluna_ventilacao") pend(p.chave, p.motivo || p.texto, p.elementos, p.acao); });
         /* (revisão frente A, 20/10/2026) os avisos da COTA PELO FLUXO do traçado (a partida abaixo do cobrimento mínimo; a queda antes
            da caixa) chegam ao usuário — antes só as pendências passavam e o "avisa quantos cm" ficava calado no Traçar automaticamente */
         arr(op.problemas).forEach(function (a) { if (a && a.chave === "rota.cota_fluxo") aviso(a.texto, a.elementos, a.acao); });
@@ -1901,7 +1972,28 @@
            do limite da NBR 8160 dele (a 2ª passada só existe porque a ventilação própria não tinha parede para subir) — o dimensionamento confere a distância */
         var ventTQ = !!(par._csRef && tqs.length && tqs[0].auto && novas.some(function (o) { return o.op === "trecho" && o.sistema === "ventilacao" && o.tomada === tqs[0].id; }));
         if (ventTQ) decide("amb.ventilacao_tq", "Desconectores ventilados pelo prolongamento do tubo de queda " + tqs[0].id + " (ventilação primária, NBR 8160): a caixa sifonada fica perto do TQ, dentro da distância máxima da tabela, e as paredes do cômodo levam a água fria (sem lugar para a subida de um ramal de ventilação próprio).");
-        else if (!(destinos.esgoto && destinos.esgoto.ventilado) || destinos.ventilacao) ventilar();
+        else if (!(destinos.esgoto && destinos.esgoto.ventilado) || destinos.ventilacao) {
+          /* ⚠ A VENTILAÇÃO QUE FURA A VIGA SOBE POR FORA (22/12/2026). Roteiro do defeito: banheiro com viga no topo das quatro paredes — subindo embutida,
+             a ventilação DN 50 atravessava a viga de cima a baixo em qualquer uma delas. 2ª tentativa: a tomada no trecho do ramal que já saiu da casa e a
+             subida encostada na fachada, como o tubo ventilador primário. Só fica se não fura viga nem cria pendência; senão, volta a 1ª. */
+          var foto = function () { return { n: novas.slice(), p: out.pendencias.slice(), a: out.avisos.slice(), d: out.decisoes.map(copia), v: out.ventilacao }; };
+          var volta = function (f) { novas.length = 0; f.n.forEach(function (o) { novas.push(o); }); out.pendencias = f.p; out.avisos = f.a; out.decisoes = f.d; out.ventilacao = f.v; };
+          var antesV = foto(); ventilar();
+          var fora = terreo && !tqShaftVent && !destinos.ventilacao && ventFuraViga(novas) ? fachadasDaVentilacao() : [];
+          if (fora.length) {
+            var com1 = foto(), pn1 = out.pendencias.length, guardadas = paredes.slice();
+            volta({ n: antesV.n.map(copia), p: antesV.p.slice(), a: antesV.a.slice(), d: antesV.d.map(copia), v: antesV.v });
+            paredes.length = 0; fora.forEach(function (w) { paredes.push(w); });
+            try { ventilar(); } finally { paredes.length = 0; guardadas.forEach(function (w) { paredes.push(w); }); }
+            var temV = novas.some(function (o) { return o.op === "trecho" && o.sistema === "ventilacao" && o.ambParte === "ventilacao"; });
+            if (!temV || ventFuraViga(novas) || out.pendencias.length > pn1) volta(com1);
+            else {
+              novas.forEach(function (o) { if (o.op === "trecho" && o.sistema === "ventilacao" && o.ambParte === "ventilacao" && Math.max(o.p1.y, o.p2.y) > piso) o.aparente = true; });
+              decide("amb.ventilacao_fachada", "A ventilação sobe por fora, encostada na fachada: por dentro ela atravessaria a viga (ou o baldrame) da parede na vertical.");
+              aviso("ventilação do cômodo pela fachada (tubo aparente, com braçadeiras): por dentro da parede ela furaria a viga ou o baldrame de cima a baixo", ids, null);
+            }
+          }
+        }
         if (parShaft) { var iPs = paredes.indexOf(parShaft); if (iPs >= 0) paredes.splice(iPs, 1); }   /* prédio: TQ com ventilador primário E coluna de ventilação — o ramal da unidade vai à coluna (ventilação secundária) */
       }
     }
@@ -1922,6 +2014,44 @@
     out.ok = !!novas.length && !out.pendencias.some(function (p) { return /^amb\.rota/.test(p.chave); });
     return out;
 
+    /* a subida da ventilação corta alguma viga de cima a baixo? (a régua do js/hidcriterios.js estrutura.viga; a cinta não conta).
+       ⚠ com o BALDRAME junto (obstTodos: `obst` já saiu sem ele): no banheiro do defeito as vigas são baldrames, e a ventilação que sai do piso para dentro da
+       parede atravessa o baldrame na vertical — o cartão dizia PROIBIDO e a 2ª tentativa nem rodava */
+    function ventFuraViga(L) {
+      return arr(L).some(function (o) {
+        if (o.op !== "trecho" || o.sistema !== "ventilacao" || !(Math.abs(o.p1.y - o.p2.y) > d2(o.p1, o.p2))) return false;
+        return arr(obstTodos.vigas).some(function (v) { return v && !v.cinta && v.p1 && v.p2 && Math.min(o.p1.y, o.p2.y) < num(v.topo, 0) - EPS && Math.max(o.p1.y, o.p2.y) > num(v.topo, 0) - num(v.altura, 0) + EPS && distSeg(o.p1, v.p1, v.p2) < num(v.largura, 0) / 2 + raio(num(o.dn, 0)); });
+      });
+    }
+    /* os lugares na fachada: onde o ramal de esgoto, já do lado de fora, passa no prumo do tubo encostado na parede. Valem como parede só na subida */
+    function fachadasDaVentilacao() {
+      var I = HI(), L = [], rV = raio(50), afF = rV + 0.02;   // hid:ok DN 50 = o ramal de ventilação do banheiro; 2 cm da face (braçadeira)
+      if (!I || !I.dentro) return L;
+      var trE = novas.filter(function (o) { return o.op === "trecho" && o.sistema === "esgoto"; }).concat(caixaPronta || baciaPronta ? arr(JL.trechos) : []);
+      paredes.forEach(function (w) {
+        var dx = w.p2.x - w.p1.x, dz = w.p2.z - w.p1.z, Lw = Math.sqrt(dx * dx + dz * dz); if (!(Lw > EPS)) return;
+        var u = { x: dx / Lw, z: dz / Lw };
+        [1, -1].forEach(function (s) {
+          var n = { x: -u.z * s, z: u.x * s }, of = num(w.espessura, 0) / 2 + afF;
+          trE.forEach(function (t) {
+            var a = (t.p1.x - w.p1.x) * n.x + (t.p1.z - w.p1.z) * n.z, b = (t.p2.x - w.p1.x) * n.x + (t.p2.z - w.p1.z) * n.z; if (Math.abs(b - a) < EPS || Math.abs(t.p1.y - t.p2.y) > d2(t.p1, t.p2)) return;
+            var f = (of - a) / (b - a); if (f <= 0 || f >= 1) return;
+            var X = { x: r4(t.p1.x + (t.p2.x - t.p1.x) * f), y: piso, z: r4(t.p1.z + (t.p2.z - t.p1.z) * f) }, tw = (X.x - w.p1.x) * u.x + (X.z - w.p1.z) * u.z;
+            if (tw < 0 || tw > Lw || I.dentro(estado, X, { parametros: par }).dentro) return;
+            /* nunca na frente da janela ou da porta (revisão de 22/12/2026): o tubo aparente de fora a fora do vão */
+            if (arr(obstTodos.aberturas).some(function (ab) {   /* as de cima também: o tubo sobe até a cobertura e passa na frente da janela do outro andar */
+              if (!ab || !ab.p1 || !ab.p2 || num(ab.y1, piso + 1) <= piso || Math.abs((ab.p1.x - w.p1.x) * n.x + (ab.p1.z - w.p1.z) * n.z) > num(w.espessura, 0)) return false;
+              var a1 = (ab.p1.x - w.p1.x) * u.x + (ab.p1.z - w.p1.z) * u.z, a2 = (ab.p2.x - w.p1.x) * u.x + (ab.p2.z - w.p1.z) * u.z;
+              return tw > Math.min(a1, a2) - afF && tw < Math.max(a1, a2) + afF;
+            })) return;
+            var hl = geo(par, "afastParede") * 2;
+            L.push({ id: ambId + "-fachada" + L.length, p1: { x: r4(X.x - u.x * hl), z: r4(X.z - u.z * hl) }, p2: { x: r4(X.x + u.x * hl), z: r4(X.z + u.z * hl) }, espessura: r4(2 * afF), base: w.base, altura: w.altura, shaftCv: { x: X.x, z: X.z } });
+          });
+        });
+      });
+      return L;
+    }
+
     /* ---------------- VENTILAÇÃO (correção do Rogério, 18/10/2026 — prints 18/19: o "Traçar automaticamente" punha um DN 100
        solto no cômodo, fora da parede). Agora:
          · DN pela norma: ramal de ventilação pela Tabela 8 (grupo com/sem bacia × UHC) e coluna pela Tabela 2 (DN do ramal
@@ -1933,12 +2063,17 @@
            piso), onde vai o TERMINAL DE VENTILAÇÃO do produto; viga no caminho = rasgo marcado + aviso; o prolongamento
            acima da cobertura (4.3.5/4.3.6) fica como pendência para o RT. */
     function ventilar() {
-      var trs = novas.filter(function (o) { return o.op === "trecho" && o.sistema === "esgoto"; });
+      /* o ramal do usuário também é ventilado: os tubos dele entram no grafo no sentido da água (a tomada é um tê no ramal dele) */
+      var trJL = {}, trs = novas.filter(function (o) { return o.op === "trecho" && o.sistema === "esgoto"; });
+      if (caixaPronta || baciaPronta) { arr(JL.trechos).forEach(function (t) { trJL[String(t.id)] = 1; trs.push(t); }); caixa = caixa || caixaPronta; baciaEs = baciaEs || baciaPronta; }
       if (!trs.length) return;
       var G = grafoEs(trs), desc = [], dCx = null, dBa = null;
       /* DESCONECTORES (NBR 8160: todo desconector ventilado): a caixa/ralo sifonado; a bacia; o aparelho com sifão próprio
          que NÃO descarrega na caixa (pia → caixa de gordura, tanque, mictório) — o que descarrega na caixa é protegido por ela */
-      if (caixa) { var noC = G.noSaidaEm(caixa, B.PECAS[caixa.peca].captura, caixa.y); if (noC != null) dCx = { ref: caixa.id, no: noC, dn: null, saida: num(String(caixa.dn).split("x").pop(), null), caixa: true }; }
+      if (caixa) { var noC = G.noSaidaEm(caixa, B.PECAS[caixa.peca].captura, caixa.y);
+        /* a caixa do CATÁLOGO: a saída dela fica fora do cilindro de captura da peça genérica (13 cm × 12 cm) — vale o ponto de saída da ficha */
+        if (noC == null && caixa === caixaPronta && caixaPronta.f) { var sCx = K._int.conectores(avaliarFam, caixaPronta.f).filter(function (k) { return /^saida/.test(String(k.cid)); })[0]; if (sCx) noC = G.noPerto(sCx, B.TOL_CONECTOR); }
+        if (noC != null) dCx = { ref: caixa.id, no: noC, dn: null, saida: num(String(caixa.dn).split("x").pop(), null), caixa: true }; }
       if (baciaEs) { var noB = G.noEmPlanta(baciaEs, B.TOL_CONECTOR, baciaEs.y); if (noB != null) dBa = { ref: baciaEs.id, no: noB, dn: null, bacia: true }; else pend("amb.ventilacao", "o ramal da bacia não foi achado no traçado (ventilação não posta)", [baciaEs.id]); }
       /* ⚠ a tomada sai do ramal da CAIXA SIFONADA (o 1º da lista); sem caixa, do ramal da bacia */
       if (dCx) desc.push(dCx);
@@ -2102,7 +2237,7 @@
       var hSaida = geo(par, "alturaSaidaVentilacao"), ySaida = r4(piso + hSaida);
       /* FRENTE H3 (20/10/2026): o esgoto que JÁ está no modelo (o tubo de queda do shaft) também é obstáculo — o deitado passava a 0,3 cm
          do TQ entre ele e a coluna de ventilação. O esgoto do próprio ambiente (refeito agora) fica de fora */
-      var esExist = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === "esgoto" && String(t.id).indexOf(ambId + "-") !== 0; });
+      var esExist = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema === "esgoto" && String(t.id).indexOf(ambId + "-") !== 0 && !trJL[String(t.id)]; });
       /* 21/10/2026: a subida que cruza ELA MESMA (dois trechos não vizinhos mais perto que o diâmetro + a folga) ou que passa pelo cilindro
          de captura de uma caixa sifonada/ralo (o tubo de ventilação "terminando" na caixa) também bate — sem isto a escolha que pondera o
          encaixe caía nessas posições (auditor: cozinha de 2 pias e a casa) */

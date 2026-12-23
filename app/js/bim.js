@@ -2703,7 +2703,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       grid.visible = false; scene.background = new THREE.Color(0xffffff);
       /* 17/11/2026 (o Rogério: "o piso esconde tubos e conexões"; a parede e o piso saíam CINZA OPACOS na foto): os ACABAMENTOS são grupos FORA do modelo — pintura das paredes (p4-pinturas),
          piso (acab-pisos), fases e ambientes 2D — e o semArquitetura só olhava as malhas do modelo. Na foto da prancha eles ficam ocultos (a arquitetura é o contorno desenhado pela folha). */
-      if (o.semArquitetura || o.soLinhas) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } }); }
+      if (o.semArquitetura || o.soLinhas) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } });
+        /* a GRADE DE EIXOS (linha azul tracejada e bolinha) é da tela: fica solta na cena, fora do modelo, e saía na folha de esgoto como um tubo fino azul (22/12/2026) */
+        if (o.soInstalacao) (edit.b2objs || []).forEach(function (g1) { if (g1.userData && g1.userData.eixoId != null && g1.visible !== false) { bk.grp.push([g1, g1.visible]); g1.visible = false; } }); }
       var mn = o.min, mx = o.max;
       /* ⚠ O ISOLAR / OCULTAR E O MEIO-TOM SÃO SÓ DA TELA (rodada 3 do Hidro, 02/12/2026, achado A3): a foto da prancha lê as malhas que a tela mostra — com um tubo isolado ela saía só com o
          tubo (a tinta caía), com o Isolar sistema a arquitetura saía em meio-tom. Aqui o Isolar acende (selOcSuspender) e o meio-tom desliga SÓ durante a foto; tudo volta no finally.
@@ -2752,7 +2754,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* 17/12/2026 (o Rogério no HID-R00 (9): "a coluna de ventilação não está saindo na cor da legenda"): o tubo sai na cor da LEGENDA da prancha
            (o.cores = K2.cor do hidpranchas: AF #0080FF, AQ #FF0000, ES #008000, VE #808080); sem o.cores, as mesmas por padrão. Eram tons escuros próprios (AF azul-marinho, VE roxo). */
         var corLeg = function (sig, pad) { var v = o.cores && o.cores[sig]; return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? parseInt(v.slice(1), 16) : pad; };
-        var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };   /* tons FORTES: a luz de cima clareava ("muito apagado", 14/11) */   /* 15/11/2026 (HID-R00 59): "já está muito transparente" — meio-tom e louça 0,6 (antes 0,3/0,28) */
+        var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };   /* tons FORTES: a luz de cima clareava ("muito apagado", 14/11) */   /* 15/11/2026 (HID-R00 59): "já está muito transparente" — meio-tom e louça 0,6 (antes 0,3/0,28) */
         /* 17/11/2026 (o Rogério, print do ES - Banho Social e da Caixa d'água: "nada de preenchimento cinza translúcido; o piso esconde tubo e conexão"): com o.soLinhas a arquitetura e o
            contexto (parede, piso, laje, louça, outro sistema) NÃO têm preenchimento nem escrevem profundidade — só as ARESTAS, em cinza bem claro, desenhadas ANTES e sem teste de
            profundidade: tubo, conexão e registro (do sistema da folha) ficam sempre por cima. Móvel que não é aparelho hidráulico fica fora. */
@@ -2812,6 +2814,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
              do tubo) procura o tubo num raio maior, para não sair na folha do outro sistema com a cor própria */
           if (o.soSistema && k === 'outros' && PAPEL_INST[m.userData.instPapel]) { var koL = orfaDe(m, 0.2); if (koL) k = koL; }   // 20 cm: o centro da peça até o eixo do tubo ligado nela (geometria)
           var agua = k === 'agua_fria' || k === 'agua_quente', esg = k === 'esgoto' || k === 'ventilacao' || k === 'pluvial';
+          /* SÓ A INSTALAÇÃO (22/12/2026 — o Rogério: "onde tem piso está ficando escuro, fosco; era para ficar branco e mostrar só as paredes"): com o.soInstalacao a foto leva
+             SÓ tubo, conexão, registro e peça do sistema da folha. As ARESTAS do piso, do forro ripado, dos móveis e da vegetação, juntas, viravam um cinza por baixo do desenho;
+             a parede e a louça a folha já desenha em vetor. Elétrica, eletrocalha, duto e frigorígeno também saem. Reservatório segue em linhas. */
+          if (o.soInstalacao && o.soLinhas) {
+            var udS = m.userData, papS = udS.instPapel, foraH = /^(eletrica|bandeja|ar|frigorigeno|dreno)$/.test(String(udS.instSis || '')), resS = udS.instFam && String(udS.tipo || '').toUpperCase() === 'IFCFLOWSTORAGEDEVICE';
+            if (foraH || (!papS && !resS) || (o.sistemas && k !== 'outros' && o.sistemas.indexOf(k) < 0 && !resS)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }
+          }
           /* SÓ O SISTEMA DA FOLHA (27/11/2026 — o Rogério no caderno HID-R00: na folha de ÁGUA do ambiente a curva DN 100, o ralo e a caixa sifonada do esgoto
              saíam em meio-tom; "só mostrar o que precisa"). o.soSistema (folha por ambiente de UM grupo): o sistema fora do foco some da foto — tubo,
              conexão, peça e a família dele. Louça e arquitetura ('outros') seguem as regras de baixo. A planta GERAL de água (sem soSistema) mantém o meio-tom de 15/11. */
@@ -2870,7 +2879,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (esg && focA && !focE && o.soLinhas) { soLinha(m); return; }
         if (esg && focA && !focE) { if (!MAT.esgFraco) MAT.esgFraco = new THREE.MeshBasicMaterial({ color: 0xd9dde2, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }); bk.trocas.push([m, m.material]); m.material = MAT.esgFraco; return; }
         if (o.soLinhas && !((agua && focA) || (esg && focE))) { soLinha(m); return; }
-        var nv = (agua && focA) ? (k === 'agua_quente' ? MAT.aq : MAT.af) : (esg && focE) ? (k === 'ventilacao' ? MAT.ve : MAT.es) : MAT.meio;   /* 15/11/2026: a ventilação em ROXO (a cor do sistema no 3D), não o verde do esgoto — pedido do Rogério */
+        var nv = (agua && focA) ? (k === 'agua_quente' ? MAT.aq : MAT.af) : (esg && focE) ? (k === 'ventilacao' ? MAT.ve : k === 'pluvial' && o.sistemas ? MAT.ap : MAT.es) : MAT.meio;   /* 15/11/2026: a ventilação em ROXO (a cor do sistema no 3D), não o verde do esgoto — pedido do Rogério */
           bk.trocas.push([m, m.material]); m.material = nv;
         });
         try { sincronizarAgregado(); } catch (_) {}   /* ⚠ o AGREGADO (as peças mescladas) desenha a cor: sem espelhar, a foto saía com a cor antiga */

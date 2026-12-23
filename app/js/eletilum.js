@@ -675,7 +675,9 @@
       if (L0 - cur > 0.005) out2.push([cur ? Pp(cur) : a, b]);
       return out2;
     }
+    function compPed(q) { return Math.sqrt(Math.pow(q[1].x - q[0].x, 2) + Math.pow(q[1].y - q[0].y, 2) + Math.pow(q[1].z - q[0].z, 2)); }
     function trechos(pts, apl, aresta, extra) {
+      var ult = null;   /* o último eletroduto gravado por ESTA chamada */
       for (var k = 1; k < pts.length; k++) {
         if (Math.sqrt(Math.pow(pts[k].x - pts[k - 1].x, 2) + Math.pow(pts[k].y - pts[k - 1].y, 2) + Math.pow(pts[k].z - pts[k - 1].z, 2)) < 0.006) continue;
         var ap = typeof apl === "function" ? apl(pts[k - 1], pts[k]) : apl, pedacos;
@@ -693,12 +695,21 @@
              (o trecho deitado no teto inclinado tem outra altura e não seria visto — a segunda rota saía por cima da primeira) */
           ctx.feitos.push({ p1: { x: pts[k - 1].x, y: yRun, z: pts[k - 1].z }, p2: { x: pts[k].x, y: yRun, z: pts[k].z }, sombra: true });
         } else pedacos = recortarLig(noTetoLocal(pts[k - 1]), noTetoLocal(pts[k]));
+        /* ⚠ o pedaço é medido DEPOIS de levado ao teto do lugar (22/12/2026). Roteiro do defeito: a sala de teto alto puxava a alimentação da
+           luz do cômodo vizinho, de teto mais baixo. O caminho chegava à luz do vizinho no plano da sala e descia até ela; mas o trecho
+           deitado já tinha sido levado ao teto do vizinho, e a descida virava um eletroduto de comprimento ZERO (lig-amb3-el-12), que o
+           modelo não desenha, o quantitativo conta como peça e o Traçar do hidro acusava como tubo inválido. A medida do começo do laço
+           não pega: ela olha o ponto antes da projeção. O tubo anterior já termina na luz: nada fica solto. */
+        var tinha = pedacos.length;
+        pedacos = pedacos.filter(function (pq) { return compPed(pq) >= 0.006; });
+        /* a espera ("continua") não some junto com o pedaço: passa para o último eletroduto que ficou */
+        if (tinha && !pedacos.length && ult && extra && extra.continua && k === pts.length - 1) ult.continua = "p2";
         pedacos.forEach(function (pq, ip) {
           var id = P + "-el-" + (++nT);
           var apq = pq.ap || ap, op = marca({ op: "trecho", id: id, sistema: "eletrica", material: materialPara(apq), dn: 20, p1: pq[0], p2: pq[1], aplicacao: apq }, "eletroduto");
           if (!pq.drap) ctx.feitos.push(op);
           if (extra && k === pts.length - 1 && ip === pedacos.length - 1 && extra.continua) op.continua = "p2";
-          aresta.trechos.push(op);
+          aresta.trechos.push(op); ult = op;
         });
       }
     }
