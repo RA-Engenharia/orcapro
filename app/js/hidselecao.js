@@ -291,25 +291,26 @@
   /* ================================================================ ENCAIXES (o snap visível) */
   var PRIO = { boca: 0, conector: 0, ponta: 1, meio: 2, eixo: 3 };
   function encaixes(estado, famAval, opts) {
-    opts = opts || {}; var I = BI(), out = [], S = ins(estado), sis = opts.sistema || null;
+    opts = opts || {}; var I = BI(), out = [], S = ins(estado), sis = opts.sistema || null, lst = opts.sistemas || null;   /* sistemas: o Tubo no automático vê os tubos de todos eles (e não o eletroduto) */
     if (!I) return out;
+    function fora(s) { return sis ? s !== sis : !!(lst && lst.indexOf(s) < 0); }
     try {
       I.conectoresDoEstado(estado, famAval).forEach(function (k) {
-        if (sis && k.sistema !== sis) return;
-        out.push({ tipo: "conector", nome: "ponto " + txt(k.nome || "do aparelho"), P: { x: k.x, y: k.y, z: k.z }, alvo: { tipo: "aparelho", x: k.x, y: k.y, z: k.z, dn: k.dn, nome: k.nome, famInst: k.famInst, parede: k.parede || null } });
+        if (fora(k.sistema)) return;
+        out.push({ sistema: k.sistema, tipo: "conector", nome: "ponto " + txt(k.nome || "do aparelho"), P: { x: k.x, y: k.y, z: k.z }, alvo: { tipo: "aparelho", x: k.x, y: k.y, z: k.z, dn: k.dn, nome: k.nome, famInst: k.famInst, parede: k.parede || null } });
       });
     } catch (e) {}
     arr(S.pecas).forEach(function (k) {
-      if (sis && k.sistema !== sis) return;
+      if (fora(k.sistema)) return;
       bocasPeca(estado, k).forEach(function (b) {
-        out.push({ tipo: "boca", nome: b.nome + (b.livre ? "" : " (ocupada)"), P: { x: b.x, y: b.y, z: b.z }, livre: b.livre, alvo: { tipo: "peca", x: b.x, y: b.y, z: b.z, peca: k.peca, id: k.id, hub: k.hub || null, boca: b.boca, dn: b.dn } });
+        out.push({ sistema: k.sistema, tipo: "boca", nome: b.nome + (b.livre ? "" : " (ocupada)"), P: { x: b.x, y: b.y, z: b.z }, livre: b.livre, alvo: { tipo: "peca", x: b.x, y: b.y, z: b.z, peca: k.peca, id: k.id, hub: k.hub || null, boca: b.boca, dn: b.dn } });
       });
     });
     arr(S.trechos).forEach(function (t) {
-      if (sis && t.sistema !== sis) return;
-      [["p1", "inicial"], ["p2", "final"]].forEach(function (e) { var p = t[e[0]]; out.push({ tipo: "ponta", nome: "ponta " + e[1] + " do tubo " + t.id + " (DN " + t.dn + ")", P: { x: p.x, y: p.y, z: p.z }, alvo: { tipo: "ponta", x: p.x, y: p.y, z: p.z, dn: t.dn, trecho: t.id } }); });
+      if (fora(t.sistema)) return;
+      [["p1", "inicial"], ["p2", "final"]].forEach(function (e) { var p = t[e[0]]; out.push({ sistema: t.sistema, tipo: "ponta", nome: "ponta " + e[1] + " do tubo " + t.id + " (DN " + t.dn + ")", P: { x: p.x, y: p.y, z: p.z }, alvo: { tipo: "ponta", x: p.x, y: p.y, z: p.z, dn: t.dn, trecho: t.id } }); });
       var m = { x: r4((t.p1.x + t.p2.x) / 2), y: r4((t.p1.y + t.p2.y) / 2), z: r4((t.p1.z + t.p2.z) / 2) }, vert = Math.abs(t.p1.x - t.p2.x) < 1e-6 && Math.abs(t.p1.z - t.p2.z) < 1e-6;
-      out.push({ tipo: "meio", nome: "meio do tubo " + t.id + " (DN " + t.dn + ")", P: m, trecho: t.id, alvo: vert ? { tipo: "vertical", x: t.p1.x, y: m.y, z: t.p1.z, dn: t.dn, trecho: t.id } : { tipo: "meio", x: m.x, y: m.y, z: m.z, dn: t.dn, trecho: t.id } });
+      out.push({ sistema: t.sistema, tipo: "meio", nome: "meio do tubo " + t.id + " (DN " + t.dn + ")", P: m, trecho: t.id, alvo: vert ? { tipo: "vertical", x: t.p1.x, y: m.y, z: t.p1.z, dn: t.dn, trecho: t.id } : { tipo: "meio", x: m.x, y: m.y, z: m.z, dn: t.dn, trecho: t.id } });
     });
     return out;
   }
@@ -320,20 +321,20 @@
     lista.forEach(function (e) {
       var q = proj(e.P); if (!q) return;
       var d = Math.hypot(q.x - cur.x, q.y - cur.y); if (d > tol) return;
-      var nota = d + PRIO[e.tipo] * 3;   // hid:ok desempate: boca/ponto antes de ponta antes de meio (px)
-      if (!melhor || nota < melhor.nota) melhor = { tipo: e.tipo, nome: e.nome, P: e.P, alvo: e.alvo, livre: e.livre, nota: nota, d: d };
+      var nota = d + PRIO[e.tipo] * 3 + (o.prefere && e.sistema !== o.prefere ? 3 : 0);   // hid:ok desempate: boca/ponto antes de ponta antes de meio (px)
+      if (!melhor || nota < melhor.nota) melhor = { sistema: e.sistema, tipo: e.tipo, nome: e.nome, P: e.P, alvo: e.alvo, livre: e.livre, nota: nota, d: d };
     });
     if (!melhor) {
       /* no corpo do tubo: o ponto do EIXO sob o cursor (o parâmetro na tela vale no mundo — projeção afim por trecho curto) */
       arr(ins(estado).trechos).forEach(function (t) {
-        if (o.sistema && t.sistema !== o.sistema) return;
+        if (o.sistema ? t.sistema !== o.sistema : (o.sistemas && o.sistemas.indexOf(t.sistema) < 0)) return;
         var a = proj(t.p1), b = proj(t.p2); if (!a || !b) return;
         var dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy; if (L2 < 4) return;
         var u = ((cur.x - a.x) * dx + (cur.y - a.y) * dy) / L2; if (u <= 0.03 || u >= 0.97) return;
         var d = Math.hypot(a.x + u * dx - cur.x, a.y + u * dy - cur.y); if (d > tol * 0.6 || (melhor && d >= melhor.d)) return;
         var P = { x: r4(t.p1.x + (t.p2.x - t.p1.x) * u), y: r4(t.p1.y + (t.p2.y - t.p1.y) * u), z: r4(t.p1.z + (t.p2.z - t.p1.z) * u) };
         var vert = Math.abs(t.p1.x - t.p2.x) < 1e-6 && Math.abs(t.p1.z - t.p2.z) < 1e-6;
-        melhor = { tipo: "eixo", nome: "eixo do tubo " + t.id + " (DN " + t.dn + ")", P: P, d: d, alvo: vert ? { tipo: "vertical", x: t.p1.x, y: P.y, z: t.p1.z, dn: t.dn, trecho: t.id } : { tipo: "meio", x: P.x, y: P.y, z: P.z, dn: t.dn, trecho: t.id } };
+        melhor = { sistema: t.sistema, tipo: "eixo", nome: "eixo do tubo " + t.id + " (DN " + t.dn + ")", P: P, d: d, alvo: vert ? { tipo: "vertical", x: t.p1.x, y: P.y, z: t.p1.z, dn: t.dn, trecho: t.id } : { tipo: "meio", x: P.x, y: P.y, z: P.z, dn: t.dn, trecho: t.id } };
       });
     }
     if (melhor) delete melhor.nota;

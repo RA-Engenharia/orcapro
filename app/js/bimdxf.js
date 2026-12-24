@@ -69,7 +69,7 @@
   var CAMADA_CLASSE = [
     ["d2-eixo-g", "ANOT-EIXO"], ["d2-marca", "ANOT-MARCA-CORTE"], ["d2-nivel", "ANOT-NIVEL"], ["d2-titulo", "ANOT-TITULO"],
     ["d2-amb-legenda", "ANOT-LEGENDA"], ["d2-ambientes", "ARQ-AMBIENTE-IDENT"], ["d2-inst", "INST-REDE"], ["d2-cad", "CAD-VINCULO"],
-    ["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"]
+    ["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"]
   ];
 
   /* --------------------------------------------------------------- doc */
@@ -837,7 +837,7 @@
     var svg = opts.svg || D2.svg(dados, e, { titulo: opts.titulo || "" }).svg;
     var mapa = {}; CAMADA_CLASSE.forEach(function (cc) { mapa[cc[1]] = doc.especificar(pre + cc[1], cc[1] === "ANOT-TITULO" || cc[1] === "ANOT-EIXO" || cc[1] === "ANOT-MARCA-CORTE" ? pn.marca : cc[1] === "CAD-VINCULO" ? pn.vista : pn.cota); });
     mapa.ANOT = doc.especificar(pre + "ANOT", pn.cota);
-    svgParaDxf(svg, doc, xf, { recorte: rec, camadas: mapa, pular: { "d2-papel": 1, "d2-vista": 1, "d2-corte": 1, "d2-porta": 1, "d2-cota": 1, "d2-amb-alvo": 1, "d2-amb-cores": 1, "d2-amb-sel-l": 1, "d2-acima-l": 1, "d2-wf": 1, "d2-fase-demolido": 1, "d2-fase-temporario": 1 } });
+    svgParaDxf(svg, doc, xf, { recorte: rec, camadas: mapa, pular: { "d2-papel": 1, "d2-vista": 1, "d2-corte": 1, "d2-porta": 1, "d2-cota": 1, "d2-amb-alvo": 1, "d2-amb-cores": 1, "d2-amb-sel-l": 1, "d2-acima-l": 1, "d2-wf": 1, "d2-fase-demolido": 1, "d2-fase-temporario": 1, "d2-bloco-fundo": 1, "d2-p6-cima": 1 } });
     doc.camadasUsadas = Object.keys(camadasUsadas);
     return doc;
   }

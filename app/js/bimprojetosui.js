@@ -1666,7 +1666,7 @@
       /* o que está aberto SEM projeto (a obra do alto) pode virar projeto daqui */
       var comoProj = cenaCheia && !this._proj && g && g._bimSel;
       var h = '<div class="bp-cartao">' +
-        '<div class="bp-cab"><div class="bp-marca">' + ico("obra", 28) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
+        '<div class="bp-cab"><div class="bp-marca">' + (global.IconesBim ? global.IconesBim.marca(34) : ico("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
           '<p>Comece um projeto ou abra um que já existe. Fora a casa de referência na primeira visita, nada abre sozinho: o modelo só entra na tela quando você escolher.</p></div>' +
           (comoProj ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + esc(obraNome(g._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
           (cenaCheia ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +
@@ -1846,7 +1846,7 @@
         ".bp-bt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid var(--rv-linha-forte,#b4b4b4);" +
           "background:var(--rv-tela,#fff);color:inherit;cursor:pointer;text-align:left;font:inherit;min-height:44px}" +
         ".bp-bt:hover{background:var(--rv-hover,#d8e6f2)}.bp-bt:focus-visible,.bp-mini:focus-visible,.bp-tbt:focus-visible{outline:2px solid var(--rv-foco,#1a6cb5);outline-offset:2px}" +
-        ".bp-bt b{font-size:14px;display:flex;align-items:center;gap:8px}.bp-bt span{font-size:12px;color:var(--rv-tx-fraco,#6a6a6a)}" +
+        ".bp-bt b{font-size:14px;display:flex;align-items:center;gap:8px}.bp-bt span{font-size:12px;color:var(--rv-tx-fraco,#6a6a6a);overflow-wrap:anywhere}" +
         ".bp-pri{border-color:var(--rv-foco,#1a6cb5);box-shadow:inset 0 0 0 1px var(--rv-foco,#1a6cb5)}" +
         ".bp-colunas{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px}@media (max-width:820px){.bp-colunas{grid-template-columns:1fr}.bp-cab{flex-wrap:wrap}.bp-cab>div:nth-child(2){flex-basis:calc(100% - 50px)}}" +
         ".bp-sec{border:1px solid var(--rv-linha,#d4d4d4);border-radius:12px;padding:12px 14px;background:var(--rv-tela,#fff);min-width:0}" +

@@ -321,7 +321,7 @@
         if (self._nivelFeito === "baixo" && global.BimInstNivel) ms = self._linhaMalhas(THREE, a.id, null);   /* NÍVEL Baixo: o símbolo de válvula */
         else if (global.HidGeo) {
           try {
-            var V0 = I.ACESSORIOS[a.acessorio].variantes[a.variante] || {}, rg = global.HidGeo.registro({ centro: a.centro, dir: a.dir, comprimento: a.comprimento, dn: a.dn, material: a.material, variante: a.variante, acessorio: a.acessorio, varMaterial: V0.material }, { lod: self._lod, frente: global.BimInstColocar ? global.BimInstColocar.frenteAcessorio(a) : null });   /* COLOCAÇÃO: o giro do volante (Espaço) */
+            var V0 = I.ACESSORIOS[a.acessorio].variantes[a.variante] || {}, rg = global.HidGeo.registro({ centro: a.centro, dir: a.dir, comprimento: a.comprimento, dn: a.dn, material: a.material, variante: a.variante, acessorio: a.acessorio, varMaterial: V0.material, base: a.base }, { lod: self._lod, frente: global.BimInstColocar ? global.BimInstColocar.frenteAcessorio(a) : null });   /* COLOCAÇÃO: o giro do volante (Espaço) */
             ms = rg.partes.map(function (pt) {
               if (pt.papel === "marca") { var mmA = self.modoCor === "sistema" ? null : self._matMarca(THREE, pt); if (!mmA) return null; var mgA = self._malhaG(THREE, pt.malha, mmA); mgA.userData.semIfc = true; return mgA; }   /* FAMÍLIAS R2: a gravação da marca no registro */
               return self._malhaG(THREE, pt.malha, self._matRegistro(THREE, a.material, a.sistema, pt.papel));
@@ -858,7 +858,8 @@
       var S = I.SISTEMAS[sis], M = I.MATERIAIS[S.material];
       var c = { ferramenta: ferr, sistema: sis, material: S.material, dn: M.dn, pn: M.pn || "", classe: M.classe || "", iso: M.iso || "", bitola: M.bitola || "",
                 larg: M.larg || 0.40, alt: M.alt || 0.25, aplicacao: "", cota: COTA_PADRAO[sis], inclinacao: this.inclinacaoDn(sis, M.dn),
-                peca: (par && par.peca) || (sis === "eletrica" ? "caixa_4x2" : "ralo_sifonado"), pecaDn: "", pecaMat: "pvc", alturaPiso: 0.30, dh: 2.50, cotaAuto: !!S.gravidade && this._previaHidro() };   /* P8: altura automática só com a prévia hidro */
+                peca: (par && par.peca) || (sis === "eletrica" ? "caixa_4x2" : "ralo_sifonado"), pecaDn: "", pecaMat: "pvc", alturaPiso: 0.30, dh: 2.50, cotaAuto: !!S.gravidade && this._previaHidro(),
+                sisEsc: !!(par && par.sistema), dnEsc: 0 };   /* P8: altura automática só com a prévia hidro */
       return c;
     },
     /* SAIR DA FERRAMENTA (09/11/2026, relato do Rogério: "aperto o X e ele não sai — tinha que voltar para o seletor").
@@ -991,6 +992,58 @@
       this.pintarProps();
       this.dica();
       return true;
+    },
+    /* O TUBO CLICADO MANDA (23/12/2026, pedido: "apertei PI, não preciso selecionar esgoto nem o tubo que eu quero; saiu desenhando"). Sem sistema escolhido
+       (cfg.sisEsc) e sem traço aberto, o Tubo está no AUTOMÁTICO: o clique vale em cima do tubo de qualquer sistema e o traço nasce igual a ele (HidMao.herdar).
+       ⚠ Sistema escolhido à mão continua mandando: é assim que a Ventilação sai do esgoto (a tomada) em vez de virar esgoto. */
+    automatico: function () {
+      var c = this.cfg; if (!c || c.ferramenta !== "tubo" || c.sisEsc || !this._previaHidro() || !global.HidMao || !global.HidMao.herdar) return false;
+      var ctx = this._ctx(); return !(ctx && ctx.edit && ctx.edit.p1);
+    },
+    /* o filtro da busca do tubo sob o cursor no corte */
+    _filtroSis: function () { var a = this.automatico(); return { sistema: a ? null : this.cfg.sistema, sistemas: a ? global.HidMao.sistemasTubo() : null, prefere: a ? this.cfg.sistema : null }; },
+    /* sem o pontinho de encaixe (toque, clique rápido): o tubo a até 5 cm do clique em planta, de qualquer sistema; no empate fica o da ferramenta */
+    _agarrarQualquer: function (est, famAval, p, yTrab) {
+      var self = this, c = this.cfg, m = null;
+      [c.sistema].concat(global.HidMao.sistemasTubo().filter(function (s) { return s !== c.sistema; })).forEach(function (s) {
+        var a = self.agarrar(est, famAval, p, s, 0.05, yTrab, null); if (!a) return;   // hid:ok 5 cm: em cima do tubo (outro sistema passando perto não captura o ponto solto)
+        var d = Math.hypot(a.x - p.x, a.z - p.z); if (!m || d < m.d - 1e-6) m = { alvo: a, sistema: s, d: d };
+      });
+      return m;
+    },
+    /* o traço fica igual ao tubo clicado → o recado para a pessoa ("" = nada a dizer) */
+    _herdarTubo: function (est, alvo, sis) {
+      var c = this.cfg, H = global.HidMao, h = H && H.herdar ? H.herdar(est, alvo, sis, c, c.dnEsc) : null; if (!h) return "";
+      var I = BI(), mudouSis = h.sistema !== c.sistema, dn0 = c.dn;
+      ["sistema", "material", "dn", "pn", "classe", "iso"].forEach(function (k) { c[k] = h[k]; });
+      var S = I.SISTEMAS[c.sistema];
+      if (mudouSis) { if (COTA_PADRAO[c.sistema] != null) c.cota = COTA_PADRAO[c.sistema]; c.aplicacao = ""; c.cotaAuto = !!S.gravidade; }
+      if (S.gravidade && (mudouSis || dn0 !== c.dn)) c.inclinacao = this.inclinacaoDn(c.sistema, c.dn);
+      return h.trecho == null ? (mudouSis ? " " + S.nome + "." : "") : " " + S.nome + ", " + I.MATERIAIS[c.material].nome + ", DN " + c.dn + (h.aviso ? " ⚠ " + h.aviso : (c.dnEsc === c.dn ? " (o que você escolheu)" : "")) + ".";
+    },
+    /* o Deslocamento que a tela mostra: com o traço aberto é a altura do PONTO ATUAL (a do tubo clicado). ⚠ Antes mostrava a cota padrão da ferramenta
+       (0,60 m) com o tubo a 2,96 m, e parecia que o próximo trecho ia sair a 0,60 */
+    cotaMostrada: function () {
+      var ctx = this._ctx(), ed = ctx && ctx.edit;
+      return ed && ed.p1 && this.cfg && this.cfg.ferramenta === "tubo" && this._previaHidro() ? Math.round((ed.p1.y - this._baseEmCurso(ed)) * 1000) / 1000 : this.alturaTrabalho(false);
+    },
+    /* os DN da lista: do material do traço; no automático, antes do clique, os dos tubos de água e de esgoto (o tubo ainda não foi escolhido) */
+    dnsLista: function () {
+      var c = this.cfg, I = BI(), M = I.MATERIAIS[c.material], v = arrL(M && M.dns).slice();
+      if (this.automatico()) ["agua_fria", "esgoto", "pluvial"].forEach(function (s) { arrL(I.MATERIAIS[I.SISTEMAS[s].material].dns).forEach(function (d) { if (v.indexOf(d) < 0) v.push(d); }); });
+      return v.sort(function (a, b) { return a - b; });
+    },
+    /* { sistema, dn }: as listas da barra e das Propriedades ("" = do tubo clicado) */
+    escolhasTubo: function () {
+      var c = this.cfg, I = BI(), ctx = this._ctx(), solto = !(ctx && ctx.edit && ctx.edit.p1) && this._previaHidro(), cl = { id: "auto", rotulo: "Do tubo clicado" };
+      return { solto: solto,
+        sistema: { valor: solto && !c.sisEsc ? "auto" : c.sistema, opcoes: (solto ? [cl] : []).concat(["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial"].concat(/^(agua_fria|agua_quente|esgoto|ventilacao|pluvial)$/.test(c.sistema) ? [] : [c.sistema]).map(function (s) { return { id: s, rotulo: I.SISTEMAS[s].nome }; })) },
+        dn: { valor: solto && !c.dnEsc ? "auto" : String(solto ? c.dnEsc : c.dn), opcoes: (solto ? [cl] : []).concat(this.dnsLista().map(function (d) { return { id: String(d), rotulo: "DN " + d }; })) } };
+    },
+    /* o traço terminou (Esc, destino): a barra e as Propriedades voltam a "Do tubo clicado" */
+    aoFimTraco: function () {
+      var self = this, c = this.cfg; if (!c || c.ferramenta !== "tubo") return;
+      setTimeout(function () { var x = self._ctx(); if (self.cfg === c && x && x.edit && !x.edit.p1) self.pintarProps(); }, 0);
     },
     dica: function () {
       var c = this.cfg; if (!c) return;
@@ -1224,16 +1277,29 @@
         ctx.hint(P.nome + " colocada" + (P.sistemas[0] === "eletrica" && c.peca !== "caixa_octogonal" ? " a " + fmt(y - base, 2) + " m do piso" : "") + ". Clique para outra, ou Esc.");
         ctx.marcar(); return;
       }
+      var autoT = !(ev && (ev._ensaio || ev._doConector)) && this.automatico();
       var S = I.SISTEMAS[c.sistema], livre = this.livre(ev) && !(ev && ev._trava);   /* a trava de direção manda: Alt/Ângulo livre não a solta */
       /* SNAP VISÍVEL (14/11/2026, js/hidselecaoui.js): o encaixe que o pontinho mostra sob o cursor é o ponto do clique — exatamente ele */
       if (!(ev && ev._alvo !== undefined) && !(ev && ev._corte) && global.HidSelecaoUI && global.HidSelecaoUI.encaixeDoClique) {
-        var enc0 = global.HidSelecaoUI.encaixeDoClique(c.sistema);
-        if (enc0) { p = { x: enc0.P.x, y: enc0.P.y, z: enc0.P.z }; ev = Object.assign({}, ev || {}, { _encaixe: true, _alvo: enc0.alvo }); }
+        var enc0 = global.HidSelecaoUI.encaixeDoClique(autoT ? null : c.sistema);
+        if (enc0) { p = { x: enc0.P.x, y: enc0.P.y, z: enc0.P.z }; ev = Object.assign({}, ev || {}, { _encaixe: true, _alvo: enc0.alvo, _sis: enc0.sistema }); }
       }
+      if (autoT && !(ev && ev._alvo !== undefined)) { var qq = this._agarrarQualquer(est, ctx.famAval, p, base + this.alturaTrabalho(true)); if (qq) ev = Object.assign({}, ev || {}, { _forcar: true, _alvo: qq.alvo, _sis: qq.sistema }); }
+      var herdou = "";
+      if (!ed.p1 && c.ferramenta === "tubo" && !(ev && ev._ensaio) && ev && ev._alvo && (autoT || /^(ponta|meio|vertical)$/.test(ev._alvo.tipo))) { herdou = this._herdarTubo(est, ev._alvo, ev._sis || c.sistema); S = I.SISTEMAS[c.sistema]; }
       var alvo = ev && (ev._corte || ev._forcar || ev._encaixe) && ev._alvo !== undefined ? ev._alvo : this.agarrar(est, ctx.famAval, p, c.sistema, null, ed.p1 ? ed.p1.y : base + this.alturaTrabalho(true), ed.p1 || null);
+      if (alvo && !ed.p1 && !herdou && c.ferramenta === "tubo" && !(ev && ev._ensaio) && /^(ponta|meio|vertical)$/.test(alvo.tipo)) herdou = this._herdarTubo(est, alvo, c.sistema);   /* sistema escolhido à mão: o DN e o material ainda são os do tubo */
+      /* ⚠ PUXAR A PONTA DE VOLTA (22/12/2026): com o traço saindo da ponta de um tubo, o clique em cima DELE MESMO encurta — antes ele era o "destino" da ligação, era
+         partido ali e ganhava tê/luva no meio */
+      this._encurtar = !!(alvo && ed.p1 && this._contDe && c.ferramenta === "tubo" && alvo.trecho != null && String(alvo.trecho) === String(this._contDe.id) && (alvo.tipo === "meio" || alvo.tipo === "vertical"));
+      /* ⚠ só a ponta SOLTA encurta: com um joelho nela, o tubo andava, o outro ficava no ar e o joelho sumia sem aviso (revisão de 23/12/2026) */
+      if (this._encurtar && !(global.HidCanto && global.HidCanto.solta(est, this._contDe.id, this._contDe.naP1 ? "p1" : "p2", ctx.famAval))) {
+        this._encurtar = false; ctx.hint("Esta ponta do tubo já está ligada a outra peça: solte a ligação antes de encurtar. Clique outro ponto, ou Esc."); return;
+      }
+      if (this._encurtar) { p = { x: p.x, y: ev && ev._corte ? p.y : alvo.y, z: p.z }; alvo = null; }
       /* ⚠ CLICAR NO CORPO DA LOUÇA (29/11/2026): sem alvo sob o cursor, o clique dentro da louça do sistema da ferramenta é o ponto de ligação dela */
       var sobreLouca = false;
-      if (!alvo && !livre && c.ferramenta === "tubo" && !(ev && (ev._corte || ev._forcar || ev._encaixe || ev._alvo !== undefined))) {
+      if (!alvo && !this._encurtar && !livre && c.ferramenta === "tubo" && !(ev && (ev._corte || ev._forcar || ev._encaixe || ev._alvo !== undefined))) {
         var aL = this.alvoSobreLouca(est, ctx.famAval, p, c.sistema);
         if (aL) { alvo = aL; sobreLouca = true; p = { x: aL.x, y: aL.y, z: aL.z }; }
       }
@@ -1271,6 +1337,9 @@
         /* ⚠ (revisão Codex) o DN do tubo de queda vale só no traço da ventilação primária: o próximo traço volta ao DN que o projetista tinha
            escolhido (se ele não trocou de novo no meio) — antes o tubo seguinte, livre, saía DN 100 sem ninguém perceber */
         if (this._dnTomada) { if (c.sistema === "ventilacao" && c.dn === this._dnTomada.herdado) c.dn = this._dnTomada.antes; this._dnTomada = null; }
+        /* ⚠ O DN ESCOLHIDO NA BARRA VOLTA a cada traço novo (24/12/2026): o traço que começou no lavatório saiu DN 40 (o do aparelho) e o seguinte, em ponto livre,
+           continuava DN 40 com a barra mostrando DN 100. O "+" e o Interligar trazem o DN deles. */
+        if (c.dnEsc && c.dn !== c.dnEsc && !(ev && (ev._doConector || ev._forcar)) && arrL(I.MATERIAIS[c.material] && I.MATERIAIS[c.material].dns).indexOf(c.dnEsc) >= 0) { c.dn = c.dnEsc; if (S.gravidade) c.inclinacao = this.inclinacaoDn(c.sistema, c.dn); }
         /* FAMIMPORT: começar no conector de uma família IMPORTADA (js/familiamalha.js) pega o DN dele — a conexão
            da família é feita para aquele diâmetro; DN fora da lista comercial do material fica o do traço (e a rede pede a redução) */
         if (alvo && alvo.tipo === "aparelho" && alvo.dn > 0 && alvo.famInst != null && alvo.dn !== c.dn) {
@@ -1282,9 +1351,11 @@
         }
         /* ⚠ DN PELO APARELHO (26/11/2026, js/hidmao.js dnDoPonto): começar num ponto de aparelho pega o DN do ramal dele (lavatório DN 40 no esgoto) —
            antes o traço à mão saía no DN da ferramenta (o esgoto DN 100 de quem acabou de ligar o vaso). O mesmo que o Ligar A → B já fazia. */
-        var dnMsg = "";
+        var dnMsg = herdou;
+        if (ev && !ev._ensaio && (ev._doConector || ev._forcar)) { c.sisEsc = false; if (ev._doConector) c.dnEsc = 0; }   /* o "+" e o Interligar escolhem o sistema só daquele traço */
         if (alvo && alvo.tipo === "aparelho" && global.HidMao && !(alvo.famInst != null && alvo.dn > 0 && alvo.dn === c.dn)) {
           var dnAp = global.HidMao.dnDoPonto(est, alvo, c.sistema), Mdn = I.MATERIAIS[c.material];
+          /* ⚠ 24/12/2026: vale mesmo com DN escolhido na barra — a escolha é para o TUBO clicado; o ponto do aparelho manda (o DN 100 deixado do vaso saía do lavatório). Quem quer maior troca no meio do traço. */
           if (dnAp && dnAp !== c.dn && Mdn && (Mdn.dns || []).indexOf(dnAp) >= 0) { c.dn = dnAp; if (S.gravidade) c.inclinacao = this.inclinacaoDn(c.sistema, dnAp); dnMsg = " DN " + dnAp + " (o do aparelho)."; }
         }
         if (sobreLouca) dnMsg += " (clique no corpo da peça: o traço parte do ponto de ligação dela.)";
@@ -1307,7 +1378,7 @@
         /* ⚠ DEGRAU DE 2 CM NA ÁGUA (26/11/2026, bancada do desenho à mão): a altura de trabalho 0,60 m saindo do ponto do lavatório a 0,58 m punha dois
            joelhos a 2 cm um do outro. Diferença menor que HidMao.LIMIAR_DEGRAU: o traço corre na cota do PONTO (nenhuma vertical) */
         if (alvo && alvo.tipo === "aparelho" && !S.gravidade && global.HidMao) yT = r4(global.HidMao.nivelPonto(yT, alvo.y));
-        var q0 = alvo ? { x: alvo.x, y: alvo.tipo === "vertical" && !(ev && ev._corte) ? yT : alvo.y, z: alvo.z } : { x: r4(p.x), y: yT, z: r4(p.z) };   /* no corte, o tubo vertical na altura do cursor */
+        var q0 = alvo ? { x: alvo.x, y: alvo.tipo === "vertical" && !(ev && (ev._corte || ev._encaixe)) ? yT : alvo.y, z: alvo.z } : { x: r4(p.x), y: yT, z: r4(p.z) };   /* no corte e no pontinho de encaixe do 3D, o tubo vertical na altura do cursor */
         /* começar numa caixa/ralo: a saída na cota de trabalho, se ela está dentro da captura da peça */
         if (alvo && alvo.tipo === "peca" && alvo.hub && !alvo.boca && yT >= alvo.hub.yBot && yT <= alvo.hub.yTop) q0.y = yT;   /* a BOCA de catálogo fica na cota dela */
         if (!alvo && ev && ev._corte && isFinite(p.y)) q0.y = r6(p.y);   /* no corte, o clique já diz a cota */
@@ -1324,7 +1395,7 @@
           /* ⚠ DN PELA BOCA DE SAÍDA (F4, 29/11/2026, varredura da bancada): ralo sifonado (saída DN 40) → caixa sifonada saía no DN da ferramenta (esgoto 100) e entrava na caixa
              no DN dela (40): o DN DIMINUÍA a jusante (redução 100 → 40 na chegada, proibida no esgoto). Como no aparelho: o ramal que sai de uma boca de saída livre nasce no DN dela
              (se o material tem esse DN); quem quer outro DN muda na Propriedades depois do 1º clique. */
-          if (bsS && !bsS.ocupada && num(bsS.dn, 0) > 0 && num(bsS.dn, 0) !== c.dn) {
+          if (bsS && !bsS.ocupada && !c.dnEsc && num(bsS.dn, 0) > 0 && num(bsS.dn, 0) !== c.dn) {
             var MdnS = I.MATERIAIS[c.material];
             if (MdnS && (MdnS.dns || []).indexOf(num(bsS.dn, 0)) >= 0) { c.dn = num(bsS.dn, 0); c.inclinacao = this.inclinacaoDn(c.sistema, c.dn); dnMsg += " DN " + c.dn + " (o da saída da peça)."; this.pintarProps(); }
           }
@@ -1380,6 +1451,7 @@
             var dh = Math.hypot(perto.x - longe.x, perto.z - longe.z);
             this._contDe = { id: tC.id, longe: { x: longe.x, y: longe.y, z: longe.z }, perto: { x: perto.x, y: perto.y, z: perto.z }, naP1: naP1, i: dh > 1e-6 ? (perto.y - longe.y) / dh : null };
             if (S.gravidade && dh > 1e-6 && Math.abs(perto.y - longe.y) > 1e-6) { this._incHerdada = c.inclinacao; c.inclinacao = r4(Math.abs(perto.y - longe.y) / dh * 100); this._sobe = perto.y > longe.y; this._aplicarSentido(c, S); }
+            this._contDe.cfg = this._cfgTubo(c, S);
           }
         }
         /* começar no MEIO de um tubo: ele é dividido no ponto */
@@ -1563,16 +1635,25 @@
       if (dnChegaT) criados.forEach(function (o9) { o9.dn = dnChegaT; });   /* o trecho que chega na caixa assume o DN da ENTRADA (a redução, se precisar, entra no nó) */
       var self = this;
       /* CONTINUAR UM TUBO: o 1º trecho na mesma direção (planta) e inclinação do tubo de onde saiu = o MESMO tubo, mais comprido (sem luva) */
+      /* ⚠ TROCOU DN, MATERIAL OU DECLIVIDADE no meio do traço = outro tubo (a redução nasce no nó): fundir copiava o DN antigo e a troca era ignorada calada (revisão de 23/12/2026) */
       var cD = this._contDe; this._contDe = null;
+      if (cD && cD.cfg !== this._cfgTubo(c, S)) cD = null;
       if (cD && criados.length && !this._ligacao) {
         var o0 = criados[0], a0 = this._sobe && S.gravidade ? o0.p2 : o0.p1, b0 = a0 === o0.p1 ? o0.p2 : o0.p1;
-        var ux = cD.perto.x - cD.longe.x, uz = cD.perto.z - cD.longe.z, vx = b0.x - a0.x, vz = b0.z - a0.z, Lu = Math.hypot(ux, uz), Lv = Math.hypot(vx, vz);
-        var dyU = cD.perto.y - cD.longe.y, dyV = b0.y - a0.y;
-        var mesmo = Lu > 1e-6 && Lv > 1e-6 ? Math.abs(ux / Lu - vx / Lv) + Math.abs(uz / Lu - vz / Lv) < 2e-3 && Math.abs(dyU / Lu - dyV / Lv) < 2e-4 : (Lu <= 1e-6 && Lv <= 1e-6 && dyU * dyV > 0);   // hid:ok mesma direção e inclinação (arredondamento de desenho)
-        if (mesmo && Math.abs(a0.x - cD.perto.x) + Math.abs(a0.z - cD.perto.z) + Math.abs(a0.y - cD.perto.y) <= 3 * I.TOL + 1e-6) {
+        var tAnt = ((est.instalacoes || {}).trechos || []).filter(function (t) { return String(t.id) === String(cD.id); })[0];
+        /* ⚠ MESMO TUBO, MAIS COMPRIDO (22/12/2026, print do Rogério: "não quero que toda vez que eu aumentar o tubo ele crie uma luva"): a comparação era de 0,1° e o
+           clique a olho no corte nunca batia — nascia um 2º tubo em linha e a rede punha luva entre os dois. Agora até 3° é o mesmo tubo, no eixo dele (js/hidcanto.js) */
+        var perto0 = tAnt ? (cD.naP1 ? tAnt.p1 : tAnt.p2) : cD.perto, longe0 = tAnt ? (cD.naP1 ? tAnt.p2 : tAnt.p1) : cD.longe;
+        var noE = tAnt && global.HidCanto && o0.sistema === tAnt.sistema && Math.abs(a0.x - perto0.x) + Math.abs(a0.z - perto0.z) + Math.abs(a0.y - perto0.y) <= 3 * I.TOL + 1e-6 ? global.HidCanto.noEixo(longe0, perto0, b0) : null;
+        if (noE && noE.encurta && (!this._encurtar || criados.length > 1)) noE = null;
+        if (noE) {
+          if (!alvo || criados.length > 1) {   /* chegando num destino o fim é o dele, não o do eixo */
+            b0 = noE.P; pts[0] = noE.P;
+            if (criados.length > 1) { if (this._sobe && S.gravidade) criados[1].p2 = { x: noE.P.x, y: noE.P.y, z: noE.P.z }; else criados[1].p1 = { x: noE.P.x, y: noE.P.y, z: noE.P.z }; }
+          }
+          cD.longe = { x: longe0.x, y: longe0.y, z: longe0.z };
           var ex = { op: "trecho", id: cD.id };
           Object.keys(o0).forEach(function (k) { if (k !== "op" && k !== "id" && k !== "p1" && k !== "p2") ex[k] = o0[k]; });
-          var tAnt = ((est.instalacoes || {}).trechos || []).filter(function (t) { return String(t.id) === String(cD.id); })[0];
           if (tAnt) Object.keys(tAnt).forEach(function (k) { if (k !== "op" && k !== "id" && k !== "p1" && k !== "p2" && k !== "comprimento" && ex[k] == null) ex[k] = tAnt[k]; });
           if (tAnt) ["dn", "material", "sistema", "aplicacao", "pn", "classe", "iso"].forEach(function (k) { if (tAnt[k] != null) ex[k] = tAnt[k]; });
           if (cD.naP1) { ex.p1 = { x: b0.x, y: b0.y, z: b0.z }; ex.p2 = cD.longe; } else { ex.p1 = cD.longe; ex.p2 = { x: b0.x, y: b0.y, z: b0.z }; }
@@ -1668,7 +1749,14 @@
       /* o traço em curso guarda o que nasceu (o renivelar seguinte mexe nele inteiro); chegou num destino → acabou */
       if (this._traco) criados.forEach(function (o9) { if (self._traco.ids.indexOf(o9.id) < 0) self._traco.ids.push(o9.id); });
       if (alvo) { this._traco = null; ctx.fim(); this._sobe = false; this._bocaCx = null; this._planoCota(); ctx.hint(msg + " — ligado em " + self._rotAlvo(alvo) + (self._cantoMsg || "") + ". Clique o início do próximo, ou Esc."); }
-      else { ctx.inicio(fim); ctx.hint(msg + ". Continuando do fim — clique o próximo ponto, ou Esc."); }
+      else {
+        ctx.inicio(fim); ctx.hint(msg + ". Continuando do fim — clique o próximo ponto, ou Esc.");
+        /* o clique SEGUINTE na mesma direção também estica o tubo que acabou de nascer, em vez de criar outro em linha com luva */
+        if (c.ferramenta === "tubo" && criados.length) {
+          var uC = criados[criados.length - 1], nP1 = !!(this._sobe && S.gravidade), pC = nP1 ? uC.p1 : uC.p2, lC = nP1 ? uC.p2 : uC.p1;
+          this._contDe = { id: uC.id, longe: { x: lC.x, y: lC.y, z: lC.z }, perto: { x: pC.x, y: pC.y, z: pC.z }, naP1: nP1, i: null, cfg: this._cfgTubo(c, S) };
+        }
+      }
       this._ultimaSaida = fim.y - base;
       ctx.marcar();
       this.pintarProps();
@@ -1714,6 +1802,7 @@
       if (!this._previaHidro()) return false;   /* P8: só com a prévia hidro */
       var ctx = this._ctx(), c = this.cfg; if (!ctx || !c || !q || c.ferramenta === "peca") return false;
       var ed = ctx.edit, est = ed.estado || { instalacoes: { trechos: [], pecas: [] }, familias: [] };
+      if (this.automatico() && this._agarrarQualquer(est, ctx.famAval, { x: q.x, z: q.z }, (ed.base || 0) + this.alturaTrabalho(true))) return true;
       return !!this.agarrar(est, ctx.famAval, { x: q.x, z: q.z }, c.sistema, null, ed.p1 ? ed.p1.y : (ed.base || 0) + this.alturaTrabalho(true), ed.p1 || null);
     },
     /* o clique num CORTE/ELEVAÇÃO (js/bimplantamodelar.js clique2d) → o ponto do mundo no plano do corte */
@@ -1729,9 +1818,9 @@
       /* MODELAR PARTINDO DA PEÇA (18/10/2026): a peça sob o cursor NA PROJEÇÃO DO CORTE — o desenho começa (ou termina)
          nela e a PROFUNDIDADE do plano de trabalho passa a ser a do eixo dela */
       var est = ed.estado || { instalacoes: { trechos: [], pecas: [] }, familias: [] };
-      var pk = flags._trava ? null : K.pickCorte(est, ctx.famAval, def, q, { sistema: c.sistema, tol: this._tolCorte(id) }), w;   /* com a trava de direção o clique é o ponto do plano, não a peça sob o cursor */
+      var pk = flags._trava ? null : K.pickCorte(est, ctx.famAval, def, q, Object.assign(this._filtroSis(), { tol: this._tolCorte(id) })), w;   /* com a trava de direção o clique é o ponto do plano, não a peça sob o cursor */
       if (pk) {
-        w = pk.P; flags._alvo = pk.alvo;
+        w = pk.P; flags._alvo = pk.alvo; flags._sis = pk.sistema;
         if (!ed.p1) this._planoC = { vista: id, t: pk.t, rot: pk.rotulo, modo: "peca" };
       } else {
         var t = this._tPlano(id, def, ed);
@@ -1929,7 +2018,8 @@
     /* o realce da peça sob o cursor no corte (o tubo inteiro, a louça/caixa) e o ponto de partida/chegada */
     _hoverCorte: function (id, def, c, ctx, q) {
       var K = global.BimInstCon, I = BI(), NS = "http://www.w3.org/2000/svg", est = ctx.edit.estado || { instalacoes: { trechos: [], pecas: [] }, familias: [] };
-      var pk = K.pickCorte(est, ctx.famAval, def, q, { sistema: this.cfg.sistema, tol: this._tolCorte(id) });
+      var pk = K.pickCorte(est, ctx.famAval, def, q, Object.assign(this._filtroSis(), { tol: this._tolCorte(id) }));
+      if (pk && this.automatico() && I.SISTEMAS[pk.sistema]) pk.rotulo = I.SISTEMAS[pk.sistema].nome + " · " + pk.rotulo + (pk.alvo.dn ? " (DN " + pk.alvo.dn + ")" : "");
       var g = c.svg.querySelector("g.inst-corte-hover");
       if (!pk) { if (g && g.parentNode) g.parentNode.removeChild(g); this._hoverPk = null; this._indicadorPlano(id, null); return null; }
       if (!g) { g = document.createElementNS(NS, "g"); g.setAttribute("class", "inst-corte-hover"); g.setAttribute("pointer-events", "none"); }
@@ -2712,6 +2802,8 @@
       }
       return o;
     },
+    /* o que faz dois pedaços em linha serem O MESMO tubo: guardado ao armar a continuação e comparado no clique seguinte */
+    _cfgTubo: function (c, S) { return [c.sistema, c.material, c.dn, c.classe, c.pn, c.iso, S && S.gravidade ? c.inclinacao : ""].join("|"); },
     /* trecho VERTICAL a partir do ponto atual (subir +, descer −) */
     vertical: function (dh) {
       var ctx = this._ctx(), c = this.cfg, I = BI(); if (!ctx || !c || !I) return false;
@@ -2719,7 +2811,15 @@
       if (!ed.p1) { ctx.hint("Clique primeiro o ponto de onde o trecho vertical sai."); return false; }
       if (!(Math.abs(dh) > 0.01)) { ctx.hint("Informe quanto subir (+) ou descer (−), em metros."); return false; }
       var p1 = { x: ed.p1.x, y: ed.p1.y, z: ed.p1.z }, p2 = { x: p1.x, y: r4(p1.y + dh), z: p1.z };
-      var oV = this._opTrecho(p1, p2, ed.ops); ctx.op(oV);
+      var oV = this._opTrecho(p1, p2, ed.ops), cV = this._contDe, tV = cV && ed.estado ? ((ed.estado.instalacoes || {}).trechos || []).filter(function (t) { return String(t.id) === String(cV.id); })[0] : null, eV = null;
+      /* subir/descer a partir da ponta de um tubo em pé: o MESMO tubo cresce (sem luva) */
+      if (tV && tV.sistema === oV.sistema && cV.cfg === this._cfgTubo(c, I.SISTEMAS[c.sistema]) && global.HidCanto && global.HidEditar) {
+        var qV = cV.naP1 ? tV.p1 : tV.p2, fV = cV.naP1 ? tV.p2 : tV.p1, nV = Math.abs(qV.x - p1.x) + Math.abs(qV.y - p1.y) + Math.abs(qV.z - p1.z) <= 3 * I.TOL + 1e-6 ? global.HidCanto.noEixo(fV, qV, p2) : null;
+        if (nV && !nV.encurta) eV = global.HidEditar._int.opCompleta(tV, cV.naP1 ? nV.P : tV.p1, cV.naP1 ? tV.p2 : nV.P);
+      }
+      if (eV) oV = eV;
+      ctx.op(oV);
+      this._contDe = eV ? cV : { id: oV.id, longe: p1, perto: p2, naP1: false, i: null, cfg: this._cfgTubo(c, I.SISTEMAS[c.sistema]) };
       if (this._traco) this._traco.ids.push(oV.id);   /* a vertical faz parte do traço (o renivelar a move junto) */
       ctx.inicio(p2);
       ctx.hint("Trecho vertical de " + fmt(Math.abs(dh), 2) + " m (" + (dh > 0 ? "subindo" : "descendo") + "). Continua do topo — clique o próximo ponto, ou Esc.");
@@ -2757,8 +2857,9 @@
           { id: "i:fam-cx", rotulo: "Caixa d'água", tipo: "botao", rotuloBotao: "Colocar", fn: function () { self.colocarFamilia("hid-caixa-dagua", "t-fortlev-0-201-000-7-1714"); } }] });
         if (c.sistema === "eletrica") secoes.push({ nome: "Traçar", params: [{ id: "i:ir-elet", rotulo: "Eletroduto", tipo: "botao", rotuloBotao: "Traçar eletroduto", fn: function () { self.armar("eletroduto"); } }] });
       } else {
+        var escT = c.ferramenta === "tubo" ? this.escolhasTubo() : null;
         var trac = [
-          { id: "i:sistema", rotulo: "Sistema", tipo: "lista", valor: c.sistema, opcoes: grupos.map(function (s) { return { id: s, rotulo: I.SISTEMAS[s].nome }; }) },
+          { id: "i:sistema", rotulo: "Sistema", tipo: "lista", valor: escT ? escT.sistema.valor : c.sistema, opcoes: escT ? escT.sistema.opcoes : grupos.map(function (s) { return { id: s, rotulo: I.SISTEMAS[s].nome }; }) },
           { id: "i:material", rotulo: "Material", tipo: "lista", valor: c.material, opcoes: S.materiais.map(function (m) { return { id: m, rotulo: I.MATERIAIS[m].nome }; }) }
         ];
         if (M.secao === "retangular" && M.larguras) {
@@ -2769,7 +2870,7 @@
           trac.push({ id: "i:larg", rotulo: "Largura", unidade: "m", tipo: "numero", passo: "0.05", valor: c.larg }, { id: "i:alt", rotulo: "Altura", unidade: "m", tipo: "numero", passo: "0.05", valor: c.alt },
             { id: "i:bitola", rotulo: "Chapa (bitola)", tipo: "lista", valor: c.bitola, opcoes: M.bitolas.map(function (b) { return { id: b, rotulo: "#" + b }; }) },
             { id: "i:iso", rotulo: "Isolamento", tipo: "lista", valor: c.iso, opcoes: [{ id: "sem", rotulo: "Sem" }, { id: "colada", rotulo: "Manta colada" }] });
-        } else trac.push({ id: "i:dn", rotulo: "Diâmetro (DN)", unidade: "mm", tipo: "lista", valor: String(c.dn), opcoes: M.dns.map(function (d) { return { id: String(d), rotulo: "DN " + d }; }) });
+        } else trac.push({ id: "i:dn", rotulo: "Diâmetro (DN)", unidade: "mm", tipo: "lista", valor: escT ? escT.dn.valor : String(c.dn), opcoes: escT ? escT.dn.opcoes : M.dns.map(function (d) { return { id: String(d), rotulo: "DN " + d }; }) });
         if (M.pns) trac.push({ id: "i:pn", rotulo: "Classe de pressão", tipo: "lista", valor: c.pn, opcoes: M.pns.map(function (x) { return { id: x, rotulo: "PN " + x }; }) });
         if (M.classes) trac.push({ id: "i:classe", rotulo: "Classe", tipo: "lista", valor: c.classe, opcoes: M.classes.map(function (x) { return { id: x, rotulo: "Classe " + x }; }) },
           { id: "i:iso", rotulo: "Isolamento", tipo: "lista", valor: c.iso, opcoes: [{ id: "sem", rotulo: "Sem" }, { id: "com", rotulo: "Com" }] });
@@ -2777,7 +2878,7 @@
         trac.push({ id: "i:aplicacao", rotulo: "Aplicação", tipo: "lista", valor: c.aplicacao, opcoes: [{ id: "", rotulo: "Automática (vertical/horizontal)" }].concat(Object.keys(apls).map(function (k) { return { id: k, rotulo: apls[k] }; })) });
         trac.push(ro("i:norma", "Norma do produto", M.norma));
         secoes.push({ nome: "Traçado", params: trac });
-        var cota = [{ id: "i:cota", rotulo: "Altura de trabalho (do nível)" + (c.cotaAuto && S.gravidade ? " — automática" : ""), unidade: "m", tipo: "numero", passo: "0.05", valor: c.cotaAuto && S.gravidade ? this.alturaTrabalho(false) : c.cota },
+        var cota = [{ id: "i:cota", rotulo: "Altura de trabalho (do nível)" + (c.cotaAuto && S.gravidade ? " — automática" : ""), unidade: "m", tipo: "numero", passo: "0.05", valor: c.ferramenta === "tubo" ? this.cotaMostrada() : (c.cotaAuto && S.gravidade ? this.alturaTrabalho(false) : c.cota) },
           { id: "i:angulo", rotulo: "Ângulo do traço", tipo: "lista", valor: c.angulo || "orto45", opcoes: [{ id: "orto45", rotulo: "90° e 45° (padrão)" }, { id: "orto", rotulo: "Só 90°" }, { id: "livre", rotulo: "Livre (qualquer direção)" }] }];
         /* P8: sem a prévia hidro, a linha do master (cota inicial; o traço do master não trava ângulo) */
         if (!this._previaHidro()) cota = [{ id: "i:cota", rotulo: "Cota inicial (do nível)", unidade: "m", tipo: "numero", passo: "0.05", valor: c.cota }];
@@ -2811,7 +2912,7 @@
         onMudar: function (id, valor) { self.mudarCfg(id, valor); return self.esquemaFerramenta(); }
       };
     },
-    pintarProps: function () { try { if (global.BimShell && BimShell.pintarProps && this.cfg) { this._esqProps = this.esquemaFerramenta(); BimShell.pintarProps(this._esqProps); } } catch (e) {} },
+    pintarProps: function () { try { if (global.BimShell && BimShell.pintarProps && this.cfg) { this._esqProps = this.esquemaFerramenta(); BimShell.pintarProps(this._esqProps); } } catch (e) {} try { if (this.cfg && global.BimBarraOpcoes && BimBarraOpcoes.pintarInst) BimBarraOpcoes.pintarInst(); } catch (eB) {} },
     /* PARTIR O TUBO NAS CONEXÕES: grava o parâmetro no modelo (op instOpcao) */
     opcaoPartir: function (ligada) {
       var ctx = this._ctx(), P = global.BimInstPartir; if (!ctx || !P) return false;
@@ -2836,11 +2937,21 @@
          a igualdade numérica bastava e o esgoto seguinte, com o DN 100 escolhido à mão, saía DN 50 */
       if (k === "sistema" || k === "material" || k === "dn") this._dnTomada = null;
       if (k === "partir") { this.opcaoPartir(valor !== "nao"); return; }
+      /* a escolha feita ANTES do clique vale para os próximos traços; no meio do traço, só para ele (o próximo volta a seguir o tubo clicado) */
+      var ctxS = this._ctx(), solto = c.ferramenta === "tubo" && !(ctxS && ctxS.edit && ctxS.edit.p1);
+      if (k === "sistema" && valor === "auto") { c.sisEsc = false; this.dica(); return; }
+      if (k === "dn" && valor === "auto") { c.dnEsc = 0; this.dica(); return; }
+      if (k === "sistema" && solto && I.SISTEMAS[valor]) c.sisEsc = true;
+      if (k === "dn" && solto) {
+        c.dnEsc = num(valor, 0);
+        if (arrL(I.MATERIAIS[c.material] && I.MATERIAIS[c.material].dns).indexOf(c.dnEsc) < 0 && this.automatico()) { status("DN " + c.dnEsc + " escolhido: vale quando você clicar num tubo que tem esse DN."); return; }
+      }
       if (k === "sistema") {
         var S = I.SISTEMAS[valor]; if (!S) return;
         c.sistema = valor;
         if (c.ferramenta !== "peca") {
           if (S.materiais.indexOf(c.material) < 0) { c.material = S.material; c.dn = I.MATERIAIS[c.material].dn; }
+          if (c.dnEsc && arrL(I.MATERIAIS[c.material].dns).indexOf(c.dnEsc) >= 0) c.dn = c.dnEsc; else c.dnEsc = 0;
           c.cota = COTA_PADRAO[valor]; c.aplicacao = ""; c.cotaAuto = !!S.gravidade && this._previaHidro();
           c.inclinacao = this.inclinacaoDn(valor, c.dn);
         } else if (I.PECAS[c.peca].sistemas.indexOf(valor) < 0) c.peca = Object.keys(I.PECAS).filter(function (p) { return I.PECAS[p].sistemas.indexOf(valor) >= 0; })[0];
@@ -2974,7 +3085,8 @@
       var PAP = { IFCVALVE: "acessorio" };
       /* o SISTEMA de cada malha (15/11/2026): a conexão não tem o sistema no nome e caía em "outros" na foto das pranchas (saía translúcida como louça, sem o marrom/branco) */
       var sisId = {}; ["trechos", "conexoes", "pecas", "acessorios"].forEach(function (g) { (R && R[g] || []).forEach(function (x) { if (x && x.id != null && x.sistema) sisId[String(x.id)] = x.sistema; }); });
-      out.forEach(function (el) { if (el.marcador) return; var pp = PAP[el.ifc] || (/SEGMENT$/.test(el.ifc || "") ? "tubo" : (/FITTING$/.test(el.ifc || "") ? "conexao" : "peca")), ss = sisId[String(el.id)] || null; el.malhas.forEach(function (mm) { mm.userData.instPapel = pp; mm.userData.instTr = String(el.id); if (ss) mm.userData.instSis = ss; }); });
+      var pcId = {}; ((R && R.pecas) || []).forEach(function (x) { if (x && x.id != null) pcId[String(x.id)] = String(x.peca || ""); });   /* QUAL peça é (caixa de inspeção, ralo…): a foto da prancha deixa a caixa transparente (js/bim.js _fotoIso) */
+      out.forEach(function (el) { if (el.marcador) return; var pp = PAP[el.ifc] || (/SEGMENT$/.test(el.ifc || "") ? "tubo" : (/FITTING$/.test(el.ifc || "") ? "conexao" : "peca")), ss = sisId[String(el.id)] || null; el.malhas.forEach(function (mm) { mm.userData.instPapel = pp; mm.userData.instTr = String(el.id); if (ss) mm.userData.instSis = ss; if (pcId[String(el.id)]) mm.userData.instPeca = pcId[String(el.id)]; }); });
       try { this._malhasReferencia(st, THREE).forEach(function (x) { out.push(x); }); } catch (eRf) {}   /* F3: a linha de referência (marcador) */
       this._ultimaRede = R;
       return out;
@@ -3434,7 +3546,9 @@
         else if (gp) {
           /* pendências finais (18/10/2026): a caixa de 0,60 m é de ALVENARIA ou de CONCRETO (a tampa de concreto ou o tampão de ferro) */
           var matCx = gp.tipoCaixa === "alvenaria" ? "alvenaria" : (gp.tipoCaixa === "premoldado" ? "concreto" : "pvc_esgoto");
-          ms = gp.partes.map(function (pt) { return self._malhaG(THREE, pt.malha, self._matPeca(THREE, matCx, k.sistema, pt.papel === "puxador" ? "ferro" : (pt.papel === "grelha" || pt.papel === "ferro" || pt.papel === "tampaConcreto" ? pt.papel : "corpo"), null, true)); });
+          /* a caixa da TIGRE sai na cor do produto: corpo cinza-azulado e tampa preta (a foto da ficha), em qualquer modo de cor */
+          if (gp.tipoCaixa === "tigre") ms = gp.partes.map(function (pt) { var mT = self._malhaG(THREE, pt.malha, self._mat(THREE, pt.papel === "grelha" ? 0x2b2d30 : 0x5a687a)); mT.userData.corProduto = true; return mT; });
+          else ms = gp.partes.map(function (pt) { return self._malhaG(THREE, pt.malha, self._matPeca(THREE, matCx, k.sistema, pt.papel === "puxador" ? "ferro" : (pt.papel === "grelha" || pt.papel === "ferro" || pt.papel === "tampaConcreto" ? pt.papel : "corpo"), null, true)); });
         }
         else if (P.sistemas[0] === "eletrica" && (ms = self._caixaFam(k, famAval, THREE))) { /* eletrica-v2: caixa da família */ }
         else {
@@ -3583,7 +3697,7 @@
           var itCx = I.itemPeca(k);
           titulo = itCx.nome || P.nome;
           pk.push({ id: "ik:tipoCaixa", rotulo: "Tipo da caixa", tipo: "lista", valor: k.tipoCaixa, opcoes: Object.keys(P.tipos).map(function (x) { return { id: x, rotulo: P.tipos[x] }; }) });
-          if (k.tipoCaixa !== "pvc300") pk.push({ id: "ik:tampa", rotulo: "Tampa", tipo: "lista", valor: k.tampa, opcoes: Object.keys(P.tampas).map(function (x) { return { id: x, rotulo: P.tampas[x] }; }) });
+          if (k.tipoCaixa !== "pvc300" && k.tipoCaixa !== "tigre") pk.push({ id: "ik:tampa", rotulo: "Tampa", tipo: "lista", valor: k.tampa, opcoes: Object.keys(P.tampas).map(function (x) { return { id: x, rotulo: P.tampas[x] }; }) });
           pk.push(ro("ik:prof", "Profundidade (tampa → fundo)", fmt(k.prof, 2) + " m"));
           if (itCx.composicoes) sp = itCx.composicoes.length > 1 ? { status: "ok", codigo: itCx.composicoes.map(function (c) { return c.codigo + (c.qtd != null && c.unidadeQto === "m" ? " (" + fmt(c.qtd, 2) + " m)" : ""); }).join(" + "), unidade: "UN", descricao: itCx.composicoes.map(function (c) { return c.descricao; }).join(" + "), alternativas: 0 } : itCx.composicoes[0];
           else { var rmCx = I.refMercado(itCx); sp = { status: "pendente", motivo: itCx.semTabela + (rmCx ? " — " + rmCx.texto + ": R$ " + fmt(rmCx.valor, 2) : "") }; }

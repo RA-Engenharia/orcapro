@@ -674,7 +674,7 @@
       var ys = [inv[n.key]]; (filhosDe[n.key] || []).forEach(function (f) { ys.push(entrada[f.key]); });
       var yMin = Math.min.apply(null, ys), prof = r4(yTampa - yMin + raio + geo(C.par, "folgaBaldrame") * 2);   // hid:ok fundo da caixa: 5 cm abaixo da geratriz de baixo, 2 × a folga do baldrame
       [n.origem].concat(arr(n.extras)).forEach(function (f0) { if (f0 && f0.tipo === "pe") prof = Math.max(prof, r4(yTampa - f0.yPe + raio + geo(C.par, "folgaBaldrame") * 2)); });
-      var pecaOp = { op: "peca", id: n.id, peca: "caixa_inspecao", sistema: "pluvial", x: n.x, y: yTampa, z: n.z, prof: prof, tipoCaixa: C.par.tipoCaixa || "alvenaria", tampa: C.par.tampa === "ferro" ? "ferro" : "concreto", nome: n.nome };
+      var pecaOp = { op: "peca", id: n.id, peca: "caixa_inspecao", sistema: "pluvial", x: n.x, y: yTampa, z: n.z, prof: prof, tipoCaixa: C.par.tipoCaixa && C.par.tipoCaixa !== "tigre" ? C.par.tipoCaixa : "alvenaria", tampa: C.par.tampa === "ferro" ? "ferro" : "concreto", nome: n.nome };
       ops.push(pecaOp);
       res.caixas.push({ id: n.id, nome: n.nome, tipo: n.tipo, x: n.x, z: n.z, yTampa: yTampa, prof: prof, invert: inv[n.key], origem: n.origem ? [n.origem.id].concat(arr(n.extras).map(function (x) { return x.id; })) : null });
     });

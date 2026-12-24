@@ -514,9 +514,12 @@
       if (!alvo && !extras.length) return false;
       var m = d.createElement("div"); m.className = "rv-menu-doc bsi-menu"; m.setAttribute("data-bsi", "menu"); m.setAttribute("role", "menu");
       var h = "";
+      function htmlExtra(it, i) { return '<div class="bsi-item" role="menuitem" tabindex="-1" data-bsi-extra="' + i + '"' + (it.id ? ' data-rv-menu-item="' + esc(it.id) + '"' : "") + ">" + esc(it.rotulo) + "</div>"; }
       if (alvo) {
         var crs = criterios(alvo, itens), alvosN = this.alvos().length || 1;
         h += '<div class="bsi-cab" data-bsi="cab">' + esc(alvo.nome || alvo.catNome) + (alvo.tipoNome ? ' <span class="bsi-fraco">· ' + esc(alvo.tipoNome) + "</span>" : "") + "</div>";
+        /* o item de quem conhece a peça (ex.: "Detalhamento da peça…" do hidro) abre a lista; os demais extras seguem no fim */
+        extras.forEach(function (it, i) { if (it.topo) h += htmlExtra(it, i); });
         h += '<div class="bsi-item bsi-temsub" data-bsi="sub" role="menuitem" aria-haspopup="true" tabindex="-1">Selecionar todas as instâncias <span class="bsi-seta">▸</span><div class="bsi-sub" data-bsi="submenu" role="menu">';
         crs.forEach(function (c) {
           h += '<div class="bsi-crit" data-bsi-crit="' + c.k + '"><div class="bsi-crit-nome">' + esc(c.rotulo) + ' <span class="bsi-fraco">· ' + esc(c.valor) + "</span></div>" +
@@ -556,13 +559,17 @@
           h += '<div class="bsi-item' + (c.off ? " bsi-off" : "") + '" role="menuitem" tabindex="-1" data-bsi-acao="' + c.a + '"' + (c.off ? ' aria-disabled="true"' : "") + ">" + esc(c.r) + (c.n > 1 ? " <b>(" + c.n + ")</b>" : "") + (c.tecla ? '<span class="bsi-tecla">' + c.tecla + "</span>" : "") + "</div>";
         });
       }
-      if (extras.length) h += (alvo ? '<div class="bsi-sep"></div>' : "") + extras.map(function (it, i) { return '<div class="bsi-item" role="menuitem" tabindex="-1" data-bsi-extra="' + i + '"' + (it.id ? ' data-rv-menu-item="' + esc(it.id) + '"' : "") + ">" + esc(it.rotulo) + "</div>"; }).join("");
+      var noFim = extras.map(function (it, i) { return alvo && it.topo ? "" : htmlExtra(it, i); }).join("");
+      if (noFim) h += (alvo ? '<div class="bsi-sep"></div>' : "") + noFim;
       m.innerHTML = h;
       d.body.appendChild(m);
       var r = m.getBoundingClientRect(), W = global.innerWidth || 1200, H = global.innerHeight || 800;
       var L = Math.max(4, Math.min(x, W - r.width - 6)), T = Math.max(4, Math.min(y, H - r.height - 6));
       m.style.left = L + "px"; m.style.top = T + "px";
       if (L + r.width + 330 > W) m.classList.add("bsi-sub-esq");
+      /* mais comandos do que cabem na tela: o menu rola (css .bsi-alto) */
+      var alto = m.scrollHeight > m.clientHeight + 1;
+      if (alto) m.classList.add("bsi-alto");
       var mm = { el: m, alvo: alvo ? alvo.uid : null, vista: vista };
       mm.fora = function (ev) { if (!m.contains(ev.target)) self.fecharMenu(); };
       mm.tecla = function (ev) { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); self.fecharMenu(); } };
@@ -577,14 +584,22 @@
           self.fecharMenu(); self.selecionarPor(mm.alvo, ks[0], ks[1], vista, !!(ev.ctrlKey || ev.metaKey)); return;
         }
         var sub = t.closest ? t.closest('[data-bsi="sub"]') : null;
-        if (sub && !(t.closest && t.closest('[data-bsi="submenu"]'))) { sub.classList.toggle("bsi-aberto"); return; }
+        if (sub && !(t.closest && t.closest('[data-bsi="submenu"]'))) { sub.classList.toggle("bsi-aberto"); porSub(); return; }
         var ac = t.closest ? t.closest("[data-bsi-acao]") : null;
         if (ac) { if (ac.classList.contains("bsi-off")) return; self.fecharMenu(); self.acao(ac.getAttribute("data-bsi-acao"), mm.alvo); return; }
         var ex = t.closest ? t.closest("[data-bsi-extra]") : null;
         if (ex) { var it = extras[+ex.getAttribute("data-bsi-extra")]; self.fecharMenu(); if (it && typeof it.fn === "function") it.fn(); }
       };
       var subEl = m.querySelector('[data-bsi="sub"]');
-      if (subEl) subEl.addEventListener("mouseenter", function () { subEl.classList.add("bsi-aberto"); });
+      /* no menu que rola o submenu é "fixed": acompanha a linha dele e não passa da tela */
+      function porSub() {
+        var s = alto && subEl ? subEl.querySelector('[data-bsi="submenu"]') : null; if (!s || !subEl.classList.contains("bsi-aberto")) return;
+        var q = m.getBoundingClientRect(), l = subEl.getBoundingClientRect(), k = s.getBoundingClientRect();
+        s.style.left = Math.max(4, m.classList.contains("bsi-sub-esq") ? q.left - k.width : q.right) + "px";
+        s.style.top = Math.max(4, Math.min(l.top - 5, H - k.height - 6)) + "px";
+      }
+      if (alto) m.addEventListener("scroll", porSub);
+      if (subEl) subEl.addEventListener("mouseenter", function () { subEl.classList.add("bsi-aberto"); porSub(); });
       return true;
     },
     _algoOculto: function () { var b = B(); try { return !!(b && b.algoOculto && b.algoOculto()); } catch (e) { return false; } },

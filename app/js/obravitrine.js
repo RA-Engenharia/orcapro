@@ -568,14 +568,14 @@
     ".ov-crono-cab{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0 0 14px}" +
     ".ov-crono-cab p{margin:0;font-size:var(--t-peq,13px);color:var(--ov-fraco,#b9c9d9)}" +
     ".ov-crono-cab b{color:var(--ov-texto,#fff);font-weight:var(--p-medio,500)}" +
-    ".ov-ficha .ov-papel{background:#fff;color:#111d2b;border-radius:var(--raio-lg,14px);padding:16px 18px;color-scheme:light;overflow-x:auto;" +
-      "--navy:#0f2740;--navy-2:#15324f;--aco:#0d6ebd;--aco-claro:#3d92cb;--verde:#15803d;--verde-claro:#1a9c4b;--vermelho:#d61f26;--amarelo:#aa6200;" +
-      "--bg:#f4f7fb;--surface:#fff;--surface-2:#eef2f7;--surface-3:#e5ecf4;--linha:#c9d6e4;--linha-forte:#7e95aa;--texto:#111d2b;--texto-fraco:#516375;" +
-      "--faixa-sub:#f3f6f9;--tot-fundo:#0f2740}" +
-    ".ov-ficha .ov-papel h1,.ov-ficha .ov-papel h2,.ov-ficha .ov-papel h3,.ov-ficha .ov-papel h4{color:#111d2b}" +
-    ".ov-ficha .ov-papel .muted,.ov-ficha .ov-papel small{color:#516375}" +
+    ".ov-ficha .ov-papel{background:#fff;color:#0a1d39;border-radius:var(--raio-lg,14px);padding:16px 18px;color-scheme:light;overflow-x:auto;" +
+      "--navy:#0a1d39;--navy-2:#142d52;--aco:#1463c6;--aco-claro:#3a88ff;--verde:#00753a;--verde-claro:#009c46;--vermelho:#b3261e;--amarelo:#7d5b00;" +
+      "--bg:#f5f8fb;--surface:#fff;--surface-2:#f1f5f9;--surface-3:#e6edf5;--linha:#d4dfea;--linha-forte:#7889a3;--texto:#0a1d39;--texto-fraco:#44546a;" +
+      "--faixa-sub:#f6f9fc;--tot-fundo:#0a1d39}" +
+    ".ov-ficha .ov-papel h1,.ov-ficha .ov-papel h2,.ov-ficha .ov-papel h3,.ov-ficha .ov-papel h4{color:#0a1d39}" +
+    ".ov-ficha .ov-papel .muted,.ov-ficha .ov-papel small{color:#44546a}" +
     ".ov-crono-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px 22px;margin:10px 0 0}" +
-    ".ov-crono-kpis dt{font-size:12px;color:var(--texto-fraco,#516375)}" +
+    ".ov-crono-kpis dt{font-size:12px;color:var(--texto-fraco,#44546a)}" +
     ".ov-crono-kpis dd{margin:2px 0 0;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}" +
     ".ov-crono-aviso{margin:0;font-size:12.5px;color:#6b4200;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.4);border-radius:8px;padding:6px 10px}" +
     ".ov-vinc{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:4px}" +
@@ -776,15 +776,17 @@
    * lados, as setas pulam uma página, e o card é só a foto e o nome.
    * --------------------------------------------------------------- */
 
-  /* A seta é o LOGO da OrçaPRO: as três barras sobem da esquerda para a
-     direita, então ele já aponta para a frente; espelhado (no css), aponta
-     para trás. Sem gradiente com id: o mesmo svg entra várias vezes na
-     tela, e id repetido faz o segundo desenho herdar a pintura do primeiro. */
+  /* A seta é o LOGO da OrçaPRO (23/12/2026: três barras em volume, visão de cima em ângulo): as barras sobem da
+     esquerda para a direita, então ele já aponta para a frente; espelhado (no css), aponta para trás. Versão de
+     uma cor (marca .../OrçaPRO/simbolo-uma-cor.svg) com cada barra numa classe, para o css tingir a última de azul.
+     Sem gradiente com id: o mesmo svg entra várias vezes na tela, e id repetido faz o segundo desenho herdar a
+     pintura do primeiro. */
   var MARCA = '<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">' +
-    '<rect class="ov-marca-fundo" x="4" y="4" width="92" height="92" rx="24"/>' +
-    '<rect class="ov-b1" x="23.4" y="56.2" width="13.3" height="18.0" rx="3.5"/>' +
-    '<rect class="ov-b2" x="43.4" y="43.0" width="13.3" height="31.2" rx="3.5"/>' +
-    '<rect class="ov-b3" x="63.3" y="29.7" width="13.3" height="44.5" rx="3.5"/></svg>';
+    '<rect class="ov-marca-fundo" x="4" y="4" width="92" height="92" rx="22"/>' +
+    '<g transform="translate(50 50) scale(.142) translate(-256 -256)">' +
+    '<path class="ov-b1" d="M188.2 327.8 110.8 366.5V491L188.2 452.3Z"/>' +
+    '<path class="ov-b2" d="M294.7 177.1 217.3 215.8V437.7L294.7 399Z"/>' +
+    '<path class="ov-b3" d="M401.2 345.8V21L323.8 59.7V384.5Z"/></g></svg>';
   ObraVitrine.MARCA = MARCA;
 
   /* O card: a foto e o nome, mais nada. `m` é o que ObraVitrine.montar

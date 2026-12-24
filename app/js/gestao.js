@@ -1738,7 +1738,7 @@
         + ".app.foco > .sidebar .sb-nav > .sb-item{overflow:hidden}"
         + "}"
         + "</style>";
-      return '<div class="sb-top"><svg width="34" height="34" viewBox="0 0 512 512"><defs><linearGradient id="sbg" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#2d6a9c"/><stop offset="1" stop-color="#143a5e"/></linearGradient></defs><path d="M504 256 L504 354 L502 385 L500 407 L496 425 L492 440 L486 452 L480 463 L472 472 L463 480 L452 486 L440 492 L425 496 L407 500 L385 502 L354 504 L256 504 L158 504 L127 502 L105 500 L87 496 L72 492 L60 486 L49 480 L40 472 L32 463 L26 452 L20 440 L16 425 L12 407 L10 385 L8 354 L8 256 L8 158 L10 127 L12 105 L16 87 L20 72 L26 60 L32 49 L40 40 L49 32 L60 26 L72 20 L87 16 L105 12 L127 10 L158 8 L256 8 L354 8 L385 10 L407 12 L425 16 L440 20 L452 26 L463 32 L472 40 L480 49 L486 60 L492 72 L496 87 L500 105 L502 127 L504 158 Z" fill="url(#sbg)"/><path d="M502 256 L502 353 L500 384 L498 406 L494 424 L490 438 L484 450 L478 461 L470 470 L461 478 L450 484 L438 490 L424 494 L406 498 L384 500 L353 502 L256 502 L159 502 L128 500 L106 498 L88 494 L74 490 L62 484 L51 478 L42 470 L34 461 L28 450 L22 438 L18 424 L14 406 L12 384 L10 353 L10 256 L10 159 L12 128 L14 106 L18 88 L22 74 L28 62 L34 51 L42 42 L51 34 L62 28 L74 22 L88 18 L106 14 L128 12 L159 10 L256 10 L353 10 L384 12 L406 14 L424 18 L438 22 L450 28 L461 34 L470 42 L478 51 L484 62 L490 74 L494 88 L498 106 L500 128 L502 159 Z" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3"/><g><path d="M120 306 L120 372 Q120 380 128 380 L180 380 Q188 380 188 372 L188 306 Q188 288 170 288 L138 288 Q120 288 120 306 Z" fill="#fff" fill-opacity=".42"/><path d="M222 238 L222 372 Q222 380 230 380 L282 380 Q290 380 290 372 L290 238 Q290 220 272 220 L240 220 Q222 220 222 238 Z" fill="#fff" fill-opacity=".78"/><path d="M324 170 L324 372 Q324 380 332 380 L384 380 Q392 380 392 372 L392 170 Q392 152 374 152 L342 152 Q324 152 324 170 Z" fill="#3ccf73"/><path d="M402 72 C408 100 408 100 436 106 C408 112 408 112 402 140 C396 112 396 112 368 106 C396 100 396 100 402 72 Z" fill="#9be7af"/></g></svg>' +
+      return '<div class="sb-top">' + ((typeof UI !== "undefined" && UI.marcaOrca) ? UI.marcaOrca(34) : "") +
         /* a marca por extenso mora AQUI desde 14/12/2026 (o topo começa na busca). Recolhida, sobra só o quadrado. A versão não aparece: fica em Ajuda → Sobre (css/visual.css, M3). */
         '<span class="sb-marca">' + ((typeof CONFIG !== "undefined" && CONFIG.marca && CONFIG.marca.logoTexto) ? CONFIG.marca.logoTexto : "OrçaPRO") + "</span></div>" +
         est + (comSecoes ? "" : '<div class="sb-lbl">Módulos</div>') + '<nav class="sb-nav" aria-label="Módulos">' + itens + mais
@@ -10707,7 +10707,7 @@
         return true;
       };
       reg["nova-vista"] = function () { self._bimVxNova(); return true; };
-      reg["lado-a-lado"] = function (e) { self._bimVxEst().lado = !!e.ligado; self._bimVxLayout(); return true; };
+      reg["lado-a-lado"] = function (e) { self._bimVxEst().lado = !!e.ligado; self._bimVxEst().max = null; self._bimVxLayout(); return true; };
       reg["tamanho-ui"] = function () {
         var seq = [1, 0.9, 0.8, 1.1], a = BimShell.escalaUi(), i = 0;
         for (var k = 0; k < seq.length; k++) if (Math.abs(seq[k] - a) < 0.01) i = k;
@@ -11016,6 +11016,16 @@
       };
       reg["max-3d"] = function () { self.acao("bim-max", {}); return true; };
       reg["janela-3d"] = function () { self.acao("bim-3d-janela", {}); return true; };
+      /* CÉU (24/12/2026): um clique mostra o céu com nuvens atrás do modelo; outro clique volta ao fundo de antes (js/bimfundo.js) */
+      reg.ceu = function (e) {
+        var b = B(); if (!b || !b.fundo) return false;
+        var F = window.BimFundo, antes = b.fundo(), on = e && typeof e.ligado === "boolean" ? e.ligado : !(F && F.ceu(antes));
+        if (on) { if (!F.ceu(antes)) self._bimFundoAntes = antes; b.fundo(F.ceu(antes) ? antes : "nuvens"); }
+        else b.fundo(F.ceu(self._bimFundoAntes) ? "padrao" : (self._bimFundoAntes || "padrao"));
+        self._bimFundoSinc();
+        BimShell.status(on ? "Céu com nuvens ligado. Fim de tarde: Propriedades › Gráficos › Fundo." : "Céu desligado.");
+        return true;
+      };
       reg.grade = function (e) {
         var b = B(); if (!b || !b.grade) return false;
         var on = b.grade(!!e.ligado);
@@ -11042,7 +11052,7 @@
       };
       try {
         /* o estado inicial dos dois "alterna" novos vem do que está na tela */
-        var _bg = B(); BimRibbon.setAtivo("grade", !(_bg && _bg.grade && _bg.grade() === false));
+        var _bg = B(); self._bimFundoSinc();
         BimRibbon.setAtivo("contorno-linhas", !!(_bg && _bg.linhasContorno && _bg.linhasContorno()));
         BimRibbon.setAtivo("pele-revit", !!(BimShell.pele && BimShell.pele()));
       } catch (eNv) {}
@@ -11091,6 +11101,8 @@
       try { if (window.HidKitUI && HidKitUI.registrar) HidKitUI.registrar(reg, window.BimRibbon); } catch (eHk) {}
       /* EMBREVE (09/10/2026): Igualar tipo, Plano de trabalho e Graute e armadura saem do "em breve" — js/bimembreveui.js (sem a prévia do modelador, sai na hora) */
       try { if (window.BimEmBreveUI) BimEmBreveUI.registrar(reg, self); } catch (eEmb) {}
+      /* ALVENARIA ESTRUTURAL (24/12/2026): Alvenaria › Paginação › Calcular alvenaria — cálculo, memorial e caderno de montagem (js/alvestruturalui.js) */
+      try { if (window.AlvEstruturalUI) AlvEstruturalUI.registrar(reg, self); } catch (eAlvE) {}
       /* RENDER (09/10/2026): Vista › Apresentação › Render — render físico (path tracing) a partir do modelo; js/bimrender.js (sem a prévia do modelador, sai na hora) */
       try { if (window.BimRender) BimRender.registrar(reg, self); } catch (eRender) {}
       /* NATIVBIM CENA (23/10/2026): Vista › Apresentação › NativBIM Cena — o módulo de apresentação ao vivo; js/bimcenaui.js */
@@ -11657,6 +11669,8 @@
         try { if (window.HidKitUI && HidKitUI.itensMenu && window.BimPrevia && BimPrevia.hidro && BimPrevia.hidro()) itNiv = itNiv.concat(HidKitUI.itensMenu({ ev: ev, ponto: extra.pontoPlanta || null, uid: sob || uid })); } catch (eTa) {}
         /* SUBIR/DESCER TRECHO (06/11/2026, js/hidsubirtuboui.js): no tubo horizontal do hidro — "Subir trecho…" / "Descer trecho…" */
         try { if (window.HidSubirTuboUI && HidSubirTuboUI.itensMenu) itNiv = itNiv.concat(HidSubirTuboUI.itensMenu({ uid: sob || uid })); } catch (eSt) {}
+        /* DETALHAMENTO DA PEÇA (24/12/2026, js/hidfichapecaui.js): o primeiro item na conexão, no registro, no tubo, na caixa e na louça */
+        try { if (window.HidFichaPecaUI && HidFichaPecaUI.itensMenu) itNiv = HidFichaPecaUI.itensMenu({ uid: sob || uid }).concat(itNiv); } catch (eFp) {}
         /* SELECIONAR A REDE (01/12/2026, js/hidselredeui.js): trecho, sistema, isolar e trocar sistema no tubo; sistema na caixa, conexão e registro */
         try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) itNiv = itNiv.concat(HidSelRedeUI.itensMenu({ uid: sob || uid })); } catch (eSr) {}
         /* EDITAR TUBO (01/12/2026, js/hideditarui.js): dividir (no ponto clicado), unir, estender, desvio de 45°, alinhar cota e inspeção */
@@ -15683,6 +15697,17 @@
       return [{ nome: "Abertura", params: params }];
     },
     /* Propriedades com nada selecionado = a VISTA ativa */
+    /* os botões "Céu" e "Grade" (fita e barra da vista) seguem o que está na cena, seja qual for a porta usada para trocar */
+    _bimFundoSinc: function () {
+      try {
+        var e = typeof BIM !== "undefined" && BIM.fundoEstado ? BIM.fundoEstado() : null; if (!e) return;
+        BimRibbon.setAtivo("ceu", !!e.ceu); BimRibbon.setAtivo("grade", !!e.grade);
+        var bt = document.querySelector('.rv-vistabar [data-rv-vb="ceu"]'); if (bt) bt.setAttribute("aria-pressed", e.ceu ? "true" : "false");
+        var pf = document.querySelector('[data-rv-p="vista-fundo"]'); if (pf && pf.value !== e.fundo) pf.value = e.fundo;   /* a lista de Propriedades aberta acompanha o botão */
+        var pg = document.querySelector('[data-rv-p="vista-grade"]'); if (pg && pg.type === "checkbox") pg.checked = !!e.grade;
+        if (BimShell.pintarFita) BimShell.pintarFita();
+      } catch (eS) {}
+    },
     _bimPropsVista: function () {
       var self = this, st = this._bimVxEst(), id = st.ativa, v = this._bimVxAchar(id), b = window.BIM;
       if (v && v.tipo === "2d" && this._d2Config()) { var p2 = Bim2D.props(id); if (p2) return p2; }
@@ -15726,7 +15751,7 @@
           try {
             if (pid === "vista-caixa") { on = id === "3d" ? b.caixaCorte(!!valor) : b.vistaCaixaCorte(id, !!valor); BimRibbon.setAtivo("caixa-corte", !!on); }
             if (pid === "vista-orto") { on = id === "3d" ? b.ortogonal(!!valor) : b.vistaOrtogonal(id, !!valor); BimRibbon.setAtivo("ortogonal", !!on); }
-            if (pid === "vista-fundo" && b.fundo) b.fundo(String(valor));
+            if (pid === "vista-fundo" && b.fundo) { b.fundo(String(valor)); if (Gestao._bimFundoSinc) Gestao._bimFundoSinc(); }
             if (pid === "vista-grade" && b.grade) b.grade(valor === true || valor === "true");
             if (pid === "vista-disc" && window.BimFocoUI && BimFocoUI.definirVista) BimFocoUI.definirVista(id, String(valor));
             if (pid === "cc:on" && window.BimCoresCatUI) BimCoresCatUI.mudarVista(id, pid, valor);
@@ -15759,6 +15784,7 @@
       var docs = [{ id: "3d", nome: "{3D}", ativo: st.ativa === "3d", fechavel: false }];
       st.lista.forEach(function (v) { docs.push({ id: v.id, nome: v.nome, ativo: st.ativa === v.id, fora: !!(v.janela && !v.janela.closed) }); });
       if (window.BimShell && BimShell.definirDocs) BimShell.definirDocs(docs, st.lado);
+      try { if (window.BimVistaCab) BimVistaCab.atualizar(); } catch (eCb) {}   /* o nome do cabeçalho segue a vista (renomear, desfazer) */
     },
     _bimVxNova: function () {
       if (!window.BIM || !BIM.vistaNova) return;
@@ -15860,15 +15886,20 @@
       g.setAttribute("data-modo", st.lado ? "lado" : "abas");
       var telas = [].slice.call(g.querySelectorAll(".bim-tela"));
       telas.forEach(function (t) { t.setAttribute("data-ativa", t.getAttribute("data-vista") === st.ativa ? "1" : "0"); });
-      if (st.lado) {
+      /* LADO A LADO COM QUADROS (23/12/2026, js/bimvistacab.js): cada vista com cabeçalho e barra própria, sem vão com 3 vistas, e uma delas
+         maximizada (st.max). `aparece` = as vistas à mostra (null = uma por vez, ou lado a lado com uma vista só). A grade antiga fica de reserva. */
+      var aparece = window.BimVistaCab ? BimVistaCab.montar(g, st) : null;
+      function mostra(id) { return aparece ? aparece.indexOf(id) >= 0 : (st.lado || st.ativa === id); }
+      if (aparece) { g.style.gridTemplateColumns = ""; g.style.gridTemplateRows = ""; }
+      else if (st.lado) {
         var n = Math.max(1, telas.length), cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
         g.style.gridTemplateColumns = "repeat(" + cols + ", minmax(0, 1fr))";
         g.style.gridTemplateRows = "repeat(" + rows + ", minmax(0, 1fr))";
       } else { g.style.gridTemplateColumns = "minmax(0, 1fr)"; g.style.gridTemplateRows = "minmax(0, 1fr)"; }
       try {
         /* ⚠ a vista que não aparece não desenha: GPU de sobra para quem aparece */
-        BIM.principalOculta(!st.lado && st.ativa !== "3d");
-        st.lista.forEach(function (v) { if (v.tipo === "2d" || v.tipo === "folha") return; BIM.vistaVisivel(v.id, !!(v.janela && !v.janela.closed) || st.lado || st.ativa === v.id); });
+        BIM.principalOculta(!mostra("3d"));
+        st.lista.forEach(function (v) { if (v.tipo === "2d" || v.tipo === "folha") return; BIM.vistaVisivel(v.id, !!(v.janela && !v.janela.closed) || mostra(v.id)); });
       } catch (e) {}
       this._bimVxDocs();
       try { BimRibbon.setAtivo("lado-a-lado", st.lado); BimShell.pintarFita(); } catch (e2) {}
@@ -15895,7 +15926,7 @@
     _bimVxFecharTodas: function () {
       var self = this, st = this._bimVxEst();
       st.lista.slice().forEach(function (v) { try { self._bimVxFechar(v.id); } catch (e) {} });
-      st.lista = []; st.ativa = "3d"; st.lado = false;
+      st.lista = []; st.ativa = "3d"; st.lado = false; st.max = null;
       try { this._bimVxLayout(); } catch (e2) {}
     },
     /* uma vista extra numa janela própria (outro monitor): o renderer dela é
@@ -15955,7 +15986,7 @@
     _bimVxAcao: function (a, id) {
       var st = this._bimVxEst();
       if (a === "nova" || a === "duplicar") return this._bimVxNova();
-      if (a === "lado") { st.lado = !st.lado; return this._bimVxLayout(); }
+      if (a === "lado") { st.lado = !st.lado; st.max = null; return this._bimVxLayout(); }
       if (a === "fechar") return this._bimVxFechar(id);
       if (a === "janela") return this._bimVxJanela(id);
       if (a === "focar") { var v = this._bimVxAchar(id); if (v && v.janela && !v.janela.closed) { try { v.janela.focus(); } catch (e) {} } return; }
@@ -27231,7 +27262,7 @@
             '<input type="checkbox" data-rvo="' + k + '"' + (op[k] && disp ? " checked" : "") + (disp ? "" : " disabled") + ' style="margin-top:2px">' +
             '<span><b>' + rot + '</b>' + (dica ? '<br><span style="font-size:11px;color:#8fa3b8">' + dica + '</span>' : '') + '</span></label>';
         };
-        var h = '<div style="background:#0f2740;border:1px solid #24435f;border-radius:16px;max-width:460px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto">' +
+        var h = '<div style="background:#0a1d39;border:1px solid #25364d;border-radius:16px;max-width:460px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b style="font-size:15px">' + I("celular") + ' Abrir o projeto 3D no celular</b><button class="btn sm" data-rv="fechar" title="Fechar">' + I("fechar") + '</button></div>' +
           '<div style="font-size:12px;color:#cbd8e6;line-height:1.5;margin:0 0 8px">Android ou iPhone, <b>com ou sem o OrçaPRO instalado</b>, em qualquer rede: a pessoa lê o QR (ou toca no link que você mandar) e o projeto abre no navegador do celular — com RA do iPhone, RA do Android, pontos de vista, camadas e apontamentos de campo.</div>';
         if (!trava) {
@@ -27500,7 +27531,7 @@
       var ov = document.getElementById("rv-qr-ov"); if (ov) ov.remove();
       ov = document.createElement("div"); ov.id = "rv-qr-ov";
       ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(4,12,22,.86);display:flex;align-items:center;justify-content:center;padding:16px";
-      ov.innerHTML = '<div style="background:#0f2740;border:1px solid #24435f;border-radius:16px;max-width:420px;width:100%;padding:22px;color:#dbe8f5;text-align:center"><div style="font-size:30px">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 15) : '') + '</div><b data-rvp="txt" style="display:block;margin:10px 0">Enviando o modelo pra nuvem…</b><div class="muted" style="font-size:12px">Não feche esta janela.</div></div>';
+      ov.innerHTML = '<div style="background:#0a1d39;border:1px solid #25364d;border-radius:16px;max-width:420px;width:100%;padding:22px;color:#dbe8f5;text-align:center"><div style="font-size:30px">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 15) : '') + '</div><b data-rvp="txt" style="display:block;margin:10px 0">Enviando o modelo pra nuvem…</b><div class="muted" style="font-size:12px">Não feche esta janela.</div></div>';
       document.body.appendChild(ov);
       function setTxt(t) { var e = ov.querySelector('[data-rvp="txt"]'); if (e) e.textContent = t; }
       function falhou(msg, cota) {
@@ -27599,7 +27630,7 @@
       ov = document.createElement("div"); ov.id = "rv-qr-ov";
       ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(4,12,22,.82);display:flex;align-items:center;justify-content:center;padding:16px";
       ov.innerHTML =
-        '<div style="background:#0f2740;border:1px solid #24435f;border-radius:16px;max-width:440px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto">' +
+        '<div style="background:#0a1d39;border:1px solid #25364d;border-radius:16px;max-width:440px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b style="font-size:15px">' + (typeof Icones !== 'undefined' ? Icones.get('nuvem', 15) : '') + ' Projeto 3D — qualquer celular</b><button class="btn sm" data-rv="fechar">' + (typeof Icones !== 'undefined' ? Icones.get('fechar', 15) : '') + '</button></div>' +
         '<div style="background:#fff;border-radius:12px;padding:14px;display:flex;justify-content:center">' + (svg || '<span style="color:#333">QR indisponível</span>') + '</div>' +
         '<div style="font-size:12px;color:#9fb2c8;margin-top:10px;word-break:break-all"><b>Link:</b> ' + Util.esc(url) + '</div>' +
@@ -27649,7 +27680,7 @@
       var ov = document.getElementById("rv-qr-ov"); if (ov) ov.remove();
       ov = document.createElement("div"); ov.id = "rv-qr-ov";
       ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(4,12,22,.82);display:flex;align-items:center;justify-content:center;padding:16px";
-      ov.innerHTML = '<div data-rv="caixa" style="background:#0f2740;border:1px solid #24435f;border-radius:16px;max-width:560px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto"><b>' + I("link") + ' Meus links</b><p style="font-size:12.5px;color:#9fb2c8">Carregando…</p></div>';
+      ov.innerHTML = '<div data-rv="caixa" style="background:#0a1d39;border:1px solid #25364d;border-radius:16px;max-width:560px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto"><b>' + I("link") + ' Meus links</b><p style="font-size:12.5px;color:#9fb2c8">Carregando…</p></div>';
       document.body.appendChild(ov);
       var links = [];
       function nomeObra(id) { try { var o = id ? Store.obter(eid(), "obras", id) : null; return o ? o.nome : ""; } catch (e) { return ""; } }
@@ -27812,7 +27843,7 @@
       var extra = self._rvExtrasDisponiveis();
       var modelos = mods;
       var opDias = function (sel) { return RvNuvem.PLACA_DIAS.map(function (d) { return '<option value="' + d + '"' + (d === sel ? " selected" : "") + '>' + d + ' dias</option>'; }).join("") + '<option value="outro">outro…</option>'; };
-      var caixa = '<div style="background:#0f2740;border:1px solid #24435f;border-radius:16px;max-width:480px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto">' +
+      var caixa = '<div style="background:#0a1d39;border:1px solid #25364d;border-radius:16px;max-width:480px;width:100%;padding:20px;color:#dbe8f5;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:92vh;overflow:auto">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b style="font-size:15px">' + I("obra") + ' Placa da obra</b><button class="btn sm" data-pl="fechar">' + I("fechar") + '</button></div>';
       var h;
       if (!p) {
@@ -33323,7 +33354,7 @@
         '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px">' +
           '<input type="checkbox" id="g-feriado"' + (r.feriado ? " checked" : "") + '> ' +
           'Feriado <span class="muted" style="font-size:11px">— dia que não seria trabalhado não entra em pleito, mesmo com chuva forte. Domingo o sistema já reconhece sozinho.</span></label>' +
-        '<button type="button" class="btn sm" id="g-cl-buscar" style="background:#2e6f9e;color:#fff;margin-bottom:8px">Buscar o clima deste dia</button>' +
+        '<button type="button" class="btn sm" id="g-cl-buscar" style="background:var(--aco);color:var(--sobre-aco);margin-bottom:8px">Buscar o clima deste dia</button>' +
         '<div id="g-cl-res" style="font-size:13px">' + this._climaHtml(r) + '</div>' +
         /* ⚠ ESTES DOIS CAMPOS NÃO EXISTIAM.
          * `RDO.pendenciasDoPleito` cobrava "comparar com a média histórica" e
@@ -36730,7 +36761,7 @@
            conta o total aparecia completo na lista onde se aprova. */
         var nPendR = (r.itens || []).filter(function (i) { return i && (i.pendente || (i.origemOrc && !(Util.num(i.precoRef) > 0))); }).length;
         var perdR = (r.origemOrc && r.origemOrc.orcamentoId && typeof ReqOrcamento !== "undefined" && ReqOrcamento.perdeuCarimbo) ? ReqOrcamento.perdeuCarimbo(r) : null;
-        var reqInfo = (nItens > 1 ? ' <span class="g-pill" style="background:#2e6f9e22;color:#2e6f9e">' + nItens + " itens</span>" : "") + (r.valorEstimado ? ' <span class="muted">· ' + Util.fmtMoeda(r.valorEstimado) + "</span>" : "") +
+        var reqInfo = (nItens > 1 ? ' <span class="g-pill" style="background:#1463c622;--gp-t:#0f4fa3;--gp-td:#8cc6ff">' + nItens + " itens</span>" : "") + (r.valorEstimado ? ' <span class="muted">· ' + Util.fmtMoeda(r.valorEstimado) + "</span>" : "") +
           (nPendR ? ' <span class="g-pill" style="background:#b4530922;color:#b45309" title="' + nPendR + ' item(ns) sem preço — o total está incompleto">valor parcial</span>' : "") +
           /* a requisição gerada do orçamento se identifica na lista: é ela que
              o gerador conta como "já requisitado".

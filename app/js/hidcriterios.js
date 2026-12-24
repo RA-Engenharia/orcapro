@@ -586,6 +586,10 @@
         /* a LIGAÇÃO DO PRÓPRIO APARELHO (a descida atrás da coluna do lavatório, o toco curto): a regra do motor (HidRota) */
         if (Hr && Hr.ligacaoDoProprioAparelho && proprios.length) { var lig = false; try { lig = Hr.ligacaoDoProprioAparelho(v, t, proprios, t.r, G.tolNo / 5); } catch (eL) {} if (lig) return; }   // hid:ok casca de 2 mm
         if (linha && sisV[t.sistema] && (pontoNoVolume(v, t.p1, G.tolNo) || pontoNoVolume(v, t.p2, G.tolNo))) return;
+        /* 24/12/2026: a saída, o extravasor e a limpeza da PRÓPRIA caixa d'água nascem na flange dela e correm para FORA: o volume da caixa é o retângulo em volta do corpo
+           redondo, com a boia e os adaptadores, e a boca fica dentro dele. O tubo que volta para dentro (a ponta final mais perto do centro que a inicial) continua reprovado. */
+        if (v.famId === "hid-caixa-dagua" && String(t.id).indexOf("bar-" + v.id + "-") === 0 && /^(saida|extravasor|limpeza)-/.test(String(t.id).slice(5 + String(v.id).length)) &&
+            Math.hypot(t.p2.x - v.cx, t.p2.z - v.cz) > Math.hypot(t.p1.x - v.cx, t.p1.z - v.cz) - G.tolNo) return;
         /* B2 (05/11/2026, Casa 487: 32 dos 35 PROIBIDOs do TA): a REDE DA PISCINA dentro do PRÓPRIO equipamento — o tubo pisc_* que entra na casa
            de máquinas (o abrigo da bomba e do filtro), na coadeira, no registro em linha — é a ligação, não travessia (PADROES-PROJETO-RA, seção E,
            "falsos positivos conhecidos": a peça e a ponta de tubo ligada a ela). Tubo de OUTRO sistema dentro do equipamento continua PROIBIDO. */

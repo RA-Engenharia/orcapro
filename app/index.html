@@ -46,7 +46,7 @@
   </script>
   <link rel="icon" type="image/svg+xml" href="img/logo-icon.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#0f2740">
+  <meta name="theme-color" content="#0a1d39">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -453,6 +453,11 @@
   <script src="js/bimplano.js"></script>
   <script src="js/bimgraute.js"></script>
   <script src="js/bimembreveui.js"></script>
+  <!-- ALVENARIA ESTRUTURAL (24/12/2026): cálculo, memorial, caderno de montagem e a tela -->
+  <script src="js/alvestrutural.js"></script>
+  <script src="js/alvestruturalmem.js"></script>
+  <script src="js/alvcaderno.js"></script>
+  <script src="js/alvestruturalui.js"></script>
   <script src="js/ifcsaida.js"></script>
   <!-- ENVIAR PARA O SKETCHUP (S1, 29/10/2026): o modelado vira .orcapro-su.json com os atributos de cada peça — motor puro -->
   <script src="js/bimenviarsu.js"></script>
@@ -768,6 +773,9 @@
   <script src="js/hidnormasdados.js"></script>
   <script src="js/hidnormas.js"></script>
   <script src="js/hidpecasdados.js"></script>   <!-- PEÇA COMPLETA: ficha técnica das peças (GERADO por tools/gerar-hid-pecas.js) -->
+  <script src="js/hidfotosdados.js"></script>   <!-- foto, medidas e código do catálogo do fabricante (GERADO por tools/gerar-hid-fotos.py) -->
+  <script src="js/hidfotos.js"></script>
+  <script src="js/hidgaleria.js"></script>   <!-- GALERIA DE ESCOLHA do hidro: a foto do catálogo, as prateleiras e os filtros (motor puro, 23/12/2026) -->
   <script src="js/hidpecas.js"></script>
   <script src="js/hidhidraulica.js"></script>
   <script src="js/hidperda.js"></script>
@@ -841,6 +849,7 @@
   <script src="js/hidisometrico.js"></script>
   <script src="js/hidpranchasedit.js"></script>   <!-- ETAPA 3: o ajuste manual por vista das pranchas do hidro (motor puro): regerar não o apaga -->
   <script src="js/hidpranchasanalista.js"></script>   <!-- V10 (P13): nós críticos, UHC por TQ, quadro de pressões e rede externa das pranchas do hidro (motor puro) -->
+  <script src="js/hidquadro.js"></script>   <!-- o QUADRO DE MATERIAIS das pranchas em cartões: foto do catálogo + bitolas (motor puro) -->
   <script src="js/hidpranchas.js"></script>
   <script src="js/hidpranchaseditui.js"></script>   <!-- ETAPA 3: a camada de edição por cima da folha hidro (viewport, rótulos, câmera, crop, o que se esconde) -->
   <script src="js/hidpranchasui.js"></script>   <!-- GERAR PRANCHAS: a tela de configuração (um clique, memorizada por obra) -->
@@ -870,6 +879,9 @@
   <script src="js/hidsubirtubo.js"></script>   <!-- SUBIR/DESCER TRECHO: o tubo clicado + o restante que precisa subir junto (motor puro) -->
   <script src="js/hidsubirtuboui.js"></script>   <!-- SUBIR/DESCER TRECHO: Propriedades do tubo e botão direito, com a prévia do Traçar -->
   <script src="js/hideditar.js"></script>   <!-- EDITAR TUBO: dividir sem luva, unir, estender até, desvio de 45°, alinhar cota, ponto de inspeção (motor puro, 01/12/2026) -->
+  <script src="js/hidcanto.js"></script>   <!-- APARAR, ESTENDER E PUXAR TUBO: o encontro de dois eixos (motor puro, 22/12/2026) -->
+  <script src="js/hidlados.js"></script>   <!-- ABRIR E FECHAR SAÍDA NA CONEXÃO: joelho → tê → cruzeta e a medida da saída (motor puro, 24/12/2026) -->
+  <script src="js/hidcantoui.js"></script>   <!-- APARAR, ESTENDER E PUXAR TUBO: tracejado e clique na planta, no corte e no 3D -->
   <script src="js/hideditarui.js"></script>   <!-- EDITAR TUBO: painel Editar da aba do tubo e botão direito, com a prévia do Traçar -->
   <script src="js/hidcadtubo.js"></script>   <!-- TUBOS PELAS LINHAS DO DWG: junta pontas, endireita 45°/90°, esgoto escoa para a saída (motor puro, 01/12/2026) -->
   <script src="js/hidcadtuboui.js"></script>   <!-- TUBOS PELAS LINHAS DO DWG: diálogo, escolher linhas na planta e a prévia do Traçar (aba Hidrossanitário) -->
@@ -888,6 +900,8 @@
   <!-- 11/12/2026: estes 7 saíram do grupo bim (J11 do test-hid-integracao: nenhum hid* fora do grupo hidro): seleção/edição do BIM de 14/11, seleção da rede e etiquetas de 01/12, trava de direção de 29/11. O bim.js e o biminstui chamam por global, com guarda. -->
   <script src="js/hidselecao.js"></script>
   <script src="js/hidselecaoui.js"></script>
+  <script src="js/hidfichapeca.js"></script>   <!-- DETALHAMENTO DA PEÇA: foto, medidas, coeficiente e o cálculo daquele nó (motor puro, 24/12/2026) -->
+  <script src="js/hidfichapecaui.js"></script>   <!-- DETALHAMENTO DA PEÇA: a janela e o botão direito -->
   <script src="js/hidselrede.js"></script>   <!-- SELECIONAR A REDE: trecho, sistema, mesmo DN, Tab, trocar sistema (motor puro) -->
   <script src="js/hidselredeui.js"></script>   <!-- SELECIONAR A REDE: aba contextual, botão direito, Tab e atalhos ST/SS -->
   <script src="js/hidetiquetas.js"></script>   <!-- ETIQUETAS DE TUBO E PRUMADA, seta de escoamento e cota de fundo na planta (motor puro) -->
@@ -1016,6 +1030,7 @@
   <script src="js/alvtipos.js"></script>
   <script src="js/alvassentamento.js"></script>
   <script src="js/alvassentamento3d.js"></script>
+  <script src="js/alvplanta.js"></script>   <!-- a fiada vista de cima: blocos e alvéolos na planta 2D (motor puro) -->
   <script src="js/paginacao.js"></script>
   <script src="js/elevacao.js"></script>
   <script src="js/imgplanta.js"></script>
@@ -1037,6 +1052,7 @@
   <!-- P6: registro de ramos do Navegador de projeto (cada módulo registra o seu; o gestao.js só aplica) — antes de quem registra -->
   <script src="js/bimnavegador.js"></script>
   <script src="js/bimcmd.js"></script>
+  <script src="js/iconesbim.js"></script>   <!-- os ícones COLORIDOS do modelador e a marca NativBIM (23/12/2026): antes da casca, que já desenha com eles -->
   <script src="js/bimshell.js"></script>
   <!-- CAIXA DE FERRAMENTAS lateral (16/12/2026): o motor (grupos, caminho na fita) e a tela — clique = o mesmo id da fita -->
   <script src="js/bimcaixa.js"></script>
@@ -1072,6 +1088,7 @@
   <script src="js/bimestilovista.js"></script>   <!-- ESTILO DA VISTA (20/12/2026): o seletor da barra de baixo — modelo de vista, disciplina, V/G e o jeito de desenhar (caderno executivo); motor puro, antes do bimmodelovista -->
   <script src="js/bimmodelovista.js"></script>
   <script src="js/bimvistasui.js"></script>   <!-- frente C: a tela — menu do Navegador, V/G completo, editor de modelos de vista, estilos de objeto e a barra de baixo sensível à vista -->
+  <script src="js/bimvistacab.js"></script>   <!-- O QUADRO DE CADA VISTA lado a lado (23/12/2026): cabeçalho com o nome, escala e controles por vista, distribuição sem vão -->
   <script src="js/familiaui.js"></script>
   <script src="js/familiaimportui.js"></script>
   <script src="js/orcmodeloui.js"></script>

@@ -33,6 +33,7 @@
 }
 .bbo-campo input { width: 4.5em; }
 .bbo-campo select { max-width: 8em; text-overflow: ellipsis; padding-right: 22px; }   /* espaço da seta (12px a 9px da borda) */
+.bbo-campo select[data-bbo^="inst:"] { max-width: 11em; }   /* "Do tubo clicado" inteiro */
 .bbo-campo input:focus-visible, .bbo-campo select:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 0; }
 
 /* liga/desliga (Ortogonal, Snaps, Grade, Encadear) e os botões de forma */

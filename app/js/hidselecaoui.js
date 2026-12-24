@@ -47,9 +47,32 @@
       if (fi && !fi.host && global.BimInstColocar) { out.push({ alca: "girar", icone: "↻", x: fi.x + 0.3, y: fi.y + 0.1, z: fi.z, nome: "Girar 90° (os tubos dos pontos vão junto)", livre: false }); return out; }
       var no = noDe(id);
       if (no && /^(te|juncao)/.test(String(no.tipo))) out.push({ alca: "inverter-ramal", icone: "⇋", x: no.x, y: no.y + 0.15, z: no.z, nome: "Inverter o lado do ramal (" + no.nome + ")", livre: false });
+      if (no && global.HidLados) try { out = out.concat(SU._lados(st, no)); } catch (eL) {}
       return out;
     },
+    /* ABRIR E FECHAR SAÍDA (24/12/2026, js/hidlados.js): em volta da conexão selecionada, o "+" de cada lado que tem peça no catálogo (joelho → tê → cruzeta),
+       o "−" da saída solta e a medida dela. O lado sem peça aparece apagado e, clicado, diz por quê. */
+    _lados: function (st, no) {
+      var L = global.HidLados.lados(st, no, { rede: U() && U()._ultimaRede, avaliar: aval() }), out = [];
+      if (!L.ok) return out;
+      L.saidas.forEach(function (s, i) { out.push({ alca: "lado:" + i, lado: "mais", icone: "+", boca: "lado", x: s.P.x, y: s.P.y, z: s.P.z, dir: s.dir, sistema: no.sistema, livre: false, nome: "Abrir saída: " + s.nome + (s.dns.length > 1 ? ". Depois dá para trocar a medida da saída (" + s.dns.join(", ") + ")" : "") }); });
+      L.recusas.forEach(function (s, i) { out.push({ alca: "semlado:" + i, lado: "nao", icone: "+", boca: "lado", x: s.P.x, y: s.P.y, z: s.P.z, dir: s.dir, sistema: no.sistema, livre: false, nome: s.motivo }); });
+      L.fechar.forEach(function (f) { out.push({ alca: "menos:" + f.trecho, lado: "menos", icone: "−", boca: "lado", x: f.P.x, y: f.P.y, z: f.P.z, dir: f.dir, sistema: no.sistema, livre: false, nome: f.nome, dn: f.dn, dns: f.dns }); });
+      return out;
+    },
+    _acaoLado: function (tipo, uid, valor) {
+      var st = estado(), no = noDe(String(uid || "").replace(/^edit:/, "")), HL = global.HidLados, o = { rede: U() && U()._ultimaRede, avaliar: aval() }, r = null, q = tipo.split(":"), alvo = q.slice(1).join(":"), txt = "";
+      if (!st || !no || !HL) return { ok: false, motivo: "Não achei o nó." };
+      if (q[0] === "lado") { r = HL.abrir(st, no, +alvo, 0, o); if (r.ok) txt = "Virou " + r.nome + ". Siga o tubo pelo \"+\" da ponta dele, ou abra outro lado. Ctrl+Z desfaz."; }
+      else if (q[0] === "menos") { r = HL.fechar(st, no, alvo, o); if (r.ok) txt = "Saída tirada; a conexão voltou a ser a dos tubos que ficaram. Ctrl+Z desfaz."; }
+      else if (q[0] === "dn") { r = HL.mudarSaida(st, no, alvo, valor, o); if (r.ok) txt = "Saída agora em DN " + valor + ". Ctrl+Z desfaz."; }
+      else { var L = HL.lados(st, no, o), rc = L.ok ? L.recusas[+alvo] : null; r = { ok: false, motivo: rc ? rc.motivo : "Este lado não tem peça de catálogo." }; }
+      if (!r.ok) { status(r.motivo); return r; }
+      aplicar(r.op); status(txt); reselecionar(uid, { x: no.x, y: no.y, z: no.z });
+      return r;
+    },
     acao: function (tipo, uid, ev) {
+      if (/^(lado|semlado|menos|dn):/.test(tipo)) return SU._acaoLado(tipo, uid, ev && ev.target ? ev.target.value : null);
       var st = estado(), H = HS(), id = String(uid || "").replace(/^edit:/, ""), r = null, sg = ev && ev.shiftKey ? -1 : 1;
       if (!st || !H) return { ok: false, motivo: "O 3D ainda não abriu." };
       var k = arr((st.instalacoes || {}).pecas).filter(function (x) { return String(x.id) === id; })[0];
@@ -78,7 +101,8 @@
     /* ------------------------------------------------ SNAP VISÍVEL */
     _ult: null, _el: null, _t: 0, _lista: null, _listaSig: null, _cur: null,
     _ativo: function () { var u = U(); try { return !!(u && u._previaHidro && u._previaHidro()); } catch (e) { return false; } },
-    _sistema: function () { var u = U(); return u && u.cfg && u.cfg.ferramenta === "tubo" ? u.cfg.sistema : null; },
+    _sistema: function () { var u = U(); return u && u.cfg && u.cfg.ferramenta === "tubo" ? (u.automatico && u.automatico() ? null : u.cfg.sistema) : null; },   /* null = o Tubo no automático: o encaixe é de qualquer tubo */
+    _filtro: function (sis) { var u = U(), M = global.HidMao, aut = !sis && u && u.automatico && u.automatico(); return { sistema: sis, sistemas: aut && M && M.sistemasTubo ? M.sistemasTubo() : null, prefere: aut ? u.cfg.sistema : null }; },
     _sobreVista: function (ev) {
       var t = ev && ev.target; if (!t || !t.closest) return false;
       var tela = t.closest('.bim-tela[data-ativa="1"]'); if (!tela) return false;
@@ -90,10 +114,11 @@
       var now = Date.now(); if (now - self._t < 40) return; self._t = now;
       var st = estado(), H = HS(), K = global.BimInstCon; if (!st || !H || !K || !K._projetor) { self.esconder(); return; }
       /* revisão A3: a lista se refaz quando QUALQUER geometria muda (arrastar um tubo, girar uma peça), não só a contagem */
-      var sis = self._sistema(), sig = sis + "|" + self._assinatura(st);
-      if (self._listaSt !== st || self._listaSig !== sig) { self._lista = H.encaixes(st, aval(), { sistema: sis }); self._listaSt = st; self._listaSig = sig; }
-      var e = H.encaixeTela(st, aval(), K._projetor(), self._cur, { lista: self._lista, sistema: sis, tol: 12 });
+      var sis = self._sistema(), fil = self._filtro(sis), sig = sis + "|" + !!fil.sistemas + "|" + self._assinatura(st);
+      if (self._listaSt !== st || self._listaSig !== sig) { self._lista = H.encaixes(st, aval(), fil); self._listaSt = st; self._listaSig = sig; }
+      var e = H.encaixeTela(st, aval(), K._projetor(), self._cur, { lista: self._lista, sistema: sis, sistemas: fil.sistemas, prefere: fil.prefere, tol: 12 });
       if (!e) { self.esconder(); return; }
+      if (fil.sistemas && e.sistema && global.BimInst && BimInst.SISTEMAS[e.sistema]) e.nome = BimInst.SISTEMAS[e.sistema].nome + " · " + e.nome;   /* antes do clique a pessoa já lê em que tubo vai continuar */
       self._ult = { e: e, t: now, x: ev.clientX, y: ev.clientY, sis: sis, assin: self._assinatura(st) };
       self.desenhar(e, ev.clientX, ev.clientY);
     },

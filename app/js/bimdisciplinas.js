@@ -126,13 +126,13 @@
     "qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
     /* Vista: navegar, exibir, janelas, criar vistas, gráficos, render */
     "home", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
-    "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
+    "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
     "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
     "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "apresentar-reforma",
     "elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "vista-desenho", "duplicar-vista",
     "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
     /* Folhas e exportação técnica */
-    "nova-folha", "posicionar-vista", "revisoes-folha", "lista-folhas", "lista-vistas", "exportar-dxf", "exportar-dwg", "pdf-lote",
+    "nova-folha", "posicionar-vista", "revisoes-folha", "lista-folhas", "lista-vistas", "exportar-dxf", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha",
     "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias",
     "travar-vista", "salvar-vista-3d", "duplicar-folha", "excluir-folha",
     /* jogo de pranchas no carimbo do escritório (js/bimfolhaui.js; o botão "Pranchas" da barra de título fica fora da fita) */
@@ -206,7 +206,7 @@
   def("infra", ["inf-cont-abrir"]);
   /* INF-14 (js/infponteui.js): pontes e pontilhões */
   def("infra", ["inf-ponte-abrir"]);
-  def(["civil", "estrutura"], ["piso", "editor", "graute", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
+  def(["civil", "estrutura"], ["piso", "editor", "graute", "alv-estrutural", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
   /* WOOD FRAME (js/woodframeui.js): sem disciplina declarada ele valia em todas — inofensivo enquanto morava na Folhas (comum); na
      rodada 8 da interface (12/12/2026) foi para a Alvenaria (é sistema de vedação) e a aba Alvenaria passou a aparecer na Hidráulica
      e na Elétrica. A parede de madeira é da arquitetura, da estrutura e da carpintaria. */

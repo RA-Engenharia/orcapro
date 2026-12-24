@@ -75,7 +75,11 @@
       var pm = num(t.pressaoJusante_kpa, null);
       if (pm == null || rMin == null) return;
       if (!(num(t.vazao_ls, 0) > 0)) return;   /* extravasor, limpeza, ventilação e ramo parado: sem vazão de consumo, sem cor de pressão */
-      out.trechos[String(t.id)] = classificar({ pdin: pm, pmin: rMin }).cor;
+      /* 24/12/2026: a TOMADA (o toco deitado da saída da caixa e a descida até o barrilete) o cálculo dispensa dos 5 kPa (NBR 5626:2020, 6.9.3) e a cor
+         não dispensava: o tubo encostado na caixa saía vermelho com o projeto todo atendendo. Nela só a pressão negativa é vermelha; no toco na cota do
+         nível mínimo nem isso se julga (a premissa do js/hidaf.js) → sem cor. */
+      if (t.tocoNaSaida) return;
+      out.trechos[String(t.id)] = classificar({ pdin: pm, pmin: t.tomada ? 0 : rMin }).cor;
     });
     var lig = arr(rede && rede.ligacoes);
     if (!lig.length && BI() && estado) { try { lig = BI().rede(estado, avaliarFam).ligacoes || []; } catch (eR) { lig = []; } }

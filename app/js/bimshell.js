@@ -33,7 +33,9 @@
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c];
     });
   }
-  function ico(nome, tam) {
+  /* `id` = o comando: o mesmo ícone serve a comandos de assunto diferente, e o desenho colorido (js/iconesbim.js) é do comando */
+  function ico(nome, tam, id) {
+    if (typeof IconesBim !== "undefined" && IconesBim.get) { var sb = IconesBim.get(nome, tam || 24, id); if (sb) return sb; }
     if (typeof Icones !== "undefined" && Icones.get) {
       var s = Icones.get(nome, tam || 24);
       if (s) return s;
@@ -290,11 +292,48 @@
     raiz: function () { return this._raiz; },
 
     /* ---------------------------------------------------------- TÍTULO */
+    /* BOTÕES DE JANELA (23/12/2026), no canto de sempre: tela cheia/restaurar e fechar o modelador. Fechar é o MESMO caminho do "OrçaPRO" (onSair), com a
+       pergunta de salvar que já existe; no programa separado (?app=bim) não há onSair e quem fecha é o × da janela do sistema. Minimizar não entra:
+       página de navegador não minimiza a janela do Windows, e botão que não faz nada é pior que botão nenhum. */
+    _janela: function (opts) {
+      var self = this, j = el("div", "rv-janela"), d = document;
+      var b = el("button"); b.type = "button"; b.setAttribute("data-rv-jan", "cheia");
+      function pintar() {
+        var on = !!d.fullscreenElement || !!(self._raiz && self._raiz.getAttribute("data-rv-cheia") === "1"), t = on ? "Restaurar o tamanho da janela" : "Tela cheia";
+        b.title = t; b.setAttribute("aria-label", t); b.setAttribute("aria-pressed", on ? "true" : "false"); b.innerHTML = ico(on ? "restaurar" : "expandir", 16);
+      }
+      b.onclick = function () {
+        /* a reserva (navegador que recusa a tela cheia: iframe, política do aparelho) é a tela cheia da própria casca, que só esconde o que está em volta */
+        function reserva() { self.telaCheia(); pintar(); }
+        if (self._raiz && self._raiz.getAttribute("data-rv-cheia") === "1") return reserva();
+        try {
+          if (d.fullscreenElement) { d.exitFullscreen(); return; }
+          var pr = d.documentElement.requestFullscreen ? d.documentElement.requestFullscreen() : null;
+          if (!pr) return reserva();
+          if (pr.then) pr.then(null, reserva);
+        } catch (e) { reserva(); }
+      };
+      /* a casca é remontada várias vezes na sessão: um ouvinte só, que pinta o botão da vez */
+      this._pintarCheia = pintar;
+      if (!this._ouveCheia) { this._ouveCheia = true; d.addEventListener("fullscreenchange", function () { if (self._pintarCheia) self._pintarCheia(); }); }
+      pintar(); j.appendChild(b);
+      if (typeof opts.onSair === "function") {
+        var f = el("button"); f.type = "button"; f.setAttribute("data-rv-jan", "fechar"); f.title = "Fechar o modelador e voltar ao OrçaPRO"; f.setAttribute("aria-label", f.title);
+        f.innerHTML = ico("fechar", 16); f.onclick = function () { opts.onSair(); };
+        j.appendChild(f);
+      }
+      return j;
+    },
     _titulo: function (opts) {
       var self = this;
       var t = el("div", "rv-titulo");
       /* o BIM abre como um programa à parte (tela inteira): esta é a porta de
          volta para o resto do OrçaPRO */
+      /* A MARCA no canto (23/12/2026): o N do NativBIM onde todo modelador põe o ícone dele. É marca, não botão: quem volta ao OrçaPRO é o botão ao lado */
+      if (typeof IconesBim !== "undefined" && IconesBim.marca) {
+        var mk = el("span", "rv-marca"); mk.title = "NativBIM"; mk.innerHTML = IconesBim.marca(20);
+        t.appendChild(mk);
+      }
       if (typeof opts.onSair === "function") {
         var bSair = el("button", "rv-sair");
         bSair.type = "button"; bSair.title = "Voltar ao OrçaPRO (os módulos de orçamento, obras, financeiro…)";
@@ -314,7 +353,7 @@
         bt.type = "button"; bt.title = b.dica; bt.setAttribute("aria-label", b.dica);
         /* a cara nova (css/visual.css) esconde os que repetem a fita, por este nome */
         bt.setAttribute("data-rv-qat", b.id);
-        bt.innerHTML = ico(b.ico, 15);
+        bt.innerHTML = ico(b.ico, 16, b.id);
         bt.onclick = function () { self.executar(b.id); };
         qat.appendChild(bt);
       });
@@ -347,7 +386,7 @@
         bpv.type = "button"; bpv.id = "bim-btn-pviva"; bpv.setAttribute("data-rv-qat", "pranchaviva");
         bpv.title = "Prancha Viva: toque num ponto da prancha e o 3D abre ali — corte na cota, disciplinas, medir, a peça com o orçamento; e o link para o celular";
         bpv.setAttribute("aria-label", "Prancha Viva");
-        bpv.innerHTML = ico("prancha", 14) + '<span class="rv-tacao-rot">Prancha Viva</span>';
+        bpv.innerHTML = ico("prancha", 14, "pranchaviva") + '<span class="rv-tacao-rot">Prancha Viva</span>';
         bpv.onclick = function () { opts.onPranchaViva(); };
         qat.appendChild(bpv);
       }
@@ -385,7 +424,8 @@
           if (a.gacao) b.setAttribute("data-gacao", a.gacao);
           b.title = a.dica || a.rotulo || "";
           b.setAttribute("aria-label", a.rotulo || a.dica || "");
-          b.innerHTML = ico(a.ico || "quadrado", 14) + '<span class="rv-tacao-rot">' + esc(a.rotulo || "") + "</span>";
+          /* no botão de fundo cheio o ícone é o de uma cor só (a do texto): o colorido some sobre o azul */
+          b.innerHTML = (a.primario && typeof Icones !== "undefined" ? Icones.get(a.ico || "quadrado", 14) : ico(a.ico || "quadrado", 14)) + '<span class="rv-tacao-rot">' + esc(a.rotulo || "") + "</span>";
           ac.appendChild(b);
         });
         dir.appendChild(ac);
@@ -403,12 +443,8 @@
       bTema.innerHTML = ico("tema", 15);
       bTema.onclick = function () { self.trocarTema(); };
       dir.appendChild(bTema);
-      var bCheia = el("button");
-      bCheia.type = "button"; bCheia.title = "Tela cheia";
-      bCheia.innerHTML = ico("expandir", 15);
-      bCheia.onclick = function () { self.telaCheia(); };
-      dir.appendChild(bCheia);
       t.appendChild(dir);
+      t.appendChild(this._janela(opts));
       return t;
     },
 
@@ -810,7 +846,7 @@
           if (c.tipo === "alterna") b.setAttribute("aria-pressed", c.ativo ? "true" : "false");
 
           var i = el("span", "rv-cmd-ico");
-          i.innerHTML = ico((global.Icones && global.Icones.deComando) ? global.Icones.deComando(c.id, c.icone) : c.icone, gr ? 32 : 16);
+          i.innerHTML = ico((global.Icones && global.Icones.deComando) ? global.Icones.deComando(c.id, c.icone) : c.icone, gr ? 32 : 16, c.id);
           b.appendChild(i);
 
           var rot = el("span", "rv-cmd-rot");
@@ -1535,7 +1571,7 @@
         var exp = el("span", "rv-no-exp", temFilhos ? (no.aberto === false ? "►" : "▼") : "");
         d.appendChild(exp);
         var ic = el("span", "rv-no-ico");
-        ic.innerHTML = ico(no.icone || (temFilhos ? "pasta" : "planta"), 13);
+        ic.innerHTML = ico(no.icone || (temFilhos ? "pasta" : "planta"), 14);
         d.appendChild(ic);
         var tx = el("span", "rv-no-tx", no.rotulo);
         d.appendChild(tx);
@@ -1698,6 +1734,7 @@
       [
         { id: "estilo", ico: "pincel", dica: "Estilo de exibição" },
         { id: "sombras", ico: "sol", dica: "Sombras", alterna: true },
+        { id: "ceu", ico: "nuvem", dica: "Céu com nuvens atrás do modelo", alterna: true },
         { id: "planta", ico: "planta", dica: "Plano de corte da planta", alterna: true },
         { id: "corte", ico: "corte", dica: "Corte", alterna: true },
         { id: "visibilidade", ico: "olho", dica: "Visibilidade e raio-X" },

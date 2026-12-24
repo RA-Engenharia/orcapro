@@ -27,7 +27,8 @@
   function D() { return global.BimDisciplinas || null; }
   function SH() { return global.BimShell || null; }
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
-  function ico(nome, tam) {
+  function ico(nome, tam, id) {
+    if (global.IconesBim && global.IconesBim.get) { var sb = global.IconesBim.get(nome, tam || 16, id); if (sb) return sb; }
     try { if (global.Icones && global.Icones.get) { var s = global.Icones.get(nome, tam || 16); if (s) return s; } } catch (e) {}
     return '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-width="1" d="M2.5 2.5h11v11h-11z"/></svg>';
   }
@@ -176,7 +177,7 @@
           b.title = C().dica(rotulo(cm), cm.dica, s.cam ? s.cam.texto : "", temTipo) +
             (temGal ? (global.BimFavoritos && global.BimFavoritos.temGaleria(id) ? "\nSetinha ou botão direito: favoritos e recentes, com a miniatura do tipo." : "\nSetinha ou botão direito: mais ferramentas (Medir, Região preenchida).") : "");
           var nomeIco = (global.Icones && global.Icones.deComando) ? global.Icones.deComando(id, cm.icone) : cm.icone;
-          b.innerHTML = ico(nomeIco || "quadrado", 16);
+          b.innerHTML = ico(nomeIco || "quadrado", 16, id);
           it.appendChild(b);
           /* o lugar da setinha dos favoritos (Fase 2): vazio e escondido até a galeria existir */
           var seta = el("span", "bcx-seta"); seta.setAttribute("data-bcx-seta", id); seta.hidden = true; seta.setAttribute("aria-hidden", "true"); it.appendChild(seta);

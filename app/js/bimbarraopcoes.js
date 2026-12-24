@@ -510,7 +510,11 @@
     if (sub === "inst") {
       var IU = global.BimInstUI, ic = IU && IU.cfg, ISi = global.BimInst;
       if (ic && ic.ferramenta !== "peca" && ic.ferramenta !== "acessorio") {
-        esp += campoNum("inst:cota", "Deslocamento", fmt(IU.alturaTrabalho ? IU.alturaTrabalho(false) : ic.cota), "m", "Altura de trabalho em relação ao nível (piso). Mudar no meio do traço sobe/desce na vertical no ponto atual.", "4em");
+        /* O TUBO CLICADO MANDA (23/12/2026): o sistema e o diâmetro à vista ANTES do clique — "Do tubo clicado" ou o que a pessoa escolher */
+        var esT = ic.ferramenta === "tubo" && IU.escolhasTubo ? IU.escolhasTubo() : null;
+        if (esT) esp += campoSel("inst:sistema", "Sistema", esT.sistema.opcoes, esT.sistema.valor, "Do tubo clicado: clique em cima de um tubo e o traço sai igual a ele. Ou escolha o sistema.") +
+          campoSel("inst:dn", "Diâmetro", esT.dn.opcoes, esT.dn.valor, "Do tubo clicado: o mesmo DN do tubo onde você clicar. Ou escolha outro; a redução entra sozinha.");
+        esp += campoNum("inst:cota", "Deslocamento", fmt(IU.cotaMostrada ? IU.cotaMostrada() : (IU.alturaTrabalho ? IU.alturaTrabalho(false) : ic.cota)), "m", "Altura em relação ao nível (piso). Clicando num tubo, vale a altura dele; este número é para o ponto solto. Mudar no meio do traço sobe/desce na vertical no ponto atual.", "4em");
         if (ISi && ISi.SISTEMAS[ic.sistema] && ISi.SISTEMAS[ic.sistema].gravidade) esp += campoNum("inst:incl", "Inclinação", fmt(ic.inclinacao), "%", "Inclinação do esgoto/pluvial (padrão: a mínima do DN pela norma)", "3.4em");
       }
     }
@@ -618,6 +622,8 @@
     /* F3/F8 e os botões da barra de baixo mudam o estado ÚNICO (js/bimbarrasnaps.js): esta barra
        não mostra mais a precisão, então não há o que repintar aqui */
   };
+  /* o Tubo mudou por fora (clique num tubo, fim do traço): só a barra das instalações se repinta */
+  BimBarraOpcoes.pintarInst = function () { if (UIst.sub === "inst") this.pintar(); };
   BimBarraOpcoes._campo = function (sub, k, valor, alvo) {
     var U = AU();
     if (k === "fam:peitoril") {
@@ -635,6 +641,7 @@
     if (k === "sup") { b2("b2f:rs:sup", valor); this.pintar(); return; }
     if (k === "alturaNC") { var h = num(valor, NaN); if (h >= 0.1 && h <= 30) b2("b2f:rs:alturaNaoConectada", h); this.pintar(); return; }
     if (k === "giroPilar") { b2("b2f:giroPilar", num(valor, 0)); return; }
+    if (k === "inst:sistema" || k === "inst:dn") { var IU3 = global.BimInstUI; if (IU3 && IU3.mudarCfg) { IU3.mudarCfg(k === "inst:dn" ? "i:dn" : "i:sistema", valor); IU3.pintarProps(); } this.pintar(); return; }
     if (k === "inst:cota" || k === "inst:incl") { var IU2 = global.BimInstUI, vv = num(valor, NaN); if (IU2 && IU2.mudarCfg && isFinite(vv)) { IU2.mudarCfg(k === "inst:cota" ? "i:cota" : "i:inclinacao", vv); IU2.pintarProps(); } this.pintar(); return; }
     if (k === "linhaLoc") { this.mudar(sub, "linhaLoc", valor); this._aplicar(sub, "linhaLoc"); return; }
     if (k === "desloc" || k === "raio" || k === "passo" || k === "lados") {

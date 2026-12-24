@@ -290,6 +290,7 @@
     p.rapido = !!src.rapido;   /* perf 16/11/2026: o usuário posicionou os destinos — só a 1ª estratégia que fecha (as outras o Tab calcula sob demanda) */
     p.reservaTe = src.reservaTe === true;   /* rota:reservaTe — só quando o ambiente não achou onde o tê da ventilação cabe (js/hidambiente.js refaz com isto ligado): a escadinha de 45° do ramal ganha o trecho que comporta o tê */
     p.atravessarViga = !!src.atravessarViga;
+    p.unirNaCaixa = arr(src.unirNaCaixa).map(String);   /* os 2 aparelhos que chegam à caixa sifonada num ramal só (js/hidambiente.js: o ralo do box que contornava a caixa) */
     p.margemAmpla = num(src.margemAmpla, MARGEM_AMPLA);   /* rota:margemAmpla — 0 desliga a 2ª busca */
     p.tracadoParcial = src.tracadoParcial === true;   /* rota:parcial — só quem pede (o Traçar automaticamente do ambiente, js/hidambiente.js); ⚠ ligado por padrão quebrava test-hid-predio-interferencia e test-hid-aq-h6 (o parcial no meio das tentativas trocava a opção inteira de outro andar pela parcial) */
     p.rasaAgua = src.rasaAgua !== false;   /* o trilho/soleira de porta de correr (família embutida até 6 cm no contrapiso) não barra a água fria no enchimento: o tubo passa por baixo dele (false = o de antes) */
@@ -1430,13 +1431,18 @@
        destino (a cota de partida continua pelo fluxo: quem está mais a montante manda). A 1ª ordem segue valendo quando fecha. */
     /* os IGUAIS que vão à caixa (os 2 lavatórios da bancada dupla): o mais longe primeiro — o ramal dele passa pelo outro, que
        entra nele com junção de 45° (o de perto, primeiro, ia reto à caixa e não deixava trecho reto para a junção) */
+    /* RALO + LAVATÓRIO NUM RAMAL SÓ (23/12/2026): o ambiente pede a união (P.unirNaCaixa = ids) quando o ralo do box dava a volta na caixa — a máquina e o
+       lavatório tomavam as bocas de frente e o ralo entrava por trás. Os dois viram um grupo: valem como os aparelhos IGUAIS (o de longe primeiro) */
+    function grupoCx(f) { return P.unirNaCaixa.indexOf(String(f.peca ? f.peca.id : f.ap ? f.ap.id : f.ref)) >= 0 ? "unidos" : f.aparelho; }
     function ordIguais(l) {
-      var o = ord(l), n = {}; o.forEach(function (f) { n[f.aparelho] = (n[f.aparelho] || 0) + 1; });
+      var o = ord(l), n = {}; o.forEach(function (f) { var q = grupoCx(f); n[q] = (n[q] || 0) + 1; });
       Object.keys(n).forEach(function (ap) {
         if (n[ap] < 2) return;
-        var pos = [], fs = []; o.forEach(function (f, k) { if (f.aparelho === ap) { pos.push(k); fs.push(f); } });
+        var pos = [], fs = []; o.forEach(function (f, k) { if (grupoCx(f) === ap) { pos.push(k); fs.push(f); } });
         fs.reverse(); pos.forEach(function (k, j) { o[k] = fs[j]; });
       });
+      /* os unidos na frente dos outros: com a máquina antes, o ramal dela corria entre o ralo e o lavatório e os dois não se encontravam */
+      if (P.unirNaCaixa.length) o = o.filter(function (f) { return grupoCx(f) === "unidos"; }).concat(o.filter(function (f) { return grupoCx(f) !== "unidos"; }));
       return o;
     }
     /* com aparelho direto, o ramal dele nasce antes do ramal da caixa sifonada: a caixa é que entra nele (o aparelho está preso na parede; a caixa, no meio do piso, chega por cima a 45°) */
@@ -1479,7 +1485,7 @@
           o.alvoPeca = { x: rc.x, z: rc.z, no: noR, r: num(rc.peca && rc.peca.hub && rc.peca.hub.r, 0) }; ign[rc.ref] = 1; ign[rc.peca.id] = 1; caixaAlvo[f.ref] = rc.ref;
           /* ⚠ FRENTE H4 (21/10/2026): 2 aparelhos IGUAIS para a mesma caixa (os 2 lavatórios da bancada dupla): o 2º pode entrar no
              ramal do 1º por junção de 45° antes da caixa (um ramal só chegando nela) — a busca escolhe o mais curto */
-          if (paraCaixa.filter(function (q) { return q.aparelho === f.aparelho; }).length > 1) o.igual = f.aparelho + "@" + rc.ref;
+          if (paraCaixa.filter(function (q) { return grupoCx(q) === grupoCx(f); }).length > 1) o.igual = grupoCx(f) + "@" + rc.ref;
         } else {
           /* ⚠ uma entrada por ambiente no TQ (a 2ª chega na árvore); caixa/ponto: idem */
           o.raiz = usadaRaiz ? null : raizD; ign[raizD.id || "destino-es"] = 1;

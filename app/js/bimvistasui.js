@@ -761,6 +761,7 @@
     },
     atualizar: function () {
       try { this._pintarEstilo(); } catch (eEs) {}
+      try { if (global.BimVistaCab) global.BimVistaCab.atualizar(); } catch (eCb) {}   /* o quadro de cada vista (escala, recorte, projeção) */
       var d = typeof document !== "undefined" ? document.querySelector(".rv-vistabar") : null; if (!d) return false;
       var M = MV(), self = this, ctx = this.contexto(); this._ctx = ctx;
       d.setAttribute("data-ctx", ctx);

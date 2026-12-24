@@ -175,6 +175,7 @@
     if (opt.grupo != null) gp.setAttribute("data-g", String(opt.grupo));
     gp.setAttribute("data-ativa", opt.ativa);
     var cab = el("div", "rv-gp-cab");
+    if (opt.abas.indexOf("nav") >= 0) cab.setAttribute("data-rv-seta", "1");   /* a barra do Navegador de projeto fica com a SETA, não com a mãozinha de arrastar (23/12/2026, pedido do RT da RA; css/bim-revit.css) */
     var abas = el("div", "rv-gp-abas"); abas.setAttribute("role", "tablist");
     opt.abas.forEach(function (id) {
       var b = el("button", "rv-gp-aba", rotulo(id));

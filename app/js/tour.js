@@ -86,7 +86,7 @@
       ".tour-btn:focus-visible{outline:2px solid var(--aco-claro);outline-offset:2px;}",
       ".tour-btn[disabled]{opacity:.45;cursor:default;}",
       /* --aco é constante em todos os temas (aço #2e6f9e) → rótulo claro fixo é seguro */
-      ".tour-btn--primario{background:var(--aco);border-color:var(--aco);color:#fff;}",
+      ".tour-btn--primario{background:var(--aco);border-color:var(--aco);color:var(--sobre-aco,#fff);}",
       ".tour-btn--primario:hover{background:var(--aco-claro);border-color:var(--aco-claro);}",
       ".tour-btn--link{background:transparent;border-color:transparent;color:var(--texto-fraco);font-weight:500;padding:7px 4px;}",
       ".tour-btn--link:hover{background:transparent;color:var(--texto);text-decoration:underline;}",

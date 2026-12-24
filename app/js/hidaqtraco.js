@@ -419,6 +419,9 @@
         /* o ponto virtual que cai NA raiz (a coluna sai do próprio nó) já está ligado */
         if (l.virtual && d2(l.L, raiz) <= EPS * 10) { l.ok = true; return; }   // hid:ok tolerância do nó
         var melhor = null, opcoes = [];
+        /* 24/12/2026: sem caminho no desvio curto, tenta o LARGO antes de desistir. Com a caixa d'água no modelo a ventilação da área de serviço muda de parede e fechava a
+           passagem: o 2º Traçar perdia a água quente do banheiro que o 1º tinha ligado. */
+        [[2, 4, 6], [9, 12, 16, 20, 26, 32, 40, 50]].forEach(function (desvios) { if (melhor) return;   // hid:ok passos da grade do desvio (curto e largo)
         arvore.forEach(function (sg, is) {
           var cand = [sg.a, sg.b], ux = sg.b.x - sg.a.x, uz = sg.b.z - sg.a.z, LL = ux * ux + uz * uz;
           if (LL > EPS) { var tt = ((l.L.x - sg.a.x) * ux + (l.L.z - sg.a.z) * uz) / LL, Ls = Math.sqrt(LL);
@@ -429,7 +432,7 @@
                tem 3 ligações (tê) não recebe a 4ª; o ramal liga um passo ao lado (outro tê) */
             if (grauNo(q) >= 3) return;   // hid:ok tê = 3 ligações (a 4ª seria cruzeta)
             var cams = Math.abs(q.x - l.L.x) < EPS || Math.abs(q.z - l.L.z) < EPS ? [[l.L, q]] : [[l.L, { x: q.x, z: l.L.z }, q], [l.L, { x: l.L.x, z: q.z }, q]];
-            [2, 4, 6].forEach(function (nP) { [1, -1].forEach(function (sg2) { var o2 = sg2 * nP * G.passo;   // hid:ok passos da grade do desvio
+            desvios.forEach(function (nP) { [1, -1].forEach(function (sg2) { var o2 = sg2 * nP * G.passo;   // hid:ok passos da grade do desvio
               cams.push([l.L, { x: q.x + o2, z: l.L.z }, { x: q.x + o2, z: q.z }, q]); cams.push([l.L, { x: l.L.x, z: q.z + o2 }, { x: q.x, z: q.z + o2 }, q]); }); });
             cams.forEach(function (cm) {
               var custo = 0, ok = true, cr = 0;
@@ -445,6 +448,7 @@
               if (ok && (!melhor || custo < melhor.custo - EPS)) melhor = { custo: custo, cam: cm, seg: is, q: q };
             });
           });
+        });
         });
         if (melhor && primeiro) {
           primeiro = false;

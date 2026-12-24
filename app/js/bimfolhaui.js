@@ -2077,17 +2077,24 @@
           global.UI.fecharModal(); self.mudarPdfCamadas(id, nova);
         } }, { texto: "Cancelar", onClick: function () { global.UI.fecharModal(); } }]);
     },
-    pdfLote: function () {
+    /* PLOTAR e PDF num clique (23/12/2026, barra de acesso rápido): com uma folha aberta vai a folha aberta; sem folha aberta abre a escolha das folhas.
+       Plotar = a janela de impressão (qualquer impressora ou plotter do Windows); PDF = o arquivo vetorial do sistema. */
+    _folhaAtiva: function () { var g = this.G(), st = g && g._bimVxEst && g._bimVxEst(); return st && this.ehFolha(st.ativa) ? st.ativa : null; },
+    plotarAtiva: function () { var id = this._folhaAtiva(); return id ? this.pdf([id]) : this.pdfLote("plotar"); },
+    pdfAtiva: function () { var id = this._folhaAtiva(); return id ? this.pdfVetorial([id]) : this.pdfLote(); },
+    pdfLote: function (modo) {
+      var plotar = modo === "plotar";
       var self = this, regs = this.registros().filter(function (r) { return r.origem === "folhas" || arr(r.folhas).some(function (f) { return arr(f.blocos).some(function (b) { return b.tipo === "viewport"; }); }); });
       var itens = [];
       regs.forEach(function (r) { var pr = PR().normalizar(r); pr.folhas.forEach(function (f) { itens.push({ id: self.idFolha(r.id, f.id), rot: self.nomeFolha(pr, f), arq: PR().nomeArquivo(pr, f, self.projeto(), "pdf") }); }); });
       if (!itens.length) { toast("Nenhuma folha ainda: Folhas › Folha.", "aviso"); return null; }
       var cfgL = this.pdfCamadasCfg(itens[0].id);
-      global.UI.modal("PDF em lote", '<p class="muted" style="font-size:12px;margin:0 0 6px">As folhas marcadas saem num documento só, cada uma no tamanho do papel dela. Nome automático: número - nome - revisão.</p>' +
-        '<label style="display:block;font-size:12.5px;padding:2px 0 6px"><input type="checkbox" data-pv-camadas="1"' + (cfgL.ativo === false ? "" : " checked") + '> <b>PDF interativo (camadas)</b> — cotas, parede, níveis… liga/desliga no leitor <button type="button" data-pv-camadas-esc="1" style="margin-left:6px">Escolher camadas…</button></label>' +
+      global.UI.modal(plotar ? "Plotar folhas" : "PDF em lote", '<p class="muted" style="font-size:12px;margin:0 0 6px">' + (plotar ? "As folhas marcadas vão para a janela de impressão, cada uma no tamanho do papel dela: escolha a impressora ou o plotter ali." : "As folhas marcadas saem num documento só, cada uma no tamanho do papel dela. Nome automático: número - nome - revisão.") + '</p>' +
+        (plotar ? "" : '<label style="display:block;font-size:12.5px;padding:2px 0 6px"><input type="checkbox" data-pv-camadas="1"' + (cfgL.ativo === false ? "" : " checked") + '> <b>PDF interativo (camadas)</b> — cotas, parede, níveis… liga/desliga no leitor <button type="button" data-pv-camadas-esc="1" style="margin-left:6px">Escolher camadas…</button></label>') +
         itens.map(function (it) { return '<label style="display:block;font-size:12.5px;padding:2px 0"><input type="checkbox" checked data-pv-lote="' + esc(it.id) + '"> ' + esc(it.rot) + ' <span class="muted">(' + esc(it.arq) + ")</span></label>"; }).join(""),
-        [{ texto: "Gerar PDF", classe: "primary", onClick: function () {
+        [{ texto: plotar ? "Plotar" : "Gerar PDF", classe: "primary", onClick: function () {
           var ids = [].slice.call(document.querySelectorAll("[data-pv-lote]")).filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-pv-lote"); });
+          if (plotar) { global.UI.fecharModal(); self.pdf(ids); return; }
           var ck = document.querySelector("[data-pv-camadas]"), cfgN = clone(self.pdfCamadasCfg(itens[0].id));
           if (ck && (ck.checked !== (cfgN.ativo !== false))) { cfgN.ativo = !!ck.checked; self.mudarPdfCamadas(itens[0].id, cfgN); }
           global.UI.fecharModal(); self.pdfVetorial(ids);
@@ -2518,7 +2525,9 @@
         { id: "exportar-dxf", rotulo: "DXF", icone: "exportar", grande: true, dica: "DXF da folha aberta (em mm de papel, carimbo completo) ou da planta/corte aberto (1:1 em metros). Camada por categoria (ARQ-PAREDE-CORTE, EST-PILAR-CORTE…), espessura pela pena, cota que o AutoCAD mede de novo." },
         { id: "exportar-cad", rotulo: "CAD\núnico", icone: "exportar", grande: true, dica: "Arquivo CAD único do conjunto de folhas aberto: DXF com o MODEL em escala real e um layout por folha (viewport travada na escala de cada vista), mais o CTB das penas da disciplina (RA_Hidrossanitario.ctb nas pranchas do hidro, RA_Geral.ctb nas demais)." },
         { id: "exportar-dwg", rotulo: "DWG", icone: "exportar", dica: "DWG do conjunto de folhas aberto (app instalado: o conversor roda neste computador). Sem o app, explica e entrega o arquivo CAD único em DXF (o AutoCAD salva em DWG)." },
-        { id: "pdf-lote", rotulo: "PDF em\nlote", icone: "imprimir", grande: true, dica: "Várias folhas num PDF só, cada uma no tamanho do papel, com o nome automático (número - nome - revisão)." }
+        { id: "pdf-lote", rotulo: "PDF em\nlote", icone: "pdf", grande: true, dica: "Várias folhas num PDF só, cada uma no tamanho do papel, com o nome automático (número - nome - revisão)." },
+        { id: "plotar", rotulo: "Plotar", icone: "imprimir", grande: true, dica: "Manda a folha aberta para a janela de impressão (impressora ou plotter), no tamanho do papel dela. Sem folha aberta, escolha as folhas." },
+        { id: "pdf-folha", rotulo: "PDF da\nfolha", icone: "pdf", grande: true, dica: "Gera o PDF da folha aberta: linhas em vetor, texto selecionável e nome automático. Sem folha aberta, escolha as folhas." }
       ]);
       R.acrescentar("vista", "Vista", "Vista 3D e folha", [
         { id: "travar-vista", rotulo: "Travar\nvista", icone: "cadeado", grande: true, dica: "Trava a câmera do 3D (cadeado): ela não gira nem dá zoom por engano. Clique de novo para destravar." },
@@ -2545,6 +2554,8 @@
       reg["exportar-cad"] = function () { self.exportarCadComImagens(); return true; };
       reg["exportar-dwg"] = function () { self.exportarDwgComImagens(); return true; };
       reg["pdf-lote"] = function () { return !!self.pdfLote(); };
+      reg["plotar"] = function () { return !!self.plotarAtiva(); };
+      reg["pdf-folha"] = function () { return !!self.pdfAtiva(); };
       return true;
     },
     /* o Navegador começa o arraste de uma vista (js/bimshell.js, nó com `arrastar`) */

@@ -138,32 +138,33 @@
   function pickCorte(estado, avaliarFam, def, q, opts) {
     opts = opts || {};
     var I = BI(), Q = quadro(def); if (!I || !Q || !q) return null;
-    var tol = num(opts.tol, 0.1), sis = opts.sistema || null, ins = (estado && estado.instalacoes) || { trechos: [], pecas: [] }, melhor = null;
+    var tol = num(opts.tol, 0.1), sis = opts.sistema || null, lst = opts.sistemas || null, ins = (estado && estado.instalacoes) || { trechos: [], pecas: [] }, melhor = null;
+    function fora(s) { return sis ? s !== sis : !!(lst && lst.indexOf(s) < 0); }   /* sistemas: o Tubo no automático enxerga o tubo de qualquer um deles */
     function prof(P) { return (P.x - Q.ax) * Q.nx + (P.z - Q.az) * Q.nz; }
     function visivel(t) { return t >= -0.02 && (Q.prof == null || t <= Q.prof + 0.02); }
     function d2(P) { var a = noDesenho(def, P); return a ? Math.sqrt((a.x - q.x) * (a.x - q.x) + (a.y - q.y) * (a.y - q.y)) : Infinity; }
-    function ver(alvo, P, d, prio, rot, folga) {
+    function ver(alvo, P, d, prio, rot, folga, sisA) {
       var t = prof(P); if (!visivel(t) || d > tol + (folga || 0)) return;
-      var nota = d + prio * 0.2 * tol;
-      if (!melhor || nota < melhor.nota - 1e-9 || (Math.abs(nota - melhor.nota) <= 1e-9 && t < melhor.t)) melhor = { alvo: alvo, P: { x: r4(P.x), y: r4(P.y), z: r4(P.z) }, t: r4(t), rotulo: rot, d: d, nota: nota };
+      var nota = d + prio * 0.2 * tol + (opts.prefere && sisA !== opts.prefere ? 0.2 * tol : 0);
+      if (!melhor || nota < melhor.nota - 1e-9 || (Math.abs(nota - melhor.nota) <= 1e-9 && t < melhor.t)) melhor = { alvo: alvo, P: { x: r4(P.x), y: r4(P.y), z: r4(P.z) }, t: r4(t), rotulo: rot, d: d, nota: nota, sistema: sisA };
     }
     I.conectoresDoEstado(estado, avaliarFam).forEach(function (k) {
-      if (sis && k.sistema !== sis) return;
-      ver({ tipo: "aparelho", x: k.x, y: k.y, z: k.z, dn: k.dn, nome: k.nome, famInst: k.famInst, parede: k.parede || null }, k, d2(k), 0, "ponto " + (k.nome || "do aparelho"));
+      if (fora(k.sistema)) return;
+      ver({ tipo: "aparelho", x: k.x, y: k.y, z: k.z, dn: k.dn, nome: k.nome, famInst: k.famInst, parede: k.parede || null }, k, d2(k), 0, "ponto " + (k.nome || "do aparelho"), 0, k.sistema);
     });
     arr(ins.trechos).forEach(function (t) {
-      if (sis && t.sistema !== sis) return;
-      [t.p1, t.p2].forEach(function (p) { ver({ tipo: "ponta", x: p.x, y: p.y, z: p.z, dn: t.dn, trecho: t.id }, p, d2(p), 1, "ponta do tubo " + t.id); });
+      if (fora(t.sistema)) return;
+      [t.p1, t.p2].forEach(function (p) { ver({ tipo: "ponta", x: p.x, y: p.y, z: p.z, dn: t.dn, trecho: t.id }, p, d2(p), 1, "ponta do tubo " + t.id, 0, t.sistema); });
       var a = noDesenho(def, t.p1), b = noDesenho(def, t.p2); if (!a || !b) return;
       var ux = b.x - a.x, uy = b.y - a.y, L2 = ux * ux + uy * uy; if (!(L2 > 0.03 * 0.03)) return;   /* de frente para a vista: só as pontas */
       var s = ((q.x - a.x) * ux + (q.y - a.y) * uy) / L2; if (s <= 0.02 || s >= 0.98) return;
       var P = { x: t.p1.x + (t.p2.x - t.p1.x) * s, y: t.p1.y + (t.p2.y - t.p1.y) * s, z: t.p1.z + (t.p2.z - t.p1.z) * s };
       var vert = Math.abs(t.p1.x - t.p2.x) < 1e-6 && Math.abs(t.p1.z - t.p2.z) < 1e-6;
-      ver(vert ? { tipo: "vertical", x: t.p1.x, y: r4(P.y), z: t.p1.z, dn: t.dn, trecho: t.id } : { tipo: "meio", x: r4(P.x), y: r4(P.y), z: r4(P.z), dn: t.dn, trecho: t.id }, P, d2(P), 3, "eixo do tubo " + t.id);
+      ver(vert ? { tipo: "vertical", x: t.p1.x, y: r4(P.y), z: t.p1.z, dn: t.dn, trecho: t.id } : { tipo: "meio", x: r4(P.x), y: r4(P.y), z: r4(P.z), dn: t.dn, trecho: t.id }, P, d2(P), 3, "eixo do tubo " + t.id, 0, t.sistema);
     });
     arr(ins.pecas).forEach(function (k) {
-      if (sis && k.sistema !== sis) return;
-      ver({ tipo: "peca", x: k.x, y: k.y, z: k.z, peca: k.peca, id: k.id, hub: k.hub || null }, k, d2(k), 2, (I.PECAS && I.PECAS[k.peca] ? I.PECAS[k.peca].nome.toLowerCase() : "peça") + " " + k.id, k.hub ? k.hub.r || 0 : 0);
+      if (fora(k.sistema)) return;
+      ver({ tipo: "peca", x: k.x, y: k.y, z: k.z, peca: k.peca, id: k.id, hub: k.hub || null }, k, d2(k), 2, (I.PECAS && I.PECAS[k.peca] ? I.PECAS[k.peca].nome.toLowerCase() : "peça") + " " + k.id, k.hub ? k.hub.r || 0 : 0, k.sistema);
     });
     if (melhor) delete melhor.nota;
     return melhor;
@@ -217,6 +218,24 @@
       this._el.innerHTML = ""; this._sigPos = null;
       this._marcas.forEach(function (m, i) {
         var cor = I && I.SISTEMAS[m.sistema] ? I.SISTEMAS[m.sistema].cor : "#2d6a9c", bt = document.createElement(m.livre || m.alca ? "button" : "span");
+        if (m.lado) {   /* ABRIR E FECHAR SAÍDA (24/12/2026): "+", "−" e a medida em volta da conexão (js/hidlados.js; quem executa é o js/hidselecaoui.js) */
+          bt = document.createElement("span"); bt.setAttribute("data-inst-con", String(i)); bt.style.cssText = "position:absolute;display:flex;flex-flow:row nowrap;align-items:center;gap:3px;margin:-9px 0 0 -9px;height:18px;width:max-content;pointer-events:none";
+          var b1 = document.createElement("button"), corL = m.lado === "mais" ? "#1e7a45" : (m.lado === "menos" ? "#b3261e" : "#8a8f98");
+          b1.type = "button"; b1.setAttribute("data-inst-acao", m.alca); b1.setAttribute("data-lado", m.lado); b1.title = m.nome; b1.setAttribute("aria-label", m.nome); b1.textContent = m.icone;
+          b1.style.cssText = "pointer-events:auto;flex:none;width:18px;height:18px;border-radius:50%;border:1px solid " + corL + ";background:" + (m.lado === "mais" ? corL : "#fff") + ";color:" + (m.lado === "mais" ? "#fff" : corL) + ";font:700 13px/15px sans-serif;padding:0;cursor:" + (m.lado === "nao" ? "help" : "pointer") + ";box-shadow:0 1px 2px rgba(0,0,0,.3)";
+          b1.onmousedown = function (ev) { ev.preventDefault(); ev.stopPropagation(); };
+          b1.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); var SU2 = global.HidSelecaoUI; if (SU2) SU2.acao(m.alca, self._uid, ev); };
+          bt.appendChild(b1);
+          if (m.lado === "menos" && arr(m.dns).length > 1) {
+            var sl = document.createElement("select"); sl.setAttribute("data-inst-dn", m.alca.slice(6)); sl.title = "Medida desta saída (só as que têm peça no catálogo)"; sl.setAttribute("aria-label", sl.title);
+            sl.style.cssText = "pointer-events:auto;flex:none;position:static;appearance:auto;-webkit-appearance:menulist;height:20px;min-height:0;width:66px;min-width:0;border:1px solid #8a8f98;border-radius:3px;background:#fff;color:#1b1f24;font:600 11px/16px sans-serif;padding:0 1px;margin:0;box-shadow:0 1px 2px rgba(0,0,0,.25)";
+            m.dns.slice().sort(function (a, b) { return a - b; }).forEach(function (d) { var op = document.createElement("option"); op.value = String(d); op.textContent = "DN " + d; if (d === m.dn) op.selected = true; sl.appendChild(op); });
+            sl.onmousedown = sl.onpointerdown = sl.onclick = function (ev) { ev.stopPropagation(); };
+            sl.onchange = function (ev) { ev.stopPropagation(); var SU3 = global.HidSelecaoUI; if (SU3) SU3.acao("dn:" + m.alca.slice(6), self._uid, ev); };
+            bt.appendChild(sl);
+          }
+          self._el.appendChild(bt); return;
+        }
         if (m.alca && m.alca !== "mover") {   /* SELEÇÃO (14/11/2026): girar / inverter / inverter o ramal (js/hidselecaoui.js executa) */
           bt.type = "button"; bt.setAttribute("data-inst-con", String(i)); bt.setAttribute("data-inst-acao", m.alca); bt.title = m.nome;
           bt.style.cssText = "position:absolute;pointer-events:auto;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:3px;border:1px solid #2f6fd0;background:#fff;color:#2f6fd0;font:600 12px/16px sans-serif;padding:0;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.25)";
@@ -233,7 +252,7 @@
           self._el.appendChild(bt); return;
         }
         bt.setAttribute("data-inst-con", String(i)); bt.setAttribute("data-livre", m.livre ? "1" : "0"); bt.setAttribute("data-fluxo", m.fluxo || "");
-        bt.title = m.nome + (m.livre ? " — clique para sair dele com o tubo (" + (m.fluxo === "entrada" ? "entrada" : (m.fluxo === "saida" ? "saída" : "ponto")) + ")" : " — ligado");
+        bt.title = m.nome + (m.livre ? " — clique para sair dele com o tubo" + (m.tipo === "ponta" ? "; arraste para esticar ou encurtar" : "") + " (" + (m.fluxo === "entrada" ? "entrada" : (m.fluxo === "saida" ? "saída" : "ponto")) + ")" : " — ligado");
         if (m.livre) {
           bt.type = "button";
           /* SELEÇÃO (14/11/2026): o "+" é um QUADRADINHO fino (14 px, borda de 1 px) — o círculo grosso de 22 px cobria a peça */
@@ -242,10 +261,12 @@
           bt.innerHTML = '+<span data-seta style="position:absolute;left:50%;top:50%;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:7px solid ' + cor + ';transform-origin:50% 0;opacity:.85"></span>' +
             (m.fluxo ? '<span data-rotulo style="display:none;position:absolute;right:-12px;top:-10px;font:700 9px sans-serif;color:' + cor + ';background:#fff;border-radius:3px;padding:0 2px">' + (m.fluxo === "entrada" ? "E" : "S") + "</span>" : "");
           bt.onmousedown = function (ev) { ev.preventDefault(); ev.stopPropagation(); };
+          /* PUXAR A PONTA (22/12/2026, js/hidcantoui.js): arrastar o quadradinho estica ou encurta o MESMO tubo; o clique parado segue começando um tubo */
+          if (m.tipo === "ponta" && m.trecho != null && global.HidCantoUI) bt.onpointerdown = function (ev) { if (ev.button === 0) { ev.stopPropagation(); global.HidCantoUI.puxar(m, ev); } };
           /* revisão 14/11: o rótulo E/S só no hover (na caixa de 5 entradas os rótulos se cobriam) */
           bt.onmouseenter = function () { var r0 = bt.querySelector("[data-rotulo]"); if (r0) r0.style.display = ""; bt.style.zIndex = "2"; };
           bt.onmouseleave = function () { var r0 = bt.querySelector("[data-rotulo]"); if (r0) r0.style.display = "none"; bt.style.zIndex = ""; };
-          bt.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); self.iniciar(i); };
+          bt.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); if (global.HidCantoUI && global.HidCantoUI.arrastou()) return; self.iniciar(i); };
         } else bt.style.cssText = "position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:" + cor + ";opacity:.75";
         self._el.appendChild(bt);
       });
@@ -297,6 +318,9 @@
       var ctx = U._ctx(); if (!ctx) return false;
       /* SELEÇÃO (14/11/2026): o "+" de uma BOCA de catálogo começa o tubo EXATAMENTE na boca (antes ia ao centro da caixa) */
       if (m.boca) U.clique(ctx, { x: m.x, y: m.y, z: m.z }, { _doConector: true, _encaixe: true, _alvo: { tipo: "peca", x: m.x, y: m.y, z: m.z, id: m.id, peca: m.peca, boca: m.boca, dn: m.dn, hub: null } });
+      /* ⚠ o "+" da PONTA DE UM TUBO é a ponta DELE (22/12/2026): sem o alvo dito, o agarrar olhava só a planta (x, z) e a ponta de um tubo EM PÉ virava "tubo vertical" —
+         o traço nascia em cima do próprio tubo, com joelho e tê do nada (print do Rogério) */
+      else if (m.tipo === "ponta" && m.trecho != null) U.clique(ctx, { x: m.x, y: m.y, z: m.z }, { _doConector: true, _encaixe: true, _alvo: { tipo: "ponta", x: m.x, y: m.y, z: m.z, dn: m.dn, trecho: m.trecho } });
       else U.clique(ctx, { x: m.x, y: m.y, z: m.z }, { _doConector: true });
       /* da ENTRADA da caixa/ponta de montante: desenha para montante. (A boca de FAMÍLIA decide o sentido no próprio clique do Tubo — biminstui bocaLat.) */
       if (m.fluxo === "entrada" && I.SISTEMAS[m.sistema] && I.SISTEMAS[m.sistema].gravidade && m.tipo !== "conector") U._sobe = true;

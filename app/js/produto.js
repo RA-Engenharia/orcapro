@@ -189,10 +189,10 @@ var Produto = (function () {
     return true;
   }
 
-  /* o selo (escudo) em HTML — o mesmo arquivo do ícone */
+  /* o selo (escudo) em HTML — o mesmo arquivo do ícone. Sem border-radius aqui: o desenho já vem no formato da marca. */
   function seloHtml(px) {
     var c = cfg();
-    return '<img class="produto-selo" src="' + c.icone + '" width="' + px + '" height="' + px + '" alt="' + _esc(c.nome) + '" style="flex:none;border-radius:' + Math.round(px / 4.5) + 'px">';
+    return '<img class="produto-selo" src="' + c.icone + '" width="' + px + '" height="' + px + '" alt="' + _esc(c.nome) + '" style="flex:none">';
   }
 
   /* o que renderLogin precisa trocar: null = OrçaPRO como sempre */

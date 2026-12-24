@@ -803,7 +803,11 @@
              que troca pela caixa de alvenaria de 0,60 m (a escolha é do projetista; nada é trocado em silêncio) */
           var corrigeCx = { texto: "trocar por caixa de inspeção de alvenaria de 0,60 m (a composição SINAPI sai da profundidade)", ops: [{ op: "instAlterar", id: pc.id, tipoCaixa: "alvenaria", tampa: "concreto" }] };
           var noColetor = ent[id].concat(sai[id]).some(function (x) { return E[x] && (E[x].classe === "subcoletor" || (E[x].e && (E[x].e.redeParte === "coletor" || E[x].e.redeParte === "saida"))); }) ||   /* o coletor e a saída da rede (js/hidrede.js) são coletor mesmo sem tubo de queda no modelo */ !ent[id].concat(sai[id]).some(function (x) { return E[x] && /^ramal/.test(E[x].classe || ""); });
-          if (pc.dispositivo && noColetor) aviso(out.avisos, "erro", "inspeção " + pc.id + " é o DISPOSITIVO de PVC Ø " + f2(num(pc.diametro_m, 0)) + " m no coletor/subcoletor enterrado: a NBR 8160 (4.2.5.5 e 5.1.5.3) pede caixa de inspeção (ou poço de visita) — o dispositivo só vale fora dele", [pc.id], corrigeCx);
+          /* 23/12/2026: o dispositivo com UMA entrada e uma saída não liga tubo nenhum — só inspeciona o que passa (a 8160 pede dispositivo de inspeção na mudança de direção e a cada distância máxima);
+             a caixa de 0,60 m é exigida onde a rede enterrada LIGA tubos (4.2.5.5): aí, duas ou mais entradas, continua o erro. Só para a da Tigre, que o traçado escolhe caixa por caixa: o dispositivo Ø 300 imposto à rede inteira segue reprovado como sempre foi */
+          var soPassa = pc.tipoCaixa === "tigre" && noColetor && ent[id].length <= 1;
+          if (soPassa) verif(pc.id, "dispositivo de inspeção na rede enterrada (4.2.5.5): tubos que chegam", ent[id].length, 1, "un", ent[id].length, true, ["uma entrada e uma saída: inspeciona o tubo, sem ligação de ramais"], Nn.fonte("es8160.inspecao"));
+          if (pc.dispositivo && noColetor && !soPassa) aviso(out.avisos, "erro", "inspeção " + pc.id + " é o DISPOSITIVO de PVC Ø " + f2(num(pc.diametro_m, 0)) + " m ligando " + ent[id].length + " tubos no coletor/subcoletor enterrado: a NBR 8160 (4.2.5.5 e 5.1.5.3) pede caixa de inspeção (ou poço de visita) — o dispositivo só vale fora dele", [pc.id], corrigeCx);
           /* POÇO DE VISITA (decisão da coordenação, 18/10/2026, noite): acima da profundidade máxima da caixa, a inspeção JÁ É o PV
              (js/hidcigeo.js) — confere a NBR 8160 5.1.5.3 (p.19) do PV: Ø do balão, Ø da chaminé e altura do balão */
           if (pc.pv) {
@@ -821,7 +825,7 @@
           }
           var lado = pc.forma === "prismatica";
           var cDi = Nn.consulta("es.caixa_inspecao", { parametro: lado ? "Caixa prismática: lado interno mínimo" : "Caixa cilíndrica: diâmetro interno mínimo" }, "valor"), medida = lado ? pc.lado_m : pc.diametro_m;
-          if (cDi.ok && medida != null && !(pc.dispositivo && !noColetor)) { var dMin = num(cDi.valor, 0), okD = medida >= dMin - EPS; ctx.consulta("es.caixa_inspecao", { parametro: lado ? "Caixa prismática: lado interno mínimo" : "Caixa cilíndrica: diâmetro interno mínimo" }, "valor", "caixa de inspeção");
+          if (cDi.ok && medida != null && !(pc.dispositivo && (!noColetor || soPassa))) { var dMin = num(cDi.valor, 0), okD = medida >= dMin - EPS; ctx.consulta("es.caixa_inspecao", { parametro: lado ? "Caixa prismática: lado interno mínimo" : "Caixa cilíndrica: diâmetro interno mínimo" }, "valor", "caixa de inspeção");
             verif(pc.id, (lado ? "lado" : "diâmetro") + " da caixa de inspeção (5.1.5.3)", medida, dMin, "m", dMin / medida, okD, [(lado ? "lado " : "Ø ") + f2(medida) + " m ≥ " + f2(dMin) + " m"], cDi.fonte);
             if (!okD && !pc.dispositivo) aviso(out.avisos, "erro", "caixa de inspeção " + pc.id + " com " + (lado ? "lado " : "Ø ") + f2(medida) + " m: a NBR 8160 (5.1.5.3) pede " + (lado ? "lado" : "Ø") + " ≥ " + f2(dMin) + " m", [pc.id], corrigeCx); }
           /* a PROFUNDIDADE máxima da caixa (5.1.5.3): acima dela, poço de visita (sem composição na base: orçada pela maior caixa, com o aviso) */

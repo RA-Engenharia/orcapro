@@ -59,7 +59,7 @@
     /* P4 */
     linhaRef: "Clique a LINHA DE REFERÊNCIA (face, eixo da parede, eixo da grade, eixo do tubo, eixo ou face da peça, ponto de ligação).", linhaAlvo: "Clique a linha da peça que vai encostar na referência (aparelho, caixa, ralo, tubo: o que está ligado acompanha). Esc sai.",
     alvoD: "Clique na parede ou viga, do lado para onde vai o deslocamento (a distância está na barra de opções).",
-    pecaA: "Clique a 1ª parede (ou viga) no trecho que FICA.", pecaB: "Clique a 2ª no trecho que FICA — as duas vão até o canto.",
+    pecaA: "Clique o 1º tubo, ou a 1ª parede (ou viga) no trecho que FICA.", pecaB: "Clique a 2ª no trecho que FICA — as duas vão até o canto.",
     alvoV: "Clique cada parede/viga que vai até a referência (o lado clicado fica). Esc termina.",
     pontoDiv: "Clique na parede ou viga onde ela se divide.", pecaF: "Clique na peça.",
     fonte: "Clique na peça de ORIGEM.", pS1: "Clique o 1º ponto da peça nova.", pS2: "Clique o 2º ponto.",
@@ -1297,6 +1297,7 @@
         clique: function (e, hit) {
           if (!ativo()) return null;
           var f = ferramenta();
+          if (f && global.HidCantoUI && global.HidCantoUI.engajado()) { hint("Clique em cima do outro tubo. Esc cancela."); return true; }   /* APARAR TUBO (js/hidcantoui.js): com um tubo escolhido, a parede não entra */
           if (!f) {
             if (!edit.sub || edit.sub === "apagar" || edit.sub === "anotar") return null;
             var sp0 = pontoSnap(e, hit); if (!sp0) return null;
@@ -1327,6 +1328,7 @@
         cliquePlanta: function (p, alvoId, mods) {
           if (!ativo()) return false;
           var f = ferramenta(); if (!f) return false;
+          if (global.HidCantoUI && global.HidCantoUI.engajado()) { hint("Clique em cima do outro tubo. Esc cancela."); return true; }
           mods = mods || {};
           if (pr.passo === "sel") {
             if (alvoId == null || !existe(alvoId)) { hint("Só elemento CRIADO no OrçaPRO se transforma (o IFC importado não muda)."); return true; }

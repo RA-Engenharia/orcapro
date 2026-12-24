@@ -115,7 +115,7 @@
         ["VD", "VÁLVULA DE DESCARGA"], ["RP", "REGISTRO DE PRESSÃO"], ["RG", "REGISTRO DE GAVETA"], ["RE", "REGISTRO DE ESFERA"], ["VR", "VÁLVULA DE RETENÇÃO"],
         ["CS", "CAIXA SIFONADA"], ["RS", "RALO SIFONADO"], ["RSE", "RALO SECO"], ["RL", "RALO LINEAR"]],
       acess: { registro_gaveta: "RG", registro_esfera: "RE", registro_pressao: "RP", valvula_retencao: "VR" } },
-    quadro: { linha: 7, icone: 5.5, grupo: 8, col: [11, 16, 0, 22, 12, 20], gap: 12, cab: 8, corCab: "#ffffff", corGrupo: "#ffffff", corZebra: "#ffffff",   /* 17/12/2026: sem barra escura nem zebra — linhas finas, como a referência */ letra: 2.6, letraMin: 2.5, pad: 3, descMax: 160, itemMin: 9, pecaFolga: 3.5 },
+    quadro: { linha: 7, icone: 5.5, grupo: 8, col: [11, 16, 0, 22, 12, 20], gap: 12, cab: 8, corCab: "#ffffff", corGrupo: "#ffffff", corZebra: "#ffffff",   /* 17/12/2026: sem barra escura nem zebra — linhas finas, como a referência */ letra: 2.6, letraMin: 2.5, folgaLarg: 1.04, pad: 3, descMax: 160, itemMin: 9, pecaFolga: 3.5 },
     /* 21/11/2026 (pranchas compactas, o Rogério: "só o que precisa"): obra pequena = até pavMax pavimento(s) com ambiente e ambMax ambientes molhados (sem a prancha única de isométricos);
        foraAmbMinM = o isométrico "fora dos ambientes" só sai com pelo menos esse tubo (m); esqLargMin/esqFolga/detLarg/gapMin/gapMax = a folha que junta esquema vertical, quadro e detalhes (mm de papel). Critério de apresentação RA, não é norma */
     compacta: { pavMax: 1, ambMax: 2, foraAmbMinM: 3, esqLargMin: 110, esqFolga: 36, esqAltMin: 120, esqKvMin: 20, detLarg: 125, gapMin: 10, gapMax: 40 },
@@ -137,7 +137,7 @@
     /* ETAPA 2 (17/11/2026): câmera automática, mosaico, auditor de folha como GATE. ocupMin = fração do papel (área útil) abaixo da qual a folha é "quase vazia" e vira mosaico;
        ocultoMax = fração do tubo do isométrico que pode ficar oculto (recorte da frente, outro tubo na frente, louça na frente); critério de apresentação RA, não é norma */
     auto: { ocupMin: 0.25, ocupJunta: 0.6, ocupVazia: 0.05, mosaicoMax: 6, ocultoMax: 0.30, passo: 0.1, maxAmostras: 40, noRaio: 0.15, pesoLouca: 0.5, faixaParede: 0.35, acimaPiso: 0.05, pesoFrente: 2, empate: 0.005, ordem: ["SE", "SO", "NE", "NO"], recorteCasaMax: 0.65, gap: 8, tituloCel: 7, kCelulaMin: 14, kParMin: 9, quadroLinhaMin: 5.5 },   /* 17/11/2026: folha só sai com conteúdo (m de tubo); o corte da parede é POR LADO */
-    naoLiberado: { erroCalc: "NÃO LIBERADO - ERRO DE CÁLCULO PENDENTE - NÃO USAR EM OBRA", semLigacao: "NÃO LIBERADO - ", altura: 4.2, subida: 2.2 },
+    conferir: { erroCalc: "ERRO DE CÁLCULO PENDENTE", auditoria: "AUDITORIA: " },   /* só para a TELA (folha.naoLiberado e avisos): nunca vai escrito na folha, decisão do RT da RA de 23/12/2026 */
     /* perspectiva isométrica por ambiente: folgas (m), faixa da legenda, margens e limites (mm de papel) */
     perspFundo: 0.3, perspTopo: 0.25, perspTerminal: 1.5, perspBuscaParede: 3, perspBuscaDentro: 0.4, perspCobreParede: 0.3, perspAlturaMinParede: 1.5, perspOd: 1.3, perspFrente: 0.001, perspPeca: 0.06, perspLegenda: 30, perspMargem: 6, perspKMax: 90,
     cfTolInc: 0.25, cfDedup: 1.0,   /* hid:ok CF na prancha: só muda de declividade acima de 0,25 ponto percentual; a mesma cota a menos de 1 m de outra não se repete (desenho da anotação) */
@@ -147,7 +147,7 @@
     /* CONJUNTO "ISOMÉTRICOS (PRANCHA ÚNICA)" (15/11/2026, referência do Rogério: prancha com vários isométricos numerados e título embaixo com linha):
        grade colunas x linhas de células (mm de papel); o ISO - GERAL ocupa geral x geral células (canto superior esquerdo); faixa = altura do título embaixo da vista;
        alcance = raio (m) em volta da caixa d'água onde os tubos entram na vista; caixaMeia = meia-largura (m) da caixa quando a família não traz o diâmetro */
-    isos: { formato: "A0", formatos: ["A0", "A1"], colunas: 4, linhas: 4, geral: 2, gap: 8, faixa: 14, circulo: 4.6, margem: 3, kMax: 140, alcance: 1.5, caixaMeia: 1.0, fracTitulo: 0.92, penaTitulo: 0.16 }, reserv: { escalas: [25, 50, 100], barAlcance: 3.0, folga: 0.3, margemParede: 0.2, quebraPos: 0.25, alcance: 2.5, epsRaio: 1e-9, tolPav: 0.05, tolTubo: 0.3, folgaFoto: 0.15, altFoto: 1.0, pad: 14, minPoli: 3, cotaOff: 8, fracTit: 0.76, fracEsc: 1.3, folgaTit: 2.6, padraoEsq: [1.0, 1.0], escalaMax: 100, barMargem: 0.5, tolConector: 0.15, colPasso: 16, colPassoMin: 9, colDesce: 9, barDesce: 5, boiaRaio: 1.4, ladoBoia: 5, regRaio: 1.6, limiteRotulo: 18,
+    isos: { formato: "A0", formatos: ["A0", "A1"], colunas: 4, linhas: 4, geral: 2, gap: 8, faixa: 14, circulo: 4.6, margem: 3, kMax: 140, alcance: 1.5, caixaMeia: 1.0, fracTitulo: 0.92, penaTitulo: 0.16 }, reserv: { escalas: [25, 50, 100], barAlcance: 3.0, alcances: [3.0, 2.0, 1.2, 0.6], folga: 0.3, margemParede: 0.2, quebraPos: 0.25, alcance: 2.5, epsRaio: 1e-9, tolPav: 0.05, tolTubo: 0.3, folgaFoto: 0.15, altFoto: 1.0, pad: 14, minPoli: 3, cotaOff: 8, fracTit: 0.76, fracEsc: 1.3, folgaTit: 2.6, padraoEsq: [1.0, 1.0], escalaMax: 100, barMargem: 0.5, tolConector: 0.15, colPasso: 16, colPassoMin: 9, colDesce: 9, barDesce: 5, boiaRaio: 1.4, ladoBoia: 5, regRaio: 1.6, limiteRotulo: 18,
       apoioMax: 30, laje: 3, alaje: 6, parede: 1.6, tampa: 1.6, topoFolga: 3, nivel: 0.75, beiral: 1, respiro: 2, stub: 6, colet: 4, entreTxt: 3, cotaTxt: 6, cotaFolga: 8, extIni: 1, extFim: 1.5, extFolgaTxt: 1.2, quebra: 1.2, alimFrac: 0.1, consFrac: 0.12, extrFrac: 0.2, limpFrac: 0.12, entre: 12,
       rotSemLig: "SEM LIGAÇÃO", rotInter: "INTERLIGAÇÃO COM ", rotInterJunta: " E ", interDesce: 1.6, rotAlim: "AF-ALIMENTAÇÃO", rotCons: "AF-CONSUMO", rotExtr: "EXTRAVASOR E LIMPEZA", rotApoiada: "BASE APOIADA NA LAJE", rotDesce: "DESCEM ATÉ A SAÍDA LIVRE", parte: { alim: "alimentacao", cons: "saida", extr: "extravasor", limp: "limpeza" },
       reAlim: /^entrada|alimenta/i, reCons: /^sa[ií]da|consumo/i, reExtr: /extrav/i, reLimp: /limp/i }
@@ -207,6 +207,7 @@
   function GEO() { return dep("BimInstGeo", "./biminstgeo.js"); }
   function KIT() { return dep("HidKitDados", "./hidkitdados.js"); }
   function PEC() { return dep("HidPecas", "./hidpecas.js"); }
+  function QUA() { return dep("HidQuadro", "./hidquadro.js"); }
   function DXF() { return dep("BimDxf", "./bimdxf.js"); }
   function QRL() {
     if (global.qrcode) return global.qrcode;
@@ -1180,7 +1181,9 @@
        isométrico. Troca só o preto do que ESTA cadeia escreveu; a camada (data-cam) continua a mesma no DXF. */
     var cad = D.cadeia;
     if (cad) D.cadeia = function () {
-      var i0 = this.s.length, v = cad.apply(this, arguments), cor = K2.isoRef.corCota;
+      /* 23/12/2026: na mesma folha havia cota em pé lida para cima e para baixo (dependia da ordem dos pontos): todas se leem da direita (NBR 10126) */
+      var ar = Array.prototype.slice.call(arguments), o4 = {}; for (var kC in (ar[3] || {})) o4[kC] = ar[3][kC]; o4.leituraNorma = true; ar[3] = o4;
+      var i0 = this.s.length, v = cad.apply(this, ar), cor = K2.isoRef.corCota;
       for (var i = i0; i < this.s.length; i++) this.s[i] = String(this.s[i]).replace(/ stroke="#0{3}(?:0{3})?"/g, ' stroke="' + cor + '"').replace(/^<text (?![^>]* fill=)/, '<text fill="' + cor + '" ');
       return v;
     };
@@ -1878,7 +1881,7 @@
      quadro dizia isso) e o detalhe típico listava o catálogo da caixa PVC DN 300 — produto que a obra não leva. Com CI de alvenaria no modelo e
      nenhuma de PVC, a tabela do detalhe é a das caixas DO MODELO (nome, dimensão interna, tampa, profundidade); o catálogo PVC só sai se houver CI PVC. */
   function ciAlvenaria(c) {
-    var ps = arr(c.modelo && c.modelo.estado && c.modelo.estado.instalacoes && c.modelo.estado.instalacoes.pecas).filter(function (q) { return q && q.peca === "caixa_inspecao"; });
+    var ps = arr(c.modelo && c.modelo.estado && c.modelo.estado.instalacoes && c.modelo.estado.instalacoes.pecas).filter(function (q) { return q && q.peca === "caixa_inspecao" && q.tipoCaixa !== "tigre"; });
     if (!ps.length || ps.some(function (q) { return q.tipoCaixa === "pvc300"; })) return [];
     return ps;
   }
@@ -2147,9 +2150,133 @@
       yy += K2.notaEntre;
     });
   }
+  /* =================================================== DETALHE DAS CAIXAS COM A FIGURA DO PRODUTO (23/12/2026)
+     Pedido do RT da RA: "pode utilizar essas próprias imagens para colocar no projeto; não precisa ser a nossa modelagem". As figuras (img/hid-detalhes) são recortes do material que ele mandou:
+     ficha técnica Tigre "Caixas de Gordura" (nov/2018), a foto da caixa de inspeção Tigre DN 100 e a foto da caixa de alvenaria. Toda figura de fabricante leva a origem escrita na folha.
+     ⚠ O desenho que veio com a foto da alvenaria é de caixa de CABOS DE MÉDIA TENSÃO (fundo de brita, eletroduto, subtampa para lacre): serve de modelo de apresentação, não de detalhe de esgoto.
+     O corte abaixo segue a apresentação dele (números em círculo vermelho e lista ao lado) com a construção da caixa de ESGOTO e as medidas da caixa do projeto.
+     Sem as figuras carregadas (teste sem tela) sai o desenho vetorial. */
+  var FIGURAS = ["tigre-gordura-foto", "tigre-gordura-cotas", "tigre-gordura-partes", "tigre-inspecao-foto", "alvenaria-foto"];
+  var KF = { verm: "#c00000", cinza: "#5b6470", bola: 2.1, folga: 3, cab: "#eef1f4" };   // hid:ok cores e tamanhos de desenho (mm de papel)
+  function figura(D, nome, x, y, w, h) {
+    var ic = ICONES && ICONES["fig:" + nome]; if (!ic || !ic.jpeg) return null;
+    var k = Math.min(w / ic.pxW, h / ic.pxH), fw = ic.pxW * k, fh = ic.pxH * k, fx = x + (w - fw) / 2, fy = y + (h - fh) / 2, key = "g" + nome.replace(/[^A-Za-z0-9]/g, "");
+    IMAGENS = IMAGENS || {}; IMAGENS[key] = { jpeg: ic.jpeg, pxW: ic.pxW, pxH: ic.pxH };
+    D.traco([[fx, fy], [fx + fw, fy], [fx + fw, fy + fh], [fx, fy + fh]], true);
+    D.add('<image data-im="' + key + '" x="' + n(fx) + '" y="' + n(fy) + '" width="' + n(fw) + '" height="' + n(fh) + '" preserveAspectRatio="none" href="' + ic.url + '"/>');
+    return { x: fx, y: fy, w: fw, h: fh };
+  }
+  function linV(D, x0, y0, x1, y1, mm) { D.add('<line x1="' + n(x0) + '" y1="' + n(y0) + '" x2="' + n(x1) + '" y2="' + n(y1) + '" stroke="' + KF.verm + '" stroke-width="' + (mm || 0.13) + '" data-cam="HID-COTA"/>'); }
+  function cotaH(D, x0, x1, y, t, h) { linV(D, x0, y, x1, y); [x0, x1].forEach(function (x) { linV(D, x - 0.7, y + 0.7, x + 0.7, y - 0.7, 0.25); }); D.texto((x0 + x1) / 2, y - 0.8, t, h, { al: "C", cor: KF.verm }); }
+  function cotaV(D, x, y0, y1, t, h) { linV(D, x, y0, x, y1); [y0, y1].forEach(function (y) { linV(D, x - 0.7, y + 0.7, x + 0.7, y - 0.7, 0.25); }); D.texto(x + 1, (y0 + y1) / 2 + h * 0.35, t, h, { cor: KF.verm }); }
+  function bolaN(D, x, y, k, px, py, h) {   /* o número em círculo vermelho e a linha até a peça */
+    linV(D, x, y, px, py, 0.18);
+    D.add('<circle cx="' + n(x) + '" cy="' + n(y) + '" r="' + KF.bola + '" fill="#ffffff" stroke="' + KF.verm + '" stroke-width="0.25" data-cam="HID-COTA"/>');
+    D.texto(x, y + h * 0.36, String(k), h, { al: "C" });
+  }
+  /* tabela de uma linha de cabeçalho e uma de valores (as LETRAS da ficha) */
+  function tabCotas(D, x, y, w, pares, h) {
+    var lw = w / pares.length, lh = h * 1.9;
+    poliCheio(D, [[x, y], [x + w, y], [x + w, y + lh], [x, y + lh]], KF.cab, "#8a9097", 0.13);
+    poliCheio(D, [[x, y + lh], [x + w, y + lh], [x + w, y + 2 * lh], [x, y + 2 * lh]], "#ffffff", "#8a9097", 0.13);
+    pares.forEach(function (p, i) {
+      if (i) D.add('<line x1="' + n(x + i * lw) + '" y1="' + n(y) + '" x2="' + n(x + i * lw) + '" y2="' + n(y + 2 * lh) + '" stroke="#8a9097" stroke-width="0.13" data-cam="HID-TITULO"/>');
+      D.texto(x + (i + 0.5) * lw, y + lh * 0.68, p[0], h, { al: "C" }); D.texto(x + (i + 0.5) * lw, y + lh * 1.68, String(p[1]), h, { al: "C" });
+    });
+    return y + 2 * lh;
+  }
+  function lista(D, c, x, y, w, yMax, ls, h, cor) {
+    ls.forEach(function (t) { c.AP.quebrar(t, h, w).forEach(function (l) { if (y + h <= yMax) D.texto(x, y + h, l, h, cor ? { cor: cor } : {}); y += h * K2.notaLinha; }); y += K2.notaEntre * 0.6; });
+    return y;
+  }
+  function caixasInsp(c, tigre) {
+    return arr(c.modelo && c.modelo.estado && c.modelo.estado.instalacoes && c.modelo.estado.instalacoes.pecas).filter(function (q) { return q && q.peca === "caixa_inspecao" && (q.tipoCaixa === "tigre") === !!tigre; })
+      .sort(function (a, b) { return txt(a.nome).localeCompare(txt(b.nome)); });
+  }
+  function familiasTigre(c, famId, re) { return arr(c.modelo && c.modelo.estado && c.modelo.estado.familias).filter(function (f) { return f && f.famId === famId && re.test(txt(f.tipoId)); }); }
+  function gordurasTigre(c) { return familiasTigre(c, "hid-caixa-gordura", /^t-tigre-100019323/); }
+  /* CAIXA DE GORDURA TIGRE DN 100: foto, desenho cotado e peças da ficha */
+  function painelGordura(D, c, x, y, w, yMax, h) {
+    var H = yMax - y, a1 = Math.min(H * 0.34, w * 0.52);
+    if (!figura(D, "tigre-gordura-foto", x, y, w * 0.38, a1)) return false;
+    figura(D, "tigre-gordura-cotas", x + w * 0.4, y, w * 0.6, a1);
+    var y2 = tabCotas(D, x, y + a1 + KF.folga, w, [["C", 55], ["D", 295], ["DN1", 50], ["DN2", 75], ["DN3", 100], ["E", 392], ["H", 449]], h) + h * 1.2;
+    D.texto(x, y2 + h * 0.4, "Cotas em mm. DN1 e DN2: entradas. DN3: saída.", h * 0.9, { cor: KF.cinza }); y2 += h * 1.8;
+    var lp = w * 0.3, f = figura(D, "tigre-gordura-partes", x, y2, lp, Math.min(yMax - y2 - h * 3, lp * 1.8)), xT = f ? x + lp + 4 : x, wT = w - (xT - x);   // hid:ok proporção da figura das peças (620 × 1097)
+    var ls = ["Corpo de PVC cinza, tampa de ABS preta. Retém até 18 litros de gordura e atende 1 cozinha residencial. Esgoto até 45 °C.",
+      "Entradas: 2 de DN 50 e 1 de DN 75, recortadas com serra copo só nas que forem usadas. Saída DN 100.",
+      "Assentar sobre camada de areia bem compactada e compactar bem o reaterro em volta.",
+      "Encaixar a tampa no porta-tampa antes de concretar ao redor.",
+      "Prolongador DN 300: 17 cm úteis, cortado de 1 em 1 cm. Profundidade final de até 1,00 m.",
+      "Tampa reforçada de 348 × 348 mm, porta-tampa de 388 mm: até 500 kg (veículo leve).",
+      "Limpeza: retirar o cesto pela alça e lavar com água e sabão neutro."];
+    var gs = gordurasTigre(c).map(function (q, i) { return txt(q.inst && q.inst.Nome) || "CG-" + (i + 1); });
+    if (gs.length) ls.unshift("No projeto: " + gs.join(", ") + ".");
+    var yL = lista(D, c, xT, y2, wT, yMax - h * 2, ls, h), yF = Math.max(yL, f ? f.y + f.h : 0) + h * 0.6;
+    lista(D, c, x, Math.min(yF, yMax - h * 1.4), w, yMax + h, ["Fonte: ficha técnica Tigre, Caixas de Gordura, nov/2018, p. 1 a 4. Código 100019323."], h * 0.9, KF.cinza);
+    return true;
+  }
+  /* CAIXA DE INSPEÇÃO TIGRE DN 100: foto e corte cotado pelas medidas da ficha */
+  function painelInspTigre(D, c, x, y, w, yMax, h) {
+    var CI = dep("HidCI", "./hidcigeo.js"), F = CI && CI.ficha ? CI.ficha("tigre") : null; if (!F) return false;
+    var H = yMax - y, a1 = Math.min(H * 0.34, w * 0.5), f = figura(D, "tigre-inspecao-foto", x, y, w * 0.42, a1), gx = f ? x + w * 0.46 : x + w * 0.2, gw = w * 0.5;
+    var k = Math.min((gw - 14) / F.corpo.bocaABoca, (a1 - 12) / F.altTotal), cx = gx + (gw - 8) / 2, y0 = y + 6;   // hid:ok margens das cotas (mm de papel)
+    function X(v) { return cx + v * k; } function Y(v) { return y0 + v * k; }
+    var A = F.tampa, D2 = F.corpo.diam / 2, B2 = F.corpo.bocaABoca / 2, yC = A.alt + F.corpo.alt * 0.55, r = 57;   // hid:ok raio da bolsa DN 100 e altura da boca: desenho (a ficha não cota)
+    terra(D, X(-B2) - 3, X(-A.ladoBase / 2), Y(0)); terra(D, X(A.ladoBase / 2), X(B2) + 3, Y(0));
+    [[-B2, -D2], [D2, B2]].forEach(function (q) { poliCheio(D, [[X(q[0]), Y(yC - r)], [X(q[1]), Y(yC - r)], [X(q[1]), Y(yC + r)], [X(q[0]), Y(yC + r)]], "#c9d0d8", "#444", 0.18); });
+    poliCheio(D, [[X(-D2), Y(A.alt)], [X(D2), Y(A.alt)], [X(D2), Y(F.altTotal)], [X(-D2), Y(F.altTotal)]], "#dde2e7", "#444", 0.25);
+    poliCheio(D, [[X(-A.ladoBase / 2), Y(A.altTampa)], [X(A.ladoBase / 2), Y(A.altTampa)], [X(D2), Y(A.alt)], [X(-D2), Y(A.alt)]], "#c9d0d8", "#444", 0.18);
+    poliCheio(D, [[X(-A.ladoTopo / 2), Y(0)], [X(A.ladoTopo / 2), Y(0)], [X(A.ladoTopo / 2), Y(A.altTampa)], [X(-A.ladoTopo / 2), Y(A.altTampa)]], "#3a3d42", "#222", 0.18);
+    cotaH(D, X(-A.ladoBase / 2), X(A.ladoBase / 2), y0 - 2.5, String(A.ladoBase), h); cotaH(D, X(-D2), X(D2), Y(F.altTotal) + 4.5, "Ø " + F.corpo.diam, h); cotaH(D, X(-B2), X(B2), Y(F.altTotal) + 9, String(F.corpo.bocaABoca), h); cotaV(D, X(B2) + 3, Y(0), Y(F.altTotal), String(F.altTotal), h);
+    D.texto(X(-B2) - 1, Y(yC) + h * 0.36, "DN 100", h, { al: "R" });
+    var cs = caixasInsp(c, true), y2 = Math.max(y + a1, Y(F.altTotal) + 11) + KF.folga;
+    var ls = cs.map(function (q) { var C = CI.composicao(num(q.prof, 0), "tigre"), p = C ? C.prolongadores : []; return "No projeto: " + txt(q.nome || q.id) + ", profundidade " + br(num(q.prof, 0), 2) + " m, " + (p.length ? p.length + " prolongador(es) DN 300: " + p.map(function (z) { return br(z.comprimento_mm / 10, 0) + " cm"; }).join(" + ") : "sem prolongador") + "."; });   // hid:ok mm → cm
+    ls = ls.concat(["Corpo de PVC cinza com 4 bocas DN 100 (até 3 entradas e 1 saída). Tampa preta reforçada de " + A.ladoTopo + " × " + A.ladoTopo + " mm com porta-tampa de " + A.ladoBase + " mm.",
+      "Usada onde passa um tubo só. Onde a rede enterrada liga dois ou mais tubos, a NBR 8160 pede caixa de 0,60 m: ver a caixa de alvenaria.",
+      "Assentar sobre camada de areia bem compactada e compactar bem o reaterro em volta. Encaixar a tampa antes de concretar ao redor.",
+      "Prolongador DN 300: 17 cm úteis, cortado de 1 em 1 cm. Profundidade final de até 1,00 m."]);
+    var yL = lista(D, c, x, y2, w, yMax - h * 2, ls, h);
+    lista(D, c, x, Math.min(yL + h * 0.4, yMax - h * 1.4), w, yMax + h, ["Fonte: Tigre, caixa de inspeção DN 100 (" + F.corpo.codigo + "), prolongador " + F.prolongadores[0].codigo + " e tampa " + A.codigo + ". Cotas em mm."], h * 0.9, KF.cinza);
+    return true;
+  }
+  /* CAIXA DE INSPEÇÃO DE ALVENARIA: a foto da caixa pronta e o corte com os números em círculo */
+  function painelAlvenaria(D, c, x, y, w, yMax, h) {
+    var CI = dep("HidCI", "./hidcigeo.js"), cs = caixasInsp(c, false), q0 = cs.slice().sort(function (a, b) { return num(b.prof, 0) - num(a.prof, 0); })[0] || {}, E = CI && CI.escolher ? CI.escolher(q0.tipoCaixa || "alvenaria", 0, q0.tampa) : null, d = E && E.desenho;
+    if (!d || q0.tipoCaixa === "pvc300") return false;
+    var pre = q0.tipoCaixa === "premoldado", L = num(E.lado, 0.6), P = num(q0.prof, 0.6), e = d.parede_m, ef = d.fundo_m, et = d.tampa_m, H = yMax - y, a1 = Math.min(H * 0.42, w * 0.6);   // hid:ok 0,60 m: o lado da caixa (NBR 8160) quando a peça não diz
+    var f = pre ? null : figura(D, "alvenaria-foto", x, y, w * 0.42, a1), gx = f ? x + w * 0.46 : x + w * 0.14, gw = w * 0.54;
+    var k = Math.min((gw - 26) / (L + 2 * e), (a1 - 14) / (P + ef)), x0 = gx + 8, y0 = y + 7;   // hid:ok margens das cotas e das chamadas (mm de papel)
+    function X(v) { return x0 + (v + e) * k; } function Y(v) { return y0 + v * k; }
+    var par = pre ? KD.concreto : KD.tijolo, rT = 0.055 * k, yT = Y(P - 0.12);   // hid:ok meio Ø do DN 100 e a altura da calha: desenho
+    terra(D, X(-e) - 7, X(-e), Y(0)); terra(D, X(L + e), X(L + e) + 5, Y(0));
+    hachRet(D, X(-e), Y(et), e * k, (P - et) * k, par); hachRet(D, X(L), Y(et), e * k, (P - et) * k, par);
+    hachRet(D, X(-e) - 1, Y(P), (L + 2 * e) * k + 2, ef * k, KD.concreto);
+    poliCheio(D, [[X(0), Y(P)], [X(0), yT - rT * 0.6], [X(L * 0.3), yT + rT], [X(L * 0.7), yT + rT * 1.1], [X(L), yT - rT * 0.5], [X(L), Y(P)]], "#d5d8dc", "#555", 0.18);   /* enchimento do fundo com a canaleta */
+    hachRet(D, X(-e), Y(0), (L + 2 * e) * k, et * k, KD.concreto);
+    D.poli([[X(L * 0.4), Y(0)], [X(L * 0.4), Y(0) - 1.4], [X(L * 0.6), Y(0) - 1.4], [X(L * 0.6), Y(0)]], "HID-SIMBOLO", false);   /* a alça */
+    var cor = corSisDet(D, "HID-ES-TUBO"); tuboSec(D, X(-e) - 6, X(0) + 0.6, yT - rT * 0.4, rT, cor); tuboSec(D, X(L) - 0.6, X(L + e) + 5, yT + rT * 0.4, rT, cor);
+    cotaH(D, X(0), X(L), Y(P + ef) + 4, br(L, 2), h); cotaH(D, X(-e), X(0), Y(P + ef) + 4, br(e, 2), h); cotaH(D, X(L), X(L + e), Y(P + ef) + 4, br(e, 2), h); cotaV(D, X(L + e) + 7, Y(0), Y(P), cs.length > 1 ? "h" : br(P, 2), h);
+    var b = [["Tampa de " + (q0.tampa === "ferro" ? "ferro fundido" : "concreto armado") + ", removível e bem vedada", X(L * 0.82), Y(et * 0.5), X(L * 0.82), Y(0) - 5],
+      ["Alça de ferro redondo de 1/2\"", X(L * 0.45), Y(0) - 1.2, X(L * 0.45), Y(0) - 5],
+      [pre ? "Parede de concreto pré-moldado" : "Parede de tijolo maciço de " + br(e, 2) + " m", X(-e * 0.5), Y(P * 0.32), X(-e) - 5, Y(P * 0.32)],
+      [pre ? "Face interna lisa" : "Reboco interno liso e impermeável", X(0) + 0.2, Y(P * 0.45), X(L * 0.3), Y(P * 0.32)],
+      ["Fundo de concreto de " + br(ef, 2) + " m sobre solo compactado", X(L * 0.5), Y(P + ef * 0.5), X(L * 0.72), Y(P * 0.68)],
+      ["Canaleta (meia-cana) no sentido da saída", X(L * 0.45), yT + rT, X(L * 0.32), Y(P * 0.62)],
+      ["Tubo de esgoto (DN na planta), a saída no fundo da canaleta", X(L + e * 0.5), yT + rT * 0.4, X(L * 0.72), Y(P * 0.36)]];
+    b.forEach(function (q, i) { bolaN(D, q[3], q[4], i + 1, q[1], q[2], h); });
+    var y2 = Math.max(y + a1, Y(P + ef) + 6) + KF.folga, col = w / 2 - 2, yc = [y2, y2];
+    b.forEach(function (q, i) { var cl = i < 4 ? 0 : 1, xx = x + cl * (col + 4); D.add('<circle cx="' + n(xx + KF.bola) + '" cy="' + n(yc[cl] + KF.bola) + '" r="' + KF.bola + '" fill="#ffffff" stroke="' + KF.verm + '" stroke-width="0.25" data-cam="HID-COTA"/>'); D.texto(xx + KF.bola, yc[cl] + KF.bola + h * 0.36, String(i + 1), h, { al: "C" });   // hid:ok 4 itens na 1ª coluna
+      yc[cl] = Math.max(yc[cl] + KF.bola * 2 + 1, lista(D, c, xx + KF.bola * 2 + 1.5, yc[cl] + 0.6, col - KF.bola * 2 - 2, yMax, [q[0]], h) + 0.6); });
+    var y3 = Math.max(yc[0], yc[1]) + h * 0.8;
+    D.texto(x, y3 + h, cs.length > 1 ? "CAIXAS DO PROJETO (h = profundidade)" : "CAIXA DO PROJETO", h, { peso: 0.16 }); y3 += h * 2;
+    lista(D, c, x, y3, w, yMax, cs.map(function (q) { return txt(q.nome || q.id) + ": " + br(L, 2) + " × " + br(L, 2) + " m por dentro, h = " + br(num(q.prof, 0), 2) + " m."; }), h);
+    return true;
+  }
   var PAINEIS = [
     { id: "kit", titulo: "KIT DA BACIA COM VÁLVULA (vista)", cat: ["valvula_descarga"] },
     { id: "cs", titulo: "CAIXA SIFONADA (corte)", cat: ["caixa_sifonada"] },
+    { id: "cit", titulo: "CAIXA DE INSPEÇÃO TIGRE DN 100", cat: ["caixa_inspecao"] },
     { id: "ci", titulo: "CAIXA DE INSPEÇÃO (corte)", cat: ["caixa_inspecao"] },
     { id: "cg", titulo: "CAIXA DE GORDURA (corte)", cat: ["caixa_gordura"] },
     { id: "bar", titulo: "BARRILETE (esquema)", cat: [] },
@@ -2165,8 +2292,9 @@
     return PAINEIS.filter(function (pn) {
       if (pn.id === "kit" && !temVD) return false; if (pn.id === "calha" && !temCalha) return false;
       if (pn.id === "hm") return !!E && temFam(/^hid-hidrometro$/);   /* só com hidrômetro no projeto (chamada avulsa, sem o que existe, não ganha o painel) */
+      if (pn.id === "cit") return !!E && !!E.cxTigre;
       if (!E) return true;   /* sem o que existe (chamada avulsa): painéis como antes */
-      if (pn.id === "cs") return !!E.pecas.caixa_sifonada || temFam(/caixa-sifonada/); if (pn.id === "ci") return !!E.pecas.caixa_inspecao || temFam(/caixa-inspecao/);
+      if (pn.id === "cs") return !!E.pecas.caixa_sifonada || temFam(/caixa-sifonada/); if (pn.id === "ci") return !!E.cxOutra || temFam(/caixa-inspecao/);
       if (pn.id === "cg") return !!E.pecas.caixa_gordura || temFam(/caixa-gordura/);
       if (pn.id === "res" || pn.id === "bar") return temFam(/caixa-dagua|cisterna|reservatorio/);
       return true;
@@ -2183,7 +2311,10 @@
     var nomesCol = []; Object.keys(c.colunas || {}).forEach(function (k) { var nm = c.colunas[k].nome; if (nomesCol.indexOf(nm) < 0) nomesCol.push(nm); });
     pns.forEach(function (pn, i) {
       var px = a.x + 4 + (i % lay.col) * cw, py = a.y + K2.titulo + Math.floor(i / lay.col) * ch, gx = px + 2, gy = py + T.titulo + 6, gw = cw * 0.42, gh = ch * 0.48;
-      D.texto(px + 2, py + T.titulo * 0.8, pn.titulo, T.titulo * 0.8, { peso: 0.16 });
+      var comFig = pn.id === "cg" && gordurasTigre(c).length > 0, alvT = pn.id === "ci" && ciAlvenaria(c).length > 0;
+      D.texto(px + 2, py + T.titulo * 0.8, comFig ? "CAIXA DE GORDURA TIGRE DN 100" : alvT ? "CAIXA DE INSPEÇÃO DE " + (caixasInsp(c, false).every(function (q) { return q.tipoCaixa === "premoldado"; }) ? "CONCRETO PRÉ-MOLDADO" : "ALVENARIA") : pn.titulo, T.titulo * 0.8, { peso: 0.16 });
+      var fnF = comFig ? painelGordura : alvT ? painelAlvenaria : pn.id === "cit" ? painelInspTigre : null;
+      if (fnF && fnF(D, c, px + 2, py + T.titulo + 4, cw - 9, py + ch - 4, h)) return;
       /* a PEÇA MODELADA (a imagem da família, a mesma geometria do 3D) no canto do painel */
       var ICD = { cs: "fam-caixa-sifonada", ci: "fam-caixa-inspecao", cg: "fam-caixa-gordura", res: "fam-caixa-dagua", bar: "fam-caixa-dagua" }, ladoI = Math.min(ch * 0.34, cw * 0.32), yI = py + ch - ladoI - h * 2.5;   /* embaixo, à direita: a área livre do painel (a tabela do catálogo fica em cima) */
       if (ICD[pn.id] && iconeImagem(D, ICD[pn.id], px + cw - ladoI - 3, yI, ladoI)) D.texto(px + cw - ladoI / 2 - 3, yI + ladoI + h * 1.2, "PEÇA MODELADA (família do sistema, 3D)", h * 0.9, { al: "C", cor: "#6b7280" });
@@ -2237,9 +2368,10 @@
       var fD = /^hid-[a-z0-9-]+$/.test(txt(x.descricao)) && dep("HidFamilias", "./hidfamilias.js"), fF = fD && fD.porId ? fD.porId(txt(x.descricao)) : null;
       if (fF && fF.nome) { var x2 = {}; for (var kx in x) if (Object.prototype.hasOwnProperty.call(x, kx)) x2[kx] = x[kx]; x2.descricao = fF.nome; x = x2; }   /* o quadro diz "Ralo linear", nunca o código interno da família (22/12/2026) */
       var k = txt(x.sistema) + "|" + txt(x.descricao) + "|" + txt(x.unidade);
-      if (!por[k]) { por[k] = { sistema: txt(x.sistema), descricao: txt(x.descricao), unidade: txt(x.unidade) || "un", icone: txt(x.icone) || (/transposi/i.test(txt(x.descricao)) ? "cx-curva-transposicao" : ""), quantidade: 0 }; ordem.push(k); }
+      if (!por[k]) { por[k] = { sistema: txt(x.sistema), descricao: txt(x.descricao), unidade: txt(x.unidade) || "un", icone: txt(x.icone) || (/transposi/i.test(txt(x.descricao)) ? "cx-curva-transposicao" : ""), quantidade: 0, catalogo: x.catalogo || null, produto: txt(x.produto), produtoCodigo: txt(x.produtoCodigo), produtoFabricante: txt(x.produtoFabricante), material: x.classe === "conexao" || x.classe === "peca" ? txt(x.material) : "" }; ordem.push(k); }
       if (typeof x.quantidade === "number") por[k].quantidade += x.quantidade;
     });
+    if (QUA()) return QUA().ordenar(ordem.map(function (k) { return por[k]; }), SO);   /* a ordem dos cartões (bitola em número): o item do balão é a posição nesta lista */
     function cls(i) { return /^tubo-/.test(i) ? 0 : /^cx-/.test(i) ? 1 : /^ac-/.test(i) ? 2 : /^pc-/.test(i) ? 3 : 4; }
     return ordem.map(function (k) { return por[k]; }).sort(function (a, b) { var sa = SO.indexOf(a.sistema), sb = SO.indexOf(b.sistema); return (sa < 0 ? 99 : sa) - (sb < 0 ? 99 : sb) || cls(a.icone) - cls(b.icone) || (a.descricao < b.descricao ? -1 : 1); });
   }
@@ -2319,7 +2451,29 @@
     D.add('<image data-im="' + key + '" x="' + n(x) + '" y="' + n(y) + '" width="' + n(lado) + '" height="' + n(lado) + '" preserveAspectRatio="none" href="' + ic.url + '"/>');
     return true;
   }
+  /* QUADRO EM CARTÕES (js/hidquadro.js, 23/12/2026): a foto do catálogo, o nome e uma linha por bitola. A tabela de antes continua para quem configurar quadro "tabela" */
+  function fiacaoQuadro(D) {
+    /* o texto do quadro mede e confere pela letra que SAI na folha (Arial, larguraNota); a medida da RomanS é 28 a 42 % maior e deixava só duas colunas na A1 */
+    return { letra: letraQuadro(), larg: function (s, h) { return larguraNota(String(s).replace(/×/g, "x"), h) * K2.quadro.folgaLarg; }, texto: textoArial, nomeSis: NOME_SIS_Q, imagem: iconeImagem, vetor: iconePeca,
+             corSis: function (sis) { var cam = D && D.E.camadas["HID-" + (CAMADA_SIS[sis] || "AF") + "-TUBO"]; return sis && cam ? cam.cor : "#6b7280"; } };
+  }
+  function textoArial(D, x, y, s0, h, o) {
+    var o2 = { semCaixa: true }, k; for (k in o) if (Object.prototype.hasOwnProperty.call(o, k)) o2[k] = o[k];
+    D.texto(x, y, s0, h, o2); if (!D.caixas || !txt(s0)) return;
+    var w = larguraNota(txt(s0), h), x0 = o2.al === "D" ? x - w : o2.al === "C" ? x - w / 2 : x, yb = y - 0.76 * h, yf = y + 0.18 * h;   // hid:ok a mesma caixa de texto do desenhador (js/acopranchas.js DP.texto)
+    D.caixas.push({ s: txt(s0), p: [[x0, yb], [x0 + w, yb], [x0 + w, yf], [x0, yf]] });
+  }
+  function areaCartoes(a) { return { w: a.w - 2, h: a.h - K2.titulo - 4 }; }   // hid:ok respiro da folha (mm)
+  function paginarCartoes(c, linhas) { return QUA().paginar(linhas, areaCartoes(c.geo.area), fiacaoQuadro(null)); }
+  function comCartoes(cfg) { return !!QUA() && !(cfg && cfg.quadroTabela); }
   function folhaQuadro(c) {
+    if (c.quadroCartoes && c.quadroPagina) {
+      var aC = c.geo.area, rC = c.quadroCartoes, sobraC = Math.max(0, aC.w - rC.larg.total);
+      tituloVistaRv(c.D, aC.x + 4, aC.y + 2, c.titulo, false, c.quadroSub || "Quantidades do modelo (tubo em m, peças em un) - a mesma lista do memorial e da planilha");
+      QUA().desenhar(c.D, rC, c.quadroPagina, aC.x + (c.quadroEsq ? 0 : sobraC / 2), aC.y + K2.titulo + 2, fiacaoQuadro(c.D));
+      c.prims.push({ linhas: [], simbolos: [], textos: [], trechos: [] });
+      return { escala: "-" };
+    }
     var D = c.D, a = c.geo.area, T = D.E.T, Q = quadroCom(c.quadroLinha), pg = c.quadroPagina, h = letraQuadro();
     tituloVistaRv(D, a.x + 4, a.y + 2, c.titulo, false, c.quadroSub || "Quantidades do modelo (tubo em m, peças em un) - a mesma lista do memorial e da planilha");
     if (!pg) { D.texto(a.x + K2.erroX, a.y + K2.vazioY, "Lista de material indisponível (js/hidpecas.js não carregou): não verificado.", T.nota, { cor: K2.vermelho }); return { escala: "-" }; }
@@ -2632,6 +2786,7 @@
     if (c.nivelPlanta === "baixo") p.nivelPlanta = "baixo";
     if (c.arquitetura === false) p.arquitetura = false;
     if (c.agrupar === false) p.agrupar = false;
+    if (c.quadroTabela === true) p.quadroTabela = true;   /* o quadro de materiais como TABELA (o de antes); o padrão são os cartões com foto (js/hidquadro.js) */
     if (c.baloesQuadro === false) p.baloesQuadro = false;   /* V10 (P13): desliga o balão com o nº do item do quadro de materiais (padrão LIGADO) */
     if (c.cotaFundo === false) p.cotaFundo = false;   /* F5: a CF nas caixas e pontas do esgoto da prancha de esgoto: padrão LIGADO */
     if (c.etiquetasTela === false) p.etiquetasTela = false;   /* F5: a etiqueta posta na planta da tela vale na prancha: padrão LIGADO */
@@ -2955,7 +3110,7 @@
     var e = { sis: {}, cx: {}, pecas: {}, acess: {}, fam: {}, prum: {} };
     arr(rede && rede.trechos).forEach(function (t) { e.sis[t.sistema] = 1; });
     arr(rede && rede.conexoes).forEach(function (k) { e.cx[txt(k.tipo)] = 1; });
-    arr(rede && rede.pecas).forEach(function (k) { e.pecas[txt(k.peca)] = 1; if (/^(cap|plugue|tampao)/.test(txt(k.peca))) e.cx.cap = 1; });
+    arr(rede && rede.pecas).forEach(function (k) { e.pecas[txt(k.peca)] = 1; if (txt(k.peca) === "caixa_inspecao") e[k.tipoCaixa === "tigre" ? "cxTigre" : "cxOutra"] = 1; if (/^(cap|plugue|tampao)/.test(txt(k.peca))) e.cx.cap = 1; });
     arr(rede && rede.acessorios).forEach(function (a) { e.acess[txt(a.acessorio)] = 1; });
     arr(modelo && modelo.estado && modelo.estado.familias).forEach(function (f) { e.fam[txt(f.famId)] = 1; });
     /* F5 da noite de 01/12/2026: os PREFIXOS de prumada que o projeto tem (AF, SR, AQ, TQ, TV, AP — js/hidprumadas.js, o mesmo nome da planta da tela); o tubo de queda do cálculo (ix.tq) conta como TQ */
@@ -3177,8 +3332,8 @@
   }
   function altTituloVista() { var TT = D0().E.T, R = K2.reserv; return TT.titulo * R.fracTit + TT.escala * R.fracEsc + R.folgaTit; }
   /* A PLANTA: devolve { w, h, desenhar(D, x, y, chk) } na escala s (mm de papel por metro) */
-  function plantaReservatorio(c, q, lig, pv, s) {
-    var R = K2.reserv, GA = dep("ArqGeo", "./arqgeo.js"), La = null, TT = D0().E.T, AP = c.AP, esc = Math.round(1000 / s);   // hid:ok mm de papel por metro → denominador
+  function plantaReservatorio(c, q, lig, pv, s, alc) {
+    var R = K2.reserv, bAlc = alc != null ? alc : R.barAlcance, GA = dep("ArqGeo", "./arqgeo.js"), La = null, TT = D0().E.T, AP = c.AP, esc = Math.round(1000 / s);   // hid:ok mm de papel por metro → denominador
     try { La = listasArq(c, pv); } catch (e0) { La = null; }
     var m = (q.diametro || K2.isos.caixaMeia * 2) / 2, alt = q.altura || 0, cx = q.x, cz = q.z, paredes = La ? La.paredes : [];
     function dentro(x, z) { return !!GA && paredes.some(function (w) { return GA.pontoEmPol([x, z], w.pts); }); }
@@ -3203,7 +3358,7 @@
     /* o BARRILETE entra no quadro da planta: a vista cresce até cobrir os tubos que descem da caixa (e as colunas), com a margem */
     var bar = barrileteDaCaixa(c, q);
     /* 17/11/2026 (planta 1:100 mostrando a faixa da casa): o barrilete entra na vista só até R.barAlcance m da caixa — o resto da rede é desenhado cortado na borda, não alarga a folha */
-    var lx0 = cx - m - R.barAlcance, lx1 = cx + m + R.barAlcance, lz0 = cz - m - R.barAlcance, lz1 = cz + m + R.barAlcance;
+    var lx0 = cx - m - bAlc, lx1 = cx + m + bAlc, lz0 = cz - m - bAlc, lz1 = cz + m + bAlc;
     bar.tubos.forEach(function (t) { [t.p1, t.p2].forEach(function (p) { bx0 = Math.min(bx0, Math.max(p.x - R.barMargem, lx0)); bx1 = Math.max(bx1, Math.min(p.x + R.barMargem, lx1)); bz0 = Math.min(bz0, Math.max(p.z - R.barMargem, lz0)); bz1 = Math.max(bz1, Math.min(p.z + R.barMargem, lz1)); }); });
     var bb = { x0: bx0 * s, x1: bx1 * s, y0: bz0 * s, y1: bz1 * s }, tit = "PLANTA - " + q.nome;
     var xsC = [tA != null ? cx - m - tA : null, cx - m, cx + m, tB != null ? cx + m + tB : null].filter(function (v) { return v != null; });
@@ -3226,6 +3381,7 @@
         if (bar.tubos.length) {
           var hT = D0().E.T.cota, KIb = HI().K, rReg = R.regRaio, rotulos = [];
           var P2 = function (p) { return [p.x * s + ox, p.z * s + oy]; };
+          var todosB = bar.tubos.map(function (t1) { var q1 = clipSegCaixa(t1.p1.x, t1.p1.z, t1.p2.x, t1.p2.z, bx0, bx1, bz0, bz1); return q1 && [q1[0] * s + ox, q1[1] * s + oy, q1[2] * s + ox, q1[3] * s + oy]; }).filter(Boolean);
           bar.tubos.forEach(function (t0) {
             var sc0 = clipSegCaixa(t0.p1.x, t0.p1.z, t0.p2.x, t0.p2.z, bx0, bx1, bz0, bz1); if (!sc0) return;
             var t = { id: t0.id, parte: t0.parte, dn: t0.dn, interlig: t0.interlig, p1: { x: sc0[0], z: sc0[1] }, p2: { x: sc0[2], z: sc0[3] } };
@@ -3237,7 +3393,12 @@
             if (maior !== t0) return;   /* um DN por parte (o tronco): as colunas levam o DN no nome */
             var mx = (a0[0] + b0[0]) / 2, my = (a0[1] + b0[1]) / 2, ux = (b0[0] - a0[0]) / len, uy = (b0[1] - a0[1]) / len, tx = "DN " + t.dn;
             /* o DN fica ao lado do tubo (afastado pela altura do texto); um rótulo só onde não há outro perto */
-            var lx = mx - uy * (hT * 1.1) - (Math.abs(uy) > 0.5 ? c.AP.largTexto(tx, hT) : 0), ly = my + ux * (hT * 1.1) + hT * 0.35;
+            var lx = mx - uy * (hT * 1.1) - (uy > 0.5 ? c.AP.largTexto(tx, hT) : 0), ly = my + ux * (hT * 1.1) + hT * 0.35;
+            /* e nunca em cima de outro tubo: anda ao longo do próprio tubo e, se preciso, passa para o outro lado */
+            var wD = c.AP.largTexto(tx, hT), bate = function (X2, Y2) { return todosB.some(function (g) { return segCruzaCaixa(g, [X2, Y2 - 0.76 * hT, X2 + wD, Y2 + 0.18 * hT], 0.4); }); };   // hid:ok altura e folga da caixa de texto em mm de papel (as do caixaTexto)
+            if (bate(lx, ly)) [0, 0.12, -0.12, 0.25, -0.25, 0.38, -0.38].some(function (f) {   // hid:ok frações do comprimento do tubo
+              return [lx, 2 * mx - lx - wD].some(function (xx) { var X3 = xx + ux * len * f, Y3 = (Math.abs(uy) > 0.5 || xx === lx ? ly : 2 * my - ly + hT * 0.7) + uy * len * f; if (bate(X3, Y3)) return false; lx = X3; ly = Y3; return true; });   // hid:ok
+            });
             if (rotulos.some(function (r) { return Math.abs(r[0] - lx) < c.AP.largTexto(tx, hT) + 1 && Math.abs(r[1] - ly) < hT * 1.3; })) return;
             rotulos.push([lx, ly, c.AP.largTexto(tx, hT)]); D.texto(lx, ly, tx, hT, {});
           });
@@ -3406,10 +3567,12 @@
     var D = c.D, a = c.geo.area, R = K2.reserv, q = caixasReais(c.modelo)[c.parte || 0];
     if (!q || !isFinite(q.x) || !isFinite(q.z) || !isFinite(q.y)) return null;
     var pv = pavDaCaixa(c, q), lig = ligacoesCaixa(c, q), esc = null, vs = null, lado = true, i;
-    for (i = 0; i < R.escalas.length && !esc; i++) {
-      var s = 1000 / R.escalas[i], p = plantaReservatorio(c, q, lig, pv, s), k = corteReservatorio(c, q, lig, pv, s);   // hid:ok mm de papel por metro
-      if (p.w + k.w + R.entre <= a.w && Math.max(p.h, k.h) <= a.h) { esc = R.escalas[i]; vs = [p, k]; lado = true; }
-      else if (Math.max(p.w, k.w) <= a.w && p.h + k.h + R.entre <= a.h) { esc = R.escalas[i]; vs = [p, k]; lado = false; }
+    /* ⚠ A ESCALA MANDA NO QUADRO, E NÃO O CONTRÁRIO (23/12/2026): o detalhe do reservatório sai na 1:25. Com o barrilete comprido o quadro da planta crescia até 3 m
+       da caixa e derrubava a folha inteira para 1:50, com a caixa pequena no meio. Antes de reduzir a escala, a vista é recortada mais perto da caixa. */
+    for (i = 0; i < R.escalas.length * R.alcances.length && !esc; i++) {
+      var iE = Math.floor(i / R.alcances.length), s = 1000 / R.escalas[iE], p = plantaReservatorio(c, q, lig, pv, s, R.alcances[i % R.alcances.length]), k = corteReservatorio(c, q, lig, pv, s);   // hid:ok mm de papel por metro
+      if (p.w + k.w + R.entre <= a.w && Math.max(p.h, k.h) <= a.h) { esc = R.escalas[iE]; vs = [p, k]; lado = true; }
+      else if (Math.max(p.w, k.w) <= a.w && p.h + k.h + R.entre <= a.h) { esc = R.escalas[iE]; vs = [p, k]; lado = false; }
     }
     if (!esc) { esc = R.escalas[R.escalas.length - 1]; var s2 = 1000 / esc; vs = [plantaReservatorio(c, q, lig, pv, s2), corteReservatorio(c, q, lig, pv, s2)]; lado = true; c.avisos.push("Reservatório " + q.nome + ": a planta e o corte não cabem na 1:" + esc + " desta folha - usar folha maior."); }   // hid:ok mm de papel por metro
     else if (esc !== R.escalas[0]) c.avisos.push("Reservatório " + q.nome + ": a planta e o corte saíram na 1:" + esc + " (não cabem na 1:" + R.escalas[0] + " neste formato de folha).");
@@ -3422,7 +3585,7 @@
     if (vs[1].esquematico) c.avisos.push("Reservatório " + q.nome + ": a família não informa diâmetro/altura - corte esquemático, sem cota da caixa.");
     if (vs[1].semLig.length) c.avisos.push("Reservatório " + q.nome + ": sem ligação no modelo para " + vs[1].semLig.map(function (k) { return ({ alim: "a alimentação", cons: "o consumo", extr: "o extravasor", limp: "a limpeza" })[k]; }).join(", ") + " (balão SEM LIGAÇÃO): a confirmar - lançar o tubo ou rodar o barrilete.");
     if (vs[1].dnDesc.length) c.avisos.push("Reservatório " + q.nome + ": DN não informado para " + vs[1].dnDesc.map(function (k) { return ({ alim: "a alimentação", cons: "o consumo", extr: "o extravasor", limp: "a limpeza" })[k]; }).join(", ") + " (balão com DN ?): conferir no modelo.");
-    /* 17/11/2026: caixa d'água sem a alimentação (boia) no modelo = folha NÃO LIBERADO (regra hidro: a caixa sai sempre ligada; o Traçar/Montar barrilete resolve) */
+    /* 17/11/2026: caixa d'água sem a alimentação (boia) no modelo = pendência da folha, avisada na tela (regra hidro: a caixa sai sempre ligada; o Traçar/Montar barrilete resolve) */
     var semAl = vs[1].semLig.indexOf("alim") >= 0 ? q.nome + ": SEM ALIMENTAÇÃO (BOIA) NO MODELO - LIGAR O ALIMENTADOR À ENTRADA DA CAIXA" : "";
     return { escala: "1:" + esc, naoLiberado: semAl };
   }
@@ -4366,7 +4529,7 @@
       if (S0.gas) linhas.push(["linhaGAS", "Gás GLP (GAS) - cobre embutido, tubulação amarela"]);   /* F3: o padrão de apresentação não conhece o sistema gas */
       if (S0.incendio) linhas.push(["hidrante", "Hidrante / mangotinho"], ["extintor", "Extintor portátil"], ["cobertura", "Raio de cobertura do hidrante (alcance da mangueira)"], ["chuveiro", "Chuveiro automático (NBR 10897)"]);
       return filtraLeg(linhas.concat([["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"], ["hm", "Hidrômetro (H)"],
-            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:curva_transposicao", "Curva de transposição (" + K2.simbCx.sigla + ")"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (cm)"]]));
+            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:curva_transposicao", "Curva de transposição (" + K2.simbCx.sigla + ")"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (m)"]]));
     }
     if (S0.agua_quente) extra.push(["linhaAQ", "Água quente (AQ)"]);
     if (S0.pluvial) extra.push(["linhaAP", "Águas pluviais (AP) - seta = sentido do escoamento"]);
@@ -4374,7 +4537,7 @@
     if (S0.gas) extra.push(["linhaGAS", "Gás GLP (GAS) - cobre embutido, tubulação amarela"]);
     if (S0.incendio) extra.push(["linhaIN", "Incêndio (IN) - tubulação vermelha"], ["hidrante", "Hidrante / mangotinho"], ["extintor", "Extintor portátil"], ["cobertura", "Raio de cobertura do hidrante (alcance da mangueira)"], ["chuveiro", "Chuveiro automático (NBR 10897)"]);
     return filtraLeg(extra.concat([["linhaAF", "Água fria (AF)"], ["linhaES", "Esgoto (ES) - seta = sentido do escoamento"], ["linhaVE", "Ventilação (VE)"], ["rg", "Registro de gaveta (RG)"], ["rp", "Registro de pressão (RP)"], ["registro", "Registro de esfera (RE) / válvula de retenção (VR)"], ["hm", "Hidrômetro (H)"],
-            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (cm)"]]));
+            ["cx:joelho90", "Joelho 90° / 45° (J)"], ["cx:curva90", "Curva 90° / 45° (C)"], ["cx:te", "Tê 90° (T)"], ["cx:juncao", "Junção 45° (Y)"], ["cx:luva", "Luva (L)"], ["cx:reducao", "Redução (RD)"], ["cx:cap", "Cap / plugue (P)"], ["ponto", "Ponto de utilização (altura em m do piso acabado)"], ["caixa", "Caixa sifonada / ralo / caixa"], ["balao", textoBalao()], ["cota", "Cota de comprimento (m)"]]));
   }
   /* ⚠ LEGENDA EM QUADRO (16/12/2026, o Rogério: "essa legenda está muito amadora, tem que ser padrão do Revit, padrão hidrossanitário").
      Antes: lista solta de símbolo + texto. Agora o quadro de legenda dos templates de instalações: moldura, cabeçalho
@@ -4503,13 +4666,8 @@
       var t = humano(p.motivo || p.texto || p.chave); if (!t || vistos[t]) return;
       vistos[t] = 1; out.push({ t: t, cor: K2.vermelho });
     });
-    if (def) return out;
-    var errosC = arr(r && r.avisos).filter(function (q) { return q.gravidade === "erro"; }), MAX_ERROS = 5;   // hid:ok quantos erros cabem na folha (desenho, não norma)
-    errosC.slice(0, MAX_ERROS).forEach(function (q) { out.push({ t: "Erro de cálculo: " + humano(q.texto), cor: K2.vermelho }); });
-    /* revisão F7 M6: o que não cabe na folha é dito, nunca omitido em silêncio */
-    if (errosC.length > MAX_ERROS) out.push({ t: "+" + (errosC.length - MAX_ERROS) + " erro(s) de cálculo não listados — ver memorial, seção de pendências.", cor: K2.vermelho });
-    var nv = arr(r && r.verificacoes).filter(function (v) { return v.status === "pendente"; }).length;
-    if (nv) out.push({ t: nv + " verificação(ões) do cálculo a confirmar — ver o quadro de confirmações no memorial de cálculo.", cor: K2.vermelho });
+    /* 23/12/2026, decisão do RT da RA: erro e verificação do CÁLCULO não vão escritos na prancha (a responsabilidade é do calculista). Eles continuam na TELA
+       (r.avisos, painel do cálculo e a pergunta antes de exportar) e no memorial. Aqui ficam só os DADOS que faltam (chuva da cidade, pressão da rede…). */
     return out;
   }
   function notasDe(c) {
@@ -4909,7 +5067,7 @@
    *     folha, numeradas, o título embaixo de cada uma, como na prancha única de isométricos). As plantas/cortes que ocupam < K.auto.ocupMin do papel (pavimento de referência com
    *     um trecho de tubo) são empacotadas JUNTAS, de vários pavimentos, em vez de uma folha para cada.
    * (5) AUDITOR: cada folha é conferida ao sair — balão da tela, folha quase vazia, peça fora do catálogo, ambiente duplicado, isométrico com muito tubo oculto, recorte que pega a
-   *     casa inteira. O gerador CORRIGE o que dá (câmera, mosaico, duplicata) e MARCA a folha (NÃO LIBERADO em vermelho) no que não dá. */
+   *     casa inteira. O gerador CORRIGE o que dá (câmera, mosaico, duplicata) e AVISA na tela no que não dá. */
   function limitesDaVista(pz) { return limitesPersp(pz); }
   /* a escala (mm/m) que a vista teria numa célula w x h do mosaico (a conta da folhaPerspectiva sem legenda) */
   function escalaCelula(pz, w, h) {
@@ -5016,7 +5174,8 @@
     if (iE < 0 || nQ !== 1 || !defs[iQ].pagina || !arr(linhas).length) return defs;
     var nc = colunasDoEsquema(cx.rede, cx.ix, cx.colunas); if (!nc) return defs;
     var cxs = caixasReais(cx.modelo).length, wE = Math.max(CP.esqLargMin, nc * K2.espacoColuna + CP.esqFolga, cxs * (K2.larguraCaixaEsq + 8));
-    var pq = paginarQuadro({ geo: { area: a } }, linhas, { area: { w: a.w, h: a.h }, nCol: 1 }); if (!pq || pq.paginas.length !== 1) return defs;   /* quadro grande: folha própria */
+    var ehCt = comCartoes(cfg), aQ = areaCartoes(a);
+    var pq = ehCt ? QUA().menorLargura(linhas, { w: a.w - wE - CP.gapMin - 8, h: aQ.h }, fiacaoQuadro(null)) : paginarQuadro({ geo: { area: a } }, linhas, { area: { w: a.w, h: a.h }, nCol: 1 }); if (!pq || pq.paginas.length !== 1) return defs;   /* quadro grande: folha própria */   // hid:ok a mesma folga de cabe()
     var wQ = pq.larg.total, comDet = false, wD = 0;
     if (iD >= 0 && nD === 1) { var lay = layoutDetalhes({ area: { x: 0, y: 0, w: CP.detLarg, h: a.h } }, cx.resultado); if (lay.folhas === 1) { wD = CP.detLarg; comDet = true; } }
     function cabe(n, soma) { return soma + CP.gapMin * (n - 1) <= a.w - 8; }
@@ -5035,7 +5194,7 @@
     var ns = comDet && !empilha ? 3 : 2, soma = wE + wQ + (empilha ? 0 : wD), gap = Math.min(CP.gapMax, (a.w - soma) / (ns + 1)), x = a.x + (a.w - (soma + gap * (ns - 1))) / 2, regioes = [];
     if (empilha) { regioes.push({ tipo: "esquema", x: x, w: wE, y: a.y, h: a.h - empilha.hD - CP.gapMin }, { tipo: "detalhes", x: x, w: wE, y: a.y + a.h - empilha.hD, h: empilha.hD }); x += wE + gap; regioes.push({ tipo: "quadro", x: x, w: wQ }); }
     else [["esquema", wE], ["quadro", wQ], ["detalhes", wD]].forEach(function (r) { if (!r[1]) return; regioes.push({ tipo: r[0], x: x, w: r[1] }); x += r[1] + gap; });
-    var q0 = defs[iQ], nov = { id: "esquema-quadro", titulo: "ESQUEMA VERTICAL E QUADRO DE MATERIAIS" + (comDet ? " E DETALHES TÍPICOS" : ""), tipo: "esqquadro", grupo: "esquema", regioes: regioes, pagina: q0.pagina, linha: pq.linha, larg: pq.larg };
+    var q0 = defs[iQ], nov = { id: "esquema-quadro", titulo: "ESQUEMA VERTICAL E QUADRO DE MATERIAIS" + (comDet ? " E DETALHES TÍPICOS" : ""), tipo: "esqquadro", grupo: "esquema", regioes: regioes, pagina: ehCt ? pq.paginas[0] : q0.pagina, cartoes: ehCt ? pq : null, linha: pq.linha, larg: pq.larg };
     var out = []; defs.forEach(function (df, i) { if (i === iE) out.push(nov); else if (i === iQ || (comDet && i === iD)) return; else out.push(df); });
     avisos.push("Esquema vertical, quadro de materiais" + (comDet ? " e detalhes típicos" : "") + " na mesma folha (cada um sozinho ocupava pouco).");
     return out;
@@ -5048,12 +5207,15 @@
   }
   function folhaEsqQuadro(c, df) {
     var a = c.geo.area;
+    var emAntes = c.D._escMaxW;
     arr(df.regioes).forEach(function (rg) {
       var rect = { x: rg.x, y: rg.y != null ? rg.y : a.y, w: rg.w, h: rg.h != null ? rg.h : a.h };
+      c.D._escMaxW = rg.w - 6;   /* 24/12/2026: o subtítulo de cada vista fica na largura dela — o do quadro ("Quantidades do modelo…") corria por cima do título dos detalhes, na mesma folha */   // hid:ok folga até a vista vizinha (mm de papel)
       if (rg.tipo === "esquema") folhaEsquema(subFolha(c, rect, { tituloEsq: "ESQUEMA VERTICAL" }));
-      else if (rg.tipo === "quadro") folhaQuadro(subFolha(c, rect, { titulo: "QUADRO DE MATERIAIS", quadroPagina: df.pagina, quadroNCol: 1, quadroLinha: df.linha, quadroLarg: df.larg, quadroEsq: true, quadroSub: "Quantidades do modelo (tubo em m, peças em un)" }));
+      else if (rg.tipo === "quadro") folhaQuadro(subFolha(c, rect, { titulo: "QUADRO DE MATERIAIS", quadroPagina: df.pagina, quadroCartoes: df.cartoes || null, quadroNCol: 1, quadroLinha: df.linha, quadroLarg: df.larg, quadroEsq: true, quadroSub: "Quantidades do modelo (tubo em m, peças em un)" }));
       else if (rg.tipo === "detalhes") folhaDetalhes(subFolha(c, rect, { titulo: "DETALHES TÍPICOS", parte: 0 }));
     });
+    c.D._escMaxW = emAntes;
     return { escala: "SEM ESCALA" };
   }
   /* quem usa a faixa acima do carimbo, da 2ª folha em diante: as tabelas do ambiente (js/hidcaderno.js decide se cabem), os DETALHES TÍPICOS (a folha própria deles, meio
@@ -5091,7 +5253,7 @@
     });
     return out;
   }
-  /* AUDITOR DA FOLHA: devolve { problemas: [{ codigo, texto, marca }], ocupacao, oculto }. marca = vai para o NÃO LIBERADO da folha */
+  /* AUDITOR DA FOLHA: devolve { problemas: [{ codigo, texto, marca }], ocupacao, oculto }. marca = pendência da folha, mostrada na TELA */
   var AUDITA_OCUP = { planta: 1, cortes: 1, perspectiva: 1, esquemaIso: 1, mosaico: 1, ambientes: 1, incendio: 1, isoprancha: 1, esqquadro: 1 };
   function textosDoSvg(svg) { var o = [], re = /<text[^>]*>([^<]*)<\/text>/g, m; while ((m = re.exec(svg))) o.push(desesc(m[1])); return o; }
   function ocultoDaVista(ctx, pz) {
@@ -5374,7 +5536,7 @@
     if (CJ.quadro) {
       lq = linhasQuadro(ctx0);
       arr(lq).forEach(function (l) { if (PROIBIDA_QUADRO.test(txt(l.descricao))) pecaProibidaQuadro = true; if (PROIBIDA_QUADRO.test(txt(l.descricao))) avisos.push("PEÇA PROIBIDA no quadro de materiais: \"" + txt(l.descricao) + "\" - no esgoto a derivação de redução é junção 45° do catálogo, nunca tê de redução."); });
-      if (lq && lq.length) { var pq = paginarQuadro(ctx0, lq), item0Q = 0; pq.paginas.forEach(function (pg, k) { var item0 = item0Q; pg.cols.forEach(function (cl0) { arr(cl0).forEach(function (l0) { if (!l0.grupo) item0Q++; }); }); defs.push({ item0: item0,  id: "quadro" + (k ? "-" + (k + 1) : ""), titulo: "QUADRO DE MATERIAIS" + (pq.paginas.length > 1 ? " (" + (k + 1) + "/" + pq.paginas.length + ")" : ""), tipo: "quadro", pagina: pg, nCol: pq.nCol, linha: pq.linha, larg: pq.larg, grupo: "quadro" }); }); }
+      if (lq && lq.length) { var ehCt = comCartoes(cfg), pq = ehCt ? paginarCartoes(ctx0, lq) : paginarQuadro(ctx0, lq), item0Q = 0; pq.paginas.forEach(function (pg, k) { var item0 = item0Q; pg.cols.forEach(function (cl0) { arr(cl0).forEach(function (l0) { if (!l0.grupo) item0Q++; }); }); defs.push({ item0: item0,  id: "quadro" + (k ? "-" + (k + 1) : ""), titulo: "QUADRO DE MATERIAIS" + (pq.paginas.length > 1 ? " (" + (k + 1) + "/" + pq.paginas.length + ")" : ""), tipo: "quadro", pagina: pg, nCol: pq.nCol, linha: pq.linha, larg: pq.larg, cartoes: ehCt ? pq : null, grupo: "quadro" }); }); }
       else defs.push({ id: "quadro", titulo: "QUADRO DE MATERIAIS", tipo: "quadro", pagina: null, nCol: 1, grupo: "quadro" });
     }
     if (CJ.esquema && CJ.quadro) defs = juntarEsquemaQuadro(defs, { geo: geo, cfg: cfg, rede: rede, ix: ix, colunas: colunas, modelo: modelo, resultado: resultado, pavs: pavs }, lq, avisos);
@@ -5430,7 +5592,7 @@
     function folhaDef(df, i) {
       var D = marcarCamadas(new A.Desenho(E, [])), chk = { tubos: [], cotas: [] };
       var geoF = df.geo || geo; D._kFolha = kTitPapel(geoF); var c = { D: D, geo: geoF, r: resultado, rede: rede, ix: ix, colunas: colunas, pavs: pavs, avisos: avisos, n: i + 1, AP: A, titulo: df.titulo, sis: df.sis, trs: df.trs, iso: df.iso, pv: df.pv, prims: prims, offs: offs,
-                cfg: cfg, modelo: modelo, ambientes: ambientes, nomeAp: nomeAp, chk: chk, cortes: df.cortes, parte: df.parte, quadroPagina: df.pagina, quadroItem0: df.item0, quadroNCol: df.nCol, quadroLinha: df.linha, quadroLarg: df.larg, blocosExtra: df.blocos || plano.saem, nosCriticos: nosCrit, tubosQueda: tqs, numeracaoQuadro: numFn, linhasPontos: df.linhas, redeExt: df.redeExt, redePag: df.redePag, estaticaMax: AN() ? AN().notaEstatica(resultado) : null }, res = {};
+                cfg: cfg, modelo: modelo, ambientes: ambientes, nomeAp: nomeAp, chk: chk, cortes: df.cortes, parte: df.parte, quadroPagina: df.pagina, quadroItem0: df.item0, quadroNCol: df.nCol, quadroCartoes: df.cartoes || null, quadroLinha: df.linha, quadroLarg: df.larg, blocosExtra: df.blocos || plano.saem, nosCriticos: nosCrit, tubosQueda: tqs, numeracaoQuadro: numFn, linhasPontos: df.linhas, redeExt: df.redeExt, redePag: df.redePag, estaticaMax: AN() ? AN().notaEstatica(resultado) : null }, res = {};
       var nS0 = D.s.length; DEF_ATUAL = df;
       try {
         if (df.vistas) { c.vistas = df.vistas; res = folhaVistas(c); }
@@ -5468,13 +5630,14 @@
       feitas.push({ def: df, D: D, escala: res.escala || "INDICADA", rotulo: dois(i + 1), chk: chk, geo: geoF, naoLib: txt(res && res.naoLiberado) });
     }
     function concluir() {
-    /* 15/11/2026 (auditoria do PDF real): com "Erro de cálculo" pendente (aviso de gravidade erro) ou tabelas de teste, a emissão NUNCA diz "PROJETO EXECUTIVO":
-       o carimbo traz "PRELIMINAR - COM PENDÊNCIAS" (a descrição escrita pelo usuário vale; só o texto padrão é trocado) */
-    var temErroCalc = !!(resultado.fixture || arr(resultado.avisos).some(function (q) { return q && q.gravidade === "erro"; })), descRev = txt(opcoes.descricaoRevisao) || cfg.descricaoRevisao;
-    if (temErroCalc && /PROJETO EXECUTIVO/.test(descRev)) descRev = descRev.replace(/PROJETO EXECUTIVO/, "PRELIMINAR - COM PENDÊNCIAS");   /* 05/12/2026: vale também para a descrição escrita (o HID-R00 do Rogério saiu "PROJETO EXECUTIVO" com a faixa NÃO LIBERADO) */
+    /* 23/12/2026, decisão do RT da RA: a prancha não leva "NÃO LIBERADO", "ERRO DE CÁLCULO" nem "PRELIMINAR - COM PENDÊNCIAS". Com erro pendente, o texto PADRÃO do carimbo
+       diz só "EMISSÃO INICIAL" (o programa não afirma "projeto executivo" sozinho); o que o usuário escreveu na descrição da revisão vale como está. */
+    var errosCalc = arr(resultado.avisos).filter(function (q) { return q && q.gravidade === "erro"; }), temErroCalc = !!(resultado.fixture || errosCalc.length), descRev = txt(opcoes.descricaoRevisao) || cfg.descricaoRevisao;
+    if (temErroCalc && descRev === configPadrao().descricaoRevisao) descRev = descRev.replace(/\s*-\s*PROJETO EXECUTIVO$/, "");
     var faltaCarimbo = [["OBRA", opcoes.obra], ["PROPRIETÁRIO", opcoes.proprietario], ["LOCAL", opcoes.local], ["RESPONSÁVEL TÉCNICO", opcoes.responsavel]].filter(function (q) { return !txt(q[1]).trim(); }).map(function (q) { return q[0]; });
     if (faltaCarimbo.length) avisos.push("Carimbo sem " + faltaCarimbo.join(", ") + ": preencher os dados da obra antes de emitir.");
-    if (temErroCalc) avisos.push("Cálculo com erro pendente: a emissão sai como PRELIMINAR - COM PENDÊNCIAS (não é projeto executivo) e TODAS as folhas levam a marca NÃO LIBERADO.");
+    if (temErroCalc) avisos.push("Cálculo com erro pendente" + (errosCalc.length ? ": " + errosCalc.length + " item(ns) para o calculista conferir antes de emitir" : "") + ". Não sai escrito nas pranchas.");
+    errosCalc.forEach(function (q) { avisos.push("Erro de cálculo: " + txt(q.texto)); });
     var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, revNum = rev.replace(/^R/i, "") || "00";
     var pr = P.normalizar({ id: "hidpranchas", nome: "Projeto hidrossanitário", formato: formato, orientacao: "paisagem", origem: "hidro",
       carimbo: { modelo: "RA", empresa: empObj ? "" : txt(emp), responsavel: txt(opcoes.responsavel), registro: txt(opcoes.registro), titulo: txt(opcoes.tituloProfissional),
@@ -5493,11 +5656,10 @@
       if (D.resolverRotulos) verif.rotulosMovidos = (verif.rotulosMovidos || 0) + D.resolverRotulos(f.chk);   /* POSICIONADOR: uma vez por folha, com cotas e rótulos já criados, ANTES de montar o SVG */
       var corpoBase = D.svg(), corpoSvg = corpoBase, aud = auditarFolha(f.def, corpoBase, gF, ctxAud), marcasAud = aud.problemas.filter(function (q) { return q.marca; }).map(function (q) { return q.texto; });
       audFolhas.push({ numero: prefixo + "-" + f.rotulo, titulo: f.def.titulo, tipo: f.def.tipo, ocupacao: aud.ocupacao, oculto: aud.oculto, problemas: aud.problemas });
-      aud.problemas.forEach(function (q) { avisos.push("Auditor da folha " + prefixo + "-" + f.rotulo + ": " + q.texto + (q.marca ? " - folha marcada NÃO LIBERADO." : ".")); });
+      aud.problemas.forEach(function (q) { avisos.push("Auditor da folha " + prefixo + "-" + f.rotulo + ": " + q.texto + (q.marca ? " - conferir antes de emitir." : ".")); });
       Fd.ret(M.x, M.y, M.w, M.h, "HID-MOLDURA"); marcasDobra(Fd, gF);
-      /* 17/11/2026: erro de cálculo pendente (ou folha com defeito de modelagem, ex.: caixa d'água sem ligação) → a folha sai MARCADA, em vermelho, acima da moldura */
-      var motivoNL = [temErroCalc ? K2.naoLiberado.erroCalc : "", f.naoLib ? K2.naoLiberado.semLigacao + f.naoLib : "", marcasAud.length ? K2.naoLiberado.semLigacao + "AUDITORIA: " + marcasAud.join("; ").toUpperCase() : ""].filter(Boolean).join("  |  ");   /* os dois motivos, se houver os dois */
-      if (motivoNL) Fd.texto(M.x, M.y - K2.naoLiberado.subida, motivoNL, K2.naoLiberado.altura, { cor: K2.vermelho });
+      /* o que a TELA mostra como pendência desta folha (não é desenhado: ver o comentário de 23/12/2026 acima) */
+      var motivoNL = [temErroCalc ? K2.conferir.erroCalc : "", f.naoLib, marcasAud.length ? K2.conferir.auditoria + marcasAud.join("; ").toUpperCase() : ""].filter(Boolean).join("  |  ");
       var ambF = qrTxt ? ambDaDef(f.def, ambientes) : null, qrF = ambF ? linkAmbientes(qrTxt, ambF.ids) : qrTxt;
       if (!colunaLegenda(Fd, gF, plF, { qr: qrF, qrAmb: ambF ? ambF.nomes : null, folhaNotas: nNotas, mapaNotas: mapaNotas, titulosFicam: plano.ficam.map(function (b) { return b.titulo; }), folhaRef: prefixo + "-" + feitas[0].rotulo, folhaDef: f.def, primeira: i === 0, r: resultado }) && i === 0) avisos.push("Legenda e notas não cabem na coluna com a letra mínima do padrão: conferir.");
       A.carimbo(Fd, pr, fl, gF, empObj, opcoes.logo || null, f.rotulo + "/" + dois(nPrinc));
@@ -5599,7 +5761,7 @@
     bordasTubo: bordasTubo, obstaculosFormas: obstaculosFormas, deTubo: deTubo, listasArq: listasArq, fundoArquitetura: fundoArquitetura, trechosDoPav: trechosDoPav, poliCheio: poliCheio, br: br, larg: larg, n: n, dois: dois, esc: esc,
     CAMADA_SIS: CAMADA_SIS, NOME_SIS: NOME_SIS, NOME_SIS_Q: NOME_SIS_Q, ORD_SIS_P: ORD_SIS_P, notasDe: notasDe, legendaItens: legendaItens, simboloLeg: simboloLeg, nomeFamilia: nomeFamilia, rotuloPecaPlanta: rotuloPecaPlanta,
     paredesDoPav: paredesDoPav, paredesHidraulicas: paredesHidraulicas, desenhoCorte: desenhoCorte, cadeiasElevacao: cadeiasElevacao, recortaEixo: recortaEixo, linhasLoucas: linhasLoucas, ehLoucaDe: ehLoucaDe, redeDoHidro: redeDoHidro, famForaDoGrupo: famForaDoGrupo, APARELHO_RE: APARELHO_RE, caixasReais: caixasReais, dnRotulo: dnRotulo, gruposRotulo: gruposRotulo, iconePeca: iconePeca, conferirFolha: conferirFolha, hoje: hoje, FONTE: FONTE, PAD: PAD, dist3d: dist3d };
-  var HidPranchas = { gerarPassos: gerarPassos, folhaPiscina: folhaPiscina, temPiscina: temPiscina, PSC: PSC, _int: _int, VERSAO: 2, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, trechosDoPav: trechosDoPav,
+  var HidPranchas = { FIGURAS: FIGURAS, gerarPassos: gerarPassos, folhaPiscina: folhaPiscina, temPiscina: temPiscina, PSC: PSC, _int: _int, VERSAO: 2, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, trechosDoPav: trechosDoPav,
     configPadrao: configPadrao, normalizarConfig: normalizarConfig, ambientesAuto: ambientesAuto, ambientesDeChamadas: ambientesDeChamadas, ambienteQuer: ambienteQuer, paraDxf: paraDxf, conferirFolha: conferirFolha, rotearChamada: rotearChamada,
     CONJUNTOS: CONJUNTOS, ROTULO_CONJUNTO: ROTULO_CONJUNTO, SISTEMAS_FOLHA: SISTEMAS_FOLHA, FORMATOS: FORMATOS_OK, _segQuad: segQuad, _aciDe: aciDe, _linhasQuadro: linhasQuadro };
   global.HidPranchas = HidPranchas;

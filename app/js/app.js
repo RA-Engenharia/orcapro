@@ -634,14 +634,14 @@
     _rvReunBadge: function (n) {
       var b = document.getElementById("rv-reun"); if (!b) return;
       var ativa = (typeof BIM !== "undefined" && BIM.reuniao && BIM.reuniao.ativa);
-      if (ativa) { b.textContent = "👥 " + (n || 1) + " — sair"; b.style.background = "rgba(15,39,64,.94)"; b.style.borderColor = "#2e6f9e"; }
+      if (ativa) { b.textContent = "👥 " + (n || 1) + " — sair"; b.style.background = "rgba(10,29,57,.94)"; b.style.borderColor = "#3a88ff"; }
       else { b.textContent = "" + (typeof Icones !== "undefined" ? Icones.get("pessoas", 15) : "") + " Reunião"; b.style.background = "rgba(22,115,74,.94)"; b.style.borderColor = "#1c7a4a"; }
       var a = document.getElementById("rv-audio"); if (a) { a.style.display = ativa ? "block" : "none"; if (!ativa) App._rvAudioBadge(false); } // áudio só faz sentido na reunião
     },
     _rvAudioBadge: function (on) {
       var a = document.getElementById("rv-audio"); if (!a) return;
       if (on) { a.textContent = "" + (typeof Icones !== "undefined" ? Icones.get("microfone", 15) : "") + " Áudio ligado"; a.style.background = "rgba(22,163,74,.94)"; a.style.borderColor = "#16a34a"; }
-      else { a.textContent = "" + (typeof Icones !== "undefined" ? Icones.get("microfone", 15) : "") + " Áudio"; a.style.background = "rgba(15,39,64,.94)"; a.style.borderColor = "#2e6f9e"; a.style.boxShadow = "none"; }
+      else { a.textContent = "" + (typeof Icones !== "undefined" ? Icones.get("microfone", 15) : "") + " Áudio"; a.style.background = "rgba(10,29,57,.94)"; a.style.borderColor = "#3a88ff"; a.style.boxShadow = "none"; }
     },
     _rvReuniao: function (sala) {
       var self = this;
@@ -661,7 +661,7 @@
         ov = document.createElement("div"); ov.id = "rv-reun-ov";
         ov.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:rgba(4,12,22,.86);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Inter,system-ui,sans-serif";
         ov.innerHTML =
-          '<div style="background:#0f2740;border:1px solid #24435f;border-radius:16px;max-width:360px;width:100%;padding:20px;color:#dbe8f5">' +
+          '<div style="background:#0a1d39;border:1px solid #25364d;border-radius:16px;max-width:360px;width:100%;padding:20px;color:#dbe8f5">' +
           '<b style="font-size:15px">' + (typeof Icones !== 'undefined' ? Icones.get('pessoas', 15) : '') + ' Entrar na reunião</b>' +
           '<p style="font-size:12.5px;color:#9fb2c8;margin:8px 0 14px">Todo mundo com este link se vê dentro do modelo. Seu nome e telefone aparecem na camisa do seu avatar (até 20 pessoas).</p>' +
           '<label style="font-size:12px;color:#9fb2c8">Seu nome *</label>' +
@@ -3461,7 +3461,7 @@
       if (l.escolhido > -1 && l.candidatos[l.escolhido]) {
         var c = l.candidatos[l.escolhido], n = Escopo.nivel(c.confianca);
         // LOTE 3: cast numérico defensivo (confianca vem do scoring, mas innerHTML não perdoa)
-        cell.innerHTML = '<span class="pill" style="background:var(--' + n.cor + ');color:#fff">' + n.rotulo + ' ' + (Util.num(c.confianca) || 0) + '%</span>';
+        cell.innerHTML = '<span class="pill" style="background:var(--' + n.cor + ');color:var(--sobre-aco,#fff)">' + n.rotulo + ' ' + (Util.num(c.confianca) || 0) + '%</span>';
       } else {
         cell.innerHTML = '<span class="pill proprio">Pendente</span>';
       }
@@ -11757,9 +11757,9 @@
          combinações é o que fazia ninguém achar o que queria. */
       var luz = [
         { v: "light", nome: "Claro", desc: "Para o escritório e para a luz do dia",
-          sw: ["#f4f7fb", "#ffffff", "#0f2740", "#15803d"] },
+          sw: ["#f5f8fb", "#ffffff", "#0a1d39", "#1463c6"] },
         { v: "dark", nome: "Escuro", desc: "Para trabalhar à noite e cansar menos a vista",
-          sw: ["#0b1622", "#11202e", "#7fb4da", "#4cae6d"] }
+          sw: ["#0b1422", "#132034", "#5aaeff", "#1fbf64"] }
       ];
       var fontes = [
         /* ⚠ ASPAS SIMPLES no nome da família.

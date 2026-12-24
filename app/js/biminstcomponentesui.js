@@ -2,7 +2,7 @@
  * biminstcomponentesui.js (HidComponentesUI) — o painel lateral COMPONENTES (27/10/2026, frente 3).
  *
  * Fiação fina sobre o motor js/biminstcomponentes.js (HidComponentes): busca no topo, filtros (sistema, grupo, material, fabricante,
- * "só com cota de catálogo"), lista agrupada com a miniatura que já existir (img/hid-pecas/…), Favoritos e Recentes (por pessoa,
+ * "só com cota de catálogo"), GALERIA de fotos do catálogo por prateleira (js/hidgaleria.js; sem foto do produto, a figura do modelo), Favoritos e Recentes (por pessoa,
  * localStorage com try/catch), e a FICHA do item: nome, selos, fabricante e fonte (página), DNs, tabela de PORTAS
  * (entrada/saída, DN, junta, direção) e o botão Inserir, que chama a função que JÁ existe (BimInstUI.armar, colocarFamilia,
  * armarConexaoManual…). Item sem dado suficiente aparece com selo ("sem cota de catálogo", "a conferir") — nunca escondido.
@@ -29,6 +29,34 @@
   function ler(chave) { try { var s = global.localStorage ? global.localStorage.getItem(chave) : null; var v = s ? JSON.parse(s) : null; return Array.isArray(v) ? v : []; } catch (e) { return []; } }
   function gravar(chave, v) { try { if (global.localStorage) global.localStorage.setItem(chave, JSON.stringify(v)); return true; } catch (e) { return false; } }
 
+  /* 23/12/2026: a GALERIA de fotos (o RT da RA: "mostrar essas imagens… num lugar bem mais organizadinho para a gente ver todas elas… fácil de encontrar"). Fundo da foto sempre branco: a foto do catálogo
+     tem fundo transparente e a peça de esgoto (bege) sumia no painel escuro */
+  var CSS = "<style>" +
+    "#bim-componentes .hg-topo{position:sticky;top:-8px;z-index:2;background:var(--rv-painel-bg,var(--card,#fff));padding:8px 0 6px;margin:-8px 0 2px}" +
+    "#bim-componentes .hg-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}" +
+    "#bim-componentes .hg-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rv-linha,var(--linha,#c9d6e4));background:transparent;color:inherit;border-radius:14px;padding:2px 9px;font:inherit;font-size:12px;line-height:1.35;cursor:pointer;min-height:0;box-shadow:none}" +
+    "#bim-componentes .hg-chip:hover{border-color:var(--rv-ativo-borda,var(--aco,#0d6ebd))}" +
+    "#bim-componentes .hg-chip.on{background:var(--aco,#0d6ebd);border-color:var(--aco,#0d6ebd);color:#fff}" +
+    "#bim-componentes .hg-chip i{width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.55)}" +
+    "#bim-componentes .hg-chip small{opacity:.7;font-size:11px}" +
+    "#bim-componentes .hg-grupo{font-weight:700;font-size:13.5px;margin:14px 0 0}" +
+    "#bim-componentes .hg-sec{display:flex;align-items:center;gap:7px;font-weight:700;font-size:12.5px;margin:12px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--rv-linha,var(--linha,#c9d6e4))}" +
+    "#bim-componentes .hg-sec i{width:10px;height:10px;border-radius:3px;flex:none}#bim-componentes .hg-sec small{font-weight:400;opacity:.7}" +
+    "#bim-componentes .hg-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));grid-auto-flow:dense;gap:8px}" +
+    "#bim-componentes .hg-grade>[data-comp=ficha]{grid-column:1/-1;margin:0!important}" +
+    "#bim-componentes .hg-card{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--rv-linha,var(--linha,#c9d6e4));border-radius:8px;overflow:hidden;cursor:pointer;text-align:center}" +
+    "#bim-componentes .hg-card:hover,#bim-componentes .hg-card:focus-visible{border-color:var(--rv-ativo-borda,var(--aco,#0d6ebd));box-shadow:0 0 0 1px var(--rv-ativo-borda,var(--aco,#0d6ebd));outline:none}" +
+    "#bim-componentes .hg-card.sel{border-color:var(--aco,#0d6ebd);box-shadow:0 0 0 2px var(--aco,#0d6ebd)}" +
+    "#bim-componentes .hg-foto{height:92px;padding:6px;box-sizing:border-box;background:#fff;display:flex;align-items:center;justify-content:center}" +
+    "#bim-componentes .hg-foto img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}" +
+    "#bim-componentes .hg-sem{font-size:11px;color:#6b7280}" +
+    "#bim-componentes .hg-nome{font-size:12px;font-weight:600;line-height:1.25;padding:6px 6px 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}" +
+    "#bim-componentes .hg-sub{font-size:11px;line-height:1.25;opacity:.78;padding:2px 6px 7px}" +
+    "#bim-componentes .hg-av{position:absolute;top:4px;right:4px;font-size:10px;line-height:1.3;padding:1px 5px;border-radius:8px;background:#fff7e6;color:#8a4b00;border:1px solid #f0c98a}" +
+    "#bim-componentes .hg-fav{position:absolute;top:2px;left:5px;color:var(--aco,#0d6ebd);font-size:13px}" +
+    "#bim-componentes .hg-ficha-img{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:8px;background:#fff;border:1px solid var(--linha,#c9d6e4);border-radius:8px}" +
+    "#bim-componentes .hg-ficha-img img{max-height:150px;max-width:48%;object-fit:contain}" +
+    "</style>";
   var PAPEL = { montante: "entrada (montante)", jusante: "saída (jusante)", derivacao: "derivação", passagem: "passagem", ponto: "ponto (rosca)", tampa: "tampa", entrada: "entrada", saida: "saída" };
   function papelTxt(p) { return PAPEL[p] || txt(p) || "—"; }
   function direcaoTxt(d) {
@@ -41,7 +69,7 @@
   var JUNTA = { soldavel: "soldável", rosca: "rosca", termofusao: "termofusão", junta_elastica: "junta elástica", flange: "flange", indefinida: "a conferir" };
 
   var Painel = {
-    estado: { q: "", filtros: {}, aba: "todos", sel: null, abertos: {}, menu: null },
+    estado: { q: "", filtros: {}, aba: "todos", sel: null, abertos: {}, menu: null, sec: "", tp: "" },
     _G: null,
 
     /* ------------------------------------------------ favoritos e recentes (por pessoa; o navegador é da pessoa) */
@@ -83,7 +111,7 @@
       this._G = G || (U && U._G) || this._G;
       if (U && U.ativo && !U.ativo()) { toast("Componentes estão na prévia do modelador: abra com ?previa=modelador.", "aviso"); return false; }
       if (filtroInicial) { this.estado.filtros = {}; Object.keys(filtroInicial).forEach(function (k) { Painel.estado.filtros[k] = filtroInicial[k]; }); this.estado.aba = "todos"; }
-      if (this.estado.menu) { this.estado.menu = null; this.estado.q = ""; }
+      if (this.estado.menu) { this.estado.menu = null; this.estado.q = ""; } this.estado.sec = this.estado.tp = "";
       /* 14/11/2026 (o Rogério: "Componentes abre numa outra área do lado — não tinha que abrir do lado"): abre FLUTUANTE, logo abaixo do botão */
       if (!this._flutuar(ancora || this._botao("componentes"))) { if (this._G && this._G._bimAbrirPainel) this._G._bimAbrirPainel("componentes"); }
       this.render();
@@ -115,7 +143,7 @@
       var el = document.getElementById("bim-componentes"); if (!el) return false;
       if (el.parentNode !== document.body) document.body.appendChild(el);
       el.setAttribute("data-comp-flutuante", "1"); el.setAttribute("role", "dialog"); el.setAttribute("aria-label", this.estado.menu ? TITULO_MENU[this.estado.menu] : "Componentes");
-      var vw = global.innerWidth || 1200, vh = global.innerHeight || 800, larg = Math.min(380, vw - 16);
+      var vw = global.innerWidth || 1200, vh = global.innerHeight || 800, larg = Math.min(660, vw - 16);   // ui: cinco cartões por fileira
       var r = ancora && ancora.getBoundingClientRect ? ancora.getBoundingClientRect() : { left: 80, bottom: 120 };
       el.style.cssText = "display:block;position:fixed;z-index:100002;left:" + Math.max(8, Math.min(r.left, vw - larg - 8)) + "px;top:" + Math.round(r.bottom + 2) + "px;width:" + larg + "px;max-height:" + Math.max(240, Math.round(vh - r.bottom - 16)) + "px;overflow:auto;box-sizing:border-box;padding:8px;" +
         "background:var(--rv-painel-bg,var(--card,#fff));color:var(--rv-painel-tx,var(--texto,#1a1a1a));border:1px solid var(--rv-linha-forte,var(--linha,#b4b4b4));border-radius:8px;box-shadow:0 10px 28px var(--rv-sombra,rgba(0,0,0,.22))";
@@ -146,10 +174,11 @@
     abrirMenu: function (cat, ancora, G) {
       var U = UI(); this._G = G || (U && U._G) || this._G;
       if (!TITULO_MENU[cat]) return false;
-      if (this.estado.menu !== cat) this.estado.q = "";
+      if (this.estado.menu !== cat) { this.estado.q = ""; this.estado.sec = ""; this.estado.tp = ""; }
       this.estado.menu = cat;
       if (!this._flutuar(ancora || this._botao(cat === "acessorio" ? "acessorio-tubo" : cat))) return false;
       this.render();
+      var cx = document.getElementById("bim-componentes"); if (cx) cx.scrollTop = 0;   /* a janela é a mesma dos outros menus: guardava a rolagem do anterior e abria no meio */
       var b = document.querySelector('#bim-componentes [data-comp="busca"]'); try { if (b) b.focus(); } catch (e) {}
       var self = this;   /* as famílias do hidro chegam sob demanda: refaz quando chegam */
       if (!global.HidFamilias && global.Carregar && Carregar.temGrupo && Carregar.temGrupo("hidro")) Carregar.grupo("hidro").then(function () { if (H()) H().esquecer(); if (self.estado.menu === cat) self.render(); }, function () {});
@@ -235,16 +264,18 @@
       var at = it.tipoId;
       /* UM CLIQUE (14/11/2026, marca um-clique-peca-1415): na linha do menu o seletor era um bloco de largura total sob o nome — metade da linha
          abria a lista de tipos em vez de pegar a peça. Agora é compacto, à direita (a linha inteira pega a peça); escolher o tipo também pega */
-      var css = onde === "linha" ? "flex:none;width:auto;max-width:42%;min-width:0;font-size:11px;margin:0" : "display:block;width:100%;min-width:0;box-sizing:border-box;font-size:12px;margin:6px 0 0";
+      var css = onde === "linha" ? "display:block;width:calc(100% - 12px);min-width:0;box-sizing:border-box;font-size:11px;margin:0 6px 7px" : "display:block;width:100%;min-width:0;box-sizing:border-box;font-size:12px;margin:6px 0 0";
       return '<select data-comp="tipo" data-cid="' + esc(it.id) + '" aria-label="Tipo de ' + esc(it.nome) + '" title="Tipo que a peça coloca" style="' + css + '">' +
         it.tipos.map(function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === at ? " selected" : "") + ">" + esc(t.nome) + "</option>"; }).join("") + "</select>";
     },
     _htmlFicha: function (it) {
       var self = this, h = '<div data-comp="ficha" style="border:1px solid var(--linha,#c9d6e4);border-radius:10px;padding:10px;margin:8px 0;background:var(--surface,#fff)">';
       h += '<div style="display:flex;gap:8px;align-items:flex-start">';
-      if (it.icone) h += '<img src="' + esc(it.icone) + '" alt="" width="56" height="56" style="object-fit:contain;border-radius:6px;background:var(--surface-2,#eef2f7)" onerror="this.style.display=\'none\'">';
       h += '<div style="flex:1;min-width:0"><b style="font-size:13.5px">' + esc(it.nome) + '</b><div class="muted" style="font-size:11.5px">' + esc(it.grupo) + (it.origem && it.origem !== "RA" ? " · " + esc(it.origem) : "") + "</div></div>" +
            '<button class="btn sm icone" data-comp="fav" data-cid="' + esc(it.id) + '" title="' + (this.ehFavorito(it.id) ? "Tirar dos favoritos" : "Guardar nos favoritos") + '" aria-label="Favorito">' + (this.ehFavorito(it.id) ? "★" : "☆") + "</button></div>";
+      /* a foto do catálogo e, quando a ficha tem, o desenho com as cotas do fabricante */
+      if (it.foto) h += '<div class="hg-ficha-img"><img src="' + esc(it.foto.foto) + '" alt="' + esc(it.nome) + '" onerror="this.src=\'' + esc(it.icone) + '\';this.onerror=null">' + (it.foto.desenho ? '<img src="' + esc(it.foto.desenho) + '" alt="Desenho com as medidas do fabricante" onerror="this.style.display=\'none\'">' : "") + "</div>";
+      else if (it.icone) h += '<div class="hg-ficha-img"><img src="' + esc(it.icone) + '" alt="' + esc(it.nome) + '" onerror="this.parentNode.style.display=\'none\'"></div>';
       h += this._htmlTipo(it, "ficha");
       if (it.selos.length) h += '<div style="margin-top:6px">' + it.selos.map(function (t) { return self._selo(t); }).join("") + "</div>";
       var lin = [];
@@ -253,6 +284,9 @@
       if (it.fabricante) lin.push(["Fabricante", it.fabricante]);
       lin.push(["Fonte", it.fonte || "— (sem fonte registrada)"]);
       if (it.dns.length) lin.push(["DNs", it.dns.join(", ")]);
+      var cods = it.foto && it.foto.codigos ? Object.keys(it.foto.codigos) : [];
+      if (cods.length) lin.push(["Códigos", cods.map(function (k) { return k.replace(/x/g, " × ") + ": " + it.foto.codigos[k]; }).join("  ·  ")]);
+      if (it.foto) lin.push(["Foto", it.foto.origem]);
       if (it.descricao) lin.push(["Obs.", it.descricao]);
       h += '<table style="font-size:12px;margin:6px 0;border-collapse:collapse;width:100%">' + lin.map(function (l) { return '<tr><td class="muted" style="padding:1px 8px 1px 0;white-space:nowrap;vertical-align:top">' + esc(l[0]) + '</td><td style="padding:1px 0;word-break:break-word">' + esc(l[1]) + "</td></tr>"; }).join("") + "</table>";
       if (it.portas.length) {
@@ -274,31 +308,64 @@
         return "Medida(s) que não constam na ficha do fabricante (proporção do modelo; confira no catálogo): " + c.join("; ") + ". " + avisos.join(" · ");
       return avisos.join(" · ");
     },
+    /* o CARTÃO da peça: foto do catálogo, nome curto (o material está no título da prateleira) e as bitolas */
     _htmlLinha: function (it, sel) {
-      /* só o selo de AVISO aparece na linha (o neutro, como "DN: o dimensionamento define", fica na ficha) */
-      var avisos = it.selos.filter(function (t) { return /^(sem|a conferir|indispon)/.test(t); });
-      return '<div class="comp-item" data-comp="item" data-cid="' + esc(it.id) + '" role="button" tabindex="0" style="display:flex;gap:7px;align-items:center;padding:4px 6px;border-radius:7px;cursor:pointer;border:1px solid ' + (sel ? "var(--aco,#0d6ebd)" : "transparent") + ";background:" + (sel ? "var(--tinta-aco,rgba(13,110,189,.10))" : "transparent") + '">' +
-        (it.icone ? '<img src="' + esc(it.icone) + '" alt="" width="26" height="26" loading="lazy" style="object-fit:contain;flex:none" onerror="this.style.visibility=\'hidden\'">' : '<span style="width:26px;flex:none"></span>') +
-        '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.25">' + esc(it.nome) + "</span>" + (this.estado.menu ? this._htmlTipo(it, "linha") : "") +
-        (avisos.length ? '<span title="' + esc(this._tituloConferir(it, avisos)) + '" style="flex:none;color:var(--amarelo,#b45309);font-size:11px">' + (avisos[0].indexOf("indispon") === 0 ? "indisp." : (/sem cota/.test(avisos.join()) ? "sem cota" : "a conferir")) + "</span>" : "") +
-        (this.ehFavorito(it.id) ? '<span style="flex:none;color:var(--aco,#0d6ebd)" aria-label="favorito">★</span>' : "") + "</div>";
+      /* só o selo de AVISO aparece no cartão (o neutro, como "DN: o dimensionamento define", fica na ficha) */
+      var G = global.HidGaleria, avisos = it.selos.filter(function (t) { return /^(sem|a conferir|indispon)/.test(t); }), r = G ? G.rotulo(it, this.estado.menu || "") : { nome: it.nome, sub: "" };
+      var sem = '<span class="hg-sem">sem foto</span>', dica = it.nome + (it.foto ? "\n" + it.foto.origem : "");
+      return '<div class="comp-item hg-card' + (sel ? " sel" : "") + '" data-comp="item" data-cid="' + esc(it.id) + '" role="button" tabindex="0" title="' + esc(dica) + '" aria-label="' + esc(it.nome) + '">' +
+        '<div class="hg-foto">' + (it.icone ? '<img src="' + esc(it.icone) + '" alt="" loading="lazy" onerror="this.outerHTML=\'&lt;span class=hg-sem&gt;sem foto&lt;/span&gt;\'">' : sem) + "</div>" +
+        '<div class="hg-nome">' + esc(r.nome) + '</div><div class="hg-sub">' + esc(r.sub) + "</div>" + (this.estado.menu ? this._htmlTipo(it, "linha") : "") +
+        (avisos.length ? '<span class="hg-av" title="' + esc(this._tituloConferir(it, avisos)) + '">' + (avisos[0].indexOf("indispon") === 0 ? "indisp." : (/sem cota/.test(avisos.join()) ? "sem cota" : "a conferir")) + "</span>" : "") +
+        (this.ehFavorito(it.id) ? '<span class="hg-fav" aria-label="favorito">★</span>' : "") + "</div>";
+    },
+    /* os filtros por prateleira e por tipo de peça, com a contagem; um clique liga, outro desliga */
+    _htmlChips: function (r) {
+      var e = this.estado, h = "";
+      function fila(l, qual, at, todos) {
+        if (l.length < 2) return "";
+        return '<div class="hg-chips" role="group" aria-label="' + todos + '"><button type="button" class="hg-chip' + (at ? "" : " on") + '" data-comp="chip" data-qual="' + qual + '" data-val="" aria-pressed="' + !at + '">' + todos + "</button>" + l.map(function (c) {
+          return c.n || c.id === at ? '<button type="button" class="hg-chip' + (c.id === at ? " on" : "") + '" data-comp="chip" data-qual="' + qual + '" data-val="' + esc(c.id) + '" title="' + esc(c.nome) + '" aria-pressed="' + (c.id === at) + '">' + (c.cor ? '<i style="background:' + esc(c.cor) + '"></i>' : "") + esc(c.curto || c.nome) + " <small>" + c.n + "</small></button>" : "";
+        }).join("") + "</div>";
+      }
+      h += fila(r.chips, "sec", e.sec, "Todos"); if (r.tipos.length) h += fila(r.tipos, "tp", e.tp, "Todos os tipos");
+      return h;
+    },
+    /* as prateleiras com os cartões; no painel completo a ficha abre dentro da grade, logo abaixo da peça clicada */
+    _htmlGaleria: function (r, op) {
+      var self = this, e = this.estado, h = "", gr = null, posta = false;
+      r.secoes.forEach(function (s) {
+        if (!e.menu && s.grupo !== gr) { gr = s.grupo; h += '<div class="hg-grupo">' + esc(gr) + "</div>"; }
+        if (e.menu || s.nome !== s.grupo) h += '<div class="hg-sec">' + (s.cor ? '<i style="background:' + esc(s.cor) + '"></i>' : "") + esc(s.nome) + " <small>" + s.itens.length + "</small></div>";
+        else h += '<div style="height:6px"></div>';
+        var tudo = e.menu || e.abertos[s.id];
+        h += '<div class="hg-grade">';
+        s.itens.forEach(function (it, i) {
+          if (!tudo && i >= MAX_POR_GRUPO) return;
+          h += self._htmlLinha(it, !e.menu && it.id === e.sel);
+          if (op && op.ficha && it.id === e.sel) { h += self._htmlFicha(op.ficha); posta = true; }
+        });
+        h += "</div>";
+        if (!tudo && s.itens.length > MAX_POR_GRUPO) h += '<button class="btn sm" data-comp="mais" data-cgrupo="' + esc(s.id) + '" style="margin-top:6px">Mostrar os ' + (s.itens.length - MAX_POR_GRUPO) + " restantes de " + esc(s.nome) + "</button>";
+      });
+      return { html: h, fichaPosta: posta };
     },
     render: function () {
       var corpo = typeof document !== "undefined" ? document.getElementById("bim-componentes-corpo") : null; if (!corpo) return false;
       var h = H(), self = this, e = this.estado;
       if (!h) { corpo.innerHTML = '<p class="muted">O catálogo de componentes ainda não carregou.</p>'; return false; }
-      var fd = h.filtrosDisponiveis(), lista = this._lista().map(function (it) { return it.tipos ? self.vista(it) || it : it; }), sel = e.sel && !e.menu ? this.vista(e.sel) : null, html = "";
+      var fd = h.filtrosDisponiveis(), lista = this._lista().map(function (it) { return it.tipos ? self.vista(it) || it : it; }), sel = e.sel && !e.menu ? this.vista(e.sel) : null, html = CSS, Gal = global.HidGaleria;
+      if (!Gal) { corpo.innerHTML = '<p class="muted">A galeria de peças ainda não carregou.</p>'; return false; }
       function opt(l, v, rot) { return '<option value="' + esc(l.id != null ? l.id : l) + '"' + ((l.id != null ? l.id : l) === v ? " selected" : "") + ">" + esc(l.nome != null ? l.nome : l) + "</option>"; }
       if (e.menu) {
-        html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><b style="flex:1;font-size:13px">' + esc(TITULO_MENU[e.menu]) + '</b><button class="btn sm icone" data-comp="fechar" aria-label="Fechar" title="Fechar (Esc)">✕</button></div>' +
-          '<input type="search" data-comp="busca" placeholder="Buscar em ' + esc(TITULO_MENU[e.menu].toLowerCase()) + '…" value="' + esc(e.q) + '" aria-label="Buscar ' + esc(TITULO_MENU[e.menu]) + '" style="width:100%;box-sizing:border-box;margin-bottom:6px">';
+        var rM = Gal.montar(lista, { cat: e.menu, secao: e.sec, tipo: e.tp, ordemDaBusca: !!e.q });
+        if (!rM.total && lista.length) { e.sec = e.tp = ""; rM = Gal.montar(lista, { cat: e.menu, ordemDaBusca: !!e.q }); }   /* a busca não tem nada na prateleira escolhida: mostra onde está */
+        html += '<div class="hg-topo"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:14px">' + esc(TITULO_MENU[e.menu]) + "</b>" +
+          '<input type="search" data-comp="busca" placeholder="Buscar em ' + esc(TITULO_MENU[e.menu].toLowerCase()) + '…" value="' + esc(e.q) + '" aria-label="Buscar ' + esc(TITULO_MENU[e.menu]) + '" style="flex:1;min-width:0;box-sizing:border-box">' +
+          '<button class="btn sm icone" data-comp="fechar" aria-label="Fechar" title="Fechar (Esc)">✕</button></div>' + this._htmlChips(rM) + "</div>";
         if (!lista.length) html += '<p class="muted" style="font-size:12.5px">Nada encontrado.</p>';
-        var gM = null;
-        lista.forEach(function (it) {
-          if (it.grupo !== gM) { gM = it.grupo; html += '<div style="font-weight:700;font-size:12px;margin:8px 0 2px;color:var(--texto-fraco,#516375)">' + esc(gM) + "</div>"; }
-          html += self._htmlLinha(it, false);
-        });
-        html += '<p class="muted" style="font-size:11px;margin-top:8px">Clique = colocar no modelo. Catálogo completo: Componentes.</p>';
+        html += this._htmlGaleria(rM, null).html;
+        html += '<p class="muted" style="font-size:11px;margin-top:8px">Clique na peça para colocar no modelo. Fotos: catálogos dos fabricantes. Lista completa em Componentes.</p>';
         var tinhaM = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("data-comp") === "busca", posM = tinhaM ? document.activeElement.selectionStart : 0;
         corpo.innerHTML = html;
         if (tinhaM) { var bM = corpo.querySelector('[data-comp="busca"]'); if (bM) { bM.focus(); try { bM.setSelectionRange(posM, posM); } catch (eM) {} } }
@@ -322,13 +389,8 @@
       if (sel && !fichaJunto) { html += this._htmlFicha(sel); fichaPosta = true; }
       if (!lista.length) html += '<p class="muted" style="font-size:12.5px">' + (e.aba === "favoritos" ? "Nenhum favorito ainda: abra uma ficha e toque na estrela." : (e.aba === "recentes" ? "Nada inserido ainda." : "Nada encontrado para essa busca e esses filtros.")) + "</p>";
       else {
-        var g0 = null, cont = 0, n = 0;
-        lista.forEach(function (it) {
-          if (it.grupo !== g0) { g0 = it.grupo; cont = 0; n = lista.filter(function (x) { return x.grupo === g0; }).length; html += '<div style="font-weight:700;font-size:12px;margin:8px 0 2px;color:var(--texto-fraco,#516375)">' + esc(g0) + " (" + n + ")</div>"; }
-          cont++;
-          if (cont <= MAX_POR_GRUPO || e.abertos[g0]) { html += self._htmlLinha(it, it.id === e.sel); if (fichaJunto && it.id === e.sel) { html += self._htmlFicha(sel); fichaPosta = true; } }
-          else if (cont === MAX_POR_GRUPO + 1) html += '<button class="btn sm" data-comp="mais" data-cgrupo="' + esc(g0) + '">Mostrar os ' + (n - MAX_POR_GRUPO) + " restantes de " + esc(g0) + "</button>";
-        });
+        var rT = Gal.montar(lista, { grupos: h.GRUPOS, ordemDaBusca: !!e.q || e.aba === "recentes" }), gT = this._htmlGaleria(rT, { ficha: fichaJunto ? sel : null });
+        html += gT.html; if (gT.fichaPosta) fichaPosta = true;
       }
       if (sel && !fichaPosta) { var fh = this._htmlFicha(sel); html = html.replace('<div role="tablist"', function (m) { return fh + m; }); }
       html += '<p class="muted" style="font-size:11px;margin-top:10px">' + h.todos().length + " componentes. Conexão: escolha aqui, clique no nó da rede e ela fica gravada ali (Propriedades do nó: Voltar ao automático).</p>";
@@ -369,6 +431,7 @@
       corpo.onclick = function (ev) {
         var bt = ev.target.closest ? ev.target.closest("[data-comp]") : null; if (!bt) return;
         var c = bt.getAttribute("data-comp"), id = bt.getAttribute("data-cid");
+        if (c === "chip") { var qual = bt.getAttribute("data-qual"), val = bt.getAttribute("data-val"); e[qual] = e[qual] === val ? "" : val; self.render(); var cp0 = global.document.getElementById("bim-componentes"); if (cp0) cp0.scrollTop = 0; return; }
         if (c === "tipo") return;   /* o seletor de tipo (na linha do menu) não insere */
         if (c === "fechar") { self.fechar(); return; }
         if (c === "item" && e.menu) { var itM = self.vista(id); if (itM && itM.acao && itM.acao.disponivel !== false) { self._desarmar(); self.executar(itM); } else if (itM) toast(itM.selos[0] || "Indisponível.", "aviso"); return; }

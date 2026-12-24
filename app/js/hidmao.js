@@ -468,7 +468,33 @@
     if (mon && !cruza(mon, sai[0])) return mon;
     return jus || mon || null;
   }
-  var HidMao = { VERSAO: 1, LIMIAR_DEGRAU: LIMIAR_DEGRAU, dnDoPonto: dnDoPonto, nivelPonto: nivelPonto, ligarParede: ligarParede, ligarTubos: ligarTubos, furos: furos, renivelar: renivelar, entradaCaixa: entradaCaixa, cantoParaMeio: cantoParaMeio, DESLOC_CANTO: DESLOC_CANTO, _int: { colide: colide, embutido: embutido } };
+  /* O TUBO CLICADO MANDA (23/12/2026): "apertei PI e saí desenhando" — com a ferramenta no automático, o 1º clique em cima de um tubo dá ao traço o
+     sistema, o material, o DN e a classe DELE. Antes a busca só enxergava o sistema já escolhido na lista: o clique no esgoto com a ferramenta em água fria
+     era ponto solto, e o traço de água saía sempre no DN da ferramenta. O DN escolhido ANTES do clique (dnEsc) vence, se o material do tubo o tem.
+     → { sistema, material, dn, pn, classe, iso, trecho, aviso } | null (o alvo não é tubo nem peça, ou o sistema não é o de tubo) */
+  function sistemasTubo() {
+    var S = BI() ? BI().SISTEMAS : {};
+    return Object.keys(S).filter(function (k) { return !/^(eletrica|ar|bandeja)$/.test(S[k].grupo); });
+  }
+  function herdar(est, alvo, sistemaAlvo, c, dnEsc) {
+    var I = BI(); if (!I || !alvo || !c) return null;
+    var ins = (est && est.instalacoes) || {}, t = null, sis = sistemaAlvo || null;
+    if (/^(ponta|meio|vertical)$/.test(alvo.tipo) && alvo.trecho != null) t = arr(ins.trechos).filter(function (x) { return String(x.id) === String(alvo.trecho); })[0] || null;
+    if (t) sis = t.sistema;
+    else if (alvo.tipo === "peca") { var k = arr(ins.pecas).filter(function (x) { return String(x.id) === String(alvo.id); })[0]; if (k) sis = k.sistema; }
+    var S = sis ? I.SISTEMAS[sis] : null; if (!S || sistemasTubo().indexOf(sis) < 0) return null;
+    var mat = t && I.MATERIAIS[t.material] ? t.material : (S.materiais.indexOf(c.material) >= 0 ? c.material : S.material), M = I.MATERIAIS[mat], dns = arr(M.dns), aviso = "";
+    var dn = t ? Number(t.dn) || c.dn : (mat === c.material ? c.dn : M.dn);
+    if (dnEsc > 0 && dnEsc !== dn) {
+      if (dns.indexOf(dnEsc) >= 0) dn = dnEsc;
+      else aviso = "O DN " + dnEsc + " não existe em " + M.nome + ": ficou o DN " + dn + (t ? " do tubo." : ".");
+    }
+    var mesmo = mat === c.material;
+    return { sistema: sis, material: mat, dn: dn, trecho: t ? t.id : null, aviso: aviso,
+             pn: t && t.pn ? t.pn : (mesmo ? c.pn : M.pn || ""), classe: t && t.classe ? t.classe : (mesmo ? c.classe : M.classe || ""), iso: t && t.iso ? t.iso : (mesmo ? c.iso : M.iso || "") };
+  }
+
+  var HidMao = { VERSAO: 1, sistemasTubo: sistemasTubo, herdar: herdar, LIMIAR_DEGRAU: LIMIAR_DEGRAU, dnDoPonto: dnDoPonto, nivelPonto: nivelPonto, ligarParede: ligarParede, ligarTubos: ligarTubos, furos: furos, renivelar: renivelar, entradaCaixa: entradaCaixa, cantoParaMeio: cantoParaMeio, DESLOC_CANTO: DESLOC_CANTO, _int: { colide: colide, embutido: embutido } };
   global.HidMao = HidMao;
   if (typeof module !== "undefined" && module.exports) module.exports = HidMao;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

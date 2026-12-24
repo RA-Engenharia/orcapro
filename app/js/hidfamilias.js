@@ -556,6 +556,9 @@
   }
   /* SAÍDA da caixa d'água: a ponta do último toco desenhado (js/hidlouca.js, "lig-saida": adaptador até R + 0,03, toco de 4 cm, registro de 7 cm, toco de 5 cm = R + 0,19) — o tubo do barrilete pega ali, não 16 cm para dentro do registro (11/12/2026) */
   var SAIDA_PONTA_CX = "0.19";   /* hid:ok ponta do desenho da saída (adaptador 3 + toco 4 + registro 7 + toco 5 cm) */
+  /* 24/12/2026: a cota do furo da saída. 0 (projeto antigo) = os 3 cm de sempre, para nenhum tubo já ligado perder o encaixe; o Traçar grava em
+     Y_saida a cota em que a flange do adaptador do DN cabe acima da laje (HidLouca.cotaFuro) */
+  var Y_FURO = "se(Y_saida > 0; Y_saida; 0.03)";   /* hid:ok geometria */
   ESPECS.push(reserv("hid-caixa-dagua", "Caixa d'água", "reservatorio_caixa_dagua", "diametro_com_tampa_mm", "altura_com_tampa_mm", "Caixa d'água de polietileno (Fortlev)."));
   ESPECS.push(reserv("hid-cisterna", "Cisterna", "reservatorio_cisterna", "diametro_base_mm", "altura_total_mm", "Cisterna (Fortlev e Amanco)."));
   ESPECS.push(reserv("hid-reservatorio-tanque", "Reservatório tipo tanque (polietileno)", "reservatorio_tanque", "diametro_total_mm", "altura_total_mm",
@@ -583,7 +586,7 @@
       e.conectores = [
         { id: "entrada", nome: "Entrada (alimentação, no corpo)", sistema: "agua_fria", dn: "DN_entrada", x: "-(" + r.R + "*" + r.kE + " + 0.056)", y: "(" + r.B + ")*0.86", z: "0",   /* hid:ok adaptador desenhado */
           porta: "alimentacao", papel: "entrada", dir: dv("esq"), origemPos: "desenho", aConferir: "furo feito na obra (a ficha Fortlev não cota): altura = proporção do desenho, com a boia" },
-        { id: "saida", nome: "Saída (consumo, na base)", sistema: "agua_fria", dn: "DN_saida", x: r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026"), y: "0.03", z: "0",   /* hid:ok adaptador desenhado */
+        { id: "saida", nome: "Saída (consumo, na base)", sistema: "agua_fria", dn: "DN_saida", x: r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026"), y: e.id === "hid-cisterna" ? "0.03" : Y_FURO, z: "0",   /* hid:ok adaptador desenhado */
           porta: "distribuicao", papel: "saida", dir: dv("dir"), origemPos: "desenho", aConferir: "furo feito na obra: 3 cm acima do fundo (não puxa sedimento); a ficha não cota" },
         { id: "extravasor", nome: "Extravasor (acima do nível máximo)", sistema: "agua_fria", dn: "DN_extravasor", x: "0", y: "(" + r.B + ")*0.93", z: r.R,   /* hid:ok proporção do desenho */  /* o Traçar (barrilete) grava Ad/Ang/Y_extravasor: o conector SEGUE o furo e o tubo (27/10/2026, frente 1b-ii D9) — ver o ajuste logo abaixo do ESPECS.forEach */
           porta: "extravasor", papel: "saida", dir: dv("frente"), origemPos: "desenho", aConferir: "posição e DN do extravasor: a ficha Fortlev só dá orientação em desenho; altura = proporção do desenho acima da alimentação; furo na parede do corpo (o 3D ainda não desenha o adaptador dele)" },
@@ -611,7 +614,7 @@
       /* N23 (26/10/2026): a 2ª saída (coluna exclusiva da válvula de descarga) — só existe quando o Traçar a grava (Ad_saida2 > 0), no
          mesmo raio e cota da saída, girada de Ang_saida2. O cálculo a trata como o mesmo nó da saída (js/hidgrafo.js) */
       if (e.id !== "hid-cisterna") e.conectores.push({ id: "saida2", nome: "2ª saída (válvula de descarga)", sistema: "agua_fria", dn: "Ad_saida2", visivel: "Ad_saida2 > 0", porta: "distribuicao", papel: "saida", dir: dv("dir"), origemPos: "desenho", aConferir: "a direção acompanha Ang_saida2 (aqui, no ângulo 0)",
-        x: "(" + r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026") + ")*cos(Ang_saida2*57.2957795)", y: "0.03", z: "-(" + r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026") + ")*sen(Ang_saida2*57.2957795)" });   /* hid:ok rad → graus (as fórmulas da família usam graus) */
+        x: "(" + r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026") + ")*cos(Ang_saida2*57.2957795)", y: Y_FURO, z: "-(" + r.R + " + " + (e.id === "hid-caixa-dagua" ? SAIDA_PONTA_CX : "0.026") + ")*sen(Ang_saida2*57.2957795)" });   /* hid:ok rad → graus (as fórmulas da família usam graus) */
     });
   })();
 
@@ -1028,7 +1031,7 @@
      (js/hidbarrilete.js); 0 = DN 25 na entrada/saída e a peça não desenhada no extravasor, na limpeza e na 2ª saída. Ângulo em
      radianos a partir da saída (o eixo +X da família); cota em m acima da base. */
   var GA = "Adaptadores (Traçar)";
-  var ADAPT_X = [X("Ad_entrada", "numero", 0, GA, "DN do adaptador da entrada (boia), mm"), X("Ad_saida", "numero", 0, GA, "DN do adaptador da saída, mm"),
+  var ADAPT_X = [X("Ad_entrada", "numero", 0, GA, "DN do adaptador da entrada (boia), mm"), X("Ad_saida", "numero", 0, GA, "DN do adaptador da saída, mm"), X("Y_saida", "numero", 0, GA, "Cota do eixo da saída acima da base (m); 0 = 3 cm"),
     X("Ad_saida2", "numero", 0, GA, "DN da 2ª saída (coluna exclusiva da válvula de descarga), mm; 0 = sem"), X("Ang_saida2", "numero", 0, GA, "Ângulo da 2ª saída (rad, a partir da 1ª)"),
     X("Ad_extravasor", "numero", 0, GA, "DN do adaptador do extravasor (ladrão), mm; 0 = sem"), X("Ang_extravasor", "numero", 0, GA, "Ângulo do extravasor (rad, a partir da saída)"), X("Y_extravasor", "numero", 0, GA, "Cota do eixo do extravasor acima da base (m)"),
     X("Ad_limpeza", "numero", 0, GA, "DN do adaptador da limpeza, mm; 0 = sem"), X("Ang_limpeza", "numero", 0, GA, "Ângulo da limpeza (rad, a partir da saída)"), X("Y_limpeza", "numero", 0, GA, "Cota do eixo da limpeza acima da base (m)")];
@@ -1097,12 +1100,12 @@
     "hid-caixa-areia": { g: "caixa_inspecao", p: { D: "Corpo_diametro", H: "Corpo_altura", Ft: "Tampa_lado", Gt: "Tampa_esp", Cx: "Largura_bocais", Cz: "Largura_bocais_z", Pr: "max(0; Altura + Bolsao - Tampa_esp - Corpo_altura)", Dn: "se(DN_saida > 0; DN_saida; 100)" },   /* hid:ok DN100 dos bocais quando o tipo não traz */
       env: ["0", "-max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "0", "max(Largura_bocais; Tampa_lado)", "max(Altura + Bolsao; Tampa_esp + Corpo_altura)", "max(Largura_bocais_z; Tampa_lado)"],
       x: CX_INSPECAO.concat([X("Bolsao", "comprimento", 0.15, "Dimensões", "Bolsão de areia abaixo do tubo de saída (NBR 10844: ≥ 0,15 m): o tambor da inspeção sobre um prolongador DN300 cortado até a profundidade da saída + o bolsão (Amanco FT p.10, prolongador 300 × 200 ou 300 × 420)")]) },   /* hid:ok 0,15 m: mínimo da NBR 10844 */
-    "hid-caixa-dagua": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "Altura_corpo", Dc: "Diametro_corpo", Db: "Diametro_base", Dt: "0", tipo: "0", mc: "1", aS: "Ad_saida", aE: "Ad_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza", lg: "se(Com_ligacoes; se(Ad_saida > 0; 0; 1); 0)", dE: "DN_entrada", dS: "DN_saida", dX: "DN_extravasor", dL: "DN_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
+    "hid-caixa-dagua": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "Altura_corpo", Dc: "Diametro_corpo", Db: "Diametro_base", Dt: "0", tipo: "0", mc: "1", aS: "Ad_saida", yS: "Y_saida", aE: "Ad_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza", lg: "se(Com_ligacoes; se(Ad_saida > 0; 0; 1); 0)", dE: "DN_entrada", dS: "DN_saida", dX: "DN_extravasor", dL: "DN_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
       x: ADAPT_X.concat([LIGACOES, G("Altura_corpo", 0, [0.2, 4], N("altura_sem_tampa_mm"), "Altura sem a tampa (B da ficha); 0 = proporção do 1000 L"), G("Diametro_corpo", 0, [0.3, 4], N("diametro_sem_tampa_mm"), "Diâmetro sem a tampa (D da ficha); 0 = proporção"),
         G("Diametro_base", 0, [0.3, 4], N("diametro_base_mm"), "Diâmetro da base (E da ficha); 0 = proporção")]) },
     "hid-cisterna": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "Altura_corpo", Dc: "0", Db: "0", Dt: "Diametro_tampa", tipo: "1" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
       x: [G("Altura_corpo", 0, [0.2, 4], N("altura_corpo_mm"), "Altura do corpo sem a tampa; 0 = proporção"), G("Diametro_tampa", 0, [0.1, 2], N("diametro_tampa_mm"), "Diâmetro da tampa de inspeção; 0 = proporção")] },
-    "hid-reservatorio-tanque": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "0", Dc: "0", Db: "0", Dt: "Diametro_tampa", tipo: "2", aS: "Ad_saida", aE: "Ad_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
+    "hid-reservatorio-tanque": { g: "reservatorio", p: { D: "Diametro", H: "Altura", Hc: "0", Dc: "0", Db: "0", Dt: "Diametro_tampa", tipo: "2", aS: "Ad_saida", yS: "Y_saida", aE: "Ad_entrada", a2: "Ad_saida2", g2: "Ang_saida2", aX: "Ad_extravasor", gX: "Ang_extravasor", yX: "Y_extravasor", aL: "Ad_limpeza", gL: "Ang_limpeza", yL: "Y_limpeza" }, env: ["0", "0", "0", "Diametro", "Altura", "Diametro"],
       x: ADAPT_X.concat([G("Diametro_tampa", 0, [0.1, 2], N("diametro_tampa_inspecao_mm"), "Diâmetro da tampa de inspeção; 0 = proporção")]) },
     "hid-bomba": { g: "bomba", p: { C: "Comprimento", W: "Largura", H: "Altura", yc: "Eixo_succao", xr: "Recuo_recalque" }, env: ["0", "0", "0", "Comprimento", "Altura", "Largura"], x: [] },
     "hid-base-caixa": { g: "base_caixa", p: { L: "Lado", H: "Altura", sp: "Secao_pilar", bv: "Base_viga", hv: "Altura_viga", bb: "Base_barrote", hb: "Altura_barrote", nb: "N_barrotes", et: "Espessura_tablado", met: "se(Metalica; 1; 0)" },

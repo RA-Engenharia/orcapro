@@ -993,6 +993,17 @@
     var e2 = {}; Object.keys(estado).forEach(function (k) { e2[k] = estado[k]; });
     var inst = {}; Object.keys(estado.instalacoes).forEach(function (k) { inst[k] = estado.instalacoes[k]; });
     inst.trechos = arr(estado.instalacoes.trechos).filter(function (t) { return !fora[t.id]; });
+    /* ⚠ 24/12/2026: o ramo que sai do cálculo (a ventilação do barrilete) não consome, mas o TÊ dele continua no caminho da água. Sem esta marca o nó
+       ficava com dois tubos e a perda era a de um joelho (DN 50: 3,20 m contra os 7,30 m do tê de saída bilateral): conta a favor da pressão. */
+    inst.ramosMortos = [];
+    arr(estado.instalacoes.trechos).forEach(function (t) {
+      if (!fora[t.id]) return;
+      [["p1", "p2"], ["p2", "p1"]].forEach(function (k) {
+        var P = t[k[0]], Q = t[k[1]];
+        if (!inst.trechos.some(function (u) { return u.sistema === t.sistema && [u.p1, u.p2].some(function (q) { return Math.abs(q.x - P.x) + Math.abs(q.y - P.y) + Math.abs(q.z - P.z) <= 0.02; }); })) return;   // hid:ok o TOL do biminst (mesmo nó)
+        inst.ramosMortos.push({ trecho: t.id, sistema: t.sistema, dn: t.dn, x: P.x, y: P.y, z: P.z, dir: { x: Q.x - P.x, y: Q.y - P.y, z: Q.z - P.z } });
+      });
+    });
     if (estado.instalacoes.acessorios) inst.acessorios = arr(estado.instalacoes.acessorios).filter(function (a) { return !fora[a.id]; });
     e2.instalacoes = inst;
     return e2;

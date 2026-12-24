@@ -101,6 +101,7 @@
           { id: "paginar-alvenaria", rotulo: "Paginar\nalvenaria", icone: "grade", grande: true, requer: "modelo", dica: "Distribui as peças fiada a fiada, com amarração nos encontros em L, T e X." },
           { id: "elevacoes", rotulo: "Elevações\nde parede", icone: "prancha", grande: true, requer: "modelo", dica: "Gera a prancha de elevação de cada parede, com peças numeradas e lista de material." },
           { id: "graute", emBreve: true, rotulo: "Graute e\narmadura", icone: "estrutura", requer: "modelo", dica: "Alvenaria estrutural: pontos de graute e armadura vertical, com m³ e kg." },
+          { id: "alv-estrutural", rotulo: "Calcular\nalvenaria", icone: "graute", requer: "modelo", dica: "Alvenaria estrutural: cargas das lajes e do vento em cada parede, bloco de cada pavimento, graute, ferro e vergas, com o memorial de cálculo e o caderno de montagem (1ª e 2ª fiadas, elevações, detalhes e quadros)." },
           { id: "alvenaria-assentada", rotulo: "Alvenaria\nassentada", icone: "grade", requer: "modelo", dica: "Mostra a parede crua como é executada: cada bloco com os furos na posição real, fiadas, juntas de 1 cm, amarração nos cantos e encontros, verga e contraverga. De longe volta o desenho com a textura." },
           { id: "blocok", rotulo: "Plantas\nBlocok", icone: "prancha", requer: "modelo", dica: "Plantas executivas Blocok: a prancha de cada parede com as placas 90×90 numeradas e a tabela de material." }
         ] },
@@ -500,6 +501,7 @@
     "quant-ilustrado": { id: "quant-ilustrado", rotulo: "Quantitativo\nilustrado", icone: "tabela", grande: true, requer: "modelo", dica: "Caderno com a imagem de cada família, descrição, dimensões e quantidades do projeto inteiro." },
     "max-3d": { id: "max-3d", rotulo: "Só o 3D", icone: "expandir", grande: true, dica: "O 3D ocupa a tela inteira; as análises continuam na gaveta lateral. Esc volta." },
     "janela-3d": { id: "janela-3d", rotulo: "3D em outra\njanela", icone: "abrir", grande: true, dica: "Abre o 3D desta obra numa janela própria (2º monitor ou projetor)." },
+    "ceu": { id: "ceu", rotulo: "Céu", icone: "nuvem", tipo: "alterna", dica: "Céu com nuvens atrás do modelo no 3D. Clique de novo para voltar ao fundo de antes. O fim de tarde fica em Propriedades › Gráficos › Fundo." },
     "grade": { id: "grade", rotulo: "Grade", icone: "grade", tipo: "alterna", dica: "Liga e desliga a grade do chão (tecla G)." },
     "paineis": { id: "paineis", rotulo: "Organizar\npainéis", icone: "camadas", grande: true, dica: "Põe Propriedades, Navegador e a janela da direita de volta no lugar e no tamanho padrão." },
     "pele-revit": { id: "pele-revit", rotulo: "Estilo clássico", icone: "revit", tipo: "alterna", dica: "Troca a pele do BIM para o cinza clássico (fita clara). Os comandos e os painéis são os mesmos." },
@@ -561,7 +563,7 @@
       { nome: "Referência", ids: ["niveis", "nivel-atual", "plano-trabalho"] },
       { nome: "Por comando", ids: ["modelar-ia"] }] },
     { id: "alvenaria", rotulo: "Alvenaria", paineis: [
-      { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alvenaria-assentada", "blocok"] },
+      { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alv-estrutural", "alvenaria-assentada", "blocok"] },
       { nome: "Conferência", ids: ["conferir-modulacao"] }] },
     { id: "acabamentos", rotulo: "Acabamentos", paineis: [
       { nome: "Parede", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },
@@ -590,7 +592,7 @@
       { nome: "Plano de içamento", ids: ["icar-equipamento", "icar-posicao", "icar-pontos", "icar-vento", "icar-simular", "icar-plano"] }] },
     { id: "vista", rotulo: "Vista", paineis: [
       { nome: "Navegar", ids: ["home", "orbita", "voo", "mesa", "imersivo", "atalhos"] },
-      { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "ultra", "caixa-corte", "ortogonal", "grade", "contorno-linhas"] },
+      { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "ultra", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas"] },
       { nome: "Janelas", ids: ["nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit"] },
       { nome: "Render por IA", ids: ["render-ia", "galeria-ia"] }] },
     { id: "gerenciar", rotulo: "Gerenciar", paineis: [

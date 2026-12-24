@@ -295,6 +295,19 @@
     var r = { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: yQ, z: Q.z }, p2: { x: c.x, y: yF, z: c.z }, rede: redeId, redeParte: "ramal" };
     var out = [d, r]; out.yFim = yF; return out;
   }
+  /* os tubos que tocam a caixa c, pelas ops do lote: quantos ENTRAM, os DN e quanto a direção deles foge das bocas a 90° (graus) */
+  function tubosNaCaixa(ops, c) {
+    var out = { entradas: 0, dns: [], desvio: 0 }, ang = [], enc = geoTol();
+    arr(ops).forEach(function (o) {
+      if (o.op !== "trecho" || !o.p1 || !o.p2) return;
+      var ent = d2(o.p2, c) <= enc, sai = d2(o.p1, c) <= enc; if (ent === sai) return;   /* não toca, ou é vertical dentro da caixa */
+      if (ent) out.entradas++;
+      out.dns.push(num(o.dn, 0)); ang.push(Math.atan2(o.p2.z - o.p1.z, o.p2.x - o.p1.x) * 180 / Math.PI);   // hid:ok radianos → graus
+    });
+    ang.slice(1).forEach(function (a) { var r = Math.abs(a - ang[0]) % 90; out.desvio = Math.max(out.desvio, Math.min(r, 90 - r)); });   // hid:ok 90°: as bocas da caixa são em cruz
+    return out;
+  }
+  function geoTol() { return 0.01; }   // hid:ok 1 cm: a ponta do tubo e o centro da caixa saem da mesma conta (só arredondamento)
   function gerar(e) {
     e = e || {};
     var estado0 = e.estado || {}, ops0 = arr(e.ops), par = e.parametros || {}, B = BI();
@@ -491,7 +504,15 @@
       /* a caixa é o PRODUTO (js/hidcigeo.js, ficha do fabricante): as bocas cabem no corpo — o grupo de tubos centrado na
          altura útil do corpo (abaixo do colarinho do prolongador); não cabendo, o mais baixo no fundo e o resto pede prolongador
          com entrada (aviso da geometria) */
-      var CIg = dep("HidCI", "./hidcigeo.js"), fc = ehPvc && CIg && CIg.ficha ? CIg.ficha() : null, GG = dep("HidGeo", "./biminstgeo.js");
+      /* ⚠ TIGRE ONDE A NORMA ACEITA (23/12/2026 — o RT da RA: "a gente faz as caixas de alvenaria quando não der para utilizar pela norma essas caixas da Tigre"): com tipoCaixa "tigre" CADA caixa
+         decide pelos tubos que chegam nela de verdade; a que não pode sai de alvenaria e o motivo aparece na tela (js/hidcigeo.js porqueNaoTigre) */
+      var CIg = dep("HidCI", "./hidcigeo.js"), tipoC = tipoCx;
+      if (tipoCx === "tigre") {
+        var lig = tubosNaCaixa(novas, c); c.naoTigre = CIg.porqueNaoTigre({ entradas: lig.entradas, dns: lig.dns, prof: prof, desnivel: ys.length ? yMax - yMin : 0, desvio: lig.desvio });
+        tipoC = c.naoTigre ? "alvenaria" : "tigre";
+      }
+      c.tipoC = tipoC;
+      var pvcC = tipoC === "pvc300" || tipoC === "tigre", fc = pvcC && CIg && CIg.ficha ? CIg.ficha(tipoC) : null, GG = dep("HidGeo", "./biminstgeo.js");
       if (fc && GG) {   /* só o dispositivo de PVC: a caixa de 0,60 m tem o fundo onde o tubo pede (acima) */
         var od = GG.cotasConexao("pvc_esgoto", "luva", dnCol).od * 0.001, util = (fc.corpo.alt - CIg.FORMA.colarinho) * 0.001, span = yMax - yMin;   // hid:ok mm → m
         var aLow = span + od <= util ? (util - span) / 2 : od / 2 + CIg.FORMA.chanfroFundo * 0.001;   // hid:ok mm → m
@@ -499,10 +520,10 @@
         /* a caixa não fica mais rasa que o produto (corpo + tampa): o tubo raso entra mais alto no corpo, ainda dentro dele */
         prof = Math.max(prof, r4((fc.corpo.alt + fc.tampa.alt) * 0.001));   // hid:ok mm → m
       }
-      var opCx = { op: "peca", id: c.id, peca: "caixa_inspecao", sistema: "esgoto", x: c.x, y: yT, z: c.z, prof: prof, tipoCaixa: tipoCx, rede: redeId, redeParte: "caixa", nome: "CI-" + (ci < 9 ? "0" : "") + (ci + 1) };   /* F2 (Casa 487): CI-01, CI-02… de MONTANTE para a SAÍDA (a ordem do coletor); o usuário renomeia (instAlterar nome) */   // hid:ok numeração com 2 dígitos
-      if (!ehPvc) opCx.tampa = tampaCx;
+      var opCx = { op: "peca", id: c.id, peca: "caixa_inspecao", sistema: "esgoto", x: c.x, y: yT, z: c.z, prof: prof, tipoCaixa: tipoC, rede: redeId, redeParte: "caixa", nome: "CI-" + (ci < 9 ? "0" : "") + (ci + 1) };   /* F2 (Casa 487): CI-01, CI-02… de MONTANTE para a SAÍDA (a ordem do coletor); o usuário renomeia (instAlterar nome) */   // hid:ok numeração com 2 dígitos
+      if (!pvcC) opCx.tampa = tampaCx;
       novas.unshift(opCx);
-      out.caixas.push({ id: c.id, tipo: c.tipo, x: c.x, z: c.z, s: r4(c.s), prof: prof, yTampa: yT, nivel: c.nivel ? { fonte: c.nivel.fonte, origem: c.nivel.origem } : null, esperas: c.esperas.map(function (w) { return w.trecho; }) });
+      out.caixas.push({ id: c.id, nome: opCx.nome, tipo: c.tipo, tipoCaixa: tipoC, naoTigre: c.naoTigre || null, x: c.x, z: c.z, s: r4(c.s), prof: prof, yTampa: yT, nivel: c.nivel ? { fonte: c.nivel.fonte, origem: c.nivel.origem } : null, esperas: c.esperas.map(function (w) { return w.trecho; }) });
     });
     var ultima = out.caixas[out.caixas.length - 1];
     if (ultima) pend("rede.ligacao_publica", "saída do coletor na caixa " + ultima.id + ": informe a posição e a cota da rede pública (ou da fossa) para o ramal predial — a última caixa fica a ≤ es8160.inspecao[ligacao_publica_max] dela", [ultima.id], { tipo: "destino", sistema: "esgoto", de: ultima.id });
@@ -513,9 +534,15 @@
     var CIp = dep("HidCI", "./hidcigeo.js"), fcp = ehPvc && CIp && CIp.ficha ? CIp.ficha() : null;
     if (!ehPvc && CIp && CIp.escolher && out.caixas.length) {
       /* a CAIXA DE 0,60 m (padrão): a composição SINAPI de cada uma pela profundidade dela (e a tampa) */
-      out.caixas.forEach(function (c) { var ec = CIp.escolher(tipoCx, c.prof, tampaCx); c.tipoCaixa = tipoCx; c.tampa = tampaCx; c.compra = ec ? ec.linhas.map(function (l) { return "SINAPI " + l.codigo; }) : null; if (ec) ec.avisos.forEach(function (a) { aviso("caixa " + c.id + ": " + a, [c.id]); }); });
+      out.caixas.forEach(function (c) {
+        if (c.tipoCaixa === "tigre") { var fT = CIp.ficha("tigre"), cT = CIp.composicao(c.prof, "tigre"); c.tampa = "pvc"; c.compra = [fT.corpo.codigo].concat(cT.prolongadores.map(function (p) { return p.codigo + (p.corte ? " (cortado " + p.comprimento_mm + " mm)" : ""); })).concat([fT.tampa.codigo]); return; }
+        var ec = CIp.escolher(tipoCx, c.prof, tampaCx); c.tampa = tampaCx; c.compra = ec ? ec.linhas.map(function (l) { return "SINAPI " + l.codigo; }) : null; if (ec) ec.avisos.forEach(function (a) { aviso("caixa " + c.id + ": " + a, [c.id]); }); });
       var ec0 = CIp.escolher(tipoCx, 0, tampaCx);
-      decide("rede.caixas.tipo", "Caixas de inspeção = " + (ec0 ? ec0.nome.toLowerCase() : tipoCx) + " de 0,60 m com tampa de " + (tampaCx === "ferro" ? "ferro fundido" : "concreto") + " (decisão da coordenação, 18/10/2026: onde a NBR 8160 exige caixa de inspeção); a composição SINAPI de cada uma sai da profundidade dela (a primeira que cobre; a forma — retangular 0,60 × 0,60 ou circular Ø 0,60 — é a da composição) e o fundo leva a meia-cana no rumo da saída.");
+      if (tipoCx === "tigre") {
+        var comT = out.caixas.filter(function (c) { return c.tipoCaixa === "tigre"; }), semT = out.caixas.filter(function (c) { return c.tipoCaixa !== "tigre"; });
+        decide("rede.caixas.tipo", (comT.length ? comT.map(function (c) { return c.nome; }).join(", ") + ": caixa de inspeção Tigre DN 100 (uma entrada e uma saída, até " + f2(num(CIp.normaPV().profMax, 0)) + " m de profundidade). " : "Nenhuma caixa de inspeção desta rede pôde ser a da Tigre. ") +
+          (semT.length ? "De alvenaria 0,60 m: " + semT.map(function (c) { return c.nome + " (" + c.naoTigre + ")"; }).join("; ") + "." : ""));
+      } else decide("rede.caixas.tipo", "Caixas de inspeção = " + (ec0 ? ec0.nome.toLowerCase() : tipoCx) + " de 0,60 m com tampa de " + (tampaCx === "ferro" ? "ferro fundido" : "concreto") + " (decisão da coordenação, 18/10/2026: onde a NBR 8160 exige caixa de inspeção); a composição SINAPI de cada uma sai da profundidade dela (a primeira que cobre; a forma — retangular 0,60 × 0,60 ou circular Ø 0,60 — é a da composição) e o fundo leva a meia-cana no rumo da saída.");
     }
     if (fcp && out.caixas.length) {
       var dMin8160 = ctx.consulta("es.caixa_inspecao", { parametro: "Caixa cilíndrica: diâmetro interno mínimo" }, "valor", "caixa de inspeção");
@@ -548,7 +575,7 @@
     return out;
   }
 
-  var HidRede = { VERSAO: 1, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera, desceDosTubos: desceDosTubos, faltaNaQueda: faltaNaQueda,  linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
+  var HidRede = { VERSAO: 2, GEO_REDE: GEO_REDE, gerar: gerar, yMaxEntrada: yMaxEntrada, baldrames: baldrames, cruzamentos: cruzamentos, terrenoDe: terrenoDe, _int: { emendaEspera: emendaEspera, desceDosTubos: desceDosTubos, faltaNaQueda: faltaNaQueda,  linha: linha, noPonto: noPonto, projetar: projetar, esperasDe: esperasDe, vivas: vivas } };
   global.HidRede = HidRede;
   if (typeof module !== "undefined" && module.exports) module.exports = HidRede;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

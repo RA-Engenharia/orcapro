@@ -264,7 +264,9 @@
   /* junção simples 45° (esgoto série normal), tabela de dimensões do produto Tigre — A altura, B bolsa do topo, C largura, F bolsa do ramal, G ponta (mm) */
   var TIGRE_JUNCAO = { "75x75": { cod: "26277299", A: 172.5, B: 44, C: 150.6, F: 39, G: 51.1 }, "100x50": { cod: "26277469", A: 179, B: 50, C: 175.5, F: 39, G: 54.6 }, "100x75": { cod: "26277477", A: 218, B: 50, C: 175.5, F: 44, G: 55.4 }, "150x100": { cod: "26277540", A: 296, B: 60, C: 284.8, F: 50, G: 63.5 } };
   /* TÊ CURTO SN (esgoto série normal), família do fabricante do MESMO código (29/11/2026, frente F8; dados-fonte/hidro/tigre-cotas-rfa.json): o tê SN 50 × 50 (cód. 26366941) é BOLSA × BOLSA — A1 = C1 = 26,1 + bolsa B1 40 = 66,1 de cada lado do eixo (caixa 132,2) — e o ramal sai a C 38,1 + chanfro 1,3 + bolsa 40 = 79,4. A tabela PR.linha["50x50"] (a1 84,6, ponta × bolsa) é a da peça série REFORÇADA (cód. 100001318): desenhava 152 mm em vez de 132,2. Só o DN 50 tem o tê SN no pacote do fabricante; os outros DN seguem como estavam (sem fonte). */
-  var TIGRE_TE_SN = { "50x50": { cod: "26366941", A1: 26.1, C1: 26.1, B1: 40, C: 38.1, chan: 1.3, B2: 40, anel: 31.7 } };
+  /* 40 × 40 (23/12/2026, o RT da RA: "luvas, tês, os de 40 mm não estão bem modelados"): FT Tigre Esgoto Série Normal p.8 — A 18 (bolsa), B = C = 39 (eixo → boca), h 78: TRÊS bolsas
+     curtas SOLDÁVEIS (o DN 40 não tem anel); saía ponta × bolsa com anel de borracha */
+  var TIGRE_TE_SN = { "40x40": { cod: "27690408", A1: 21, C1: 21, B1: 18, C: 21, chan: 0, B2: 18, anel: 22.8 }, "50x50": { cod: "26366941", A1: 26.1, C1: 26.1, B1: 40, C: 38.1, chan: 1.3, B2: 40, anel: 31.7 } };
   function teSN(material, tipo, dn, dn2, dnRamal, cruzeta) { return material === "pvc_esgoto" && tipo === "te" && !dn2 && !cruzeta ? TIGRE_TE_SN[String(num(dn, 0)) + "x" + String(num(dnRamal || dn, 0))] || null : null; }
   function cotasConexao(material, tipo, dn, dn2, dnRamal, cruzeta) {
     var tb = cotasTubo(material, dn), junta = tb.junta, C = ((dados().conexoes || {})[material]) || {};
@@ -374,6 +376,17 @@
       }
     }
     cotasDoPerfil(o, material, tipo, dn, dnRamal, cruzeta);
+    /* JUNÇÃO 40 × 40 SN (23/12/2026): FT Tigre Esgoto Série Normal p.7 — A 95 (boca a boca), B = b = 18 (bolsas), C 27 (eixo → boca de baixo): TRÊS bolsas soldáveis. A tabela do
+       produto dá a perna de baixo sem a bolsa (10 + 1) e a peça saía sem ela, cortada junto do ramal, com anel de borracha */
+    if (material === "pvc_esgoto" && tipo === "juncao" && num(dn, 0) === 40 && num(dn2 || dnRamal || dn, 0) === 40) {
+      var SNq = dep("HidCatalogoSN", "./hidcatalogosn.js"), Jq = SNq && SNq.DADOS && SNq.DADOS.juncao && SNq.DADOS.juncao.cotas;
+      if (Jq && Jq.A["40"] != null) {
+        o.L = Jq.A["40"]; o.zp = Jq.C["40"]; o.zr = Math.round((Jq.A["40"] - Jq.C["40"]) * 100) / 100; o.pb = Jq.B["40"]; o.duasBolsas = true; o.tigre = "27710409";
+        delete o.ponta; delete o.origem.ponta; delete o.faceLuva; delete o.luvaIni; delete o.divergencia;
+        ["L", "zp", "zr", "pb"].forEach(function (c) { o.origem[c] = "catalogo Tigre (cód. 27710409)"; });
+        o.produto = true; o.aConferir = false; o.fontes.push("Tigre, junção simples 40 × 40 (cód. 27710409), FT Esgoto Série Normal p.7: A " + Jq.A["40"] + ", B " + Jq.B["40"] + ", C " + Jq.C["40"] + " mm; três bolsas soldáveis");
+      }
+    }
     return o;
   }
   /* PERFIL MEDIDO (paridade, 18/10/2026): quando a peça é desenhada pelo perfil medido do produto (conexaoProduto), as
@@ -469,6 +482,8 @@
     porca: { cor: "#3B3632", rug: 0.6, met: 0.3, verniz: 0, nome: "porca do castelo (escura)" },
     cromado: { cor: "#F2F4F6", rug: 0.3, met: 0.85, verniz: 0, nome: "cromado" },   /* LOTE 3-5: rug 0,1 / met 1 espelhava o chão escuro do ambiente e o cromado saía PRETO no print; rug 0,3 / met 0,85 = cromado polido com o reflexo difuso */
     laranja: { cor: "#E8891C", rug: 0.5, met: 0, verniz: 0.1, env: 0.5, nome: "alavanca borboleta laranja do registro de esfera (PVC)" },
+    volanteAmarelo: { cor: "#F0B90B", rug: 0.38, met: 0, verniz: 0.3, env: 0.6, nome: "volante de alumínio pintado de amarelo (Docol)" },
+    adaptador: { cor: "#6A5442", rug: 0.5, met: 0, verniz: 0, env: 0.5, nome: "adaptador curto soldável × rosca (PVC marrom)" },
     volante: { cor: "#8E2B2B", rug: 0.5, met: 0.2, verniz: 0, env: 0.6, nome: "volante pintado" },
     azulDescarga: { cor: "#2F7FC8", rug: 0.45, met: 0, verniz: 0, env: 0.5, nome: "joelho azul do tubo de descida da válvula (com anéis)" },
     azul: { cor: "#2F69B3", rug: 0.52, met: 0, verniz: 0, env: 0.5, nome: "conexão com bucha de latão (azul)" },
@@ -520,7 +535,43 @@
   }
   /* o COLAR onde a ponta encontra o corpo (o friso saliente da peça moldada, visível no modelo do fabricante): sobe da
      ponta a um anel um pouco acima do corpo e desce no corpo. Proporção declarada (friso ≤ 1,5 % do DE). */
+  /* A BOLSA COMO ELA É (23/12/2026, o RT da RA: "quero que fique real"): tê, junção, redução e a bolsa da barra de esgoto SEM perfil medido próprio saíam com uma boca de PROPORÇÃO (anel
+     fininho na borda, corpo mais grosso que a bolsa). A bolsa de esgoto do fabricante é a MESMA em todas as peças do mesmo DN — é a da luva simples, que está medida: a borda lisa, o ressalto
+     do anel recuado e o corpo da bolsa (no DN 40, soldável, o friso fino da borda). Daqui sai o externo [distância da face, raio]; sem a luva medida do DN fica a proporção de antes. */
+  var MEDIDA_BOCA = {};
+  function bocaDaLuva(c) {
+    if (!c || !PERFIS_NOVOS.ligado || (c.material !== "pvc_esgoto" && c.material !== "pvc_serie_r")) return null;
+    var k = c.material + ":" + c.dn; if (MEDIDA_BOCA[k] !== undefined) return MEDIDA_BOCA[k];
+    var pl = perfilProduto(c.material, "luva", num(c.dn, 0)), r = null;
+    if (pl && pl.pernas && pl.pernas.length === 2) {
+      var zero = pl.pernas.filter(function (q) { return q.face === 0; })[0], cand = [];
+      pl.pernas.forEach(function (q) {
+        var e = q.ext || []; if (e.length < 3) return;
+        cand.push(zero && q !== zero ? e.map(function (x) { return [x[0], x[1]]; }) : e.map(function (x) { return [q.face - x[0], x[1]]; }).reverse());
+      });
+      var gorda = function (l) { return Math.max.apply(null, l.map(function (x) { return x[1]; })) - Math.min.apply(null, l.map(function (x) { return x[1]; })); };
+      cand.sort(function (a, b) { return gorda(b) - gorda(a); });
+      var l0 = cand[0];
+      if (l0 && gorda(l0) > 0.5) {
+        /* do começo ao fim do ressalto: depois dele a bolsa segue no raio do corpo dela */
+        var rB = l0.filter(function (x) { return x[0] > 1; }).reduce(function (m0, x) { return Math.min(m0, x[1]); }, 1e9), ult = -1;
+        l0.forEach(function (x, i) { if (x[0] < 0.6 * l0[l0.length - 1][0] && x[1] > rB + 0.3) ult = i; });
+        var pts = l0.slice(0, ult + 2).map(function (x) { return [Math.max(0, x[0]), x[1]]; });
+        if (ult >= 0 && pts.length > 1) r = { pts: pts, rB: pts[pts.length - 1][1], rLabio: pts[0][1] };
+      }
+    }
+    MEDIDA_BOCA[k] = r; return r;
+  }
+  /* as cotas da peça que sai com a bolsa medida: o externo da BOCA é o da borda lisa (o ressalto do anel fica recuado), como nas peças do perfil medido; e o teto de triângulos é o delas */
+  function cotaDaBoca(cot) {
+    var bm = bocaDaLuva(cot); if (!bm) return cot;
+    var od = Math.round(2 * bm.rLabio * 100) / 100;
+    if (cot.od != null && Math.abs(cot.od - od) >= 0.5) cot.divergencia = (cot.divergencia ? cot.divergencia + "; " : "") + "externo da boca " + od + " mm (bolsa medida) × " + cot.od + " mm (ficha)";
+    cot.od = od; cot.origem.od = "produto (bolsa medida da luva)"; if (!cot.perfilMedido) cot.perfilMedido = "bolsa da luva simples (bocas)";
+    return cot;
+  }
   function pontaColar(p, c, curto, rcX) {
+    if (bocaDaLuva(c)) { p.push([p[p.length - 1][0] + 0.4, rcX || raioCorpo(c)]); return; }   /* na peça de verdade a ponta segue lisa até o corpo */
     var Lp = p[p.length - 1][0], rc = rcX || raioCorpo(c), g = Math.max(0.8, 0.013 * c.de), t = transicao(c), w = Math.max(1.6, 0.025 * c.de);
     p.push([Lp + 0.4, rc + g], [Lp + 0.4 + w, rc + g], [Lp + 0.8 + w, rc], [Lp + (curto ? 1.5 + w : Math.max(t, 1.2 + w)), rc]);
   }
@@ -530,8 +581,8 @@
        RECUADO 2,5 mm dentro do furo da bolsa e com folga dos dois lados (0,45 mm do tubo, 0,35 mm da parede): nenhuma
        face dele coincide com outra — aparece como uma faixa escura limpa no fundo da folga */
     var w = anelW(c), a = s0 + sg * 2.5, b = s0 + sg * (2.5 + w), lo = Math.min(a, b), hi = Math.max(a, b);
-    var rO = Math.min(rIn(c.de, "anel") - 0.35, c.rMaxAnel || Infinity); if (!(rO > c.de / 2 + 0.6)) rO = c.de / 2 + 0.6;
-    varrer(mA, cam, escala([[lo, c.de / 2 + 0.45], [lo, rO], [hi, rO], [hi, c.de / 2 + 0.45]]), segs, true);
+    var bmA = bocaDaLuva(c), rO = Math.min(rIn(c.de, "anel") - 0.35, c.rMaxAnel || (bmA ? bmA.rLabio - 1 : Infinity)); if (!(rO > c.de / 2 + 0.6)) rO = c.de / 2 + 0.6;
+    varrer(mA, cam, escala([[lo, c.de / 2 + 0.45], [lo, rO], [hi, rO], [hi, c.de / 2 + 0.45]]), bmA ? Math.min(segs, 24) : segs, true);
   }
 
   /* perfil de uma peça reta/curva com bolsa nas DUAS pontas (s = 0 … L, mm) */
@@ -543,11 +594,18 @@
     var q = []; boca(q, L, -1, c2); q.reverse();
     return p.concat(q);
   }
-  function transicao(c) { return c.junta === "anel" ? Math.max(4, 0.15 * c.de) : Math.max(1.5, 0.05 * c.de); }
+  function transicao(c) { if (bocaDaLuva(c)) return Math.max(1.5, 0.02 * c.de); return c.junta === "anel" ? Math.max(4, 0.15 * c.de) : Math.max(1.5, 0.05 * c.de); }
   /* boca em s0 (face), entrando no sentido sg: pontos do EIXO até o corpo (para sg=+1);
      para sg=−1 a lista é invertida por quem chama */
   function boca(p, s0, sg, c) {
-    var ro = c.od / 2, ri = rIn(c.de, c.junta), rec = Math.min(c.pb * 0.85, Math.max(4, 0.55 * c.de)), w;
+    var ro = c.od / 2, ri = rIn(c.de, c.junta), rec = Math.min(c.pb * 0.85, Math.max(4, 0.55 * c.de)), w, bm = bocaDaLuva(c);
+    if (bm) {   /* a bolsa medida do fabricante (bocaDaLuva); c.lisa = a bolsa curta da luva, sem o ressalto do anel */
+      ri = c.de / 2 + 0.3;   /* o anel (raio do tubo + 0,45) fica DENTRO da parede: na foto do produto ele não aparece na boca */
+      p.push([s0 + sg * rec, 0], [s0 + sg * rec, ri], [s0, ri]);
+      if (c.lisa) p.push([s0, bm.rLabio]); else bm.pts.forEach(function (q) { if (q[0] < c.pb - 1) p.push([s0 + sg * q[0], q[1]]); });
+      p.push([s0 + sg * c.pb, c.lisa ? bm.rLabio : bm.rB]);
+      return;
+    }
     if (c.junta === "anel") { rec = Math.max(rec, Math.min(c.pb * 0.9, anelW(c) + 6)); p.push([s0 + sg * rec, 0], [s0 + sg * rec, ri], [s0, ri]); }
     else p.push([s0 + sg * rec, 0], [s0, ri]);   /* o fundo da boca é um cone raso (o tubo o cobre; poupa uma faixa) */
     /* PARIDADE VISUAL (18/10/2026, bancada contra o modelo do fabricante): a boca da peça comprada tem a BORDA
@@ -572,6 +630,7 @@
     }
   }
   function raioCorpo(c) {
+    if (bocaDaLuva(c)) return c.de / 2;   /* o corpo da peça de esgoto tem o externo do TUBO; quem é mais larga é a bolsa */
     if (c.junta === "anel") return Math.max(c.de / 2 + c.e * 1.6, c.de / 2 + 1.5);
     if (c.junta === "capilar") return c.de / 2 + Math.max(0.8, c.e * 1.5);
     return c.od / 2 * 0.94;
@@ -616,12 +675,12 @@
     if (o.livre2) pf.push([L - lc, ro], [L, ro - ch]); else pf.push([L, ro]);
     pf.push([L, ri]);
     varrer(m, reta(A, d), escala(pf), segs, true);
-    if (o.bolsaIntegral2 && c.junta === "anel" && o.bolsaAtras2 == null) { o = semCampos(o, []); var cxI = cotasConexao(t.material, "luva", t.dn); o.bolsaAtras2 = (c.pb + transicao({ de: c.de, e: c.e, pb: c.pb, od: cxI.od, junta: c.junta })) * MM; }
+    if (o.bolsaIntegral2 && c.junta === "anel" && o.bolsaAtras2 == null) { o = semCampos(o, []); var cxI = cotasConexao(t.material, "luva", t.dn); o.bolsaAtras2 = (c.pb + transicao({ material: t.material, dn: t.dn, de: c.de, e: c.e, pb: c.pb, od: cxI.od, junta: c.junta })) * MM; }
     /* bolsa PRÓPRIA numa ponta (o tubo de jusante de um joelho/tê/junção de esgoto recebe a ponta da conexão nela):
        a boca fica bolsaAtras ANTES do começo do tubo, voltada para a conexão */
     [[o.bolsaAtras1, A, d], [o.bolsaAtras2, add(A, mul(d, L * MM)), mul(d, -1)]].forEach(function (bx) {
       if (bx[0] == null || c.junta !== "anel") return;
-      var cxb = cotasConexao(t.material, "luva", t.dn), bc0 = { de: c.de, e: c.e, pb: c.pb, od: cxb.od, junta: c.junta }, pfb0 = [];
+      var cxb = cotasConexao(t.material, "luva", t.dn), bc0 = { material: t.material, dn: t.dn, de: c.de, e: c.e, pb: c.pb, od: cxb.od, junta: c.junta }, pfb0 = [];
       boca(pfb0, 0, +1, bc0);
       pfb0.push([c.pb + transicao(bc0), ro * 0.999], [c.pb + transicao(bc0) + 1, ro * 0.999], [c.pb + transicao(bc0) + 1, 0]);
       var camB0 = reta(add(bx[1], mul(bx[2], -bx[0])), bx[2]);
@@ -652,7 +711,7 @@
           var tS = Math.max(1.5 * c.e, 0.12 * c.de), chS = Math.min(0.6, c.e * 0.3), roS = ro + c.e;
           varrer(m, reta(add(J, mul(d, -c.pb * MM)), d), escala([[0, 0], [0, ro + 0.03], [0, roS - chS], [chS, roS], [c.pb, roS], [c.pb + tS, ro], [c.pb + tS, 0], [0, 0]]), segs, false);
         } else {   /* bolsa do próprio tubo, boca para montante (a ponta da barra de cima entra nela) */
-          var bc = { de: c.de, e: c.e, pb: c.pb, od: cx.od, junta: c.junta }, pfb = [];
+          var bc = { material: t.material, dn: t.dn, de: c.de, e: c.e, pb: c.pb, od: cx.od, junta: c.junta }, pfb = [];
           boca(pfb, 0, +1, bc);
           pfb.push([c.pb + transicao(bc), ro * 0.999], [c.pb + transicao(bc) + 1, ro * 0.999], [c.pb + transicao(bc) + 1, 0]);
           var camB = reta(add(J, mul(d, -c.pb * MM)), d);
@@ -900,12 +959,12 @@
   }
   /* JOELHO DN 40 SN pela ficha (Tigre FT Esgoto Série Normal p.7: A = 39, B = 18, C = 21): o perfil medido tinha a bolsa de 15 mm (conector em 23,8) e a face em 38,8. A bolsa passa a ter
      a profundidade B da ficha e a face = A; a boca é o raio da bolsa do próprio perfil. Cópia: o dado medido não é alterado. */
-  var J40 = null;
+  var J40 = null, FRISO40 = 23;   /* o friso da borda da bolsa curta de 40: raio 23 e 4 mm de largura, medidos na bolsa soldável do joelho 40 com anel (perfil esg-joelhoanel-40) */
   function joelho40Ficha(pf) {
     if (J40 && J40.orig === pf) return J40.novo;
     var SN = dep("HidCatalogoSN", "./hidcatalogosn.js"), D = SN && SN.DADOS && SN.DADOS.joelho90; if (!D || D.A["40"] == null) return pf;
     var n = JSON.parse(JSON.stringify(pf));
-    n.pernas.forEach(function (pe) { var rb = pe.ext[pe.ext.length - 1][1]; pe.face = D.A["40"]; pe.conector = Math.round((D.A["40"] - D.B["40"]) * 100) / 100; pe.ext = [[pe.sIni, rb], [pe.face, rb]]; });
+    n.pernas.forEach(function (pe) { var rb = pe.ext[pe.ext.length - 1][1]; pe.face = D.A["40"]; pe.conector = Math.round((D.A["40"] - D.B["40"]) * 100) / 100; pe.ext = [[pe.sIni, rb], [pe.face - 5, rb], [pe.face - 4, FRISO40], [pe.face, FRISO40]]; });
     n.fichaSN = "Tigre FT Esgoto Série Normal, p.7 (A 39, B 18, C 21)";
     J40 = { orig: pf, novo: n }; return n;
   }
@@ -1314,6 +1373,7 @@
       var ra = eixos[par[0]], rb = eixos[par[1]], ramais = eixos.filter(function (_, k) { return k !== par[0] && k !== par[1]; });
       var dnRamal = Math.min.apply(null, ramais.map(function (x) { return x.dn; }));
       cot = cotasConexao(mat, tipo === "cruzeta" ? "te" : tipo, c.dn, tipo === "te_reducao" ? (c.dn2 || dnRamal) : 0, dnRamal, tipo === "cruzeta");
+      cot = cotaDaBoca(cot);
       var jusR = cot.ponta && cot.zp ? jusante([ra, rb]) : null;
       if (jusR && jusR !== ra) { var tmp = ra; ra = rb; rb = tmp; }   /* ra = a de jusante (a ponta) */
       var ax = nrmz(sub(rb.dir, ra.dir)), za, zb, zc;
@@ -1324,8 +1384,9 @@
         var rm = ramais[0], ladoA = dot(rm.dir, ra.dir) > dot(rm.dir, rb.dir);
         za = cot.L * (ladoA ? 0.6 : 0.4); zb = cot.L - za; zc = cot.L * 0.6; cot.aConferir = true; cot.origem.divisao = "proporcao";
       } else { za = zb = cot.zr; zc = cot.zb; }
+      if (!jusR && cot.duasBolsas) { var lA = dot(ramais[0].dir, ra.dir) > dot(ramais[0].dir, rb.dir); za = lA ? cot.zr : cot.zp; zb = lA ? cot.zp : cot.zr; zc = cot.zb; cot.aConferir = false; delete cot.origem.divisao; }   /* junção 40: a boca de cima (montante, para onde o ramal aponta) mais longe do eixo que a de baixo */
       var Fa = add(P, mul(ax, -za * MM));
-      var cr = cot, segs = segsDe(lod, cot.de, eixos.length);
+      var cr = cot, segs = bocaDaLuva(cot) && lod !== "longe" ? segsNoTeto(Math.max(32, segsProduto(lod, c.dn)), 34, cot.de, lod) : segsDe(lod, cot.de, eixos.length);   /* a bolsa medida pede os lados da peça medida: com os 16 do genérico o tê de 40 saía facetado */
       var camR = reta(Fa, ax);
       if (jusR) {
         var pfR = [], qR = [], LR = za + zb;
@@ -1340,8 +1401,8 @@
         porta(ra, za, cr.pb); porta(rb, zb, cr.pb);
       }
       ramais.forEach(function (rm2) {
-        var cbx = { de: cot.de, od: cot.od, pb: cot.pb, e: cot.e, junta: J };
-        if (rm2.dn < c.dn - 0.5) { var cbt = cotasConexao(mat, "luva", rm2.dn); cbx = { de: cbt.de, od: tipo === "te_reducao" && cot.odb ? cot.odb : cbt.od, pb: cbt.pb, e: cbt.e, junta: J }; }
+        var cbx = { material: mat, dn: c.dn, de: cot.de, od: cot.od, pb: cot.pb, e: cot.e, junta: cot.junta || J };   /* a junta é a da COTA: o esgoto DN 40 é soldável, não de anel */
+        if (rm2.dn < c.dn - 0.5) { var cbt = cotasConexao(mat, "luva", rm2.dn); cbx = { material: mat, dn: rm2.dn, de: cbt.de, od: tipo === "te_reducao" && cot.odb ? cot.odb : cbt.od, pb: cbt.pb, e: cbt.e, junta: cbt.junta || J }; }
         /* O CORPO DO RAMAL NASCE DO CORPO DA LINHA EM CONCORDÂNCIA (PARIDADE VISUAL, 18/10/2026): na peça de verdade a
            junção é um "Y" moldado — o ramal sai largo da linha e afina até a bolsa (no tê, um colarinho curto); dois
            cilindros que só se cruzam liam como peça montada. Do eixo da linha até onde o ramal deixa a superfície dela
@@ -1432,10 +1493,12 @@
       if (tipo === "luva") {
         cot = cotasConexao(mat, "luva", c.dn);
         if (mat === "pvc_esgoto" && num(c.dn, 0) === 40) { var fl = dep("HidCatalogoSN", "./hidcatalogosn.js"), lf = fl && fl.luva(40); if (lf) { var cs = {}; Object.keys(cot).forEach(function (kk) { cs[kk] = cot[kk]; }); cs.junta = fl.junta(40); cs.L = lf.A; cs.pb = lf.B; cs.pb2 = lf.B; cs.origem = { L: "catalogo", pb: "catalogo", od: cot.origem && cot.origem.od, junta: "catalogo" }; cs.fontes = [lf.fonte]; cs.produto = false; cs.aConferir = false; cot = cs; } }
+        cot = cotaDaBoca(cot);
         /* luva de esgoto com bolsas diferentes (anel × curta, ver o gerador): cada uma do seu lado, a junta no meio das duas */
-        var c2 = cot.pb2 && cot.pb2 !== cot.pb ? { de: cot.de, od: cot.od, pb: cot.pb2, e: cot.e, junta: J } : cot, z1 = cot.L * cot.pb / (cot.pb + c2.pb), z2 = cot.L - z1;
+        var c2 = cot.pb2 && cot.pb2 !== cot.pb ? { material: mat, dn: c.dn, lisa: true, de: cot.de, od: cot.od, pb: cot.pb2, e: cot.e, junta: J } : cot, z1 = cot.L * cot.pb / (cot.pb + c2.pb), z2 = cot.L - z1;
         var camL = reta(add(P, mul(e1.dir, z1 * MM)), e2.dir);
-        varrer(m, camL, escala(perfilDuasBocas(cot.L, cot, c2, raioCorpo(cot))), segsDe(lod, cot.de), false);
+        var bmL = bocaDaLuva(cot), sgL = bmL && lod !== "longe" ? segsNoTeto(Math.max(32, segsProduto(lod, c.dn)), 16, cot.de, lod) : segsDe(lod, cot.de);
+        varrer(m, camL, escala(perfilDuasBocas(cot.L, cot, c2, bmL ? bmL.rB : raioCorpo(cot))), sgL, false);   /* a luva medida é lisa entre as bolsas */
         anelBorracha(mA, camL, 0, +1, cot, segsDe(lod, cot.de)); anelBorracha(mA, camL, cot.L, -1, c2, segsDe(lod, cot.de));
         porta(e1, z1, cot.pb); porta(e2, z2, c2.pb);
       } else if (J === "anel" && (function () { var cc = cotasConexao(mat, "reducao", c.dn, c.dn2); return cc.excentrica; })()) {
@@ -1445,7 +1508,7 @@
         var gX = e1.dn >= e2.dn ? e1 : e2, pX = gX === e1 ? e2 : e1;
         cot = cotasConexao(mat, "reducao", c.dn, c.dn2);
         var cgX = cotasConexao(mat, "luva", gX.dn), cpX = cotasConexao(mat, "luva", pX.dn), Lx = cot.L, zgX = cot.zg, zqX = cot.zq;
-        var cpqX = { de: cpX.de, od: cot.odPeq || cpX.od, pb: Math.min(cpX.pb, zqX - 3), e: cpX.e, junta: J };
+        var cpqX = { material: mat, dn: pX.dn, de: cpX.de, od: cot.odPeq || cpX.od, pb: Math.min(cpX.pb, zqX - 3), e: cpX.e, junta: J };
         var rGb = cot.tigre ? cgX.de / 2 + 0.4 : cgX.de / 2 + Math.max(1.2, cgX.e * 1.6), frG = cot.tigre ? 0 : Math.max(0.8, 0.013 * cgX.de), rPb = raioCorpo(cpqX), Lp = cot.ponta;
         /* GERATRIZ SUPERIOR reta (o produto e a prática do esgoto por gravidade: as geratrizes de CIMA alinhadas na mudança de
            diâmetro, para não represar a montante) — o lado menor SOBE; "inferior" no trecho de jusante (excentrica) inverte */
@@ -1465,9 +1528,9 @@
         if (portas.length) portas[portas.length - 1].desloc = mul(baixo, dz * MM);
       } else {
         var grande = e1.dn >= e2.dn ? e1 : e2, peq = grande === e1 ? e2 : e1;
-        cot = cotasConexao(mat, J === "anel" ? "reducao" : "luva_reducao", c.dn, c.dn2);
+        cot = cotaDaBoca(cotasConexao(mat, J === "anel" ? "reducao" : "luva_reducao", c.dn, c.dn2));
         if (cot.de2 == null) { var cq = cotasTubo(mat, c.dn2); cot.de2 = cq.de; cot.pb2 = cotasConexao(mat, "luva", c.dn2).pb; cot.od2 = cotasConexao(mat, "luva", c.dn2).od; }
-        var cg = { de: cot.de, od: cot.od, pb: cot.pb, e: cot.e, junta: J }, cpq = { de: cot.de2, od: cot.od2, pb: cot.pb2, e: cot.e, junta: J };
+        var cg = { material: mat, dn: grande.dn, de: cot.de, od: cot.od, pb: cot.pb, e: cot.e, junta: J }, cpq = { material: mat, dn: peq.dn, de: cot.de2, od: cot.od2, pb: cot.pb2, e: cot.e, junta: J };
         var L2 = Math.max(cot.L, cot.pb + cot.pb2 + 6), zg = Math.max(L2 / 2, cot.pb + 3), zq = Math.max(L2 - zg, cot.pb2 + 3);
         L2 = zg + zq;
         var Fg = add(P, mul(grande.dir, zg * MM));
@@ -1622,7 +1685,7 @@
      Devolve o recuo do tubo de jusante (m): ele começa no fundo da bolsa de lá. */
   function luvaNaPonta(material, dn, P, dir, zp, invertida, lod) {
     var cl = cotasConexao(material, "luva", dn), J = cl.junta, m = new Malha(), mA = new Malha();
-    var cAnel = { de: cl.de, od: cl.od, pb: cl.pb, e: cl.e, junta: J }, cCurta = { de: cl.de, od: cl.od, pb: cl.pb2 || cl.pb, e: cl.e, junta: J };
+    var cAnel = { material: material, dn: dn, de: cl.de, od: cl.od, pb: cl.pb, e: cl.e, junta: J }, cCurta = { material: material, dn: dn, lisa: num(cl.pb2, 0) > 0 && Math.abs(cl.pb2 - cl.pb) > 0.5, de: cl.de, od: cl.od, pb: cl.pb2 || cl.pb, e: cl.e, junta: J };
     var cUp = invertida ? cCurta : cAnel, cDn = invertida ? cAnel : cCurta, L = Math.max(cl.L, cUp.pb + cDn.pb + 2);
     var s0 = zp - cUp.pb, segs = segsDe(lod, cl.de), cam = reta(add(pv(P), mul(dir, s0 * MM)), dir);
     varrer(m, cam, escala(perfilDuasBocas(L, cUp, cDn, raioCorpo(cl))), segs, false);
@@ -1994,6 +2057,7 @@
     /* REGISTRO DE ESFERA (16/11/2026, print do Rogério: "saiu como disco com pino no meio do tubo"): qualquer esfera (soldável, roscável, borboleta; qualquer DN) tem a forma do
        produto — corpo, porcas de união, bolsas e a BORBOLETA laranja. Com a família medida (DN 20, 25, 32, 60) vale a medida; nos outros DN a forma paramétrica, a conferir. */
     if (a.acessorio === "registro_esfera" && !/^(aco|inox|cobre)/.test(a.material || "")) { var rE = o.semProduto ? null : registroProduto(a, o, C, d, fr); return rE || registroEsfera(a, o, C, d, fr, de); }
+    if (a.acessorio === "registro_gaveta" && a.variante === "bruto" && !a.base && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "")) return registroGavetaVolante(a, o, C, d, fr, de);
     if ((a.acessorio === "registro_gaveta" || a.acessorio === "registro_pressao") && a.variante === "bruto" && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "")) return registroBaseDeca(a, o, C, d, fr, de);
     var rP = o.semProduto ? null : registroProduto(a, o, C, d, fr); if (rP) return rP;
     var latao = /latao|bronze/.test(a.varMaterial || "") || a.variante === "bruto" || a.variante === "acabamento" || a.acessorio === "registro_gaveta" || a.acessorio === "valvula_retencao";
@@ -2113,6 +2177,85 @@
       var an = k * 2 * Math.PI / nE, u = add(mul(e1, Math.cos(an)), mul(e2, Math.sin(an))), t = cross(u, fr);
       caixaM(mh, add(C, add(mul(u, K.rPonta * MM), mul(fr, (K.ponta[0] + Lp * 0.67) * MM))), [u, fr, t], [0.35 * MM, Lp * 0.28 * MM, 0.45 * MM]);
     }
+  }
+  /* ---------- REGISTRO DE GAVETA APARENTE, com volante (24/12/2026) ----------
+     O RT da RA: "registro de gaveta, coloca igual ao catálogo". O tipo "bruto" é o que o projeto usa onde o registro fica À VISTA (caixa d'água,
+     barrilete, cavalete — js/biminst.js varianteAuto) e saía como a BASE de embutir da Deca, sem volante e do tamanho do 3/4" em qualquer DN. Agora é a
+     peça da foto (img/hid-fotos/docol-registro-gaveta-bruto.jpg): Docol, Catálogo Geral, pág. 237, Registro de Gaveta ABNT. Letras do desenho (mm):
+     A Ø do volante · B face a face · C altura total (fundo do corpo ao topo do volante) · D fundo do corpo ao topo do colar · H eixo do tubo ao topo do
+     volante. Raio da ponta = C − H. Degraus do castelo, porcas e volante: medidos no desenho da ficha, em fração da cota.
+     ⚠ a base de EMBUTIR (registroBaseDeca) continua para quem pede a.base (família "acionamento restrito") — não apagar. */
+  var GAVETA_DOCOL = {   // hid:ok cotas da ficha Docol (mm) — produto, não norma
+    20: { A: 47, B: 44, C: 84, D: 43, H: 70.1 }, 25: { A: 47, B: 47, C: 96, D: 50, H: 79.7 }, 32: { A: 61, B: 58, C: 117, D: 66, H: 95 },
+    40: { A: 70.4, B: 66.2, C: 136.5, D: 80.7, H: 109.8 }, 50: { A: 70.4, B: 66, C: 145, D: 90, H: 115 }, 60: { A: 70.4, B: 77, C: 172.9, D: 111, H: 136.9 }
+  };
+  function achata(m, i0, C, eixo, f) {   /* estica a malha (a partir do vértice i0) ao longo de `eixo` pelo fator f: o corpo da gaveta é oval, não redondo */
+    for (var i = i0; i < m.pos.length; i += 3) {
+      var h = (m.pos[i] - C[0]) * eixo[0] + (m.pos[i + 1] - C[1]) * eixo[1] + (m.pos[i + 2] - C[2]) * eixo[2], n = [m.nrm[i], m.nrm[i + 1], m.nrm[i + 2]], hn = dot(n, eixo), k;
+      for (k = 0; k < 3; k++) { m.pos[i + k] += eixo[k] * h * (f - 1); n[k] += eixo[k] * hn * (1 / f - 1); }
+      n = nrmz(n); m.nrm[i] = n[0]; m.nrm[i + 1] = n[1]; m.nrm[i + 2] = n[2];
+    }
+  }
+  function volanteGomos(m, C, eixo, R, r, sR, sr, gomos) {   /* aro do volante com os gomos da foto: o raio ondula, a seção é redonda */
+    var u = perp(eixo), w = cross(eixo, u), ids = [];
+    m.abrir();
+    for (var i = 0; i < sR; i++) {
+      var t = 2 * Math.PI * i / sR, dR = add(mul(u, Math.cos(t)), mul(w, Math.sin(t))), Ri = R * (1 - 0.055 * (1 - Math.cos(gomos * t)) / 2), cen = add(C, mul(dR, Ri)), linha = [];
+      for (var j = 0; j < sr; j++) { var b = 2 * Math.PI * j / sr, nn = add(mul(dR, Math.cos(b)), mul(eixo, Math.sin(b))); linha.push(m.v(add(cen, mul(nn, r)), nn)); }
+      ids.push(linha);
+    }
+    for (var i2 = 0; i2 < sR; i2++) for (var j2 = 0; j2 < sr; j2++) { var P = ids[i2], Q = ids[(i2 + 1) % sR], j3 = (j2 + 1) % sr; m.t(P[j2], Q[j2], P[j3]); m.t(P[j3], Q[j2], Q[j3]); }
+    m.fechar();
+  }
+  function registroGavetaVolante(a, o, C, d, fr, de) {
+    var dn = +a.dn || 25, k = null, K, e = 1, x;
+    Object.keys(GAVETA_DOCOL).forEach(function (q) { if (k == null && +q >= dn - 0.5) k = +q; });
+    if (k == null) { k = 60; e = dn / 60; }   /* DN 75 para cima não está na ficha: o de 60 na escala do tubo, a conferir */
+    K = {}; for (x in GAVETA_DOCOL[k]) K[x] = GAVETA_DOCOL[k][x] * e;
+    var longe = o.lod === "longe", segs = longe ? 10 : 24, m = new Malha(), mv = new Malha(), ma = new Malha(), zz = cross(d, fr);
+    var Lff = num(a.comprimento, 0) > 0 ? num(a.comprimento, 0) / MM : K.B, B = Math.min(K.B, Lff), h = B / 2, rE = K.C - K.H, Lp = B * 0.15, topo = K.D - rE, S = K.H - topo, i0;
+    function eixoFr(z) { return add(C, mul(fr, z * MM)); }
+    function rev(ml, z0, pf, n) { varrer(ml, reta(eixoFr(z0), fr), escala(pf), n || segs, false); }
+    /* as pontas roscadas: aro de 8 faces (a peça fundida), a boca escura da rosca e o pescoço até o corpo */
+    [1, -1].forEach(function (sg) {
+      var F = add(C, mul(d, sg * h * MM)), dIn = mul(d, -sg);
+      varrer(m, reta(F, dIn), escala([[0, 0], [0, rE * 0.99], [0.8, rE * 1.05], [Lp - 0.8, rE * 1.05], [Lp, rE * 0.98], [Lp, 0]]), 8, false);
+      varrer(m, reta(add(F, mul(dIn, (Lp - 0.3) * MM)), dIn), escala([[0, 0], [0, rE * 0.93], [h * 0.5, rE * 0.86], [h - Lp, rE * 0.84], [h - Lp, 0]]), segs, false);
+    });
+    /* o corpo oval da gaveta: mais largo que comprido, do fundo arredondado ao colar */
+    var rb = B * 0.36, rc = B * 0.393, zf = -rE * 0.96;
+    i0 = m.pos.length;
+    rev(m, zf, [[0, 0], [0, rb * 0.55], [rE * 0.12, rb * 0.86], [rE * 0.35, rb], [topo - zf - K.D * 0.22, rb], [topo - zf - K.D * 0.16, rc], [topo - zf - 0.8, rc], [topo - zf, rc * 0.97], [topo - zf, 0]]);
+    rev(m, topo - 0.2, [[0, 0], [0, rc * 0.94], [S * 0.045, rc * 0.94], [S * 0.06, rc * 0.88], [S * 0.06, 0]]);
+    achata(m, i0, C, zz, Math.max(1, Math.min(1.3, rE * 1.04 / rb)));
+    /* castelo: a porca sextavada da tampa, o pescoço, a porca do engaxetamento e a haste */
+    var y = function (f) { return topo + S * f; };
+    rev(m, y(0.06) - 0.2, [[0, 0], [0, B * 0.285], [S * 0.1, B * 0.285], [S * 0.12, B * 0.25], [S * 0.12, 0]], 6);
+    rev(m, y(0.18) - 0.2, [[0, 0], [0, B * 0.185], [S * 0.075 + 0.4, B * 0.165], [S * 0.075 + 0.4, 0]]);
+    rev(m, y(0.255), [[0, 0], [0, B * 0.19], [S * 0.02, B * 0.215], [S * 0.19, B * 0.215], [S * 0.21, B * 0.18], [S * 0.21, 0]], 6);
+    rev(m, y(0.46), [[0, 0], [0, B * 0.085], [S * 0.2, B * 0.085], [S * 0.2, 0]], longe ? 8 : 14);
+    /* o volante amarelo: cubo em copo, 6 raios que sobem e o aro com gomos; a porca da haste no meio */
+    var ra = K.A * 0.066, Ra = K.A / 2 - ra, zA = K.H - ra, zC = y(0.64);
+    rev(mv, zC, [[0, 0], [0, B * 0.13], [S * 0.04, B * 0.155], [S * 0.2, B * 0.17], [S * 0.26, B * 0.15], [S * 0.26, 0]], longe ? 8 : 18);
+    volanteGomos(mv, eixoFr(zA), fr, Ra * MM, ra * MM, longe ? 14 : 48, longe ? 5 : 10, 6);
+    for (var q = 0; q < 6; q++) {
+      var an = Math.PI * q / 3, u = add(mul(d, Math.cos(an)), mul(zz, Math.sin(an))), p0 = add(eixoFr(zC + S * 0.19), mul(u, B * 0.1 * MM)), p1 = add(eixoFr(zA - ra * 0.2), mul(u, Ra * MM)), v = sub(p1, p0), Lr = Math.sqrt(dot(v, v)) / MM;
+      varrer(mv, reta(p0, nrmz(v)), escala([[0, 0], [0, ra * 1.05], [Lr * 0.6, ra * 0.72], [Lr, ra * 0.85], [Lr, 0]]), longe ? 5 : 8, false);
+    }
+    rev(m, zC + S * 0.255, [[0, 0], [0, B * 0.1], [S * 0.05, B * 0.1], [S * 0.06, B * 0.08], [S * 0.06, 0]], 6);
+    /* no PVC soldável o registro é ligado por dois ADAPTADORES CURTOS com rosca (a rede já os conta — js/biminst.js): a bolsa abraça o tubo nas duas faces */
+    if (a.material === "pvc_soldavel") {
+      var cs = cotasConexao("pvc_soldavel", "luva", a.dn), rA = cs.od / 2, Lb = Math.min(cs.pb, 30), folga = Lff / 2 - h;
+      [1, -1].forEach(function (sg) {
+        var F = add(C, mul(d, sg * (h - 0.4) * MM)), dO = mul(d, sg), n8 = Math.max(3, Math.min(7, Lb * 0.25));
+        varrer(ma, reta(F, dO), escala([[0, 0], [0, Math.min(rA * 1.12, rE * 0.97)], [n8, Math.min(rA * 1.12, rE * 0.97)], [n8 + 0.6, rA * 0.97], [folga + Lb - 3.4, rA * 0.97], [folga + Lb - 2.8, rA], [folga + Lb - 0.6, rA], [folga + Lb, rA * 0.97], [folga + Lb, 0]]), segs, false);
+      });
+    }
+    var partes = [cascaSaida(m, "latao"), cascaSaida(mv, "volanteAmarelo")];
+    if (ma.idx.length) partes.push(cascaSaida(ma, "adaptador"));
+    return { partes: partes, frente: fr, aConferir: e !== 1, comprimento: Lff * MM,
+             cotas: { origem: "catalogo", fonte: "Docol, Catálogo Geral, pág. 237 — Registro de Gaveta ABNT", faceAFace: K.B, topoHaste: K.H, volante: K.A, corpo: 2 * rE, altura: K.C,
+                      aConferir: e !== 1 ? "DN fora da ficha: proporção do DN 60" : "degraus do castelo e volante em proporção do desenho da ficha" } };
   }
   function registroBaseDeca(a, o, C, d, fr, de) {
     var K = BASE_DECA[a.acessorio], segs = o.lod === "longe" ? 12 : 32, mc = new Malha(), mn = new Malha(), mh = new Malha();

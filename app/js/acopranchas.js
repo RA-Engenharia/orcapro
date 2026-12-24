@@ -319,6 +319,8 @@
     var ux = (pn[0] - p0[0]) / L, uy = (pn[1] - p0[1]) / L, nx = uy, ny = -ux;
     var ang = Math.atan2(uy, ux) * 180 / Math.PI, rx = ux, ry = uy;
     if (ang > 90.01 || ang < -90.01) { ang = ang > 0 ? ang - 180 : ang + 180; rx = -ux; ry = -uy; }
+    /* o.leituraNorma: a cota em pé se lê da direita da folha, de baixo para cima (NBR 10126), qualquer que seja o sentido dos pontos (pranchas do hidro, 23/12/2026) */
+    if (o.leituraNorma && ang > 89) { ang -= 180; rx = -rx; ry = -ry; }   // 89 = em pé, com folga de desenho
     var tnx = ry, tny = -rx, nseg = P.length - 1;
     /* ⚠ TIQUE GRANDE (17/12/2026): o hidro usa o tique de 4,2 mm da prancha de referência (E.tique.L = 2,1 de meia diagonal, ~1,5 mm para cada lado do
        ponto ao longo da cota). A regra "cabe se w + 1,0 <= trecho" era do tique de 1,1 mm: com a cota em metro ("0,38", o dobro da largura do "38" em cm)

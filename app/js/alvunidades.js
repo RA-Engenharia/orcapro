@@ -44,6 +44,10 @@
  *   Prova: tools/test-alvunidades.js [furos] — com o controle negativo (a
  *   peça girada com o furo na face REPROVA).
  *
+ * CANALETA J tem DUAS alturas: `a` é o lado alto e `aBaixo` o lado do apoio da laje (sem `aBaixo`, a − 5 cm). Nas J de
+ * concreto de borda alta (27 a 35 / 19) o `a` passa da fiada de propósito. `foraTabela`: medida de fabricante que não está
+ * entre as dimensões nominais transcritas da norma — a ficha diz isso ao usuário.
+ *
  * DE ONDE VEM CADA NÚMERO (nada inventado)
  *   · existência, nome, número de furos e medida: o INSUMO SINAPI da base
  *     local (descrição da Caixa), conferido por tools/test-alvunidades.js;
@@ -122,6 +126,36 @@
    * ⚠ A contagem de furos de cada uma é a do NOME do insumo SINAPI; a grade
    * (nz × ny) é a única que dá esse número na seção da peça. */
   function U(o) { return o; }
+
+  /* 24/12/2026 — fichas ABERTAS para completar as famílias estruturais (concreto e cerâmica). A massa é a publicada na ficha;
+     quando a ficha traz "formato de uso" e "peça inteira" (peça que se destaca em duas), vale o formato de uso. */
+  var FICHAS = {
+    P115: ["Pauluzzi — bloco cerâmico 11,5 cm (4 MPa)", "https://pauluzzi.com.br/produtos/bloco-115cm-4-mpa/", "Pauluzzi"],
+    P14: ["Pauluzzi — bloco cerâmico estrutural 14 cm (7 MPa)", "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-14cm-7-mpa/", "Pauluzzi"],
+    P19: ["Pauluzzi — bloco cerâmico estrutural 19 cm (7 MPa)", "https://pauluzzi.com.br/blocos-ceramicos-estruturais/bloco-19cm-7-mpa/", "Pauluzzi"],
+    GR: ["Cerâmica Gresca — catálogo Linha Estrutural", "https://gresca.com.br/wp-content/uploads/2025/12/Linha_estrutural_GRESCA.pdf", "Gresca"],
+    SE: ["Selecta Blocos — Catálogo de Produtos, outubro/2026", "https://selectablocos.com.br/wp-content/uploads/2026/10/Catalogo-Selecta-OUTUBRO-2026-oficial.pdf", "Selecta"],
+    CI: ["Cerâmica City — família 11,5", "https://www.ceramicacity.com.br/familia11-5", "Cerâmica City"],
+    MB: ["Multibloco — blocos de concreto estruturais (NBR 6136)", "http://www.multibloco.com.br/produtos/lista.asp?grupo=6", "Multibloco"],
+    MBC: ["Multibloco — canaletas de concreto estruturais (NBR 6136)", "http://www.multibloco.com.br/produtos/lista.asp?grupo=11", "Multibloco"],
+    AR: ["Artefatos de Concreto — bloco estrutural família 11,5 (peso estimado)", "https://artefatosdeconcreto.org.br/produto/bloco-de-concreto-estrutural-familia-115/", "Artefatos de Concreto"],
+    MU: ["Muralha Blocos — blocos de concreto (AECweb)", "https://www.aecweb.com.br/produto/blocos-de-concreto-muralha-blocos/23356", "Muralha Blocos"],
+    TA: ["Tatu — FT-ENG-05 Linha de blocos (rev. 03, 13/06/2025)", "https://www.tatu.com.br/Conteudo/Pdf/pdf_atualizado/FT-ENG-05_Linha_de_Blocos.pdf", "Tatu"]
+  };
+  /* peça de ficha: id, grupo, nome, l, a, c (m), papel, família, massa (kg ou null), fontes [[ficha, item], …] (a massa é da PRIMEIRA), o resto */
+  function peca(id, grupo, nome, l, a, c, papel, familia, kg, fontes, mais) {
+    var u = { id: id, grupo: grupo, nome: nome, l: l, a: a, c: c, papel: papel, familia: familia, sinapi: null,
+              furos: null, parede: grupo === "concreto" ? "concreto_C" : "ceramico_estrutural" };
+    u.fontes = fontes.map(function (f) { return { doc: FICHAS[f[0]][0], item: f[1], url: FICHAS[f[0]][1] }; });
+    var conf = ["sem insumo SINAPI: medida da ficha do fabricante — conferir com o fornecedor"];
+    if (kg != null) u.massa = { kg: kg, fonte: FICHAS[fontes[0][0]][2], metodo: "publicado" };
+    else conf.push("massa não publicada na ficha aberta");
+    for (var k in mais) if (Object.prototype.hasOwnProperty.call(mais, k)) u[k] = mais[k];
+    if (mais && mais.sinapi) conf.shift();
+    u.conferir = conf.concat((mais && mais.conferir) || []);
+    if (!u.conferir.length) delete u.conferir;
+    return u;
+  }
   var UNIDADES = [
     /* ---- CERÂMICO DE VEDAÇÃO, furos na HORIZONTAL (paralelos à parede) ---- */
     U({ id: "cv-4f-9x9x19",   grupo: "ceramico_vedacao", nome: "Bloco cerâmico 4 furos 9×9×19",   l: 0.09, a: 0.09, c: 0.19, furos: { eixo: "x", nz: 2, ny: 2 }, parede: "ceramico_vedacao", sinapi: "7270" }),
@@ -258,7 +292,88 @@
         conferir: ["o desenho do vazado (2 × 2 aberturas, paredes de 12 mm) é REPRESENTATIVO: cada fabricante tem o seu — conferir o modelo escolhido"] }),
     U({ id: "cob-conc-7x50x50", grupo: "cobogo_concreto", nome: "Cobogó de concreto 7×50×50", l: 0.07, a: 0.50, c: 0.50, furos: { eixo: "z", nx: 4, ny: 4, e: 0.02 }, vazado: true, parede: null, sinapi: null,
         fontes: [{ doc: "SINAPI composição 101161 — ELEMENTO VAZADO DE CONCRETO (COBOGÓ) DE 7X50X50CM", item: "medida da peça", url: null }],
-        conferir: ["o desenho do vazado (4 × 4 aberturas, paredes de 20 mm) é REPRESENTATIVO — conferir o modelo escolhido"] })
+        conferir: ["o desenho do vazado (4 × 4 aberturas, paredes de 20 mm) é REPRESENTATIVO — conferir o modelo escolhido"] }),
+
+    /* ==== 24/12/2026 — famílias e canaletas que faltavam (concreto). `foraTabela`: medida de fabricante fora da Tabela 2 da NBR 6136-1:2026. */
+    /* M12,5 · 11,5 cm, família 39 */
+    peca("bc-115x19x39", "concreto", "Bloco de concreto estrutural 11,5×19×39", 0.115, 0.19, 0.39, "inteiro", "bc-M125-39", 10, [["AR", "11,5×19×39 = 10 kg; classe C"], ["MU", "família 11,5 (classe C): bloco 11,5×19×39"]], { alveolos: 2 }),
+    peca("bc-115x19x19", "concreto", "Meio bloco de concreto estrutural 11,5×19×19", 0.115, 0.19, 0.19, "meio", "bc-M125-39", 5, [["AR", "11,5×19×19 = 5 kg"], ["MU", "meio bloco 11,5×19×19"]], { alveolos: 1 }),
+    peca("bc-can-115x19x39", "concreto", "Canaleta U de concreto 11,5×19×39", 0.115, 0.19, 0.39, "canaleta-u", "bc-M125-39", 11.3, [["AR", "canaleta 11,5×19×39 = 11,3 kg"], ["MU", "canaleta 11,5×19×39"]], { canaleta: "U" }),
+    peca("bc-can-115x19x19", "concreto", "Meia canaleta U de concreto 11,5×19×19", 0.115, 0.19, 0.19, "meia-canaleta", "bc-M125-39", null, [["MU", "meia canaleta 11,5×19×19"]], { canaleta: "U" }),
+    peca("bc-115x19x09", "concreto", "Compensador de concreto 11,5×19×9", 0.115, 0.19, 0.09, "compensador", "bc-M125-39", 2.9, [["AR", "compensador 11,5×19×9 = 2,9 kg"], ["MU", "compensador 11,5×19×9"]], { alveolos: 1 }),
+    peca("bc-115x19x04", "concreto", "Compensador de concreto 11,5×19×4 (maciço)", 0.115, 0.19, 0.04, "compensador", "bc-M125-39", 1.5, [["AR", "compensador 11,5×19×4 = 1,5 kg"]], { alveolos: 0 }),
+    /* M12,5 · 11,5 cm, modulação de 12,5 (inteiro 24, meio 11,5, amarração 36,5) */
+    peca("bc-115x19x24", "concreto", "Bloco de concreto estrutural 11,5×19×24", 0.115, 0.19, 0.24, "inteiro", "bc-M125-24", 5.6, [["MB", "ME1224: 11,5×19×24 = 5,6 kg"], ["AR", "11,5×19×24 = 5,6 kg"]], { alveolos: 2, foraTabela: true }),
+    peca("bc-115x19x115", "concreto", "Meio bloco de concreto estrutural 11,5×19×11,5", 0.115, 0.19, 0.115, "meio", "bc-M125-24", 3.1, [["MB", "ME1212: 11,5×19×11,5 = 3,1 kg"], ["AR", "11,5×19×11,5 = 3,5 kg"]], { alveolos: 1, foraTabela: true }),
+    peca("bc-115x19x365", "concreto", "Bloco de amarração T de concreto 11,5×19×36,5", 0.115, 0.19, 0.365, "amarracao-t", "bc-M125-24", 9, [["MB", "ME1236: 11,5×19×36,5 = 9 kg"], ["AR", "11,5×19×36,5 = 9 kg"]], { alveolos: 3, foraTabela: true }),
+    peca("bc-can-115x19x24", "concreto", "Canaleta U de concreto 11,5×19×24", 0.115, 0.19, 0.24, "canaleta-u", "bc-M125-24", 7, [["AR", "canaleta 11,5×19×24 = 7 kg"]], { canaleta: "U", foraTabela: true }),
+    /* M10 · 9 cm: meio e canaletas */
+    peca("bc-9x19x19", "concreto", "Meio bloco de concreto estrutural 9×19×19", 0.09, 0.19, 0.19, "meio", "bc-M10-39", 3.6, [["MB", "ME1020: 9×19×19 = 3,6 kg"]], { alveolos: 1, conferir: ["NBR 6136-1:2026: bloco de 90 mm só na classe C — conferir a classe do fornecedor"] }),
+    peca("bc-can-9x19x39", "concreto", "Canaleta U de concreto estrutural 9×19×39", 0.09, 0.19, 0.39, "canaleta-u", "bc-M10-39", 8.7, [["MBC", "MC1040: 9×19×39 = 8,7 kg"]], { canaleta: "U" }),
+    peca("bc-can-9x19x19", "concreto", "Meia canaleta U de concreto estrutural 9×19×19", 0.09, 0.19, 0.19, "meia-canaleta", "bc-M10-39", 4.5, [["MBC", "MC1020: 9×19×19 = 4,5 kg"]], { canaleta: "U" }),
+    /* canaletas J (a = lado ALTO, aBaixo = lado do apoio da laje) e canaleta baixa (compensadora) */
+    peca("bc-canj-9x31x19", "concreto", "Canaleta J de concreto 9×31/19×19", 0.09, 0.31, 0.19, "canaleta-j", "bc-M10-39", 5.8, [["MBC", "MCJ1030: largura 9, altura 31/19, comprimento 19 = 5,8 kg"]], { canaleta: "J", aBaixo: 0.19, foraTabela: true }),
+    peca("bc-canj-14x19x14", "concreto", "Canaleta J de concreto 14×19/7×14", 0.14, 0.19, 0.14, "canaleta-j", "bc-M15-29", 3.4, [["MBC", "MCJ1515: largura 14, altura 19/7, comprimento 14 = 3,4 kg"]], { canaleta: "J", aBaixo: 0.07 }),
+    peca("bc-canj-14x19x19-b11", "concreto", "Canaleta J de concreto 14×19/11×19", 0.14, 0.19, 0.19, "canaleta-j", "bc-M15-39", null, [["TA", "desenho: J 14×19, lados 19 e 11"]], { canaleta: "J", aBaixo: 0.11 }),
+    peca("bc-canj-14x27x19", "concreto", "Canaleta J de concreto 14×27/19×19", 0.14, 0.27, 0.19, "canaleta-j", "bc-M15-39", null, [["TA", "desenho: J 14×19, lados 27 e 19"]], { canaleta: "J", aBaixo: 0.19, foraTabela: true }),
+    peca("bc-canj-14x29x19", "concreto", "Canaleta J de concreto 14×29/19×19", 0.14, 0.29, 0.19, "canaleta-j", "bc-M15-39", 7.6, [["MBC", "MCJ1530: largura 14, altura 29/19, comprimento 19 = 7,6 kg"], ["TA", "desenho: J 14×19, lados 29 e 19"]], { canaleta: "J", aBaixo: 0.19, foraTabela: true }),
+    peca("bc-canj-14x31x19", "concreto", "Canaleta J de concreto 14×31/19×19", 0.14, 0.31, 0.19, "canaleta-j", "bc-M15-39", null, [["TA", "desenho: J 14×19, lados 31 e 19"]], { canaleta: "J", aBaixo: 0.19, foraTabela: true }),
+    peca("bc-canj-14x35x19", "concreto", "Canaleta J de concreto 14×35/19×19", 0.14, 0.35, 0.19, "canaleta-j", "bc-M15-39", null, [["TA", "desenho: J 14×19, lados 35 e 19"]], { canaleta: "J", aBaixo: 0.19, foraTabela: true }),
+    peca("bc-canc-14x11x19", "concreto", "Canaleta baixa (compensadora) de concreto 14×11×19", 0.14, 0.11, 0.19, "canaleta-comp", "bc-M15-39", null, [["TA", "desenho: canaleta 14×19 com 11 de altura"]], { canaleta: "U", foraTabela: true }),
+
+    /* ==== 24/12/2026 — CERÂMICO ESTRUTURAL. `foraTabela`: medida de fabricante que não está na transcrição da Tabela 4 da NBR 15270-1:2023. */
+    /* família 29 de 14 cm: complementos */
+    peca("ce-14x19x09", "ceramico_estrutural", "Compensador cerâmico estrutural 14×19×9", 0.14, 0.19, 0.09, "compensador", "ce-29", 2.7, [["P14", "Compensador 9: L14/H19/C9 = 2,70 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-14x19x04", "ceramico_estrutural", "Compensador cerâmico estrutural 14×19×4", 0.14, 0.19, 0.04, "compensador", "ce-29", 1.7, [["P14", "Compensador 4: L14/H19/C4 = 1,70 kg"], ["SE", "BC14/4: 14×19×4"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-canc-14x10x29", "ceramico_estrutural", "Canaleta baixa (compensadora) cerâmica 14×10×29", 0.14, 0.1, 0.29, "canaleta-comp", "ce-29", 3, [["P14", "Canaleta U: L14/H10/C29 = 3,00 kg"]], { canaleta: "U", conferir: ["a ficha diz que não tem função estrutural"], foraTabela: true }),
+    peca("ce-canj-14x19x29", "ceramico_estrutural", "Canaleta J cerâmica 14×19/10×29", 0.14, 0.19, 0.29, "canaleta-j", "ce-29", 4, [["P14", "Canaleta J: L14/H19-10/C29 = 4,00 kg"]], { canaleta: "J", aBaixo: 0.1, conferir: ["a ficha diz que não tem função estrutural; há também a J de 19/15 (4,50 kg)"] }),
+    peca("ce-ele-14x19x29", "ceramico_estrutural", "Bloco elétrico cerâmico 14×19×29 (caixa 4×2)", 0.14, 0.19, 0.29, "eletrico", "ce-29", 6.1, [["P14", "Cx. Luz 4x2: L14/H19/C29 = 6,10 kg"]], { furos: { eixo: "y", nz: 1, nx: 2 }, conferir: ["o recorte da caixinha não é desenhado; há também a versão 4×4 (5,90 kg)"] }),
+    peca("ce-hid-14x19x29", "ceramico_estrutural", "Bloco hidráulico cerâmico 14×19×29", 0.14, 0.19, 0.29, "hidraulico", "ce-29", 4.9, [["SE", "BH30 (bloco hidráulico): 14×19×29 = 4,9 kg, fbk 4,0 MPa"]], { furos: { eixo: "y", nz: 1, nx: 2 } }),
+    peca("ce-45-14x19x21", "ceramico_estrutural", "Bloco cerâmico de canto 45° 14×19×21", 0.14, 0.19, 0.21, "canto-45", "ce-29", 5, [["SE", "BE45°: 14×19×15×14×6×21 = 5,0 kg, sob encomenda"]], { furos: { eixo: "y", nz: 1, nx: 1 }, conferir: ["a peça é chanfrada (faces de 21, 15, 14, 14 e 6 cm): aqui vai a caixa envolvente 14×19×21"], foraTabela: true }),
+    /* família 39 de 14 cm: amarração T 54, compensadores e canaletas */
+    peca("ce-14x19x54", "ceramico_estrutural", "Bloco cerâmico estrutural de amarração T 14×19×54", 0.14, 0.19, 0.54, "amarracao-t", "ce-39", 10.5, [["SE", "BE55: 14×19×54 = 10,5 kg"]], { furos: { eixo: "y", nz: 1, nx: 3 } }),
+    peca("ce-14x19x09-se", "ceramico_estrutural", "Compensador cerâmico estrutural 14×19×9 (família 39)", 0.14, 0.19, 0.09, "compensador", "ce-39", 2.5, [["SE", "BC14/9: 14×19×9 = 2,5 kg (formato de uso)"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-14x19x04-gr", "ceramico_estrutural", "Compensador cerâmico estrutural 14×19×4 (família 39)", 0.14, 0.19, 0.04, "compensador", "ce-39", 1.35, [["GR", "BV14-4: 14×19×4 = 1,35 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-canc-14x09x39", "ceramico_estrutural", "Canaleta compensadora cerâmica 14×9×39", 0.14, 0.09, 0.39, "canaleta-comp", "ce-39", 4.4, [["GR", "CC14: 14×(7 ou 9)×39 = 4,40 kg"], ["SE", "CC40/9: 14×9×39"]], { canaleta: "U", conferir: ["a ficha oferece também a compensadora de 7 e de 11 cm de altura: aqui a de 9"], foraTabela: true }),
+    peca("ce-canj-14x19x39", "ceramico_estrutural", "Canaleta J cerâmica 14×19/9×39", 0.14, 0.19, 0.39, "canaleta-j", "ce-39", 7.2, [["GR", "CJ14: 14×(7 ou 9)19×39 = 7,20 kg"], ["SE", "CJ40/9: 14×9×19×39"]], { canaleta: "J", aBaixo: 0.09, conferir: ["a ficha oferece também o lado baixo de 7 e de 11 cm: aqui o de 9"] }),
+    /* 11,5 cm, família 29 */
+    peca("ce-115x19x29", "ceramico_estrutural", "Bloco cerâmico estrutural 11,5×19×29", 0.115, 0.19, 0.29, "inteiro", "ce-115-29", 5.6, [["P115", "BV.121929.00: 11,5×19×29 = 5,60 kg, 4 MPa"], ["SE", "BE30/11: 11,5×19×29"]], { furos: { eixo: "y", nz: 1, nx: 2 }, foraTabela: true }),
+    peca("ce-115x19x14", "ceramico_estrutural", "Meio bloco cerâmico estrutural 11,5×19×14", 0.115, 0.19, 0.14, "meio", "ce-115-29", 2.8, [["P115", "Meio bloco: L11,5/H19/C14 = 2,80 kg"], ["SE", "BE15/11: 11,5×19×14"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-115x19x415", "ceramico_estrutural", "Bloco cerâmico estrutural de amarração T 11,5×19×41,5", 0.115, 0.19, 0.415, "amarracao-t", "ce-115-29", null, [["CI", "blocos complementares: 11,5×19×41,5"]], { furos: { eixo: "y", nz: 1, nx: 3 }, foraTabela: true }),
+    peca("ce-115x19x09", "ceramico_estrutural", "Compensador cerâmico estrutural 11,5×19×9", 0.115, 0.19, 0.09, "compensador", "ce-115-29", 2.2, [["P115", "Compensador 9: L11,5/H19/C9 = 2,20 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-115x19x04", "ceramico_estrutural", "Compensador cerâmico estrutural 11,5×19×4", 0.115, 0.19, 0.04, "compensador", "ce-115-29", 1.1, [["P115", "Compensador 4: L11,5/H19/C4 = 1,10 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-can-115x19x29", "ceramico_estrutural", "Canaleta cerâmica estrutural 11,5×19×29", 0.115, 0.19, 0.29, "canaleta-u", "ce-115-29", 5.3, [["SE", "C30/11: 11,5×19×29 = 5,3 kg (formato de uso)"], ["CI", "CAN 11,5×19×29"]], { canaleta: "U", foraTabela: true }),
+    peca("ce-canj-115x19x29", "ceramico_estrutural", "Canaleta J cerâmica 11,5×19/9×29", 0.115, 0.19, 0.29, "canaleta-j", "ce-115-29", 3.6, [["SE", "CJ30/11/9: 11,5×9×19×29 = 3,6 kg"], ["CI", "CAN J 11,5×09×19×29"]], { canaleta: "J", aBaixo: 0.09, conferir: ["a ficha oferece também o lado baixo de 7 e de 11 cm: aqui o de 9"], foraTabela: true }),
+    peca("ce-canc-115x09x29", "ceramico_estrutural", "Canaleta compensadora cerâmica 11,5×9×29", 0.115, 0.09, 0.29, "canaleta-comp", "ce-115-29", 2.4, [["SE", "CC30/11/9: 11,5×9×29 = 2,4 kg"]], { canaleta: "U", conferir: ["a ficha oferece também a compensadora de 7 e de 11 cm de altura: aqui a de 9"], foraTabela: true }),
+    peca("ce-ele-115x19x29", "ceramico_estrutural", "Bloco elétrico cerâmico 11,5×19×29 (caixa 4×2)", 0.115, 0.19, 0.29, "eletrico", "ce-115-29", 5.3, [["P115", "Cx. Luz 4x2: L11,5/H19/C29 = 5,30 kg"]], { furos: { eixo: "y", nz: 1, nx: 2 }, conferir: ["o recorte da caixinha não é desenhado; há também a versão 4×4 (5,10 kg)"], foraTabela: true }),
+    /* 11,5 cm, família 39 */
+    peca("ce-115x19x39", "ceramico_estrutural", "Bloco cerâmico estrutural 11,5×19×39", 0.115, 0.19, 0.39, "inteiro", "ce-115-39", 5.95, [["GR", "BVL11: 11,5×19×39 = 5,95 kg"], ["SE", "BE40/11: 11,5×19×39 = 6,0 kg, fbk 4,0 e 6,0 MPa"]], { furos: { eixo: "y", nz: 1, nx: 2 }, foraTabela: true }),
+    peca("ce-115x19x19", "ceramico_estrutural", "Meio bloco cerâmico estrutural 11,5×19×19", 0.115, 0.19, 0.19, "meio", "ce-115-39", 3.4, [["GR", "BE11-19: 11,5×19×19 = 3,40 kg"], ["SE", "BE20/11: 11,5×19×19 = 3,3 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-115x19x315", "ceramico_estrutural", "Bloco cerâmico estrutural de amarração 11,5×19×31,5", 0.115, 0.19, 0.315, "amarracao-l", "ce-115-39", 5.6, [["GR", "BC31: 11,5×19×31,5 = 5,60 kg"], ["SE", "BE31,5: peça para amarração"]], { furos: { eixo: "y", nz: 1, nx: 2 }, foraTabela: true }),
+    peca("ce-can-115x19x39", "ceramico_estrutural", "Canaleta cerâmica estrutural 11,5×19×39", 0.115, 0.19, 0.39, "canaleta-u", "ce-115-39", 6.83, [["GR", "C11: 11,5×19×39 = 6,83 kg"], ["SE", "C11: 11,5×19×39 = 6,6 kg"]], { canaleta: "U", foraTabela: true }),
+    peca("ce-can-115x19x19", "ceramico_estrutural", "Meia canaleta cerâmica estrutural 11,5×19×19", 0.115, 0.19, 0.19, "meia-canaleta", "ce-115-39", 3.55, [["GR", "C11-19: 11,5×19×19 = 3,55 kg"]], { canaleta: "U", foraTabela: true }),
+    peca("ce-canj-115x19x39", "ceramico_estrutural", "Canaleta J cerâmica 11,5×19/9×39", 0.115, 0.19, 0.39, "canaleta-j", "ce-115-39", 4.8, [["SE", "CJ40/11/9: 11,5×9×19×39 = 4,8 kg"], ["GR", "CJ11: 11,5×9×19×39"]], { canaleta: "J", aBaixo: 0.09, conferir: ["a ficha oferece também o lado baixo de 7 e de 11 cm: aqui o de 9"], foraTabela: true }),
+    peca("ce-canc-115x09x39", "ceramico_estrutural", "Canaleta compensadora cerâmica 11,5×9×39", 0.115, 0.09, 0.39, "canaleta-comp", "ce-115-39", 3.8, [["GR", "CC11: 11,5×9×39 = 3,80 kg"], ["SE", "CC40/9: 11,5×9×39"]], { canaleta: "U", conferir: ["a ficha oferece também a compensadora de 7 e de 11 cm de altura: aqui a de 9"], foraTabela: true }),
+    peca("ce-115x19x09-se", "ceramico_estrutural", "Compensador cerâmico estrutural 11,5×19×9 (família 39)", 0.115, 0.19, 0.09, "compensador", "ce-115-39", 2.1, [["SE", "BC11/9: 11,5×19×9 = 2,1 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-115x19x04-se", "ceramico_estrutural", "Compensador cerâmico estrutural 11,5×19×4 (família 39)", 0.115, 0.19, 0.04, "compensador", "ce-115-39", 1.4, [["SE", "BC11/4: 11,5×19×4 = 1,4 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    /* 19 cm, família 29 */
+    peca("ce-19x19x29", "ceramico_estrutural", "Bloco cerâmico estrutural 19×19×29", 0.19, 0.19, 0.29, "inteiro", "ce-19-29", 7.5, [["P19", "BE.191929.00: 19×19×29 = 7,50 kg, 7 MPa"]], { furos: { eixo: "y", nz: 1, nx: 2 }, sinapi: "34590", foraTabela: true }),
+    peca("ce-19x19x14", "ceramico_estrutural", "Meio bloco cerâmico estrutural 19×19×14", 0.19, 0.19, 0.14, "meio", "ce-19-29", 4.3, [["P19", "Meio bloco: L19/H19/C14 = 4,30 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-19x19x09", "ceramico_estrutural", "Compensador cerâmico estrutural 19×19×9", 0.19, 0.19, 0.09, "compensador", "ce-19-29", 3, [["P19", "Compensador 9: L19/H19/C9 = 3,00 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-19x19x04", "ceramico_estrutural", "Compensador cerâmico estrutural 19×19×4", 0.19, 0.19, 0.04, "compensador", "ce-19-29", 2, [["P19", "Compensador 4: L19/H19/C4 = 2,00 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-can-19x19x29", "ceramico_estrutural", "Canaleta cerâmica 19×19×29", 0.19, 0.19, 0.29, "canaleta-u", "ce-19-29", 5.8, [["P19", "Canaleta: L19/H19/C29 = 5,80 kg"], ["SE", "C30/19: 19×19×29"]], { canaleta: "U", conferir: ["a ficha da Pauluzzi diz que não tem função estrutural"], foraTabela: true }),
+    peca("ce-canj-19x19x29", "ceramico_estrutural", "Canaleta J cerâmica 19×19/10×29", 0.19, 0.19, 0.29, "canaleta-j", "ce-19-29", 5, [["P19", "Canaleta J: L19/H19-10/C29 = 5,00 kg"]], { canaleta: "J", aBaixo: 0.1, conferir: ["a ficha diz que não tem função estrutural"], foraTabela: true }),
+    peca("ce-canc-19x10x29", "ceramico_estrutural", "Canaleta baixa (compensadora) cerâmica 19×10×29", 0.19, 0.1, 0.29, "canaleta-comp", "ce-19-29", 3.9, [["P19", "Canaleta U: L19/H10/C29 = 3,90 kg"]], { canaleta: "U", conferir: ["a ficha diz que não tem função estrutural"], foraTabela: true }),
+    peca("ce-ele-19x19x29", "ceramico_estrutural", "Bloco elétrico cerâmico 19×19×29 (caixa 4×2)", 0.19, 0.19, 0.29, "eletrico", "ce-19-29", 7.3, [["P19", "Cx. Luz 4x2: L19/H19/C29 = 7,30 kg"]], { furos: { eixo: "y", nz: 1, nx: 2 }, conferir: ["o recorte da caixinha não é desenhado; há também a versão 4×4 (7,10 kg)"], foraTabela: true }),
+    /* 19 cm, família 39 */
+    peca("ce-19x19x39", "ceramico_estrutural", "Bloco cerâmico estrutural 19×19×39", 0.19, 0.19, 0.39, "inteiro", "ce-19-39", 8.25, [["GR", "BE19: 19×19×39 = 8,25 kg"], ["SE", "BE40/19-4: 19×19×39 = 8,25 kg, fbk 4,0 MPa"]], { furos: { eixo: "y", nz: 1, nx: 2 }, sinapi: "34591", foraTabela: true }),
+    peca("ce-19x19x19", "ceramico_estrutural", "Meio bloco cerâmico estrutural 19×19×19", 0.19, 0.19, 0.19, "meio", "ce-19-39", 4.83, [["GR", "BE19-19: 19×19×19 = 4,83 kg"], ["SE", "BE20/19: 19×19×19 = 4,4 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-can-19x19x39", "ceramico_estrutural", "Canaleta cerâmica estrutural 19×19×39", 0.19, 0.19, 0.39, "canaleta-u", "ce-19-39", 8.7, [["GR", "C19: 19×19×39 = 8,70 kg"], ["SE", "C19: 19×19×39 = 7,5 kg"]], { canaleta: "U", foraTabela: true }),
+    peca("ce-can-19x19x19", "ceramico_estrutural", "Meia canaleta cerâmica estrutural 19×19×19", 0.19, 0.19, 0.19, "meia-canaleta", "ce-19-39", 4.35, [["GR", "C19-19: 19×19×19 = 4,35 kg"]], { canaleta: "U", foraTabela: true }),
+    peca("ce-canj-19x19x39", "ceramico_estrutural", "Canaleta J cerâmica 19×19/9×39", 0.19, 0.19, 0.39, "canaleta-j", "ce-19-39", 8.7, [["GR", "CJ19: 19×(7 ou 9)19×39 = 8,70 kg"]], { canaleta: "J", aBaixo: 0.09, conferir: ["a ficha oferece também o lado baixo de 7 cm: aqui o de 9"], foraTabela: true }),
+    peca("ce-canc-19x09x39", "ceramico_estrutural", "Canaleta compensadora cerâmica 19×9×39", 0.19, 0.09, 0.39, "canaleta-comp", "ce-19-39", 5.2, [["GR", "CC19: 19×(7 ou 9)×39 = 5,20 kg"]], { canaleta: "U", conferir: ["a ficha oferece também a compensadora de 7 cm: aqui a de 9"], foraTabela: true }),
+    peca("ce-19x19x09-se", "ceramico_estrutural", "Compensador cerâmico estrutural 19×19×9 (família 39)", 0.19, 0.19, 0.09, "compensador", "ce-19-39", 3.4, [["SE", "BC19/9: 19×19×9 = 3,4 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true }),
+    peca("ce-19x19x04-se", "ceramico_estrutural", "Compensador cerâmico estrutural 19×19×4 (família 39)", 0.19, 0.19, 0.04, "compensador", "ce-19-39", 1.8, [["SE", "BC19/4: 19×19×4 = 1,8 kg"]], { furos: { eixo: "y", nz: 1, nx: 1 }, foraTabela: true })
   ];
 
   /* ------------------------------------------------------------ FAMÍLIAS
@@ -280,8 +395,20 @@
     "cv-9f-19":  { rotulo: "Cerâmico 9 furos 19×19×29 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-9f-19x19x29" }, comp: "103362", espCm: 20 },
     "cv-4f-9":   { rotulo: "Cerâmico 4 furos 9×9×19 (vedação)", funcao: "vedacao", grupo: "ceramico_vedacao", pecas: { inteiro: "cv-4f-9x9x19" }, comp: "103350", espCm: 10 },
     "cvv-14":    { rotulo: "Cerâmico de vedação 14×19×29 furos na vertical", funcao: "vedacao", grupo: "ceramico_vedacao_v", pecas: { inteiro: "cvv-14x19x29" }, comp: "103346", espCm: 15 },
-    "ce-29":     { rotulo: "Cerâmico estrutural 14×19×29 (família 29)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x29", meio: "ce-14x19x14", "amarracao-t": "ce-14x19x44", "canaleta-u": "ce-can-14x19x29" }, comp: "89290", espCm: 15 },
-    "ce-39":     { rotulo: "Cerâmico estrutural 14×19×39 (família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x39", meio: "ce-14x19x19", "amarracao-l": "ce-14x19x34", "canaleta-u": "ce-can-14x19x39", "meia-canaleta": "ce-can-14x19x19" }, comp: "89282", espCm: 15 },
+    "ce-29":     { rotulo: "Cerâmico estrutural 14×19×29 (família 29)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x29", meio: "ce-14x19x14", "amarracao-t": "ce-14x19x44", "canaleta-u": "ce-can-14x19x29", comp9: "ce-14x19x09", comp4: "ce-14x19x04", "canaleta-j": "ce-canj-14x19x29", "canaleta-comp": "ce-canc-14x10x29", eletrico: "ce-ele-14x19x29", hidraulico: "ce-hid-14x19x29", "canto-45": "ce-45-14x19x21" }, comp: "89290", espCm: 15 },
+    "ce-39":     { rotulo: "Cerâmico estrutural 14×19×39 (família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-14x19x39", meio: "ce-14x19x19", "amarracao-l": "ce-14x19x34", "canaleta-u": "ce-can-14x19x39", "meia-canaleta": "ce-can-14x19x19", "amarracao-t": "ce-14x19x54", comp9: "ce-14x19x09-se", comp4: "ce-14x19x04-gr", "canaleta-j": "ce-canj-14x19x39", "canaleta-comp": "ce-canc-14x09x39" }, comp: "89282", espCm: 15 },
+    "bc-M125-39": { rotulo: "Bloco de concreto estrutural 11,5×19×39 (M12,5, família 39)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-115x19x39", meio: "bc-115x19x19", "canaleta-u": "bc-can-115x19x39", "meia-canaleta": "bc-can-115x19x19", comp9: "bc-115x19x09", comp4: "bc-115x19x04" }, comp: null, espCm: 10,
+      conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria estrutural para esta peça: o preço fica pendente (composição própria)"] },
+    "bc-M125-24": { rotulo: "Bloco de concreto estrutural 11,5×19×24 (M12,5, modulação 12,5)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-115x19x24", meio: "bc-115x19x115", "amarracao-t": "bc-115x19x365", "canaleta-u": "bc-can-115x19x24" }, comp: null, espCm: 10,
+      conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria estrutural para esta peça: o preço fica pendente (composição própria)"] },
+    "ce-115-29": { rotulo: "Cerâmico estrutural 11,5×19×29 (M12,5, família 29)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-115x19x29", meio: "ce-115x19x14", "amarracao-t": "ce-115x19x415", "canaleta-u": "ce-can-115x19x29", "canaleta-j": "ce-canj-115x19x29", "canaleta-comp": "ce-canc-115x09x29", comp9: "ce-115x19x09", comp4: "ce-115x19x04", eletrico: "ce-ele-115x19x29" }, comp: null, espCm: 10,
+      conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria estrutural para esta peça: o preço fica pendente (composição própria)"] },
+    "ce-115-39": { rotulo: "Cerâmico estrutural 11,5×19×39 (M12,5, família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-115x19x39", meio: "ce-115x19x19", "amarracao-l": "ce-115x19x315", "canaleta-u": "ce-can-115x19x39", "meia-canaleta": "ce-can-115x19x19", "canaleta-j": "ce-canj-115x19x39", "canaleta-comp": "ce-canc-115x09x39", comp9: "ce-115x19x09-se", comp4: "ce-115x19x04-se" }, comp: null, espCm: 10,
+      conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria estrutural para esta peça: o preço fica pendente (composição própria)"] },
+    "ce-19-29": { rotulo: "Cerâmico estrutural 19×19×29 (M20, família 29)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-19x19x29", meio: "ce-19x19x14", "canaleta-u": "ce-can-19x19x29", "canaleta-j": "ce-canj-19x19x29", "canaleta-comp": "ce-canc-19x10x29", comp9: "ce-19x19x09", comp4: "ce-19x19x04", eletrico: "ce-ele-19x19x29" }, comp: null, espCm: 20,
+      conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria estrutural para esta peça: o preço fica pendente (composição própria)"] },
+    "ce-19-39": { rotulo: "Cerâmico estrutural 19×19×39 (M20, família 39)", funcao: "estrutural", grupo: "ceramico_estrutural", pecas: { inteiro: "ce-19x19x39", meio: "ce-19x19x19", "canaleta-u": "ce-can-19x19x39", "meia-canaleta": "ce-can-19x19x19", "canaleta-j": "ce-canj-19x19x39", "canaleta-comp": "ce-canc-19x09x39", comp9: "ce-19x19x09-se", comp4: "ce-19x19x04-se" }, comp: null, espCm: 20,
+      conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria estrutural para esta peça: o preço fica pendente (composição própria)"] },
     "tm-10":     { rotulo: "Tijolo maciço 5×10×20 (parede de 10)", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tm-5x10x20" }, comp: "101159", espCm: 10,
                    conferir: ["a composição SINAPI 101159 conta 73,49 tijolos/m² — menos que a modulação de 1 cm de junta (79,37/m²): a premissa da Caixa é de junta mais grossa. O assentamento conta pela junta de 1 cm; o preço é o da composição"] },
     "tl-11":     { rotulo: "Tijolinho laminado aparente 5,5×11×23", funcao: "vedacao", grupo: "tijolo_macico", pecas: { inteiro: "tl-21f-5x11x23" }, comp: null, espCm: 10,
@@ -292,10 +419,10 @@
     "bc-M15-ved": { rotulo: "Bloco de concreto 14×19×39 vedação (M15, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x39", meio: "bc-ved-14x19x19", "meia-canaleta": "bc-ved-can-14x19x19" }, comp: "103318", espCm: 15 },
     "bc-M20-ved": { rotulo: "Bloco de concreto 19×19×39 vedação (M20, classe C)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103320", espCm: 20 },
     "bc-M15-39": { rotulo: "Bloco de concreto estrutural 14×19×39 (M15, família 39)", funcao: "estrutural", grupo: "concreto", blocos: "39-14",
-                   pecas: { inteiro: "bc-14x19x39", meio: "bc-14x19x19", "amarracao-l": "bc-14x19x34", "amarracao-t": "bc-14x19x54", "canaleta-u": "bc-can-14x19x39", "meia-canaleta": "bc-can-14x19x19", "canaleta-j": "bc-canj-14x19x39", comp9: "bc-14x19x09", comp4: "bc-14x19x04" },
+                   pecas: { inteiro: "bc-14x19x39", meio: "bc-14x19x19", "amarracao-l": "bc-14x19x34", "amarracao-t": "bc-14x19x54", "canaleta-u": "bc-can-14x19x39", "meia-canaleta": "bc-can-14x19x19", comp9: "bc-14x19x09", comp4: "bc-14x19x04", "canaleta-j": "bc-canj-14x19x39", "canaleta-comp": "bc-canc-14x11x19" },
                    comp: "89453", compPorClasse: { "4.5": "89453", "8": "104441", "14": "89455" }, espCm: 15 },
     "bc-M15-29": { rotulo: "Bloco de concreto estrutural 14×19×29 (M15, família 29)", funcao: "estrutural", grupo: "concreto", blocos: "29",
-                   pecas: { inteiro: "bc-14x19x29", meio: "bc-14x19x14", "amarracao-t": "bc-14x19x44", "canaleta-u": "bc-can-14x19x29", "meia-canaleta": "bc-can-14x19x14" },
+                   pecas: { inteiro: "bc-14x19x29", meio: "bc-14x19x14", "amarracao-t": "bc-14x19x44", "canaleta-u": "bc-can-14x19x29", "meia-canaleta": "bc-can-14x19x14", "canaleta-j": "bc-canj-14x19x14" },
                    comp: "89462", compPorClasse: { "4.5": "89462", "8": "104442", "14": "89464" }, espCm: 15 },
     "bc-M20-39": { rotulo: "Bloco de concreto estrutural 19×19×39 (M20)", funcao: "estrutural", grupo: "concreto", blocos: "39-19",
                    pecas: { inteiro: "bc-19x19x39", meio: "bc-19x19x19", "canaleta-u": "bc-can-19x19x39", "meia-canaleta": "bc-can-19x19x19", comp9: "bc-19x19x09", comp4: "bc-19x19x04" },
@@ -318,7 +445,7 @@
     "bc-M10-ap": { rotulo: "Bloco de concreto 9×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-9x19x39", meio: "bc-ved-9x19x19", "meia-canaleta": "bc-ved-can-9x19x19" }, comp: "103336", espCm: 10, aparente: true },
     "bc-M15-ap": { rotulo: "Bloco de concreto 14×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-14x19x39", meio: "bc-ved-14x19x19", "meia-canaleta": "bc-ved-can-14x19x19" }, comp: "103338", espCm: 15, aparente: true },
     "bc-M20-ap": { rotulo: "Bloco de concreto 19×19×39 APARENTE (vedação)", funcao: "vedacao", grupo: "concreto", pecas: { inteiro: "bc-ved-19x19x39", meio: "bc-ved-19x19x19", "meia-canaleta": "bc-ved-can-19x19x19" }, comp: "103340", espCm: 20, aparente: true },
-    "bc-M10-39": { rotulo: "Bloco de concreto estrutural 9×19×39 (M10)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-9x19x39" }, comp: null, espCm: 10,
+    "bc-M10-39": { rotulo: "Bloco de concreto estrutural 9×19×39 (M10)", funcao: "estrutural", grupo: "concreto", pecas: { inteiro: "bc-9x19x39", meio: "bc-9x19x19", "canaleta-u": "bc-can-9x19x39", "meia-canaleta": "bc-can-9x19x19", "canaleta-j": "bc-canj-9x31x19" }, comp: null, espCm: 10,
                    conferir: ["SINAPI MG 06/2026 não tem composição de alvenaria ESTRUTURAL de 9 cm: composição PENDENTE; NBR 6136-1:2026: bloco de 90 mm só na classe C, até um pavimento"] },
     "cc-75":  { rotulo: "Concreto celular 7,5×30×60 (vedação)", funcao: "vedacao", grupo: "concreto_celular", pecas: { inteiro: "cc-75x30x60" }, comp: null, espCm: 10,
                 conferir: ["SINAPI MG 06/2026 tem o insumo 41371 e não tem composição de alvenaria de 7,5 cm: composição PENDENTE"] },
@@ -394,7 +521,7 @@
     if (u.canaleta) {
       var e = pw ? pw.ext : 0.02, fundo = Math.max(0.03, e);
       caixa(0, 0, -l / 2, c, a, e);                         /* casca da face de fora */
-      var hDentro = u.canaleta === "J" ? a - 0.05 : a;      /* J: a face de dentro mais baixa (apoio da laje) */
+      var hDentro = u.canaleta === "J" ? num(u.aBaixo, a - 0.05) : a;      /* J: a face de dentro mais baixa (apoio da laje) */
       caixa(0, 0, l / 2 - e, c, hDentro, e);                /* casca da face de dentro */
       caixa(0, 0, -l / 2 + e, c, fundo, l - 2 * e);         /* fundo do U */
       furos.push({ eixo: "x", x: 0, y: fundo, z: -l / 2 + e, w: c, h: a - fundo, d: l - 2 * e, canal: true });
@@ -509,12 +636,15 @@
       var u = POR_ID[id]; if (!u) return null;
       var g = geometria(u), m = massaDe(u);
       var fontes = [{ doc: FONTES.SINAPI.doc, item: u.sinapi ? "insumo " + u.sinapi : "sem insumo SINAPI", url: FONTES.SINAPI.url }];
-      if (u.grupo === "concreto") fontes.push({ doc: FONTES.NBR6136.doc, item: "Tabela 2 (dimensões nominais), Tabela 4 (paredes), Tabelas 1 e 6 (classe e pavimentos)", url: FONTES.NBR6136.url });
-      else if (/^ceramico/.test(u.grupo)) fontes.push({ doc: FONTES.NBR15270.doc, item: "Tabelas 3 e 4 (dimensões nominais), Tabela 2 e item 5.2 (parede e septo)", url: FONTES.NBR15270.url });
+      if (u.grupo === "concreto") fontes.push({ doc: FONTES.NBR6136.doc, item: (u.foraTabela ? "" : "Tabela 2 (dimensões nominais), ") + "Tabela 4 (paredes), Tabelas 1 e 6 (classe e pavimentos)", url: FONTES.NBR6136.url });
+      else if (/^ceramico/.test(u.grupo)) fontes.push({ doc: FONTES.NBR15270.doc, item: (u.foraTabela ? "" : "Tabelas 3 e 4 (dimensões nominais), ") + "Tabela 2 e item 5.2 (parede e septo)", url: FONTES.NBR15270.url });
       if (u.blocos) fontes.push({ doc: FONTES.BLOCOS_JS.doc, item: u.blocos, url: null });
       /* EDIÇÃO DA NORMA: dimensões, paredes e classes foram conferidas em 21/10/2026 no texto da 6136-1:2026 e da
          15270-1:2023 (tools/test-alv-normas-2026.js). Fica marcado só o que a norma vigente não traz. */
       var conferir = (u.conferir || []).slice();
+      if (u.foraTabela) conferir.push(u.grupo === "concreto"
+        ? "medida de catálogo de fabricante, fora das dimensões nominais da Tabela 2 da NBR 6136-1:2026"
+        : "medida de catálogo de fabricante: fora das dimensões nominais conferidas aqui na Tabela 4 da NBR 15270-1:2023");
       if (u.parede === "ceramico_vedacao") conferir.push("septo de 6 mm: a NBR 15270-1:2023 não traz mínimo de septo para o VED15 (só a soma das paredes ≥ 20 mm, item 5.2) — padrão de geometria, conferir a ficha do fornecedor");
       if (u.grupo === "tijolo_macico") conferir.push("a medida comercial do tijolo (SINAPI) não é uma das dimensões nominais da Tabela 5 da NBR 15270-1:2023 (largura 90, 115 ou 140 mm; altura 53, 57, 65, 90 ou 115 mm; comprimento 190, 240 ou 290 mm) — conferir a ficha do fornecedor");
       (u.fontes || []).forEach(function (f) { fontes.push(f); });

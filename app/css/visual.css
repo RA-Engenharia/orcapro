@@ -1,8 +1,8 @@
 /* =====================================================================
  * visual.css — CARA NOVA DO ORÇAPRO (prévia `?previa=visual`, 07/10/2026)
  *
- * O QUE É: o sistema inteiro com a mesma cara do site orcaprogestao.com.br
- * (aço/ciano, Bricolage nos títulos, IBM Plex no texto, vidro e aurora nas
+ * O QUE É: o sistema inteiro na identidade NativBIM aprovada em 23/12/2026
+ * (marinho e azul de ação, Bricolage nos títulos, IBM Plex no texto, vidro e aurora nas
  * superfícies escuras). Pedido do Rogério — tarefas a11/a12/b01 da Central de
  * Crescimento; base: AUDITORIA-DESIGN-SYSTEM.md (29/100) e PLANO-BIM-MODELADOR.md.
  *
@@ -26,25 +26,23 @@
 
 /* ---------------------------------------------------------------- tokens */
 html[data-visual="nova"] {
-  --navy: #0a1322;
-  --navy-2: #111d30;
-  --aco: #2d6a9c;           /* aço do site: 5,9:1 sobre branco */
-  --aco-claro: #2f8fc8;     /* linha de foco e hover de borda: 3,4:1 sobre branco */
-  --ciano: #3fb5e5;
-  --bg: #f3f6f9;
+  --navy: #0a1d39;
+  --navy-2: #142d52;
+  --aco: #1463c6;           /* azul de ação: 5,8:1 sobre branco */
+  --aco-claro: #3a88ff;     /* linha de foco e hover de borda: 3,4:1 sobre branco */
+  --ciano: #5aaeff;
+  --bg: #f5f8fb;
   --surface: #ffffff;
-  --surface-2: #f5f8fb;
-  --surface-3: #eaf0f6;
-  --linha: #d6e0ea;
-  --linha-forte: #8697a9;
-  --texto: #15181d;
-  --texto-fraco: #4b5563;
-  --faixa-sub: #f5f8fb;
-  --tot-fundo: #0a1322;
+  --surface-2: #f8fafc;
+  --surface-3: #eaf0f7;
+  --linha: #d4dfea;
+  --linha-forte: #7889a3;
+  --texto: #0a1d39;
+  --texto-fraco: #44546a;
+  --faixa-sub: #f6f9fc;
+  --tot-fundo: #0a1d39;
   --card-bg: #ffffff;
-  --bg-grad: radial-gradient(900px 520px at 12% -8%, rgba(207,228,246,.55) 0%, rgba(207,228,246,0) 60%),
-             radial-gradient(900px 560px at 92% -12%, rgba(215,240,251,.6) 0%, rgba(215,240,251,0) 60%),
-             var(--bg);
+  --bg-grad: linear-gradient(0deg, var(--bg), var(--bg));
   --raio-sm: 8px;
   --raio: 12px;
   --raio-lg: 18px;
@@ -55,45 +53,43 @@ html[data-visual="nova"] {
      cresciam: [Imprimir/PDF] [Documentos] [MS Project] saíam 36×36 ao lado
      de botões de 32 na mesma barra do Cronograma (e2e-padrao-cronograma, régua
      32). O .btn.sm da cara nova mede 32; o ícone acompanha. */
-  --sombra-sm: 0 1px 2px rgba(15,30,50,.05);
-  --sombra: 0 1px 2px rgba(15,30,50,.04), 0 10px 28px -14px rgba(15,30,50,.16);
-  --sombra-lg: 0 2px 6px rgba(15,30,50,.06), 0 34px 70px -28px rgba(10,20,40,.38);
-  --sombra-hover: 0 2px 6px rgba(15,30,50,.06), 0 18px 40px -18px rgba(29,74,114,.35);
+  --sombra-sm: 0 1px 2px rgba(10,29,57,.05);
+  --sombra: 0 1px 2px rgba(10,29,57,.04), 0 10px 28px -14px rgba(10,29,57,.16);
+  --sombra-lg: 0 2px 6px rgba(10,29,57,.06), 0 34px 70px -28px rgba(10,29,57,.38);
+  --sombra-hover: 0 2px 6px rgba(10,29,57,.06), 0 18px 40px -18px rgba(20,99,198,.32);
   --realce: inset 0 1px 0 rgba(255,255,255,.7);
-  --anel: 0 0 0 3px rgba(45,106,156,.22);
+  --anel: 0 0 0 3px rgba(20,99,198,.22);
   --fonte-tit: "Bricolage Grotesque", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   /* vidro */
   --vidro: rgba(255,255,255,.72);
   --vidro-topo: rgba(255,255,255,.94);
-  --vidro-borda: rgba(21,24,29,.08);
-  --vis-aurora: #060b16;
+  --vidro-borda: rgba(10,29,57,.09);
+  --vis-aurora: #0a1d39;
 }
 html[data-visual="nova"][data-tema="dark"] {
-  --navy: #0a1322;
-  --navy-2: #111d30;
-  --aco: #6fb0e3;
-  --aco-claro: #8fc6ef;
-  --bg: #060b16;
-  --surface: #0d1626;
-  --surface-2: #121d30;
-  --surface-3: #18263c;
-  --linha: #24344b;
-  --linha-forte: #4c6584;
-  --texto: #eaf0f7;
-  --texto-fraco: #a9b8ca;
-  --faixa-sub: #101b2d;
-  --tot-fundo: #142238;
-  --card-bg: linear-gradient(140deg, rgba(255,255,255,.055), rgba(255,255,255,.02)), #0b1424;
-  --bg-grad: radial-gradient(900px 560px at 10% -10%, rgba(31,93,146,.38) 0%, rgba(31,93,146,0) 60%),
-             radial-gradient(800px 520px at 95% -10%, rgba(19,138,184,.28) 0%, rgba(19,138,184,0) 60%),
-             var(--bg);
+  --navy: #0a1d39;
+  --navy-2: #142d52;
+  --aco: #5aaeff;
+  --aco-claro: #8cc6ff;
+  --bg: #0b1422;
+  --surface: #132034;
+  --surface-2: #192941;
+  --surface-3: #20334f;
+  --linha: #283a52;
+  --linha-forte: #56759c;
+  --texto: #f3f7fc;
+  --texto-fraco: #a9bbd0;
+  --faixa-sub: #17263c;
+  --tot-fundo: #1c3356;
+  --card-bg: #132034;
+  --bg-grad: linear-gradient(0deg, var(--bg), var(--bg));
   --sombra: inset 0 1px 0 rgba(255,255,255,.05), 0 20px 40px -24px rgba(0,0,0,.7);
   --sombra-lg: 0 30px 70px -26px rgba(0,0,0,.85);
   --sombra-hover: inset 0 1px 0 rgba(255,255,255,.07), 0 24px 50px -24px rgba(0,0,0,.8);
   --realce: inset 0 1px 0 rgba(255,255,255,.05);
-  --anel: 0 0 0 3px rgba(63,181,229,.28);
-  --vidro: rgba(8,14,26,.66);
-  --vidro-topo: rgba(8,13,24,.94);
+  --anel: 0 0 0 3px rgba(90,174,255,.3);
+  --vidro: rgba(11,20,34,.7);
+  --vidro-topo: rgba(11,20,34,.95);
   --vidro-borda: rgba(255,255,255,.1);
 }
 
@@ -130,14 +126,14 @@ html[data-visual="nova"] .main { background: var(--bg-grad); background-attachme
 :where(html[data-visual="nova"]) :focus-visible { outline: 2px solid var(--aco-claro); outline-offset: 2px; }
 
 /* ---------------------------------------------------- barra de módulos ---
- * Sempre escura, nos dois temas: é a aurora do site (fundo #060b16 com duas
+ * Sempre escura, nos dois temas: é a aurora do site (fundo #0a1d39 com duas
  * luzes que derivam devagar) + a luz que segue o mouse que já existia
  * (Gestao.menuLuz escreve --lx/--ly/--lr). O módulo aberto acende em ciano. */
 html[data-visual="nova"] .sidebar {
   background:
-    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.12) 0, rgba(63,181,229,.30) 18%, rgba(63,181,229,.10) 46%, rgba(63,181,229,0) 72%),
-    radial-gradient(220px 260px at -30% 18%, rgba(31,93,146,.55), transparent 70%),
-    radial-gradient(200px 240px at 130% 70%, rgba(19,138,184,.35), transparent 70%),
+    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.12) 0, rgba(90,174,255,.30) 18%, rgba(90,174,255,.10) 46%, rgba(90,174,255,0) 72%),
+    radial-gradient(220px 260px at -30% 18%, rgba(28,76,128,.55), transparent 70%),
+    radial-gradient(200px 240px at 130% 70%, rgba(58,136,255,.35), transparent 70%),
     var(--vis-aurora);
   background-size: auto, 100% 200%, 100% 200%, auto;
   animation: vis-aurora-sb 26s ease-in-out infinite alternate;
@@ -151,10 +147,10 @@ html[data-visual="nova"] .sb-ic { color: #7f90a6; }
 html[data-visual="nova"] .sb-item:hover { background: rgba(255,255,255,.06); color: #fff; }
 html[data-visual="nova"] .sb-item:hover .sb-ic { color: #fff; }
 html[data-visual="nova"] .sb-item.on {
-  background: linear-gradient(140deg, rgba(63,181,229,.22), rgba(255,255,255,.04));
-  box-shadow: inset 0 0 0 1px rgba(63,181,229,.38); color: #fff;
+  background: linear-gradient(140deg, rgba(90,174,255,.22), rgba(255,255,255,.04));
+  box-shadow: inset 0 0 0 1px rgba(90,174,255,.38); color: #fff;
 }
-html[data-visual="nova"] .sb-item.on .sb-ic { color: var(--ciano); filter: drop-shadow(0 0 7px rgba(63,181,229,.75)); }
+html[data-visual="nova"] .sb-item.on .sb-ic { color: var(--ciano); filter: drop-shadow(0 0 7px rgba(90,174,255,.75)); }
 html[data-visual="nova"] .sb-item.sb-grp-bt.aberto { background: rgba(255,255,255,.09); }
 html[data-visual="nova"] .sb-sep { background: rgba(255,255,255,.08); }
 html[data-visual="nova"] .sb-org { color: #a9bdd1; }
@@ -166,7 +162,7 @@ html[data-visual="nova"] .sb-org { color: #a9bdd1; }
     box-shadow: 0 30px 60px -20px rgba(0,0,0,.7);
   }
   html[data-visual="nova"] .sb-fly .sb-item.sb-filho { border-radius: 10px; }
-  html[data-visual="nova"] .sb-fly .sb-item.sb-filho:hover { background: rgba(63,181,229,.14); }
+  html[data-visual="nova"] .sb-fly .sb-item.sb-filho:hover { background: rgba(90,174,255,.14); }
 }
 
 /* ------------------------------------------------------------ topo -----
@@ -179,10 +175,10 @@ html[data-visual="nova"] .topbar {
 html[data-visual="nova"] .topbar::after { display: none; }
 html[data-visual="nova"] .topbar .logo { color: var(--texto); font-family: var(--fonte-tit); letter-spacing: -.02em; }
 html[data-visual="nova"] .topbar .logo small { color: var(--texto-fraco); opacity: 1; font-family: var(--fonte); letter-spacing: 0; }
-html[data-visual="nova"] .topbar .logo .logo-ia { background: var(--aco); color: #fff; }
+html[data-visual="nova"] .topbar .logo .logo-ia { background: var(--aco); color: var(--sobre-aco); }
 html[data-visual="nova"] .topbar-burger { color: var(--texto); }
-html[data-visual="nova"] .badge-plano { background: rgba(31,138,76,.12); color: #1f8a4c; border: 0; border-radius: 99px; }
-html[data-visual="nova"][data-tema="dark"] .badge-plano { background: rgba(91,203,138,.14); color: #6fd59a; }
+html[data-visual="nova"] .badge-plano { background: rgba(0,117,58,.12); color: #00753a; border: 0; border-radius: 99px; }
+html[data-visual="nova"][data-tema="dark"] .badge-plano { background: rgba(31,191,100,.14); color: #4fd38a; }
 html[data-visual="nova"] .topo-ic-btn {
   background: var(--surface); color: var(--texto); border: 1px solid var(--linha); border-radius: 99px; box-shadow: none;
 }
@@ -191,7 +187,7 @@ html[data-visual="nova"] .topo-ic-btn svg { color: currentColor; }
 html[data-visual="nova"] .topo-kbd { background: var(--surface-3); color: var(--texto-fraco); border-color: var(--linha); }
 html[data-visual="nova"] .conta-btn { background: var(--surface); color: var(--texto); border: 1px solid var(--linha); border-radius: 99px; }
 html[data-visual="nova"] .conta-btn:hover { border-color: var(--linha-forte); }
-html[data-visual="nova"] .conta-foto { background: linear-gradient(140deg, #2d6a9c, #143a5e); color: #fff; }
+html[data-visual="nova"] .conta-foto { background: linear-gradient(140deg, #1c4c80, #0a1d39); color: #fff; }
 html[data-visual="nova"] .conta-ic,
 html[data-visual="nova"] .conta-ca { color: var(--texto-fraco); }
 html[data-visual="nova"] .conta-drop { border-radius: 16px; border: 1px solid var(--linha); box-shadow: var(--sombra-lg); }
@@ -211,26 +207,26 @@ html[data-visual="nova"] .app:has(.ov-cena) > .topbar .conta-ic,
 html[data-visual="nova"] .app:has(.ov-cena) > .topbar .conta-ca { color: #c6d3e2; }
 
 /* -------------------------------------------------------- botões -------
- * Pílula, como no site. O principal é grafite (branco no escuro) — a cor da
- * marca fica para link, foco e dado, e o "próximo passo" se lê pelo contraste. */
+ * Pílula, como no site. O principal é o azul de ação (manual NativBIM pg14): um só por janela. */
 html[data-visual="nova"] .btn { border-radius: 99px; padding: 9px 17px; font-weight: 600; border-color: var(--linha); }
 html[data-visual="nova"] .btn.sm { padding: 6px 13px; }
 html[data-visual="nova"] .btn.sm.ico,
 html[data-visual="nova"] .btn.ico { padding: 6px 9px; }
 html[data-visual="nova"] .btn:hover { border-color: var(--linha-forte); background-color: var(--surface-2); }
-html[data-visual="nova"] .btn.primary { background: #15181d; border-color: #15181d; color: #fff; }
-html[data-visual="nova"] .btn.primary:hover { background: #1d4a72; border-color: #1d4a72; box-shadow: 0 12px 28px -12px rgba(29,74,114,.55); }
-html[data-visual="nova"][data-tema="dark"] .btn.primary { background: #ffffff; border-color: #ffffff; color: #15181d; }
-html[data-visual="nova"][data-tema="dark"] .btn.primary:hover { background: #d9ecfa; border-color: #d9ecfa; }
-html[data-visual="nova"] .btn.success { background: #1f8a4c; border-color: #1f8a4c; color: #fff; }
-html[data-visual="nova"] .btn.success:hover { background: #18703d; border-color: #18703d; }
+html[data-visual="nova"] .btn.primary { background: #1463c6; border-color: #1463c6; color: #fff; }
+html[data-visual="nova"] .btn.primary:hover { background: #0f4fa3; border-color: #0f4fa3; box-shadow: 0 12px 28px -14px rgba(20,99,198,.55); }
+/* no escuro o azul cheio leva letra marinho: branco sobre ele não dá para ler (manual pg14) */
+html[data-visual="nova"][data-tema="dark"] .btn.primary { background: #3a88ff; border-color: #3a88ff; color: #0a1d39; }
+html[data-visual="nova"][data-tema="dark"] .btn.primary:hover { background: #5aaeff; border-color: #5aaeff; }
+html[data-visual="nova"] .btn.success { background: #00753a; border-color: #00753a; color: #fff; }
+html[data-visual="nova"] .btn.success:hover { background: #00612f; border-color: #00612f; }
 html[data-visual="nova"] .btn.ghost { background: transparent; border-color: transparent; }
 html[data-visual="nova"] .btn.ghost:hover { background: var(--surface-3); border-color: transparent; }
 /* botão ghost ligado: as mesmas cores do .primary desta folha (o porquê está em css/app.css) */
-html[data-visual="nova"] .btn.ghost.primary { background: #15181d; border-color: #15181d; color: #fff; }
-html[data-visual="nova"] .btn.ghost.primary:hover { background: #1d4a72; border-color: #1d4a72; color: #fff; }
-html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary { background: #ffffff; border-color: #ffffff; color: #15181d; }
-html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary:hover { background: #d9ecfa; border-color: #d9ecfa; color: #15181d; }
+html[data-visual="nova"] .btn.ghost.primary { background: #1463c6; border-color: #1463c6; color: #fff; }
+html[data-visual="nova"] .btn.ghost.primary:hover { background: #0f4fa3; border-color: #0f4fa3; color: #fff; }
+html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary { background: #3a88ff; border-color: #3a88ff; color: #0a1d39; }
+html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary:hover { background: #5aaeff; border-color: #5aaeff; color: #0a1d39; }
 html[data-visual="nova"] .btn[disabled],
 html[data-visual="nova"] .btn[aria-disabled="true"],
 html[data-visual="nova"] .btn.disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
@@ -246,11 +242,11 @@ html[data-visual="nova"] .kpi .num {
 }
 /* o indicador DESTAQUE (preço de venda) vira a faixa escura de vidro do site */
 html[data-visual="nova"] .kpi.destaque {
-  background: radial-gradient(400px 200px at 90% -40%, rgba(63,181,229,.32), transparent 70%), #0a1322;
+  background: radial-gradient(400px 200px at 90% -40%, rgba(90,174,255,.32), transparent 70%), #0a1d39;
   border-color: rgba(255,255,255,.1); color: #c6d3e2;
 }
 html[data-visual="nova"] .kpi.destaque .rotulo { color: #8fa3ba; }
-html[data-visual="nova"] .kpi.destaque .num { color: #9be3ff; }
+html[data-visual="nova"] .kpi.destaque .num { color: #a9d3ff; }
 html[data-visual="nova"] .kpi.destaque .btn.primary { background: #fff; border-color: #fff; color: #15181d; }
 
 /* ------------------------------------------------------------------ abas */
@@ -270,10 +266,10 @@ html[data-visual="nova"] .tbl th.num { font-variant-numeric: tabular-nums; }
 html[data-visual="nova"] .tbl tbody tr:hover > td { background-color: var(--surface-2); }
 html[data-visual="nova"] .tbl-plan tr.etapa-row > td { background: var(--surface-3); font-weight: 600; }
 html[data-visual="nova"] .tbl tfoot tr.tot-geral > td {
-  background: #0a1322; color: #fff; font-family: var(--fonte-tit); letter-spacing: -.02em;
+  background: #0a1d39; color: #fff; font-family: var(--fonte-tit); letter-spacing: -.02em;
 }
 html[data-visual="nova"] .tbl tfoot tr.tot-geral > td.num:last-of-type,
-html[data-visual="nova"] .tbl tfoot tr.tot-geral > td.num + td.num { color: #9be3ff; }
+html[data-visual="nova"] .tbl tfoot tr.tot-geral > td.num + td.num { color: #a9d3ff; }
 
 /* ------------------------------------------------------------ formulário */
 html[data-visual="nova"] .field input:not([type="checkbox"]):not([type="radio"]),
@@ -316,13 +312,13 @@ html[data-visual="nova"] .pv-chip, html[data-visual="nova"] .pn-btn, html[data-v
 /* ================================================================= OBRAS
  * A cena escura continua (com foto quando a obra tem). Sem foto, ela ganha a
  * aurora do site no lugar do quadro vazio, e a luz acompanha o mouse. */
-html[data-visual="nova"] .ov-cena { --ov-fundo: #060b16; --ov-aco: #8fd3f2; }
+html[data-visual="nova"] .ov-cena { --ov-fundo: #0a1d39; --ov-aco: #a9d3ff; }
 html[data-visual="nova"] .ov-cenario.sem-foto {
   background:
-    radial-gradient(46vw 46vw at 8% 10%, rgba(31,93,146,.75), transparent 62%),
-    radial-gradient(40vw 40vw at 96% 0%, rgba(19,138,184,.55), transparent 62%),
+    radial-gradient(46vw 46vw at 8% 10%, rgba(28,76,128,.75), transparent 62%),
+    radial-gradient(40vw 40vw at 96% 0%, rgba(58,136,255,.55), transparent 62%),
     radial-gradient(36vw 36vw at 50% 110%, rgba(58,63,168,.45), transparent 62%),
-    #060b16;
+    #0a1d39;
   background-size: 120% 120%;
   animation: vis-aurora-cena 30s ease-in-out infinite alternate;
 }
@@ -339,9 +335,9 @@ html[data-visual="nova"] .ov-acoes .btn.ov-sec {
 html[data-visual="nova"] .ov-acoes .btn.ov-sec:hover { background: rgba(255,255,255,.15); }
 html[data-visual="nova"] .ov-chip { border-radius: 99px; background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.16); }
 html[data-visual="nova"] .ov-chip:hover { background: rgba(255,255,255,.13); }
-html[data-visual="nova"] .ov-trena-med { background: linear-gradient(90deg, #2d6a9c, #3fb5e5); box-shadow: 0 0 14px rgba(63,181,229,.55); }
+html[data-visual="nova"] .ov-trena-med { background: linear-gradient(90deg, #1463c6, #5aaeff); box-shadow: 0 0 14px rgba(90,174,255,.55); }
 html[data-visual="nova"] .ov-card { border-radius: 18px; }
-html[data-visual="nova"] .ov-card.em-cena { box-shadow: 0 0 0 2px var(--ciano), 0 20px 40px -20px rgba(63,181,229,.5); }
+html[data-visual="nova"] .ov-card.em-cena { box-shadow: 0 0 0 2px var(--ciano), 0 20px 40px -20px rgba(90,174,255,.5); }
 html[data-visual="nova"] .ov-seta { border-radius: 50%; }
 html[data-visual="nova"] .ov-ficha { border-radius: 22px; }
 
@@ -365,53 +361,53 @@ html[data-origem="play"] [data-compra] { display: none !important; }
  * `.bim-pele-revit` na raiz do BIM e nada daqui vale lá dentro).
  * Os --rv-* são os tokens do css/bim-revit.css. */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) {
-  --rv-titulo-bg: rgba(255,255,255,.78);
-  --rv-titulo-tx: #15181d;
-  --rv-fita-bg: rgba(255,255,255,.80);
-  --rv-fita-tx: #15181d;
-  --rv-aba-ativa-bg: #15181d;
+  --rv-titulo-bg: #ffffff;
+  --rv-titulo-tx: #0a1d39;
+  --rv-fita-bg: #ffffff;
+  --rv-fita-tx: #0a1d39;
+  --rv-aba-ativa-bg: #0a1d39;
   --rv-aba-ativa-linha: transparent;
-  --rv-abas-bg: rgba(255,255,255,.80);
-  --rv-arquivo-bg: #2d6a9c;
-  --rv-painel-bg: rgba(255,255,255,.82);
-  --rv-painel-tx: #15181d;
-  --rv-painel-cab: rgba(234,240,246,.9);
-  --rv-linha: rgba(21,24,29,.09);
-  --rv-linha-forte: rgba(21,24,29,.2);
-  --rv-hover: rgba(45,106,156,.10);
-  --rv-ativo: rgba(45,106,156,.16);
-  --rv-ativo-borda: #2d6a9c;
-  --rv-sel: rgba(63,181,229,.18);
-  --rv-tx-fraco: #4b5563;
-  --rv-tx-off: #8a94a3;
-  --rv-status-bg: rgba(255,255,255,.8);
-  --rv-foco: #2d6a9c;
-  --rv-sombra: rgba(10,20,40,.22);
+  --rv-abas-bg: #f1f5f9;
+  --rv-arquivo-bg: #1463c6;
+  --rv-painel-bg: #ffffff;
+  --rv-painel-tx: #0a1d39;
+  --rv-painel-cab: #f1f5f9;
+  --rv-linha: #d9e2ec;
+  --rv-linha-forte: #c3d0df;
+  --rv-hover: rgba(20,99,198,.08);
+  --rv-ativo: rgba(20,99,198,.14);
+  --rv-ativo-borda: #1463c6;
+  --rv-sel: rgba(58,136,255,.18);
+  --rv-tx-fraco: #44546a;
+  --rv-tx-off: #7889a3;
+  --rv-status-bg: #f1f5f9;
+  --rv-foco: #1463c6;
+  --rv-sombra: rgba(10,29,57,.2);
   font-family: var(--fonte);
-  background: radial-gradient(1200px 700px at 70% 0%, #eef3f8, #d5e1ec);
+  background: #f5f8fb;
 }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) {
-  --rv-titulo-bg: rgba(8,14,26,.72);
-  --rv-titulo-tx: #eaf0f7;
-  --rv-fita-bg: rgba(10,17,30,.72);
-  --rv-fita-tx: #eaf0f7;
-  --rv-aba-ativa-bg: #ffffff;
-  --rv-abas-bg: rgba(10,17,30,.72);
-  --rv-arquivo-bg: #2d6a9c;
-  --rv-painel-bg: rgba(10,17,30,.74);
-  --rv-painel-tx: #eaf0f7;
-  --rv-painel-cab: rgba(255,255,255,.05);
-  --rv-linha: rgba(255,255,255,.1);
-  --rv-linha-forte: rgba(255,255,255,.22);
-  --rv-hover: rgba(63,181,229,.12);
-  --rv-ativo: rgba(63,181,229,.2);
-  --rv-ativo-borda: #3fb5e5;
-  --rv-sel: rgba(63,181,229,.22);
-  --rv-tx-fraco: #a9b8ca;
-  --rv-tx-off: #66758a;
-  --rv-status-bg: rgba(8,14,26,.72);
-  --rv-foco: #3fb5e5;
-  background: radial-gradient(1200px 700px at 70% 0%, #0d1828, #05090f);
+  --rv-titulo-bg: #0b1422;
+  --rv-titulo-tx: #f3f7fc;
+  --rv-fita-bg: #132034;
+  --rv-fita-tx: #f3f7fc;
+  --rv-aba-ativa-bg: #5aaeff;
+  --rv-abas-bg: #0b1422;
+  --rv-arquivo-bg: #1463c6;
+  --rv-painel-bg: #132034;
+  --rv-painel-tx: #f3f7fc;
+  --rv-painel-cab: #192941;
+  --rv-linha: #25364d;
+  --rv-linha-forte: #34496a;
+  --rv-hover: rgba(90,174,255,.12);
+  --rv-ativo: rgba(90,174,255,.2);
+  --rv-ativo-borda: #5aaeff;
+  --rv-sel: rgba(90,174,255,.24);
+  --rv-tx-fraco: #a9bbd0;
+  --rv-tx-off: #6c82a3;
+  --rv-status-bg: #0b1422;
+  --rv-foco: #5aaeff;
+  background: #0b1422;
 }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-titulo { border-bottom: 1px solid var(--rv-linha); }
 /* abas da fita em pílula; a ativa é grafite (branca no escuro), como o site */
@@ -419,15 +415,15 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-abas { padding: 6px
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba { border-radius: 99px; padding: 5px 13px; font-weight: 500; color: var(--rv-tx-fraco); border: 0; box-shadow: none; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba:hover { background: var(--rv-hover); color: var(--rv-fita-tx); }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba[aria-selected="true"] { background: var(--rv-aba-ativa-bg); color: var(--rv-titulo-bg); color: #fff; }
-html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-aba[aria-selected="true"] { color: #15181d; }
+html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-aba[aria-selected="true"] { color: #0a1d39; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba.rv-aba-arquivo { background: var(--rv-arquivo-bg); color: #fff; }
 /* comandos: ícone na cor da marca, cantos arredondados */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita button { border-radius: 9px; }
-html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita button svg { color: #2d6a9c; }
-html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-fita button svg { color: #3fb5e5; }
+html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita button svg { color: #1463c6; }
+html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-fita button svg { color: #5aaeff; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-painel-nome { color: var(--rv-tx-fraco); }
-html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-sair { border-radius: 99px; background: #15181d; color: #fff; }
-html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-sair { background: #fff; color: #15181d; }
+html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-sair { border-radius: 99px; background: #0a1d39; color: #fff; }
+html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-sair { background: #f3f7fc; color: #0a1d39; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-obra { border-radius: 99px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-doca-cab { font-weight: 600; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-lat-aba { border-radius: 0 12px 12px 0; }
@@ -670,7 +666,7 @@ html[data-visual="nova"] .mod-kpi { padding: 16px 20px; gap: 6px; }
  * ===================================================================== */
 html[data-visual="nova"] {
   --realce: inset 0 1px 0 rgba(255,255,255,.72);
-  --metal-escuro: linear-gradient(170deg, #121f33 0%, #0b1526 55%, #070e1a 100%);
+  --metal-escuro: linear-gradient(170deg, #10284a 0%, #0a1d39 55%, #07162c 100%);
   --metal-grao: repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, rgba(255,255,255,0) 1px 3px);
   --metal-claro: linear-gradient(180deg, #ffffff 0%, #f6f9fc 100%);
   --metal-realce-escuro: inset 0 1px 0 rgba(255,255,255,.16);
@@ -685,9 +681,9 @@ html[data-visual="nova"][data-tema="dark"] {
 /* ---- B1 · barra de módulos: aço escovado + a luz do mouse vira o reflexo ---- */
 html[data-visual="nova"] .sidebar {
   background:
-    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.07) 0, rgba(63,181,229,.15) 18%, rgba(63,181,229,.05) 46%, rgba(63,181,229,0) 72%),
+    radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.07) 0, rgba(90,174,255,.15) 18%, rgba(90,174,255,.05) 46%, rgba(90,174,255,0) 72%),
     var(--metal-grao),
-    radial-gradient(260px 300px at -30% 10%, rgba(31,93,146,.42), transparent 70%),
+    radial-gradient(260px 300px at -30% 10%, rgba(28,76,128,.42), transparent 70%),
     var(--metal-escuro);
   background-size: auto, auto, 100% 200%, auto;
   background-color: var(--vis-aurora);
@@ -698,7 +694,7 @@ html[data-visual="nova"] .sb-item { border-radius: 12px; }
 html[data-visual="nova"] .sb-item:hover { background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.04)); box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
 html[data-visual="nova"] .sb-item.on {
   background: linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.04));
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(63,181,229,.42), 0 8px 16px -10px rgba(0,0,0,.8);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(90,174,255,.42), 0 8px 16px -10px rgba(0,0,0,.8);
 }
 html[data-visual="nova"] .sb-item.sb-grp-bt.aberto { background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.05)); box-shadow: inset 0 1px 0 rgba(255,255,255,.2); }
 /* M2: o bloco de quem vende (Apresentação, Painel de vendas) fica mais fraco que os módulos do cliente */
@@ -710,19 +706,14 @@ html[data-visual="nova"] .topbar { box-shadow: inset 0 -1px 0 var(--vidro-borda)
 html[data-visual="nova"][data-tema="dark"] .topbar { box-shadow: inset 0 -1px 0 rgba(255,255,255,.08), inset 0 1px 0 rgba(255,255,255,.05); }
 html[data-visual="nova"] .topbar .logo .topo-ver { display: none; }
 
-/* ---- B1 · botão principal: grafite escovado (branco escovado no escuro) ---- */
+/* ---- B1 · botão principal: azul de ação (identidade de 23/12/2026); o realce de 1 px é o que sobrou do aço ---- */
 html[data-visual="nova"] .btn.primary,
-html[data-visual="nova"] .btn.ghost.primary {
-  background: linear-gradient(180deg, #2a313c 0%, #15181d 100%); border-color: #15181d;
-  box-shadow: var(--metal-realce-escuro), 0 1px 2px rgba(10,20,40,.2);
-}
+html[data-visual="nova"] .btn.ghost.primary { box-shadow: var(--metal-realce-escuro), 0 1px 2px rgba(10,29,57,.2); }
 html[data-visual="nova"] .btn.primary:hover,
-html[data-visual="nova"] .btn.ghost.primary:hover { background: linear-gradient(180deg, #2a5f8c 0%, #1d4a72 100%); border-color: #1d4a72; box-shadow: var(--metal-realce-escuro), 0 12px 28px -12px rgba(29,74,114,.55); }
+html[data-visual="nova"] .btn.ghost.primary:hover { box-shadow: var(--metal-realce-escuro), 0 12px 28px -14px rgba(20,99,198,.55); }
 html[data-visual="nova"][data-tema="dark"] .btn.primary,
-html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary { background: linear-gradient(180deg, #ffffff 0%, #dfe7f0 100%); border-color: #e6edf4; color: #15181d; box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0,0,0,.4); }
-html[data-visual="nova"][data-tema="dark"] .btn.primary:hover,
-html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary:hover { background: linear-gradient(180deg, #e9f4fc 0%, #cfe4f5 100%); border-color: #d9ecfa; }
-html[data-visual="nova"] .btn.success { background: linear-gradient(180deg, #27a05a 0%, #1f8a4c 100%); box-shadow: var(--metal-realce-escuro); }
+html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 1px 2px rgba(0,0,0,.4); }
+html[data-visual="nova"] .btn.success { background: #00753a; box-shadow: var(--metal-realce-escuro); }
 
 /* ---- B1 · faixa de indicadores do kit: aço claro com realce ---- */
 html[data-visual="nova"] .mod-kpis { background: var(--metal-claro); box-shadow: var(--realce), var(--sombra-metal); border-radius: var(--raio-lg); }
@@ -739,11 +730,11 @@ html[data-visual="nova"] .card { box-shadow: var(--realce), var(--sombra); }
 html[data-visual="nova"] .tbl td .btn.sm { min-height: 32px; padding: 4px 12px; background: var(--surface); border-color: var(--linha); color: var(--texto); box-shadow: none; font-weight: 600; }
 html[data-visual="nova"] .tbl td .btn.sm.primary,
 html[data-visual="nova"] .tbl td .btn.sm.ghost.primary { background: var(--surface); border-color: var(--linha-forte); color: var(--texto); }
-html[data-visual="nova"] .tbl td .btn.sm.success { background: var(--surface); border-color: rgba(31,138,76,.45); color: #1f8a4c; }
-html[data-visual="nova"][data-tema="dark"] .tbl td .btn.sm.success { color: #6fd59a; border-color: rgba(111,213,154,.4); }
+html[data-visual="nova"] .tbl td .btn.sm.success { background: var(--surface); border-color: rgba(0,117,58,.45); color: #00753a; }
+html[data-visual="nova"][data-tema="dark"] .tbl td .btn.sm.success { color: #4fd38a; border-color: rgba(111,213,154,.4); }
 html[data-visual="nova"] .tbl td .btn.sm.danger { background: var(--surface); border-color: rgba(214,31,38,.4); color: var(--vermelho); }
 html[data-visual="nova"] .tbl td .btn.sm:hover { background: var(--surface-2); border-color: var(--linha-forte); }
-html[data-visual="nova"] .tbl td .btn.sm.success:hover { background: rgba(31,138,76,.08); border-color: #1f8a4c; }
+html[data-visual="nova"] .tbl td .btn.sm.success:hover { background: rgba(0,117,58,.08); border-color: #00753a; }
 html[data-visual="nova"] .tbl td .btn.sm.primary:hover { background: var(--surface-3); }
 
 /* ---- A1 · PAINEL (Modelo A): faixa de aço e indicadores do mesmo tecido ----
@@ -753,21 +744,21 @@ html[data-visual="nova"] .tbl td .btn.sm.primary:hover { background: var(--surfa
    ícone leva a tinta de SIGNIFICADO (entra = verde, sai = tijolo, resto =
    ciano) e os números são todos brancos. */
 html[data-visual="nova"] .pv-faixa {
-  background: var(--metal-grao), linear-gradient(170deg, #142743 0%, #0c1a30 60%, #091425 100%);
+  background: var(--metal-grao), linear-gradient(170deg, #133159 0%, #0a1d39 60%, #08182f 100%);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.1), inset 0 -1px 0 rgba(0,0,0,.35);
 }
 html[data-visual="nova"] button.pv-kpi,
 html[data-visual="nova"] .pv-k-caixaHoje, html[data-visual="nova"] .pv-k-projetado, html[data-visual="nova"] .pv-k-aReceber,
 html[data-visual="nova"] .pv-k-aPagar, html[data-visual="nova"] .pv-k-margem, html[data-visual="nova"] .pv-k-saldoFaturar {
   /* cor de fundo OPACA + vidro por cima: o medidor da e2e-painel-v2 [8] mistura cada ponta do degradê sobre a cor base */
-  background-color: #10203a;
+  background-color: #112a4d;
   background-image: linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.05) 100%);
   border: 1px solid rgba(255,255,255,.16);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 10px 24px -16px rgba(0,0,0,.7);
   min-height: 92px;
 }
-html[data-visual="nova"] button.pv-kpi:hover { border-color: rgba(63,181,229,.6); background-image: linear-gradient(180deg, rgba(255,255,255,.17) 0%, rgba(255,255,255,.07) 100%); }
-html[data-visual="nova"] .pv-k-ic { width: 40px; height: 40px; background: rgba(63,181,229,.16); border-color: rgba(63,181,229,.35); color: #9be3ff; }
+html[data-visual="nova"] button.pv-kpi:hover { border-color: rgba(90,174,255,.6); background-image: linear-gradient(180deg, rgba(255,255,255,.17) 0%, rgba(255,255,255,.07) 100%); }
+html[data-visual="nova"] .pv-k-ic { width: 40px; height: 40px; background: rgba(90,174,255,.16); border-color: rgba(90,174,255,.35); color: #a9d3ff; }
 html[data-visual="nova"] .pv-k-aReceber .pv-k-ic, html[data-visual="nova"] .pv-k-caixaHoje .pv-k-ic { background: rgba(111,208,138,.16); border-color: rgba(111,208,138,.4); color: #8fe3a8; }
 html[data-visual="nova"] .pv-k-aPagar .pv-k-ic { background: rgba(244,153,157,.16); border-color: rgba(244,153,157,.42); color: #ffb3b6; }
 html[data-visual="nova"] button.pv-kpi .pv-kpi-v { font-family: var(--fonte-tit); font-weight: 700; letter-spacing: -.03em; }
@@ -777,7 +768,7 @@ html[data-visual="nova"] button.pv-kpi .pv-spark { opacity: .55; }
 html[data-visual="nova"] .pn[data-modelo="b"] button.pv-kpi { background-color: var(--surface); background-image: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.02)); border-color: var(--linha); box-shadow: var(--realce); }
 
 /* A1 · cabeçalho: 2 ações à vista + "Mais" (o JS mudou a ordem; aqui só o desenho) */
-html[data-visual="nova"] .pv-faixa .pv-bt-prim { background: linear-gradient(180deg, #ffffff, #dfe7f0); color: #0a1322; border-color: #e6edf4; box-shadow: inset 0 1px 0 #fff; }
+html[data-visual="nova"] .pv-faixa .pv-bt-prim { background: linear-gradient(180deg, #ffffff, #dfe7f0); color: #0a1d39; border-color: #e6edf4; box-shadow: inset 0 1px 0 #fff; }
 html[data-visual="nova"] .pv-faixa .pv-vistas .btn,
 html[data-visual="nova"] .pv-faixa .mod-mais-bt { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.22); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
 html[data-visual="nova"] .pv-faixa .pv-vistas .btn:hover,
@@ -800,7 +791,7 @@ html[data-visual="nova"] .pv-seg-c { gap: 4px; }
 html[data-visual="nova"] button.pv-chipseg { min-height: 40px; padding: 0 12px; font-size: var(--t-micro); border-radius: 99px; }
 html[data-visual="nova"] .pv-faixa button.pv-chipseg { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.2); }
 html[data-visual="nova"] .pv-faixa button.pv-chipseg.on,
-html[data-visual="nova"] .pv-faixa button.pv-chipseg[aria-pressed="true"] { background: linear-gradient(180deg, #ffffff, #dfe7f0); border-color: #fff; color: #0a1322; box-shadow: inset 0 1px 0 #fff; }
+html[data-visual="nova"] .pv-faixa button.pv-chipseg[aria-pressed="true"] { background: linear-gradient(180deg, #ffffff, #dfe7f0); border-color: #fff; color: #0a1d39; box-shadow: inset 0 1px 0 #fff; }
 html[data-visual="nova"] .pv-seg-c select,
 html[data-visual="nova"] .pv-seg-c .btn { min-height: 40px; padding-top: 0; padding-bottom: 0; font-size: var(--t-micro); }
 html[data-visual="nova"] .pv-faixa .pv-seg-c .btn { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.2); color: #fff; }
@@ -824,9 +815,9 @@ html[data-visual="nova"] .ov-grade .orc-card .obra-capa.sem-foto {
     linear-gradient(90deg, transparent 30%, rgba(255,255,255,.1) 30%, rgba(255,255,255,.1) 46%, transparent 46%) 0 100% / 100% 62% no-repeat,
     linear-gradient(90deg, transparent 50%, rgba(255,255,255,.08) 50%, rgba(255,255,255,.08) 68%, transparent 68%) 0 100% / 100% 50% no-repeat,
     linear-gradient(90deg, transparent 72%, rgba(255,255,255,.06) 72%, rgba(255,255,255,.06) 88%, transparent 88%) 0 100% / 100% 34% no-repeat,
-    linear-gradient(90deg, transparent 57%, rgba(63,181,229,.55) 57%, rgba(63,181,229,.55) 58%, transparent 58%) 0 0 / 100% 70% no-repeat,
-    linear-gradient(0deg, transparent 69%, rgba(63,181,229,.55) 69%, rgba(63,181,229,.55) 70%, transparent 70%) 0 0 / 64% 100% no-repeat,
-    linear-gradient(170deg, #1a2f4c 0%, #0f1f36 60%, #0a1322 100%);
+    linear-gradient(90deg, transparent 57%, rgba(90,174,255,.55) 57%, rgba(90,174,255,.55) 58%, transparent 58%) 0 0 / 100% 70% no-repeat,
+    linear-gradient(0deg, transparent 69%, rgba(90,174,255,.55) 69%, rgba(90,174,255,.55) 70%, transparent 70%) 0 0 / 64% 100% no-repeat,
+    linear-gradient(170deg, #1c4c80 0%, #10284a 60%, #0a1d39 100%);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
 }
 html[data-visual="nova"] .ov-grade .orc-card .obra-capa.sem-foto svg { display: none; }
@@ -891,7 +882,7 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd:hover:not(:disa
   box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(10,20,40,.1);
 }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd[aria-pressed="true"] {
-  background: linear-gradient(180deg, rgba(45,106,156,.18), rgba(45,106,156,.08)); border-color: rgba(45,106,156,.45);
+  background: linear-gradient(180deg, rgba(20,99,198,.18), rgba(20,99,198,.08)); border-color: rgba(20,99,198,.45);
   box-shadow: inset 0 1px 2px rgba(10,20,40,.12);
 }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-cmd:hover:not(:disabled) {
@@ -899,7 +890,7 @@ html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) 
   box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
 }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-cmd[aria-pressed="true"] {
-  background: linear-gradient(180deg, rgba(111,176,227,.22), rgba(111,176,227,.1)); border-color: rgba(111,176,227,.5);
+  background: linear-gradient(180deg, rgba(90,174,255,.22), rgba(90,174,255,.1)); border-color: rgba(90,174,255,.5);
 }
 /* nome do painel: caixa alta pequena, como legenda de régua */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-painel-nome { font-size: .86em; letter-spacing: .06em; text-transform: uppercase; opacity: .7; padding: 3px 0 4px; }
@@ -936,14 +927,14 @@ html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-
 html[data-visual="nova"] .ic-svg .ic-a,
 html[data-visual="nova"] .ic-svg .ic-al { display: none; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) {
-  --rv-acento: #1a6cb5;
-  --rv-acento-fill: rgba(26,108,181,.16);
-  --rv-ink: #2b2f36;
+  --rv-acento: #1463c6;
+  --rv-acento-fill: rgba(20,99,198,.15);
+  --rv-ink: #0a1d39;
 }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) {
-  --rv-acento: #7cc0f2;
-  --rv-acento-fill: rgba(124,192,242,.2);
-  --rv-ink: #e6ebf1;
+  --rv-acento: #8cc6ff;
+  --rv-acento-fill: rgba(90,174,255,.2);
+  --rv-ink: #e8eef7;
 }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita .ic-svg .ic-a,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita .ic-svg .ic-al,
@@ -977,10 +968,10 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-status { font-famil
 /* o grupo que contém a tela aberta acende igual ao item ativo: fundo mais claro + anel ciano + o marcador de 3 px do app.css */
 html[data-visual="nova"] .sb-item.sb-grp-bt.tem-ativo {
   background: linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.04));
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(63,181,229,.42);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(90,174,255,.42);
 }
-html[data-visual="nova"] .sb-item.sb-grp-bt.tem-ativo .sb-ic { color: var(--ciano); filter: drop-shadow(0 0 7px rgba(63,181,229,.75)); }
-html[data-visual="nova"] .sb-pe { background: #0a1322; border-top-color: rgba(255,255,255,.08); }
+html[data-visual="nova"] .sb-item.sb-grp-bt.tem-ativo .sb-ic { color: var(--ciano); filter: drop-shadow(0 0 7px rgba(90,174,255,.75)); }
+html[data-visual="nova"] .sb-pe { background: #0a1d39; border-top-color: rgba(255,255,255,.08); }
 html[data-visual="nova"] .sb-recolher { border-radius: 12px; }
 html[data-visual="nova"] .sb-sec-tit { color: #a9bdd1; }
 /* ícone do menu: #7f90a6 dava 2,9:1 no ponto mais claro da luz do mouse (componente pede 3:1); #9fb2c8 dá ≥ 3,8:1 e continua mais quieto que o rótulo */

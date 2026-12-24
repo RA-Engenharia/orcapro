@@ -68,7 +68,8 @@
   function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
   function lsGet(k) { try { return global.localStorage ? global.localStorage.getItem(k) : null; } catch (e) { return null; } }
   function lsSet(k, v) { try { if (global.localStorage) { if (v == null) global.localStorage.removeItem(k); else global.localStorage.setItem(k, v); } } catch (e) {} }
-  function ico(nome, tam) {
+  function ico(nome, tam, id) {
+    if (global.IconesBim && global.IconesBim.get) { var sb = global.IconesBim.get(nome, tam || 15, id); if (sb) return sb; }
     try { if (global.Icones && global.Icones.get) { var s = global.Icones.get(nome, tam || 15); if (s) return s; } } catch (e) {}
     var t = tam || 15;
     return '<svg viewBox="0 0 16 16" width="' + t + '" height="' + t + '" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-width="1" d="M2.5 2.5h11v11h-11z"/></svg>';
@@ -244,7 +245,7 @@
     { nome: "Explodida", ids: ["explodir", "explodir-montar", "cotas-vivas"] },
     { nome: "Navegar", ids: ["home", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
     { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d"] },
-    { nome: "Estilo e projeção", ids: ["estilo", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] }
+    { nome: "Estilo e projeção", ids: ["estilo", "ceu", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] }
   ];
   var ABA_VISTA = [
     { nome: "Gráficos da vista", ids: ["modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
@@ -261,7 +262,7 @@
      Detalhar (é desenho 2D, junto da linha de detalhe e da nuvem), a Apresentação para a Vista e o Wood Frame para a Alvenaria */
   var ABA_FOLHAS = [
     { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },
-    { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote"] },
+    { nome: "Exportar", ids: ["exportar-dxf", "exportar-cad", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha"] },
     { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "nova-vista", "max-3d", "janela-3d", "navegador-org",
       "fx-interface"] }
   ];
@@ -296,7 +297,7 @@
   ];
   var ABA_ALVENARIA = [
     { nome: "Modulação", ids: ["conferir-modulacao"] },
-    { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alvenaria-assentada"] },
+    { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alv-estrutural", "alvenaria-assentada"] },
     { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] },
     /* rodada 8 (12/12/2026): o Wood Frame (js/woodframeui.js) é sistema de VEDAÇÃO, como a alvenaria e o Blocok — saiu da Folhas, que
        a 1440 px tinha 5 painéis só com o ícone */
@@ -542,8 +543,14 @@
 
   /* barra de acesso rápido: o padrão (o pedido do Rogério, nesta ordem) */
   var CHAVE_QA = "orcapro:bim:acesso-rapido:v1";
-  var QA_PADRAO = ["salvar-modelo", "fx-modificar", "desfazer", "refazer", "medir", "p7-cota-alinhada", "identificar-categoria", "p7-texto",
+  var QA_PADRAO = ["abrir-opbim", "salvar-modelo", "fx-modificar", "desfazer", "refazer", "plotar", "pdf-folha", "medir", "p7-cota-alinhada", "identificar-categoria", "p7-texto",
     "fx-vista-3d", "corte-2d", "fx-linhas-finas", "fx-fechar-inativas", "fx-alternar-janelas"];
+  /* ABRIR, PLOTAR e PDF chegaram em 23/12/2026. Quem já tinha personalizado a barra tem a lista DELE gravada no aparelho e nunca veria os três: entram uma
+     vez só (a marca fica gravada) — quem tirar depois não os vê voltar. Os dois da impressão ficam logo depois do Refazer, o lugar do padrão. */
+  var CHAVE_QA_NOVOS = "orcapro:bim:acesso-rapido:novos", QA_NOVOS_MARCA = "2026-12-23";
+  /* os grupos da barra (um fio fino entre eles, só desenho): arquivo · editar · saída · anotar · vistas */
+  var QA_GRUPO = { "abrir-opbim": 1, "salvar-modelo": 1, "fx-modificar": 2, "desfazer": 2, "refazer": 2, "plotar": 3, "pdf-folha": 3, "pdf-lote": 3, "medir": 4, "p7-cota-alinhada": 4, "identificar-categoria": 4, "p7-texto": 4,
+    "fx-vista-3d": 5, "corte-2d": 5, "fx-linhas-finas": 5, "fx-fechar-inativas": 5, "fx-alternar-janelas": 5 };
   /* ⚠ O QUE SAIU DA FITA NA ORGANIZAÇÃO DE 23/10/2026 (cada um fazia o MESMO que outro botão): quem tinha o id antigo na barra
      de acesso rápido (gravada por aparelho) passa para o botão que ficou — sem isso a barra do cliente perdia o Medir calada. */
   var QA_LEGADO = { "fx-medir": "medir", "fx-cota": "p7-cota-alinhada" };
@@ -918,7 +925,7 @@
       };
       a["fx-guia-vistas"] = function () {
         var st = self._vx(), g = G(); if (!st || !g || !g._bimVxLayout) return false;
-        st.lado = false; g._bimVxLayout();
+        st.lado = false; st.max = null; g._bimVxLayout();
         status("Vistas em guias: uma de cada vez (Vistas lado a lado volta à grade).");
         return true;
       };
@@ -1514,12 +1521,18 @@
         x = QA_LEGADO[x] || x;
         if (!vistos[x]) { vistos[x] = 1; out.push(x); }
       });
+      if (lsGet(CHAVE_QA_NOVOS) !== QA_NOVOS_MARCA) {
+        var depois = Math.max(out.indexOf("refazer"), out.indexOf("desfazer"), out.indexOf("salvar-modelo")) + 1;
+        ["plotar", "pdf-folha"].forEach(function (x) { if (!vistos[x]) out.splice(depois++, 0, x); });
+        if (!vistos["abrir-opbim"]) out.unshift("abrir-opbim");
+        lsSet(CHAVE_QA, JSON.stringify(out)); lsSet(CHAVE_QA_NOVOS, QA_NOVOS_MARCA);
+      }
       return out;
     },
     qaGravar: function (l) {
       var u = [], vistos = {};
       arr(l).forEach(function (x) { if (x && !vistos[x]) { vistos[x] = 1; u.push(x); } });
-      lsSet(CHAVE_QA, JSON.stringify(u));
+      lsSet(CHAVE_QA, JSON.stringify(u)); lsSet(CHAVE_QA_NOVOS, QA_NOVOS_MARCA);
       this._qaAssin = "";
       this.pintarQa();
       return u;
@@ -1538,7 +1551,7 @@
       if (qa) return qa;
       var nat = raiz.querySelector(".rv-titulo > .rv-qat"); if (!nat) return null;
       qa = d.createElement("div"); qa.className = "rv-qat rv-qa"; qa.setAttribute("role", "toolbar"); qa.setAttribute("aria-label", "Barra de acesso rápido");
-      nat.parentNode.insertBefore(qa, nat.nextSibling);
+      nat.parentNode.insertBefore(qa, nat);   /* antes de Pranchas/Cena/Prancha Viva (23/12/2026): o acesso rápido é o primeiro da linha, junto da marca */
       this._qaAssin = "";
       return qa;
     },
@@ -1553,7 +1566,11 @@
         /* os nativos voltam para a barra deles (escondidos) antes de remontar */
         Object.keys(QA_NATIVOS).forEach(function (id) { var b = raiz.querySelector('[data-rv-qat="' + id + '"]'); if (b && nat) { b.style.display = "none"; if (b.parentNode !== nat) nat.insertBefore(b, nat.querySelector(".rv-qat-pranchas")); } });
         qa.innerHTML = "";
+        var gAnt = 0;
         l.forEach(function (id) {
+          var gr = QA_GRUPO[id] || gAnt;
+          if (gAnt && gr !== gAnt) { var fio = d.createElement("i"); fio.className = "rv-qa-fio"; fio.setAttribute("aria-hidden", "true"); qa.appendChild(fio); }
+          gAnt = gr;
           if (QA_NATIVOS[id]) {
             var bn = raiz.querySelector('[data-rv-qat="' + id + '"]');
             if (bn) { bn.style.display = ""; bn.setAttribute("data-rv-qa", id); qa.appendChild(bn); }
@@ -1561,7 +1578,8 @@
           }
           var cm = r.comando(id);
           var b = d.createElement("button"); b.type = "button"; b.setAttribute("data-rv-qa", id);
-          b.innerHTML = ico(cm.icone || "quadrado", 15);
+          /* o mesmo ícone da fita: antes a barra pulava o desenho próprio do comando */
+          b.innerHTML = ico((global.Icones && global.Icones.deComando ? global.Icones.deComando(id, cm.icone) : cm.icone) || "quadrado", 16, id);
           b.setAttribute("aria-label", self._nome(id));
           b.onclick = function () { self.qaExecutar(id); };
           qa.appendChild(b);
@@ -1658,7 +1676,7 @@
       var tt = this._tt;
       if (!tt) { tt = d.createElement("div"); tt.className = "fx-tt"; tt.setAttribute("role", "tooltip"); this._tt = tt; }
       tt.innerHTML = '<div class="fx-tt-cab"><b>' + esc(nome) + "</b>" + (tec ? ' <kbd>' + esc(tec) + "</kbd>" : "") + "</div>" +
-        '<div class="fx-tt-corpo"><div class="fx-tt-ico">' + ico(cm ? (cm.icone || "quadrado") : (id === "desfazer" ? "voltar" : id === "refazer" ? "avancar" : "salvar"), 34) + "</div>" +
+        '<div class="fx-tt-corpo"><div class="fx-tt-ico">' + ico(cm ? (cm.icone || "quadrado") : (id === "desfazer" ? "voltar" : id === "refazer" ? "avancar" : "salvar"), 32, id) + "</div>" +
         "<div>" + esc(dica) + (dp && !dp.ok && dp.motivo ? '<div class="fx-tt-motivo">' + esc(dp.motivo) + (ALTERNATIVA[id] ? " " + esc(ALTERNATIVA[id]) : "") + "</div>" : "") + "</div></div>" +
         (b.getAttribute("data-rv-cmd") ? '<div class="fx-tt-pe">Botão direito: ' + (this.qaLista().indexOf(id) >= 0 ? "tirar da" : "pôr na") + " barra de acesso rápido</div>" : "");
       if (!tt.parentNode) d.body.appendChild(tt);

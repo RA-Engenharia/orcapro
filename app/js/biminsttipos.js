@@ -67,13 +67,19 @@
       ordem: ["Bacias", "Lavatórios e cubas", "Pias", "Tanques", "Chuveiros e duchas", "Mictórios", "Banheiras e bidês", "Ralos e caixas", "Metais e outros", "Outros aparelhos"]
     }
   };
+  /* 23/12/2026: conexão e acessório também abrem em cartões, com a FOTO DO CATÁLOGO e as mesmas prateleiras do menu da fita (js/hidgaleria.js) */
+  function HG() { return dep("HidGaleria", "./hidgaleria.js"); }
+  function qGaleria(cat, t) { return { cat: cat, material: t.material || "", tipo: t.tipoConexao || "", famId: cat === "conexao" ? "" : t.famId || "", sistema: t.sistema, nome: t.nome }; }
+  ["tubo", "conexao", "acessorio"].forEach(function (c) { GALERIA[c] = { prateleira: true }; });
+  function fotoTipo(q, padrao) { var G = HG(), f = null; try { f = G ? G.foto(q) : null; } catch (e) { f = null; } return f ? f.src : padrao; }
   function grupoGaleria(cat, t) {
     var g = GALERIA[cat]; if (!g) return "";
+    if (g.prateleira) { var G0 = HG(); return G0 ? (t._prat = G0.secao(qGaleria(cat, t))).nome : CATEGORIAS[cat]; }
     var s = norm(txt(t.familia) + " " + txt(t.nome) + " " + txt(t.famId));
     for (var i = 0; i < g.regras.length; i++) if (g.regras[i][1].test(s)) return g.regras[i][0];
     return "Outros aparelhos";
   }
-  function ordemGrupoGaleria(cat, nome) { var g = GALERIA[cat], i = g ? g.ordem.indexOf(nome) : -1; return i < 0 ? 999 : i; }
+  function ordemGrupoGaleria(cat, nome, t) { var g = GALERIA[cat]; if (g && g.prateleira) { var G1 = HG(); return G1 && t && t._prat ? G1.ordemSecao(cat, t._prat.id) : 999; } var i = g ? g.ordem.indexOf(nome) : -1; return i < 0 ? 999 : i; }
   /* CATEGORIAS DE OUTROS MÓDULOS (27/10/2026): Porta, Janela e Componente (js/bimarqtipos.js) usam o MESMO seletor e a MESMA lista
      (pesquisar, recentes, rodapé). O módulo registra { rotulo, catalogo(), contexto(esquema), aplicar(tipo, ctx), esquecer() }; as
      categorias dele NÃO entram em ORDEM_CAT (atalhos, testes de ícone e filtro de cálculo das instalações seguem iguais). */
@@ -135,7 +141,7 @@
       if (!M || !S || S.materiais.indexOf(t.material) < 0) { o.indisponivel = t.semMaterial || ("material " + t.material + " não existe no sistema " + t.sistema); o.cor = null; o.icone = null; return o; }
       if (t.pn && arr(M.pns).indexOf(t.pn) < 0) { o.indisponivel = "série PN" + t.pn + " fora das séries do material"; }
       o.cor = corMaterial(t.material, t.sistema);
-      o.icone = icone("tubo-" + t.material.replace(/_/g, "-"));
+      o.icone = fotoTipo({ cat: "tubo", material: t.material, tipo: "tubo" }, icone("tubo-" + t.material.replace(/_/g, "-")));
       return o;
     });
   }
@@ -147,7 +153,7 @@
       if (f.classe !== "conexao" || !CX_MAT[f.material] || !CX_TIPO[f.tipo]) return;
       var k = f.tipo + "|" + f.material; if (vistos[k]) return; vistos[k] = 1;
       out.push(marcar({ id: "conexao:" + f.tipo + ":" + f.material, cat: "conexao", nome: CX_MAT[f.material][0] + CX_TIPO[f.tipo] + " " + CX_MAT[f.material][1],
-                 familia: CATEGORIAS.conexao, tipoConexao: f.tipo, material: f.material, icone: icone(f.icone), cor: corMaterial(f.material, /esgoto|serie_r/.test(f.material) ? "esgoto" : "agua_fria") }, { id: "hid-conexao-" + f.tipo }, ""));
+                 familia: CATEGORIAS.conexao, tipoConexao: f.tipo, material: f.material, icone: fotoTipo({ cat: "conexao", material: f.material, tipo: f.tipo }, icone(f.icone)), cor: corMaterial(f.material, /esgoto|serie_r/.test(f.material) ? "esgoto" : "agua_fria") }, { id: "hid-conexao-" + f.tipo }, ""));
     });
     return out.sort(function (a, b) { return a.nome < b.nome ? -1 : 1; });
   }
@@ -161,7 +167,7 @@
   }
   function famTipos(f, cat, origem) {
     return arr(f.tipos).map(function (t) {
-      return marcar({ id: cat + ":" + f.id + ":" + t.id, cat: cat, nome: prefFam(f.id, cat) + f.nome + " : " + (t.nome || t.id), familia: f.nome, famId: f.id, tipoId: t.id, origem: origem, icone: icone(iconeFam(f.id)) }, f, t.id);
+      return marcar({ id: cat + ":" + f.id + ":" + t.id, cat: cat, nome: prefFam(f.id, cat) + f.nome + " : " + (t.nome || t.id), familia: f.nome, famId: f.id, tipoId: t.id, origem: origem, icone: fotoTipo({ famId: f.id, fabricante: txt(t.valores && t.valores.Fabricante) || "(sem marca)", codigo: txt(t.valores && t.valores.Codigo) }, icone(iconeFam(f.id))) }, f, t.id);
     });
   }
   /* as famílias do escritório (importadas do Revit) na lista da categoria do seletor. Não entram no cache do catálogo (a pessoa importa a
@@ -192,7 +198,7 @@
       var f = null; try { f = RA && RA.obter ? RA.obter(id, true) : null; } catch (e) { f = null; }
       var nome = f ? f.nome : id.replace(/^ra-/, "").replace(/-/g, " ");
       out.push(marcar({ id: "acessorio:" + id, cat: "acessorio", nome: "AF_" + nome.charAt(0).toUpperCase() + nome.slice(1) + " (no eixo do tubo)", familia: CATEGORIAS.acessorio, famId: id, tipoId: "", origem: "eixo",
-                 icone: icone("ac-" + id.replace(/^ra-/, "")) }, { id: id }, ""));
+                 icone: fotoTipo({ cat: "acessorio", tipo: id.replace(/^ra-/, "").replace(/-/g, "_"), variante: ({ "ra-registro-esfera": "soldavel", "ra-valvula-retencao": "bronze" })[id] || "acabamento" }, icone("ac-" + id.replace(/^ra-/, ""))) }, { id: id }, ""));
     });
     var H = HF(); if (H) H.todas().forEach(function (f) { if (f.categoria === "acessorio_tubo") out = out.concat(famTipos(f, "acessorio", "familia")); });
     return out;
@@ -203,7 +209,7 @@
     var I = BI(), out = [];
     Object.keys(PECAS_APARELHO).forEach(function (k) {
       var P = I && I.PECAS[k]; if (!P) return;
-      out.push(marcar({ id: "aparelho:peca:" + k, cat: "aparelho", nome: "ESG_" + P.nome + " (peça do traçado)", familia: CATEGORIAS.aparelho, peca: k, sistema: "esgoto", origem: "peca", icone: icone(PECAS_APARELHO[k]) }, { id: "hid-peca-" + k }, ""));
+      out.push(marcar({ id: "aparelho:peca:" + k, cat: "aparelho", nome: "ESG_" + P.nome + " (peça do traçado)", familia: CATEGORIAS.aparelho, peca: k, sistema: "esgoto", origem: "peca", icone: fotoTipo({ peca: k }, icone(PECAS_APARELHO[k])) }, { id: "hid-peca-" + k }, ""));
     });
     var H = HF(); if (H) H.todas().forEach(function (f) { if (f.categoria === "loucas" || f.categoria === "mobiliario" || FAM_APARELHO[f.id]) out = out.concat(famTipos(f, "aparelho", "familia")); });
     return out;
@@ -495,7 +501,7 @@
       if (abasDef && aba !== "todos") vis = vis.filter(function (t) { return t.grupoId === aba; });
       if (gal) {   /* o tipo de cada peça decide o grupo; dentro do grupo vale a ordem do catálogo */
         var ix = {}; vis.forEach(function (t, i) { ix[t.id] = i; t._gl = grupoGaleria(ctx.cat, t); });
-        vis = vis.slice().sort(function (a, b) { return (ordemGrupoGaleria(ctx.cat, a._gl) - ordemGrupoGaleria(ctx.cat, b._gl)) || (ix[a.id] - ix[b.id]); });
+        vis = vis.slice().sort(function (a, b) { return (ordemGrupoGaleria(ctx.cat, a._gl, a) - ordemGrupoGaleria(ctx.cat, b._gl, b)) || (ix[a.id] - ix[b.id]); });
       }
       var porO = {}, corte = vis.filter(function (t) { var o = gal ? t._gl : (t.grupo || t.origemFam || "x"); porO[o] = (porO[o] || 0) + 1; return porO[o] <= MAX_POR_ORIGEM; });
       var grupoAnt = null;

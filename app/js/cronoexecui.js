@@ -373,7 +373,7 @@
     ".cx-seg{display:inline-flex;gap:4px;flex-wrap:wrap;vertical-align:middle}" +
     ".cx-seg button{border:1px solid var(--linha,#c9d6e4);background:transparent;border-radius:var(--raio-ctl,8px);padding:6px 12px;font:inherit;font-size:13.5px;line-height:18px;font-weight:400;cursor:pointer;color:inherit}" +
     ".cx-seg button:not(.on):hover{background:var(--surface-2,#eef2f7);border-color:var(--linha-forte,#7e95aa)}" +
-    ".cx-seg button.on{background:var(--aco,#0d6ebd);border-color:var(--aco,#0d6ebd);color:#fff;font-weight:600}" +
+    ".cx-seg button.on{background:var(--aco,#0d6ebd);border-color:var(--aco,#0d6ebd);color:var(--sobre-aco,#fff);font-weight:600}" +
     ".cx-toggle{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--linha,#c9d6e4);background:transparent;color:inherit;border-radius:var(--raio-ctl,8px);padding:6px 12px 6px 6px;font:inherit;font-size:13.5px;line-height:18px;font-weight:400;cursor:pointer}" +
     /* ⚠ no dedo o segmentado e o interruptor seguem o alvo do `.btn` (40 px,
        app.css @media 820): eles não são `.btn` e a régua de 32 não chegaria lá */

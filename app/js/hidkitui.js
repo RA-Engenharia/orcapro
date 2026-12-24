@@ -29,6 +29,7 @@
   function lsGravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
   var PASSOS_TA = { inicio: 0.02, preparo: 0.15, fim: 0.85 };   /* planejarPassos: onde a barra está ao começar, ao terminar a leitura e ao começar o fechamento (apresentação) */   // hid:ok frações da barra de progresso (tela)
+  var CX_TIPOS = { tigre: 1, alvenaria: 1, premoldado: 1, pvc300: 1 };   /* as caixas de inspeção que o painel oferece (js/hidcigeo.js) */
   var U = {
     VERSAO: 1, MAX_AVISOS: 8,   // hid:ok quantos avisos o painel mostra (o resto fica no resultado)
     _vistos: null, _len: null, _ignorar: {}, _agendado: false, _ocupado: false, ultimo: null, perguntar: null,
@@ -39,14 +40,15 @@
     alturaVent: (function () { var v = parseFloat(lsLer(LSB + ":alturaVent", "")); return isFinite(v) && v > 0 ? v : null; })(),   /* VENTILAÇÃO: altura de saída do terminal acima do piso (m); vazio = o padrão do motor (+3,50) */   /* NÍVEL AUTOMÁTICO: o piso acabado padrão do projeto (m) */
     /* PENDÊNCIAS FINAIS (18/10/2026): o TIPO da caixa de inspeção da linha da rede — padrão a caixa de 0,60 m de alvenaria;
        pré-moldada de concreto; ou o dispositivo de PVC Ø 300 (a 8160 não o aceita na rede enterrada: fica a pendência) — e a tampa */
-    tipoCaixa: (function () { var v = lsLer(LSB + ":tipoCaixa", "alvenaria"); return v === "premoldado" || v === "pvc300" ? v : "alvenaria"; })(),
+    /* 23/12/2026 (o RT da RA: "sair o traçado automático já com a caixa de inspeção e caixa de gordura feita da Tigre"): o padrão é a TIGRE onde a norma aceita e alvenaria no resto, caixa por caixa */
+    tipoCaixa: (function () { var v = lsLer(LSB + ":tipoCaixa", "tigre"); return CX_TIPOS[v] ? v : "tigre"; })(),
     tampaCaixa: lsLer(LSB + ":tampaCaixa", "concreto") === "ferro" ? "ferro" : "concreto",
     /* B2b (06/11/2026): o LADO DA RUA / SAÍDA DO ESGOTO (z0 | x1 | z1 | x0, o lado da caixa envolvente — o mesmo parametros.ladoSaida do pluvial e
        do barrilete). Vazio = automático: o portão no muro da divisa, senão a porta externa (js/hidimplantacao.js ladoFrente) */
     /* ladoSaida: getter/setter no fim do arquivo (por empresa + usuário + obra, como o `ligado`) */
     parametros: function () { var p = { baldrameModo: U.modoBaldrame, tipoCaixa: U.tipoCaixa, tampa: U.tampaCaixa }; if (U.baldrameParam) p.baldrame = U.baldrameParam; if (U.pisoAcabado != null) p.pisoAcabado = U.pisoAcabado; if (U.alturaVent != null) p.alturaSaidaVentilacao = U.alturaVent; if (U.redeAutomatica === false) p.redeAutomatica = false; if (U.ladoSaida) p.ladoSaida = U.ladoSaida; return p; },
     definirCaixa: function (campo, valor) {
-      if (campo === "tipo" && (valor === "alvenaria" || valor === "premoldado" || valor === "pvc300")) { U.tipoCaixa = valor; lsGravar(LSB + ":tipoCaixa", valor); }
+      if (campo === "tipo" && CX_TIPOS[valor]) { U.tipoCaixa = valor; lsGravar(LSB + ":tipoCaixa", valor); }
       else if (campo === "tampa" && (valor === "concreto" || valor === "ferro")) { U.tampaCaixa = valor; lsGravar(LSB + ":tampaCaixa", valor); }
       else return null;
       var c = U._ctx(); if (!c) { U._redesenhar(); return null; }
@@ -1374,7 +1376,7 @@
       if (!inv.ok && typeof process !== "undefined" && process.env && process.env.HID_INV_LOG) console.error("INV-RECUSA: " + inv.falhas.map(function (f) { return f.texto; }).join(" | "));
       /* ⚠ O TRAÇADO NÃO TRAVA (22/12/2026, o Rogério: "travar o processo é a pior hipótese; tem que gerar, e se tiver erro, a opção de corrigir"). Substitui a recusa de
          21/12: a falta que o motor não resolveu vai NOMEADA no topo do cartão e nas pendências (com Mostrar no 3D), o plano sai marcado `incompleto` e o resto do projeto
-         é entregue. A outra metade da regra continua: nunca aparece como pronto (o cartão diz INCOMPLETO e as pranchas/memorial seguem com o NÃO LIBERADO do cálculo). */
+         é entregue. A outra metade da regra continua: nunca aparece como pronto (o cartão diz INCOMPLETO e a tela das pranchas e o memorial seguem listando o erro do cálculo). */
       if (!inv.ok) inv.falhas.slice().reverse().forEach(function (f) { pendencias.unshift({ chave: f.chave, texto: "A corrigir: " + f.texto, elementos: arr(f.elementos) }); });
       /* ⚠ TAMBÉM É INCOMPLETO (22/12/2026): o esgoto que saiu PARCIAL e a ponta solta. O banheiro do Rogério tinha "ESGOTO NÃO TRAÇADO" e 4 pontas soltas e
          o cartão não dizia INCOMPLETO, porque os invariantes só olham o que foi traçado. */
@@ -2294,8 +2296,9 @@
            '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Viga baldrame: <button class="btn sm' + (U.modoBaldrame === "por_baixo" ? "" : " ghost") + '" data-hid="kit-bald-por_baixo" aria-pressed="' + (U.modoBaldrame === "por_baixo") + '">Passar por baixo (padrão)</button>' +
            '<button class="btn sm' + (U.modoBaldrame === "atravessar" ? "" : " ghost") + '" data-hid="kit-bald-atravessar" aria-pressed="' + (U.modoBaldrame === "atravessar") + '">Atravessar com tubo-camisa</button></div>' +
            '<div data-hid="kit-caixa" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">Caixa de inspeção: ' +
-             [["alvenaria", "Alvenaria 0,60 m (padrão)"], ["premoldado", "Pré-moldada 0,60 m"], ["pvc300", "Dispositivo PVC Ø 300"]].map(function (t) { return '<button class="btn sm' + (U.tipoCaixa === t[0] ? "" : " ghost") + '" data-hid="kit-cx-tipo-' + t[0] + '" aria-pressed="' + (U.tipoCaixa === t[0]) + '"' + (t[0] === "pvc300" ? ' title="A NBR 8160 não aceita o dispositivo de PVC na rede enterrada (pede caixa de 0,60 m ou PV): a pendência fica, com o Corrigir"' : "") + ">" + esc(t[1]) + "</button>"; }).join("") +
+             [["tigre", "Tigre DN 100 (padrão)"], ["alvenaria", "Alvenaria 0,60 m"], ["premoldado", "Pré-moldada 0,60 m"], ["pvc300", "Dispositivo PVC Ø 300"]].map(function (t) { return '<button class="btn sm' + (U.tipoCaixa === t[0] ? "" : " ghost") + '" data-hid="kit-cx-tipo-' + t[0] + '" aria-pressed="' + (U.tipoCaixa === t[0]) + '"' + (t[0] === "pvc300" ? ' title="A NBR 8160 não aceita o dispositivo de PVC na rede enterrada (pede caixa de 0,60 m ou PV): a pendência fica, com o Corrigir"' : t[0] === "tigre" ? ' title="Caixa de inspeção Tigre onde chega um tubo só; onde a rede liga dois ou mais tubos, ou passa de 1,00 m de fundo, a NBR 8160 pede caixa de 0,60 m: sai de alvenaria e o motivo aparece"' : "") + ">" + esc(t[1]) + "</button>"; }).join("") +
              (U.tipoCaixa === "pvc300" ? "" : ' · tampa: ' + [["concreto", "Concreto"], ["ferro", "Ferro fundido"]].map(function (t) { return '<button class="btn sm' + (U.tampaCaixa === t[0] ? "" : " ghost") + '" data-hid="kit-cx-tampa-' + t[0] + '" aria-pressed="' + (U.tampaCaixa === t[0]) + '">' + esc(t[1]) + "</button>"; }).join("")) + "</div>" +
+           '<div class="muted" style="margin-top:2px">Caixa de gordura: Tigre DN 100, 18 litros (atende 1 cozinha). ' + (U.tipoCaixa === "tigre" ? "Na inspeção, onde a NBR 8160 não aceita a da Tigre sai a de alvenaria (com a tampa ao lado)." : "") + "</div>" +
            '<div class="muted" style="margin-top:4px">Sem viga no modelo estrutural, a viga sob as paredes do térreo (m): altura <input data-hid-campo="kit:bald:altura" size="4" value="' + esc(fmtB(bp.altura)) + '"> largura <input data-hid-campo="kit:bald:largura" size="4" value="' + esc(fmtB(bp.largura)) + '"> topo em relação ao piso <input data-hid-campo="kit:bald:topo" size="4" value="' + esc(fmtB(bp.topo)) + '"></div></div>';
       /* NÍVEL AUTOMÁTICO (js/hidnivel.js) */
       h += '<div data-hid="kit-nivel" style="margin:8px 0 4px;font-size:12px"><b>Nível automático</b> <span class="muted">— a tampa/grelha de caixas e ralos fica no piso acabado do ponto: piso/contrapiso modelado, laje do IFC importado, terreno ou calçada; sem nada disso, o nível + o piso acabado padrão:</span> <input data-hid-campo="kit:piso:acabado" size="4" value="' + esc(U.pisoAcabado == null ? "" : String(U.pisoAcabado).replace(".", ",")) + '"> m</div>';

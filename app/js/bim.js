@@ -1062,17 +1062,30 @@ function montar(host, opts) {
   var fill = new THREE.DirectionalLight(luzNum(0xbfd8ee), 0.35); fill.position.set(-40, 25, -30); scene.add(fill); // luz de preenchimento (sombra menos chapada)
   /* GRADE QUIETA (13/11/2026): cinza neutro de baixa opacidade, igual nos dois temas — a azulada de antes pesava mais que o modelo */
   var grid = new THREE.GridHelper(200, 40, 0x6b7685, 0x8d97a3); grid.material.opacity = .28; grid.material.transparent = true; scene.add(grid);
-  /* ---- FUNDO (Padrão | Branco | Preto) e GRADE do 3D (27/10/2026, js/bimfundo.js) ----
+  /* ---- FUNDO (Padrão | Céu com nuvens | Fim de tarde | Branco | Preto) e GRADE do 3D (27/10/2026, js/bimfundo.js) ----
      Padrão = cena transparente sobre o fundo do tema (+ céu físico quando há sol). Branco/Preto = cor lisa na cena E no contêiner,
      sem céu; luz, sombra e sRGB não mudam (só o fundo). A preferência vale ao reabrir (localStorage, por pessoa e aparelho). */
   var fundoPref = (typeof BimFundo !== 'undefined') ? BimFundo.ler() : { fundo: 'padrao', grade: null };
+  /* CÉU (24/12/2026): a malha só fica visível DENTRO de desenharComCeu — a vista na tela, a vista extra e a foto da vista. ⚠ Não
+     deixar visível na cena: as fotos de prancha, plano de içamento e miniatura desenham a mesma cena e sairiam com nuvem atrás do desenho técnico */
+  var ceuMalha = null;
+  function desenharComCeu(rnd, cam) {
+    var on = !!ceuMalha && !!BimFundo.ceu(fundoPref.fundo) && !(renderer.xr && renderer.xr.isPresenting);
+    if (on) ceuMalha.visible = true;
+    try { rnd.render(scene, cam); } finally { if (on) ceuMalha.visible = false; }
+  }
   function fundoAplicar() {
     var m = fundoPref.fundo, c = BimFundo.cor(m);
+    if (BimFundo.ceu(m)) {
+      if (!ceuMalha) { ceuMalha = BimFundo.criarCeu(THREE, function () { if (S) S._sujoEm = performance.now(); }); scene.add(ceuMalha); }
+      ceuMalha.userData.definir(m);
+    }
     scene.background = c === null ? null : new THREE.Color(c);
     var h = (S && S.host) || host, css = BimFundo.css(m);
     if (css) h.style.background = css;
     else if (S && S._aplicarTema) S._aplicarTema();
-    grid.visible = BimFundo.gradeEfetiva(fundoPref.grade);
+    grid.visible = BimFundo.gradeEfetiva(fundoPref.grade, m);
+    if (S) S._sujoEm = performance.now();
     if (typeof icLocalMundo !== 'undefined' && icLocalMundo) { var cu = icLocalMundo.getObjectByName('local-ceu'); if (cu) cu.visible = m === 'padrao'; }
     /* o contorno escuro do estilo desenho some no preto: nele fica claro */
     if (typeof estiloD !== 'undefined' && estiloD && estiloD.matLinha) estiloD.matLinha.color.setHex(BimFundo.contorno(m, 0x111111));
@@ -1179,7 +1192,7 @@ function montar(host, opts) {
   S.trava = trava;
   var travaChip = document.createElement('button');
   travaChip.type = 'button'; travaChip.setAttribute('data-bim', 'trava');
-  travaChip.style.cssText = 'position:absolute;left:10px;top:' + ((opts.topoReservado || 0) + 10) + 'px;z-index:21;display:none;border:0;border-radius:16px;padding:6px 12px;font:600 12px var(--fonte,system-ui),sans-serif;color:#fff;background:var(--aco,#2d6a9c);box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;touch-action:manipulation';
+  travaChip.style.cssText = 'position:absolute;left:10px;top:' + ((opts.topoReservado || 0) + 10) + 'px;z-index:21;display:none;border:0;border-radius:16px;padding:6px 12px;font:600 12px var(--fonte,system-ui),sans-serif;color:var(--sobre-aco,#fff);background:var(--aco,#2d6a9c);box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;touch-action:manipulation';
   host.appendChild(travaChip); S.travaChip = travaChip;   /* ⚠ e entra na lista do RE-HOME, lá em cima */
   travaChip.addEventListener('click', function (e) { e.stopPropagation(); setTrava(false); });
   function orbitaPode() { return !trava.on && !fly.on && !(S.lupa && S.lupa.on) && !(S.xr && S.xr.on); }
@@ -1370,7 +1383,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* ⚠ a vista principal ESCONDIDA (outra aba de vista na frente) não desenha:
        seria o dobro de GPU para um canvas que ninguém vê */
     if (!S._principalOculta && desenhar) {
-      renderer.render(scene, camera);
+      desenharComCeu(renderer, camera);
       if (S._cxMain) S._cxMain.desenhar(renderer, camera);
     }
     if (S._renderVistas && desenhar) S._renderVistas(dt);
@@ -2113,12 +2126,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
          só os botões, quando visíveis */
       '.bim-vcube:hover .bim-vcube-ctl,.bim-vcube.sobre .bim-vcube-ctl,.bim-vcube.toque .bim-vcube-ctl{opacity:1}' +
       '.bim-vcube:hover .bim-vcube-ctl>*,.bim-vcube.sobre .bim-vcube-ctl>*,.bim-vcube.toque .bim-vcube-ctl>*{pointer-events:auto}' +
-      '.bim-vcube-ctl button{position:absolute;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:rgba(15,39,64,.72);color:#bfffd6;cursor:pointer;display:flex;align-items:center;justify-content:center}' +
+      '.bim-vcube-ctl button{position:absolute;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:rgba(10,29,57,.72);color:#bfffd6;cursor:pointer;display:flex;align-items:center;justify-content:center}' +
       '.bim-vcube-ctl button:hover{background:#1f9d55;color:#fff}' +
-      '.bim-vcube-ctl select{position:absolute;left:0;top:83px;width:36px;height:18px;font-size:10px;border-radius:5px;border:1px solid #2e6f9e;background:rgba(15,39,64,.85);color:#dbe8f5;padding:0 2px}' +
-      '.bim-vcube-angulo{position:absolute;right:100px;top:0;display:none;pointer-events:auto;background:rgba(15,39,64,.95);border:1px solid #2e6f9e;border-radius:8px;padding:6px 8px;color:#dbe8f5;font-size:11px;white-space:nowrap;z-index:6}' +
+      '.bim-vcube-ctl select{position:absolute;left:0;top:83px;width:36px;height:18px;font-size:10px;border-radius:5px;border:1px solid #3a88ff;background:rgba(10,29,57,.85);color:#dbe8f5;padding:0 2px}' +
+      '.bim-vcube-angulo{position:absolute;right:100px;top:0;display:none;pointer-events:auto;background:rgba(10,29,57,.95);border:1px solid #3a88ff;border-radius:8px;padding:6px 8px;color:#dbe8f5;font-size:11px;white-space:nowrap;z-index:6}' +
       '.bim-vcube-angulo.aberto{display:block}' +
-      '.bim-vcube-angulo input{width:44px;font-size:11px;margin:0 4px 0 2px;background:#0f2740;color:#fff;border:1px solid #2e6f9e;border-radius:4px}' +
+      '.bim-vcube-angulo input{width:44px;font-size:11px;margin:0 4px 0 2px;background:#0a1d39;color:#fff;border:1px solid #3a88ff;border-radius:4px}' +
       '.bim-vcube-menu{position:fixed;z-index:80;min-width:230px;background:#fff;color:#1a1a1a;border:1px solid #b4b4b4;box-shadow:0 6px 18px rgba(0,0,0,.22);padding:4px 0;font:12px "Segoe UI",system-ui,sans-serif}' +
       '.bim-vcube-menu div{padding:5px 14px 5px 26px;cursor:pointer;white-space:nowrap;position:relative}' +
       '.bim-vcube-menu div:hover{background:#d8e6f2}' +
@@ -2690,7 +2703,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      A folha manda a geometria pronta (o.volumes = [{ tipo, pos, idx, linhas }], metros, mundo) e eles são desenhados ANTES da instalação:
      tubo e conexão ficam sempre por cima, na cor cheia (com a mesma profundidade a parede lavava a cor do tubo embutido). Nada disso entra na cena do modelo. */
   /* parede (DET - LAVABO da folha-modelo): face quase branca, ESPESSURA (topo e pontas) em creme claro e todas as arestas em linha creme, inclusive as de trás */
-  var ESTILO_VOL = { parede: [0xfdfaf5, 0.35, 0xe6c9a3], borda: [0xfaeddc, 0.32, 0xe6c9a3], piso: [0xfdfaf5, 0.2, 0xefdfc8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.55, 0x6f757b], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
+  var ESTILO_VOL = { parede: [0xfdfaf5, 0.35, 0xe6c9a3], borda: [0xfaeddc, 0.32, 0xe6c9a3], piso: [0xfdfaf5, 0.2, 0xefdfc8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
   function desenharVolumes(vols, cam, W) {
     var px = (cam.right - cam.left) / (W || 2200), eR = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(px), eU = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(px);
     var sc = new THREE.Scene(), lixo = [], ac = renderer.autoClear, pl = renderer.clippingPlanes;
@@ -2738,7 +2751,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
          piso (acab-pisos), fases e ambientes 2D — e o semArquitetura só olhava as malhas do modelo. Na foto da prancha eles ficam ocultos (a arquitetura é o contorno desenhado pela folha). */
       if (o.semArquitetura || o.soLinhas) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } });
         /* a GRADE DE EIXOS (linha azul tracejada e bolinha) é da tela: fica solta na cena, fora do modelo, e saía na folha de esgoto como um tubo fino azul (22/12/2026) */
-        if (o.soInstalacao) (edit.b2objs || []).forEach(function (g1) { if (g1.userData && g1.userData.eixoId != null && g1.visible !== false) { bk.grp.push([g1, g1.visible]); g1.visible = false; } }); }
+        if (o.soInstalacao) (edit.b2objs || []).forEach(function (g1) { if (g1.userData && g1.userData.eixoId != null && g1.visible !== false) { bk.grp.push([g1, g1.visible]); g1.visible = false; } });
+        /* 23/12/2026: as COTAS E LINHAS DE TELA soltas na cena (fora do modelo) saíam como riscos azuis sem número em toda folha do hidro (visto num projeto real: planta, isométrico e detalhe).
+           O desenho da folha é do gerador; linha e texto que não são filhos de peça do modelo não entram na foto. As arestas da foto nascem DENTRO das malhas e ficam. */
+        (function soltas(g2) { (g2.children || []).forEach(function (q) { if (q === modelRoot) return; if ((q.isLine || q.isSprite) && q.visible !== false) { bk.grp.push([q, q.visible]); q.visible = false; } else soltas(q); }); })(scene); }
       var mn = o.min, mx = o.max;
       /* ⚠ O ISOLAR / OCULTAR E O MEIO-TOM SÃO SÓ DA TELA (rodada 3 do Hidro, 02/12/2026, achado A3): a foto da prancha lê as malhas que a tela mostra — com um tubo isolado ela saía só com o
          tubo (a tinta caía), com o Isolar sistema a arquitetura saía em meio-tom. Aqui o Isolar acende (selOcSuspender) e o meio-tom desliga SÓ durante a foto; tudo volta no finally.
@@ -2790,6 +2806,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };   /* tons FORTES: a luz de cima clareava ("muito apagado", 14/11) */   /* 15/11/2026 (HID-R00 59): "já está muito transparente" — meio-tom e louça 0,6 (antes 0,3/0,28) */
         /* CONEXÃO EM CINZA COM CONTORNO (folha-modelo de 23/12/2026): a cor diz o sistema no TUBO; a conexão é cinza e cheia em todos eles */
         if (o.corConexao) { var cC = parseInt(String(o.corConexao).slice(1), 16); ['cx', 'cxE', 'cxV', 'cxQ'].forEach(function (k0) { MAT[k0].dispose(); MAT[k0] = mF(cC, 1, true, true); }); }
+        /* CAIXA TRANSPARENTE (23/12/2026: "não como está em verde aí; deixa uma transparência, porque como ela é grande está chamando muito destaque"): caixa de inspeção, de gordura, sifonada e ralo não
+           saem na cor do sistema. São um véu cinza com contorno claro, sem escrever profundidade: o tubo que entra nelas continua verde e aparece por dentro. A de inspeção, que é a maior, é a mais leve. */
+        MAT.cxGrande = mF(0xc3c8cd, 0.22); MAT.cxPequena = mF(0xc3c8cd, 0.45); MAT.ctrCx = new THREE.LineBasicMaterial({ color: 0x9aa0a6, transparent: false, opacity: 1 });
         /* 17/11/2026 (o Rogério, print do ES - Banho Social e da Caixa d'água: "nada de preenchimento cinza translúcido; o piso esconde tubo e conexão"): com o.soLinhas a arquitetura e o
            contexto (parede, piso, laje, louça, outro sistema) NÃO têm preenchimento nem escrevem profundidade — só as ARESTAS, em cinza bem claro, desenhadas ANTES e sem teste de
            profundidade: tubo, conexão e registro (do sistema da folha) ficam sempre por cima. Móvel que não é aparelho hidráulico fica fora. */
@@ -2833,16 +2852,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           return opacos[mat.uuid];
         };
         /* o CONTORNO da peça: aresta escura, SÓLIDA e opaca (alfa 1), filha da malha; sai no finally */
-        var contorno = function (m) {
+        var contorno = function (m, mat) {
           try {
             if (!m.geometry || m.userData._ctrFoto) return;
             if (!MAT.ctr) MAT.ctr = new THREE.LineBasicMaterial({ color: 0x1b1b1b, transparent: false, opacity: 1 });
-            var e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), MAT.ctr); e.userData._ctrFoto = true; e.renderOrder = 2; m.add(e);
+            var e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), mat || MAT.ctr); e.userData._ctrFoto = true; e.renderOrder = 2; m.add(e);
             (bk.ctr = bk.ctr || []).push([m, e]); window.__focoDiag.nContorno = (window.__focoDiag.nContorno || 0) + 1;
           } catch (_) { /* malha sem geometria de aresta: fica sem contorno */ }
         };
+        /* ⚠ A CAIXA CORTADA PELA BORDA DA VISTA (23/12/2026, folha por ambiente): a caixa de inspeção do vizinho, com o centro FORA do recorte, entrava só por uma fatia e saía
+           como uma placa verde solta. Peça de rede com o centro fora do recorte não entra: a folha já escreve "Vai para a caixa de inspeção". A de dentro sai inteira como antes. */
+        var foraVista = {}, cxPeca = {}, ehPecaVista = function (ud) { return !!(ud && (ud.instPapel === 'peca' || (ud.instFam && !ud.instPapel))); };
+        if (o.semArquitetura || o.soLinhas) {
+          todasMalhas(function (m) { if (!m.isMesh || !ehPecaVista(m.userData)) return; var u = m.userData.mid + ':' + m.userData.expressID; try { (cxPeca[u] = cxPeca[u] || new THREE.Box3()).expandByObject(m); } catch (_) {} });
+          Object.keys(cxPeca).forEach(function (u) { var b = cxPeca[u]; if (b.isEmpty()) return; var c = b.getCenter(_V3(0, 0, 0)); if (c.x < mn[0] || c.x > mx[0] || c.z < mn[2] || c.z > mx[2]) foraVista[u] = 1; });
+        }
+        window.__focoDiag.nForaVista = 0;
         todasMalhas(function (m) {
           if (!m.isMesh) return; var k = sisFoto(m);
+          if (k !== 'outros' && ehPecaVista(m.userData) && foraVista[m.userData.mid + ':' + m.userData.expressID]) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; window.__focoDiag.nForaVista++; return; }
           if (k === 'outros' && (m.userData.instPapel === 'conexao' || m.userData.instPapel === 'pontoAgua')) { var ko = orfaDe(m); if (ko) { k = ko; window.__focoDiag.orfas++; } }   /* a conexão sem sistema no nome: o sistema vem da rede (instSis) */   /* 'outros' (louça, arquitetura) também passa: a louça translúcida e a arquitetura escondida dependem disso */
           if (k === 'outros' && (m.userData.instPapel === 'acessorio' || m.userData.instPapel === 'peca')) { var ko2 = orfaDe(m); if (ko2) { k = ko2; window.__focoDiag.orfas++; } }   /* registro/válvula/caixa sem sistema: o do tubo em que encosta */
           /* soSistema: a peça de instalação que ficou SEM sistema (a curva DN 100 da bacia, o ralo, a caixa sifonada — a bolsa deixa o centro a mais de 3 cm
@@ -2909,6 +2937,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           /* ESGOTO/VENTILAÇÃO: a conexão (joelho, junção, luva, TE...) sai BRANCA (PVC esgoto série normal), o tubo segue verde */
           if (esg && focE && k === 'ventilacao' && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxV; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
           if (esg && focE && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxE; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
+          if (esg && focE && pp === 'peca') { bk.trocas.push([m, m.material]); m.material = m.userData.instPeca === 'caixa_inspecao' ? MAT.cxGrande : MAT.cxPequena; contorno(m, MAT.ctrCx); window.__focoDiag.nCaixaTransl = (window.__focoDiag.nCaixaTransl || 0) + 1; return; }
           /* PLANTA DE ÁGUA FRIA (15/11/2026, auditoria do PDF real: "o esgoto fantasma cinza pesado confunde"): no modo AF (foco só água) o esgoto/ventilação sai em cinza
            MUITO claro, opacidade 0,25 e SEM escrever profundidade — o tubo de AF e as conexões aparecem por cima, nada é escondido */
         if (esg && focA && !focE && o.soLinhas) { soLinha(m); return; }
@@ -3006,7 +3035,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (m != null) { fundoPref.fundo = BimFundo.modo(m); if (fundoSalvo) fundoSalvo.fundo = fundoPref.fundo; BimFundo.gravar(fundoSalvo || fundoPref); fundoAplicar(); }
     return fundoPref.fundo;
   };
-  S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
+  S._desenharComCeu = desenharComCeu;
+  S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoPref.fundo), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
   S._ortoEstado = function () { return ortoMain.on; };
   S._camPlanos = function () { return { near: camera.near, far: camera.far, fov: camera.fov }; };
   S._irInicio = function () { irInicio(camera, orbit, function (p, t) { voarCam(p, t, 0.6); }); };
@@ -3150,12 +3180,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
          oculta tira o tom ACES e pinta o fundo de branco também aqui — sem
          isto a aba lado a lado ficava com faces cinza num fundo escuro */
       if (v.renderer.toneMapping !== renderer.toneMapping) { v.renderer.toneMapping = renderer.toneMapping; }
-      var fb = !!(S._linhaOn && S._linhaOn());
-      if (v._fundoBranco !== fb) { v._fundoBranco = fb; v.cont.style.background = fb ? '#fff' : ''; }
+      /* 23/12/2026: o fundo é o MESMO da vista {3D} principal (linha oculta, tema, Branco/Preto escolhido). Antes só a linha oculta era copiada: lado a
+         lado, no escuro, a {3D} saía quase preta e a {3D} 2 cinza, como se fossem dois modelos */
+      var fb = (S.host || host).style.background;
+      if (v._fundoVisto !== fb) { v._fundoVisto = fb; v.cont.style.background = fb; }
       var envP = scene.environment; scene.environment = v.env;
       var tr = null;
       try { catAjustarVista(v); } catch (_) {}   /* CORES POR CATEGORIA: a cor e as categorias escondidas são DESTA vista */
-      try { if (v.est) tr = trocasDaVista(v); v.renderer.render(scene, v.camera); v.cx.desenhar(v.renderer, v.camera); } catch (_) {}
+      try { if (v.est) tr = trocasDaVista(v); desenharComCeu(v.renderer, v.camera); v.cx.desenhar(v.renderer, v.camera); } catch (_) {}
       finally { if (tr) desfazerTrocas(tr); }
       scene.environment = envP;
       v.cubo.atualizar();
@@ -3450,6 +3482,22 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return { n: h.length, r: [r.left, r.top, r.width, r.height], cam: v.camera.position.toArray(), m: [m.x, m.y], fov: v.camera.fov, asp: v.camera.aspect };
   };
   S._ortoVista = function (id, on) { var v = S.vistas[id]; if (!v || !v.orbit) return false; aplicarOrto(v.camera, v.orbit, !!on, v.orto); return v.orto.on; };
+  /* ESCALA DA VISTA ORTOGONAL (23/12/2026, barra de cada vista: js/bimvistacab.js). Na ortogonal o que manda no tamanho é a
+     distância da câmera ao alvo (abertura mínima, ver aplicarOrto): a escala sai da altura visível do modelo dividida pela altura
+     da vista na tela (96 px por polegada, a régua do navegador). Pedir uma escala só aproxima ou afasta a câmera DESTA vista;
+     o modelo e as outras vistas não mudam. Em perspectiva não há escala: devolve null. */
+  S._escalaOrto = function (id, n) {
+    var v = id === '3d' ? { camera: camera, orbit: orbit, orto: ortoMain, el: S.renderer.domElement } : S.vistas[id];
+    if (!v || !v.orbit || !v.orto || !v.orto.on) return null;
+    var el = v.el || v.cont, hpx = el ? el.clientHeight : 0; if (!hpx) return null;
+    var tg = 2 * Math.tan(v.camera.fov * Math.PI / 360), hm = hpx * 0.0254 / 96;
+    if (n > 0) {
+      var dir = v.camera.position.clone().sub(v.orbit.target).normalize();
+      v.camera.position.copy(v.orbit.target).add(dir.multiplyScalar(n * hm / tg));
+      v.orbit.update(); ajustarPlanosOrto(v.camera, v.orbit, v.orto);
+    }
+    return v.camera.position.distanceTo(v.orbit.target) * tg / hm;
+  };
 
 
   /* =================================================================
@@ -6257,7 +6305,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       camera.aspect = W / H; camera.updateProjectionMatrix();
       renderer.setScissorTest(false); renderer.setViewport(0, 0, W * ss, H * ss);
       var g3NaFoto = icG3G.visible && icG3G.children.length > 0;
-      renderer.render(scene, camera);
+      desenharComCeu(renderer, camera);
       var mapaOk = !!(dir.shadow.map && dir.shadow.map.texture);
       var c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
       var x2 = c2.getContext('2d'); x2.fillStyle = BimFundo.css(fundoPref.fundo) || '#eef2f6'; x2.fillRect(0, 0, W, H);   // sem céu, o fundo do 3D é transparente
@@ -9475,7 +9523,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     pecas.forEach(function (x) { var k = x.p.subsistema || x.p.disciplina || 'sem classificação'; subs[k] = (subs[k] || 0) + x.p.n; });
     var chips = Object.keys(subs).sort(function (a, b) { return subs[b] - subs[a]; }).map(function (k) {
       var on = reqEstado.filtro === k;
-      return '<button class="btn sm" data-rq-sub="' + esc(k) + '"' + (on ? ' style="background:#2e6f9e;color:#fff"' : '') + '>' + esc(k) + ' <b>' + subs[k] + '</b></button>';
+      return '<button class="btn sm" data-rq-sub="' + esc(k) + '"' + (on ? ' style="background:var(--aco);color:var(--sobre-aco)"' : '') + '>' + esc(k) + ' <b>' + subs[k] + '</b></button>';
     }).join(' ');
 
     /* ⚠ FILTRO DE COMPRA — tubo, conexão, louça, registro. O de cima recorta
@@ -9485,7 +9533,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     pecas.forEach(function (x) { var g = x.p.grupo || 'outros'; grupos[g] = (grupos[g] || 0) + x.p.n; });
     var chipsG = Object.keys(grupos).sort(function (a, b) { return grupos[b] - grupos[a]; }).map(function (g) {
       var on = reqEstado.grupo === g;
-      return '<button class="btn sm" data-rq-grp="' + esc(g) + '"' + (on ? ' style="background:#2e6f9e;color:#fff"' : '') + '>' +
+      return '<button class="btn sm" data-rq-grp="' + esc(g) + '"' + (on ? ' style="background:var(--aco);color:var(--sobre-aco)"' : '') + '>' +
         esc(BimPeca.rotuloGrupo ? BimPeca.rotuloGrupo(g) : g) + ' <b>' + grupos[g] + '</b></button>';
     }).join(' ');
 
@@ -9642,7 +9690,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           'Preencher a Descrição do tipo no Revit (o nome comercial) melhora o encontro com a base.</div>';
       })() +
       '<div style="display:flex;gap:4px;flex-wrap:wrap">' +
-        '<button class="btn sm" data-rq-sub=""' + (reqEstado.filtro ? '' : ' style="background:#2e6f9e;color:#fff"') + '>tudo</button>' + chips + '</div>' +
+        '<button class="btn sm" data-rq-sub=""' + (reqEstado.filtro ? '' : ' style="background:var(--aco);color:var(--sobre-aco)"') + '>tudo</button>' + chips + '</div>' +
       /* ⚠ DUAS RÉGUAS DIFERENTES, e por isso duas linhas de chips: a de cima
          recorta por SISTEMA (água fria, esgoto), esta recorta por BALCÃO
          (tubo, conexão, louça, registro). Misturar as duas numa fila só faria
@@ -9650,7 +9698,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
          e elas se COMBINAM: dá para ver só as conexões de esgoto. */
       '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' +
         '<span style="color:#6b7a8a;font-size:11px">comprar:</span>' +
-        '<button class="btn sm" data-rq-grp=""' + (reqEstado.grupo ? '' : ' style="background:#2e6f9e;color:#fff"') + '>tudo</button>' + chipsG + '</div>' +
+        '<button class="btn sm" data-rq-grp=""' + (reqEstado.grupo ? '' : ' style="background:var(--aco);color:var(--sobre-aco)"') + '>tudo</button>' + chipsG + '</div>' +
       '<table style="width:100%;border-collapse:collapse;font-size:11.5px"><tbody>' + linhas + '</tbody></table>' +
       /* ATENÇÃO: o aviso do total parcial nasce aqui e segue para a requisição: ela
          dispara aprovação POR VALOR, e item sem preço puxa o total para baixo
@@ -13564,7 +13612,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     try {
       if (fundo) scene.background = new THREE.Color(fundo);
       if (_selLn) _selLn.visible = false;
-      renderer.render(scene, camera);
+      if (fundo) renderer.render(scene, camera); else desenharComCeu(renderer, camera);   /* sem cor pedida é a vista como está (vídeo, tour): com o céu dela */
     } catch (e) { return null; }
     finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
     /* ⚠ o canvas de DESENHO (revisão de 23/10/2026): depois do renderer novo o `renderer.domElement` é o canvas dos
@@ -13642,7 +13690,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       camera.fov = fov; camera.aspect = asp; camera.updateProjectionMatrix();
       renderer.setPixelRatio(pr);
       if (S._resize) S._resize();
-      try { renderer.render(scene, camera); } catch (e2) {}
+      try { desenharComCeu(renderer, camera); } catch (e2) {}
     }
     return out;
   }
@@ -13653,10 +13701,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var prevBg = scene.background, url;
     var vLn = _selLn ? _selLn.visible : null; // o contorno verde de seleção é overlay de UI: não sai no PNG entregável
     try {
-      scene.background = new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33)); // fundo escolhido manda; estilo desenho: foto sai no branco
+      scene.background = BimFundo.ceu(fundoPref.fundo) ? null : new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33)); // fundo escolhido manda (o céu também sai na foto); estilo desenho: foto sai no branco
       if (_selLn) _selLn.visible = false;
       try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}   /* ⚠ agregação adiada pela edição na planta: a foto nunca sai com o mesclado velho */
-      renderer.render(scene, camera);
+      desenharComCeu(renderer, camera);
       url = cvDesenho().toDataURL('image/png');
     } catch (_) { url = null; } finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
     if (!url) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('camera', 15) : '') + ' Não consegui capturar a imagem.'); return null; }
@@ -13763,7 +13811,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         }
       }
       var android = /Android/i.test(navigator.userAgent || '') && !!(S.opts && S.opts.onSceneViewer);
-      html += '<button class="btn sm longo" data-x="ratrava" style="width:100%;' + (raTrava ? 'background:var(--aco,#2d6a9c);color:#fff' : '') + '">' +
+      html += '<button class="btn sm longo" data-x="ratrava" style="width:100%;' + (raTrava ? 'background:var(--aco,#2d6a9c);color:var(--sobre-aco,#fff)' : '') + '">' +
         (raTrava ? (typeof Icones !== 'undefined' ? Icones.get('cadeado', 15) : '') + ' RA travada: encostar a mão não muda o tamanho nem tira do lugar' : (typeof Icones !== 'undefined' ? Icones.get('destravado', 15) : '') + ' RA livre: a pinça muda o tamanho da maquete') + '</button>';
       html += '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Veja o projeto no ambiente ou ande dentro dele. Escolha o modo:</div>' +
         (ql ? '<button class="btn sm primary longo" data-x="quicklook" data-ql="real" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA do iPhone — no chão, tamanho real</button>' +
@@ -15020,7 +15068,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'plástico branco': { cor: 0xf3f3f0, rug: 0.35, met: 0, cc: 0.4, ccr: 0.2 }, 'acrílico': { cor: 0xf2f6f8, rug: 0.05, met: 0 }, 'acrílico translúcido': { cor: 0xf2f6f8, rug: 0.05, met: 0, op: 0.72 },   /* B6 (revisão 07/11/2026): 'acrílico' volta a ser OPACO (branco leitoso) para não mudar o difusor da ra-luminaria antiga; o translúcido das famílias novas tem nome próprio */
     'pvc amarelo caixa': { cor: 0xd8a600, rug: 0.75, met: 0 }, 'pvc laranja reforçado': { cor: 0xd0600f, rug: 0.75, met: 0 },
     'aço galvanizado estampado': { cor: 0xb9bec4, rug: 0.48, met: 0.85 }, 'plástico cinza din': { cor: 0xdcdcd7, rug: 0.4, met: 0, cc: 0.25, ccr: 0.3 },
-    'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0 }, 'manípulo vermelho': { cor: 0xc8201e, rug: 0.4, met: 0 }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'indicador dps verde': { cor: 0x2fb344, rug: 0.35, met: 0 },
+    'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0 }, 'manípulo vermelho': { cor: 0xc8201e, rug: 0.4, met: 0 }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'amarelo': { cor: 0xf0b90b, rug: 0.4, met: 0, cc: 0.3, ccr: 0.25 },   /* o volante do registro de gaveta bruto (catálogo Docol, p. 237) */
+    'indicador dps verde': { cor: 0x2fb344, rug: 0.35, met: 0 },
     'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xc8a05a, rug: 0.3, met: 1 },
     'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
     'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
@@ -15365,6 +15414,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function editTirarProv() {
     if (window.BimInstUI && BimInstUI.soltarTrava && BimInstUI._trava) BimInstUI.soltarTrava();   /* o traço acabou (Esc, destino, troca de ferramenta): a trava de direção do tubo solta junto (js/hidtrava.js) */
     if (edit.prov) { limparMarca(edit.prov); edit.prov = null; }
+    if (edit.sub === 'inst' && edit.p1 && window.BimInstUI && BimInstUI.aoFimTraco) BimInstUI.aoFimTraco();   /* a barra volta a "Do tubo clicado" */
     edit.p1 = null; edit.instY = null;
     editPreviewLimpar();
     volLimpar();   /* B4: contorno/caminho/perfil em andamento sai junto (Esc, troca de ferramenta) */
@@ -16496,7 +16546,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!pForcado && S._prec && edit.sub === 'inst' && window.BimInstUI && BimInstUI.cfg && BimInstUI.cfg.ferramenta !== 'peca') {
       try {
         var snI = hit ? aplicarSnap(hit, raioToque(e)) : null, pI = snI ? snI.p : editPontoPlano(e.clientX, e.clientY);
-        instAlvo = !!(pI && BimInstUI.agarrar(edit.estado, famAval, pI, BimInstUI.cfg.sistema, null, null, edit.p1 || null));   /* tubo curto: a boca de onde o traço saiu não atrai */
+        instAlvo = !!(pI && BimInstUI.agarrar(edit.estado, famAval, pI, BimInstUI.cfg.sistema, null, null, edit.p1 || null)) || !!(BimInstUI.automatico && BimInstUI.automatico() && window.HidSelecaoUI && HidSelecaoUI.encaixeDoClique && HidSelecaoUI.encaixeDoClique(null));   /* tubo curto: a boca de onde o traço saiu não atrai */
         /* perto da boca de partida o snap de precisão continua fora (como antes): ele grudaria na própria boca e o tubo curto não nasceria */
         if (!instAlvo && pI && edit.p1 && Math.hypot(pI.x - edit.p1.x, pI.z - edit.p1.z) <= 0.15) instAlvo = true;
       } catch (eI) { instAlvo = false; }
@@ -23127,7 +23177,7 @@ window.BIM = {
   _xrSimPassos: function (mags) { return (S && S._xrSimPassos) ? S._xrSimPassos(mags) : 0; }, // hook de teste: conta passos numa sequência de |accel|
   _passSens: function (v) { return (S && S._passSensSet) ? S._passSensSet(v) : 1; }, // sensibilidade dos passos (persistida)
   _chaoSet: function () { if (!S || !S.scene) return null; var c = null; S.scene.children.forEach(function (o) { if (o.type === 'Mesh' && o.geometry && o.geometry.type === 'PlaneGeometry' && o.material && o.material.map && o.renderOrder === -1) c = o; }); return c ? { x: c.scale.x, y: c.position.y } : null; }, // sombra de contato
-  _frame: function () { if (!S || !S.alive) return false; try { S.orbit.update(); for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](0.016); } catch (_) {} } S.renderer.render(S.scene, S.camera); for (var tp = 0; tp < (S._tickPos || []).length; tp++) { try { S._tickPos[tp](0.016); } catch (_) {} } return true; } catch (_) { return false; } }, // hook de teste: 1 frame síncrono FIEL ao tick real (inclui _tickExtra E _tickPos — sem _tickPos a lupa nunca desenha fora do navegador, e o teste passaria medindo nada — marcador de snap, rescale de cotas, reunião)
+  _frame: function () { if (!S || !S.alive) return false; try { S.orbit.update(); for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](0.016); } catch (_) {} } (S._desenharComCeu || function (r, c) { r.render(S.scene, c); })(S.renderer, S.camera); for (var tp = 0; tp < (S._tickPos || []).length; tp++) { try { S._tickPos[tp](0.016); } catch (_) {} } return true; } catch (_) { return false; } }, // hook de teste: 1 frame síncrono FIEL ao tick real (inclui _tickExtra E _tickPos — sem _tickPos a lupa nunca desenha fora do navegador, e o teste passaria medindo nada — marcador de snap, rescale de cotas, reunião)
   _foraDoClip: function (p) { return (S && S._foraDoClipRef) ? S._foraDoClipRef({ x: p[0], y: p[1], z: p[2] }) : false; }, // hook de teste
   _ctecModal: function () { return (S && S.ctecModal) ? S.ctecModal : null; }, // hook de teste: elemento do modal do resultado
   _reqPintarTeste: function (pecas, resumo) { return (S && S._reqPintarTeste) ? S._reqPintarTeste(pecas, resumo) : ''; }, // hook de teste: HTML da gaveta da requisição a partir de peças já levantadas
@@ -23262,6 +23312,7 @@ window.BIM = {
   vistaCaixaCorte: function (id, on) { var v = S && S.vistas && S.vistas[id]; return v && v.cx ? v.cx.ligar(!!on) : false; },
   vistaRaio: function (id, x, y) { return S && S._raioVista ? S._raioVista(id, x, y) : null; },
   vistaOrtogonal: function (id, on) { return !!(S && S._ortoVista && S._ortoVista(id, on)); },
+  escalaOrto: function (id, n) { return (S && S._escalaOrto) ? S._escalaOrto(id || '3d', n) : null; },
   vistaOrtoAtivo: function (id) { var v = S && S.vistas && S.vistas[id]; return !!(v && v.orto && v.orto.on); },
   vistaCaixaAtiva: function (id) { var v = S && S.vistas && S.vistas[id]; return !!(v && v.cx && v.cx.on); },
   vistasAbertas: function () { return S && S.vistas ? Object.keys(S.vistas).map(function (k) { var v = S.vistas[k]; return { id: v.id, nome: v.nome, caixa: !!(v.cx && v.cx.on), orto: !!(v.orto && v.orto.on) }; }) : []; },

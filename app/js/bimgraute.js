@@ -127,14 +127,23 @@
   var CAMPOS = {
     ativo: "bool", cantos: "bool", encontros: "bool", bordasVao: "bool", bordasLivres: "bool",
     familia: "familia", espacamento: "num", furosPorPonto: "int", barras: "int", bitola: "bitola", fgk: "fgk",
-    transpasse: "num", emendas: "int", areaFuro: "num", codGraute: "cod", codAco: "cod"
+    transpasse: "num", emendas: "int", areaFuro: "num", codGraute: "cod", codAco: "cod",
+    extras: "lista", retirados: "lista"
   };
   var FAIXA = { espacamento: [0.15, 6], furosPorPonto: [1, 4], barras: [0, 4], transpasse: [0, 100], emendas: [0, 4], areaFuro: [0.001, 0.1] };
 
   /* o valor que vem da tela (texto "10,0 mm", "20 MPa", "Sim", "1,20") vira o da op */
+  /* posições na parede (m do início do eixo) como TEXTO "1.1;2.3": a nuvem recusa lista dentro de lista */
+  function lerLista(v) { return txt(v).split(";").filter(function (s) { return s !== ""; }).map(function (s) { return Number(s); }).filter(function (n) { return fin(n) && n >= 0; }); }
+  function gravarLista(a) {
+    var visto = {};
+    return a.map(function (n) { return Math.round(n * 1000) / 1000; }).filter(function (n) { if (visto[n]) return false; visto[n] = 1; return true; })
+      .sort(function (x, y) { return x - y; }).join(";");
+  }
   function normalizar(campo, v) {
     var t = CAMPOS[campo]; if (!t) return undefined;
     if (v === null || v === "") return null;
+    if (t === "lista") { if (typeof v !== "string" || !/^[0-9.;]+$/.test(v)) return undefined; return gravarLista(lerLista(v)) || null; }
     if (t === "bool") return v === true || v === "true" || v === "Sim" || v === 1;
     if (t === "familia") { var f = txt(v).trim(); return FAMILIAS.indexOf(f) >= 0 ? f : undefined; }
     if (t === "cod") { var c = txt(v).trim(); return /^\d{1,8}$/.test(c) ? c : (c ? undefined : null); }
@@ -223,6 +232,38 @@
 
   var PRIOR = { canto: 0, encontro: 1, "borda de vão": 2, "borda livre": 3, "intermediário": 4 };
 
+  /* PÔR OU TIRAR O PONTO NA MÃO (clique no alvéolo da planta). cel = { parede, x, z } (mundo); noAlveolo(ponto) diz se um
+     ponto calculado cai nesse alvéolo — no canto, o mesmo alvéolo é ponto das duas paredes, e sai das duas.
+     Devolve as ops "graute" (nada é aplicado aqui). */
+  function alternar(estado, vaos, cel, noAlveolo) {
+    var R = calcular(estado, vaos), ops = [], porId = {};
+    arr(estado && estado.caixas).forEach(function (c) { if (c && c.tipo === "parede") porId[c.id] = c; });
+    function perto(a, s) { return a.some(function (x) { return Math.abs(x - s) < 0.02; }); }
+    function sem(a, s) { return a.filter(function (x) { return Math.abs(x - s) >= 0.02; }); }
+    function op(id, extras, retirados) {
+      var g = porId[id].graute || {}, campos = {}, e = gravarLista(extras) || null, r = gravarLista(retirados) || null;
+      if (e !== (g.extras || null)) campos.extras = e;
+      if (r !== (g.retirados || null)) campos.retirados = r;
+      if (Object.keys(campos).length) ops.push({ op: "graute", id: id, campos: campos });
+    }
+    var tem = false;
+    Object.keys(R.paredes).forEach(function (id) {
+      var tirar = R.paredes[id].pontos.filter(noAlveolo); if (!tirar.length) return;
+      tem = true;
+      var g = porId[id].graute || {}, ex = lerLista(g.extras), re = lerLista(g.retirados);
+      tirar.forEach(function (p) { if (p.tipo === "manual") ex = sem(ex, p.s); else re = re.concat([p.s]); });
+      op(id, ex, re);
+    });
+    if (tem) return ops;
+    var c = porId[cel && cel.parede]; if (!c) return ops;
+    var f = frame(c), s = r4(sDoPonto(f, { x: cel.x, y: cel.z })), g2 = c.graute || {}, ex2 = lerLista(g2.extras), re2 = lerLista(g2.retirados);
+    if (s < 0 || s > f.L) return ops;
+    /* devolver um automático retirado vale mais que criar um manual em cima dele */
+    if (perto(re2, s)) re2 = sem(re2, s); else ex2 = ex2.concat([s]);
+    op(c.id, ex2, re2);
+    return ops;
+  }
+
   /* ---------------------------------------------------- o cálculo
    * estado: o do BimEdit.aplicar; vaos: BimEdit.vaosDasParedes (aceitos no
    * local da parede). → { paredes: {id: {...}}, total, avisos } */
@@ -253,8 +294,8 @@
 
     var res = {}, donoNo = {};
     paredes.forEach(function (c) {
-      var cfg = config(c), f = F[c.id];
-      if (!cfg.ativo) return;
+      var cfg = config(c), f = F[c.id], extras = lerLista(c.graute && c.graute.extras), retirados = lerLista(c.graute && c.graute.retirados);
+      if (!cfg.ativo && !extras.length) return;   /* parede sem graute automático: só entra o que foi posto na mão */
       var r = { id: c.id, ativo: true, cfg: cfg, comprimento: r4(f.L), altura: r4(f.H), modulo: null, pontos: [], n: 0, furos: 0, volume: 0, barras: 0, comprimentoBarra: 0, acoComprimento: 0, acoKg: 0, avisos: [], vaos: [] };
       res[c.id] = r;
       var m = modulo(cfg.familia);
@@ -307,9 +348,17 @@
         achou.forEach(function (ii) { if (noVao(FU[ii] - m / 2, FU[ii] + m / 2)) return; inter.push({ i: ii, tipo: "intermediário", no: null }); });
       }
       lista = lista.concat(inter).sort(function (a, b) { return a.i - b.i; });
+      /* na mão: sai o retirado, entra o manual (furo pela posição exata do alvéolo clicado) */
+      if (!cfg.ativo) lista = [];
+      if (retirados.length) lista = lista.filter(function (p) { return !retirados.some(function (x) { return Math.abs(x - FU[p.i]) < 0.02; }); });
+      extras.forEach(function (x) {
+        if (x > f.L + 1e-6 || lista.some(function (p) { return Math.abs(FU[p.i] - x) < 0.02; })) return;
+        lista.push({ i: furoPerto(FU, x), s: x, tipo: "manual", no: null });
+      });
+      lista.sort(function (a, b) { return (a.s != null ? a.s : FU[a.i]) - (b.s != null ? b.s : FU[b.i]); });
       /* o ponto no nó (canto/encontro) é de UMA parede: a primeira grauteada do modelo */
       r.pontos = lista.map(function (p) {
-        var s = FU[p.i], w = noMundo(f, s), comp = false;
+        var s = p.s != null ? p.s : FU[p.i], w = noMundo(f, s), comp = false;
         if (p.no) { if (donoNo[p.no] && donoNo[p.no] !== c.id) comp = true; else donoNo[p.no] = c.id; }
         return { s: r4(s), x: r4(w.x), z: r4(w.z), furo: p.i, tipo: p.tipo, no: p.no, compartilhado: comp, dono: comp ? donoNo[p.no] : c.id };
       });
@@ -403,7 +452,7 @@
   var BimGraute = {
     VERSAO: 1,
     PADRAO: PADRAO, FAMILIAS: FAMILIAS, BITOLAS: BITOLAS, FGKS: FGKS, NORMA: NORMA, SINAPI: SINAPI, CAMPOS: CAMPOS,
-    normalizar: normalizar, validaOp: validaOp, aplicarOp: aplicarOp, registrar: registrar,
+    alternar: alternar, lerLista: lerLista, normalizar: normalizar, validaOp: validaOp, aplicarOp: aplicarOp, registrar: registrar,
     config: config, modulo: modulo, furos: furos, calcular: calcular, composicao: composicao, servicosOrc: servicosOrc,
     desenho: desenho, resumoTexto: resumoTexto
   };

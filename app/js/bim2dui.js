@@ -318,6 +318,81 @@
       var c = d.corte;
       return b.vista2d({ tipo: "corte", ax: c.ax, az: c.az, bx: c.bx, bz: c.bz, inv: !!c.inv, prof: c.prof > 0 ? c.prof : null, p6Tag: true, instAssinc: !!this._assinc });
     },
+    /* BLOCOS NA PLANTA (js/alvplanta.js): a 1ª e a 2ª fiada das paredes de bloco/tijolo. A vista escolhe ("" | "1" | "2" | "12") e a parede pode
+       forçar ("sim": mostra mesmo com a vista desligada, na 1ª fiada) ou sair ("nao"). Só entram as paredes CORTADAS nesta planta.
+       ⚠ A paginação fica em cache por parede (chave = o que entra no motor: medidas, vãos e encontros): sem isso cada clique refazia todas. */
+    _blocosPlanta: function (d, dados) {
+      var AP = global.AlvPlanta, A3 = global.AlvAssentamento3D, AS = global.AlvAssentamento, BA = global.BimArq, b = B();
+      if (!AP || !A3 || !AS || !BA || !BA.frameDe || !b || !b.editarEstado) return null;
+      var modo = this.estilo(d.id).blocosPlanta || "", ee = b.editarEstado(), st = ee && ee.estado;
+      if (!st || !st.caixas || (!modo && !st.caixas.some(function (c) { return c && c.blocosPlanta === "sim"; }))) return null;
+      var vistas = {}, temUid = false;
+      (dados.cortes || []).forEach(function (c) {
+        [c].concat(c.partes || []).forEach(function (q) { if (q && q.u) { temUid = true; if (c.fase !== "demolido") vistas[q.u] = 1; } });
+      });
+      var yc = dados.yCorte != null ? dados.yCorte : d.nivel.y + d.altura, porId = {};
+      st.caixas.forEach(function (c) {
+        if (!c || c.tipo !== "parede" || c.arco || c.blocosPlanta === "nao" || (!modo && c.blocosPlanta !== "sim")) return;
+        if (!A3.familiaDe(c, false)) return;
+        var f = BA.frameDe(c);
+        if (!(yc > f.y0 + 1e-6 && yc < f.y1 - 1e-6)) return;
+        if (temUid && !vistas["edit:" + c.id]) return;   /* oculta na vista (visibilidade, fase, disciplina) */
+        porId[String(c.id)] = c;
+      });
+      if (!Object.keys(porId).length) return null;
+      var vm = {};
+      try { if (global.BimEdit) vm = global.BimEdit.vaosDasParedes(st, b.familiaAvaliar ? function (f, t, i) { return b.familiaAvaliar(f, t, i); } : null); } catch (eV) { vm = {}; }
+      var cache = this._blocoCache || (this._blocoCache = {}), PC = global.ParedeCamadas, ls = [];
+      A3.paredesDoEstado(st, vm, true, BA.frameDe, BA.aMundo, false).forEach(function (w) {
+        var c = porId[w.id]; if (!c) return;
+        var ent = AP.entradaPlanta(w.entrada, yc - w.f.y0), chave = JSON.stringify([ent, w.junta]);
+        var guard = cache[w.id];
+        if (!guard || guard.chave !== chave) guard = cache[w.id] = { chave: chave, res: AS.paginar(ent, w.junta ? { junta: w.junta } : null) };
+        if (!guard.res || !guard.res.ok) return;
+        var wN = 0;
+        if (PC && PC.ehCamadas(c)) { var L = PC.layout(c), k = L.camadas[L.nucleo]; if (k) wN = (k.w0 + k.w1) / 2 * L.sgn; }
+        var m = modo || "1", o = { id: w.id };
+        var a = { wN: wN, ini: !!(ent.ini && ent.ini.tipo && ent.ini.tipo !== "livre"), fim: !!(ent.fim && ent.fim.tipo && ent.fim.tipo !== "livre") };
+        if (m !== "2") { a.fiada = 1; o.f1 = AP.planta(c, guard.res, a); }
+        if (m !== "1") { a.fiada = 2; o.f2 = AP.planta(c, guard.res, a); }
+        /* fora do módulo: o recado de quanto mexer (só sugere); refeito só quando a parede muda, junto com a fiada */
+        if (guard.sug === undefined) guard.sug = AP.sugestao(ent, w.junta ? { junta: w.junta } : null);
+        if (guard.sug && guard.sug.texto) o.sugBase = { c: c, wN: wN, sug: guard.sug };
+        ls.push(o);
+      });
+      if (!ls.length) return null;
+      /* o recado fica do lado de fora do conjunto, afastado da parede */
+      var mx = 0, mz = 0; st.caixas.forEach(function (c) { if (porId[String(c.id)]) { mx += Number(c.cx) || 0; mz += Number(c.cz) || 0; } });
+      var nP = Object.keys(porId).length, k = (this.estilo(d.id).escala || 50) / 1000; mx /= nP; mz /= nP;
+      ls.forEach(function (o) {
+        var s = o.sugBase; if (!s) return; delete o.sugBase;
+        var c = s.c, co = Math.cos(Number(c.rotY) || 0), si = Math.sin(Number(c.rotY) || 0), u = s.sug.x - (Number(c.comprimento) || 0) / 2;
+        var lado = ((Number(c.cx) - mx) * si + (Number(c.cz) - mz) * co) >= 0 ? 1 : -1, w2 = s.wN + lado * ((Number(c.espessura) || 0.14) / 2 + 9 * k);
+        /* parede "em pé" na tela: o texto começa na parede e cresce para fora, sem cruzar o desenho */
+        var nx = lado * si;
+        /* parede "deitada": por dentro, que por fora ficam as marcas de esquadria e as cotas */
+        if (Math.abs(nx) <= 0.7) { lado = -lado; w2 = s.wN + lado * ((Number(c.espessura) || 0.14) / 2 + 6 * k); nx = lado * si; }
+        o.sug = { texto: s.sug.texto, x: Number(c.cx) + u * co + w2 * si, z: Number(c.cz) - u * si + w2 * co, ancora: nx > 0.7 ? "start" : (nx < -0.7 ? "end" : "middle") };
+      });
+      var est = this.estilo(d.id), extras = { cotas: !!est.blocosCotas, graute: null };
+      if (est.blocosGraute && global.BimGraute) {
+        try { extras.graute = AP.pontosGraute(ls, global.BimGraute.calcular(st, vm).paredes); } catch (eG) { extras.graute = []; }
+      }
+      (this._blocoUlt || (this._blocoUlt = {}))[d.id] = { ls: ls, graute: extras.graute };
+      this._blocoExtras = extras;
+      return ls;
+    },
+    /* o clique no alvéolo (ponto do desenho = mundo x, z). Devolve true quando gravou; a gravação é a op "graute" de sempre (Ctrl+Z desfaz) */
+    alternarGraute: function (id, pt) {
+      var AP = global.AlvPlanta, BG = global.BimGraute, u = this._blocoUlt && this._blocoUlt[id], b = B();
+      if (!AP || !BG || !BG.alternar || !u || !b || !b.editarLote || !this.estilo(id).blocosGraute) return false;
+      var cel = AP.celulaDe(u.ls, pt[0], pt[1], 0); if (!cel) return false;
+      var st = b.editarEstado().estado, vm = {};
+      try { if (global.BimEdit) vm = global.BimEdit.vaosDasParedes(st, b.familiaAvaliar ? function (f, t, i) { return b.familiaAvaliar(f, t, i); } : null); } catch (eV) { vm = {}; }
+      var ops = BG.alternar(st, vm, cel, function (p) { var c2 = AP.celulaDe(u.ls, p.x, p.z); return !!c2 && c2.x === cel.x && c2.z === cel.z; });
+      if (!ops.length) return false;
+      return !!b.editarLote({ op: "lote", id: "gr-" + Date.now().toString(36), origem: "graute", pedido: "Graute no alvéolo", ops: ops });
+    },
     /* o que o desenho leva além do modelo: marcas de corte (planta) e níveis (corte) */
     /* `folha` (js/bimfolhaui.js): a folha só vale a disciplina ESCOLHIDA da vista — a que segue a fita sai como sempre */
     _anotar: function (d, dados, folha) {
@@ -585,6 +660,7 @@
             if (lsC.length) out.wf = (out.wf || []).concat(lsC);
           }
         } catch (ePc) { /* sem camadas: a planta de sempre */ }
+        try { if (this._blocoUlt) delete this._blocoUlt[d.id]; var bl = this._blocosPlanta(d, dados); if (bl) { out.blocos = bl; out.blocosX = this._blocoExtras; } } catch (eBl) { try { console.warn("[blocos na planta]", eBl); } catch (x) {} }
         out.marcas = this.estado().cortes.map(function (c) {
           var dx = c.bx - c.ax, dz = c.bz - c.az, L = Math.sqrt(dx * dx + dz * dz) || 1, nx = dz / L, nz = -dx / L;
           if (c.inv) { nx = -nx; nz = -nz; }
@@ -1050,7 +1126,12 @@
     },
     _ligarInteracao: function (v, id) {
       if (v._d2Ligado) return; v._d2Ligado = true;
-      var self = this, arr = null, rot = null;
+      var self = this, arr = null, rot = null, celPend = null;
+      v.addEventListener("pointerup", function (ev) {
+        var p0 = celPend; celPend = null;
+        if (!p0 || Math.abs(ev.clientX - p0.x) > 4 || Math.abs(ev.clientY - p0.y) > 4) return;
+        var pt = self._ptSvg(id, ev); if (pt) self.alternarGraute(id, pt);
+      });
       /* FLUIDEZ (17/10/2026): a vista marcada "suja" enquanto escondida (js/bimambienteui.js) se refaz quando aparece */
       /* FLUIDEZ (25/10/2026): refeita em segundo plano (escondida) → ao aparecer, só a camada de seleção/alças (camadaPend) */
       try { if (global.ResizeObserver) new global.ResizeObserver(function (ents) { var c0 = self._cache[id]; if (!c0) return; if (ents && ents.length) { var cr = ents[ents.length - 1].contentRect; c0._sz = { w: cr.width, h: cr.height }; }   /* RODADA 11: o tamanho da vista, para escalaTela (sem layout forçado) */
@@ -1113,6 +1194,13 @@
            o clique na planta é o ponto dela, com snaps e ortogonal; o botão do meio continua arrastando */
         var PMd = global.BimPlantaModelar;
         if (PMd && PMd.clique2d && ev.button === 0 && PMd.clique2d(id, ev, self._ptSvg(id, ev))) return;
+        /* GRAUTE NA MÃO: com "Graute e ferragem" ligado, um clique (sem arrastar) no alvéolo põe ou tira o ponto */
+        celPend = null;
+        if (ev.button === 0 && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && self.estilo(id).blocosGraute && self._blocoUlt && self._blocoUlt[id] && global.AlvPlanta) {
+          var pG = self._ptSvg(id, ev);
+          /* em cima do alvéolo o clique é do graute: não seleciona nem arrasta a parede */
+          if (pG && global.AlvPlanta.celulaDe(self._blocoUlt[id].ls, pG[0], pG[1], 0)) { celPend = { x: ev.clientX, y: ev.clientY }; ev.preventDefault(); return; }
+        }
         var M6 = self._p6();   /* P6: ferramentas (recorte, chamada, linha, elevação interior) e as marcas das vistas novas */
         if (M6 && ev.button === 0) {
           if (M6.clique2d(id, ev, self._ptSvg(id, ev))) return;
@@ -1583,6 +1671,9 @@
           { id: "padraodet", rotulo: "Padrão da empresa", tipo: "botao", rotuloBotao: "Aplicar Padrão de detalhamento", fn: function () { self.aplicarPadraoDet(id); } }
         ].concat(d.tipo === "planta" ? [{ id: "marcasCorte", rotulo: "Marcas de corte", tipo: "sim-nao", valor: e.marcasCorte },
                                        { id: "marcaEsquadrias", rotulo: "Mostrar marca de esquadrias", tipo: "sim-nao", valor: this._marcaEsqLigada(d) },
+                                       { id: "blocosPlanta", rotulo: "Blocos na planta", tipo: "lista", valor: e.blocosPlanta || "", opcoes: [{ id: "", rotulo: "Desligado" }, { id: "1", rotulo: "1ª fiada" }, { id: "2", rotulo: "2ª fiada" }, { id: "12", rotulo: "As duas (2ª tracejada)" }] },
+                                       { id: "blocosCotas", rotulo: "Medidas nas amarrações", tipo: "sim-nao", valor: !!e.blocosCotas },
+                                       { id: "blocosGraute", rotulo: "Graute e ferragem (clique no alvéolo)", tipo: "sim-nao", valor: !!e.blocosGraute },
                                        { id: "setaEscoamento", rotulo: "Mostrar seta de escoamento (esgoto e pluvial)", tipo: "sim-nao", valor: this._setaLigada(d) },
                                        { id: "cotaFundo", rotulo: "Mostrar cota de fundo do esgoto (CF)", tipo: "sim-nao", valor: this._cotaFundoLigada(d) },
                                        { id: "caimentoTelha", rotulo: "Mostrar caimento e telha", tipo: "sim-nao", valor: typeof e.caimentoTelha === "boolean" ? e.caimentoTelha : !!(global.BimTelhado && global.BimTelhado.caimentoAuto && global.BimTelhado.caimentoAuto(d.nome + " " + (d.nivel && d.nivel.nome), null)) }]

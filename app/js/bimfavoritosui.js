@@ -33,7 +33,7 @@
   function G() { return global.Gestao || null; }
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function ico(nome, tam) { try { return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam || 16) || "") : ""; } catch (e) { return ""; } }
+  function ico(nome, tam, id) { try { if (global.IconesBim && global.IconesBim.get) return global.IconesBim.get(nome, tam || 16, id) || ""; return global.Icones && global.Icones.get ? (global.Icones.get(nome, tam || 16) || "") : ""; } catch (e) { return ""; } }
   function status(t) { try { var s = SH(); if (s && s.status) s.status(t); } catch (e) {} }
   function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
   function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
@@ -256,7 +256,7 @@
           mais.forEach(function (k) {
             var c = Rb.comando(k), b = el("button", "bfv-mais-bt"); b.type = "button"; b.setAttribute("data-bfv-cmd", k);
             var nIco = global.Icones && global.Icones.deComando ? global.Icones.deComando(k, c.icone) : c.icone;
-            b.innerHTML = ico(nIco || "quadrado", 16) + "<span>" + esc(rotulo(c)) + "</span>";
+            b.innerHTML = ico(nIco || "quadrado", 16, k) + "<span>" + esc(rotulo(c)) + "</span>";
             b.title = rotulo(c) + (c.dica ? " — " + c.dica : "");
             b.onclick = function () { self.fechar(false); var X = global.BimCaixaUI; if (X && X.executar) X.executar(k); else s.executar(k); };
             lm.appendChild(b);

@@ -36,6 +36,11 @@
   /* hid:fisica-fim */
   var PASTA = "img/hid-pecas/";
 
+  /* A FIGURA DA PEÇA É A FOTO DO CATÁLOGO DO FABRICANTE quando ela existe (js/hidfotos.js, 23/12/2026); a figura renderizada da
+     nossa geometria fica em `iconeModelo` e segue valendo para o que não tem foto (cobre, louça, equipamento). A foto tem um tamanho
+     só (256 px, sufixo --ft): pedir 512 devolve a mesma, e quem mostra não precisa saber disso. */
+  function arquivoIcone(nome, t) { return PASTA + nome + "-" + (/--ft$/.test(nome) ? TAMANHOS[0] : t) + ".png"; }
+
   /* ------------------------------------------------------------------ DADOS */
   var BASE = null;
   function reidratar(d) {
@@ -62,6 +67,8 @@
         if (p[3] != null) o.dn2 = Number(p[3]);   // hid:ok índices da forma curta / dígitos da data (não é norma)
         return o;
       });
+      var HF = dep("HidFotos", "./hidfotos.js"), fg = HF ? HF.figura(f) : null;
+      f.iconeModelo = f.icone; if (fg) f.icone = fg;
       out.fichas.push(f); out.porId[f.id] = f;
     });
     return out;
@@ -149,9 +156,16 @@
   /* ------------------------------------------------------------------ ÍCONE */
   function icone(fc, tam) {
     var f = typeof fc === "string" ? ficha(fc) : fc, t = TAMANHOS.indexOf(tam) >= 0 ? tam : TAMANHOS[0];
-    return f && f.icone ? PASTA + f.icone + "-" + t + ".png" : null;
+    return f && f.icone ? arquivoIcone(f.icone, t) : null;
   }
-  function icones() { var s = {}; base().fichas.forEach(function (f) { if (f.icone) s[f.icone] = 1; }); return Object.keys(s).sort(); }
+  function nomes(campo) { var s = {}; base().fichas.forEach(function (f) { if (f[campo]) s[f[campo]] = 1; }); return Object.keys(s).sort(); }
+  /* as que a tela usa: as das fichas + as fotos que só a BITOLA escolhe (tê de redução, bucha longa, junção de redução) */
+  function icones() {
+    var o = nomes("icone"), HF = dep("HidFotos", "./hidfotos.js");
+    if (HF && o.length) HF.itens().forEach(function (it) { if (it.ic && o.indexOf(it.ic) < 0) o.push(it.ic); });
+    return o.sort();
+  }
+  function iconesDoModelo() { return nomes("iconeModelo"); }
   /* carrega os PNG como data URL (memorial e planilha saem com a imagem dentro). buscar(url) → Promise<data URL>;
      sem buscar, usa fetch + FileReader do navegador. Ícone que falta não derruba: fica fora do mapa. */
   var CACHE = {};
@@ -166,7 +180,7 @@
     return Promise.all(lista.map(function (n) {
       var k = n + "-" + t;
       if (CACHE[k]) { out[n] = CACHE[k]; return null; }
-      return Promise.resolve().then(function () { return b(PASTA + n + "-" + t + ".png"); }).then(function (d) { if (d) { CACHE[k] = d; out[n] = d; } }, function () {});
+      return Promise.resolve().then(function () { return b(arquivoIcone(n, t)); }).then(function (d) { if (d) { CACHE[k] = d; out[n] = d; } }, function () {});
     })).then(function () { return out; });
   }
   function iconesEmCache(tam) { var t = TAMANHOS.indexOf(tam) >= 0 ? tam : TAMANHOS[0], o = {}; Object.keys(CACHE).forEach(function (k) { var m = /^(.*)-(\d+)$/.exec(k); if (m && Number(m[2]) === t) o[m[1]] = CACHE[k]; }); return o; }
@@ -200,13 +214,24 @@
       o.fabricante = arr((fc.comercial || {}).fabricante).map(function (x) { return x.fabricante + " " + x.codigo; });
       o.coeficientes = coeficientes(fc);
       o.origem = fc.origem || "nativa";
+      var HF = dep("HidFotos", "./hidfotos.js"), pf = HF ? HF.daFicha(fc, extra.dn2) : null;
+      /* produto de OUTRO fabricante escolhido na família: a foto deste catálogo não é a dele → fica a figura do modelo */
+      if (pf && extra.produto && txt(extra.produto[1]).toLowerCase().indexOf(pf.fabricante.toLowerCase().split(" ")[0]) < 0) { o.icone = fc.iconeModelo || o.icone; pf = null; }
+      if (pf) o.catalogo = { id: pf.id, codigo: pf.codigo, fabricante: pf.fabricante, chave: pf.chave };
     }
     o.preco = fc ? precoPara(fc, extra.aplicacao, extra.sistema, extra.dn2) : { pendente: true, valor: null, criterio: "peça sem ficha técnica no catálogo nativo" };
-    if (extra.produto) { o.fabricante = [extra.produto[1] + " " + extra.produto[2]]; o.produto = extra.produto[3]; if (extra.produto[4] && base().sinapi[extra.produto[4]]) { var sd = base().sinapi[extra.produto[4]]; o.preco = { codigo: extra.produto[4], descricao: sd.descricao, unidade: sd.unidade, valor: sd.preco, data: sd.data, criterio: "regra do produto", estimativa: false }; }   // hid:ok índices da forma curta do produto (não é norma)
+    if (extra.produto) { o.fabricante = [extra.produto[1] + " " + extra.produto[2]]; o.produto = extra.produto[3]; o.produtoCodigo = txt(extra.produto[2]); o.produtoFabricante = txt(extra.produto[1]); if (extra.produto[4] && base().sinapi[extra.produto[4]]) { var sd = base().sinapi[extra.produto[4]]; o.preco = { codigo: extra.produto[4], descricao: sd.descricao, unidade: sd.unidade, valor: sd.preco, data: sd.data, criterio: "regra do produto", estimativa: false }; }   // hid:ok índices da forma curta do produto (não é norma)
       /* FRENTE H6: o preço de MERCADO do produto escolhido (o volume do boiler, a potência do elétrico): produto[5] */
       var pm5 = extra.produto[5]; if (pm5 && typeof pm5.valor === "number") o.preco = { codigo: null, valor: pm5.valor, unidade: pm5.unidade || "UN", data: pm5.data, criterio: pm5.criterio, estimativa: false, referenciaMercado: true, provisorio: !!pm5.provisorio }; }   // hid:ok índices da forma curta / dígitos da data (não é norma)
     o.total = o.preco && typeof o.preco.valor === "number" && typeof o.quantidade === "number" ? Math.round(o.preco.valor * o.quantidade * 100) / 100 : null;
     return o;
+  }
+  /* a foto da BITOLA certa (o tê 50x25 mostra o tê de redução) e o código que o catálogo dá para ela */
+  function fotoNaLinha(l, q) {
+    var HF = dep("HidFotos", "./hidfotos.js"), p = HF ? HF.daPeca(q) : null; if (!p) return l;
+    if (p.figura) l.icone = p.figura;
+    l.catalogo = { id: p.id, codigo: p.codigo, fabricante: p.fabricante, chave: p.chave };
+    return l;
   }
   /* os coeficientes de cálculo da ficha, em texto curto com a fonte (memorial e lista) */
   function coeficientes(fc) {
@@ -254,12 +279,13 @@
          (nome cru "x PVC soldável DN 25 mm") desde a reescrita de 15/11/2026 — texto não numérico também monta a chave composta */
       var dn2Rosca = typeof g.dn2 === "string" && g.dn2 !== "" && !isFinite(dn2n);
       var chaveF = typeof g.dn2 === "string" && g.dn2 !== "" && (temDn2 || dn2Rosca) ? g.dn + "x" + g.dn2 : g.dn, fcx = conexao(g.tipo, g.material, g.chave || chaveF), aprox = false;
-      if (!fcx && temDn2 && (g.tipo === "reducao" || g.tipo === "bucha_longa" || g.tipo === "luva_reducao")) fcx = conexao("bucha", g.material, g.dn + "x" + g.dn2);
+      if (!fcx && temDn2 && (g.tipo === "reducao" || g.tipo === "bucha_longa" || g.tipo === "luva_reducao")) fcx = conexao("bucha", g.material, g.dn + "x" + g.dn2) || conexao("bucha_longa", g.material, g.dn + "x" + g.dn2) || conexao("luva_reducao", g.material, g.dn + "x" + g.dn2);   /* 50 x 25 não existe em bucha curta: é a longa */
       if (!fcx) { fcx = conexao(g.tipo === "bucha_longa" || g.tipo === "luva_reducao" ? "reducao" : (g.tipo === "juncao_reducao" ? "juncao" : g.tipo), g.material, g.dn); aprox = !!fcx; }
       var l = linha(fcx, { classe: "conexao", descricao: g.nome || g.tipo, unidade: "un", dn: g.dn, dn2: g.dn2, quantidade: g.n, sistema: g.sistema, aplicacao: g.aplicacao });
       var dnTxt = g.dn + (temDn2 ? " x " + g.dn2 : "");
       if (fcx) {
-        if (temDn2 && /DN \d+ mm/.test(l.descricao) && !/ x \d+ mm/.test(l.descricao)) l.descricao = l.descricao.replace(/DN (\d+) mm/, "DN $1 x " + dn2n + " mm");
+        if (temDn2 && /D[NE] \d+ mm/.test(l.descricao) && !/ x \d+ mm/.test(l.descricao)) l.descricao = l.descricao.replace(/(D[NE]) (\d+) mm/, "$1 $2 x " + dn2n + " mm");
+        if (temDn2 && /^Redução \(bucha\/luva\)/.test(l.descricao)) l.descricao = l.descricao.replace(/^Redução \(bucha\/luva\)/, /exc[eê]ntrica/i.test(txt(g.nome)) || /esgoto|serie_r/.test(g.material) ? "Redução excêntrica" : "Redução");
         if (/longa/i.test(txt(g.nome)) && !/longa/i.test(l.descricao)) l.descricao = l.descricao.replace(/Bucha de redução/, "Bucha de redução longa");
         if (aprox) { l.preco = { pendente: true, valor: null, criterio: "ficha de preço do DN " + g.dn + " não vale para a peça " + dnTxt + " — conferir no Orçamento do modelo" }; l.total = null; }
       } else {
@@ -268,6 +294,7 @@
         var tp = ({ bucha_longa: "bucha", luva_reducao: "bucha", reducao: temDn2 ? "bucha" : "reducao", juncao_reducao: "juncao" })[g.tipo] || g.tipo, ic = "cx-" + tp.replace(/_/g, "-") + "-" + txt(g.material).replace(/_/g, "-");
         if (icones().indexOf(ic) >= 0) l.icone = ic;
       }
+      fotoNaLinha(l, { material: g.material, tipo: g.tipo, dn: g.chave || g.dn, dn2: g.chave ? null : g.dn2 });
       /* 17/11/2026: a junção de redução do esgoto (no lugar do tê de redução proibido) leva no quadro o código SINAPI do item orçado, para quadro e orçamento baterem */
       if (g.tipo === "juncao_reducao" && g.sinapi && g.sinapi.codigo && l.descricao.indexOf("SINAPI") < 0) l.descricao += " (SINAPI " + g.sinapi.codigo + " - junção de redução invertida)";
       if (g.premissa) l.premissas = [g.premissa];
@@ -287,9 +314,11 @@
       /* 17/12/2026 (HID-R00 (13), quadro item 29 "Terminal de ventilação" sem descrição): o terminal DESENHADO é peça (pc.*), mas a ficha dele é a da CONEXÃO do material
          (a mesma do terminal automático, cx.<material>.terminal_ventilacao): sem ficha pc., vale a da conexão */
       if (!fpc && g.peca === "terminal_ventilacao" && g.material) fpc = conexao("terminal_ventilacao", g.material, g.dn);
-      if (!fpc && g.peca === "caixa_inspecao") { var nmc = txt(g.nome).toLowerCase(); fpc = peca("caixa_inspecao", /alvenaria/.test(nmc) ? "alvenaria" : /pr[eé]-?moldad/.test(nmc) ? "premoldado" : /pvc/.test(nmc) ? "pvc300" : "__"); }
+      if (!fpc && g.peca === "espera_maquina") fpc = conexao("joelho90", "pvc_esgoto", g.dn);   /* o pé da espera da máquina É um joelho 90° (o orçamento já o conta assim, js/biminst.js) */
+      if (!fpc && g.peca === "caixa_inspecao") { var nmc = txt(g.nome).toLowerCase(); fpc = peca("caixa_inspecao", /tigre/.test(nmc) ? "tigre" : /alvenaria/.test(nmc) ? "alvenaria" : /pr[eé]-?moldad/.test(nmc) ? "premoldado" : /pvc/.test(nmc) ? "pvc300" : "__"); }
       var lp = linha(fpc, { classe: "peca", descricao: g.nome || g.peca, unidade: "un", dn: g.dn, quantidade: g.n, sistema: g.sistema, aplicacao: g.sistema === "pluvial" ? "pluvial" : "esgoto" });
-      if (fpc && g.peca === "caixa_inspecao" && g.nome) lp.descricao = txt(g.nome);   /* o nome do orçamento (com a profundidade) é o que o projetista leu */
+      if (fpc && g.peca === "caixa_inspecao" && g.nome) lp.descricao = txt(g.nome);
+      if (fpc && g.peca === "espera_maquina" && g.nome) lp.descricao = txt(g.nome);   /* o nome do orçamento (com a profundidade) é o que o projetista leu */
       out.push(lp);
     });
     /* louças, metais e equipamentos: uma linha por família × produto (o código do fabricante é do tipo escolhido) */
@@ -336,7 +365,7 @@
     var op = opcoes || {}, ic = icones || {}, h = '<table class="' + esc(op.classe || "catalogo") + '" style="width:100%;border-collapse:collapse"><thead><tr>' +
       ["Peça", "Descrição", "Qtd.", "Fabricante", "SINAPI", "Norma do produto", "Coeficientes de cálculo (fonte)"].map(function (c) { return '<th style="text-align:left">' + c + "</th>"; }).join("") + "</tr></thead><tbody>";
     arr(linhas).forEach(function (l) {
-      var src = l.icone ? (ic[l.icone] || (op.base ? op.base + PASTA + l.icone + "-" + TAMANHOS[TAMANHOS.length - 1] + ".png" : "")) : "";
+      var src = l.icone ? (ic[l.icone] || (op.base ? op.base + arquivoIcone(l.icone, TAMANHOS[TAMANHOS.length - 1]) : "")) : "";
       var img = src ? '<img class="peca-ico" src="' + esc(src) + '" alt="' + esc(l.descricao) + '" width="' + (op.lado || LADO) + '" height="' + (op.lado || LADO) + '">' : '<span class="peca-ico vazio">sem ícone</span>';
       var pr = l.preco || {}, sin = pr.codigo ? esc(pr.codigo) + (pr.data ? " (" + esc(dataTxt(pr.data)) + ")" : "") : (pr.estimativa ? "estimativa ref. " + esc(pr.codigoReferencia || "") : '<span class="pend">pendente</span>');
       h += "<tr><td class=\"ico\">" + img + "</td><td><b>" + esc(l.descricao) + "</b>" + (l.produto ? "<br><small>" + esc(l.produto) + "</small>" : "") + (l.origem === "importada" ? "<br><small>família importada mapeada</small>" : "") + "</td>" +
@@ -354,7 +383,7 @@
     carregar: carregar, reiniciar: reiniciar, ficha: ficha, todas: todas, resumo: resumo,
     idConexao: idConexao, conexao: conexao, tubo: tubo, acessorio: acessorio, peca: peca, familia: familia,
     fichaDaSingularidade: fichaDaSingularidade, coefLocal: coefLocal, uhcDaFamilia: uhcDaFamilia, mapear: mapear,
-    icone: icone, icones: icones, carregarIcones: carregarIcones, iconesEmCache: iconesEmCache,
+    icone: icone, icones: icones, iconesDoModelo: iconesDoModelo, carregarIcones: carregarIcones, iconesEmCache: iconesEmCache,
     precoPara: precoPara, coeficientes: coeficientes, listaMaterial: listaMaterial, doResultado: doResultado, htmlCatalogo: htmlCatalogo,
     fonte: fonteDe, fonteCurta: fonteCurta, dataTxt: dataTxt,
     roscaPonto: function () { return base().roscaPonto; },   /* tabela RA de rosca do ponto de água (dados-fonte/hidro/pecas/rosca-ponto.json) */

@@ -44,7 +44,7 @@
   var TAU = Math.PI * 2;
   var LOUCA = "Louça branca", CROMO = "Metal cromado", INOX = "Inox", BRANCO = "Branco", PRETO = "Preto",
       PLAST = "Plástico", PVC = "PVC", ESCURO = "Cinza escuro", CLARO = "Cinza claro", LATAO = "Latão",
-      FERRO = "Ferro fundido", AZUL = "Azul", POLI = "Polietileno azul", BORRACHA = "Preto";
+      FERRO = "Ferro fundido", AZUL = "Azul", POLI = "Polietileno azul", BORRACHA = "Preto", MARROM = "PVC marrom";
   var NIVEIS = [
     { N: 32, n: 14, arco: 4, k: 4, kv: 3 },
     { N: 20, n: 10, arco: 3, k: 2, kv: 2 },
@@ -1120,7 +1120,7 @@
     [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["borboleta", "pvc_roscavel"]],
     [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["bruto", "latao"], ["acabamento", "latao"]],
     [["bronze", "bronze"], ["pe_crivo", "bronze"], ["pvc", "pvc_soldavel"]]];
-  var REG_MAT = { latao: LATAO, corpo: PVC, cromado: "Metal cromado", volante: "Vermelho" };
+  var REG_MAT = { latao: LATAO, corpo: PVC, cromado: "Metal cromado", volante: "Vermelho", volanteAmarelo: "Amarelo", adaptador: MARROM };
   function geoRegistroTubo(P, q) {
     var nivel = q && q.N <= 12 ? 2 : (q && q.N <= 20 ? 1 : 0);   /* NIVEIS: N 32 / 20 / 12 */
     var G = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
@@ -1128,7 +1128,7 @@
     if (!G || !G.registro) throw new Error("HidGeo.registro indisponível (js/biminstgeo.js)");
     var ac = Math.round(P.ac), vi = Math.round(P.vi), V = (REG_VAR[ac] || [])[vi];
     if (!V) throw new Error("variante " + vi + " inexistente em " + REG_AC[ac]);
-    var r = G.registro({ centro: [0, 0, 0], dir: [1, 0, 0], comprimento: P.C, dn: P.DN, material: "pvc_soldavel", variante: V[0], acessorio: REG_AC[ac], varMaterial: V[1] }, { lod: nivel ? "longe" : "perto", frente: [0, 1, 0] });
+    var r = G.registro({ centro: [0, 0, 0], dir: [1, 0, 0], comprimento: P.C, dn: P.DN, material: "pvc_soldavel", variante: V[0], acessorio: REG_AC[ac], varMaterial: V[1], base: true }, { lod: nivel ? "longe" : "perto", frente: [0, 1, 0] });
     var ps = r.partes || [];
     if (nivel === 2 && ps.length > 1) {   /* nível 2 (longe): só a maior parte — a silhueta do corpo */
       ps = [ps.reduce(function (a, b) { return b.malha.idx.length > a.malha.idx.length ? b : a; })];
@@ -1367,6 +1367,91 @@
     return partes;
   }
 
+  /* ---------- ADAPTADOR SOLDÁVEL COM FLANGE E ANEL PARA CAIXA D'ÁGUA (24/12/2026) ----------
+     O RT da RA: "as conexões que saem da caixa d'água devem mostrar no 3D como é nos catálogos". Era um cilindro com uma aba, cinza, no lado
+     de dentro. Agora é a peça da foto do catálogo (img/hid-fotos/af-adaptador-caixa.jpg): por FORA a flange com o anel de vedação preto
+     encostado na parede e a bolsa onde o tubo entra; por DENTRO a flange solta, a porca com nervuras e a ponta roscada.
+     Cotas da ficha (Amanco Wavin, FT Água Fria Soldável, pág. 9 — HidGeoRealAgua.COTAS.adaptador_caixa): A comprimento total, B Ø da flange.
+     Posição da flange, espessuras e porca não têm cota: proporção medida na foto.
+     o = { c: ponto no eixo, na FACE DE FORA da parede; eixo: para fora; dn; ate: distância da parede até o conector; esp: parede da caixa;
+           piso: distância do eixo até o apoio }. ⚠ a flange nunca passa do apoio: em caixa traçada antes da cota Y_saida (eixo a 3 cm do
+     fundo) ela sai aparada no piso em vez de atravessar a laje. Devolve as peças já nas partes `pv` (PVC marrom) e `an` (anel preto). */
+  var ADAPT_PAR = { 20: ["20x1/2", 28], 25: ["25x3/4", 34], 32: ["32x1", 43], 40: ["40x1 1/4", 52], 50: ["50x1 1/2", 63], 60: ["60x2", 76], 75: ["75x2 1/2", 95], 85: ["85x3", 107], 110: ["110x4", 137] };   /* [chave da ficha, Ø externo da bolsa (mm)] */
+  function cotasAdaptador(dn) {
+    var R = global.HidGeoRealAgua, T, k = null, d = +dn || 25;
+    if (!R && typeof require === "function") { try { R = require("./biminstgeoreal-agua.js"); } catch (e) { R = null; } }
+    T = R && R.COTAS && R.COTAS.adaptador_caixa ? R.COTAS.adaptador_caixa.dns : null;
+    Object.keys(ADAPT_PAR).forEach(function (x) { if (k == null && +x >= d - 0.5) k = +x; });
+    if (k == null) k = 110;
+    var f = T && T[ADAPT_PAR[k][0]], e = k === d ? 1 : d / k;   /* DN fora da ficha: a bitola de cima, na escala do tubo */
+    return { A: (f ? f.A : k * 0.9 + 40) * e, B: (f ? f.B : k * 1.5 + 32) * e, od: ADAPT_PAR[k][1] * e, de: d, ficha: !!f && e === 1 };
+  }
+  /* a cota do furo (m acima do fundo da caixa) em que a flange do adaptador CABE: raio da flange + folga, de 5 em 5 mm, nunca menos que os 3 cm de sempre.
+     O Traçar (js/hidbarrilete.js) grava essa cota em Y_saida; com o furo a 3 cm a flange do DN 50 (Ø 97) atravessaria a laje. */
+  function cotaFuro(dn) { return Math.max(0.03, Math.ceil((cotasAdaptador(dn).B / 2 + 6) / 5) * 5 / 1000); }
+  function estrela(m, c, ax, s0, s1, r, n, fundo) {   /* corpo com nervuras (porca): raio alternado entre r e r·fundo */
+    var b = baseDe(ax), u = b[0], w = b[1], an = [s0, s1].map(function (h) {
+      var pts = [], j, nn = n * 4;
+      for (j = 0; j < nn; j++) { var t = TAU * (j + 0.5) / nn, rr = (j % 4) < 2 ? r : r * fundo; pts.push([c[0] + ax[0] * h + (u[0] * Math.cos(t) + w[0] * Math.sin(t)) * rr, c[1] + ax[1] * h + (u[1] * Math.cos(t) + w[1] * Math.sin(t)) * rr, c[2] + ax[2] * h + (u[2] * Math.cos(t) + w[2] * Math.sin(t)) * rr]); }
+      return pts;
+    });
+    loft(m, an);
+  }
+  function adaptadorCaixa(pv, an, o, q) {
+    var k = cotasAdaptador(o.dn), mm = 0.001, A = k.A * mm, rf = k.B * mm / 2, rb = k.od * mm / 2, rt = k.de * mm / 2, ax = nrm(o.eixo), perto = q.N > 20, medio = q.N > 14;
+    var n = perto ? 20 : (medio ? 14 : 10), c = o.c, esp = o.esp > 0 ? o.esp : 0.005, piso = o.piso > 0 ? o.piso : 1;
+    rf = Math.max(rb * 1.08, Math.min(rf, piso));
+    function eu(h) { return [c[0] + ax[0] * h, c[1] + ax[1] * h, c[2] + ax[2] * h]; }
+    var ga = Math.max(0.0022, A * 0.045), ef = Math.max(0.003, 0.05 * rf * 2), sB = A * 0.36 + ga, s0 = ga + ef, h1 = s0 + (sB - s0) * 0.55, rc = rb + (rf - rb) * 0.45;
+    /* FORA: anel de vedação, flange, cone de reforço, bolsa com o reforço da boca */
+    torno(an.m, [[rf * 0.93, 0], [rf * 0.93, ga]], n, { c: eu(0), eixo: ax });
+    torno(pv.m, [[rf * 0.97, 0], [rf, ef * 0.2], [rf, ef * 0.75, 1], [rf * 0.965, ef, 1], [rc, ef + 0.0006, 1], [rb * 1.03, h1 - ga], [rb, sB - ga - 0.0052, 1], [rb * 1.035, sB - ga - 0.0044], [rb * 1.035, sB - ga - 0.0006], [rb * 1.01, sB - ga, 1], [rt * 1.02, sB - ga]], n, { c: eu(ga), eixo: ax });
+    /* o tubo que sai da bolsa até o conector da família (o conector NÃO muda de lugar) */
+    if (o.ate > sB) torno(pv.m, [[rt, 0], [rt, o.ate - sB + 0.004]], n, { c: eu(sB - 0.004), eixo: ax });
+    if (!medio) return k;
+    /* DENTRO: flange solta com o cubo, porca com nervuras e a ponta roscada (a flange e a porca apertam a parede contra o anel) */
+    var ei = [-ax[0], -ax[1], -ax[2]], ci = eu(-esp), li = A - sB, rr2 = rb * 0.95, fl = li * 0.17, cb = li * 0.36, p1 = li * 0.4, p2 = li * 0.8;
+    torno(pv.m, [[rf * 0.96, 0], [rf * 0.98, fl * 0.2], [rf * 0.98, fl * 0.8, 1], [rf * 0.93, fl, 1], [rb * 1.32, fl + 0.0006, 1], [rb * 1.2, cb, 1], [rr2 * 0.98, cb]], n, { c: ci, eixo: ei });
+    var po = [c[0] - ax[0] * esp, c[1] - ax[1] * esp, c[2] - ax[2] * esp];
+    torno(pv.m, [[rb * 1.16, p1], [rb * 1.2, p1 + 0.001], [rb * 1.2, p2 - 0.001], [rb * 1.12, p2, 1], [rr2 * 0.98, p2]], n, { c: po, eixo: ei });
+    if (perto) estrela(pv.m, po, ei, p1 + 0.0015, p2 - 0.0015, rb * 1.33, 8, 0.88);
+    /* a ponta: filetes no nível de perto, lisa nos outros; a boca é funda (rosca fêmea) */
+    var pr = [[rr2, cb * 0.9]], nf = perto ? 4 : 0, i, h0 = p2 + 0.0006;
+    for (i = 0; i < nf; i++) { var ha = h0 + (li - h0 - 0.0015) * i / nf, pa = (li - h0 - 0.0015) / nf; pr.push([rr2 * 0.955, ha], [rr2, ha + pa * 0.5]); }
+    pr.push([rr2 * 0.97, li - 0.001], [rr2 * 0.93, li, 1], [rr2 * 0.74, li, 1], [rr2 * 0.74, li - Math.min(0.012, li * 0.35), 1], [0, li - Math.min(0.012, li * 0.35)]);
+    torno(pv.m, pr, n, { c: po, eixo: ei });
+    return k;
+  }
+
+  /* ---------- TORNEIRA DE BOIA por dentro da caixa (24/12/2026) — a forma da foto do catálogo (img/hid-fotos/boia-torneira.jpg): bico
+     roscado que entra no adaptador, corpo em JOELHO com a saída da água para baixo, o suporte com o pino, a haste e o balão com a emenda.
+     o = { c: onde o bico entra na ponta do adaptador; eixo: para o centro da caixa; dn; alc: alcance até o centro do balão } */
+  function torneiraBoia(co, ha, bl, o, q) {
+    var ax = nrm(o.eixo), n = q.N > 20 ? 18 : 9, r = Math.max(0.0105, o.dn / 2000 * 0.9), c = o.c, rB = cl(o.alc * 0.24, 0.035, 0.062);
+    function em(h, y) { return [c[0] + ax[0] * h, c[1] + y, c[2] + ax[2] * h]; }
+    var Lb = r * 4.6, xs = Lb - r * 0.4;
+    torno(co.m, [[r * 0.86, -0.012], [r * 0.86, r * 0.5, 1], [r * 1.45, r * 0.5, 1], [r * 1.45, r * 1.15, 1], [r * 1.05, r * 1.2], [r * 1.22, Lb - r * 1.4]], n, { c: c, eixo: ax });   /* rosca, batente e corpo cônico */
+    tubo(co.m, [em(Lb - r * 1.45, 0), em(xs, 0), em(xs, -r * 2.1)], r * 1.22, n, { rc: r * 1.15, arco: q.N > 20 ? 6 : 3 });   /* o joelho com a saída para baixo */
+    torno(co.m, [[r * 1.38, 0], [r * 1.38, r * 0.45], [r * 1.2, r * 0.5]], n, { c: em(xs, -r * 2.5), eixo: [0, 1, 0] });   /* reforço da boca */
+    /* suporte do pino e a haste, com o balão na água: a haste desce ~25° e o nível fica logo abaixo da boca */
+    var pv0 = em(xs + r * 1.9, r * 0.35), bx = o.alc - rB * 0.2, dy = -(bx - xs) * 0.42, w = [-ax[2], 0, ax[0]];
+    [-1, 1].forEach(function (s) {
+      var d = r * 0.5 * s, a = em(xs + r * 0.6, r * 0.55), b = pv0;
+      tubo(co.m, [[a[0] + w[0] * d, a[1], a[2] + w[2] * d], [b[0] + w[0] * d, b[1], b[2] + w[2] * d]], r * 0.2, 6, { rc: 0 });
+    });
+    torno(co.m, [[r * 0.24, 0], [r * 0.24, r * 1.7]], 8, { c: [pv0[0] - w[0] * r * 0.85, pv0[1], pv0[2] - w[2] * r * 0.85], eixo: w });
+    var pB = em(bx, dy), v = nrm(sub(pB, pv0)), fim = [pB[0] - v[0] * rB * 0.98, pB[1] - v[1] * rB * 0.98, pB[2] - v[2] * rB * 0.98];
+    tubo(ha.m, [pv0, fim], 0.0032, 8, { rc: 0 });
+    torno(ha.m, [[r * 0.42, -r * 0.5], [r * 0.42, r * 0.7], [0.0034, r * 0.9]], 10, { c: pv0, eixo: v });
+    var pf = [], i, nn = q.N > 20 ? 12 : 7;   /* balão: ovalado, com a emenda no meio e o bocal da haste */
+    pf.push([rB * 0.14, -rB * 1.14], [rB * 0.16, -rB * 0.95]);
+    for (i = 1; i < nn; i++) { var t = Math.PI * i / nn; pf.push([rB * Math.pow(Math.sin(t), 0.86), -rB * Math.cos(t) * 0.98]); if (i === Math.floor(nn / 2)) pf.push([rB * 1.03, -rB * 0.03], [rB * 1.03, rB * 0.03]); }
+    pf.push([0, rB * 0.98]);
+    pf.sort(function (a, b) { return a[1] - b[1]; });
+    torno(bl.m, pf, q.N > 20 ? 24 : 12, { c: pB, eixo: v });
+    return { rB: rB, fundo: pB[1] - rB };
+  }
+
   /* ---------- reservatório de polietileno — Fortlev caixa d'água 1000 L (Manual Técnico 2020, pág. 3) ----------
      Cotas da ficha: A altura com tampa, B sem tampa, C Ø com tampa, D Ø sem tampa, E Ø da base (1000 L: 0,97 /
      0,76 / 1,52 / 1,51 / 1,16 m). Perfil medido no desenho: faixa de base até 0,24·B com degrau, corpo cônico
@@ -1410,22 +1495,38 @@
        Ø 52 mm fixo em qualquer caixa. Agora o corpo e a flange seguem o DN que o Traçar automaticamente (js/hidbarrilete.js) grava na
        instância (Ad_*; 0 = o DN 25 da entrada/saída padrão, e extravasor/limpeza/2ª saída não desenhados). A flange fica encostada na
        parede da caixa e o corpo sai até a face externa (onde o tubo começa). */
-    var cn = parte("conexoes", "Adaptadores com flange", PVC, true);
+    var pfC = tipo === 1 || tipo === 2 ? null : pf, cn = parte("conexoes", "Adaptadores com flange", MARROM, true), cnA = parte("conexoes-anel", "Anéis de vedação dos adaptadores", BORRACHA, true);
     var cil = tipo === 1 || tipo === 2, rS = cil ? R * 0.96 : Rb * 1.03, rE = cil ? R * 0.96 : R * 0.97, Rext = C / 2 + 0.004;
+    /* 24/12/2026: a peça do catálogo (adaptadorCaixa), com a flange por FORA. r0 = raio da parede na cota do furo; r1 = até onde o tubo vai (o
+       conector). A parede do corpo é cônica e curva: o RESSALTO PLANO do furo (as caixas de polietileno têm a face plana moldada) dá o assento
+       da flange — sem ele, meia flange entraria na parede. */
     function adapt(dn, ang, y, r0, r1) {
-      var rb = dn / 2000 + 0.0035, rfl = rb + 0.008, c = Math.cos(ang), s = -Math.sin(ang);   // hid:ok parede do adaptador e aba da flange (desenho)
-      torno(cn.m, [[rfl, 0], [rfl, 0.008], [rb, 0.01], [rb, Math.max(0.03, r1 - r0)]], q.n, { c: [c * (r0 - 0.004), y, s * (r0 - 0.004)], eixo: [c, 0, s] });
+      var c = Math.cos(ang), s = -Math.sin(ang), k = cotasAdaptador(dn), rA = Math.max(k.od / 2000 * 1.08, Math.min(k.B / 2000, y)) + 0.004, rp = paredeEm(y), alto = Math.max(rp, paredeEm(y + rA * 0.8), paredeEm(Math.max(0.006, y - rA * 0.8)));
+      if (!cil) r0 = rp;
+      var fl = Math.min(0.02, alto - r0) + 0.0015, rt0 = Math.min(rA, y);   // hid:ok o ressalto cobre a inclinação da parede atrás da flange, no máximo 2 cm (desenho)
+      torno(co.m, [[rt0 + 0.008, -0.01 - rA * rA / (2 * r0)], [rt0 + 0.0015, fl - 0.001], [rt0, fl]], q.n + 6, { c: [c * r0, y, s * r0], eixo: [c, 0, s] });
+      adaptadorCaixa(cn, cnA, { c: [c * (r0 + fl), y, s * (r0 + fl)], eixo: [c, 0, s], dn: dn, ate: r1 - r0 - fl, esp: fl + 0.012, piso: y }, q);
     }
-    var dS = P.aS > 0 ? P.aS : 25, dE = P.aE > 0 ? P.aE : 25;   // hid:ok DN 25 (3/4") = o padrão da entrada e da saída sem o Traçar
-    adapt(dS, 0, 0.03, rS, R + 0.03);   // hid:ok 0,03 = a cota do conector "saida" (js/hidfamilias.js)
+    /* raio da parede do corpo na cota y (o perfil desenhado): o furo da saída fica na base cônica, mais estreita que o meio do corpo */
+    function paredeEm(y) {
+      if (!pfC) return cil ? R * 0.96 : R;
+      for (var i = 1; i < pfC.length; i++) if (pfC[i][1] >= y && pfC[i][1] > pfC[i - 1][1]) return pfC[i - 1][0] + (pfC[i][0] - pfC[i - 1][0]) * Math.max(0, y - pfC[i - 1][1]) / (pfC[i][1] - pfC[i - 1][1]);
+      return R;
+    }
+    var lgs = tipo === 0 && P.lg > 0;   /* com as ligações modeladas, o adaptador é do DN da ligação — antes ficava DN 25 com o registro de 50 na frente */
+    var dS = P.aS > 0 ? P.aS : (lgs && P.dS > 0 ? P.dS : (lgs ? 32 : 25)), dE = P.aE > 0 ? P.aE : (lgs && P.dE > 0 ? P.dE : 25);   // hid:ok DN 25 (3/4") = o padrão da entrada e da saída sem o Traçar
+    /* ⚠ o tubo do modelo começa no CONECTOR da família (caixa d'água: R + 0,19 = a ponta do toco com registro; demais: R + 0,026). Sem as ligações
+       modeladas o adaptador parava em R + 0,03 e sobrava um VÃO de 16 cm entre a caixa e o barrilete */
+    var rSc = tipo === 0 && !lgs ? R + 0.192 : R + 0.03, yS = P.yS > 0 ? P.yS : 0.03;   // hid:ok 0,03 = a cota do conector "saida" (js/hidfamilias.js) sem o Traçar; P.yS = a que ele grava
+    adapt(dS, 0, yS, rS, rSc);
     adapt(dE, Math.PI, B * 0.86, rE, rE + 0.06);
-    if (P.a2 > 0) adapt(P.a2, P.g2 || 0, 0.03, rS, R + 0.03);   // hid:ok a 2ª saída na cota da 1ª
+    if (P.a2 > 0) adapt(P.a2, P.g2 || 0, yS, rS, rSc);   // hid:ok a 2ª saída na cota da 1ª
     /* ⚠ com as LIGAÇÕES MODELADAS (P.lg) o extravasor e a limpeza saem do bloco abaixo (adaptador + tubo + registro), não daqui — senão o adaptador sairia em dobro */
     if (!(tipo === 0 && P.lg > 0)) {
-      if (P.aX > 0 && P.yX > 0) adapt(P.aX, P.gX || 0, P.yX, R * 0.96, Rext);
-      if (P.aL > 0 && P.yL > 0) adapt(P.aL, P.gL || 0, P.yL, cil ? R * 0.96 : Rb, Rext);
+      if (P.aX > 0 && P.yX > 0) adapt(P.aX, P.gX || 0, P.yX, R * 0.96, Rext + P.aX / 2000);
+      if (P.aL > 0 && P.yL > 0) adapt(P.aL, P.gL || 0, P.yL, cil ? R * 0.96 : Rb, Rext + P.aL / 2000);
     }
-    partes.push(cn);
+    partes.push(cn, cnA);
     /* LIGAÇÕES DA CAIXA (14/11/2026, pedido do Rogério com a foto da caixa azul Fortlev de cobertura): a caixa já sai com as quatro bocas
        modeladas — ENTRADA com a torneira de boia por dentro, SAÍDA com o toco e o registro de gaveta, EXTRAVASOR com o tubo descendo por
        fora e LIMPEZA com registro ligada ao MESMO tubo descendente ("extravasor e limpeza" da referência). Só na caixa de polietileno (tipo 0)
@@ -1437,7 +1538,7 @@
       var dE2 = P.dE > 0 ? P.dE : 25, dS2 = P.dS > 0 ? P.dS : 32, dX2 = P.dX > 0 ? P.dX : 32, dL2 = P.dL > 0 ? P.dL : 32;   // hid:ok DN padrão de cada boca (25 entrada, 32 saída/extravasor/limpeza)
       var rg = {}, cr = function (a) { return Math.cos(a); }, sr = function (a) { return -Math.sin(a); };   /* a mesma convenção do adapt(): ang → (cos, −sen) em (X, Z) */
       var pL = function (ang, r, y) { return [cr(ang) * r, y, sr(ang) * r]; };
-      var rt = function (dn) { return dn / 2000 + 0.002; };   // hid:ok raio externo do tubo = DN/2 + 2 mm de parede (desenho)
+      var rt = function (dn) { return dn / 2000; };   // hid:ok no soldável o DN já é o Ø externo (antes somava 2 mm e o toco saía mais grosso que a bolsa)
       /* registro de gaveta bruto = o MESMO desenho do tubo/peça avulsa (HidGeo.registro, variante bruto): uma fonte só. Os pedaços saem por papel
          (latão, volante…) e ficam em partes "lig-…-reg" para o material de cada um ir certo. ⚠ não desenhar à mão: o Rogério já recusou o registro "amador" */
       var Gg = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
@@ -1457,28 +1558,24 @@
       var Lr = 0.07;   // hid:ok comprimento face a face do registro de gaveta bruto (a ficha Deca dá por DN; este é o de reserva do desenho)
       /* ENTRADA — a torneira de boia por dentro: corpo horizontal saindo da parede para o centro, haste que desce e a boia esférica (a que
          flutua e fecha a água). A boia fica DENTRO da caixa (como na foto): o alcance cabe no raio da caixa (min com 0,35·R). */
-      var pb = parte("lig-boia", "Torneira de boia (haste e boia)", PLAST, true), aE = Math.PI, yE = B * 0.86, rBo = Math.min(0.09, R * 0.14), lin = Math.min(0.22, R * 0.35);   // hid:ok boia Ø 18 cm máx.; alcance interno máx. 22 cm
-      var w0 = pL(aE, rE - 0.004, yE), w1 = pL(aE, rE - 0.004 - lin * 0.5, yE), w2 = pL(aE, rE - 0.004 - lin, yE - lin * 0.45), w3 = pL(aE, rE - 0.004 - lin, yE - lin * 0.45 - rBo);
-      torno(pb.m, [[rt(dE2) + 0.004, 0], [rt(dE2) + 0.004, lin * 0.5], [0, lin * 0.5]], q.n, { c: w0, eixo: [-cr(aE), 0, -sr(aE)] });   /* corpo da torneira, para dentro */
-      tubo(pb.m, [w1, w2, w3], 0.004, 6, { rc: 0.02 });   // hid:ok haste (Ø 8 mm) e curva da haste
-      var sf = [], k2;
-      for (k2 = 0; k2 <= 12; k2++) sf.push([rBo * Math.sin(Math.PI * k2 / 12), -rBo * Math.cos(Math.PI * k2 / 12)]);   // hid:ok esfera: 12 passos de meio círculo
-      torno(pb.m, sf, q.N > 20 ? 24 : 10, { c: [w3[0], w3[1] - rBo * 0.4, w3[2]] });   /* boia esférica logo abaixo da ponta da haste */
+      var pb = parte("lig-boia", "Torneira de boia (corpo e balão)", BRANCO, true), ph = parte("lig-boia-haste", "Torneira de boia (haste)", LATAO, true);
+      var aE = Math.PI, yE = B * 0.86, lin = Math.min(0.26, R * 0.45), kE = cotasAdaptador(dE2), fE = kE.B * kE.B / 8e6 / rE + 0.02, rBo = rE - fE - kE.A / 1000 * 0.6;   // hid:ok alcance interno máx. 26 cm; o bico entra na ponta roscada do adaptador
+      torneiraBoia(pb, ph, pb, { c: pL(aE, rBo, yE), eixo: [-cr(aE), 0, -sr(aE)], dn: dE2, alc: lin }, q);
       /* SAÍDA — do adaptador (já desenhado acima) sai o toco de tubo e, logo depois, o registro de gaveta; depois mais um toco (onde o tubo do barrilete pega) */
-      var ps = parte("lig-saida", "Saída: toco de tubo (consumo)", PVC, true), aS2 = 0, r0S = R + 0.03, ySa = 0.03;   // hid:ok o adaptador da saída termina em R + 3 cm, 3 cm acima da base (iguais ao conector)
+      var ps = parte("lig-saida", "Saída: toco de tubo (consumo)", MARROM, true), aS2 = 0, r0S = R + 0.03, ySa = yS;   // hid:ok o adaptador da saída termina em R + 3 cm, na cota do conector
       tubo(ps.m, [pL(aS2, r0S - 0.005, ySa), pL(aS2, r0S + 0.04, ySa)], rt(dS2), q.n, { rc: 0 });   // hid:ok toco antes do registro (4 cm)
       reg("lig-saida-reg", P.rs > 0 ? "Saída: registro de esfera (RE)" : "Saída: registro de gaveta", dS2, aS2, r0S + 0.04, ySa, Lr, P.rs > 0);
       tubo(ps.m, [pL(aS2, r0S + 0.04 + Lr, ySa), pL(aS2, r0S + 0.04 + Lr + 0.05, ySa)], rt(dS2), q.n, { rc: 0 });   // hid:ok toco depois do registro (5 cm)
       /* EXTRAVASOR + LIMPEZA — o mesmo azimute (+Z): o extravasor perto do topo, a limpeza baixa; os dois horizontais encontram UM tubo
          descendente por fora, a rV do eixo. A limpeza leva registro; o extravasor não (nunca fecha o ladrão). ⚠ a junção é na mesma linha vertical */
-      var aV = -Math.PI / 2, yX = B * 0.93, yL = 0.07, rV = Rext + 0.04 + Lr + 0.05 + rt(dL2), px = parte("lig-extravasor", "Extravasor e limpeza (tubo descendente)", PVC, true);   // hid:ok o extravasor a 93 % do corpo (o conector); limpeza 7 cm acima da base; tubo descendente depois do registro da limpeza
+      var aV = -Math.PI / 2, yX = B * 0.93, yL = 0.07, rV = Rext + 0.04 + Lr + 0.05 + rt(dL2), px = parte("lig-extravasor", "Extravasor e limpeza (tubo descendente)", MARROM, true);   // hid:ok o extravasor a 93 % do corpo (o conector); limpeza 7 cm acima da base; tubo descendente depois do registro da limpeza
       adapt(dX2, aV, yX, R * 0.96, Rext);
       adapt(dL2, aV, yL, Rb, Rext);
       tubo(px.m, [pL(aV, Rext - 0.005, yX), pL(aV, rV, yX), pL(aV, rV, 0.02)], rt(dX2), q.n, { rc: 0.03 });   // hid:ok extravasor sai pela parede, vai ao tubo descendente e desce até 2 cm do piso; raio da curva 3 cm
       tubo(px.m, [pL(aV, Rext - 0.005, yL), pL(aV, Rext + 0.04, yL)], rt(dL2), q.n, { rc: 0 });   // hid:ok toco da limpeza antes do registro (4 cm)
       reg("lig-limpeza-reg", "Limpeza: registro de gaveta", dL2, aV, Rext + 0.04, yL, Lr);
       tubo(px.m, [pL(aV, Rext + 0.04 + Lr, yL), pL(aV, rV, yL)], rt(dL2), q.n, { rc: 0 });   /* da saída do registro até o tubo descendente */
-      partes.push(pb, ps, px);
+      partes.push(pb, ph, ps, px);
       Object.keys(rg).forEach(function (k) { partes.push(rg[k]); });
     }
     return partes;
@@ -1953,7 +2050,7 @@
     for (i = 0; i < n - m; i++) xc.push(P.vao / 2 + RC + i * (2 * RC + P.gt));
     xc.sort(function (a, b) { return a - b; });
     /* 1) as caixas: a geoReservatorio (com as ligações) girada +90° e posta no lugar. rs = 1: saída com registro de esfera */
-    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1 }, q);
+    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1, yS: cotaFuro(P.dS) }, q);
     xc.forEach(function (x0, idx) {
       cx.forEach(function (p) {
         var c = parte("cx" + (idx + 1) + "-" + p.id, p.nome + " (caixa " + (idx + 1) + ")", p.material, p.acessorio), v = p.m.v, ii;
@@ -1963,7 +2060,7 @@
       });
     });
     /* 2) base de concreto, em planta cobrindo as caixas, o barrilete, a bomba e o ralo */
-    var zh = -(RC + P.db), zs = zh + P.dp, zb = zs + P.la / 2, zc = RC + 0.5, yh = hb + J, ys = hb + 0.03, xf = [], rV = RC + 0.004 + 0.04 + Lr + 0.05 + rt(P.dX);   // 0,5 m: o coletor corre atrás das caixas; ys = a cota da saída da caixa; rV = o do tubo descendente da caixa
+    var zh = -(RC + P.db), zs = zh + P.dp, zb = zs + P.la / 2, zc = RC + 0.5, yh = hb + J, ys = hb + cotaFuro(P.dS), xf = [], rV = RC + 0.004 + 0.04 + Lr + 0.05 + rt(P.dX);   // 0,5 m: o coletor corre atrás das caixas; ys = a cota da saída da caixa; rV = o do tubo descendente da caixa
     xc.forEach(function (x0) { xf.push(x0 + rV); });
     var xR = Math.max.apply(null, xf) + 0.5, xmin = Math.min(xc[0] - RC, -0.3), xmax = xR + 0.3;
     var bs = parte("base", "Base de concreto", "Concreto");
@@ -2063,14 +2160,14 @@
       });
     }
     /* ---- posições (ver o LAYOUT acima) ---- */
-    var zP = -P.db, ys = hb + 0.03, G = P.gg, Af = P.la, xP = Af / 2 - G;   // xP: a subida do recalque da bomba cai em x = 0
+    var zP = -P.db, ys = hb + cotaFuro(P.dS), G = P.gg, Af = P.la, xP = Af / 2 - G;   // xP: a subida do recalque da bomba cai em x = 0
     var rbR = P.br / 2000 + 0.014, zr = P.kk - rbR * 1.25, pr = P.pr > 0.5, zRs = pr ? zP + zr : zP;
     var zcx = zP - R - 0.49, xEr = -P.dc, x0 = [];   // as caixas: a saída da 1ª (a mais perto) a z = zcx + R + 0.19 + 0,3 = zP
     for (i = 0; i < n; i++) x0.push(xEr - 0.1 - RC - i * (2 * RC + P.gt));
     var xB = P.xb, yAx = hs + Rb, xBl = xB - Lb / 2, xBr = xB + Lb / 2, xAQ0 = xB + 0.3 * Lb, xAQ1 = xAQ0 + (nAQ - 1) * P.pa, zAQ = P.eb;
     var hAF = P.haf, hAQ = P.haq, sa = P.sa, xrec = Math.max(xAQ1 + 0.2, xBr + 0.3), xAF1 = 0.15 + (nAF - 1) * P.pa;
     /* 1) caixas: a geoReservatorio girada (x, y, z) → (−z + x0, y + hb, x + zcx): a SAÍDA aponta para +Z (frente), a ENTRADA (boia) para −Z, o descendente do extravasor para −X */
-    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1 }, q);
+    var cx = geoReservatorio({ D: C, H: A, Hc: B, Dc: Dc, Db: E, Dt: 0, tipo: 0, mc: 1, aS: 0, aE: P.dA, a2: 0, g2: 0, aX: 0, gX: 0, yX: 0, aL: 0, gL: 0, yL: 0, lg: P.lg > 0 ? 1 : 0, dE: P.dA, dS: P.dS, dX: P.dX, dL: P.dX, rs: 1, yS: cotaFuro(P.dS) }, q);
     x0.forEach(function (xc, idx) {
       cx.forEach(function (p) {
         var c = parte("cx" + (idx + 1) + "-" + p.id, p.nome + " (caixa " + (idx + 1) + ")", p.material, p.acessorio), v = p.m.v, ii;
@@ -2189,10 +2286,10 @@
   var ORCAMENTO = {
     bacia_caixa: 4000, bacia_valvula: 3300, lavatorio: 4300, cuba: 2400, pia: 7000, tanque: 3300, mictorio: 1800,
     chuveiro: 1600, ducha_higienica: 1900, torneira: 1000, misturador: 1600, registro: 7500,   /* 16/11/2026: a esfera usa a forma do acessório no tubo (porcas ranhuradas, borboleta: ~7000 triângulos no DN 60) */ valvula_descarga: 5600, caixa_descarga_embutida: 1400,   /* 15/11/2026: a base da ficha (orelhas com furo, mola espiral, porca recartilhada, sextavado, castelo) — antes 1250 com o cilindro e a placa */
-    caixa_sifonada: 4200, ralo: 2200, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 4000, reservatorio: 12500,   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
+    caixa_sifonada: 4200, ralo: 2200, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 4000, reservatorio: 18500,   /* 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 17780 com as ligações e 10000 depois do Traçar */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
     hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
     sumidouro_aneis: 3000, camara_cil: 900, camara_ret: 1500, reservatorio_ret: 400, pressurizador: 600, ducha_zagonel: 6000, boia: 2600,
-    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 42000, central_agua: 80000
+    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 53000, central_agua: 94000   /* 24/12/2026: as caixas com as conexões do catálogo (medido 51976 e 92608); o nível de longe cai a um terço */
   };
   /* chaves de cota de tamanho (têm de ser > 0); OPCIONAIS: 0 = "use a proporção do desenho de referência" */
   var POSITIVAS = ["L", "C", "Hb", "Ht", "Pc", "W", "P", "Hc", "H", "D", "E", "Rc", "Ft", "Gt", "Cx", "Cz", "Dn", "DN",
@@ -2242,7 +2339,7 @@
   function nomes() { return Object.keys(GERADORES); }
 
   /* hid:geometria-fim */
-  var HidLouca = { gerar: gerar, existe: existe, nomes: nomes, ORCAMENTO: ORCAMENTO, acabHydra: acabHydra, HYDRA: HYDRA, NIVEIS: NIVEIS.length,
+  var HidLouca = { gerar: gerar, cotaFuro: cotaFuro, cotasAdaptador: cotasAdaptador, existe: existe, nomes: nomes, ORCAMENTO: ORCAMENTO, acabHydra: acabHydra, HYDRA: HYDRA, NIVEIS: NIVEIS.length,
     /* ferramentas expostas para teste e para outras famílias */
     _f: { loft: loft, torno: torno, tubo: tubo, caixaR: caixaR, chaikin: chaikin, anelSup: anelSup, anelRR: anelRR, Malha: Malha, volume: function (m) { return volumeFaces(m, 0); } } };
   global.HidLouca = HidLouca;

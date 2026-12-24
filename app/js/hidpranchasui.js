@@ -96,14 +96,28 @@
       return Promise.all(Object.keys(mapa || {}).map(function (nome) {
         return new Promise(function (res) {
           var im = new global.Image(); im.onload = function () {
-            try { var cv = d.createElement("canvas"), L = 128; cv.width = L; cv.height = L; var x = cv.getContext("2d"); x.fillStyle = "#ffffff"; x.fillRect(0, 0, L, L); x.drawImage(im, 0, 0, L, L);
+            try { var cv = d.createElement("canvas"), L = /--ft$/.test(nome) ? 256 : 128; cv.width = L; cv.height = L; var x = cv.getContext("2d"); x.fillStyle = "#ffffff"; x.fillRect(0, 0, L, L); x.drawImage(im, 0, 0, L, L);
               var url = cv.toDataURL("image/jpeg", 0.9); ICONES_J[nome] = { url: url, jpeg: global.atob(url.replace(/^data:image\/jpeg;base64,/, "")), pxW: L, pxH: L }; } catch (e) { /* ícone fica vetorial */ }
             res();
           }; im.onerror = function () { res(); }; im.src = mapa[nome];
         });
       }));
-    }).catch(function () { return null; });
+    }).catch(function () { return null; }).then(carregarFiguras);
     return icCarregando;
+  }
+  /* as FIGURAS do detalhe das caixas (img/hid-detalhes: a foto e o desenho do fabricante), no tamanho delas. Faltou o arquivo → o painel sai com o desenho vetorial */
+  function carregarFiguras() {
+    var d = global.document, HP = global.HidPranchas; if (!d || !HP || !HP.FIGURAS) return Promise.resolve(null);
+    return Promise.all(HP.FIGURAS.map(function (nome) {
+      if (ICONES_J["fig:" + nome]) return null;
+      return new Promise(function (res) {
+        var im = new global.Image(); im.onerror = function () { res(); }; im.onload = function () {
+          try { var cv = d.createElement("canvas"); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var x = cv.getContext("2d"); x.fillStyle = "#ffffff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0);
+            var url = cv.toDataURL("image/jpeg", 0.88); ICONES_J["fig:" + nome] = { url: url, jpeg: global.atob(url.replace(/^data:image\/jpeg;base64,/, "")), pxW: cv.width, pxH: cv.height }; } catch (e) { /* fica o vetorial */ }
+          res();
+        }; im.src = "img/hid-detalhes/" + nome + ".jpg";
+      });
+    })).then(function () { return ICONES_J; });
   }
   var SIS_CH = [["agua_fria", "AF"], ["agua_quente", "AQ"], ["esgoto", "ES"], ["pluvial", "AP"]];
   function sisChamada(a, sis) {
@@ -240,7 +254,9 @@
     if (!saida.manterCache) limparCacheFotos();
     var c = P.normalizarConfig(cfg);
     if (!P.gerarPassos) return Promise.resolve(entregar(ctx, c, P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c)), saida));
-    return P.gerarPassos(ctx.resultado, ctx.modelo, opcoesDe(ctx, c), aoProgresso).then(function (r) {
+    /* as figuras das caixas antes da 1ª folha: quem gera logo depois de abrir a tela não pode ficar com o desenho de reserva */
+    /* o quadro de materiais leva a FOTO de cada peça: gerar logo ao abrir a janela saía com a figura vetorial, porque as fotos ainda estavam chegando */
+    return Promise.all([precarregarIcones(), carregarFiguras()]).then(null, function () {}).then(function () { return P.gerarPassos(ctx.resultado, ctx.modelo, opcoesDe(ctx, c), aoProgresso); }).then(function (r) {
       if (typeof aoProgresso === "function") { try { aoProgresso(P.K2.passos.fim, "Gravando o PDF e o DXF"); } catch (e) {} }
       return new Promise(function (ok) { setTimeout(function () { ok(entregar(ctx, c, r, saida)); }, 0); });
     });
@@ -255,7 +271,7 @@
     /* 17/11/2026: o auditor da folha é gate. Não liberado (folha reprovada ou erro de cálculo pendente) = pergunta antes de entregar o PDF/DXF "para obra" */
     var audR = r.auditoria || {}, nRep = audR.reprovadas || 0;
     if (r.liberado === false && (saida.pdf || saida.dxf)) {
-      var txNL = "As pranchas saem NÃO LIBERADAS" + (nRep ? " (" + nRep + " folha(s) reprovada(s) pelo auditor)" : "") + (arr(r.avisos).some(function (a) { return /erro pendente/i.test(a); }) ? " e com erro de cálculo pendente" : "") + ".\n\nExportar o PDF/DXF mesmo assim? (não é para obra: só para conferência)";
+      var errNL = arr(r.avisos).filter(function (a) { return /^Erro de cálculo: /.test(a); }), txNL = "Conferir antes de emitir:" + (errNL.length ? "\n- " + errNL.length + " erro(s) de cálculo pendente(s)" : "") + (nRep ? "\n- " + nRep + " folha(s) com pendência no auditor" : "") + "\n\nIsso não sai escrito nas pranchas. Exportar o PDF/DXF?";
       /* 17/12/2026: o PDF 11 saiu sem planta porque "Plantas" estava desmarcado na memória da obra, e nada avisou */
       var avP = arr(r.avisos).filter(function (a0) { return /Plantas desmarcadas/.test(a0); })[0]; if (avP) txNL += "\n\nAtenção: " + avP;
       var okExp = true; try { okExp = typeof global.confirm === "function" ? !!global.confirm(txNL) : true; } catch (eC) { okExp = true; }
@@ -454,7 +470,7 @@
         if (!r || !r.ok) { if (msg) msg.textContent = "Não gerou: " + arr(r && r.avisos).join(" "); return; }
         U.fecharModal();
         var v = r.verificacao || {};
-        toast(r.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + v.sobreposicoes + ", rótulo×tubo " + v.rotuloTubo + ", rótulo×cota " + v.rotuloCota + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : "") + ((r.auditoria && r.auditoria.reprovadas) ? " · " + r.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (r.liberado === false ? " · NÃO LIBERADO" : ""), (v.sobreposicoes || v.rotuloTubo || v.rotuloCota || r.liberado === false) ? "aviso" : "ok");
+        toast(r.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + v.sobreposicoes + ", rótulo×tubo " + v.rotuloTubo + ", rótulo×cota " + v.rotuloCota + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : "") + ((r.auditoria && r.auditoria.reprovadas) ? " · " + r.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (r.liberado === false ? " · conferir antes de emitir" : ""), (v.sobreposicoes || v.rotuloTubo || v.rotuloCota || r.liberado === false) ? "aviso" : "ok");
         }
       } }
     ]);
@@ -469,7 +485,7 @@
     return true;
   }
 
-  var HidPranchasUI = { abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
+  var HidPranchasUI = { carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
     _int: { cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
   global.HidPranchasUI = HidPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;

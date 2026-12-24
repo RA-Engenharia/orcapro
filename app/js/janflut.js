@@ -248,7 +248,9 @@
     el.addEventListener("pointerdown", function () { frente(j); }, true);
     /* o botão "Fechar" que o próprio conteúdo trouxer (data-xxx-fechar) continua fechando */
     if (o.attrFechar && /^[a-z][a-z0-9-]*$/i.test(o.attrFechar)) corpo.addEventListener("click", function (e) { var b = e.target && e.target.closest ? e.target.closest("[" + o.attrFechar + "]") : null; if (b) fechar(j); });
-    if (global.ResizeObserver) { try { var t = null; new global.ResizeObserver(function () { if (j.estado !== "normal") return; j.temAltura = true; clearTimeout(t); t = setTimeout(function () { salvar(j); }, 250); }).observe(el); } catch (eR) {} }
+    /* ⚠ altura só é "da pessoa" quando ela puxou o canto (o navegador grava style.height). Conteúdo que muda de tamanho também
+       dispara o observador: trocar para uma aba curta gravava 168 px, e a janela seguinte abria cortada. */
+    if (global.ResizeObserver) { try { var t = null; new global.ResizeObserver(function () { if (j.estado !== "normal") return; j.temAltura = !!el.style.height; clearTimeout(t); t = setTimeout(function () { salvar(j); }, 250); }).observe(el); } catch (eR) {} }
     frente(j); botaoMax(j);
     return el;
   }

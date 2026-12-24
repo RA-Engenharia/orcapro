@@ -21,3 +21,7 @@ img/ceus/qwantani_dusk_2/qwantani_dusk_2_2k.hdr | Qwantani Dusk 2 | autor(es): G
 img/ceus/qwantani_dusk_2/qwantani_dusk_2_1k.hdr | Qwantani Dusk 2 | autor(es): Greg Zaal, Jarod Guest | https://polyhaven.com/a/qwantani_dusk_2 | CC0 | baixado em 2026-10-20 | 1578108 bytes | sha256 67f51d0f158de3d32649379d0988d0663283392e763e4b74971b4ac746a12a63
 img/ceus/qwantani_night/qwantani_night_2k.hdr | Qwantani Night | autor(es): Greg Zaal, Jarod Guest | https://polyhaven.com/a/qwantani_night | CC0 | baixado em 2026-10-20 | 6788455 bytes | sha256 5b032640e528342a1d2d9a3895a0b333b6b161351fb5ca083270092f2e1ace06
 img/ceus/qwantani_night/qwantani_night_1k.hdr | Qwantani Night | autor(es): Greg Zaal, Jarod Guest | https://polyhaven.com/a/qwantani_night | CC0 | baixado em 2026-10-20 | 1698847 bytes | sha256 c10b3c17bb8cc4f65795e9c8cf412b325e89af7caa23efb6bd0d868436cb9189
+
+Fundo do 3D (js/bimfundo.js): a faixa acima do horizonte da mesma foto, em JPG, gerada a partir do JPG 8k de cada pagina abaixo.
+img/ceus/fundo/nuvens.jpg | Kloofendal 48d Partly Cloudy | autor(es): Greg Zaal | https://polyhaven.com/a/kloofendal_48d_partly_cloudy | CC0 | gerado em 2026-12-24 | 429954 bytes | sha256 97bb1ab71e39fe8d26df19f9f97e89aff26478904f4d431efbea8fe13ce3123c
+img/ceus/fundo/tarde.jpg | Qwantani Sunset | autor(es): Greg Zaal, Jarod Guest | https://polyhaven.com/a/qwantani_sunset | CC0 | gerado em 2026-12-24 | 58077 bytes | sha256 0e98e47369f86dfe7df4617fca3a1d87bf63ff7faceadd6df93dfd6a9fa606cb

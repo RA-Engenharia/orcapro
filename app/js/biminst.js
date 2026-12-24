@@ -264,7 +264,7 @@
        direção da linha enterrada (NBR 10844 5.7.4; o js/hidap.js conta caixa_inspecao como dispositivo de inspeção). A caixa de areia de
        PVC DN300 (hid-caixa-areia) tem a entrada no topo: em série, a 2ª ficaria 0,42 m abaixo do terreno, sem tampa à vista. */
     caixa_inspecao:      { nome: "Caixa de inspeção", sistemas: ["esgoto", "pluvial"], dns: ["600", "300"], dn: "600", material: "pvc_esgoto", ifc: "IFCDISTRIBUTIONCHAMBERELEMENT", forma: "cil", r: 0.30, h: 0.06, prof: 0.60, captura: 0.28, profVariavel: true,
-                           tipos: { alvenaria: "Caixa de alvenaria 0,60 m (tijolo maciço)", premoldado: "Caixa pré-moldada de concreto 0,60 m", pvc300: "Dispositivo de inspeção de PVC Ø 300 (só fora da rede enterrada)" },
+                           tipos: { alvenaria: "Caixa de alvenaria 0,60 m (tijolo maciço)", premoldado: "Caixa pré-moldada de concreto 0,60 m", pvc300: "Dispositivo de inspeção de PVC Ø 300 (só fora da rede enterrada)", tigre: "Caixa de inspeção Tigre DN 100 (PVC, uma entrada)" },
                            tampas: { concreto: "Tampa de concreto", ferro: "Tampa de ferro fundido" } },
     registro_recalque:   { nome: "Registro de recalque (passeio)", sistemas: ["incendio"], dns: ["65"], dn: "65", material: "aco", ifc: "IFCVALVE", forma: "caixa", w: 0.40, hh: 0.40, d: 0.30, captura: 0.15, semSinapi: true }
   };
@@ -528,8 +528,9 @@
     if (P.profVariavel) k.prof = r4(prof);
     if (P.tipos) {   /* a caixa de inspeção: o tipo (alvenaria/pré-moldada/dispositivo de PVC) e a tampa; o tamanho segue o tipo */
       k.tipoCaixa = P.tipos[o.tipoCaixa] ? o.tipoCaixa : "alvenaria";
-      k.tampa = k.tipoCaixa === "pvc300" ? "pvc" : (o.tampa === "ferro" ? "ferro" : "concreto");
-      k.dn = k.tipoCaixa === "pvc300" ? "300" : "600";
+      var pvcK = k.tipoCaixa === "pvc300" || k.tipoCaixa === "tigre";
+      k.tampa = pvcK ? "pvc" : (o.tampa === "ferro" ? "ferro" : "concreto");
+      k.dn = pvcK ? "300" : "600";
     }
     camposObra(o, k);   /* FLUIDEZ: comentários e fase da instância */
     k.hub = { x: x, z: z, yTop: y + (P.forma === "caixa" ? 0.06 : 0.02), yBot: y - prof - 0.02, r: R };
@@ -1441,6 +1442,13 @@
   function rede(estado, avaliarFam) {
     var inst = (estado && estado.instalacoes) || { trechos: [], pecas: [] };
     var trechos = arr(inst.trechos), pecas = arr(inst.pecas), acessorios = arr(inst.acessorios);
+    /* 24/12/2026: o registro de gaveta BRUTO tem duas formas no 3D (js/biminstgeo.js): à vista, com o volante; dentro da parede (o ramal), a BASE de
+       embutir da ficha Deca, que espera o acabamento. Só a rede resolvida leva a marca — o estado gravado da obra fica como estava. */
+    acessorios = acessorios.map(function (a) {
+      if (!a || a.acessorio !== "registro_gaveta" || a.variante !== "bruto") return a;
+      var tr = trechos.filter(function (t) { return t && t.id === a.trecho; })[0]; if (!tr || !embutidoNaParede(tr)) return a;
+      var c = {}, k; for (k in a) c[k] = a[k]; c.base = true; return c;
+    });
     var conectores = conectoresDoEstado(estado, avaliarFam);
     /* P12: as duas faces de cada acessório (registro, válvula) são pontos de ligação do tubo */
     acessorios.forEach(function (a) { a.conectores.forEach(function (k) { conectores.push(k); }); });

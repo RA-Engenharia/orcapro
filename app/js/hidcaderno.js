@@ -161,6 +161,7 @@
     var pts = [], pecasAmb = [], famPorId = {}, estado = c.modelo && c.modelo.estado;
     arr(estado && estado.familias).forEach(function (f) { famPorId[f.id] = f; });
     function ehReserv(id) { var f = famPorId[famDoPonto(id)]; return !!(f && /caixa-dagua|reservatorio/.test(txt(f.famId))); }
+    function ehCaixaRede(id) { var f = famPorId[famDoPonto(id)]; return !!(f && /caixa-(inspecao|gordura|passagem|areia)|ed-inspecao|terminal|hidrometro|fossa|sumidouro/.test(txt(f.famId))); }
     /* o ambiente é o cômodo que tem APARELHO (louça, pia, tanque, máquina, hidromassagem…): reservatório, caixa de inspeção e terminal de ventilação não fazem ambiente */
     arr(rede.ligacoes).forEach(function (l) { if (l.tipo === "aparelho" && l.y >= b0 - 0.05 && l.y < b1 && !ehReserv(l.alvo) && !/^bar-/.test(txt(l.alvo))) pts.push({ x: l.x, z: l.z, y: l.y, tipo: l.tipo, id: l.alvo }); });
     arr(rede.pecas).forEach(function (k) { if (k.y >= b0 - 0.05 && k.y < b1 && k.sistema === "esgoto" && /^(ralo|caixa_sifonada)/.test(txt(k.peca))) pecasAmb.push({ x: k.x, z: k.z, y: k.y, tipo: "peca", id: k.id }); });
@@ -181,7 +182,8 @@
     }
     La.ambientes.forEach(function (a) {
       var dentro = pts.filter(function (p) { return G.pontoEmPol([p.x, p.z], a.pts); });
-      if (!dentro.length) return;
+      /* 23/12/2026 (casa real: "ISOMÉTRICO POR AMBIENTE - JARDIM 2" com a folha vazia): só caixa de passagem no cômodo não faz ambiente; ela já está na planta e no isométrico geral */
+      if (!dentro.some(function (p) { return !ehCaixaRede(p.id); })) return;
       dentro = dentro.concat(pecasAmb.filter(function (p) { return G.pontoEmPol([p.x, p.z], a.pts); }));
       var bb = listaCaixa(a.pts), px = dentro.map(function (p) { return p.x; }), pz = dentro.map(function (p) { return p.z; });
       var m = K.folgaAmbMax, box = { x0: Math.max(bb.x0 - 0.15, Math.min.apply(null, px) - m), x1: Math.min(bb.x1 + 0.15, Math.max.apply(null, px) + m), z0: Math.max(bb.z0 - 0.15, Math.min.apply(null, pz) - m), z1: Math.min(bb.z1 + 0.15, Math.max.apply(null, pz) + m) };
@@ -573,14 +575,17 @@
   /* A DIVISÃO DA COLUNA ENTRE PLANTA E ELEVAÇÃO (23/12/2026): era meio a meio fixo, e um banheiro comprido caía para 1:75 com a elevação em 1:100 e sobra de papel embaixo.
      Testa as frações e fica com a que dá as maiores escalas (a pior das duas manda); empate: a mais perto da fração de sempre. */
   var ESC_VISTA = [25, 50, 75, 100], FRACOES = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65];   // hid:ok escalas de desenho e frações da coluna (diagramação)
-  function dividirColuna(c, D, R, am, pv, d, phs, fPl, fVi) {
+  function dividirColuna(c, D, R, am, pv, d, phs, fPl, fVi, vaoLado) {
     var II = I(), EL = II.K2.elev, tot = fPl + fVi, box = { w: am.x1 - am.x0 + 2 * K.folgaPlanta, h: am.z1 - am.z0 + 2 * K.folgaPlanta }, hT = D.E.T.titulo * 0.76 + D.E.T.escala * 1.3 + 2.6;
     var mg = margemLocacao(d.trs.length ? cotasLocacao(c, am, pv, d) : []), tam = phs.map(function (ph) { ph.louca = true; return ESC_VISTA.map(function (e) { var b = bboxPrim(II.desenhoCorte(c, ph, 1000 / e)); return [b.x1 - b.x0, b.y1 - b.y0]; }); });
-    function denPl(h) { var r = null; K.escalasPlanta.forEach(function (e) { var s = 1000 / e; if (r == null && e >= (c.denMin || 0) && box.w * s <= R.w - 4 - mg.esq - mg.dir && box.h * s <= h - hT - 3 - mg.cima - mg.baixo) r = e; }); return r || 200; }   // hid:ok 200 = não coube
-    function denVi(h) { var hE = (h - 7) / phs.length, pior = 0; tam.forEach(function (t) { var r = 200; for (var i = ESC_VISTA.length - 1; i >= 0; i--) if (t[i][0] + 2 * (EL.cotaV + EL.margemV) <= R.w && t[i][1] + EL.folgaH + EL.folgaTit * 2 + EL.alturaTit + 6 <= hE) r = ESC_VISTA[i]; pior = Math.max(pior, r); }); return pior; }   // hid:ok as mesmas folgas da vistaAmbiente
+    function denPl(h, w) { var r = null; K.escalasPlanta.forEach(function (e) { var s = 1000 / e; if (r == null && e >= (c.denMin || 0) && box.w * s <= w - 4 - mg.esq - mg.dir && box.h * s <= h - hT - 3 - mg.cima - mg.baixo) r = e; }); return r || 200; }   // hid:ok 200 = não coube
+    function denVi(h, w) { var hE = (h - 7) / phs.length, pior = 0; tam.forEach(function (t) { var r = 200; for (var i = ESC_VISTA.length - 1; i >= 0; i--) if (t[i][0] + 2 * (EL.cotaV + EL.margemV) <= w && t[i][1] + EL.folgaH + EL.folgaTit * 2 + EL.alturaTit + 6 <= hE) r = ESC_VISTA[i]; pior = Math.max(pior, r); }); return pior; }   // hid:ok as mesmas folgas da vistaAmbiente
     var melhor = null;
-    [fPl / tot].concat(FRACOES).forEach(function (f, i) { var a = denPl(R.h * tot * f), b = denVi(R.h * tot * (1 - f)), n = [Math.max(a, b), a + b, i]; if (!melhor || n[0] < melhor.n[0] || (n[0] === melhor.n[0] && n[1] < melhor.n[1])) melhor = { n: n, f: f }; });
-    return [tot * melhor.f, tot * (1 - melhor.f)];
+    function tenta(f, a, b, lado) { var n = [Math.max(a, b), a + b]; if (!melhor || n[0] < melhor.n[0] || (n[0] === melhor.n[0] && n[1] < melhor.n[1])) melhor = { n: n, f: f, lado: lado }; }
+    /* 23/12/2026: lado a lado com a largura meio a meio, o banheiro comprido saía 1:75 num bloco com espaço sobrando. As frações de largura e o empilhado também concorrem. */
+    if (vaoLado) [K.fracPlanta].concat(FRACOES).forEach(function (f) { tenta(f, denPl(R.h, R.w * f), denVi(R.h, R.w * (1 - f) - vaoLado), true); });
+    [fPl / tot].concat(FRACOES).forEach(function (f) { tenta(f, denPl(R.h * tot * f, R.w), denVi(R.h * tot * (1 - f), R.w), false); });
+    return { fPl: tot * melhor.f, fVi: tot * (1 - melhor.f), lado: melhor.lado, f: melhor.f };
   }
   function plantaAmbiente(c, D, R, am, pv, d, pts, chk) {
     var II = I(), a0 = c.avisos;
@@ -1031,9 +1036,10 @@
     }
     var phsV = o.semVista ? [] : paredesDoAmbiente(c, am, pv);
     var fPl = phsV.length ? (DT ? DT.fPlanta : 0.36) : 0.62, fVi = phsV.length ? (DT ? DT.fVista : 0.42) : 0;
-    if (phsV.length) { var fr = null; try { fr = dividirColuna(c, D, R1, am, pv, d, phsV, fPl, fVi); } catch (eF) { fr = null; } if (fr) { fPl = fr[0]; fVi = fr[1]; } }
     /* sem as tabelas no bloco a largura sobra: planta e elevação LADO A LADO, cada uma com a altura toda (uma em cima da outra as duas caíam para 1:75) */
-    var aoLado = !!(o.colTab && phsV.length && R1.w >= K.ladoALado), wPl = aoLado ? R1.w * K.fracPlanta : R1.w; if (aoLado) fPl = 1;
+    var aoLado = !!(o.colTab && phsV.length && R1.w >= K.ladoALado), fr = null;
+    if (phsV.length) { try { fr = dividirColuna(c, D, R1, am, pv, d, phsV, fPl, fVi, aoLado ? gap : 0); } catch (eF) { fr = null; } if (fr) { fPl = fr.fPl; fVi = fr.fVi; aoLado = fr.lado; } }
+    var wPl = aoLado ? R1.w * (fr ? fr.f : K.fracPlanta) : R1.w; if (aoLado) fPl = 1;
     var R1p = { x: R1.x, y: R1.y, w: wPl, h: R1.h * fPl };
     var pl = blocoV(D, "planta", function (r0) { return r0 && r0.den ? "1:" + r0.den : "sem"; }, R1p, function () { return plantaAmbiente(c, D, R1p, am, pv, d, pontos, chk); }, chaveAmb("planta", am, c, pv));
     var yP = R1.y + R1p.h + 3;

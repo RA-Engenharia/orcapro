@@ -115,7 +115,7 @@
     /* 6) registros (acessórios do ambiente) */
     arr(pz.acess).forEach(function (a) {
       var V0 = ((BI.ACESSORIOS[a.acessorio] || {}).variantes || {})[a.variante] || {}, rg = null;
-      try { rg = G.registro({ centro: a.centro, dir: a.dir, comprimento: a.comprimento, dn: a.dn, material: a.material, variante: a.variante, acessorio: a.acessorio, varMaterial: V0.material }, { lod: lod }); } catch (e4) { rg = null; }
+      try { rg = G.registro({ centro: a.centro, dir: a.dir, comprimento: a.comprimento, dn: a.dn, material: a.material, variante: a.variante, acessorio: a.acessorio, varMaterial: V0.material, base: a.base }, { lod: lod }); } catch (e4) { rg = null; }
       if (!rg) { out.semMalha.push(a.id); return; }
       arr(rg.partes).forEach(function (pt) { var m = malha(pt.malha, "registro", a.sistema, corReg, a.id); if (m) out.malhas.push(m); });
     });

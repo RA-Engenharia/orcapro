@@ -1185,7 +1185,7 @@
         ".ow-step b{font-size:11.5px;font-weight:700;line-height:1.2}",
         ".ow-step .n{width:20px;height:20px;flex:0 0 20px;border-radius:99px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;background:rgba(127,127,127,.25)}",
         ".ow-step.on{opacity:1;box-shadow:inset 0 0 0 1px var(--aco,#2e6f9e)}",
-        ".ow-step.on .n{background:var(--aco,#2e6f9e);color:#fff}",
+        ".ow-step.on .n{background:var(--aco,#2e6f9e);color:var(--sobre-aco,#fff)}",
         ".ow-step.ok{opacity:.95}.ow-step.ok .n{background:#16a34a;color:#fff}",
         // v1.1.121 — seções em CAIXAS (borda + título com filete): parâmetros organizados por bloco
         ".ow-sec{margin:0 0 16px;padding:14px;border:1px solid var(--linha,#c9d6e4);border-radius:12px;background:var(--surface,transparent)}",

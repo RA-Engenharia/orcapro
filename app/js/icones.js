@@ -388,7 +388,11 @@
     tubo: "n:M1.5 3.5h7a5 5 0 0 1 5 5v6 M1.5 7.5h7a1 1 0 0 1 1 1v6|kf:M1.5 3.5h7a5 5 0 0 1 5 5v6h-4v-6a1 1 0 0 0-1-1h-7z|k:M1.5 5.5h7a3 3 0 0 1 3 3v6",
     madeira: "n:M1.5 5.5h11 M1.5 11.5h11 M3.5 8.5c2-.8 4-.8 6 0|k:e 12.5 8.5 2 3|kf:e 12.5 8.5 2 3|n:e 12.5 8.5 .8 1.4",
     bancada: "n:M2.5 8v6.5 M13.5 8v6.5|f:M1.5 5.5h13v2.5h-13z|n:M1.5 5.5h13v2.5h-13z|k:M5.5 8v1.5a2.5 2.5 0 0 0 5 0V8",
-    via: "n:M1.5 14.5l4.5-13 M15 14.5l-4.5-13|kd:M8.5 2.5v12"
+    via: "n:M1.5 14.5l4.5-13 M15 14.5l-4.5-13|kd:M8.5 2.5v12",
+    /* quadro das vistas e barra de acesso rápido (23/12/2026) */
+    recorte: "n:M4.5 1.5v10h10|k:M1.5 4.5h10v10",
+    restaurar: "n:M5.5 5.5v-3h8v8h-3|kf:M2.5 5.5h8v8h-8z|k:M2.5 5.5h8v8h-8z",
+    pdf: "n:M3.5 7v-5.5h6l3 3v2.5 M9.5 1.5v3h3|ks:M1 8h14v6.5h-14z"
   };
 
   /* o icone ESPECIFICO de cada comando da faixa do BIM: o `icone` do mapa de comandos fica como esta (outras telas o usam) */

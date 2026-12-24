@@ -75,6 +75,8 @@
   function HFm() { return dep("HidFamilias", "./hidfamilias.js"); }
   function HCt() { return dep("HidCatalogo", "./hidcatalogo.js"); }
   function BIC() { return dep("BimInstColocar", "./biminstcolocar.js"); }
+  /* a cota do furo (m acima do fundo) em que a flange do adaptador do DN cabe; sem o desenho das peças, os 3 cm de sempre */
+  function cotaFuro(dn) { var H = dep("HidLouca", "./hidlouca.js"); return H && H.cotaFuro ? H.cotaFuro(dn) : 0.03; }   // hid:ok geometria (o desenho da peça)
   function BEd() { return dep("BimEdit", "./bimedit.js"); }
   function HBA() { return dep("HidBaseApoio", "./hidbaseapoio.js"); }
   function HPCo() { return dep("HidPressaoCores", "./hidpressaocores.js"); }
@@ -95,6 +97,11 @@
   function d2(a, b) { var dx = a.x - b.x, dz = a.z - b.z; return Math.sqrt(dx * dx + dz * dz); }
   function d3(a, b) { var dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
   function P3(x, y, z) { return { x: r4(x), y: r4(y), z: r4(z) }; }
+  /* dois segmentos na mesma direção (para lá ou para cá), a menos de ~8° */
+  function paralelos(a, b, c, d) {
+    var ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = d.x - c.x, vy = d.y - c.y, vz = d.z - c.z, L = Math.sqrt((ux * ux + uy * uy + uz * uz) * (vx * vx + vy * vy + vz * vz));
+    return L > EPS && Math.abs(ux * vx + uy * vy + uz * vz) / L > 0.99;   // hid:ok geometria (cosseno do paralelismo)
+  }
   function segSeg(p1, q1, p2, q2) { var H = HR(); return H && H._int && H._int.segSeg3 ? H._int.segSeg3(p1, q1, p2, q2) : Infinity; }
 
   /* os reservatórios ELEVADOS que alimentam a rede (a cisterna é inferior: fica fora) — os mesmos do js/hidaf.js */
@@ -417,11 +424,15 @@
          de pressão não a via (tira da conta o barrilete colado da própria caixa). Sem descida (a tomada), o lado não vale: UMA saída. */
       var coladaS = function (Rx) { return !!Rx && arr(Rx.ops).some(function (o) { return /-barrilete-/.test(String(o.id)); }) && !arr(Rx.ops).some(function (o) { return /-tomada-/.test(String(o.id)); }); };
       if (lV.length && lC.length && cx.S && !SAT.length) {
+        /* ⚠ AS DUAS SAÍDAS NA MESMA COTA (24/12/2026): a família tem UMA cota de furo (Y_saida) e a flange pede outra conforme o DN (DN 50 = 5,5 cm, DN 75 = 9,5 cm).
+           Com DN diferentes, o tubo da 2ª nascia a 4 cm do conector dela e a rede não ligava. Vale a cota maior nas duas. */
+        var furoPar = 0;
         for (var ia = 0; ia < ANG_SAIDA2.length && !sec; ia++) {
-          var Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500 });   // hid:ok ids da 2ª saída a partir de 500
+          var Rv = montarCaixa(e, saidaGirada(cx, ANG_SAIDA2[ia]), lV, opsAch, { secundaria: true, nOp0: 500, furoMin: furoPar });   // hid:ok ids da 2ª saída a partir de 500
           if (!(Rv.ok && Rv.ligadas === lV.length)) continue;
           if (coladaS(Rv)) continue;   /* ⚠ a 2ª saída que não desce até a laje nunca vale (16/12/2026: -6,79 kPa no topo dela, ver coladaS) */
-          var Rp = mc(e, cx, lC, opsAch, { obst: Rv.novos.map(function (o) { return { a: o.a, b: o.b, r: o.r, sistema: o.sistema, id: "2ª saída · " + o.id }; }), saida2: { dn: Rv.dnSaida, ang: ANG_SAIDA2[ia] } });
+          var Rp = mc(e, cx, lC, opsAch, { obst: Rv.novos.map(function (o) { return { a: o.a, b: o.b, r: o.r, sistema: o.sistema, id: "2ª saída · " + o.id }; }), saida2: { dn: Rv.dnSaida, ang: ANG_SAIDA2[ia] }, furoMin: furoPar });
+          if (!furoPar && Rp.dnSaida && Math.abs(cotaFuro(Rv.dnSaida) - cotaFuro(Rp.dnSaida)) > EPS) { furoPar = Math.max(cotaFuro(Rv.dnSaida), cotaFuro(Rp.dnSaida)); ia--; continue; }
           if (!Rp.ok || Rp.semTomada) continue;
           if (!esbarra(Rp) && !esbarra(Rv)) { sec = Rv; ang2 = ANG_SAIDA2[ia]; R = Rp; }
           else if (!reserva) reserva = { sec: Rv, ang: ANG_SAIDA2[ia], R: Rp };
@@ -578,7 +589,13 @@
           if (Lu > EPS && Lv > EPS && (uC.x * vC.x + uC.y * vC.y + uC.z * vC.z) / (Lu * Lv) > Math.SQRT1_2) return { com: Tq.id, sistema: Tq.sistema };
           continue;
         }
-        if (segSeg(a, a, Tq.a, Tq.b) <= TOL || segSeg(b, b, Tq.a, Tq.b) <= TOL || segSeg(Tq.a, Tq.a, a, b) <= TOL || segSeg(Tq.b, Tq.b, a, b) <= TOL) continue;
+        if (segSeg(a, a, Tq.a, Tq.b) <= TOL || segSeg(b, b, Tq.a, Tq.b) <= TOL || segSeg(Tq.a, Tq.a, a, b) <= TOL || segSeg(Tq.b, Tq.b, a, b) <= TOL) {
+          /* ⚠ 24/12/2026 — o ramal que nasce no MEIO de um tubo e corre AO LONGO dele também é tubo dentro de tubo (a casa de teste: o tronco ia até
+             z 8,00, o ramal saía dele em 7,85 e voltava por dentro até 7,65 — um ciclo na água fria, e o fluxo de tudo saía ao contrário). A guarda de
+             cima só via a volta que parte da PONTA. */
+          if (paralelos(a, b, Tq.a, Tq.b)) return { com: Tq.id, sistema: Tq.sistema };
+          continue;
+        }
         /* água fria × esgoto/ventilação: o livre mínimo é o afastamento do projeto (10 cm; o mesmo do HidRota e do auditor), não só a folga entre tubos */
         var fq = (modoAfasta && (Tq.sistema === "esgoto" || Tq.sistema === "ventilacao")) ? Math.max(folga, num(G.afastamento, 0.10)) : folga;   // hid:ok afastamento água × esgoto/ventilação (m)
         var q = r + Tq.r + fq;
@@ -613,6 +630,16 @@
     var rS = raio(dnSaida);
     if (opc.satelite) { dnSaida = comercial(Math.max(num(opc.satelite.dn, 0), GEO_BAR.dnMinBarrilete)); rS = raio(dnSaida); }   /* o satélite sai com o mesmo DN da principal: fechada uma, a outra abastece tudo */
 
+    /* 24/12/2026 — A FLANGE CABE: o furo da saída era sempre a 3 cm do fundo, e o adaptador do catálogo no DN 50 tem flange de Ø 97 mm (4,8 cm de raio): ela
+       atravessava a laje. A cota passa a ser a do DN (HidLouca.cotaFuro) e vai gravada em Y_saida na instância, com o conector junto. Só nas famílias que
+       têm o parâmetro; a conta sai da BASE da caixa, então traçar de novo com outro DN não acumula altura. Vale para a caixa e para os satélites
+       (o ponto deles entra na árvore logo abaixo). */
+    [cx].concat(SATELITES).forEach(function (q) {
+      if (!q.S || !q.av || !q.av.valores || q.av.valores.Y_saida === undefined) return;
+      var S1 = {}, kS; for (kS in q.S) S1[kS] = q.S[kS];
+      S1.y = r4(q.yb + Math.max(cotaFuro(dnSaida), num(opc.furoMin, 0))); q.S = S1;
+    });
+    teto = cx.S.y;
     /* ---------- 1) SAÍDA: o toco radial, o registro, o tê da ventilação (A) */
     var u = unit2(cx.S.x - cx.c.x, cx.S.z - cx.c.z) || { x: Math.cos(cx.rot), z: -Math.sin(cx.rot) };
     var S0 = P3(cx.S.x, cx.S.y, cx.S.z), A = P3(S0.x + u.x * GEO_BAR.tocoSaida, S0.y, S0.z + u.z * GEO_BAR.tocoSaida);
@@ -1577,7 +1604,7 @@
        bloqueia o ladrão. Sem lugar para o tê (limpeza curta, tubo no caminho): o extravasor sai sozinho, como antes. */
     /* o tê do extravasor na limpeza (depois do registro) fica a pelo menos tocoMin do cotovelo da ponta livre: sem toco curto entre o tê e o joelho */
     var minLhLimpeza = (GEO_BAR.folgaCorpo + Lr / 2) + Lr / 2 + mNo + rX + GEO_BAR.folgaCorpo + GEO_BAR.tocoMin;
-    var yL = r4(cx.yb + rL2 + APOIO), Lp = saidaLivre("limpeza", yL, rL2, dnL, "limpeza da caixa " + cx.id, 0, minLhLimpeza);
+    var yL = r4(cx.yb + Math.max(rL2 + APOIO, cotaFuro(dnL))), Lp = saidaLivre("limpeza", yL, rL2, dnL, "limpeza da caixa " + cx.id, 0, minLhLimpeza);
     var kRegL = Lp ? Math.min(GEO_BAR.folgaCorpo + Lr / 2, d3(Lp.t1.p1, Lp.t1.p2) / 2) : 0;
     function ladraoNaLimpeza() {
       if (!Lp || Lp.d == null) return null;
@@ -1725,7 +1752,7 @@
     /* N23: os ADAPTADORES COM FLANGE desenhados no DN real (js/hidlouca.js geoReservatorio; antes Ø 52 mm fixo): a instância da caixa
        guarda DN, ângulo (a partir da saída, no eixo da família) e cota de cada furo. Traçar de novo regrava tudo (o que sumiu volta a 0). */
     function angLocal(d) { if (!d) return 0; var a = Math.atan2(-d.z, d.x) - cx.rot; while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return r4(a); }
-    ops.push({ op: "instancia", id: cx.id, inst: { Ad_entrada: cx.E ? dnE : 0, Ad_saida: dnSaida, Ad_saida2: opc.saida2 ? opc.saida2.dn : 0, Ang_saida2: opc.saida2 ? r4(opc.saida2.ang) : 0,
+    ops.push({ op: "instancia", id: cx.id, inst: { Ad_entrada: cx.E ? dnE : 0, Ad_saida: dnSaida, Y_saida: r4(cx.S.y - cx.yb), Ad_saida2: opc.saida2 ? opc.saida2.dn : 0, Ang_saida2: opc.saida2 ? r4(opc.saida2.ang) : 0,
       Ad_extravasor: X ? dnX : 0, Ang_extravasor: X ? angLocal(X.d) : 0, Y_extravasor: X ? r4(X.t1.p1.y - cx.yb) : 0,
       Ad_limpeza: Lp ? dnL : 0, Ang_limpeza: Lp ? angLocal(Lp.d) : 0, Y_limpeza: Lp ? r4(Lp.t1.p1.y - cx.yb) : 0 }, bar: cx.id, barParte: "adaptadores" });
     orc.pendencias.forEach(function (p) { pend(p.chave, p.texto, [cx.id]); });
@@ -1968,8 +1995,33 @@
     else if (molhados.length) { alvo = molhados.sort(function (a, b) { return d2(centro(a), cg) - d2(centro(b), cg); })[0]; regra = "sobre o ambiente molhado " + alvo.nome + " — o mais perto do centro das esperas de água fria (o barrilete mais curto)"; }
     else regra = "sobre o centro das esperas de água fria (o barrilete mais curto; sem ambiente delimitado no modelo)";
     var pos = alvo ? centro(alvo) : cg;
+    /* ⚠ 24/12/2026: a caixa caía EM CIMA da ventilação que sobe pelo mesmo ambiente (o tubo atravessava o reservatório). A posição anda o mínimo, dentro do ambiente,
+       até livrar todo tubo de outro sistema que passa da cota do apoio dela; sem lugar livre, fica no centro e o critério acusa. */
+    var desviou = "";
+    (function () {
+      var Rc = num(esc.av.valores.Diametro, 0) / 2, apo = suporte(apoios(estado), { x: pos.x - Rc, z: pos.z }, { x: pos.x + Rc, z: pos.z }, Rc, Infinity, true);
+      var yPe = apo > -Infinity ? apo : Math.max.apply(null, ESP.map(function (s) { return s.y; }));
+      var altos = arr(estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t.sistema !== "agua_fria" && Math.max(t.p1.y, t.p2.y) > yPe + 0.05; });   // hid:ok 5 cm acima do apoio: já entra na caixa
+      /* folga cheia = o canto do volume da família (corpo + boia + adaptadores, que é o que o critério mede); sem lugar para ela, a do corpo redondo */
+      var bx = esc.av.caixaObstaculo || esc.av.caixa, Rv = Rc; if (bx) [[bx.x0, bx.z0], [bx.x0, bx.z1], [bx.x1, bx.z0], [bx.x1, bx.z1]].forEach(function (k) { if (isFinite(k[0]) && isFinite(k[1])) Rv = Math.max(Rv, Math.hypot(k[0], k[1])); });
+      function colide(p, Rf) {
+        return altos.filter(function (t) {
+          var dx = t.p2.x - t.p1.x, dz = t.p2.z - t.p1.z, L2 = dx * dx + dz * dz, u = L2 > EPS ? Math.max(0, Math.min(1, ((p.x - t.p1.x) * dx + (p.z - t.p1.z) * dz) / L2)) : 0;
+          return Math.hypot(p.x - t.p1.x - dx * u, p.z - t.p1.z - dz * u) < Rf + num(t.dn, 0) / 2000 + num(GEO_BAR.afastamento, 0.10);   // hid:ok mm → m (raio); afastamento água × esgoto/ventilação
+        });
+      }
+      var bate = colide(pos, Rv), folgas = [Rv, Rc]; if (!bate.length) return;
+      for (var iF = 0; iF < folgas.length; iF++) for (var rr = 1; rr <= 20; rr++) for (var g = 0; g < 16; g++) {   // hid:ok até 2 m do centro, de 10 em 10 cm, em 16 rumos
+        var q = { x: r4(pos.x + rr * 0.1 * Math.cos(g * Math.PI / 8)), z: r4(pos.z + rr * 0.1 * Math.sin(g * Math.PI / 8)) };   // hid:ok o passo e o rumo da linha de cima
+        if ((!alvo || dentro(q, alvo.contorno)) && !colide(q, folgas[iF]).length) { desviou = "; andou " + f2(rr * 0.1) + " m do centro para livrar " + bate.map(function (t) { return t.id; }).join(", "); pos = q; return; }   // hid:ok passo
+      }
+    })();
     /* a SAÍDA virada para o centro das esperas (o local +x da família é a saída) */
     var ux = cg.x - pos.x, uz = cg.z - pos.z, rot = Math.abs(ux) + Math.abs(uz) > EPS ? Math.atan2(-uz, ux) : 0;
+    /* ⚠ 24/12/2026: a saída apontava em linha reta para o centro das esperas, num ângulo qualquer: a saída e a alimentação nasciam tortas em planta (22,5° numa casa
+       de teste) e o RT da RA reprova tubo de água fora de eixo. A caixa fica no esquadro do cômodo (a maior parede dele), no quarto de volta mais perto daquele rumo. */
+    var esq = 0, maior = 0; if (alvo) alvo.contorno.forEach(function (q, i) { var w = alvo.contorno[(i + 1) % alvo.contorno.length], c = Math.hypot(w.x - q.x, w.z - q.z); if (c > maior + EPS) { maior = c; esq = Math.atan2(-(w.z - q.z), w.x - q.x); } });
+    rot = esq + Math.round((rot - esq) / (Math.PI / 2)) * (Math.PI / 2);   // hid:ok quarto de volta
     /* ALTURA: apoiada no que estiver embaixo (laje/forro, topo das paredes), subindo o que o barrilete e a pressão pedirem */
     var Ap = apoios(estado), R0 = num(esc.av.valores.Diametro, 0) / 2, sup = suporte(Ap, { x: pos.x - R0, z: pos.z }, { x: pos.x + R0, z: pos.z }, R0, Infinity, true);   /* N23: a CAIXA apoia em tudo o que está embaixo dela (a platibanda/terça pulada vale só para o tubo do barrilete) */
     var yTopEsp = Math.max.apply(null, ESP.map(function (s) { return s.y; }));
@@ -1998,7 +2050,7 @@
     }
     var nomeT = prod ? txt(prod[PROD_NOME]) : esc.t.nome;
     var preco = sin ? " — SINAPI " + prod[PROD_SINAPI] + ": R$ " + f2(sin.preco) + " (" + txt(sin.data) + ", fornecimento e instalação)" : " — sem preço SINAPI na ficha (pendência)";
-    var texto = "Sem caixa d'água no modelo: proponho a " + nomeT + preco + ", " + regra + ", com a saída virada para as esperas; base a " + f2(opF.y) + " m" + (subiu ? " (" + f2(subiu) + " m acima do apoio: a altura para o barrilete descer até as esperas e a pressão mínima no ponto mais desfavorável — apoio/estrado a confirmar com o estrutural)" : (yNivel != null && !(sup > -Infinity) ? " (no primeiro nível acima das esperas, " + f2(yNivel) + " m: a laje de apoio ainda não está no modelo — confirmar com o estrutural)" : " (apoiada na laje/forro)")) +
+    var texto = "Sem caixa d'água no modelo: proponho a " + nomeT + preco + ", " + regra + desviou + ", com a saída virada para as esperas; base a " + f2(opF.y) + " m" + (subiu ? " (" + f2(subiu) + " m acima do apoio: a altura para o barrilete descer até as esperas e a pressão mínima no ponto mais desfavorável — apoio/estrado a confirmar com o estrutural)" : (yNivel != null && !(sup > -Infinity) ? " (no primeiro nível acima das esperas, " + f2(yNivel) + " m: a laje de apoio ainda não está no modelo — confirmar com o estrutural)" : " (apoiada na laje/forro)")) +
       ". Volume: reservação mínima de " + f2(V) + " L = " + arr(Pr.consumoDiario && Pr.consumoDiario.passos).join("; ") + " × 1 dia (NBR 5626:2020 6.5.6.2)" + (premissas.length ? "; " + premissas.join("; ") : "") + ". O Corrigir põe a caixa; o Traçar monta o barrilete.";
     return { aviso: { texto: texto, elementos: ESP.map(function (s) { return s.trecho; }).concat(alvo ? [String(alvo.id)] : []), acao: { tipo: "ops", ops: [opF], texto: "pôr a caixa d'água de " + f2(esc.v).replace(",00", "") + " L" } },
              acao: true, op: opF, volume: V, tipo: esc.t.id, nomeTipo: nomeT, capacidade: esc.v, sinapi: sin ? { codigo: prod[PROD_SINAPI], preco: sin.preco, data: sin.data } : null, regra: regra, premissas: premissas, subiu: subiu, ambiente: alvo ? String(alvo.id) : null };

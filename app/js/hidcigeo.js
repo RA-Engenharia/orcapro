@@ -33,6 +33,9 @@
   function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
   function G() { return dep("HidGeo", "./biminstgeo.js"); }
   function D300() { var d = dep("HidGeoDados", "./biminstgeodados.js"); return d && d.pecas && d.pecas.caixa_inspecao ? d.pecas.caixa_inspecao["300"] : null; }
+  /* A CAIXA DE INSPEÇÃO DA TIGRE (23/12/2026): corpo Ø 300 com 4 bocas DN 100, prolongador e a tampa preta reforçada; os números são os da ficha (dados-fonte/hidro/inspecao/caixas.json) */
+  function DTG() { var c = dep("HidCIDados", "./hidcidados.js"); return c && c.tigre ? c.tigre : null; }
+  function fichaDe(tipo) { return tipo === "tigre" ? DTG() : D300(); }
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
   var MM = 0.001;   // hid:ok mm → m
   var EPS = 1e-6;   // hid:ok
@@ -51,8 +54,8 @@
   function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
 
   /* a pilha de prolongadores entre o topo do corpo e o fundo do porta-tampa (mm): peças inteiras da maior, e a última cortada */
-  function composicao(prof) {
-    var d = D300(); if (!d) return null;
+  function composicao(prof, tipo) {
+    var d = fichaDe(tipo); if (!d) return null;
     var falta = num(prof, 0) / MM - d.corpo.alt - d.tampa.alt, pr = d.prolongadores.slice().sort(function (a, b) { return b.util - a.util; }), out = [];
     var cabe = falta >= -EPS;
     var resto = Math.max(0, falta);
@@ -67,10 +70,10 @@
 
   function geoPvc(k, ligados, o) {
     o = o || {};
-    var H = G(), d = D300(); if (!H || !d || !k) return null;
+    var tg = tipoDe(k) === "tigre", H = G(), d = fichaDe(tg ? "tigre" : "pvc300"); if (!H || !d || !k) return null;
     var seg = o.lod === "longe" ? 12 : 28, Y = [0, 1, 0], prof = num(k.prof, 0);   // hid:ok lados do polígono (desenho)
     var topo = [num(k.x, 0), num(k.y, 0), num(k.z, 0)], base = [topo[0], topo[1] - prof, topo[2]];
-    var C = composicao(prof), avisos = [], compra = [], portas = [];
+    var C = composicao(prof, tg ? "tigre" : null), avisos = [], compra = [], portas = [];
     var mc = new H.Malha(), mt = new H.Malha(), mb = new H.Malha(), mA = new H.Malha();
     /* CORPO: cilindro Ø A × B, fundo chanfrado, colarinho no topo para o prolongador (Ø do corpo do prolongador) */
     var rC = d.corpo.diam / 2, hC = d.corpo.alt, rP = (d.prolongadores[0] || { diam: d.corpo.diam }).diam / 2, cf = FORMA.chanfroFundo, cl = FORMA.colarinho;
@@ -108,14 +111,14 @@
     }
     var partes = [{ papel: "corpo", malha: mc }, { papel: "corpo", malha: mb }, { papel: "grelha", malha: mt }];
     if (mA.idx.length) partes.push({ papel: "anel", malha: mA });
-    return { partes: partes.filter(function (p) { return p.malha.idx.length; }), extras: extras, portas: portas, avisos: avisos, compra: compra, aConferir: true,
+    return { partes: partes.filter(function (p) { return p.malha.idx.length; }), extras: extras, portas: portas, avisos: avisos, compra: compra, aConferir: true, tipoCaixa: tg ? "tigre" : "pvc300",
              cotas: { diam: d.corpo.diam, altCorpo: hC, tampa: [T.ladoBase, T.ladoTopo, T.alt], prof_mm: Math.round(prof / MM), prolongadores: C ? C.prolongadores.map(function (p) { return p.comprimento_mm; }) : [] },
-             fontes: ["ficha Amanco Wavin FTC000003 (Ago/2024) págs. 8–10 — corpo 13154, prolongadores 70900/70901, tampa 13151; Tigre 27801056/27801552/27801340 sem cotas do corpo no acervo"] };
+             fontes: tg ? d.fontes : ["ficha Amanco Wavin FTC000003 (Ago/2024) págs. 8–10 — corpo 13154, prolongadores 70900/70901, tampa 13151; Tigre 27801056/27801552/27801340 sem cotas do corpo no acervo"] };
   }
 
   /* ====================================================== CAIXA DE 0,60 m (alvenaria / pré-moldada) */
   function DC() { return dep("HidCIDados", "./hidcidados.js"); }
-  var TIPOS_CAIXA = { alvenaria: 1, premoldado: 1, pvc300: 1 };
+  var TIPOS_CAIXA = { alvenaria: 1, premoldado: 1, pvc300: 1, tigre: 1 };
   function tipoDe(k) { return k && TIPOS_CAIXA[k.tipoCaixa] ? k.tipoCaixa : "alvenaria"; }
   function tampaDe(k) { return k && k.tampa === "ferro" ? "ferro" : "concreto"; }
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
@@ -161,7 +164,9 @@
              linhas: linhas, avisos: avisos, desenho: ds, balao: hb, laje: laje, chamine: { diam: ch ? ch.diam : null, h: hc }, norma: n };
   }
   /* a composição pela profundidade: a primeira (em ordem) que cobre; passou da maior, a maior (o lado mais alto) + aviso */
+  /* "tigre" é o modo "Tigre onde a norma aceita": aqui valem as medidas da caixa de alvenaria — o lugar e a altura do tubo já servem para ela, e a caixa pode virar uma ou outra sem mexer na rede */
   function escolher(tipo, prof, tampa) {
+    if (tipo === "tigre") tipo = "alvenaria";
     if (ehPV(prof)) return escolherPV(tipo, prof);
     var Dd = DC(); if (!Dd || !Dd.tipos || !Dd.tipos[tipo]) return null;
     var T = Dd.tipos[tipo], cs = T.composicoes || [], p = num(prof, 0), avisos = [];
@@ -175,12 +180,28 @@
     else if (c.incluiTampa && tp === "ferro" && T2) linhas.push(spDe(T2, "Tampão de ferro fundido sobre a laje da caixa"));
     return { tipo: tipo, nome: T.nome, composicao: c, forma: c.forma, lado: c.lado || null, lado2: c.lado2 || null, diam: c.diam || null, profInterna: c.prof, prof: p, tampa: tp, tampaComp: T2, linhas: linhas, avisos: avisos, desenho: T.desenho || {} };
   }
+  /* ⚠ ONDE A CAIXA DA TIGRE PODE ENTRAR (23/12/2026 — "a gente faz as caixas de alvenaria quando não der para utilizar pela norma essas caixas da Tigre"). Devolve o MOTIVO de não poder
+     (texto para a tela) ou null. A NBR 8160 manda que a LIGAÇÃO de tubos na rede enterrada seja feita em caixa de inspeção, e caixa de inspeção tem lado ou Ø ≥ 0,60 m: com Ø 0,30 m a Tigre vale como
+     dispositivo de inspeção do tubo que PASSA (uma entrada, uma saída). O resto é do produto: 4 bocas DN 100 a 90°, todas na mesma cota.
+     o = { entradas, dns: [DN dos tubos], prof, desnivel (m entre a boca mais alta e a mais baixa), desvio (graus até o múltiplo de 90° mais perto) } */
+  var TOL_TIGRE = { desnivel: 0.02, desvio: 10 };   // hid:ok 2 cm entre bocas (elas são na mesma cota) e 10° (o que a bolsa aceita: o mesmo limite da luva, js/hidrede.js COS_EMENDA)
+  function porqueNaoTigre(o) {
+    var d = DTG(); if (!d) return "sem a ficha do produto";
+    o = o || {};
+    if (num(o.entradas, 0) > 1) return "recebe " + o.entradas + " tubos, e a ligação de tubos enterrados pede caixa de 0,60 m (NBR 8160)";
+    var fora = (o.dns || []).filter(function (x) { return num(x, 0) !== d.corpo.dnSaida; })[0]; if (fora != null) return "tubo DN " + fora + ", e as bocas dela são DN " + d.corpo.dnSaida;
+    var pm = normaPV().profMax; if (pm != null && num(o.prof, 0) > pm + EPS) return "profundidade de " + f2(num(o.prof, 0)) + " m, acima de " + f2(pm) + " m";
+    if (num(o.desnivel, 0) > TOL_TIGRE.desnivel + EPS) return "entrada e saída em alturas diferentes (" + f2(num(o.desnivel, 0)) + " m), e as bocas dela ficam na mesma altura";
+    if (num(o.desvio, 0) > TOL_TIGRE.desvio + EPS) return "o tubo chega torto (" + Math.round(o.desvio) + "° fora das bocas a 90°)";
+    return null;
+  }
   function dims(k) {
     var t = tipoDe(k), p = num(k && k.prof, 0);
     if (ehPV(p)) {   /* poço de visita: o Ø do balão, a chaminé e o balão (o cálculo e a conferência do js/hides.js) */
       var ep = escolherPV(t, p);
       if (ep) return { tipoCaixa: t, pv: true, forma: "circular", diametro_m: ep.diam, prof_m: p, composicao: ep.composicao.codigo, chamine_m: ep.chamine.diam, chamineAltura_m: r2(ep.chamine.h), balao_m: r2(ep.balao) };
     }
+    if (t === "tigre") { var dG = DTG(); return { tipoCaixa: t, forma: "circular", diametro_m: dG ? dG.corpo.diam * MM : null, prof_m: p, dispositivo: true, produto: "Tigre DN 100" }; }
     if (t === "pvc300") { var d = D300(); return { tipoCaixa: t, forma: "circular", diametro_m: d ? (d.prolongadores[0] || { diam: d.corpo.diam }).diam * MM : null, prof_m: p, dispositivo: true }; }
     var e = escolher(t, p, tampaDe(k)); if (!e) return { tipoCaixa: t, forma: null, prof_m: p };
     return e.forma === "circular" ? { tipoCaixa: t, forma: "circular", diametro_m: e.diam, prof_m: p, composicao: e.composicao.codigo }
@@ -192,6 +213,14 @@
       var ep = escolherPV(t, num(k && k.prof, 0));
       if (ep) return { nome: "Poço de visita " + (ep.tipo === "premoldado" ? "pré-moldado" : "de alvenaria") + " (balão Ø " + f2(ep.diam) + " m, profundidade " + f2(ep.prof) + " m, tampão de ferro fundido)", pv: true,
                        chaveExtra: "pv|" + ep.tipo + "|" + ep.linhas.map(function (l) { return l.codigo + "x" + l.qtd; }).join("+"), composicoes: ep.linhas, avisos: ep.avisos };
+    }
+    if (t === "tigre") {
+      var dt = DTG(), Ct = composicao(num(k && k.prof, 0), "tigre");
+      if (!dt || !Ct) return { nome: "Caixa de inspeção Tigre DN 100", semTabela: "caixa de inspeção Tigre DN 100: sem a ficha do produto — pendente", chaveExtra: "tigre" };
+      var nP = Ct.prolongadores.length;
+      return { nome: dt.nome + " com tampa reforçada" + (nP ? " e " + nP + " prolongador(es) DN 300" : ""), chaveExtra: "tigre|" + nP,
+               semTabela: "a SINAPI não tem composição da caixa de inspeção de PVC Tigre DN 100: preço de mercado do conjunto (nunca a composição parecida)", mercadoSoma: [dt.mercado.conjunto].concat(Ct.prolongadores.map(function () { return dt.mercado.prolongador; })), mercadoRotulo: "caixa de inspeção Tigre DN 100",
+               avisos: [] };
     }
     if (t === "pvc300") {
       var d = D300(), C = composicao(num(k && k.prof, 0)), Dd = DC(), M = Dd && Dd.dispositivoPvc && Dd.dispositivoPvc.mercado;
@@ -387,10 +416,10 @@
              fontes: ["SINAPI " + SN.uf + " " + SN.mes + ": " + e.linhas.map(function (l) { return l.codigo + " × " + l.qtd + " " + l.unidadeQto; }).join(" + ") + " (Ø e profundidade da descrição oficial)",
                       "NBR 8160:1999 5.1.5.3 (p.19) pelo HidNormas es.poco_visita", "espessuras e degraus de desenho: " + (ds.obs || "")] };
   }
-  function geo(k, ligados, o) { if (ehPV(num(k && k.prof, 0))) { var g = geoPV(k, ligados, o); if (g) return g; } return tipoDe(k) === "pvc300" ? geoPvc(k, ligados, o) : geoCaixa(k, ligados, o); }
+  function geo(k, ligados, o) { if (ehPV(num(k && k.prof, 0))) { var g = geoPV(k, ligados, o); if (g) return g; } return tipoDe(k) === "pvc300" || tipoDe(k) === "tigre" ? geoPvc(k, ligados, o) : geoCaixa(k, ligados, o); }
 
   var HidCI = { VERSAO: 3, // hid:ok versão do motor
-                FORMA: FORMA, FORMA_CX: FORMA_CX, FORMA_PV: FORMA_PV, geo: geo, geoPvc: geoPvc, geoCaixa: geoCaixa, geoPV: geoPV, ehPV: ehPV, escolherPV: escolherPV, normaPV: normaPV, composicao: composicao, ficha: D300,
+                FORMA: FORMA, FORMA_CX: FORMA_CX, FORMA_PV: FORMA_PV, geo: geo, geoPvc: geoPvc, geoCaixa: geoCaixa, geoPV: geoPV, ehPV: ehPV, escolherPV: escolherPV, normaPV: normaPV, composicao: composicao, ficha: fichaDe, porqueNaoTigre: porqueNaoTigre,
                 tipoDe: tipoDe, tampaDe: tampaDe, escolher: escolher, dims: dims, orcamento: orcamento, TIPOS: TIPOS_CAIXA, _int: { secaoBerma: secaoBerma, solidoSecoes: solidoSecoes } };
   global.HidCI = HidCI;
   if (typeof module !== "undefined" && module.exports) module.exports = HidCI;

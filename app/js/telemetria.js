@@ -180,6 +180,8 @@
       /* CPLPRO não tem teste grátis: vai direto para a entrada por chave (a mesma porta do «Já tenho a chave»). */
       if (this._semTeste()) { this._jaSouCliente(aoLiberar, op); return; }
       var corpo =
+        /* a marca na primeira tela de quem chega (identidade de 23/12/2026) */
+        '<div class="tg-marca">' + (typeof UI !== "undefined" && UI.marcaOrca ? UI.marcaOrca(40) : "") + '<div><b>OrçaPRO</b><span>Do modelo 3D ao fim da obra, tudo integrado.</span></div></div>' +
         '<p class="muted" style="margin:0 0 12px">Bem-vindo ao <b>teste grátis de 7 dias</b> — sistema completo, sem cartão. Para começar, informe quem está testando e <b>confirme o seu e-mail e o seu WhatsApp</b> (leva um minuto):</p>' +
         '<div class="field"><label>Seu nome *</label><input id="tg-nome" value="' + esc(pre.nome) + '" placeholder="Nome e sobrenome" autocomplete="name"></div>' +
         '<div class="field"><label>WhatsApp / telefone *</label><input id="tg-fone" value="' + esc(pre.fone) + '" placeholder="(34) 90000-0000" inputmode="tel" autocomplete="tel"><div class="muted" style="font-size:11.5px;margin-top:3px">Use um número de celular com WhatsApp.</div></div>' +

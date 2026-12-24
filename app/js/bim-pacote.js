@@ -566,13 +566,24 @@ try { dir.shadow.mapSize.set(PERF3D ? PERF3D.mapaSombra : 2048, PERF3D ? PERF3D.
 var fill = new THREE.DirectionalLight(luzNum(0xbfd8ee), 0.35); fill.position.set(-40, 25, -30); scene.add(fill);
 var grid = new THREE.GridHelper(200, 40, 0x6b7685, 0x8d97a3); grid.material.opacity = .28; grid.material.transparent = true; scene.add(grid);
 var fundoPref = (typeof BimFundo !== 'undefined') ? BimFundo.ler() : { fundo: 'padrao', grade: null };
+var ceuMalha = null;
+function desenharComCeu(rnd, cam) {
+var on = !!ceuMalha && !!BimFundo.ceu(fundoPref.fundo) && !(renderer.xr && renderer.xr.isPresenting);
+if (on) ceuMalha.visible = true;
+try { rnd.render(scene, cam); } finally { if (on) ceuMalha.visible = false; }
+}
 function fundoAplicar() {
 var m = fundoPref.fundo, c = BimFundo.cor(m);
+if (BimFundo.ceu(m)) {
+if (!ceuMalha) { ceuMalha = BimFundo.criarCeu(THREE, function () { if (S) S._sujoEm = performance.now(); }); scene.add(ceuMalha); }
+ceuMalha.userData.definir(m);
+}
 scene.background = c === null ? null : new THREE.Color(c);
 var h = (S && S.host) || host, css = BimFundo.css(m);
 if (css) h.style.background = css;
 else if (S && S._aplicarTema) S._aplicarTema();
-grid.visible = BimFundo.gradeEfetiva(fundoPref.grade);
+grid.visible = BimFundo.gradeEfetiva(fundoPref.grade, m);
+if (S) S._sujoEm = performance.now();
 if (typeof icLocalMundo !== 'undefined' && icLocalMundo) { var cu = icLocalMundo.getObjectByName('local-ceu'); if (cu) cu.visible = m === 'padrao'; }
 if (typeof estiloD !== 'undefined' && estiloD && estiloD.matLinha) estiloD.matLinha.color.setHex(BimFundo.contorno(m, 0x111111));
 if (typeof EST !== 'undefined' && EST && EST.mat) EST.mat.color.setHex(BimFundo.contorno(m, 0x151515));
@@ -632,7 +643,7 @@ var trava = { on: false, avisoT: 0 };
 S.trava = trava;
 var travaChip = document.createElement('button');
 travaChip.type = 'button'; travaChip.setAttribute('data-bim', 'trava');
-travaChip.style.cssText = 'position:absolute;left:10px;top:' + ((opts.topoReservado || 0) + 10) + 'px;z-index:21;display:none;border:0;border-radius:16px;padding:6px 12px;font:600 12px var(--fonte,system-ui),sans-serif;color:#fff;background:var(--aco,#2d6a9c);box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;touch-action:manipulation';
+travaChip.style.cssText = 'position:absolute;left:10px;top:' + ((opts.topoReservado || 0) + 10) + 'px;z-index:21;display:none;border:0;border-radius:16px;padding:6px 12px;font:600 12px var(--fonte,system-ui),sans-serif;color:var(--sobre-aco,#fff);background:var(--aco,#2d6a9c);box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;touch-action:manipulation';
 host.appendChild(travaChip); S.travaChip = travaChip;
 travaChip.addEventListener('click', function (e) { e.stopPropagation(); setTrava(false); });
 function orbitaPode() { return !trava.on && !fly.on && !(S.lupa && S.lupa.on) && !(S.xr && S.xr.on); }
@@ -774,7 +785,7 @@ else if (fly.on) flyStep(dt); else { if (S._andarPasso) { try { S._andarPasso(dt
 for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](dt); } catch (_) {} }
 var desenhar = forcar ? (S._nDesenhos = (S._nDesenhos || 0) + 1, S._ultDesenho = performance.now(), true) : desenharEste(dt);
 if (!S._principalOculta && desenhar) {
-renderer.render(scene, camera);
+desenharComCeu(renderer, camera);
 if (S._cxMain) S._cxMain.desenhar(renderer, camera);
 }
 if (S._renderVistas && desenhar) S._renderVistas(dt);
@@ -1325,12 +1336,12 @@ st.textContent =
 '.bim-vcube-ctl{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .15s}' +
 '.bim-vcube:hover .bim-vcube-ctl,.bim-vcube.sobre .bim-vcube-ctl,.bim-vcube.toque .bim-vcube-ctl{opacity:1}' +
 '.bim-vcube:hover .bim-vcube-ctl>*,.bim-vcube.sobre .bim-vcube-ctl>*,.bim-vcube.toque .bim-vcube-ctl>*{pointer-events:auto}' +
-'.bim-vcube-ctl button{position:absolute;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:rgba(15,39,64,.72);color:#bfffd6;cursor:pointer;display:flex;align-items:center;justify-content:center}' +
+'.bim-vcube-ctl button{position:absolute;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:rgba(10,29,57,.72);color:#bfffd6;cursor:pointer;display:flex;align-items:center;justify-content:center}' +
 '.bim-vcube-ctl button:hover{background:#1f9d55;color:#fff}' +
-'.bim-vcube-ctl select{position:absolute;left:0;top:83px;width:36px;height:18px;font-size:10px;border-radius:5px;border:1px solid #2e6f9e;background:rgba(15,39,64,.85);color:#dbe8f5;padding:0 2px}' +
-'.bim-vcube-angulo{position:absolute;right:100px;top:0;display:none;pointer-events:auto;background:rgba(15,39,64,.95);border:1px solid #2e6f9e;border-radius:8px;padding:6px 8px;color:#dbe8f5;font-size:11px;white-space:nowrap;z-index:6}' +
+'.bim-vcube-ctl select{position:absolute;left:0;top:83px;width:36px;height:18px;font-size:10px;border-radius:5px;border:1px solid #3a88ff;background:rgba(10,29,57,.85);color:#dbe8f5;padding:0 2px}' +
+'.bim-vcube-angulo{position:absolute;right:100px;top:0;display:none;pointer-events:auto;background:rgba(10,29,57,.95);border:1px solid #3a88ff;border-radius:8px;padding:6px 8px;color:#dbe8f5;font-size:11px;white-space:nowrap;z-index:6}' +
 '.bim-vcube-angulo.aberto{display:block}' +
-'.bim-vcube-angulo input{width:44px;font-size:11px;margin:0 4px 0 2px;background:#0f2740;color:#fff;border:1px solid #2e6f9e;border-radius:4px}' +
+'.bim-vcube-angulo input{width:44px;font-size:11px;margin:0 4px 0 2px;background:#0a1d39;color:#fff;border:1px solid #3a88ff;border-radius:4px}' +
 '.bim-vcube-menu{position:fixed;z-index:80;min-width:230px;background:#fff;color:#1a1a1a;border:1px solid #b4b4b4;box-shadow:0 6px 18px rgba(0,0,0,.22);padding:4px 0;font:12px "Segoe UI",system-ui,sans-serif}' +
 '.bim-vcube-menu div{padding:5px 14px 5px 26px;cursor:pointer;white-space:nowrap;position:relative}' +
 '.bim-vcube-menu div:hover{background:#d8e6f2}' +
@@ -1813,7 +1824,7 @@ if (r && iso) { var c = b.getCenter(_V3(0, 0, 0)), d = b.getSize(_V3(0, 0, 0)).l
 return r;
 };
 var EDGES_FOTO = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-var ESTILO_VOL = { parede: [0xfdfaf5, 0.35, 0xe6c9a3], borda: [0xfaeddc, 0.32, 0xe6c9a3], piso: [0xfdfaf5, 0.2, 0xefdfc8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.55, 0x6f757b], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
+var ESTILO_VOL = { parede: [0xfdfaf5, 0.35, 0xe6c9a3], borda: [0xfaeddc, 0.32, 0xe6c9a3], piso: [0xfdfaf5, 0.2, 0xefdfc8], louca: [0xb9bec4, 0.34, 0x8f959b], caixa: [0xc3c8cd, 0.26, 0x9aa0a6], reservatorio: [0x4fb3c9, 0.5, 0x2f7f92] };
 function desenharVolumes(vols, cam, W) {
 var px = (cam.right - cam.left) / (W || 2200), eR = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(px), eU = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(px);
 var sc = new THREE.Scene(), lixo = [], ac = renderer.autoClear, pl = renderer.clippingPlanes;
@@ -1856,7 +1867,8 @@ if (S._famLodTudo0) S._famLodTudo0();
 if (o.instalacoes !== false && !bk.inst) setVistaInst(true);
 grid.visible = false; scene.background = new THREE.Color(0xffffff);
 if (o.semArquitetura || o.soLinhas) { bk.grp = []; scene.children.forEach(function (g0) { if (g0.name && /^(p4-pinturas|acab-pisos|p10-fases|p2d-ambientes|p11-divisa-linha|pag-paginacao)$/.test(g0.name) && g0.visible !== false) { bk.grp.push([g0, g0.visible]); g0.visible = false; } });
-if (o.soInstalacao) (edit.b2objs || []).forEach(function (g1) { if (g1.userData && g1.userData.eixoId != null && g1.visible !== false) { bk.grp.push([g1, g1.visible]); g1.visible = false; } }); }
+if (o.soInstalacao) (edit.b2objs || []).forEach(function (g1) { if (g1.userData && g1.userData.eixoId != null && g1.visible !== false) { bk.grp.push([g1, g1.visible]); g1.visible = false; } });
+(function soltas(g2) { (g2.children || []).forEach(function (q) { if (q === modelRoot) return; if ((q.isLine || q.isSprite) && q.visible !== false) { bk.grp.push([q, q.visible]); q.visible = false; } else soltas(q); }); })(scene); }
 var mn = o.min, mx = o.max;
 try { var SI0 = window.BimSelInst; bk.temTemp = !!((SI0 && SI0.ocultos && SI0.ocultos().length) || CTX3.on); } catch (_) { bk.temTemp = false; }
 if (bk.temTemp) {
@@ -1890,6 +1902,7 @@ var PECA_OP = (o.pecaOp != null && +o.pecaOp >= 0.5 && +o.pecaOp <= 1) ? +o.peca
 var corLeg = function (sig, pad) { var v = o.cores && o.cores[sig]; return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? parseInt(v.slice(1), 16) : pad; };
 var MAT = { cx: mF(0x7a5a3e, PECA_OP, true), cxE: mF(0xf2f2f0, PECA_OP, true, true), cxV: mF(corLeg('VE', 0x808080), PECA_OP, true), cxQ: mF(0x8a1414, PECA_OP, true), af: mF(corLeg('AF', 0x0080ff), 1), aq: mF(corLeg('AQ', 0xff0000), 1), es: mF(corLeg('ES', 0x008000), 1), ve: mF(corLeg('VE', 0x808080), 1), ap: mF(corLeg('AP', 0x8080c0), 1), meio: mF(0xb8bec6, 0.6), louca: mF(0xdfe2e6, 0.6) };
 if (o.corConexao) { var cC = parseInt(String(o.corConexao).slice(1), 16); ['cx', 'cxE', 'cxV', 'cxQ'].forEach(function (k0) { MAT[k0].dispose(); MAT[k0] = mF(cC, 1, true, true); }); }
+MAT.cxGrande = mF(0xc3c8cd, 0.22); MAT.cxPequena = mF(0xc3c8cd, 0.45); MAT.ctrCx = new THREE.LineBasicMaterial({ color: 0x9aa0a6, transparent: false, opacity: 1 });
 MAT.vazio = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
 MAT.linha = new THREE.LineBasicMaterial({ color: 0xc8ccd1, depthTest: false, depthWrite: false });
 var soLinha = function (m) {
@@ -1923,16 +1936,23 @@ if (!mat) return mat;
 if (!opacos[mat.uuid]) { var c2 = mat.clone(); c2.transparent = PECA_OP < 1; c2.opacity = PECA_OP; c2.depthWrite = true; opacos[mat.uuid] = c2; MAT['_op' + mat.uuid] = c2; }
 return opacos[mat.uuid];
 };
-var contorno = function (m) {
+var contorno = function (m, mat) {
 try {
 if (!m.geometry || m.userData._ctrFoto) return;
 if (!MAT.ctr) MAT.ctr = new THREE.LineBasicMaterial({ color: 0x1b1b1b, transparent: false, opacity: 1 });
-var e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), MAT.ctr); e.userData._ctrFoto = true; e.renderOrder = 2; m.add(e);
+var e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), mat || MAT.ctr); e.userData._ctrFoto = true; e.renderOrder = 2; m.add(e);
 (bk.ctr = bk.ctr || []).push([m, e]); window.__focoDiag.nContorno = (window.__focoDiag.nContorno || 0) + 1;
 } catch (_) { }
 };
+var foraVista = {}, cxPeca = {}, ehPecaVista = function (ud) { return !!(ud && (ud.instPapel === 'peca' || (ud.instFam && !ud.instPapel))); };
+if (o.semArquitetura || o.soLinhas) {
+todasMalhas(function (m) { if (!m.isMesh || !ehPecaVista(m.userData)) return; var u = m.userData.mid + ':' + m.userData.expressID; try { (cxPeca[u] = cxPeca[u] || new THREE.Box3()).expandByObject(m); } catch (_) {} });
+Object.keys(cxPeca).forEach(function (u) { var b = cxPeca[u]; if (b.isEmpty()) return; var c = b.getCenter(_V3(0, 0, 0)); if (c.x < mn[0] || c.x > mx[0] || c.z < mn[2] || c.z > mx[2]) foraVista[u] = 1; });
+}
+window.__focoDiag.nForaVista = 0;
 todasMalhas(function (m) {
 if (!m.isMesh) return; var k = sisFoto(m);
+if (k !== 'outros' && ehPecaVista(m.userData) && foraVista[m.userData.mid + ':' + m.userData.expressID]) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; window.__focoDiag.nForaVista++; return; }
 if (k === 'outros' && (m.userData.instPapel === 'conexao' || m.userData.instPapel === 'pontoAgua')) { var ko = orfaDe(m); if (ko) { k = ko; window.__focoDiag.orfas++; } }
 if (k === 'outros' && (m.userData.instPapel === 'acessorio' || m.userData.instPapel === 'peca')) { var ko2 = orfaDe(m); if (ko2) { k = ko2; window.__focoDiag.orfas++; } }
 if (o.soSistema && k === 'outros' && PAPEL_INST[m.userData.instPapel]) { var koL = orfaDe(m, 0.2); if (koL) k = koL; }
@@ -1970,6 +1990,7 @@ if (agua && focA && k === 'agua_quente' && (pp === 'conexao' || pp === 'pontoAgu
 if (agua && focA && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cx; contorno(m); window.__focoDiag.nCx++; window.__focoAcum.nCx++; return; }
 if (esg && focE && k === 'ventilacao' && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxV; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
 if (esg && focE && (pp === 'conexao' || pp === 'pontoAgua')) { bk.trocas.push([m, m.material]); m.material = MAT.cxE; contorno(m); window.__focoDiag.nCxEsg++; window.__focoAcum.nCxEsg++; return; }
+if (esg && focE && pp === 'peca') { bk.trocas.push([m, m.material]); m.material = m.userData.instPeca === 'caixa_inspecao' ? MAT.cxGrande : MAT.cxPequena; contorno(m, MAT.ctrCx); window.__focoDiag.nCaixaTransl = (window.__focoDiag.nCaixaTransl || 0) + 1; return; }
 if (esg && focA && !focE && o.soLinhas) { soLinha(m); return; }
 if (esg && focA && !focE) { if (!MAT.esgFraco) MAT.esgFraco = new THREE.MeshBasicMaterial({ color: 0xd9dde2, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }); bk.trocas.push([m, m.material]); m.material = MAT.esgFraco; return; }
 if (o.soLinhas && !((agua && focA) || (esg && focE))) { soLinha(m); return; }
@@ -2056,7 +2077,8 @@ S._fundo = function (m) {
 if (m != null) { fundoPref.fundo = BimFundo.modo(m); if (fundoSalvo) fundoSalvo.fundo = fundoPref.fundo; BimFundo.gravar(fundoSalvo || fundoPref); fundoAplicar(); }
 return fundoPref.fundo;
 };
-S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
+S._desenharComCeu = desenharComCeu;
+S._fundoEstado = function () { return { fundo: fundoPref.fundo, grade: grid.visible, gradeEscolhida: fundoPref.grade, sessao: !!fundoSalvo, salvo: fundoSalvo ? { fundo: fundoSalvo.fundo, grade: fundoSalvo.grade } : null, ceu: !!BimFundo.ceu(fundoPref.fundo), ceuPronto: !!(ceuMalha && ceuMalha.userData.pronta()), ceuNaCena: !!(ceuMalha && ceuMalha.visible), fundoCena: scene.background ? scene.background.getHex() : null, fundoCss: ((S && S.host) || host).style.background }; };
 S._ortoEstado = function () { return ortoMain.on; };
 S._camPlanos = function () { return { near: camera.near, far: camera.far, fov: camera.fov }; };
 S._irInicio = function () { irInicio(camera, orbit, function (p, t) { voarCam(p, t, 0.6); }); };
@@ -2182,12 +2204,12 @@ if (kk >= 1) v.tween = null;
 v.orbit.update();
 ajustarPlanosOrto(v.camera, v.orbit, v.orto);
 if (v.renderer.toneMapping !== renderer.toneMapping) { v.renderer.toneMapping = renderer.toneMapping; }
-var fb = !!(S._linhaOn && S._linhaOn());
-if (v._fundoBranco !== fb) { v._fundoBranco = fb; v.cont.style.background = fb ? '#fff' : ''; }
+var fb = (S.host || host).style.background;
+if (v._fundoVisto !== fb) { v._fundoVisto = fb; v.cont.style.background = fb; }
 var envP = scene.environment; scene.environment = v.env;
 var tr = null;
 try { catAjustarVista(v); } catch (_) {}
-try { if (v.est) tr = trocasDaVista(v); v.renderer.render(scene, v.camera); v.cx.desenhar(v.renderer, v.camera); } catch (_) {}
+try { if (v.est) tr = trocasDaVista(v); desenharComCeu(v.renderer, v.camera); v.cx.desenhar(v.renderer, v.camera); } catch (_) {}
 finally { if (tr) desfazerTrocas(tr); }
 scene.environment = envP;
 v.cubo.atualizar();
@@ -2428,6 +2450,18 @@ var h = rc.intersectObjects(modelRoot.children, true);
 return { n: h.length, r: [r.left, r.top, r.width, r.height], cam: v.camera.position.toArray(), m: [m.x, m.y], fov: v.camera.fov, asp: v.camera.aspect };
 };
 S._ortoVista = function (id, on) { var v = S.vistas[id]; if (!v || !v.orbit) return false; aplicarOrto(v.camera, v.orbit, !!on, v.orto); return v.orto.on; };
+S._escalaOrto = function (id, n) {
+var v = id === '3d' ? { camera: camera, orbit: orbit, orto: ortoMain, el: S.renderer.domElement } : S.vistas[id];
+if (!v || !v.orbit || !v.orto || !v.orto.on) return null;
+var el = v.el || v.cont, hpx = el ? el.clientHeight : 0; if (!hpx) return null;
+var tg = 2 * Math.tan(v.camera.fov * Math.PI / 360), hm = hpx * 0.0254 / 96;
+if (n > 0) {
+var dir = v.camera.position.clone().sub(v.orbit.target).normalize();
+v.camera.position.copy(v.orbit.target).add(dir.multiplyScalar(n * hm / tg));
+v.orbit.update(); ajustarPlanosOrto(v.camera, v.orbit, v.orto);
+}
+return v.camera.position.distanceTo(v.orbit.target) * tg / hm;
+};
 var _lupa3d = null;
 function limparLupa3d() {
 if (!_lupa3d) return;
@@ -4668,7 +4702,7 @@ renderer.setPixelRatio(1); renderer.setSize(W * ss, H * ss, false);
 camera.aspect = W / H; camera.updateProjectionMatrix();
 renderer.setScissorTest(false); renderer.setViewport(0, 0, W * ss, H * ss);
 var g3NaFoto = icG3G.visible && icG3G.children.length > 0;
-renderer.render(scene, camera);
+desenharComCeu(renderer, camera);
 var mapaOk = !!(dir.shadow.map && dir.shadow.map.texture);
 var c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
 var x2 = c2.getContext('2d'); x2.fillStyle = BimFundo.css(fundoPref.fundo) || '#eef2f6'; x2.fillRect(0, 0, W, H);
@@ -7107,13 +7141,13 @@ var subs = {};
 pecas.forEach(function (x) { var k = x.p.subsistema || x.p.disciplina || 'sem classificação'; subs[k] = (subs[k] || 0) + x.p.n; });
 var chips = Object.keys(subs).sort(function (a, b) { return subs[b] - subs[a]; }).map(function (k) {
 var on = reqEstado.filtro === k;
-return '<button class="btn sm" data-rq-sub="' + esc(k) + '"' + (on ? ' style="background:#2e6f9e;color:#fff"' : '') + '>' + esc(k) + ' <b>' + subs[k] + '</b></button>';
+return '<button class="btn sm" data-rq-sub="' + esc(k) + '"' + (on ? ' style="background:var(--aco);color:var(--sobre-aco)"' : '') + '>' + esc(k) + ' <b>' + subs[k] + '</b></button>';
 }).join(' ');
 var grupos = {};
 pecas.forEach(function (x) { var g = x.p.grupo || 'outros'; grupos[g] = (grupos[g] || 0) + x.p.n; });
 var chipsG = Object.keys(grupos).sort(function (a, b) { return grupos[b] - grupos[a]; }).map(function (g) {
 var on = reqEstado.grupo === g;
-return '<button class="btn sm" data-rq-grp="' + esc(g) + '"' + (on ? ' style="background:#2e6f9e;color:#fff"' : '') + '>' +
+return '<button class="btn sm" data-rq-grp="' + esc(g) + '"' + (on ? ' style="background:var(--aco);color:var(--sobre-aco)"' : '') + '>' +
 esc(BimPeca.rotuloGrupo ? BimPeca.rotuloGrupo(g) : g) + ' <b>' + grupos[g] + '</b></button>';
 }).join(' ');
 var visiveis = reqFiltrada(false);
@@ -7216,10 +7250,10 @@ return '<div style="color:#b45309;font-size:11px">Nenhuma peça trouxe o campo <
 'Preencher a Descrição do tipo no Revit (o nome comercial) melhora o encontro com a base.</div>';
 })() +
 '<div style="display:flex;gap:4px;flex-wrap:wrap">' +
-'<button class="btn sm" data-rq-sub=""' + (reqEstado.filtro ? '' : ' style="background:#2e6f9e;color:#fff"') + '>tudo</button>' + chips + '</div>' +
+'<button class="btn sm" data-rq-sub=""' + (reqEstado.filtro ? '' : ' style="background:var(--aco);color:var(--sobre-aco)"') + '>tudo</button>' + chips + '</div>' +
 '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' +
 '<span style="color:#6b7a8a;font-size:11px">comprar:</span>' +
-'<button class="btn sm" data-rq-grp=""' + (reqEstado.grupo ? '' : ' style="background:#2e6f9e;color:#fff"') + '>tudo</button>' + chipsG + '</div>' +
+'<button class="btn sm" data-rq-grp=""' + (reqEstado.grupo ? '' : ' style="background:var(--aco);color:var(--sobre-aco)"') + '>tudo</button>' + chipsG + '</div>' +
 '<table style="width:100%;border-collapse:collapse;font-size:11.5px"><tbody>' + linhas + '</tbody></table>' +
 ((cont.sem + cont.escolher)
 ? '<div style="color:#b45309">O que ficar sem item entra como <b>linha pendente, sem preço</b> — o total sai parcial e precisa ser completado antes de mandar aprovar.</div>'
@@ -10152,7 +10186,7 @@ var vLn = _selLn ? _selLn.visible : null;
 try {
 if (fundo) scene.background = new THREE.Color(fundo);
 if (_selLn) _selLn.visible = false;
-renderer.render(scene, camera);
+if (fundo) renderer.render(scene, camera); else desenharComCeu(renderer, camera);
 } catch (e) { return null; }
 finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
 return cvDesenho();
@@ -10209,7 +10243,7 @@ camera.position.copy(pos0); camera.quaternion.copy(q0); camera.updateMatrixWorld
 camera.fov = fov; camera.aspect = asp; camera.updateProjectionMatrix();
 renderer.setPixelRatio(pr);
 if (S._resize) S._resize();
-try { renderer.render(scene, camera); } catch (e2) {}
+try { desenharComCeu(renderer, camera); } catch (e2) {}
 }
 return out;
 }
@@ -10219,10 +10253,10 @@ if (!S.modelos.length) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.ge
 var prevBg = scene.background, url;
 var vLn = _selLn ? _selLn.visible : null;
 try {
-scene.background = new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33));
+scene.background = BimFundo.ceu(fundoPref.fundo) ? null : new THREE.Color(BimFundo.cor(fundoPref.fundo) !== null ? BimFundo.cor(fundoPref.fundo) : (estiloD.on ? 0xffffff : 0x0d1f33));
 if (_selLn) _selLn.visible = false;
 try { if (S._sincAgreg) S._sincAgreg(); } catch (_) {}
-renderer.render(scene, camera);
+desenharComCeu(renderer, camera);
 url = cvDesenho().toDataURL('image/png');
 } catch (_) { url = null; } finally { scene.background = prevBg; if (_selLn && vLn !== null) _selLn.visible = vLn; }
 if (!url) { S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('camera', 15) : '') + ' Não consegui capturar a imagem.'); return null; }
@@ -10300,7 +10334,7 @@ pavsXR.map(function (nm) { return '<option value="' + esc(nm) + '"' + (pav.isola
 }
 }
 var android = /Android/i.test(navigator.userAgent || '') && !!(S.opts && S.opts.onSceneViewer);
-html += '<button class="btn sm longo" data-x="ratrava" style="width:100%;' + (raTrava ? 'background:var(--aco,#2d6a9c);color:#fff' : '') + '">' +
+html += '<button class="btn sm longo" data-x="ratrava" style="width:100%;' + (raTrava ? 'background:var(--aco,#2d6a9c);color:var(--sobre-aco,#fff)' : '') + '">' +
 (raTrava ? (typeof Icones !== 'undefined' ? Icones.get('cadeado', 15) : '') + ' RA travada: encostar a mão não muda o tamanho nem tira do lugar' : (typeof Icones !== 'undefined' ? Icones.get('destravado', 15) : '') + ' RA livre: a pinça muda o tamanho da maquete') + '</button>';
 html += '<div style="font-size:11px;color:var(--texto-fraco,#5b6b7c)">Veja o projeto no ambiente ou ande dentro dele. Escolha o modo:</div>' +
 (ql ? '<button class="btn sm primary longo" data-x="quicklook" data-ql="real" style="width:100%">' + (typeof Icones !== 'undefined' ? Icones.get('celular', 15) : '') + ' RA do iPhone — no chão, tamanho real</button>' +
@@ -11315,7 +11349,8 @@ var FAM_PBR = {
 'plástico branco': { cor: 0xf3f3f0, rug: 0.35, met: 0, cc: 0.4, ccr: 0.2 }, 'acrílico': { cor: 0xf2f6f8, rug: 0.05, met: 0 }, 'acrílico translúcido': { cor: 0xf2f6f8, rug: 0.05, met: 0, op: 0.72 },
 'pvc amarelo caixa': { cor: 0xd8a600, rug: 0.75, met: 0 }, 'pvc laranja reforçado': { cor: 0xd0600f, rug: 0.75, met: 0 },
 'aço galvanizado estampado': { cor: 0xb9bec4, rug: 0.48, met: 0.85 }, 'plástico cinza din': { cor: 0xdcdcd7, rug: 0.4, met: 0, cc: 0.25, ccr: 0.3 },
-'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0 }, 'manípulo vermelho': { cor: 0xc8201e, rug: 0.4, met: 0 }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'indicador dps verde': { cor: 0x2fb344, rug: 0.35, met: 0 },
+'manípulo preto': { cor: 0x141414, rug: 0.45, met: 0 }, 'manípulo vermelho': { cor: 0xc8201e, rug: 0.4, met: 0 }, 'botão de teste amarelo': { cor: 0xf2c400, rug: 0.4, met: 0 }, 'amarelo': { cor: 0xf0b90b, rug: 0.4, met: 0, cc: 0.3, ccr: 0.25 },
+'indicador dps verde': { cor: 0x2fb344, rug: 0.35, met: 0 },
 'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xc8a05a, rug: 0.3, met: 1 },
 'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
 'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
@@ -11605,6 +11640,7 @@ function planoBase() { try { var yb = window.BimPlano && BimPlano.alturaBase ? B
 function editTirarProv() {
 if (window.BimInstUI && BimInstUI.soltarTrava && BimInstUI._trava) BimInstUI.soltarTrava();
 if (edit.prov) { limparMarca(edit.prov); edit.prov = null; }
+if (edit.sub === 'inst' && edit.p1 && window.BimInstUI && BimInstUI.aoFimTraco) BimInstUI.aoFimTraco();
 edit.p1 = null; edit.instY = null;
 editPreviewLimpar();
 volLimpar();
@@ -12572,7 +12608,7 @@ var instAlvo = false;
 if (!pForcado && S._prec && edit.sub === 'inst' && window.BimInstUI && BimInstUI.cfg && BimInstUI.cfg.ferramenta !== 'peca') {
 try {
 var snI = hit ? aplicarSnap(hit, raioToque(e)) : null, pI = snI ? snI.p : editPontoPlano(e.clientX, e.clientY);
-instAlvo = !!(pI && BimInstUI.agarrar(edit.estado, famAval, pI, BimInstUI.cfg.sistema, null, null, edit.p1 || null));
+instAlvo = !!(pI && BimInstUI.agarrar(edit.estado, famAval, pI, BimInstUI.cfg.sistema, null, null, edit.p1 || null)) || !!(BimInstUI.automatico && BimInstUI.automatico() && window.HidSelecaoUI && HidSelecaoUI.encaixeDoClique && HidSelecaoUI.encaixeDoClique(null));
 if (!instAlvo && pI && edit.p1 && Math.hypot(pI.x - edit.p1.x, pI.z - edit.p1.z) <= 0.15) instAlvo = true;
 } catch (eI) { instAlvo = false; }
 }
@@ -17669,7 +17705,7 @@ _xrPasso: function () { if (S && S._xrStep) S._xrStep(); },
 _xrSimPassos: function (mags) { return (S && S._xrSimPassos) ? S._xrSimPassos(mags) : 0; },
 _passSens: function (v) { return (S && S._passSensSet) ? S._passSensSet(v) : 1; },
 _chaoSet: function () { if (!S || !S.scene) return null; var c = null; S.scene.children.forEach(function (o) { if (o.type === 'Mesh' && o.geometry && o.geometry.type === 'PlaneGeometry' && o.material && o.material.map && o.renderOrder === -1) c = o; }); return c ? { x: c.scale.x, y: c.position.y } : null; },
-_frame: function () { if (!S || !S.alive) return false; try { S.orbit.update(); for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](0.016); } catch (_) {} } S.renderer.render(S.scene, S.camera); for (var tp = 0; tp < (S._tickPos || []).length; tp++) { try { S._tickPos[tp](0.016); } catch (_) {} } return true; } catch (_) { return false; } },
+_frame: function () { if (!S || !S.alive) return false; try { S.orbit.update(); for (var tx = 0; tx < S._tickExtra.length; tx++) { try { S._tickExtra[tx](0.016); } catch (_) {} } (S._desenharComCeu || function (r, c) { r.render(S.scene, c); })(S.renderer, S.camera); for (var tp = 0; tp < (S._tickPos || []).length; tp++) { try { S._tickPos[tp](0.016); } catch (_) {} } return true; } catch (_) { return false; } },
 _foraDoClip: function (p) { return (S && S._foraDoClipRef) ? S._foraDoClipRef({ x: p[0], y: p[1], z: p[2] }) : false; },
 _ctecModal: function () { return (S && S.ctecModal) ? S.ctecModal : null; },
 _reqPintarTeste: function (pecas, resumo) { return (S && S._reqPintarTeste) ? S._reqPintarTeste(pecas, resumo) : ''; },
@@ -17770,6 +17806,7 @@ vistasRedimensionar: function () { if (S && S._redimVistas) S._redimVistas(); if
 vistaCaixaCorte: function (id, on) { var v = S && S.vistas && S.vistas[id]; return v && v.cx ? v.cx.ligar(!!on) : false; },
 vistaRaio: function (id, x, y) { return S && S._raioVista ? S._raioVista(id, x, y) : null; },
 vistaOrtogonal: function (id, on) { return !!(S && S._ortoVista && S._ortoVista(id, on)); },
+escalaOrto: function (id, n) { return (S && S._escalaOrto) ? S._escalaOrto(id || '3d', n) : null; },
 vistaOrtoAtivo: function (id) { var v = S && S.vistas && S.vistas[id]; return !!(v && v.orto && v.orto.on); },
 vistaCaixaAtiva: function (id) { var v = S && S.vistas && S.vistas[id]; return !!(v && v.cx && v.cx.on); },
 vistasAbertas: function () { return S && S.vistas ? Object.keys(S.vistas).map(function (k) { var v = S.vistas[k]; return { id: v.id, nome: v.nome, caixa: !!(v.cx && v.cx.on), orto: !!(v.orto && v.orto.on) }; }) : []; },

@@ -90,6 +90,26 @@
   --rv-sombra: rgba(0,0,0,.45);
 }
 
+/* IDENTIDADE (23/12/2026, manual NativBIM pg14) — a pele padrão do modelador. O bloco cinza acima é o
+   "Estilo clássico" que a pessoa escolhe em Vista › Janelas e continua como era. */
+.bim-revit:not(.bim-pele-revit) {
+  --rv-titulo-bg: #ffffff; --rv-titulo-tx: #0a1d39; --rv-fita-bg: #f8fafc; --rv-fita-tx: #0a1d39;
+  --rv-aba-ativa-bg: #f8fafc; --rv-aba-ativa-linha: #1463c6; --rv-abas-bg: #f1f5f9; --rv-arquivo-bg: #1463c6;
+  --rv-painel-bg: #ffffff; --rv-painel-tx: #0a1d39; --rv-painel-cab: #f1f5f9; --rv-linha: #d9e2ec; --rv-linha-forte: #c3d0df;
+  --rv-hover: #eaf1f9; --rv-ativo: #dce9f9; --rv-ativo-borda: #8fb6ea; --rv-sel: #d6e6fb;
+  --rv-tx-fraco: #44546a; --rv-tx-off: #8695ab; --rv-status-bg: #f1f5f9; --rv-foco: #1463c6; --rv-sombra: rgba(10,29,57,.16);
+  --rv-tela: #ffffff; --rv-tela-2: #f5f8fb;
+}
+.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] {
+  --rv-titulo-bg: #0b1422; --rv-titulo-tx: #f3f7fc; --rv-fita-bg: #132034; --rv-fita-tx: #f3f7fc;
+  --rv-aba-ativa-bg: #132034; --rv-aba-ativa-linha: #5aaeff; --rv-abas-bg: #0b1422; --rv-arquivo-bg: #1463c6;
+  --rv-painel-bg: #132034; --rv-painel-tx: #f3f7fc; --rv-painel-cab: #192941; --rv-linha: #25364d; --rv-linha-forte: #34496a;
+  --rv-hover: #1d2f4a; --rv-ativo: #1f3d68; --rv-ativo-borda: #5aaeff; --rv-sel: #1f3d68;
+  --rv-tx-fraco: #a9bbd0; --rv-tx-off: #6c82a3; --rv-status-bg: #132034; --rv-foco: #5aaeff;
+  /* a tela inicial e a mesa da folha usam estes dois: sem eles sobrava o cinza do Estilo clássico nos cartões de projeto */
+  --rv-tela: #192941; --rv-tela-2: #0f1a2c;
+}
+
 /* ---------------------------------------------------------------- TÍTULO */
 .rv-titulo {
   display: flex; align-items: center; gap: 8px;
@@ -336,7 +356,7 @@
 .rv-arv ul { list-style: none; margin: 0; padding-left: 13px; }
 .rv-no {
   display: flex; align-items: center; gap: 4px;
-  padding: 2px 8px; cursor: pointer; user-select: none;
+  padding: 2px 8px; cursor: default; user-select: none;
   white-space: nowrap;
 }
 .rv-no:hover { background: var(--rv-hover); }
@@ -707,7 +727,11 @@
   position: fixed; z-index: 80; min-width: 220px; background: #fff; color: #1a1a1a;
   border: 1px solid #b4b4b4; box-shadow: 0 6px 18px rgba(0,0,0,.22); padding: 4px 0;
   font: var(--t-micro) var(--fonte);
+  /* ⚠ o menu nunca passa da altura da tela: em 24/12/2026 o do tubo chegou a 852 px e, numa tela de 805, os últimos
+     comandos (Ponto de inspeção…) ficavam fora do alcance do mouse, sem rolagem */
+  box-sizing: border-box; max-height: calc(100vh - 8px);
 }
+.rv-menu-doc:not(.bsi-menu):not(.rv-menu-estilo) { overflow-y: auto; }
 .rv-menu-doc div { padding: 5px 14px; cursor: pointer; white-space: nowrap; }
 .rv-menu-doc div:hover { background: #d8e6f2; }
 /* SELECIONAR TODAS AS INSTÂNCIAS (js/bimselinst.js): o menu do clique direito com o submenu de critérios */
@@ -725,6 +749,9 @@
 .bsi-menu .bsi-sep { height: 1px; background: #e2e2e2; margin: 3px 0; }
 .bsi-menu .bsi-sub { display: none; position: absolute; left: 100%; top: -5px; width: 320px; background: #fff; color: #1a1a1a; border: 1px solid #b4b4b4; box-shadow: 0 6px 18px rgba(0,0,0,.22); padding: 6px 0 !important; cursor: default; }
 .bsi-menu.bsi-sub-esq .bsi-sub { left: auto; right: 100%; }
+/* menu mais alto que a tela: rola. O submenu sai da caixa que rola (fixed, posto pelo js/bimselinst.js), senão seria cortado */
+.rv-menu-doc.bsi-menu.bsi-alto { overflow-y: auto; overscroll-behavior: contain; }
+.bsi-menu.bsi-alto .bsi-sub { position: fixed; right: auto; max-height: calc(100vh - 8px); overflow-y: auto; }
 .bsi-menu .bsi-item.bsi-aberto > .bsi-sub, .bsi-menu .bsi-temsub:hover > .bsi-sub { display: block; }
 .bsi-menu .bsi-crit { padding: 5px 12px !important; border-bottom: 1px solid #f0f0f0; }
 .bsi-menu .bsi-crit:last-of-type { border-bottom: 0; }
@@ -919,7 +946,11 @@
 /* B3: o desenho na folha (linha de altura zero, nuvem, norte) mostra a seleção por um brilho, não por um contorno da caixa */
 .pv-papel [data-pv-tipo="desenho"][data-pv-sel] { outline: none; filter: drop-shadow(0 0 0.5mm #1a6cb5) drop-shadow(0 0 0.5mm #1a6cb5); }
 .pv-papel [data-pv-tipo="desenho"] { cursor: move; }
-.rv-no[data-rv-arrasta] { cursor: grab; }
+/* ⚠ NAVEGADOR DE PROJETO SEMPRE COM A SETA (23/12/2026, pedido do RT da RA: "fica mostrando uma mãozinha, incomoda muito"): nenhum item, botão de filtro,
+   etapa ou aba do painel troca o cursor — nem a vista que se arrasta para a folha. Só o campo de pesquisa mantém o cursor de texto; as alças de
+   tamanho mantêm a seta dupla. !important porque a pele do estúdio (css/bim-estudio.css) pede a mãozinha com especificidade maior. */
+.rv-nav, .rv-nav *:not(input) { cursor: default !important; }
+.rv-gp-cab[data-rv-seta], .rv-gp-cab[data-rv-seta] * { cursor: default !important; }
 .pv-papel [data-pv-tipo="texto"] { cursor: move; }
 .pv-papel [data-pv-escala] { cursor: pointer; border-radius: 0.6mm; }
 .pv-papel [data-pv-escala]:hover { background: rgba(26,108,181,.14); color: #1a6cb5; }
@@ -1226,7 +1257,7 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-alvo[data-tipo="flut"] { border-style: dashed; background: rgba(26, 108, 181, .10); }
 .rv-alvo::after {
   content: attr(data-rot); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  padding: 3px 10px; border-radius: 4px; background: var(--rv-foco); color: #fff; font-size: var(--t-micro); font-weight: var(--p-forte); white-space: nowrap;
+  padding: 3px 10px; border-radius: 4px; background: var(--rv-arquivo-bg); color: #fff; font-size: var(--t-micro); font-weight: var(--p-forte); white-space: nowrap;
 }
 .bim-revit[data-rv-movendo="1"] { cursor: grabbing; user-select: none; }
 .bim-revit[data-rv-movendo="1"] .rv-palco, .bim-revit[data-rv-movendo="1"] .rv-gp-corpo { pointer-events: none; }

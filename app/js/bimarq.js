@@ -1301,7 +1301,7 @@
       return o;
     },
     /* a op `ajustar` — só campos conhecidos, cada um com a sua regra */
-    CAMPOS_AJUSTE: ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "wf", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes", "linhaLoc", "virar", "uniao", "estrut", "rampa", "tipoPiso"],   /* P4: linhaLoc, virar, uniao; P9: estrut, rampa */
+    CAMPOS_AJUSTE: ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "wf", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes", "linhaLoc", "virar", "uniao", "estrut", "rampa", "tipoPiso", "blocosPlanta"],   /* P4: linhaLoc, virar, uniao; P9: estrut, rampa */
     ajustar: function (c, campos) {
       if (!c || !campos || typeof campos !== "object") return false;
       var mudou = false;
@@ -1322,6 +1322,11 @@
       /* T5: "Anexar ao telhado" — "sim" | "nao" | null (= automático) */
       if (campos.anexarTelhado !== undefined && c.tipo === "parede") {
         if (campos.anexarTelhado === "sim" || campos.anexarTelhado === "nao") c.anexarTelhado = campos.anexarTelhado; else delete c.anexarTelhado;
+        mudou = true;
+      }
+      /* "Blocos na planta" da parede — "sim" | "nao" | null (= como a vista) */
+      if (campos.blocosPlanta !== undefined && c.tipo === "parede") {
+        if (campos.blocosPlanta === "sim" || campos.blocosPlanta === "nao") c.blocosPlanta = campos.blocosPlanta; else delete c.blocosPlanta;
         mudou = true;
       }
       if (campos.juntaCanto != null && c.tipo === "parede") {

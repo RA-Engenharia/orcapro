@@ -157,6 +157,10 @@
     /* ⚠ estiloEscolhido (revisão Codex 21/12/2026): a vista TEM estilo gravado, mesmo que ele não mude o desenho (hidro, forro, estrutural…). Sem a marca, "sem estilo" (vista legada) e "estilo que não pinta nada" eram a mesma coisa e o aviso REPAGINAR voltava nas plantas de estilo escolhido. */
     if (e && e.estiloEscolhido === true) o.estiloEscolhido = true;
     if (e && (e.caimentoTelha === true || e.caimentoTelha === false)) o.caimentoTelha = e.caimentoTelha;
+    /* BLOCOS NA PLANTA: "1" | "2" | "12"; desligado não grava nada (o estilo de quem não usa fica igual) */
+    if (e && (e.blocosPlanta === "1" || e.blocosPlanta === "2" || e.blocosPlanta === "12")) o.blocosPlanta = e.blocosPlanta;
+    if (e && (e.blocosCotas === true || e.blocosCotas === "sim")) o.blocosCotas = true;   /* medidas 34/39/54 nas amarrações */
+    if (e && (e.blocosGraute === true || e.blocosGraute === "sim")) o.blocosGraute = true;   /* graute e ferragem sobre a fiada */
     /* MARCA DE ESQUADRIAS (19/11/2026): mesma regra — só grava quando a pessoa escolheu; sem escolha: ligada nas plantas baixas, desligada nas de cobertura e de forro (js/bim2dui.js) */
     if (e && (e.marcaEsquadrias === true || e.marcaEsquadrias === false)) o.marcaEsquadrias = e.marcaEsquadrias;
     /* HIDRO (F4): seta de escoamento (padrão ligada) e cota de fundo (padrão desligada) da planta de instalações — só ficam gravadas quando a pessoa escolheu */
@@ -669,6 +673,11 @@
     var A7 = d.anotP7 && global.BimAnotP7 ? global.BimAnotP7 : null, qa7 = A7 ? A7.caixa(d.anotP7, e) : null;
     if (qa7) { var x7 = Math.min(vb.x, qa7.x0), y7 = Math.min(vb.y, qa7.y0); vb = { x: x7, y: y7, w: Math.max(vb.x + vb.w, qa7.x1) - x7, h: Math.max(vb.y + vb.h, qa7.y1) - y7 }; }
     if (d.marcasP6 && d.marcasP6.length) vb = p6Caixa(d.marcasP6, vb, k);   /* P6: o papel cresce para as marcas de elevação */
+    var blocos = (!conv && d.tipo === "planta" && d.blocos) ? svgBlocos(d.blocos, e, pena, d.blocosX) : null;
+    if (blocos && blocos.caixa) {
+      var bx = blocos.caixa, x8 = Math.min(vb.x, bx.x0 - 3 * k), y8 = Math.min(vb.y, bx.y0 - 3 * k);
+      vb = { x: x8, y: y8, w: Math.max(vb.x + vb.w, bx.x1 + 3 * k) - x8, h: Math.max(vb.y + vb.h, bx.y1 + 3 * k) - y8 };
+    }
     var p = [];
     /* P6 — GANCHO: com `extra.p6` (js/bimmodelovista.js) o corpo do desenho sai pelos
        ESTILOS DE OBJETO RA (pena em mm por categoria, padrão de linha, preenchimento por
@@ -750,6 +759,9 @@
     if (d.portas && d.portas.length) p.push(svgPortas(d.portas, e, pena, extra && extra.p6 ? extra.p6 : null));
     /* 2a'') WOOD FRAME: camadas e montantes das paredes de quadro de madeira, por cima do corte (o nível de detalhe da vista decide) */
     if (!conv && d.tipo === "planta" && d.wf && d.wf.length) p.push(svgWoodFrame(d.wf, e, pena, extra && extra.p6 && extra.p6.nivelDetalhe ? extra.p6.nivelDetalhe : "alto"));
+    /* 2a-bis) BLOCOS NA PLANTA: por cima das camadas; a instalação (p6.cima) volta por cima dos blocos — o tubo tem de continuar legível */
+    if (blocos) p.push(blocos.svg);
+    if (p6 && p6.cima) p.push('<g class="d2-p6 d2-p6-cima">' + p6.cima + "</g>");
     /* 2b) INSTALAÇÕES (B5, js/biminst.js planta): o eixo de cada trecho na cor do
        sistema (acima do corte, tracejado), prumadas, conexões e peças, e o
        rótulo (sistema, DN, inclinação). Pena da vista; a cor é o que separa. */
@@ -796,6 +808,20 @@
     }
     p.push("</svg>");
     return { svg: p.join(""), caixa: cx, vb: vb, cotas: cotas, estilo: e };
+  }
+
+  /* ---------------------------------------------------- BLOCOS NA PLANTA (js/alvplanta.js)
+   * d.blocos = [{ id, f1: {fundos, blocos:[{tipo, pts, alveolos:[{pts}]}]}, f2 }]. Massa em cinza claro, alvéolo vazio, peça cortada em cor;
+   * com as duas fiadas, a 2ª vai só em linha tracejada azul por cima. ⚠ As cores passam por var(--d2-papel/--d2-tinta) com o valor do
+   * papel como reserva: a tela escura acompanha o tema sem CSS novo, e a folha/PDF sai preto no branco. */
+  function svgBlocos(lista, e, pena, extras) {
+    var AP = global.AlvPlanta;
+    if (!AP && typeof require === "function") { try { AP = require("./alvplanta.js"); } catch (eA) {} }
+    if (!AP) return { svg: "", caixa: null };
+    var k = e.escala / 1000, x = extras || {};
+    var r = AP.svgCorpo(lista, x.graute, { k: k, fina: n4(pena.vista * 0.6), pena: pena.vista, ns: NS, cotas: x.cotas, legenda: x.legenda,
+      traco: function (mm) { return tracoK(mm, k); } });
+    return { svg: '<g class="d2-bloco-planta">' + r.svg + "</g>", caixa: r.caixa };
   }
 
   /* ---------------------------------------------------- WOOD FRAME (20/11/2026)
@@ -1365,7 +1391,8 @@
       var key = c.k || "_";
       if (c.fechado) gF[key] = (gF[key] || "") + caminho(c.pts, true, c.arcos); else gA[key] = (gA[key] || "") + caminho(c.pts, false, c.arcos);   /* CURVA: c.arcos */
     });
-    var corpo = "";
+    var corpo = "", corteCima = -1;   /* BLOCOS NA PLANTA: daqui para a frente é instalação e o que vai por cima dela */
+    function marcaCima() { if (corteCima < 0) corteCima = corpo.length; }
     function linhaP6(key) {
       var s = st(key); if (s.visivel === false || !gL[key]) return;
       var mm = p6PenaEf(penas, s.proj, e), tr = p6Traco(p6.padroes, s.padrao, e.escala), pdT = p6.padroes && p6.padroes[s.padrao];
@@ -1382,6 +1409,7 @@
        branco da conexão cobre a ponta do tubo e a prumada fica por cima da junção */
     var sufI = function (x) { var i = x.indexOf("|inst:"); return i >= 0 ? x.slice(i + 6) : x; };
     Object.keys(chC).sort(function (a, b) { var ia = ehInst(a) ? 1 : 0, ib = ehInst(b) ? 1 : 0; if (ia !== ib) return ia - ib; var sa = sufI(a), sb = sufI(b); return sa < sb ? -1 : sa > sb ? 1 : (a < b ? -1 : a > b ? 1 : 0); }).forEach(function (key) {
+      if (ehInst(key)) marcaCima();
       if (!imgFeita && ehInst(key)) { imgFeita = true; corpo += svgInstImagens(d.instImagens, d.instClip); }   /* PARIDADE: a vista da cena por baixo do vetor */
       var s = st(key); if (s.visivel === false) return;
       if (s.oculto) {   /* PARIDADE: a forma 2D antiga fica só como ALVO DO CLIQUE no Alto (a cena desenha) */
@@ -1409,6 +1437,7 @@
       if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
       if (gA[key]) corpo += '<path d="' + gA[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
     });
+    marcaCima();
     if (!imgFeita) { imgFeita = true; corpo += svgInstImagens(d.instImagens, d.instClip); }
     Object.keys(gL).sort(function (a, b) { var sa = sufI(a), sb = sufI(b); return sa < sb ? -1 : sa > sb ? 1 : 0; }).forEach(function (key) { if (ehInst(key)) linhaP6(key); });
     /* ⚠ A PAREDE PASSA POR CIMA DO TUBO (14/11/2026 — o Rogério: "o tubo ficou parecendo que está por cima da parede; a parede tem que ter
@@ -1435,7 +1464,16 @@
       var s3 = st(key), w3 = p6Px(p6PenaEf(penas, s3.proj, e), penas);
       corpo += '<path d="' + gL[key] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + esc(key) + '" stroke-width="' + w3 + '" ' + NS + ' style="stroke:#6b7280;' + tracoL + ';pointer-events:none"/>';
     });
-    return { defs: defs, corpo: '<g class="d2-p6">' + corpo + "</g>" };
+    var cima = "";
+    if (d.blocos && d.blocos.length && !e.convencao && d.tipo === "planta") {
+      cima = corpo.slice(corteCima); corpo = corpo.slice(0, corteCima);
+      /* o PILAR embutido na alvenaria: a fiada não o conhece — ele volta por cima para não sumir sob os blocos */
+      Object.keys(gF).sort().forEach(function (key) {
+        var s = st(key); if (ehInst(key) || s.visivel === false || s.oculto || !/column|pilar/i.test(key)) return;
+        cima += '<path d="' + gF[key] + '" fill="#8d8d8d" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" stroke-width="' + p6Px(p6PenaEf(penas, s.corte, e), penas) + '" ' + NS + ' style="stroke:' + p6Cor(s) + '"/>';
+      });
+    }
+    return { defs: defs, corpo: '<g class="d2-p6">' + corpo + "</g>", cima: cima };
   }
   /* marcas das vistas P6 na vista-mãe: ELEVAÇÃO (círculo + seta para onde se olha),
      CHAMADA DE DETALHE (retângulo de cantos redondos + bolha com o número), CORTE

@@ -756,13 +756,13 @@
     /* a caixa do outro lado: o tubo passa a 15 cm do destino a caminho dela e continua (a caixa posta à mão, revisão 09/11/2026). Só chegou depois de passar pela caixa; se ele nunca vai à caixa, vale a primeira passagem */
     var passouCx = false, L0 = null, chegou = function () { if (!caixa || passouCx) return true; if (L0 == null) L0 = L; return false; };
     /* o giro acumulado em planta: a régua de meia-volta do auditor (ESGOTO_VOLTA) */
-    var hd = null, giro = 0, gMax = 0, passo = function (a, b) { if (Math.hypot(b.x - a.x, b.z - a.z) < 0.01) return; var h = Math.atan2(b.z - a.z, b.x - a.x); if (hd != null) { var dg = h - hd; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI; giro += dg; gMax = Math.max(gMax, Math.abs(giro)); } hd = h; };   // hid:ok 1 cm: o toco não tem direção
+    var hd = null, giro = 0, gMax = 0, passo = function (a, b) { var Lp = Math.hypot(b.x - a.x, b.z - a.z); if (Lp < 0.01 || (hd == null && saida && saida.semToco && Lp < 0.08)) return; var h = Math.atan2(b.z - a.z, b.x - a.x); if (hd != null) { var dg = h - hd; while (dg > Math.PI) dg -= 2 * Math.PI; while (dg < -Math.PI) dg += 2 * Math.PI; giro += dg; gMax = Math.max(gMax, Math.abs(giro)); } hd = h; };   // hid:ok 1 cm: o toco não tem direção; semToco: os 5 cm da saída do lavatório até a prumada DENTRO da parede não são giro (davam 180° a mais)
     while (guard++ < 200) {   // hid:ok anti-laço
       var t = ts.filter(function (u) { return !vistos[u.id] && perto(u.p1, P, 0.15); }).sort(function (a, b) { return maisPerto ? d2(a.p1, P) - d2(b.p1, P) : 0; })[0];   // hid:ok 15 cm: a saída do ralo/da caixa (raio de captura); maisPerto (a medida do lavatório, igual à do auditor): o trecho que COMEÇA mais perto (o do mictório a 12 cm não vale mais que a continuação a 7 cm). A troca do ralo do box segue com a medida dela
       if (!t) break; vistos[t.id] = 1; L += Math.hypot(t.p2.x - t.p1.x, t.p2.z - t.p1.z); passo(t.p1, t.p2); P = { x: t.p2.x, z: t.p2.z };
       var naCx = caixa && perto(P, caixa, 0.15);   // hid:ok captura da caixa
       if (perto(P, Pd, 0.35) && !naCx && chegou()) break;   // hid:ok o destino (a caixa de inspeção / o ponto)
-      if (naCx) { passouCx = true; P = { x: caixa.x, z: caixa.z }; continue; }
+      if (naCx) { if (saida && saida.giroCx == null) saida.giroCx = gMax * 180 / Math.PI; passouCx = true; P = { x: caixa.x, z: caixa.z }; continue; }   // hid:ok radianos para graus
       var seg = ts.filter(function (u) { if (vistos[u.id]) return false; var ax = u.p2.x - u.p1.x, az = u.p2.z - u.p1.z, L2 = ax * ax + az * az; if (!(L2 > 0)) return false; var k = ((P.x - u.p1.x) * ax + (P.z - u.p1.z) * az) / L2; return k > 0 && k < 1 && Math.hypot(u.p1.x + ax * k - P.x, u.p1.z + az * k - P.z) <= 0.02; })[0];   // hid:ok 2 cm
       if (seg) { vistos[seg.id] = 1; L += Math.hypot(seg.p2.x - P.x, seg.p2.z - P.z); passo(P, seg.p2); P = { x: seg.p2.x, z: seg.p2.z }; if (perto(P, Pd, 0.35) && chegou()) break; }   // hid:ok o destino
     }
@@ -1121,7 +1121,7 @@
       dispositivosFamilia(est).forEach(function (q) {
         if (q.tipo !== "caixa_inspecao" || d2(q.f, p) > R0) return;
         var c = { id: q.id, x: r4(num(q.f.x, 0)), y: r4(num(q.f.y, 0)), z: r4(num(q.f.z, 0)), prof: Pci.prof };
-        c.converter = [{ op: "apagar", id: q.id, amb: ambId, ambParte: "reaproveitada" }, { op: "peca", id: q.id, peca: "caixa_inspecao", sistema: "esgoto", dn: Pci.dn, x: c.x, y: c.y, z: c.z, prof: c.prof, amb: ambId, ambParte: "reaproveitada", deFamilia: { famId: q.f.famId, tipoId: q.f.tipoId } }];
+        c.converter = [{ op: "apagar", id: q.id, amb: ambId, ambParte: "reaproveitada" }, { op: "peca", id: q.id, peca: "caixa_inspecao", sistema: "esgoto", dn: Pci.dn, tipoCaixa: /^t-tigre-27801056/.test(String(q.f.tipoId)) ? "tigre" : "alvenaria", x: c.x, y: c.y, z: c.z, prof: c.prof, amb: ambId, ambParte: "reaproveitada", deFamilia: { famId: q.f.famId, tipoId: q.f.tipoId } }];
         cands.push(c);
       });
       cands.sort(function (a, b) { return d2(a, p) - d2(b, p); });
@@ -1747,6 +1747,41 @@
         }
       });
       if (csOp) out.caixaSifonada.avaliadas = 1 + alts.length;
+      /* RALO QUE CONTORNA A CAIXA (23/12/2026, prédio com a máquina de lavar no banheiro): a máquina e o lavatório tomavam as bocas de frente e o ralo do box dava
+         meia-volta no fundo da caixa para entrar por trás (o caminho todo é curto, a régua de comprimento acima não pega). O ralo e o vizinho passam a chegar num
+         RAMAL SÓ, por junção de 45° antes da caixa: uma boca só, sem a volta. Entre as uniões que fecham sem volta vale a de menor custo do roteador: parar na primeira
+         (ralo + lavatório) deixava no andar de cima o ramal atravessando a descida da máquina. Sem nenhuma, fica o traçado de antes. */
+      (function () {
+        var dE = destinos.esgoto; if (!caixa || !dE || !(R && R.opcoes && R.opcoes.length)) return;
+        var Pd = dE.conector || dE; if (!isFinite(num(Pd.x, NaN))) return;
+        function contorna(Rr, cx) { return pecas.filter(function (k) { if (k.peca !== "ralo_seco" || !doKit[k.id]) return false; var s = {}; caminhoPlantaEs(Rr.opcoes[0].ops, k, Pd, cx, false, s); return num(s.giroCx, 0) > 140; }); }   // hid:ok 140°: a régua de meia-volta do auditor (ESGOTO_VOLTA)
+        /* a união não pode trocar de vítima: lavatório e máquina também sem meia-volta */
+        function vizinhoVolta(Rr, cx) {
+          var ps = pecas.filter(function (k) { return k.peca === "espera_maquina"; });
+          aparelhos.forEach(function (a) { if (a.aparelho === "lavatorio") arr(a.conectores).forEach(function (c) { if (c.sistema === "esgoto") ps.push(c); }); });
+          return ps.some(function (q) { var s = { semToco: true }; caminhoPlantaEs(Rr.opcoes[0].ops, q, Pd, cx, true, s); return num(s.giroCx, 0) > 140; });   // hid:ok 140°: a mesma régua
+        }
+        var cR = contorna(R, caixa); if (cR.length !== 1) return;
+        var ralo = cR[0], lavs = aparelhos.filter(function (a) { return a.aparelho === "lavatorio"; }).map(function (a) { return String(a.id); }), maqs = pecas.filter(function (k) { return k.peca === "espera_maquina"; }).map(function (k) { return String(k.id); });
+        /* por último os três num ramal só (com a máquina no meio do caminho, unir dois deixava o terceiro dando a volta); o DN do ramal comum sai da soma de UHC */
+        var grupos = [lavs.map(function (q) { return [q]; }), maqs.map(function (q) { return [q]; }), lavs.length === 1 && maqs.length === 1 ? [[lavs[0], maqs[0]]] : []];
+        var lugares = [{ cx: caixa, k: null }], fora0 = alcance(R, caixa), melhorU = null;
+        alts.forEach(function (k) { if (d2(k, caixa) <= EPS) return; var op2 = copia(csOp); op2.x = k.x; op2.z = k.z; if (HNa) op2.y = HNa.em(estado, k, piso, par).y; var cx2 = B.normPeca(op2); cx2._op = op2; lugares.push({ cx: cx2, k: k }); });
+        grupos.forEach(function (gr) {
+          gr.forEach(function (idV) {
+            lugares.forEach(function (lg) {
+              parR.unirNaCaixa = [String(ralo.id)].concat(idV);
+              var Ru = rotearCom(lg.cx, destinos); delete parR.unirNaCaixa;
+              if (!(Ru && Ru.opcoes && Ru.opcoes.length) || contorna(Ru, lg.cx).length || vizinhoVolta(Ru, lg.cx) || alcance(Ru, lg.cx) > fora0) return;
+              if (!melhorU || Ru.opcoes[0].custo < melhorU.R.opcoes[0].custo - EPS) melhorU = { R: Ru, lg: lg, idV: idV };
+            });
+          });
+        });
+        if (!melhorU) return;
+        R = melhorU.R; parR.unirNaCaixa = [String(ralo.id)].concat(melhorU.idV);
+        if (melhorU.lg.k) { caixa = melhorU.lg.cx; csOp.x = melhorU.lg.k.x; csOp.z = melhorU.lg.k.z; out.caixaSifonada.x = csOp.x; out.caixaSifonada.z = csOp.z; out.caixaSifonada.dBacia = melhorU.lg.k.dBacia; }
+        decide("amb.ralo_unido", "O ralo do box " + ralo.id + " e " + melhorU.idV.join(" e ") + " chegam à caixa sifonada num ramal só, por junção de 45°: sozinho, o ralo dava a volta na caixa para entrar por trás.");
+      })();
       /* VIGA BALDRAME no caminho do ramal que sai do ambiente (térreo): por baixo = o ambiente inteiro desce a diferença
          (a raiz do traçado fica mais funda e as descidas dos aparelhos crescem); atravessar = furo marcado */
       var LR = dep("HidRede", "./hidrede.js"), modoB = par.baldrameModo || (arr(estado.hidRedes)[0] || {}).baldrame || "por_baixo";
@@ -1997,7 +2032,7 @@
         }
         /* a PROFUNDIDADE da caixa de inspeção do usuário: o tubo mais fundo que chega nela + folga (a peça é refeita no lote) */
         var ciIds = {}; novas.concat(op.ops).forEach(function (o) { if (o.op === "peca" && o.peca === "caixa_inspecao" && o.ambParte === "reaproveitada") ciIds[o.id] = o; });
-        if (ciUser && ciUser.peca && !ciIds[ciUser.id]) ciIds[ciUser.id] = { op: "peca", id: ciUser.id, peca: "caixa_inspecao", sistema: "esgoto", dn: ciUser.peca.dn, x: ciUser.x, y: ciUser.y, z: ciUser.z, prof: ciUser.prof, existente: true };
+        if (ciUser && ciUser.peca && !ciIds[ciUser.id]) ciIds[ciUser.id] = { op: "peca", id: ciUser.id, peca: "caixa_inspecao", sistema: "esgoto", dn: ciUser.peca.dn, tipoCaixa: ciUser.peca.tipoCaixa, tampa: ciUser.peca.tampa, nome: ciUser.peca.nome, x: ciUser.x, y: ciUser.y, z: ciUser.z, prof: ciUser.prof, existente: true };
         Object.keys(ciIds).forEach(function (id) {
           var ci = ciIds[id], yMin = null;
           /* ⚠ o tubo ENTRA PELA PAREDE da caixa, abaixo da laje da tampa com folga (impl-07: o ramal do banheiro chegava rente à

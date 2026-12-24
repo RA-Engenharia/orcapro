@@ -124,7 +124,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[dat
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-busca input,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-busca input[type="search"],
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val input:not([type="checkbox"]):not([type="radio"]):not([readonly]),
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val select { background-color: var(--rv-tela-2, #1d2024); color: var(--rv-painel-tx); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-lateral .rv-p-val select { background-color: var(--rv-tela-2, #0f1a2c); color: var(--rv-painel-tx); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] .rv-doc[aria-selected="true"] { background: var(--rv-painel-cab); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) input::placeholder,
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) textarea::placeholder { color: var(--rv-tx-off); opacity: 1; }
@@ -181,8 +181,8 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
 @media (max-width: 640px) {
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo > .rv-qat:not(:last-child) { display: none; }
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-tela > .bim-vcube { top: 104px !important; }
-  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra-toggle] { background: #2d6a9c !important; color: #fff !important; }
-  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra] .btn.primary { background: #262c35 !important; background-image: none !important; color: #fff; }
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra-toggle] { background: #1463c6 !important; color: #fff !important; }
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) [data-bim-barra] .btn.primary { background: #0a1d39 !important; background-image: none !important; color: #fff; }
 }
 
 /* =====================================================================
@@ -239,14 +239,14 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bp
  * cores fixas viram tokens. Item com 24 px de alvo, raio 6/4 como a casca.
  * ===================================================================== */
 html:has(.bim-revit:not(.bim-pele-revit)) :is(body > .rv-menu-doc, body > .fx-menu, body > .fx-tt) {
-  --rv-painel-bg: #ffffff; --rv-painel-tx: #13171c; --rv-linha: #e3e6ea; --rv-linha-forte: #cdd2d8; --rv-campo: #8b949e;
-  --rv-tela: #ffffff; --rv-tela-2: #f8f9fa; --rv-hover: #eaeef2; --rv-ativo: #e1ecf6; --rv-tx-fraco: #2e3945; --rv-tx-off: #5d6874;
-  --rv-foco: #2d6a9c; --rv-sombra: rgba(20, 30, 45, .16);
+  --rv-painel-bg: #ffffff; --rv-painel-tx: #0a1d39; --rv-linha: #d9e2ec; --rv-linha-forte: #c3d0df; --rv-campo: #7889a3;
+  --rv-tela: #ffffff; --rv-tela-2: #f5f8fb; --rv-hover: #eaf1f9; --rv-ativo: #dce9f9; --rv-tx-fraco: #2f3f57; --rv-tx-off: #56667f;
+  --rv-foco: #1463c6; --rv-sombra: rgba(10,29,57,.16);
 }
 html:has(.bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .rv-menu-doc, body > .fx-menu, body > .fx-tt) {
-  --rv-painel-bg: #23272c; --rv-painel-tx: #f1f3f6; --rv-linha: #32373e; --rv-linha-forte: #434a53; --rv-campo: #7b8693;
-  --rv-tela: #1d2024; --rv-tela-2: #1d2024; --rv-hover: #2e343b; --rv-ativo: #27425a; --rv-tx-fraco: #ccd5df; --rv-tx-off: #9aa6b4;
-  --rv-foco: #5aa7de; --rv-sombra: rgba(0, 0, 0, .5);
+  --rv-painel-bg: #132034; --rv-painel-tx: #f3f7fc; --rv-linha: #25364d; --rv-linha-forte: #34496a; --rv-campo: #6582ab;
+  --rv-tela: #0f1a2c; --rv-tela-2: #0f1a2c; --rv-hover: #1d2f4a; --rv-ativo: #1f3d68; --rv-tx-fraco: #c5d3e5; --rv-tx-off: #92a6c2;
+  --rv-foco: #5aaeff; --rv-sombra: rgba(0, 0, 0, .5);
   color-scheme: dark;
 }
 /* a caixa: o mesmo painel da casca, raio 6, sombra do tema */
@@ -343,18 +343,18 @@ html:has(body.bim-app) #modal-bg td > a[data-mv-ir] { display: inline-block; min
  * campo 3,4:1 sobre #23272c.
  * ===================================================================== */
 html:has(body.bim-app .bim-revit:not(.bim-pele-revit)) :is(body > .modal-bg, body > .jn-janela) {
-  --rv-painel-bg: #ffffff; --rv-painel-tx: #13171c; --rv-linha: #e3e6ea; --rv-linha-forte: #cdd2d8; --rv-campo: #8b949e;
-  --rv-tela: #ffffff; --rv-tela-2: #f8f9fa; --rv-hover: #eaeef2; --rv-ativo: #e1ecf6; --rv-tx-fraco: #2e3945; --rv-tx-off: #5d6874;
-  --rv-foco: #2d6a9c; --rv-sombra: rgba(20, 30, 45, .16);
+  --rv-painel-bg: #ffffff; --rv-painel-tx: #0a1d39; --rv-linha: #d9e2ec; --rv-linha-forte: #c3d0df; --rv-campo: #7889a3;
+  --rv-tela: #ffffff; --rv-tela-2: #f5f8fb; --rv-hover: #eaf1f9; --rv-ativo: #dce9f9; --rv-tx-fraco: #2f3f57; --rv-tx-off: #56667f;
+  --rv-foco: #1463c6; --rv-sombra: rgba(10, 29, 57, .16);
 }
 html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) {
   color-scheme: dark;
   /* ⚠ a cor do texto: o <body> já calculou a dele (escura) e a janela herda o VALOR, não o token — sem esta linha o texto ficava
      #15181d sobre o fundo escuro (1,2:1, medido no 1º ensaio) */
-  color: #eef1f4;
-  --rv-painel-bg: #23272c; --rv-painel-tx: #f1f3f6; --rv-linha: #32373e; --rv-linha-forte: #434a53; --rv-campo: #7b8693;
-  --rv-tela: #1d2024; --rv-tela-2: #1d2024; --rv-hover: #2e343b; --rv-ativo: #27425a; --rv-tx-fraco: #ccd5df; --rv-tx-off: #9aa6b4;
-  --rv-foco: #5aa7de; --rv-sombra: rgba(0, 0, 0, .5);
+  color: #f3f7fc;
+  --rv-painel-bg: #132034; --rv-painel-tx: #f3f7fc; --rv-linha: #25364d; --rv-linha-forte: #34496a; --rv-campo: #6582ab;
+  --rv-tela: #0f1a2c; --rv-tela-2: #0f1a2c; --rv-hover: #1d2f4a; --rv-ativo: #1f3d68; --rv-tx-fraco: #c5d3e5; --rv-tx-off: #92a6c2;
+  --rv-foco: #5aaeff; --rv-sombra: rgba(0, 0, 0, .5);
   /* os tokens do app, no tom da casca */
   --bg: #17191c; --surface: #23272c; --surface-2: #1d2024; --surface-3: #2a2f35;
   --linha: #3a4048; --linha-forte: #5f6873; --faixa-sub: #202428; --tot-fundo: #27425a; --card-bg: #262a30;
@@ -796,3 +796,130 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-vb[aria-pressed="tru
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa[data-compacta="1"] .bcx-item { height: 27px; flex: 0 0 27px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa[data-compacta="1"] .bcx-bt { height: 27px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa[data-compacta="1"] .bcx-grupo { padding: 2px 0; }
+
+/* =====================================================================
+ * O QUADRO DE CADA VISTA LADO A LADO (23/12/2026, js/bimvistacab.js)
+ * O RT da RA: "essas vistas tinham que estar com o nome da vista, a opção de eu colocar escala em cada uma". Cada vista ganha
+ * cabeçalho (ícone do tipo, nome, maximizar, fechar) e barra do pé (escala e controles dela). A posição vem do js em frações
+ * (--vx-x, --vx-y, --vx-w, --vx-h); aqui se transformam em px inteiros (round): meio pixel embaça o desenho.
+ * ⚠ A TELA encolhe para caber entre o cabeçalho e o pé (não é barra por cima do desenho): o 3D e o 2D medem a tela.
+ * ===================================================================== */
+html .bim-revit .bim-grade[data-quadros] { display: block; background: var(--rv-linha-forte); --vx-vao: 4px; --vx-cab: 26px; --vx-pe: 26px; }
+html .bim-revit .bim-grade[data-quadros] > :is(.bim-tela, .bvq) {
+  --vx-l: calc(var(--vx-x) * (100% + var(--vx-vao))); --vx-t: calc(var(--vx-y) * (100% + var(--vx-vao)));
+  --vx-lar: calc(var(--vx-w) * (100% + var(--vx-vao)) - var(--vx-vao)); --vx-alt: calc(var(--vx-h) * (100% + var(--vx-vao)) - var(--vx-vao));
+  position: absolute !important; box-sizing: border-box; left: round(down, var(--vx-l), 1px); top: round(down, var(--vx-t), 1px); width: round(up, var(--vx-lar), 1px) !important; height: round(up, var(--vx-alt), 1px); }
+/* !important: o viewer escreve position:relative e height:100% no próprio elemento (js/bim.js montarVista; o #bim-canvas) */
+html .bim-revit .bim-grade[data-quadros] > .bim-tela {
+  top: calc(round(down, var(--vx-t), 1px) + var(--vx-cab)); height: calc(round(up, var(--vx-alt), 1px) - var(--vx-cab) - var(--vx-pe)) !important; box-shadow: none; }
+html .bim-revit .bim-grade[data-quadros] > [data-fora-max] { display: none !important; }
+/* o nome solto no canto da vista saiu de vez: o cabeçalho (ou a aba) diz o nome */
+html .bim-revit .bim-grade .bim-tela-rot { display: none; }
+html .bim-revit .bvq { pointer-events: none; z-index: 8; display: flex; flex-direction: column; justify-content: space-between; }
+html .bim-revit .bvq > div { pointer-events: auto; box-sizing: border-box; height: 26px; flex: 0 0 26px; display: flex; align-items: center; min-width: 0;
+  background: var(--rv-doca-cab-bg, var(--rv-fita-bg)); color: var(--rv-tx-fraco); font-size: 12px; cursor: default; user-select: none; }
+html .bim-revit .bvq-cab { gap: 6px; padding: 0 2px 0 8px; border-bottom: 1px solid var(--rv-linha); }
+html .bim-revit .bvq-pe { gap: 1px; padding: 0 4px; border-top: 1px solid var(--rv-linha); }
+html .bim-revit .bvq-ico { display: inline-flex; flex: 0 0 auto; }
+html .bim-revit .bvq-nome { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a ativa: cabeçalho claro com o fio azul em cima, nome na tinta cheia, e a moldura azul em volta da vista toda */
+html .bim-revit .bvq[data-ativa="1"] > div { background: var(--rv-tela); color: var(--rv-painel-tx); }
+html .bim-revit .bvq[data-ativa="1"] .bvq-cab { box-shadow: inset 0 2px 0 var(--rv-foco); }
+html .bim-revit .bvq[data-ativa="1"] .bvq-nome { font-weight: 600; }
+html .bim-revit .bvq[data-ativa="1"]::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--rv-foco); pointer-events: none; }
+html .bim-revit .bvq-bt { flex: 0 0 auto; height: 24px; min-width: 24px; padding: 0 4px; margin: 0; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  background: transparent; border: 1px solid transparent; border-radius: 4px; color: inherit; font: inherit; cursor: default; }
+html .bim-revit .bvq-bt:hover:not(:disabled) { background: var(--rv-hover); color: var(--rv-painel-tx); }
+html .bim-revit .bvq-bt[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); color: var(--rv-painel-tx); }
+html .bim-revit .bvq-bt:disabled { opacity: .4; }
+html .bim-revit .bvq-bt:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
+html .bim-revit .bvq-bt[data-bvq="fechar"]:hover { background: #c62828; color: #fff; --ix-n: #fff; }
+html .bim-revit .bvq-bt[data-bvq="fechar"]:hover .ic-svg, html .bim-revit .bvq-bt[data-bvq="fechar"]:hover .ic-svg :is(.ic-k, .ic-kd) { color: #fff; stroke: #fff; }
+html .bim-revit .bvq-escala { min-width: 62px; justify-content: space-between; padding: 0 5px 0 7px; margin-right: 3px; border-color: var(--rv-linha); background: var(--rv-tela); color: var(--rv-painel-tx); font-variant-numeric: tabular-nums; }
+html .bim-revit .bvq-escala[data-trav="1"] { color: var(--rv-tx-fraco); border-style: dashed; }
+html .bim-revit .bvq-seta { font-size: 11px; line-height: 1; color: var(--rv-tx-fraco); }
+html .bim-revit .bvq-fixo { padding: 0 8px 0 4px; }
+/* com os quadros, a barra da janela fica só com o que é da janela: o que é de UMA vista está no pé dela */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-quadros="1"] .rv-vistabar :is(.rv-vb-rot, .rv-vb-mini, [data-rv-vb="escala-3d"], [data-rv-vb="escala-vista"], [data-rv-vb="estilo"], [data-rv-vb="sombras"], [data-rv-vb="ceu"], [data-rv-vb="nivel-detalhe"], [data-rv-vb="recorte-ativo"], [data-rv-vb="recorte-visivel"], [data-rv-vb="temp"]) { display: none; }
+/* o selo da disciplina sobe para não ficar por cima da barra do pé */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-quadros="1"] .rv-disc-selo { bottom: 36px; }
+/* "Outra 1:" no menu da escala */
+.bvq-outra { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.bvq-outra label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.bvq-outra input { width: 52px !important; height: 24px; margin: 0 !important; padding: 0 6px !important; box-sizing: border-box; border: 1px solid #8a929c; border-radius: 4px; background: transparent; color: inherit; font: inherit; }
+.bvq-outra input[aria-invalid="true"] { border-color: #c62828; }
+.bvq-outra button { width: auto !important; min-height: 24px; padding: 0 8px !important; }
+
+/* =====================================================================
+ * ÍCONES COM COR DE SIGNIFICADO (23/12/2026) — js/iconesbim.js, docs/ICONES-BIM.md §9
+ * O RT da RA: "a gente está muito só numa cor só e tá feio... colocar cores, fica muito mais profissional".
+ * A regra é curta e vale na fita, no acesso rápido, na caixa lateral, no Navegador e nas barras das vistas:
+ *   azul = modelar, estrutura, vista · petróleo = água, vidro, sincronizar, vínculo, importar · verde = adicionar, conferir,
+ *   confirmar, terreno, ver · vermelho = excluir, demolir, conflito, PDF · âmbar = área, ambiente, sol, energia, pasta, atenção ·
+ *   roxo = anotação, cota, texto, identificador · marrom = madeira, cobertura, cerâmica · cinza = o que já existe, papel, máquina.
+ * Cada cor tem quatro tons: linha (o contraste de 3:1 mora aqui), 1 cheio, 2 claro, 3 sombra. O desenho nunca escreve cor.
+ * ===================================================================== */
+html .bim-revit, html body.bim-app {
+  --ix-n: #48525d; --ix-nt: #98a3ae; --ix-a: #f3f5f7; --ix-b: #d3d9df; --ix-c: #a7b1bc; --ix-s: #8b96a2; --ix-w: #ffffff; --ix-br: #ffffff;
+  --ix-az: #14549f; --ix-az1: #3d85d8; --ix-az2: #b5d3f5; --ix-az3: #2468b8;
+  --ix-pe: #0b6272; --ix-pe1: #1f9aac; --ix-pe2: #aee0e6; --ix-pe3: #147b8b;
+  --ix-vd: #1d6a34; --ix-vd1: #3b9f56; --ix-vd2: #bfe5c8; --ix-vd3: #2a7f43;
+  --ix-vm: #a11f1f; --ix-vm1: #dc3d3d; --ix-vm2: #f8c4c4; --ix-vm3: #b82b2b;
+  --ix-am: #95590a; --ix-am1: #f3b02f; --ix-am2: #fde6b0; --ix-am3: #d08c15;
+  --ix-rx: #6735a4; --ix-rx1: #9563d0; --ix-rx2: #dfcdf4; --ix-rx3: #7544b2;
+  --ix-ma: #75461f; --ix-ma1: #ba8049; --ix-ma2: #e8ccaa; --ix-ma3: #935c2e; }
+html .bim-revit[data-rv-tema="escuro"], html body.bim-app[data-tema="escuro"], html[data-tema="escuro"] body.bim-app {
+  --ix-n: #c5ced8; --ix-nt: #7b8793; --ix-a: #75818d; --ix-b: #55616c; --ix-c: #3d4751; --ix-s: #98a5b2; --ix-w: #2b333c; --ix-br: #ffffff;
+  --ix-az: #84bdf8; --ix-az1: #3f86d6; --ix-az2: #6fabe9; --ix-az3: #2a62a6;
+  --ix-pe: #6fd3df; --ix-pe1: #1f93a4; --ix-pe2: #4db6c4; --ix-pe3: #156b78;
+  --ix-vd: #83d79a; --ix-vd1: #37964f; --ix-vd2: #60b878; --ix-vd3: #266c39;
+  --ix-vm: #ff9c98; --ix-vm1: #d63e3e; --ix-vm2: #e87672; --ix-vm3: #9f2a2a;
+  --ix-am: #ffcf70; --ix-am1: #e0a02a; --ix-am2: #a9782b; --ix-am3: #b47a17;
+  --ix-rx: #cda9f7; --ix-rx1: #8d5bc9; --ix-rx2: #6d4a99; --ix-rx3: #613a92;
+  --ix-ma: #e2b586; --ix-ma1: #a56d3a; --ix-ma2: #c48f5c; --ix-ma3: #7a4c25; }
+.ix-svg .ix-n { stroke: var(--ix-n); } .ix-svg .ix-nt { stroke: var(--ix-nt); } .ix-svg .ix-nd { stroke: var(--ix-n); stroke-dasharray: 3 2; }
+.ix-svg .ix-a { fill: var(--ix-a); } .ix-svg .ix-b { fill: var(--ix-b); } .ix-svg .ix-c { fill: var(--ix-c); } .ix-svg .ix-s { fill: var(--ix-s); } .ix-svg .ix-w { fill: var(--ix-w); }
+.ix-svg .ix-wl { stroke: var(--ix-br); stroke-width: 1.4; } .ix-svg .ix-wf { fill: var(--ix-br); }
+.ix-svg .ix-az { stroke: var(--ix-az); } .ix-svg .ix-azd { stroke: var(--ix-az); stroke-dasharray: 3 2; } .ix-svg .ix-az1 { fill: var(--ix-az1); } .ix-svg .ix-az2 { fill: var(--ix-az2); } .ix-svg .ix-az3 { fill: var(--ix-az3); }
+.ix-svg .ix-pe { stroke: var(--ix-pe); } .ix-svg .ix-ped { stroke: var(--ix-pe); stroke-dasharray: 3 2; } .ix-svg .ix-pe1 { fill: var(--ix-pe1); } .ix-svg .ix-pe2 { fill: var(--ix-pe2); } .ix-svg .ix-pe3 { fill: var(--ix-pe3); }
+.ix-svg .ix-vd { stroke: var(--ix-vd); } .ix-svg .ix-vdd { stroke: var(--ix-vd); stroke-dasharray: 3 2; } .ix-svg .ix-vd1 { fill: var(--ix-vd1); } .ix-svg .ix-vd2 { fill: var(--ix-vd2); } .ix-svg .ix-vd3 { fill: var(--ix-vd3); }
+.ix-svg .ix-vm { stroke: var(--ix-vm); } .ix-svg .ix-vmd { stroke: var(--ix-vm); stroke-dasharray: 3 2; } .ix-svg .ix-vm1 { fill: var(--ix-vm1); } .ix-svg .ix-vm2 { fill: var(--ix-vm2); } .ix-svg .ix-vm3 { fill: var(--ix-vm3); }
+.ix-svg .ix-am { stroke: var(--ix-am); } .ix-svg .ix-amd { stroke: var(--ix-am); stroke-dasharray: 3 2; } .ix-svg .ix-am1 { fill: var(--ix-am1); } .ix-svg .ix-am2 { fill: var(--ix-am2); } .ix-svg .ix-am3 { fill: var(--ix-am3); }
+.ix-svg .ix-rx { stroke: var(--ix-rx); } .ix-svg .ix-rxd { stroke: var(--ix-rx); stroke-dasharray: 3 2; } .ix-svg .ix-rx1 { fill: var(--ix-rx1); } .ix-svg .ix-rx2 { fill: var(--ix-rx2); } .ix-svg .ix-rx3 { fill: var(--ix-rx3); }
+.ix-svg .ix-ma { stroke: var(--ix-ma); } .ix-svg .ix-mad { stroke: var(--ix-ma); stroke-dasharray: 3 2; } .ix-svg .ix-ma1 { fill: var(--ix-ma1); } .ix-svg .ix-ma2 { fill: var(--ix-ma2); } .ix-svg .ix-ma3 { fill: var(--ix-ma3); }
+/* os ícones que seguem no desenho v2: o acento azul vira a cor do assunto (IconesBim.COR) */
+html .bim-revit .ic-svg.icx, html body.bim-app .ic-svg.icx { color: var(--ic-tinta); }
+.ic-svg.icx :is(.ic-k, .ic-kd) { stroke: var(--ic-acento); } .ic-svg.icx :is(.ic-kf, .ic-ks) { fill: var(--ic-acento); }
+html .bim-revit .ic-svg.icx-pe, html body.bim-app .ic-svg.icx-pe { --ic-acento: var(--ix-pe); }
+html .bim-revit .ic-svg.icx-vd, html body.bim-app .ic-svg.icx-vd { --ic-acento: var(--ix-vd); }
+html .bim-revit .ic-svg.icx-vm, html body.bim-app .ic-svg.icx-vm { --ic-acento: var(--ix-vm); }
+html .bim-revit .ic-svg.icx-am, html body.bim-app .ic-svg.icx-am { --ic-acento: var(--ix-am); }
+html .bim-revit .ic-svg.icx-rx, html body.bim-app .ic-svg.icx-rx { --ic-acento: var(--ix-rx); }
+html .bim-revit .ic-svg.icx-ma, html body.bim-app .ic-svg.icx-ma { --ic-acento: var(--ix-ma); }
+/* cor cheia: a casca inteira apagava o ícone para 82 % (era para o traço de uma cor não gritar); com a cor dizendo o assunto, apagado é ruído */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .ic-svg:is(.ix-svg, .icx) { opacity: 1; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button .ic-svg.icx { color: var(--ic-tinta); }   /* grafite, como o corpo dos novos: lado a lado, o preto do texto destoava */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qa button[aria-pressed="true"] { background: var(--rv-ativo); box-shadow: inset 0 0 0 1px var(--rv-foco); }
+/* DESABILITADO: o mesmo ícone em cinza, com menos contraste — apagado, não sumido. Cor acesa em botão que não responde é promessa falsa. */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ix-svg, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit [data-rv-embreve] .ix-svg { filter: grayscale(1); opacity: .5; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-cmd:disabled .rv-cmd-ico { opacity: 1; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ic-svg.icx { --ic-acento: var(--ic-tinta); opacity: .42; }
+
+/* ---- a linha do topo: marca · OrçaPRO · acesso rápido | Pranchas, Cena, Prancha Viva | nome | painéis, tema | janela ---- */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-marca { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 24px; height: 24px; cursor: default; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-marca svg { width: 20px; height: 20px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qat button:not(.rv-tacao):not(.fx-qa-seta) svg { width: 16px; height: 16px; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qat button { opacity: 1; cursor: default; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-qa .rv-qa-fio { flex: 0 0 1px; width: 1px; height: 16px; margin: 0 4px; background: var(--rv-linha-forte); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-janela { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: 4px; padding-left: 6px; border-left: 1px solid var(--rv-linha); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-janela button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--rv-titulo-tx); cursor: default; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-janela button:hover { background: var(--rv-hover); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-janela button[data-rv-jan="fechar"]:hover { background: #c42b1c; --ic-tinta: #fff; --ic-acento: #fff; --ix-n: #fff; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-janela button:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
+/* tela de notebook: o acesso rápido cresceu três botões e a obra (o que se escolhe ali) não pode virar "—…"; quem cede é o nome do arquivo, que está na dica */
+@media (max-width: 1560px) {
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-titulo-nome select.rv-obra { flex: 1 0 120px; min-width: 120px; }
+  html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qa .rv-qa-fio { margin: 0 2px; }
+}
+/* chave ligada (Snap, Orto, Vínculos): o azul do texto sobre o fundo da disciplina dava 3,8 a 4,4:1 em sete disciplinas. Quem diz que está ligada é o fundo e a luz verde; a palavra fica na tinta de leitura */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb.bbs-bt[aria-pressed="true"] .bbs-rot { color: var(--rv-fita-tx); }

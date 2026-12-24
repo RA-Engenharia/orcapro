@@ -451,6 +451,7 @@
     function formulaMat(m) { return PD.formulaMat(m); }
     function perdaDistribuida(q, d, L, material, uso) { return PD.distribuida(q, d, L, material, uso); }
     function perdaLocal(conexao, material, dn, J, v, uso, variante, extra) { return PD.local(conexao, material, dn, J, v, uso, variante, extra); }
+    var TOL_MORTO = 0.02, MORTOS = arr(est.instalacoes && est.instalacoes.ramosMortos).filter(function (q) { return q.sistema === SIS; });   // hid:ok o TOL do biminst (mesmo nó)
     /* as conexões que a aresta "e" atravessa ao sair do nó de montante */
     function conexoesNaSaida(e) {
       var n = e.de, pe = pai[n], lista = [];
@@ -461,6 +462,15 @@
       if (e.tipo === "acessorio" || ep.tipo === "acessorio" || e.tipo === "bomba" || ep.tipo === "bomba") return lista;   /* a perda do acessório (e da bomba/união) é a dele */
       var outs = filhos[n], dIn = Gr.dirSaindo(ep, n), dnIn = (E[pe] && E[pe].dn) || ep.dn, dnE = E[e.id].dn;
       if (outs.length === 1) {
+        /* o tê cujo 3º ramo não entra na conta (HidKit.paraCalculo → ramosMortos: a ventilação do barrilete): a água passa pela peça de verdade, não por um joelho */
+        var nM = G.nos[n], morto = MORTOS.filter(function (q) { return Math.abs(q.x - nM.x) + Math.abs(q.y - nM.y) + Math.abs(q.z - nM.z) <= TOL_MORTO; })[0];
+        if (morto) {
+          var Lm = Math.sqrt(morto.dir.x * morto.dir.x + morto.dir.y * morto.dir.y + morto.dir.z * morto.dir.z) || 1, dM = { x: morto.dir.x / Lm, y: morto.dir.y / Lm, z: morto.dir.z / Lm }, dS = Gr.dirSaindo(e, n);
+          var mE = Gr.desvio(dIn, dS), mM = Gr.desvio(dIn, dM), mS = Gr.desvio(dS, dM);
+          lista.push(mS < mE && mS < mM ? "te_saida_bilateral" : (mE <= mM ? "te_passagem_direta" : "te_saida_lateral")); lista.extra.push({ dnMont: dnIn });
+          if (Math.abs(dnE - dnIn) > 0) { lista.push("reducao"); lista.extra.push({ dnMont: dnIn }); }
+          return lista;
+        }
         var avs = [], cx = B.decidir([{ dir: dIn, dn: dnIn, material: ep.material, aplicacao: ep.aplicacao, vertical: ep.vertical },
                                       { dir: Gr.dirSaindo(e, n), dn: dnE, material: e.material, aplicacao: e.aplicacao, vertical: e.vertical }], SIS, null, avs);
         cx.forEach(function (c) { lista.push(c.tipo === "te_reducao" ? "reducao" : c.tipo); lista.extra.push({ dnMont: dnIn }); });
@@ -783,6 +793,7 @@
                 comprimento_m: e.comprimento, desnivel_m: e.desnivel, somaPesos: r.somaPesos, vazao_ls: r.q, velocidade_ms: r.v != null ? r.v : null,
                 J_m_m: r.J != null ? r.J : null, perdaDistribuida_m: r.hfDist != null ? r.hfDist : null, conexoes: r.conexoes || [], perdaLocalizada_m: r.hfLoc != null ? r.hfLoc : null,
                 perda_m: r.hf, pressaoMontante_kpa: pressaoKpa(e.de), pressaoJusante_kpa: pressaoKpa(e.para),
+                tomada: !!tomada[e.para], tocoNaSaida: !!tocoNaSaida[e.para],   /* NBR 5626:2020, 6.9.3: a pressão em cores não julga pelos 5 kPa quem o cálculo dispensa */
                 status: pend.length ? "pendente" : "ok", passos: r.passosQ.concat(r.passosH || []), pendencias: pend };
       if (r.aumentado) t.passos.push("DN aumentado " + r.aumentado + " vez(es) para atender a pressão a jusante");
       if (e.tipo === "tubo" && r.v != null) {
