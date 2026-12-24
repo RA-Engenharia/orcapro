@@ -61,6 +61,7 @@
     return D().ROTULO[id] || id;
   }
   function visivel(id) { try { return E.cfg.visivel ? !!E.cfg.visivel(id) : true; } catch (e) { return true; } }
+  function fechavel(id) { var p = E.painel[id]; return !!(p && p.fechar); }
   function efetivo() {
     /* tela estreita (celular/tablet em pé): sem encaixe, o arranjo de sempre */
     if (E.ativo) return E.L;
@@ -198,6 +199,11 @@
       ac.appendChild(botao("", "recolher", "Recolher: vira uma aba fina na borda (clique nela para abrir por cima do 3D)", icone(SETA_REC[opt.zona] || "esq")));
       ac.appendChild(botao("", "solto", "Soltar como janela flutuante", icone("solto")));
     }
+    /* painel que se abre e se FECHA (Revestimentos): o × fecha de vez; recolher só o deixa na borda. O botão segue a aba da frente. */
+    if (opt.modo !== "sobre" && opt.abas.some(fechavel)) {
+      var fx = botao("", "fechar-painel", "Fechar o painel (abre de novo pela fita)", icone("fechar"));
+      fx.hidden = !fechavel(opt.ativa); ac.appendChild(fx);
+    }
     cab.appendChild(ac);
     gp.appendChild(cab);
     var corpo = el("div", "rv-gp-corpo");
@@ -217,7 +223,7 @@
     var gs = gruposVisiveis(z, Lm);
     cont.setAttribute("data-vazia", gs.length ? "0" : "1");
     /* o modo modelagem (foco) esconde as zonas, menos a que mostra a ferramenta aberta */
-    cont.setAttribute("data-ferr", gs.some(function (x) { return x.vis.indexOf("ferr") >= 0; }) ? "1" : "0");
+    cont.setAttribute("data-ferr", gs.some(function (x) { return x.vis.indexOf("ferr") >= 0 || x.vis.indexOf("revest") >= 0; }) ? "1" : "0");
     if (alca) alca.setAttribute("data-vazia", gs.length ? "0" : "1");
     gs.forEach(function (x, k) {
       if (k > 0) {
@@ -392,6 +398,8 @@
   function sincronizar(abriu) {
     if (!E) return;
     if (abriu && E.L.rec.ferr && E.ativo) { E.L = D().recolher(E.L, "ferr", false); D().salvar(arm(), usuario(), E.L); }
+    /* ⚠ com Revestimentos aberto no mesmo grupo, a ferramenta nascia ATRÁS da aba dele: quem abriu a ferramenta quer vê-la */
+    if (abriu && E.ativo) { var p = D().onde(E.L, "ferr"); if (p && !p.flut && E.L.zonas[p.zona][p.grupo].ativa === "revest") E.L = D().ativar(E.L, "ferr"); }
     render();
   }
   /* deixa o painel À VISTA: fora do recolhimento, na aba da frente do grupo, desenrolado se for janela solta */
@@ -498,6 +506,11 @@
   function itensMenu() {
     var L = [{ tit: "Painéis" }];
     D().PAINEIS.forEach(function (id) {
+      if (fechavel(id)) {   /* Revestimentos: o menu abre e fecha, como o botão da fita */
+        L.push({ rot: D().ROTULO[id], check: visivel(id) && !E.L.rec[id], dica: "Abrir ou fechar o painel",
+          fn: function () { var p = E.painel[id]; if (visivel(id) && !E.L.rec[id]) p.fechar(); else if (p.abrir) p.abrir(); } });
+        return;
+      }
       var vis = id === "ferr" ? visivel("ferr") : true;
       L.push({ rot: D().ROTULO[id], check: !E.L.rec[id] && vis,
         dica: id === "ferr" ? "A gaveta onde abrem Instalações, Famílias, Pranchas, Render… (abre pela fita)" : "Mostrar ou recolher na borda",
@@ -515,7 +528,8 @@
   function itensFoco() {
     var L = [{ tit: "Abrir por cima do 3D" }];
     D().PAINEIS.forEach(function (id) {
-      L.push({ rot: D().ROTULO[id], off: id === "ferr" && !visivel("ferr"), dica: id === "ferr" ? "Disponível quando uma ferramenta está aberta" : "", fn: function () { abrirSobre(id); } });
+      L.push({ rot: D().ROTULO[id], off: id === "ferr" && !visivel("ferr"), dica: id === "ferr" ? "Disponível quando uma ferramenta está aberta" : "",
+        fn: function () { var p = E.painel[id]; if (fechavel(id) && !visivel(id) && p.abrir) p.abrir(); else abrirSobre(id); } });
     });
     L.push({ sep: true });
     L.push({ rot: "Sair do modo modelagem (F11)", fn: function () { try { if (E.cfg.foco) E.cfg.foco(); } catch (e) {} } });
@@ -685,6 +699,7 @@
       [].forEach.call(q.querySelectorAll(".rv-gp-aba"), function (a) { a.setAttribute("aria-selected", a.getAttribute("data-pn") === id ? "true" : "false"); });
       [].forEach.call(q.querySelectorAll(".rv-gp-corpo > *"), function (n) { n.classList.add("rv-pn-off"); });
       if (E.painel[id]) E.painel[id].el.classList.remove("rv-pn-off");
+      var fx = q.querySelector('.rv-gp-bt[data-doca-acao="fechar-painel"]'); if (fx) fx.hidden = !fechavel(id);
     }
     /* a gaveta de ferramentas acompanha o painel de baixo do grupo */
   }
@@ -708,6 +723,7 @@
       else if (acao === "encaixar") voltarPainel(id);
       else if (acao === "fixar") { fecharSobre(true); recolher(id, false); }
       else if (acao === "fechar-sobre") { fecharSobre(false); }
+      else if (acao === "fechar-painel") { if (fechavel(id)) { try { E.painel[id].fechar(); } catch (e) {} } }
       else if (acao === "sombrear") { var c = D().recolher(E.L, id); aplicar(c, ""); }
       else if (acao === "menu") { var r = bt.getBoundingClientRect(); abrirMenu(r.left, r.bottom + 2, itensMover(id), bt); }
       return;

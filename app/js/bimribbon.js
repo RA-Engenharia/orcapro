@@ -338,6 +338,8 @@
       var c = this._st.ctx;
       if (!ctx) return c;
       ["modelo", "selecao", "obra", "pro"].forEach(function (k) { if (ctx[k] != null) c[k] = !!ctx[k]; });
+      /* vista na frente + conteúdo do modelo (js/bimdisponivel.js): objeto ou função que o devolve NA HORA da pergunta */
+      if (ctx.fatos !== undefined) c.fatos = ctx.fatos;
       return c;
     },
     contexto: function () { return this._st.ctx; },
@@ -350,10 +352,11 @@
       if (!c || !c.previa) return true;
       try { var P = global.BimPrevia; return !!(P && typeof P[c.previa] === "function" && P[c.previa]()); } catch (e) { return false; }
     },
-    disponibilidade: function (id) {
-      var c = this.comando(id);
+    /* `nome`: como o motivo chama a ferramenta (o botão de lista passa o dele, senão a frase citaria o 1º item) */
+    disponibilidade: function (id, nome) {
+      var c = this.comando(id), self = this;
       /* o id que saiu da fita atual responde pelo substituto (o executar vai para ele) */
-      if (!c && this.substituto && this.substituto(id)) return this.disponibilidade(this.substituto(id));
+      if (!c && this.substituto && this.substituto(id)) return this.disponibilidade(this.substituto(id), nome);
       if (!c) return { ok: false, motivo: "Comando não existe." };
       if (!this.visivel(c)) return { ok: false, motivo: "Recurso em prévia — ligue a prévia do modelador." };
       if (this._st.desabilitados[id]) return { ok: false, motivo: this._st.desabilitados[id] };
@@ -364,10 +367,28 @@
       if (c.emBreve) return { ok: false, emBreve: true,
         motivo: "Ainda não está pronto — está no roteiro. Clique para ver o que já dá para fazer no lugar." };
       var ctx = this._st.ctx;
+      nome = nome || str(c.rotulo).replace(/-\n/g, "-").replace(/\n/g, " ");
       if (c.pro && !ctx.pro) return { ok: false, motivo: "Disponível no plano PRO." };
       if (c.requer === "modelo" && !ctx.modelo) return { ok: false, motivo: "Abra ou gere um modelo primeiro." };
       if (c.requer === "selecao" && !ctx.selecao) return { ok: false, motivo: "Selecione um elemento no modelo (dois cliques)." };
       if (c.requer === "obra" && !ctx.obra) return { ok: false, motivo: "Escolha a obra no alto da tela." };
+      /* a vista da frente e o que há no modelo (js/bimdisponivel.js). Fato desconhecido não apaga; erro aqui também não */
+      var BD = global.BimDisponivel;
+      if (BD && ctx.fatos && !this._st.ativos[id]) {   /* ferramenta LIGADA continua clicável: é como se desliga */
+        var m = "";
+        try { m = BD.motivo(id, typeof ctx.fatos === "function" ? ctx.fatos() : ctx.fatos, nome); } catch (eBD) { m = ""; }
+        if (m) return { ok: false, motivo: m };
+      }
+      /* BOTÃO QUE SÓ ABRE UMA LISTA: apaga quando nada da lista serve (aceso, ele abria um menu inteiro apagado) */
+      if (c.tipo === "menu" && arr(c.itens).length) {
+        var pq = "", algum = arr(c.itens).some(function (i) {
+          if (!self.visivel(i)) return false;
+          var di = self.disponibilidade(i.id, nome);
+          if (di.ok || di.emBreve || self._st.ativos[i.id]) return true;
+          pq = pq || di.motivo; return false;
+        });
+        if (!algum && pq) return { ok: false, motivo: pq };
+      }
       return { ok: true, motivo: "" };
     },
     desabilitar: function (id, motivo) {

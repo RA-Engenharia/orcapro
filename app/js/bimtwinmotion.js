@@ -57,6 +57,7 @@
   function semVG(m) { return Array.isArray(m) ? m.map(semVG) : (m && m._vgBase ? m._vgBase : m); }
 
   function idDe(u) {
+    if (u.revest) return "rev:" + u.revest.peca + ":" + u.revest.face + ":" + (u.revest.camada || "0");   /* revestimento com volume: grupo próprio, para trocar o material sem mexer na parede */
     if (u.expressID != null) return String(u.expressID);
     if (u.acabPiso) return "piso:" + u.acabPiso;
     if (u.p4Pintura) return "pint:" + u.p4Pintura + ":" + (u.face || "") + ":" + (u.regiao || "") + (u.requadro ? ":requadro" : "");   /* requadro do vão: nome próprio, com o material da face */
@@ -79,6 +80,7 @@
     if (u.tipo === "IFCDOOR" || u.tipo === "IFCWINDOW") return "abertura";
     if (u.acabPiso) return "piso";
     if (u.p4Pintura) return "pintura";
+    if (u.revest) return "revestimento";
     return "fixo";
   }
 
@@ -186,6 +188,7 @@
          em preto de tela/moldura (0b0c0e); painel ripado e rack continuam */
       if (/(^|-)mob-rack-tv/.test(famDe(u)) && [].concat(mat0).some(function (m) { return m && m.color && m.color.getHexString() === "0b0c0e"; })) return;
       var dono = (c === "piso" || c === "pintura" || PROPRIO[u.tipo]) ? id : null;
+      if (c === "revestimento") dono = "rev:" + (u.revest.item || u.revest.material) + (u.revest.papel === "fundo" ? ":junta" : "");   /* a mesma pedra em todas as paredes = um material só (o tipo dela, IFCCOVERING, está em PROPRIO) */
       /* rodapé ligado ao piso: o mesmo material (mesmo objeto e mesmo nome `piso_<ambiente>__<hex>`) do piso em contato — trocar a textura do
          piso no Twinmotion troca a do rodapé junto */
       if (u.rodapePiso != null) { dono = "piso:" + u.rodapePiso; if (pisoMat[String(u.rodapePiso)]) mat0 = pisoMat[String(u.rodapePiso)]; }
@@ -346,7 +349,7 @@
       if (!ligado) return Promise.resolve(false);
       if (enviando) { pendente = true; return Promise.resolve(false); }
       enviando = true; pendente = false; var minha = vez;
-      return carregarExportador().then(function (GE) { regrasEnviadas = regrasJson; try { assEnviada = assinatura(S.scene); } catch (_) { assEnviada = null; } return exportarGLB(THREE, GE, S.scene, regras); }).then(function (r) {
+      return carregarExportador().then(function (GE) { regrasEnviadas = regrasJson; try { assEnviada = assinatura(S.scene); } catch (_) { assEnviada = null; } if (S._revest && S._revest.pendentes()) S._revest.terminar(); return exportarGLB(THREE, GE, S.scene, regras); }).then(function (r) {
         if (!ligado || minha !== vez) return false;
         return fetch(baseUrl() + "/glb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: r.buffer }).then(function (resp) {
           if (!resp.ok) throw new Error("glb " + resp.status);

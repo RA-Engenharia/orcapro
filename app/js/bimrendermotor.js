@@ -42,6 +42,14 @@ function materialExpor() {
 
 function corLin(c) { return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace); }
 
+/* ⚠ a cor por vértice vai SEMPRE com 4 componentes: ao juntar as geometrias o path tracer (0.0.27, setCommonAttributes + mergeGeometries) dá RGBA branco a quem
+   não tem cor e, quando uma peça traz só RGB, copia do destino para a origem — a cor dela ficava zero e a pedra saía PRETA no render (medido em 24/12/2026) */
+export function corRGBA(rgb) {
+  const n = rgb.length / 3, r = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { r[i * 4] = rgb[i * 3]; r[i * 4 + 1] = rgb[i * 3 + 1]; r[i * 4 + 2] = rgb[i * 3 + 2]; r[i * 4 + 3] = 1; }
+  return r;
+}
+
 export class MotorRender {
   constructor(canvas) {
     this.canvas = canvas;
@@ -97,7 +105,7 @@ export class MotorRender {
       transmission: p.transmissao, thickness: p.espessuraVolume || 0,
       clearcoat: p.clearcoat, clearcoatRoughness: p.clearcoatRugosidade,
       sheen: p.sheen, sheenColor: corLin(p.sheenCor || [1, 1, 1]), sheenRoughness: p.sheenRugosidade,
-      side: THREE.DoubleSide
+      side: THREE.DoubleSide, vertexColors: !!p.vertice   /* revestimento com volume: a cor de cada pedra */
     });
     if (p.atenuacao && p.espessuraVolume > 0) { m.attenuationColor = corLin(p.atenuacao.cor); m.attenuationDistance = p.atenuacao.distancia; }
     const tx = p.textura;
@@ -136,6 +144,7 @@ export class MotorRender {
       geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(g.nor, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(g.uv, 2));
+      if (g.cor) geo.setAttribute('color', new THREE.BufferAttribute(corRGBA(g.cor), 4));
       if (g.idx) geo.setIndex(new THREE.BufferAttribute(g.idx, 1));
       const ms = new THREE.Mesh(geo, mats[g.mat] || mats[0]);
       ms.userData.grupo = g.mat;

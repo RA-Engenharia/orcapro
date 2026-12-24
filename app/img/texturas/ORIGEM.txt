@@ -373,3 +373,17 @@ inox_escovado
   licença: CC0 · tamanho físico de uma repetição: 1.0 m (estimado)
   arquivos: cor 1024 px, normal e rugosidade 512 px (frente T, 2026-10-21)
   obs. da origem: a mesma foto de aluminio_escovado (Metal009) com a rugosidade reescalada para a média 0,85: o inox/alumínio do render usa esta; a antiga segue para quem escolheu a textura à mão
+
+rocha_bruta
+  fonte: ambientCG · id: Rock042L
+  https://ambientcg.com/view?id=Rock042L
+  licença: CC0 · tamanho físico de uma repetição: 0.7 m (estimado)
+  arquivos: cor 1024 px, normal e rugosidade 512 px (revestimentos com volume, 2026-12-24)
+  obs. da origem: superfície de pedra sem junta; cor levada a cinza-claro neutro (a cor é a da pedra)
+
+rocha_laminada
+  fonte: ambientCG · id: Rock024
+  https://ambientcg.com/view?id=Rock024
+  licença: CC0 · tamanho físico de uma repetição: 1.0 m (estimado)
+  arquivos: cor 1024 px, normal e rugosidade 512 px (revestimentos com volume, 2026-12-24)
+  obs. da origem: superfície de pedra laminada sem junta; cor levada a cinza-claro quase neutro (a cor é a da pedra)

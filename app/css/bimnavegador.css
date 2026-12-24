@@ -1,0 +1,114 @@
+/* =====================================================================
+ * bimnavegador.css — a ÁRVORE do Navegador de projeto (js/bimnavegadorui.js, 24/12/2026).
+ *
+ * As LINHAS são feitas aqui (li::before = tronco, li::after = ramal), sem imagem: acompanham o tema, o zoom e o tamanho da
+ * interface. Conta da linha: a linha do item tem 21 px; a caixinha [+]/[−] tem 11 px e fica SOBRE o tronco (coluna 8), por isso
+ * o ramal sai no meio dela (10 px) e o tronco dos filhos desce debaixo do ícone do pai (18 px à direita). ⚠ Mudou a altura da
+ * linha, a largura da caixinha ou o vão do ícone → refaça as três contas, senão a linha não encosta no quadrinho.
+ * As cores do nome dizem a situação da vista e têm sempre um segundo sinal (o × da aberta, o número da folha), para não
+ * depender só da cor. Contraste medido no claro, no escuro e na linha selecionada: 4,5:1 ou mais.
+ * ===================================================================== */
+.bim-revit { --nv-ramo: #a3b4c9; --nv-cx: #6b7f9b; --nv-aberta: #08703a; --nv-folha: #1450b8; }
+.bim-revit[data-rv-tema="escuro"] { --nv-ramo: #4b658d; --nv-cx: #94abc9; --nv-aberta: #5fdb98; --nv-folha: #82bdff; }
+.bim-revit.bim-pele-revit { --nv-ramo: #a9a9a9; --nv-cx: #6f6f6f; }
+.bim-revit.bim-pele-revit[data-rv-tema="escuro"] { --nv-ramo: #777; --nv-cx: #b5b5b5; }
+
+.rv-arv { list-style: none; margin: 0; padding: 3px 3px 8px 0; font-size: var(--t-mini); }
+.rv-arv ul { list-style: none; margin: 0 0 0 18px; padding: 0; }
+.rv-arv li { position: relative; margin: 0; padding: 0; }
+
+/* ------------------------------------------------ as linhas de ligação */
+/* z-index 1: a linha passa POR CIMA do fundo da linha apontada ou selecionada (senão o tronco sumia justo no item em que se está); a caixinha é 2 */
+.rv-arv li::before, .rv-arv li::after { content: ""; position: absolute; z-index: 1; background: var(--nv-ramo); pointer-events: none; }
+.rv-arv li::before { left: 8px; top: 0; bottom: 0; width: 1px; }
+.rv-arv li::after { left: 9px; top: 10px; width: 8px; height: 1px; }
+.rv-arv li:last-child::before { bottom: auto; height: 11px; }
+.rv-arv > li:first-child::before { top: 10px; }
+.rv-arv > li:first-child:last-child::before { display: none; }
+
+/* --------------------------------------------------------- a linha do item */
+.rv-no {   /* os 21 px da direita são do olho: ele nasce ao passar o mouse e o nome não pode pular */
+  position: relative; display: flex; align-items: center; height: 21px; box-sizing: border-box; padding: 0 21px 0 0;
+  cursor: default; user-select: none; white-space: nowrap; color: var(--rv-painel-tx);
+}
+.rv-no:hover { background: var(--rv-hover); }
+.rv-no[aria-selected="true"] { background: var(--rv-sel); }
+.rv-no-exp { flex: 0 0 17px; width: 17px; height: 21px; position: relative; }
+button.rv-no-exp { appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 0; background: none; color: var(--rv-painel-tx); z-index: 2; }
+/* o [+] e o [−]: o quadrinho cobre o tronco com o fundo do painel; os traços são de 1 px, no meio exato dos 9 px de dentro */
+button.rv-no-exp::before {
+  content: ""; position: absolute; left: 3px; top: 5px; width: 11px; height: 11px; box-sizing: border-box;
+  border: 1px solid var(--nv-cx); border-radius: 2px; background-color: var(--rv-painel-bg);
+  background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat; background-position: center; background-size: 5px 1px, 1px 5px;
+}
+button.rv-no-exp[aria-expanded="true"]::before { background-size: 5px 1px, 0 0; }
+button.rv-no-exp:hover::before { border-color: var(--rv-foco); color: var(--rv-foco); box-shadow: 0 0 0 1px var(--rv-foco); }
+button.rv-no-exp:focus-visible { outline: none; }
+button.rv-no-exp:focus-visible::before { outline: 2px solid var(--rv-foco); outline-offset: 1px; }
+.rv-no-ico { flex: 0 0 18px; width: 18px; height: 21px; display: inline-flex; align-items: center; justify-content: center; }
+.rv-no-ico svg { width: 13px; height: 13px; }
+.rv-no-tx { flex: 0 1 auto; min-width: 0; margin-left: 3px; overflow: hidden; text-overflow: ellipsis; }
+.rv-no-n { flex: 0 0 auto; margin-left: 4px; color: var(--rv-tx-fraco); font-size: var(--t-mini); }
+.rv-no[data-nv-grupo] > .rv-no-tx { font-weight: 500; }
+.rv-no[data-nv-grupo="0"] > .rv-no-tx { font-weight: 600; }
+
+/* ------------------------------------- a situação da vista, na cor do nome */
+.rv-no[data-nv-sit="aberta"] > .rv-no-tx { color: var(--nv-aberta); font-weight: 500; }
+.rv-no[data-nv-sit="folha"] > .rv-no-tx { color: var(--nv-folha); }
+.rv-no[data-nv-ativa] > .rv-no-tx { font-weight: 700; }
+/* grupo RECOLHIDO com vista aberta dentro: um ponto verde, para achar onde ela está sem abrir tudo */
+.rv-no[data-nv-dentro]:not([data-nv-aberto])::after { content: ""; flex: 0 0 6px; order: 1; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--nv-aberta); }
+
+/* --------------------------------- à direita: folha, fechar (×) e ocultar */
+.rv-no-dir { order: 2; flex: 0 0 auto; display: inline-flex; align-items: center; margin-left: auto; padding-left: 6px; }
+.rv-no-fl { max-width: 72px; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; color: var(--nv-folha); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rv-no-fl::before { content: attr(data-fl); }
+.rv-no-bt {
+  appearance: none; -webkit-appearance: none; flex: 0 0 19px; width: 19px; height: 19px; margin: 0; padding: 0; border: 0; border-radius: 3px;
+  display: inline-flex; align-items: center; justify-content: center; background: none; color: var(--rv-tx-fraco);
+}
+.rv-no-bt:hover { background: var(--rv-ativo); color: var(--rv-painel-tx); }
+.rv-no-bt:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
+/* o olho (e o × do grupo) só aparece ao passar ou com o teclado */
+.rv-no-olho { position: absolute; right: 1px; top: 1px; }
+.rv-no-olho, .rv-no[data-nv-grupo]:not([data-nv-sit="aberta"]) .rv-no-x { opacity: 0; }
+.rv-no:hover .rv-no-olho, .rv-no:focus-within .rv-no-olho, .rv-no[data-nv-oculto] .rv-no-olho,
+.rv-no[data-nv-grupo]:hover .rv-no-x, .rv-no[data-nv-grupo]:focus-within .rv-no-x { opacity: 1; }
+.rv-no[data-nv-sit="aberta"] .rv-no-x { color: var(--nv-aberta); }
+.rv-no[data-nv-oculto] > .rv-no-tx, .rv-no[data-nv-oculto] > .rv-no-ico, .rv-no[data-nv-oculto] > .rv-no-n { opacity: .5; }
+@media (hover: none) { .rv-no .rv-no-olho, .rv-no[data-nv-grupo]:not([data-nv-sit="aberta"]) .rv-no-x { opacity: 1; } }
+
+/* a porta de volta do que foi ocultado, no lugar de onde saiu */
+.rv-no-oclb {
+  appearance: none; -webkit-appearance: none; display: flex; align-items: center; gap: 5px; height: 21px; margin: 0 0 0 19px; padding: 0 6px 0 2px; border: 0; border-radius: 3px;
+  background: none; color: var(--rv-tx-fraco); font: inherit; font-size: 11px;
+}
+.rv-no-oclb:hover { background: var(--rv-hover); color: var(--rv-painel-tx); }
+.rv-no-oclb:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
+.rv-arv-vazio { padding: 12px 10px; color: var(--rv-tx-fraco); font-size: 11.5px; line-height: 1.5; }
+
+/* ------------------------------------ expandir/recolher tudo e a legenda */
+.rv-nav .rv-busca { gap: 2px; }
+.rv-nav .rv-busca input { margin: 0 3px; }
+.rv-nav-bt {
+  appearance: none; -webkit-appearance: none; flex: 0 0 22px; width: 22px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px;
+  display: inline-flex; align-items: center; justify-content: center; background: none; color: var(--rv-tx-fraco);
+}
+.rv-nav-bt svg { width: 15px; height: 15px; }
+.rv-nav-bt:hover { background: var(--rv-hover); color: var(--rv-painel-tx); }
+.rv-nav-bt:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -1px; }
+.rv-nav-leg { flex: 0 0 auto; display: flex; gap: 2px; padding: 3px 5px; border-top: 1px solid var(--rv-linha); background: var(--rv-painel-bg); }
+.rv-nav[data-nv-baixo="1"] .rv-nav-leg { display: none; }
+.rv-nav-legb {
+  appearance: none; -webkit-appearance: none; flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; height: 22px; margin: 0; padding: 0 7px; border: 1px solid transparent; border-radius: 4px;
+  background: none; color: var(--rv-painel-tx); font: inherit; font-size: 11px; white-space: nowrap;
+}
+.rv-nav-legb > i { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--rv-painel-tx); }
+.rv-nav-legb > span { overflow: hidden; text-overflow: ellipsis; }
+.rv-nav-legb > b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--rv-tx-fraco); }
+.rv-nav-legb[data-nv-leg="aberta"] > i { background: var(--nv-aberta); }
+.rv-nav-legb[data-nv-leg="folha"] > i { background: var(--nv-folha); }
+.rv-nav-legb:hover { background: var(--rv-hover); }
+.rv-nav-legb[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
+.rv-nav-legb:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -1px; }

@@ -2766,8 +2766,8 @@
             + '<button class="pn-org-chk" data-gacao="painel-bloco-toggle" data-id="' + e(b.id) + '" aria-pressed="' + (b.on ? "true" : "false") + '" title="' + (b.on ? "Esconder" : "Mostrar") + '">' + (b.on ? "&#10003;" : "") + "</button>"
             + '<span class="pn-org-nome">' + e(b.nome) + "</span>"
             + '<span class="pn-org-col">' + (b.larg === "meia" ? "meia largura" : "largura inteira") + "</span>"
-            + '<button class="pn-org-mv" data-gacao="painel-bloco-sobe" data-id="' + e(b.id) + '" title="Subir"' + (i === 0 ? " disabled" : "") + ">&#8593;</button>"
-            + '<button class="pn-org-mv" data-gacao="painel-bloco-desce" data-id="' + e(b.id) + '" title="Descer"' + (i === blocos.length - 1 ? " disabled" : "") + ">&#8595;</button>"
+            + '<button class="pn-org-mv" data-gacao="painel-bloco-sobe" data-id="' + e(b.id) + '" title="Subir"' + (i === 0 ? ' disabled data-motivo="Já é o primeiro bloco."' : "") + ">&#8593;</button>"
+            + '<button class="pn-org-mv" data-gacao="painel-bloco-desce" data-id="' + e(b.id) + '" title="Descer"' + (i === blocos.length - 1 ? ' disabled data-motivo="Já é o último bloco."' : "") + ">&#8595;</button>"
             + "</div>";
         }).join("") + "</div>";
       var self = this;
@@ -11156,7 +11156,9 @@
         modelo: temModelo,
         selecao: !!this._bimSelecao,
         obra: !!this._bimSel,
-        pro: pro
+        pro: pro,
+        /* função, não foto: a fita pergunta na hora e nunca vê fato velho (atalho logo depois de criar a peça) */
+        fatos: this._bimFatosFn || (this._bimFatosFn = (function (g) { return function () { return g._bimFatos(); }; })(this))
       });
       /* Blocok é liberado por conta: sem o botão no visualizador, o comando da
          fita diz isso em vez de acionar nada */
@@ -11165,6 +11167,49 @@
     },
 
     _bimCascaAcao: function (id) { if (window.BimCmd) BimCmd.executar(id); },
+
+    /* O QUE A FITA PRECISA SABER PARA APAGAR O QUE NÃO DÁ PARA USAR (js/bimdisponivel.js).
+       A varredura do modelo fica guardada pelo OBJETO do estado: o editor cria um estado novo a cada reconstrução
+       (op nova, desfazer, refazer — js/bim.js editRebuild/editRebuildInst), então não há varredura por quadro. */
+    _bimFatos: function () {
+      var BD = window.BimDisponivel; if (!BD) return null;
+      var st = this._bimVxEst(), id = st.ativa || "3d", def = null;
+      if (/^d2v-/.test(id)) { try { def = window.Bim2D && Bim2D.def ? Bim2D.def(id) : null; } catch (eD) {} }
+      var f = {}, m = this._bimFatosModelo(BD), k;
+      for (k in m) if (Object.prototype.hasOwnProperty.call(m, k)) f[k] = m[k];
+      f.vista = BD.tipoVista(id, def);
+      f.ladoALado = !!st.lado && !st.max;
+      /* o cálculo de concreto não é op do modelo: pergunta direto, fora do cache */
+      try { if (window.ConcUI && ConcUI.ultimoCalculo) f.concCalculado = !!ConcUI.ultimoCalculo(); } catch (eC) {}
+      return f;
+    },
+    _bimFatosModelo: function (BD) {
+      var c = this._bimFatosCache;
+      try {
+        /* telhado com o pacote "calculando…": editarEstado() terminaria o cálculo na hora, travando a tela só para pintar botão */
+        if (window.MadTelhadoDes && MadTelhadoDes.pendentes && MadTelhadoDes.pendentes() > 0) return c ? c.fatos : {};
+        var r = window.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
+        if (!r || !r.estado) return {};
+        if (c && c.estado === r.estado && c.ops === r.ops) return c.fatos;
+        var deps = {};
+        if (window.AlvAssentamento3D) deps.familiaDe = AlvAssentamento3D.familiaDe;
+        if (window.WoodFrameQuadro) deps.ehWf = WoodFrameQuadro.ehWf;
+        if (window.BimCobertura && BimCobertura.listarCalhas) deps.listarCalhas = BimCobertura.listarCalhas;
+        if (window.Marmoraria) deps.ehMarmoraria = Marmoraria.ehMarmoraria;
+        if (window.Marcenaria && Marcenaria.doModelo && BIM.familiaAvaliar) deps.madeiraMarcenaria = function (fams) {
+          var p = Marcenaria.doModelo(fams, function (a, b, d) { return BIM.familiaAvaliar(a, b, d); });
+          return !!(p && ((p.pecas && p.pecas.length) || (p.serradas && p.serradas.length)));
+        };
+        c = this._bimFatosCache = { estado: r.estado, ops: r.ops, fatos: BD.fatosDoModelo(r.estado, deps) };
+        return c.fatos;
+      } catch (e) { return {}; }
+    },
+    /* repinta a fita logo depois de algo que muda a disponibilidade sem passar por uma op (ex.: o cálculo terminou) */
+    _bimFitaAdiar: function () {
+      var self = this;
+      if (this._bimFitaT) clearTimeout(this._bimFitaT);
+      this._bimFitaT = setTimeout(function () { self._bimFitaT = 0; try { self._bimCascaContexto(); } catch (e) {} }, 150);
+    },
 
     /* ==================================================================
      * NÍVEIS DO PROJETO.
@@ -11891,7 +11936,7 @@
       var st = this._bimVxEst();
       var v3d = [{ id: "3d", rotulo: "{3D}", icone: "quadrado", arrastar: "d3:atual", fn: function () { self._bimVxAtivar("3d"); }, menu: (window.BimApresentacaoUI && BimApresentacaoUI.menuNo) ? BimApresentacaoUI.menuNo() : undefined }];   /* clique direito: Antes · Obra · Depois e a Apresentação da reforma (js/bimapresentacaoui.js) */
       st.lista.forEach(function (v) {
-        if (v.tipo === "2d" || v.tipo === "folha") return;   /* planta/corte 2D (e a folha, P8) aparecem no ramo deles */
+        if (v.tipo === "2d" || v.tipo === "folha" || v.tipo === "delim") return;   /* planta/corte 2D (e a folha, P8) aparecem no ramo deles; a aba de delimitar não é vista do projeto */
         v3d.push({ id: "vx:" + v.id, rotulo: v.nome + (v.janela ? " (outra janela)" : ""), icone: "quadrado",
                    fn: function () { if (v.janela && !v.janela.closed) { try { v.janela.focus(); } catch (e) {} } else self._bimVxAtivar(v.id); } });
       });
@@ -15712,6 +15757,7 @@
       var self = this, st = this._bimVxEst(), id = st.ativa, v = this._bimVxAchar(id), b = window.BIM;
       if (v && v.tipo === "2d" && this._d2Config()) { var p2 = Bim2D.props(id); if (p2) return p2; }
       if (v && v.tipo === "folha" && window.BimFolhaUI) { var pf = BimFolhaUI.props(id); if (pf) return pf; }   /* P8 */
+      if (v && v.tipo === "delim" && window.BimDelimitaUI) { var pdl = BimDelimitaUI.props(id); if (pdl) return pdl; }   /* delimitar o revestimento */
       var nome = id === "3d" ? "{3D}" : (v ? v.nome : "{3D}");
       var temModelo = false;
       try { temModelo = !!((b && b.elementos && b.elementos.length) || (this._bimElementos && this._bimElementos.length)); } catch (eT) {}
@@ -15782,7 +15828,7 @@
     _bimVxDocs: function () {
       var st = this._bimVxEst();
       var docs = [{ id: "3d", nome: "{3D}", ativo: st.ativa === "3d", fechavel: false }];
-      st.lista.forEach(function (v) { docs.push({ id: v.id, nome: v.nome, ativo: st.ativa === v.id, fora: !!(v.janela && !v.janela.closed) }); });
+      st.lista.forEach(function (v) { docs.push({ id: v.id, nome: v.nome, ativo: st.ativa === v.id, fora: !!(v.janela && !v.janela.closed), pvId: v.pvId }); });   /* pvId: a vista salva aberta em aba própria fica verde no Navegador */
       if (window.BimShell && BimShell.definirDocs) BimShell.definirDocs(docs, st.lado);
       try { if (window.BimVistaCab) BimVistaCab.atualizar(); } catch (eCb) {}   /* o nome do cabeçalho segue a vista (renomear, desfazer) */
     },
@@ -15862,7 +15908,7 @@
       /* BARRA DE BAIXO SENSÍVEL À VISTA (js/bimvistasui.js, frente C): rótulo do tipo e os controles da vista 2D ou da folha */
       try { if (window.BimVistasUI && BimVistasUI.aoAtivarVista) BimVistasUI.aoAtivarVista(id); } catch (eBV) {}
       /* vista 2D: não tem caixa de corte nem ortogonal — Propriedades mostra os parâmetros do desenho */
-      if (v && (v.tipo === "2d" || v.tipo === "folha")) { try { BimShell.repintarVista(); } catch (e2d) {} return; }   /* P8: a folha também */
+      if (v && (v.tipo === "2d" || v.tipo === "folha" || v.tipo === "delim")) { try { BimShell.repintarVista(); } catch (e2d) {} return; }   /* P8: a folha também; e a aba de delimitar */
       /* a fita segue a vista ativa: caixa de corte e ortogonal são de cada vista */
       try {
         var b = window.BIM;
@@ -15899,7 +15945,7 @@
       try {
         /* ⚠ a vista que não aparece não desenha: GPU de sobra para quem aparece */
         BIM.principalOculta(!mostra("3d"));
-        st.lista.forEach(function (v) { if (v.tipo === "2d" || v.tipo === "folha") return; BIM.vistaVisivel(v.id, !!(v.janela && !v.janela.closed) || mostra(v.id)); });
+        st.lista.forEach(function (v) { if (v.tipo === "2d" || v.tipo === "folha" || v.tipo === "delim") return; BIM.vistaVisivel(v.id, !!(v.janela && !v.janela.closed) || mostra(v.id)); });
       } catch (e) {}
       this._bimVxDocs();
       try { BimRibbon.setAtivo("lado-a-lado", st.lado); BimShell.pintarFita(); } catch (e2) {}
@@ -15912,6 +15958,7 @@
       if (w && !w.closed) { try { w.close(); } catch (e) {} }
       if (v.tipo === "2d") { try { Bim2D.desmontar(id); } catch (e2d) {} }
       else if (v.tipo === "folha") { try { BimFolhaUI.desmontar(id); } catch (eP8) {} }   /* P8 */
+      else if (v.tipo === "delim") { try { BimDelimitaUI.desmontar(id); } catch (eDl) {} }   /* o ✕ grava na parede o que foi desenhado (Ctrl+Z desfaz) */
       else { try { BIM.vistaFechar(id); } catch (e2) {} }
       /* fechar a vista em que a ferramenta de instalações está armada solta a ferramenta (o ✕ da aba — relato do Rogério, 09/11/2026) */
       if (st.ativa === id) { try { if (window.BimInstUI && BimInstUI.sairDaFerramenta) BimInstUI.sairDaFerramenta(); } catch (eSf) {} }
@@ -15925,6 +15972,7 @@
        o renderer da vista extra, fecha a janela de fora). Sem isto o projeto novo abria com as abas do anterior. */
     _bimVxFecharTodas: function () {
       var self = this, st = this._bimVxEst();
+      try { if (window.BimDelimitaUI) BimDelimitaUI.soltar(); } catch (eDl) {}   /* a cena já está de saída: a aba de delimitar fecha sem gravar (quem fecha o projeto já a encerrou antes) */
       st.lista.slice().forEach(function (v) { try { self._bimVxFechar(v.id); } catch (e) {} });
       st.lista = []; st.ativa = "3d"; st.lado = false; st.max = null;
       try { this._bimVxLayout(); } catch (e2) {}
@@ -15934,6 +15982,7 @@
     _bimVxJanela: function (id) {
       if (id === "3d") { this.acao("bim-3d-janela", {}); return; }
       var self = this, st = this._bimVxEst(), v = this._bimVxAchar(id); if (!v) return;
+      if (v.tipo === "delim") { UI.toast("A aba de delimitar abre só nesta janela.", "info"); return; }
       if (v.tipo === "2d" || v.tipo === "folha") { UI.toast("A planta, o corte e a folha abrem nesta janela. Para ver junto com o 3D, use Folhas › Janelas › Vistas lado a lado.", "info"); return; }
       if (v.janela && !v.janela.closed) { this._bimVxVoltar(id, false); return; }
       var w = null;
@@ -15996,6 +16045,10 @@
     _bimVxRemontar: function () {
       var self = this, st = this._bimVxEst();
       st.lista.forEach(function (v) {
+        if (v.tipo === "delim") {   /* a aba de delimitar volta com o desenho que estava nela */
+          var tdl = self._bimVxCriarTela(v.id, v.nome); if (tdl) { try { BimDelimitaUI.montar(tdl, v.id); } catch (eDl) {} }
+          return;
+        }
         if (v.tipo === "folha") {   /* P8: a folha volta na grade nova */
           var tf = self._bimVxCriarTela(v.id, v.nome);
           if (tf) { tf.classList.add("bim-tela-folha"); try { BimFolhaUI.montar(tf, v.id); } catch (eP8) {} }
@@ -18969,9 +19022,9 @@
       h += '<div class="flex between" style="align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 6px"><b style="font-size:13px">Seleção de peso</b>' +
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' +
         '<button class="btn sm' + (coletando ? " primary" : "") + '" data-epeso="coletar">' + (coletando ? "Selecionando — desligar" : "Selecionar clicando") + "</button>" +
-        '<button class="btn sm" data-epeso="isolar"' + (st.sel.length ? "" : " disabled") + ">Isolar</button>" +
+        '<button class="btn sm" data-epeso="isolar"' + (st.sel.length ? "" : ' disabled title="Selecione peças antes."') + ">Isolar</button>" +
         '<button class="btn sm" data-epeso="tudo">Mostrar tudo</button>' +
-        '<button class="btn sm" data-epeso="limpar"' + (st.sel.length ? "" : " disabled") + ">Limpar</button></span></div>";
+        '<button class="btn sm" data-epeso="limpar"' + (st.sel.length ? "" : ' disabled title="Não há peça selecionada."') + ">Limpar</button></span></div>";
       if (!st.sel.length) {
         h += '<p class="muted" style="font-size:12px;margin:0 0 10px">Ligue “Selecionar clicando” e clique nas peças do modelo, ou escolha por tipo logo abaixo. As peças escolhidas ficam laranja.</p>';
       } else {
@@ -19010,8 +19063,8 @@
       h += "</div>";
       var nMarc = Object.keys(st.marcados).length;
       h += '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">' +
-        '<button class="btn sm primary" data-epeso="sel-marcados"' + (nMarc ? "" : " disabled") + ">Selecionar marcados</button>" +
-        '<button class="btn sm" data-epeso="somar-marcados"' + (nMarc ? "" : " disabled") + ">Somar à seleção</button>" +
+        '<button class="btn sm primary" data-epeso="sel-marcados"' + (nMarc ? "" : ' disabled title="Marque pelo menos uma linha da lista."') + ">Selecionar marcados</button>" +
+        '<button class="btn sm" data-epeso="somar-marcados"' + (nMarc ? "" : ' disabled title="Marque pelo menos uma linha da lista."') + ">Somar à seleção</button>" +
         (nMarc ? '<button class="btn sm" data-epeso="desmarcar">Desmarcar</button>' : "") + "</div></div>";
       /* ---- pesos específicos (o que o engenheiro confere e corrige) ---- */
       var lista = BimPeso.pesosDoModelo(m.els, m.opts), semG = lista.filter(function (x) { return !x.gama; }).length;
@@ -19544,7 +19597,7 @@
       var selPeso = this._pesoEst().sel.length;
       h += '<div class="flex between" style="align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px"><b style="font-size:13px">Içamentos</b>' +
         '<span style="display:flex;gap:6px;flex-wrap:wrap">' + (this._icarTemMetal() ? '<button class="btn sm" data-icar="montagem" title="A estrutura de aço do modelo vira os içamentos, na ordem de montagem (vão contraventado primeiro); você confere antes de criar">Plano de montagem da metálica</button>' : "") +
-        '<button class="btn sm primary" data-icar="novo"' + (selPeso ? "" : " disabled") + ' title="Cria um içamento com as peças da seleção de peso (laranja)">+ Novo com a seleção de peso (' + selPeso + ")</button></span></div>";
+        '<button class="btn sm primary" data-icar="novo"' + (selPeso ? ' title="Cria um içamento com as peças da seleção de peso (laranja)"' : ' disabled title="Faça antes uma seleção de peso (as peças em laranja)."') + '>+ Novo com a seleção de peso (' + selPeso + ")</button></span></div>";
       if (!p.icamentos.length) {
         return h + '<p class="muted" style="font-size:12px">Selecione as peças que sobem juntas no painel <b>Peso das peças</b> (clicando no modelo ou por tipo) e crie o içamento aqui. Cada içamento é uma subida do gancho.' +
           (this._icarTemMetal() ? " Ou gere todos de uma vez pela estrutura de aço: <b>Plano de montagem da metálica</b>." : "") + "</p>";
@@ -19565,7 +19618,7 @@
       /* peças */
       h += '<div style="font-size:12px;margin-top:8px"><b>' + pecas.length + "</b> peça(s) · <b>" + f(a.carga.pecas_kg, 0) + " kg</b> de peças" +
         (a.carga.semPeso.length ? ' · <span style="color:#b45309">' + a.carga.semPeso.length + " sem peso</span>" : "") +
-        ' <button class="btn sm" data-icar="trocar-pecas" style="margin-left:6px"' + (selPeso ? "" : " disabled") + ' title="Troca as peças deste içamento pela seleção de peso atual">Usar a seleção de peso</button></div>';
+        ' <button class="btn sm" data-icar="trocar-pecas" style="margin-left:6px"' + (selPeso ? ' title="Troca as peças deste içamento pela seleção de peso atual"' : ' disabled title="Faça antes uma seleção de peso (as peças em laranja)."') + '>Usar a seleção de peso</button></div>';
       h += '<div style="max-height:110px;overflow:auto;font-size:11.5px;margin-top:4px">' + pecas.slice(0, 40).map(function (x) {
         return "<div>" + esc(x.nome) + ' <span class="muted">· ' + (x.ok ? f(x.kg, x.kg >= 100 ? 0 : 1) + " kg" + (x.estimado ? " (estimado)" : "") : '<span style="color:#b45309">sem peso: ' + esc(x.motivo || "") + "</span>") + "</span></div>";
       }).join("") + "</div>";
@@ -19628,8 +19681,8 @@
       h += this._icarHtmlVisada(p, ic, eq, a);
       h += this._icarHtmlLiberacao(p, ic, a);
       h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">' +
-        '<button class="btn sm primary" data-icar="mostrar"' + (a.raio != null && eq ? "" : " disabled") + ">Mostrar no 3D</button>" +
-        '<button class="btn sm primary" data-icar="simular"' + (a.raio != null && eq ? "" : " disabled") + ">" + (window.BIM && BIM.icarSimulando && BIM.icarSimulando() ? "Parar simulação" : "Simular içamento") + "</button>" +
+        '<button class="btn sm primary" data-icar="mostrar"' + (a.raio != null && eq ? "" : ' disabled title="Falta o equipamento ou o raio deste içamento."') + ">Mostrar no 3D</button>" +
+        '<button class="btn sm primary" data-icar="simular"' + (a.raio != null && eq ? "" : ' disabled title="Falta o equipamento ou o raio deste içamento."') + ">" + (window.BIM && BIM.icarSimulando && BIM.icarSimulando() ? "Parar simulação" : "Simular içamento") + "</button>" +
         '<button class="btn sm" data-icar="isolar-ic">Isolar as peças</button>' +
         '<button class="btn sm" data-icar="excluir-ic" style="margin-left:auto">Excluir içamento</button></div></div>';
       /* resumo */
@@ -20124,7 +20177,7 @@
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">Anemômetro <input type="text" inputmode="decimal" data-icar-local="anem" value="' + (lc.anem != null ? esc(String(lc.anem).replace(".", ",")) : "") + '" style="width:56px;text-align:right"> m/s <span class="muted">(o que o equipamento marca agora — vale mais que a previsão)</span></div>' +
         '<div data-icar-agora="' + esc(ag.status) + '" style="margin-top:6px;border-radius:8px;padding:8px 10px;background:' + corA + ';color:#0f172a"><b style="font-size:14px">' + esc(this._icarLocalRotStatus(ag.status)) + "</b>" +
         (ag.fonte === "anemometro" ? " · pelo anemômetro" : lc.clima ? " · pela previsão" : "") + (ag.motivos.length ? "<div>" + ag.motivos.map(esc).join("<br>") + "</div>" : ag.status === "SEM DADOS" ? "<div>Busque a previsão ou digite o anemômetro.</div>" : "") + "</div>" +
-        '<div style="display:flex;gap:6px;margin-top:5px;flex-wrap:wrap"><button class="btn sm" data-icar="loc-falar" data-v="agora">Falar</button><button class="btn sm" data-icar="loc-registrar"' + (ag.status === "SEM DADOS" ? " disabled" : "") + ' title="Guarda no plano a condição de agora (sai no plano impresso)">Registrar no plano</button></div>';
+        '<div style="display:flex;gap:6px;margin-top:5px;flex-wrap:wrap"><button class="btn sm" data-icar="loc-falar" data-v="agora">Falar</button><button class="btn sm" data-icar="loc-registrar"' + (ag.status === "SEM DADOS" ? ' disabled title="Busque a previsão ou digite o anemômetro antes de registrar."' : ' title="Guarda no plano a condição de agora (sai no plano impresso)"') + '>Registrar no plano</button></div>';
       var rg = (p.climaRegistros || []).slice(-4).reverse();
       if (rg.length) h += '<div style="margin-top:5px" data-icar-registros="' + (p.climaRegistros || []).length + '">' + rg.map(function (r) {
         return '<div class="muted" style="border-top:1px solid var(--linha);padding:2px 0">' + esc(self._icarLocalQuando(r.em)) + " · " + esc(self._icarLocalRotStatus(r.status)) + (r.anemometro != null ? " · anemômetro " + esc(String(r.anemometro).replace(".", ",")) + " m/s" : "") + (r.motivos && r.motivos.length ? " · " + esc(r.motivos.join("; ")) : "") + "</div>";
@@ -20986,7 +21039,7 @@
       var COR = { choque: "#dc2626", "zona-de-risco": "#dc2626", "zona-controlada": "#f97316", folga: "#eab308" }, ROT = { choque: "CHOQUE", "zona-de-risco": "zona de RISCO (NR-10)", "zona-controlada": "zona controlada (NR-10)", folga: "folga pequena" };
       var h = '<div style="border:1px solid var(--linha);border-radius:8px;padding:8px;margin-top:8px;font-size:11.5px" data-icar-caminho="' + (r ? r.resumo.length : -1) + '"><b>Choques e folgas no caminho</b> ' +
         '<span class="muted">folga mínima</span> <input data-icar-c="fisica.folgaColisao_m" data-num value="' + (fis.folgaColisao_m != null ? esc(String(fis.folgaColisao_m).replace(".", ",")) : "") + '" placeholder="0,50" style="width:50px" inputmode="decimal"> m <span class="muted">(premissa do plano)</span> ' +
-        '<button class="btn sm primary" data-icar="caminho"' + (eq ? "" : " disabled") + '>Verificar o caminho</button>';
+        '<button class="btn sm primary" data-icar="caminho"' + (eq ? "" : ' disabled title="Escolha o equipamento antes."') + '>Verificar o caminho</button>';
       if (!r && this._icarCaminhoVelho(p, ic)) h += '<div style="color:#b45309;margin-top:4px" data-icar-caminho-velho="1"><b>O entorno mudou:</b> a verificação de antes não vale mais. Clique em "Verificar o caminho" de novo.</div>';
       if (r) {
         h += '<div class="muted" style="margin-top:3px">' + r.amostras + " instantes · " + r.obstaculos + " peça(s) perto do caminho · " + (p.redes || []).length + " rede(s) · " + f(r.ms / 1000, 1) + " s</div>";
@@ -21549,7 +21602,7 @@
       /* o LIMITE do terreno/acesso: o caminhão e as patolas têm de caber dentro (ESPEC §II.12.1 — o acesso por onde ele chega) */
       var limN = st.limiteNovo, lim = p.limite || [];
       h += '<div style="margin-top:4px" data-icar-limite="' + (limN ? "marcando" : lim.length) + '">Terreno/acesso: ' + (limN
-        ? "<b>marcando: " + limN.pts.length + " canto(s)</b> " + '<button class="btn sm primary" data-icar="limite-fechar"' + (limN.pts.length >= 3 ? "" : " disabled") + '>Fechar</button><button class="btn sm" data-icar="limite-cancelar">Cancelar</button>'
+        ? "<b>marcando: " + limN.pts.length + " canto(s)</b> " + '<button class="btn sm primary" data-icar="limite-fechar"' + (limN.pts.length >= 3 ? "" : ' disabled title="Marque pelo menos 3 cantos."') + '>Fechar</button><button class="btn sm" data-icar="limite-cancelar">Cancelar</button>'
         : (lim.length ? lim.length + " cantos (verde no chão) " + '<button class="btn sm" data-icar="limite-tirar">Tirar</button>' : '<span class="muted">sem limite — o agente procura em volta toda</span> ') + '<button class="btn sm" data-icar="limite-marcar">' + (lim.length ? "Marcar de novo" : "Marcar no 3D") + "</button>") + "</div>";
       if (!ag) return h + '<div class="muted" style="margin-top:4px">Procura no catálogo o menor equipamento e o menor número de posições que atendem todos os içamentos — sem o caminhão em cima de peça, sem sapata em área proibida e sem a lança atravessar o modelo.</div></div>';
       var r = ag.res;
@@ -21600,7 +21653,7 @@
     _icarHtmlVisada: function (p, ic, eq, a) {
       var self = this, esc = Util.esc, f = function (v, d) { return self._icarFmt(v, d); }, r = (this._icarEst().visadas || {})[ic.id];
       return '<div style="border:1px solid var(--linha);border-radius:8px;padding:8px;margin-top:8px;font-size:11.5px" data-icar-visada="' + (r ? (r.livre ? "livre" : "tapada") : "-") + '"><b>Visão do operador</b> ' +
-        '<button class="btn sm" data-icar="visada"' + (eq && a && a.raio != null ? "" : " disabled") + ">" + (r ? "Conferir de novo" : "Conferir") + "</button> " +
+        '<button class="btn sm" data-icar="visada"' + (eq && a && a.raio != null ? "" : ' disabled title="Falta o equipamento ou o raio deste içamento."') + ">" + (r ? "Conferir de novo" : "Conferir") + "</button> " +
         (r ? (r.livre ? '<span style="color:#16a34a">vê o ponto de assentamento (' + f(r.comprimento, 1) + " m de visada)</span>"
           : '<span style="color:#dc2626">NÃO vê: a visada passa por <b>' + esc((r.por || {}).nome || "uma peça") + "</b> a " + f(r.distOlho, 1) + " m do olho — sinaleiro obrigatório (NR-18 18.10.1.30)</span>")
           : '<span class="muted">linha do olho do operador até o ponto, contra o modelo e o entorno</span>') + "</div>";
@@ -27276,7 +27329,7 @@
             (window.PranchaVivaUI ? chk("pranchas", "Pranchas (Prancha Viva)" + (extra.pranchas ? " (" + extra.pranchas + ")" : ""), extra.pranchas ? "As folhas ligadas ao modelo, leves: o cliente toca na folha e o 3D abre ali." : extra.pranchasMotivo, extra.pranchas > 0) : "") +
             '</div>';
         }
-        h += '<button class="btn primary longo" data-rv="nuvem" style="width:100%;padding:12px"' + (trava ? " disabled" : "") + '>' + I("nuvem") + ' Gerar link e QR para qualquer celular</button>' +
+        h += '<button class="btn primary longo" data-rv="nuvem" style="width:100%;padding:12px"' + (trava ? ' disabled title="' + Util.esc(String(trava).replace(/<[^>]*>/g, "")) + '"' : "") + '>' + I("nuvem") + ' Gerar link e QR para qualquer celular</button>' +
           (trava
             ? '<div data-rv="trava" style="font-size:12px;color:#f0b94a;line-height:1.4;margin:10px 0">' + trava + '</div>'
             : '<div style="font-size:11px;color:#8fa3b8;line-height:1.4;margin:8px 0 10px">O arquivo .ifc ' + (modelos.length > 1 ? "dos " + modelos.length + " modelos " : "") + 'vai para a nuvem da RA pelo prazo escolhido; depois é apagado. Só quem tem o link acessa, e você pode revogar antes em Meus links.</div>') +
@@ -27285,7 +27338,7 @@
              cadastro de quem entra). Só o ADMIN publica — é a vitrine da obra
              para a rua, e quem decide prazo e senha é quem responde por ela. */
           (chave && base ? '<div style="border-top:1px solid #24435f;margin:4px 0 8px;padding-top:10px">' +
-            '<button class="btn sm" data-rv="placa" style="width:100%"' + (self._rvPodePlaca() ? '' : ' disabled') + '>' + I("obra") + ' Placa da obra — QR permanente com senha</button>' +
+            '<button class="btn sm" data-rv="placa" style="width:100%"' + (self._rvPodePlaca() ? '' : ' disabled title="' + Util.esc(self._rvMotivoSemPlaca()) + '"') + '>' + I("obra") + ' Placa da obra — QR permanente com senha</button>' +
             '<div style="font-size:11px;color:#8fa3b8;margin-top:4px;line-height:1.4">' + Util.esc(self._rvPodePlaca() ? "Para imprimir na placa: o QR nunca muda. Quem lê digita a senha e se cadastra (nome, celular, empresa). Você decide se fica publicada, por quantos dias e a senha." : self._rvMotivoSemPlaca()) + '</div></div>' : '');
         /* QR da REDE LOCAL: só existe com servidor local respondendo IP. No
            PWA (github.io) não há servidor — o QR apontaria para o app vazio,
@@ -27858,7 +27911,7 @@
              ligadas ao 3D; o endereço com ?pv=1 abre direto nelas */
           (window.PranchaVivaUI ? '<label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin-top:6px;color:' + (extra.pranchas ? "#cbd8e6" : "#6b7f94") + '"><input type="checkbox" data-pl="pranchas"' + (extra.pranchas ? (self._rvOpcoes().pranchas ? " checked" : "") : " disabled") + '><span><b>Pranchas (Prancha Viva)</b> — as folhas ligadas ao 3D' + (extra.pranchas ? " (" + extra.pranchas + ")" : '<br><span style="font-size:11px">' + Util.esc(extra.pranchasMotivo || "") + "</span>") + "</span></label>" : "") +
           '<div style="font-size:11.5px;color:#8fa3b8;margin:10px 0">Vai: ' + Util.esc(modelos.length + (modelos.length === 1 ? " modelo aberto" : " modelos abertos") + (extra.vistas ? " · " + extra.vistas + " ponto(s) de vista" : "") + " · nome e logo da empresa") + '.</div>' +
-          '<button class="btn primary longo" data-pl="criar" style="width:100%;padding:12px"' + (modelos.length ? '' : ' disabled') + '>' + I("nuvem") + ' Publicar a placa</button>' +
+          '<button class="btn primary longo" data-pl="criar" style="width:100%;padding:12px"' + (modelos.length ? '' : ' disabled title="Abra o .ifc pelo + IFC primeiro"') + '>' + I("nuvem") + ' Publicar a placa</button>' +
           (modelos.length ? '' : '<div style="font-size:12px;color:#f0b94a;margin-top:8px">Abra o modelo .ifc da obra pelo + IFC antes (o que veio do guardado não tem o arquivo).</div>') + '</div>';
       } else {
         var r = RvNuvem.resumoPlaca(p), svg = (typeof QR !== "undefined") ? QR.svg(p.url, { tamanhoPx: 220, correcao: "H" }) : "";

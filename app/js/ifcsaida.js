@@ -1952,6 +1952,29 @@
       if (spR) { w("IFCRELCOVERSSPACES", [G("cobre:" + rp.id), OH, "$", "$", ref(spR.ent), L([ref(elR.ent)])]); elR.ambiente = String(rp.ambienteId); }
     }));
 
+    /* ================= REVESTIMENTO COM VOLUME (js/bimrevestcena.js, 24/12/2026) =================
+     * Um IfcCovering por aplicação: CLADDING na parede, no muro, no pilar e na viga; FLOORING e CEILING no piso e no forro. O corpo é a área coberta (com o desenho
+     * delimitado, a altura e os vãos) extrudada na espessura do revestimento. ⚠ As pedras NÃO vão uma a uma: uma parede tem milhares de faces e o arquivo passaria
+     * de centenas de MB. Sem categoria própria no MAPA_REVIT: vai como Modelos genéricos, como o rodapé. */
+    var BRc = dep("BimRevestCena", "./bimrevestcena.js"), BRv = dep("BimRevest", "./bimrevest.js"), trRev = [], curvos = {}, donosRev = {};
+    if (BRc && BRv && BRc.formasDe) {
+      try { trRev = BRc.trechos(st, vaos, { ralos: BE && BE.furosDosRalos ? BE.furosDosRalos(st, avaliarFam) : [] }); } catch (eRc) { avisos.push("revestimentos: não foi possível montar as áreas (" + eRc.message + ") — ficaram de fora do IFC"); }
+      arr(st.caixas).forEach(function (c) { if (c && c.id != null) donosRev[c.id] = num(c.cy, 0) - num(c.altura, 0) / 2; });
+    }
+    trRev.forEach(function (q) {
+      if (q.liso || !q.M) return; if (q.arco) { curvos[q.id] = 1; return; }
+      var esp = num(BRv.receita(q.rev).esp, 0), formas = BRc.formasDe(q); if (!(esp > 0) || !formas.length) return;
+      var ry = num(q.M.ry, 0), rx = num(q.M.rx, 0), yb = q.ambiente ? q.M.y : num(donosRev[q.id], q.M.y), nv = nivelDe(yb), chave = "rev:" + q.id + ":" + q.face + ":" + (q.camada || "0") + (q.n ? ":" + q.n : "");
+      var Z = [Math.cos(rx) * Math.sin(ry), -Math.cos(rx) * Math.cos(ry), -Math.sin(rx)], X = [Math.cos(ry), Math.sin(ry), 0], pl = placement(nv.pl, [q.M.x, -q.M.z, q.M.y - nv.elevacao], Z, X), nome = String(q.material || "Revestimento"), ar = 0;
+      var sols = formas.map(function (f) { var s = extrudado(perfilPoli(f.p, f.furos, "Revestimento", "revestimento " + nome + " em " + q.id), pos3([0, 0, 0]), esp); pintar(s, nome); [f.p].concat(f.furos).forEach(function (p, i) { var a = 0; p.forEach(function (z, j) { var w1 = p[(j + 1) % p.length]; a += z[0] * w1[1] - w1[0] * z[1]; }); ar += (i ? -1 : 1) * Math.abs(a) / 2; }); return s; });
+      var el = peca(chave, "IFCCOVERING", nome + " em " + q.id, nome, pl, forma(sols, "SweptSolid"), [E(q.ambiente ? (q.face === "topo" ? "FLOORING" : "CEILING") : "CLADDING")], yb, nv, { mapa: "generico" });
+      ligarMaterial(el, nome); pset(el, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", nome]]);
+      pset(el, "OrcaPRO_Revestimento", [["Material", "IFCLABEL", nome], ["Espessura", "IFCLENGTHMEASURE", esp], ["Peca", "IFCIDENTIFIER", q.ambiente ? null : String(q.id)], ["Face", "IFCLABEL", q.ambiente ? null : (q.face === "fora" ? "Fora" : q.face === "dentro" ? "Dentro" : String(q.face))], ["Ambiente", "IFCIDENTIFIER", q.ambiente ? String(q.ambiente) : null]]);
+      qto(el, "Qto_CoveringBaseQuantities", [["Width", QTD.L, esp], ["NetArea", QTD.A, ar]]); origemPset(el, [["Modelador", "IFCLABEL", "Revestimento"]]); el.area = r6(ar); el.volume = r6(ar * esp);
+      var spV = q.ambiente ? espacosIfc[String(q.ambiente)] : null; if (spV) { w("IFCRELCOVERSSPACES", [G("cobre:" + chave), OH, "$", "$", ref(spV.ent), L([ref(el.ent)])]); el.ambiente = String(q.ambiente); }
+    });
+    Object.keys(curvos).forEach(function (id) { avisos.push("revestimento da parede curva " + id + ": ficou de fora do IFC (a parede vai sem ele)"); });
+
     /* ================= P11 — TERRENO (js/bimterreno.js) ==========     * Pelo MAPA_REVIT.topossolido: o SÓLIDO
      * TOPOGRÁFICO vai como IfcGeographicElement .TERRAIN., CONTIDO NO IfcSite
      * (o terreno é do lote, não de um pavimento), corpo IfcFacetedBrep fechado:

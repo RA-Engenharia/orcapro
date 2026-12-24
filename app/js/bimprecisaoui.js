@@ -88,7 +88,7 @@
       var pr = { snapOn: true, tipos: {}, grade: 0.10, sel: [], passo: null, pts: [], copiaEsp: true, copiaGir: false,
                  mat: { tipo: "linear", n: 3, graus: 360 }, ult: null, geo: null, geoExc: "", tecla: "", teclaT: 0, arrasto: null, cotasTmp: [],
                  /* P4: as opções da barra (deslocamento, junta, escala, pintura) e o que a ferramenta já pegou */
-                 p4: { desl: 0.15, deslCopia: true, juntaModo: "topo", fator: 2, material: "Pintura acrílica", codigo: "", barrado: 1.5, ref: null, a: null, fonte: null, pts: [] } };
+                 p4: { desl: 0.15, deslCopia: true, juntaModo: "topo", fator: 2, material: "Pintura acrílica", codigo: "", rev: null, ate: null, de: null, barrado: 1.5, ref: null, a: null, fonte: null, pts: [] } };
       Pr().TIPOS.forEach(function (t) { pr.tipos[t] = true; });
       /* A PRECISÃO É UMA SÓ (14/10/2026): snaps ligados, quais tipos, grade e passo vêm do estado
          único do js/bimbarraopcoes.js (a barra de baixo, js/bimbarrasnaps.js, mostra e muda). Sem ele
@@ -173,6 +173,9 @@
       var matFant = new THREE.LineBasicMaterial({ color: 0x3fb5e5, depthTest: false, transparent: true, opacity: 0.95 });
       var matCota = new THREE.LineBasicMaterial({ color: 0x1f6fb2, depthTest: false });
       var matTmp = new THREE.LineDashedMaterial({ color: 0x1f6fb2, depthTest: false, dashSize: 0.1, gapSize: 0.06, transparent: true, opacity: 0.85 });
+      var realGrp = new THREE.Group(); realGrp.name = "pintar-realce"; api.scene.add(realGrp);   /* PINTAR: o que o clique (ou a bola solta) vai cobrir */
+      var matReal = new THREE.MeshBasicMaterial({ color: 0x2effa0, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      var real = { chave: "", st: null, ctx: null, previa: null }, etq = el("div", "bp-alvo"); etq.setAttribute("data-bp", "alvo"); etq.style.display = "none";
       function limparGrupo(g) { g.children.slice().forEach(function (o) { g.remove(o); if (o.geometry && !(o.geometry.userData && o.geometry.userData._guardada)) o.geometry.dispose(); if (o.material && o.material.map && !(o.material.userData && o.material.userData.acab)) { o.material.map.dispose(); o.material.dispose(); } }); }   /* o material de acabamento é compartilhado (cache do viewer): não se descarta aqui */
       function segs(lista, mat, y) {
         if (!lista.length) return null;
@@ -327,7 +330,9 @@
       function adquirir(sp) {
         var sn = sp && sp.sn;
         function solta() { if (pr.adqCand && pr.adqCand.t) clearTimeout(pr.adqCand.t); pr.adqCand = null; }
-        if (!sp || sp.malha) { solta(); return; }
+        /* escolhendo a LINHA do Alinhar/Aparar não há traço para guiar: o recado "Linha de referência adquirida" apagava a resposta do
+           Alinhar (recusado por quê, o que não acompanhou) meio segundo depois do clique (24/12/2026) */
+        if (!sp || sp.malha || pr.passo === "linhaRef" || pr.passo === "linhaAlvo") { solta(); return; }
         var ponto = !!(sn && sn.tipo && Pr().CLASSE[sn.sub || sn.tipo] === 0), linha = null;
         /* a LINHA sob o cursor (a aresta mais perto, dentro da tolerância) — mesmo que o snap que ganhou seja
            um prolongamento que passa por ali: perto da ponta de uma viga as guias da ponta cobrem a aresta */
@@ -426,6 +431,10 @@
         else api.clique({ clientX: 0, clientY: 0, shiftKey: false }, null, V3(q));
         return true;
       }
+      /* ⚠ a caixinha fica a 18 px do cursor e recebe o mouse: num movimento rápido para baixo e para a direita o cursor caía DENTRO dela, o
+         canvas deixava de receber o movimento e a prévia congelava no meio do caminho (24/12/2026, visto na prévia da parede). Sem ninguém
+         digitando nela, o movimento segue para a prévia — que a empurra para o lado do cursor de novo. */
+      caixa.addEventListener("pointermove", function (e) { if (!caixa.contains(document.activeElement)) self.mover(e); });
       caixa.addEventListener("keydown", function (e) {
         e.stopPropagation();   /* não aciona os atalhos do visualizador (WASD do voo, G da grade) */
         if (e.key === "Tab") { e.preventDefault(); var vis = [inComp, inAng].filter(function (i) { return i.parentNode.style.display !== "none"; }); if (vis.length > 1) (document.activeElement === vis[0] ? vis[1] : vis[0]).focus(); return; }
@@ -438,7 +447,10 @@
       (function () {
         var PC = global.BimPintarCat; if (!PC) return;
         try { PC.registrar(); } catch (eP) {}
-        PC.host = { escolher: function (t) { pr.p4.material = t.material; pr.p4.codigo = t.codigo || ""; pintarOpcoes(); hint("Pintar: " + t.material + (t.codigo ? " (composição " + t.codigo + ")" : t.aOrcar ? " (a orçar)" : "") + " — clique na face."); } };
+        PC.host = { escolher: function (t, rev) {
+          pr.p4.material = t.material; pr.p4.codigo = t.codigo || ""; pr.p4.rev = rev || t.rev || null; pintarOpcoes(); real.chave = "";
+          hint("Pintar: " + t.material + (t.codigo ? " (composição " + t.codigo + ")" : t.aOrcar ? " (a orçar)" : "") + " — clique na face.");
+        } };
       })();
       function pintarOpcoes() {
         var f = ferramenta();
@@ -463,7 +475,10 @@
                  (itP ? '<img alt="" width="22" height="18" style="object-fit:contain;background:#fff" src="' + esc(itP.icone) + '">' : "") + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(q.material) + '</span> &#9662;</button></label>'
                : '<label>Material <select data-bpo="material">' + mats.map(function (m) { return '<option' + (m.rotulo === q.material ? " selected" : "") + '>' + esc(m.rotulo) + '</option>'; }).join("") +
                  (tem ? "" : '<option selected>' + esc(q.material) + '</option>') + '</select></label>') +
-               '<label>Composição <input data-bpo="codigo" inputmode="numeric" placeholder="código SINAPI (opcional)" value="' + esc(q.codigo) + '" style="width:9em"></label>';
+               '<label title="Até que altura o material sobe, medido da base da parede. Vazio: até o topo">Até a altura <input data-bpo="ate" inputmode="decimal" placeholder="topo" value="' + (q.ate != null ? esc(fmt(q.ate)) : "") + '"> m</label>' +
+               '<label title="De que altura o material começa, medido da base da parede. Vazio: da base">A partir de <input data-bpo="de" inputmode="decimal" placeholder="base" value="' + (q.de != null ? esc(fmt(q.de)) : "") + '"> m</label>' +
+               '<label>Composição <input data-bpo="codigo" inputmode="numeric" placeholder="código SINAPI (opcional)" value="' + esc(q.codigo) + '" style="width:9em"></label>' +
+               (global.BimRevestUI ? '<button type="button" class="bp-mat" data-bpo-abrir="revest" title="Abre a aba com as texturas em bolas: puxe uma bola até a parede, o muro ou o piso">Revestimentos</button>' : "");
         }
         if (f === "dividir-face") h += '<label>Altura do barrado <input data-bpo="barrado" inputmode="decimal" value="' + esc(fmt(q.barrado)) + '"> m</label>';
         var semSel = { cota: 1, alinhar: 1, deslocar: 1, aparar: 1, "aparar-varios": 1, dividir: 1, similar: 1, "corresp-tipo": 1, juntas: 1, "alternar-uniao": 1, "unir-geo": 1, "desunir-geo": 1, pintar: 1, "dividir-face": 1, "remover-pintura": 1 };
@@ -484,10 +499,18 @@
         else if (k === "fator") { var fv = parseFloat(String(e.target.value).replace(",", ".")); if (isFinite(fv) && fv >= 0.01 && fv <= 100 && Math.abs(fv - 1) > 1e-9) pr.p4.fator = fv; e.target.value = String(pr.p4.fator).replace(".", ","); }
         else if (k === "material") pr.p4.material = e.target.value;
         else if (k === "codigo") pr.p4.codigo = String(e.target.value || "").trim().slice(0, 24);
+        else if (k === "ate" || k === "de") {   /* vazio = topo/base; o que não é número volta ao que estava, com aviso */
+          var tx = String(e.target.value || "").trim(), av = tx ? Pr().lerNumero(tx) : null;
+          if (tx && !(av != null && av >= 0 && av <= 100)) hint("Altura inválida: use metros (1,10) ou 110 cm. Vazio vale " + (k === "ate" ? "até o topo." : "da base."));
+          else pr.p4[k] = av != null && av > 0 ? av : null;
+          e.target.value = pr.p4[k] != null ? fmt(pr.p4[k]) : ""; real.chave = ""; avisarRevest();
+        }
         else if (k === "barrado") { var bv = Pr().lerNumero(e.target.value); if (bv != null && bv > 0 && bv <= 30) pr.p4.barrado = bv; e.target.value = fmt(pr.p4.barrado); }
       });
       opcoes.addEventListener("click", function (e) {
-        var b = e.target && e.target.closest ? e.target.closest("[data-bpo-abrir]") : null; if (!b || b.getAttribute("data-bpo-abrir") !== "material") return;
+        var b = e.target && e.target.closest ? e.target.closest("[data-bpo-abrir]") : null; if (!b) return;
+        if (b.getAttribute("data-bpo-abrir") === "revest") { if (global.BimRevestUI) global.BimRevestUI.abrir(); return; }
+        if (b.getAttribute("data-bpo-abrir") !== "material") return;
         var PC = global.BimPintarCat, BT = global.BimInstTipos; if (!PC || !BT) return;
         BT.abrirLista(b, { cat: "pintura", atual: PC.porNome(pr.p4.material), alvo: { pintura: true } });
       });
@@ -537,6 +560,8 @@
           if (!s[m.userData.expressID] || !m.geometry) return;
           /* WOOD FRAME: o quadro (peça de madeira juntada) NÃO leva contorno — o traço de cada montante pintava a parede toda de verde; a casca da parede (mesmo invisível no raio-X) já dá o contorno dela e a madeira fica com a própria cor */
           if (m.userData.wfPeca) return;
+          /* REVESTIMENTO EM VOLUME: idem — a aresta de cada pedra cobria a parede de verde (e calcular 80 mil triângulos travava o clique); o contorno da parede já aparece por cima */
+          if (m.userData.revest) return;
           /* a peça metálica tem a malha GUARDADA entre as reconstruções (js/bim.js, metGeo): as arestas
              dela também ficam — selecionar 300 peças de novo não recalcula as arestas de cada uma */
           var gd = m.geometry.userData || {}, ge = gd.metGeo ? (gd._arestas || (gd._arestas = new THREE.EdgesGeometry(m.geometry))) : new THREE.EdgesGeometry(m.geometry);
@@ -854,9 +879,16 @@
       function caixaDe(st, id) { return (st.caixas || []).filter(function (c) { return c.id === id; })[0] || (st.platibandas || []).filter(function (p) { return p && p.ok && String(p.id) === String(id); })[0] || null; }   /* a platibanda do telhado também se pinta */
       function aplicarP4(r, msg, ficar) {
         if (!r || r.erro) { hint((r && r.erro) || "Não deu para aplicar."); return false; }
-        api.op(r.op); hint(msg + " (Ctrl+Z desfaz.)"); api.fechou();
+        /* os avisos vão junto (24/12/2026): "os tubos ligados não acompanharam, confira as pontas" se perdia aqui e o Alinhar dizia só "Alinhado" */
+        api.op(r.op); hint(msg + (r.avisos && r.avisos.length ? " · " + r.avisos.join(" ") : "") + " (Ctrl+Z desfaz.)"); api.fechou();
         if (!ficar) reiniciarPasso();
         return true;
+      }
+      /* a linha do Alinhar/Aparar nunca é de peça OCULTA (Ocultar/Isolar temporário): o clique pegava a caixa d'água escondida acima do banheiro */
+      function semOcultos(ref) {
+        var l = ref && ref.id != null ? [ref.id] : [], Bs = global.BimSelInst;
+        if (Bs && Bs.ocultosMapa) { var m = Bs.ocultosMapa() || {}; Object.keys(m).forEach(function (u) { if (u.indexOf("edit:") === 0) l.push(u.slice(5)); }); }
+        return l;
       }
       /* o passo de LINHA a partir de um ponto do mundo (planta, corte): o mesmo do 3D, sem o raio */
       function passoLinhaEm(p, tol) {
@@ -864,12 +896,12 @@
         limparGrupo(grp); caixaEsconder();
         if (!p) return true;
         if (pr.passo === "linhaRef") {
-          var sr = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar });
+          var sr = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar, excluir: semOcultos() });
           if (!sr) { hint("Não achei linha perto do clique: clique numa face, num eixo (parede, grade, tubo, peça) ou no ponto de ligação."); return true; }
           q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
         }
         if (q.ref && q.ref.corte) { hint("Alinhar: a referência é uma COTA (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte ou no 3D. Esc recomeça."); return true; }
-        var sa = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
+        var sa = Pr().segmentoPerto(st, p, t0, { avaliar: api.avaliar, excluir: semOcultos(q.ref), paralelaA: f === "alinhar" ? q.ref : null });
         if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
         var ref0 = q.ref;   /* o aplicarP4 recomeça a ferramenta (q.ref sai): o cadeado precisa da referência */
         if (aplicarP4(Pr().opAlinhar(st, ref0, sa), "Alinhado")) oferecerCadeado(st, ref0, sa);
@@ -915,24 +947,95 @@
         if (!m || !m.userData || m.userData.mid !== "edit" || !h.point) return null;
         return { x: Math.round(h.point.x * 10000) / 10000, z: Math.round(h.point.z * 10000) / 10000 };
       }
+      /* ------------------------------------------------ PINTAR E REVESTIR (24/12/2026, js/bimaplicar.js)
+         A ferramenta Pintar, a bola que se arrasta da aba Revestimentos (js/bimrevestui.js) e a barrinha que aparece depois passam por aqui: o alvo sob o
+         cursor, o realce do que VAI ser coberto com os m² (a mesma conta do orçamento) e a gravação em uma op. */
+      function AP() { return global.BimAplicar || null; }
+      function ctxPintar(st) {   /* vãos e ralos valem enquanto o modelo é o mesmo: refazer a cada movimento do mouse travava o realce num projeto grande */
+        if (real.st === st && real.ctx) return real.ctx;
+        var v = { vaos: {}, ralos: [] }, E = global.BimEdit;
+        try { v.vaos = E.vaosDasParedes(st, api.avaliar) || {}; } catch (eV) { v.vaos = {}; }
+        try { v.ralos = E.furosDosRalos && api.avaliar ? E.furosDosRalos(st, api.avaliar) : []; } catch (eR) { v.ralos = []; }
+        real.st = st; real.ctx = v; return v;
+      }
+      function alvoPintar(x, y, o) {
+        if (x != null) api.raycast(x, y);
+        var h = api.hits() && api.hits()[0];
+        return AP().alvo(estado(), h && h.point ? { id: idDoHit(), p: { x: h.point.x, y: h.point.y, z: h.point.z }, dist: h.distance } : null, api.raioAtual ? api.raioAtual() : null, o);
+      }
+      function itemPintar() { var q = pr.p4, r = { material: q.material, codigo: q.codigo }; if (q.rev) r.rev = q.rev; return r; }
+      function alturaPintar() { return { de: pr.p4.de, ate: pr.p4.ate }; }
+      function realceLimpar() { if (realGrp.children.length) { limparGrupo(realGrp); if (api.sujar) api.sujar(); } real.chave = ""; real.previa = null; etq.style.display = "none"; }
+      function etiquetaPor(t, x, y, erro) {
+        var h = host(); if (!h) return; if (etq.parentNode !== h) h.appendChild(etq);
+        etq.textContent = t; etq.className = "bp-alvo" + (erro ? " bp-alvo-nao" : ""); etq.style.display = "block";
+        var r = h.getBoundingClientRect(), w = etq.offsetWidth, a = etq.offsetHeight, px = x - r.left + 18, py = y - r.top + 20;
+        if (px + w > r.width - 6) px = x - r.left - w - 14; if (py + a > r.height - 6) py = y - r.top - a - 14;
+        etq.style.left = Math.max(4, px) + "px"; etq.style.top = Math.max(4, py) + "px";
+      }
+      /* o realce da face: a pele verde do que a op vai cobrir (vão furado, altura cortada). muda = true: prévia de mudar o que já está lá */
+      function realcePintar(q, item, alt, x, y, muda) {
+        if (!q || q.erro) { realceLimpar(); if (q && q.erro && x != null) etiquetaPor(q.erro, x, y, true); return q || null; }
+        var st = estado(), k = [q.id, q.face, q.camada, q.regiao, q.campo || "", item && item.material, item && item.rev ? item.rev.esp : 0, alt && alt.de, alt && alt.ate, muda ? JSON.stringify(item) : ""].join("|");
+        if (k !== real.chave || real.do !== st) {
+          var p = AP().previa(q, item, alt, ctxPintar(st), muda); if (p.erro) { realceLimpar(); if (x != null) etiquetaPor(p.erro, x, y, true); return p; }
+          limparGrupo(realGrp); real.chave = k; real.do = st; real.previa = p;
+          /* a pele sai pela FRENTE da pedra que já está lá: por trás dela o realce não aparecia ao trocar um revestimento por outro */
+          var d = AP().dados(q), e = Math.max(d && d.rev ? +d.rev.esp || 0 : 0, item && item.rev ? +item.rev.esp || 0 : 0) + 0.004;
+          p.trechos.forEach(function (t) {
+            var s = null; t.rev = { tipo: "pele", esp: e }; try { s = global.BimRevestCena.montar(t, { teto: 4000 }); } catch (eM) { s = null; } if (!s) return;
+            function lugar(o) { o.position.set(t.M.x, t.M.y, t.M.z); o.rotation.order = "YXZ"; o.rotation.set(t.M.rx || 0, t.M.ry || 0, 0); o.renderOrder = 996; o.frustumCulled = false; o.raycast = function () {}; realGrp.add(o); }
+            s.malhas.forEach(function (m) { var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(m.pos, 3)); g.setIndex(new THREE.BufferAttribute(m.idx, 1)); lugar(new THREE.Mesh(g, matReal)); });
+            var gl = new THREE.BufferGeometry(); gl.setAttribute("position", new THREE.BufferAttribute(s.borda, 3)); lugar(new THREE.LineSegments(gl, matSelLinha));
+          });
+          if (api.sujar) api.sujar();
+        }
+        if (x != null) etiquetaPor(AP().etiqueta(real.previa), x, y);
+        return real.previa;
+      }
+      function avisarRevest() {
+        try { if (global.BimRevestUI && global.BimRevestUI.sincronizar) global.BimRevestUI.sincronizar(); } catch (eR) {}
+        try { if (global.BimDelimitaUI && global.BimDelimitaUI.modeloMudou) global.BimDelimitaUI.modeloMudou(); } catch (eD) {}
+      }
+      /* grava → { ok, erro, ref: { id, face, camada, regiao }, texto } */
+      function gravarPintura(q, r, msg) {
+        if (!r || r.erro) { hint((r && r.erro) || "Não deu para aplicar."); return { ok: false, erro: (r && r.erro) || "Não deu para aplicar." }; }
+        realceLimpar(); api.op(r.op); hint(msg + " (Ctrl+Z desfaz.)");
+        pr.ultRevest = { id: q.id, face: q.face, camada: r.camada != null ? r.camada : q.camada, regiao: q.regiao || 0, comodo: q.tipo === "ambiente" };
+        return { ok: true, ref: pr.ultRevest, texto: msg };
+      }
+      function porPintura(q, item, alt) {
+        var p = q && !q.erro ? AP().previa(q, item, alt, ctxPintar(estado())) : null, r = AP().op(q, item, alt, nid);
+        return gravarPintura(q, r, item.material + ": " + (p && !p.erro ? AP().etiqueta(p) : r.onde || ""));
+      }
       function passoP4(e, hit) {
         var f = ferramenta(), st = estado(), passo = pr.passo, q = pr.p4;
+        if (passo === "face" && AP() && (f === "pintar" || f === "remover-pintura")) {
+          caixaEsconder(); limparGrupo(grp);
+          var al = alvoPintar(null, null, { comodo: f === "remover-pintura" || !!q.rev });
+          if (f === "pintar") { var rP = porPintura(al, itemPintar(), alturaPintar()); if (rP.ok && global.BimRevestUI) { try { global.BimRevestUI.aoAplicar(rP.ref); } catch (eRv) {} } }
+          else {
+            if (al.tipo === "ambiente" && !AP().dados(al)) al = alvoPintar(null, null, {});   /* cômodo sem piso próprio: a pintura é da laje */
+            gravarPintura(al, al.erro ? al : AP().remover(al), "Pintura removida");
+          }
+          api.fechou(); return true;
+        }
         var sp = pontoSnap(e, hit), p = sp ? sp.p : null, id = idDoHit(), tol = sp ? Math.max(sp.tol, 0.08) : 0.3;
         limparGrupo(grp); caixaEsconder();
         if (passo === "linhaRef") {
           /* AL no 3D: a aresta HORIZONTAL do topo/base (parede, pilar, laje, viga) é uma referência de COTA (js/bimalinhar3dui.js);
              longe dela (meio da face, quina vertical) segue o Alinhar em planta de sempre */
           if (f === "alinhar" && A3() && A3().cliqueRef(e, hit || (api.hits() && api.hits()[0]))) return true;
-          var sr = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar });
-          if (!sr && f === "alinhar") { var hf = pontoNaFace(hit); if (hf) sr = Pr().segmentoPerto(st, hf, 0.1, { avaliar: api.avaliar }); }
+          var sr = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar, excluir: semOcultos() });
+          if (!sr && f === "alinhar") { var hf = pontoNaFace(hit); if (hf) sr = Pr().segmentoPerto(st, hf, 0.1, { avaliar: api.avaliar, excluir: semOcultos() }); }
           if (!sr) { hint("Não achei linha perto do clique: clique numa face, no eixo de uma parede ou num eixo da grade."); return true; }
           q.ref = sr; pr.pts = [p]; irPara(f === "alinhar" ? "linhaAlvo" : "alvoV"); return true;
         }
         if (passo === "linhaAlvo") {
           if (q.ref && q.ref.corte && A3() && A3().cliqueAlvo(e, hit || (api.hits() && api.hits()[0]))) return true;
           if (q.ref && q.ref.corte) { hint("Alinhar: a referência é uma COTA (" + q.ref.rotulo + "): clique o topo ou a base da parede no corte ou no 3D. Esc recomeça."); return true; }
-          var sa = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] });
-          if ((!sa || sa.id == null) && f === "alinhar") { var hf2 = pontoNaFace(hit); if (hf2) sa = Pr().segmentoPerto(st, hf2, 0.1, { avaliar: api.avaliar, excluir: q.ref && q.ref.id != null ? [q.ref.id] : [] }); }
+          var sa = p && Pr().segmentoPerto(st, p, tol, { avaliar: api.avaliar, excluir: semOcultos(q.ref), paralelaA: f === "alinhar" ? q.ref : null });
+          if ((!sa || sa.id == null) && f === "alinhar") { var hf2 = pontoNaFace(hit); if (hf2) sa = Pr().segmentoPerto(st, hf2, 0.1, { avaliar: api.avaliar, excluir: semOcultos(q.ref), paralelaA: f === "alinhar" ? q.ref : null }); }
           if (!sa || sa.id == null) { hint("Clique a linha de uma peça criada no OrçaPRO."); return true; }
           var refA = q.ref;
           if (aplicarP4(Pr().opAlinhar(st, refA, sa), "Alinhado")) oferecerCadeado(st, refA, sa);
@@ -987,17 +1090,13 @@
           if (!cf || !P3 || !BP) { hint("Clique na face de uma parede ou laje criada no OrçaPRO."); return true; }
           var fd = BP.faceDoPonto(cf, P3);
           if (!fd || !(BP.FACES[cf.tipo] || []).length) { hint("Pintar vale para a face da parede (externa/interna) e da laje (superior/inferior)."); return true; }
-          if (f === "pintar") {
-            var o = { op: "pintar", id: id, face: fd.face, regiao: fd.regiao, material: q.material };
-            if (q.codigo) o.codigo = q.codigo;
-            aplicarP4({ op: o }, BP.ROTULO_FACE[fd.face] + " pintada: " + q.material, true);
-          } else if (f === "dividir-face") {
+          if (f === "dividir-face") {
             if (cf.tipo !== "parede") { hint("Dividir face (barrado) vale para a face da parede."); return true; }
             var atual = ((cf.divFaces || {})[fd.face] || []).slice();
             if (atual.some(function (h0) { return Math.abs(h0 - q.barrado) < 1e-3; })) { hint("A face já está dividida a " + fmt(q.barrado) + " m."); return true; }
             atual.push(q.barrado); atual.sort(function (x, y) { return x - y; });
             aplicarP4({ op: { op: "dividirFace", id: id, face: fd.face, alturas: atual } }, BP.ROTULO_FACE[fd.face] + " dividida a " + fmt(q.barrado) + " m", true);
-          } else aplicarP4({ op: { op: "removerPintura", id: id, face: fd.face, regiao: fd.regiao } }, "Pintura removida", true);
+          }
           return true;
         }
         return false;
@@ -1016,6 +1115,7 @@
         /* o ralo/caixa sifonada corta o piso acabado também: a película do ambiente leva o furo derivado (js/bimedit.js furosDosRalos) */
         var furosRalo = []; try { furosRalo = global.BimEdit && global.BimEdit.furosDosRalos && api.avaliar ? global.BimEdit.furosDosRalos(st, api.avaliar) : []; } catch (eFr) { furosRalo = []; }
         (st.ambientes || []).forEach(function (a) {
+          if (global.BimRevestCena && global.BimRevestCena.volumeDoComodo(a, "acabPiso")) return;   /* o piso com volume é da cena (js/bimrevest3d.js): a película por baixo dele piscaria */
           var c = a && a.calc, ent = AV.resolver(a && a.acabPiso, "piso");
           if (!c || !ent || !c.contorno || c.contorno.length < 3) return;
           var sh = new THREE.Shape(c.contorno.map(function (q) { return new THREE.Vector2(q.x, q.z); }));
@@ -1046,6 +1146,7 @@
         var vz = {}; try { vz = global.BimEdit.vaosDasParedes(st, api.avaliar) || {}; } catch (eV) { vz = {}; }
         cxs.forEach(function (c) {
           BP.regioes(c, vz[c.id] ? vz[c.id].aceitos : null, st).forEach(function (r) {
+            if (r.camada) return;   /* a aplicação com altura ou contorno (e a pedra) vem da cena, js/bimrevest3d.js */
             var d = BP.desenhoRegiao(c, r.face, r.regiao, vz[c.id] ? vz[c.id].aceitos : null); if (!d) return;
             var mat = materialAcab(r.material, r.cor, true);
             var g = null;
@@ -1058,7 +1159,12 @@
             } else {
               var sh2 = new THREE.Shape(d.poli.map(function (q) { return new THREE.Vector2(q[0], q[1]); }));
               d.furos.forEach(function (F) { sh2.holes.push(new THREE.Path(F.map(function (q) { return new THREE.Vector2(q[0], q[1]); }))); });
-              g = new THREE.ShapeGeometry(sh2);
+              var sob = c.revests && global.BimRevestCena ? global.BimRevestCena.resto(c, r.face, d, vz[c.id] ? vz[c.id].aceitos : null) : null;
+              if (sob) {   /* só o que a pedra não cobre: a tinta e o azulejo delimitado na mesma lâmina de 3 mm piscavam um por cima do outro */
+                if (!sob.idx.length) return;
+                var p3 = [], uv3 = []; for (var z3 = 0; z3 < sob.pos.length; z3 += 2) { p3.push(sob.pos[z3], sob.pos[z3 + 1], 0); uv3.push(sob.pos[z3], sob.pos[z3 + 1]); }
+                g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p3, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv3, 2)); g.setIndex(sob.idx);
+              } else g = new THREE.ShapeGeometry(sh2);
               var ps = g.attributes.position; for (var j = 0; j < ps.count; j++) { var u = ps.getX(j), yy = ps.getY(j), w3 = global.BimArq.aMundo(d.frame, u, d.w); ps.setXYZ(j, w3[0], yy, w3[1]); }
             }
             g.computeVertexNormals(); g.computeBoundingSphere();
@@ -1137,6 +1243,7 @@
         if (edit.sub === "laje" || edit.sub === "cobertura") ls = [[b, { x: p.x, z: b.z }], [{ x: p.x, z: b.z }, p], [p, { x: b.x, z: p.z }], [{ x: b.x, z: p.z }, b]];
         else ls = [[b, p]];
         var l = segs(ls, matLinha, edit.base + 0.02); if (l) grp.add(l);
+        if (edit.sub === "parede" && api.paredePrevia) api.paredePrevia(edit.p1, p);   /* PAREDE: o corpo dela, com as camadas, do lado certo da linha puxada */
         if (edit.sub === "inst" && api.tuboPrevia) api.tuboPrevia(edit.p1, p);   /* TUBO: a prévia real (largura do DE, cor do sistema, joelho/tê) — js/bimtuboprevia.js */
       }
 
@@ -1231,6 +1338,18 @@
          o editor) deixavam todos os atalhos mortos até clicar numa ferramenta. O `api.armar` já liga o editor sozinho,
          então a tecla vale também com ele fechado, DESDE QUE o 3D esteja na tela e a pessoa não esteja digitando,
          voando (W/A/S/D são do voo) nem com uma janela aberta. */
+      /* ferramenta do editor → comando da fita (Pr().FITA: cm.sub → cm.id; sem par, o próprio nome) */
+      function motivoDoAtalho(sub) {
+        try {
+          var R = global.BimRibbon, F = Pr().FITA, id = null;
+          if (!R || !R.disponibilidade) return "";
+          if (F) Object.keys(F).forEach(function (g) { (F[g] || []).forEach(function (cm) { if (!id && cm && cm.sub === sub) id = cm.id; }); });
+          if (!id) id = sub;
+          if (!R.comando(id)) return "";
+          var d = R.disponibilidade(id);
+          return d.ok || d.emBreve ? "" : d.motivo;
+        } catch (eM) { return ""; }
+      }
       function letrasDoAtalho(e) {
         if (!/^[a-zA-Z]$/.test(e.key) || e.repeat) return;   /* tecla segurada não conta: segurar W e tocar A não é WA */
         var agora = Date.now(), k = e.key.toUpperCase();
@@ -1239,7 +1358,13 @@
         pr.tecla = (agora - pr.teclaT < 1200 ? pr.tecla : "") + k; pr.teclaT = agora;
         if (pt.doOutro && !Pr().ATALHOS[pt.par] && !(Pr().ATALHOS_CMD && Pr().ATALHOS_CMD[pt.par])) { pr.tecla = pt.buffer; return; }   /* o par é de OUTRO dono: o editor esquece as letras e deixa passar */
         var sub = Pr().ATALHOS[pr.tecla.slice(-2)];
-        if (sub) { e.preventDefault(); e.stopPropagation(); pr.tecla = ""; if (edit.sub !== sub) api.armar(sub); return; }
+        if (sub) {
+          e.preventDefault(); e.stopPropagation(); pr.tecla = "";
+          /* o atalho arma a ferramenta do editor direto, sem passar pela fita: a mesma pergunta que apaga o botão vale aqui */
+          var nao = motivoDoAtalho(sub);
+          if (nao) { var SHa = global.BimShell; if (SHa && SHa.status) SHa.status(nao); try { if (global.UI && UI.toast) UI.toast(nao, "aviso"); } catch (eT) {} return; }
+          if (edit.sub !== sub) api.armar(sub); return;
+        }
         /* o atalho que abre um COMANDO da fita (ELEVAR: EL → o diálogo do js/bimelevarui.js) */
         var cmdA = Pr().ATALHOS_CMD && Pr().ATALHOS_CMD[pr.tecla.slice(-2)];
         if (cmdA && global.BimShell && global.BimShell.executar) { e.preventDefault(); e.stopPropagation(); pr.tecla = ""; global.BimShell.executar(cmdA); return; }
@@ -1278,6 +1403,13 @@
           if (edit.sub === "apagar" || edit.sub === "anotar") return false;   /* elas não usam ponto do plano: o de sempre */
           if (edit.sub === "familia") api.ghost(e);
           var hit = api.raycast(e.clientX, e.clientY);
+          if (AP() && (edit.sub === "pintar" || edit.sub === "remover-pintura")) {   /* a face inteira acende, sem os encaixes de ponto (aqui não há ponto a encaixar) */
+            api.marcaEsconder(); if (e.buttons && e.pointerType !== "touch") { realceLimpar(); return true; }   /* girando a vista */
+            if (edit.sub === "pintar") { realcePintar(alvoPintar(null, null, { comodo: !!pr.p4.rev }), itemPintar(), alturaPintar(), e.clientX, e.clientY); return true; }
+            var tira = alvoPintar(null, null, { comodo: true }); if (tira.tipo === "ambiente" && !AP().dados(tira)) tira = alvoPintar(null, null, {});
+            if (AP().dados(tira)) realcePintar(tira, {}, null, e.clientX, e.clientY, true); else realceLimpar();
+            return true;
+          }
           /* AL no 3D: perto da aresta do topo/base acende o contorno da face (a marca do snap de planta sai) */
           if (ferramenta() === "alinhar" && A3() && A3().hover(e, hit)) { api.marcaEsconder(); limparGrupo(grp); return true; }
           var sp = pontoSnap(e, hit); if (!sp) return true;
@@ -1293,6 +1425,8 @@
           else if (!caixa.contains(document.activeElement)) caixa.style.display = "none";
           return true;
         },
+        /* refaz o último movimento do mouse (o Espaço mudou a linha da parede ou o lado da folha: a prévia troca com a mão parada) */
+        repetir: function () { if (!ativo() || !edit.sub || !pr.ultE) return false; return self.mover({ clientX: pr.ultE.clientX, clientY: pr.ultE.clientY, pointerType: pr.ultE.pointerType, shiftKey: pr.ultE.shiftKey }); },
         /* clique do editor: true = consumido aqui; Vector3 = o ponto (com snap) para a ferramenta de sempre; null = a de sempre decide */
         clique: function (e, hit) {
           if (!ativo()) return null;
@@ -1444,16 +1578,17 @@
         arrastoCancelar: function () { if (!pr.mov) return false; pr.mov = null; if (global.BimEixo) global.BimEixo.esconderGuia(); try { if (global.BimVaoArr && global.BimVaoArr.arrasteParede) global.BimVaoArr.arrasteParede(null); } catch (eVP) {} if (VUI()) VUI().soltar(); camadaDom.style.display = ""; limparGrupo(grp); api.marcaEsconder(); caixaEsconder(); posicionar(); return true; },
         /* o modelo foi refeito (op nova, desfazer, refazer, reabrir) */
         aposRebuild: function (st) {
-          pr.geo = null; pr.ciclo = {};
+          pr.geo = null; pr.ciclo = {}; realceLimpar(); real.st = null; real.ctx = null;
           var n0 = pr.sel.length;
           pr.sel = pr.sel.filter(function (id) { return !!Pr().tipoNoEstado(st, id); });
           realcar(); desenharCotas(st); montarTemporarias(); pintarOpcoes();
           try { desenharPinturas(st); } catch (eP) {}   /* P4 */
           try { desenharPisos(st); } catch (eAP) {}   /* acabamento visual do piso */
+          avisarRevest();   /* o Ctrl+Z pode ter tirado a face que a ficha e a barrinha estavam mexendo */
           if (pr.sel.length !== n0) { try { if (global.BimSelecao && global.BimSelecao.mudou) global.BimSelecao.mudou(); } catch (eSL) {} }
         },
         aoSub: function (sub) {
-          pr.pts = []; pr.ciclo = {}; pr.ult = null; caixaEsconder(); limparGrupo(grp);
+          pr.pts = []; pr.ciclo = {}; pr.ult = null; caixaEsconder(); limparGrupo(grp); realceLimpar(); avisarRevest();
           limparAdquiridos(); pr.m2p = null;   /* snaps completos: troca de ferramenta zera o que foi adquirido */
           if (!ativo()) {   /* editor desligado: a seleção sai e a peça volta à cor dela */
             pr.sel = []; realcar(); pr.passo = null;
@@ -1498,6 +1633,7 @@
           /* PLANTA (js/bimplantamodelar.js) */
           cliquePlanta: function (p, alvoId, mods) { return self.cliquePlanta(p, alvoId, mods); },
           basePlanta: function () { return self.basePlanta(); },
+          repetir: function () { return self.repetir(); },   /* a prévia se refaz com o mouse parado (Espaço) */
           ferramenta: function () { return ativo() ? ferramenta() : null; },
           /* ALINHAR NO CORTE/ELEVAÇÃO (12/12/2026, js/bimcortealinharui.js): o passo e a referência ficam AQUI — o Esc (um passo
              por vez), a dica e o "vários seguidos" são os mesmos do Alinhar da planta e do 3D. A referência do corte é uma COTA
@@ -1549,10 +1685,66 @@
                      multi: pr.multi || 0,
                      caixa: caixa.style.display !== "none", cotas3d: cotasGrp.children.length, contorno: selGrp.children.length, opcoes: { copiaEsp: pr.copiaEsp, copiaGir: pr.copiaGir, matriz: JSON.parse(JSON.stringify(pr.mat)) } };
           },
-          /* P4: as opções das ferramentas novas (distância do deslocamento, junta, fator, material, composição, barrado) */
+          /* A ABA REVESTIMENTOS (js/bimrevestui.js), a barrinha e a aba de delimitar (js/bimdelimitaui.js). x, y = o cursor na janela; ref = { id, face, camada, regiao };
+             item = { material, codigo, rev }; alt = { de, ate } */
+          revest: {
+            host: function () { return host(); },
+            /* o cursor está mesmo em cima do 3D? (o painel, a folha ou a planta na frente dele não contam) */
+            sobre: function (x, y) { var h = host(), a = null; try { a = document.elementFromPoint(x, y); } catch (eS) { a = null; } return !!(h && a && h.contains(a) && !(a.closest && a.closest(".rvt-barra"))); },
+            atual: function () { return { material: pr.p4.material, codigo: pr.p4.codigo, rev: pr.p4.rev || null, de: pr.p4.de, ate: pr.p4.ate, ferramenta: ferramenta() || "", armado: ferramenta() === "pintar" }; },
+            realce: function (x, y, item, alt) { var q = alvoPintar(x, y, { comodo: true }); return realcePintar(q, item, alt, x, y); },
+            realceDe: function (ref, muda) { var q = AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? realcePintar(q, muda || {}, null, null, null, true) : null; },
+            limpar: function () { realceLimpar(); },
+            soltar: function (x, y, item, alt) { if (api.ligar) api.ligar(); return porPintura(alvoPintar(x, y, { comodo: true }), item, alt); },
+            porEm: function (ref, item, alt) { var q = AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? porPintura(q, item, alt) : { ok: false, erro: "A peça não está mais no modelo." }; },
+            alvoEm: function (x, y) { var q = alvoPintar(x, y, { comodo: true }); return q.erro ? q : { id: q.id, tipo: q.tipo, face: q.face, camada: q.camada, regiao: q.regiao || 0, h: q.h, u: q.u, vao: q.vao != null ? q.vao : null, dados: AP().dados(q) }; },
+            /* o revestimento de cima que esta face já tem, longe do ponto clicado (a parede delimitada só até 1,10 m, clicada lá em cima) → a camada, ou "" */
+            camadaDe: function (ref) { return AP().camadaDe(estado(), ref.id, ref.face); },
+            dados: function (ref) { var q = ref && AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? AP().dados(q) : null; },
+            mudar: function (ref, muda, msg) {
+              var q = AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); if (!q) return { ok: false, erro: "A peça não está mais no modelo." };
+              var p = AP().previa(q, muda, null, ctxPintar(estado()), true), r = AP().refazer(q, muda, nid), d = AP().dados(q);
+              return gravarPintura(q, r, (msg || (muda && muda.material) || (d && d.material) || "Revestimento") + ": " + (p && !p.erro ? AP().etiqueta(p) : ""));
+            },
+            remover: function (ref) { var q = AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? gravarPintura(q, AP().remover(q), "Revestimento removido") : { ok: false }; },
+            previa: function (ref, muda) { var q = AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? AP().previa(q, muda || {}, null, ctxPintar(estado()), true) : null; },
+            /* a face inteira em pixels do 3D: é onde a barrinha NÃO pode ficar (ela tapava justamente o que acabou de ser revestido) */
+            naTela: function (ref) {
+              var q = ref && AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao), p = q ? AP().previa(q, {}, null, ctxPintar(estado()), true) : null, b = null; if (!p || p.erro) return null;
+              p.trechos.forEach(function (t) {
+                if (t.arco) return; var gi = new THREE.Euler(t.M.rx || 0, t.M.ry || 0, 0, "YXZ");
+                t.poli.forEach(function (a) {
+                  var v = new THREE.Vector3(a[0], a[1], 0).applyEuler(gi), s = tela({ x: v.x + t.M.x, z: v.z + t.M.z }, v.y + t.M.y); if (s.fora) return;
+                  b = b ? { x0: Math.min(b.x0, s.x), y0: Math.min(b.y0, s.y), x1: Math.max(b.x1, s.x), y1: Math.max(b.y1, s.y) } : { x0: s.x, y0: s.y, x1: s.x, y1: s.y };
+                });
+              });
+              return b;
+            },
+            /* ---- a aba de delimitar (js/bimdelimitaui.js): a face de frente, a foto do revestimento e o corte por trás do desenho */
+            frente: function (ref) { var q = ref && AP().alvoDe(estado(), ref.id, ref.face, ref.camada, ref.regiao); return q ? AP().frente(estado(), q, ctxPintar(estado())) : null; },
+            formaDe: function (formas, mapa) { return AP().formaDe(formas, mapa); },
+            foto: function (L, J, op) { return S._revest && S._revest.foto ? S._revest.foto(L, J, op) : Promise.resolve(null); },
+            /* o corte olhando de frente para a face (paredes vizinhas cortadas, porta e janela em vista), já em metros da tela da aba: y para baixo, 0 na base.
+               O plano passa 30 cm à frente da face, ou logo depois do revestimento grosso. Sem os revestimentos: quem os desenha é a foto */
+            corteDe: function (fr) {
+              if (!fr || fr.plano || fr.curva || !S._vista2d) return null;
+              var M = fr.M, ex = Math.cos(M.ry || 0), ez = -Math.sin(M.ry || 0), nx = Math.sin(M.ry || 0), nz = Math.cos(M.ry || 0), esp = 0, F = 0.7, a, b, d, f;
+              [fr.trechos.cheia].concat(fr.trechos.abaixo, fr.trechos.acima).forEach(function (z) { esp = Math.max(esp, z && z.rev ? +z.rev.esp || 0 : 0); }); f = Math.max(0.3, esp + 0.06);
+              a = fr.dx + fr.caixa[0] - F; b = fr.dx + fr.caixa[2] + F;
+              try { d = S._vista2d({ tipo: "corte", ax: M.x + ex * a + nx * f, az: M.z + ez * a + nz * f, bx: M.x + ex * b + nx * f, bz: M.z + ez * b + nz * f, semEntorno: true, prof: f + 0.12, p6Ocultar: function (u) { return !!(u && u.revest); } }); } catch (eC) { d = null; }
+              if (!d || !d.ok) return null; var x0 = fr.caixa[0] - F, y0 = fr.y0, J = [x0, -(fr.caixa[3] + F), fr.caixa[2] + F, F];
+              function dentroJ(q) { return Math.max(q[0], q[2]) >= J[0] && Math.min(q[0], q[2]) <= J[2] && Math.max(q[1], q[3]) >= J[1] && Math.min(q[1], q[3]) <= J[3]; }
+              return { janela: J, linhas: d.linhas.map(function (l) { return [l[0] + x0, l[1] + y0, l[2] + x0, l[3] + y0]; }).filter(dentroJ),
+                       cortes: d.cortes.filter(function (c) { return c.fechado; }).map(function (c) { return c.pts.map(function (p) { return [p[0] + x0, p[1] + y0]; }); }) };
+            },
+            ultimo: function () { return pr.ultRevest || null; },
+            ctx: function () { return ctxPintar(estado()); }
+          },
+          /* P4: as opções das ferramentas novas (distância do deslocamento, junta, fator, material, composição, barrado; no Pintar: receita do volume e altura) */
           p4: function (o) {
-            var K = ["desl", "deslCopia", "juntaModo", "fator", "material", "codigo", "barrado"];
-            if (o) K.forEach(function (k) { if (o[k] != null) pr.p4[k] = o[k]; });
+            var K = ["desl", "deslCopia", "juntaModo", "fator", "material", "codigo", "barrado", "rev", "ate", "de"];
+            if (o) K.forEach(function (k) { if (o[k] != null || (o.hasOwnProperty(k) && (k === "rev" || k === "ate" || k === "de"))) pr.p4[k] = o[k]; });
+            if (o) real.chave = "";
             pintarOpcoes();
             var r = {}; K.forEach(function (k) { r[k] = pr.p4[k]; }); r.passo = pr.passo; r.pinturas3d = pintGrp.children.length;
             return r;

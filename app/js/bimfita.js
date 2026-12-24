@@ -320,9 +320,10 @@
   ];
   var GRANDES_ESTRUTURA = { "pilar": 1, "viga": 1, "conc-sugerir": 1, "conc-prelancar": 1, "conc-calcular": 1, "estrutural": 1 };
   var ABA_ACABAMENTOS = [
+    /* 24/12/2026: a aba das bolas (js/bimrevestui.js) e o Pintar abrem a fila: revestir a parede pronta é o que mais se faz aqui */
+    { nome: "Pintar e revestir", ids: ["revestimentos", "pintar-face", "dividir-face", "remover-pintura"] },
     { nome: "Camadas e padrões", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },
     { nome: "Piso e revestimento", ids: ["paginar-piso", "paginar-parede", "pranchas-paginacao", "rodape-acab"] },
-    { nome: "Pintar", ids: ["pintar-face", "dividir-face", "remover-pintura"] },
     /* rodada 8 (12/12/2026): o interior pronto mora aqui — o teto (Forro, saiu da Cobertura), os móveis (Mobiliário) e as bancadas de
        pedra (Marmoraria), as duas da Arquitetura. Nenhum id, ação ou atalho mudou. */
     { nome: "Forro", ids: ["forro", "cob-sanca", "cob-forro-estrutura", "cob-luminarias"] },
@@ -1014,6 +1015,7 @@
       var itens = [{ tit: str(cm.rotulo).replace(/\s*\n\s*/g, " ") }].concat(arr(cm.itens).map(function (it) {
         var d = r.disponibilidade(it.id), tec = self.tecla(it.id);
         return { id: it.id, rot: str(it.rotulo).replace(/\s*\n\s*/g, " "), dir: tec || "", check: it.tipo === "alterna" ? r.ativo(it.id) : null,
+          off: d.ok || d.emBreve ? "" : d.motivo,
           fn: function () { self._exec(it.id); } };
       }));
       this._abrirMenu(this._ancora(id), itens, "grupo");
@@ -1429,7 +1431,9 @@
         if (it.check != null) bt.setAttribute("aria-checked", it.check ? "true" : "false");
         if (it.id) bt.setAttribute("data-fx-op", it.id);
         bt.innerHTML = (it.check != null ? '<span class="fx-check">' + (it.check ? "✓" : "") + "</span>" : "") + (it.ico ? ico(it.ico, 14) : "") + "<span>" + esc(it.rot) + "</span>" + (it.dir ? '<span class="fx-dir">' + esc(it.dir) + "</span>" : "");
-        bt.onclick = function (ev) { if (ev) ev.stopPropagation(); if (!it.manter) self._fecharMenu(); try { it.fn(); } catch (e) {} };
+        /* item que não dá para usar: meio transparente, com o motivo; `aria-disabled` (e não `disabled`) para o menu continuar aberto e o balão explicar */
+        if (it.off) { bt.setAttribute("aria-disabled", "true"); bt.setAttribute("data-motivo", it.off); bt.title = it.off; }
+        bt.onclick = function (ev) { if (ev) ev.stopPropagation(); if (it.off) return; if (!it.manter) self._fecharMenu(); try { it.fn(); } catch (e) {} };
         m.appendChild(bt);
       });
       d.body.appendChild(m);
@@ -1766,7 +1770,7 @@
         ".fx-tt-motivo{margin-top:6px;color:var(--rv-tx-fraco,#6a6a6a)}.fx-tt-pe{margin-top:6px;padding-top:5px;border-top:1px solid var(--rv-linha,#d4d4d4);color:var(--rv-tx-fraco,#6a6a6a)}",
         ".bim-revit[data-fx-ctx=\"1\"] .rv-abas [data-rv-aba=\"modificar\"]{box-shadow:inset 0 -3px 0 var(--verde,#2e9d5b);font-weight:600}",
         ".bim-revit .rv-painel[data-fx-ctx-painel] {background:color-mix(in srgb, var(--verde,#2e9d5b) 9%, transparent)}",
-        ".bim-revit[data-fx-linhas-finas=\"1\"] .bim-tela svg:not(.ic-svg) *:not(text):not(tspan){stroke-width:1px !important;vector-effect:non-scaling-stroke}",
+        ".bim-revit[data-fx-linhas-finas=\"1\"] .bim-tela svg:not(.ic-svg):not(.dl-svg) *:not(text):not(tspan){stroke-width:1px !important;vector-effect:non-scaling-stroke}",
         ".bim-revit[data-fx-sem-nav=\"1\"] .rv-nav,.bim-revit[data-fx-sem-nav=\"1\"] .rv-split-h,.bim-revit[data-fx-sem-props=\"1\"] .rv-props,.bim-revit[data-fx-sem-props=\"1\"] .rv-split-h{display:none !important}",
         ".bim-revit[data-fx-sem-props=\"1\"] .rv-nav,.bim-revit[data-fx-sem-nav=\"1\"] .rv-props{flex:1 1 auto !important;height:auto !important}",
         ".bim-revit[data-fx-sem-status=\"1\"] .rv-status{display:none !important}",

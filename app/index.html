@@ -60,6 +60,7 @@
   <link rel="stylesheet" href="css/cplpro.css">
   <link rel="stylesheet" href="css/bim-revit.css">
   <link rel="stylesheet" href="css/bimprecisao.css">
+  <link rel="stylesheet" href="css/bim-revest.css">
   <!-- PLANTA: barra de opções da ferramenta (sob a fita) e a prévia de modelar na planta baixa — só com a prévia do modelador -->
   <link rel="stylesheet" href="css/bimbarraopcoes.css">
   <link rel="stylesheet" href="css/metalcriar.css">
@@ -75,6 +76,8 @@
   <link rel="stylesheet" href="css/bim-fino.css">
   <!-- camada do especialista de interface do BIM (medida por tools/auditar-visual-bim.js): a ÚLTIMA do BIM -->
   <link rel="stylesheet" href="css/bim-estudio.css">
+  <!-- a árvore do Navegador de projeto (linhas, [+]/[−], cores da situação): depois da pele, que define as cores de base -->
+  <link rel="stylesheet" href="css/bimnavegador.css">
 </head>
 <body>
   <div class="app">
@@ -181,6 +184,8 @@
   <!-- JANELAS (16/11/2026): gerenciador único de janela flutuante — arrastar, minimizar, maximizar, destacar (js/janflut.js) -->
   <script src="js/janflut.js"></script>
   <script src="js/ui.js"></script>
+  <!-- o motivo do botão apagado aparece no clique (24/12/2026), no sistema inteiro -->
+  <script src="js/indisponivel.js"></script>
   <!-- 21/11/2026: fundo decorativo de estrutura metálica atrás da barra de progresso do cálculo (SVG + CSS, sem animação com reduzir movimento) -->
   <script src="js/fundometal.js"></script>
   <script src="js/progresso.js"></script>   <!-- BARRA DE PROGRESSO GLOBAL (UI.progresso): toda espera mostra progresso -->
@@ -447,6 +452,15 @@
   <script src="js/bimprecisaoui.js"></script>
   <!-- ACABAMENTO VISUAL (19/10/2026): catálogo de cor e textura por nome de acabamento (fachada e pisos); lido pelo js/bimpintar.js e pelo js/bim.js -->
   <script src="js/bimacabvis.js"></script>
+  <!-- REVESTIMENTO COM VOLUME (24/12/2026): pedra por pedra, ripado, tijolinho, placas 3D e grama de muro como aplicação da face, com altura e contorno próprios
+       (motores puros): o desenho das peças, o contorno delimitado e onde cada aplicação vai no modelo; lidos pelo js/bimpintar.js, js/bim.js e js/orcmodelo.js -->
+  <script src="js/bimrevest.js"></script>
+  <script src="js/bimdelimita.js"></script>
+  <script src="js/bimrevestcena.js"></script>
+  <script src="js/bimrevest3d.js"></script>   <!-- a malha pronta na cena do 3D: material, cache e a fila que monta sem travar a tela -->
+  <script src="js/bimaplicar.js"></script>   <!-- onde o revestimento vai (face da parede, piso do cômodo), quantos m² cobre e a op que grava: a ferramenta Pintar, a bola arrastada e a barrinha usam esta conta -->
+  <script src="js/bimrevestui.js"></script>   <!-- a aba Revestimentos: as texturas em bolas que se puxam até a parede -->
+  <script src="js/bimdelimitaui.js"></script>   <!-- a aba de delimitar: a parede de frente com a textura e as ferramentas de desenho (retas, arco, curva, círculo, altura) -->
   <!-- P4: pintar e dividir face (motor puro; aplica as ops pintar/removerPintura/dividirFace no replay do js/bimedit.js) -->
   <script src="js/bimpintar.js"></script>
   <!-- EMBREVE (09/10/2026): plano de trabalho e graute/armadura da alvenaria estrutural (motores puros; o graute é extensão do replay do js/bimedit.js) e a tela dos três comandos que saíram do "em breve" -->
@@ -1048,9 +1062,12 @@
   <template data-grupo="bim">
   <!-- DISCIPLINAS do modelador (09/10/2026): registro, cor e o mapa comando → disciplina; a fita pergunta aqui o que mostrar -->
   <script src="js/bimdisciplinas.js"></script>
+  <!-- QUANDO A FERRAMENTA NÃO DÁ PARA USAR e por quê (24/12/2026): motor puro que a fita consulta -->
+  <script src="js/bimdisponivel.js"></script>
   <script src="js/bimribbon.js"></script>
   <!-- P6: registro de ramos do Navegador de projeto (cada módulo registra o seu; o gestao.js só aplica) — antes de quem registra -->
   <script src="js/bimnavegador.js"></script>
+  <script src="js/bimnavegadorui.js"></script>   <!-- a ÁRVORE do Navegador (24/12/2026): linhas de ligação, [+]/[−], cores por situação, fechar e ocultar -->
   <script src="js/bimcmd.js"></script>
   <script src="js/iconesbim.js"></script>   <!-- os ícones COLORIDOS do modelador e a marca NativBIM (23/12/2026): antes da casca, que já desenha com eles -->
   <script src="js/bimshell.js"></script>
@@ -1620,6 +1637,7 @@
   </template>
   <template data-grupo="bim">
   <script src="js/iamodelar.js"></script>
+  <script src="js/bimcubologo.js"></script>   <!-- CUBO DE VISTAS COM O LOGO DO NATIVBIM (24/12/2026): o motor do desenho (pilar de vidro, viga colorida, pilar branco; FRENTE/DIREITA/FUNDOS/ESQUERDA/TOPO/BASE); as zonas de clique e o giro ficam no criarViewCube do js/bim.js -->
   <script src="js/bimmesa.js"></script>
   </template>
   <template data-grupo="nucleo">

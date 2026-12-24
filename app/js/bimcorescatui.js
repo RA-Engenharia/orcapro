@@ -52,7 +52,7 @@
       var P = global.Bim2D;
       if (P && P.ehVista2d && P.ehVista2d(id)) return "2d";
       var v = null; try { v = this._G && this._G._bimVxAchar ? this._G._bimVxAchar(id) : null; } catch (e) { v = null; }
-      if (v && (v.tipo === "folha" || v.tipo === "2d")) return "outra";
+      if (v && (v.tipo === "folha" || v.tipo === "2d" || v.tipo === "delim")) return "outra";
       return "3d";
     },
     /* a chave da vista no motor: a {3D}, cada vista 3D extra ("v1"…) e cada vista 2D têm a sua */

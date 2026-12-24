@@ -70,6 +70,9 @@
 .d2-vista-tela[data-pm-ferr] { cursor: crosshair; }
 .pm-elastico { fill: none; stroke: var(--d2-sel); stroke-width: 1.5; }
 .pm-faixa { fill: var(--d2-sel); fill-opacity: .12; stroke: var(--d2-sel); stroke-width: 1; stroke-dasharray: 4 3; }
+/* a parede sendo puxada: o núcleo destacado dentro da faixa e a linha por onde ela é puxada (Espaço troca) */
+.pm-nucleo { fill: var(--d2-sel); fill-opacity: .16; stroke: var(--d2-sel); stroke-width: 1; }
+.pm-puxa { fill: none; stroke: var(--d2-sel); stroke-width: 3; }
 .pm-fecho { fill: none; stroke: var(--d2-sel); stroke-width: 1; stroke-dasharray: 3 4; }
 .pm-forma { fill: none; stroke: var(--d2-sel); stroke-width: 1.5; stroke-dasharray: 6 3; }
 /* o ÍMÃ do traço à mão (js/hidsugestao.js): a rota sugerida, tracejada, na cor do sistema (a cor vem no style) */
@@ -127,6 +130,10 @@
   position: fixed; z-index: 80; min-width: 210px; max-width: 280px; padding: 8px 10px;
   border: 1px solid var(--rv-linha-forte); border-radius: 4px; background: var(--rv-painel-bg);
   color: var(--rv-painel-tx); box-shadow: 0 -6px 18px var(--rv-sombra); font-size: var(--t-micro); white-space: normal;
+}
+.bbs-etq {
+  position: fixed; z-index: 81; pointer-events: none; padding: 3px 8px; border-radius: 4px; white-space: nowrap;
+  background: var(--rv-painel-bg); color: var(--rv-painel-tx); border: 1px solid var(--rv-linha-forte); box-shadow: 0 2px 8px var(--rv-sombra); font-size: var(--t-micro); font-weight: var(--p-forte);
 }
 .bbs-pop-tit { display: flex; align-items: center; justify-content: space-between; font-weight: var(--p-forte); margin-bottom: 4px; }
 .bbs-tecla { font-weight: var(--p-medio); font-size: var(--t-mini); padding: 0 4px; border: 1px solid var(--rv-linha-forte); border-radius: 3px; color: var(--rv-tx-fraco); }

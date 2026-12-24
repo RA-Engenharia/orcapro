@@ -63,7 +63,7 @@
                   mover: "Mover", copiar: "Copiar", espelhar: "Espelhar", girar: "Girar", matriz: "Matriz", cota: "Cota", apagar: "Apagar",
                   anotar: "Anotar", ambiente: "Ambiente", separador: "Separador de ambiente", extrusao: "Extrusão", revolucao: "Revolução",
                   varredura: "Varredura", unir: "Unir", subtrair: "Subtrair", empurrar: "Empurrar/puxar", volprops: "Propriedades do volume",
-                  telhado: "Telhado", fundacao: "Fundação" };
+                  telhado: "Telhado", fundacao: "Fundação", "met-pronta-colocar": "Peça pronta" };
   var VOL = { extrusao: 1, revolucao: 1, varredura: 1, unir: 1, subtrair: 1, empurrar: 1, volprops: 1 };
 
   function fin(v) { return typeof v === "number" && isFinite(v); }
@@ -313,7 +313,8 @@
       if (o.traco) TRACO[sub] = 1; else delete TRACO[sub];
       return true;
     },
-    rotulo: function (sub) { return ROTULOS[sub] || (sub ? String(sub) : ""); },
+    /* sem nome próprio na tabela, o código da ferramenta vira texto de gente: "remover-pintura" aparece como "Remover pintura" */
+    rotulo: function (sub) { var t = sub ? String(sub) : ""; return ROTULOS[sub] || t.charAt(0).toUpperCase() + t.slice(1).replace(/-/g, " "); },
     textoInc: function (inc) { return inc && inc.length ? inc.map(function (g) { return g + "°"; }).join(" ") : "livre"; },
     fmtAng: fmtAng
   };

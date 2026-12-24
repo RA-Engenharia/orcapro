@@ -61,6 +61,10 @@
     { id: "metais", rotulo: "Metais" },
     { id: "outros", rotulo: "Outros" }
   ];
+  /* REVESTIMENTO COM VOLUME (24/12/2026, js/bimrevest.js): pedra por pedra, ripado, tijolinho, placas 3D e grama de muro. Entram DEPOIS dos de antes
+     (a ordem das abas que a pessoa conhece não muda) */
+  function RV() { return dep("BimRevest", "./bimrevest.js"); }
+  arr(RV() && RV().GRUPOS).forEach(function (g) { GRUPOS.push({ id: g.id, rotulo: g.rotulo || g.nome }); });
   var ROT_GRUPO = {}, ORD_GRUPO = {};
   GRUPOS.forEach(function (g, i) { ROT_GRUPO[g.id] = g.rotulo; ORD_GRUPO[g.id] = i; });
 
@@ -225,8 +229,18 @@
         out.push(nova(par[0], d[0], d[1], d[2], d[3], d[4], d[5], cp));
       });
     });
-    return out;
+    return out.concat(comVolume());
   }
+  /* o item com volume: leva a receita (`rev`) que o 3D desenha peça por peça. Sem composição: é "a orçar", nunca uma parecida */
+  function comVolume() {
+    var R = RV(); if (!R) return [];
+    return R.ITENS.map(function (r) {
+      /* ⚠ o prefixo "rv-": o tijolinho palha liso e o com volume têm o mesmo id de origem, e sem ele um escondia o outro no porId */
+      var t = nova(r.grupo, "rv-" + r.id, r.nome, R.corMedia(r), r.rev.slug || "", r.rev.rug == null ? 0.85 : r.rev.rug, 0, { sub: r.sub, busca: r.nome + " " + (r.sub || "") + " volume relevo 3d revestimento", pad: PAD_REV[r.grupo] || "liso" });
+      t.rev = R.revDe(r); t.idRev = r.id; t.volume = true; return t;
+    });
+  }
+  var PAD_REV = { "rev-pedra": "veio", "rev-madeira": "madeira", "rev-tijolo": "tijolo", "rev-placa": "grade60", "rev-verde": "linho" };
   /* os materiais de antes: BimPintar.MATERIAIS (8) + os da fachada/metal já empurrados lá pelo js/bimpintar.js (e a cor/textura do catálogo visual) */
   function antigos() {
     var P = PT(), V = AV(), out = [];
@@ -262,6 +276,15 @@
     porNome: function (texto) { this.itens(); return _porNome[norm(texto)] || null; },
     porId: function (id) { this.itens(); return _porId[id] || null; },
     grupoItens: function (grupoId) { return this.itens().filter(function (t) { return t.grupoId === grupoId; }); },
+    /* a foto da bola em img/revest (tools/gerar-bolas-revest.js): cada volume e cada material com a dele; as tintas dividem a película neutra
+       `_liso`/`_rugoso`, que o CSS põe por cima da cor do item (216 tintas não precisam de 216 fotos) */
+    bolaDe: function (t) {
+      if (!t) return "";
+      if (t.volume) return "v-" + t.idRev;
+      if (t.antigo && t.slug && t.slug !== "pintura_lisa") return "a-" + t.id.replace(/^pintura:/, "");
+      if (t.antigo || t.grupoId === "tintas") return /textura|grafiato|reboco|chapisco/i.test(t.nome) ? "_rugoso" : "_liso";
+      return t.idVis.replace(/^pc-/, "l-");
+    },
     contagem: function () {
       var por = {}, tot = 0;
       this.itens().forEach(function (t) { por[t.grupoId] = (por[t.grupoId] || 0) + 1; tot++; });
@@ -278,7 +301,7 @@
       });
     },
     /* o que o 'pintar' grava ao escolher o item: o nome e a composição (quando há) */
-    opcoesDe: function (t) { return { material: t.material, codigo: t.codigo || "" }; },
+    opcoesDe: function (t) { var o = { material: t.material, codigo: t.codigo || "" }; if (t.rev) o.rev = t.rev; return o; },
     /* o serviço do orçamento para o nome gravado na face: { servico, aOrcar } ou null (material de antes ou digitado) */
     servicoDe: function (material) {
       var t = this.porNome(material); if (!t || t.antigo) return null;

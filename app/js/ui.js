@@ -2209,8 +2209,8 @@
           UI._celulasCatSub(_lay, _catX && _catX.porEtapa[ei]) +
           '<td class="num">' + Util.fmtMoeda(se.precoVenda) + '</td>' +
           '<td class="right"><div class="acoes">' +
-          '<button class="btn sm ico" data-mover-etapa="' + e.id + '|-1"' + (ei === 0 ? ' disabled' : '') + ' title="Subir etapa">▲</button>' +
-          '<button class="btn sm ico" data-mover-etapa="' + e.id + '|1"' + (ei === nEtapas - 1 ? ' disabled' : '') + ' title="Descer etapa">▼</button>' +
+          '<button class="btn sm ico" data-mover-etapa="' + e.id + '|-1"' + (ei === 0 ? ' disabled title="Já é a primeira etapa."' : ' title="Subir etapa"') + '>▲</button>' +
+          '<button class="btn sm ico" data-mover-etapa="' + e.id + '|1"' + (ei === nEtapas - 1 ? ' disabled title="Já é a última etapa."' : ' title="Descer etapa"') + '>▼</button>' +
           '<button class="btn sm" data-add-item="' + e.id + '">+ Item</button>' +
           (typeof MorUI !== 'undefined' ? MorUI.botaoEtapa(e) : '') +
           '<button class="btn sm" data-add-sub="' + e.id + '" title="Dividir esta etapa em sub etapas (ex.: 1.1 Canteiro de Obras)">+ Sub etapa</button>' +
@@ -2331,8 +2331,8 @@
             '<td class="right pl-w1"><div class="acoes">' +
               // ▲▼ andam DENTRO do grupo: subir o 1º item de uma sub etapa o
               // arrancaria dela e a numeração sairia 1.1.1, 1.2, 1.1.2.
-              '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|-1"' + (posNoGrupo === 0 ? ' disabled' : '') + ' title="Subir item">▲</button>' +
-              '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|1"' + (posNoGrupo === tamGrupo - 1 ? ' disabled' : '') + ' title="Descer item">▼</button>' +
+              '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|-1"' + (posNoGrupo === 0 ? ' disabled title="Já é o primeiro item do grupo."' : ' title="Subir item"') + '>▲</button>' +
+              '<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|1"' + (posNoGrupo === tamGrupo - 1 ? ' disabled title="Já é o último item do grupo."' : ' title="Descer item"') + '>▼</button>' +
               ((orc.bdiDiferenciado && Util.num(orc.bdiDiferenciado.percentual) > 0) || it.bdiDiferenciado === true
                 ? '<button class="btn sm ico" data-bdi-dif="' + e.id + '|' + it.id + '" aria-pressed="' + (it.bdiDiferenciado === true ? 'true' : 'false') + '" title="' + (it.bdiDiferenciado === true ? 'Usa o BDI diferenciado (fornecimento). Clique para voltar ao BDI geral.' : 'Usar o BDI diferenciado (fornecimento de materiais e equipamentos) neste item.') + '"' + (it.bdiDiferenciado === true ? ' style="font-weight:700;color:#0f766e"' : '') + '>BDI</button>' : '') +
               (_subs.length ? '<select class="cell sel-sub" data-item-sub="' + e.id + '|' + it.id + '" title="Mover este item para outro grupo da etapa">' +
@@ -2385,8 +2385,8 @@
             UI._celulasCatSub(_lay, _catX && _catX.porSub[sx.id]) +
             '<td class="num">' + Util.fmtMoeda(g.precoTotal) + '</td>' +
             '<td class="right"><div class="acoes">' +
-            '<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|-1"' + (si === 0 ? ' disabled' : '') + ' title="Subir sub etapa">▲</button>' +
-            '<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|1"' + (si === _subs.length - 1 ? ' disabled' : '') + ' title="Descer sub etapa">▼</button>' +
+            '<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|-1"' + (si === 0 ? ' disabled title="Já é a primeira sub etapa."' : ' title="Subir sub etapa"') + '>▲</button>' +
+            '<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|1"' + (si === _subs.length - 1 ? ' disabled title="Já é a última sub etapa."' : ' title="Descer sub etapa"') + '>▼</button>' +
             '<button class="btn sm" data-add-item="' + e.id + '|' + sx.id + '">+ Item</button>' +
             '<button class="btn sm ico" data-edit-sub="' + e.id + '|' + sx.id + '" title="Renomear sub etapa">' + (typeof Icones !== 'undefined' ? Icones.get('editar', 15) : '') + '</button>' +
             '<button class="btn sm ico danger" data-del-sub="' + e.id + '|' + sx.id + '" title="Remover sub etapa (os itens voltam para a etapa)">' + (typeof Icones !== 'undefined' ? Icones.get('fechar', 15) : '') + '</button></div></td></tr>';

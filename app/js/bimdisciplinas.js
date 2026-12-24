@@ -169,7 +169,7 @@
     "familia-bloco", "modular", "junta", "paginar-alvenaria", "elevacoes", "alvenaria-assentada", "blocok", "conferir-modulacao", "peso-alvenaria",
     /* acabamentos */
     "parede-cebola", "presets-acabamento", "aplicar-ambiente", "paginar-piso", "paginar-parede", "pranchas-paginacao",
-    "pintar-face", "dividir-face", "remover-pintura"
+    "revestimentos", "pintar-face", "dividir-face", "remover-pintura"
   ]);
   /* massa e terreno (js/bimterrenoui.js): do civil e da infraestrutura (INF-0) */
   def(["civil", "infra"], [

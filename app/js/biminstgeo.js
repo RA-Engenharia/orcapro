@@ -479,6 +479,8 @@
   var PAPEL = {
     latao: { cor: "#C9A44C", rug: 0.3, met: 1, verniz: 0, nome: "latão" },
     bronze: { cor: "#8A5634", rug: 0.8, met: 0.45, verniz: 0, nome: "bronze fundido (corpo da base Deca, superfície áspera)" },
+    latao_fundido: { cor: "#94703E", rug: 0.6, met: 0.75, verniz: 0, nome: "latão fundido (corpo do registro, superfície jateada)" },
+    volantePreto: { cor: "#1B1C1E", rug: 0.32, met: 0, verniz: 0.5, env: 0.7, nome: "volante preto do registro de pressão (Docol)" },
     porca: { cor: "#3B3632", rug: 0.6, met: 0.3, verniz: 0, nome: "porca do castelo (escura)" },
     cromado: { cor: "#F2F4F6", rug: 0.3, met: 0.85, verniz: 0, nome: "cromado" },   /* LOTE 3-5: rug 0,1 / met 1 espelhava o chão escuro do ambiente e o cromado saía PRETO no print; rug 0,3 / met 0,85 = cromado polido com o reflexo difuso */
     laranja: { cor: "#E8891C", rug: 0.5, met: 0, verniz: 0.1, env: 0.5, nome: "alavanca borboleta laranja do registro de esfera (PVC)" },
@@ -2058,8 +2060,10 @@
        produto — corpo, porcas de união, bolsas e a BORBOLETA laranja. Com a família medida (DN 20, 25, 32, 60) vale a medida; nos outros DN a forma paramétrica, a conferir. */
     if (a.acessorio === "registro_esfera" && !/^(aco|inox|cobre)/.test(a.material || "")) { var rE = o.semProduto ? null : registroProduto(a, o, C, d, fr); return rE || registroEsfera(a, o, C, d, fr, de); }
     if (a.acessorio === "registro_gaveta" && a.variante === "bruto" && !a.base && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "")) return registroGavetaVolante(a, o, C, d, fr, de);
-    if ((a.acessorio === "registro_gaveta" || a.acessorio === "registro_pressao") && a.variante === "bruto" && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "")) return registroBaseDeca(a, o, C, d, fr, de);
-    var rP = o.semProduto ? null : registroProduto(a, o, C, d, fr); if (rP) return rP;
+    if ((a.acessorio === "registro_gaveta" || a.acessorio === "registro_pressao") && a.variante === "bruto" && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || ""))
+      return registroDocol(a.acessorio === "registro_gaveta" ? "gaveta_base" : (a.base ? "pressao_base" : "pressao_volante"), a, o, C, d, fr);
+    var baseDocol = (a.acessorio === "registro_gaveta" || a.acessorio === "registro_pressao") && a.variante === "acabamento" && !o.semProduto && !/^(aco|inox|cobre)/.test(a.material || "");
+    var rP = o.semProduto ? null : registroProduto(a, o, C, d, fr); if (rP) return baseDocol ? comBaseDocol(rP, a, o, C, d, fr) : rP;
     var latao = /latao|bronze/.test(a.varMaterial || "") || a.variante === "bruto" || a.variante === "acabamento" || a.acessorio === "registro_gaveta" || a.acessorio === "valvula_retencao";
     /* RODADA 3 da bancada (18/10/2026): no tubo PLÁSTICO (PVC soldável, CPVC, PPR) o registro é o de PVC soldável da
        referência: corpo plástico com as bolsas soldáveis nas pontas, porcas sextavadas, castelo de PVC e a haste com a
@@ -2138,7 +2142,8 @@
     }
     if (mv.idx.length) partes.push(cascaSaida(mv, latao ? "volante" : "corpo"));
     if (mk.idx.length) partes.push(cascaSaida(mk, "cromado"));
-    return { partes: partes, frente: fr, aConferir: true, cotas: rc0 ? { corpo: rc0.corpo, altura: rc0.altura, origem: "catalogo", fonte: fonte(rc0.f, rc0.pag), aConferir: "canopla, volante e degraus do castelo (não cotados na ficha da base)" } : null };
+    var rA = { partes: partes, frente: fr, aConferir: true, cotas: rc0 ? { corpo: rc0.corpo, altura: rc0.altura, origem: "catalogo", fonte: fonte(rc0.f, rc0.pag), aConferir: "canopla, volante e degraus do castelo (não cotados na ficha da base)" } : null };
+    return baseDocol ? comBaseDocol(rA, a, o, C, d, fr) : rA;
   }
 
   /* ⚠ AS BASES DECA (14/11/2026 — o Rogério mandou as fotos e as fichas: base de registro de GAVETA 3/4" 4509.202 e base de registro de
@@ -2184,11 +2189,12 @@
      peça da foto (img/hid-fotos/docol-registro-gaveta-bruto.jpg): Docol, Catálogo Geral, pág. 237, Registro de Gaveta ABNT. Letras do desenho (mm):
      A Ø do volante · B face a face · C altura total (fundo do corpo ao topo do volante) · D fundo do corpo ao topo do colar · H eixo do tubo ao topo do
      volante. Raio da ponta = C − H. Degraus do castelo, porcas e volante: medidos no desenho da ficha, em fração da cota.
-     ⚠ a base de EMBUTIR (registroBaseDeca) continua para quem pede a.base (família "acionamento restrito") — não apagar. */
+     ⚠ a base de EMBUTIR (registroDocol, "gaveta_base") continua para quem pede a.base (família "acionamento restrito") — não apagar. */
   var GAVETA_DOCOL = {   // hid:ok cotas da ficha Docol (mm) — produto, não norma
     20: { A: 47, B: 44, C: 84, D: 43, H: 70.1 }, 25: { A: 47, B: 47, C: 96, D: 50, H: 79.7 }, 32: { A: 61, B: 58, C: 117, D: 66, H: 95 },
     40: { A: 70.4, B: 66.2, C: 136.5, D: 80.7, H: 109.8 }, 50: { A: 70.4, B: 66, C: 145, D: 90, H: 115 }, 60: { A: 70.4, B: 77, C: 172.9, D: 111, H: 136.9 }
   };
+  var ROSCA_INT = { 20: 9.4, 25: 12, 32: 15.1, 40: 19.5, 50: 22.4, 60: 28.2 };   // hid:ok raio interno da rosca (mm), NBR ISO 7-1: 1/2", 3/4", 1", 1 1/4", 1 1/2", 2"
   function achata(m, i0, C, eixo, f) {   /* estica a malha (a partir do vértice i0) ao longo de `eixo` pelo fator f: o corpo da gaveta é oval, não redondo */
     for (var i = i0; i < m.pos.length; i += 3) {
       var h = (m.pos[i] - C[0]) * eixo[0] + (m.pos[i + 1] - C[1]) * eixo[1] + (m.pos[i + 2] - C[2]) * eixo[2], n = [m.nrm[i], m.nrm[i + 1], m.nrm[i + 2]], hn = dot(n, eixo), k;
@@ -2196,12 +2202,13 @@
       n = nrmz(n); m.nrm[i] = n[0]; m.nrm[i + 1] = n[1]; m.nrm[i + 2] = n[2];
     }
   }
-  function volanteGomos(m, C, eixo, R, r, sR, sr, gomos) {   /* aro do volante com os gomos da foto: o raio ondula, a seção é redonda */
+  function volanteGomos(m, C, eixo, R, r, sR, sr, gomos, onda, kv) {   /* aro do volante com os gomos da foto: o raio ondula (`onda`, fração); a seção é redonda ou oval (`kv` = altura / largura) */
+    onda = onda || 0.055; kv = kv || 1;
     var u = perp(eixo), w = cross(eixo, u), ids = [];
     m.abrir();
     for (var i = 0; i < sR; i++) {
-      var t = 2 * Math.PI * i / sR, dR = add(mul(u, Math.cos(t)), mul(w, Math.sin(t))), Ri = R * (1 - 0.055 * (1 - Math.cos(gomos * t)) / 2), cen = add(C, mul(dR, Ri)), linha = [];
-      for (var j = 0; j < sr; j++) { var b = 2 * Math.PI * j / sr, nn = add(mul(dR, Math.cos(b)), mul(eixo, Math.sin(b))); linha.push(m.v(add(cen, mul(nn, r)), nn)); }
+      var t = 2 * Math.PI * i / sR, dR = add(mul(u, Math.cos(t)), mul(w, Math.sin(t))), Ri = R * (1 - onda * (1 - Math.cos(gomos * t)) / 2), cen = add(C, mul(dR, Ri)), linha = [];
+      for (var j = 0; j < sr; j++) { var b = 2 * Math.PI * j / sr, cb = Math.cos(b), sb = Math.sin(b); linha.push(m.v(add(cen, add(mul(dR, cb * r), mul(eixo, sb * r * kv))), nrmz(add(mul(dR, cb), mul(eixo, sb / kv))))); }
       ids.push(linha);
     }
     for (var i2 = 0; i2 < sR; i2++) for (var j2 = 0; j2 < sr; j2++) { var P = ids[i2], Q = ids[(i2 + 1) % sR], j3 = (j2 + 1) % sr; m.t(P[j2], Q[j2], P[j3]); m.t(P[j3], Q[j2], Q[j3]); }
@@ -2212,14 +2219,14 @@
     Object.keys(GAVETA_DOCOL).forEach(function (q) { if (k == null && +q >= dn - 0.5) k = +q; });
     if (k == null) { k = 60; e = dn / 60; }   /* DN 75 para cima não está na ficha: o de 60 na escala do tubo, a conferir */
     K = {}; for (x in GAVETA_DOCOL[k]) K[x] = GAVETA_DOCOL[k][x] * e;
-    var longe = o.lod === "longe", segs = longe ? 10 : 24, m = new Malha(), mv = new Malha(), ma = new Malha(), zz = cross(d, fr);
+    var longe = o.lod === "longe", segs = longe ? 10 : 24, m = new Malha(), mu = new Malha(), mv = new Malha(), ma = new Malha(), zz = cross(d, fr);   /* m = fundido, mu = usinado */
     var Lff = num(a.comprimento, 0) > 0 ? num(a.comprimento, 0) / MM : K.B, B = Math.min(K.B, Lff), h = B / 2, rE = K.C - K.H, Lp = B * 0.15, topo = K.D - rE, S = K.H - topo, i0;
     function eixoFr(z) { return add(C, mul(fr, z * MM)); }
     function rev(ml, z0, pf, n) { varrer(ml, reta(eixoFr(z0), fr), escala(pf), n || segs, false); }
     /* as pontas roscadas: aro de 8 faces (a peça fundida), a boca escura da rosca e o pescoço até o corpo */
     [1, -1].forEach(function (sg) {
       var F = add(C, mul(d, sg * h * MM)), dIn = mul(d, -sg);
-      varrer(m, reta(F, dIn), escala([[0, 0], [0, rE * 0.99], [0.8, rE * 1.05], [Lp - 0.8, rE * 1.05], [Lp, rE * 0.98], [Lp, 0]]), 8, false);
+      bolsaRoscada(m, mu, F, dIn, rE, Lp, (K.rI || ROSCA_INT[k] * e), segs, longe);
       varrer(m, reta(add(F, mul(dIn, (Lp - 0.3) * MM)), dIn), escala([[0, 0], [0, rE * 0.93], [h * 0.5, rE * 0.86], [h - Lp, rE * 0.84], [h - Lp, 0]]), segs, false);
     });
     /* o corpo oval da gaveta: mais largo que comprido, do fundo arredondado ao colar */
@@ -2230,57 +2237,198 @@
     achata(m, i0, C, zz, Math.max(1, Math.min(1.3, rE * 1.04 / rb)));
     /* castelo: a porca sextavada da tampa, o pescoço, a porca do engaxetamento e a haste */
     var y = function (f) { return topo + S * f; };
-    rev(m, y(0.06) - 0.2, [[0, 0], [0, B * 0.285], [S * 0.1, B * 0.285], [S * 0.12, B * 0.25], [S * 0.12, 0]], 6);
+    facetado(m, eixoFr(y(0.06) - 0.2), fr, [[0, 0], [0, B * 0.285], [S * 0.1, B * 0.285], [S * 0.12, B * 0.25], [S * 0.12, 0]], 6, 0);
     rev(m, y(0.18) - 0.2, [[0, 0], [0, B * 0.185], [S * 0.075 + 0.4, B * 0.165], [S * 0.075 + 0.4, 0]]);
-    rev(m, y(0.255), [[0, 0], [0, B * 0.19], [S * 0.02, B * 0.215], [S * 0.19, B * 0.215], [S * 0.21, B * 0.18], [S * 0.21, 0]], 6);
-    rev(m, y(0.46), [[0, 0], [0, B * 0.085], [S * 0.2, B * 0.085], [S * 0.2, 0]], longe ? 8 : 14);
+    facetado(mu, eixoFr(y(0.255)), fr, [[0, 0], [0, B * 0.19], [S * 0.02, B * 0.215], [S * 0.19, B * 0.215], [S * 0.21, B * 0.18], [S * 0.21, 0]], 6, 0);
+    rev(mu, y(0.46), [[0, 0], [0, B * 0.085], [S * 0.2, B * 0.085], [S * 0.2, 0]], longe ? 8 : 14);
     /* o volante amarelo: cubo em copo, 6 raios que sobem e o aro com gomos; a porca da haste no meio */
     var ra = K.A * 0.066, Ra = K.A / 2 - ra, zA = K.H - ra, zC = y(0.64);
     rev(mv, zC, [[0, 0], [0, B * 0.13], [S * 0.04, B * 0.155], [S * 0.2, B * 0.17], [S * 0.26, B * 0.15], [S * 0.26, 0]], longe ? 8 : 18);
-    volanteGomos(mv, eixoFr(zA), fr, Ra * MM, ra * MM, longe ? 14 : 48, longe ? 5 : 10, 6);
+    volanteGomos(mv, eixoFr(zA), fr, Ra * MM, ra * MM, longe ? 16 : 64, longe ? 5 : 8, 8, 0.15);
     for (var q = 0; q < 6; q++) {
-      var an = Math.PI * q / 3, u = add(mul(d, Math.cos(an)), mul(zz, Math.sin(an))), p0 = add(eixoFr(zC + S * 0.19), mul(u, B * 0.1 * MM)), p1 = add(eixoFr(zA - ra * 0.2), mul(u, Ra * MM)), v = sub(p1, p0), Lr = Math.sqrt(dot(v, v)) / MM;
+      var an = Math.PI * q / 3, u = add(mul(d, Math.cos(an)), mul(zz, Math.sin(an))), p0 = add(eixoFr(zC + S * 0.19), mul(u, B * 0.1 * MM)), p1 = add(eixoFr(zA - ra * 0.2), mul(u, Ra * 0.86 * MM)), v = sub(p1, p0), Lr = Math.sqrt(dot(v, v)) / MM;
       varrer(mv, reta(p0, nrmz(v)), escala([[0, 0], [0, ra * 1.05], [Lr * 0.6, ra * 0.72], [Lr, ra * 0.85], [Lr, 0]]), longe ? 5 : 8, false);
     }
-    rev(m, zC + S * 0.255, [[0, 0], [0, B * 0.1], [S * 0.05, B * 0.1], [S * 0.06, B * 0.08], [S * 0.06, 0]], 6);
+    facetado(mu, eixoFr(zC + S * 0.255), fr, [[0, 0], [0, B * 0.1], [S * 0.05, B * 0.1], [S * 0.06, B * 0.08], [S * 0.06, 0]], 6, 0);
     /* no PVC soldável o registro é ligado por dois ADAPTADORES CURTOS com rosca (a rede já os conta — js/biminst.js): a bolsa abraça o tubo nas duas faces */
-    if (a.material === "pvc_soldavel") {
-      var cs = cotasConexao("pvc_soldavel", "luva", a.dn), rA = cs.od / 2, Lb = Math.min(cs.pb, 30), folga = Lff / 2 - h;
-      [1, -1].forEach(function (sg) {
-        var F = add(C, mul(d, sg * (h - 0.4) * MM)), dO = mul(d, sg), n8 = Math.max(3, Math.min(7, Lb * 0.25));
-        varrer(ma, reta(F, dO), escala([[0, 0], [0, Math.min(rA * 1.12, rE * 0.97)], [n8, Math.min(rA * 1.12, rE * 0.97)], [n8 + 0.6, rA * 0.97], [folga + Lb - 3.4, rA * 0.97], [folga + Lb - 2.8, rA], [folga + Lb - 0.6, rA], [folga + Lb, rA * 0.97], [folga + Lb, 0]]), segs, false);
-      });
-    }
-    var partes = [cascaSaida(m, "latao"), cascaSaida(mv, "volanteAmarelo")];
+    if (a.material === "pvc_soldavel") adaptadoresDoRegistro(ma, C, d, a.dn, h, Lff / 2, rE, segs);
+    else niplesDoRegistro(mu, C, d, h, Lff / 2, ROSCA_INT[k] * e, segs);
+    var partes = [cascaSaida(m, "latao_fundido"), cascaSaida(mu, "latao"), cascaSaida(mv, "volanteAmarelo")];
     if (ma.idx.length) partes.push(cascaSaida(ma, "adaptador"));
     return { partes: partes, frente: fr, aConferir: e !== 1, comprimento: Lff * MM,
              cotas: { origem: "catalogo", fonte: "Docol, Catálogo Geral, pág. 237 — Registro de Gaveta ABNT", faceAFace: K.B, topoHaste: K.H, volante: K.A, corpo: 2 * rE, altura: K.C,
                       aConferir: e !== 1 ? "DN fora da ficha: proporção do DN 60" : "degraus do castelo e volante em proporção do desenho da ficha" } };
   }
-  function registroBaseDeca(a, o, C, d, fr, de) {
-    var K = BASE_DECA[a.acessorio], segs = o.lod === "longe" ? 12 : 32, mc = new Malha(), mn = new Malha(), mh = new Malha();
-    var Lff = num(a.comprimento, 0) > 0 ? num(a.comprimento, 0) / MM : K.L, h = Lff / 2, Le = Math.min(14, h * 0.5);
-    /* as pontas: sextavadas (8 faces arredondadas da peça fundida: 8 lados), a boca roscada com o anel de latão à vista */
-    [1, -1].forEach(function (sg) {
-      var F = add(C, mul(d, sg * h * MM)), dIn = mul(d, -sg), macho = K.femeaMacho && sg < 0;
-      if (macho) {   /* a ponta MACHO de latão (pressão): rosca externa à vista */
-        var pm = [[0, 0], [0, K.rEnd * 0.8]]; for (var q = 0; q < 8; q++) pm.push([q * 1.4 + 0.7, K.rEnd * 0.74], [q * 1.4 + 1.4, K.rEnd * 0.8]);
-        pm.push([Le, K.rEnd * 0.8], [Le, 0]); varrer(mh, reta(F, dIn), escala(pm), segs, false);
-      } else {
-        varrer(mc, reta(F, dIn), escala([[0, 0], [0, K.rEnd * 0.96], [1, K.rEnd], [Le - 1, K.rEnd], [Le, K.rEnd * 0.9], [Le, 0]]), 8, false);
-        varrer(mh, reta(add(F, mul(dIn, -0.3 * MM)), dIn), escala([[0, 0], [0, K.rEnd * 0.78], [0.8, K.rEnd * 0.78], [0.8, 0]]), segs, false);   /* o anel de latão da boca */
+  /* ---------- REGISTROS DOCOL: a base de embutir (gaveta e pressão) e o de pressão com volante (24/12/2026) ----------
+     O RT da RA pediu o registro de pressão e o de gaveta iguais ao catálogo. A ficha do detalhamento mostra a foto Docol e o 3D mostrava outra peça (a base Deca,
+     com a capa de proteção no lugar do latão fundido). A forma agora sai das fotos (img/hid-fotos/docol-registro-*.jpg) e as cotas das fichas do Catálogo Geral Docol:
+     pág. 225 (gaveta DocolBase), 226 (pressão DocolBase) e 240 (pressão 1.403 com volante). Letras do desenho, em mm: B face a face · C altura total · D fundo do
+     corpo ao assento do castelo · E e F fundo das roscas · H eixo ao topo · J eixo ao topo da haste. O raio de baixo do corpo é C − H.
+     O que a ficha não cota (degraus do castelo, passo dos filetes, gomos) foi medido na foto, em fração da cota: vai em aConferir. */
+  var DOCOL_REG = {   // hid:ok cotas da ficha Docol (mm) — produto, não norma
+    pressao_volante: { 20: { A: 50, B: 52, C: 91.4, D: 37.4, E: 12, F: 12, H: 76.5, rI: 9.4 }, 25: { A: 50, B: 52, C: 91.4, D: 37.4, E: 12, F: 12, H: 76.5, rI: 12 }, pag: 240, nome: "Registro de Pressão 1.403" },
+    pressao_base: { 20: { B: 61, C: 106.1, D: 52.1, E: 12, F: 12, H: 91, J: 88.5, rI: 9.4 }, 25: { B: 62, C: 107.7, D: 53.7, E: 13, F: 13, H: 90, J: 87.5, rI: 12 }, pag: 226, nome: "Registro de Pressão DocolBase" },
+    gaveta_base: { 20: { B: 48, C: 103, D: 49, E: 9, F: 8.2, H: 88, J: 86, rI: 9.4 }, 25: { B: 47, C: 105, D: 50, E: 10, F: 8.2, H: 88, J: 84, rI: 12 }, 32: { B: 58, C: 122, D: 66, E: 11, F: 9, H: 100, J: 96, rI: 15.1 },
+      40: { B: 64, C: 141, D: 84, E: 16, F: 10, H: 114, J: 110, rI: 19.5 }, 50: { B: 69, C: 151, D: 90, E: 14, F: 13, H: 121, J: 117, rI: 22.4 }, pag: 225, nome: "Registro de Gaveta DocolBase" }
+  };
+  /* revolução de n lados com FACE PLANA (porca, bolsa facetada): a varredura comum alisa a volta e o sextavado lia como cilindro */
+  function facetado(m, O, eixo, pf, n, fase) {
+    var u = perp(eixo), w = cross(eixo, u), i, j;
+    function pt(q, k) { var an = (fase || 0) + 2 * Math.PI * (k % n) / n; return add(O, add(mul(eixo, q[0] * MM), add(mul(u, Math.cos(an) * q[1] * MM), mul(w, Math.sin(an) * q[1] * MM)))); }
+    m.abrir();
+    for (i = 0; i < pf.length - 1; i++) {
+      var a = pf[i], b = pf[i + 1]; if (a[1] === 0 && b[1] === 0) continue;
+      for (j = 0; j < n; j++) {
+        var A = pt(a, j), B = pt(a, j + 1), Cc = pt(b, j + 1), D = pt(b, j), nn = nrmz(a[1] === 0 ? cross(sub(Cc, A), sub(D, A)) : cross(sub(B, A), sub(b[1] === 0 ? Cc : D, A))), ia = m.v(A, nn);
+        if (a[1] === 0) m.t(ia, m.v(Cc, nn), m.v(D, nn));
+        else if (b[1] === 0) m.t(ia, m.v(B, nn), m.v(Cc, nn));
+        else { var ic = m.v(Cc, nn); m.t(ia, m.v(B, nn), ic); m.t(ia, ic, m.v(D, nn)); }
       }
+    }
+    m.fechar();
+  }
+  function filetes(pf, z0, z1, r, prof, passo) {   /* a rosca à vista: dentes no perfil, de z0 a z1 (z1 < z0 = rosca de dentro) */
+    var n = Math.max(1, Math.round(Math.abs(z1 - z0) / passo)), dz = (z1 - z0) / n;
+    for (var i = 0; i < n; i++) pf.push([z0 + dz * i, r], [z0 + dz * (i + 0.5), r - prof]);
+    pf.push([z1, r]);
+  }
+  /* a ponta de rosca FÊMEA: aro de 8 faces da peça fundida, aberto, com os filetes à vista. F = centro da face, dIn = para dentro da peça */
+  function bolsaRoscada(mf, ml, F, dIn, rE, L, rI, segs, longe) {
+    var ri = Math.min(rI, rE * 0.84), dp = L * 0.97, pf = [];
+    facetado(mf, F, dIn, [[dp, 0], [dp, ri * 1.09], [0, ri * 1.09], [0, rE * 0.96], [L * 0.1, rE * 1.05], [L * 0.86, rE * 1.05], [L, rE * 0.97], [L, 0]], 8, Math.PI / 8);
+    pf.push([dp - 0.15, 0]); if (longe) pf.push([dp - 0.15, ri], [0.25, ri]); else filetes(pf, dp - 0.15, 0.25, ri, -0.6 * Math.max(1, ri / 12), Math.max(2, dp / 5));
+    pf.push([0.25, ri * 1.1], [dp - 0.05, ri * 1.1], [dp - 0.05, 0]);
+    varrer(ml, reta(F, dIn), escala(pf), segs, false);
+  }
+  /* o corpo do registro de PRESSÃO (globo): ventre redondo, torre do castelo com a raiz abaulada. rosca macho na saída (sg = -1) na base de embutir */
+  function corpoPressao(mf, ml, C, d, fr, K, B, torre, macho, segs, longe) {
+    var Rb = K.C - K.H, h = B / 2, rN = Rb * 0.8, z, k;
+    [1, -1].forEach(function (sg) {
+      var F = add(C, mul(d, sg * h * MM)), dIn = mul(d, -sg);
+      if (macho && sg < 0) {
+        var rM = K.rI * 1.09, pm = [[0, 0], [0, rM * 0.9]]; if (longe) pm.push([1, rM], [K.F, rM]); else filetes(pm, 0.9, K.F, rM, 1, Math.max(2, K.F / 6));
+        pm.push([K.F + 0.6, 0]); varrer(ml, reta(F, dIn), escala(pm), segs, false);
+      } else bolsaRoscada(mf, ml, F, dIn, Rb, K.E, K.rI, segs, longe);
     });
-    /* o corpo entre as pontas e a subida do castelo */
-    varrer(mc, reta(add(C, mul(d, -(h - Le) * MM)), d), escala([[0, 0], [0, K.rCorpo], [2 * (h - Le), K.rCorpo], [2 * (h - Le), 0]]), segs, false);
-    var w1 = perp(fr), w2 = cross(w1, fr);
-    caixaM(mc, add(C, mul(fr, K.rCorpo * 0.7 * MM)), [d, fr, cross(d, fr)], [(h - Le + 1) * MM, K.rCorpo * 0.7 * MM, K.rCorpo * 0.95 * MM]);   /* o "pescoço" fundido do corpo ao castelo */
-    void w1; void w2;
-    casteloDeca(mc, mn, mh, C, fr, K, K.rCorpo * 0.9, segs);
-    var partes = [cascaSaida(mc, "bronze"), cascaSaida(mn, "porca"), cascaSaida(mh, "latao")];
-    return { partes: partes, frente: fr, aConferir: true, comprimento: Lff * MM,
-             cotas: { origem: "catalogo", fonte: K.ficha, faceAFace: K.L, topoHaste: K.topo, corpo: K.rCast * 2, altura: K.topo + K.rCorpo,
-                      aConferir: "raios dos degraus, filetes e estrias em proporção das fotos (a ficha cota face a face, anéis e topo)" } };
+    var z0 = -(h - (macho ? K.F : K.E) * 0.97), z1 = h - K.E * 0.97, pf = [[z0, 0]], nz = longe ? 5 : 10;   /* o ventre: esfera no meio, pescoço nas pontas */
+    for (k = 0; k <= nz; k++) { z = z0 + (z1 - z0) * k / nz; pf.push([z, Math.max(rN, Math.sqrt(Math.max(0, Rb * Rb - z * z)))]); }
+    pf.push([z1, 0]); varrer(mf, reta(C, d), escala(pf), segs, false);
+    var rT = torre.r, zT = torre.z;   /* a torre: a raiz abre para o ventre (a peça é fundida numa só) */
+    var pt = [[0, 0], [0, Rb * 0.9]], zA = Rb * 0.45, zB = Math.min(Rb * 1.3, zT - 2), nr = longe ? 2 : 7, f;
+    for (k = 0; k <= nr; k++) { f = 1 - k / nr; pt.push([zA + (zB - zA) * k / nr, rT + (Rb * 0.9 - rT) * f * f]); }
+    pt.push([zT - 0.8, rT], [zT, rT * 0.96], [zT, 0]); varrer(mf, reta(C, fr), escala(pt), segs, false);
+  }
+  /* o corpo oval do registro de GAVETA, do fundo ao colar (a mesma forma da gaveta à vista, registroGavetaVolante) */
+  function corpoGaveta(mf, ml, C, d, fr, K, B, topo, segs, longe) {
+    var zz = cross(d, fr), h = B / 2, rE = K.C - K.H, i0, rb = B * 0.345, rc = B * 0.375, zf = -rE * 0.96, H0 = topo - zf;
+    [1, -1].forEach(function (sg) {
+      var F = add(C, mul(d, sg * h * MM)), dIn = mul(d, -sg), L = sg > 0 ? K.E : K.F;
+      bolsaRoscada(mf, ml, F, dIn, rE, L, K.rI, segs, longe);
+      varrer(mf, reta(add(F, mul(dIn, (L - 0.3) * MM)), dIn), escala([[0, 0], [0, rE * 0.93], [h * 0.4, rE * 0.86], [h - L + 0.3, rE * 0.84], [h - L + 0.3, 0]]), segs, false);
+    });
+    i0 = mf.pos.length;
+    varrer(mf, reta(add(C, mul(fr, zf * MM)), fr), escala([[0, 0], [0, rb * 0.55], [rE * 0.12, rb * 0.86], [rE * 0.35, rb], [H0 * 0.8, rb], [H0 * 0.85, rc * 0.98], [H0 * 0.87, rc], [H0 * 0.94, rc], [H0 * 0.985, rc * 0.95], [H0, rc * 0.86], [H0, 0]]), segs, false);
+    achata(mf, i0, C, zz, Math.max(1, Math.min(1.3, rE * 1.04 / rb)));
+  }
+  /* o castelo da base de embutir: o anel roscado (onde a canopla aperta), a haste lisa e a ponta de 16 dentes (onde o acabamento encaixa). z0 = assento, J = topo da haste */
+  function casteloDocol(ml, C, fr, z0, J, r, comPorca, segs, longe, coberto) {
+    var S = J - z0, e = r / 11, pf = [[0, 0], [0, r * 0.93]];
+    function eixoFr(z) { return add(C, mul(fr, z * MM)); }
+    var zR = z0 + S * 0.02, zF = z0 + S * 0.45, i, P2 = [], base = [], u = perp(fr), w = cross(fr, u);
+    if (longe) pf.push([0.4, r], [zF - zR, r]); else filetes(pf, 0.4, zF - zR, r, 0.8 * e, 2 * e);
+    pf.push([zF - zR + 0.6, r * 0.86], [zF - zR + S * 0.035, r * 0.8], [zF - zR + S * 0.035, 0]);
+    varrer(ml, reta(eixoFr(zR), fr), escala(pf), segs, false);
+    if (coberto) return;   /* sob a canopla do acabamento a haste não aparece: não gasta malha */
+    var zP = zF + S * 0.03;
+    if (comPorca) { facetado(ml, eixoFr(zP), fr, [[0, 0], [0, r * 0.62], [S * 0.075, r * 0.62], [S * 0.085, r * 0.56], [S * 0.085, 0]], 6, 0); zP += S * 0.08; }   /* a gaveta tem a porca do engaxetamento */
+    var zS = J - S * 0.175;
+    varrer(ml, reta(eixoFr(zP - 0.2), fr), escala([[0, 0], [0, r * 0.4], [zS - zP - 0.4, r * 0.4], [zS - zP + 0.2, r * 0.35], [zS - zP + 0.2, 0]]), segs, false);
+    if (longe) { varrer(ml, reta(eixoFr(zS - 0.1), fr), escala([[0, 0], [0, r * 0.31], [J - zS + 0.1, r * 0.31], [J - zS + 0.1, 0]]), segs, false); return; }
+    for (i = 0; i < 32; i++) { var an = Math.PI * i / 16, rr = r * (i % 2 ? 0.275 : 0.32); P2.push([Math.cos(an) * rr, Math.sin(an) * rr]); base.push(add(eixoFr(zS - 0.1), add(mul(u, P2[i][0] * MM), mul(w, P2[i][1] * MM)))); }
+    prismaPoligono(ml, base, mul(fr, (J - zS + 0.1) * MM), P2);
+  }
+  /* o volante preto da pressão: 8 gomos, seção mais alta que grossa, prato rebaixado, 4 braços e a porca da haste */
+  function volantePreto(mv, ml, C, fr, d, A, zTopo, zCubo, rCubo, longe) {
+    var zz = cross(d, fr), hA = A * 0.072, rs = A * 0.088, Ra = A / 2 - rs, zA = zTopo - hA, k;
+    function eixoFr(z) { return add(C, mul(fr, z * MM)); }
+    volanteGomos(mv, eixoFr(zA), fr, Ra * MM, rs * MM, longe ? 16 : 64, longe ? 5 : 10, 8, 0.17, hA / rs);
+    varrer(mv, reta(eixoFr(zCubo), fr), escala([[0, 0], [0, rCubo * 0.92], [1, rCubo], [(zA - zCubo) * 0.62, rCubo * 1.06], [(zA - zCubo) * 0.78, rCubo * 1.3], [(zA - zCubo) * 1.02, rCubo * 1.3], [(zA - zCubo) * 1.02, 0]]), longe ? 8 : 24, false);
+    for (k = 0; k < 4; k++) {
+      var an = Math.PI * (k / 2 + 0.25), u = add(mul(d, Math.cos(an)), mul(zz, Math.sin(an))), p0 = add(eixoFr(zCubo + (zA - zCubo) * 0.86), mul(u, rCubo * MM)), p1 = add(eixoFr(zA), mul(u, Ra * MM)), v = sub(p1, p0), L = Math.sqrt(dot(v, v)) / MM;
+      caixaM(mv, add(p0, mul(v, 0.46)), [nrmz(v), nrmz(cross(cross(v, fr), v)), nrmz(cross(v, fr))], [L * 0.44 * MM, hA * 0.55 * MM, rCubo * 0.42 * MM]);
+    }
+    facetado(ml, eixoFr(zA - hA * 0.2), fr, [[0, 0], [0, A * 0.088], [hA * 1.15, A * 0.088], [hA * 1.3, A * 0.078], [hA * 1.3, 0]], 6, 0);
+  }
+  /* no PVC soldável o registro roscável é ligado por dois ADAPTADORES CURTOS (a rede já os conta): a bolsa abraça o tubo nas duas faces. h = meia peça, hT = onde o tubo para */
+  function adaptadoresDoRegistro(ma, C, d, dn, h, hT, rE, segs) {
+    var cs = cotasConexao("pvc_soldavel", "luva", dn), rA = cs.od / 2, Lb = Math.min(cs.pb, 30), folga = hT - h, rF = Math.min(rA * 1.12, rE * 0.97);
+    [1, -1].forEach(function (sg) {
+      var F = add(C, mul(d, sg * (h - 0.4) * MM)), n8 = Math.max(3, Math.min(7, Lb * 0.25));
+      varrer(ma, reta(F, mul(d, sg)), escala([[0, 0], [0, rF], [n8, rF], [n8 + 0.6, rA * 0.97], [folga + Lb - 3.4, rA * 0.97], [folga + Lb - 2.8, rA], [folga + Lb - 0.6, rA], [folga + Lb, rA * 0.97], [folga + Lb, 0]]), segs, false);
+    });
+  }
+  /* o registro COM ACABAMENTO: o corpo é a base de embutir da ficha (latão fundido, sextavado, anel roscado); a canopla e o volante cromados ficam os de quem chama */
+  function comBaseDocol(r, a, o, C, d, fr) {
+    var b = registroDocol(a.acessorio === "registro_gaveta" ? "gaveta_base" : "pressao_base", a, { lod: o.lod, coberto: true }, C, d, fr);
+    /* o castelo da base fica no MEIO da peça: a família medida trazia a canopla 7 mm fora do centro e ela saía do lado do anel roscado */
+    var mn = Infinity, mx = -Infinity, cromo = r.partes.filter(function (p) { return p.papel !== "latao" && p.papel !== "marca"; }), i, v;
+    cromo.forEach(function (p) { if (p.papel === "cromado") for (i = 0; i < p.malha.pos.length; i += 3) { v = (p.malha.pos[i] - C[0]) * d[0] + (p.malha.pos[i + 1] - C[1]) * d[1] + (p.malha.pos[i + 2] - C[2]) * d[2]; if (v < mn) mn = v; if (v > mx) mx = v; } });
+    if (mx > mn && Math.abs(mx + mn) > 1e-5) cromo.forEach(function (p) { for (i = 0; i < p.malha.pos.length; i++) p.malha.pos[i] -= d[i % 3] * (mx + mn) / 2; });
+    r.partes = b.partes.concat(cromo);
+    if (r.cotas) { r.cotas.corpo = b.cotas.corpo; r.cotas.fonteCorpo = b.cotas.fonte; }
+    return r;
+  }
+  /* nos outros materiais (PPR, CPVC) a rede entrega o tubo na face da família, mais longe que a peça da ficha: o niple de latão fecha o vão, senão o registro ficava solto no ar */
+  function niplesDoRegistro(ml, C, d, h, hT, rI, segs) {
+    if (hT - h < 0.5) return;
+    [1, -1].forEach(function (sg) { varrer(ml, reta(add(C, mul(d, sg * (h - 1) * MM)), mul(d, sg)), escala([[0, 0], [0, rI * 1.04], [hT - h + 1, rI * 1.04], [hT - h + 1, 0]]), segs, false); });
+  }
+  function registroDocol(tipo, a, o, C, d, fr) {
+    var T = DOCOL_REG[tipo], dn = +a.dn || 25, k = null, e = 1, K = {}, x;
+    Object.keys(T).forEach(function (q) { if (+q > 0 && (k == null ? +q >= dn - 0.5 : false)) k = +q; });
+    if (k == null) { Object.keys(T).forEach(function (q) { if (+q > 0) k = +q; }); e = Math.max(1, dn / k); }   /* DN acima da ficha: a maior peça na escala do tubo, a conferir */
+    for (x in T[k]) K[x] = T[k][x] * e;
+    var longe = o.lod === "longe", segs = longe ? 10 : 22, mf = new Malha(), ml = new Malha(), mv = new Malha(), ma = new Malha();
+    var Lff = num(a.comprimento, 0) > 0 ? num(a.comprimento, 0) / MM : K.B, B = Math.min(K.B, Lff), rE = K.C - K.H, z0 = K.D - rE, topo;
+    function eixoFr(z) { return add(C, mul(fr, z * MM)); }
+    if (tipo === "gaveta_base") {
+      corpoGaveta(mf, ml, C, d, fr, K, B, z0, segs, longe);
+      var rc = 11 * Math.max(1, K.B / 48), S = K.J - z0;
+      facetado(mf, eixoFr(z0 - 0.3), fr, [[0, 0], [0, rc * 1.32], [S * 0.085, rc * 1.26], [S * 0.12, rc * 1.06], [S * 0.12, 0]], 6, 0);   /* a tampa sextavada do corpo */
+      casteloDocol(ml, C, fr, z0 + S * 0.1, K.J, rc, true, segs, longe || o.coberto, o.coberto); topo = K.J;
+    } else if (tipo === "pressao_base") {
+      corpoPressao(mf, ml, C, d, fr, K, B, { r: 12.9 * e, z: z0 }, true, segs, longe);
+      var Sp = K.J - z0;
+      facetado(ml, eixoFr(z0 - 0.3), fr, [[0, 0], [0, 12.6 * e], [0.5, 13.2 * e], [Sp * 0.19, 13.2 * e], [Sp * 0.2, 12.6 * e], [Sp * 0.2, 0]], 6, 0);   /* o sextavado do castelo */
+      casteloDocol(ml, C, fr, z0 + Sp * 0.2, K.J, 11 * e, false, segs, longe || o.coberto, o.coberto); topo = K.J;
+    } else {
+      corpoPressao(mf, ml, C, d, fr, K, B, { r: 11.5 * e, z: z0 - 1.8 * e }, false, segs, longe);
+      var G = K.H - z0, y = function (f) { return z0 + G * f; }, zC = y(0.735);
+      varrer(ml, reta(eixoFr(z0 - 2 * e), fr), escala([[0, 0], [0, 12.4 * e], [0.5, 12.8 * e], [2.9 * e, 12.8 * e], [3.4 * e, 12.2 * e], [3.4 * e, 0]]), segs, false);   /* o aro usinado do assento */
+      facetado(mf, eixoFr(y(0.025)), fr, [[0, 0], [0, 10.7 * e], [G * 0.17, 10.7 * e], [G * 0.19, 9.6 * e], [G * 0.19, 0]], 6, 0);   /* castelo: sextavado, cone, colar e porca do engaxetamento */
+      varrer(mf, reta(eixoFr(y(0.2)), fr), escala([[0, 0], [0, 9.4 * e], [G * 0.13, 8.7 * e], [G * 0.145, 7.8 * e], [G * 0.145, 0]]), segs, false);
+      varrer(ml, reta(eixoFr(y(0.335)), fr), escala([[0, 0], [0, 6.9 * e], [G * 0.045, 6.9 * e], [G * 0.045, 0]]), segs, false);
+      facetado(ml, eixoFr(y(0.375)), fr, [[0, 0], [0, 7.9 * e], [0.5, 8.4 * e], [G * 0.055, 8.4 * e], [G * 0.065, 7.7 * e], [G * 0.065, 0]], 6, 0);
+      varrer(ml, reta(eixoFr(y(0.43)), fr), escala([[0, 0], [0, 4 * e], [K.H - y(0.43) - 1, 4 * e], [K.H - y(0.43) - 1, 0]]), longe ? 8 : 18, false);
+      volantePreto(mv, ml, C, fr, d, K.A, K.H, zC, 6.6 * e, longe); topo = K.H;
+    }
+    if (a.material === "pvc_soldavel" && !a.base) adaptadoresDoRegistro(ma, C, d, a.dn, B / 2, Lff / 2, rE, segs);
+    else if (!a.base) niplesDoRegistro(ml, C, d, B / 2, Lff / 2, K.rI, segs);
+    var partes = [cascaSaida(mf, "latao_fundido"), cascaSaida(ml, "latao")];
+    /* a marca em relevo no corpo, como na foto: textura no nível perto (na pressão corre ao longo do tubo; na gaveta, em volta do corpo oval) */
+    var RL = real();
+    if (RL && !longe && o.lod !== "medio") {
+      var hM = rE * 0.42, lM = hM * 3, zz = cross(d, fr), fx, mG = new Malha();
+      if (tipo === "gaveta_base") fx = RL.faixa(eixoFr(rE * 0.1), fr, zz, (Math.max(B * 0.345, rE * 1.04) + 0.35) * MM, -hM / 2 * MM, hM / 2 * MM, lM / rE, 12, 1, null, true);
+      else fx = RL.faixa(C, d, zz, rE * MM, -lM / 2 * MM, lM / 2 * MM, hM / rE, 6, 10, function (q) { var t = q / MM; return (Math.max(rE * 0.8, Math.sqrt(Math.max(0, rE * rE - t * t))) + 0.35) * MM; });
+      mG.pos = fx.pos; mG.nrm = fx.nrm; mG.idx = fx.idx; mG.uv = fx.uv; mG.cascas = [];
+      partes.push({ papel: "marca", malha: mG, texto: "DOCOL", aspecto: lM / hM, cor: "#B58D55" });
+    }
+    if (mv.idx.length) partes.push(cascaSaida(mv, "volantePreto"));
+    if (ma.idx.length) partes.push(cascaSaida(ma, "adaptador"));
+    return { partes: partes, frente: fr, aConferir: e !== 1, comprimento: Lff * MM,
+             cotas: { origem: "catalogo", fonte: "Docol, Catálogo Geral, pág. " + T.pag + " — " + T.nome, faceAFace: K.B, topoHaste: topo, volante: K.A || null, corpo: 2 * rE, altura: rE + topo,
+                      aConferir: e !== 1 ? "DN fora da ficha: proporção do DN " + k : "degraus do castelo, filetes e gomos em proporção da foto (a ficha cota face a face, alturas e volante)" } };
   }
 
   /* o REGISTRO DE PVC SOLDÁVEL (rodada 3): bolsas soldáveis da ficha do soldável nas pontas, porcas sextavadas, bojo; o
@@ -2482,7 +2630,7 @@
     cotasTubo: cotasTubo, cotasConexao: cotasConexao, aparencia: aparencia,
     conexaoBruta: conexaoBruta, tipoBaseGeo: tipoBaseGeo, dados: dados,   /* js/biminstgeoreal-agua.js */
     tubo: tubo, eixosDoNo: eixosDoNo, conexao: conexao, conexaoProduto: conexaoProduto, perfilProduto: perfilProduto, luvaProduto: luvaProduto, bucha: bucha, no: no, noMemo: noMemo, luvaNaPonta: luvaNaPonta, temPonta: temPonta, peca: peca, corpoPeca: corpoPeca, cotasPeca: cotasPeca, alcanceDerivacao: alcanceDerivacao, faceProduto: faceProduto, facesNo: facesNo, registro: registro, pecaSimples: pecaSimples, marcador: marcador, perfilRamal: perfilRamal,
-    TETO_CONEXAO: 2000, TETO_CONEXAO_GRANDE: 2800, tetoConexao: tetoConexao, TETO_PRODUTO: 3200, TETO_PRODUTO_GRANDE: 4800, TETO_ANEL: 200, TETO_TUBO: 400, TETO_PECA: 4200, TETO_REGISTRO: 2600
+    TETO_CONEXAO: 2000, TETO_CONEXAO_GRANDE: 2800, tetoConexao: tetoConexao, TETO_PRODUTO: 3200, TETO_PRODUTO_GRANDE: 4800, TETO_ANEL: 200, TETO_TUBO: 400, TETO_PECA: 4200, TETO_REGISTRO: 5400
   };
   global.HidGeo = HidGeo;
   if (typeof module !== "undefined" && module.exports) module.exports = HidGeo;

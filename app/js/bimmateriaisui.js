@@ -159,7 +159,7 @@
         if (!previa() || !mo || !mo.grupo || !M()) return { n: 0 };
         var mp = M().materialDasPecas(st || {}), n = 0;
         mo.grupo.children.forEach(function (m) {
-          if (!m.isMesh || !m.material) return;
+          if (!m.isMesh || !m.material || m.userData.revest) return;   /* a pedra por cima da parede tem o material dela */
           if (m.userData._matProjOrig) { m.material = m.userData._matProjOrig; delete m.userData._matProjOrig; delete m.userData.matProj; }
           var id = mp[String(m.userData.expressID)], mat = id ? self.porId(id) : null; if (!mat) return;
           var s = M().sombreamento(mat), orig = m.material, k = orig.uuid + "|" + s.cor + "|" + s.opacidade;

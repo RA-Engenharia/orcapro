@@ -2105,6 +2105,26 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       '.bim-vcube-face>span:hover{background:rgba(26,108,181,.35)}' +
       '.bim-vcube-face>b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;letter-spacing:.2px;color:#44505c;pointer-events:none}' +
       '.bim-vcube-anel{position:absolute;left:4px;top:60px;width:96px;height:44px;border-radius:50%;border:5px solid rgba(160,170,182,.55);box-sizing:border-box;pointer-events:none}' +
+      /* CUBO COM O LOGO (24/12/2026, js/bimcubologo.js): o logo em pé sobre a base sai no canvas de trás; as faces do cubo ficam
+         transparentes e servem só para o clique. ⚠ As medidas são as de BimCuboLogo.TELA (158 × 160, centro 79/75, meia-aresta 48):
+         tools/test-bimcubologo.js compara. ⚠ A moldura não pega o mouse: só as faces, a casinha e o TOPO. Ela é maior que o cubo, e
+         um quadrado invisível no canto do 3D engolia o clique em peça. 160 px + 6 de margem cabem antes da barra da mesa (172). */
+      '.bim-vcube.logo{top:6px;right:8px;width:158px;height:160px;pointer-events:none}' +
+      '.bim-vcube.logo .bim-vcube-tela{position:absolute;left:0;top:0;width:158px;height:160px;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(10,28,58,.35))}' +
+      '.bim-vcube.logo .bim-vcube-casa,.bim-vcube.logo .bim-vcube-face,.bim-vcube.logo .bim-vcube-topo{pointer-events:auto}' +
+      '.bim-vcube.logo .bim-vcube-cena{left:31px;top:27px;width:96px;height:96px}' +
+      '.bim-vcube.logo .bim-vcube-cubo{left:48px;top:48px}' +
+      '.bim-vcube.logo .bim-vcube-face{left:-48px;top:-48px;width:96px;height:96px;border:0;background:transparent;cursor:pointer;touch-action:none}' +
+      '.bim-vcube.logo.girando .bim-vcube-face{cursor:grabbing}' +
+      '.bim-vcube.logo .bim-vcube-face>span:hover{background:transparent}' +
+      '.bim-vcube.logo .bim-vcube-face>b,.bim-vcube.logo .bim-vcube-anel{display:none}' +
+      /* o TOPO e a casinha têm a cara da base: azul da marca com filete claro, legíveis em qualquer fundo */
+      '.bim-vcube-topo{position:absolute;left:57px;top:0;width:44px;height:16px;margin:-8px 0 0;padding:0;box-sizing:border-box;border-radius:3px;font:700 10.5px/14px Arial,"Segoe UI",sans-serif;text-align:center;cursor:pointer;z-index:2}' +
+      '.bim-vcube-topo,.bim-vcube.logo .bim-vcube-casa{border:1px solid rgba(169,212,255,.9);background:linear-gradient(#173c6d,#0b1f3d);color:#fff;opacity:1;box-shadow:0 1px 2px rgba(10,28,58,.35)}' +
+      '.bim-vcube.logo .bim-vcube-casa{left:2px;top:2px;border-radius:4px;z-index:2}' +
+      /* o nome da fase do BIM do cubo branco sob o mouse (5D Orçamento), ao lado do cubo */
+      '.bim-vcube-fase{position:absolute;right:100%;top:62px;margin-right:-6px;padding:3px 8px;border-radius:4px;border:1px solid rgba(169,212,255,.9);background:#0f2a52;color:#fff;font:600 12px/16px Arial,"Segoe UI",sans-serif;white-space:nowrap;pointer-events:none;box-shadow:0 1px 3px rgba(10,28,58,.35)}' +
+      '.bim-vcube-topo:hover,.bim-vcube.logo .bim-vcube-casa:hover{background:linear-gradient(#2f7fdc,#1b57a3);color:#fff}' +
       /* CUBO DE CRISTAL (02/10/2026, ESPEC-BIM-CUBO-LOGO.md) — PRÉVIA (`.cristal`, ver cristalLigado): menor que o de cima
          (104×112), faces de vidro verde por cima do cristal desenhado em WebGL (bim/cristal.js), nomes com brilho, bússola no
          plano do chão, controles só no hover/toque. Sem a prévia, o cubo é exatamente o de antes.
@@ -2144,19 +2164,101 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function criarViewCube(cont, ctx) {
     vcEstilo();
     var cristal = !!(ctx && ctx.cristal);
-    var w = document.createElement('div'); w.className = 'bim-vcube' + (cristal ? ' cristal' : '');
+    /* o cubo com o logo do NativBIM (js/bimcubologo.js); sem o motor carregado, o cubo de antes */
+    var LG = !cristal && typeof window !== 'undefined' ? window.BimCuboLogo : null, meiaFace = cristal ? 30 : (LG ? LG.TELA.meia : 35);
+    var w = document.createElement('div'); w.className = 'bim-vcube' + (cristal ? ' cristal' : '') + (LG ? ' logo' : '');
     w.innerHTML = '<button type="button" class="bim-vcube-casa" title="Ir para o início (Início)">' +
       '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></button>' +
       '<div class="bim-vcube-anel"></div><div class="bim-vcube-cena"><div class="bim-vcube-cubo"></div></div>';
     var cubo = w.querySelector('.bim-vcube-cubo');
     Object.keys(VC_FACES).forEach(function (k) {
       var f = VC_FACES[k], fe = document.createElement('div');
-      fe.className = 'bim-vcube-face'; fe.setAttribute('data-face', k); fe.style.transform = vcMatFace(f, cristal ? 30 : 35);
+      fe.className = 'bim-vcube-face'; fe.setAttribute('data-face', k); fe.style.transform = vcMatFace(f, meiaFace);
       /* 3×3: canto, aresta, face — a direção é a soma das normais tocadas */
       [1, 0, -1].forEach(function (j) { [-1, 0, 1].forEach(function (i) { var z = document.createElement('span'); z.setAttribute('data-i', i); z.setAttribute('data-j', j); fe.appendChild(z); }); });
-      var b = document.createElement('b'); b.textContent = f.rot; fe.appendChild(b);
+      var b = document.createElement('b'); b.textContent = LG ? LG.NOMES[k] : f.rot; fe.appendChild(b);
       cubo.appendChild(fe);
     });
+    /* o desenho do logo: `pintarLogo` redesenha só quando a vista girou, o mouse mudou de zona ou a abertura está andando */
+    var tela = null, topo = null, lgQ = null, lgAlvo = null, lgE = null, topoY = null, topoA = null;
+    /* a ABERTURA (js/bimcubologo.js, Cena): ao entrar no 3D, o cubo de cubinhos; no primeiro giro, eles montam o N */
+    var cena = LG ? new LG.Cena() : null, lgRaf = 0, lgJan = null, lgDoc = null, lgOlho = null, lgFase = null, balao = null;
+    if (LG) {
+      tela = document.createElement('canvas'); tela.className = 'bim-vcube-tela'; w.insertBefore(tela, w.firstChild);
+      topo = document.createElement('button'); topo.type = 'button'; topo.className = 'bim-vcube-topo'; topo.title = 'Ver de cima'; topo.textContent = LG.NOMES.superior; w.appendChild(topo);
+      topo.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      topo.addEventListener('click', function (e) { e.stopPropagation(); orientarPara(ctx, VC_FACES.superior.n.clone()); });
+      topo.addEventListener('pointerenter', function () { lgAlvo = [0, 1, 0]; pintarLogo(); });
+      topo.addEventListener('pointerleave', function () { lgAlvo = null; pintarLogo(); });
+    }
+    function pintarLogo() {
+      if (!tela || !lgE) return false;
+      /* a nitidez segue a tela ONDE o cubo está: a vista pode ter ido para a janela do outro monitor. Em tela comum o desenho sai no
+         dobro e o navegador reduz: as letras inclinadas da base ficavam serrilhadas em 1:1 */
+      var jan = (tela.ownerDocument && tela.ownerDocument.defaultView) || window, T = LG.TELA, dpr = jan.devicePixelRatio || 1, esc = dpr < 2 ? dpr * 2 : Math.min(4, dpr), lp = Math.round(T.w * esc), hp = Math.round(T.h * esc);
+      if (tela.width !== lp || tela.height !== hp) { tela.width = lp; tela.height = hp; }
+      var c = tela.getContext('2d'); if (!c) return false;
+      var q = cena.quadro(Date.now()), l = LG.lista(LG.vista(lgE, T.cx, T.cy, T.meia), { quadrante: lgQ, alvo: lgAlvo, montagem: q.montagem, entrada: q.entrada, brilho: q.brilho });
+      lgQ = l.quadrante;
+      LG.desenhar(c, l, { escala: esc, w: T.w, h: T.h });
+      var ty = l.topo.y.toFixed(1), ta = l.topo.a.toFixed(2);
+      if (ty !== topoY) { topoY = ty; topo.style.transform = 'translateY(' + ty + 'px)'; }
+      if (ta !== topoA) { topoA = ta; topo.style.opacity = ta; topo.style.visibility = +ta > 0.05 ? '' : 'hidden'; }
+      return q.anima;
+    }
+    /* ⚠ a abertura tem quadro PRÓPRIO, só enquanto anda: o 3D parado não redesenha (é o que poupa a placa de vídeo) e os cubinhos
+       ficavam congelados no ar até alguém mexer a vista. Com ela no ar, `atualizar` não desenha por cima (seriam dois por quadro). */
+    function animarLogo() {
+      if (lgRaf) return;
+      lgJan = (w.ownerDocument && w.ownerDocument.defaultView) || window;
+      lgRaf = lgJan.requestAnimationFrame(function () { lgRaf = 0; if (pintarLogo()) animarLogo(); });
+    }
+    function pararLogo() { if (lgRaf) { try { lgJan.cancelAnimationFrame(lgRaf); } catch (_) {} } lgRaf = 0; }
+    function lerVista() { var cam = ctx.cam(); if (!cam) return; cam.updateMatrixWorld(); lgE = Array.prototype.slice.call(cam.matrixWorldInverse.elements); }
+    function tocou() { cena.gesto(Date.now(), true); }
+    function soltou() { cena.gesto(Date.now(), false); }
+    /* "entrou no 3D" = o cubo passou de escondido a visível: abrir o BIM, voltar da planta, abrir outra vista. Escondido, ele já fica
+       só com a base: voltando, o N de antes não pisca antes de o cubo chegar. Vista levada para outra janela: os ouvintes vão junto. */
+    function vigiarLogo() {
+      var d = w.ownerDocument, j = d && d.defaultView; if (!LG || !j || d === lgDoc) return;
+      largarLogo(); lgDoc = d;
+      d.addEventListener('pointerdown', tocou, true); d.addEventListener('pointerup', soltou, true); d.addEventListener('pointercancel', soltou, true); d.addEventListener('keydown', soltou, true);
+      if (!j.IntersectionObserver) { lerVista(); cena.entrar(Date.now()); animarLogo(); return; }
+      lgOlho = new j.IntersectionObserver(function (l) {
+        var ve = l[l.length - 1].isIntersecting;
+        if (ve && cena.fase === 'espera') { lerVista(); cena.entrar(Date.now()); animarLogo(); }
+        else if (!ve && cena.fase !== 'espera') { cena.sair(); pararLogo(); pintarLogo(); }
+      });
+      lgOlho.observe(w);
+    }
+    function largarLogo() {
+      if (lgOlho) { try { lgOlho.disconnect(); } catch (_) {} lgOlho = null; }
+      if (lgDoc) { lgDoc.removeEventListener('pointerdown', tocou, true); lgDoc.removeEventListener('pointerup', soltou, true); lgDoc.removeEventListener('pointercancel', soltou, true); lgDoc.removeEventListener('keydown', soltou, true); }
+      lgDoc = null; pararLogo();
+    }
+    if (LG) w._cena = cena;
+    /* mouse num cubo branco do N → o nome da fase, por extenso e em português */
+    function mostrarFase(e) {
+      var f = null, r;
+      if (e && !p0 && lgE && cena.fase === 'logo') { r = w.getBoundingClientRect(); f = LG.faseEm(LG.vista(lgE, LG.TELA.cx, LG.TELA.cy, LG.TELA.meia), e.clientX - r.left, e.clientY - r.top); }
+      if (f === lgFase) return;
+      lgFase = f;
+      if (!f) { if (balao && balao.parentNode) w.removeChild(balao); return; }
+      if (!balao) { balao = document.createElement('div'); balao.className = 'bim-vcube-fase'; }
+      balao.textContent = f.sigla + ' ' + f.nome; w.appendChild(balao);
+    }
+    /* zona (3 × 3 de cada face) → de onde olhar. No cubo do logo o NOME também vale como a face */
+    function alvoDaZona(z) {
+      var k = z.parentNode.getAttribute('data-face'), f = VC_FACES[k], i = +z.getAttribute('data-i'), j = +z.getAttribute('data-j');
+      if (LG) { var a = LG.alvo(k, i, j); return _V3(a[0], a[1], a[2]); }
+      return f.n.clone().add(f.u.clone().multiplyScalar(i)).add(f.v.clone().multiplyScalar(j));
+    }
+    function sobZona(e) {
+      if (!LG || p0) return;
+      var z = e && e.target && e.target.closest ? e.target.closest('.bim-vcube-face > span') : null, a = z ? alvoDaZona(z).toArray() : null;
+      if (String(a) === String(lgAlvo)) return;
+      lgAlvo = a; if (!lgRaf) pintarLogo();
+    }
     if (cristal) {
     /* BÚSSOLA no plano do chão, logo abaixo do cubo: N verde, S, L, O e as diagonais; marcas a cada 15°.
        O plano gira com a vista como as faces (norte = −Z da cena = +Y do IFC, ver ESPEC-BIM-CUBO-LOGO §1). */
@@ -2212,6 +2314,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     } /* fim do cubo de cristal (prévia) */
     cont.appendChild(w);
     var arrastou = false, p0 = null, zonaDown = null;
+    if (LG) { cubo.addEventListener('pointerover', sobZona); cubo.addEventListener('pointermove', mostrarFase); cubo.addEventListener('pointerleave', function () { sobZona(null); mostrarFase(null); }); }
     w.querySelector('.bim-vcube-casa').onclick = function (e) { e.stopPropagation(); ctx.home(); };
     /* ⚠ a zona é guardada no APERTAR: com a captura do ponteiro no cubo, o
        alvo do SOLTAR passa a ser o próprio cubo, e a face clicada se perdia */
@@ -2220,6 +2323,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (!p0) return;
       var dx = e.clientX - p0.x, dy = e.clientY - p0.y;
       if (!arrastou && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!arrastou && LG) { lgAlvo = null; mostrarFase(null); w.classList.add('girando'); }
       arrastou = true; p0 = { x: e.clientX, y: e.clientY };
       /* arrastar o cubo GIRA a vista em volta do alvo */
       var cam = ctx.cam(), orb = ctx.orbit(), off = cam.position.clone().sub(orb.target);
@@ -2228,12 +2332,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       off.setFromSpherical(sph); cam.position.copy(orb.target).add(off); cam.lookAt(orb.target);
     });
     cubo.addEventListener('pointerup', function (e) {
-      var eraClique = p0 && !arrastou; p0 = null;
+      var eraClique = p0 && !arrastou; p0 = null; w.classList.remove('girando');
       if (!eraClique) return;
       var z = zonaDown; zonaDown = null; if (!z) return;
-      var f = VC_FACES[z.parentNode.getAttribute('data-face')], i = +z.getAttribute('data-i'), j = +z.getAttribute('data-j');
-      orientarPara(ctx, f.n.clone().add(f.u.clone().multiplyScalar(i)).add(f.v.clone().multiplyScalar(j)));
+      orientarPara(ctx, alvoDaZona(z));
     });
+    cubo.addEventListener('pointercancel', function () { p0 = null; zonaDown = null; w.classList.remove('girando'); });
     w.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); abrirMenuCubo(e.clientX, e.clientY, ctx); });
     var ultimo = '';
     return {
@@ -2244,9 +2348,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         var e = cam.matrixWorldInverse.elements;
         var m = [e[0], -e[1], e[2], 0, -e[4], e[5], -e[6], 0, e[8], -e[9], e[10], 0, 0, 0, 0, 1];
         var s = 'matrix3d(' + m.map(function (x) { return Math.abs(x) < 1e-7 ? 0 : +x.toFixed(6); }).join(',') + ')';
-        if (s !== ultimo) { cubo.style.transform = s; ultimo = s; }
+        if (LG && w.ownerDocument !== lgDoc) vigiarLogo();
+        if (s !== ultimo) {
+          cubo.style.transform = s; ultimo = s;
+          if (LG) {
+            lgE = Array.prototype.slice.call(e);
+            if (cena.girou([e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], Date.now())) animarLogo();
+            if (!lgRaf) pintarLogo();
+          }
+        }
       },
-      remover: function () { if (w.parentNode) w.parentNode.removeChild(w); }
+      remover: function () { if (LG) largarLogo(); if (w.parentNode) w.parentNode.removeChild(w); }
     };
   }
   /* olhar DE uma direção, mantendo o alvo e a distância */
@@ -2265,8 +2377,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var orto = !!ctx.orto(), m = document.createElement('div'); m.className = 'bim-vcube-menu';
     var itens = [['inicio', 'Ir para o início'], ['salvar', 'Salvar vista'], null, ['persp', 'Perspectiva', !orto], ['orto', 'Ortogonal', orto], null,
       ['definir-inicio', 'Definir vista atual como a principal'], ['reinicio', 'Reinicializar o início'], null,
-      ['o-frontal', 'Orientar: Frontal', false, 1], ['o-posterior', 'Orientar: Posterior', false, 1], ['o-esquerda', 'Orientar: Esquerda', false, 1], ['o-direita', 'Orientar: Direita', false, 1],
-      ['o-superior', 'Orientar: Superior', false, 1], ['o-inferior', 'Orientar: Inferior', false, 1], ['o-iso', 'Orientar: Isométrica', false, 1], null, ['enquadrar', 'Enquadrar tudo']];
+      ['o-frontal', 'Orientar: Frente', false, 1], ['o-posterior', 'Orientar: Fundos', false, 1], ['o-esquerda', 'Orientar: Esquerda', false, 1], ['o-direita', 'Orientar: Direita', false, 1],
+      ['o-superior', 'Orientar: Topo', false, 1], ['o-inferior', 'Orientar: Base', false, 1], ['o-iso', 'Orientar: Isométrica', false, 1], null, ['enquadrar', 'Enquadrar tudo']];
     itens.forEach(function (it) {
       if (!it) { m.appendChild(document.createElement('hr')); return; }
       var d = document.createElement('div'); d.textContent = it[1]; d.setAttribute('data-a', it[0]);
@@ -2503,7 +2615,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     home: function () { irInicio(camera, orbit, function (p, t) { voarCam(p, t, 0.6); }); },
     menu: function (a) { menuDaVista(a, camera, orbit, function (p, t) { voarCam(p, t, 0.6); }, ortoMain); }
   });
-  S.vcubeEl = vcMain.el;
+  S.vcubeEl = vcMain.el; S._cuboVistas = vcMain;
   if (visitante) vcMain.el.style.display = 'none';
   S._tickPos.push(function () { vcMain.atualizar(); ajustarPlanosOrto(camera, orbit, ortoMain); });
   /* CONTROLE DE VIDEOGAME (15/10/2026, js/bimcontrole.js): Xbox 360 com fio pela Gamepad API. O gancho entra no laço de quadro;
@@ -2782,6 +2894,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (nOc) { try { sincronizarAgregado(); } catch (_) {} bk.ocultou = true; }
         window.__fotoOcultas = nOc;   /* diagnóstico (lido pelo e2e): quantas malhas a foto escondeu */
       }
+      /* 24/12/2026 (só aparece com placa de vídeo, onde as Linhas de contorno vêm ligadas): com uma peça isolada na tela a prancha perdia o contorno das paredes e das louças */
+      if ((bk.temTemp || bk.ocultou) && S._arestasSync) { try { S._arestasSync(); bk.arSync = true; } catch (_) {} }
       renderer.clippingPlanes = [new THREE.Plane(_V3(1, 0, 0), -mn[0]), new THREE.Plane(_V3(-1, 0, 0), mx[0]), new THREE.Plane(_V3(0, 1, 0), -mn[1]),
         new THREE.Plane(_V3(0, -1, 0), mx[1]), new THREE.Plane(_V3(0, 0, 1), -mn[2]), new THREE.Plane(_V3(0, 0, -1), mx[2])];
       renderer.localClippingEnabled = false;
@@ -2870,6 +2984,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         window.__focoDiag.nForaVista = 0;
         todasMalhas(function (m) {
           if (!m.isMesh) return; var k = sisFoto(m);
+          /* REVESTIMENTO COM VOLUME (js/bimrevest3d.js): na folha em linhas ou sem a arquitetura vale o contorno da parede; pedra por pedra cobriria o tubo (e são dezenas de milhares de arestas) */
+          if (m.userData.revest && (o.soLinhas || o.semArquitetura)) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; return; }
           if (k !== 'outros' && ehPecaVista(m.userData) && foraVista[m.userData.mid + ':' + m.userData.expressID]) { bk.trocas.push([m, m.material]); m.material = MAT.vazio; bk.esc = bk.esc || []; bk.esc.push([m, m.visible]); m.visible = false; window.__focoDiag.nForaVista++; return; }
           if (k === 'outros' && (m.userData.instPapel === 'conexao' || m.userData.instPapel === 'pontoAgua')) { var ko = orfaDe(m); if (ko) { k = ko; window.__focoDiag.orfas++; } }   /* a conexão sem sistema no nome: o sistema vem da rede (instSis) */   /* 'outros' (louça, arquitetura) também passa: a louça translúcida e a arquitetura escondida dependem disso */
           if (k === 'outros' && (m.userData.instPapel === 'acessorio' || m.userData.instPapel === 'peca')) { var ko2 = orfaDe(m); if (ko2) { k = ko2; window.__focoDiag.orfas++; } }   /* registro/válvula/caixa sem sistema: o do tubo em que encosta */
@@ -2998,6 +3114,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (bk.voltaSel) { try { bk.voltaSel(); } catch (_) {} }   /* o realce da seleção volta (os materiais da foto já voltaram) */
       if (bk.meioTom) { try { S._meioTom3d(bk.meioTom); } catch (_) {} }   /* o meio-tom da tela volta (depois de devolver os materiais da foto) */
       if (bk.temTemp || bk.temSel) { try { sincronizarAgregado(); } catch (_) {} }
+      if (bk.arSync) { try { S._arestasSync(); } catch (_) {} }
       if (o.instalacoes !== false && !bk.inst) try { setVistaInst(false); } catch (_) {}
       renderer.setPixelRatio(bk.pr); renderer.setSize(tam.x, tam.y, false); renderer.setScissorTest(bk.sc);
       try { renderer.render(scene, camera); } catch (_) {}
@@ -7504,11 +7621,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            mesmo plano, ganha o teste de profundidade sem z-fighting */
         mt.polygonOffset = true; mt.polygonOffsetFactor = 1; mt.polygonOffsetUnits = 1;
         mt.roughness = 1; mt.metalness = 0;
+        if (mt.userData.rev && S._revest) S._revest.linha(mt, true);   /* REVESTIMENTO COM VOLUME: sem a foto e sem a cor de cada pedra */
         mt.needsUpdate = true; mudou++;
       } else {
         var s = mt.userData._linha; if (!s) return;
         mt.color.copy(s.c); mt.polygonOffset = s.po; mt.polygonOffsetFactor = s.pf; mt.polygonOffsetUnits = s.pu;
         mt.roughness = s.r; mt.metalness = s.me; mt.envMapIntensity = s.ei;
+        if (mt.userData.rev && S._revest) S._revest.linha(mt, false);
         delete mt.userData._linha; mt.needsUpdate = true; mudou++;
       }
     });
@@ -7557,10 +7676,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (m.userData.semArestas) return;   /* terreno da rua: o vinco entre triângulos do relevo não é aresta de peça (traços cinza cruzando o chão) */
       /* malha densa (terreno, mobília importada): sem contorno — o mesmo
          limite do encaixe, porque o EdgesGeometry nela trava a tela */
-      if (nVerts(m.geometry) > SNAP_MAX_VERT) { pulados++; return; }
-      var arr = arestasDe(m.geometry); if (!arr.length) return;
-      faixas.push({ ref: m, ini: tot / 3, n: arr.length / 3, arr: arr, M: (m.userData._matFechada || m.matrix).elements });
-      tot += arr.length;
+      var rv = m.geometry.rev2d;   /* REVESTIMENTO COM VOLUME: as linhas vêm prontas do motor (a borda sempre; o contorno de cada pedra só na linha oculta) */
+      if (!rv && nVerts(m.geometry) > SNAP_MAX_VERT) { pulados++; return; }
+      var arr = arestasDe(m.geometry);
+      if (arr.length) { faixas.push({ ref: m, ini: tot / 3, n: arr.length / 3, arr: arr, M: (m.userData._matFechada || m.matrix).elements }); tot += arr.length; }
+      if (rv && rv.pecas && rv.pecas.length) { faixas.push({ ref: m, ini: tot / 3, n: rv.pecas.length / 3, arr: rv.pecas, soLinha: true, M: (m.userData._matFechada || m.matrix).elements }); tot += rv.pecas.length; }
     });
     /* ⚠ a matriz em double e a origem subtraída ANTES do float32 (a lição da
        agregação, D8): num IFC georreferenciado a aresta "nadaria" meio metro */
@@ -7607,7 +7727,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var fx = e.faixas, sig = 0, k, m, mt, vis;
       for (k = 0; k < fx.length; k++) {
         m = fx[k].ref; mt = m.material;
-        vis = m.visible !== false && m.parent === mo.grupo && !(m.userData && (m.userData._solta || m.userData._focoSemCont)) && !(mt && mt.transparent && mt.opacity < 0.15);
+        vis = !(fx[k].soLinha && !EST.luz) && m.visible !== false && m.parent === mo.grupo && !(m.userData && (m.userData._solta || m.userData._focoSemCont)) && !(mt && mt.transparent && mt.opacity < 0.15);
         fx[k].vis = vis;
         sig = (sig * 31 + (vis ? 2 : 1)) | 0;
       }
@@ -7620,6 +7740,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     Object.keys(EST.ar).forEach(function (k) { if (!vivos[k]) { estArestasSoltar(EST.ar[k]); delete EST.ar[k]; } });
   }
   S._arestasDoModelo = function (mid) { return EST.ar[mid] || null; };
+  /* a foto da prancha acende e apaga peças dentro de um quadro só: as Linhas de contorno (uma malha por modelo) precisam ser remontadas ali, senão ficavam as do que a tela mostrava */
+  S._arestasSync = function () { if (EST.cont || EST.luz) estArestasSync(); };
   /* ⚠ DESENHO TÉCNICO = MODELO MONTADO (03/11/2026, revisão): o corte, a fachada, a planta e a vista 2D leem a matriz das malhas, e a explodida
      as tinha deslocado — o desenho saía com as peças afastadas, em escala de desenho. Monta na hora, sem animação, e avisa. */
   S._montarParaDesenho = function () {
@@ -8142,7 +8264,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (!c) return;
       c.matrixAutoUpdate = false; c.matrix.copy(m.matrixWorld); c.renderOrder = 999; c.raycast = function () {}; c.userData.marcador = true; c.frustumCulled = m.frustumCulled;
       selInstGrp.add(c);
-      if (m.isMesh) { var ct = contornoSelInst(m); if (ct) selInstGrp.add(ct); }
+      if (m.isMesh && !ud.revest) { var ct = contornoSelInst(m); if (ct) selInstGrp.add(ct); }   /* o piso em volume: a aresta de cada pedra cobriria o cômodo */
     });
   }
   /* o contorno fino da peça selecionada: as arestas (ângulo > 30°) da geometria, calculadas UMA vez por geometria. Revisão A6: o cache fica
@@ -8275,6 +8397,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (u && window.BimInstUI && BimInstUI.pickRefTela && !ehInstUid(u)) { try { var uRf = BimInstUI.pickRefTela(e.clientX, e.clientY); if (uRf && S.meshPorUid && S.meshPorUid[uRf]) u = uRf; } catch (_) {} }
     /* T5 (js/bimp3ui.js BimTelhadoPecaUI): telhado com estrutura — clicar de novo no telhado já selecionado pega a PEÇA sob o cursor */
     if (u && !ctrl && window.BimTelhadoPecaUI && BimTelhadoPecaUI.clique) { try { BimTelhadoPecaUI.clique(u, _ultimosHits.slice(), selAtual()); } catch (_) {} }
+    /* REVESTIMENTOS (24/12/2026, js/bimrevestui.js): com a aba das bolas aberta, o clique na face já revestida abre a delimitação dela em vez de selecionar */
+    if (u && !ctrl && window.BimRevestUI && BimRevestUI.cliqueEm) { try { if (BimRevestUI.cliqueEm(e.clientX, e.clientY)) return; } catch (_) {} }
     if (u) selAplicar(compExp(u), ctrl ? 'alternar' : 'trocar'); else if (!ctrl) selAplicar([], 'trocar');
   }
   S._sel3Clique = function (e) { if (!S || !S.alive || visitante) return false; sel3Clique(e); return true; };
@@ -12328,6 +12452,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function vista2dCorpo(def) { return focoSem(function () { var uiV = ocultarUIDaCena(); try { return vista2dCorpo0(def); } finally { uiV(); } }); }
   function vista2dCorpo0(def) {
     S._montarParaDesenho();
+    /* REVESTIMENTO COM VOLUME: prancha, PDF e DXF nunca saem com a chapa provisória no lugar das pedras. A TELA (instAssinc) não espera:
+       desenha com a chapa e é refeita sozinha quando a fila acaba (Bim2D.revestPronto) — uma obra toda de pedra parava a planta por segundos */
+    var revPend = !!(S._revest && S._revest.pendentes()); if (revPend && !(def && def.instAssinc)) { S._revest.terminar(); revPend = false; }
     if (S._famLodTudo0) S._famLodTudo0();   /* desenho técnico: louça gerada no detalhe máximo (QUALIDADE VISUAL 3) */
     var t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     def = def || {};
@@ -12594,6 +12721,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            Só entra a janela que o corte não pega em nenhuma malha. */
         if (acimaTopo != null && m.userData && m.userData.expressID != null && Desenho2D.Acima.projCat && Desenho2D.Acima.projCat(m.userData.tipo) === 'janela') acimaCortU[(m.userData.mid != null ? m.userData.mid : S.modelID) + ':' + m.userData.expressID] = 1;
         nMalhas++;
+        if (m.userData.revest) { revest2d(m, udT, algumSai); return; }   /* REVESTIMENTO COM VOLUME: as linhas vêm prontas; o corte fecha cada pedra na face da parede */
         /* CURVA: a parede curva (js/bimcurva.js) entra na PLANTA com o contorno exato — os arcos
            de verdade no SVG (c.arcos), não as cordas da malha; as arestas vistas seguem abaixo */
         var curvaPl = planta && !p6Forro && algumSai && window.BimCurva && edit && edit.estado && m.userData && m.userData.mid === 'edit' ? curvaPlanta(m.userData.expressID) : false;
@@ -12626,7 +12754,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           encadear(segs).forEach(function (c) { if (udT) { c.t = udT.t; c.u = udT.u; } c.ifc = m.userData.tipo || ''; if (m.userData._fase) c.fase = m.userData._fase; if (m.userData.mid === 'edit') c._pid = m.userData.expressID; cortes.push(c); });   /* P6: udT; P8: categoria; P10: status de fase; UNIÃO: _pid */
         }
         /* (b) arestas que se veem */
-        var arr = arestasDe(geo), l0p10 = linhas.length;   /* P10 */
+        arestas2d(m, S._revest ? S._revest.descobertas(m, arestasDe(geo)) : arestasDe(geo), udT);   /* a linha da parede que a pedra tapa não atravessa a elevação */
+      });
+    });
+    /* as arestas de uma malha (no espaço dela) que se veem nesta vista: recortadas no plano e testadas contra o passe de profundidade */
+    function arestas2d(m, arr, udT, minimo) {   /* minimo: quantas amostras seguidas à vista fazem uma linha (a ripa de trás vazava 1 pixel no topo da parede da frente) */
+        var e = m.matrixWorld.elements, l0p10 = linhas.length;   /* P10 */
         for (var ei = 0; ei < arr.length; ei += 6) {
           nAr++;
           var ax = arr[ei], ay = arr[ei + 1], az = arr[ei + 2], bx = arr[ei + 3], by = arr[ei + 4], bz = arr[ei + 5];
@@ -12653,7 +12786,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             if (vis) { if (ini < 0) ini = si; ult = si; }
             if ((!vis || si === n - 1) && ini >= 0) {
               var fa = ini / (n - 1), fb = ult / (n - 1);
-              if (ult > ini) { linhas.push([sx1 + (sx2 - sx1) * fa, sy1 + (sy2 - sy1) * fa, sx1 + (sx2 - sx1) * fb, sy1 + (sy2 - sy1) * fb]); if (udT) linhasUd.push(udT); linhasIfc.push(m.userData.tipo || ''); }   /* P6: udT */
+              if (ult > ini && (!minimo || n < 9 || ult - ini >= minimo)) { linhas.push([sx1 + (sx2 - sx1) * fa, sy1 + (sy2 - sy1) * fa, sx1 + (sx2 - sx1) * fb, sy1 + (sy2 - sy1) * fb]); if (udT) linhasUd.push(udT); linhasIfc.push(m.userData.revest ? 'IFCCOVERING.REVEST' : (m.userData.tipo || '')); }   /* P6: udT */
               ini = -1;
             }
           }
@@ -12664,8 +12797,30 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            levavam a peça e a categoria de outra (22.870 de 26.678 arestas da planta a metros da própria peça: pena/camada de outra
            categoria, o clique na linha pegando outra peça). */
         if (m.userData._fase && linhas.length > l0p10) { var lf = linhasFase[m.userData._fase] || (linhasFase[m.userData._fase] = []); linhas.splice(l0p10).forEach(function (q) { lf.push(q); }); linhasIfc.splice(l0p10); if (udT) linhasUd.splice(l0p10); }
+    }
+    /* REVESTIMENTO COM VOLUME: de cima, a espessura (e a paginação do piso); de frente, o contorno de cada pedra; no corte, a seção de cada peça,
+       fechada na face da parede (a pedra não tem fundo: sem fechar, a seção saía aberta e sem preenchimento). A planta de muro corta pelo corpo simples dela. */
+    function revest2d(m, udT, corta) {
+      var g = m.geometry, r = g.rev || {}, L = g.rev2d, deitada = Math.abs(m.rotation.x) > 0.5;
+      if (corta && r.papel !== 'folha' && !(r.papel === 'fundo' && r.tipo !== 'folhas' && r.tipo !== 'ripado')) corteRevest(m, g.attributes.position.array, g.index.array, r.w, udT);
+      if (corta && L && L.corpo) corteRevest(m, L.corpo.pos, L.corpo.idx, L.corpo.w, udT);
+      if (L) arestas2d(m, dir.y !== 0 || deitada ? L.planta : L.vista, udT, 4);
+    }
+    function corteRevest(m, A, idx, wArco, udT) {
+      var e = m.matrixWorld.elements, n = A.length / 3, W = new Float32Array(n * 3), s = new Float32Array(n), i, segs = [];
+      for (i = 0; i < n; i++) { var x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2]; W[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; W[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; W[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; s[i] = sFn(W[i * 3], W[i * 3 + 1], W[i * 3 + 2]); }
+      for (i = 0; i < idx.length; i += 3) {
+        var t = [idx[i], idx[i + 1], idx[i + 2]], p = [], k; if ((s[t[0]] >= 0) === (s[t[1]] >= 0) && (s[t[1]] >= 0) === (s[t[2]] >= 0)) continue;
+        nTri++;
+        for (k = 0; k < 3; k++) { var a = t[k], b = t[(k + 1) % 3]; if ((s[a] >= 0) === (s[b] >= 0)) continue; var f = s[a] / (s[a] - s[b]), X = W[a * 3] + (W[b * 3] - W[a * 3]) * f, Y = W[a * 3 + 1] + (W[b * 3 + 1] - W[a * 3 + 1]) * f, Z = W[a * 3 + 2] + (W[b * 3 + 2] - W[a * 3 + 2]) * f; p.push([telaX(X, Y, Z), telaY(X, Y, Z)]); }
+        if (p.length === 2) segs.push(p);
+      }
+      encadear(segs).forEach(function (c) {
+        if (c.pts.length < 2) return;
+        if (!c.fechado && c.pts.length > 2) c.fechado = true;   /* a linha que falta é a da face da parede */
+        if (udT) { c.t = udT.t; c.u = udT.u; } c.ifc = m.userData.tipo || ''; c.rev = 1; if (m.userData._fase) c.fase = m.userData._fase; cortes.push(c);
       });
-    });
+    }
     /* PORTA: o símbolo de abertura de cada porta cortada pela faixa da planta */
     var portas = [];
     if (planta && !p6Forro && window.SimboloPorta) {
@@ -12953,7 +13108,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       portas: portas.length ? portas : undefined,
       acima: acimaTopo != null ? acima : undefined, acimaTopo: acimaTopo != null ? acimaTopo : undefined,
       yCorte: (planta && !p6Forro && isFinite(+def.yCorte)) ? +def.yCorte : undefined,   /* WOOD FRAME: a cota do plano (o vetor do quadro corta nela) */
-      info: { ms: ms, malhas: nMalhas, triCortados: nTri, arestas: nAr, amostras: amostras, px: [W, H], pxPorMetro: Math.round(ppm * 10) / 10, uniao: uniaoInfo || undefined, nivelInst: instVet || undefined, cacheArq: arqCh ? (arqHit ? 'acerto' : 'falta') : undefined } };
+      info: { ms: ms, revestPendente: revPend || undefined, malhas: nMalhas, triCortados: nTri, arestas: nAr, amostras: amostras, px: [W, H], pxPorMetro: Math.round(ppm * 10) / 10, uniao: uniaoInfo || undefined, nivelInst: instVet || undefined, cacheArq: arqCh ? (arqHit ? 'acerto' : 'falta') : undefined } };
   }
   /* PORTA DO IFC ABERTO (js/simboloporta.js): o OperationType da ocorrência (IFC4) ou do tipo
      (IfcDoorType / IfcDoorStyle do IFC2x3, pelo IfcRelDefinesByType que o lerTipos já leu); sem a
@@ -15480,6 +15635,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (edit.linhaProv) { scene.remove(edit.linhaProv); if (edit.linhaProv.geometry) edit.linhaProv.geometry.dispose(); edit.linhaProv = null; }
     edit.pPrev = null;
     if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG);   /* a prévia do tubo sai da cena (a geometria fica no cache para o próximo traço) */
+    editParedePreviaTirar();
     edit._conflito = null; editConflitoRotulo(null);
     editDist.style.display = 'none';
     try { if (window.BimInstUI && window.BimInstUI.sugestaoLimpar) window.BimInstUI.sugestaoLimpar(); } catch (eSg) {}   /* o ÍMÃ: sem traço, sem sugestão */
@@ -15564,9 +15720,73 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     };
     _tuboRaf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(rodar) : (rodar(), 0);
   }
+  /* A PEÇA ANTES DO CLIQUE (24/12/2026, pedido do RT da RA). O desenho que acompanha o mouse sai da MESMA função que desenha a peça pronta
+     (S._b2Malhas na parede, famMalhas na porta, na janela e no componente): o que aparece é o que nasce. Estas malhas ficam num grupo solto
+     na cena, fora de S.modelos — o raio do mouse, o quantitativo, a planta e a exportação não as enxergam. */
+  var previaMats = new WeakMap();
+  /* o mesmo material, um pouco transparente: a parede que está sendo puxada se distingue da que já existe */
+  function previaMatDe(m, op) {
+    var k = previaMats.get(m); if (!k) { k = {}; previaMats.set(m, k); }
+    if (!k[op]) { var c = m.clone(); c.transparent = true; c.opacity = Math.min(op, m.opacity == null ? 1 : m.opacity); c.name = m.name; c.userData = { previa: true }; k[op] = c; }
+    if (k[op].color && m.color) k[op].color.copy(m.color);   /* a cor muda com o estilo visual */
+    return k[op];
+  }
+  /* solta as geometrias de um grupo de prévia (materiais são compartilhados: ficam) */
+  function previaSoltar(g) {
+    if (!g) return;
+    if (g.parent) g.parent.remove(g);
+    g.traverse(function (o) { if (o.geometry && !(o.geometry.userData && (o.geometry.userData.metGeo || o.geometry.userData.instGeoCache || o.geometry.userData.fixa))) o.geometry.dispose(); });
+  }
+  /* a caixa da parede que o clique vai criar (tipo, camadas, topo, linha de localização): a MESMA para a prévia e para o clique */
+  function editCaixaParede(a, b) {
+    var cx = BimEdit.parede({ x: a.x, z: a.z }, { x: b.x, z: b.z }, edit.esp, edit.alt, edit.base);
+    if (cx && edit.b2 && window.BimArq) BimArq.marcarParede(cx, S._b2CfgParede ? S._b2CfgParede() : {});   /* B2: tipo, união nos cantos, topo */
+    return cx;
+  }
+  /* as malhas de uma parede, sem pô-la no modelo. Os contadores que o editRebuild usa (quadro de madeira, camadas) não mudam. */
+  function previaParede(cx, vz, op) {
+    var g = new THREE.Group(), wf = S._wfN, pc = S._pcN, ps = S._psN, mat = editMat('parede');
+    function junta(m, id, ifc, mt) { m.userData.previa = true; if (op) m.material = previaMatDe(mt || m.material, op); g.add(m); }
+    var r = cx.b2 && S._b2Malhas ? S._b2Malhas(cx, vz || null, mat, junta) : null;
+    S._wfN = wf; S._pcN = pc; S._psN = ps;
+    if (!r) {
+      var co = Math.cos(cx.rotY), si = Math.sin(cx.rotY);
+      (vz ? vz.pedacos : [{ x0: -cx.comprimento / 2, x1: cx.comprimento / 2, y0: 0, y1: cx.altura }]).forEach(function (pd) {
+        var xm = (pd.x0 + pd.x1) / 2, ym = (pd.y0 + pd.y1) / 2 - cx.altura / 2, m2 = new THREE.Mesh(new THREE.BoxGeometry(pd.x1 - pd.x0, pd.y1 - pd.y0, cx.espessura), mat);
+        m2.position.set(cx.cx + xm * co, cx.cy + ym, cx.cz - xm * si); m2.rotation.y = cx.rotY; junta(m2, null, null, mat);
+      });
+    }
+    return g;
+  }
+  function editParedePreviaTirar() { if (edit._parG) { previaSoltar(edit._parG); edit._parG = null; } }
+  /* o corpo da parede entre o 1º clique e o mouse, com a linha por onde ela é puxada marcada no piso e no topo */
+  function editParedePrevia(p1, p) {
+    editParedePreviaTirar();
+    if (!p1 || !p || Math.abs(p.x - p1.x) + Math.abs(p.z - p1.z) < 1e-4) return;
+    var cx = editCaixaParede(p1, p); if (!cx) return;
+    var g = previaParede(cx, null, 0.72);
+    g.name = 'parede-previa'; g.userData.previaParede = { linhaLoc: cx.linhaLoc || 0, cx: cx.cx, cz: cx.cz, comprimento: cx.comprimento, espessura: cx.espessura, rotY: cx.rotY };
+    if (!edit._parMat) edit._parMat = new THREE.LineBasicMaterial({ color: 0x1a73d9, depthTest: false, transparent: true });
+    var yb = cx.cy - cx.altura / 2 + 0.01, yt = cx.cy + cx.altura / 2 + 0.005;
+    var ln = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p1.x, yb, p1.z), new THREE.Vector3(p.x, yb, p.z), new THREE.Vector3(p1.x, yt, p1.z), new THREE.Vector3(p.x, yt, p.z),
+      new THREE.Vector3(p1.x, yb, p1.z), new THREE.Vector3(p1.x, yt, p1.z), new THREE.Vector3(p.x, yb, p.z), new THREE.Vector3(p.x, yt, p.z)]), edit._parMat);
+    ln.renderOrder = 1000; ln.name = 'parede-previa-linha'; g.add(ln);
+    edit._parG = g; scene.add(g);
+  }
+  /* um desenho por quadro: o último movimento ganha, sem fila */
+  var _parRaf = 0, _parUlt = null;
+  function editParedePreviaRaf(p1, p) {
+    _parUlt = { x: p.x, z: p.z }; if (_parRaf) return;
+    var rodar = function () {
+      _parRaf = 0; var u = _parUlt; _parUlt = null; if (!u || !edit.on || edit.sub !== 'parede' || !edit.p1) return;
+      try { editParedePrevia(edit.p1, u); edit._parErr = null; } catch (eP) { edit._parErr = String(eP && eP.message || eP); editParedePreviaTirar(); }
+    };
+    _parRaf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(rodar) : (rodar(), 0);
+  }
   function editPreview(p, clientX, clientY) {
     if (!edit.p1 || !p) { editPreviewLimpar(); return; }
     edit.pPrev = p.clone();
+    if (edit.sub === 'parede') editParedePreviaRaf(edit.p1, p);
     if (edit.sub === 'inst') { edit._tuboN = (edit._tuboN || 0) + 1; try { editTuboPrev(edit.p1, p); } catch (eTP) { edit._tuboErr = String(eTP && eTP.message || eTP); } }
     /* H1 (19/12/2026, o Rogério: "sempre que estiver criando traçados com os tubos aparecer o TUBO e não linha"): com a prévia real do tubo na cena,
        a linha verde elástica (fina, por cima de tudo) sai — ela é que aparecia como "linha" sobre o tubo transparente */
@@ -15631,13 +15851,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   });
   // conclui a parede em p2 (2º clique OU distância digitada) com o traço ENCADEADO
   function editConcluirParede(p2) {
-    var cxP = BimEdit.parede({ x: edit.p1.x, z: edit.p1.z }, { x: p2.x, z: p2.z }, edit.esp, edit.alt, edit.base);
+    var cxP = editCaixaParede(edit.p1, p2);
     if (!cxP) {
       var dLonge = Math.sqrt(Math.pow(p2.x - edit.p1.x, 2) + Math.pow(p2.z - edit.p1.z, 2));
       S._hint('' + (typeof Icones !== 'undefined' ? Icones.get('bloco', 15) : '') + (dLonge > 1e4 || !isFinite(dLonge) ? ' Ponto longe demais (clique perto do horizonte?) — clique o fim da parede sobre o piso.' : ' Pontos muito próximos — clique 2 pontos distintos.'));
       return;
     }
-    if (edit.b2 && window.BimArq) BimArq.marcarParede(cxP, S._b2CfgParede ? S._b2CfgParede() : {});   /* B2: tipo, união nos cantos, topo */
     editOp({ op: 'criar', id: 'e' + (++edit.seq), caixa: cxP });
     var comp = cxP.comprimento.toFixed(2).replace('.', ',');
     if (edit.chain) {
@@ -15910,6 +16129,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         mo.nEl++;
       });
       volDesenhar(st, mo, addMesh);   /* B4: volumes livres */
+      if (S._revest) S._revest.montar(st, mo, addMesh, vaosEd, furosRalo);   /* REVESTIMENTO COM VOLUME (js/bimrevest3d.js): pedra, ripado, tijolinho, grama de muro */
       /* PARTES MÓVEIS — GRUPO (js/bimgrupomovel.js): o portão feito de volumes soltos anda junto; os elementos do grupo levam a marca da parte */
       (st.moveisGrupo || []).forEach(function (g) {
         var no = {}, n = 0; g.ids.forEach(function (x) { no[x] = 1; });
@@ -15922,6 +16142,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* o elemento de cada malha por MAPA: o filtro por malha era n × m (2,5 mil malhas × 920 peças do galpão) */
         var elPorId = {}; mo.elementos.forEach(function (e2) { if (!(e2.id in elPorId)) elPorId[e2.id] = e2; });
         mo.grupo.children.forEach(function (m) {
+          if (m.userData.revest) return;   /* a caixa do elemento (cota, encaixe, enquadrar) é a da parede: a pedra por cima não a engorda */
           var bb = new THREE.Box3().setFromObject(m);
           var elx = elPorId[m.userData.expressID];
           /* elemento de VÁRIAS malhas (parede com vão, família, cobertura): a caixa é a união delas */
@@ -15961,6 +16182,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function editGanchos(st, tR) {
     S.elementos = []; S.modelos.forEach(function (mo2) { S.elementos = S.elementos.concat(mo2.elementos); });
     over.style.display = (S.modelos.length || st.anotacoes.length || (st.eixos && st.eixos.length)) ? 'none' : 'flex'; // sintético/anotação/eixo também tira o "arraste um IFC"
+    if (!edit.modelo && S._arestasSync) S._arestasSync();   /* apagou tudo (ou fechou o projeto): as linhas de contorno saem com a última peça */
     atualizarHud(); notifyModelos(); editSt();
     if (S._prec) S._prec.aposRebuild(st);   /* B3: seleção, cotas temporárias, alças e cotas permanentes */
     try { if (window.BimVaoArr && BimVaoArr.aposRebuild) BimVaoArr.aposRebuild(); } catch (_) {}   /* PORTAS E JANELAS: as cotas da abertura acompanham a op/o desfazer */
@@ -17395,6 +17617,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     host: function () { return (S && S.host) || host; }, camera: function () { return camera; },
     planoPonto: editPontoPlano, raio: raioToque, raycast: raycastEm, hits: function () { return _ultimosHits; },
     tuboPrevia: editTuboPrevRaf,   /* TUBO: a prévia real (cilindro + conexões) no 3D, um quadro por vez */
+    paredePrevia: editParedePreviaRaf,   /* PAREDE: o corpo com as camadas, do lado certo da linha puxada */
     snapMalha: function (e, h) { return h ? aplicarSnap(h, raioToque(e)) : null; },
     marca: mostrarSnapMarca, marcaEsconder: esconderSnapMarca,
     op: editOp, clique: editClique, concluirParede: editConcluirParede, ajustar: editAjustarPonto, ghost: editGhostMover,
@@ -17403,7 +17626,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     desarmar: function () { if (edit.sub) setEditSub(edit.sub); },
     rotulo: labelSprite, reescalar: rescaleObj, avaliar: famAval, matSel: function () { return editMat('sel'); },
     acabMat: acabMat, acabRegistrar: acabRegistrar,
-    fechou: marcarFechamento, hint: function (t) { S._hint(t); }
+    fechou: marcarFechamento, hint: function (t) { S._hint(t); },
+    /* PINTAR E REVESTIR (js/bimaplicar.js): o raio do último raycast (o piso do cômodo se acha pelo plano dele) e ligar a edição sem armar ferramenta */
+    raioAtual: function () { return { o: ray.ray.origin, d: ray.ray.direction }; }, ligar: function () { if (!edit.on) setEdit(true); }, sujar: function () { if (S && S.sujar) S.sujar(); }
   }) : null;
   /* P2-D — GANCHOS (ambientes na tela, js/bimambienteui.js; 09/10/2026): o comando
      Ambiente (clique dentro da região fechada — o realce mostra a região antes,
@@ -17830,6 +18055,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   };
   /* gancho de teste: quantas peças guardadas, quantas malhas refeitas desde o início e a chave
      para DESLIGAR a guarda (o controle negativo da e2e mede o apagar sem ela) */
+  /* REVESTIMENTO COM VOLUME (24/12/2026, js/bimrevest3d.js; pedido do RT da RA: "vai entrar como uma volumetria, com textura, com tudo"): a malha das pedras usa o
+     mesmo cache das metálicas (metGeo) e a mesma carga de textura do Realista. `terminar()` monta o que ainda está na fila — quem desenha prancha, corte ou exporta chama antes. */
+  S._revest = window.BimRevest3D ? window.BimRevest3D.criar({
+    THREE: THREE, cache: metGeo,
+    textura: function (slug) { return texCarregar(slug, true); },
+    acab: function (nome) {
+      var ent = acabEnt(nome), P = window.BimPintar, hex; if (ent) return acabMat(ent, true);
+      hex = '#' + new THREE.Color(P && P.corDe ? P.corDe(nome) : 0xd8d4cc).getHexString(); return acabMat({ id: 'cor:' + hex, rotulo: String(nome || 'Pintura'), cor: hex, slug: '', rug: 0.85, met: 0 }, true);
+    },
+    registrarLiso: acabRegistrar,
+    arestas: function (g, l) { arestasCache.set(g, l); },
+    sombra: function () { return !!dir.castShadow; },
+    sujar: function () { S.sujar(); },
+    vivo: function (mo) { return !!(S && S.alive) && edit.modelo === mo; },
+    aoTirar: function (m) { var u = 'edit:' + m.userData.expressID; if (S.meshPorUid[u] === m) delete S.meshPorUid[u]; },
+    aoTrocar: function (mo) { var e = EST.ar[mo.mid]; if (e) { estArestasSoltar(e); delete EST.ar[mo.mid]; } if (EST.luz) estLinhaFaces(true); }
+  }) : null;
+  if (S._revest) S._revest.aoPronto = function () { if (window.Bim2D && Bim2D.revestPronto) Bim2D.revestPronto(); };
   S._metGeoEstado = function (ligar) { if (ligar != null) metGeo.ligado = !!ligar; return { pecas: Object.keys(metGeo.mapa).length, rodada: metGeo.rodada, feitas: metGeo.feitas, ligado: metGeo.ligado }; };
   S._b2Malhas = function (c, vz, mat, addMesh) {
     var A = window.BimArq; if (!A || !c || !c.b2) return null;
@@ -21143,6 +21386,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._limparRaioX) S._limparRaioX(); // raio-X segura refs de malhas que podem ter saído do modelo removido
     S._clashSel = (S._clashSel || []).filter(function (m) { return m.userData.mid !== mid; });
     rebuildIndices(); atualizarHud(); notifyModelos();
+    if (S._arestasSync) S._arestasSync();   /* as linhas de contorno do modelo que saiu: sem modelo nenhum o laço de desenho não passa mais por elas, e o projeto fechado continuava riscado na tela */
     if (S._limparMedidas) S._limparMedidas(); // medidas referenciam coordenadas que podem ter saído
     if (S._ctecCancelar) S._ctecCancelar(); // linha de corte riscada pode referenciar o modelo removido
     if (!S.modelos.length && S.planta && S.planta.on && S._setPlanta) S._setPlanta(false);
@@ -21705,6 +21949,7 @@ function desmontarMorto() {
   try { if (S._onKeyUp) window.removeEventListener('keyup', S._onKeyUp); } catch (_) {}
   try { if (S._selTeclas) window.removeEventListener('keydown', S._selTeclas, true); } catch (_) {}   /* SELECIONAR */
   try { if (S._desmarcarAtividade) S._desmarcarAtividade(); } catch (_) {}   /* DESEMPENHO: os ouvintes de atividade do desenhar-só-quando-precisa */
+  try { if (S._cuboVistas) S._cuboVistas.remover(); } catch (_) {}   /* CUBO DE VISTAS: os ouvintes de gesto no documento e o vigia de "entrou no 3D" */
   try { if (S._ctl) S._ctl.dispor(); } catch (_) {}
   try { if (S._explodirUI) S._explodirUI.dispor(); } catch (_) {}   /* EXPLODIDA: devolve as peças e solta o tick e as cotas */   /* CONTROLE: gamepadconnected/disconnected + a mira */
   try { if (S._mouse) S._mouse.dispor(); } catch (_) {}   /* MOUSE: teclas e botões laterais */
@@ -22759,6 +23004,8 @@ window.BIM = {
     S._editOpExterna(o); return true;
   },
   /* gancho de teste (16/11/2026): a prévia real do tubo no 3D — está na cena? largura, cor, conexões, quantas vezes a malha foi criada */
+  /* GANCHO DE TESTE: o que a prévia da parede está mostrando no 3D (null = nada na cena) */
+  _paredePrev3d: function () { var e = S && S.edit, g = e && e._parG; if (!g || !g.parent) return null; var o = {}; Object.keys(g.userData.previaParede).forEach(function (k) { o[k] = g.userData.previaParede[k]; }); o.malhas = g.children.filter(function (m) { return m.isMesh; }).length; o.erro = e._parErr || null; return o; },
   _tuboPrev3d: function () { var e = S && S.edit, g = e && e._tuboG; if (!g) return e ? { semMalha: true, chamadas: e._tuboN || 0, erro: e._tuboErr || null, sub: e.sub, p1: !!e.p1, vez: !!(window.BimInstUI && BimInstUI.cfg) } : null; var c = g.children[0]; return { naCena: g.parent === S.scene, de: c.userData.de, comp: c.userData.comp, cor: '#' + c.material.color.getHexString(), esc: [c.scale.x, c.scale.y, c.scale.z], conexoes: g.children.slice(1).filter(function (m) { return m.visible; }).map(function (m) { return m.userData.conexao; }), malhas: g.children.length, criados: e._tuboCriados || 0 }; },
   _volEstado: function () { var e = S && S.edit; return e && e.vol ? { on: !!e.on, sub: e.sub, pts: e.vol.pts.length, face: !!e.vol.face, alvo: e.vol.alvo, eixo: !!e.vol.eixo, dica: S._hintUltimo || "", traco: !!e.p1, marca: !!(S.snapMarca && S.snapMarca.style.display !== 'none'), ghost: !!e.ghost, cursor: (S.renderer && S.renderer.domElement && S.renderer.domElement.style.cursor) || "", mesclados: S.scene.children.filter(function (g) { return g.userData && g.userData.agregadoDe === 'edit'; }).length } : null; },   // gancho de teste
   csgCarregar: function () { return (S && S._csgCarregar) ? S._csgCarregar().then(function () { return true; }, function () { return false; }) : Promise.resolve(false); },
@@ -23245,7 +23492,8 @@ window.BIM = {
              tickExtra: S._tickExtra, tickPos: S._tickPos, redimensionar: S._resize,
              principalOculta: function (on) { if (on !== undefined) S._principalOculta = !!on; return !!S._principalOculta; } };
   },
-  renderFonte: function () { return S ? { modelos: S.modelos, scene: S.scene, camera: S.camera, alvo: S.orbit ? S.orbit.target : null, origem: S._origemAgreg || null, modelRoot: S.modelRoot } : null; },
+  /* ⚠ a parede de pedra pode estar ainda com a chapa lisa no lugar (a pedra é montada aos poucos): quem vai fotografar o modelo espera ela ficar pronta */
+  renderFonte: function () { if (S && S._revest && S._revest.pendentes()) S._revest.terminar(); return S ? { modelos: S.modelos, scene: S.scene, camera: S.camera, alvo: S.orbit ? S.orbit.target : null, origem: S._origemAgreg || null, modelRoot: S.modelRoot } : null; },
   /* PORTAS QUE ABREM (js/bimabrir.js): a esquadria da peça `uid` (a própria
      porta/janela ou uma peça da folha), abrir/fechar com animação, e a lista */
   aberturaDe: function (uid) { return (S && S._aberturaDe) ? S._aberturaDe(uid) : null; },

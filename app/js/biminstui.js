@@ -669,7 +669,7 @@
     U._vistaAtiva = function () {
       var g = G(), id = "3d", v = null;
       try { var st = g && g._bimVxEst ? g._bimVxEst() : null; id = (st && st.ativa) || "3d"; v = g && g._bimVxAchar ? g._bimVxAchar(id) : null; } catch (e) { id = "3d"; }
-      return { id: id, tipo: v && (v.tipo === "2d" || v.tipo === "folha") ? v.tipo : "3d", pv: v && v.pvId ? v.pvId : null };
+      return { id: id, tipo: v && (v.tipo === "2d" || v.tipo === "folha") ? v.tipo : (v && v.tipo === "delim" ? "folha" : "3d"), pv: v && v.pvId ? v.pvId : null };   /* delimitar o revestimento: como a folha, não tem nível de detalhe próprio */
     };
     function chave3d(id) {
       var g = G(), v = null; try { v = g && g._bimVxAchar ? g._bimVxAchar(id) : null; } catch (e) { v = null; }

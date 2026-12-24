@@ -80,7 +80,7 @@
           return M.efetivo(v, M.estado()).disciplina || "arquitetura";
         } catch (e) { return "arquitetura"; }
       }
-      if (tipo === "folha" || tipo === "2d") return null;
+      if (tipo === "folha" || tipo === "2d" || tipo === "delim") return null;
       var o = this._ler3();
       if (o[id]) return o[id];
       return f.paraVista(f.get().disc);   /* vista 3D sem nada gravado: a disciplina de agora (a fita) */
@@ -137,7 +137,7 @@
     /* a casca avisa: a vista ativa mudou */
     vistaAtiva: function (id, tipo) {
       this._ativa = id || "3d"; this._ativaTipo = tipo || (this._ativa === "3d" ? "3d" : "2d");
-      if (this._ativaTipo === "folha") return false;
+      if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
       /* vista 3D sem nada gravado herda a disciplina de agora e grava (a vista nova nasce igual à anterior) */
       if (!this._ehDois(this._ativa)) { var o = this._ler3(), f = F(); if (f && !o[this._ativa]) { o[this._ativa] = f.paraVista(f.get().disc); this._gravar3(); } }
       this._sinc = true; try { return this.aplicarVista(this._ativa, this._ativaTipo); } finally { this._sinc = false; }
@@ -155,7 +155,7 @@
     /* o seletor da FITA foi mexido pela pessoa: grava na vista ativa (a vista e a fita ficam iguais) */
     daFita: function (fitaId) {
       var f = F(); if (!f || this._sinc) return false;
-      if (this._ativaTipo === "folha") return false;
+      if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
       var disc = f.paraVista(f.daFita(fitaId));
       var ok = this._gravarVista(this._ativa, disc);
       if (!ok) { status("A disciplina desta vista é controlada pelo modelo de vista: tire o modelo para mudar só nela."); this.aplicarVista(this._ativa, this._ativaTipo); return false; }

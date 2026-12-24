@@ -377,8 +377,10 @@ export class RenderVivo {
       /* ⚠ SOMBRA PELOS DOIS LADOS: o padrão do three desenha no mapa de sombra só o lado de TRÁS de material FrontSide —
          o telhado (superfície de um lado só, virada para cima) não fazia sombra e o sol entrava na casa: o estar saía
          2,2 × mais claro que a foto física (20/10/2026). O path tracer trata tudo como opaco dos dois lados. */
-      shadowSide: THREE.DoubleSide
+      shadowSide: THREE.DoubleSide,
+      vertexColors: !!p.vertice   /* revestimento com volume: a cor de cada pedra */
     });
+    if (p.corMedia) m.userData.albedo = p.corMedia.slice();
     if (vidro) {
       /* vidro e água: transmissão física (a cena atrás aparece pelo vidro, com o reflexo de Fresnel na frente) */
       m.transmission = p.transmissao; m.thickness = p.espessuraVolume || 0;
@@ -482,6 +484,7 @@ export class RenderVivo {
       geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(g.nor, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(g.uv, 2));
+      if (g.cor) geo.setAttribute('color', new THREE.BufferAttribute(g.cor, 3));
       if (g.idx) geo.setIndex(new THREE.BufferAttribute(g.idx, 1));
       geo.computeBoundingBox(); caixa.union(geo.boundingBox);
       /* a caixa da CASA (sem o terreno de centenas de metros): é ela que a sombra do sol enquadra */
@@ -503,7 +506,7 @@ export class RenderVivo {
     /* [frente R] */ this.reflexo.montarPisos(sc);
     /* [frente E2] o VERSO só das peças ABERTAS (parede só com uma face, película, telhado de um lado só): o tempo real atravessava
        e via o jardim pela parede do estar e o vão escuro pela parede de fora nos fundos — js/bimverso.js */
-    this.versoInfo = (typeof window !== 'undefined' && window.__semVerso) ? null : adicionarVersos(THREE, sc, (o) => !(o.userData.espelho || (o.material.userData && (o.material.userData.planar || o.material.userData.id === 'espelho'))), cena.luzes);
+    this.versoInfo = (typeof window !== 'undefined' && window.__semVerso) ? null : adicionarVersos(THREE, sc, (o) => !(o.userData.espelho || (o.material.userData && (o.material.userData.planar || o.material.userData.id === 'espelho' || o.material.userData.id === 'revest'))), cena.luzes);
     /* A LUZ ASSADA: quem ganha pedaço do atlas e a UV2 (xatlas num worker) — enquanto as texturas chegam e ANTES do 1º
        quadro (o material compila uma vez, já com o atributo uv1) */
     if (this.assada) { this.assada.descartar(); this.assada = null; }

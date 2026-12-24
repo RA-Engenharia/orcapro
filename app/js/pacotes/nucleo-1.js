@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.610",
+versao: "1.2.611",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -1037,6 +1037,7 @@ vento: "n:M1.5 5.5h8a2 2 0 1 0-2-2 M1.5 8.5h11a2 2 0 1 1-2 2 M1.5 11.5h5",
 cebola: "n:M1.5 3.5h13v9h-13z|k:M1.5 6.5h13 M1.5 9.5h13|kf:M1.5 6.5h13v3h-13z",
 estrela: "k:M8 1.5l2 4.2 4.5.6-3.3 3.1.8 4.6-4-2.2-4 2.2.8-4.6-3.3-3.1 4.5-.6z|kf:M8 1.5l2 4.2 4.5.6-3.3 3.1.8 4.6-4-2.2-4 2.2.8-4.6-3.3-3.1 4.5-.6z",
 ambiente: "n:M1.5 2.5h13v11h-13z|k:M5 7.5h6 M6 9.5h4|kf:M2 3h12v10h-12z",
+revestimento: "n:c 8 8 6.5|k:M6.2 6.3L10 9.3M6.2 6.3L7.4 1.5M6.2 6.3L1.8 9.9M10 9.3L14.2 6.1M10 9.3L8.6 14.5|kf:M6.2 6.3L7.4 1.5A6.5 6.5 0 0 1 14.2 6.1L10 9.3z",
 azulejo: "n:M1.5 1.5h6v6h-6z M8.5 1.5h6v6h-6z M1.5 8.5h6v6h-6z|k:M8.5 8.5h6v6h-6z|kf:M8.5 8.5h6v6h-6z",
 medir: "n:M1.5 4.5h8v9h-8z;c 5.5 9 2|k:M9.5 11.5h5 M14.5 10v3.5",
 area: "k:M2.5 2.5h11v11h-11z|kf:M2.5 2.5h11v11h-11z|n:M5.5 10.5l5-5",
@@ -20971,8 +20972,8 @@ html += '<tr class="etapa-row' + (_ehIdentEt ? ' etapa-ident' : '') + '"><td dat
 UI._celulasCatSub(_lay, _catX && _catX.porEtapa[ei]) +
 '<td class="num">' + Util.fmtMoeda(se.precoVenda) + '</td>' +
 '<td class="right"><div class="acoes">' +
-'<button class="btn sm ico" data-mover-etapa="' + e.id + '|-1"' + (ei === 0 ? ' disabled' : '') + ' title="Subir etapa">▲</button>' +
-'<button class="btn sm ico" data-mover-etapa="' + e.id + '|1"' + (ei === nEtapas - 1 ? ' disabled' : '') + ' title="Descer etapa">▼</button>' +
+'<button class="btn sm ico" data-mover-etapa="' + e.id + '|-1"' + (ei === 0 ? ' disabled title="Já é a primeira etapa."' : ' title="Subir etapa"') + '>▲</button>' +
+'<button class="btn sm ico" data-mover-etapa="' + e.id + '|1"' + (ei === nEtapas - 1 ? ' disabled title="Já é a última etapa."' : ' title="Descer etapa"') + '>▼</button>' +
 '<button class="btn sm" data-add-item="' + e.id + '">+ Item</button>' +
 (typeof MorUI !== 'undefined' ? MorUI.botaoEtapa(e) : '') +
 '<button class="btn sm" data-add-sub="' + e.id + '" title="Dividir esta etapa em sub etapas (ex.: 1.1 Canteiro de Obras)">+ Sub etapa</button>' +
@@ -21048,8 +21049,8 @@ UI._celulasRefLinha(orc, L, _lay, _refX) +
 UI._celulasCatLinha(_lay, _catX && _catX.porLinha[it.id]) +
 '<td class="num">' + Util.fmtMoeda(L.precoTotal) + '</td>' +
 '<td class="right pl-w1"><div class="acoes">' +
-'<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|-1"' + (posNoGrupo === 0 ? ' disabled' : '') + ' title="Subir item">▲</button>' +
-'<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|1"' + (posNoGrupo === tamGrupo - 1 ? ' disabled' : '') + ' title="Descer item">▼</button>' +
+'<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|-1"' + (posNoGrupo === 0 ? ' disabled title="Já é o primeiro item do grupo."' : ' title="Subir item"') + '>▲</button>' +
+'<button class="btn sm ico" data-mover-item="' + e.id + '|' + it.id + '|1"' + (posNoGrupo === tamGrupo - 1 ? ' disabled title="Já é o último item do grupo."' : ' title="Descer item"') + '>▼</button>' +
 ((orc.bdiDiferenciado && Util.num(orc.bdiDiferenciado.percentual) > 0) || it.bdiDiferenciado === true
 ? '<button class="btn sm ico" data-bdi-dif="' + e.id + '|' + it.id + '" aria-pressed="' + (it.bdiDiferenciado === true ? 'true' : 'false') + '" title="' + (it.bdiDiferenciado === true ? 'Usa o BDI diferenciado (fornecimento). Clique para voltar ao BDI geral.' : 'Usar o BDI diferenciado (fornecimento de materiais e equipamentos) neste item.') + '"' + (it.bdiDiferenciado === true ? ' style="font-weight:700;color:#0f766e"' : '') + '>BDI</button>' : '') +
 (_subs.length ? '<select class="cell sel-sub" data-item-sub="' + e.id + '|' + it.id + '" title="Mover este item para outro grupo da etapa">' +
@@ -21088,8 +21089,8 @@ html += '<tr class="etapa-row subetapa' + (rec ? " oculta" : "") + '" data-etapa
 UI._celulasCatSub(_lay, _catX && _catX.porSub[sx.id]) +
 '<td class="num">' + Util.fmtMoeda(g.precoTotal) + '</td>' +
 '<td class="right"><div class="acoes">' +
-'<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|-1"' + (si === 0 ? ' disabled' : '') + ' title="Subir sub etapa">▲</button>' +
-'<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|1"' + (si === _subs.length - 1 ? ' disabled' : '') + ' title="Descer sub etapa">▼</button>' +
+'<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|-1"' + (si === 0 ? ' disabled title="Já é a primeira sub etapa."' : ' title="Subir sub etapa"') + '>▲</button>' +
+'<button class="btn sm ico" data-mover-sub="' + e.id + '|' + sx.id + '|1"' + (si === _subs.length - 1 ? ' disabled title="Já é a última sub etapa."' : ' title="Descer sub etapa"') + '>▼</button>' +
 '<button class="btn sm" data-add-item="' + e.id + '|' + sx.id + '">+ Item</button>' +
 '<button class="btn sm ico" data-edit-sub="' + e.id + '|' + sx.id + '" title="Renomear sub etapa">' + (typeof Icones !== 'undefined' ? Icones.get('editar', 15) : '') + '</button>' +
 '<button class="btn sm ico danger" data-del-sub="' + e.id + '|' + sx.id + '" title="Remover sub etapa (os itens voltam para a etapa)">' + (typeof Icones !== 'undefined' ? Icones.get('fechar', 15) : '') + '</button></div></td></tr>';
@@ -22938,6 +22939,86 @@ return true;
 UI.chaoDeEstilo();
 global.UI = UI;
 })(window);
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/indisponivel.js ==== */
+try {
+(function (global) {
+"use strict";
+var DURA_MS = 4000;
+var SELETOR = "button:disabled, [aria-disabled=\"true\"]";
+var ATRIBUTOS = ["data-motivo", "data-bcx-motivo", "data-fx-title", "title"];
+var balao = null, timer = 0;
+var Indisponivel = {
+motivoDe: function (el) {
+if (!el || !el.getAttribute) return "";
+for (var i = 0; i < ATRIBUTOS.length; i++) {
+var t = String(el.getAttribute(ATRIBUTOS[i]) || "").replace(/^\s+|\s+$/g, "");
+if (t) return t;
+}
+return "";
+},
+alvoDe: function (no) {
+while (no && no.nodeType !== 1) no = no.parentNode;
+return no && no.closest ? no.closest(SELETOR) : null;
+},
+posicao: function (botao, balaoW, balaoH, telaW, telaH) {
+var x = botao.left + botao.width / 2 - balaoW / 2, y = botao.bottom + 6;
+x = Math.max(6, Math.min(x, telaW - balaoW - 6));
+if (y + balaoH > telaH - 6) y = Math.max(6, botao.top - balaoH - 6);
+return { x: Math.round(x), y: Math.round(y) };
+},
+esconder: function () {
+if (timer) { clearTimeout(timer); timer = 0; }
+if (balao && balao.parentNode) balao.parentNode.removeChild(balao);
+balao = null;
+},
+mostrar: function (alvo, texto) {
+var d = global.document;
+if (!d || !alvo || !texto) return null;
+this.esconder();
+var b = d.createElement("div"), self = this;
+b.className = "indisp-balao";
+b.setAttribute("role", "status");
+b.textContent = texto;
+this._cores(b, alvo);
+d.body.appendChild(b);
+var p = this.posicao(alvo.getBoundingClientRect(), b.offsetWidth, b.offsetHeight, global.innerWidth || 1200, global.innerHeight || 800);
+b.style.left = p.x + "px";
+b.style.top = p.y + "px";
+balao = b;
+timer = setTimeout(function () { self.esconder(); }, DURA_MS);
+return b;
+},
+_cores: function (b, alvo) {
+var raiz = alvo.closest ? alvo.closest(".bim-revit") : null;
+if (!raiz || !global.getComputedStyle) return;
+var cs = global.getComputedStyle(raiz), pega = function (n) { return String(cs.getPropertyValue(n) || "").replace(/^\s+|\s+$/g, ""); };
+var fundo = pega("--rv-painel-bg"), tinta = pega("--rv-painel-tx"), linha = pega("--rv-linha-forte");
+if (fundo && tinta) { b.style.background = fundo; b.style.color = tinta; }
+if (linha) b.style.borderColor = linha;
+},
+aoApertar: function (ev) {
+if (balao) this.esconder();
+if (ev && ev.button > 0) return;
+var alvo = this.alvoDe(ev && ev.target);
+if (!alvo) return;
+var texto = this.motivoDe(alvo);
+if (texto) this.mostrar(alvo, texto);
+},
+ligar: function () {
+if (this._ligado || !global.addEventListener || !global.document) return false;
+this._ligado = true;
+var self = this;
+global.addEventListener("pointerdown", function (ev) { self.aoApertar(ev); }, true);
+global.addEventListener("keydown", function (ev) { if (ev.key === "Escape") self.esconder(); }, true);
+global.addEventListener("scroll", function () { self.esconder(); }, true);
+return true;
+}
+};
+global.Indisponivel = Indisponivel;
+Indisponivel.ligar();
+if (typeof module !== "undefined" && module.exports) module.exports = Indisponivel;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/fundometal.js ==== */
 try {

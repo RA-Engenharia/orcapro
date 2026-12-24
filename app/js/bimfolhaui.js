@@ -2458,7 +2458,7 @@
           n++;
           var id = self.idFolha(r.id, f.id);
           /* B4: as vistas dentro da folha aparecem como filhos (clicar abre a folha e seleciona aquela vista) */
-          var vps = []; arr(f.blocos).forEach(function (b, bi) { if (b.tipo === "viewport") vps.push({ id: "flvp:" + id + ":" + bi, rotulo: (b.tituloVista || b.vistaId) + " — 1:" + b.escala, icone: "planta", fn: function () { self.abrir(id); self.selecionar(id, bi); } }); });
+          var vps = []; arr(f.blocos).forEach(function (b, bi) { if (b.tipo === "viewport") vps.push({ id: "flvp:" + id + ":" + bi, vistaRef: b.vistaId, folha: { id: id, numero: PR().numeroFolha(pr, f), nome: self.nomeFolha(pr, f) }, rotulo: (b.tituloVista || b.vistaId) + " — 1:" + b.escala, icone: "planta", fn: function () { self.abrir(id); self.selecionar(id, bi); } }); });
           filhos.push({ id: "fl:" + id, rotulo: self.nomeFolha(pr, f) + (regs.length > 1 ? " (" + pr.nome + ")" : ""), icone: "prancha", fn: function () { self.abrir(id); }, filhos: vps, aberto: false, selecionado: ativaNav === id,   /* a folha aberta fica marcada: o F2 renomeia ela */
             menu: [{ id: "fl-abrir", rotulo: "Abrir", fn: function () { self.abrir(id); } }, { id: "fl-renomear", rotulo: "Renomear (F2)", fn: function () { self.renomearFolha(id); } },
                    { id: "fl-subir", rotulo: "Mover para cima", fn: function () { self.moverFolha(id, -1); } }, { id: "fl-descer", rotulo: "Mover para baixo", fn: function () { self.moverFolha(id, 1); } },

@@ -530,7 +530,7 @@
     _chaveVI: function () { var G = this._G || global.Gestao, GR = global.BimGerenciar; return GR ? GR.chaveVistaInicial(G && G._bimSel) : null; },
     dialogoVistaInicial: function () {
       var G = this._G || global.Gestao, self = this; if (!G || !G._bimVxEst) return false;
-      var lista = [{ id: "3d", nome: "{3D}" }].concat(arr(G._bimVxEst().lista).map(function (v) { return { id: v.id, nome: v.nome }; }));
+      var lista = [{ id: "3d", nome: "{3D}" }].concat(arr(G._bimVxEst().lista).filter(function (v) { return v.tipo !== "delim"; }).map(function (v) { return { id: v.id, nome: v.nome }; }));
       var atual = null; try { atual = global.localStorage.getItem(this._chaveVI()); } catch (e) {}
       global.UI.modal("Vista inicial", '<label style="font-size:12.5px">Abrir primeiro <select data-p10="vista-inicial">' + lista.map(function (v) { return '<option value="' + esc(v.id) + '"' + (v.id === atual ? " selected" : "") + ">" + esc(v.nome) + "</option>"; }).join("") + "</select></label>", [
         { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
@@ -625,7 +625,7 @@
           m.userData._fase = g.status;
           if (g.meioTom) n.meioTom++;
           if (g.tinta) n.realcadas++;
-          if (linhaMat[g.linha] && m.geometry) {
+          if (linhaMat[g.linha] && m.geometry && !m.userData.revest) {   /* o tracejado é o da parede: o contorno de pedra por pedra viraria uma mancha (e travaria: são milhares) */
             var ls = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), linhaMat[g.linha]);
             ls.applyMatrix4(m.matrixWorld); ls.computeLineDistances(); ls.userData.p10 = id; ls.renderOrder = 3;
             grp.add(ls); n.tracejadas++;

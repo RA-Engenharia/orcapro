@@ -343,6 +343,7 @@
       ["eixo", "furo-laje", "escada", "guarda-corpo", "viga"].forEach(function (k) { if (R._EXCLUSIVOS.indexOf(k) < 0) R._EXCLUSIVOS.push(k); });
       if (global.BimForroUI) global.BimForroUI.registrar(reg, self);   /* P2-B: comando Forro (js/bimforroui.js) */
       if (global.BimRodapeUI) global.BimRodapeUI.registrar(reg, self);   /* RODAPÉ 3D: botão Rodapé (js/bimrodapeui.js) */
+      if (global.BimRevestUI) global.BimRevestUI.registrar(reg);   /* REVESTIMENTOS EM BOLAS: a aba que se puxa até a parede (js/bimrevestui.js) */
       if (global.BimContornoUI) global.BimContornoUI.registrar(reg, self);   /* CONTORNO LIVRE: Editar contorno (js/bimcontornoui.js) */
       if (global.BimTerrenoUI) global.BimTerrenoUI.registrar(reg, self);   /* P11: aba Massa e terreno (js/bimterrenoui.js) */
       if (global.InfSuperficieUI) global.InfSuperficieUI.registrar(reg, self);   /* INF-1: painel Superfícies na aba Massa e terreno (js/infsuperficieui.js) */

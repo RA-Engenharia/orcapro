@@ -1120,7 +1120,7 @@
     [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["borboleta", "pvc_roscavel"]],
     [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["bruto", "latao"], ["acabamento", "latao"]],
     [["bronze", "bronze"], ["pe_crivo", "bronze"], ["pvc", "pvc_soldavel"]]];
-  var REG_MAT = { latao: LATAO, corpo: PVC, cromado: "Metal cromado", volante: "Vermelho", volanteAmarelo: "Amarelo", adaptador: MARROM };
+  var REG_MAT = { latao: LATAO, latao_fundido: LATAO, volantePreto: "Preto", corpo: PVC, cromado: "Metal cromado", volante: "Vermelho", volanteAmarelo: "Amarelo", adaptador: MARROM };
   function geoRegistroTubo(P, q) {
     var nivel = q && q.N <= 12 ? 2 : (q && q.N <= 20 ? 1 : 0);   /* NIVEIS: N 32 / 20 / 12 */
     var G = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
@@ -1136,6 +1136,8 @@
     return ps.map(function (q, i) {
       var pt = parte(q.papel + (i ? "-" + i : ""), q.papel, REG_MAT[q.papel] || PVC, false);
       pt.m.v = q.malha.pos.slice(); pt.m.f = q.malha.idx.slice();
+      /* a gravação do fabricante é o texto por cima do corpo (decal), não uma plaquinha da cor do tubo */
+      if (q.papel === "marca" && q.texto && q.malha.uv) { pt.nome = "Gravação " + q.texto; pt.material = "gravação " + q.texto; pt.acessorio = true; pt.marca = { texto: q.texto, cor: q.cor || "#1a1a1a", aspecto: q.aspecto }; pt.m.uv = q.malha.uv.slice(); }
       return pt;
     });
   }
@@ -2286,10 +2288,10 @@
   var ORCAMENTO = {
     bacia_caixa: 4000, bacia_valvula: 3300, lavatorio: 4300, cuba: 2400, pia: 7000, tanque: 3300, mictorio: 1800,
     chuveiro: 1600, ducha_higienica: 1900, torneira: 1000, misturador: 1600, registro: 7500,   /* 16/11/2026: a esfera usa a forma do acessório no tubo (porcas ranhuradas, borboleta: ~7000 triângulos no DN 60) */ valvula_descarga: 5600, caixa_descarga_embutida: 1400,   /* 15/11/2026: a base da ficha (orelhas com furo, mola espiral, porca recartilhada, sextavado, castelo) — antes 1250 com o cilindro e a placa */
-    caixa_sifonada: 4200, ralo: 2200, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 4000, reservatorio: 18500,   /* 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 17780 com as ligações e 10000 depois do Traçar */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
+    caixa_sifonada: 4200, ralo: 2200, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000,   /* 14/11/2026: a forma Tigre das fotos (aletas, ranhuras, bolsas com anel, sifão, cesto e calha internos) — o Rogério pediu realismo; nível longe reduz */ registro_tubo: 5000, reservatorio: 18500,   /* 24/12/2026: adaptador com flange, boia e registro com volante como no catálogo — medido 17780 com as ligações e 10000 depois do Traçar */   /* 14/11/2026: a caixa d'água com as ligações modeladas — 2 registros de gaveta bruto (roscas e sextavados, ~4500 triângulos cada no nível perto), boia esférica, adaptadores e tubo descendente; medido 12100 na caixa de 1000 L (a de gordura Tigre tem 14000); nível longe reduz */ bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
     hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
     sumidouro_aneis: 3000, camara_cil: 900, camara_ret: 1500, reservatorio_ret: 400, pressurizador: 600, ducha_zagonel: 6000, boia: 2600,
-    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 53000, central_agua: 94000   /* 24/12/2026: as caixas com as conexões do catálogo (medido 51976 e 92608); o nível de longe cai a um terço */
+    porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 56000, central_agua: 98000   /* 24/12/2026: as caixas com as conexões do catálogo e os registros de corpo fundido (medido 54728 e 95360; o registro sozinho 4560); o nível de longe cai a um terço */
   };
   /* chaves de cota de tamanho (têm de ser > 0); OPCIONAIS: 0 = "use a proporção do desenho de referência" */
   var POSITIVAS = ["L", "C", "Hb", "Ht", "Pc", "W", "P", "Hc", "H", "D", "E", "Rc", "Ft", "Gt", "Cx", "Cz", "Dn", "DN",

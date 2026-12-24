@@ -234,6 +234,8 @@
      *   · peça LINEAR (viga, terça e diagonal de aço: "Giro" da seção em volta do eixo) → de pé ↔
      *     deitada; viga de concreto por perfil retangular → troca largura × altura (é o giro de 90°
      *     da seção retangular);
+     *   · PAREDE (24/12/2026) → não gira: troca a LINHA por onde é puxada, em ciclo (meio do núcleo → face interna →
+     *     face externa), a mesma "Localização" da barra de opções (js/bimarq.js proximaLinhaLoc);
      *   · família, peça pronta e tanque já giravam com o Espaço (js/bim.js, js/metalprontasui.js,
      *     js/metaltanqueui.js) — ficam com o deles; a família mostra o giro na barra de status também.
      * O giro atual sai na barra de status de baixo: "Giro 90° — Espaço gira". */
@@ -245,7 +247,29 @@
       if (!sub) return false;
       if (this.GIRO_METAL[sub]) return !!(global.MetalCriarUI && global.MetalCriarUI.cfg);
       if (sub === "pilar" || sub === "viga") return !!this._arqui();
+      if (sub === "parede") return this._paredeB2();
       return false;
+    },
+    /* a parede do modelador (com tipo e camadas) está armada? Só nela a linha de localização vale (js/bimbarraopcoes.js _aplicar) */
+    _paredeB2: function () {
+      try {
+        var b = global.BIM, pl = b && b.planta2d ? b.planta2d() : null, t = pl && pl.traco ? pl.traco() : null;
+        return !!(t && t.b2 && global.BimArq && global.BimArq.proximaLinhaLoc && BO() && BO()._campo);
+      } catch (e) { return false; }
+    },
+    /* a etiqueta junto ao cursor com o que o Espaço acabou de fazer: na planta e no 3D a pessoa está olhando para o desenho, não para a
+       barra lá embaixo. Some sozinha. */
+    _etiqueta: function (txt) {
+      var m = this._mouse; if (!m || typeof document === "undefined" || !document.body) return;
+      var el = this._etq;
+      if (!el || !document.body.contains(el)) {
+        el = this._etq = document.createElement("div"); el.className = "bbs-etq"; el.setAttribute("role", "status"); el.setAttribute("data-bbs", "etiqueta");
+        var raiz = global.BimShell && global.BimShell.raiz ? global.BimShell.raiz() : null; (raiz && document.body.contains(raiz) ? raiz : document.body).appendChild(el);
+      }
+      el.textContent = txt; el.style.display = "";
+      var vw = global.innerWidth || 1200, w = el.offsetWidth || 200;
+      el.style.left = Math.max(4, Math.min(vw - w - 4, m.x + 16)) + "px"; el.style.top = Math.max(4, m.y - 34) + "px";
+      clearTimeout(this._etqT); this._etqT = setTimeout(function () { el.style.display = "none"; }, 1800);
     },
     girar: function (sub) {
       sub = sub || this._armada();
@@ -273,6 +297,16 @@
         var p2 = U2.cfg().perfilViga || {};
         g = p2.b > p2.h ? 90 : 0;
         msg = "Viga " + fmt(p2.b) + " × " + fmt(p2.h) + " m (" + (g ? "deitada" : "de pé") + ") — Espaço gira a seção 90°.";
+      } else if (sub === "parede" && this._paredeB2()) {
+        var Aq = global.BimArq, Bo = BO();
+        g = Aq.proximaLinhaLoc(Bo.cfg("parede").linhaLoc);
+        /* o MESMO caminho do campo "Localização" da barra: grava, manda para o editor e redesenha a prévia da planta */
+        Bo._campo("parede", "linhaLoc", g);
+        try { if (Bo._repintarProps) Bo._repintarProps("parede"); } catch (eL) {}
+        /* o 3D: refaz o último movimento do mouse, para o corpo da parede trocar de lado sem precisar mexer a mão */
+        try { var pz = global.BIM && global.BIM.precisao ? global.BIM.precisao() : null; if (pz && pz.repetir) pz.repetir(); } catch (eM) {}
+        this._etiqueta("Puxando " + Aq.linhaLocCurto(g));
+        msg = "Parede puxada " + Aq.linhaLocCurto(g) + ". Espaço troca entre o meio, a face interna e a face externa do núcleo.";
       } else return null;
       try { var B = BO(); if (B && B.pintar) B.pintar(); } catch (eB) {}
       status(msg);
@@ -324,6 +358,8 @@
         var g = self.elemento(); if (g && g.contains(e.target) && e.target.closest && e.target.closest(".bbs-seta, [data-bbs=snap]")) return;   /* o clique na seta (ou no Snap, que abre o menu dele) alterna o menu */
         self._fechar();
       }, true);
+      /* onde o mouse está (só para a etiqueta do Espaço) */
+      document.addEventListener("pointermove", function (e) { self._mouse = { x: e.clientX, y: e.clientY }; }, { capture: true, passive: true });
       /* ESPAÇO = gira 90° a peça da ferramenta de criar armada (ver `girar`). Só com uma ferramenta que
          gira armada: sem ela o Espaço segue para quem já o usava (simulação 4D, botão focado). */
       document.addEventListener("keydown", function (e) {

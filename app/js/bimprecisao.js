@@ -950,7 +950,15 @@
     /* ALINHAR NAS INSTALAÇÕES (js/bimalinharinst.js, 18/10/2026): eixo do tubo, eixos da peça, do conector e da família */
     var AI = global.BimAlinharInst;
     if (AI && AI.linhas && o.inst !== false) { var foraI = {}; (o.excluir || []).forEach(function (x) { foraI[x] = 1; }); try { geo.segs = geo.segs.concat(AI.linhas(estado, o.avaliar).filter(function (s) { return !foraI[s.id]; })); } catch (eAI) {} }
-    geo.segs.forEach(function (s) { if (o.id != null && s.id !== o.id) return; var d = distPontoSeg(p, s.a, s.b); if (d <= bd + 1e-12) { bd = d; best = s; } });
+    /* o 2º clique do Alinhar (`paralelaA` = a referência): no canto da peça a face e o eixo perpendicular ficam à mesma distância do cursor e ganhava a
+       perpendicular, com o Alinhar recusando "têm de ser paralelas" (24/12/2026). Havendo linha paralela na tolerância, é ela; senão, a mais perto de sempre */
+    var ur = o.paralelaA && o.paralelaA.a && o.paralelaA.b ? unit(o.paralelaA.a, o.paralelaA.b) : null, bp = null, bdp = bd;
+    geo.segs.forEach(function (s) {
+      if (o.id != null && s.id !== o.id) return;
+      var d = distPontoSeg(p, s.a, s.b); if (d <= bd + 1e-12) { bd = d; best = s; }
+      if (ur && s.id != null && d <= bdp + 1e-12) { var us = unit(s.a, s.b); if (us && Math.abs(ur.x * us.z - ur.z * us.x) <= 1e-3) { bdp = d; bp = s; } }
+    });
+    if (bp) { best = bp; bd = bdp; }
     return best ? { a: P(best.a.x, best.a.z), b: P(best.b.x, best.b.z), id: best.id, k: best.k, d: bd } : null;
   }
   /* ALINHAR: a linha `alvo` (de uma peça) passa a coincidir com a linha `ref`
@@ -1054,7 +1062,7 @@
     return { op: { op: "fixar", ids: muda, fixo: !!fixo } };
   }
   /* CRIAR SIMILAR: quantos pontos a peça pede e a op que cria a nova */
-  var SEM_SIMILAR = ["id", "marca", "comentarios", "fixo", "geoUnioes", "uniaoGeo", "cortesFace", "avisosUniao", "pinturas", "divFaces", "pinturasCalc", "uniao", "topo", "juntas", "vinculoSolto",
+  var SEM_SIMILAR = ["id", "marca", "comentarios", "fixo", "geoUnioes", "uniaoGeo", "cortesFace", "avisosUniao", "pinturas", "revests", "divFaces", "pinturasCalc", "uniao", "topo", "juntas", "vinculoSolto",
                      "faces", "medidasCamadas", "recuoIni", "recuoFim", "alturaEfetiva", "avisoNivel", "v1Migrado", "unioes", "comprimentoLiq"];
   function pontosSimilar(el) {
     if (!el) return 0;
@@ -1248,6 +1256,9 @@
         if (f.host.t > td) f.host = { id: o.novo, t: BE.tNaParede(d2, pos) }; else f.host.t = BE.tNaParede(d1, pos);
       });
       ["marca", "fixo", "geoUnioes", "unioes", "pinturas", "divFaces"].forEach(function (k) { delete d2[k]; });
+      /* o revestimento delimitado (js/bimpintar.js, aplicações) segue nos DOIS pedaços: a altura é a mesma e o contorno anda para o começo do pedaço novo */
+      if (d2.revests) { var DLm = global.BimDelimita || (typeof require === "function" ? (function () { try { return require("./bimdelimita.js"); } catch (eD) { return null; } })() : null), corte = td + cd.comprimento / 2;
+        Object.keys(d2.revests).forEach(function (k) { var rv = d2.revests[k], F = rv.forma && DLm ? DLm.ler(rv.forma) : null; if (F) rv.forma = DLm.escrever(F.map(function (f) { return DLm.deslocar(f, -corte, 0); })); }); }
       /* VÍNCULOS (js/bimvinculos.js): a ponta desligada continua só no pedaço que ficou com ela — a junta nova
          (o fim de um, o começo do outro) nasce ligada */
       if (d1.vinculoSolto) { delete d1.vinculoSolto.b; if (!Object.keys(d1.vinculoSolto).length) delete d1.vinculoSolto; }

@@ -75,13 +75,13 @@
   }
   Extrator.prototype.grupo = function (chave, params) {
     var g = this.grupos[chave];
-    if (!g) { g = this.grupos[chave] = { mat: this.materiais.length, pos: new Buf(Float32Array), nor: new Buf(Float32Array), uv: new Buf(Float32Array), idx: new Buf(Uint32Array), nv: 0 }; this.materiais.push(params); this.ordem.push(chave); }
+    if (!g) { g = this.grupos[chave] = { mat: this.materiais.length, pos: new Buf(Float32Array), nor: new Buf(Float32Array), uv: new Buf(Float32Array), idx: new Buf(Uint32Array), nv: 0 }; if (params && params.vertice) g.cor = new Buf(Float32Array); this.materiais.push(params); this.ordem.push(chave); }
     return g;
   };
   /* uma malha (r150) → triângulos no grupo; `rota(n)` escolhe o grupo por triângulo (parede por face) */
   Extrator.prototype.malha = function (m, rota, uvProprio) {
     var geo = m.geometry, pa = geo && geo.attributes && geo.attributes.position; if (!pa) return 0;
-    var na = geo.attributes.normal, ia = geo.index, uva = uvProprio ? geo.attributes.uv : null;
+    var na = geo.attributes.normal, ia = geo.index, uva = uvProprio ? geo.attributes.uv : null, ca = geo.attributes.color, eu = uvProprio && uvProprio.length === 2 ? uvProprio : [1, 1];   /* [sx, sy] = o uv da malha está em ladrilhos: vira metros */
     var E = m.matrixWorld.elements, N = matNormal(E), o = this.o, nv = pa.count;
     var P = new Float64Array(nv * 3), Nn = new Float32Array(nv * 3), U = new Float32Array(nv * 2), T = BT(), tmp = [0, 0];
     for (var v = 0; v < nv; v++) {
@@ -91,7 +91,7 @@
       var nx = na ? na.getX(v) : 0, ny = na ? na.getY(v) : 1, nz = na ? na.getZ(v) : 0;
       var wx = N[0] * nx + N[1] * ny + N[2] * nz, wy = N[3] * nx + N[4] * ny + N[5] * nz, wz = N[6] * nx + N[7] * ny + N[8] * nz, l = Math.sqrt(wx * wx + wy * wy + wz * wz) || 1;
       Nn[v * 3] = wx / l; Nn[v * 3 + 1] = wy / l; Nn[v * 3 + 2] = wz / l;
-      if (uva) { U[v * 2] = uva.getX(v); U[v * 2 + 1] = uva.getY(v); }
+      if (uva) { U[v * 2] = uva.getX(v) * eu[0]; U[v * 2 + 1] = uva.getY(v) * eu[1]; }
       else if (T && T.uvPlanar) { T.uvPlanar(px, py, pz, wx / l, wy / l, wz / l, 1, 1, tmp, 0); U[v * 2] = tmp[0]; U[v * 2 + 1] = tmp[1]; }
       else { U[v * 2] = px; U[v * 2 + 1] = pz; this.semUv++; }
     }
@@ -111,6 +111,7 @@
           g.pos.a[g.pos.n++] = P[vi * 3]; g.pos.a[g.pos.n++] = P[vi * 3 + 1]; g.pos.a[g.pos.n++] = P[vi * 3 + 2];
           g.nor.a[g.nor.n++] = Nn[vi * 3]; g.nor.a[g.nor.n++] = Nn[vi * 3 + 1]; g.nor.a[g.nor.n++] = Nn[vi * 3 + 2];
           g.uv.a[g.uv.n++] = U[vi * 2]; g.uv.a[g.uv.n++] = U[vi * 2 + 1];
+          if (g.cor) { g.cor.reservar(3); g.cor.a[g.cor.n++] = ca ? ca.getX(vi) : 1; g.cor.a[g.cor.n++] = ca ? ca.getY(vi) : 1; g.cor.a[g.cor.n++] = ca ? ca.getZ(vi) : 1; }
         }
         g.idx.reservar(1); g.idx.a[g.idx.n++] = ni;
       }
@@ -131,7 +132,7 @@
   };
   Extrator.prototype.final = function () {
     var self = this;
-    return this.ordem.map(function (k) { var g = self.grupos[k]; return { mat: g.mat, pos: g.pos.final(), nor: g.nor.final(), uv: g.uv.final(), idx: g.idx.final(), cortina: !!g.cortina /* [Cena: efeitos] */ }; })
+    return this.ordem.map(function (k) { var g = self.grupos[k]; return { mat: g.mat, pos: g.pos.final(), nor: g.nor.final(), uv: g.uv.final(), idx: g.idx.final(), cor: g.cor ? g.cor.final() : null, cortina: !!g.cortina /* [Cena: efeitos] */ }; })
       .filter(function (g) { return g.idx.length >= 3; });
   };
 
@@ -316,6 +317,7 @@
             if (!L0) luzIfc[uid] = { min: cx.min, max: cx.max, nome: (porId[m.userData.expressID] || {}).nome || "Luminária (IFC)", uid: uid };
             else for (var k = 0; k < 3; k++) { L0.min[k] = Math.min(L0.min[k], cx.min[k]); L0.max[k] = Math.max(L0.max[k], cx.max[k]); }
           }
+          if (m.userData.revest) { self._revestimento(X, m, mt, material, grupoPara, pecasConf); return; }
           /* objeto importado com textura própria (glTF da Poly Haven…): fica com a aparência dele */
           if (mt.map && mt.map.image && m.geometry.attributes.uv && !(mt.userData && mt.userData.tex)) {
             var kp = "proprio:" + mt.uuid;
@@ -370,6 +372,7 @@
         var c = a && a.calc; if (!c || !arr(c.contorno).length) return;
         [["acabPiso", c.base + 0.003, 1], ["acabForro", c.topo - 0.003, -1]].forEach(function (f) {
           var nome = txt(a[f[0]]).trim(); if (!nome) return;
+          if (global.BimRevestCena && global.BimRevestCena.volumeDoComodo && global.BimRevestCena.volumeDoComodo(a, f[0])) return;   /* piso com volume (deck, pedra): quem aparece é a peça, já na cena */
           /* "céu aberto" / "sem forro" no TETO é ausência de teto (jardim, pátio): a película virava uma laje de reboco
              tampando o céu do jardim da Casa 487 (achado no render ao vivo, 20/10/2026) */
           if (f[0] === "acabForro" && /c[eé]u\s*aberto|sem\s+forro|^aberto$|descoberto/i.test(nome)) return;
@@ -421,7 +424,10 @@
         luzes.push(R.luzDeCaixa(L0, props, { id: u, nome: L0.nome }));
       });
       var conf = R.conferencia(pecasConf.filter(function (p) { return !p.proprio; }), tr);
-      var nProprio = pecasConf.filter(function (p) { return p.proprio; }).length;
+      var nProprio = pecasConf.filter(function (p) { return p.proprio && !p.revest; }).length, vistos = {};
+      pecasConf.forEach(function (p) { if (p.revest) vistos[p.revest] = (vistos[p.revest] || 0) + 1; });
+      Object.keys(vistos).sort().forEach(function (n) { conf.push({ chave: "revest:" + n, modelo: n, id: "revest", nome: "A aparência do próprio revestimento", fonte: "proprio", termo: "", casou: true, pecas: vistos[n], fixo: true }); });
+      X.ordem.forEach(function (k) { var g = X.grupos[k], p = X.materiais[g.mat]; if (g.cor && g.cor.n) p.corMedia = self._corMedia(g.cor, p); });
       if (nProprio) conf.push({ chave: "proprio", modelo: "Objetos importados com textura própria", id: "proprio", nome: "A aparência do próprio objeto", fonte: "proprio", termo: "", casou: true, pecas: nProprio, fixo: true });
       /* MATERIAIS: a linha cujo material é DO PROJETO diz isso (a Aparência dele é a que vale; a troca da conferência não se aplica) */
       conf.forEach(function (l) { var pj = l.chave && l.chave.indexOf("m:") === 0 ? self._projeto(l.modelo) : null; if (pj) { l.fonte = "projeto"; l.casou = true; l.nome = "Material do projeto: " + pj.nome; l.projeto = pj.projeto; l.fixo = true; } });
@@ -430,6 +436,23 @@
                      fov: cam.fov || 50, near: cam.near, far: cam.far, aspecto: cam.aspect, alvo: alvo ? [alvo.x - orig[0], alvo.y - orig[1], alvo.z - orig[2]] : null };
       this._ext = { origem: orig, grupos: X.final(), materiais: X.materiais, luzes: luzes, luzesPendentes: luzesPend /* [frente I] */, conferencia: conf, camera: camera, triangulos: X.tri, chao: X.chao || null, infra: temInfra };
       return this._ext;
+    },
+    /* REVESTIMENTO COM VOLUME (js/bimrevest3d.js): a foto é a da biblioteca e a cor de cada pedra vai no vértice. ⚠ Sem isto a peça caía em "objeto importado" e a
+       parede de pedra saía toda de uma cor só. A tinta delimitada (sem volume) segue o caminho dos outros materiais */
+    _revestimento: function (X, m, mt, material, grupoPara, pecasConf) {
+      var r = m.userData.revest, d = m.geometry && m.geometry.rev, nome = txt(r.material) || "Revestimento", T = BT(), b, g, k;
+      if (!r.item || !d) { var peca = { materiais: [nome], ifc: "IFCCOVERING", alfa: 1, cor: null }, mm = material(peca, nome); g = grupoPara(mm.id, peca, nome); if (g) X.malha(m, function () { return g; }); return; }
+      b = d.slug && T && T.BIB ? T.BIB[d.slug] : null; k = ["revest", d.slug || "", d.rug, d.met, d.ns, d.slug && b ? "" : mt.color.getHexString()].join("|");
+      g = X.grupo(k, { id: "revest", nome: nome, cor: b ? [1, 1, 1] : [mt.color.r, mt.color.g, mt.color.b], corSrgb: [1, 1, 1], rugosidade: num(d.rug, 0.8), metalicidade: num(d.met, 0), ior: 1.5, transmissao: 0, espessura: 0, clearcoat: 0, clearcoatRugosidade: 0, sheen: 0, sheenRugosidade: 0.5,
+        relevo: num(d.ns, 1), vertice: true, slug: d.slug || "", textura: b ? { tipo: "cc0", slug: d.slug, arquivos: T.arquivos(d.slug, false), escala: b.m, asp: b.asp || 1, tinta: [1, 1, 1] } : null });
+      pecasConf.push({ materiais: [nome], ifc: "IFCCOVERING", alfa: 1, n: 1, proprio: true, revest: nome });
+      X.malha(m, function () { return g; }, b ? [b.m, b.m * (b.asp || 1)] : true);
+    },
+    /* a cor média (linear) do grupo com cor por vértice: é ela que a luz de rebote usa */
+    _corMedia: function (c, p) {
+      var T = BT(), b = p.slug && T && T.BIB ? T.BIB[p.slug] : null, s = [0, 0, 0], n = 0, q, i, passo = 3 * Math.max(1, Math.floor(c.n / 3 / 4000));
+      for (q = 0; q + 2 < c.n; q += passo) { for (i = 0; i < 3; i++) s[i] += c.a[q + i]; n++; }
+      return s.map(function (v, j) { return Math.min(0.9, Math.max(0.01, v / Math.max(1, n) * (b ? T._lin(b.media[j]) : p.cor[j]))); });
     },
     /* polígono (contorno do ambiente, com furos) numa altura, virado para cima (1) ou para baixo (−1) */
     _pelicula: function (X, g, contorno, furos, y, lado) {

@@ -13,6 +13,10 @@
  *   {op:"pintar", id, face, regiao?, material, codigo?}
  *   {op:"removerPintura", id, face, regiao?}         (sem regiao: a face toda)
  *   {op:"dividirFace", id, face, alturas:[h…]}       (barrado; [] desfaz)
+ *   {op:"pintar", id, face, regiao:8, camada, material, codigo?, rev?, de?, ate?, forma?, ordem?}
+ *         APLICAÇÃO (24/12/2026): um revestimento POR CIMA da face, com altura e
+ *         contorno próprios. Ver "APLICAÇÕES" abaixo.
+ *   {op:"removerPintura", id, face, regiao:8, camada}
  *   face: parede "fora" | "dentro" (a face externa/interna da parede);
  *         laje   "topo" | "fundo".
  *   regiao: 0 = a de baixo; com alturas [1,5] a face tem 0 (até 1,50 m
@@ -42,6 +46,9 @@
   function r6(v) { return Math.round(v * 1e6) / 1e6; }
   function AV() { return global.BimAcabVis || (typeof require === "function" ? (function () { try { return require("./bimacabvis.js"); } catch (e) { return null; } })() : null); }
   function PC() { return global.BimPintarCat || (typeof require === "function" ? (function () { try { return require("./bimpintarcat.js"); } catch (e) { return null; } })() : null); }
+  function dep(nome, arq) { return global[nome] || (typeof require === "function" ? (function () { try { return require(arq); } catch (e) { return null; } })() : null); }
+  function RC() { return dep("BimRevestCena", "./bimrevestcena.js"); }
+  function DL() { return dep("BimDelimita", "./bimdelimita.js"); }
   function A() { return global.BimArq || (typeof require === "function" ? (function () { try { return require("./bimarq.js"); } catch (e) { return null; } })() : null); }
 
   /* materiais de acabamento da RA (nome + cor do desenho). O usuário pode
@@ -86,6 +93,45 @@
     return true;
   }
 
+  /* ------------------------------------------------ APLICAÇÕES (24/12/2026)
+     Pedido do RT da RA: "a parede tem 3 metros, mas eu quero pintar ela só até 1,10 m… na hora que aplicar ela vai" e "podendo fazer a textura
+     ficar só onde ele delimitou". A aplicação é uma camada POR CIMA da face: a tinta de baixo continua lá (com a área descontada do que a pedra
+     cobre) e cada uma guarda a SUA altura (de/ate, metros da base) e o SEU contorno (`forma`, js/bimdelimita.js). `rev` é a receita do
+     revestimento com volume (js/bimrevest.js); sem ele a aplicação é lisa (azulejo ou tinta delimitados).
+     Fica em c.revests["fora|r12"]; a de `ordem` maior passa por cima das outras (a de baixo é recortada, nunca cobrada duas vezes).
+     ⚠ POR QUE `regiao: 8`: a versão anterior do programa aceita a FORMA desta op (regiao até 8) e não a aplica (a face não tem 9 faixas). Com uma op
+     de nome novo, a peneira do carregamento (BimEdit.sanear) jogaria a aplicação fora, e salvar lá apagaria a pedra do projeto. */
+  var REG_APLIC = 8;
+  /* a receita: objeto PLANO de números, textos curtos e booleanos (a nuvem recusa lista dentro de lista) */
+  function revOk(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+    var ks = Object.keys(v); if (!ks.length || ks.length > 40) return false;
+    return ks.every(function (k) { var x = v[k]; return /^[A-Za-z][A-Za-z0-9]{0,23}$/.test(k) && (fin(x) || typeof x === "boolean" || (typeof x === "string" && x.length <= 60)); }) && typeof v.tipo === "string";
+  }
+  function copiaRev(v) { var r = {}; Object.keys(v).sort().forEach(function (k) { r[k] = v[k]; }); return r; }
+  function aplicOk(o) {
+    return typeof o.camada === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(o.camada) && (o.rev == null || revOk(o.rev)) &&
+      (o.de == null || (fin(o.de) && o.de >= 0 && o.de <= 100)) && (o.ate == null || (fin(o.ate) && o.ate > 0 && o.ate <= 100)) && !(fin(o.de) && fin(o.ate) && o.ate - o.de < 0.009) &&
+      (o.forma == null || (typeof o.forma === "string" && o.forma.length <= 6000 && (!DL() || DL().valida(o.forma)))) && (o.ordem == null || fin(o.ordem));
+  }
+  function semCamada(R, chave) { var o = {}, k; for (k in (R || {})) if (k !== chave) o[k] = R[k]; return o; }
+  function ordens(alvo, face) { var l = []; Object.keys((alvo && alvo.revests) || {}).forEach(function (k) { if (k.split("|")[0] === face) l.push(num(alvo.revests[k].ordem, 0)); }); return l; }
+  /* `alvo` = a caixa ou a platibanda. Refazer a mesma camada (outra altura, outro contorno) mantém a ordem dela */
+  function aplicarCamada(o, alvo) {
+    var k = o.face + "|" + o.camada, m = alvo.revests;
+    if (o.op === "removerPintura") { if (!m || !m[k]) return false; delete m[k]; if (!Object.keys(m).length) delete alvo.revests; return true; }
+    if (o.op !== "pintar") return false;
+    var p = { material: o.material.trim() }, L = ordens(alvo, o.face);
+    if (o.codigo != null && String(o.codigo).trim()) p.codigo = String(o.codigo).trim();
+    if (o.rev) p.rev = copiaRev(o.rev);
+    if (num(o.de, 0) > 0) p.de = r4(o.de);
+    if (o.ate != null) p.ate = r4(o.ate);
+    if (o.forma) p.forma = o.forma;
+    p.ordem = fin(o.ordem) ? o.ordem : (m && m[k] ? num(m[k].ordem, 0) : (L.length ? Math.max.apply(null, L) + 1 : 1));
+    (alvo.revests = m || {})[k] = p;
+    return true;
+  }
+
   /* ---------------------------------------------------------- forma da op */
   function validaOp(o) {
     if (!o || OPS.indexOf(o.op) < 0) return undefined;
@@ -93,7 +139,7 @@
     var faceOk2 = typeof o.face === "string" && ROTULO_FACE.hasOwnProperty(o.face);
     var regOk = o.regiao == null || (fin(o.regiao) && o.regiao >= 0 && o.regiao <= MAX_CORTES && o.regiao === Math.floor(o.regiao));
     if (!idOk || !faceOk2 || !regOk) return false;
-    if (o.op === "pintar") return typeof o.material === "string" && o.material.trim().length > 0 && o.material.length <= 80 && (o.codigo == null || ((typeof o.codigo === "string" || fin(o.codigo)) && String(o.codigo).length <= 24));
+    if (o.op === "pintar") return typeof o.material === "string" && o.material.trim().length > 0 && o.material.length <= 80 && (o.codigo == null || ((typeof o.codigo === "string" || fin(o.codigo)) && String(o.codigo).length <= 24)) && (o.camada == null || aplicOk(o));
     if (o.op === "dividirFace") return alturasOk(o.alturas);
     return true;
   }
@@ -105,6 +151,7 @@
     var plat = !c && ctx && ctx.cob && ctx.cob.plat && ctx.cob.plat[o.id];
     if (plat) return aplicarPlat(o, plat);
     if (!faceOk(c, o.face)) return false;
+    if (o.camada != null) return aplicarCamada(o, c);
     var reg = o.regiao == null ? 0 : o.regiao, k = o.face + "|" + reg;
     if (o.op === "pintar") {
       var nCortes = arr(c.divFaces && c.divFaces[o.face]).length;
@@ -115,8 +162,10 @@
       return true;
     }
     if (o.op === "removerPintura") {
-      if (!c.pinturas) return false;
-      var antes = Object.keys(c.pinturas).length;
+      var saiuA = 0;   /* sem região: a face toda — as aplicações dela saem junto */
+      if (o.regiao == null && c.revests) { Object.keys(c.revests).forEach(function (q) { if (q.split("|")[0] === o.face) { delete c.revests[q]; saiuA++; } }); if (!Object.keys(c.revests).length) delete c.revests; }
+      if (!c.pinturas) return saiuA > 0;
+      var antes = Object.keys(c.pinturas).length + saiuA;
       Object.keys(c.pinturas).forEach(function (q) { if (o.regiao == null ? q.split("|")[0] === o.face : q === k) delete c.pinturas[q]; });
       if (!Object.keys(c.pinturas).length) delete c.pinturas;
       return antes !== (c.pinturas ? Object.keys(c.pinturas).length : 0);
@@ -135,6 +184,7 @@
   }
   /* a platibanda do telhado (ctx.cob.plat[id], js/bimcobertura.js): só a face inteira (regiao 0); a pintura fica na própria fonte da platibanda */
   function aplicarPlat(o, p) {
+    if (FACES.platibanda.indexOf(o.face) >= 0 && o.camada != null) return aplicarCamada(o, p);
     if (FACES.platibanda.indexOf(o.face) < 0 || (o.regiao != null && o.regiao !== 0) || o.op === "dividirFace") return false;
     var k = o.face + "|0";
     if (o.op === "pintar") {
@@ -240,9 +290,10 @@
              premissa: achou ? "área da lateral descontando o encosto das paredes unidas (cortes de face da parede)" : "lateral inteira: sem dado de encosto em parede (premissa — confira se há parede encostada)" };
   }
   function regioes(c, aceitos, estado) {
-    if (!c || !c.pinturas) return [];
-    var out = [];
-    Object.keys(c.pinturas).sort().forEach(function (k) {
+    if (!c || (!c.pinturas && !c.revests)) return [];
+    var out = [], aplics = c.revests && RC() ? RC().aplicacoes(c, aceitos) : [];
+    function cobre(face, ya, yb) { var s = 0; aplics.forEach(function (q) { if (q.face === face) s += RC().areaEm(q, ya, yb); }); return s; }   /* o que as aplicações tapam desta faixa */
+    Object.keys(c.pinturas || {}).sort().forEach(function (k) {
       var pr = k.split("|"), face = pr[0], reg = Number(pr[1]) || 0, p = c.pinturas[k];
       if (!faceOk(c, face)) return;
       var area = 0, ya = null, yb = null, premissa = "";
@@ -253,13 +304,23 @@
       else {
         var X = c._exato; area = X && fin(X.area) ? X.area : num(c.area, 0);
       }
+      if (aplics.length) { area = Math.max(0, area - cobre(face, ya, yb)); if (area < 1e-3) return; }   /* toda embaixo da pedra: não há tinta para cobrar nem para desenhar */
       var cortes = arr(c.divFaces && c.divFaces[face]).length;
       out.push({ face: face, regiao: reg, rotuloFace: ROTULO_FACE[face] + (cortes ? " (faixa " + (reg + 1) + " de " + (cortes + 1) + ")" : ""),
                  material: txt(p.material), codigo: p.codigo ? txt(p.codigo) : "", cor: corDe(p.material), area: area, premissa: premissa,
                  ya: ya != null && ya > -1e8 ? r6(ya) : null, yb: yb != null && yb < 1e8 ? r6(yb) : null });
     });
+    /* as aplicações: a área é a do contorno (líquida de vão, encosto e do que passa por cima); em pilar e viga, na proporção da lateral que não encosta em parede */
+    aplics.forEach(function (q) {
+      var t = tipoDe(c), x = t === "pilar" ? areaPilar(c, q.face, estado) : (t === "viga" ? areaViga(c, q.face, estado) : null), y0 = num(c.cy, 0) - num(c.altura, 0) / 2;
+      out.push({ face: q.face, regiao: REG_APLIC, camada: q.camada, rotuloFace: ROTULO_FACE[q.face] + rotuloAplic(q.p), material: txt(q.p.material), codigo: q.p.codigo ? txt(q.p.codigo) : "", cor: corDe(q.p.material),
+                 area: q.area * (x && x.bruta > 0 ? x.area / x.bruta : 1), premissa: x ? x.premissa : "", rev: q.p.rev || null, aplic: q.p,
+                 ya: t === "parede" && q.p.de != null ? r6(y0 + q.p.de) : null, yb: t === "parede" && q.p.ate != null ? r6(y0 + q.p.ate) : null });
+    });
     return out;
   }
+  function vg(v) { var s = String(Math.round(v * 1000) / 1000).replace(".", ","), i = s.indexOf(","); return i < 0 ? s + ",00" : (s.length - i < 3 ? s + "0" : s); }
+  function rotuloAplic(p) { return p.forma ? " (contorno delimitado)" : (p.de != null && p.ate != null ? " (de " + vg(p.de) + " a " + vg(p.ate) + " m)" : (p.ate != null ? " (até " + vg(p.ate) + " m)" : (p.de != null ? " (de " + vg(p.de) + " m ao topo)" : ""))); }
   /* o que vai para o orçamento: uma linha por região pintada (m²) */
   function servicosOrc(estado, vaos) {
     var out = [];
@@ -267,26 +328,42 @@
     function rotuloPeca(c) { return c.tipo === "laje" ? "laje" : (c.tipo === "pilar" ? "pilar" : (c.tipo === "viga" ? "viga" : "parede")); }
     /* a platibanda do telhado pintada: uma linha por face; a fase "Existente" não orça construção (nem a pintura dela) */
     arr(estado && estado.platibandas).forEach(function (p) {
-      if (!p || !p.ok || !p.pinturas || existente(p)) return;
+      if (!p || !p.ok || (!p.pinturas && !p.revests) || existente(p)) return;
       regioes(p, null, estado).forEach(function (r) {
         var sv = CAT && CAT.servicoDe ? CAT.servicoDe(r.material) : null;
-        out.push({ servicoTipo: sv ? sv.servico : "", aOrcar: !!(sv && sv.aOrcar && !r.codigo), id: p.id + ":pintura:" + r.face + ":0", peca: p.id, face: r.face, regiao: 0, codigo: r.codigo, material: r.material, unidade: "m2",
+        out.push({ servicoTipo: sv ? sv.servico : "", aOrcar: !!(sv && sv.aOrcar && !r.codigo), id: p.id + ":pintura:" + r.face + ":" + (r.camada || 0), peca: p.id, face: r.face, regiao: r.regiao, camada: r.camada, codigo: r.codigo, material: r.material, unidade: "m2",
                    quantidade: r4(r.area), exato: r.area, premissa: "", rotulo: r.material + " — " + r.rotuloFace.toLowerCase() + " (platibanda " + p.id + ")" });
       });
     });
     arr(estado && estado.caixas).forEach(function (c) {
-      if (!c || !c.pinturas) return;
+      if (!c || (!c.pinturas && !c.revests)) return;
       var ac = vaos && vaos[c.id] ? vaos[c.id].aceitos : null;
       regioes(c, ac, estado).forEach(function (r) {
         var sv = CAT && CAT.servicoDe ? CAT.servicoDe(r.material) : null;
-        out.push({ servicoTipo: sv ? sv.servico : "", aOrcar: !!(sv && sv.aOrcar && !r.codigo), id: c.id + ":pintura:" + r.face + ":" + r.regiao, peca: c.id, face: r.face, regiao: r.regiao, codigo: r.codigo, material: r.material, unidade: "m2",
+        out.push({ servicoTipo: sv ? sv.servico : "", aOrcar: !!(sv && sv.aOrcar && !r.codigo), id: c.id + ":pintura:" + r.face + ":" + (r.camada || r.regiao), peca: c.id, face: r.face, regiao: r.regiao, camada: r.camada, codigo: r.codigo, material: r.material, unidade: "m2",
                    quantidade: r4(r.area), exato: r.area, premissa: r.premissa || "", rotulo: r.material + " — " + r.rotuloFace.toLowerCase() + " (" + rotuloPeca(c) + " " + c.id + ")" });
       });
     });
     return out;
   }
-  /* a face clicada: o ponto do 3D (x, y, z) → { face, regiao } da peça */
+  /* a face clicada: o ponto do 3D (x, y, z) → { face, regiao, camada?, u, h } da peça (u e h: o ponto na face, em metros do início e da base) */
   function faceDoPonto(c, p) {
+    var o = faceSob(c, p); if (!o || (c && c.tipo === "parede")) return o;
+    var q = pontoNaFace(c, o.face, p); if (!q) return o;
+    o.u = q[0]; o.h = q[1]; var ca = camadaEm(c, o.face, q[0], q[1]); if (ca) o.camada = ca; return o;
+  }
+  /* o ponto do mundo na face de pilar, viga, laje e platibanda (na parede quem mede é a faceSob: lá há o arco) */
+  function pontoNaFace(c, face, p) {
+    var Ar = A(), t = tipoDe(c), d;
+    if (t === "platibanda") return [0, num(p.y, 0) - num(c.base, 0)];   /* um trecho por lado do telhado: só a altura vale */
+    if (t === "laje" || face === "fundo-viga") {   /* a forma no plano é a planta, medida do 1º vértice do contorno (js/bimrevestcena.js basePlana) */
+      var f0 = Ar.frameDe(c), o0 = c.contorno && c.contorno[0] ? [num(c.contorno[0].x, 0), num(c.contorno[0].z, 0)] : Ar.aMundo(f0, -f0.L / 2, -f0.t / 2);
+      return [num(p.x, 0) - o0[0], num(p.z, 0) - o0[1]];
+    }
+    d = desenhoRegiao(c, face, 0, null); if (!d || !d.frame) return null;
+    return [Ar.aLocal(d.frame, num(p.x, 0), num(p.z, 0))[0] + d.frame.L / 2, num(p.y, 0) - d.frame.y0];
+  }
+  function faceSob(c, p) {
     var Ar = A(); if (!c || !p || !Ar) return null;
     if (tipoDe(c) === "pilar") {
       if (c.material === "aco") return null;
@@ -315,11 +392,19 @@
     }
     if (c.tipo === "laje") return { face: num(p.y, 0) >= num(c.cy, 0) ? "topo" : "fundo", regiao: 0 };
     if (c.tipo !== "parede") return null;
-    var f = Ar.frameDe(c), l = Ar.aLocal(f, num(p.x, 0), num(p.z, 0)), s = l[1] < 0 ? -1 : 1;
+    var f = Ar.frameDe(c), l = Ar.aLocal(f, num(p.x, 0), num(p.z, 0)), wc = c.arco && RC() && RC().wDoPonto ? RC().wDoPonto(c, p) : null, s = (wc != null ? wc : l[1]) < 0 ? -1 : 1;   /* ⚠ na parede curva o lado se mede do ARCO: pela corda, o miolo da curva caía sempre do mesmo lado */
     var face = (s > 0) !== !!c.inverterFaces ? "dentro" : "fora";
     var cortes = arr(c.divFaces && c.divFaces[face]), h = num(p.y, 0) - f.y0, reg = 0;
     while (reg < cortes.length && h > cortes[reg]) reg++;
-    return { face: face, regiao: reg, h: h };
+    var u = l[0] + f.L / 2; if (c.arco && RC() && RC().uDoPonto) { var uc = RC().uDoPonto(c, p); if (uc != null) u = uc; }
+    var o = { face: face, regiao: reg, h: h, u: u }, ca = camadaEm(c, face, u, h); if (ca) o.camada = ca;
+    return o;
+  }
+  /* a aplicação que está no ponto (a de cima primeiro) */
+  function camadaEm(c, face, u, h) {
+    var D = DL(), m = (c && c.revests) || {}, best = null, bo = -Infinity; if (!D) return null;
+    Object.keys(m).forEach(function (k) { var pr = k.split("|"), q = m[k]; if (pr[0] !== face || num(q.ordem, 0) < bo || !D.contem(q, u, h)) return; bo = num(q.ordem, 0); best = pr[1]; });
+    return best;
   }
   /* o desenho da região na face: polígonos no plano local (u, y) + o w da
      face (o 3D desloca 3 mm para fora) e os vãos como furos */
@@ -381,7 +466,8 @@
     var Ar = A(), out = [];
     if (!Ar || !c || c.tipo !== "parede" || c.arco || !c.pinturas || !arr(aceitos).length) return out;
     var f = Ar.frameDe(c), t = f.t, inv = !!c.inverterFaces, sD = inv ? -1 : 1, e = 0.003;
-    var reg = {}; regioes(c, aceitos, estado).forEach(function (r) { reg[r.face + "|" + r.regiao] = r; });
+    /* ⚠ a aplicação não entra no requadro: a pedra termina na quina do vão, com a espessura à vista, e o batente segue da cor da parede */
+    var reg = {}; regioes(c, aceitos, estado).forEach(function (r) { if (!r.camada) reg[r.face + "|" + r.regiao] = r; });
     function regiaoEm(face, y) { var cortes = arr(c.divFaces && c.divFaces[face]), h = y - f.y0, k = 0; while (k < cortes.length && h > cortes[k]) k++; return k; }
     function cortesEm(face, ya, yb) {   /* [ya, yb] partido nas alturas de divisão da face */
       var pts = [ya]; arr(c.divFaces && c.divFaces[face]).forEach(function (h) { var y = f.y0 + h; if (y > ya + 1e-6 && y < yb - 1e-6) pts.push(y); }); pts.push(yb);
@@ -425,7 +511,67 @@
     });
     return out;
   }
+  /* ------------------------------------------------------- as ops da tela */
+  function alturaDaParede(c) { var h = num(c.altura, 0); arr(c.topo).forEach(function (t) { [t.y0, t.y1].forEach(function (y) { if (fin(y)) h = Math.max(h, y - (num(c.cy, 0) - num(c.altura, 0) / 2)); }); }); return h; }
+  /* a altura da face em pé; null = deitada (laje, fundo de viga), onde altura não existe */
+  function alturaDaFace(c, face) {
+    var t = tipoDe(c); if (t === "parede") return alturaDaParede(c);
+    if (t === "pilar" || (t === "viga" && face !== "fundo-viga")) return num(c.altura, 0);
+    return t === "platibanda" ? Math.max(0, num(c.topo, 0) - num(c.base, 0)) : null;
+  }
+  var NOME_PECA = { parede: "A parede", pilar: "O pilar", viga: "A viga", platibanda: "A platibanda" };
+  function novaCamada(alvo, face, novoId) { var id = typeof novoId === "function" ? txt(novoId("r")).replace(/[^A-Za-z0-9_-]/g, "") : ""; if (!/^[A-Za-z]/.test(id)) id = "r" + id; id = id.slice(0, 30); var n = 1, m = (alvo && alvo.revests) || {}, b = id === "r" ? "r1" : id; while (m[face + "|" + b]) b = (id === "r" ? "r" : id + "_") + (++n); return b; }
+  /* de/ate digitados, conferidos contra a peça. Vazio = da base ao topo. No piso e no teto a altura não se aplica: a face inteira recebe o material */
+  function altura(c, face, de, ate) {
+    var H = alturaDaFace(c, face); if (H == null) return {};
+    var a = Math.max(0, r4(num(de, 0))), b = ate == null || ate === "" ? null : r4(num(ate, H)), r = {};
+    if (a >= H - 0.005) return { erro: NOME_PECA[tipoDe(c)] + " tem " + vg(H) + " m: a altura inicial (" + vg(a) + " m) passa do topo." };
+    if (b != null && b >= H - 0.005) b = null;   /* até o topo: sem número, a pedra acompanha se a parede crescer */
+    if (b != null && b - a < 0.01) return { erro: "A altura final (" + vg(b) + " m) precisa ser maior que a inicial (" + vg(a) + " m)." };
+    if (a > 0) r.de = a; if (b != null) r.ate = b; return r;
+  }
+  /* PINTAR UMA FACE: novo = { material, codigo, rev }, o = { regiao, camada (a que está no ponto), de, ate }.
+       · soltar em cima de uma aplicação TROCA o material dela e mantém a altura e o contorno (a altura digitada agora manda);
+       · com volume ou com altura vira aplicação; a lisa na face toda continua sendo a pintura da região, como sempre foi;
+       · em parede que já tem aplicação, a nova entra por BAIXO e completa o que sobrou (não cobre a pedra que já está lá).
+     → { op, camada } ou { erro } */
+  function opAplicar(alvo, face, novo, o, novoId) {
+    o = o || {}; if (!faceOk(alvo, face)) return { erro: "Esta face não recebe revestimento." };
+    var tem = o.camada && alvo.revests && alvo.revests[face + "|" + o.camada], h = altura(alvo, face, o.de, o.ate); if (h.erro) return h;
+    var digitou = ((o.ate != null && o.ate !== "") || num(o.de, 0) > 0) && alturaDaFace(alvo, face) != null;
+    if (!tem && !novo.rev && !digitou) { var b = { op: "pintar", id: alvo.id, face: face, regiao: o.regiao || 0, material: novo.material }; if (novo.codigo) b.codigo = novo.codigo; return { op: b }; }
+    var L = ordens(alvo, face), r = { op: "pintar", id: alvo.id, face: face, regiao: REG_APLIC, camada: tem ? o.camada : novaCamada(alvo, face, novoId), material: novo.material };
+    if (novo.codigo) r.codigo = novo.codigo; if (novo.rev) r.rev = copiaRev(novo.rev);
+    if (tem && !digitou) { ["de", "ate", "forma"].forEach(function (k) { if (tem[k] != null) r[k] = tem[k]; }); } else { if (h.de != null) r.de = h.de; if (h.ate != null) r.ate = h.ate; }
+    r.ordem = tem ? num(tem.ordem, 0) : (L.length ? Math.min.apply(null, L) - 1 : 1);
+    return { op: r, camada: r.camada, trocou: !!tem };
+  }
+  /* DELIMITAR: refaz a aplicação com outro contorno. A pintura da região (sem camada) vira aplicação: fora do contorno a parede volta à cor dela.
+     o.topo: true = passa para a frente das outras aplicações da face; false = vai para trás de todas; sem ele, fica na ordem em que estava */
+  function opDelimitar(alvo, face, o, novoId) {
+    var h = altura(alvo, face, o.de, o.ate); if (h.erro) return h;
+    if (o.forma && DL() && !DL().valida(o.forma)) return { erro: "O contorno não pôde ser lido. Refaça a forma." };
+    var tem = o.camada && alvo.revests && alvo.revests[face + "|" + o.camada], L = ordens(alvo, face);
+    var r = { op: "pintar", id: alvo.id, face: face, regiao: REG_APLIC, camada: tem ? o.camada : novaCamada(alvo, face, novoId), material: o.material };
+    if (o.codigo) r.codigo = o.codigo; if (o.rev) r.rev = copiaRev(o.rev); if (h.de != null) r.de = h.de; if (h.ate != null) r.ate = h.ate; if (o.forma) r.forma = o.forma;
+    r.ordem = tem ? num(tem.ordem, 0) : (L.length ? Math.max.apply(null, L) + 1 : 1);
+    if (o.topo != null) { L = ordens({ revests: semCamada(alvo.revests, face + "|" + (o.camada || "")) }, face); if (L.length) r.ordem = o.topo ? Math.max(tem ? r.ordem : -Infinity, Math.max.apply(null, L) + 1) : Math.min(tem ? r.ordem : Infinity, Math.min.apply(null, L) - 1); }
+    if (tem || o.regiao == null) return { op: r, camada: r.camada };
+    return { op: { op: "lote", id: typeof novoId === "function" ? novoId("l") : "l" + Date.now().toString(36), origem: "modificar", pedido: "Delimitar " + o.material, ops: [{ op: "removerPintura", id: alvo.id, face: face, regiao: o.regiao }, r] }, camada: r.camada };
+  }
+
+  /* a peça COMO FICARIA com a op, sem gravar: { c (cópia rasa), camada }. A pintura da região (sem camada) entra por baixo de tudo, na faixa dela */
+  function simular(alvo, o) {
+    var c = {}, k, L; for (k in alvo) c[k] = alvo[k];
+    c.revests = {}; for (k in (alvo.revests || {})) c.revests[k] = alvo.revests[k];
+    if (o.camada != null) return aplicarCamada(o, c) ? { c: c, camada: o.camada } : null;
+    var cortes = arr(c.divFaces && c.divFaces[o.face]), reg = o.regiao || 0, p = { material: txt(o.material) }; L = ordens(alvo, o.face); p.ordem = L.length ? Math.min.apply(null, L) - 1 : 0;
+    if (reg > 0) p.de = cortes[reg - 1]; if (reg < cortes.length) p.ate = cortes[reg];
+    c.revests[o.face + "|previa"] = p; return { c: c, camada: "previa" };
+  }
+
   var BimPintar = {
+    opAplicar: opAplicar, opDelimitar: opDelimitar, simular: simular, alturaDaFace: alturaDaFace, pontoNaFace: pontoNaFace, camadaEm: camadaEm, alturaDaParede: alturaDaParede, revOk: revOk, copiaRev: copiaRev, rotuloAplic: rotuloAplic, REG_APLIC: REG_APLIC, faceOk: faceOk,
     requadros: requadros,
     quadsPlatibanda: quadsPlatibanda, areaPilar: areaPilar, normalPilar: normalPilar, tipoDe: tipoDe,
     MATERIAIS: MATERIAIS, FACES: FACES, ROTULO_FACE: ROTULO_FACE, OPS: OPS, MAX_CORTES: MAX_CORTES,

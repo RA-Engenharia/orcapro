@@ -330,7 +330,7 @@ export class Mat2K {
   /* chamado pelo `_material` do motor: m já tem o 1K ligado (map/normalMap/roughnessMap); `base(url, srgb)` devolve a textura
      1K COMPARTILHADA do motor (sem repetição, sem clone). O grafo nasce ligado ao 1K; o 2K entra trocando o value. */
   registrar(m, p, base) {
-    if (!this.ativo) return false;
+    if (!this.ativo || (p && p.vertice)) return false;   /* o revestimento com volume já traz o relevo na peça e o veio na direção da ripa: fica no 1K */
     const tx = p && p.textura;
     if (this.querRejunte(p)) return this._registrarRejunte(m, p, tx, base);
     if (!tx || tx.tipo !== 'cc0' || !tx.arquivos || !tx.slug) return false;

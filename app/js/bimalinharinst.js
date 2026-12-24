@@ -110,6 +110,10 @@
         var opsF = HKU.religarDepois(fid, function () { return [opMover]; });
         if (opsF && opsF.length) return { op: A._lote(opsF, "Alinhar " + fid), refeito: true };
       }
+      /* a CAIXA D'ÁGUA com barrilete montado: arrastar os tubos presos rasgava a rede (o arraste recusa andar um barrilete inteiro e as
+         pontas ficavam soltas, 24/12/2026) — a caixa anda e o barrilete se refaz no lugar novo, num lote só (js/hidkitui.js) */
+      var opsB = fid != null && HKU && HKU.refazerBarAoMover ? HKU.refazerBarAoMover(fid, opMover) : null;
+      if (opsB && opsB.length) return { op: A._lote(opsB, "Alinhar " + fid), refeito: true };
       if (!info || !info.presos.length || !BE || !Ar) return { op: opMover };
       var est1 = BE.aplicar(arr(C.ops).concat([opMover]));
       var R = A._arrastar(est1, C.avaliar, info.presos, info.d);

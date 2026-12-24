@@ -1519,7 +1519,7 @@
       var P = P2(), G = this._G, v = null;
       if (P && P.ehVista2d && P.ehVista2d(id)) return false;
       try { v = G && G._bimVxAchar ? G._bimVxAchar(id) : null; } catch (e) { v = null; }
-      return !!v && v.tipo !== "folha" && v.tipo !== "2d";
+      return !!v && v.tipo !== "folha" && v.tipo !== "2d" && v.tipo !== "delim";
     },
     /* o V/G que VALE (modelo de vista ligado manda e trava; senão o da vista) → { vg, trav } */
     vg3dEfetivo: function (id) { var V = V3(); return V ? V.efetivo(this.estado(), id, this) : { vg: {}, trav: "" }; },

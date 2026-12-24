@@ -86,6 +86,13 @@
      casas (a do orçamento de sempre) só vale quando o resolver calcula o
      `valorOrc` (x.regua). Ver BimEdit.medidasDe(el, vaos, exato). */
   function q4(x, v) { return x && x.regua ? r4(v) : v; }
+  /* as faces com material próprio (js/bimpintar.js regioes): com volume (pedra, ripado…) ou só a película (tinta, textura) */
+  function facesDe(x, comVolume) { return arr(x.pinturas).filter(function (p) { return !!p.rev === comVolume; }); }
+  function areaDasFaces(x, comVolume) { var l = facesDe(x, comVolume); return l.length ? q4(x, l.reduce(function (s, p) { return s + num(p.area, 0); }, 0)) : null; }
+  function textoDasFaces(x, comVolume) {
+    var l = facesDe(x, comVolume); if (!l.length) return null;
+    return l.map(function (p) { return txt(p.rotuloFace) + ": " + txt(p.material) + " " + String(r4(p.area)).replace(".", ",") + " m²"; }).join("; ");
+  }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function txt(v) { return v == null ? "" : String(v); }
   function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
@@ -253,11 +260,11 @@
       if (!l.length && !av.length) return null;
       return l.map(function (u) { return (u.corta ? "corta " : "cortada por ") + txt(u.com) + " (" + String(r4(u.volume)).replace(".", ",") + " m³)"; }).concat(av).join("; ");
     },
-    areaPintada: function (x) { var l = arr(x.pinturas); if (!l.length) return null; var s = 0; l.forEach(function (p) { s += num(p.area, 0); }); return q4(x, s); },
-    pinturaTexto: function (x) {
-      var l = arr(x.pinturas); if (!l.length) return null;
-      return l.map(function (p) { return txt(p.rotuloFace) + ": " + txt(p.material) + " " + String(r4(p.area)).replace(".", ",") + " m²"; }).join("; ");
-    },
+    /* a tinta e o revestimento com volume (pedra, ripado, tijolinho: p.rev, js/bimrevest.js) saem em linhas separadas: são serviços diferentes na obra */
+    areaPintada: function (x) { return areaDasFaces(x, false); },
+    pinturaTexto: function (x) { return textoDasFaces(x, false); },
+    areaRevestida: function (x) { return areaDasFaces(x, true); },
+    revestTexto: function (x) { return textoDasFaces(x, true); },
     paredeAreaVaos: function (x) { return q4(x, num(x.areaVaos, 0)); },
     /* EMBREVE — GRAUTE E ARMADURA (js/bimgraute.js): a configuração da parede
        (padrão marcado "conferir NBR 16868-1") e o que o motor calculou (x.graute) */
@@ -824,6 +831,8 @@
         /* P4: material por face (Pintar) — a área de cada região vai ao orçamento (js/bimpintar.js) */
         P(I, "Materiais e acabamentos", "Área pintada", "RA_PAREDE_AREA_PINTADA", "area", { calc: "areaPintada", ifc: Q("OrcaPRO_Pintura", "AreaPintada") }),
         P(I, "Materiais e acabamentos", "Pintura (faces)", "RA_PAREDE_PINTURA", "texto", { calc: "pinturaTexto", filtro: false, ifc: Q("OrcaPRO_Pintura", "Faces") }),
+        P(I, "Materiais e acabamentos", "Área revestida", "RA_PAREDE_AREA_REVESTIDA", "area", { calc: "areaRevestida", ifc: Q("OrcaPRO_Revestimento", "AreaRevestida") }),
+        P(I, "Materiais e acabamentos", "Revestimentos (faces)", "RA_PAREDE_REVESTIMENTO", "texto", { calc: "revestTexto", filtro: false, ifc: Q("OrcaPRO_Revestimento", "Faces") }),
         /* P4: unir geometria (quem corta quem) */
         P(I, "Outros", "Unida a (geometria)", "RA_UNIAO_GEOMETRIA", "texto", { calc: "uniaoGeo", filtro: false }),
         /* EMBREVE — GRAUTE E ARMADURA (js/bimgraute.js, op graute): alvenaria estrutural.
@@ -878,6 +887,8 @@
         /* P4: pintura por face (topo/fundo) e união de geometria */
         P(I, "Materiais e acabamentos", "Área pintada", "RA_LAJE_AREA_PINTADA", "area", { calc: "areaPintada", ifc: Q("OrcaPRO_Pintura", "AreaPintada") }),
         P(I, "Materiais e acabamentos", "Pintura (faces)", "RA_LAJE_PINTURA", "texto", { calc: "pinturaTexto", filtro: false, ifc: Q("OrcaPRO_Pintura", "Faces") }),
+        P(I, "Materiais e acabamentos", "Área revestida", "RA_LAJE_AREA_REVESTIDA", "area", { calc: "areaRevestida", ifc: Q("OrcaPRO_Revestimento", "AreaRevestida") }),
+        P(I, "Materiais e acabamentos", "Revestimentos (faces)", "RA_LAJE_REVESTIMENTO", "texto", { calc: "revestTexto", filtro: false, ifc: Q("OrcaPRO_Revestimento", "Faces") }),
         P(I, "Outros", "Unida a (geometria)", "RA_UNIAO_GEOMETRIA", "texto", { calc: "uniaoGeo", filtro: false }),
         P(T, "Construção", "Estrutura", "FLOOR_STRUCTURE_ID_PARAM", "texto", { calc: "lajeEstrutura" }),
         P(T, "Construção", "Espessura-padrão", "FLOOR_ATTR_DEFAULT_THICKNESS_PARAM", "comprimento", { calc: "lajeEspessura", campo: "espessura", escrita: "ajustarTipo.valores.espessura", leitura: false, faixa: FAIXA.lajeEspessura }),
@@ -2135,7 +2146,7 @@
           virada: p.categoria === "parede" && A && A.areasVirada && c.virar ? A.areasVirada(c, vaos[c.id] ? vaos[c.id].aceitos : null) : null,
           linhasLoc: A && A.LINHAS_LOC ? A.LINHAS_LOC : null,
           /* P4-D: as regiões pintadas com a área de cada uma (js/bimpintar.js; líquidas dos vãos) */
-          pinturas: c && c.pinturas && BPt ? BPt.regioes(c, vaos[c.id] ? vaos[c.id].aceitos : null) : null,
+          pinturas: c && (c.pinturas || c.revests) && BPt ? BPt.regioes(c, vaos[c.id] ? vaos[c.id].aceitos : null) : null,
           graute: p.categoria === "parede" && GR && c ? GR.paredes[c.id] || null : null,   /* EMBREVE */
           sec: (p.categoria === "pilar" || p.categoria === "viga") && c.perfil && A ? A.secao(c.perfil) : null,
           catPerfil: (p.categoria === "pilar" || p.categoria === "viga") && c.perfil && c.perfil.cat && PA ? PA.obter(c.perfil.cat) : null,

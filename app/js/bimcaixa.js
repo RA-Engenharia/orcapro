@@ -40,7 +40,7 @@
   ];
   /* o 4º grupo muda com a disciplina ativa (js/bimdisciplinas.js). Coordenação ("completo") não tem: ali vale o geral. */
   var DISC = {
-    civil: ["ambiente", "forro", "guarda-corpo", "paginar-alvenaria", "demolir"],
+    civil: ["revestimentos", "ambiente", "forro", "guarda-corpo", "paginar-alvenaria", "demolir"],
     estrutura: ["fundacao", "trelica", "conc-prelancar", "conc-calcular", "estrutural"],
     hidraulica: ["tubo", "conexao", "aparelho", "acessorio-tubo", "tracar-ambiente", "verificar-sistemas"],
     eletrica: ["eletroduto", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "ele-circ"],

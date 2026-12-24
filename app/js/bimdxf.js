@@ -48,7 +48,7 @@
   /* CATEGORIA da peça (tipo IFC do 3D) → nome da camada e peso do corte */
   var CATEGORIAS = {
     IFCWALL: ["ARQ-PAREDE", "forte"], IFCWALLSTANDARDCASE: ["ARQ-PAREDE", "forte"], IFCCURTAINWALL: ["ARQ-PAREDE", "medio"],
-    IFCSLAB: ["ARQ-PISO", "forte"], IFCCOVERING: ["ARQ-FORRO", "medio"], IFCROOF: ["ARQ-COBERTURA", "forte"],
+    IFCSLAB: ["ARQ-PISO", "forte"], IFCCOVERING: ["ARQ-FORRO", "medio"], "IFCCOVERING.REVEST": ["ARQ-REVESTIMENTO", "medio"], IFCROOF: ["ARQ-COBERTURA", "forte"],
     IFCDOOR: ["ARQ-PORTA", "medio"], IFCWINDOW: ["ARQ-JANELA", "medio"],
     IFCSTAIR: ["ARQ-ESCADA", "forte"], IFCSTAIRFLIGHT: ["ARQ-ESCADA", "forte"], IFCRAMP: ["ARQ-RAMPA", "forte"], IFCRAMPFLIGHT: ["ARQ-RAMPA", "forte"],
     IFCRAILING: ["ARQ-GUARDA-CORPO", "medio"], IFCFURNISHINGELEMENT: ["ARQ-MOBILIARIO", "leve"], IFCFURNITURE: ["ARQ-MOBILIARIO", "leve"],
@@ -693,7 +693,7 @@
     /* 2) o que é CORTADO: <CAT>-CORTE (contorno) + HACHURA-<CAT> */
     var hach = {};
     (dados.cortes || []).forEach(function (c) {
-      var ct = categoria(c.ifc), mm = ct[1] === "forte" ? pn.corte : ct[1] === "medio" ? pn.marca : pn.vista;
+      var ct = categoria(c.rev ? "IFCCOVERING.REVEST" : c.ifc), mm = ct[1] === "forte" ? pn.corte : ct[1] === "medio" ? pn.marca : pn.vista;
       /* FASES (P10, 14/10/2026): o DEMOLIDO e o TEMPORÁRIO saíam aqui como corte comum (contínuo e hachurado) e de
          novo, tracejados, pela anotação do SVG. Agora vão UMA vez, na camada <CAT>-DEMOLIDO / <CAT>-TEMPORARIO com o
          tipo de linha dela (DEMOLIDO 1,5 / 1 mm; TRACO-PONTO) e sem hachura — como na tela */

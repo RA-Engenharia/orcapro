@@ -10,9 +10,10 @@
  * localStorage — quem desenha é js/bimdocaui.js, e a casca (js/bimshell.js)
  * só liga os dois. É o padrão da casa: motor puro + fiação fina.
  *
- *   PAINÉIS    props (Propriedades), nav (Navegador de projeto) e
+ *   PAINÉIS    props (Propriedades), nav (Navegador de projeto),
  *              ferr (Ferramentas: a gaveta onde abrem Instalações, Famílias,
- *              Pranchas, Render… um de cada vez)
+ *              Pranchas, Render… um de cada vez) e revest (Revestimentos: as
+ *              bolas que se arrastam até a parede; abre e fecha pela fita)
  *   ZONAS      esq, dir (empilham em coluna) · base, topo (empilham em linha)
  *   GRUPO      um ou mais painéis EM ABAS no mesmo lugar ({abas, ativa, tam})
  *   SOLTO      `flut[id] = {x, y, w, h}` — janela dentro do app
@@ -30,11 +31,14 @@
   "use strict";
 
   var VERSAO = 1;
-  var PAINEIS = ["props", "nav", "ferr"];
+  var PAINEIS = ["props", "nav", "ferr", "revest"];
   var ZONAS = ["esq", "dir", "base", "topo"];
-  var ROTULO = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas" };
+  var ROTULO = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas", revest: "Revestimentos" };
   /* a casa natural de cada painel: para onde "encaixar de volta" leva quem nunca esteve em outra zona */
-  var CASA = { props: "esq", nav: "esq", ferr: "dir" };
+  var CASA = { props: "esq", nav: "esq", ferr: "dir", revest: "dir" };
+  /* ⚠ PARCEIRO: o painel que mora em ABAS com outro. Quem já tinha um layout salvo antes de 24/12/2026 não tem o `revest` nele: sem o
+     parceiro, `validar` criava um grupo NOVO na direita e a gaveta de ferramentas perdia metade da altura no primeiro uso. */
+  var PARCEIRO = { revest: "ferr", ferr: "revest" };
   /* tamanho (px) de cada zona: largura em esq/dir, altura em base/topo */
   var LIM = {
     esq: { min: 200, max: 700, pad: 268 }, dir: { min: 280, max: 900, pad: 320 },
@@ -55,7 +59,7 @@
       v: VERSAO,
       zonas: {
         esq: [{ abas: ["props"], ativa: "props", tam: 62 }, { abas: ["nav"], ativa: "nav", tam: 38 }],
-        dir: [{ abas: ["ferr"], ativa: "ferr", tam: 100 }],
+        dir: [{ abas: ["ferr", "revest"], ativa: "ferr", tam: 100 }],
         base: [], topo: []
       },
       tam: { esq: LIM.esq.pad, dir: LIM.dir.pad, base: LIM.base.pad, topo: LIM.topo.pad },
@@ -103,7 +107,9 @@
     /* quem sumiu volta para a casa dele (um painel nunca se perde) */
     PAINEIS.forEach(function (id) {
       if (vistos[id]) return;
-      var cz = CASA[id];
+      var cz = CASA[id], par = grupoDoParceiro(out, id);
+      vistos[id] = 1;
+      if (par) { par.g.abas.push(id); return; }   /* entra como aba, sem roubar a frente de quem estava */
       out.zonas[cz].push({ abas: [id], ativa: id, tam: 0 });
     });
     ZONAS.forEach(function (zn) {
@@ -133,6 +139,17 @@
     for (var i = 0; i < ZONAS.length; i++) {
       var gs = L.zonas[ZONAS[i]];
       for (var g = 0; g < gs.length; g++) { var a = gs[g].abas.indexOf(id); if (a >= 0) return { zona: ZONAS[i], grupo: g, aba: a }; }
+    }
+    return null;
+  }
+
+  /* o grupo encaixado onde mora o parceiro de abas do painel → { zona, i, g } | null (parceiro solto em janela não conta) */
+  function grupoDoParceiro(L, id) {
+    var p = PARCEIRO[id], i, j, gs;
+    if (!p) return null;
+    for (i = 0; i < ZONAS.length; i++) {
+      gs = L.zonas[ZONAS[i]] || [];
+      for (j = 0; j < gs.length; j++) if (gs[j].abas.indexOf(p) >= 0) return { zona: ZONAS[i], i: j, g: gs[j] };
     }
     return null;
   }
@@ -197,7 +214,9 @@
 
   /* encaixar de volta: na última zona (ou na casa do painel) */
   function voltar(L, id) {
-    var z = (L.ult && L.ult[id]) || CASA[id];
+    var z = (L.ult && L.ult[id]) || CASA[id], par = grupoDoParceiro(L, id);
+    /* o parceiro ficou na mesma borda: volta a ser aba com ele, como era antes de soltar */
+    if (par && par.zona === z) return encaixar(L, id, z, { aba: true, grupo: par.i });
     return encaixar(L, id, z, {});
   }
 
@@ -266,15 +285,14 @@
       return validar(L);
     }
     if (nome === "instalacoes") {
-      L = encaixar(L, "ferr", "dir", { indice: 0 });
-      L = encaixar(L, "props", "dir", {});
+      L = encaixar(L, "props", "dir", {});   /* Ferramentas (com Revestimentos em aba) já é o grupo de cima da direita */
       L = divisoria(L, "dir", 0, 58);
       L = recolher(L, "nav", true);
       L.tam.dir = 420;
       return validar(L);
     }
     if (nome === "ampla") {
-      L = recolher(L, "props", true); L = recolher(L, "nav", true); L = recolher(L, "ferr", true);
+      L = recolher(L, "props", true); L = recolher(L, "nav", true); L = recolher(L, "ferr", true); L = recolher(L, "revest", true);
       L = fitaRec(L, true);
       return validar(L);
     }
@@ -360,7 +378,7 @@
   function esquecer(arm, usuario) { try { if (arm) arm.removeItem(chave(usuario)); return true; } catch (e) { return false; } }
 
   var Doca = {
-    VERSAO: VERSAO, PAINEIS: PAINEIS, ZONAS: ZONAS, ROTULO: ROTULO, CASA: CASA, LIM: LIM, FLUT_PAD: FLUT_PAD, FLUT_MIN: FLUT_MIN, PRONTOS: PRONTOS, CHAVE: CHAVE,
+    VERSAO: VERSAO, PAINEIS: PAINEIS, ZONAS: ZONAS, ROTULO: ROTULO, CASA: CASA, PARCEIRO: PARCEIRO, LIM: LIM, FLUT_PAD: FLUT_PAD, FLUT_MIN: FLUT_MIN, PRONTOS: PRONTOS, CHAVE: CHAVE,
     padrao: padrao, validar: validar, onde: onde, encaixar: encaixar, flutuar: flutuar, voltar: voltar, recolher: recolher, posFlut: posFlut,
     tamZona: tamZona, divisoria: divisoria, fitaRec: fitaRec, ativar: ativar, pronto: pronto, alvo: alvo, soltar: soltar,
     vertical: vertical, chave: chave, carregar: carregar, salvar: salvar, esquecer: esquecer

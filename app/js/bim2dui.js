@@ -890,6 +890,17 @@
       this._assinc = true;
       try { return this._extrair(d); } finally { this._assinc = false; }
     },
+    /* REVESTIMENTO COM VOLUME (js/bimrevest3d.js): a fila das pedras acabou — refaz só as vistas que saíram com a chapa provisória (a escondida, com a pessoa parada) */
+    revestPronto: function () {
+      var self = this, escondidas = 0; function falta(d) { return !!(d && d.info && d.info.revestPendente); }
+      Object.keys(self._pre).forEach(function (k) { if (falta(self._pre[k].dados)) delete self._pre[k]; });
+      Object.keys(self._cache).forEach(function (k) {
+        var c = self._cache[k]; if (!c || !c.el || (!falta(c.dados) && !falta(c._pend))) return;
+        if (self.visivel && !self.visivel(k)) { c.sujo = true; escondidas++; return; }
+        self._fundo = true; try { self.atualizar(k); } catch (e) { /* a vista fechou no meio */ } finally { self._fundo = false; }
+      });
+      if (escondidas) { try { self._agendarFundo(); } catch (eF) { /* sem fila */ } }
+    },
     _desenhandoDe: function (dados) { try { var s = dados && dados.info && dados.info.nivelInst && dados.info.nivelInst.sombra; return !!(s && s.desenhando); } catch (e) { return false; } },
     _ligarSombra: function () {
       var HS = global.HidSombra, self = this; if (!HS || HS._b2Ligado) return;

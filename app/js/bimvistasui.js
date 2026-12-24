@@ -730,7 +730,7 @@
     contexto: function () {
       var g = GG(), st = g && g._bimVxEst ? g._bimVxEst() : null; if (!st) return "3d";
       var v = g._bimVxAchar ? g._bimVxAchar(st.ativa) : null;
-      if (v && v.tipo === "folha") return "folha";
+      if (v && (v.tipo === "folha" || v.tipo === "delim")) return "folha";   /* a aba de delimitar também não tem escala, estilo nem recorte */
       if (this._vista2d()) return "2d";
       return "3d";
     },
@@ -827,7 +827,7 @@
     _repintarPropsVista: function (a) { try { var M = MV(); if (M && M._repintarProps) M._repintarProps(a); } catch (e) {} },
     rotulo: function (ctx) {
       var M = MV(), g = GG();
-      if (ctx === "folha") return "Folha";
+      if (ctx === "folha") { var vd = null; try { vd = g._bimVxAchar(g._bimVxEst().ativa); } catch (eD) { vd = null; } return vd && vd.tipo === "delim" ? "Delimitar revestimento" : "Folha"; }
       if (ctx === "2d") {
         var a = this._vista2d(), P = P2(), dd = a && P ? P.def(a) : null, v = dd && M ? M.vistaObj(a, dd) : null;
         if (v) { if (v.depId) return (M.TIPOS[v.tipo] || "Vista") + " · dependente"; return M.TIPOS[v.tipo] || "Vista 2D"; }

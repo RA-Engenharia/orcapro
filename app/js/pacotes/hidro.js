@@ -21301,7 +21301,7 @@ var REG_VAR = [[["bruto", "latao"], ["acabamento", "latao"]],
 [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["borboleta", "pvc_roscavel"]],
 [["soldavel", "pvc_soldavel"], ["roscavel", "pvc_roscavel"], ["bruto", "latao"], ["acabamento", "latao"]],
 [["bronze", "bronze"], ["pe_crivo", "bronze"], ["pvc", "pvc_soldavel"]]];
-var REG_MAT = { latao: LATAO, corpo: PVC, cromado: "Metal cromado", volante: "Vermelho", volanteAmarelo: "Amarelo", adaptador: MARROM };
+var REG_MAT = { latao: LATAO, latao_fundido: LATAO, volantePreto: "Preto", corpo: PVC, cromado: "Metal cromado", volante: "Vermelho", volanteAmarelo: "Amarelo", adaptador: MARROM };
 function geoRegistroTubo(P, q) {
 var nivel = q && q.N <= 12 ? 2 : (q && q.N <= 20 ? 1 : 0);
 var G = global.HidGeo || (typeof require === "function" ? (function () { try { return require("./biminstgeo.js"); } catch (e) { return null; } })() : null);
@@ -21317,6 +21317,7 @@ ps = [ps.reduce(function (a, b) { return b.malha.idx.length > a.malha.idx.length
 return ps.map(function (q, i) {
 var pt = parte(q.papel + (i ? "-" + i : ""), q.papel, REG_MAT[q.papel] || PVC, false);
 pt.m.v = q.malha.pos.slice(); pt.m.f = q.malha.idx.slice();
+if (q.papel === "marca" && q.texto && q.malha.uv) { pt.nome = "Gravação " + q.texto; pt.material = "gravação " + q.texto; pt.acessorio = true; pt.marca = { texto: q.texto, cor: q.cor || "#1a1a1a", aspecto: q.aspecto }; pt.m.uv = q.malha.uv.slice(); }
 return pt;
 });
 }
@@ -22213,10 +22214,10 @@ porca_sextavada: geoPorcaSext, motobomba_bc: geoMotobombaBC, casa_reservatorios:
 var ORCAMENTO = {
 bacia_caixa: 4000, bacia_valvula: 3300, lavatorio: 4300, cuba: 2400, pia: 7000, tanque: 3300, mictorio: 1800,
 chuveiro: 1600, ducha_higienica: 1900, torneira: 1000, misturador: 1600, registro: 7500, valvula_descarga: 5600, caixa_descarga_embutida: 1400,
-caixa_sifonada: 4200, ralo: 2200, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000, registro_tubo: 4000, reservatorio: 18500, bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
+caixa_sifonada: 4200, ralo: 2200, caixa_cil: 2300, caixa_gordura: 14000, caixa_inspecao: 14000, registro_tubo: 5000, reservatorio: 18500, bomba: 6000, aquecedor: 1350, boiler: 2600, base_caixa: 9000,
 hiwall: 1400, condensadora: 4200, cassete: 2150, pisoteto: 1100,
 sumidouro_aneis: 3000, camara_cil: 900, camara_ret: 1500, reservatorio_ret: 400, pressurizador: 600, ducha_zagonel: 6000, boia: 2600,
-porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 53000, central_agua: 94000
+porca_sextavada: 600, motobomba_bc: 7000, casa_reservatorios: 56000, central_agua: 98000
 };
 var POSITIVAS = ["L", "C", "Hb", "Ht", "Pc", "W", "P", "Hc", "H", "D", "E", "Rc", "Ft", "Gt", "Cx", "Cz", "Dn", "DN",
 "Ha", "Hr", "eg", "Di", "Li", "Wi", "Lb", "Wb", "Lt", "Wt", "Pp"];
@@ -47125,6 +47126,36 @@ return K._int && K._int.vizinhosDe ? K._int.vizinhosDe(estado, fi) : [];
 };
 },
 _cxSig: null,
+_cxPose: {}, _cxPoseVista: null,
+_caixasMovidas: function () {
+var v = U._cxPoseVista, a = U._cxPose; U._cxPoseVista = JSON.parse(JSON.stringify(a));
+return v ? Object.keys(a).filter(function (id) { return v[id] != null && v[id] !== a[id]; }) : [];
+},
+_barManual: function (ops, caixaId) {
+var K = dep("HidKit"), HBR = dep("HidBarrilete"), lista = K.achatar(ops), ids = {}, ultimo = -1;
+HBR.anteriores(lista, caixaId).forEach(function (id) { ids[id] = 1; });
+lista.forEach(function (o, i) { if (o && o.id != null && o.bar != null && ids[String(o.id)]) ultimo = i; });
+return lista.some(function (o, i) { return i > ultimo && o && o.bar == null && ((o.id != null && ids[String(o.id)]) || (o.trecho != null && ids[String(o.trecho)])); });
+},
+_opsRefazerBar: function (c, ops0, id) {
+var K = dep("HidKit"), HBR = dep("HidBarrilete"), BE = dep("BimEdit"); if (!K || !HBR || !BE) return null;
+var todos = arr(c.ops).concat(ops0.length ? [{ op: "lote", id: "previa", ops: ops0.slice() }] : []);
+var ant = HBR.anteriores(K.achatar(todos), id); if (!ant.length) return null;
+var ops = ant.map(function (idB) { return { op: "apagar", id: idB }; });
+todos = arr(c.ops).concat([{ op: "lote", id: "previa", ops: ops0.concat(ops) }]);
+var RB = HBR.montar({ estado: BE.aplicar(todos), avaliarFam: c.avaliarFam, ops: todos, parametros: U.parametros(), caixa: id, pressao: true, oferta: false, programa: U._programa() });
+return ops.concat(RB.ops);
+},
+refazerBarAoMover: function (id, opMover) {
+var c = U._ctx(); if (!c || id == null) return null; id = String(id);
+var K = dep("HidKit"), HBR = dep("HidBarrilete"); if (!K || !HBR || !HBR.anteriores(K.achatar(c.ops), id).length) return null;
+if (U._barManual(c.ops, id) && !U._confirmar(U._txtBarManual(id))) return null;
+var ops = U._opsRefazerBar(c, [opMover], id); if (!ops) return null;
+U._barJaRefeito = id;
+return [opMover].concat(ops);
+},
+_barJaRefeito: null,
+_txtBarManual: function (id) { return "A caixa d'água " + id + " mudou de lugar e o barrilete dela foi editado à mão.\n\nRefazer o barrilete no lugar novo (a edição manual é substituída)?\n\nCancelar deixa os tubos onde estão, soltos da caixa."; },
 _sigCaixas: function (c) {
 var o = {}; arr(c && c.estado && c.estado.familias).forEach(function (f) {
 if (!U.RESERVATORIO.test(String(f.famId)) || /cisterna/.test(String(f.famId))) return;
@@ -47133,26 +47164,24 @@ Object.keys(i0).filter(function (n) { return !/^(Ad_|Ang_|Y_)/.test(n); }).sort(
 try { av = c.avaliarFam ? c.avaliarFam(f.famId, f.tipoId, i) : null; } catch (eA) { av = null; }
 if (av && av.valores) Object.keys(av.valores).sort().forEach(function (n) { var v = av.valores[n]; if (typeof v === "number" || typeof v === "string") k[n] = v; });
 o[String(f.id)] = String(f.famId) + "|" + String(f.tipoId) + "|" + JSON.stringify(i) + "|" + JSON.stringify(k);
+U._cxPose[String(f.id)] = [f.x, f.y, f.z, f.rotY].map(function (v) { return Math.round((Number(v) || 0) * 10000); }).join("|");
 });
 return o;
 },
 _caixasTrocadas: function (nova) { var v = U._cxSig || {}; return Object.keys(nova).filter(function (id) { return v[id] != null && v[id] !== nova[id]; }); },
-_refazerCaixas: function (c, ids) {
+_refazerCaixas: function (c, ids, moveu) {
 if (U._plano || U._ocupado || !U._sincAuto()) return false;
 var K = dep("HidKit"), HBR = dep("HidBarrilete"), BE = dep("BimEdit"); if (!K || !HBR || !BE) return false;
-var ops = [], todos = c.ops, feitos = 0;
+var ops = [], feitos = 0;
 ids.forEach(function (id) {
-var ant = HBR.anteriores(K.achatar(todos), id); if (!ant.length) return;
-ant.forEach(function (idB) { ops.push({ op: "apagar", id: idB }); });
-todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]);
-var RB = HBR.montar({ estado: BE.aplicar(todos), avaliarFam: c.avaliarFam, ops: todos, parametros: U.parametros(), caixa: id, pressao: true, oferta: false, programa: U._programa() });
-RB.ops.forEach(function (o) { ops.push(o); }); feitos++;
-todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]);
+if (moveu && HBR.anteriores(K.achatar(c.ops), id).length && U._barManual(c.ops, id) && !U._confirmar(U._txtBarManual(id))) return;
+var novas = U._opsRefazerBar(c, ops, id); if (!novas) return;
+ops = ops.concat(novas); feitos++;
 });
 if (!feitos || !ops.length) return false;
 var ok = U._gravar(c, ops, "hidcaixa-tipo");
 if (ok) { var c2 = U._ctx(); if (c2) { U._lote = { len: U._len, encadear: true }; U._cxSig = U._sigCaixas(c2); } U._redesenhar(); }
-status(ok ? "Caixa d'água trocada: o barrilete foi refeito nas cotas do tipo novo (extravasor, limpeza, boia, saída e colunas). Ctrl+Z desfaz." : "O editor recusou o refazer do barrilete da caixa.");
+status(!ok ? "O editor recusou o refazer do barrilete da caixa." : moveu ? "Caixa d'água mudou de lugar: o barrilete foi refeito na posição nova (saída, registros, extravasor, limpeza e colunas). Ctrl+Z desfaz." : "Caixa d'água trocada: o barrilete foi refeito nas cotas do tipo novo (extravasor, limpeza, boia, saída e colunas). Ctrl+Z desfaz.");
 return ok;
 },
 aoReconstruir: function (st) {
@@ -47168,6 +47197,7 @@ var K = dep("HidKit"), c = U._ctx(st); if (!K || !c) return null;
 var fams = arr(c.estado.familias), len = nOpsDe(c), ids = fams.map(function (f) { return String(f.id); });
 U._ligarNivel();
 var sigCx = U._sigCaixas(c);
+var cxMov = U._caixasMovidas(), jaBar = U._barJaRefeito; U._barJaRefeito = null;
 if (U._vistos == null) { U._vistos = ids; U._len = len; U._nivelBase(c.estado); U._cxSig = sigCx; return null; }
 if (len < U._len) {
 if (U._lote && U._lote.encadear && U._len === U._lote.len && len === U._lote.len - 1 && c.b.desfazer) {
@@ -47183,6 +47213,8 @@ if (len > U._len + 1) { U._len = len; U._vistos = ids; U._cxSig = sigCx; return 
 U._len = len;
 var cxTroc = U._caixasTrocadas(sigCx); U._cxSig = sigCx;
 if (cxTroc.length && U._refazerCaixas(c, cxTroc)) return null;
+cxMov = cxMov.filter(function (id) { return cxTroc.indexOf(id) < 0 && id !== jaBar; });
+if (cxMov.length && U._refazerCaixas(c, cxMov, true)) return null;
 var novos = ids.filter(function (id) { return U._vistos.indexOf(id) < 0; });
 U._vistos = ids;
 U._sincAuto();

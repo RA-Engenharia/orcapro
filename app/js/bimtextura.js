@@ -142,6 +142,9 @@
     couro_claro: { m: 0.3, asp: 1.0, media: [0.880, 0.784, 0.652], fonte: "ambientCG Leather035D", nome: "Couro", cat: "estofado" },
     aco_pintado_liso: { m: 1.0, asp: 1.0, media: [0.500, 0.500, 0.500], fonte: "ambientCG Metal029 (cor levada a cinza-médio)", nome: "Aço pintado (liso)", cat: "metal" },
     inox_escovado: { m: 1.0, asp: 1.0, media: [0.576, 0.582, 0.597], metal: 0.85, fonte: "ambientCG Metal009 (rugosidade reescalada)", nome: "Inox / alumínio escovado (anisotrópico)", cat: "metal" },
+    /* ---- REVESTIMENTOS COM VOLUME (24/12/2026, js/bimrevest.js): só a SUPERFÍCIE da rocha, sem junta, em cinza-claro neutro; tools/gerar-texturas-revest.py ---- */
+    rocha_bruta: { m: 0.7, asp: 1.0, media: [0.789, 0.789, 0.789], fonte: "ambientCG Rock042L (cor neutra)", nome: "Rocha bruta (face quebrada)", cat: "pedra" },
+    rocha_laminada: { m: 1.0, asp: 1.0, media: [0.792, 0.791, 0.788], fonte: "ambientCG Rock024 (cor neutra)", nome: "Rocha laminada (ardósia, filete)", cat: "pedra" },
     aco_galvanizado: { m: 1.0, asp: 1.0, media: [0.967, 0.975, 0.971], metal: 0.85, fonte: "ambientCG Metal051A", nome: "Aço galvanizado / alumínio escovado em círculos", cat: "metal" },
     plastico_liso_branco: { m: 0.6, asp: 1.0, media: [0.932, 0.916, 0.913], fonte: "ambientCG Plastic013A", nome: "Plástico / PVC / laminado branco", cat: "estofado" },
     borracha_preta: { m: 0.75, asp: 1.0, media: [0.166, 0.170, 0.195], fonte: "ambientCG Rubber004", nome: "Borracha", cat: "estofado" },

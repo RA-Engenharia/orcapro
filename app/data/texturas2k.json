@@ -883,6 +883,28 @@
    "motivo": "fica na reserva 1K (leva do mobiliário de 20/10/2026; sem pacote 2K)",
    "arquivos": {}
   },
+  "rocha_bruta": {
+   "fonte": "ambientCG",
+   "id": "Rock042L",
+   "link": "https://ambientcg.com/view?id=Rock042L",
+   "licenca": "CC0",
+   "m": 0.7,
+   "asp": 1.0,
+   "semVersao2k": true,
+   "motivo": "face da pedra dos revestimentos com volume (24/12/2026): o tamanho e a cor de cada pedra vêm do desenho dela; a foto 1K basta",
+   "arquivos": {}
+  },
+  "rocha_laminada": {
+   "fonte": "ambientCG",
+   "id": "Rock024",
+   "link": "https://ambientcg.com/view?id=Rock024",
+   "licenca": "CC0",
+   "m": 1.0,
+   "asp": 1.0,
+   "semVersao2k": true,
+   "motivo": "face da pedra dos revestimentos com volume (24/12/2026): o tamanho e a cor de cada pedra vêm do desenho dela; a foto 1K basta",
+   "arquivos": {}
+  },
   "granito_preto": {
    "fonte": "ambientCG",
    "id": "Marble006",

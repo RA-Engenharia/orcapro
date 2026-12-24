@@ -328,6 +328,7 @@
       var g = G(), b = B();
       if (!g) return;
       this._cenaSeq = (this._cenaSeq || 0) + 1;      /* quem estava reabrindo sozinho (`retomar`) vê que a cena já é de outro */
+      try { if (global.BimDelimitaUI) global.BimDelimitaUI.encerrar(); } catch (eDl) {}   /* a delimitação aberta entra na parede da obra DELA, antes do flush */
       try { g._bimEdFlush(); } catch (e0) {}
       g._bimCenaMuda = true;
       try {
@@ -498,6 +499,7 @@
     _fecharComPergunta: function (seguir, desistiu) {
       var self = this, p = this._proj;
       if (!p) { seguir(); return; }
+      try { if (global.BimDelimitaUI) global.BimDelimitaUI.encerrar(); } catch (eDl) {}   /* antes de perguntar: o desenho da aba de delimitar também conta como alteração */
       if (!this.sujo()) { this.fechar({ semInicio: true }); seguir(); return; }
       this._perguntarSalvar(p, function (escolha) {
         if (escolha === "cancelar") { if (desistiu) desistiu(); return; }
@@ -1115,6 +1117,7 @@
       if (!opts._cadPronto && global.Bim2D && global.Bim2D.cadCarregar && g._d2Config && g._d2Config()) {
         return global.Bim2D.cadCarregar().then(function () { var o2 = {}; Object.keys(opts).forEach(function (k) { o2[k] = opts[k]; }); o2._cadPronto = true; return self.salvar(o2); });
       }
+      try { if (global.BimDelimitaUI) global.BimDelimitaUI.guardar(); } catch (eDl) {}   /* salvar com a aba de delimitar aberta leva junto o que já foi desenhado */
       try { g._bimEdFlush(); } catch (e0) {}
       p.obraNome = obraNome(p.obraId) || p.obraNome;
       var m;

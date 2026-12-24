@@ -5985,3 +5985,10 @@ html[data-visual="nova"] .app:has(.ov-cena) > .topbar .selo-versao[data-pronta] 
 /* sem duplicar: se a barra de status do BIM (fora do foco) ou a barra de cima aparecer depois, o flutuante se esconde (js/autoupdate.js também o retira) */
 body:has(.bim-revit:not([data-rv-foco="1"]) .rv-status .selo-versao) .selo-versao.selo-flutuante, body:has(#topbar .selo-versao):not(.modo-janela):not(.modo-bim3d) .selo-versao.selo-flutuante { display: none; }
 @media (max-width: 420px) { .topbar .selo-versao { padding: 3px 5px; font-size: 11px; } }
+
+/* ============================================================ INDISPONÍVEL (24/12/2026)
+   o que não dá para usar fica meio transparente; o balão diz o motivo no clique (js/indisponivel.js) */
+button:disabled, [role="button"][aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.btn:disabled { opacity: .45; }
+.indisp-balao { position: fixed; z-index: 100000; max-width: 300px; padding: 8px 11px; border: 1px solid var(--linha-forte); border-radius: var(--raio-sm);
+  background: var(--surface); color: var(--texto); box-shadow: var(--sombra-lg); font-size: var(--t-peq); line-height: 1.4; text-align: left; pointer-events: none; }

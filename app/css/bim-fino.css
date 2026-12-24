@@ -393,7 +393,9 @@ html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="wf-quadro"],
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="snap"],
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="nivel-detalhe"],
-html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="cores-cat"] { display: none; }
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] [data-rv-vb="cores-cat"],
+/* js/bimvistacab.js esconde este botão com o atributo hidden fora do 3D; o display:flex dos botões da barra vencia e a folha mostrava "Perspectiva" */
+html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar [data-rv-vb="escala-3d"][hidden] { display: none; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] .rv-vb-mais { display: none; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="3d"] .rv-vb-ctx2d, html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vistabar[data-ctx="folha"] .rv-vb-ctx2d { display: none; }
 html .bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb-ctx2d { display: inline-flex; align-items: center; gap: 1px; }

@@ -144,7 +144,7 @@ export class ReflexoObra {
     const mapa = new Map(), novos = [], idx = new Uint32Array(tri.length);
     for (let k = 0; k < tri.length; k++) { let v = mapa.get(tri[k]); if (v === undefined) { v = novos.length; mapa.set(tri[k], v); novos.push(tri[k]); } idx[k] = v; }
     const g = new THREE.BufferGeometry();
-    ['position', 'normal', 'uv'].forEach((nome) => {
+    ['position', 'normal', 'uv', 'color'].forEach((nome) => {
       const a = geo.getAttribute(nome); if (!a) return;
       const it = a.itemSize, arr = new Float32Array(novos.length * it);
       for (let k = 0; k < novos.length; k++) for (let c = 0; c < it; c++) arr[k * it + c] = a.array[novos[k] * it + c];

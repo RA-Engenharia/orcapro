@@ -106,6 +106,43 @@
     },
     /* assinatura (tipo + parâmetros de instância que mexem no corpo) de cada reservatório do modelo: mudou = a caixa foi trocada/editada */
     _cxSig: null,
+    /* a POSE de cada reservatório na última conta (24/12/2026): alinhar/mover a caixa d'água deixava o barrilete para trás, com as pontas
+       soltas — o arraste da rede recusa andar um barrilete inteiro. Agora mudou de lugar = o barrilete se refaz, como na troca do tipo. */
+    _cxPose: {}, _cxPoseVista: null,
+    _caixasMovidas: function () {
+      var v = U._cxPoseVista, a = U._cxPose; U._cxPoseVista = JSON.parse(JSON.stringify(a));
+      return v ? Object.keys(a).filter(function (id) { return v[id] != null && v[id] !== a[id]; }) : [];
+    },
+    /* o barrilete desta caixa foi editado à mão depois de montado? (op sem a marca dele tocando uma peça dele) */
+    _barManual: function (ops, caixaId) {
+      var K = dep("HidKit"), HBR = dep("HidBarrilete"), lista = K.achatar(ops), ids = {}, ultimo = -1;
+      HBR.anteriores(lista, caixaId).forEach(function (id) { ids[id] = 1; });
+      lista.forEach(function (o, i) { if (o && o.id != null && o.bar != null && ids[String(o.id)]) ultimo = i; });
+      return lista.some(function (o, i) { return i > ultimo && o && o.bar == null && ((o.id != null && ids[String(o.id)]) || (o.trecho != null && ids[String(o.trecho)])); });
+    },
+    /* as ops que refazem o barrilete da caixa `id` depois das ops `ops0` (a troca, o mover): apaga o anterior e monta de novo.
+       null = esta caixa não tem barrilete montado pelo programa */
+    _opsRefazerBar: function (c, ops0, id) {
+      var K = dep("HidKit"), HBR = dep("HidBarrilete"), BE = dep("BimEdit"); if (!K || !HBR || !BE) return null;
+      var todos = arr(c.ops).concat(ops0.length ? [{ op: "lote", id: "previa", ops: ops0.slice() }] : []);
+      var ant = HBR.anteriores(K.achatar(todos), id); if (!ant.length) return null;
+      var ops = ant.map(function (idB) { return { op: "apagar", id: idB }; });
+      todos = arr(c.ops).concat([{ op: "lote", id: "previa", ops: ops0.concat(ops) }]);
+      var RB = HBR.montar({ estado: BE.aplicar(todos), avaliarFam: c.avaliarFam, ops: todos, parametros: U.parametros(), caixa: id, pressao: true, oferta: false, programa: U._programa() });
+      return ops.concat(RB.ops);
+    },
+    /* ALINHAR a caixa d'água (js/bimalinharinst.js comFamilia): o mover dela + o barrilete refeito no lugar novo, num lote só. Vale também com o
+       lançamento automático desligado: o Alinhar sempre leva a rede junto. null = sem barrilete, ou a pessoa preferiu manter o editado à mão */
+    refazerBarAoMover: function (id, opMover) {
+      var c = U._ctx(); if (!c || id == null) return null; id = String(id);
+      var K = dep("HidKit"), HBR = dep("HidBarrilete"); if (!K || !HBR || !HBR.anteriores(K.achatar(c.ops), id).length) return null;
+      if (U._barManual(c.ops, id) && !U._confirmar(U._txtBarManual(id))) return null;
+      var ops = U._opsRefazerBar(c, [opMover], id); if (!ops) return null;
+      U._barJaRefeito = id;   /* o ciclo do replay não refaz de novo */
+      return [opMover].concat(ops);
+    },
+    _barJaRefeito: null,
+    _txtBarManual: function (id) { return "A caixa d'água " + id + " mudou de lugar e o barrilete dela foi editado à mão.\n\nRefazer o barrilete no lugar novo (a edição manual é substituída)?\n\nCancelar deixa os tubos onde estão, soltos da caixa."; },
     _sigCaixas: function (c) {
       var o = {}; arr(c && c.estado && c.estado.familias).forEach(function (f) {
         if (!U.RESERVATORIO.test(String(f.famId)) || /cisterna/.test(String(f.famId))) return;
@@ -114,6 +151,7 @@
         try { av = c.avaliarFam ? c.avaliarFam(f.famId, f.tipoId, i) : null; } catch (eA) { av = null; }
         if (av && av.valores) Object.keys(av.valores).sort().forEach(function (n) { var v = av.valores[n]; if (typeof v === "number" || typeof v === "string") k[n] = v; });   /* o tipo avaliado: pega também o "Editar tipo" */
         o[String(f.id)] = String(f.famId) + "|" + String(f.tipoId) + "|" + JSON.stringify(i) + "|" + JSON.stringify(k);
+        U._cxPose[String(f.id)] = [f.x, f.y, f.z, f.rotY].map(function (v) { return Math.round((Number(v) || 0) * 10000); }).join("|");
       });
       return o;
     },
@@ -121,22 +159,19 @@
     /* TROCOU A CAPACIDADE/TIPO DA CAIXA (ex.: 500 → 250 L): as ligações já seguem as cotas do tipo novo (conectores da família); aqui o barrilete
        dela se refaz — apaga o anterior e monta de novo (HidBarrilete.montar: saída, ventilação, extravasor, limpeza, boia, colunas AF) — num
        lote só, aplicado direto (sem prévia), encadeado com a troca (um Ctrl+Z desfaz os dois). Só com caixa que já tinha barrilete montado. */
-    _refazerCaixas: function (c, ids) {
+    _refazerCaixas: function (c, ids, moveu) {
       if (U._plano || U._ocupado || !U._sincAuto()) return false;
       var K = dep("HidKit"), HBR = dep("HidBarrilete"), BE = dep("BimEdit"); if (!K || !HBR || !BE) return false;
-      var ops = [], todos = c.ops, feitos = 0;
+      var ops = [], feitos = 0;
       ids.forEach(function (id) {
-        var ant = HBR.anteriores(K.achatar(todos), id); if (!ant.length) return;
-        ant.forEach(function (idB) { ops.push({ op: "apagar", id: idB }); });
-        todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]);
-        var RB = HBR.montar({ estado: BE.aplicar(todos), avaliarFam: c.avaliarFam, ops: todos, parametros: U.parametros(), caixa: id, pressao: true, oferta: false, programa: U._programa() });
-        RB.ops.forEach(function (o) { ops.push(o); }); feitos++;
-        todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]);
+        if (moveu && HBR.anteriores(K.achatar(c.ops), id).length && U._barManual(c.ops, id) && !U._confirmar(U._txtBarManual(id))) return;
+        var novas = U._opsRefazerBar(c, ops, id); if (!novas) return;
+        ops = ops.concat(novas); feitos++;
       });
       if (!feitos || !ops.length) return false;
       var ok = U._gravar(c, ops, "hidcaixa-tipo");
       if (ok) { var c2 = U._ctx(); if (c2) { U._lote = { len: U._len, encadear: true }; U._cxSig = U._sigCaixas(c2); } U._redesenhar(); }
-      status(ok ? "Caixa d'água trocada: o barrilete foi refeito nas cotas do tipo novo (extravasor, limpeza, boia, saída e colunas). Ctrl+Z desfaz." : "O editor recusou o refazer do barrilete da caixa.");
+      status(!ok ? "O editor recusou o refazer do barrilete da caixa." : moveu ? "Caixa d'água mudou de lugar: o barrilete foi refeito na posição nova (saída, registros, extravasor, limpeza e colunas). Ctrl+Z desfaz." : "Caixa d'água trocada: o barrilete foi refeito nas cotas do tipo novo (extravasor, limpeza, boia, saída e colunas). Ctrl+Z desfaz.");
       return ok;
     },
     aoReconstruir: function (st) {
@@ -154,6 +189,7 @@
       var fams = arr(c.estado.familias), len = nOpsDe(c), ids = fams.map(function (f) { return String(f.id); });
       U._ligarNivel();
       var sigCx = U._sigCaixas(c);
+      var cxMov = U._caixasMovidas(), jaBar = U._barJaRefeito; U._barJaRefeito = null;   /* sempre: também atualiza a pose vista (abrir, desfazer e importar aceitam a de agora) */
       if (U._vistos == null) { U._vistos = ids; U._len = len; U._nivelBase(c.estado); U._cxSig = sigCx; return null; }   /* abriu o projeto: o que já está lá não ganha kit sozinho (nem religa pelo nível) */
       if (len < U._len) {
         /* ⚠ UM Ctrl+Z desfaz a AÇÃO inteira: se o que saiu foi o lote AUTOMÁTICO do kit (posicionar, mover, apagar o aparelho),
@@ -176,6 +212,8 @@
       /* 15/11/2026: o tipo (capacidade) da caixa d'água mudou pelas propriedades/Editar tipo → o barrilete dela se refaz (um lote) */
       var cxTroc = U._caixasTrocadas(sigCx); U._cxSig = sigCx;
       if (cxTroc.length && U._refazerCaixas(c, cxTroc)) return null;
+      cxMov = cxMov.filter(function (id) { return cxTroc.indexOf(id) < 0 && id !== jaBar; });
+      if (cxMov.length && U._refazerCaixas(c, cxMov, true)) return null;
       var novos = ids.filter(function (id) { return U._vistos.indexOf(id) < 0; });
       U._vistos = ids;
       U._sincAuto();   /* N23: a escolha "Lançar a instalação automaticamente" do projeto aberto */

@@ -93,7 +93,7 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv
 /* cubo de orientação: o estilo nasce no js/bim.js (texto 10 px, casinha 20 px); aqui só a leitura e o alvo */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-vcube:not(.cristal) .bim-vcube-face > b { font-size: 11px; letter-spacing: 0; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-vcube-casa { width: 24px; height: 24px; border-radius: 5px; }
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-vcube-casa:hover { background: var(--rv-hover); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .bim-vcube:not(.logo) .bim-vcube-casa:hover { background: var(--rv-hover); }   /* no cubo do logo a casinha é azul: o hover claro apagava o desenho branco */
 
 /* ------------------------------------------------- rolagem fina, na cor da casca (a do Windows, cinza e grossa, destoava) */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) * { scrollbar-width: thin; scrollbar-color: var(--rv-linha-forte) transparent; }
@@ -490,7 +490,6 @@ html body.bim-app :is(.fx-menu, .bsi-menu, .rv-menu-doc) .ic-svg :is(.ic-kf, .ic
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-cmd .rv-cmd-ico { color: var(--ic-tinta); opacity: 1; }
 /* desabilitado: uma cor só e apagado — acento aceso num botão que não responde é promessa falsa */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-cmd:disabled { --ic-acento: var(--ic-tinta); }
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-cmd:disabled .rv-cmd-ico { opacity: .38; }
 /* nitidez: o desenho já cai no pixel (linhas em x,5); sem isto o Chrome ainda suaviza as retas de 2 px a 32 */
 html .bim-revit .ic-svg { shape-rendering: geometricPrecision; }
 
@@ -586,8 +585,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa :is(.bcx-bt, .
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa .bcx-bt[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa :is(.bcx-bt, .bcx-rec, .bcx-filete):focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa .bcx-bt:disabled { cursor: default; --ic-acento: var(--ic-tinta); }
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa .bcx-bt:disabled svg { opacity: .38; }
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-caixa .bcx-bt[data-rv-embreve] svg { opacity: .55; }
 /* as duas tintas do ícone v2 (a mesma regra da fita, docs/ICONES-BIM.md §3) */
 html .bim-revit .rv-caixa .ic-svg { color: var(--ic-tinta); }
 html .bim-revit .rv-caixa .ic-svg :is(.ic-k, .ic-kd) { stroke: var(--ic-acento); }
@@ -901,9 +898,8 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .ic-svg:is(.ix-svg, .icx
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-fita button .ic-svg.icx { color: var(--ic-tinta); }   /* grafite, como o corpo dos novos: lado a lado, o preto do texto destoava */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-qa button[aria-pressed="true"] { background: var(--rv-ativo); box-shadow: inset 0 0 0 1px var(--rv-foco); }
 /* DESABILITADO: o mesmo ícone em cinza, com menos contraste — apagado, não sumido. Cor acesa em botão que não responde é promessa falsa. */
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ix-svg, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit [data-rv-embreve] .ix-svg { filter: grayscale(1); opacity: .5; }
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-cmd:disabled .rv-cmd-ico { opacity: 1; }
-html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ic-svg.icx { --ic-acento: var(--ic-tinta); opacity: .42; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ix-svg, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit [data-rv-embreve] .ix-svg { filter: grayscale(1); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit button:disabled .ic-svg.icx { --ic-acento: var(--ic-tinta); }
 
 /* ---- a linha do topo: marca · OrçaPRO · acesso rápido | Pranchas, Cena, Prancha Viva | nome | painéis, tema | janela ---- */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-marca { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 24px; height: 24px; cursor: default; }
@@ -923,3 +919,12 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .rv-janela button:focus-
 }
 /* chave ligada (Snap, Orto, Vínculos): o azul do texto sobre o fundo da disciplina dava 3,8 a 4,4:1 em sete disciplinas. Quem diz que está ligada é o fundo e a luz verde; a palavra fica na tinta de leitura */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-vb.bbs-bt[aria-pressed="true"] .bbs-rot { color: var(--rv-fita-tx); }
+
+/* ============================================================ INDISPONÍVEL (24/12/2026, pedido do RT da RA)
+   "Sempre que tiver uma coisa que não dá para fazer, vai estar meio transparente": o botão INTEIRO (ícone e texto), no
+   claro e no escuro, na fita, na caixa de ferramentas, no acesso rápido, nas barras e nos menus. ⚠ UMA opacidade só, no
+   botão: não pôr outra no ícone ou no texto (multiplicava e o desenho sumia). */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit :is(.rv-cmd, .rv-rap, .rv-vb, .bcx-bt, .rv-qat button, .rv-doca-menu-it):is(:disabled, [data-rv-embreve]),
+html body .fx-menu button[aria-disabled="true"][data-motivo] { opacity: .42; color: var(--rv-painel-tx); cursor: default; --ic-acento: var(--ic-tinta); }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit :is(.rv-cmd, .rv-rap, .rv-vb, .bcx-bt, .rv-qat button, .rv-doca-menu-it):is(:disabled, [data-rv-embreve]) :is(span, svg) { opacity: 1; }
+html body .fx-menu button[aria-disabled="true"][data-motivo]:hover { background: transparent; }

@@ -293,6 +293,7 @@
     var B = global.BIM, K = global.ConcCalcular;
     if (!r.ok) { janela(T, faixa() + "<p>" + esc(r.motivo) + "</p>" + lista("Avisos", r.avisos)); status(r.motivo); return r; }
     ULTIMO_CALC = r;
+    if (global.Gestao && global.Gestao._bimFitaAdiar) global.Gestao._bimFitaAdiar();   /* memorial, pranchas e simulação acendem */
     var pintou = B && B.pintarUids ? B.pintarUids(r.pintura, "conc-calcular") : 0, R = r.resumo, probs = problemasDoCalculo(r), PC = global.ProblemaCard;
     function selo(cor, t) { return '<span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:' + cor + ';margin-right:4px;vertical-align:-1px"></span>' + t; }
     var sem = arr(r.pecas).filter(function (p) { return p.estado === "sem-calculo"; });

@@ -65,6 +65,17 @@
   /* revestimento duro de parede: o rodapé não vai por cima dele. Pintura, textura, reboco, emboço, massa, chapisco, gesso NÃO são. */
   var RE_REVEST = /ceram|porcelan|azulej|pastilha|pedra|marmor|granit|ardosia|tijolinho|mosaico/;
   function ehRevestimento(s) { return RE_REVEST.test(norm(s)); }
+  function delimita() { if (global.BimDelimita) return global.BimDelimita; if (typeof require === "function") { try { return require("./bimdelimita.js"); } catch (e) { /* sem ele, sem o recorte */ } } return null; }
+  /* REVESTIMENTO APLICADO (js/bimaplicar.js: pedra, ripado, azulejo até tal altura): onde ele toca a faixa do rodapé, o rodapé não passa. Só o trecho coberto sai:
+     a pedra em meia parede não tira o rodapé do resto. → intervalos no eixo, medidos do meio da parede */
+  function aplicadoNaFaixa(c, face, yb, alt, L) {
+    var D = c.revests ? delimita() : null, base = num(c.cy, 0) - num(c.altura, 0) / 2, out = []; if (!D) return out;
+    Object.keys(c.revests).forEach(function (k) {
+      var q = c.revests[k]; if (!q || k.split("|")[0] !== face || !(q.rev || ehRevestimento(q.material))) return;
+      D.faixas(q, yb - base, yb - base + alt, L).forEach(function (z) { out.push([z[0] - L / 2, z[1] - L / 2]); });
+    });
+    return out;
+  }
 
   /* ------------------------------------------------------------ a op */
   function campoOk(o, k) {
@@ -261,7 +272,7 @@
               /* o revestimento da face vem da parede (região pintada, camada do tipo) OU do acabamento de parede do AMBIENTE que a face encara
                  ("porcelanato até o teto", "revestimento cerâmico até 1,50": o texto do ambiente cobre a faixa do rodapé) */
               if (faceComRevestimento(c, face, yb, alt) || (a && ehRevestimento(a.acabParede))) { pulouRev = true; return; }
-              var runs = [[sb.u0, sb.u1]];
+              var runs = subtrair([[sb.u0, sb.u1]], aplicadoNaFaixa(c, face, yb, alt, f.L)); if (!runs.length) { pulouRev = true; return; }
               /* encostos de T/X (a outra parede cobre este trecho da face) */
               runs = subtrair(runs, arr(un.abut).filter(function (ab) { return (ab.lado > 0 ? 1 : -1) === s && num(ab.base, f.y0) < yb + alt && num(ab.topo, f.y1) > yb; })
                 .map(function (ab) { return [Math.min(ab.u0, ab.u1), Math.max(ab.u0, ab.u1)]; }));

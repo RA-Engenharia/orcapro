@@ -570,6 +570,16 @@
     else if (v === 5) w = h - L.dentro;
     return c.inverterFaces ? -w : w;
   }
+  /* ESPAÇO NA PAREDE (24/12/2026, pedido do RT da RA): desenhando a parede, o Espaço troca a linha por onde ela é PUXADA, em
+     ciclo: meio do núcleo → face interna do núcleo → face externa do núcleo → meio. Quem estava na linha central da parede (a de
+     fábrica) já está "no meio" — a diferença para o meio do núcleo é de milímetros e o 1º toque pareceria não ter feito nada —,
+     então vai direto para a face interna; as faces de acabamento entram no ciclo pelo meio. */
+  var CICLO_LOC = { eixo: "nucleoInt", nucleo: "nucleoInt", nucleoInt: "nucleoExt", nucleoExt: "nucleo", acabInt: "nucleo", acabExt: "nucleo" };
+  /* o nome curto que vai ao lado do cursor enquanto se desenha */
+  var LOC_CURTO = { eixo: "pelo meio da parede", nucleo: "pelo meio do núcleo", nucleoInt: "pela face interna do núcleo", nucleoExt: "pela face externa do núcleo",
+                    acabInt: "pela face de acabamento interna", acabExt: "pela face de acabamento externa" };
+  function proximaLinhaLoc(atual) { var v = linhaLocDe(atual); return CICLO_LOC[LINHAS_LOC[v == null ? 0 : v].id]; }
+  function linhaLocCurto(v) { var n = linhaLocDe(v); return LOC_CURTO[LINHAS_LOC[n == null ? 0 : n].id]; }
   /* o corpo anda para a linha desenhada (o eixo da caixa) virar a linha v */
   function deslocarPorLinha(c, w) {
     if (c.arco && Curva()) { Curva().deslocarPorLinha(c, w); return; }   /* CURVA: concêntrico */
@@ -672,6 +682,7 @@
     /* P4 (frentes A e B) */
     LINHAS_LOC: LINHAS_LOC, VIRAR_EXT: VIRAR_EXT, VIRAR_INS: VIRAR_INS, PRIORIDADE_UNIAO: PRIORIDADE_UNIAO,
     linhaLocDe: linhaLocDe, wLinhaLoc: wLinhaLoc, ladosParede: ladosParede, rotuloVirar: rotuloVirar,
+    proximaLinhaLoc: proximaLinhaLoc, linhaLocCurto: linhaLocCurto,   /* ESPAÇO NA PAREDE */
     intersecao: intersecao, momentos: momentos, triangular: triangular,
     /* recuo de junta da viga de aço que chega num pilar de aço: o recuo de junta
        (join cutback) de 1/2" — conferido na referência medida (W310X38.7 de
@@ -1293,7 +1304,7 @@
       delete o.uniao; delete o.topo; delete o.juntas; delete o.faces; delete o.medidasCamadas; delete o.recuoIni; delete o.recuoFim;
       delete o.alturaEfetiva; delete o.avisoNivel; delete o.v1Migrado;   /* P1-B: derivados do replay */
       /* P4: o que vem de OUTRA op (unir geometria, fixar, pintar) e o que se deriva dela */
-      delete o.geoUnioes; delete o.uniaoGeo; delete o.cortesFace; delete o.fixo; delete o.pinturas; delete o.divFaces; delete o.pinturasCalc; delete o.avisosUniao;
+      delete o.geoUnioes; delete o.uniaoGeo; delete o.cortesFace; delete o.fixo; delete o.pinturas; delete o.revests; delete o.divFaces; delete o.pinturasCalc; delete o.avisosUniao;
       if (o.escada) o.escada = { par: o.escada.par };
       if (o.rampa) o.rampa = { par: o.rampa.par };   /* P9 — GANCHO */
       delete o.marcaLocal; delete o.segueParedes;   /* TUDO SEGUE AS PAREDES: derivado do replay */

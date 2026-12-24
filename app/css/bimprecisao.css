@@ -20,6 +20,14 @@
 .bp-digita input:focus { outline: 2px solid var(--verde); outline-offset: 0; }
 .bp-vivo { color: var(--verde); font-weight: var(--p-forte); font-variant-numeric: tabular-nums; }
 
+/* PINTAR: o que o clique (ou a bola solta) vai cobrir, ao lado do cursor. Não recebe o mouse: por cima da face ela roubaria o clique */
+.bp-alvo {
+  position: absolute; z-index: 7; max-width: 300px; padding: 4px 8px; border: 1px solid var(--verde); border-radius: var(--raio-sm);
+  background: var(--card-bg); color: var(--texto); font-size: var(--t-micro); font-weight: var(--p-forte); font-variant-numeric: tabular-nums;
+  box-shadow: var(--sombra-sm); pointer-events: none;
+}
+.bp-alvo-nao { border-color: var(--linha); color: var(--texto-fraco); font-weight: var(--p-medio); }
+
 /* barra de opções da ferramenta (a "Barra de opções") */
 .bp-opcoes {
   position: absolute; z-index: 7; top: 8px; left: 50%; transform: translateX(-50%);

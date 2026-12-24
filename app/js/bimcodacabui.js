@@ -32,7 +32,7 @@
           portas: comPortas ? arr(q.lados).reduce(function (m, l) { arr(l.vaos).forEach(function (v) { if (v.piso && v.p0 && v.p1) m.push([v.p0[0], v.p0[1], v.p1[0], v.p1[1]]); }); return m; }, []) : [],
           lados: arr(q.lados).map(function (l) {
             var pint = [];
-            if (BP && BP.regioes && l.tipo === "parede" && caixas[l.id] && caixas[l.id].pinturas) {
+            if (BP && BP.regioes && l.tipo === "parede" && caixas[l.id] && (caixas[l.id].pinturas || caixas[l.id].revests)) {
               try { pint = BP.regioes(caixas[l.id], vaos[l.id] ? vaos[l.id].aceitos : null, st).filter(function (r) { return r.face === l.face; }).map(function (r) { return { material: r.material, area: r.area }; }); } catch (e1) { pint = []; }
             }
             return { tipo: l.tipo, id: l.id, face: l.face, x0: l.x0, z0: l.z0, x1: l.x1, z1: l.z1, comprimento: l.comprimento, area: l.area, pintura: pint };

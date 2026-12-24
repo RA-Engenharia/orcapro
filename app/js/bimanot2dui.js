@@ -166,6 +166,12 @@
         try { var nv = P.niveis()[0]; if (nv) P.abrir(P.idPlanta(nv.id)); } catch (e) {}
       }
       if (!this.vistaAtiva()) { toast("A anotação vai numa vista 2D: abra uma planta ou um corte (Analisar › Planta baixa).", "aviso"); return false; }
+      /* ⚠ COM O 3D NA FRENTE e uma vista 2D aberta atrás, a ferramenta armava na vista ESCONDIDA e a pessoa clicava no 3D sem
+         nada acontecer (24/12/2026). Traz a vista para a frente pelo mesmo caminho de quando não há nenhuma aberta. */
+      try {
+        var G = global.Gestao, na = G && G._bimVxEst ? G._bimVxEst().ativa : null, alvo = this.vistaAtiva();
+        if (P && P.abrir && na && !P.ehVista2d(na) && alvo !== na) P.abrir(alvo);
+      } catch (eTr) {}
       this._limparPrevia();
       /* a Cota e a Cota linear são simples (2 cliques); a "Cota contínua" liga o modo cadeia — o mesmo que a tecla C */
       try { var UC = global.BimCotasUI; if (UC && UC.definirContinua && /^(p7-cota-alinhada|p7-cota-linear|cota-continua)$/.test(cmd)) UC.definirContinua(cmd === "cota-continua"); } catch (eCt) {}

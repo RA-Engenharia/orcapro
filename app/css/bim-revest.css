@@ -1,0 +1,208 @@
+/* =====================================================================
+ * bim-revest.css — a aba REVESTIMENTOS (js/bimrevestui.js): as texturas em
+ * bolas, a ficha, a bola que segue o cursor e a barrinha ao lado da parede; e a aba
+ * de DELIMITAR (js/bimdelimitaui.js), no fim do arquivo.
+ * Só variáveis da casca (--rv-*): o claro, o escuro e o Estilo clássico vêm
+ * junto, sem cor escrita. A única cor própria é a da tinta (--c), do catálogo.
+ * ===================================================================== */
+.rvt { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: 12px; }
+.rvt button, .rvt input, .rvt select, .rvt-barra button, .rvt-barra input { font: inherit; color: inherit; }
+.rvt-topo { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--rv-linha); }
+/* o app dá a todo campo a altura e a borda de formulário (e à busca, a pílula): num painel de 320 px isso comia a grade */
+.bim-revit .rvt input:not([type="color"]), .bim-revit .rvt select, .bim-revit .rvt-barra input {
+  height: 28px; min-height: 0; box-sizing: border-box; margin: 0; padding: 0 8px; border: 1px solid var(--rv-linha-forte); border-radius: 4px; background-color: var(--rv-tela); color: var(--rv-painel-tx); font-size: 12px; }
+/* a casa dá à busca a pílula de formulário com seletor de peso (0,4,2): daí este ser comprido */
+html .bim-revit .rvt .rvt-topo .rvt-busca[type="search"] { width: 100%; height: 30px; min-height: 0; padding: 0 8px; border-radius: 4px; font-size: 12px; }
+.rvt-lados { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--rv-linha-forte); border-radius: 5px; overflow: hidden; }
+.rvt-lados button { height: 30px; border: 0; background: var(--rv-tela); cursor: pointer; font-weight: 600; }
+.rvt-lados button + button { border-left: 1px solid var(--rv-linha-forte); }
+.rvt-lados button:hover { background: var(--rv-hover); }
+.rvt-lados button[aria-pressed="true"] { background: var(--rv-foco); color: var(--rv-painel-bg); }
+.rvt-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.rvt-chips button { height: 24px; padding: 0 9px; border: 1px solid var(--rv-linha); border-radius: 12px; background: transparent; cursor: pointer; }
+.rvt-chips button:hover { background: var(--rv-hover); }
+.rvt-chips button[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); font-weight: 600; }
+.rvt-alt { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.bim-revit .rvt-alt input { width: 58px; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- a grade ---- */
+.rvt-grade { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 4px 12px 12px; overscroll-behavior: contain; }
+.rvt-sec-tit { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 6px; }
+.rvt-sec-tit h4 { margin: 0; font-size: 12.5px; font-weight: 600; }
+.rvt-sec-tit select { max-width: 60%; }
+.rvt-bolas { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 6px; }
+.rvt-miudas { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); }
+/* ⚠ pan-y: no tablet o dedo na vertical rola a lista e na horizontal puxa a bola. Com "none" a lista não rolaria mais. */
+.rvt-bola { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 4px 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.rvt-bola .rvt-esf { width: 72px; height: 72px; transition: transform .14s ease-out; }
+.rvt-miudas .rvt-esf { width: 46px; height: 46px; }
+.rvt-bola:hover .rvt-esf { transform: scale(1.07); }
+.rvt-bola:active { cursor: grabbing; }
+.rvt-bola[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
+.rvt :focus-visible, .rvt-barra :focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 1px; }
+.rvt-nome { max-width: 100%; font-size: 11px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.rvt-vazio, .rvt-dica { margin: 8px 0; color: var(--rv-tx-fraco); line-height: 1.45; }
+
+/* ---- a bola ---- a sombra de contorno é o que faz a bola branca aparecer no painel branco */
+.rvt-esf { position: relative; flex: 0 0 auto; display: block; border-radius: 50%; filter: drop-shadow(0 0 .6px rgba(10, 29, 57, .55)) drop-shadow(0 2px 3px rgba(10, 29, 57, .22)); }
+.rvt-esf img { display: block; width: 100%; height: 100%; pointer-events: none; }
+/* a tinta não tem foto: é a cor do item com a película cinza por cima (cinza médio = a cor certa, claro = brilho, escuro = sombra) */
+.rvt-tinta { background: url("../img/revest/_liso.webp") center / 101.5% no-repeat, var(--c, #888); background-blend-mode: hard-light; }
+.rvt-tinta.rvt-rugoso { background-image: url("../img/revest/_rugoso.webp"); }
+
+/* ---- a ficha ---- */
+.rvt-ficha { flex: 0 0 auto; max-height: 52%; overflow: auto; padding: 10px 12px; border-top: 1px solid var(--rv-linha-forte); background: var(--rv-tela-2); }
+.rvt-fi-tit { display: flex; align-items: center; gap: 10px; }
+.rvt-fi-tit .rvt-esf { width: 44px; height: 44px; }
+.rvt-fi-tit b { display: block; font-size: 13px; line-height: 1.25; }
+.rvt-fi-tit span:not(.rvt-esf) { color: var(--rv-tx-fraco); }
+.rvt-fi-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px 10px; margin: 10px 0; }
+.rvt-fi-campos label { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; min-width: 0; font-size: 11px; line-height: 1.2; color: var(--rv-tx-fraco); }
+.rvt-med { display: flex; align-items: center; gap: 4px; color: var(--rv-painel-tx); }
+.bim-revit .rvt-med input { flex: 1 1 auto; width: 0; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.rvt-med i { flex: 0 0 auto; font-style: normal; color: var(--rv-tx-fraco); }
+.bim-revit .rvt-fi-campos select { width: 100%; padding: 0 4px; }
+.rvt-fi-campos input[type="color"] { width: 100%; height: 28px; box-sizing: border-box; padding: 2px; border: 1px solid var(--rv-linha-forte); border-radius: 4px; background: var(--rv-tela); cursor: pointer; }
+.rvt-fi-bts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rvt-fi-face { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rv-linha); }
+.rvt-bt { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--rv-linha-forte); border-radius: 4px; background: var(--rv-tela); cursor: pointer; white-space: nowrap; }
+.rvt-bt:hover { background: var(--rv-hover); }
+/* ⚠ o pai entra no seletor: as linhas ".rvt button" e ".dl button" herdam a cor do texto e ganhavam desta (texto escuro no azul) */
+.rvt-bt-forte { background: var(--rv-foco); border-color: var(--rv-foco); font-weight: 600; }
+:is(.rvt, .rvt-barra, .dl) .rvt-bt-forte { color: var(--rv-painel-bg); }
+.rvt-bt-forte:hover { background: var(--rv-foco); filter: brightness(1.08); }
+
+/* ---- puxando a bola ---- ela segue o cursor sem receber o mouse: por cima do 3D roubaria a mira */
+.rvt-fantasma { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; will-change: transform; }
+.rvt-fantasma .rvt-esf { width: 84px; height: 84px; margin: -42px 0 0 -42px; opacity: .96; transition: width .12s ease-out, height .12s ease-out, margin .12s ease-out; }
+/* em cima da parede a bola encolhe para não tapar o que vai ser revestido */
+.rvt-fantasma[data-em="1"] .rvt-esf { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+html.rvt-puxando, html.rvt-puxando * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+
+/* ---- a barrinha ao lado da face ---- */
+.rvt-barra { position: absolute; z-index: 9; max-width: min(520px, calc(100% - 16px)); padding: 8px 10px; display: flex; flex-direction: column; gap: 8px;
+  border: 1px solid var(--rv-linha-forte); border-radius: 8px; background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: 12px; box-shadow: 0 6px 20px var(--rv-sombra); cursor: default; }
+.rvt-ba-tit { display: flex; align-items: center; gap: 8px; }
+.rvt-ba-tit .rvt-esf { width: 30px; height: 30px; }
+.rvt-ba-tit > div { flex: 1 1 auto; min-width: 0; }
+.rvt-ba-tit b { display: block; }
+.rvt-ba-tit span:not(.rvt-esf) { color: var(--rv-tx-fraco); font-variant-numeric: tabular-nums; }
+.rvt-ba-lin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rvt-x { flex: 0 0 auto; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.rvt-x:hover { background: var(--rv-hover); }
+
+/* =====================================================================
+ * A ABA DE DELIMITAR (js/bimdelimitaui.js): a parede de frente com a textura e
+ * as ferramentas de desenho por cima.
+ * ⚠ As cores das formas são fixas, iguais no claro e no escuro: elas ficam em cima
+ * da FOTO do revestimento, que não muda com o tema. É o halo branco que as separa
+ * tanto da pedra clara quanto da escura.
+ * ===================================================================== */
+.bim-grade > .bim-tela.bim-tela-delim { background: var(--rv-tela); }
+.dl { --dl-por: #0b57b0; --dl-sai: #b4401c; --dl-guia: #b01e68; --dl-erro: #b3261e; position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: 12px; outline: none; }
+.bim-revit[data-rv-tema="escuro"] .dl { --dl-erro: #ff9b8f; }
+.dl button, .dl input { font: inherit; color: inherit; }
+.dl :focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 1px; }
+.dl-topo { flex: 0 0 auto; display: flex; align-items: center; gap: 6px 18px; min-height: 48px; box-sizing: border-box; padding: 6px 12px; border-bottom: 1px solid var(--rv-linha); }
+.dl-tit { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dl-tit .rvt-esf { width: 34px; height: 34px; }
+.dl-tit b { display: block; font-size: 13px; line-height: 1.25; }
+.dl-tit span:not(.rvt-esf) { color: var(--rv-tx-fraco); }
+.dl-area { margin-left: auto; color: var(--rv-tx-fraco); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dl-area b { font-size: 14px; color: var(--rv-painel-tx); }
+.dl-fim { display: flex; gap: 6px; }
+.dl-meio { flex: 1 1 auto; min-height: 0; display: flex; }
+
+/* ---- as ferramentas ---- */
+.dl-fer { flex: 0 0 auto; width: 122px; box-sizing: border-box; padding: 8px 6px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; border-right: 1px solid var(--rv-linha); }
+.dl-fer button { flex: 0 0 auto; display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 5px; background: transparent; cursor: pointer; text-align: left; }
+.dl-fer button:hover { background: var(--rv-hover); }
+.dl-fer button[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); font-weight: 600; }
+
+/* ---- a parede ---- */
+.dl-palco { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; background: var(--rv-tela); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.dl-palco[data-fer="sel"] { cursor: default; }
+.dl-palco[data-fer="lado"] { cursor: pointer; }
+.dl-svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.dl-cortado { fill: color-mix(in srgb, var(--rv-painel-tx) 34%, var(--rv-tela)); stroke: var(--rv-painel-tx); stroke-width: 1.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.dl-face { fill: #f6f5f1; }
+.dl-linha { fill: none; stroke: var(--rv-painel-tx); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .8; }
+/* o revestimento apagado por trás: mostra que ele continua lá, fora do desenho */
+.dl-fantasma { opacity: .16; }
+
+/* ---- o desenho por cima ---- */
+.dl-halo { fill: none; stroke: #fff; stroke-width: 5.4; stroke-opacity: .9; stroke-linejoin: round; }
+.dl-halo.dl-fino { stroke-width: 3; }
+.dl-forma { fill: transparent; stroke: var(--dl-por); stroke-width: 2; stroke-linejoin: round; }
+.dl-forma[data-s="-1"] { stroke: var(--dl-sai); stroke-dasharray: 7 4; }
+.dl-forma[data-sel="1"] { stroke-width: 2.6; }
+.dl-parte { fill: transparent; }
+.dl-parte[data-em="1"] { fill: var(--dl-por); fill-opacity: .32; }
+.dl-parte[data-em="1"][data-s="-1"] { fill: var(--dl-sai); fill-opacity: .36; }
+.dl-traco { fill: none; stroke: var(--dl-por); stroke-width: 2.6; stroke-linejoin: round; }
+.dl-traco[data-s="-1"] { stroke: var(--dl-sai); }
+.dl-ponto { fill: #fff; stroke: var(--dl-por); stroke-width: 1.7; }
+.dl-ponto[data-1="1"] { fill: var(--dl-por); stroke: #fff; }
+.dl-lado { fill: none; stroke: #f0a500; stroke-width: 5; stroke-opacity: .9; stroke-linecap: round; }
+.dl-alca { fill: #fff; stroke: var(--dl-por); stroke-width: 1.8; }
+.dl-alca-em, .dl-alca-centro { fill: var(--dl-por); stroke: #fff; }
+.dl-alca-arco { fill: #ffd34d; }
+.dl-faixa { fill: none; stroke: var(--dl-por); stroke-width: 1.8; stroke-dasharray: 9 5; }
+.dl-puxa { cursor: ns-resize; }
+.dl-puxa rect { fill: var(--dl-por); stroke: #fff; stroke-width: 1.5; }
+.dl-puxa path { fill: none; stroke: #fff; stroke-width: 1.4; }
+.dl-cota { fill: none; stroke: #1b2a3d; stroke-width: 1; }
+.dl-chip rect { fill: var(--rv-painel-bg); stroke: var(--rv-linha-forte); }
+.dl-chip text { fill: var(--rv-painel-tx); font-size: 11.5px; font-variant-numeric: tabular-nums; text-anchor: middle; }
+.dl-chip[data-campo] { cursor: text; }
+.dl-chip[data-campo]:hover rect { stroke: var(--rv-foco); }
+.dl-guia { fill: none; stroke: var(--dl-guia); stroke-width: 1; stroke-dasharray: 4 3; }
+.dl-mira { fill: none; stroke: var(--dl-guia); stroke-width: 1.8; }
+.dl-rot { fill: var(--dl-guia); stroke: #fff; stroke-width: 3; paint-order: stroke; font-size: 11px; }
+
+/* ---- colocar ou tirar, desfazer, enquadrar ---- */
+.dl-modo { position: absolute; left: 12px; top: 10px; display: flex; align-items: center; gap: 6px; cursor: default; }
+.dl-sinal { display: flex; margin-right: 6px; border: 1px solid var(--rv-linha-forte); border-radius: 6px; overflow: hidden; background: var(--rv-painel-bg); }
+.dl-sinal button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border: 0; background: transparent; cursor: pointer; font-weight: 600; }
+.dl-sinal button:hover { background: var(--rv-hover); }
+.dl-sinal button[aria-pressed="true"] { background: var(--dl-por); color: #fff; }
+.dl-sinal button[data-sinal="-1"][aria-pressed="true"] { background: var(--dl-sai); }
+.dl-ic { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--rv-linha-forte); border-radius: 6px; background: var(--rv-painel-bg); cursor: pointer; }
+.dl-ic:hover { background: var(--rv-hover); }
+.dl-ic:disabled { opacity: .42; cursor: default; background: var(--rv-painel-bg); }
+.dl-prontas { position: absolute; left: 12px; top: 50px; display: grid; grid-template-columns: repeat(3, 100px); gap: 6px; max-height: calc(100% - 62px); overflow: auto; padding: 8px; border: 1px solid var(--rv-linha-forte); border-radius: 8px; background: var(--rv-painel-bg); box-shadow: 0 6px 20px var(--rv-sombra); cursor: default; }
+.dl-prontas[hidden], .dl-dig[hidden] { display: none; }
+.dl-prontas button { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 5px; height: 80px; padding: 8px 4px 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; cursor: pointer; line-height: 1.15; }
+.dl-prontas button:hover { background: var(--rv-hover); }
+.dl-prontas svg { max-width: 84px; }
+.dl-mi-on { fill: var(--rv-foco); }
+.dl-mi-off { fill: var(--rv-linha); }
+.dl-mi-vao { fill: var(--rv-painel-bg); }
+/* a medida que está sendo digitada, ao lado do cursor */
+.dl-dig { position: absolute; padding: 4px 10px; border-radius: 5px; background: var(--rv-foco); color: var(--rv-painel-bg); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+
+/* ---- a barra de baixo ---- */
+.dl-pe { flex: 0 0 auto; padding: 8px 12px; border-top: 1px solid var(--rv-linha); }
+.dl-campos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 28px; }
+.dl-campos label { display: inline-flex; align-items: center; gap: 6px; color: var(--rv-tx-fraco); white-space: nowrap; }
+.bim-revit .dl-campos input { width: 62px; height: 28px; min-height: 0; box-sizing: border-box; margin: 0; padding: 0 8px; border: 1px solid var(--rv-linha-forte); border-radius: 4px; background-color: var(--rv-tela); color: var(--rv-painel-tx); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.dl-campos i { margin-left: -6px; font-style: normal; color: var(--rv-tx-fraco); }
+.dl-dir { display: inline-flex; gap: 6px; margin-left: auto; }
+.dl-ordem { display: inline-flex; align-items: center; gap: 8px; }
+.dl-seg { display: inline-flex; border: 1px solid var(--rv-linha-forte); border-radius: 4px; overflow: hidden; }
+.dl-seg button { height: 26px; padding: 0 10px; border: 0; background: var(--rv-tela); cursor: pointer; }
+.dl-seg button + button { border-left: 1px solid var(--rv-linha-forte); }
+.dl-seg button:hover { background: var(--rv-hover); }
+.dl-seg button[aria-pressed="true"] { background: var(--rv-ativo); font-weight: 600; }
+.dl-dica { margin: 6px 0 0; min-height: 16px; line-height: 1.35; color: var(--rv-tx-fraco); }
+.dl-dica[data-erro] { color: var(--dl-erro); font-weight: 600; }
+/* o selo da disciplina fica no canto de baixo da tela, bem em cima desta dica */
+.rv-palco:has(.bim-tela-delim[data-ativa="1"], .bim-grade[data-quadros] > .bim-tela-delim) .rv-disc-selo { display: none !important; }
+
+/* a aba estreita (vistas lado a lado, tablet): só o ícone na tira */
+.dl[data-estreito="1"] .dl-topo { flex-wrap: wrap; }
+.dl[data-estreito="1"] .dl-meio { flex-direction: column; }
+.dl[data-estreito="1"] .dl-fer { width: auto; flex-direction: row; flex-wrap: wrap; gap: 2px; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--rv-linha); }
+.dl[data-estreito="1"] .dl-fer button { justify-content: center; width: 34px; padding: 0; }
+.dl[data-estreito="1"] .dl-fer button span { display: none; }
+.dl[data-estreito="1"] .dl-prontas { grid-template-columns: repeat(2, 100px); }

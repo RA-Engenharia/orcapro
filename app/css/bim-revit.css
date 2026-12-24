@@ -352,23 +352,7 @@
   border: 1px solid var(--rv-linha-forte); border-radius: 2px;
   font-family: inherit;
 }
-.rv-arv { list-style: none; margin: 0; padding: 2px 0; font-size: var(--t-mini); }
-.rv-arv ul { list-style: none; margin: 0; padding-left: 13px; }
-.rv-no {
-  display: flex; align-items: center; gap: 4px;
-  padding: 2px 8px; cursor: default; user-select: none;
-  white-space: nowrap;
-}
-.rv-no:hover { background: var(--rv-hover); }
-.rv-no[aria-selected="true"] { background: var(--rv-sel); }
-.rv-no-exp {
-  width: 12px; flex: 0 0 12px; text-align: center;
-  font-size: var(--t-mini); color: var(--rv-tx-fraco);
-}
-.rv-no-ico { width: 14px; flex: 0 0 14px; display: inline-flex; }
-.rv-no-ico svg { width: 13px; height: 13px; }
-.rv-no-tx { overflow: hidden; text-overflow: ellipsis; }
-.rv-no-n { color: var(--rv-tx-fraco); font-size: var(--t-mini); margin-left: 3px; }
+/* a árvore do Navegador (linhas, [+]/[−], cores): css/bimnavegador.css */
 
 /* ------------------------------------------------------- ÁREA DE DESENHO */
 .rv-area {

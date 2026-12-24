@@ -112,9 +112,11 @@
       var pns = this._lateral();           /* { props, nav } */
       var dir = el("div", "rv-direita rv-doca rv-ferr");
       this._direita = dir;
+      var rvst = el("div", "rv-doca rv-revest");   /* REVESTIMENTOS (24/12/2026, js/bimrevestui.js): as texturas em bolas; quem enche é o painelRevest() */
+      this._revest = rvst;
       var guarda = el("div", "rv-guarda");
       guarda.setAttribute("aria-hidden", "true");
-      guarda.appendChild(pns.props); guarda.appendChild(pns.nav); guarda.appendChild(dir);
+      guarda.appendChild(pns.props); guarda.appendChild(pns.nav); guarda.appendChild(dir); guarda.appendChild(rvst);
       var flutEl = el("div", "rv-flut");
 
       var centro = el("div", "rv-centro");
@@ -170,13 +172,14 @@
       if (global.BimDocaUI && global.BimDoca) {
         this._doca = global.BimDocaUI.montar(raiz, {
           zonas: Z, bordas: B, alcas: AL, corpo: corpo, centro: centro, flutEl: flutEl, guarda: guarda,
-          paineis: { props: { el: pns.props }, nav: { el: pns.nav }, ferr: { el: dir } },
+          paineis: { props: { el: pns.props }, nav: { el: pns.nav }, ferr: { el: dir },
+            revest: { el: rvst, abrir: function () { self.painelRevest(true); }, fechar: function () { if (global.BimRevestUI) global.BimRevestUI.fechar(); else self.painelRevest(false); } } },
           usuario: function () { try { return (global.Auth && Auth._usuario && (Auth._usuario._usuarioId || Auth._usuario.uid || Auth._usuario.email)) || ""; } catch (e) { return ""; } },
           rotulo: function (id) {
             if (id === "ferr") { var t = document.getElementById("bim-drawer-tit"); return (t && t.textContent && t.textContent.trim()) || "Ferramentas"; }
             return "";
           },
-          visivel: function (id) { return id !== "ferr" || raiz.getAttribute("data-rv-direita") === "1"; },
+          visivel: function (id) { return id === "ferr" ? raiz.getAttribute("data-rv-direita") === "1" : (id === "revest" ? raiz.getAttribute("data-rv-revest") === "1" : true); },
           largFerr: function () { return self._dirLarg || 0; },
           salvarLargFerr: function (px) {
             self._dirLarg = px;
@@ -281,7 +284,7 @@
          `if (novo && !this._btnSairFoco)` fica falsa para sempre e o botão de sair
          do foco aponta para uma raiz já descartada: da 2ª visita em diante o
          usuário entra em tela cheia e NÃO TEM COMO SAIR pelo botão. */
-      this._raiz = null; this._palco = null; this._btnSairFoco = null; this._focoMini = null;
+      this._raiz = null; this._palco = null; this._revest = null; this._btnSairFoco = null; this._focoMini = null;
       /* a faixa sai junto: o observador de largura solta a faixa velha e a próxima pintura refaz tudo (pintarFita, FLUIDEZ 04/12) */
       try { if (this._roFita) this._roFita.disconnect(); } catch (eRd) {}
       this._roFita = null; this._roFitaEl = null; this._fitaSig = null;
@@ -836,6 +839,7 @@
              celular a dica (title) nem aparece. Ele fica com CARA de
              indisponível, mas responde. */
           b.disabled = !c.habilitado && !c.emBreve;
+          if (b.disabled && c.motivo) b.setAttribute("data-motivo", c.motivo);   /* o balão do clique (js/indisponivel.js) */
           if (c.emBreve) b.setAttribute("data-rv-embreve", "1");
           /* a dica diz o que faz E o atalho (BimFita.tecla: o das duas letras, o do teclado ou o do mouse) — a mesma regra do cartão rico */
           var tecDica = "";
@@ -1243,6 +1247,8 @@
       /* Desfazer/Refazer da barra de título: não são comandos da fita — iam ao
          roteador e voltavam "Comando desconhecido." (até 07/10/2026) */
       if (id === "desfazer" || id === "refazer") {
+        /* delimitando um revestimento: o botão desfaz o último passo do DESENHO, como o Ctrl+Z de lá */
+        var DU = global.BimDelimitaUI; if (DU && DU.ativa && DU.ativa()) { DU[id](); return { ok: true, id: id, delim: true }; }
         /* a aba aberta é uma FOLHA: o Ctrl+Z desfaz a edição da folha (js/bimfolhaui.js), não a modelagem */
         var FU = global.BimFolhaUI;
         if (FU && FU.abaAtiva && FU.abaAtiva()) { var okF = !!FU[id](); if (!okF) this.status(id === "desfazer" ? "Nada para desfazer na folha." : "Nada para refazer na folha."); return { ok: okF, id: id, folha: true }; }
@@ -1297,6 +1303,8 @@
       inp.type = "search"; inp.placeholder = "Pesquisar"; inp.setAttribute("aria-label", "Pesquisar no Navegador de projeto");
       inp.oninput = (function (self) { return function () { self._filtrarArvore(this.value); }; })(this);
       busca.appendChild(inp);
+      var NU = global.BimNavegadorUI;   /* a árvore com as linhas, o [+]/[−], as cores e a legenda (24/12/2026) */
+      if (NU) NU.ferramentas(busca);
       nav.appendChild(busca);
       /* FILTRO RÁPIDO (Fase 3): Tudo · Modelo · Vistas · Folhas · Publicar — o motor e a lista de ramos são do js/bimnavegador.js */
       var NV = global.BimNavegador;
@@ -1326,6 +1334,7 @@
         nav.appendChild(et);
       }
       nav.appendChild(el("div", "rv-doca-corpo"));
+      if (NU) { nav.appendChild(NU.legenda()); NU.medir(nav); }
       return { props: props, nav: nav };
     },
 
@@ -1539,89 +1548,30 @@
       if (typeof fn === "function") fn(tipoId, this._estado.props);
     },
 
-    /* árvore = [{ id, rotulo, icone, n, filhos:[...] }] */
+    /* árvore = [{ id, rotulo, icone, n, filhos:[...] }] — quem desenha é js/bimnavegadorui.js; aqui só a fiação */
     pintarArvore: function (arvore) {
       if (!this._raiz) return;
-      var corpo = this._raiz.querySelector(".rv-nav .rv-doca-corpo");
-      if (!corpo) return;
+      var corpo = this._raiz.querySelector(".rv-nav .rv-doca-corpo"), NV = global.BimNavegador, NU = global.BimNavegadorUI;
+      if (!corpo || !NV || !NU) return;
       this._estado.arvore = arvore;   /* a árvore INTEIRA: o filtro rápido recorta só na hora de pintar */
-      corpo.innerHTML = "";
-      var NV = global.BimNavegador, f = NV && NV.filtro ? NV.filtro() : "tudo", mostra = arvore;
-      this._raiz.querySelectorAll("[data-rv-nav-filtro]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-rv-nav-filtro") === f ? "true" : "false"); });
-      if (arvore && arvore.length && NV && NV.filtrar) mostra = NV.filtrar(arvore, f);
-      if (!mostra || !mostra.length) {
-        var v = el("div", null, arvore && arvore.length ? "Nada em \u201c" + ((NV && NV.FILTROS[f]) || f) + "\u201d ainda. Clique em Tudo para ver o projeto inteiro."
-                                                        : "Nenhuma vista ainda. Abra um modelo ou gere a volumetria de um desenho.");
-        v.style.cssText = "padding:12px 10px;color:var(--rv-tx-fraco);font-size:11.5px;line-height:1.5";
-        corpo.appendChild(v);
-        return;
-      }
-      corpo.appendChild(this._ramo(mostra, 0));
-      var inpB = this._raiz.querySelector(".rv-nav .rv-busca input"); if (inpB && inpB.value) this._filtrarArvore(inpB.value);   /* a pesquisa digitada continua valendo */
+      var f = NV.filtro();
+      this._raiz.querySelectorAll("[data-rv-nav-filtro]").forEach(function (b) { var ap = b.getAttribute("data-rv-nav-filtro") === f ? "true" : "false"; if (b.getAttribute("aria-pressed") !== ap) b.setAttribute("aria-pressed", ap); });
+      NU.pintar(corpo, arvore, this._navApi());
     },
-    _ramo: function (nos, nivel) {
+    _navApi: function () {
       var self = this;
-      var ul = el("ul", nivel === 0 ? "rv-arv" : null);
-      nos.forEach(function (no) {
-        var li = el("li");
-        var d = el("div", "rv-no");
-        d.setAttribute("data-rv-no", no.id);
-        if (no.selecionado) d.setAttribute("aria-selected", "true");
-        var temFilhos = no.filhos && no.filhos.length;
-        var exp = el("span", "rv-no-exp", temFilhos ? (no.aberto === false ? "►" : "▼") : "");
-        d.appendChild(exp);
-        var ic = el("span", "rv-no-ico");
-        ic.innerHTML = ico(no.icone || (temFilhos ? "pasta" : "planta"), 14);
-        d.appendChild(ic);
-        var tx = el("span", "rv-no-tx", no.rotulo);
-        d.appendChild(tx);
-        if (no.n != null) d.appendChild(el("span", "rv-no-n", "(" + no.n + ")"));
-        /* P8: nó com `arrastar` (id da vista) vai para a folha arrastando (js/bimfolhaui.js) */
-        if (no.arrastar && global.BimFolhaUI && global.BimFolhaUI.ativo()) {
-          d.draggable = true; d.setAttribute("data-rv-arrasta", no.arrastar);
-          d.ondragstart = function (ev) { global.BimFolhaUI.arrastarInicio(ev, no.arrastar, no.rotulo); };
-        }
-        li.appendChild(d);
-
-        if (temFilhos) {
-          var sub = self._ramo(no.filhos, nivel + 1);
-          if (no.aberto === false) sub.style.display = "none";
-          li.appendChild(sub);
-          exp.onclick = function (ev) {
-            ev.stopPropagation();
-            var fechado = sub.style.display === "none";
-            sub.style.display = fechado ? "" : "none";
-            exp.textContent = fechado ? "▼" : "►";
-          };
-        }
-        d.onclick = function () {
-          self._raiz.querySelectorAll("[data-rv-no]").forEach(function (x) { x.removeAttribute("aria-selected"); });
-          d.setAttribute("aria-selected", "true");
-          if (typeof self._opts.onNo === "function") self._opts.onNo(no);
-        };
-        /* nó com `menu` ([{ id, rotulo, fn }]): o clique direito abre as ações dele (nível/planta: copiar para cima, criar planta) */
-        if (no.menu && no.menu.length) {
-          d.setAttribute("data-rv-menu", "1");
-          d.oncontextmenu = function (ev) {
-            ev.preventDefault(); ev.stopPropagation();
-            self._raiz.querySelectorAll("[data-rv-no]").forEach(function (x) { x.removeAttribute("aria-selected"); });
-            d.setAttribute("aria-selected", "true");
-            self._menuNo(ev.clientX, ev.clientY, no.menu);
-          };
-        }
-        ul.appendChild(li);
-      });
-      return ul;
-    },
-    _filtrarArvore: function (termo) {
-      if (!this._raiz) return;
-      var t = String(termo || "").toLowerCase().trim();
-      this._raiz.querySelectorAll(".rv-nav .rv-no").forEach(function (n) {
-        var tx = (n.textContent || "").toLowerCase();
-        var bate = !t || tx.indexOf(t) >= 0;
-        n.style.display = bate ? "" : "none";
+      return this._navApi0 || (this._navApi0 = {
+        ico: ico,
+        obra: function () { var G = global.Gestao; return (G && G._bimSel) || "geral"; },
+        docs: function () { return self._estado.docs; },
+        status: function (t) { self.status(t); },
+        onNo: function (no) { if (self._opts && typeof self._opts.onNo === "function") self._opts.onNo(no); },
+        onDoc: function (a, id) { if (self._opts && typeof self._opts.onDocAcao === "function") self._opts.onDocAcao(a, id); },
+        menu: function (x, y, itens) { self._menuNo(x, y, itens); },
+        arrastar: function (ev, id, rotulo) { var F = global.BimFolhaUI; if (F && F.ativo()) F.arrastarInicio(ev, id, rotulo); else ev.preventDefault(); }
       });
     },
+    _filtrarArvore: function (termo) { if (this._raiz && global.BimNavegadorUI) global.BimNavegadorUI.pesquisar(termo); },
 
     /* ------------------------------------------------- ABAS DE DOCUMENTO */
     _docs: function () {
@@ -1703,9 +1653,10 @@
     },
     /* estado das abas vindo de quem manda nas vistas (Gestao): lista, ativa, lado a lado, fora */
     definirDocs: function (docs, lado) {
-      this._estado.docs = (docs || []).map(function (d) { return { id: d.id, nome: d.nome, ativo: !!d.ativo, fechavel: d.fechavel, fora: !!d.fora }; });
+      this._estado.docs = (docs || []).map(function (d) { return { id: d.id, nome: d.nome, ativo: !!d.ativo, fechavel: d.fechavel, fora: !!d.fora, pvId: d.pvId }; });
       this._estado.lado = !!lado;
       this._pintarDocs();
+      if (this._raiz && global.BimNavegadorUI) global.BimNavegadorUI.marcar();   /* verde = aberta: a cor do nome acompanha as abas */
     },
     abrirDoc: function (id) {
       this._estado.docs.forEach(function (d) { d.ativo = d.id === id; });
@@ -2089,6 +2040,19 @@
         else if (abrir) this._doca.aplicarTamanhos();
       }
       if (antes !== abrir && typeof this._opts.onLayout === "function") this._opts.onLayout();
+    },
+    /* REVESTIMENTOS (24/12/2026): painel encaixável como os outros, aberto e fechado pela fita, pela caixa de ferramentas e pela barra do Pintar.
+       on nulo alterna; aberto ATRÁS de outra aba do mesmo quadro, o botão o traz para a frente em vez de fechar (parecia que o clique não fez nada) */
+    revestAberto: function () { return !!(this._raiz && this._raiz.getAttribute("data-rv-revest") === "1"); },
+    painelRevest: function (on) {
+      var r = this._raiz, d = this._doca; if (!r || !this._revest || !global.BimRevestUI) return false;
+      var aberto = this.revestAberto(), atras = aberto && this._revest.classList.contains("rv-pn-off"), novo = on == null ? (!aberto || atras) : !!on;
+      r.setAttribute("data-rv-revest", novo ? "1" : "0");
+      if (novo) global.BimRevestUI.montar(this._revest);
+      if (d) { if (novo) d.mostrar("revest"); d.render(); d.aplicarTamanhos(); }
+      try { if (R()) R().setAtivo("revestimentos", novo); this.pintarFita(); } catch (eRv) {}
+      if (aberto !== novo && typeof this._opts.onLayout === "function") this._opts.onLayout();
+      return novo;
     },
     _limitarDir: function (w) {
       var tot = (this._raiz && this._raiz.clientWidth) || (window.innerWidth || 1400);

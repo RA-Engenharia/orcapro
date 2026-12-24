@@ -723,6 +723,14 @@
              (a mesma conta do BimArq.marcarParede: centro − w·(sen r, cos r)) */
           var w = t.b2 ? this._wLinhaLoc(t.esp) : 0, ro = Math.atan2(-dz, dx), ox = -w * Math.sin(ro), oz = -w * Math.cos(ro);
           caminho([P(t.p1.x + nx + ox, t.p1.z + nz + oz), P(r.p.x + nx + ox, r.p.z + nz + oz), P(r.p.x - nx + ox, r.p.z - nz + oz), P(t.p1.x - nx + ox, t.p1.z - nz + oz)], "pm-faixa", true);
+          /* o NÚCLEO dentro da faixa e a linha por onde a parede é puxada (24/12/2026): sem eles não se vê se o traço está no meio, na
+             face interna ou na externa — é o que o Espaço troca (js/bimbarrasnaps.js) */
+          var nu = t.b2 ? this._faixaNucleo(t.esp) : null;
+          if (nu) {
+            var linhaW = function (q, wn) { return P(q.x + (wn - w) * Math.sin(ro), q.z + (wn - w) * Math.cos(ro)); };
+            caminho([linhaW(t.p1, nu[0]), linhaW(r.p, nu[0]), linhaW(r.p, nu[1]), linhaW(t.p1, nu[1])], "pm-nucleo", true);
+            caminho([t.p1, r.p], "pm-puxa");
+          }
         }
         /* H1 (19/12/2026, o Rogério: "aparecer o TUBO e não linha"): com a prévia real do tubo desenhada, a linha elástica fina sai —
            ela ficava por cima da faixa do tubo e era o que se via. Sem prévia de tubo (outra ferramenta, comprimento zero), volta a linha. */
@@ -762,6 +770,14 @@
       if (!(sub === "inst" && t && t.p1 && r && this._tuboCfg())) this._tuboLimpar(c);   /* sem traço em curso: a prévia do tubo sai */
       this._rotulo(id, r);
       this._rotuloSnap(id, r);
+    },
+    /* o núcleo da parede da ferramenta: [w da face externa, w da face interna], medidos do meio da espessura; null = parede sem camadas */
+    _faixaNucleo: function (esp) {
+      var A = global.BimArq, U = global.BimArqUI; if (!A || !A.wLinhaLoc) return null;
+      var tp = null; try { tp = U && U.tipoParede ? U.tipoParede() : null; } catch (e) { tp = null; }
+      if (!tp || !tp.camadas) return null;
+      var c = { espessura: tp.espessura > 0 ? tp.espessura : esp, tipoParede: tp }, a = A.wLinhaLoc(c, 4), b = A.wLinhaLoc(c, 5);
+      return fin(a) && fin(b) && b - a > 1e-6 ? [a, b] : null;
     },
     /* o deslocamento (w) da linha de localização escolhida na barra, para a prévia da parede */
     _wLinhaLoc: function (esp) {
@@ -889,10 +905,16 @@
       var el = c.tela.querySelector(".pm-rot");
       if (!el) { el = document.createElement("div"); el.className = "pm-rot"; el.setAttribute("aria-live", "off"); c.tela.appendChild(el); }
       if (!r || !r.base || !(r.dist > 1e-6) || st.dig) { el.style.display = "none"; return; }
-      el.textContent = fmt(r.dist) + " m · " + (BB() ? BB().fmtAng(r.graus) : fmt(r.graus, 1) + "°") + (r.travado ? "" : " (livre)");
+      el.textContent = fmt(r.dist) + " m · " + (BB() ? BB().fmtAng(r.graus) : fmt(r.graus, 1) + "°") + (r.travado ? "" : " (livre)") + this._rotuloParede();
       var rc = c.tela.getBoundingClientRect(), e = st.ultEv;
       el.style.display = "";
       if (e) { el.style.left = (e.x - rc.left + 16) + "px"; el.style.top = (e.y - rc.top + 14) + "px"; }
+    },
+    /* por onde a parede está sendo puxada, ao lado do comprimento ("· pela face interna do núcleo") */
+    _rotuloParede: function () {
+      var a = this.api(), t = a ? a.traco() : null, A = global.BimArq, Bo = BB();
+      if (this.ferramenta() !== "parede" || !t || !t.b2 || !A || !A.linhaLocCurto || !Bo) return "";
+      return " · " + A.linhaLocCurto(Bo.cfg("parede").linhaLoc);
     },
     _abrirDig: function (ch) {
       var id = st.id, P2 = D2(), c = id && P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.tela) return false;

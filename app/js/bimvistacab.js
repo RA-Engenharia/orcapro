@@ -65,7 +65,7 @@
   /* o ícone pelo TIPO da vista (o mesmo do Navegador de projeto) */
   function iconeDe(tipo) {
     return { "3d": "cubo", planta: "planta", forro: "forro", estrutural: "projetoEstrutural", corte: "corte", elevacao: "elevacoes", desenho: "editar",
-      chamada: "alvo", folha: "prancha", render: "camera", tabela: "tabela" }[tipo] || "planta";
+      chamada: "alvo", folha: "prancha", render: "camera", tabela: "tabela", delim: "revestimento" }[tipo] || "planta";
   }
 
   /* ================================================================ TELA */
@@ -77,7 +77,7 @@
     tipoDe: function (id) {
       if (id === "3d") return "3d";
       var g = G(), v = g && g._bimVxAchar ? g._bimVxAchar(id) : null;
-      if (v && (v.tipo === "folha" || v.tipo === "render")) return v.tipo;
+      if (v && (v.tipo === "folha" || v.tipo === "render" || v.tipo === "delim")) return v.tipo;
       if (v && v.tipo === "2d") {
         var o = this._obj(id); if (o && o.tipo) return o.tipo;
         var d = null; try { d = P2().def(id); } catch (e) {}
@@ -97,6 +97,7 @@
       }
       if (t === "folha") { r.rotulo = "Folha"; return r; }
       if (t === "render") { r.rotulo = "Imagem"; return r; }
+      if (t === "delim") { r.rotulo = "Delimitar"; return r; }
       var v = this._obj(id); if (!v) return r;
       try { r.ef = M().efetivo(v, M().estado()); } catch (e3) { r.ef = null; }
       if (!r.ef) return r;
@@ -231,7 +232,7 @@
         if (F && F.pdf) p.appendChild(this._bt("plotar", ico("imprimir", 14), "Plotar esta folha (janela de impressão)", function () { F.pdf([id]); }));
         return;
       }
-      if (t === "render" || t === "tabela") { var rr = doc().createElement("span"); rr.className = "bvq-fixo"; rr.textContent = t === "render" ? "Imagem" : "Tabela"; p.appendChild(rr); return; }
+      if (t === "render" || t === "tabela" || t === "delim") { var rr = doc().createElement("span"); rr.className = "bvq-fixo"; rr.textContent = t === "render" ? "Imagem" : t === "delim" ? "Delimitar revestimento" : "Tabela"; p.appendChild(rr); return; }
       p.appendChild(this._bt("escala", '<span class="bvq-esc"></span><span class="bvq-seta" aria-hidden="true">▾</span>', "Escala desta vista", function (b) { self.menuEscala(id, b); }, "bvq-escala"));
       var U = global.BimInstUI;
       if (U && U.menuNivel && U.iconeNivel && U._barraHidro && U._barraHidro()) p.appendChild(this._bt("detalhe", U.iconeNivel("alto", 13), "Nível de detalhe", function (b) { self._naVista(id, function () { U.menuNivel(b); }); }));
