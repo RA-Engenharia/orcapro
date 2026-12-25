@@ -19,9 +19,9 @@ Uso mínimo:
 
     from orcapro_pacote import Pacote
     p = Pacote(gerado_por="proposta X")
-    cli = p.cliente("MY Engenharia", uf="MG")
+    cli = p.cliente("Cliente Exemplo", uf="MG")
     obra = p.obra("Obra tal", cliente=cli, local="Rua ...", valor=4000)
-    orc = p.orcamento("PC-2026-0902-01", "Mão de obra — MY Engenharia", cliente=cli, obra=obra)
+    orc = p.orcamento("PC-0000-00", "Mão de obra — exemplo", cliente=cli, obra=obra)
     e = p.etapa(orc, "Alvenaria")
     p.item(orc, e, "MO-01", "Alvenaria ...", "m²", 35, 45.00, memoria="preço negociado")
     p.salvar("arquivo.orcapro.json")

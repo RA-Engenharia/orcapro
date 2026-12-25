@@ -229,11 +229,10 @@ quantidade reprova.
 
 ## 3. Gerar proposta, pacote e Excel
 
-`orcapro_pacote.py` é a biblioteca; `gerar-proposta-my-engenharia.py` é o exemplo
-completo (HTML da proposta + pacote + `.xlsx`). Na raiz do repositório:
+`orcapro_pacote.py` é a biblioteca (o uso mínimo está no começo do arquivo).
+Na raiz do repositório:
 
 ```
-python3 propostas/gerar-proposta-my-engenharia.py
 python3 propostas/gerar-modelo-ra.py
 ```
 
