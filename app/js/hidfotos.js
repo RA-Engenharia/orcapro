@@ -43,6 +43,9 @@
   };
   var FAM = { "hid-caixa-sifonada": "caixa_sifonada", "hid-torneira-boia": "torneira_boia", "hid-caixa-gordura": "caixa_gordura", "hid-caixa-inspecao": "caixa_inspecao", "hid-registro-gaveta": "registro_gaveta:acabamento",
               "hid-registro-pressao": "registro_pressao:acabamento", "hid-registro-esfera": "registro_esfera:soldavel" };
+  /* louças e metais (24/12/2026): a foto é de UM código. A família tem muitos produtos; só o fotografado a mostra, os outros seguem com a figura do modelo */
+  var PROD = { "hid-bacia-caixa-acoplada": 1, "hid-bacia-convencional": 1, "hid-lavatorio-coluna": 1, "hid-lavatorio-suspenso": 1, "hid-cuba-apoio": 1, "hid-tanque-lavar": 1,
+               "hid-mictorio": 1, "hid-torneira": 1, "hid-misturador": 1, "hid-ducha-higienica": 1, "hid-chuveiro": 1 };
 
   var IDX = null;
   function dados() { return dep("HidFotosDados", "./hidfotosdados.js") || { docs: {}, itens: [] }; }
@@ -74,6 +77,7 @@
   function daPeca(q) {
     if (!q) return null;
     var ks = q.dn == null ? null : chaves(q.dn, q.dn2);
+    if (q.familia && PROD[q.familia] === 1) { var pr = item("", "produto:" + txt(q.codigo).replace(/\D/g, "")); return pr ? montar(pr, null) : null; }
     if (q.familia) { var tf = FAM[q.familia]; return tf && item("", tf) ? montar(item("", tf), ks) : null; }
     var ac = ACES[txt(q.tipo) + "|" + txt(q.variante)];
     if (ac) return item("", ac) ? montar(item("", ac), ks) : null;
@@ -90,7 +94,7 @@
   }
   function daFicha(fc, dn2) {
     if (!fc) return null;
-    if (fc.familia) return daPeca({ familia: fc.familia });
+    if (fc.familia) return daPeca({ familia: fc.familia, codigo: fc.codigo });
     return daPeca({ material: fc.material, tipo: fc.tipo, variante: fc.variante, dn: fc.chave != null ? fc.chave : fc.dn, dn2: dn2 });
   }
   function figura(fc) { var p = daFicha(fc); return p ? p.figura : null; }

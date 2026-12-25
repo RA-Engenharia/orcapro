@@ -23,6 +23,7 @@
  *     editar aplica a todas num `lote` (B8) — um Ctrl+Z desfaz tudo. Com
  *     categorias misturadas, o filtro "Comum (N)" mostra o que todas têm.
  *   · Marca: não repete na categoria (erro na linha); "Renumerar" no menu.
+ *     Porta e janela iguais (mesmo modelo e medida) podem levar a mesma.
  *
  * COMO GRAVA (def.escrita → op):
  *   ajustar.restricoes.<campo>  {op:"ajustar", id, campos:{restricoes:{…}}}
@@ -141,7 +142,10 @@
         if (FM && FM.TECIDOS) nomes = nomes.concat(FM.TECIDOS);
         var atual = arr(pecas)[0] && arr(pecas)[0].porId && arr(pecas)[0].porId[def.id] ? txt(arr(pecas)[0].porId[def.id].valor) : "";
         if (atual) nomes.unshift(atual);
-        ed.opcoes = nomes.filter(function (n) { if (!n || vistos[n]) return false; vistos[n] = 1; return true; }).map(function (n) { return { id: n, rotulo: n }; });
+        /* porta e janela têm a lista delas (js/esquadriareal.js): madeira, pintura, alumínio, vidro e ferragem */
+        var ER = global.EsquadriaReal, catP = arr(pecas)[0] ? arr(pecas)[0].categoria : "";
+        if ((catP === "porta" || catP === "janela") && ER && ER.materiais) nomes = (atual ? [atual] : []).concat(ER.materiais(def.campo || def.id, atual));
+        ed.opcoes = nomes.filter(function (n) { var k = txt(n).toLowerCase(); if (!n || vistos[k]) return false; vistos[k] = 1; return true; }).map(function (n) { return { id: n, rotulo: n }; });
       } else if (def.dado === "material") {
         var A = Am(); ed.tipo = "lista";
         ed.opcoes = A ? Object.keys(A.MATERIAIS).map(function (k) { return { id: k, rotulo: A.MATERIAIS[k].rotulo }; }) : [];
@@ -302,14 +306,14 @@
       var BP = BPm(), mk = txt(marca).trim();
       if (mk.length > 24) return { ok: false, erro: "A marca tem no máximo 24 caracteres." };
       if (!mk) return { ok: true };
-      var porCat = {};
-      ids.forEach(function (id) { var p = ctx.res.porId[id]; if (p) porCat[p.categoria] = (porCat[p.categoria] || 0) + 1; });
-      var rep = Object.keys(porCat).filter(function (k) { return porCat[k] > 1; })[0];
-      if (rep) return { ok: false, erro: "A marca \"" + mk + "\" ficaria repetida em " + porCat[rep] + " peças de " + BP.REGISTRO[rep].nome + ". Deixe vazio para a automática ou use Renumerar." };
+      var porCat = {}, donos = {};   /* donos: portas iguais contam como uma só (a marca delas é a do quadro) */
+      ids.forEach(function (id) { var p = ctx.res.porId[id]; if (p) { porCat[p.categoria] = (porCat[p.categoria] || 0) + 1; (donos[p.categoria] = donos[p.categoria] || {})[p.chaveMarca || "id:" + id] = 1; } });
+      var rep = Object.keys(porCat).filter(function (k) { return Object.keys(donos[k]).length > 1; })[0];
+      if (rep) return { ok: false, erro: "A marca \"" + mk + "\" ficaria repetida em " + porCat[rep] + " peças de " + BP.REGISTRO[rep].nome + (rep === "porta" || rep === "janela" ? " de modelos ou medidas diferentes. Escolha só as iguais, ou deixe vazio para a automática." : ". Deixe vazio para a automática ou use Renumerar.") };
       for (var i = 0; i < ids.length; i++) {
         var r = BP.opMarcar(ctx.res, ids[i], mk);
         /* sem o id interno da peça na mensagem: quem lê é o engenheiro */
-        if (!r.ok) { var p = ctx.res.porId[ids[i]]; return { ok: false, erro: /já é de outra/.test(r.motivo) && p ? "A marca \"" + mk + "\" já está em outra peça de " + p.nomeCategoria + ": a marca não repete na categoria." : r.motivo }; }
+        if (!r.ok) { var p = ctx.res.porId[ids[i]]; return { ok: false, erro: /já é de outra/.test(r.motivo) && p ? "A marca \"" + mk + "\" já está em outra peça de " + p.nomeCategoria + (p.chaveMarca ? ", de outro modelo ou medida: só as iguais dividem a marca." : ": a marca não repete na categoria.") : r.motivo }; }
       }
       return { ok: true };
     },
@@ -734,6 +738,7 @@
       var val = t && t.projeto ? clone(t.valores) : {};
       if ((mt.cat === "pilar" || mt.cat === "viga") && !Object.keys(val).length) val = BimPropsUI.valoresPerfil(elDe(ctx.estado, mt.rep)) || {};
       Object.keys(val).forEach(function (k) { if (val[k] === null) delete val[k]; });
+      delete val.marcaTipo;   /* o tipo novo ganha o código dele: com a Marca de tipo copiada, duas portas diferentes sairiam com a mesma P01 no quadro */
       var r = BP.criarTipo(ctx.estado, mt.cat, nm, val, ids);
       return r.ok ? { ok: true, op: r.op } : { ok: false, erro: r.motivo };
     },
@@ -940,7 +945,9 @@
     _topo: function (doc, ctx, md) {
       var self = this, topo = el(doc, "div", "rv-tipo bp1-topo"), mini = el(doc, "div", "rv-tipo-mini");
       try { mini.innerHTML = global.Icones ? global.Icones.get(md.tipo && md.tipo.cat === "parede" ? "parede" : (md.tipo && md.tipo.cat === "pilar" ? "pilar" : "quadrado"), 26) : ""; } catch (e) {}
-      topo.appendChild(mini);
+      var foto = this._foto(doc, ctx, md, function (cx) { if (cx.parentNode === topo) { topo.replaceChild(mini, cx); topo.className = topo.className.replace(" bp1-topo-foto", ""); } });
+      if (foto) topo.className += " bp1-topo-foto";
+      topo.appendChild(foto || mini);
       var sel = el(doc, "div", "rv-tipo-sel bp1-tipo-sel");
       if (!md.tipo) {
         sel.appendChild(el(doc, "div", "bp1-tipo-fam", "Várias categorias"));
@@ -954,10 +961,28 @@
         bt.title = "Trocar o tipo" + (md.pecas.length > 1 ? " das " + md.pecas.length + " peças" : "");
         if (!md.tipo.editavel && !md.tipo.varios) bt.disabled = true;
         bt.onclick = function () { self._abrirTipos(doc, sel, bt, ctx, md); };
+        if (foto && !bt.disabled) { foto.title = bt.title; foto.style.cursor = "pointer"; foto.onclick = function () { bt.click(); }; }
         sel.appendChild(bt);
       }
       topo.appendChild(sel);
       return topo;
+    },
+    /* o RETRATO da peça escolhida no modelo (24/12/2026, js/retratopeca.js): porta, janela, móvel, louça — com as medidas DESTA peça, não as do tipo.
+       Várias peças de tipos diferentes, parede, pilar: fica o ícone de sempre */
+    _foto: function (doc, ctx, md, semFoto) {
+      var R = global.RetratoPeca, e0 = md.tipo && !md.tipo.varios && md.pecas.length ? elDe(ctx.estado, md.pecas[0].id) : null, f = null;
+      if (!e0 || e0.famId == null || !R || !R.quadro || !R.disponivel()) return null;
+      try { f = ctx.deps && typeof ctx.deps.familia === "function" ? ctx.deps.familia(e0.famId) : null; } catch (e) { f = null; }
+      return R.quadro(doc, { famId: String(e0.famId), tipoId: e0.tipoId, inst: e0.inst || {}, categoria: f ? f.categoria : "", alt: md.tipo.nome || "", semFoto: semFoto });
+    },
+    /* a foto de cada tipo na lista do topo (trocar a porta colocada): só dos que estão à vista */
+    _fotosTipos: function (ul, itens, ctx) {
+      var R = global.RetratoPeca; if (this._vitrine) { this._vitrine.parar(); this._vitrine = null; }
+      if (!R || !R.vitrine || !R.disponivel()) return;
+      function cat(t) { try { var f = ctx.deps && ctx.deps.familia ? ctx.deps.familia(t.famId) : null; return f ? f.categoria : ""; } catch (e) { return ""; } }
+      this._vitrine = R.vitrine(ul, { itens: ul.querySelectorAll("img[data-bp1-foto]"),
+        foto: function (im, cb) { var t = itens[+im.getAttribute("data-bp1-foto")]; return R.pedir(t.famId, t.tipoFam, R.medida("cartao", cat(t)), cb); },
+        por: function (im, src) { if (src) im.src = src; } });
     },
     _linhaFiltro: function (doc, ctx, md) {
       var self = this, lin = el(doc, "div", "rv-tipo-linha bp1-linha");
@@ -1154,7 +1179,21 @@
       }
       return l;
     },
+    /* TROCAR O TIPO DA PEÇA COLOCADA pelos mesmos cartões com foto do clique na fita (js/biminsttipos.js): a listinha dentro do painel ficava espremida
+       embaixo do retrato. Porta e janela podem ir para qualquer família da categoria; o componente, para os tipos da família dele */
+    _abrirCartoes: function (bt, ctx, md) {
+      var self = this, T = global.BimInstTipos, R = global.RetratoPeca, e0 = md.tipo && !md.tipo.varios ? elDe(ctx.estado, md.ids[0]) : null, cat = md.tipo ? md.tipo.cat : "", at = null;
+      if (!e0 || e0.famId == null || !T || !T.abrirLista || !T.categoriaExterna || !R || !R.disponivel || !R.disponivel()) return false;
+      if (cat !== "porta" && cat !== "janela") cat = "componente";
+      if (!T.categoriaExterna(cat)) return false;
+      at = T.tipo(cat + ":" + e0.famId + ":" + txt(e0.tipoId));
+      if (!at) return false;   /* família fora do catálogo do seletor (tomada, acessório de tubo): a lista de sempre */
+      T.abrirLista(bt, { cat: cat, atual: at, alvo: {}, so: cat === "componente" ? function (t) { return t.famId === String(e0.famId); } : null,
+        escolher: function (t) { var r = self.trocarTipo(t.famId + "|" + t.tipoId, ""); if (!r.ok) self._status(r.erro); } });
+      return true;
+    },
     _abrirTipos: function (doc, sel, bt, ctx, md) {
+      if (this._abrirCartoes(bt, ctx, md)) return;
       var self = this, ja = sel.querySelector(".bp1-tipos");
       if (ja) { ja.parentNode.removeChild(ja); bt.setAttribute("aria-expanded", "false"); return; }
       var cx = el(doc, "div", "bp1-tipos"), bus = el(doc, "input", "bp1-tipos-busca"), ul = el(doc, "ul", "bp1-tipos-lista");
@@ -1162,7 +1201,7 @@
       ul.id = "bp1-tipos-lista"; ul.setAttribute("role", "listbox"); ul.setAttribute("aria-label", "Tipos de " + md.tipo.familia);
       cx.appendChild(bus); cx.appendChild(ul); sel.appendChild(cx); bt.setAttribute("aria-expanded", "true");
       var ativo = 0, itens = [];
-      function fechar(foco) { if (cx.parentNode) cx.parentNode.removeChild(cx); bt.setAttribute("aria-expanded", "false"); if (foco) bt.focus(); }
+      function fechar(foco) { if (self._vitrine) { self._vitrine.parar(); self._vitrine = null; } if (cx.parentNode) cx.parentNode.removeChild(cx); bt.setAttribute("aria-expanded", "false"); if (foco) bt.focus(); }
       function escolher(t) { fechar(false); var r = self.trocarTipo(t.id, bus.value); if (!r.ok) self._status(r.erro); }
       function pintar() {
         itens = self._listaTipos(ctx, md, bus.value); ul.innerHTML = "";
@@ -1172,11 +1211,13 @@
           var li = el(doc, "li", "bp1-tipos-item" + (t.id === md.tipo.tipoId ? " bp1-atual" : "") + (i === ativo ? " bp1-ativo" : ""), t.nome);
           li.setAttribute("role", "option"); li.setAttribute("aria-selected", t.id === md.tipo.tipoId ? "true" : "false"); li.id = "bp1-t-" + i;
           li.setAttribute("data-bp1-tipo", t.id);
+          if (t.famId != null && global.RetratoPeca && global.RetratoPeca.disponivel()) { li.className += " bp1-com-foto"; var im = doc.createElement("img"); im.alt = ""; im.setAttribute("data-bp1-foto", String(i)); li.insertBefore(im, li.firstChild); }
           li.onmousedown = function (ev) { ev.preventDefault(); escolher(t); };
           ul.appendChild(li);
         });
         if (!itens.length) { var v = el(doc, "li", "bp1-tipos-vazio", "Nenhum tipo com \"" + bus.value + "\"."); v.setAttribute("role", "presentation"); ul.appendChild(v); }
         if (itens[ativo]) bus.setAttribute("aria-activedescendant", "bp1-t-" + ativo);
+        self._fotosTipos(ul, itens, ctx);
       }
       bus.oninput = function () { ativo = 0; pintar(); };
       bus.onkeydown = function (ev) {

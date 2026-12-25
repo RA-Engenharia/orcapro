@@ -671,6 +671,8 @@
           a.dom.style.display = t.fora ? "none" : ""; a.dom.style.left = t.x + "px"; a.dom.style.top = t.y + "px";
         });
       }
+      /* o mouse saiu do 3D: o rótulo da porta some com a prévia dela (js/bim.js, S._vao3) */
+      api.canvas.addEventListener("pointerleave", function () { if (edit.sub === "familia") etq.style.display = "none"; });
       S._tickExtra.push(function () { if (camadaDom.childNodes.length) posicionar(); for (var i = 0; i < cotasGrp.children.length; i++) if (cotasGrp.children[i].isSprite) api.reescalar(cotasGrp.children[i]); });
       camadaDom.addEventListener("click", function (e) {
         var b = e.target.closest ? e.target.closest("[data-bp-cota]") : null; if (!b || b.querySelector("input")) return;
@@ -1401,7 +1403,18 @@
           pendurar();
           if (!edit.sub) { if (!pr.cotasTmp.length) api.marcaEsconder(); return true; }
           if (edit.sub === "apagar" || edit.sub === "anotar") return false;   /* elas não usam ponto do plano: o de sempre */
-          if (edit.sub === "familia") api.ghost(e);
+          if (edit.sub === "familia") {
+            /* PORTA E JANELA (24/12/2026): o lugar é na parede, não nos encaixes gerais ("Prolongamento" de outra parede não diz nada aqui). O rótulo do
+               cursor fala do vão: o meio do trecho, a posição em que o Espaço está, ou por que a peça não cabe */
+            var gv = api.ghost(e);
+            if (gv) {
+              var vz = gv.vao, PMv = global.BimPlantaModelar, tv = vz && PMv && PMv.vaoTexto ? PMv.vaoTexto(vz) : "";
+              api.marcaEsconder(); limparGrupo(grp); caixaEsconder();
+              pr.ult = null; pr.ultE = { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey, pointerType: e.pointerType };
+              if (tv) etiquetaPor(tv, e.clientX, e.clientY, !vz.c.ok); else etq.style.display = "none";
+              return true;
+            }
+          }
           var hit = api.raycast(e.clientX, e.clientY);
           if (AP() && (edit.sub === "pintar" || edit.sub === "remover-pintura")) {   /* a face inteira acende, sem os encaixes de ponto (aqui não há ponto a encaixar) */
             api.marcaEsconder(); if (e.buttons && e.pointerType !== "touch") { realceLimpar(); return true; }   /* girando a vista */

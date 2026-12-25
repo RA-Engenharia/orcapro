@@ -69,7 +69,7 @@
   var CAMADA_CLASSE = [
     ["d2-eixo-g", "ANOT-EIXO"], ["d2-marca", "ANOT-MARCA-CORTE"], ["d2-nivel", "ANOT-NIVEL"], ["d2-titulo", "ANOT-TITULO"],
     ["d2-amb-legenda", "ANOT-LEGENDA"], ["d2-ambientes", "ARQ-AMBIENTE-IDENT"], ["d2-inst", "INST-REDE"], ["d2-cad", "CAD-VINCULO"],
-    ["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"]
+    ["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"], ["d2-esquadrias", "ANOT-ESQUADRIA"]
   ];
 
   /* --------------------------------------------------------------- doc */
@@ -649,8 +649,15 @@
       else if (tag === "path") pathPts(a.d || "").forEach(function (c) { poli(cam, c.pts, c.fechado); });
       if (lt) for (var ie = n0; ie < doc.entidades.length; ie++) doc.entidades[ie].lt = lt;
       else if (tag === "circle") { var pc = xf.pt(+a.cx, +a.cy); if (dentro(pc[0], pc[1], opts.recorte)) doc.circulo(cam, pc[0], pc[1], +a.r * xf.s); }
-      else if (tag === "rect") { var x0 = +a.x, y0 = +a.y, w = +a.width, hh = +a.height; poli(cam, [[x0, y0], [x0 + w, y0], [x0 + w, y0 + hh], [x0, y0 + hh]], true); }
+      else if (tag === "rect") { var x0 = +a.x, y0 = +a.y, w = +a.width, hh = +a.height; poli(cam, +a.rx >= hh / 2 - 1e-6 && w > hh ? capsula(x0, y0, w, hh) : [[x0, y0], [x0 + w, y0], [x0 + w, y0 + hh], [x0, y0 + hh]], true); }
       var cDx = corDoStyle(a.style); if (cDx) for (var ic = n0; ic < doc.entidades.length; ic++) doc.entidades[ic].cor = cDx;
+    }
+    /* a etiqueta de código comprido é uma CÁPSULA na tela (rect com rx = meia altura): em canto vivo o CAD mostrava outra etiqueta */
+    function capsula(x, y, w, h) {
+      var r = h / 2, P = [], i;
+      for (i = 0; i <= 12; i++) P.push([x + w - r + r * Math.sin(i * Math.PI / 12), y + r - r * Math.cos(i * Math.PI / 12)]);
+      for (i = 0; i <= 12; i++) P.push([x + r - r * Math.sin(i * Math.PI / 12), y + r + r * Math.cos(i * Math.PI / 12)]);
+      return P;
     }
     function seg(cam, x1, y1, x2, y2) {
       var p1 = xf.pt(x1, y1), p2 = xf.pt(x2, y2), r = recortarSeg(p1[0], p1[1], p2[0], p2[1], opts.recorte);
@@ -771,6 +778,11 @@
         var p1 = xf.pt(l[0], l[1]), p2 = xf.pt(l[2], l[3]), r = recortarSeg(p1[0], p1[1], p2[0], p2[1], rec);
         if (r) doc.linha(cG, r[0], r[1], r[2], r[3]);
       });
+      /* PEÇA REAL (24/12/2026): a ferragem da folha aberta (maçaneta, dobradiça, vidro) na pena fina do giro, como na tela */
+      (sp.detalhes || []).forEach(function (f) {
+        var P = (f || []).map(function (q) { return xf.pt(q[0], q[1]); }); if (P.length < 2) return;
+        if (!rec || P.every(function (q) { return dentro(q[0], q[1], rec); })) doc.poli(cG, P, true);
+      });
     });
     /* 2c) WOOD FRAME (js/woodframequadro.js planta): cada CAMADA da parede de quadro no seu layer (WF-OSB, WF-GESSO, WF-CIMENTICIA, WF-LA…), com a hachura
        dela, e os montantes CORTADOS pelo plano da planta em WF-MONTANTE (guias em WF-GUIA; vergas/peitoril em WF-VERGA, hachura de madeira a 45°). Linhas finas
@@ -835,7 +847,7 @@
     });
     /* 4) o resto da anotação: do SVG da tela */
     var svg = opts.svg || D2.svg(dados, e, { titulo: opts.titulo || "" }).svg;
-    var mapa = {}; CAMADA_CLASSE.forEach(function (cc) { mapa[cc[1]] = doc.especificar(pre + cc[1], cc[1] === "ANOT-TITULO" || cc[1] === "ANOT-EIXO" || cc[1] === "ANOT-MARCA-CORTE" ? pn.marca : cc[1] === "CAD-VINCULO" ? pn.vista : pn.cota); });
+    var mapa = {}; CAMADA_CLASSE.forEach(function (cc) { mapa[cc[1]] = doc.especificar(pre + cc[1], cc[1] === "ANOT-TITULO" || cc[1] === "ANOT-EIXO" || cc[1] === "ANOT-MARCA-CORTE" || cc[1] === "ANOT-ESQUADRIA" ? pn.marca : cc[1] === "CAD-VINCULO" ? pn.vista : pn.cota); });
     mapa.ANOT = doc.especificar(pre + "ANOT", pn.cota);
     svgParaDxf(svg, doc, xf, { recorte: rec, camadas: mapa, pular: { "d2-papel": 1, "d2-vista": 1, "d2-corte": 1, "d2-porta": 1, "d2-cota": 1, "d2-amb-alvo": 1, "d2-amb-cores": 1, "d2-amb-sel-l": 1, "d2-acima-l": 1, "d2-wf": 1, "d2-fase-demolido": 1, "d2-fase-temporario": 1, "d2-bloco-fundo": 1, "d2-p6-cima": 1 } });
     doc.camadasUsadas = Object.keys(camadasUsadas);

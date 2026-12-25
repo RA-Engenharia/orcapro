@@ -35,7 +35,8 @@
  *     pilar e viga ganham tipo (perfil + material, catálogo js/perfisaco.js);
  *     "Editar tipo" muda todas as instâncias (op ajustarTipo).
  *   · MARCA automática por categoria (P01, J01, PA01…), sem repetir e
- *     renumerável (op marcar).
+ *     renumerável (op marcar). Porta e janela levam um código por modelo e
+ *     medida, o mesmo da planta e do quadro (js/bimconstruirdemolir.js codigos).
  *   · PARÂMETROS DO PROJETO criados pelo usuário e GLOBAIS (fórmula pelo
  *     avaliador do js/familia.js — nunca eval).
  *
@@ -224,7 +225,7 @@
       var it = BI.familiaMep(x.av, x.el); return it ? BI.rotuloItem(it) : null;
     },
     /* ---- comum */
-    marca: function (x) { var c = el(x); return c.marca ? txt(c.marca) : (x.marcaAuto || null); },
+    marca: function (x) { var c = el(x); return c.marca && !x.marcaDaPlanta ? txt(c.marca) : (x.marcaAuto || null); },   /* porta e janela: o código da planta, que já leva a marca digitada */
     marcaTipo: function (x) { var v = x.tipo && x.tipo.valores; return v && v.marcaTipo ? txt(v.marcaTipo) : (x.marcaTipoAuto || null); },
     tipoNome: function (x) { return x.tipoNome || null; },
     tipoId: function (x) { return x.tipoId || null; },
@@ -1871,20 +1872,30 @@
 
   /* ======================================================= marcas */
   function pad2(n) { return n < 10 ? "0" + n : String(n); }
+  /* PORTA E JANELA: UM CÓDIGO POR MODELO E MEDIDA (24/12/2026), o mesmo da planta, do quadro "Portas e janelas" e das pranchas: três portas iguais são três P01.
+     Antes a Marca automática contava peça a peça, e a porta que a planta chama de P01 aparecia em Propriedades como P03. { id: {marca, auto, chave} } ou null. */
+  function codigosEsq(estado, deps) {
+    var CD = dep("BimConstruirDemolir", "./bimconstruirdemolir.js"), av = deps && typeof deps.avaliarFam === "function" ? deps.avaliarFam : null;
+    if (!CD || !CD.codigos || !estado || !arr(estado.familias).length) return null;
+    try { return CD.codigos(estado, { avaliarFam: av, deps: deps }); } catch (e) { return null; }
+  }
   /* marcas automáticas: por categoria, na ordem do estado, as peças sem
-     marca gravada ganham <prefixo>NN pulando as já usadas — nunca repete */
-  function marcasAuto(pecas) {
+     marca gravada ganham <prefixo>NN pulando as já usadas — nunca repete
+     (cods: o código das portas e janelas, codigosEsq) */
+  function marcasAuto(pecas, cods) {
     var porCat = {}, out = {}, avisos = [];
     pecas.forEach(function (p) { var R = REG[p.categoria]; if (!R || !R.prefixo || R.virtual) return; (porCat[p.categoria] = porCat[p.categoria] || []).push(p); });
     Object.keys(porCat).forEach(function (cat) {
       var usadas = {}, pref = REG[cat].prefixo, n = 1;
+      function chave(id) { return cods && cods[id] ? cods[id].chave : null; }
       porCat[cat].forEach(function (p) {
-        var mk = p.el && p.el.marca ? txt(p.el.marca) : "";
+        var mk = p.el && p.el.marca && !(p.el.marcaLote && chave(p.id)) ? txt(p.el.marca) : "";
         if (!mk) return;
-        if (usadas[mk]) avisos.push("Marca \"" + mk + "\" repetida em " + REG[cat].nome + " (" + usadas[mk] + " e " + p.id + ").");
+        if (usadas[mk]) { if (!chave(p.id) || chave(p.id) !== chave(usadas[mk])) avisos.push("Marca \"" + mk + "\" repetida em " + REG[cat].nome + " (" + usadas[mk] + " e " + p.id + ")" + (chave(p.id) ? ", que são de modelo ou medida diferente." : ".")); }
         else usadas[mk] = p.id;
       });
       porCat[cat].forEach(function (p) {
+        if (chave(p.id)) { out[p.id] = cods[p.id].daPeca || cods[p.id].marca; return; }   /* daPeca: a obra em que cada porta tem o seu número ("T-P02-01"); o quadro usa o do modelo */
         if (p.el && p.el.marca) return;
         while (usadas[pref + pad2(n)]) n++;
         out[p.id] = pref + pad2(n); usadas[pref + pad2(n)] = p.id; n++;
@@ -2109,16 +2120,17 @@
       /* EMBREVE: graute e armadura das paredes de alvenaria estrutural (js/bimgraute.js) — uma conta para o modelo inteiro (os cantos são de uma parede só) */
       var BGr = dep("BimGraute", "./bimgraute.js"), GR = null;
       try { if (BGr && BGr.calcular && arr(estado && estado.caixas).some(function (q) { return q && q.graute && q.graute.ativo; })) GR = BGr.calcular(estado, vaos); } catch (eGr) { GR = null; }
-      var pecas = pecasDe(estado, deps), MA = marcasAuto(pecas), avisos = MA.avisos.slice();
+      var pecas = pecasDe(estado, deps), cods = codigosEsq(estado, deps), MA = marcasAuto(pecas, cods), avisos = MA.avisos.slice();
       var proj = sanearProjeto(deps.projeto || {}), glob = avaliarGlobais(proj.globais);
       proj.erros.forEach(function (e) { avisos.push(e); }); glob.erros.forEach(function (e) { avisos.push(e); });
       var globEnv = {}; Object.keys(glob.valores).forEach(function (k) { if (fin(glob.valores[k])) globEnv[k] = glob.valores[k]; });
       var defsProj = {}; proj.parametros.forEach(function (d) { d.categorias.forEach(function (c) { (defsProj[c] = defsProj[c] || []).push(defProjeto(d)); }); });
       /* marca de TIPO automática: por categoria, na ordem em que os tipos aparecem */
       var tiposVistos = {}, marcaTipo = {};
-      function marcaDoTipo(cat, tid, tipo) {
+      function marcaDoTipo(cat, tid, tipo, id) {
         var R = REG[cat]; if (!R || !R.prefixo) return null;
         var k = cat + "|" + tid; if (marcaTipo[k]) return marcaTipo[k];
+        if (cods && cods[id] && cods[id].auto && !(tipo && tipo.valores && tipo.valores.marcaTipo)) return (marcaTipo[k] = cods[id].auto);   /* porta e janela: a marca do tipo é o código da planta (era P-1 ao lado de P01) */
         var vis = tiposVistos[cat] || (tiposVistos[cat] = { n: 0, usadas: {} });
         arr(tiposDoEstado(estado)[cat]).forEach(function (t) { if (t.valores && t.valores.marcaTipo) vis.usadas[txt(t.valores.marcaTipo)] = 1; });
         if (tipo && tipo.valores && tipo.valores.marcaTipo) return (marcaTipo[k] = txt(tipo.valores.marcaTipo));
@@ -2155,8 +2167,8 @@
           tipo: tipo, tipoId: tid,
           tipoNome: tipo && tipo.nome ? tipo.nome : tipoNomeAuto(c, p.categoria === "lance" || p.categoria === "patamar" ? "escada" : p.categoria, av, deps),
           familiaNome: R && R.familia ? R.familia : (p.origem === "familia" ? (typeof deps.nomeFam === "function" ? deps.nomeFam(c.famId) : null) || txt(c.famId) : (c && c._mep ? txt(c._mep.familia) : null)),   /* P12: mep */
-          marcaAuto: MA.marcas[p.id] || null,
-          marcaTipoAuto: marcaDoTipo(p.categoria, tid, tipo),
+          marcaAuto: MA.marcas[p.id] || null, marcaDaPlanta: !!(cods && cods[p.id] && (p.categoria === "porta" || p.categoria === "janela")),
+          marcaTipoAuto: marcaDoTipo(p.categoria, tid, tipo, p.id),
           ifcGuid: typeof deps.ifcGuid === "function" ? deps.ifcGuid(p) : null,
           globais: globEnv
         };
@@ -2206,6 +2218,7 @@
         if (av && av.importada && arr(av.avisos).length) arr(av.avisos).forEach(function (a) { avisos.push("Família importada (peça " + p.id + "): " + a + "."); });
         var pc = { id: p.id, categoria: p.categoria, nomeCategoria: R ? R.nome : p.categoria, origem: p.origem, hospedeiro: p.hospedeiro || null,
                    tipoId: tid, tipoNome: x.tipoNome, marca: mapa.ALL_MODEL_MARK ? mapa.ALL_MODEL_MARK.valor : null, params: itens, porId: mapa };
+        if (cods && cods[p.id] && (p.categoria === "porta" || p.categoria === "janela")) pc.chaveMarca = cods[p.id].chave;   /* as iguais dividem a mesma marca (opMarcar) */
         saida.push(pc); porId[p.id] = pc;
       });
       return { pecas: saida, porId: porId, avisos: avisos, globais: glob.valores };
@@ -2285,28 +2298,30 @@
 
     /* ------------------------------------------------- marca */
     /* a op que grava a marca de uma peça; marca repetida na mesma categoria é
-       recusada (a automática nunca repete) */
+       recusada (a automática nunca repete). Porta e janela: as iguais podem levar a
+       mesma marca, que é a do quadro; a de outro modelo ou medida, não */
     opMarcar: function (res, id, marca) {
       var p = res && res.porId && res.porId[id];
       if (!p) return { ok: false, motivo: "Peça não encontrada: " + id + "." };
       if (REG[p.categoria] && REG[p.categoria].virtual) return { ok: false, motivo: "Lance e patamar levam a marca da escada." };
       var mk = txt(marca).trim().slice(0, 24);
       if (mk) {
-        var dono = arr(res.pecas).filter(function (q) { return q.id !== id && q.categoria === p.categoria && q.marca === mk; })[0];
-        if (dono) return { ok: false, motivo: "A marca \"" + mk + "\" já é de outra peça (" + dono.id + ") em " + p.nomeCategoria + "." };
+        var dono = arr(res.pecas).filter(function (q) { return q.id !== id && q.categoria === p.categoria && q.marca === mk && !(p.chaveMarca && p.chaveMarca === q.chaveMarca); })[0];
+        if (dono) return { ok: false, motivo: "A marca \"" + mk + "\" já é de outra peça (" + dono.id + ") em " + p.nomeCategoria + (p.chaveMarca ? ", de outro modelo ou medida." : ".") };
       }
       return { ok: true, op: { op: "marcar", id: p.id, marca: mk } };
     },
     /* RENUMERAR: a categoria inteira em sequência (<prefixo>01, 02…) na ordem
-       do modelo. Devolve a op de lote { op:"marcar", marcas:{id: marca} }. */
+       do modelo. Devolve a op de lote { op:"marcar", marcas:{id: marca} }.
+       Porta e janela voltam ao automático (""), que já é a sequência por modelo e medida. */
     opRenumerar: function (res, cat) {
       var R = REG[cat]; if (!R || !R.prefixo) return { ok: false, motivo: "Categoria sem marca: " + cat + "." };
       var marcas = {}, n = 0;
-      arr(res && res.pecas).forEach(function (p) { if (p.categoria === cat) marcas[p.id] = R.prefixo + pad2(++n); });
+      arr(res && res.pecas).forEach(function (p) { if (p.categoria === cat) { n++; marcas[p.id] = p.chaveMarca ? "" : R.prefixo + pad2(n); } });
       if (!n) return { ok: false, motivo: "Nenhuma peça em " + R.nome + "." };
       return { ok: true, op: { op: "marcar", marcas: marcas } };
     },
-    marcasAuto: function (estado, deps) { return marcasAuto(pecasDe(estado, deps)); },
+    marcasAuto: function (estado, deps) { return marcasAuto(pecasDe(estado, deps), codigosEsq(estado, deps)); },
 
     /* ------------------------------------------------- projeto */
     sanearProjeto: sanearProjeto,
@@ -2344,12 +2359,15 @@
       }
       if (o.op === "marcar") {
         if (o.marcas) {
-          Object.keys(o.marcas).forEach(function (id) { var c = alvo(ctx, id); if (!c) return; var mk = txt(o.marcas[id]).trim().slice(0, 24); if (mk) c.marca = mk; else delete c.marca; });
+          /* marcaLote: até a 1.2.611 o "Renumerar" gravava em cada porta e janela um número peça a peça (18 portas, P01 a P18), que o quadro e as pranchas ignoravam. Não é marca
+             escrita pela pessoa: para esquadria vale o código por modelo e medida (js/bimconstruirdemolir.js). Nas outras categorias a marca do lote é a da peça, como sempre. */
+          Object.keys(o.marcas).forEach(function (id) { var c = alvo(ctx, id); if (!c) return; var mk = txt(o.marcas[id]).trim().slice(0, 24); if (mk) { c.marca = mk; c.marcaLote = true; } else { delete c.marca; delete c.marcaLote; } });
           return true;
         }
         var c2 = alvo(ctx, o.id); if (!c2) return false;
         CAMPOS_MARCAR.forEach(function (k) {
           if (o[k] == null) return;
+          if (k === "marca") delete c2.marcaLote;
           var s = txt(o[k]).trim().slice(0, LIM_TXT[k]);
           if (s) c2[k] = s; else delete c2[k];
         });

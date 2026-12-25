@@ -763,6 +763,19 @@
     });
   })();
 
+  /* PEÇA REAL (24/12/2026, js/esquadriareal.js) — o desenho que a porta/janela JÁ TEVE nesta biblioteca. A cópia gravada num projeto com
+     um destes sólidos continua sendo "a da biblioteca" e ganha o desenho de verdade e o pivô de hoje; só a forma que alguém mudou no Editor
+     de família fica como a pessoa deixou. Um retrato aqui (de bloco), outro depois do Lote 2 (as peças). */
+  var LEGADO = {};
+  function retratar() {
+    LISTA.forEach(function (f) {
+      if ((f.categoria !== "porta" && f.categoria !== "janela") || f.geometria) return;
+      var g = LEGADO[f.id] = LEGADO[f.id] || { solidos: [], partes: [] };
+      g.solidos.push(JSON.stringify(f.solidos)); if (f.partesMoveis) g.partes.push(JSON.stringify(f.partesMoveis));
+    });
+  }
+  retratar();
+
   /* =====================================================================
    * LOTE 2 — ELÉTRICA E ARQUITETURA IGUAIS AO CATÁLOGO (28/10/2026)
    *
@@ -1181,6 +1194,27 @@
     });
   })();
 
+  /* PEÇA REAL (24/12/2026): a dobradiça fica na FACE da parede para onde a folha abre (é onde ela é parafusada). Com o eixo no meio da folha,
+     a porta aberta entrava 15 mm no batente; e a folha da porta DUPLA morava no eixo da parede, longe da face onde a planta sempre a desenhou.
+     Assim o 3D aberto e o símbolo da planta (js/simboloporta.js) são a MESMA figura. */
+  retratar();
+  (function () {
+    function achar(id) { for (var i = 0; i < LISTA.length; i++) if (LISTA[i].id === id) return LISTA[i]; return null; }
+    var g = achar("ra-porta-giro"), d = achar("ra-porta-giro-2f"), lado = "se(Abre_para_fora; 1; -1)";
+    g.partesMoveis[0].eixo.z = "Lado_folha*Espessura_parede/2";
+    d.partesMoveis.forEach(function (p) { p.eixo.z = lado + "*Espessura_parede/2"; });
+    d.solidos.forEach(function (s) { if (/^(fe|fd|dobe\d|dobd\d|mre|mrd|mae|mbe|mad|mbd)$/.test(s.id)) s.z = lado + "*(Espessura_parede - Espessura_folha)/2 + (" + s.z + ")"; });
+  })();
+
+  /* AS MAIS USADAS (24/12/2026, js/familiasesq.js): porta lisa, frisada, almofadada, com vidro, ripada, pivotante, alumínio, temperado, corta-fogo, correr de 3 e 4
+     folhas; janela veneziana, com persiana, maxim-ar, 4 folhas, temperado, vidro fixo e de madeira. Por ÚLTIMO de propósito: as cópias partem da porta e da janela
+     já com as peças e o pivô de hoje */
+  (function () {
+    var FE = global.FamiliasEsq || null;
+    if (!FE && typeof require === "function") { try { FE = require("./familiasesq.js"); } catch (eFE) { FE = null; } }
+    if (FE && FE.lista) FE.lista(function (id) { for (var i = 0; i < LISTA.length; i++) if (LISTA[i].id === id) return LISTA[i]; return null; }).forEach(function (f) { LISTA.push(f); });
+  })();
+
   var FamiliasRA = {
     /* registrar(lista): outros arquivos da biblioteca RA (js/familiasmob.js, js/familiasmobcoz.js, js/familiaspais.js) somam as famílias deles
        a esta lista — assim biblioteca, render, vistas e templates acham tudo por lista()/obter(). Idempotente: o mesmo id substitui. */
@@ -1212,6 +1246,8 @@
       }
       return null;
     },
+    /* o que esta porta/janela já foi na biblioteca: { solidos: [texto…], partes: [texto…] } ou null (js/esquadriareal.js, js/familia.js comHeranca) */
+    legado: function (id) { return LEGADO[id] || null; },
     /* `oculta` (família SUBSTITUÍDA por uma do catálogo — js/famhidmigra.js): sai do MENU, mas continua DEFINIDA (alias carregável) para o projeto antigo abrir
        e para a migração avaliar. `lista()` traz TODAS (é a biblioteca-REGISTRO que o visor usa); `listaMenu()` traz só o que o menu mostra. */
     lista: function (todas) { return JSON.parse(JSON.stringify(LISTA.filter(function (f) { return visivel(f, todas); }))); },

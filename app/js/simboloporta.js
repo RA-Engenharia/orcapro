@@ -15,7 +15,12 @@
  *           'fim' = ponta +x; aceita 'esquerda'/'direita' = ini/fim),
  *           abre (+1 = abre para o lado da normal n = [−uy, ux]; −1 = o
  *           outro), tipo ('giro' | 'giro-duplo' | 'correr'), folhas (1|2),
- *           vaivem (giro para os dois lados) }
+ *           vaivem (giro para os dois lados),
+ *           pivo (PIVOTANTE, 24/12/2026: distância do batente ao pivô, no eixo da
+ *           parede — a folha gira em volta dele e o pedaço de trás anda para o
+ *           outro lado: saem DOIS arcos por folha),
+ *           correm ([{ x, z, w, d }]: as folhas de correr quando são 3 ou mais, no
+ *           sistema da porta; d = para onde a folha anda, 0 = parada) }
  *     → { ok, tipo, folhas:[[[x,y]×4]], arcos:[{ c, r, de, ate }],
  *         linhas:[[x1,y1,x2,y2]], aviso }
  *     O ARCO começa no centro da DOBRADIÇA: c = a dobradiça, de = a ponta
@@ -77,6 +82,13 @@
       out.folhas.push(ret(sH, lado * f, sH + ds * ef, lado * (f + W)));
       out.arcos.push({ c: P(sH, lado * f), r: W, de: P(sLivre, lado * f), ate: P(sH, lado * (f + W)) });
     }
+    /* PIVOTANTE: a folha no eixo da parede, presa a dp do batente. O pedaço maior abre para `lado`; o de trás, para o outro */
+    var dp = Math.max(0, Math.min(num(o.pivo, 0), L / 2));
+    function pivota(sH, sLivre, lado) {
+      var ds = sLivre > sH ? 1 : -1, sp = sH + ds * dp, R = Math.abs(sLivre - sp);
+      out.folhas.push(ret(sp - ef / 2, -lado * dp, sp + ef / 2, lado * R));
+      out.arcos.push({ c: P(sp, 0), r: R, de: P(sLivre, 0), ate: P(sp, lado * R) }, { c: P(sp, 0), r: dp, de: P(sH, 0), ate: P(sp, -lado * dp) });
+    }
     function seta(s0, s1, t) {
       var cab = Math.min(0.08, Math.abs(s1 - s0) * 0.35), ds = s1 > s0 ? 1 : -1;
       var a = P(s0, t), b = P(s1, t), b1 = P(s1 - ds * cab, t + cab * 0.5), b2 = P(s1 - ds * cab, t - cab * 0.5);
@@ -85,13 +97,12 @@
 
     if (tipo === "giro") {
       var sH = dob === "fim" ? L / 2 : -L / 2;
-      giro(sH, -sH, L, sg);
-      if (o.vaivem) { var fv = e / 2; out.arcos.push({ c: P(sH, -sg * fv), r: L, de: P(-sH, -sg * fv), ate: P(sH, -sg * (fv + L)) }); }
+      if (dp > 0) pivota(sH, -sH, sg); else giro(sH, -sH, L, sg);
+      if (o.vaivem && !dp) { var fv = e / 2; out.arcos.push({ c: P(sH, -sg * fv), r: L, de: P(-sH, -sg * fv), ate: P(sH, -sg * (fv + L)) }); }
     } else if (tipo === "giro-duplo") {
       var W2 = L / 2;
-      giro(-L / 2, 0, W2, sg);
-      giro(L / 2, 0, W2, sg);
-      if (o.vaivem) {
+      if (dp > 0) { pivota(-L / 2, 0, sg); pivota(L / 2, 0, sg); } else { giro(-L / 2, 0, W2, sg); giro(L / 2, 0, W2, sg); }
+      if (o.vaivem && !dp) {
         var fw = e / 2;
         [-L / 2, L / 2].forEach(function (sh) { out.arcos.push({ c: P(sh, -sg * fw), r: W2, de: P(0, -sg * fw), ate: P(sh, -sg * (fw + W2)) }); });
       }
@@ -99,7 +110,9 @@
       /* CORRER: as folhas FECHADAS em trilhos paralelos à parede + a seta do
          sentido em que cada uma corre (fora da parede, no lado `abre`) */
       var tS = sg * (e / 2 + 0.12);
-      if (nf === 2) {
+      if (o.correm && o.correm.length) {   /* 3 folhas ou mais: cada uma no trilho dela, e a seta só nas que andam */
+        o.correm.forEach(function (c) { out.folhas.push(ret(c.x - c.w / 2, c.z - ef / 2, c.x + c.w / 2, c.z + ef / 2)); if (c.d) seta(c.x - c.d * c.w * 0.3, c.x + c.d * c.w * 0.3, tS); });
+      } else if (nf === 2) {
         var w = L / 2 + 0.025, tr = ef * 0.6;
         out.folhas.push(ret(-L / 2, -tr - ef / 2, -L / 2 + w, -tr + ef / 2));
         out.folhas.push(ret(L / 2 - w, tr - ef / 2, L / 2, tr + ef / 2));
@@ -126,8 +139,12 @@
     var mac = sol.filter(function (s) { return s && /ma[cç]aneta|puxador/i.test(String(s.nome || "")); })[0];
     var tipo = /correr/.test(txt) ? "correr" : (/(2 ?f\b|2 folhas|duas folhas)/.test(txt) || (folhas.length === 2 && !/correr/.test(txt)) ? "giro-duplo" : "giro");
     var nf = tipo === "giro" ? 1 : (tipo === "giro-duplo" ? 2 : (folhas.length === 1 ? 1 : 2));
-    /* largura livre: "Largura" da família; senão o vão */
-    var L = num(val.Largura, 0) > 0 ? num(val.Largura, 0) : (av.abertura ? num(av.abertura.largura, 0) : 0);
+    /* largura livre: a da FOLHA quando a família diz (na de alumínio a "Largura" é por fora do marco); senão "Largura"; senão o vão */
+    var L = num(val.Folha_larg, 0) > 0 ? num(val.Folha_larg, 0) : (num(val.Largura, 0) > 0 ? num(val.Largura, 0) : (av.abertura ? num(av.abertura.largura, 0) : 0));
+    var correm = tipo === "correr" && folhas.length > 2 ? folhas.map(function (s) {
+      var p = (av.partesMoveis || []).filter(function (q) { return q.movimento === "translacao" && (q.solidos || []).indexOf(String(s.id)) >= 0; })[0];
+      return { x: num(s.x, 0), z: num(s.z, 0), w: num(s.dx, 0), d: p && p.vetor ? (p.vetor[0] < 0 ? -1 : 1) : 0 };
+    }) : null;
     var ef = num(val.Espessura_folha, 0) > 0 ? num(val.Espessura_folha, 0) : (folhas[0] && folhas[0].dz > 0 && folhas[0].dz < 0.2 ? folhas[0].dz : ESP_FOLHA);
     var ep = num(inst.Espessura_parede, 0) > 0 ? num(inst.Espessura_parede, 0) : num(val.Espessura_parede, 0.15);
     /* SENTIDO (para que face abre, eixo z local): Abre_para_fora gravado → +z; senão o lado em
@@ -141,7 +158,7 @@
     else if (mac && Math.abs(num(mac.x, 0)) > 1e-4) dob = mac.x > 0 ? "ini" : "fim";
     if (inst.Mao_direita === true || inst.Dobradica_direita === true) dob = "fim";
     return { tipo: tipo, folhas: nf, dobradica: dob, abre: abre, largura: L, espFolha: ef, espParede: ep,
-             folhaIds: folhas.map(function (s) { return s.id; }) };
+             folhaIds: folhas.map(function (s) { return s.id; }), pivo: tipo !== "correr" && num(val.Pivo_dist, 0) > 0 ? num(val.Pivo_dist, 0) : 0, correm: correm };
   }
 
   /* ------------------------------------------------------- porta do IFC */

@@ -15,6 +15,9 @@ import { OrbitControls } from '../bim/vendor/OrbitControls.js';
 import { Sky } from '../bim/vendor/Sky.js';
 import { criarCristal } from '../bim/cristal.js';
 import { IfcAPI } from 'web-ifc';
+/* ⚠ a página do demo do site (demo-bim.html) carrega SÓ este módulo e o js/blocok.js, e o tools/sync-pwa.js não a leva junto: sem isto o 3D dela parava em
+   "BimCorViva is not defined" (revisão da 1.2.612). No app o grupo "bim" já o carregou, e o primeiro a chegar fica (fim do js/bimcorviva.js). */
+import './bimcorviva.js';
 
 /* =====================================================================
  * ⚠ COR EM sRGB, LUZ EM LINEAR (03/10/2026)
@@ -55,6 +58,8 @@ function texSRGB(t) { if (t) t.encoding = THREE.sRGBEncoding; return t; }
 
 var S = null; // estado do viewer montado
 var FAM_VER = 0;   // versão da biblioteca de famílias (sobe a cada famDefinir, em qualquer viewer): chave da rede do desenho
+/* as fotos das peças já tiradas (js/retratopeca.js) ficam aqui, fora do viewer: sair do BIM e voltar não tira todas de novo */
+var RETRATOS = null;
 
 /* =====================================================================
  * B0 — IDENTIDADE DURAVEL DO ELEMENTO (motor em js/bimid.js)
@@ -813,7 +818,7 @@ function montar(host, opts) {
   function aplicarTema() {
     var T = TEMAS[temaId];
     var h2 = (S && S.host) || host; // re-home troca o host — o closure original aponta pro morto
-    h2.style.background = BimFundo.css(fundoPref.fundo) || ((S && ((S._estiloOn && S._estiloOn()) || (S._linhaOn && S._linhaOn()))) ? '#fff' : T.fundo); // fundo escolhido (Branco/Preto) manda; estilo desenho e a linha oculta seguram o branco
+    h2.style.background = (typeof BimFundo !== 'undefined' ? BimFundo.css(fundoPref.fundo) : null) || ((S && ((S._estiloOn && S._estiloOn()) || (S._linhaOn && S._linhaOn()))) ? '#fff' : T.fundo); // fundo escolhido (Branco/Preto) manda; estilo desenho e a linha oculta seguram o branco
     bar.style.background = T.bar;
     bar.style.color = T.texto;
     [S.editPanel, S.snapPanel, S.pavPanel, S.visPanel, S.editDist, S.p3dPanel].forEach(function (pn) {
@@ -1012,7 +1017,9 @@ function montar(host, opts) {
      `outputColorSpace` fica para o dia em que o three subir para r152+ */
   renderer.outputEncoding = THREE.sRGBEncoding;
   try { renderer.outputColorSpace = THREE.SRGBColorSpace; } catch (_) {}
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
+  /* A LUZ E A COR (24/12/2026, js/bimcorviva.js): ambiente neutro e curva de tom que devolve a cor cadastrada. A ACES com ambiente azulado, de antes, deixava a tinta creme cinza na tela */
+  var COR3D = BimCorViva, LZ = COR3D.LUZ;
+  renderer.toneMapping = COR3D.instalar(THREE); renderer.toneMappingExposure = LZ.expo.normal;
   // sombras suaves (qualidade de render + imersão RA/RV) e WebXR habilitado no renderer
   try { renderer.shadowMap.enabled = true; renderer.shadowMap.type = (PERF3D && PERF3D.sombra === 'simples') ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; } catch (_) {}
   try { renderer.xr.enabled = true; } catch (_) {}
@@ -1036,30 +1043,21 @@ function montar(host, opts) {
   host.appendChild(renderer.domElement);
   renderer.domElement.addEventListener('webglcontextlost', function (e) { aoPerderContexto3d(e, renderer); }, false);
   renderer.domElement.addEventListener('webglcontextrestored', function (e) { aoVoltarContexto3d(e); }, false);
-  var hemi = new THREE.HemisphereLight(luzNum(0xffffff), luzNum(0x223344), 0.55); scene.add(hemi); // reduzido: o ambiente PMREM abaixo faz o preenchimento
-  var dir = new THREE.DirectionalLight(0xffffff, 1.0); dir.position.set(30, 50, 20); scene.add(dir);
+  var hemi = new THREE.HemisphereLight(luzNum(LZ.ceu.cor), luzNum(LZ.ceu.chao), LZ.ceu.forca); scene.add(hemi); // reduzido: o ambiente PMREM abaixo faz o preenchimento
+  var dir = new THREE.DirectionalLight(luzNum(LZ.sol.cor), LZ.sol.forca); dir.position.set(30, 50, 20); scene.add(dir);
   // v1.1.89 — ILUMINAÇÃO BASEADA EM IMAGEM (PMREM): reflexos suaves + shading premium em TODO
   // MeshStandardMaterial (o "look de render" dos melhores visualizadores). Custo ~zero por frame
   // (a env é pré-computada 1×). Os desenhos técnicos (corte/planta) usam material UNLIT (MeshBasic)
   // e NÃO são afetados. Um estúdio procedural (sala + luzes-área) vira a environment map.
   try {
     var _pmrem = new THREE.PMREMGenerator(renderer);
-    var _envScn = new THREE.Scene();
-    var _room = new THREE.Mesh(new THREE.BoxGeometry(24, 18, 24), new THREE.MeshStandardMaterial({ side: THREE.BackSide, roughness: 1, metalness: 0, color: luzNum(0x9fb0c4) }));
-    _envScn.add(_room);
-    var _areaLuz = function (cor, w, h, d, x, y, z, ganho) { var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial()); m.material.color.copy(luzNum(cor)).multiplyScalar(ganho); m.position.set(x, y, z); return m; };
-    _envScn.add(_areaLuz(0xffffff, 16, 1, 16, 0, 8.5, 0, 3.0));    // teto claro (luz principal difusa)
-    _envScn.add(_areaLuz(0xdfeaf7, 1, 10, 12, -11.5, 2, -3, 1.6)); // parede fria à esquerda
-    _envScn.add(_areaLuz(0xfff0dc, 1, 10, 12, 11.5, 2, 4, 1.3));   // parede quente à direita
-    _envScn.add(_areaLuz(0xc4d0dd, 16, 1, 16, 0, -8.5, 0, 0.6));   // piso claro (bounce de baixo)
-    var _envRT = _pmrem.fromScene(_envScn, 0.04);
+    var _sala = COR3D.ambiente(THREE, luzNum), _envRT = _pmrem.fromScene(_sala.cena, 0.04);
     scene.environment = _envRT.texture; envPadrao3d = _envRT.texture;   /* guardado: um renderer novo refaz o reflexo (a textura é DESTE contexto) */
-    _room.geometry.dispose(); _envScn.traverse(function (o) { if (o.material && o.material.dispose) o.material.dispose(); if (o.geometry && o.geometry.dispose) o.geometry.dispose(); });
-    _pmrem.dispose();
+    _sala.soltar(); _pmrem.dispose();
   } catch (eEnv) { /* sem env: cai no shading direto — nunca impede o viewer */ }
   // sombra da luz principal (ligada só quando o usuário entra no imersivo — custa GPU no modelo grande)
   try { dir.shadow.mapSize.set(PERF3D ? PERF3D.mapaSombra : 2048, PERF3D ? PERF3D.mapaSombra : 2048); dir.shadow.camera.near = 1; dir.shadow.camera.far = 400; dir.shadow.bias = -0.0005; var _ds = dir.shadow.camera; _ds.left = -80; _ds.right = 80; _ds.top = 80; _ds.bottom = -80; _ds.updateProjectionMatrix(); } catch (_) {}
-  var fill = new THREE.DirectionalLight(luzNum(0xbfd8ee), 0.35); fill.position.set(-40, 25, -30); scene.add(fill); // luz de preenchimento (sombra menos chapada)
+  var fill = new THREE.DirectionalLight(luzNum(LZ.contra.cor), LZ.contra.forca); fill.position.set(-40, 25, -30); scene.add(fill); // luz de preenchimento (sombra menos chapada)
   /* GRADE QUIETA (13/11/2026): cinza neutro de baixa opacidade, igual nos dois temas — a azulada de antes pesava mais que o modelo */
   var grid = new THREE.GridHelper(200, 40, 0x6b7685, 0x8d97a3); grid.material.opacity = .28; grid.material.transparent = true; scene.add(grid);
   /* ---- FUNDO (Padrão | Céu com nuvens | Fim de tarde | Branco | Preto) e GRADE do 3D (27/10/2026, js/bimfundo.js) ----
@@ -2022,11 +2020,19 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (_selLn) { scene.remove(_selLn); if (_selLn.geometry) _selLn.geometry.dispose(); _selLn = null; }
     if (!mesh || !mesh.geometry) return;
     if (mesh.geometry.attributes && mesh.geometry.attributes.position && mesh.geometry.attributes.position.count > 60000) return; // malha densa: sem contorno (EdgesGeometry travaria)
-    var arr = arestasDe(mesh.geometry); if (!arr.length) return;
+    var arr, dono = mesh.matrixWorld;
+    /* PAREDE: as linhas dela estão repartidas entre os pedaços e as camadas (paredeContorno) — clicar em qualquer um contorna a parede inteira */
+    var gP = mesh.userData.contornoParede && edit && edit.modelo ? edit.modelo.grupo.children.filter(function (o) { return o.isMesh && o.userData.contornoParede && o.userData.expressID === mesh.userData.expressID; }) : null;
+    if (gP && gP.length) {
+      var juntas = [], vS = new THREE.Vector3();
+      gP.forEach(function (o) { var q = arestasDe(o.geometry); for (var i = 0; i < q.length; i += 3) { vS.set(q[i], q[i + 1], q[i + 2]).applyMatrix4(o.matrixWorld); juntas.push(vS.x, vS.y, vS.z); } });
+      arr = new Float32Array(juntas); dono = null;
+    } else arr = arestasDe(mesh.geometry);
+    if (!arr.length) return;
     if (!_selLnMat) _selLnMat = new THREE.LineBasicMaterial({ color: 0x2effa0, depthTest: false, transparent: true, opacity: 0.95 });
     var bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     var ln = new THREE.LineSegments(bg, _selLnMat);
-    ln.matrixAutoUpdate = false; ln.matrix.copy(mesh.matrixWorld); ln.renderOrder = 1000; ln.raycast = function () {};
+    ln.matrixAutoUpdate = false; if (dono) ln.matrix.copy(dono); ln.renderOrder = 1000; ln.raycast = function () {};
     scene.add(ln); _selLn = ln;
   }
   S._contornoSelecao = contornoSelecao;
@@ -2932,7 +2938,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           bk.trocas.push([m, m.material]); m.material = MAT.vazio;
           try {
             if (!m.geometry || m.userData._lnFoto) return;
-            var g = EDGES_FOTO ? EDGES_FOTO.get(m.geometry) : null; if (!g) { g = new THREE.EdgesGeometry(m.geometry, 30); if (EDGES_FOTO) EDGES_FOTO.set(m.geometry, g); }
+            var g = EDGES_FOTO ? EDGES_FOTO.get(m.geometry) : null; if (!g) { g = edgesDe(m.geometry, 30); if (EDGES_FOTO) EDGES_FOTO.set(m.geometry, g); }
             var ln = new THREE.LineSegments(g, MAT.linha); ln.userData._lnFoto = true; ln.renderOrder = -10; m.add(ln); (bk.ln = bk.ln || []).push([m, ln]);
           } catch (_) { /* malha sem aresta: fica sem linha */ }
         };
@@ -2970,7 +2976,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           try {
             if (!m.geometry || m.userData._ctrFoto) return;
             if (!MAT.ctr) MAT.ctr = new THREE.LineBasicMaterial({ color: 0x1b1b1b, transparent: false, opacity: 1 });
-            var e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), mat || MAT.ctr); e.userData._ctrFoto = true; e.renderOrder = 2; m.add(e);
+            var e = new THREE.LineSegments(edgesDe(m.geometry, 30), mat || MAT.ctr); e.userData._ctrFoto = true; e.renderOrder = 2; m.add(e);
             (bk.ctr = bk.ctr || []).push([m, e]); window.__focoDiag.nContorno = (window.__focoDiag.nContorno || 0) + 1;
           } catch (_) { /* malha sem geometria de aresta: fica sem contorno */ }
         };
@@ -3163,14 +3169,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * caixa de corte. A cena, os materiais e a seleção são os mesmos: clicou
    * numa, a peça fica verde em todas. O ambiente (reflexos) é refeito por
    * renderer — a textura do principal não vale num contexto WebGL de outro. */
-  function envPara(rr) {
+  function envPara(rr, qual) {
     try {
-      var pm = new THREE.PMREMGenerator(rr), sc = new THREE.Scene();
-      sc.add(new THREE.Mesh(new THREE.BoxGeometry(24, 18, 24), new THREE.MeshStandardMaterial({ side: THREE.BackSide, roughness: 1, metalness: 0, color: luzNum(0x9fb0c4) })));
-      var luz = function (cor, w, h, d, x, y, z, g) { var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial()); m.material.color.copy(luzNum(cor)).multiplyScalar(g); m.position.set(x, y, z); return m; };
-      sc.add(luz(0xffffff, 16, 1, 16, 0, 8.5, 0, 3.0)); sc.add(luz(0xdfeaf7, 1, 10, 12, -11.5, 2, -3, 1.6)); sc.add(luz(0xfff0dc, 1, 10, 12, 11.5, 2, 4, 1.3)); sc.add(luz(0xc4d0dd, 16, 1, 16, 0, -8.5, 0, 0.6));
-      var rt = pm.fromScene(sc, 0.04);
-      sc.traverse(function (o) { if (o.material && o.material.dispose) o.material.dispose(); if (o.geometry && o.geometry.dispose) o.geometry.dispose(); });
+      var pm = new THREE.PMREMGenerator(rr), sala = COR3D.ambiente(THREE, luzNum, qual), rt = pm.fromScene(sala.cena, 0.04);
+      sala.soltar();
       pm.dispose();
       return rt.texture;
     } catch (e) { return null; }
@@ -3386,7 +3388,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           var cor = corNaVista(ref, est); nPecas++;
           if (cor[3] < 1) algumT = true;
           var ini = faixa.iniVert * 4, fim = ini + faixa.nVert * 4;
-          var k0 = cor16(cor[0]), k1 = cor16(cor[1]), k2 = cor16(cor[2]), k3 = cor16(cor[3]);
+          var gv = parte.ganho || 1, k0 = cor16(cor[0] / gv), k1 = cor16(cor[1] / gv), k2 = cor16(cor[2] / gv), k3 = cor16(cor[3]);
           for (var q = ini; q < fim; q += 4) { cores[q] = k0; cores[q + 1] = k1; cores[q + 2] = k2; cores[q + 3] = k3; }
         }
         var r = BimAgreg.indicesVisiveis(fx, parte.idxCheio, ocultos, c && c.idx), vIx = indiceDaVista(parte, c, r), idxAttr = vIx.at;
@@ -3395,7 +3397,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         /* material PRÓPRIO: a transparência do raio-X desta vista não pode
            mexer no material que a principal usa */
         var mat = c && c.mat;
-        if (!mat) mat = parte.malha.material.clone();
+        if (!mat) { mat = parte.malha.material.clone(); mat.clippingPlanes = null; mat.clipIntersection = false; }   /* o vão da prévia da porta (js/vaoprevia3d.js) é da vista em que o mouse está */
         if (mat.transparent !== algumT) { mat.transparent = algumT; mat.depthWrite = !algumT; mat.needsUpdate = true; }
         v.cache[parte._id] = { ver: est.ver, sig: ag.assinatura, idx: vIx.parc, parcAttr: vIx.pAt, n: r.nIdx, idxAttr: idxAttr, cores: cores, corAttr: corAttr, mat: mat, nPecas: nPecas };
       });
@@ -3870,8 +3872,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     S.ultra = !!on;
     /* sem o Ultra volta à resolução que o regulador da máquina escolheu (S._perfPr), não ao 2× fixo */
     renderer.setPixelRatio(S.ultra ? Math.min(window.devicePixelRatio || 1, 2.5) : (S._perfPr || Math.min(window.devicePixelRatio || 1, 2)));
-    renderer.toneMappingExposure = S.ultra ? 1.22 : 1.12;
-    dir.intensity = S.ultra ? 1.25 : 1.1; fill.intensity = S.ultra ? 0.5 : 0.35;
+    renderer.toneMappingExposure = S.ultra ? LZ.expo.ultra : LZ.expo.normal;
+    dir.intensity = S.ultra ? LZ.sol.ultra : LZ.sol.forca; fill.intensity = S.ultra ? LZ.contra.ultra : LZ.contra.forca;
     var bu = bar.querySelector('[data-b="ultra"]'); if (bu) { bu.style.background = S.ultra ? '#7c3aed' : ''; bu.style.color = S.ultra ? '#fff' : ''; }
     resize();
   }
@@ -5785,7 +5787,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var dS = icMotorDirMundo(q.x, q.y, Math.sin(el)).normalize();
       dir.position.copy(dir.target.position).addScaledVector(dS, 100);
       /* abaixo do horizonte: a luz cai para o resto da noite — e o hemisfério também, para a cena não ficar com cara de meio-dia */
-      dir.intensity = el > 0 ? 0.3 + 0.8 * Math.min(1, Math.sin(el) * 2.5) : 0.05;
+      dir.intensity = (el > 0 ? 0.3 + 0.8 * Math.min(1, Math.sin(el) * 2.5) : 0.05) * LZ.sol.forca;
       hemi.intensity = el > 0 ? icLocalEst.sol.hemi : icLocalEst.sol.hemi * 0.45;
       out.sol = true; out.solDir = { x: dS.x, y: dS.y, z: dS.z };
     } else if (icLocalEst.sol) { dir.position.copy(icLocalEst.sol.pos); dir.intensity = icLocalEst.sol.int; hemi.intensity = icLocalEst.sol.hemi; icLocalEst.sol = null; }
@@ -6624,7 +6626,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var pa = m.geometry.attributes.position, na = m.geometry.attributes.normal;
       if (!pa || !na) continue;
       var k = m.uuid;
-      geos[k] = { pos: pa.array, nor: na.array, idx: m.geometry.index.array };
+      geos[k] = { pos: pa.array, nor: na.array, idx: idxNaTela(m.geometry) };
       /* a matriz do OBJETO (o grupo do modelo e identidade): a mesma que a
          abertura aplicou com applyMatrix4 */
       var texI = (m.userData.matOrig && m.userData.matOrig.userData && m.userData.matOrig.userData.tex) || null;
@@ -6664,13 +6666,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       bg.setAttribute('color', new THREE.BufferAttribute(cores, 4, true));
       bg.setIndex(new THREE.BufferAttribute(built.idx, 1));
       var mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, metalness: .05, roughness: .85, side: THREE.DoubleSide, depthWrite: true });
+      var ganhoB = BimAgreg.ganhoDaCor(bucket); mat.color.setRGB(ganhoB, ganhoB, ganhoB, THREE.LinearSRGBColorSpace);   /* a cor vai no vértice dividida por ele (ver COR_TETO no js/bimagreg.js) */
       var malha = new THREE.Mesh(bg, mat);
       malha.position.set(origem[0], origem[1], origem[2]);
       malha.layers.set(0);
       malha.userData.agregado = true;
       malha.frustumCulled = false;   /* a caixa cobre o modelo inteiro; culling aqui so custa */
       grupo.add(malha);
-      partes.push({ malha: malha, faixas: built.faixas, idxCheio: built.idx, cores: cores, bucket: bucket });
+      partes.push({ malha: malha, faixas: built.faixas, idxCheio: built.idx, cores: cores, bucket: bucket, ganho: ganhoB });
     }
     /* ⚠ FORA DO modelRoot, DE PROPOSITO — e isto foi aprendido quebrando.
        Onze lugares deste arquivo varrem `modelRoot.children` e tratam os filhos
@@ -6882,7 +6885,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            (ponto de vista aberto numa aba) mostra peça que a principal esconde,
            e o buffer dela nasce destas cores — sem isto saía com alfa 0 */
         var ini = faixa.iniVert * 4, fim = ini + faixa.nVert * 4;
-        var c0 = cor16(c[0]), c1 = cor16(c[1]), c2 = cor16(c[2]), c3 = cor16(c[3]);
+        var gc = parte.ganho || 1, c0 = cor16(c[0] / gc), c1 = cor16(c[1] / gc), c2 = cor16(c[2] / gc), c3 = cor16(c[3]);
         for (var v = ini; v < fim; v += 4) { parte.cores[v] = c0; parte.cores[v + 1] = c1; parte.cores[v + 2] = c2; parte.cores[v + 3] = c3; }
       }
       parte.malha.geometry.attributes.color.needsUpdate = true;
@@ -7114,7 +7117,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       /* vidro sem textura: brilho e transparência. Vidro OPACO no IFC (há
          exportador que manda alfa 1) vira translúcido — vidro que esconde o
          que está atrás não é vidro */
-      mat.roughness = 0.06; mat.metalness = 0; mat.envMapIntensity = 1.3;
+      mat.roughness = mat.userData.famPBR && mat.userData._fis.r > 0.5 ? mat.userData._fis.r : 0.06;   /* o jateado de porta e janela é fosco de propósito */
+      mat.metalness = 0; mat.envMapIntensity = Math.max(1.3, mat.userData._fis.ei || 0);   /* o vidro da esquadria já nasce com reflexo mais forte */
       if (mat.opacity > 0.99 && !mat.userData.agregado) { mat.transparent = true; mat.opacity = 0.35; mat.depthWrite = false; }
       mat.needsUpdate = true; return true;
     }
@@ -7173,13 +7177,20 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   /* o bucket: a cor de cada peça vai por vértice (é a tinta dela, o `color` do
      material da peça), então o material do bucket fica BRANCO e só leva a
      textura */
+  /* o grupo POR MATERIAL usa o material da própria peça, que já foi vestido; o que falta nele são as coordenadas da textura (as malhas foram juntadas sem elas) */
+  function texUvPorMat(pm) {
+    var t = pm.mat && pm.mat.userData && pm.mat.userData.tex; if (!t || !t.slug) return;
+    texUvParte({ malha: pm.malha, faixas: pm.faixas, bucket: { tex: t } });
+  }
   function texVestirAgreg(ag) {
     if (!ag) return;
+    (ag.porMat || []).forEach(texUvPorMat);
     ag.partes.forEach(function (parte) {
       var t = parte.bucket && parte.bucket.tex; if (!t) return;
       if (t.slug) texUvParte(parte);
       parte.malha.material.userData.agregado = true;
-      texVestirMat(parte.malha.material, t, t.slug ? [1, 1, 1] : null);
+      var gt = parte.ganho || 1;
+      texVestirMat(parte.malha.material, t, t.slug ? [gt, gt, gt] : null);
     });
     ag._sujoTex = true;
   }
@@ -7650,17 +7661,18 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function estLuz(on) {
     if (on) {
       if (!EST.luz) {
-        EST.luz = { hc: hemi.color.clone(), hg: hemi.groundColor.clone(), fc: fill.color.clone(), tm: renderer.toneMapping, env: scene.environment, grid: grid.visible, chao: _chao.visible };
+        EST.luz = { hc: hemi.color.clone(), hg: hemi.groundColor.clone(), fc: fill.color.clone(), dc: dir.color.clone(), tm: renderer.toneMapping, env: scene.environment, grid: grid.visible, chao: _chao.visible };
         /* ⚠ o chão azulado do hemisfério, a luz de preenchimento azul e o
            ambiente (sala azul-acinzentada) tingiam as faces brancas — medido
            no e2e: pixel com croma 9 a 14 onde devia ser cinza puro */
-        hemi.color.setRGB(1, 1, 1); hemi.groundColor.setRGB(0.6, 0.6, 0.6); fill.color.setRGB(1, 1, 1);
+        /* sem o reflexo do ambiente, a força das luzes da tela (js/bimcorviva.js) deixaria as faces cinza: aqui a cor de cada luz sobe */
+        var q = LZ.linha; hemi.color.setRGB(q.ceu, q.ceu, q.ceu); hemi.groundColor.setRGB(q.chao, q.chao, q.chao); fill.color.setRGB(q.contra, q.contra, q.contra); dir.color.setRGB(q.sol, q.sol, q.sol);
         renderer.toneMapping = THREE.NoToneMapping; scene.environment = null;
         grid.visible = false; _chao.visible = false;
       }
     } else if (EST.luz) {
       var l = EST.luz; EST.luz = null;
-      hemi.color.copy(l.hc); hemi.groundColor.copy(l.hg); fill.color.copy(l.fc);
+      hemi.color.copy(l.hc); hemi.groundColor.copy(l.hg); fill.color.copy(l.fc); dir.color.copy(l.dc);
       /* ⚠ o reflexo guardado pode ser de um renderer que já foi trocado (contexto WebGL perdido): o de agora vale no lugar dele */
       renderer.toneMapping = l.tm; scene.environment = (S._envAntigos && S._envAntigos.indexOf(l.env) >= 0) ? envPadrao3d : l.env; grid.visible = l.grid; _chao.visible = l.chao;
     }
@@ -7684,9 +7696,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     });
     /* ⚠ a matriz em double e a origem subtraída ANTES do float32 (a lição da
        agregação, D8): num IFC georreferenciado a aresta "nadaria" meio metro */
-    var pos = new Float32Array(tot), o = 0;
+    var pos = new Float32Array(tot), o = 0, cor = new Uint8Array(tot / 3 * 4), oc = 0;
     faixas.forEach(function (f) {
-      var M = f.M, a = f.arr;
+      var M = f.M, a = f.arr, pz = estContPeso(f.ref);
+      for (var ic = 0; ic < f.n; ic++) { cor[oc++] = pz[0]; cor[oc++] = pz[1]; cor[oc++] = pz[2]; cor[oc++] = pz[3]; }
       for (var i = 0; i < a.length; i += 3) {
         var x = a[i], y = a[i + 1], z = a[i + 2];
         pos[o++] = M[0] * x + M[4] * y + M[8] * z + M[12] - orig[0];
@@ -7697,6 +7710,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     });
     var g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(cor, 4, true));
     var idx = new Uint32Array(Math.max(1, tot / 3));
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setDrawRange(0, 0);
     if (!EST.mat) EST.mat = new THREE.LineBasicMaterial({ color: BimFundo.contorno(fundoPref.fundo, 0x151515) });
@@ -7770,8 +7784,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   try { var _gl = renderer.getContext(), _dbg = _gl && _gl.getExtension('WEBGL_debug_renderer_info'); _swGL = !!(_dbg && /swiftshader|llvmpipe|software|softpipe/i.test(String(_gl.getParameter(_dbg.UNMASKED_RENDERER_WEBGL) || ''))); } catch (_) { _swGL = false; }
   try { var _cg = localStorage.getItem(CONT_CHAVE); EST.cont = _cg === '1' ? true : _cg === '0' ? false : !_swGL; } catch (_) { EST.cont = !_swGL; }
   function estContMat() {
-    if (!EST.matCont) EST.matCont = new THREE.LineBasicMaterial({ color: 0x7b838d, transparent: true, opacity: .42, depthWrite: false });   /* 14/11/2026: cinza-medio e fino (era grafite .55, que pesava preto em 1 milhao de arestas) */
+    if (!EST.matCont) EST.matCont = new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, depthWrite: false });
     return EST.matCont;
+  }
+  /* PESO DA LINHA POR PEÇA (24/12/2026, pedido do RT da RA: "as linhas são nos cantos, delimitações de ambiente… talvez uma cor mais forte"). O que
+     delimita o ambiente (parede, laje, telhado, escada) tem o traço escuro; porta e janela, o do meio; o resto fica no cinza claro e fino de 14/11/2026
+     (grafite em tudo pesava preto: um modelo passa de 1 milhão de arestas de tubo, parafuso e louça). Cor em RGB linear + alfa, 0 a 255. */
+  var CONT_PESO = { forte: [5, 7, 10, 205], media: [18, 22, 28, 150], fina: [50, 58, 68, 107] };
+  function estContPeso(m) {
+    var t = String(m && m.userData && m.userData.tipo || '').toUpperCase();
+    if (/^IFC(WALL|SLAB|ROOF|STAIR|RAMP|CURTAINWALL)/.test(t)) return CONT_PESO.forte;
+    return /^IFC(DOOR|WINDOW)/.test(t) ? CONT_PESO.media : CONT_PESO.fina;
   }
   /* aquece o cache de arestas dos modelos que ainda não têm a LineSegments; devolve true quando TODOS estão prontos */
   function estContAquecer(orcamentoMs) {
@@ -7842,7 +7865,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (on) {
       if (EST.real) { ligarSombras(true); return; }   /* modelo novo: as malhas dele entram na sombra */
       var sc = dir.shadow.camera;
-      EST.real = { cast: dir.castShadow, di: dir.intensity, dp: dir.position.clone(), tp: dir.target.position.clone(), alvoNaCena: !!dir.target.parent,
+      EST.real = { cast: dir.castShadow, vies: dir.shadow.bias, di: dir.intensity, dp: dir.position.clone(), tp: dir.target.position.clone(), alvoNaCena: !!dir.target.parent,
                    cam: [sc.left, sc.right, sc.top, sc.bottom, sc.far] };
       try {
         var b = new THREE.Box3().setFromObject(modelRoot);
@@ -7858,12 +7881,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         }
       } catch (_) {}
       EST.real.sombra = ligarSombras(true);
-      dir.intensity = 1.15;
+      dir.shadow.bias = BimCorViva.viesDaSombra(dir.shadow.mapSize.x);   /* ⚠ sem isto a face da frente faz sombra nela mesma e sai listrada (js/bimcorviva.js) */
+      dir.intensity = LZ.sol.real;
       estLuzAplicar();
     } else if (EST.real) {
       var s = EST.real; EST.real = null;
       if (s.luzOrig) { hemi.intensity = s.luzOrig.h; fill.intensity = s.luzOrig.f; try { renderer.toneMappingExposure = s.luzOrig.x; } catch (_) {} }
       if (!s.cast) ligarSombras(false);
+      dir.shadow.bias = s.vies;
       dir.intensity = s.di; dir.position.copy(s.dp); dir.target.position.copy(s.tp);
       if (!s.alvoNaCena && dir.target.parent) dir.target.parent.remove(dir.target);
       var sc2 = dir.shadow.camera; sc2.left = s.cam[0]; sc2.right = s.cam[1]; sc2.top = s.cam[2]; sc2.bottom = s.cam[3]; sc2.far = s.cam[4]; sc2.updateProjectionMatrix();
@@ -7891,7 +7916,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var t = texEstado();
     return { modo: EST.modo, nome: p.nome, fixo: EST.fixo, previa: estPrevia(), arestas: { modelos: Object.keys(EST.ar).length, segmentos: seg, ms: ms, pulados: pul },
              linha: !!EST.luz, realista: !!EST.real, sombras: !!dir.castShadow, texturas: { on: t.on, nivel: TEXR.nivel || 'realista', vestidos: t.vestidos, carregadas: t.carregadas, erros: t.erros },
-             tom: renderer.toneMapping === THREE.NoToneMapping ? 'nenhum' : 'aces', ultimo: EST.ultimo };
+             tom: COR3D.nome(THREE, renderer.toneMapping), ultimo: EST.ultimo };
   }
   function estAvisar() {
     try { window.dispatchEvent(new CustomEvent('bim:estilo', { detail: { modo: EST.modo } })); } catch (_) {}
@@ -7948,7 +7973,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     mat.userData.nomeMaterial = nome;
     /* ACABAMENTO VISUAL (js/bimacabvis.js): o nome EXATO do catálogo manda — a textura é a do catálogo, não a do dicionário por palavra */
     var acEnt = estPrevia() ? acabEnt(nome) : null;
-    var tex = acEnt ? acabTex(acEnt) : (estPrevia() ? texDe([{ n: nome }], mat.transparent ? mat.opacity : 1) : null);
+    var tex = mat.userData.semTex ? null : acEnt ? acabTex(acEnt) : (estPrevia() ? texDe([{ n: nome }], mat.transparent ? mat.opacity : 1) : null);
     var kN = tex ? B.chave(tex) : '', kV = mat.userData.tex ? B.chave(mat.userData.tex) : '';
     if (kN === kV) return false;
     if (mat.map || mat.userData._fis) texDespirMat(mat);   /* vestido com a textura velha: despe antes de trocar */
@@ -10933,6 +10958,70 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return c;
   }
   S._arestasDe = arestasDe; // reusado pelo corte técnico (linhas pretas do desenho)
+  /* PEÇA REAL (24/12/2026, js/esquadriareal.js): a peça que traz as PRÓPRIAS arestas. A quina dela tem chanfro de 1,5 mm: pelo ângulo das faces
+     sairiam duas linhas coladas em cada canto e, na planta 1:50, a porta virava um borrão preto. Vale para esta geometria e, pelo conteúdo, para a
+     cópia dela (foto, folha). O conteúdo é lido uma vez por peça (as linhas são o MESMO vetor enquanto a peça é a mesma). */
+  var arestasLidas = new WeakMap(), arestasDona = new WeakMap();
+  function arestasProprias(geo, linhas, sempre) {
+    if (!geo || !linhas) return;
+    arestasCache.set(geo, linhas); arestasDona.set(geo, true);
+    var k = sempre ? undefined : arestasLidas.get(linhas);
+    if (k === undefined) { try { k = chaveConteudo(geo); } catch (_) { k = null; } if (!sempre) arestasLidas.set(linhas, k); }
+    if (k && (sempre || !arestasConteudo.has(k))) arestasConteudo.set(k, linhas);   /* sempre: a parede não mudou, mas a vizinha encostou — valem as linhas de agora */
+  }
+  /* as arestas em geometria, para quem desenha linha com a própria malha (a foto da prancha): as próprias, quando a peça as traz */
+  function edgesDe(geo, ang) {
+    if (!arestasDona.has(geo)) return new THREE.EdgesGeometry(geo, ang);
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arestasCache.get(geo), 3)); return g;
+  }
+  /* CONTORNO DA PAREDE (24/12/2026, js/bimuniao3d.js). A parede é feita de pedaços (um de cada lado do vão, peitoril, verga) e de camadas; o
+     contorno saía de cada um e aparecia um risco do piso ao teto ao lado de toda porta e janela. Aqui as linhas são as da parede INTEIRA, unida às
+     vizinhas: canto, vão, topo e pé. Cada linha vai para UMA malha (a que está naquela face), então nada é desenhado duas vezes e o encaixe do
+     cursor continua achando a linha na peça que ele toca.
+       pecas = os prismas da parede; malhas = [{ m, i | w0,w1 }]: a malha do pedaço i, ou a da camada que vai de w0 a w1 na espessura.
+     ⚠ As linhas são do MUNDO; a malha com posição e giro próprios (a parede sem canto unido, o fundo do nicho) recebe na medida dela. */
+  function paredeAssinatura(c) {
+    var mt = null; try { mt = window.BimModeloVista && typeof BimModeloVista.materialDe === 'function' ? BimModeloVista.materialDe('edit:' + c.id) : null; } catch (_) { mt = null; }
+    return BimUniao.assinatura(c) + (mt && mt.id ? '|mat:' + mt.id : '') + (c.faseCriada || c.faseDemolida ? '|fase:' + (c.faseCriada || '') + '>' + (c.faseDemolida || '') : '');
+  }
+  /* os prismas de uma parede no mundo: os do js/bimarq.js (canto unido, topo inclinado, curva), ou os pedaços retos da parede sem união; e o fundo de cada nicho */
+  function paredePrismas(c, vz) {
+    var out = [], co = Math.cos(c.rotY), si = Math.sin(c.rotY), yb = c.cy - c.altura / 2, h = c.espessura / 2;
+    function caixa(x0, x1, y0, y1, w0, w1) {
+      out.push({ pts: [[x0, w0], [x1, w0], [x1, w1], [x0, w1]].map(function (q) { return [c.cx + q[0] * co + q[1] * si, c.cz - q[0] * si + q[1] * co]; }), y0: yb + y0, ytopo: yb + y1 });
+    }
+    if (c.b2 && window.BimArq) out = BimArq.pecasParede(c, vz ? vz.aceitos : []).pecas.slice();
+    else (vz ? vz.pedacos : [{ x0: -c.comprimento / 2, x1: c.comprimento / 2, y0: 0, y1: c.altura }]).forEach(function (p) { caixa(p.x0, p.x1, p.y0, p.y1, -h, h); });
+    if (vz && vz.nichos && !c.arco) vz.nichos.forEach(function (n) { caixa(n.x0, n.x1, n.y0, n.y1, -h, -h + n.fundo); });
+    return out;
+  }
+  function paredeContorno(c, pecas, malhas) {
+    var U3 = window.BimUniao3d; if (!U3 || !malhas.length) return false;
+    try {
+      var ctx = S._u3, k = ctx ? ctx.chave(c) : '', segs = U3.daParede(pecas.map(function (p) { return { pts: p.pts, y0: p.y0, ytopo: p.ytopo, k: k }; }), ctx ? ctx.vizinhos(c) : []);
+      var camadas = malhas[0].w0 != null, por = malhas.map(function () { return []; }), si = Math.sin(c.rotY), co = Math.cos(c.rotY), meio = 0, maior = -1, q;
+      if (camadas) malhas.forEach(function (x, i) { if (x.w1 - x.w0 > maior) { maior = x.w1 - x.w0; meio = i; } });
+      function w(p) { return (p[0] - c.cx) * si + (p[2] - c.cz) * co; }
+      segs.forEach(function (s) {
+        var alvo = 0;
+        if (camadas && !c.arco) {
+          var wa = w(s.a), wb = w(s.b); alvo = meio;   /* a linha que atravessa a espessura fica na camada mais grossa */
+          if (Math.abs(wa - wb) < 1e-3) { var d = Infinity; malhas.forEach(function (x, i) { var e = Math.min(Math.abs(x.w0 - wa), Math.abs(x.w1 - wa)); if (e < d - 1e-6) { d = e; alvo = i; } }); }
+        } else if (!camadas) for (q = 0; q < malhas.length; q++) if (malhas[q].i === s.de) { alvo = q; break; }
+        por[alvo].push(s.a[0], s.a[1], s.a[2], s.b[0], s.b[1], s.b[2]);
+      });
+      malhas.forEach(function (x, i) {
+        var a = por[i], m = x.m; m.updateMatrix();
+        if (a.length && !(m.position.lengthSq() < 1e-12 && Math.abs(m.rotation.y) < 1e-9)) {
+          var inv = m.matrix.clone().invert(), v = new THREE.Vector3();
+          for (var j = 0; j < a.length; j += 3) { v.set(a[j], a[j + 1], a[j + 2]).applyMatrix4(inv); a[j] = v.x; a[j + 1] = v.y; a[j + 2] = v.z; }
+        }
+        m.userData.contornoParede = true;
+        arestasProprias(m.geometry, new Float32Array(a), true);
+      });
+      return true;
+    } catch (eU3) { try { console.warn('[contorno da parede]', eU3); } catch (_) {} return false; }   /* sem o motor: o contorno de cada pedaço, como era */
+  }
 
   // ============================================================
   // ⊕ CENTRO — "onde começa o tubo"
@@ -12654,9 +12743,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
            a folha FECHADA da porta nativa sai do corte; a porta do IFC aberto é juntada por peça
            (uma porta tem várias malhas) e o símbolo sai do eixo dela, depois do laço */
         if (planta && !p6Forro) {
+          if (m.userData.portaPlanta) portasNat.push(m);   /* antes do retorno da folha: na porta sem batente (vidro temperado) o símbolo está pendurado na própria folha, e saía junto com ela */
           if (m.userData.portaFolha) return;
-          if (m.userData.portaPlanta) portasNat.push(m);
-          else if (m.userData.mid !== 'edit' && !m.userData.fimpSem2d && /^IFCDOOR(STANDARDCASE)?$/.test(String(m.userData.tipo || '').toUpperCase())) {
+          if (!m.userData.portaPlanta && m.userData.mid !== 'edit' && !m.userData.fimpSem2d && /^IFCDOOR(STANDARDCASE)?$/.test(String(m.userData.tipo || '').toUpperCase())) {
             var kPI = m.userData.mid + ':' + m.userData.expressID; (portasIfc[kPI] = portasIfc[kPI] || []).push(m);
           }
         }
@@ -12830,7 +12919,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         return { t: 'IFCDOOR', u: u, tipo: sp.tipo,
           folhas: (sp.folhas || []).map(function (f) { return f.map(q); }),
           arcos: (sp.arcos || []).map(function (a) { return { c: q(a.c), r: a.r, de: q(a.de), ate: q(a.ate) }; }),
-          linhas: (sp.linhas || []).map(function (l) { var a = q([l[0], l[1]]), b = q([l[2], l[3]]); return [a[0], a[1], b[0], b[1]]; }) };
+          linhas: (sp.linhas || []).map(function (l) { var a = q([l[0], l[1]]), b = q([l[2], l[3]]); return [a[0], a[1], b[0], b[1]]; }),
+          detalhes: (sp.detalhes || []).map(function (l) { return l.map(q); }) };
       };
       portasNat.forEach(function (m) {
         var fy = m.userData.portaFaixaY || [-Infinity, Infinity];
@@ -15012,10 +15102,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function editMat(tipo) {
     if (!editMats) {
       editMats = {
-        parede: new THREE.MeshStandardMaterial({ color: 0xd8cfc0, metalness: .05, roughness: .85, side: THREE.DoubleSide }),
-        laje: new THREE.MeshStandardMaterial({ color: 0x9aa7b4, metalness: .05, roughness: .9, side: THREE.DoubleSide }),
-        pilar: new THREE.MeshStandardMaterial({ color: 0x7fa7d4, metalness: .1, roughness: .8, side: THREE.DoubleSide }),
-        viga: new THREE.MeshStandardMaterial({ color: 0x8fb3d9, metalness: .1, roughness: .8, side: THREE.DoubleSide }),
+        parede: new THREE.MeshStandardMaterial({ color: BimCorViva.BRANCO_NEVE, metalness: .05, roughness: .85, side: THREE.DoubleSide }),
+        laje: new THREE.MeshStandardMaterial({ color: BimCorViva.CONCRETO, metalness: .05, roughness: .9, side: THREE.DoubleSide }),
+        /* cinza de concreto (24/12/2026): o azul-claro de antes destoava da casa e se confundia com o tubo de água fria */
+        pilar: new THREE.MeshStandardMaterial({ color: BimCorViva.CONCRETO_ARMADO, metalness: .02, roughness: .9, side: THREE.DoubleSide }),
+        viga: new THREE.MeshStandardMaterial({ color: BimCorViva.CONCRETO_ARMADO, metalness: .02, roughness: .9, side: THREE.DoubleSide }),
         cobertura: new THREE.MeshStandardMaterial({ color: 0xa65a3a, metalness: .05, roughness: .85, side: THREE.DoubleSide }),
         sel: new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x114422, metalness: .1, roughness: .6, side: THREE.DoubleSide })
       };
@@ -15138,8 +15229,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      estourava em branco e o cromado parecia plástico). Louça = verniz (clearcoat do r150), cromado =
      metal liso que reflete o ambiente PMREM, inox escovado = metal fosco. Só os nomes desta tabela mudam. */
   var FAM_PBR = {
-    'louça branca': { cor: 0xf3f3f0, rug: 0.25, met: 0, cc: 0.5, ccr: 0.15 }, 'branco': { cor: 0xf0f0ee, rug: 0.32, met: 0, cc: 0.4, ccr: 0.18 },
-    'metal cromado': { cor: 0xe9ebef, rug: 0.06, met: 1 },
+    'louça branca': { cor: 0xf0eee9, rug: 0.17, met: 0, cc: 0.9, ccr: 0.06 }, 'branco': { cor: 0xf0f0ee, rug: 0.32, met: 0, cc: 0.4, ccr: 0.18 },
+    'metal cromado': { cor: 0xfafbfc, rug: 0.16, met: 0.85, cc: 1, ccr: 0.08 },   /* 24/12/2026: com rug 0,06 / met 1 o cromado espelhava o chão escuro do ambiente e saía preto em faixas */
     /* ACERVO E3 (05/12/2026, js/familiasveic.js): pintura automotiva = verniz sobre a cor (clearcoat), pneu fosco, roda de liga, farol e lanterna */
     'pintura automotiva branca': { cor: 0xeeeeec, rug: 0.3, met: 0.05, cc: 1, ccr: 0.05 }, 'pintura automotiva prata': { cor: 0xb9bdc2, rug: 0.32, met: 0.6, cc: 1, ccr: 0.05 },
     'pintura automotiva grafite': { cor: 0x4a4e54, rug: 0.32, met: 0.5, cc: 1, ccr: 0.05 }, 'pintura automotiva preta': { cor: 0x141518, rug: 0.3, met: 0.2, cc: 1, ccr: 0.04 },
@@ -15228,13 +15319,62 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'cobre': { cor: 0xb87333, rug: 0.3, met: 1 }, 'latão borne': { cor: 0xc8a05a, rug: 0.3, met: 1 },
     'isolação azul': { cor: 0x1f5fb4, rug: 0.45, met: 0 }, 'isolação verde-amarela': { cor: 0x4fa02a, rug: 0.45, met: 0 }, 'isolação verde': { cor: 0x2e9e3e, rug: 0.45, met: 0 }, 'isolação preta': { cor: 0x1c1c1e, rug: 0.45, met: 0 },
     'isolação vermelha': { cor: 0xc0282d, rug: 0.45, met: 0 }, 'isolação branca': { cor: 0xeeeeea, rug: 0.45, met: 0 }, 'isolação cinza': { cor: 0x8a8d90, rug: 0.45, met: 0 },
-    'policarbonato fumê': { cor: 0x4d5860, rug: 0.08, met: 0, op: 0.28 }
+    'policarbonato fumê': { cor: 0x4d5860, rug: 0.08, met: 0, op: 0.28 },
+    /* PORTA E JANELA DE VERDADE (24/12/2026, js/esquadriareal.js): a madeira envernizada da folha, o alumínio natural fosco do perfil, o vidro que
+       continua refletindo (`env`: a transparência apaga o reflexo junto, e vidro sem reflexo parece um buraco), o granito do peitoril e o inox acetinado da
+       maçaneta. Os nomes guardam a palavra que o dicionário de texturas lê (madeira, alumínio, granito). */
+    'madeira (esquadria)': { cor: 0x91623d, rug: 0.46, met: 0, cc: 0.3, ccr: 0.32 }, 'madeira nogueira (esquadria)': { cor: 0x6b4a32, rug: 0.46, met: 0, cc: 0.3, ccr: 0.32 }, 'madeira clara (esquadria)': { cor: 0xb58a55, rug: 0.46, met: 0, cc: 0.3, ccr: 0.32 },
+    'madeira freijó (esquadria)': { cor: 0xa27240, rug: 0.46, met: 0, cc: 0.3, ccr: 0.32 }, 'madeira escura (esquadria)': { cor: 0x3b2a20, rug: 0.46, met: 0, cc: 0.3, ccr: 0.32 }, 'alumínio (esquadria)': { cor: 0xd3d6d8, rug: 0.36, met: 0.75 },
+    'vidro (esquadria)': { cor: 0xb9d3da, rug: 0.03, met: 0, op: 0.26, env: 2.6 }, 'granito (peitoril)': { cor: 0x8c8a87, rug: 0.35, met: 0, cc: 0.35, ccr: 0.2 },
+    'inox acetinado': { cor: 0xd6d8da, rug: 0.24, met: 1 },
+    /* o alumínio pintado das esquadrias de hoje: branco, preto e bronze */
+    'alumínio branco (esquadria)': { cor: 0xf1f1ee, rug: 0.38, met: 0, cc: 0.3, ccr: 0.3 }, 'alumínio preto (esquadria)': { cor: 0x232527, rug: 0.42, met: 0.2, cc: 0.25, ccr: 0.35 },
+    'alumínio bronze (esquadria)': { cor: 0x58463a, rug: 0.4, met: 0.45, cc: 0.2, ccr: 0.35 },
+    /* o vidro temperado sem quadro: levemente esverdeado, com a borda lapidada verde (é a borda que mostra que ali tem vidro); a folha de aço pintado da corta-fogo */
+    'vidro temperado (esquadria)': { cor: 0xb4d6cd, rug: 0.03, met: 0, op: 0.24, env: 2.6 }, 'borda do vidro': { cor: 0x4f9c84, rug: 0.18, met: 0, op: 0.8, env: 1.6 },
+    'vidro fumê (esquadria)': { cor: 0x3d454b, rug: 0.03, met: 0, op: 0.52, env: 2.2 }, 'vidro verde (esquadria)': { cor: 0x8fbfa8, rug: 0.03, met: 0, op: 0.36, env: 2.4 },
+    'vidro jateado (esquadria)': { cor: 0xe6eeee, rug: 0.9, met: 0, op: 0.88 },
+    'aço pintado cinza (esquadria)': { cor: 0x9ea4a8, rug: 0.42, met: 0.05, cc: 0.25, ccr: 0.35 }
   };
+  /* O QUE NÃO LEVA TEXTURA NO REALISTA (24/12/2026). A foto da textura tem 1 m de lado e foi feita para parede, piso e chapa: numa torneira o risco do alumínio
+     escovado parecia veio de madeira; o "metal preto fosco", clareado para dar a cor do aço claro, virava mármore verde-escuro no guarda-corpo, no andaime
+     galvanizado e na luminária; e a pintura de parede deixava o carro e a laca foscos. O material físico da peça (cor, brilho e reflexo) já é o acabamento.
+     O inox escovado de geladeira e cuba fica com a textura: ali ela é a do produto. */
+  var FAM_LISO = /^(metal( .*)?|aço( (galvanizado|zincado|preto|grafite|microperfurado|pintado).*)?|borda do vidro|alum[ií]nio.*|latão.*|cobre|ferro fundido|espelho|inox acetinado|lâmina .*|pintura automotiva .*|laca .*|mdf (branco|off-white|grafite|preto|verde|azul)|ceramica terracota)$/;
+  /* o material de fábrica da família → o da peça real; quem escolheu outro (nogueira, branco, preto) vê o que escolheu */
+  var ESQ_MAT = { 'madeira': 'Madeira (esquadria)', 'madeira nogueira': 'Madeira nogueira (esquadria)', 'mdf nogueira': 'Madeira nogueira (esquadria)', 'madeira clara': 'Madeira clara (esquadria)', 'madeira freijo': 'Madeira freijó (esquadria)', 'madeira freijó': 'Madeira freijó (esquadria)', 'mdf freijo': 'Madeira freijó (esquadria)', 'madeira escura': 'Madeira escura (esquadria)', 'alumínio': 'Alumínio (esquadria)', 'aluminio': 'Alumínio (esquadria)', 'alumínio branco': 'Alumínio branco (esquadria)', 'alumínio preto': 'Alumínio preto (esquadria)', 'alumínio bronze': 'Alumínio bronze (esquadria)', 'vidro': 'Vidro (esquadria)', 'vidro temperado': 'Vidro temperado (esquadria)', 'vidro fume': 'Vidro fumê (esquadria)', 'vidro fumê': 'Vidro fumê (esquadria)', 'vidro verde': 'Vidro verde (esquadria)', 'vidro jateado': 'Vidro jateado (esquadria)', 'aço pintado cinza': 'Aço pintado cinza (esquadria)', 'granito': 'Granito (peitoril)', 'metal cromado': 'Inox acetinado' };
+  /* O METAL REFLETE O QUE TEM EM VOLTA (24/12/2026). O estúdio do 3D (criarRenderer) só tem luz no teto, no piso e nos dois lados: a parede da frente e a do fundo
+     dele são PRETAS, e toda maçaneta, torneira ou perfil virado para elas saía preto. O metal e o vidro das famílias refletem um ambiente próprio: céu claro, chão
+     escuro e duas janelas de luz (é esse contraste que faz o cromado parecer cromado). É imagem em memória (equiretangular): cada renderer faz o
+     reflexo dela, e ela sobrevive à perda do contexto 3D. */
+  var famEnvTx = null;
+  function famEnv() {
+    if (famEnvTx) return famEnvTx;
+    try {
+      var W = 256, H = 128, d = new Uint16Array(W * H * 4), h = THREE.DataUtils.toHalfFloat, um = h(1);
+      var suave = function (a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+        var el = ((y + 0.5) / H - 0.5) * 180, az = (x + 0.5) / W * 360;   /* a linha 0 da imagem é o CHÃO (o three lê de baixo para cima) */
+        /* ⚠ o horizonte fica CLARO: porta e janela são verticais e, vistas de frente, refletem justamente ele; o escuro do chão começa abaixo */
+        var v = el >= 0 ? 0.92 + 0.55 * suave(6, 70, el) : 0.92 - 0.62 * suave(8, 34, -el) + 0.22 * suave(45, 80, -el);
+        [[55, 17, 2.1], [235, 13, 1.7]].forEach(function (j) { var da = Math.abs(((az - j[0] + 540) % 360) - 180); v += j[2] * (1 - suave(j[1] - 4, j[1] + 4, da)) * suave(4, 12, el) * (1 - suave(52, 62, el)); });
+        [145, 325].forEach(function (c) { var da2 = Math.abs(((az - c + 540) % 360) - 180); v *= 1 - 0.3 * (1 - suave(8, 26, da2)); });
+        var i = (y * W + x) * 4; d[i] = h(v * 0.985); d[i + 1] = h(v); d[i + 2] = h(v * 1.02); d[i + 3] = um;
+      }
+      famEnvTx = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
+      famEnvTx.mapping = THREE.EquirectangularReflectionMapping; famEnvTx.minFilter = famEnvTx.magFilter = THREE.LinearFilter; famEnvTx.wrapS = THREE.RepeatWrapping; famEnvTx.needsUpdate = true;
+    } catch (eEv) { famEnvTx = null; }
+    return famEnvTx;
+  }
+  S._famEnv = famEnv;
   function famMatPBR(k, nome) {
     var d = FAM_PBR[k], o = { color: new THREE.Color(d.cor), roughness: d.rug, metalness: d.met, side: THREE.DoubleSide };
     if (d.op) { o.transparent = true; o.opacity = d.op; o.depthWrite = false; }   /* PISCINA: peça transparente */
+    if (d.env) o.envMapIntensity = d.env;
+    if (d.met >= 0.7 || d.env) { var eM = famEnv(); if (eM) o.envMap = eM; }
     var m = d.cc ? new THREE.MeshPhysicalMaterial(Object.assign(o, { clearcoat: d.cc, clearcoatRoughness: d.ccr })) : new THREE.MeshStandardMaterial(o);
     m.userData.famPBR = true;
+    if (FAM_LISO.test(k)) m.userData.semTex = true;
     estMarcarMat(m, String(nome || '').trim() || k);
     return m;
   }
@@ -15256,8 +15396,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var vidro = k.indexOf('vidro') >= 0;
     famMats[k] = new THREE.MeshStandardMaterial({ color: luzNum(cor), metalness: k === 'inox' || k === 'metal' || k === 'alumínio' ? 0.5 : 0.05, roughness: vidro ? 0.1 : 0.7,
       transparent: vidro, opacity: vidro ? 0.35 : 1, side: THREE.DoubleSide, depthWrite: !vidro });
+    if (FAM_LISO.test(k)) famMats[k].userData.semTex = true;
     estMarcarMat(famMats[k], String(nome || '').trim() || k);   /* o nome do material do sólido vai ao dicionário (estilo visual) */
     return famMats[k];
+  }
+  /* O TRATO DA PEÇA REAL (js/esquadriareal.js, `solido`). "fresta" = o fundo do vão entre palhetas e ripas: o mesmo material na sombra, sem foto nem brilho (a sombra do
+     sol não alcança vão de 1 cm). "deitado" = a palheta de madeira, com o veio no comprimento dela: com a foto da folha, em pé, cada palheta saía riscada de través. */
+  function famMatTrato(mat, trato) {
+    var nome = String((mat && mat.userData && mat.userData.nomeMaterial) || ''), k = nome.toLowerCase() + '|' + trato, m, c;
+    if (!trato || !nome || !mat.color || mat.transparent) return mat;
+    if (trato === 'deitado' && !/madeira|mdf/i.test(nome)) return mat;
+    if (famMats[k]) return famMats[k];
+    c = (mat.userData.corLin || mat.color).clone(); m = mat.clone(); m.userData = { famPBR: mat.userData.famPBR };
+    if (mat.userData._fis) { m.userData.corLin = c.clone(); m.userData._fis = Object.assign({}, mat.userData._fis); texDespirMat(m); }   /* o da cena já podia estar vestido: a cópia volta à base antes */
+    if (trato === 'deitado') c.multiplyScalar(0.86);   /* a face de cima da palheta olha para o céu e pega mais luz que a folha */
+    if (trato === 'fresta') { c.multiplyScalar(0.3); m.userData.semTex = true; m.roughness = 0.95; m.metalness = 0; m.envMap = null; if (m.clearcoat) m.clearcoat = 0; }
+    m.color.copy(c); m.userData.corLin = c.clone();
+    estMarcarMat(m, nome + (trato === 'fresta' ? ', na fresta' : ', veio deitado'));
+    return (famMats[k] = m);
   }
   var FAM_IFC = { porta: 'IFCDOOR', janela: 'IFCWINDOW', pilar: 'IFCCOLUMN', viga: 'IFCBEAM', mobiliario: 'IFCFURNISHINGELEMENT', cozinha: 'IFCFURNISHINGELEMENT', banho: 'IFCFURNISHINGELEMENT', lazer: 'IFCFURNISHINGELEMENT',  /* paisagismo: proxy (IFC2X3 não tem vegetação) */
                   loucas: 'IFCSANITARYTERMINAL', equipamento: 'IFCFLOWSTORAGEDEVICE', estrutural: 'IFCMEMBER', generico: 'IFCBUILDINGELEMENTPROXY',
@@ -15301,7 +15457,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* ANDAIME E9: a escada de mão fica INCLINADA (50°–75°, NR-18 18.8.2 b). A instância só guarda rotY; a inclinação (rad, em torno do eixo X da peça, depois o giro rotY) vem em inst.inst.Inclinacao_rad — ausente = vertical, como todas as outras famílias */
     var inclRad = inst && inst.inst && isFinite(Number(inst.inst.Inclinacao_rad)) ? Number(inst.inst.Inclinacao_rad) : 0;
     var out = [], M = new THREE.Matrix4().compose(new THREE.Vector3(inst.x, inst.y, inst.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(inclRad, inst.rotY || 0, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
-    (av.solidos || []).forEach(function (s) {
+    /* PEÇA REAL (24/12/2026): a porta/janela da biblioteca mostra o desenho de verdade no lugar das caixas; os `solidos` seguem sendo o contrato (vão, IFC, orçamento) */
+    var fonteS = av.solidos || [];
+    if (av.esquadria && window.EsquadriaReal && S._esqReal !== false) { try { fonteS = window.EsquadriaReal.solidos(av) || fonteS; } catch (eEq) { fonteS = av.solidos || []; } }
+    fonteS.forEach(function (s) {
       var g = null, m, matProprio = null;
       try {
         if (s.forma === 'caixa') { g = new THREE.BoxGeometry(s.dx, s.dy, s.dz); m = new THREE.Mesh(g); m.position.set(s.x, s.y + s.dy / 2, s.z); m.rotation.y = (s.rot || 0) * Math.PI / 180; }
@@ -15316,6 +15475,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           if (naoIdx) g = g.toNonIndexed();   /* revolução (js/familia.js): malha indexada, giro liso */
           g.computeVertexNormals(); famGeoGuardar(s.v, s.f, comUv ? s.uv : null, naoIdx, g);
           }
+          if (s.linhas) arestasProprias(g, s.linhas);
           m = new THREE.Mesh(g); m.position.set(s.x || 0, s.y || 0, s.z || 0);
           if (s.origemForma === 'gerada') famLodRegistrar(m, s);   /* QUALIDADE VISUAL 3: louça/equipamento gerado — desenha por si e troca o detalhe pela distância */
           if (!matSobre && (s.cor || s.transparencia)) matProprio = famMatCor(s.material, s.cor, s.transparencia);
@@ -15335,8 +15495,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         }
       } catch (e) { return; }
       if (!matSobre && !matProprio && s.peca && s.cor) matProprio = famMatCor(s.material, s.cor, 0);   /* MARCENARIA: a cor da chapa do catálogo (js/marcenaria.js) */
-      m.material = matSobre || matProprio || famMat(s.material);
+      m.material = matSobre || matProprio || famMat(s.esq ? ESQ_MAT[String(s.material || '').toLowerCase().trim()] || s.material : s.material);
+      if (s.trato && !matSobre && !matProprio) m.material = famMatTrato(m.material, s.trato);
       m.updateMatrix(); m.applyMatrix4(M);
+      /* a esquadria real entra no mesclado POR MATERIAL (o mesmo do metal das instalações): no mesclado por cor de vértice o alumínio, a maçaneta e o vidro perdiam o
+         reflexo e saíam pretos ou chapados, e só a folha aberta (que se desenha sozinha) ficava certa */
+      if (s.esq) { m.userData.esq = true; if (!matSobre && m.material && m.material.userData && m.material.userData.famPBR) m.userData.instPorMat = true; }
       if (s.id != null) m.userData.famSolido = s.id;   /* PORTA: a planta reconhece o sólido da folha (js/simboloporta.js) */
       if (s.marca) { m.userData.semIfc = true; m.userData.decal = true; m.castShadow = false; }   /* FAMÍLIAS R2: a gravação fica fora do SketchUp, da vista 2D e da sombra (como no biminstui) */
       if (s.parte) m.userData.parte = s.parte;   /* PARTE MÓVEL (porta, folha, gaveta — js/partesmoveis.js): o clique do 3D abre só ela */
@@ -15424,12 +15588,20 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var pf = SPn.daFamilia(fam, av, fi.inst || {}), cR = Math.cos(fi.rotY || 0), sR = Math.sin(fi.rotY || 0);
       /* eixo X local da família no mundo = (cos, −sin) no plano (x, z); a normal do motor = z local */
       var sp = SPn.gerar({ centro: [fi.x, fi.z], dir: [cR, -sR], largura: pf.largura, espParede: pf.espParede, espFolha: pf.espFolha,
-        dobradica: pf.dobradica, abre: pf.abre, tipo: pf.tipo, folhas: pf.folhas });
+        dobradica: pf.dobradica, abre: pf.abre, tipo: pf.tipo, folhas: pf.folhas, pivo: pf.pivo, correm: pf.correm });
       if (!sp.ok) return;
+      /* PEÇA REAL: a ferragem da folha ABERTA (maçaneta dos dois lados, pino da dobradiça, o vidro da folha) entra no símbolo; na de correr o corte da própria
+         malha mostra as folhas nos trilhos, e do símbolo fica só a seta */
+      var real = malhas[0].userData.esq ? window.EsquadriaReal.aberta(av) : null;
+      if (real) {
+        sp.detalhes = real.map(function (l) { return l.map(function (q) { return [fi.x + q[0] * cR + q[1] * sR, fi.z - q[0] * sR + q[1] * cR]; }); });
+        if (pf.tipo === 'correr') sp.folhas = [];
+      }
       malhas[0].userData.portaPlanta = sp;
       malhas[0].userData.portaFaixaY = av.caixa && isFinite(av.caixa.y0) ? [fi.y + av.caixa.y0, fi.y + av.caixa.y1] : [fi.y, fi.y + 2.1];
       var fids = {}; pf.folhaIds.forEach(function (x) { fids[x] = 1; });
-      malhas.forEach(function (mm) { if (mm.userData.famSolido != null && fids[mm.userData.famSolido]) mm.userData.portaFolha = true; });
+      if (real) { if (pf.tipo !== 'correr') malhas.forEach(function (mm) { if (mm.userData.parte) mm.userData.portaFolha = true; }); }   /* a folha e tudo que gira com ela */
+      else malhas.forEach(function (mm) { if (mm.userData.famSolido != null && fids[mm.userData.famSolido]) mm.userData.portaFolha = true; });
     } catch (eSp) { /* sem símbolo: a planta continua com o corte da malha */ }
   }
   /* HIDRÔMETRO (21/12/2026): a planta 2D mostra o SÍMBOLO (círculo com a letra H + tocos do tubo — js/hidhidrometro.js linhasPlanta), não o corte da malha do corpo,
@@ -15959,6 +16131,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return info.uid;
   }
   function editRebuild() {
+    if (S._vao3) S._vao3.limpar();   /* a parede vai ser refeita com o vão de verdade: o recorte da prévia sai antes */
     edit.cenaCtx = null;   /* só vale depois de a cena ficar pronta (erro no meio = a próxima chamada refaz) */
     var tR = { t0: performance.now() };   /* o tempo de cada parte (S._ultimoRebuild: e2e e suporte) */
     // restaura visibilidade dos IFC ocultados na rodada anterior (diff limpo) — TODAS as
@@ -16040,6 +16213,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       /* PAREDE EM CAMADAS: o canto de cada camada depende da OUTRA parede do canto (js/paredecamadas.js linhasCanto) */
       S._pcN = 0; S._psN = 0; S._pcPorId = {};
       st.caixas.forEach(function (cP) { if (cP && cP.tipo === 'parede' && cP.id != null) S._pcPorId[cP.id] = cP; });
+      /* CONTORNO DA PAREDE (js/bimuniao3d.js): quem encosta em quem, com os vãos de cada uma. A assinatura é a da planta (js/bimuniao.js): o tipo, o
+         material do projeto e a fase — trocou, a linha entre as duas fica. */
+      S._u3 = null;
+      if (window.BimUniao3d && window.BimArq && window.BimUniao) {
+        S._u3 = BimUniao3d.novo(st.caixas.filter(function (cP) { return cP && cP.tipo === 'parede'; }),
+          function (cP) { return paredePrismas(cP, vaosEd[cP.id]); }, paredeAssinatura);
+        S._u3.chave = paredeAssinatura;
+      }
       st.caixas.forEach(function (c) {
         /* PEÇA EMBUTIDA (js/bimembutido.js, Casa 487 27/10/2026): o pilar dentro da parede não aparece na arquitetura, só no estrutural */
         if (window.BimEmbutido && typeof BimDisciplinas !== 'undefined' && BimDisciplinas.atual && BimEmbutido.oculta(c, BimDisciplinas.atual())) return;
@@ -16049,17 +16230,20 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         if (c.tipo === 'parede' && c.pinturas && estPrevia()) { var amB = acabBaseParede(c); if (amB) mat = amB; }
         /* B2: parede unida/recortada, laje por contorno, perfil, escada e guarda-corpo têm desenho próprio */
         var b2r = (c.b2 && S._b2Malhas) ? S._b2Malhas(c, vz, mat, addMesh) : null;
+        var mPd = [], mNi = [];   /* os pedaços da parede sem canto unido e o fundo dos nichos: as linhas de contorno saem da parede inteira (paredeContorno) */
         if (b2r) { /* já desenhado */ } else if (vz) {
           var co = Math.cos(c.rotY), si = Math.sin(c.rotY);
           vz.pedacos.forEach(function (pd) {
             var xm = (pd.x0 + pd.x1) / 2, ym = (pd.y0 + pd.y1) / 2 - c.altura / 2;
             var m2 = new THREE.Mesh(new THREE.BoxGeometry(pd.x1 - pd.x0, pd.y1 - pd.y0, c.espessura), mat);
             m2.position.set(c.cx + xm * co, c.cy + ym, c.cz - xm * si); m2.rotation.y = c.rotY;
+            mPd.push(m2);
             addMesh(m2, c.id, c.ifc, mat);
           });
         } else {
           var m = new THREE.Mesh(new THREE.BoxGeometry(c.comprimento, c.altura, c.espessura), mat);
           m.position.set(c.cx, c.cy, c.cz); m.rotation.y = c.rotY;
+          if (c.tipo === 'parede') mPd.push(m);
           addMesh(m, c.id, c.ifc, mat);
         }
         /* NICHO (aceitos[i].nicho, js/bimedit.js): o vão da parede segue furado de lado a lado; o FUNDO do nicho é a laje que fica no lado oposto à
@@ -16069,8 +16253,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           var mN = new THREE.Mesh(new THREE.BoxGeometry(nc.x1 - nc.x0, nc.y1 - nc.y0, nc.fundo), mat);
           /* a abertura é a FRENTE da família (+Z local da parede, sempre); o fundo fica no −Z, qualquer que seja o nome da face (fora/dentro) */
           mN.position.set(c.cx + xn * Math.cos(c.rotY) + zn * Math.sin(c.rotY), c.cy + yn, c.cz - xn * Math.sin(c.rotY) + zn * Math.cos(c.rotY)); mN.rotation.y = c.rotY;
+          mNi.push(mN);
           addMesh(mN, c.id, c.ifc, mat);
         });
+        if (c.tipo === 'parede') {
+          var prU = null; try { prU = paredePrismas(c, vz); } catch (ePr) { prU = null; }
+          var mU = b2r ? (b2r.malhas || []) : mPd.map(function (m9, i9) { return { m: m9, i: i9 }; }), n0U = prU ? prU.length - mNi.length : 0;
+          if (prU && mU.length) paredeContorno(c, prU, mU.concat(mNi.map(function (m9, i9) { var nf = vz.nichos[i9].fundo; return mU[0].w0 != null ? { m: m9, w0: -c.espessura / 2 + nf, w1: -c.espessura / 2 + nf } : { m: m9, i: n0U + i9 }; })));
+        }
         mo.tipos[c.ifc] = (mo.tipos[c.ifc] || 0) + 1;
         var areaL = vz ? vz.areaLiquida : c.area;
         mo.qto[c.id] = b2r ? b2r.qto : { comprimento: c.tipo === 'pilar' ? (c.comprimentoPilar || c.altura) : c.comprimento, area: areaL, volume: vz ? Math.round(areaL * c.espessura * 10000) / 10000 : c.volume, contagem: 1, areaVaos: vz ? vz.areaVaos : 0 };
@@ -16693,6 +16883,52 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     pv.desenhar();
     return true;
   };
+  /* O RETRATO DA PEÇA (24/12/2026, js/retratopeca.js): a imagem de Propriedades, das listas, da biblioteca e dos favoritos é a própria peça, com o
+     material do estilo Realista, seja qual for o estilo que a tela está mostrando. */
+  var RET = { motor: null, mats: {} };
+  /* ⚠ cópia do material, nunca o da cena: a tela pode estar em linha, em cor chapada ou com a textura simples, e vestir o material dela para a foto
+     deixaria a cena com um material no Realista e o resto não */
+  function retratoMat(m, acesa) {
+    var b = m.material, B = texMotor(); if (!b || !b.isMaterial || !b.userData) return b;
+    var t = B && b.userData.tex || null, luz = !!acesa && !b.transparent && /^acr[ií]lico( branco)?$/i.test(String(b.userData.nomeMaterial || '')), k = b.uuid + '|' + (t ? B.chave(t) : '') + (luz ? '|luz' : ''), c = RET.mats[k], nv, ev, g;
+    if (!c) {
+      c = b.clone(); g = b.userData; c.clippingPlanes = null; c.clipIntersection = false;
+      if (luz && c.emissive) { c.emissive.set(0xfff0d8); c.emissiveIntensity = 0.75; }
+      if (/^metal cromado$/i.test(String(g.nomeMaterial || ''))) c.color.multiplyScalar(0.62);   /* contra a parede clara da foto o cromado claro da tela parece plástico branco */
+      c.userData = { tex: t, corLin: g.corLin ? g.corLin.clone() : (b.color ? b.color.clone() : null), corIfc: g.corIfc, acabEnt: g.acabEnt };
+      if (g._fis) { c.userData._fis = Object.assign({}, g._fis); texDespirMat(c); }   /* a da cena já estava vestida: a cópia volta à base antes */
+      RET.mats[k] = c;
+    }
+    if (t && !c.userData.vestida) {
+      nv = TEXR.nivel; ev = TEXR.env; TEXR.nivel = 'realista'; TEXR.env = null;
+      try { if (texVestir(c)) c.userData.vestida = true; } finally { TEXR.nivel = nv; TEXR.env = ev; }
+    }
+    if (t && t.slug && (g = m.geometry) && g.attributes && g.attributes.position)
+      g.setAttribute('uv', new THREE.BufferAttribute(B.uvDeMalha(g.attributes.position.array, g.attributes.normal ? g.attributes.normal.array : null, m.matrix.elements, t.escala, t.asp, [0, 0, 0]), 2));
+    return c;
+  }
+  S._retratoTirar = function (p) {
+    if (S !== Sm || !S.alive || S._ctxPerdido || S._xrActive) return '';
+    if (!RET.motor) RET.motor = window.RetratoPeca.criar({ THREE: THREE, renderer: function () { return renderer; }, malhas: famMalhas, material: retratoMat,
+      ambiente: function () { if (RET.envDe !== renderer) { RET.env = envPara(renderer, COR3D.ESTUDIO.SALA); RET.envDe = renderer; } return RET.env; },   /* a sala do estúdio, refeita se o renderer trocar */
+      luz: luzNum, LUZ: COR3D.ESTUDIO.LUZ, tom: COR3D.instalar(THREE), expo: 0.86 });   /* de perto e de frente para o sol a exposição da tela (1,15) estoura a parede e a maçaneta */
+    var ms = famMalhas(p.av, { x: 0, y: 0, z: 0, rotY: 0, inst: p.inst }), slugs = {};
+    ms.forEach(function (m) { var t = m.material && m.material.userData && m.material.userData.tex; if (t && t.slug) slugs[t.slug] = 1; });
+    /* a textura chega antes da foto: sem esperar, a 1ª porta sairia lisa e assim ficaria na memória */
+    return Promise.all(Object.keys(slugs).map(function (s) { return texCarregar(s, true); })).then(function () {
+      if (S !== Sm || !S.alive || S._ctxPerdido || S._xrActive) return '';
+      return RET.motor.foto(p.av, { w: p.w, h: p.h, inst: p.inst, lado: p.lado, malhas: ms, id: p.id, categoria: p.categoria });
+    });
+  };
+  /* → a imagem, se já existe; senão '' e `cb(imagem)` quando ficar pronta ('' de novo se não deu: quem pediu fica com o ícone) */
+  S._retrato = function (famId, tipoId, o, cb) {
+    var R = window.RetratoPeca, av; if (!R || S._ctxPerdido || S._xrActive) return null;
+    o = o || {}; av = o.av || famAval(famId, tipoId, o.inst || {});
+    if (!av || av.ok === false || !av.solidos || !av.solidos.length) return null;
+    if (!RETRATOS) RETRATOS = R.fila({ fazer: function (p) { return S && S._retratoTirar ? S._retratoTirar(p) : ''; } });
+    var w = o.w || 480, h = o.h || 360, l = o.lado ? (o.lado < 0 ? -1 : 1) : R.ladoDe(av);
+    return RETRATOS.pedir([famId, R.assinatura(av), w, h, l].join('|'), { av: av, w: w, h: h, lado: l, inst: o.inst || {}, id: famId, categoria: (famReg.lista[famId] || {}).categoria }, cb);
+  };
   function editHintSub() {
     var h = { parede: '' + (typeof Icones !== 'undefined' ? Icones.get('bloco', 15) : '') + ' Clique o INÍCIO e o FIM da parede (no modelo ou no chão vazio).',
               laje: '' + (typeof Icones !== 'undefined' ? Icones.get('laje', 15) : '') + ' Clique 2 cantos OPOSTOS do retângulo da laje.',
@@ -16891,9 +17127,39 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      parede e sem passar das pontas. */
   function editParedeDoHit() {
     var h0 = _ultimosHits && _ultimosHits[0]; if (!h0) return null;
-    var m = h0.object; if (!m || m.userData.mid !== 'edit' || m.userData.tipo !== 'IFCWALL') return null;
-    var par = ((edit.estado && edit.estado.caixas) || []).filter(function (c) { return c.id === m.userData.expressID; })[0];
+    var m = h0.object; if (!m || m.userData.mid !== 'edit') return null;
+    var idP = m.userData.tipo === 'IFCWALL' ? m.userData.expressID : null, st = edit.estado || {};
+    /* em cima de uma porta ou janela já colocada, a parede é a dela: o clique responde que o lugar está ocupado, em vez de "clique numa parede" */
+    if (idP == null) { var fh = (st.familias || []).filter(function (f) { return f.id === m.userData.expressID && f.host; })[0]; if (!fh) return null; idP = fh.host.id; }
+    var par = (st.caixas || []).filter(function (c) { return c.id === idP && c.tipo === 'parede'; })[0];
     return par ? { parede: par, ponto: h0.point } : null;
+  }
+  /* A PORTA E A JANELA ANTES DO CLIQUE (24/12/2026): o lugar na parede sai do mesmo motor da planta (js/bimplantamodelar.js vaoEm). A prévia do 3D e o
+     clique leem DAQUI: com contas separadas a peça caía ao lado de onde a prévia a mostrava. null = peça sem vão ou módulo fora do ar */
+  function editVaoDoHit(ph) {
+    var PM = window.BimPlantaModelar; if (!ph || !ph.ponto || !PM || !PM.vaoEm) return null;
+    var alt = canvasEl.clientHeight || 1, q = modelRoot.worldToLocal(ph.ponto.clone()), olho = modelRoot.worldToLocal(camera.position.clone());
+    var mPx = camera.isOrthographicCamera ? (camera.top - camera.bottom) / (camera.zoom || 1) / alt : 2 * camera.position.distanceTo(ph.ponto) * Math.tan(camera.fov * Math.PI / 360) / alt;
+    var v = PM.vaoEm(ph.parede, { x: q.x, z: q.z }, mPx); if (!v) return null;
+    v.frente = (olho.x - v.pose.x) * Math.sin(v.pose.rotY || 0) + (olho.z - v.pose.z) * Math.cos(v.pose.rotY || 0) < 0 ? -1 : 1;
+    return v;
+  }
+  /* os materiais que desenham a parede agora (a malha mesclada, a película e o revestimento, as linhas de contorno) e o da face dela */
+  function editMatsDaParede(id) {
+    var mats = [], face = null;
+    function por(m) { if (m && !Array.isArray(m) && mats.indexOf(m) < 0) mats.push(m); }
+    S.modelos.forEach(function (mo) {
+      if (mo.mid !== 'edit' || !mo.grupo) return;
+      mo.grupo.children.forEach(function (m) {
+        if (!m.isMesh || m.userData.expressID !== id) return;
+        if (!face) face = m.userData.matOrig || m.material;
+        if (m.layers.isEnabled(0)) por(m.material);
+      });
+      var ag = mo._agreg; if (!ag) return;
+      ag.partes.concat(ag.porMat || []).forEach(function (p) { if (p.faixas.some(function (f) { return f.ref && f.ref.userData.expressID === id; })) por(p.malha.material); });
+    });
+    var ar = EST.ar.edit; if (ar && ar.ls) por(ar.ls.material);
+    return { mats: mats, mat: face };
   }
   /* NativBIM ACERVO (E1, 04/12/2026): armar a família SEM alternar (o editarArmar desliga quando a mesma ferramenta já está armada)
      e soltar a peça arrastada do painel no ponto do soltar, pelo MESMO clique de edição (encaixes, pose da prévia, parede hospedeira,
@@ -16927,7 +17193,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var av = famAval(fsel.famId, fsel.tipoId, fsel.inst || {}), lv = av && av.abertura ? av.abertura.largura : 0.8;
       var meia = ph.parede.comprimento / 2 - lv / 2;
       if (meia <= 0) { S._hint('A parede (' + ph.parede.comprimento.toFixed(2).replace('.', ',') + ' m) é mais curta que o vão (' + lv.toFixed(2).replace('.', ',') + ' m).'); return; }
-      var t = Math.max(-meia, Math.min(meia, BimEdit.tNaParede(ph.parede, ph.ponto)));
+      /* no 3D, o lugar da prévia. A planta e o corte já mandam o ponto pronto (e._planta): arredondar de novo aqui tirava a peça do meio do trecho */
+      var v3 = e && !e._planta ? editVaoDoHit(ph) : null;
+      if (v3 && !v3.c.ok) { S._hint(v3.c.erro + ' Nada foi colocado.'); return; }
+      var t = v3 ? v3.c.t : Math.max(-meia, Math.min(meia, BimEdit.tNaParede(ph.parede, ph.ponto)));
       var opH = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, host: { id: ph.parede.id, t: Math.round(t * 1000) / 1000 }, inst: fsel.inst || {} };
       /* MARCADOR AUTOMÁTICO (js/bimmarcaauto.js, 16/12/2026): porta/janela nasce com o identificador da planta aberta — num LOTE com a
          peça, para UM Ctrl+Z tirar as duas (a etiqueta solta ficaria órfã). Sem planta aberta ou com a opção desligada: a peça sozinha. */
@@ -16959,7 +17228,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      a declaração vira null na montagem). Raio-X quebrado com "ghostMat is not a
      function" desde 8c5e1ea — achado pela e2e-bim-estilo-visual (07/10/2026). */
   var famGhostMat = null;
-  function editGhostLimpar() { if (edit.ghost) { scene.remove(edit.ghost); edit.ghost.geometry.dispose(); edit.ghost = null; } }
+  function editGhostLimpar() { if (S._vao3) S._vao3.soltar(); if (edit.ghost) { scene.remove(edit.ghost); edit.ghost.geometry.dispose(); edit.ghost = null; } }
   function editGhostMover(e) {
     if (S._colocar && S._colocar.familia()) { if (edit.ghost) edit.ghost.visible = false; return; }   /* COLOCAÇÃO: a malha real no lugar da caixa ciano */
     var fsel = edit.famSel, fam = fsel && famReg.lista[fsel.famId]; if (!fam) return;
@@ -16967,6 +17236,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var pos = null, rotY = edit.famRot;
     if (fam.hospedagem === 'parede') {
       var ph = raycastEm(e.clientX, e.clientY) ? editParedeDoHit() : null;
+      /* a peça de verdade, com o vão aberto na parede (js/vaoprevia3d.js); devolve o lugar para o rótulo do cursor (js/bimprecisaoui.js) */
+      if (S._vao3 && av.abertura) { var v3 = editVaoDoHit(ph); S._vao3.mover(v3); return { vao: v3 }; }
       if (ph) { var hp = BimEdit.posicaoHospedada(ph.parede, BimEdit.tNaParede(ph.parede, ph.ponto)); pos = hp; rotY = hp.rotY; }
     } else { var pp = editPontoPlano(e.clientX, e.clientY); if (pp) pos = { x: pp.x, y: edit.base, z: pp.z }; }
     if (!pos) { if (edit.ghost) edit.ghost.visible = false; return; }
@@ -16985,6 +17256,13 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   document.addEventListener('keydown', function (ev) {
     if (!edit.on || edit.sub !== 'familia' || ev.key !== ' ') return;
     var t2 = ev.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t2.tagName || '')) return;
+    /* PORTA E JANELA (24/12/2026): a peça hospedada não gira, ela segue a parede. O Espaço dá a volta nas posições (abre para dentro ou para fora, de um lado ou do outro) */
+    var fEsp = edit.famSel && famReg.lista[edit.famSel.famId], PMe = window.BimPlantaModelar;
+    if (fEsp && fEsp.hospedagem === 'parede') {
+      ev.preventDefault();
+      if (PMe && PMe.familiaProxima && PMe.familiaProxima()) S._hint(PMe.familiaTexto()); else S._hint('Esta peça é igual dos dois lados: não há posição para trocar.');
+      return;
+    }
     edit.famRot = (edit.famRot + Math.PI / 2) % (2 * Math.PI); ev.preventDefault();
     S._hint('Girada para ' + Math.round(edit.famRot * 180 / Math.PI) + '°.');
     /* GIRO COM ESPAÇO (14/10/2026, js/bimbarrasnaps.js): o giro atual também na barra de status de baixo */
@@ -17452,7 +17730,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       editPanel.style.display = (window.BimBarraOpcoes && BimBarraOpcoes.substituiPainel && BimBarraOpcoes.substituiPainel()) ? 'none' : 'flex';
       editHintSub(); editSt();
     } else {
-      editTirarProv(); editSoltarSel();
+      editTirarProv(); editSoltarSel(); editGhostLimpar();
       edit.sub = null; editPanel.style.display = 'none';
       canvasEl.style.cursor = ''; S._hint('');
       if (S._prec) S._prec.aoSub(null);
@@ -17799,6 +18077,39 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     famAval: famAval, famMalhas: function (av, inst, mat) { return famMalhas(av, inst, mat); }, familia: function (id) { return famReg.lista[id] || null; },
     planoPonto: editPontoPlano, hint: function (t) { S._hint(t); }
   }) : null;
+  /* PORTA E JANELA ANTES DO CLIQUE, no 3D (24/12/2026, js/vaoprevia3d.js): a peça que vai ficar, com o vão já aberto na parede */
+  S._vao3 = (window.VaoPrevia3d && window.BimPlantaModelar && BimPlantaModelar.vaoEm) ? VaoPrevia3d.montar({
+    THREE: THREE, cena: scene, modelo: modelRoot, renderer: function () { return renderer; }, clipEmUso: function () { return icG3.clipAntes != null; },
+    malhas: function (av, inst) { return famMalhas(av, inst); }, pecasDaParede: editMatsDaParede, arestas: arestasDe,
+    linha: function (peso) {
+      if (!EST.cont && !EST.luz) return null; if (EST.luz) return EST.mat || null;
+      var k = '_vao_' + peso, p = CONT_PESO[peso]; if (!EST[k]) EST[k] = new THREE.LineBasicMaterial({ color: new THREE.Color().setRGB(p[0] / 255, p[1] / 255, p[2] / 255, THREE.LinearSRGBColorSpace), transparent: true, opacity: p[3] / 255, depthWrite: false });
+      return EST[k];
+    },
+    rotulo: function (t) {   /* a cota pequena e clara, como a da planta: a da trena (fundo escuro, 28 px) tampava a porta */
+      var cv = document.createElement('canvas'), g = cv.getContext('2d'), F = '600 40px Arial', w; g.font = F; w = Math.ceil(g.measureText(t).width) + 28; cv.width = w; cv.height = 60;
+      g = cv.getContext('2d'); g.font = F; g.fillStyle = 'rgba(255,255,255,.94)'; g.strokeStyle = '#1a73d9'; g.lineWidth = 3; g.beginPath();
+      if (g.roundRect) g.roundRect(2, 2, w - 4, 56, 12); else g.rect(2, 2, w - 4, 56); g.fill(); g.stroke();
+      g.fillStyle = '#12539c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, w / 2, 32);
+      var tx = texSRGB(new THREE.CanvasTexture(cv)); tx.minFilter = THREE.LinearFilter;
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true, toneMapped: false })); sp.userData._ratio = w / 60; return sp;
+    },
+    /* o mesmo tamanho na tela em qualquer distância: 18 px de altura. A posição é a do MUNDO: o rótulo mora dentro do grupo da peça */
+    reescalar: function (o) {
+      var h = canvasEl.clientHeight || 1, p = o.getWorldPosition(_vaoP), v = camera.isOrthographicCamera ? (camera.top - camera.bottom) / (camera.zoom || 1) : 2 * camera.position.distanceTo(p) * Math.tan(camera.fov * Math.PI / 360);
+      var a = 18 * v / h; o.scale.set(a * o.userData._ratio, a, 1);
+    },
+    /* a cor do que está no pé da porta (laje, piso, terreno), achada por um raio para baixo, uma vez por parede */
+    chao: function (w, pose) {
+      var rr = new THREE.Raycaster(modelRoot.localToWorld(new THREE.Vector3(pose.x, pose.y + 0.3, pose.z)), new THREE.Vector3(0, -1, 0), 0, 0.6); rr.layers.enableAll();
+      var h = rr.intersectObjects(modelRoot.children, true).filter(function (x) { return x.object.isMesh && x.object.userData.expressID !== w.id && visivelParaRaio(x.object) && x.point.y <= modelRoot.localToWorld(new THREE.Vector3(pose.x, pose.y + 0.02, pose.z)).y; })[0];
+      var m = h && (h.object.userData.matOrig || h.object.material); return m && !Array.isArray(m) && m.color ? m.color : null;
+    },
+    sujar: function () { S.sujar(); }
+  }) : null;
+  var _vaoP = new THREE.Vector3();
+  S._tickExtra.push(function () { if (S._vao3 && S._vao3.vivo()) S._vao3.reescalar(); });
+  canvasEl.addEventListener('pointerleave', function () { if (S && S._vao3) S._vao3.limpar(); });
   /* ======================================================================
    * B2 — MODELADOR (prévia `?previa=modelador`, js/bimprevia.js; motor puro
    * js/bimarq.js; tela js/bimarqui.js). 08/10/2026.
@@ -17861,13 +18172,24 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var gJ = new THREE.BufferGeometry(); gJ.setAttribute('position', new THREE.BufferAttribute(P, 3)); gJ.setAttribute('normal', new THREE.BufferAttribute(Nn, 3)); gJ.setIndex(I); gJ.computeBoundingBox();
     return gJ;
   }
-  function b2Geo(poli, furos, z0, z1, mapa) {
+  /* COSTURA e FACES ESCONDIDAS das emendas da parede: a conta está no js/bimuniao3d.js (niveis e tapadas); aqui b2Geo põe um vértice em cada altura da quina e
+     manda as faixas escondidas para o FIM do índice, fora do desenho (nVis).
+     ⚠ As faixas escondidas continuam na geometria: o corte da planta encadeia cada peça como um polígono fechado, e sem elas o polígono abriria. */
+  /* o índice do que vai para a tela (sem as faces escondidas) */
+  function idxNaTela(g) { var a = g.index.array, n = g.userData && g.userData.nVis; return n && n < a.length ? a.subarray(0, n) : a; }
+  function b2Geo(poli, furos, z0, z1, mapa, niveis, tapadas) {
     var V2 = function (q) { return new THREE.Vector2(q[0], q[1]); };
     var cont = poli.map(V2), fur = (furos || []).map(function (f) { return f.map(V2); });
     var todos = poli.concat.apply(poli.slice(), furos || []), nC = poli.length;
     var zt = function (i) { return Array.isArray(z1) ? (i < nC ? z1[i] : z1.reduce(function (s, v) { return s + v; }, 0) / z1.length) : z1; };
-    var pos = [];
+    var pos = [], posE = [];
     function v(i, z) { var w = mapa(todos[i][0], todos[i][1], z); pos.push(w[0], w[1], w[2]); }
+    /* a faixa do lado (i, j) entre duas alturas em cada ponta; `escondida` vai para o fim do índice */
+    function faixa(i, j, bi, bj, ti, tj, escondida) {
+      if (ti - bi < 1e-6 && tj - bj < 1e-6) return;
+      var n = pos.length; v(i, bi); v(j, bj); v(j, tj); v(i, bi); v(j, tj); v(i, ti);
+      if (escondida) posE = posE.concat(pos.splice(n));
+    }
     var tris = [];
     try { tris = THREE.ShapeUtils.triangulateShape(cont, fur); } catch (eT) { tris = []; }
     tris.forEach(function (t) { v(t[0], z0); v(t[2], z0); v(t[1], z0); v(t[0], zt(t[0])); v(t[1], zt(t[1])); v(t[2], zt(t[2])); });
@@ -17876,23 +18198,41 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     aneis.forEach(function (an) {
       for (var k = 0; k < an[1]; k++) {
         var i = an[0] + k, j = an[0] + (k + 1) % an[1];
+        var tp = tapadas && an[0] === 0 ? tapadas(i, j) : null;
+        if (tp && tp.length) {
+          var bi = z0, bj = z0;
+          for (var t9 = 0; t9 < tp.length; t9++) { faixa(i, j, bi, bj, tp[t9][0], tp[t9][0], false); faixa(i, j, tp[t9][0], tp[t9][0], tp[t9][1], tp[t9][2], true); bi = tp[t9][1]; bj = tp[t9][2]; }
+          faixa(i, j, bi, bj, zt(i), zt(j), false);
+          continue;
+        }
+        var ni = niveis && an[0] === 0 ? niveis(i) : null, nj = ni ? niveis(j) : null;
+        if (ni && (ni.length || nj.length)) {   /* o pano com vértices no meio das quinas: em leque a partir do centro (nenhum triângulo sem área) */
+          var volta = [[i, z0], [j, z0]].concat(nj.map(function (y) { return [j, y]; }), [[j, zt(j)], [i, zt(i)]], ni.slice().reverse().map(function (y) { return [i, y]; }));
+          var cen = mapa((todos[i][0] + todos[j][0]) / 2, (todos[i][1] + todos[j][1]) / 2, (z0 * 2 + zt(i) + zt(j)) / 4);
+          volta.forEach(function (a, q9) { var b = volta[(q9 + 1) % volta.length]; if (a[0] === b[0] && Math.abs(a[1] - b[1]) < 1e-6) return; v(a[0], a[1]); v(b[0], b[1]); pos.push(cen[0], cen[1], cen[2]); });
+          continue;
+        }
         v(i, z0); v(j, z0); v(j, zt(j)); v(i, z0); v(j, zt(j)); v(i, zt(i));
       }
     });
-    var g = new THREE.BufferGeometry();
+    var g = new THREE.BufferGeometry(), nVis = pos.length / 3;
+    if (posE.length) pos = pos.concat(posE);
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     var idx = []; for (var q = 0; q < pos.length / 3; q++) idx.push(q);
     g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingBox();
+    if (posE.length) { g.userData.nVis = nVis; g.setDrawRange(0, nVis); }
     return g;
   }
   /* PAREDE EM CAMADAS (js/paredecamadas.js): o material de cada camada. Cor da peça REAL (a chapa ST de cartão claro, a RU de cartão
      verde, a RF de cartão rosa, a cimentícia cinza, a lã amarela, o bloco cerâmico terracota…); o NOME vai para o dicionário dos
      Materiais realistas (js/bimtextura.js), que veste a textura quando a fita liga — reboco rústico, bloco, concreto. Chapa de gesso e
      pintura ficam lisas de propósito (a textura de reboco nelas mentiria o material). */
+  /* ⚠ PAREDE NOVA É BRANCO NEVE (24/12/2026, o RT da RA: "se vier creme, a pessoa vai achar que o projeto vai ficar dessa cor; elas vêm branco neve e depois o
+     usuário pinta"). Tinta e textura não têm cor própria aqui: cor é escolha de quem projeta, na ferramenta Pintar. */
   var PC_MATS = {
     chapisco: [0x8f8b84, 'Chapisco', .97], reboco: [0xcbc5ba, 'Reboco', .95], gesso: [0xf1efe9, 'Gesso liso', .9], massa: [0xf4f2ee, 'Massa corrida', .9],
-    massaAcrilica: [0xf0ece4, 'Massa acrílica', .9], textura: [0xe9e2d4, 'Textura acrílica', .95], pintura: [0xf1eee8, 'Pintura interna', .85],
-    pinturaExt: [0xe9e3d7, 'Pintura acrílica externa', .88], ceramica: [0xeef0f1, 'Revestimento cerâmico', .35], porcelanato: [0xdcd5c8, 'Porcelanato', .3],
+    massaAcrilica: [0xf4f3f0, 'Massa acrílica', .9], textura: [BimCorViva.BRANCO_NEVE, 'Textura acrílica', .95], pintura: [BimCorViva.BRANCO_NEVE, 'Pintura interna', .85],
+    pinturaExt: [BimCorViva.BRANCO_NEVE, 'Pintura acrílica externa', .88], ceramica: [0xeef0f1, 'Revestimento cerâmico', .35], porcelanato: [0xdcd5c8, 'Porcelanato', .3],
     chapaST: [0xeceae3, 'Chapa de gesso ST', .9], chapaRU: [0x93c29d, 'Chapa de gesso RU (verde)', .9], chapaRF: [0xe8a7b0, 'Chapa de gesso RF (rosa)', .9],
     cimenticia: [0xa9aaa5, 'Placa cimentícia', .93], glassmat: [0xd8d3c4, 'Placa de gesso com véu de vidro', .9], osb: [0xc9a063, 'OSB', .9],
     membrana: [0xf3f4f5, 'Membrana hidrófuga', .7], imper: [0x3a3a3a, 'Impermeabilização', .8], la: [0xe6cd6c, 'Lã mineral', 1], madeira: [0xb88a5a, 'Madeira', .85],
@@ -17922,15 +18262,19 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function pcJuntar(ls) {
     if (ls.length === 1) return ls[0];
     var nV = 0, nI = 0; ls.forEach(function (g) { nV += g.attributes.position.count; nI += g.index.count; });
-    var pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), idx = new Uint32Array(nI), oV = 0, oI = 0, i;
+    var pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), idx = new Uint32Array(nI), oV = 0, oI = 0, i, esc = [], nVis = 0;
     ls.forEach(function (g) {
+      var nT = (g.userData && g.userData.nVis) || g.index.count;   /* as faces escondidas de cada faixa (BimUniao3d.tapadas) vão todas para o fim do índice */
       pos.set(g.attributes.position.array, oV * 3); nor.set(g.attributes.normal.array, oV * 3);
-      for (i = 0; i < g.index.count; i++) idx[oI + i] = g.index.array[i] + oV;
-      oV += g.attributes.position.count; oI += g.index.count; g.dispose();
+      for (i = 0; i < nT; i++) idx[oI + i] = g.index.array[i] + oV;
+      for (; i < g.index.count; i++) esc.push(g.index.array[i] + oV);
+      oV += g.attributes.position.count; oI += nT; g.dispose();
     });
+    nVis = oI; idx.set(esc, oI);
     var g0 = new THREE.BufferGeometry();
     g0.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g0.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g0.setIndex(new THREE.BufferAttribute(idx, 1));
     g0.computeBoundingBox();
+    if (esc.length) { g0.userData.nVis = nVis; g0.setDrawRange(0, nVis); }
     return g0;
   }
   /* P2-B — GANCHOS (forro, js/bimforro.js + js/bimforroui.js): o desenho
@@ -18172,14 +18516,21 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
          Vista › Exibir › Camadas das paredes (desligado = a casca de sempre). */
       var pcF = null;
       try { if (!wfQ && window.ParedeCamadas && pcLigado() && ParedeCamadas.ehCamadas(c)) pcF = ParedeCamadas.fatias(c, r.pecas, S._pcPorId || null, true); } catch (ePc) { pcF = null; }
+      var u3M = [];   /* CONTORNO DA PAREDE: { malha, pedaço } ou { malha, faixa da espessura } — paredeContorno */
       if (pcF && pcF.length) {
-        var pcG = {};
+        var pcG = {}, pcW = {}, siW = Math.sin(c.rotY), coW = Math.cos(c.rotY);
+        pcF.forEach(function (fa) { var e = pcW[fa.mat3d] || (pcW[fa.mat3d] = [Infinity, -Infinity]); fa.pts.forEach(function (p) { var wP = (p[0] - c.cx) * siW + (p[1] - c.cz) * coW; if (wP < e[0]) e[0] = wP; if (wP > e[1]) e[1] = wP; }); });
         /* + o REQUADRO dos vãos (o acabamento dobrando no batente, verga e peitoril — só o desenho) */
-        pcF.concat(ParedeCamadas.requadros(c, vz ? vz.aceitos : [])).forEach(function (fa) { if (fa.mat3d === 'ar') return; (pcG[fa.mat3d] = pcG[fa.mat3d] || []).push(b2Geo(fa.pts, null, fa.y0, fa.ytopo, b2Plano)); });
+        var nvC = BimUniao3d.niveis(pcF), tpC = {};
+        pcF.forEach(function (fa) { (tpC[fa.mat3d] = tpC[fa.mat3d] || []).push(fa); });
+        Object.keys(tpC).forEach(function (kT) { tpC[kT] = BimUniao3d.tapadas(tpC[kT]); });   /* só entre faixas do MESMO material: são uma malha só */
+        pcF.forEach(function (fa) { if (fa.mat3d === 'ar') return; (pcG[fa.mat3d] = pcG[fa.mat3d] || []).push(b2Geo(fa.pts, null, fa.y0, fa.ytopo, b2Plano, nvC(fa), tpC[fa.mat3d](fa))); });
+        ParedeCamadas.requadros(c, vz ? vz.aceitos : []).forEach(function (fa) { if (fa.mat3d === 'ar') return; (pcG[fa.mat3d] = pcG[fa.mat3d] || []).push(b2Geo(fa.pts, null, fa.y0, fa.ytopo, b2Plano, nvC(fa))); });
         var pcPrim = null;
         Object.keys(pcG).forEach(function (kC) {
           var mC = pcMat(kC), mPc = new THREE.Mesh(pcJuntar(pcG[kC]), mC);
           mPc.userData.pcCamada = kC;
+          u3M.push({ m: mPc, w0: pcW[kC] ? pcW[kC][0] : 0, w1: pcW[kC] ? pcW[kC][1] : 0 });
           addMesh(mPc, c.id, c.ifc, mC);
           if (!pcPrim) pcPrim = mPc;
         });
@@ -18218,7 +18569,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
           }
         } catch (ePs) { /* sem quadro: as camadas continuam */ }
       } else
-      r.pecas.forEach(function (pc) { var m = new THREE.Mesh(b2Geo(pc.pts, null, pc.y0, pc.ytopo, b2Plano), matCasca); addMesh(m, c.id, c.ifc, matCasca); });
+      { var nvP = BimUniao3d.niveis(r.pecas), tpP = BimUniao3d.tapadas(r.pecas); r.pecas.forEach(function (pc, iP) { var m = new THREE.Mesh(b2Geo(pc.pts, null, pc.y0, pc.ytopo, b2Plano, nvP(pc), tpP(pc)), matCasca); u3M.push({ m: m, i: iP }); addMesh(m, c.id, c.ifc, matCasca); }); }
       if (wfQ && wfQ.ok) {
         /* DESEMPENHO (revisão 20/11/2026): antes era 1 Mesh por peça (uma casa de 30 paredes passava de 2500 malhas e 2500 chamadas de desenho por
            quadro, ESCONDIDAS dentro da casca). Agora as caixas de cada MATERIAL da parede são juntas numa geometria só (madeira, OSB, espaçador): no
@@ -18260,7 +18611,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         });
       }
       me = BimEdit.medidasDe(c, vz ? vz.areaVaos : 0);
-      return { qto: { comprimento: me.comprimento, area: me.area, volume: me.volume, contagem: 1, areaVaos: vz ? vz.areaVaos : 0, areaFora: me.areaFora, areaDentro: me.areaDentro } };
+      return { malhas: u3M, qto: { comprimento: me.comprimento, area: me.area, volume: me.volume, contagem: 1, areaVaos: vz ? vz.areaVaos : 0, areaFora: me.areaFora, areaDentro: me.areaDentro } };
     }
     if (c.tipo === 'laje' && c.contorno) {
       /* CURVA: a aresta em arco vira cordas de 2 mm no desenho (a área é a exata, do motor) */
@@ -21049,7 +21400,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     FOCO.hidroFams = FOCO.on && est.disc === 'hidrossanitario' ? famComPontoHidro() : null;   /* a pia/cuba/equipamento com ponto: fora do fundo, clicável (focoDe) */
     if (FOCO.on && (est.disc === 'hidrossanitario' || est.disc === 'eletrica') && est.esmaecer) { try { construirSisIdx(); } catch (_) {} }
     var fant = focoMarcar();
-    try { estContMat().opacity = (FOCO.on && est.esmaecer) ? 0.3 : 0.55; } catch (_) {}   /* em foco o contorno afina: a cor do tubo é o destaque, não a linha escura */
+    try { estContMat().opacity = (FOCO.on && est.esmaecer) ? 0.4 : 1; } catch (_) {}   /* em foco o contorno afina: a cor do tubo é o destaque, não a linha escura */
     var _tM = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     focoFantasmaMontar(fant);
     FOCO.msMontar = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - _tM) * 10) / 10;   /* A5: custo da remontagem da malha única de fundo */
@@ -23152,7 +23503,15 @@ window.BIM = {
   },
   /* pré-visualização 3D de uma família avaliada num canvas próprio (editor de família) */
   telaDe: function (x, y, z) { return (S && S._telaDe) ? S._telaDe(x, y, z) : null; },
+  vaoPrevia: function () { return S && S._vao3 ? S._vao3.estado() : null; },   /* a porta ou janela antes do clique, no 3D (js/vaoprevia3d.js): e2e e suporte */
   familiaPreview: function (canvas, avaliado) { return (S && S._famPreview) ? S._famPreview(canvas, avaliado) : false; },
+  /* a FOTO da peça (js/retratopeca.js): devolve a imagem se já existe; senão '' e chama cb(imagem), sempre uma vez (com '' quando não dá). o = { w, h, inst, lado, av } */
+  retrato: function (famId, tipoId, o, cb) {
+    var r = (S && S._retrato) ? S._retrato(famId, tipoId, o, cb) : null;
+    if (r === null && cb) setTimeout(function () { cb(''); }, 0);
+    return r || '';
+  },
+  retratos: function () { return RETRATOS ? RETRATOS.estado() : null; },
   // nº de malhas efetivamente visíveis (modelo ligado + mesh visível) — E2E/diagnóstico
   visiveis: function () {
     var v = 0; if (!S) return 0;

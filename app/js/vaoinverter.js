@@ -15,6 +15,11 @@
  *     "mao" só se a GEOMETRIA da família espelha (alguma fórmula usa Sinal_mao) — cópia antiga de obra não espelha e
  *     não ganha a seta; porta de 2 folhas não tem mão.
  *   op(id, acao) → { op:"instancia", id, inst:{ [param]: !valor } } — UMA op: um Ctrl+Z desfaz.
+ *   posicao(fam, av, inst) → { n, de, inst } — O ESPAÇO AO COLOCAR (24/12/2026): em que posição a peça está (1 a 4) e o que
+ *     gravar para ir à próxima. A volta troca UMA coisa por vez: dentro/esquerda → dentro/direita → fora/direita →
+ *     fora/esquerda → de novo (o pedido: "uma vez inverte o sentido, outra vez abre para fora, mais uma inverte abrindo
+ *     para fora"). A posição de agora já diz a próxima (mão igual ao lado: troca a mão; diferente: troca o lado), então não há
+ *     contador para se perder quando a pessoa mexe também na barra. A porta de 2 folhas não tem mão: alterna só o lado.
  * ===================================================================== */
 (function (global) {
   "use strict";
@@ -57,7 +62,17 @@
     return { op: "instancia", id: idInst, inst: o };
   }
 
-  var VaoInverter = { acoes: acoes, op: op, simnao: simnao };
+  function posicao(fam, av, inst) {
+    var L = acoes(fam, av, inst), f = null, m = null, o = {};
+    L.forEach(function (a) { if (a.id === "fora") f = a; else if (a.id === "mao") m = a; });
+    if (!f && !m) return null;
+    var troca = f && m ? (f.valor === m.valor ? m : f) : (f || m);
+    o[troca.param] = !troca.valor;
+    return { n: f && m ? (f.valor ? (m.valor ? 3 : 4) : (m.valor ? 2 : 1)) : (troca.valor ? 2 : 1), de: f && m ? 4 : 2, inst: o, troca: troca.id,
+             fora: f ? f.valor : null, mao: m ? m.valor : null };
+  }
+
+  var VaoInverter = { acoes: acoes, op: op, posicao: posicao, simnao: simnao };
   global.VaoInverter = VaoInverter;
   if (typeof module !== "undefined" && module.exports) module.exports = VaoInverter;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -77,7 +77,7 @@
   /* o padrão da PRIMEIRA vez (o pedido: ortogonal e snaps ligados, 45°, 90° e 180°) */
   function padrao(sub) {
     return { orto: true, inc: PADRAO_INC.slice(), snap: true, tipos: null, grade: true, passo: 0.10,
-             forma: "linha", encadear: true, desloc: 0, raio: 0, linhaLoc: "eixo", lados: 6, virar: false,
+             forma: "linha", encadear: true, desloc: 0, raio: 0, linhaLoc: "eixo", lados: 6, virar: false, mao: false,
              unir: true,   /* UNIÃO (js/bimuniao.js): a parede nova une com as que encontra — ligado por padrão */
              marcar: true };   /* MARCADOR AUTOMÁTICO (js/bimmarcaauto.js, Fase 2): porta e janela nascem com o identificador — ligado por padrão */
   }
@@ -98,7 +98,7 @@
     var ra = num(c.raio, 0); o.raio = ra >= 0 && ra <= 100 ? ra : 0;
     o.linhaLoc = typeof c.linhaLoc === "string" && /^[a-zA-Z]{1,20}$/.test(c.linhaLoc) ? c.linhaLoc : p.linhaLoc;
     var la = Math.round(num(c.lados, p.lados)); o.lados = la >= 3 && la <= 64 ? la : p.lados;
-    o.virar = !!c.virar;
+    o.virar = !!c.virar; o.mao = !!c.mao;
     o.unir = typeof c.unir === "boolean" ? c.unir : p.unir;
     o.marcar = typeof c.marcar === "boolean" ? c.marcar : p.marcar;
     return o;
@@ -436,10 +436,25 @@
     try { ab = b.familiaAbertura ? b.familiaAbertura(fs.famId) : null; } catch (e3) { ab = null; }
     if (!av || !av.valores) return null;
     ab = ab || {};
-    var nP = ab.peitoril || "Peitoril", nA = ab.altura || "Altura", v = av.valores;
+    var v = av.valores;
+    /* ⚠ `abertura` pode trazer uma CONTA em vez do nome de um parâmetro: na porta de giro a altura do vão é "Altura + Batente" (folha mais batente). Procurar
+       por esse texto entre os parâmetros não achava nada, e a barra escondia a altura justamente da porta mais usada (24/12/2026). Nesse caso vale a da FOLHA,
+       que é como a porta é pedida (80 x 210). */
+    var daConta = typeof ab.altura === "string" && !Object.prototype.hasOwnProperty.call(v, ab.altura);
+    var nP = ab.peitoril || "Peitoril", nA = daConta ? "Altura" : (ab.altura || "Altura");
     var temP = Object.prototype.hasOwnProperty.call(v, nP) && fin(+v[nP]), temA = Object.prototype.hasOwnProperty.call(v, nA) && fin(+v[nA]);
     if (!temP && !temA) return null;
-    return { peitoril: temP ? +v[nP] : null, altura: temA ? +v[nA] : null, nomePeitoril: temP ? nP : null };
+    return { peitoril: temP ? +v[nP] : null, altura: temA ? +v[nA] : null, daFolha: temA && daConta, nomePeitoril: temP ? nP : null };
+  };
+
+  /* o nome no começo da barra é o do que vai ser colocado: com a Porta armada ela dizia "Componente" */
+  BimBarraOpcoes._nome = function (sub) {
+    var T = global.BimArqTipos, P = PM(), a = P && P.api ? P.api() : null, t = null, nome = "";
+    if (sub === "familia" && T && T._atual && a) {
+      try { t = a.traco ? a.traco() : null; } catch (e) { t = null; }
+      if (t && t.famSel) (T.ORDEM || []).forEach(function (c) { if (!nome && String(T._atual[c] || "").indexOf(c + ":" + t.famSel.famId + ":") === 0) nome = T.CATS[c].rotulo; });
+    }
+    return nome || this.rotulo(sub);
   };
 
   BimBarraOpcoes._camposB2 = function (sub, c) {
@@ -476,7 +491,7 @@
     var sub = UIst.sub, corpo = el.querySelector('[data-bbo="corpo"]'), slot = el.querySelector('[data-bbo="slot"]');
     el.setAttribute("data-bbo-sub", sub || "");
     if (!sub) { corpo.innerHTML = '<span class="bbo-nome bbo-vazio">Modificar</span>'; this._fecharMenu(); return true; }
-    var c = this.cfg(sub), h = '<span class="bbo-nome">' + esc(this.rotulo(sub)) + "</span>";
+    var c = this.cfg(sub), h = '<span class="bbo-nome">' + esc(this._nome(sub)) + "</span>";
     var b2 = this._camposB2(sub, c);
     var esp = "";
     if (sub === "parede") {
@@ -491,13 +506,15 @@
     }
     if (sub === "familia") {
       var P = PM(), fl = P && P.familiaVira ? P.familiaVira() : null;
-      if (fl) esp += liga("virar", "Abrir para fora", !!fl.valor, "Lado para onde a folha abre (barra de espaço também vira)");
+      if (fl) esp += liga("virar", "Abrir para fora", !!fl.valor, "Lado para onde a folha abre. O Espaço passa pelas quatro posições.");
+      var pf = P && P.familiaPosicao ? P.familiaPosicao() : null;
+      if (pf && pf.mao != null) esp += liga("mao", "Trocar o lado da dobradiça", pf.mao, "A dobradiça (ou o lado em que a folha corre) passa para a outra ponta do vão. O Espaço passa pelas quatro posições.");
       /* PEITORIL E ALTURA (16/12/2026, Fase 1 do plano): ao colocar porta ou janela a barra só mostrava o nível e o lado da folha —
          o peitoril (de instância: cada vão tem o seu) se mudava DEPOIS, em Propriedades, peça a peça. Agora ele vai antes do clique e
          vale para as próximas; a ALTURA é do TIPO (todas as instâncias dele), então aparece só para ler — muda em Editar tipo. */
       var esqV = this._esquadria();
       if (esqV && esqV.peitoril != null) esp += campoNum("fam:peitoril", "Peitoril", fmt(esqV.peitoril), "m", "Peitoril: altura do piso até a base do vão. Vale para as próximas que você colocar (cada uma guarda o seu).", "3.4em");
-      if (esqV && esqV.altura != null) esp += '<span class="bbo-campo bbo-leitura" data-bbo-ler="altura" title="Altura do vão — é do tipo (vale para todas as deste tipo); muda em Propriedades › Editar tipo.">Altura <b>' + esc(fmt(esqV.altura)) + "</b> m</span>";
+      if (esqV && esqV.altura != null) esp += '<span class="bbo-campo bbo-leitura" data-bbo-ler="altura" title="Altura ' + (esqV.daFolha ? "da folha" : "do vão") + ' — é do tipo (vale para todas as deste tipo); muda em Propriedades › Editar tipo.">Altura <b>' + esc(fmt(esqV.altura)) + "</b> m</span>";
       /* MARCADOR AUTOMÁTICO (Fase 2): porta e janela nascem com o identificador (P01, J01) na planta aberta — o mesmo do
          "Identificar todos não identificados" (js/bimanot.js P5), sem precisar passar por ele depois. Ligado por padrão. */
       var MA = global.BimMarcaAuto, catMA = MA && MA.catArmada ? MA.catArmada() : null;
@@ -578,13 +595,14 @@
       var k = b.getAttribute("data-bbo"), sub = UIst.sub; if (!sub) return;
       if (k === "forma") { self.mudar(sub, "forma", b.getAttribute("data-forma")); self._aplicar(sub, "forma"); self.pintar(); return; }
       if (k === "p3") { if (global.BimP3UI && global.BimP3UI.barraClique) global.BimP3UI.barraClique(b.getAttribute("data-p3")); self.pintar(); self._repintarProps(sub); return; }
-      if (k === "orto" || k === "snap" || k === "grade" || k === "encadear" || k === "virar" || k === "unir" || k === "marcar") {
+      if (k === "orto" || k === "snap" || k === "grade" || k === "encadear" || k === "virar" || k === "mao" || k === "unir" || k === "marcar") {
         var c = self.cfg(sub), v = !c[k];
         if (k === "virar") { var P = PM(); if (P && P.familiaVirar) P.familiaVirar(v); }
+        if (k === "mao") { var P3 = PM(); if (P3 && P3.familiaPor) P3.familiaPor({ Mao_direita: v }); }
         self.mudar(sub, k, v); self._aplicar(sub, k); self.pintar();
         status(({ orto: v ? "Ortogonal ligado: o traço anda só nos ângulos dos incrementos." : "Ortogonal desligado: ângulo livre (atraído a ±" + JANELA + "° dos incrementos).",
                   snap: v ? "Snaps ligados." : "Snaps desligados: o ponto fica onde o cursor está.", grade: v ? "Grade ligada." : "Grade desligada.",
-                  encadear: v ? "Encadear ligado: cada parede continua da anterior." : "Encadear desligado.", virar: v ? "A folha abre para fora." : "A folha abre para dentro.",
+                  encadear: v ? "Encadear ligado: cada parede continua da anterior." : "Encadear desligado.", virar: v ? "A folha abre para fora." : "A folha abre para dentro.", mao: "A dobradiça passou para a outra ponta do vão.",
                   unir: v ? "Unir automaticamente: a parede nova une com as que encontra (sem linha no encontro)." : "Unir desligado: a parede nova nasce com a junta separada.",
                   marcar: v ? "Marcador ligado: a próxima porta/janela já nasce identificada na planta." : "Marcador desligado: a peça nasce sem identificador (Anotar › Identificar todos faz depois)." })[k]);
       }

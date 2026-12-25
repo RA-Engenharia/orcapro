@@ -254,6 +254,7 @@
   function BB() { return global.BimBarraOpcoes || null; }
   function Pr() { return global.BimPrecisao || null; }
   function D2() { return global.Bim2D || null; }
+  function Pr3() { var b = B(); try { return b && b.precisao ? b.precisao() : null; } catch (e) { return null; } }
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
   var NS = "http://www.w3.org/2000/svg";
   /* ferramentas que aceitam forma (as lineares e as de contorno) */
@@ -383,6 +384,12 @@
     _ponto: function (id, ev, p, sub) {
       var cur = P(p[0], p[1]), R = Pr(), Bo = BB(), cfg = Bo ? Bo.cfg(sub) : null, base = this._base(sub), tol = this._tol(id, 12);
       var sn = null, lista = [], cic = null;
+      /* PORTA E JANELA: o lugar é na parede (vaoEm), não nos encaixes gerais da planta — o prolongamento de uma parede qualquer puxava o clique para fora
+         do que a prévia mostrava, e a guia e o nome dele ficavam por cima da porta */
+      if (sub === "familia" && this._familiaHospedada()) {
+        var wv = this._alvo(id, "familia", cur), v0 = wv != null ? this.vaoEm(this._paredeDe(wv), cur, 1 / this._escala(id)) : null;
+        return { p: v0 && v0.pose ? P(v0.pose.x, v0.pose.z) : cur, raw: cur, sn: null, tol: tol, base: null, graus: null, dist: 0, travado: false, lista: [], tabIdx: 0, tabN: 0, vao: v0 };
+      }
       if (R && cfg && cfg.snap) {
         var T = {}; (R.TIPOS || []).forEach(function (t) { T[t] = !cfg.tipos || cfg.tipos[t] !== false; }); T.grade = !!cfg.grade && T.grade;
         lista = R.snapTodos(cur, this._geo(id), { tol: tol, tipos: T, ref: base.snap, grade: cfg.grade ? cfg.passo : 0, prefereCentro: !!(R.CENTRO_SUB && R.CENTRO_SUB[sub]) });   /* fundação e pilar: cruzamento de eixos e centro primeiro */
@@ -532,6 +539,7 @@
       this._nivelDaPlanta(d);
       st.id = id;
       var r = this._ponto(id, ev, p, sub);
+      if (r.vao && !r.vao.c.ok) { st.cur = r; this._desenhar(id); status(r.vao.c.erro + " Nada foi colocado."); return true; }
       /* TUBO: perto de um ponto de ligação (louça, caixa, tubo) vale o ponto CRU — o snap e a trava da planta o
          levariam para longe do alvo; a ferramenta de tubo trava e agarra por conta própria (js/biminstui.js) */
       if (sub === "inst" && r.raw && global.BimInstUI && global.BimInstUI.alvoEm && global.BimInstUI.alvoEm(r.raw)) r.p = r.raw;
@@ -759,14 +767,14 @@
         lpD.forEach(function (l) { caminho(l.pts, l.cls, l.fechar); });
       }
       /* porta/janela: a parede sob o cursor e o vão que vai abrir */
-      if (sub === "familia" && r && this._familiaHospedada()) this._desenharVao(id, caminho, r, t);
+      if (sub === "familia" && r && this._familiaHospedada()) this._desenharVao(id, caminho, r, t, el, u);
       if (sub === "familia") this._desenharSetas(id, g, u);
       /* o snap: marcador + guias */
       if (r && r.sn && r.sn.tipo) {
         (r.sn.guias || []).forEach(function (gu) { caminho([gu.a, gu.b], "pm-guia"); });
         this._marcador(el, r.sn.tipo, r.p, 6 * u, g);
       }
-      if (r) { el("line", { x1: r6(r.p.x - 9 * u), y1: r6(r.p.z), x2: r6(r.p.x + 9 * u), y2: r6(r.p.z), "class": "pm-mira" }); el("line", { x1: r6(r.p.x), y1: r6(r.p.z - 9 * u), x2: r6(r.p.x), y2: r6(r.p.z + 9 * u), "class": "pm-mira" }); }
+      if (r && !r.vao) { el("line", { x1: r6(r.p.x - 9 * u), y1: r6(r.p.z), x2: r6(r.p.x + 9 * u), y2: r6(r.p.z), "class": "pm-mira" }); el("line", { x1: r6(r.p.x), y1: r6(r.p.z - 9 * u), x2: r6(r.p.x), y2: r6(r.p.z + 9 * u), "class": "pm-mira" }); }
       if (!(sub === "inst" && t && t.p1 && r && this._tuboCfg())) this._tuboLimpar(c);   /* sem traço em curso: a prévia do tubo sai */
       this._rotulo(id, r);
       this._rotuloSnap(id, r);
@@ -805,6 +813,7 @@
     },
     /* o NOME do encaixe junto ao cursor (tooltip): "Ponto final", a cota quando a peça tem, e o Tab quando há mais de um candidato */
     _textoSnap: function (r) {
+      if (r && r.vao) return this.vaoTexto(r.vao);
       if (!r || !r.sn || !r.sn.tipo) return "";
       var R = Pr(), nome = (R && R.ROTULO && R.ROTULO[r.sn.sub || r.sn.tipo]) || r.sn.tipo;
       if (r.sn.tipo === "extensao") nome = "prolongamento";
@@ -821,38 +830,106 @@
       try { if (global.BimBarraSnaps && global.BimBarraSnaps.mostrarNome && !global.BimBarraSnaps.mostrarNome()) txt = ""; } catch (eN) {}
       if (!txt) { if (el) el.style.display = "none"; return; }
       if (!el) { el = document.createElement("div"); el.className = "pm-snaprot"; el.setAttribute("aria-live", "off"); el.setAttribute("data-pm", "snaprot"); c.tela.appendChild(el); }
-      el.textContent = txt; el.setAttribute("data-tipo", r.sn.tipo);
-      var rc = c.tela.getBoundingClientRect(), e = pos || st.ultEv;
+      el.textContent = txt; el.setAttribute("data-tipo", r.sn ? r.sn.tipo : "vao"); el.classList.toggle("pm-erro", !!(r.vao && !r.vao.c.ok));
+      var rc = c.tela.getBoundingClientRect(), e = pos || st.ultEv, cx = r.vao && r.vao.c.ok ? this._caixaDaPeca(c.svg) : null;
       el.style.display = "";
-      if (e) { el.style.left = (e.x - rc.left + 16) + "px"; el.style.top = (e.y - rc.top + 36) + "px"; }
+      if (cx) { el.style.left = (cx.x1 - rc.left + 10) + "px"; el.style.top = ((cx.y0 + cx.y1) / 2 - rc.top - 11) + "px"; }   /* ao lado da peça: no cursor ele cobria o arco e a cota */
+      else if (e) { el.style.left = (e.x - rc.left + 16) + "px"; el.style.top = (e.y - rc.top + 36) + "px"; }
+    },
+    /* a folha e o arco da prévia (na planta) ou a peça de frente (no corte), em pontos da tela; null = sem folha (a janela) */
+    _caixaDaPeca: function (svg) {
+      var L = svg ? svg.querySelectorAll(".pm-cam [data-pm-frente], .pm-cam .pm-esq-arco, .pm-cam .pm-esq-folha") : [], o = null;
+      Array.prototype.forEach.call(L, function (x) {
+        var b = x.getBoundingClientRect(); if (!(b.width + b.height > 0)) return;
+        o = o ? { x1: Math.max(o.x1, b.right), y0: Math.min(o.y0, b.top), y1: Math.max(o.y1, b.bottom) } : { x1: b.right, y0: b.top, y1: b.bottom };
+      });
+      return o;
     },
     _paredeDe: function (id) {
       var b = B(), est = null; try { est = b.editarEstado().estado; } catch (e) { return null; }
       return ((est && est.caixas) || []).filter(function (c) { return c.id === id && c.tipo === "parede"; })[0] || null;
     },
-    _desenharVao: function (id, caminho, r, t) {
-      var wid = this._alvo(id, "familia", r.raw), w = wid ? this._paredeDe(wid) : null, b = B(); if (!w || !b) return;
+    /* a família da ferramenta (a definição inteira: o símbolo da porta lê o nome e os sólidos) */
+    _familiaDef: function (famId) {
+      try { var l = global.FamiliaUI && global.FamiliaUI.biblioteca ? global.FamiliaUI.biblioteca() : []; for (var i = 0; i < l.length; i++) if (l[i].id === famId) return l[i]; } catch (e) {}
+      return null;
+    },
+    /* a porta ou janela armada, na parede w perto de p: a peça avaliada na espessura da parede e o LUGAR em que o clique a põe (js/bimvaoarr.js
+       colocar). Serve à planta, ao corte e à elevação (js/bimvistamodelar.js) e ao 3D (js/bim.js). null = nada armado ou peça sem vão.
+       ⚠ A espessura da parede entra na avaliação (js/bimedit.js faz o mesmo ao hospedar): sem ela o batente da prévia saía com 15 cm em qualquer parede. */
+    vaoEm: function (w, p, mPorPx) {
+      var b = B(), a = this.api(), t = a ? a.traco() : null, fs = t && t.famSel, VA = global.BimVaoArr, BE = global.BimEdit; if (!w || !p || !b || !fs || !BE) return null;
+      var inst = {}, av = null, est = null, Bo = BB(), cf = Bo ? Bo.cfg("familia") : null; Object.keys(fs.inst || {}).forEach(function (k) { inst[k] = fs.inst[k]; });
+      inst.Espessura_parede = w.espessura;
+      try { av = b.familiaAvaliar(fs.famId, fs.tipoId, inst); est = b.editarEstado().estado; } catch (e) { return null; }
+      if (!av || !av.abertura || !(av.abertura.largura > 0)) return null;
+      var c = VA && VA.colocar ? VA.colocar(est, function (f, tp, i) { return b.familiaAvaliar(f, tp, i); }, { famId: fs.famId, tipoId: fs.tipoId, inst: inst }, w, p,
+        { tol: 8 * (mPorPx || 0), passo: VA.passoDaTela(mPorPx), modos: VA.modos ? VA.modos() : null, livre: !!(cf && cf.snap === false) }) : null;
+      if (!c) {   /* parede curva: o ponto do mouse, preso ao comprimento dela */
+        var meia = w.comprimento / 2 - av.abertura.largura / 2;
+        c = { ok: meia > 0, motivo: meia > 0 ? "" : "naoCabe", erro: meia > 0 ? "" : "A parede é mais curta que o vão de " + fmt(av.abertura.largura) + " m.", t: meia > 0 ? Math.round(Math.max(-meia, Math.min(meia, BE.tNaParede(w, p))) * 1000) / 1000 : 0, esq: null, dir: null, meio: false };
+      }
+      return { w: w, fam: this._familiaDef(fs.famId), av: av, inst: inst, c: c, pose: BE.posicaoHospedada(w, c.t), k: this._chaveArmada() };
+    },
+    _chaveArmada: function () { var a = this.api(), t = a ? a.traco() : null; return t && t.famSel ? JSON.stringify(t.famSel) : ""; },
+    /* o que o rótulo do cursor diz da porta: por que não cabe; ou o meio do trecho e a posição em que o Espaço está */
+    vaoTexto: function (v) {
+      if (!v) return ""; if (!v.c.ok) return v.c.erro;
+      var VI = global.VaoInverter, ps = VI && VI.posicao && v.fam ? VI.posicao(v.fam, v.av, v.inst) : null, t = [];
+      if (v.c.meio) t.push("Meio do trecho");
+      if (ps) t.push("Posição " + ps.n + " de " + ps.de + " · Espaço troca");
+      return t.join(" · ");
+    },
+    /* PORTA E JANELA ANTES DO CLIQUE (24/12/2026, js/vaoprevia.js): a peça como ela vai ficar na planta, na posição que o Espaço escolheu, e o que
+       sobra de cada lado do vão */
+    _desenharVao: function (id, caminho, r, t, el, u) {
+      var w = this._paredeDe(this._alvo(id, "familia", r.raw)), V = global.VaoPrevia, v = r.vao;
+      if (!v || v.k !== this._chaveArmada()) v = r.vao = this.vaoEm(w, r.raw, u);   /* o Espaço e a barra trocam a peça com o mouse parado */
+      st.vao = null; if (!w) return;
       var co = Math.cos(w.rotY), si = Math.sin(w.rotY), hL = w.comprimento / 2, hE = w.espessura / 2;
       function mundo(lx, lz) { return P(w.cx + lx * co + lz * si, w.cz - lx * si + lz * co); }
-      caminho([mundo(-hL, -hE), mundo(hL, -hE), mundo(hL, hE), mundo(-hL, hE)], "pm-hospede", true);
-      var fs = t && t.famSel, av = null; try { av = fs ? b.familiaAvaliar(fs.famId, fs.tipoId, fs.inst || {}) : null; } catch (e) { av = null; }
-      var lv = av && av.abertura && av.abertura.largura > 0 ? av.abertura.largura : 0.8;
-      var tt = (r.raw.x - w.cx) * co - (r.raw.z - w.cz) * si, meia = hL - lv / 2; if (meia <= 0) return;
-      tt = Math.max(-meia, Math.min(meia, tt));
-      caminho([mundo(tt - lv / 2, -hE), mundo(tt + lv / 2, -hE), mundo(tt + lv / 2, hE), mundo(tt - lv / 2, hE)], "pm-vao", true);
-      /* o lado da folha: um traço para o lado em que ela abre */
-      var vp = this.familiaVira(), lado = vp && vp.valor ? 1 : -1, c0 = mundo(tt, lado * (hE + 0.25));
-      caminho([mundo(tt, lado * hE), c0], "pm-folha");
+      if (!w.arco) caminho([mundo(-hL, -hE), mundo(hL, -hE), mundo(hL, hE), mundo(-hL, hE)], "pm-hospede", true);
+      if (!v || !v.pose || !V) return;
+      var d = V.caminhos(V.planta(v.fam, v.av, v.inst, v.pose)), erro = v.c.ok ? "" : " pm-choque"; if (!d) return;
+      st.vao = { parede: w.id, t: v.c.t, esq: v.c.esq, dir: v.c.dir, meio: !!v.c.meio, choque: !v.c.ok };
+      el("path", { d: d.vao, "class": "pm-vao pm-vao-peca" + erro });
+      el("path", { d: d.ombreiras, "class": "pm-ombreira" + erro });
+      [["linha", "pm-esq-linha"], ["vidro", "pm-esq-vidro"], ["corte", "pm-esq-corte"], ["arco", "pm-esq-arco"], ["folha", "pm-esq-folha"], ["ferragem", "pm-esq-ferragem"]].forEach(function (k) {
+        if (d[k[0]]) el("path", { d: d[k[0]], "class": k[1] + erro });
+      });
+      if (v.c.ok && !w.arco) this._cotasVao(el, u, mundo, w, v);
+    },
+    /* o que sobra de parede de cada lado do vão: a cota fica do lado contrário ao da folha, para não cair em cima do arco */
+    _cotasVao: function (el, u, mundo, w, v) {
+      var VI = global.VaoInverter, ps = VI && VI.posicao && v.fam ? VI.posicao(v.fam, v.av, v.inst) : null, lado = ps && ps.fora ? -1 : 1, z = lado * (w.espessura / 2 + 16 * u), tq = 4 * u;
+      function cota(xa, xb) {
+        var d = xb - xa; if (!(d > 0.004)) return;
+        var a = mundo(xa, z), b = mundo(xb, z), a1 = mundo(xa, z - tq), a2 = mundo(xa, z + tq), b1 = mundo(xb, z - tq), b2 = mundo(xb, z + tq), m = mundo((xa + xb) / 2, z + lado * 9 * u);
+        el("path", { d: "M" + r6(a.x) + " " + r6(a.z) + "L" + r6(b.x) + " " + r6(b.z) + "M" + r6(a1.x) + " " + r6(a1.z) + "L" + r6(a2.x) + " " + r6(a2.z) + "M" + r6(b1.x) + " " + r6(b1.z) + "L" + r6(b2.x) + " " + r6(b2.z), "class": "pm-vcota" });
+        var g = -(w.rotY || 0) * 180 / Math.PI; g = ((g % 180) + 180) % 180; if (g > 90 + 1e-6) g -= 180;   /* o texto nunca fica de cabeça para baixo */
+        var tx = el("text", { x: r6(m.x), y: r6(m.z), "font-size": r6(11 * u), "text-anchor": "middle", "dominant-baseline": "central", transform: "rotate(" + r6(g) + " " + r6(m.x) + " " + r6(m.z) + ")", "class": "pm-vcota-tx" });
+        tx.textContent = fmt(d);
+      }
+      if (v.c.esq != null) cota(v.c.x0 - v.c.esq, v.c.x0);
+      if (v.c.dir != null) cota(v.c.x1, v.c.x1 + v.c.dir);
     },
     /* as SETAS de virar das portas já colocadas (com a ferramenta de porta armada) */
+    /* a seta de virar fica do lado CONTRÁRIO ao da etiqueta da esquadria (24/12/2026): ela saía sempre do mesmo lado e cobria o "90×215".
+       A etiqueta foge do arco do giro (js/desenho2d.js lugaresEsquadrias), então a seta cai do lado em que a folha abre. Etiqueta desligada
+       na vista: o lado da folha, que é o mesmo lugar */
+    _ladoDaSeta: function (svg, f, nx, nz, fora) {
+      var c = svg && svg.querySelector ? svg.querySelector('[data-d2-rotulo="esq:' + f.id + '"] circle') : null;
+      if (c) { var s = (+c.getAttribute("cx") - f.x) * nx + (+c.getAttribute("cy") - f.z) * nz; if (isFinite(s) && Math.abs(s) > 1e-6) return s > 0 ? -1 : 1; }
+      return fora ? 1 : -1;
+    },
     _desenharSetas: function (id, g, u) {
       var b = B(), est = null; try { est = b.editarEstado().estado; } catch (e) { return; }
-      var self = this;
+      var self = this, svg = g.ownerSVGElement;
       ((est && est.familias) || []).forEach(function (f) {
         if (!f.host) return;
         var pv = self._paramVirar(f.famId, f.tipoId, f.inst); if (!pv) return;
         var w = self._paredeDe(f.host.id); if (!w) return;
-        var co = Math.cos(w.rotY), si = Math.sin(w.rotY), d = w.espessura / 2 + 14 * u, nx = si, nz = co;
+        var co = Math.cos(w.rotY), si = Math.sin(w.rotY), d = (w.espessura / 2 + 14 * u) * self._ladoDaSeta(svg, f, si, co, pv.valor), nx = si, nz = co;
         var x = f.x + nx * d, z = f.z + nz * d, s = 6 * u;
         var gr = document.createElementNS(NS, "g"); gr.setAttribute("class", "pm-seta"); gr.setAttribute("data-pm-virar", f.id); gr.setAttribute("pointer-events", "all");
         var tt = document.createElementNS(NS, "title"); tt.textContent = "Virar o lado da folha"; gr.appendChild(tt);
@@ -884,6 +961,35 @@
     familiaVira: function () {
       var a = this.api(), t = a ? a.traco() : null, fs = t && t.famSel; if (!fs) return null;
       return this._paramVirar(fs.famId, fs.tipoId, fs.inst);
+    },
+    /* A POSIÇÃO da próxima porta ou janela (js/vaoinverter.js): { n: 1 a 4, de, inst: o que gravar para ir à próxima } ou null */
+    familiaPosicao: function () {
+      var a = this.api(), t = a ? a.traco() : null, fs = t && t.famSel, VI = global.VaoInverter, b = B(); if (!fs || !VI || !VI.posicao || !b) return null;
+      var fam = this._familiaDef(fs.famId), av = null; if (!fam) return null;
+      try { av = b.familiaAvaliar(fs.famId, fs.tipoId, fs.inst || {}); } catch (e) { av = null; }
+      return av ? VI.posicao(fam, av, fs.inst || {}) : null;
+    },
+    /* grava lado e mão na próxima peça, na barra e nas prévias (a planta redesenha com o mouse parado; o 3D, js/bimprecisaoui.js repetir) */
+    familiaPor: function (o) {
+      var a = this.api(); if (!a || !o) return null;
+      a.famInst(o);
+      if (BB()) { if (o.Abre_para_fora != null) BB().mudar("familia", "virar", !!o.Abre_para_fora); if (o.Mao_direita != null) BB().mudar("familia", "mao", !!o.Mao_direita); BB().pintar(); }
+      if (st.id) this._desenhar(st.id);
+      try { if (Pr3() && Pr3().repetir) Pr3().repetir(); } catch (e) {}
+      try { if (global.BimVistaModelar && global.BimVistaModelar.repetir) global.BimVistaModelar.repetir(); } catch (e2) {}
+      return this.familiaPosicao();
+    },
+    /* O ESPAÇO: a próxima das quatro posições (24/12/2026). false = a peça não tem lado nem mão (o Espaço segue para quem o usava) */
+    familiaProxima: function () {
+      var p = this.familiaPosicao(); if (!p) return false;
+      p = this.familiaPor(p.inst);
+      if (p) status(this.familiaTexto(p));
+      return true;
+    },
+    familiaTexto: function (p) {
+      p = p || this.familiaPosicao(); if (!p) return "";
+      var t = []; if (p.fora != null) t.push(p.fora ? "abre para fora" : "abre para dentro"); if (p.mao != null) t.push(p.mao ? "do outro lado" : "deste lado");
+      return "Posição " + p.n + " de " + p.de + ": " + t.join(", ") + ". Espaço troca.";
     },
     familiaVirar: function (v) {
       var a = this.api(), pv = this.familiaVira(); if (!a || !pv) return null;
@@ -1017,6 +1123,8 @@
         return;
       }
       if (ev.key === "Enter" && F && F.sub === sub && (F.pts.length >= 2 || F.picks.length)) { self._formaConcluir(false); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+      /* o Espaço vale na planta, no corte e na elevação (no 3D quem ouve é o js/bim.js, que cai na mesma função) */
+      if (ev.key === " " && sub === "familia" && !ev.ctrlKey && !ev.altKey && !ev.metaKey && (naPlanta || (global.BimVistaModelar && global.BimVistaModelar.naFrente())) && self.familiaProxima()) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
       if (!naPlanta) return;
       if (ev.key === " " && sub === "familia" && self.familiaVira()) { var v = self.familiaVirar(); status("A folha abre para " + (v ? "fora" : "dentro") + " (espaço vira de novo)."); if (BB()) BB().pintar(); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
       if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && /^[0-9.,-]$/.test(ev.key)) {
@@ -1049,7 +1157,11 @@
     aoSub: function (sub) {
       if (st.forma && st.forma.sub !== sub) this._formaLimpar();
       this._fecharDig();
-      if (sub === "familia" && BB()) { var c = BB().cfg("familia"), pv = this.familiaVira(); if (pv && pv.valor !== !!c.virar) { var a = this.api(), o = {}; o[pv.nome] = !!c.virar; if (a) a.famInst(o); } }
+      if (sub === "familia" && BB()) {
+        var c = BB().cfg("familia"), pv = this.familiaVira(), a = this.api(); if (pv && pv.valor !== !!c.virar) { var o = {}; o[pv.nome] = !!c.virar; if (a) a.famInst(o); }
+        var ps = this.familiaPosicao(); if (a && ps && ps.mao != null && ps.mao !== !!c.mao) a.famInst({ Mao_direita: !!c.mao });   /* o lado da dobradiça que a pessoa usou por último */
+      }
+      if (sub !== "familia") st.vao = null;
       var P2 = D2(); if (P2 && P2._cache) Object.keys(P2._cache).forEach(function (k) { var cc = P2._cache[k]; if (!sub && cc && cc.el) { cc.el.removeAttribute("data-pm-ferr"); BimPlantaModelar._limparCamada(k); } });
     },
     aoMudarBarra: function (sub, campo) {
@@ -1061,7 +1173,7 @@
       var F = st.forma;
       return { ativo: this.ativo(), ferramenta: this.ferramenta(), ocupado: this.ocupado(), forma: F ? { sub: F.sub, id: F.f.id, pts: F.pts.length, picks: F.picks.length } : null,
                cursor: st.cur ? { p: st.cur.p, snap: st.cur.sn ? st.cur.sn.tipo : null, graus: st.cur.graus, dist: st.cur.dist, travado: st.cur.travado, tabN: st.cur.tabN || 0, tabIdx: st.cur.tabIdx || 0, y: st.cur.sn && st.cur.sn.y != null ? st.cur.sn.y : null } : null,
-               digitando: !!st.dig, dubl: !!this.desenho().dubl };
+               vao: st.vao || null, digitando: !!st.dig, dubl: !!this.desenho().dubl };
     }
   };
 

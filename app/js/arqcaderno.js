@@ -320,7 +320,9 @@
       function ctr(nome) { var cl = cel[nome]; return x0 + cl.x + cl.w / 2; }
       function celTxt(nome, v, cor) { if (!cel[nome]) return; D.texto(ctr(nome), y + hl / 2, v, T.tabela, { al: "C", meio: true, cor: cor }); }
       celTxt("SIGLA", q.cod); celTxt("QTD", String((q.qtd.novo || 0) + (q.qtd.existente || 0)));
-      celTxt("L x A (cm)", Math.round(q.largura * 100) + " x " + Math.round(q.altura * 100), q.dimPadrao ? VERMELHO : null);
+      var mdQ = q.folha || q;   /* porta: a medida da folha (80 x 210); o vão da parede, com o batente, vai na linha de baixo (24/12/2026) */
+      celTxt("L x A (cm)", Math.round(mdQ.largura * 100) + " x " + Math.round(mdQ.altura * 100), q.dimPadrao ? VERMELHO : null);
+      if (q.folha) D.texto(ctr("L x A (cm)"), y + hl / 2 + 4.6, "vão " + Math.round(q.largura * 100) + " x " + Math.round(q.altura * 100), T.tabela * 0.8, { al: "C" });
       if (cel["PEITORIL"]) celTxt("PEITORIL", String(Math.round(q.peitoril * 100)));
       celTxt("TIPO DE ABERTURA", tp || "informe", tp ? null : VERMELHO);
       celTxt("MATERIAL", txt(q.material) || "informe", txt(q.material) ? null : VERMELHO);
@@ -566,7 +568,11 @@
       pgs.forEach(function (lst, i) { planejar({ id: m[0] + "-" + i, tipo: m[0], titulo: m[1] + (pgs.length > 1 ? " (" + (i + 1) + "/" + pgs.length + ")" : ""), lista: lst, parte: i + 1, partes: pgs.length, ehJanela: m[3] }); });
     });
     /* DETALHAMENTO DE ESQUADRIAS POR ITEM (js/arqcadesquadrias.js): uma folha por sigla P01, J01… do modelo */
-    if (CESQ()) CESQ().itens(d).forEach(function (q) { planejar({ id: "esq-item-" + q.cod, tipo: "esq-item", titulo: "DETALHAMENTO DE ESQUADRIA - " + q.cod, q: q }); });
+    var idsEsq = {};   /* a marca digitada pode ter espaço ou se repetir em duas medidas: cada folha com o próprio id */
+    if (CESQ()) CESQ().itens(d).forEach(function (q) {
+      var idE = "esq-item-" + String(q.cod).replace(/[^A-Za-z0-9]+/g, "-"), nE = idsEsq[idE] = (idsEsq[idE] || 0) + 1;
+      planejar({ id: nE > 1 ? idE + "-" + nE : idE, tipo: "esq-item", titulo: "DETALHAMENTO DE ESQUADRIA - " + q.cod, q: q });
+    });
     /* VISTAS INTERNAS POR AMBIENTE (js/arqcadambientes.js, sobre o motor de elevação interna de js/arqinteriores.js): as paredes de cada ambiente com pé-direito */
     var molhadas = CAMB() ? CAMB().planejarMolhadas(c, pontosDoModelo(modelo, d, pavs, null, c)) : [];
     molhadas.forEach(function (mo) { planejar({ id: mo.id, tipo: "molhada", titulo: mo.tituloPag || ("ÁREA MOLHADA - " + mo.nome), mo: mo }); });

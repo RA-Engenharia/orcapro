@@ -42,7 +42,7 @@
     var p = null;
     if (q.peca) { var pc = PECA[q.peca]; p = pc ? F.daPeca(pc) : null; }
     else if (q.variante) p = F.daPeca({ tipo: txt(q.tipo), variante: q.variante });
-    else if (q.famId) { p = F.daPeca({ familia: q.famId }); if (p && (!mesmaMarca(q.fabricante, p.fabricante) || !mesmoCodigo(q.codigo, p.codigos))) p = null; }
+    else if (q.famId) { p = F.daPeca({ familia: q.famId, codigo: q.codigo }); if (p && (!mesmaMarca(q.fabricante, p.fabricante) || !mesmoCodigo(q.codigo, p.codigos))) p = null; }
     else if (q.tipo && q.material) p = F.daPeca({ material: q.material, tipo: q.tipo });
     if (!p || !p.figura) return null;
     return { src: PASTA + p.figura + "-" + LADO + ".png", figura: p.figura, foto: p.foto, desenho: p.desenho, codigos: p.codigos, titulo: p.titulo, fabricante: p.fabricante, origem: F.origem(p) };

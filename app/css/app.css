@@ -5992,3 +5992,9 @@ button:disabled, [role="button"][aria-disabled="true"] { opacity: .45; cursor: n
 .btn:disabled { opacity: .45; }
 .indisp-balao { position: fixed; z-index: 100000; max-width: 300px; padding: 8px 11px; border: 1px solid var(--linha-forte); border-radius: var(--raio-sm);
   background: var(--surface); color: var(--texto); box-shadow: var(--sombra-lg); font-size: var(--t-peq); line-height: 1.4; text-align: left; pointer-events: none; }
+.indisp-com-acao { pointer-events: auto; }
+/* na cor do texto do balão: ele veste o tema do painel (BIM claro/escuro) ou o do app, e o botão acompanha sem regra por tema */
+.indisp-balao .indisp-ir { display: block; margin: 8px 0 1px; padding: 6px 12px; min-height: 30px; border: 1px solid currentColor; border-radius: var(--raio-sm);
+  background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.indisp-balao .indisp-ir:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.indisp-balao .indisp-ir:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

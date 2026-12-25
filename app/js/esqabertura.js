@@ -13,6 +13,7 @@
  *     da folha desenha ao abrir, w·Σ 2·r·sen(θ/2) (r = distância de cada borda horizontal ao eixo). O eixo no meio da folha
  *     (basculante) e no topo (maxim-ar) saem das fórmulas da própria família (parâmetro Maxim_ar).
  *   GIRO (rotação em eixo vertical, janela/porta de folha): o mesmo cálculo com o eixo vertical (a folha aberta 90° libera o vão da folha).
+ *   VIDRO FIXO (24/12/2026): a família que diz `Vidro_fixo` = sim não abre por natureza: 0 com CERTEZA (o auditor cobra a ventilação do ambiente em vez de só avisar).
  *   Sem parte móvel declarada: 0 e `incerto: true` (pode ser fixa OU importada sem o movimento). Tipo de movimento que não sei medir
  *   (enrolar, gaveta…): 0 e `incerto: true` — conservador na conta, mas o auditor AVISA em vez de reprovar (revisão 21/10/2026).
  *
@@ -85,6 +86,7 @@
     if (!av || av.ok === false) return { area: 0, vao: vao, fracao: 0, metodo: "sem avaliação", detalhe: "família não avaliada: ventilação não contada", fixa: false, incerto: true };
     /* REVISÃO (21/10/2026): família SEM parte móvel declarada não prova que a esquadria é fixa — a importada (.rfa, geometria de malha) e a
        cópia de obra antiga não declaram partes. Conta 0 mas marca INCERTO: o auditor avisa (não reprova) e o lançador não completa às cegas. */
+    if (!partes.length && av.valores && av.valores.Vidro_fixo === true) return { area: 0, vao: vao, fracao: 0, metodo: "fixa", detalhe: "vidro fixo: ilumina, mas não abre — não conta para a ventilação", fixa: true, incerto: false };
     if (!partes.length) return { area: 0, vao: vao, fracao: 0, metodo: "fixa", detalhe: "a família não declara parte móvel (fixa, importada ou sem movimento cadastrado): ventilação não contada — conferir", fixa: true, incerto: true };
     var tr = partes.filter(function (p) { return p.movimento === "translacao" && p.tipo === "correr"; }), rot = partes.filter(function (p) { return p.movimento === "rotacao"; });
     var area = 0, det = [], metodo = [], incerto = false, tratadas = 0;

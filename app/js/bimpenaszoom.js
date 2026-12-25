@@ -30,8 +30,14 @@
 
   var PX_MM_REAL = 96 / 25.4;   /* 1 mm de papel a 100% */
   var PISO_PX = 0.5;
+  /* 24/12/2026 (pedido do RT da RA: "visibilidade melhor"): afastando, TODA pena caía no mesmo meio pixel e a parede sumia no meio das outras linhas; perto, o
+     contorno virava uma barra de 7 px. A pena forte (contorno do que é cortado), a média (folha da porta, esquadria) e a fina têm piso e teto próprios:
+     a parede é sempre a linha mais forte e nenhuma linha fica pesada, na casa inteira ou no detalhe. ⚠ é isso que deixa "Linhas finas" desligado de fábrica */
+  var MM_FORTE = 0.35, MM_MEDIA = 0.2, PISO_FORTE = 1.5, PISO_MEDIA = 0.9, TETO_FORTE = 3, TETO_MEDIA = 1.7, TETO_FINA = 1.1;
+  function pisoDe(mm) { return mm >= MM_FORTE ? PISO_FORTE : mm >= MM_MEDIA ? PISO_MEDIA : PISO_PX; }
   var TETO_FATOR = 2.5;         /* a linha nunca passa de 2,5× a de papel a 100% … */
-  var TETO_PX = 7;              /* … nem de 7 px */
+  var TETO_PX = TETO_FORTE;     /* … nem do teto da pena dela */
+  function tetoDe(mm) { return mm >= MM_FORTE ? TETO_FORTE : mm >= MM_MEDIA ? TETO_MEDIA : TETO_FINA; }
 
   /* px de tela por mm de papel */
   function pxPorMmPapel(pxPorMetro, escala) {
@@ -48,8 +54,8 @@
     b = Math.max(PISO_PX, b);
     var k = (pxMm > 0 ? pxMm : PX_MM_REAL) / PX_MM_REAL;
     var v = b * k;
-    var teto = Math.max(PISO_PX, Math.min(TETO_PX, b * TETO_FATOR));
-    return Math.round(Math.max(PISO_PX, Math.min(teto, v)) * 1000) / 1000;
+    var teto = Math.max(PISO_PX, Math.min(tetoDe(b / PX_MM_REAL + 1e-9), b * TETO_FATOR));
+    return Math.round(Math.max(pisoDe(mm), Math.min(teto, v)) * 1000) / 1000;
   }
 
   /* hachura: passoPx = espaçamento do padrão na tela.

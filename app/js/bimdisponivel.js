@@ -162,6 +162,14 @@
     elevacao: "Não funciona na elevação.", desenho: "Não funciona na vista de desenho.", folha: "Você está numa prancha.", tabela: "Você está numa tabela.",
     delim: "Você está delimitando um revestimento."
   };
+  /* no corte e na elevação, o PORQUÊ (o resumo da tabela RECUSA de js/bimvistaplano.js, que só aparecia depois do clique) */
+  var PORQUE_DE_LADO = {
+    piso: "O contorno da laje se desenha de cima.", "furo-laje": "O furo é um contorno na laje, visto de cima.",
+    eixo: "O eixo é uma linha de referência vista de cima.", escada: "A escada nasce do 1º degrau e da direção da subida, vistos de cima.",
+    "escada-u": "A escada nasce do 1º degrau e da direção da subida, vistos de cima.", rampa: "A rampa nasce do pé e da direção da subida, vistos de cima.",
+    "guarda-corpo": "O guarda-corpo segue um caminho visto de cima.", fundacao: "A fundação se posiciona pelos eixos e pelo pilar, de cima.",
+    forro: "O contorno do forro se desenha de cima."
+  };
   function motivoVista(id, fatos, rotulo) {
     var letras = letrasDe(id), t = fatos.vista;
     if (!letras || !t || !LETRA[t]) return "";
@@ -173,8 +181,24 @@
     if (letras === "3") return (t === "folha" || t === "tabela" ? ONDE[t] + " " : "") + "Só funciona no 3D. Abra a vista 3D.";
     var onde = ONDE[t], usar = " para usar " + (rotulo || "esta ferramenta") + ".";
     if (letras.indexOf("3") < 0) return onde + " Abra uma planta" + (letras.indexOf("C") >= 0 ? ", um corte ou uma elevação" : " ou um corte") + usar;
+    if ((t === "corte" || t === "elevacao") && PORQUE_DE_LADO[id]) onde += " " + PORQUE_DE_LADO[id];
     return onde + " Abra a planta ou o 3D" + usar;
   }
+
+  /* A VISTA QUE RESOLVE, para o botão do balão (js/indisponivel.js): "planta", "3d" ou "". Antes do botão apagado, a Laje no
+     corte abria uma caixa com "Abrir a planta do Térreo"; apagada, sobrava só a frase e a pessoa ia procurar a planta sozinha.
+     "" = a vista não é o problema (falta parede, falta calcular…), ou a saída é outra: concluir a delimitação, escolher a folha. */
+  function destino(id, fatos) {
+    if (!fatos || fatos.vista === "delim" || !motivoVista(id, fatos)) return "";
+    var letras = letrasDe(id);
+    if (letras.indexOf("P") >= 0) return "planta";
+    return letras.indexOf("3") >= 0 ? "3d" : "";
+  }
+  /* comandos que só ARMAM uma ferramenta: nada muda no modelo até o clique na vista. Com eles o botão do balão abre a vista e
+     já deixa a ferramenta na mão. ⚠ Quem age na seleção ou lança peça sozinho (Fixar, Unir telhado, Demolir, Gerar ambientes)
+     fica FORA: rodar junto com a troca de vista mudaria o projeto sem a pessoa ver. */
+  var SO_ARMA = {};
+  "parede porta janela pilar viga trelica piso furo-laje eixo escada escada-u rampa guarda-corpo fundacao".split(" ").forEach(function (id) { SO_ARMA[id] = 1; });
 
   /* `fatos` = { vista, ladoALado, paredes, paredesBloco, … } (fatosDoModelo). Devolve "" ou o motivo. */
   function motivo(id, fatos, rotulo) {
@@ -255,7 +279,7 @@
   }
 
   var BimDisponivel = {
-    motivo: motivo, fatosDoModelo: fatosDoModelo, tipoVista: tipoVista, ids: ids,
+    motivo: motivo, destino: destino, soArma: function (id) { return !!SO_ARMA[id]; }, fatosDoModelo: fatosDoModelo, tipoVista: tipoVista, ids: ids,
     regraVista: letrasDe, regraConteudo: function (id) { return FATO_DE[id] || ""; }
   };
   global.BimDisponivel = BimDisponivel;

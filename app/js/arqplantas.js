@@ -97,7 +97,7 @@
       });
     }
     /* o.semEtiquetasVaos: as folhas de INSTALAÇÃO (luminotécnico, elétrica, hidráulica, pontos) não imprimem "J04 2,00x1,20/0,90" (as etiquetas encavalavam nos pontos; as medidas estão na planta de esquadrias) */
-    if (!o.semEtiquetasVaos) semLugar = semLugar.concat(d.etiquetasVaos(D, M, Lc.vaos, porId(Lc.paredes), { medidas: !!o.esquadrias || modo === "layout" }));
+    if (!o.semEtiquetasVaos) semLugar = semLugar.concat(d.etiquetasVaos(D, M, Lc.vaos, porId(Lc.paredes), { medidas: !!o.esquadrias || modo === "layout", ambientes: Lc.ambientes }));
     if (!o.esquadrias && !(pl && pl.semRotulosAmbiente)) semLugar = semLugar.concat(d.rotulosAmbientes(D, M, Lc.ambientes, { completo: !!o.completo }));
     if (!o.semMuros) d.rotulosMuros(D, M, Lc.muros);   /* por último: o rótulo do muro só entra onde sobrou lugar livre */
     if (beirais.length) {   /* o rótulo do beiral, num trecho livre da linha tracejada */

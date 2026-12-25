@@ -9,7 +9,7 @@
  *   quadroEsquadrias(D, x, y, w, esq)       ESQUADRIAS: código, tipo, dimensão, peitoril, material, quantidade por fase
  *   quadroAcabamentos(D, x, y, w, ambs)     ACABAMENTOS por ambiente: área, piso, rodapé, parede, forro, pé-direito
  *   quadroLuminarias(D, x, y, w, ...)       resumo do forro
- *   detalheEsquadrias(D, x, y, w, esq, o)   elevação 1:25 cotada de cada tipo do quadro de esquadrias (P1, J1…), só com os dados do modelo
+ *   detalheEsquadrias(D, x, y, w, esq, o)   elevação 1:25 cotada de cada tipo do quadro de esquadrias (P01, J01…), só com os dados do modelo
  * O que a lei do município pede e o modelo não traz sai com a palavra "informe" — nunca um número inventado.
  * Teste: tools/ (pranchas de arquitetura)
  * ===================================================================== */
@@ -62,11 +62,14 @@
     if (!L.length) L = [[{ t: "sem divisa no modelo", cor: VERMELHO }, "", "", ""]];
     return tabela(D, x, y, w, "RECUOS (m)", [{ t: "DIVISA", f: 2.6, al: "E" }, { t: "TESTADA", f: 1.4, al: "D" }, { t: "EDIFICAÇÃO", f: 1.6, al: "D" }, { t: "COBERTURA", f: 1.6, al: "D" }], L);
   }
+  /* A MEDIDA DA PORTA NO QUADRO É A DA FOLHA (24/12/2026): 80 x 210, que é como se compra; o vão da parede (90 x 215, com o batente) vai na observação */
+  function medEsq(q) { return q && q.folha ? q.folha : { largura: q.largura, altura: q.altura }; }
+  function vaoEsq(q) { return q && q.folha ? "vão " + Math.round(q.largura * 100) + " x " + Math.round(q.altura * 100) : ""; }
   function quadroEsquadrias(D, x, y, w, esq) {
     var L = arr(esq).map(function (q) {
-      var tot = (q.qtd.novo || 0) + (q.qtd.existente || 0);
-      var obs = q.dimPadrao ? { t: "conferir medida", cor: VERMELHO } : "";
-      return [q.cod, q.tipo === "porta" ? "Porta" : "Janela", txt(q.nome), String(Math.round(q.largura * 100)), String(Math.round(q.altura * 100)), String(Math.round(q.peitoril * 100)),
+      var tot = (q.qtd.novo || 0) + (q.qtd.existente || 0), md = medEsq(q);
+      var obs = q.dimPadrao ? { t: "conferir medida", cor: VERMELHO } : vaoEsq(q);
+      return [q.cod, q.tipo === "porta" ? "Porta" : "Janela", txt(q.nome), String(Math.round(md.largura * 100)), String(Math.round(md.altura * 100)), String(Math.round(q.peitoril * 100)),
         txt(q.material) || { t: "informe", cor: VERMELHO }, String(q.qtd.existente || 0), String(q.qtd.novo || 0), String(q.qtd.demolido || 0), String(tot), obs];
     });
     if (!L.length) L = [[{ t: "sem portas nem janelas no modelo", cor: VERMELHO }, "", "", "", "", "", "", "", "", "", "", ""]];
@@ -96,7 +99,7 @@
     return tabela(D, x, y, w, "QUADRO DE FORROS", [{ t: "AMBIENTE", f: 2.6, al: "E" }, { t: "TIPO", f: 3.4, al: "E" }, { t: "NÍVEL (m)", f: 1.4 }, { t: ["ÁREA", "(m²)"], f: 1.2 }], L);
   }
 
-  /* DETALHE DAS ESQUADRIAS (F1, 14/11/2026 — o padrão do Rogério: "tabelas de portas e janelas com detalhe"): a ELEVAÇÃO de cada tipo do quadro (P1, J1…) em 1:25, cotada,
+  /* DETALHE DAS ESQUADRIAS (F1, 14/11/2026 — o padrão do Rogério: "tabelas de portas e janelas com detalhe"): a ELEVAÇÃO de cada tipo do quadro (P01, J01…) em 1:25, cotada,
      só com o que o modelo traz: largura, altura, peitoril, o nome da família e o material (informe, em vermelho, quando falta). A divisão das folhas vem do NOME da família
      (de correr = duas folhas com a seta do movimento; o resto = uma folha): o modelo não traz ferragem, vidro nem perfil, e o detalhe NÃO inventa. medir: só devolve a altura. */
   function detalheEsquadrias(D, x, y, w, esq, o) {
@@ -135,7 +138,7 @@
     return { w: usada, h: (cy + rowH) - y };
   }
 
-  var ArqQuadros = { quadroAreas: quadroAreas, quadroAreasAmbientes: quadroAreasAmbientes, quadroIndices: quadroIndices, quadroRecuos: quadroRecuos, quadroEsquadrias: quadroEsquadrias, quadroAcabamentos: quadroAcabamentos, quadroForros: quadroForros, detalheEsquadrias: detalheEsquadrias, tabela: tabela };
+  var ArqQuadros = { quadroAreas: quadroAreas, quadroAreasAmbientes: quadroAreasAmbientes, quadroIndices: quadroIndices, quadroRecuos: quadroRecuos, quadroEsquadrias: quadroEsquadrias, medEsq: medEsq, vaoEsq: vaoEsq, quadroAcabamentos: quadroAcabamentos, quadroForros: quadroForros, detalheEsquadrias: detalheEsquadrias, tabela: tabela };
   global.ArqQuadros = ArqQuadros;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqQuadros;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

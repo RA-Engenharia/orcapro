@@ -381,6 +381,21 @@ html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :i
 /* os botões comuns: o fundo da janela, borda que se vê (3:1) */
 html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) .btn:not(.primary):not(.success):not(.danger):not(.ghost) { background: var(--surface-3); border-color: #69727d; color: var(--texto); }
 html:has(body.bim-app .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"]) :is(body > .modal-bg, body > .jn-janela) .btn:not(.primary):not(.success):not(.danger):hover { background: var(--rv-hover); }
+/* ---- o PAINEL DA DIREITA (#bim-drawer: biblioteca de famílias, análises…) no BIM escuro (24/12/2026)
+   Ele é pintado pelos tokens do APP. Com o app claro e o BIM escuro ficava branco, e dentro dele a biblioteca (cartões pelos tokens da casca) saía com o
+   NOME da família escuro sobre cartão escuro: ninguém lia. O mesmo remédio das janelas acima, na paleta navy da casca (é um painel dela, não uma janela). */
+html .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] #bim-drawer {
+  color-scheme: dark; color: var(--rv-painel-tx);
+  --bg: #0b1422; --surface: #132034; --surface-2: #192941; --surface-3: #20334f; --card-bg: #192941; --faixa-sub: #17263c; --tot-fundo: #1c3356;
+  --linha: #2b3f5a; --linha-forte: #56759c; --texto: #f3f7fc; --texto-fraco: #b9c8da; --aco: #5aaeff; --aco-claro: #8cc4ee;
+  --tinta-ok: rgba(31, 191, 100, .16); --tinta-aviso: rgba(255, 210, 26, .14); --tinta-alerta: rgba(255, 143, 128, .16); --tinta-aco: rgba(90, 174, 255, .16);
+  --sombra-sm: 0 1px 2px rgba(0, 0, 0, .35); --sombra: 0 1px 3px rgba(0, 0, 0, .4), 0 4px 12px rgba(0, 0, 0, .3); --realce: inset 0 1px 0 rgba(255, 255, 255, .05);
+  --anel: 0 0 0 3px rgba(90, 174, 255, .3);
+  --seta-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23b9c8da' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] #bim-drawer select:not(.cell) { background-image: var(--seta-select); }
+html .bim-revit:not(.bim-pele-revit)[data-rv-tema="escuro"] #bim-drawer a:not(.btn) { color: #8cc4ee; }
+
 /* no BIM claro o botão principal também fica liso (o mesmo grafite; o medidor e o leitor de contraste não leem gradiente) */
 html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):not([data-rv-tema="escuro"])) :is(body > .modal-bg, body > .jn-janela) :is(.btn.primary, .btn.ghost.primary) { background: #20252c; border-color: #20252c; color: #ffffff; }
 /* link das janelas no BIM claro: o azul RA (ação), não o azul-padrão do navegador (#0000ee); 5,7:1 até na linha selecionada (#e1ecf6) */
@@ -404,10 +419,10 @@ html:not([data-tema="dark"]):has(body.bim-app .bim-revit:not(.bim-pele-revit):no
    escuro o papel e a tinta passam a ser os do tema; o cheio "sólido" (cinza claro) vira cinza escuro e o "imper"/"aço" (quase
    preto) vira tinta, para continuar se lendo sobre o papel escuro. */
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern rect { fill: var(--d2-papel); }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern :is(line, path) { stroke: var(--d2-tinta); }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle:not([fill="none"]) { fill: var(--d2-tinta); }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle[fill="none"] { stroke: var(--d2-tinta); }
-.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(.d2-wf-camada, .d2-wf-linha) { stroke: var(--d2-tinta); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern :is(line, path) { stroke: var(--d2-hach); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle:not([fill="none"]) { fill: var(--d2-hach); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle[fill="none"] { stroke: var(--d2-hach); }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(.d2-wf-cad .d2-wf-camada, .d2-wf-linha) { stroke: var(--d2-tinta); }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf-camada:is([data-hach="vazio"]) { fill: var(--d2-papel); }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf-camada:is([data-hach="solido"]) { fill: #3a3d42; }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d .d2-wf-camada:is([data-hach="imper"], [data-hach="aco"]) { fill: var(--d2-fraco); }
@@ -710,6 +725,9 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bfv-gal :is(.bfv-card, 
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bfv-gal .bfv-mini {
   display: flex; align-items: center; justify-content: center; height: 46px; border-radius: 3px; background: var(--rv-tela-2); color: var(--ic-tinta); overflow: hidden; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bfv-gal .bfv-mini :is(svg, img) { max-width: 100%; max-height: 44px; display: block; }
+/* com a foto da peça (js/retratopeca.js) o cartão cresce: em 46 px a porta ficava do tamanho de um ícone */
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bfv-gal .bfv-mini.bfv-mini-foto { height: 88px; background: #dcdfe1; }
+html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bfv-gal .bfv-mini.bfv-mini-foto img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bfv-gal .bfv-nome {
   font-size: var(--bim-f-12, 12px); font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bfv-gal .bfv-det { font-size: var(--bim-f-11, 11px); color: var(--rv-tx-fraco); font-variant-numeric: tabular-nums; }

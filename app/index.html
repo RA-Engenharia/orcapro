@@ -709,6 +709,7 @@
   <script src="js/bimgirar90.js"></script>   <!-- girar 90° a peça solta selecionada (Espaço, aba contextual, clique direito) -->
   <script src="js/familiaspiscina.js"></script>   <!-- piscina de fibra, casa de máquinas e pele de vidro recolhível (lidas pelo familiasra.js) -->
   <script src="js/guardacorpo.js"></script>   <!-- GUARDA-CORPO pela NBR 14718:2019: valores da norma, cargas, preço, auditoria (lida pelas famílias e pelo auditor de esquadrias) -->
+  <script src="js/familiasesq.js"></script>   <!-- AS PORTAS E JANELAS MAIS USADAS (24/12/2026): lisa, frisada, almofadada, pivotante, alumínio, temperado, corta-fogo, veneziana, persiana, maxim-ar… (somadas pelo familiasra.js) -->
   <script src="js/familiasra.js"></script>
   <script src="js/familiasguarda.js"></script>   <!-- … a família paramétrica ra-guarda-corpo -->
   <script src="js/familiasinc.js"></script>   <!-- … INCÊNDIO: placa de sinalização, luminária de emergência e extintor (IT 15, 13 e 16 do CBMMG), com preço -->
@@ -1091,6 +1092,9 @@
   <template data-grupo="bim">
   <!-- PORTA: o símbolo de abertura na planta (folha aberta + arco do giro) — motor puro -->
   <script src="js/simboloporta.js"></script>
+  <script src="js/bimuniao3d.js"></script>   <!-- CONTORNO DA PAREDE NO 3D (24/12/2026): as linhas saem da parede inteira (canto, vão, topo), não de cada pedaço em volta da porta e da janela (motor puro) -->
+  <script src="js/esquadriareal.js"></script>   <!-- PORTA E JANELA DE VERDADE (24/12/2026): batente com encosto, guarnição, folha, dobradiça, maçaneta, perfil de alumínio, borracha, vidro e peitoril — só o desenho; vão, orçamento e IFC seguem nos sólidos da família -->
+  <script src="js/esquadriamodelos.js"></script>   <!-- o desenho dos modelos mais usados (js/familiasesq.js), na mesma tabela de peças do esquadriareal.js -->
   <script src="js/desenho2d.js"></script>
   <!-- FLUIDEZ (25/10/2026): assinatura barata da cena, memória por assinatura e a fila de segundo plano das vistas 2D — motor puro -->
   <script src="js/bimfluidez.js"></script>
@@ -1415,6 +1419,9 @@
   <!-- PRECISÃO na barra de baixo (14/10/2026): Snap (F3) e Orto (F8) — um estado só (js/bimbarraopcoes.js), para toda ferramenta de criar -->
   <script src="js/bimbarrasnaps.js"></script>
   <script src="js/bimtuboprevia.js"></script>   <!-- PRÉVIA REAL DO TUBO (16/11/2026): largura do DE, cor do sistema, joelho/tê previstos (motor puro) -->
+  <script src="js/retratopeca.js"></script>   <!-- O RETRATO DA PEÇA: Propriedades, listas, biblioteca e favoritos mostram a própria peça renderizada (24/12/2026) -->
+  <script src="js/vaoprevia3d.js"></script>   <!-- A MESMA PRÉVIA NO 3D: a peça que vai ficar, com o vão já aberto na parede (24/12/2026) -->
+  <script src="js/vaoprevia.js"></script>   <!-- PORTA E JANELA ANTES DO CLIQUE: o desenho da peça na planta, no corte e na elevação ao passar o mouse na parede (24/12/2026) -->
   <script src="js/bimplantamodelar.js"></script>
   <!-- MODELAR EM QUALQUER VISTA (23/10/2026): o plano de cada vista (planta, corte, elevação, 3D) e a matriz comando × vista — motor puro; a tela de modelar no corte e na elevação -->
   <script src="js/bimvistaplano.js"></script>
@@ -1622,6 +1629,7 @@
   <script src="js/bimcorescat.js"></script>
   <!-- FUNDO E GRADE DO 3D (27/10/2026): Padrão | Branco | Preto e grade liga/desliga, guardados por pessoa e aparelho — motor puro em js/bimfundo.js, aplicado em js/bim.js -->
   <script src="js/bimfundo.js"></script>
+  <script src="js/bimcorviva.js"></script>   <!-- LUZ E COR DO 3D (24/12/2026): ambiente neutro e curva de tom que devolve a cor cadastrada (a parede creme saía cinza) -->
   <!-- DISCIPLINA ATIVA E VISIBILIDADE POR CATEGORIA (13/11/2026): a disciplina em foco esmaece e trava as outras; categoria liga/desliga com transparência — motor puro em js/bimfoco.js, tela em js/bimfocoui.js, aplicado em js/bim.js -->
   <script src="js/bimfoco.js"></script>
   <script src="js/bimfocoui.js"></script>

@@ -204,7 +204,7 @@
   var NOME_EDITOR = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo" };
   /* os nomes de material que o próprio editor já usa (js/bim.js, EST_NOMES_EDITOR) e as cores dele */
   var MAT_EDITOR = { parede: "Alvenaria", laje: "Laje de concreto", pilar: "Concreto armado", viga: "Concreto armado", cobertura: "Telha cerâmica", escada: "Concreto armado", guarda: "Aço" };
-  var COR_MAT = { "alvenaria": 0xd8cfc0, "laje de concreto": 0x9aa7b4, "concreto armado": 0x7fa7d4, "telha cerâmica": 0xa65a3a, "concreto": 0xa9b0b8,
+  var COR_MAT = { "alvenaria": 0xfbfbfb /* branco neve, o padrão da parede no 3D (js/bimcorviva.js BRANCO_NEVE) */, "laje de concreto": 0xb7b7b4 /* o cinza de fábrica da laje no 3D (js/bimcorviva.js CONCRETO) */, "concreto armado": 0xa2a4a3 /* pilar e viga: js/bimcorviva.js CONCRETO_ARMADO */, "telha cerâmica": 0xa65a3a, "concreto": 0xa9b0b8,
                   "madeira": 0xb88a5a, "madeira serrada": 0xb88a5a, "vidro": 0x9fd3f0, "alumínio": 0xc9ced6, "aço": 0x8a8f96, "metal": 0x8a8f96 };
   /* B5 (js/biminst.js): sistema → IfcDistributionSystemEnum; peça → PredefinedType */
   var SISTEMA_IFC = { agua_fria: "DOMESTICCOLDWATER", agua_quente: "DOMESTICHOTWATER", esgoto: "SEWAGE", ventilacao: "VENT", pluvial: "STORMWATER", eletrica: "ELECTRICAL", ar: "AIRCONDITIONING", bandeja: "ELECTRICAL" };   /* P12: eletrocalha */

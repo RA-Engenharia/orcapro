@@ -91,6 +91,23 @@
 .pm-hospede { fill: var(--d2-sel); fill-opacity: .08; stroke: var(--d2-sel); stroke-width: 1.5; }
 .pm-vao { fill: var(--d2-papel); stroke: var(--d2-sel); stroke-width: 2; }
 .pm-folha { fill: none; stroke: var(--d2-sel); stroke-width: 2; }
+/* PORTA E JANELA ANTES DO CLIQUE (24/12/2026, js/vaoprevia.js): a peça como vai ficar. O vão perde o contorno (na planta pronta não há linha
+   fechando a porta), as ombreiras e a folha são as linhas fortes, o arco e a ferragem as finas. Em cima de outro vão, tudo em vermelho. */
+.pm-vao-peca { stroke: none; }
+.pm-ombreira { fill: none; stroke: var(--d2-sel); stroke-width: 2.4; stroke-linecap: square; }
+.pm-esq-corte { fill: var(--d2-papel); stroke: var(--d2-sel); stroke-width: 1.5; stroke-linejoin: round; }
+.pm-esq-vidro { fill: var(--d2-sel); fill-opacity: .35; stroke: var(--d2-sel); stroke-width: 1; }
+.pm-esq-folha { fill: var(--d2-papel); stroke: var(--d2-sel); stroke-width: 1.8; stroke-linejoin: round; }
+.pm-esq-ferragem { fill: var(--d2-sel); stroke: none; }
+.pm-esq-arco { fill: none; stroke: var(--d2-sel); stroke-width: 1.1; }
+.pm-esq-linha { fill: none; stroke: var(--d2-sel); stroke-width: 1; }
+.pm-esq-frente { fill: var(--d2-papel); stroke: none; }
+.pm-esq-frente-vidro { fill: var(--d2-sel); fill-opacity: .22; stroke: none; }
+.pm-esq-quina { fill: none; stroke: var(--d2-sel); stroke-width: 1; }
+.pm-vcota { fill: none; stroke: var(--d2-sel); stroke-width: 1; }
+.pm-vcota-tx { fill: var(--d2-sel); font-family: inherit; font-weight: 600; letter-spacing: 0; word-spacing: 0; paint-order: stroke; stroke: var(--d2-papel); stroke-width: 3px; stroke-linejoin: round; }
+.pm-choque { stroke: var(--vermelho); }
+.pm-esq-ferragem.pm-choque { fill: var(--vermelho); }
 .pm-seta { cursor: pointer; }
 .pm-seta-fundo { fill: var(--d2-papel); stroke: var(--d2-sel); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .pm-seta path { fill: none; stroke: var(--d2-sel); stroke-width: 1.6; }
@@ -169,4 +186,5 @@
   position: absolute; z-index: 7; padding: 2px 6px; border: 1px solid var(--d2-sel); border-radius: 3px; pointer-events: none;
   background: var(--d2-papel); color: var(--d2-tinta); font-size: var(--t-micro); white-space: nowrap;
 }
+.pm-snaprot.pm-erro { border-color: var(--vermelho); color: var(--vermelho); font-weight: 600; }
 .pm-snap-glifo { fill: none; stroke: var(--d2-sel); }

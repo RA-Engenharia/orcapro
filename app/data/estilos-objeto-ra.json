@@ -117,6 +117,12 @@
    "tipo": "solido",
    "cor": "#cfd3d8"
   },
+  "branco": {
+   "nome": "Branco (liso)",
+   "tipo": "solido",
+   "cor": "#ffffff",
+   "nota": "peça pequena em corte (batente, guarnição): o veio da madeira é maior que a peça e virava mancha preta"
+  },
   "concreto": {
    "nome": "Concreto",
    "tipo": "padrao",
@@ -2316,7 +2322,7 @@
    "penaCorte": 4,
    "cor": "#000000",
    "padraoLinha": "continua",
-   "preenchimento": "madeira",
+   "preenchimento": "branco",
    "material": "Madeira",
    "disciplina": "arquitetura",
    "ifc": [

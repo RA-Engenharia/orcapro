@@ -45,7 +45,7 @@
   var COMPONENTE = ["mobiliario", "loucas", "cozinha", "banho", "lazer", "luminaria", "paisagismo", "equipamento", "generico", "guarda_corpo"];
   /* o que a receita pode ter, e de que tipo (o resto é jogado fora) */
   var CAMPOS = { ferr: "id", nome: "txt", tipoParede: "id", tipoLaje: "id", famId: "id", tipoId: "id", cat: "id", material: "id",
-                 linhaLoc: "id", lajeModo: "id", encadear: "bool", unir: "bool", virar: "bool", desloc: "num", raio: "num", peitoril: "num", giro: "num" };
+                 linhaLoc: "id", lajeModo: "id", encadear: "bool", unir: "bool", virar: "bool", mao: "bool", desloc: "num", raio: "num", peitoril: "num", giro: "num" };
   var RE_ID = /^[A-Za-z0-9_:.\-]{1,80}$/;
 
   function txt(v) { return v == null ? "" : String(v); }
@@ -85,7 +85,8 @@
   /* a assinatura: duas receitas iguais (fora o nome) têm a mesma — é o que impede o recente repetido */
   function assinatura(r) {
     var s = sanear(r); if (!s) return "";
-    var ks = Object.keys(s).filter(function (k) { return k !== "nome"; }).sort();
+    /* "dobradiça deste lado" é o padrão e vale o mesmo que não dizer: sem isto o recente gravado antes de existir o campo apareceria duas vezes */
+    var ks = Object.keys(s).filter(function (k) { return k !== "nome" && !(k === "mao" && !s.mao); }).sort();
     return ks.map(function (k) {
       var v = s[k];
       if (k === "perfil") v = Object.keys(v).sort().map(function (q) { return q + "=" + v[q]; }).join(",");
@@ -194,6 +195,7 @@
     if (fin(r.desloc) && r.desloc) L.push("desloc. " + n2(r.desloc) + " m");
     if (fin(r.giro) && r.giro) L.push("giro " + String(r.giro).replace(".", ",") + "°");
     if (r.virar) L.push("abre para fora");
+    if (r.mao) L.push("dobradiça do outro lado");
     return L.join(" · ");
   }
   /* a MINIATURA do tipo: SVG 64 × 44 nas duas tintas do BIM (js/icones.js v2), traço de 1. A neutra é currentColor (o cartão

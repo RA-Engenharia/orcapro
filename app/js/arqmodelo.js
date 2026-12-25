@@ -3,7 +3,7 @@
  * (motor PURO, ES5, Node-testável). Nada é desenhado aqui: só se lê o estado do
  * BimEdit.aplicar e se devolve DADOS planos (polígonos em [x, z], metros).
  *
- *   ArqModelo.extrair({ estado, avaliarFam }, opcoes) → {
+ *   ArqModelo.extrair({ estado, avaliarFam, categoriaFam?, codigosEsq? }, opcoes) → {
  *     lista, fase, faseado,                       as fases do projeto e a fase de "agora"
  *     paredes[], lajes[], pilares[], ambientes[], vaos[], moveis[], luminarias[],
  *     telhados[], forros[], terreno{ divisa, subregioes[], componentes[], norte },
@@ -23,6 +23,8 @@
  *   · AMBIENTE herda o status da LAJE que o cobre; sem laje, a marca de fase dele; sem marca, "novo".
  *   · VÃO (porta/janela): tamanho = abertura da família; sem família avaliada, 0,80 × 2,10 (porta) e
  *     1,20 × 1,00 com peitoril 1,10 (janela) — marcado `dimPadrao` para sair no quadro como "conferir".
+ *     `folha` = { largura, altura } da porta quando o vão é maior que ela (o batente): é a medida que o quadro e a etiqueta escrevem.
+ *     `cod` (P01, J01) vem de js/bimconstruirdemolir.js codigos: a mesma sigla da planta da tela e do campo Marca.
  *   · PAVIMENTO: as bases distintas das paredes (agrupadas a 0,30 m), do mais baixo para o mais alto.
  * Teste: tools/ (índices das pranchas de arquitetura)
  * ===================================================================== */
@@ -36,6 +38,7 @@
   }
   function GEO() { return dep("ArqGeo", "./arqgeo.js"); }
   function BF() { return dep("BimFases", "./bimfases.js"); }
+  function CD() { return dep("BimConstruirDemolir", "./bimconstruirdemolir.js"); }
   function FR() { return dep("FamiliasRA", "./familiasra.js"); }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function txt(v) { return v == null ? "" : String(v); }
@@ -366,21 +369,24 @@
 
     /* ---- famílias: vãos, móveis, luminárias */
     out.vaos = []; out.moveis = []; out.luminarias = []; out.eletricos = [];
-    var parPorId = {}; out.paredes.forEach(function (w) { parPorId[w.id] = w; });
+    var parPorId = {}, soltas = []; out.paredes.forEach(function (w) { parPorId[w.id] = w; });
     arr(est.familias).forEach(function (f) {
       if (!f || f.id == null) return;
       var st = S.de(f); if (!VIVOS[st]) return;
       var cat = categoriaFam(f.famId), av = null;
       try { av = typeof aval === "function" ? aval(f.famId, f.tipoId, f.inst) : null; } catch (e) { av = null; }
+      if (!f.host && (cat === "porta" || cat === "janela")) soltas.push({ id: String(f.id), nome: nomeFam(f.famId, av) });   /* a pele de vidro entre pilares: desenha-se na planta como peça, sem vão */
       if (f.host && (cat === "porta" || cat === "janela")) {
         var par = parPorId[String(f.host.id)];
         if (!par) { avisos.push("Vão " + f.id + ": a parede " + f.host.id + " não está na fase de agora."); return; }
         var ab = av && av.abertura, dp = DIM_PADRAO[cat], padrao = !(ab && ab.largura > 0);
         var larg = padrao ? dp.largura : ab.largura, alt = padrao ? dp.altura : ab.altura, peit = padrao ? dp.peitoril : num(ab.peitoril, 0);
         if (padrao) avisos.push("Vão " + f.id + " (" + f.famId + "): sem dimensão avaliada, usei " + larg + " x " + alt + " m (conferir).");
-        var ins = f.inst || {}, ab2 = ins.Abre_para_fora === true || ins.Abre_para_fora === "true";
+        var ins = f.inst || {}, ab2 = ins.Abre_para_fora === true || ins.Abre_para_fora === "true", fo = null;
+        try { fo = !padrao && CD() && CD().medidaFolha ? CD().medidaFolha(cat, av, larg, alt) : null; } catch (eFo) { fo = null; }
+        var matE = ""; try { matE = CD() && CD().materialDe ? CD().materialDe(av, ins) : ""; } catch (eMt) { matE = ""; }   /* o da peça do modelo, como no quadro da tela; sem ele, "informe" */
         out.vaos.push({ id: String(f.id), tipo: cat, famId: f.famId, tipoId: txt(f.tipoId), nome: nomeFam(f.famId, av), parede: String(f.host.id), x: num(f.x, 0), z: num(f.z, 0), rotY: num(f.rotY, par.rotY),
-          largura: r4(larg), altura: r4(alt), peitoril: r4(peit), dimPadrao: padrao, abreFora: ab2, abreForaDef: ins.Abre_para_fora !== undefined && ins.Abre_para_fora !== null && ins.Abre_para_fora !== "", maoDireita: ins.Mao_direita === true || ins.Mao_direita === "true", status: st, pav: par.pav, material: txt(ins.Material_folha || ins.Material_marco || (ins.$tipo && (ins.$tipo.Material_folha || ins.$tipo.Material_marco)) || ""),   /* o valor do TIPO do projeto (inst.$tipo, js/familia.js) também é o material da peça */ marca: txt(f.marca),
+          largura: r4(larg), altura: r4(alt), peitoril: r4(peit), folha: fo ? { largura: r4(fo.larg), altura: r4(fo.alt) } : null, dimPadrao: padrao, abreFora: ab2, abreForaDef: ins.Abre_para_fora !== undefined && ins.Abre_para_fora !== null && ins.Abre_para_fora !== "", maoDireita: ins.Mao_direita === true || ins.Mao_direita === "true", status: st, pav: par.pav, material: matE || txt(ins.Material_folha || ins.Material_marco || (ins.$tipo && (ins.$tipo.Material_folha || ins.$tipo.Material_marco)) || ""),   /* o valor do TIPO do projeto (inst.$tipo, js/familia.js) também é o material da peça */ marca: txt(f.marca),
           pingadeira: pingadeiraDe(av, ins, cat, larg) });
         return;
       }
@@ -413,16 +419,32 @@
       out.moveis.push({ id: String(f.id), famId: f.famId, tipoId: txt(f.tipoId), nome: nomeFam(f.famId, av), categoria: cat, pts: pts, pecas: pecasM, valores: valM, parMat: parMat, temEstado: temEstado, inst: f.inst || {}, caixaLocal: (av && av.caixa) || null, h0: r4(num(f.y, 0) + num(av && av.caixa && av.caixa.y0, 0)), h1: r4(num(f.y, 0) + num(av && av.caixa && av.caixa.y1, 0)), mats: matsM, simbolo: (av && av.simboloPlanta) || null, x: num(f.x, 0), z: num(f.z, 0), y: num(f.y, 0), rotY: num(f.rotY, 0), status: st, pav: pavDe(pavs, num(f.y, 0)),
         solidos: arr(av && av.solidos).slice(0, 40).map(function (s) { return { forma: s.forma, x: s.x, y: s.y, z: s.z, dx: s.dx, dy: s.dy, dz: s.dz, raio: s.raio, altura: s.altura, eixo: s.eixo, material: s.material, cor: s.cor }; }) });
     });
-    /* marcas P01, P02… J01, J02…: um código por TIPO de vão (família + tipo + tamanho), na ordem em que aparecem */
-    var cods = { porta: [], janela: [] }, quad = {};
+    /* siglas P01, P02… J01, J02… (15/11/2026: "siglas P01/J01", padrão de escritório). ⚠ NÃO SE NUMERA AQUI (24/12/2026): a sigla é a de js/bimconstruirdemolir.js codigos, a mesma da
+       planta da tela, do quadro "Portas e janelas" e do campo Marca, com a marca digitada pela pessoa. A conta que havia aqui era uma terceira, e a porta P02 da prancha
+       podia ser a P3 da planta. O vão que aquela leitura não conhece ganha o número seguinte. */
+    /* ⚠ modelo.codigosEsq: a planta "existente" e a "proposta" saem de um modelo SEM as peças a construir ou a demolir (js/arqpranchas.js situacoes). Numeradas sozinhas, a P03 do quadro
+       viraria P02 na planta proposta: elas recebem as siglas do modelo inteiro. */
+    var cods = (modelo && modelo.codigosEsq) || null, quad = {}, ordQ = [], usados = {}, novos = {}, nCod = { porta: 0, janela: 0 }, diferentes = {};
+    try { if (!cods) cods = CD() && CD().codigos ? CD().codigos(est, { avaliarFam: aval, deps: { categoriaFam: modelo && typeof modelo.categoriaFam === "function" ? function (id) { return modelo.categoriaFam(id) || categoriaFam(id); } : categoriaFam } }) : null; } catch (eCd) { cods = null; }
+    out.codigosEsq = cods;
+    /* ⚠ quem não entra no quadro tem de ser dito: a pele de vidro sem parede saía desenhada na planta e faltava no quadro de esquadrias, e ninguém a comprava */
+    soltas.forEach(function (s) { avisos.push("A esquadria " + ((cods && cods[s.id] && cods[s.id].marca) || s.id) + " (" + s.nome + ") não está numa parede: sai na planta, mas não entra no quadro de esquadrias desta prancha."); });
+    var recP = CD() && CD().recadoPorPeca ? CD().recadoPorPeca(out.vaos.map(function (v) { return (cods && cods[v.id]) || {}; })) : ""; if (recP) avisos.push(recP);
+    out.vaos.forEach(function (v) { if (cods && cods[v.id] && cods[v.id].marca) { v.cod = cods[v.id].marca; usados[v.cod.toUpperCase()] = 1; } });
     out.vaos.forEach(function (v) {
-      var chave = [v.famId, v.tipoId, v.largura, v.altura, v.peitoril].join("|"), L = cods[v.tipo];
-      if (L.indexOf(chave) < 0) L.push(chave);
-      var nC = L.indexOf(chave) + 1; v.cod = (v.tipo === "porta" ? "P" : "J") + (nC < 10 ? "0" : "") + nC;   /* P01, J01 (o Rogério, 15/11/2026: "siglas P01/J01", padrão de escritório) */
-      var q = quad[v.cod] || (quad[v.cod] = { cod: v.cod, tipo: v.tipo, famId: v.famId, nome: v.nome, largura: v.largura, altura: v.altura, peitoril: v.peitoril, material: v.material, dimPadrao: v.dimPadrao, qtd: { novo: 0, existente: 0, demolido: 0 }, ids: [] });
-      q.qtd[v.status] = (q.qtd[v.status] || 0) + 1; q.ids.push(v.id);
+      var chave = [v.tipo, v.famId, v.tipoId, v.largura, v.altura, v.peitoril].join("|");
+      function sigla() { return (v.tipo === "porta" ? "P" : "J") + (nCod[v.tipo] < 10 ? "0" : "") + nCod[v.tipo]; }
+      if (!v.cod) { if (!novos[chave]) { do { nCod[v.tipo]++; } while (usados[sigla()]); novos[chave] = sigla(); } v.cod = novos[chave]; }
+      /* a mesma marca digitada em duas medidas são duas linhas: uma só diria que as esquadrias são iguais */
+      var kq = v.cod + "|" + (cods && cods[v.id] ? cods[v.id].chave : chave), q = quad[kq];
+      if (!q) {
+        q = quad[kq] = { cod: v.cod, tipo: v.tipo, famId: v.famId, nome: v.nome, largura: v.largura, altura: v.altura, peitoril: v.peitoril, folha: v.folha, material: v.material, dimPadrao: v.dimPadrao, qtd: { novo: 0, existente: 0, demolido: 0 }, ids: [] }; ordQ.push(q);
+        if (diferentes[v.cod]) { if (diferentes[v.cod] !== true) avisos.push("A marca " + v.cod + " está em esquadrias de modelo ou medida diferente: confira o campo Marca em Propriedades."); diferentes[v.cod] = true; } else diferentes[v.cod] = 1;
+      }
+      q.qtd[v.status] = (q.qtd[v.status] || 0) + 1; q.ids.push(v.id); if (!q.material) q.material = v.material;
     });
-    out.esquadrias = Object.keys(quad).sort(function (a, b) { return a.charAt(0) === b.charAt(0) ? num(a.slice(1), 0) - num(b.slice(1), 0) : (a.charAt(0) < b.charAt(0) ? 1 : -1); }).map(function (k) { return quad[k]; });
+    var ordemM = CD() && CD().ordemMarca ? CD().ordemMarca : function (a, b) { return a < b ? -1 : a > b ? 1 : 0; };
+    out.esquadrias = ordQ.slice().sort(function (a, b) { return a.tipo === b.tipo ? ordemM(a.cod, b.cod) || ordQ.indexOf(a) - ordQ.indexOf(b) : (a.tipo === "porta" ? -1 : 1); });
 
     /* ---- telhados, forros */
     out.telhados = arr(est.telhados).filter(function (t) { return t && t.ok !== false && arr(t.contorno).length >= 3; }).map(function (t) {

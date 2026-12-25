@@ -87,7 +87,7 @@
   /* os PREENCHIMENTOS RA (as chaves de data/estilos-objeto-ra.json
      `preenchimentos`, P6). "" = o da categoria (o estilo de objeto manda).
      O teste confere que esta lista é a do arquivo. */
-  var PADROES = ["vazio", "solido", "cinza", "concreto", "alvenaria", "bloco", "terra", "areia", "brita", "madeira", "aco", "isolamento", "gesso", "telha", "vidro"];
+  var PADROES = ["vazio", "solido", "cinza", "branco", "concreto", "alvenaria", "bloco", "terra", "areia", "brita", "madeira", "aco", "isolamento", "gesso", "telha", "vidro"];
   var CORTE_DA_CLASSE = { concreto: "concreto", alvenaria: "alvenaria", argamassa: "gesso", madeira: "madeira", metal: "aco", vidro: "vidro", isolamento: "isolamento", terra: "terra" };
 
   /* faixas físicas da Aparência (as mesmas do js/rendermat.js validar, mais a escala) */

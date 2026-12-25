@@ -14638,6 +14638,7 @@ obra: !!this._bimSel,
 pro: pro,
 fatos: this._bimFatosFn || (this._bimFatosFn = (function (g) { return function () { return g._bimFatos(); }; })(this))
 });
+if (!this._bimPortaLigada && window.Indisponivel && Indisponivel.porta) { this._bimPortaLigada = true; Indisponivel.porta((function (g) { return function (bt) { return g._bimPorta(bt); }; })(this)); }
 try { BimRibbon.desabilitar("blocok", (window.BIM && BIM.temBotao && BIM.temBotao("blocok")) ? "" : "As plantas Blocok não estão liberadas nesta conta."); } catch (eBk) {}
 if (window.BimShell) BimShell.pintarFita();
 },
@@ -14652,6 +14653,24 @@ f.vista = BD.tipoVista(id, def);
 f.ladoALado = !!st.lado && !st.max;
 try { if (window.ConcUI && ConcUI.ultimoCalculo) f.concCalculado = !!ConcUI.ultimoCalculo(); } catch (eC) {}
 return f;
+},
+_bimPorta: function (bt) {
+var R = window.BimRibbon, BD = window.BimDisponivel, self = this, id = "";
+if (!R || !BD || !BD.soArma || !bt || !bt.getAttribute) return null;
+["data-rv-cmd", "data-bcx-cmd", "data-rv-rap", "data-rv-qa", "data-fx-op"].forEach(function (a) { id = id || bt.getAttribute(a) || ""; });
+if (!id || !R.comando(id)) return null;
+var d = R.disponibilidade(id);
+if (d.ok || !d.destino) return null;
+if (d.destino === "3d") return { rotulo: "Abrir o 3D", fn: function () { self._bimVxAtivar("3d"); } };
+var pl = this._d2PlantaDeTrabalho(); if (!pl) return null;
+return {
+rotulo: "Abrir a planta do " + (/^n[ií]vel\b/i.test(pl.nome) ? "" : "nível ") + pl.nome,
+fn: function () {
+self._d2Abrir(pl.id, (Bim2D.def(pl.id) || {}).nome || "Planta baixa");
+if (!BD.soArma(id)) return;
+setTimeout(function () { if (window.BimShell && !R.ativo(id) && R.disponibilidade(id).ok) BimShell.executar(id); }, 80);
+}
+};
 },
 _bimFatosModelo: function (BD) {
 var c = this._bimFatosCache;
@@ -17448,6 +17467,7 @@ colocar: function (f, tipoId) {
 var b = window.BIM; if (!b || !b.editarArmar) return;
 b.familiasDefinir(FamiliaUI.biblioteca({ registro: true }), { seMudou: true });
 b.editarArmar("familia", { famId: f.id, tipoId: tipoId });
+if (window.BimArqTipos && BimArqTipos.armada) BimArqTipos.armada(f, tipoId);
 var t = (f.tipos || []).filter(function (x) { return x.id === tipoId; })[0];
 BimShell.status("Colocar \"" + f.nome + (t ? " : " + t.nome : "") + "\" — " + (f.hospedagem === "parede" ? "clique numa parede criada aqui (o vão abre sozinho)." : "clique no modelo; barra de espaço gira 90°.") + " Esc encerra.");
 }
@@ -18162,6 +18182,13 @@ if (!this._d2Config()) return null;
 var L = Bim2D.niveis(); if (!L.length) return null;
 var nv = L.filter(function (n) { return !/terreno|funda|sondag/i.test(n.nome || ""); })[0] || L[0];
 return Bim2D.idPlanta(nv.id);
+},
+_d2PlantaDeTrabalho: function () {
+var pid = this._d2PlantaPadrao(); if (!pid) return null;
+var L = Bim2D.niveis(), at = null;
+try { at = window.BimArqUI && BimArqUI.nivelAtivo ? BimArqUI.nivelAtivo() : null; } catch (e) { at = null; }
+var n = (at && L.filter(function (x) { return String(x.id) === String(at.id); })[0]) || L.filter(function (x) { return Bim2D.idPlanta(x.id) === pid; })[0];
+return n ? { id: Bim2D.idPlanta(n.id), nome: n.nome || "Térreo" } : null;
 },
 _bimModoRevit: function () {
 try {
@@ -91740,5 +91767,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=d470bb7712"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=8dfaa34ef7","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=2767c16969"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=4dd7cb72f7"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=63442c2d8c","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=499f91de26"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

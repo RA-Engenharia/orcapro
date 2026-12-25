@@ -293,9 +293,15 @@
   /* PARTES MÓVEIS HERDADAS: a cópia de obra de uma família RA de porta/janela (gravada antes de existirem as partes móveis) herda as da BASE
      (js/familiasra.js baseDePartes: mesma categoria e mesmo conjunto de sólidos). Traz também os parâmetros que as fórmulas das partes usam e
      a cópia não tem. Família que já declara as próprias partes, ou de geometria gerada, passa direto. */
+  function motorEsq() { return global.EsquadriaReal || (typeof require === "function" ? (function () { try { return require("./esquadriareal.js"); } catch (e) { return null; } })() : null); }
   function comHeranca(fam) {
-    if (!fam || arr(fam.partesMoveis).length || fam.geometria) return fam;
+    if (!fam || fam.geometria) return fam;
     if (fam.categoria !== "porta" && fam.categoria !== "janela") return fam;
+    if (arr(fam.partesMoveis).length) {
+      /* PEÇA REAL (24/12/2026): a cópia da obra com o pivô ANTIGO da biblioteca (no meio da folha) usa o de hoje (na dobradiça); pivô mexido pela pessoa fica o dela */
+      var ER = motorEsq(), novas = ER ? ER.partesDeHoje(fam) : null; if (!novas) return fam;
+      var f3 = {}; Object.keys(fam).forEach(function (k) { f3[k] = fam[k]; }); f3.partesMoveis = novas; return f3;
+    }
     var RA = global.FamiliasRA || (typeof require === "function" ? (function () { try { return require("./familiasra.js"); } catch (e) { return null; } })() : null);
     var b = RA && RA.baseDePartes ? RA.baseDePartes(fam) : null;
     if (!b) return fam;
@@ -681,6 +687,9 @@
        1,10 m sob o braço: a caixa do aparelho inteiro ficaria com 1,3 m de altura na frente da parede e desviaria os ramais vizinhos) */
     if (solidos.some(function (sd) { return sd.naParede; })) { var semP = solidos.filter(function (sd) { return !sd.naParede; }); if (semP.length) saida.caixaObstaculo = caixaDe(semP); }
     if (PMo && (partesMov.length || arr(fam.partesMoveis).length)) saida.estadoPartes = { fracao: PMo.fracaoDe(valores, inst) };
+    /* PEÇA REAL (24/12/2026, js/esquadriareal.js): a porta/janela da biblioteca tem um desenho de verdade (perfil do batente, ferragem, vidro) — só para a
+       TELA e a planta. `solidos` continua sendo o contrato de vão, área que abre, IFC e orçamento. */
+    if (fam.categoria === "porta" || fam.categoria === "janela") { var ERa = motorEsq(), idEsq = ERa ? ERa.serve(fam) : ""; if (idEsq) saida.esquadria = idEsq; }
     /* P12: a família MEP diz ao js/biminst.js que peça SINAPI ela é ({peca}); sem `mep`, nada muda */
     if (fam.mep && typeof fam.mep === "object" && fam.mep.peca) saida.mep = { peca: txt(fam.mep.peca) };
     /* RALO/CAIXA SIFONADA (15/12/2026): a família declara que é embutida no piso — o BimEdit.furosDosRalos corta a laje, o contrapiso e o porcelanato sob ela */

@@ -132,10 +132,10 @@
           }
         });
       });
-      /* a marca não repete na categoria (a régua da P1-A) */
+      /* a marca não repete na categoria (a régua da P1-A; porta e janela iguais dividem a mesma) */
       Object.keys(novasMarcas).forEach(function (id) {
-        var nm = novasMarcas[id], dono = res.pecas.filter(function (p) {
-          if (p.id === id || p.categoria !== nm.cat) return false;
+        var nm = novasMarcas[id], eu = res.porId[id], dono = res.pecas.filter(function (p) {
+          if (p.id === id || p.categoria !== nm.cat || (p.chaveMarca && eu && p.chaveMarca === eu.chaveMarca)) return false;
           var mk = novasMarcas[p.id] ? novasMarcas[p.id].marca : p.marca;
           return mk === nm.marca;
         })[0];

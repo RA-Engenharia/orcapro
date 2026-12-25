@@ -11160,6 +11160,7 @@
         /* função, não foto: a fita pergunta na hora e nunca vê fato velho (atalho logo depois de criar a peça) */
         fatos: this._bimFatosFn || (this._bimFatosFn = (function (g) { return function () { return g._bimFatos(); }; })(this))
       });
+      if (!this._bimPortaLigada && window.Indisponivel && Indisponivel.porta) { this._bimPortaLigada = true; Indisponivel.porta((function (g) { return function (bt) { return g._bimPorta(bt); }; })(this)); }
       /* Blocok é liberado por conta: sem o botão no visualizador, o comando da
          fita diz isso em vez de acionar nada */
       try { BimRibbon.desabilitar("blocok", (window.BIM && BIM.temBotao && BIM.temBotao("blocok")) ? "" : "As plantas Blocok não estão liberadas nesta conta."); } catch (eBk) {}
@@ -11182,6 +11183,27 @@
       /* o cálculo de concreto não é op do modelo: pergunta direto, fora do cache */
       try { if (window.ConcUI && ConcUI.ultimoCalculo) f.concCalculado = !!ConcUI.ultimoCalculo(); } catch (eC) {}
       return f;
+    },
+    /* O BOTÃO DO BALÃO (js/indisponivel.js): ferramenta apagada por causa da VISTA leva à vista que resolve — a planta do nível
+       em que se está trabalhando, ou o 3D. O comando que só arma uma ferramenta já chega armado (BimDisponivel.soArma). */
+    _bimPorta: function (bt) {
+      var R = window.BimRibbon, BD = window.BimDisponivel, self = this, id = "";
+      if (!R || !BD || !BD.soArma || !bt || !bt.getAttribute) return null;
+      ["data-rv-cmd", "data-bcx-cmd", "data-rv-rap", "data-rv-qa", "data-fx-op"].forEach(function (a) { id = id || bt.getAttribute(a) || ""; });
+      if (!id || !R.comando(id)) return null;
+      var d = R.disponibilidade(id);
+      if (d.ok || !d.destino) return null;
+      if (d.destino === "3d") return { rotulo: "Abrir o 3D", fn: function () { self._bimVxAtivar("3d"); } };
+      var pl = this._d2PlantaDeTrabalho(); if (!pl) return null;
+      return {
+        rotulo: "Abrir a planta do " + (/^n[ií]vel\b/i.test(pl.nome) ? "" : "nível ") + pl.nome,
+        fn: function () {
+          self._d2Abrir(pl.id, (Bim2D.def(pl.id) || {}).nome || "Planta baixa");
+          if (!BD.soArma(id)) return;
+          /* depois que a planta está na frente: a disponibilidade é medida de novo, na vista nova (pode faltar outra coisa) */
+          setTimeout(function () { if (window.BimShell && !R.ativo(id) && R.disponibilidade(id).ok) BimShell.executar(id); }, 80);
+        }
+      };
     },
     _bimFatosModelo: function (BD) {
       var c = this._bimFatosCache;
@@ -14679,6 +14701,7 @@
           var b = window.BIM; if (!b || !b.editarArmar) return;
           b.familiasDefinir(FamiliaUI.biblioteca({ registro: true }), { seMudou: true });
           b.editarArmar("familia", { famId: f.id, tipoId: tipoId });
+          if (window.BimArqTipos && BimArqTipos.armada) BimArqTipos.armada(f, tipoId);   /* Propriedades mostra a peça que está armada, venha ela de onde vier */
           var t = (f.tipos || []).filter(function (x) { return x.id === tipoId; })[0];
           BimShell.status("Colocar \"" + f.nome + (t ? " : " + t.nome : "") + "\" — " + (f.hospedagem === "parede" ? "clique numa parede criada aqui (o vão abre sozinho)." : "clique no modelo; barra de espaço gira 90°.") + " Esc encerra.");
         }
@@ -15513,6 +15536,14 @@
       var L = Bim2D.niveis(); if (!L.length) return null;
       var nv = L.filter(function (n) { return !/terreno|funda|sondag/i.test(n.nome || ""); })[0] || L[0];
       return Bim2D.idPlanta(nv.id);
+    },
+    /* a planta do "Nível atual" das ferramentas (js/bimarqui.js); sem ele, a padrão. { id, nome } ou null */
+    _d2PlantaDeTrabalho: function () {
+      var pid = this._d2PlantaPadrao(); if (!pid) return null;
+      var L = Bim2D.niveis(), at = null;
+      try { at = window.BimArqUI && BimArqUI.nivelAtivo ? BimArqUI.nivelAtivo() : null; } catch (e) { at = null; }
+      var n = (at && L.filter(function (x) { return String(x.id) === String(at.id); })[0]) || L.filter(function (x) { return Bim2D.idPlanta(x.id) === pid; })[0];
+      return n ? { id: Bim2D.idPlanta(n.id), nome: n.nome || "Térreo" } : null;
     },
     /* o BIM está na casca de programa, no computador e fora do modo foco — é
        quando Propriedades está na tela e o balão da seleção sobra */

@@ -472,7 +472,7 @@
     try { if (global.Empresa && global.Empresa.dados) em = global.Empresa.dados() || {}; if (global.Empresa && global.Empresa.logo) logo = global.Empresa.logo(); } catch (e1) { /* sem empresa */ }
     try { if (G && G._bimSel && global.Store && global.Auth) ob = global.Store.obter(global.Auth.empresaId(), "obras", G._bimSel) || {}; } catch (e2) { /* sem obra */ }
     try { arr(global.BimEdit && global.BimEdit.niveisAtuais ? global.BimEdit.niveisAtuais() : []).forEach(function (n) { if (n && isFinite(n.elevacao) && !/terreno|funda|sondag|cobertura|telhado/i.test(n.nome || "")) pavs.push({ nome: n.nome || "Nível", cota: n.elevacao }); }); } catch (e3) { /* sem níveis */ }
-    return { modelo: st ? { estado: st.estado, ops: (B.editarOps ? B.editarOps() : null), avaliarFam: function (f, t, i) { return B.familiaAvaliar(f, t, i); } } : null, pavimentos: pavs, empresa: em, obra: ob, logo: logo,
+    return { modelo: st ? { estado: st.estado, ops: (B.editarOps ? B.editarOps() : null), avaliarFam: function (f, t, i) { return B.familiaAvaliar(f, t, i); }, categoriaFam: function (id) { return B.familiaCategoria ? B.familiaCategoria(id) : null; } } : null, pavimentos: pavs, empresa: em, obra: ob, logo: logo,
              obraKey: String((G && G._bimSel) || "geral"), obraId: String((G && G._bimSel) || "") };
   }
   function abrir(ctx) {

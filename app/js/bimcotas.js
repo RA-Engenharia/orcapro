@@ -226,6 +226,20 @@
     return arr(L).map(function (n) { return { id: String(n.id), nome: txt(n.nome), y: fin(+n.elevacao) ? +n.elevacao : num(n.y, 0) }; })
       .sort(function (a, b) { return a.y - b.y; });
   }
+  /* O NÍVEL que a cota do corte guardou ({ r:"nivelc", nivel }): primeiro nos níveis cadastrados da obra; não estando lá, nos que
+     as vistas 2D leem do próprio modelo (Bim2D.niveis / niveisDoModelo: "pav0", "pav1", "modelo"…).
+     ⚠ 24/12/2026: o corte novo de um projeto SEM níveis cadastrados nasce cotado com os níveis do modelo (js/bimcotasui.js _opcArq passa
+     Bim2D.niveis()), mas o desenho só procurava nos cadastrados — e toda cota de altura do corte saía em vermelho, com "(órfã)", na mesma
+     hora em que nascia. Os do modelo valem também DEPOIS de a pessoa cadastrar os níveis: a cota antiga continua com o id de antes.
+     Nível apagado de verdade não está em nenhuma das duas listas: a cota fica órfã, como sempre. */
+  function nivelDaRef(id, opc) {
+    var alvo = String(id);
+    function acha(L) { return arr(L).filter(function (n) { return n && String(n.id) === alvo; })[0] || null; }
+    var nv = acha(niveisDe(opc)); if (nv) return nv;
+    var P = global.Bim2D; if (!P) return null;
+    try { nv = P.niveis ? acha(P.niveis()) : null; if (!nv && P.niveisDoModelo) nv = acha(P.niveisDoModelo()); } catch (e) { nv = null; }
+    return nv && fin(+nv.y) ? { id: String(nv.id), nome: txt(nv.nome), y: +nv.y } : null;
+  }
 
   /* ============================================================ REFERÊNCIA
    * ref = { el, r, i?, u?, v?, w?, s?, nivel?, x, y, z } — x/y/z é o ponto do
@@ -242,7 +256,7 @@
     var fb = fallback(ref), r = ref.r || (ref.el != null ? "centro" : "p");
     if (r === "p" || ref.el == null || ref.el === "") {
       if (r === "nivel") {
-        var ns = niveisDe(opc), nv = ns.filter(function (n) { return n.id === String(ref.nivel); })[0];
+        var nv = nivelDaRef(ref.nivel, opc);
         if (!nv) return fb ? { ok: false, orfa: true, p: fb } : { ok: false };
         return { ok: true, p: [num(ref.x, 0), nv.y, num(ref.z, 0)], nivel: nv };
       }
@@ -754,7 +768,7 @@
     opc = opc || {};
     var J = projetor(opc.proj), cl = fin(+ref.x) && fin(+ref.y) ? [+ref.x, +ref.y] : null;
     if (ref.r === "nivelc") {
-      var ns = niveisDe(opc), nv = ns.filter(function (n) { return n.id === String(ref.nivel); })[0];
+      var nv = nivelDaRef(ref.nivel, opc);
       if (!nv) return { ok: false, orfa: true };
       return { ok: true, p: [cl ? cl[0] : 0, J.tipo === "corte" ? -nv.y : (cl ? cl[1] : 0)], d: null, y: nv.y };
     }

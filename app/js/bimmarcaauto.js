@@ -19,6 +19,10 @@
  *    pendência da rodada Archicad) vai para a PLANTA DO NÍVEL da parede que
  *    recebe a peça — antes a porta posta no 3D nascia sem P01 e a prancha saía
  *    sem ele.
+ *  · A planta que já mostra a MARCA DAS ESQUADRIAS (P01, J01 e a medida, as do
+ *    quadro) não ganha a etiqueta (24/12/2026): seriam dois códigos na mesma
+ *    porta. Aí a opção "Marcador" também sai da barra. Desligou "Mostrar marca
+ *    de esquadrias" na vista, os dois voltam.
  *
  *   PURO (Node-testável): lote(opFam, cat, vistaId, param, idLote)
  *   TELA: catArmada(), aoColocar(opFam, fam) — chamado pelo js/bim.js
@@ -47,7 +51,16 @@
       try { tr = a && a.traco ? a.traco() : null; } catch (e) { tr = null; }
       var fid = tr && tr.famSel ? tr.famSel.famId : null; if (!fid) return null;
       var c = this._categoria(fid);
-      return CATS[c] ? c : null;
+      return CATS[c] && !this.naPlanta(this._plantaDaVez()) ? c : null;
+    },
+    /* a planta já escreve a marca da esquadria? */
+    naPlanta: function (d) { var P = global.Bim2D; try { return !!(d && d.id && P && P._marcaEsqLigada && P._marcaEsqLigada(d)); } catch (e) { return false; } },
+    /* a planta aberta; no 3D, a do nível das ferramentas (a do nível da parede só se sabe no clique) */
+    _plantaDaVez: function () {
+      var d = null, G = global.Gestao, P = global.Bim2D, t = null;
+      try { d = this._plantaAberta(); } catch (e) { d = null; }
+      if (d) return d;
+      try { t = G && G._d2PlantaDeTrabalho ? G._d2PlantaDeTrabalho() : null; return t && P && P.def ? P.def(t.id) || t : t; } catch (e2) { return null; }
     },
     _categoria: function (famId) {
       try { var F = global.BimFavoritosUI; if (F && F.categoriaFamilia) return F.categoriaFamilia(famId); } catch (e) {}
@@ -62,7 +75,7 @@
       if (!T || !P5 || !T.ativoP5 || !T.ativoP5()) return null;
       /* a planta ABERTA; no 3D, a planta do nível da parede (sem ela a porta posta no 3D saía sem P01 na prancha) */
       var d = null; try { d = this._plantaAberta() || this._plantaDoNivel(parede); } catch (e) { d = null; }
-      if (!d || !d.id) return null;
+      if (!d || !d.id || this.naPlanta(d)) return null;
       var param = P5.CATS && P5.CATS[cat] ? P5.CATS[cat].param : "ALL_MODEL_MARK";
       return lote(opFam, cat, d.id, param, "marca-" + opFam.id + "-" + Date.now().toString(36));
     },

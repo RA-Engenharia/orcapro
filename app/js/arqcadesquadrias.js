@@ -32,9 +32,9 @@
 
   /* a linha do quadro de esquadrias do item (o que a família não traz vai em vermelho) */
   function linhaQuadro(q, tp) {
-    var nome = txt(q.nome).toUpperCase();
+    var nome = txt(q.nome).toUpperCase(), md = q.folha || q;   /* porta: a medida da folha; as cotas da folha seguem no vão (nota 1) */
     return [q.cod, dois(qtdDe(q)), tp ? nome + " - " + tp.toUpperCase() : { t: nome + " - ABERTURA: informe", cor: VERMELHO },
-      txt(q.material) ? txt(q.material).toUpperCase() : { t: "informe", cor: VERMELHO }, { t: "informe", cor: VERMELHO }, cm(q.altura), cm(q.largura), q.tipo === "janela" ? cm(q.peitoril) : "-"];
+      txt(q.material) ? txt(q.material).toUpperCase() : { t: "informe", cor: VERMELHO }, { t: "informe", cor: VERMELHO }, cm(md.altura), cm(md.largura), q.tipo === "janela" ? cm(q.peitoril) : "-"];
   }
 
   /* o ponto da chamada: bolinha cheia no objeto + traço marsala até o texto */
@@ -162,7 +162,8 @@
     chamada(D, xr - 2.5, yv0 - 3, xr + 12, yv0 + 4, "FERRAGEM: informe", VERMELHO);
     var yN = yb + 22;
     D.texto(x0, yN, "NOTAS", T.tabelaCab, { peso: 0.2 });
-    ["1- Medidas do vão em centímetros, nas cotas (sem unidade) e no quadro; conferir no local antes de pedir a esquadria.",
+    [q.folha ? "1- No quadro, a medida da folha da porta em centímetros; nas cotas (sem unidade), a do vão da parede: " + cm(q.largura) + " x " + cm(q.altura) + ". Conferir no local antes de pedir a esquadria."
+             : "1- Medidas do vão em centímetros, nas cotas (sem unidade) e no quadro; conferir no local antes de pedir a esquadria.",
      "2- Ferragem, vidro e acabamento: o modelo não traz; informar antes de emitir (em vermelho).",
      "3- A planta desta folha mostra o símbolo típico; a mão e o sentido de cada vão estão na planta do pavimento."].concat(nC > 1 ? ["4- Esta sigla está em paredes de " + (altDifere ? "alturas" + (espDifere ? " e espessuras" : "") : "espessuras") + " diferentes: um corte para cada " + (altDifere ? "altura" + (espDifere ? " e espessura" : "") : "espessura") + ". " + grupos.map(function (g) { return g.temAlt ? "Parede " + br2(g.altReal) + " m" + (espDifere ? ", esp. " + (g.temEsp ? br2(g.esp) + " m" : "informe") : "") + ": " + br2(Math.max(0, g.wallH - pe - alt)) + " m acima do vão (" + g.n + " un)" : "Parede sem altura no modelo: informe (" + g.n + " un)"; }).join("; ") + "."] : []).forEach(function (ln, j) { D.texto(x0, yN + 5 + j * T.nota * 1.5, ln, T.nota); });
     return { escala: escTxt };

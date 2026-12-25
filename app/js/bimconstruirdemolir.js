@@ -88,9 +88,9 @@
   /* sem o gancho da tela, a categoria da família sai do catálogo RA (porta, janela…) */
   function comCategoria(deps) {
     if (deps && typeof deps.categoriaFam === "function") return deps;
-    var RA = dep("FamiliasRA", "./familiasra.js"), o = {};
+    var RA = dep("FamiliasRA", "./familiasra.js"), o = {}, cat = {};   /* RA.obter copia a família inteira: uma vez por família, não por peça */
     Object.keys(deps || {}).forEach(function (k) { o[k] = deps[k]; });
-    o.categoriaFam = function (id) { var f = RA && RA.obter ? RA.obter(id, true) : null; return f ? f.categoria : null; };
+    o.categoriaFam = function (id) { if (!cat.hasOwnProperty(id)) { var f = RA && RA.obter ? RA.obter(id, true) : null; cat[id] = f ? f.categoria : null; } return cat[id]; };
     return o;
   }
   var RE_LOUCA = /bacia|vaso|lavat[oó]rio|\bpia\b|cuba|tanque|bidet|mict[oó]rio|chuveiro|loucas?\b/i;
@@ -253,14 +253,72 @@
     return { titulo: "QUADRO DE CONSTRUÇÃO", cabecalho: ["Ambiente", "Alvenaria nova (m²)", "Drywall novo (m²)"], linhas: linhas,
              dados: { ambientes: l, totalAlvenaria: r2(ta), totalDrywall: r2(td) }, avisos: r.avisos };
   }
-  /* MARCA DAS ESQUADRIAS (19/11/2026): P1, P2… e J1, J2… — um número por TIPO de vão (família + tipo + largura + altura + peitoril), na ordem em que o vão aparece no modelo
-     (ordem estável). É a numeração da planta 2D (marca + medidas em cm) e do quadro "Portas e janelas": a mesma fonte, a mesma marca.
-     [{ id, tipo, marca, famId, tipoId, nome, material, larg, alt, peit (m, null = sem medida avaliada), fase, x, z, nx, nz, esp, texto }]
+  /* MARCA DAS ESQUADRIAS (19/11/2026): P01, P02… e J01, J02… (dois dígitos: o padrão de escritório pedido para as pranchas em 15/11/2026) — um número por TIPO de vão (família + tipo +
+     largura + altura + peitoril), na ordem em que o vão aparece no modelo (ordem estável). A mesma peça em outro ACABAMENTO leva o mesmo número com letra: P05 e P05A.
+     ⚠ CÓDIGO JÁ IMPRESSO NÃO TROCA DE DONO (24/12/2026). A folha está na mão de quem compra e de quem assenta: a P02 de ontem não pode ser outra porta hoje. Por isso
+       · o número é o da ordem do modelo, a mesma conta das pranchas até a 1.2.611; o acabamento entra só como letra (contá-lo na chave empurrava P06 para P07 em diante);
+       · batizar uma porta à mão não mexe no número das outras: o número dela fica vago;
+       · quem perde o número para uma marca digitada ("P1" escrito na porta de 90) vai para o fim da fila, e não para o número de outra;
+       · a peça livre (pele de vidro entre pilares) numera depois das que ficam em parede: ela não entra no quadro das pranchas e roubava o J01 da primeira janela;
+       · a marca que o "Renumerar" antigo gravou peça a peça (até a 1.2.611) não é digitada (js/bimparam.js, marcaLote);
+       · o número próprio de cada peça ("T-P02-01", "T-P02-02"…) não é código de modelo (numeradaPorPeca).
+     ⚠ É A ÚNICA NUMERAÇÃO DE ESQUADRIA DO SISTEMA (24/12/2026): a planta 2D, o quadro "Portas e janelas", as pranchas executivas (js/arqmodelo.js) e o campo Marca de
+     Propriedades (js/bimparam.js) leem daqui. Eram três contas, e a mesma porta saía P1 na planta, P01 na prancha e P03 em Propriedades.
+     [{ id, tipo, marca, auto (o código sem a marca digitada), chave, famId, tipoId, nome, material, larg, alt, peit (m, o VÃO; null = sem medida avaliada), folha ({larg, alt} | null),
+        fase, x, z, nx, nz, esp, texto }]
      (x, z) = o vão no plano; (nx, nz) = a normal da parede voltada PARA FORA da obra (lado oposto ao centro das paredes); texto = "80×210" ou "120×120/110" (cm). */
   function cmTxt(v) { return String(Math.round(v * 100)); }
   function textoMedidas(tipo, larg, alt, peit) {
     if (!fin(larg) || !fin(alt)) return "";   /* sem medida: só a marca (nada de "s/ medida" no desenho) */
     return cmTxt(larg) + "×" + cmTxt(alt) + (tipo === "janela" ? "/" + cmTxt(fin(peit) ? peit : 0) : "");
+  }
+  /* A MEDIDA DA PORTA É A DA FOLHA (24/12/2026). O vão da parede leva o batente (a porta de 80×210 pede um vão de 90×215), e era o vão que saía na planta e no quadro. Quem
+     orça, compra e assenta chama a porta pela folha; o vão continua escrito no quadro, para quem levanta a parede. null = a folha é o próprio vão (correr, vidro temperado,
+     alumínio) ou a família não diz a medida dela. Janela se mede pelo vão. */
+  function medidaFolha(tipo, av, larg, alt) {
+    var v = av && av.valores, l = v ? +v.Largura : NaN, a = v ? +v.Altura : NaN;
+    if (tipo !== "porta" || !fin(l) || !fin(a) || !fin(larg) || !fin(alt) || l <= 0 || a <= 0) return null;
+    if (l > larg + 0.001 || a > alt + 0.001 || larg - l > 0.3 || alt - a > 0.3) return null;   /* a Largura e a Altura desta família não são as de uma folha dentro deste vão */
+    return larg - l < 0.001 && alt - a < 0.001 ? null : { larg: l, alt: a };
+  }
+  /* O MATERIAL DA ESQUADRIA, por extenso: "Madeira", "Alumínio branco e vidro fumê", "Laca branca, batente em madeira". É o da peça do modelo (o da família, ou o que a pessoa
+     trocou no tipo). ⚠ Antes (até 24/12/2026) só se lia a instância, e o material de porta e janela é do TIPO: o quadro dizia "informe" até para o que já estava escolhido.
+     O vidro só entra se a peça DESENHADA tem uma parte dele (js/esquadriareal.js: a porta de correr aparente traz o parâmetro mesmo no modelo de folha cheia). Família sem
+     material = "" (o quadro pede "informe"). */
+  function materialDe(av, inst) {
+    var v = {}, ins = inst || {}, ER = dep("EsquadriaReal", "./esquadriareal.js"), sol = null;
+    try { sol = av && av.esquadria && ER && ER.solidos ? ER.solidos(av) : null; } catch (e) { sol = null; }
+    if (!sol && av && Array.isArray(av.solidos)) sol = av.solidos;
+    [(av && av.valores) || {}, ins.$tipo || {}, ins].forEach(function (o, i) { if (i !== 1 || !(av && av.valores)) Object.keys(o).forEach(function (k) { if (/^Material_/.test(k) && typeof o[k] === "string" && o[k].trim()) v[k] = o[k].trim(); }); });
+    function min(s) { return s.charAt(0).toLowerCase() + s.slice(1); }
+    var folha = v.Material_folha || "", vidro = v.Material_vidro || "", corpo;
+    if (/^vidro/i.test(folha)) { vidro = folha; folha = ""; }
+    if (vidro && sol && !sol.some(function (s) { return s && s.material === vidro; })) vidro = "";
+    corpo = folha || v.Material_marco || v.Material_batente || "";
+    if (!corpo) return vidro;
+    return corpo + (folha && v.Material_batente && v.Material_batente !== folha ? ", batente em " + min(v.Material_batente) : "") + (vidro ? " e " + min(vidro) : "");
+  }
+  /* a "Marca de tipo" que a pessoa escreveu no tipo da família: vale para todas as peças dele (é o jeito de rebatizar P01 de uma vez só) */
+  function marcaDoTipo(estado, cat, el, av) {
+    var l = arr(estado && estado.projeto && estado.projeto.tipos && estado.projeto.tipos[cat]); if (!l.length) return "";
+    var BP = dep("BimParam", "./bimparam.js"), id = BP && BP.tipoIdDe ? BP.tipoIdDe(el, cat, av) : null, i;
+    for (i = 0; i < l.length; i++) if (l[i] && String(l[i].id) === String(id)) return txt(l[i].valores && l[i].valores.marcaTipo).trim();
+    return "";
+  }
+  /* CADA PEÇA COM O SEU NÚMERO (24/12/2026). Há obra em que toda porta e janela leva número próprio na Marca ("T-P02-01", "T-P02-02": pavimento, modelo e a vez), para entrega
+     e vistoria. O quadro compra por MODELO: lido como código, um prédio de 266 vãos virava um quadro de 266 linhas de uma unidade e uma folha de caderno por porta. Entre as
+     iguais (mesmo modelo, medida e acabamento), a maioria com número diferente = o número é da peça: ele continua em Propriedades e na etiqueta, e o código da planta, do quadro
+     e das pranchas segue o do modelo. Todas as iguais com a mesma marca = a pessoa rebatizou o código, e vale o que ela escreveu. */
+  function numeradaPorPeca(l) {
+    var g = {}, diferentes = 0, repetidas = 0;
+    l.forEach(function (q) { if (q.propria) { var k = q.tipo + "|" + q.chave; (g[k] = g[k] || []).push(q.propria.toUpperCase()); } });
+    Object.keys(g).forEach(function (k) { var v = {}, d = 0; g[k].forEach(function (m) { if (!v[m]) { v[m] = 1; d++; } }); diferentes += d - 1; repetidas += g[k].length - d; });
+    return diferentes > repetidas;
+  }
+  /* o recado do quadro e das pranchas quando a obra numera peça a peça ("" = não é o caso) */
+  function recadoPorPeca(l) {
+    var c = l.filter(function (q) { return q.daPeca; }); if (!c.length) return "";
+    return "As portas e janelas têm número próprio (" + c[0].daPeca + (c.length > 1 ? ", " + c[1].daPeca + (c.length > 2 ? "…" : "") : "") + "): o quadro junta as iguais pelo código do modelo (" + c[0].marca + "), e o número de cada uma continua em Propriedades e na etiqueta.";
   }
   function esquadriasMarcadas(estado, opc) {
     opc = opc || {};
@@ -268,11 +326,18 @@
     var pecas = pecasDaFase(estado, opc.deps), paredes = {}, nPar = 0, mx = 0, mz = 0;
     pecas.forEach(function (p) { if (p.categoria === "parede" && fin(p.el.cx) && fin(p.el.cz)) { paredes[p.id] = p.el; nPar++; mx += p.el.cx; mz += p.el.cz; } });
     if (nPar) { mx /= nPar; mz /= nPar; }
-    var chaves = { porta: [], janela: [] }, out = [];
+    var n = { porta: 0, janela: 0 }, out = [], nomes = {}, RA = dep("FamiliasRA", "./familiasra.js");
+    function nomeDe(id) {   /* RA.obter devolve uma CÓPIA da família (45 µs): num prédio de 1.200 vãos era um terço desta conta, que o painel de Propriedades refaz a cada clique */
+      if (!nomes.hasOwnProperty(id)) { var reg = null; try { reg = RA && RA.obter ? RA.obter(id, true) : null; } catch (e2) { reg = null; } nomes[id] = txt(reg && reg.nome) || txt(id); }
+      return nomes[id];
+    }
     pecas.forEach(function (p) {
-      if ((p.categoria !== "porta" && p.categoria !== "janela") || !p.fase) return;
+      if (p.categoria !== "porta" && p.categoria !== "janela") return;
       var el = p.el || {}, tipo = p.categoria, ab = null, par = el.host ? paredes[String(el.host.id)] : null;
-      if (opc.yMin != null && opc.yMax != null && par && fin(par.cy) && fin(par.altura) && (par.cy - par.altura / 2 < opc.yMin || par.cy - par.altura / 2 > opc.yMax)) return;   /* só os vãos do pavimento da vista: a base da parede cai na faixa [yMin, yMax] */
+      /* só os vãos do pavimento da vista: a base da parede cai na faixa [yMin, yMax]. ⚠ A NUMERAÇÃO É DA OBRA INTEIRA (24/12/2026): o vão de outro
+         pavimento conta e sai só no fim. Antes ele nem entrava, a planta do 2º pavimento recomeçava em P1 e a mesma porta tinha um código na planta
+         e outro no quadro "Portas e janelas". */
+      var fora = opc.yMin != null && opc.yMax != null && par && fin(par.cy) && fin(par.altura) && (par.cy - par.altura / 2 < opc.yMin || par.cy - par.altura / 2 > opc.yMax);
       try {
         var r = typeof av === "function" ? av(el.famId, el.tipoId, el.inst) : null; ab = r && r.abertura && r.abertura.largura > 0 ? r.abertura : null;
         /* FAMÍLIA LIVRE (pele de vidro entre pilares): sem vão de parede — a largura é o comprimento da caixa da peça, a altura é a altura dela, o peitoril é a base (nunca abaixo de 0) */
@@ -281,56 +346,111 @@
           if (cw > 0 && ch > 0) ab = { largura: cw, altura: ch, peitoril: pb };
         }
       } catch (e) { ab = null; }
-      var larg = ab ? ab.largura : null, alt = ab ? ab.altura : null, peit = ab ? (fin(ab.peitoril) ? ab.peitoril : 0) : null;
+      var larg = ab ? ab.largura : null, alt = ab ? ab.altura : null, peit = ab ? (fin(ab.peitoril) ? ab.peitoril : 0) : null, folha = medidaFolha(tipo, r, larg, alt);
       /* o vão não passa da parede que o hospeda: peitoril + altura maior que a parede = altura lida errada (a da extremidade/nível, não a do vão) → corta na altura da parede */
-      if (ab && par && fin(par.altura) && par.altura > 0 && peit + alt > par.altura + 0.02) alt = Math.max(0.05, par.altura - peit);
-      var chave = [txt(el.famId), txt(el.tipoId), larg, alt, peit].join("|");
+      if (ab && par && fin(par.altura) && par.altura > 0 && peit + alt > par.altura + 0.02) { alt = Math.max(0.05, par.altura - peit); if (folha && folha.alt > alt) folha = null; }
+      var mat = materialDe(r, el.inst), base = [txt(el.famId), txt(el.tipoId), larg, alt, peit].join("|"), chave = base + "|" + mat;   /* porta branca e porta de madeira são dois códigos (P05 e P05A): o quadro tem uma linha por código, com o material */
       var nrm = { x: 0, z: 0 }, esp = par && fin(par.espessura) ? par.espessura : 0.15;
       if (par && fin(par.rotY)) {
         nrm = { x: Math.sin(par.rotY), z: Math.cos(par.rotY) };   /* normal da parede (a parede vai de (cos, −sin)) */
         if ((el.x - mx) * nrm.x + (el.z - mz) * nrm.z < 0) { nrm.x = -nrm.x; nrm.z = -nrm.z; }   /* para o lado oposto ao centro da obra */
       }
-      var RA = dep("FamiliasRA", "./familiasra.js"), reg = null; try { reg = RA && RA.obter ? RA.obter(el.famId, true) : null; } catch (e2) { reg = null; }
-      var ins = el.inst || {};
-      out.push({ id: p.id, tipo: tipo, chave: chave, marca: "", famId: txt(el.famId), tipoId: txt(el.tipoId), nome: txt(reg && reg.nome) || txt(el.famId),
-                 material: txt(ins.Material_folha || ins.Material_marco || ""), larg: larg, alt: alt, peit: tipo === "janela" ? peit : null, fase: p.fase,
-                 x: fin(el.x) ? el.x : null, z: fin(el.z) ? el.z : null, nx: nrm.x, nz: nrm.z, esp: esp, hostId: el.host ? String(el.host.id) : "", texto: textoMedidas(tipo, larg, alt, peit) });
+      out.push({ id: p.id, tipo: tipo, chave: chave, base: base, marca: "", famId: txt(el.famId), tipoId: txt(el.tipoId), nome: nomeDe(el.famId),
+                 material: mat, larg: larg, alt: alt, peit: tipo === "janela" ? peit : null, base0: peit, folha: folha, fase: p.fase,
+                 x: fin(el.x) ? el.x : null, z: fin(el.z) ? el.z : null, nx: nrm.x, nz: nrm.z, esp: esp, hostId: el.host ? String(el.host.id) : "", texto: textoMedidas(tipo, folha ? folha.larg : larg, folha ? folha.alt : alt, peit),
+                 fora: !!fora, propria: el.marcaLote ? "" : txt(el.marca).trim(), doTipo: marcaDoTipo(estado, tipo, el, r) });
     });
-    /* UM RÓTULO POR VÃO: duas esquadrias da mesma categoria no mesmo ponto da mesma parede (a janela e a peça por cima dela) saem como um vão só — fica a de maior área */
-    var res = [];
+    var porPeca = numeradaPorPeca(out);
+    out.forEach(function (q) { q.daPeca = porPeca ? q.propria : ""; q.digitada = (porPeca ? "" : q.propria) || q.doTipo; });   /* daPeca = o número só dela: Propriedades e etiqueta, nunca o quadro */
+    /* UM RÓTULO POR VÃO: duas esquadrias da mesma categoria no mesmo ponto da mesma parede (a janela e a peça por cima dela) saem como um vão só — fica a de maior área.
+       ⚠ Uma SOBRE a outra (a janela do térreo e a do 2º pavimento, numa parede de dois andares) são dois vãos (24/12/2026): a de cima sumia do quadro e ninguém a comprava.
+       Na planta sai a mais baixa, que é a que o corte pega. */
+    function mesmaAltura(a, b) {
+      if (!fin(a.alt) || !fin(b.alt)) return true;   /* sem medida avaliada não dá para dizer que são duas */
+      return Math.min(a.base0 + a.alt, b.base0 + b.alt) - Math.max(a.base0, b.base0) > 0.5 * Math.min(a.alt, b.alt);
+    }
+    var res = [], resto = [], naPlanta = opc.yMin != null && opc.yMax != null;
+    out.forEach(function (q, i) { q.ord = i; });
     out.forEach(function (q) {
+      if (!q.fase) { resto.push(q); return; }
       var dup = -1;
-      res.forEach(function (o, i) { if (dup < 0 && o.tipo === q.tipo && o.x != null && q.x != null && Math.abs(o.x - q.x) < 0.1 && Math.abs(o.z - q.z) < 0.1 && o.hostId === q.hostId) dup = i; });
-      if (dup < 0) res.push(q); else if ((q.larg || 0) * (q.alt || 0) > (res[dup].larg || 0) * (res[dup].alt || 0)) res[dup] = q;
+      res.forEach(function (o, i) {
+        if (dup >= 0 || o.tipo !== q.tipo || o.x == null || q.x == null || Math.abs(o.x - q.x) >= 0.1 || Math.abs(o.z - q.z) >= 0.1 || o.hostId !== q.hostId) return;
+        if (mesmaAltura(o, q)) dup = i; else if (naPlanta) (o.base0 > q.base0 ? o : q).fora = true;
+      });
+      if (dup < 0) res.push(q); else if ((q.larg || 0) * (q.alt || 0) > (res[dup].larg || 0) * (res[dup].alt || 0)) { resto.push(res[dup]); res[dup] = q; } else resto.push(q);
     });
-    res.forEach(function (q) {   /* a marca só depois de tirar o vão repetido: P1, J1… sem número perdido */
-      var L = chaves[q.tipo]; if (L.indexOf(q.chave) < 0) L.push(q.chave);
-      q.marca = (q.tipo === "porta" ? "P" : "J") + (L.indexOf(q.chave) + 1);
+    /* a marca só depois de tirar o vão repetido: P01, J01… A Marca DIGITADA em Propriedades vale como está (24/12/2026): com um código só por esquadria na planta, ignorar o que
+       a pessoa escreveu sumiria com ele. `resto` = o que não sai na planta: a peça por cima do mesmo vão numera na vez dela (a folha já impressa a conta), a de fase que não é a
+       de agora numera por último, sem abrir buraco. */
+    function semZero(s) { return s.toUpperCase().replace(/^(\D+)0+(\d)/, "$1$2"); }   /* a "P1" digitada e a P01 automática são o mesmo código para quem lê a planta */
+    function dois(v) { return (v < 10 ? "0" : "") + v; }
+    function vez(q) { return !q.fase ? 2 : q.hostId ? 0 : 1; }   /* em parede; solta; fora da fase de agora */
+    var fila = out.slice().sort(function (a, b) { return vez(a) - vez(b) || a.ord - b.ord; }), nBase = {}, acab = {}, donoDig = {}, codDe = {};
+    fila.forEach(function (q) {
+      var kb = q.tipo + "|" + q.base, kc = q.tipo + "|" + q.chave;
+      if (!nBase[kb]) { nBase[kb] = ++n[q.tipo]; acab[kb] = []; }
+      if (acab[kb].indexOf(kc) < 0) acab[kb].push(kc);
+      if (q.digitada) { var sz = semZero(q.digitada); if (!donoDig[sz]) donoDig[sz] = { de: {}, como: q.digitada }; donoDig[sz].de[kc] = 1; }
     });
-    return res;
+    /* livre = ninguém digitou este código em OUTRA esquadria; digitado nela mesma ("P1" na porta que já era a P01), a grafia da pessoa vale para todas as iguais */
+    function livre(cod, kc) { var d = donoDig[semZero(cod)]; return !d || !!d.de[kc]; }
+    Object.keys(nBase).forEach(function (kb) {
+      var pf = kb.charAt(0) === "p" ? "P" : "J", tp = kb.slice(0, kb.indexOf("|")), num = nBase[kb], letra = 0;
+      acab[kb].forEach(function (kc, i) {
+        var cod;
+        if (i === 0) { cod = pf + dois(num); while (!livre(cod, kc)) { num = ++n[tp]; cod = pf + dois(num); } }
+        else do { cod = pf + dois(num) + (letra < 26 ? "" : String.fromCharCode(64 + Math.floor(letra / 26))) + String.fromCharCode(65 + letra % 26); letra++; } while (!livre(cod, kc));
+        var d = donoDig[semZero(cod)]; codDe[kc] = d ? d.como : cod;
+      });
+    });
+    function numerar(q) { q.auto = codDe[q.tipo + "|" + q.chave] || ""; q.marca = q.digitada && semZero(q.digitada) !== semZero(q.auto) ? q.digitada : q.auto; }
+    res.forEach(numerar);
+    if (opc.todas) { resto.forEach(numerar); return res.concat(resto); }
+    return res.filter(function (q) { return !q.fora; });
+  }
+  /* O CÓDIGO DE CADA PORTA E JANELA, por id: { id: { marca, auto, daPeca, chave, folha } } — para o campo Marca (js/bimparam.js) e as pranchas executivas (js/arqmodelo.js) */
+  function codigos(estado, opc) {
+    var o = {}, r = {}; Object.keys(opc || {}).forEach(function (k) { if (k !== "yMin" && k !== "yMax") o[k] = opc[k]; }); o.todas = true;
+    esquadriasMarcadas(estado, o).forEach(function (q) { r[q.id] = { marca: q.marca, auto: q.auto, daPeca: q.daPeca, chave: q.tipo + "|" + q.chave, folha: q.folha }; });
+    return r;
+  }
+  /* P02 antes de P10; o código digitado ("PM-3") entra pela letra e depois pelo número */
+  function ordemMarca(a, b) {
+    var x = /^(\D*)(\d*)(.*)$/.exec(a), y = /^(\D*)(\d*)(.*)$/.exec(b);
+    if (x[1] !== y[1]) return x[1] < y[1] ? -1 : 1;
+    return (+x[2] || 0) - (+y[2] || 0) || (x[3] < y[3] ? -1 : x[3] > y[3] ? 1 : 0);
   }
   /* o que a planta 2D desenha: [{ marca, texto, centro: {x, z} em m do desenho, tipo }] — uma marca por vão, fora da parede; some o vão a demolir? não: A demolir também leva a marca */
   function marcasPlanta(estado, opc) {
     return esquadriasMarcadas(estado, opc).filter(function (q) { return q.x != null && q.z != null; }).map(function (q) {
-      return { id: q.id, marca: q.marca, texto: q.texto, tipo: q.tipo, centro: { x: q.x, z: q.z }, normal: { x: q.nx, z: q.nz }, esp: q.esp };
+      return { id: q.id, marca: q.marca, daPeca: q.daPeca, texto: q.texto, tipo: q.tipo, centro: { x: q.x, z: q.z }, normal: { x: q.nx, z: q.nz }, esp: q.esp };
     });
   }
-  /* PORTAS E JANELAS (quadro de esquadrias): uma linha por marca — Marca, Tipo/descrição, Largura, Altura, Peitoril (janela), Quantidade e Material (cm) */
+  /* PORTAS E JANELAS (quadro de esquadrias): uma linha por marca — Marca, Tipo/descrição, Largura, Altura, Peitoril (janela), Quantidade e Material (cm). Largura e altura da porta: as
+     da folha, com o vão da parede escrito na descrição quando ele é maior. */
   function tabelaEsquadrias(estado, opc) {
-    var l = esquadriasMarcadas(estado, opc), por = {}, ordem = [];
+    var l = esquadriasMarcadas(estado, opc), por = {}, ordem = [], medidas = {}, avisos = [];
     l.forEach(function (q) {
-      if (!por[q.marca]) { por[q.marca] = { marca: q.marca, tipo: q.tipo, nome: q.nome, larg: q.larg, alt: q.alt, peit: q.peit, material: q.material, qtd: 0, ids: [] }; ordem.push(q.marca); }
-      por[q.marca].qtd++; por[q.marca].ids.push(q.id);
+      /* a mesma marca digitada em duas medidas não vira uma linha só: o quadro diria que as duas são iguais */
+      var kq = [q.tipo, q.marca, q.chave].join("|"), km = q.marca.toUpperCase();
+      if (!por[kq]) { por[kq] = { marca: q.marca, tipo: q.tipo, nome: q.nome, larg: q.larg, alt: q.alt, peit: q.peit, folha: q.folha, material: q.material, qtd: 0, ids: [] }; ordem.push(kq); }
+      por[kq].qtd++; por[kq].ids.push(q.id);
+      if (medidas[km] == null) medidas[km] = q.chave;
+      else if (medidas[km] !== q.chave && medidas[km] !== true) { medidas[km] = true; avisos.push("A marca \"" + q.marca + "\" está em esquadrias diferentes: confira o campo Marca em Propriedades."); }
     });
-    ordem.sort(function (a, b) { return a.charAt(0) === b.charAt(0) ? +a.slice(1) - +b.slice(1) : (a.charAt(0) < b.charAt(0) ? 1 : -1); });   /* portas antes das janelas */
+    ordem.sort(function (a, b) { return por[a].tipo === por[b].tipo ? ordemMarca(por[a].marca, por[b].marca) : (por[a].tipo === "porta" ? -1 : 1); });   /* portas antes das janelas */
     var grupos = ordem.map(function (m) { return por[m]; });
     var linhas = grupos.map(function (g) {
-      return [g.marca, (g.tipo === "porta" ? "Porta " : "Janela ") + g.nome, fin(g.larg) ? cmTxt(g.larg) : "s/ medida", fin(g.alt) ? cmTxt(g.alt) : "s/ medida", g.tipo === "janela" && fin(g.peit) ? cmTxt(g.peit) : "-", String(g.qtd), g.material || "informe"];
+      var l = g.folha ? g.folha.larg : g.larg, a = g.folha ? g.folha.alt : g.alt, tipo = g.tipo === "porta" ? "Porta" : "Janela";
+      return [g.marca, (g.nome.toLowerCase().indexOf(tipo.toLowerCase()) === 0 ? "" : tipo + " ") + g.nome + (g.folha ? " (vão " + cmTxt(g.larg) + "×" + cmTxt(g.alt) + ")" : ""),
+              fin(l) ? cmTxt(l) : "s/ medida", fin(a) ? cmTxt(a) : "s/ medida", g.tipo === "janela" && fin(g.peit) ? cmTxt(g.peit) : "-", String(g.qtd), g.material || "informe"];
     });
     if (!linhas.length) linhas.push(["Nenhuma esquadria", "", "", "", "", "", ""]);
     var n = { Existente: 0, Nova: 0, "A demolir": 0 }; l.forEach(function (p) { n[p.fase]++; });
+    var rec = recadoPorPeca(l); if (rec) avisos.push(rec);
     return { titulo: "PORTAS E JANELAS", cabecalho: ["Marca", "Tipo / descrição", "Largura (cm)", "Altura (cm)", "Peitoril (cm)", "Quantidade", "Material"], linhas: linhas,
-             dados: { n: n, total: l.length, grupos: grupos, esquadrias: l }, avisos: [] };
+             dados: { n: n, total: l.length, grupos: grupos, esquadrias: l }, avisos: avisos };
   }
   var TABELAS = { demolicao: tabelaDemolicao, construcao: tabelaConstrucao, esquadrias: tabelaEsquadrias };
 
@@ -383,7 +503,7 @@
     nomeFase: nomeFase, categoriaDe: categoriaDe, ehDrywall: ehDrywall, reforma: reforma, pisoRemove: pisoRemove, ambientesPiso: ambientesPiso,
     pecasDaFase: pecasDaFase, estiloDe: estiloDe, opFase: opFase, opReforma: opReforma,
     faseDe: function (estado, id, deps) { var p = pecasDaFase(estado, deps).filter(function (x) { return x.id === String(id); })[0]; return p ? p.fase : null; },
-    legenda: legenda, porAmbiente: porAmbiente, tabelaDemolicao: tabelaDemolicao, tabelaConstrucao: tabelaConstrucao, tabelaEsquadrias: tabelaEsquadrias, esquadriasMarcadas: esquadriasMarcadas, marcasPlanta: marcasPlanta, textoMedidas: textoMedidas,
+    legenda: legenda, porAmbiente: porAmbiente, tabelaDemolicao: tabelaDemolicao, tabelaConstrucao: tabelaConstrucao, tabelaEsquadrias: tabelaEsquadrias, esquadriasMarcadas: esquadriasMarcadas, codigos: codigos, recadoPorPeca: recadoPorPeca, medidaFolha: medidaFolha, materialDe: materialDe, ordemMarca: ordemMarca, marcasPlanta: marcasPlanta, textoMedidas: textoMedidas,
     servicoPiso: servicoPiso, servicosOrc: servicosOrc, blocosDaFolha: blocosDaFolha
   };
 

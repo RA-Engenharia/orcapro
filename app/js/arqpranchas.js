@@ -163,8 +163,8 @@
     var Md = MD(), ids = idsPorStatus(modelo.estado, dados), antes = null, depois = null, estDepois = modelo.estado;
     if (Object.keys(ids.demolido).length || Object.keys(ids.novo).length) {
       var eD = estadoSem(modelo, ids.demolido), eA = estadoSem(modelo, ids.novo);
-      if (eD) { depois = Md.extrair({ estado: eD, avaliarFam: modelo.avaliarFam }, op); estDepois = eD; }
-      if (eA) antes = Md.extrair({ estado: eA, avaliarFam: modelo.avaliarFam }, op);
+      if (eD) { depois = Md.extrair({ estado: eD, avaliarFam: modelo.avaliarFam, codigosEsq: dados.codigosEsq }, op); estDepois = eD; }
+      if (eA) antes = Md.extrair({ estado: eA, avaliarFam: modelo.avaliarFam, codigosEsq: dados.codigosEsq }, op);
       if (!eD || !eA) avisos.push("Sem a lista de operações do modelo (ops): os ambientes das plantas existente e proposta saem do modelo inteiro, sem refazer o contorno pelas paredes que ficam.");
     }
     return { antes: antes || dados, depois: depois || dados, estadoDepois: estDepois };
@@ -263,8 +263,8 @@
     if (muros.length) L.push("Muro de divisa: poché cinza, com o rótulo MURO H= (altura do modelo).");
     if (arr(d.pilares).filter(vivo).length) L.push("Pilar: quadrado ou retângulo cheio na seção do modelo.");
     var vp = arr(d.vaos).filter(vivo), np = vp.filter(function (v) { return v.tipo === "porta"; }).length, nj = vp.filter(function (v) { return v.tipo === "janela"; }).length;
-    if (np) L.push("Porta (P1, P2…): vão aberto na parede, folha a 90° e arco do giro; a mão e o lado vêm da família.");
-    if (nj) L.push("Janela (J1, J2…): vão aberto na parede com os traços do caixilho.");
+    if (np) L.push("Porta (P01, P02…): vão aberto na parede, folha a 90° e arco do giro; a mão e o lado vêm da família.");
+    if (nj) L.push("Janela (J01, J02…): vão aberto na parede com os traços do caixilho.");
     if (tipo === "layout" && arr(d.moveis).filter(vivo).length) L.push("Linha fina cinza: mobiliário e louças pela pegada do modelo.");
     if (tipo === "layout" && arr(d.telhados).some(function (t) { return t.status !== "demolido" && arr(t.pBeiral).length >= 3; })) L.push("Linha tracejada: projeção do beiral.");
     if (tipo === "layout" && arr(c.cortes).length) L.push("Círculo com seta: marca do plano de corte e do sentido em que se olha.");
@@ -275,7 +275,7 @@
     var B = [];
     if (def.tipo === "demolir") B.push({ quadro: { itens: legendaFases() } });
     if (def.tipo === "layout" || def.tipo === "existente" || def.tipo === "demolir") { var le = legendaElementos(c, def.tipo); if (le.length) B.push({ titulo: "LEGENDA DOS ELEMENTOS", itens: le }); }
-    if (def.tipo === "layout" || def.tipo === "existente" || def.tipo === "demolir") B.push({ titulo: "SÍMBOLOS", itens: ["P1, P2… portas e J1, J2… janelas" + (c.numeroDe("quadros") === "(não gerada)" ? "." : ": ver o quadro de esquadrias (folha " + c.numeroDe("quadros") + ")."), "AA e BB: planos de corte" + (c.numeroDe("cortes") === "(não gerada)" ? "." : " (folha " + c.numeroDe("cortes") + ").")] });
+    if (def.tipo === "layout" || def.tipo === "existente" || def.tipo === "demolir") B.push({ titulo: "SÍMBOLOS", itens: ["P01, P02… portas e J01, J02… janelas" + (c.numeroDe("quadros") === "(não gerada)" ? "." : ": ver o quadro de esquadrias (folha " + c.numeroDe("quadros") + ")."), "AA e BB: planos de corte" + (c.numeroDe("cortes") === "(não gerada)" ? "." : " (folha " + c.numeroDe("cortes") + ").")] });
     if (def.tipo === "cobertura") B.push({ titulo: "LEGENDA", itens: ["Linha grossa: cumeeira. Linha média: espigão e rincão. Tracejado: beiral e projeção das paredes.", "Seta e %: sentido e inclinação do caimento de cada água."].concat(arr(c.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial. Quadrado: buzinote e ladrão da área técnica (laje descoberta com caimento de 1 % para eles)."] : []) });
     if (def.tipo === "forro") B.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "Linha tracejada interna: sanca (recuo de 15 cm do contorno do forro).", "Nível: face de baixo do forro acabado."] });
     if (def.tipo === "piso") B.push({ titulo: "LEGENDA", itens: ["Linha cheia: peça inteira. Linha vermelha: peça cortada.", "Quantidade com reserva de 10 % (receita da paginação do ambiente)."] });

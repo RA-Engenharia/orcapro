@@ -41,6 +41,7 @@
   function armazenamento() { try { return global.localStorage || null; } catch (e) { return null; } }
   function usuario() { try { var A = global.Auth && global.Auth._usuario; if (A) return String(A.uid || A.id || A.email || "local"); } catch (e) {} return "local"; }
   function rotulo(c) { return String((c && c.rotulo) || "").split("\n").join(" ").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, ""); }
+  function comRetrato() { var P = global.RetratoPeca; return !!(P && P.disponivel && P.disponivel()); }
   function nOps() { try { var b = global.BIM; return b && b.editarOps ? (b.editarOps() || []).length : 0; } catch (e) { return 0; } }
 
   /* a ferramenta da FITA que corresponde à ferramenta armada no editor (a família: pela categoria dela) */
@@ -64,10 +65,19 @@
         nomeFamilia: function (famId, tipoId) { var it = BimFavoritosUI._itemFamilia(famId, tipoId); return it ? it.nome : ""; },
         iconeFamilia: function (famId, tipoId) {
           var it = BimFavoritosUI._itemFamilia(famId, tipoId); if (!it) return "";
+          if (it.foto && comRetrato()) return it.icone || "";   /* o retrato entra no cartão logo depois (_retrato): desenhar a miniatura antes seria trabalho jogado fora */
           try { if (typeof it.miniatura === "function") { var m = it.miniatura(); if (m) return m; } } catch (e) {}
           return it.icone || "";
         }
       };
+    },
+    /* a FOTO da porta, da janela ou do componente no cartão (js/retratopeca.js), no lugar do ícone igual para todos */
+    _retrato: function (b, r) {
+      var P = global.RetratoPeca, t = comRetrato() ? this._itemFamilia(r.famId, r.tipoId) : null, cx = b.querySelector(".bfv-mini");
+      if (!t || !t.foto || !cx) return;
+      function por(src) { if (!src) return; var im = document.createElement("img"); im.className = "bfv-img"; im.alt = ""; im.src = src; cx.innerHTML = ""; cx.appendChild(im); }
+      cx.className += " bfv-mini-foto";
+      por(P.pedir(t.famId, t.tipoId, P.medida("cartao", ""), por));   /* deitada também na porta: o cartão é mais largo que alto */
     },
     /* o item do seletor de tipos (js/bimarqtipos.js) da família/tipo — o mesmo que o clique na lista arma */
     _itemFamilia: function (famId, tipoId) {
@@ -105,7 +115,7 @@
           var eq = Bo && Bo._esquadria ? Bo._esquadria() : null, P = global.BimPlantaModelar, a = P && P.api ? P.api() : null, tr = null;
           try { tr = a && a.traco ? a.traco() : null; } catch (eT) { tr = null; }
           if (eq && eq.peitoril != null && tr && tr.famSel && t && tr.famSel.famId === t.famId) r.peitoril = eq.peitoril;
-          if (Bo && ferr !== "componente") r.virar = !!Bo.cfg("familia").virar;
+          if (Bo && ferr !== "componente") { r.virar = !!Bo.cfg("familia").virar; r.mao = !!Bo.cfg("familia").mao; }
         }
       } catch (e) { /* lê o que der */ }
       return F() ? F().sanear(r) : r;
@@ -148,6 +158,11 @@
             if (typeof r.virar === "boolean" && r.ferr !== "componente" && !!Bo.cfg("familia").virar !== r.virar) {
               var PM = global.BimPlantaModelar; if (PM && PM.familiaVirar) PM.familiaVirar(r.virar);
               Bo.mudar(sub, "virar", r.virar);
+            }
+            /* o lado da dobradiça (24/12/2026): favorito guardado antes disso não tem o campo e deixa a mão como está */
+            if (typeof r.mao === "boolean" && r.ferr !== "componente" && !!Bo.cfg("familia").mao !== r.mao) {
+              var PM2 = global.BimPlantaModelar; if (PM2 && PM2.familiaPor) PM2.familiaPor({ Mao_direita: r.mao });
+              Bo.mudar(sub, "mao", r.mao);
             }
           }
         }
@@ -296,6 +311,7 @@
         b.title = nm + (det ? " — " + det : "") + "\nClique: arma a ferramenta com este tipo e estas opções.";
         b.innerHTML = '<span class="bfv-mini">' + (mini || ico("quadrado", 16)) + '</span><span class="bfv-nome">' + esc(nm) + "</span>" + (det ? '<span class="bfv-det">' + esc(det) + "</span>" : "");
         b.onclick = function () { self.fechar(false); self.aplicar(it.r); };
+        if (it.r.famId) self._retrato(b, it.r);
         w.appendChild(b);
         if (it.fav) {
           var rm = el("button", "bfv-rm"); rm.type = "button"; rm.setAttribute("data-bfv-rm", it.id);

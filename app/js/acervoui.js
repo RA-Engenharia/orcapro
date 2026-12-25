@@ -91,12 +91,14 @@
     ".acv-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--rv-linha,#e3e6ea)}.acv-top b{flex:1;font-size:14px}" +
     ".acv-x{border:0;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:inherit;min-width:32px;min-height:32px;border-radius:6px}.acv-x:hover{background:var(--rv-hover,#eef1f5)}" +
     ".acv-busca{margin:10px 12px 6px;padding:8px 10px;border:1px solid var(--rv-linha-forte,#c9ced6);border-radius:8px;background:transparent;color:inherit;font-size:13px}" +
+    /* dentro da casca do BIM a busca viraria a pílula de 40 px do app (css/visual.css): classe repetida para vencer */
+    ".acv.acv .acv-busca.acv-busca.acv-busca{height:36px;min-height:0;padding:0 10px;border-radius:8px;font-size:13px;flex:none}" +
     ".acv-chips{display:flex;flex-wrap:wrap;gap:4px;padding:0 12px 8px}.acv-chip{border:1px solid var(--rv-linha,#e3e6ea);background:transparent;color:inherit;border-radius:14px;padding:4px 9px;font-size:12px;cursor:pointer}" +
     ".acv-chip.on{border-color:var(--rv-ativo-borda,#2c6bd6);background:var(--rv-hover,#eef1f5);font-weight:600}" +
     ".acv-nota{padding:0 12px 6px;font-size:12px;opacity:.75}.acv-lista{flex:1;overflow:auto;padding:4px 8px 10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start}" +
     ".acv-card{border:1px solid var(--rv-linha,#e3e6ea);border-radius:8px;padding:6px;cursor:grab;display:flex;flex-direction:column;gap:4px;background:transparent;color:inherit;text-align:left;font:inherit}" +
     ".acv-card:hover,.acv-card:focus-visible{border-color:var(--rv-ativo-borda,#2c6bd6);outline:none}.acv-card.on{grid-column:1 / -1;cursor:default}" +
-    ".acv-mini{height:84px;display:flex;align-items:center;justify-content:center;background:var(--rv-hover,#f3f5f8);border-radius:6px;overflow:hidden}.acv-mini img{max-width:100%;max-height:100%}" +
+    ".acv-mini{height:112px;display:flex;align-items:center;justify-content:center;background:var(--rv-hover,#f3f5f8);border-radius:6px;overflow:hidden}.acv-mini img{width:100%;height:100%;object-fit:cover}" +
     ".acv-mini span{font-size:11px;opacity:.6;padding:4px;text-align:center}.acv-n{font-size:12px;line-height:1.25;max-height:3.75em;overflow:hidden}.acv-d{font-size:11px;opacity:.7}" +
     ".acv-ficha{font-size:12px;line-height:1.45;display:flex;flex-direction:column;gap:3px}.acv-ficha a{color:var(--rv-ativo-borda,#2c6bd6)}" +
     ".acv-bt{margin-top:4px;padding:7px 10px;border-radius:7px;border:1px solid var(--rv-arquivo-bg,#1463c6);background:var(--rv-arquivo-bg,#1463c6);color:#fff;cursor:pointer;font-weight:600;min-height:32px}" +
@@ -110,7 +112,8 @@
     el.innerHTML = '<div class="acv-top"><b>NativBIM Acervo</b><button type="button" class="acv-x" data-acv="fechar" aria-label="Fechar o Acervo" title="Fechar (Esc)">×</button></div>' +
       '<input type="search" class="acv-busca" data-acv="busca" placeholder="Buscar: poltrona, mesa redonda, Tok&amp;Stok, escandinavo…" aria-label="Buscar no Acervo">' +
       '<div class="acv-chips" data-acv="chips"></div><div class="acv-nota" data-acv="nota">Carregando o índice…</div><div class="acv-lista" data-acv="lista"></div>';
-    document.body.appendChild(el); S.el = el;
+    /* dentro da casca do BIM: as cores do tema (--rv-*) são dela; solto no body o Acervo ficava branco com o BIM no escuro */
+    (document.querySelector(".bim-revit") || document.body).appendChild(el); S.el = el;
     el.querySelector('[data-acv="fechar"]').onclick = function () { AcervoUI.fechar(); };
     el.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); AcervoUI.fechar(); } });
     var bs = el.querySelector('[data-acv="busca"]'), tB = null;
@@ -148,12 +151,18 @@
     [].forEach.call(lista.querySelectorAll("[data-acv-colocar]"), function (b) { b.onclick = function (ev) { ev.stopPropagation(); colocar(mostra[+b.getAttribute("data-acv-colocar")]); }; });
     /* miniatura só do cartão que aparece (desenhar 1.151 peças de uma vez travaria a tela) */
     if (S.obs) S.obs.disconnect();
-    var desenhar = function (box) {
-      var p = mostra[+box.getAttribute("data-acv-mini")], src = p ? miniatura(p) : "";
-      /* a imagem pela propriedade (nada de innerHTML) e só PNG gerado aqui (data:image/png) — revisão Codex 04/12/2026 */
-      if (/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(src)) { var im = document.createElement("img"); im.alt = ""; im.src = src; box.textContent = ""; box.appendChild(im); }
-    };
-    var minis = lista.querySelectorAll("[data-acv-mini]");
+    /* a imagem pela propriedade (nada de innerHTML) e só a gerada aqui (data:image png ou jpeg) — revisão Codex 04/12/2026 */
+    var por = function (box, src) { if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(src)) return false; var im = document.createElement("img"); im.alt = ""; im.src = src; if (/^data:image\/png/.test(src)) im.style.objectFit = "contain"; box.textContent = ""; box.appendChild(im); return true; };
+    var desenhar = function (box) { var p = mostra[+box.getAttribute("data-acv-mini")]; por(box, p ? miniatura(p) : ""); };
+    var minis = lista.querySelectorAll("[data-acv-mini]"), RP = global.RetratoPeca;
+    if (S.vit) { S.vit.parar(); S.vit = null; }
+    /* com o 3D aberto o cartão mostra o RETRATO da peça (js/retratopeca.js); a que não abrir fica com a miniatura */
+    if (RP && RP.vitrine && RP.disponivel()) {
+      registrarFamilias();
+      S.vit = RP.vitrine(lista, { itens: minis, foto: function (box, cb) { var p = mostra[+box.getAttribute("data-acv-mini")], q = p && p.p || {}; return RP.pedir(q.famId, q.tipoId, RP.medida("cartao", ""), cb); },
+        por: function (box, src) { if (!por(box, src)) desenhar(box); } });
+      return;
+    }
     if (global.IntersectionObserver) {
       S.obs = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { S.obs.unobserve(e.target); desenhar(e.target); } }); }, { root: lista, rootMargin: "120px" });
       [].forEach.call(minis, function (m) { S.obs.observe(m); });
@@ -167,7 +176,7 @@
         .catch(function (e) { var n = S.el.querySelector('[data-acv="nota"]'); if (n) n.textContent = "Não consegui baixar o índice do Acervo (" + (e && e.message || e) + "). Confira a conexão e abra de novo."; });
       return true;
     },
-    fechar: function () { if (S.el) S.el.style.display = "none"; if (S.obs) S.obs.disconnect(); },
+    fechar: function () { if (S.el) S.el.style.display = "none"; if (S.obs) S.obs.disconnect(); if (S.vit) { S.vit.parar(); S.vit = null; } },
     aberto: function () { return !!(S.el && S.el.style.display !== "none" && document.body.contains(S.el)); },
     alternar: function () { return this.aberto() ? (this.fechar(), false) : this.abrir(); },
     /* para o teste e para o BIM */

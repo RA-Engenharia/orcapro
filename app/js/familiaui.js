@@ -158,7 +158,7 @@
         if (HBf && !HBf.aplicarFiltro([infoF[f.id]], filtro).length) { ocultas++; return; }
         (grupos[f.categoria] = grupos[f.categoria] || []).push(f);
       });
-      var ks = Object.keys(grupos);
+      var ks = Object.keys(grupos), RP = global.RetratoPeca, comFoto = !!(RP && RP.vitrine && RP.disponivel()), HGf = comFoto ? global.HidGaleria : null;
       if (!ks.length) h += '<p class="fe-vazio">Nenhuma família encontrada' + (ocultas ? " neste filtro (" + ocultas + " escondida(s): mude a origem ou desligue \"Só as que entram no cálculo\")" : "") + ".</p>";
       ks.forEach(function (c) {
         h += '<div class="fe-grupo"><div class="fe-grupo-t">' + esc(cats[c] || c) + "</div>";
@@ -168,8 +168,11 @@
           /* FAMIMPORT: a família do mercado (js/familiamalha.js) — miniatura, categoria da família e o aviso de geometria pendente */
           var imp = f.geometria === "malha" && f.importada ? f.importada : null, pend = !!(imp && imp.geometriaPendente);
           /* MOBILIÁRIO E PAISAGISMO (js/familiasmob.js): a miniatura é desenhada da própria geometria (pintor em canvas), depois do render (_miniaturas) */
-          var mob = !imp && f.geometria === "mob";
-          h += '<div class="fe-card' + (imp || mob ? " fe-card-imp" : "") + '" data-fam="' + esc(f.id) + '">' + (imp ? '<div class="fe-mini">' + (f.miniatura ? '<img alt="" data-fe="mini" src="' + esc(f.miniatura) + '">' : '<span aria-hidden="true">' + esc((imp.categoriaNome || "").slice(0, 1)) + "</span>") + "</div>" : (mob ? '<div class="fe-mini"><img alt="" data-fe="mini" data-mini="' + esc(f.id) + '"></div>' : "")) +
+          var mob = !imp && f.geometria === "mob", ft = null;
+          /* 24/12/2026: com o 3D aberto, TODA família mostra a peça: a foto do catálogo do fabricante, quando a peça é do hidro e ele a tem, ou o retrato (js/retratopeca.js) */
+          try { ft = HGf && HGf.foto ? HGf.foto({ famId: f.id }) : null; } catch (eF) { ft = null; }
+          var foto = !(imp && f.miniatura) && (comFoto || mob);
+          h += '<div class="fe-card' + (imp || foto ? " fe-card-imp" : "") + (comFoto ? " fe-card-foto" : "") + '" data-fam="' + esc(f.id) + '">' + (foto ? '<div class="fe-mini' + (ft ? " fe-mini-cat" : "") + '"><img alt="" data-fe="mini" ' + (ft ? 'src="' + esc(ft.src) + '"' : 'data-mini="' + esc(f.id) + '"') + "></div>" : imp ? '<div class="fe-mini">' + (f.miniatura ? '<img alt="" data-fe="mini" src="' + esc(f.miniatura) + '">' : '<span aria-hidden="true">' + esc((imp.categoriaNome || "").slice(0, 1)) + "</span>") + "</div>" : "") +
             '<div class="fe-card-l1"><b>' + esc(f.nome) + '</b><span class="fe-badge fe-b-' + esc(f._origem || "minha") + '">' + orig + "</span>" + (HBf ? HBf.htmlSelos(infoF[f.id]) : "") + (pend ? '<span class="fe-badge fe-b-pendente" title="Veio do .rfa: tipos e parâmetros, sem a forma 3D">Geometria pendente</span>' : "") + "</div>" +
             (imp ? '<div class="fe-card-d">' + esc(imp.categoriaNome || "") + " · " + (f.tipos || []).length + " tipo(s) · " + (f.parametros || []).length + " parâmetro(s)" + (imp.triangulos ? " · " + imp.triangulos + " triângulos" : "") + "</div>" : "") +
             (f.descricao ? '<div class="fe-card-d">' + esc(f.descricao) + "</div>" : "") +
@@ -191,8 +194,14 @@
     },
     /* desenha, aos poucos (3 por vez, para não travar a tela), a miniatura das famílias de mobiliário/paisagismo; o tipo é o escolhido no cartão */
     _miniaturas: function () {
-      var el = this._el, FM = global.FamiliasMob; if (!el || !FM || !FM.miniatura) return;
-      var imgs = Array.prototype.slice.call(el.querySelectorAll("img[data-mini]")), self = this;
+      var el = this._el, FM = global.FamiliasMob, RP = global.RetratoPeca, self = this;
+      if (this._vitrine) { this._vitrine.parar(); this._vitrine = null; }
+      if (el && RP && RP.vitrine && RP.disponivel()) {
+        this._vitrine = RP.vitrine(null, { itens: el.querySelectorAll("img[data-mini]"), foto: function (im, cb) { return self._fotoDe(im, cb); }, por: function (im, src) { self._porFoto(im, src); } });
+        return;
+      }
+      if (!el || !FM || !FM.miniatura) return;
+      var imgs = Array.prototype.slice.call(el.querySelectorAll("img[data-mini]"));
       (function lote() {
         var n = 0;
         while (imgs.length && n < 3) {
@@ -201,6 +210,16 @@
         }
         if (imgs.length) setTimeout(lote, 0);
       })();
+    },
+    /* o retrato do tipo escolhido no cartão; quem não abriu no 3D (a família sem forma) fica com a miniatura desenhada ou sem imagem */
+    _fotoDe: function (im, cb) {
+      var id = im.getAttribute("data-mini"), f = this.obter(id), RP = global.RetratoPeca; if (!f) { setTimeout(function () { cb(""); }, 0); return ""; }
+      return RP.pedir(id, this._tiposSel[id] || ((f.tipos || [])[0] || {}).id || "", RP.medida("cartao", f.categoria), cb);
+    },
+    _porFoto: function (im, src) {
+      var FM = global.FamiliasMob, id = im.getAttribute("data-mini");
+      if (!src && FM && FM.miniatura) { try { src = FM.miniatura(id, this._tiposSel[id] || ""); } catch (e) { src = ""; } }
+      if (src) im.src = src; else if (im.parentNode) im.parentNode.className += " fe-mini-vazia";
     },
     _cssFiltro: function (HB) {
       try { var d = global.document; if (d && d.head && !d.getElementById("fil-css")) { var st = d.createElement("style"); st.id = "fil-css"; st.textContent = HB.cssFiltro(); d.head.appendChild(st); } } catch (e) {}
@@ -225,7 +244,11 @@
       el.onchange = function (e) {
         var t = e.target, k = t.getAttribute && t.getAttribute("data-fe");
         if (t.hasAttribute && t.hasAttribute("data-fil-calc") && global.HidBiblioteca) { var HBc = global.HidBiblioteca; HBc.gravarFiltro(null, { soCalculo: !!t.checked }, HBc.memorialDoProjeto()); self.render(); return; }
-        if (k === "tipo") { var card = t.closest(".fe-card"); if (card) self._tiposSel[card.getAttribute("data-fam")] = t.value; }
+        if (k === "tipo") { var card = t.closest(".fe-card"); if (card) {
+          self._tiposSel[card.getAttribute("data-fam")] = t.value;
+          var imT = card.querySelector("img[data-mini]"), RPt = global.RetratoPeca;   /* trocou o tipo: a foto é a do tipo escolhido */
+          if (imT && RPt && RPt.disponivel && RPt.disponivel()) { var sT = self._fotoDe(imT, function (s) { if (s) imT.src = s; }); if (sT) imT.src = sT; }
+        } }
         if (k === "mapear" && t.value) { var cm = t.closest(".fe-card"), fm = cm ? self.obter(cm.getAttribute("data-fam")) : null; if (fm) self.mapearEscritorio(fm, t.value); }
         if (k === "escritorio" && t.files && t.files.length) { var fe = Array.prototype.slice.call(t.files); t.value = ""; self.importarEscritorio(fe); }
         if (k === "importar" && t.files && t.files[0]) {

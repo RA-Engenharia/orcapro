@@ -54,6 +54,7 @@
   /* comandos de duas letras sem rótulo na fita do editor (BimPrecisao.FITA) */
   var ROTULO_CMD = { parede: "Parede", "corresp-tipo": "Corresponder tipo", elevar: "Elevar a seleção (subir/descer, levar a um nível, alinhar ao topo do pilar)",
     "ctx-sel-trecho": "Selecionar o trecho do tubo (até a próxima ramificação, caixa, aparelho ou registro)", "ctx-sel-sistema": "Selecionar o sistema inteiro do tubo (AF-1, ES-2…)",
+    "ctx-ajustar-caixa": "Ajustar a caixa ao tubo (a caixa desce pelo prolongador até a boca ficar na cota do tubo)",
     "ctx-ed-dividir": "Dividir o tubo selecionado em dois, sem luva", "ctx-ed-unir": "Unir dois tubos em linha num só",
     "ctx-ed-estender": "Estender a ponta solta do 1º tubo até o eixo do 2º (tê ou junção)", "ctx-ed-desvio": "Desvio de 45° no tubo deitado (lateral, por cima ou por baixo)",
     "ctx-ed-alinhar": "Alinhar a cota dos tubos de água à do último selecionado", "ctx-ed-unirconexao": "Unir o tubo à conexão (caixa, ralo, conexão ou aparelho): o elemento fica estático e o tubo vem até o ponto de ligação mantendo a inclinação", "ctx-ed-inspecao": "Ponto de inspeção (tê de inspeção) no tubo de esgoto" };

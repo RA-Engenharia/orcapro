@@ -372,6 +372,56 @@
     return res;
   }
 
+  /* COLOCAR (24/12/2026): a peça que ainda não existe segue o cursor com a mesma conferência do arraste (não sai da parede, não entra na que cruza
+     nem em outra abertura). A prévia e o clique da planta, do corte e do 3D leem DAQUI: contas separadas mostravam a porta num lugar e a punham em
+     outro. Perto do meio do trecho livre ela fica no meio; fora dele, a medida do lado mais perto sai redonda no passo da tela (0,703 m não se marca
+     na obra). ⚠ Sobreposta é RECUSADA: o BimEdit não abre o vão que encavala em outro, e a porta ficava enterrada na parede sem aviso.
+     nova = { famId, tipoId, inst } · p = { x, z } · o = { tol, passo, modos, livre (sem encaixe) }
+     → { ok, motivo, erro, t, tVao, x0, x1, largura, meio, esq, dir } (metros) | null: parede curva ou peça sem vão (quem chama usa o ponto) */
+  var NOVA = "vao-novo";
+  function colocar(estado, avaliar, nova, parede, p, o) {
+    o = o || {};
+    var par = parede && typeof parede === "object" ? parede : acharCaixa(estado, parede); if (!ehParedeReta(par) || !nova || !p) return null;
+    var E = { caixas: arr(estado && estado.caixas), familias: arr(estado && estado.familias).concat([{ id: NOVA, famId: nova.famId, tipoId: nova.tipoId, inst: nova.inst || {}, host: { id: par.id, t: 0 } }]) };
+    var I = info(E, avaliar, NOVA); if (!I || !I.vao) return null;
+    var R = referencias(E, avaliar, par, NOVA), W = I.largura, h2 = R.L / 2, m = o.modos || {}, meio = false, motivo = "", v = null;
+    var tv = Math.max(-h2, Math.min(h2, dot(sub(P(p.x, p.z), P(par.cx, par.cz)), eixoU(par.rotY)))), sp = trechoDe(R, tv);
+    /* ⚠ a folga de 0,6 mm: a posição sai arredondada no milímetro e a face da parede, no décimo dele. Com a peça encostada no canto a face
+       "passava" um fio da ombreira e a medida pulava para a ponta da parede (0,08 no lugar de 0,00) */
+    function dosLados(me, md) {
+      var a = null, b = null;
+      candidatos(R, me).forEach(function (q) { if (q.s <= tv - W / 2 + 6e-4 && (a == null || q.s > a)) a = q.s; });
+      candidatos(R, md).forEach(function (q) { if (q.s >= tv + W / 2 - 6e-4 && (b == null || q.s < b)) b = q.s; });
+      return { a: a, b: b, esq: a == null ? null : tv - W / 2 - a, dir: b == null ? null : b - tv - W / 2 };
+    }
+    /* o espaço entre as aberturas vizinhas: com o mouse AO LADO de uma janela a peça encosta nela; só em cima dela é que o lugar está ocupado */
+    var em = null, ea = sp ? sp.a : 0, eb = sp ? sp.b : 0;
+    if (sp) R.vaos.forEach(function (q) { if (tv > q.x0 && tv < q.x1) em = q.id; else if (q.x1 <= tv) ea = Math.max(ea, q.x1); else eb = Math.min(eb, q.x0); });
+    if (!sp || sp.b - sp.a < W - 1e-6) motivo = "naoCabe";
+    else if (em || eb - ea < W - 1e-6) { motivo = em ? "sobrepoe" : "naoCabe"; tv = Math.max(sp.a + W / 2, Math.min(sp.b - W / 2, tv)); }
+    else {
+      tv = Math.max(ea + W / 2, Math.min(eb - W / 2, tv));
+      v = validar(E, avaliar, NOVA, par.id, tv); if (!v.ok) motivo = v.motivo || "naoCabe";
+      else if (!o.livre) {
+        var f = dosLados("face", "face"), c = f.a != null && f.b != null ? (f.a + f.b) / 2 : null, passo = num(o.passo, 0);
+        if (c != null && Math.abs(c - tv) <= num(o.tol, 0)) { tv = c; meio = true; }
+        else if (passo > 0) {
+          var k = dosLados(modoOk(m.esq), modoOk(m.dir)), naEsq = k.esq != null && (k.dir == null || k.esq <= k.dir), d = naEsq ? k.esq : k.dir;
+          if (d != null) {
+            var dn = Math.round(d / passo) * passo - d, t2 = tv + (naEsq ? dn : -dn);
+            if (validar(E, avaliar, NOVA, par.id, t2).ok) tv = t2;
+          }
+        }
+      }
+    }
+    var t = Math.round((tv - I.desl) * 1000) / 1000; tv = t + I.desl;
+    var L = dosLados(modoOk(m.esq), modoOk(m.dir));
+    return { ok: !motivo, motivo: motivo, t: t, tVao: r6(tv), x0: r6(tv - W / 2), x1: r6(tv + W / 2), largura: W, meio: meio, esq: L.esq == null ? null : r6(Math.max(0, L.esq)), dir: L.dir == null ? null : r6(Math.max(0, L.dir)),
+             erro: !motivo ? "" : motivo === "sobrepoe" ? "Já existe uma porta ou janela neste lugar da parede." : "O vão de " + fmt(W) + " m não cabe neste trecho da parede." };
+  }
+  /* o passo da medida conforme o zoom: pelo menos 3 pixels por passo (de longe, de 10 em 10 cm; de perto, de 1 em 1) */
+  function passoDaTela(mPorPx) { var x = 3 * num(mPorPx, 0); return x <= 0.01 ? 0.01 : x <= 0.05 ? 0.05 : 0.1; }
+
   /* a abertura cujo VÃO (entre as ombreiras, de face a face da parede) contém o ponto da planta; yCorte = a altura do
      plano de corte da planta (a parede tem de passar por ele) — null se nenhuma */
   function naPlanta(estado, avaliar, p, yCorte) {
@@ -504,7 +554,7 @@
     VERSAO: 1, naPlanta: naPlanta,
     cotasParede: cotasParede, opDaCotaParede: opDaCotaParede, moverParede: moverParede, deslocPorCotaPermanente: deslocPorCotaPermanente, aberturasRuins: aberturasRuins, MODOS: MODOS, ROT_MODO: ROT_MODO,
     info: info, referencias: referencias, cotas: cotas, validar: validar, posicionar: posicionar, moverPorDelta: moverPorDelta,
-    opDaCota: opDaCota, opPeitoril: opPeitoril, arrastar: arrastar, ligadas: ligadas, lerCota: lerCota, fmt: fmt,
+    opDaCota: opDaCota, opPeitoril: opPeitoril, arrastar: arrastar, colocar: colocar, passoDaTela: passoDaTela, ligadas: ligadas, lerCota: lerCota, fmt: fmt,
     larguraInfo: larguraInfo, opLargura: opLargura, arrastarLargura: arrastarLargura, LARG_MIN: LARG_MIN
   };
 

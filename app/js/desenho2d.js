@@ -293,15 +293,33 @@
     });
     return b;
   }
-  function cotasDe(d, est) {
+  function cotasDe(d, est, lugares) {
     var e = normEstilo(est), cx = caixa(d), out = [];
     if (!cx || !e.cotas) return out;
+    /* MARCA DE PORTA/JANELA × COTA (24/12/2026): a marca (J1 + "120×100/110") fica do lado de fora da parede, no mesmo papel da
+       1ª linha de cota, e o texto dela encostava na linha e no número. Onde há marca, a cadeia daquele lado nasce depois dela;
+       sem marca, os 9 mm de sempre. `lugares` = lugaresEsquadrias já calculado (o svg), senão calcula aqui (o DXF usa o mesmo). */
+    var mc = [], lug = lugares || (temMarcaEsq(d, e) ? lugaresEsquadrias(d.esquadrias, d.portas, e.escala / 1000, d.cortes) : []);
+    lug.forEach(function (L, i) { var of = offRot(d.esquadrias[i] && d.esquadrias[i].off); L.caixas.forEach(function (b) { mc.push([b[0] + of.dx, b[1] + of.dz, b[2] + of.dx, b[3] + of.dz]); }); });
     /* ⚠ a cota automática mede o que foi CORTADO da construção (parede, pilar): o polígono da INSTALAÇÃO (tubo, conexão,
        caixa — apresentação de prancha, js/biminstnivel.js) não entra, senão cada bolsa vira uma cota (17/10/2026) */
     var ehInstC = function (c) { return !!(c && (c.inst || (c.k && String(c.k).indexOf("|inst:") >= 0))); };
-    if ((d.cortes || []).some(ehInstC)) { var d0 = d; d = {}; Object.keys(d0).forEach(function (kk) { d[kk] = d0[kk]; }); d.cortes = (d0.cortes || []).filter(function (c) { return !ehInstC(c); }); }
+    /* ⚠ nem a ESQUADRIA (24/12/2026): o batente cortado entrava na cadeia e o vão de 0,90 da porta saía como "0,06 · 0,78 · 0,06", três
+       números encavalados no lugar da medida que a obra usa. O vão é da PAREDE: as faces dela já o medem. */
+    var foraDaCota = function (c) { return ehInstC(c) || (!!c && /^IFC(DOOR|WINDOW)/i.test(String(c.ifc || c.t || ""))); };
+    if ((d.cortes || []).some(foraDaCota)) { var d0 = d; d = {}; Object.keys(d0).forEach(function (kk) { d[kk] = d0[kk]; }); d.cortes = (d0.cortes || []).filter(function (c) { return !foraDaCota(c); }); }
     var k = e.escala / 1000, passo = 7 * k, folga = 9 * k;   /* 7 mm do desenho à 1ª linha; 7 mm entre linhas */
+    var folga0 = folga;
+    /* quanto as marcas avançam para fora da `base` naquele lado (a cadeia de cima e a da esquerda andam para menos). ⚠ Só até 30 mm de papel:
+       a marca que está mais longe que isso é de outra construção (ou foi arrastada para longe de propósito) */
+    function alemDaMarca(eixo, base, min, max) {
+      var fora = 0, i0 = eixo === "h" ? 0 : 1, i1 = eixo === "h" ? 1 : 0;
+      mc.forEach(function (b) { if (b[i0 + 2] < min || b[i0] > max || base - b[i1] > 30 * k) return; fora = Math.max(fora, base - b[i1]); });
+      return fora;
+    }
     function cadeia(eixo, posicoes, base, sentido, fila, min, max, folgaPapel) {
+      folga = folga0;
+      if (mc.length && sentido < 0 && folgaPapel == null) folga = Math.max(folga0, alemDaMarca(eixo, base, min, max) + 2.2 * k);
       var linha = base + sentido * ((folgaPapel != null ? folgaPapel * k : folga) + passo * fila);
       if (posicoes.length >= 3 && e.cotaParcial && posicoes.length <= 80) {
         for (var i = 0; i + 1 < posicoes.length; i++) {
@@ -523,7 +541,7 @@
     return '<g class="d2-caimentos">' + s + "</g>";
   }
 
-  /* MARCA DAS ESQUADRIAS (19/11/2026): ao lado de cada porta e janela, do lado de fora da parede, um círculo com a marca (P1, J1) e as medidas em cm embaixo
+  /* MARCA DAS ESQUADRIAS (19/11/2026): ao lado de cada porta e janela, do lado de fora da parede, um círculo com a marca (P01, J01) e as medidas em cm embaixo
      ("80×210"; janela "120×120/110" = largura × altura / peitoril). lista = d.esquadrias [{ marca, texto, centro:{x,z}, normal:{x,z}, esp }] em metros do desenho.
      Círculo e texto têm tamanho de PAPEL (mm × escala); texto com halo branco; cor/fonte em atributos (a folha e o PDF levam o desenho igual). */
   /* ROTULO ARRASTÁVEL (19/11/2026): off = { dx, dz } em metros do desenho (guardado por vista e por elemento em js/bim2dui.js). Sem off = posição automática.
@@ -534,18 +552,102 @@
     if (L < raio * 2.5) return "";
     return '<line x1="' + n4(x0) + '" y1="' + n4(y0) + '" x2="' + n4(x1 - dx / L * raio) + '" y2="' + n4(y1 - dy / L * raio) + '" stroke="#000000" stroke-width="' + pena.cota + '" ' + NS + ' class="d2-rotulo-chamada"/>';
   }
-  function svgMarcasEsquadrias(lista, e, pena) {
+  /* ONDE CABE A MARCA (24/12/2026): o "90×215" caía em cima do arco do giro. A posição automática é a de sempre (para fora da obra); se ela bate na folha ou no
+     arco de alguma porta, ou em outra marca, passa para o OUTRO lado da parede; batendo dos dois lados, anda ao longo da parede até achar lugar (duas portas
+     no mesmo canto punham "90×215" em cima de "90×215"); sem lugar nenhum, fica na de sempre.
+     ⚠ rótulo arrastado antes desta regra (off sem b) continua contado da posição antiga: sem isso ele pularia de lugar no projeto salvo. */
+  /* meia largura do balão da marca: círculo até "P10"; a marca digitada mais comprida ("PM-12") estica o balão em vez de vazar dele */
+  function meiaMarca(marca, k) { return Math.max(2.6, String(marca || "").length * 0.72 + 0.4) * k; }
+  function lugarEsq(q, lado, k, des) {
+    var nx = (q.normal ? q.normal.x : 0) * lado, nz = (q.normal ? q.normal.z : 1) * lado, r = 2.6 * k, hM = 2.2 * k, rx = meiaMarca(q.marca, k), d1 = (q.esp || 0.15) / 2 + 3.6 * k + Math.abs(nx) * (rx - r);
+    var cx = q.centro.x + nx * d1 - nz * lado * (des || 0), cy = q.centro.z + nz * d1 + nx * lado * (des || 0);
+    var n = String(q.texto || "").length, ty = nz < -0.3 ? cy - r - 0.9 * k : cy + r + hM + 0.4 * k, tx = cx + (Math.abs(nz) <= 0.3 ? nx * n * 0.62 * hM / 2 : 0), w = n * 0.56 * hM, f = 0.35 * k;
+    var cs = [[cx - rx - f, cy - r - f, cx + rx + f, cy + r + f]];
+    if (n) cs.push([tx - w / 2 - f, ty - 0.74 * hM - f, tx + w / 2 + f, ty + 0.04 * hM + f]);
+    return { cx: cx, cy: cy, tx: tx, ty: ty, caixas: cs, lado: lado };
+  }
+  function segNaCaixa(s, b) {   /* o pedaço de reta entra na caixa? (recorte de Liang-Barsky) */
+    var dx = s[2] - s[0], dy = s[3] - s[1], t0 = 0, t1 = 1, P = [-dx, dx, -dy, dy], Q = [s[0] - b[0], b[2] - s[0], s[1] - b[1], b[3] - s[1]], i, t;
+    for (i = 0; i < 4; i++) {
+      if (Math.abs(P[i]) < 1e-12) { if (Q[i] < 0) return false; continue; }
+      t = Q[i] / P[i]; if (P[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+    }
+    return true;
+  }
+  function tracosDasPortas(portas) {
+    var o = [];
+    (portas || []).forEach(function (sp) {
+      if (!sp) return;
+      (sp.folhas || []).forEach(function (f) { for (var i = 0; i < f.length; i++) { var a = f[i], b = f[(i + 1) % f.length]; o.push([a[0], a[1], b[0], b[1]]); } });
+      (sp.linhas || []).forEach(function (l) { o.push([l[0], l[1], l[2], l[3]]); });   /* a seta da porta de correr: passava por baixo do círculo da marca */
+      (sp.arcos || []).forEach(function (a) {
+        if (!a || !a.c || !a.de || !a.ate || !(a.r > 0)) return;
+        var a0 = Math.atan2(a.de[1] - a.c[1], a.de[0] - a.c[0]), da = Math.atan2(a.ate[1] - a.c[1], a.ate[0] - a.c[0]) - a0, i, p = a.de, n;
+        while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        for (i = 1; i <= 10; i++) { n = [a.c[0] + a.r * Math.cos(a0 + da * i / 10), a.c[1] + a.r * Math.sin(a0 + da * i / 10)]; o.push([p[0], p[1], n[0], n[1]]); p = n; }
+      });
+    });
+    return o;
+  }
+  var ANDA_ESQ = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [1, -2], [-1, 2], [-1, -2]];   /* [lado da parede, passos ao longo dela] */
+  /* OBSTÁCULOS POR QUADRÍCULA: cada marca conferia todos os traços de todas as portas, e a planta de 1.200 vãos levava 1 s a cada redesenho (medido na revisão da
+     1.2.612). Agora só olha os quadros por onde ela passa. `lado` em metros do desenho. */
+  function quadricula(lado) {
+    var g = {}, todos = [], grandes = [];
+    function quadros(b, fn) {   /* false = caixa grande demais para a quadrícula */
+      var x0 = Math.floor(b[0] / lado), x1 = Math.floor(b[2] / lado), y0 = Math.floor(b[1] / lado), y1 = Math.floor(b[3] / lado), x, y;
+      if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= 100)) return false;
+      for (x = x0; x <= x1; x++) for (y = y0; y <= y1; y++) if (fn(x + ":" + y)) return true;
+      return true;
+    }
+    return {
+      por: function (b, o) { todos.push(o); if (!quadros(b, function (k) { (g[k] || (g[k] = [])).push(o); })) grandes.push(o); },
+      algum: function (b, bate) {
+        var achou = false; if (grandes.some(bate)) return true;
+        return quadros(b, function (k) { achou = achou || !!(g[k] && g[k].some(bate)); return achou; }) ? achou : todos.some(bate);
+      }
+    };
+  }
+  function caixaSeg(s) { return [Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])]; }
+  function lugaresEsquadrias(lista, portas, k, cortes) {
+    var ld = Math.max(1, 12 * k), T = quadricula(ld), postas = quadricula(ld), paredes = null;
+    tracosDasPortas(portas).forEach(function (s) { T.por(caixaSeg(s), s); });
+    /* andando ao longo da parede a marca pode cair em cima de outra: aí o contorno cortado também é obstáculo (só se monta quando precisa) */
+    function semParede(L) {
+      if (!paredes) {
+        paredes = quadricula(ld);
+        (cortes || []).forEach(function (c) { var p = c.pts || [], i, a, b, s; for (i = 0; i < p.length; i++) { a = p[i]; b = p[(i + 1) % p.length]; if (i + 1 < p.length || c.fechado) { s = [a[0], a[1], b[0], b[1]]; paredes.por(caixaSeg(s), s); } } });
+      }
+      return !L.caixas.some(function (b) { return paredes.algum(b, function (s) { return segNaCaixa(s, b); }); });
+    }
+    function livre(L) {
+      return !L.caixas.some(function (b) {
+        return T.algum(b, function (s) { return segNaCaixa(s, b); }) || postas.algum(b, function (o) { return b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]; });
+      });
+    }
+    return lista.map(function (q) {
+      var a = lugarEsq(q, 1, k), b, i;
+      if (!(q.off && !q.off.b) && !livre(a)) {
+        b = lugarEsq(q, -1, k);
+        if (livre(b)) a = b;
+        else for (i = 0; i < ANDA_ESQ.length; i++) { b = lugarEsq(q, ANDA_ESQ[i][0], k, ANDA_ESQ[i][1] * 4.5 * k); if (livre(b) && semParede(b)) { a = b; break; } }
+      }
+      if (!q.off) a.caixas.forEach(function (b) { postas.por(b, b); });
+      return a;
+    });
+  }
+  function temMarcaEsq(d, e) { return !!(d.tipo === "planta" && d.esquadrias && d.esquadrias.length && e.marcaEsquadrias !== false); }
+  function svgMarcasEsquadrias(lista, e, pena, onde) {
     var k = e.escala / 1000, r = 2.6 * k, hM = 2.2 * k, cor = "#000000", s = "";
-    lista.forEach(function (q) {
-      var nx = q.normal ? q.normal.x : 0, nz = q.normal ? q.normal.z : 1, d1 = (q.esp || 0.15) / 2 + 3.6 * k, cx0 = q.centro.x + nx * d1, cy0 = q.centro.z + nz * d1;
-      var of = offRot(q.off), cx = cx0 + of.dx, cy = cy0 + of.dz, g = "";
+    lista.forEach(function (q, iq) {
+      var L = onde[iq], of = offRot(q.off), cx = L.cx + of.dx, cy = L.cy + of.dz, g = "";
       if (of.dx || of.dz) g += chamadaRot(q.centro.x, q.centro.z, cx, cy, r, pena, k);   /* RÓTULO ARRASTADO: linha de chamada fina até o vão */
       var fam = ' fill="' + cor + '" font-family="Arial,Helvetica,sans-serif" stroke="#ffffff" stroke-width="' + n4(0.7 * k) + '" paint-order="stroke"';
-      g += '<circle cx="' + n4(cx) + '" cy="' + n4(cy) + '" r="' + n4(r) + '" fill="#ffffff" stroke="' + cor + '" stroke-width="' + pena.marca + '" ' + NS + ' class="d2-esq-c"/>';
+      var rx = meiaMarca(q.marca, k), pele = ' fill="#ffffff" stroke="' + cor + '" stroke-width="' + pena.marca + '" ' + NS + ' class="d2-esq-c"/>';
+      g += rx > r + 1e-9 ? '<rect x="' + n4(cx - rx) + '" y="' + n4(cy - r) + '" width="' + n4(2 * rx) + '" height="' + n4(2 * r) + '" rx="' + n4(r) + '"' + pele : '<circle cx="' + n4(cx) + '" cy="' + n4(cy) + '" r="' + n4(r) + '"' + pele;
       g += txt(cx, cy + 0.85 * k, 2.4 * k, esc(q.marca), "d2-esq-tx", "middle", 0, fam + ' font-weight="bold"');
       if (q.texto) {   /* sem medida: só a marca (nada de "s/ medida") */
-        var acima = nz < -0.3, ty = acima ? cy - r - 0.9 * k : cy + r + hM + 0.4 * k, tx = cx + (Math.abs(nz) <= 0.3 ? nx * String(q.texto).length * 0.62 * hM / 2 : 0);
-        g += txt(tx, ty, hM, esc(q.texto), "d2-esq-tx", "middle", 0, fam);
+        g += txt(L.tx + of.dx, L.ty + of.dz, hM, esc(q.texto), "d2-esq-tx", "middle", 0, fam);
       }
       s += '<g class="d2-esq-g d2-rotulo" data-d2-rotulo="esq:' + esc(q.id) + '">' + g + "</g>";
     });
@@ -618,8 +720,11 @@
     }
     /* d.area: a folha em branco do projeto que ainda não tem peça (js/bim2dui.js `_vazio`, 20/10/2026) */
     var cx = caixa(d) || (d.area && d.area.x1 > d.area.x0 && d.area.y1 > d.area.y0 ? { x0: d.area.x0, y0: d.area.y0, x1: d.area.x1, y1: d.area.y1 } : null) || { x0: 0, y0: 0, x1: 1, y1: 1 };
-    var cotas = cotasDe(d, e);
+    var lugEsq = temMarcaEsq(d, e) ? lugaresEsquadrias(d.esquadrias, d.portas, k, d.cortes) : [];
+    var cotas = cotasDe(d, e, lugEsq);
     var m = 32 * k;   /* margem de papel para cotas, níveis e marcas */
+    /* a cadeia afastada pela marca da janela leva o papel junto: linha + 9 mm (o número e o traço) */
+    if (lugEsq.length) cotas.forEach(function (c) { m = Math.max(m, Math.abs(c.linha - c.base) + 9 * k); });
     var conv = e.convencao === "reforma" ? CONV_REFORMA : (e.convencao === "construirDemolir" ? CONV_CD : null);
     var semLeg = !!(conv && (conv.legenda === false || (extra && extra.semLegenda))), convFill = conv ? (conv.novo.hachura ? "url(#d2-hach-n)" : conv.novo.fill) : null;
     var vb = { x: cx.x0 - m, y: cx.y0 - m, w: Math.max((cx.x1 - cx.x0) + 2 * m + (d.tipo === "corte" && e.niveis ? 88 * k : 0), conv && !semLeg ? 118 * k : 0), h: (cx.y1 - cx.y0) + 2 * m + (e.titulo ? 10 * k : 0) + (conv && !semLeg ? 22 * k : 0) };
@@ -704,7 +809,8 @@
     /* 0c) ACIMA DO CORTE (14/10/2026): a projeção tracejada das peças acima do plano, por BAIXO do
        que é visto e do que é cortado (a parede cortada sob a viga ganha do tracejado) */
     if (d.tipo === "planta" && d.subj) p.push(svgSubj(d.subj));   /* SUBJACENTE (js/bimmodelovista.js, C7): outro nível por baixo, em meio-tom */
-    if (d.tipo === "planta" && d.acima && d.acima.length) p.push(svgAcima(d.acima, e, pena, d.acimaRotulo, extra && extra.p6 ? extra.p6 : null));
+    /* onde cai cada marca de porta e janela: uma conta só, para a marca, para o texto da projeção e para a etiqueta do ambiente */
+    if (d.tipo === "planta" && d.acima && d.acima.length) p.push(svgAcima(d.acima, e, pena, d.acimaRotulo, extra && extra.p6 ? extra.p6 : null, caixasDasMarcas(d.esquadrias, lugEsq)));
     if (p6) p.push(p6.corpo); else {   /* P6: 1) e 2) pelos estilos de objeto RA */
     /* 1) o que se VÊ além do corte — pena fina, por baixo */
     var lin = "", porCat = !!(extra && extra.porCategoria);
@@ -773,7 +879,7 @@
     if (d.tipo === "corte" && e.niveis) { var sNv = svgNiveis(d, cx, e, pena); if (sNv) p.push(sNv); }
     if (d.tipo === "planta" && e.marcasCorte) (d.marcas || []).forEach(function (mc) { p.push(svgMarcaCorte(mc, e, pena)); });
     if (d.tipo === "planta" && d.caimentos && d.caimentos.length && e.caimentoTelha !== false) p.push(svgCaimentos(d.caimentos, e, pena));   /* PLANTA DE COBERTURA: seta de caimento + % + tipo de telha */
-    if (d.tipo === "planta" && d.esquadrias && d.esquadrias.length && e.marcaEsquadrias !== false) p.push(svgMarcasEsquadrias(d.esquadrias, e, pena));   /* marca P1/J1 + medidas em cm */
+    if (lugEsq.length) p.push(svgMarcasEsquadrias(d.esquadrias, e, pena, lugEsq));   /* marca P01/J01 + medidas em cm */
     if (d.marcasP6 && d.marcasP6.length) p.push(p6Marcas(d.marcasP6, e, pena));   /* P6: elevação, chamada de detalhe, recorte */
     eixos.forEach(function (ex) { p.push(svgEixo(ex, cx, e, pena)); });
     /* P8 (junção 18/10/2026): o lugar novo do número da cota curta só com a prévia ?previa=hidro (sem BimPrevia — Node,
@@ -789,7 +895,7 @@
     svgCotas.forEach(function (s) { p.push(s); });
     if (d.tipo === "planta" && e.cotas) (d.cotasModelo || []).forEach(function (c) { p.push(svgCotaAlinhada(c, e, pena)); });
     /* P2-D: identificador de ambiente (nome; número · área) e a legenda do esquema de cores */
-    obstEsq = EVs.etq && d.tipo === "planta" && e.marcaEsquadrias !== false ? (d.esquadrias || []) : [];   /* as marcas de porta/janela (P01, J01…) também são obstáculo da etiqueta do caderno */
+    obstEsq = EVs.etq ? lugEsq.map(function (L, i) { return { L: L, texto: d.esquadrias[i].texto }; }) : [];   /* as marcas de porta/janela (P01, J01…) também são obstáculo da etiqueta do caderno */
     if (amb) p.push(svgAmbTags(amb, e, pena));
     if (amb && EVs.etq && amb.acab && amb.acab.length) p.push(svgAcabTri(amb.acab, e, pena));   /* triângulo do revestimento em cada face de parede */
     if (leg) p.push(svgAmbLegenda(leg, legX, cx.y0, k, pena));
@@ -859,6 +965,116 @@
       '<pattern id="d2-wf-celular" patternUnits="userSpaceOnUse" width="' + q(2) + '" height="' + q(2) + '"><rect width="' + q(2) + '" height="' + q(2) + '" fill="#fff"/><circle cx="' + q(0.6) + '" cy="' + q(0.6) + '" r="' + q(0.35) + '" stroke="' + st + '" stroke-width="' + q(0.1) + '" fill="none"/><circle cx="' + q(1.5) + '" cy="' + q(1.4) + '" r="' + q(0.25) + '" stroke="' + st + '" stroke-width="' + q(0.1) + '" fill="none"/></pattern>' +
       '</defs>';
   }
+  /* CONTORNO DAS PAREDES EM CAMADAS (24/12/2026, pedido do RT da RA: "essas linhas devem ficar com visibilidade melhor… talvez uma cor mais forte"):
+     cada camada saía como um polígono com o MESMO traço — reboco, chapisco e núcleo riscados iguais, e a planta virava uma mancha de linhas. Aqui as
+     bordas são separadas pela posição: a que tem parede de um lado só é o CONTORNO (forte); a que tem camada dos dois lados é DIVISA (fina e clara).
+     Entre duas paredes que se encostam a borda também tem material dos dois lados: nenhuma linha forte corta o encontro, e se a camada é a mesma
+     dos dois lados (núcleo com núcleo, no canto ou no T) não sai linha nenhuma.
+     PURO. itens = [{ pts, camada, hach, g?, soCorpo? }] em metros → { ext: [[x1,y1,x2,y2]…], int: […] }
+       g = a peça: contorno dentro de contorno da MESMA peça é furo (o anel das paredes unidas de um cômodo); soCorpo = conta como parede, mas a borda
+       dela não sai aqui (a parede curva é desenhada em arco por quem chama). */
+  function bordasCamadas(itens) {
+    var ANG = 1e-3, TOL = 4e-4, MIN = 2e-4, grupos = {}, polis = [], out = { ext: [], int: [] };
+    (itens || []).forEach(function (it) {
+      var P = it.pts || [], n = P.length, i, A = 0; if (n > 1 && Math.abs(P[0][0] - P[n - 1][0]) < 1e-9 && Math.abs(P[0][1] - P[n - 1][1]) < 1e-9) n--; if (n < 3) return;
+      var bx = [Infinity, Infinity, -Infinity, -Infinity];
+      for (i = 0; i < n; i++) { var p = P[i], q = P[(i + 1) % n]; A += p[0] * q[1] - q[0] * p[1]; bx[0] = Math.min(bx[0], p[0]); bx[1] = Math.min(bx[1], p[1]); bx[2] = Math.max(bx[2], p[0]); bx[3] = Math.max(bx[3], p[1]); }
+      if (!(Math.abs(A) > 1e-9)) return; polis.push({ P: P, n: n, bx: bx, g: it.g, A: A, it: it });
+    });
+    var porG = {}; polis.forEach(function (G) { if (G.g != null) (porG[G.g] = porG[G.g] || []).push(G); });
+    polis.forEach(function (G) {
+      var P = G.P, n = G.n, A = G.A, it = G.it, i, furo = false, irmaos = G.g != null ? porG[G.g] : null; if (it.soCorpo) return;
+      if (irmaos && irmaos.length > 1) {   /* um ponto logo para dentro da 1ª borda: dentro de quantos outros contornos da peça ele está? */
+        var ex = P[1][0] - P[0][0], ey = P[1][1] - P[0][1], eL = Math.sqrt(ex * ex + ey * ey) || 1, si = A > 0 ? 1e-3 : -1e-3, qx = (P[0][0] + P[1][0]) / 2 - ey / eL * si, qy = (P[0][1] + P[1][1]) / 2 + ex / eL * si;
+        irmaos.forEach(function (O) { if (O !== G && contem(O, qx, qy)) furo = !furo; });
+      }
+      if (furo) A = -A;
+      for (i = 0; i < n; i++) {
+        var a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy), lado = A > 0 ? 1 : -1; if (!(L > MIN)) continue;
+        dx /= L; dy /= L; if (dx < -1e-6 || (Math.abs(dx) <= 1e-6 && dy < 0)) { dx = -dx; dy = -dy; lado = -lado; }
+        var an = Math.atan2(dy, dx), K90 = Math.round(Math.PI / 2 / ANG), k;
+        if (an < -Math.PI / 2 + ANG / 2) { dx = -dx; dy = -dy; lado = -lado; k = K90; } else k = an > Math.PI / 2 - ANG / 2 ? K90 : Math.round(an / ANG);   /* a vertical com ruído cai num grupo só */
+        var ta = a[0] * dx + a[1] * dy, tb = b[0] * dx + b[1] * dy;
+        (grupos[k] = grupos[k] || []).push({ o: dx * a[1] - dy * a[0], t0: Math.min(ta, tb), t1: Math.max(ta, tb), s: lado, dx: dx, dy: dy, h: String(it.camada || "") + "|" + String(it.hach || "") });
+      }
+    });
+    /* malha de 2 m: a planta de uma casa tem milhares de camadas, e cada borda só interessa às vizinhas dela */
+    var CEL = 2, malha = {};
+    polis.forEach(function (G, i) { for (var u = Math.floor((G.bx[0] - 1e-3) / CEL); u <= Math.floor((G.bx[2] + 1e-3) / CEL); u++) for (var v = Math.floor((G.bx[1] - 1e-3) / CEL); v <= Math.floor((G.bx[3] + 1e-3) / CEL); v++) (malha[u + "," + v] = malha[u + "," + v] || []).push(i); });
+    function vizinhas(x0, y0, x1, y1) {
+      var u0 = Math.floor(x0 / CEL), u1 = Math.floor(x1 / CEL), v0 = Math.floor(y0 / CEL), v1 = Math.floor(y1 / CEL); if (u0 === u1 && v0 === v1) return malha[u0 + "," + v0] || [];
+      var visto = {}, r = []; for (var u = u0; u <= u1; u++) for (var v = v0; v <= v1; v++) (malha[u + "," + v] || []).forEach(function (i) { if (!visto[i]) { visto[i] = 1; r.push(i); } }); return r;
+    }
+    function contem(G, x, y) {
+      var b = G.bx, c = false; if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) return false;
+      for (var j = 0, m = G.n - 1; j < G.n; m = j++) { var p = G.P[j], q = G.P[m]; if ((p[1] > y) !== (q[1] > y) && x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) c = !c; }
+      return c;
+    }
+    function dentro(x, y) {
+      var V = vizinhas(x, y, x, y), par = null, i, G;
+      for (i = 0; i < V.length; i++) {
+        G = polis[V[i]]; if (!contem(G, x, y)) continue; if (G.g == null) return true;
+        par = par || {}; par[G.g] = !par[G.g];   /* a peça com furo: dentro do anel conta, dentro do furo não */
+      }
+      if (par) for (i in par) if (par[i]) return true;
+      return false;
+    }
+    /* onde o contorno de OUTRA parede atravessa a borda [a, b] (parede por cima de parede, sem o corte do encontro): os pontos em que ela entra e sai */
+    function travessias(G, a, b) {
+      var g = G.g, X = function (t) { return -g.dy * G.o + g.dx * t; }, Y = function (t) { return g.dx * G.o + g.dy * t; }, x0 = Math.min(X(a), X(b)) - 1e-3, x1 = Math.max(X(a), X(b)) + 1e-3, y0 = Math.min(Y(a), Y(b)) - 1e-3, y1 = Math.max(Y(a), Y(b)) + 1e-3, r = [];
+      vizinhas(x0, y0, x1, y1).forEach(function (iq) {
+        var Q = polis[iq]; if (Q.bx[0] > x1 || Q.bx[2] < x0 || Q.bx[1] > y1 || Q.bx[3] < y0) return;
+        for (var i = 0; i < Q.n; i++) {
+          var p = Q.P[i], q = Q.P[(i + 1) % Q.n], dp = g.dx * p[1] - g.dy * p[0] - G.o, dq = g.dx * q[1] - g.dy * q[0] - G.o; if (!(dp > 6e-4 && dq < -6e-4) && !(dp < -6e-4 && dq > 6e-4)) continue;
+          var f = dp / (dp - dq), t = (p[0] + (q[0] - p[0]) * f) * g.dx + (p[1] + (q[1] - p[1]) * f) * g.dy; if (t > a + MIN && t < b - MIN) r.push(t);
+        }
+      });
+      return r;
+    }
+    function solta(alvo, G, t0, t1) { var g = G.g, x = -g.dy * G.o, y = g.dx * G.o; alvo.push([x + g.dx * t0, y + g.dy * t0, x + g.dx * t1, y + g.dy * t1]); }
+    Object.keys(grupos).forEach(function (k) {
+      var L = grupos[k].sort(function (a, b) { return a.o - b.o; }), i = 0;
+      while (i < L.length) {
+        var j = i + 1; while (j < L.length && L[j].o - L[j - 1].o <= TOL) j++;
+        var C = L.slice(i, j), ts = [], o = 0; i = j; C.forEach(function (c) { ts.push(c.t0, c.t1); o += c.o; }); o /= C.length; ts.sort(function (a, b) { return a - b; });
+        var ab = null, G = { g: C[0], o: o }, extra = [];
+        for (var u = 0; u + 1 < ts.length; u++) if (ts[u + 1] - ts[u] > MIN) extra = extra.concat(travessias(G, ts[u], ts[u + 1]));
+        if (extra.length) ts = ts.concat(extra).sort(function (a, b) { return a - b; });
+        for (u = 0; u + 1 < ts.length; u++) {
+          var a = ts[u], b = ts[u + 1]; if (b - a < MIN) continue;
+          var m = (a + b) / 2, mais = null, menos = null; C.forEach(function (c) { if (c.t0 <= m && c.t1 >= m) { if (c.s > 0) mais = c; else menos = c; } });
+          var tipo = mais && menos ? (mais.h === menos.h ? null : "int") : (mais || menos ? "ext" : null);
+          if (tipo === "ext") { var px = -G.g.dy * o + G.g.dx * m, py = G.g.dx * o + G.g.dy * m, f = mais ? -6e-4 : 6e-4; if (dentro(px - G.g.dy * f, py + G.g.dx * f)) tipo = null; }   /* parede por cima de parede: a borda que cai dentro da outra não é contorno */
+          if (ab && ab.tipo === tipo && a - ab.t1 < MIN) { ab.t1 = b; continue; }
+          if (ab) solta(out[ab.tipo], G, ab.t0, ab.t1); ab = tipo ? { tipo: tipo, t0: a, t1: b } : null;
+        }
+        if (ab) solta(out[ab.tipo], G, ab.t0, ab.t1);
+      }
+    });
+    return out;
+  }
+  /* AS PAREDES IMPORTADAS (IFC): o reboco costuma vir como uma parede de 2 cm encostada na de bloco, e cada uma saía com o contorno forte — duas linhas de
+     0,45 mm coladas viravam uma barra, e o encontro de duas paredes saía cortado. A mesma regra das camadas: contorno só por fora, divisa fina com o
+     revestimento (até 4,5 cm de espessura), nada entre paredes iguais. → { ext, int } em caminhos SVG, ou null (parede demais: o contorno de sempre) */
+  var ESP_REVEST = 0.045, MAX_PAREDES = 6000;
+  function bordasParedes(cs) {
+    if (!cs || !cs.length || cs.length > MAX_PAREDES) return null;
+    var arcos = "", it = cs.map(function (c) {
+      var P = c.pts || [], n = P.length, A = 0, per = 0, i, a, b; for (i = 0; i < n; i++) { a = P[i]; b = P[(i + 1) % n]; A += a[0] * b[1] - b[0] * a[1]; per += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); }
+      if (c.arcos) arcos += caminho(P, true, c.arcos);
+      return { pts: P, camada: per > 0 && Math.abs(A) / per <= ESP_REVEST ? "revest" : "corpo", hach: "", g: c.u != null ? String(c.u) : null, soCorpo: !!c.arcos };
+    }), B = bordasCamadas(it);
+    function d(L) { return L.map(function (l) { return "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); }).join(""); }
+    return { ext: d(B.ext) + arcos, int: d(B.int) };
+  }
+  var MM_CONTORNO = 0.5, MM_DIVISA = 0.09;   /* penas do Padrão RA: contorno do que é cortado 0,50 mm; divisa de camada 0,09 mm */
+  function svgBordas(lista) {
+    var it = [], B, s = ""; lista.forEach(function (w) { (w.itens || []).forEach(function (i) { if (i.k === "camada" && i.hach !== "fino") it.push(i); }); }); if (!it.length) return "";
+    B = bordasCamadas(it); function d(L) { return L.map(function (l) { return "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); }).join(""); }
+    if (B.int.length) s += '<path d="' + d(B.int) + '" fill="none" class="d2-wf-divisa" data-mm="' + MM_DIVISA + '" stroke="#6f7780" stroke-width="' + n4(MM_DIVISA * 96 / 25.4) + '" ' + NS + "/>";
+    if (B.ext.length) s += '<path d="' + d(B.ext) + '" fill="none" class="d2-wf-contorno" data-mm="' + MM_CONTORNO + '" stroke="#000000" stroke-linecap="square" stroke-width="' + n4(MM_CONTORNO * 96 / 25.4) + '" ' + NS + "/>";
+    return s;
+  }
   function svgWoodFrame(lista, e, pena, nivel) {
     if (!lista || !lista.length || nivel === "baixo") return "";
     var k = e.escala / 1000, alto = nivel !== "medio", cad = !!evDe(e).cam, s = '<g class="d2-wf' + (cad ? " d2-wf-cad" : "") + '" data-wf-nivel="' + (alto ? "alto" : "medio") + '">' + defsWoodFrame(k);
@@ -875,7 +1091,7 @@
             g += '<path d="' + caminho(it.pts, true) + '" fill="' + (nuc && w.existente ? "url(#d2-hach-ex)" : "#ffffff") + '" class="d2-wf-camada d2-wf-linha-camada" data-camada="' + esc(it.camada) + '" data-hach="' + esc(it.hach) + '" data-face="' + esc(it.face || "") + '" data-mm="' + (nuc ? "0.5" : "0.13") + '" stroke-width="' + n4(nuc ? PX_NUCLEO : PX_FINA) + '" ' + NS + ' style="stroke:#000000;fill:' + (nuc && w.existente ? "url(#d2-hach-ex)" : "#ffffff") + '"/>';
             return;
           }
-          g += '<path d="' + caminho(it.pts, true) + '" fill="' + fill + '" class="d2-wf-camada" data-camada="' + esc(it.camada) + '" data-hach="' + esc(it.hach) + '" stroke="#1a1a1a" stroke-width="' + pena.vista + '" ' + NS + "/>";
+          g += '<path d="' + caminho(it.pts, true) + '" fill="' + fill + '" class="d2-wf-camada" data-camada="' + esc(it.camada) + '" data-hach="' + esc(it.hach) + '" stroke="none"/>';
         } else if (it.k === "linha") {
           var dash = it.hach === "vapor" ? tracoK([0.35, 0.7], k) : tracoK([1.4, 0.8], k);   /* membrana: traço; barreira de vapor: ponto */
           g += '<path d="M' + n4(it.a[0]) + " " + n4(it.a[1]) + "L" + n4(it.b[0]) + " " + n4(it.b[1]) + '" fill="none" class="d2-wf-linha" data-camada="' + esc(it.camada) + '" stroke="#1a1a1a" stroke-width="' + pena.corte * 0.7 + '" ' + NS + dash + "/>";
@@ -906,7 +1122,7 @@
       }
       s += g + "</g>";
     });
-    return s + "</g>";
+    return s + (cad ? "" : svgBordas(lista)) + "</g>";
   }
 
   /* ---------------------------------------------------- FASES (P10)
@@ -978,6 +1194,7 @@
       o.push([a.c[0] + mx / L * a.r, a.c[1] + my / L * a.r]);
     });
     (sp.linhas || []).forEach(function (l) { o.push([l[0], l[1]], [l[2], l[3]]); });
+    (sp.detalhes || []).forEach(function (f) { (f || []).forEach(function (q) { o.push(q); }); });
     return o;
   }
   function arcoPorta(a) {
@@ -989,10 +1206,11 @@
     var gr = {}, s = "";
     lista.forEach(function (sp) {
       if (!sp) return;
-      var key = p6 ? (sp.k || "_") : "_", q = gr[key] || (gr[key] = { f: "", g: "" });
+      var key = p6 ? (sp.k || "_") : "_", q = gr[key] || (gr[key] = { f: "", g: "", d: "" });
       (sp.folhas || []).forEach(function (f) { q.f += caminho(f, true); });
       (sp.arcos || []).forEach(function (a) { q.g += arcoPorta(a); });
       (sp.linhas || []).forEach(function (l) { q.g += "M" + n4(l[0]) + " " + n4(l[1]) + "L" + n4(l[2]) + " " + n4(l[3]); });
+      (sp.detalhes || []).forEach(function (f) { q.d += caminho(f, true); });   /* a ferragem da folha aberta (js/esquadriareal.js) */
     });
     Object.keys(gr).sort().forEach(function (key) {
       var q = gr[key], wf = pena.marca, wg = pena.vista, aF = "", aG = "";
@@ -1006,6 +1224,7 @@
       }
       if (q.f) s += '<path d="' + q.f + '" fill="none" class="d2-vista d2-porta-folha"' + aF + ' stroke-width="' + wf + '" ' + NS + "/>";
       if (q.g) s += '<path d="' + q.g + '" fill="none" class="d2-vista d2-porta-giro"' + aG + ' stroke-width="' + wg + '" ' + NS + "/>";
+      if (q.d) s += '<path d="' + q.d + '" fill="none" class="d2-vista d2-porta-ferragem"' + aG + ' stroke-width="' + wg + '" ' + NS + "/>";
     });
     return s ? '<g class="d2-porta">' + s + "</g>" : "";
   }
@@ -1074,8 +1293,7 @@
       var b = bloco(dx, dy), i;
       for (i = 0; i < etqCaixas.length; i++) if (bateCaixa(b, etqCaixas[i])) return false;
       for (i = 0; i < obstEsq.length; i++) {
-        var q = obstEsq[i]; if (!q || !q.centro) continue;
-        var nx0 = q.normal ? q.normal.x : 0, nz0 = q.normal ? q.normal.z : 1, d1 = (q.esp || 0.15) / 2 + 3.6 * k, px0 = q.centro.x + nx0 * d1, py0 = q.centro.z + nz0 * d1;
+        var q = obstEsq[i], px0 = q.L.cx, py0 = q.L.cy;
         if (batePt(b, px0, py0, 3.4 * k)) return false;
         if (q.texto && bateCaixa(b, [px0 - 5 * k, py0 - 3.6 * k, px0 + 5 * k, py0 + 6.6 * k])) return false;
       }
@@ -1380,7 +1598,7 @@
   }
   /* o corpo do desenho (o que se VÊ e o que é CORTADO) agrupado por chave de estilo */
   function p6Corpo(d, e, p6) {
-    var k = e.escala / 1000, est = p6.estilos || {}, penas = p6.penas, gL = {}, gF = {}, gA = {}, usados = {}, defs = "";
+    var k = e.escala / 1000, est = p6.estilos || {}, penas = p6.penas, gL = {}, gF = {}, gA = {}, usados = {}, defs = "", gW = {}, gB = {};   /* gW: os contornos das paredes · gB: as bordas delas (bordasParedes) */
     function st(key) { return est[key] || est._ || { proj: 2, corte: 3, cor: "#000000", padrao: "continua", preench: "vazio" }; }
     (d.linhas || []).forEach(function (l, i) {
       var key = (d.linhasK && d.linhasK[i]) || "_";
@@ -1389,8 +1607,17 @@
     (d.cortes || []).forEach(function (c) {
       if (e.convencao && c.fase) return;   /* CONVENÇÃO DE REFORMA: o existente e o a demolir saem só na cor da convenção (svgFases) */
       var key = c.k || "_";
+      if (c.fechado && /^OST_Walls/.test(key) && key.indexOf("|inst:") < 0) (gW[key] = gW[key] || []).push(c);
       if (c.fechado) gF[key] = (gF[key] || "") + caminho(c.pts, true, c.arcos); else gA[key] = (gA[key] || "") + caminho(c.pts, false, c.arcos);   /* CURVA: c.arcos */
     });
+    if (!evDe(e).cam) Object.keys(gW).forEach(function (key) { gB[key] = bordasParedes(gW[key]); });
+    /* o contorno por fora e a divisa do revestimento, no lugar do traço de cada contorno */
+    function bordasP6(key, mm, w, cor, op, cls, solto) {
+      var b = gB[key], s = "", mmD = Math.min(mm, MM_DIVISA);
+      if (b.int) s += '<path d="' + b.int + '" fill="none" class="d2-p6-divisa' + cls + '" data-cat="' + esc(key) + '" data-mm="' + mmD + '" stroke-width="' + p6Px(mmD, penas) + '" ' + NS + op + ' style="stroke:' + cor + solto + '"/>';
+      if (b.ext) s += '<path d="' + b.ext + '" fill="none" class="d2-p6-contorno' + cls + '" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-linecap="square" stroke-width="' + w + '" ' + NS + op + ' style="stroke:' + cor + solto + '"/>';
+      return s;
+    }
     var corpo = "", corteCima = -1;   /* BLOCOS NA PLANTA: daqui para a frente é instalação e o que vai por cima dela */
     function marcaCima() { if (corteCima < 0) corteCima = corpo.length; }
     function linhaP6(key) {
@@ -1434,7 +1661,7 @@
         fill = fillCorte(e.preenchimento);
         if (PREENCH_PADROES[e.preenchimento] && e.preenchimento !== "hachura" && !usados["_corte"]) { usados["_corte"] = 1; defs += defPreenchimento(e.preenchimento, k); }
       }
-      if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
+      if (gF[key]) corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + (gB[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + '"/>' + (gB[key] ? bordasP6(key, mm, w, cor, p6Op(s), "", "") : "");
       if (gA[key]) corpo += '<path d="' + gA[key] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + esc(key) + '" data-mm="' + mm + '" stroke-width="' + w + '" ' + NS + p6Op(s) + ' style="stroke:' + cor + '"/>';
     });
     marcaCima();
@@ -1447,7 +1674,7 @@
       if (ehInst(key)) return; var s = st(key); if (s.visivel === false || s.oculto) return;
       var mm = p6PenaEf(penas, s.corte, e), w = p6Px(mm, penas), cor = p6Cor(s), pr = (p6.preenchimentos || {})[s.preench], fill = "none";
       if (p6.nivelDetalhe !== "baixo" && pr && pr.tipo === "padrao") { var pid2 = String(s.preench) + (s.meioTom ? "-mt" : (s.corPreench ? "-c" + String(s.corPreench).replace("#", "") : "")); if (usados[pid2]) fill = "url(#d2p6-" + esc(pid2) + ")"; }
-      corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-opacity="' + (fill === "none" ? 0 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + ' style="stroke:' + cor + ';pointer-events:none"/>';   /* o clique passa: quem seleciona é o tubo embaixo */
+      corpo += '<path d="' + gF[key] + '" fill="' + fill + '" fill-opacity="' + (fill === "none" ? 0 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + esc(key) + '" stroke-width="' + w + '" ' + NS + (gB[key] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + cor + ';pointer-events:none"/>' + (gB[key] ? bordasP6(key, mm, w, cor, "", " d2-p6-sobre", ";pointer-events:none") : "");   /* o clique passa: quem seleciona é o tubo embaixo */
     });
     /* ⚠ A LOUÇA TAMBÉM PASSA POR CIMA (14/11/2026, 1.2.308 — o Rogério: "o vaso está como se estivesse por baixo da conexão; tem que tracejar ele
        também, igual as paredes; a pia também — a projeção por cima, transparente, e o tubo sai por baixo"). A louça e o equipamento (chave de
@@ -1872,7 +2099,18 @@
   /* a pena de PAPEL de vista de cada jogo (a mesma do js/prancha.js PENAS_PAPEL e do DXF): vai no data-mm, e a
      tela pode engrossar um pouco o cinza (o cinza fino a 0,9 px sumia na tela) sem mudar o papel */
   var ACIMA_PAPEL_MM = { fina: 0.13, media: 0.18, grossa: 0.25 };
-  function svgAcima(lista, e, pena, modo, p6) {
+  /* a caixa de um texto centrado em (x, linha de base y), girado de ra */
+  function caixaTexto(x, y, n, h, ra) {
+    var w = n * 0.62 * h / 2, c = Math.abs(Math.cos(ra)), s = Math.abs(Math.sin(ra)), mx = w * c + h * 0.45 * s, my = w * s + h * 0.45 * c, cx = x + Math.sin(ra) * h * 0.36, cy = y - Math.cos(ra) * h * 0.36;
+    return [cx - mx, cy - my, cx + mx, cy + my];
+  }
+  /* as caixas ocupadas pelas marcas de porta e janela, já com o arrasto da pessoa */
+  function caixasDasMarcas(lista, onde) {
+    var o = [];
+    (onde || []).forEach(function (L, i) { var f = offRot(lista[i].off); L.caixas.forEach(function (b) { o.push([b[0] + f.dx, b[1] + f.dz, b[2] + f.dx, b[3] + f.dz]); }); });
+    return o;
+  }
+  function svgAcima(lista, e, pena, modo, p6, marcas) {
     var k = e.escala / 1000, tr = tracoK(ACIMA_TRACO_MM, k), w = Math.round(pena.vista * 1.25 * 1000) / 1000, mm = ' data-mm="' + (ACIMA_PAPEL_MM[e.pena] || 0.18) + '"';
     if (p6 && p6.penas) { var mmP = p6PenaEf(p6.penas, ACIMA_PENA_RA, e); w = Math.max(p6Px(mmP, p6.penas), w); mm = ' data-mm="' + mmP + '"'; }
     var s = "", tx = "", h = ACIMA_TEXTO_MM * k;
@@ -1890,6 +2128,9 @@
       /* ao longo da peça, por baixo dela (nunca de cabeça para baixo) */
       var ang = Math.atan2(ex.uy, ex.ux) * 180 / Math.PI; if (ang > 90.001) ang -= 180; if (ang <= -89.999) ang += 180;
       var ra = ang * Math.PI / 180, ux = Math.cos(ra), uy = Math.sin(ra), nx = -uy, ny = ux, off = (+ex.W || 0) / 2 + 1.0 * k + h * 0.8;
+      /* a janela alta tem a marca (J4) e o nome da projeção: caindo um em cima do outro, o nome vai para o lado de lá da parede (24/12/2026) */
+      var bate = function (d1) { var b = caixaTexto(ex.cx + nx * d1, ex.cy + ny * d1, t.length, h, ra); return (marcas || []).some(function (o) { return b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]; }); };
+      if (bate(off)) { var la = -((+ex.W || 0) / 2 + 1.0 * k + h * 0.1); if (!bate(la)) off = la; }
       tx += txt(ex.cx + nx * off, ex.cy + ny * off, h, esc(t), "d2-acima-tx", "middle", Math.abs(ang) > 1e-6 ? n4(ang) : 0);
     });
     if (!s) return "";
@@ -1904,7 +2145,7 @@
     PENAS: PENAS, FATOR_PENA: FATOR_PENA, fatorPena: fatorPena, CONVENCOES: CONVENCOES, CONV_REFORMA: CONV_REFORMA, CONV_CD: CONV_CD, PREENCHIMENTOS: PREENCHIMENTOS, MARCAS_COTA: MARCAS_COTA, UNIDADES: UNIDADES, ESCALAS: ESCALAS, ESQUEMAS: ESQUEMAS,
     estiloPadrao: estiloPadrao, normEstilo: normEstilo, svgEleRef: svgEleRef,
     fmtNum: fmtNum, fmtMedida: fmtMedida, fmtCota: fmtCota, agrupar: agrupar,
-    caixa: caixa, PALETA_COTA: PALETA_COTA, opcoesCor: opcoesCor, escolherCor: escolherCor, cotas: cotasDe, niveisDaVista: niveisDaVista, layoutNiveis: layoutNiveis, chaveNivel: chaveNivel, svg: svg, svgWoodFrame: svgWoodFrame, pontosPorta: pontosPorta, arcoPorta: arcoPorta, proximaLetra: proximaLetra, escalaQueCabe: escalaQueCabe, cotaAlinhada: svgCotaAlinhada,
+    caixa: caixa, PALETA_COTA: PALETA_COTA, opcoesCor: opcoesCor, escolherCor: escolherCor, cotas: cotasDe, niveisDaVista: niveisDaVista, layoutNiveis: layoutNiveis, chaveNivel: chaveNivel, svg: svg, svgWoodFrame: svgWoodFrame, bordasCamadas: bordasCamadas, pontosPorta: pontosPorta, arcoPorta: arcoPorta, proximaLetra: proximaLetra, escalaQueCabe: escalaQueCabe, cotaAlinhada: svgCotaAlinhada,
     /* P6 */
     P6: { colunaEscala: p6ColunaEscala, penaMm: p6PenaMm, penaEf: p6PenaEf, px: p6Px, traco: p6Traco, corpo: p6Corpo, marcas: p6Marcas, caixa: p6Caixa, padrao: p6Padrao }
   };

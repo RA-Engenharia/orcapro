@@ -683,15 +683,52 @@
     });
     return semLugar;
   }
-  /* etiquetas P1 / J1 junto de cada vão, do lado de fora da parede se houver lugar livre */
+  /* a caixa do texto (papel) pisa em algum destes contornos (metros)? Amostra a caixa de 1 em 1 mm: a parede de 15 cm a 1:50 tem 3 mm e passaria entre os cantos.
+     `inteira`: pergunta se a caixa INTEIRA cabe dentro de um deles (o texto dentro do ambiente) */
+  function naArea(M, areas, b, inteira) {
+    var G = GEO();
+    return arr(areas).some(function (a) {
+      var ps = arr(a && a.pts); if (ps.length < 3) return false;
+      var P = ps.map(function (p) { return M.Pp(p); }), bb = G.bbox(P); if (!bb || !cruzaCaixa(bb, b, 0)) return false;
+      for (var y = b[1]; y <= b[3] + 1e-6; y += (b[3] - b[1]) / 2) for (var x = b[0]; x <= b[2] + 1e-6; x += 1) if (G.pontoEmPol([x, y], P) !== !!inteira) return !inteira;
+      return !!inteira;
+    });
+  }
+  /* a etiqueta com a medida ao lado de um vão de parede EM PÉ: dentro do ambiente quando há lugar (do lado de fora estão as linhas de cota), nunca sobre parede ou texto.
+     Cada lugar tem um preço: afastar-se do vão custa pouco, sair do ambiente custa mais e cortar um traço (o fundo branco) custa caro. Do mais barato para o mais caro,
+     para no primeiro que não tem como ser melhorado: numa planta cheia, medir todos os lugares custava caro. */
+  function etiquetaEmPe(D, M, v, w, wt, h, nv, paredesPorId, o) {
+    var P = M.P(v.x, v.z), sinal = M.P(v.x + nv[0], v.z + nv[1])[0] < P[0] ? -1 : 1, meia = w.espessura / 2 * M.k + wt / 2 + 1.1, tMax = Math.max(num(v.largura, 1) * M.k / 2 + h * 2.7, h * 4);
+    var paredes = Object.keys(paredesPorId).map(function (id) { return paredesPorId[id]; }), L = [], melhor = null, s, g, t, q, i;
+    for (s = 1; s >= -1; s -= 2) for (g = 0; g <= 20; g += 2.5) for (t = 0; t <= tMax + 1e-6; t += h * 0.9) for (q = t ? -1 : 1; q <= 1; q += 2) {
+      var c = [P[0] + sinal * s * (meia + g), P[1] + q * t], b = [c[0] - wt / 2, c[1] - h * 0.5, c[0] + wt / 2, c[1] + h * 0.5];
+      L.push({ c: c, b: b, preco: (naArea(M, o.ambientes, b, true) ? 0 : 1.5) + g * 0.3 + t * 0.1 + (s < 0 ? 0.05 : 0) });
+    }
+    L.sort(function (x, y) { return x.preco - y.preco; });
+    for (i = 0; i < L.length && !(melhor && L[i].preco >= melhor.total); i++) {
+      var l = L[i];
+      if (arr(D.tb).some(function (tb) { return cruzaCaixa(tb, l.b, 0.1); }) || naArea(M, paredes, l.b)) continue;
+      var corta = D.livre(l.b, 0.25) ? 0 : arr(D._obst).filter(function (sg) { return !!AP().dentroCaixa(sg, l.b); }).length || 1;
+      if (corta && o.forcar === false) continue;
+      if (!melhor || l.preco + corta * 8 < melhor.total) melhor = { total: l.preco + corta * 8, c: l.c, b: l.b, corta: corta };
+    }
+    if (!melhor) return false;
+    if (melhor.corta) mascara(D, [melhor.b[0] - 0.2, melhor.b[1] - 0.1, melhor.b[2] + 0.2, melhor.b[3] + 0.1]);
+    D.texto(melhor.c[0], melhor.c[1], v.cod, h, { al: "C", meio: true });
+    return true;
+  }
+  /* etiquetas P01 / J01 junto de cada vão, do lado de fora da parede se houver lugar livre */
   function etiquetasVaos(D, M, vaos, paredesPorId, o) {
     var h = K.hLetra.vao, semLugar = [], med = !!(o && o.medidas);
     vaos.forEach(function (v) {
       var w = paredesPorId[v.parede]; if (!w) return;
-      /* R01 (planta de esquadrias, manual p.18): a sigla leva a medida do vão ao lado, "J3  1,50 x 1,20 / 1,10" (largura x altura / peitoril) */
-      var cod0 = v.cod; if (med) { var f2 = function (z) { return (Math.round(z * 100) / 100).toFixed(2).replace(".", ","); }; var v2 = {}; Object.keys(v).forEach(function (kk) { v2[kk] = v[kk]; }); v2.cod = v.cod + " " + f2(v.largura) + "x" + f2(v.altura) + (v.tipo === "janela" ? "/" + f2(v.peitoril) : ""); v = v2; } void cod0;
+      /* R01 (planta de esquadrias, manual p.18): a sigla leva a medida ao lado, "J3  1,50 x 1,20 / 1,10" (largura x altura / peitoril); a da porta é a da folha, como no quadro */
+      var cod0 = v.cod; if (med) { var f2 = function (z) { return (Math.round(z * 100) / 100).toFixed(2).replace(".", ","); }; var v2 = {}; Object.keys(v).forEach(function (kk) { v2[kk] = v[kk]; }); var mf = v.folha || v; v2.cod = v.cod + " " + f2(mf.largura) + "x" + f2(mf.altura) + (v.tipo === "janela" ? "/" + f2(v.peitoril) : ""); v = v2; } void cod0;
       var th = num(v.rotY, w.rotY), nv = [Math.sin(th), Math.cos(th)], d = w.espessura / 2 + (h * 0.9 + 1.3) / M.k, wt = largTexto(v.cod, h);
       var cands = [1, -1, 2, -2].concat(med ? [3, -3, 4, -4] : []).map(function (s) { var fk = Math.abs(s) === 2 ? 1.9 : (Math.abs(s) === 3 ? 3.0 : (Math.abs(s) === 4 ? 4.2 : 1)); return M.P(v.x + nv[0] * d * fk * (s > 0 ? 1 : -1), v.z + nv[1] * d * fk * (s > 0 ? 1 : -1)); });
+      /* ⚠ o texto é sempre deitado: na parede EM PÉ quem encosta nela é a metade da LARGURA dele (uns 14 mm com a medida ao lado), e não a altura da letra. Com a distância
+         da parede deitada, "J01 1,00x1,00/1,10" passava por cima da parede e o fundo branco abria um buraco no desenho (24/12/2026, folha do layout) */
+      if (med && Math.abs(M.P(v.x + nv[0], v.z + nv[1])[0] - M.P(v.x, v.z)[0]) / M.k > 0.7) { if (!etiquetaEmPe(D, M, v, w, wt, h, nv, paredesPorId, o)) semLugar.push(v.cod); return; }
       var ok = false;
       for (var i = 0; i < cands.length && !ok; i++) {
         var c = cands[i];
@@ -755,7 +792,7 @@
       D.texto(cx, cy + h * 0.36, letra + letra, h, { al: "C" });
       /* a seta cheia encostada no círculo, apontando para o lado que se olha */
       var bx = cx + nx * (r + 0.2), by = cy + ny * (r + 0.2), tx = cx + nx * (r + 3.6), ty = cy + ny * (r + 3.6), hw = 1.5;
-      D.add('<polygon points="' + [tx, ty].map(function (v) { return n(v); }).join(",") + " " + [bx - ny * hw, by + nx * hw].map(function (v) { return n(v); }).join(",") + " " + [bx + ny * hw, by - nx * hw].map(function (v) { return n(v); }).join(",") + '" fill="#000" stroke="none" data-cam="ARQ-SIMBOLO"/>');
+      D.cheio([[tx, ty], [bx - ny * hw, by + nx * hw], [bx + ny * hw, by - nx * hw]], "#000", ' data-cam="ARQ-SIMBOLO"');   /* por `cheio`, que registra o contorno: solto no papel, a etiqueta da janela caía em cima da seta */
     });
   }
   /* a linha de corte de uma folha: a primeira coordenada candidata em que a linha (com as pontas) não cruza nenhum texto já escrito */

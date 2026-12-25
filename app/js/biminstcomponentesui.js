@@ -301,11 +301,11 @@
       h += '<div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn sm primary" data-comp="inserir" data-cid="' + esc(it.id) + '"' + (bloqueado ? ' disabled title="' + esc(it.selos[0] || "") + '"' : "") + ">" + rot + "</button></div></div>";
       return h;
     },
-    /* tooltip do "a conferir": medida sem cota na ficha = proporção do modelo (16/11/2026) */
+    /* tooltip do "a conferir": cada medida já diz de onde veio (letra da ficha, regra, referência de outro modelo, reserva); "não constam na ficha" na frente de todas desmentia as que vêm dela */
     _tituloConferir: function (it, avisos) {
       var c = it.conferirCotas || [];
       if (c.length && avisos.some(function (t) { return /^a conferir/.test(t); }))
-        return "Medida(s) que não constam na ficha do fabricante (proporção do modelo; confira no catálogo): " + c.join("; ") + ". " + avisos.join(" · ");
+        return "Confira no catálogo do fabricante antes de comprar: " + c.join("; ") + ". " + avisos.join(" · ");
       return avisos.join(" · ");
     },
     /* o CARTÃO da peça: foto do catálogo, nome curto (o material está no título da prateleira) e as bitolas */

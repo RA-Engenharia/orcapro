@@ -97,7 +97,9 @@
     /* esquadrias: um item por (código, ambiente); a quantidade é o número de vãos do modelo (fase existente ou nova) */
     var g = {};
     arr(d.vaos).filter(V).forEach(function (v) {
-      var amb = ambienteDoVao(v, ambs), k = v.cod + "|" + amb, o = g[k] || (g[k] = { cod: v.cod, tipo: v.tipo, ambiente: amb, qtd: 0, largura: v.largura, altura: v.altura, peitoril: v.peitoril, area: 0, descricao: txt(v.nome) + (v.material ? " - " + txt(v.material) : "") });
+      /* porta: a medida da folha, com o vão escrito na descrição; duas medidas com a mesma marca digitada são duas linhas */
+      var amb = ambienteDoVao(v, ambs), mf = v.folha || v, k = v.cod + "|" + amb + "|" + v.largura + "x" + v.altura, vaoTx = v.folha ? " (vão " + c2(v.largura) + " x " + c2(v.altura) + ")" : "",
+        o = g[k] || (g[k] = { cod: v.cod, tipo: v.tipo, ambiente: amb, qtd: 0, largura: mf.largura, altura: mf.altura, peitoril: v.peitoril, area: 0, descricao: txt(v.nome) + (v.material ? " - " + txt(v.material) : "") + vaoTx });
       o.qtd += 1; o.area = r2(o.area + v.largura * v.altura);
     });
     Object.keys(g).sort().forEach(function (k) { (g[k].tipo === "porta" ? out.portas : out.janelas).push(g[k]); });

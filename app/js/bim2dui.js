@@ -61,13 +61,16 @@
        o deslocamento à posição automática; sem deslocamento = posição automática. */
     rotuloOff: function (vistaId, chave) {
       var r = this.estado().rotulos[vistaId], o = r && r[chave];
-      return o && isFinite(o.dx) && isFinite(o.dz) && (o.dx || o.dz) ? { dx: +o.dx, dz: +o.dz } : null;
+      return o && isFinite(o.dx) && isFinite(o.dz) && (o.dx || o.dz) ? (o.b ? { dx: +o.dx, dz: +o.dz, b: 1 } : { dx: +o.dx, dz: +o.dz }) : null;
     },
     rotuloMover: function (vistaId, chave, dx, dz) {
       var e = this.estado(); if (!vistaId || !chave || !isFinite(dx) || !isFinite(dz)) return false;
       if (!dx && !dz) return this.rotuloRedefinir(vistaId, chave);
       if (!e.rotulos[vistaId]) e.rotulos[vistaId] = {};
-      e.rotulos[vistaId][chave] = { dx: Math.round(dx * 10000) / 10000, dz: Math.round(dz * 10000) / 10000 };
+      /* b: o deslocamento conta da posição automática nova (a marca que foge do arco da porta, js/desenho2d.js); quem já estava arrastado segue na antiga */
+      var antes = e.rotulos[vistaId][chave], novo = { dx: Math.round(dx * 10000) / 10000, dz: Math.round(dz * 10000) / 10000 };
+      if (String(chave).indexOf("esq:") === 0 && (!antes || antes.b)) novo.b = 1;
+      e.rotulos[vistaId][chave] = novo;
       this._gravar(); return true;
     },
     rotuloRedefinir: function (vistaId, chave) {
@@ -88,16 +91,19 @@
     niveis: function () {
       var L = [];
       try { if (this._cfg.niveis) L = this._cfg.niveis() || []; } catch (e) { L = []; }
-      if (!L.length) {
-        var p = B() && B().pavimentos2d ? B().pavimentos2d() : { pav: [] };
-        L = (p.pav || []).map(function (x, i) { return { id: "pav" + i, nome: x.nome, y: x.y }; });
-        /* sem nível nenhum e sem modelo, a planta do Térreo existe do mesmo jeito (20/10/2026): é nela que a
-           primeira parede nasce — antes ela só aparecia depois da 1ª peça. Mesmo id do caso com modelo. */
-        /* EDIFICAÇÃO (23/10/2026): sem pavimento declarado (IFC do SketchUp) o piso vem das peças verticais da CASA (cotas) ou do pé
-           da casa — não do pé do terreno. O 1º nível mantém o id "modelo" (as folhas já guardadas apontam para d2p-modelo). */
-        if (!L.length && p.cotas && p.cotas.length) L = p.cotas.map(function (c, i) { return { id: i ? "cota" + i : "modelo", nome: c.nome, y: c.y }; });
-        if (!L.length) { var cxN = p.caixaEdif || p.caixa; L = [{ id: "modelo", nome: "Térreo", y: cxN ? cxN.min[1] : 0 }]; }
-      }
+      return L.length ? L : this.niveisDoModelo();
+    },
+    /* os níveis lidos do PRÓPRIO modelo (a obra sem nível cadastrado usa estes). Separados porque a cota do corte guarda o id do nível em que
+       nasceu, e ele tem de ser achado também depois de a pessoa cadastrar os níveis da obra (js/bimcotas.js nivelDaRef). */
+    niveisDoModelo: function () {
+      var p = B() && B().pavimentos2d ? B().pavimentos2d() : { pav: [] };
+      var L = (p.pav || []).map(function (x, i) { return { id: "pav" + i, nome: x.nome, y: x.y }; });
+      /* sem nível nenhum e sem modelo, a planta do Térreo existe do mesmo jeito (20/10/2026): é nela que a
+         primeira parede nasce — antes ela só aparecia depois da 1ª peça. Mesmo id do caso com modelo. */
+      /* EDIFICAÇÃO (23/10/2026): sem pavimento declarado (IFC do SketchUp) o piso vem das peças verticais da CASA (cotas) ou do pé
+         da casa — não do pé do terreno. O 1º nível mantém o id "modelo" (as folhas já guardadas apontam para d2p-modelo). */
+      if (!L.length && p.cotas && p.cotas.length) L = p.cotas.map(function (c, i) { return { id: i ? "cota" + i : "modelo", nome: c.nome, y: c.y }; });
+      if (!L.length) { var cxN = p.caixaEdif || p.caixa; L = [{ id: "modelo", nome: "Térreo", y: cxN ? cxN.min[1] : 0 }]; }
       return L;
     },
     cortes: function () { return this.estado().cortes.slice(); },
@@ -112,6 +118,13 @@
       if (d.p6 === "forro" || d.p6base === "forro") return false;
       var BT = global.BimTelhado;
       return !(BT && BT.caimentoAuto && BT.caimentoAuto(d.nome + " " + (d.nivel && d.nivel.nome), null));
+    },
+    /* as marcas das esquadrias desta planta (js/bimconstruirdemolir.js): [{ id, marca, texto… }]; vazia com a opção desligada */
+    marcasEsquadrias: function (d) {
+      var CD = global.BimConstruirDemolir, b = B(), ez = b && b.editarEstado ? b.editarEstado() : null;
+      if (!d || !d.nivel || !CD || !CD.marcasPlanta || !ez || !ez.estado || !this._marcaEsqLigada(d)) return [];
+      return CD.marcasPlanta(ez.estado, { avaliarFam: b.familiaAvaliar ? function (f, t, i) { return b.familiaAvaliar(f, t, i); } : null,
+        deps: { categoriaFam: b.familiaCategoria ? function (id) { return b.familiaCategoria(id); } : null }, yMin: d.nivel.y - 0.5, yMax: d.nivel.y + 0.5 });
     },
     /* HIDRO (F4 da noite de 01/12/2026, js/hidetiquetas.js): a SETA DE ESCOAMENTO (esgoto e pluvial) e a COTA DE FUNDO (CF) na planta da tela — ficam no estilo da vista,
        como "Mostrar marca de esquadrias": a seta liga sozinha (a prancha já a tem), a CF só quando a pessoa pede */
@@ -618,16 +631,9 @@
             if (cm7.length) out.caimentos = cm7;
           }
         } catch (eCm) { /* sem seta: a planta de sempre */ }
-        /* MARCA DAS ESQUADRIAS (19/11/2026): P1/J1 + medidas, lidas do modelo (BimConstruirDemolir.marcasPlanta), as mesmas marcas do quadro "Portas e janelas".
+        /* MARCA DAS ESQUADRIAS (19/11/2026): P01/J01 + medidas, lidas do modelo (BimConstruirDemolir.marcasPlanta), as mesmas marcas do quadro "Portas e janelas".
            Opção "Mostrar marca de esquadrias": sem escolha, liga nas plantas baixas e desliga nas de cobertura e de forro. */
-        try {
-          var CD8 = global.BimConstruirDemolir, ez8 = B() && B().editarEstado ? B().editarEstado() : null;
-          if (CD8 && CD8.marcasPlanta && ez8 && ez8.estado && this._marcaEsqLigada(d)) {
-            var bb8 = B() || {}, mq8 = CD8.marcasPlanta(ez8.estado, { avaliarFam: bb8.familiaAvaliar ? function (f, t, i) { return bb8.familiaAvaliar(f, t, i); } : null,
-              deps: { categoriaFam: bb8.familiaCategoria ? function (id) { return bb8.familiaCategoria(id); } : null }, yMin: d.nivel.y - 0.5, yMax: d.nivel.y + 0.5 });
-            if (mq8.length) { out.esquadrias = mq8; this._aplicarRotulos(d, out); }
-          }
-        } catch (eEq) { /* sem marca: a planta de sempre */ }
+        try { var mq8 = this.marcasEsquadrias(d); if (mq8.length) { out.esquadrias = mq8; this._aplicarRotulos(d, out); } } catch (eEq) { /* sem marca: a planta de sempre */ }
         /* WOOD FRAME (js/woodframequadro.js): as camadas e os montantes das paredes de quadro de madeira, cortados pelo plano desta planta.
            O desenho escolhe o que mostra pelo nível de detalhe da vista (Alto: camadas + montantes + cota; Médio: só as camadas; Baixo: nada). */
         try {
@@ -681,7 +687,10 @@
           if (AU && AU.anotarPlanta) { var am = AU.anotarPlanta(d, this.estilo(d.id), this.niveis()); if (am) { out.ambientes = am; this._aplicarRotulos(d, out); } }
         } catch (eAm) {}
         /* P5 (js/bimanot.js, prévia do modelador): identificadores (porta P01, parede PA-1…) — texto do registro */
-        try { var AN5 = global.BimAnot; if (AN5 && AN5.anotarPlanta) { var an5 = AN5.anotarPlanta(d, this.estilo(d.id)); if (an5) out.anotacao = an5; } } catch (eAn5) {}
+        try {
+          var AN5 = global.BimAnot, com5 = {}; (out.esquadrias || []).forEach(function (q) { com5[q.id] = q.marca; });
+          if (AN5 && AN5.anotarPlanta) { var an5 = AN5.anotarPlanta(d, this.estilo(d.id), { marcadas: com5 }); if (an5) out.anotacao = an5; }
+        } catch (eAn5) {}
         /* P11 (js/bimterrenoui.js): curvas de nível, rótulos, divisa, plataforma e o norte — como vínculo em meio-tom */
         try { if (global.BimTerrenoUI && global.BimTerrenoUI.ativo()) out.cad = (out.cad || []).concat(global.BimTerrenoUI.anotarPlanta(d, this.niveis())); } catch (eT11) {}
       } else {

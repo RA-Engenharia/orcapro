@@ -62,10 +62,10 @@
       return algum;
     },
     /* o que a planta leva (gancho no Bim2D._anotar): { <parte>: dados } ou null */
-    anotarPlanta: function (d, estilo) {
+    anotarPlanta: function (d, estilo, opc) {
       var o = null;
       this._partes.forEach(function (p) {
-        var x = null; try { x = p.planta ? p.planta(d, estilo) : null; } catch (e) { x = null; }
+        var x = null; try { x = p.planta ? p.planta(d, estilo, opc) : null; } catch (e) { x = null; }
         if (x) { o = o || {}; o[p.nome] = x; }
       });
       return o;
@@ -289,8 +289,13 @@
       var t = it ? txt(it.texto).trim() : "";
       return t || "?";
     }
+    /* UM CÓDIGO SÓ POR ESQUADRIA (24/12/2026). A planta já escreve a marca da porta e da janela (P01, J01 e a medida, as mesmas do quadro); a etiqueta
+       com a Marca (P01, J01, numerada peça a peça) saía ao lado ou por cima dela, e a mesma porta tinha dois códigos. Com a marca na planta a etiqueta
+       da Marca não se desenha. Ela continua guardada: desligou "Mostrar marca de esquadrias", volta. `marcadas` = { id da peça: marca }.
+       ⚠ A etiqueta ARRASTADA pela pessoa (deslocamento ou linha de chamada) segue desenhada: foi posta ali de propósito, e o projeto salvo não pode abrir sem ela. */
+    function repeteMarca(marcadas, id, param, ide) { return !!(marcadas && marcadas[id] && param === "ALL_MODEL_MARK") && !(ide && (num(ide.dx, 0) || num(ide.dy, 0) || ide.ch)); }
     /* os identificadores da vista que se desenham: [{ id, alvo, cat, x, y, texto, forma, ancora }] */
-    function planta(estado, res, plantaDef, estilo, deps, sels) {
+    function planta(estado, res, plantaDef, estilo, deps, sels, marcadas) {
       var k = num(estilo && estilo.escala, 50) / 1000, vista = plantaDef && plantaDef.id;
       var mapa = {}; pecasNaPlanta(estado, plantaDef, deps).forEach(function (p) { mapa[p.id] = p; });
       if (arr(estado && estado.identificadores).some(function (x) { return x && /^(tubo|prumada):/.test(txt(x.param)); })) instNaPlanta(estado, plantaDef, true).forEach(function (p) { mapa[p.id] = p; });
@@ -304,6 +309,7 @@
         if (!p) return;   /* a peça não aparece nesta planta */
         var instId = /^(tubo|prumada):/.test(txt(ide.param));
         if (instId !== (p.cat === "tubo" || p.cat === "prumada")) return;   /* etiqueta de tubo só no tubo; as outras, na peça */
+        if (repeteMarca(marcadas, p.id, ide.param, ide)) return;
         var texto = textoIdent(estado, res, p.id, ide.param), q = posicao(p, k, texto), dx = num(ide.dx, 0), dy = num(ide.dy, 0);
         var it = { id: ide.id, alvo: ide.alvo, cat: p.cat, param: ide.param, x: n4(q.x + dx), y: n4(q.y + dy), ancora: q.ancora, texto: texto, forma: (CATS[p.cat] || {}).forma || "texto" };
         /* a linha de chamada vai do texto até o centro da peça */
@@ -314,8 +320,9 @@
       return itens.length ? { itens: itens } : null;
     }
     /* as peças da planta SEM identificador nesta vista, por categoria */
-    function naoIdentificados(estado, plantaDef, deps) {
+    function naoIdentificados(estado, plantaDef, deps, marcadas) {
       var tem = {}, out = {};
+      Object.keys(marcadas || {}).forEach(function (id) { tem[id] = 1; });   /* a marca da planta já identifica a porta e a janela */
       arr(estado && estado.identificadores).forEach(function (x) { if (x.vista === (plantaDef && plantaDef.id)) tem[x.alvo] = 1; });
       ORDEM.forEach(function (c) { if (!CATS[c].ambiente) out[c] = []; });
       pecasNaPlanta(estado, plantaDef, deps).forEach(function (p) { if (!tem[p.id] && out[p.cat]) out[p.cat].push(p.id); });
@@ -323,9 +330,9 @@
     }
     /* "Identificar todos não identificados": uma op para as categorias
        marcadas ({cat: idParâmetro}). → { ok, op, n, porCat } */
-    function opIdentificarTodos(estado, plantaDef, escolha, deps) {
+    function opIdentificarTodos(estado, plantaDef, escolha, deps, marcadas) {
       if (!plantaDef || !VISTA_RE.test(String(plantaDef.id))) return { ok: false, motivo: "Abra uma planta: o identificador é da vista." };
-      var falta = naoIdentificados(estado, plantaDef, deps), alvos = {}, n = 0, porCat = {};
+      var falta = naoIdentificados(estado, plantaDef, deps, marcadas), alvos = {}, n = 0, porCat = {};
       Object.keys(escolha || {}).forEach(function (cat) {
         if (!falta[cat]) return;
         var prm = PARAM_RE.test(txt(escolha[cat])) ? escolha[cat] : CATS[cat].param;
@@ -437,12 +444,17 @@
         return { res: st && B ? B.resolver(st, {}) : null, deps: {} };
       },
       /* gancho P5 no Bim2D._anotar (js/bim2dui.js) */
-      anotarPlanta: function (d, estilo) {
+      /* { id da porta/janela: marca } do que a planta já marca (vazio com "Mostrar marca de esquadrias" desligado) */
+      _marcadas: function (d) {
+        var P = global.Bim2D, o = {}; try { if (P && P.marcasEsquadrias) P.marcasEsquadrias(d).forEach(function (q) { if (!q.daPeca) o[q.id] = q.marca; }); } catch (e) { o = {}; }   /* a peça com número próprio ("T-P02-01") não está identificada pelo código do modelo (P02) */
+        return o;
+      },
+      anotarPlanta: function (d, estilo, opc) {
         if (!this.ativoP5() || !d || d.tipo !== "planta") return null;
         var st = this._estado(); if (!st || !arr(st.identificadores).length) return null;
         var r = this._res(), U = global.BimAnot2DUI, sm = null;
         if (U && U._sels && U._sels.length) { sm = {}; U._sels.forEach(function (x) { sm[x] = 1; }); }
-        return planta(st, r.res, d, estilo, r.deps, sm);
+        return planta(st, r.res, d, estilo, r.deps, sm, opc && opc.marcadas);
       },
       _plantaAtiva: function (abrir) {
         var G = this._G, P = global.Bim2D, id = null;
@@ -510,6 +522,8 @@
         var r = this._res(), k = num(P.estilo(id).escala, 50) / 1000;
         var pc = maisProxima(pecasNaPlanta(st, d, r.deps).concat(instNaPlanta(st, d, true)), p[0], p[1], Math.max(0.25, 4 * k));
         if (!pc) { status("Nenhuma porta, janela, parede, pilar, viga, tubo ou prumada perto do clique."); return true; }
+        var mq = pc.cat === "porta" || pc.cat === "janela" ? this._marcadas(d)[pc.id] : "";
+        if (mq && repeteMarca({ x: mq }, "x", CATS[pc.cat].param)) { status("Esta " + pc.cat + " já tem a marca " + mq + " nesta planta, a mesma do quadro. Para usar a etiqueta, desligue \"Mostrar marca de esquadrias\" nas Propriedades da vista."); return true; }
         var ja = arr(st.identificadores).some(function (x) { return x.vista === d.id && x.alvo === pc.id; });
         if (ja) { status("Esta peça já tem identificador nesta planta."); return true; }
         var o = opIdentificarUm(d, pc.id, pc.cat, CATS[pc.cat].param, pc.cat === "prumada" && pc.p ? pc.p.ids : null);
@@ -525,7 +539,8 @@
       dialogoTodos: function () {
         var self = this, d = this._plantaAtiva(true), st = this._estado();
         if (!d || !st) { toast("Abra uma planta (Vista › Planta baixa): o identificador é da vista.", "aviso"); return false; }
-        var r = this._res(), falta = naoIdentificados(st, d, r.deps);
+        var r = this._res(), mqs = this._marcadas(d), falta = naoIdentificados(st, d, r.deps, mqs), temMq = { porta: false, janela: false };
+        pecasNaPlanta(st, d, r.deps).forEach(function (p) { if (mqs[p.id]) temMq[p.cat] = true; });
         var AU = global.BimAmbienteUI, ambsN = 0, identAmb = true;
         try { if (AU && AU.ativo()) { ambsN = AU.ambientesDoNivel(arr(st.ambientes), AU.niveisObra(), d.nivel.id).length; identAmb = AU.identLigado(); } } catch (eA) {}
         if (!global.UI || !global.UI.modal) return false;
@@ -533,7 +548,7 @@
           '<table class="tbl p5i-tab"><thead><tr><th></th><th>Categoria</th><th>Sem identificador</th><th>Mostrar</th></tr></thead><tbody>';
         ORDEM.forEach(function (cat) {
           var C = CATS[cat], n = C.ambiente ? (identAmb ? 0 : ambsN) : falta[cat].length;
-          var sel = C.ambiente ? '<span class="muted">nome; número · área</span>' :
+          var sel = C.ambiente ? '<span class="muted">nome; número · área</span>' : temMq[cat] && !n ? '<span class="muted">a planta já mostra a marca (' + (cat === "porta" ? "P01, P02" : "J01, J02") + ")</span>" :
             '<select data-p5i-param="' + cat + '">' + opcoesParam(cat).map(function (o) { return '<option value="' + esc(o.id) + '"' + (o.id === C.param ? " selected" : "") + ">" + esc(o.rotulo) + "</option>"; }).join("") + "</select>";
           h += '<tr><td><input type="checkbox" data-p5i-cat="' + cat + '"' + (n ? " checked" : " disabled") + ' aria-label="' + esc(C.rotulo) + '"></td><td>' + esc(C.rotulo) + '</td><td data-p5i-n="' + cat + '">' + n + "</td><td>" + sel + "</td></tr>";
         });
@@ -567,7 +582,7 @@
         var msgs = [], res = { ok: false, n: 0 };
         if (ambientes && global.BimAmbienteUI && global.BimAmbienteUI.ativo()) { global.BimAmbienteUI.definirPlantas({ identAmbiente: true }); msgs.push("ambientes identificados"); res.ok = true; }
         if (escolha && Object.keys(escolha).length) {
-          var o = opIdentificarTodos(st, d, escolha, this._res().deps);
+          var o = opIdentificarTodos(st, d, escolha, this._res().deps, this._marcadas(d));
           if (o.ok && this._op(o.op)) {
             res = { ok: true, n: o.n, op: o.op };
             msgs.unshift(Object.keys(o.porCat).filter(function (c) { return o.porCat[c]; }).map(function (c) { return o.porCat[c] + " " + CATS[c].rotulo.toLowerCase(); }).join(", "));
@@ -593,7 +608,7 @@
       nome: "identificadores",
       ativo: function () { return tela.ativoP5(); },
       fita: function (reg, G) { return tela.registrarP5(reg, G); },
-      planta: function (d, estilo) { return tela.anotarPlanta(d, estilo); },
+      planta: function (d, estilo, opc) { return tela.anotarPlanta(d, estilo, opc); },
       svg: svgIdentificadores,
       clique2d: function (id, ev, p) { return tela.clique2d(id, ev, p); }
     });

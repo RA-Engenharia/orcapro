@@ -106,6 +106,12 @@
       var horiz = !!(HORIZ[sub] && st.p1);
       var cur = { x: p[0], z: horiz ? st.p1.b : p[1] };   /* o 2º ponto corre na altura do 1º: o snap procura nessa horizontal */
       var base = st.p1 ? { x: st.p1.a, z: st.p1.b } : null, lista = [], cic = null, sn = null;
+      /* PORTA E JANELA: o lugar é na parede que o clique acerta (PM.vaoEm), o mesmo da planta — não nos encaixes gerais da vista */
+      if (sub === "familia" && PM()._familiaHospedada()) {
+        var rv = this._montar(cur, null, tol, false, [], null, q), est = null; try { est = B().editarEstado().estado; } catch (e0) { est = null; }
+        rv.hosp = VP().paredeNoRaio(q, est || {}, p[0], p[1]); rv.vao = rv.hosp ? PM().vaoEm(rv.hosp.parede, rv.hosp.ponto, 1 / PM()._escala(id)) : null;
+        return rv;
+      }
       if (R && cfg && cfg.snap) {
         var T = {}; (R.TIPOS || []).forEach(function (t) { T[t] = !cfg.tipos || cfg.tipos[t] !== false; }); T.grade = !!cfg.grade && T.grade;
         lista = R.snapTodos(cur, this._geo(id, q), { tol: tol, tipos: T, ref: base, grade: cfg.grade ? cfg.passo : 0 });
@@ -172,11 +178,11 @@
       var okClique = false;
 
       if (sub === "familia" && PM()._familiaHospedada()) {
-        /* PORTA e JANELA: o raio do clique acha a parede; o vão abre nela, na posição do clique */
-        var b0 = B(), est = null; try { est = b0.editarEstado().estado; } catch (e0) { est = null; }
-        var h = V.paredeNoRaio(q, est || {}, p[0], p[1]);
+        /* PORTA e JANELA: o raio do clique acha a parede; o vão abre nela, no lugar que a prévia mostrou */
+        var h = r.hosp, vz = r.vao, lugar = vz ? vz.pose : h && h.ponto;
         if (!h) { status("Porta e janela vão numa parede: clique numa parede criada aqui, cortada pelo plano da vista ou vista de frente (a parede do IFC importado não é alterada)."); return true; }
-        okClique = a.clique({ x: h.ponto.x, z: h.ponto.z }, { alvoId: h.id, shift: opts.shift, ctrl: opts.ctrl });
+        if (vz && !vz.c.ok) { st.cur = r; this._desenhar(id, q); status(vz.c.erro + " Nada foi colocado."); return true; }
+        okClique = a.clique({ x: lugar.x, z: lugar.z }, { alvoId: h.id, shift: opts.shift, ctrl: opts.ctrl });
         st.ciclo = {}; this._depois(id, q);
         return !!okClique;
       }
@@ -249,6 +255,8 @@
       st.cur = this._montar(r.raw, r.sn, r.tol, !!(HORIZ[sub] && st.p1), r.lista, { idx: r.tabIdx, n: r.tabN }, q);
       this._desenhar(id, q);
     },
+    /* o Espaço e a barra trocaram a peça com o mouse parado: a prévia se refaz no mesmo ponto */
+    repetir: function () { var q = st.id && st.cur && this.naFrente() ? this._q(st.id) : null; if (!q) return false; this._desenhar(st.id, q); return true; },
     /* a vista na frente é um corte/elevação? (o Esc e o Tab daqui só valem lá: no 3D e na planta o editor cuida sozinho) */
     naFrente: function () {
       var va = null; try { va = PM() && PM()._vistaAtiva ? PM()._vistaAtiva() : null; } catch (e) { va = null; }
@@ -287,30 +295,57 @@
         el("circle", { cx: r6(x0), cy: r6(bB), r: r6(3 * u), "class": "pm-vert" });
       }
       /* porta/janela: a parede sob o cursor e o vão que vai abrir */
-      if (sub === "familia" && r && pm._familiaHospedada()) this._desenharVao(id, q, el, r);
+      if (sub === "familia" && r && pm._familiaHospedada()) this._desenharVao(id, q, el, r, u, g);
       if (r && r.sn && r.sn.tipo) {
         (r.sn.guias || []).forEach(function (gu) { el("path", { d: "M" + r6(gu.a.x) + " " + r6(gu.a.z) + "L" + r6(gu.b.x) + " " + r6(gu.b.z), "class": "pm-guia" }); });
         pm._marcador(el, r.sn.tipo, { x: r.a, z: r.b }, 6 * u, g);
       }
-      if (r) {
+      if (r && !r.vao) {
         el("line", { x1: r6(r.a - 9 * u), y1: r6(r.b), x2: r6(r.a + 9 * u), y2: r6(r.b), "class": "pm-mira" });
         el("line", { x1: r6(r.a), y1: r6(r.b - 9 * u), x2: r6(r.a), y2: r6(r.b + 9 * u), "class": "pm-mira" });
       }
       this._rotulo(id, r, sub);
-      pm._rotuloSnap(id, r ? { sn: r.sn, tabIdx: r.tabIdx, tabN: r.tabN } : null, st.ultEv);
+      pm._rotuloSnap(id, r ? { sn: r.sn, tabIdx: r.tabIdx, tabN: r.tabN, vao: r.vao } : null, st.ultEv);
     },
-    _desenharVao: function (id, q, el, r) {
-      var V = VP(), b = B(), est = null; try { est = b.editarEstado().estado; } catch (e) { return; }
-      var h = V.paredeNoRaio(q, est || {}, r.raw.x, r.raw.z); if (!h) return;
-      var pr = V.projetarCaixa(h.parede, q);
-      if (pr) el("path", { d: "M" + pr.poli.map(function (v) { return r6(v[0]) + " " + r6(v[1]); }).join("L") + "Z", "class": "pm-hospede" });
-      var a = PM().api(), t = a ? a.traco() : null, fs = t && t.famSel, av = null;
-      try { av = fs ? b.familiaAvaliar(fs.famId, fs.tipoId, fs.inst || {}) : null; } catch (e2) { av = null; }
-      var ab = av && av.abertura ? av.abertura : null, lv = ab && ab.largura > 0 ? ab.largura : 0.8, hv = ab && ab.altura > 0 ? ab.altura : 2.1, peit = ab && fin(ab.peitoril) ? ab.peitoril : 0;
-      /* o centro do vão: o do clique, preso ao que cabe na silhueta da parede */
-      var xs = pr ? pr.poli.map(function (v) { return v[0]; }) : [r.raw.x - lv / 2, r.raw.x + lv / 2], xa = Math.min.apply(null, xs), xb = Math.max.apply(null, xs);
-      var cx = Math.max(xa + lv / 2, Math.min(xb - lv / 2, r.raw.x)), yb = h.parede.cy - h.parede.altura / 2 + peit;
-      el("rect", { x: r6(cx - lv / 2), y: r6(-(yb + hv)), width: r6(lv), height: r6(hv), "class": "pm-vao" });
+    /* a porta ou janela de frente, como ela vai ficar nesta vista (js/vaoprevia.js frente): o lado de dentro ou o de fora, conforme para onde a vista
+       olha, e o que sobra de cada lado. Na parede CORTADA pelo plano a peça não aparece de frente: fica o retângulo do vão */
+    _desenharVao: function (id, q, el, r, u, g) {
+      var V = VP(), pm = PM(), h = r.hosp, v = r.vao, Pv = global.VaoPrevia; if (!h) return;
+      if (!v || v.k !== pm._chaveArmada()) v = r.vao = pm.vaoEm(h.parede, h.ponto, u);
+      var w = h.parede, pr = V.projetarCaixa(w, q), co = Math.cos(w.rotY || 0), si = Math.sin(w.rotY || 0);
+      if (pr) el("path", { d: "M" + pr.poli.map(function (x) { return r6(x[0]) + " " + r6(x[1]); }).join("L") + "Z", "class": "pm-hospede" });
+      if (!v || !v.pose) return;
+      var ab = v.av.abertura, y0 = v.pose.y + (fin(ab.peitoril) ? ab.peitoril : 0), erro = v.c.ok ? "" : " pm-choque";
+      function A(x) { return V.daVista(q, { x: w.cx + x * co, y: 0, z: w.cz - x * si })[0]; }   /* a posição ao longo da parede → o X da vista */
+      var xa = Math.min(A(v.c.x0), A(v.c.x1)), xb = Math.max(A(v.c.x0), A(v.c.x1));
+      if (h.cortada || xb - xa < 0.02) {
+        var m = (xa + xb) / 2, meia = Math.max(xb - xa, w.espessura) / 2;
+        el("rect", { x: r6(m - meia), y: r6(-(y0 + ab.altura)), width: r6(2 * meia), height: r6(ab.altura), "class": "pm-vao" + erro });
+        return;
+      }
+      el("rect", { x: r6(xa), y: r6(-(y0 + ab.altura)), width: r6(xb - xa), height: r6(ab.altura), "class": "pm-vao" + erro });
+      var kx = Math.abs(co * q.r[0] - si * q.r[1]), lado = si * -q.n[0] + co * -q.n[1] < 0 ? -1 : 1, a0 = V.daVista(q, v.pose)[0];
+      if (Pv && kx > 0.02) {
+        var gr = document.createElementNS(NS, "g"); gr.setAttribute("transform", "matrix(" + r6(kx) + " 0 0 -1 " + r6(a0) + " " + r6(-v.pose.y) + ")"); gr.setAttribute("data-pm-frente", lado > 0 ? "fora" : "dentro");
+        var html = ""; Pv.frente(v.fam, v.av, lado).forEach(function (s) {
+          html += '<path vector-effect="non-scaling-stroke" class="' + (s.vidro ? "pm-esq-frente-vidro" : "pm-esq-frente") + erro + '" d="' + s.d + '"/>';
+          if (s.linhas) html += '<path vector-effect="non-scaling-stroke" class="pm-esq-quina' + erro + '" d="' + s.linhas + '"/>';
+        });
+        gr.innerHTML = html; g.appendChild(gr);
+      }
+      if (!v.c.ok) return;
+      function cota(p, t, tx, d, gira) {   /* p, t = as pontas da cota; tx = o lugar do texto */
+        if (!(d > 0.004)) return;
+        var k = 4 * u, hz = Math.abs(p[1] - t[1]) < 1e-9, tk = function (c) { return hz ? "M" + r6(c[0]) + " " + r6(c[1] - k) + "L" + r6(c[0]) + " " + r6(c[1] + k) : "M" + r6(c[0] - k) + " " + r6(c[1]) + "L" + r6(c[0] + k) + " " + r6(c[1]); };
+        el("path", { d: "M" + r6(p[0]) + " " + r6(p[1]) + "L" + r6(t[0]) + " " + r6(t[1]) + tk(p) + tk(t), "class": "pm-vcota" });
+        var at = { x: r6(tx[0]), y: r6(tx[1]), "font-size": r6(11 * u), "text-anchor": "middle", "dominant-baseline": "central", "class": "pm-vcota-tx" };
+        if (gira) at.transform = "rotate(-90 " + r6(tx[0]) + " " + r6(tx[1]) + ")";
+        el("text", at).textContent = fmt(d);
+      }
+      var yp = -v.pose.y + 14 * u;   /* logo abaixo do pé da parede */
+      if (v.c.esq != null) { var e0 = A(v.c.x0 - v.c.esq), e1 = A(v.c.x0); cota([e0, yp], [e1, yp], [(e0 + e1) / 2, yp + 10 * u], v.c.esq); }
+      if (v.c.dir != null) { var d0 = A(v.c.x1), d1 = A(v.c.x1 + v.c.dir); cota([d0, yp], [d1, yp], [(d0 + d1) / 2, yp + 10 * u], v.c.dir); }
+      if (y0 - v.pose.y > 0.05) cota([xa - 14 * u, -v.pose.y], [xa - 14 * u, -y0], [xa - 24 * u, -(v.pose.y + y0) / 2], y0 - v.pose.y, true);   /* o peitoril */
     },
     _rotulo: function (id, r, sub) {
       var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null; if (!c || !c.tela) return;

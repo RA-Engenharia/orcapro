@@ -41,6 +41,18 @@
 .bp1-tipos-item.bp1-atual { font-weight: var(--p-forte); }
 .bp1-tipos-vazio { padding: 6px 8px; color: var(--rv-tx-fraco); }
 
+/* o retrato da peça no alto (js/retratopeca.js) e a foto de cada tipo na lista */
+.bp1-topo-foto { flex-wrap: wrap; }
+.bp1-topo-foto > .rv-foto { flex: 0 0 100%; }
+.rv-foto { position: relative; width: 100%; box-sizing: border-box; overflow: hidden; border-radius: 6px; border: 1px solid var(--rv-linha); background: #dcdfe1; }
+.rv-foto img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rv-foto img:not([src]) { visibility: hidden; }
+.rv-foto-icone { background: #fff; }
+.rv-foto-icone img { object-fit: contain; padding: 12% 0; box-sizing: border-box; opacity: .75; }
+.bp1-tipos-item.bp1-com-foto { display: flex; align-items: center; gap: 9px; padding-left: 8px; min-height: 40px; }
+.bp1-com-foto img { flex: none; width: 48px; height: 38px; object-fit: contain; border-radius: 3px; background: #dcdfe1; }
+.bp1-com-foto img:not([src]) { color: transparent; }
+
 /* ---- linha do filtro, Editar tipo e menu */
 .bp1-linha { flex-wrap: wrap; }
 .bp1-filtro {

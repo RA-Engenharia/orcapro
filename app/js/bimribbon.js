@@ -375,19 +375,24 @@
       /* a vista da frente e o que há no modelo (js/bimdisponivel.js). Fato desconhecido não apaga; erro aqui também não */
       var BD = global.BimDisponivel;
       if (BD && ctx.fatos && !this._st.ativos[id]) {   /* ferramenta LIGADA continua clicável: é como se desliga */
-        var m = "";
-        try { m = BD.motivo(id, typeof ctx.fatos === "function" ? ctx.fatos() : ctx.fatos, nome); } catch (eBD) { m = ""; }
-        if (m) return { ok: false, motivo: m };
+        var m = "", dst = "";
+        try {
+          var fts = typeof ctx.fatos === "function" ? ctx.fatos() : ctx.fatos;
+          m = BD.motivo(id, fts, nome);
+          if (m && BD.destino) dst = BD.destino(id, fts);   /* a vista que resolve: vira botão no balão (js/indisponivel.js) */
+        } catch (eBD) { m = m || ""; }
+        if (m) return dst ? { ok: false, motivo: m, destino: dst } : { ok: false, motivo: m };
       }
       /* BOTÃO QUE SÓ ABRE UMA LISTA: apaga quando nada da lista serve (aceso, ele abria um menu inteiro apagado) */
       if (c.tipo === "menu" && arr(c.itens).length) {
-        var pq = "", algum = arr(c.itens).some(function (i) {
+        var pq = "", pd = "", algum = arr(c.itens).some(function (i) {
           if (!self.visivel(i)) return false;
           var di = self.disponibilidade(i.id, nome);
           if (di.ok || di.emBreve || self._st.ativos[i.id]) return true;
-          pq = pq || di.motivo; return false;
+          if (!pq) { pq = di.motivo; pd = di.destino || ""; }
+          return false;
         });
-        if (!algum && pq) return { ok: false, motivo: pq };
+        if (!algum && pq) return pd ? { ok: false, motivo: pq, destino: pd } : { ok: false, motivo: pq };
       }
       return { ok: true, motivo: "" };
     },

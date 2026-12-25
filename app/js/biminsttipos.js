@@ -72,7 +72,10 @@
   function qGaleria(cat, t) { return { cat: cat, material: t.material || "", tipo: t.tipoConexao || "", famId: cat === "conexao" ? "" : t.famId || "", sistema: t.sistema, nome: t.nome }; }
   ["tubo", "conexao", "acessorio"].forEach(function (c) { GALERIA[c] = { prateleira: true }; });
   function fotoTipo(q, padrao) { var G = HG(), f = null; try { f = G ? G.foto(q) : null; } catch (e) { f = null; } return f ? f.src : padrao; }
+  /* a categoria de outro módulo que mostra o RETRATO da peça (Porta, Janela, Componente): só com o 3D aberto, que é quem tira a foto */
+  function fotos(cat) { var P = PROV[cat], R = global.RetratoPeca; return P && P.galeria && R && R.disponivel && R.disponivel() ? P.galeria : null; }
   function grupoGaleria(cat, t) {
+    if (PROV[cat] && PROV[cat].galeria) return PROV[cat].galeria.grupo(t);
     var g = GALERIA[cat]; if (!g) return "";
     if (g.prateleira) { var G0 = HG(); return G0 ? (t._prat = G0.secao(qGaleria(cat, t))).nome : CATEGORIAS[cat]; }
     var s = norm(txt(t.familia) + " " + txt(t.nome) + " " + txt(t.famId));
@@ -396,9 +399,16 @@
     ".rv-tsel-mini img{width:100%;height:100%;object-fit:contain}" +
     ".rv-tsel-tx{flex:1;min-width:0;font-size:12px;line-height:1.35;color:var(--rv-painel-tx,inherit)}.rv-tsel-tx b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
     ".rv-tsel-seta{flex:none;font-size:10px;opacity:.7}" +
+    /* O RETRATO DA PEÇA (24/12/2026, js/retratopeca.js): Porta, Janela e Componente mostram a peça de verdade, na largura do painel, com o nome embaixo
+       (o quadro .rv-foto é do css/bimprops.css, o mesmo da peça já colocada) */
+    ".rv-tsel-foto{flex-wrap:wrap;gap:6px 8px;padding:8px}.rv-tsel-foto .rv-tsel-mini{width:100%;height:auto;border:0;background:transparent;border-radius:0;overflow:visible}" +
     ".rv-tlist{position:fixed;z-index:9000;background:var(--rv-painel-bg,#2b303b);color:var(--rv-painel-tx,#e6e8ec);border:1px solid var(--rv-linha-forte,#566);box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;flex-direction:column;font-size:12px}" +
     ".rv-tlist-busca{display:flex;align-items:center;gap:6px;padding:5px 7px;border-bottom:1px solid var(--rv-linha,#3a4150)}.rv-tlist-busca input{flex:1;min-width:0;background:transparent;border:0;color:inherit;font-size:12px;outline:none}" +
-    ".rv-tlist-abas{display:flex;flex-wrap:wrap;gap:3px;padding:4px 7px;border-bottom:1px solid var(--rv-linha,#3a4150)}.rv-tlist-abas button{background:transparent;color:inherit;border:1px solid var(--rv-linha,#3a4150);border-radius:10px;padding:1px 8px;font-size:11px;cursor:pointer}.rv-tlist-abas button.ativa{background:var(--rv-ativo-borda,#4a90d9);border-color:var(--rv-ativo-borda,#4a90d9);color:#fff}" +
+    /* o campo de busca do app (css/app.css, css/visual.css) é uma pílula de 40 px: aqui ele é um campo de painel. ⚠ as classes vêm dobradas para vencer
+       `html[data-visual="nova"] .main input[type="search"]:not(.cell)` (0,4,2) — dentro da casca a lista também está em .main */
+    ".rv-tlist.rv-tlist .rv-tlist-busca.rv-tlist-busca input[type=search]{height:30px;min-height:0;padding:0 10px;font-size:13px;border:1px solid var(--rv-linha-forte,#566);border-radius:6px;background:var(--rv-tela,transparent);color:inherit;box-shadow:none}" +
+    ".rv-tlist.rv-tlist .rv-tlist-busca.rv-tlist-busca input[type=search]:focus{border-color:var(--rv-foco,#4a90d9)}" +
+    ".rv-tlist-abas{display:flex;flex-wrap:wrap;gap:3px;padding:4px 7px;border-bottom:1px solid var(--rv-linha,#3a4150)}.rv-tlist-abas button{background:transparent;color:inherit;border:1px solid var(--rv-linha,#3a4150);border-radius:10px;padding:1px 8px;font-size:11px;cursor:pointer}.rv-tlist-abas button.ativa{background:var(--rv-ativo,rgba(74,144,217,.2));border-color:var(--rv-foco,#4a90d9);font-weight:600}" +
     ".rv-tlist-fil{padding:2px 7px;border-bottom:1px solid var(--rv-linha,#3a4150)}.rv-tlist-fil .fil-barra{margin:3px 0}" +
     ".rv-tlist-itens{overflow:auto;flex:1;min-height:80px}" +
     ".rv-tlist-it{display:flex;align-items:center;gap:8px;padding:3px 7px;cursor:pointer;border:1px solid transparent}.rv-tlist-it:hover,.rv-tlist-it.foco{background:var(--rv-hover,rgba(127,127,127,.14))}" +
@@ -410,7 +420,7 @@
     /* GALERIA (06/11/2026, pedido do Rogério: "o ícone está muito pequenininho… organizar igual na porta"): Aparelho sanitário abre em
        CARTÕES — miniatura grande, nome embaixo, agrupado por tipo (Bacias, Lavatórios e cubas, Pias…) */
     ".rv-tlist-gal .rv-tlist-itens{padding:0 8px 8px}" +
-    ".rv-tlist-gal .rv-tlist-grupo{margin:0 -8px;padding:6px 10px 4px;font-size:12px;opacity:1;background:var(--rv-painel-bg,#2b303b)}.rv-tlist-gal .rv-tlist-grupo .rv-tn{font-weight:400;opacity:.65;margin-left:4px;text-transform:none}" +
+    ".rv-tlist-gal .rv-tlist-grupo{margin:0 -8px;padding:7px 10px 5px;font-size:13px;letter-spacing:0;text-transform:none;opacity:1;background:var(--rv-painel-bg,#2b303b)}.rv-tlist-gal .rv-tlist-grupo .rv-tn{font-weight:400;opacity:.65;margin-left:4px;text-transform:none}" +
     ".rv-tgrade{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;padding:6px 0 4px}" +
     ".rv-tlist .rv-tcard{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:6px;border:1px solid var(--rv-linha,#3a4150);border-radius:6px;background:var(--rv-painel-bg,transparent)}" +
     ".rv-tlist .rv-tcard:hover,.rv-tlist .rv-tcard.foco{border-color:var(--rv-ativo-borda,#4a90d9);background:var(--rv-hover,rgba(127,127,127,.14))}" +
@@ -418,9 +428,18 @@
     ".rv-tlist .rv-tcard .rv-tcard-img{height:112px;background:#fff;border-radius:4px;display:flex;align-items:center;justify-content:center;overflow:hidden}" +
     ".rv-tlist .rv-tcard .rv-tcard-img img,.rv-tlist .rv-tcard .rv-tcard-img .sem{width:100%;height:100%;object-fit:contain;background:#fff;border-radius:0;transform:scale(1.18)}" +
     ".rv-tlist .rv-tcard .rv-tcard-img .sem{transform:none}" +
+    ".rv-tlist-foto .rv-tgrade{grid-template-columns:repeat(auto-fill,minmax(var(--tf-larg,146px),1fr))}.rv-tlist .rv-tcard .rv-tcard-img.rv-tcard-foto{height:auto;aspect-ratio:var(--tf,1.3333);background:#dcdfe1}" +
+    ".rv-tlist .rv-tcard .rv-tcard-foto img{object-fit:cover;transform:none;background:transparent}.rv-tlist .rv-tcard .rv-tcard-foto img:not([src]){visibility:hidden}.rv-tlist .rv-tcard .rv-tcard-foto.so-icone{background:#fff}.rv-tlist .rv-tcard .so-icone img{object-fit:contain}" +
     ".rv-tcard-nome{font-size:12px;line-height:1.3;font-weight:600;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;min-height:2.6em}" +
     ".rv-tcard-fam{font-size:11px;line-height:1.25;text-align:center;opacity:.72;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}" +
     ".rv-tcard-selos{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;font-size:10px}" +
+    /* POR MODELO (24/12/2026): um cartão por modelo, com as medidas em botões. O cartão inteiro arma a medida usual, e por isso ela acende junto com ele */
+    ".rv-tlist .rv-tmod{cursor:pointer}.rv-tdica{margin:0;padding:8px 2px 2px;font-size:12px;line-height:1.4;opacity:.8}" +
+    ".rv-ttams{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;padding:2px 0 1px}" +
+    ".rv-tlist .rv-ttam{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:36px;height:24px;padding:0 3px;border:1px solid var(--rv-linha-forte,#566);border-radius:4px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;background:var(--rv-painel-bg,transparent)}" +
+    ".rv-tlist .rv-ttam:hover,.rv-tlist .rv-ttam.foco,.rv-tlist .rv-tmod:hover .rv-ttams:not(:hover) .usual{border-color:var(--rv-ativo-borda,#4a90d9);background:var(--rv-hover,rgba(127,127,127,.14))}" +
+    ".rv-tlist .rv-ttam.atual{border-color:var(--rv-foco,#4a90d9);box-shadow:inset 0 0 0 1px var(--rv-foco,#4a90d9);background:var(--rv-ativo,rgba(74,144,217,.2));color:inherit}" +
+    ".rv-tlist .rv-tlinhas{padding:4px 0}.rv-tlist .rv-tlinha{padding:5px 4px;line-height:1.35}" +
     "body.bim-linha-fina .d2-vista-tela svg [stroke]{stroke-width:.6px!important}";
   function estilo(doc) {
     if (!doc || doc.getElementById("rv-tsel-css")) return;
@@ -460,12 +479,13 @@
     var ctx = this.contexto(esquema); if (!ctx) return false;
     var corpo = raiz.querySelector(".rv-props .rv-doca-corpo"); if (!corpo) return false;
     var doc = corpo.ownerDocument; estilo(doc);
-    var el = doc.createElement("div"), at = ctx.atual, self = this;
-    el.className = "rv-tsel"; el.tabIndex = 0; el.setAttribute("role", "button"); el.setAttribute("data-rv-tsel", ctx.cat);
+    var el = doc.createElement("div"), at = ctx.atual, self = this, foto = !!(at && at.foto && fotos(ctx.cat));
+    el.className = "rv-tsel" + (foto ? " rv-tsel-foto" : ""); el.tabIndex = 0; el.setAttribute("role", "button"); el.setAttribute("data-rv-tsel", ctx.cat);
     el.setAttribute("aria-label", "Seletor de tipo: " + CATEGORIAS[ctx.cat] + (at ? ", " + at.nome : ""));
     el.title = "Trocar o tipo (" + CATEGORIAS[ctx.cat] + ")";
-    el.innerHTML = '<div class="rv-tsel-mini">' + (at && at.icone ? '<img alt="" src="' + esc(at.icone) + '">' : "") + "</div>" +
-      '<div class="rv-tsel-tx">' + esc(CATEGORIAS[ctx.cat]) + "<b>" + esc(at ? at.nome : "(tipo sem correspondência no catálogo)") + "</b></div><span class=\"rv-tsel-seta\">▲</span>";
+    el.innerHTML = '<div class="rv-tsel-mini">' + (at && at.icone && !foto ? '<img alt="" src="' + esc(at.icone) + '">' : "") + "</div>" +
+      '<div class="rv-tsel-tx">' + esc(CATEGORIAS[ctx.cat]) + "<b>" + esc(at ? at.nome : (PROV[ctx.cat] ? "Escolha o tipo" : "(tipo sem correspondência no catálogo)")) + "</b></div><span class=\"rv-tsel-seta\">▲</span>";
+    if (foto) el.firstChild.appendChild(global.RetratoPeca.quadro(doc, { famId: at.famId, tipoId: at.tipoId, categoria: at.foto, reserva: at.icone, alt: at.nome }));
     el.onclick = function () { self.abrirLista(el, ctx); };
     el.onkeydown = function (ev) { if (ev.key === "Enter" || ev.key === " " || ev.key === "ArrowDown") { ev.preventDefault(); self.abrirLista(el, ctx); } };
     /* idempotente: decorar duas vezes (pintarProps + render da paleta) troca o seletor, nunca empilha dois */
@@ -475,18 +495,27 @@
     return true;
   };
 
-  BimInstTipos.fecharLista = function () { var m = this._lista; this._lista = null; if (m && m.parentNode) m.parentNode.removeChild(m); if (this._fora) { try { document.removeEventListener("mousedown", this._fora, true); } catch (e) {} this._fora = null; } };
+  BimInstTipos.fecharLista = function () { var m = this._lista; this._lista = null; if (this._vitrine) { this._vitrine.parar(); this._vitrine = null; } if (m && m.parentNode) m.parentNode.removeChild(m); if (this._fora) { try { document.removeEventListener("mousedown", this._fora, true); } catch (e) {} this._fora = null; } };
   BimInstTipos.abrirLista = function (ancora, ctx) {
     this.fecharLista(); this.esquecerFonte();   /* a lista que abre vê a importação que acabou de acontecer */
     ctx = ctx || this._ctx || { cat: "tubo" };
     var doc = (ancora && ancora.ownerDocument) || document, self = this; estilo(doc);
     var r = ancora && ancora.getBoundingClientRect ? ancora.getBoundingClientRect() : { left: 60, bottom: 120, width: 320 };
-    var gal = !!GALERIA[ctx.cat];   /* cartões grandes por tipo (Aparelho sanitário) */
-    var m = doc.createElement("div"); m.className = "rv-tlist" + (gal ? " rv-tlist-gal" : ""); m.setAttribute("role", "dialog"); m.setAttribute("aria-label", CATEGORIAS[ctx.cat]);
+    var comFoto = !!fotos(ctx.cat), RP = global.RetratoPeca, gal = !!GALERIA[ctx.cat] || comFoto;   /* cartões grandes por tipo (Aparelho sanitário, Porta, Janela, Componente) */
+    var porModelo = comFoto && typeof fotos(ctx.cat).modelos === "function" ? fotos(ctx.cat) : null, usualDo1o = null;
+    var m = doc.createElement("div"); m.className = "rv-tlist" + (gal ? " rv-tlist-gal" : "") + (comFoto ? " rv-tlist-foto" : ""); m.setAttribute("role", "dialog"); m.setAttribute("aria-label", CATEGORIAS[ctx.cat]);
     var docW = doc.documentElement.clientWidth || 1200, docH = doc.documentElement.clientHeight || 800;
-    var larg = gal ? Math.min(660, docW - 16) : Math.max(300, r.width || 300), alt = Math.min(gal ? 700 : 560, docH - r.bottom - 12);
-    var esq = gal ? Math.max(8, Math.min(r.left, docW - larg - 8)) : r.left;
-    m.style.left = Math.round(esq) + "px"; m.style.top = Math.round(r.bottom) + "px"; m.style.width = larg + "px"; m.style.height = Math.max(gal ? 360 : 260, alt) + "px";
+    var larg = gal ? Math.min(porModelo ? 740 : 660, docW - 16) : Math.max(300, r.width || 300), alt = Math.min(gal ? 700 : 560, docH - r.bottom - 12);
+    var esq = gal ? Math.max(8, Math.min(r.left, docW - larg - 8)) : r.left, topo = r.bottom;
+    /* com a foto no alto de Propriedades, abaixo dela sobraria meia lista: os cartões abrem AO LADO, e a foto do tipo atual continua à vista */
+    if (comFoto) {
+      /* na altura do painel, e não por cima da fita: a pessoa ainda vê os botões que acabou de usar */
+      var pn = ancora && ancora.closest ? ancora.closest(".rv-doca") : null, pt = pn ? pn.getBoundingClientRect().top : (r.top || 60);
+      topo = Math.max(8, Math.min(pt, docH - 490)); alt = Math.min(720, docH - topo - 10);
+      esq = r.right + 8 + larg <= docW - 8 ? r.right + 8 : (r.left - larg - 8 >= 8 ? r.left - larg - 8 : Math.max(8, docW - larg - 8));
+    }
+    if (ctx.cat === "porta") m.style.setProperty("--tf-larg", "128px");   /* a porta é um cartão em pé: cabem mais por linha */
+    m.style.left = Math.round(esq) + "px"; m.style.top = Math.round(topo) + "px"; m.style.width = larg + "px"; m.style.height = Math.max(gal ? 360 : 260, alt) + "px";
     /* FILTRO (18/10/2026): Todas | OrçaPRO | Escritório + "Só as que entram no cálculo" (a escolha fica gravada por usuário) */
     /* ABAS por grupo (Pintar, 27/10/2026): a categoria externa que declara `abas` ganha uma fileira de grupos; "Todos" não filtra */
     var abasDef = PROV[ctx.cat] && arr(PROV[ctx.cat].abas).length ? PROV[ctx.cat].abas : null, aba = "todos";
@@ -498,27 +527,25 @@
     function pintarBarra() { if (barra && hb) barra.innerHTML = hb.htmlControles(filtro, hb.contagens(self.catalogo(ctx.cat), filtro), memorial); }
     function pintar() {
       vis = self.pesquisar(ctx.cat, inp.value, filtro);
+      if (ctx.so) vis = vis.filter(ctx.so);   /* a troca do tipo de um componente já colocado: só os tipos da família dele */
       if (abasDef && aba !== "todos") vis = vis.filter(function (t) { return t.grupoId === aba; });
       if (gal) {   /* o tipo de cada peça decide o grupo; dentro do grupo vale a ordem do catálogo */
-        var ix = {}; vis.forEach(function (t, i) { ix[t.id] = i; t._gl = grupoGaleria(ctx.cat, t); });
-        vis = vis.slice().sort(function (a, b) { return (ordemGrupoGaleria(ctx.cat, a._gl, a) - ordemGrupoGaleria(ctx.cat, b._gl, b)) || (ix[a.id] - ix[b.id]); });
+        var ix = {}, og = {}, nog = 0; vis.forEach(function (t, i) { ix[t.id] = i; t._gl = grupoGaleria(ctx.cat, t); if (og[t._gl] == null) og[t._gl] = nog++; });
+        /* na categoria de outro módulo os grupos ficam na ordem do catálogo dele (a família da RA primeiro) */
+        vis = vis.slice().sort(function (a, b) { return (comFoto ? og[a._gl] - og[b._gl] : ordemGrupoGaleria(ctx.cat, a._gl, a) - ordemGrupoGaleria(ctx.cat, b._gl, b)) || (ix[a.id] - ix[b.id]); });
       }
+      if (porModelo && vis.length) { pintarModelos(porModelo.modelos(vis, ctx.atual)); return; }
       var porO = {}, corte = vis.filter(function (t) { var o = gal ? t._gl : (t.grupo || t.origemFam || "x"); porO[o] = (porO[o] || 0) + 1; return porO[o] <= MAX_POR_ORIGEM; });
       var grupoAnt = null;
       if (gal && corte.length) {
         var nGr = {}; vis.forEach(function (t) { nGr[t._gl] = (nGr[t._gl] || 0) + 1; });
         var htmlG = "", gAnt = null;
         corte.forEach(function (t, i) {
-          if (t._gl !== gAnt) { if (gAnt !== null) htmlG += "</div>"; htmlG += '<div class="rv-tlist-grupo" role="presentation">' + esc(t._gl) + ' <span class="rv-tn">' + nGr[t._gl] + '</span></div><div class="rv-tgrade">'; gAnt = t._gl; }
-          /* "Família : Tipo — descrição longa": o que distingue o cartão (o tipo, ex. "Celite 54361/54510") em destaque; a família, menor, embaixo */
-          var curto = txt(t.nome).replace(/^(LOU|ESG|AF|AQ|EQ|INC|CLIM)_/, ""), pt = curto.indexOf(" : "), fam2 = "";
-          if (pt > 0) { fam2 = curto.slice(0, pt); curto = curto.slice(pt + 3).split(" — ")[0]; }
-          htmlG += '<div class="rv-tlist-it rv-tcard' + (ctx.atual && ctx.atual.id === t.id ? " atual" : "") + (i === foco ? " foco" : "") + '" role="option" data-tid="' + esc(t.id) + '" title="' + esc(t.indisponivel || t.nome) + '"' + (t.indisponivel ? ' aria-disabled="true"' : "") + ">" +
-            '<div class="rv-tcard-img">' + (t.icone ? '<img alt="" loading="lazy" src="' + esc(t.icone) + '"' + (t.miniatura ? ' data-mini="' + esc(t.id) + '"' : "") + ">" : '<span class="sem"></span>') + "</div>" +
-            '<div class="rv-tcard-nome">' + esc(curto) + "</div>" + (fam2 ? '<div class="rv-tcard-fam">' + esc(fam2) + "</div>" : "") + (hb ? '<div class="rv-tcard-selos">' + hb.htmlSelos(t) + "</div>" : "") + "</div>";
+          if (t._gl !== gAnt) { if (gAnt !== null) htmlG += "</div>"; htmlG += cabecalho(t._gl, nGr[t._gl]) + '<div class="rv-tgrade">'; gAnt = t._gl; }
+          htmlG += cartao(t, i, t._gl);
         });
         lista.innerHTML = htmlG + "</div>" + (vis.length > corte.length ? '<div style="padding:8px;opacity:.7">Mostrando ' + corte.length + " de " + vis.length + ": refine a pesquisa ou escolha a origem.</div>" : "");
-        vis = corte; miniaturas(); return;
+        vis = corte; if (comFoto) retratos(); else miniaturas(); return;
       }
       lista.innerHTML = corte.map(function (t, i) {
         var gh = t.grupo ? t.grupo + (t.sub ? " · " + t.sub : "") : null, cab = ""; if (gh && gh !== grupoAnt) cab = '<div class="rv-tlist-grupo" role="presentation">' + esc(gh) + "</div>"; grupoAnt = gh;
@@ -529,6 +556,64 @@
         '<div style="padding:8px;opacity:.7">Nenhum tipo' + (inp.value ? ' com "' + esc(inp.value) + '"' : "") + (filtro && (filtro.soCalculo || filtro.origem !== "todas") ? " neste filtro" : "") + ".</div>";
       vis = corte;
       miniaturas();
+    }
+    function cabecalho(titulo, n) { return '<div class="rv-tlist-grupo" role="presentation">' + esc(titulo) + ' <span class="rv-tn">' + n + "</span></div>"; }
+    function marcas(t, i) { return (ctx.atual && ctx.atual.id === t.id ? " atual" : "") + (i === foco ? " foco" : ""); }
+    function imagem(t) {
+      var fm = comFoto && t.foto ? RP.medida("cartao", t.foto) : null;
+      return fm ? '<div class="rv-tcard-img rv-tcard-foto" style="--tf:' + (fm.w / fm.h).toFixed(4) + '"><img alt="" data-foto="' + esc(t.id) + '"></div>' :
+        '<div class="rv-tcard-img">' + (t.icone ? '<img alt="" loading="lazy" src="' + esc(t.icone) + '"' + (t.miniatura ? ' data-mini="' + esc(t.id) + '"' : "") + ">" : '<span class="sem"></span>') + "</div>";
+    }
+    function cartao(t, i, grupo) {
+      /* "Família : Tipo — descrição longa": o que distingue o cartão (o tipo, ex. "Celite 54361/54510") em destaque; a família, menor, embaixo */
+      var curto = txt(t.nome).replace(/^(LOU|ESG|AF|AQ|EQ|INC|CLIM)_/, ""), pt = curto.indexOf(" : "), fam2 = "";
+      if (pt > 0) { fam2 = curto.slice(0, pt); curto = curto.slice(pt + 3).split(" — ")[0]; }
+      if (fam2 === grupo) fam2 = "";   /* o título do grupo já é a família */
+      return '<div class="rv-tlist-it rv-tcard' + marcas(t, i) + '" role="option" data-tid="' + esc(t.id) + '" title="' + esc(t.indisponivel || t.nome) + '"' + (t.indisponivel ? ' aria-disabled="true"' : "") + ">" + imagem(t) +
+        '<div class="rv-tcard-nome">' + esc(curto) + "</div>" + (fam2 ? '<div class="rv-tcard-fam">' + esc(fam2) + "</div>" : "") + (hb ? '<div class="rv-tcard-selos">' + hb.htmlSelos(t) + "</div>" : "") + "</div>";
+    }
+    /* POR MODELO (24/12/2026): a categoria de outro módulo diz quais tipos são o mesmo modelo em medidas diferentes (js/bimarqtipos.js modelos). Seis cartões seguidos com a
+       mesma foto escondiam os outros modelos lá embaixo. `vis` segue sendo a lista de TIPOS, na ordem em que aparecem: setas e Enter andam por ela */
+    function pintarModelos(cs) {
+      var nGr = {}, h = porModelo.dica && !inp.value ? '<p class="rv-tdica">' + esc(porModelo.dica) + "</p>" : "", gAnt = null, solto = null; vis = [];
+      cs.forEach(function (c) { nGr[c.grupo] = (nGr[c.grupo] || 0) + 1; });
+      cs.forEach(function (c) {
+        var linha = c.jeito === "linha", t1 = c.usual;
+        if (c.grupo !== gAnt || linha !== solto) {
+          h += (gAnt === null ? "" : "</div>") + (c.grupo !== gAnt ? cabecalho(c.grupo, nGr[c.grupo]) : "") + (linha ? '<div class="rv-tlinhas">' : '<div class="rv-tgrade">');
+          gAnt = c.grupo; solto = linha;
+        }
+        if (c.jeito === "modelo") {
+          h += '<div class="rv-tcard rv-tmod' + (c.tipos.some(function (x) { return ctx.atual && ctx.atual.id === x.t.id; }) ? " atual" : "") + '" role="group" aria-label="' + esc(c.nome) + '" data-tid="' + esc(t1.id) + '" title="' + esc(t1.nome) + '">' + imagem(t1) +
+            '<div class="rv-tcard-nome">' + esc(c.nome) + "</div>" + (c.sub ? '<div class="rv-tcard-fam">' + esc(c.sub) + "</div>" : "") + '<div class="rv-ttams">' +
+            c.tipos.map(function (x) {
+              vis.push(x.t);
+              return '<div class="rv-tlist-it rv-ttam' + (x.t === t1 ? " usual" : "") + marcas(x.t, vis.length - 1) + '" role="option" data-tid="' + esc(x.t.id) + '" title="' + esc(x.t.nome) + '">' + esc(x.rotulo) + "</div>";
+            }).join("") + "</div></div>";
+          return;
+        }
+        vis.push(t1);
+        h += linha ? '<div class="rv-tlist-it rv-tlinha' + marcas(t1, vis.length - 1) + '" role="option" data-tid="' + esc(t1.id) + '" title="' + esc(t1.nome) + '">' + esc(txt(t1.nome).indexOf(c.grupo + " : ") === 0 ? t1.nome.slice(c.grupo.length + 3) : t1.nome) + "</div>" : cartao(t1, vis.length - 1, c.grupo);
+      });
+      usualDo1o = cs[0].usual; lista.innerHTML = h + "</div>"; retratos();
+    }
+    /* as setas só mudam a marca de lugar: redesenhar a lista inteira a cada tecla fazia as fotos piscarem */
+    function focar(i) {
+      var its = lista.querySelectorAll(".rv-tlist-it"), velho = lista.querySelector(".rv-tlist-it.foco"); foco = i;
+      if (velho) velho.classList.remove("foco");
+      if (its[i]) { its[i].classList.add("foco"); if (its[i].scrollIntoView) its[i].scrollIntoView({ block: "nearest" }); }
+    }
+    /* a foto de cada tipo, só dos cartões à vista (js/retratopeca.js). Sem foto (a família não abriu), a miniatura ou o ícone */
+    function retratos() {
+      if (self._vitrine) self._vitrine.parar();
+      var porId = {}; vis.forEach(function (t) { porId[t.id] = t; });
+      self._vitrine = RP.vitrine(lista, { itens: lista.querySelectorAll("img[data-foto]"),
+        foto: function (im, cb) { var t = porId[im.getAttribute("data-foto")], md = RP.medida("cartao", t.foto); return RP.pedir(t.famId, t.tipoId, md, cb); },
+        por: function (im, src) {
+          if (src) { im.src = src; return; }
+          var t = porId[im.getAttribute("data-foto")], s = ""; try { s = t.miniatura ? t.miniatura() : ""; } catch (e) {}
+          im.src = s || t.icone || ""; if (im.parentNode) im.parentNode.className += " so-icone";
+        } });
     }
     /* miniatura desenhada da própria peça (mobiliário): aos poucos, 4 por vez, só as da lista que está na tela */
     var _mt = null;
@@ -561,21 +646,27 @@
       barraAbas.innerHTML = [{ id: "todos", rotulo: "Todos" }].concat(abasDef).map(function (a) { return '<button type="button" role="tab" data-aba="' + esc(a.id) + '"' + (a.id === aba ? ' class="ativa" aria-selected="true"' : "") + ">" + esc(a.rotulo) + "</button>"; }).join("");
     }
     if (barraAbas) {
-      barraAbas.addEventListener("click", function (ev) { var b = ev.target.closest ? ev.target.closest("[data-aba]") : null; if (!b) return; aba = b.getAttribute("data-aba"); foco = -1; pintarAbas(); pintar(); });
+      barraAbas.addEventListener("click", function (ev) { var b = ev.target.closest ? ev.target.closest("[data-aba]") : null; if (!b) return;
+        /* ⚠ o app antigo ouve `data-aba` no body e redesenha a tela inteira (js/app.js, "navegação por aba"): com a lista dentro da casca do BIM isso a apagava no 1º clique numa aba (24/12/2026) */
+        ev.stopPropagation();
+        aba = b.getAttribute("data-aba"); foco = -1; pintarAbas(); pintar(); });
       pintarAbas();
     }
     var recs = this.recentes(ctx.cat);
     rec.innerHTML = "<h4>Tipos mais recentemente utilizados</h4>" + (recs.length ? recs.map(function (t) { return '<div data-tid="' + esc(t.id) + '">' + esc(CATEGORIAS[ctx.cat]) + " : " + esc(t.nome) + "</div>"; }).join("") : '<div style="opacity:.6;cursor:default">(nenhum ainda)</div>');
-    function escolher(id) { var t = self.tipo(id); if (!t) return; if (t.indisponivel) { status(t.nome + ": " + t.indisponivel); toast(t.indisponivel, "aviso"); return; } self.fecharLista(); self.aplicar(t, ctx); }
+    if (comFoto && !recs.length) rec.style.display = "none";   /* sem recentes, a faixa só tirava espaço dos cartões */
+    function escolher(id) { var t = self.tipo(id); if (!t) return; if (t.indisponivel) { status(t.nome + ": " + t.indisponivel); toast(t.indisponivel, "aviso"); return; } self.fecharLista(); if (ctx.escolher) { self.usar(t); ctx.escolher(t); return; } self.aplicar(t, ctx); }
     m.addEventListener("click", function (ev) { var it = ev.target.closest ? ev.target.closest("[data-tid]") : null; if (it) escolher(it.getAttribute("data-tid")); });
     inp.addEventListener("input", function () { foco = -1; pintar(); });
     inp.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") { ev.preventDefault(); self.fecharLista(); try { ancora.focus(); } catch (e) {} return; }
-      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); foco = Math.max(0, Math.min(vis.length - 1, foco + (ev.key === "ArrowDown" ? 1 : -1))); pintar(); var f = lista.querySelector(".foco"); if (f && f.scrollIntoView) f.scrollIntoView({ block: "nearest" }); return; }
-      if (ev.key === "Enter") { ev.preventDefault(); var t = vis[foco >= 0 ? foco : 0]; if (t) escolher(t.id); }
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); focar(Math.max(0, Math.min(vis.length - 1, foco + (ev.key === "ArrowDown" ? 1 : -1)))); return; }
+      if (ev.key === "Enter") { ev.preventDefault(); var t = foco >= 0 ? vis[foco] : (porModelo && vis.length ? usualDo1o : vis[0]); if (t) escolher(t.id); }   /* sem seta, a medida usual do 1º modelo, a mesma da foto */
     });
     pintar();
-    doc.body.appendChild(m); this._lista = m;
+    /* dentro da casca do BIM: as cores do tema (--rv-*) são dela; presa no body a lista saía escura no tema claro */
+    var casca = ancora && ancora.closest ? ancora.closest(".bim-revit") : null;
+    (casca || doc.body).appendChild(m); this._lista = m;
     this._fora = function (ev) { if (self._lista && !self._lista.contains(ev.target) && !(ancora && ancora.contains && ancora.contains(ev.target))) self.fecharLista(); };
     doc.addEventListener("mousedown", this._fora, true);
     try { inp.focus(); } catch (e) {}

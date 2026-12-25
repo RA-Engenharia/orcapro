@@ -788,7 +788,15 @@
 .d2-marca:hover .d2-marca-circ { stroke: var(--d2-sel); fill: var(--d2-sel); }
 .d2-marca:hover .d2-marca-seta { fill: var(--d2-sel); stroke: none; }
 .d2-marca:hover .d2-marca-tx { fill: #fff; }
-.d2-svg pattern line { stroke: var(--d2-tinta); }
+/* a HACHURA fica atrás do contorno: cinza na vista 2D (24/12/2026); na folha e no PDF o token não existe e ela segue a tinta de sempre */
+.d2-svg pattern line { stroke: var(--d2-hach, var(--d2-tinta)); }
+.bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #8f98a3; --d2-divisa: #6f7780; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #747f8b; --d2-divisa: #96a1ad; }
+.bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern :is(line, path) { stroke: var(--d2-hach); }
+.bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle:not([fill="none"]) { fill: var(--d2-hach); }
+.bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle[fill="none"] { stroke: var(--d2-hach); }
+.bim-grade > .bim-tela.bim-tela-2d .d2-wf-divisa { stroke: var(--d2-divisa); }
+.bim-grade > .bim-tela.bim-tela-2d .d2-wf-contorno { stroke: var(--d2-tinta); }
 /* ACIMA DO CORTE (js/desenho2d.js Acima, 14/10/2026): a projeção tracejada da peça acima do plano, em cinza */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #6b7480; }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #a3acb7; }
@@ -858,6 +866,12 @@
 .fe-card-imp > :not(.fe-mini) { grid-column: 2; }
 .fe-mini { grid-row: 1 / span 4; width: 48px; height: 48px; border-radius: 6px; border: 1px solid var(--rv-linha); background: var(--rv-tela-2); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--rv-tx-fraco); font-weight: var(--p-forte); }
 .fe-mini img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+/* o retrato da peça (js/retratopeca.js): 48 px não deixava ver a maçaneta */
+.fe-card-foto.fe-card-imp { grid-template-columns: 92px 1fr; }
+.fe-card-foto .fe-mini { width: 92px; height: 92px; background: #dcdfe1; }
+.fe-card-foto .fe-mini.fe-mini-cat { background: #fff; }
+.fe-card-foto .fe-mini img:not([src]) { visibility: hidden; }
+.fe-card-foto .fe-mini.fe-mini-vazia { background: var(--rv-tela-2); }
 .fe-b-pendente { background: #b45309; color: #fff; }
 .fe-ed label { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-mini); color: var(--rv-tx-fraco); }
 .fe-ed input, .fe-ed select, .fe-ed textarea { font-size: var(--t-micro); padding: 3px 6px; border: 1px solid var(--rv-linha); border-radius: 5px; background-color: var(--rv-painel-bg); color: var(--rv-painel-tx); min-width: 0; }

@@ -588,6 +588,9 @@
         if (no3(t.p1, q) || no3(t.p2, q)) return true;
         var ax = t.p2.x - t.p1.x, ay = t.p2.y - t.p1.y, az = t.p2.z - t.p1.z, L2 = ax * ax + ay * ay + az * az; if (!(L2 > 0)) return false;
         var s2 = ((q.x - t.p1.x) * ax + (q.y - t.p1.y) * ay + (q.z - t.p1.z) * az) / L2; if (s2 <= 1e-3 || s2 >= 1 - 1e-3) return false;   // hid:ok tolerância numérica / de geometria
+        /* ⚠ a menos de 2 cm da ponta o motor junta a derivação ao nó dela: o tê some e a ventilação fica solta (24/12/2026, banheiro com a bacia e o chuveiro
+           do catálogo: o joelho de 45° andou 18 mm e parou a 6 mm do pé da ventilação) */
+        if (Math.min(s2, 1 - s2) * Math.sqrt(L2) < num(BI.TOL, 0.02)) return false;
         return Math.hypot(t.p1.x + ax * s2 - q.x, t.p1.y + ay * s2 - q.y, t.p1.z + az * s2 - q.z) <= 0.005;   // hid:ok 5 mm: a derivação continua no eixo
       });
     }

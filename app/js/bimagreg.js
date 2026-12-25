@@ -344,6 +344,13 @@
     }
     return n;
   }
+  /* O TETO DA COR POR VÉRTICE. A cor de cada peça vai no vértice em 16 bits, e esse formato só guarda de 0 a 1. A TINTA da textura
+     (cor cadastrada ÷ cor média da foto) passa de 1 sempre que a peça é mais clara que a foto: gravada direto, era cortada em 1, canal
+     por canal, e a cor mudava de tom (o concreto cinza-azulado saía amarelo no Realista). Por isso o grupo com textura grava a cor
+     dividida por este teto e o material do grupo multiplica de volta. 6 = o maior valor que `tinta` devolve (js/bimtextura.js até 5,
+     js/bimacabvis.js até 6). */
+  var COR_TETO = 6;
+  function ganhoDaCor(bucket) { return bucket && bucket.tex && bucket.tex.slug ? COR_TETO : 1; }
   function coresIniciais(bucket, nVert) {
     var c = new Float32Array(nVert * 3), r = bucket.cor[0], g = bucket.cor[1], b = bucket.cor[2];
     for (var i = 0; i < c.length; i += 3) { c[i] = r; c[i + 1] = g; c[i + 2] = b; }
@@ -360,7 +367,7 @@
     faixasDoElemento: faixasDoElemento,
     indicesVisiveis: indicesVisiveis,
     pintar: pintar,
-    coresIniciais: coresIniciais,
+    coresIniciais: coresIniciais, COR_TETO: COR_TETO, ganhoDaCor: ganhoDaCor,
     /* expostos para o teste conferir a conta contra o three real */
     _pontoPorMatriz: pontoPorMatriz,
     _normalPorMatriz: normalPorMatriz

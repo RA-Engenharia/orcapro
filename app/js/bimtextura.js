@@ -235,7 +235,7 @@
     /* MOBILIÁRIO (20/10/2026): tecido e couro. Ficam logo após o vidro: nenhum nome de obra
        antigo casa nestas palavras, e "tecido verde" não pode cair em "grama" nem "terra". */
     { re: /veludo|velvet|velour/, slug: "tecido_veludo" },
-    { re: /linho|linen/, slug: "tecido_linho" },
+    { re: /\blinho|linen/, slug: "tecido_linho" },   /* o \b: sem ele "tijolinho" vestia TECIDO (24/12/2026) */
     { re: /tecido|fabric|textile|estofad|upholster|boucle|chenille|\bcloth\b/, slug: "tecido_trama" },
     { re: /couro.{0,12}(marrom|caramelo|conhaque|tabaco|castanho)|(marrom|caramelo|brown|tan).{0,8}(couro|leather)/, slug: "couro_marrom" },
     { re: /couro|leather|courino|corino|\bskai\b/, slug: "couro_liso" },
@@ -263,6 +263,9 @@
        do \bmdf\b da madeira clara. "mdf carvalho/nogueira/freijo" não casam aqui. */
     { re: /\b(mdf|mdp|laca|lacad[oa]|melamin\w*)\b.{0,15}\b(branc[oa]|off white|grafite|preto|preta|verde|azul|cinza|black|white|gray|grey)\b|metal.{0,8}\b(branco|white|off white)\b/, slug: "pintura_lisa" },
     { re: /reboco|rebocad|emboco|argamassa|chapisco|grafiato|textura|plaster|stucco|\brender\b/, slug: "reboco_rustico_offwhite" },
+    /* PORTA E JANELA (24/12/2026): a foto de cada madeira tem o veio num sentido só. A folha pede veio em pé, a palheta pede deitado (a cor continua a do material) */
+    { re: /nogueira.*veio deitado/, slug: "madeira_nogueira" }, { re: /veio deitado/, slug: "madeira_clara_freijo" },
+    { re: /(nogueira|escura) \(esquadria/, slug: "madeira_escura_imbuia" }, { re: /(clara|freijo) \(esquadria/, slug: "madeira_carvalho" },
     { re: /amadeirad/, slug: "pvc_amadeirado_caramelo" },
     { re: /\btaco|parquet|espinha|herringbone|chevron/, slug: "taco_espinha" },
     { re: /laminado|assoalho|vinilico|wood ?floor|flooring|piso de madeira|floorboard/, slug: "piso_laminado_claro" },

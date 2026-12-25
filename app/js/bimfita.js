@@ -562,7 +562,9 @@
     "caixa-corte": "C", "fx-ocultar": "H", "fx-isolar": "I", "home": "F", "grade": "G", "atalhos": "?", "fx-copiar-area": "Ctrl+C", "fx-colar": "Ctrl+V" };
   /* atalhos de duas letras que este arquivo acrescenta (valem fora e dentro do modo de edição) */
   var ATALHOS_FX = { BX: "fx-caixa-selecao", TL: "fx-linhas-finas", RV: "fx-recuperar-vista" };
-  var CHAVE_FINAS = "orcapro:bim:linhas-finas";
+  /* ⚠ chave nova em 24/12/2026: as linhas finas nasciam LIGADAS e deixavam parede, hachura e cota com o mesmo traço ("tá feio, visibilidade melhor").
+     Agora nascem desligadas, com as penas de cada coisa; quem ligar fica com elas ligadas. A chave antiga guardava o padrão velho, por isso não é lida */
+  var CHAVE_FINAS = "orcapro:bim:linhas-finas2";
 
   var BimFita = {
     ORDEM: ORDEM, FX: FX, CTX: CTX, ABA_MODIFICAR: ABA_MODIFICAR, ABA_VISTA: ABA_VISTA, ABA_FOLHAS: ABA_FOLHAS, ABA_EXIBIR: ABA_EXIBIR, ABA_COBERTURA: ABA_COBERTURA, ABA_DETALHAR: ABA_DETALHAR,
@@ -1379,7 +1381,7 @@
       var s = SH(), raiz = s && s._raiz; if (!raiz) return false;
       var novo = on == null ? raiz.getAttribute("data-fx-linhas-finas") !== "1" : !!on;
       if (novo) raiz.setAttribute("data-fx-linhas-finas", "1"); else raiz.removeAttribute("data-fx-linhas-finas");
-      lsSet(CHAVE_FINAS, novo ? "1" : "0");   /* "0" = a pessoa desligou de propósito; sem nada gravado vale o padrão (ligado) */
+      lsSet(CHAVE_FINAS, novo ? "1" : "0");   /* "1" = a pessoa ligou de propósito; sem nada gravado vale o padrão (desligado) */
       try { var r = R(); if (r) r.setAtivo("fx-linhas-finas", novo); } catch (e) {}
       status(novo ? "Linhas finas: as vistas 2D com a espessura mínima (a impressão e o PDF continuam com as penas)." : "Linhas finas desligadas: as penas voltam.");
       return novo;
@@ -1847,8 +1849,8 @@
       }
       this._css();
       this._instalarEventos(s._raiz);
-      /* LINHAS FINAS NASCEM LIGADAS (13/11/2026, pedido do Rogério: "linhas finas e limpas em todas as vistas"): só a escolha gravada de desligar ("0") as tira */
-      if (lsGet(CHAVE_FINAS) !== "0" && !s._raiz.hasAttribute("data-fx-finas-init")) { s._raiz.setAttribute("data-fx-finas-init", "1"); s._raiz.setAttribute("data-fx-linhas-finas", "1"); try { var rF = R(); if (rF && rF.comando("fx-linhas-finas")) rF.setAtivo("fx-linhas-finas", true); } catch (eF) {} }
+      /* as linhas finas só voltam ligadas para quem as ligou (js/bimpenaszoom.js cuida da espessura de cada pena no zoom) */
+      if (lsGet(CHAVE_FINAS) === "1" && !s._raiz.hasAttribute("data-fx-finas-init")) { s._raiz.setAttribute("data-fx-finas-init", "1"); s._raiz.setAttribute("data-fx-linhas-finas", "1"); try { var rF = R(); if (rF && rF.comando("fx-linhas-finas")) rF.setAtivo("fx-linhas-finas", true); } catch (eF) {} }
       try { this.pintarQa(); } catch (eQ) {}
       /* depois do desenho (síncrono): os painéis da categoria ganham a marca */
       var self = this;

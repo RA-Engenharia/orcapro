@@ -1008,7 +1008,7 @@
   /* geometria de reserva dos metais: cotas do volume envolvente que a forma preenche (a conferir, como antes) */
   function padrao(id, nome, v) { ESPECS.forEach(function (e) { if (e.id === id) e.geo.forEach(function (g) { if (g.nome === nome) g.def = v; }); }); }
   padrao("hid-chuveiro", "Largura", 0.15); padrao("hid-chuveiro", "Altura", 0.35); padrao("hid-chuveiro", "Profundidade", 0.25);  /* hid:ok geometria de reserva: crivo Ø150, braço de parede */
-  padrao("hid-ducha-higienica", "Largura", 0.08); padrao("hid-ducha-higienica", "Altura", 0.22); padrao("hid-ducha-higienica", "Profundidade", 0.08);  /* hid:ok geometria de reserva */
+  padrao("hid-ducha-higienica", "Largura", 0.168); padrao("hid-ducha-higienica", "Altura", 0.16); padrao("hid-ducha-higienica", "Profundidade", 0.09);  /* hid:ok geometria do desenho Docol Trio pág. 44 (registro + suporte com o gatilho ao lado) */
   padrao("hid-misturador", "Largura", 0.14); padrao("hid-misturador", "Altura", 0.16); padrao("hid-misturador", "Profundidade", 0.17);  /* hid:ok geometria de reserva: duas manoplas a ±0,04 */
   /* hid:geometria-inicio — ============================================ GEOMETRIA REAL (QUALIDADE VISUAL 3)
    * (17/10/2026: o Rogério reprovou o 3D — "a bacia e o lavatório viraram caixas brancas".) A forma de cada
@@ -1045,6 +1045,14 @@
   var CX_INSPECAO = [G("Corpo_diametro", 0.332, [0.2, 0.5], L("A"), "Ø do tambor (letra A da ficha, pág. 8)"), G("Corpo_altura", 0.201, [0.1, 0.5], L("B"), "Altura do tambor sob a tampa (letra B, pág. 8)"),   /* hid:ok geometria: o padrão é a DN300 da ficha */
     G("Largura_bocais", 0.424, [0.3, 0.7], L("C1"), "Largura nos bocais, eixo X (letra C1, pág. 8)"), G("Largura_bocais_z", 0.386, [0.3, 0.7], L("C2"), "Largura nos bocais, eixo Z (letra C2, pág. 8)"),   /* hid:ok geometria */
     G("Tampa_lado", 0.321, [0.2, 0.5], L("F"), "Lado da tampa quadrada (letra F, pág. 8)"), G("Tampa_esp", 0.047, [0.02, 0.1], L("G"), "Espessura da tampa (letra G, pág. 8)")];   /* hid:ok geometria */
+  /* METAIS (24/12/2026): a forma e o volume de cada torneira/misturador saem do USO escrito na descrição do catálogo; as cotas (m) são as dos
+     desenhos cotados do catálogo geral Docol (torneiras págs. 44/45/91, misturadores págs. 44/91). Modelo sem desenho próprio usa o do mesmo uso
+     ("interpretado": fica em Conferir) */
+  function usoTorneira(d) { return /Jardim|Tanque/i.test(d) ? 0 : /PressMatic|Press /i.test(d) ? 6 : /Cozinha|Pia/i.test(d) ? (/Parede/i.test(d) ? 4 : 3) : /Parede|Longa/i.test(d) ? 5 : /Bica Alta/i.test(d) ? 2 : 1; }
+  function usoMisturador(d) { return /Bid[eê]/i.test(d) ? 4 : /Cozinha|Pia/i.test(d) ? (/Parede/i.test(d) ? 3 : 2) : /Parede|Banheira|Chuveiro|Ducha/i.test(d) ? 1 : 0; }
+  var COTAS_METAL = {   /* [Largura, Altura, Profundidade] por uso */
+    "hid-torneira": [[0.057, 0.118, 0.108], [0.060, 0.083, 0.154], [0.099, 0.210, 0.178], [0.099, 0.347, 0.233], [0.099, 0.310, 0.257], [0.057, 0.094, 0.150], [0.046, 0.118, 0.135]],   /* hid:ok geometria dos desenhos cotados Docol págs. 44, 45 e 91 (uso 6 sem desenho: a conferir) */
+    "hid-misturador": [[0.260, 0.210, 0.176], [0.260, 0.090, 0.170], [0.322, 0.347, 0.233], [0.322, 0.294, 0.257], [0.230, 0.054, 0.110]] };   /* hid:ok geometria dos desenhos cotados Docol págs. 44 e 91 (misturador de parede de lavatório sem desenho: a conferir) */
   var GERADA = {
     "hid-bacia-caixa-acoplada": { g: "bacia_caixa", p: { L: "Largura", C: "Comprimento", Hb: "Altura_borda", Ht: "Altura_total", Pc: "Prof_caixa", Ep: "Esgoto_parede", Aa: "Agua_altura", Al: "Agua_lateral", aberta: "Tampa_aberta", metais: "Com_metais" },
       env: ["0", "0", "-Esgoto_parede + Comprimento/2", "Largura", "Altura_total", "Comprimento"], x: [METAIS, TAMPA] },
@@ -1068,10 +1076,12 @@
         X("Cl_queda", "comprimento", 0.1137, "Dimensões", "Do eixo do braço à face do crivo (pág. 186: 113,7 mm)"),   /* hid:ok Docol pág. 186 */
         X("Cl_alcance", "comprimento", 0.2237, "Dimensões", "Da parede à borda do crivo (pág. 186: 223,7 mm)")] },   /* hid:ok Docol pág. 186 */
     "hid-ducha-higienica": { g: "ducha_higienica", p: { W: "Largura", H: "Altura", P: "Profundidade" }, env: ["0", "-Altura*0.8", "Profundidade/2", "Largura", "Altura", "Profundidade"], x: [] },
-    "hid-torneira": { g: "torneira", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
-      x: [X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede (origem no ponto de água da parede), 1 = de mesa (origem na base, sobre o tampo) — lido da descrição do catálogo", DESC(/MESA/i, 1, 0))] },
-    "hid-misturador": { g: "misturador", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
-      x: [X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede, 1 = de mesa — lido da descrição do catálogo", DESC(/MESA/i, 1, 0))] },
+    "hid-torneira": { g: "torneira", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira", uso: "Uso_metal" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
+      x: [X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede (origem no ponto de água da parede), 1 = de mesa (origem na base, sobre o tampo) — lido da descrição do catálogo", DESC(/MESA/i, 1, 0)),
+        X("Uso_metal", "inteiro", -1, "Forma 3D", "Forma da torneira: 0 jardim/tanque, 1 lavatório de mesa, 2 mesa bica alta, 3 cozinha de mesa, 4 cozinha de parede, 5 parede longa, 6 fechamento automático (-1 = pelo modelo) — lido da descrição do catálogo", function (it) { return { v: usoTorneira(txt(it.descricao)), origem: "catalogo" }; })] },
+    "hid-misturador": { g: "misturador", p: { W: "Largura", H: "Altura", P: "Profundidade", modelo: "Modelo_torneira", uso: "Uso_metal" }, env: ["0", "0", "Profundidade/2", "Largura", "Altura", "Profundidade"],
+      x: [X("Modelo_torneira", "inteiro", 0, "Forma 3D", "0 = de parede, 1 = de mesa — lido da descrição do catálogo", DESC(/MESA/i, 1, 0)),
+        X("Uso_metal", "inteiro", -1, "Forma 3D", "Forma do misturador: 0 lavatório de mesa, 1 lavatório de parede, 2 cozinha de mesa, 3 cozinha de parede, 4 bidê (-1 = pelo modelo) — lido da descrição do catálogo", function (it) { return { v: usoMisturador(txt(it.descricao)), origem: "catalogo" }; })] },
     "hid-registro-gaveta": { g: "registro", p: { C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "0", parede: "Na_parede" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
       x: [X("Na_parede", "simnao", true, "Instalação", "Embutido na parede: castelo, canopla e volante para fora da parede (+Z); não = volante para cima (barrilete)")] },
     "hid-registro-pressao": { g: "registro", p: { C: "Comprimento", H: "Altura", P: "Profundidade", tipo: "1", parede: "Na_parede" }, env: ["0", "-Profundidade/2", "Altura/2", "Comprimento", "Profundidade", "Altura"],
@@ -1262,7 +1272,7 @@
   padrao("hid-registro-pressao", "Altura", 0.115); padrao("hid-registro-pressao", "Profundidade", 0.058);
   padrao("hid-bomba", "Comprimento", 0.266); padrao("hid-bomba", "Largura", 0.156); padrao("hid-bomba", "Altura", 0.202);
   padrao("hid-chuveiro", "Altura", 0.2); padrao("hid-chuveiro", "Profundidade", 0.38);   /* o chuveiro ELÉTRICO segue com estas medidas; o de parede usa as Cl_* (Docol Clássico) */
-  padrao("hid-torneira", "Largura", 0.047); padrao("hid-torneira", "Altura", 0.083); padrao("hid-torneira", "Profundidade", 0.154);
+  padrao("hid-torneira", "Largura", 0.057); padrao("hid-torneira", "Altura", 0.118); padrao("hid-torneira", "Profundidade", 0.108);   /* genérica = a de jardim/tanque de parede (Docol Trio 1130, pág. 45) */
   padrao("hid-misturador", "Altura", 0.2); padrao("hid-misturador", "Profundidade", 0.16);
 
   /* ======================== SANEAMENTO ENTERRADO E EQUIPAMENTOS (06/11/2026) ========================
@@ -1874,10 +1884,18 @@
     return { id: "forma", nome: e.nome, forma: "gerada", gerador: d.g, x: "0", y: "0", z: "0", p: JSON.parse(JSON.stringify(d.p)), material: "Material",
       env: { x: d.env[0], y: d.env[1], z: d.env[2], dx: d.env[3], dy: d.env[4], dz: d.env[5] } };
   }
+  var SEM_DESENHO = { "hid-torneira": 6, "hid-misturador": 1 };   /* o uso sem desenho cotado em COTAS_METAL */
   function leitor(famId, nome, le, faixa, desc) { ESPECS.forEach(function (e) { if (e.id === famId) e.geo.forEach(function (g) { if (g.nome === nome) { g.le = le; g.faixa = faixa; if (desc) g.desc = desc; } }); }); }
   leitor("hid-bacia-caixa-acoplada", "Prof_caixa", L("L"), [0.1, 0.26], "Profundidade da caixa acoplada (letra L do desenho: Celite pág. 19/32)");
   leitor("hid-mictorio", "Largura", L("B"), [0.2, 0.6], "Largura (letra B: no desenho da pág. 52 o B é a largura, o A a profundidade)");
   leitor("hid-mictorio", "Profundidade", L("A"), [0.2, 0.6], "Profundidade (letra A do desenho, pág. 52)");
+  ["hid-torneira", "hid-misturador"].forEach(function (id) {
+    var uso = id === "hid-torneira" ? usoTorneira : usoMisturador;
+    ["Largura", "Altura", "Profundidade"].forEach(function (nome, i) {
+      /* ⚠ não é a ficha DESTE código: são 12 jogos de medida para 304 metais. Escrever "interpretado da ficha" faria a pessoa confiar numa cota que ninguém leu (revisão da 1.2.612) */
+      leitor(id, nome, function (it) { var u = uso(txt(it.descricao)); return { v: COTAS_METAL[id][u][i], origem: "interpretado", nota: SEM_DESENHO[id] === u ? "medida estimada: o catálogo não traz desenho cotado deste uso" : "medida de referência: desenho cotado de um modelo do mesmo uso no catálogo Docol" }; }, null, nome + " (desenho cotado do mesmo uso no catálogo geral Docol)");
+    });
+  });
   ESPECS.forEach(function (e) {
     var d = Lou && GERADA[e.id];
     if (d && Lou.existe(d.g)) {
@@ -2040,7 +2058,7 @@
       if (r && r.rejeitado) { conferir.push(g.nome + " (letra " + (PROBLEMAS[PROBLEMAS.length - 1].letra) + " = " + PROBLEMAS[PROBLEMAS.length - 1].valorMm + " mm descartada: fora da faixa plausível)"); avisos.push("Cota " + g.nome + ": a letra da ficha trouxe valor fora da faixa plausível; usado o padrão."); return; }
       if (r && r.v != null) {
         valores[g.nome] = g.ehDN || typeof r.v !== "number" ? r.v : r4(r.v);   /* FRENTE H6: texto (o tipo da NBR 13103) não passa pelo arredondamento */
-        if (r.origem !== "catalogo" && !conferidoNoDesenho(e.id, g.nome, r.v, it)) conferir.push(g.nome + (g.ehDN ? " (DN vindo de regra/interpretação)" : r.letra ? " (letra " + r.letra + ")" : (r.origem === "interpretado" ? " (interpretado da ficha: " + r.v + ")" : " (regra de instalação Deca)")));
+        if (r.origem !== "catalogo" && !conferidoNoDesenho(e.id, g.nome, r.v, it)) conferir.push(g.nome + (g.ehDN ? " (DN vindo de regra/interpretação)" : r.letra ? " (letra " + r.letra + ")" : r.nota ? " (" + r.nota + ")" : (r.origem === "interpretado" ? " (interpretado da ficha: " + r.v + ")" : " (regra de instalação Deca)")));
       } else if (!g.semConferir) conferir.push(g.nome + (g.ehDN ? " (DN: o dimensionamento define)" : " (padrão de reserva)"));   /* semConferir: liga/desliga de desenho (QUALIDADE VISUAL 3) */
     });
     arr(e.extraDados).forEach(function (x) { var v = it.dados[x[1]]; if (typeof v === "number") valores[x[0]] = v; });

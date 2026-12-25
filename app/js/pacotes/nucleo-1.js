@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.611",
+versao: "1.2.612",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -22944,10 +22944,10 @@ global.UI = UI;
 try {
 (function (global) {
 "use strict";
-var DURA_MS = 4000;
+var DURA_MS = 4000, DURA_ACAO_MS = 9000;
 var SELETOR = "button:disabled, [aria-disabled=\"true\"]";
 var ATRIBUTOS = ["data-motivo", "data-bcx-motivo", "data-fx-title", "title"];
-var balao = null, timer = 0;
+var balao = null, timer = 0, portas = [];
 var Indisponivel = {
 motivoDe: function (el) {
 if (!el || !el.getAttribute) return "";
@@ -22972,7 +22972,16 @@ if (timer) { clearTimeout(timer); timer = 0; }
 if (balao && balao.parentNode) balao.parentNode.removeChild(balao);
 balao = null;
 },
-mostrar: function (alvo, texto) {
+porta: function (fn) { if (typeof fn === "function" && portas.indexOf(fn) < 0) portas.push(fn); return portas.length; },
+acaoDe: function (alvo) {
+for (var i = 0; i < portas.length; i++) {
+var a = null;
+try { a = portas[i](alvo); } catch (e) { a = null; }
+if (a && a.rotulo && typeof a.fn === "function") return a;
+}
+return null;
+},
+mostrar: function (alvo, texto, acao) {
 var d = global.document;
 if (!d || !alvo || !texto) return null;
 this.esconder();
@@ -22980,13 +22989,22 @@ var b = d.createElement("div"), self = this;
 b.className = "indisp-balao";
 b.setAttribute("role", "status");
 b.textContent = texto;
+if (acao) {
+var ir = d.createElement("button");
+ir.type = "button"; ir.className = "indisp-ir"; ir.textContent = acao.rotulo;
+ir.onclick = function (ev) { if (ev) ev.stopPropagation(); self.esconder(); acao.fn(); };
+b.classList.add("indisp-com-acao");
+b.appendChild(ir);
+b.onpointerenter = function () { if (timer) { clearTimeout(timer); timer = 0; } };
+b.onpointerleave = function () { if (balao === b && !timer) timer = setTimeout(function () { self.esconder(); }, DURA_MS); };
+}
 this._cores(b, alvo);
 d.body.appendChild(b);
 var p = this.posicao(alvo.getBoundingClientRect(), b.offsetWidth, b.offsetHeight, global.innerWidth || 1200, global.innerHeight || 800);
 b.style.left = p.x + "px";
 b.style.top = p.y + "px";
 balao = b;
-timer = setTimeout(function () { self.esconder(); }, DURA_MS);
+timer = setTimeout(function () { self.esconder(); }, acao ? DURA_ACAO_MS : DURA_MS);
 return b;
 },
 _cores: function (b, alvo) {
@@ -22998,12 +23016,13 @@ if (fundo && tinta) { b.style.background = fundo; b.style.color = tinta; }
 if (linha) b.style.borderColor = linha;
 },
 aoApertar: function (ev) {
+if (balao && ev && ev.target && balao.contains && balao.contains(ev.target)) return;
 if (balao) this.esconder();
 if (ev && ev.button > 0) return;
 var alvo = this.alvoDe(ev && ev.target);
 if (!alvo) return;
 var texto = this.motivoDe(alvo);
-if (texto) this.mostrar(alvo, texto);
+if (texto) this.mostrar(alvo, texto, this.acaoDe(alvo));
 },
 ligar: function () {
 if (this._ligado || !global.addEventListener || !global.document) return false;
