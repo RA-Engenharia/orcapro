@@ -442,9 +442,13 @@
     if (!j) {
       j = { el: el, corpo: el, tipo: String(o.tipo || el.id || "adotada"), titulo: String(o.titulo || ""), estado: "normal", aoFechar: o.aoFechar, adotada: true, semEsc: o.semEsc !== false, modal: false };
       el.classList.add("jn-janela"); el.classList.add("jn-adotada"); el.setAttribute("data-jn-tipo", j.tipo);
+      /* ⚠ mede ANTES de soltar o "right" (26/12/2026): solto primeiro, o elemento preso só pela direita voltava para x = 0 e o cartão do Traçar nascia em cima das
+         Propriedades e da fita. Quem ficou com esse canto gravado (x = 0 sem nunca ter arrastado, com o y de nascer) volta para o lugar certo. */
+      var salvo = lerEstado(j.tipo), r = el.getBoundingClientRect ? el.getBoundingClientRect() : null, pal = o.palco ? posNoPalco(r && r.width ? r.width : 360, palcoBim(), 0) : null;
+      if (salvo && salvo.x === 0 && r && Math.abs(salvo.y - r.top) < 1) salvo = null;
       el.style.right = "auto"; el.style.resize = "both";   /* a altura máxima é a do dono (o cartão tem a sua) */
-      var salvo = lerEstado(j.tipo), r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-      aplicarRet(j, salvo ? { x: salvo.x, y: salvo.y, w: salvo.w, h: salvo.h } : { x: r ? r.left : vw() - 380, y: r ? r.top : 120, w: r && r.width ? r.width : 360, h: null });
+      aplicarRet(j, salvo ? { x: salvo.x, y: salvo.y, w: salvo.w, h: salvo.h } : pal || { x: r ? r.left : vw() - 380, y: r ? r.top : 120, w: r && r.width ? r.width : 360, h: null });
+      if (pal && !salvo) el.style.maxHeight = pal.hMax + "px";
       el.addEventListener("pointerdown", function () { frente(j); }, true);
       if (o.localizar) el.addEventListener("click", function (e) { var b = e.target && e.target.closest ? e.target.closest(o.localizar) : null; if (b) setTimeout(function () { if (j.estado === "normal" || j.estado === "max") minimizar(j); }, 0); });
       /* o dono escondeu o cartão (aplicou/cancelou): a pílula sai junto */

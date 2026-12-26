@@ -40,6 +40,22 @@
   /* a MEDIDA DO PRODUTO (rodada 4 da paridade, 18/10/2026): as conexões de esgoto série normal com as cotas da tabela de
      dimensões da peça de verdade, conferidas contra a ficha (dados-fonte/hidro/geometria/produto-esgoto-serie-normal.json) */
   function produto() { return dep("HidProdutoDados", "./biminstprodutodados.js") || { joelho: {}, linha: {} }; }
+
+  /* ⚠ A MARCA GRAVADA SEGUE A FICHA DA PEÇA (26/12/2026). A marca era fixa por material: o tubo CPVC saía "AMANCO WAVIN" com a lista de material
+     citando o código Tigre, e a conexão série R saía "TIGRE" desenhada pela cota Amanco e listada pela Amanco. Vale o fabricante que a ficha lista:
+     o da cota que desenha a peça (preferida) quando ela o tem; senão o primeiro dela. Sem ficha, a preferida. */
+  var MARCA_DESENHO = { pvc_esgoto: "Tigre", pvc_serie_r: "Amanco Wavin", ppr: "Amanco Wavin", cpvc: "Amanco Wavin" };
+  var marcaMemo = {};
+  function marcaFicha(classe, material, tipo, dn, preferida) {
+    var pref = preferida || MARCA_DESENHO[material] || "", k = classe + "|" + material + "|" + tipo + "|" + dn + "|" + pref;
+    if (marcaMemo[k]) return marcaMemo[k];
+    var P = dep("HidPecas", "./hidpecas.js"); if (!P || !P.todas) return pref.toUpperCase();
+    var nomes = [], f = { classe: classe, material: material };
+    if (tipo) f.tipo = tipo;
+    P.todas(f).forEach(function (x) { if (x.dn === dn && !nomes.length) nomes = ((x.comercial || {}).fabricante || []).map(function (y) { return String(y.fabricante); }); });
+    var r = !nomes.length || nomes.indexOf(pref) >= 0 ? pref : nomes[0];
+    return (marcaMemo[k] = r.toUpperCase());
+  }
   function real() { return dep("HidGeoReal", "./biminstgeoreal.js"); }   /* marcação do fabricante (js/biminstgeoreal.js) */
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
   var MM = 0.001;
@@ -736,7 +752,7 @@
       refT = len(refT) > 0.2 ? nrmz(refT) : perp(d);
       var fxT = RLt.faixa(A, d, refT, (ro + Math.max(0.3, 0.004 * ro)) * MM, s0m * MM, (s0m + Lm) * MM, hT / ro, 8, 1), mT = new Malha();
       mT.pos = fxT.pos; mT.nrm = fxT.nrm; mT.idx = fxT.idx; mT.uv = fxT.uv; mT.cascas = [];
-      partesT.push({ papel: "marca", malha: mT, texto: RLt.textoMarca(MARCA_IMPRESSA[t.material], t.material, t.dn, false, c), aspecto: asp8, cor: (APAR[t.material] || {}).cor, impressa: true });
+      partesT.push({ papel: "marca", malha: mT, texto: RLt.textoMarca(t.material === "cobre" ? "" : marcaFicha("tubo", t.material, null, t.dn), t.material, t.dn, false, c), aspecto: asp8, cor: (APAR[t.material] || {}).cor, impressa: true });
     }
     /* a gravação do fabricante ao longo do tubo soldável (só o 3D Alto pede: o.marcacao; js/biminstgeoreal-agua.js) */
     if ((o.marcacao || o.marcaIcone) && t.material === "pvc_soldavel" && o.lod !== "longe") { var RAt = dep("HidGeoRealAgua", "./biminstgeoreal-agua.js"), mT = RAt && RAt.marcaTubo ? RAt.marcaTubo(HidGeo, t, A, add(A, mul(d, L * MM)), c.de) : null; if (mT) partesT.push(mT); }
@@ -1060,7 +1076,7 @@
     if (RL && (lod === "perto" || lod === "icone")) {
       var melhor = null; for (var im = 0; im + 1 < bB.length; im++) { var la = bB[im + 1][0] - bB[im][0]; if (la > 0 && Math.abs(bB[im + 1][1] - bB[im][1]) <= 0.12 && (!melhor || la > melhor.L)) melhor = { a: uB(bB[im][0]), b: uB(bB[im + 1][0]), r: Math.max(bB[im][1], bB[im + 1][1]), L: la }; }
       if (melhor && melhor.L >= Math.max(8, 0.18 * tb.de)) {
-        var txM = RL.textoMarca("TIGRE", c.material, c.dn, true), mg = Math.max(1, 0.08 * melhor.L), hB = Math.min(14, Math.max(3, 0.12 * tb.de)), Lb = melhor.L - 2 * mg, kT = 0.37 * txM.length;
+        var txM = RL.textoMarca(marcaFicha("conexao", c.material, c.tipo, c.dn), c.material, c.dn, true), mg = Math.max(1, 0.08 * melhor.L), hB = Math.min(14, Math.max(3, 0.12 * tb.de)), Lb = melhor.L - 2 * mg, kT = 0.37 * txM.length;
         var hA = Math.min(Lb, hB * 1.3), angB = Math.min(2.2, kT * hA / 0.94 / melhor.r), dM = mul(ra.dir, -1), Cm = add(P, mul(ra.dir, za * MM)), PREF = nrmz([1, 0.72, 1.18]), refM = sub(PREF, mul(dM, dot(PREF, dM)));
         refM = len(refM) > 0.2 ? nrmz(refM) : perp(dM);
         var fx = RL.faixa(Cm, dM, refM, (melhor.r + Math.max(0.3, 0.004 * melhor.r)) * MM, (melhor.a + mg + (Lb - hA) / 2) * MM, (melhor.b - mg - (Lb - hA) / 2) * MM, angB, 28, 1, null, true), mM = new Malha();
@@ -1261,7 +1277,7 @@
       for (var im = 0; im + 1 < mp.length; im++) { var la = mp[im + 1][0] - mp[im][0]; if (la > 0 && Math.abs(mp[im + 1][1] - mp[im][1]) <= 0.12 && (!melhor || la > melhor.L)) melhor = { a: mp[im][0], b: mp[im + 1][0], r: Math.max(mp[im][1], mp[im + 1][1]), L: la }; }
       var deM = cotasTubo(c.material, c.dn).de;
       if (melhor && melhor.L >= Math.max(8, 0.18 * deM)) {
-        var mg = Math.max(1, 0.08 * melhor.L), hB = Math.min(14, Math.max(3, 0.12 * deM)), rr0 = (melhor.r + Math.max(0.3, 0.004 * melhor.r)) * MM, txM = RL.textoMarca("TIGRE", c.material, c.dn, true);
+        var mg = Math.max(1, 0.08 * melhor.L), hB = Math.min(14, Math.max(3, 0.12 * deM)), rr0 = (melhor.r + Math.max(0.3, 0.004 * melhor.r)) * MM, txM = RL.textoMarca(marcaFicha("conexao", c.material, c.tipo, c.dn), c.material, c.dn, true);
         /* o meio da faixa voltado para a vista isométrica de catálogo (1; 0,72; 1,18) — o lado que aparece no ícone e na vista 3D inicial */
         var PREF = nrmz([1, 0.72, 1.18]), refM = sub(PREF, mul(marcaInfo.d, dot(PREF, marcaInfo.d)));
         refM = len(refM) > 0.2 ? nrmz(refM) : (len(marcaInfo.ref) > 1e-6 ? nrmz(marcaInfo.ref) : perp(marcaInfo.d));

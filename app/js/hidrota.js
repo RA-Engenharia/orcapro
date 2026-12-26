@@ -414,6 +414,7 @@
     return { tipo: tipo, vertical: vertical, x: r4(x), z: r4(z), y: isFinite(y) ? r4(y) : null,
              yBase: num(d.yBase, -INF), yTopo: num(d.yTopo, INF), existente: d.existente !== false, id: d.id != null ? String(d.id) : null,
              ventilado: d.ventilado != null ? !!d.ventilado : (sistema === "esgoto" && vertical), conector: !!d.conector, sistema: sistema, chave: sistema + "@" + r4(x) + "," + r4(z),
+             doRamal: !!d.doRamal, semRegistro: !!d.semRegistro,   /* doRamal: o destino é um nó do ramal que ficou no modelo; semRegistro: esse ramal já tem o registro do cômodo */
              cotaLivre: !!d.cotaLivre, entradaMax: d.entradaMax && typeof d.entradaMax === "object" ? d.entradaMax : null,
              /* a caixa com profundidade definida (a posta pelo usuário): topo (tampa) e fundo, para o aviso de caixa rasa */
              fundo: d.fundo != null && isFinite(Number(d.fundo)) ? Number(d.fundo) : null, topo: d.topo != null && isFinite(Number(d.topo)) ? Number(d.topo) : null };
@@ -1770,6 +1771,8 @@
     var HTr = P.transposicao ? dep("HidTransp", "./biminsttransp.js") : null, dnMaxF = Math.max.apply(null, folhas.map(function (f) { return f.dn; }));
     var transp = HTr && mat === HTr.MATERIAL && HTr.regra(dnMaxF) ? { dn: dnMaxF, material: mat, regra: HTr.regra(dnMaxF) } : null;
     var cota = r4(C.cota + (C.desce ? -rMax : rMax));
+    /* A ÁGUA CONTINUA DO QUE FICOU (26/12/2026): o ramal novo corre na cota do ramal mantido de onde ele sai (sem degrau na derivação) */
+    if (raizD.doRamal && !raizD.vertical && isFinite(num(raizD.y, NaN)) && Math.abs(raizD.y - cota) < P.alturaEnchimento) cota = r4(raizD.y);
     /* ⚠ TRILHO/SOLEIRA NO CONTRAPISO (15/11/2026, projeto do Rogério: o banheiro do fundo saía com "ÁGUA FRIA NÃO TRAÇADA" — a espera presa entre a bacia e o
        trilho da porta de vidro de correr da área gourmet): a família que só entra no contrapiso (até FAMILIA_RASA = 6 cm, trilho/soleira/pé) não é parede nem
        obstáculo para a água no ENCHIMENTO — o tubo desce para ABAIXO do fundo dela (a folga de sempre) e passa por baixo. O enchimento tem altura para isso;
@@ -1826,7 +1829,9 @@
     var regDesc = !raizD.vertical && isFinite(num(raizD.y, NaN)) && Math.abs(raizD.y - cota) >= B.ACESSORIO_PADRAO + 2 * P.margemNo - EPS;
     /* B3 (06/11/2026, R-C9): o ponto NO EIXO da espera (espera dada no prumo do ponto — a espera desce reta até ele):
        não tem rota; o pé da descida da entrada é o nó dele (o tê com a descida como passagem). Vai por último, quando o pé já existe. */
-    var naRaiz = regDesc ? fila.filter(function (ff) { return d2(ff, raizD) < EPS && Math.abs(ff.y - cota) > EPS && (ff.y - cota) * (raizD.y - cota) < 0; })[0] : null;
+    /* e o ponto no prumo do nó do ramal MANTIDO (raizD.doRamal, na cota do ramal): a descida dele sai do próprio nó, que vira tê */
+    var naRaiz = regDesc ? fila.filter(function (ff) { return d2(ff, raizD) < EPS && Math.abs(ff.y - cota) > EPS && (ff.y - cota) * (raizD.y - cota) < 0; })[0]
+      : raizD.doRamal && Math.abs(raizD.y - cota) < EPS ? fila.filter(function (ff) { return d2(ff, raizD) < EPS && Math.abs(ff.y - cota) > EPS; })[0] || null : null;
     if (naRaiz) { fila = fila.filter(function (ff) { return ff !== naRaiz; }); fila.push(naRaiz); }
     for (var i = 0; i < fila.length; i++) {
       var f = fila[i], ign = {}; ign[f.ref] = 1; ign[raizD.id || "destino-af"] = 1;
@@ -2347,17 +2352,17 @@
         if (!dA.vertical && Math.abs(dA.y - cota) > EPS) trechos.push(descEnt = { sistema: "agua_fria", material: P.material.agua_fria, dn: Math.max.apply(null, at.arestas.map(function (a) { return a.dn; })), p1: { x: dA.x, y: dA.y, z: dA.z }, p2: { x: dA.x, y: cota, z: dA.z }, _inv: true });
         if (dA.vertical && !dA.existente) saida.avisos.push(prob("coluna de água fria " + (dA.id || "") + " não existe no modelo: o ramal sai dela — modele a coluna", [pt3(dA.x, null, dA.z)], { tipo: "modelar", sistema: "agua_fria", elemento: "coluna" }));
         /* ⚠ registro de gaveta no INÍCIO do ramal do ambiente (isola o banheiro sem fechar a coluna) */
-        var regT = at.registro ? trechos.slice(iniGrupo).filter(function (t) { return t.sistema === "agua_fria" && Math.abs(t.p1.y - t.p2.y) < EPS && ptSeg2(at.registro, t.p1, t.p2).d < EPS; })[0] : null;
+        var regT = at.registro && !dA.semRegistro ? trechos.slice(iniGrupo).filter(function (t) { return t.sistema === "agua_fria" && Math.abs(t.p1.y - t.p2.y) < EPS && ptSeg2(at.registro, t.p1, t.p2).d < EPS; })[0] : null;
         if (regT) regT.registro = { x: at.registro.x, y: cota, z: at.registro.z, comprimento: B.ACESSORIO_PADRAO, frente: frenteRegistro(W, g, at.registro, cota) };
-        else if (at.registroDescida && descEnt) {
+        else if (at.registroDescida && descEnt && !dA.semRegistro) {
           /* B3 (R-C9 + R-C4): o registro na descida da entrada, na altura do RG (alturaRamalAF) quando ela cabe na descida; senão o mais
              perto do ramal (logo acima/abaixo do tê do pé), com a folga de nó (margemNo) entre o corpo dele e as conexões */
           var yLo = Math.min(dA.y, cota) + B.ACESSORIO_PADRAO / 2 + P.margemNo, yHi = Math.max(dA.y, cota) - B.ACESSORIO_PADRAO / 2 - P.margemNo;
           var yR = r4(Math.max(yLo, Math.min(yHi, g.piso + P.alturaRamalAF)));
           regT = descEnt; regT.registro = { x: dA.x, y: yR, z: dA.z, comprimento: B.ACESSORIO_PADRAO, frente: frenteRegistro(W, g, dA, yR) };
         }
-        else saida.avisos.push(prob("registro de gaveta do ambiente " + g.id + " não coube no tronco do ramal: ponha à mão", [pt3(dA.x, cota, dA.z)], { tipo: "parametro", campo: "distanciaRegistro", sugerido: r4(B.ACESSORIO_PADRAO / 2 + P.margemNo) }));
-        saida.justificativa.push("água fria (" + at.faixa.nome + "): ramal na cota " + f2(cota) + " m a partir de " + (dA.id || dA.tipo) + ", " + at.arestas.length + " trechos, descida/subida a cada ponto; registro de gaveta " + (at.registroDescida ? "na descida da entrada (o pé dela é o tê do ramal)" : "no início do ramal") + "; DN do trecho = maior sub-ramal a jusante (rode o dimensionamento e aplique)");
+        else if (!dA.semRegistro) saida.avisos.push(prob("registro de gaveta do ambiente " + g.id + " não coube no tronco do ramal: ponha à mão", [pt3(dA.x, cota, dA.z)], { tipo: "parametro", campo: "distanciaRegistro", sugerido: r4(B.ACESSORIO_PADRAO / 2 + P.margemNo) }));
+        saida.justificativa.push("água fria (" + at.faixa.nome + "): ramal na cota " + f2(cota) + " m a partir de " + (dA.id || dA.tipo) + ", " + at.arestas.length + " trechos, descida/subida a cada ponto; registro de gaveta " + (dA.semRegistro ? "o que já está no ramal mantido" : at.registroDescida ? "na descida da entrada (o pé dela é o tê do ramal)" : "no início do ramal") + "; DN do trecho = maior sub-ramal a jusante (rode o dimensionamento e aplique)");
         trechos.slice(iniGrupo).filter(function (t) { return t.sistema === "agua_fria"; }).forEach(function (t) { W.tubos.push({ a: t.p1, b: t.p2, r: raio(t.dn), sistema: "agua_fria", grupo: g.id, ref: "af" }); });
       }
       pendVent.splice(0).forEach(emitirVent);

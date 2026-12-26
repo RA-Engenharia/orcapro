@@ -13046,9 +13046,11 @@ if (!ops || !ops.length || !window.BimInstUI || !S.edit) return { ok: true, malh
 var st = BimEdit.aplicar((S.edit.ops || []).concat(ops)), ids = {}, g = new THREE.Group(), n = 0, ult = BimInstUI._ultimaRede, cv = BimInstUI._corVerif;
 ops.forEach(function (o) { if (o && o.id != null) ids[o.id] = 1; });
 var mat = new THREE.MeshStandardMaterial({ color: (o && o.cor) || 0x38bdf8, emissive: (o && o.emissivo) || 0x0b5d80, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+var sisDe = {}, matSis = {}; if (o && o.sistemas && window.HidCores) ops.forEach(function (q) { if (q && q.id != null && q.sistema) sisDe[q.id] = q.sistema; });
+function matDe(id) { var s = sisDe[id], c = s && HidCores.doSistema(s); if (!c) return mat; if (!matSis[s]) { matSis[s] = mat.clone(); matSis[s].color.set(c); matSis[s].emissive.set(c).multiplyScalar(0.35); matSis[s].opacity = 0.78; } return matSis[s]; }
 var porCima = !!(o && o.porCima); if (porCima) { mat.depthTest = false; mat.opacity = 0.95; }
 BimInstUI._corVerif = null;
-try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = mat; if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}
+try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = matDe(el.id); if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}
 BimInstUI._corVerif = cv; BimInstUI._ultimaRede = ult;
 if (o && o.destaque) try {
 var mF = new THREE.MeshBasicMaterial({ color: o.cor || 0xff6d00, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }), alt = (canvasEl && canvasEl.clientHeight) || 600, eixoY = new THREE.Vector3(0, 1, 0);

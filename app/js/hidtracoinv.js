@@ -67,7 +67,8 @@
       var opsA = arr(R.ops), csNoModelo = pecas.some(function (p) { return (p.peca === "caixa_sifonada" || p.peca === "ralo_sifonado") && ligadaAoEsgoto(p) && (String(p.amb) === idA || (R.caixaSifonada && String(p.id) === String(R.caixaSifonada.id))); });
       var temCS = !!(R.caixaSifonada && R.caixaSifonada.id) || csNoModelo || aps.some(function (f) { return /caixa-sifonada|ralo-sifonado/.test(String(f.famId)); });   /* a caixa sifonada posta como FAMÍLIA */
       if (!soPia && !temCS) falha("inv.caixa_sifonada", nomeA + ": área molhada sem caixa sifonada (NBR 8160) — o traçado não pôs o desconector do cômodo (" + aps.map(function (f) { return f.famId; }).join(", ") + ")", aps.map(function (f) { return f.id; }));
-      var temVent = opsA.some(function (o) { return o && o.op === "trecho" && o.sistema === "ventilacao"; }) || trechos.some(function (t) { return t.sistema === "ventilacao" && String(t.amb) === idA; }) || !!(R.ventilacao && R.ventilacao.coluna);
+      var temVent = opsA.some(function (o) { return o && o.op === "trecho" && o.sistema === "ventilacao"; }) || trechos.some(function (t) { return t.sistema === "ventilacao" && String(t.amb) === idA; }) || !!(R.ventilacao && R.ventilacao.coluna)
+        || trechos.some(function (t) { return t.sistema === "ventilacao" && arr(R.ventMantida).indexOf(String(t.id)) >= 0; });   /* a que a pessoa ajustou e ficou (js/hidmanter.js) */
       if ((temBacia || temCS) && !temVent) falha("inv.ventilacao", nomeA + ": sem ramal/coluna de ventilação (NBR 8160 4.3) — " + (temBacia ? "a bacia" : "a caixa sifonada") + " ficaria sem ventilação", aps.map(function (f) { return f.id; }));
     });
 

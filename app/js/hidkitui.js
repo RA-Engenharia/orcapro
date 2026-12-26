@@ -354,7 +354,8 @@
     _ambManual: function (ops, ambId) {
       var K = dep("HidKit"), lista = K.achatar(ops), ids = {}, ultimo = -1;
       lista.forEach(function (o, i) { if (o.amb === ambId && o.op !== "apagar" && o.id != null) { ids[o.id] = 1; ultimo = i; } });
-      return lista.some(function (o, i) { return i > ultimo && o.kit == null && o.amb == null && ((o.id != null && ids[o.id]) || (o.trecho != null && ids[o.trecho])) && ["instAlterar", "mover", "apagar", "acessorio", "trecho"].indexOf(o.op) >= 0; });   /* N23: "trecho" = o tubo refeito à mão (Corrigir) */
+      var HMa = dep("HidManter"), liv = HMa ? HMa.editados({ ops: ops, inteligente: U._loteInteligente }).livres : {};   /* a trava ligada/desligada não é edição, e o tubo que a pessoa soltou não pergunta */
+      return lista.some(function (o, i) { if (HMa && (HMa.soTrava(o) || liv[String(o.id)] || liv[String(o.trecho)])) return false; return i > ultimo && o.kit == null && o.amb == null && ((o.id != null && ids[o.id]) || (o.trecho != null && ids[o.trecho])) && ["instAlterar", "mover", "apagar", "acessorio", "trecho"].indexOf(o.op) >= 0; });   /* N23: "trecho" = o tubo refeito à mão (Corrigir) */
     },
     /* GERAR/AJUSTAR NUNCA TROCA DN CALADO (22/12/2026): os trechos já desenhados que sairiam com outro DN depois destas ops → confirma; "Não" = nada muda */
     _trocasDn: function (c, ops) {
@@ -373,11 +374,16 @@
 
     /* ---------------- ações dos botões */
     /* Ligar ambiente: o aparelho selecionado no 3D (ou o último que entrou) */
+    /* o aparelho selecionado; sem seleção, o último do modelo */
+    _apDaVez: function (c) {
+      var K = dep("HidKit"), seed = null; if (!K || !c) return null;
+      if (c.b.selecao) { var sel = arr(c.b.selecao().uids).map(function (u) { return String(u).replace(/^edit:/, ""); }); seed = sel.filter(function (id) { return arr(c.estado.familias).some(function (f) { return String(f.id) === id && K.tipoDaFamilia(f.famId, f.tipoId); }); })[0]; }
+      if (!seed) { var ap = arr(c.estado.familias).filter(function (f) { return K.tipoDaFamilia(f.famId, f.tipoId); }); seed = ap.length ? String(ap[ap.length - 1].id) : null; }
+      return seed || null;
+    },
     ligarAgora: function (famInst) {
       var A = dep("HidAmbiente"), K = dep("HidKit"), c = U._ctx(); if (!A || !K || !c) return null;
-      var seed = famInst;
-      if (!seed && c.b.selecao) { var sel = arr(c.b.selecao().uids).map(function (u) { return String(u).replace(/^edit:/, ""); }); seed = sel.filter(function (id) { return arr(c.estado.familias).some(function (f) { return String(f.id) === id && K.tipoDaFamilia(f.famId, f.tipoId); }); })[0]; }
-      if (!seed) { var ap = arr(c.estado.familias).filter(function (f) { return K.tipoDaFamilia(f.famId, f.tipoId); }); seed = ap.length ? String(ap[ap.length - 1].id) : null; }
+      var seed = famInst || U._apDaVez(c);
       if (!seed) { U.ultimo = { ok: false, erro: "Nenhum aparelho sanitário no modelo: coloque a bacia, o lavatório e o chuveiro." }; U._redesenhar(); return U.ultimo; }
       var M = A.membros(c.estado, c.avaliarFam, c.ops, seed, null);
       if (M && U._ambManual(c.ops, M.id) && !U._confirmar("As ligações do ambiente " + M.id + " foram editadas à mão.\n\nRefazer as ligações (a edição manual é substituída)?")) return null;
@@ -683,7 +689,7 @@
     secaoPaleta: function (ids) {
       if (arr(ids).length !== 1) return null;
       var c = U._ctx(); if (!c) return null;
-      var id = String(ids[0]).replace(/^edit:/, ""), tipo = U._ehLigavel(c, id); if (!tipo) return null;
+      var id = String(ids[0]).replace(/^edit:/, ""), tipo = U._ehLigavel(c, id); if (!tipo) return U._secaoTrava(c, id);
       U._sincAuto();
       /* N23 EMBUTIDO (26/10/2026): a instalação APARENTE é escolha (área técnica, reforma) — por aparelho ou para o cômodo inteiro; o padrão é
          embutida (parede, piso, forro, shaft). O Traçar respeita e o auditor não acusa o que foi escolhido. */
@@ -701,6 +707,33 @@
         ps.push({ id: "hid:aparente-amb", rotulo: "Neste ambiente", tipo: "botao", rotuloBotao: apA ? "Embutir o ambiente inteiro" : "Ambiente inteiro aparente", fn: function () { U.marcarAparente(U._doAmbiente(c, id), !apA); } });
       }
       return { nome: "Instalação hidrossanitária", params: ps };
+    },
+    /* O TUBO QUE A PESSOA AJUSTOU FICA (26/12/2026, js/hidmanter.js): o que o Traçar vai fazer com este tubo e a chave para mudar.
+       → { estado: "livre" | "editado" | "travado" | "amao", texto } ou null (não é tubo nem peça do hidrossanitário) */
+    travaDoTubo: function (id, c) {
+      var HMt = dep("HidManter"), K = dep("HidKit"); c = c || U._ctx(); if (!HMt || !K || !c || id == null) return null; id = String(id).replace(/^edit:/, "");
+      var I = c.estado.instalacoes || {}, t = arr(I.trechos).concat(arr(I.pecas)).filter(function (x) { return x && String(x.id) === id; })[0]; if (!t || !U._NOME_SIS[t.sistema]) return null;
+      var o = null; K.achatar(c.ops).forEach(function (x) { if (x && x.op !== "apagar" && (String(x.id) === id || String(x.novoId) === id) && ["amb", "kit", "rede", "bar", "aq", "predio", "lig"].some(function (k) { return x[k] != null; })) o = x; });
+      if (!o) return { estado: "amao", texto: "Desenhado à mão: o Traçar não mexe" };
+      var E = HMt.editados({ ops: c.ops, inteligente: U._loteInteligente }), como = null; ["amb", "rede", "bar", "aq"].forEach(function (k) { como = como || E[k][id]; });
+      if (como) return { estado: como, texto: como === "travado" ? "Travado por você: o Traçar não mexe" : "Ajustado à mão: o Traçar não mexe" };
+      return ["amb", "rede", "bar", "aq"].some(function (k) { return o[k] != null; }) ? { estado: "livre", texto: "Livre: o Traçar refaz este tubo" } : null;
+    },
+    /* liga ou solta a trava dos tubos (um lote: um Ctrl+Z). O lote não leva origem "hid…": é decisão da pessoa, não do Traçar */
+    travarTraco: function (ids, liga) {
+      var c = U._ctx(); if (!c) return false;
+      var L = arr(ids).map(function (x) { return String(x).replace(/^edit:/, ""); }).filter(function (id) { var t = U.travaDoTubo(id, c); return t && t.estado !== "amao" && (t.estado === "livre") === !!liga; });
+      if (!L.length) { status(liga ? "Nada a travar na seleção." : "Nada a soltar na seleção."); return false; }
+      var ok = false; try { ok = c.b.editarLote({ op: "lote", id: "trava-" + String(new Date().getTime()), ops: L.map(function (id) { return { op: "instAlterar", id: id, travaTraco: liga ? "1" : "0" }; }) }); } catch (e) { ok = false; }
+      status(!ok ? "O editor recusou a mudança da trava." : (liga ? L.length + " peça(s) travada(s): o Traçar mantém e completa o resto." : L.length + " peça(s) solta(s): o próximo Traçar pode refazer.") + " Ctrl+Z desfaz.");
+      try { if (global.BimPropsUI && BimPropsUI.render) BimPropsUI.render(); } catch (eR) {}
+      return !!ok;
+    },
+    _secaoTrava: function (c, id) {
+      var t = U.travaDoTubo(id, c); if (!t) return null;
+      var ps = [{ id: "hid:trava-estado", rotulo: "Ao traçar de novo", leitura: true, valor: t.texto }];
+      if (t.estado !== "amao") ps.push({ id: "hid:trava", rotulo: "Trava do traçado", tipo: "botao", rotuloBotao: t.estado === "livre" ? "Travar este tubo" : "Soltar para o Traçar refazer", title: t.estado === "livre" ? "O Traçar mantém este tubo e o sistema dele no ambiente, e completa só o resto" : "O próximo Traçar pode refazer este tubo", fn: function () { U.travarTraco([id], t.estado === "livre"); } });
+      return { nome: "Traçado automático", params: ps };
     },
     /* CAIXA D'ÁGUA PARAMÉTRICA (14/11/2026, pedido do Rogério: "selecionar e dizer se é de 250, 500, 750, 1000… quero a caixa com 5 m de
        altura"): o VOLUME (o tipo da ficha Fortlev), a COTA DO FUNDO (a posição: a caixa fica ali, sem torre embaixo — quem dá o apoio é a
@@ -890,10 +923,11 @@
          · peça SEM marca, dentro de um lote do projeto inteligente (origem "hidkit"), com o id gerado de um desses cômodos ("<amb>-…"):
            é peça gerada de versão antiga — a marca é migrada (o apagar leva amb) e ela sai como as outras.
        O que o usuário desenhou à mão (op fora dos lotes do projeto inteligente, sem marca) NUNCA sai daqui; peça gerada editada à mão
-       pergunta (manter = o cômodo fica como está). → { ops, avisos, ids{}, mantidos{ambId}, mantidosAp{id}, aparelhosVelhos{id} } */
+       fica, com o sistema dela no cômodo, e o Traçar completa o resto (js/hidmanter.js, 26/12/2026); o que só o Corrigir/Dimensionar mudou pergunta
+       como antes (manter = o cômodo fica como está). → { ops, avisos, ids{}, mantidos{ambId}, mantidosAp{id}, aparelhosVelhos{id} } */
     _anteriores: function (c, apIds, opcoes) {
       opcoes = opcoes || {};
-      var K = dep("HidKit"), A = dep("HidAmbiente"), out = { ops: [], avisos: [], ids: {}, mantidos: {}, mantidosAp: {}, aparelhosVelhos: {}, comodos: 0, migradas: 0, porComodo: {}, daRede: [] };
+      var K = dep("HidKit"), A = dep("HidAmbiente"), out = { ops: [], avisos: [], ids: {}, mantidos: {}, mantidosAp: {}, aparelhosVelhos: {}, comodos: 0, migradas: 0, porComodo: {}, daRede: [], manter: {}, conta: {}, naRede: {}, esperas: {}, restaura: {}, ventMantida: {}, travas: [], inteiro: {}, vizinhos: {}, apsVizinhos: [], foraDaRede: [], pontasRede: {}, alvosDe: {} };   /* vizinhos: os cômodos FORA deste Traçar que a rede externa atende (apsVizinhos: os aparelhos deles) · foraDaRede: os aparelhos deste Traçar que ela ainda não atende · inteiro: a rede externa, o barrilete ou a água quente que a pessoa ajustou (não saem) */
       if (!K || !A || !A._int || !A._int.limpeza) return out;
       var Ms = [], vistos = {};
       arr(apIds).forEach(function (seed) { var M = A.membros(c.estado, c.avaliarFam, c.ops, seed, null); if (!M || vistos[M.id]) return; vistos[M.id] = 1; Ms.push(M); });
@@ -923,9 +957,20 @@
       var comPeca = {}, apag = {};
       K.achatar(opsM).forEach(function (o, i) { if (o && (o.op === "apagar" || o.op === "desanotar") && o.id != null) apag[o.id] = i; });
       K.achatar(opsM).forEach(function (o, i) { if (o && o.amb != null && o.op !== "apagar" && o.op !== "desanotar" && o.ambParte !== "reaproveitada" && o.ambParte !== "limpar" && !(apag[o.id] > i)) comPeca[String(o.amb)] = 1; });
+      /* o que a pessoa ajustou à mão fica (js/hidmanter.js); "Refazer também o que eu ajustei" (opcoes.refazerEditados) volta ao traçado inteiro */
+      var HMt = dep("HidManter"); if (!HMt && typeof require === "function") { try { HMt = require("./hidmanter.js"); } catch (eMt) { HMt = null; } }   /* Node (testes): o motor pelo require */
+      var refaz = !!(opcoes.refazerEditados || (opcoes._respostas && opcoes._respostas.refazer)); if (U.manterAjustes === false || refaz) HMt = null;
+      var edM = HMt ? HMt.editados({ ops: opsM, inteligente: U._loteInteligente }) : { amb: {}, rede: {}, bar: {}, aq: {} };
+      ["rede", "bar", "aq"].forEach(function (k) { var l = Object.keys(edM[k]); if (l.length) out.inteiro[k] = l; });
+      var novos = 0;   /* cômodos deste Traçar que nunca foram traçados */
       Ms.forEach(function (M) {
-        var velhos = M._alvos.filter(function (aid) { return comPeca[aid]; }); if (!velhos.length) return;
-        if (velhos.some(function (aid) { return U._ambManual(opsM, aid); }) &&
+        var velhos = M._alvos.filter(function (aid) { return comPeca[aid]; }); if (!velhos.length) { novos++; return; }
+        var Mt = HMt ? HMt.manter({ ops: opsM, estado: c.estado, avaliarFam: c.avaliarFam, alvos: velhos, aparelhos: M._ids, editados: edM }) : null;
+        if (Mt && Mt.algum) {
+          ["conta", "naRede", "esperas"].forEach(function (k) { Object.keys(Mt[k]).forEach(function (id) { out[k][id] = Mt[k][id]; }); }); Object.keys(Mt.ids).forEach(function (id) { out.manter[id] = 1; });
+          if (Mt.ventilacao.length) out.ventMantida[M.id] = Mt.ventilacao;
+          out.travas.push({ amb: M.id, aparelhos: M._ids, sistemas: Mt.sistemas });
+        } else if (!refaz && velhos.some(function (aid) { return U._ambManual(opsM, aid); }) &&
             !U._confirmarManual(opcoes, "amb:" + M.id, "As ligações do ambiente " + M.id + " foram editadas à mão.\n\nRefazer as ligações (a edição manual é substituída)?")) {
           out.mantidos[M.id] = 1; M._ids.forEach(function (id) { out.mantidosAp[id] = 1; });
           out.avisos.push({ texto: "Ambiente " + M.id + ": mantive as ligações editadas à mão (o traçado deste cômodo não foi refeito).", elementos: M._ids.slice(0, 1) });
@@ -935,21 +980,51 @@
         var meus = out.porComodo[M.id] = [];
         velhos.forEach(function (aid) {
           arr(apsDe[aid]).forEach(function (x) { if (M._ids.indexOf(x) < 0) out.aparelhosVelhos[x] = 1; });
-          A._int.limpeza(opsM.concat([{ op: "lote", id: "previa", ops: out.ops.slice() }]), M._ids, aid).forEach(function (o) { if (out.ids[String(o.id)]) return; out.ids[String(o.id)] = 1; out.ops.push(o); meus.push(String(o.id)); });
+          A._int.limpeza(opsM.concat([{ op: "lote", id: "previa", ops: out.ops.slice() }]), M._ids, aid).forEach(function (o) { if (out.ids[String(o.id)] || out.manter[String(o.id)]) return; out.ids[String(o.id)] = 1; out.ops.push(o); meus.push(String(o.id)); });
         });
       });
       /* as peças que a LINHA DA REDE gerou (caixas de inspeção, ramais, coletor, saída — marca `rede`): o Traçar refaz a rede inteira
          depois dos cômodos (_redes). Com elas no modelo, o cômodo refeito ia direto na caixa velha e o 2º Traçar saía diferente do 1º */
-      if (out.comodos) {
+      /* ⚠ CÔMODO POR CÔMODO (26/12/2026, item C6): o cômodo NOVO também passa por aqui. Roteiro do defeito: traçado o banheiro 1, o "Traçar neste ambiente" do banheiro 2 achava
+         as caixas da rede do 1 no modelo, tomava por caixa da pessoa ("O esgoto foi para a caixa de inspeção que você pôs: tirei a linha da rede"), apagava a linha e, do 3º cômodo
+         em diante, o esgoto se dividia e fechava anel. Saindo a rede antes de traçar, ela nasce de novo atendendo todos. */
+      if ((out.comodos || novos) && !out.inteiro.rede) {
         var redesVivas = {}; arr(c.estado.hidRedes).forEach(function (r) { redesVivas[String(r.id)] = 1; });
         var vivR = {}, ordR = { acessorio: 0, trecho: 1, peca: 2, anotar: 4 };   // hid:ok ordem de remoção (a mesma do HidAmbiente.limpeza)
         K.achatar(c.ops).forEach(function (o, i) { if (o && o.rede != null && redesVivas[String(o.rede)] && o.id != null && ordR[o.op] != null && o.redeParte !== "limpar" && !(apag[o.id] > i)) vivR[String(o.id)] = o.op; });
-        Object.keys(vivR).sort(function (a, b) { return ordR[vivR[a]] - ordR[vivR[b]]; }).forEach(function (id) { if (out.ids[id]) return; out.ids[id] = 1; out.ops.push({ op: vivR[id] === "anotar" ? "desanotar" : "apagar", id: id, rede: "pre-limpar" }); out.daRede.push(id); });
+        /* ⚠ REFAZER UM CÔMODO NÃO DESLIGA OS OUTROS (26/12/2026, item C6). Roteiro do defeito: com a casa traçada, "Traçar neste ambiente" na área de serviço tirava a rede
+           externa inteira (as 4 caixas de inspeção e os ramais de todos) e apagava a ponta do esgoto dos outros cômodos, que a rede tinha emendado até a caixa. O cartão dizia
+           "Pronto" e a casa ficava com um cômodo só na rede. A ponta do vizinho volta a ser o que era antes da emenda e a rede emenda de novo, na mesma linha. */
+        var doEscopo = {}, ultR = {}; Ms.forEach(function (M) { M._alvos.forEach(function (a) { doEscopo[a] = 1; }); });
+        K.achatar(opsM).forEach(function (o) { if (o && o.op === "trecho" && o.id != null) ultR[String(o.id)] = o; });
+        var naLinha = {};
+        Object.keys(vivR).forEach(function (id) {
+          var o = ultR[id]; if (vivR[id] !== "trecho" || !o || o.redeParte !== "espera" || !o.esperaOriginal) return;
+          var a = o.amb != null ? o.amb : o.esperaOriginal.amb; if (a == null) return; naLinha[String(a)] = 1; if (out.manter[id]) return; if (doEscopo[String(a)]) { (out.pontasRede[String(a)] = out.pontasRede[String(a)] || []).push(JSON.parse(JSON.stringify(o.esperaOriginal))); return; }
+          var oV = JSON.parse(JSON.stringify(o.esperaOriginal)); out.vizinhos[String(a)] = 1; out.restaura[id] = oV; out.ops.push(oV); out.ids[id] = 1;
+        });
+        Ms.forEach(function (M) { out.alvosDe[M.id] = M._alvos; });
+        Object.keys(out.vizinhos).forEach(function (a) { arr(apsDe[a]).forEach(function (x) { if (out.apsVizinhos.indexOf(x) < 0) out.apsVizinhos.push(x); }); });
+        Ms.forEach(function (M) { if (!M._alvos.some(function (a) { return naLinha[a]; })) out.foraDaRede = out.foraDaRede.concat(M._ids); });
+        Object.keys(vivR).sort(function (a, b) { return ordR[vivR[a]] - ordR[vivR[b]]; }).forEach(function (id) {
+          if (out.ids[id]) return;
+          /* a ponta do cômodo que fica: a rede emendou nela até a caixa; volta ao que era e a rede nova emenda de novo */
+          if (out.manter[id]) { if (out.esperas[id]) { var oR = JSON.parse(JSON.stringify(out.esperas[id])); out.ops.push(oR); out.restaura[id] = oR; } return; } out.ids[id] = 1; out.ops.push({ op: vivR[id] === "anotar" ? "desanotar" : "apagar", id: id, rede: "pre-limpar" }); out.daRede.push(id); });
       }
       /* a ÁGUA QUENTE anterior também sai aqui (antes de traçar os cômodos: o tubo velho era obstáculo do traçado novo) */
       var HAQ = dep("HidAQTraco"); if (!HAQ && typeof require === "function") { try { HAQ = require("./hidaqtraco.js"); } catch (eRq) { HAQ = null; } }
-      if (HAQ && HAQ.anteriores) arr(HAQ.anteriores(K.achatar(c.ops))).forEach(function (id) { if (out.ids[String(id)]) return; out.ids[String(id)] = 1; out.ops.push({ op: "apagar", id: id }); });
+      if (HAQ && HAQ.anteriores && !out.inteiro.aq) arr(HAQ.anteriores(K.achatar(c.ops))).forEach(function (id) { if (out.ids[String(id)]) return; out.ids[String(id)] = 1; out.ops.push({ op: "apagar", id: id }); });
       return out;
+    },
+    /* o que ficou por ter sido ajustado à mão, dito no cartão com o botão que volta atrás; o ajuste que não chega ao destino vira "A corrigir" */
+    _NOME_SIS: { agua_fria: "a água fria", esgoto: "o esgoto", ventilacao: "a ventilação", agua_quente: "a água quente" },
+    _acaoRefazer: function () { return { tipo: "refazer", texto: "Refaz também o que você ajustou à mão. Aparece na prévia antes; nada é gravado sem o Aplicar." }; },
+    _avisoTrava: function (t, avisos, pendencias) {
+      var nomes = t.sistemas.filter(function (s) { return s.fica > 0; }).map(function (s) { return U._NOME_SIS[s.sistema] || s.sistema; }); if (!nomes.length) return;   /* apagou o sistema inteiro: nada ficou, o Traçar faz de novo */
+      var mex = [].concat.apply([], t.sistemas.map(function (s) { return s.mexidos; })), sol = [].concat.apply([], t.sistemas.map(function (s) { return s.soltos; }));
+      avisos.push({ texto: "Ambiente " + t.amb + ": mantive " + nomes.join(" e ") + ", que você ajustou ou travou" + (mex.length ? " (" + mex.slice(0, 4).join(", ") + (mex.length > 4 ? " e mais " + (mex.length - 4) : "") + ")" : "") + ". O resto foi traçado.", elementos: mex,   // hid:ok até 4 tubos citados no aviso
+        acao: U._acaoRefazer() });
+      if (sol.length) pendencias.push({ chave: "manual.solto", texto: "O tubo que você ajustou à mão (" + sol.join(", ") + ") ficou, mas não chega ao destino. Ligue a ponta dele, ou use Refazer no cartão.", elementos: sol });
     },
     /* os tubos À MÃO (op fora de lote do projeto inteligente) que o traçado novo atravessa ou cobre — um aviso por tubo à mão */
     /* lote do PROJETO INTELIGENTE: origem hid… — ou o lote "partir-…" SEM origem, que até a 1.2.556 era o lote do Traçar/do kit embrulhado pelo
@@ -982,7 +1057,7 @@
       return out;
     },
     /* o que o usuário já ligou: tudo o que o Traçar/kit/rede gerou antes fica de fora (vai ser refeito) */
-    _jaLigado: function (c, est) {
+    _jaLigado: function (c, est, LA) {
       var HJL = dep("HidJaLigado"), K = dep("HidKit"); if (!HJL && typeof require === "function") { try { HJL = require("./hidjaligado.js"); } catch (e) { HJL = null; } }
       if (!HJL || !K) return null;
       var ger = {};
@@ -990,7 +1065,12 @@
         if (!o || o.id == null || o.ambParte === "reaproveitada" || o.op === "apagar") return;
         if (o.kit != null || o.amb != null || o.rede != null || o.bar != null || o.predio != null) { ger[String(o.id)] = 1; if (o.novoId != null) ger[String(o.novoId)] = 1; }
       });
+      /* o que ficou por ter sido ajustado à mão vale como desenho da pessoa; o kit e a rede só levam a água dele até o destino */
+      if (LA) [LA.manter, LA.conta].forEach(function (m) { Object.keys(m || {}).forEach(function (id) { delete ger[id]; }); });
       var A = HJL.analisar({ estado: est, avaliarFam: c.avaliarFam, gerados: ger }); A.corrigir = HJL.corrigir;
+      var bar = {}; K.achatar(arr(c.ops)).forEach(function (o) { if (o && o.bar != null && o.op !== "apagar") [o.id, o.novoId].forEach(function (id) { if (id != null) bar[String(id)] = 1; }); });
+      var AGm = HJL.agua ? HJL.agua({ estado: est, avaliarFam: c.avaliarFam, gerados: ger, barrilete: bar }) : { aparelhos: {}, tubos: {} }; A.agua = AGm.aparelhos; A.aguaTubos = AGm.tubos;
+      if (LA && Object.keys(LA.manter || {}).length) A.quase = arr(A.quase).filter(function (q) { return !arr(q.cadeia).some(function (x) { return LA.conta[String(x.t.id)]; }); });   /* o kit e a rede são refeitos: a cota deles não se acerta */
       return A;
     },
     /* o PLANO (puro sobre o editor: nada é gravado) — { ok, ops, resumo, avisos[], pendencias[], opcoes, indice, escopo } */
@@ -1046,11 +1126,14 @@
       /* FRENTE H8 (21/10/2026): o BARRILETE anterior (js/hidbarrilete.js) sai no começo do lote — os ambientes e o aquecedor são
          traçados sem ele (a coluna dele não vira "coluna de água fria" do ambiente) e no fim (e3) ele é refeito: Traçar de novo = o mesmo */
       var HBR = dep("HidBarrilete"); if (!HBR && typeof require === "function") { try { HBR = require("./hidbarrilete.js"); } catch (eRb) { HBR = null; } }   /* Node (testes): o motor pelo require */
-      if (HBR) HBR.anteriores(K.achatar(c.ops)).forEach(function (idB) { ops.push({ op: "apagar", id: idB }); });
+      var LA = U._anteriores(c, esc0.aparelhos, opcoes);
+      ["manter", "conta", "naRede", "esperas", "restaura", "ventMantida", "inteiro", "porComodo", "vizinhos"].forEach(function (k) { LA[k] = LA[k] || {}; }); LA.travas = arr(LA.travas); LA.apsVizinhos = arr(LA.apsVizinhos); LA.foraDaRede = arr(LA.foraDaRede);   /* quem troca o _anteriores (os testes do "sem apagar") não precisa conhecer os campos novos */
+      if (HBR && !LA.inteiro.bar) HBR.anteriores(K.achatar(c.ops)).forEach(function (idB) { ops.push({ op: "apagar", id: idB }); });
       /* ⚠ o TVP anterior (js/hidventprimario.js) também sai no COMEÇO: se ficasse, os cômodos e a rede eram traçados desviando dele e o
          Traçar de novo mudava a rede (test-hid-ta-refazer [9]: 112 → 113 tubos). O lugar dele vai como PREFERIDO para a proposta do fim:
          valendo ainda, o TVP volta no mesmo lugar e com o mesmo id (revisão 21/12, item C) */
       var vpAnteriores = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && (t.ventPrimario || /^vprim-/.test(String(t.id))); });
+      vpAnteriores = vpAnteriores.filter(function (t) { return !LA.manter[String(t.id)]; });   /* o ventilador primário que a pessoa ajustou fica */
       vpAnteriores.forEach(function (t) { ops.push({ op: "apagar", id: t.id }); arr(est.instalacoes.pecas).forEach(function (p) { if (String(p.id) === String(t.id) + "-terminal") ops.push({ op: "apagar", id: p.id }); }); });
       /* o aparelho fora de um ambiente (o modelo TEM ambientes): liga pelos vizinhos à vista, mas avisa */
       if (arr(est.ambientes).some(function (a) { return a && a.calc && arr(a.calc.contorno).length >= 3; }))   // hid:ok polígono tem 3+ vértices
@@ -1065,13 +1148,18 @@
          gerou antes para os cômodos do escopo sai no COMEÇO do lote, antes de traçar — também quando o id do cômodo mudou (o ambiente
          do BIM desenhado depois do 1º Traçar, a bacia apagada e posta de novo), que era o que deixava o traçado velho inteiro no
          modelo. O que o usuário desenhou à mão (sem marca de kit/ambiente) fica; se o traçado novo bate nele, a prévia avisa. */
-      var LA = U._anteriores(c, esc0.aparelhos, opcoes);
       LA.ops.forEach(function (o) { ops.push(o); });
       LA.avisos.forEach(function (a) { avisos.push(a); });
+      if (Object.keys(LA.manter).length) par.manter = LA.manter;
+      if (Object.keys(LA.ventMantida).length) par.ventMantida = LA.ventMantida;
+      LA.travas.forEach(function (t) { U._avisoTrava(t, avisos, pendencias); });
+      Object.keys(LA.inteiro).forEach(function (k) {
+        avisos.push({ texto: "Mantive " + { rede: "a rede externa de esgoto", bar: "o barrilete", aq: "a água quente" }[k] + ", que você ajustou à mão (" + LA.inteiro[k].slice(0, 4).join(", ") + (LA.inteiro[k].length > 4 ? " e mais " + (LA.inteiro[k].length - 4) : "") + ").", elementos: LA.inteiro[k].slice(), acao: U._acaoRefazer() });   // hid:ok até 4 tubos citados no aviso
+      });
       /* (a00) O ESGOTO QUE O USUÁRIO JÁ LIGOU fica (js/hidjaligado.js, 22/12/2026 — o roteiro do defeito está lá): o aparelho pronto não ganha outra
          descida nem rota nova, e a caixa em que ele chega não troca de peça. O ramal que parou na cota errada em cima da boca da caixa, ou que
          sobe em vez de descer, tem só a COTA acertada — o caminho em planta é o que a pessoa desenhou — e o cartão diz quais foram. */
-      var JL = U._jaLigado(c, est), pronto = {}, opsAcerto = [];
+      var JL = U._jaLigado(c, est, LA), pronto = {}, aguaPronta = {}, opsAcerto = [];
       if (JL) {
         var acertos = [];
         /* ⚠ SÓ O CÔMODO PEDIDO (2ª revisão, 22/12/2026): com o banheiro 1 escolhido, o acerto de cota mexia no ramal do banheiro 2 e o tubo ruim de lá deixava o 1 INCOMPLETO.
@@ -1093,14 +1181,32 @@
              fundia o toco do usuário com o vizinho e deixava o toco velho por baixo do tubo esticado */
           var cA = {}; Object.keys(c).forEach(function (k) { cA[k] = c[k]; });
           cA.ops = c.ops.concat([{ op: "lote", id: "acerto-cota", ops: opsAcerto }]); cA.estado = BE.aplicar(cA.ops);
-          c = cA; est = c.estado; JL = U._jaLigado(c, est);
+          c = cA; est = c.estado; JL = U._jaLigado(c, est, LA);
           avisos.push({ texto: "Acertei a cota do esgoto que você desenhou: " + acertos.map(function (q) { return q.aparelho + (q.ligado ? " (havia trecho subindo no sentido da água)" : " (a ponta parava a " + Math.round(Math.abs(q.falta) * 100) + " cm da boca da caixa " + q.caixa + ")"); }).join("; ") + ". O caminho em planta é o seu.", elementos: [].concat.apply([], acertos.map(function (q) { return q.cadeia.map(function (x) { return String(x.t.id); }); })) });   // hid:ok m → cm no texto
         }
         esc0.aparelhos.forEach(function (id) { if (JL.aparelhos[id]) pronto[id] = 1; });
         Object.keys(JL.sobe || {}).forEach(function (id) { var aps = JL.sobe[id].filter(function (x) { return JL.aparelhos[x]; }); if (!(aps.length ? aps : JL.sobe[id]).some(doEsc)) return; pendencias.push({ chave: "ligado.cota", texto: "O tubo de esgoto " + id + ", que você desenhou, sobe no sentido da água. Ele recebe mais de um aparelho, por isso não mexi na cota: baixe a ponta de saída e trace de novo.", elementos: [id] }); });
+        /* a água da pia, do tanque e da máquina chega na torneira do kit: pronta ela, pronto o aparelho */
+        var tnDe = {}; K.achatar(c.ops).forEach(function (o) { if (o && o.op === "familia" && o.kit != null && o.kitParte === "torneira") tnDe[String(o.kit)] = String(o.id); });
+        esc0.aparelhos.forEach(function (id) { if (JL.agua && (JL.agua[id] || JL.agua[tnDe[id]])) aguaPronta[id] = 1; });
         par.esgotoLigado = JL;
         par.ralosLigados = JL.pecas;
-        if (Object.keys(pronto).length) avisos.push({ texto: "Esgoto que você já desenhou e ligou: " + Object.keys(pronto).join(", ") + ". Mantive como está e tracei só o que faltava.", elementos: Object.keys(pronto) });
+        if (Object.keys(JL.agua || {}).length) par.aguaLigada = JL.agua;
+        /* os nós do ramal de água que ficou (o ajustado à mão e o que está ligado nele): o ponto que ficou sem água deriva daí */
+        var comReg = arr(est.instalacoes && est.instalacoes.acessorios).some(function (a) { return LA.manter[String(a.id)]; }), nosM = {}, grauM = {}, ramM = {}, ambDe = {};
+        K.achatar(c.ops).forEach(function (o) { if (!o || o.id == null || o.op === "apagar") return; if (o.amb != null) ambDe[String(o.id)] = String(o.amb); if (o.op === "acessorio" && o.novoId != null) ambDe[String(o.novoId)] = ambDe[String(o.trecho)] || (o.amb != null ? String(o.amb) : null); });
+        /* só do PRÓPRIO cômodo (o vizinho não vira ramal do outro) e só os nós do RAMAL (a cota do tubo deitado mais comprido): o pé de uma descida não é lugar de derivar. E nunca o nó que já tem três tubos (viraria cruzeta) */
+        var agM = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return LA.manter[String(t.id)] && ambDe[String(t.id)] && (JL.aguaTubos || {})[String(t.id)]; });
+        var chN = function (p) { return [p.x, p.y, p.z].map(function (v) { return Math.round(v * 200); }).join("|"); };   // hid:ok nó a 5 mm (1/200 m)
+        agM.forEach(function (t) { grauM[chN(t.p1)] = (grauM[chN(t.p1)] || 0) + 1; grauM[chN(t.p2)] = (grauM[chN(t.p2)] || 0) + 1; var L = Math.abs(t.p1.x - t.p2.x) + Math.abs(t.p1.z - t.p2.z); var am = ambDe[String(t.id)]; if (Math.abs(t.p1.y - t.p2.y) < 0.005 && (!ramM[am] || L > ramM[am].L)) ramM[am] = { L: L, y: t.p1.y }; });   // hid:ok 5 mm: tubo deitado
+        agM.forEach(function (t) { [t.p1, t.p2].forEach(function (p) { var am = ambDe[String(t.id)], rM = ramM[am]; if (rM && Math.abs(p.y - rM.y) < 0.005 && grauM[chN(p)] < 3) nosM[chN(p)] = { id: String(t.id), amb: am, x: p.x, y: p.y, z: p.z, dn: t.dn, registro: comReg }; }); });   // hid:ok 5 mm: a cota do ramal
+        if (Object.keys(nosM).length) par.aguaNos = Object.keys(nosM).map(function (k) { return nosM[k]; });
+        /* o aviso do que a pessoa desenhou do zero; o cômodo com ajuste já tem o aviso dele (_avisoTrava) */
+        var doAj = {}; LA.travas.forEach(function (t) { t.sistemas.forEach(function (s) { doAj[t.amb + "|" + s.sistema] = 1; }); });
+        [["esgoto", "Esgoto", pronto], ["agua_fria", "Água fria", aguaPronta]].forEach(function (x) {
+          var l = Object.keys(x[2]).filter(function (id) { return !LA.travas.some(function (t) { return doAj[t.amb + "|" + x[0]] && t.aparelhos.indexOf(id) >= 0; }); });
+          if (l.length) avisos.push({ texto: x[1] + " que você já desenhou e ligou: " + l.join(", ") + ". Mantive como está e tracei só o que faltava.", elementos: l });
+        });
       }
       /* (a) os kits que faltam + o kit do aparelho que MUDOU (moveu/girou com o lançamento automático desligado) e o do aparelho que
          saiu (o kit órfão da bacia trocada) — antes só "faltam": o kit velho ficava na posição antiga com a ponta solta */
@@ -1114,7 +1220,10 @@
       });
       var kits = [], reaproveitadas = [];
       acoes.forEach(function (a) {
-        a.ops.forEach(function (o) { if (o.op === "apagar" && LA.ids[String(o.id)]) return; if (pronto[a.famInst] && o.op !== "apagar" && o.sistema === "esgoto") return; ops.push(o); });   /* a espera do kit já saiu no (a0) */
+        var pulou = {};
+        a.ops.forEach(function (o) { if (o.op === "apagar" && LA.ids[String(o.id)]) return; if (pronto[a.famInst] && o.op !== "apagar" && o.sistema === "esgoto") return;
+          if (aguaPronta[a.famInst] && o.op !== "apagar" && (o.sistema === "agua_fria" || (o.trecho != null && pulou[String(o.trecho)]))) { if (o.id != null) pulou[String(o.id)] = 1; if (o.novoId != null) pulou[String(o.novoId)] = 1; return; }   /* e o registro do tubo que não entrou */
+          ops.push(o); });   /* a espera do kit já saiu no (a0) */
         if (a.acao !== "remover") kits.push({ famInst: a.famInst, acao: a.acao, kit: a.kit || null });
         if (a.kit && a.kit.raloExistente) reaproveitadas.push({ id: a.kit.raloExistente, papel: "ralo do box de " + a.famInst });
         arr(a.kit && a.kit.pendencias).forEach(function (p) { pendencias.push({ texto: p.motivo || p.texto, elementos: [a.famInst] }); });
@@ -1134,16 +1243,21 @@
       /* ⚠ só quem ainda PRECISA de esgoto puxa a rede externa: com tudo ligado à caixa de inspeção do usuário, a linha proposta punha uma 2ª caixa (CI-01)
          do outro lado da casa sem tubo nenhum chegando nela */
       var pedemRede = esc0.aparelhos.filter(function (id) {
-        if (pronto[id]) return false; if (!JL || !Object.keys(JL.pecas).length) return true;
+        if (pronto[id]) return !!LA.naRede[id]; if (!JL || !Object.keys(JL.pecas).length) return true;
         var f = porId[id]; if (!f) return true;
         if (arr(K._int.conectores(c.avaliarFam, f)).some(function (k) { return k.sistema === "esgoto"; })) return true;
         var kA = acoes.filter(function (a) { return a.famInst === id && a.kit; })[0]; return !(kA && kA.kit.raloExistente && JL.pecas[String(kA.kit.raloExistente)]);
       });
+      /* refaz só parte da casa: a linha da rede fica no lugar, com as caixas dos outros. O cômodo NOVO (que ela ainda não atende) pede linha: a proposta sai com os aparelhos
+         de todos, senão ela passava só na frente do novo e deixava os outros de fora */
+      var temVizinho = Object.keys(LA.vizinhos).length > 0;
+      if (temVizinho && pedemRede.some(function (id) { return LA.foraDaRede.indexOf(id) >= 0; })) { temVizinho = false; LA.apsVizinhos.forEach(function (id) { if (porId[id] && pedemRede.indexOf(id) < 0) pedemRede.push(id); }); }
       var apagarLinhaAuto = {}, linhasAuto = arr(est2.hidRedes).filter(function (r) { return /^rede-auto/.test(String(r.id)) && (r.autoSig == null || (HIs && HIs.assinaturaLinha && r.autoSig === HIs.assinaturaLinha(r.pontos))); });
       var todasAuto = linhasAuto.length === arr(est2.hidRedes).length;
-      if (!pedemRede.length && linhasAuto.length && todasAuto && !(opcoes && opcoes.manterLinhaAuto)) {
+      if (temVizinho) { /* a linha fica */ }
+      else if (!pedemRede.length && linhasAuto.length && todasAuto && !LA.inteiro.rede && !(opcoes && opcoes.manterLinhaAuto)) {
         linhasAuto.forEach(function (r) { ops.push({ op: "apagar", id: r.id }); }); todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
-      } else if (linhasAuto.length && todasAuto && esc0.aparelhos.length && !(opcoes && opcoes.manterLinhaAuto)) {
+      } else if (linhasAuto.length && todasAuto && esc0.aparelhos.length && !LA.inteiro.rede && !(opcoes && opcoes.manterLinhaAuto)) {
         var nOpsAntes = ops.length;
         linhasAuto.forEach(function (r) { var oAp = { op: "apagar", id: r.id }; ops.push(oAp); apagarLinhaAuto[String(r.id)] = oAp; });
         todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
@@ -1151,7 +1265,7 @@
         if (rT && rT.op) rTkeep = rT;   /* a mesma proposta serve ao (b0) logo abaixo (o estado é o mesmo): não recalcula */
         if (!(rT && rT.op)) { ops.length = nOpsAntes; todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos); }   /* não propõe outra: a linha velha fica (nunca deixa o projeto sem rede) */
       }
-      var HIm = dep("HidImplantacao"), rAuto = rTkeep ? rTkeep : HIm && HIm.redeProposta && pedemRede.length ? HIm.redeProposta(est2, pedemRede.map(function (id) { return porId[id]; }).filter(Boolean), { raio: ((BIi.PECAS || {}).caixa_inspecao || {}).r || 0, parametros: par, baldrame: U.modoBaldrame, avaliarFam: c.avaliarFam }) : null;
+      var HIm = dep("HidImplantacao"), rAuto = rTkeep ? rTkeep : HIm && HIm.redeProposta && pedemRede.length && !temVizinho ? HIm.redeProposta(est2, pedemRede.map(function (id) { return porId[id]; }).filter(Boolean), { raio: ((BIi.PECAS || {}).caixa_inspecao || {}).r || 0, parametros: par, baldrame: U.modoBaldrame, avaliarFam: c.avaliarFam }) : null;
       if (rAuto && rAuto.op) {
         /* a linha nova de mesmo id REDEFINE a velha (js/biminstrede.js): o "apagar" que pus antes sai — o Traçar tira o "apagar" repetido do mesmo id, e o que ficaria era o PRIMEIRO, antes da linha nova */
         if (apagarLinhaAuto[String(rAuto.op.id)]) { var iAp = ops.indexOf(apagarLinhaAuto[String(rAuto.op.id)]); if (iAp >= 0) ops.splice(iAp, 1); }
@@ -1234,12 +1348,29 @@
           if (ganhas.length) desvios.push({ amb: novosR[i].ambiente ? novosR[i].ambiente.id : a.R._seed, ganhas: ganhas });   /* o aviso sai no (e3), conferido no barrilete FINAL */
         });
       }
+      /* ⚠ PARAR NO MEIO (26/12/2026, item C7): "Usar o que já ficou pronto" na barra. O cômodo que não deu tempo fica COMO ESTAVA: o traçado anterior dele volta (o "apagar" sai do
+         lote), a ponta que a rede tinha emendado também, e o kit que nasceria nele não entra. Ele sai do escopo, para o validador não cobrar o que nem foi traçado. */
+      function pararEm(k) {
+        var resta = esc0.aparelhos.slice(k), ficam = {}, nomes = [], voltar = {}, tira = {};
+        resta.forEach(function (seed) {
+          var M = A.membros(est2, c.avaliarFam, todos, seed, null); if (!M) { ficam[seed] = 1; return; } if (feitos[M.id]) return; feitos[M.id] = 1;
+          var ja = arr(LA.porComodo[M.id]); arr(M.fams).forEach(function (f) { ficam[String(f.id)] = 1; });
+          ja.forEach(function (id) { voltar[id] = 1; }); delete LA.porComodo[M.id];
+          arr((LA.alvosDe || {})[M.id]).forEach(function (a) { arr((LA.pontasRede || {})[a]).forEach(function (o) { tira[String(o.id)] = o; }); });
+          nomes.push({ id: M.id, nome: M.bim && M.bim.nome ? M.bim.nome : arr(M.fams).map(function (f) { return U._nomeAp(porId[String(f.id)] || f); }).filter(function (n, i, L) { return L.indexOf(n) === i; }).slice(0, 3).join(", "), tinha: ja.length > 0, aparelhos: arr(M.fams).map(function (f) { return String(f.id); }) });   // hid:ok até 3 aparelhos no nome
+        });
+        for (var i = ops.length - 1; i >= 0; i--) { var o = ops[i]; if (!o) continue; if ((o.op === "apagar" || o.op === "desanotar") && voltar[String(o.id)]) { ops.splice(i, 1); continue; } if (o.kit != null && ficam[String(o.kit)]) ops.splice(i, 1); }
+        Object.keys(tira).forEach(function (id) { ops.push(tira[id]); LA.restaura[id] = tira[id]; });
+        kits = kits.filter(function (q) { return !ficam[String(q.famInst)]; }); esc0.aparelhos = esc0.aparelhos.filter(function (id) { return !ficam[String(id)]; });
+        parado = nomes; todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
+      }
+      var parado = null;
       function concluir() {
       /* (b9) o cômodo limpo no (a0) cujo traçado novo NÃO fechou: o traçado anterior volta (o "apagar" dele sai do lote) — refazer
          nunca deixa o cômodo sem nada; a pendência do cartão diz por que o novo não fechou. E a rede só sai se for refeita no (d). */
       var devolver = {};
-      Object.keys(LA.porComodo).forEach(function (mid) { if (!ambs.some(function (R) { return R.ambiente && R.ambiente.id === mid && R.ops.length; })) { LA.porComodo[mid].forEach(function (id) { devolver[id] = 1; }); avisos.push({ texto: "Ambiente " + mid + ": o traçado novo não fechou — mantive o traçado anterior dele (veja as pendências).", elementos: [] }); } });
-      if (!(arr(est2.hidRedes).length && ambs.some(function (R) { return R.ops.length; }))) LA.daRede.forEach(function (id) { devolver[id] = 1; });
+      Object.keys(LA.porComodo).forEach(function (mid) { if (!ambs.some(function (R) { return R.ambiente && R.ambiente.id === mid && R.ops.length; })) { if (!LA.porComodo[mid].length) return; LA.porComodo[mid].forEach(function (id) { devolver[id] = 1; }); avisos.push({ texto: "Ambiente " + mid + ": o traçado novo não fechou — mantive o traçado anterior dele (veja as pendências).", elementos: [] }); } });
+      if (!(arr(est2.hidRedes).length && ambs.some(function (R) { return R.ops.length; }))) { LA.daRede.forEach(function (id) { devolver[id] = 1; }); Object.keys(LA.restaura).forEach(function (id) { var iR = ops.indexOf(LA.restaura[id]); if (iR >= 0) ops.splice(iR, 1); }); }
       if (Object.keys(devolver).length) {
         for (var iDv = ops.length - 1; iDv >= 0; iDv--) if (ops[iDv] && (ops[iDv].op === "apagar" || ops[iDv].op === "desanotar") && devolver[String(ops[iDv].id)] && LA.ids[String(ops[iDv].id)]) ops.splice(iDv, 1);
         todos = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]); est2 = BE.aplicar(todos);
@@ -1266,7 +1397,12 @@
       }
       /* (d) a linha da rede: com ela, o ambiente entra no coletor (mesmo lote); sem ela, a espera fica e o aviso diz o que fazer */
       var redes = [], espera = ambs.some(function (R) { return R.decisoes.some(function (d) { return d.id === "amb.espera_esgoto"; }); });
-      if (arr(est2.hidRedes).length && pedemRede.length && ambs.some(function (R) { return R.ops.length; })) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); redes = RR.resultados; }
+      if (LA.inteiro.rede) {
+        /* a rede ajustada à mão não é refeita: o aparelho que ainda não tinha esgoto é dito, com o que fazer */
+        var semR = pedemRede.filter(function (id) { return !pronto[id] && arr(K._int.conectores(c.avaliarFam, porId[id])).some(function (k) { return k.sistema === "esgoto"; }); });
+        if (semR.length) pendencias.push({ chave: "manual.rede", texto: "A rede externa que você ajustou à mão ficou como está. Confira se o esgoto de " + semR.join(", ") + " chega nela; se não chega, ligue a ponta ou use Refazer no cartão.", elementos: semR });
+      }
+      if (!LA.inteiro.rede && arr(est2.hidRedes).length && pedemRede.length && ambs.some(function (R) { return R.ops.length; })) { var RR = U._redes(c.ops, est2, c.avaliarFam, ops); RR.ops.forEach(function (o) { ops.push(o); }); redes = RR.resultados; }
       else if (espera) avisos.push({ texto: "Sem linha da rede: o esgoto ficou em ESPERA fora da obra. Desenhe a linha da rede para levar até a caixa de inspeção (Tubo de esgoto no sentido da saída → \"Usar o traço selecionado como linha da rede\").", elementos: [], acao: "rede" });
       /* (e) FRENTE B (19/10/2026, D-04): a espera de água de um kit ANTIGO (antes de 19/10) estava desenhada contra a água — a ponta
          aberta em p2. No mesmo lote ela é redesenhada no sentido do fluxo (p1 = ponta aberta), com as marcas do kit (não refaz o kit
@@ -1285,7 +1421,7 @@
          (com registro), a saída até a distribuição no entreforro e a descida embutida até cada ponto de água quente do escopo (com
          registro, volante para dentro do cômodo). O traçado anterior do mesmo aquecedor sai no mesmo lote (Traçar de novo = o mesmo) */
       var HAQ = dep("HidAQTraco"); if (!HAQ && typeof require === "function") { try { HAQ = require("./hidaqtraco.js"); } catch (eRq) { HAQ = null; } }   /* Node (testes): o motor pelo require */
-      if (HAQ) {
+      if (HAQ && !LA.inteiro.aq) {
         try {
           var velhasAQ = HAQ.anteriores(K.achatar(c.ops));
           velhasAQ.forEach(function (id) { if (!LA.ids[String(id)]) ops.push({ op: "apagar", id: id }); });   /* o (a0) já tirou a do escopo inteiro */
@@ -1306,7 +1442,11 @@
          que os ambientes, o aquecedor e o prédio deixaram passam a ser LIGADAS (saída com registro, ventilação, barrilete, colunas
          com registro, extravasor, limpeza, boia); a pressão é conferida (NBR 5626, o mesmo cálculo do dimensionamento) e, sem caixa
          no modelo, a oferta de pôr uma (Corrigir) */
-      if (HBR) {
+      if (HBR && LA.inteiro.bar) {
+        /* o barrilete ajustado à mão fica: a espera que não chega nele é dita (montar outro por cima repetiria os ids e apagaria o ajuste) */
+        var todosJ = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]), abertas = HBR._int && HBR._int.esperas ? HBR._int.esperas(BE.aplicar(todosJ), c.avaliarFam, todosJ).map(function (q) { return String(q.trecho); }) : [];
+        if (abertas.length) pendencias.push({ chave: "manual.barrilete", texto: "A água fria de " + abertas.join(", ") + " não chega no barrilete que você ajustou à mão. Ligue a ponta nele, ou use Refazer no cartão.", elementos: abertas });
+      } else if (HBR) {
         try {
           var todosB = c.ops.concat([{ op: "lote", id: "previa", ops: ops.slice() }]);
           var RB = HBR.montar({ estado: BE.aplicar(todosB), avaliarFam: c.avaliarFam, ops: todosB, parametros: par, pressao: true, oferta: true, programa: U._programa() });
@@ -1476,7 +1616,9 @@
       try {
         var HVP = dep("HidVentPrimario"); if (!HVP && typeof require === "function") { try { HVP = require("./hidventprimario.js"); } catch (eVp0) { HVP = null; } }
         var HTIb = dep("HidTracoInv") || (typeof require === "function" ? (function () { try { return require("./hidtracoinv.js"); } catch (eX) { return null; } })() : null);
-        var umPav = HTIb && HTIb.terreoComBacia ? HTIb.terreoComBacia(BE.aplicar(c.ops), esc0.aparelhos) : false;
+        /* ⚠ o ventilador primário é da EDIFICAÇÃO, não do cômodo: ele sai no começo de todo Traçar, e o "Traçar neste ambiente" da cozinha (sem bacia) não o punha de volta — a casa
+           ficava sem ele. Quando ele saiu, ou quando há vizinhos na rede, a pergunta "tem bacia?" vale para a casa toda. */
+        var umPav = HTIb && HTIb.terreoComBacia ? HTIb.terreoComBacia(BE.aplicar(c.ops), vpAnteriores.length || Object.keys(LA.vizinhos).length ? U._aparelhosDe(c) : esc0.aparelhos) : false;
         /* ventiladorPrimario:false existe só para o controle negativo do teste: sem o primário o I6 recusa o traçado do mesmo jeito */
         var parVp = U.parametros() || {};
         if (HVP && umPav && parVp.ventiladorPrimario !== false) {
@@ -1510,22 +1652,126 @@
       /* ⚠ TAMBÉM É INCOMPLETO (22/12/2026): o esgoto que saiu PARCIAL e a ponta solta. O banheiro do Rogério tinha "ESGOTO NÃO TRAÇADO" e 4 pontas soltas e
          o cartão não dizia INCOMPLETO, porque os invariantes só olham o que foi traçado. */
       var aCorrigir = inv.falhas.length;
-      pendencias.forEach(function (p) { if (/^(rota\.parcial|bar\.coluna|ligado\.cota|amb\.(rota|agua|caixa_sifonada|ventilacao)$|amb\.rota\.|amb\.ventilacao\.(?!terminal$|transbordamento$))/.test(String(p.chave || "")) && !/^A corrigir/.test(p.texto)) { p.texto = "A corrigir: " + p.texto; aCorrigir++; } });
+      pendencias.forEach(function (p) { if (/^(rota\.parcial|bar\.coluna|ligado\.cota|amb\.(rota|agua|caixa_sifonada|ventilacao|laje)$|amb\.rota\.|amb\.ventilacao\.(?!terminal$|transbordamento$))/.test(String(p.chave || "")) && !/^A corrigir/.test(p.texto)) { p.texto = "A corrigir: " + p.texto; aCorrigir++; } });
       arr(resumo.soltas).forEach(function (q) { aCorrigir++; pendencias.push({ chave: "inv.ponta_solta", texto: "A corrigir: ponta solta no tubo " + q.trecho + " (" + String(q.sistema || "").replace(/_/g, " ") + ").", elementos: [String(q.trecho)] }); });
       pendencias.forEach(function (p) { if (/^A corrigir/.test(String(p.texto)) && !p.acao) p.acao = { tipo: "guia", texto: U._comoCorrigir(p.chave) }; });
       /* ⚠ o PROIBIDO de projetista também tira o "Pronto" (revisão de 22/12/2026): o cartão escrevia "Pronto: nenhuma ponta solta" ao lado de "atravessa a viga" */
       var nDura = num0(crit && crit.contagem && crit.contagem.dura); aCorrigir += nDura;
-      return { ok: true, incompleto: aCorrigir > 0, aCorrigir: aCorrigir, proibidos: nDura, invariantes: inv.falhas, ops: opsAcerto.concat(ops), resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c) };
+      return { ok: true, incompleto: aCorrigir > 0, aCorrigir: aCorrigir, proibidos: nDura, invariantes: inv.falhas, ops: opsAcerto.concat(ops), resumo: resumo, faltam: faltam, avisos: avisos, pendencias: pendencias, criterios: crit, opcoes: nOp, rapido: !!par.rapido, indice: Math.min(iOp, nOp - 1), escopo: esc0, ambientes: ambs, redes: redes, kits: kits, piscinas: piscinas, opsNaProposta: nOpsDe(c), caimento: U._caimentoDoPlano(ambs), fora: esc0.tipo === "todos" || parado ? null : U._mudaFora(c, opsAcerto.concat(ops), esc0.aparelhos), parado: parado };
       }
-      if (opcoes._passos) return { passos: true, n: esc0.aparelhos.length, passo: function (k) { passoSeed(esc0.aparelhos[k]); }, concluir: concluir };
+      if (opcoes._passos) return { passos: true, n: esc0.aparelhos.length, passo: function (k) { passoSeed(esc0.aparelhos[k]); }, prontos: function () { return ambs.filter(function (R) { return R.ok && R.ops.length; }).length; }, parar: pararEm, concluir: concluir };
       esc0.aparelhos.forEach(passoSeed);
       return concluir();
+    },
+    /* ============ O CAIMENTO CABE? (26/12/2026, item C1; js/hidcaimento.js) — a conta do esgoto antes do traçado, cômodo a cômodo, e o que mudar.
+       No cartão do Traçar entra a conta de cada cômodo. ⚠ O traçado manda: cômodo cujo esgoto fechou não aparece como "não cabe". */
+    /* O QUE MUDA FORA DO CÔMODO PEDIDO (26/12/2026, item C6): medido no modelo antes × depois, peça por peça, e não suposto. A rede externa, o barrilete e o ventilador
+       primário são da edificação e podem mudar junto; tubo de outro cômodo que mude aparece com o nome do cômodo. → { outros, itens: [{ id, nome, n, elementos }] } */
+    _mudaFora: function (c, ops, apIds) {
+      var K = dep("HidKit"), A = dep("HidAmbiente"), BE = dep("BimEdit"); if (!K || !A || !BE) return null;
+      var meu = {}, meuAp = {}, info = {}, nomeDe = {};
+      arr(apIds).forEach(function (id) { if (meuAp[String(id)]) return; var M = A.membros(c.estado, c.avaliarFam, c.ops, id, null); if (!M) return; meu[M.id] = 1; arr(M.fams).forEach(function (f) { meuAp[String(f.id)] = 1; meu["amb" + f.id] = 1; }); });
+      var todas = K.achatar(c.ops.concat(ops)), marca = {};
+      todas.forEach(function (o) {
+        if (!o || o.op === "apagar" || o.op === "desanotar") return;
+        if (o.ambInfo && o.ambInfo.id != null) { if (arr(o.ambInfo.aparelhos).some(function (x) { return meuAp[String(x)]; })) meu[String(o.ambInfo.id)] = 1; }
+        [o.id, o.novoId].forEach(function (id) { if (id != null && (o.op === "trecho" || o.op === "peca" || o.op === "acessorio")) marca[String(id)] = o; });
+      });
+      arr(c.estado.ambientes).forEach(function (a) { if (a) nomeDe["amb" + a.id] = a.nome || a.id; });
+      function dono(id, x) {
+        var o = marca[id] || {}; if (o.trecho != null && o.amb == null && marca[String(o.trecho)]) o = marca[String(o.trecho)];
+        if (x.ventPrimario || /^vprim-/.test(id)) return ["vprim", "o ventilador primário"];
+        if (o.rede != null) return ["rede", "a rede externa"]; if (o.bar != null) return ["bar", "o barrilete"]; if (o.aq != null) return ["aq", "a água quente"];
+        if (o.amb != null) return meu[String(o.amb)] ? null : ["amb:" + o.amb, "o ambiente " + (nomeDe[String(o.amb)] || String(o.amb).replace(/^amb/, "de "))];
+        if (o.kit != null) return meuAp[String(o.kit)] ? null : ["kit:" + o.kit, "o aparelho " + o.kit];
+        return ["mao", "o que foi desenhado à mão"];
+      }
+      function r3(v) { return Math.round(num0(v) * 1000) / 1000; }   // hid:ok milímetro
+      function foto(est) {
+        var m = {}, I = est.instalacoes || {};
+        arr(I.trechos).forEach(function (t) { m[String(t.id)] = { x: t, s: [t.sistema, t.material, t.dn, r3(t.p1.x), r3(t.p1.y), r3(t.p1.z), r3(t.p2.x), r3(t.p2.y), r3(t.p2.z)].join("|") }; });
+        arr(I.pecas).forEach(function (p) { m[String(p.id)] = { x: p, s: [p.peca, p.dn, r3(p.x), r3(p.y), r3(p.z), r3(p.prof)].join("|") }; });
+        return m;
+      }
+      var a = foto(c.estado), b = foto(BE.aplicar(c.ops.concat([{ op: "lote", id: "previa-fora", ops: ops }]))), it = {}, vistos = {};
+      function conta(id, x) { var d = dono(id, x); if (!d) return; var q = it[d[0]] = it[d[0]] || { id: d[0], nome: d[1], n: 0, elementos: [] }; q.n++; q.elementos.push(id); }
+      Object.keys(b).forEach(function (id) { if (!a[id] || a[id].s !== b[id].s) conta(id, b[id].x); });
+      Object.keys(a).forEach(function (id) { if (!b[id]) conta(id, a[id].x); });
+      Object.keys(a).forEach(function (id) { var o = marca[id]; if (o && o.amb != null && !meu[String(o.amb)]) vistos[String(o.amb)] = 1; });
+      return { outros: Object.keys(vistos).length, itens: Object.keys(it).sort().map(function (k) { return it[k]; }) };
+    },
+    /* a frase do cartão */
+    _foraTexto: function (F) {
+      if (!F) return null; var am = F.itens.filter(function (x) { return /^(amb|kit|mao)/.test(x.id); }), ob = F.itens.filter(function (x) { return am.indexOf(x) < 0; });
+      function lista(L) { var t = L.map(function (x) { return x.nome + " (" + x.n + (x.n === 1 ? " peça)" : " peças)"); }); return t.length > 1 ? t.slice(0, -1).join(", ") + " e " + t[t.length - 1] : t[0]; }
+      var n = F.outros, resto = n && !am.length ? (n === 1 ? " O outro ambiente fica como está." : " Os outros " + n + " ambientes ficam como estão.") : "";
+      if (!F.itens.length) return { ok: true, texto: "Só este ambiente muda." + resto };
+      if (!am.length) return { ok: true, texto: "Junto com este ambiente muda " + lista(ob) + "." + resto };
+      return { ok: false, texto: "Atenção: muda também " + lista(am.concat(ob)) + "." };
+    },
+    _caimentoDoPlano: function (ambs) {
+      var HC = dep("HidCaimento"); if (!HC) return [];
+      return HC.ordenar(arr(ambs).map(function (R) {
+        var q = R && R.caimento; if (!q || q.estado === "sem_esgoto") return null;
+        var falhou = !R.ok || arr(R.pendencias).some(function (p) { return /^(rota\.parcial\.esgoto|amb\.rota|amb\.laje)/.test(String(p.chave || "")); });
+        if (q.estado === "cabe" || q.estado === "sem_destino" || falhou) return q;
+        var x = {}; Object.keys(q).forEach(function (k) { x[k] = q[k]; });
+        /* não coube em cima da laje e o motor passou pelo forro de baixo: a pessoa precisa saber, porque a obra muda (forro no andar de baixo) */
+        if (R.rota && R.rota.estrategia === "forro") { x.estado = "sob_laje"; x.texto = x.nome + ": não coube em cima da laje (faltam " + String(Math.round(Math.max(0, -num0(q.sobra)) * 1000) / 10).replace(".", ",") + " cm) e o traçado passou por baixo dela, no forro do andar de baixo."; x.mudar = arr(q.mudar).filter(function (m) { return m.id !== "sob_laje"; }); }   // hid:ok m → cm com uma casa
+        else { x.estado = "cabe"; x.mudar = []; x.texto = x.nome + ": o traçado fechou com o caimento mínimo."; }
+        return x;
+      }));
+    },
+    /* "Conferir o caimento do esgoto": só a conta, sem traçar e sem gravar nada. uids vazio = todos os cômodos com aparelho */
+    caimentos: function (uids) {
+      var c = U._ctx(), A = dep("HidAmbiente"), HC = dep("HidCaimento"); if (!c || !A || !A.caimento || !HC) return { ok: false, erro: "Abra o BIM para conferir o caimento.", itens: [] };
+      var esc0 = U.escopo(c, uids); if (esc0.erro) return { ok: false, erro: esc0.erro, itens: [] };
+      var feitos = {}, itens = [], par = U.parametros();
+      esc0.aparelhos.forEach(function (id) {
+        var M = A.membros(c.estado, c.avaliarFam, c.ops, id, null); if (!M || feitos[M.id]) return; feitos[M.id] = 1;
+        var q = null; try { q = A.caimento({ estado: c.estado, avaliarFam: c.avaliarFam, ops: c.ops, famInst: id, parametros: par }); } catch (eC) { q = { estado: "sem_destino", nome: "Ambiente " + M.id, texto: "Ambiente " + M.id + ": não consegui fazer a conta (" + (eC && eC.message ? eC.message : eC) + ").", mudar: [], elementos: [] }; }
+        if (q && q.estado !== "sem_esgoto") itens.push(q);
+      });
+      return { ok: true, itens: HC.ordenar(itens), escopo: esc0 };
+    },
+    conferirCaimento: function (uids) {
+      var r = U.caimentos(uids); if (!r.ok) { status(r.erro); return r; }
+      if (!r.itens.length) { status("Conferir o caimento: nenhum aparelho com esgoto neste ambiente."); return r; }
+      U._previa(null);
+      U._plano = { ok: true, soCaimento: true, titulo: "Caimento do esgoto", caimento: r.itens, ops: [], avisos: [], pendencias: [] }; U._planoUids = arr(uids);
+      U._cardMostrar(U._plano); U._cardAbrir(); status("Caimento do esgoto: " + dep("HidCaimento").resumo(r.itens).texto + ".");
+      return r;
+    },
+    caimentoMostrar: function (i, j) {
+      var q = arr(U._plano && U._plano.caimento)[i], b = global.BIM; if (!q) return false; var m = j != null ? arr(q.mudar)[j] : null;
+      var uids = arr(m && m.elementos.length ? m.elementos : q.elementos).filter(Boolean).map(function (id) { return "edit:" + id; });
+      try { if (b && b.selecionar) b.selecionar(uids); } catch (e1) {} try { if (b && b.enquadrarUids) b.enquadrarUids(uids); } catch (e2) {}
+      status(m ? m.texto : q.texto); return true;
+    },
+    /* a barra compara o que o caimento precisa com o que há; os dois números ficam escritos (cor sozinha não diz nada a quem não a distingue) */
+    _caimentoHtml: function (L, inteiro) {
+      var HC = dep("HidCaimento"); L = arr(L); if (!HC || !L.length) return "";
+      var R = HC.resumo(L), ROT = { nao: "Não cabe", sob_laje: "Por baixo da laje", justo: "Apertado", cabe: "Cabe", sem_destino: "Sem destino" }, vis = inteiro ? L : L.filter(function (q) { return q.estado === "nao" || q.estado === "justo" || q.estado === "sob_laje"; });
+      function cm(v) { return String(Math.round(v * 1000) / 10).replace(".", ","); }   // hid:ok m → cm com uma casa, no texto
+      function barra(q) {
+        var k = q.conta; if (!k || k.disponivel == null) return ""; var ha = Math.max(0, k.disponivel), M = Math.max(ha, k.precisa) || 1;
+        return '<span class="hidtr-cbar" role="img" aria-label="precisa de ' + cm(k.precisa) + " cm, há " + cm(ha) + ' cm"><i style="width:' + Math.round(100 * k.precisa / M) + '%"></i><u style="left:' + Math.round(100 * ha / M) + '%"></u></span><span class="hidtr-cnum"><span>precisa <b>' + cm(k.precisa) + " cm</b></span><span>há <b>" + cm(ha) + " cm</b></span></span>";   // hid:ok porcentagem da barra
+      }
+      var h = vis.map(function (q) {
+        var i = L.indexOf(q);
+        return '<li class="hidtr-cai-' + q.estado + '" data-hid-tr-cai="' + esc(q.amb || "") + '"><div class="hidtr-ccab"><b>' + esc(q.nome) + '</b><span class="hidtr-chip">' + ROT[q.estado] + "</span></div>" + barra(q) + '<p class="hidtr-tx">' + esc(String(q.texto).replace(q.nome + ": ", "").replace(/^cabe\. /, "").replace(/^./, function (x) { return x.toUpperCase(); })) + (q.elementos && q.elementos.length ? ' <button type="button" class="btn sm ghost" data-hid-tr="cai-ver" data-n="' + i + '">Mostrar</button>' : "") + "</p>" +
+          (arr(q.mudar).length ? '<p class="hidtr-cmu">' + (q.estado === "sob_laje" ? "Para ficar em cima da laje" : "O que mudar") + "</p><ul>" + q.mudar.map(function (m, j) { return '<li data-hid-tr-mudar="' + m.id + '">' + esc(m.texto) + (m.elementos.length ? ' <button type="button" class="btn sm ghost" data-hid-tr="cai-ver" data-n="' + i + '" data-j="' + j + '">Mostrar</button>' : "") + "</li>"; }).join("") + "</ul>" : "") + "</li>";
+      }).join("");
+      if (inteiro) return '<ul class="hidtr-cai" data-hid-tr-caimento="' + R.pior + '">' + h + "</ul>";
+      if (!vis.length) return R.contagem.cabe ? '<p class="hidtr-ok" data-hid-tr-caimento="cabe">O caimento do esgoto cabe em ' + (R.contagem.cabe === 1 ? "1 ambiente" : R.contagem.cabe + " ambientes") + ".</p>" : "";
+      return '<details open data-hid-tr-caimento="' + R.pior + '"><summary>Caimento do esgoto: ' + esc(R.texto) + '</summary><ul class="hidtr-cai">' + h + "</ul></details>";
     },
     _comoCorrigir: function (chave) {
       chave = String(chave || "");
       if (/^inv\.af_|^bar\.coluna|agua_fria/.test(chave)) return "ligue a água deste ponto ao ramal mais perto (Tubo de água fria), por fora do vão da janela e da viga, e trace de novo.";
       if (/ponta_solta/.test(chave)) return "arraste a ponta selecionada até o tubo ou a boca da peça mais perto, ou apague o tubo se ele sobrou, e trace de novo.";
       if (/ligado\.cota|declividade/.test(chave)) return "ajuste a cota das pontas do tubo selecionado para a água descer até a caixa e trace de novo.";
+      if (/^amb\.laje/.test(chave)) return "aumente o rebaixo da laje, aproxime o tubo de queda ou libere o forro do andar de baixo, e trace de novo.";
       if (/ventila/.test(chave)) return "ponha a coluna de ventilação numa parede sem viga, num shaft ou na fachada e trace de novo.";
       if (/choque/.test(chave)) return "um tubo está dentro do outro no ponto marcado: arraste um deles para o lado (ou para outra altura) e trace de novo.";
       if (/esgoto_divide|esgoto_ciclo/.test(chave)) return "apague o ramal de esgoto que sobra: cada aparelho tem um só caminho até a caixa.";
@@ -1555,7 +1801,7 @@
     _temJeito: function (P) { var L = arr(P.pendencias).filter(function (p) { return /^A corrigir/.test(String(p.texto)); }); return !P.ok || num0(P.proibidos) > 0 || !L.length || L.some(function (p) { return !/não achei o piso/.test(p.texto); }); },
     _opcoesTentativa: function (o, T) { var q = {}; Object.keys(o || {}).forEach(function (k) { q[k] = o[k]; }); Object.keys(T.opcoes || {}).forEach(function (k) { q[k] = T.opcoes[k]; }); q._tentativa = T.par; q.perguntarManual = false; return q; },
     /* as opções do 1º plano com o caderno de respostas (o mesmo objeto segue para as tentativas e para o Tab) */
-    _comRespostas: function (o) { var q = {}; Object.keys(o || {}).forEach(function (k) { q[k] = o[k]; }); if (!q._respostas) q._respostas = { por: {}, perguntou: q.perguntarManual !== false }; return q; },
+    _comRespostas: function (o) { var q = {}; Object.keys(o || {}).forEach(function (k) { q[k] = o[k]; }); if (!q._respostas) q._respostas = { por: {}, perguntou: q.perguntarManual !== false }; if (q.refazerEditados) q._respostas.refazer = true; return q; },
     /* o que o Tab precisa para replanejar no MESMO caminho do plano da tela: as respostas e a tentativa que venceu */
     _replano: function (P, o, T) { if (P) P.replano = { respostas: o._respostas, par: T ? T.par : null }; return P; },
     /* ⚠ TETO DE TEMPO DAS TENTATIVAS (22/12/2026): cada uma é um plano inteiro. Sem teto, o Traçar que não fecha em modelo grande levava 4 planos seguidos e o
@@ -1574,6 +1820,7 @@
         var seg = Math.round(corte.teto / 1000) + " s", asp = function (L) { return L.map(function (x) { return "\"" + x + "\""; }).join(" e "); };   // hid:ok ms → s
         if (corte.largadas.length) parou += " Parei " + asp(corte.largadas) + " no meio: passou de " + seg + " e prenderia a tela.";
         if (corte.puladas.length) parou += " Não sobrou tempo para " + asp(corte.puladas) + " (limite de " + seg + ").";
+        if (corte.pessoa) parou += " Parei a seu pedido antes de " + asp(corte.pessoa) + ".";
         if (corte.erros.length) parou += " Não consegui calcular " + asp(corte.erros) + ".";
       }
       var n0 = num0(P0.aCorrigir), n1 = num0(melhor.aCorrigir);
@@ -1615,17 +1862,21 @@
     planejarPassosTentando: function (o, avisa, espera) {
       o = U._comRespostas(o);
       var t0 = U._agora(), q0 = U._msPergunta;
+      var ctl = o._ctl || {};
       return U.planejarPassos(o, avisa, espera).then(function (P0) {
-        if (!U._precisaTentar(P0, o)) return U._replano(P0, o, null);
+        if (ctl.pedido || !U._precisaTentar(P0, o)) return U._replano(P0, o, null);
+        ctl.pode = "melhor"; if (typeof ctl.aoPoder === "function") ctl.aoPoder(ctl.pode);   /* há um traçado inteiro: a pessoa pode ficar com ele */
         var LT = U._tentativasDe(P0), melhor = P0, feitas = [], venceu = null, k = 0, ms1 = U._agora() - t0 - (U._msPergunta - q0), corte = { teto: U._tetoTent(ms1), rodadas: [], largadas: [], puladas: [], erros: [] }, fim = U._agora() + corte.teto;
         return (function proxima() {
           var T = LT[k], pronto = !U._notaPlano(melhor);
+          if (ctl.pedido === "cancelar") return Promise.reject(U._erroCancelado());
+          if (ctl.pedido === "melhor" && !pronto && T) { corte.pessoa = LT.slice(k).map(function (x) { return x.nome; }); return U._replano(U._fechaTentativas(P0, melhor, feitas, venceu && venceu.nome, corte), o, venceu); }
           if (!T || pronto) return U._replano(U._fechaTentativas(P0, melhor, feitas, venceu && venceu.nome, pronto ? null : corte), o, venceu);
           if (!U._cabe(T, ms1, fim - U._agora())) { corte.puladas.push(T.nome); k++; return proxima(); }
           k++;
           /* o relógio é olhado a cada passo: a tentativa que passa do teto é largada no meio (plano pela metade não entra na comparação) */
           var largar = null, largou = new Promise(function (ok) { largar = ok; }), pausa = espera || function (fn) { setTimeout(fn, 0); };
-          var esperaT = function (fn) { if (U._agora() >= fim) { corte.largadas.push(T.nome); largar(null); return; } pausa(fn); };
+          var esperaT = function (fn) { if (ctl.pedido) { k--; largar(null); return; }   /* a tentativa do meio conta como não feita */ if (U._agora() >= fim) { corte.largadas.push(T.nome); largar(null); return; } pausa(fn); };
           return Promise.race([largou, U.planejarPassos(U._opcoesTentativa(o, T), function (f, t) { if (typeof avisa === "function") avisa(f, "Corrigindo sozinho, tentativa " + k + " de " + LT.length + " (" + T.nome + "): " + t); }, esperaT).then(function (P) { corte.rodadas.push(T.nome); return P; }, function () { corte.erros.push(T.nome); return null; })]).then(function (P) {
             if (U._mudou(P0, P)) feitas.push(T.nome); if (U._serve(P0, P, melhor)) { melhor = P; venceu = T; }
             return proxima();
@@ -1633,19 +1884,25 @@
         })();
       });
     },
+    _erroCancelado: function () { var e = new Error("Traçado cancelado"); e.cancelado = true; return e; },
     /* a geração em passos para a tela: aoProgresso(fração 0–1, texto); espera(fn) devolve a tela (padrão setTimeout 0). Promise com o MESMO plano do planejar() */
     planejarPassos: function (opcoes, aoProgresso, espera) {
       var avisa = function (f, t) { if (typeof aoProgresso === "function") { try { aoProgresso(f, t); } catch (e) { /* a barra não derruba o traçado */ } } };
+      var ctl = (opcoes && opcoes._ctl) || {}; function cancelou(falha) { if (ctl.pedido !== "cancelar") return false; falha(U._erroCancelado()); return true; }
       espera = espera || function (fn) { setTimeout(fn, 0); };
       return new Promise(function (ok, falha) {
         avisa(PASSOS_TA.inicio, "Lendo o modelo: ambientes, aparelhos e kits");
         espera(function () {
+          if (cancelou(falha)) return;
           var o = {}, g = null; for (var k in (opcoes || {})) if (Object.prototype.hasOwnProperty.call(opcoes, k)) o[k] = opcoes[k]; o._passos = true;
           try { g = U.planejar(o); } catch (e) { falha(e); return; }
           if (!g || !g.passos) { ok(g); return; }
           var i = 0;
           (function proximo() {
-            if (i >= g.n) { avisa(PASSOS_TA.fim, "Rede externa, barrilete e conferência do traçado"); espera(function () { try { ok(g.concluir()); } catch (e2) { falha(e2); } }); return; }
+            if (cancelou(falha)) return;
+            if (ctl.pedido === "melhor" && i < g.n && g.prontos && g.prontos()) { try { g.parar(i); } catch (e4) { falha(e4); return; } i = g.n; }
+            if (g.prontos && g.prontos() && !ctl.pode) { ctl.pode = "parcial"; if (typeof ctl.aoPoder === "function") ctl.aoPoder(ctl.pode); }
+            if (i >= g.n) { avisa(PASSOS_TA.fim, "Rede externa, barrilete e conferência do traçado"); espera(function () { if (cancelou(falha)) return; try { ok(g.concluir()); } catch (e2) { falha(e2); } }); return; }
             avisa(PASSOS_TA.preparo + (PASSOS_TA.fim - PASSOS_TA.preparo) * i / g.n, "Traçando os ambientes: aparelho " + (i + 1) + " de " + g.n);
             espera(function () { try { g.passo(i); } catch (e3) { falha(e3); return; } i++; proximo(); });
           })();
@@ -1708,7 +1965,8 @@
       trs.forEach(function (t) { metros += num0(t.comprimento); var l = dns[t.sistema] || (dns[t.sistema] = []); if (l.indexOf(t.dn) < 0) l.push(t.dn); });
       Object.keys(dns).forEach(function (k) { dns[k].sort(function (a, b) { return a - b; }); });
       var nC = 0, pontas = [];
-      try { nC = Math.max(0, arr(BIi.rede(fim, c.avaliarFam).conexoes).length - arr(BIi.rede(c.estado, c.avaliarFam).conexoes).length); } catch (e) {}
+      /* ⚠ as conexões dos tubos DESTE traçado (26/12/2026): antes era a diferença entre depois e antes, e refazer um cômodo mostrava "0 conexão(ões)" */
+      try { nC = arr(BIi.rede(fim, c.avaliarFam).conexoes).filter(function (x) { return arr(x.ramos).some(function (r) { return ids[String(r && r.id != null ? r.id : r)]; }); }).length; } catch (e) {}
       try {
         var antes = {}; BIi.verificar(c.estado, c.avaliarFam).itens.forEach(function (i) { if (i.tipo === "ponta") antes[i.texto] = (antes[i.texto] || 0) + 1; });
         BIi.verificar(fim, c.avaliarFam).itens.forEach(function (i) { if (i.tipo !== "ponta") return; if (antes[i.texto]) { antes[i.texto]--; return; } pontas.push(i.texto); });
@@ -1815,32 +2073,43 @@
       if (opcoes.comBarra && global.document && global.document.body && typeof U.perguntarFaltam !== "function") {
         if (U._tracando) { status("Traçar automaticamente: já está calculando — aguarde a barra terminar."); return { ok: false, emCurso: true }; }
         U._tracando = true;
-        var bar = U._barraTA();
-        U.planejarPassosTentando({ uids: uids, opcaoRota: opcoes.opcaoRota }, bar.avisa).then(function (P2) { U._tracando = false; bar.fim(); U._depoisPlanejar(P2, uids, opcoes); },
-          function (e) { U._tracando = false; var t = "Traçar automaticamente não terminou: " + (e && e.message ? e.message : String(e)); bar.erro(t); status(t); });
+        var ctl = { pedido: null, pode: null }, bar = U._barraTA(ctl);
+        U.planejarPassosTentando({ uids: uids, opcaoRota: opcoes.opcaoRota, refazerEditados: opcoes.refazerEditados, _ctl: ctl }, bar.avisa).then(function (P2) { U._tracando = false; bar.fim(); U._depoisPlanejar(P2, P2 && P2.parado ? P2.escopo.aparelhos.map(function (id) { return "edit:" + id; }) : uids, opcoes); },
+          function (e) { U._tracando = false; if (e && e.cancelado) { bar.some(); status("Traçado cancelado. Nada foi gravado."); return; } var t = "Traçar automaticamente não terminou: " + (e && e.message ? e.message : String(e)); bar.erro(t); status(t); });
         return { ok: true, emCurso: true };
       }
-      return U._depoisPlanejar(U.planejarTentando({ uids: uids, opcaoRota: opcoes.opcaoRota }), uids, opcoes);
+      return U._depoisPlanejar(U.planejarTentando({ uids: uids, opcaoRota: opcoes.opcaoRota, refazerEditados: opcoes.refazerEditados }), uids, opcoes);
     },
     /* a barra do Traçar: um cartão fixo no alto da tela com UI.progresso (js/progresso.js); some sozinho ao terminar */
-    _barraTA: function () {
-      var d = global.document, el = d.createElement("div"), p = null;
+    _barraTA: function (ctl) {
+      ctl = ctl || {}; var d = global.document, el = d.createElement("div"), corpo = d.createElement("div"), p = null;
       el.setAttribute("data-hid", "ta-barra"); el.setAttribute("role", "status");
       el.style.cssText = "position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:9500;width:min(460px,92vw);background:var(--surface,#fff);border:1px solid var(--border,#d0d5dc);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px 14px";
-      d.body.appendChild(el);
-      try { if (global.UI && global.UI.progresso) p = global.UI.progresso(el, { titulo: "Traçando o projeto", etapas: [{ id: "ta", peso: 1, rotulo: "Traçado" }] }); } catch (e) { p = null; }
-      function some(ms) { setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms); }
+      d.body.appendChild(el); el.appendChild(corpo);
+      /* ⚠ os dois botões ficam FORA do pedaço que a barra redesenha 4 vezes por segundo: dentro dele, o clique caía num botão que já tinha sido trocado */
+      var bt = d.createElement("div"); bt.style.cssText = "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"; el.appendChild(bt);
+      bt.innerHTML = '<button type="button" class="btn sm" data-hid-barra="melhor" disabled>Usar o que já ficou pronto</button><button type="button" class="btn sm" data-hid-barra="cancelar">Cancelar (Esc)</button>';
+      var bM = bt.children[0], bC = bt.children[1], DICA = { nada: "Disponível quando o primeiro ambiente fechar.", parcial: "Para aqui e mostra a prévia dos ambientes já traçados. Os outros ficam como estavam.", melhor: "O traçado está inteiro. O sistema ainda tenta melhorar: pare quando quiser e fique com o melhor até aqui." };
+      function pede(q, b, t) { if (ctl.pedido) return; ctl.pedido = q; bM.disabled = bC.disabled = true; b.textContent = t; }
+      bM.title = DICA.nada; bM.onclick = function () { pede("melhor", bM, "Parando…"); }; bC.onclick = function () { pede("cancelar", bC, "Cancelando…"); };
+      ctl.aoPoder = function (q) { if (ctl.pedido) return; bM.disabled = false; bM.title = DICA[q]; bM.textContent = q === "melhor" ? "Usar o melhor até aqui" : "Usar o que já ficou pronto"; };
+      function esc27(ev) { if (ev.key === "Escape" && el.parentNode) { ev.preventDefault(); ev.stopPropagation(); pede("cancelar", bC, "Cancelando…"); } }
+      d.addEventListener("keydown", esc27, true);
+      try { if (global.UI && global.UI.progresso) p = global.UI.progresso(corpo, { titulo: "Traçando o projeto", etapas: [{ id: "ta", peso: 7, rotulo: "Traçado" }, { id: "mel", peso: 3, rotulo: "Procurando um traçado melhor" }] }); } catch (e) { p = null; }   // hid:ok pesos da barra (tela)
+      function some(ms) { d.removeEventListener("keydown", esc27, true); bt.style.display = "none"; setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms || 0); }
       return {
-        avisa: function (f, t) { if (p) p.etapa("ta", f, t); else el.textContent = t + " · " + Math.round(f * 100) + "%"; },
+        some: function () { if (p) p.fim(); some(0); },
+        avisa: function (f, t) { var m = /tentativa (\d+) de (\d+)/.exec(t); if (p) p.etapa(m ? "mel" : "ta", m ? (Number(m[1]) - 1 + f) / Number(m[2]) : f, t); else corpo.textContent = t + " · " + Math.round(f * 100) + "%"; },
         fim: function () { if (p) p.fim(); some(600); },   // hid:ok ms até a barra sumir (tela)
-        erro: function (t) { if (p) p.erro(t); else el.textContent = t; some(6000); }   // hid:ok ms até o recado de erro sumir (tela)
+        erro: function (t) { if (p) p.erro(t); else corpo.textContent = t; some(6000); }   // hid:ok ms até o recado de erro sumir (tela)
       };
     },
     _depoisPlanejar: function (P, uids, opcoes) {
       opcoes = opcoes || {};
       if (opcoes.curto && P) { P.curto = true; P.titulo = "Ligar selecionados"; }
+      if (opcoes.titulo && P) P.titulo = opcoes.titulo;
       U._plano = P; U._planoUids = uids;
-      if (!P.ok) { U.ultimo = { ok: false, erro: P.erro }; U._previa(null); U._cardMostrar(P); U._redesenhar(); status(P.erro); return P; }
+      if (!P.ok) { U.ultimo = { ok: false, erro: P.erro }; U._previa(null); U._cardMostrar(P); U._cardAbrir(); U._redesenhar(); status(P.erro); return P; }
       /* PONTOS-CHAVE: o projetista põe antes a caixa sifonada/ralo/CI/CG/TQ; o que está no modelo é destino FIXO (o motor reaproveita).
          Só cria caixa sifonada quando o ambiente não tem nenhuma — e ANTES avisa quais ambientes faltam */
       var falt = arr(P.faltam);
@@ -1859,7 +2128,7 @@
     },
     _mostrarPrevia: function (P) {
       U._previa(P.ops);
-      U._cardMostrar(P);
+      U._cardMostrar(P); U._cardAbrir();
       status("Prévia do traçado: " + P.resumo.tubos + " tubo(s), " + P.resumo.conexoes + " conexão(ões)" + (P.opcoes > 1 ? " — Tab alterna a opção (" + (P.indice + 1) + " de " + P.opcoes + ")" : (P.rapido ? " — Tab calcula as alternativas" : "")) + ". Enter aplica, Esc cancela.");
       return P;
     },
@@ -1916,6 +2185,22 @@
       opcoes.uids = uids; opcoes.todos = true;
       return U.tracarAuto(opcoes);
     },
+    /* o cômodo (de um aparelho dele) já tem traçado gerado no modelo? */
+    _ambTracado: function (c, apId) {
+      var K = dep("HidKit"), A = dep("HidAmbiente"); if (!K || !A || !c) return false;
+      var M = A.membros(c.estado, c.avaliarFam, c.ops, String(apId).replace(/^edit:/, ""), null); if (!M) return false;
+      var al = {}, vivo = {}; al[M.id] = 1; arr(M.fams).forEach(function (f) { al["amb" + f.id] = 1; });
+      arr(c.estado.instalacoes && c.estado.instalacoes.trechos).forEach(function (t) { vivo[String(t.id)] = 1; });
+      return K.achatar(c.ops).some(function (o) { return !!o && o.op === "trecho" && o.amb != null && al[String(o.amb)] && vivo[String(o.id)] && o.ambParte !== "limpar"; });
+    },
+    /* REFAZER SÓ ESTE AMBIENTE (26/12/2026, item C6): o cômodo inteiro do aparelho clicado, sempre com a prévia antes; os outros cômodos e a rede deles ficam */
+    refazerAmbiente: function (uids, opcoes) {
+      var c = U._ctx(), A = dep("HidAmbiente"); if (!c || !A) { status("Abra o BIM para traçar."); return null; }
+      var e = U.escopo(c, uids), ids = {}; if (e.erro || !arr(uids).length) { status(e.erro || "Refazer só este ambiente: clique num aparelho dele e use de novo."); return null; }
+      e.aparelhos.forEach(function (id) { var M = A.membros(c.estado, c.avaliarFam, c.ops, id, null); arr(M && M.fams).forEach(function (f) { ids[String(f.id)] = 1; }); });
+      var o = { uids: Object.keys(ids).map(function (id) { return "edit:" + id; }), titulo: "Refazer só este ambiente", comBarra: true }; Object.keys(opcoes || {}).forEach(function (k) { o[k] = opcoes[k]; });
+      return U.tracarAuto(o);
+    },
     /* há destino (caixa sifonada, ralo, caixa de inspeção ou de gordura) que o USUÁRIO pôs — peça ou família sem marca de kit/ambiente gerado */
     _temDestinosUsuario: function (c) {
       var TIPOS = /^(caixa_sifonada|ralo_seco|ralo_sifonado|caixa_inspecao|caixa_gordura)$/, FAMS = /^hid-caixa-(gordura|inspecao)/;
@@ -1931,8 +2216,9 @@
       var N = U.planejar(o); if (N && N.ok) { N.indice = opcao; N.replano = P.replano; N.base = base; }
       return N;
     },
-    _mostrarOpcao: function (N) { if (U._plano && U._plano.curto) { N.curto = true; N.titulo = U._plano.titulo; } U._plano = N; U._previa(N.ops); U._cardMostrar(N); return true; },
+    _mostrarOpcao: function (N) { if (U._plano && U._plano.curto) { N.curto = true; N.titulo = U._plano.titulo; } if (U._plano && U._plano.titulo) N.titulo = U._plano.titulo; U._plano = N; U._previa(N.ops); U._cardMostrar(N); return true; },
     alternarOpcao: function () {
+      if (U._plano && U._plano.soCaimento) return false;
       var P = U._plano; if (!P || !P.ok) return false;
       if (typeof P.alternar === "function") return P.alternar();   /* a prévia do EDITAR TUBO (js/hideditarui.js) troca a própria opção */
       /* modo rápido: só a 1ª opção foi calculada — a primeira vez que o Tab é apertado calcula todas as estratégias (sob demanda) */
@@ -1953,6 +2239,7 @@
     },
     aplicarTracado: function () {
       var P = U._plano, c = U._ctx(); if (!P || !P.ok || !c || P.aguardando) return null;
+      if (P.soCaimento) { var uC = arr(U._planoUids); U.cancelarTracado(); return U.tracarAuto({ uids: uC, todos: !uC.length, comBarra: true }); }   /* o cartão era só a conta: o botão é o Traçar */
       if (P.pressaoCores) { U._pressaoPrevia = false; U._pressaoOps = null; }   /* aplicado: as cores ficam (são deste traçado); a próxima op as limpa */
       /* CRITÉRIO DE PROJETISTA: com PROIBIDO na prévia (o aparelho colado na janela, a ventilação sem saída…) o sistema não aplica
          calado — explica e pergunta; aplicar assim é decisão do RT */
@@ -1980,6 +2267,12 @@
       /* a caixa já estava no modelo e o traçado deixou coluna aberta (o barrilete não entrou): oferece o barrilete */
       if (ok && !P.barrilete && !(P.escopo && P.escopo.tipo === "corrigir")) { try { U.ligarCaixaPendente(); } catch (eLc) {} }
       return U.ultimo;
+    },
+    /* "Refazer também" do cartão: o mesmo pedido, sem manter o que foi ajustado à mão. Só troca a PRÉVIA: quem grava é o Aplicar */
+    refazerAjustados: function () {
+      var P = U._plano; if (!P || !P.ok) return false; var uids = U._planoUids;
+      U._previa(null); U.tracarAuto({ uids: uids, todos: true, refazerEditados: true, comBarra: true });
+      return true;
     },
     /* Corrigir: tira o aparelho duplicado (e o kit dele, se tiver) num lote e refaz a prévia */
     removerDuplicado: function (id) {
@@ -2112,7 +2405,7 @@
       return U.tracarAuto({ uids: ids.map(function (id) { return "edit:" + id; }), todos: true });
     },
 
-    _previa: function (ops, o) { var b = B(); try { if (b && b.editarPreviaInst) b.editarPreviaInst(ops && ops.length ? ops : null, o); } catch (e) {} U._previaPlanta(ops); },
+    _previa: function (ops, o) { var b = B(); try { if (b && b.editarPreviaInst) b.editarPreviaInst(ops && ops.length ? ops : null, o || { sistemas: true }); } catch (e) {} U._previaPlanta(ops); },
     /* a PRÉVIA nas PLANTAS abertas (o 3D tem a dele, no js/bim.js): os tubos e as peças do lote, translúcidos, por cima do desenho */
     _previaPlanta: function (ops) {
       var d = global.document, P2 = global.Bim2D, IC = global.BimInstCon, BIi = dep("BimInst"); if (!d || !P2 || !IC || !IC.noDesenho) return;
@@ -2125,14 +2418,15 @@
         var NS = "http://www.w3.org/2000/svg", g = d.createElementNS(NS, "g"), n = 0;
         g.setAttribute("data-hidtr-previa", "1"); g.setAttribute("style", "pointer-events:none"); g.setAttribute("opacity", "0.75");
         function no(p) { try { return IC.noDesenho(def, p); } catch (e) { return null; } }
+        var HC2 = dep("HidCores"), corDe = function (s) { return (HC2 && s && HC2.doSistema(s)) || "#38bdf8"; };
         function el(tag, at) { var e = d.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); g.appendChild(e); n++; }
         ops.forEach(function (o) {
           if (!o) return;
           if (o.op === "trecho" && o.p1 && o.p2) {
             var a = no(o.p1), b = no(o.p2), w = Math.max(num0(o.dn) / 1000, 0.025);   // hid:ok DN em mm → m; traço mínimo de 2,5 cm para aparecer
             if (!a || !b) return;
-            if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < w / 2) el("circle", { cx: a.x, cy: a.y, r: w / 2 + 0.01, fill: "#38bdf8", stroke: "#0b5d80", "stroke-width": 0.01 });   // hid:ok contorno do tubo vertical (m)
-            else el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "#38bdf8", "stroke-width": w, "stroke-linecap": "round" });
+            if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < w / 2) el("circle", { cx: a.x, cy: a.y, r: w / 2 + 0.01, fill: corDe(o.sistema), stroke: "#0b5d80", "stroke-width": 0.01 });   // hid:ok contorno do tubo vertical (m)
+            else el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: corDe(o.sistema), "stroke-width": w, "stroke-linecap": "round" });
           } else if ((o.op === "peca" || o.op === "familia") && isFinite(num0(o.x))) {
             var q = no({ x: o.x, y: num0(o.y), z: o.z }), r = o.op === "peca" ? num0(((BIi && BIi.PECAS[o.peca]) || {}).r) || 0.05 : 0.08;   // hid:ok marca da família proposta (8 cm)
             if (q) el("circle", { cx: q.x, cy: q.y, r: r, fill: "rgba(56,189,248,.35)", stroke: "#0b5d80", "stroke-width": 0.015 });   // hid:ok contorno da marca (m)
@@ -2151,24 +2445,29 @@
         return h + '<div class="hidtr-bt"><button type="button" class="btn sm" data-hid-tr="faltam-posicionar">Posicionar eu mesmo</button><button type="button" class="btn sm primary" data-hid-tr="faltam-criar">Deixar o sistema criar</button></div>';
       }
       if (!P.ok) return h + '<p class="hidtr-erro" data-hid-tr-erro>' + esc(P.erro) + '</p><div class="hidtr-bt"><button type="button" class="btn sm" data-hid-tr="cancelar">Fechar</button></div>';
+      if (P.soCaimento) return h + U._caimentoHtml(P.caimento, true) + '<p class="muted">A conta usa a linha reta e o caminho pelos cantos, com o caimento mínimo de norma. Nada foi gravado.</p><div class="hidtr-bt"><button type="button" class="btn sm primary" data-hid-tr="aplicar">Traçar (Enter)</button><button type="button" class="btn sm" data-hid-tr="cancelar">Fechar (Esc)</button></div>';
       if (P.simples) {   /* apagar o caminho: só o que sai, quem fica sem ligação e os dois botões */
         h += '<p data-hid-tr-resumo>O que está em vermelho sai (o tubo que passa por um tê é só encurtado):</p><ul>' + arr(P.textos).map(function (t) { return "<li><b>" + esc(t) + "</b></li>"; }).join("") + "</ul>";
         if (arr(P.avisos).length) h += '<ul data-hid-tr-avisos>' + P.avisos.map(function (t) { return '<li class="hid-pend">' + esc(t) + "</li>"; }).join("") + "</ul>";
         return h + '<div class="hidtr-bt"><button type="button" class="btn sm primary" data-hid-tr="aplicar">Apagar (Enter)</button><button type="button" class="btn sm" data-hid-tr="cancelar">Cancelar (Esc)</button></div>';
       }
       var R = P.resumo;
-      h += '<p data-hid-tr-resumo><b>' + R.tubos + "</b> tubo(s) · " + String(R.metros).replace(".", ",") + " m · <b>" + R.conexoes + "</b> conexão(ões)" + (R.kits ? " · " + R.kits + " kit(s)" : "") + " · " + R.ambientes + " ambiente(s)</p>";
+      h += '<p data-hid-tr-resumo class="hidtr-nums">' + [[R.tubos, "tubo(s)"], [String(R.metros).replace(".", ","), "m de tubo"], [R.conexoes, "conexão(ões)"], [R.ambientes, "ambiente(s)"]].map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join(" ") + "</p>";
       if (P.incompleto) h += '<p class="hidtr-erro" data-hid-tr-incompleto="' + (P.aCorrigir || arr(P.invariantes).length) + '">Traçado INCOMPLETO: ' + (P.aCorrigir || arr(P.invariantes).length) + ' ponto(s) a corrigir, listados abaixo. Você pode aplicar o que ficou pronto e corrigir depois.</p>';
+      if (P.parado) h += '<p class="hidtr-parado" data-hid-tr-parado="' + P.parado.length + '"><b>Parei a seu pedido.</b> ' + (P.parado.length === 1 ? "Ficou" : "Ficaram") + " sem traçar: " + P.parado.map(function (x) { return esc(x.nome) + (x.tinha ? " (o traçado anterior continua)" : ""); }).join("; ") + '. Depois de aplicar, clique num aparelho de cada um com o botão direito e use Traçar automaticamente.</p>';
       if (P.tentativas) h += '<p class="' + (P.tentativas.serviu ? "hidtr-ok" : "muted") + '" data-hid-tr-tentativas="' + P.tentativas.feitas.length + '">' + esc(P.tentativas.texto) + "</p>";
-      h += '<ul class="hidtr-dn">' + Object.keys(R.dns).map(function (k) { return "<li>" + esc(NOMES[k] || k) + ": DN " + R.dns[k].join(", ") + "</li>"; }).join("") + "</ul>";
+      var HCc = dep("HidCores");
+      h += '<ul class="hidtr-dn">' + Object.keys(R.dns).map(function (k) { return '<li><i style="background:' + ((HCc && HCc.doSistema(k)) || "#999") + '" aria-hidden="true"></i>' + esc(NOMES[k] || k) + " <span>DN " + R.dns[k].join(", ") + "</span></li>"; }).join("") + "</ul>";
       if (P.pressaoCores) h += U._pressaoHtml(P.pressaoCores);   /* a pressão logo abaixo do resumo (antes dos avisos, que cortavam a seção) */
       if (R.reaproveitadas.length) h += '<p class="hidtr-ok" data-hid-tr-reaproveita>Aproveitado do que você já pôs: ' + R.reaproveitadas.map(function (x) { return esc(x.id) + " (" + esc(x.papel) + ")"; }).join("; ") + ".</p>";
       if (R.caixasNovas.length) h += '<p class="muted">Caixa sifonada nova: ' + esc(R.caixasNovas.join(", ")) + ".</p>";
       if (R.substituidas) h += '<p class="muted" data-hid-tr-refeito="' + R.substituidas + '">Refazer: ' + R.substituidas + " peça(s) do traçado anterior saem neste lote e dão lugar ao novo (um Ctrl+Z volta tudo).</p>";
+      var tF = U._foraTexto(P.fora); if (tF) h += '<p class="' + (tF.ok ? "hidtr-fora" : "hidtr-erro") + '" data-hid-tr-fora="' + P.fora.itens.length + '">' + esc(tF.texto) + "</p>";
       /* "Pronto" SÓ com zero pontas soltas (verificador de conectividade); senão a lista de onde estão, com Mostrar no 3D */
       var nS = Math.max(R.pontasNovas.length, arr(R.soltas).length);
       h += '<p class="' + (nS ? "hidtr-erro" : "hidtr-ok") + '" data-hid-tr-pontas="' + nS + '">' + (nS ? nS + " ponta(s) solta(s) — o traçado NÃO está pronto:" : (P.incompleto ? "Nenhuma ponta solta no que foi traçado." : "Pronto: nenhuma ponta solta.")) + "</p>";
       if (arr(R.soltas).length) h += '<ul class="hidtr-soltas" data-hid-tr-soltas>' + R.soltas.slice(0, U.MAX_AVISOS * 2).map(function (q, i) { return '<li class="hid-pend">' + esc(q.trecho + " (" + (NOMES[q.sistema] || q.sistema || "") + ") em " + [q.x, q.y, q.z].map(function (v) { return String(Math.round(num0(v) * 100) / 100).replace(".", ","); }).join("; ") + (q.continua ? " — marcada como espera, mas não é espera permitida" : "")) + ' <button type="button" class="btn sm ghost" data-hid-tr="solta-ver" data-n="' + i + '">Mostrar no 3D</button></li>'; }).join("") + "</ul>";   // hid:ok arredondamento a cm
+      h += U._caimentoHtml(P.caimento);   /* o que não cabe, com o número e o que mudar */
       /* a nota do critério de projetista e os apontamentos (proibido primeiro), com Mostrar */
       if (P.criterios) {
         var Q = P.criterios, rotG = { dura: "PROIBIDO", alerta: "Alerta", sugestao: "Sugestão" };
@@ -2181,13 +2480,20 @@
          e com MOSTRAR (os elementos no 3D) — o padrão da casa: o que é + Corrigir + Mostrar no 3D */
       U._avisosCard = P.pendencias.map(function (p) { return { o: p, k: "pend" }; }).concat(P.avisos.map(function (a) { return { o: a, k: "aviso" }; }));
       var av = U._avisosCard.map(function (x, i) { return { t: x.o.texto, k: x.k, acao: x.o.acao || null, i: i, els: arr(x.o.elementos) }; });
-      function botoes(a) { return (a.acao && (a.acao.tipo === "ops" || a.acao.tipo === "dn" || a.acao.tipo === "guia") ? ' <button type="button" class="btn sm" data-hid-tr="av-corrigir" data-n="' + a.i + '" title="' + esc(a.acao.texto || "") + '">Corrigir</button>' : "") + (a.els.length ? ' <button type="button" class="btn sm ghost" data-hid-tr="av-ver" data-n="' + a.i + '">Mostrar no 3D</button>' : ""); }
+      function botoes(a) { return (a.acao && a.acao.tipo === "refazer" ? ' <button type="button" class="btn sm ghost" data-hid-tr="refazer" title="' + esc(a.acao.texto) + '">Refazer também</button>' : "") + (a.acao && (a.acao.tipo === "ops" || a.acao.tipo === "dn" || a.acao.tipo === "guia") ? ' <button type="button" class="btn sm" data-hid-tr="av-corrigir" data-n="' + a.i + '" title="' + esc(a.acao.texto || "") + '">Corrigir</button>' : "") + (a.els.length ? ' <button type="button" class="btn sm ghost" data-hid-tr="av-ver" data-n="' + a.i + '">Mostrar no 3D</button>' : ""); }
       /* o que tem CORRIGIR (o aparelho duplicado) vem antes e aberto, com o botão */
       av.filter(function (a) { return a.acao && a.acao.tipo === "remover"; }).forEach(function (a) { h += '<p class="hidtr-erro" data-hid-tr-dup="' + esc(a.acao.id) + '">' + esc(a.t) + ' <button type="button" class="btn sm" data-hid-tr="remover" data-id="' + esc(a.acao.id) + '">Corrigir: ' + esc(a.acao.texto) + "</button></p>"; });
       av = av.filter(function (a) { return !(a.acao && a.acao.tipo === "remover"); });
       /* o que tem Corrigir vem primeiro (a lista corta no fim) */
       av.sort(function (a, b) { return (/^A corrigir/.test(b.t) ? 1 : 0) - (/^A corrigir/.test(a.t) ? 1 : 0) || (b.acao ? 1 : 0) - (a.acao ? 1 : 0) || a.i - b.i; });
-      if (av.length) h += '<details' + (av.length <= U.MAX_AVISOS / 2 || P.incompleto || av.some(function (a) { return a.acao; }) ? " open" : "") + ' data-hid-tr-avisos><summary>Avisos (' + av.length + ")</summary><ul>" + av.slice(0, U.MAX_AVISOS * 2).map(function (a) { return '<li class="' + (a.k === "pend" ? "hid-pend" : "") + '" data-hid-tr-aviso="' + a.i + '">' + esc(a.t) + botoes(a) + "</li>"; }).join("") + "</ul></details>";
+      /* dois grupos: o que pede decisão fica aberto; o que só conta como foi feito fica recolhido, com o texto em três linhas (clicar abre) */
+      function grupo(L, rot, aberto, atr) {
+        if (!L.length) return "";
+        var vis = L.slice(0, U.MAX_AVISOS * 2);
+        return "<details" + (aberto ? " open" : "") + " " + atr + "><summary>" + rot + " (" + L.length + ")</summary><ul>" + vis.map(function (a) { return '<li class="' + (a.k === "pend" ? "hid-pend" : "") + '" data-hid-tr-aviso="' + a.i + '"><span class="hidtr-tx">' + esc(a.t) + "</span>" + botoes(a) + "</li>"; }).join("") + "</ul>" + (L.length > vis.length ? '<p class="muted">E mais ' + (L.length - vis.length) + ". Todos aparecem no painel Instalações depois de aplicar.</p>" : "") + "</details>";
+      }
+      var pede = function (a) { return a.k === "pend" || !!a.acao && /^(ops|dn|guia|refazer)$/.test(a.acao.tipo); };
+      h += grupo(av.filter(pede), "Precisa de você", true, "data-hid-tr-avisos") + grupo(av.filter(function (a) { return !pede(a); }), "Como foi feito", av.length <= U.MAX_AVISOS / 2, "data-hid-tr-feito");
       if (P.opcoes > 1) h += '<p class="muted" data-hid-tr-opcao>Opção ' + (P.indice + 1) + " de " + P.opcoes + ' — <button type="button" class="btn sm ghost" data-hid-tr="opcao">Tab: outra opção</button></p>';
       var nDura = P.criterios && P.criterios.contagem ? P.criterios.contagem.dura : 0;
       h += '<div class="hidtr-bt"><button type="button" class="btn sm primary" data-hid-tr="aplicar"' + (nDura ? ' data-hid-tr-dura="' + nDura + '" title="Há proibido(s) de projetista: aplicar pede confirmação (decisão do RT)">Aplicar com proibido (RT)' : ">Aplicar (Enter)") + '</button><button type="button" class="btn sm" data-hid-tr="cancelar">Cancelar (Esc)</button></div>';
@@ -2210,13 +2516,16 @@
       var el = d.getElementById("hid-tracar");
       if (!el) {
         el = d.createElement("div"); el.id = "hid-tracar"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Traçar automaticamente — prévia");
-        el.style.cssText = "position:fixed;right:16px;top:120px;z-index:100000;width:min(360px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--rv-painel-bg,var(--card,#fff));color:var(--rv-painel-tx,var(--texto,#1a1a1a));border:1px solid var(--rv-linha-forte,#b4b4b4);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:10px 12px;font-size:12.5px";
+        el.style.cssText = "position:fixed;right:16px;top:120px;z-index:100000;width:min(360px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--surface,#fff);color:var(--text,#1a1a1a);border:1px solid var(--border,#c3d0df);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.22);padding:0 12px;font-size:12.5px;line-height:1.45";
         el.addEventListener("click", function (ev) {
+          var tx = ev.target && ev.target.closest ? ev.target.closest(".hidtr-tx") : null; if (tx) { tx.classList.toggle("aberto"); return; }
           var b = ev.target && ev.target.closest ? ev.target.closest("[data-hid-tr]") : null; if (!b) return;
           var a = b.getAttribute("data-hid-tr");
           if (a === "faltam-criar") U.resolverFaltam("criar"); else if (a === "faltam-posicionar") U.resolverFaltam("posicionar"); else if (a === "aplicar") U.aplicarTracado(); else if (a === "opcao") U.alternarOpcao(); else if (a === "remover") U.removerDuplicado(b.getAttribute("data-id"));
           else if (a === "crit-ver") U.critMostrar(Number(b.getAttribute("data-n")));
           else if (a === "solta-ver") U.soltaMostrar(Number(b.getAttribute("data-n")));
+          else if (a === "refazer") U.refazerAjustados();
+          else if (a === "cai-ver") U.caimentoMostrar(Number(b.getAttribute("data-n")), b.getAttribute("data-j") != null ? Number(b.getAttribute("data-j")) : null);
           else if (a === "conectar") U.conectarSoltos();
           else if (a === "av-ver") U.avisoMostrar(Number(b.getAttribute("data-n"))); else if (a === "av-corrigir") U.avisoCorrigir(Number(b.getAttribute("data-n"))); else U.cancelarTracado();
         });
@@ -2224,8 +2533,18 @@
         if (!d.getElementById("hid-tracar-css")) {
           var st = d.createElement("style"); st.id = "hid-tracar-css";
           st.textContent = "#hid-tracar .hidtr-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}#hid-tracar .hidtr-cab button{background:transparent;border:0;font-size:18px;line-height:1;cursor:pointer;color:inherit;min-width:28px;min-height:28px}" +
-            "#hid-tracar p{margin:4px 0}#hid-tracar ul{margin:2px 0 4px;padding-left:18px}#hid-tracar .hidtr-ok{color:var(--ok,#1f7a3a)}#hid-tracar .hidtr-erro{color:var(--erro,#b42318);font-weight:600}" +
-            "#hid-tracar .hidtr-bt{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}#hid-tracar .hid-pend{color:var(--erro,#b42318)}";
+            "#hid-tracar p{margin:4px 0}#hid-tracar ul{margin:2px 0 4px;padding-left:18px}#hid-tracar .hidtr-ok{color:var(--ok,#1f7a3a)}#hid-tracar .hidtr-parado{padding:8px 10px;border-radius:8px;background:var(--surface-2,rgba(127,127,127,.1))}#hid-tracar .hidtr-erro{color:var(--erro,#b42318);font-weight:600}" +
+            "#hid-tracar .hidtr-bt{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}#hid-tracar .hid-pend{color:var(--erro,#b42318)}" +
+            /* a barra e os botões ficam presos e OPACOS: o texto rolava por cima do título */
+            "#hid-tracar>.jn-barra{margin:0 -12px 8px;z-index:3;background-color:var(--surface,#fff);background-image:linear-gradient(var(--surface-2,#f1f5f9),var(--surface-2,#f1f5f9))}#hid-tracar.jn-adotada>.hidtr-cab{display:none}#hid-tracar:not(.jn-adotada){padding-top:8px}" +
+            "#hid-tracar>.hidtr-bt{position:sticky;bottom:0;z-index:2;margin:10px -12px 0;padding:8px 12px;background:var(--surface,#fff);border-top:1px solid var(--border,#d9e2ec)}" +
+            "#hid-tracar .hidtr-nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0 8px}#hid-tracar .hidtr-nums span{background:var(--surface-2,#f1f5f9);border-radius:8px;padding:6px 4px;text-align:center;font-size:11px;line-height:1.25}#hid-tracar .hidtr-nums b{display:block;font-size:16px;font-variant-numeric:tabular-nums}" +
+            "#hid-tracar .hidtr-dn{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 12px}#hid-tracar .hidtr-dn i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}#hid-tracar .hidtr-dn span{opacity:.75}" +
+            "#hid-tracar details{border-top:1px solid var(--border,#d9e2ec);margin-top:6px;padding-top:4px}#hid-tracar summary{cursor:pointer;font-weight:600;min-height:28px;display:flex;align-items:center}#hid-tracar details li{margin:0 0 8px}#hid-tracar details .btn{margin-top:2px}" +
+            "#hid-tracar [data-hid-tr-feito] .hidtr-tx{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}#hid-tracar [data-hid-tr-feito] .hidtr-tx.aberto{display:block}" +
+            "#hid-tracar .hidtr-cai{list-style:none;padding:0;margin:4px 0}#hid-tracar .hidtr-cai>li{--c:var(--ok,#1f7a3a);border:1px solid var(--border,#d9e2ec);border-left:4px solid var(--c);border-radius:8px;padding:8px 10px;margin:0 0 8px}#hid-tracar .hidtr-cai>.hidtr-cai-nao{--c:var(--erro,#b42318)}#hid-tracar .hidtr-cai>.hidtr-cai-justo,#hid-tracar .hidtr-cai>.hidtr-cai-sob_laje{--c:#b45309}#hid-tracar .hidtr-cai>.hidtr-cai-sem_destino{--c:var(--muted,#64748b)}" +
+            "#hid-tracar .hidtr-ccab{display:flex;justify-content:space-between;align-items:center;gap:8px}#hid-tracar .hidtr-chip{color:var(--c);border:1px solid var(--c);border-radius:999px;padding:0 8px;font-size:11px;font-weight:600;white-space:nowrap}#hid-tracar .hidtr-cbar{position:relative;display:block;height:8px;border-radius:4px;background:var(--surface-2,#e8eef5);margin:8px 0 2px}#hid-tracar .hidtr-cbar i{display:block;height:100%;border-radius:4px;background:var(--c)}#hid-tracar .hidtr-cbar u{position:absolute;top:-3px;width:2px;height:14px;margin-left:-2px;background:var(--text,#1a1a1a)}" +
+            "#hid-tracar .hidtr-cnum{display:flex;justify-content:space-between;font-size:11px;font-variant-numeric:tabular-nums}#hid-tracar .hidtr-cmu{font-weight:600;margin-top:6px}#hid-tracar .hidtr-cai ul{margin-bottom:0}";
           d.head.appendChild(st);
         }
       }
@@ -2233,7 +2552,9 @@
       if (P.curto && P.ok) U._encurtar(el);
       el.style.display = "block";
       /* JANELAS (js/janflut.js): arrastar, pílula, maximizar, posição lembrada; os "ver" (crit/solta/av) minimizam o cartão */
-      try { if (global.JanelasFlut && JanelasFlut.adotar) JanelasFlut.adotar(el, { tipo: "hid-tracar", titulo: P.titulo || "Traçar automaticamente", aoFechar: function () { U.cancelarTracado(); }, localizar: '[data-hid-tr="crit-ver"],[data-hid-tr="solta-ver"],[data-hid-tr="av-ver"]' }); } catch (eJ) {}
+      try { if (global.JanelasFlut && JanelasFlut.adotar) JanelasFlut.adotar(el, { tipo: "hid-tracar", palco: true, titulo: P.titulo || "Traçar automaticamente", aoFechar: function () { U.cancelarTracado(); }, localizar: '[data-hid-tr="crit-ver"],[data-hid-tr="solta-ver"],[data-hid-tr="av-ver"],[data-hid-tr="cai-ver"]' }); } catch (eJ) {}
+      if (el.classList && el.classList.contains("jn-adotada")) { var fx = el.querySelector(".hidtr-cab [data-hid-tr]"); if (fx) fx.parentNode.removeChild(fx); }   /* o × é o da barra */
+      if (U._cardDe !== P) { el.scrollTop = 0; U._cardDe = P; }   /* cartão novo começa do alto (ficava a rolagem do anterior) */
       U._teclasTracado(true);
       /* a planta se redesenha sozinha (trocar de vista, zoom, a op de outra frente): enquanto o cartão está aberto, a prévia
          volta para a planta que ficou sem ela */
@@ -2244,6 +2565,8 @@
       }, U.REPINTAR_MS);
     },
     REPINTAR_MS: 600,   // hid:ok de quanto em quanto a prévia confere a planta (ms)
+    /* o cartão novo abre aberto: o "Mostrar" do anterior tinha minimizado a janela, e o traçado seguinte nascia escondido na pílula da barra de baixo */
+    _cardAbrir: function () { try { if (global.JanelasFlut && JanelasFlut.abertas().some(function (j) { return j.tipo === "hid-tracar" && j.estado === "min"; })) JanelasFlut.restaurar("hid-tracar"); } catch (e) {} },
     _cardFechar: function () { var d = global.document, el = d && d.getElementById("hid-tracar"); if (el) el.style.display = "none"; U._teclasTracado(false); if (U._tPrevPlanta) { global.clearInterval(U._tPrevPlanta); U._tPrevPlanta = null; } },
     _teclasTracado: function (on) {
       var d = global.document; if (!d || !global.addEventListener) return;
@@ -2401,6 +2724,8 @@
       if (idU && UIi && UIi.pontoInterligar && UIi.pontoInterligar(c.estado, c.avaliarFam, idU)) extra.push({ id: "hid-interligar", rotulo: "Interligar a…", fn: function () { UIi.interligarDe(idU); } });
       /* 29/11/2026 (hidro à mão F1): o aparelho com saída de esgoto liga na caixa sifonada / ralo sifonado mais perto do pavimento, pela mesma prévia do Ligar A → B */
       if (idU && UIi && UIi.ligarNaCaixa) { var pAp = UIi.pontoInterligar(c.estado, c.avaliarFam, idU); if (pAp && pAp.tipo === "aparelho" && pAp.sistema === "esgoto") extra.push({ id: "hid-ligar-caixa", rotulo: "Ligar na caixa sifonada", fn: function () { UIi.ligarNaCaixa(idU); } }); }
+      var tvM = idU ? U.travaDoTubo(idU, c) : null;
+      if (tvM && tvM.estado !== "amao") extra.push({ id: "hid-trava", rotulo: tvM.estado === "livre" ? "Travar o traçado deste tubo" : "Soltar a trava deste tubo", fn: function () { var sel = []; try { sel = c.b.selecao ? arr(c.b.selecao().uids) : []; } catch (eS) { sel = []; } U.travarTraco(sel.map(function (x) { return String(x).replace(/^edit:/, ""); }).indexOf(idU) >= 0 ? sel : [idU], tvM.estado === "livre"); } });
       if (cxM && U.caixasFora(c).some(function (x) { return x.caixa === cxM; })) extra.unshift({ id: "hid-religar-caixa", rotulo: "Religar os tubos desta caixa", fn: function () { U.religarCaixa(cxM); } });
       if (cxM) return extra.concat([{ id: "hid-ligar-peca", rotulo: "Ligar esta peça (barrilete)", fn: function () { U.ligarPeca(cxM); } }, { id: "hid-montar-barrilete", rotulo: "Montar barrilete", fn: function () { U.montarBarrilete({ caixa: cxM }); } }]);
       var nAp = 0; try { nAp = U._aparelhosDe(c).length; } catch (eAp) { nAp = 0; }
@@ -2420,7 +2745,8 @@
       }
       if (!alvo && p) { var a = K._int.ambienteDe(c.estado, p); if (a && !U.escopo(c, ["edit:" + a.id]).erro) alvo = ["edit:" + a.id]; }
       if (!alvo) return extra;
-      var itens = [{ id: "hid-tracar-auto", rotulo: "Traçar automaticamente (TA)", fn: function () { U.tracarAuto({ uids: alvo, comBarra: true }); } }];
+      var itens = [{ id: "hid-tracar-auto", rotulo: "Traçar automaticamente (TA)", fn: function () { U.tracarAuto({ uids: alvo, comBarra: true }); } }, { id: "hid-caimento", rotulo: "Conferir o caimento do esgoto", fn: function () { U.conferirCaimento(alvo); } }];
+      var apA = arr(U.escopo(c, alvo).aparelhos)[0]; if (apA && U._ambTracado(c, apA)) itens.splice(1, 0, { id: "hid-refazer-amb", rotulo: "Refazer só este ambiente", fn: function () { U.refazerAmbiente(alvo); } });
       /* N23: botão direito numa PEÇA ligável — "Ligar esta peça" (a instalação só dela, com a prévia) */
       var idP = uid ? uid.replace(/^edit:/, "") : null;
       if (idP && U._ehLigavel(c, idP) && U._temEsgoto(c, idP)) {
@@ -2440,7 +2766,8 @@
       return '<div data-hid="kit-tracar-topo" style="margin:8px 0;padding:8px 10px;border:1px solid rgba(56,189,248,.55);border-radius:10px;background:rgba(56,189,248,.08)">' +
         '<b style="font-size:12.5px">Traçar instalações</b>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn" data-hid="kit-tracar-amb" style="flex:1;min-height:34px" title="Traça só o ambiente selecionado (ou o do último aparelho posto)">Deste ambiente</button>' +
-        '<button class="btn primary" data-hid="kit-tracar-proj" style="flex:1;min-height:34px;font-weight:600" title="Atalho TA — traça todos os aparelhos de uma vez">Do projeto todo</button></div>' +
+        '<button class="btn primary" data-hid="kit-tracar-proj" style="flex:1;min-height:34px;font-weight:600" title="Atalho TA — traça todos os aparelhos de uma vez">Do projeto todo</button>' +
+        '<button class="btn" data-hid="kit-caimento" style="flex:1 1 100%;min-height:34px" title="A conta do esgoto antes de traçar: a altura que o caimento precisa, a que existe e o que mudar. Vale para o ambiente selecionado; sem seleção, para todos. Não grava nada.">Conferir o caimento do esgoto</button></div>' +
         (des ? '<p data-hid="kit-desatualizado" style="font-size:11.5px;margin:6px 0 0;color:#d97706">Traçado desatualizado — o modelo mudou depois do traçado. <button class="btn sm" data-hid="kit-tracar-proj">Traçar de novo</button></p>' : '') +
         fora.slice(0, 3).map(function (x) { return '<p data-hid="kit-caixa-fora" style="font-size:11.5px;margin:6px 0 0;color:#d97706">Caixa d\'água ' + esc(x.caixa) + ": " + esc(U._textoFora(x)) + '. <button class="btn sm" data-hid="kit-cx-religar" data-id="' + esc(x.caixa) + '" title="Mostra a prévia antes; nenhum diâmetro muda; um Ctrl+Z desfaz">Religar os tubos</button></p>'; }).join("") +   // hid:ok até 3 caixas na faixa do painel
         '<p class="muted" style="font-size:11.5px;margin:6px 0 0">Posicione primeiro os aparelhos e os pontos-chave do esgoto (caixa sifonada, ralo, caixa de inspeção, de gordura, tubo de queda): o que já está no modelo é o destino fixo. O traçado só roda quando você clica aqui; você vê a prévia antes; Tab alterna a opção; um Ctrl+Z desfaz.</p></div>';
@@ -2512,8 +2839,10 @@
       if (a === "kit-tracar") { U.tracarAuto({ comBarra: true }); return true; }
       if (a === "kit-tracar-proj") { U.tracarProjeto({ comBarra: true }); return true; }
       if (a === "kit-tracar-amb") { U.tracarAmbiente({ comBarra: true }); return true; }
+      if (a === "kit-caimento") { var cK = U._ctx(), sK = []; try { sK = cK && cK.b.selecao ? arr(cK.b.selecao().uids) : []; } catch (eSk) { sK = []; } if (sK.length && U.escopo(cK, sK).erro) sK = []; U.conferirCaimento(sK); return true; }
       if (a === "kit-cx-religar") { U.religarCaixa(el && el.getAttribute ? el.getAttribute("data-id") : null); return true; }
-      if (a === "kit-ligar") { U.ligarAgora(null); return true; }
+      if (a === "kit-ligar") {   /* o cômodo que já tem traçado seria SUBSTITUÍDO: passa pela prévia. O que ainda não tem liga direto, como sempre */
+        var cL = U._ctx(), sL = U._apDaVez(cL); if (sL && U._ambTracado(cL, sL)) U.refazerAmbiente([sL]); else U.ligarAgora(null); return true; }
       if (a === "kit-gerar") { U.gerarKits(); return true; }
       if (a === "kit-auto") { U.alternar(!!(el && el.checked)); return true; }
       return false;

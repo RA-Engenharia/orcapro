@@ -145,6 +145,20 @@
      e, com a piscina no "Traçar automaticamente", uma parede "do Espaço gourmet" virava piscina com casa de máquinas.
      Agora "spa" só como palavra inteira (sem letra, acentuada ou não, antes nem depois) */
   var NOME_PISCINA = /piscin|pool|(^|[^a-zà-ÿ])spa(?![a-zà-ÿ])|ofur/i;
+  /* PARTE da piscina não é a piscina: "borda atérmica (piscina)", "deck da piscina", "parede da piscina" eram oferecidos como tanque
+     (Casa 487, 26/12/2026). Sai pelo COMEÇO do nome ("Piscina com borda infinita" continua sendo piscina; o recorte de um piso também) ou pela medida: nenhum tanque tem lado menor que TANQUE_MIN. */
+  var NOME_PARTE = /^\s*(borda|deck|at[eé]rmic|pingadeira|revestim|rejunte|guarda|cerca|escada|parede|muro|tampa|capa|casa de m[aá]q|filtro|bomba|piso|cal[cç]ada)/i, TANQUE_MIN = 0.8;   // hid:ok lado mínimo de um tanque, em m
+  function ehTanque(nome, prisma, origem) {
+    if (origem !== "subtracao" && NOME_PARTE.test(txt(nome))) return false;
+    var c = arr(prisma && prisma.contorno), menor = Infinity;
+    if (c.length < 3) return false;
+    c.forEach(function (a, i) {   /* largura do contorno medida na perpendicular de cada lado: a menor delas é o lado mínimo */
+      var b = c[(i + 1) % c.length], dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz); if (!(L > EPS)) return;
+      var lo = Infinity, hi = -Infinity; c.forEach(function (p) { var t = ((p.x - a.x) * dz - (p.z - a.z) * dx) / L; lo = Math.min(lo, t); hi = Math.max(hi, t); });
+      menor = Math.min(menor, hi - lo);
+    });
+    return menor >= TANQUE_MIN;
+  }
   function prismaHorizontal(receita) {
     var V = BV(); if (!V || !V.prismaDe) return null;
     var pr = null; try { pr = V.prismaDe(receita); } catch (e) { pr = null; }
@@ -207,7 +221,7 @@
   function reconhecer(estado, opcoes) {
     var ps = arr(estado && estado.hidPiscinas).map(function (op) { return daOp(op, estado, opcoes); });
     var usados = {}; arr(estado && estado.hidPiscinas).forEach(function (op) { if (op.ref) usados[op.ref.tipo + ":" + op.ref.id] = 1; });
-    var cands = candidatosDoModelo(estado, opcoes).filter(function (c) { return !usados[c.ref.tipo + ":" + c.ref.id]; }).map(function (c) {
+    var cands = candidatosDoModelo(estado, opcoes).filter(function (c) { return !usados[c.ref.tipo + ":" + c.ref.id] && ehTanque(c.nome, c.prisma, c.origem); }).map(function (c) {
       var alt = c.prisma.yTopo - c.prisma.yFundo, g = geometria({ contorno: c.prisma.contorno, yBorda: c.prisma.yTopo, profRasa: alt - GEO.bordaLivre, profFunda: alt - GEO.bordaLivre });
       g.origem = c.origem; g.ref = c.ref; g.nome = c.nome; g.confianca = c.confianca; g.motivo = c.motivo; g.alturaTanque = r4(alt);
       return g;

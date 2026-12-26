@@ -271,12 +271,16 @@
     /* a cota do canto novo arredonda no sentido do escoamento (A → W, a espera desce para a rede): nunca tira declividade da espera (revisão 08/11/2026) */
     var yP = W.y + (A.y - W.y) * d / La, P = { x: r4(W.x - ux * d), y: A.y >= W.y ? chao4(yP) : Math.ceil(yP * 1e4 - 1e-6) / 1e4, z: r4(W.z - uz * d) };   // hid:ok grade de 0,1 mm
     var Q = { x: r4(W.x + vx * d), y: chao4(P.y - i * d * Math.SQRT2), z: r4(W.z + vz * d) };
-    if ((Q.y - yFim) / (Lb - d) < i - EPS) return null;
+    /* ⚠ O CAMINHO PELO CANTO É MAIS LONGO QUE A RETA (26/12/2026). yFim vem da linha reta espera → caixa; com a caixa quase de lado o canto soma alguns centímetros e a
+       declividade ficava milímetros abaixo da mínima: o desvio era recusado e o ramal saía torto, atravessando a caixa de gordura da cozinha ("o esgoto se divide em 1
+       nó"). A chegada baixa o que o caminho pede, como no desvioEspera; .yFim leva a cota nova para a caixa. */
+    yFim = Math.min(yFim, chao4(Q.y - i * (Lb - d)));
     var n = copia(orig); delete n.continua;
     if (w.ponta === "p1") n.p1 = P; else n.p2 = P;
     n.rede = redeId; n.redeParte = "espera"; n.esperaOriginal = copia(orig);
-    return [n, { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: P, p2: Q, rede: redeId, redeParte: "ramal" },
-            { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: cF.x, y: yFim, z: cF.z }, rede: redeId, redeParte: "ramal" }];
+    var out = [n, { op: "trecho", id: idR + "d", sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: P, p2: Q, rede: redeId, redeParte: "ramal" },
+               { op: "trecho", id: idR, sistema: "esgoto", material: "pvc_esgoto", dn: dn, p1: { x: Q.x, y: Q.y, z: Q.z }, p2: { x: cF.x, y: yFim, z: cF.z }, rede: redeId, redeParte: "ramal" }];
+    out.yFim = yFim; return out;
   }
   /* DESVIO DE 45° PARA A CAIXA FORA DO EIXO (F8, 29/11/2026): a espera do ambiente tem rumo certo (0°/45°/90°) mas a entrada da caixa fica ao lado do prolongamento dela (a casa térrea: espera em z 7,60, entrada da caixa em z 7,25). A reta emendada saía a 3,4°-4,4° dos eixos; agora a espera segue como o ambiente a deixou, na ponta dela um desvio de 45° (dois joelhos de 45°, o mínimo para deslocar) leva o tubo ao eixo da caixa e dali um trecho reto paralelo à espera entra na caixa. Devolve [desvio, ramal] (novas, apagadas no limpar) com .yFim (a cota na caixa baixa o que o caminho mais longo pede para manter a declividade mínima), ou null. */
   function desvioEspera(w, c, yFim, dn, estado, redeId, idR, desce) {   /* desce: a queda na espera antes do desvio (0 = sem queda) */
@@ -287,6 +291,9 @@
     var ux = (W.x - A.x) / La, uz = (W.z - A.z) / La;
     if (!rumoCerto(Math.atan2(uz, ux))) return null;
     var dx = c.x - W.x, dz = c.z - W.z, along = dx * ux + dz * uz, lat = dx * (-uz) + dz * ux, s = Math.abs(lat), sg = lat < 0 ? -1 : 1;
+    /* ⚠ DEPOIS DA QUEDA O RUMO É LIVRE (26/12/2026): o joelho do pé do vertical gira. A espera que chega de lado para a caixa (a caixa a 4,4 m para o lado e 0,35 m à
+       frente) não tinha como desviar "seguindo a espera" e o ramal saía torto por baixo da casa. Aqui o eixo passa a ser o que aponta para a caixa. */
+    if (desce > EPS && along < s + 0.15 && s > Math.abs(along)) { var gx = -uz * sg, gz = ux * sg; ux = gx; uz = gz; along = dx * ux + dz * uz; lat = dx * (-uz) + dz * ux; s = Math.abs(lat); sg = lat < 0 ? -1 : 1; }   // hid:ok os mesmos 15 cm de reta antes da caixa
     if (s < 0.01 || along < s + 0.15) return null;   // hid:ok desvio menor que 1 cm não existe; 15 cm de reta antes da caixa
     var i = BI().declMinDn("esgoto", dn) / 100, nx = -uz * sg, nz = ux * sg;
     var Q = { x: r4(W.x + ux * s + nx * s), z: r4(W.z + uz * s + nz * s) }, hip = s * Math.SQRT2, rest = d2(Q, c);

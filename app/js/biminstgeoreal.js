@@ -48,6 +48,8 @@
     if (!curto && material === "ppr" && cotas && cotas.pn) lin += " PN " + cotas.pn;
     if (!curto && material === "cobre" && cotas && cotas.classe) lin += " CLASSE " + cotas.classe;
     var bit = /^(ppr|cpvc|cobre)$/.test(material) && cotas && cotas.de ? String(cotas.de).replace(".", ",") + " x " + String(cotas.e).replace(".", ",") + " mm" : "DN " + dn;
+    /* CPVC Tigre: a linha é a Aquatherm, e a bitola sai só pelo DN — o diâmetro × parede que o desenho usa é o da ficha Amanco */
+    if (material === "cpvc" && /tigre/i.test(fabricante)) { lin = curto ? "" : "AQUATHERM CPVC"; bit = "DN " + dn; }
     return [String(fabricante || "").toUpperCase(), lin, bit, NORMA[material] || ""].filter(Boolean).join("  ·  ");
   }
   /* (navegador) a textura: letras em relevo — a sombra 1 px abaixo/direita e a luz 1 px acima/esquerda, na cor da

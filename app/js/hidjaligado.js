@@ -145,6 +145,14 @@
         var r = segue(t, p); if (!r.ok) return false; marca(r, k.id); out.pecas[String(k.id)] = 1; return true;
       });
     });
+    /* a espera da máquina de lavar já emendada no ramal: sem isto o Traçar puxava dela uma 2ª saída (26/12/2026) */
+    arr(est.instalacoes && est.instalacoes.pecas).forEach(function (k) {
+      if (!k || k.peca !== "espera_maquina" || ger[String(k.id)]) return;
+      tr.some(function (t) {
+        var p = [t.p1, t.p2].filter(function (q) { return d2(q, k) <= GEO.bocaPlanta && Math.abs(q.y - num(k.y, 0)) <= GEO.pecaAltura && outra(t, q).y <= q.y + 0.001; })[0]; if (!p) return false;   // hid:ok 1 mm
+        var r = segue(t, p); if (!r.ok) return false; marca(r, k.id); out.pecas[String(k.id)] = 1; return true;
+      });
+    });
     /* os tubos do usuário no sentido da água (p1 → p2): quem lê o grafo do esgoto (a ventilação) precisa deles assim */
     Object.keys(out.tubos).forEach(function (x) { var t = porId[x], c = {}; Object.keys(t).forEach(function (k) { c[k] = t[k]; }); c.op = "trecho"; if (t.p1.y < t.p2.y - EPS) { c.p1 = t.p2; c.p2 = t.p1; } out.trechos.push(c); });
     return out;
@@ -192,7 +200,51 @@
     return ops;
   }
 
-  var HidJaLigado = { analisar: analisar, corrigir: corrigir, GEO: GEO };
+  /* A ÁGUA FRIA que a pessoa já ligou (26/12/2026, item C4): do ponto do aparelho, pelos tubos dela e pelos registros, até a caixa d'água, a coluna do
+     prédio (vertical de pavimento) ou a espera que o barrilete pega (ponta "continua", coluna aberta no alto) — ou o próprio barrilete (e.barrilete{id}),
+     que o Traçar refaz e liga de novo nela. Sem isto o Traçar punha outro ramal por cima do dela.
+     → { aparelhos{id}, tubos{id} } */
+  function agua(e) {
+    e = e || {};
+    var est = e.estado || {}, aval = e.avaliarFam, ger = e.gerados || {}, BI = dep("BimInst", "./biminst.js"), out = { aparelhos: {}, tubos: {} };
+    if (!BI || typeof aval !== "function") return out;
+    var tr = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.sistema === "agua_fria" && t.p1 && t.p2 && !ger[String(t.id)]; }); if (!tr.length) return out;
+    var R = BI.rede(est, aval), porId = {}, porAc = {}, acDe = {}, porCon = {}, caixa = {}, cons = {};
+    tr.forEach(function (t) { porId[String(t.id)] = t; });
+    var passa = {};   /* a válvula de descarga fica NO caminho da bacia: a água entra por um lado dela e sai pelo outro */
+    arr(est.familias).forEach(function (f) { if (/^hid-caixa-dagua|reservatorio/.test(String(f.famId))) caixa[String(f.id)] = 1; if (/valvula-descarga/.test(String(f.famId))) passa[String(f.id)] = 1; });
+    arr(R.ligacoes).forEach(function (l) {
+      if (!porId[String(l.trecho)] || l.famInst == null) return;
+      if (l.tipo === "acessorio" || passa[String(l.famInst)]) { (porAc[String(l.famInst)] = porAc[String(l.famInst)] || []).push(String(l.trecho)); (acDe[String(l.trecho)] = acDe[String(l.trecho)] || []).push(String(l.famInst)); }
+      else (porCon[String(l.alvo)] = porCon[String(l.alvo)] || []).push(String(l.trecho));
+    });
+    arr(R.conectores).forEach(function (k) { if (k.sistema === "agua_fria" && k.origem !== "acessorio" && k.famInst != null && !caixa[String(k.famInst)] && !passa[String(k.famInst)]) (cons[String(k.famInst)] = cons[String(k.famInst)] || []).push(String(k.id)); });
+    var naCaixa = {}; arr(R.ligacoes).forEach(function (l) { if (porId[String(l.trecho)] && caixa[String(l.famInst)]) naCaixa[String(l.trecho)] = 1; });
+    var CV = BI.conectividade ? BI.conectividade(est, aval) : null, espera = {}, bar = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && t.p1 && t.p2 && e.barrilete && e.barrilete[String(t.id)]; });
+    if (CV) arr(CV.esperas).concat(arr(CV.colunasSoltas)).forEach(function (q) { if (q.sistema === "agua_fria") espera[String(q.trecho)] = 1; });
+    function noBarrilete(t) { return bar.some(function (b) { return [t.p1, t.p2].some(function (p) { return dPtSeg(p, b.p1, b.p2) <= GEO.no; }) || [b.p1, b.p2].some(function (p) { return dPtSeg(p, t.p1, t.p2) <= GEO.no; }); }); }
+    function chega(t) { return !!naCaixa[String(t.id)] || !!t.continua || !!espera[String(t.id)] || noBarrilete(t) || (vertical(t) && Math.abs(t.p1.y - t.p2.y) >= GEO.quedaTQ && !!t.prumada); }
+    function segueAgua(ini) {
+      var vis = {}, fila = ini.slice(), de = {}, fim = null; ini.forEach(function (x) { vis[x] = 1; });
+      while (fila.length && !fim) {
+        var id = fila.shift(), t = porId[id]; if (!t) continue;
+        if (chega(t)) { fim = id; break; }
+        var viz = []; arr(acDe[id]).forEach(function (a) { porAc[a].forEach(function (x) { viz.push(x); }); });
+        tr.forEach(function (o) { if (o !== t && ([t.p1, t.p2].some(function (p) { return dPtSeg(p, o.p1, o.p2) <= GEO.no; }) || [o.p1, o.p2].some(function (p) { return dPtSeg(p, t.p1, t.p2) <= GEO.no; }))) viz.push(String(o.id)); });
+        viz.forEach(function (x) { if (!vis[x]) { vis[x] = 1; de[x] = id; fila.push(x); } });
+      }
+      if (fim == null) return null;
+      var via = [], k = fim; while (k != null) { via.push(k); k = de[k]; } return via;
+    }
+    Object.keys(cons).forEach(function (id) {
+      var vias = cons[id].map(function (c) { return porCon[c] ? segueAgua(porCon[c]) : null; });
+      if (!vias.length || vias.some(function (v) { return !v; })) return;
+      out.aparelhos[id] = { fim: vias[0][0] }; vias.forEach(function (v) { v.forEach(function (x) { out.tubos[x] = 1; }); });
+    });
+    return out;
+  }
+
+  var HidJaLigado = { analisar: analisar, agua: agua, corrigir: corrigir, GEO: GEO };
   global.HidJaLigado = HidJaLigado;
   if (typeof module !== "undefined" && module.exports) module.exports = HidJaLigado;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -17071,9 +17071,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var st = BimEdit.aplicar((S.edit.ops || []).concat(ops)), ids = {}, g = new THREE.Group(), n = 0, ult = BimInstUI._ultimaRede, cv = BimInstUI._corVerif;
     ops.forEach(function (o) { if (o && o.id != null) ids[o.id] = 1; });
     var mat = new THREE.MeshStandardMaterial({ color: (o && o.cor) || 0x38bdf8, emissive: (o && o.emissivo) || 0x0b5d80, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+    /* o.sistemas: cada sistema na cor do padrão (js/bimcoreshid.js), translúcida — a prévia numa cor só não dizia o que era água, esgoto ou ventilação */
+    var sisDe = {}, matSis = {}; if (o && o.sistemas && window.HidCores) ops.forEach(function (q) { if (q && q.id != null && q.sistema) sisDe[q.id] = q.sistema; });
+    function matDe(id) { var s = sisDe[id], c = s && HidCores.doSistema(s); if (!c) return mat; if (!matSis[s]) { matSis[s] = mat.clone(); matSis[s].color.set(c); matSis[s].emissive.set(c).multiplyScalar(0.35); matSis[s].opacity = 0.78; } return matSis[s]; }
     var porCima = !!(o && o.porCima); if (porCima) { mat.depthTest = false; mat.opacity = 0.95; }   /* o desvio de poucos centímetros some dentro do próprio tubo: aqui a prévia passa por cima */
     BimInstUI._corVerif = null;
-    try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = mat; if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}   /* a linha de referência (RP) em desenho aparece na prévia */
+    try { BimInstUI.malhas(st, famAval, THREE).forEach(function (el) { if (!ids[el.id] || (el.marcador && !el.refLinha)) return; el.malhas.forEach(function (m) { m.material = matDe(el.id); if (porCima) m.renderOrder = 999; g.add(m); n++; }); }); } catch (eP) {}   /* a linha de referência (RP) em desenho aparece na prévia */
     BimInstUI._corVerif = cv; BimInstUI._ultimaRede = ult;
     /* DESTAQUE (desvio): um tubo de 25 mm visto de longe é um fio; por cima dele vai um cilindro em cor forte, na espessura do tubo e nunca mais fino que 6 px */
     if (o && o.destaque) try {

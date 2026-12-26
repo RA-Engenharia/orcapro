@@ -997,6 +997,8 @@
         /* FRENTE 1g: insumo SINAPI (só material) + a MO da composição análoga — o aviso diz as duas coisas; sem análoga, a pendência fica NA linha */
         if (s.moDe) { linhasS = [l].concat(linhasMoComInsumos(s, base, opcoes)); (l.avisos = l.avisos || []).push(s.observacao); }
         else if (s.moFalta) (l.avisos = l.avisos || []).push(s.moFalta);
+        /* série R no esgoto (26/12/2026): a composição é a de água pluvial — a linha DIZ que é análoga. Série normal DN 150 pela composição do subcoletor: a linha DIZ também */
+        else if (/usada como análoga|usada a de esgoto:subcoletor /.test(txt(s.observacao))) (l.avisos = l.avisos || []).push(s.observacao);
         /* ⚠ FITA E DRIVER DA SANCA (18/12/2026, decisão do Rogério "usa referência de mercado"): a 105547 e a 105549 saem SEM PREÇO
            nas 27 UFs da SINAPI 06/2026 (semPrecoUF). O MATERIAL entra pela referência de mercado (o maior de ≥ 3 lojas, com data e URL;
            REF-MERC, nunca o código SINAPI com preço inventado) e a MÃO DE OBRA pela própria composição no analítico (linhaMoAnaloga) */
