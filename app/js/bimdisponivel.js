@@ -72,7 +72,7 @@
   var MOTIVOS_CONTEUDO = [
     /* paginar, elevações, graute, cálculo e assentada contam a parede que tem bloco (js/alvassentamento3d.js familiaDe) */
     ["paredesBloco", "Não há parede de bloco no modelo. Escolha um tipo de parede de bloco em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
-      "conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada"],
+      "conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada alv-vergas alv-cinta alv-caderno"],
     /* js/blocokexecui.js só trabalha com parede de tipo Blocok */
     ["paredesBlocok", "Não há parede Blocok no modelo. Escolha um tipo de parede Blocok em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
       "blocok blocok-exec blocok-pecas blocok-docs"],

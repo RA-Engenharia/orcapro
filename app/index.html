@@ -74,6 +74,7 @@
   <link rel="stylesheet" href="css/visual.css">
   <!-- BIM com linhas finas: DEPOIS da cara nova (css/visual.css), que ela refina -->
   <link rel="stylesheet" href="css/bim-fino.css">
+  <link rel="stylesheet" href="css/biminicio.css">
   <!-- camada do especialista de interface do BIM (medida por tools/auditar-visual-bim.js): a ÚLTIMA do BIM -->
   <link rel="stylesheet" href="css/bim-estudio.css">
   <!-- a árvore do Navegador de projeto (linhas, [+]/[−], cores da situação): depois da pele, que define as cores de base -->
@@ -478,6 +479,7 @@
   <script src="js/alvestruturalmem.js"></script>
   <script src="js/alvcaderno.js"></script>
   <script src="js/alvestruturalui.js"></script>
+  <script src="js/alvmodulo.js"></script>
   <script src="js/ifcsaida.js"></script>
   <!-- ENVIAR PARA O SKETCHUP (S1, 29/10/2026): o modelado vira .orcapro-su.json com os atributos de cada peça — motor puro -->
   <script src="js/bimenviarsu.js"></script>
@@ -719,6 +721,7 @@
   <script src="js/familiasra.js"></script>
   <script src="js/familiasguarda.js"></script>   <!-- … a família paramétrica ra-guarda-corpo -->
   <script src="js/familiasinc.js"></script>   <!-- … INCÊNDIO: placa de sinalização, luminária de emergência e extintor (IT 15, 13 e 16 do CBMMG), com preço -->
+  <script src="js/familiasalv.js"></script>   <!-- peças soltas de alvenaria estrutural (bloco, canaletas U e J, compensadoras) -->
   <!-- MOBILIÁRIO E PAISAGISMO (19/10/2026): ferramentas de geometria, biblioteca de mobiliário, cozinha/banho/lazer e paisagismo (famílias de geometria "mob") -->
   <script src="js/mobgeo.js"></script>
   <script src="js/familiasmob.js"></script>
@@ -1673,6 +1676,7 @@
   </template>
   <template data-grupo="bim">
   <script src="js/iamodelar.js"></script>
+  <script src="js/biminicio.js"></script>   <!-- TELA INICIAL DO NATIVBIM (26/12/2026): fases do BIM, datas do decreto, notícias e o palco do cubo; quem abre projeto é o bimprojetosui.js -->
   <script src="js/bimcubologo.js"></script>   <!-- CUBO DE VISTAS COM O LOGO DO NATIVBIM (24/12/2026): o motor do desenho (pilar de vidro, viga colorida, pilar branco; FRENTE/DIREITA/FUNDOS/ESQUERDA/TOPO/BASE); as zonas de clique e o giro ficam no criarViewCube do js/bim.js -->
   <script src="js/bimmesa.js"></script>
   </template>

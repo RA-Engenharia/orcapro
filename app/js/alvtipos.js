@@ -139,6 +139,12 @@
       bloco_concreto_14:  { rotulo: "Bloco de concreto 14 cm",  e: 140, familia: "39-14", peso: null, unidade: "kg/m3", tipo: "bloco",  fonte: "NBR 6136-1:2026 Tabela 2 — família 15 × 40 (39), largura 140 mm", alvPorFuncao: { estrutural: "bc-M15-39", vedacao: "bc-M15-ved" } },
       bloco_concreto_14_29: { rotulo: "Bloco de concreto 14 cm (família 29)", e: 140, familia: "29", peso: null, unidade: "kg/m3", tipo: "bloco", fonte: "NBR 6136-1:2026 Tabela 2 — família 15 × 30 (29), 140 × 190 × 290", alv: "bc-M15-29" },
       bloco_concreto_19:  { rotulo: "Bloco de concreto 19 cm",  e: 190, familia: "39-19", peso: null, unidade: "kg/m3", tipo: "bloco",  fonte: "NBR 6136-1:2026 Tabela 2 — família 20 × 40 (39), largura 190 mm", alvPorFuncao: { estrutural: "bc-M20-39", vedacao: "bc-M20-ved" } },
+      /* NÚCLEO ESTRUTURAL PRÓPRIO (pedido do Rogério: "vi o de 11,5, não vi o de 14"): o bloco_concreto_14/19 acima
+         vira estrutural só pela FUNÇÃO do tipo, e a matriz dele é toda de vedação — o estrutural de 14 e de 19 não
+         aparecia com os acabamentos. ⚠ Núcleo NOVO em vez de mudar o antigo: "alv-bloco_concreto_14-*" já está
+         gravado em obra salva e continua sendo vedação (bc-M15-ved). */
+      bloco_concreto_est_14: { rotulo: "Bloco de concreto estrutural 14 cm (família 39)", e: 140, familia: "39-14", peso: null, unidade: "kg/m3", tipo: "bloco", fonte: "NBR 6136-1:2026 Tabela 2 — família 15 × 40 (39), largura 140 mm", alv: "bc-M15-39" },
+      bloco_concreto_est_19: { rotulo: "Bloco de concreto estrutural 19 cm (família 39)", e: 190, familia: "39-19", peso: null, unidade: "kg/m3", tipo: "bloco", fonte: "NBR 6136-1:2026 Tabela 2 — família 20 × 40 (39), largura 190 mm", alv: "bc-M20-39" },
       /* familia: null de propósito — não existe família de 9 cm no catálogo.
          Apontava para a "29", que é de 14 cm de largura: no dia em que o peso
          fosse ligado, a divisória de 9 receberia carga de parede de 14 (+55%). */
@@ -889,7 +895,9 @@
     var ROT = { cer_8f_9: ["Tijolo baiano 8 furos 9×19×19", "vedacao"], cer_8f_9_29: ["Cerâmico 8 furos 9×19×29", "vedacao"], cer_6f_9: ["Cerâmico 6 furos 9×14×19", "vedacao"],
                 cer_9f_11: ["Cerâmico 9 furos 11,5×14×24", "vedacao"], cer_9f_14: ["Cerâmico 9 furos 14×19×29", "vedacao"], cer_9f_19: ["Cerâmico 9 furos 19×19×29", "vedacao"],
                 cer_est_14: ["Cerâmico estrutural 14×19×29", "estrutural"], cer_est_14_39: ["Cerâmico estrutural 14×19×39", "estrutural"],
-                bloco_concreto_9: ["Bloco de concreto 9×19×39", "vedacao"], bloco_concreto_14: ["Bloco de concreto 14×19×39", "vedacao"], bloco_concreto_19: ["Bloco de concreto 19×19×39", "vedacao"],
+                bloco_concreto_9: ["Bloco de concreto 9×19×39", "vedacao"], bloco_concreto_14: ["Bloco de concreto 14×19×39 (vedação)", "vedacao"], bloco_concreto_19: ["Bloco de concreto 19×19×39 (vedação)", "vedacao"],
+                bloco_concreto_est_14: ["Bloco de concreto estrutural 14×19×39", "estrutural"], bloco_concreto_14_29: ["Bloco de concreto estrutural 14×19×29", "estrutural"],
+                bloco_concreto_est_19: ["Bloco de concreto estrutural 19×19×39", "estrutural"],
                 tijolo_macico_10: ["Tijolo maciço ½ vez (10 cm)", "vedacao"], tijolo_macico_20: ["Tijolo maciço 1 vez (20 cm)", "vedacao"],
                 celular_10: ["Concreto celular 10×30×60", "vedacao"], celular_15: ["Concreto celular 15×30×60", "vedacao"], celular_20: ["Concreto celular 20×30×60", "vedacao"],
                 solo_cimento_15: ["Tijolo de solo-cimento 7×15×30 (ecológico)", "vedacao"], bloco_vidro_8: ["Bloco de vidro canelado 8×19×19", "vedacao"] };
@@ -934,9 +942,13 @@
     ts("dw-73-48-ru-molhada", "Drywall 73/48 · RU + cerâmica (área molhada) / ST", "dw_48", ST, ["chapa_ru_125", "ceramica_seca"], { espac: 0.4 }, "Divisória leve de banheiro, pé-direito até 2,50 m.");
     ts("dw-95-70-rf-la", "Drywall 95/70 · RF + RF + lã (fogo e acústica)", "dw_70", ["chapa_rf_125", "pintura_latex"], ["chapa_rf_125", "pintura_latex"], { espac: 0.6, la: "lv50" }, "Corredor de rota de fuga, sala técnica.");
     /* grupo da lista (o seletor junta por ele) dos tipos que não vieram da matriz */
+    /* os estruturais antigos (est-14-*, est-19-fachada, crua-bc-14-est) usam o núcleo de vedação com função estrutural:
+       o id e o núcleo ficam, só o GRUPO da lista passa a ser o do bloco estrutural */
+    var GRUPO_EST = { bloco_concreto_14: "bloco_concreto_est_14", bloco_concreto_19: "bloco_concreto_est_19" };
     Object.keys(T).forEach(function (id) {
       var t = T[id]; if (t.grupoLista) return;
       var n = N[t.nucleo] || {};
+      if (t.funcao === "estrutural" && GRUPO_EST[t.nucleo]) { t.grupoLista = ROT[GRUPO_EST[t.nucleo]][0]; return; }
       t.grupoLista = n.tipo === "seco" ? (/^sf/.test(t.nucleo) ? "Steel frame" : "Drywall") : n.tipo === "woodframe" ? "Wood frame" : n.tipo === "blocok" ? "Blocok" :
                      n.tipo === "painel" ? "Painel" : n.tipo === "concreto" ? (n.rotulo || "Concreto") : (ROT[t.nucleo] ? ROT[t.nucleo][0] : (n.rotulo || "Outros"));
     });

@@ -93,6 +93,12 @@
     var L = PC.layout(c), k = L.camadas[L.nucleo]; if (!k) return null;
     return { wN: (k.w0 + k.w1) / 2 * L.sgn, mat3d: k.mat3d };
   }
+  /* a regra de "que laje apoia e de que lado" é a do cálculo (js/alvestrutural.js, grupo bim: só existe com o BIM na tela) */
+  function apoiosDaLaje(st, c) {
+    var E = global.AlvEstrutural;
+    if (!E && typeof require === "function") { try { E = require("./alvestrutural.js"); } catch (e) { E = null; } }
+    return E && E.apoiosDaLaje ? E.apoiosDaLaje(st, c) : [];
+  }
   function paredesDoEstado(st, vaosMap, todas, frameDe, aMundo, corte) {
     var U = AU(), lista = [];
     arr(st && st.caixas).forEach(function (c) {
@@ -107,7 +113,9 @@
       var alvJ = c.tipoParede && c.tipoParede.alv && Number(c.tipoParede.alv.junta) > 0 ? Number(c.tipoParede.alv.junta) / 1000 : null;
       lista.push({ c: c, f: f, fam: fam, l: uI.l, id: String(c.id), p1: { x: p1[0], y: p1[1] }, p2: { x: p2[0], y: p2[1] }, wN: nuC ? nuC.wN : 0, soNucleo: nuC ? nuC.mat3d : null, junta: alvJ,
                    entrada: { id: String(c.id), L: f.L, H: f.H, familia: fam, ini: { tipo: "livre" }, fim: { tipo: "livre" }, interrupcoes: [], fixas: [],
-                              vaos: ac.map(function (v) { return { tipo: num(v.y0, 0) < 0.05 ? "porta" : "janela", x0: num(v.x0, 0) + f.L / 2, x1: num(v.x1, 0) + f.L / 2, y0: num(v.y0, 0), y1: num(v.y1, 0) }; }) } });
+                              vaos: ac.map(function (v) { return { tipo: num(v.y0, 0) < 0.05 ? "porta" : "janela", x0: num(v.x0, 0) + f.L / 2, x1: num(v.x1, 0) + f.L / 2, y0: num(v.y0, 0), y1: num(v.y1, 0) }; }),
+                              /* onde a laje chega de um lado só no topo: ali a cinta vai em canaleta J (só na estrutural) */
+                              apoios: F.funcao === "estrutural" ? apoiosDaLaje(st, c) : [] } });
     });
     /* ENCONTROS (js/alvgeo.js): L = canto, T = ponta no meio da outra, X = cruzamento */
     var G = AG(), J = U.JUNTA;
@@ -192,6 +200,52 @@
     estado.escondidas.forEach(function (m) { m.visible = !(m.userData && m.userData._p10oculta); if (m.userData) m.userData._alvOculta = false; }); estado.escondidas = [];
   }
 
+  /* ARGAMASSA E GRAUTE DO 3D (26/12/2026). A argamassa é uma caixa por fiada atrás das peças (é o que aparece na junta). Na
+     fiada de canaleta essa caixa enchia a peça até o topo: a canaleta J saía na tela como um bloco fechado (a aba baixa, o
+     canal e o apoio da laje sumiam). Aqui ela para no pé da canaleta, a junta EM PÉ entre duas canaletas ganha a argamassa no
+     perfil da própria peça, e o graute ocupa o canal (largura e posição do catálogo), corrido por cima da junta.
+     Puro: z/d são em relação ao meio da parede; a J do lado z− vai espelhada, como a peça. */
+  function preenchimento(pecas, argamassa, U) {
+    var VAO = 0.03, cans = [], out = { argamassa: [], juntas: [], graute: [] };
+    arr(pecas).forEach(function (p) {
+      if (!p.graute && !/canaleta/.test(p.papel)) return;
+      var g = U.geometria(p.u, { c: p.c, a: p.a }); if (!g || !g.furos.some(function (h) { return h.canal; })) return;
+      cans.push({ p: p, g: g, z: p.lado === -1 ? -1 : 1 });
+    });
+    cans.sort(function (a, b) { return a.p.y - b.p.y || a.p.x - b.p.x; });
+    cans.forEach(function (c, i) {
+      var p = c.p, n = cans[i + 1], vizinha = n && Math.abs(n.p.y - p.y) < 1e-4 && n.p.x - (p.x + p.c) <= VAO ? n.p.x : null;
+      c.g.furos.forEach(function (h) {
+        if (!h.canal) return;
+        var z = c.z * (h.z + h.d / 2);
+        out.graute.push({ x0: p.x, x1: vizinha != null ? Math.max(vizinha, p.x + p.c) : p.x + p.c, y0: p.y + h.y, y1: p.y + h.y + h.h - 0.01, z: z, d: h.d });
+      });
+      if (vizinha != null && vizinha - (p.x + p.c) > 0.001) c.g.caixas.forEach(function (b) {
+        out.juntas.push({ x0: p.x + p.c, x1: vizinha, y0: p.y + b.y, y1: p.y + b.y + b.h, z: c.z * (b.z + b.d / 2), d: b.d });
+      });
+    });
+    /* a caixa de argamassa da fiada: onde há canaleta por cima dela, ela termina no pé da canaleta (a junta deitada fica) */
+    arr(argamassa).forEach(function (a) {
+      var seg = [];
+      cans.forEach(function (c) {
+        var p = c.p; if (!(p.y > a.y0 - 1e-4 && p.y < a.y1 - 0.02) || p.x + p.c < a.x0 + 1e-4 || p.x > a.x1 - 1e-4) return;
+        seg.push({ x0: Math.max(a.x0, p.x), x1: Math.min(a.x1, p.x + p.c), y: p.y });
+      });
+      seg.sort(function (s, t) { return s.x0 - t.x0; });
+      var junto = [];
+      seg.forEach(function (s) { var u = junto[junto.length - 1]; if (u && s.x0 - u.x1 <= VAO) { u.x1 = Math.max(u.x1, s.x1); u.y = Math.min(u.y, s.y); } else junto.push({ x0: s.x0, x1: s.x1, y: s.y }); });
+      var x = a.x0;
+      function cheia(x0, x1) { if (x1 - x0 > 0.001) out.argamassa.push({ x0: x0, x1: x1, y0: a.y0, y1: a.y1 }); }
+      junto.forEach(function (s) {
+        cheia(x, s.x0);
+        if (s.y - a.y0 > 0.001) out.argamassa.push({ x0: s.x0, x1: s.x1, y0: a.y0, y1: s.y });
+        x = s.x1;
+      });
+      cheia(x, a.x1);
+    });
+    return out;
+  }
+
   function desenhar(st) {
     var api = estado.api; if (!api || !api.THREE) return null;
     var T = api.THREE, S = api.S, U = AU(), A = AS();
@@ -222,7 +276,9 @@
       r.pecas.forEach(function (p) {
         var geo = geoDaPeca(T, estado.cache, p.u, p.c, p.a, simples);
         var k = geo.uuid;
-        (porGeo[k] = porGeo[k] || { geo: geo, grupoCor: U.unidade(p.u).grupo, ms: [] }).ms.push(new T.Matrix4().makeTranslation(p.x - f.L / 2, p.y, w.wN || 0).premultiply(mw));
+        /* a J nasce com a aba baixa em z+ (a face de dentro). Laje do lado z−: gira meia volta em pé, em torno da própria peça */
+        var m = p.lado === -1 ? new T.Matrix4().makeRotationY(Math.PI).setPosition(p.x + p.c - f.L / 2, p.y, w.wN || 0) : new T.Matrix4().makeTranslation(p.x - f.L / 2, p.y, w.wN || 0);
+        (porGeo[k] = porGeo[k] || { geo: geo, grupoCor: U.unidade(p.u).grupo, ms: [] }).ms.push(m.premultiply(mw));
       });
       Object.keys(porGeo).forEach(function (k) {
         var g = porGeo[k], im = new T.InstancedMesh(g.geo, M[g.grupoCor] || M.ceramico_vedacao, g.ms.length);
@@ -237,22 +293,18 @@
         if (!lst.length) return;
         var im = new T.InstancedMesh(unit, mat, lst.length);
         lst.forEach(function (b, i) {
-          var m = new T.Matrix4().compose(new T.Vector3((b.x0 + b.x1) / 2 - f.L / 2, (b.y0 + b.y1) / 2, w.wN || 0), new T.Quaternion(), new T.Vector3(Math.max(1e-4, b.x1 - b.x0), Math.max(1e-4, b.y1 - b.y0), prof));
+          var m = new T.Matrix4().compose(new T.Vector3((b.x0 + b.x1) / 2 - f.L / 2, (b.y0 + b.y1) / 2, (w.wN || 0) + (b.z || 0)), new T.Quaternion(), new T.Vector3(Math.max(1e-4, b.x1 - b.x0), Math.max(1e-4, b.y1 - b.y0), b.d || prof));
           im.setMatrixAt(i, m.premultiply(mw));
         });
         im.instanceMatrix.needsUpdate = true; im.raycast = function () {}; im.userData = { unitBox: true };
         grupo.add(im); triReal += 12 * lst.length;
       }
-      caixas(r.argamassa, M.argamassa, lA);
+      var pre = preenchimento(r.pecas, r.argamassa, U);
+      caixas(pre.argamassa, M.argamassa, lA);
+      caixas(pre.juntas, M.argamassa);
       caixas(r.vergas.filter(function (v) { return v.modo !== "canaleta"; }), M.verga, r.espessura);
       /* o graute dentro da canaleta (verga, contraverga, respaldo) */
-      var gr = [];
-      r.pecas.forEach(function (p) {
-        if (!p.graute && !/canaleta/.test(p.papel)) return;
-        var g = U.geometria(p.u, { c: p.c, a: p.a }), canal = g && g.furos.filter(function (h) { return h.canal; })[0];
-        if (canal) gr.push({ x0: p.x, x1: p.x + p.c, y0: p.y + canal.y, y1: p.y + p.a - 0.01 });
-      });
-      caixas(gr, M.graute, Math.max(0.02, r.espessura - 2 * (U.unidade(F.pecas.inteiro).parede ? 0.03 : 0.03)));
+      caixas(pre.graute, M.graute);
       root.add(grupo);
       estado.grupos.push({ id: w.id, grupo: grupo, centro: new T.Vector3(f.cx, f.y0 + f.H / 2, f.cz), raio: Math.max(f.L, f.H) / 2, res: r, soNucleo: w.soNucleo });
     });
@@ -294,7 +346,7 @@
 
   var timer = null;
   var AlvAssentamento3D = {
-    familiaDe: familiaDe, ehCrua: ehCrua, paredesDoEstado: paredesDoEstado,
+    familiaDe: familiaDe, ehCrua: ehCrua, paredesDoEstado: paredesDoEstado, apoiosDaLaje: apoiosDaLaje, preenchimento: preenchimento,
     /* A PAGINAÇÃO DE UMA PAREDE (30/11/2026 — a prancha de paginação, js/paredepaginacao.js): o MESMO assentamento que o corte
        desenha — com os cantos, os encontros em T/X e os vãos aceitos do modelo —, só que de uma parede e sem 3D. */
     paginacaoDe: function (st, id) {

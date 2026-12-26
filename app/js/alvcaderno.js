@@ -47,11 +47,13 @@
     var nomeDe = m.paredes;
     out.pavs = m.entrada.pavimentos.map(function (p, i) {
       var cx = arr(st.caixas).filter(function (c) { return nomeDe[c.id] && nomeDe[c.id].pav === i; }).map(function (c) { var k = {}; Object.keys(c).forEach(function (q) { k[q] = c[q]; }); k.alvFamilia = nomeDe[c.id].familia || o.familia; return k; });
-      var L = A3.paredesDoEstado({ caixas: cx }, vaos || {}, true, frame, mundo), G = BG.calcular({ caixas: cx }, vaos || {}).paredes;
+      /* as lajes vão junto: é delas que sai a canaleta J da parede de borda */
+      var lajes = arr(st.caixas).filter(function (c) { return c && c.tipo === "laje"; });
+      var L = A3.paredesDoEstado({ caixas: cx.concat(lajes) }, vaos || {}, true, frame, mundo), G = BG.calcular({ caixas: cx }, vaos || {}).paredes;
       var ws = L.map(function (w) {
         var pag = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null); if (!pag || !pag.ok) { out.avisos.push("Parede " + nomeDe[w.id].nome + ": " + ((pag && pag.motivo) || "não paginou") + "."); return null; }
         pag.avisos.forEach(function (a) { out.avisos.push("Parede " + nomeDe[w.id].nome + ", " + p.nome + ": " + a); });
-        return { id: w.id, nome: nomeDe[w.id].nome, c: w.c, f: w.f, familia: w.fam, l: w.l, entrada: w.entrada, pag: pag, f1: P.planta(w.c, pag, { fiada: 1 }), f2: P.planta(w.c, pag, { fiada: 2 }), g: G[w.id] || null };
+        return { id: w.id, nome: nomeDe[w.id].nome, c: w.c, f: w.f, familia: w.fam, l: w.l, entrada: w.entrada, pag: pag, f1: P.planta(w.c, pag, { fiada: 1 }), f2: P.planta(w.c, pag, { fiada: 2 }), fr: P.planta(w.c, pag, { fiada: "respaldo" }), g: G[w.id] || null };
       }).filter(Boolean);
       var pts = P.pontosGraute(ws, G), tr = arr(o.resultado && o.resultado.trechos).filter(function (k) { return k.pav === i; });
       /* o ferro do cálculo (tração do vento) manda nas pontas do trecho: vai ao ponto de graute mais perto, e cria o ponto se não houver */
@@ -71,7 +73,7 @@
     if (!out.ok) out.avisos.push("Nenhuma parede pôde ser paginada.");
     return out;
   }
-  function tipoPeca(p) { if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
+  function tipoPeca(p) { if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (p.papel === "canaleta-j") return "canaleta-j"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
   function cor(t) { var C = PL().CORES[t]; return C || PL().CORES.inteiro; }
 
   /* ================================================================ QUANTIDADES (a conta das folhas) */
@@ -121,10 +123,14 @@
   function caixa(D, x, y, w, h, fill, op, pena, tinta) { poli(D, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], fill, op, pena, tinta); }
   function marca(D, x, y, w, h, m) { if (!m) return; if (m === "/" || m === "X") D.linha(x, y + h, x + w, y, "MET-FINA"); if (m === "\\" || m === "X") D.linha(x, y, x + w, y + h, "MET-FINA"); }
   function ferro(D, x1, y1, x2, y2, pena) { D.traco([[x1, y1], [x2, y2]]); D.add('<line data-cam="MET-CONTRAVENTO" x1="' + n3(x1) + '" y1="' + n3(y1) + '" x2="' + n3(x2) + '" y2="' + n3(y2) + '" stroke="' + VERM + '" stroke-width="' + (pena || 0.5) + '"/>'); }
+  /* o traço da aba baixa da canaleta J: na planta, do lado da laje; na elevação, a altura em que a laje apoia */
+  var ABA = "#7a0f3c";
+  function abaJ(D, x1, y1, x2, y2) { D.traco([[x1, y1], [x2, y2]]); D.add('<line data-cam="MET-SECUNDARIO" x1="' + n3(x1) + '" y1="' + n3(y1) + '" x2="' + n3(x2) + '" y2="' + n3(y2) + '" stroke="' + ABA + '" stroke-width="0.7"/>'); }
+  function fiadaDe(w, fi) { return fi === 1 ? w.f1 : (fi === 2 ? w.f2 : w.fr); }
   function bola(D, x, y, r, c) { D.add('<circle data-cam="MET-CONTRAVENTO" cx="' + n3(x) + '" cy="' + n3(y) + '" r="' + n3(r) + '" fill="' + (c || VERM) + '"/>'); }
 
   function legendaCores(D, x, y, wmax, p, fiadas, extra) {
-    var T = D.E.T, it = PL().legendaDe(p.paredes.map(function (w) { return fiadas === 1 ? { f1: w.f1 } : (fiadas === 2 ? { f2: w.f2 } : { f1: w.f1, f2: w.f2 }); })), h = T.nota, xx = x, yy = y;
+    var T = D.E.T, it = PL().legendaDe(p.paredes.map(function (w) { return fiadas === 1 ? { f1: w.f1 } : (fiadas === 2 ? { f2: w.f2 } : (fiadas === "respaldo" ? { f1: w.fr } : { f1: w.f1, f2: w.f2 })); })), h = T.nota, xx = x, yy = y;
     D.texto(x, y, "LEGENDA", T.marca, { peso: 0.25 }); yy += 4;
     function item(w, fn) { if (xx + w > x + wmax) { xx = x; yy += 8; } fn(xx, yy); xx += w; }
     it.forEach(function (l) {
@@ -138,23 +144,23 @@
   /* ---- PLANTA DE FIADA ---- */
   function folhaFiada(c, p, fi) {
     var D = c.D, T = D.E.T, ar = c.geo.area, X = [], Z = [];
-    p.paredes.forEach(function (w) { var F = fi === 1 ? w.f1 : w.f2; F.blocos.forEach(function (b) { b.pts.forEach(function (q) { X.push(q[0]); Z.push(q[1]); }); }); });
+    p.paredes.forEach(function (w) { fiadaDe(w, fi).blocos.forEach(function (b) { b.pts.forEach(function (q) { X.push(q[0]); Z.push(q[1]); }); }); });
     var x0 = Math.min.apply(null, X), x1 = Math.max.apply(null, X), z0 = Math.min.apply(null, Z), z1 = Math.max.apply(null, Z), hl = 34, mg = 36, W = ar.w - 2 * mg, H = ar.h - 2 * mg - hl - 10;
     var gira = (z1 - z0) > (x1 - x0) * 1.15 && W > H, w0 = gira ? z1 - z0 : x1 - x0, h0 = gira ? x1 - x0 : z1 - z0;
     var es = ESCALAS.filter(function (e) { return w0 * 1000 / e <= W && h0 * 1000 / e <= H; })[0] || ESCALAS[ESCALAS.length - 1], k = 1000 / es;
     var ox = ar.x + mg + (W - w0 * k) / 2, oy = ar.y + 14 + mg + (H - h0 * k) / 2;
     /* gira 90 graus quando a casa é mais funda que larga: x do papel = −z… sem espelhar (o canto continua do mesmo lado) */
     function T2(q) { return gira ? [ox + (z1 - q[1]) * k, oy + (q[0] - x0) * k] : [ox + (q[0] - x0) * k, oy + (q[1] - z0) * k]; }
-    AP().tituloVista(D, ar.x + 4, ar.y + 2, (fi === 1 ? "1ª FIADA (VALE PARA AS FIADAS ÍMPARES) - " : "2ª FIADA (VALE PARA AS FIADAS PARES) - ") + p.nome.toUpperCase(), "ESCALA 1:" + es);
+    AP().tituloVista(D, ar.x + 4, ar.y + 2, (fi === 1 ? "1ª FIADA (VALE PARA AS FIADAS ÍMPARES) - " : (fi === 2 ? "2ª FIADA (VALE PARA AS FIADAS PARES) - " : "FIADA DE RESPALDO (CINTA EM CANALETA) - ")) + p.nome.toUpperCase(), "ESCALA 1:" + es);
     var cx = ox + w0 * k / 2, cy = oy + h0 * k / 2;
     p.paredes.forEach(function (w) {
-      var F = fi === 1 ? w.f1 : w.f2;
+      var F = fiadaDe(w, fi);
       F.fundos.forEach(function (q) { D.cheio(q.map(T2), "#d9d6cf"); });
       F.blocos.forEach(function (b) { var C = cor(b.tipo), P4 = b.pts.map(T2); D.cheio(P4, "#ffffff"); poli(D, P4, C.cor, C.op, 0.25); if (C.marca === "/" || C.marca === "X") D.linha(P4[0][0], P4[0][1], P4[2][0], P4[2][1], "MET-FINA"); if (C.marca === "X" || C.marca === "\\") D.linha(P4[1][0], P4[1][1], P4[3][0], P4[3][1], "MET-FINA"); b.alveolos.forEach(function (a) { poli(D, a.pts.map(T2), "#ffffff", 1, 0.13, null, true); }); });
     });
     p.pontos.forEach(function (q) { var P0 = T2([q.x, q.z]); poli(D, q.pts.map(T2), "#4a4a4a", 0.8, 0.13, null, true); bola(D, P0[0], P0[1], q.calculo ? 0.9 : 0.6); });
     /* boca de visita: na 1ª fiada, na face de dentro do bloco de cada ponto */
-    var todos = []; p.paredes.forEach(function (w) { (fi === 1 ? w.f1 : w.f2).blocos.forEach(function (b) { todos.push(b.pts.map(T2)); }); });
+    var todos = []; p.paredes.forEach(function (w) { fiadaDe(w, fi).blocos.forEach(function (b) { todos.push(b.pts.map(T2)); if (b.aba) { var q = b.aba.map(T2); abaJ(D, q[0][0], q[0][1], q[1][0], q[1][1]); } }); });
     if (fi === 1) p.pontos.forEach(function (q) {
       var w = p.paredes.filter(function (v) { return v.id === q.parede; })[0]; if (!w) return;
       var a = T2([q.x, q.z]), e1 = T2(mundo(w.f, 0, 0)), e2 = T2(mundo(w.f, 1, 0)), l = Math.sqrt((e2[0] - e1[0]) * (e2[0] - e1[0]) + (e2[1] - e1[1]) * (e2[1] - e1[1])), ux = (e2[0] - e1[0]) / l, uy = (e2[1] - e1[1]) / l, nx = -uy, ny = ux; if ((cx - a[0]) * nx + (cy - a[1]) * ny < 0) { nx = -nx; ny = -ny; }
@@ -178,10 +184,10 @@
     });
     p.pontos.forEach(function (q) { if (!q.calculo) return; var P0 = T2([q.x, q.z]); livreTx(D, [P0[0] + 9, P0[1] + 9], q.rotulo.replace("φ", "Ø"), 2.5, liv, { passo: 1, cor: VERM }); });
     /* a medida de cada peça que não é a inteira */
-    p.paredes.forEach(function (w) { var F = fi === 1 ? w.f1 : w.f2, e = w._eixo, m = w.l / 2 * k + 2.1; F.blocos.forEach(function (b) { if (b.tipo === "inteiro") return; var q = b.pts.map(T2), gx = (q[0][0] + q[2][0]) / 2, gy = (q[0][1] + q[2][1]) / 2, s = cm(b.c), h = 2.1, lt = AP().largTexto(s, h), vert = Math.abs(e.uy) > 0.7, px = gx - e.nx * e.fora * m, py = gy - e.ny * e.fora * m, bx = vert ? [px - h / 2, py - lt / 2, px + h / 2, py + lt / 2] : [px - lt / 2, py - h / 2, px + lt / 2, py + h / 2]; if (D.livre(bx, 0.15)) D.texto(px, py, s, h, { al: "C", meio: true, cor: "#1f7a3a", rot: vert ? -90 : 0 }); }); });
+    p.paredes.forEach(function (w) { var F = fiadaDe(w, fi), e = w._eixo, m = w.l / 2 * k + 2.1; F.blocos.forEach(function (b) { if (b.tipo === "inteiro") return; if (b.tipo === "canaleta-j" && Math.abs(b.c - (U().unidade(b.u) || {}).c) < 0.001) return;   /* a J inteira não precisa de medida em cada peça */ var q = b.pts.map(T2), gx = (q[0][0] + q[2][0]) / 2, gy = (q[0][1] + q[2][1]) / 2, s = cm(b.c), h = 2.1, lt = AP().largTexto(s, h), vert = Math.abs(e.uy) > 0.7, px = gx - e.nx * e.fora * m, py = gy - e.ny * e.fora * m, bx = vert ? [px - h / 2, py - lt / 2, px + h / 2, py + lt / 2] : [px - lt / 2, py - h / 2, px + lt / 2, py + h / 2]; if (D.livre(bx, 0.15)) D.texto(px, py, s, h, { al: "C", meio: true, cor: "#1f7a3a", rot: vert ? -90 : 0 }); }); });
     legendaCores(D, ar.x + 4, ar.y + ar.h - hl, ar.w - 8, p, fi, [
       { t: "FURO COM GRAUTE E FERRO: " + p.pontos.length, d: function (a, b) { caixa(D, a + 2, b, 5, 5, "#4a4a4a", 0.8); bola(D, a + 4.5, b + 2.5, 0.7); } }
-    ].concat(fi === 1 ? [{ t: "BOCA DE VISITA 7,5 x 10 CM", d: function (a, b) { D.cheio([[a + 2, b + 4], [a + 7, b + 4], [a + 4.5, b + 1]], LAR); } }] : []).concat([{ t: "JANELA EM PROJEÇÃO", d: function (a, b) { D.poli([[a, b + 1], [a + 9, b + 1], [a + 9, b + 4], [a, b + 4]], "MET-OCULTA", true, ' stroke="#1463C7"'); } }]));
+    ].concat(fi === "respaldo" ? [{ t: "ABA BAIXA DA CANALETA J (LADO DA LAJE)", d: function (a, b) { abaJ(D, a, b + 2.5, a + 9, b + 2.5); } }] : []).concat(fi === 1 ? [{ t: "BOCA DE VISITA 7,5 x 10 CM", d: function (a, b) { D.cheio([[a + 2, b + 4], [a + 7, b + 4], [a + 4.5, b + 1]], LAR); } }] : []).concat([{ t: "JANELA EM PROJEÇÃO", d: function (a, b) { D.poli([[a, b + 1], [a + 9, b + 1], [a + 9, b + 4], [a, b + 4]], "MET-OCULTA", true, ' stroke="#1463C7"'); } }]));
     return { escala: "1:" + es };
   }
 
@@ -205,7 +211,8 @@
       if (tl.ini && tl.ini.tipo && tl.ini.tipo !== "livre" && a > J + 0.03 - w.l / 2 && a < w.l) caixa(D, X(-w.l / 2), Y(f.y + f.a), (a - J + w.l / 2) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
       if (tl.fim && tl.fim.tipo && tl.fim.tipo !== "livre" && z < L + w.l / 2 - J - 0.03 && z > L - w.l) caixa(D, X(z + J), Y(f.y + f.a), (L + w.l / 2 - z - J) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
     });
-    w.pag.pecas.forEach(function (b) { var C = cor(tipoPeca(b)), a = X(b.x), t = Y(b.y + b.a), ww = b.c * k, hh = b.a * k; caixa(D, a, t, ww, hh, C.cor, C.op, 0.18); marca(D, a, t, ww, hh, C.marca); });
+    w.pag.pecas.forEach(function (b) { var C = cor(tipoPeca(b)), a = X(b.x), t = Y(b.y + b.a), ww = b.c * k, hh = b.a * k; caixa(D, a, t, ww, hh, C.cor, C.op, 0.18); marca(D, a, t, ww, hh, C.marca);
+      if (b.papel === "canaleta-j") { var uj = U().unidade(b.u), yb = Y(b.y + (uj.aBaixo || uj.a - 0.05)); abaJ(D, a, yb, a + ww, yb); } });
     w.pag.vergas.forEach(function (v) {
       var rv = v.tipo === "verga" ? vergaDe(d, p, w, v) : null, nf = rv && rv.fiadas > 1 ? rv.fiadas : 0;
       /* a viga do cálculo tem nf fiadas de altura: todas levam graute, senão a altura útil não existe */
@@ -256,7 +263,7 @@
     var y = ar.y + ar.h - 14, x = ar.x + 4, h = D.E.T.nota;
     [["#14233B", "FIADA ÍMPAR (IGUAL À 1ª)", function (a, b) { D.ponto(a + 4.5, b + 2.5, 1.8, "#14233B"); }], ["", "FIADA PAR (IGUAL À 2ª)", function (a, b) { D.circ(a + 4.5, b + 2.5, 1.8, "MET-FINA"); }],
       ["", "GRAUTE", function (a, b) { caixa(D, a + 2, b, 5, 5, "#4a4a4a", 0.32); }], ["", "FERRO", function (a, b) { ferro(D, a, b + 2.5, a + 9, b + 2.5); }], ["", "BOCA DE VISITA", function (a, b) { caixa(D, a + 3, b + 0.5, 3, 4, LAR, 0.9); }], ["", "PAREDE QUE ENTRA", function (a, b) { caixa(D, a, b, 9, 5, "#c9c9c9", 0.7); }]]
-      .concat(Object.keys(PL().CORES).filter(function (t) { return p.paredes.some(function (w) { return w.pag.pecas.some(function (b) { return tipoPeca(b) === t; }); }); }).map(function (t) { var C = cor(t); return ["", { inteiro: "INTEIRO", meio: "MEIO", "amarracao-l": "CANTO", "amarracao-t": "AMARRAÇÃO EM T", compensador: "COMPENSADOR", cortado: "CORTADO", canaleta: "CANALETA COM GRAUTE" }[t] || t.toUpperCase(), function (a, b) { caixa(D, a, b, 9, 5, C.cor, C.op, 0.25); marca(D, a, b, 9, 5, C.marca); }]; }))
+      .concat(Object.keys(PL().CORES).filter(function (t) { return p.paredes.some(function (w) { return w.pag.pecas.some(function (b) { return tipoPeca(b) === t; }); }); }).map(function (t) { var C = cor(t); return ["", { inteiro: "INTEIRO", meio: "MEIO", "amarracao-l": "CANTO", "amarracao-t": "AMARRAÇÃO EM T", compensador: "COMPENSADOR", cortado: "CORTADO", canaleta: "CANALETA COM GRAUTE", "canaleta-j": "CANALETA J (O TRAÇO É A ABA BAIXA, ONDE A LAJE APOIA)" }[t] || t.toUpperCase(), function (a, b) { caixa(D, a, b, 9, 5, C.cor, C.op, 0.25); marca(D, a, b, 9, 5, C.marca); }]; }))
       .forEach(function (e) { var w = 12 + AP().largTexto(e[1], h) + 6; if (x + w > ar.x + ar.w - 2) { x = ar.x + 4; y += 7.5; } e[2](x, y); D.texto(x + 11, y + 2.5, e[1], h, { meio: true }); x += w; });
     return { escala: "1:" + pl.es };
   }
@@ -271,7 +278,20 @@
   }
   /* corte de uma pilha de blocos na espessura: casca de 2,5 cm dos dois lados, juntas de 1 cm */
   function pilha(v, x, y, t, n, graute) { for (var i = 0; i < n; i++) { var b = y + i * 20; v.ret(x, b, t, 1, "#d9d6cf", 1, 0.1); v.ret(x, b + 1, 2.5, 19, "#9a9a9a", 0.45, 0.25); v.ret(x + t - 2.5, b + 1, 2.5, 19, "#9a9a9a", 0.45, 0.25); if (graute) v.gr(x + 2.5, b, t - 5, 20); } }
-  function canaleta(v, x, y, t, j) { v.ret(x, y, t, 2.5, "#0fa3a3", 0.5, 0.25); v.ret(x, y + 2.5, 2.5, 16.5, "#0fa3a3", 0.5, 0.25); v.ret(x + t - 2.5, y + 2.5, 2.5, j ? 8.5 : 16.5, "#0fa3a3", 0.5, 0.25); v.gr(x + 2.5, y + 2.5, t - 5, 16.5); v.bola(x + 4.6, y + 5); v.bola(x + t - 4.6, y + 5); }
+  function canaleta(v, x, y, t, j, alta, baixa) { var ha = (alta || 19) - 2.5, hb = (baixa || (j ? 11 : 19)) - 2.5; v.ret(x, y, t, 2.5, "#0fa3a3", 0.5, 0.25); v.ret(x, y + 2.5, 2.5, ha, "#0fa3a3", 0.5, 0.25); v.ret(x + t - 2.5, y + 2.5, 2.5, hb, "#0fa3a3", 0.5, 0.25); v.gr(x + 2.5, y + 2.5, t - 5, ha); v.bola(x + 4.6, y + 5); v.bola(x + t - 4.6, y + 5); }
+  /* a canaleta J que o projeto usa (a primeira parede que a tiver) e onde a laje dela fica, em cm a partir do pé da peça */
+  function jDoProjeto(d) {
+    var out = null, semJ = false;
+    arr(d.pavs).forEach(function (p) { p.paredes.forEach(function (w) {
+      var ap = arr(w.entrada.apoios);
+      if (ap.length && !w.pag.canaletaJ) semJ = true;
+      if (out || !w.pag.canaletaJ) return;
+      var b = w.pag.pecas.filter(function (q) { return q.papel === "canaleta-j"; })[0], u = b && U().unidade(b.u); if (!u) return;
+      var a = ap.filter(function (q) { return q.lado === b.lado; })[0] || ap[0];
+      out = { alta: Math.round(u.a * 100), baixa: Math.round((u.aBaixo || u.a - 0.05) * 100), laje: Math.round((a.base - b.y) * 1000) / 10, esp: Math.round((a.topo - a.base) * 1000) / 10 };
+    }); });
+    return { j: out, semJ: semJ };
+  }
   function encontroDet(D, ox, oy, k100, fam, tipoT) {
     var A = dep("AlvAssentamento", "./alvassentamento.js"), A3 = dep("AlvAssentamento3D", "./alvassentamento3d.js"), pc = U().familia(fam).pecas, un = U().unidade(pc.inteiro), l = un.l, m = un.c + 0.01, pL = U().unidade(pc["amarracao-l"] || pc.inteiro), La = -l / 2 + pL.c + 2 * m, k = k100;   /* comprimento no módulo: o detalhe típico não pode ter peça cortada */
     var cx = tipoT ? [{ id: "a", cx: 0, cz: 0, L: La * 2, r: 0 }, { id: "b", cx: 0, cz: La / 2, L: La, r: -Math.PI / 2 }] : [{ id: "a", cx: La / 2, cz: 0, L: La, r: 0 }, { id: "b", cx: 0, cz: La / 2, L: La, r: -Math.PI / 2 }];
@@ -300,8 +320,10 @@
         v.cota(X0 - a, 121, X0, 121, 5, "APOIO"); v.cota(X0, 121, X0 + W, 121, 5, "VÃO"); v.cota(X0 + W, 121, X0 + W + a, 121, 5, "APOIO"); var m = v.p(X0 + W / 2, 60); D.texto(m[0], m[1], "VÃO DA JANELA", 2.5, { al: "C" }); m = v.p(X0 + W / 2, 90); D.texto(m[0], m[1], "VERGA: VER QUADRO", 2.5, { al: "C" }); m = v.p(X0 + W / 2, 28); D.texto(m[0], m[1], "CONTRAVERGA: " + CONSTR, 2.5, { al: "C" });
         return ["Apoio de cada lado: 15 cm até 1,00 m de vão; 30 cm acima disso. Contraverga: 30 cm.", "Verga de duas fiadas ou mais: estribo de um ramo no passo do quadro, com gancho nas duas pontas.", "Escorar a verga até o graute ganhar resistência. Limpar e molhar a canaleta antes de encher."]; }],
       ["CINTA DE RESPALDO E LAJE (CORTE)", function (D, x, y, w, h) {
-        var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, 41, t, true); v.conc(t - 2.5, 52, 48, 10); v.ret(0, 60, 2.5, 2, "#0fa3a3", 0.5, 0.2); v.gr(2.5, 57.5, t - 5, 4.5); v.fe(4, 54.5, t + 42, 54.5, 0.4); v.fe(4, 54.5, 4, 59, 0.4);
-        v.ch(4.6, 46, t + 14, 34, ["CANALETA J NA BORDA", CONSTR + " CORRIDO"]); v.ch(t + 30, 57, t + 20, 70, ["LAJE APOIADA NO LADO BAIXO"]); return ["Parede interna: canaleta U. Parede de borda: canaleta J, com o lado alto servindo de forma da laje.", "O ferro da laje entra na cinta. A cinta fecha todas as paredes do pavimento."]; }],
+        /* as alturas são as da J e da laje do projeto; sem nenhuma, o desenho fica com a J genérica 19/11 e laje de 10 */
+        var pj = jDoProjeto(c.d), jj = pj.j || { alta: 19, baixa: 11, laje: 11, esp: 10 }, y0 = 41, ls = y0 + jj.laje;
+        var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, y0, t, true, jj.alta, jj.baixa); v.conc(t - 2.5, ls, 48, jj.esp); v.fe(4, ls + 2.5, t + 42, ls + 2.5, 0.4); v.fe(4, ls + 2.5, 4, ls + 7, 0.4);
+        v.ch(4.6, y0 + 5, t + 14, 34, ["CANALETA J " + t + "×" + jj.alta + "/" + jj.baixa + " NA BORDA", CONSTR + " CORRIDO"]); v.ch(t + 30, ls + jj.esp / 2, t + 20, Math.max(70, y0 + jj.alta + 8), ["LAJE DE " + String(jj.esp).replace(".", ",") + " CM NO LADO BAIXO"]); return ["Parede interna: canaleta U. Parede de borda: canaleta J, com o lado alto servindo de forma da laje.", "O ferro da laje entra na cinta. A cinta fecha todas as paredes do pavimento."].concat(pj.semJ ? ["ATENÇÃO: há parede de borda sem canaleta J que feche a altura desta laje: conferir o arremate (ver avisos)."] : []); }],
       ["LAJE DE COBERTURA: APOIO DESLIZANTE", function (D, x, y, w, h) {
         var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, 41, t, false); v.ret(0, 60, t, 1, "#111", 1, 0.1); v.conc(0, 61, 52, 10); v.ch(3, 60.5, t + 14, 48, ["DUAS CAMADAS DE MANTA", "OU TIRA DE NEOPRENE"]); v.ch(t + 24, 66, t + 16, 77, ["LAJE SEM FERRO NA CINTA"]);
         return ["Só no último pavimento: a laje dilata com o sol e desliza sobre a cinta, sem trincar a parede.", "Isolar e ventilar a cobertura. No revestimento, deixar friso na linha da laje."]; }],
@@ -394,6 +416,8 @@
     var E = A.estilo(op.padrao), geo = P.geometria("A1", "paisagem", "RA"), ps = d.pavs.filter(function (p) { return p.paredes.length; }), q = quantidades(d), defs = [], c0 = { d: d, q: q, geo: geo, avisos: avisos, fam: ps[0].paredes[0].familia, parcial: !!(d.entrada.opcoes && d.entrada.opcoes.argamassa === "parcial") };
     ps.forEach(function (p) {
       defs.push({ id: "f1-" + p.i, titulo: "1ª FIADA - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, 1); } }); defs.push({ id: "f2-" + p.i, titulo: "2ª FIADA - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, 2); } });
+      /* a fiada de respaldo só ganha folha quando há canaleta J: sem ela, o respaldo é a mesma canaleta U em toda parede */
+      if (p.paredes.some(function (w) { return w.pag.canaletaJ; })) defs.push({ id: "fr-" + p.i, titulo: "FIADA DE RESPALDO - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, "respaldo"); } });
       var pl = planejarElev(c0, p); pl.folhas.forEach(function (f, i) { defs.push({ id: "el-" + p.i + "-" + i, titulo: "ELEVAÇÕES - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaElev(c, p, pl, i); } }); });
     });
     defs.push({ id: "det", titulo: "DETALHES DE MONTAGEM", fn: folhaDetalhes }); defs.push({ id: "quadros", titulo: "QUADROS DE MATERIAIS", fn: folhaQuadros }); if (d.resultado && arr(d.resultado.trechos).length) defs.push({ id: "cargas", titulo: "CARGAS NA BASE", fn: folhaCargas });

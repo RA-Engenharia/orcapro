@@ -91,7 +91,29 @@
     return livres;
   }
 
-  /* ================================================= PAGINAR UMA PAREDE */
+  /* ================================================= CANALETA J NO APOIO DA LAJE DE BORDA */
+  /* as J que servem a esta família: as do mesmo material e da mesma largura, as dela primeiro (a J curta 14×19/7×14 entra
+     repetida no pano de bloco 14 da família 39, que não tem J com a aba baixa para laje de 10 cm) */
+  function canaletasJ(U, fam, largura) {
+    return arr(U.UNIDADES).filter(function (u) { return u.papel === "canaleta-j" && u.grupo === fam.grupo && Math.abs(u.l - largura) < 0.002; })
+      .sort(function (p, q) { return (q.familia === fam.id ? 1 : 0) - (p.familia === fam.id ? 1 : 0) || q.c - p.c; });
+  }
+  /* a J fecha a borda desta laje? Aba baixa no fundo da laje (no máximo 5 mm por dentro dela e 3,5 cm de argamassa por
+     baixo) e aba alta no topo (de 2 cm abaixo a 5 cm acima). Devolve a folga total (menor = melhor) ou null.
+     yk = pé da fiada da cinta; ap = { base, topo } da laje, do pé da parede. */
+  function ajusteJ(u, yk, ap) {
+    var baixo = num(u.aBaixo, u.a - 0.05), fresta = ap.base - (yk + baixo), passa = yk + u.a - ap.topo;
+    if (fresta < -0.005 - 1e-6 || fresta > 0.035 + 1e-6 || passa < -0.02 - 1e-6 || passa > 0.05 + 1e-6) return null;
+    return Math.abs(fresta) + Math.abs(passa);
+  }
+  function escolherJ(lista, yk, ap) {
+    var melhor = null, nota = 1e9;
+    lista.forEach(function (u) { var n = ajusteJ(u, yk, ap); if (n != null && n < nota - 1e-6) { nota = n; melhor = u; } });
+    return melhor;
+  }
+
+  /* ================================================= PAGINAR UMA PAREDE
+   * parede.apoios (opcional) = os trechos de AlvEstrutural.apoiosDaLaje: onde a laje chega no topo de um lado só. */
   function paginar(parede, opts) {
     opts = opts || {};
     var U = AU();
@@ -227,9 +249,11 @@
       function cabeDif(df) { return df >= 0 ? df <= tol() + 1e-9 : -df <= Math.max(TOL, nJ * AJ_JUNTA) + 1e-9; }
       function poe(u, papel, cc, corte, consumo) {
         var cn = canalOuNao(papel, ultima);
-        /* o canto da fiada de respaldo também é canaleta (a cinta corre contínua): a de 39 cortada no comprimento da amarração */
-        if (!cn && ultima && papel === "amarracao-l" && uCan) { cn = uCan; corte = "comprimento"; }
-        var uu = cn || u, pp = cn ? (papel === "meio" ? "meia-canaleta" : "canaleta-u") : papel;
+        /* a fiada de respaldo é TODA em canaleta (a cinta corre contínua): canto, meio, compensador e peça cortada saem da
+           canaleta cortada no comprimento. ⚠ Só o canto saía assim, e na família 29 (sem meia canaleta) um meio bloco e um
+           compensador interrompiam a cinta. */
+        if (!cn && ultima && uCan && cc <= uCan.c + 1e-4) { cn = uCan; if (cc < uCan.c - 1e-4) corte = "comprimento"; }
+        var uu = cn || u, pp = cn ? (cn === uMCan ? "meia-canaleta" : "canaleta-u") : papel;
         emitir(uu, pp, x, fiada.y, cc, altura, fiada, cortadaAltura ? (corte ? corte + "+altura" : "altura") : corte, consumo);
         /* a canaleta da fiada de respaldo é a CINTA SUPERIOR: grauteada (SINAPI 89995, por m³) */
         if (cn) { pecas[pecas.length - 1].graute = true; pecas[pecas.length - 1].cinta = true; }
@@ -279,6 +303,7 @@
       arr(parede.fixas).forEach(function (fx) {
         if (fx.paridade != null && fx.paridade !== par) return;
         var uf = fx.papel === "amarracao-t" ? uAmT : null; if (!uf) return;
+        if (ultima && uCan) return;   /* no respaldo a canaleta passa por cima do T: o bloco e meio cortaria a cinta */
         var fx0 = num(fx.x) - uf.c / 2, fx1 = fx0 + uf.c;
         if (fx0 < xa - 1e-6 || fx1 > xb + 1e-6) return;
         /* só se a peça não cai num vão */
@@ -332,6 +357,43 @@
         argamassa.push({ x0: r4(vg.x0), x1: r4(vg.x1), y0: r4(yb - j), y1: r4(yt), k: fiada.k });
       });
     });
+    /* CANALETA J (26/12/2026, pedido do Rogério): na parede de borda (laje de um lado só) a cinta vai em J, com a aba alta
+       por fora e a baixa do lado da laje. Laje dos dois lados ou sem laje fica em canaleta U, como já saiu acima. */
+    var canaletaJ = null;
+    if (estr && arr(parede.apoios).length) trocarPorJ();
+    function trocarPorJ() {
+      var lista = canaletasJ(U, fam, l), falhou = {};
+      /* a ponta de um trecho que encosta na ponta da parede vale também para a peça do canto, que passa dela */
+      var trechos = arr(parede.apoios).map(function (p) { return { x0: p.x0 <= 0.001 ? -1e9 : p.x0, x1: p.x1 >= L - 0.001 ? 1e9 : p.x1, lado: p.lado, base: p.base, topo: p.topo, de: p }; });
+      trechos.forEach(function (ap) {
+        var cinta = pecas.filter(function (p) { var m = p.x + p.c / 2; return p.cinta && p.papel !== "canaleta-j" && m >= ap.x0 && m <= ap.x1; }).sort(function (p, q) { return p.x - q.x; });
+        var corridas = [], cur = null;
+        cinta.forEach(function (p) {
+          if (cur && p.y === cur.y && p.x - cur.x1 <= 0.05) { cur.pecas.push(p); cur.x1 = p.x + p.c; }
+          else { cur = { x0: p.x, x1: p.x + p.c, y: p.y, k: p.k, pecas: [p] }; corridas.push(cur); }
+        });
+        corridas.forEach(function (cr) {
+          var uj = escolherJ(lista, cr.y, ap);
+          if (!uj) { falhou[Math.round((ap.topo - ap.base) * 1000) / 10] = 1; return; }
+          cr.pecas.forEach(function (p) { if (p.corte) cortes--; pecas.splice(pecas.indexOf(p), 1); });
+          var x = cr.x0, i0 = pecas.length, fiada = { k: cr.k };
+          function poeJ(cc, corte) { emitir(uj, "canaleta-j", x, cr.y, cc, uj.a, fiada, corte, 1); var p = pecas[pecas.length - 1]; p.graute = true; p.cinta = true; p.lado = ap.lado; x += cc + j; }
+          while (x + uj.c <= cr.x1 + TOL) poeJ(uj.c, null);
+          /* a sobra depois da última peça: se as juntas absorvem (3 mm cada), abre as juntas — a J curta repetida deixava
+             lascas de 4 cm no canto; só corta peça quando não cabe nas juntas */
+          var resto = cr.x1 - x, n = pecas.length - i0, sobra = resto + j;
+          if (resto >= JUNTA_GROSSA && !(n > 1 && sobra <= (n - 1) * AJ_JUNTA + 1e-6)) poeJ(resto, "comprimento");
+          else if (n > 1 && Math.abs(sobra) > 1e-4) for (var q = 1; q < n; q++) pecas[i0 + q].x = r4(pecas[i0 + q].x + sobra * q / (n - 1));
+          canaletaJ = canaletaJ || { unidade: uj.id, nome: uj.nome, propria: uj.familia === fam.id, m: 0 };
+          canaletaJ.m = r4(canaletaJ.m + (cr.x1 - cr.x0));
+        });
+      });
+      Object.keys(falhou).forEach(function (esp) {
+        avisos.push(lista.length
+          ? "Laje de borda de " + String(esp).replace(".", ",") + " cm no topo: nenhuma canaleta J de " + Math.round(l * 100) + " cm fecha essa altura. A cinta ficou em canaleta U — conferir o arremate da borda."
+          : "Laje de borda no topo: o catálogo não tem canaleta J para este bloco de " + String(Math.round(l * 1000) / 10).replace(".", ",") + " cm. A cinta ficou em canaleta U — conferir o arremate da borda.");
+      });
+    }
     if (foraModulacao.length) avisos.push("Fora de modulação: " + foraModulacao.length + " peça(s) cortada(s) no comprimento (a parede ou o vão não é múltiplo de " + Math.round((c + j) * 100) + " cm). Ajuste a medida ou aceite o corte.");
 
     /* ---------------------------------------------- contagem e argamassa */
@@ -344,7 +406,7 @@
     });
     Object.keys(porUnidade).forEach(function (k2) { porUnidade[k2].consumo = r3(porUnidade[k2].consumo); });
     var volPecas = 0;
-    pecas.forEach(function (p) { volPecas += p.c * p.a * p.l; });
+    pecas.forEach(function (p) { volPecas += p.c * Math.min(p.a, a) * p.l; });   /* a J passa da fiada: o que sobe acima não tira argamassa */
     var volArg = 0;
     argamassa.forEach(function (f) { volArg += (f.x1 - f.x0) * (f.y1 - f.y0) * (l - 2 * RECUO_JUNTA); });
     /* o volume da argamassa = faixas − peças (a faixa é a peça + a junta) */
@@ -373,7 +435,7 @@
       areaBruta: r4(areaBruta), areaVaos: r4(areaVaos), areaLiquida: r4(areaBruta - areaVaos),
       argamassaM3: r4(argM3), grauteM3: r4(graute),
       grauteM3Por: { verga: r4(grautePor.verga), contraverga: r4(grautePor.contraverga), cinta: r4(grautePor.cinta) },
-      triangulos: tri, avisos: avisos
+      canaletaJ: canaletaJ, triangulos: tri, avisos: avisos
     };
   }
 
@@ -460,7 +522,7 @@
    * matriz por peça; os triângulos contam para a placa de vídeo. */
   var TETO = { triangulosParede: 400000, triangulosCena: 2500000, distanciaDetalhe: 18, pecasCena: 60000 };
 
-  var AlvAssentamento = { paginar: paginar, orcamento: orcamento, TETO: TETO, TOL: TOL, ENCUNHAMENTO: ENCUNHAMENTO, RECUO_JUNTA: RECUO_JUNTA };
+  var AlvAssentamento = { paginar: paginar, orcamento: orcamento, canaletasJ: canaletasJ, TETO: TETO, TOL: TOL, ENCUNHAMENTO: ENCUNHAMENTO, RECUO_JUNTA: RECUO_JUNTA };
   global.AlvAssentamento = AlvAssentamento;
   if (typeof module !== "undefined" && module.exports) module.exports = AlvAssentamento;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -100,10 +100,18 @@
         { nome: "Paginação", comandos: [
           { id: "paginar-alvenaria", rotulo: "Paginar\nalvenaria", icone: "grade", grande: true, requer: "modelo", dica: "Distribui as peças fiada a fiada, com amarração nos encontros em L, T e X." },
           { id: "elevacoes", rotulo: "Elevações\nde parede", icone: "prancha", grande: true, requer: "modelo", dica: "Gera a prancha de elevação de cada parede, com peças numeradas e lista de material." },
-          { id: "graute", emBreve: true, rotulo: "Graute e\narmadura", icone: "estrutura", requer: "modelo", dica: "Alvenaria estrutural: pontos de graute e armadura vertical, com m³ e kg." },
-          { id: "alv-estrutural", rotulo: "Calcular\nalvenaria", icone: "graute", requer: "modelo", dica: "Alvenaria estrutural: cargas das lajes e do vento em cada parede, bloco de cada pavimento, graute, ferro e vergas, com o memorial de cálculo e o caderno de montagem (1ª e 2ª fiadas, elevações, detalhes e quadros)." },
           { id: "alvenaria-assentada", rotulo: "Alvenaria\nassentada", icone: "grade", requer: "modelo", dica: "Mostra a parede crua como é executada: cada bloco com os furos na posição real, fiadas, juntas de 1 cm, amarração nos cantos e encontros, verga e contraverga. De longe volta o desenho com a textura." },
           { id: "blocok", rotulo: "Plantas\nBlocok", icone: "prancha", requer: "modelo", dica: "Plantas executivas Blocok: a prancha de cada parede com as placas 90×90 numeradas e a tabela de material." }
+        ] },
+        /* ALVENARIA ESTRUTURAL num painel só (26/12/2026, pedido do Rogério): os comandos do assunto estavam soltos na Paginação
+           e ele não achou o bloco de 14 nem a canaleta J. Telas em js/alvmodulo.js; ids antigos (graute, alv-estrutural) iguais */
+        { nome: "Alvenaria estrutural", comandos: [
+          { id: "alv-pecas", rotulo: "Peças do\nbloco", icone: "bloco", grande: true, dica: "As peças soltas de cada família de bloco estrutural (inteiro, meio, canaleta U, meia canaleta, canaleta J e compensadora) para ver e colocar à mão. A família da parede vem do tipo dela (Arquitetura › Parede, grupos Bloco de concreto estrutural)." },
+          { id: "graute", emBreve: true, rotulo: "Paredes e\ngraute", icone: "estrutura", requer: "modelo", dica: "Alvenaria estrutural: pontos de graute e armadura vertical, com m³ e kg." },
+          { id: "alv-vergas", rotulo: "Vergas e\ncontravergas", icone: "grade", requer: "modelo", dica: "Mostra a verga e a contraverga de cada vão das paredes de bloco estrutural: comprimento, apoio de cada lado, canaleta grauteada e graute." },
+          { id: "alv-cinta", rotulo: "Cinta e\ncanaleta J", icone: "bloco", requer: "modelo", dica: "Mostra a cinta de respaldo de cada parede: canaleta J onde a laje chega de um lado só, canaleta U nas demais, com metros e o que conferir." },
+          { id: "alv-estrutural", rotulo: "Calcular\nalvenaria", icone: "graute", requer: "modelo", dica: "Alvenaria estrutural: cargas das lajes e do vento em cada parede, bloco de cada pavimento, graute, ferro e vergas, com o memorial de cálculo e o caderno de montagem (1ª e 2ª fiadas, elevações, detalhes e quadros)." },
+          { id: "alv-caderno", rotulo: "Caderno de\nmontagem", icone: "prancha", requer: "modelo", dica: "Calcula com os dados guardados desta obra e gera o caderno de montagem: fiadas, fiada de respaldo, elevações, detalhes e quadros de peças." }
         ] },
         { nome: "Conferência", comandos: [
           /* sem `requer` de propósito: os dois são paramétricos puros — não
@@ -589,7 +597,8 @@
       { nome: "Referência", ids: ["niveis", "nivel-atual", "plano-trabalho"] },
       { nome: "Por comando", ids: ["modelar-ia"] }] },
     { id: "alvenaria", rotulo: "Alvenaria", paineis: [
-      { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alv-estrutural", "alvenaria-assentada", "blocok"] },
+      { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "alvenaria-assentada", "blocok"] },
+      { nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-caderno"] },
       { nome: "Conferência", ids: ["conferir-modulacao"] }] },
     { id: "acabamentos", rotulo: "Acabamentos", paineis: [
       { nome: "Parede", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },

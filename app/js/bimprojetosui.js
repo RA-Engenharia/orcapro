@@ -1197,7 +1197,7 @@
         return self._mexerIndice(function (ix) {
           var i1 = P().registrar(ix, entrada);
           return opts.assinaturaObra ? P().marcarObra(i1, p.obraId, opts.assinaturaObra) : i1;
-        }).then(function () { return { ok: true, sistema: sis, computador: pc, salvoEm: quando0 }; });
+        }).then(function () { if (!opts.automatico) self._fotografar(p.id); return { ok: true, sistema: sis, computador: pc, salvoEm: quando0 }; });
       });
     },
     _gravarNoPc: function (p, zip, substituir) {
@@ -1459,7 +1459,7 @@
         return guardar.then(function (rs) {
           entrada.sistema = !!(rs && rs.ok);
           return self._mexerIndice(function (ix) { return P().marcarObra(P().registrar(ix, entrada), p.obraId, ass); });
-        }).then(function () { self.pintarTitulo(); return true; });
+        }).then(function () { self.pintarTitulo(); setTimeout(function () { if (!self.inicioVisivel()) self._fotografar(p.id); }, 5000); return true; });
       }, function (e) {
         self._abrindo = false;
         toast("Não consegui abrir o projeto: " + (e && e.message || e), "erro", 9000);
@@ -1647,7 +1647,7 @@
       this._servidor().then(function () { self._pintarInicio(); });
       return true;
     },
-    esconderInicio: function () { if (this._inicio) this._inicio.style.display = "none"; this._marcarInicio(false); },
+    esconderInicio: function () { if (this._inicio) { this._inicio.style.display = "none"; if (this._inicio._bi && this._inicio._bi.palco) this._inicio._bi.palco.parar(); } this._marcarInicio(false); },
     /* SEM PROJETO ABERTO, SÓ A TELA INICIAL (13/11/2026, pedido do Rogério): a faixa de ferramentas, as abas e os painéis só
        aparecem depois de abrir ou criar um projeto. A casca marca `data-rv-inicio` e o css/bim-fino.css esconde (os nós
        continuam no DOM: as e2e e os comandos por id seguem achando tudo). */
@@ -1666,47 +1666,92 @@
       var srv = this._srvRes;
       /* o que está aberto SEM projeto (a obra do alto) pode virar projeto daqui */
       var comoProj = cenaCheia && !this._proj && g && g._bimSel;
-      var h = '<div class="bp-cartao">' +
-        '<div class="bp-cab"><div class="bp-marca">' + (global.IconesBim ? global.IconesBim.marca(34) : ico("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
-          '<p>Comece um projeto ou abra um que já existe. Fora a casa de referência na primeira visita, nada abre sozinho: o modelo só entra na tela quando você escolher.</p></div>' +
+      /* A TELA INICIAL NOVA (26/12/2026, pedido 164): recentes à esquerda, o palco do cubo no centro, BIM no Brasil à direita.
+         ⚠ O esqueleto é montado UMA vez e só os espaços mudam: este pintar roda 3 vezes ao abrir (índice, servidor) e refazer tudo
+         recomeçava a abertura do cubo no meio. Sem js/biminicio.js a tela funciona do mesmo jeito, só sem o palco e a coluna da direita. */
+      if (!el._bi || !el.contains(el._bi.cartao)) {
+        el.innerHTML = '<div class="bp-cartao bi-cartao"><div class="bp-cab" data-bi-vao="cab"></div><div class="bi-grade"><div class="bi-esq" data-bi-vao="esq"></div>' +
+          '<div class="bi-centro"><div class="bi-palco" data-bi-palco></div><div data-bi-vao="acoes"></div><div data-bi-vao="tpls"></div></div><div class="bi-dir" data-bi-vao="dir"></div></div>' +
+          '<div data-bi-vao="pe"></div></div>';
+        var vaos = {}; [].forEach.call(el.querySelectorAll("[data-bi-vao]"), function (v) { vaos[v.getAttribute("data-bi-vao")] = v; });
+        el._bi = { cartao: el.firstChild, vaos: vaos, html: {}, palco: null };
+        var hp = el.querySelector("[data-bi-palco]");
+        if (global.BimInicio && global.BimCuboLogo) el._bi.palco = global.BimInicio.palco(hp); else hp.style.display = "none";
+      }
+      var bi = el._bi;
+      function poe(k, h) { if (bi.html[k] === h) return; bi.html[k] = h; bi.vaos[k].innerHTML = h; }
+      poe("cab", '<div class="bp-marca">' + (global.IconesBim ? global.IconesBim.marca(30) : ico("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
+          "<p>Abra um projeto ou comece um novo. O modelo só entra na tela quando você escolher.</p></div>" +
           (comoProj ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + esc(obraNome(g._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
           (cenaCheia ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +
           /* PRANCHA VIVA à vista na tela inicial (23/10/2026): a folha que abre o 3D no ponto tocado */
-          (global.PranchaVivaUI && cenaCheia ? '<button type="button" class="bp-mini bp-mini-pri" data-bp="pviva" title="As pranchas do projeto aberto: toque num ponto e o 3D abre ali">' + ico("prancha", 14) + "Prancha Viva</button>" : "") + "</div>" +
-        /* CASA DE REFERÊNCIA (04/12/2026): o PRIMEIRO cartão — a casa de dois pavimentos com as pranchas de todas as disciplinas, numa obra de exemplo */
-        '<section class="bp-sec bp-ref" data-bp-referencia><h3>Projeto de referência</h3>' +
+          (global.PranchaVivaUI && cenaCheia ? '<button type="button" class="bp-mini bp-mini-pri" data-bp="pviva" title="As pranchas do projeto aberto: toque num ponto e o 3D abre ali">' + ico("prancha", 14) + "Prancha Viva</button>" : ""));
+      var recentes = '<section class="bp-sec" data-bp-recentes><h3>Projetos recentes</h3>' + this._htmlRecentes(rec, srv) + "</section>";
+      /* CASA DE REFERÊNCIA (04/12/2026): a casa de dois pavimentos com as pranchas de todas as disciplinas, numa obra de exemplo.
+         Quem ainda não tem projeto a vê primeiro; quem tem, vê os dele */
+      var exemplos = '<section class="bp-sec bp-ref" data-bp-referencia><h3>Projeto de referência</h3>' +
           '<button type="button" class="bp-bt bp-ex bp-ref-card" data-bp="referencia" title="Abre a casa de referência numa obra de exemplo, separada das suas obras">' +
-            "<b>" + ico("obra", 16) + "Residência contemporânea — dois pavimentos</b>" +
-            "<span>Arquitetura completa, estrutura em concreto, hidrossanitário, elétrica, climatização e orçamento pelo modelo, com as pranchas de cada disciplina prontas e as folhas ligadas ao 3D. Abre numa obra de exemplo, separada das suas.</span></button>" +
+            '<img class="bi-foto" src="img/inicio/casa-referencia.webp" alt="Fachada da casa de referência" width="760" height="380" loading="lazy">' +
+            "<b>Residência contemporânea, dois pavimentos</b>" +
+            "<span>Arquitetura, estrutura, hidráulica, elétrica, climatização, orçamento e as pranchas prontas, ligadas ao 3D.</span></button>" +
         "</section>" +
-        '<div class="bp-acoes">' +
-          '<button type="button" class="bp-bt bp-pri" data-bp="novo"><b>' + ico("obra", 16) + "Novo projeto</b><span>Nome do arquivo, obra, níveis, pé-direito e paredes</span></button>" +
-          '<button type="button" class="bp-bt" data-bp="abrir-sistema"><b>' + ico("abrir", 16) + "Abrir projeto do sistema</b><span>Os projetos guardados neste aparelho</span></button>" +
-          '<button type="button" class="bp-bt" data-bp="abrir-computador"><b>' + ico("pasta", 16) + "Abrir projeto do computador</b><span>Um arquivo .opbim" + (srv && srv.pasta ? " — " + esc(srv.pasta) : "") + "</span></button>" +
-          /* ÁREA DE TESTE (14/10/2026, pedido do Rogério): abrir o BIM sem criar obra nem projeto, para experimentar */
-          '<button type="button" class="bp-bt" data-bp="teste"><b>' + ico("editar", 16) + "Área de teste</b><span>O BIM vazio, sem obra: experimente as ferramentas — nada entra em obra nenhuma</span></button>" +
-        "</div>" +
         /* PROJETO EXEMPLO COMPLETO (25/10/2026): uma casa feita pelos comandos do sistema, com todas as disciplinas — abre numa
            obra de EXEMPLO (nunca na de um cliente); "Mostrar ao cliente" abre direto na Prancha Viva */
         '<section class="bp-sec bp-exemplo" data-bp-exemplo><h3>Projeto exemplo completo</h3><div class="bp-exemplo-linha">' +
           '<button type="button" class="bp-bt bp-ex" data-bp="exemplo" title="Abre o exemplo numa obra de exemplo, separada das suas obras">' +
-            "<b>" + ico("obra", 16) + "Casa térrea 3 quartos — todas as disciplinas</b>" +
-            "<span>Arquitetura, estrutura em concreto, aço e madeira, hidrossanitário, elétrica, mobiliário, terreno e orçamento 100 % — tudo feito pelos comandos do OrçaPRO. Abre numa obra de exemplo, separada das suas.</span></button>" +
+            "<b>" + ico("obra", 16) + "Casa térrea, 3 quartos</b>" +
+            "<span>Todas as disciplinas, terreno e orçamento 100 %, feitos pelos comandos do programa.</span></button>" +
           '<button type="button" class="bp-mini bp-mini-pri" data-bp="exemplo-cliente" title="Abre o exemplo e as pranchas dele na Prancha Viva: toque num ponto da folha e o 3D abre ali">' + ico("prancha", 14) + "Mostrar ao cliente</button>" +
-        "</div></section>" +
-        /* TEMPLATE DE INÍCIO (20/10/2026): começar do zero já pela disciplina — o cartão abre o Novo projeto com ele marcado */
-        (global.BimTplInicio ? '<section class="bp-sec bp-tpls" data-bp-tpls><h3>Começar do zero com um template</h3><div class="bp-tpl-grade">' +
+        "</div></section>";
+      poe("esq", rec.length ? recentes + exemplos : exemplos + recentes);
+      poe("acoes", '<div class="bp-acoes">' +
+          '<button type="button" class="bp-bt bp-pri" data-bp="novo"><b>' + ico("obra", 16) + "Novo projeto</b><span>Nome, obra, níveis e paredes</span></button>" +
+          '<button type="button" class="bp-bt" data-bp="abrir-sistema"><b>' + ico("abrir", 16) + "Abrir projeto do sistema</b><span>Guardados neste aparelho</span></button>" +
+          '<button type="button" class="bp-bt" data-bp="abrir-computador"' + (srv && srv.pasta ? ' title="' + esc(srv.pasta) + '"' : "") + "><b>" + ico("pasta", 16) + "Abrir projeto do computador</b><span>Um arquivo .opbim</span></button>" +
+          /* ÁREA DE TESTE (14/10/2026, pedido do Rogério): abrir o BIM sem criar obra nem projeto, para experimentar */
+          '<button type="button" class="bp-bt" data-bp="teste"><b>' + ico("editar", 16) + "Área de teste</b><span>O BIM vazio, sem obra, para experimentar</span></button>" +
+        "</div>");
+      /* TEMPLATE DE INÍCIO (20/10/2026): começar do zero já pela disciplina — o cartão abre o Novo projeto com ele marcado */
+      poe("tpls", global.BimTplInicio ? '<section class="bp-sec bp-tpls" data-bp-tpls><h3>Começar do zero com um template</h3><div class="bp-tpl-grade">' +
           global.BimTplInicio.grupos().map(function (gr) {
             return '<button type="button" class="bp-tpl" data-bp="tpl" data-id="' + esc(gr.id) + '" title="' + esc(gr.descricao) + '">' + ico(gr.icone, 18) +
               "<b>" + esc(gr.nome) + "</b><span>" + esc(gr.sub) + "</span></button>";
-          }).join("") + '</div><p class="bp-sub" style="margin:8px 0 0">Níveis, vistas (plantas, cortes, elevações e 3D), penas e prancha do padrão RA prontos; o projeto abre na planta baixa.</p></section>' : "") +
-        '<div class="bp-colunas">' +
-          '<section class="bp-sec" data-bp-recentes><h3>Projetos recentes</h3>' + this._htmlRecentes(rec, srv) + "</section>" +
-          '<section class="bp-sec" data-bp-modelos><h3>Modelos IFC salvos na obra</h3>' + this._htmlModelos() + "</section>" +
-        "</div>" +
-        '<p class="bp-rodape">Arraste para cá um projeto .opbim (abre o projeto) ou um modelo .ifc (abre sem projeto).</p>' +
-      "</div>";
-      el.innerHTML = h;
+          }).join("") + '</div><p class="bp-sub" style="margin:8px 0 0">Níveis, vistas, penas e prancha do padrão RA já prontos.</p></section>' : "");
+      poe("dir", global.BimInicio ? global.BimInicio.htmlDireita(new Date()) : "");
+      poe("pe", '<section class="bp-sec" data-bp-modelos><h3>Modelos IFC salvos na obra</h3>' + this._htmlModelos() + "</section>" +
+        '<p class="bp-rodape">Arraste para cá um projeto .opbim (abre o projeto) ou um modelo .ifc (abre sem projeto).</p>');
+      if (bi.palco) bi.palco.tocar();
+      this._porFotos(rec);
+    },
+    /* ==================================================== A FOTO ISOMÉTRICA DO PROJETO (26/12/2026, pedido 164)
+       Sai da própria cena, em 640 px, quando o projeto é gravado e depois que ele abre; mora no banco do aparelho, fora do .opbim. */
+    _chaveFoto: function (id) { return "foto:" + P().chaveIdb(emp(), id); },
+    _fotografar: function (id) {
+      var b = B(), r = null, c = null;
+      try {
+        if (!id || !this._proj || this._proj.id !== id || !global.Idb || !b || !b.fotoIso || !b.edificacao) return false;
+        r = b.edificacao(); c = r && r.caixa; if (!c) return false;
+        var a = 35 * Math.PI / 180, e = 30 * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(e), se = Math.sin(e), us = [], vs = [], mg = 0.4;
+        var Rr = [ca, 0, -sa], U = [-se * sa, ce, -se * ca], V = [ce * sa, se, ce * ca], mn = [c.min[0] - mg, c.min[1] - mg, c.min[2] - mg], mx = [c.max[0] + mg, c.max[1] + mg, c.max[2] + mg];
+        [mn[0], mx[0]].forEach(function (x) { [mn[1], mx[1]].forEach(function (y) { [mn[2], mx[2]].forEach(function (z) { us.push(Rr[0] * x + Rr[2] * z); vs.push(-(U[0] * x + U[1] * y + U[2] * z)); }); }); });
+        var u0 = Math.min.apply(null, us), u1 = Math.max.apply(null, us), v0 = Math.min.apply(null, vs), v1 = Math.max.apply(null, vs), falta = ((u1 - u0) - 2 * (v1 - v0)) / 2;
+        if (falta > 0) { v0 -= falta / 2; v1 += falta / 2; } else { u0 += falta; u1 -= falta; }          /* sempre 2:1, o quadro do cartão */
+        var T = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+        var f = b.fotoIso({ R: Rr, U: U, V: V, T: T, uT: Rr[0] * T[0] + Rr[2] * T[2], vT: -(U[0] * T[0] + U[1] * T[1] + U[2] * T[2]), u0: u0, u1: u1, v0: v0, v1: v1, min: mn, max: mx, largura: 640, instalacoes: false });
+        if (!f || !f.ok || !f.url) return false;
+        this._fotos = this._fotos || {}; this._fotos[id] = f.url;
+        global.Idb.set(this._chaveFoto(id), f.url)["catch"](function () {});
+        return true;
+      } catch (e1) { return false; }       /* a foto é enfeite: nunca atrapalha salvar nem abrir */
+    },
+    _porFotos: function (rec) {
+      var self = this, el = this._inicio; if (!el || !global.Idb) return;
+      this._fotos = this._fotos || {};
+      function poe(id, url) { [].forEach.call(el.querySelectorAll("[data-bi-foto]"), function (q) { if (q.getAttribute("data-bi-foto") === String(id) && !q.querySelector("img")) { var im = document.createElement("img"); im.alt = ""; im.src = url; q.innerHTML = ""; q.appendChild(im); q.classList.add("bi-com-foto"); } }); }
+      rec.slice(0, 12).forEach(function (r) {
+        if (self._fotos[r.id]) { poe(r.id, self._fotos[r.id]); return; }
+        global.Idb.get(self._chaveFoto(r.id)).then(function (u) { if (u && /^data:image\//.test(u)) { self._fotos[r.id] = u; poe(r.id, u); } }, function () {});
+      });
     },
     _htmlRecentes: function (rec, srv) {
       if (!rec.length) return '<p class="bp-vazio">Nenhum projeto ainda. O que você salvar aparece aqui, com a obra e a data.</p>';
@@ -1718,7 +1763,7 @@
           chips.push('<span class="bp-chip' + (velho ? " bp-velho" : "") + '" title="' + esc(e.caminho || e.computador) + '">' + (velho ? "Computador (cópia de " + esc(quando(e.computadorEm)) + ")" : "Computador") + "</span>");
         }
         if (e.baixado) chips.push('<span class="bp-chip" title="Versão online: o .opbim foi baixado para a pasta Downloads">Baixado (.opbim)</span>');
-        return '<tr data-bp-proj="' + esc(e.id) + '"><td><b class="bp-nome">' + esc(e.nome) + '</b><div class="bp-sub">obra ' + esc(e.obraNome || obraNome(e.obraId) || "—") + "</div></td>" +
+        return '<tr data-bp-proj="' + esc(e.id) + '"><td class="bi-td-foto"><button type="button" class="bi-foto-bt" data-bp="abrir-recente" data-id="' + esc(e.id) + '" data-bi-foto="' + esc(e.id) + '" tabindex="-1" aria-hidden="true">' + ico("obra", 26) + '</button></td><td class="bi-td-nome"><b class="bp-nome">' + esc(e.nome) + '</b><div class="bp-sub">obra ' + esc(e.obraNome || obraNome(e.obraId) || "—") + "</div></td>" +
           '<td class="bp-quando">' + esc(quando(e.salvoEm)) + "</td>" +
           '<td class="bp-onde">' + (chips.join("") || '<span class="bp-sub">—</span>') + "</td>" +
           '<td class="bp-acoes-linha"><button type="button" class="bp-mini bp-mini-pri" data-bp="abrir-recente" data-id="' + esc(e.id) + '">Abrir</button>' +

@@ -44,6 +44,7 @@
     /* o meio bloco SERRADO do cerâmico sem meio bloco é a amarração normal, não "fora de modulação" */
     if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado";
     if (p.papel === "meio-cortado") return "meio";
+    if (p.papel === "canaleta-j") return "canaleta-j";   /* a J não se mistura com a U: é outra peça no quadro e no desenho */
     if (/canaleta/.test(p.papel)) return "canaleta";
     return p.papel;
   }
@@ -58,14 +59,16 @@
   }
 
   /* parede = a caixa do modelo (cx, cz, rotY); paginacao = o retorno de AlvAssentamento.paginar
-     (x ao longo do eixo, 0 = ponta inicial); opts = { fiada: 1|2, wN: deslocamento do núcleo na espessura } */
+     (x ao longo do eixo, 0 = ponta inicial); opts = { fiada: 1|2|"respaldo", wN: deslocamento do núcleo na espessura }.
+     "respaldo" é a última fiada (a cinta): é nela que aparece a canaleta J, com o traço da aba baixa do lado da laje. */
   function planta(parede, paginacao, opts) {
     opts = opts || {};
     var U = dep("AlvUnidades", "./alvunidades.js");
-    var fiada = opts.fiada === 2 ? 2 : 1, out = { id: String((parede && parede.id) || ""), fiada: fiada, blocos: [], fundos: [] };
+    var resp = opts.fiada === "respaldo", fiada = resp ? "respaldo" : (opts.fiada === 2 ? 2 : 1), out = { id: String((parede && parede.id) || ""), fiada: fiada, blocos: [], fundos: [] };
     if (!U || !parede || !paginacao || !paginacao.ok) return out;
     var co = Math.cos(num(parede.rotY, 0)), si = Math.sin(num(parede.rotY, 0)), cx = num(parede.cx, 0), cz = num(parede.cz, 0);
-    var meio = num(paginacao.L, 0) / 2, wN = num(opts.wN, 0), k = fiada - 1, l = num(paginacao.espessura, 0);
+    var meio = num(paginacao.L, 0) / 2, wN = num(opts.wN, 0), l = num(paginacao.espessura, 0);
+    var k = resp ? (paginacao.pecas || []).reduce(function (m, p) { return Math.max(m, p.k); }, 0) : fiada - 1;
     function mundo(x, z) { var u = x - meio, w = wN + z; return [r5(cx + u * co + w * si), r5(cz - u * si + w * co)]; }
     function poli(pts) { return pts.map(function (q) { return mundo(q[0], q[1]); }); }
     (paginacao.argamassa || []).forEach(function (f) {
@@ -86,7 +89,8 @@
       });
       var junc = (opts.ini && p.x <= 0.2) || (opts.fim && p.x + p.c >= num(paginacao.L, 0) - 0.2);
       out.blocos.push({ u: p.u, tipo: tipoDe(p), c: p.c, l: p.l, a: u.a, x: p.x, amarra: !!junc,
-                        pts: poli([[p.x, -p.l / 2], [p.x + p.c, -p.l / 2], [p.x + p.c, p.l / 2], [p.x, p.l / 2]]), alveolos: alv });
+                        pts: poli([[p.x, -p.l / 2], [p.x + p.c, -p.l / 2], [p.x + p.c, p.l / 2], [p.x, p.l / 2]]), alveolos: alv,
+                        aba: p.papel === "canaleta-j" && p.lado ? poli([[p.x, p.lado * p.l / 2], [p.x + p.c, p.lado * p.l / 2]]) : null });
     });
     return out;
   }
@@ -112,9 +116,10 @@
     "amarracao-t": { cor: "#2e9e52", op: 0.65, marca: "\\" },
     "compensador": { cor: "#8b4fc8", op: 0.75, marca: "/" },
     "cortado":     { cor: "#e0312b", op: 0.75, marca: "X" },
-    "canaleta":    { cor: "#0fa3a3", op: 0.50, marca: "" }
+    "canaleta":    { cor: "#0fa3a3", op: 0.50, marca: "" },
+    "canaleta-j":  { cor: "#c2185b", op: 0.45, marca: "" }
   };
-  var ORDEM = ["inteiro", "meio", "amarracao-l", "amarracao-t", "compensador", "canaleta", "cortado"];
+  var ORDEM = ["inteiro", "meio", "amarracao-l", "amarracao-t", "compensador", "canaleta", "canaleta-j", "cortado"];
   function nomePeca(tipo, c) {
     var n = String(Math.round(num(c, 0) * 100));
     if (tipo === "meio") return "Meio bloco " + n;
@@ -123,6 +128,7 @@
     if (tipo === "compensador") return "Compensador " + n + " (bolacha)";
     if (tipo === "cortado") return "Cortado";
     if (tipo === "canaleta") return "Canaleta " + n;
+    if (tipo === "canaleta-j") return "Canaleta J " + n;
     return "Bloco " + n;
   }
   /* as linhas da legenda: só o que aparece, com a contagem de cada fiada mostrada */

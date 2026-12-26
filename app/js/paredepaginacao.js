@@ -74,6 +74,9 @@
       /* a mesma cor por papel da planta (js/alvplanta.js CORES), por cima da cor do material */
       var AP = global.AlvPlanta, papel = AP ? AP.tipoDe(p) : "inteiro", cp = AP && papel !== "inteiro" ? AP.CORES[papel] : null;
       if (cp) out.push('<rect class="pp-papel" data-papel="' + papel + '" x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="' + h + '" fill="' + cp.cor + '" fill-opacity="' + cp.op + '"/>');
+      /* canaleta J: o traço é a aba baixa, onde a laje apoia */
+      var uj = p.papel === "canaleta-j" && AU() ? AU().unidade(p.u) : null;
+      if (uj) { var ya = Y(p.y + (uj.aBaixo || uj.a - 0.05)); out.push('<line class="pp-aba-j" x1="' + x0 + '" y1="' + ya + '" x2="' + r1(x0 + w) + '" y2="' + ya + '" stroke="#7a0f3c" stroke-width="1.6" stroke-dasharray="6 3"/>'); }
       if (p.corte) out.push('<rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="' + h + '" fill="url(#pp-corte)" opacity="0.55"/>');
       if (w > fs * 0.9 && h > fs * 0.9) out.push('<text class="pp-num" x="' + r1(x0 + w / 2) + '" y="' + r1(y0 + h / 2 + fs * 0.36) + '" font-size="' + fs + '" text-anchor="middle" fill="#2a2420">' + T.porPeca[i] + "</text>");
     });

@@ -525,7 +525,7 @@
   }
 
   /* TUDO, na ordem de pintura. `op`: {quadrante: o de antes, alvo: direção sob o mouse, px: corpo da letra, montagem/entrada/brilho:
-     o momento da abertura (Cena.quadro); sem eles sai o logo pronto} */
+     o momento da abertura (Cena.quadro); sem eles sai o logo pronto; nomes: o que escrever nos lados da base (a tela inicial põe a marca)} */
   function lista(v, op) {
     op = op || {};
     var L = new Lista(v), deCima = v.r[7] > 0, q = quadrante(v.r, op.quadrante), px = op.px || v.h * CORPO.base, al = op.alvo;
@@ -551,7 +551,7 @@
         k = LADOS[t]; f = FACES[k]; n = frente(v, f.n);
         if (!L.poli("base-" + k, [canto(f, -1, -1), canto(f, 1, -1), canto(f, 1, CHAO), canto(f, -1, CHAO)], f.n,
           { gr: L.grad(canto(f, -1, CHAO), canto(f, -1, -1), f.u, eAlvo(f.n) ? [[0, "#2f7fdc"], [1, "#1b57a3"]] : [[0, "#173c6d"], [1, "#0b1f3d"]]), a: 1 })) continue;
-        texto(L, "nome-" + k, NOMES[k], [f.n[0], (CHAO - 1) / 2, f.n[2]], f.u, f.v, px, "#ffffff", some(n, 0.14, 0.34));
+        texto(L, "nome-" + k, (op.nomes || NOMES)[k], [f.n[0], (CHAO - 1) / 2, f.n[2]], f.u, f.v, px, "#ffffff", some(n, 0.14, 0.34));
       }
       if (!deCima) {
         L.poli("fundo", [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]], Y_, { cor: eAlvo(Y_) ? "#1f61b0" : "#123059", a: 1 });

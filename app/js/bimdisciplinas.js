@@ -206,7 +206,7 @@
   def("infra", ["inf-cont-abrir"]);
   /* INF-14 (js/infponteui.js): pontes e pontilhões */
   def("infra", ["inf-ponte-abrir"]);
-  def(["civil", "estrutura"], ["piso", "editor", "graute", "alv-estrutural", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
+  def(["civil", "estrutura"], ["piso", "editor", "graute", "alv-estrutural", "alv-pecas", "alv-vergas", "alv-cinta", "alv-caderno", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
   /* WOOD FRAME (js/woodframeui.js): sem disciplina declarada ele valia em todas — inofensivo enquanto morava na Folhas (comum); na
      rodada 8 da interface (12/12/2026) foi para a Alvenaria (é sistema de vedação) e a aba Alvenaria passou a aparecer na Hidráulica
      e na Elétrica. A parede de madeira é da arquitetura, da estrutura e da carpintaria. */

@@ -24981,6 +24981,29 @@ return c;
 function areaPoli(p) { var s = 0; for (var i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j].x + p[i].x) * (p[j].z - p[i].z); return Math.abs(s) / 2; }
 var ALCANCE = 6, BEIRAL = 0.35;
 function temLaje(lajes, pav, x, z) { return lajes.some(function (l) { return l.pav === pav && arr(l.contorno).length >= 3 && dentro(l.contorno, x, z) && !arr(l.furos).some(function (f) { return dentro(f, x, z); }); }); }
+function lajeNoTopo(c, topo) { var f = num(c.cy, 0) - num(c.altura, 0) / 2; return Math.abs(f - topo) <= 0.35 || Math.abs(f + num(c.altura, 0) - topo) <= 0.05; }
+function contornoDaLaje(c) { return c.contorno && c.contorno.length >= 3 ? c.contorno.map(function (q) { return { x: num(q.x, 0), z: num(q.z, 0) }; }) : cantos(c); }
+function apoiosDaLaje(st, w) {
+var L = num(w && w.comprimento, 0), H = num(w && w.altura, 0), y0 = num(w && w.cy, 0) - H / 2, out = [];
+if (!(L > 0.05) || !(H > 0.05) || w.arco) return out;
+var lj = arr(st && st.caixas).filter(function (c) { return c && c.tipo === "laje" && lajeNoTopo(c, y0 + H); }).map(function (c) {
+var furos = arr(c.furos).map(function (f) { return Array.isArray(f) ? f : arr(f && f.pts); }).filter(function (f) { return f.length >= 3; });
+var f0 = num(c.cy, 0) - num(c.altura, 0) / 2 - y0;
+return { pav: 0, contorno: contornoDaLaje(c), furos: furos, base: r3(f0), topo: r3(f0 + num(c.altura, 0)) };
+});
+if (!lj.length) return out;
+var co = Math.cos(num(w.rotY, 0)), si = Math.sin(num(w.rotY, 0)), d = Math.max(0.3, num(w.espessura, 0.14) / 2 + 0.15);
+function doLado(s, sg) { var u = s - L / 2, x = num(w.cx, 0) + u * co + sg * d * si, z = num(w.cz, 0) - u * si + sg * d * co; return lj.filter(function (l) { return temLaje([l], 0, x, z); }); }
+var m = Math.min(0.25, L / 2), passo = 0.05, atual = null;
+for (var i = 0; i * passo < L - 1e-6; i++) {
+var s0 = i * passo, s1 = Math.min(L, s0 + passo), s = Math.min(Math.max((s0 + s1) / 2, m), L - m), a = doLado(s, 1), b = doLado(s, -1);
+var lado = a.length && !b.length ? 1 : (b.length && !a.length ? -1 : 0), l = lado ? (lado > 0 ? a : b)[0] : null;
+if (!lado) { atual = null; continue; }
+if (atual && atual.lado === lado && atual.base === l.base && atual.topo === l.topo) atual.x1 = r3(s1);
+else { atual = { x0: r3(s0), x1: r3(s1), lado: lado, base: l.base, topo: l.topo }; out.push(atual); }
+}
+return out;
+}
 function atravessa(poli, x, z, px, pz) {
 function lado(a, b, c, d, e, f) { return (c - a) * (f - b) - (d - b) * (e - a); }
 for (var i = 0, j = poli.length - 1; i < poli.length; j = i++) {
@@ -25396,13 +25419,13 @@ p.l.push(w); p.H = Math.max(p.H, w.H);
 var LJ = arr(st.caixas).filter(function (c) { return c && c.tipo === "laje"; }), pavs = [], pars = [], lajes = [];
 PV.forEach(function (p, i) {
 var topo = p.y0 + p.H, cob = i === PV.length - 1, prox = PV[i + 1], esp = prox ? prox.y0 - topo : 0, nv = arr(o.niveis).filter(function (n) { return Math.abs(num(n.cota, 1e9) - p.y0) < 0.4; })[0];
-var minhas = LJ.filter(function (c) { var f = num(c.cy, 0) - num(c.altura, 0) / 2; return Math.abs(f - topo) <= 0.35 || Math.abs(f + num(c.altura, 0) - topo) <= 0.05; }), eLaje = maxDe(minhas, function (c) { return num(c.altura, 0); }) || num(o.espLaje, 0.10);
+var minhas = LJ.filter(function (c) { return lajeNoTopo(c, topo); }), eLaje = maxDe(minhas, function (c) { return num(c.altura, 0); }) || num(o.espLaje, 0.10);
 if (!(esp > 0.02)) esp = eLaje;
 pavs.push({ id: "pav" + i, nome: (nv && nv.nome) || (i ? i + "º pavimento" : "Térreo"), altura: r3(p.H), espLaje: r3(esp), fbk: o.fbk ? o.fbk[i] : null, y0: p.y0, cobertura: cob });
 var qd = cob ? num(cg.qCob, CARGAS.cobertura) : num(cg.q, CARGAS[uso] || 1.5), extra = cob ? num(cg.telhado, CARGAS.telhado) : num(cg.revPiso, CARGAS.revPiso);
 function laje(ct, e, id, furos) { var xs = ct.map(function (q) { return q.x; }), zs = ct.map(function (q) { return q.z; }), dx = Math.max.apply(null, xs) - Math.min.apply(null, xs), dz = Math.max.apply(null, zs) - Math.min.apply(null, zs); lajes.push({ id: id, nome: String(id), pav: i, contorno: ct, furos: furos || [], esp: e, g: r3((num(cg.gLaje, 0) || e * CARGAS.concretoArmado) + extra), q: qd, tipo: o.lajeTipo === "unidirecional" ? "unidirecional" : "macica", dir: dx <= dz ? { x: 1, z: 0 } : { x: 0, z: 1 } }); }
 minhas.forEach(function (c) {
-var ct = c.contorno && c.contorno.length >= 3 ? c.contorno.map(function (q) { return { x: num(q.x, 0), z: num(q.z, 0) }; }) : cantos(c); laje(ct, num(c.altura, 0.1), c.id, arr(c.furos).filter(function (f) { return Array.isArray(f) && f.length >= 3; }));
+var ct = contornoDaLaje(c); laje(ct, num(c.altura, 0.1), c.id, arr(c.furos).filter(function (f) { return Array.isArray(f) && f.length >= 3; }));
 });
 if (!minhas.length && o.lajeAuto !== false) {
 var pt = []; p.l.forEach(function (w) { var f = eixoCaixa(w.c); pt.push(f.a, f.b); });
@@ -25451,7 +25474,7 @@ if (!out || n * b.a < out.area - 1e-9) out = { n: n, fi: b.fi, area: n * b.a, te
 });
 return out;
 }
-var AlvEstrutural = { calcular: calcular, doModelo: doModelo, CARGAS: CARGAS, reducaoEsbeltez: reducaoEsbeltez, viga: viga, cortanteViga: cortanteViga, fvkJunta: fvkJunta, ftkJunta: ftkJunta, secao: secao, repartirVento: repartirVento, desaprumo: desaprumo, escolherBloco: escolherBloco,
+var AlvEstrutural = { calcular: calcular, doModelo: doModelo, apoiosDaLaje: apoiosDaLaje, CARGAS: CARGAS, reducaoEsbeltez: reducaoEsbeltez, viga: viga, cortanteViga: cortanteViga, fvkJunta: fvkJunta, ftkJunta: ftkJunta, secao: secao, repartirVento: repartirVento, desaprumo: desaprumo, escolherBloco: escolherBloco,
 cargasDasLajes: function (lajes, paredes, op) { return cargasDasLajes(lajes, arr(paredes).map(function (w) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); o.E = eixoDe(w); return o; }), op); },
 esforcos: esforcos, estriboMinimo: estriboMinimo, estriboPara: estriboPara, grauteParede: grauteParede, grauteCinta: grauteCinta, direcoesDe: function (paredes) { return direcoesDe(arr(paredes).map(function (w) { return { E: eixoDe(w) }; })); },
 barrasPara: barrasPara, coefJ: coefJ, classes: classes, FONTE: FONTE, TABELAS: { FVK: FVK, FTK: FTK, JUNTA: JUNTA, PSI0: PSI0, PESO: PESO, CONCRETO: CONCRETO, CERAMICO: CERAMICO }, FYD: FYD };
@@ -25588,11 +25611,12 @@ if (!m || !m.entrada) { out.avisos.push("Nenhuma parede marcada como alvenaria e
 var nomeDe = m.paredes;
 out.pavs = m.entrada.pavimentos.map(function (p, i) {
 var cx = arr(st.caixas).filter(function (c) { return nomeDe[c.id] && nomeDe[c.id].pav === i; }).map(function (c) { var k = {}; Object.keys(c).forEach(function (q) { k[q] = c[q]; }); k.alvFamilia = nomeDe[c.id].familia || o.familia; return k; });
-var L = A3.paredesDoEstado({ caixas: cx }, vaos || {}, true, frame, mundo), G = BG.calcular({ caixas: cx }, vaos || {}).paredes;
+var lajes = arr(st.caixas).filter(function (c) { return c && c.tipo === "laje"; });
+var L = A3.paredesDoEstado({ caixas: cx.concat(lajes) }, vaos || {}, true, frame, mundo), G = BG.calcular({ caixas: cx }, vaos || {}).paredes;
 var ws = L.map(function (w) {
 var pag = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null); if (!pag || !pag.ok) { out.avisos.push("Parede " + nomeDe[w.id].nome + ": " + ((pag && pag.motivo) || "não paginou") + "."); return null; }
 pag.avisos.forEach(function (a) { out.avisos.push("Parede " + nomeDe[w.id].nome + ", " + p.nome + ": " + a); });
-return { id: w.id, nome: nomeDe[w.id].nome, c: w.c, f: w.f, familia: w.fam, l: w.l, entrada: w.entrada, pag: pag, f1: P.planta(w.c, pag, { fiada: 1 }), f2: P.planta(w.c, pag, { fiada: 2 }), g: G[w.id] || null };
+return { id: w.id, nome: nomeDe[w.id].nome, c: w.c, f: w.f, familia: w.fam, l: w.l, entrada: w.entrada, pag: pag, f1: P.planta(w.c, pag, { fiada: 1 }), f2: P.planta(w.c, pag, { fiada: 2 }), fr: P.planta(w.c, pag, { fiada: "respaldo" }), g: G[w.id] || null };
 }).filter(Boolean);
 var pts = P.pontosGraute(ws, G), tr = arr(o.resultado && o.resultado.trechos).filter(function (k) { return k.pav === i; });
 tr.forEach(function (k) {
@@ -25611,7 +25635,7 @@ out.ok = out.pavs.some(function (p) { return p.paredes.length > 0; });
 if (!out.ok) out.avisos.push("Nenhuma parede pôde ser paginada.");
 return out;
 }
-function tipoPeca(p) { if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
+function tipoPeca(p) { if (p.papel !== "meio-cortado" && p.corte && /comprimento/.test(p.corte)) return "cortado"; if (p.papel === "meio-cortado") return "meio"; if (p.papel === "canaleta-j") return "canaleta-j"; if (/canaleta/.test(p.papel)) return "canaleta"; return p.papel; }
 function cor(t) { var C = PL().CORES[t]; return C || PL().CORES.inteiro; }
 function quantidades(d) {
 var out = { pavs: [], total: { pecas: {}, area: 0, argamassa: 0, grauteV: 0, grauteH: 0, aco: {}, pontos: 0 } }, BG = dep("BimGraute", "./bimgraute.js"), UN = U();
@@ -25654,9 +25678,12 @@ return D.textoLivre(pf, s, h, j[2] - j[0] > w && D.procura([pf[0], pf[1] + 0.08 
 function caixa(D, x, y, w, h, fill, op, pena, tinta) { poli(D, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], fill, op, pena, tinta); }
 function marca(D, x, y, w, h, m) { if (!m) return; if (m === "/" || m === "X") D.linha(x, y + h, x + w, y, "MET-FINA"); if (m === "\\" || m === "X") D.linha(x, y, x + w, y + h, "MET-FINA"); }
 function ferro(D, x1, y1, x2, y2, pena) { D.traco([[x1, y1], [x2, y2]]); D.add('<line data-cam="MET-CONTRAVENTO" x1="' + n3(x1) + '" y1="' + n3(y1) + '" x2="' + n3(x2) + '" y2="' + n3(y2) + '" stroke="' + VERM + '" stroke-width="' + (pena || 0.5) + '"/>'); }
+var ABA = "#7a0f3c";
+function abaJ(D, x1, y1, x2, y2) { D.traco([[x1, y1], [x2, y2]]); D.add('<line data-cam="MET-SECUNDARIO" x1="' + n3(x1) + '" y1="' + n3(y1) + '" x2="' + n3(x2) + '" y2="' + n3(y2) + '" stroke="' + ABA + '" stroke-width="0.7"/>'); }
+function fiadaDe(w, fi) { return fi === 1 ? w.f1 : (fi === 2 ? w.f2 : w.fr); }
 function bola(D, x, y, r, c) { D.add('<circle data-cam="MET-CONTRAVENTO" cx="' + n3(x) + '" cy="' + n3(y) + '" r="' + n3(r) + '" fill="' + (c || VERM) + '"/>'); }
 function legendaCores(D, x, y, wmax, p, fiadas, extra) {
-var T = D.E.T, it = PL().legendaDe(p.paredes.map(function (w) { return fiadas === 1 ? { f1: w.f1 } : (fiadas === 2 ? { f2: w.f2 } : { f1: w.f1, f2: w.f2 }); })), h = T.nota, xx = x, yy = y;
+var T = D.E.T, it = PL().legendaDe(p.paredes.map(function (w) { return fiadas === 1 ? { f1: w.f1 } : (fiadas === 2 ? { f2: w.f2 } : (fiadas === "respaldo" ? { f1: w.fr } : { f1: w.f1, f2: w.f2 })); })), h = T.nota, xx = x, yy = y;
 D.texto(x, y, "LEGENDA", T.marca, { peso: 0.25 }); yy += 4;
 function item(w, fn) { if (xx + w > x + wmax) { xx = x; yy += 8; } fn(xx, yy); xx += w; }
 it.forEach(function (l) {
@@ -25668,21 +25695,21 @@ return yy + 6 - y;
 }
 function folhaFiada(c, p, fi) {
 var D = c.D, T = D.E.T, ar = c.geo.area, X = [], Z = [];
-p.paredes.forEach(function (w) { var F = fi === 1 ? w.f1 : w.f2; F.blocos.forEach(function (b) { b.pts.forEach(function (q) { X.push(q[0]); Z.push(q[1]); }); }); });
+p.paredes.forEach(function (w) { fiadaDe(w, fi).blocos.forEach(function (b) { b.pts.forEach(function (q) { X.push(q[0]); Z.push(q[1]); }); }); });
 var x0 = Math.min.apply(null, X), x1 = Math.max.apply(null, X), z0 = Math.min.apply(null, Z), z1 = Math.max.apply(null, Z), hl = 34, mg = 36, W = ar.w - 2 * mg, H = ar.h - 2 * mg - hl - 10;
 var gira = (z1 - z0) > (x1 - x0) * 1.15 && W > H, w0 = gira ? z1 - z0 : x1 - x0, h0 = gira ? x1 - x0 : z1 - z0;
 var es = ESCALAS.filter(function (e) { return w0 * 1000 / e <= W && h0 * 1000 / e <= H; })[0] || ESCALAS[ESCALAS.length - 1], k = 1000 / es;
 var ox = ar.x + mg + (W - w0 * k) / 2, oy = ar.y + 14 + mg + (H - h0 * k) / 2;
 function T2(q) { return gira ? [ox + (z1 - q[1]) * k, oy + (q[0] - x0) * k] : [ox + (q[0] - x0) * k, oy + (q[1] - z0) * k]; }
-AP().tituloVista(D, ar.x + 4, ar.y + 2, (fi === 1 ? "1ª FIADA (VALE PARA AS FIADAS ÍMPARES) - " : "2ª FIADA (VALE PARA AS FIADAS PARES) - ") + p.nome.toUpperCase(), "ESCALA 1:" + es);
+AP().tituloVista(D, ar.x + 4, ar.y + 2, (fi === 1 ? "1ª FIADA (VALE PARA AS FIADAS ÍMPARES) - " : (fi === 2 ? "2ª FIADA (VALE PARA AS FIADAS PARES) - " : "FIADA DE RESPALDO (CINTA EM CANALETA) - ")) + p.nome.toUpperCase(), "ESCALA 1:" + es);
 var cx = ox + w0 * k / 2, cy = oy + h0 * k / 2;
 p.paredes.forEach(function (w) {
-var F = fi === 1 ? w.f1 : w.f2;
+var F = fiadaDe(w, fi);
 F.fundos.forEach(function (q) { D.cheio(q.map(T2), "#d9d6cf"); });
 F.blocos.forEach(function (b) { var C = cor(b.tipo), P4 = b.pts.map(T2); D.cheio(P4, "#ffffff"); poli(D, P4, C.cor, C.op, 0.25); if (C.marca === "/" || C.marca === "X") D.linha(P4[0][0], P4[0][1], P4[2][0], P4[2][1], "MET-FINA"); if (C.marca === "X" || C.marca === "\\") D.linha(P4[1][0], P4[1][1], P4[3][0], P4[3][1], "MET-FINA"); b.alveolos.forEach(function (a) { poli(D, a.pts.map(T2), "#ffffff", 1, 0.13, null, true); }); });
 });
 p.pontos.forEach(function (q) { var P0 = T2([q.x, q.z]); poli(D, q.pts.map(T2), "#4a4a4a", 0.8, 0.13, null, true); bola(D, P0[0], P0[1], q.calculo ? 0.9 : 0.6); });
-var todos = []; p.paredes.forEach(function (w) { (fi === 1 ? w.f1 : w.f2).blocos.forEach(function (b) { todos.push(b.pts.map(T2)); }); });
+var todos = []; p.paredes.forEach(function (w) { fiadaDe(w, fi).blocos.forEach(function (b) { todos.push(b.pts.map(T2)); if (b.aba) { var q = b.aba.map(T2); abaJ(D, q[0][0], q[0][1], q[1][0], q[1][1]); } }); });
 if (fi === 1) p.pontos.forEach(function (q) {
 var w = p.paredes.filter(function (v) { return v.id === q.parede; })[0]; if (!w) return;
 var a = T2([q.x, q.z]), e1 = T2(mundo(w.f, 0, 0)), e2 = T2(mundo(w.f, 1, 0)), l = Math.sqrt((e2[0] - e1[0]) * (e2[0] - e1[0]) + (e2[1] - e1[1]) * (e2[1] - e1[1])), ux = (e2[0] - e1[0]) / l, uy = (e2[1] - e1[1]) / l, nx = -uy, ny = ux; if ((cx - a[0]) * nx + (cy - a[1]) * ny < 0) { nx = -nx; ny = -ny; }
@@ -25703,10 +25730,10 @@ var e = w._eixo, m = w.l / 2 * k, M = [(e.a[0] + e.b[0]) / 2 - e.nx * e.fora * (
 arr(w.entrada.vaos).forEach(function (v) { var s = (v.x0 + v.x1) / 2, h = 2.1, tx = (v.tipo === "porta" ? "P " : "J ") + cm(v.x1 - v.x0) + "x" + cm(v.y1 - v.y0) + (v.tipo === "porta" ? "" : "/" + cm(v.y0)); livreTx(D, [e.a[0] + e.ux * s * k - e.nx * e.fora * (m + 3.4), e.a[1] + e.uy * s * k - e.ny * e.fora * (m + 3.4)], tx, h, liv, { passo: 1, cor: "#1463C7" }); });
 });
 p.pontos.forEach(function (q) { if (!q.calculo) return; var P0 = T2([q.x, q.z]); livreTx(D, [P0[0] + 9, P0[1] + 9], q.rotulo.replace("φ", "Ø"), 2.5, liv, { passo: 1, cor: VERM }); });
-p.paredes.forEach(function (w) { var F = fi === 1 ? w.f1 : w.f2, e = w._eixo, m = w.l / 2 * k + 2.1; F.blocos.forEach(function (b) { if (b.tipo === "inteiro") return; var q = b.pts.map(T2), gx = (q[0][0] + q[2][0]) / 2, gy = (q[0][1] + q[2][1]) / 2, s = cm(b.c), h = 2.1, lt = AP().largTexto(s, h), vert = Math.abs(e.uy) > 0.7, px = gx - e.nx * e.fora * m, py = gy - e.ny * e.fora * m, bx = vert ? [px - h / 2, py - lt / 2, px + h / 2, py + lt / 2] : [px - lt / 2, py - h / 2, px + lt / 2, py + h / 2]; if (D.livre(bx, 0.15)) D.texto(px, py, s, h, { al: "C", meio: true, cor: "#1f7a3a", rot: vert ? -90 : 0 }); }); });
+p.paredes.forEach(function (w) { var F = fiadaDe(w, fi), e = w._eixo, m = w.l / 2 * k + 2.1; F.blocos.forEach(function (b) { if (b.tipo === "inteiro") return; if (b.tipo === "canaleta-j" && Math.abs(b.c - (U().unidade(b.u) || {}).c) < 0.001) return; var q = b.pts.map(T2), gx = (q[0][0] + q[2][0]) / 2, gy = (q[0][1] + q[2][1]) / 2, s = cm(b.c), h = 2.1, lt = AP().largTexto(s, h), vert = Math.abs(e.uy) > 0.7, px = gx - e.nx * e.fora * m, py = gy - e.ny * e.fora * m, bx = vert ? [px - h / 2, py - lt / 2, px + h / 2, py + lt / 2] : [px - lt / 2, py - h / 2, px + lt / 2, py + h / 2]; if (D.livre(bx, 0.15)) D.texto(px, py, s, h, { al: "C", meio: true, cor: "#1f7a3a", rot: vert ? -90 : 0 }); }); });
 legendaCores(D, ar.x + 4, ar.y + ar.h - hl, ar.w - 8, p, fi, [
 { t: "FURO COM GRAUTE E FERRO: " + p.pontos.length, d: function (a, b) { caixa(D, a + 2, b, 5, 5, "#4a4a4a", 0.8); bola(D, a + 4.5, b + 2.5, 0.7); } }
-].concat(fi === 1 ? [{ t: "BOCA DE VISITA 7,5 x 10 CM", d: function (a, b) { D.cheio([[a + 2, b + 4], [a + 7, b + 4], [a + 4.5, b + 1]], LAR); } }] : []).concat([{ t: "JANELA EM PROJEÇÃO", d: function (a, b) { D.poli([[a, b + 1], [a + 9, b + 1], [a + 9, b + 4], [a, b + 4]], "MET-OCULTA", true, ' stroke="#1463C7"'); } }]));
+].concat(fi === "respaldo" ? [{ t: "ABA BAIXA DA CANALETA J (LADO DA LAJE)", d: function (a, b) { abaJ(D, a, b + 2.5, a + 9, b + 2.5); } }] : []).concat(fi === 1 ? [{ t: "BOCA DE VISITA 7,5 x 10 CM", d: function (a, b) { D.cheio([[a + 2, b + 4], [a + 7, b + 4], [a + 4.5, b + 1]], LAR); } }] : []).concat([{ t: "JANELA EM PROJEÇÃO", d: function (a, b) { D.poli([[a, b + 1], [a + 9, b + 1], [a + 9, b + 4], [a, b + 4]], "MET-OCULTA", true, ' stroke="#1463C7"'); } }]));
 return { escala: "1:" + es };
 }
 function resumoPecas(w) {
@@ -25727,7 +25754,8 @@ var ps = w.pag.pecas.filter(function (b) { return Math.abs(b.y - f.y) < 0.02; })
 if (tl.ini && tl.ini.tipo && tl.ini.tipo !== "livre" && a > J + 0.03 - w.l / 2 && a < w.l) caixa(D, X(-w.l / 2), Y(f.y + f.a), (a - J + w.l / 2) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
 if (tl.fim && tl.fim.tipo && tl.fim.tipo !== "livre" && z < L + w.l / 2 - J - 0.03 && z > L - w.l) caixa(D, X(z + J), Y(f.y + f.a), (L + w.l / 2 - z - J) * k, f.a * k, "#c9c9c9", 0.7, 0.18);
 });
-w.pag.pecas.forEach(function (b) { var C = cor(tipoPeca(b)), a = X(b.x), t = Y(b.y + b.a), ww = b.c * k, hh = b.a * k; caixa(D, a, t, ww, hh, C.cor, C.op, 0.18); marca(D, a, t, ww, hh, C.marca); });
+w.pag.pecas.forEach(function (b) { var C = cor(tipoPeca(b)), a = X(b.x), t = Y(b.y + b.a), ww = b.c * k, hh = b.a * k; caixa(D, a, t, ww, hh, C.cor, C.op, 0.18); marca(D, a, t, ww, hh, C.marca);
+if (b.papel === "canaleta-j") { var uj = U().unidade(b.u), yb = Y(b.y + (uj.aBaixo || uj.a - 0.05)); abaJ(D, a, yb, a + ww, yb); } });
 w.pag.vergas.forEach(function (v) {
 var rv = v.tipo === "verga" ? vergaDe(d, p, w, v) : null, nf = rv && rv.fiadas > 1 ? rv.fiadas : 0;
 if (nf) { var tp = Math.min(H, v.y0 + 0.2 * nf); caixa(D, X(v.x0), Y(tp), (v.x1 - v.x0) * k, (tp - v.y0) * k, "#4a4a4a", 0.32, 0.35); }
@@ -25773,7 +25801,7 @@ pl.folhas[i].forEach(function (q) { elevacao(D, c.d, p, q.w, ar.x + 4 + q.x, ar.
 var y = ar.y + ar.h - 14, x = ar.x + 4, h = D.E.T.nota;
 [["#14233B", "FIADA ÍMPAR (IGUAL À 1ª)", function (a, b) { D.ponto(a + 4.5, b + 2.5, 1.8, "#14233B"); }], ["", "FIADA PAR (IGUAL À 2ª)", function (a, b) { D.circ(a + 4.5, b + 2.5, 1.8, "MET-FINA"); }],
 ["", "GRAUTE", function (a, b) { caixa(D, a + 2, b, 5, 5, "#4a4a4a", 0.32); }], ["", "FERRO", function (a, b) { ferro(D, a, b + 2.5, a + 9, b + 2.5); }], ["", "BOCA DE VISITA", function (a, b) { caixa(D, a + 3, b + 0.5, 3, 4, LAR, 0.9); }], ["", "PAREDE QUE ENTRA", function (a, b) { caixa(D, a, b, 9, 5, "#c9c9c9", 0.7); }]]
-.concat(Object.keys(PL().CORES).filter(function (t) { return p.paredes.some(function (w) { return w.pag.pecas.some(function (b) { return tipoPeca(b) === t; }); }); }).map(function (t) { var C = cor(t); return ["", { inteiro: "INTEIRO", meio: "MEIO", "amarracao-l": "CANTO", "amarracao-t": "AMARRAÇÃO EM T", compensador: "COMPENSADOR", cortado: "CORTADO", canaleta: "CANALETA COM GRAUTE" }[t] || t.toUpperCase(), function (a, b) { caixa(D, a, b, 9, 5, C.cor, C.op, 0.25); marca(D, a, b, 9, 5, C.marca); }]; }))
+.concat(Object.keys(PL().CORES).filter(function (t) { return p.paredes.some(function (w) { return w.pag.pecas.some(function (b) { return tipoPeca(b) === t; }); }); }).map(function (t) { var C = cor(t); return ["", { inteiro: "INTEIRO", meio: "MEIO", "amarracao-l": "CANTO", "amarracao-t": "AMARRAÇÃO EM T", compensador: "COMPENSADOR", cortado: "CORTADO", canaleta: "CANALETA COM GRAUTE", "canaleta-j": "CANALETA J (O TRAÇO É A ABA BAIXA, ONDE A LAJE APOIA)" }[t] || t.toUpperCase(), function (a, b) { caixa(D, a, b, 9, 5, C.cor, C.op, 0.25); marca(D, a, b, 9, 5, C.marca); }]; }))
 .forEach(function (e) { var w = 12 + AP().largTexto(e[1], h) + 6; if (x + w > ar.x + ar.w - 2) { x = ar.x + 4; y += 7.5; } e[2](x, y); D.texto(x + 11, y + 2.5, e[1], h, { meio: true }); x += w; });
 return { escala: "1:" + pl.es };
 }
@@ -25785,7 +25813,19 @@ cota: function (x1, y1, x2, y2, off, t) { var a = p(x1, y1), b = p(x2, y2); D.co
 conc: function (x, y, w, h) { var a = p(x, y + h); caixa(D, a[0], a[1], w * k, h * k, "#cfd4da", 1, 0.5); }, gr: function (x, y, w, h) { var a = p(x, y + h); caixa(D, a[0], a[1], w * k, h * k, "#4a4a4a", 0.45, 0.13); } };
 }
 function pilha(v, x, y, t, n, graute) { for (var i = 0; i < n; i++) { var b = y + i * 20; v.ret(x, b, t, 1, "#d9d6cf", 1, 0.1); v.ret(x, b + 1, 2.5, 19, "#9a9a9a", 0.45, 0.25); v.ret(x + t - 2.5, b + 1, 2.5, 19, "#9a9a9a", 0.45, 0.25); if (graute) v.gr(x + 2.5, b, t - 5, 20); } }
-function canaleta(v, x, y, t, j) { v.ret(x, y, t, 2.5, "#0fa3a3", 0.5, 0.25); v.ret(x, y + 2.5, 2.5, 16.5, "#0fa3a3", 0.5, 0.25); v.ret(x + t - 2.5, y + 2.5, 2.5, j ? 8.5 : 16.5, "#0fa3a3", 0.5, 0.25); v.gr(x + 2.5, y + 2.5, t - 5, 16.5); v.bola(x + 4.6, y + 5); v.bola(x + t - 4.6, y + 5); }
+function canaleta(v, x, y, t, j, alta, baixa) { var ha = (alta || 19) - 2.5, hb = (baixa || (j ? 11 : 19)) - 2.5; v.ret(x, y, t, 2.5, "#0fa3a3", 0.5, 0.25); v.ret(x, y + 2.5, 2.5, ha, "#0fa3a3", 0.5, 0.25); v.ret(x + t - 2.5, y + 2.5, 2.5, hb, "#0fa3a3", 0.5, 0.25); v.gr(x + 2.5, y + 2.5, t - 5, ha); v.bola(x + 4.6, y + 5); v.bola(x + t - 4.6, y + 5); }
+function jDoProjeto(d) {
+var out = null, semJ = false;
+arr(d.pavs).forEach(function (p) { p.paredes.forEach(function (w) {
+var ap = arr(w.entrada.apoios);
+if (ap.length && !w.pag.canaletaJ) semJ = true;
+if (out || !w.pag.canaletaJ) return;
+var b = w.pag.pecas.filter(function (q) { return q.papel === "canaleta-j"; })[0], u = b && U().unidade(b.u); if (!u) return;
+var a = ap.filter(function (q) { return q.lado === b.lado; })[0] || ap[0];
+out = { alta: Math.round(u.a * 100), baixa: Math.round((u.aBaixo || u.a - 0.05) * 100), laje: Math.round((a.base - b.y) * 1000) / 10, esp: Math.round((a.topo - a.base) * 1000) / 10 };
+}); });
+return { j: out, semJ: semJ };
+}
 function encontroDet(D, ox, oy, k100, fam, tipoT) {
 var A = dep("AlvAssentamento", "./alvassentamento.js"), A3 = dep("AlvAssentamento3D", "./alvassentamento3d.js"), pc = U().familia(fam).pecas, un = U().unidade(pc.inteiro), l = un.l, m = un.c + 0.01, pL = U().unidade(pc["amarracao-l"] || pc.inteiro), La = -l / 2 + pL.c + 2 * m, k = k100;
 var cx = tipoT ? [{ id: "a", cx: 0, cz: 0, L: La * 2, r: 0 }, { id: "b", cx: 0, cz: La / 2, L: La, r: -Math.PI / 2 }] : [{ id: "a", cx: La / 2, cz: 0, L: La, r: 0 }, { id: "b", cx: 0, cz: La / 2, L: La, r: -Math.PI / 2 }];
@@ -25814,8 +25854,9 @@ var v = V(D, x + 10, y + h - 52, 0.64), W = 120, a = 30, X0 = 45; for (var f = 0
 v.cota(X0 - a, 121, X0, 121, 5, "APOIO"); v.cota(X0, 121, X0 + W, 121, 5, "VÃO"); v.cota(X0 + W, 121, X0 + W + a, 121, 5, "APOIO"); var m = v.p(X0 + W / 2, 60); D.texto(m[0], m[1], "VÃO DA JANELA", 2.5, { al: "C" }); m = v.p(X0 + W / 2, 90); D.texto(m[0], m[1], "VERGA: VER QUADRO", 2.5, { al: "C" }); m = v.p(X0 + W / 2, 28); D.texto(m[0], m[1], "CONTRAVERGA: " + CONSTR, 2.5, { al: "C" });
 return ["Apoio de cada lado: 15 cm até 1,00 m de vão; 30 cm acima disso. Contraverga: 30 cm.", "Verga de duas fiadas ou mais: estribo de um ramo no passo do quadro, com gancho nas duas pontas.", "Escorar a verga até o graute ganhar resistência. Limpar e molhar a canaleta antes de encher."]; }],
 ["CINTA DE RESPALDO E LAJE (CORTE)", function (D, x, y, w, h) {
-var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, 41, t, true); v.conc(t - 2.5, 52, 48, 10); v.ret(0, 60, 2.5, 2, "#0fa3a3", 0.5, 0.2); v.gr(2.5, 57.5, t - 5, 4.5); v.fe(4, 54.5, t + 42, 54.5, 0.4); v.fe(4, 54.5, 4, 59, 0.4);
-v.ch(4.6, 46, t + 14, 34, ["CANALETA J NA BORDA", CONSTR + " CORRIDO"]); v.ch(t + 30, 57, t + 20, 70, ["LAJE APOIADA NO LADO BAIXO"]); return ["Parede interna: canaleta U. Parede de borda: canaleta J, com o lado alto servindo de forma da laje.", "O ferro da laje entra na cinta. A cinta fecha todas as paredes do pavimento."]; }],
+var pj = jDoProjeto(c.d), jj = pj.j || { alta: 19, baixa: 11, laje: 11, esp: 10 }, y0 = 41, ls = y0 + jj.laje;
+var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, y0, t, true, jj.alta, jj.baixa); v.conc(t - 2.5, ls, 48, jj.esp); v.fe(4, ls + 2.5, t + 42, ls + 2.5, 0.4); v.fe(4, ls + 2.5, 4, ls + 7, 0.4);
+v.ch(4.6, y0 + 5, t + 14, 34, ["CANALETA J " + t + "×" + jj.alta + "/" + jj.baixa + " NA BORDA", CONSTR + " CORRIDO"]); v.ch(t + 30, ls + jj.esp / 2, t + 20, Math.max(70, y0 + jj.alta + 8), ["LAJE DE " + String(jj.esp).replace(".", ",") + " CM NO LADO BAIXO"]); return ["Parede interna: canaleta U. Parede de borda: canaleta J, com o lado alto servindo de forma da laje.", "O ferro da laje entra na cinta. A cinta fecha todas as paredes do pavimento."].concat(pj.semJ ? ["ATENÇÃO: há parede de borda sem canaleta J que feche a altura desta laje: conferir o arremate (ver avisos)."] : []); }],
 ["LAJE DE COBERTURA: APOIO DESLIZANTE", function (D, x, y, w, h) {
 var v = V(D, x + 16, y + h - 34, 1.55); pilha(v, 0, 0, t, 2, false); v.ret(0, 40, t, 1, "#d9d6cf", 1, 0.1); canaleta(v, 0, 41, t, false); v.ret(0, 60, t, 1, "#111", 1, 0.1); v.conc(0, 61, 52, 10); v.ch(3, 60.5, t + 14, 48, ["DUAS CAMADAS DE MANTA", "OU TIRA DE NEOPRENE"]); v.ch(t + 24, 66, t + 16, 77, ["LAJE SEM FERRO NA CINTA"]);
 return ["Só no último pavimento: a laje dilata com o sol e desliza sobre a cinta, sem trincar a parede.", "Isolar e ventilar a cobertura. No revestimento, deixar friso na linha da laje."]; }],
@@ -25899,6 +25940,7 @@ if (!A || !P) return { ok: false, folhas: [], avisos: ["O motor de pranchas não
 var E = A.estilo(op.padrao), geo = P.geometria("A1", "paisagem", "RA"), ps = d.pavs.filter(function (p) { return p.paredes.length; }), q = quantidades(d), defs = [], c0 = { d: d, q: q, geo: geo, avisos: avisos, fam: ps[0].paredes[0].familia, parcial: !!(d.entrada.opcoes && d.entrada.opcoes.argamassa === "parcial") };
 ps.forEach(function (p) {
 defs.push({ id: "f1-" + p.i, titulo: "1ª FIADA - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, 1); } }); defs.push({ id: "f2-" + p.i, titulo: "2ª FIADA - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, 2); } });
+if (p.paredes.some(function (w) { return w.pag.canaletaJ; })) defs.push({ id: "fr-" + p.i, titulo: "FIADA DE RESPALDO - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaFiada(c, p, "respaldo"); } });
 var pl = planejarElev(c0, p); pl.folhas.forEach(function (f, i) { defs.push({ id: "el-" + p.i + "-" + i, titulo: "ELEVAÇÕES - " + p.nome.toUpperCase(), p: p, fn: function (c) { return folhaElev(c, p, pl, i); } }); });
 });
 defs.push({ id: "det", titulo: "DETALHES DE MONTAGEM", fn: folhaDetalhes }); defs.push({ id: "quadros", titulo: "QUADROS DE MATERIAIS", fn: folhaQuadros }); if (d.resultado && arr(d.resultado.trechos).length) defs.push({ id: "cargas", titulo: "CARGAS NA BASE", fn: folhaCargas });
@@ -26059,6 +26101,123 @@ try { var u = URL.createObjectURL(new Blob([dados], { type: mime })), a = docume
 };
 global.AlvEstruturalUI = UIA;
 if (typeof module !== "undefined" && module.exports) module.exports = UIA;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/alvmodulo.js ==== */
+try {
+(function (global) {
+"use strict";
+function arr(v) { return Array.isArray(v) ? v : []; }
+function num(v, d) { var n = Number(v); return isFinite(n) ? n : (d || 0); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function fmt(v, c) { var n = Number(v); return isFinite(n) ? n.toFixed(c == null ? 2 : c).replace(".", ",") : "-"; }
+function toast(t, k, ms) { try { if (global.UI && UI.toast) UI.toast(t, k || "info", ms); } catch (e) {} }
+function estado() { var b = global.BIM, s = b && b.editarEstado ? b.editarEstado() : null; return s ? s.estado : { caixas: [] }; }
+function vaosDe(st) { var b = global.BIM; try { return global.BimEdit && b && b.familiaAvaliar ? BimEdit.vaosDasParedes(st, function (f, t, i) { return b.familiaAvaliar(f, t, i); }) : {}; } catch (e) { return {}; } }
+var FILTRO_PECAS = /^ra-alv-/;
+function levantar(st, vaos, frameDe, aMundo) {
+var A = global.AlvAssentamento, A3 = global.AlvAssentamento3D, U = global.AlvUnidades, out = { paredes: [], marcadas: 0, total: 0, graute: { verga: 0, contraverga: 0, cinta: 0 } };
+if (!A || !A3 || !U || !frameDe || !aMundo) return out;
+var L = A3.paredesDoEstado(st, vaos || {}, true, frameDe, aMundo);
+var nomes = {}, fora = 0; try { var mod = global.AlvEstrutural && AlvEstrutural.doModelo(st, vaos || {}, {}); nomes = (mod && mod.paredes) || {}; } catch (e) {}
+arr(L).forEach(function (w) {
+var F = U.familia(w.fam); if (!F || F.funcao !== "estrutural") return;
+var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null);
+var p = { id: w.id, nome: nomes[w.id] ? nomes[w.id].nome : "não marcada " + (++fora), familia: F.rotulo || w.fam, marcada: !!(w.c && w.c.graute && w.c.graute.ativo), L: w.entrada.L, ok: !!(r && r.ok), motivo: (r && r.motivo) || "", vergas: [], lajeNoTopo: arr(w.entrada.apoios).length > 0, mU: 0, mJ: 0, canaletaJ: null, avisos: arr(r && r.avisos).slice() };
+out.total++; if (p.marcada) out.marcadas++;
+if (p.ok) {
+arr(r.vergas).forEach(function (v) {
+var vao = arr(w.entrada.vaos)[v.vao] || {};
+p.vergas.push({ tipo: v.tipo, vao: vao.tipo || "vão", largura: num(vao.x1) - num(vao.x0), comprimento: v.comprimento, apoio: v.apoio, modo: v.modo, viga: !!v.viga, fonte: typeof v.fonte === "string" ? v.fonte : "" });
+});
+arr(r.pecas).forEach(function (x) { if (!x.cinta) return; if (x.papel === "canaleta-j") p.mJ += num(x.c); else p.mU += num(x.c); });
+p.canaletaJ = r.canaletaJ || null;
+var g = r.grauteM3Por || {}; out.graute.verga += num(g.verga); out.graute.contraverga += num(g.contraverga); out.graute.cinta += num(g.cinta);
+}
+out.paredes.push(p);
+});
+return out;
+}
+function cabeca(d) {
+if (!d.total) return '<p data-alvmod="vazio"><b>Nenhuma parede de bloco estrutural no modelo.</b> Desenhe a parede em Arquitetura › Parede e escolha um tipo dos grupos "Bloco de concreto estrutural" (ou cerâmico estrutural).</p>';
+return '<p class="muted" style="margin:0 0 8px">' + d.total + " parede(s) de bloco estrutural; " + d.marcadas + " marcada(s) para o cálculo e o caderno (botão Paredes e graute).</p>";
+}
+function htmlVergas(d) {
+var h = cabeca(d); if (!d.total) return h;
+var linhas = [];
+d.paredes.forEach(function (p) {
+p.vergas.forEach(function (v) {
+linhas.push("<tr><td>" + esc(p.nome) + "</td><td>" + esc(v.vao) + " de " + fmt(v.largura) + " m</td><td>" + (v.tipo === "verga" ? "Verga" : "Contraverga") + '</td><td class="n">' + fmt(v.comprimento) + '</td><td class="n">' + fmt(v.apoio * 100, 0) + "</td><td>" + (v.viga ? "Vão grande: é viga, calcule" : v.modo === "canaleta" ? "Canaleta grauteada" : "Pré-moldada") + "</td></tr>");
+});
+});
+if (!linhas.length) return h + '<p data-alvmod="sem-vaos">Essas paredes não têm porta nem janela: não há verga nem contraverga.</p>';
+h += '<p class="muted" style="margin:0 0 8px">Saem sozinhas sobre e sob cada vão, na elevação, no 3D e no caderno.</p>';
+h += '<div style="max-height:46vh;overflow:auto"><table class="tbl" data-alvmod="vergas"><thead><tr><th>Parede</th><th>Vão</th><th>Elemento</th><th class="n">Comprimento (m)</th><th class="n">Apoio (cm)</th><th>Como sai</th></tr></thead><tbody>' + linhas.join("") + "</tbody></table></div>";
+h += "<p>Graute das canaletas: verga " + fmt(d.graute.verga, 3) + " m³; contraverga " + fmt(d.graute.contraverga, 3) + " m³. O ferro e a verificação saem em Calcular alvenaria.</p>";
+return h;
+}
+function htmlCinta(d) {
+var h = cabeca(d); if (!d.total) return h;
+h += '<p class="muted" style="margin:0 0 8px">A última fiada é a cinta, toda em canaleta grauteada. Laje de um lado só no topo (parede de borda): canaleta J, aba alta para fora. Laje dos dois lados ou sem laje: canaleta U. A laje lida é a do modelo.</p>';
+h += '<div style="max-height:46vh;overflow:auto"><table class="tbl" data-alvmod="cinta"><thead><tr><th>Parede</th><th>Bloco</th><th>Laje no topo</th><th class="n">Canaleta J (m)</th><th>Peça J</th><th class="n">Canaleta U (m)</th></tr></thead><tbody>';
+d.paredes.forEach(function (p) {
+h += "<tr><td>" + esc(p.nome) + "</td><td>" + esc(p.familia) + "</td><td>" + (p.lajeNoTopo ? "De um lado (borda)" : "Não é borda") + '</td><td class="n">' + fmt(p.mJ) + "</td><td>" + (p.canaletaJ ? esc(p.canaletaJ.nome) : "-") + '</td><td class="n">' + fmt(p.mU) + "</td></tr>";
+});
+h += "</tbody></table></div>";
+var av = [];
+d.paredes.forEach(function (p) { if (!p.ok) av.push(p.nome + ": " + (p.motivo || "não paginou")); p.avisos.forEach(function (a) { if (/canaleta|laje|cinta/i.test(a)) av.push(p.nome + ": " + a); }); });
+if (av.length) h += '<div data-alvmod="avisos" style="margin-top:8px"><b>Conferir</b><ul>' + av.slice(0, 12).map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul></div>";
+h += "<p>Graute da cinta: " + fmt(d.graute.cinta, 3) + " m³.</p>";
+return h;
+}
+var M = {
+FILTRO_PECAS: FILTRO_PECAS, levantar: levantar, htmlVergas: htmlVergas, htmlCinta: htmlCinta, _G: null,
+registrar: function (reg, G) {
+var self = this; this._G = G || null;
+reg["alv-pecas"] = function () { self.pecas(); return true; };
+reg["alv-vergas"] = function () { self.janela("vergas"); return true; };
+reg["alv-cinta"] = function () { self.janela("cinta"); return true; };
+reg["alv-caderno"] = function () { self.caderno(); return true; };
+},
+pecas: function () {
+var G = this._G, FU = global.FamiliaUI;
+if (!FU || !G || !G._famAbrir) { toast("A biblioteca de famílias não carregou. Recarregue a página.", "erro"); return false; }
+try { if (G._famSync) G._famSync(true); G._famAbrir("biblioteca"); } catch (e) { toast("Não consegui abrir a biblioteca de famílias.", "erro"); return false; }
+FU._filtroId = FILTRO_PECAS; FU._filtroRotulo = "Alvenaria estrutural (peças)"; FU._busca = "";
+try { FU.render(); } catch (e2) {}
+return true;
+},
+ler: function () {
+var st = estado(), Q = global.BimArq;
+return levantar(st, vaosDe(st), Q && Q.frameDe, Q && Q.aMundo);
+},
+janela: function (qual) {
+var self = this;
+if (!global.UI || !global.AlvAssentamento3D || !global.BimArq) { toast("O assentamento da alvenaria não carregou. Recarregue a página.", "erro"); return false; }
+var d = this.ler(), corpo = '<div data-alvmod="' + qual + '-janela" data-modal-largo="1">' + (qual === "cinta" ? htmlCinta(d) : htmlVergas(d)) + "</div>";
+var botoes = [{ texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }];
+if (d.total) botoes.unshift({ texto: "Ver no 3D", classe: "ghost", onClick: function () { UI.fecharModal(); self.ver3d(); } }, { texto: "Calcular alvenaria", classe: "ghost", onClick: function () { UI.fecharModal(); setTimeout(function () { if (global.AlvEstruturalUI) AlvEstruturalUI.abrir(); }, 60); } });
+UI.modal(qual === "cinta" ? "Cinta e canaleta J" : "Vergas e contravergas", corpo, botoes);
+return true;
+},
+ver3d: function () {
+var A3 = global.AlvAssentamento3D; if (!A3) return false;
+var r = A3.alternar(true), n = r && r.resumo ? r.resumo.paredes : 0;
+toast(n ? "Alvenaria assentada ligada: aproxime para ver bloco a bloco (o botão Alvenaria assentada desliga)." : "Nenhuma parede de alvenaria do modelo para assentar.", n ? "ok" : "alerta");
+return true;
+},
+caderno: function () {
+var UIA = global.AlvEstruturalUI;
+if (!UIA) { toast("O cálculo da alvenaria não carregou. Recarregue a página.", "erro"); return false; }
+if (UIA.abrir() === false) return false;
+UIA.acao("calcular");
+if (!UIA._x || !UIA._x.r) { toast("O caderno sai depois do cálculo: veja na janela o que falta.", "aviso", 8000); return false; }
+UIA.acao("caderno");
+return true;
+}
+};
+global.AlvModulo = M;
+if (typeof module !== "undefined" && module.exports) module.exports = M;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/ifcsaida.js ==== */
@@ -70775,6 +70934,7 @@ var CATEGORIAS = {
 porta: "Porta", janela: "Janela", pilar: "Pilar", viga: "Viga", mobiliario: "Mobiliário",
 equipamento: "Equipamento", loucas: "Louças e metais", estrutural: "Estrutural", generico: "Genérico",
 parede: "Parede", laje: "Laje", piso: "Piso",
+alvenaria: "Alvenaria estrutural (peças)",
 cozinha: "Cozinha", banho: "Banho", lazer: "Lazer e área gourmet", paisagismo: "Paisagismo", guarda_corpo: "Guarda-corpo",
 acessorio_tubo: "Acessórios do tubo", dispositivo_eletrico: "Dispositivos elétricos", luminaria: "Luminárias", equipamento_eletrico: "Equipamento elétrico",
 conexao_tubo: "Conexões de tubo", conexao_duto: "Conexões de duto", conexao_eletroduto: "Conexões do conduite"
@@ -104727,6 +104887,8 @@ var t = T.tipos[T.porPeca[i] - 1], x0 = X(p.x), y0 = Y(p.y + p.a), w = r1(p.c * 
 out.push('<rect class="pp-peca" data-n="' + T.porPeca[i] + '" x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="' + h + '" fill="' + (COR[t.grupo] || "#ecd3c3") + '" stroke="#5b524b" stroke-width="0.6"/>');
 var AP = global.AlvPlanta, papel = AP ? AP.tipoDe(p) : "inteiro", cp = AP && papel !== "inteiro" ? AP.CORES[papel] : null;
 if (cp) out.push('<rect class="pp-papel" data-papel="' + papel + '" x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="' + h + '" fill="' + cp.cor + '" fill-opacity="' + cp.op + '"/>');
+var uj = p.papel === "canaleta-j" && AU() ? AU().unidade(p.u) : null;
+if (uj) { var ya = Y(p.y + (uj.aBaixo || uj.a - 0.05)); out.push('<line class="pp-aba-j" x1="' + x0 + '" y1="' + ya + '" x2="' + r1(x0 + w) + '" y2="' + ya + '" stroke="#7a0f3c" stroke-width="1.6" stroke-dasharray="6 3"/>'); }
 if (p.corte) out.push('<rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="' + h + '" fill="url(#pp-corte)" opacity="0.55"/>');
 if (w > fs * 0.9 && h > fs * 0.9) out.push('<text class="pp-num" x="' + r1(x0 + w / 2) + '" y="' + r1(y0 + h / 2 + fs * 0.36) + '" font-size="' + fs + '" text-anchor="middle" fill="#2a2420">' + T.porPeca[i] + "</text>");
 });
@@ -115391,6 +115553,57 @@ quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao
 }]);
 global.FamiliasInc = { ids: ["inc-placa", "inc-luminaria", "inc-extintor", "acs-barra"], DATA_PRECO: DATA };
 if (typeof module !== "undefined" && module.exports) module.exports = global.FamiliasInc;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/familiasalv.js ==== */
+try {
+(function (global) {
+"use strict";
+function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
+var U = dep("AlvUnidades", "./alvunidades.js"), A = dep("AlvAssentamento", "./alvassentamento.js"), FR = dep("FamiliasRA", "./familiasra.js");
+if (!U || !FR || !FR.registrar) return;
+function r4(v) { return Math.round(v * 10000) / 10000; }
+function tx(v) { return String(r4(v)); }
+function pecasDe(fam) {
+var ids = [], visto = {};
+function por(id) { if (id && !visto[id] && U.unidade(id)) { visto[id] = 1; ids.push(id); } }
+Object.keys(fam.pecas).forEach(function (k) { por(fam.pecas[k]); });
+var inteiro = U.unidade(fam.pecas.inteiro);
+if (A && A.canaletasJ && inteiro) A.canaletasJ(U, fam, inteiro.l).forEach(function (u) { por(u.id); });
+return ids.map(function (id) { return U.unidade(id); });
+}
+function familiaDe(fam) {
+var pecas = pecasDe(fam), solidos = [], tipos = [], fontes = [];
+pecas.forEach(function (u, k) {
+var g = U.geometria(u);
+(u.fontes || []).forEach(function (f) { if (f.doc && fontes.indexOf(f.doc) < 0) fontes.push(f.doc); });
+((g && g.caixas) || []).forEach(function (b, i) {
+solidos.push({ id: "p" + k + "_" + i, nome: u.nome, forma: "caixa", x: tx(b.x + b.w / 2 - u.c / 2), y: tx(b.y), z: tx(b.z + b.d / 2),
+dx: tx(b.w), dy: tx(b.h), dz: tx(b.d), material: "Material", visivel: "Peca = " + (k + 1) });
+});
+tipos.push({ id: u.id, nome: u.nome, valores: { Peca: k + 1, Comprimento: u.c, Profundidade: u.l, Altura: u.a, Massa: u.massa ? u.massa.kg : 0 } });
+});
+var u0 = pecas[0], ceramico = u0 && u0.grupo === "ceramico_estrutural";
+function P(nome, tipoDado, valor, grupo, descricao) { return { nome: nome, tipoDado: tipoDado, escopo: "tipo", valor: valor, grupo: grupo, descricao: descricao || "" }; }
+return {
+id: "ra-alv-" + fam.id.toLowerCase().replace(/[^a-z0-9]+/g, "-"), nome: "Peças soltas · " + fam.rotulo, categoria: "alvenaria", hospedagem: "livre",
+descricao: "Peças de alvenaria estrutural para colocar à mão (detalhe, amostra, arremate): inteiro, meio, amarração, canaletas e compensadoras. A parede paramétrica já assenta e conta as peças sozinha; estas não têm composição para não cobrar duas vezes. Medidas: " + (fontes.join("; ") || "catálogo de unidades do sistema") + ".",
+justificativaForma: "Cada peça é a casca, os septos e o fundo do catálogo de unidades: prismas retos, como no bloco real.",
+parametros: [
+P("Peca", "inteiro", 1, "Peça", "Qual peça do catálogo"),
+P("Comprimento", "comprimento", u0.c, "Dimensões"), P("Profundidade", "comprimento", u0.l, "Dimensões", "Largura do bloco (espessura da parede)"),
+P("Altura", "comprimento", u0.a, "Dimensões"), P("Massa", "numero", u0.massa ? u0.massa.kg : 0, "Dimensões", "kg por peça, quando o fabricante publica (0 = não publicada)"),
+P("Material", "material", ceramico ? "Cerâmica" : "Concreto", "Materiais")
+],
+tipos: tipos, solidos: solidos,
+quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: fam.rotulo + " (peça solta)" }
+};
+}
+var LISTA = Object.keys(U.FAMILIAS).filter(function (id) { return U.FAMILIAS[id].funcao === "estrutural"; }).map(function (id) { return familiaDe(U.familia(id)); });
+FR.registrar(LISTA);
+var FamiliasAlv = { lista: function () { return JSON.parse(JSON.stringify(LISTA)); }, familiaDe: familiaDe, pecasDe: pecasDe };
+global.FamiliasAlv = FamiliasAlv;
+if (typeof module !== "undefined" && module.exports) module.exports = FamiliasAlv;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/mobgeo.js ==== */
@@ -142262,7 +142475,7 @@ def("infra", ["inf-ilum-abrir"]);
 def("infra", ["inf-sinal-abrir"]);
 def("infra", ["inf-cont-abrir"]);
 def("infra", ["inf-ponte-abrir"]);
-def(["civil", "estrutura"], ["piso", "editor", "graute", "alv-estrutural", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
+def(["civil", "estrutura"], ["piso", "editor", "graute", "alv-estrutural", "alv-pecas", "alv-vergas", "alv-cinta", "alv-caderno", "alternar-uniao", "unir-geometria", "desunir-geometria"]);
 def(["civil", "estrutura", "marcenaria"], ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"]);
 def("civil", ["esq-auto", "esq-auto-sel", "esq-auto-todos", "esq-auto-acess", "esq-auditar", "esq-criterios"]);
 def("civil", ["mob-auto", "mob-auto-sel", "mob-auto-todos", "mob-auto-refazer", "mob-auto-acess", "mob-opcoes", "mob-auditar"]);
@@ -142489,7 +142702,7 @@ var REGRAS_VISTA = [
 ];
 var MOTIVOS_CONTEUDO = [
 ["paredesBloco", "Não há parede de bloco no modelo. Escolha um tipo de parede de bloco em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
-"conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada"],
+"conferir-modulacao paginar-alvenaria elevacoes graute alv-estrutural alvenaria-assentada alv-vergas alv-cinta alv-caderno"],
 ["paredesBlocok", "Não há parede Blocok no modelo. Escolha um tipo de parede Blocok em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
 "blocok blocok-exec blocok-pecas blocok-docs"],
 ["paredesWoodFrame", "Não há parede de Wood Frame no modelo. Escolha um tipo Wood Frame em Arquitetura › Parede, ou troque o tipo de uma parede em Propriedades.",
@@ -142730,10 +142943,16 @@ paineis: [
 { nome: "Paginação", comandos: [
 { id: "paginar-alvenaria", rotulo: "Paginar\nalvenaria", icone: "grade", grande: true, requer: "modelo", dica: "Distribui as peças fiada a fiada, com amarração nos encontros em L, T e X." },
 { id: "elevacoes", rotulo: "Elevações\nde parede", icone: "prancha", grande: true, requer: "modelo", dica: "Gera a prancha de elevação de cada parede, com peças numeradas e lista de material." },
-{ id: "graute", emBreve: true, rotulo: "Graute e\narmadura", icone: "estrutura", requer: "modelo", dica: "Alvenaria estrutural: pontos de graute e armadura vertical, com m³ e kg." },
-{ id: "alv-estrutural", rotulo: "Calcular\nalvenaria", icone: "graute", requer: "modelo", dica: "Alvenaria estrutural: cargas das lajes e do vento em cada parede, bloco de cada pavimento, graute, ferro e vergas, com o memorial de cálculo e o caderno de montagem (1ª e 2ª fiadas, elevações, detalhes e quadros)." },
 { id: "alvenaria-assentada", rotulo: "Alvenaria\nassentada", icone: "grade", requer: "modelo", dica: "Mostra a parede crua como é executada: cada bloco com os furos na posição real, fiadas, juntas de 1 cm, amarração nos cantos e encontros, verga e contraverga. De longe volta o desenho com a textura." },
 { id: "blocok", rotulo: "Plantas\nBlocok", icone: "prancha", requer: "modelo", dica: "Plantas executivas Blocok: a prancha de cada parede com as placas 90×90 numeradas e a tabela de material." }
+] },
+{ nome: "Alvenaria estrutural", comandos: [
+{ id: "alv-pecas", rotulo: "Peças do\nbloco", icone: "bloco", grande: true, dica: "As peças soltas de cada família de bloco estrutural (inteiro, meio, canaleta U, meia canaleta, canaleta J e compensadora) para ver e colocar à mão. A família da parede vem do tipo dela (Arquitetura › Parede, grupos Bloco de concreto estrutural)." },
+{ id: "graute", emBreve: true, rotulo: "Paredes e\ngraute", icone: "estrutura", requer: "modelo", dica: "Alvenaria estrutural: pontos de graute e armadura vertical, com m³ e kg." },
+{ id: "alv-vergas", rotulo: "Vergas e\ncontravergas", icone: "grade", requer: "modelo", dica: "Mostra a verga e a contraverga de cada vão das paredes de bloco estrutural: comprimento, apoio de cada lado, canaleta grauteada e graute." },
+{ id: "alv-cinta", rotulo: "Cinta e\ncanaleta J", icone: "bloco", requer: "modelo", dica: "Mostra a cinta de respaldo de cada parede: canaleta J onde a laje chega de um lado só, canaleta U nas demais, com metros e o que conferir." },
+{ id: "alv-estrutural", rotulo: "Calcular\nalvenaria", icone: "graute", requer: "modelo", dica: "Alvenaria estrutural: cargas das lajes e do vento em cada parede, bloco de cada pavimento, graute, ferro e vergas, com o memorial de cálculo e o caderno de montagem (1ª e 2ª fiadas, elevações, detalhes e quadros)." },
+{ id: "alv-caderno", rotulo: "Caderno de\nmontagem", icone: "prancha", requer: "modelo", dica: "Calcula com os dados guardados desta obra e gera o caderno de montagem: fiadas, fiada de respaldo, elevações, detalhes e quadros de peças." }
 ] },
 { nome: "Conferência", comandos: [
 { id: "conferir-modulacao", rotulo: "Conferir\nmodulação", icone: "checklist", grande: true, dica: "Aponta onde a parede não fecha na modulação e o que fazer. Não precisa de modelo aberto." },
@@ -143129,7 +143348,8 @@ Ribbon.LAYOUT_B1 = [
 { nome: "Referência", ids: ["niveis", "nivel-atual", "plano-trabalho"] },
 { nome: "Por comando", ids: ["modelar-ia"] }] },
 { id: "alvenaria", rotulo: "Alvenaria", paineis: [
-{ nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alv-estrutural", "alvenaria-assentada", "blocok"] },
+{ nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "alvenaria-assentada", "blocok"] },
+{ nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-caderno"] },
 { nome: "Conferência", ids: ["conferir-modulacao"] }] },
 { id: "acabamentos", rotulo: "Acabamentos", paineis: [
 { nome: "Parede", ids: ["parede-cebola", "presets-acabamento", "aplicar-ambiente"] },
@@ -264331,7 +264551,8 @@ var ABA_COBERTURA = [
 ];
 var ABA_ALVENARIA = [
 { nome: "Modulação", ids: ["conferir-modulacao"] },
-{ nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alv-estrutural", "alvenaria-assentada"] },
+{ nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "alvenaria-assentada"] },
+{ nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-caderno"] },
 { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] },
 { nome: "Wood Frame", ids: ["wf-quadro", "wf-aplicar", "wf-memorial", "wf-pranchas", "wf-pranchas-dxf"] }
 ];
@@ -328649,7 +328870,7 @@ if (pc.baixado) entrada.baixado = true;
 return self._mexerIndice(function (ix) {
 var i1 = P().registrar(ix, entrada);
 return opts.assinaturaObra ? P().marcarObra(i1, p.obraId, opts.assinaturaObra) : i1;
-}).then(function () { return { ok: true, sistema: sis, computador: pc, salvoEm: quando0 }; });
+}).then(function () { if (!opts.automatico) self._fotografar(p.id); return { ok: true, sistema: sis, computador: pc, salvoEm: quando0 }; });
 });
 },
 _gravarNoPc: function (p, zip, substituir) {
@@ -328886,7 +329107,7 @@ var guardar = (origem.sistema || !bytes) ? Promise.resolve({ ok: !!origem.sistem
 return guardar.then(function (rs) {
 entrada.sistema = !!(rs && rs.ok);
 return self._mexerIndice(function (ix) { return P().marcarObra(P().registrar(ix, entrada), p.obraId, ass); });
-}).then(function () { self.pintarTitulo(); return true; });
+}).then(function () { self.pintarTitulo(); setTimeout(function () { if (!self.inicioVisivel()) self._fotografar(p.id); }, 5000); return true; });
 }, function (e) {
 self._abrindo = false;
 toast("Não consegui abrir o projeto: " + (e && e.message || e), "erro", 9000);
@@ -329057,7 +329278,7 @@ this._lerIndice().then(function () { self._pintarInicio(); });
 this._servidor().then(function () { self._pintarInicio(); });
 return true;
 },
-esconderInicio: function () { if (this._inicio) this._inicio.style.display = "none"; this._marcarInicio(false); },
+esconderInicio: function () { if (this._inicio) { this._inicio.style.display = "none"; if (this._inicio._bi && this._inicio._bi.palco) this._inicio._bi.palco.parar(); } this._marcarInicio(false); },
 _marcarInicio: function (on) {
 try {
 var raiz = global.BimShell && global.BimShell.raiz ? global.BimShell.raiz() : null;
@@ -329072,41 +329293,80 @@ var ix = this._ix || P().indiceNormal(null), rec = P().recentes(ix), b = B(), g 
 try { cenaCheia = !!(((b && b.modelos) || []).length || ((b && b.editarOps) ? b.editarOps() : []).length); } catch (e) {}
 var srv = this._srvRes;
 var comoProj = cenaCheia && !this._proj && g && g._bimSel;
-var h = '<div class="bp-cartao">' +
-'<div class="bp-cab"><div class="bp-marca">' + (global.IconesBim ? global.IconesBim.marca(34) : ico("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
-'<p>Comece um projeto ou abra um que já existe. Fora a casa de referência na primeira visita, nada abre sozinho: o modelo só entra na tela quando você escolher.</p></div>' +
+if (!el._bi || !el.contains(el._bi.cartao)) {
+el.innerHTML = '<div class="bp-cartao bi-cartao"><div class="bp-cab" data-bi-vao="cab"></div><div class="bi-grade"><div class="bi-esq" data-bi-vao="esq"></div>' +
+'<div class="bi-centro"><div class="bi-palco" data-bi-palco></div><div data-bi-vao="acoes"></div><div data-bi-vao="tpls"></div></div><div class="bi-dir" data-bi-vao="dir"></div></div>' +
+'<div data-bi-vao="pe"></div></div>';
+var vaos = {}; [].forEach.call(el.querySelectorAll("[data-bi-vao]"), function (v) { vaos[v.getAttribute("data-bi-vao")] = v; });
+el._bi = { cartao: el.firstChild, vaos: vaos, html: {}, palco: null };
+var hp = el.querySelector("[data-bi-palco]");
+if (global.BimInicio && global.BimCuboLogo) el._bi.palco = global.BimInicio.palco(hp); else hp.style.display = "none";
+}
+var bi = el._bi;
+function poe(k, h) { if (bi.html[k] === h) return; bi.html[k] = h; bi.vaos[k].innerHTML = h; }
+poe("cab", '<div class="bp-marca">' + (global.IconesBim ? global.IconesBim.marca(30) : ico("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM</h2>' +
+"<p>Abra um projeto ou comece um novo. O modelo só entra na tela quando você escolher.</p></div>" +
 (comoProj ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + esc(obraNome(g._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
 (cenaCheia ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +
-(global.PranchaVivaUI && cenaCheia ? '<button type="button" class="bp-mini bp-mini-pri" data-bp="pviva" title="As pranchas do projeto aberto: toque num ponto e o 3D abre ali">' + ico("prancha", 14) + "Prancha Viva</button>" : "") + "</div>" +
-'<section class="bp-sec bp-ref" data-bp-referencia><h3>Projeto de referência</h3>' +
+(global.PranchaVivaUI && cenaCheia ? '<button type="button" class="bp-mini bp-mini-pri" data-bp="pviva" title="As pranchas do projeto aberto: toque num ponto e o 3D abre ali">' + ico("prancha", 14) + "Prancha Viva</button>" : ""));
+var recentes = '<section class="bp-sec" data-bp-recentes><h3>Projetos recentes</h3>' + this._htmlRecentes(rec, srv) + "</section>";
+var exemplos = '<section class="bp-sec bp-ref" data-bp-referencia><h3>Projeto de referência</h3>' +
 '<button type="button" class="bp-bt bp-ex bp-ref-card" data-bp="referencia" title="Abre a casa de referência numa obra de exemplo, separada das suas obras">' +
-"<b>" + ico("obra", 16) + "Residência contemporânea — dois pavimentos</b>" +
-"<span>Arquitetura completa, estrutura em concreto, hidrossanitário, elétrica, climatização e orçamento pelo modelo, com as pranchas de cada disciplina prontas e as folhas ligadas ao 3D. Abre numa obra de exemplo, separada das suas.</span></button>" +
+'<img class="bi-foto" src="img/inicio/casa-referencia.webp" alt="Fachada da casa de referência" width="760" height="380" loading="lazy">' +
+"<b>Residência contemporânea, dois pavimentos</b>" +
+"<span>Arquitetura, estrutura, hidráulica, elétrica, climatização, orçamento e as pranchas prontas, ligadas ao 3D.</span></button>" +
 "</section>" +
-'<div class="bp-acoes">' +
-'<button type="button" class="bp-bt bp-pri" data-bp="novo"><b>' + ico("obra", 16) + "Novo projeto</b><span>Nome do arquivo, obra, níveis, pé-direito e paredes</span></button>" +
-'<button type="button" class="bp-bt" data-bp="abrir-sistema"><b>' + ico("abrir", 16) + "Abrir projeto do sistema</b><span>Os projetos guardados neste aparelho</span></button>" +
-'<button type="button" class="bp-bt" data-bp="abrir-computador"><b>' + ico("pasta", 16) + "Abrir projeto do computador</b><span>Um arquivo .opbim" + (srv && srv.pasta ? " — " + esc(srv.pasta) : "") + "</span></button>" +
-'<button type="button" class="bp-bt" data-bp="teste"><b>' + ico("editar", 16) + "Área de teste</b><span>O BIM vazio, sem obra: experimente as ferramentas — nada entra em obra nenhuma</span></button>" +
-"</div>" +
 '<section class="bp-sec bp-exemplo" data-bp-exemplo><h3>Projeto exemplo completo</h3><div class="bp-exemplo-linha">' +
 '<button type="button" class="bp-bt bp-ex" data-bp="exemplo" title="Abre o exemplo numa obra de exemplo, separada das suas obras">' +
-"<b>" + ico("obra", 16) + "Casa térrea 3 quartos — todas as disciplinas</b>" +
-"<span>Arquitetura, estrutura em concreto, aço e madeira, hidrossanitário, elétrica, mobiliário, terreno e orçamento 100 % — tudo feito pelos comandos do OrçaPRO. Abre numa obra de exemplo, separada das suas.</span></button>" +
+"<b>" + ico("obra", 16) + "Casa térrea, 3 quartos</b>" +
+"<span>Todas as disciplinas, terreno e orçamento 100 %, feitos pelos comandos do programa.</span></button>" +
 '<button type="button" class="bp-mini bp-mini-pri" data-bp="exemplo-cliente" title="Abre o exemplo e as pranchas dele na Prancha Viva: toque num ponto da folha e o 3D abre ali">' + ico("prancha", 14) + "Mostrar ao cliente</button>" +
-"</div></section>" +
-(global.BimTplInicio ? '<section class="bp-sec bp-tpls" data-bp-tpls><h3>Começar do zero com um template</h3><div class="bp-tpl-grade">' +
+"</div></section>";
+poe("esq", rec.length ? recentes + exemplos : exemplos + recentes);
+poe("acoes", '<div class="bp-acoes">' +
+'<button type="button" class="bp-bt bp-pri" data-bp="novo"><b>' + ico("obra", 16) + "Novo projeto</b><span>Nome, obra, níveis e paredes</span></button>" +
+'<button type="button" class="bp-bt" data-bp="abrir-sistema"><b>' + ico("abrir", 16) + "Abrir projeto do sistema</b><span>Guardados neste aparelho</span></button>" +
+'<button type="button" class="bp-bt" data-bp="abrir-computador"' + (srv && srv.pasta ? ' title="' + esc(srv.pasta) + '"' : "") + "><b>" + ico("pasta", 16) + "Abrir projeto do computador</b><span>Um arquivo .opbim</span></button>" +
+'<button type="button" class="bp-bt" data-bp="teste"><b>' + ico("editar", 16) + "Área de teste</b><span>O BIM vazio, sem obra, para experimentar</span></button>" +
+"</div>");
+poe("tpls", global.BimTplInicio ? '<section class="bp-sec bp-tpls" data-bp-tpls><h3>Começar do zero com um template</h3><div class="bp-tpl-grade">' +
 global.BimTplInicio.grupos().map(function (gr) {
 return '<button type="button" class="bp-tpl" data-bp="tpl" data-id="' + esc(gr.id) + '" title="' + esc(gr.descricao) + '">' + ico(gr.icone, 18) +
 "<b>" + esc(gr.nome) + "</b><span>" + esc(gr.sub) + "</span></button>";
-}).join("") + '</div><p class="bp-sub" style="margin:8px 0 0">Níveis, vistas (plantas, cortes, elevações e 3D), penas e prancha do padrão RA prontos; o projeto abre na planta baixa.</p></section>' : "") +
-'<div class="bp-colunas">' +
-'<section class="bp-sec" data-bp-recentes><h3>Projetos recentes</h3>' + this._htmlRecentes(rec, srv) + "</section>" +
-'<section class="bp-sec" data-bp-modelos><h3>Modelos IFC salvos na obra</h3>' + this._htmlModelos() + "</section>" +
-"</div>" +
-'<p class="bp-rodape">Arraste para cá um projeto .opbim (abre o projeto) ou um modelo .ifc (abre sem projeto).</p>' +
-"</div>";
-el.innerHTML = h;
+}).join("") + '</div><p class="bp-sub" style="margin:8px 0 0">Níveis, vistas, penas e prancha do padrão RA já prontos.</p></section>' : "");
+poe("dir", global.BimInicio ? global.BimInicio.htmlDireita(new Date()) : "");
+poe("pe", '<section class="bp-sec" data-bp-modelos><h3>Modelos IFC salvos na obra</h3>' + this._htmlModelos() + "</section>" +
+'<p class="bp-rodape">Arraste para cá um projeto .opbim (abre o projeto) ou um modelo .ifc (abre sem projeto).</p>');
+if (bi.palco) bi.palco.tocar();
+this._porFotos(rec);
+},
+_chaveFoto: function (id) { return "foto:" + P().chaveIdb(emp(), id); },
+_fotografar: function (id) {
+var b = B(), r = null, c = null;
+try {
+if (!id || !this._proj || this._proj.id !== id || !global.Idb || !b || !b.fotoIso || !b.edificacao) return false;
+r = b.edificacao(); c = r && r.caixa; if (!c) return false;
+var a = 35 * Math.PI / 180, e = 30 * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(e), se = Math.sin(e), us = [], vs = [], mg = 0.4;
+var Rr = [ca, 0, -sa], U = [-se * sa, ce, -se * ca], V = [ce * sa, se, ce * ca], mn = [c.min[0] - mg, c.min[1] - mg, c.min[2] - mg], mx = [c.max[0] + mg, c.max[1] + mg, c.max[2] + mg];
+[mn[0], mx[0]].forEach(function (x) { [mn[1], mx[1]].forEach(function (y) { [mn[2], mx[2]].forEach(function (z) { us.push(Rr[0] * x + Rr[2] * z); vs.push(-(U[0] * x + U[1] * y + U[2] * z)); }); }); });
+var u0 = Math.min.apply(null, us), u1 = Math.max.apply(null, us), v0 = Math.min.apply(null, vs), v1 = Math.max.apply(null, vs), falta = ((u1 - u0) - 2 * (v1 - v0)) / 2;
+if (falta > 0) { v0 -= falta / 2; v1 += falta / 2; } else { u0 += falta; u1 -= falta; }
+var T = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+var f = b.fotoIso({ R: Rr, U: U, V: V, T: T, uT: Rr[0] * T[0] + Rr[2] * T[2], vT: -(U[0] * T[0] + U[1] * T[1] + U[2] * T[2]), u0: u0, u1: u1, v0: v0, v1: v1, min: mn, max: mx, largura: 640, instalacoes: false });
+if (!f || !f.ok || !f.url) return false;
+this._fotos = this._fotos || {}; this._fotos[id] = f.url;
+global.Idb.set(this._chaveFoto(id), f.url)["catch"](function () {});
+return true;
+} catch (e1) { return false; }
+},
+_porFotos: function (rec) {
+var self = this, el = this._inicio; if (!el || !global.Idb) return;
+this._fotos = this._fotos || {};
+function poe(id, url) { [].forEach.call(el.querySelectorAll("[data-bi-foto]"), function (q) { if (q.getAttribute("data-bi-foto") === String(id) && !q.querySelector("img")) { var im = document.createElement("img"); im.alt = ""; im.src = url; q.innerHTML = ""; q.appendChild(im); q.classList.add("bi-com-foto"); } }); }
+rec.slice(0, 12).forEach(function (r) {
+if (self._fotos[r.id]) { poe(r.id, self._fotos[r.id]); return; }
+global.Idb.get(self._chaveFoto(r.id)).then(function (u) { if (u && /^data:image\//.test(u)) { self._fotos[r.id] = u; poe(r.id, u); } }, function () {});
+});
 },
 _htmlRecentes: function (rec, srv) {
 if (!rec.length) return '<p class="bp-vazio">Nenhum projeto ainda. O que você salvar aparece aqui, com a obra e a data.</p>';
@@ -329118,7 +329378,7 @@ var velho = e.computadorEm && e.salvoEm && e.computadorEm !== e.salvoEm;
 chips.push('<span class="bp-chip' + (velho ? " bp-velho" : "") + '" title="' + esc(e.caminho || e.computador) + '">' + (velho ? "Computador (cópia de " + esc(quando(e.computadorEm)) + ")" : "Computador") + "</span>");
 }
 if (e.baixado) chips.push('<span class="bp-chip" title="Versão online: o .opbim foi baixado para a pasta Downloads">Baixado (.opbim)</span>');
-return '<tr data-bp-proj="' + esc(e.id) + '"><td><b class="bp-nome">' + esc(e.nome) + '</b><div class="bp-sub">obra ' + esc(e.obraNome || obraNome(e.obraId) || "—") + "</div></td>" +
+return '<tr data-bp-proj="' + esc(e.id) + '"><td class="bi-td-foto"><button type="button" class="bi-foto-bt" data-bp="abrir-recente" data-id="' + esc(e.id) + '" data-bi-foto="' + esc(e.id) + '" tabindex="-1" aria-hidden="true">' + ico("obra", 26) + '</button></td><td class="bi-td-nome"><b class="bp-nome">' + esc(e.nome) + '</b><div class="bp-sub">obra ' + esc(e.obraNome || obraNome(e.obraId) || "—") + "</div></td>" +
 '<td class="bp-quando">' + esc(quando(e.salvoEm)) + "</td>" +
 '<td class="bp-onde">' + (chips.join("") || '<span class="bp-sub">—</span>') + "</td>" +
 '<td class="bp-acoes-linha"><button type="button" class="bp-mini bp-mini-pri" data-bp="abrir-recente" data-id="' + esc(e.id) + '">Abrir</button>' +
@@ -329610,6 +329870,160 @@ global.IAModelar = IAModelar;
 if (typeof module !== "undefined" && module.exports) module.exports = IAModelar;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/biminicio.js ==== */
+try {
+(function (global) {
+"use strict";
+var FASES = [
+{ sigla: "3D", nome: "Modelo", cor: "#ffd528", oque: "A obra construída primeiro no computador, peça por peça, com medida e material.", aqui: "Arquitetura, estrutura, hidráulica, elétrica e climatização no mesmo modelo. As pranchas saem dele." },
+{ sigla: "4D", nome: "Planejamento", cor: "#a9d04f", oque: "Cada peça ganha uma data. Dá para ver a obra subir antes de ela começar.", aqui: "As peças se ligam às tarefas do cronograma, com a obra dia a dia no 3D e a curva S." },
+{ sigla: "5D", nome: "Orçamento", cor: "#37c36d", oque: "Quantidade e preço saem do próprio modelo, sem medir de novo na régua.", aqui: "O quantitativo do modelo vira orçamento com as composições da SINAPI." },
+{ sigla: "6D", nome: "Sustentabilidade", cor: "#29b2b4", oque: "Quanto a construção dura e quanto consome ao longo da vida dela.", aqui: "Plano de manutenção preventiva por serviço, com a vida útil mínima da NBR 15575." },
+{ sigla: "7D", nome: "Operação e manutenção", cor: "#5b9dff", oque: "O modelo acompanha o prédio pronto: o que manter, quando e a que custo.", aqui: "Custo do ciclo de vida em 20 anos, estimado serviço por serviço." }
+];
+var MARCOS = [
+{ em: "2021-01-01", ano: "2021", nome: "Projetos", texto: "Arquitetura e engenharia, nas obras de grande relevância." },
+{ em: "2024-01-01", ano: "2024", nome: "Obra", texto: "Entram a execução e a gestão da obra." },
+{ em: "2028-01-01", ano: "2028", nome: "Vida útil", texto: "Entram as obras de média relevância e a manutenção depois de pronta." }
+];
+var LEIS = [
+{ nome: "Decreto 10.306/2020", url: "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/decreto/D10306.htm" },
+{ nome: "Estratégia BIM BR", url: "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2024/decreto/D11888.htm" }
+];
+var NOTICIAS = [
+{ t: "Cartilha orienta o uso do BIM na administração pública", f: "Obrasgov, 2026", url: "https://www.gov.br/obrasgov/pt-br/noticias/2026/cartilha-orienta-implementacao-do-bim-na-administracao-publica" },
+{ t: "Ministério leva Células BIM a todas as regiões do Brasil", f: "MDIC, maio de 2026", url: "https://www.gov.br/mdic/pt-br/assuntos/noticias/2026/maio/mdic-leva-celulas-bim-a-todas-as-regioes-do-brasil" },
+{ t: "Governo anuncia estratégia nacional da construção industrializada", f: "MDIC, maio de 2026", url: "https://www.gov.br/mdic/pt-br/assuntos/noticias/2026/maio/governo-vai-lancar-estrategia-nacional-da-construcao-industrializada-anuncia-ministro" },
+{ t: "Federal do Mato Grosso do Sul terá o primeiro laboratório BIM do Centro-Oeste", f: "MDIC, fevereiro de 2026", url: "https://www.gov.br/mdic/pt-br/assuntos/noticias/2026/fevereiro/federal-do-mato-grosso-do-sul-sera-a-primeira-a-ter-laboratorio-bim-na-regiao-centro-oeste" }
+];
+var NOVO = [
+{ t: "Alvenaria estrutural num painel só", d: "Aba Alvenaria: blocos de 14 e 19, vergas, cinta, canaleta J no apoio da laje e caderno de montagem." },
+{ t: "Troque o tipo da parede vendo a parede", d: "Selecione a parede e clique no tipo, em Propriedades: aparecem o bloco e as camadas de cada uma." },
+{ t: "Detalhe isométrico livre", d: "Recorte qualquer trecho do hidrossanitário e leve o isométrico para a prancha." }
+];
+var TEMPO = { chega: 950, espera: 850, monta: 3400, brilho: 620, abre: 700, fase: 4800 };
+function lim(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+function suave(t) { t = lim(t); return t * t * (3 - 2 * t); }
+function momento(t) {
+var T = TEMPO, a = T.chega + T.espera, b = a + T.monta, c = b + T.abre, f;
+var o = { entrada: lim(t / T.chega), montagem: lim((t - a) / T.monta), brilho: lim((t - b + 0.06 * T.monta) / (0.06 * T.monta + T.brilho)), abre: suave((t - b) / T.abre), giro: suave((t - a) / (T.monta + 300)), fase: -1, anima: true };
+if (o.brilho >= 1) o.brilho = 0;
+if (t >= c) { f = Math.floor((t - c) / T.fase); o.fase = f < FASES.length ? f : 0; if (f >= FASES.length) o.anima = false; }
+return o;
+}
+var PRONTO = TEMPO.chega + TEMPO.espera + TEMPO.monta + TEMPO.abre + TEMPO.fase * 5 + 1;
+function andamento(hoje) {
+var d = MARCOS.map(function (m) { var p = m.em.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); }), h = hoje.getTime(), i, atual = -1;
+for (i = 0; i < d.length; i++) if (h >= d[i]) atual = i;
+var dias = atual + 1 < d.length ? Math.ceil((d[atual + 1] - h) / 86400000) : 0;
+return { atual: atual, dias: dias, parte: lim((h - d[0]) / (d[d.length - 1] - d[0])), frase: dias ? (dias === 1 ? "Falta 1 dia" : "Faltam " + String(dias).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " dias") + " para a " + (atual + 2) + "ª fase" : "As três fases estão valendo" };
+}
+function matriz(az, el) {
+var a = az * Math.PI / 180, e = el * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(e), se = Math.sin(e);
+return [ca, -sa * se, sa * ce, 0, 0, ce, se, 0, -sa, -ca * se, ca * ce, 0, 0, 0, 0, 1];
+}
+var BASE = 80;
+function pontoN(M, CHAO, x, y, z) { return [(x - 1.5 * M.A) * M.K, CHAO + y * M.K, (z - M.B / 2) * M.K]; }
+function piso(c, LG, v) {
+var i, k, n = 7, p, q, a;
+c.lineWidth = 0.6; c.strokeStyle = "#5f9bdc";
+for (i = -n; i <= n; i++) for (k = -n; k < n; k++) {
+a = 0.30 * (1 - Math.sqrt(i * i + (k + 0.5) * (k + 0.5)) / n); if (a <= 0.01) continue;
+c.globalAlpha = a; c.beginPath();
+p = LG.projetar(v, [i * 0.5, -1, k * 0.5]); q = LG.projetar(v, [i * 0.5, -1, (k + 1) * 0.5]); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]);
+p = LG.projetar(v, [k * 0.5, -1, i * 0.5]); q = LG.projetar(v, [(k + 1) * 0.5, -1, i * 0.5]); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke();
+}
+c.globalAlpha = 1;
+}
+function acende(c, LG, v, i, forca) {
+var M = LG.MEDIDAS, h = M.H / 5, x0 = 2 * M.A, x1 = 3 * M.A, y0 = h * i, y1 = h * (i + 1), F = LG.FACES, sai = null, fs = [["direita", [[x1, y0, 0], [x1, y0, M.B], [x1, y1, M.B], [x1, y1, 0]]]], k, j, p;
+if (i > 2) { fs.push(["frontal", [[x0, y0, M.B], [x1, y0, M.B], [x1, y1, M.B], [x0, y1, M.B]]], ["posterior", [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]]]); }
+if (i === 4) fs.push(["superior", [[x0, y1, 0], [x1, y1, 0], [x1, y1, M.B], [x0, y1, M.B]]]);
+for (k = 0; k < fs.length; k++) {
+if (LG.frente(v, F[fs[k][0]].n) <= 0.05) continue;
+c.beginPath(); for (j = 0; j < 4; j++) { p = LG.projetar(v, pontoN(M, LG.CHAO, fs[k][1][j][0], fs[k][1][j][1], fs[k][1][j][2])); if (j) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }
+c.closePath(); c.globalAlpha = 0.62 * forca; c.fillStyle = FASES[i].cor; c.fill(); c.globalAlpha = forca; c.strokeStyle = "#ffffff"; c.lineWidth = 1.3; c.stroke();
+if (!k) sai = LG.projetar(v, pontoN(M, LG.CHAO, x1, (y0 + y1) / 2, 0));
+}
+c.globalAlpha = 1; return sai || LG.projetar(v, pontoN(M, LG.CHAO, x1, (y0 + y1) / 2, M.B / 2));
+}
+function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+function palco(host, op) {
+op = op || {};
+var LG = global.BimCuboLogo, cv = el("canvas", "bi-tela"), txt = el("div", "bi-fase"), abas = el("div", "bi-abas"), novo = el("button", "bi-denovo", "Ver de novo");
+var t0 = 0, corre = 0, fixo = null, az = 0, elv = 0, raf = 0, mostrada = -2, arr = null, ultAbre = -1;
+var quieto = false; try { quieto = !!(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { quieto = false; }
+host.innerHTML = ""; host.setAttribute("role", "group"); host.setAttribute("aria-label", "As fases do BIM");
+cv.setAttribute("aria-hidden", "true"); novo.type = "button"; novo.setAttribute("data-bi", "denovo");
+abas.setAttribute("role", "tablist"); abas.setAttribute("aria-label", "Fases do BIM, de 3D a 7D"); txt.setAttribute("role", "tabpanel"); txt.id = "bi-fase-texto";
+FASES.forEach(function (f, i) { var b = el("button", "bi-aba", "<b>" + f.sigla + "</b><span>" + f.nome + "</span>"); b.type = "button"; b.style.setProperty("--bi-cor", f.cor); b.setAttribute("role", "tab"); b.setAttribute("data-bi-fase", String(i)); b.setAttribute("aria-controls", "bi-fase-texto"); abas.appendChild(b); });
+host.appendChild(cv); host.appendChild(txt); host.appendChild(abas); host.appendChild(novo);
+function escreve(i) {
+if (i === mostrada) return; mostrada = i;
+[].forEach.call(abas.children, function (b, k) { b.setAttribute("aria-selected", k === i ? "true" : "false"); b.tabIndex = k === Math.max(0, i) ? 0 : -1; });
+if (i < 0) { txt.innerHTML = ""; return; }
+var f = FASES[i]; txt.style.setProperty("--bi-cor", f.cor);
+txt.innerHTML = '<div class="bi-f-tit"><b>' + f.sigla + "</b><span>" + f.nome + "</span></div><p>" + f.oque + '</p><p class="bi-f-aqui"><strong>No NativBIM:</strong> ' + f.aqui + "</p>";
+}
+function agora() { return (global.performance && global.performance.now) ? global.performance.now() : Date.now(); }
+function estado() { var m = momento(quieto ? PRONTO : (corre ? agora() - t0 : 0)); if (fixo != null) { m = momento(PRONTO); m.fase = fixo; m.anima = false; } return m; }
+function pintar() {
+var W = cv.clientWidth, H = cv.clientHeight; if (!W || !H || !LG) return null;
+var jan = (cv.ownerDocument && cv.ownerDocument.defaultView) || window, d = Math.min(2, jan.devicePixelRatio || 1), m = estado(), estreito = W <= 640;
+if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
+var c = cv.getContext("2d"); if (!c) return null;
+var meia = estreito ? Math.min(W * 0.27, H * 0.25) : Math.min(W * 0.17, (H - 62) * 0.385), k = meia / BASE, x = estreito ? W / 2 : W * (0.5 - 0.215 * m.abre), y = estreito ? H * 0.27 : (H - 62) * 0.49;
+var v = LG.vista(matriz(18 + 17 * m.giro + az, 24 + elv), x / k, y / k, BASE);
+c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.setTransform(d * k, 0, 0, d * k, 0, 0);
+piso(c, LG, v);
+var l = LG.lista(v, { montagem: m.montagem, entrada: m.entrada, brilho: m.brilho, nomes: { frontal: "NATIVBIM", direita: "NATIVBIM", posterior: "NATIVBIM", esquerda: "NATIVBIM" } }); LG.desenhar(c, l, { escala: d * k });
+if (m.fase >= 0) {
+var p = acende(c, LG, v, m.fase, 1);
+LG.desenhar(c, l.filter(function (o) { return o.t === "texto" && o.cubo === m.fase; }), { escala: d * k });
+if (!estreito && Math.abs(az) < 60) { var r = txt.getBoundingClientRect(), q = cv.getBoundingClientRect(), X = (r.left - q.left - 12) / k, Y = (r.top - q.top + 22) / k; c.globalAlpha = 0.95; c.strokeStyle = FASES[m.fase].cor; c.lineWidth = 1.1; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(X - 14, Y); c.lineTo(X, Y); c.stroke(); c.fillStyle = "#ffffff"; c.beginPath(); c.arc(p[0], p[1], 2.1, 0, 7); c.fill(); }
+}
+c.globalAlpha = 1; escreve(m.fase);
+if (m.abre !== ultAbre) { ultAbre = m.abre; host.style.setProperty("--bi-abre", String(m.abre)); host.classList.toggle("bi-aberto", m.abre >= 1); }
+cv._bi = { v: v, k: k, m: m };
+return m;
+}
+function gira() { raf = 0; var m = pintar(); if (m && m.anima && host.offsetParent && !document.hidden) raf = requestAnimationFrame(gira); }
+function anda() { if (!raf) raf = requestAnimationFrame(gira); }
+function irPara(i) { fixo = i; corre = 1; anda(); }
+function tocar(doComeco) { if (doComeco || !corre) { fixo = null; corre = 1; t0 = agora(); az = elv = 0; mostrada = -2; } anda(); }
+function parar() { if (raf) cancelAnimationFrame(raf); raf = 0; }
+abas.addEventListener("click", function (e) { var b = e.target.closest ? e.target.closest("[data-bi-fase]") : null; if (b) irPara(+b.getAttribute("data-bi-fase")); });
+abas.addEventListener("keydown", function (e) { var d = e.key === "ArrowRight" ? 1 : (e.key === "ArrowLeft" ? -1 : 0), i; if (!d) return; e.preventDefault(); i = (Math.max(0, mostrada) + d + 5) % 5; irPara(i); abas.children[i].focus(); });
+novo.addEventListener("click", function () { tocar(true); });
+function sob(e) { var b = cv._bi, r = cv.getBoundingClientRect(), f = b && b.m.montagem >= 1 ? LG.faseEm(b.v, (e.clientX - r.left) / b.k, (e.clientY - r.top) / b.k) : null; return f ? LG.FASES.indexOf(f) : -1; }
+cv.addEventListener("pointerdown", function (e) { if (e.button) return; arr = { x: e.clientX, y: e.clientY, az: az, el: elv, andou: false }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
+cv.addEventListener("pointermove", function (e) {
+if (!arr) { cv.style.cursor = sob(e) >= 0 ? "pointer" : "grab"; return; }
+var dx = e.clientX - arr.x, dy = e.clientY - arr.y; if (Math.abs(dx) + Math.abs(dy) > 4) arr.andou = true;
+if (arr.andou) { cv.style.cursor = "grabbing"; az = arr.az - dx * 0.5; elv = Math.max(-18, Math.min(50, arr.el + dy * 0.35)); anda(); }
+});
+cv.addEventListener("pointerup", function (e) { var a = arr, i; arr = null; if (a && !a.andou && (i = sob(e)) >= 0) irPara(i); });
+cv.addEventListener("pointercancel", function () { arr = null; });
+if (global.ResizeObserver) { try { new global.ResizeObserver(function () { if (corre) anda(); }).observe(cv); } catch (e2) {} }
+document.addEventListener("visibilitychange", function () { if (!document.hidden && host.offsetParent && corre) anda(); });
+return { tocar: tocar, parar: parar, irPara: irPara, estado: estado, pintar: pintar };
+}
+function link(u, t, cls) { return '<a href="' + u + '" target="_blank" rel="noopener noreferrer"' + (cls ? ' class="' + cls + '"' : "") + ">" + t + "</a>"; }
+function htmlDireita(hoje) {
+var a = andamento(hoje);
+return '<section class="bi-sec bi-brasil"><h3>BIM nas obras públicas federais</h3>' +
+'<p class="bi-conta">' + a.frase + "</p>" +
+'<div class="bi-regua" aria-hidden="true"><i style="width:' + (a.parte * 100).toFixed(1) + '%"></i>' + MARCOS.map(function (m, i) { return '<b style="left:' + [0, 42.85, 100][i] + '%"' + (i <= a.atual ? ' class="bi-ja"' : "") + "></b>"; }).join("") + '<em style="left:' + (a.parte * 100).toFixed(1) + '%">hoje</em></div>' +
+'<ol class="bi-marcos">' + MARCOS.map(function (m, i) { return '<li class="' + (i <= a.atual ? "bi-ja" : "bi-vem") + '"><b>' + m.ano + "</b><span><strong>" + m.nome + ".</strong> " + m.texto + "</span></li>"; }).join("") + "</ol>" +
+'<p class="bi-nota">Vale para a administração pública federal. O decreto não trata da obra particular.</p><p class="bi-links">' + LEIS.map(function (l) { return link(l.url, l.nome); }).join("") + "</p></section>" +
+'<section class="bi-sec"><h3>Novidades do BIM no Brasil</h3><ul class="bi-noticias">' + NOTICIAS.map(function (n) { return "<li>" + link(n.url, n.t) + "<span>" + n.f + "</span></li>"; }).join("") + "</ul></section>" +
+'<section class="bi-sec"><h3>Novo no NativBIM</h3><ul class="bi-novo">' + NOVO.map(function (n) { return "<li><b>" + n.t + "</b><span>" + n.d + "</span></li>"; }).join("") + "</ul></section>";
+}
+var BimInicio = { FASES: FASES, MARCOS: MARCOS, LEIS: LEIS, NOTICIAS: NOTICIAS, NOVO: NOVO, TEMPO: TEMPO, PRONTO: PRONTO, momento: momento, andamento: andamento, matriz: matriz, palco: palco, htmlDireita: htmlDireita };
+global.BimInicio = BimInicio;
+if (typeof module !== "undefined" && module.exports) module.exports = BimInicio;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimcubologo.js ==== */
 try {
 (function (global) {
@@ -330027,7 +330441,7 @@ for (t = 0; t < 4; t++) {
 k = LADOS[t]; f = FACES[k]; n = frente(v, f.n);
 if (!L.poli("base-" + k, [canto(f, -1, -1), canto(f, 1, -1), canto(f, 1, CHAO), canto(f, -1, CHAO)], f.n,
 { gr: L.grad(canto(f, -1, CHAO), canto(f, -1, -1), f.u, eAlvo(f.n) ? [[0, "#2f7fdc"], [1, "#1b57a3"]] : [[0, "#173c6d"], [1, "#0b1f3d"]]), a: 1 })) continue;
-texto(L, "nome-" + k, NOMES[k], [f.n[0], (CHAO - 1) / 2, f.n[2]], f.u, f.v, px, "#ffffff", some(n, 0.14, 0.34));
+texto(L, "nome-" + k, (op.nomes || NOMES)[k], [f.n[0], (CHAO - 1) / 2, f.n[2]], f.u, f.v, px, "#ffffff", some(n, 0.14, 0.34));
 }
 if (!deCima) {
 L.poli("fundo", [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]], Y_, { cor: eAlvo(Y_) ? "#1f61b0" : "#123059", a: 1 });

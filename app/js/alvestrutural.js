@@ -283,6 +283,39 @@
   function areaPoli(p) { var s = 0; for (var i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j].x + p[i].x) * (p[j].z - p[i].z); return Math.abs(s) / 2; }
   var ALCANCE = 6, BEIRAL = 0.35;   /* laje a mais de 6 m da parede não está apoiada nela; a parede pode ficar até 35 cm para fora do contorno desenhado */
   function temLaje(lajes, pav, x, z) { return lajes.some(function (l) { return l.pav === pav && arr(l.contorno).length >= 3 && dentro(l.contorno, x, z) && !arr(l.furos).some(function (f) { return dentro(f, x, z); }); }); }
+  /* a laje do modelo que apoia no topo de uma parede: o fundo no topo (até 35 cm, por causa de cinta e revestimento) ou
+     embutida, com o topo dela no topo da parede. A MESMA regra vale para o cálculo e para a canaleta J. */
+  function lajeNoTopo(c, topo) { var f = num(c.cy, 0) - num(c.altura, 0) / 2; return Math.abs(f - topo) <= 0.35 || Math.abs(f + num(c.altura, 0) - topo) <= 0.05; }
+  function contornoDaLaje(c) { return c.contorno && c.contorno.length >= 3 ? c.contorno.map(function (q) { return { x: num(q.x, 0), z: num(q.z, 0) }; }) : cantos(c); }
+  /* CANALETA J (26/12/2026, pedido do Rogério): de que lado da parede a laje chega no TOPO dela, trecho a trecho.
+     lado +1 = só do lado z+ da parede (referencial da caixa: mundo = (cx + u·cos + w·sen, cz − u·sen + w·cos)), −1 = só do
+     lado z−. Laje dos dois lados ou de nenhum NÃO vira trecho: ali a cinta fica em canaleta U.
+     x0/x1 ao longo da parede (0 = começo); base/topo = fundo e topo da laje, medidos do pé da parede.
+     ⚠ O ponto de prova fica a 30 cm do eixo, como na regra da parede externa: laje desenhada pela face de dentro ainda o
+     cobre, e laje desenhada pela face de fora (ou com poucos cm de beiral) não chega nele pelo lado da rua. */
+  function apoiosDaLaje(st, w) {
+    var L = num(w && w.comprimento, 0), H = num(w && w.altura, 0), y0 = num(w && w.cy, 0) - H / 2, out = [];
+    if (!(L > 0.05) || !(H > 0.05) || w.arco) return out;
+    var lj = arr(st && st.caixas).filter(function (c) { return c && c.tipo === "laje" && lajeNoTopo(c, y0 + H); }).map(function (c) {
+      /* o furo da laje do modelador vem como {pts:[...]} */
+      var furos = arr(c.furos).map(function (f) { return Array.isArray(f) ? f : arr(f && f.pts); }).filter(function (f) { return f.length >= 3; });
+      var f0 = num(c.cy, 0) - num(c.altura, 0) / 2 - y0;
+      return { pav: 0, contorno: contornoDaLaje(c), furos: furos, base: r3(f0), topo: r3(f0 + num(c.altura, 0)) };
+    });
+    if (!lj.length) return out;
+    var co = Math.cos(num(w.rotY, 0)), si = Math.sin(num(w.rotY, 0)), d = Math.max(0.3, num(w.espessura, 0.14) / 2 + 0.15);
+    function doLado(s, sg) { var u = s - L / 2, x = num(w.cx, 0) + u * co + sg * d * si, z = num(w.cz, 0) - u * si + sg * d * co; return lj.filter(function (l) { return temLaje([l], 0, x, z); }); }
+    /* nas pontas o ponto de prova cairia dentro da parede que cruza: prova-se a 25 cm da ponta */
+    var m = Math.min(0.25, L / 2), passo = 0.05, atual = null;
+    for (var i = 0; i * passo < L - 1e-6; i++) {
+      var s0 = i * passo, s1 = Math.min(L, s0 + passo), s = Math.min(Math.max((s0 + s1) / 2, m), L - m), a = doLado(s, 1), b = doLado(s, -1);
+      var lado = a.length && !b.length ? 1 : (b.length && !a.length ? -1 : 0), l = lado ? (lado > 0 ? a : b)[0] : null;
+      if (!lado) { atual = null; continue; }
+      if (atual && atual.lado === lado && atual.base === l.base && atual.topo === l.topo) atual.x1 = r3(s1);
+      else { atual = { x0: r3(s0), x1: r3(s1), lado: lado, base: l.base, topo: l.topo }; out.push(atual); }
+    }
+    return out;
+  }
   /* a reta de (x, z) até (px, pz) atravessa a borda do polígono? */
   function atravessa(poli, x, z, px, pz) {
     function lado(a, b, c, d, e, f) { return (c - a) * (f - b) - (d - b) * (e - a); }
@@ -762,13 +795,13 @@
     var LJ = arr(st.caixas).filter(function (c) { return c && c.tipo === "laje"; }), pavs = [], pars = [], lajes = [];
     PV.forEach(function (p, i) {
       var topo = p.y0 + p.H, cob = i === PV.length - 1, prox = PV[i + 1], esp = prox ? prox.y0 - topo : 0, nv = arr(o.niveis).filter(function (n) { return Math.abs(num(n.cota, 1e9) - p.y0) < 0.4; })[0];
-      var minhas = LJ.filter(function (c) { var f = num(c.cy, 0) - num(c.altura, 0) / 2; return Math.abs(f - topo) <= 0.35 || Math.abs(f + num(c.altura, 0) - topo) <= 0.05; }), eLaje = maxDe(minhas, function (c) { return num(c.altura, 0); }) || num(o.espLaje, 0.10);
+      var minhas = LJ.filter(function (c) { return lajeNoTopo(c, topo); }), eLaje = maxDe(minhas, function (c) { return num(c.altura, 0); }) || num(o.espLaje, 0.10);
       if (!(esp > 0.02)) esp = eLaje;
       pavs.push({ id: "pav" + i, nome: (nv && nv.nome) || (i ? i + "º pavimento" : "Térreo"), altura: r3(p.H), espLaje: r3(esp), fbk: o.fbk ? o.fbk[i] : null, y0: p.y0, cobertura: cob });
       var qd = cob ? num(cg.qCob, CARGAS.cobertura) : num(cg.q, CARGAS[uso] || 1.5), extra = cob ? num(cg.telhado, CARGAS.telhado) : num(cg.revPiso, CARGAS.revPiso);
       function laje(ct, e, id, furos) { var xs = ct.map(function (q) { return q.x; }), zs = ct.map(function (q) { return q.z; }), dx = Math.max.apply(null, xs) - Math.min.apply(null, xs), dz = Math.max.apply(null, zs) - Math.min.apply(null, zs); lajes.push({ id: id, nome: String(id), pav: i, contorno: ct, furos: furos || [], esp: e, g: r3((num(cg.gLaje, 0) || e * CARGAS.concretoArmado) + extra), q: qd, tipo: o.lajeTipo === "unidirecional" ? "unidirecional" : "macica", dir: dx <= dz ? { x: 1, z: 0 } : { x: 0, z: 1 } }); }
       minhas.forEach(function (c) {
-        var ct = c.contorno && c.contorno.length >= 3 ? c.contorno.map(function (q) { return { x: num(q.x, 0), z: num(q.z, 0) }; }) : cantos(c); laje(ct, num(c.altura, 0.1), c.id, arr(c.furos).filter(function (f) { return Array.isArray(f) && f.length >= 3; }));
+        var ct = contornoDaLaje(c); laje(ct, num(c.altura, 0.1), c.id, arr(c.furos).filter(function (f) { return Array.isArray(f) && f.length >= 3; }));
       });
       if (!minhas.length && o.lajeAuto !== false) {
         var pt = []; p.l.forEach(function (w) { var f = eixoCaixa(w.c); pt.push(f.a, f.b); });
@@ -821,7 +854,7 @@
     return out;
   }
 
-  var AlvEstrutural = { calcular: calcular, doModelo: doModelo, CARGAS: CARGAS, reducaoEsbeltez: reducaoEsbeltez, viga: viga, cortanteViga: cortanteViga, fvkJunta: fvkJunta, ftkJunta: ftkJunta, secao: secao, repartirVento: repartirVento, desaprumo: desaprumo, escolherBloco: escolherBloco,
+  var AlvEstrutural = { calcular: calcular, doModelo: doModelo, apoiosDaLaje: apoiosDaLaje, CARGAS: CARGAS, reducaoEsbeltez: reducaoEsbeltez, viga: viga, cortanteViga: cortanteViga, fvkJunta: fvkJunta, ftkJunta: ftkJunta, secao: secao, repartirVento: repartirVento, desaprumo: desaprumo, escolherBloco: escolherBloco,
     cargasDasLajes: function (lajes, paredes, op) { return cargasDasLajes(lajes, arr(paredes).map(function (w) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); o.E = eixoDe(w); return o; }), op); },
     esforcos: esforcos, estriboMinimo: estriboMinimo, estriboPara: estriboPara, grauteParede: grauteParede, grauteCinta: grauteCinta, direcoesDe: function (paredes) { return direcoesDe(arr(paredes).map(function (w) { return { E: eixoDe(w) }; })); },
     barrasPara: barrasPara, coefJ: coefJ, classes: classes, FONTE: FONTE, TABELAS: { FVK: FVK, FTK: FTK, JUNTA: JUNTA, PSI0: PSI0, PESO: PESO, CONCRETO: CONCRETO, CERAMICO: CERAMICO }, FYD: FYD };

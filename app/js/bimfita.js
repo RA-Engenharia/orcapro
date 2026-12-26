@@ -297,7 +297,9 @@
   ];
   var ABA_ALVENARIA = [
     { nome: "Modulação", ids: ["conferir-modulacao"] },
-    { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "graute", "alv-estrutural", "alvenaria-assentada"] },
+    { nome: "Paginação", ids: ["paginar-alvenaria", "elevacoes", "alvenaria-assentada"] },
+    /* 26/12/2026: o assunto estrutural num painel só (js/alvmodulo.js) */
+    { nome: "Alvenaria estrutural", ids: ["alv-pecas", "graute", "alv-vergas", "alv-cinta", "alv-estrutural", "alv-caderno"] },
     { nome: "Blocok", ids: ["blocok", "blocok-exec", "blocok-pecas", "blocok-docs"] },
     /* rodada 8 (12/12/2026): o Wood Frame (js/woodframeui.js) é sistema de VEDAÇÃO, como a alvenaria e o Blocok — saiu da Folhas, que
        a 1440 px tinha 5 painéis só com o ícone */

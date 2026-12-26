@@ -524,7 +524,8 @@
       var hDentro = u.canaleta === "J" ? num(u.aBaixo, a - 0.05) : a;      /* J: a face de dentro mais baixa (apoio da laje) */
       caixa(0, 0, l / 2 - e, c, hDentro, e);                /* casca da face de dentro */
       caixa(0, 0, -l / 2 + e, c, fundo, l - 2 * e);         /* fundo do U */
-      furos.push({ eixo: "x", x: 0, y: fundo, z: -l / 2 + e, w: c, h: a - fundo, d: l - 2 * e, canal: true });
+      /* na J o graute vai até a aba baixa: o que fica acima é o concreto da própria laje, medido nela */
+      furos.push({ eixo: "x", x: 0, y: fundo, z: -l / 2 + e, w: c, h: hDentro - fundo, d: l - 2 * e, canal: true });
       return { caixas: cx, furos: furos, triangulos: cx.length * 12, unidade: u.id };
     }
     if (f && f.eixo === "z") {

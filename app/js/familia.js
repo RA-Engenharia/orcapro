@@ -41,6 +41,8 @@
     equipamento: "Equipamento", loucas: "Louças e metais", estrutural: "Estrutural", generico: "Genérico",
     /* F1 (orçamento pelo modelo): as famílias orçáveis de alvenaria, laje e piso */
     parede: "Parede", laje: "Laje", piso: "Piso",
+    /* as peças soltas de alvenaria estrutural (js/familiasalv.js) */
+    alvenaria: "Alvenaria estrutural (peças)",
     /* P12: instalações (acessório de tubo e dispositivos com conector) — nomes das categorias em PT-BR (convenção de mercado) */
     /* MOBILIÁRIO E PAISAGISMO (js/familiasmob.js, familiasmobcoz.js, familiaspais.js) */
     cozinha: "Cozinha", banho: "Banho", lazer: "Lazer e área gourmet", paisagismo: "Paisagismo", guarda_corpo: "Guarda-corpo",
