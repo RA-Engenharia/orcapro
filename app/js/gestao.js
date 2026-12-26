@@ -13087,9 +13087,11 @@
         ".tpi-lembrar{display:flex;align-items:center;gap:6px;font-size:12px;margin:0 0 12px}";
       document.head.appendChild(s);
     },
-    /* a cena está vazia? (nenhum modelo aberto, nenhuma operação do editor) — a regra da vista inicial */
+    /* a cena está vazia? (nenhum modelo aberto, nenhuma peça lançada) — a regra da vista inicial.
+       ⚠ "vistaAjuste" não é peça: criar as 4 elevações do template grava 4 delas, e contando tudo o projeto recém-criado parecia
+       cheio — a ferramenta Parede deixou de vir armada e a pessoa clicava na planta sem nascer nada (achado em 26/12/2026). */
     _tplIniCenaVazia: function () {
-      try { return !((window.BIM && BIM.modelos) || []).length && !((window.BIM && BIM.editarOps) ? BIM.editarOps() : []).length; } catch (e) { return false; }
+      try { return !((window.BIM && BIM.modelos) || []).length && !((window.BIM && BIM.editarOps) ? BIM.editarOps() : []).some(function (o) { return o && o.op !== "vistaAjuste"; }); } catch (e) { return false; }
     },
     /* a planta baixa do nível de trabalho na frente; com a cena vazia, a ferramenta inicial armada */
     _tplIniAbrirPlanta: function (ferramenta) {
@@ -15075,7 +15077,7 @@
       /* NÍVEIS DO DESENHO: a proposta, o que a pessoa digitou em cada cota e quais níveis existentes ela mandou ajustar.
          Modelo vazio (nada modelado ainda): ajustar a cota não move nada, então já vem marcado. */
       var PROP = [], nvEd = {}, nvAj = {}, vazio = true, aceito = {};   /* aceito: a cota que a pessoa JÁ confirmou para o pavimento (não volto a sugerir a do desenho) */
-      try { vazio = !(window.BIM && BIM.editarOps && BIM.editarOps().length); } catch (eV) { vazio = false; }
+      try { vazio = !(window.BIM && BIM.editarOps && BIM.editarOps().some(function (o) { return o && o.op !== "vistaAjuste"; })); } catch (eV) { vazio = false; }   /* vista criada não é peça */
       function propor() {
         /* ⚠ só nível GRAVADO conta como "a obra já tem": sem nenhum gravado o sistema mostra pavimentos automáticos (um "Térreo"
            em 0,00, ou os do modelo importado) que somem quando o primeiro nível é gravado. Tratar o automático como existente

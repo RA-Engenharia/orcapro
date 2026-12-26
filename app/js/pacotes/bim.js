@@ -142694,7 +142694,8 @@ var REGRAS_VISTA = [
 ["3PCED", "conexao hid-parede hid-cad-tubo tracar-auto tracar-ambiente tracar-projeto montar-barrilete hid-equipar-sel hid-equipar-todos cota cota-iguais cota-todas cota-numerar cota-limpar desconexoes"],
 ["3PCED", "ele-m-caixa ele-m-aparelhos ele-projeto ele-auto-sel ele-auto-todos ele-ilum ele-circ ele-fiacao mob-auto-sel mob-auto-todos mob-auto-refazer mob-auto-acess"],
 ["3PCED", "marm-ambiente marm-banho marm-cozinha p11-dxf p11-csv p11-entorno p11-cerca-divisa p11-cercas cotar-selecao cota-furacao"],
-["PCED", "fx-sobrepor fx-filtros fx-linhas-finas fx-linhas-ocultas-exibir fx-linhas-ocultas-remover duplicar-vista"],
+["PCED", "fx-sobrepor fx-filtros fx-linhas-finas duplicar-vista"],
+["3PCED", "fx-linhas-ocultas-exibir fx-linhas-ocultas-remover"],
 ["PCE", "chamada-detalhe chamada-circular"],
 ["3PCED", "hid-detalhe detalhe-area"],
 ["3PCED", "hid-vista-calculo"],
@@ -266041,7 +266042,7 @@ return true;
 },
 selecionar: function (k, id, vista) {
 this._sel = k ? { k: k, id: id, vista: vista } : null;
-if (k) { try { if (global.BIM && global.BIM.limpar) global.BIM.limpar(); } catch (eL) {} try { var AN = global.BimAnot2DUI; if (AN && (AN._sels || []).length) AN._sels = []; } catch (eA) {} }
+if (k) { try { if (global.BIM && global.BIM.selecionar) global.BIM.selecionar([]); } catch (eL) {} try { var AN = global.BimAnot2DUI; if (AN && (AN._sels || []).length) AN._sels = []; } catch (eA) {} }
 var Bd = D(); if (!Bd) return;
 Object.keys(Bd._cache).forEach(function (v) { MC.aposDesenhar(v); });
 if (this._sel) {
@@ -330008,7 +330009,7 @@ return m;
 }
 function gira() { raf = 0; var m = pintar(); if (m && m.anima && host.offsetParent && !document.hidden) raf = requestAnimationFrame(gira); }
 function anda() { if (!raf) raf = requestAnimationFrame(gira); }
-function irPara(i) { fixo = i; corre = 1; anda(); }
+function irPara(i) { fixo = i; corre = 1; escreve(i); anda(); }
 function tocar(doComeco) { if (doComeco || !corre) { fixo = null; corre = 1; t0 = agora(); az = elv = 0; mostrada = -2; } anda(); }
 function parar() { if (raf) cancelAnimationFrame(raf); raf = 0; }
 abas.addEventListener("click", function (e) { var b = e.target.closest ? e.target.closest("[data-bi-fase]") : null; if (b) irPara(+b.getAttribute("data-bi-fase")); });

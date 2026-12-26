@@ -117,7 +117,9 @@
     selecionar: function (k, id, vista) {
       this._sel = k ? { k: k, id: id, vista: vista } : null;
       /* a marca vira a ÚNICA seleção: com um tubo ou uma parede ainda selecionados, o Delete apagaria a peça e não o corte */
-      if (k) { try { if (global.BIM && global.BIM.limpar) global.BIM.limpar(); } catch (eL) {} try { var AN = global.BimAnot2DUI; if (AN && (AN._sels || []).length) AN._sels = []; } catch (eA) {} }
+      /* ⚠ É `BIM.selecionar([])`, NUNCA `BIM.limpar()`. O limpar é o da lixeira: tira todos os modelos, zera a modelagem e a obra grava vazia
+         em segundos. Foi o que aconteceu da 1.2.617 à 1.2.621: criar um corte ou clicar na marca dele apagava o projeto inteiro (26/12/2026).*/
+      if (k) { try { if (global.BIM && global.BIM.selecionar) global.BIM.selecionar([]); } catch (eL) {} try { var AN = global.BimAnot2DUI; if (AN && (AN._sels || []).length) AN._sels = []; } catch (eA) {} }
       var Bd = D(); if (!Bd) return;
       Object.keys(Bd._cache).forEach(function (v) { MC.aposDesenhar(v); });
       if (this._sel) {

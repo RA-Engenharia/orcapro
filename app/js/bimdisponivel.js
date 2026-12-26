@@ -56,7 +56,10 @@
     ["3PCED", "ele-m-caixa ele-m-aparelhos ele-projeto ele-auto-sel ele-auto-todos ele-ilum ele-circ ele-fiacao mob-auto-sel mob-auto-todos mob-auto-refazer mob-auto-acess"],
     ["3PCED", "marm-ambiente marm-banho marm-cozinha p11-dxf p11-csv p11-entorno p11-cerca-divisa p11-cercas cotar-selecao cota-furacao"],
     /* gráficos e vistas derivadas: pedem uma vista 2D na frente */
-    ["PCED", "fx-sobrepor fx-filtros fx-linhas-finas fx-linhas-ocultas-exibir fx-linhas-ocultas-remover duplicar-vista"],
+    ["PCED", "fx-sobrepor fx-filtros fx-linhas-finas duplicar-vista"],
+    /* ⚠ LINHAS OCULTAS é ferramenta DO 3D (tracejado na cena; js/bimfita.js linhasOcultas traz o 3D para a frente quando se está numa vista
+       2D). Estava no grupo de cima e o botão apagava justamente no 3D, o único lugar onde o tracejado aparece. */
+    ["3PCED", "fx-linhas-ocultas-exibir fx-linhas-ocultas-remover"],
     ["PCE", "chamada-detalhe chamada-circular"],
     /* DETALHE por retângulo: abre a planta de trabalho sozinho, de onde quer que se esteja */
     ["3PCED", "hid-detalhe detalhe-area"],

@@ -152,7 +152,7 @@
     /* o quadro só corre enquanto há o que andar e a tela está à vista: parado, não gasta placa de vídeo */
     function gira() { raf = 0; var m = pintar(); if (m && m.anima && host.offsetParent && !document.hidden) raf = requestAnimationFrame(gira); }
     function anda() { if (!raf) raf = requestAnimationFrame(gira); }
-    function irPara(i) { fixo = i; corre = 1; anda(); }
+    function irPara(i) { fixo = i; corre = 1; escreve(i); anda(); }   /* o texto sai no clique, sem esperar o quadro do desenho (PC ocupado atrasava) */
     function tocar(doComeco) { if (doComeco || !corre) { fixo = null; corre = 1; t0 = agora(); az = elv = 0; mostrada = -2; } anda(); }
     function parar() { if (raf) cancelAnimationFrame(raf); raf = 0; }
 

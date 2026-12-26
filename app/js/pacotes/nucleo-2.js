@@ -16653,7 +16653,7 @@ s.textContent =
 document.head.appendChild(s);
 },
 _tplIniCenaVazia: function () {
-try { return !((window.BIM && BIM.modelos) || []).length && !((window.BIM && BIM.editarOps) ? BIM.editarOps() : []).length; } catch (e) { return false; }
+try { return !((window.BIM && BIM.modelos) || []).length && !((window.BIM && BIM.editarOps) ? BIM.editarOps() : []).some(function (o) { return o && o.op !== "vistaAjuste"; }); } catch (e) { return false; }
 },
 _tplIniAbrirPlanta: function (ferramenta) {
 var pid = this._d2PlantaPadrao(), self = this;
@@ -18198,7 +18198,7 @@ var esc = {}; regs.forEach(function (r) { esc[r.id] = r.importar && r.nivelId !=
 var h = function (s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); };
 var f1 = function (v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); };
 var PROP = [], nvEd = {}, nvAj = {}, vazio = true, aceito = {};
-try { vazio = !(window.BIM && BIM.editarOps && BIM.editarOps().length); } catch (eV) { vazio = false; }
+try { vazio = !(window.BIM && BIM.editarOps && BIM.editarOps().some(function (o) { return o && o.op !== "vistaAjuste"; })); } catch (eV) { vazio = false; }
 function propor() {
 var grav = {}; try { self._nivLer().forEach(function (n) { grav[String(n.id)] = 1; }); } catch (eG) {}
 try { PROP = C.niveisDoDesenho(d, regs, NV.filter(function (n) { return grav[String(n.id)]; })); } catch (eP) { PROP = []; }
@@ -92314,5 +92314,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=9b9bf98ca2"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=91fbfd7924","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=463c5ca1b8"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=29b024a792"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/bim-pacote.js?v=91fbfd7924","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=463c5ca1b8"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map
